@@ -14,7 +14,7 @@
 #endif
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-#include "RendererModule.h"
+#include "LogRenderer.h"
 #include "DynamicPrimitiveDrawing.h"
 
   // Keep these in the ifdef to make it easier to iterate 
@@ -169,6 +169,21 @@ static TAutoConsoleVariable<bool> CVarSceneCullingUseForceRebuildExplicitChunkBo
 	TEXT("Forces a rebuild of the explicit chunk bounds each frame, for debugging only."),
 	ECVF_RenderThreadSafe);
 
+static TAutoConsoleVariable<bool> CVarSceneCullingHierarchicalCPUCulling(
+	TEXT("r.SceneCulling.HierarchicalCPUCulling"), 
+	true, 
+	TEXT("Use to enable hierarchical CPU culling, which works for instanced things that have pre computed instance bounds."),
+	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* InVariable)
+	{
+		FGlobalComponentRecreateRenderStateContext Context;
+	}),
+	ECVF_RenderThreadSafe);
+
+static TAutoConsoleVariable<bool> CVarSceneCullingHierarchicalCPUCullingProjectEnabled(
+	TEXT("r.SceneCulling.HierarchicalCPUCulling.ProjectEnabled"), 
+	true, 
+	TEXT("Read-only switch to turn off the CPU culling machinery for the project, allows the whole scene extension to be disabled for non-nanite platforms."),
+	ECVF_RenderThreadSafe | ECVF_ReadOnly);
 
 #if !UE_BUILD_SHIPPING
 
@@ -244,7 +259,7 @@ struct FIHLoggerListScopeHelper
 	FString LogStr;
 };
 
-#define BUILDER_LOG_SCOPE(Fmt, ...) if (GBuilderForLogging) { GBuilderForLogging->AddLog(FString::Printf(TEXT(Fmt), ##__VA_ARGS__)); } FIHLoggerScopeHelper PREPROCESSOR_JOIN(IHLoggerScopeHelper, __LINE__)
+#define BUILDER_LOG_SCOPE(Fmt, ...) if (GBuilderForLogging) { GBuilderForLogging->AddLog(FString::Printf(TEXT(Fmt), ##__VA_ARGS__)); } FIHLoggerScopeHelper UE_JOIN(IHLoggerScopeHelper, __LINE__)
 #define BUILDER_LOG_LIST(Fmt, ...) FIHLoggerListScopeHelper IHLoggerListScopeHelper(FString::Printf(TEXT(Fmt), ##__VA_ARGS__))
 #define BUILDER_LOG_LIST_APPEND(Fmt, ...) IHLoggerListScopeHelper.Add(FString::Printf(TEXT(Fmt), ##__VA_ARGS__))
 
@@ -272,10 +287,15 @@ static bool UseSceneCulling(EShaderPlatform ShaderPlatform)
 	return UseNanite(ShaderPlatform);
 }
 
+static bool UseHierarchicalCPUCulling()
+{
+	return CVarSceneCullingHierarchicalCPUCulling.GetValueOnAnyThread() && CVarSceneCullingHierarchicalCPUCullingProjectEnabled.GetValueOnAnyThread();
+}
+
 bool FSceneCulling::ShouldCreateExtension(FScene& Scene)
 {
-	// Create the extension if Nanite is supported by the platform, we don't have a system for toggling scene extensions without re-creating the scene.
-	return DoesPlatformSupportNanite(GetFeatureLevelShaderPlatform(Scene.GetFeatureLevel()));
+	// If CPU culling is enabled for the project, we must always create the extension such that we can toggle at runtime, since we don't track if ShouldCreateExtension changes.
+	return CVarSceneCullingHierarchicalCPUCullingProjectEnabled.GetValueOnAnyThread() || DoesPlatformSupportNanite(GetFeatureLevelShaderPlatform(Scene.GetFeatureLevel()));
 }
 
 // doesn't exist in the global definitions for some reason
@@ -492,6 +512,18 @@ inline FSceneCulling::FFootprint64 ToLevelRelative(const FSceneCulling::FFootpri
 	return Result;
 };
 
+/**
+ * Clamp the level to the provided minimum. That is if the level of Loc is below MinLevel change it to MinLevel but not if already above.
+ */
+inline FSceneCulling::FLocation64 ClampToMinLevel(const FSceneCulling::FLocation64& Loc, int32 MinLevel)
+{
+	if (Loc.Level < MinLevel)
+	{
+		return RenderingSpatialHash::ToLevel(Loc, MinLevel);
+	}
+	return Loc;
+};
+
 #if 0
 void FSceneCulling::TestConvexVolume(const FConvexVolume& ViewCullVolume, const FVector3d &WorldToVolumeTranslation, TArray<FCellDraw, SceneRenderingAllocator>& OutCellDraws, uint32 ViewGroupId, uint32& OutNumInstanceGroups) const
 {
@@ -649,12 +681,12 @@ class FComputeExplicitChunkBounds_CS : public FGlobalShader
 		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
 
 		OutEnvironment.SetDefine(TEXT("VF_SUPPORTS_PRIMITIVE_SCENE_DATA"), 1);
+		OutEnvironment.SetDefine(TEXT("USE_GLOBAL_GPU_SCENE_DATA"), 1);
 		OutEnvironment.SetDefine(TEXT("NUM_THREADS_PER_GROUP"), NumThreadsPerGroup);
 	}
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
-		SHADER_PARAMETER_RDG_UNIFORM_BUFFER( FSceneUniformParameters, Scene )
-
+		SHADER_PARAMETER_STRUCT_INCLUDE(FGPUSceneResourceParameters, GPUSceneParameters)
 		SHADER_PARAMETER(uint32, NumCellsPerBlockLog2)
 		SHADER_PARAMETER(uint32, CellBlockDimLog2)
 		SHADER_PARAMETER(uint32, LocalCellCoordMask) // (1 << NumCellsPerBlockLog2) - 1
@@ -876,7 +908,7 @@ public:
 		bIsLoggingEnabled = CVarSceneCullingLogBuild.GetValueOnRenderThread() != 0 && bAnySceneUpdatesExpected || CVarSceneCullingLogBuild.GetValueOnRenderThread() > 1;
 		SceneTag.Appendf(TEXT("[%s]"), SceneCulling.Scene.IsEditorScene() ? TEXT("EditorScene") : TEXT(""));
 		SceneTag.Append(SceneCulling.Scene.GetFullWorldName());
-		AddLog(FString(TEXT("Log-Scope-Begin - ")) + SceneTag);
+		AddLog(FString("Log-Scope-Begin - ") + SceneTag);
 		LogIndent(1);
 #endif
 	}
@@ -1080,7 +1112,7 @@ public:
 					{
 						// mask with 1 for each item to be kept
 						uint64 RetainedMask = (~DeletionMask) & ((~0ull) >> (64u - NumItems));
-						BUILDER_LOG_LIST("Retained(%d):", FMath::CountBits(RetainedMask));
+						BUILDER_LOG_LIST("Retained(%d):", FMath::CountBits64(RetainedMask));
 						
 						// 3.3., otherwise, we must copy the surviving IDs
 						while (RetainedMask != 0ull)
@@ -1725,16 +1757,50 @@ public:
 		return PrimitiveSceneInfo->GetInstanceSceneDataBuffers();
 	}
 
-	SC_FORCEINLINE void AddPrecomputed(int32 InstanceDataOffset, const TSharedPtr<FInstanceSceneDataImmutable, ESPMode::ThreadSafe>& InstanceSceneDataImmutable)
+	template <typename HashCallbackFuncType>
+	void ProcessPrecomputed(const TArray<FInstanceSceneDataBuffers::FCompressedSpatialHashItem>& Hashes, int32 InstanceDataOffset, int32 MinLevel, HashCallbackFuncType HashCallbackFunc)
+	{
+		// This should be guaranteed by InstanceDataFlags.bHasCompressedSpatialHash never being true if there are no hashes.
+		check(!Hashes.IsEmpty());
+		int32 InstanceDataOffsetCurrent = InstanceDataOffset;
+		int32 NumInstances = 0;
+		RenderingSpatialHash::FLocation64 CurrentLoc = ClampToMinLevel(Hashes[0].Location, MinLevel);
+		// Bias the the hash to the current min level and add all consecutive now-identical hashes 
+		for (const FInstanceSceneDataBuffers::FCompressedSpatialHashItem& Item : Hashes)
+		{
+			RenderingSpatialHash::FLocation64 HML = ClampToMinLevel(Item.Location, MinLevel);
+
+			if (HML != CurrentLoc)
+			{
+				HashCallbackFunc(CurrentLoc, InstanceDataOffsetCurrent, NumInstances);
+
+				CurrentLoc = HML;
+				InstanceDataOffsetCurrent += NumInstances;
+				NumInstances = 0;
+
+			}
+			NumInstances += Item.NumInstances;
+		}
+		// Add remainder
+		if (NumInstances != 0)
+		{
+			HashCallbackFunc(CurrentLoc, InstanceDataOffsetCurrent, NumInstances);
+		}
+	}
+
+	SC_FORCEINLINE void AddPrecomputed(FPrimitiveState& NewPrimitiveState, FPersistentPrimitiveIndex PersistentPrimitiveId, int32 InstanceDataOffset, TSharedPtr<FInstanceSceneDataImmutable, ESPMode::ThreadSafe>&& InstanceSceneDataImmutable)
 	{
 		BUILDER_LOG_LIST("Add AddPrecomputed");
-		int32 InstanceDataOffsetCurrent = InstanceDataOffset;
-		for (FInstanceSceneDataBuffers::FCompressedSpatialHashItem Item : InstanceSceneDataImmutable->GetCompressedInstanceSpatialHashes())
+		const TArray<FInstanceSceneDataBuffers::FCompressedSpatialHashItem>& Hashes = InstanceSceneDataImmutable->GetCompressedInstanceSpatialHashes();
+		ProcessPrecomputed(Hashes, InstanceDataOffset, SceneCulling.SpatialHash.GetFirstLevel(), 
+			[&](const RenderingSpatialHash::FLocation64& CurrentLoc, int32 InstanceDataOffsetCurrent, int32 NumInstances)
 		{
-			int32 CellIndex = AddRange(Item.Location, InstanceDataOffsetCurrent, Item.NumInstances, EUpdateFrequencyCategory::Static);
-			BUILDER_LOG_LIST_APPEND("(%d, %d, %d)", CellIndex, InstanceDataOffsetCurrent, Item.NumInstances);
-			InstanceDataOffsetCurrent += Item.NumInstances;
-		}
+			int32 CellIndex = AddRange(CurrentLoc, InstanceDataOffsetCurrent, NumInstances, EUpdateFrequencyCategory::Static);
+			BUILDER_LOG_LIST_APPEND("(%d, %d, %d)", CellIndex, InstanceDataOffsetCurrent, NumInstances);
+		});
+
+		// Hang onto this so we can safely remove the thing if it changes in the future.
+		NewPrimitiveState.InstanceSceneDataImmutable = MoveTemp(InstanceSceneDataImmutable);
 	}
 
 	SC_FORCEINLINE void AddInstances(FPersistentPrimitiveIndex PersistentId, FPrimitiveSceneInfo* PrimitiveSceneInfo)
@@ -1782,9 +1848,7 @@ public:
 				check(InstanceSceneDataBuffers);
 				SC_SCOPED_NAMED_EVENT_DETAIL(SceneCulling_Post_AddInstances_Precomputed, FColor::Emerald);
 				TSharedPtr<FInstanceSceneDataImmutable, ESPMode::ThreadSafe> InstanceSceneDataImmutable = InstanceSceneDataBuffers->GetImmutable();
-				AddPrecomputed(InstanceDataOffset, InstanceSceneDataImmutable);
-				// Hang onto this so we can safely remove the thing if it changes in the future.
-				NewPrimitiveState.InstanceSceneDataImmutable = MoveTemp(InstanceSceneDataImmutable);
+				AddPrecomputed(NewPrimitiveState, PersistentId, InstanceDataOffset, MoveTemp(InstanceSceneDataImmutable));
 			}
 			break;
 			case FPrimitiveState::UnCullable:
@@ -1862,18 +1926,19 @@ public:
 		MarkCellBoundsDirty(CellIndex, UpdateFrequencyCategory == EUpdateFrequencyCategory::Static, UpdateFrequencyCategory == EUpdateFrequencyCategory::Dynamic);
 	}
 
-	inline void RemovePrecomputed(FSceneCulling::FPrimitiveState &PrimitiveState)
+	inline void RemovePrecomputed(FSceneCulling::FPrimitiveState& PrimitiveState, FPersistentPrimitiveIndex PersistentPrimitiveId)
 	{
 		BUILDER_LOG("FPrimitiveState::Precomputed");
 		check(PrimitiveState.InstanceSceneDataImmutable);
 
 		BUILDER_LOG_LIST("RemovePrecomputed");
-		for (FInstanceSceneDataBuffers::FCompressedSpatialHashItem Item : PrimitiveState.InstanceSceneDataImmutable->GetCompressedInstanceSpatialHashes())
+		ProcessPrecomputed(PrimitiveState.InstanceSceneDataImmutable->GetCompressedInstanceSpatialHashes(), 0/*unused*/, SceneCulling.SpatialHash.GetFirstLevel(), 
+			[&](const RenderingSpatialHash::FLocation64& CurrentLoc, int32 /*InstanceDataOffsetCurrent*/, int32 NumInstances)
 		{
-			int32 CellIndex = GetCellIndex(Item.Location);
-			BUILDER_LOG_LIST_APPEND("(%d, %d)", CellIndex, Item.NumInstances);
-			MarkCellForRemove(CellIndex, Item.NumInstances, EUpdateFrequencyCategory::Static);
-		}
+			int32 CellIndex = GetCellIndex(CurrentLoc);
+			BUILDER_LOG_LIST_APPEND("(%d, %d)", CellIndex, NumInstances);
+			MarkCellForRemove(CellIndex, NumInstances, EUpdateFrequencyCategory::Static);
+		});
 	}
 
 	inline void MarkInstancesForRemoval(FPersistentPrimitiveIndex PersistentPrimitiveIndex, FPrimitiveSceneInfo *PrimitiveSceneInfo)
@@ -1912,7 +1977,7 @@ public:
 		}
 		else if (PrimitiveState.State == FPrimitiveState::Precomputed)
 		{
-			RemovePrecomputed(PrimitiveState);
+			RemovePrecomputed(PrimitiveState, PersistentPrimitiveIndex);
 		}
 		else if (PrimitiveState.State == FPrimitiveState::Cached || PrimitiveState.State == FPrimitiveState::Dynamic)
 		{
@@ -2088,7 +2153,7 @@ public:
 			RemovedInstanceFlags.SetRange(PrevPrimitiveState.InstanceDataOffset, PrevPrimitiveState.NumInstances, true);
 			BUILDER_LOG("RemovedInstanceFlags: %d, %d", PrevPrimitiveState.InstanceDataOffset, PrevPrimitiveState.NumInstances);
 
-			RemovePrecomputed(PrevPrimitiveState);
+			RemovePrecomputed(PrevPrimitiveState, PersistentPrimitiveIndex);
 
 			bNeedsAdd = true;
 		}
@@ -2146,9 +2211,7 @@ public:
 					check(InstanceSceneDataBuffers);
 					SC_SCOPED_NAMED_EVENT_DETAIL(SceneCulling_Post_AddInstances_Precomputed, FColor::Emerald);
 					TSharedPtr<FInstanceSceneDataImmutable, ESPMode::ThreadSafe> InstanceSceneDataImmutable = InstanceSceneDataBuffers->GetImmutable();
-					AddPrecomputed(InstanceDataOffset, InstanceSceneDataImmutable);
-					// Hang onto this so we can safely remove the thing if it changes in the future.
-					NewPrimitiveState.InstanceSceneDataImmutable = MoveTemp(InstanceSceneDataImmutable);
+					AddPrecomputed(NewPrimitiveState, PersistentPrimitiveIndex, InstanceDataOffset, MoveTemp(InstanceSceneDataImmutable));
 				}
 				break;
 				case FPrimitiveState::UnCullable:
@@ -2199,7 +2262,7 @@ public:
 		SceneCulling.PublishStats();
 	}
 
-	void UploadToGPU(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& SceneUniformBuffer)
+	void UploadToGPU(FRDGBuilder& GraphBuilder)
 	{
 		// Early out if for some reason the platform has changed from underneath us.
 		if (!UseSceneCulling(SceneCulling.Scene.GetShaderPlatform()))
@@ -2253,7 +2316,7 @@ public:
 				if (!DirtyChunkBoundsData.IsEmpty())
 				{
 					FComputeExplicitChunkBounds_CS::FParameters* PassParameters = GraphBuilder.AllocParameters<FComputeExplicitChunkBounds_CS::FParameters>();
-					PassParameters->Scene = SceneUniformBuffer.GetBuffer(GraphBuilder);
+					PassParameters->GPUSceneParameters = SceneCulling.Scene.GPUScene.GetShaderParameters(GraphBuilder);
 					PassParameters->NumCellsPerBlockLog2 = FSpatialHash::NumCellsPerBlockLog2;
 					PassParameters->CellBlockDimLog2 = FSpatialHash::CellBlockDimLog2;
 					PassParameters->LocalCellCoordMask = (1U << FSpatialHash::CellBlockDimLog2) - 1U;
@@ -2269,7 +2332,7 @@ public:
 					PassParameters->OutExplicitChunkBoundsBuffer = GraphBuilder.CreateUAV(ExplicitChunkBoundsBufferRDG);
 					PassParameters->OutExplicitChunkCellIdsBuffer = GraphBuilder.CreateUAV(ExplicitChunkCellIdsRDG);
 
-					auto ComputeShader = GetGlobalShaderMap(SceneCulling.Scene.GetFeatureLevel())->GetShader<FComputeExplicitChunkBounds_CS>();
+					auto ComputeShader = GetGlobalShaderMap(SceneCulling.Scene.GetShaderPlatform())->GetShader<FComputeExplicitChunkBounds_CS>();
 
 					FComputeShaderUtils::AddPass(
 						GraphBuilder,
@@ -2304,7 +2367,7 @@ public:
 				{
 					if (!ensure(GPUValue == HostValue || FreeChunkBits[Index / INSTANCE_HIERARCHY_MAX_CHUNK_SIZE]))
 					{
-						UE_LOG(LogTemp, Error, TEXT("PackedCellData[%d] != InstanceIdsBuffer[%d], %d, %d"), Index, Index, HostValue, GPUValue);
+						UE_LOGF(LogTemp, Error, "PackedCellData[%d] != InstanceIdsBuffer[%d], %d, %d", Index, Index, HostValue, GPUValue);
 					}
 
 				});
@@ -2557,7 +2620,7 @@ public:
 		if (bIsLoggingEnabled)
 		{
 			FString Indent = FString::ChrN(LogStrIndent, TEXT(' '));
-			UE_LOG(LogTemp, Log, TEXT("%s%s"), *Indent, *Item);
+			UE_LOGF(LogTemp, Log, "%ls%ls", *Indent, *Item);
 		}
 	}
 	inline void EndLogging()
@@ -2618,6 +2681,7 @@ void FSceneCulling::PublishStats()
 FSceneCulling::FSceneCulling(FScene& InScene)
 	: ISceneExtension(InScene)
 	, bIsEnabled(UseSceneCulling(Scene.GetShaderPlatform()))
+	, bHierarchicalCPUCullingEnabled(UseHierarchicalCPUCulling())
 	, SpatialHash( CVarSceneCullingMinCellSize.GetValueOnAnyThread(), CVarSceneCullingMaxCellSize.GetValueOnAnyThread())
 	, CellHeadersBuffer(16, TEXT("SceneCulling.CellHeaders"))
 	, ItemChunksBuffer(16, TEXT("SceneCulling.ItemChunks"))
@@ -2626,12 +2690,6 @@ FSceneCulling::FSceneCulling(FScene& InScene)
 	, ExplicitChunkBoundsBuffer(16, TEXT("SceneCulling.ExplicitChunkBounds"))
 	, ExplicitChunkCellIdsBuffer(16, TEXT("SceneCulling.ExplicitChunkBounds"))
 {
-#if (!(UE_BUILD_SHIPPING || UE_BUILD_TEST))
-	if (!UseNanite(InScene.GetShaderPlatform()))
-	{
-		UE_LOG(LogRenderer, Log, TEXT("SceneCulling instance hierarchy is disabled as UseNanite(%s) returned false, for scene: '%s'."), *LexToString(InScene.GetShaderPlatform()), *Scene.GetFullWorldName());
-	}
-#endif
 }
 
 ISceneExtensionUpdater* FSceneCulling::CreateUpdater() 
@@ -2655,7 +2713,9 @@ bool FSceneCulling::BeginUpdate(FRDGBuilder& GraphBuilder, bool bAnySceneUpdates
 #if (!(UE_BUILD_SHIPPING || UE_BUILD_TEST))
 	if (bIsEnabled && !UseNanite(Scene.GetShaderPlatform()))
 	{
-		UE_LOG(LogRenderer, Log, TEXT("SceneCulling instance hierarchy is disabled as UseNanite(%s) returned false, for scene: '%s'."), *LexToString(Scene.GetShaderPlatform()), *Scene.GetFullWorldName());
+		FString ShaderPlatformString = LexToString(Scene.GetShaderPlatform());
+		FString SceneWorldNameString = Scene.GetFullWorldName();
+		UE_LOGF(LogRenderer, Log, "SceneCulling instance hierarchy is disabled as UseNanite(%ls) returned false, for scene: '%ls'.", *ShaderPlatformString, *SceneWorldNameString);
 	}
 #endif
 	// Note: this only works in concert with the FGlobalComponentRecreateRenderStateContext on the CVarSceneCulling callback ensuring all geometry is re-registered
@@ -2679,11 +2739,28 @@ bool FSceneCulling::BeginUpdate(FRDGBuilder& GraphBuilder, bool bAnySceneUpdates
 	return bIsEnabled;
 }
 
-void FSceneCulling::FUpdater::PreSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePreUpdateChangeSet& ChangeSet, FSceneUniformBuffer& SceneUniforms)
+void FSceneCulling::FUpdater::PreSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePreUpdateChangeSet& ChangeSet)
 {
 	LLM_SCOPE_BYTAG(SceneCulling);
 
-	SceneCulling.FinalizeUpdateAndClear(GraphBuilder, SceneUniforms, false);
+	SceneCulling.FinalizeUpdateAndClear(GraphBuilder, false);
+
+	if (SceneCulling.bHierarchicalCPUCullingEnabled)
+	{
+		// TODO, run async?
+		bool bWasAnyRemoved = false;
+		for (FPersistentPrimitiveIndex Id : ChangeSet.RemovedPrimitiveIds)
+		{
+			bWasAnyRemoved = SceneCulling.CPUCullingInfos.Remove(Id) || bWasAnyRemoved;
+
+		}
+		if (bWasAnyRemoved)
+		{
+			// Reset to trigger recompute
+			SceneCulling.MaxHashGroupVisibilityWord = -1;
+			SceneCulling.MaxHashGroupLODOffset = -1;
+		}	
+	}
 
 	// TODO:
 	bool bAnySceneUpdatesQueued = true;
@@ -2720,6 +2797,108 @@ void FSceneCulling::FUpdater::PostSceneUpdate(FRDGBuilder& GraphBuilder, const F
 {
 	LLM_SCOPE_BYTAG(SceneCulling);
 
+	auto AddOrUpdateHierarchicalCPUCUlling = [&](FPersistentPrimitiveIndex PersistentPrimitiveId, FPrimitiveSceneInfo* PrimitiveSceneInfo) -> bool
+	{
+		if (PrimitiveSceneInfo->GetInstanceDataHeader().Flags.bHasCompressedSpatialHash && PrimitiveSceneInfo->GpuLodInstanceRadius > 0.0f && !PrimitiveSceneInfo->Proxy->IsNaniteMesh())
+		{
+			// Note: this causes stall, can we move precomputed ref to Header?
+			if (const FInstanceSceneDataBuffers* InstanceSceneDataBuffers = PrimitiveSceneInfo->GetInstanceSceneDataBuffers())
+			{
+				if (TSharedPtr<FInstanceSceneDataImmutable, ESPMode::ThreadSafe> InstanceSceneDataImmutable = InstanceSceneDataBuffers->GetImmutable())
+				{
+					const TArray<FInstanceSceneDataBuffers::FCompressedSpatialHashItem>& Hashes = InstanceSceneDataImmutable->GetCompressedInstanceSpatialHashes();
+					FPrimitiveCullingInfo* PrimitiveCullingInfo = SceneCulling.CPUCullingInfos.FindOrAdd(PersistentPrimitiveId, FPrimitiveCullingInfo{});
+
+					// Maintain reference to avoid keep Hashes alive
+					PrimitiveCullingInfo->InstanceSceneDataImmutable = MoveTemp(InstanceSceneDataImmutable);
+					PrimitiveCullingInfo->NumItems = Hashes.Num();
+					PrimitiveCullingInfo->HashGroupVisibilityOffset = -1;
+					PrimitiveCullingInfo->PersistentPrimitiveId = PersistentPrimitiveId;
+					PrimitiveCullingInfo->Items = PrimitiveCullingInfo->InstanceSceneDataImmutable->GetCompressedInstanceSpatialHashes();
+					
+					FVector2f MinMaxDrawDistance;
+					if (PrimitiveSceneInfo->Proxy->GetInstanceDrawDistanceMinMax(MinMaxDrawDistance))
+					{
+						PrimitiveCullingInfo->MaxInstanceDrawDistance = MinMaxDrawDistance.Y;
+					}
+					
+					SceneCulling.MaxHashGroupVisibilityWord = -1;
+					SceneCulling.MaxHashGroupLODOffset = -1;
+
+					return true;
+				}
+			}
+		}
+		return false;
+	};
+
+	// Handle state changes
+	bool bNewHierarchicalCPUCullingEnabled = UseHierarchicalCPUCulling();
+	if (bNewHierarchicalCPUCullingEnabled && !SceneCulling.bHierarchicalCPUCullingEnabled)
+	{
+		// Make sure we are starting from empty
+		check(SceneCulling.MaxHashGroupVisibilityWord == -1);
+		check(SceneCulling.MaxHashGroupLODOffset == -1);
+		check(SceneCulling.CPUCullingInfos.Num() == 0);
+
+		for (FPrimitiveSceneInfo* PrimitiveSceneInfo : SceneCulling.Scene.Primitives)
+		{
+			AddOrUpdateHierarchicalCPUCUlling(PrimitiveSceneInfo->GetPersistentIndex(), PrimitiveSceneInfo);
+		}
+		SceneCulling.bHierarchicalCPUCullingEnabled = true;
+	}
+	else if (!bNewHierarchicalCPUCullingEnabled && SceneCulling.bHierarchicalCPUCullingEnabled)
+	{
+		// reset everything when it is turned off.
+		SceneCulling.MaxHashGroupVisibilityWord = -1;
+		SceneCulling.MaxHashGroupLODOffset = -1;
+		SceneCulling.CPUCullingInfos.Empty();
+		SceneCulling.bHierarchicalCPUCullingEnabled = false;
+	}
+	else if (SceneCulling.bHierarchicalCPUCullingEnabled)
+	{
+		// TODO, run async?
+		ChangeSet.PrimitiveUpdates.ForEachUpdateCommand(ESceneUpdateCommandFilter::AddedUpdated, EPrimitiveUpdateDirtyFlags::All, [&](const FPrimitiveUpdateCommand& Cmd)
+		{
+			FPersistentPrimitiveIndex PersistentPrimitiveId = Cmd.GetPersistentId();
+			FPrimitiveSceneInfo* PrimitiveSceneInfo = Cmd.GetSceneInfo();
+			bool bWasAddedOrUpdated = false;
+			if (!PrimitiveSceneInfo->Proxy->IsNaniteMesh())
+			{
+				bWasAddedOrUpdated = AddOrUpdateHierarchicalCPUCUlling(PersistentPrimitiveId, PrimitiveSceneInfo);
+				// It was an update, but it no longer is a valid (e.g., spatial hashes were removed)
+				if (!bWasAddedOrUpdated && !Cmd.IsAdd())
+				{
+					SceneCulling.CPUCullingInfos.Remove(PersistentPrimitiveId);
+				}
+			}
+			// Make sure we're not leaving any that are not supposed to have an entry in the map
+			check(bWasAddedOrUpdated || !SceneCulling.CPUCullingInfos.Find(PersistentPrimitiveId));
+		});
+
+	}
+	
+	// Derived state, regardless of previous state
+	if (SceneCulling.bHierarchicalCPUCullingEnabled)
+	{
+		// Something has changed wrt the allocation of the bits in the bit vector, recompute the offsets as needed
+		if (SceneCulling.MaxHashGroupVisibilityWord < 0)
+		{
+			uint32 Offset = 0u;
+			uint32 LODOffset = 0u;
+			for (auto& CPUCullingInfoItem : SceneCulling.CPUCullingInfos)
+			{
+				FPrimitiveCullingInfo& PrimitiveCullingInfo = CPUCullingInfoItem.Value;
+				PrimitiveCullingInfo.HashGroupVisibilityOffset = Offset;
+				PrimitiveCullingInfo.HashGroupLODOffset = LODOffset;
+				Offset += PrimitiveCullingInfo.GetNumWords();
+				LODOffset += PrimitiveCullingInfo.NumItems;
+			}
+			SceneCulling.MaxHashGroupVisibilityWord = Offset;
+			SceneCulling.MaxHashGroupLODOffset = LODOffset;
+		}
+	}
+
 	if (!SceneCulling.ActiveUpdaterImplementation.IsValid())
 	{
 		return;
@@ -2744,7 +2923,7 @@ void FSceneCulling::FUpdater::PostSceneUpdate(FRDGBuilder& GraphBuilder, const F
 #endif
 }
 
-void FSceneCulling::FinalizeUpdateAndClear(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& SceneUniformBuffer, bool bPublishStats)
+void FSceneCulling::FinalizeUpdateAndClear(FRDGBuilder& GraphBuilder, bool bPublishStats)
 {
 	LLM_SCOPE_BYTAG(SceneCulling);
 	
@@ -2760,7 +2939,7 @@ void FSceneCulling::FinalizeUpdateAndClear(FRDGBuilder& GraphBuilder, FSceneUnif
 
 		PostUpdateTaskHandle.Wait();
 
-		ActiveUpdaterImplementation->UploadToGPU(GraphBuilder, SceneUniformBuffer);
+		ActiveUpdaterImplementation->UploadToGPU(GraphBuilder);
 		
 		if (bPublishStats)
 		{
@@ -2774,11 +2953,11 @@ void FSceneCulling::FinalizeUpdateAndClear(FRDGBuilder& GraphBuilder, FSceneUnif
 	}
 }
 
-void FSceneCulling::EndUpdate(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& SceneUniformBuffer, bool bPublishStats)
+void FSceneCulling::EndUpdate(FRDGBuilder& GraphBuilder, bool bPublishStats)
 {
 	if (bIsEnabled)
 	{
-		FinalizeUpdateAndClear(GraphBuilder, SceneUniformBuffer, bPublishStats);
+		FinalizeUpdateAndClear(GraphBuilder, bPublishStats);
 #if DO_CHECK
 		ValidateAllInstanceAllocations();
 #endif

@@ -21,7 +21,7 @@ namespace Geometry
 class FVoxelBooleanMeshesOp : public FDynamicMeshOperator
 {
 public:
-	virtual ~FVoxelBooleanMeshesOp() {}
+	virtual ~FVoxelBooleanMeshesOp() = default;
 
 	enum class EBooleanOperation
 	{

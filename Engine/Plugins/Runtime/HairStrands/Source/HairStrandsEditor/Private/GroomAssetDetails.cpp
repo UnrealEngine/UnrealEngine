@@ -1532,7 +1532,7 @@ FReply FGroomRenderingDetails::OnGenerateCardDataUsingPlugin(int32 GroupIndex)
 		TArray<IHairCardGenerator*> HairCardGeneratorPlugins = IModularFeatures::Get().GetModularFeatureImplementations<IHairCardGenerator>(IHairCardGenerator::ModularFeatureName);
 		if (HairCardGeneratorPlugins.Num() > 0)
 		{
-			UE_CLOG(HairCardGeneratorPlugins.Num() > 1, LogGroomAssetDetails, Warning, TEXT("There are more than one available hair-card generator options. Defaulting to the first one found."));
+			UE_CLOGF(HairCardGeneratorPlugins.Num() > 1, LogGroomAssetDetails, Warning, "There are more than one available hair-card generator options. Defaulting to the first one found.");
 
 			const FScopedTransaction Transaction(LOCTEXT("GenerateHairCardsTransaction", "Generate hair cards."));
 

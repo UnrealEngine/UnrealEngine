@@ -22,7 +22,7 @@ public:
 	virtual void OnHide() override;
 	/** End IStatsPage interface */
 
-	virtual ~FTextureStatsPage() {}
+	virtual ~FTextureStatsPage() = default;
 
 private:
 

@@ -2,12 +2,16 @@
 
 #include "Elements/PCGSpawnSpline.h"
 
-#include "PCGComponent.h"
 #include "PCGContext.h"
 #include "PCGManagedResource.h"
+#include "PCGManagedResourceContainer.h"
 #include "Data/PCGSplineData.h"
 #include "Elements/Metadata/PCGMetadataElementCommon.h"
 #include "Helpers/PCGHelpers.h"
+
+#if WITH_EDITOR
+#include "ScopedTransaction.h"
+#endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGSpawnSpline)
 
@@ -53,13 +57,16 @@ bool FPCGSpawnSplineElement::ExecuteInternal(FPCGContext* InContext) const
 	const UPCGSpawnSplineSettings* Settings = InContext->GetInputSettings<UPCGSpawnSplineSettings>();
 	check(Settings);
 
-	UPCGComponent* SourceComponent = Cast<UPCGComponent>(InContext->ExecutionSource.Get());
-	if (!*Settings->SplineComponent || !SourceComponent)
+	IPCGGraphExecutionSource* ExecutionSource = InContext->ExecutionSource.Get();
+	UObject* ExecutionSourceObject = Cast<UObject>(ExecutionSource);
+	FPCGManagedResourceContainerHelper ManagedResourcesContainerHelper(ExecutionSource);
+
+	if (!*Settings->SplineComponent || !ExecutionSource || !ManagedResourcesContainerHelper.IsValid())
 	{
 		return true;
 	}
 
-	AActor* TargetActor = Settings->TargetActor.Get() ? Settings->TargetActor.Get() : InContext->GetTargetActor(nullptr);
+	AActor* TargetActor = Settings->TargetActor.Get() ? Settings->TargetActor.Get() : InContext->GetTypedExecutionTarget<AActor>();
 	if (!TargetActor)
 	{
 		PCGLog::LogErrorOnGraph(LOCTEXT("InvalidTargetActor", "Invalid target actor. Ensure TargetActor member is initialized when creating SpatialData."), InContext);
@@ -104,13 +111,12 @@ bool FPCGSpawnSplineElement::ExecuteInternal(FPCGContext* InContext) const
 			continue;
 		}
 
+#if WITH_EDITOR
+		FScopedTransaction Transaction(LOCTEXT("AddSplineComponent", "Adding spline component to actor from PCG"), ExecutionSource->GetExecutionState().UseTransactions());
+#endif
+
 		check(IsInGameThread());
 		USplineComponent* SplineComponent = NewObject<USplineComponent>(TargetActor, *SplineComponentToSpawn);
-		SplineComponent->ComponentTags.Add(SourceComponent->GetFName());
-		SplineComponent->ComponentTags.Add(PCGHelpers::DefaultPCGTag);
-
-		// Also propagate the tags on the tagged data to the component.
-		Algo::Transform(InputData.Tags, SplineComponent->ComponentTags, [](const FString& Tag) { return FName(Tag); });
 
 		SplineComponent->RegisterComponent();
 		TargetActor->AddInstanceComponent(SplineComponent);
@@ -122,9 +128,9 @@ bool FPCGSpawnSplineElement::ExecuteInternal(FPCGContext* InContext) const
 
 		InSplineData->ApplyTo(SplineComponent);
 
-		UPCGManagedComponent* ManagedComponent = NewObject<UPCGManagedComponent>(SourceComponent);
+		UPCGManagedComponent* ManagedComponent = NewObject<UPCGManagedComponent>(ExecutionSourceObject);
 		ManagedComponent->GeneratedComponent = SplineComponent;
-		SourceComponent->AddToManagedResources(ManagedComponent);
+		ManagedResourcesContainerHelper.AddManagedResource(ManagedComponent);
 
 		if (!Settings->PropertyOverrideDescriptions.IsEmpty())
 		{
@@ -139,6 +145,22 @@ bool FPCGSpawnSplineElement::ExecuteInternal(FPCGContext* InContext) const
 			// Apply 0, will be the default values for the spline
 			DescriptorOverride.Apply(0);
 		}
+
+		// Add tags, both the default ones (source name + PCG Generated) and the ones from the override pin.
+		// We do this after the override in the case that the override was writing the tags.
+		if (ExecutionSourceObject)
+		{
+			SplineComponent->ComponentTags.Add(ExecutionSourceObject->GetFName());
+		}
+		
+		SplineComponent->ComponentTags.Add(PCGHelpers::DefaultPCGTag);
+		for (const FName& Tag : Settings->TagsToAddOnComponents)
+		{
+			SplineComponent->ComponentTags.AddUnique(Tag);
+		}
+
+		// Also propagate the tags on the tagged data to the component.
+		Algo::Transform(InputData.Tags, SplineComponent->ComponentTags, [](const FString& Tag) { return FName(Tag); });
 
 		// Execute PostProcess Functions
 		if (TargetActor)

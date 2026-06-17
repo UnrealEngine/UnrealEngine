@@ -51,8 +51,7 @@ namespace UE::Sequencer
 
 	struct ISectionView
 	{
-		virtual ~ISectionView()
-		{}
+		virtual ~ISectionView() = default;
 
 		virtual TSharedRef<FTimeToPixel> GetTimeToPixel() const = 0;
 	};
@@ -129,7 +128,7 @@ public:
 		const FMovieSceneChannelMetaData& MetaData;
 	};
 
-	virtual ~ISequencerSection(){}
+	virtual ~ISequencerSection()= default;
 	/**
 	 * The MovieSceneSection data being visualized
 	 */
@@ -187,6 +186,11 @@ public:
 	 * @return The display name of the section in the section view
 	 */
 	virtual FText GetSectionTitle() const { return FText(); }
+
+	/**
+	 * @return An icon brush for the section's outliner row, or nullptr for no icon
+	 */
+	virtual const FSlateBrush* GetIconBrush() const { return nullptr; }
 
 	/**
 	 * @return The ToolTip for the section in the section view. By default, the section title
@@ -252,6 +256,27 @@ public:
 	 * @return Whether this section is read only.
 	 */
 	virtual bool IsReadOnly() const {return false;}
+
+	/**
+	 * @return Whether this section can be deleted by the user.
+	 */
+	virtual bool IsDeletable() const { return true; }
+
+	/**
+	 * Controls whether a given outliner column toggle (mute, solo, lock, deactivate, etc.)
+	 * is available for this section's outliner item. Default is true for all columns.
+	 * Override to return false for specific columns on sections like transitions that should
+	 * not expose certain controls.
+	 */
+	virtual bool SupportsOutlinerColumnToggle(FName ColumnName) const { return true; }
+
+	/**
+	 * Controls whether the section's key area should be visible when the section's parent
+	 * outliner item is collapsed. Default is true.
+	 * Override to return false for sections that draw their own visualization but don't want
+	 * standard key rendering when collapsed.
+	 */
+	virtual bool ShouldShowKeyAreaWhenCollapsed() const { return true; }
 
 	/**
 	 * Ticks the section during the Slate tick

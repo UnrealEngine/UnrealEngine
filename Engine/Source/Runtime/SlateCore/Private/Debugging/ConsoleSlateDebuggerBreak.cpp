@@ -60,7 +60,7 @@ void FConsoleSlateDebuggerBreak::AddInvalidation(FInvalidationElement Element)
 
 	if (!FPlatformMisc::IsDebuggerPresent())
 	{
-		UE_LOG(LogSlateDebugger, Warning, TEXT("The debugger is not attached"));
+		UE_LOGF(LogSlateDebugger, Warning, "The debugger is not attached");
 	}
 
 
@@ -228,7 +228,7 @@ void FConsoleSlateDebuggerBreak::HandleBreakOnWidgetInvalidation(const TArray<FS
 	}
 	else
 	{
-		UE_LOG(LogSlateDebugger, Log, TEXT("%s"), UsageMessage);
+		UE_LOGF(LogSlateDebugger, Log, "%ls", UsageMessage);
 	}
 }
 
@@ -244,7 +244,7 @@ void FConsoleSlateDebuggerBreak::HandleBeginWidgetPaint(const TArray<FString>& P
 	}
 	else
 	{
-		UE_LOG(LogSlateDebugger, Log, TEXT("%s"), UsageMessage);
+		UE_LOGF(LogSlateDebugger, Log, "%ls", UsageMessage);
 	}
 }
 
@@ -260,7 +260,7 @@ void FConsoleSlateDebuggerBreak::HandleEndWidgetPaint(const TArray<FString>& Par
 	}
 	else
 	{
-		UE_LOG(LogSlateDebugger, Log, TEXT("%s"), UsageMessage);
+		UE_LOGF(LogSlateDebugger, Log, "%ls", UsageMessage);
 	}
 }
 
@@ -280,7 +280,7 @@ void FConsoleSlateDebuggerBreak::HandleWidgetInvalidated(const FSlateDebuggingIn
 	{
 		if (EnumHasAnyFlags(Args.InvalidateWidgetReason, FoundItem->Reason))
 		{
-			UE_LOG(LogSlateDebugger, Log, TEXT("Widget '%s' was invalidated."), *FReflectionMetaData::GetWidgetPath(Args.WidgetInvalidated));
+			UE_LOGF(LogSlateDebugger, Log, "Widget '%ls' was invalidated.", *FReflectionMetaData::GetWidgetPath(Args.WidgetInvalidated));
 			UE_DEBUG_BREAK_AND_PROMPT_FOR_REMOTE();
 		}
 	}
@@ -297,7 +297,7 @@ void FConsoleSlateDebuggerBreak::HandleBeginWidgetPaint(const SWidget* Widget, c
 	const FConsoleSlateDebuggerUtility::TSWidgetId WidgetId = FConsoleSlateDebuggerUtility::GetId(Widget);
 	if (BreakOnBeginPaintElements.Contains(WidgetId))
 	{
-		UE_LOG(LogSlateDebugger, Log, TEXT("Widget '%s' was invalidated."), *FReflectionMetaData::GetWidgetPath(Widget));
+		UE_LOGF(LogSlateDebugger, Log, "Widget '%ls' was invalidated.", *FReflectionMetaData::GetWidgetPath(Widget));
 		UE_DEBUG_BREAK_AND_PROMPT_FOR_REMOTE();
 	}
 }
@@ -313,7 +313,7 @@ void FConsoleSlateDebuggerBreak::HandleEndWidgetPaint(const SWidget* Widget, con
 	const FConsoleSlateDebuggerUtility::TSWidgetId WidgetId = FConsoleSlateDebuggerUtility::GetId(Widget);
 	if (BreakOnEndPaintElements.Contains(WidgetId))
 	{
-		UE_LOG(LogSlateDebugger, Log, TEXT("Widget '%s' was invalidated."), *FReflectionMetaData::GetWidgetPath(Widget));
+		UE_LOGF(LogSlateDebugger, Log, "Widget '%ls' was invalidated.", *FReflectionMetaData::GetWidgetPath(Widget));
 		UE_DEBUG_BREAK_AND_PROMPT_FOR_REMOTE();
 	}
 }

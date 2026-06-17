@@ -18,6 +18,8 @@ class FWorkspaceOutlinerMode;
 class SWorkspaceView : public SCompoundWidget
 {
 	SLATE_BEGIN_ARGS(SWorkspaceView) {}
+		SLATE_ATTRIBUTE(bool, CanSaveAll)
+		SLATE_EVENT(FOnClicked, OnSaveAll)
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs, UWorkspace* InWorkspace, TSharedRef<UE::Workspace::IWorkspaceEditor> InWorkspaceEditor);

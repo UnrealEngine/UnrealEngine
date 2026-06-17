@@ -32,7 +32,7 @@ public:
 
 	/** Destructor */
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	virtual ~UTextureCube() {};
+	virtual ~UTextureCube() = default;
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	//~ Begin UObject Interface.

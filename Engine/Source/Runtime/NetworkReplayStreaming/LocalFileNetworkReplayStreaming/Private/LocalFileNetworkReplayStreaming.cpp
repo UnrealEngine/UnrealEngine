@@ -7,10 +7,12 @@
 #include "Misc/Guid.h"
 #include "Async/Async.h"
 #include "ProfilingDebugging/ScopedTimers.h"
+#include "GameFramework/OnlineReplStructs.h"
 #include "Engine/Engine.h"
 #include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
 #include "Online/CoreOnline.h"
+#include "ReplayHelper.h"
 #include "Serialization/ArchiveCountMem.h"
 #include "Serialization/LargeMemoryReader.h"
 #include "Misc/ConfigCacheIni.h"
@@ -65,6 +67,17 @@ namespace UE::Net::LocalFileReplay
 	constexpr int32 MaxEncryptionKeySizeBytes = 4096;
 
 	TAutoConsoleVariable<int32> CVarMaxFriendlySerializeBytes(TEXT("localReplay.MaxFriendlySerializeBytes"), 64 * 1024, TEXT("Maximum allowed serialized bytes when reading friendly name from file header."));
+	
+	TAutoConsoleVariable<bool> CVarbUsePlayerAccountIdPostfix(
+		TEXT("localReplay.UsePlayerAccountIdPostfix"),
+#if UE_BUILD_SHIPPING
+		false,
+#else
+		true,
+#endif
+		TEXT("If true, the local replay filenames have the local player's accountId as a postfix. Useful to spectate multiple clients in the same device."),
+		ECVF_Cheat
+	);
 };
 
 const uint32 FLocalFileNetworkReplayStreamer::FileMagic = 0x1CA2E27F;
@@ -232,10 +245,10 @@ bool FLocalFileNetworkReplayStreamer::ReadReplayInfo(const FString& StreamName, 
 {
 	SCOPE_CYCLE_COUNTER(STAT_LocalReplay_ReadReplayInfo);
 
-	TSharedPtr<FArchive> LocalFileAr = CreateLocalFileReader(GetDemoFullFilename(StreamName));
-	if (LocalFileAr.IsValid())
+	TSharedPtr<FArchive> LocalFileReader = CreateLocalFileReader(GetDemoFullFilename(StreamName));
+	if (LocalFileReader.IsValid())
 	{
-		return ReadReplayInfo(*LocalFileAr.Get(), Info, Flags);
+		return ReadReplayInfo(*LocalFileReader.Get(), Info, Flags);
 	}
 
 	return false;
@@ -274,13 +287,13 @@ bool FLocalFileNetworkReplayStreamer::ReadReplayInfo(FArchive& Archive, FLocalFi
 				{
 					if (Diff.Type == ECustomVersionDifference::Missing)
 					{
-						UE_LOG(LogLocalFileReplay, Error, TEXT("Replay was saved with a custom version that is not present. Tag %s Version %d"), *Diff.Version->Key.ToString(), Diff.Version->Version);
+						UE_LOGF(LogLocalFileReplay, Error, "Replay was saved with a custom version that is not present. Tag %ls Version %d", *Diff.Version->Key.ToString(), Diff.Version->Version);
 						Archive.SetError();
 						return false;
 					}
 					else if (Diff.Type == ECustomVersionDifference::Invalid)
 					{
-						UE_LOG(LogLocalFileReplay, Error, TEXT("Replay was saved with an invalid custom version. Tag %s Version %d"), *Diff.Version->Key.ToString(), Diff.Version->Version);
+						UE_LOGF(LogLocalFileReplay, Error, "Replay was saved with an invalid custom version. Tag %ls Version %d", *Diff.Version->Key.ToString(), Diff.Version->Version);
 						Archive.SetError();
 						return false;
 					}
@@ -288,7 +301,7 @@ bool FLocalFileNetworkReplayStreamer::ReadReplayInfo(FArchive& Archive, FLocalFi
 					{
 						const FCustomVersion MaxExpectedVersion = FCurrentCustomVersions::Get(Diff.Version->Key).GetValue();
 
-						UE_LOG(LogLocalFileReplay, Error, TEXT("Replay was saved with a newer custom version than the current. Tag %s Name '%s' ReplayVersion %d  MaxExpected %d"),
+						UE_LOGF(LogLocalFileReplay, Error, "Replay was saved with a newer custom version than the current. Tag %ls Name '%ls' ReplayVersion %d  MaxExpected %d",
 							*Diff.Version->Key.ToString(), *MaxExpectedVersion.GetFriendlyName().ToString(), Diff.Version->Version, MaxExpectedVersion.Version);
 						Archive.SetError();
 						return false;
@@ -320,7 +333,7 @@ bool FLocalFileNetworkReplayStreamer::ReadReplayInfo(FArchive& Archive, FLocalFi
 
 			if (Archive.IsError())
 			{
-				UE_LOG(LogLocalFileReplay, Error, TEXT("ReadReplayInfo: Failed to serialize replay friendly name."));
+				UE_LOGF(LogLocalFileReplay, Error, "ReadReplayInfo: Failed to serialize replay friendly name.");
 				return false;
 			}
 
@@ -335,7 +348,7 @@ bool FLocalFileNetworkReplayStreamer::ReadReplayInfo(FArchive& Archive, FLocalFi
 			{
 				// Note, don't touch the FriendlyName if this is an older replay.
 				// Users can adjust the name as necessary using GetMaxFriendlyNameSize.
-				UE_LOG(LogLocalFileReplay, Warning, TEXT("ReadReplayInfo - Loading an old replay, friendly name length **must not** be changed."));
+				UE_LOGF(LogLocalFileReplay, Warning, "ReadReplayInfo - Loading an old replay, friendly name length **must not** be changed.");
 			}
 
 			uint32 IsLive;
@@ -376,7 +389,7 @@ bool FLocalFileNetworkReplayStreamer::ReadReplayInfo(FArchive& Archive, FLocalFi
 				}
 				else
 				{
-					UE_LOG(LogLocalFileReplay, Error, TEXT("ReadReplayInfo: Serialized an invalid encryption key size: %d"), KeySize);
+					UE_LOGF(LogLocalFileReplay, Error, "ReadReplayInfo: Serialized an invalid encryption key size: %d", KeySize);
 					Archive.SetError();
 					return false;
 				}
@@ -384,7 +397,7 @@ bool FLocalFileNetworkReplayStreamer::ReadReplayInfo(FArchive& Archive, FLocalFi
 
 			if (!Info.bIsLive && Info.bEncrypted && (Info.EncryptionKey.Num() == 0))
 			{
-				UE_LOG(LogLocalFileReplay, Error, TEXT("ReadReplayInfo: Completed replay is marked encrypted but has no key!"));
+				UE_LOGF(LogLocalFileReplay, Error, "ReadReplayInfo: Completed replay is marked encrypted but has no key!");
 				Archive.SetError();
 				return false;
 			}
@@ -410,7 +423,7 @@ bool FLocalFileNetworkReplayStreamer::ReadReplayInfo(FArchive& Archive, FLocalFi
 
 				if ((Chunk.SizeInBytes < 0) || ((Chunk.DataOffset + Chunk.SizeInBytes) > TotalSize))
 				{
-					UE_LOG(LogLocalFileReplay, Error, TEXT("ReadReplayInfo: Invalid chunk size: %lld"), Chunk.SizeInBytes);
+					UE_LOGF(LogLocalFileReplay, Error, "ReadReplayInfo: Invalid chunk size: %d", Chunk.SizeInBytes);
 					Archive.SetError();
 					return false;
 				}
@@ -425,7 +438,7 @@ bool FLocalFileNetworkReplayStreamer::ReadReplayInfo(FArchive& Archive, FLocalFi
 					}
 					else
 					{
-						UE_LOG(LogLocalFileReplay, Error, TEXT("ReadReplayInfo: Found multiple header chunks"));
+						UE_LOGF(LogLocalFileReplay, Error, "ReadReplayInfo: Found multiple header chunks");
 						Archive.SetError();
 						return false;
 					}
@@ -450,7 +463,7 @@ bool FLocalFileNetworkReplayStreamer::ReadReplayInfo(FArchive& Archive, FLocalFi
 					
 					if ((Checkpoint.SizeInBytes < 0) || ((Checkpoint.EventDataOffset + Checkpoint.SizeInBytes) > TotalSize))
 					{
-						UE_LOG(LogLocalFileReplay, Error, TEXT("ReadReplayInfo: Invalid checkpoint disk size: %lld"), Checkpoint.SizeInBytes);
+						UE_LOGF(LogLocalFileReplay, Error, "ReadReplayInfo: Invalid checkpoint disk size: %d", Checkpoint.SizeInBytes);
 						Archive.SetError();
 						return false;
 					}
@@ -496,14 +509,14 @@ bool FLocalFileNetworkReplayStreamer::ReadReplayInfo(FArchive& Archive, FLocalFi
 
 					if ((DataChunk.SizeInBytes < 0) || ((DataChunk.ReplayDataOffset + DataChunk.SizeInBytes) > TotalSize))
 					{
-						UE_LOG(LogLocalFileReplay, Error, TEXT("ReadReplayInfo: Invalid stream chunk disk size: %lld"), DataChunk.SizeInBytes);
+						UE_LOGF(LogLocalFileReplay, Error, "ReadReplayInfo: Invalid stream chunk disk size: %d", DataChunk.SizeInBytes);
 						Archive.SetError();
 						return false;
 					}
 
 					if (DataChunk.MemorySizeInBytes < 0)
 					{
-						UE_LOG(LogLocalFileReplay, Error, TEXT("ReadReplayInfo: Invalid stream chunk memory size: %d"), DataChunk.MemorySizeInBytes);
+						UE_LOGF(LogLocalFileReplay, Error, "ReadReplayInfo: Invalid stream chunk memory size: %d", DataChunk.MemorySizeInBytes);
 						Archive.SetError();
 						return false;
 					}
@@ -529,23 +542,23 @@ bool FLocalFileNetworkReplayStreamer::ReadReplayInfo(FArchive& Archive, FLocalFi
 
 					if ((Event.SizeInBytes < 0) || ((Event.EventDataOffset + Event.SizeInBytes) > TotalSize))
 					{
-						UE_LOG(LogLocalFileReplay, Error, TEXT("ReadReplayInfo: Invalid event disk size: %lld"), Event.SizeInBytes);
+						UE_LOGF(LogLocalFileReplay, Error, "ReadReplayInfo: Invalid event disk size: %d", Event.SizeInBytes);
 						Archive.SetError();
 						return false;
 					}
 				}
 				break;
 				case ELocalFileChunkType::Unknown:
-					UE_LOG(LogLocalFileReplay, Verbose, TEXT("ReadReplayInfo: Skipping unknown (cleared) chunk"));
+					UE_LOGF(LogLocalFileReplay, Verbose, "ReadReplayInfo: Skipping unknown (cleared) chunk");
 					break;
 				default:
-					UE_LOG(LogLocalFileReplay, Warning, TEXT("ReadReplayInfo: Unhandled file chunk type: %d"), (uint32)ChunkType);
+					UE_LOGF(LogLocalFileReplay, Warning, "ReadReplayInfo: Unhandled file chunk type: %d", (uint32)ChunkType);
 					break;
 				}
 
 				if (Archive.IsError())
 				{
-					UE_LOG(LogLocalFileReplay, Error, TEXT("ReadReplayInfo: Archive error after parsing chunk"));
+					UE_LOGF(LogLocalFileReplay, Error, "ReadReplayInfo: Archive error after parsing chunk");
 					return false;
 				}
 
@@ -593,7 +606,7 @@ bool FLocalFileNetworkReplayStreamer::ReadReplayInfo(FArchive& Archive, FLocalFi
 
 					if (Overlap.IsValid() && Overlap.Size() > 0)
 					{
-						UE_LOG(LogLocalFileReplay, Error, TEXT("ReadReplayInfo: Found overlapping data chunks"));
+						UE_LOGF(LogLocalFileReplay, Error, "ReadReplayInfo: Found overlapping data chunks");
 						Archive.SetError();
 						return false;
 					}
@@ -608,7 +621,7 @@ bool FLocalFileNetworkReplayStreamer::ReadReplayInfo(FArchive& Archive, FLocalFi
 		{
 			if (CheckpointIds.Contains(Checkpoint.Id))
 			{
-				UE_LOG(LogLocalFileReplay, Error, TEXT("ReadReplayInfo: Found duplicate checkpoint id: %s"), *Checkpoint.Id);
+				UE_LOGF(LogLocalFileReplay, Error, "ReadReplayInfo: Found duplicate checkpoint id: %ls", *Checkpoint.Id);
 				Archive.SetError();
 				return false;
 			}
@@ -622,23 +635,9 @@ bool FLocalFileNetworkReplayStreamer::ReadReplayInfo(FArchive& Archive, FLocalFi
 		Info.CountBytes(CountMemAr);
 		const int64 InfoSize = sizeof(FLocalFileReplayInfo) + CountMemAr.GetNum();
 
-		UE_LOG(LogLocalFileReplay, Verbose, TEXT("ReadReplayInfo: IsValid: %s MemSize: %lld bytes"), *LexToString(Info.bIsValid), InfoSize);
+		UE_LOGF(LogLocalFileReplay, Verbose, "ReadReplayInfo: IsValid: %ls MemSize: %lld bytes", *LexToString(Info.bIsValid), InfoSize);
 
 		return Info.bIsValid && !Archive.IsError();
-	}
-
-	return false;
-}
-
-bool FLocalFileNetworkReplayStreamer::WriteReplayInfo(const FString& StreamName, const FLocalFileReplayInfo& InReplayInfo)
-{
-	SCOPE_CYCLE_COUNTER(STAT_LocalReplay_WriteReplayInfo);
-
-	// Update metadata with latest info
-	TSharedPtr<FArchive> ReplayInfoFileAr = CreateLocalFileWriter(GetDemoFullFilename(StreamName));
-	if (ReplayInfoFileAr.IsValid())
-	{
-		return WriteReplayInfo(*ReplayInfoFileAr.Get(), InReplayInfo);
 	}
 
 	return false;
@@ -657,7 +656,7 @@ bool FLocalFileNetworkReplayStreamer::AllowEncryptedWrite() const
 #if !UE_BUILD_SHIPPING
 	bAllowWrite = bAllowWrite && (UE::Net::LocalFileReplay::CVarAllowEncryptedRecording.GetValueOnAnyThread() != 0);
 
-	UE_LOG(LogLocalFileReplay, VeryVerbose, TEXT("FLocalFileNetworkReplayStreamer::AllowEncryptedWrite: %s"), *LexToString(bAllowWrite));
+	UE_LOGF(LogLocalFileReplay, VeryVerbose, "FLocalFileNetworkReplayStreamer::AllowEncryptedWrite: %ls", *LexToString(bAllowWrite));
 #endif
 
 	return bAllowWrite;
@@ -667,7 +666,7 @@ bool FLocalFileNetworkReplayStreamer::WriteReplayInfo(FArchive& Archive, const F
 {
 	if (SerializationInfo.GetLocalFileReplayVersion() < FLocalFileReplayCustomVersion::FixedSizeFriendlyName)
 	{
-		UE_LOG(LogLocalFileReplay, Warning, TEXT("FLocalFileNetworkRepalyStreamer::WriteReplayInfo: Unable to safely rewrite old replay info"));
+		UE_LOGF(LogLocalFileReplay, Warning, "FLocalFileNetworkRepalyStreamer::WriteReplayInfo: Unable to safely rewrite old replay info");
 		return false;
 	}
 
@@ -699,7 +698,7 @@ bool FLocalFileNetworkReplayStreamer::WriteReplayInfo(FArchive& Archive, const F
 		// if the new name contains non-ANSI characters and the old does not, serializing would corrupt the file
 		if (!FCString::IsPureAnsi(*FixedSizeName) && FCString::IsPureAnsi(*SerializationInfo.FileFriendlyName))
 		{
-			UE_LOG(LogLocalFileReplay, Warning, TEXT("FLocalFileNetworkRepalyStreamer::WriteReplayInfo: Forcing friendly name to ANSI to avoid corrupting file"));
+			UE_LOGF(LogLocalFileReplay, Warning, "FLocalFileNetworkRepalyStreamer::WriteReplayInfo: Forcing friendly name to ANSI to avoid corrupting file");
 			
 			FString ConvertedName = TCHAR_TO_ANSI(*FixedSizeName);
 			Archive << ConvertedName;
@@ -785,14 +784,14 @@ void FLocalFileNetworkReplayStreamer::StartStreaming(const FStartStreamingParame
 
 	if (IsStreaming())
 	{
-		UE_LOG( LogLocalFileReplay, Warning, TEXT( "FLocalFileNetworkReplayStreamer::StartStreaming. IsStreaming == true." ) );
+		UE_LOGF( LogLocalFileReplay, Warning, "FLocalFileNetworkReplayStreamer::StartStreaming. IsStreaming == true." );
 		Delegate.ExecuteIfBound(Result);
 		return;
 	}
 
 	if (IsFileRequestInProgress())
 	{
-		UE_LOG( LogLocalFileReplay, Warning, TEXT( "FLocalFileNetworkReplayStreamer::StartStreaming. IsFileRequestInProgress == true." ) );
+		UE_LOGF( LogLocalFileReplay, Warning, "FLocalFileNetworkReplayStreamer::StartStreaming. IsFileRequestInProgress == true." );
 		Delegate.ExecuteIfBound(Result);
 		return;
 	}
@@ -867,16 +866,28 @@ void FLocalFileNetworkReplayStreamer::StartStreaming(const FStartStreamingParame
 					else
 					{
 						DownloadHeader(FDownloadHeaderCallback());
-
-						AddDelegateFileRequestToQueue<FStartStreamingCallback, FStartStreamingResult>(EQueuedLocalFileRequestType::StartPlayback, Delegate,
-							[this](TLocalFileRequestCommonData<FStartStreamingResult>& PlaybackRequestData)
+						AddDelegateFileRequestToQueue<FStartStreamingCallback, FStartStreamingResult>(EQueuedLocalFileRequestType::StartPlayback, FStartStreamingCallback(),
+							[this, Delegate](TLocalFileRequestCommonData<FStartStreamingResult>& PlaybackRequestData)
 							{
-								PlaybackRequestData.DelegateResult.bRecording = false;	
+								PostHeaderDownloaded([this, Delegate]()
+									{
+										if (StreamerState == EReplayStreamerState::Idle || bStopStreamingCalled)
+										{
+											// we were cancelled during operation.
+											return;
+										}
+										AddDelegateFileRequestToQueue<FStartStreamingCallback, FStartStreamingResult>(EQueuedLocalFileRequestType::StartPlayback, Delegate,
+											[this](TLocalFileRequestCommonData<FStartStreamingResult>& PlaybackRequestData)
+											{
+												PlaybackRequestData.DelegateResult.bRecording = false;
 
-								if (CurrentReplayInfo.bIsValid)
-								{
-									PlaybackRequestData.DelegateResult.Result = EStreamingOperationResult::Success;
-								}
+												if (CurrentReplayInfo.bIsValid)
+												{
+													PlaybackRequestData.DelegateResult.Result = EStreamingOperationResult::Success;
+												}
+											});
+									}
+								);
 							});
 					}
 				}
@@ -890,7 +901,7 @@ void FLocalFileNetworkReplayStreamer::StartStreaming(const FStartStreamingParame
 		uint64 TotalDiskFreeSpace = 0;
 		if (GetDemoFreeStorageSpace(TotalDiskFreeSpace, GetDemoPath()))
 		{
-			UE_LOG(LogLocalFileReplay, Log, TEXT("Writing replay to '%s' with %.2fMB free"), *GetDemoPath(), (double)TotalDiskFreeSpace / 1024 / 1024);
+			UE_LOGF(LogLocalFileReplay, Log, "Writing replay to '%ls' with %.2fMB free", *GetDemoPath(), (double)TotalDiskFreeSpace / 1024 / 1024);
 		}
 
 		CurrentReplayInfo.EncryptionKey.Reset();
@@ -900,6 +911,9 @@ void FLocalFileNetworkReplayStreamer::StartStreaming(const FStartStreamingParame
 		{
 			GenerateEncryptionKey(CurrentReplayInfo.EncryptionKey);
 		}
+
+		// LocalFileAr should be null if IsStreaming() returned false earlier */
+		check(LocalFileAr == nullptr);
 
 		AddDelegateFileRequestToQueue<FStartStreamingResult>(EQueuedLocalFileRequestType::StartRecording,
 			[this, Params, EncryptionKey=CurrentReplayInfo.EncryptionKey](TLocalFileRequestCommonData<FStartStreamingResult>& RequestData)
@@ -916,29 +930,42 @@ void FLocalFileNetworkReplayStreamer::StartStreaming(const FStartStreamingParame
 
 				CurrentStreamName = FinalDemoName;
 
+				UE_LOGF(LogLocalFileReplay, Verbose, "FLocalFileNetworkReplayStreamer::StartStreaming. Filename: %ls.", *FinalDemoName);
+
 				const FString FullDemoFilename = GetDemoFullFilename(FinalDemoName);
 
 				// only record to valid replay file names
 				if ((FinalDemoName.IsEmpty() || !FullDemoFilename.EndsWith(FNetworkReplayStreaming::GetReplayFileExtension())))
 				{
-					UE_LOG(LogLocalFileReplay, Warning, TEXT("FLocalFileNetworkReplayStreamer::StartStreaming. Invalid replay file name for recording: %s"), *FullDemoFilename);
+					UE_LOGF(LogLocalFileReplay, Warning, "FLocalFileNetworkReplayStreamer::StartStreaming. Invalid replay file name for recording: %ls.", *FullDemoFilename);
 					RequestData.AsyncError = ELocalFileReplayResult::InvalidName;
 					return;
 				}
 
-				RequestData.DelegateResult.bRecording = true;
-
-				FLocalFileReplayInfo ExistingInfo;
-				if (ReadReplayInfo(FinalDemoName, ExistingInfo))
+				// Delete any existing demo with this name if it exists
+				if (IFileManager::Get().FileExists(*FullDemoFilename))
 				{
-					if (ExistingInfo.bIsLive)
+					FLocalFileReplayInfo ExistingInfo;
+					if (ReadReplayInfo(FinalDemoName, ExistingInfo))
 					{
-						UE_LOG(LogLocalFileReplay, Warning, TEXT("StartStreaming is overwriting an existing live replay file."));
+						if (ExistingInfo.bIsLive)
+						{
+							UE_LOGF(LogLocalFileReplay, Warning, "StartStreaming is overwriting an existing live replay file.");
+						}
 					}
+					IFileManager::Get().Delete(*FullDemoFilename);
 				}
 
-				// Delete any existing demo with this name
-				IFileManager::Get().Delete(*FullDemoFilename);
+				LocalFileAr = CreateLocalFileWriter(FullDemoFilename);
+				if (!LocalFileAr.IsValid())
+				{
+					UE_LOGF(LogLocalFileReplay, Warning, "FLocalFileNetworkReplayStreamer::StartStreaming. Invalid LocalFileAr. You may need to enable localReplay.UsePlayerAccountIdPostfix.");
+					RequestData.AsyncError = ELocalFileReplayResult::FileWriter;
+					TaskReplayInfo.bIsValid = false;
+					return;
+				}
+
+				RequestData.DelegateResult.bRecording = true;
 
 				TaskReplayInfo.NetworkVersion = Params.ReplayVersion.NetworkVersion;
 				TaskReplayInfo.Changelist = Params.ReplayVersion.Changelist;
@@ -947,11 +974,11 @@ void FLocalFileNetworkReplayStreamer::StartStreaming(const FStartStreamingParame
 				TaskReplayInfo.Timestamp = FDateTime::Now();
 				TaskReplayInfo.EncryptionKey = EncryptionKey;
 
-				TaskReplayInfo.bIsValid = WriteReplayInfo(CurrentStreamName, TaskReplayInfo);
+				TaskReplayInfo.bIsValid = WriteReplayInfo(*LocalFileAr.Get(), TaskReplayInfo);
 
 				if (!TaskReplayInfo.bIsValid)
 				{
-					UE_LOG(LogLocalFileReplay, Warning, TEXT("StartStreaming was unable to write to the replay file: %s"), *FullDemoFilename);
+					UE_LOGF(LogLocalFileReplay, Warning, "StartStreaming was unable to write to the replay file: %ls", *FullDemoFilename);
 					RequestData.AsyncError = ELocalFileReplayResult::FileWriter;
 				}
 				else
@@ -964,6 +991,10 @@ void FLocalFileNetworkReplayStreamer::StartStreaming(const FStartStreamingParame
 				if (RequestData.AsyncError == ELocalFileReplayResult::Success)
 				{
 					UpdateCurrentReplayInfo(TaskReplayInfo, EUpdateReplayInfoFlags::FullUpdate);
+				}
+				else
+				{
+					UE_LOGF(LogLocalFileReplay, Verbose, "FLocalFileNetworkReplayStreamer::StartStreaming. AsyncError: %d.", static_cast<uint32>(RequestData.AsyncError));
 				}
 
 				Delegate.ExecuteIfBound(RequestData.DelegateResult);
@@ -1000,7 +1031,7 @@ void FLocalFileNetworkReplayStreamer::StopStreaming()
 {
 	if (IsFileRequestPendingOrInProgress(EQueuedLocalFileRequestType::StartPlayback) || IsFileRequestPendingOrInProgress(EQueuedLocalFileRequestType::StartRecording))
 	{
-		UE_LOG( LogLocalFileReplay, Warning, TEXT( "FLocalFileNetworkReplayStreamer::StopStreaming. Called while existing StartStreaming request wasn't finished" ) );
+		UE_LOGF( LogLocalFileReplay, Warning, "FLocalFileNetworkReplayStreamer::StopStreaming. Called while existing StartStreaming request wasn't finished" );
 		CancelStreamingRequests();
 		check( !IsStreaming() );
 		return;
@@ -1008,14 +1039,14 @@ void FLocalFileNetworkReplayStreamer::StopStreaming()
 
 	if (!IsStreaming())
 	{
-		UE_LOG(LogLocalFileReplay, Log, TEXT("FLocalFileNetworkReplayStreamer::StopStreaming. Not currently streaming."));
+		UE_LOGF(LogLocalFileReplay, Log, "FLocalFileNetworkReplayStreamer::StopStreaming. Not currently streaming.");
 		check( bStopStreamingCalled == false );
 		return;
 	}
 
 	if (bStopStreamingCalled)
 	{
-		UE_LOG(LogLocalFileReplay, Log, TEXT("FLocalFileNetworkReplayStreamer::StopStreaming. Already called"));
+		UE_LOGF(LogLocalFileReplay, Log, "FLocalFileNetworkReplayStreamer::StopStreaming. Already called");
 		return;
 	}
 
@@ -1030,13 +1061,17 @@ void FLocalFileNetworkReplayStreamer::StopStreaming()
 
 		AddGenericRequestToQueue<ELocalFileReplayResult>(EQueuedLocalFileRequestType::StopRecording,
 			[this, TotalLengthInMS](ELocalFileReplayResult& ReplayResult)
+			{
+				if (LocalFileAr.IsValid())
 				{
 					// Set the final values of these header properties
-				TaskReplayInfo.bIsLive = false;
-				TaskReplayInfo.LengthInMS = TotalLengthInMS;
-				TaskReplayInfo.EncryptionKey = CurrentReplayInfo.EncryptionKey;
+					TaskReplayInfo.bIsLive = false;
+					TaskReplayInfo.LengthInMS = TotalLengthInMS;
+					TaskReplayInfo.EncryptionKey = CurrentReplayInfo.EncryptionKey;
 
-				WriteReplayInfo(CurrentStreamName, TaskReplayInfo);
+					WriteReplayInfo(*LocalFileAr.Get(), TaskReplayInfo);
+				}
+				LocalFileAr = nullptr;
 			},
 			[this](ELocalFileReplayResult& ReplayResult)
 			{
@@ -1048,7 +1083,7 @@ void FLocalFileNetworkReplayStreamer::StopStreaming()
 	AddSimpleRequestToQueue(EQueuedLocalFileRequestType::StopStreaming,
 		[]()
 		{
-			UE_LOG(LogLocalFileReplay, Verbose, TEXT("FLocalFileNetworkReplayStreamer::StopStreaming"));
+			UE_LOGF(LogLocalFileReplay, Verbose, "FLocalFileNetworkReplayStreamer::StopStreaming");
 		},
 		[this]()
 		{
@@ -1149,7 +1184,7 @@ void FLocalFileNetworkReplayStreamer::DeleteFinishedStream_Internal(const FStrin
 
 			if (UE::Net::LocalFileReplay::CVarAllowLiveStreamDelete.GetValueOnAnyThread() || !bIsLive)
 			{
-				UE_CLOG(bIsLive, LogLocalFileReplay, Warning, TEXT("Deleting network replay stream %s that is currently live!"), *StreamName);
+				UE_CLOGF(bIsLive, LogLocalFileReplay, Warning, "Deleting network replay stream %ls that is currently live!", *StreamName);
 
 				const FString FullDemoFilename = GetDemoFullFilename(StreamName);
 			
@@ -1164,7 +1199,7 @@ void FLocalFileNetworkReplayStreamer::DeleteFinishedStream_Internal(const FStrin
 			}
 			else
 			{
-				UE_LOG(LogLocalFileReplay, Warning, TEXT("Can't delete network replay stream %s because it is live!"), *StreamName);
+				UE_LOGF(LogLocalFileReplay, Warning, "Can't delete network replay stream %ls because it is live!", *StreamName);
 			}
 		});
 }
@@ -1225,7 +1260,7 @@ void FLocalFileNetworkReplayStreamer::EnumerateStreams(const FNetworkReplayVersi
 
 void FLocalFileNetworkReplayStreamer::EnumerateRecentStreams(const FNetworkReplayVersion& ReplayVersion, const int32 UserIndex, const FEnumerateStreamsCallback& Delegate)
 {
-	UE_LOG(LogLocalFileReplay, Log, TEXT("FLocalFileNetworkReplayStreamer::EnumerateRecentStreamsEnumerateRecentStreams is currently unsupported."));
+	UE_LOGF(LogLocalFileReplay, Log, "FLocalFileNetworkReplayStreamer::EnumerateRecentStreamsEnumerateRecentStreams is currently unsupported.");
 	FEnumerateStreamsResult Result;
 	Result.Result = EStreamingOperationResult::Unsupported;
 	Delegate.ExecuteIfBound(Result);
@@ -1233,14 +1268,14 @@ void FLocalFileNetworkReplayStreamer::EnumerateRecentStreams(const FNetworkRepla
 
 void FLocalFileNetworkReplayStreamer::AddUserToReplay(const FString& UserString)
 {
-	UE_LOG(LogLocalFileReplay, Log, TEXT("FLocalFileNetworkReplayStreamer::AddUserToReplay is currently unsupported."));
+	UE_LOGF(LogLocalFileReplay, Log, "FLocalFileNetworkReplayStreamer::AddUserToReplay is currently unsupported.");
 }
 
 void FLocalFileNetworkReplayStreamer::AddEvent(const uint32 TimeInMS, const FString& Group, const FString& Meta, const TArray<uint8>& Data)
 {
 	if (StreamerState != EReplayStreamerState::Recording)
 	{
-		UE_LOG(LogLocalFileReplay, Warning, TEXT("FLocalFileNetworkReplayStreamer::AddEvent. Not recording."));
+		UE_LOGF(LogLocalFileReplay, Warning, "FLocalFileNetworkReplayStreamer::AddEvent. Not recording.");
 		return;
 	}
 
@@ -1251,11 +1286,11 @@ void FLocalFileNetworkReplayStreamer::AddOrUpdateEvent(const FString& Name, cons
 {
 	if (StreamerState != EReplayStreamerState::Recording)
 	{
-		UE_LOG(LogLocalFileReplay, Warning, TEXT("FLocalFileNetworkReplayStreamer::AddOrUpdateEvent. Not recording."));
+		UE_LOGF(LogLocalFileReplay, Warning, "FLocalFileNetworkReplayStreamer::AddOrUpdateEvent. Not recording.");
 		return;
 	}
 
-	UE_LOG(LogLocalFileReplay, Verbose, TEXT("FLocalFileNetworkReplayStreamer::AddOrUpdateEvent. Size: %i"), Data.Num());
+	UE_LOGF(LogLocalFileReplay, Verbose, "FLocalFileNetworkReplayStreamer::AddOrUpdateEvent. Size: %i", Data.Num());
 
 	AddGenericRequestToQueue<ELocalFileReplayResult>(EQueuedLocalFileRequestType::UpdatingEvent,
 		[this, Name, Group, TimeInMS, Meta, Data](ELocalFileReplayResult& ReplayResult)
@@ -1273,7 +1308,6 @@ void FLocalFileNetworkReplayStreamer::AddOrUpdateEvent(const FString& Name, cons
 			// prefix with stream name to be consistent with http streamer
 			EventName = CurrentStreamName + TEXT("_") + EventName;
 
-			TSharedPtr<FArchive> LocalFileAr = CreateLocalFileWriter(GetDemoFullFilename(CurrentStreamName));
 			if (LocalFileAr.IsValid())
 			{
 				int32 EventIndex = INDEX_NONE;
@@ -1296,7 +1330,7 @@ void FLocalFileNetworkReplayStreamer::AddOrUpdateEvent(const FString& Name, cons
 
 					if (!EncryptBuffer(Data, EncryptedData, TaskReplayInfo.EncryptionKey))
 					{
-						UE_LOG(LogLocalFileReplay, Warning, TEXT("FLocalFileNetworkReplayStreamer::AddOrUpdateEvent - EncryptBuffer failed"));
+						UE_LOGF(LogLocalFileReplay, Warning, "FLocalFileNetworkReplayStreamer::AddOrUpdateEvent - EncryptBuffer failed");
 						ReplayResult = ELocalFileReplayResult::EncryptBuffer;
 						return;
 					}
@@ -1405,7 +1439,6 @@ void FLocalFileNetworkReplayStreamer::AddOrUpdateEvent(const FString& Name, cons
 				EventInfo.EventDataOffset = TypeOffset + InternalDataOffset;
 
 				LocalFileAr->Serialize(Writer.GetData(), Writer.TotalSize());
-				LocalFileAr = nullptr;
 			}
 			else
 			{
@@ -1528,8 +1561,8 @@ void FLocalFileNetworkReplayStreamer::RequestEventData_Internal(const FString& R
 				FLocalFileReplayInfo StoredReplayInfo;
 				if (ReadReplayInfo(FileName, StoredReplayInfo))
 				{
-					TSharedPtr<FArchive> LocalFileAr = CreateLocalFileReader(FullDemoFilename);
-					if (LocalFileAr.IsValid())
+					TSharedPtr<FArchive> LocalFileReader = CreateLocalFileReader(FullDemoFilename);
+					if (LocalFileReader.IsValid())
 					{
 						bool bEventFound = false;
 
@@ -1539,12 +1572,12 @@ void FLocalFileNetworkReplayStreamer::RequestEventData_Internal(const FString& R
 							{
 								bEventFound = true;
 
-								LocalFileAr->Seek(EventInfo.EventDataOffset);
+								LocalFileReader->Seek(EventInfo.EventDataOffset);
 
 								TArray<uint8> EventData;
 
 								EventData.AddUninitialized(EventInfo.SizeInBytes);
-								LocalFileAr->Serialize(EventData.GetData(), EventData.Num());
+								LocalFileReader->Serialize(EventData.GetData(), EventData.Num());
 
 								if (StoredReplayInfo.bEncrypted)
 								{
@@ -1556,7 +1589,7 @@ void FLocalFileNetworkReplayStreamer::RequestEventData_Internal(const FString& R
 										
 										if (!DecryptBuffer(EventData, PlaintextData, StoredReplayInfo.EncryptionKey))
 										{
-											UE_LOG(LogLocalFileReplay, Error, TEXT("FLocalFileNetworkReplayStreamer::RequestEventData_Internal. DecryptBuffer failed."));
+											UE_LOGF(LogLocalFileReplay, Error, "FLocalFileNetworkReplayStreamer::RequestEventData_Internal. DecryptBuffer failed.");
 											RequestData.DelegateResult.Result = EStreamingOperationResult::DecryptFailure;
 											break;
 										}
@@ -1565,7 +1598,7 @@ void FLocalFileNetworkReplayStreamer::RequestEventData_Internal(const FString& R
 									}
 									else
 									{
-										UE_LOG(LogLocalFileReplay, Error, TEXT("FLocalFileNetworkReplayStreamer::RequestEventData_Internal. Encrypted event but streamer does not support encryption."));
+										UE_LOGF(LogLocalFileReplay, Error, "FLocalFileNetworkReplayStreamer::RequestEventData_Internal. Encrypted event but streamer does not support encryption.");
 										RequestData.DelegateResult.Result = EStreamingOperationResult::Unsupported;
 										break;
 									}
@@ -1578,7 +1611,7 @@ void FLocalFileNetworkReplayStreamer::RequestEventData_Internal(const FString& R
 							}
 						}
 
-						LocalFileAr = nullptr;
+						LocalFileReader = nullptr;
 
 						// we didn't find the event
 						if (!bEventFound)
@@ -1588,13 +1621,13 @@ void FLocalFileNetworkReplayStreamer::RequestEventData_Internal(const FString& R
 					}
 					else
 					{
-						UE_LOG(LogLocalFileReplay, Error, TEXT("FLocalFileNetworkReplayStreamer::RequestEventData_Internal. Unable to read replay file: %s"), *FullDemoFilename);
+						UE_LOGF(LogLocalFileReplay, Error, "FLocalFileNetworkReplayStreamer::RequestEventData_Internal. Unable to read replay file: %ls", *FullDemoFilename);
 						RequestData.DelegateResult.Result = EStreamingOperationResult::Unspecified;
 					}
 				}
 				else
 				{
-					UE_LOG(LogLocalFileReplay, Error, TEXT("FLocalFileNetworkReplayStreamer::RequestEventData_Internal. Failed to read the replay info: %s"), *FileName);
+					UE_LOGF(LogLocalFileReplay, Error, "FLocalFileNetworkReplayStreamer::RequestEventData_Internal. Failed to read the replay info: %ls", *FileName);
 					RequestData.DelegateResult.Result = EStreamingOperationResult::Unspecified;
 				}
 			}
@@ -1635,8 +1668,8 @@ void FLocalFileNetworkReplayStreamer::RequestEventGroupData(const FString& Repla
 				FLocalFileReplayInfo StoredReplayInfo;
 				if (ReadReplayInfo(FileName, StoredReplayInfo))
 				{
-					TSharedPtr<FArchive> LocalFileAr = CreateLocalFileReader(FullDemoFilename);
-					if (LocalFileAr.IsValid())
+					TSharedPtr<FArchive> LocalFileReader = CreateLocalFileReader(FullDemoFilename);
+					if (LocalFileReader.IsValid())
 					{
 						bool bGroupFound = false;
 
@@ -1646,7 +1679,7 @@ void FLocalFileNetworkReplayStreamer::RequestEventGroupData(const FString& Repla
 							{
 								bGroupFound = true;
 
-								LocalFileAr->Seek(EventInfo.EventDataOffset);
+								LocalFileReader->Seek(EventInfo.EventDataOffset);
 
 								RequestData.DelegateResult.Result = EStreamingOperationResult::Success;
 								
@@ -1660,7 +1693,7 @@ void FLocalFileNetworkReplayStreamer::RequestEventGroupData(const FString& Repla
 								TArray<uint8> EventData;
 
 								EventData.AddUninitialized(EventInfo.SizeInBytes);
-								LocalFileAr->Serialize(EventData.GetData(), EventData.Num());
+								LocalFileReader->Serialize(EventData.GetData(), EventData.Num());
 
 								if (StoredReplayInfo.bEncrypted)
 								{
@@ -1672,7 +1705,7 @@ void FLocalFileNetworkReplayStreamer::RequestEventGroupData(const FString& Repla
 										
 										if (!DecryptBuffer(EventData, PlaintextData, StoredReplayInfo.EncryptionKey))
 										{
-											UE_LOG(LogLocalFileReplay, Error, TEXT("FLocalFileNetworkReplayStreamer::RequestEventData_Internal. DecryptBuffer failed."));
+											UE_LOGF(LogLocalFileReplay, Error, "FLocalFileNetworkReplayStreamer::RequestEventData_Internal. DecryptBuffer failed.");
 											RequestData.DelegateResult.Result = EStreamingOperationResult::DecryptFailure;
 											break;
 										}
@@ -1681,7 +1714,7 @@ void FLocalFileNetworkReplayStreamer::RequestEventGroupData(const FString& Repla
 									}
 									else
 									{
-										UE_LOG(LogLocalFileReplay, Error, TEXT("FLocalFileNetworkReplayStreamer::RequestEventData_Internal. Encrypted event but streamer does not support encryption."));
+										UE_LOGF(LogLocalFileReplay, Error, "FLocalFileNetworkReplayStreamer::RequestEventData_Internal. Encrypted event but streamer does not support encryption.");
 										RequestData.DelegateResult.Result = EStreamingOperationResult::Unsupported;
 										break;
 									}
@@ -1699,17 +1732,17 @@ void FLocalFileNetworkReplayStreamer::RequestEventGroupData(const FString& Repla
 							RequestData.DelegateResult.Result = EStreamingOperationResult::EventNotFound;
 						}
 
-						LocalFileAr = nullptr;
+						LocalFileReader = nullptr;
 					}
 					else
 					{
-						UE_LOG(LogLocalFileReplay, Error, TEXT("FLocalFileNetworkReplayStreamer::RequestEventData_Internal. Failed to read the replay file: %s"), *FullDemoFilename);
+						UE_LOGF(LogLocalFileReplay, Error, "FLocalFileNetworkReplayStreamer::RequestEventData_Internal. Failed to read the replay file: %ls", *FullDemoFilename);
 						RequestData.DelegateResult.Result = EStreamingOperationResult::Unspecified;
 					}
 				}
 				else
 				{
-					UE_LOG(LogLocalFileReplay, Error, TEXT("FLocalFileNetworkReplayStreamer::RequestEventData_Internal. Failed to read the replay info: %s"), *FileName);
+					UE_LOGF(LogLocalFileReplay, Error, "FLocalFileNetworkReplayStreamer::RequestEventData_Internal. Failed to read the replay info: %ls", *FileName);
 					RequestData.DelegateResult.Result = EStreamingOperationResult::Unspecified;
 				}
 			}
@@ -1718,7 +1751,7 @@ void FLocalFileNetworkReplayStreamer::RequestEventGroupData(const FString& Repla
 
 void FLocalFileNetworkReplayStreamer::SearchEvents(const FString& EventGroup, const FSearchEventsCallback& Delegate)
 {
-	UE_LOG(LogLocalFileReplay, Log, TEXT("FLocalFileNetworkReplayStreamer::SearchEvents is currently unsupported."));
+	UE_LOGF(LogLocalFileReplay, Log, "FLocalFileNetworkReplayStreamer::SearchEvents is currently unsupported.");
 	FSearchEventsResult Result;
 	Result.Result = EStreamingOperationResult::Unsupported;
 	Delegate.ExecuteIfBound(Result);
@@ -1773,7 +1806,7 @@ void FLocalFileNetworkReplayStreamer::RenameReplayFriendlyName_Internal(const FS
 			const FString& FullReplayName = GetDemoFullFilename(ReplayName);
 			if (!FPaths::FileExists(FullReplayName))
 			{
-				UE_LOG(LogLocalFileReplay, Warning, TEXT("FLocalFileNetworkReplayStreamer::RenameReplayFriendlyName: Replay does not exist %s"), *ReplayName);
+				UE_LOGF(LogLocalFileReplay, Warning, "FLocalFileNetworkReplayStreamer::RenameReplayFriendlyName: Replay does not exist %ls", *ReplayName);
 				RequestData.DelegateResult.Result = EStreamingOperationResult::ReplayNotFound;
 				return;
 			}
@@ -1783,16 +1816,16 @@ void FLocalFileNetworkReplayStreamer::RenameReplayFriendlyName_Internal(const FS
 
 			// Do this inside a scope, to make sure the file archive is closed before continuing.
 			{
-				TSharedPtr<FArchive> ReadAr = CreateLocalFileReader(FullReplayName);
-				if (!ReadAr.IsValid() || ReadAr->TotalSize() <= 0 || !ReadReplayInfo(*ReadAr.Get(), TempReplayInfo, SerializationInfo, EReadReplayInfoFlags::None))
+				TSharedPtr<FArchive> LocalFileReader = CreateLocalFileReader(FullReplayName);
+				if (!LocalFileReader.IsValid() || LocalFileReader->TotalSize() <= 0 || !ReadReplayInfo(*LocalFileReader.Get(), TempReplayInfo, SerializationInfo, EReadReplayInfoFlags::None))
 				{
-					UE_LOG(LogLocalFileReplay, Warning, TEXT("FLocalFileNetworkReplayStreamer::RenameReplayFriendlyName: Failed to read replay info %s"), *ReplayName);
+					UE_LOGF(LogLocalFileReplay, Warning, "FLocalFileNetworkReplayStreamer::RenameReplayFriendlyName: Failed to read replay info %ls", *ReplayName);
 					return;
 				}
 
 				if (SerializationInfo.GetLocalFileReplayVersion() < FLocalFileReplayCustomVersion::FixedSizeFriendlyName)
 				{
-					UE_LOG(LogLocalFileReplay, Warning, TEXT("FLocalFileNetworkReplayStreamer::RenameReplayFriendlyName: Replay too old to rename safely %s"), *ReplayName);
+					UE_LOGF(LogLocalFileReplay, Warning, "FLocalFileNetworkReplayStreamer::RenameReplayFriendlyName: Replay too old to rename safely %ls", *ReplayName);
 					return;
 				}
 			}
@@ -1801,10 +1834,13 @@ void FLocalFileNetworkReplayStreamer::RenameReplayFriendlyName_Internal(const FS
 
 			// Do this inside a scope, to make sure the file archive is closed before continuing.
 			{
-				TSharedPtr<FArchive> WriteAr = CreateLocalFileWriter(FullReplayName);
-				if (!WriteAr.IsValid() || WriteAr->TotalSize() <= 0 || !WriteReplayInfo(*WriteAr.Get(), TempReplayInfo, SerializationInfo))
+				// ensure existing replay is flushed and closed
+				LocalFileAr = nullptr;
+
+				TSharedPtr<FArchive> LocalFileWriter = CreateLocalFileWriter(FullReplayName);
+				if (!LocalFileWriter.IsValid() || LocalFileWriter->TotalSize() <= 0 || !WriteReplayInfo(*LocalFileWriter.Get(), TempReplayInfo, SerializationInfo))
 				{
-					UE_LOG(LogLocalFileReplay, Warning, TEXT("FLocalFileNetworkReplayStreamer::RenameReplayFriendlyName: Failed to write replay info %s"), *ReplayName);
+					UE_LOGF(LogLocalFileReplay, Warning, "FLocalFileNetworkReplayStreamer::RenameReplayFriendlyName: Failed to write replay info %ls", *ReplayName);
 					return;
 				}
 			}
@@ -1833,7 +1869,7 @@ void FLocalFileNetworkReplayStreamer::RenameReplay_Internal(const FString& Repla
 			const FString& FullReplayName = GetDemoFullFilename(ReplayName);
 			if (!FPaths::FileExists(FullReplayName))
 			{
-				UE_LOG(LogLocalFileReplay, Warning, TEXT("FLocalFileNetworkReplayStreamer::RenameReplay: Replay does not exist (old %s new %s)"), *ReplayName, *NewName);
+				UE_LOGF(LogLocalFileReplay, Warning, "FLocalFileNetworkReplayStreamer::RenameReplay: Replay does not exist (old %ls new %ls)", *ReplayName, *NewName);
 				RequestData.DelegateResult.Result = EStreamingOperationResult::ReplayNotFound;
 				return;
 			}
@@ -1846,13 +1882,13 @@ void FLocalFileNetworkReplayStreamer::RenameReplay_Internal(const FString& Repla
 			// Sanity check to make sure the input name isn't changing directories.
 			if (NewName != NewReplayBaseName)
 			{
-				UE_LOG(LogLocalFileReplay, Warning, TEXT("FLocalFileNetworkReplayStreamer::RenameReplay: Path separator characters present in replay (old %s new %s)"), *ReplayName, *NewName);
+				UE_LOGF(LogLocalFileReplay, Warning, "FLocalFileNetworkReplayStreamer::RenameReplay: Path separator characters present in replay (old %ls new %ls)", *ReplayName, *NewName);
 				return;
 			}
 
 			if (!IFileManager::Get().Move(*NewReplayName, *FullReplayName, /* bReplace= */ false))
 			{
-				UE_LOG(LogLocalFileReplay, Warning, TEXT("FLocalFileNetworkReplayStreamer::RenameReplay: Failed to rename replay (old %s new %s)"), *ReplayName, *NewName);
+				UE_LOGF(LogLocalFileReplay, Warning, "FLocalFileNetworkReplayStreamer::RenameReplay: Failed to rename replay (old %ls new %ls)", *ReplayName, *NewName);
 				return;
 			}
 
@@ -1872,7 +1908,7 @@ void FLocalFileNetworkReplayStreamer::FlushStream(const uint32 TimeInMS)
 	if (IsFileRequestPendingOrInProgress(EQueuedLocalFileRequestType::WriteHeader))
 	{
 		// If we haven't uploaded the header, or we are not recording, we don't need to flush
-		UE_LOG( LogLocalFileReplay, Warning, TEXT( "FLocalFileNetworkReplayStreamer::FlushStream. Waiting on header upload." ) );
+		UE_LOGF( LogLocalFileReplay, Warning, "FLocalFileNetworkReplayStreamer::FlushStream. Waiting on header upload." );
 		return;
 	}
 
@@ -1899,7 +1935,6 @@ void FLocalFileNetworkReplayStreamer::FlushStream(const uint32 TimeInMS)
 		{
 			SCOPE_CYCLE_COUNTER(STAT_LocalReplay_FlushStream);
 
-			TSharedPtr<FArchive> LocalFileAr = CreateLocalFileWriter(GetDemoFullFilename(CurrentStreamName));
 			if (LocalFileAr.IsValid())
 			{
 				LocalFileAr->Seek(LocalFileAr->TotalSize());
@@ -1914,7 +1949,7 @@ void FLocalFileNetworkReplayStreamer::FlushStream(const uint32 TimeInMS)
 
 					if (!CompressBuffer(StreamData, CompressedData))
 					{
-						UE_LOG(LogLocalFileReplay, Warning, TEXT("FLocalFileNetworkReplayStreamer::FlushStream - CompressBuffer failed"));
+						UE_LOGF(LogLocalFileReplay, Warning, "FLocalFileNetworkReplayStreamer::FlushStream - CompressBuffer failed");
 						ReplayResult = ELocalFileReplayResult::CompressBuffer;
 						return;
 					}
@@ -1932,7 +1967,7 @@ void FLocalFileNetworkReplayStreamer::FlushStream(const uint32 TimeInMS)
 
 					if (!EncryptBuffer(CompressedData, EncryptedData, TaskReplayInfo.EncryptionKey))
 					{
-						UE_LOG(LogLocalFileReplay, Warning, TEXT("FLocalFileNetworkReplayStreamer::FlushStream - EncryptBuffer failed"));
+						UE_LOGF(LogLocalFileReplay, Warning, "FLocalFileNetworkReplayStreamer::FlushStream - EncryptBuffer failed");
 						ReplayResult = ELocalFileReplayResult::EncryptBuffer;
 						return;
 					}
@@ -1995,11 +2030,9 @@ void FLocalFileNetworkReplayStreamer::FlushStream(const uint32 TimeInMS)
 					TaskReplayInfo.TotalDataSizeInBytes += DataInfo.MemorySizeInBytes;
 				}
 
-				LocalFileAr = nullptr;
-
 				TaskReplayInfo.LengthInMS = TotalLengthInMS;
 
-				WriteReplayInfo(CurrentStreamName, TaskReplayInfo);
+				WriteReplayInfo(*LocalFileAr.Get(), TaskReplayInfo);
 			}
 			else
 			{
@@ -2014,7 +2047,7 @@ void FLocalFileNetworkReplayStreamer::FlushStream(const uint32 TimeInMS)
 			}
 			else
 			{
-				UE_LOG(LogLocalFileReplay, Error, TEXT("FLocalFileNetworkReplayStreamer::FlushStream failed."));
+				UE_LOGF(LogLocalFileReplay, Error, "FLocalFileNetworkReplayStreamer::FlushStream failed.");
 				SetLastError(ReplayResult);
 			}
 		});
@@ -2033,7 +2066,7 @@ void FLocalFileNetworkReplayStreamer::FlushCheckpoint(const uint32 TimeInMS)
 {
 	if (CheckpointAr.TotalSize() == 0)
 	{
-		UE_LOG( LogLocalFileReplay, Warning, TEXT( "FLocalFileNetworkReplayStreamer::FlushCheckpoint. Checkpoint is empty." ) );
+		UE_LOGF( LogLocalFileReplay, Warning, "FLocalFileNetworkReplayStreamer::FlushCheckpoint. Checkpoint is empty." );
 		return;
 	}
 
@@ -2065,7 +2098,6 @@ void FLocalFileNetworkReplayStreamer::FlushCheckpointInternal(const uint32 TimeI
 			const int32 DataChunkIndex = TaskReplayInfo.DataChunks.Num();
 			const int32 CheckpointIndex = TaskReplayInfo.Checkpoints.Num();
 
-			TSharedPtr<FArchive> LocalFileAr = CreateLocalFileWriter(GetDemoFullFilename(CurrentStreamName));
 			if (LocalFileAr.IsValid())
 			{
 				LocalFileAr->Seek(LocalFileAr->TotalSize());
@@ -2078,7 +2110,7 @@ void FLocalFileNetworkReplayStreamer::FlushCheckpointInternal(const uint32 TimeI
 
 					if (!CompressBuffer(CheckpointData, CompressedData))
 					{
-						UE_LOG(LogLocalFileReplay, Warning, TEXT("FLocalFileNetworkReplayStreamer::FlushStream - CompressBuffer failed"));
+						UE_LOGF(LogLocalFileReplay, Warning, "FLocalFileNetworkReplayStreamer::FlushStream - CompressBuffer failed");
 						ReplayResult = ELocalFileReplayResult::CompressBuffer;
 						return;
 					}
@@ -2096,7 +2128,7 @@ void FLocalFileNetworkReplayStreamer::FlushCheckpointInternal(const uint32 TimeI
 
 					if (!EncryptBuffer(CompressedData, EncryptedData, TaskReplayInfo.EncryptionKey))
 					{
-						UE_LOG(LogLocalFileReplay, Warning, TEXT("FLocalFileNetworkReplayStreamer::FlushStream - EncryptBuffer failed"));
+						UE_LOGF(LogLocalFileReplay, Warning, "FLocalFileNetworkReplayStreamer::FlushStream - EncryptBuffer failed");
 						ReplayResult = ELocalFileReplayResult::EncryptBuffer;
 						return;
 					}
@@ -2124,7 +2156,7 @@ void FLocalFileNetworkReplayStreamer::FlushCheckpointInternal(const uint32 TimeI
 					FString Id = FString::Printf(TEXT("checkpoint%ld"), CheckpointIndex);
 					*LocalFileAr << Id;
 
-					FString Group = TEXT("checkpoint");
+					FString Group = "checkpoint";
 					*LocalFileAr << Group;
 
 					FString Metadata = FString::Printf(TEXT("%ld"), DataChunkIndex);
@@ -2165,7 +2197,6 @@ void FLocalFileNetworkReplayStreamer::FlushCheckpointInternal(const uint32 TimeI
 					CheckpointInfo.EventDataOffset = EventDataOffset;
 				}
 
-				LocalFileAr = nullptr;
 			}
 			else
 			{
@@ -2175,7 +2206,7 @@ void FLocalFileNetworkReplayStreamer::FlushCheckpointInternal(const uint32 TimeI
 
 			TaskReplayInfo.LengthInMS = TotalLengthInMS;
 
-			WriteReplayInfo(CurrentStreamName, TaskReplayInfo);
+			WriteReplayInfo(*LocalFileAr.Get(), TaskReplayInfo);
 		},
 		[this](ELocalFileReplayResult& ReplayResult)
 		{
@@ -2185,7 +2216,7 @@ void FLocalFileNetworkReplayStreamer::FlushCheckpointInternal(const uint32 TimeI
 			}
 			else
 			{
-				UE_LOG(LogLocalFileReplay, Error, TEXT("FLocalFileNetworkReplayStreamer::FlushCheckpointInternal failed."));
+				UE_LOGF(LogLocalFileReplay, Error, "FLocalFileNetworkReplayStreamer::FlushCheckpointInternal failed.");
 				SetLastError(ReplayResult);
 			}
 		});
@@ -2199,7 +2230,7 @@ void FLocalFileNetworkReplayStreamer::GotoCheckpointIndex(const int32 Checkpoint
 	if (IsFileRequestPendingOrInProgress(EQueuedLocalFileRequestType::ReadingCheckpoint))
 	{
 		// If we're currently going to a checkpoint now, ignore this request
-		UE_LOG(LogLocalFileReplay, Warning, TEXT("FLocalFileNetworkReplayStreamer::GotoCheckpointIndex. Busy processing another checkpoint."));
+		UE_LOGF(LogLocalFileReplay, Warning, "FLocalFileNetworkReplayStreamer::GotoCheckpointIndex. Busy processing another checkpoint.");
 		Delegate.ExecuteIfBound(FGotoResult());
 		return;
 	}
@@ -2209,7 +2240,7 @@ void FLocalFileNetworkReplayStreamer::GotoCheckpointIndex(const int32 Checkpoint
 		AddSimpleRequestToQueue(EQueuedLocalFileRequestType::ReadingCheckpoint, 
 			[]()
 			{
-				UE_LOG(LogLocalFileReplay, Verbose, TEXT("FLocalFileNetworkReplayStreamer::GotoCheckpointIndex"));
+				UE_LOGF(LogLocalFileReplay, Verbose, "FLocalFileNetworkReplayStreamer::GotoCheckpointIndex");
 			},
 			[this, Delegate]()
 			{
@@ -2253,7 +2284,7 @@ void FLocalFileNetworkReplayStreamer::GotoCheckpointIndex(const int32 Checkpoint
 
 	if (!CurrentReplayInfo.Checkpoints.IsValidIndex(CheckpointIndex))
 	{
-		UE_LOG(LogLocalFileReplay, Warning, TEXT("FLocalFileNetworkReplayStreamer::GotoCheckpointIndex. Invalid checkpoint index."));
+		UE_LOGF(LogLocalFileReplay, Warning, "FLocalFileNetworkReplayStreamer::GotoCheckpointIndex. Invalid checkpoint index.");
 		Delegate.ExecuteIfBound(FGotoResult());
 		return;
 	}
@@ -2275,8 +2306,8 @@ void FLocalFileNetworkReplayStreamer::GotoCheckpointIndex(const int32 Checkpoint
 
 			const FString FullDemoFilename = GetDemoFullFilename(CurrentStreamName);
 
-			TSharedPtr<FArchive> LocalFileAr = CreateLocalFileReader(FullDemoFilename);
-			if (LocalFileAr.IsValid())
+			TSharedPtr<FArchive> LocalFileReader = CreateLocalFileReader(FullDemoFilename);
+			if (LocalFileReader.IsValid())
 			{
 					TArray<uint8> CheckpointData;
 
@@ -2293,12 +2324,12 @@ void FLocalFileNetworkReplayStreamer::GotoCheckpointIndex(const int32 Checkpoint
 						}
 						else
 						{
-							LocalFileAr->Seek(TaskReplayInfo.Checkpoints[i].EventDataOffset);
+							LocalFileReader->Seek(TaskReplayInfo.Checkpoints[i].EventDataOffset);
 
 							CheckpointData.Reset();
 							CheckpointData.AddUninitialized(TaskReplayInfo.Checkpoints[i].SizeInBytes);
 
-							LocalFileAr->Serialize(CheckpointData.GetData(), CheckpointData.Num());
+							LocalFileReader->Serialize(CheckpointData.GetData(), CheckpointData.Num());
 
 							TArray<uint8> PlaintextData;
 
@@ -2311,14 +2342,14 @@ void FLocalFileNetworkReplayStreamer::GotoCheckpointIndex(const int32 Checkpoint
 
 									if (!DecryptBuffer(CheckpointData, PlaintextData, TaskReplayInfo.EncryptionKey))
 									{
-										UE_LOG(LogLocalFileReplay, Error, TEXT("FLocalFileNetworkReplayStreamer::GotoCheckpointIndexDelta. DecryptBuffer FAILED."));
+										UE_LOGF(LogLocalFileReplay, Error, "FLocalFileNetworkReplayStreamer::GotoCheckpointIndexDelta. DecryptBuffer FAILED.");
 										RequestData.DataBuffer.Empty();
 										return;
 									}
 								}
 								else
 								{
-									UE_LOG(LogLocalFileReplay, Error, TEXT("FLocalFileNetworkReplayStreamer::GotoCheckpointIndexDelta. Encrypted checkpoint but streamer does not support encryption."));
+									UE_LOGF(LogLocalFileReplay, Error, "FLocalFileNetworkReplayStreamer::GotoCheckpointIndexDelta. Encrypted checkpoint but streamer does not support encryption.");
 									RequestData.DataBuffer.Empty();
 									return;
 								}
@@ -2338,14 +2369,14 @@ void FLocalFileNetworkReplayStreamer::GotoCheckpointIndex(const int32 Checkpoint
 
 									if (!DecompressBuffer(PlaintextData, UncompressedData))
 									{
-										UE_LOG(LogLocalFileReplay, Error, TEXT("FLocalFileNetworkReplayStreamer::GotoCheckpointIndexDelta. DecompressBuffer FAILED."));
+										UE_LOGF(LogLocalFileReplay, Error, "FLocalFileNetworkReplayStreamer::GotoCheckpointIndexDelta. DecompressBuffer FAILED.");
 										RequestData.DataBuffer.Empty();
 										return;
 									}
 								}
 								else
 								{
-									UE_LOG(LogLocalFileReplay, Error, TEXT("FLocalFileNetworkReplayStreamer::GotoCheckpointIndexDelta. Compressed checkpoint but streamer does not support compression."));
+									UE_LOGF(LogLocalFileReplay, Error, "FLocalFileNetworkReplayStreamer::GotoCheckpointIndexDelta. Compressed checkpoint but streamer does not support compression.");
 									RequestData.DataBuffer.Empty();
 									return;
 								}
@@ -2379,7 +2410,7 @@ void FLocalFileNetworkReplayStreamer::GotoCheckpointIndex(const int32 Checkpoint
 
 			if (RequestData.DataBuffer.Num() == 0)
 			{
-				UE_LOG(LogLocalFileReplay, Warning, TEXT("FLocalFileNetworkReplayStreamer::GotoCheckpointIndexDelta. Checkpoint empty."));
+				UE_LOGF(LogLocalFileReplay, Warning, "FLocalFileNetworkReplayStreamer::GotoCheckpointIndexDelta. Checkpoint empty.");
 				Delegate.ExecuteIfBound(RequestData.DelegateResult);
 				LastGotoTimeInMS = -1;
 				return;
@@ -2422,7 +2453,7 @@ void FLocalFileNetworkReplayStreamer::GotoCheckpointIndex(const int32 Checkpoint
 			}
 			else
 			{
-				UE_LOG(LogLocalFileReplay, Error, TEXT("FLocalFileNetworkReplayStreamer::GotoCheckpointIndexDelta. Checkpoint data chunk index invalid: %d"), DataChunkIndex);
+				UE_LOGF(LogLocalFileReplay, Error, "FLocalFileNetworkReplayStreamer::GotoCheckpointIndexDelta. Checkpoint data chunk index invalid: %d", DataChunkIndex);
 				Delegate.ExecuteIfBound(RequestData.DelegateResult);
 				LastGotoTimeInMS = -1;
 				return;
@@ -2452,7 +2483,7 @@ void FLocalFileNetworkReplayStreamer::GotoCheckpointIndex(const int32 Checkpoint
 
 			Delegate.ExecuteIfBound(RequestData.DelegateResult);
 
-			UE_LOG(LogLocalFileReplay, Verbose, TEXT("FLocalFileNetworkReplayStreamer::GotoCheckpointIndexDelta. SUCCESS. StreamChunkIndex: %i"), StreamChunkIndex);
+			UE_LOGF(LogLocalFileReplay, Verbose, "FLocalFileNetworkReplayStreamer::GotoCheckpointIndexDelta. SUCCESS. StreamChunkIndex: %i", StreamChunkIndex);
 
 			// Reset things
 			LastGotoTimeInMS = -1;
@@ -2477,14 +2508,14 @@ void FLocalFileNetworkReplayStreamer::GotoCheckpointIndex(const int32 Checkpoint
 
 			const FString FullDemoFilename = GetDemoFullFilename(CurrentStreamName);
 
-			TSharedPtr<FArchive> LocalFileAr = CreateLocalFileReader(FullDemoFilename);
-			if (LocalFileAr.IsValid())
+			TSharedPtr<FArchive> LocalFileReader = CreateLocalFileReader(FullDemoFilename);
+			if (LocalFileReader.IsValid())
 			{
-				LocalFileAr->Seek(TaskReplayInfo.Checkpoints[CheckpointIndex].EventDataOffset);
+				LocalFileReader->Seek(TaskReplayInfo.Checkpoints[CheckpointIndex].EventDataOffset);
 
 				RequestData.DataBuffer.AddUninitialized(TaskReplayInfo.Checkpoints[CheckpointIndex].SizeInBytes);
 
-					LocalFileAr->Serialize(RequestData.DataBuffer.GetData(), RequestData.DataBuffer.Num());
+				LocalFileReader->Serialize(RequestData.DataBuffer.GetData(), RequestData.DataBuffer.Num());
 
 					// Get the checkpoint data
 					
@@ -2498,7 +2529,7 @@ void FLocalFileNetworkReplayStreamer::GotoCheckpointIndex(const int32 Checkpoint
 
 						if (!DecryptBuffer(RequestData.DataBuffer, DecryptedData, TaskReplayInfo.EncryptionKey))
 							{
-								UE_LOG(LogLocalFileReplay, Error, TEXT("FLocalFileNetworkReplayStreamer::GotoCheckpointIndex. DecryptBuffer FAILED."));
+								UE_LOGF(LogLocalFileReplay, Error, "FLocalFileNetworkReplayStreamer::GotoCheckpointIndex. DecryptBuffer FAILED.");
 								RequestData.DataBuffer.Empty();
 								return;
 							}
@@ -2507,7 +2538,7 @@ void FLocalFileNetworkReplayStreamer::GotoCheckpointIndex(const int32 Checkpoint
 						}
 						else
 						{
-							UE_LOG(LogLocalFileReplay, Error, TEXT("FLocalFileNetworkReplayStreamer::GotoCheckpointIndex. Encrypted checkpoint but streamer does not support encryption."));
+							UE_LOGF(LogLocalFileReplay, Error, "FLocalFileNetworkReplayStreamer::GotoCheckpointIndex. Encrypted checkpoint but streamer does not support encryption.");
 							RequestData.DataBuffer.Empty();
 							return;
 						}
@@ -2523,7 +2554,7 @@ void FLocalFileNetworkReplayStreamer::GotoCheckpointIndex(const int32 Checkpoint
 
 							if (!DecompressBuffer(RequestData.DataBuffer, UncompressedData))
 							{
-								UE_LOG(LogLocalFileReplay, Error, TEXT("FLocalFileNetworkReplayStreamer::GotoCheckpointIndex. DecompressBuffer FAILED."));
+								UE_LOGF(LogLocalFileReplay, Error, "FLocalFileNetworkReplayStreamer::GotoCheckpointIndex. DecompressBuffer FAILED.");
 								RequestData.DataBuffer.Empty();
 								return;
 							}
@@ -2532,13 +2563,13 @@ void FLocalFileNetworkReplayStreamer::GotoCheckpointIndex(const int32 Checkpoint
 						}
 						else
 						{
-							UE_LOG(LogLocalFileReplay, Error, TEXT("FLocalFileNetworkReplayStreamer::GotoCheckpointIndex. Compressed checkpoint but streamer does not support compression."));
+							UE_LOGF(LogLocalFileReplay, Error, "FLocalFileNetworkReplayStreamer::GotoCheckpointIndex. Compressed checkpoint but streamer does not support compression.");
 							RequestData.DataBuffer.Empty();
 							return;
 						}
 					}
 
-				LocalFileAr = nullptr;
+				LocalFileReader = nullptr;
 			}
 		},
 		[this, CheckpointIndex, Delegate](TLocalFileRequestCommonData<FGotoResult>& RequestData)
@@ -2552,7 +2583,7 @@ void FLocalFileNetworkReplayStreamer::GotoCheckpointIndex(const int32 Checkpoint
 
 			if (RequestData.DataBuffer.Num() == 0)
 			{
-				UE_LOG(LogLocalFileReplay, Warning, TEXT("FLocalFileNetworkReplayStreamer::GotoCheckpointIndex. Checkpoint empty."));
+				UE_LOGF(LogLocalFileReplay, Warning, "FLocalFileNetworkReplayStreamer::GotoCheckpointIndex. Checkpoint empty.");
 				Delegate.ExecuteIfBound(RequestData.DelegateResult);
 				LastGotoTimeInMS = -1;
 				return;
@@ -2622,7 +2653,7 @@ void FLocalFileNetworkReplayStreamer::GotoCheckpointIndex(const int32 Checkpoint
 
 			Delegate.ExecuteIfBound(RequestData.DelegateResult);
 
-			UE_LOG(LogLocalFileReplay, Verbose, TEXT("FLocalFileNetworkReplayStreamer::GotoCheckpointIndex. SUCCESS. StreamChunkIndex: %i"), StreamChunkIndex);
+			UE_LOGF(LogLocalFileReplay, Verbose, "FLocalFileNetworkReplayStreamer::GotoCheckpointIndex. SUCCESS. StreamChunkIndex: %i", StreamChunkIndex);
 
 			// Reset things
 			LastGotoTimeInMS = -1;
@@ -2636,12 +2667,12 @@ void FLocalFileNetworkReplayStreamer::GotoTimeInMS(const uint32 TimeInMS, const 
 	{
 		// If we're processing requests, be on the safe side and cancel the scrub
 		// FIXME: We can cancel the in-flight requests as well
-		UE_LOG(LogLocalFileReplay, Log, TEXT("FLocalFileNetworkReplayStreamer::GotoTimeInMS. Busy processing pending requests."));
+		UE_LOGF(LogLocalFileReplay, Log, "FLocalFileNetworkReplayStreamer::GotoTimeInMS. Busy processing pending requests.");
 		Delegate.ExecuteIfBound( FGotoResult() );
 		return;
 	}
 
-	UE_LOG(LogLocalFileReplay, Verbose, TEXT("FLocalFileNetworkReplayStreamer::GotoTimeInMS. TimeInMS: %i"), (int)TimeInMS );
+	UE_LOGF(LogLocalFileReplay, Verbose, "FLocalFileNetworkReplayStreamer::GotoTimeInMS. TimeInMS: %i", (int)TimeInMS );
 
 	check(LastGotoTimeInMS == -1);
 
@@ -2719,7 +2750,7 @@ bool FLocalFileNetworkReplayStreamer::ProcessNextFileRequest()
 		TSharedPtr<FQueuedLocalFileRequest, ESPMode::ThreadSafe> QueuedRequest = QueuedRequests[0];
 		QueuedRequests.RemoveAt( 0 );
 
-		UE_LOG(LogLocalFileReplay, Verbose, TEXT("FLocalFileNetworkReplayStreamer::ProcessNextFileRequest. Dequeue Type: %s"), EQueuedLocalFileRequestType::ToString(QueuedRequest->GetRequestType()));
+		UE_LOGF(LogLocalFileReplay, Verbose, "FLocalFileNetworkReplayStreamer::ProcessNextFileRequest. Dequeue Type: %ls", EQueuedLocalFileRequestType::ToString(QueuedRequest->GetRequestType()));
 
 		check( !ActiveRequest.IsValid() );
 
@@ -2876,7 +2907,7 @@ bool FLocalFileNetworkReplayStreamer::GetDemoFreeStorageSpace(uint64& DiskFreeSp
 	}
 	else
 	{
-		UE_LOG(LogLocalFileReplay, Log, TEXT("Failed to get persistent storage useage for %s from the FPeristentStorageManager, falling back to global total disk size"), *DemoPath);
+		UE_LOGF(LogLocalFileReplay, Log, "Failed to get persistent storage useage for %ls from the FPeristentStorageManager, falling back to global total disk size", *DemoPath);
 	}
 #endif
 
@@ -2898,7 +2929,7 @@ bool FLocalFileNetworkReplayStreamer::GetDemoFreeStorageSpace(uint64& DiskFreeSp
 
 		if (!bActualStorageQueryResult)
 		{
-			UE_LOG(LogLocalFileReplay, Log, TEXT("FLocalFileNetworkReplayStreamer::GetDemoFreeStorageSpace. Unable to determine free space in %s."), *DemoPath);
+			UE_LOGF(LogLocalFileReplay, Log, "FLocalFileNetworkReplayStreamer::GetDemoFreeStorageSpace. Unable to determine free space in %ls.", *DemoPath);
 			return false;
 		}
 	}
@@ -2940,11 +2971,11 @@ bool FLocalFileNetworkReplayStreamer::CleanUpOldReplays(const FString& DemoPath,
 				return Other.TimeStamp < TimeStamp;
 			}
 		};
-		
+
 		// All the replays in the base DemoPath come first
 		TArray<FAutoReplayInfo> SortedAutoReplays;
 		{
-			const FString WildCardPath = GetDemoFullFilename(DemoPath, AutoPrefix + FString(TEXT("*")));
+			const FString WildCardPath = GetDemoFullFilename(DemoPath, AutoPrefix + FString("*"));
 
 			TArray<FString> FoundAutoReplays;
 			FileManager.FindFiles(FoundAutoReplays, *WildCardPath, /* bFiles= */ true, /* bDirectories= */ false);
@@ -2970,13 +3001,13 @@ bool FLocalFileNetworkReplayStreamer::CleanUpOldReplays(const FString& DemoPath,
 			// Try deleting the replay
 			if (!ensureMsgf(FileManager.Delete(*OldestReplay.Path, /*bRequireExists=*/ true, /*bEvenIfReadOnly=*/ true), TEXT("FLocalFileNetworkReplayStreamer::CleanUpOldReplays: Failed to delete old replay %s"), *OldestReplay.Path))
 			{
-				UE_LOG(LogLocalFileReplay, Warning, TEXT("FLocalFileNetworkReplayStreamer::CleanUpOldReplays. Unable to delete old replay %s."), *OldestReplay.Path);
+				UE_LOGF(LogLocalFileReplay, Warning, "FLocalFileNetworkReplayStreamer::CleanUpOldReplays. Unable to delete old replay %ls.", *OldestReplay.Path);
 				return false;
 			}
 
 			if (!GetDemoFreeStorageSpace(TotalDiskFreeSpace, DemoPath))
 			{
-				UE_LOG(LogLocalFileReplay, Warning, TEXT("FLocalFileNetworkReplayStreamer::CleanUpOldReplays. Unable to refresh free space in %s."), *DemoPath);
+				UE_LOGF(LogLocalFileReplay, Warning, "FLocalFileNetworkReplayStreamer::CleanUpOldReplays. Unable to refresh free space in %ls.", *DemoPath);
 				return false;
 			}
 		}
@@ -3016,13 +3047,13 @@ bool FLocalFileNetworkReplayStreamer::CleanUpOldReplays(const FString& DemoPath,
 			// Try deleting the replay
 			if (!ensureMsgf(FileManager.Delete(*OldestReplay.Path, /*bRequireExists=*/ true, /*bEvenIfReadOnly=*/ true), TEXT("FLocalFileNetworkReplayStreamer::CleanUpOldReplays: Failed to delete old replay %s"), *OldestReplay.Path))
 			{
-				UE_LOG(LogLocalFileReplay, Warning, TEXT("FLocalFileNetworkReplayStreamer::CleanUpOldReplays. Unable to delete old replay %s."), *OldestReplay.Path);
+				UE_LOGF(LogLocalFileReplay, Warning, "FLocalFileNetworkReplayStreamer::CleanUpOldReplays. Unable to delete old replay %ls.", *OldestReplay.Path);
 				return false;
 			}
 
 			if (!GetDemoFreeStorageSpace(TotalDiskFreeSpace, DemoPath))
 			{
-				UE_LOG(LogLocalFileReplay, Warning, TEXT("FLocalFileNetworkReplayStreamer::CleanUpOldReplays. Unable to refresh free space in %s."), *DemoPath);
+				UE_LOGF(LogLocalFileReplay, Warning, "FLocalFileNetworkReplayStreamer::CleanUpOldReplays. Unable to refresh free space in %ls.", *DemoPath);
 				return false;
 			}
 		}
@@ -3050,7 +3081,14 @@ FString FLocalFileNetworkReplayStreamer::GetAutomaticDemoName() const
 			return FString();
 		}
 
-		return AutoPrefix + FDateTime::Now().ToString();
+		const FString FinalDemoName =
+			UE::Net::LocalFileReplay::CVarbUsePlayerAccountIdPostfix->GetBool()
+			? AutoPrefix + GetLocalPlayerUniqueNetId() + "-" + FDateTime::Now().ToString()
+			: AutoPrefix + FDateTime::Now().ToString();
+
+		UE_LOGF(LogLocalFileReplay, Verbose, "FLocalFileNetworkReplayStreamer::CleanUpOldReplays. FinalDemoName: %ls.", *FinalDemoName);
+
+		return FinalDemoName;
 	}
 	else
 	{
@@ -3079,6 +3117,9 @@ FString FLocalFileNetworkReplayStreamer::GetAutomaticDemoName() const
 
 			++i;
 		}
+
+		UE_LOGF(LogLocalFileReplay, Verbose, "FLocalFileNetworkReplayStreamer::CleanUpOldReplays. FinalDemoName: %ls.", *FinalDemoName);
+
 		return FinalDemoName;
 	}
 }
@@ -3087,6 +3128,29 @@ const FString& FLocalFileNetworkReplayStreamer::GetDefaultDemoSavePath()
 {
 	static const FString DefaultDemoSavePath = FPaths::Combine(*FPaths::ProjectSavedDir(), TEXT("Demos/"));
 	return DefaultDemoSavePath;
+}
+
+FString FLocalFileNetworkReplayStreamer::GetLocalPlayerUniqueNetId() const
+{
+	if (GEngine)
+	{
+		if (UWorld* World = GWorld.GetReference())
+		{
+			if (const APlayerController* LocalPC = GEngine->GetFirstLocalPlayerController(World))
+			{
+				if (const ULocalPlayer* LocalPlayer = LocalPC->GetLocalPlayer())
+				{
+					const FUniqueNetIdRepl LocalPlayerNetId = LocalPlayer->GetPreferredUniqueNetId();
+					if (LocalPlayerNetId.IsValid())
+					{
+						return LocalPlayerNetId->ToString();
+					}
+				}
+			}
+		}
+	}
+
+	return FString();
 }
 
 uint32 FLocalFileNetworkReplayStreamer::GetMaxFriendlyNameSize() const
@@ -3112,17 +3176,17 @@ void FLocalFileNetworkReplayStreamer::DownloadHeader(const FDownloadHeaderCallba
 
 				const FString FullDemoFilename = GetDemoFullFilename(CurrentStreamName);
 
-				TSharedPtr<FArchive> LocalFileAr = CreateLocalFileReader(FullDemoFilename);
-				if (LocalFileAr.IsValid())
+				TSharedPtr<FArchive> LocalFileReader = CreateLocalFileReader(FullDemoFilename);
+				if (LocalFileReader.IsValid())
 				{
 					HeaderData.AddUninitialized(HeaderSize);
 
-					LocalFileAr->Seek(HeaderOffset);
-					LocalFileAr->Serialize((void*)HeaderData.GetData(), HeaderData.Num());
+					LocalFileReader->Seek(HeaderOffset);
+					LocalFileReader->Serialize((void*)HeaderData.GetData(), HeaderData.Num());
 
 					RequestData.DelegateResult.Result = EStreamingOperationResult::Success;
 
-					LocalFileAr = nullptr;
+					LocalFileReader = nullptr;
 				}
 			},
 			[this, Delegate](TLocalFileRequestCommonData<FDownloadHeaderResult>& RequestData)
@@ -3146,20 +3210,20 @@ void FLocalFileNetworkReplayStreamer::WriteHeader()
 	if (CurrentStreamName.IsEmpty())
 	{
 		// IF there is no active session, or we are not recording, we don't need to flush
-		UE_LOG(LogLocalFileReplay, Warning, TEXT("FLocalFileNetworkReplayStreamer::WriteHeader. No session name!"));
+		UE_LOGF(LogLocalFileReplay, Warning, "FLocalFileNetworkReplayStreamer::WriteHeader. No session name!");
 		return;
 	}
 
 	if (HeaderAr.TotalSize() == 0)
 	{
 		// Header wasn't serialized
-		UE_LOG(LogLocalFileReplay, Warning, TEXT("FLocalFileNetworkReplayStreamer::WriteHeader. No header to upload"));
+		UE_LOGF(LogLocalFileReplay, Warning, "FLocalFileNetworkReplayStreamer::WriteHeader. No header to upload");
 		return;
 	}
 
 	if (!IsStreaming())
 	{
-		UE_LOG(LogLocalFileReplay, Warning, TEXT("FLocalFileNetworkReplayStreamer::WriteHeader. Not currently streaming"));
+		UE_LOGF(LogLocalFileReplay, Warning, "FLocalFileNetworkReplayStreamer::WriteHeader. Not currently streaming");
 		return;
 	}
 
@@ -3168,7 +3232,6 @@ void FLocalFileNetworkReplayStreamer::WriteHeader()
 		{
 			SCOPE_CYCLE_COUNTER(STAT_LocalReplay_FlushHeader);
 
-			TSharedPtr<FArchive> LocalFileAr = CreateLocalFileWriter(GetDemoFullFilename(CurrentStreamName));
 			if (LocalFileAr.IsValid())
 			{
 				if (TaskReplayInfo.HeaderChunkIndex == INDEX_NONE)
@@ -3177,7 +3240,7 @@ void FLocalFileNetworkReplayStreamer::WriteHeader()
 					FLocalFileReplayInfo TestInfo;
 					if (ReadReplayInfo(CurrentStreamName, TestInfo))
 					{
-						UE_LOG(LogLocalFileReplay, Error, TEXT("FLocalFileNetworkReplayStreamer::WriteHeader - Current file already has unexpected header"));
+						UE_LOGF(LogLocalFileReplay, Error, "FLocalFileNetworkReplayStreamer::WriteHeader - Current file already has unexpected header");
 						ReplayResult = ELocalFileReplayResult::InvalidReplayInfo;
 						return;
 					}
@@ -3217,7 +3280,6 @@ void FLocalFileNetworkReplayStreamer::WriteHeader()
 				const int32 DataOffset = IntCastChecked<int32>(LocalFileAr->Tell());
 
 				LocalFileAr->Serialize((void*)HeaderData.GetData(), HeaderData.Num());
-				LocalFileAr = nullptr;
 
 				if (TaskReplayInfo.HeaderChunkIndex == INDEX_NONE)
 				{
@@ -3243,7 +3305,7 @@ void FLocalFileNetworkReplayStreamer::WriteHeader()
 			}
 			else
 			{
-				UE_LOG(LogLocalFileReplay, Error, TEXT("FLocalFileNetworkReplayStreamer::WriteHeader failed."));
+				UE_LOGF(LogLocalFileReplay, Error, "FLocalFileNetworkReplayStreamer::WriteHeader failed.");
 				SetLastError(ReplayResult);
 			}
 		});
@@ -3259,7 +3321,7 @@ void FLocalFileNetworkReplayStreamer::RefreshHeader()
 	AddSimpleRequestToQueue(EQueuedLocalFileRequestType::WriteHeader, 
 		[]()
 		{
-			UE_LOG(LogLocalFileReplay, Verbose, TEXT("FLocalFileNetworkReplayStreamer::RefreshHeader"));
+			UE_LOGF(LogLocalFileReplay, Verbose, "FLocalFileNetworkReplayStreamer::RefreshHeader");
 		},
 		[this]()
 		{
@@ -3292,7 +3354,7 @@ void FLocalFileNetworkReplayStreamer::OnFileRequestComplete(const TSharedPtr<FQu
 {
 	if (Request.IsValid() && ActiveRequest.IsValid())
 	{
-		UE_LOG(LogLocalFileReplay, Verbose, TEXT("FLocalFileNetworkReplayStreamer::OnFileRequestComplete. Type: %s"), EQueuedLocalFileRequestType::ToString(Request->GetRequestType()));
+		UE_LOGF(LogLocalFileReplay, Verbose, "FLocalFileNetworkReplayStreamer::OnFileRequestComplete. Type: %ls", EQueuedLocalFileRequestType::ToString(Request->GetRequestType()));
 
 		ActiveRequest = nullptr;
 	}
@@ -3368,13 +3430,13 @@ void FLocalFileNetworkReplayStreamer::ConditionallyLoadNextChunk()
 			if (TimeLeft > MaxBufferedTimeSeconds)
 			{
 				// Don't stream ahead by more than MaxBufferedTimeSeconds seconds
-				UE_LOG(LogLocalFileReplay, VeryVerbose, TEXT("ConditionallyLoadNextChunk. Cancelling due buffer being large enough. TotalStreamTime: %2.2f, PercentIn: %2.2f, TimeLeft: %2.2f"), TotalStreamTimeSeconds, PercentIn, TimeLeft);
+				UE_LOGF(LogLocalFileReplay, VeryVerbose, "ConditionallyLoadNextChunk. Cancelling due buffer being large enough. TotalStreamTime: %2.2f, PercentIn: %2.2f, TimeLeft: %2.2f", TotalStreamTimeSeconds, PercentIn, TimeLeft);
 				return;
 			}
 		}
 	}
 
-	UE_LOG(LogLocalFileReplay, Log, TEXT("FLocalFileNetworkReplayStreamer::ConditionallyLoadNextChunk. Index: %d"), StreamChunkIndex);
+	UE_LOGF(LogLocalFileReplay, Log, "FLocalFileNetworkReplayStreamer::ConditionallyLoadNextChunk. Index: %d", StreamChunkIndex);
 
 	int32 RequestedStreamChunkIndex = StreamChunkIndex;
 
@@ -3390,14 +3452,14 @@ void FLocalFileNetworkReplayStreamer::ConditionallyLoadNextChunk()
 			
 				const FString FullDemoFilename = GetDemoFullFilename(CurrentStreamName);
 		
-				TSharedPtr<FArchive> LocalFileAr = CreateLocalFileReader(FullDemoFilename);
-				if (LocalFileAr.IsValid())
+				TSharedPtr<FArchive> LocalFileReader = CreateLocalFileReader(FullDemoFilename);
+				if (LocalFileReader.IsValid())
 				{
-				LocalFileAr->Seek(TaskReplayInfo.DataChunks[RequestedStreamChunkIndex].ReplayDataOffset);
+					LocalFileReader->Seek(TaskReplayInfo.DataChunks[RequestedStreamChunkIndex].ReplayDataOffset);
 
 				RequestData.DataBuffer.AddUninitialized(TaskReplayInfo.DataChunks[RequestedStreamChunkIndex].SizeInBytes);
 
-					LocalFileAr->Serialize(RequestData.DataBuffer.GetData(), RequestData.DataBuffer.Num());
+				LocalFileReader->Serialize(RequestData.DataBuffer.GetData(), RequestData.DataBuffer.Num());
 
 				if (TaskReplayInfo.bEncrypted)
 					{
@@ -3412,7 +3474,7 @@ void FLocalFileNetworkReplayStreamer::ConditionallyLoadNextChunk()
 							}
 							else
 							{
-								UE_LOG(LogLocalFileReplay, Error, TEXT("ConditionallyLoadNextChunk failed to decrypt data."));
+								UE_LOGF(LogLocalFileReplay, Error, "ConditionallyLoadNextChunk failed to decrypt data.");
 								RequestData.DataBuffer.Empty();
 								RequestData.AsyncError = ELocalFileReplayResult::DecryptBuffer;
 								return;
@@ -3420,7 +3482,7 @@ void FLocalFileNetworkReplayStreamer::ConditionallyLoadNextChunk()
 						}
 						else
 						{
-							UE_LOG(LogLocalFileReplay, Error, TEXT("ConditionallyLoadNextChunk: Replay is marked encrypted but streamer does not support it."));
+							UE_LOGF(LogLocalFileReplay, Error, "ConditionallyLoadNextChunk: Replay is marked encrypted but streamer does not support it.");
 							RequestData.DataBuffer.Empty();
 							RequestData.AsyncError = ELocalFileReplayResult::EncryptionNotSupported;
 							return;
@@ -3440,7 +3502,7 @@ void FLocalFileNetworkReplayStreamer::ConditionallyLoadNextChunk()
 							}
 							else
 							{
-								UE_LOG(LogLocalFileReplay, Error, TEXT("ConditionallyLoadNextChunk failed to uncompresss data."));
+								UE_LOGF(LogLocalFileReplay, Error, "ConditionallyLoadNextChunk failed to uncompresss data.");
 								RequestData.DataBuffer.Empty();
 								RequestData.AsyncError = ELocalFileReplayResult::DecompressBuffer;
 								return;
@@ -3448,14 +3510,14 @@ void FLocalFileNetworkReplayStreamer::ConditionallyLoadNextChunk()
 						}
 						else
 						{
-							UE_LOG(LogLocalFileReplay, Error, TEXT("ConditionallyLoadNextChunk: Replay is marked compressed but streamer does not support it."));
+							UE_LOGF(LogLocalFileReplay, Error, "ConditionallyLoadNextChunk: Replay is marked compressed but streamer does not support it.");
 							RequestData.DataBuffer.Empty();
 							RequestData.AsyncError = ELocalFileReplayResult::CompressionNotSupported;
 							return;
 						}
 					}
 
-					LocalFileAr = nullptr;
+					LocalFileReader = nullptr;
 				}
 		},
 		[this, RequestedStreamChunkIndex](TLocalFileRequestCommonData<FStreamingResultBase>& RequestData)
@@ -3472,7 +3534,7 @@ void FLocalFileNetworkReplayStreamer::ConditionallyLoadNextChunk()
 			// Make sure our stream chunk index didn't change under our feet
 			if (RequestedStreamChunkIndex != StreamChunkIndex)
 			{
-				UE_LOG(LogLocalFileReplay, Warning, TEXT("FLocalFileNetworkReplayStreamer::ConditionallyLoadNextChunk failed with requested chunk index mismatch."));
+				UE_LOGF(LogLocalFileReplay, Warning, "FLocalFileNetworkReplayStreamer::ConditionallyLoadNextChunk failed with requested chunk index mismatch.");
 
 				StreamAr.Reset();
 				SetLastError(ELocalFileReplayResult::StreamChunkIndexMismatch);
@@ -3760,7 +3822,7 @@ void FLocalFileNetworkReplayStreamingFactory::Tick( float DeltaTime )
 		{
 			if (LocalFileStreamers[i]->IsStreaming())
 			{
-				UE_LOG(LogLocalFileReplay, Warning, TEXT("FLocalFileNetworkReplayStreamingFactory::Tick. Stream was stopped early."));
+				UE_LOGF(LogLocalFileReplay, Warning, "FLocalFileNetworkReplayStreamingFactory::Tick. Stream was stopped early.");
 			}
 
 			LocalFileStreamers.RemoveAt(i);
@@ -3803,7 +3865,7 @@ void FLocalFileNetworkReplayStreamingFactory::Flush()
 
 			if ((MaxFlushTimeSeconds > 0) && (TotalWait > MaxFlushTimeSeconds))
 			{
-				UE_LOG(LogLocalFileReplay, Display, TEXT("Abandoning streamer flush after waiting %0.2f seconds"), TotalWait);
+				UE_LOGF(LogLocalFileReplay, Display, "Abandoning streamer flush after waiting %0.2f seconds", TotalWait);
 				break;
 			}
 
@@ -3818,7 +3880,7 @@ void FLocalFileNetworkReplayStreamingFactory::Flush()
 
 				if (FPlatformProcess::SupportsMultithreading())
 				{
-					UE_LOG(LogLocalFileReplay, Display, TEXT("Sleeping 0.1s to wait for outstanding requests."));
+					UE_LOGF(LogLocalFileReplay, Display, "Sleeping 0.1s to wait for outstanding requests.");
 					FPlatformProcess::Sleep(0.1f);
 				}
 			}

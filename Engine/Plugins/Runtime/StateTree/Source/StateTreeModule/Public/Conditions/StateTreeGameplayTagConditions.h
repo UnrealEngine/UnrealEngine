@@ -8,6 +8,62 @@
 #define UE_API STATETREEMODULE_API
 
 USTRUCT()
+struct FGameplayTagSingleMatchConditionInstanceData
+{
+	GENERATED_BODY()
+
+	/** First tag to compare. */
+	UPROPERTY(EditAnywhere, Category = Input)
+	FGameplayTag Left;
+
+	/** Second tag to compare. */
+	UPROPERTY(EditAnywhere, Category = Parameter)
+	FGameplayTag Right;
+};
+
+/**
+ * MatchesTag condition
+ * Succeeds if the tag matches the specified tag.
+ * 
+ * Condition can be used with multiple configurations:
+ *	Does Tag "A.1" match Tag "A" ?
+ *		exact match 'false' will SUCCEED
+ *		exact match 'true' will FAIL
+ *	Does Tag "A" match Tag "A.1" ?
+ *		always returns false
+ */
+USTRUCT(DisplayName="Matches Tag", Category="Gameplay Tags")
+struct FGameplayTagSingleMatchCondition : public FStateTreeConditionCommonBase
+{
+	GENERATED_BODY()
+
+	using FInstanceDataType = FGameplayTagSingleMatchConditionInstanceData;
+
+	FGameplayTagSingleMatchCondition() = default;
+	
+	virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); }
+	UE_API virtual bool TestCondition(FStateTreeExecutionContext& Context) const override;
+#if WITH_EDITOR
+	UE_API virtual FText GetDescription(const FGuid& ID, FStateTreeDataView InstanceDataView, const IStateTreeBindingLookup& BindingLookup, EStateTreeNodeFormatting Formatting = EStateTreeNodeFormatting::Text) const override;
+	virtual FName GetIconName() const override
+	{
+		return FName("StateTreeEditorStyle|Node.Tag");
+	}
+	virtual FColor GetIconColor() const override
+	{
+		return UE::StateTree::Colors::DarkGrey;
+	}
+#endif // WITH_EDITOR
+	/** If true, the tag has to match exactly, if false then the tag may match its parent tags */
+	UPROPERTY(EditAnywhere, Category = Condition)
+	bool bExactMatch = false;
+
+	UPROPERTY(EditAnywhere, Category = Condition)
+	bool bInvert = false;
+};
+
+
+USTRUCT()
 struct FGameplayTagMatchConditionInstanceData
 {
 	GENERATED_BODY()
@@ -52,7 +108,7 @@ struct FGameplayTagMatchCondition : public FStateTreeConditionCommonBase
 		return UE::StateTree::Colors::DarkGrey;
 	}
 #endif
-	/** If true, the tag has to be exactly present, if false then TagContainer will include it's parent tags while matching */
+	/** If true, the tag has to be exactly present, if false then TagContainer will include its parent tags while matching */
 	UPROPERTY(EditAnywhere, Category = Condition)
 	bool bExactMatch = false;
 

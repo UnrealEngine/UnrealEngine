@@ -43,15 +43,17 @@ struct FStoreBrowserTraceInfo;
 
 class FTableImporter;
 
-struct FTraceViewModel;
+class FTraceViewModel;
 struct FTraceDirectoryModel;
 
 class FTraceFilterByPlatform;
 class FTraceFilterByAppName;
 class FTraceFilterByBuildConfig;
 class FTraceFilterByBuildTarget;
+class FTraceFilterByBuildVersion;
 class FTraceFilterByBranch;
-class FTraceFilterByVersion;
+class FTraceFilterByChangelist;
+class FTraceFilterByEngineVersion;
 class FTraceFilterBySize;
 class FTraceFilterByStatus;
 
@@ -202,13 +204,21 @@ private:
 	TSharedRef<SWidget> MakeBuildTargetFilterMenu();
 	void BuildBuildTargetFilterSubMenu(FMenuBuilder& InMenuBuilder);
 
+	TSharedRef<SWidget> MakeBuildVersionColumnHeaderMenu();
+	TSharedRef<SWidget> MakeBuildVersionFilterMenu();
+	void BuildBuildVersionFilterSubMenu(FMenuBuilder& InMenuBuilder);
+
 	TSharedRef<SWidget> MakeBranchColumnHeaderMenu();
 	TSharedRef<SWidget> MakeBranchFilterMenu();
 	void BuildBranchFilterSubMenu(FMenuBuilder& InMenuBuilder);
 
-	TSharedRef<SWidget> MakeVersionColumnHeaderMenu();
-	TSharedRef<SWidget> MakeVersionFilterMenu();
-	void BuildVersionFilterSubMenu(FMenuBuilder& InMenuBuilder);
+	TSharedRef<SWidget> MakeChangelistColumnHeaderMenu();
+	TSharedRef<SWidget> MakeChangelistFilterMenu();
+	void BuildChangelistFilterSubMenu(FMenuBuilder& InMenuBuilder);
+
+	TSharedRef<SWidget> MakeEngineVersionColumnHeaderMenu();
+	TSharedRef<SWidget> MakeEngineVersionFilterMenu();
+	void BuildEngineVersionFilterSubMenu(FMenuBuilder& InMenuBuilder);
 
 	TSharedRef<SWidget> MakeSizeColumnHeaderMenu();
 	TSharedRef<SWidget> MakeSizeFilterMenu();
@@ -426,8 +436,10 @@ private:
 	TSharedPtr<FTraceFilterByAppName> FilterByAppName;
 	TSharedPtr<FTraceFilterByBuildConfig> FilterByBuildConfig;
 	TSharedPtr<FTraceFilterByBuildTarget> FilterByBuildTarget;
+	TSharedPtr<FTraceFilterByBuildVersion> FilterByBuildVersion;
 	TSharedPtr<FTraceFilterByBranch> FilterByBranch;
-	TSharedPtr<FTraceFilterByVersion> FilterByVersion;
+	TSharedPtr<FTraceFilterByChangelist> FilterByChangelist;
+	TSharedPtr<FTraceFilterByEngineVersion> FilterByEngineVersion;
 	TSharedPtr<FTraceFilterBySize> FilterBySize;
 	TSharedPtr<FTraceFilterByStatus> FilterByStatus;
 

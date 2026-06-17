@@ -104,8 +104,7 @@ void FDisplayClusterInternalCommService::Shutdown()
 
 FString FDisplayClusterInternalCommService::GetProtocolName() const
 {
-	static const FString ProtocolName(DisplayClusterInternalCommStrings::ProtocolName);
-	return ProtocolName;
+	return DisplayClusterInternalCommStrings::ProtocolName;
 }
 
 void FDisplayClusterInternalCommService::KillSession(const FString& NodeId)
@@ -124,7 +123,7 @@ TSharedPtr<IDisplayClusterBarrier> FDisplayClusterInternalCommService::GetPostFa
 
 TSharedPtr<IDisplayClusterSession> FDisplayClusterInternalCommService::CreateSession(FDisplayClusterSessionInfo& SessionInfo)
 {
-	SessionInfo.SessionName = FString::Printf(TEXT("%s_%lu_%s_%s"),
+	SessionInfo.SessionName = FString::Printf(TEXT("%s_%llu_%s_%s"),
 		*GetName(),
 		SessionInfo.SessionId,
 		*SessionInfo.Endpoint.ToString(),
@@ -239,19 +238,20 @@ TSharedPtr<FDisplayClusterPacketInternal> FDisplayClusterInternalCommService::Pr
 	// Check the pointer
 	if (!Request.IsValid())
 	{
-		UE_LOG(LogDisplayClusterNetwork, Error, TEXT("%s - Invalid request data (nullptr)"), *GetName());
+		UE_LOGF(LogDisplayClusterNetwork, Error, "%ls - Invalid request data (nullptr)", *GetName());
 		return nullptr;
 	}
 
 	// Cache session info
 	SetSessionInfoCache(SessionInfo);
 
-	UE_LOG(LogDisplayClusterNetwork, Verbose, TEXT("%s - Processing packet: %s"), *GetName(), *Request->ToLogString());
+	UE_LOGF(LogDisplayClusterNetwork, Verbose, "%ls - Processing packet: %ls", *GetName(), *Request->ToLogString());
 
 	// Check protocol and type
-	if (Request->GetProtocol() != DisplayClusterInternalCommStrings::ProtocolName || Request->GetType() != DisplayClusterInternalCommStrings::TypeRequest)
+	if (!Request->GetProtocol().Equals(DisplayClusterInternalCommStrings::ProtocolName, ESearchCase::IgnoreCase) ||
+		!Request->GetType().Equals(DisplayClusterInternalCommStrings::TypeRequest, ESearchCase::IgnoreCase))
 	{
-		UE_LOG(LogDisplayClusterNetwork, Error, TEXT("%s - Unsupported packet type: %s"), *GetName(), *Request->ToLogString());
+		UE_LOGF(LogDisplayClusterNetwork, Error, "%ls - Unsupported packet type: %ls", *GetName(), *Request->ToLogString());
 		return nullptr;
 	}
 
@@ -304,7 +304,7 @@ TSharedPtr<FDisplayClusterPacketInternal> FDisplayClusterInternalCommService::Pr
 	}
 
 	// Being here means that we have no appropriate dispatch logic for this packet
-	UE_LOG(LogDisplayClusterNetwork, Warning, TEXT("%s - No dispatcher found for packet '%s'"), *GetName(), *Request->GetName());
+	UE_LOGF(LogDisplayClusterNetwork, Warning, "%ls - No dispatcher found for packet '%ls'", *GetName(), *Request->GetName());
 
 	return nullptr;
 }

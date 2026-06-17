@@ -19,11 +19,11 @@ namespace EpicGames.Perforce
 	/// </summary>
 	static class StringConstants
 	{
-		public static readonly Utf8String True = new Utf8String("true");
-		public static readonly Utf8String False = new Utf8String("false");
-		public static readonly Utf8String New = new Utf8String("new");
-		public static readonly Utf8String None = new Utf8String("none");
-		public static readonly Utf8String Default = new Utf8String("default");
+		public static readonly Utf8String True = new("true");
+		public static readonly Utf8String False = new("false");
+		public static readonly Utf8String New = new("new");
+		public static readonly Utf8String None = new("none");
+		public static readonly Utf8String Default = new("default");
 	}
 
 	/// <summary>
@@ -110,7 +110,7 @@ namespace EpicGames.Perforce
 		/// <inheritdoc/>
 		public override string ToString()
 		{
-			StringBuilder fullName = new StringBuilder(Tag.ToString());
+			StringBuilder fullName = new(Tag.ToString());
 			if (ParentRecords.Length > 0)
 			{
 				fullName.Append('0');
@@ -141,12 +141,12 @@ namespace EpicGames.Perforce
 		/// <summary>
 		/// List of fields in the record. These should be ordered to match P4 output for maximum efficiency.
 		/// </summary>
-		public List<TaggedPropertyInfo> Properties { get; } = new List<TaggedPropertyInfo>();
+		public List<TaggedPropertyInfo> Properties { get; } = [];
 
 		/// <summary>
 		/// Map of name to tag info
 		/// </summary>
-		public Dictionary<TaggedPropertyNameAndRank, TaggedPropertyInfo> NameAndRankToInfo { get; set; } = new Dictionary<TaggedPropertyNameAndRank, TaggedPropertyInfo>();
+		public Dictionary<TaggedPropertyNameAndRank, TaggedPropertyInfo> NameAndRankToInfo { get; set; } = [];
 
 		/// <summary>
 		/// Bitmask of all the required tags. Formed by bitwise-or'ing the RequiredTagBitMask fields for each required CachedTagInfo.
@@ -183,17 +183,17 @@ namespace EpicGames.Perforce
 		/// <summary>
 		/// Map of name to value
 		/// </summary>
-		public Dictionary<Utf8String, int> _nameToValue = new Dictionary<Utf8String, int>();
+		public Dictionary<Utf8String, int> _nameToValue = [];
 
 		/// <summary>
 		/// Map of value to name
 		/// </summary>
-		public Dictionary<int, Utf8String> _valueToName = new Dictionary<int, Utf8String>();
+		public Dictionary<int, Utf8String> _valueToName = [];
 
 		/// <summary>
 		/// List of name/value pairs
 		/// </summary>
-		public List<KeyValuePair<string, int>> _nameValuePairs = new List<KeyValuePair<string, int>>();
+		public List<KeyValuePair<string, int>> _nameValuePairs = [];
 
 		/// <summary>
 		/// Constructor
@@ -214,7 +214,7 @@ namespace EpicGames.Perforce
 					object? value = field.GetValue(null);
 					if (value != null)
 					{
-						Utf8String name = new Utf8String(attribute.Name);
+						Utf8String name = new(attribute.Name);
 						_nameToValue[name] = (int)value;
 						_valueToName[(int)value] = name;
 
@@ -306,7 +306,7 @@ namespace EpicGames.Perforce
 		{
 			if (_bHasFlagsAttribute)
 			{
-				List<string> names = new List<string>();
+				List<string> names = [];
 
 				int combinedIntegerValue = 0;
 				foreach (KeyValuePair<string, int> pair in _nameValuePairs)
@@ -354,7 +354,7 @@ namespace EpicGames.Perforce
 		/// <summary>
 		/// Unix epoch; used for converting times back into C# datetime objects
 		/// </summary>
-		public static readonly DateTime UnixEpoch = new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+		public static readonly DateTime UnixEpoch = new(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc);
 
 		/// <summary>
 		/// Constant for the default changelist, where valid.
@@ -364,12 +364,12 @@ namespace EpicGames.Perforce
 		/// <summary>
 		/// Cached map of enum types to a lookup mapping from p4 strings to enum values.
 		/// </summary>
-		static readonly ConcurrentDictionary<Type, CachedEnumInfo> s_enumTypeToInfo = new ConcurrentDictionary<Type, CachedEnumInfo>();
+		static readonly ConcurrentDictionary<Type, CachedEnumInfo> s_enumTypeToInfo = new();
 
 		/// <summary>
 		/// Cached set of record 
 		/// </summary>
-		static readonly ConcurrentDictionary<Type, CachedRecordInfo> s_recordTypeToInfo = new ConcurrentDictionary<Type, CachedRecordInfo>();
+		static readonly ConcurrentDictionary<Type, CachedRecordInfo> s_recordTypeToInfo = new();
 
 		/// <summary>
 		/// Default type for info
@@ -472,7 +472,7 @@ namespace EpicGames.Perforce
 				record = new CachedRecordInfo(recordType, GetCreateRecordDelegate(recordType));
 
 				// Find all the properties in the record
-				AddRecordProperties(recordType, record, Array.Empty<NestedRecordInfo>());
+				AddRecordProperties(recordType, record, []);
 				record.NameAndRankToInfo = record.Properties.ToDictionary(x => new TaggedPropertyNameAndRank(x.Tag, x.ParentRecords.Length), x => x);
 
 				// Try to save the record info, or get the version that's already in the cache
@@ -507,15 +507,15 @@ namespace EpicGames.Perforce
 						}
 						rootRecord.RequiredTagsBitMask |= requiredTagBitMask;
 					}
-					
-					TaggedPropertyInfo tagInfo = new TaggedPropertyInfo(new Utf8String(tagName), tagAttribute.Optional, parentRecords, property, requiredTagBitMask);
+
+					TaggedPropertyInfo tagInfo = new(new Utf8String(tagName), tagAttribute.Optional, parentRecords, property, requiredTagBitMask);
 
 					Type fieldType = property.PropertyType;
 
 					PropertyInfo propertyCopy = property;
 					if (fieldType == typeof(DateTime))
 					{
-						tagInfo.Write = (writer, value) => WriteUtf8StringWithTag(writer, new Utf8String(((long)((DateTime)value - PerforceReflection.UnixEpoch).TotalSeconds).ToString()));
+						tagInfo.Write = (writer, value) => WriteUtf8StringWithTag(writer, new Utf8String(((long)((DateTime)value - UnixEpoch).TotalSeconds).ToString()));
 						tagInfo.ReadFromString = (obj, value) => propertyCopy.SetValue(obj, ParseStringAsDateTime(value));
 					}
 					else if (fieldType == typeof(bool))
@@ -557,7 +557,7 @@ namespace EpicGames.Perforce
 					}
 					else if (fieldType == typeof(DateTimeOffset?))
 					{
-						tagInfo.ReadFromString = (obj, value) => propertyCopy.SetValue(obj, ParseStringAsNullableDateTimeOffset(value));
+						tagInfo.ReadFromString = (obj, value) => propertyCopy.SetValue(obj, ParseStringAsDateTimeOffset(value));
 					}
 					else if (fieldType == typeof(List<string>))
 					{
@@ -579,8 +579,8 @@ namespace EpicGames.Perforce
 				if (subElementAttribute != null)
 				{
 					Type newRecordType = property.PropertyType.GenericTypeArguments[0];
-					NestedRecordInfo newParentRecord = new NestedRecordInfo(property, GetCreateRecordDelegate(newRecordType));
-					AddRecordProperties(newRecordType, rootRecord, parentRecords.Append(newParentRecord).ToArray());
+					NestedRecordInfo newParentRecord = new(property, GetCreateRecordDelegate(newRecordType));
+					AddRecordProperties(newRecordType, rootRecord, [.. parentRecords, newParentRecord]);
 				}
 			}
 		}
@@ -593,19 +593,19 @@ namespace EpicGames.Perforce
 				throw new PerforceException($"Unable to find default constructor for {type}");
 			}
 
-			DynamicMethod dynamicMethod = new DynamicMethod("_", type, null);
+			DynamicMethod dynamicMethod = new("_", type, null);
 			ILGenerator generator = dynamicMethod.GetILGenerator();
 			generator.Emit(OpCodes.Newobj, constructor);
 			generator.Emit(OpCodes.Ret);
 			return (CreateRecordDelegate)dynamicMethod.CreateDelegate(typeof(CreateRecordDelegate));
 		}
 
-		static object ParseString(Utf8String str)
+		static string ParseString(Utf8String str)
 		{
 			return str.ToString();
 		}
 
-		static object ParseStringAsDateTime(Utf8String str)
+		static DateTime ParseStringAsDateTime(Utf8String str)
 		{
 			string text = str.ToString();
 
@@ -616,7 +616,7 @@ namespace EpicGames.Perforce
 			}
 			else
 			{
-				return PerforceReflection.UnixEpoch + TimeSpan.FromSeconds(Int64.Parse(text));
+				return UnixEpoch + TimeSpan.FromSeconds(Int64.Parse(text));
 			}
 		}
 
@@ -656,7 +656,7 @@ namespace EpicGames.Perforce
 			}
 		}
 
-		static object ParseStringAsLong(Utf8String str)
+		static long ParseStringAsLong(Utf8String str)
 		{
 			long value;
 			int bytesConsumed;
@@ -667,7 +667,7 @@ namespace EpicGames.Perforce
 			return value;
 		}
 
-		static object ParseStringAsNullableDateTimeOffset(Utf8String str)
+		static DateTimeOffset ParseStringAsDateTimeOffset(Utf8String str)
 		{
 			string text = str.ToString();
 			return DateTimeOffset.Parse(Regex.Replace(text, "[^0-9]*$", "")); // Strip timezone name (eg. "EST")

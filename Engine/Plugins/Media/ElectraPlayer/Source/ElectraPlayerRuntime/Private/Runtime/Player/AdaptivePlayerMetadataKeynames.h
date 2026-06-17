@@ -8,6 +8,8 @@ namespace Electra
 {
 	const FName MediaInfoStartTimecodeValue(TEXT("StartTimecodeValue"));				// String
 	const FName MediaInfoStartTimecodeFrameRate(TEXT("StartTimecodeFrameRate"));		// String
+	const FName MediaInfoVideoDecoderProvider(TEXT("VideoDecoderProvider"));			// String
+	const FName MediaInfoAudioDecoderProvider(TEXT("AudioDecoderProvider"));			// String
 
 	/** Bitrate of video currently being displayed. */
 	const FLazyName MediaInfoVideoBitrateCurrent(TEXT("VideoBitrateCurrent"));			// int64, bits per second

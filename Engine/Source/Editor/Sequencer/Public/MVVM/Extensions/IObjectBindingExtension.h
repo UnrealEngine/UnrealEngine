@@ -19,7 +19,7 @@ public:
 
 	UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID_API(UE_API, IObjectBindingExtension)
 
-	virtual ~IObjectBindingExtension(){}
+	virtual ~IObjectBindingExtension()= default;
 
 	virtual FGuid GetObjectGuid() const = 0;
 };

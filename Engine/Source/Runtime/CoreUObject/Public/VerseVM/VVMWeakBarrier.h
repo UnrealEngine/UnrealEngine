@@ -4,6 +4,7 @@
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
+#include "Containers/ContainersFwd.h"
 #include "VVMAux.h"
 #include "VVMContext.h"
 #include "VVMContextImpl.h"
@@ -200,5 +201,11 @@ uint32 GetTypeHash(const TWeakBarrier<T>& WeakBarrier)
 	using ::GetTypeHash;
 	return GetTypeHash(WeakBarrier.Get());
 }
+
+// Define a TWeakBarrierSet that uses TSparseSet to avoid TCompactSet's need to compute hashes on removal.
+// This could also alternatively use TSet/TCompactSet, but wrap the element type in a TStoredHash element type.
+template <typename InElementType, typename KeyFuncs = DefaultKeyFuncs<TWeakBarrier<InElementType>>, typename Allocator = FDefaultSparseSetAllocator>
+using TWeakBarrierSet = TSparseSet<TWeakBarrier<InElementType>, KeyFuncs, Allocator>;
+
 } // namespace Verse
 #endif // WITH_VERSE_VM

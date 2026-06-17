@@ -2,6 +2,7 @@
 
 #include "Recorder/TakeRecorderSubsystem.h"
 
+#include "TakeRecorderSettings.h"
 #include "Recorder/TakeRecorder.h"
 #include "Recorder/TakeRecorderParameters.h"
 #include "TakeRecorderSource.h"
@@ -85,6 +86,11 @@ void UTakeRecorderSubsystem::RevertChanges()
 	Implementation->RevertChanges();
 }
 
+bool UTakeRecorderSubsystem::IsRecordingUsingExistingSequence() const
+{
+	return Implementation->IsRecordingUsingExistingSequence();
+}
+
 UTakeRecorderSource* UTakeRecorderSubsystem::AddSource(const TSubclassOf<UTakeRecorderSource> InSourceClass)
 {
 	return Implementation->AddSource(InSourceClass);
@@ -153,6 +159,11 @@ int32 UTakeRecorderSubsystem::GetNextTakeNumber(const FString& InSlate) const
 void UTakeRecorderSubsystem::GetNumberOfTakes(const FString& InSlate, int32& OutMaxTake, int32& OutNumTakes) const
 {
 	Implementation->GetNumberOfTakes(InSlate, OutMaxTake, OutNumTakes);
+}
+
+void UTakeRecorderSubsystem::IncrementTakeNumber()
+{
+	Implementation->IncrementTakeNumber();
 }
 
 TArray<FAssetData> UTakeRecorderSubsystem::GetSlates(FName InPackagePath) const
@@ -275,6 +286,32 @@ bool UTakeRecorderSubsystem::HasPendingChanges() const
 	return Implementation->HasPendingChanges();
 }
 
+UClass* UTakeRecorderSubsystem::GetPresetTargetRecordClass() const
+{
+	return Implementation->GetPresetTargetRecordClass();
+}
+
+void UTakeRecorderSubsystem::SetPresetTargetRecordClass(const TSubclassOf<ULevelSequence> InClass)
+{
+	Implementation->SetPresetTargetRecordClass(InClass);
+}
+
+UObject* UTakeRecorderSubsystem::GetAdditionalSettings(TSubclassOf<UObject> SettingsType)
+{
+	if (SettingsType)
+	{
+		const TArray<TWeakObjectPtr<UObject>> AdditionalSettingsObjects  = GetMutableDefault<UTakeRecorderProjectSettings>()->AdditionalSettings;
+		for (const TWeakObjectPtr<UObject>& AdditionalSettingsObject : AdditionalSettingsObjects)
+		{
+			if (AdditionalSettingsObject.IsValid() && AdditionalSettingsObject->GetClass() == SettingsType)
+			{
+				return AdditionalSettingsObject.Get();
+			}
+		}
+	}
+	return nullptr;
+}
+
 FOnTakeRecordingInitialized& UTakeRecorderSubsystem::GetOnRecordingPreInitializedEvent()
 {
 	return OnRecordingPreInitializeEvent;
@@ -313,6 +350,16 @@ UTakeRecorderSources::FOnSourceAdded& UTakeRecorderSubsystem::GetOnRecordingSour
 UTakeRecorderSources::FOnSourceRemoved& UTakeRecorderSubsystem::GetOnRecordingSourceRemovedEvent()
 {
 	return OnRecordingSourceRemovedEvent;
+}
+
+UTakeRecorderSources::FOnSourceModified& UTakeRecorderSubsystem::GetOnRecordingSourceModifiedEvent()
+{
+	return OnRecordingSourceModifiedEvent;
+}
+
+FOnPendingTakeCleared& UTakeRecorderSubsystem::GetOnPendingTakeClearedEvent()
+{
+	return OnPendingTakeClearedEvent;
 }
 
 #undef LOCTEXT_NAMESPACE

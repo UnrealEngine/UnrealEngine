@@ -1,17 +1,21 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
+#include "Containers/SharedString.h"
 #include "Containers/UnrealString.h"
 #include "Delegates/Delegate.h"
+#include "Dom/JsonObject.h"
 #include "Templates/Function.h"
 #include "VerseVM/VVMValue.h"
+
+#include "VVMPersistence.generated.h"
 
 class FJsonValue;
 class FJsonObject;
 
 namespace Verse
 {
-COREUOBJECT_API TOptional<TMap<FString, TSharedPtr<FJsonValue>>> MapFromPersistentJson(const FJsonObject& JsonObject);
+COREUOBJECT_API TOptional<TMap<FJsonObject::FStringType, TSharedPtr<FJsonValue>>> MapFromPersistentJson(const FJsonObject& JsonObject);
 
 template <typename TShortName>
 FString ShortNameToFieldName(TShortName&& ShortName)
@@ -43,6 +47,8 @@ struct FUpdatedPersistentPairSave
 {
 	// Verse path of the update persistent `var` `weak_map`
 	FString Path;
+	// Package-relative Verse path of the update persistent `var` `weak_map`
+	FString RelativePath;
 	// Key of the updated value in the map.
 	void* Key;
 	// Updated value in the map.
@@ -65,6 +71,8 @@ struct FUpdatedPersistentPairVM
 {
 	// Verse path of the update persistent `var` `weak_map`
 	FString Path;
+	// Package-relative verse path of the update persistent `var` `weak_map`
+	FString RelativePath;
 #if WITH_VERSE_BPVM
 	// `FProperty` of the related persistent `var` `weak_map`
 	const FMapProperty* MapProperty;
@@ -81,16 +89,18 @@ struct FUpdatedPersistentPairVM
 #endif
 
 #if WITH_VERSE_BPVM
-	FUpdatedPersistentPairVM(FString Path, const FMapProperty* MapProperty, void* Key, void* Value)
+	FUpdatedPersistentPairVM(FString Path, FString RelativePath, const FMapProperty* MapProperty, void* Key, void* Value)
 		: Path(::MoveTemp(Path))
+		, RelativePath(::MoveTemp(RelativePath))
 		, MapProperty(MapProperty)
 		, Key(Key)
 		, Value(Value)
 	{
 	}
 #else
-	FUpdatedPersistentPairVM(FString Path, VValue Key, VValue Value)
+	FUpdatedPersistentPairVM(FString Path, FString RelativePath, VValue Key, VValue Value)
 		: Path(::MoveTemp(Path))
+		, RelativePath(::MoveTemp(RelativePath))
 		, Key(Key)
 		, Value(Value)
 	{
@@ -133,6 +143,26 @@ struct FUpdatedPersistentPairVM
 	}
 };
 
+// The enumerator values must match `uLang::CDataDefinition::EPersistenceExternalAccess`.
+UENUM()
+enum class EPersistenceExternalAccess : uint8
+{
+	Internal = 0,
+	Read = 1 << 0,
+	Write = 1 << 1,
+	ReadWrite = Read | Write
+};
+
+inline bool IsExternallyWritable(EPersistenceExternalAccess Arg)
+{
+	return static_cast<uint8>(Arg) & static_cast<uint8>(EPersistenceExternalAccess::Write);
+}
+
+inline bool IsExternallyReadable(EPersistenceExternalAccess Arg)
+{
+	return static_cast<uint8>(Arg) & static_cast<uint8>(EPersistenceExternalAccess::Read);
+}
+
 class IVersePersistence
 {
 protected:
@@ -156,16 +186,18 @@ public:
 	 */
 	virtual void SetPersistablePredicate(TPersistablePredicateSave) = 0;
 
+	using EExternalAccess = EPersistenceExternalAccess;
+
 #if WITH_VERSE_BPVM
 	/**
 	 * Notify of the construction of a persistent `var` `weak_map`
 	 */
-	virtual void AddPersistentMap(const FString& Path, const FMapProperty*, UObject* Container) = 0;
+	virtual void AddPersistentMap(const FString& Path, const FString& RelativePath, EExternalAccess, const FMapProperty*, UObject* Container) = 0;
 #else
 	/**
 	 * Notify of the construction of a persistent `var` `weak_map`
 	 */
-	virtual void AddPersistentMap(const FString& Path, VPersistentMap& Map) = 0;
+	virtual void AddPersistentMap(const FString& Path, const FString& RelativePath, EExternalAccess, const FString& MountPointName, VPersistentMap& Map) = 0;
 #endif
 
 	/**
@@ -176,7 +208,7 @@ public:
 	/**
 	 * Event indicating when a persistent `var` is constructed (correlating directly with a call to `AddPersistentMap`)
 	 */
-	DECLARE_EVENT_OneParam(IVersePersistence, FOnPersistentMapConstructed, const FString& Path);
+	DECLARE_EVENT_FourParams(IVersePersistence, FOnPersistentMapConstructed, const FString& Path, const FString& RelativePath, EExternalAccess, const FString& MountPointName);
 	virtual FOnPersistentMapConstructed& OnPersistentMapConstructed() = 0;
 
 	DECLARE_EVENT_OneParam(IVersePersistence, FOnPersistentPairsUpdated, const TArray<FUpdatedPersistentPairSave>&);

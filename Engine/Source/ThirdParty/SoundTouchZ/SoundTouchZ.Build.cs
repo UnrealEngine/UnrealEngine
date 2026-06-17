@@ -48,11 +48,11 @@ public class SoundTouchZ : ModuleRules
 		{
 			if (Target.Platform == UnrealTargetPlatform.Android)
 			{
-				PublicAdditionalLibraries.Add(Path.Combine(LibraryRootDir, "lib", "Android", "arm64-v8a", "libSoundTouchZ-Android-Shipping.a"));
+				PublicAdditionalLibraries.Add(Path.Combine(LibraryRootDir, "lib", "Android", "arm64", "Release", "libSoundTouchZ.a"));
 			}
 			else if (Target.Platform == UnrealTargetPlatform.IOS)
 			{
-				PublicAdditionalLibraries.Add(Path.Combine(LibraryRootDir, "lib", "IOS", "libSoundTouchZ-IOS-Shipping.a"));
+				PublicAdditionalLibraries.Add(Path.Combine(LibraryRootDir, "lib", "IOS", "Release", "libSoundTouchZ.a"));
 			}
 			else if (Target.IsInPlatformGroup(UnrealPlatformGroup.Windows))
 			{
@@ -61,7 +61,7 @@ public class SoundTouchZ : ModuleRules
 			}
 			else if (Target.Platform == UnrealTargetPlatform.Mac)
 			{
-				PublicAdditionalLibraries.Add(Path.Combine(LibraryRootDir, "lib", "Mac", "libSoundTouchZ.a"));
+				PublicAdditionalLibraries.Add(Path.Combine(LibraryRootDir, "lib", "Mac", "Release", "libSoundTouchZ.a"));
 			}
 			else if (Target.IsInPlatformGroup(UnrealPlatformGroup.Unix))
 			{

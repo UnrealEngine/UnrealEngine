@@ -3,6 +3,7 @@
 using UnrealBuildTool;
 using System.IO;
 
+[SupportedTargetTypes(TargetType.Editor, TargetType.Program)]
 public class AssetDefinition : ModuleRules
 {
 	public AssetDefinition(ReadOnlyTargetRules Target) : base(Target)

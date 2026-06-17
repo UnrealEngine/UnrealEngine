@@ -16,6 +16,13 @@ class FScopedTransaction;
 struct FGeometry;
 struct FPointerEvent;
 
+
+template <>
+struct TWidgetTypeTraits<class SGraphNodeResizable>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 class SGraphNodeResizable : public SGraphNode
 {
 public:

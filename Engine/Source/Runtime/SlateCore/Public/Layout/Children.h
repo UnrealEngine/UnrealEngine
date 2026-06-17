@@ -830,8 +830,10 @@ private:
  * In those cases, using TSlotlessChildren is convenient.
  *
  * TSlotlessChildren should not be used for general-purpose widgets.
+ *
+ * If bManagedByWidget is false, the children will not be attached or detached from the parent and no invalidation will be triggerred
  */
-template<typename ChildType>
+template<typename ChildType, bool bManagedByWidget = true>
 class TSlotlessChildren final : public FChildren
 {
 private:
@@ -861,9 +863,15 @@ private:
 	}
 
 public:
-	TSlotlessChildren(SWidget* InOwner, bool InbChangesInvalidatePrepass = true)
+	TSlotlessChildren(SWidget* InOwner, bool InbChangesInvalidatePrepass = true) requires (bManagedByWidget)
 		: FChildren(InOwner)
 		, bChangesInvalidatePrepass(InbChangesInvalidatePrepass)
+	{
+	}
+
+	TSlotlessChildren(SWidget* InOwner) requires (!bManagedByWidget)
+		: FChildren(InOwner)
+		, bChangesInvalidatePrepass(false)
 	{
 	}
 
@@ -886,16 +894,22 @@ public:
 
 	int32 Add( const TSharedRef<ChildType>& Child )
 	{
-		if (bChangesInvalidatePrepass)
-		{ 
-			GetOwner().Invalidate(EInvalidateWidgetReason::ChildOrder);
+		if constexpr (bManagedByWidget)
+		{
+			if (bChangesInvalidatePrepass)
+			{
+				GetOwner().Invalidate(EInvalidateWidgetReason::ChildOrder);
+			}
 		}
 
 		int32 Index = Children.Add(Child);
 
-		if (Child != SNullWidget::NullWidget)
+		if constexpr (bManagedByWidget)
 		{
-			Child->AssignParentWidget(GetOwner().AsShared());
+			if (Child != SNullWidget::NullWidget)
+			{
+				Child->AssignParentWidget(GetOwner().AsShared());
+			}
 		}
 
 		return Index;
@@ -903,12 +917,15 @@ public:
 
 	void Reset(int32 NewSize = 0)
 	{
-		for (int32 ChildIndex = 0; ChildIndex < Children.Num(); ChildIndex++)
+		if constexpr (bManagedByWidget)
 		{
-			TSharedRef<SWidget> Child = GetChildAt(ChildIndex);
-			if (Child != SNullWidget::NullWidget)
+			for (int32 ChildIndex = 0; ChildIndex < Children.Num(); ChildIndex++)
 			{
-				Child->ConditionallyDetatchParentWidget(&GetOwner());
+				TSharedRef<SWidget> Child = GetChildAt(ChildIndex);
+				if (Child != SNullWidget::NullWidget)
+				{
+					Child->ConditionallyDetatchParentWidget(&GetOwner());
+				}
 			}
 		}
 
@@ -927,12 +944,15 @@ public:
 
 	void Empty(int32 Slack = 0)
 	{
-		for (int32 ChildIndex = 0; ChildIndex < Children.Num(); ChildIndex++)
+		if constexpr (bManagedByWidget)
 		{
-			TSharedRef<SWidget> Child = GetChildAt(ChildIndex);
-			if (Child != SNullWidget::NullWidget)
+			for (int32 ChildIndex = 0; ChildIndex < Children.Num(); ChildIndex++)
 			{
-				Child->ConditionallyDetatchParentWidget(&GetOwner());
+				TSharedRef<SWidget> Child = GetChildAt(ChildIndex);
+				if (Child != SNullWidget::NullWidget)
+				{
+					Child->ConditionallyDetatchParentWidget(&GetOwner());
+				}
 			}
 		}
 
@@ -951,23 +971,33 @@ public:
 
 	void Insert(const TSharedRef<ChildType>& Child, int32 Index)
 	{
-		if (bChangesInvalidatePrepass) 
+		if constexpr (bManagedByWidget)
 		{
-			GetOwner().Invalidate(EInvalidateWidgetReason::ChildOrder);
+			if (bChangesInvalidatePrepass)
+			{
+				GetOwner().Invalidate(EInvalidateWidgetReason::ChildOrder);
+			}
 		}
 
 		Children.Insert(Child, Index);
-		if (Child != SNullWidget::NullWidget)
+
+		if constexpr (bManagedByWidget)
 		{
-			Child->AssignParentWidget(GetOwner().AsShared());
+			if (Child != SNullWidget::NullWidget)
+			{
+				Child->AssignParentWidget(GetOwner().AsShared());
+			}
 		}
 	}
 
 	int32 Remove( const TSharedRef<ChildType>& Child )
 	{
-		if (Child != SNullWidget::NullWidget)
+		if constexpr (bManagedByWidget)
 		{
-			Child->ConditionallyDetatchParentWidget(&GetOwner());
+			if (Child != SNullWidget::NullWidget)
+			{
+				Child->ConditionallyDetatchParentWidget(&GetOwner());
+			}
 		}
 
 		return Children.Remove( Child );
@@ -975,10 +1005,13 @@ public:
 
 	void RemoveAt( int32 Index )
 	{
-		TSharedRef<SWidget> Child = GetChildAt(Index);
-		if (Child != SNullWidget::NullWidget)
+		if constexpr (bManagedByWidget)
 		{
-			Child->ConditionallyDetatchParentWidget(&GetOwner());
+			TSharedRef<SWidget> Child = GetChildAt(Index);
+			if (Child != SNullWidget::NullWidget)
+			{
+				Child->ConditionallyDetatchParentWidget(&GetOwner());
+			}
 		}
 
 		// Note: Child above ensures the instance we're removing from the array won't run its destructor until after it's fully removed from the array
@@ -1002,18 +1035,24 @@ public:
 	void Sort( const PREDICATE_CLASS& Predicate )
 	{
 		Children.Sort( Predicate );
-		if (bChangesInvalidatePrepass)
+		if constexpr (bManagedByWidget)
 		{
-			GetOwner().Invalidate(EInvalidateWidgetReason::ChildOrder);
+			if (bChangesInvalidatePrepass)
+			{
+				GetOwner().Invalidate(EInvalidateWidgetReason::ChildOrder);
+			}
 		}
 	}
 
 	void Swap( int32 IndexA, int32 IndexB )
 	{
 		Children.Swap(IndexA, IndexB);
-		if (bChangesInvalidatePrepass)
+		if constexpr (bManagedByWidget)
 		{
-			GetOwner().Invalidate(EInvalidateWidgetReason::ChildOrder);
+			if (bChangesInvalidatePrepass)
+			{
+				GetOwner().Invalidate(EInvalidateWidgetReason::ChildOrder);
+			}
 		}
 	}
 
@@ -1021,13 +1060,16 @@ private:
 	bool bChangesInvalidatePrepass;
 };
 
+template <typename ChildType>
+using TUnmanagedSlotlessChildren = TSlotlessChildren<ChildType, false>;
+
 
 /** Required to implement GetChildren() in a way that can dynamically return the currently active child. */
-template<typename SlotType>
-class TOneDynamicChild final : public FChildren
+template<typename SlotType, typename Attr>
+class TOneDynamicChildBase final : public FChildren
 {
 public:
-	TOneDynamicChild(SWidget* InOwner, TPanelChildren<SlotType>* InAllChildren, const TAttribute<int32>* InWidgetIndex)
+	TOneDynamicChildBase(SWidget* InOwner, TPanelChildren<SlotType>* InAllChildren, const Attr* InWidgetIndex)
 		: FChildren(InOwner)
 		, AllChildren(InAllChildren)
 		, WidgetIndex(InWidgetIndex)
@@ -1036,12 +1078,12 @@ public:
 		check(WidgetIndex);
 	}
 
-	TOneDynamicChild(SWidget* InOwner, TPanelChildren<SlotType>* InAllChildren, std::nullptr_t) = delete;
-	TOneDynamicChild(SWidget* InOwner, std::nullptr_t, const TAttribute<int32>* InWidgetIndex) = delete;
-	TOneDynamicChild(SWidget* InOwner, std::nullptr_t, std::nullptr_t) = delete;
-	TOneDynamicChild(std::nullptr_t, TPanelChildren<SlotType>* InAllChildren, std::nullptr_t) = delete;
-	TOneDynamicChild(std::nullptr_t, std::nullptr_t, const TAttribute<int32>* InWidgetIndex) = delete;
-	TOneDynamicChild(std::nullptr_t, std::nullptr_t, std::nullptr_t) = delete;
+	TOneDynamicChildBase(SWidget* InOwner, TPanelChildren<SlotType>* InAllChildren, std::nullptr_t) = delete;
+	TOneDynamicChildBase(SWidget* InOwner, std::nullptr_t, const Attr* InWidgetIndex) = delete;
+	TOneDynamicChildBase(SWidget* InOwner, std::nullptr_t, std::nullptr_t) = delete;
+	TOneDynamicChildBase(std::nullptr_t, TPanelChildren<SlotType>* InAllChildren, std::nullptr_t) = delete;
+	TOneDynamicChildBase(std::nullptr_t, std::nullptr_t, const Attr* InWidgetIndex) = delete;
+	TOneDynamicChildBase(std::nullptr_t, std::nullptr_t, std::nullptr_t) = delete;
 
 	virtual int32 Num() const override { return AllChildren->Num() > 0 ? 1 : 0; }
 
@@ -1076,5 +1118,8 @@ private:
 	}
 
 	TPanelChildren<SlotType>* AllChildren;
-	const TAttribute<int32>* WidgetIndex;
+	const Attr* WidgetIndex;
 };
+
+template <typename SlotType>
+using TOneDynamicChild = TOneDynamicChildBase<SlotType, TAttribute<int32>>;

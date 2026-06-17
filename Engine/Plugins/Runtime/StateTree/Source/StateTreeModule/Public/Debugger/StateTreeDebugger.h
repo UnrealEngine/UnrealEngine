@@ -1,4 +1,4 @@
-// Copyright Epic Games, Inc. All Rights Reserved.
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -146,6 +146,7 @@ struct FStateTreeDebugger : FTickableGameObject, UE::StateTreeDebugger::ITraceRe
 	void SetAsset(const UStateTree* Asset)
 	{
 		StateTreeAsset = Asset;
+		InstanceRootAsset = Asset;
 	}
 
 	/** Forces a single refresh to latest state. Useful when simulation is paused. */
@@ -444,6 +445,15 @@ private:
 	/** Module used to access the store client and analysis sessions .*/
 	IStateTreeModule& StateTreeModule;
 
+	/**
+	 * The StateTree asset associated to the selected instance.
+	 * This can be different from 'StateTreeAsset' if the debugger is associated to a linked asset.
+	 */
+	TWeakObjectPtr<const UStateTree> InstanceRootAsset;
+
+	/** The StateTree asset associated to the last frame event processed by the debugger */
+	TWeakObjectPtr<const UStateTree> CurrentFrameStateTreeAsset;
+
 	/** The StateTree asset associated to this debugger. All instances will be using this asset. */
 	TWeakObjectPtr<const UStateTree> StateTreeAsset;
 
@@ -496,6 +506,9 @@ private:
 
 	/** List of new instances discovered by processing event in the analysis session. */
 	TArray<FStateTreeInstanceDebugId> NewInstances;
+
+	/** Indicates whether the analysis session is controlled by an external system, and we don't control its lifetime. */
+	bool bIsExternalSessionAnalysis = false;
 
 	/**
 	 * Indicates whether the analysis session is valid and active.

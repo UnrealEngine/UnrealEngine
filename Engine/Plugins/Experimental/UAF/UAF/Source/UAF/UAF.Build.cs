@@ -15,7 +15,9 @@ namespace UnrealBuildTool.Rules
 					"Engine",
 					"RenderCore",
 					"HierarchyTableRuntime",
-					"RewindDebuggerRuntimeInterface"
+					"HierarchyTableAnimationRuntime",
+					"RewindDebuggerRuntimeInterface",
+					"PropertyBindingUtils",
 				}
 			);
 
@@ -43,6 +45,20 @@ namespace UnrealBuildTool.Rules
 						"Slate",
 						"SlateCore",
 						"UnrealEd"
+					}
+				);
+				
+				PrivateIncludePathModuleNames.AddRange(
+					new string[]
+					{
+						"UAFUncookedOnly",
+					}
+				);
+
+				DynamicallyLoadedModuleNames.AddRange(
+					new string[]
+					{
+						"UAFUncookedOnly"
 					}
 				);
 			}

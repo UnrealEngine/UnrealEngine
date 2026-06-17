@@ -113,9 +113,20 @@
 	#define USING_THREAD_SANITISER 0
 #endif
 
-// Clang does not expose __has_feature(undefined_behavior_sanitizer) so this define comes directly from UBT.
-#ifndef USING_UNDEFINED_BEHAVIOR_SANITISER
+#if defined(__has_feature) && __has_feature(undefined_behavior_sanitizer)
+	#define USING_UNDEFINED_BEHAVIOR_SANITISER 1
+#else
 	#define USING_UNDEFINED_BEHAVIOR_SANITISER 0
+#endif
+
+#if defined(__has_feature) && __has_feature(memory_sanitizer)
+	#define USING_MEMORY_SANITISER 1
+#else
+	#define USING_MEMORY_SANITISER 0
+#endif
+
+#if USING_UNDEFINED_BEHAVIOR_SANITISER
+	#define UE_DISABLE_UBSAN [[clang::no_sanitize("undefined")]]
 #endif
 
 #ifndef USING_INSTRUMENTATION
@@ -139,14 +150,22 @@
 #endif
 
 	// Thread-sanitiser annotation functions.
+	#if defined(__AUTORTFM) && __AUTORTFM
+		// both open and closed code call directly, no closed variant or trampoline generated.
+		#include "AutoRTFM/Constants.h"
+		#define ANNOTATE_FUNC_ATTRIBUTES __attribute__((autortfm(autortfm_mode_internal)))
+	#else
+		#define ANNOTATE_FUNC_ATTRIBUTES
+	#endif
 	#ifdef __cplusplus
 	extern "C" {
 	#endif
-		void AnnotateHappensBefore(const char *f, int l, void *addr);
-		void AnnotateHappensAfter(const char *f, int l, void *addr);
+		ANNOTATE_FUNC_ATTRIBUTES void AnnotateHappensBefore(const char *f, int l, void *addr);
+		ANNOTATE_FUNC_ATTRIBUTES void AnnotateHappensAfter(const char *f, int l, void *addr);
 	#ifdef __cplusplus
 	}
 	#endif
+	#undef ANNOTATE_FUNC_ATTRIBUTES
 
 	// Annotate that previous load/stores occur before addr 
 	#define TSAN_BEFORE(addr) AnnotateHappensBefore(__FILE__, __LINE__, (void*)(addr))

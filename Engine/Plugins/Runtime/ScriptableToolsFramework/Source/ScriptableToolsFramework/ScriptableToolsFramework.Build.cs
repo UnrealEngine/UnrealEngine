@@ -45,10 +45,8 @@ public class ScriptableToolsFramework : ModuleRules
 				"Engine",
 				"Slate",
 				"SlateCore",
-				"ToolWidgets"
 			}
 			);
-
 
 		DynamicallyLoadedModuleNames.AddRange(
 			new string[]

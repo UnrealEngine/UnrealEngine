@@ -6,7 +6,7 @@
 
 FClientReceiveData::FClientReceiveData()
 	: LocalPC(NULL)
-	, MessageType(FName(TEXT("None")))
+	, MessageType(FName("None"))
 	, MessageIndex(-1)
 	, MessageString(TEXT(""))
 	, RelatedPlayerState_1(NULL)

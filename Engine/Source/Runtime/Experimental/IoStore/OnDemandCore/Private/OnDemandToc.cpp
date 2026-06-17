@@ -280,12 +280,13 @@ FCbWriter& operator<<(FCbWriter& Writer, const FOnDemandTocContainerEntry& Conta
 	}
 	Writer.EndArray();
 
-	Writer.AddHash(UTF8TEXTVIEW("UTocHash"), ContainerEntry.UTocHash);
-
 	if (!ContainerEntry.Header.IsEmpty())
 	{
 		Writer.AddBinary(UTF8TEXTVIEW("Header"), ContainerEntry.Header.GetData(), ContainerEntry.Header.Num());
 	}
+
+	Writer.AddHash(UTF8TEXTVIEW("UTocHash"), ContainerEntry.UTocHash);
+	Writer.AddInteger(UTF8TEXTVIEW("ContainerFlags"), ContainerEntry.ContainerFlags);
 
 	Writer.EndObject();
 
@@ -296,10 +297,15 @@ bool LoadFromCompactBinary(FCbFieldView Field, FOnDemandTocContainerEntry& OutCo
 {
 	if (FCbObjectView Obj = Field.AsObjectView())
 	{
-		OutContainer.ContainerName = FString(Obj["Name"].AsString());
-		OutContainer.EncryptionKeyGuid = FString(Obj["EncryptionKeyGuid"].AsString());
+		if (FCbFieldView Id = Obj[UTF8TEXTVIEW("Id")]; Id)
+		{
+			LoadFromCompactBinary(Id, OutContainer.ContainerId);
+		}
 
-		FCbArrayView Entries = Obj["Entries"].AsArrayView();
+		OutContainer.ContainerName = FString(Obj[UTF8TEXTVIEW("Name")].AsString());
+		OutContainer.EncryptionKeyGuid = FString(Obj[UTF8TEXTVIEW("EncryptionKeyGuid")].AsString());
+
+		FCbArrayView Entries = Obj[UTF8TEXTVIEW("Entries")].AsArrayView();
 		OutContainer.Entries.Reserve(int32(Entries.Num()));
 		for (FCbFieldView ArrayField : Entries)
 		{
@@ -309,14 +315,14 @@ bool LoadFromCompactBinary(FCbFieldView Field, FOnDemandTocContainerEntry& OutCo
 			}
 		}
 
-		FCbArrayView BlockSizes = Obj["BlockSizes"].AsArrayView();
+		FCbArrayView BlockSizes = Obj[UTF8TEXTVIEW("BlockSizes")].AsArrayView();
 		OutContainer.BlockSizes.Reserve(int32(BlockSizes.Num()));
 		for (FCbFieldView ArrayField : BlockSizes)
 		{
 			OutContainer.BlockSizes.Add(ArrayField.AsUInt32());
 		}
 
-		FCbArrayView BlockHashes = Obj["BlockHashes"].AsArrayView();
+		FCbArrayView BlockHashes = Obj[UTF8TEXTVIEW("BlockHashes")].AsArrayView();
 		OutContainer.BlockHashes.Reserve(int32(BlockHashes.Num()));
 		for (FCbFieldView ArrayField : BlockHashes)
 		{
@@ -331,14 +337,19 @@ bool LoadFromCompactBinary(FCbFieldView Field, FOnDemandTocContainerEntry& OutCo
 			}
 		}
 
-		OutContainer.UTocHash = Obj["UTocHash"].AsHash();
-
-		FMemoryView Header = Obj["Header"].AsBinaryView();
+		FMemoryView Header = Obj[UTF8TEXTVIEW("Header")].AsBinaryView();
 		if (!Header.IsEmpty())
 		{
 			OutContainer.Header = MakeArrayView<const uint8>(
 				reinterpret_cast<const uint8*>(Header.GetData()),
 				IntCastChecked<int32>(Header.GetSize()));
+		}
+
+		OutContainer.UTocHash = Obj[UTF8TEXTVIEW("UTocHash")].AsHash();
+
+		if (FCbFieldView Flags = Obj[UTF8TEXTVIEW("ContainerFlags")]; Flags)
+		{
+			OutContainer.ContainerFlags = Flags.AsInt8();
 		}
 
 		return true;
@@ -387,7 +398,7 @@ FCbWriter& operator<<(FCbWriter& Writer, const FOnDemandTocAdditionalFile& Addit
 	Writer.BeginObject();
 	Writer.AddHash(UTF8TEXTVIEW("Hash"), AdditionalFile.Hash);
 	Writer.AddString(UTF8TEXTVIEW("Filename"), AdditionalFile.Filename);
-	Writer.AddInteger(UTF8TEXTVIEW("Filename"), AdditionalFile.FileSize);
+	Writer.AddInteger(UTF8TEXTVIEW("FileSize"), AdditionalFile.FileSize);
 	Writer.EndObject();
 
 	return Writer;
@@ -540,6 +551,8 @@ FCbWriter& operator<<(FCbWriter& Writer, const FOnDemandToc& Toc)
 	Writer.BeginObject();
 	Writer << UTF8TEXTVIEW("Header") << Toc.Header;
 
+	Writer << UTF8TEXTVIEW("Meta") << Toc.Meta;
+
 	Writer.BeginArray(UTF8TEXTVIEW("Containers"));
 	for (const FOnDemandTocContainerEntry& Container : Toc.Containers)
 	{
@@ -573,26 +586,26 @@ FCbWriter& operator<<(FCbWriter& Writer, const FOnDemandToc& Toc)
 }
 
 const FGuid FOnDemandToc::VersionGuid	= FGuid("C43DD98F353F499D9A0767F6EA0155EB");
-const FString FOnDemandToc::FileExt		= FString(TEXT(".uondemandtoc"));
+const FString FOnDemandToc::FileExt		= FString(".uondemandtoc");
 
 bool LoadFromCompactBinary(FCbFieldView Field, FOnDemandToc& OutToc)
 {
 	if (FCbObjectView Obj = Field.AsObjectView())
 	{
-		if (!LoadFromCompactBinary(Obj["Header"], OutToc.Header))
+		if (!LoadFromCompactBinary(Obj[UTF8TEXTVIEW("Header")], OutToc.Header))
 		{
 			return false;
 		}
 
 		if (uint32(OutToc.Header.Version) >= uint32(EOnDemandTocVersion::Meta))
 		{
-			if (!LoadFromCompactBinary(Obj["Meta"], OutToc.Meta))
+			if (!LoadFromCompactBinary(Obj[UTF8TEXTVIEW("Meta")], OutToc.Meta))
 			{
 				return false;
 			}
 		}
 
-		FCbArrayView Containers = Obj["Containers"].AsArrayView();
+		FCbArrayView Containers = Obj[UTF8TEXTVIEW("Containers")].AsArrayView();
 		OutToc.Containers.Reserve(int32(Containers.Num()));
 		for (FCbFieldView ArrayField : Containers)
 		{
@@ -617,7 +630,7 @@ bool LoadFromCompactBinary(FCbFieldView Field, FOnDemandToc& OutToc)
 
 		if (uint32(OutToc.Header.Version) >= uint32(EOnDemandTocVersion::TagSets))
 		{
-			FCbArrayView TagSets = Obj["TagSets"].AsArrayView();
+			FCbArrayView TagSets = Obj[UTF8TEXTVIEW("TagSets")].AsArrayView();
 			OutToc.TagSets.Reserve(int32(TagSets.Num()));
 			for (FCbFieldView ArrayField : TagSets)
 			{

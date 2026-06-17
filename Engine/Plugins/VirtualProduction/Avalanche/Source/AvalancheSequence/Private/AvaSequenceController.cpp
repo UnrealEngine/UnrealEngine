@@ -34,15 +34,15 @@ public:
 	FAvaSequenceControllerTickScope(UAvaSequence& InSequence)
 		: Sequence(InSequence)
 	{
-		UE_CLOG(FAvaSequenceControllerTickScope::IsLoggingEnabled(), LogAvaSequenceController, Log
-			, TEXT("----- %s Begin Sequence Controller Tick")
+		UE_CLOGF(FAvaSequenceControllerTickScope::IsLoggingEnabled(), LogAvaSequenceController, Log
+			, "----- %ls Begin Sequence Controller Tick"
 			, *Sequence.GetName());
 	}
 
 	~FAvaSequenceControllerTickScope()
 	{
-		UE_CLOG(FAvaSequenceControllerTickScope::IsLoggingEnabled(), LogAvaSequenceController, Log
-			, TEXT("----- %s End Sequence Controller Tick\n")
+		UE_CLOGF(FAvaSequenceControllerTickScope::IsLoggingEnabled(), LogAvaSequenceController, Log
+			, "----- %ls End Sequence Controller Tick\n"
 			, *Sequence.GetName());
 	}
 
@@ -133,8 +133,8 @@ void FAvaSequenceController::Tick(const FAvaSequencePlayerVariant& InPlayerVaria
 	UpdatePlayers();
 	UpdatePlaybackVariables();
 
-	UE_CLOG(FAvaSequenceControllerTickScope::IsLoggingEnabled(), LogAvaSequenceController, Log
-		, TEXT("Previous Frame: %f ---  Current Frame: %f")
+	UE_CLOGF(FAvaSequenceControllerTickScope::IsLoggingEnabled(), LogAvaSequenceController, Log
+		, "Previous Frame: %f ---  Current Frame: %f"
 		, UE::Ava::Private::GetFrameTimeAsDisplayDecimal(MovieScene, PreviousFrame)
 		, UE::Ava::Private::GetFrameTimeAsDisplayDecimal(MovieScene, CurrentFrame));
 
@@ -167,8 +167,8 @@ void FAvaSequenceController::Tick(const FAvaSequencePlayerVariant& InPlayerVaria
 		// Skip if this Mark has already been processed
 		if (MarkFramesProcessed.Contains(Mark->FrameNumber))
 		{
-			UE_CLOG(FAvaSequenceControllerTickScope::IsLoggingEnabled(), LogAvaSequenceController, Log
-				, TEXT("Mark [%s] has already been processed")
+			UE_CLOGF(FAvaSequenceControllerTickScope::IsLoggingEnabled(), LogAvaSequenceController, Log
+				, "Mark [%ls] has already been processed"
 				, *GetMarkAsString(MovieScene, *Mark));	
 			continue;
 		}
@@ -182,8 +182,8 @@ void FAvaSequenceController::Tick(const FAvaSequencePlayerVariant& InPlayerVaria
 			// we should only run one mark at a time, though we could add a EAvaMarkRoleReply to support multi-execution
 			if (RoleReply == EAvaMarkRoleReply::Executed)
 			{
-				UE_CLOG(FAvaSequenceControllerTickScope::IsLoggingEnabled(), LogAvaSequenceController, Log
-					, TEXT("Executed Mark [%s] with Role [%s]")
+				UE_CLOGF(FAvaSequenceControllerTickScope::IsLoggingEnabled(), LogAvaSequenceController, Log
+					, "Executed Mark [%ls] with Role [%ls]"
 					, *GetMarkAsString(MovieScene, *Mark)
 					, *GetMarkRoleAsString(Sequence, *Mark));
 
@@ -196,16 +196,16 @@ void FAvaSequenceController::Tick(const FAvaSequencePlayerVariant& InPlayerVaria
 			}
 			else
 			{
-				UE_CLOG(FAvaSequenceControllerTickScope::IsLoggingEnabled(), LogAvaSequenceController, Log
-					, TEXT("Could not Execute Mark [%s] with Role [%s], as it had invalid parameters")
+				UE_CLOGF(FAvaSequenceControllerTickScope::IsLoggingEnabled(), LogAvaSequenceController, Log
+					, "Could not Execute Mark [%ls] with Role [%ls], as it had invalid parameters"
                 	, *GetMarkAsString(MovieScene, *Mark)
                 	, *GetMarkRoleAsString(Sequence, *Mark));
 			}
 		}
 		else
 		{
-			UE_CLOG(FAvaSequenceControllerTickScope::IsLoggingEnabled(), LogAvaSequenceController, Log
-				, TEXT("Skipped Mark [%s] with Role [%s], as it did not satisfy the appropriate conditions")
+			UE_CLOGF(FAvaSequenceControllerTickScope::IsLoggingEnabled(), LogAvaSequenceController, Log
+				, "Skipped Mark [%ls] with Role [%ls], as it did not satisfy the appropriate conditions"
 				, *GetMarkAsString(MovieScene, *Mark)
 				, *GetMarkRoleAsString(Sequence, *Mark));
 		}
@@ -251,8 +251,8 @@ void FAvaSequenceController::UpdatePlayers()
 	// If Players differ, reset the State
 	if (CurrentPlayer != PreviousPlayer)
 	{
-		UE_CLOG(FAvaSequenceControllerTickScope::IsLoggingEnabled(), LogAvaSequenceController, Log
-			, TEXT("Sequence changed Movie Scene Players. Resetting Mark States."));
+		UE_CLOGF(FAvaSequenceControllerTickScope::IsLoggingEnabled(), LogAvaSequenceController, Log
+			, "Sequence changed Movie Scene Players. Resetting Mark States.");
 		ResetState();
 	}
 }
@@ -309,8 +309,8 @@ void FAvaSequenceController::SortMarks(UMovieScene& InMovieScene)
 
 	if (bRequiresSorting)
 	{
-		UE_CLOG(FAvaSequenceControllerTickScope::IsLoggingEnabled(), LogAvaSequenceController, Log
-			, TEXT("Unsorted Marks found. Sorting."));	
+		UE_CLOGF(FAvaSequenceControllerTickScope::IsLoggingEnabled(), LogAvaSequenceController, Log
+			, "Unsorted Marks found. Sorting.");	
 		InMovieScene.SortMarkedFrames();
 	}
 }
@@ -335,7 +335,7 @@ TArray<const FMovieSceneMarkedFrame*> FAvaSequenceController::FindIntersectedMar
 	{
 		if (IntersectedMarks.IsEmpty())
 		{
-			UE_LOG(LogAvaSequenceController, Log, TEXT("No Marks between %f and %f")
+			UE_LOGF(LogAvaSequenceController, Log, "No Marks between %f and %f"
 				, UE::Ava::Private::GetFrameTimeAsDisplayDecimal(InMovieScene, LowerBound)
 				, UE::Ava::Private::GetFrameTimeAsDisplayDecimal(InMovieScene, UpperBound));	
 		}
@@ -346,7 +346,7 @@ TArray<const FMovieSceneMarkedFrame*> FAvaSequenceController::FindIntersectedMar
 			{
 				MarkList += GetMarkAsString(InMovieScene, *Mark) + TEXT(", ");
 			}
-			UE_LOG(LogAvaSequenceController, Log, TEXT("%d Marks between %f and %f --- [ %s ]")
+			UE_LOGF(LogAvaSequenceController, Log, "%d Marks between %f and %f --- [ %ls ]"
 				, IntersectedMarks.Num()
 				, UE::Ava::Private::GetFrameTimeAsDisplayDecimal(InMovieScene, LowerBound)
 				, UE::Ava::Private::GetFrameTimeAsDisplayDecimal(InMovieScene, UpperBound)

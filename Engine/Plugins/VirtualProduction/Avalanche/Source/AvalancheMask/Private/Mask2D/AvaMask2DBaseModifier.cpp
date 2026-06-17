@@ -33,26 +33,6 @@
 
 namespace UE::AvaMask::Private
 {
-	template <typename KeyType, typename ValueType>
-	ValueType& FindInPreviousOrAddToNew(
-		const TMap<KeyType, ValueType>& InPrevious
-		, TMap<KeyType, ValueType>& InNew
-		, const KeyType& InKey
-		, TIdentity_T<TUniqueFunction<ValueType()>>&& InValueFactory)
-	{
-		if (const ValueType* FoundValue = InPrevious.Find(InKey))
-		{
-			return InNew.Emplace(InKey, MoveTempIfPossible(*FoundValue));
-		}
-
-		if (ValueType* FoundValue = InNew.Find(InKey))
-		{
-			return *FoundValue;
-		}
-
-		return InNew.Emplace(InKey, InValueFactory());
-	}
-
 	// @note: It's crucial these remain in sync with the defaults in UGeometryMaskCanvas
 	namespace CanvasPropertyDefaults
 	{
@@ -191,15 +171,8 @@ void UAvaMask2DBaseModifier::OnCanvasChanged()
 void UAvaMask2DBaseModifier::UpdateCanvas()
 {
 	// Reset/invalidate cached
-	{
-		for (TPair<TWeakObjectPtr<AActor>, FAvaMask2DActorData>& ActorDataPair : ActorData)
-		{
-			ActorDataPair.Value.CanvasTextureWeak.Reset();
-		}
-		
-		LastResolvedCanvasName = NAME_None;
-		CanvasWeak.Reset();
-	}
+	LastResolvedCanvasName = NAME_None;
+	ResetCanvas();
 
 #if WITH_EDITOR
 	if (!Channel.IsNone())
@@ -214,9 +187,9 @@ void UAvaMask2DBaseModifier::UpdateCanvas()
 	TryResolveCanvas();
 }
 
-void UAvaMask2DBaseModifier::CanvasParamsToLocal()
+void UAvaMask2DBaseModifier::CanvasParamsToLocal(bool bInResolveCanvas)
 {
-	if (UGeometryMaskCanvas* Canvas = GetCurrentCanvas())
+	if (UGeometryMaskCanvas* Canvas = GetCurrentCanvas(bInResolveCanvas))
 	{
 		bUseBlur = Canvas->IsBlurApplied();
 		BlurStrength = Canvas->GetBlurStrength();
@@ -289,8 +262,6 @@ void UAvaMask2DBaseModifier::OnModifierAdded(EActorModifierCoreEnableReason InRe
 {
 	Super::OnModifierAdded(InReason);
 
-	TRACE_BOOKMARK(TEXT("UAvaMask2DModifier::OnModifierAdded"));
-
 	UpdateCanvas();
 
 	if (InReason == EActorModifierCoreEnableReason::User
@@ -302,7 +273,9 @@ void UAvaMask2DBaseModifier::OnModifierAdded(EActorModifierCoreEnableReason InRe
 	if (InReason == EActorModifierCoreEnableReason::Load)
 	{
 		LocalParamsToCanvas();
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		RestoreActors();
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 	else
 	{
@@ -314,19 +287,20 @@ void UAvaMask2DBaseModifier::OnModifierRemoved(EActorModifierCoreDisableReason I
 {
 	Super::OnModifierRemoved(InReason);
 
-	TRACE_BOOKMARK(TEXT("UAvaMask2DModifier::OnModifierRemoved"));
-
 	if (InReason == EActorModifierCoreDisableReason::Destroyed)
 	{
-		CanvasParamsToLocal();
+		constexpr bool bResolveCanvas = false;
+		CanvasParamsToLocal(bResolveCanvas);
 	}
 
 	TArray<AActor*> ActorDataActors;
-	ActorDataActors.Reserve(ActorData.Num());	
-	Algo::Transform(ActorData, ActorDataActors, [](const TPair<TWeakObjectPtr<AActor>, FAvaMask2DActorData>& InActorDataPair)
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	ActorDataActors.Reserve(ActorData_DEPRECATED.Num());	
+	Algo::Transform(ActorData_DEPRECATED, ActorDataActors, [](const TPair<TWeakObjectPtr<AActor>, FAvaMask2DActorData>& InActorDataPair)
 	{
 		return InActorDataPair.Key.Get();
 	});
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	
 	for (AActor* Actor : ActorDataActors)
 	{
@@ -344,44 +318,13 @@ void UAvaMask2DBaseModifier::OnModifiedActorTransformed()
 	// This is needed to override parent behavior (to disable it)
 }
 
-void UAvaMask2DBaseModifier::SavePreState()
-{
-	Super::SavePreState();
-
-	ScannedPrimitiveComponents.Empty();
-	TSet<AActor*> KeepActors;
-
-	ForEachActor<AActor>(
-		[this, &KeepActors](AActor* InActor)
-		{
-			const UActorModifierCoreBase* MaskModifier = UE::ActorModifierCore::Utilities::FindFirstActorModifierByClass(InActor, UAvaMask2DBaseModifier::StaticClass());
-
-			// If first modifier in the hierarchy is not this modifier, then skip actor
-			if (MaskModifier == this)
-			{
-				SaveActorPreState(InActor, ActorData.FindOrAdd(InActor));
-				KeepActors.Add(InActor);
-			}
-
-			return true;
-		}
-		, EActorModifierCoreLookup::SelfAndAllChildren);
-
-	// Cleanup
-	for (TMap<TWeakObjectPtr<AActor>, FAvaMask2DActorData>::TIterator It(ActorData); It; ++It)
-	{
-		if (!KeepActors.Contains(It->Key.Get()))
-		{
-			It.RemoveCurrent();
-		}
-	}
-}
-
 void UAvaMask2DBaseModifier::RestorePreState()
 {
 	Super::RestorePreState();
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	RestoreActors();
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 void UAvaMask2DBaseModifier::Apply()
@@ -391,37 +334,11 @@ void UAvaMask2DBaseModifier::Apply()
 
 void UAvaMask2DBaseModifier::SaveActorPreState(AActor* InActor, FAvaMask2DActorData& InActorData)
 {
-	// Get MaterialCollectionHandle
-	const TSharedPtr<IAvaMaskMaterialCollectionHandle> MaterialCollectionHandle =
-		UE::Ava::Internal::FindOrAddHandleByLambda(
-			MaterialCollectionHandles
-			, InActor
-			, [this, InActor]()
-			{
-				TSharedPtr<IAvaMaskMaterialCollectionHandle> Handle = GetObjectHandleSubsystem()->MakeCollectionHandle<IAvaMaskMaterialCollectionHandle>(InActor, UE::AvaMask::Internal::HandleTag);
-
-				if (!Handle->OnSourceMaterialsChanged().IsBoundToObject(this))
-				{
-					Handle->OnSourceMaterialsChanged().BindUObject(this, &UAvaMask2DBaseModifier::OnMaterialsChanged);
-				}
-
-				return Handle;
-			}
-		);
-
-	FInstancedStruct& HandleData = MaterialCollectionHandleData.FindOrAdd(InActor, MaterialCollectionHandle->MakeDataStruct());
-	MaterialCollectionHandle->SaveOriginalState(HandleData);
-
-	TArray<UPrimitiveComponent*> PrimitiveComponents;
-	InActor->GetComponents(PrimitiveComponents);
-	Algo::Transform(PrimitiveComponents, ScannedPrimitiveComponents, [](UPrimitiveComponent* InComponent)
-	{
-		return InComponent;
-	});
 }
 
 void UAvaMask2DBaseModifier::RestoreActorPreState(AActor* InActor, FAvaMask2DActorData& InActorData)
 {
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	// Get MaterialCollectionHandle
     const TSharedPtr<IAvaMaskMaterialCollectionHandle> MaterialCollectionHandle =
     	UE::Ava::Internal::FindOrAddHandleByLambda(
@@ -437,14 +354,16 @@ void UAvaMask2DBaseModifier::RestoreActorPreState(AActor* InActor, FAvaMask2DAct
     		}
     	);
 
-    FInstancedStruct& MaterialCollectionData = MaterialCollectionHandleData.FindOrAdd(InActor, MaterialCollectionHandle->MakeDataStruct());
-    MaterialCollectionHandle->ApplyOriginalState(MaterialCollectionData);
+    FInstancedStruct* MaterialCollectionData = MaterialCollectionHandleData_DEPRECATED.Find(InActor);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	if (MaterialCollectionData)
+	{
+		MaterialCollectionHandle->ApplyOriginalState(*MaterialCollectionData);
+	}
 }
 
-void UAvaMask2DBaseModifier::OnSceneTreeTrackedActorParentChanged(
-	int32 InIdx
-	, const TArray<TWeakObjectPtr<AActor>>& InPreviousParentActor
-	, const TArray<TWeakObjectPtr<AActor>>& InNewParentActor)
+void UAvaMask2DBaseModifier::OnSceneTreeTrackedActorParentChanged(int32 InIdx, const TArray<TWeakObjectPtr<AActor>>& InPreviousParentActor, const TArray<TWeakObjectPtr<AActor>>& InNewParentActor)
 {
 	Super::OnSceneTreeTrackedActorParentChanged(InIdx, InPreviousParentActor, InNewParentActor);
 
@@ -475,53 +394,6 @@ void UAvaMask2DBaseModifier::OnSceneTreeTrackedActorChildrenChanged(int32 InIdx,
 void UAvaMask2DBaseModifier::OnRenderStateUpdated(AActor* InActor, UActorComponent* InComponent)
 {
 	Super::OnRenderStateUpdated(InActor, InComponent);
-
-	if (!IsValid(InActor) || !IsValid(InComponent))
-	{
-		return;
-	}
-
-	const AActor* ActorModified = GetModifiedActor();
-
-	if (!(ActorModified == InActor || InActor->IsAttachedTo(ActorModified)))
-	{
-		return;
-	}
-
-	if (!ActorSupportsMaskReadWrite(InActor))
-	{
-		return;
-	}
-
-	const UActorModifierCoreBase* MaskModifier = UE::ActorModifierCore::Utilities::FindFirstActorModifierByClass(InActor, UAvaMask2DBaseModifier::StaticClass());
-
-	// Only trigger update if first modifier found in the hierarchy above us is this modifier
-	if (MaskModifier != this)
-	{
-		return;
-	}
-
-	const UPrimitiveComponent* PrimitiveComponent = Cast<UPrimitiveComponent>(InComponent);
-	if (!PrimitiveComponent)
-	{
-		return;
-	}
-
-	const int32 MaterialCount = PrimitiveComponent->GetNumMaterials();
-	if (MaterialCount != 0)
-	{
-		if (const FAvaMask2DActorData* MaskData = ActorData.Find(InActor))
-		{
-			if (CanvasWeak.IsValid()
-				&& MaskData->CanvasTextureWeak.IsValid()
-				&& ScannedPrimitiveComponents.Contains(PrimitiveComponent))
-			{
-				return;
-			}
-		}
-
-		MarkModifierDirty();
-	}
 }
 
 FName UAvaMask2DBaseModifier::GenerateUniqueMaskName() const
@@ -561,6 +433,11 @@ UAvaMask2DBaseModifier* UAvaMask2DBaseModifier::FindMaskModifierOnActor(const AA
 	return nullptr;
 }
 
+bool UAvaMask2DBaseModifier::ForEachUsedCanvasName(TFunctionRef<bool(FName)> InFunc) const
+{
+	return InFunc(GetChannel());
+}
+
 void UAvaMask2DBaseModifier::OnModifierCDOSetup(FActorModifierCoreMetadata& InMetadata)
 {
 	Super::OnModifierCDOSetup(InMetadata);
@@ -584,7 +461,7 @@ UActorComponent* UAvaMask2DBaseModifier::FindOrAddMaskComponent(TSubclassOf<UAct
 	{
 		if (InActor->FindComponentByInterface(UGeometryMaskWriteInterface::StaticClass()))
 		{
-			UE_LOG(LogAvaMask, Display, TEXT("Attempting to add a Mask Read component to an Actor that has a Mask Write component: '%s'"), *InActor->GetName());
+			UE_LOGF(LogAvaMask, Verbose, "Attempting to add a Mask Read component to an Actor that has a Mask Write component: '%ls'", *InActor->GetName());
 			return nullptr;
 		}
 	}
@@ -651,39 +528,38 @@ bool UAvaMask2DBaseModifier::TryResolveParentChannel()
 	return bParentChannelWasFound;
 }
 
-void UAvaMask2DBaseModifier::SetupMaskComponent(UActorComponent* InComponent)
+UGeometryMaskWorldSubsystem* UAvaMask2DBaseModifier::GetGeometryMaskWorldSubsystem(const ULevel** OutLevel) const
 {
-	if (!InComponent)
+	const AActor* Actor = GetModifiedActor();
+	if (!Actor)
 	{
-		return;
+		return nullptr;
 	}
 
-	if (const UGeometryMaskCanvas* Canvas = GetCurrentCanvas())
+	const ULevel* Level = Actor->GetLevel();
+	if (!Level || !Level->OwningWorld)
 	{
-		if (FAvaMask2DActorData* StoredActorData = ActorData.Find(InComponent->GetOwner()))
-		{
-			StoredActorData->CanvasTextureWeak = Canvas->GetTexture();
-		}
+		return nullptr;
 	}
-	else
+
+	if (OutLevel)
 	{
-		UE_LOG(LogAvaMask, Warning, TEXT("Expected canvas to be valid"));
+		*OutLevel = Level;
 	}
+	return Level->OwningWorld->GetSubsystem<UGeometryMaskWorldSubsystem>();
+}
+
+void UAvaMask2DBaseModifier::SetupMaskComponent(UActorComponent* InComponent)
+{
 }
 
 void UAvaMask2DBaseModifier::RemoveFromActor(AActor* InActor)
 {
-	ActorData.Remove(InActor);
-	
-	MaterialCollectionHandleData.Remove(InActor);
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	ActorData_DEPRECATED.Remove(InActor);
+	MaterialCollectionHandleData_DEPRECATED.Remove(InActor);
 	MaterialCollectionHandles.Remove(InActor);
-	
-	UE::AvaMask::Internal::RemoveComponentByInterface<UGeometryMaskReadInterface>(InActor);
-	UE::AvaMask::Internal::RemoveComponentByInterface<UGeometryMaskWriteInterface>(InActor);
-	if (UAvaGizmoComponent* FoundComponent = InActor->FindComponentByClass<UAvaGizmoComponent>())
-	{
-		FoundComponent->DestroyComponent();
-	}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 void UAvaMask2DBaseModifier::OnChannelChanged()
@@ -737,82 +613,30 @@ void UAvaMask2DBaseModifier::OnUseParentChannelChanged()
 
 void UAvaMask2DBaseModifier::OnMaskSetCanvas(const UGeometryMaskCanvas* InCanvas, AActor* InActor)
 {
-	if (!InCanvas)
-	{
-		return;
-	}
-
-	if (FAvaMask2DActorData* StoredActorData = ActorData.Find(InActor))
-	{
-		// Cache canvas texture
-		StoredActorData->CanvasTextureWeak = InCanvas->GetTexture();
-	}
 }
 
 void UAvaMask2DBaseModifier::TryResolveCanvas()
 {
-	const AActor* Actor = GetModifiedActor();
-	if (!Actor)
+	const ULevel* Level = nullptr;
+	if (UGeometryMaskWorldSubsystem* MaskSubsystem = GetGeometryMaskWorldSubsystem(&Level))
 	{
-		return;
-	}
-
-	const ULevel* Level = Actor->GetLevel();
-	if (!Level || !Level->OwningWorld)
-	{
-		return;
-	}
-
-	if (UGeometryMaskWorldSubsystem* MaskSubsystem = Level->OwningWorld->GetSubsystem<UGeometryMaskWorldSubsystem>())
-	{
-		if (UGeometryMaskCanvas* Canvas = MaskSubsystem->GetNamedCanvas(Level, GetChannel()))
+		if (UGeometryMaskCanvas* Canvas = MaskSubsystem->GetNamedCanvas(Level, GetChannel(), this))
 		{
 			LastResolvedCanvasName = Canvas->GetCanvasName();
 			CanvasWeak = Canvas;
+			OnCanvasSet(Canvas);
 		}
 	}
 }
 
 UTexture* UAvaMask2DBaseModifier::TryResolveCanvasTexture(AActor* InActor, FAvaMask2DActorData& InActorData)
 {
-	if (!InActor)
-	{
-		return nullptr;
-	}
-
-	// Get cached version
-	if (UTexture* CanvasTexture = InActorData.CanvasTextureWeak.Get())
-	{
-		return CanvasTexture;
-	}
-
-	const ULevel* Level = InActor->GetLevel();
-	if (!Level || !Level->OwningWorld)
-	{
-		return nullptr;
-	}
-
-	// Try get canvas texture if already available
-	UGeometryMaskWorldSubsystem* MaskSubsystem = Level->OwningWorld->GetSubsystem<UGeometryMaskWorldSubsystem>();
-	if (!MaskSubsystem)
-	{
-		return nullptr;
-	}
-
-	if (const UGeometryMaskCanvas* Canvas = MaskSubsystem->GetNamedCanvas(Level, Channel))
-	{
-		// Cache canvas texture
-		UTexture* CanvasTexture = Canvas->GetTexture();
-		InActorData.CanvasTextureWeak = CanvasTexture;
-
-		return CanvasTexture;
-	}
-
 	return nullptr;
 }
 
 UAvaObjectHandleSubsystem* UAvaMask2DBaseModifier::GetObjectHandleSubsystem()
 {
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	if (UAvaObjectHandleSubsystem* Subsystem = ObjectHandleSubsystem.Get())
 	{
 		return Subsystem;
@@ -820,6 +644,7 @@ UAvaObjectHandleSubsystem* UAvaMask2DBaseModifier::GetObjectHandleSubsystem()
 
 	ObjectHandleSubsystem = GEngine->GetEngineSubsystem<UAvaObjectHandleSubsystem>();
 	return ObjectHandleSubsystem.Get();
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 UAvaMaskMaterialInstanceSubsystem* UAvaMask2DBaseModifier::GetMaterialInstanceSubsystem()
@@ -833,15 +658,15 @@ UAvaMaskMaterialInstanceSubsystem* UAvaMask2DBaseModifier::GetMaterialInstanceSu
 	return MaterialInstanceSubsystem.Get();
 }
 
-UGeometryMaskCanvas* UAvaMask2DBaseModifier::GetCurrentCanvas()
+UGeometryMaskCanvas* UAvaMask2DBaseModifier::GetCurrentCanvas(bool bInResolveCanvas)
 {
 	if (LastResolvedCanvasName.IsNone() || LastResolvedCanvasName != GetChannel())
 	{
 		LastResolvedCanvasName = NAME_None;
-		CanvasWeak.Reset();
+		ResetCanvas();
 	}
 
-	if (!CanvasWeak.IsValid())
+	if (!CanvasWeak.IsValid() && bInResolveCanvas)
 	{
 		TryResolveCanvas();
 	}
@@ -856,16 +681,17 @@ UGeometryMaskCanvas* UAvaMask2DBaseModifier::GetCurrentCanvas()
 
 void UAvaMask2DBaseModifier::OnMaterialsChanged(UObject* InMaterialOwner, const TArray<TSharedPtr<IAvaMaskMaterialHandle>>& InMaterialHandles)
 {
-	if (!InMaterialHandles.IsEmpty())
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	if (!InMaterialHandles.IsEmpty() && !ActorData_DEPRECATED.IsEmpty())
 	{
 		if (AActor* OwningActor = InMaterialOwner->GetTypedOuter<AActor>())
 		{
 			const UActorModifierCoreBase* MaskModifier = UE::ActorModifierCore::Utilities::FindFirstActorModifierByClass(OwningActor, UAvaMask2DBaseModifier::StaticClass());
 
 			// Only trigger update if first modifier found in the hierarchy above us is this modifier
-			if (MaskModifier == this && ActorData.Contains(OwningActor))
+			if (MaskModifier == this && ActorData_DEPRECATED.Contains(OwningActor))
 			{
-				FInstancedStruct* HandleData = MaterialCollectionHandleData.Find(OwningActor);
+				FInstancedStruct* HandleData = MaterialCollectionHandleData_DEPRECATED.Find(OwningActor);
 				const TSharedPtr<IAvaMaskMaterialCollectionHandle>* CollectionHandle = MaterialCollectionHandles.Find(OwningActor);
 
 				if (HandleData && CollectionHandle && CollectionHandle->IsValid())
@@ -877,24 +703,27 @@ void UAvaMask2DBaseModifier::OnMaterialsChanged(UObject* InMaterialOwner, const 
 			}
 		}
 	}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 void UAvaMask2DBaseModifier::RestoreActors()
 {
-	TMap<TWeakObjectPtr<AActor>, FAvaMask2DActorData> ActorDataCopy = ActorData;
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	TMap<TWeakObjectPtr<AActor>, FAvaMask2DActorData> ActorDataCopy = ActorData_DEPRECATED;
 	for (TPair<TWeakObjectPtr<AActor>, FAvaMask2DActorData>& ActorDataPair : ActorDataCopy)
 	{
 		if (AActor* Actor = ActorDataPair.Key.Get())
 		{
 			RestoreActorPreState(Actor, ActorDataPair.Value);
-
-			// Do not remove ActorData, only handles
-			MaterialCollectionHandleData.Remove(Actor);
-			MaterialCollectionHandles.Remove(Actor);
 		}
 	}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+}
 
-	ScannedPrimitiveComponents.Empty();
+void UAvaMask2DBaseModifier::ResetCanvas()
+{
+	OnCanvasReset();
+	CanvasWeak.Reset();
 }
 
 #undef LOCTEXT_NAMESPACE

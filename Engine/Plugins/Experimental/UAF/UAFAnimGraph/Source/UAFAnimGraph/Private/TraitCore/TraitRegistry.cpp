@@ -150,12 +150,17 @@ namespace UE::UAF
 				{
 					// We already had a free index, grab it
 					TraitIndex = DynamicTraitFreeIndexHead;
+
+					// Update the next free index
 					DynamicTraitFreeIndexHead = DynamicTraits[DynamicTraitFreeIndexHead];
+
+					// Set our trait ptr to our new index
+					DynamicTraits[TraitIndex] = reinterpret_cast<intptr_t>(Trait);
 				}
 				else
 				{
 					// No free indices, allocate a new one
-					TraitIndex = DynamicTraits.Add(reinterpret_cast<uintptr_t>(Trait));
+					TraitIndex = DynamicTraits.Add(reinterpret_cast<intptr_t>(Trait));
 				}
 
 				TraitHandle = FTraitRegistryHandle::MakeDynamic(TraitIndex);
@@ -222,7 +227,7 @@ namespace UE::UAF
 					}
 				}
 
-				TraitUIDToEntryMap.Remove(It.Key());
+				It.RemoveCurrent();
 
 				break;
 			}
@@ -326,14 +331,17 @@ namespace UE::UAF
 			{
 				// We already had a free index, grab it
 				TraitIndex = DynamicTraitFreeIndexHead;
+
+				// Update the next free index
 				DynamicTraitFreeIndexHead = DynamicTraits[DynamicTraitFreeIndexHead];
 
-				DynamicTraits[TraitIndex] = reinterpret_cast<uintptr_t>(Trait);
+				// Set our trait ptr to our new index
+				DynamicTraits[TraitIndex] = reinterpret_cast<intptr_t>(Trait);
 			}
 			else
 			{
 				// No free indices, allocate a new one
-				TraitIndex = DynamicTraits.Add(reinterpret_cast<uintptr_t>(Trait));
+				TraitIndex = DynamicTraits.Add(reinterpret_cast<intptr_t>(Trait));
 			}
 
 			FTraitRegistryHandle TraitHandle = FTraitRegistryHandle::MakeDynamic(TraitIndex);

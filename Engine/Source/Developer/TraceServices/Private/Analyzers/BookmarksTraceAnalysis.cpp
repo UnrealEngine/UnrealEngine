@@ -68,7 +68,7 @@ bool FBookmarksAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventCon
 		{
 			const ANSICHAR* File = reinterpret_cast<const ANSICHAR*>(EventData.GetAttachment());
 			BookmarkFile = Session.StoreString(ANSI_TO_TCHAR(File));
-			BookmarkFormatString = Session.StoreString(reinterpret_cast<const TCHAR*>(EventData.GetAttachment() + strlen(File) + 1));
+			BookmarkFormatString = Session.StoreString(reinterpret_cast<const TCHAR*>(EventData.GetAttachment() + TCString<ANSICHAR>::Strlen(File) + 1));
 		}
 
 		{
@@ -104,7 +104,7 @@ bool FBookmarksAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventCon
 		{
 			// Todo: update this to use provider locking instead of session locking
 			// FProviderEditScopeLock EditableLogProviderLock (*EditableLogProvider);
-			EditableLogProvider->AppendMessage(BookmarkPoint, Timestamp, FormatArgsView.GetData());
+			EditableLogProvider->AppendMessage(BookmarkPoint, Timestamp, FormatArgsView);
 		}
 		break;
 	}

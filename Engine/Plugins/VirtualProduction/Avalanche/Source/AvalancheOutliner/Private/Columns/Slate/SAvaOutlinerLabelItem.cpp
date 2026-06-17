@@ -67,6 +67,7 @@ void SAvaOutlinerLabelItem::Construct(const FArguments& InArgs
 					.Text(InItem, &IAvaOutlinerItem::GetDisplayName)
 					.Style(GetTextBlockStyle())
 					.HighlightText(HighlightText)
+					.OverflowPolicy(ETextOverflowPolicy::Ellipsis)
 					.ColorAndOpacity(this, &SAvaOutlinerLabelItem::GetForegroundColor)
 					.OnTextCommitted(this, &SAvaOutlinerLabelItem::OnLabelTextCommitted)
 					.OnVerifyTextChanged(this, &SAvaOutlinerLabelItem::OnVerifyItemLabelChanged)

@@ -111,25 +111,27 @@ struct FProcHandle
 	/** Child proc state set from CreateProc() call */
 	FProcState* 		ProcInfo;
 
-	/** Pid of external process opened with OpenProcess() call.
-	  * Added to FProcHandle so we don't have to special case FProcState with process
-	  * we can only check for running state, and even then the PID could be reused so
-	  * we don't ever want to terminate, etc.
+	/** Process start time captured during OpenProcess(), used with OpenedPid to
+	  * uniquely identify the process and detect PID reuse. Value is clock ticks
+	  * since boot from /proc/<pid>/stat field 22. Zero if unavailable.
 	  */
+	uint64				OpenedStartTime;
+
+	/** Pid of external process opened with OpenProcess() call. */
 	pid_t				OpenedPid;
 
 	constexpr FProcHandle()
-	:	ProcInfo(nullptr), OpenedPid(-1)
+	:	ProcInfo(nullptr), OpenedStartTime(0), OpenedPid(-1)
 	{
 	}
 
 	FProcHandle(FProcState* InHandle)
-	:	ProcInfo(InHandle), OpenedPid(-1)
+	:	ProcInfo(InHandle), OpenedStartTime(0), OpenedPid(-1)
 	{
 	}
 
 	FProcHandle(pid_t InProcPid)
-	:	ProcInfo(nullptr), OpenedPid(InProcPid)
+	:	ProcInfo(nullptr), OpenedStartTime(0), OpenedPid(InProcPid)
 	{
 	}
 
@@ -143,6 +145,7 @@ struct FProcHandle
 	inline void Reset()
 	{
 		ProcInfo = nullptr;
+		OpenedStartTime = 0;
 		OpenedPid = -1;
 	}
 

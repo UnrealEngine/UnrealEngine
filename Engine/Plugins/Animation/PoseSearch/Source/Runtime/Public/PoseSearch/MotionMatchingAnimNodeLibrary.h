@@ -83,7 +83,7 @@ public:
 
 	// Override current blend settings for motion matching. Note that any pinned parameters will stomp this override on the next update.
 	UFUNCTION(BlueprintCallable, Category = "Animation|MotionMatching", meta = (BlueprintThreadSafe, DisplayName = "Override Motion Matching Blend Settings"))
-	static UE_API void OverrideMotionMatchingBlendSettings(const FMotionMatchingAnimNodeReference& MotionMatchingNode, const FMotionMatchingBlueprintBlendSettings& BlendSettings, bool& bIsResultValid);
+	static UE_API void OverrideMotionMatchingBlendSettings(const FMotionMatchingAnimNodeReference& MotionMatchingNode, const FMotionMatchingBlueprintBlendSettings& BlendSettings);
 
 	/**
 	 * Set the database to search on the motion matching node. This overrides the Database property on the motion matching node.
@@ -118,6 +118,13 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Animation|MotionMatching", meta = (BlueprintThreadSafe))
 	static UE_API void SetInterruptMode(const FMotionMatchingAnimNodeReference& MotionMatchingNode, EPoseSearchInterruptMode InterruptMode);
+
+	/**
+	 * returns true if any new BlendTo API has been called so far during the current frame. BlendTo is the BlendStack API used by the motion matching node to blend into a newly selected animation
+	 * @param MotionMatchingNode - The motion matching node to operate on.
+	 */
+	UFUNCTION(Experimental, BlueprintPure, Category = "Animation|MotionMatching", meta = (BlueprintThreadSafe))
+	static UE_API bool AnyNewBlendToThisFrame(const FMotionMatchingAnimNodeReference& MotionMatchingNode);
 };
 
 #undef UE_API

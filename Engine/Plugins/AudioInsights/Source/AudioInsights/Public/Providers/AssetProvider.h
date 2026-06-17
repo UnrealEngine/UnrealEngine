@@ -18,7 +18,7 @@ namespace UE::Audio::Insights
 	class TAssetProvider
 	{
 	public:
-		UE_API TAssetProvider()
+		TAssetProvider()
 		{
 			FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
 
@@ -32,7 +32,7 @@ namespace UE::Audio::Insights
 			FTraceAuxiliary::OnTraceStarted.AddRaw(this, &TAssetProvider::HandleOnTraceStarted);
 		}
 
-		UE_API virtual ~TAssetProvider()
+		virtual ~TAssetProvider()
 		{
 			if (FAssetRegistryModule* AssetRegistryModule = FModuleManager::GetModulePtr<FAssetRegistryModule>("AssetRegistry"))
 			{
@@ -47,7 +47,7 @@ namespace UE::Audio::Insights
 			FTraceAuxiliary::OnTraceStarted.RemoveAll(this);
 		}
 
-		UE_API void RequestEntriesUpdate()
+		void RequestEntriesUpdate()
 		{
 			UpdateAssetNames();
 		}

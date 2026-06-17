@@ -127,7 +127,7 @@ void FPlatformManager::SelectSessionPlatforms(UCookOnTheFlyServer& COTFS,
 	checkf(IsSchedulerThread(), TEXT("Writing to SessionPlatforms is only allowed from the scheduler thread."));
 	for (FPlatformId TargetPlatform : TargetPlatforms)
 	{
-		CreatePlatformData(TargetPlatform);
+		CreatePlatformData(COTFS, TargetPlatform);
 	}
 
 	FRWScopeLock ScopeLock(SessionLock, FRWScopeLockType::SLT_Write);
@@ -149,7 +149,7 @@ void FPlatformManager::ClearSessionPlatforms(UCookOnTheFlyServer& COTFS)
 void FPlatformManager::AddSessionPlatform(UCookOnTheFlyServer& COTFS, FPlatformId TargetPlatform)
 {
 	checkf(IsSchedulerThread(), TEXT("Writing to SessionPlatforms is only allowed from the scheduler thread."));
-	CreatePlatformData(TargetPlatform);
+	CreatePlatformData(COTFS, TargetPlatform);
 
 	{
 		FRWScopeLock ScopeLock(SessionLock, FRWScopeLockType::SLT_ReadOnly);
@@ -197,7 +197,7 @@ FPlatformData* FPlatformManager::GetPlatformDataByName(FName PlatformName)
 	return Existing ? *Existing : nullptr;
 }
 
-FPlatformData& FPlatformManager::CreatePlatformData(const ITargetPlatform* Platform)
+FPlatformData& FPlatformManager::CreatePlatformData(UCookOnTheFlyServer& COTFS, const ITargetPlatform* Platform)
 {
 	check(Platform != nullptr);
 	FPlatformData** ExistingPlatformData = PlatformDatas.Find(Platform);
@@ -221,6 +221,20 @@ FPlatformData& FPlatformManager::CreatePlatformData(const ITargetPlatform* Platf
 		ITargetPlatform* NonConstPlatform = const_cast<ITargetPlatform*>(Platform);
 		PlatformData->TargetPlatform = NonConstPlatform;
 		PlatformData->PlatformName = PlatformName;
+
+		IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
+		AssetRegistry.InitializeSerializationOptions(PlatformData->AssetRegistryDevelopmentSaveOptions, Platform,
+			// This set of filters applies to the DevelopmentAssetRegistry created by AssetRegistryGenerator, so pass
+			// in ForDevelopment. The AssetRegistryState will be filtered further as ForGame when the
+			// AssetRegistryGenerator creates the RuntimeAssetRegistry from the DevelopmentAssetRegistry during
+			// FAssetRegistryGenerator::SaveAssetRegistry.
+			UE::AssetRegistry::ESerializationTarget::ForDevelopment);
+		PlatformData->AssetRegistryDevelopmentSaveOptions.bKeepDevelopmentAssetRegistryTags = true;
+		if (COTFS.IsForceNoFilterAssetsFromAssetRegistry())
+		{
+			PlatformData->AssetRegistryDevelopmentSaveOptions.DisableFilters();
+		}
+
 		return *PlatformData;
 	}
 }

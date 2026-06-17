@@ -2,7 +2,7 @@
 
 #include "M4VlcDecoder.h"
 #include "M4Global.h"
-#include "M4VlcData.h"
+#include "M4VlcData.inl"
 #include "M4Decoder.h"
 
 namespace vdecmpeg4

@@ -9,7 +9,7 @@
 /*
  * Chooses between two values based on a condition
  */
-USTRUCT(meta=(DisplayName = "If", Category = "Execution", Keywords = "Branch,Condition", NodeColor = "0,1,0,1"))
+USTRUCT(meta=(DisplayName = "If", Category = "Execution", Keywords = "Branch,Condition", NodeColor = "0,1,0,1", Pure))
 struct FRigVMDispatch_If : public FRigVMDispatch_CoreBase
 {
 	GENERATED_BODY()
@@ -28,6 +28,7 @@ public:
 
 #if WITH_EDITOR
 	RIGVM_API virtual FString GetArgumentMetaData(const FName& InArgumentName, const FName& InMetaDataKey) const override;
+	RIGVM_API virtual FText GetArgumentTooltip(const FName& InArgumentName, TRigVMTypeIndex InTypeIndex) const override;
 #endif
 
 protected:

@@ -9,6 +9,8 @@ namespace UnrealBuildTool.Rules
     {
         public PixelStreaming2(ReadOnlyTargetRules Target) : base(Target)
         {
+			bRequiresPlatformSDK = true;
+			
             // This is so for game projects using our public headers don't have to include extra modules they might not know about.
             PublicDependencyModuleNames.AddRange(new string[]
             {

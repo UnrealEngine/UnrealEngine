@@ -5,6 +5,7 @@
 =============================================================================*/
 
 #include "UObject/LazyObjectPtr.h"
+#include "Async/TransactionallySafeMutex.h"
 #include "Misc/CommandLine.h"
 #include "Misc/App.h"
 #include "UObject/Package.h"
@@ -14,8 +15,8 @@
 /** Annotation associating objects with their guids **/
 static FUObjectAnnotationSparseSearchable<FUniqueObjectGuid,true> GuidAnnotation;
 
-#define MAX_PIE_INSTANCES 10
-static TMap<FGuid, FGuid> PIEGuidMap[MAX_PIE_INSTANCES];
+static TArray<TMap<FGuid, FGuid>> PIEGuidMap;
+static FTransactionallySafeMutex PIEGuidMapLock;
 
 static FGuid RemapGuid(const FUniqueObjectGuid& Guid, int32 PIEInstanceID)
 {
@@ -26,7 +27,13 @@ static FGuid RemapGuid(const FUniqueObjectGuid& Guid, int32 PIEInstanceID)
 	}
 
 	check(PIEInstanceID != INDEX_NONE);
-	check(PIEInstanceID < MAX_PIE_INSTANCES);
+
+	UE::TScopeLock Lock(PIEGuidMapLock);
+
+	if (PIEInstanceID >= PIEGuidMap.Num())
+	{
+		PIEGuidMap.AddDefaulted(PIEInstanceID + 1 - PIEGuidMap.Num());
+	}
 
 	FGuid& FoundGuid = PIEGuidMap[PIEInstanceID].FindOrAdd(Guid.GetGuid());
 
@@ -171,13 +178,13 @@ void FLazyObjectPtr::PossiblySerializeObjectGuid(UObject *Object, FStructuredArc
 								const bool bInGame = FApp::IsGame() || Package->HasAnyPackageFlags(PKG_PlayInEditor);
 								const bool bIsMapOrMapData = Package->ContainsMap() || Package->HasAnyPackageFlags(PKG_ContainsMapData);
 
-								UE_CLOG(!bIsMapOrMapData || (!bInGame && !Package->HasAnyPackageFlags(PKG_EditorOnly)), LogUObjectGlobals, Warning,
-									TEXT("Guid referenced by %s is already used by %s, which should never happen in the editor but could happen at runtime with duplicate level loading or PIE"),
+								UE_CLOGF(!bIsMapOrMapData || (!bInGame && !Package->HasAnyPackageFlags(PKG_EditorOnly)), LogUObjectGlobals, Warning,
+									"Guid referenced by %ls is already used by %ls, which should never happen in the editor but could happen at runtime with duplicate level loading or PIE",
 									*Object->GetFullName(), *OtherObject->GetFullName());
 							}
 							else
 							{
-								UE_LOG(LogUObjectGlobals, Warning, TEXT("Assigning new Guid to %s"), *Object->GetFullName());
+								UE_LOGF(LogUObjectGlobals, Warning, "Assigning new Guid to %ls", *Object->GetFullName());
 							}
 							// This guid is in use, which should never happen in the editor but could happen at runtime with duplicate level loading or PIE. If so give it an invalid GUID and don't add to the annotation map.
 							Guid = FGuid();
@@ -197,6 +204,9 @@ void FLazyObjectPtr::ResetPIEFixups()
 {
 	const int32 PlayInEditorID = UE::GetPlayInEditorID();
 	check(PlayInEditorID != -1);
-	check(PlayInEditorID < MAX_PIE_INSTANCES);
-	PIEGuidMap[PlayInEditorID].Reset();
+	UE::TScopeLock Lock(PIEGuidMapLock);
+	if (PIEGuidMap.IsValidIndex(PlayInEditorID))
+	{
+		PIEGuidMap[PlayInEditorID].Reset();
+	}
 }

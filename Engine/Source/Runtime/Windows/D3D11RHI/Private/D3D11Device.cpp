@@ -9,6 +9,8 @@
 #include "Misc/CommandLine.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Modules/ModuleManager.h"
+#include "RenderingThread.h"
+
 #include "Windows/AllowWindowsPlatformTypes.h"
 	#include <delayimp.h>
 	#if WITH_AMD_AGS
@@ -53,12 +55,8 @@ FD3D11DynamicRHI::FD3D11DynamicRHI(IDXGIFactory1* InDXGIFactory1, D3D_FEATURE_LE
 	, CurrentDepthTexture(NULL)
 	, NumSimultaneousRenderTargets(0)
 	, NumUAVs(0)
-	, PresentCounter(0)
 	, CurrentDSVAccessType(FExclusiveDepthStencil::DepthWrite_StencilWrite)
 	, bDiscardSharedConstants(false)
-#if (RHI_NEW_GPU_PROFILER == 0)
-	, GPUProfilingData(this)
-#endif
 	, Adapter(InAdapter)
 {
 	// This should be called once at the start 
@@ -236,6 +234,10 @@ FD3D11DynamicRHI::FD3D11DynamicRHI(IDXGIFactory1* InDXGIFactory1, D3D_FEATURE_LE
 	}
 
 	StaticUniformBuffers.AddZeroed(FUniformBufferStaticSlotRegistry::Get().GetSlotCount());
+
+#if PLATFORM_WINDOWS
+	InitializeDeviceAgnosticVendorAPI();
+#endif
 }
 
 FD3D11DynamicRHI::~FD3D11DynamicRHI()
@@ -250,16 +252,11 @@ FD3D11DynamicRHI::~FD3D11DynamicRHI()
 
 void FD3D11DynamicRHI::Shutdown()
 {
-	UE_LOG(LogD3D11RHI, Log, TEXT("Shutdown"));
+	UE_LOGF(LogD3D11RHI, Log, "Shutdown");
 	check(IsInGameThread() && IsInRenderingThread());  // require that the render thread has been shut down
 
 	// Cleanup the D3D device.
 	CleanupD3DDevice();
-
-#if (RHI_NEW_GPU_PROFILER == 0)
-	// Release buffered timestamp queries
-	GPUProfilingData.FrameTiming.ReleaseResource();
-#endif
 
 	// Release the buffer of zeroes.
 	FMemory::Free(ZeroBuffer);
@@ -293,36 +290,18 @@ void FD3D11DynamicRHI::Shutdown()
 		#endif
 		}
 
-	#if RHI_NEW_GPU_PROFILER
 		FlushProfilerStats();
 
 		auto& Event = EmplaceProfilerEvent<UE::RHI::GPUProfiler::FEvent::FBeginBreadcrumb>(Breadcrumb);
 		InsertProfilerTimestamp(&Event.GPUTimestampTOP, false);
-	#else
-		if (GPUProfilingData.IsProfilingGPU())
-		{
-			// @todo dev-pr avoid TCHAR -> ANSI conversion
-			FRHIBreadcrumb::FBuffer Buffer;
-			TCHAR const* Name = Breadcrumb->GetTCHAR(Buffer);
-
-			GPUProfilingData.PushEvent(Name, FColor::White);
-		}
-	#endif
 	}
 
 	void FD3D11DynamicRHI::RHIEndBreadcrumbGPU(FRHIBreadcrumbNode* Breadcrumb)
 	{
-	#if RHI_NEW_GPU_PROFILER
 		FlushProfilerStats();
 
 		auto& Event = EmplaceProfilerEvent<UE::RHI::GPUProfiler::FEvent::FEndBreadcrumb>(Breadcrumb);
 		InsertProfilerTimestamp(&Event.GPUTimestampBOP, false);
-	#else
-		if (GPUProfilingData.IsProfilingGPU())
-		{
-			GPUProfilingData.PopEvent();
-		}
-	#endif
 
 		// Only emit formatted strings to platform APIs when requested.
 		if (ShouldEmitBreadcrumbs())
@@ -380,8 +359,8 @@ void FD3D11DynamicRHI::RHIGetSupportedResolution( uint32 &Width, uint32 &Height 
 			}
 			else if(HResult == DXGI_ERROR_NOT_CURRENTLY_AVAILABLE)
 			{
-				UE_LOG(LogD3D11RHI, Fatal,
-					TEXT("This application cannot be run over a remote desktop configuration")
+				UE_LOGF(LogD3D11RHI, Fatal,
+					"This application cannot be run over a remote desktop configuration"
 					);
 				return;
 			}
@@ -551,11 +530,11 @@ void FD3D11DynamicRHI::SetupAfterDeviceCreation()
 
 	if (GRHISupportsAsyncTextureCreation)
 	{
-		UE_LOG(LogD3D11RHI, Log, TEXT("Async texture creation enabled"));
+		UE_LOGF(LogD3D11RHI, Log, "Async texture creation enabled");
 	}
 	else
 	{
-		UE_LOG(LogD3D11RHI, Log, TEXT("Async texture creation disabled: %s"),
+		UE_LOGF(LogD3D11RHI, Log, "Async texture creation disabled: %ls",
 			D3D11RHI_ShouldAllowAsyncResourceCreation() ? TEXT("no driver support") : TEXT("disabled by user"));
 	}
 	{
@@ -565,7 +544,7 @@ void FD3D11DynamicRHI::SetupAfterDeviceCreation()
 			GRHISupportsMapWriteNoOverwrite = Data.MapNoOverwriteOnDynamicBufferSRV;
 			if (GRHISupportsMapWriteNoOverwrite)
 			{
-				UE_LOG(LogD3D11RHI, Log, TEXT("D3D11_MAP_WRITE_NO_OVERWRITE for dynamic buffer SRVs is supported"));
+				UE_LOGF(LogD3D11RHI, Log, "D3D11_MAP_WRITE_NO_OVERWRITE for dynamic buffer SRVs is supported");
 			}
 		}
 	}
@@ -577,7 +556,7 @@ void FD3D11DynamicRHI::SetupAfterDeviceCreation()
 		GRHISupportsStencilRefFromPixelShader = SUCCEEDED(Result) && Data.PSSpecifiedStencilRefSupported;
 		if (GRHISupportsStencilRefFromPixelShader)
 		{
-			UE_LOG(LogD3D11RHI, Log, TEXT("Stencil ref from pixel shader is supported"));
+			UE_LOGF(LogD3D11RHI, Log, "Stencil ref from pixel shader is supported");
 		}
 #else
 		GRHISupportsStencilRefFromPixelShader = false; // this boolean is later used to choose a code path that requires DXIL shaders. Cannot set to true without fixing that first.
@@ -590,13 +569,12 @@ void FD3D11DynamicRHI::SetupAfterDeviceCreation()
 		GRHISupportsArrayIndexFromAnyShader = SUCCEEDED(Result) && Data.VPAndRTArrayIndexFromAnyShaderFeedingRasterizer;
 		if (GRHISupportsArrayIndexFromAnyShader)
 		{
-			UE_LOG(LogD3D11RHI, Log, TEXT("Array index from any shader is supported"));
+			UE_LOGF(LogD3D11RHI, Log, "Array index from any shader is supported");
 		}
 	}
 
 	TimestampCalibration = CalibrateTimers();
 
-#if RHI_NEW_GPU_PROFILER
 	// Register the single graphics GPU queue we have access to in D3D11.
 	UE::RHI::GPUProfiler::FQueue Queue(UE::RHI::GPUProfiler::FQueue::EType::Graphics, 0, 0);
 	UE::RHI::GPUProfiler::InitializeQueues(MakeConstArrayView(&Queue, 1));
@@ -610,7 +588,6 @@ void FD3D11DynamicRHI::SetupAfterDeviceCreation()
 		auto& Event = EmplaceProfilerEvent<UE::RHI::GPUProfiler::FEvent::FBeginWork>(FPlatformTime::Cycles64());
 		InsertProfilerTimestamp(&Event.GPUTimestampTOP, false);
 	}
-#endif
 }
 
 void FD3D11DynamicRHI::UpdateMSAASettings()
@@ -634,7 +611,7 @@ void FD3D11DynamicRHI::UpdateMSAASettings()
 #if !PLATFORM_SEH_EXCEPTIONS_DISABLED
 static int32 ReportDiedDuringDeviceShutdown(LPEXCEPTION_POINTERS ExceptionInfo)
 {
-	UE_LOG(LogD3D11RHI, Error, TEXT("Crashed freeing up the D3D11 device."));
+	UE_LOGF(LogD3D11RHI, Error, "Crashed freeing up the D3D11 device.");
 	if (GDynamicRHI)
 	{
 		GDynamicRHI->FlushPendingLogs();
@@ -646,7 +623,7 @@ static int32 ReportDiedDuringDeviceShutdown(LPEXCEPTION_POINTERS ExceptionInfo)
 
 void FD3D11DynamicRHI::CleanupD3DDevice()
 {
-	UE_LOG(LogD3D11RHI, Log, TEXT("CleanupD3DDevice"));
+	UE_LOGF(LogD3D11RHI, Log, "CleanupD3DDevice");
 
 	if(GIsRHIInitialized)
 	{
@@ -730,7 +707,6 @@ void FD3D11DynamicRHI::CleanupD3DDevice()
 
 		// ORION - avoid shutdown crash that is currently present in UE
 #if !PLATFORM_SEH_EXCEPTIONS_DISABLED
-		if (1) // (IsRHIDeviceNVIDIA())
 		{
 		#if WITH_DX_PERF
 			//UE-18906: Workaround to trap crash in NV driver
@@ -767,8 +743,7 @@ void FD3D11DynamicRHI::CleanupD3DDevice()
 				FPlatformMisc::MemoryBarrier();
 			}
 		}
-		else
-#endif
+#else
 		{
 		#if WITH_DX_PERF
 			Direct3DDeviceIMAnnotation = nullptr;
@@ -776,22 +751,13 @@ void FD3D11DynamicRHI::CleanupD3DDevice()
 			Direct3DDeviceIMContext = nullptr;
 			Direct3DDevice = nullptr;
 		}
+#endif
 	}
-}
-
-void FD3D11DynamicRHI::RHIFlushResources()
-{
-	// Nothing to do (yet!)
 }
 
 void* FD3D11DynamicRHI::RHIGetNativeDevice()
 {
 	return (void*)Direct3DDevice.GetReference();
-}
-
-void* FD3D11DynamicRHI::RHIGetNativeInstance()
-{
-	return nullptr;
 }
 
 void* FD3D11DynamicRHI::RHIGetNativeCommandBuffer()
@@ -808,7 +774,7 @@ static bool CanFormatBeDisplayed(const FD3D11DynamicRHI* InD3DRHI, EPixelFormat 
 	if (FAILED(FormatSupportResult))
 	{
 		const TCHAR* D3DFormatString = UE::DXGIUtilities::GetFormatString(DxgiFormat);
-		UE_LOG(LogD3D11RHI, Warning, TEXT("CheckFormatSupport(%s) failed: 0x%08x"), D3DFormatString, FormatSupportResult);
+		UE_LOGF(LogD3D11RHI, Warning, "CheckFormatSupport(%ls) failed: 0x%08x", D3DFormatString, FormatSupportResult);
 		return false;
 	}
 

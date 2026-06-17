@@ -15,6 +15,11 @@
 #include "Tasks/SceneStateTaskBindingExtension.h"
 #include "Tasks/SceneStateTaskInstance.h"
 
+#if WITH_EDITOR
+#include "Debug/SceneStateDebugStateContext.h"
+#include "Debug/SceneStateDebugger.h"
+#endif
+
 const FSceneStateExecutionContext FSceneStateExecutionContext::InvalidContext;
 
 FSceneStateExecutionContext::~FSceneStateExecutionContext()
@@ -22,9 +27,14 @@ FSceneStateExecutionContext::~FSceneStateExecutionContext()
 	Reset();
 }
 
-TSharedPtr<const UE::SceneState::FExecutionContextRegistry> FSceneStateExecutionContext::GetContextRegistry() const
+TWeakPtr<const UE::SceneState::FExecutionContextRegistry> FSceneStateExecutionContext::GetContextRegistry() const
 {
-	return ContextRegistryWeak.Pin();
+	return ContextRegistryWeak;
+}
+
+UE::SceneState::FExecutionContextHandle FSceneStateExecutionContext::GetContextHandle() const
+{
+	return ContextHandle;
 }
 
 const FSceneStateBindingCollection& FSceneStateExecutionContext::GetBindingCollection() const
@@ -37,7 +47,7 @@ const FString& FSceneStateExecutionContext::GetExecutionContextName() const
 	return ContextName;
 }
 
-UObject* FSceneStateExecutionContext::GetRootObject() const
+USceneStateObject* FSceneStateExecutionContext::GetRootObject() const
 {
 	return RootObject;
 }
@@ -98,7 +108,11 @@ void FSceneStateExecutionContext::Setup(const FSetupParams& InParams)
 
 	if (InParams.ContextRegistry.IsValid())
 	{
-		InParams.ContextRegistry->RegisterContext(this);
+		ContextHandle = InParams.ContextRegistry->RegisterContext(this);
+	}
+	else
+	{
+		ContextHandle = UE::SceneState::FExecutionContextHandle();
 	}
 }
 
@@ -110,7 +124,6 @@ void FSceneStateExecutionContext::Reset()
 	StateMachineInstances.Reset();
 	TransitionInstances.Reset();
 	ConduitInstances.Reset();
-	TaskInstanceContainers.Reset();
 	StateMachineExecutionStack.Reset();
 	FunctionInstanceBatches.Reset();
 	FunctionInstanceViews.Reset();
@@ -119,6 +132,9 @@ void FSceneStateExecutionContext::Reset()
 	{
 		ContextRegistry->UnregisterContext(this);
 	}
+
+	ContextHandle = UE::SceneState::FExecutionContextHandle();
+	ParentHandle = UE::SceneState::FExecutionContextHandle();
 
 	ContextRegistryWeak.Reset();
 }
@@ -187,6 +203,13 @@ FPropertyBindingDataView FSceneStateExecutionContext::FindDataView(const FSceneS
 
 	case ESceneStateDataType::Function:
 		return FindFunctionInstance(DataIndex);
+
+	case ESceneStateDataType::State:
+		if (FSceneStateInstance* StateInstance = FindStateInstance(DataIndex))
+		{
+			return StateInstance->GetParameters().GetMutableValue();
+		}
+		break;
 	}
 
 	// The data handle could be exclusively on the parent context, so call FindDataView on the parent too
@@ -198,16 +221,10 @@ FPropertyBindingDataView FSceneStateExecutionContext::FindDataView(const FSceneS
 	return FPropertyBindingDataView();
 }
 
-void FSceneStateExecutionContext::ForEachTask(const FSceneState& InState, TFunctionRef<UE::SceneState::EIterationResult(const FSceneStateTask&, FStructView)> InCallable) const
+void FSceneStateExecutionContext::ForEachTask(const FSceneState& InState, TFunctionRef<UE::SceneState::EIterationResult(const FSceneStateTask&, uint16)> InCallable) const
 {
 	const FSceneStateRange TaskRange = InState.GetTaskRange();
 	if (TaskRange.Count == 0)
-	{
-		return;
-	}
-
-	FInstancedStructContainer* TaskInstanceContainer = FindTaskInstanceContainer(InState);
-	if (!TaskInstanceContainer)
 	{
 		return;
 	}
@@ -221,18 +238,11 @@ void FSceneStateExecutionContext::ForEachTask(const FSceneState& InState, TFunct
 		, TaskRange.GetLastIndex()
 		, Tasks.Num());
 
-	for (uint16 TaskIndex = 0; TaskIndex < TaskRange.Count; ++TaskIndex)
+	for (uint16 RelativeIndex = 0; RelativeIndex < TaskRange.Count; ++RelativeIndex)
 	{
-		if (!TaskInstanceContainer->IsValidIndex(TaskIndex))
-		{
-			continue;
-		}
-
-		const uint16 AbsoluteIndex = TaskRange.Index + TaskIndex;
+		const uint16 AbsoluteIndex = TaskRange.Index + RelativeIndex;
 		const FSceneStateTask& Task = Tasks[AbsoluteIndex].Get<const FSceneStateTask>();
-		const FStructView TaskInstance = (*TaskInstanceContainer)[TaskIndex];
-
-		if (InCallable(Task, TaskInstance) == UE::SceneState::EIterationResult::Break)
+		if (InCallable(Task, RelativeIndex) == UE::SceneState::EIterationResult::Break)
 		{
 			break;
 		}
@@ -357,8 +367,8 @@ const FSceneStateMetadata* FSceneStateExecutionContext::GetStateMetadata(const F
 
 	if (!StateMetadataView.IsValidIndex(StateIndex))
 	{
-		UE_LOG(LogSceneState, Error, TEXT("[Context: %s] Metadata for State Index %d is not available!"
-			"Be sure to have compiled the Scene State Object. Metadata count: %d")
+		UE_LOGF(LogSceneState, Error, "[Context: %ls] Metadata for State Index %d is not available!"
+			"Be sure to have compiled the Scene State Object. Metadata count: %d"
 			, *GetExecutionContextName()
 			, StateIndex
 			, StateMetadataView.Num());
@@ -477,9 +487,9 @@ const FSceneStateConduit* FSceneStateExecutionContext::GetConduit(const FSceneSt
 	return &ConduitsView[AbsoluteIndex];
 }
 
-FSceneStateInstance* FSceneStateExecutionContext::FindOrAddStateInstance(const FSceneState& InState) const
+FSceneStateInstance& FSceneStateExecutionContext::FindOrAddStateInstance(const FSceneState& InState) const
 {
-	return &StateInstances.FindOrAdd(GetStateIndex(InState));
+	return StateInstances.FindOrAdd(GetStateIndex(InState));
 }
 
 FSceneStateInstance* FSceneStateExecutionContext::FindStateInstance(uint16 InAbsoluteIndex) const
@@ -497,6 +507,14 @@ void FSceneStateExecutionContext::RemoveStateInstance(const FSceneState& InState
 	StateInstances.Remove(GetStateIndex(InState));
 }
 
+void FSceneStateExecutionContext::ForEachStateInstance(TFunctionRef<void(uint16, const FSceneStateInstance&)> InFunc) const
+{
+	for (const TPair<uint16, FSceneStateInstance>& StateInstance : StateInstances)
+	{
+		InFunc(StateInstance.Key, StateInstance.Value);
+	}
+}
+
 FConstStructView FSceneStateExecutionContext::FindTask(uint16 InAbsoluteIndex) const
 {
 	if (TemplateData->Tasks.IsValidIndex(InAbsoluteIndex))
@@ -506,39 +524,9 @@ FConstStructView FSceneStateExecutionContext::FindTask(uint16 InAbsoluteIndex) c
 	return {};
 }
 
-FInstancedStructContainer* FSceneStateExecutionContext::FindOrAddTaskInstanceContainer(const FSceneState& InState) const
+uint16 FSceneStateExecutionContext::FindTaskRelativeIndex(const FSceneStateTask& InTask) const
 {
-	// Note: task instance containers are allocated per state
-	return &TaskInstanceContainers.FindOrAdd(GetStateIndex(InState));
-}
-
-FInstancedStructContainer* FSceneStateExecutionContext::FindTaskInstanceContainer(const FSceneState& InState) const
-{
-	return FindTaskInstanceContainer(GetStateIndex(InState));
-}
-
-FInstancedStructContainer* FSceneStateExecutionContext::FindTaskInstanceContainer(uint16 InAbsoluteIndex) const
-{
-	return TaskInstanceContainers.Find(InAbsoluteIndex);
-}
-
-FStructView FSceneStateExecutionContext::FindTaskInstance(uint16 InAbsoluteIndex) const
-{
-	const FInstancedStructContainer& Tasks = TemplateData->Tasks;
-	if (!Tasks.IsValidIndex(InAbsoluteIndex))
-	{
-		return {};
-	}
-
-	const FSceneStateTask& Task = Tasks[InAbsoluteIndex].Get<const FSceneStateTask>();
-
-	const uint16 StateIndex = Task.GetParentStateIndex();
-
-	FInstancedStructContainer* const TaskInstanceContainer = FindTaskInstanceContainer(StateIndex);
-	if (!TaskInstanceContainer)
-	{
-		return {};
-	}
+	const uint16 StateIndex = InTask.GetParentStateIndex();
 
 	const TConstArrayView<FSceneState> StatesView = TemplateData->States;
 
@@ -549,19 +537,57 @@ FStructView FSceneStateExecutionContext::FindTaskInstance(uint16 InAbsoluteIndex
 		, StatesView.Num());
 
 	const FSceneState& State = StatesView[StateIndex];
+	return InTask.GetTaskIndex() - State.GetTaskRange().Index;
+}
 
-	const uint16 TaskRelativeIndex = InAbsoluteIndex - State.GetTaskRange().Index;
-	if (!TaskInstanceContainer->IsValidIndex(TaskRelativeIndex))
+FStructView FSceneStateExecutionContext::FindTaskInstance(const FSceneStateTask& InTask) const
+{
+	const uint16 StateIndex = InTask.GetParentStateIndex();
+
+	FSceneStateInstance* const StateInstance = FindStateInstance(StateIndex);
+	if (!StateInstance)
 	{
 		return {};
 	}
 
-	return (*TaskInstanceContainer)[TaskRelativeIndex];
+	FInstancedStructContainer& TaskInstanceContainer = StateInstance->GetTaskInstances();
+
+	const uint16 TaskRelativeIndex = FindTaskRelativeIndex(InTask);
+	if (!TaskInstanceContainer.IsValidIndex(TaskRelativeIndex))
+	{
+		return {};
+	}
+
+	return TaskInstanceContainer[TaskRelativeIndex];
 }
 
-void FSceneStateExecutionContext::RemoveTaskInstanceContainer(const FSceneState& InState) const
+FStructView FSceneStateExecutionContext::FindTaskInstance(uint16 InTaskAbsoluteIndex) const
 {
-	TaskInstanceContainers.Remove(GetStateIndex(InState));
+	const FInstancedStructContainer& Tasks = TemplateData->Tasks;
+	if (!Tasks.IsValidIndex(InTaskAbsoluteIndex))
+	{
+		return {};
+	}
+
+	const FSceneStateTask& Task = Tasks[InTaskAbsoluteIndex].Get<const FSceneStateTask>();
+	return FindTaskInstance(Task);
+}
+
+TOptional<UE::SceneState::EExecutionStatus> FSceneStateExecutionContext::GetTaskStatus(const FSceneStateTask& InTask) const
+{
+	if (FSceneStateInstance* const StateInstance = FindStateInstance(InTask.GetParentStateIndex()))
+	{
+		return StateInstance->GetTaskStatus(FindTaskRelativeIndex(InTask));
+	}
+	return {};
+}
+
+void FSceneStateExecutionContext::SetTaskStatus(const FSceneStateTask& InTask, UE::SceneState::EExecutionStatus InStatus) const
+{
+	if (FSceneStateInstance* const StateInstance = FindStateInstance(InTask.GetParentStateIndex()))
+	{
+		StateInstance->SetTaskStatus(FindTaskRelativeIndex(InTask), InStatus);
+	}
 }
 
 FSceneStateMachineInstance* FSceneStateExecutionContext::FindOrAddStateMachineInstance(const FSceneStateMachine& InStateMachine) const
@@ -712,6 +738,27 @@ FConstStructView FSceneStateExecutionContext::FindFunction(uint16 InAbsoluteInde
 FStructView FSceneStateExecutionContext::FindFunctionInstance(uint16 InAbsoluteIndex) const
 {
 	return FunctionInstanceViews.FindRef(InAbsoluteIndex);
+}
+
+void FSceneStateExecutionContext::SetStateStatus(const FSceneState& InState, FSceneStateInstance& InStateInstance, UE::SceneState::EExecutionStatus InStatus) const
+{
+	if (InStateInstance.GetStatus() == InStatus)
+	{
+		return;
+	}
+
+	InStateInstance.SetStatus(InStatus);
+
+#if WITH_EDITOR
+	if (RootObject)
+	{
+		if (TSharedPtr<UE::SceneState::FDebugger> Debugger = RootObject->GetDebugger())
+		{
+			const UE::SceneState::FDebugStateContext StateContext(GetStateIndex(InState), InStateInstance);
+			Debugger->NotifyStateStatusChanged(StateContext, InStatus);
+		}
+	}
+#endif
 }
 
 const FSceneStateExecutionContext* FSceneStateExecutionContext::FindParentContext() const

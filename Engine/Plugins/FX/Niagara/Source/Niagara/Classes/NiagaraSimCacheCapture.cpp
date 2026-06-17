@@ -131,7 +131,7 @@ bool FNiagaraSimCacheCapture::OnFrameTick(float DeltaTime)
 			// Make sure we don't keep this alive forever, if we didn't managed to capture anything in 10 ticks something has probably gone wrong so bail
 			if (CaptureParameters.bUseTimeout && (TimeOutCounter++ > CaptureParameters.TimeoutFrameCount))
 			{
-				UE_LOG(LogNiagara, Warning, TEXT("SimCache Write has failed too many times, abandoning capturing for (%s)"), *GetFullNameSafe(CaptureSimCache));
+				UE_LOGF(LogNiagara, Warning, "SimCache Write has failed too many times, abandoning capturing for (%ls)", *GetFullNameSafe(CaptureSimCache));
 				FinishCapture();
 			}
 			return true;

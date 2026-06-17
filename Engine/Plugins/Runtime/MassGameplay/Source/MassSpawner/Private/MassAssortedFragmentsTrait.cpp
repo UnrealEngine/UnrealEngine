@@ -20,7 +20,7 @@ void UMassAssortedFragmentsTrait::BuildTemplate(FMassEntityTemplateBuildContext&
 			}
 			else
 			{
-				UE_LOG(LogMass, Error, TEXT("Struct type %s is not a child of FMassFragment"), *GetPathNameSafe(Type));
+				UE_LOGF(LogMass, Error, "Struct type %ls is not a child of FMassFragment", *GetPathNameSafe(Type));
 			}
 		}
 	}
@@ -30,11 +30,11 @@ void UMassAssortedFragmentsTrait::BuildTemplate(FMassEntityTemplateBuildContext&
 		const UScriptStruct* Type = Tag.GetScriptStruct();
 		if (UE::Mass::IsA<FMassTag>(Type))
 		{
-			BuildContext.AddTag(*Type);
+			BuildContext.AddTag(Type);
 		}
 		else
 		{
-			UE_LOG(LogMass, Error, TEXT("Struct type %s is not a child of FMassTag"), *GetPathNameSafe(Type));
+			UE_LOGF(LogMass, Error, "Struct type %ls is not a child of FMassTag", *GetPathNameSafe(Type));
 		}
 	}
 }

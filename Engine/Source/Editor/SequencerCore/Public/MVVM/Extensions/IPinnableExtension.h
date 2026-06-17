@@ -24,7 +24,7 @@ public:
 
 	UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID_API(UE_API, IPinnableExtension)
 
-	virtual ~IPinnableExtension(){}
+	virtual ~IPinnableExtension()= default;
 
 	/** Returns whether this item is pinned, or is in a pinned branch */
 	virtual bool IsPinned() const = 0;

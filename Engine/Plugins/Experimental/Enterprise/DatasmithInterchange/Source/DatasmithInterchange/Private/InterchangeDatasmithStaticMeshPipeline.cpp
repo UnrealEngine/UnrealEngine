@@ -14,7 +14,9 @@
 
 #include "Engine/StaticMesh.h"
 #include "Materials/MaterialInterface.h"
+#ifdef NO_MONOLITHIC_BUILD
 #include "DatasmithParametricSurfaceData.h"
+#endif
 
 void UInterchangeDatasmithStaticMeshPipeline::ExecutePipeline(UInterchangeBaseNodeContainer* NodeContainer, const TArray<UInterchangeSourceData*>& InSourceDatas, const FString& ContentBasePath)
 {
@@ -118,21 +120,20 @@ void UInterchangeDatasmithStaticMeshPipeline::ApplyAdditionalData(const UInterch
 
 	const FString& MeshNodeUid = TargetNodes[0];
 
-	UDatasmithInterchangeStaticMeshDataNode* StaticMeshDataNode = nullptr;
-	NodeContainer->IterateNodes([&StaticMeshDataNode](const FString& NodeUid, UInterchangeBaseNode* Node)
-		{
-			if (UDatasmithInterchangeStaticMeshDataNode* TypedNode = Cast<UDatasmithInterchangeStaticMeshDataNode>(Node))
-			{
-				StaticMeshDataNode = TypedNode;
-				return;
-			}
-		});
+	TArray<UDatasmithInterchangeStaticMeshDataNode*> StaticMeshDataNodes;
+	NodeContainer->GetNodesOfType<UDatasmithInterchangeStaticMeshDataNode>(StaticMeshDataNodes);
+	if (StaticMeshDataNodes.Num() == 0)
+	{
+		return;
+	}
 
+	const UDatasmithInterchangeStaticMeshDataNode* StaticMeshDataNode = StaticMeshDataNodes[0];
 	if (!StaticMeshDataNode)
 	{
 		return;
 	}
 
+#ifdef NO_MONOLITHIC_BUILD
 	if (const TObjectPtr<UDatasmithAdditionalData>* AdditionalDataPtr = StaticMeshDataNode->AdditionalDataMap.Find(MeshNodeUid))
 	{
 		if (UDatasmithParametricSurfaceData* AdditionalData = Cast<UDatasmithParametricSurfaceData>(AdditionalDataPtr->Get()))
@@ -168,5 +169,6 @@ void UInterchangeDatasmithStaticMeshPipeline::ApplyAdditionalData(const UInterch
 			}
 		}
 	}
+#endif
 #endif
 }

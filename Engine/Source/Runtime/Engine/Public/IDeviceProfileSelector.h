@@ -17,8 +17,5 @@ public:
 	/**
 	 * Virtual destructor.
 	 */
-	~IDeviceProfileSelector()
-	{
-
-	}
+	~IDeviceProfileSelector() = default;
 };

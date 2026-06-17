@@ -102,6 +102,7 @@ public:
 						.OnClicked(this, &SProjectLauncherProfileListRow::OnEditClicked)
 						.ToolTipText(LOCTEXT("EditProfileToolTipText", "Edit profile."))
 						.Icon(this, &SProjectLauncherProfileListRow::GetEditIcon)
+						.IsEnabled_Lambda( [this]() { return LaunchProfile.IsValid() && LaunchProfile->SupportsLegacyProjectLauncher(); } )
 					]
 
 					+ SHorizontalBox::Slot()

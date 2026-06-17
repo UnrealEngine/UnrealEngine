@@ -2,13 +2,17 @@
 
 #pragma once
 
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
 #include "AITypes.h"
+#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
+
 #include "StateTreeConditionBase.h"
 #include "StateTreeAnyEnum.h"
 #include "StateTreeCommonConditions.generated.h"
 
 #define UE_API STATETREEMODULE_API
 
+enum class EGenericAICheck : uint8;
 struct FStateTreeDataView;
 
 USTRUCT()
@@ -22,7 +26,7 @@ struct FStateTreeCompareIntConditionInstanceData
 	UPROPERTY(EditAnywhere, Category = "Parameter")
 	int32 Right = 0;
 };
-STATETREE_POD_INSTANCEDATA(FStateTreeCompareIntConditionInstanceData);
+UE_STATETREE_ZEROED_TRIVIALLY_COPIED_NO_DESTRUCTOR_INSTANCEDATA(FStateTreeCompareIntConditionInstanceData);
 
 /**
  * Condition comparing two integers.
@@ -35,10 +39,13 @@ struct FStateTreeCompareIntCondition : public FStateTreeConditionCommonBase
 	using FInstanceDataType = FStateTreeCompareIntConditionInstanceData;
 
 	FStateTreeCompareIntCondition() = default;
-	explicit FStateTreeCompareIntCondition(const EGenericAICheck InOperator, const EStateTreeCompare InInverts = EStateTreeCompare::Default)
+	explicit FStateTreeCompareIntCondition(const UE::StateTree::EComparisonOperator InOperator, const EStateTreeCompare InInverts = EStateTreeCompare::Default)
 		: bInvert(InInverts == EStateTreeCompare::Invert)
 		, Operator(InOperator)
 	{}
+
+	UE_DEPRECATED(5.8, "Use EComparisonOperator instead.")
+	UE_API explicit FStateTreeCompareIntCondition(const EGenericAICheck InOperator, const EStateTreeCompare InInverts = EStateTreeCompare::Default);
 
 	virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); }
 	UE_API virtual bool TestCondition(FStateTreeExecutionContext& Context) const override;
@@ -49,8 +56,9 @@ struct FStateTreeCompareIntCondition : public FStateTreeConditionCommonBase
 	UPROPERTY(EditAnywhere, Category = "Parameter")
 	bool bInvert = false;
 
+	UE_DEPRECATED_FORGAME(5.8, "The Operator type changed from EGenericAICheck to EComparisonOperator.")
 	UPROPERTY(EditAnywhere, Category = "Parameter", meta = (InvalidEnumValues = "IsTrue"))
-	EGenericAICheck Operator = EGenericAICheck::Equal;
+	UE::StateTree::EComparisonOperator Operator = UE::StateTree::EComparisonOperator::Equal;
 };
 
 
@@ -65,7 +73,7 @@ struct FStateTreeCompareFloatConditionInstanceData
 	UPROPERTY(EditAnywhere, Category = "Parameter")
 	double Right = 0.0;
 };
-STATETREE_POD_INSTANCEDATA(FStateTreeCompareFloatConditionInstanceData);
+UE_STATETREE_ZEROED_TRIVIALLY_COPIED_NO_DESTRUCTOR_INSTANCEDATA(FStateTreeCompareFloatConditionInstanceData);
 
 /**
  * Condition comparing two floats.
@@ -78,10 +86,13 @@ struct FStateTreeCompareFloatCondition : public FStateTreeConditionCommonBase
 	using FInstanceDataType = FStateTreeCompareFloatConditionInstanceData;
 
 	FStateTreeCompareFloatCondition() = default;
-	explicit FStateTreeCompareFloatCondition(const EGenericAICheck InOperator, const EStateTreeCompare InInverts = EStateTreeCompare::Default)
+	explicit FStateTreeCompareFloatCondition(const UE::StateTree::EComparisonOperator InOperator, const EStateTreeCompare InInverts = EStateTreeCompare::Default)
 		: bInvert(InInverts == EStateTreeCompare::Invert)
 		, Operator(InOperator)
 	{}
+
+	UE_DEPRECATED(5.8, "Use EComparisonOperator instead.")
+	UE_API explicit FStateTreeCompareFloatCondition(const EGenericAICheck InOperator, const EStateTreeCompare InInverts = EStateTreeCompare::Default);
 
 	virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); }
 	UE_API virtual bool TestCondition(FStateTreeExecutionContext& Context) const override;
@@ -92,8 +103,9 @@ struct FStateTreeCompareFloatCondition : public FStateTreeConditionCommonBase
 	UPROPERTY(EditAnywhere, Category = "Parameter")
 	bool bInvert = false;
 
+	UE_DEPRECATED_FORGAME(5.8, "The Operator type changed from EGenericAICheck to EComparisonOperator.")
 	UPROPERTY(EditAnywhere, Category = "Parameter", meta = (InvalidEnumValues = "IsTrue"))
-	EGenericAICheck Operator = EGenericAICheck::Equal;
+	UE::StateTree::EComparisonOperator Operator = UE::StateTree::EComparisonOperator::Equal;
 };
 
 
@@ -108,7 +120,7 @@ struct FStateTreeCompareBoolConditionInstanceData
 	UPROPERTY(EditAnywhere, Category = "Parameter")
 	bool bRight = false;
 };
-STATETREE_POD_INSTANCEDATA(FStateTreeCompareBoolConditionInstanceData);
+UE_STATETREE_ZEROED_TRIVIALLY_COPIED_NO_DESTRUCTOR_INSTANCEDATA(FStateTreeCompareBoolConditionInstanceData);
 
 /**
  * Condition comparing two booleans.
@@ -151,7 +163,7 @@ struct FStateTreeCompareEnumConditionInstanceData
 	UPROPERTY(EditAnywhere, Category = "Parameter")
 	FStateTreeAnyEnum Right;
 };
-STATETREE_POD_INSTANCEDATA(FStateTreeCompareEnumConditionInstanceData);
+UE_STATETREE_CONSTRUCTED_TRIVIALLY_COPIED_NO_DESTRUCTOR_INSTANCEDATA(FStateTreeCompareEnumConditionInstanceData);
 
 /**
  * Condition comparing two enums.
@@ -190,15 +202,15 @@ struct FStateTreeCompareDistanceConditionInstanceData
 	GENERATED_BODY()
 
 	UPROPERTY(EditAnywhere, Category = "Input")
-	FVector Source = FVector(EForceInit::ForceInitToZero);
+	FVector Source;
 
 	UPROPERTY(EditAnywhere, Category = "Parameter")
-	FVector Target = FVector(EForceInit::ForceInitToZero);
+	FVector Target;
 
 	UPROPERTY(EditAnywhere, Category = "Parameter")
 	double Distance = 0.0;
 };
-STATETREE_POD_INSTANCEDATA(FStateTreeCompareDistanceConditionInstanceData);
+UE_STATETREE_ZEROED_TRIVIALLY_COPIED_NO_DESTRUCTOR_INSTANCEDATA(FStateTreeCompareDistanceConditionInstanceData);
 
 /**
  * Condition comparing distance between two vectors.
@@ -211,10 +223,13 @@ struct FStateTreeCompareDistanceCondition : public FStateTreeConditionCommonBase
 	using FInstanceDataType = FStateTreeCompareDistanceConditionInstanceData;
 
 	FStateTreeCompareDistanceCondition() = default;
-	explicit FStateTreeCompareDistanceCondition(const EGenericAICheck InOperator, const EStateTreeCompare InInverts = EStateTreeCompare::Default)
+	explicit FStateTreeCompareDistanceCondition(const UE::StateTree::EComparisonOperator InOperator, const EStateTreeCompare InInverts = EStateTreeCompare::Default)
 		: bInvert(InInverts == EStateTreeCompare::Invert)
 		, Operator(InOperator)
 	{}
+
+	UE_DEPRECATED(5.8, "Use EComparisonOperator instead.")
+	UE_API explicit FStateTreeCompareDistanceCondition(const EGenericAICheck InOperator, const EStateTreeCompare InInverts = EStateTreeCompare::Default);
 	
 	virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); }
 	UE_API virtual bool TestCondition(FStateTreeExecutionContext& Context) const override;
@@ -225,8 +240,9 @@ struct FStateTreeCompareDistanceCondition : public FStateTreeConditionCommonBase
 	UPROPERTY(EditAnywhere, Category = "Condition")
 	bool bInvert = false;
 
+	UE_DEPRECATED_FORGAME(5.8, "The Operator type changed from EGenericAICheck to EComparisonOperator.")
 	UPROPERTY(EditAnywhere, Category = "Condition", meta = (InvalidEnumValues = "IsTrue"))
-	EGenericAICheck Operator = EGenericAICheck::Equal;
+	UE::StateTree::EComparisonOperator Operator = UE::StateTree::EComparisonOperator::Equal;
 };
 
 USTRUCT()
@@ -240,7 +256,7 @@ struct FStateTreeCompareNameConditionInstanceData
 	UPROPERTY(EditAnywhere, Category = "Parameter")
 	FName Right = NAME_None;
 };
-STATETREE_POD_INSTANCEDATA(FStateTreeCompareNameConditionInstanceData);
+UE_STATETREE_CONSTRUCTED_TRIVIALLY_COPIED_NO_DESTRUCTOR_INSTANCEDATA(FStateTreeCompareNameConditionInstanceData);
 
 /**
  * Condition comparing two FNames.
@@ -279,7 +295,7 @@ struct FStateTreeRandomConditionInstanceData
 	UPROPERTY(EditAnywhere, Category = "Parameter", meta = (ClampMin = "0.0", ClampMax = "1.0", UIMin = "0.0", UIMax = "1.0"))
 	float Threshold = 0.5f;
 };
-STATETREE_POD_INSTANCEDATA(FStateTreeRandomConditionInstanceData);
+UE_STATETREE_CONSTRUCTED_TRIVIALLY_COPIED_NO_DESTRUCTOR_INSTANCEDATA(FStateTreeRandomConditionInstanceData);
 
 /**
  * Random condition

@@ -50,6 +50,10 @@
 	#define ANALYSIS_NORETURN // __attribute__((analyzer_noreturn))
 #endif
 
+#if PLATFORM_CPU_X86_FAMILY
+	#include <immintrin.h>
+#endif
+
 #define UBA_EXPERIMENTAL 0
 
 #if UBA_DEBUG && defined(_MSC_VER)
@@ -75,11 +79,13 @@ namespace uba
 	#define UBA_ASSERT(x) UBA_SHIPPING_ASSERT(x)
 	#define UBA_ASSERTF(x, fmt, ...) UBA_SHIPPING_ASSERTF(x, fmt, ##__VA_ARGS__)
 	#define UBA_ASSERT_MESSAGEBOX 0
+	#define UBA_FOR_ASSERT(...) __VA_ARGS__
 	inline constexpr bool IsDebug = true;
 	#else
 	#define UBA_ASSERT(x) do { } while(false)
 	#define UBA_ASSERTF(x, ...) do { } while(false)
 	#define UBA_ASSERT_MESSAGEBOX 0
+	#define UBA_FOR_ASSERT(...)
 	inline constexpr bool IsDebug = false;
 	#endif
 
@@ -91,14 +97,32 @@ namespace uba
 	void WriteAssertInfo(StringBufferBase& out, const tchar* text, const char* file, u32 line, const char* expr, void* context = nullptr);
 	ANALYSIS_NORETURN void UbaAssert(const tchar* text, const char* file, u32 line, const char* expr, bool allowTerminate, u32 terminateCode, void* context, u32 skipCallstackCount);
 	ANALYSIS_NORETURN void FatalError(u32 code, const tchar* format, ...);
-	using CustomAssertHandler = void(const tchar* text);
-	void SetCustomAssertHandler(CustomAssertHandler* handler);
+	using CustomAssertHandler = void(const tchar* text, u32 textLen, void* userData);
+	void SetCustomAssertHandler(CustomAssertHandler* handler, void* userData);
 	bool CreateGuid(Guid& out);
 	const char* GetWineVersion();
 	bool IsRunningWine();
+	bool IsRunningDarling();
 	bool IsRunningArm();
 	bool IsEscapePressed();
+
 	void Sleep(u32 milliseconds);
+
+	inline void YieldInSpinWait()
+	{
+	#if PLATFORM_CPU_X86_FAMILY
+		_mm_pause();
+	#elif PLATFORM_CPU_ARM_FAMILY
+		#if !defined(__clang__)
+		__yield();
+		#else
+		__builtin_arm_yield();
+		#endif
+	#else
+		#error YieldInSpinWait() is not implemented on this architecture.
+	#endif
+	}
+
 	u32 GetUserDefaultUILanguage();
 	u32 GetLastError();
 	void SetLastError(u32 error);
@@ -106,11 +130,13 @@ namespace uba
 	bool GetOsVersion(StringBufferBase& outPretty, u32& outValue);
 	u32 GetCurrentProcessId();
 
-	enum FileHandle : u64 {};
-	inline constexpr FileHandle InvalidFileHandle = (FileHandle)-1;
-
 	void AddExceptionHandler();
 	void InitMemory();
+	bool SetMemoryWorkingSet(u64 minWorkingSet);
+	bool UseSemaphoreForLocalEvents();
+	bool UseSemaphoreForSharedEvents();
+
+	inline constexpr u64 PageSize = 64 * 1024;
 
 #if PLATFORM_WINDOWS
 	inline constexpr bool CaseInsensitiveFs = true;
@@ -123,7 +149,7 @@ namespace uba
 	inline LARGE_INTEGER ToLargeInteger(u32 high, u32 low) { LARGE_INTEGER li; li.HighPart = (LONG)high; li.LowPart = low; return li; }
 	inline bool IsDirectory(u32 attributes) { return (attributes & FILE_ATTRIBUTE_DIRECTORY) != 0; }
 	inline bool IsExecutable(u32 attributes) { return false; }
-	inline bool IsUncPath(const tchar* path) { return path[0] == '\\' && path[1] == '\\'; }
+	inline tchar* TStrdup(const tchar* s) { return _wcsdup(s); }
 	#define TStrlen(s) u32(wcslen(s))
 	#define TStrchr(a, b) wcschr(a, b)
 	#define TStrrchr(a, b) wcsrchr(a, b)
@@ -133,18 +159,8 @@ namespace uba
 	#define Tvsprintf_s(...) vswprintf_s(__VA_ARGS__)
 	#define TStrcpy_s wcscpy_s
 	#define TStrcat_s wcscat_s
-	#define TStrdup _wcsdup
 	#define TFputs fputws
 	#define UBA_NOINLINE __declspec(noinline)
-	struct FileMappingHandle
-	{
-		bool operator==(const FileMappingHandle& o) const { return mh == o.mh; }
-		bool IsValid() const { return mh != 0; }
-		u64 ToU64() const { return u64(mh) | (u64(fh) << 32); }
-		static FileMappingHandle FromU64(u64 v) { return { (HANDLE)(v >> 32), (HANDLE)(v & ~0u) }; }
-		HANDLE fh = 0;
-		HANDLE mh = 0;
-	};
 #else
 	inline constexpr tchar PathSeparator = '/';
 	inline constexpr tchar NonPathSeparator = '\\';
@@ -158,7 +174,6 @@ namespace uba
 	#define Tvsprintf_s(a, b, c, d) vsnprintf(a, b, c, d)
 	#define TStrcpy_s(a, b, c) strcpy_s(a, b, c)
 	#define TStrcat_s(a, b, c) strcat_s(a, b, c)
-	#define TStrdup strdup
 	#define TFputs fputs
 	#define localtime_s(a,b) localtime_r(b,a)
 	void strcpy_s(tchar* dest, u64 destCapacity, const tchar* source);
@@ -169,27 +184,15 @@ namespace uba
 	inline timespec ToTimeSpec(u64 time) { timespec ts; ts.tv_sec = time / 10'000'000ull; ts.tv_nsec = (time - (u64(ts.tv_sec) * 10'000'000ull)) * 100; return ts; }
 	inline bool IsDirectory(u32 attributes) { return S_ISDIR(attributes); }
 	inline bool IsExecutable(u32 attributes) { return (attributes & (S_IXUSR | S_IXGRP | S_IXOTH)) != 0; }
-	inline bool IsUncPath(const tchar* path) { return false; }
+	inline tchar* TStrdup(const tchar* s) { return strdup(s); }
 	#if PLATFORM_LINUX
 	inline constexpr bool CaseInsensitiveFs = false;
 	#define st_mtimespec st_mtim
 	#else
-	inline constexpr bool CaseInsensitiveFs = true;
+	inline constexpr bool CaseInsensitiveFs = false; // This can be true since mac can allow insensitive file system.
 	#endif
 	#define UBA_NOINLINE __attribute__((noinline))
     #define ERROR_SUCCESS 0
 	#define DUPLICATE_SAME_ACCESS 0
-	struct FileMappingHandle
-	{
-		FileMappingHandle(int shmFd_ = -1, int lockFd_ = -1, u64 uid_ = ~u64(0)) : shmFd(shmFd_), lockFd(lockFd_), uid(uid_) {};
-		FileMappingHandle(const FileMappingHandle& o) { shmFd = o.shmFd; uid = o.uid; lockFd = o.lockFd; }
-		bool operator==(const FileMappingHandle& o) const { return shmFd == o.shmFd; }
-		bool IsValid() const { return shmFd != -1; }
-		u64 ToU64() const { return uid; }
-		static FileMappingHandle FromU64(u64 v) { return FileMappingHandle(-1, -1, v); }
-		int shmFd;
-		int lockFd;
-		u64 uid;
-	};
 #endif // PLATFORM_WINDOWS
 }

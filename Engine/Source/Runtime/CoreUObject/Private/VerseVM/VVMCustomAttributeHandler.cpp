@@ -38,25 +38,25 @@ ICustomAttributeHandler* ICustomAttributeHandler::FindHandlerForAttribute(const 
 	return nullptr;
 }
 
-bool ICustomAttributeHandler::ProcessAttribute(const CAttributeValue& Payload, UStruct* UeStruct, TArray<FString>& OutErrorMessages)
+bool ICustomAttributeHandler::ProcessAttribute(const CAttributeValue& Payload, const FClassDefinition& Definition, TArray<FString>& OutErrorMessages)
 {
 	OutErrorMessages.Add(TEXT("ProcessAttribute is unimplemented"));
 	return false;
 }
 
-bool ICustomAttributeHandler::ProcessAttribute(const CAttributeValue& Payload, FProperty* UeProperty, TArray<FString>& OutErrorMessages)
+bool ICustomAttributeHandler::ProcessAttribute(const CAttributeValue& Payload, const FDataDefinition& Definition, TArray<FString>& OutErrorMessages)
 {
 	OutErrorMessages.Add(TEXT("ProcessAttribute is unimplemented"));
 	return false;
 }
 
-bool ICustomAttributeHandler::ProcessAttribute(const CAttributeValue& Payload, UFunction* UeFunction, TArray<FString>& OutErrorMessages)
+bool ICustomAttributeHandler::ProcessAttribute(const CAttributeValue& Payload, const FFunctionDefinition& Definition, TArray<FString>& OutErrorMessages)
 {
 	OutErrorMessages.Add(TEXT("ProcessAttribute is unimplemented"));
 	return false;
 }
 
-bool ICustomAttributeHandler::ProcessAttribute(const CAttributeValue& Payload, UEnum* UeEnum, TArray<FString>& OutErrorMessages)
+bool ICustomAttributeHandler::ProcessAttribute(const CAttributeValue& Payload, const FEnumDefinition& Definition, TArray<FString>& OutErrorMessages)
 {
 	OutErrorMessages.Add(TEXT("ProcessAttribute is unimplemented"));
 	return false;

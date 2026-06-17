@@ -220,6 +220,12 @@ public:
 	 */
 	virtual void CancelRequest() = 0;
 
+	/**
+	 * Re-queues a request by canceling the current platform download and creating a fresh one.
+	 * Rotates the URL list so the retry hits a different CDN. Safe to call on active requests.
+	 */
+	virtual void RequeueRequest() {}
+
     /**
     * Called to pause a request that is still being processed
     */
@@ -270,6 +276,11 @@ public:
 	* Destructor for overrides 
 	*/
 	virtual ~IBackgroundHttpRequest() = default;
+	
+	/**
+	 * Returns whether or not this request has seen an out of disk space error at least once.
+	 */
+	virtual bool HasSeenOutOfDiskSpaceError() const { return false; }
 
 #if !UE_BUILD_SHIPPING
 	/**

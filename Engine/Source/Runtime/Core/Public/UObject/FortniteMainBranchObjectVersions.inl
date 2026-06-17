@@ -688,5 +688,134 @@ FORTNITE_MAIN_VERSION(DynamicMeshAttributesMorphTargets, 224)
 // Introduce landscape advanced weight blending 
 FORTNITE_MAIN_VERSION(LandscapeAdvancedWeightBlending, 225)
 
+// Add support for FastGeo transformer setting assets
+FORTNITE_MAIN_VERSION(FastGeoTransformerSettingAssets, 226)
+
+// UAF can now generate procedural systems for assets
+FORTNITE_MAIN_VERSION(UAFProceduralSystems, 227)
+
+// Firefight: version 228 was introduced and backed out, adding it back to allow assets created in the meantime to load
+FORTNITE_MAIN_VERSION(Firefight_228, 228)
+
+// Add default runtime state to FDataLayerInstanceDesc
+FORTNITE_MAIN_VERSION(WorldPartitionDataLayerDefaultRuntimeState, 229)
+
+// Introducing FGuid to UAF variable entries
+FORTNITE_MAIN_VERSION(UAFVariablesGuid, 230)
+
+// Introducing FGuid cached to FAnimNext(Soft)VariableReference
+FORTNITE_MAIN_VERSION(UAFVariableReferenceGUID, 231)
+
+// Unified source color settings between img media & media io
+FORTNITE_MAIN_VERSION(MediaColorSettingsUnification, 232)
+
+// Changed behavior of the String Operation metadata node in PCG for Substring and Matches
+FORTNITE_MAIN_VERSION(PCGMetadataOpStringTypeChange, 233)
+
+// Compress LiveLink SubSection data
+FORTNITE_MAIN_VERSION(LiveLinkCompressSubSectionData, 234)
+
+// Added option to quantize chaos tri mesh BVH's per-face bounds
+FORTNITE_MAIN_VERSION(OptionalQuantizePerFaceBoundsInChaosTriMeshBVH, 235)
+
+// Add Dataflow Graph Topology Guid to UE::Dataflow:FGraph
+FORTNITE_MAIN_VERSION(DataflowAddGraphTopologyGuid, 236)
+
+// Add material usage flag for mesh deformers
+FORTNITE_MAIN_VERSION(AddMeshDeformerUsageFlag, 237)
+
+// Add landscape texture patch alpha override for height/weight patches
+FORTNITE_MAIN_VERSION(LandscapeTexturePatchAlphaOverride, 238)
+
+// For SpawnActor/AddComponent, allow template to be used for the spawned actor.
+FORTNITE_MAIN_VERSION(PCGAllowTemplateWhenSpawningFromAttribute, 239)
+
+// Chaos collision filters extension from 32 to 64 bit
+FORTNITE_MAIN_VERSION(CollisionFilter64Bit, 240)
+
+// Add the concept of UAFAssetData
+FORTNITE_MAIN_VERSION(UAFAssetData, 241)
+
+// Add an additional rotation offset to root motion modifier and deprecate the 'Opposite' rotation methods
+FORTNITE_MAIN_VERSION(RootMotionModifierRotationOffset, 242)
+
+// Update PolyBezierSpline internal storage structure to use 3 control points per segment instead of 4
+FORTNITE_MAIN_VERSION(PolyBezierSplineAnchorTripleLayout, 243)
+
+// Repairing verse data where we introduced -0.0 value when we flipped the coordinate system
+FORTNITE_MAIN_VERSION(VerseRepairDataWithMinusZeroValue, 244)
+
+// Add new enum property to composite (plugin) UCompositePassColorKeyer to control keying settings
+FORTNITE_MAIN_VERSION(CompositePassKeyerSource, 245)
+
+// OpenColorIO library update to v2.5.1 which transitions from ACES 1.3 to ACES 2.0 defaults
+FORTNITE_MAIN_VERSION(OpenColorIOv251, 246)
+
+// Reparameterize Spline in SplineComponent based on SplineCurves parameterization
+FORTNITE_MAIN_VERSION(SplineComponentReparameterizeOnLoad, 247)
+
+// Deprecating support for external UPackage storing UAF asset entries
+FORTNITE_MAIN_VERSION(DeprecateUAFExternalPackages, 248)
+
+// RigVM object pins hold an object ptr
+FORTNITE_MAIN_VERSION(RigVMPinDefaultValueObjectPtr, 249)
+
+// AnimSequenceTracks now have timestamps
+FORTNITE_MAIN_VERSION(AnimSequenceTrackTimestamps, 250)
+
+// Outdated version bump that was kept for data integrity.
+FORTNITE_MAIN_VERSION(PCG_PropertyBagHierarchySupport_Outdated, 251)
+
+// PCG Graph's Instanced Property Bags now support Hierarchy Editor, post loading existing data into new format
+FORTNITE_MAIN_VERSION(PCG_PropertyBagHierarchySupport, 252)
+
+// Introduce per-proxy overridable landscape grass 
+FORTNITE_MAIN_VERSION(OverridableLandscapeGrassTypes, 253)
+
+// AnimSequenceTransformProviderData now has bounds.
+FORTNITE_MAIN_VERSION(AnimSequenceTransformProviderBounds, 254)
+
+// UEnum now have Underlyingtype
+FORTNITE_MAIN_VERSION(EnumUnderlyingType, 255)
+
+// Composite layer name deprecation
+FORTNITE_MAIN_VERSION(Composite_LayerNameDeprecation, 256)
+
+// FDynamicMeshAttributeSet has triangle labels
+FORTNITE_MAIN_VERSION(DynamicMeshAttributesTriangleLabels, 257)
+
+// Remove RF_Public on entity components and subobjects
+FORTNITE_MAIN_VERSION(FixPublicEntityComponentsAndSubobjects, 258)
+
+// Added override flag for Physical Material
+FORTNITE_MAIN_VERSION(AddPhysMatOverrideFlag, 259)
+
+// Added context DevNotes for translators to FText
+FORTNITE_MAIN_VERSION(AddDevNotesToFText, 260)
+
+// Added default color override for PCG Mesh Sampler and fix bounds in PCG Subdivide Spline
+FORTNITE_MAIN_VERSION(PCGMeshSamplerDefaultColorPCGSubdivideSplineBoundsFixes, 261)
+
+// Serializable dynamic delegate payloads
+FORTNITE_MAIN_VERSION(DynamicDelegatePayloads, 262)
+
+// Compact representation of serializable dynamic delegate payloads which avoids shifting binary data
+FORTNITE_MAIN_VERSION(CompactDynamicDelegatePayloads, 263)
+
+// Added bone attachment serialization for UInstancedSkinnedMeshComponent
+FORTNITE_MAIN_VERSION(InstancedSkinnedMeshBoneAttachments, 264)
+
+// Added toggle to show/hide per-pin attribute creation settings on PCG Custom HLSL nodes
+FORTNITE_MAIN_VERSION(PCGCustomHLSLAttributeCreationSettingsToggle, 265)
+
+// Converting FPCGMetadataAttribute<T> to Generic attributes. 
+FORTNITE_MAIN_VERSION(ConvertFPCGMetadataAttributeToGenericAttributes, 266)
+
+// Merging PCG Metadata Attribute base and Generic ones. 
+FORTNITE_MAIN_VERSION(MergePCGMetadataAttributeBaseAndGeneric, 267)
+
+// AnimSequenceTransformProviderData supports multiple layers
+FORTNITE_MAIN_VERSION(AnimSequenceTransformProviderLayers, 268)
+
 // -----<new versions can be added above this line>-------------------------------------------------
 #undef FORTNITE_MAIN_VERSION

@@ -10,7 +10,7 @@
 #endif
 
 ////////////////////////////////////////////////////////////////////////////////
-FAsioSocket::FAsioSocket(asio::ip::tcp::socket& InSocket, FKeepAliveConfig& Config)
+FAsioSocket::FAsioSocket(asio::ip::tcp::socket& InSocket, const FKeepAliveConfig& Config)
 : Socket(MoveTemp(InSocket))
 {
 	if (Config.Enabled)
@@ -46,7 +46,7 @@ FAsioSocket::FAsioSocket(asio::ip::tcp::socket& InSocket, FKeepAliveConfig& Conf
 		Error |= setsockopt(Socket.native_handle(), SOL_SOCKET, SO_KEEPALIVE, &Enabled, sizeof(Enabled));
 		Error |= setsockopt(Socket.native_handle(), IPPROTO_TCP, TCP_KEEPALIVE, &Secs, sizeof(Secs));
 
-		if (Result)
+		if (Error)
 		{
 			ErrorCode = errno;
 		}

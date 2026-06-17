@@ -15,6 +15,16 @@
 #include "Framework/Layout/Overscroll.h"
 #include "Widgets/Views/SListView.h"
 
+
+template <typename ItemType>
+class STileView;
+
+template <typename ItemType>
+struct TWidgetTypeTraits<STileView<ItemType>>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /**
  * A TileView widget is a list which arranges its items horizontally until there is no more space then creates a new row.
  * Items are spaced evenly horizontally.
@@ -84,6 +94,12 @@ public:
 		
 		SLATE_EVENT( FOnFinishedScrolling, OnFinishedScrolling )
 
+		SLATE_EVENT( FOnTouchStart, OnTouchStart )
+
+		SLATE_EVENT( FOnTouchMove, OnTouchMove )
+
+		SLATE_EVENT( FOnTouchEnd, OnTouchEnd )
+
 		SLATE_EVENT( FOnItemScrolledIntoView, OnItemScrolledIntoView )
 
 		SLATE_ITEMS_SOURCE_ARGUMENT( ItemType, ListItemsSource )
@@ -145,6 +161,11 @@ public:
 		
 		SLATE_ARGUMENT(bool, WrapHorizontalNavigation);
 
+		/** When true, enables spatially proximate focus routing for cross-list navigation
+		 * and intra-entry navigation within multi-focus entries. Defaults to false.
+		 */
+		SLATE_ARGUMENT(bool, EnableProximateEntryNavigation)
+
 	SLATE_END_ARGS()
 
 	/**
@@ -168,7 +189,7 @@ public:
 		this->OnDoubleClick = InArgs._OnMouseButtonDoubleClick;
 		this->OnSelectionChanged = InArgs._OnSelectionChanged;
 		this->OnIsSelectableOrNavigable = InArgs._OnIsSelectableOrNavigable;
-		this->SelectionMode = InArgs._SelectionMode;
+		this->SetSelectionMode(InArgs._SelectionMode);
 
 		this->bClearSelectionOnClick = InArgs._ClearSelectionOnClick;
 
@@ -189,6 +210,7 @@ public:
 		this->OnEnteredBadState = InArgs._OnEnteredBadState;
 
 		this->bWrapHorizontalNavigation = InArgs._WrapHorizontalNavigation;
+		this->bEnableProximateEntryNavigation = InArgs._EnableProximateEntryNavigation;
 
 		// Check for any parameters that the coder forgot to specify.
 		FString ErrorString;

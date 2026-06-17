@@ -106,15 +106,15 @@ FIntPoint FDisplayClusterMediaCaptureViewportBase::GetViewportSize() const
 
 	if (GetCaptureSizeFromGameProxy(CaptureSize))
 	{
-		UE_LOG(LogDisplayClusterMedia, Verbose, TEXT("'%s' acquired capture size from game proxy [%d, %d]"), *GetMediaId(), CaptureSize.X, CaptureSize.Y);
+		UE_LOGF(LogDisplayClusterMedia, Verbose, "'%ls' acquired capture size from game proxy [%d, %d]", *GetMediaId(), CaptureSize.X, CaptureSize.Y);
 	}
 	else if (GetCaptureSizeFromConfig(CaptureSize))
 	{
-		UE_LOG(LogDisplayClusterMedia, Verbose, TEXT("'%s' acquired capture size from config [%d, %d]"), *GetMediaId(), CaptureSize.X, CaptureSize.Y);
+		UE_LOGF(LogDisplayClusterMedia, Verbose, "'%ls' acquired capture size from config [%d, %d]", *GetMediaId(), CaptureSize.X, CaptureSize.Y);
 	}
 	else
 	{
-		UE_LOG(LogDisplayClusterMedia, Verbose, TEXT("'%s' couldn't acquire capture size"), *GetMediaId());
+		UE_LOGF(LogDisplayClusterMedia, Verbose, "'%ls' couldn't acquire capture size", *GetMediaId());
 	}
 
 	return CaptureSize;

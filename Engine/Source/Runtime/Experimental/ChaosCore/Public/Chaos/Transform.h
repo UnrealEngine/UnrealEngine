@@ -115,7 +115,7 @@ namespace Chaos
 	{
 	private:
 		TRigidTransform() {}
-		~TRigidTransform() {}
+		~TRigidTransform() = default;
 	};
 
 	template<>

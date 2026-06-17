@@ -32,6 +32,8 @@ public:
 protected:
 
 	//~ Begin IInputDevice interface
+	// GameInput polling is designed for multi-threaded access per Microsoft docs.
+	virtual EInputDeviceThreadAffinity GetThreadAffinity() const override { return EInputDeviceThreadAffinity::InputThreadSafe; }
 	GAMEINPUTBASE_API virtual void Tick(float DeltaTime) override;
 	GAMEINPUTBASE_API virtual void SendControllerEvents() override;
 	GAMEINPUTBASE_API virtual void SetMessageHandler(const TSharedRef<FGenericApplicationMessageHandler>& InMessageHandler) override;
@@ -55,6 +57,14 @@ protected:
 	GAMEINPUTBASE_API virtual void OnDeviceConnectionChanged(GameInputCallbackToken CallbackToken, IGameInputDevice* Device, uint64 Timestamp, GameInputDeviceStatus CurrentStatus, GameInputDeviceStatus PreviousStatus);
 
 	/**
+	 * Returns true if the given IGameInputDevice is one which is allowed to be processed based on the Game Input Developer Settings.
+	 * 
+	 * This may return false for devices which have specific PID/VID's which this project does not wish GameInput to process,
+	 * or if the device is within a specific family that we do not want to process.
+	 */
+	GAMEINPUTBASE_API virtual bool IsSupportedDevice(IGameInputDevice* Device) const;
+
+	/**
 	 * Mark this device as disconnected and invalidate the tracked game input device. A disconnected device will stay in the
 	 * GameInputSourceDevices with a null Device pointer.
 	 */
@@ -67,8 +77,38 @@ protected:
 	 */
 	virtual void HandleDeviceConnected(IGameInputDevice* Device, uint64 Timestamp) = 0;
 
+private:
+	
+	/**
+	 * Handle haptics being notified as ready from the given device.
+	 * 
+	 * This should only be called internally from this device interface in response to
+	 * a callback from the GameInput api
+	 */
+	void HandleHapticsReady(IGameInputDevice* Device, uint64 Timestamp);
+
+	GAMEINPUTBASE_API void TeardownHapticAudio(IGameInputDevice* Device);
+	
+protected:
+	
+	/**
+	 * Any platform specific haptic setup can be done here in an override.
+	 * The base implementation sets up WASAPI-backed audio endpoints for haptic audio.
+	 *
+	 * Note: You likely want to wrap the implementation of this function in #if UE_GAME_INPUT_SUPPORTS_HAPTICS.
+	 */
+	GAMEINPUTBASE_API virtual void HandleHapticsReady_Impl(IGameInputDevice* Device, uint64 Timestamp, struct GameInputHapticInfo& HapticInfo);
+
+	/**
+	 * Tears down the WASAPI haptic audio device associated with the given GameInput device on disconnect.
+	 * Only has effect when UE_GAME_INPUT_SUPPORTS_HAPTICS is true.
+	 */
+	GAMEINPUTBASE_API virtual void TeardownHapticAudio_Impl(IGameInputDevice* Device);
+
 	/** Process any deferred device connection changes that may have occurred. This should only be called on the game thread. */
 	GAMEINPUTBASE_API void ProcessDeferredDeviceConnectionChanges();
+
+	void CoalesceDeferredDeviceConnectionChanges();
 	
 	/** Callbacks for when the app is constrained/unconstrained (i.e. you Alt + Tab out of the window, or open the home menu on a console platform) */
 	GAMEINPUTBASE_API void OnAppConstrained();

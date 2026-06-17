@@ -96,11 +96,12 @@ class FStreamReaderMP4 : public IStreamReader, public FMediaThread
 public:
 	FStreamReaderMP4();
 	virtual ~FStreamReaderMP4();
-	virtual UEMediaError Create(IPlayerSessionServices* PlayerSessionService, const CreateParam &createParam) override;
-	virtual void Close() override;
-	virtual EAddResult AddRequest(uint32 CurrentPlaybackSequenceID, TSharedPtrTS<IStreamSegment> Request) override;
-	virtual void CancelRequest(EStreamType StreamType, bool bSilent) override;
-	virtual void CancelRequests() override;
+	UEMediaError Create(IPlayerSessionServices* PlayerSessionService, const CreateParam &createParam) override;
+	bool LoadsMultiplexedTracksSequentially() override;
+	void Close() override;
+	EAddResult AddRequest(uint32 CurrentPlaybackSequenceID, TSharedPtrTS<IStreamSegment> Request) override;
+	void CancelRequest(EStreamType StreamType, bool bSilent) override;
+	void CancelRequests() override;
 
 private:
 	void WorkerThread();

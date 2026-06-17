@@ -35,11 +35,11 @@ public:
 	/** Returns the index of the variable within the container */ 
 	UE_API int32 GetIndex() const;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = ResourceDescription)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = ResourceDescription, meta=(NoResetToDefault))
 	FName ResourceName;
 
 	/** The the data type of each element of the resource */
-	UPROPERTY(EditAnywhere, Category=ResourceDescription, meta=(UseInResource))
+	UPROPERTY(EditAnywhere, Category=ResourceDescription, meta=(UseInResource, NoResetToDefault))
 	FOptimusDataTypeRef DataType;
 
 	/** The component binding that this resource description is bound to */

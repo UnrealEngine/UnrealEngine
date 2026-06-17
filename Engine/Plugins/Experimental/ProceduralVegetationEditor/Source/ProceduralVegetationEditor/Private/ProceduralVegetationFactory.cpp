@@ -25,15 +25,15 @@ UObject* UProceduralVegetationFactory::FactoryCreateNew(UClass* InClass, UObject
 	{
 		NewProceduralVegetation = NewObject<UProceduralVegetation>(InParent, InClass, InName, InFlags, SampleProceduralVegetation);
 
-		TObjectPtr<UProceduralVegetationGraph> SampleGraph = SampleProceduralVegetation->GetGraph();
+		UProceduralVegetationGraph* SampleGraph = Cast<UProceduralVegetationGraph>(SampleProceduralVegetation->GetGraph());
 		NewProceduralVegetation->CreateGraph(SampleGraph);
-		UE_LOG(LogProceduralVegetationEditor, Log, TEXT("New Procedural Vegetation Asset created %s from Preset %s"), *NewProceduralVegetation->GetFName().ToString(), *SampleProceduralVegetation.GetFName().ToString());
+		UE_LOGF(LogProceduralVegetationEditor, Log, "New Procedural Vegetation Asset created %ls from Preset %ls", *NewProceduralVegetation->GetFName().ToString(), *SampleProceduralVegetation.GetFName().ToString());
 	}
 	else
 	{
 		NewProceduralVegetation = NewObject<UProceduralVegetation>(InParent, InClass, InName, InFlags, InContext);
 		NewProceduralVegetation->CreateGraph();
-		UE_LOG(LogProceduralVegetationEditor, Log, TEXT("New Procedural Vegetation Asset created %s"), *NewProceduralVegetation->GetFName().ToString());
+		UE_LOGF(LogProceduralVegetationEditor, Log, "New Procedural Vegetation Asset created %ls", *NewProceduralVegetation->GetFName().ToString());
 	}
 		
 	return NewProceduralVegetation;

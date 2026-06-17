@@ -1306,8 +1306,7 @@ void FBlueprintActionDatabase::Tick(float DeltaTime)
 			if (const UPackage* ModuleScriptPackage = FindPackage(nullptr, *ModuleScriptPackageName.ToString()))
 			{
 				TArray<UObject*> ObjectsToProcess;
-				const bool bIncludeNestedObjects = false;
-				GetObjectsWithPackage(ModuleScriptPackage, ObjectsToProcess, bIncludeNestedObjects, RF_ClassDefaultObject);
+				GetObjectsWithPackage(ModuleScriptPackage, ObjectsToProcess, EGetObjectsFlags::None, RF_ClassDefaultObject);
 				for (UObject* Object : ObjectsToProcess)
 				{
 					UClass* ObjectAsClass = Cast<UClass>(Object);
@@ -1487,8 +1486,11 @@ void FBlueprintActionDatabase::RefreshClassActions(UClass* const Class)
 	bool const bHiddenClass		 = Class->HasAnyClassFlags(CLASS_Hidden);
 	bool const bIsBlueprintClass = (Cast<UBlueprintGeneratedClass>(Class) != nullptr);
 	bool const bIsLevelScript	 = Class->ClassGeneratedBy && Cast<UBlueprint>(Class->ClassGeneratedBy)->BlueprintType == EBlueprintType::BPTYPE_LevelScript;
+	// transient non native classes can't be persistently referenced - carve out for blueprint classes is for skeleton classes
+	// which are transient but serve as a proxy for the persistent generated class:
+	bool const bIsTransientClass = Class->HasAnyFlags(RF_Transient) && !Class->IsNative() && !bIsBlueprintClass;
 
-	if (bOutOfDateClass || bIsLevelScript || bHiddenClass)
+	if (bOutOfDateClass || bIsLevelScript || bHiddenClass || bIsTransientClass)
 	{
 		ActionRegistry.Remove(Class);
 		return;
@@ -2024,7 +2026,7 @@ bool FBlueprintActionDatabase::IsFunctionAllowed(UFunction const* InFunction, EP
 	{
 		if (!IsClassAllowed(Class, EPermissionsContext::Asset))
 		{
-			UE_LOG(LogBlueprint, Warning, TEXT("Function %s was filtered because its class (%s) was filtered"), *InFunction->GetPathName(), *Class->GetName());
+			UE_LOGF(LogBlueprint, Warning, "Function %ls was filtered because its class (%ls) was filtered", *InFunction->GetPathName(), *Class->GetName());
 			return false;
 		}
 	}
@@ -2041,7 +2043,7 @@ bool FBlueprintActionDatabase::IsFunctionAllowed(UFunction const* InFunction, EP
 				{
 					if (!IsStructAllowed(StructProperty->Struct, EPermissionsContext::Pin))
 					{
-						UE_LOG(LogBlueprint, Warning, TEXT("Function %s was filtered because one of its parameters (struct %s) was filtered"), *InFunction->GetPathName(), *Property->GetName(), *StructProperty->Struct->GetPathName());
+						UE_LOGF(LogBlueprint, Warning, "Function %ls was filtered because one of its parameters %ls (struct %ls) was filtered", *InFunction->GetPathName(), *Property->GetName(), *StructProperty->Struct->GetPathName());
 						return false;
 					}
 				}
@@ -2052,7 +2054,7 @@ bool FBlueprintActionDatabase::IsFunctionAllowed(UFunction const* InFunction, EP
 				{
 					if (!IsEnumAllowed(Enum, EPermissionsContext::Pin))
 					{
-						UE_LOG(LogBlueprint, Warning, TEXT("Function %s was filtered because one of its parameters %s (enum %s) was filtered"), *InFunction->GetPathName(), *Property->GetName(), *Enum->GetPathName());
+						UE_LOGF(LogBlueprint, Warning, "Function %ls was filtered because one of its parameters %ls (enum %ls) was filtered", *InFunction->GetPathName(), *Property->GetName(), *Enum->GetPathName());
 						return false;
 					}
 				}
@@ -2064,13 +2066,13 @@ bool FBlueprintActionDatabase::IsFunctionAllowed(UFunction const* InFunction, EP
 				{
 					if(!IsPinTypeAllowed(PinType))
 					{
-						UE_LOG(LogBlueprint, Warning, TEXT("Function %s was filtered because one of its parameters %s (%s) was filtered"), *InFunction->GetPathName(), *Property->GetName(), *Property->GetCPPType());
+						UE_LOGF(LogBlueprint, Warning, "Function %ls was filtered because one of its parameters %ls (%ls) was filtered", *InFunction->GetPathName(), *Property->GetName(), *Property->GetCPPType());
 						return false;
 					}
 				}
 				else
 				{
-					UE_LOG(LogBlueprint, Warning, TEXT("Function %s was filtered because one of its parameters %s (%s) was not able to be converted to a pin"), *InFunction->GetPathName(), *Property->GetName(), *Property->GetCPPType());
+					UE_LOGF(LogBlueprint, Warning, "Function %ls was filtered because one of its parameters %ls (%ls) was not able to be converted to a pin", *InFunction->GetPathName(), *Property->GetName(), *Property->GetCPPType());
 					return false;
 				}
 			}

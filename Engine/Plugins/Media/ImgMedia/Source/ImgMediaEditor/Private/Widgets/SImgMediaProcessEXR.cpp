@@ -5,18 +5,19 @@
 #include "Async/Async.h"
 #include "Customizations/ImgMediaFilePathCustomization.h"
 #include "Editor.h"
-#include "Styling/AppStyle.h"
 #include "Engine/Canvas.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "HAL/PlatformFileManager.h"
 #include "IImageWrapperModule.h"
 #include "IImgMediaModule.h"
+#include "IMediaEventSink.h"
 #include "ImageUtils.h"
 #include "ImageWrapperHelper.h"
 #include "ImgMediaEditorModule.h"
 #include "ImgMediaProcessEXROptions.h"
 #include "Math/UnrealMathUtility.h"
+#include "MediaHelpers.h"
 #include "MediaPlayer.h"
 #include "MediaSource.h"
 #include "MediaTexture.h"
@@ -25,7 +26,10 @@
 #include "Modules/ModuleManager.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "PropertyEditorModule.h"
+#include "RenderingThread.h"
 #include "SlateOptMacros.h"
+#include "Styling/AppStyle.h"
+#include "TextureResource.h"
 #include "UObject/ObjectMacros.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Layout/SBox.h"
@@ -33,8 +37,6 @@
 #include "Widgets/Layout/SSplitter.h"
 #include "Widgets/Notifications/SNotificationList.h"
 #include "Widgets/Text/STextBlock.h"
-#include "TextureResource.h"
-#include "RenderingThread.h"
 
 #if IMGMEDIAEDITOR_EXR_SUPPORTED_PLATFORM
 #include "OpenExrWrapper.h"
@@ -42,9 +44,70 @@
 
 #define LOCTEXT_NAMESPACE "ImgMediaProcessImages"
 
+namespace UE::ImgMediaEditor::ProcessEXR
+{
+	/** Maximum wall-clock seconds to wait for the media player to deliver the next frame before aborting. */
+	static TAutoConsoleVariable<float> CVarProgressTimeoutSeconds(
+		TEXT("ImgMedia.ProcessEXR.ProgressTimeoutSeconds"),
+		30.0f,
+		TEXT("Wall-clock seconds the Process EXR widget will wait for the media player to deliver the next frame before aborting with an error. Set <= 0 to disable the watchdog."),
+		ECVF_Default);
+
+	/**
+	 * Helper function to set the Notification text from a worker thread.
+	 * @param InNotificationWeak Weak reference to the Notification object.
+	 * @param InText Text to set.
+	 */
+	void SetNotificationTextSafe(const TWeakPtr<SNotificationItem>& InNotificationWeak, const FText& InText)
+	{
+		Async(EAsyncExecution::TaskGraphMainThread, [NotificationWeak = InNotificationWeak, Text = InText]()
+		{
+			if (TSharedPtr<SNotificationItem> Notification = NotificationWeak.Pin())
+			{
+				Notification->SetText(Text);
+			}
+		});
+	}
+
+	/**
+	 * Helper function to set the Notification text from a worker thread.
+	 * @param InNotification Reference to the Notification object.
+	 * @param InText Text to set.
+	 */
+	void SetNotificationTextSafe(const TSharedPtr<SNotificationItem>& InNotification, const FText& InText)
+	{
+		if (InNotification.IsValid())
+		{
+			SetNotificationTextSafe(InNotification.ToWeakPtr(), InText);
+		}
+	}
+}
+
 SImgMediaProcessEXR::~SImgMediaProcessEXR()
 {
 	CleanUp();
+
+	// Check if we have ongoing async threads preventing us from deleting the widget.
+	if (NumAsyncTasks.load() > 0)
+	{
+		// Signal tasks to stop.
+		bIsCancelling = true;
+
+		// Wait for all async tasks to complete.
+		while (NumAsyncTasks.load() > 0)
+		{
+			FPlatformProcess::Sleep(0.2f);
+		}
+
+		// Close the toaster message.
+		if (ConfirmNotification.IsValid())
+		{
+			ConfirmNotification->SetEnabled(false);
+			ConfirmNotification->SetCompletionState(SNotificationItem::CS_Fail);
+			ConfirmNotification->ExpireAndFadeout();
+			ConfirmNotification.Reset();
+		}
+	}
 }
 
 BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
@@ -166,6 +229,7 @@ FReply SImgMediaProcessEXR::OnProcessImagesClicked()
 			MediaPlayer->SetLooping(true);
 			MediaPlayer->PlayOnOpen = true;
 			MediaPlayer->AddToRoot();
+			MediaEventHandle = MediaPlayer->OnMediaEvent().AddRaw(this, &SImgMediaProcessEXR::HandleMediaPlayerEvent);
 
 			// Create texture.
 			MediaTexture = NewObject<UMediaTexture>(GetTransientPackage(), "MediaTexture", RF_Transient);
@@ -177,6 +241,9 @@ FReply SImgMediaProcessEXR::OnProcessImagesClicked()
 			MediaSource = UMediaSource::SpawnMediaSourceForString(Options->InputPath.FilePath, GetTransientPackage());
 			if (MediaSource == nullptr)
 			{
+				CancelWithError(FText::Format(
+					LOCTEXT("FailedToSpawnMediaSource", "Failed to create a media source for \"{0}\". Verify that the path is valid and the file format is supported by an installed media player."),
+					FText::FromString(Options->InputPath.FilePath)));
 				return FReply::Handled();
 			}
 			MediaSource->AddToRoot();
@@ -184,16 +251,53 @@ FReply SImgMediaProcessEXR::OnProcessImagesClicked()
 			// Start playing.
 			CurrentFrameIndex = 0;
 			CurrentTime = FTimespan::FromSeconds(0.0f);
+			LastProgressTimeSeconds = FPlatformTime::Seconds();
 			MediaPlayer->SetBlockOnTimeRange(TRange<FTimespan>(CurrentTime,
 				CurrentTime + FTimespan::FromSeconds(1.0f / 100000.0f)));
 			MediaPlayer->OpenSource(MediaSource);
 		}
 		else
 		{
+			TWeakPtr<SImgMediaProcessEXR> WeakSelf = TSharedRef<SImgMediaProcessEXR>(AsShared(), this).ToWeakPtr();
+
 			// Start async task to process files.
-			Async(EAsyncExecution::Thread, [this]()
+			Async(EAsyncExecution::Thread, [WeakSelf]()
 			{
-				ProcessAllImages();
+				// Self is only pinned temporarily for thread safety, then released to allow the job to be cancelled (by calling destructor)
+				// if the panel is closed. For the remainer of the scope, we protect the validity of the Self pointer with NumAsyncTasks
+				// counter instead (see destructor).
+				SImgMediaProcessEXR* SelfPtr;
+				{
+					const TSharedPtr<SImgMediaProcessEXR> Self = WeakSelf.Pin();
+					if (!Self)
+					{
+						return;
+					}
+					++Self->NumAsyncTasks;	// This will protect from destruction while async task is going.
+					SelfPtr = Self.Get();	// Keep raw pointer for the remainer of the scope.
+				}
+
+				SelfPtr->ProcessAllImages();
+				--SelfPtr->NumAsyncTasks;
+
+				// Close notification. Must be run on the main thread.
+				Async(EAsyncExecution::TaskGraphMainThread, [WeakSelf]()
+				{
+					if (TSharedPtr<SImgMediaProcessEXR> Self = WeakSelf.Pin())
+					{
+						if (Self->ConfirmNotification.IsValid())
+						{
+							Self->ConfirmNotification->SetEnabled(false);
+							Self->ConfirmNotification->SetCompletionState((Self->bIsCancelling) ? SNotificationItem::CS_Fail : SNotificationItem::CS_Success);
+							Self->ConfirmNotification->ExpireAndFadeout();
+						}
+
+						// Done with processing.
+						Self->bIsProcessing = false;
+						Self->bIsCancelling = false;
+						Self->UpdateWidgets();
+					}
+				});
 			});
 		}
 	}
@@ -214,6 +318,7 @@ FReply SImgMediaProcessEXR::OnCancelClicked()
 
 void SImgMediaProcessEXR::ProcessAllImages()
 {
+	using namespace UE::ImgMediaEditor::ProcessEXR;
 	TRACE_CPUPROFILER_EVENT_SCOPE(SImgMediaProcessEXR::ProcessAllImages);
 
 	int32 InTileWidth = Options->bEnableTiling ? Options->TileSizeX : 0;
@@ -224,134 +329,129 @@ void SImgMediaProcessEXR::ProcessAllImages()
 	// Create output directory.
 	FString OutPath = Options->OutputPath.Path;
 	IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
-	PlatformFile.CreateDirectoryTree(*OutPath);
+	if (!FPaths::DirectoryExists(OutPath))
+	{
+		if (!PlatformFile.CreateDirectoryTree(*OutPath))
+		{
+			CancelWithError(FText::Format(LOCTEXT("FailedToCreateOutputTree", "Failed to create output directory \"{0}\""), FText::FromString(OutPath)));
+			return;
+		}
+	}
 
 	// Get source files.
-	FString SequencePath = FPaths::ConvertRelativePathToFull(FPaths::GetPath(Options->InputPath.FilePath));
+	const FString InputPath = FPaths::GetPath(Options->InputPath.FilePath);
+	if (InputPath.IsEmpty())
+	{
+		CancelWithError(FText::Format(LOCTEXT("InvalidInputPath", "Specified input path \"{0}\" is invalid."), FText::FromString(Options->InputPath.FilePath)));
+		return;
+	}
+
+	const FString SequencePath = FPaths::ConvertRelativePathToFull(InputPath);
+	if (!FPaths::DirectoryExists(SequencePath))
+	{
+		CancelWithError(FText::Format(LOCTEXT("InvalidSequencePath", "Specified input directory directory \"{0}\" does not exist."), FText::FromString(SequencePath)));
+		return;
+	}
 
 	TArray<FString> FoundFiles;
 	IFileManager::Get().FindFiles(FoundFiles, *SequencePath, TEXT("*"));
 	FoundFiles.RemoveAll([](const FString& FileName) { return FileName.StartsWith(TEXT(".")); });
 	FoundFiles.Sort();
-	UE_LOG(LogImgMediaEditor, Warning, TEXT("Found %i image files in %s to import."), FoundFiles.Num(), *SequencePath);
+	UE_LOGF(LogImgMediaEditor, Warning, "Found %i image files in %ls to import.", FoundFiles.Num(), *SequencePath);
 	if (FoundFiles.Num() == 0)
 	{
-		UE_LOG(LogImgMediaEditor, Error, TEXT("No files to import."));
+		CancelWithError(LOCTEXT("NoFilesToImport", "No files to import."));
+		return;
 	}
-	else
+	
+	// Create image wrapper
+	FString Ext = FPaths::GetExtension(FoundFiles[0]);
+	EImageFormat ImageFormat = ImageWrapperHelper::GetImageFormat(Ext);
+
+	if (ImageFormat == EImageFormat::Invalid)
 	{
-		// Create image wrapper
-		FString Ext = FPaths::GetExtension(FoundFiles[0]);
-		EImageFormat ImageFormat = ImageWrapperHelper::GetImageFormat(Ext);
+		CancelWithError(FText::Format(LOCTEXT("InvalidFileFormat", "Invalid file format \"{0}\""), FText::FromString(Ext)));
+		return;
+	}
+	
+	// Get number of threads to use.
+	int32 NumThreads = Options->NumThreads;
+	if (NumThreads <= 0)
+	{
+		NumThreads = 8;
+	}
 
-		if (ImageFormat == EImageFormat::Invalid)
+	// Loop through all files.
+	int FileIndex = 0;
+	int TotalNum = FoundFiles.Num();
+	std::atomic<int32> NumActive = 0;
+
+	for (const FString& FileName : FoundFiles)
+	{
+		// Wait for threads to finish if we have to many.
+		while (NumActive >= NumThreads)
 		{
-			UE_LOG(LogImgMediaEditor, Error, TEXT("Invalid file format %s"), *Ext);
+			FPlatformProcess::Sleep(0.1f);
 		}
-		else
-		{			
-			// Get number of threads to use.
-			int32 NumThreads = Options->NumThreads;
-			if (NumThreads <= 0)
+		++NumActive;
+
+		// Update notification with current status.
+		SetNotificationTextSafe(ConfirmNotification,
+			FText::Format(LOCTEXT("ImgMediaCompleted", "ImgMedia Completed {0}/{1}"), FText::AsNumber(FileIndex+1), FText::AsNumber(TotalNum)));
+
+		Async(EAsyncExecution::Thread, [this, SequencePath, FileName, OutPath,
+			Ext, &NumActive, InTileWidth, InTileHeight,
+			TileBorder, bEnableMips]() mutable
+		{
+			FString FullFileName = FPaths::Combine(SequencePath, FileName);
+			FImage Image;
+
+			// Load image into buffer.
 			{
-				NumThreads = 8;
-			}
-
-			// Loop through all files.
-			int NumDone = 0;
-			int TotalNum = FoundFiles.Num();
-			std::atomic<int32> NumActive = 0;
-			TSharedPtr<SNotificationItem> LocalConfirmNotification = ConfirmNotification;
-			for (const FString& FileName : FoundFiles)
-			{
-				// Wait for threads to finish if we have to many.
-				while (NumActive >= NumThreads)
+				TRACE_CPUPROFILER_EVENT_SCOPE(SImgMediaProcessEXR::ProcessImageCustom:LoadImage);
+				if (!FImageUtils::LoadImage(*FullFileName, Image))
 				{
-					FPlatformProcess::Sleep(0.1f);
-				}
-				NumActive++;
-				
-				// Update notification with current status.
-				Async(EAsyncExecution::TaskGraphMainThread, [LocalConfirmNotification, NumDone, TotalNum]()
-				{
-					if (LocalConfirmNotification.IsValid())
-					{
-						LocalConfirmNotification->SetText(
-							FText::Format(LOCTEXT("ImgMediaCompleted", "ImgMedia Completed {0}/{1}"),
-								FText::AsNumber(NumDone), FText::AsNumber(TotalNum)));
-					}
-				});
-				NumDone++;
-
-				Async(EAsyncExecution::Thread, [this, SequencePath, FileName, OutPath,
-					Ext, &NumActive, InTileWidth, InTileHeight,
-					TileBorder, bEnableMips]() mutable
-				{
-					FString FullFileName = FPaths::Combine(SequencePath, FileName);
-					FImage Image;
-
-					// Load image into buffer.
-					{
-						TRACE_CPUPROFILER_EVENT_SCOPE(SImgMediaProcessEXR::ProcessImageCustom:LoadImage);
-						if (!FImageUtils::LoadImage(*FullFileName, Image))
-						{
-							UE_LOG(LogImgMediaEditor, Error, TEXT("Failed to load %s"), *FullFileName);
-							NumActive--;
-							return;
-						}
-					}
-
-					// Convert to linear float16 if not already.
-					{
-						TRACE_CPUPROFILER_EVENT_SCOPE(SImgMediaProcessEXR::ProcessImageCustom:ChangeFormat);
-						Image.ChangeFormat(ERawImageFormat::RGBA16F, EGammaSpace::Linear);
-					}
-
-					FImageParameters ImageParameters;
-					GetImageParameters(Ext, FullFileName, ImageParameters);
-
-					FString Name = FPaths::Combine(OutPath, FileName);
-					if (Ext != TEXT("exr"))
-					{
-						Name = FPaths::ChangeExtension(Name, TEXT("exr"));
-					}
-
-					ProcessImageCustom(Image, InTileWidth, InTileHeight, TileBorder,
-						bEnableMips, ImageParameters, Name);
-
-					NumActive--;
-				});
-
-				// Do we want to cancel?
-				if (bIsCancelling)
-				{
-					break;
+					UE_LOGF(LogImgMediaEditor, Error, "Failed to load %ls", *FullFileName);
+					--NumActive;
+					return;
 				}
 			}
 
-			// Wait for all our tasks to finish.
-			while (NumActive > 0)
+			// Convert to linear float16 if not already.
 			{
-				FPlatformProcess::Sleep(0.2f);
+				TRACE_CPUPROFILER_EVENT_SCOPE(SImgMediaProcessEXR::ProcessImageCustom:ChangeFormat);
+				Image.ChangeFormat(ERawImageFormat::RGBA16F, EGammaSpace::Linear);
 			}
+
+			FImageParameters ImageParameters;
+			GetImageParameters(Ext, FullFileName, ImageParameters);
+
+			FString Name = FPaths::Combine(OutPath, FileName);
+			if (Ext != TEXT("exr"))
+			{
+				Name = FPaths::ChangeExtension(Name, TEXT("exr"));
+			}
+
+			ProcessImageCustom(Image, InTileWidth, InTileHeight, TileBorder,
+				bEnableMips, ImageParameters, Name);
+
+			--NumActive;
+		});
+
+		++FileIndex;
+
+		// Do we want to cancel?
+		if (bIsCancelling)
+		{
+			break;
 		}
 	}
 
-	// Close notification. Must be run on the main thread.
-	Async(EAsyncExecution::TaskGraphMainThread, [this]()
+	// Wait for all our tasks to finish.
+	while (NumActive > 0)
 	{
-		if (ConfirmNotification.IsValid())
-		{
-			ConfirmNotification->SetEnabled(false);
-			ConfirmNotification->SetCompletionState(bIsCancelling ? SNotificationItem::CS_Fail : SNotificationItem::CS_Success);
-			ConfirmNotification->ExpireAndFadeout();
-		}
-
-		// Done with processing.
-		bIsProcessing = false;
-		bIsCancelling = false;
-		UpdateWidgets();
-	});
+		FPlatformProcess::Sleep(0.2f);
+	}
 }
 
 void SImgMediaProcessEXR::GetImageParameters(const FString& Ext, const FString& File,
@@ -406,7 +506,7 @@ void SImgMediaProcessEXR::ProcessImageCustom(const FImage& InImage,
 		InTileWidth, InTileHeight, InTileBorder, bInEnableMips,
 		ImageParameters, InName);
 #else // IMGMEDIAEDITOR_EXR_SUPPORTED_PLATFORM
-	UE_LOG(LogImgMediaEditor, Error, TEXT("EXR not supported on this platform."));
+	UE_LOGF(LogImgMediaEditor, Error, "EXR not supported on this platform.");
 #endif // IMGMEDIAEDITOR_EXR_SUPPORTED_PLATFORM
 }
 
@@ -606,7 +706,7 @@ void SImgMediaProcessEXR::ProcessImageCustomRawData(TArray64<uint8>& RawData,
 	}
 
 #else // IMGMEDIAEDITOR_EXR_SUPPORTED_PLATFORM
-	UE_LOG(LogImgMediaEditor, Error, TEXT("EXR not supported on this platform."));
+	UE_LOGF(LogImgMediaEditor, Error, "EXR not supported on this platform.");
 #endif // IMGMEDIAEDITOR_EXR_SUPPORTED_PLATFORM
 }
 
@@ -684,7 +784,7 @@ void SImgMediaProcessEXR::TileData(uint8* SourceData, TArray64<uint8>& DestArray
 	// but this shuld not happen in practice.
 	if ((InTileBorder > TileWidth) || (InTileBorder > TileHeight))
 	{
-		UE_LOG(LogImgMediaEditor, Error, TEXT("Tile border is larger than tile size. Clamping to tile size."));
+		UE_LOGF(LogImgMediaEditor, Error, "Tile border is larger than tile size. Clamping to tile size.");
 		InTileBorder = FMath::Min(TileWidth, TileHeight);
 	}
 
@@ -786,6 +886,8 @@ void SImgMediaProcessEXR::TileData(uint8* SourceData, TArray64<uint8>& DestArray
 
 void SImgMediaProcessEXR::HandleProcessing()
 {
+	using namespace UE::ImgMediaEditor::ProcessEXR;
+
 	// Are we processing?
 	if (bIsProcessing)
 	{
@@ -801,15 +903,27 @@ void SImgMediaProcessEXR::HandleProcessing()
 				PlayerFrame = (int32)FMath::RoundHalfToEven(MediaPlayer->GetTime().GetTotalSeconds() / FrameDuration.GetTotalSeconds());
 			}
 
-			UE_LOG(LogImgMediaEditor, Verbose,
-				TEXT("ProcessImages Time:%f PlayerTime:%f Duration:%f Frame:%d"),
+			UE_LOGF(LogImgMediaEditor, Verbose,
+				"ProcessImages Time:%f PlayerTime:%f Duration:%f Frame:%d",
 				CurrentTime.GetTotalSeconds(),
 				MediaPlayer->GetTime().GetTotalSeconds(),
 				MediaPlayer->GetDuration().GetTotalSeconds(), PlayerFrame);
 
 			// Has the player stopped playing?
-			if (MediaPlayer->IsClosed())
+			if (MediaPlayer->IsClosed() || MediaPlayer->HasError())
 			{
+				CancelWithError(LOCTEXT("ErrorPlayerStopped", "Player has stopped playing"));
+				bShouldExit = true;
+			}
+			// Watchdog: have we made no progress for too long?
+			else if (const float ProgressTimeoutSeconds = CVarProgressTimeoutSeconds.GetValueOnGameThread();
+				(ProgressTimeoutSeconds > 0.0f) && ((FPlatformTime::Seconds() - LastProgressTimeSeconds) > ProgressTimeoutSeconds))
+			{
+				CancelWithError(FText::Format(
+					LOCTEXT("ErrorPlayerStalled", "Media player did not produce a frame for {0} seconds (frame {1} of {2}). Aborting."),
+					FText::AsNumber((int32)ProgressTimeoutSeconds),
+					FText::AsNumber(CurrentFrameIndex),
+					FText::AsNumber((int32)(MediaPlayer->GetDuration().GetTotalSeconds() / FMath::Max(FrameDuration.GetTotalSeconds(), KINDA_SMALL_NUMBER)))));
 				bShouldExit = true;
 			}
 			// Is this the frame we want?
@@ -858,14 +972,16 @@ void SImgMediaProcessEXR::HandleProcessing()
 						Async(EAsyncExecution::Thread, [this, RawData = MoveTemp(Image.RawData), Width, Height,
 							InTileWidth, InTileHeight, TileBorder, bEnableMips, Name]() mutable
 						{
+							++NumAsyncTasks;
 							ProcessImageCustomRawData(RawData, Width, Height,
 								InTileWidth, InTileHeight, TileBorder, bEnableMips,
 								GlobalImageParameters, Name);
+							--NumAsyncTasks;
 						});
 					}
 					else
 					{
-						UE_LOG(LogImgMediaEditor, Error, TEXT("ProcessImages failed to get raw data."));
+						UE_LOGF(LogImgMediaEditor, Error, "ProcessImages failed to get raw data.");
 					}
 
 					// Update notification.
@@ -879,6 +995,7 @@ void SImgMediaProcessEXR::HandleProcessing()
 					// Next frame.
 					CurrentTime += FrameDuration;
 					CurrentFrameIndex++;
+					LastProgressTimeSeconds = FPlatformTime::Seconds();
 					if (CurrentTime >= MediaPlayer->GetDuration())
 					{
 						bShouldExit = true;
@@ -916,20 +1033,59 @@ void SImgMediaProcessEXR::HandleProcessing()
 	}
 }
 
+void SImgMediaProcessEXR::HandleMediaPlayerEvent(EMediaEvent InEvent)
+{
+	using namespace UE::ImgMediaEditor::ProcessEXR;
+
+	const FString EventName = MediaUtils::EventToString(InEvent);
+	UE_LOGF(LogImgMediaEditor, Verbose, "ProcessEXR: Media event received: %ls", *EventName);
+
+	switch (InEvent)
+	{
+	case EMediaEvent::MediaOpenFailed:
+		CancelWithError(FText::Format(
+			LOCTEXT("MediaOpenFailed", "Failed to open media source \"{0}\". Check that the path exists and the format is supported."),
+			FText::FromString(Options.IsValid() ? Options->InputPath.FilePath : FString())));
+		break;
+
+	case EMediaEvent::MediaClosed:
+		// Only treat as an error if we were actively processing (not the normal end-of-run close).
+		if (bIsProcessing && !bIsCancelling)
+		{
+			CancelWithError(LOCTEXT("MediaClosedUnexpectedly", "Media source was closed unexpectedly during processing."));
+		}
+		break;
+
+	default:
+		break;
+	}
+}
+
+void SImgMediaProcessEXR::CancelWithError(const FText& InMessage)
+{
+	using namespace UE::ImgMediaEditor::ProcessEXR;
+
+	UE_LOGF(LogImgMediaEditor, Error, "ProcessEXR: %ls", *InMessage.ToString());
+	SetNotificationTextSafe(ConfirmNotification, InMessage);
+	bIsCancelling = true;
+}
+
 void SImgMediaProcessEXR::CreateRenderTarget()
 {
 	FIntPoint VideoDim = MediaPlayer->GetVideoTrackDimensions(INDEX_NONE, INDEX_NONE);
-	if (VideoDim.X > 0)
+	if ((VideoDim.X <= 0) || (VideoDim.Y <= 0))
 	{
-		int32 Width = VideoDim.X;
-		int32 Height = VideoDim.Y;
-
-		RenderTarget = NewObject<UTextureRenderTarget2D>(GetTransientPackage(), TEXT("ImgMediaProcessImages"));
-		RenderTarget->RenderTargetFormat = RTF_RGBA16f;
-		RenderTarget->InitAutoFormat(Width, Height);
-		RenderTarget->AddToRoot();
-		RenderTarget->UpdateResourceImmediate(true);
+		CancelWithError(FText::Format(
+			LOCTEXT("InvalidVideoDimensions", "Media player reported invalid video dimensions ({0} x {1}). The media may not have a video track or the player has not finished preparing."),
+			FText::AsNumber(VideoDim.X), FText::AsNumber(VideoDim.Y)));
+		return;
 	}
+
+	RenderTarget = NewObject<UTextureRenderTarget2D>(GetTransientPackage(), TEXT("ImgMediaProcessImages"));
+	RenderTarget->RenderTargetFormat = RTF_RGBA16f;
+	RenderTarget->InitAutoFormat(VideoDim.X, VideoDim.Y);
+	RenderTarget->AddToRoot();
+	RenderTarget->UpdateResourceImmediate(true);
 }
 
 void SImgMediaProcessEXR::DrawTextureToRenderTarget()
@@ -968,6 +1124,11 @@ void SImgMediaProcessEXR::CleanUp()
 {
 	if (MediaPlayer != nullptr)
 	{
+		if (MediaEventHandle.IsValid())
+		{
+			MediaPlayer->OnMediaEvent().Remove(MediaEventHandle);
+			MediaEventHandle.Reset();
+		}
 		MediaPlayer->Close();
 		MediaPlayer->RemoveFromRoot();
 		MediaPlayer = nullptr;

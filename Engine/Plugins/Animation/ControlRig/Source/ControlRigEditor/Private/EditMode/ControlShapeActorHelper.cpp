@@ -5,6 +5,7 @@
 #include "ControlRig.h"
 #include "ControlRigEditModeSettings.h"
 #include "ControlRigGizmoActor.h"
+#include "Engine/World.h"
 #include "ModularRig.h"
 #include "Rigs/RigHierarchyElements.h"
 
@@ -206,17 +207,23 @@ void DestroyShapesActorsFromWorld(const TArray<TObjectPtr<AControlRigShapeActor>
 	}
 }
 
-FShapeUpdateParams::FShapeUpdateParams(const UControlRig* InControlRig, const FTransform& InComponentTransform, const bool InSkeletalMeshVisible, const bool IsInLevelEditor)
+FShapeUpdateParams::FShapeUpdateParams(
+	const UControlRig* InControlRig, 
+	const FTransform& InComponentTransform, 
+	const bool InSkeletalMeshVisible, 
+	const bool IsInLevelEditor, 
+	const bool bInHideControlShapes)
 	: ControlRig(InControlRig)
 	, Hierarchy(InControlRig->GetHierarchy())
 	, Settings(GetDefault<UControlRigEditModeSettings>())
 	, ComponentTransform(InComponentTransform)
 	, bIsSkeletalMeshVisible(InSkeletalMeshVisible)
 	, bIsInLevelEditor(IsInLevelEditor)
+	, bHideControlShapes(bInHideControlShapes)
 {
 	if (IsValid())
 	{
-		bControlsHiddenInViewport = Settings->bHideControlShapes || !ControlRig->GetControlsVisible() || !bIsSkeletalMeshVisible;
+		bControlsHiddenInViewport = bHideControlShapes || !ControlRig->GetControlsVisible() || !bIsSkeletalMeshVisible;
 	}
 }
 
@@ -257,7 +264,7 @@ void UpdateControlShape(AControlRigShapeActor* InShapeActor, FRigControlElement*
 	bool bRespectVisibilityForSelection = !InUpdateParams.bIsInLevelEditor;
 
 	const bool bControlsHiddenInViewport =
-		InUpdateParams.Settings->bHideControlShapes ||
+		InUpdateParams.bHideControlShapes ||
 		!InUpdateParams.ControlRig->GetControlsVisible() ||
 		!InUpdateParams.bIsSkeletalMeshVisible;
 	

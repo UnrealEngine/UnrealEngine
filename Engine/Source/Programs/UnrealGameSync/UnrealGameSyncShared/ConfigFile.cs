@@ -539,7 +539,7 @@ namespace UnrealGameSync
 
 	public class ConfigFile
 	{
-		readonly List<ConfigSection> _sections = new List<ConfigSection>();
+		private readonly List<ConfigSection> _sections = new List<ConfigSection>();
 
 		public ConfigFile()
 		{
@@ -728,9 +728,54 @@ namespace UnrealGameSync
 			return (section == null) ? defaultValue : section.GetValue(key.Substring(dotIdx + 1), defaultValue);
 		}
 
+		public bool GetValue(string key, bool defaultValue, string? projectIdentifier)
+		{
+			int dotIdx = key.IndexOf('.', StringComparison.Ordinal);
+
+			if (!String.IsNullOrWhiteSpace(projectIdentifier))
+			{
+				string? sectionName = key.Substring(0, dotIdx);
+				string? extension = Path.GetExtension(projectIdentifier);
+				if (!String.IsNullOrWhiteSpace(sectionName) && !String.IsNullOrWhiteSpace(extension))
+				{
+					ConfigSection? projectSection = FindSection($"{sectionName}{extension}");
+					if (projectSection != null)
+					{
+						return projectSection.GetValue(key.Substring(dotIdx + 1), defaultValue);
+					}
+				}
+			}
+
+			ConfigSection? section = FindSection(key.Substring(0, dotIdx));
+			return (section == null) ? defaultValue : section.GetValue(key.Substring(dotIdx + 1), defaultValue);
+		}
+
 		public int GetValue(string key, int defaultValue)
 		{
 			int dotIdx = key.IndexOf('.', StringComparison.Ordinal);
+
+			ConfigSection? section = FindSection(key.Substring(0, dotIdx));
+			return (section == null) ? defaultValue : section.GetValue(key.Substring(dotIdx + 1), defaultValue);
+		}
+		
+		public int GetValue(string key, int defaultValue, string? projectIdentifier)
+		{
+			int dotIdx = key.IndexOf('.', StringComparison.Ordinal);
+			
+			if (!String.IsNullOrWhiteSpace(projectIdentifier))
+			{
+				string? sectionName = key.Substring(0, dotIdx);
+				string? extension = Path.GetExtension(projectIdentifier);
+				if (!String.IsNullOrWhiteSpace(sectionName) && !String.IsNullOrWhiteSpace(extension))
+				{
+					ConfigSection? projectSection = FindSection($"{sectionName}{extension}");
+					if (projectSection != null)
+					{
+						return projectSection.GetValue(key.Substring(dotIdx + 1), defaultValue);
+					}
+				}
+			}
+
 			ConfigSection? section = FindSection(key.Substring(0, dotIdx));
 			return (section == null) ? defaultValue : section.GetValue(key.Substring(dotIdx + 1), defaultValue);
 		}
@@ -738,9 +783,33 @@ namespace UnrealGameSync
 		public int? GetOptionalIntValue(string key, int? defaultValue)
 		{
 			int dotIdx = key.IndexOf('.', StringComparison.Ordinal);
+
 			ConfigSection? section = FindSection(key.Substring(0, dotIdx));
 			return (section == null) ? defaultValue : section.GetOptionalIntValue(key.Substring(dotIdx + 1), defaultValue);
 		}
+
+		public int? GetOptionalIntValue(string key, int? defaultValue, string? projectIdentifier)
+		{
+			int dotIdx = key.IndexOf('.', StringComparison.Ordinal);
+
+			if (!String.IsNullOrWhiteSpace(projectIdentifier))
+			{
+				string? sectionName = key.Substring(0, dotIdx);
+				string? extension = Path.GetExtension(projectIdentifier);
+				if (!String.IsNullOrWhiteSpace(sectionName) && !String.IsNullOrWhiteSpace(extension))
+				{
+					ConfigSection? projectSection = FindSection($"{sectionName}{extension}");
+					if (projectSection != null)
+					{
+						return projectSection.GetOptionalIntValue(key.Substring(dotIdx + 1), defaultValue);
+					}
+				}
+			}
+
+			ConfigSection? section = FindSection(key.Substring(0, dotIdx));
+			return (section == null) ? defaultValue : section.GetOptionalIntValue(key.Substring(dotIdx + 1), defaultValue);
+		}
+		
 
 		[return: NotNullIfNotNull("defaultValue")]
 		public string? GetValue(string key, string? defaultValue)
@@ -750,9 +819,54 @@ namespace UnrealGameSync
 			return (section == null) ? defaultValue : section.GetValue(key.Substring(dotIdx + 1), defaultValue);
 		}
 
+		[return: NotNullIfNotNull("defaultValue")]
+		public string? GetValue(string key, string? defaultValue, string? projectIdentifier)
+		{
+			int dotIdx = key.IndexOf('.', StringComparison.Ordinal);
+
+			if (!String.IsNullOrWhiteSpace(projectIdentifier))
+			{
+				string? sectionName = key.Substring(0, dotIdx);
+				string? extension = Path.GetExtension(projectIdentifier);
+				if (!String.IsNullOrWhiteSpace(sectionName) && !String.IsNullOrWhiteSpace(extension))
+				{
+					ConfigSection? projectSection = FindSection($"{sectionName}{extension}");
+					if (projectSection != null)
+					{
+						return projectSection.GetValue(key.Substring(dotIdx + 1), defaultValue);
+					}
+				}
+			}
+
+			ConfigSection? section = FindSection(key.Substring(0, dotIdx));
+			return (section == null) ? defaultValue : section.GetValue(key.Substring(dotIdx + 1), defaultValue);
+		}
+
 		public TEnum GetEnumValue<TEnum>(string key, TEnum defaultValue) where TEnum : struct
 		{
 			int dotIdx = key.IndexOf('.', StringComparison.Ordinal);
+			ConfigSection? section = FindSection(key.Substring(0, dotIdx));
+			return (section == null) ? defaultValue : section.GetEnumValue(key.Substring(dotIdx + 1), defaultValue);
+		}
+
+		public TEnum GetEnumValue<TEnum>(string key, TEnum defaultValue, string? projectIdentifier) where TEnum : struct
+		{
+			int dotIdx = key.IndexOf('.', StringComparison.Ordinal);
+
+			if (!String.IsNullOrWhiteSpace(projectIdentifier))
+			{
+				string? sectionName = key.Substring(0, dotIdx);
+				string? extension = Path.GetExtension(projectIdentifier);
+				if (!String.IsNullOrWhiteSpace(sectionName) && !String.IsNullOrWhiteSpace(extension))
+				{
+					ConfigSection? projectSection = FindSection($"{sectionName}{extension}");
+					if (projectSection != null)
+					{
+						return projectSection.GetEnumValue(key.Substring(dotIdx + 1), defaultValue);
+					}
+				}
+			}
+
 			ConfigSection? section = FindSection(key.Substring(0, dotIdx));
 			return (section == null) ? defaultValue : section.GetEnumValue(key.Substring(dotIdx + 1), defaultValue);
 		}
@@ -766,11 +880,73 @@ namespace UnrealGameSync
 		}
 
 		[return: NotNullIfNotNull("defaultValue")]
+		public string[]? GetValues(string key, string[]? defaultValue, string? projectIdentifier)
+		{
+			List<string> values = new List<string>();
+
+			int dotIdx = key.IndexOf('.', StringComparison.Ordinal);
+			ConfigSection? section = FindSection(key.Substring(0, dotIdx));
+			if (section != null)
+			{
+				values.AddRange(section.GetValues(key.Substring(dotIdx + 1), (string[]?)[]) ?? []);
+			}
+
+			if (!String.IsNullOrWhiteSpace(projectIdentifier))
+			{
+				string? sectionName = key.Substring(0, dotIdx);
+				string? extension = Path.GetExtension(projectIdentifier);
+				if (!String.IsNullOrWhiteSpace(sectionName) && !String.IsNullOrWhiteSpace(extension))
+				{
+					ConfigSection? projectSection = FindSection($"{sectionName}{extension}");
+					if (projectSection != null)
+					{
+						values.AddRange(projectSection.GetValues(key.Substring(dotIdx + 1), (string[]?)[]) ?? []);
+					}
+				}
+			}
+
+			return values.Any()
+				? values.ToArray()
+				: defaultValue;
+		}
+
+		[return: NotNullIfNotNull("defaultValue")]
 		public Guid[]? GetGuidValues(string key, Guid[]? defaultValue)
 		{
 			int dotIdx = key.IndexOf('.', StringComparison.Ordinal);
 			ConfigSection? section = FindSection(key.Substring(0, dotIdx));
 			return (section == null) ? defaultValue : section.GetValues(key.Substring(dotIdx + 1), defaultValue);
+		}
+
+		[return: NotNullIfNotNull("defaultValue")]
+		public Guid[]? GetGuidValues(string key, Guid[]? defaultValue, string? projectIdentifier)
+		{
+			List<Guid> values = new List<Guid>();
+
+			int dotIdx = key.IndexOf('.', StringComparison.Ordinal);
+			ConfigSection? section = FindSection(key.Substring(0, dotIdx));
+			if (section != null)
+			{
+				values.AddRange(section.GetValues(key.Substring(dotIdx + 1), (Guid[]?)[]) ?? []);
+			}
+
+			if (!String.IsNullOrWhiteSpace(projectIdentifier))
+			{
+				string? sectionName = key.Substring(0, dotIdx);
+				string? extension = Path.GetExtension(projectIdentifier);
+				if (!String.IsNullOrWhiteSpace(sectionName) && !String.IsNullOrWhiteSpace(extension))
+				{
+					ConfigSection? projectSection = FindSection($"{sectionName}{extension}");
+					if (projectSection != null)
+					{
+						values.AddRange(projectSection.GetValues(key.Substring(dotIdx + 1), (Guid[]?)[]) ?? []);
+					}
+				}
+			}
+
+			return values.Any()
+				? values.ToArray()
+				: defaultValue;
 		}
 	}
 }

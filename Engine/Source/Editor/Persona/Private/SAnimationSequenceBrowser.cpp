@@ -51,6 +51,7 @@
 #include "Viewports.h"
 #include "SceneInterface.h"
 #include "UObject/AssetRegistryTagsContext.h"
+#include "SEnumCombo.h"
 
 #define LOCTEXT_NAMESPACE "SequenceBrowser"
 
@@ -64,8 +65,52 @@ public:
 
 	// FFrontendFilter implementation
 	virtual FString GetName() const override { return TEXT("AdditiveAnimAssets"); }
-	virtual FText GetDisplayName() const override { return LOCTEXT("FFrontendFilter_AdditiveAnimAssets", "Additive Animations"); }
-	virtual FText GetToolTipText() const override { return LOCTEXT("FFrontendFilter_AdditiveAnimAssetsToolTip", "Show only animations that are additive."); }
+	virtual FText GetDisplayName() const override
+	{
+		return FText::Format(LOCTEXT("FFrontendFilter_AdditiveAnimAssets", "Additive Type ({0})"), ModeDisplayText);
+	}
+	virtual FText GetToolTipText() const override { return LOCTEXT("FFrontendFilter_AdditiveAnimAssetsToolTip", "Show only animations that match a given additive type."); }
+
+	virtual void ModifyContextMenu(FMenuBuilder& MenuBuilder) override
+	{
+		MenuBuilder.BeginSection(TEXT("FilterMode"), LOCTEXT("FilterMode", "Filter Mode"));
+		{
+			TSharedRef<SWidget> ComboBox = SNew(SEnumComboBox, StaticEnum<EAdditiveTypeFilterMode>())
+				.CurrentValue_Lambda([this]()
+				{
+					return static_cast<int32>(Mode);
+				})
+				.OnEnumSelectionChanged_Lambda([this](uint32 NewValue, ESelectInfo::Type)
+				{
+					Mode = static_cast<EAdditiveTypeFilterMode>(NewValue);
+					ModeDisplayText = StaticEnum<EAdditiveTypeFilterMode>()->GetDisplayNameTextByValue(NewValue);
+					
+					switch (Mode)
+					{
+					case EAdditiveTypeFilterMode::NonAdditive:
+						ModeTagString = StaticEnum<EAdditiveAnimationType>()->GetNameStringByValue(AAT_None);
+						bInvertComparison = false;
+						break;
+					case EAdditiveTypeFilterMode::AnyAdditive:
+						ModeTagString = StaticEnum<EAdditiveAnimationType>()->GetNameStringByValue(AAT_None);
+						bInvertComparison = true;
+						break;
+					case EAdditiveTypeFilterMode::LocalSpaceBase:
+						ModeTagString = StaticEnum<EAdditiveAnimationType>()->GetNameStringByValue(AAT_LocalSpaceBase);
+						bInvertComparison = false;
+						break;
+					case EAdditiveTypeFilterMode::RotationOffsetMeshSpace:
+						ModeTagString = StaticEnum<EAdditiveAnimationType>()->GetNameStringByValue(AAT_RotationOffsetMeshSpace);
+						bInvertComparison = false;
+					}
+					
+					OnChanged().Broadcast();
+				});
+				
+			MenuBuilder.AddWidget(ComboBox, LOCTEXT("Mode", "Mode"));
+		}
+		MenuBuilder.EndSection();
+	}
 
 	// IFilter implementation
 	virtual bool PassesFilter(FAssetFilterType InItem) const override
@@ -74,10 +119,15 @@ public:
 		if (InItem.Legacy_TryGetAssetData(ItemAssetData))
 		{
 			const FString TagValue = ItemAssetData.GetTagValueRef<FString>(GET_MEMBER_NAME_CHECKED(UAnimSequence, AdditiveAnimType));
-			return !TagValue.IsEmpty() && !TagValue.Equals(TEXT("AAT_None"));
+			return !TagValue.IsEmpty() && (bInvertComparison ^ TagValue.Equals(ModeTagString));
 		}
 		return false;
 	}
+	
+	EAdditiveTypeFilterMode Mode = EAdditiveTypeFilterMode::AnyAdditive;
+	bool bInvertComparison = true;
+	FString ModeTagString = StaticEnum<EAdditiveAnimationType>()->GetNameStringByValue(AAT_None);
+	FText ModeDisplayText = StaticEnum<EAdditiveTypeFilterMode>()->GetDisplayNameTextByValue(static_cast<int32>(EAdditiveTypeFilterMode::AnyAdditive));
 };
 
 /** A filter that displays animations that use a skeleton notify */
@@ -728,11 +778,6 @@ SAnimationSequenceBrowser::~SAnimationSequenceBrowser()
 			}
 		}
 		check(PreviewComponent->GetAttachChildren().Num() == 0);
-	}
-
-	if(ViewportClient.IsValid())
-	{
-		ViewportClient->Viewport = nullptr;
 	}
 }
 
@@ -1676,7 +1721,7 @@ void SAnimationSequenceBrowser::CreateAssetTooltipResources()
 		.ViewportSize(FVector2D(128, 128));
 
 	ViewportClient = MakeShareable(new FAnimationAssetViewportClient(PreviewScene));
-	SceneViewport = MakeShareable(new FSceneViewport(ViewportClient.Get(), ViewportWidget));
+	SceneViewport = FSceneViewport::Create(ViewportClient, ViewportWidget);
 	PreviewComponent = NewObject<UDebugSkelMeshComponent>();
 
 	// Client options
@@ -1686,14 +1731,10 @@ void SAnimationSequenceBrowser::CreateAssetTooltipResources()
 	ViewportClient->SetViewLocation(EditorViewportDefs::DefaultPerspectiveViewLocation);
 	ViewportClient->SetViewRotation(EditorViewportDefs::DefaultPerspectiveViewRotation);
 
-	ViewportClient->Viewport = SceneViewport.Get();
 	ViewportClient->SetRealtime(true);
 	ViewportClient->SetViewMode(VMI_Lit);
 	ViewportClient->ToggleOrbitCamera(true);
 	ViewportClient->VisibilityDelegate.BindSP(this, &SAnimationSequenceBrowser::IsToolTipPreviewVisible);
-
-	// Add the scene viewport
-	ViewportWidget->SetViewportInterface(SceneViewport.ToSharedRef());
 
 	// Setup the preview component to ensure an animation will update when requested
 	PreviewComponent->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;

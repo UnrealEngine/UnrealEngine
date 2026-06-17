@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Containers/AnsiString.h"
 #include "Containers/CircularBuffer.h"
 #include "Containers/Map.h"
 #include "Containers/MpscQueue.h"
@@ -12,6 +13,7 @@
 #include "HAL/CriticalSection.h"
 #include "HAL/PlatformProcess.h"
 #include "HAL/Thread.h"
+#include "Misc/MonotonicTime.h"
 #include "Serialization/CompactBinary.h"
 #include "Templates/Function.h"
 #include "Templates/PimplPtr.h"
@@ -47,9 +49,24 @@ private:
 	FString OAuthProviderIdentifier;
 };
 
+enum class EBuildTransferRequestFlags
+{
+	None = 0,
+	Clean = 1 << 0,
+	Force = 1 << 1,
+	Scavenge = 1 << 2,
+	Verify = 1 << 3,
+	BoostWorkerCount = 1 << 4,
+	BoostWorkerMemory = 1 << 5,
+	BoostWorkers = BoostWorkerCount | BoostWorkerMemory,
+	Append = 1 << 6,
+};
+ENUM_CLASS_FLAGS(EBuildTransferRequestFlags);
+
 class FBuildServiceInstance
 {
 public:
+
 	enum class EBuildTransferStatus
 	{
 		Invalid,
@@ -81,9 +98,24 @@ public:
 	struct FBuildRecord
 	{
 		FCbObjectId BuildId;
+		FString BucketId;
 		FCbObject Metadata;
 
 		UE_API FString GetCommitIdentifier() const;
+		UE_API FString GetCookPlatform() const;
+	};
+
+	struct FBuildFile
+	{
+		FString Name;
+		uint64 RawSize = 0;
+		uint32 Attributes = 0;
+	};
+
+	struct FBuildPart
+	{
+		FCbObjectId Id;
+		TArray<FBuildFile> Files;
 	};
 
 	struct FBuildTransfer
@@ -104,6 +136,8 @@ public:
 		UE_API EBuildTransferStatus GetStatus() const;
 		UE_API FString GetLogFilename() const;
 
+		UE_API FMonotonicTimeSpan GetTransferDuration() const;
+
 		UE_API bool GetCurrentProgress(FString& OutLabel, FString& OutDetail, float& OutPercent) const;
 		UE_API bool GetOverallProgress(FString& OutLabel, FString& OutDetail, float& OutPercent) const;
 
@@ -116,12 +150,18 @@ public:
 	typedef TUniqueFunction<void(EConnectionState, EConnectionFailureReason)> FOnConnectionComplete;
 	typedef TUniqueFunction<void()> FOnRefreshNamespacesAndBucketsComplete;
 	typedef TUniqueFunction<void(TArray<FBuildRecord>&& ListBuildRecords)> FOnListBuildsComplete;
+	typedef TUniqueFunction<void(TMap<FString, FBuildPart>&& BuildContents)> FOnListBuildContentsComplete;
 
 
 	UE_API FBuildServiceInstance();
 	UE_API FBuildServiceInstance(FStringView InstanceURL);
 
 	UE_API virtual ~FBuildServiceInstance();
+
+	const FServiceSettings& GetSettings() const
+	{
+		return Settings;
+	}
 
 	UE_API void Connect(bool bAllowInteractive, FOnConnectionComplete&& OnConnectionComplete = {});
 	UE_API void RefreshNamespacesAndBuckets(FOnRefreshNamespacesAndBucketsComplete&& InOnRefreshNamespacesAndBucketsComplete = {});
@@ -132,10 +172,38 @@ public:
 
 	inline const TMultiMap<FString, FString>& GetNamespacesAndBuckets() const { return NamespacesAndBuckets; }
 
-	UE_API void ListBuilds(FStringView Namespace, FStringView Bucket, FOnListBuildsComplete&& InOnListBuildsComplete);
+	UE_API void ListBuilds(FStringView Namespace, FStringView Bucket, FCbObject&& Query, FOnListBuildsComplete&& InOnListBuildsComplete);
+	UE_API void ListBuildsAcrossBuckets(FStringView Namespace, FStringView BucketRegex, FCbObject&& Query, FOnListBuildsComplete&& InOnListBuildsComplete);
+	UE_API void ListBuildContents(FStringView Namespace, FStringView Bucket, FStringView BuildId, FOnListBuildContentsComplete&& InOnListBuildContentsComplete);
 
-	UE_API FBuildTransfer StartBuildTransfer(const FCbObjectId& BuildId, FStringView Name, FStringView DestinationFolder, FStringView Namespace, FStringView Bucket);
-	UE_API FBuildTransfer StartOplogBuildTransfer(const FCbObjectId& BuildId, FStringView Name, FStringView DestinationProjectId, FStringView DestinationOplogId, FStringView ProjectFilePath, FStringView Namespace, FStringView Bucket, FName TargetPlatformName);
+	UE_API FBuildTransfer StartBuildTransfer(
+		const FCbObjectId& BuildId,
+		FStringView Name,
+		FStringView DestinationFolder,
+		FStringView Namespace,
+		FStringView Bucket,
+		FStringView IncludeFilter = FStringView(),
+		FStringView ExcludeFilter = FStringView(),
+		FString&& DownloadSpecJSONContents = FString(),
+		TArray<FString>&& PartIds = TArray<FString>(),
+		TArray<FString>&& PartNames = TArray<FString>(),
+		FStringView HostOverride = FStringView(),
+		EBuildTransferRequestFlags RequestFlags = EBuildTransferRequestFlags::Scavenge
+		);
+	UE_API FBuildTransfer StartOplogBuildTransfer(
+		const FCbObjectId& BuildId,
+		FStringView Name,
+		FStringView DestinationProjectId,
+		FStringView DestinationOplogId,
+		FStringView RootDir,
+		FStringView EngineDir,
+		FStringView ProjectFilePath,
+		FStringView Namespace,
+		FStringView Bucket,
+		FName TargetPlatformName,
+		FStringView HostOverride = FStringView(),
+		EBuildTransferRequestFlags RequestFlags = EBuildTransferRequestFlags::Clean
+		);
 	UE_API FBuildTransfer RepeatBuildTransfer(FBuildTransfer ExistingTransfer);
 private:
 	typedef TUniqueFunction<void(FString& CommandLineArgs)> FPreZenUtilityInvocation;
@@ -146,9 +214,14 @@ private:
 	void SetAccessTokenAndUnlock(FScopeLock &Lock, FStringView Token, double RefreshDelay = 0.0);
 	[[nodiscard]] FString GetAccessToken() const;
 	FString AddZenUtilityBuildServerArguments(const TCHAR* InCommandLineArgs) const;
-	bool InvokeZenUtilitySync(FStringView CommandlineArgs);
+	bool InvokeZenUtilitySync(FStringView CommandlineArgs, FString* Output = nullptr);
 	void InvokeZenUtility(FStringView CommandlineArgs, FPreZenUtilityInvocation&& PreInvocation, FOnZenUtilityInvocationComplete&& OnComplete);
 	void CallOnRefreshNamespacesAndBucketsComplete(FOnRefreshNamespacesAndBucketsComplete&& InOnRefreshNamespacesAndBucketsComplete);
+	
+	void RecordAcquireAccessTokenEvent(bool Succeeded, const FString& MessageString = {});
+	void RecordConnectionEvent(bool Succeeded, const FString& MessageString = {});
+	void RecordZenServerEvent(bool Succeeded, const FString& MessageString = {});
+	void RecordTransferStateEvent(TSharedRef<Private::FBuildTransferState> State);
 
 	void KickBuildTransferThread();
 	void BuildTransferThreadLoop();
@@ -175,11 +248,11 @@ private:
 	std::atomic<bool> bBuildTransferThreadStopping = false;
 
 	FServiceSettings Settings;
-	FAnsiStringBuilderBase EffectiveDomain;
+	FAnsiString EffectiveDomain;
 };
 
 bool LoadFromCompactBinary(FCbFieldView Field, FBuildServiceInstance::FBuildRecord& OutBuildRecord);
 
-} // namespace UE::StorageService::Build
+} // namespace UE::Zen::Build
 
 #undef UE_API

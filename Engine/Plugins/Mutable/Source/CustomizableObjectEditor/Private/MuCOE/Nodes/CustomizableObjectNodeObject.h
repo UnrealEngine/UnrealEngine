@@ -2,8 +2,8 @@
 
 #pragma once
 
+#include "CONodeComponentSkeletalMesh.h"
 #include "CustomizableObjectNodeComponentMesh.h"
-#include "CustomizableObjectNodeComponentMeshBase.h"
 #include "MuCOE/Nodes/CustomizableObjectNode.h"
 #include "MuR/System.h"
 
@@ -14,7 +14,7 @@
 namespace ENodeTitleType { enum Type : int; }
 
 class UCustomizableObject;
-class UCustomizableObjectNodeMaterialBase;
+class UCONodeSkeletalMeshSection;
 class UCustomizableObjectNodeRemapPins;
 class UObject;
 struct FPropertyChangedEvent;
@@ -40,22 +40,16 @@ struct FCustomizableObjectState
 	ETextureCompressionStrategy TextureCompressionStrategy = ETextureCompressionStrategy::None;
 
 	/** If this is enabled, Mesh streaming won't be used for this state, and all LODs will be generated when an instance is first updated. */
-	UPROPERTY(EditAnywhere, Category = CustomizableObject)
+	UPROPERTY(EditAnywhere, Category = CustomizableObject, meta = (EditCondition="!bLiveUpdateMode"))
 	bool bDisableMeshStreaming = false;
 
 	/** If this is enabled, texture streaming won't be used for this state, and full images will be generated when an instance is first updated. */
-	UPROPERTY(EditAnywhere, Category = CustomizableObject)
+	UPROPERTY(EditAnywhere, Category = CustomizableObject, meta = (EditCondition="!bLiveUpdateMode"))
 	bool bDisableTextureStreaming = false;
 
 	/** LiveUpdateMode will reuse instance temp. data between updates and speed up update times, but spend much more memory. Good for customization screens, not for actual gameplay modes. */
 	UPROPERTY(EditAnywhere, Category = CustomizableObject)
 	bool bLiveUpdateMode = false;
-
-	// Enables the reuse of all possible textures when the instance is updated without any changes in geometry or state (the first update after creation doesn't reuse any)
-	// It will only work if the textures aren't compressed, so set the instance to a Mutable state with texture compression disabled
-	// WARNING! If texture reuse is enabled, do NOT keep external references to the textures of the instance. The instance owns the textures.
-	UPROPERTY(EditAnywhere, Category = CustomizableObject)
-	bool bReuseInstanceTextures = false;
 
 	UPROPERTY(EditAnywhere, Category = CustomizableObject)
 	bool bBuildOnlyFirstLOD = false;
@@ -129,9 +123,6 @@ public:
 
 	UPROPERTY()
 	int32 NumLODs_DEPRECATED = 1;
-
-	UPROPERTY()
-	ECustomizableObjectAutomaticLODStrategy AutoLODStrategy_DEPRECATED = ECustomizableObjectAutomaticLODStrategy::AutomaticFromMesh;
 
 	UPROPERTY()
 	int32 NumMeshComponents_DEPRECATED = 1;

@@ -80,7 +80,7 @@ namespace AudioModulation
 			}
 			else
 			{
-				UE_LOG(LogMetaSound, Warning, TEXT("Cannot create mix modulators node when no audio device ID supplied. Expected metasound environment variable '%s'"), *Metasound::Frontend::SourceInterface::Environment::DeviceID.ToString());
+				UE_LOGF(LogMetaSound, Warning, "Cannot create mix modulators node when no audio device ID supplied. Expected metasound environment variable '%ls'", *Metasound::Frontend::SourceInterface::Environment::DeviceID.ToString());
 				return nullptr;
 			}
 		}
@@ -184,7 +184,7 @@ namespace AudioModulation
 			}
 			else
 			{
-				UE_LOG(LogMetaSound, Warning, TEXT("Missing audio device ID environment variable (%s) required to properly configure node (Modulation.MixModulators)"), *Metasound::Frontend::SourceInterface::Environment::DeviceID.ToString());
+				UE_LOGF(LogMetaSound, Warning, "Missing audio device ID environment variable (%ls) required to properly configure node (Modulation.MixModulators)", *Metasound::Frontend::SourceInterface::Environment::DeviceID.ToString());
 			}
 			Execute();
 		}

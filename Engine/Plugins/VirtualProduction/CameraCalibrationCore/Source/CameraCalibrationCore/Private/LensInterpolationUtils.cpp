@@ -168,6 +168,47 @@ namespace LensInterpolationUtils
 		return UE::Curves::BezierInterp(P0, P1, P2, P3, Alpha);
 	}
 
+	float FTangentBezierCurve::EvalTangent(float InX)
+	{
+		if (FMath::IsNearlyEqual(X0, X1))
+		{
+			return Tangent0;
+		}
+
+		if (FMath::IsNearlyEqual(Y0, Y1))
+		{
+			return 0.0f;
+		}
+
+		const float DeltaX = X1 - X0;
+		const float DeltaY = Y1 - Y0;
+		const float Alpha = (InX - X0) / DeltaX;
+
+		const float T0 = Tangent0 * DeltaY;
+		const float T2 = (3.0f - (Tangent1 + Tangent0)) * DeltaY;
+		const float T3 = Tangent1 * DeltaY;
+		
+		return FMath::Lerp(FMath::Lerp(T0, T2, Alpha), FMath::Lerp(T2, T3, Alpha), Alpha) / DeltaY;
+	}
+	
+	TArray<float> FTangentBezierCurve::MultiEval(float InX, const TArray<float>& InY0s, const TArray<float>& InY1s)
+	{
+		check(InY0s.Num() == InY1s.Num());
+		
+		TArray<float> Results;
+		Results.AddZeroed(InY0s.Num());
+
+		for (int32 Index = 0; Index < InY0s.Num(); ++Index)
+		{
+			Y0 = InY0s[Index];
+			Y1 = InY1s[Index];
+
+			Results[Index] = Eval(InX);
+		}
+
+		return Results;
+	}
+
 	float FCoonsPatch::Blend(const FVector2D& InPoint)
 	{
 		float Alpha = 0.0;
@@ -197,39 +238,184 @@ namespace LensInterpolationUtils
 		return Lx + Ly - 0.5 * B;
 	}
 
-	FTangentBezierCoonsPatch::FTangentBezierCoonsPatch(float X0, float X1, float Y0, float Y1, float XTangents[4], float YTangents[4])
-		: Corners {
-			FPatchCorner(X0, Y0, XTangents[0], YTangents[0], 0.0),
-			FPatchCorner(X1, Y0, XTangents[1], YTangents[1], 0.0),
-			FPatchCorner(X1, Y1, XTangents[2], YTangents[2], 0.0),
-			FPatchCorner(X0, Y1, XTangents[3], YTangents[3], 0.0)}
-	{ }
-
 	float FTangentBezierCoonsPatch::Blend(const FVector2D& InPoint)
 	{
-		
-		float Alpha = 0.0;
-		if (!FMath::IsNearlyEqual(Corners[0].X, Corners[1].X))
+		float Alpha = 0.0f;
+		if (!FMath::IsNearlyEqual(YCurves[0].Coordinate, YCurves[1].Coordinate))
 		{
-			Alpha = (InPoint.X - Corners[0].X) / (Corners[1].X - Corners[0].X);
-		}
-		
-		float Beta = 0.0;
-		if (!FMath::IsNearlyEqual(Corners[0].Y, Corners[3].Y))
-		{
-			Beta = (InPoint.Y - Corners[0].Y) / (Corners[3].Y - Corners[0].Y);
+			Alpha = (InPoint.X - YCurves[0].Coordinate) / (YCurves[1].Coordinate - YCurves[0].Coordinate);
 		}
 
-		FTangentBezierCurve X0Curve = FTangentBezierCurve(Corners[0].X, Corners[1].X, Corners[0].Value, Corners[1].Value, Corners[0].TangentX, Corners[1].TangentX);
-		FTangentBezierCurve X1Curve = FTangentBezierCurve(Corners[3].X, Corners[2].X, Corners[3].Value, Corners[2].Value, Corners[3].TangentX, Corners[2].TangentX);
-		FTangentBezierCurve Y0Curve = FTangentBezierCurve(Corners[0].Y, Corners[3].Y, Corners[0].Value, Corners[3].Value, Corners[0].TangentY, Corners[3].TangentY);
-		FTangentBezierCurve Y1Curve = FTangentBezierCurve(Corners[1].Y, Corners[2].Y, Corners[1].Value, Corners[2].Value, Corners[1].TangentY, Corners[2].TangentY);
-	
-		const float Lx = FMath::Lerp(X0Curve.Eval(InPoint.X), X1Curve.Eval(InPoint.X), Beta);
-		const float Ly = FMath::Lerp(Y0Curve.Eval(InPoint.Y), Y1Curve.Eval(InPoint.Y), Alpha);
-		const float B = FMath::BiLerp(Corners[0].Value, Corners[1].Value, Corners[3].Value, Corners[2].Value, Alpha, Beta);
-		
+		float Beta = 0.0f;
+		if (!FMath::IsNearlyEqual(XCurves[0].Coordinate, XCurves[1].Coordinate))
+		{
+			Beta = (InPoint.Y - XCurves[0].Coordinate) / (XCurves[1].Coordinate - XCurves[0].Coordinate);
+		}
+
+		const float Lx = FMath::Lerp(XCurves[0].TangentCurve.Eval(InPoint.X), XCurves[0].TangentCurve.Eval(InPoint.X), Beta);
+		const float Ly = FMath::Lerp(YCurves[0].TangentCurve.Eval(InPoint.Y), YCurves[0].TangentCurve.Eval(InPoint.Y), Alpha);
+
+		float PatchCorners[4];
+		for (int32 Index = 0; Index < 4; ++Index)
+		{
+			const int32 XIndex = Index / 2;
+			const int32 YIndex = FMath::WrapExclusive(Index + 1, 0, 4) / 2;
+
+			PatchCorners[Index] = 0.5f * (XCurves[XIndex].TangentCurve.Eval(YCurves[YIndex].Coordinate) + YCurves[YIndex].TangentCurve.Eval(XCurves[XIndex].Coordinate));
+		}
+
+		const float B = FMath::BiLerp(PatchCorners[0], PatchCorners[1], PatchCorners[3], PatchCorners[2], Alpha, Beta);
 		return Lx + Ly - B;
+	}
+
+	FTangentBezierCurve GetTangentCurve(const FRichCurve& Curve, float Time, float MinTime, float MaxTime)
+	{
+		FTangentBezierCurve OutCurve(MinTime, MaxTime, 0.0, 0.0, 0.0, 0.0);
+		
+		const int32 NumKeys = Curve.GetNumKeys();
+		if (NumKeys == 0)
+		{
+			return OutCurve;
+		}
+
+		if (Time < Curve.Keys[0].Time)
+		{
+			OutCurve.X1 = Curve.Keys[0].Time;
+			return OutCurve;
+		}
+		if (Time >= Curve.Keys[NumKeys - 1].Time)
+		{
+			OutCurve.X0 = Curve.Keys[NumKeys - 1].Time;
+			return OutCurve;
+		}
+
+		// Similar to RichCurve.Eval(), perform a binary search on the curve's keys to find the bounding points around Time
+		int32 Start = 0;
+		int32 End = NumKeys - 1;
+
+		while (Start < End)
+		{
+			const int32 TestPos = Start + (End-Start) / 2;
+			if (Time >= Curve.Keys[TestPos].Time)
+			{
+				Start = TestPos + 1;
+			}
+			else
+			{
+				End = TestPos;
+			}
+		}
+
+		const FRichCurveKey& Prev = Curve.Keys[Start - 1];
+		const FRichCurveKey& Next = Curve.Keys[Start];
+
+		OutCurve.X0 = Prev.Time;
+		OutCurve.X1 = Next.Time;
+		
+		if (Prev.InterpMode == ERichCurveInterpMode::RCIM_Cubic)
+		{
+			OutCurve.Tangent0 = Prev.LeaveTangent;
+			OutCurve.Tangent1 = Next.ArriveTangent;
+		}
+		else
+		{
+			float Slope = (Next.Value - Prev.Value) / (Next.Time - Prev.Time);
+			OutCurve.Tangent0 = Slope;
+			OutCurve.Tangent1 = Slope;
+		}
+
+		return OutCurve;
+	}
+
+	template <>
+	TOptional<FDistortionInfo> GetDistortionInfo<FDistortionTable>(const FDistortionFocusPoint& FocusPoint, float Zoom)
+	{
+		FDistortionInfo DistortionInfo;
+		if (FocusPoint.GetPoint(Zoom, DistortionInfo))
+		{
+			return DistortionInfo;
+		}
+
+		return TOptional<FDistortionInfo>();
+	}
+
+	template <>
+	void GetDisplacementMaps<FSTMapTable>(const FSTMapFocusPoint& FocusPoint, float Zoom, UTextureRenderTarget2D*& OutUndistortedMap, UTextureRenderTarget2D*& OutDistortedMap)
+	{
+		if (const FSTMapZoomPoint* ZoomPoint = FocusPoint.GetZoomPoint(Zoom))
+		{
+			OutUndistortedMap = ZoomPoint->DerivedDistortionData.UndistortionDisplacementMap;
+			OutDistortedMap = ZoomPoint->DerivedDistortionData.DistortionDisplacementMap;
+		}
+	}
+
+	template<>
+	void FDistortionMapBlendParams<FDistortionTable>::InitializeResults(float InFocus, float InZoom, FDistortionMapBlendResults& OutResults) const
+	{
+		if (bGenerateBlendingParams)
+		{
+			OutResults.bValid = true;
+
+			OutResults.BlendingParams = FDisplacementMapBlendingParams();
+			OutResults.BlendingParams->EvalFocus = InFocus;
+			OutResults.BlendingParams->EvalZoom = InZoom;
+		}
+
+		if (bGenerateBlendedDistortionParams)
+		{
+			OutResults.bValid = true;
+			
+			OutResults.BlendedDistortionParams = FDistortionInfo();
+			OutResults.BlendedDistortionParams->Parameters = DefaultDistortionParams;
+		}
+
+		if (bGenerateDistortionMaps)
+		{
+			if (ProcessDisplacementMaps.IsBound() && UndistortedMaps.Num() == 4 && DistortedMaps.Num() == 4)
+			{
+				OutResults.bValid = true;
+				
+				OutResults.UndistortedMaps = UndistortedMaps;
+				OutResults.DistortedMaps = DistortedMaps;
+			}
+		}
+
+		if (bGenerateBlendedOverscan && GetOverscan.IsBound())
+		{
+			OutResults.bValid = true;
+			
+			OutResults.BlendedOverscan = 1.0f;
+		}
+	}
+
+	template<>
+	void FDistortionMapBlendParams<FSTMapTable>::InitializeResults(float InFocus, float InZoom, FDistortionMapBlendResults& OutResults) const
+	{
+		if (bGenerateBlendingParams)
+		{
+			OutResults.bValid = true;
+			
+			OutResults.BlendingParams = FDisplacementMapBlendingParams();
+			OutResults.BlendingParams->EvalFocus = InFocus;
+			OutResults.BlendingParams->EvalZoom = InZoom;
+		}
+
+		if (bGenerateDistortionMaps)
+		{
+			OutResults.bValid = true;
+			
+			OutResults.UndistortedMaps = TArray<UTextureRenderTarget2D*>();
+			OutResults.DistortedMaps = TArray<UTextureRenderTarget2D*>();
+			OutResults.UndistortedMaps->AddZeroed(4);
+			OutResults.DistortedMaps->AddZeroed(4);
+		}
+
+		if (bGenerateBlendedOverscan && GetOverscan.IsBound())
+		{
+			OutResults.bValid = true;
+			
+			OutResults.BlendedOverscan = 1.0f;
+		}
 	}
 }
 

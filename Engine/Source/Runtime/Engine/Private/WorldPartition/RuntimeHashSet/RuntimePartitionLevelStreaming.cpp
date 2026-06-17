@@ -22,8 +22,6 @@ bool URuntimePartitionLevelStreaming::GenerateStreaming(const FGenerateStreaming
 	TMap<FName, TArray<const IStreamingGenerationContext::FActorSetInstance*>> CellsActorSetInstances;
 	for (const IStreamingGenerationContext::FActorSetInstance* ActorSetInstance : *InParams.ActorSetInstances)
 	{
-		TArray<FName> ActorSetGridNameList;
-
 		FName LevelName = NAME_Default;
 		if (!ActorSetInstance->RuntimeGrid.IsNone())
 		{
@@ -37,7 +35,6 @@ bool URuntimePartitionLevelStreaming::GenerateStreaming(const FGenerateStreaming
 				}
 			}
 		}
-		ActorSetGridNameList.Add(LevelName);
 
 		FName CellName;
 		if (ActorSetInstance->bIsSpatiallyLoaded)

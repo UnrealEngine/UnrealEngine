@@ -81,6 +81,7 @@ struct FStaticToSkeletalMeshConverter
 	 *  @param bInRecomputeTangents Recompute tangents when the mesh is generated from the mesh description.
 	 *  @param bCacheOptimize Enable the cache optimization of the index buffer.
 	 */
+	UE_DEPRECATED(5.8, "Please use the new overloads of InitializeSkeletalMeshFromMeshDescriptions that takes FInitializationParams.")
 	static SKELETALMESHUTILITIESCOMMON_API bool InitializeSkeletalMeshFromMeshDescriptions(
 		USkeletalMesh* InSkeletalMesh,
 		TArrayView<const FMeshDescription*> InMeshDescriptions,
@@ -89,6 +90,44 @@ struct FStaticToSkeletalMeshConverter
 		const bool bInRecomputeNormals = false,
 		const bool bInRecomputeTangents = true,
 		const bool bCacheOptimize = true
+		);
+	
+	/* Structure that defines parameters passed into the initialize skeletal mesh from mesh descriptions function. */
+	struct FInitializationParams
+	{
+		FInitializationParams() {}
+
+		/** The materials to apply to the skeletal mesh. The conversion will attempt a best effort to
+	     * ensure that the PolygonGroup::ImportedMaterialSlotName attribute will map to existing import names.
+		 */
+		TConstArrayView<FSkeletalMaterial> Materials;
+		
+		/** Recompute normals when the mesh is generated from the mesh description. */
+		bool bRecomputeNormals = false;
+		
+		/** Recompute tangents when the mesh is generated from the mesh description. */
+		bool bRecomputeTangents = true;
+		
+		/** Enable the cache optimization of the index buffer. */
+		bool bCacheOptimize = true;
+		
+		/** Vertex attribute names, as defined in the mesh description, that need to be enabled for render. */
+		TConstArrayView<FName> VertexAttributesForRender;
+	};
+	
+	/** Create a skeletal mesh from a list of mesh description objects and a reference skeleton. If any mesh description
+	 *  either doesn't contain a skin weight, or any of the skin weights reference a bone that doesn't exist on the
+	 *  reference skeleton, this operation fails.
+	 *  @param InSkeletalMesh The skeletal mesh to initialize. It has to be freshly created and be completely empty.
+	 *  @param InMeshDescriptions The mesh description objects to create each subsequent LOD, starting from LOD0. 
+	 *  @param InReferenceSkeleton The reference skeleton to use.
+	 *  @param InParams The initialization parameters used.
+	 */
+	static SKELETALMESHUTILITIESCOMMON_API bool InitializeSkeletalMeshFromMeshDescriptions(
+		USkeletalMesh* InSkeletalMesh,
+		TArrayView<const FMeshDescription*> InMeshDescriptions,
+		const FReferenceSkeleton& InReferenceSkeleton,
+		const FInitializationParams& InParams = {}
 		);
 };
 

@@ -13,7 +13,7 @@ class FLoginFlowViewModel
 	: public TSharedFromThis<FLoginFlowViewModel>
 {
 public:
-	virtual ~FLoginFlowViewModel() {}
+	virtual ~FLoginFlowViewModel() = default;
 
 	/** @return the starting web page */
 	virtual FString GetLoginFlowUrl() = 0;

@@ -7,6 +7,7 @@ public class ShaderCompileWorker : ModuleRules
 {
 	public ShaderCompileWorker(ReadOnlyTargetRules Target) : base(Target)
 	{
+		bRequiresPlatformSDK = true;
 		bTreatAsEngineModule = true;
 
 		PrivateDependencyModuleNames.AddRange(
@@ -22,6 +23,9 @@ public class ShaderCompileWorker : ModuleRules
 				"ShaderCompilerCommon",
 				"Sockets",
 			});
+
+		// SCW has no console window, so tracked IO/activity visualization is unused overhead
+		PublicDefinitions.Add("UE_ENABLE_TRACKED_IO=0");
 
 		PrivateIncludePathModuleNames.AddRange(
 			new string[] {

@@ -131,7 +131,7 @@ void FMidiCursor::Process(int32 FirstTickToProcess, int32 LastTickToProcess, FRe
 			if (!Receiver.HandleMessage(TrackIndex, Track, Events[TrackNextEventIndexs[TrackIndex]], false))
 			{
 				const FMidiEvent& Event = Events[TrackNextEventIndexs[TrackIndex]];
-				UE_LOG(LogMIDI, Error, TEXT("Unknown MIDI message type %d on track %d at tick %d, file %s"), int(Event.GetMsg().MsgType()), TrackIndex, Event.GetTick(), *MidiFile->MidiFileName);
+				UE_LOGF(LogMIDI, Error, "Unknown MIDI message type %d on track %d at tick %d, file %ls", int(Event.GetMsg().MsgType()), TrackIndex, Event.GetTick(), *MidiFile->MidiFileName);
 			}
 			TrackNextEventIndexs[TrackIndex]++;
 			if (TrackNextEventIndexs[TrackIndex] == Events.Num())
@@ -203,7 +203,7 @@ void FMidiCursor::Preroll(int32 FirstTickToProcess, int32 LastTickToProcess, FRe
 				if (!Receiver.HandleMessage(TrackIndex, Track, Events[TrackNextEventIndexs[TrackIndex]], true))
 				{
 					const FMidiEvent& Event = Events[TrackNextEventIndexs[TrackIndex]];
-					UE_LOG(LogMIDI, Error, TEXT("Unknown MIDI message type %d on track %d at tick %d, file %s"), int(Event.GetMsg().MsgType()), TrackIndex, Event.GetTick(), *MidiFile->MidiFileName);
+					UE_LOGF(LogMIDI, Error, "Unknown MIDI message type %d on track %d at tick %d, file %ls", int(Event.GetMsg().MsgType()), TrackIndex, Event.GetTick(), *MidiFile->MidiFileName);
 				}
 			}
 			TrackNextEventIndexs[TrackIndex]++;

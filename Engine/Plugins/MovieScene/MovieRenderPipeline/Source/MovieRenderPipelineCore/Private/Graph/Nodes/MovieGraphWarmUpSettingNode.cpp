@@ -1,18 +1,34 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Graph/Nodes/MovieGraphWarmUpSettingNode.h"
+
+#include "MoviePipelineTelemetry.h"
 #include "Styling/AppStyle.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieGraphWarmUpSettingNode)
 
 UMovieGraphWarmUpSettingNode::UMovieGraphWarmUpSettingNode()
 	: NumWarmUpFrames(0)
+	, LayerWarmUpFrames(0)
 	, bEmulateMotionBlur(false)
 {}
 
 EMovieGraphBranchRestriction UMovieGraphWarmUpSettingNode::GetBranchRestriction() const 
 { 
 	return EMovieGraphBranchRestriction::Globals; 
+}
+
+void UMovieGraphWarmUpSettingNode::UpdateTelemetry(FMoviePipelineShotRenderTelemetry* InTelemetry) const
+{
+	if (bOverride_NumWarmUpFrames)
+	{
+		InTelemetry->WarmUpFrames = FMath::Max(InTelemetry->WarmUpFrames, FMath::Max(NumWarmUpFrames, 0));
+	}
+
+	if (bOverride_LayerWarmUpFrames)
+	{
+		InTelemetry->LayerWarmUpFrames = FMath::Max(InTelemetry->LayerWarmUpFrames, FMath::Max(LayerWarmUpFrames, 0));
+	}
 }
 
 #if WITH_EDITOR
@@ -35,7 +51,7 @@ FLinearColor UMovieGraphWarmUpSettingNode::GetNodeTitleColor() const
 
 FSlateIcon UMovieGraphWarmUpSettingNode::GetIconAndTint(FLinearColor& OutColor) const 
 {
-	static const FSlateIcon SettingsIcon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Settings");
+	static const FSlateIcon SettingsIcon = FSlateIcon(FName("MovieRenderPipelineStyle"), "MovieRenderPipeline.Graph.Icon.WarmUpSettings");
 
 	OutColor = FLinearColor::White;
 	return SettingsIcon;

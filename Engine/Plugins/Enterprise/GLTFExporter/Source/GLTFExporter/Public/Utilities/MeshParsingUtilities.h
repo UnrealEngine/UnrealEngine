@@ -41,7 +41,6 @@ namespace UE::MeshParser
 		TArray<FPrimitiveTargetDescription>		Targets; //MorphTargets
 
 		bool IsEmpty();
-		void EmptyContainers();
 
 		//Except for Joint related containers
 		void PrepareContainers(const int32& IndexCount, const int32& AttributesCount, const int32& UVCount, bool bHasVertexColors, const int32& TargetCount);
@@ -129,11 +128,20 @@ namespace UE::MeshParser
 
 		TConstArrayView<FVertexID> VertexInstanceIdToVertexId;
 		TPolygonGroupAttributesConstRef<FName> PolygonGroupMaterialSlotNames;
-
 	public:
 		//MeshDetails like UVCount/NumberOfPrimitives/bHasVertexColor for ease of access:
 		FMeshDetails MeshDetails;
 	};
+
+	namespace Private
+	{
+		/**
+		* Queries number of valid polygons (polygons that have at least 1 triangle).
+		* It queries it from Source Model (MeshDescription), and not the RenderData.
+		*/
+		template <class T>
+		int32 GetNumberOfValidPolygons(const T* Mesh/*either UStaticMesh or USkeletalMesh*/, const int32 LODIndex);
+	}
 }
 
 #endif

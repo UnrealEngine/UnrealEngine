@@ -2,17 +2,18 @@
 
 #pragma once
 
-#include "AnimPreviewInstance.h"
 #include "Animation/DebugSkelMeshComponent.h"
+#include "AnimPreviewInstance.h"
 #include "Editor.h"
+#include "Fonts/FontMeasure.h"
+#include "Framework/Application/SlateApplication.h"
 #include "IAnimationEditor.h"
+#include "IMultiAnimAssetEditor.h"
 #include "IPersonaToolkit.h"
 #include "PoseSearchDatabaseEditor.h"
 #include "PoseSearchDatabaseViewModel.h"
 #include "PoseSearchDebuggerDatabaseRowData.h"
 #include "PoseSearchDebuggerViewModel.h"
-#include "Fonts/FontMeasure.h"
-#include "Framework/Application/SlateApplication.h"
 #include "Preferences/PersonaOptions.h"
 #include "Styling/AppStyle.h"
 #include "Subsystems/AssetEditorSubsystem.h"
@@ -115,22 +116,31 @@ struct FPoseIdx : ITextColumn
 
 	virtual FText GetLabel() const override
 	{
-		return LOCTEXT("ColumnLabelPoseIndex", "Pose Id");
+		static const FText Label = LOCTEXT("ColumnLabelPoseIndex", "Pose Id");
+		return Label;
 	}
 
 	virtual FText GetLabelTooltip() const override
 	{
-		return LOCTEXT("ColumnLabelTooltipPoseIndex", "Index of the Pose in the Database");
+		static const FText LabelTooltip = LOCTEXT("ColumnLabelTooltipPoseIndex", "Index of the Pose in the Database");
+		return LabelTooltip;
 	}
 
 	virtual FSortPredicate GetSortPredicate() const override
 	{
-		return [](const FRowDataRef& Row0, const FRowDataRef& Row1) -> bool { return Row0->PoseIdx < Row1->PoseIdx; };
+		return [](const FRowDataRef& Row0, const FRowDataRef& Row1) -> bool
+			{
+				return Row0->PoseIdx < Row1->PoseIdx;
+			};
 	}
 
 	virtual FText GetRowText(const FRowDataRef& Row) const override
 	{
-		return FText::AsNumber(Row->PoseIdx, &FNumberFormattingOptions::DefaultNoGrouping());
+		if (Row->IsValid())
+		{
+			return FText::AsNumber(Row->PoseIdx, &FNumberFormattingOptions::DefaultNoGrouping());
+		}
+		return FText::FromString(TEXT("-"));
 	}
 };
 
@@ -140,22 +150,31 @@ struct FAssetIdx : ITextColumn
 
 	virtual FText GetLabel() const override
 	{
-		return LOCTEXT("ColumnLabelAssetIndex", "Asset Id");
+		static const FText Label = LOCTEXT("ColumnLabelAssetIndex", "Asset Id");
+		return Label;
 	}
 
 	virtual FText GetLabelTooltip() const override
 	{
-		return LOCTEXT("ColumnLabelTooltipAssetIndex", "Index of the Asset in the Database");
+		static const FText LabelTooltip = LOCTEXT("ColumnLabelTooltipAssetIndex", "Index of the Asset in the Database");
+		return LabelTooltip;
 	}
 
 	virtual FSortPredicate GetSortPredicate() const override
 	{
-		return [](const FRowDataRef& Row0, const FRowDataRef& Row1) -> bool { return Row0->DbAssetIdx < Row1->DbAssetIdx; };
+		return [](const FRowDataRef& Row0, const FRowDataRef& Row1) -> bool
+			{
+				return Row0->DbAssetIdx < Row1->DbAssetIdx;
+			};
 	}
 
 	virtual FText GetRowText(const FRowDataRef& Row) const override
 	{
-		return FText::AsNumber(Row->DbAssetIdx, &FNumberFormattingOptions::DefaultNoGrouping());
+		if (Row->IsValid())
+		{
+			return FText::AsNumber(Row->DbAssetIdx, &FNumberFormattingOptions::DefaultNoGrouping());
+		}
+		return FText::FromString(TEXT("-"));
 	}
 };
 
@@ -172,55 +191,69 @@ struct FDatabaseName : IColumn
 
 	virtual FText GetLabel() const override
 	{
-		return LOCTEXT("ColumnLabelDatabaseName", "Database");
+		static const FText Label = LOCTEXT("ColumnLabelDatabaseName", "Database");
+		return Label;
 	}
 
 	virtual FText GetLabelTooltip() const override
 	{
-		return LOCTEXT("ColumnLabelTooltipDatabaseName", "Database Name");
+		static const FText LabelTooltip = LOCTEXT("ColumnLabelTooltipDatabaseName", "Database Name");
+		return LabelTooltip;
 	}
 
 	virtual FSortPredicate GetSortPredicate() const override
 	{
-		return [](const FRowDataRef& Row0, const FRowDataRef& Row1) -> bool { return GetNameSafe(Row0->SharedData->SourceDatabase.Get()) < GetNameSafe(Row1->SharedData->SourceDatabase.Get()); };
+		return [](const FRowDataRef& Row0, const FRowDataRef& Row1) -> bool
+			{
+				return GetNameSafe(Row0->SharedData->SourceDatabase.Get()) < GetNameSafe(Row1->SharedData->SourceDatabase.Get());
+			};
 	}
 
 	virtual TSharedRef<SWidget> GenerateWidget(const FRowDataRef& RowData) const override
 	{
-		return SNew(SHyperlink)
-		.Text_Lambda([RowData]() -> FText
+		if (RowData->IsValid())
 		{
-			return FText::FromString(GetNameSafe(RowData->SharedData->SourceDatabase.Get()));
-		})
-		.TextStyle(&FCoreStyle::Get().GetWidgetStyle<FTextBlockStyle>("SmallText"))
-		.ToolTipText_Lambda([RowData]() -> FText
-		{
-			return FText::Format(
-				LOCTEXT("DatabaseHyperlinkTooltipFormat", "Open database '{0}'"),
-				FText::FromString(GetPathNameSafe(RowData->SharedData->SourceDatabase.Get())));
-		})
-		.OnNavigate_Lambda([this, RowData]()
-		{
-			// Open editor
-			if (UPoseSearchDatabase* Database = RowData->SharedData->SourceDatabase.Get())
-			{
-				if (UAssetEditorSubsystem* AssetEditorSS = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>())
-				{
-					AssetEditorSS->OpenEditorForAsset(Database);
-								
-					if (IAssetEditorInstance* Editor = AssetEditorSS->FindEditorForAsset(Database, true))
+			return SNew(SHyperlink)
+				.Text_Lambda([RowData]() -> FText
 					{
-						if (Editor->GetEditorName() == FName("PoseSearchDatabaseEditor"))
+						return FText::FromString(GetNameSafe(RowData->SharedData->SourceDatabase.Get()));
+					})
+				.TextStyle(&FCoreStyle::Get().GetWidgetStyle<FTextBlockStyle>("SmallText"))
+				.ToolTipText_Lambda([RowData]() -> FText
+					{
+						return FText::Format(
+							LOCTEXT("DatabaseHyperlinkTooltipFormat", "Open database '{0}'"),
+							FText::FromString(GetPathNameSafe(RowData->SharedData->SourceDatabase.Get())));
+					})
+				.OnNavigate_Lambda([this, RowData]()
+					{
+						// Open editor
+						if (UPoseSearchDatabase* Database = RowData->SharedData->SourceDatabase.Get())
 						{
-							FDatabaseEditor* DatabaseEditor = static_cast<FDatabaseEditor*>(Editor);
-									
-							// Open asset paused and at specific time as seen on the pose search debugger.
-							DatabaseEditor->SetSelectedPoseIdx(RowData->PoseIdx, DebuggerViewModel->GetDrawQuery(), RowData->SharedData->QueryVector);
+							if (UAssetEditorSubsystem* AssetEditorSS = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>())
+							{
+								AssetEditorSS->OpenEditorForAsset(Database);
+
+								if (IAssetEditorInstance* Editor = AssetEditorSS->FindEditorForAsset(Database, true))
+								{
+									if (Editor->GetEditorName() == FName("PoseSearchDatabaseEditor"))
+									{
+										FDatabaseEditor* DatabaseEditor = static_cast<FDatabaseEditor*>(Editor);
+
+										// Open asset paused and at specific time as seen on the pose search debugger.
+										DatabaseEditor->SetSelectedPoseIdx(RowData->PoseIdx, DebuggerViewModel->GetDrawQuery(), RowData->SharedData->QueryVector);
+									}
+								}
+							}
 						}
-					}
-				}
-			}
-		});
+					});
+		}
+
+		return SNew(STextBlock)
+            .Font(FAppStyle::Get().GetFontStyle("DetailsView.CategoryTextStyle"))
+			.Text(FText::FromString(TEXT("-")))
+            .Justification(ETextJustify::Center)
+			.ColorAndOpacity(FSlateColor(FLinearColor::White));
 	}
 
 	virtual float ComputeColumnWidth(TConstArrayView<FRowDataRef> Rows) const override
@@ -245,71 +278,92 @@ struct FAssetName : IColumn
 
 	virtual FText GetLabel() const override
 	{
-		return LOCTEXT("ColumnLabelAssetName", "Asset");
+		static const FText Label = LOCTEXT("ColumnLabelAssetName", "Asset");
+		return Label;
 	}
 	
 	virtual FText GetLabelTooltip() const override
 	{
-		return LOCTEXT("ColumnLabelTooltipAssetName", "Animation Asset Name");
+		static const FText LabelTooltip = LOCTEXT("ColumnLabelTooltipAssetName", "Animation Asset Name");
+		return LabelTooltip;
 	}
 
 	virtual FSortPredicate GetSortPredicate() const override
 	{
-		return [](const FRowDataRef& Row0, const FRowDataRef& Row1) -> bool { return Row0->AssetName < Row1->AssetName; };
+		return [](const FRowDataRef& Row0, const FRowDataRef& Row1) -> bool
+			{
+				return Row0->AssetName < Row1->AssetName;
+			};
 	}
 
 	virtual TSharedRef<SWidget> GenerateWidget(const FRowDataRef& RowData) const override
 	{
-		return SNew(SHyperlink)
-			.Text_Lambda([RowData]() -> FText { return FText::FromString(RowData->AssetName); })
-			.TextStyle(&FCoreStyle::Get().GetWidgetStyle<FTextBlockStyle>("SmallText"))
-			.ToolTipText_Lambda([RowData]() -> FText 
-				{ 
-					return FText::Format(
-						LOCTEXT("AssetHyperlinkTooltipFormat", "Open asset '{0}'"), 
-						FText::FromString(RowData->AssetPath)); 
-				})
-			.OnNavigate_Lambda([RowData]()
-				{
-					UObject* Asset = nullptr;
-
-					// Load asset
-					if (UPackage* Package = LoadPackage(NULL, *RowData->AssetPath, LOAD_NoRedirects))
+		if (RowData->IsValid())
+		{
+			return SNew(SHyperlink)
+				.Text_Lambda([RowData]() -> FText { return FText::FromString(RowData->AssetName); })
+				.TextStyle(&FCoreStyle::Get().GetWidgetStyle<FTextBlockStyle>("SmallText"))
+				.ToolTipText_Lambda([RowData]() -> FText
 					{
-						Package->FullyLoad();
-
-						const FString AssetName = FPaths::GetBaseFilename(RowData->AssetPath);
-						Asset = FindObject<UObject>(Package, *AssetName);
-					}
-					else
+						return FText::Format(
+							LOCTEXT("AssetHyperlinkTooltipFormat", "Open asset '{0}'"),
+							FText::FromString(RowData->AssetPath));
+					})
+				.OnNavigate_Lambda([RowData]()
 					{
-						// Fallback for unsaved assets
-						Asset = FindObject<UObject>(nullptr, *RowData->AssetPath);
-					}
+						UObject* Asset = nullptr;
 
-					// Open editor
-					if (Asset != nullptr)
-					{
-						if (UAssetEditorSubsystem* AssetEditorSS = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>())
+						// Load asset
+						if (UPackage* Package = LoadPackage(NULL, *RowData->AssetPath, LOAD_NoRedirects))
 						{
-							AssetEditorSS->OpenEditorForAsset(Asset);
-							
-							if (IAssetEditorInstance* Editor = AssetEditorSS->FindEditorForAsset(Asset, true))
-							{
-								if (Editor->GetEditorName() == "AnimationEditor")
-								{
-									const IAnimationEditor* AnimationEditor = static_cast<IAnimationEditor*>(Editor);
-									const UDebugSkelMeshComponent* PreviewComponent = AnimationEditor->GetPersonaToolkit()->GetPreviewMeshComponent();
+							Package->FullyLoad();
 
-									// Open asset paused and at specific time as seen on the pose search debugger.
-									PreviewComponent->PreviewInstance->SetPosition(RowData->AssetTime);
-									PreviewComponent->PreviewInstance->SetPlaying(false);
-									PreviewComponent->PreviewInstance->SetBlendSpacePosition(RowData->BlendParameters);
+							const FString AssetName = FPaths::GetBaseFilename(RowData->AssetPath);
+							Asset = FindObject<UObject>(Package, *AssetName);
+						}
+						else
+						{
+							// Fallback for unsaved assets
+							Asset = FindObject<UObject>(nullptr, *RowData->AssetPath);
+						}
+
+						// Open editor
+						if (Asset != nullptr)
+						{
+							if (UAssetEditorSubsystem* AssetEditorSS = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>())
+							{
+								AssetEditorSS->OpenEditorForAsset(Asset);
+
+								if (IAssetEditorInstance* Editor = AssetEditorSS->FindEditorForAsset(Asset, true))
+								{
+									if (Editor->GetEditorName() == "AnimationEditor")
+									{
+										const IAnimationEditor* AnimationEditor = static_cast<IAnimationEditor*>(Editor);
+										const UDebugSkelMeshComponent* PreviewComponent = AnimationEditor->GetPersonaToolkit()->GetPreviewMeshComponent();
+
+										// Open asset paused and at specific time as seen on the pose search debugger.
+										PreviewComponent->PreviewInstance->SetPosition(RowData->AssetTime);
+										PreviewComponent->PreviewInstance->SetPlaying(false);
+										PreviewComponent->PreviewInstance->SetBlendSpacePosition(RowData->BlendParameters);
+									}
+									else if (Editor->GetEditorName() == "PoseSearchInteractionAssetEditor")
+									{
+										IMultiAnimAssetEditor* MultiAnimAssetEditor = static_cast<IMultiAnimAssetEditor*>(Editor);
+
+										// Open asset paused and at specific time as seen on the pose search debugger.
+										MultiAnimAssetEditor->SetPreviewProperties(RowData->AssetTime, RowData->BlendParameters, false);
+									}
 								}
 							}
 						}
-					}
-				});
+					});
+		}
+
+		return SNew(STextBlock)
+            .Font(FAppStyle::Get().GetFontStyle("DetailsView.CategoryTextStyle"))
+			.Text(LOCTEXT("ColumnAssetNameInvalidPose", "Invalid Pose"))
+            .Justification(ETextJustify::Center)
+			.ColorAndOpacity(FSlateColor(FLinearColor::White));
 	}
 
 	virtual float ComputeColumnWidth(TConstArrayView<FRowDataRef> Rows) const override
@@ -334,22 +388,31 @@ struct FFrame : ITextColumn
 
 	virtual FText GetLabel() const override
 	{
-		return LOCTEXT("ColumnLabelFrame", "Frame");
+		static const FText Label = LOCTEXT("ColumnLabelFrame", "Frame");
+		return Label;
 	}
 	
 	virtual FText GetLabelTooltip() const override
 	{
-		return LOCTEXT("ColumnLabelTooltipFrame", "Frame number from the start of the Animation Asset");
+		static const FText LabelTooltip = LOCTEXT("ColumnLabelTooltipFrame", "Frame number from the start of the Animation Asset");
+		return LabelTooltip;
 	}
 
 	virtual FSortPredicate GetSortPredicate() const override
 	{
-		return [](const FRowDataRef& Row0, const FRowDataRef& Row1) -> bool { return Row0->AnimFrame < Row1->AnimFrame; };
+		return [](const FRowDataRef& Row0, const FRowDataRef& Row1) -> bool
+			{
+				return Row0->AnimFrame < Row1->AnimFrame;
+			};
 	}
 
 	virtual FText GetRowText(const FRowDataRef& Row) const override
 	{
-		return FText::AsNumber(Row->AnimFrame, &FNumberFormattingOptions::DefaultNoGrouping());
+		if (Row->IsValid())
+		{
+			return FText::AsNumber(Row->AnimFrame, &FNumberFormattingOptions::DefaultNoGrouping());
+		}
+		return FText::FromString(TEXT("-"));
 	}
 };
 
@@ -359,22 +422,31 @@ struct FTime : ITextColumn
 
 	virtual FText GetLabel() const override
 	{
-		return LOCTEXT("ColumnLabelTime", "Time");
+		static const FText Label = LOCTEXT("ColumnLabelTime", "Time");
+		return Label;
 	}
 
 	virtual FText GetLabelTooltip() const override
 	{
-		return LOCTEXT("ColumnLabelTooltipTime", "Time in seconds from the start of the Animation Asset");
+		static const FText LabelTooltip = LOCTEXT("ColumnLabelTooltipTime", "Time in seconds from the start of the Animation Asset");
+		return LabelTooltip;
 	}
 
 	virtual FSortPredicate GetSortPredicate() const override
 	{
-		return [](const FRowDataRef& Row0, const FRowDataRef& Row1) -> bool { return Row0->AssetTime < Row1->AssetTime; };
+		return [](const FRowDataRef& Row0, const FRowDataRef& Row1) -> bool
+			{
+				return Row0->AssetTime < Row1->AssetTime;
+			};
 	}
 
 	virtual FText GetRowText(const FRowDataRef& Row) const override
 	{
-		return FText::AsNumber(Row->AssetTime, &FNumberFormattingOptions().SetUseGrouping(false).SetMaximumFractionalDigits(2));
+		if (Row->IsValid())
+		{
+			return FText::AsNumber(Row->AssetTime, &FNumberFormattingOptions().SetUseGrouping(false).SetMaximumFractionalDigits(2));
+		}
+		return FText::FromString(TEXT("-"));
 	}
 };
 
@@ -384,22 +456,31 @@ struct FPercentage : ITextColumn
 
 	virtual FText GetLabel() const override
 	{
-		return LOCTEXT("ColumnLabelPercentage", "Percent");
+		static const FText Label = LOCTEXT("ColumnLabelPercentage", "Percent");
+		return Label;
 	}
 
 	virtual FText GetLabelTooltip() const override
 	{
-		return LOCTEXT("ColumnLabelTooltipPercentage", "Time in percentage from the start of the Animation Asset");
+		static const FText LabelTooltip = LOCTEXT("ColumnLabelTooltipPercentage", "Time in percentage from the start of the Animation Asset");
+		return LabelTooltip;
 	}
 
 	virtual FSortPredicate GetSortPredicate() const override
 	{
-		return [](const FRowDataRef& Row0, const FRowDataRef& Row1) -> bool { return Row0->AnimPercentage < Row1->AnimPercentage; };
+		return [](const FRowDataRef& Row0, const FRowDataRef& Row1) -> bool
+			{
+				return Row0->AnimPercentage < Row1->AnimPercentage;
+			};
 	}
 
 	virtual FText GetRowText(const FRowDataRef& Row) const override
 	{
-		return FText::AsPercent(Row->AnimPercentage, &FNumberFormattingOptions().SetMaximumFractionalDigits(2));
+		if (Row->IsValid())
+		{
+			return FText::AsPercent(Row->AnimPercentage, &FNumberFormattingOptions().SetMaximumFractionalDigits(2));
+		}
+		return FText::FromString(TEXT("-"));
 	}
 };
 
@@ -409,29 +490,31 @@ struct FCost : ITextColumn
 
 	virtual FText GetLabel() const override
 	{
-		return LOCTEXT("ColumnLabelCost", "Cost");
+		static const FText Label = LOCTEXT("ColumnLabelCost", "Cost");
+		return Label;
 	}
 	
 	virtual FText GetLabelTooltip() const override
 	{
-		return LOCTEXT("ColumnLabelTooltipCost", "Total Cost of the associated Pose");
+		static const FText LabelTooltip = LOCTEXT("ColumnLabelTooltipCost", "Total Cost of the associated Pose");
+		return LabelTooltip;
 	}
 
 	virtual FSortPredicate GetSortPredicate() const override
 	{
-		return [](const FRowDataRef& Row0, const FRowDataRef& Row1) -> bool { return Row0->PoseCost < Row1->PoseCost; };
+		return [](const FRowDataRef& Row0, const FRowDataRef& Row1) -> bool
+			{
+				return Row0->PoseCost < Row1->PoseCost;
+			};
 	}
 		
 	virtual FText GetRowText(const FRowDataRef& Row) const override
 	{
-		if (Row->PoseCost.IsValid())
+		if (Row->IsValid() && Row->PoseCost.IsValid())
 		{
 			return FText::AsNumber(Row->PoseCost);
 		}
-		else
-		{
-			return FText::FromString(TEXT("-"));
-		}
+		return FText::FromString(TEXT("-"));
     }
 
 	virtual FSlateColor GetColorAndOpacity(const FRowDataRef& Row) const override
@@ -446,22 +529,31 @@ struct FPCACost : ITextColumn
 
 	virtual FText GetLabel() const override
 	{
-		return LOCTEXT("ColumnLabelPCACost", "PCA Cost");
+		static const FText Label = LOCTEXT("ColumnLabelPCACost", "PCA Cost");
+		return Label;
 	}
 	
 	virtual FText GetLabelTooltip() const override
 	{
-		return LOCTEXT("ColumnLabelTooltipPCACost", "Total PCA Cost of the associated Pose");
+		static const FText LabelTooltip = LOCTEXT("ColumnLabelTooltipPCACost", "Total PCA Cost of the associated Pose");
+		return LabelTooltip;
 	}
 
 	virtual FSortPredicate GetSortPredicate() const override
 	{
-		return [](const FRowDataRef& Row0, const FRowDataRef& Row1) -> bool { return Row0->PosePCACost < Row1->PosePCACost; };
+		return [](const FRowDataRef& Row0, const FRowDataRef& Row1) -> bool
+			{
+				return Row0->PosePCACost < Row1->PosePCACost;
+			};
 	}
 		
 	virtual FText GetRowText(const FRowDataRef& Row) const override
 	{
-		return FText::AsNumber(Row->PosePCACost);
+		if (Row->IsValid())
+		{
+			return FText::AsNumber(Row->PosePCACost);
+		}
+		return FText::FromString(TEXT("-"));
     }
 
 	virtual FSlateColor GetColorAndOpacity(const FRowDataRef& Row) const override
@@ -475,6 +567,7 @@ struct FChannelBreakdownCostColumn : ITextColumn
 	FChannelBreakdownCostColumn(int32 SortIndex, int32 InBreakdownCostIndex, const FText& InLabel)
 		: ITextColumn(SortIndex)
 		, Label(InLabel)
+		, LabelTooltip(FText::Format(LOCTEXT("ColumnLabelTooltipChannelBreakdownCost", "Breakdown Cost for the Channel '{0}'"), InLabel))
 		, BreakdownCostIndex(InBreakdownCostIndex)
 	{
 	}
@@ -486,33 +579,49 @@ struct FChannelBreakdownCostColumn : ITextColumn
 
 	virtual FText GetLabelTooltip() const override
 	{
-		return FText::Format(LOCTEXT("ColumnLabelTooltipChannelBreakdownCost", "Breakdown Cost for the Channel '{0}'"), Label);
+		return LabelTooltip;
 	}
 
 	virtual FSortPredicate GetSortPredicate() const override
 	{
 		return [this](const FRowDataRef& Row0, const FRowDataRef& Row1) -> bool
-		{
-			return Row0->CostBreakdowns[BreakdownCostIndex] < Row1->CostBreakdowns[BreakdownCostIndex];
-		};
+			{
+				if (!Row0->IsValid())
+				{
+					return true;
+				}
+				if (!Row1->IsValid())
+				{
+					return false;
+				}
+				return Row0->CostBreakdowns[BreakdownCostIndex] < Row1->CostBreakdowns[BreakdownCostIndex];
+			};
 	}
 
 	virtual FText GetRowText(const FRowDataRef& Row) const override
 	{
-		const float LabelCost = Row->CostBreakdowns[BreakdownCostIndex];
-		if (LabelCost != UE_MAX_FLT)
+		if (Row->IsValid())
 		{
-			return FText::AsNumber(LabelCost);
+			const float LabelCost = Row->CostBreakdowns[BreakdownCostIndex];
+			if (LabelCost != UE_MAX_FLT)
+			{
+				return FText::AsNumber(LabelCost);
+			}
 		}
 		return FText::FromString(TEXT("-"));
 	}
 
 	virtual FSlateColor GetColorAndOpacity(const FRowDataRef& Row) const override
 	{
-		return Row->CostBreakdownsColors[BreakdownCostIndex];
+		if (Row->CostBreakdownsColors.IsValidIndex(BreakdownCostIndex))
+		{
+			return Row->CostBreakdownsColors[BreakdownCostIndex];
+		}
+		return FLinearColor::White;
 	}
 
 	FText Label;
+	FText LabelTooltip;
 	int32 BreakdownCostIndex = INDEX_NONE;
 };
 
@@ -522,22 +631,31 @@ struct FCostModifier : ITextColumn
 
 	virtual FText GetLabel() const override
 	{
-		return LOCTEXT("ColumnLabelCostModifier", "Bias");
+		static const FText Label = LOCTEXT("ColumnLabelCostModifier", "Bias");
+		return Label;
 	}
 
 	virtual FText GetLabelTooltip() const override
 	{
-		return LOCTEXT("ColumnLabelTooltipCostModifier", "Total Cost for all the Bias contributions");
+		static const FText LabelTooltip = LOCTEXT("ColumnLabelTooltipCostModifier", "Total Cost for all the Bias contributions");
+		return LabelTooltip;
 	}
 
 	virtual FSortPredicate GetSortPredicate() const override
 	{
-		return [](const FRowDataRef& Row0, const FRowDataRef& Row1) -> bool { return Row0->PoseCost.GetCostAddend() < Row1->PoseCost.GetCostAddend(); };
+		return [](const FRowDataRef& Row0, const FRowDataRef& Row1) -> bool
+			{
+				return Row0->PoseCost.GetCostAddend() < Row1->PoseCost.GetCostAddend();
+			};
 	}
 
 	virtual FText GetRowText(const FRowDataRef& Row) const override
 	{
-		return FText::AsNumber(Row->PoseCost.GetCostAddend());
+		if (Row->IsValid())
+		{
+			return FText::AsNumber(Row->PoseCost.GetCostAddend());
+		}
+		return FText::FromString(TEXT("-"));
 	}
 };
 
@@ -547,22 +665,31 @@ struct FContinuingPoseCost : ITextColumn
 
 	virtual FText GetLabel() const override
 	{
-		return LOCTEXT("ColumnLabelContinuingPoseCost", "ContinuingPoseCost");
+		static const FText Label = LOCTEXT("ColumnLabelContinuingPoseCost", "ContinuingPoseCost");
+		return Label;
 	}
 
 	virtual FText GetLabelTooltip() const override
 	{
-		return LOCTEXT("ColumnLabelTooltipContinuingPoseCost", "Continuing Pose Cost Bias contribution");
+		static const FText LabelTooltip = LOCTEXT("ColumnLabelTooltipContinuingPoseCost", "Continuing Pose Cost Bias contribution");
+		return LabelTooltip;
 	}
 
 	virtual FSortPredicate GetSortPredicate() const override
 	{
-		return [](const FRowDataRef& Row0, const FRowDataRef& Row1) -> bool { return Row0->PoseCost.GetContinuingPoseCostAddend() < Row1->PoseCost.GetContinuingPoseCostAddend(); };
+		return [](const FRowDataRef& Row0, const FRowDataRef& Row1) -> bool
+			{
+				return Row0->PoseCost.GetContinuingPoseCostAddend() < Row1->PoseCost.GetContinuingPoseCostAddend();
+			};
 	}
 
 	virtual FText GetRowText(const FRowDataRef& Row) const override
 	{
-		return FText::AsNumber(Row->PoseCost.GetContinuingPoseCostAddend());
+		if (Row->IsValid())
+		{
+			return FText::AsNumber(Row->PoseCost.GetContinuingPoseCostAddend());
+		}
+		return FText::FromString(TEXT("-"));
 	}
 };
 
@@ -572,22 +699,65 @@ struct FContinuingInteractionCost : ITextColumn
 
 	virtual FText GetLabel() const override
 	{
-		return LOCTEXT("ColumnLabelContinuingInteractionCost", "ContinuingInteractionCost");
+		static const FText Label = LOCTEXT("ColumnLabelContinuingInteractionCost", "ContinuingInteractionCost");
+		return Label;
 	}
 
 	virtual FText GetLabelTooltip() const override
 	{
-		return LOCTEXT("ColumnLabelTooltipContinuingInteractionCost", "Continuing Interaction Cost Bias contribution");
+		static const FText LabelTooltip = LOCTEXT("ColumnLabelTooltipContinuingInteractionCost", "Continuing Interaction Cost Bias contribution (interaction with the same anim contexts with the same assigned roles)");
+		return LabelTooltip;
 	}
 
 	virtual FSortPredicate GetSortPredicate() const override
 	{
-		return [](const FRowDataRef& Row0, const FRowDataRef& Row1) -> bool { return Row0->PoseCost.GetContinuingInteractionCostAddend() < Row1->PoseCost.GetContinuingInteractionCostAddend(); };
+		return [](const FRowDataRef& Row0, const FRowDataRef& Row1) -> bool
+			{
+				return Row0->PoseCost.GetContinuingInteractionCostAddend() < Row1->PoseCost.GetContinuingInteractionCostAddend();
+			};
 	}
 
 	virtual FText GetRowText(const FRowDataRef& Row) const override
 	{
-		return FText::AsNumber(Row->PoseCost.GetContinuingInteractionCostAddend());
+		if (Row->IsValid())
+		{
+			return FText::AsNumber(Row->PoseCost.GetContinuingInteractionCostAddend());
+		}
+		return FText::FromString(TEXT("-"));
+	}
+};
+
+struct FContinuingContextInteractionCost : ITextColumn
+{
+	using ITextColumn::ITextColumn;
+
+	virtual FText GetLabel() const override
+	{
+		static const FText Label = LOCTEXT("ColumnLabelContinuingContextInteractionCost", "ContinuingContextInteractionCost");
+		return Label;
+	}
+
+	virtual FText GetLabelTooltip() const override
+	{
+		static const FText LabelTooltip = LOCTEXT("ColumnLabelTooltipContinuingContextInteractionCost", "Continuing Context Interaction Cost Bias contribution (interaction with the same anim contexts, assigned roles may differ)");
+		return LabelTooltip;
+	}
+
+	virtual FSortPredicate GetSortPredicate() const override
+	{
+		return [](const FRowDataRef& Row0, const FRowDataRef& Row1) -> bool
+			{
+				return Row0->PoseCost.GetContinuingContextInteractionCostAddend() < Row1->PoseCost.GetContinuingContextInteractionCostAddend();
+			};
+	}
+
+	virtual FText GetRowText(const FRowDataRef& Row) const override
+	{
+		if (Row->IsValid())
+		{
+			return FText::AsNumber(Row->PoseCost.GetContinuingContextInteractionCostAddend());
+		}
+		return FText::FromString(TEXT("-"));
 	}
 };
 
@@ -597,22 +767,31 @@ struct FNotifyCost : ITextColumn
 
 	virtual FText GetLabel() const override
 	{
-		return LOCTEXT("ColumnLabelNotifyCost", "NotifyCost");
+		static const FText Label = LOCTEXT("ColumnLabelNotifyCost", "NotifyCost");
+		return Label;
 	}
 
 	virtual FText GetLabelTooltip() const override
 	{
-		return LOCTEXT("ColumnLabelTooltipNotifyCost", "Notify Cost Bias contribution");
+		static const FText LabelTooltip = LOCTEXT("ColumnLabelTooltipNotifyCost", "Notify Cost Bias contribution");
+		return LabelTooltip;
 	}
 
 	virtual FSortPredicate GetSortPredicate() const override
 	{
-		return [](const FRowDataRef& Row0, const FRowDataRef& Row1) -> bool { return Row0->PoseCost.GetNotifyCostAddend() < Row1->PoseCost.GetNotifyCostAddend(); };
+		return [](const FRowDataRef& Row0, const FRowDataRef& Row1) -> bool
+			{
+				return Row0->PoseCost.GetNotifyCostAddend() < Row1->PoseCost.GetNotifyCostAddend();
+			};
 	}
 
 	virtual FText GetRowText(const FRowDataRef& Row) const override
 	{
-		return FText::AsNumber(Row->PoseCost.GetNotifyCostAddend());
+		if (Row->IsValid())
+		{
+			return FText::AsNumber(Row->PoseCost.GetNotifyCostAddend());
+		}
+		return FText::FromString(TEXT("-"));
 	}
 };
 
@@ -623,22 +802,41 @@ struct FMirrored : ITextColumn
 
 	virtual FText GetLabel() const override
 	{
-		return LOCTEXT("ColumnLabelMirrored", "Mirror");
+		static const FText Label = LOCTEXT("ColumnLabelMirrored", "Mirror");
+		return Label;
 	}
 
 	virtual FText GetLabelTooltip() const override
 	{
-		return LOCTEXT("ColumnLabelTooltipMirrored", "Mirror state of the associated Pose");
+		static const FText LabelTooltip = LOCTEXT("ColumnLabelTooltipMirrored", "Mirror state of the associated Pose");
+		return LabelTooltip;
 	}
 
 	virtual FSortPredicate GetSortPredicate() const override
 	{
-		return [](const FRowDataRef& Row0, const FRowDataRef& Row1) -> bool { return Row0->bMirrored < Row1->bMirrored; };
+		return [](const FRowDataRef& Row0, const FRowDataRef& Row1) -> bool
+			{
+				return Row0->bMirrored < Row1->bMirrored;
+			};
 	}
 
 	virtual FText GetRowText(const FRowDataRef& Row) const override
 	{
-		return FText::Format(LOCTEXT("Mirrored", "{0}"), { Row->bMirrored } );
+		static const FText RowTextMirrored = FText::Format(LOCTEXT("ColumnMirrored_Mirrored", "{0}"), { true } );
+		static const FText RowTextUnmirrored = FText::Format(LOCTEXT("ColumnMirrored_Mirrored", "{0}"), { false } );
+		static const FText RowTextUnknown = LOCTEXT("ColumnMirrored_Unknown", "-");
+
+		if (!Row->IsValid())
+		{
+			return RowTextUnknown;
+		}
+
+		if (Row->bMirrored)
+		{
+			return RowTextMirrored;
+		}
+			
+		return RowTextUnmirrored;
 	}
 };
 
@@ -648,22 +846,41 @@ struct FLooping : ITextColumn
 
 	virtual FText GetLabel() const override
 	{
-		return LOCTEXT("ColumnLabelLooping", "Loop");
+		static const FText Label = LOCTEXT("ColumnLabelLooping", "Loop");
+		return Label;
 	}
 
 	virtual FText GetLabelTooltip() const override
 	{
-		return LOCTEXT("ColumnLabelTooltipLooping", "Loop state of the associated Pose");
+		static const FText LabelTooltip = LOCTEXT("ColumnLabelTooltipLooping", "Loop state of the associated Pose");
+		return LabelTooltip;
 	}
 
 	virtual FSortPredicate GetSortPredicate() const override
 	{
-		return [](const FRowDataRef& Row0, const FRowDataRef& Row1) -> bool { return Row0->bLooping < Row1->bLooping; };
+		return [](const FRowDataRef& Row0, const FRowDataRef& Row1) -> bool
+			{
+				return Row0->bLooping < Row1->bLooping;
+			};
 	}
 
 	virtual FText GetRowText(const FRowDataRef& Row) const override
 	{
-		return FText::Format(LOCTEXT("Looping", "{0}"), { Row->bLooping });
+		static const FText RowTextLooping = FText::Format(LOCTEXT("ColumnLooping_Looping", "{0}"), { true } );
+		static const FText RowTextNotLooping = FText::Format(LOCTEXT("ColumnLooping_NotLooping", "{0}"), { false } );
+		static const FText RowTextUnknown = LOCTEXT("ColumnLooping_Unknown", "-");
+
+		if (!Row->IsValid())
+		{
+			return RowTextUnknown;
+		}
+
+		if (Row->bLooping)
+		{
+			return RowTextLooping;
+		}
+			
+		return RowTextNotLooping;
 	}
 };
 
@@ -673,12 +890,14 @@ struct FBlendParameters : ITextColumn
 
 	virtual FText GetLabel() const override
 	{
-		return LOCTEXT("ColumnLabelBlendParams", "Blend Params");
+		static const FText Label = LOCTEXT("ColumnLabelBlendParams", "Blend Params");
+		return Label;
 	}
 
 	virtual FText GetLabelTooltip() const override
 	{
-		return LOCTEXT("ColumnLabelBlendTooltipParams", "Blend Params used to sample the associated BlendSpace asset");
+		static const FText LabelTooltip = LOCTEXT("ColumnLabelBlendTooltipParams", "Blend Params used to sample the associated BlendSpace asset");
+		return LabelTooltip;
 	}
 
 	virtual FSortPredicate GetSortPredicate() const override
@@ -693,7 +912,11 @@ struct FBlendParameters : ITextColumn
 
 	virtual FText GetRowText(const FRowDataRef& Row) const override
 	{
-		return FText::Format(LOCTEXT("Blend Parameters", "{0}, {1}"), FText::AsNumber(Row->BlendParameters[0]), FText::AsNumber(Row->BlendParameters[1]));
+		if (Row->IsValid())
+		{
+			return FText::Format(LOCTEXT("Blend Parameters", "{0}, {1}"), FText::AsNumber(Row->BlendParameters[0]), FText::AsNumber(Row->BlendParameters[1]));
+		}
+		return FText::FromString(TEXT("-"));
 	}
 };
 
@@ -703,22 +926,27 @@ struct FPoseCandidateFlags : ITextColumn
 
 	virtual FText GetLabel() const override
 	{
-		return LOCTEXT("ColumnLabelPoseCandidateFlags", "Flags");
+		static const FText Label = LOCTEXT("ColumnLabelPoseCandidateFlags", "Flags");
+		return Label;
 	}
 
 	virtual FText GetLabelTooltip() const override
 	{
-		return LOCTEXT("ColumnLabelTooltipPoseCandidateFlags", "Flags indicating why a Pose has been discarded");
+		static const FText LabelTooltip = LOCTEXT("ColumnLabelTooltipPoseCandidateFlags", "Flags indicating why a Pose has been discarded");
+		return LabelTooltip;
 	}
 
 	virtual FSortPredicate GetSortPredicate() const override
 	{
-		return [](const FRowDataRef& Row0, const FRowDataRef& Row1) -> bool { return Row0->PoseCandidateFlags < Row1->PoseCandidateFlags; };
+		return [](const FRowDataRef& Row0, const FRowDataRef& Row1) -> bool
+			{
+				return Row0->PoseCandidateFlags < Row1->PoseCandidateFlags;
+			};
 	}
 
 	virtual FText GetRowText(const FRowDataRef& Row) const override
 	{
-		if (EnumHasAnyFlags(Row->PoseCandidateFlags, EPoseCandidateFlags::AnyDiscardedMask))
+		if (Row->IsValid() && EnumHasAnyFlags(Row->PoseCandidateFlags, EPoseCandidateFlags::AnyDiscardedMask))
 		{
 			FString Sring;
 

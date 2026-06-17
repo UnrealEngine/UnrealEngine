@@ -16,7 +16,7 @@
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SEditableText.h"
 #include "Widgets/SWindow.h"
-#include "binkplugin_ue4.h"
+#include "BinkUE.h"
 
 #define LOCTEXT_NAMESPACE "FBinkMediaPlayerCustomization"
 

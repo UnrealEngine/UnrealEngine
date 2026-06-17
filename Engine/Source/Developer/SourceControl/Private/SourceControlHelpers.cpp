@@ -7,6 +7,7 @@
 #include "HAL/FileManager.h"
 #include "Misc/Paths.h"
 #include "Misc/ConfigContext.h"
+#include "Misc/ScopedSlowTask.h"
 #include "ISourceControlOperation.h"
 #include "SourceControlOperations.h"
 #include "ISourceControlProvider.h"
@@ -24,9 +25,12 @@
 
 #if WITH_EDITOR
 #include "Editor.h"
+#include "EngineAnalytics.h"
 #include "PackageTools.h"
 #include "ObjectTools.h"
 #include "FileHelpers.h"
+#include "Bookmarks/BookmarkScoped.h"
+#include "Interfaces/IAnalyticsProvider.h"
 #endif
 
 #define LOCTEXT_NAMESPACE "SourceControlHelpers"
@@ -238,7 +242,7 @@ bool ConvertFilesToQualifiedPaths(const TArray<FString>& InFiles, TArray<FString
 	return true;
 }
 
-void RunQueryFileStates(TConstArrayView<FString> InFiles, EConcurrency::Type InConcurrencyType, bool bSilent, TFunction<void(FSourceControlState)> FileStateCallback)
+void RunQueryFileStates(TConstArrayView<FString> InFiles, EConcurrency::Type InConcurrencyType, bool bSilent, bool bUseSourceControlStateCache, TFunction<void(FSourceControlState)> FileStateCallback)
 {
 	// Ensure source control system is up and running
 	ISourceControlProvider* Provider = SourceControlHelpersInternal::VerifySourceControl(bSilent);
@@ -264,27 +268,39 @@ void RunQueryFileStates(TConstArrayView<FString> InFiles, EConcurrency::Type InC
 		SCFilesToUpdate.Emplace(MoveTemp(SCFile));
 	}
 
-	// Make sure we update the modified state of the files (Perforce requires this
-	// since can be a more expensive test).
-	TSharedRef<FUpdateStatus, ESPMode::ThreadSafe> UpdateStatusOperation = ISourceControlOperation::Create<FUpdateStatus>();
-	UpdateStatusOperation->SetUpdateModifiedState(true);
+	auto SetStatusAndRunCallback = [](const TArray<FString>& InFilesToUpdate, const ISourceControlProvider* Provider, const TFunction<void(FSourceControlState)>& InCallbackFn)
+	{
+		TArray<FSourceControlStateRef> SCStates;
+		const_cast<ISourceControlProvider*>(Provider)->GetState(InFilesToUpdate, SCStates, EStateCacheUsage::Use);
 
-	ISourceControlModule::Get().GetProvider().Execute(
-		UpdateStatusOperation,
-		SCFilesToUpdate,
-		InConcurrencyType,
-		FSourceControlOperationComplete::CreateLambda([FileStateCallback, Provider, SCFilesToUpdate, bSilent](const FSourceControlOperationRef& InOperation, ECommandResult::Type InResult)
+		for (const FSourceControlStatePtr SCState : SCStates)
+		{
+			FSourceControlState State;
+			State.SetFromStatus(SCState);
+			InCallbackFn(State);
+		}
+	};
+
+	if (!bUseSourceControlStateCache)
+	{
+		// Make sure we update the modified state of the files (Perforce requires this
+		// since can be a more expensive test).
+		TSharedRef<FUpdateStatus, ESPMode::ThreadSafe> UpdateStatusOperation = ISourceControlOperation::Create<FUpdateStatus>();
+		UpdateStatusOperation->SetUpdateModifiedState(true);
+
+		ISourceControlModule::Get().GetProvider().Execute(
+			UpdateStatusOperation,
+			SCFilesToUpdate,
+			InConcurrencyType,
+			FSourceControlOperationComplete::CreateLambda([FileStateCallback, Provider, SCFilesToUpdate, SetStatusAndRunCallback](const FSourceControlOperationRef& InOperation, ECommandResult::Type InResult)
 			{
-				TArray<FSourceControlStateRef> SCStates;
-				Provider->GetState(SCFilesToUpdate, SCStates, EStateCacheUsage::Use);
-
-				for (const FSourceControlStatePtr SCState : SCStates)
-				{
-					FSourceControlState State;
-					State.SetFromStatus(SCState);
-					FileStateCallback(State);
-				}
+				SetStatusAndRunCallback(SCFilesToUpdate, Provider, FileStateCallback);
 			}));
+	}
+	else
+	{
+		SetStatusAndRunCallback(SCFilesToUpdate, Provider, FileStateCallback);
+	}
 }
 
 }  // namespace SourceControlHelpersInternal
@@ -961,7 +977,12 @@ bool USourceControlHelpers::RevertFile(const FString& InFile, bool bSilent)
 #if WITH_EDITOR
 bool USourceControlHelpers::ApplyOperationAndReloadPackages(const TArray<FString>& InFilenames,	const TFunctionRef<bool(const TArray<FString>&)>& InOperation, bool bReloadWorld, bool bInteractive)
 {
-	ISourceControlProvider& SourceControlProvider = ISourceControlModule::Get().GetProvider();
+	const double TimeStarted = FPlatformTime::Seconds();
+
+	double TimeTakenFlush = 0;
+	double TimeTakenReload = 0;
+	double TimeTakenOperation = 0;
+	double TimeTakenUnload = 0;
 
 	TArray<FString> PackageNames;
 	TArray<FString> PackageFilenames;
@@ -1057,9 +1078,9 @@ bool USourceControlHelpers::ApplyOperationAndReloadPackages(const TArray<FString
 	{
 		TStringBuilder<2048> Builder;
 		Builder.Join(FilteredPackages, TEXT(", "));
-		const FString Packages = Builder.ToString();
+		const FString Packages = *Builder;
 
-		UE_LOG(LogSourceControl, Warning, TEXT("This operation could not complete on the following map or external packages, please unload them before retrying : %s"), *Packages);
+		UE_LOGF(LogSourceControl, Warning, "This operation could not complete on the following map or external packages, please unload them before retrying : %ls", *Packages);
 		return false;
 	}
 
@@ -1130,6 +1151,8 @@ bool USourceControlHelpers::ApplyOperationAndReloadPackages(const TArray<FString
 	UnlinkPackages.Append(LoadedPackages);
 	if (UnlinkPackages.Num() > 0)
 	{
+		const double TimeStartedFlush = FPlatformTime::Seconds();
+
 		TArray<UObject*> LoadedObjects;
 		TArray<int32> PendingPackageRequestIds;
 		LoadedObjects.Reserve(UnlinkPackages.Num());
@@ -1146,6 +1169,8 @@ bool USourceControlHelpers::ApplyOperationAndReloadPackages(const TArray<FString
 
 		FlushAsyncLoading(PendingPackageRequestIds);
 		ResetLoaders(LoadedObjects);
+
+		TimeTakenFlush = FPlatformTime::Seconds() - TimeStartedFlush;
 	}
 
 	for (int32 PackageIndex = 0; PackageIndex < PackageNames.Num(); PackageIndex++)
@@ -1161,7 +1186,13 @@ bool USourceControlHelpers::ApplyOperationAndReloadPackages(const TArray<FString
 	}
 
 	// Apply Operation
-	bSuccess = InOperation(PackageFilenames);
+	{
+		const double TimeStartedOperation = FPlatformTime::Seconds();
+
+		bSuccess = InOperation(PackageFilenames);
+
+		TimeTakenOperation = FPlatformTime::Seconds() - TimeStartedOperation;
+	}
 
 	// Reverting may have deleted some packages, so we need to delete those and unload them rather than re-load them...
 	FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
@@ -1190,6 +1221,14 @@ bool USourceControlHelpers::ApplyOperationAndReloadPackages(const TArray<FString
 	// Hot-reload the new packages...
 	if (LoadedPackages.Num() > 0)
 	{
+		const double TimeStartedReload = FPlatformTime::Seconds();
+
+		FBookmarkScoped BookmarkScoped;
+		FScopedSlowTask SlowTaskScoped(1.f, NSLOCTEXT("SourceControl", "Reload", "Reloading..."));
+		SlowTaskScoped.MakeDialog();
+		SlowTaskScoped.EnterProgressFrame(1.f);
+		SlowTaskScoped.ForceRefresh();
+
 		// Split into world and non-world packages and reload them separately.
 		TArray<UPackage*> LoadedWorldPackages;
 		TArray<UPackage*> LoadedNonWorldPackages;
@@ -1215,7 +1254,7 @@ bool USourceControlHelpers::ApplyOperationAndReloadPackages(const TArray<FString
 			UPackageTools::ReloadPackages(LoadedNonWorldPackages, OutReloadErrorMsg, bInteractive ? EReloadPackagesInteractionMode::Interactive : EReloadPackagesInteractionMode::AssumePositive);
 			if (!OutReloadErrorMsg.IsEmpty())
 			{
-				UE_LOG(LogSourceControl, Warning, TEXT("%s"), *OutReloadErrorMsg.ToString());
+				UE_LOGF(LogSourceControl, Warning, "%ls", *OutReloadErrorMsg.ToString());
 			}
 		}
 
@@ -1226,9 +1265,11 @@ bool USourceControlHelpers::ApplyOperationAndReloadPackages(const TArray<FString
 			UPackageTools::ReloadPackages(LoadedWorldPackages, OutReloadErrorMsg, bInteractive ? EReloadPackagesInteractionMode::Interactive : EReloadPackagesInteractionMode::AssumePositive);
 			if (!OutReloadErrorMsg.IsEmpty())
 			{
-				UE_LOG(LogSourceControl, Warning, TEXT("%s"), *OutReloadErrorMsg.ToString());
+				UE_LOGF(LogSourceControl, Warning, "%ls", *OutReloadErrorMsg.ToString());
 			}
 		}
+
+		TimeTakenReload = FPlatformTime::Seconds() - TimeStartedReload;
 	}
 
 	// A world reload might have already deleted some objects, so check which missing ones are still valid.
@@ -1247,14 +1288,60 @@ bool USourceControlHelpers::ApplyOperationAndReloadPackages(const TArray<FString
 	// Delete and Unload assets...
 	if (ObjectsToDelete.Num() > 0)
 	{
+		const double TimeStartedUnload = FPlatformTime::Seconds();
+
 		if (ObjectTools::DeleteObjectsUnchecked(ObjectsToDelete) != ObjectsToDelete.Num())
 		{
-			UE_LOG(LogSourceControl, Warning, TEXT("Failed to unload some assets."));
+			UE_LOGF(LogSourceControl, Warning, "Failed to unload some assets.");
+		}
+
+		TimeTakenUnload = FPlatformTime::Seconds() - TimeStartedUnload;
+	}
+
+
+	// Re-cache the SCC state...
+	ISourceControlModule::Get().GetProvider().Execute(ISourceControlOperation::Create<FUpdateStatus>(), PackageFilenames, EConcurrency::Asynchronous);
+
+	// Log timings...
+	const double TimeTaken = FPlatformTime::Seconds() - TimeStarted;
+	if (TimeTaken > 1.f)
+	{
+		TStringBuilder<512> TimingMessage;
+		TimingMessage.Appendf(TEXT("ApplyOperationAndReloadPackages on %d file(s) took %.3fs"), InFilenames.Num(), TimeTaken);
+		if (TimeTakenOperation > 0)
+		{
+			TimingMessage.Appendf(TEXT(" - operation: %.3fs"), TimeTakenOperation);
+		}
+		if (TimeTakenReload > 0)
+		{
+			TimingMessage.Appendf(TEXT(" - reload: %.3fs"), TimeTakenReload);
+		}
+		if (TimeTakenFlush > 0)
+		{
+			TimingMessage.Appendf(TEXT(" - flush: %.3fs"), TimeTakenFlush);
+		}
+		if (TimeTakenUnload > 0)
+		{
+			TimingMessage.Appendf(TEXT(" - unload: %.3fs"), TimeTakenUnload);
+		}
+		if (bReloadWorld)
+		{
+			TimingMessage.Appendf(TEXT(" - ReloadWorld"));
+		}
+		UE_LOGF(LogSourceControl, Log, "%ls", *TimingMessage);
+
+		if (FEngineAnalytics::IsAvailable())
+		{
+			TArray<FAnalyticsEventAttribute> Attributes;
+			Attributes.Emplace(TEXT("Duration.Seconds"), TimeTaken);
+			Attributes.Emplace(TEXT("Duration.Seconds.Operation"), TimeTakenOperation);
+			Attributes.Emplace(TEXT("Duration.Seconds.Reload"), TimeTakenReload);
+			Attributes.Emplace(TEXT("Duration.Seconds.Flush"), TimeTakenFlush);
+			Attributes.Emplace(TEXT("Duration.Seconds.Unload"), TimeTakenUnload);
+
+			FEngineAnalytics::GetProvider().RecordEvent(TEXT("Editor.Usage.SourceControl.ApplyOperationAndReloadPackages"), Attributes);
 		}
 	}
-	
-	// Re-cache the SCC state...
-	SourceControlProvider.Execute(ISourceControlOperation::Create<FUpdateStatus>(), PackageFilenames, EConcurrency::Asynchronous);
 
 	return bSuccess;
 }
@@ -1335,7 +1422,7 @@ bool USourceControlHelpers::ListRevertablePackages(TArray<FString>& OutRevertabl
 				FString FailureReason;
 				if (!FPackageName::TryConvertFilenameToLongPackageName(Filename, PackageName, &FailureReason))
 				{
-					UE_LOG(LogSourceControl, Warning, TEXT("%s"), *FailureReason);
+					UE_LOGF(LogSourceControl, Warning, "%ls", *FailureReason);
 					return false;
 				}
 
@@ -1636,11 +1723,11 @@ bool USourceControlHelpers::CopyFile(const FString& InSourcePath, const FString&
 	return Result == ECommandResult::Succeeded;
 }
 
-TArray<FSourceControlState> USourceControlHelpers::QueryFileStates(const TArray<FString> InFiles, bool bSilent)
+TArray<FSourceControlState> USourceControlHelpers::QueryFileStates(const TArray<FString> InFiles, bool bSilent, bool bUseSourceControlStateCache)
 {
 	TArray<FSourceControlState> States;
 
-	SourceControlHelpersInternal::RunQueryFileStates(InFiles, EConcurrency::Synchronous, bSilent, 
+	SourceControlHelpersInternal::RunQueryFileStates(InFiles, EConcurrency::Synchronous, bSilent, bUseSourceControlStateCache,
 		[&States](FSourceControlState FileStateOut)
 		{
 			States.Emplace(MoveTemp(FileStateOut));
@@ -1649,11 +1736,11 @@ TArray<FSourceControlState> USourceControlHelpers::QueryFileStates(const TArray<
 	return States;
 }
 
-FSourceControlState USourceControlHelpers::QueryFileState(const FString& InFile, bool bSilent)
+FSourceControlState USourceControlHelpers::QueryFileState(const FString& InFile, bool bSilent, bool bUseSourceControlStateCache)
 {
 	FSourceControlState State;
 	State.Filename = InFile;
-	SourceControlHelpersInternal::RunQueryFileStates(TArray<FString> {InFile}, EConcurrency::Synchronous, bSilent,
+	SourceControlHelpersInternal::RunQueryFileStates(TArray<FString> {InFile}, EConcurrency::Synchronous, bSilent, bUseSourceControlStateCache,
 		[&State](FSourceControlState FileStateOut)
 		{
 			State = MoveTemp(FileStateOut);
@@ -1664,7 +1751,8 @@ FSourceControlState USourceControlHelpers::QueryFileState(const FString& InFile,
 
 void USourceControlHelpers::AsyncQueryFileStates(FQueryFileStateDelegate FileStateCallback, TArray<FString> InFiles, bool bSilent)
 {
-	SourceControlHelpersInternal::RunQueryFileStates(InFiles, EConcurrency::Asynchronous, bSilent,
+	bool constexpr bUseCachedSourceControlState = false;
+	SourceControlHelpersInternal::RunQueryFileStates(InFiles, EConcurrency::Asynchronous, bSilent, bUseCachedSourceControlState,
 		[FileStateCallback](FSourceControlState InState)
 		{
 			FileStateCallback.ExecuteIfBound(InState);

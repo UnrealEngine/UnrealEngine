@@ -122,6 +122,8 @@ void ASlateIMInGameWidgetBase::StartWidget()
 	if (!WidgetTickHandle.IsValid())
 	{
 		WidgetTickHandle = FSlateApplication::Get().OnPreTick().AddUObject(this, &ASlateIMInGameWidgetBase::TickWidget);
+
+		OnWidgetStarted();
 	}
 }
 
@@ -131,6 +133,8 @@ void ASlateIMInGameWidgetBase::StopWidget()
 	{
 		FSlateApplication::Get().OnPreTick().Remove(WidgetTickHandle);
 		WidgetTickHandle.Reset();
+
+		OnWidgetStopped();
 	}
 }
 
@@ -155,7 +159,7 @@ ASlateIMInGameWidgetBase* ASlateIMInGameWidgetBase::GetOrOpenInGameWidget(APlaye
 
 		if (GetDefault<ASlateIMInGameWidgetBase>(InGameWidgetClass)->bReplicates && Owner->GetWorld()->GetNetMode() == ENetMode::NM_Client)
 		{
-			UE_LOG(LogActor, Error, TEXT("In game widget %s was requested but it's replicated and needs server permission."), *InGameWidgetClass->GetName());
+			UE_LOGF(LogActor, Error, "In game widget %ls was requested but it's replicated and needs server permission.", *InGameWidgetClass->GetName());
 		}
 		else
 		{
@@ -181,7 +185,7 @@ void ASlateIMInGameWidgetBase::DestroyInGameWidget(const APlayerController* Owne
 		{
 			if (GetDefault<ASlateIMInGameWidgetBase>(InGameWidgetClass)->bReplicates && Owner->GetWorld()->GetNetMode() == ENetMode::NM_Client)
 			{
-				UE_LOG(LogActor, Error, TEXT("Destruction of in game widget %s was requested but it is replicated and needs server permission."), *InGameWidgetClass->GetName());
+				UE_LOGF(LogActor, Error, "Destruction of in game widget %ls was requested but it is replicated and needs server permission.", *InGameWidgetClass->GetName());
 			}
 			else
 			{

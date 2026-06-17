@@ -215,32 +215,6 @@ struct FPixelShaderUtils
 	}
 
 	/** Rect based pixel shader pass. */
-	
-	template<typename TPixelShaderClass, typename TPassParameters>
-	UE_DEPRECATED(5.5, "Use the other prototype of AddRasterizeToRectsPass that takes a ERDGPassFlags in parameter and use ERDGPassFlags::SkipRenderPass in lieu of bSkipRenderPass == true")
-	static inline void AddRasterizeToRectsPass(
-		FRDGBuilder& GraphBuilder,
-		const FGlobalShaderMap* GlobalShaderMap,
-		FRDGEventName&& PassName,
-		const TShaderRef<TPixelShaderClass>& PixelShader,
-		TPassParameters* Parameters,
-		FIntPoint ViewportSize,
-		FRDGBufferSRVRef RectCoordBufferSRV,
-		uint32 NumRects,
-		FRHIBlendState* BlendState,
-		FRHIRasterizerState* RasterizerState,
-		FRHIDepthStencilState* DepthStencilState,
-		uint32 StencilRef,
-		FIntPoint TextureSize,
-		FRDGBufferSRVRef RectUVBufferSRV,
-		uint32 DownsampleFactor,
-		const bool bSkipRenderPass)
-	{
-		AddRasterizeToRectsPass(GraphBuilder, GlobalShaderMap, PassName, PixelShader, Parameters, ViewportSize, RectCoordBufferSRV, NumRects, BlendState, RasterizerState, DepthStencilState, 
-			StencilRef, TextureSize, RectUVBufferSRV, DownsampleFactor, bSkipRenderPass ? ERDGPassFlags::SkipRenderPass : ERDGPassFlags::None);
-	}
-
-	/** Rect based pixel shader pass. */
 	template<typename TPixelShaderClass, typename TPassParameters>
 	static inline void AddRasterizeToRectsPass(
 		FRDGBuilder& GraphBuilder,

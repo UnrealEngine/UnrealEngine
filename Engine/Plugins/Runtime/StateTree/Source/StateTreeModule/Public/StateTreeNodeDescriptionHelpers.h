@@ -2,11 +2,15 @@
 
 #pragma once
 
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
 #include "AITypes.h"
+#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
+
 #include "Internationalization/Text.h"
 #include "StateTreeTypes.h"
 #include "StateTreePropertyBindings.h"
 
+enum class EGenericAICheck : uint8;
 enum class EStateTreeNodeFormatting : uint8;
 struct FGameplayTagContainer;
 struct FGameplayTagQuery;
@@ -15,7 +19,11 @@ namespace UE::StateTree::DescHelpers
 {
 #if WITH_EDITOR || WITH_STATETREE_TRACE
 
-/** @return description for a EGenericAICheck. */
+/** @return description for a EComparisonOperator. */
+extern STATETREEMODULE_API FText GetOperatorText(const EComparisonOperator Operator, EStateTreeNodeFormatting Formatting);
+
+UE_DEPRECATED(5.8, "Use GetOperatorText with EComparisonOperator instead.")
+/** @return description for a EComparisonOperator. */
 extern STATETREEMODULE_API FText GetOperatorText(const EGenericAICheck Operator, EStateTreeNodeFormatting Formatting);
 
 /** @return description for condition inversion (returns "Not" plus a space). */

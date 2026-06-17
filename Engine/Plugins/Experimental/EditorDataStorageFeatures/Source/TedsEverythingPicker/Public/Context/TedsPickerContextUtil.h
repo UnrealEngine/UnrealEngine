@@ -4,6 +4,8 @@
 
 #include "DataStorage/CommonTypes.h"
 #include "Context/TedsPickerContext.h"
+#include "Elements/Columns/TypedElementLabelColumns.h"
+#include "Elements/Columns/TypedElementTypeInfoColumns.h"
 #include "Elements/Framework/TypedElementQueryBuilder.h"
 
 #include "Widgets/SCompoundWidget.h"
@@ -18,18 +20,21 @@ namespace UE::Editor::DataStorage::QueryStack
 
 namespace UE::Editor::DataStorage::Picker
 {
-	DECLARE_DELEGATE_OneParam(FOnSelectionChanged, RowHandle);
+	DECLARE_DELEGATE_TwoParams(FOnSelectionChanged, RowHandle, ESelectInfo::Type);
 
 	class SObjectReferenceContextView : public SCompoundWidget
 	{
 	public:
 		SLATE_BEGIN_ARGS(SObjectReferenceContextView)
 			: _SearchingEnabled(false)
+			, _Columns({ FTypedElementLabelColumn::StaticStruct(), FTypedElementClassTypeInfoColumn::StaticStruct() })
 			{}
 			SLATE_ARGUMENT(FQueryDescription, Query)
 			SLATE_ARGUMENT(TSharedPtr<QueryStack::IRowNode>, QueryStack) // Advanced: QueryStack allows finer control over displayed data. Will be used instead of Query if specified
 			SLATE_ARGUMENT(FOnSelectionChanged, OnSelectionChanged)
+			SLATE_ARGUMENT(FHierarchyHandle, HierarchyHandle)
 			SLATE_ARGUMENT(bool, SearchingEnabled)
+			SLATE_ARGUMENT(TArray<TWeakObjectPtr<const UScriptStruct>>, Columns) // Advanced: Columns to display in the view.
 		SLATE_END_ARGS()
 
 		UE_API void Construct(const FArguments& InArgs);

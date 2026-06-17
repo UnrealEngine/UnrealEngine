@@ -15,7 +15,8 @@ class FScene;
 class FGPUScenePrimitiveCollector;
 class FInstanceCullingDeferredContext;
 struct FMeshDrawCommandPassStats;
-
+class FSceneCullingRendererHierarchicalCullingQuery;
+class FGlobalShaderMap;
 
 DECLARE_UNIFORM_BUFFER_STRUCT(FSceneUniformParameters, RENDERER_API)
 
@@ -49,8 +50,9 @@ enum class EInstanceCullingMode
 
 enum class EInstanceCullingFlags : uint8
 {
-	None 							= 0,
-	NoInstanceOrderPreservation		= 1 << 0,
+	None 							= 0u,
+	NoInstanceOrderPreservation		= 1u << 0,
+	DrawOnlySelected				= 1u << 1,
 };
 ENUM_CLASS_FLAGS(EInstanceCullingFlags)
 
@@ -94,19 +96,6 @@ public:
 	
 	FInstanceCullingContext() {}
 
-	UE_DEPRECATED(5.4, "Use constructor which provides pass name as first argument")
-	FInstanceCullingContext(		
-		EShaderPlatform ShaderPlatform,
-		FInstanceCullingManager* InInstanceCullingManager,
-		TArrayView<const int32> InViewIds,
-		const TRefCountPtr<IPooledRenderTarget>& InPrevHZB,
-		EInstanceCullingMode InInstanceCullingMode = EInstanceCullingMode::Normal,
-		EInstanceCullingFlags InFlags = EInstanceCullingFlags::None,
-		EBatchProcessingMode InSingleInstanceProcessingMode = EBatchProcessingMode::UnCulled) :
-		FInstanceCullingContext(TEXT("Unknown"), ShaderPlatform, InInstanceCullingManager, InViewIds, InPrevHZB, InInstanceCullingMode, InFlags, InSingleInstanceProcessingMode)
-	{
-	}
-
 	/**
 	 * Create an instance culling context to process draw commands that can be culled using GPU-Scene.
 	 * @param InPrevHZB if non-null enables HZB-occlusion culling for the context (if r.InstanceCulling.OcclusionCull is enabled),
@@ -120,7 +109,8 @@ public:
 		const TRefCountPtr<IPooledRenderTarget>& InPrevHZB,
 		EInstanceCullingMode InInstanceCullingMode = EInstanceCullingMode::Normal,
 		EInstanceCullingFlags InFlags = EInstanceCullingFlags::None,
-		EBatchProcessingMode InSingleInstanceProcessingMode = EBatchProcessingMode::UnCulled
+		EBatchProcessingMode InSingleInstanceProcessingMode = EBatchProcessingMode::UnCulled,
+		FSceneCullingRendererHierarchicalCullingQuery* InCullingQuery = nullptr
 	);
 	RENDERER_API ~FInstanceCullingContext();
 
@@ -246,6 +236,7 @@ public:
 	EShaderPlatform ShaderPlatform = SP_NumPlatforms;
 	TArray<int32, TInlineAllocator<6, SceneRenderingAllocator>> ViewIds;
 	TRefCountPtr<IPooledRenderTarget> PrevHZB = nullptr;
+	// Note: bIsEnabled is immutable after construction and is accessed from multiple threads. To avoid false race detection, it should not be made into a bit-field.
 	bool bIsEnabled = false;
 	EInstanceCullingMode InstanceCullingMode = EInstanceCullingMode::Normal;
 	EInstanceCullingFlags Flags = EInstanceCullingFlags::None;
@@ -256,6 +247,9 @@ public:
 	int32 DynamicInstanceIdNum = -1;
 
 	SyncPrerequisitesFuncType SyncPrerequisitesFunc;
+protected:
+	// This is set during SetupDrawCommands to indicate if there are draw commands using indirect args, as this requires setting up the relevant buffers (even if the instance count is zero).
+	bool bHasAnyIndirectDraw:1 = false;
 public:
 
 	enum class EAsyncProcessingMode
@@ -356,7 +350,9 @@ public:
 	FUniformBufferStaticSlot InstanceCullingStaticSlot;
 	// Whether current platform uses 'Uniform Buffer View' path
 	bool bUsesUniformBufferView;
-	
+private:
+	FSceneCullingRendererHierarchicalCullingQuery* CullingQuery = nullptr;
+
 #if MESH_DRAW_COMMAND_STATS
 public:
 	// Optional pass stats

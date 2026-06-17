@@ -3,6 +3,7 @@
 #include "ShaderFormatD3D.h"
 #include "ShaderPreprocessor.h"
 #include "ShaderCompilerCommon.h"
+#include "ShaderCompilerCommonInternal.h"
 #include "ShaderCompileWorkerUtil.h"
 #include "ShaderParameterParser.h"
 #include "D3D12RHI.h"
@@ -31,14 +32,11 @@
 
 #pragma warning(pop)
 
-MSVC_PRAGMA(warning(push))
-MSVC_PRAGMA(warning(disable : 4191)) // warning C4191: 'type cast': unsafe conversion from 'FARPROC' to 'DxcCreateInstanceProc'
 #include <dxc/dxcapi.h>
 #include <dxc/Support/dxcapi.use.h>
 #include <dxc/Support/ErrorCodes.h>
 #include <dxc/DXIL/DxilConstants.h>
 #include <d3d12shader.h>
-MSVC_PRAGMA(warning(pop))
 
 THIRD_PARTY_INCLUDES_START
 	#include <string>
@@ -110,18 +108,18 @@ static void LogFailedHRESULT(const TCHAR* FailedExpressionStr, HRESULT Result)
 	{
 		const FString ErrorReport = FString::Printf(TEXT("%s failed: Result=0x%08x (E_OUTOFMEMORY)"), FailedExpressionStr, (uint32)Result);
 		FSCWErrorCode::Report(FSCWErrorCode::OutOfMemory, ErrorReport);
-		UE_LOG(LogD3DShaderCompiler, Fatal, TEXT("%s"), *ErrorReport);
+		UE_LOGF(LogD3DShaderCompiler, Fatal, "%ls", *ErrorReport);
 	}
 	else if (const TCHAR* ErrorCodeStr = DxcErrorCodeToString(Result))
 	{
-		UE_LOG(LogD3DShaderCompiler, Fatal, TEXT("%s failed: Result=0x%08x (%s)"), FailedExpressionStr, Result, ErrorCodeStr);
+		UE_LOGF(LogD3DShaderCompiler, Fatal, "%ls failed: Result=0x%08x (%ls)", FailedExpressionStr, Result, ErrorCodeStr);
 	}
 	else
 	{
 		// Turn HRESULT into human readable string for error report
 		TCHAR ResultStr[4096] = {};
 		FPlatformMisc::GetSystemErrorMessage(ResultStr, UE_ARRAY_COUNT(ResultStr), Result);
-		UE_LOG(LogD3DShaderCompiler, Fatal, TEXT("%s failed: Result=0x%08x (%s)"), FailedExpressionStr, Result, ResultStr);
+		UE_LOGF(LogD3DShaderCompiler, Fatal, "%ls failed: Result=0x%08x (%ls)", FailedExpressionStr, Result, ResultStr);
 	}
 }
 
@@ -265,6 +263,7 @@ public:
 
 		// disable undesired warnings
 		ExtraArguments.Add(TEXT("-Wno-parentheses-equality"));
+        ExtraArguments.Add(TEXT("-Wno-for-redefinition"));
 
 		// working around bindless conversion specific issue where globallycoherent on a function return type is flagged as ignored even though it is necessary.
 		// github issue: https://github.com/microsoft/DirectXShaderCompiler/issues/4537
@@ -363,72 +362,6 @@ public:
 		return DXCCommandline;
 	}
 };
-
-class FDxcMalloc final : public IMalloc
-{
-	std::atomic<ULONG> RefCount{ 1 };
-
-public:
-
-	// IMalloc
-
-	void* STDCALL Alloc(SIZE_T cb) override
-	{
-		cb = FMath::Max(SIZE_T(1), cb);
-		return FMemory::Malloc(cb);
-	}
-
-	void* STDCALL Realloc(void* pv, SIZE_T cb) override
-	{
-		cb = FMath::Max(SIZE_T(1), cb);
-		return FMemory::Realloc(pv, cb);
-	}
-
-	void STDCALL Free(void* pv) override
-	{
-		return FMemory::Free(pv);
-	}
-
-	SIZE_T STDCALL GetSize(void* pv) override
-	{
-		return FMemory::GetAllocSize(pv);
-	}
-
-	int STDCALL DidAlloc(void* pv) override
-	{
-		return 1; // assume that all allocation queries coming from DXC belong to our allocator
-	}
-
-	void STDCALL HeapMinimize() override
-	{
-		// nothing
-	}
-
-	// IUnknown
-
-	ULONG STDCALL AddRef() override
-	{
-		return ++RefCount;
-	}
-
-	ULONG STDCALL Release() override
-	{
-		check(RefCount > 0);
-		return --RefCount;
-	}
-
-	HRESULT STDCALL QueryInterface(REFIID iid, void** ppvObject) override
-	{
-		checkNoEntry(); // We do not expect or support QI on DXC allocator replacement
-		return ERROR_NOINTERFACE;
-	}
-};
-
-static IMalloc* GetDxcMalloc()
-{
-	static FDxcMalloc Instance;
-	return &Instance;
-}
 
 
 static dxc::DxcDllSupport& GetDxcDllHelper()
@@ -594,7 +527,7 @@ static HRESULT RemoveReflectionData(dxc::DxcDllSupport& DxcDllHelper, TRefCountP
 	TRefCountPtr<IDxcContainerBuilder> Builder;
 	TRefCountPtr<IDxcBlob> StrippedDxil;
 
-	VERIFYHRESULT(DxcDllHelper.CreateInstance2(GetDxcMalloc(), CLSID_DxcContainerBuilder, Builder.GetInitReference()));
+	VERIFYHRESULT(DxcDllHelper.CreateInstance2(UE::ShaderCompilerCommon::GetDxcMalloc(), CLSID_DxcContainerBuilder, Builder.GetInitReference()));
 	VERIFYHRESULT(Builder->Load(Dxil));
 
 	HRESULT Res = Builder->RemovePart(DXC_PART_REFLECTION_DATA);
@@ -624,10 +557,10 @@ static HRESULT D3DCompileToDxil(const char* SourceText, const FDxcArguments& Arg
 	dxc::DxcDllSupport& DxcDllHelper = GetDxcDllHelper();
 
 	TRefCountPtr<IDxcCompiler3> Compiler;
-	VERIFYHRESULT(DxcDllHelper.CreateInstance2(GetDxcMalloc(), CLSID_DxcCompiler, Compiler.GetInitReference()));
+	VERIFYHRESULT(DxcDllHelper.CreateInstance2(UE::ShaderCompilerCommon::GetDxcMalloc(), CLSID_DxcCompiler, Compiler.GetInitReference()));
 
 	TRefCountPtr<IDxcLibrary> Library;
-	VERIFYHRESULT(DxcDllHelper.CreateInstance2(GetDxcMalloc(), CLSID_DxcLibrary, Library.GetInitReference()));
+	VERIFYHRESULT(DxcDllHelper.CreateInstance2(UE::ShaderCompilerCommon::GetDxcMalloc(), CLSID_DxcLibrary, Library.GetInitReference()));
 
 	TRefCountPtr<IDxcBlobEncoding> TextBlob;
 	VERIFYHRESULT(Library->CreateBlobWithEncodingFromPinned((LPBYTE)SourceText, FCStringAnsi::Strlen(SourceText), CP_UTF8, TextBlob.GetInitReference()));
@@ -653,7 +586,7 @@ static HRESULT D3DCompileToDxil(const char* SourceText, const FDxcArguments& Arg
 		{
 			// https://www.wihlidal.com/blog/pipeline/2018-09-16-dxil-signing-post-compile/
 			TRefCountPtr<IDxcValidator> Validator;
-			VERIFYHRESULT(DxcDllHelper.CreateInstance2(GetDxcMalloc(), CLSID_DxcValidator, Validator.GetInitReference()));
+			VERIFYHRESULT(DxcDllHelper.CreateInstance2(UE::ShaderCompilerCommon::GetDxcMalloc(), CLSID_DxcValidator, Validator.GetInitReference()));
 
 		#if 0
 			struct FDxilMinimalHeader
@@ -742,6 +675,11 @@ inline bool IsCompatibleBinding(const D3D12_SHADER_INPUT_BIND_DESC& BindDesc, ui
 	{
 		const bool bIsAMDExtensionDX12 = (FCStringAnsi::Strcmp(BindDesc.Name, "AmdExtD3DShaderIntrinsicsUAV") == 0);
 		bIsCompatibleBinding = bIsAMDExtensionDX12 && (BindDesc.Space == AGS_DX12_SHADER_INSTRINSICS_SPACE_ID);
+	}
+	if (!bIsCompatibleBinding)
+	{
+		const bool bIsNVExtension = (FCStringAnsi::Strcmp(BindDesc.Name, "g_NvidiaExt") == 0);
+		bIsCompatibleBinding = bIsNVExtension && (BindDesc.Space == UE_HLSL_SPACE_NV_SHADER_EXTN);
 	}
 	if (!bIsCompatibleBinding)
 	{
@@ -891,7 +829,7 @@ bool CompileAndProcessD3DShaderDXC(
 
 		dxc::DxcDllSupport& DxcDllHelper = GetDxcDllHelper();
 		TRefCountPtr<IDxcUtils> Utils;
-		VERIFYHRESULT(DxcDllHelper.CreateInstance2(GetDxcMalloc(), CLSID_DxcUtils, Utils.GetInitReference()));
+		VERIFYHRESULT(DxcDllHelper.CreateInstance2(UE::ShaderCompilerCommon::GetDxcMalloc(), CLSID_DxcUtils, Utils.GetInitReference()));
 		DxcBuffer ReflBuffer = { 0 };
 		ReflBuffer.Ptr = ReflectionBlob->GetBufferPointer();
 		ReflBuffer.Size = ReflectionBlob->GetBufferSize();
@@ -901,7 +839,7 @@ bool CompileAndProcessD3DShaderDXC(
 		if ((Input.Target.GetFrequency() == SF_Compute || Input.Target.GetFrequency() == SF_WorkGraphComputeNode) && Input.Environment.CompilerFlags.Contains(CFLAG_CheckForDerivativeOps))
 		{
 			TRefCountPtr<IDxcContainerReflection> ContainerRefl;
-			VERIFYHRESULT(DxcDllHelper.CreateInstance2(GetDxcMalloc(), CLSID_DxcContainerReflection, ContainerRefl.GetInitReference()));
+			VERIFYHRESULT(DxcDllHelper.CreateInstance2(UE::ShaderCompilerCommon::GetDxcMalloc(), CLSID_DxcContainerReflection, ContainerRefl.GetInitReference()));
 			VERIFYHRESULT(ContainerRefl->Load(ShaderBlob));
 
 			uint32 PartCount = 0;
@@ -1109,13 +1047,13 @@ bool CompileAndProcessD3DShaderDXC(
 						}
 					}
 
-					Output.Errors.Add(MoveTemp(ErrorString));
+					Output.Errors.Emplace(MoveTemp(ErrorString));
 					Output.bSucceeded = false;
 				}
 			}
 			else
 			{
-				UE_LOG(LogD3DShaderCompiler, Fatal, TEXT("Failed to find required points in the shader library."));
+				UE_LOGF(LogD3DShaderCompiler, Fatal, "Failed to find required points in the shader library.");
 				Output.bSucceeded = false;
 			}
 		}
@@ -1301,7 +1239,7 @@ bool CompileAndProcessD3DShaderDXC(
 			const bool bKnownError = ErrorMsg[0] != TEXT('\0');
 
 			FString ErrorString = FString::Printf(TEXT("D3DCompileToDxil failed. Error code: %s (0x%08X)."), bKnownError ? ErrorMsg : TEXT("Unknown error"), (int)D3DCompileToDxilResult);
-			Output.Errors.Add(MoveTemp(ErrorString));
+			Output.Errors.Emplace(MoveTemp(ErrorString));
 		}
 	}
 

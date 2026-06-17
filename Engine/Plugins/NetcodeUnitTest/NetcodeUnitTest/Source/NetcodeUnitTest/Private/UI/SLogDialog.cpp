@@ -142,7 +142,7 @@ public:
 			break;
 
 		default:
-			UE_LOG(LogUnitTest, Fatal, TEXT("Invalid Message Type"));
+			UE_LOGF(LogUnitTest, Fatal, "Invalid Message Type");
 		}
 
 #undef ADD_SLOT

@@ -33,7 +33,7 @@ class FPBDVolumeConstraintBase
 		}
 		RefVolume /= (FSolverReal)9.;
 	}
-	virtual ~FPBDVolumeConstraintBase() {}
+	virtual ~FPBDVolumeConstraintBase() = default;
 
 	TArray<FSolverReal> GetWeights(const FSolverParticles& InParticles, const FSolverReal Alpha) const
 	{

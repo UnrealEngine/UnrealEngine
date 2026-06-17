@@ -65,6 +65,20 @@ UE_NET_IMPLEMENT_SERIALIZER(FPredictionKeyNetSerializer);
 const FPredictionKeyNetSerializer::ConfigType FPredictionKeyNetSerializer::DefaultConfig;
 FPredictionKeyNetSerializer::FNetSerializerRegistryDelegates FPredictionKeyNetSerializer::NetSerializerRegistryDelegates;
 
+const UNetConnection* GetNetConnectionEnsured(const FNetSerializationContext& Context, uint32 ConnectionId)
+{
+	// We won't always have UserData e.g. we could be (de-)serializing a default state for delta serialization
+	if (UObject* UserData = Context.GetLocalConnectionUserData(ConnectionId))
+	{
+		const UNetConnection* NetConnection = Cast<UNetConnection>(UserData);
+		ensureMsgf(NetConnection, TEXT("Expected FNetSerializationContext::GetLocalConnectionUserData to always return a NetConnection. Instead we received %s"), *GetNameSafe(UserData));
+
+		return NetConnection;
+	}
+
+	return nullptr;
+}
+
 void FPredictionKeyNetSerializer::Serialize(FNetSerializationContext& Context, const FNetSerializeArgs& Args)
 {
 	const QuantizedType& Value = *reinterpret_cast<QuantizedType*>(Args.Source);
@@ -72,7 +86,11 @@ void FPredictionKeyNetSerializer::Serialize(FNetSerializationContext& Context, c
 	FNetBitStreamWriter* Writer = Context.GetBitStreamWriter();
 
 	Writer->WriteBool(Value.bIsServerInitiated);
-	const bool bShouldWriteKey = (Value.CurrentKey > 0) && (Value.bIsServerInitiated || (Value.OwningConnectionId == 0) || (Value.OwningConnectionId == Context.GetLocalConnectionId()));
+
+	const UNetConnection* NetConnection = GetNetConnectionEnsured(Context, Context.GetLocalConnectionId());
+	const bool bIsServerSendingToProxy = NetConnection && NetConnection->IsProxyConnection();
+	const bool bIsProxySendingToServer = NetConnection && (NetConnection->GetDriver()->GetProxyType() == UE::Net::EProxyType::Backend);
+	const bool bShouldWriteKey = (Value.CurrentKey > 0) && (Value.bIsServerInitiated || (Value.OwningConnectionId == 0) || (Value.OwningConnectionId == Context.GetLocalConnectionId()) || bIsServerSendingToProxy || bIsProxySendingToServer);
 	if (Writer->WriteBool(bShouldWriteKey))
 	{
 		Writer->WriteBits(Value.CurrentKey, 15U);
@@ -110,12 +128,17 @@ void FPredictionKeyNetSerializer::Quantize(FNetSerializationContext&, const FNet
 	{
 		Target.CurrentKey = uint16(Source.Current);
 
-		// The owning connection is only relevant if the key is valid.
+		// The owning connection is only relevant if the key is valid and we've _received_ this key previously (PredictiveConnectionObjectKey was set)
 		if (UPackageMapClient* PackageMap = Cast<UPackageMapClient>(Source.PredictiveConnectionObjectKey.ResolveObjectPtr()))
 		{
 			if (const UNetConnection* Connection = PackageMap->GetConnection())
 			{
-				Target.OwningConnectionId = Connection->GetConnectionHandle().GetParentConnectionId();
+				uint32 OwningConnectionId = Connection->GetConnectionHandle().GetParentConnectionId();
+
+				ensureMsgf(!Target.OwningConnectionId || Target.OwningConnectionId == OwningConnectionId,
+					TEXT("FPredictionKeyNetSerializer::Quantize is stomping an existing OwningConnectionId with a new one (this should never happen)"));
+
+				Target.OwningConnectionId = OwningConnectionId;
 			}
 		}
 	}
@@ -128,16 +151,13 @@ void FPredictionKeyNetSerializer::Dequantize(FNetSerializationContext& Context, 
 
 	Target.bIsServerInitiated = Source.bIsServerInitiated;
 	Target.Current = int16(Source.CurrentKey);
+
+	// This is set in Deserialize if the key is valid.
 	if (Source.OwningConnectionId != 0)
 	{
-		UObject* UserData = Context.GetLocalConnectionUserData(Source.OwningConnectionId);
-		if (UNetConnection* NetConnection = Cast<UNetConnection>(UserData))
+		if (const UNetConnection* NetConnection = GetNetConnectionEnsured(Context, Source.OwningConnectionId))
 		{
 			Target.PredictiveConnectionObjectKey = FObjectKey(NetConnection->PackageMap);
-		}
-		else
-		{
-			checkf(UserData == nullptr, TEXT("Unexpected user data type %s"), ToCStr(UserData->GetClass()->GetFName().ToString()));
 		}
 	}
 }

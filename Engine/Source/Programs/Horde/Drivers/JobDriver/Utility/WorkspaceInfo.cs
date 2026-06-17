@@ -279,8 +279,10 @@ namespace JobDriver.Utility
 			const string ManagedWorkspaceValue = "managedWorkspace";
 			const string NumParallelSyncThreadsKey = "numParallelSyncThreads";
 			const string MaxFileConcurrencyKey = "maxFileConcurrency";
+			const string MaxFileScanConcurrencyKey = "maxFileScanConcurrency";
 			const string MinScratchSpaceKey = "minScratchSpace";
 			const string UseHaveTableKey = "useHaveTable";
+			const string UseModTimeKey = "useModTime";
 			const string PreferNativeClientKey = "preferNativeClient";
 
 			ManagedWorkspaceOptions options = new ManagedWorkspaceOptions();
@@ -305,6 +307,10 @@ namespace JobDriver.Utility
 					{
 						options = options with { MaxFileConcurrency = v };
 					}
+					if (Int32.TryParse(MaxFileScanConcurrencyKey, out v))
+					{
+						options = options with { MaxFileScanConcurrency = v };
+					}
 					if (Int32.TryParse(nameValues[MinScratchSpaceKey], out v))
 					{
 						options = options with { MinScratchSpace = v };
@@ -316,6 +322,10 @@ namespace JobDriver.Utility
 					if (String.Equals(nameValues[PreferNativeClientKey], "true", StringComparison.OrdinalIgnoreCase) && RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
 					{
 						options = options with { PreferNativeClient = true };
+					}
+					if (String.Equals(nameValues[UseModTimeKey], "true", StringComparison.OrdinalIgnoreCase))
+					{
+						options = options with { UseModTime = true };
 					}
 				}
 			}
@@ -494,7 +504,7 @@ namespace JobDriver.Utility
 				if (records.Count > 0 && records[0].Files.Count > 0)
 				{
 					logger.LogInformation("Deleting shelved files in changelist {Change}", pendingChange.Number);
-					await perforce.DeleteChangeAsync(DeleteChangeOptions.None, pendingChange.Number, cancellationToken);
+					await perforce.DeleteShelvedFilesAsync(pendingChange.Number, FileSpecList.Any, cancellationToken);
 				}
 
 				// delete the changelist

@@ -53,10 +53,6 @@ void UWorldPartitionRuntimeCellData::ResetStreamingSourceInfo(const FWorldPartit
 }
 
 DECLARE_CYCLE_STAT_WITH_FLAGS(TEXT("Append Streaming Source Info"), STAT_WorldPartitionAppendStreamingSourceInfo, STATGROUP_WorldPartition, EStatFlags::Verbose);
-void UWorldPartitionRuntimeCellData::AppendStreamingSourceInfo(const FWorldPartitionStreamingSource& Source, const FSphericalSector& SourceShape, const FWorldPartitionStreamingContext& Context) const
-{
-	AppendStreamingSourceInfo(Source, SourceShape, Context, false);
-}
 
 void UWorldPartitionRuntimeCellData::AppendStreamingSourceInfo(const FWorldPartitionStreamingSource& Source, const FSphericalSector& SourceShape, const FWorldPartitionStreamingContext& Context, bool bBlockOnSlowLoading) const
 {
@@ -84,20 +80,20 @@ void UWorldPartitionRuntimeCellData::AppendStreamingSourceInfo(const FWorldParti
 
 		CachedMinSquareDistanceToBlockingSource = FMath::Min(CellToSourceSquareDistance, CachedMinSquareDistanceToBlockingSource);
 
-		const double BlockOnSlowStreamingRatio = FMath::Sqrt(CachedMinSquareDistanceToBlockingSource) / SourceShape.GetRadius();
+		const double BlockOnSlowStreamingRatio = FMath::SafeDivide(FMath::Sqrt(CachedMinSquareDistanceToBlockingSource), SourceShape.GetRadius());
 		CachedMinBlockOnSlowStreamingRatio = FMath::Min(CachedMinBlockOnSlowStreamingRatio, BlockOnSlowStreamingRatio);
 	}
 
 	CachedMinSquareDistanceToSource = FMath::Min(CellToSourceSquareDistance, CachedMinSquareDistanceToSource);
 
-	const double SlowStreamingRatio = FMath::Sqrt(CachedMinSquareDistanceToSource) / SourceShape.GetRadius();
+	const double SlowStreamingRatio = FMath::SafeDivide(FMath::Sqrt(CachedMinSquareDistanceToSource), SourceShape.GetRadius());
 	CachedMinSlowStreamingRatio = FMath::Min(CachedMinSlowStreamingRatio, SlowStreamingRatio);
 
 	// Compute square distance from cell to source ratio
-	const double SoureDistanceRatio = FMath::Clamp(ContentBounds.ComputeSquaredDistanceToPoint(SourceShape.GetCenter()) / FMath::Square(SourceShape.GetRadius()), 0.0f, 1.0f);
+	const double SourceDistanceRatio = FMath::Clamp(FMath::SafeDivide(ContentBounds.ComputeSquaredDistanceToPoint(SourceShape.GetCenter()), FMath::Square(SourceShape.GetRadius())), 0.0f, 1.0f);
 
 	// Compute final cell priority for this source
-	const double SortingPriority = SoureDistanceRatio * SourceCosAngleRatio;
+	const double SortingPriority = SourceDistanceRatio * SourceCosAngleRatio;
 
 	// Update if lower
 	CachedMinSpatialSortingPriority = FMath::Min(CachedMinSpatialSortingPriority, SortingPriority);

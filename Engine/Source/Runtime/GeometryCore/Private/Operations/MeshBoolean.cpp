@@ -265,7 +265,7 @@ bool FMeshBoolean::ComputeWithCustomInside(FCustomInsideMeshTest InsideMeshA, FC
 		return false;
 	}
 
-	bool bOpOnSingleMesh = Operation == EBooleanOp::TrimInside || Operation == EBooleanOp::TrimOutside || Operation == EBooleanOp::NewGroupInside || Operation == EBooleanOp::NewGroupOutside;
+	bool bOpOnSingleMesh = OperatesOnSingleMesh(Operation);
 
 	// cut the meshes
 	FMeshMeshCut Cut(CutMesh[0], CutMesh[1]);

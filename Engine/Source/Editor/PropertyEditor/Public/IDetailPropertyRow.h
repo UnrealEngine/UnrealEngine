@@ -179,7 +179,7 @@ private:
 class IDetailPropertyRow
 {
 public:
-	virtual ~IDetailPropertyRow(){}
+	virtual ~IDetailPropertyRow()= default;
 
 	/** @return the property handle for the property on this row */
 	virtual TSharedPtr<IPropertyHandle> GetPropertyHandle() const = 0;

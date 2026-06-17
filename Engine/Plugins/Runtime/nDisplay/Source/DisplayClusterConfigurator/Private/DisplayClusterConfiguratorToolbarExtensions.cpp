@@ -24,7 +24,7 @@ void FDisplayClusterConfiguratorToolbarExtensions::RegisterToolbarExtensions()
 		{
 			if (const UWorld* World = GEditor->GetEditorWorldContext().World())
 			{
-				for (TActorIterator<ADisplayClusterRootActor> It(World); It; ++It)
+				if (TActorIterator<ADisplayClusterRootActor> It(World); It)
 				{
 					return true;
 				}

@@ -8,6 +8,7 @@ using EpicGames.Core;
 using EpicGames.UHT.Exporters.CodeGen;
 using EpicGames.UHT.Parsers;
 using EpicGames.UHT.Tables;
+using EpicGames.UHT.Tokenizer;
 using EpicGames.UHT.Utils;
 
 namespace EpicGames.UHT.Types
@@ -49,10 +50,16 @@ namespace EpicGames.UHT.Types
 		EditorOnly = 0x00000010,
 
 		/// <summary>
+		/// "ExternalVariable" metadata specified — marks an Input pin as a mutable input variable.
+		/// The parameter is directionally an input but generates a non-const reference (T&amp; instead of const T&amp;).
+		/// </summary>
+		InputVariable = 0x00000020,
+
+		/// <summary>
 		/// Set if the property is an enum
 		/// </summary>
 		IsEnum = 0x00010000,
-		
+
 		/// <summary>
 		/// Set if the property is an array
 		/// </summary>
@@ -178,6 +185,12 @@ namespace EpicGames.UHT.Types
 		public bool Singleton => ParameterFlags.HasAnyFlags(UhtRigVMParameterFlags.Singleton);
 
 		/// <summary>
+		/// True if the parameter is marked as "ExternalVariable" — a mutable input variable
+		/// </summary>
+		[JsonIgnore]
+		public bool InputVariable => ParameterFlags.HasAnyFlags(UhtRigVMParameterFlags.InputVariable);
+
+		/// <summary>
 		/// True if the parameter is editor only
 		/// </summary>
 		[JsonIgnore]
@@ -188,7 +201,7 @@ namespace EpicGames.UHT.Types
 		/// </summary>
 		[JsonIgnore]
 		public bool IsEnum => ParameterFlags.HasAnyFlags(UhtRigVMParameterFlags.IsEnum);
-		
+
 		/// <summary>
 		/// True if the parameter is an enum as byte
 		/// </summary>
@@ -223,6 +236,40 @@ namespace EpicGames.UHT.Types
 			ParameterFlags |= property.IsEditorOnlyProperty ? UhtRigVMParameterFlags.EditorOnly : UhtRigVMParameterFlags.None;
 			ParameterFlags |= property.MetaData.ContainsKey("Singleton") ? UhtRigVMParameterFlags.Singleton : UhtRigVMParameterFlags.None;
 			ParameterFlags |= property.MetaData.ContainsKey("Lazy") ? UhtRigVMParameterFlags.IsLazy : UhtRigVMParameterFlags.None;
+			ParameterFlags |= property.MetaData.ContainsKey("ExternalVariable") ? UhtRigVMParameterFlags.InputVariable : UhtRigVMParameterFlags.None;
+
+			// Validate ExternalVariable meta combinations before flag injection from Visible/Constant
+			// so that error messages reflect what the user actually wrote, not injected flags.
+			// Note: the Lazy + InputVariable check also lives here for the same reason (self-contained
+			// validation), even though the legacy Lazy + Output check remains in CollectRigVMMembers().
+			if (InputVariable)
+			{
+				if (!Input)
+				{
+					property.LogError($"RigVM Struct '{Property.Outer?.SourceName}' - Member '{Property.SourceName}' has 'ExternalVariable' metadata without 'Input'. ExternalVariable requires Input.");
+				}
+				if (Output)
+				{
+					property.LogError($"RigVM Struct '{Property.Outer?.SourceName}' - Member '{Property.SourceName}' has both 'Output' and 'ExternalVariable'. ExternalVariable is not compatible with Output.");
+				}
+				if (Constant)
+				{
+					property.LogError($"RigVM Struct '{Property.Outer?.SourceName}' - Member '{Property.SourceName}' has both 'Constant' and 'ExternalVariable'. ExternalVariable is not compatible with Constant.");
+				}
+				if (property.MetaData.ContainsKey("Visible"))
+				{
+					// 'Visible' means read-only display pin; ExternalVariable means mutable input variable.
+					// These are semantically incompatible — check here rather than relying on Visible's
+					// side-effect of injecting the Constant flag, which would produce a confusing error.
+					property.LogError($"RigVM Struct '{Property.Outer?.SourceName}' - Member '{Property.SourceName}' has both 'Visible' and 'ExternalVariable'. ExternalVariable is not compatible with Visible.");
+				}
+				// TRigVMLazyValue<const T&> wraps the value for deferred evaluation — it is incompatible
+				// with the mutable T& that InputVariable requires.
+				if (IsLazy)
+				{
+					property.LogError($"RigVM Struct '{Property.Outer?.SourceName}' - Member '{Property.SourceName}' has both 'Lazy' and 'ExternalVariable'. ExternalVariable is not compatible with Lazy.");
+				}
+			}
 
 			if (property.MetaData.ContainsKey("Visible"))
 			{
@@ -273,6 +320,34 @@ namespace EpicGames.UHT.Types
 		{
 			Name = name;
 			Type = type;
+		}
+
+		/// <summary>
+		/// Construct a type from the cache
+		/// </summary>
+		/// <param name="reader">Reader</param>
+		public UhtRigVMParameter(UhtInputCacheReader reader)
+		{
+			Property = reader.ReadType() as UhtProperty;
+			Name = reader.ReadString();
+			Type = reader.ReadString();
+			CastName = reader.ReadOptionalString();
+			CastType = reader.ReadOptionalString();
+			ParameterFlags = (UhtRigVMParameterFlags)reader.ReadUInt64();
+		}
+
+		/// <summary>
+		/// Write the output type
+		/// </summary>
+		/// <param name="writer"></param>
+		public void Write(UhtInputCacheWriter writer)
+		{
+			writer.WriteType(Property);
+			writer.WriteString(Name);
+			writer.WriteString(Type);
+			writer.WriteOptionalString(CastName);
+			writer.WriteOptionalString(CastType);
+			writer.WriteUInt64((ulong)ParameterFlags);
 		}
 
 		/// <summary>
@@ -355,7 +430,10 @@ namespace EpicGames.UHT.Types
 		public string TypeConstRef(bool castType = false)
 		{
 			string typeNoRef = TypeNoRef(castType);
-			if (typeNoRef.StartsWith("T", StringComparison.Ordinal) || typeNoRef.StartsWith("F", StringComparison.Ordinal))
+			int namespaceEndIndex = typeNoRef.LastIndexOf(':');
+			int firstTypeCharIndex = namespaceEndIndex >= 0 ? (namespaceEndIndex + 1) : 0;
+
+			if (typeNoRef.Length > 0 && (typeNoRef[firstTypeCharIndex] == 'T' || typeNoRef[firstTypeCharIndex] == 'F'))
 			{
 				return $"const {typeNoRef}&";
 			}
@@ -384,7 +462,7 @@ namespace EpicGames.UHT.Types
 		public string TypeNoRef(bool castType = false)
 		{
 			string typeOriginal = TypeOriginal(castType);
-			if (typeOriginal.EndsWith("&", StringComparison.Ordinal))
+			if (typeOriginal.EndsWith('&'))
 			{
 				return typeOriginal[0..^1];
 			}
@@ -431,12 +509,14 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <summary>
-		/// True if the parameter is constant
+		/// True if the parameter is constant.
+		/// InputVariable params are mutable inputs — they emit T&amp; not const T&amp;, so they are not const
+		/// even though they have the Input flag set.
 		/// </summary>
 		/// <returns>True if the parameter is constant</returns>
 		public bool IsConst()
 		{
-			return Constant || (Input && !Output);
+			return Constant || (Input && !Output && !InputVariable);
 		}
 
 		/// <summary>
@@ -513,7 +593,7 @@ namespace EpicGames.UHT.Types
 		/// <summary>
 		/// Method parameters
 		/// </summary>
-		public List<UhtRigVMParameter> Parameters { get; } = new List<UhtRigVMParameter>();
+		public List<UhtRigVMParameter> Parameters { get; } = [];
 
 		/// <summary>
 		/// If the method has a return value, return "return".  Otherwise return nothing.
@@ -534,6 +614,39 @@ namespace EpicGames.UHT.Types
 		/// </summary>
 		/// <returns>True if this method is a predicate</returns>
 		public string DllStorage { get; set; } = String.Empty;
+
+		/// <summary>
+		/// Construct a type from the cache
+		/// </summary>
+		public UhtRigVMMethodInfo()
+		{
+		}
+
+		/// <summary>
+		/// Construct a type from the cache
+		/// </summary>
+		/// <param name="reader">Reader</param>
+		public UhtRigVMMethodInfo(UhtInputCacheReader reader)
+		{
+			ReturnType = reader.ReadString();
+			Name = reader.ReadString();
+			Parameters = reader.ReadList((reader) => new UhtRigVMParameter(reader));
+			IsPredicate = reader.ReadBoolean();
+			DllStorage = reader.ReadString();
+		}
+
+		/// <summary>
+		/// Write the output type
+		/// </summary>
+		/// <param name="writer"></param>
+		public void Write(UhtInputCacheWriter writer)
+		{
+			writer.WriteString(ReturnType);
+			writer.WriteString(Name);
+			writer.WriteVariableLengthArray(Parameters, (writer, x) => x.Write(writer));
+			writer.WriteBoolean(IsPredicate);
+			writer.WriteString(DllStorage);
+		}
 	}
 
 	/// <summary>
@@ -574,14 +687,60 @@ namespace EpicGames.UHT.Types
 		public bool HasAnyExecuteContextMember { get; set; } = false;
 
 		/// <summary>
+		/// true if this struct has the Pure metadata (should receive const execute context)
+		/// </summary>
+		public bool IsPure { get; set; } = false;
+
+		/// <summary>
 		/// List of the members
 		/// </summary>
-		public List<UhtRigVMParameter> Members { get; } = new List<UhtRigVMParameter>();
+		public List<UhtRigVMParameter> Members { get; } = [];
 
 		/// <summary>
 		/// List of the methods
 		/// </summary>
-		public List<UhtRigVMMethodInfo> Methods { get; } = new List<UhtRigVMMethodInfo>();
+		public List<UhtRigVMMethodInfo> Methods { get; } = [];
+
+		/// <summary>
+		/// Construct a default instance
+		/// </summary>
+		public UhtRigVMStructInfo()
+		{
+		}
+
+		/// <summary>
+		/// Construct a type from the cache
+		/// </summary>
+		/// <param name="reader">Reader</param>
+		public UhtRigVMStructInfo(UhtInputCacheReader reader)
+		{
+			HasGetUpgradeInfoMethod = reader.ReadBoolean();
+			HasGetNextAggregateNameMethod = reader.ReadBoolean();
+			Name = reader.ReadString();
+			ExecuteContextType = reader.ReadString();
+			ExecuteContextMember = reader.ReadString();
+			HasAnyExecuteContextMember = reader.ReadBoolean();
+			IsPure = reader.ReadBoolean();
+			Members = reader.ReadList((reader) => new UhtRigVMParameter(reader));
+			Methods = reader.ReadList((reader) => new UhtRigVMMethodInfo(reader));
+		}
+
+		/// <summary>
+		/// Write the output type
+		/// </summary>
+		/// <param name="writer"></param>
+		public void Write(UhtInputCacheWriter writer)
+		{
+			writer.WriteBoolean(HasGetUpgradeInfoMethod);
+			writer.WriteBoolean(HasGetNextAggregateNameMethod);
+			writer.WriteString(Name);
+			writer.WriteString(ExecuteContextType);
+			writer.WriteString(ExecuteContextMember);
+			writer.WriteBoolean(HasAnyExecuteContextMember);
+			writer.WriteBoolean(IsPure);
+			writer.WriteVariableLengthArray(Members, (writer, x) => x.Write(writer));
+			writer.WriteVariableLengthArray(Methods, (writer, x) => x.Write(writer));
+		}
 	};
 
 	/// <summary>
@@ -620,11 +779,16 @@ namespace EpicGames.UHT.Types
 		/// "Parametric" specifier present
 		/// </summary>
 		IsVerseParametric = 1 << 4,
-		
+
 		/// <summary>
 		/// Indicates that the autogenerated functions of this struct will be DLL exported/imported
 		/// </summary>
 		MinimalAPI = 1 << 5,
+
+		/// <summary>
+		/// Mark the verse structure as persona constructible.
+		/// </summary>
+		IsVersePersonaConstructible = 1 << 6,
 	}
 
 	/// <summary>
@@ -763,6 +927,32 @@ namespace EpicGames.UHT.Types
 		/// <param name="lineNumber">Line number of the definition</param>
 		public UhtScriptStruct(UhtHeaderFile headerFile, UhtNamespace namespaceObj, UhtType outer, int lineNumber) : base(headerFile, namespaceObj, outer, lineNumber)
 		{
+		}
+
+		/// <summary>
+		/// Construct a type from the cache
+		/// </summary>
+		/// <param name="reader">Reader</param>
+		/// <param name="outer">Outer type</param>
+		public UhtScriptStruct(UhtInputCacheReader reader, UhtType outer) : base(reader, outer)
+		{
+			ScriptStructFlags = (EStructFlags)reader.ReadUInt64();
+			ScriptStructExportFlags = (UhtScriptStructExportFlags)reader.ReadUInt64();
+			MacroDeclaredLineNumber = reader.ReadInt32();
+			RigVMStructInfo = reader.ReadOptionalObject<UhtRigVMStructInfo>((reader) => new UhtRigVMStructInfo(reader));
+		}
+
+		/// <summary>
+		/// Write the output type
+		/// </summary>
+		/// <param name="writer"></param>
+		public override void Write(UhtInputCacheWriter writer)
+		{
+			base.Write(writer);
+			writer.WriteUInt64((ulong)ScriptStructFlags);
+			writer.WriteUInt64((ulong)ScriptStructExportFlags);
+			writer.WriteInt32(MacroDeclaredLineNumber);
+			writer.WriteOptionalObject(RigVMStructInfo, (reader) => RigVMStructInfo!.Write(writer));
 		}
 
 		#region Resolution support
@@ -921,7 +1111,7 @@ namespace EpicGames.UHT.Types
 			}
 
 			// Validate RigVM
-			if (RigVMStructInfo != null && MetaData.ContainsKey("Deprecated") && !RigVMStructInfo.HasGetUpgradeInfoMethod)
+			if (RigVMStructInfo != null && MetaData.ContainsKey(UhtNames.Deprecated) && !RigVMStructInfo.HasGetUpgradeInfoMethod)
 			{
 				this.LogError($"RigVMStruct '{SourceName}' is marked as deprecated but is missing 'GetUpgradeInfo method.");
 				this.LogError("Please implement a method like below:");
@@ -1004,21 +1194,21 @@ namespace EpicGames.UHT.Types
 			}
 			collector.AddExportType(this);
 			collector.AddDeclaration(this, UhtSingletonType.Registered);
-			collector.AddCrossModuleReference(this, UhtSingletonType.Registered);
+			collector.AddObjectReference(this, UhtSingletonType.Registered);
 			if (SuperScriptStruct != null)
 			{
-				collector.AddCrossModuleReference(SuperScriptStruct, UhtSingletonType.Registered);
+				collector.AddObjectReference(SuperScriptStruct, UhtSingletonType.Registered);
 			}
-			collector.AddCrossModuleReference(Package, UhtSingletonType.Registered);
+			collector.AddObjectReference(Package, UhtSingletonType.Registered);
 			foreach (UhtType child in Children)
 			{
 				child.CollectReferences(collector);
 			}
 
-			collector.AddCrossModuleReference(Session.UScriptStruct, UhtSingletonType.ConstInit);
+			collector.AddObjectReference(Session.UScriptStruct, UhtSingletonType.ConstInit);
 			for (UhtStruct? superStruct = SuperScriptStruct; superStruct is not null; superStruct = superStruct.SuperStruct)
 			{
-				collector.AddCrossModuleReference(superStruct, UhtSingletonType.ConstInit);
+				collector.AddObjectReference(superStruct, UhtSingletonType.ConstInit);
 			}
 		}
 
@@ -1062,6 +1252,8 @@ namespace EpicGames.UHT.Types
 							{
 								this.LogError($"RigVM Struct {SourceName} - Member {parameter.Name} is both an output and a lazy input.");
 							}
+							// Note: Lazy + InputVariable is validated in UhtRigVMParameter constructor
+							// alongside all other ExternalVariable combination checks.
 							RigVMStructInfo.Members.Add(parameter);
 						}
 					}
@@ -1070,6 +1262,21 @@ namespace EpicGames.UHT.Types
 				if (RigVMStructInfo.Members.Count > 64)
 				{
 					this.LogError($"RigVM Struct '{SourceName}' - has {RigVMStructInfo.Members.Count} members (64 is the limit).");
+				}
+
+				// ExternalVariable pins are mutable references — the node must have an execute
+				// context pin so it can be scheduled as a mutable (non-pure) operation.
+				// A struct with ExternalVariable but no execute pin would be neither meaningfully
+				// pure nor mutable, which is an invalid state.
+				bool bHasInputVariableMember = false;
+				foreach (UhtRigVMParameter m in RigVMStructInfo.Members)
+				{
+					if (m.InputVariable) { bHasInputVariableMember = true; break; }
+				}
+
+				if (!RigVMStructInfo.HasAnyExecuteContextMember && bHasInputVariableMember)
+				{
+					this.LogError($"RigVM Struct '{SourceName}' has one or more ExternalVariable properties but no execute context pin. ExternalVariable requires a mutable node — either declare an FRigVMExecuteContext (or subclass) member with no metadata on this struct, or inherit one from a base struct.");
 				}
 			}
 		}

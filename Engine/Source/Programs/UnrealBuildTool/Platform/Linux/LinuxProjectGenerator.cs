@@ -3,10 +3,10 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Text.RegularExpressions;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
-using UnrealBuildBase;
 
 namespace UnrealBuildTool
 {
@@ -20,8 +20,10 @@ namespace UnrealBuildTool
 		/// </summary>
 		/// <param name="Arguments">Command line arguments passed to the project generator</param>
 		/// <param name="Logger">Logger for output</param>
+#pragma warning disable IDE0060 // Remove unused parameter - constructor is found by reflection in GenerateProjectFilesMode.ExecuteAsync
 		public LinuxProjectGenerator(CommandLineArguments Arguments, ILogger Logger)
-			: base(Arguments, Logger)
+			: base(Logger)
+#pragma warning restore IDE0060
 		{
 		}
 
@@ -43,22 +45,24 @@ namespace UnrealBuildTool
 		/// <inheritdoc/>
 		public override IList<string> GetSystemIncludePaths(UEBuildTarget InTarget)
 		{
-			List<string> Result = new List<string>();
-			string EngineDirectory = Unreal.EngineDirectory.ToString();
+			List<string> Result = [];
 			string? UseLibcxxEnvVarOverride = Environment.GetEnvironmentVariable("UE_LINUX_USE_LIBCXX");
+			bool ShouldUseLibcxx = String.IsNullOrEmpty(UseLibcxxEnvVarOverride) || UseLibcxxEnvVarOverride == "1";
+
 			UnrealArch TargetArchitecture = InTarget.Architectures.SingleArchitecture;
-			if (String.IsNullOrEmpty(UseLibcxxEnvVarOverride) || UseLibcxxEnvVarOverride == "1")
-			{
-				if (TargetArchitecture == UnrealArch.X64 || TargetArchitecture == UnrealArch.Arm64)
-				{
-					// libc++ include directories
-					Result.Add(Path.Combine(EngineDirectory, "Source/ThirdParty/Unix/LibCxx/include/"));
-					Result.Add(Path.Combine(EngineDirectory, "Source/ThirdParty/Unix/LibCxx/include/c++/v1"));
-				}
-			}
 
 			UEBuildPlatformSDK BuildPlatformSdk = UEBuildPlatform.GetSDK(InTarget.Platform)!;
+			LinuxPlatformSDK? LinuxPlatformSdk = BuildPlatformSdk as LinuxPlatformSDK;
 			string? InternalSdkPath = BuildPlatformSdk.GetInternalSDKPath();
+			string? BaseLinuxPath = InternalSdkPath ?? LinuxPlatformSdk?.GetBaseLinuxPathForArchitecture(TargetArchitecture)?.FullName;
+
+			if (ShouldUseLibcxx && BaseLinuxPath is not null)
+			{
+				// libc++ include directories
+				Result.Add(Path.Combine(BaseLinuxPath, "include"));
+				Result.Add(Path.Combine(BaseLinuxPath, "include", "c++", "v1"));
+			}
+
 			if (InternalSdkPath != null)
 			{
 				string PlatformSdkVersionString = BuildPlatformSdk.GetInstalledVersion()!;
@@ -66,6 +70,7 @@ namespace UnrealBuildTool
 				string ClangIncludeDirectory = Path.Combine(InternalSdkPath, "lib/clang/" + Version + "/include/");
 
 				Result.Add(Path.Combine(InternalSdkPath, "include"));
+				Result.Add(Path.Combine(InternalSdkPath, "include/c++/v1"));
 				Result.Add(Path.Combine(InternalSdkPath, "usr/include"));
 				Result.Add(ClangIncludeDirectory);
 				if (!Directory.Exists(ClangIncludeDirectory))
@@ -75,7 +80,7 @@ namespace UnrealBuildTool
 				}
 			}
 
-			return Result;
+			return [.. Result.Distinct()];
 		}
 
 		/// <summary>

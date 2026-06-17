@@ -24,8 +24,8 @@ namespace Audio
 		float SampleRate = 0.f;
 		int32 NumChannels = 0;
 		Audio::FAlignedFloatBuffer* Audio = nullptr;
-		uint32 StartFrameOffset = 0;
-		uint32 NumEditedSamples = 0;
+		int32 StartSampleOffset = 0;
+		int32 NumEditedSamples = 0;
 	};
 
 	enum class ETransformationPriority : uint8
@@ -52,7 +52,7 @@ namespace Audio
 		virtual constexpr ETransformationPriority FileChangeLengthPriority() const { return ETransformationPriority::None; }
 		virtual bool CanChangeChannelCount() const { return false; }
 
-		virtual ~IWaveTransformation() {};
+		virtual ~IWaveTransformation() = default;
 	};
 
 	using FTransformationPtr = TUniquePtr<Audio::IWaveTransformation>;
@@ -83,6 +83,17 @@ struct FSoundWaveCuePoint
 	bool IsLoopRegion() const { return bIsLoopRegion; }
 	void SetLoopRegion(bool value) { bIsLoopRegion = value; }
 
+	const bool operator==(const FSoundWaveCuePoint& Other) const
+	{ 
+		return CuePointID == Other.CuePointID &&
+			FrameLength == Other.FrameLength &&
+			FramePosition == Other.FramePosition &&
+			Label == Other.Label &&
+			IsLoopRegion() == Other.IsLoopRegion();
+	}
+
+	const bool operator!=(const FSoundWaveCuePoint& Other) const { return !(*this == Other); }
+
 #if WITH_EDITORONLY_DATA
 	void ScaleFrameValues(float Factor)
 	{
@@ -111,10 +122,20 @@ struct FWaveTransformUObjectConfiguration
 	TArray<FSoundWaveCuePoint> WaveCues; // List of cues parsed from the wave file
 	bool bIsPreviewingLoopRegion = false;
 	bool bCachedSoundWaveLoopState = false;
+
+protected:
+	int64 OriginalNumFrames = 0;
+
+public:
+	void SetOriginalNumFrames(const int64 InOriginalNumFrames) { OriginalNumFrames = InOriginalNumFrames; }
+	const int64 GetOriginalNumFrames() const { return OriginalNumFrames; }
+
+	int64 GetStartFrameOffset() const { return FMath::RoundToInt64(StartTime * SampleRate); }
+	AUDIOEXTENSIONS_API int64 GetEndFrameOffset() const;
 };
 
 #if WITH_EDITORONLY_DATA
-// Information to be retrieved from each transformation (Add members as needed when new transformation types are added)
+// Information to be retrieved from each transformation (Add members as needed)
 struct FWaveformTransformationInfo
 {
 	TArray<FSoundWaveCuePoint> AllCuePoints; // Cue Points and Loop Regions
@@ -137,7 +158,7 @@ public:
 	// Sort to ensure proper order of operation for audio processing
 	static void SortTransformationsArray(TArray<TObjectPtr<UWaveformTransformationBase>>& InOutTransformations) 
 	{
-		Algo::Sort(InOutTransformations, [](const TObjectPtr<UWaveformTransformationBase>& TransformationA, const TObjectPtr<UWaveformTransformationBase>& TransformationB)
+		Algo::StableSort(InOutTransformations, [](const TObjectPtr<UWaveformTransformationBase>& TransformationA, const TObjectPtr<UWaveformTransformationBase>& TransformationB)
 			{
 				if ((!TransformationA && TransformationB) || (!TransformationA && !TransformationB))
 				{
@@ -155,6 +176,7 @@ public:
 #if WITH_EDITOR
 	virtual void OverwriteSoundWaveData(USoundWave& InOutSoundWave) {};
 	virtual void GetTransformationInfo(FWaveformTransformationInfo& InOutTransformationInfo) const {};
+	virtual FString GetTransformationHash() const PURE_VIRTUAL(UWaveformTransformationBase::GetTransformationHash, return FString(););
 
 	AUDIOEXTENSIONS_API virtual void PostEditUndo() override;
 	AUDIOEXTENSIONS_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;

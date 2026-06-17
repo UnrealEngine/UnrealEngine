@@ -35,7 +35,7 @@ bool UAudioCaptureComponent::Init(int32& SampleRate)
 		}
 		else
 		{
-			UE_LOG(LogAudio, Warning, TEXT("Attempted to open a capture device with the invalid SampleRate value of %i"), DeviceInfo.PreferredSampleRate);
+			UE_LOGF(LogAudio, Warning, "Attempted to open a capture device with the invalid SampleRate value of %i", DeviceInfo.PreferredSampleRate);
 		}
 		NumChannels = DeviceInfo.InputChannels;
 
@@ -50,7 +50,7 @@ bool UAudioCaptureComponent::Init(int32& SampleRate)
 		}
 		else
 		{
-			UE_LOG(LogAudio, Warning, TEXT("Attempted to open a device with the invalid NumChannels value of %i"), NumChannels);
+			UE_LOGF(LogAudio, Warning, "Attempted to open a device with the invalid NumChannels value of %i", NumChannels);
 		}
 
 	}
@@ -169,7 +169,7 @@ int32 UAudioCaptureComponent::OnGenerateAudio(float* OutAudio, int32 NumSamples)
 				}
 				else
 				{
-					UE_LOG(LogAudio, Warning, TEXT("Attempt to write past end of buffer in OnGenerateAudio, when we got more data from the synth"));
+					UE_LOGF(LogAudio, Warning, "Attempt to write past end of buffer in OnGenerateAudio, when we got more data from the synth");
 					return NumSamples;
 				}
 				// Track samples generated
@@ -193,7 +193,7 @@ int32 UAudioCaptureComponent::OnGenerateAudio(float* OutAudio, int32 NumSamples)
 			}
 			else
 			{
-				UE_LOG(LogAudio, Warning, TEXT("Attempt to read past end of buffer in OnGenerateAudio, when we did not get more data from the synth"));
+				UE_LOGF(LogAudio, Warning, "Attempt to read past end of buffer in OnGenerateAudio, when we did not get more data from the synth");
 				return NumSamples;
 			}
 			ReadSampleIndex += NumSamplesToCopy;

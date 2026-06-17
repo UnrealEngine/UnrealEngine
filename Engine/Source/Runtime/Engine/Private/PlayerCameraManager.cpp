@@ -23,6 +23,11 @@
 #include "TimerManager.h"
 #include "Camera/CameraLensEffectInterface.h"
 #include "GameDelegates.h"
+#include "ChaosVisualDebugger/ChaosVisualDebuggerTrace.h"
+
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+#include "UObject/RemoteObject.h"
+#endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PlayerCameraManager)
 
@@ -209,7 +214,7 @@ void APlayerCameraManager::AssignViewTarget(AActor* NewTarget, FTViewTarget& VT,
 		return;
 	}
 
-// 	UE_LOG(LogPlayerCameraManager, Log, TEXT("%f AssignViewTarget OldTarget: %s, NewTarget: %s, BlendTime: %f"), GetWorld()->TimeSeconds, VT.Target ? *VT.Target->GetFName().ToString() : TEXT("NULL"),
+// 	UE_LOGF(LogPlayerCameraManager, Log, "%f AssignViewTarget OldTarget: %ls, NewTarget: %ls, BlendTime: %f", GetWorld()->TimeSeconds, VT.Target ? *VT.Target->GetFName().ToString() : TEXT("NULL"),
 // 		NewTarget ? *NewTarget->GetFName().ToString() : TEXT("NULL"),
 // 		TransitionParams.BlendTime);
 
@@ -386,11 +391,11 @@ void APlayerCameraManager::UpdateViewTarget(FTViewTarget& OutVT, float DeltaTime
 	else
 	{
 
-		static const FName NAME_Fixed = FName(TEXT("Fixed"));
-		static const FName NAME_ThirdPerson = FName(TEXT("ThirdPerson"));
-		static const FName NAME_FreeCam = FName(TEXT("FreeCam"));
-		static const FName NAME_FreeCam_Default = FName(TEXT("FreeCam_Default"));
-		static const FName NAME_FirstPerson = FName(TEXT("FirstPerson"));
+		static const FName NAME_Fixed = FName("Fixed");
+		static const FName NAME_ThirdPerson = FName("ThirdPerson");
+		static const FName NAME_FreeCam = FName("FreeCam");
+		static const FName NAME_FreeCam_Default = FName("FreeCam_Default");
+		static const FName NAME_FirstPerson = FName("FirstPerson");
 
 		if (CameraStyle == NAME_Fixed)
 		{
@@ -682,6 +687,29 @@ void APlayerCameraManager::Destroyed()
 	Super::Destroyed();
 }
 
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+FRemoteServerId APlayerCameraManager::GetPreferredRemoteServer() const
+{
+	if (!AutoRTFM::IsClosed() && PCOwner.GetResidence() == EResidence::Remote)
+	{
+		// We are outside of a transaction (probably push migration step) and the
+		// PCOwner is already on another server - that IS its preferred server
+		FRemoteServerId PCServerId = UE::RemoteObject::Handle::GetOwnerServerId(PCOwner.GetRemoteId());
+		if (PCServerId.IsValid())
+		{
+			return PCServerId;
+		}
+	}
+	else if (APlayerController* LocalPC = PCOwner.Get())
+	{
+		return LocalPC->GetPreferredRemoteServer();
+	}
+	
+	// No PCOwner — stay where we are (don't use spatial delegate, our location is not meaningful)
+	return UE::RemoteObject::Handle::GetOwnerServerId(this);
+}
+#endif
+
 void APlayerCameraManager::InitializeFor(APlayerController* PC)
 {
 	FMinimalViewInfo DefaultFOVCache = GetCameraCacheView();
@@ -801,23 +829,27 @@ void APlayerCameraManager::UpdateCamera(float DeltaTime)
 			const float ClientNetCamUpdateDeltaTime = GameNetworkManager->ClientNetCamUpdateDeltaTime;
 			const float ClientNetCamUpdatePositionLimit = GameNetworkManager->ClientNetCamUpdatePositionLimit;
 
-			const FMinimalViewInfo& CurrentPOV = GetCameraCacheView();
-			const FMinimalViewInfo& LastPOV = GetLastFrameCameraCacheView();
+			FVector LastCachedCameraLocation;
+			FRotator LastCachedCameraRotation;
+			GetLastFrameCameraCacheLocationAndRotationForServer(LastCachedCameraLocation, LastCachedCameraRotation);
+			FVector CachedCameraLocation;
+			FRotator CachedCameraRotation;
+			GetCameraCacheLocationAndRotationForServer(CachedCameraLocation, CachedCameraRotation);
 
-			FVector ClientCameraPosition = FRepMovement::RebaseOntoZeroOrigin(CurrentPOV.Location, this);
-			FVector PrevClientCameraPosition = FRepMovement::RebaseOntoZeroOrigin(LastPOV.Location, this);
+			FVector ClientCameraPosition = FRepMovement::RebaseOntoZeroOrigin(CachedCameraLocation, this);
+			FVector PrevClientCameraPosition = FRepMovement::RebaseOntoZeroOrigin(LastCachedCameraLocation, this);
 
 			const bool bPositionThreshold = (ClientCameraPosition - PrevClientCameraPosition).SizeSquared() > (ClientNetCamUpdatePositionLimit * ClientNetCamUpdatePositionLimit);
 
 			if (bPositionThreshold || (TimeSinceLastServerUpdateCamera > ClientNetCamUpdateDeltaTime))
 			{
 				// compress the rotation down to 4 bytes
-				int32 const ShortYaw = FRotator::CompressAxisToShort(CurrentPOV.Rotation.Yaw);
-				int32 const ShortPitch = FRotator::CompressAxisToShort(CurrentPOV.Rotation.Pitch);
+				int32 const ShortYaw = FRotator::CompressAxisToShort(CachedCameraRotation.Yaw);
+				int32 const ShortPitch = FRotator::CompressAxisToShort(CachedCameraRotation.Pitch);
 				int32 const CompressedRotation = (ShortYaw << 16) | ShortPitch;
 
-				int32 const PrevShortYaw = FRotator::CompressAxisToShort(LastPOV.Rotation.Yaw);
-				int32 const PrevShortPitch = FRotator::CompressAxisToShort(LastPOV.Rotation.Pitch);
+				int32 const PrevShortYaw = FRotator::CompressAxisToShort(LastCachedCameraRotation.Yaw);
+				int32 const PrevShortPitch = FRotator::CompressAxisToShort(LastCachedCameraRotation.Pitch);
 				int32 const PrevCompressedRotation = (PrevShortYaw << 16) | PrevShortPitch;
 
 				if ((CompressedRotation != PrevCompressedRotation) || !ClientCameraPosition.Equals(PrevClientCameraPosition) || (TimeSinceLastServerUpdateCamera > ServerUpdateCameraTimeout))
@@ -831,6 +863,14 @@ void APlayerCameraManager::UpdateCamera(float DeltaTime)
 			bShouldSendClientSideCameraUpdate = false;
 		}
 	}
+
+#if WITH_CHAOS_VISUAL_DEBUGGER
+	if (FChaosVisualDebuggerTrace::IsTracing())
+	{
+		const FMinimalViewInfo& NewInfo = GetCameraCacheView();
+		CVD_TRACE_CAMERA(this, GetWorld(), GetFName(), NewInfo.Location, FQuat(NewInfo.Rotation), NewInfo.FOV);
+	}
+#endif
 }
 
 bool APlayerCameraManager::AllowPhotographyMode() const
@@ -1419,6 +1459,20 @@ const FMinimalViewInfo& APlayerCameraManager::GetCameraCacheView() const
 const FMinimalViewInfo& APlayerCameraManager::GetLastFrameCameraCacheView() const
 {
 	return LastFrameCameraCachePrivate.POV;
+}
+
+void APlayerCameraManager::GetCameraCacheLocationAndRotationForServer(FVector& OutLocation, FRotator& OutRotation) const
+{
+	const FMinimalViewInfo& ViewInfo = GetCameraCacheView();
+	OutLocation = ViewInfo.Location;
+	OutRotation = ViewInfo.Rotation;
+}
+
+void APlayerCameraManager::GetLastFrameCameraCacheLocationAndRotationForServer(FVector& OutLocation, FRotator& OutRotation) const
+{
+	const FMinimalViewInfo& ViewInfo = GetLastFrameCameraCacheView();
+	OutLocation = ViewInfo.Location;
+	OutRotation = ViewInfo.Rotation;
 }
 
 //////////////////////////////////////////////////////////////////////////

@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SlateIM.h"
 
@@ -49,5 +49,12 @@ namespace SlateIM
 	void MaxHeight(float InMaxHeight)
 	{
 		FSlateIMManager::Get().NextMaxHeight = InMaxHeight;
+	}
+
+	void Maximize()
+	{
+		HAlign(HAlign_Fill);
+		VAlign(VAlign_Fill);
+		Fill();
 	}
 }

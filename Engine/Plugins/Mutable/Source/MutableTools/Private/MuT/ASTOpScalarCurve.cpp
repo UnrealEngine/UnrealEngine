@@ -3,7 +3,7 @@
 #include "MuT/ASTOpScalarCurve.h"
 
 #include "HAL/PlatformMath.h"
-#include "MuR/ModelPrivate.h"
+#include "MuR/Model.h"
 #include "MuR/RefCounted.h"
 #include "MuR/Types.h"
 
@@ -31,11 +31,13 @@ namespace UE::Mutable::Private
 	}
 
 
-	uint64 ASTOpScalarCurve::Hash() const
+	uint32 ASTOpScalarCurve::Hash() const
 	{
-		uint64 res = std::hash<uint64>()(size_t(EOpType::SC_CURVE));
-		hash_combine(res, Curve.Keys.Num());
-		return res;
+		uint32 Result = GetTypeHash(GetOpType());
+
+		Result = HashCombineFast(Result, GetTypeHash(Curve));
+		
+		return Result;
 	}
 
 
@@ -59,20 +61,21 @@ namespace UE::Mutable::Private
 	}
 
 
-	void ASTOpScalarCurve::Link(FProgram& program, FLinkerOptions*)
+	void ASTOpScalarCurve::Link(FProgram& Program, FLinkerOptions*)
 	{
-		if (!linkedAddress)
+		if (!LinkedAddress)
 		{
-			OP::ScalarCurveArgs Args;
+			FOperation::ScalarCurveArgs Args;
 			FMemory::Memzero(Args);
-			Args.time = time ? time->linkedAddress : 0;
-			Args.curve = program.AddConstant(Curve);
 
-			linkedAddress = (OP::ADDRESS)program.OpAddress.Num();
-			//program.m_code.push_back(op);
-			program.OpAddress.Add((uint32_t)program.ByteCode.Num());
-			AppendCode(program.ByteCode, EOpType::SC_CURVE);
-			AppendCode(program.ByteCode, Args);
+			Args.time = time ? time->LinkedAddress : 0;
+			Args.curve = Program.AddConstant(Curve);
+
+			++Program.NumOps;
+			LinkedAddress = MakeProgramAddress(GetOpType(), Program.ByteCode.Num());
+			
+			AppendCode(Program.ByteCode, GetOpType());
+			AppendCode(Program.ByteCode, Args);
 		}
 
 	}

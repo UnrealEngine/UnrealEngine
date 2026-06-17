@@ -24,6 +24,8 @@ public:
 	UE_API void SetPlayheadPosition(const float InNewPosition);
 	UE_API void OnStyleUpdated(const FPlayheadOverlayStyle UpdatedStyle);
 
+	UE_API void SetPlayheadVisible(bool Enable);
+
 private:
 	UE_API virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
 	UE_API virtual FVector2D ComputeDesiredSize(float) const override;
@@ -38,6 +40,7 @@ private:
 	float DesiredHeight = 0.f;
 
 	float PlayheadPosition = 0.f;
+	bool bIsVisible = true;
 };
 
 #undef UE_API

@@ -207,6 +207,13 @@ FString UPCGMetadataRotatorSettings::GetAdditionalTitleInformation() const
 }
 
 #if WITH_EDITOR
+bool UPCGMetadataRotatorSettings::IsPinDefaultValueMetadataTypeValid(FName PinLabel, const EPCGMetadataTypes DataType) const
+{
+	return DataType == EPCGMetadataTypes::Rotator
+		|| DataType == EPCGMetadataTypes::Vector
+		|| DataType == EPCGMetadataTypes::Double;
+}
+
 FName UPCGMetadataRotatorSettings::GetDefaultNodeName() const
 {
 	return TEXT("AttributeRotatorOp");
@@ -232,13 +239,6 @@ void UPCGMetadataRotatorSettings::ApplyPreconfiguredSettings(const FPCGPreConfig
 			Operation = EPCGMetadataRotatorOperation(PreconfiguredInfo.PreconfiguredIndex);
 		}
 	}
-}
-
-bool UPCGMetadataRotatorSettings::IsPinDefaultValueMetadataTypeValid(FName PinLabel, const EPCGMetadataTypes DataType) const
-{
-	return DataType == EPCGMetadataTypes::Rotator
-		|| DataType == EPCGMetadataTypes::Vector
-		|| DataType == EPCGMetadataTypes::Double;
 }
 
 EPCGMetadataTypes UPCGMetadataRotatorSettings::GetPinInitialDefaultValueType(const FName PinLabel) const

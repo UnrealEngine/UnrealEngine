@@ -5,6 +5,9 @@
 #include "ScreenPass.h"
 
 class FLocalExposureParameters;
+class FScene;
+struct FPostProcessSettings;
+enum EAutoExposureMethod : int;
 
 namespace AutoExposurePermutation
 {
@@ -18,6 +21,13 @@ namespace AutoExposurePermutation
 
 	FCommonDomain BuildCommonPermutationDomain();
 } // namespace AutoExposurePermutation
+
+namespace EyeAdaptation
+{
+	float GetCachedLightingPreExposure();
+
+	bool WriteWarnings(const FScene* Scene, const FViewInfo& View, FScreenMessageWriter* Writer);
+}
 
 // For converting the auto exposure to new values from 4.24 to 4.25
 float CalculateEyeAdaptationParameterExposureConversion(const FPostProcessSettings& Settings, const bool bExtendedLuminanceRange);
@@ -57,7 +67,7 @@ struct FUpdateExposureCompensationCurveLUTTaskData
 void BeginUpdateExposureCompensationCurveLUT(TArrayView<FViewInfo> Views, FUpdateExposureCompensationCurveLUTTaskData* TaskData);
 void FinishUpdateExposureCompensationCurveLUT(FRHICommandListImmediate& RHICmdList, FUpdateExposureCompensationCurveLUTTaskData* TaskData);
 
-BEGIN_SHADER_PARAMETER_STRUCT(FEyeAdaptationParameters, )
+BEGIN_SHADER_PARAMETER_STRUCT(FEyeAdaptationScalarParameters, )
 	SHADER_PARAMETER(float, ExposureLowPercent)
 	SHADER_PARAMETER(float, ExposureHighPercent)
 	SHADER_PARAMETER(float, MinAverageLuminance)
@@ -84,13 +94,19 @@ BEGIN_SHADER_PARAMETER_STRUCT(FEyeAdaptationParameters, )
 	SHADER_PARAMETER(float, ForceTarget)
 	SHADER_PARAMETER(int, VisualizeDebugType)
 	SHADER_PARAMETER(FVector2f, EV100ToExposureCompensationCurveLUTScaleBias)
-	SHADER_PARAMETER_TEXTURE(Texture2D, ExposureCompensationCurveLUT)
+END_SHADER_PARAMETER_STRUCT()
+
+BEGIN_SHADER_PARAMETER_STRUCT(FEyeAdaptationParameters, )
+	SHADER_PARAMETER_STRUCT_INCLUDE(FEyeAdaptationScalarParameters, Scalars)
+
+	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, ExposureCompensationCurveLUT)
 	SHADER_PARAMETER_SAMPLER(SamplerState, ExposureCompensationCurveSampler)
-	SHADER_PARAMETER_TEXTURE(Texture2D, MeterMaskTexture)
+	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, MeterMaskTexture)
 	SHADER_PARAMETER_SAMPLER(SamplerState, MeterMaskSampler)
 END_SHADER_PARAMETER_STRUCT()
 
-FEyeAdaptationParameters GetEyeAdaptationParameters(const FViewInfo& ViewInfo);
+FEyeAdaptationScalarParameters GetEyeAdaptationScalarParameters(const FViewInfo& ViewInfo);
+FEyeAdaptationParameters GetEyeAdaptationParameters(FRDGBuilder& GraphBuilder, const FViewInfo& ViewInfo);
 
 // Computes the a fixed exposure to be used to replace the dynamic exposure when it's not supported (< SM5).
 float GetEyeAdaptationFixedExposure(const FViewInfo& View);

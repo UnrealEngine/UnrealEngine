@@ -51,7 +51,7 @@ namespace Private
 				if (!bIsStopped)
 				{
 					FString EndpointInfoString = UnrealEndpointInfoToString(Endpoint->GetInfo());
-					UE_LOG(LogCaptureManagerIngestJobProcessor, Warning, TEXT("Failed to stop unreal endpoint: %s"), *EndpointInfoString);
+					UE_LOGF(LogCaptureManagerIngestJobProcessor, Warning, "Failed to stop unreal endpoint: %ls", *EndpointInfoString);
 				}
 			}
 		}

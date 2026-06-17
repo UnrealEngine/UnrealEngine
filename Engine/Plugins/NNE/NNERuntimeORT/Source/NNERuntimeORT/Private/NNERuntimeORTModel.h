@@ -6,7 +6,6 @@
 #include "NNEModelData.h"
 #include "NNEOnnxruntime.h"
 #include "NNERuntimeCPU.h"
-#include "NNERuntimeNPU.h"
 #include "NNERuntimeGPU.h"
 #include "NNERuntimeORTEnv.h"
 #include "NNERuntimeORTTensor.h"
@@ -178,29 +177,6 @@ private:
 
 	class FProxy; // Contains data written/read by RHI Thread and data initialized by Game/Render Thread
 	TSharedPtr<FProxy> Proxy;
-};
-
-class FModelInstanceORTNpu : public FModelInstanceORTRunSync<NNE::IModelInstanceNPU, NNE::FTensorBindingCPU>
-{
-public:
-	FModelInstanceORTNpu(const FRuntimeConf& InRuntimeConf, TSharedRef<FEnvironment> InEnvironment) : FModelInstanceORTRunSync(InRuntimeConf, InEnvironment) {}
-	virtual ~FModelInstanceORTNpu() = default;
-
-private:
-	virtual bool InitializedAndConfigureMembers() override;
-};
-
-class FModelORTNpu : public NNE::IModelNPU
-{
-public:
-	FModelORTNpu(TSharedRef<FEnvironment> InEnvironment, TSharedRef<UE::NNE::FSharedModelData> InModelData);
-	virtual ~FModelORTNpu() = default;
-
-	virtual TSharedPtr<NNE::IModelInstanceNPU> CreateModelInstanceNPU() override;
-
-private:
-	TSharedRef<FEnvironment> Environment;
-	TSharedRef<UE::NNE::FSharedModelData> ModelData;
 };
 #endif //PLATFORM_WINDOWS
 	

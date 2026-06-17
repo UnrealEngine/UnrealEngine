@@ -4,9 +4,14 @@
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
+#include "Misc/ReverseIterate.h"
+
 #include "VerseVM/VVMCell.h"
+#include "VerseVM/VVMFrame.h"
 #include "VerseVM/VVMGlobalTrivialEmergentTypePtr.h"
+#include "VerseVM/VVMRef.h"
 #include "VerseVM/VVMRestValue.h"
+#include "VerseVM/VVMTask.h"
 #include "VerseVM/VVMTransaction.h"
 #include "VerseVM/VVMTree.h"
 #include "VerseVM/VVMType.h"
@@ -15,10 +20,8 @@
 namespace Verse
 {
 struct FOp;
-struct VFrame;
-struct VTask;
 
-struct VFailureContext : VCell
+struct AUTORTFM_DISABLE VFailureContext : VCell
 	, TIntrusiveTree<VFailureContext>
 {
 	DECLARE_DERIVED_VCPPCLASSINFO(COREUOBJECT_API, VCell);
@@ -38,6 +41,7 @@ struct VFailureContext : VCell
 	TWriteBarrier<VTask> Task;
 	TWriteBarrier<VFrame> Frame;
 	TWriteBarrier<VValue> IncomingEffectToken; // Used to restore the effect token when failure is encountered. Used both during lenient and non-lenient execution.
+	TWriteBarrier<VBatchedRefs> BatchedRefs;
 	FOp* FailurePC;
 
 	// These fields are used during lenient execution.
@@ -52,9 +56,23 @@ struct VFailureContext : VCell
 	FTrail Trail;
 	FTransaction Transaction;
 
-	static VFailureContext& New(FAllocationContext Context, VTask* Task, VFailureContext* Parent, VFrame& Frame, VValue IncomingEffectToken, FOp* FailurePC)
+	static VFailureContext& New(
+		FAllocationContext Context,
+		VTask* Task,
+		VFailureContext* Parent,
+		VFrame& Frame,
+		VValue IncomingEffectToken,
+		VBatchedRefs* BatchedRefs,
+		FOp* FailurePC)
 	{
-		return *new (Context.AllocateFastCell(sizeof(VFailureContext))) VFailureContext(Context, Task, Parent, Frame, IncomingEffectToken, FailurePC);
+		return *new (Context.AllocateFastCell(sizeof(VFailureContext))) VFailureContext(
+			Context,
+			Task,
+			Parent,
+			Frame,
+			IncomingEffectToken,
+			BatchedRefs,
+			FailurePC);
 	}
 
 	void FinishedExecuting(FAllocationContext Context)
@@ -62,7 +80,8 @@ struct VFailureContext : VCell
 		Detach(Context);
 	}
 
-	void Fail(FRunningContext Context)
+	template <FTransaction::EAbortMode AbortMode = FTransaction::EAbortMode::Default>
+	void Fail(FAccessContext Context)
 	{
 		// You can't have two sibling transactions that have started. The successor child
 		// transaction can only begin after the predecessor child finishes.
@@ -82,33 +101,46 @@ struct VFailureContext : VCell
 		// (If for some reason we found that we needed to call Abort on the entire failure context
 		// tree, and needed to maintain that children needed to be aborted before parents, we could
 		// just do a post order traversal to achieve that.)
-		uint32 NumStartedTransactions = 0;
-		ForEach([&](VFailureContext& FailureContext) {
-			if (FailureContext.Transaction.bHasStarted)
+		uint32 NumActiveTransactions = 0;
+		TArray<FTrail*, TInlineAllocator<4>> PreOrder;
+		ForEachInPreOrder([&](VFailureContext& FailureContext) {
+			PreOrder.Push(&FailureContext.Trail);
+			if (FailureContext.Transaction.IsActive())
 			{
-				++NumStartedTransactions;
-			}
-			else
-			{
-				FailureContext.Transaction.Abort(Context);
+				++NumActiveTransactions;
 			}
 			FailureContext.bFailed = true;
 		});
 
-		for (uint32 I = 0; I < NumStartedTransactions; ++I)
+		for (uint32 I = 0; I < NumActiveTransactions; ++I)
 		{
-			Context.CurrentTransaction()->Abort(Context);
+			Context.CurrentTransaction()->Abort<AbortMode>(Context);
 		}
-		Trail.Abort(Context);
+
+		// Backtrack for all children before their parent.
+		for (FTrail* T : ReverseIterate(PreOrder))
+		{
+			T->Log.Backtrack(Context);
+			T->Log.Empty();
+		}
 	}
 
-	VFailureContext(FAllocationContext Context, VTask* Task, VFailureContext* Parent, VFrame& Frame, VValue IncomingEffectToken, FOp* FailurePC)
+	VFailureContext(
+		FAllocationContext Context,
+		VTask* Task,
+		VFailureContext* Parent,
+		VFrame& Frame,
+		VValue IncomingEffectToken,
+		VBatchedRefs* BatchedRefs,
+		FOp* FailurePC)
 		: VCell(Context, &GlobalTrivialEmergentType.Get(Context))
 		, TIntrusiveTree(Context, Parent)
 		, Task(Context, Task)
 		, Frame(Context, Frame)
 		, IncomingEffectToken(Context, IncomingEffectToken)
+		, BatchedRefs(Context, BatchedRefs)
 		, FailurePC(FailurePC)
+		, Trail(Parent ? &Parent->Trail : nullptr)
 	{
 	}
 };

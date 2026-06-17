@@ -41,17 +41,17 @@ public:
 		}
 	};
 
-	/** The name of the package that dependency data is gathered from */
-	FName PackageName;
-
-	/** Asset Package data, gathered at the same time as dependency data */
-	FAssetPackageData PackageData;
-
 	// Dependency Data
 	TArray<FPackageDependency> PackageDependencies;
 	TArray<FSearchableNamesDependency> SearchableNameDependencies;
 
 	FDependsNodeReservations DependsNodeReservations;
+
+	/** Asset Package data, gathered at the same time as dependency data */
+	FAssetPackageData PackageData;
+
+	/** The name of the package that dependency data is gathered from */
+	FName PackageName;
 
 	// Transient Flags indicating which types of data have been gathered
 	bool bHasPackageData = false;

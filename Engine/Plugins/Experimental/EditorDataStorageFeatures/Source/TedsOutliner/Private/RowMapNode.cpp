@@ -26,15 +26,19 @@ namespace UE::Editor::Outliner
 		return Revision;
 	}
 
-	void FRowMapNode::Update()
+	void FRowMapNode::Update(FTimespan AllottedTime)
 	{
-		Parent->Update();
 		if (Parent->GetRevision() != CachedParentRevision)
 		{
 			RefreshMap();
 			CachedParentRevision = Parent->GetRevision();
 			Revision++;
 		}
+	}
+
+	void FRowMapNode::VisitParents(ParentListCallback Callback)
+	{
+		Callback(Parent);
 	}
 
 	int32 FRowMapNode::GetRowIndex(DataStorage::RowHandle Row) const

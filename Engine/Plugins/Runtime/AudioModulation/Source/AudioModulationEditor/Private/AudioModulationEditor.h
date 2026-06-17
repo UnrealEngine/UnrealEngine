@@ -35,4 +35,7 @@ private:
 	TSharedPtr<FExtensibilityManager> ModulationPatchToolBarExtensibilityManager;
 
 	TSharedPtr<FSlateStyleSet> StyleSet;
+
+	FDelegateHandle AudioControlBusTrackCreateEditorHandle;
+	FDelegateHandle AudioControlBusMixTrackCreateEditorHandle;
 };

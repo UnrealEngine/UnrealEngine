@@ -255,7 +255,7 @@ uint32 FContentBrowserFileDataDiscovery::Run()
 			}
 
 			// No work to do. Sleep for a little and try again later.
-			FPlatformProcess::Sleep(0.1);
+			FPlatformProcess::Sleep(0.1f);
 		}
 	}
 
@@ -365,7 +365,7 @@ void UContentBrowserFileDataSource::Initialize(const ContentBrowserFileData::FFi
 	}
 	else
 	{
-		UE_LOG(LogContentBrowserFileDataSource, Error, TEXT("UContentBrowserFileDataSource '%s': Unable to start data source, support for threads is required."), *GetFullName());
+		UE_LOGF(LogContentBrowserFileDataSource, Error, "UContentBrowserFileDataSource '%ls': Unable to start data source, support for threads is required.", *GetFullName());
 	}
 
 	// Bind the asset specific menu extensions

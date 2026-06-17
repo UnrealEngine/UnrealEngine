@@ -58,7 +58,6 @@ public:
   OneShotAlwaysInliner(bool InsertLifetime)
     : ModulePass(ID)
     , InsertLifetime(InsertLifetime) {
-    initializeOneShotAlwaysInlinerPass(*PassRegistry::getPassRegistry());
   }
 
   OneShotAlwaysInliner() : OneShotAlwaysInliner(false) {

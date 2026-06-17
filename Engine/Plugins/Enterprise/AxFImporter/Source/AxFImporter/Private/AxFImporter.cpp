@@ -70,19 +70,19 @@ class FAxFLog {
 public:
 	void Error(const FString& Message)
 	{
-		UE_LOG(LogAxFImporter, Error, TEXT("%s"), *Message);
+		UE_LOGF(LogAxFImporter, Error, "%ls", *Message);
 		Messages.Emplace(AxFImporterLogging::EMessageSeverity::Error, Message);
 	}
 
 	void Warn(const FString& Message)
 	{
-		UE_LOG(LogAxFImporter, Warning, TEXT("%s"), *Message);
+		UE_LOGF(LogAxFImporter, Warning, "%ls", *Message);
 		Messages.Emplace(AxFImporterLogging::EMessageSeverity::Warning, Message);
 	}
 
 	void Info(const FString& Message)
 	{
-		UE_LOG(LogAxFImporter, Display, TEXT("%s"), *Message);
+		UE_LOGF(LogAxFImporter, Display, "%ls", *Message);
 	}
 
 	TArray<AxFImporterLogging::FLogMessage> Messages;
@@ -1064,9 +1064,9 @@ public:
 			// BRDFs are parametrized by angles between light/normal(ThetaL) and view/normal(ThetaV) over hemisphere around surface normal.
 			const int32 LVGridSize = 100; 
 			const int32 RougnessSpecularitySearchAreaSize = 30; // Search begins with whole range of roughness/specularity using this resolution
-			const float IterationRangeReduction = 0.2; // After finding best fit search restarts around found value in a smaller area
+			const float IterationRangeReduction = 0.2f; // After finding best fit search restarts around found value in a smaller area
 			const int32 IterationCount = 5;
-			const float RayAngleExtent = HALF_PI * 0.8; // don't take into account angles too close to grazing - spikes are too big there 
+			const float RayAngleExtent = HALF_PI * 0.8f; // don't take into account angles too close to grazing - spikes are too big there 
 			const bool bUseL2Distance = true;
 
 			static float VisibleDirections[LVGridSize];

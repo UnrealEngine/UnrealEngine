@@ -128,11 +128,11 @@ void FLinkerTables::SerializeSearchableNamesMap(FStructuredArchive::FSlot Slot)
 	Slot << SearchableNamesMap;
 }
 
-FName FLinkerTables::GetExportClassName(int32 ExportIndex)
+FName FLinkerTables::GetExportClassName(int32 ExportIndex) const
 {
 	if (ExportMap.IsValidIndex(ExportIndex))
 	{
-		FObjectExport& Export = ExportMap[ExportIndex];
+		const FObjectExport& Export = ExportMap[ExportIndex];
 		if( !Export.ClassIndex.IsNull() )
 		{
 			return ImpExp(Export.ClassIndex).ObjectName;
@@ -184,7 +184,7 @@ FLinker::FLinker(ELinkerType::Type InType, UPackage* InRoot)
 /** Returns a descriptor of the PackagePath this Linker is reading from or writing to, usable for an identifier in warning and log messages */
 FString FLinker::GetDebugName() const
 {
-	return FString(TEXT("UnexpectedCallToBaseClassGetDebugName"));
+	return FString("UnexpectedCallToBaseClassGetDebugName");
 }
 
 
@@ -235,7 +235,7 @@ FString FLinkerTables::GetImportPathName(int32 ImportIndex)
 			}
 			else
 			{
-				Result = FString(TEXT(".")) + Result;
+				Result = FString(".") + Result;
 			}
 		}
 
@@ -471,7 +471,7 @@ static void LogGetPackageLinkerError(FUObjectSerializeContext* LoadContext, cons
 
 	FLinkerLoad* SerializedPackageLinker = LoadContext ? LoadContext->SerializedPackageLinker : nullptr;
 	UObject* SerializedObject = LoadContext ? LoadContext->SerializedObject : nullptr;
-	FString LoadingFile = !PackagePath.IsEmpty() ? PackagePath.GetDebugName() : FString(TEXT("NULL"));
+	FString LoadingFile = !PackagePath.IsEmpty() ? PackagePath.GetDebugName() : FString("NULL");
 	
 	FFormatNamedArguments Arguments;
 	Arguments.Add(TEXT("LoadingFile"), FText::FromString(LoadingFile));
@@ -498,13 +498,13 @@ static void LogGetPackageLinkerError(FUObjectSerializeContext* LoadContext, cons
 		if (LoadFlags & (LOAD_NoWarn | LOAD_Quiet))
 		{
 			SET_WARN_COLOR(COLOR_RED);
-			UE_LOG(LogLinker, Log, TEXT("%s"), *FullErrorMessage.ToString());
+			UE_LOGF(LogLinker, Log, "%ls", *FullErrorMessage.ToString());
 			CLEAR_WARN_COLOR();
 		}
 		else
 		{
 			SET_WARN_COLOR(COLOR_RED);
-			UE_LOG(LogLinker, Warning, TEXT("%s"), *FullErrorMessage.ToString());
+			UE_LOGF(LogLinker, Warning, "%ls", *FullErrorMessage.ToString());
 			CLEAR_WARN_COLOR();
 			// we only want to output errors that content creators will be able to make sense of,
 			// so any errors we cant get links out of we will just let be output to the output log (above)
@@ -549,13 +549,13 @@ static void LogGetPackageLinkerError(FUObjectSerializeContext* LoadContext, cons
 			if (LoadFlags & (LOAD_NoWarn | LOAD_Quiet))
 			{
 				SET_WARN_COLOR(COLOR_RED);
-				UE_LOG(LogLinker, Log, TEXT("%s"), *FullErrorMessage.ToString());
+				UE_LOGF(LogLinker, Log, "%ls", *FullErrorMessage.ToString());
 				CLEAR_WARN_COLOR();
 			}
 			else
 			{
 				SET_WARN_COLOR(COLOR_RED);
-				UE_LOG(LogLinker, Warning, TEXT("%s"), *FullErrorMessage.ToString());
+				UE_LOGF(LogLinker, Warning, "%ls", *FullErrorMessage.ToString());
 				CLEAR_WARN_COLOR();
 				Local::OutputErrorDetail(LoadContext, NAME_LoadErrors);
 			}
@@ -605,7 +605,7 @@ static FPackagePath GetPackagePath(UPackage* InOuter, const TCHAR* InPackageName
 		}
 		else
 		{
-			UE_LOG(LogLinker, Warning, TEXT("GetPackagePath: Path \"%s\" is not in a mounted path; returning empty PackagePath. LoadPackage or GetPackageLinker will fail."), InPackageNameOrFileName);
+			UE_LOGF(LogLinker, Warning, "GetPackagePath: Path \"%ls\" is not in a mounted path; returning empty PackagePath. LoadPackage or GetPackageLinker will fail.", InPackageNameOrFileName);
 			return FPackagePath();
 		}
 	}
@@ -616,7 +616,7 @@ static FPackagePath GetPackagePath(UPackage* InOuter, const TCHAR* InPackageName
 	}
 	else
 	{
-		UE_LOG(LogLinker, Warning, TEXT("GetPackagePath was passed an empty PackageName."));
+		UE_LOGF(LogLinker, Warning, "GetPackagePath was passed an empty PackageName.");
 		return FPackagePath();
 	}
 }
@@ -799,20 +799,6 @@ FLinkerLoad* GetPackageLinker
 	return Result;
 }
 
-FLinkerLoad* LoadPackageLinker(UPackage* InOuter, const FPackagePath& PackagePath, uint32 LoadFlags, UPackageMap* Sandbox, FArchive* InReaderOverride, TFunctionRef<void(FLinkerLoad* LoadedLinker)> LinkerLoadedCallback)
-{
-	FLinkerLoad* Linker = GetPackageLinker(InOuter, PackagePath, LoadFlags, Sandbox, InReaderOverride);
-	LinkerLoadedCallback(Linker);
-	return Linker;
-}
-
-FLinkerLoad* LoadPackageLinker(UPackage* InOuter, const FPackagePath& PackagePath, uint32 LoadFlags, UPackageMap* Sandbox, FArchive* InReaderOverride)
-{
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	return LoadPackageLinker(InOuter, PackagePath, LoadFlags, Sandbox, InReaderOverride, [](FLinkerLoad* InLinker) {});
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-}
-
 void ResetLinkerExports(UPackage* InPackage)
 {
 	FLinkerManager::Get().ResetLinkerExports(InPackage);
@@ -827,15 +813,31 @@ void ConditionalFlushAsyncLoadingForLinkers(TConstArrayView<FLinkerLoad*> InLink
 	// Flushing the new requests will also flush any other pending async requests for the same linkers.
 	if (InLinkers.Num() > 0 && IsAsyncLoading())
 	{
-		UE_LOG(LogLinker, Log, TEXT("Conditionally flushing loading for linker(s) (%s)"), *GetPathNameSafe(InLinkers[0]->LinkerRoot));
-
 		TArray<int32, TInlineAllocator<4>> RequestIds;
 		for (FLinkerLoad* Linker : InLinkers)
 		{
-			int32 Request = LoadPackageAsync(Linker->GetPackagePath(), FLoadPackageAsyncOptionalParams{ .PackagePriority = MAX_int32 });
-			RequestIds.Add(Request);
+			if (Linker->AsyncRoot != nullptr)
+			{
+				int32 Request = INDEX_NONE;
+				if (!Linker->GetInstancingContext().IsInstanced())
+				{
+					Request = LoadPackageAsync(Linker->GetPackagePath(), FLoadPackageAsyncOptionalParams{ .PackagePriority = MAX_int32 });
+				}
+				else
+				{
+					FName RemappedPackageName = Linker->GetInstancingContext().RemapPackage(Linker->GetPackagePath().GetPackageFName());
+					Request = LoadPackageAsync(Linker->GetPackagePath(), FLoadPackageAsyncOptionalParams{ .CustomPackageName = RemappedPackageName, .PackagePriority = MAX_int32, .InstancingContext = &Linker->GetInstancingContext() });
+				}
+				RequestIds.Add(Request);
+			}
 		}
-		FlushAsyncLoading(RequestIds);
+
+		if (RequestIds.Num())
+		{
+			UE_LOGF(LogLinker, Log, "Conditionally flushing loading for linker(s) (%ls)", *GetPathNameSafe(InLinkers[0]->LinkerRoot));
+
+			FlushAsyncLoading(RequestIds);
+		}
 	}
 }
 

@@ -6,16 +6,18 @@
 
 #pragma once
 #include "GenericPlatform/GenericPlatformMisc.h"
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
 #include "IOS/IOSSystemIncludes.h"
+#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
+
+#ifdef __OBJC__
+@class Protocol;
+#endif
+
 #include "Apple/ApplePlatformMisc.h"
 
 template <typename FuncType>
 class TFunction;
-
-struct FDefaultTSDelegateUserPolicy;
-
-template <typename FuncType, typename UserPolicy>
-class TMulticastDelegateRegistration;
 
 /**
 * iOS implementation of the misc OS functions
@@ -24,6 +26,7 @@ struct CORE_API FIOSPlatformMisc : public FApplePlatformMisc
 {
     static void PlatformPreInit();
 	static void PlatformInit();
+	static void PlatformTearDown();
     static void PlatformHandleSplashScreen(bool ShowSplashScreen = false);
 	static const TCHAR* GetPlatformFeaturesModuleName();
 
@@ -32,10 +35,7 @@ struct CORE_API FIOSPlatformMisc : public FApplePlatformMisc
 		return IOS_MAX_PATH;
 	}
 
-	static bool AllowThreadHeartBeat()
-	{
-		return false;
-	}
+	static bool AllowThreadHeartBeat();
 
 	static EAppReturnType::Type MessageBoxExt( EAppMsgType::Type MsgType, const TCHAR* Text, const TCHAR* Caption );
 	static void SetMemoryWarningHandler(void (* Handler)(const FGenericMemoryWarningContext& Context));
@@ -46,8 +46,6 @@ struct CORE_API FIOSPlatformMisc : public FApplePlatformMisc
 	static bool DeleteStoredValue(const FString& InStoreId, const FString& InSectionName, const FString& InKeyName);
 	static bool DeleteStoredSection(const FString& InStoreId, const FString& InSectionName);
 	static void GetValidTargetPlatforms(class TArray<class FString>& TargetPlatformNames);
-	static ENetworkConnectionType GetNetworkConnectionType();
-	static bool HasActiveWiFiConnection();
 	static const TCHAR* GamePersistentDownloadDir();
     static bool HasSeparateChannelForDebugOutput();
 
@@ -61,9 +59,8 @@ struct CORE_API FIOSPlatformMisc : public FApplePlatformMisc
 	static int GetBatteryLevel();
 	static bool IsRunningOnBattery();
 	static float GetDeviceTemperatureLevel();
+	static EDeviceThermalState GetDeviceThermalState();
 	static EDeviceScreenOrientation GetDeviceOrientation();
-	UE_DEPRECATED(5.1, "SetDeviceOrientation is deprecated. Use SetAllowedDeviceOrientation instead.")
-	static void SetDeviceOrientation(EDeviceScreenOrientation NewDeviceOrientation);
 	static void SetAllowedDeviceOrientation(EDeviceScreenOrientation NewAllowedDeviceOrientation);
 	static int32 GetDeviceVolume();
 	static void SetBrightness(float Brightness);
@@ -115,6 +112,20 @@ struct CORE_API FIOSPlatformMisc : public FApplePlatformMisc
 	static void EnableVoiceChat(bool bEnable);
 	static bool IsVoiceChatEnabled();
 	static bool HasRecordPermission();
+
+	/**
+	 * Tri-state microphone (Apple "record") permission query, parallel to GetNotificationAuthorizationStatus.
+	 * HasRecordPermission can't distinguish "user explicitly denied" from "user has never been asked", which
+	 * callers need in order to decide between triggering the OS popup and opening app settings.
+	 */
+	enum class EIOSAuthMicrophonePermissionStatus : uint8
+	{
+		NotDetermined,
+		Denied,
+		Granted,
+		Unknown
+	};
+	static EIOSAuthMicrophonePermissionStatus GetMicrophonePermissionStatus();
 
 	//////// Platform specific
 	static int GetDefaultStackSize();
@@ -242,31 +253,15 @@ struct CORE_API FIOSPlatformMisc : public FApplePlatformMisc
 
 	static bool RequestDeviceCheckToken(TFunction<void(const TArray<uint8>&)> QuerySucceededFunc, TFunction<void(const FString&, const FString&)> QueryFailedFunc);
 	
-	// Information about the properties of the network that a connection uses.
-	struct FNetworkConnectionCharacteristics
-	{
-		// Indndicating whether the used network interface has a DNS server configured.
-		bool bSupportsDNS   : 1 = false;
-		// Indicating whether the used network interface can route IPv4 traffic.
-		bool bSupportsIPv4  : 1 = false;
-		// Indicating whether the used network interface can route IPv6 traffic.
-		bool bSupportsIPv6  : 1 = false;
-		// Indicating whether the used network interface is in Low Data Mode.
-		// It is applicable to both WiFi & cellular connections.
-		bool bIsConstrained : 1 = false;
-		// Indicating whether the used network interface is considered
-		// expensive, such as cellular or a personal hotspot.
-		bool bIsExpensive   : 1 = false;
-	};
-	// Thread-safe even that is fired from a task-thread.
-	static TMulticastDelegateRegistration<void(FNetworkConnectionCharacteristics), FDefaultTSDelegateUserPolicy>& OnNetworkConnectionCharacteristicsChanged();
-    
+   
 	FORCEINLINE static void ChooseHDRDeviceAndColorGamut(uint32 DeviceId, uint32 DisplayNitLevel, EDisplayOutputFormat& OutputDevice, EDisplayColorGamut& ColorGamut)
 	{
 		// Linear output to Apple's specific format.
 		OutputDevice = EDisplayOutputFormat::HDR_LinearEXR;
 		ColorGamut = EDisplayColorGamut::sRGB_D65;
 	}
+
+	static float GetVirtualKeyboardInputHeight();
 
 	static int32 GetMaxRefreshRate();
 

@@ -56,7 +56,10 @@ public:
 	virtual void Initialize(const FCookInfo& Info) override;
 	virtual void BeginCook(const FCookInfo& Info) override;
 	virtual void EndCook(const FCookInfo& Info) override;
-	virtual TUniquePtr<FAssetRegistryState> LoadPreviousAssetRegistry() override;
+	virtual void PopulateOplog(const FAssetRegistryState& PreviousState, int32& OutNumOplogPackages) override;
+	virtual void UpdateLastReferenceDateAndPruneStaleOps(
+		UE::Cook::Artifact::FUpdateOplogPackagesContext& OplogContext) override;
+	virtual TArray<FName> GetOplogPackageNames() override;
 	virtual FCbObject GetOplogAttachment(FName PackageName, FUtf8StringView AttachmentKey) override;
 	virtual void GetOplogAttachments(TArrayView<FName> PackageNames,
 		TArrayView<FUtf8StringView> AttachmentKeys,

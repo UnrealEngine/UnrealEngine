@@ -2,8 +2,8 @@
 
 #include "MetaHumanCharacterEditorPipeline.h"
 
+#include "MetaHumanCharacterEditorPipelineSpecification.h"
 #include "MetaHumanCharacterPaletteLog.h"
-#include "MetaHumanCharacterPipelineSpecification.h"
 #include "MetaHumanCharacterPipeline.h"
 #include "MetaHumanWardrobeItem.h"
 
@@ -16,17 +16,17 @@
 
 bool UMetaHumanCharacterEditorPipeline::IsPrincipalAssetClassCompatibleWithSlot(FName SlotName, TNotNull<const UClass*> AssetClass) const
 {
-	const FMetaHumanCharacterPipelineSlot* SlotSpec = GetRuntimeCharacterPipeline()->GetSpecification()->Slots.Find(SlotName);
-	if (!SlotSpec)
+	const FMetaHumanCharacterPipelineSlotEditorData* SlotEditorEntry = GetSpecification()->SlotEditorData.Find(SlotName);
+	if (!SlotEditorEntry)
 	{
-		// Slot not found
+		// Slot not found, or has no editor-only data declaring supported asset types
 		return false;
 	}
 
-	return SlotSpec->SupportsAssetType(AssetClass);
+	return SlotEditorEntry->SupportsAssetType(AssetClass);
 }
 
-bool UMetaHumanCharacterEditorPipeline::IsWardrobeItemCompatibleWithSlot(FName SlotName, TNotNull<const UMetaHumanWardrobeItem*> WardrobeItem) const
+EMetaHumanWardrobeItemCompatibility UMetaHumanCharacterEditorPipeline::TestWardrobeItemCompatibilityWithSlot(FName SlotName, TNotNull<const UMetaHumanWardrobeItem*> WardrobeItem) const
 {
 	const UObject* PrincipalAsset = WardrobeItem->PrincipalAsset.Get();
 
@@ -40,12 +40,22 @@ bool UMetaHumanCharacterEditorPipeline::IsWardrobeItemCompatibleWithSlot(FName S
 
 	if (!PrincipalAsset)
 	{
-		return false;
+		return EMetaHumanWardrobeItemCompatibility::None;
 	}
 
 	// TODO: Check compatibility of any pipeline set on the WardrobeItem
 
-	return IsPrincipalAssetClassCompatibleWithSlot(SlotName, PrincipalAsset->GetClass());
+	if (IsPrincipalAssetClassCompatibleWithSlot(SlotName, PrincipalAsset->GetClass()))
+	{
+		return EMetaHumanWardrobeItemCompatibility::Add;
+	}
+
+	return EMetaHumanWardrobeItemCompatibility::None;
+}
+
+bool UMetaHumanCharacterEditorPipeline::IsWardrobeItemCompatibleWithSlot(FName SlotName, TNotNull<const UMetaHumanWardrobeItem*> WardrobeItem) const
+{
+	return TestWardrobeItemCompatibilityWithSlot(SlotName, WardrobeItem) == EMetaHumanWardrobeItemCompatibility::Add;
 }
 
 #undef LOCTEXT_NAMESPACE

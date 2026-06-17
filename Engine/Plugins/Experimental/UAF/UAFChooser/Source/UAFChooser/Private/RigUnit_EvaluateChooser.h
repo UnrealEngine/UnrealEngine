@@ -53,12 +53,15 @@ struct FRigUnit_EvaluateChooser : public FRigVMStruct
 {
 	GENERATED_BODY()
 
+	// The context object this chooser is related to 
 	UPROPERTY(meta = (Input))
 	TObjectPtr<UObject> ContextObject;
 	
+	// The chooser to evaluate
 	UPROPERTY(EditAnywhere, Category = "Chooser", meta = (Input))
 	TObjectPtr<UChooserTable> Chooser;
 
+	// The resulting chosen object
 	UPROPERTY(meta = (Output))
 	TObjectPtr<UObject> Result;
 };

@@ -5,6 +5,7 @@
 #include "Kismet/GameplayStatics.h"
 #include "AutomatedPerfTesting.h"
 #include "Camera/CameraActor.h"
+#include "Logging/StructuredLog.h"
 #include "Misc/CommandLine.h"
 #include "ProfilingDebugging/CsvProfiler.h"
 
@@ -16,7 +17,6 @@ UAutomatedStaticCameraPerfTestProjectSettings::UAutomatedStaticCameraPerfTestPro
 	, WarmUpTime(5.0)
 	, SoakTime(5.0)
 	, CooldownTime(1.0)
-	, CSVOutputMode(EAutomatedPerfTestCSVOutputMode::Granular)
 {
 
 }
@@ -42,7 +42,7 @@ void UAutomatedStaticCameraPerfTestBase::SetupTest()
 		if(GetCurrentMap() == CurrentMapPath.GetAssetName())
 		{
 			Super::SetupTest();
-			UE_LOG(LogAutomatedPerfTest, Log, TEXT("UAutomatedStaticCameraPerfTestBase::SetupTest"))
+			UE_LOGFMT(LogAutomatedPerfTest, Log, "UAutomatedStaticCameraPerfTestBase::SetupTest");
 			// make sure the world exists, then create a sequence player
 			if(UWorld* const World = GetWorld())
 			{
@@ -50,12 +50,12 @@ void UAutomatedStaticCameraPerfTestBase::SetupTest()
 
 				if(CamerasToTest.Num() <= 0)
 				{
-					UE_LOG(LogAutomatedPerfTest, Warning, TEXT("No cameras found in the map %s, skipping to next map"), *CurrentMapPath.GetAssetName());
+					UE_LOGF(LogAutomatedPerfTest, Warning, "No cameras found in the map %ls, skipping to next map", *CurrentMapPath.GetAssetName());
 					NextMap();
 					return;
 				}
 
-				UE_LOG(LogAutomatedPerfTest, Log, TEXT("Found %hhd cameras to test in map %s"), CamerasToTest.Num(), *CurrentMapPath.GetAssetName());
+				UE_LOGF(LogAutomatedPerfTest, Log, "Found %d cameras to test in map %ls", CamerasToTest.Num(), *CurrentMapPath.GetAssetName());
 
 				GetFirstPlayerController()->SetCinematicMode(true, true, true);
 
@@ -69,19 +69,19 @@ void UAutomatedStaticCameraPerfTestBase::SetupTest()
 			// if we have an invalid world, we can't run the test, so we should bail out
 			else
 			{
-				UE_LOG(LogAutomatedPerfTest, Error, TEXT("Invalid World when starting UAutomatedStaticCameraPerfTest, exiting..."));
-				EndAutomatedPerfTest(1);
+				UE_LOGFMT(LogAutomatedPerfTest, Error, "Invalid World when starting UAutomatedStaticCameraPerfTest, exiting...");
+				EndTestFailure();
 			}
 		}
 		else
 		{
-			UE_LOG(LogAutomatedPerfTest, Log, TEXT("Current Map Name %s is not expected %s, calling NextMap."), *GetCurrentMap(), *CurrentMapPath.GetAssetName())
+			UE_LOGF(LogAutomatedPerfTest, Log, "Current Map Name %ls is not expected %ls, calling NextMap.", *GetCurrentMap(), *CurrentMapPath.GetAssetName())
 			NextMap();
 		}
 	}
 	else
 	{
-		UE_LOG(LogAutomatedPerfTest, Log, TEXT("Current Map Path has not been set, calling NextMap to trigger."))
+		UE_LOGFMT(LogAutomatedPerfTest, Log, "Current Map Path has not been set, calling NextMap to trigger.");
 		NextMap();
 	}
 }
@@ -90,60 +90,38 @@ void UAutomatedStaticCameraPerfTestBase::RunTest()
 {
 	Super::RunTest();
 
-	UE_LOG(LogAutomatedPerfTest, Log, TEXT("UAutomatedStaticCameraPerfTestBase::RunTest"))
+	UE_LOGFMT(LogAutomatedPerfTest, Log, "UAutomatedStaticCameraPerfTestBase::RunTest");
 	MarkProfilingStart(); // Mark the start region on the profiler once the test starts
 	
 	FTimerHandle UnusedHandle;
 	GetWorld()->GetTimerManager().SetTimer(UnusedHandle, this, &UAutomatedStaticCameraPerfTestBase::SetUpNextCamera, 1.0, false, Settings->WarmUpTime);
 }
 
-FString UAutomatedStaticCameraPerfTestBase::GetTestID()
+FString UAutomatedStaticCameraPerfTestBase::GetPerfTestTypeID() const
 {
-	return Super::GetTestID() + "_StaticCamera";
+	return TEXT("StaticCamera");
 }
 
-FString UAutomatedStaticCameraPerfTestBase::GetCSVFilename()
+void UAutomatedStaticCameraPerfTestBase::GatherTestMetadata(TArray<TPair<FString, FString>>& OutMetadata) const
 {
-	if (GetCurrentMap() != CurrentMapPath.GetAssetName())
-	{
-		UE_LOG(LogAutomatedPerfTest, Warning, TEXT("Current Map is not the expected path. Current: %s, Expected: %s"), *GetCurrentMap(), *CurrentMapPath.GetAssetName());
-	}
-	
-	return GetTestID() + "_" + GetCurrentMap();
-}
+	Super::GatherTestMetadata(OutMetadata);
 
-bool UAutomatedStaticCameraPerfTestBase::TryStartCSVProfiler(FString CSVFileName, const FString& DestinationFolder, int32 Frames)
-{
-#if CSV_PROFILER
-	if(FCsvProfiler* const CsvProfiler = FCsvProfiler::Get())
-	{
-		if (GetCSVOutputMode() != EAutomatedPerfTestCSVOutputMode::Single)
-		{
-			CsvProfiler->SetMetadata(TEXT("MapName"), *CurrentMapName);
-		}
-		if (GetCSVOutputMode() == EAutomatedPerfTestCSVOutputMode::Granular)
-		{
-			CsvProfiler->SetMetadata(TEXT("CameraName"), *GetCurrentCameraRegionName());
-		}
-		return Super::TryStartCSVProfiler(CSVFileName, DestinationFolder, Frames);
-	}
-#endif
-	UE_LOG(LogAutomatedPerfTest, Warning, TEXT("CSVProfiler Start requested, but not available."))
-	return false;
+	OutMetadata.Emplace(TEXT("MapName"), CurrentMapName);
+	OutMetadata.Emplace(TEXT("CameraName"), GetCurrentCameraRegionName());
 }
 
 void UAutomatedStaticCameraPerfTestBase::SetUpNextCamera()
 {
 	if(CamerasToTest.Num() <= 0)
 	{
-		UE_LOG(LogAutomatedPerfTest, Log, TEXT("No more cameras left to test, moving to next map."))
+		UE_LOGFMT(LogAutomatedPerfTest, Log, "No more cameras left to test, moving to next map.");
 		NextMap();
 		return;
 	}
 
 	CurrentCamera = CamerasToTest.Pop();
 
-	UE_LOG(LogAutomatedPerfTest, Log, TEXT("Setting up %s to test"), *CurrentCamera->GetActorNameOrLabel());
+	UE_LOGF(LogAutomatedPerfTest, Log, "Setting up %ls to test", *CurrentCamera->GetActorNameOrLabel());
 
 	GetFirstPlayerController()->SetViewTarget(CurrentCamera);
 	FVector ViewLocation = CurrentCamera->GetActorLocation();
@@ -189,34 +167,34 @@ void UAutomatedStaticCameraPerfTestBase::ScreenshotCamera()
 
 void UAutomatedStaticCameraPerfTestBase::NextMap()
 {
-	UE_LOG(LogAutomatedPerfTest, Log, TEXT("UAutomatedStaticCameraPerfTestBase::NextMap"))
+	UE_LOGFMT(LogAutomatedPerfTest, Log, "UAutomatedStaticCameraPerfTestBase::NextMap");
 
 	if(MapsToTest.Num() > 0)
 	{
 		CurrentMapPath = MapsToTest.Pop();
-		UE_LOG(LogAutomatedPerfTest, Log, TEXT("Setting up test for Map %s"), *CurrentMapPath.GetAssetName())
+		UE_LOGF(LogAutomatedPerfTest, Log, "Setting up test for Map %ls", *CurrentMapPath.GetAssetName())
 
 		// no need to prepend this with a ? since OpenLevel handles that part for us
 		FString OptionsString;
 		if(!Settings->GameModeOverride.IsEmpty())
 		{
-			UE_LOG(LogAutomatedPerfTest, Log, TEXT("Game Mode overridden to %s"), *Settings->GameModeOverride)
+			UE_LOGF(LogAutomatedPerfTest, Log, "Game Mode overridden to %ls", *Settings->GameModeOverride)
 			OptionsString += "game=" + Settings->GameModeOverride;
 		}
 		
-		UE_LOG(LogAutomatedPerfTest, Log, TEXT("Opening map %s%s"), *CurrentMapPath.GetAssetName(), *OptionsString);
+		UE_LOGF(LogAutomatedPerfTest, Log, "Opening map %ls%ls", *CurrentMapPath.GetAssetName(), *OptionsString);
 		UGameplayStatics::OpenLevel(AutomatedPerfTest::FindCurrentWorld(), *CurrentMapPath.GetAssetName(), true, OptionsString);
 	}
 	else
 	{
-		UE_LOG(LogAutomatedPerfTest, Log, TEXT("UAutomatedStaticCameraPerfTestBase::NextMap, all maps complete, exiting after delay."))
+		UE_LOGFMT(LogAutomatedPerfTest, Log, "UAutomatedStaticCameraPerfTestBase::NextMap, all maps complete, exiting after delay.");
 		TriggerExitAfterDelay();
 	}
 }
 
 TArray<ACameraActor*> UAutomatedStaticCameraPerfTestBase::GetMapCameraActors()
 {
-	UE_LOG(LogAutomatedPerfTest, Warning, TEXT("GetMapCameraActors called in base class UAutomatedStaticCameraPerfTestBase, please ensure you've overridden this function in the subclass, and you're not using the base class as your test controller"));
+	UE_LOGFMT(LogAutomatedPerfTest, Warning, "GetMapCameraActors called in base class UAutomatedStaticCameraPerfTestBase, please ensure you've overridden this function in the subclass, and you're not using the base class as your test controller");
 	return TArray<ACameraActor*>();
 }
 
@@ -225,14 +203,9 @@ ACameraActor* UAutomatedStaticCameraPerfTestBase::GetCurrentCamera() const
 	return CurrentCamera;
 }
 
-FString UAutomatedStaticCameraPerfTestBase::GetCurrentCameraRegionName()
+FString UAutomatedStaticCameraPerfTestBase::GetCurrentCameraRegionName() const
 {
 	return GetCurrentCamera()->GetActorNameOrLabel();
-}
-
-FString UAutomatedStaticCameraPerfTestBase::GetCurrentCameraRegionFullName()
-{
-	return GetTestID() + "_" + GetCurrentCameraRegionName();
 }
 
 void UAutomatedStaticCameraPerfTestBase::MarkCameraStart()
@@ -247,11 +220,8 @@ void UAutomatedStaticCameraPerfTestBase::MarkCameraStart()
 #if CSV_PROFILER
 		if(RequestsCSVProfiler())
 		{
-			if(GetCSVOutputMode() == EAutomatedPerfTestCSVOutputMode::Granular)
-			{
-				TryStartCSVProfiler(GetCurrentCameraRegionFullName());
-			}
-			CSV_EVENT(AutomatedPerfTest, TEXT("START_%s"), *GetCurrentCameraRegionName())
+			FString CSVFilename = GetTestID() + "_" + GetCurrentCameraRegionName();
+			TryStartCSVProfiler(CSVFilename);
 		}
 #endif
 	}
@@ -269,11 +239,7 @@ void UAutomatedStaticCameraPerfTestBase::MarkCameraEnd()
 #if CSV_PROFILER
 		if(RequestsCSVProfiler())
 		{
-			CSV_EVENT(AutomatedPerfTest, TEXT("END_%s"), *GetCurrentCameraRegionName())
-			if(GetCSVOutputMode() == EAutomatedPerfTestCSVOutputMode::Granular)
-			{
-				TryStopCSVProfiler();
-			}
+			TryStopCSVProfiler();
 		}
 #endif
 	}
@@ -283,12 +249,10 @@ void UAutomatedStaticCameraPerfTestBase::OnInit()
 {
 	Super::OnInit();
 	
-	UE_LOG(LogAutomatedPerfTest, Log, TEXT("UAutomatedStaticCameraPerfTestBase::OnInit"));
+	UE_LOGFMT(LogAutomatedPerfTest, Log, "UAutomatedStaticCameraPerfTestBase::OnInit");
 
 	Settings = GetDefault<UAutomatedStaticCameraPerfTestProjectSettings>();
 
-	SetCSVOutputMode(Settings->CSVOutputMode);
-	
 	// if an explicit map/sequence name was set from commandline, use this to override the test
 	if (FParse::Value(FCommandLine::Get(), TEXT("AutomatedPerfTest.StaticCameraPerfTest.MapName="), CurrentMapName))
 	{
@@ -299,29 +263,31 @@ void UAutomatedStaticCameraPerfTestBase::OnInit()
 				MapsToTest.Add(MapPath);
 			}
 		}
-		if(MapsToTest.Num() == 0)
+		if(MapsToTest.IsEmpty())
 		{
-			UE_LOG(LogAutomatedPerfTest, Error, TEXT("Couldn't find a map name matching %s in Static Camera Maps to Test setting. Exiting."), *CurrentMapName)
-			EndAutomatedPerfTest(1);
+			UE_LOGF(LogAutomatedPerfTest, Error, "Couldn't find a map name matching %ls in Static Camera Maps to Test setting. Exiting.", *CurrentMapName)
+			EndTestFailure();
+			return;
 		}
 	}
 	// otherwise, use all the maps defined in project settings
 	else
 	{
-		UE_LOG(LogAutomatedPerfTest, Log, TEXT("No map name specified, testing all maps."))
+		UE_LOGFMT(LogAutomatedPerfTest, Log, "No map name specified, testing all maps.");
 		for(FSoftObjectPath MapName : Settings->MapsToTest)
 		{
 			MapsToTest.Add(MapName);
 		}
 	}
 	
-	UE_LOG(LogAutomatedPerfTest, Log, TEXT("Initialized with %hhd MapSequence combos"), MapsToTest.Num());
+	UE_LOGF(LogAutomatedPerfTest, Log, "Initialized with %d MapSequence combos", MapsToTest.Num());
 	
 	// early out if there aren't actually any maps set in project settings
-	if(Settings->MapsToTest.Num() < 0)
+	if(Settings->MapsToTest.IsEmpty())
 	{
-		UE_LOG(LogAutomatedPerfTest, Error, TEXT("No maps defined in the project's Automated Perf Test | Static Camera settings. Exiting test early."));
-		EndAutomatedPerfTest(1);
+		UE_LOGFMT(LogAutomatedPerfTest, Error, "No maps defined in the project's Automated Perf Test | Static Camera settings. Exiting test early.");
+		EndTestFailure();
+		return;
 	}
 }
 

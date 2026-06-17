@@ -15,7 +15,7 @@
 class ICustomRenderPass
 {
 public:
-	virtual ~ICustomRenderPass() {}
+	virtual ~ICustomRenderPass() = default;
 
 	/** Bare-bones RTTI method to allow users to differentiate / downcast the custom render pass they're interested into */
 	virtual const FName& GetTypeName() const PURE_VIRTUAL(ICustomRenderPass::GetTypeName, static FName Name; return Name;);
@@ -32,7 +32,7 @@ public:
 class ICustomRenderPassUserData
 {
 public:
-	virtual ~ICustomRenderPassUserData() {}
+	virtual ~ICustomRenderPassUserData() = default;
 	/** Bare-bones RTTI method to allow users to differentiate / downcast the custom render pass user data they're interested into */
 	virtual const FName& GetTypeName() const PURE_VIRTUAL(ICustomRenderPassUserData::GetTypeName, static FName Name; return Name;);
 };
@@ -51,6 +51,7 @@ class FCustomRenderPassBase : public ICustomRenderPass
 public:
 	friend class FSceneRenderer;
 	friend class FDeferredShadingSceneRenderer;
+	friend class FMobileSceneRenderer;
 
 	/** Which render passes are needed for the custom render pass. */
 	enum class ERenderMode : uint8
@@ -91,7 +92,7 @@ public:
 	FCustomRenderPassBase() = delete;
 	ENGINE_API FCustomRenderPassBase(const FString& InDebugName, ERenderMode InRenderMode, ERenderOutput InRenderOutput, const FIntPoint& InRenderTargetSize);
 
-	virtual ~FCustomRenderPassBase() {}
+	virtual ~FCustomRenderPassBase() = default;
 	
 	/** Called before PreRender on render thread (only really useful for properly scoping render capture names) */
 	ENGINE_API void BeginPass(FRDGBuilder& GraphBuilder);

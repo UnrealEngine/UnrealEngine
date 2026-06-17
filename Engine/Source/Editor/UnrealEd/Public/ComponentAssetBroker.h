@@ -35,7 +35,7 @@ public:
 	/** Get the currently assigned asset from the component */
 	virtual UObject* GetAssetFromComponent(UActorComponent* InComponent)=0;
 
-	virtual ~IComponentAssetBroker() {}
+	virtual ~IComponentAssetBroker() = default;
 };
 
 //////////////////////////////////////////////////////////////////////////

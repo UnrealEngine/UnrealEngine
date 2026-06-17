@@ -111,8 +111,8 @@ void FAvaPlayableRemoteControlPresetInfoCache::OnPackageSaved(const FString& InP
 
 void FAvaPlayableRemoteControlPresetInfoCache::OnAvaSyncPackageModified(IAvaMediaSyncProvider* InAvaMediaSyncProvider, const FName& InPackageName)
 {
-	UE_LOG(LogAvaMedia, Verbose,
-		TEXT("A sync operation has touched the package \"%s\" on disk. Remote Control Preset Info Cache notified."),
+	UE_LOGF(LogAvaMedia, Verbose,
+		"A sync operation has touched the package \"%ls\" on disk. Remote Control Preset Info Cache notified.",
 		*InPackageName.ToString());
 
 	OnPackageModified(InPackageName);
@@ -134,8 +134,8 @@ void FAvaPlayableRemoteControlPresetInfoCache::OnPackageModified(const FName& In
 	{
 		if (Entry.Key.GetLongPackageFName() == InPackageName && Entry.Value.IsValid())
 		{
-			UE_LOG(LogAvaMedia, Verbose,
-				TEXT("Remote Control Preset Info Cache: Package \"%s\" being touched caused asset \"%s\" to be invalidated."),
+			UE_LOGF(LogAvaMedia, Verbose,
+				"Remote Control Preset Info Cache: Package \"%ls\" being touched caused asset \"%ls\" to be invalidated.",
 				*InPackageName.ToString(), *Entry.Key.ToString());
 
 			Entry.Value->MarkDirty();

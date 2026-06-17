@@ -9,7 +9,7 @@ class UChooserTable;
 namespace UE::ChooserEditor
 {
 
-class FChooserTableEditor;
+class FChooserTableViewModel;
 
 struct FChooserTableRow
 {
@@ -24,7 +24,8 @@ SLATE_BEGIN_ARGS(SChooserTableRow) {}
 /** The list item for this row */
 	SLATE_ARGUMENT(TSharedPtr<FChooserTableRow>, Entry)
 	SLATE_ARGUMENT(UChooserTable*, Chooser)
-	SLATE_ARGUMENT(FChooserTableEditor*, Editor)
+	SLATE_ARGUMENT(TSharedPtr<FChooserTableViewModel>, ViewModel)
+	SLATE_ATTRIBUTE(bool, TableHasFocus);
 	SLATE_END_ARGS()
 
 	enum { SpecialIndex_AddRow = -1, SpecialIndex_Fallback = -2 };
@@ -40,9 +41,10 @@ SLATE_BEGIN_ARGS(SChooserTableRow) {}
 	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
 
 private:
+	TAttribute<bool> TableHasFocus;
 	TSharedPtr<FChooserTableRow> RowIndex;
 	UChooserTable* Chooser;
-	FChooserTableEditor* Editor;
+	TSharedPtr<FChooserTableViewModel> ChooserViewModel;
 	TSharedPtr<SBorder> CacheBorder;
 	int DragActiveCounter = 0;
 	bool bDragActive = false;

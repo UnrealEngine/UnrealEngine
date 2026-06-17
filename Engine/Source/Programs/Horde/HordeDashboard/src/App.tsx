@@ -39,6 +39,7 @@ import { DocView } from './components/docs/DocView';
 import { JobDetailViewV2 } from './components/jobDetailsV2/JobDetailViewV2';
 import { PreflightConfigRedirector } from './components/preflights/PreflightConfigCheckRedirector';
 import { ServerStatusView } from './components/server/ServerStatus';
+import { StorageView } from './components/storage/StorageView';
 import { HordeSetupView } from './components/setup/HordeSetupView';
 import { StepIssueReportTest } from './components/test/IssueStepReport';
 import hordePlugins from './legacyPlugins';
@@ -125,7 +126,7 @@ const Main: React.FC = () => {
       console.log("No Enabled Plugins")
    }
 
-   enableHordePlugins(enabledPlugins.map(p => p.name));
+   enableHordePlugins(enabledPlugins);
    const plugins = getHordePlugins();
 
    plugins.forEach(p => {
@@ -158,6 +159,7 @@ const Main: React.FC = () => {
                { path: "perforce/servers", element: <PerforceServerView /> },
                { path: "notices", element: <NoticeView /> },
                { path: "serverstatus", element: <ServerStatusView /> },
+               { path: "storage", element: <StorageView /> },
                { path: "devices", element: <DeviceView /> },
                { path: "audit/agent/:agentId", element: <AuditLogView /> },
                { path: "audit/issue/:issueId", element: <AuditLogView /> },

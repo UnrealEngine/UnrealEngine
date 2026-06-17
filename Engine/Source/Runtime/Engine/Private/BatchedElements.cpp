@@ -298,7 +298,7 @@ void FBatchedElements::AddTriangleExtensive(int32 V0,int32 V1,int32 V2,FBatchedE
 		if( FMath::Abs(V0 - V1) >= MaxMeshVerticesAllowed ||
 			FMath::Abs(V0 - V2) >= MaxMeshVerticesAllowed )
 		{
-			UE_LOG(LogBatchedElements, Warning, TEXT("Omitting FBatchedElements::AddTriangle due to sparce vertices V0=%i,V1=%i,V2=%i"),V0,V1,V2);
+			UE_LOGF(LogBatchedElements, Warning, "Omitting FBatchedElements::AddTriangle due to sparce vertices V0=%i,V1=%i,V2=%i",V0,V1,V2);
 		}
 		else
 		{
@@ -366,7 +366,7 @@ void FBatchedElements::AddReserveLines(int32 NumLines, bool bDepthBiased, bool b
 	}
 	else
 	{
-		ThickLines.Reserve(ThickLines.Num() + NumLines * 2);
+		ThickLines.Reserve(ThickLines.Num() + NumLines);
 	}
 }
 
@@ -497,7 +497,7 @@ static void SetBlendState(FRHICommandList& RHICmdList, FGraphicsPipelineStateIni
 		break;
 	case SE_BLEND_TranslucentAlphaOnlyWriteAlpha:
 	case SE_BLEND_AlphaBlend:
-		GraphicsPSOInit.BlendState = TStaticBlendState<CW_RGBA, BO_Add, BF_SourceAlpha, BF_InverseSourceAlpha, BO_Add, BF_InverseDestAlpha, BF_One>::GetRHI();
+		GraphicsPSOInit.BlendState = TStaticBlendState<CW_RGBA, BO_Add, BF_SourceAlpha, BF_InverseSourceAlpha, BO_Add, BF_One, BF_InverseSourceAlpha>::GetRHI();
 		break;
 	case SE_BLEND_RGBA_MASK_END:
 	case SE_BLEND_RGBA_MASK_START:
@@ -839,7 +839,7 @@ void FBatchedElements::DrawPointElements(FRHICommandList& RHICmdList, const FMat
 		if (NumTris > (UINT32_MAX / 3) ||
 			NumVertices > UINT32_MAX / sizeof(FSimpleElementVertex))
 		{
-			UE_LOG(LogBatchedElements, Error, TEXT("Too many points. Will overflow uint32 buffer size. NumPoints: %d"), Points.Num());
+			UE_LOGF(LogBatchedElements, Error, "Too many points. Will overflow uint32 buffer size. NumPoints: %d", Points.Num());
 			return;
 		}
 
@@ -894,8 +894,8 @@ FSceneView FBatchedElements::CreateProxySceneView(const FMatrix& ProjectionMatri
 bool FBatchedElements::Draw(FRHICommandList& RHICmdList, const FMeshPassProcessorRenderState& DrawRenderState, ERHIFeatureLevel::Type FeatureLevel, const FSceneView& View, bool bHitTesting, float Gamma /* = 1.0f */, EBlendModeFilter::Type Filter /* = EBlendModeFilter::All */, uint32 NumInstances /* = 1 */) const
 {
 	const FDFRelativeViewMatrices RelativeMatrices = FDFRelativeViewMatrices::Create(View.ViewMatrices);
-	const FMatrix& WorldToClip = View.ViewMatrices.GetViewProjectionMatrix();
-	const FMatrix& ClipToWorld = View.ViewMatrices.GetInvViewProjectionMatrix();
+	const FMatrix& WorldToClip = View.ViewMatrices.GetWorldToClip();
+	const FMatrix& ClipToWorld = View.ViewMatrices.GetClipToWorld();
 	const uint32 ViewportSizeX = View.UnscaledViewRect.Width();
 	const uint32 ViewportSizeY = View.UnscaledViewRect.Height();
 
@@ -932,7 +932,7 @@ bool FBatchedElements::Draw(FRHICommandList& RHICmdList, const FMeshPassProcesso
 				// Prevent integer overflow to buffer overflow.
 				if (LineVertices.Num() > UINT32_MAX / sizeof(FSimpleElementVertex))
 				{
-					UE_LOG(LogBatchedElements, Error, TEXT("Too many line vertices. Will overflow uint32 buffer size. LineVertices: %d"), LineVertices.Num());
+					UE_LOGF(LogBatchedElements, Error, "Too many line vertices. Will overflow uint32 buffer size. LineVertices: %d", LineVertices.Num());
 					return false;
 				}
 
@@ -975,10 +975,10 @@ bool FBatchedElements::Draw(FRHICommandList& RHICmdList, const FMeshPassProcesso
 			{
 				float OrthoZoomFactor = 1.0f;
 
-				const bool bIsPerspective = View.ViewMatrices.GetProjectionMatrix().M[3][3] < 1.0f ? true : false;
+				const bool bIsPerspective = View.ViewMatrices.GetViewToClip().M[3][3] < 1.0f ? true : false;
 				if (!bIsPerspective)
 				{
-					OrthoZoomFactor = 1.0f / View.ViewMatrices.GetProjectionMatrix().M[0][0];
+					OrthoZoomFactor = 1.0f / View.ViewMatrices.GetViewToClip().M[0][0];
 				}
 
 				const double CameraScreenXScale = FVector(WorldToClip.TransformVector(CameraX)).Length();
@@ -1342,7 +1342,7 @@ bool FBatchedElements::Draw(FRHICommandList& RHICmdList, const FMeshPassProcesso
 				// Prevent integer overflow to buffer overflow.
 				if (ValidSpriteCount > UINT32_MAX / sizeof(FSimpleElementVertex) * 6)
 				{
-					UE_LOG(LogBatchedElements, Error, TEXT("Too many sprites. Will overflow uint32 buffer size. ValidSpriteCount: %d"), ValidSpriteCount);
+					UE_LOGF(LogBatchedElements, Error, "Too many sprites. Will overflow uint32 buffer size. ValidSpriteCount: %d", ValidSpriteCount);
 					return false;
 				}
 
@@ -1421,7 +1421,7 @@ bool FBatchedElements::Draw(FRHICommandList& RHICmdList, const FMeshPassProcesso
 			// Prevent integer overflow to buffer overflow.
 			if (MeshVertices.Num() > UINT32_MAX / sizeof(FSimpleElementVertex))
 			{
-				UE_LOG(LogBatchedElements, Error, TEXT("Too many mesh vertices. Will overflow uint32 buffer size. MeshVertices.Num(): %d"), MeshVertices.Num());
+				UE_LOGF(LogBatchedElements, Error, "Too many mesh vertices. Will overflow uint32 buffer size. MeshVertices.Num(): %d", MeshVertices.Num());
 				return false;
 			}
 

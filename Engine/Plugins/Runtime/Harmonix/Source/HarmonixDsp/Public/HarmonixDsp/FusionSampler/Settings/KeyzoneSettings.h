@@ -16,7 +16,6 @@
 
 class FSingletonFusionVoicePool;
 class USoundWave;
-class FSoundWaveProxy;
 
 DECLARE_LOG_CATEGORY_EXTERN(LogKeyzoneSettings, Log, All);
 
@@ -69,13 +68,12 @@ struct FKeyzoneSettings
 	}
 
 public:
-	
 	// Not null when this keyzone is not being proxied
-	// Made private since we generally want the Proxy Data
 	UPROPERTY(EditDefaultsOnly, Category = "Audio Sample")
 	TObjectPtr<USoundWave> SoundWave;
 
-	TSharedPtr<FSoundWaveProxy> SoundWaveProxy;
+	TSharedPtr<const FSoundWaveData> SoundWaveData;
+
 
 	UPROPERTY(EditDefaultsOnly, Category = "Settings", Meta = (UIMin=0, UIMax=127, ClampMin=0, ClampMax=127))
 	int8 RootNote = 60;

@@ -29,7 +29,6 @@ namespace UE::ConcertSharedSlate
 void FConcertSubobjectMatchingRules::MatchToSubobjectsBreakable(const UObject& AddedObject, TFunctionRef<EBreakBehavior(UObject&)> OnSubobjectMatched) const
 {
 	// Do not search recursively so FurtherObjectsCallback can decide to call AddAdditionalObjectsFromSettings again on the newly added objects.
-	constexpr bool bIncludeNested = false;
 	ForEachObjectWithOuterBreakable(&AddedObject, [this, &OnSubobjectMatched](UObject* Subobject)
 	{
 		// Has exclusion regex?
@@ -66,5 +65,5 @@ void FConcertSubobjectMatchingRules::MatchToSubobjectsBreakable(const UObject& A
 		}
 		
 		return true;
-	}, bIncludeNested, RF_MirroredGarbage);
+	}, EGetObjectsFlags::None, RF_MirroredGarbage);
 }

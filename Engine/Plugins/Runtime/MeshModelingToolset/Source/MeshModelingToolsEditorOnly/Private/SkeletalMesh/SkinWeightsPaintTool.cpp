@@ -2,7 +2,9 @@
 
 #include "SkeletalMesh/SkinWeightsPaintTool.h"
 
+#include "Algo/AllOf.h"
 #include "AssetViewerSettings.h"
+#include "Framework/Application/SlateApplication.h"
 
 #include "Math/UnrealMathUtility.h"
 #include "Async/Async.h"
@@ -32,6 +34,9 @@
 #include "ModelingToolTargetUtil.h"
 #include "Selection/PolygonSelectionMechanic.h"
 #include "ContextObjectStore.h"
+#include "Drawing/MeshElementsVisualizer.h"
+#include "SkeletalMesh/SkeletalMeshToolsHelper.h"
+#include "Components/DynamicMeshComponent.h"
 
 #include "MeshDescription.h"
 #include "MeshModelingToolsEditorOnly.h"
@@ -41,6 +46,7 @@
 #include "TargetInterfaces/DynamicMeshCommitter.h"
 #include "TargetInterfaces/MeshDescriptionProvider.h"
 #include "SkeletalMeshAttributes.h"
+#include "SkeletonModifier.h"
 
 #include "Operations/SmoothBoneWeights.h"
 #include "Operations/TransferBoneWeights.h"
@@ -59,9 +65,330 @@
 #include "TargetInterfaces/SkeletonProvider.h"
 #include "ToolTargets/DynamicMeshComponentToolTarget.h"
 
+#include "Styling/AppStyle.h"
+#include "Widgets/Input/SCheckBox.h"
+#include "Widgets/Images/SImage.h"
+#include "Misc/MessageDialog.h"
+#include "SkeletalMesh/SReferenceSkeletonTree.h"
+#include "SkeletalMesh/SkinWeightsPaintToolPropertiesCustomVersion.h"
+
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SkinWeightsPaintTool)
 
 #define LOCTEXT_NAMESPACE "USkinWeightsPaintTool"
+
+namespace UE::MeshModelingToolsEditorOnly::SelectionUtils
+{
+	/** Returns the geometry type that corresponds to a selection mode */
+	UE::Geometry::EGeometryElementType GetGeometryElementTypeFromSelectionMode(const EComponentSelectionMode SelectionMode)
+	{
+		using namespace UE::Geometry;
+		if (SelectionMode == EComponentSelectionMode::Vertices)
+		{
+			return EGeometryElementType::Vertex;
+		}
+		else if (SelectionMode == EComponentSelectionMode::Edges)
+		{
+			return EGeometryElementType::Edge;
+		}
+		else if (SelectionMode == EComponentSelectionMode::Faces)
+		{
+			return EGeometryElementType::Face;
+		}
+		else
+		{
+			ensureMsgf(0, TEXT("Unhandled selection mode"));
+			return EGeometryElementType::Vertex;
+		}
+	}
+
+	/** Util to convert selection from one selection mode to another */
+	struct FWeightToolScopedConvertSelection
+		: FNoncopyable
+	{
+		FWeightToolScopedConvertSelection(
+			USkinWeightsPaintTool& WeightTool,
+			const UE::Geometry::FDynamicMesh3& Mesh,
+			const EComponentSelectionMode TargetSelectionMode)
+		{
+			using namespace UE::Geometry;
+
+			UToolMeshSelector* MeshSelector = WeightTool.GetMainMeshSelector();
+			SelectionMechanic = MeshSelector ? MeshSelector->GetSelectionMechanic() : nullptr;
+			const USkinWeightsPaintToolProperties* ToolProperties = WeightTool.GetWeightToolProperties();
+
+			if (ensure(ToolProperties && SelectionMechanic))
+			{
+				const EComponentSelectionMode SourceSelectionMode = ToolProperties->ComponentSelectionMode;
+				if (SourceSelectionMode == TargetSelectionMode)
+				{
+					bPerformConversion = false;
+					return;
+				}
+
+				FGeometrySelection SourceSelection;
+				SourceSelection.TopologyType = EGeometryTopologyType::Triangle;
+				SourceSelection.ElementType = GetGeometryElementTypeFromSelectionMode(SourceSelectionMode);
+				
+				SelectionMechanic->GetSelection_AsTriangleTopology(SourceSelection);
+				
+				const auto VerticesToEdges = [&Mesh](const FGeometrySelection& InVertexSelection)
+					{
+						FGeometrySelection Result;						
+						Result.ElementType = EGeometryElementType::Edge;
+						Result.TopologyType = EGeometryTopologyType::Triangle;
+
+						for (const int EdgeID : Mesh.EdgeIndicesItr())
+						{
+							const FDynamicMesh3::FEdge Edge = Mesh.GetEdge(EdgeID);
+							if (InVertexSelection.Selection.Contains(Edge.Vert.A) &&
+								InVertexSelection.Selection.Contains(Edge.Vert.B))
+							{
+								const FMeshTriEdgeID TriEdgeID = Mesh.GetTriEdgeIDFromEdgeID(EdgeID);
+								Result.Selection.Add(TriEdgeID.Encoded());
+							}
+						}
+						
+						return Result;
+					};
+					
+				const auto VerticesToFaces = [&Mesh](const FGeometrySelection& InVertexSelection)
+					{
+						FGeometrySelection Result;
+						Result.ElementType = EGeometryElementType::Face;
+						Result.TopologyType = EGeometryTopologyType::Triangle;
+
+						for (const int32& TriangleID : Mesh.TriangleIndicesItr())
+						{
+							const FIndex3i Triangle = Mesh.GetTriangle(TriangleID);
+							if (InVertexSelection.Selection.Contains(Triangle.A) &&
+								InVertexSelection.Selection.Contains(Triangle.B) &&
+								InVertexSelection.Selection.Contains(Triangle.C))
+							{
+								Result.Selection.Add(TriangleID);
+							}
+						}
+						
+						return Result;
+					};
+									
+				const auto EdgesToVertices = [this, &Mesh](const FGeometrySelection& InVertexSelection)
+					{
+						FGeometrySelection Result;
+						Result.ElementType = EGeometryElementType::Vertex;
+						Result.TopologyType = EGeometryTopologyType::Triangle;
+
+						for (const uint64 EdgeID : InVertexSelection.Selection)
+						{
+							const FMeshTriEdgeID TriEdgeID(EdgeID);	
+							const int TriEdge = Mesh.GetTriEdge(TriEdgeID.TriangleID, TriEdgeID.TriEdgeIndex);
+							const FDynamicMesh3::FEdge Edge = Mesh.GetEdge(TriEdge);
+							
+							Result.Selection.Add(Edge.Vert.A);
+							Result.Selection.Add(Edge.Vert.B);
+						}
+						
+						return Result;
+					};
+					
+				const auto FacesToVertices = [this, &Mesh](const FGeometrySelection& InVertexSelection)
+					{
+						FGeometrySelection Result;
+						Result.ElementType = EGeometryElementType::Vertex;
+						Result.TopologyType = EGeometryTopologyType::Triangle;
+
+						for (const uint64 TriangleID : InVertexSelection.Selection)
+						{
+							const FIndex3i Triangle = Mesh.GetTriangle(TriangleID);
+							Result.Selection.Add(Triangle.A);
+							Result.Selection.Add(Triangle.B);
+							Result.Selection.Add(Triangle.C);
+						}
+						
+						return Result;
+					};
+				
+				if (SourceSelectionMode == EComponentSelectionMode::Vertices &&
+					TargetSelectionMode == EComponentSelectionMode::Edges)
+				{	
+					TargetSelection = VerticesToEdges(SourceSelection);
+				}
+				else if (
+					SourceSelectionMode == EComponentSelectionMode::Vertices &&
+					TargetSelectionMode == EComponentSelectionMode::Faces)
+				{	
+					TargetSelection = VerticesToFaces(SourceSelection);
+				}
+				else if (
+					SourceSelectionMode == EComponentSelectionMode::Edges &&
+					TargetSelectionMode == EComponentSelectionMode::Vertices)
+				{	
+					TargetSelection = EdgesToVertices(SourceSelection);
+				}
+				else if (
+					SourceSelectionMode == EComponentSelectionMode::Edges &&
+					TargetSelectionMode == EComponentSelectionMode::Faces)
+				{
+					TargetSelection = EdgesToVertices(SourceSelection);
+					TargetSelection = VerticesToFaces(TargetSelection);
+				}
+				else if (
+					SourceSelectionMode == EComponentSelectionMode::Faces &&
+					TargetSelectionMode == EComponentSelectionMode::Vertices)
+				{	
+					TargetSelection = FacesToVertices(SourceSelection);
+				}
+				else if (
+					SourceSelectionMode == EComponentSelectionMode::Faces &&
+					TargetSelectionMode == EComponentSelectionMode::Edges)
+				{
+					TargetSelection = FacesToVertices(SourceSelection);
+					TargetSelection = VerticesToEdges(TargetSelection);
+				}
+				else
+				{
+					ensureMsgf(0, TEXT("Unhandled selection mode"));
+				}
+				
+				SelectionMechanic->ClearSelection();
+			}
+		}
+		
+		~FWeightToolScopedConvertSelection()
+		{
+			if (bPerformConversion &&
+				SelectionMechanic)
+			{					
+				// Restore selection
+				constexpr bool bBroadcastSelectionChanged = true;
+				SelectionMechanic->SetSelection_AsTriangleTopology(TargetSelection, bBroadcastSelectionChanged);
+			}
+		}
+		
+	private:
+		bool bPerformConversion = true;
+		
+		UE::Geometry::FGeometrySelection TargetSelection;
+
+		UPolygonSelectionMechanic* SelectionMechanic = nullptr;
+	};
+	
+	enum class ESelectionRemapDirection : uint8
+	{
+		ToBaseMesh,
+		ToSubmesh
+	};
+
+	/** Remap a selection using a submesh mapping. */
+	static void RemapSelection(
+		ESelectionRemapDirection Direction,
+		const UE::Geometry::FGeometrySelection& InSelection,
+		UE::Geometry::FGeometrySelection& OutSelection,
+		const UE::Geometry::FDynamicSubmesh3& Submesh)
+	{
+		using namespace UE::Geometry;
+		
+		OutSelection.TopologyType = InSelection.TopologyType;
+		OutSelection.ElementType = InSelection.ElementType;
+
+		if (InSelection.ElementType == EGeometryElementType::Vertex)
+		{
+			Algo::Transform(InSelection.Selection, OutSelection.Selection,
+				[&Submesh, Direction](const uint64 ElementID)
+				{
+					return Direction == ESelectionRemapDirection::ToBaseMesh
+						? Submesh.MapVertexToBaseMesh(ElementID)
+						: Submesh.MapVertexToSubmesh(ElementID);
+				});
+		}
+		else if (InSelection.ElementType == EGeometryElementType::Edge)
+		{
+			for (const uint64 EdgeID : InSelection.Selection)
+			{
+				FMeshTriEdgeID TriEdgeID(EdgeID);
+				TriEdgeID.TriangleID = Direction == ESelectionRemapDirection::ToBaseMesh
+					? Submesh.MapTriangleToBaseMesh(TriEdgeID.TriangleID)
+					: Submesh.MapTriangleToSubmesh(TriEdgeID.TriangleID);
+				OutSelection.Selection.Add(TriEdgeID.Encoded());
+			}
+		}
+		else if (InSelection.ElementType == EGeometryElementType::Face)
+		{
+			Algo::Transform(InSelection.Selection, OutSelection.Selection,
+				[&Submesh, Direction](const uint64 Index)
+				{
+					return Direction == ESelectionRemapDirection::ToBaseMesh
+						? Submesh.MapTriangleToBaseMesh(Index)
+						: Submesh.MapTriangleToSubmesh(Index);
+				});
+		}
+	}
+
+	/**
+	 * Retains the selection across isolation changes.
+	 * Constructor: captures current selection and remaps to full mesh space.
+	 * Destructor: remaps from full mesh space to whatever space the isolator is in at destruction time.
+	 */
+	struct FWeightToolScopedRetainSelection
+		: FNoncopyable
+	{
+		FWeightToolScopedRetainSelection(
+			UWeightToolSelectionIsolator& InIsolator)
+			: Isolator(InIsolator)
+		{
+			using namespace UE::Geometry;
+
+			USkinWeightsPaintTool& WeightTool = InIsolator.GetWeightTool();
+			UToolMeshSelector* MeshSelector = WeightTool.GetMainMeshSelector();
+			SelectionMechanic = MeshSelector ? MeshSelector->GetSelectionMechanic() : nullptr;
+			const USkinWeightsPaintToolProperties* ToolProperties = WeightTool.GetWeightToolProperties();
+
+			if (ToolProperties && SelectionMechanic)
+			{
+				const EComponentSelectionMode SelectionMode = ToolProperties->ComponentSelectionMode;
+				const EGeometryElementType ElementType = GetGeometryElementTypeFromSelectionMode(SelectionMode);
+
+				FGeometrySelection CurrentSelection;
+				CurrentSelection.TopologyType = EGeometryTopologyType::Triangle;
+				CurrentSelection.ElementType = ElementType;
+				SelectionMechanic->GetSelection_AsTriangleTopology(CurrentSelection);
+
+				// Remap to full mesh space if currently isolated
+				if (Isolator.IsMeshIsolated())
+				{
+					RemapSelection(ESelectionRemapDirection::ToBaseMesh, CurrentSelection, FullMeshSelection, Isolator.GetPartialSubmesh());
+				}
+				else
+				{
+					FullMeshSelection = MoveTemp(CurrentSelection);
+				}
+			}
+		}
+
+		~FWeightToolScopedRetainSelection()
+		{
+			if (SelectionMechanic)
+			{
+				// Remap from full mesh space to current space
+				if (Isolator.IsMeshIsolated())
+				{
+					UE::Geometry::FGeometrySelection RestoredSelection;
+					RemapSelection(ESelectionRemapDirection::ToSubmesh, FullMeshSelection, RestoredSelection, Isolator.GetPartialSubmesh());
+					SelectionMechanic->SetSelection_AsTriangleTopology(RestoredSelection);
+				}
+				else
+				{
+					SelectionMechanic->SetSelection_AsTriangleTopology(FullMeshSelection);
+				}
+			}
+		}
+
+	private:
+		UE::Geometry::FGeometrySelection FullMeshSelection;
+		UWeightToolSelectionIsolator& Isolator;
+		UPolygonSelectionMechanic* SelectionMechanic = nullptr;
+	};
+}
 
 using namespace SkinPaintTool;
 
@@ -76,11 +403,11 @@ static void ShowEditorMessage(ELogVerbosity::Type InMessageType, const FText& In
 	switch(InMessageType)
 	{
 	case ELogVerbosity::Warning:
-		UE_LOG(LogMeshModelingToolsEditor, Warning, TEXT("%s"), *InMessage.ToString());
+		UE_LOGF(LogMeshModelingToolsEditor, Warning, "%ls", *InMessage.ToString());
 		break;
 	case ELogVerbosity::Error:
 		State = SNotificationItem::CS_Fail;
-		UE_LOG(LogMeshModelingToolsEditor, Error, TEXT("%s"), *InMessage.ToString());
+		UE_LOGF(LogMeshModelingToolsEditor, Error, "%ls", *InMessage.ToString());
 		break;
 	default:
 		break; // don't log anything unless a warning or error
@@ -138,7 +465,13 @@ const FName& CreateNewName()
 	static const FName CreateNew("Create New...");
 	return CreateNew;
 }
-
+	
+const TCHAR* NewProfilePlaceHolderName()
+{
+	static const TCHAR* Name = TEXT("SkinWeightsPaintTool_NewProfilePlaceHolderName");
+	return Name;
+}
+	
 UE::Geometry::FDynamicMeshVertexSkinWeightsAttribute* GetOrCreateSkinWeightsAttribute(FDynamicMesh3& InMesh, const FName InProfileName)
 {
 	using namespace UE::Geometry;
@@ -178,6 +511,27 @@ class FPaintToolWeightsDataSource : public UE::Geometry::TBoneWeightsDataSource<
 {
 public:
 
+	enum class EWeightSource : uint8 { PreChange, Current };
+
+	struct FWeightSourceScope
+	{
+		FWeightSourceScope(FPaintToolWeightsDataSource& InDataSource, EWeightSource InTransientSource)
+			: DataSource(InDataSource), PreviousSource(InDataSource.Source)
+		{
+			DataSource.Source = InTransientSource;
+		}
+		~FWeightSourceScope()
+		{
+			DataSource.Source = PreviousSource;
+		}
+		FWeightSourceScope(const FWeightSourceScope&) = delete;
+		FWeightSourceScope& operator=(const FWeightSourceScope&) = delete;
+
+	private:
+		FPaintToolWeightsDataSource& DataSource;
+		EWeightSource PreviousSource;
+	};
+
 	FPaintToolWeightsDataSource(const FSkinToolWeights* InWeights)
 		: Weights(InWeights)
 	{
@@ -188,27 +542,33 @@ public:
 
 	virtual int32 GetBoneNum(const int32 VertexID) override
 	{
-		return Weights->PreChangeWeights[VertexID].Num();
+		return GetBuffer()[VertexID].Num();
 	}
 
 	virtual int32 GetBoneIndex(const int32 VertexID, const int32 Index) override
 	{
-		return Weights->PreChangeWeights[VertexID][Index].BoneID;
+		return GetBuffer()[VertexID][Index].BoneID;
 	}
 
 	virtual float GetBoneWeight(const int32 VertexID, const int32 Index) override
 	{
-		return Weights->PreChangeWeights[VertexID][Index].Weight;
+		return GetBuffer()[VertexID][Index].Weight;
 	}
 
 	virtual float GetWeightOfBoneOnVertex(const int32 VertexID, const int32 BoneIndex) override
 	{
-		return Weights->GetWeightOfBoneOnVertex(BoneIndex, VertexID, Weights->PreChangeWeights);
+		return Weights->GetWeightOfBoneOnVertex(BoneIndex, VertexID, GetBuffer());
 	}
 
-protected:
-	
+private:
+
+	const TArray<VertexWeights>& GetBuffer() const
+	{
+		return Source == EWeightSource::Current ? Weights->CurrentWeights : Weights->PreChangeWeights;
+	}
+
 	const FSkinToolWeights* Weights = nullptr;
+	EWeightSource Source = EWeightSource::PreChange;
 };
 
 void FDirectEditWeightState::Reset()
@@ -254,25 +614,103 @@ float FDirectEditWeightState::GetModeMaxValue()
 }
 
 USkinWeightsPaintToolProperties::USkinWeightsPaintToolProperties()
+	: CustomVersion(ESkinWeightsPaintToolPropertiesCustomVersion::NoVersion)
 {
 	BrushConfigs.Add(EWeightEditOperation::Add, &BrushConfigAdd);
 	BrushConfigs.Add(EWeightEditOperation::Replace, &BrushConfigReplace);
 	BrushConfigs.Add(EWeightEditOperation::Multiply, &BrushConfigMultiply);
 	BrushConfigs.Add(EWeightEditOperation::Relax, &BrushConfigRelax);
 
+	// Multiply's slider value is the literal multiplier (1.0 = identity); default to a
+	// gentle shrink so the brush has a visible effect out of the box.
+	BrushConfigMultiply.Strength = 0.9f;
+
 	LoadConfig();
 
-	if (ColorRamp.IsEmpty())
+	if (LinearColorRamp.IsEmpty())
 	{
-		// default color ramp simulates a heat map
-		ColorRamp.Add(FLinearColor(0.8f, 0.4f, 0.8f)); // Purple
-		ColorRamp.Add(FLinearColor(0.0f, 0.0f, 0.5f)); // Dark Blue
-		ColorRamp.Add(FLinearColor(0.2f, 0.2f, 1.0f)); // Light Blue
-		ColorRamp.Add(FLinearColor(0.0f, 1.0f, 0.0f)); // Green
-		ColorRamp.Add(FLinearColor(1.0f, 1.0f, 0.0f)); // Yellow
-		ColorRamp.Add(FLinearColor(1.0f, 0.65f, 0.0f)); // Orange
-		ColorRamp.Add(FLinearColor(1.0f, 0.0f, 0.0f, 0.0f)); // Red
+		const TArray<FLinearColor> DefaultColorRamp
+		{
+			FLinearColor(0.8f, 0.4f, 0.8f),	// Purple
+			FLinearColor(0.f, 0.f, 0.5f),	// Dark Blue
+			FLinearColor(0.2f, 0.2f, 1.0f),	// Light Blue
+			FLinearColor(0.f, 1.f, 0.f),	// Green
+			FLinearColor(1.f, 1.f, 0.f), 	// Yellow
+			FLinearColor(1.f, 0.65f, 0.f),	// Orange
+			FLinearColor(1.f, 0.f, 0.f)		// Red
+		};
+
+		float Time = 0.f;
+		const float Delta = 1.f / (DefaultColorRamp.Num() - 1);
+		for (const FLinearColor& LinearColor : DefaultColorRamp)
+		{
+			constexpr bool bOnlyRGB = true;
+			LinearColorRamp.SetColorAtTime(Time, LinearColor, bOnlyRGB);
+			
+			Time += Delta;
+		}
 	}
+}
+
+void USkinWeightsPaintToolProperties::RestoreProperties(UInteractiveTool* RestoreToTool, const FString& CacheIdentifier)
+{
+	Super::RestoreProperties(RestoreToTool, CacheIdentifier);
+
+	// Upgrade SkinWeightsPaintToolProperties to use FLinearColorRamp instead of an array of linear colors
+	if (CustomVersion < ESkinWeightsPaintToolPropertiesCustomVersion::SkinWeightPaintToolUseLinearColorRamp)
+	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS		
+		if (!ColorRamp.IsEmpty())
+		{
+			LinearColorRamp.Reset();
+		
+			constexpr bool bOnlyRGB = true;
+			LinearColorRamp.SetColorAtTime(0.f, ColorRamp[0], bOnlyRGB);
+			
+			const float DeltaTime = ColorRamp.Num() > 1 ? 1.f / (ColorRamp.Num() - 1) : 0.f;
+			for (int32 RampStepIndex = 1; RampStepIndex < ColorRamp.Num() - 1; RampStepIndex++)
+			{
+				if (!FMath::Lerp(ColorRamp[RampStepIndex - 1], ColorRamp[RampStepIndex + 1], .5f).Equals(ColorRamp[RampStepIndex]))
+				{
+					// SetColorAtTime doesn't adopt alpha 1, hence force it here
+					const FLinearColor Color = FLinearColor(ColorRamp[RampStepIndex]).CopyWithNewOpacity(1.f);
+					LinearColorRamp.SetColorAtTime(DeltaTime * RampStepIndex, Color, bOnlyRGB);
+				}
+			}
+
+			LinearColorRamp.SetColorAtTime(1.f, FLinearColor(ColorRamp.Last()).CopyWithNewOpacity(1.f), bOnlyRGB);
+		}
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+		CustomVersion = ESkinWeightsPaintToolPropertiesCustomVersion::SkinWeightPaintToolUseLinearColorRamp;
+		SaveProperties(RestoreToTool, CacheIdentifier);
+		SaveConfig();
+	}
+
+	// Clamp restored per-mode Strength values to the slider's [0,1] range. Older configs
+	// could hold values outside this range (e.g. BrushConfigRelax.Strength = 5 from the
+	// pre-fix 0-10 slider) and would otherwise leave the slider stuck at its new max
+	// until the user touched it.
+	if (CustomVersion < ESkinWeightsPaintToolPropertiesCustomVersion::SkinWeightPaintToolClampStrengthToUnit)
+	{
+		BrushConfigAdd.Strength = FMath::Clamp(BrushConfigAdd.Strength, 0.f, 1.f);
+		BrushConfigReplace.Strength = FMath::Clamp(BrushConfigReplace.Strength, 0.f, 1.f);
+		BrushConfigRelax.Strength = FMath::Clamp(BrushConfigRelax.Strength, 0.f, 1.f);
+		BrushConfigMultiply.Strength = FMath::Clamp(BrushConfigMultiply.Strength, 0.f, 1.f);
+
+		CustomVersion = ESkinWeightsPaintToolPropertiesCustomVersion::SkinWeightPaintToolClampStrengthToUnit;
+		SaveProperties(RestoreToTool, CacheIdentifier);
+		SaveConfig();
+	}
+
+	// FalloffMode is always shared across every per-mode config. Radius is shared only when
+	// the user has the Sync toggle on; with it off, each mode's stored radius is honoured.
+	const FSkinWeightBrushConfig& Active = GetBrushConfig();
+	if (bSyncBrushRadiusAcrossModes)
+	{
+		SetSharedRadius(Active.Radius);
+	}
+	SetSharedFalloffMode(Active.FalloffMode);
 }
 
 namespace SkinWeightLayer
@@ -465,10 +903,10 @@ void UWeightToolTransferManager::SetSourceMesh(USkeletalMesh* InSkeletalMesh)
 
 	// replace the dynamic mesh contained in the preview mesh
 	ToolSetupUtil::ApplyRenderingConfigurationToPreview(SourcePreviewMesh, SourceTarget);
-	SourcePreviewMesh->SetTangentsMode(EDynamicMeshComponentTangentsMode::AutoCalculated);
 	const EMeshLODIdentifier SourceLODId = GetLODId(ToolProperties->SourceLOD);
 	const FGetMeshParameters SourceParams(true, SourceLODId);
 	SourcePreviewMesh->ReplaceMesh(UE::ToolTarget::GetDynamicMeshCopy(SourceTarget, SourceParams));
+	SkeletalMeshToolsHelper::SetupPreviewTangentMode(Cast<UDynamicMeshComponent>(SourcePreviewMesh->GetRootComponent()));
 
 	// setup materials and visibility of the preview mesh
 	const FComponentMaterialSet MaterialSet = UE::ToolTarget::GetMaterialSet(SourceTarget);
@@ -529,7 +967,7 @@ void UWeightToolTransferManager::TransferWeights()
 	const USkeletalMesh* TargetSkeletalMesh = SkeletalMeshBackedTarget ? SkeletalMeshBackedTarget->GetSkeletalMesh() : nullptr;
 	const bool bSameMesh = SourceSkeletalMesh == TargetSkeletalMesh;
 	const bool bSameLOD = WeightTool->GetEditingLOD() == GetLODId(ToolProperties->SourceLOD);
-	const bool bSameProfile = ToolProperties->GetActiveSkinWeightProfile() == ToolProperties->SourceSkinWeightProfile;
+	const bool bSameProfile = WeightTool->GetActiveSkinWeightProfileName() == ToolProperties->SourceSkinWeightProfile;
 	const bool bVerticesSelectedOnTarget = ToolProperties->EditingMode == EWeightEditMode::Mesh && !WeightTool->GetMainMeshSelector()->GetSelectedVertices().IsEmpty();
 	const bool bVerticesSelectedOnSource = ToolProperties->EditingMode == EWeightEditMode::Mesh && !MeshSelector->GetSelectedVertices().IsEmpty();
 	const bool bHasAnySelectedVertices = bVerticesSelectedOnSource || bVerticesSelectedOnTarget;
@@ -628,7 +1066,7 @@ void UWeightToolTransferManager::TransferWeightsFromOtherMeshOrSubset()
 			TmpSourceCopy = PartialSubMesh.GetSubmesh();
 			// By default, submesh only have matching attributes enabled, so we need to explicitly copy the ones we need
 			FDynamicMeshAttributeSet* SourceAttributes = TmpSourceCopy.Attributes();
-			SourceAttributes->CopyBoneAttributes(*EditedMesh.Attributes());
+			SourceAttributes->CopyBoneAttributes(*SourceMeshOrig.Attributes());
 		}
 		else
 		{
@@ -683,7 +1121,7 @@ void UWeightToolTransferManager::TransferWeightsFromOtherMeshOrSubset()
 		return;
 	}
 
-	const FName TargetProfile = ToolProperties->GetActiveSkinWeightProfile();
+	const FName TargetProfile = WeightTool->GetActiveSkinWeightProfileName();
 	if (!TransferBoneWeights.TransferWeightsToMesh(TargetMesh, TargetProfile))
 	{
 		const FText NotificationText = LOCTEXT("TransferWeightsUnknownIssue", "Transfer weights operation encountered an unknown issue. No weights were transferred.");
@@ -712,7 +1150,7 @@ void UWeightToolTransferManager::TransferWeightsFromSameMeshAndLOD()
 	const USkinWeightsPaintToolProperties* ToolProperties = WeightTool->GetWeightToolProperties();
 	
 	// get target dynamic mesh
-	const FName TargetProfile = ToolProperties->GetActiveSkinWeightProfile();
+	const FName TargetProfile = WeightTool->GetActiveSkinWeightProfileName();
 	FDynamicMesh3 TargetMesh = WeightTool->GetMesh();
 	
 	const FDynamicMeshAttributeSet* TargetAttributes = TargetMesh.Attributes();
@@ -793,6 +1231,11 @@ void UWeightToolTransferManager::ApplyTranferredWeightsAsTransaction(
 	const TArray<int32>& InVertexSubset,
 	const FDynamicMesh3& InTargetMesh)
 {
+	if (!WeightTool->ShouldProceedWithAllBonesUnlocked())
+	{
+		return;
+	}
+	
 	check(InTransferredSkinWeights);
 	
 	// weight edits for transaction
@@ -806,12 +1249,12 @@ void UWeightToolTransferManager::ApplyTranferredWeightsAsTransaction(
 	const bool bUseSubset = !InVertexSubset.IsEmpty();
 
 	const UWeightToolSelectionIsolator* Isolator = WeightTool->GetSelectionIsolator();
-	const bool bIsSelectionIsolated = Isolator->IsSelectionIsolated();
+	const bool bIsMeshIsolated = Isolator->IsMeshIsolated();
 	
 	// InVertexSubset and Weights.PreChangeWeights/CurrentWeights reflect the current state of the mesh (partial or not) being edited
 	// so the target is one or the other.
 	// the full mesh is still needed to be able to get the original VertexID in order to get the transferred weights.  
-	const FDynamicMesh3& TargetMesh = bIsSelectionIsolated ? Isolator->GetPartialMesh() : InTargetMesh;
+	const FDynamicMesh3& TargetMesh = bIsMeshIsolated ? Isolator->GetPartialMesh() : InTargetMesh;
 
 	int32 NumVertices = bUseSubset ? InVertexSubset.Num() : TargetMesh.MaxVertexID();
 	for (int32 VertexIndex = 0; VertexIndex < NumVertices; ++VertexIndex)
@@ -851,7 +1294,7 @@ void UWeightToolTransferManager::ApplyTranferredWeightsAsTransaction(
 		}
 
 		// map from partial to cleaned mesh (if isolated) 
-		const int32 FullVertexID = bIsSelectionIsolated ? Isolator->PartialToFullMeshVertexIndex(VertexID) : VertexID;
+		const int32 FullVertexID = bIsMeshIsolated ? Isolator->PartialToFullMeshVertexIndex(VertexID) : VertexID;
 
 
 		// update with new weight
@@ -878,9 +1321,9 @@ void UWeightToolTransferManager::ApplyTranferredWeightsAsTransaction(
 	ShowEditorMessage(ELogVerbosity::Log, NotificationText);
 }
 
-FName USkinWeightsPaintToolProperties::GetActiveSkinWeightProfile() const
+FName USkinWeightsPaintToolProperties::GetDesiredSkinWeightProfileForTool() const
 {
-	return bShowNewProfileName ? NewSkinWeightProfile : ActiveSkinWeightProfile;
+	return bShowNewProfileName ? NewProfilePlaceHolderName() : SkinWeightProfileOption;
 }
 
 FSkinWeightBrushConfig& USkinWeightsPaintToolProperties::GetBrushConfig()
@@ -923,11 +1366,17 @@ void FMultiBoneWeightEdits::MergeSingleEdit(
 		}
 	}
 	
-	// record a modification of this vertex weight
+	// record a modification of this vertex weight. Pruned influences are recorded
+	// only in VerticesRemovedFrom below — keeping them out of NewWeights/OldWeights
+	// stops ApplyEditsToCurrentWeights' scratchpad fold from re-adding the bone at
+	// weight 0 after the strip-pruned pass has just removed it.
 	FSingleBoneWeightEdits& BoneWeightEdit = PerBoneWeightEdits.FindOrAdd(BoneIndex);
 	BoneWeightEdit.BoneIndex = BoneIndex;
-	BoneWeightEdit.NewWeights.Add(VertexID, NewWeight);
-	BoneWeightEdit.OldWeights.FindOrAdd(VertexID, OldWeight);
+	if (!bPruneInfluence)
+	{
+		BoneWeightEdit.NewWeights.Add(VertexID, NewWeight);
+		BoneWeightEdit.OldWeights.FindOrAdd(VertexID, OldWeight);
+	}
 
 	// record when an influence is REMOVED (unless it was not connected to the vertex)
 	if (bPruneInfluence && bWasAlreadyAnInfluence)
@@ -962,27 +1411,6 @@ void FMultiBoneWeightEdits::MergeEdits(const FSingleBoneWeightEdits& BoneWeightE
 		int32 VertexIndex = NewWeight.Key;
 		PerBoneWeightEdits[BoneIndex].NewWeights.Add(VertexIndex, NewWeight.Value);
 		PerBoneWeightEdits[BoneIndex].OldWeights.FindOrAdd(VertexIndex, BoneWeightEdits.OldWeights[VertexIndex]);
-	}
-}
-
-float FMultiBoneWeightEdits::GetVertexDeltaFromEdits(const int32 BoneIndex, const int32 VertexIndex)
-{
-	PerBoneWeightEdits.FindOrAdd(BoneIndex);
-	if (const float* NewVertexWeight = PerBoneWeightEdits[BoneIndex].NewWeights.Find(VertexIndex))
-	{
-		return *NewVertexWeight - PerBoneWeightEdits[BoneIndex].OldWeights[VertexIndex];
-	}
-
-	return 0.0f;
-}
-
-void FMultiBoneWeightEdits::AddEditedVerticesToSet(TSet<int32>& OutEditedVertexSet) const
-{
-	TSet<int32> VerticesInEdit;
-	for (const TTuple<int32, FSingleBoneWeightEdits>& Pair : PerBoneWeightEdits)
-	{
-		Pair.Value.NewWeights.GetKeys(VerticesInEdit);
-		OutEditedVertexSet.Append(VerticesInEdit);
 	}
 }
 
@@ -1111,6 +1539,11 @@ void FSkinToolDeformer::UpdateVertexDeformation(
 		});
 	}, false);
 	PreviewMesh->NotifyDeferredEditCompleted(UPreviewMesh::ERenderUpdateMode::FastUpdate, EMeshRenderAttributeFlags::Positions, false);
+	// Refresh polygroup-edges wireframe so its scene proxy follows the new vertex positions.
+	if (Tool->MeshElementsDisplay)
+	{
+		Tool->MeshElementsDisplay->NotifyMeshChanged();
+	}
 
 	// what mode are we in?
 	const EWeightEditMode EditingMode = Tool->WeightToolProperties->EditingMode;
@@ -1185,15 +1618,16 @@ void FSkinToolDeformer::SetVertexNeedsUpdated(int32 VertexIndex)
 }
 
 void FSkinToolWeights::InitializeSkinWeights(
-	USkinWeightsPaintTool* Tool,
+	USkinWeightsPaintTool* InTool,
 	const FDynamicMesh3& Mesh
 	)
 {
 	static constexpr int32 RootBoneIndex = 0;
 	static constexpr float FullWeight = 1.f;
 
+	Tool = InTool;
 	ISkeletonProvider* SkeletonProvider = CastChecked<ISkeletonProvider>(Tool->GetTarget());
-	
+
 	// initialize deformer data
 	Deformer.Initialize(SkeletonProvider->GetSkeleton(), Tool->GetComponentSpaceBoneTransforms(), Mesh);
 
@@ -1244,7 +1678,7 @@ void FSkinToolWeights::InitializeSkinWeights(
 				const float Weight = SingleBoneWeight.Value;
 				if (!ensure(Deformer.InvCSRefPoseTransforms.IsValidIndex(BoneIndex)))
 				{
-					UE_LOG(LogMeshModelingToolsEditor, Warning, TEXT("InitializeSkinWeights: Invalid bone index provided (%d); falling back to 0 (root) as bone index."), BoneIndex);
+					UE_LOGF(LogMeshModelingToolsEditor, Warning, "InitializeSkinWeights: Invalid bone index provided (%d); falling back to 0 (root) as bone index.", BoneIndex);
 					BoneIndex = 0;
 				}
 				const FVector& RefPoseVertexPosition = Deformer.RefPoseVertexPositions[VertexIndex];
@@ -1256,7 +1690,7 @@ void FSkinToolWeights::InitializeSkinWeights(
 	}
 	else
 	{
-		UE_LOG(LogMeshModelingToolsEditor, Warning, TEXT("FSkinToolWeights::InitializeSkinWeights : failed to find skin weights on the target mesh, all initial weights will be empty"))
+		UE_LOGF(LogMeshModelingToolsEditor, Warning, "FSkinToolWeights::InitializeSkinWeights : failed to find skin weights on the target mesh, all initial weights will be empty")
 	}
 	
 	// maintain duplicate weight map
@@ -1264,6 +1698,11 @@ void FSkinToolWeights::InitializeSkinWeights(
 
 	// maintain relax-per stroke map
 	MaxFalloffPerVertexThisStroke.SetNumZeroed(MaxVertexIndex);
+
+	// Weight-edit scratch buffers used by ApplyEditsToCurrentWeights; sized to vertex count
+	// and reused between calls (the pad and the tracker are cleared in place per stamp).
+	PerWeightEditScratchPad.SetNum(MaxVertexIndex);
+	PerWeightEditVertexChangeTracker.Init(MaxVertexIndex);
 
 	// maintain bool-per-bone if weighted or not
 	IsBoneWeighted.Init(false, Deformer.BoneNames.Num());
@@ -1279,22 +1718,32 @@ void FSkinToolWeights::InitializeSkinWeights(
 	}
 }
 
+bool FSkinToolWeights::IsInitialized() const
+{
+	return Tool.IsValid();
+}
+
 void FSkinToolWeights::CreateWeightEditForVertex(
 	const int32 BoneToHoldIndex,
 	const int32 VertexID,
 	float NewWeightValue,
 	FMultiBoneWeightEdits& WeightEdits)
 {
+	const TSet<int32>& LockedBoneIndices = Tool->GetFinalLockedBoneIndices();
 	// this operation should never prune weights
 	constexpr bool bPruneInfluence = false;
-	
-	// clamp new weight
-	NewWeightValue = FMath::Clamp(NewWeightValue, 0.0f, 1.0f);
+
+	if (LockedBoneIndices.Contains(BoneToHoldIndex))
+	{
+		return;
+	}
+
 
 	// calculate the sum of all the weights on this vertex (not including the one we currently applied)
 	TArray<int32> RecordedBonesOnVertex;
 	TArray<float> ValuesToNormalize;
 	float Total = 0.0f;
+	float TotalLockedWeights = 0.0f;
 	const VertexWeights& VertexData = PreChangeWeights[VertexID];
 	for (const FVertexBoneWeight& VertexBoneData : VertexData)
 	{
@@ -1307,17 +1756,28 @@ void FSkinToolWeights::CreateWeightEditForVertex(
 		{
 			continue;
 		}
-		
-		RecordedBonesOnVertex.Add(VertexBoneData.BoneID);
-		ValuesToNormalize.Add(VertexBoneData.Weight);
-		Total += VertexBoneData.Weight;
+
+		if (!LockedBoneIndices.Contains(VertexBoneData.BoneID))
+		{
+			RecordedBonesOnVertex.Add(VertexBoneData.BoneID);
+			ValuesToNormalize.Add(VertexBoneData.Weight);
+			Total += VertexBoneData.Weight;
+		}
+		else
+		{
+			TotalLockedWeights += VertexBoneData.Weight;
+		}
 	}
 
+	float MaxNewWeight = 1.f - TotalLockedWeights;
+	// clamp new weight
+	NewWeightValue = FMath::Clamp(NewWeightValue, 0.0f, MaxNewWeight);
+	
 	// assigning full weight to this vertex?
-	if (FMath::IsNearlyEqual(NewWeightValue, 1.f, MinimumWeightThreshold))
+	if (FMath::IsNearlyEqual(NewWeightValue, MaxNewWeight))
 	{
 		// in this case normalization is trivial, just assign the full weight directly and zero all others
-		constexpr float FullWeight = 1.0f;
+		const float FullWeight = MaxNewWeight;
 		WeightEdits.MergeSingleEdit(BoneToHoldIndex, VertexID, FullWeight, bPruneInfluence, PreChangeWeights);
 
 		// zero all others
@@ -1352,7 +1812,7 @@ void FSkinToolWeights::CreateWeightEditForVertex(
 			// In this case, we evenly split the remaining weight among the recorded influences
 
 			// distribute remaining weight evenly over other recorded influences
-			const float WeightToDistribute = (1.0f - NewWeightValue) / RecordedBonesOnVertex.Num();
+			const float WeightToDistribute = (MaxNewWeight - NewWeightValue) / RecordedBonesOnVertex.Num();
 			for (int32 i=0; i<ValuesToNormalize.Num(); ++i)
 			{
 				const int32 BoneIndex = RecordedBonesOnVertex[i];
@@ -1372,19 +1832,19 @@ void FSkinToolWeights::CreateWeightEditForVertex(
 				
 			// assign remaining weight to the parent
 			const int32 ParentBoneIndex = GetParentBoneToWeightTo(BoneToHoldIndex);
-			if (ParentBoneIndex == BoneToHoldIndex)
+			if (ParentBoneIndex == BoneToHoldIndex || Tool->GetFinalLockedBoneIndices().Contains(ParentBoneIndex))
 			{
 				// was unable to find parent OR child bone!
 				// this could only happen if user is trying to remove weight from the ONLY bone in the whole skeleton
 				// in this case just assign the full weight to the bone (there's no other valid configuration)
 				// this is a "do nothing" operation, but at least it generates an undo transaction to let user know the input was received
-				constexpr float FullWeight = 1.0f;
+				const float FullWeight = MaxNewWeight;
 				WeightEdits.MergeSingleEdit(BoneToHoldIndex, VertexID, FullWeight, bPruneInfluence, PreChangeWeights);
 			}
 			else
 			{
 				// assign remaining weight to parent
-				const float NewParentWeight = 1.0f - NewWeightValue;
+				const float NewParentWeight = MaxNewWeight - NewWeightValue;
 				WeightEdits.MergeSingleEdit(ParentBoneIndex, VertexID, NewParentWeight, bPruneInfluence, PreChangeWeights);
 				// and assign user requested weight to the current bone
 				WeightEdits.MergeSingleEdit(BoneToHoldIndex, VertexID, NewWeightValue, bPruneInfluence, PreChangeWeights);
@@ -1398,13 +1858,13 @@ void FSkinToolWeights::CreateWeightEditForVertex(
 	// and split the remainder amongst the recorded influences
 	{
 		// calculate amount we have to spread across the other bones affecting this vertex
-		const float AvailableTotal = 1.0f - NewWeightValue;
+		const float AvailableTotal = MaxNewWeight - NewWeightValue;
 
 		// normalize weights into available space not set by current bone
 		for (int32 i=0; i<ValuesToNormalize.Num(); ++i)
 		{
 			float NormalizedValue = 0.f;
-			if (ensure(AvailableTotal > MinimumWeightThreshold))
+			if (AvailableTotal > MinimumWeightThreshold)
 			{
 				if (Total > KINDA_SMALL_NUMBER)
 				{
@@ -1427,6 +1887,11 @@ void FSkinToolWeights::CreateWeightEditForVertex(
 
 void FSkinToolWeights::ApplyCurrentWeightsToMesh(FDynamicMesh3& Mesh, TFunction<int32(int32)> WeightsIndexToMeshIndex)
 {
+	if (!IsInitialized())
+	{
+		return;
+	}
+	
 	using namespace UE::Geometry;
 	FDynamicMeshVertexSkinWeightsAttribute* VertexWeightAttrs = Mesh.Attributes()->GetSkinWeightsAttribute(Profile);
 	
@@ -1485,82 +1950,6 @@ float FSkinToolWeights::GetWeightOfBoneOnVertex(
 	return 0.f;
 }
 
-void FSkinToolWeights::SetWeightOfBoneOnVertex(
-	const int32 BoneIndex,
-	const int32 VertexID,
-	const float Weight,
-	TArray<VertexWeights>& InOutVertexWeights)
-{
-	Deformer.SetVertexNeedsUpdated(VertexID);
-
-	if (!ensure(BoneIndex != INDEX_NONE))
-	{
-		return;
-	}
-	
-	// incoming weights are assumed to be normalized already, so set it directly
-	VertexWeights& VertexWeights = InOutVertexWeights[VertexID];
-	for (FVertexBoneWeight& BoneWeight : VertexWeights)
-	{
-		if (BoneWeight.BoneID == BoneIndex)
-		{
-			BoneWeight.Weight = Weight;
-			return;
-		}
-	}
-
-	// bone not already an influence on this vertex, so we need to add it..
-
-	// if the weight was pruned, it won't be recorded in the VertexWeights array,
-	// but we also don't want to add it back
-	if (FMath::IsNearlyEqual(Weight, 0.f))
-	{
-		return;
-	}
-
-	// if vertex has room for more influences, then simply add it
-	if (VertexWeights.Num() < UE::AnimationCore::MaxInlineBoneWeightCount)
-	{
-		// add a new influence to this vertex
-		AddNewInfluenceToVertex(VertexID, BoneIndex, Weight,InOutVertexWeights);
-		return;
-	}
-
-	//
-	// uh oh, we're out of room for more influences on this vertex, so lets kick the smallest influence to make room
-	//
-
-	// find the smallest influence
-	float SmallestInfluence = TNumericLimits<float>::Max();
-	int32 SmallestInfluenceIndex = INDEX_NONE;
-	for (int32 InfluenceIndex=0; InfluenceIndex<VertexWeights.Num(); ++InfluenceIndex)
-	{
-		const FVertexBoneWeight& BoneWeight = VertexWeights[InfluenceIndex];
-		if (BoneWeight.Weight <= SmallestInfluence)
-		{
-			SmallestInfluence = BoneWeight.Weight;
-			SmallestInfluenceIndex = InfluenceIndex;
-		}
-	}
-
-	// replace smallest influence
-	FVertexBoneWeight& BoneWeightToReplace = VertexWeights[SmallestInfluenceIndex];
-	BoneWeightToReplace.Weight = Weight;
-	BoneWeightToReplace.BoneID = BoneIndex;
-	BoneWeightToReplace.VertexInBoneSpace = Deformer.InvCSRefPoseTransforms[BoneIndex].TransformPosition(Deformer.RefPoseVertexPositions[VertexID]);
-
-	// now we need to re-normalize because the stamp does not handle maximum influences
-	float TotalWeight = 0.f;
-	for (const FVertexBoneWeight& BoneWeight : VertexWeights)
-	{
-		TotalWeight += BoneWeight.Weight;
-	}
-	for (FVertexBoneWeight& BoneWeight : VertexWeights)
-	{
-		BoneWeight.Weight /= TotalWeight;
-	}
-}
-
 void FSkinToolWeights::RemoveInfluenceFromVertex(
 	const VertexIndex InVertexID,
 	const BoneIndex InBoneID,
@@ -1588,49 +1977,6 @@ void FSkinToolWeights::RemoveInfluenceFromVertex(
 	SingleVertexWeights.RemoveAt(IndexOfBoneInVertex);
 }
 
-void FSkinToolWeights::AddNewInfluenceToVertex(
-	const VertexIndex InVertexID,
-	const BoneIndex InBoneID,
-	const float Weight,
-	TArray<VertexWeights>& InOutVertexWeights)
-{		
-	// should never be adding an influence to a vertex that doesn't exist
-	if (!ensure(InOutVertexWeights.IsValidIndex(InVertexID)))
-	{
-		return;
-	}
-
-	// get list of weights on this single vertex
-	VertexWeights& SingleVertexWeights = InOutVertexWeights[InVertexID];
-
-	// should never be trying to add more influences beyond the max per-vertex limit
-	if (!ensure(SingleVertexWeights.Num() < UE::AnimationCore::MaxInlineBoneWeightCount))
-	{
-		return;
-	}
-
-	const int32 IndexOfBoneInVertex = SingleVertexWeights.IndexOfByPredicate([&InBoneID](const FVertexBoneWeight& CurrentVertexWeight)
-	{
-		return CurrentVertexWeight.BoneID == InBoneID;
-	});
-
-	// should never be adding an influence that already exists on a vertex
-	if (!ensure(IndexOfBoneInVertex == INDEX_NONE))
-	{
-		return;
-	}
-
-	// should never be adding an influence that doesn't exist in the skeleton
-	if (!ensure(Deformer.InvCSRefPoseTransforms.IsValidIndex(InBoneID)))
-	{
-		return;
-	}
-
-	// add a new influence to this vertex
-	const FVector PosLocalToBone = Deformer.InvCSRefPoseTransforms[InBoneID].TransformPosition(Deformer.RefPoseVertexPositions[InVertexID]);
-	SingleVertexWeights.Emplace(InBoneID, PosLocalToBone, Weight);
-}
-
 void FSkinToolWeights::SyncWeightBuffers()
 {
 	PreChangeWeights = CurrentWeights;
@@ -1651,9 +1997,9 @@ float FSkinToolWeights::SetCurrentFalloffAndGetMaxFalloffThisStroke(int32 Vertex
 	return MaxFalloffThisStroke;
 }
 
-void FSkinToolWeights::ApplyEditsToCurrentWeights(const FMultiBoneWeightEdits& Edits)
+void FSkinToolWeights::ApplyEditsToCurrentWeights(const FMultiBoneWeightEdits& Edits, FVertexChangeTracker& InOutVertexChangeTracker)
 {
-	// remove influences so that SetWeightOfBoneOnVertex doesn't have to
+	// Strip pruned influences first so the scratch pad seeds from a post-removal CurrentWeights.
 	for (const TTuple<BoneIndex, FSingleBoneWeightEdits>& BoneWeightEdits : Edits.PerBoneWeightEdits)
 	{
 		BoneIndex InfluenceToRemove = BoneWeightEdits.Key;
@@ -1662,26 +2008,138 @@ void FSkinToolWeights::ApplyEditsToCurrentWeights(const FMultiBoneWeightEdits& E
 			RemoveInfluenceFromVertex(VertexID, InfluenceToRemove, CurrentWeights);
 		}
 	}
-	
-	// apply weight edits to the CurrentWeights data
-	for (const TTuple<BoneIndex, FSingleBoneWeightEdits>& BoneWeightEdits : Edits.PerBoneWeightEdits)
+
+	// Pass 1: fold each (bone, vertex, weight) edit into the per-vertex scratchpad.
+	for (const TTuple<BoneIndex, FSingleBoneWeightEdits>& BoneEdits : Edits.PerBoneWeightEdits)
 	{
-		const FSingleBoneWeightEdits& WeightEdits = BoneWeightEdits.Value;
-		const int32 BoneIndex = WeightEdits.BoneIndex;
-		check(BoneIndex != INDEX_NONE);
+		const FSingleBoneWeightEdits& WeightEdits = BoneEdits.Value;
+		const int32 EditedBoneIndex = WeightEdits.BoneIndex;
+		check(EditedBoneIndex != INDEX_NONE);
+
 		for (const TTuple<int32, float>& NewWeight : WeightEdits.NewWeights)
 		{
 			const int32 VertexID = NewWeight.Key;
 			const float Weight = NewWeight.Value;
-			SetWeightOfBoneOnVertex(BoneIndex, VertexID, Weight, CurrentWeights);
+
+			UnlimitedVertexWeights& VertexWeights = PerWeightEditScratchPad[VertexID];
+			if (PerWeightEditVertexChangeTracker.Mark(VertexID))
+			{
+				// First touch this stamp: seed from CurrentWeights so subsequent edits
+				// merge against the post-strip baseline.
+				VertexWeights.Reserve(CurrentWeights[VertexID].Num());
+				for (const FVertexBoneWeight& BW : CurrentWeights[VertexID])
+				{
+					VertexWeights.Emplace(BW.BoneID, BW.Weight);
+				}
+			}
+
+			bool bFoundExisting = false;
+			for (BoneWeight& Pair : VertexWeights)
+			{
+				if (Pair.Key == EditedBoneIndex)
+				{
+					Pair.Value = Weight;
+					bFoundExisting = true;
+					break;
+				}
+			}
+			if (!bFoundExisting)
+			{
+				VertexWeights.Emplace(EditedBoneIndex, Weight);
+			}
 		}
 	}
 
-	// weights on Bones were modified, so update IsBoneWeighted array
+	// Pass 2: sort+truncate (conditional), renormalize (conditional), patch back into CurrentWeights.
+	constexpr float NormalizationTolerance = 1.e-4f;
+	for (const int32 VertexID : PerWeightEditVertexChangeTracker.Vertices)
+	{
+		UnlimitedVertexWeights& VertexWeights = PerWeightEditScratchPad[VertexID];
+
+		const bool bWasTruncated = VertexWeights.Num() > UE::AnimationCore::MaxInlineBoneWeightCount;
+		if (bWasTruncated)
+		{
+			// Descending sort so SetNum drops the smallest weights from the tail; zero-weight
+			// influences sink first.
+			VertexWeights.Sort([](const BoneWeight& A, const BoneWeight& B)
+			{
+				return A.Value > B.Value;
+			});
+			VertexWeights.SetNum(UE::AnimationCore::MaxInlineBoneWeightCount, EAllowShrinking::No);
+		}
+
+		// Truncation above is the only path that legitimately denormalizes VertexWeights —
+		// sort + SetNum drops the smallest weights from the tail. Every other entry point
+		// either comes from CreateWeightEditForVertex or PruneWeights, both of which produce
+		// NewWeights summing to 1 - TotalLockedWeights; the strip-pruned-influences pass +
+		// survivor fold preserves that invariant.
+		float Total = 0.f;
+		for (const BoneWeight& Pair : VertexWeights)
+		{
+			Total += Pair.Value;
+		}
+
+		auto Renormalize = [&VertexWeights, Total]()
+		{
+			if (Total > KINDA_SMALL_NUMBER)
+			{
+				for (BoneWeight& Pair : VertexWeights)
+				{
+					Pair.Value /= Total;
+				}
+			}
+		};
+
+		if (bWasTruncated)
+		{
+			// Truncation dropped weight off the tail — renormalize the survivors.
+			Renormalize();
+		}
+		else if (!ensure(FMath::IsNearlyEqual(Total, 1.0f, NormalizationTolerance)))
+		{
+			// Upstream edit producer emitted denormalized weights. Surface via ensure
+			// (catches the bug in dev), then recover so users don't see broken weights.
+			Renormalize();
+		}
+
+		// Patch in place so surviving bones keep their cached VertexInBoneSpace.
+		SkinPaintTool::VertexWeights& Dest = CurrentWeights[VertexID];
+		for (int32 i = Dest.Num() - 1; i >= 0; --i)
+		{
+			const BoneIndex Bone = Dest[i].BoneID;
+			const bool bStillPresent = VertexWeights.ContainsByPredicate(
+				[Bone](const BoneWeight& Pair) { return Pair.Key == Bone; });
+			if (!bStillPresent)
+			{
+				Dest.RemoveAt(i);
+			}
+		}
+		for (const BoneWeight& Pair : VertexWeights)
+		{
+			const int32 ExistingIdx = Dest.IndexOfByPredicate(
+				[&Pair](const FVertexBoneWeight& BW) { return BW.BoneID == Pair.Key; });
+			if (ExistingIdx != INDEX_NONE)
+			{
+				Dest[ExistingIdx].Weight = Pair.Value;
+			}
+			else
+			{
+				const FVector PosLocalToBone = Deformer.InvCSRefPoseTransforms[Pair.Key].TransformPosition(
+					Deformer.RefPoseVertexPositions[VertexID]);
+				Dest.Emplace(Pair.Key, PosLocalToBone, Pair.Value);
+			}
+		}
+		Deformer.SetVertexNeedsUpdated(VertexID);
+
+		VertexWeights.Reset();
+		InOutVertexChangeTracker.Mark(VertexID);
+	}
+
+	PerWeightEditVertexChangeTracker.Clear();
+
 	for (const TTuple<BoneIndex, FSingleBoneWeightEdits>& BoneWeightEdits : Edits.PerBoneWeightEdits)
 	{
-		const BoneIndex CurrentBoneIndex = BoneWeightEdits.Key;
-		UpdateIsBoneWeighted(CurrentBoneIndex);
+		UpdateIsBoneWeighted(BoneWeightEdits.Key);
 	}
 }
 
@@ -1727,103 +2185,118 @@ BoneIndex FSkinToolWeights::GetParentBoneToWeightTo(BoneIndex ChildBone)
 	return ParentBoneIndex;
 }
 
+void FMeshSkinWeightsChange::RestoreVertexFromSnapshot(
+	USkinWeightsPaintTool* Tool,
+	const int32 VertexID,
+	const VertexWeights& Snapshot)
+{
+	FSkinToolWeights& Weights = Tool->Weights;
+	Weights.CurrentWeights[VertexID] = Snapshot;
+	Weights.PreChangeWeights[VertexID] = Snapshot;
+	Weights.Deformer.SetVertexNeedsUpdated(VertexID);
+	Tool->PerColorUpdateVertexChangeTracker.Mark(VertexID);
+}
+
 void FMeshSkinWeightsChange::Apply(UObject* Object)
 {
 	USkinWeightsPaintTool* Tool = CastChecked<USkinWeightsPaintTool>(Object);
-
 	Tool->ExternalUpdateSkinWeightLayer(SkinWeightProfile);
-	
-	// apply weight edits
-	for (TTuple<BoneIndex, FSingleBoneWeightEdits>& Pair : AllWeightEdits.PerBoneWeightEdits)
-	{
-		const BoneIndex BoneID = Pair.Key;
-		
-		// add and/or remove this bone from vertices
-		// (any weight removed by this influence is presumed to be added back in a normalized fashion by ExternalUpdateWeights)
-		Tool->ExternalRemoveInfluenceFromVertices(BoneID, Pair.Value.VerticesRemovedFrom);
-		Tool->ExternalAddInfluenceToVertices(BoneID, Pair.Value.VerticesAddedTo);
 
-		// update the weights on this bone to use the new weights
-		Tool->ExternalUpdateWeights(BoneID, Pair.Value.NewWeights);
+	const TArray<int32>& ChangedVertices = PerTransactionVertexChangeTracker.Vertices;
+	check(ChangedVertices.Num() == AfterStates.Num());
+	for (int32 i = 0; i < ChangedVertices.Num(); ++i)
+	{
+		RestoreVertexFromSnapshot(Tool, ChangedVertices[i], AfterStates[i]);
 	}
+
+	for (const BoneIndex Bone : ChangedBones)
+	{
+		Tool->Weights.UpdateIsBoneWeighted(Bone);
+	}
+
+	Tool->OnWeightsChanged.Broadcast();
 }
 
 void FMeshSkinWeightsChange::Revert(UObject* Object)
 {
 	USkinWeightsPaintTool* Tool = CastChecked<USkinWeightsPaintTool>(Object);
-
-	// update the skin weight profile
 	Tool->ExternalUpdateSkinWeightLayer(SkinWeightProfile);
-	
-	// apply weight edits
-	for (TTuple<int32, FSingleBoneWeightEdits>& Pair : AllWeightEdits.PerBoneWeightEdits)
+
+	const TArray<int32>& ChangedVertices = PerTransactionVertexChangeTracker.Vertices;
+	check(ChangedVertices.Num() == BeforeStates.Num());
+	for (int32 i = 0; i < ChangedVertices.Num(); ++i)
 	{
-		const BoneIndex BoneID = Pair.Key;
-		
-		// add back vertices that this bone was removed from
-		Tool->ExternalAddInfluenceToVertices(BoneID, Pair.Value.VerticesRemovedFrom);
-		// remove vertices that this bone was added to
-		Tool->ExternalRemoveInfluenceFromVertices(BoneID, Pair.Value.VerticesAddedTo);
-		
-		// set the weights back to what they were before this change
-		Tool->ExternalUpdateWeights(BoneID, Pair.Value.OldWeights);
+		RestoreVertexFromSnapshot(Tool, ChangedVertices[i], BeforeStates[i]);
 	}
 
-	// notify dependent systems
+	for (const BoneIndex Bone : ChangedBones)
+	{
+		Tool->Weights.UpdateIsBoneWeighted(Bone);
+	}
+
 	Tool->OnWeightsChanged.Broadcast();
 }
 
-void FMeshSkinWeightsChange::StoreBoneWeightEdit(const FSingleBoneWeightEdits& BoneWeightEdit, const TFunction<int32(int32)>& VertexIndexConverter)
+void FMeshSkinWeightsChange::StoreMultipleWeightEdits(const FMultiBoneWeightEdits& WeightEdits)
 {
-	if (VertexIndexConverter)
+	for (const TTuple<BoneIndex, FSingleBoneWeightEdits>& Pair : WeightEdits.PerBoneWeightEdits)
 	{
-		// remap vertex indices of old and new weights using the supplied converter function
-		FSingleBoneWeightEdits RemappedBoneWeightEdits = BoneWeightEdit;
-		TMap<VertexIndex, float> RemappedWeights;
-
-		// remap vertex indices in NEW weights
-		for (TPair<VertexIndex, float>& NewWeight : RemappedBoneWeightEdits.NewWeights)
+		ChangedBones.Add(Pair.Key);
+		for (const TTuple<int32, float>& NewWeight : Pair.Value.NewWeights)
 		{
-			RemappedWeights.Add(VertexIndexConverter(NewWeight.Key), NewWeight.Value);
+			PerTransactionVertexChangeTracker.Mark(NewWeight.Key);
 		}
-		RemappedBoneWeightEdits.NewWeights = RemappedWeights;
-
-		// remap vertex indices in OLD weights
-		RemappedWeights.Reset();
-		for (TPair<VertexIndex, float>& OldWeight : RemappedBoneWeightEdits.OldWeights)
+		for (const int32 VertexID : Pair.Value.VerticesAddedTo)
 		{
-			RemappedWeights.Add(VertexIndexConverter(OldWeight.Key), OldWeight.Value);
+			PerTransactionVertexChangeTracker.Mark(VertexID);
 		}
-		RemappedBoneWeightEdits.OldWeights = RemappedWeights;
-
-		// remap vertex indices that had this influence added to them
-		for (int32 VertArrayIndex=0; VertArrayIndex<RemappedBoneWeightEdits.VerticesAddedTo.Num(); ++VertArrayIndex)
+		for (const int32 VertexID : Pair.Value.VerticesRemovedFrom)
 		{
-			RemappedBoneWeightEdits.VerticesAddedTo[VertArrayIndex] = VertexIndexConverter(VertArrayIndex);
+			PerTransactionVertexChangeTracker.Mark(VertexID);
 		}
-
-		// remap vertex indices that had this influence removed from them
-		for (int32 VertArrayIndex=0; VertArrayIndex<RemappedBoneWeightEdits.VerticesRemovedFrom.Num(); ++VertArrayIndex)
-		{
-			RemappedBoneWeightEdits.VerticesRemovedFrom[VertArrayIndex] = VertexIndexConverter(VertArrayIndex);
-		}
-
-		// merge the weight edits
-		AllWeightEdits.MergeEdits(RemappedBoneWeightEdits);
-		return;
 	}
-
-	// store weight edits directly	
-	AllWeightEdits.MergeEdits(BoneWeightEdit);
 }
 
-void FMeshSkinWeightsChange::StoreMultipleWeightEdits(const FMultiBoneWeightEdits& WeightEdits, const TFunction<int32(int32)>& VertexIndexConverter)
+void FMeshSkinWeightsChange::Close(USkinWeightsPaintTool* Tool)
 {
-	// store weight edits
-	for (const TTuple<BoneIndex, FSingleBoneWeightEdits>& BoneWeightEdits : WeightEdits.PerBoneWeightEdits)
+	const FSkinToolWeights& Weights = Tool->Weights;
+	const TArray<int32>& ChangedVertices = PerTransactionVertexChangeTracker.Vertices;
+	BeforeStates.Reset(ChangedVertices.Num());
+	AfterStates.Reset(ChangedVertices.Num());
+	for (const int32 VertexID : ChangedVertices)
 	{
-		StoreBoneWeightEdit(BoneWeightEdits.Value, VertexIndexConverter);
+		BeforeStates.Add(Weights.PreChangeWeights[VertexID]);
+		AfterStates.Add(Weights.CurrentWeights[VertexID]);
 	}
+	// Mask is no longer needed once Close has frozen the Vertices list — Apply/Revert
+	// only walk Vertices. Free the mask memory; keep Vertices for replay.
+	PerTransactionVertexChangeTracker.Mask.Empty();
+}
+
+FSkinWeightsPaintToolCommands::FSkinWeightsPaintToolCommands()
+	: TCommands<FSkinWeightsPaintToolCommands>
+	(
+		TEXT("SkinWeightsPaintTool"),
+		NSLOCTEXT("Contexts", "SkinWeightsPaintToolCommands", "Skin Weight Paint Tool Commands"),
+		NAME_None,
+		FAppStyle::GetAppStyleSetName()
+	)
+{
+}
+
+void FSkinWeightsPaintToolCommands::RegisterCommands()
+{
+	UI_COMMAND(IsolateSelectedBones, "Isolate Selected (Unlock)", "Isolate selected bones by locking all other bones, Skin weights for locked bones cannot be changed", EUserInterfaceActionType::Button, FInputChord());
+	UI_COMMAND(ToggleSelectedBonesLockState, "Toggle Selected Lock State", "Toggle the lock state for selected bones, Skin weights for locked bones cannot be changed", EUserInterfaceActionType::Button, FInputChord(EKeys::L));
+	
+	UI_COMMAND(LockSelectedBones, "Lock Selected", "Lock selected bones, Skin weights for locked bones cannot be changed", EUserInterfaceActionType::Button, FInputChord());	
+	UI_COMMAND(UnlockSelectedBones, "Unlock Selected", "Unlock selected bones, Skin weights for locked bones cannot be changed", EUserInterfaceActionType::Button, FInputChord());
+	
+	UI_COMMAND(LockAllBones, "Lock All", "Lock all bones, Skin weights for locked bones cannot be changed", EUserInterfaceActionType::Button, FInputChord());	
+	UI_COMMAND(UnlockAllBones, "Unlock All", "Unlock all bones, Skin weights for locked bones cannot be changed", EUserInterfaceActionType::Button, FInputChord());
+	
+	UI_COMMAND(BypassLocks, "Bypass Locks", "Disable skin weight locking, existing locks are preserved but disabled", EUserInterfaceActionType::ToggleButton, FInputChord(EModifierKey::Alt, EKeys::L));
+	
 }
 
 /*
@@ -1871,18 +2344,39 @@ void USkinWeightsPaintTool::Setup()
 	
 	// create a custom set of properties inheriting from the base tool properties
 	WeightToolProperties = NewObject<USkinWeightsPaintToolProperties>(this);
-	WeightToolProperties->RestoreProperties(this);
+
+	// Per-mesh cache key — mirrors UMorphTargetMaskTool (MorphTargetMaskTool.cpp:74-85).
+	{
+		FString AssetPath = TEXT("UnknownAsset");
+		if (const ISkeletalMeshBackedTarget* SkeletalMeshBackedTarget = Cast<ISkeletalMeshBackedTarget>(Target))
+		{
+			if (const USkeletalMesh* SkeletalMesh = SkeletalMeshBackedTarget->GetSkeletalMesh())
+			{
+				AssetPath = SkeletalMesh->GetPathName();
+			}
+		}
+		WeightToolProperties->PropertySetCacheIdentifier = MoveTemp(AssetPath);
+	}
+	WeightToolProperties->RestoreProperties(this, WeightToolProperties->PropertySetCacheIdentifier);
 	WeightToolProperties->WeightTool = this;
 	WeightToolProperties->bSpecifyRadius = true;
 	// watch for skin weight layer changes
-	WeightToolProperties->ActiveSkinWeightProfile = FSkeletalMeshAttributesShared::DefaultSkinWeightProfileName;
-	int32 WatcherIndex = WeightToolProperties->WatchProperty(WeightToolProperties->ActiveSkinWeightProfile, [this](FName) { OnActiveSkinWeightProfileChanged(); });
+	WeightToolProperties->SkinWeightProfileOption = FSkeletalMeshAttributesShared::DefaultSkinWeightProfileName;
+	int32 WatcherIndex = WeightToolProperties->WatchProperty(WeightToolProperties->SkinWeightProfileOption, [this](FName) { OnActiveSkinWeightProfileChanged(); });
 	WeightToolProperties->SilentUpdateWatcherAtIndex(WatcherIndex);
+	
+	WeightToolProperties->NewSkinWeightProfile = GetValidNewProfileName(WeightToolProperties->NewSkinWeightProfile);
 	WatcherIndex = WeightToolProperties->WatchProperty(WeightToolProperties->NewSkinWeightProfile, [this](FName) { OnNewSkinWeightProfileChanged(); });
 	WeightToolProperties->SilentUpdateWatcherAtIndex(WatcherIndex);
+	
 	WeightToolProperties->SourceSkeletalMesh = nullptr;
     WeightToolProperties->SourcePreviewOffset = FTransform::Identity;
-		
+	
+	ActiveSkinWeightProfileName = WeightToolProperties->GetDesiredSkinWeightProfileForTool();
+	
+	// listen to linear color ramp changes
+	WeightToolProperties->LinearColorRamp.OnColorCurveChangedDelegate.AddUObject(this, &USkinWeightsPaintTool::OnLinearColorRampChanged);
+
 	// replace the base brush properties
 	ReplaceToolPropertySource(BrushProperties, WeightToolProperties);
 	BrushProperties = WeightToolProperties;
@@ -1896,7 +2390,7 @@ void USkinWeightsPaintTool::Setup()
 	PendingCurrentBone = CurrentBone = RefSkeleton.IsValidIndex(0)? RefSkeleton.GetBoneName(0) : NAME_None;
 
 	// configure preview mesh
-	PreviewMesh->SetTangentsMode(EDynamicMeshComponentTangentsMode::AutoCalculated);
+	SkeletalMeshToolsHelper::SetupPreviewTangentMode(Cast<UDynamicMeshComponent>(PreviewMesh->GetRootComponent()));
 	PreviewMesh->SetShadowsEnabled(false);
 
 	// create the transfer manager
@@ -1912,8 +2406,58 @@ void USkinWeightsPaintTool::Setup()
 	auto OnSelectionChangedLambda = [this](){OnSelectionChanged.Broadcast();};
 	MeshSelector->InitialSetup(TargetWorld.Get(), this, OnSelectionChangedLambda);
 
-	// run all initialization for mesh/weights
-	UpdateCurrentlyEditedMesh(EditedMesh);
+	SkeletonReader = NewObject<USkeletonModifier>();
+	SkeletonReader->SetReferenceSkeleton(RefSkeleton);
+	SkeletonReader->SetReadOnly(true);
+
+	// Retained-mode visualization dedicated to polygroup boundary edges.
+	// Created before the isolation init below so UpdateCurrentlyEditedMesh's NotifyMeshChanged
+	// hook has a valid visualizer to talk to from the first call.
+	MeshElementsDisplay = NewObject<UMeshElementsVisualizer>(this);
+	MeshElementsDisplay->CreateInWorld(TargetWorld.Get(), PreviewMesh->GetTransform());
+	if (ensure(MeshElementsDisplay->Settings))
+	{
+		// Only polygroup-boundary edges are rendered; the tool's "show polygroup edges" config
+		// toggle drives the visualizer's overall bVisible.
+		MeshElementsDisplay->Settings->ShowAllElements(false);
+		MeshElementsDisplay->Settings->bShowGroupBoundaries = true;
+
+		MeshElementsDisplay->Settings->bVisible           = WeightToolProperties->bShowGroupBoundaries;
+		MeshElementsDisplay->Settings->GroupBoundaryColor = WeightToolProperties->GroupBoundaryColor;
+		MeshElementsDisplay->Settings->ThicknessScale     = WeightToolProperties->GroupBoundaryThickness;
+	}
+	MeshElementsDisplay->SetMeshAccessFunction([this](UMeshElementsVisualizer::ProcessDynamicMeshFunc ProcessFunc)
+	{
+		if (PreviewMesh) { PreviewMesh->ProcessMesh(ProcessFunc); }
+	});
+	
+	// run all initialization for mesh/weights.
+	
+	// seed the isolator and initialize on the submesh if default isolation is provided
+	const TArray<int32>& DefaultIsolationTriangles = GetDefaultIsolationTriangles();
+	if (!DefaultIsolationTriangles.IsEmpty())
+	{
+		// Then isolate to external boundary
+		SelectionIsolator->SetTrianglesToIsolate(DefaultIsolationTriangles);
+		SelectionIsolator->UpdateIsolatedSelection();
+	}
+	else
+	{
+		UpdateCurrentlyEditedMesh(EditedMesh);
+	}
+
+	// Best-effort recovery of the per-mesh lock cache against the now-initialized
+	// BoneNameToIndexMap. Names that no longer resolve (renamed/removed bones) drop
+	// silently — under-locking beats mis-locking a name collision.
+	LockedBoneIndices.Reset();
+	for (const FName& BoneName : WeightToolProperties->LockedBoneNames)
+	{
+		const BoneIndex Index = GetBoneIndexFromName(BoneName);
+		if (Index != INDEX_NONE)
+		{
+			LockedBoneIndices.Add(Index);
+		}
+	}
 
 	// bind the skeletal mesh editor context
 	if (EditorContext.IsValid())
@@ -1928,11 +2472,7 @@ void USkinWeightsPaintTool::Setup()
 	FPreviewProfileController PreviewProfileController;
 	PreviewProfileToRestore = PreviewProfileController.GetActiveProfile();
 	PreviewProfileController.SetActiveProfile(UDefaultEditorProfiles::EditingProfileName.ToString());
-	if (FEditorViewportClient* ViewportClient = GetViewportClient())
-	{
-		ViewportClient->SetViewMode(VMI_Lit_Wireframe);
-	}
-	
+
 	// set focus to viewport so brush hotkey works
 	SetFocusInViewport();
 	
@@ -1977,6 +2517,11 @@ void USkinWeightsPaintTool::Render(IToolsContextRenderAPI* RenderAPI)
 	}
 }
 
+FName USkinWeightsPaintTool::GetActiveSkinWeightProfileName() const
+{
+	return ActiveSkinWeightProfileName;
+}
+
 namespace SkinWeightsPaintTool::Private
 {
 	const FString BaseVolumetricBrushIndicatorGizmoType = TEXT("VolumetricBrushIndicatorGizmoType");
@@ -1992,6 +2537,15 @@ void USkinWeightsPaintTool::SetupBrushStampIndicator()
 		if (UVolumetricBrushStampIndicator* VolumetricBrushIndicator = Cast<UVolumetricBrushStampIndicator>(BrushStampIndicator))
 		{
 			VolumetricBrushIndicator->MakeBrushIndicatorMesh(this, GetTargetWorld());
+
+			// Keep the volumetric brush rendered with its normal material when the viewport is in a
+			// wireframe view mode (Wireframe / LitWireframe / etc.) - otherwise the brush sphere
+			// renders as wireframe lines and obscures the brush footprint while painting.
+			if (UPreviewMesh* BrushIndicatorPreviewMesh = VolumetricBrushIndicator->GetPreviewMesh())
+			{
+				BrushIndicatorPreviewMesh->SetOverrideWireframeRenderMaterial(
+					ToolSetupUtil::GetDefaultBrushVolumeMaterial(GetToolManager()));
+			}
 		}
 	}
 }
@@ -2013,7 +2567,7 @@ void USkinWeightsPaintTool::ShutdownBrushStampIndicator()
 
 void USkinWeightsPaintTool::UpdateBrushIndicators()
 {
-	const bool bUseVolumnetricBrush = WeightToolProperties? (WeightToolProperties->GetBrushConfig().FalloffMode == EWeightBrushFalloffMode::Volume): false;
+	const bool bUseVolumnetricBrush = WeightToolProperties ? (WeightToolProperties->GetBrushConfig().FalloffMode == EWeightBrushFalloffMode::Volume) : false;
 	const bool bIsInBrushMode = WeightToolProperties ? (WeightToolProperties->EditingMode == EWeightEditMode::Brush) : false;
 
 	if (BrushStampIndicator)
@@ -2043,20 +2597,17 @@ FBox USkinWeightsPaintTool::GetWorldSpaceFocusBox()
 			}
 	case EWeightEditMode::Mesh:
 		{
-			FAxisAlignedBox3d Bounds = FAxisAlignedBox3d::Empty();
 			static const TArray<int32> Dummy;
 			const TArray<int32>& SelectedVertices = MeshSelector ? MeshSelector->GetSelectedVertices() : Dummy;
 			if (!SelectedVertices.IsEmpty())
 			{
 				const FDynamicMesh3* Mesh = PreviewMesh->GetMesh();
 				const FTransform3d Transform(PreviewMesh->GetTransform());
+				FAxisAlignedBox3d Bounds = FAxisAlignedBox3d::Empty();
 				for (const int32 VertexID : SelectedVertices)
 				{
 					Bounds.Contain(Transform.TransformPosition(Mesh->GetVertex(VertexID)));
 				}
-			}
-			if (Bounds.MaxDim() > FMathf::ZeroTolerance)
-			{
 				return static_cast<FBox>(Bounds);
 			}
 		}
@@ -2172,6 +2723,13 @@ void USkinWeightsPaintTool::OnTick(float DeltaTime)
 	{
 		SelectionIsolator->UpdateIsolatedSelection();
 	}
+
+	if (MeshElementsDisplay)
+	{
+		// Manually tick watchers for since it is not a registered property set
+		MeshElementsDisplay->Settings->CheckAndUpdateWatched();
+		MeshElementsDisplay->OnTick(DeltaTime);
+	}
 	
 	if (bStampPending)
 	{
@@ -2191,20 +2749,44 @@ void USkinWeightsPaintTool::OnTick(float DeltaTime)
 		bVertexColorsNeedUpdated = false;
 	}
 
-	if (!VerticesToUpdateColor.IsEmpty())
+	if (bConfigDirty)
+	{
+		if (WeightToolProperties)
+		{
+			WeightToolProperties->SaveConfig();
+		}
+		bConfigDirty = false;
+	}
+
+	if (!PerColorUpdateVertexChangeTracker.IsEmpty())
 	{
 		UpdateVertexColorForSubsetOfVertices();
-		VerticesToUpdateColor.Empty();
+		PerColorUpdateVertexChangeTracker.Clear();
 	}
 
 	// sparsely updates vertex positions (only on vertices with modified weights)
 	Weights.Deformer.UpdateVertexDeformation(this, GetComponentSpaceBoneTransforms());
 }
 
+void USkinWeightsPaintTool::OnLinearColorRampChanged(TArray<FRichCurve*> ChangedCurves)
+{
+	bVertexColorsNeedUpdated = true;
+	bConfigDirty = true;
+}
+
 void USkinWeightsPaintTool::UpdateCurrentlyEditedMesh(const FDynamicMesh3& InDynamicMesh)
 {
+	// Should always have a valid profile before initialization
+	check(IsProfileValid(GetActiveSkinWeightProfileName()))
+	
 	// update the preview mesh in the viewport
 	PreviewMesh->ReplaceMesh(InDynamicMesh);
+
+	// Rebuild the element-visualizer wireframe against the new mesh topology.
+	if (MeshElementsDisplay)
+	{
+		MeshElementsDisplay->NotifyMeshChanged();
+	}
 	PreviewMesh->EditMesh([](FDynamicMesh3& Mesh)
 	{
 		Mesh.EnableAttributes();
@@ -2224,17 +2806,15 @@ void USkinWeightsPaintTool::UpdateCurrentlyEditedMesh(const FDynamicMesh3& InDyn
 
 	// update weights
 	Weights = FSkinToolWeights();
-	if (!IsProfileValid(WeightToolProperties->GetActiveSkinWeightProfile()))
-	{
-		WeightToolProperties->ActiveSkinWeightProfile = FSkeletalMeshAttributesShared::DefaultSkinWeightProfileName;
-		WeightToolProperties->bShowNewProfileName = false;
-	}
-	Weights.Profile = WeightToolProperties->GetActiveSkinWeightProfile();
+	Weights.Profile = GetActiveSkinWeightProfileName();
 	Weights.InitializeSkinWeights(this, InDynamicMesh);
+	// Size the per-tick color tracker to the new mesh; the previous mesh's tracker
+	// may have been smaller (or larger, with isolation).
+	PerColorUpdateVertexChangeTracker.Init(InDynamicMesh.MaxVertexID());
 	bVertexColorsNeedUpdated = true;
 	
 	// update smooth operator (this must be done after PreviewMesh & Weights have been updated)
-	InitializeSmoothWeightsOperator();
+	InitializeSmoothWeightsOperator(InDynamicMesh);
 
 	// after any mesh change, the mirror tables will need rebuilt next time mirroring is used
 	MirrorData.SetNeedsReinitialized();
@@ -2242,6 +2822,40 @@ void USkinWeightsPaintTool::UpdateCurrentlyEditedMesh(const FDynamicMesh3& InDyn
 
 void USkinWeightsPaintToolProperties::SetComponentMode(EComponentSelectionMode InComponentMode)
 {
+	// DEPRECATED 5.8
+	constexpr bool bConvertSelection = false;
+	SetComponentSelectionMode(InComponentMode, bConvertSelection);
+}
+
+void USkinWeightsPaintToolProperties::SetComponentSelectionMode(const EComponentSelectionMode InComponentMode, const bool bInConvertSelection)
+{
+	using namespace UE::MeshModelingToolsEditorOnly::SelectionUtils;
+	
+	if (!WeightTool)
+	{
+		return;
+	}
+
+	TSharedPtr<FWeightToolScopedConvertSelection> ConvertSelection;
+	if (bInConvertSelection)
+	{
+		const UPreviewMesh* PreviewMesh = WeightTool->GetPreviewMesh();
+		const FDynamicMesh3* DynamicMesh = PreviewMesh ? PreviewMesh->GetMesh() : nullptr;
+		if (DynamicMesh)
+		{
+			ConvertSelection = MakeShared<FWeightToolScopedConvertSelection>(*WeightTool, *DynamicMesh, InComponentMode);
+		}
+	}
+	else
+	{
+		UToolMeshSelector* MeshSelector = WeightTool->GetMainMeshSelector();
+		UPolygonSelectionMechanic* SelectionMechanic = MeshSelector ? MeshSelector->GetSelectionMechanic() : nullptr;
+		if (SelectionMechanic)
+		{	
+			SelectionMechanic->ClearSelection();
+		}
+	}
+
 	ComponentSelectionMode = InComponentMode;
 	
 	WeightTool->UpdateSelectorState();
@@ -2250,11 +2864,30 @@ void USkinWeightsPaintToolProperties::SetComponentMode(EComponentSelectionMode I
 
 void USkinWeightsPaintToolProperties::SetFalloffMode(EWeightBrushFalloffMode InFalloffMode)
 {
-	GetBrushConfig().FalloffMode = InFalloffMode;
+	SetSharedFalloffMode(InFalloffMode);
 	SaveConfig();
 
 	WeightTool->UpdateBrushIndicators();
 	WeightTool->SetFocusInViewport();
+}
+
+void USkinWeightsPaintToolProperties::SetSharedRadius(const float InRadius)
+{
+	// Radius behaves as a shared brush field — propagate to every per-mode config so a
+	// later SetBrushMode pull sees the same value regardless of which mode is active.
+	BrushConfigAdd.Radius = InRadius;
+	BrushConfigReplace.Radius = InRadius;
+	BrushConfigMultiply.Radius = InRadius;
+	BrushConfigRelax.Radius = InRadius;
+}
+
+void USkinWeightsPaintToolProperties::SetSharedFalloffMode(const EWeightBrushFalloffMode InFalloffMode)
+{
+	// FalloffMode behaves as a shared brush field — propagate to every per-mode config.
+	BrushConfigAdd.FalloffMode = InFalloffMode;
+	BrushConfigReplace.FalloffMode = InFalloffMode;
+	BrushConfigMultiply.FalloffMode = InFalloffMode;
+	BrushConfigRelax.FalloffMode = InFalloffMode;
 }
 
 void USkinWeightsPaintToolProperties::SetColorMode(EWeightColorMode InColorMode)
@@ -2270,6 +2903,8 @@ void USkinWeightsPaintToolProperties::SetBrushMode(EWeightEditOperation InBrushM
 
 	// sync base tool settings with the mode specific saved values
 	// these are the source of truth for the base class viewport rendering of brush
+	// (Radius and FalloffMode are stored per-mode for config compat but kept in lockstep
+	// across all modes via SetSharedRadius / SetSharedFalloffMode, so this pull is consistent)
 	BrushRadius = GetBrushConfig().Radius;
 	BrushStrength = GetBrushConfig().Strength;
 	BrushFalloffAmount = GetBrushConfig().Falloff;
@@ -2411,6 +3046,8 @@ void USkinWeightsPaintTool::OnBeginDrag(const FRay& WorldRay)
 	StartStamp = UBaseBrushTool::LastBrushStamp;
 	LastStamp = StartStamp;
 	bStampPending = true;
+	LastStampWorldPosition.Reset();
+	LastStampWorldRadius = 0.0;
 	LongTransactions.Open(LOCTEXT("PaintWeightChange", "Paint skin weights."), GetToolManager());
 }
 
@@ -2464,11 +3101,18 @@ void USkinWeightsPaintTool::CalculateVertexROI(
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(SkinTool::CalculateVertexROI);
 
-	auto DistanceToFalloff = [this](int32 InVertexID, float InDistanceSq)-> float
+	// Accumulating Relax bypasses the per-stroke max-falloff clamp so stamps compound;
+	// other modes keep the clamp so lower-falloff re-stamps can't dial back a higher one.
+	const bool bIsAccumulatingRelax =
+		WeightToolProperties->BrushMode == EWeightEditOperation::Relax
+		&& WeightToolProperties->RelaxBrushAdvancedConfig.bAccumulate;
+
+	auto DistanceToFalloff = [this, bIsAccumulatingRelax](int32 InVertexID, float InDistanceSq) -> float
 	{
 		const float CurrentFalloff = CalculateBrushFalloff(FMath::Sqrt(InDistanceSq));
-		const float UseFalloff = Weights.SetCurrentFalloffAndGetMaxFalloffThisStroke(InVertexID, CurrentFalloff);
-		return UseFalloff;
+		return bIsAccumulatingRelax
+			? CurrentFalloff
+			: Weights.SetCurrentFalloffAndGetMaxFalloffThisStroke(InVertexID, CurrentFalloff);
 	};
 	
 	if (WeightToolProperties->GetBrushConfig().FalloffMode == EWeightBrushFalloffMode::Volume)
@@ -2504,7 +3148,10 @@ void USkinWeightsPaintTool::CalculateVertexROI(
 		SeedFrame.Origin = MeshWorldTransform.InverseTransformPosition(FVector3d(InStamp.WorldPosition));
 		
 		TMeshLocalParam<FDynamicMesh3> Param(Mesh);
-		Param.ParamMode = ELocalParamTypes::PlanarProjection;
+		// Planar projection collapses opposite sides of a sharp fold onto the same UV magnitude, which
+		// lets the brush pick up vertices on the far side of the fold (e.g. back of a tilted-up neck).
+		// ExponentialMapUpwindAvg propagates UVs along the surface so magnitude tracks geodesic distance.
+		Param.ParamMode = ELocalParamTypes::ExponentialMapUpwindAvg;
 		const FIndex3i TriVerts = Mesh->GetTriangle(TriangleUnderStamp);
 		Param.ComputeToMaxDistance(SeedFrame, TriVerts, InStamp.Radius * 1.5f);
 		// store vertices under the brush and their distances from the stamp
@@ -2553,57 +3200,10 @@ FVector4f USkinWeightsPaintTool::GetColorOfVertex(VertexIndex InVertexIndex, Bon
 				return FLinearColor::Black; // with no bone selected, all vertices are drawn black
 			}
 
-			// get user-specified colors
-			const TArray<FLinearColor>& Colors = WeightToolProperties->ColorRamp;
 			// get weight value
 			float Value = Weights.GetWeightOfBoneOnVertex(InCurrentBoneIndex, InVertexIndex, Weights.CurrentWeights);
-			Value = FMath::Clamp(Value, 0.0f, 1.0f);
-
-			// ZERO user supplied colors, then revert to greyscale
-			if (Colors.IsEmpty())
-			{
-				return FMath::Lerp(FLinearColor::Black, FLinearColor::White, Value);
-			}
-
-			// ONE user defined color, blend it with black
-			if (Colors.Num() == 1)
-			{
-				return FMath::Lerp(FLinearColor::Black, Colors[0], Value);
-			}
-
-			// TWO user defined color, simple LERP
-			if (Colors.Num() == 2)
-			{
-				return FMath::Lerp(Colors[0], Colors[1], Value);
-			}
 			
-			// blend colors between min and max value
-			constexpr float MinValue = 0.1f;
-			constexpr float MaxValue = 0.9f;
-			
-			// early out zero weights to min color
-			if (Value <= MinValue)
-			{
-				return Colors[0];
-			}
-
-			// early out full weights to max color
-			if (Value >= MaxValue)
-			{
-				return Colors.Last();
-			}
-			
-			// remap from 0-1 to range of MinValue to MaxValue
-			const float ScaledValue = (Value - MinValue) * 1.0f / (MaxValue - MinValue);
-			// interpolate within two nearest ramp colors
-			const float PerColorRange = 1.0f / (Colors.Num() - 1);
-			const int ColorIndex = static_cast<int>(ScaledValue / PerColorRange);
-			const float RangeStart = ColorIndex * PerColorRange;
-			const float RangeEnd = (ColorIndex + 1) * PerColorRange;
-			const float Param = (ScaledValue - RangeStart) / (RangeEnd - RangeStart);
-			const FLinearColor& StartColor = Colors[ColorIndex];
-			const FLinearColor& EndColor = Colors[ColorIndex+1];
-			return UE::Geometry::ToVector4<float>(FMath::Lerp(StartColor, EndColor, Param));
+			return WeightToolProperties->LinearColorRamp.GetLinearColorValue(Value);
 		}
 	case EWeightColorMode::BoneColors:
 		{
@@ -2665,7 +3265,7 @@ void USkinWeightsPaintTool::UpdateVertexColorForSubsetOfVertices()
 			TArray<int> ElementIds;
 			UE::Geometry::FDynamicMeshColorOverlay* ColorOverlay = Mesh.Attributes()->PrimaryColors();
 			const int32 CurrentBoneIndex = GetBoneIndexFromName(CurrentBone);
-			for (const int32 VertexID : VerticesToUpdateColor)
+			for (const int32 VertexID : PerColorUpdateVertexChangeTracker.Vertices)
 			{
 				FVector4f NewColor(GetColorOfVertex(VertexID, CurrentBoneIndex));
 				ColorOverlay->GetVertexElements(VertexID, ElementIds);
@@ -2694,6 +3294,78 @@ float USkinWeightsPaintTool::CalculateBrushFalloff(float Distance) const
 	return w;
 }
 
+bool USkinWeightsPaintTool::IsInputIsolationValidOnOutput() const
+{
+	return true;
+}
+
+bool USkinWeightsPaintTool::IsInputSelectionValidOnOutput()
+{
+	return true;
+}
+
+namespace SkinWeightsPaintTool::Private
+{
+	namespace Commands
+	{
+		constexpr const TCHAR* ToggleSelectedLockState = TEXT("Toggle Selected Lock State");
+		constexpr const TCHAR* ToggleBypassLocks       = TEXT("Toggle Bypass Locks");
+	}
+
+	constexpr const TCHAR* const HotkeyHintCommands[] = {
+		Commands::ToggleSelectedLockState,
+		Commands::ToggleBypassLocks,
+	};
+}
+
+void USkinWeightsPaintTool::GetHotkeyHints(TArray<FHotkeyHint>& OutHints) const
+{
+	for (const TCHAR* CommandName : SkinWeightsPaintTool::Private::HotkeyHintCommands)
+	{
+		IHotkeyHintProvider::TryAppendCommandHint(OutHints, ActionCommandsContextName, CommandName);
+	}
+
+	// B+drag is owned by BrushEditBehavior (UBaseBrushTool::BrushEditBehavior), not a FUICommandInfo.
+	OutHints.Add({ LOCTEXT("HintBrushSize", "Brush Size"), LOCTEXT("HintBrushSizeChord", "B + drag left/right") });
+	OutHints.Add({ LOCTEXT("HintBrushStrength", "Brush Strength"), LOCTEXT("HintBrushStrengthChord", "B + drag up/down") });
+	OutHints.Add({ LOCTEXT("HintSmoothBrush", "Smooth Brush"), LOCTEXT("HintSmoothBrushChord", "Shift") });
+	OutHints.Add({ LOCTEXT("HintInvertBrush", "Invert Brush"), LOCTEXT("HintInvertBrushChord", "Ctrl") });
+}
+
+void USkinWeightsPaintTool::RegisterActions(FInteractiveToolActionSet& ActionSet)
+{
+	using namespace SkinWeightsPaintTool::Private;
+
+	Super::RegisterActions(ActionSet);
+	
+	
+	int32 ActionId = static_cast<int32>(EStandardToolActions::BaseClientDefinedActionID) + 400;
+	auto GetActionId = [&ActionId]
+		{
+			return ActionId++;
+		};
+
+	ActionSet.RegisterAction(this, GetActionId(), Commands::ToggleSelectedLockState,
+		LOCTEXT("ToggleSelectedLockState", "Toggle Selected Lock State"),
+		LOCTEXT("ToggleSelectedLockStateDesc", "Toggle the lock state for selected bone(s)"),
+		EModifierKey::None, EKeys::L,
+		[this]()
+		{
+			ToggleSelectedBonesLockState();
+			GetToolManager()->DisplayMessage(LOCTEXT("ToggleLockMessage", "Toggled the lock state for selected bone(s) "), EToolMessageLevel::UserNotification);
+		});
+
+	ActionSet.RegisterAction(this, GetActionId(), Commands::ToggleBypassLocks,
+		LOCTEXT("ToggleBypassLock", "Toggle Bypass Locks"),
+		LOCTEXT("ToggleBypassLockDesc", "Toggle Bypass Locks"),
+		EModifierKey::Alt, EKeys::L,
+		[this]()
+		{
+			ToggleBypassLocks();
+			GetToolManager()->DisplayMessage(LOCTEXT("ToggleBypassLockMessage", "Toggled Lock Bypass Mode"), EToolMessageLevel::UserNotification);
+		});
+}
+
 void USkinWeightsPaintTool::ApplyStamp(const FBrushStampData& Stamp)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(SkinTool::ApplyStamp);
@@ -2704,7 +3376,26 @@ void USkinWeightsPaintTool::ApplyStamp(const FBrushStampData& Stamp)
 	{
 		return;
 	}
-	
+
+	// Dwell throttle for accumulating Relax. Mirrors UMeshSculptToolBase::UpdateStampPendingState
+	// (5% of combined radii in world space).
+	if (bIsInRelaxMode && WeightToolProperties->RelaxBrushAdvancedConfig.bAccumulate)
+	{
+		const FVector3d CurrentWorldPos(Stamp.WorldPosition);
+		const double CurrentBrushWorldRadius = CurrentBrushRadius;
+		if (LastStampWorldPosition.IsSet())
+		{
+			constexpr double SpacingFraction = 0.05;
+			const double Spacing = SpacingFraction * (LastStampWorldRadius + CurrentBrushWorldRadius);
+			if (FVector3d::Distance(CurrentWorldPos, LastStampWorldPosition.GetValue()) < Spacing)
+			{
+				return; // too close to the last accepted stamp — skip
+			}
+		}
+		LastStampWorldPosition = CurrentWorldPos;
+		LastStampWorldRadius = CurrentBrushWorldRadius;
+	}
+
 	// get the vertices under the brush, and their squared distances to the brush center
 	// when using "Volume" brush, distances are straight line
 	// when using "Surface" brush, distances are geodesics
@@ -2720,10 +3411,10 @@ void USkinWeightsPaintTool::ApplyStamp(const FBrushStampData& Stamp)
 		// generate a weight edit from this stamp (includes modifications caused by normalization)
 		if (WeightToolProperties->BrushMode == EWeightEditOperation::Relax)
 		{
-			// use mesh topology to iteratively smooth weights across neighboring vertices
+			// One smoothing pass per stamp; wiggling supplies the iteration count.
 			const float UseStrength = CalculateBrushStrengthToUse(EWeightEditOperation::Relax);
-			constexpr int32 RelaxIterationsPerStamp = 3;
-			CreateWeightEditsToRelaxVertices(VerticesInStamp, VertexFalloffs, UseStrength, RelaxIterationsPerStamp, WeightEditsFromStamp);
+			const bool bUsePreChangeWeight = !WeightToolProperties->RelaxBrushAdvancedConfig.bAccumulate;
+			CreateWeightEditsToRelaxVertices(VerticesInStamp, VertexFalloffs, UseStrength, bUsePreChangeWeight, WeightEditsFromStamp);
 		}
 		else
 		{
@@ -2763,12 +3454,17 @@ float USkinWeightsPaintTool::CalculateBrushStrengthToUse(EWeightEditOperation Ed
 		}
 	case EWeightEditOperation::Multiply:
 		{
-			UseStrength = bInvertStroke ? 1.0f + UseStrength : UseStrength;
+			// Ctrl shifts the multiplier from 'x' (raw attenuate, slider in [0,1])
+			// to '1 + x' (amplify, effective range [1,2]).
+			UseStrength = bInvertStroke ? (1.0f + UseStrength) : UseStrength;
 			break;
 		}
 	case EWeightEditOperation::Relax:
 		{
-			UseStrength = bInvertStroke ? 1.0f - UseStrength : UseStrength;
+			// Invert is intentionally not supported for Relax — sharpening skin weights
+			// would leave the [0,1] simplex and isn't a useful brush operation. The previous
+			// formula (1 - UseStrength) also produced negative lerp factors when Strength > 1,
+			// causing unbounded oscillation across strokes.
 			break;
 		}
 	default:
@@ -2847,38 +3543,50 @@ void USkinWeightsPaintTool::CreateWeightEditsToRelaxVertices(
 	TArray<int32> VertexIndices,
 	TArray<float> VertexFalloffs,
 	const float Strength,
-	const int32 Iterations,
+	const bool bUsePreChangeWeight,
 	FMultiBoneWeightEdits& InOutWeightEdits)
 {
-	if (!ensure(SmoothWeightsOp))
+	if (!ensure(SmoothWeightsOp) || !ensure(SmoothWeightsDataSource))
 	{
 		return;
 	}
-	
-	for (int32 Iteration=0; Iteration < Iterations; ++Iteration)
+
+	FPaintToolWeightsDataSource* DataSource = static_cast<FPaintToolWeightsDataSource*>(SmoothWeightsDataSource.Get());
+	const FPaintToolWeightsDataSource::EWeightSource TransientSource = bUsePreChangeWeight
+		? FPaintToolWeightsDataSource::EWeightSource::PreChange
+		: FPaintToolWeightsDataSource::EWeightSource::Current;
+	const FPaintToolWeightsDataSource::FWeightSourceScope SourceScope(*DataSource, TransientSource);
+
+	for (int32 VertexIndex = 0; VertexIndex < VertexIndices.Num(); ++VertexIndex)
 	{
-		for (int32 VertexIndex = 0; VertexIndex < VertexIndices.Num(); ++VertexIndex)
+		const int32 VertexID = VertexIndices[VertexIndex];
+		const float UseFalloff = VertexFalloffs.IsValidIndex(VertexIndex)
+			? VertexFalloffs[VertexIndex] * Strength
+			: Strength;
+
+		TMap<int32, float> FinalWeights;
+		const bool bSmoothSuccess = SmoothWeightsOp->SmoothWeightsAtVertex(VertexID, UseFalloff, GetFinalLockedBoneIndices(), FinalWeights);
+		if (!ensure(bSmoothSuccess))
 		{
-			const int32 VertexID = VertexIndices[VertexIndex];
-			constexpr float PercentPerIteration = 0.95f;
-			const float UseFalloff = (VertexFalloffs.IsValidIndex(VertexIndex) ? VertexFalloffs[VertexIndex] * Strength : Strength) * PercentPerIteration;
+			continue;
+		}
 
-			TMap<int32, float> FinalWeights;
-			const bool bSmoothSuccess = SmoothWeightsOp->SmoothWeightsAtVertex(VertexID, UseFalloff, FinalWeights);
-			if (!ensure(bSmoothSuccess))
-			{
-				continue;
-			}
-
-			// apply weight edits
-			for (const TTuple<BoneIndex, float>& FinalWeight : FinalWeights)
-			{
-				// record an edit for this vertex, for this bone
-				const int32 BoneIndex = FinalWeight.Key;
-				const float NewWeight = FinalWeight.Value;
-				constexpr bool bPruneInfluence = false;
-				InOutWeightEdits.MergeSingleEdit(BoneIndex, VertexID, NewWeight, bPruneInfluence, Weights.PreChangeWeights);
-			}
+		// apply weight edits
+		for (const TTuple<BoneIndex, float>& FinalWeight : FinalWeights)
+		{
+			// record an edit for this vertex, for this bone
+			const int32 BoneIndex = FinalWeight.Key;
+			const float RawWeight = FinalWeight.Value;
+			// The smoothing operator is expected to keep results on the [0,1] simplex.
+			// Ensure here so out-of-range values are surfaced during development; clamp
+			// after so a one-off stale value (e.g. left over in PreChangeWeights from an
+			// earlier buggy stroke) doesn't corrupt CurrentWeights at runtime.
+			ensureMsgf(RawWeight >= 0.f && RawWeight <= 1.f,
+				TEXT("Smoothing produced out-of-range weight %f for bone %d on vertex %d."),
+				RawWeight, BoneIndex, VertexID);
+			const float NewWeight = FMath::Clamp(RawWeight, 0.f, 1.f);
+			constexpr bool bPruneInfluence = false;
+			InOutWeightEdits.MergeSingleEdit(BoneIndex, VertexID, NewWeight, bPruneInfluence, Weights.PreChangeWeights);
 		}
 	}
 }
@@ -2907,29 +3615,19 @@ void USkinWeightsPaintTool::InitializeOctrees()
 	}
 }
 
-void USkinWeightsPaintTool::InitializeSmoothWeightsOperator()
+void USkinWeightsPaintTool::InitializeSmoothWeightsOperator(const FDynamicMesh3& RestPoseMesh)
 {
-	if (!ensure(PreviewMesh && PreviewMesh->GetMesh()))
-	{
-		return;
-	}
-
 	// NOTE: this could probably be initialized lazily as it's only used with the relax brush
-	const FDynamicMesh3* DynaMesh = PreviewMesh->GetMesh();
 	SmoothWeightsDataSource = MakeUnique<FPaintToolWeightsDataSource>(&Weights);
-	SmoothWeightsOp = MakeUnique<UE::Geometry::TSmoothBoneWeights<int32, float>>(DynaMesh, SmoothWeightsDataSource.Get());
+	SmoothWeightsOp = MakeUnique<UE::Geometry::TSmoothBoneWeights<int32, float>>(&RestPoseMesh, SmoothWeightsDataSource.Get());
 	SmoothWeightsOp->MinimumWeightThreshold = MinimumWeightThreshold;
+	SmoothWeightsOp->EdgeWeightMethod = UE::Geometry::ESmoothBoneWeightsEdgeWeightMethod::CotanWeights;
 }
 
 void USkinWeightsPaintTool::ApplyWeightEditsWithoutTransaction(const FMultiBoneWeightEdits& WeightEdits)
 {
-	// apply weights to current weights (triggers sparse deformation update)
-	Weights.ApplyEditsToCurrentWeights(WeightEdits);
-	// update list of vertices needing updated vertex colors
-	WeightEdits.AddEditedVerticesToSet(VerticesToUpdateColor);
-	// store changes in the transaction buffer, but keep it open
-	auto PartialToFullVertexConverter = [this](int32 InVertexIndex){ return GetSelectionIsolator()->PartialToFullMeshVertexIndex(InVertexIndex); };
-	ActiveChange->StoreMultipleWeightEdits(WeightEdits, PartialToFullVertexConverter);
+	Weights.ApplyEditsToCurrentWeights(WeightEdits, PerColorUpdateVertexChangeTracker);
+	ActiveChange->StoreMultipleWeightEdits(WeightEdits);
 }
 
 void USkinWeightsPaintTool::ApplyWeightEditsAsTransaction(const FMultiBoneWeightEdits& WeightEdits, const FText& TransactionLabel)
@@ -2959,6 +3657,11 @@ BoneIndex USkinWeightsPaintTool::GetBoneIndexFromName(const FName BoneName) cons
 	return Found ? *Found : INDEX_NONE;
 }
 
+bool USkinWeightsPaintTool::HasSelectedBone() const
+{
+	return !SelectedBoneIndices.IsEmpty();
+}
+
 void USkinWeightsPaintTool::SetFocusInViewport() const
 {
 	if (PersonaModeManagerContext.IsValid())
@@ -2969,14 +3672,76 @@ void USkinWeightsPaintTool::SetFocusInViewport() const
 
 void USkinWeightsPaintTool::OnShutdown(EToolShutdownType ShutdownType)
 {
-	// shutdown must be performed on full mesh, so end isolated selection
-	if (SelectionIsolator)
+	// apply changes to tool target
+	if (ShutdownType == EToolShutdownType::Accept)
 	{
-		SelectionIsolator->RestoreFullMesh();
+		SelectionIsolator->ApplyWeightsToFullMesh();
+
+		bool bAskToSaveNewProfile = false;
+		if (IsProfileValid(NewProfilePlaceHolderName()))
+		{
+			// Rename the new profile to user-supplied name, if a new profile was created 
+			RenameSkinWeightsAttribute(EditedMesh, NewProfilePlaceHolderName(), WeightToolProperties->NewSkinWeightProfile);
+			if (ActiveSkinWeightProfileName == NewProfilePlaceHolderName())
+			{
+				ActiveSkinWeightProfileName = WeightToolProperties->NewSkinWeightProfile;	
+			}
+			else
+			{
+				// User is not editing the new profile when clicking accept, there is a chance that the profile was created unintentionally
+				bAskToSaveNewProfile = true;
+			}
+		}
+		
+		if (bAskToSaveNewProfile)
+		{
+			EAppReturnType::Type Reply = FMessageDialog::Open(EAppMsgType::YesNo,
+					FText::Format(
+						LOCTEXT("Prompt_SkinWeightsPaintTool_SaveNewSkinWeightProfile",
+							"Save new Skin Weight Profile \"{0}\"? \nSelect No to discard it."),
+						FText::FromName(WeightToolProperties->NewSkinWeightProfile)));
+
+			if (Reply == EAppReturnType::No)
+			{
+				EditedMesh.Attributes()->RemoveSkinWeightsAttribute(WeightToolProperties->NewSkinWeightProfile);
+			}
+		}
+		
+		// this block bakes the modified DynamicMeshComponent back into the StaticMeshComponent inside an undo transaction
+		GetToolManager()->BeginUndoTransaction(LOCTEXT("SkinWeightsPaintTool", "Paint Skin Weights"));
+		
+		IDynamicMeshCommitter* DynamicMeshCommitter = CastChecked<IDynamicMeshCommitter>(Target);
+		DynamicMeshCommitter->CommitDynamicMesh(EditedMesh);
+		
+		GetToolManager()->EndUndoTransaction();
+	
+		// Refresh the skeleton tree
+		GetNotifier()->Notify({}, ESkeletalMeshNotifyType::HierarchyChanged);
 	}
 	
-	// save tool properties
-	WeightToolProperties->SaveProperties(this);
+	SkeletonTreeNotifierBindScope.Reset();
+	
+	if (ensure(WeightToolProperties))
+	{
+		WeightToolProperties->LinearColorRamp.OnColorCurveChangedDelegate.RemoveAll(this);
+	}
+
+	// Snapshot the lock set into the persisted name list on non-Cancel. On Cancel,
+	// leave LockedBoneNames as the values restored at Setup so the cache rolls back.
+	if (ShutdownType != EToolShutdownType::Cancel)
+	{
+		WeightToolProperties->LockedBoneNames.Reset(LockedBoneIndices.Num());
+		for (const BoneIndex Index : LockedBoneIndices)
+		{
+			const FName Name = GetBoneNameFromIndex(Index);
+			if (Name != NAME_None)
+			{
+				WeightToolProperties->LockedBoneNames.Add(Name);
+			}
+		}
+	}
+
+	WeightToolProperties->SaveProperties(this, WeightToolProperties->PropertySetCacheIdentifier);
 	RemoveToolPropertySource(WeightToolProperties);
 
 	// shutdown polygon selection mechanic
@@ -2985,24 +3750,12 @@ void USkinWeightsPaintTool::OnShutdown(EToolShutdownType ShutdownType)
 		MeshSelector->Shutdown();
 	}
 
-	// apply changes to asset
-	if (ShutdownType == EToolShutdownType::Accept)
+	if (MeshElementsDisplay)
 	{
-		// profile to edit
-		const FName ActiveProfile = WeightToolProperties->GetActiveSkinWeightProfile();
-	
-		// apply the currently edited weights to the mesh description
-		Weights.ApplyCurrentWeightsToMesh(EditedMesh);
-
-		// this block bakes the modified DynamicMeshComponent back into the StaticMeshComponent inside an undo transaction
-		GetToolManager()->BeginUndoTransaction(LOCTEXT("SkinWeightsPaintTool", "Paint Skin Weights"));
-		
-		IDynamicMeshCommitter* DynamicMeshCommitter = CastChecked<IDynamicMeshCommitter>(Target);
-		DynamicMeshCommitter->CommitDynamicMesh(EditedMesh);
-		
-		GetToolManager()->EndUndoTransaction();
+		MeshElementsDisplay->Disconnect();
+		MeshElementsDisplay = nullptr;
 	}
-
+	
 	// restore viewport show flags and preview settings
 	FPreviewProfileController PreviewProfileController;
 	PreviewProfileController.SetActiveProfile(PreviewProfileToRestore);
@@ -3041,16 +3794,48 @@ USkinWeightsPaintToolProperties* USkinWeightsPaintTool::GetWeightToolProperties(
 	return WeightToolProperties;
 }
 
+const TArray<int32>& USkinWeightsPaintTool::GetDefaultIsolationTriangles() const
+{
+	static const TArray<int32> Empty;
+	USkeletalMeshEditorContextObjectBase* Context = GetToolManager()->GetContextObjectStore()->FindContext<USkeletalMeshEditorContextObjectBase>();
+	if (Context)
+	{
+		return Context->GetIsolatedTriangles();
+	}
+	return Empty;
+}
+
+const TSet<int32>& USkinWeightsPaintTool::GetFinalLockedBoneIndices()
+{
+	if (IsBypassingAllLocks())
+	{
+		static TSet<int32> EmptySet;
+		return EmptySet;
+	}
+	
+	return GetRawLockedBoneIndices();	
+}
+
+const TSet<int32>& USkinWeightsPaintTool::GetRawLockedBoneIndices()
+{
+	return LockedBoneIndices;
+}
+
+bool USkinWeightsPaintTool::IsBypassingAllLocks() const
+{
+	return bBypassLocks;
+}
 
 void USkinWeightsPaintTool::BeginChange()
 {
-	const FName SkinProfile = WeightToolProperties->GetActiveSkinWeightProfile();
-	ActiveChange = MakeUnique<FMeshSkinWeightsChange>(SkinProfile);
+	const FName SkinProfile = GetActiveSkinWeightProfileName();
+	ActiveChange = MakeUnique<FMeshSkinWeightsChange>(SkinProfile, Weights.PreChangeWeights.Num());
 }
 
 void USkinWeightsPaintTool::EndChange(const FText& TransactionLabel)
 {
-	// sync weight buffers
+	// Close before Sync — Sync overwrites PreChangeWeights and Close needs it for Before snapshots.
+	ActiveChange->Close(this);
 	Weights.SyncWeightBuffers();
 	
 	// record transaction
@@ -3062,24 +3847,6 @@ void USkinWeightsPaintTool::EndChange(const FText& TransactionLabel)
 	OnWeightsChanged.Broadcast();
 }
 
-void USkinWeightsPaintTool::ExternalUpdateWeights(const int32 BoneIndex, const TMap<int32, float>& NewValues)
-{
-	for (const TTuple<int32, float>& Pair : NewValues)
-	{
-		// weights are always stored in transactions as full mesh indices
-		// if we are in an isolated selection, we must convert them to the partial mesh for them to be applied
-		const int32 VertexID = SelectionIsolator->FullToPartialMeshVertexIndex(Pair.Key);
-		const float Weight = Pair.Value;
-		Weights.SetWeightOfBoneOnVertex(BoneIndex, VertexID, Weight, Weights.CurrentWeights);
-		Weights.SetWeightOfBoneOnVertex(BoneIndex, VertexID, Weight, Weights.PreChangeWeights);
-
-		// queue update of vertex colors
-		VerticesToUpdateColor.Add(VertexID);
-	}
-
-	Weights.UpdateIsBoneWeighted(BoneIndex);
-}
-
 void USkinWeightsPaintTool::ExternalUpdateSkinWeightLayer(const FName InSkinWeightProfile)
 {
 	enum class ESkinWeightChangeState
@@ -3088,9 +3855,20 @@ void USkinWeightsPaintTool::ExternalUpdateSkinWeightLayer(const FName InSkinWeig
 		None
 	} State = ESkinWeightChangeState::None;
 	
-	if (InSkinWeightProfile != WeightToolProperties->GetActiveSkinWeightProfile())
+	// Trigger skin weight profile switch to show the correct profile during undo/redo
+	if (InSkinWeightProfile != GetActiveSkinWeightProfileName())
 	{
-		WeightToolProperties->ActiveSkinWeightProfile = InSkinWeightProfile;
+		if (InSkinWeightProfile == NewProfilePlaceHolderName())
+		{
+			WeightToolProperties->SkinWeightProfileOption = CreateNewName();
+			WeightToolProperties->bShowNewProfileName = true;
+		}
+		else
+		{
+			WeightToolProperties->SkinWeightProfileOption = InSkinWeightProfile;
+			WeightToolProperties->bShowNewProfileName = false;
+		}
+		
 		State = ESkinWeightChangeState::SkinProfile;
 	}
 
@@ -3101,29 +3879,6 @@ void USkinWeightsPaintTool::ExternalUpdateSkinWeightLayer(const FName InSkinWeig
 	case ESkinWeightChangeState::None:
 		default:
 		break;
-	}
-}
-
-void USkinWeightsPaintTool::ExternalAddInfluenceToVertices(
-	const BoneIndex InfluenceToAdd,
-	const TArray<VertexIndex>& Vertices)
-{
-	for (const VertexIndex VertexID : Vertices)
-	{
-		constexpr float DefaultWeight = 0.f;
-		Weights.AddNewInfluenceToVertex(VertexID, InfluenceToAdd, DefaultWeight, Weights.CurrentWeights);
-		Weights.AddNewInfluenceToVertex(VertexID, InfluenceToAdd, DefaultWeight, Weights.PreChangeWeights);
-	}
-}
-
-void USkinWeightsPaintTool::ExternalRemoveInfluenceFromVertices(
-	const BoneIndex InfluenceToRemove,
-	const TArray<VertexIndex>& Vertices)
-{
-	for (const VertexIndex VertexID : Vertices)
-	{
-		Weights.RemoveInfluenceFromVertex(VertexID, InfluenceToRemove, Weights.CurrentWeights);
-		Weights.RemoveInfluenceFromVertex(VertexID, InfluenceToRemove, Weights.PreChangeWeights);
 	}
 }
 
@@ -3159,9 +3914,9 @@ void FSkinMirrorData::EnsureMirrorDataIsUpdated(
 		BoneMap.Add(BoneIndex, MirroredBoneIndex);
 		
 		// debug view bone mapping
-		//UE_LOG(LogTemp, Log, TEXT("Bone    : %s"), *BoneName.ToString());
-		//UE_LOG(LogTemp, Log, TEXT("Mirrored: %s"), *MirroredBoneName.ToString());
-		//UE_LOG(LogTemp, Log, TEXT("-------"));
+		//UE_LOGF(LogTemp, Log, "Bone    : %ls", *BoneName.ToString());
+		//UE_LOGF(LogTemp, Log, "Mirrored: %ls", *MirroredBoneName.ToString());
+		//UE_LOGF(LogTemp, Log, "-------");
 	}
 
 	// build a spatial hash grid
@@ -3251,6 +4006,11 @@ bool FSkinMirrorData::IsPointOnTargetMirrorSide(const FVector& InPoint) const
 
 void USkinWeightsPaintTool::MirrorWeights(EAxis::Type Axis, EMirrorDirection Direction)
 {
+	if (!ShouldProceedWithAllBonesUnlocked())
+	{
+		return;
+	}
+	
 	check(Axis != EAxis::None);
 	
 	// get all ref pose vertices
@@ -3369,7 +4129,7 @@ void USkinWeightsPaintTool::MirrorWeights(EAxis::Type Axis, EMirrorDirection Dir
 	// warn if some vertices were not mirrored
 	if (!MissingVertices.IsEmpty())
 	{
-		UE_LOG(LogMeshModelingToolsEditor, Log, TEXT("Mirror Skin Weights: %d vertex weights were not mirrored because a vertex was not found close enough to the mirrored location."), MissingVertices.Num());
+		UE_LOGF(LogMeshModelingToolsEditor, Log, "Mirror Skin Weights: %d vertex weights were not mirrored because a vertex was not found close enough to the mirrored location.", MissingVertices.Num());
 	}
 }
 
@@ -3385,76 +4145,82 @@ void USkinWeightsPaintTool::EditWeightsOnVertices(
 	{
 		return;
 	}
-	
-	// create weight edits from setting the weight directly
-	FMultiBoneWeightEdits DirectWeightEdits;
-	const TArray<float> VertexFalloffs = {}; // no falloff
+
+	const TArray<float> VertexFalloffs = {}; // no falloff in mesh-selection mode
+
+	if (bShouldTransact)
+	{
+		BeginChange();
+	}
 
 	if (EditOperation == EWeightEditOperation::Relax)
 	{
-		CreateWeightEditsToRelaxVertices(
-			MeshSelector->GetSelectedVertices(),
-			VertexFalloffs,
-			Value,
-			Iterations,
-			DirectWeightEdits);
+		// Mesh-mode Relax always compounds: each iteration reads the prior iteration's
+		// output via CurrentWeights, independent of the brush's bAccumulate setting.
+		constexpr bool bUsePreChangeWeight = false;
+		for (int32 i = 0; i < Iterations; ++i)
+		{
+			FMultiBoneWeightEdits IterEdits;
+			CreateWeightEditsToRelaxVertices(
+				MeshSelector->GetSelectedVertices(),
+				VertexFalloffs,
+				Value,
+				bUsePreChangeWeight,
+				IterEdits);
+			ApplyWeightEditsWithoutTransaction(IterEdits);
+		}
 	}
 	else
 	{
+		FMultiBoneWeightEdits DirectWeightEdits;
 		CreateWeightEditsForVertices(
-				EditOperation,
-				Bone,
-				VertexIndices,
-				VertexFalloffs,
-				Value,
-				DirectWeightEdits);
+			EditOperation,
+			Bone,
+			VertexIndices,
+			VertexFalloffs,
+			Value,
+			DirectWeightEdits);
+		ApplyWeightEditsWithoutTransaction(DirectWeightEdits);
 	}
-	
-	// apply the changes
+
 	if (bShouldTransact)
 	{
 		const FText TransactionLabel = LOCTEXT("EditWeightChange", "Edit skin weights directly.");
-		ApplyWeightEditsAsTransaction(DirectWeightEdits, TransactionLabel);
-	}
-	else
-	{
-		ApplyWeightEditsWithoutTransaction(DirectWeightEdits);
+		EndChange(TransactionLabel);
 	}
 }
 
 void USkinWeightsPaintTool::PruneWeights(float Threshold, const TArray<BoneIndex>& BonesToPrune)
 {
+	if (!ShouldProceedWithAllBonesUnlocked())
+	{
+		return;
+	}
+	
 	// set weights below the given threshold to zero AND remove them as a recorded influence on that vertex
 	FMultiBoneWeightEdits WeightEditsFromPrune;
 	const TArray<VertexIndex>& VerticesToPrune = MeshSelector->GetSelectedVertices();
 	for (const VertexIndex VertexID : VerticesToPrune)
 	{
-		TArray<BoneIndex> InfluencesToPrune;
 		const VertexWeights& VertexWeights = Weights.CurrentWeights[VertexID];
+
+		// Track which bones are getting pruned so the renormalize pass below can skip them.
+		TArray<BoneIndex, TInlineAllocator<UE::AnimationCore::MaxInlineBoneWeightCount>> PrunedBones;
 		for (const FVertexBoneWeight& BoneWeight : VertexWeights)
 		{
 			if (BoneWeight.Weight < Threshold || BonesToPrune.Contains(BoneWeight.BoneID))
 			{
-				InfluencesToPrune.Add(BoneWeight.BoneID);
-
-				// store a weight edit to remove this weight
+				PrunedBones.Add(BoneWeight.BoneID);
 				constexpr float NewWeight = 0.f;
 				constexpr bool bPruneInfluence = true;
 				WeightEditsFromPrune.MergeSingleEdit(BoneWeight.BoneID, VertexID, NewWeight, bPruneInfluence, Weights.PreChangeWeights);
 			}
 		}
 
-		// remove the influence from the vertex in the CURRENT weights
-		// this prevents ApplyWeightEdits() from ever using this influence as a dumping ground for normalization
-		for (const BoneIndex InfluenceToPrune : InfluencesToPrune)
+		const int32 NumSurviving = VertexWeights.Num() - PrunedBones.Num();
+		if (NumSurviving == 0)
 		{
-			Weights.RemoveInfluenceFromVertex(VertexID, InfluenceToPrune, Weights.CurrentWeights);
-		}
-
-		// at this point, influences are pruned but this may leave the vertex non-normalized
-		if (VertexWeights.IsEmpty())
-		{
-			// we pruned ALL influences from a vertex, so dump all weight on root
+			// All influences pruned — dump full weight on root so the vertex stays normalized.
 			constexpr BoneIndex RootBoneIndex = 0;
 			constexpr bool bPruneInfluence = false;
 			constexpr float NewWeight = 1.f;
@@ -3462,20 +4228,25 @@ void USkinWeightsPaintTool::PruneWeights(float Threshold, const TArray<BoneIndex
 		}
 		else
 		{
-			// re-normalize all existing weights
 			float TotalWeight = 0.f;
 			for (const FVertexBoneWeight& BoneWeight : VertexWeights)
 			{
-				TotalWeight += BoneWeight.Weight;
+				if (!PrunedBones.Contains(BoneWeight.BoneID))
+				{
+					TotalWeight += BoneWeight.Weight;
+				}
 			}
 
-			// if there were no other weights to normalize (all zero), then simply evenly distribute the weight on the recorded influences
+			// All survivors at zero → split evenly so the vertex has well-defined weights.
 			const bool bNoOtherWeights = FMath::IsNearlyEqual(TotalWeight, 0.f);
-			const float EvenlySplitWeight = 1.0f / VertexWeights.Num();
+			const float EvenlySplitWeight = 1.0f / NumSurviving;
 
-			// record weight edits to normalize the weight across the remaining influences
 			for (const FVertexBoneWeight& BoneWeight : VertexWeights)
 			{
+				if (PrunedBones.Contains(BoneWeight.BoneID))
+				{
+					continue;
+				}
 				constexpr bool bPruneInfluence = false;
 				const float NewWeight = bNoOtherWeights ? EvenlySplitWeight : BoneWeight.Weight / TotalWeight;
 				WeightEditsFromPrune.MergeSingleEdit(BoneWeight.BoneID, VertexID, NewWeight, bPruneInfluence, Weights.PreChangeWeights);
@@ -3498,23 +4269,27 @@ void USkinWeightsPaintTool::AverageWeights(const float Strength)
 	
 	// get vertices to edit weights on
 	const TArray<VertexIndex>& VerticesToAverage = MeshSelector->GetSelectedVertices();
-	TMap<BoneIndex, float> AveragedWeights;
-	AccumulateWeights(Weights.PreChangeWeights, VerticesToAverage, AveragedWeights);
-	TruncateWeightMap(AveragedWeights);
-	NormalizeWeightMap(AveragedWeights);
-
+	TMap<BoneIndex, float> AccumulatedWeights;	
+	AccumulateWeights(Weights.PreChangeWeights, VerticesToAverage, GetFinalLockedBoneIndices(), AccumulatedWeights);
 	// store weight edits to apply averaging to selected vertices
-	FMultiBoneWeightEdits WeightEditsFromAveraging;
-	
-	// FULLY apply averaged weights to vertices if strength is 1.0
-	if (FMath::IsNearlyEqual(Strength, 1.0f))
+	FMultiBoneWeightEdits WeightEditsFromAveraging;	
+	for (const VertexIndex VertexID : VerticesToAverage)
 	{
-		for (const VertexIndex VertexID : VerticesToAverage)
+		float TotalLockedWeight = 0.0f;
+		int32 NumLockedBones = 0;
+		GetLockedWeight(Weights.PreChangeWeights, VertexID, GetFinalLockedBoneIndices(), TotalLockedWeight, NumLockedBones);
+			
+		TMap<BoneIndex, float> AveragedWeights = AccumulatedWeights;	
+		TruncateWeightMap(AveragedWeights, NumLockedBones);
+		NormalizeWeightMap(AveragedWeights, 1.f - TotalLockedWeight);	
+			
+		// FULLY apply averaged weights to vertices if strength is 1.0
+		if (FMath::IsNearlyEqual(Strength, 1.0f))
 		{
 			// remove influences not a part of the average results
 			for (const FVertexBoneWeight& BoneWeight : Weights.PreChangeWeights[VertexID])
 			{
-				if (!AveragedWeights.Contains(BoneWeight.BoneID))
+				if (!AveragedWeights.Contains(BoneWeight.BoneID) && !GetFinalLockedBoneIndices().Contains(BoneWeight.BoneID))
 				{
 					constexpr bool bPruneInfluence = false;
 					constexpr float NewWeight = 0.f;
@@ -3531,21 +4306,22 @@ void USkinWeightsPaintTool::AverageWeights(const float Strength)
 				WeightEditsFromAveraging.MergeSingleEdit(IndexOfBone, VertexID, NewWeight, bPruneInfluence, Weights.PreChangeWeights);
 			}
 		}
-	}
-	else
-	{
-		// blend averaged weight with the existing weight based on the strength value
-		const float OldWeightStrength = 1.0f - Strength;
-		const float NewWeightStrength = Strength;
-		for (const VertexIndex VertexID : VerticesToAverage)
+		else
 		{
+			// blend averaged weight with the existing weight based on the strength value
+			const float OldWeightStrength = 1.0f - Strength;
+			const float NewWeightStrength = Strength;
+
 			// storage for final blended weights on this vertex
 			TMap<BoneIndex, float> BlendedWeights;
 
 			// scale the existing weights by OldWeightStrength
 			for (const FVertexBoneWeight& BoneWeight : Weights.PreChangeWeights[VertexID])
 			{
-				BlendedWeights.Add(BoneWeight.BoneID, BoneWeight.Weight * OldWeightStrength);
+				if (!GetFinalLockedBoneIndices().Contains(BoneWeight.BoneID))
+				{
+					BlendedWeights.Add(BoneWeight.BoneID, BoneWeight.Weight * OldWeightStrength);
+				}
 			}
 			
 			// accumulate existing weights with the scaled averaged weights
@@ -3562,8 +4338,8 @@ void USkinWeightsPaintTool::AverageWeights(const float Strength)
 			}
 
 			// enforce max influences and normalize
-			TruncateWeightMap(BlendedWeights);
-			NormalizeWeightMap(BlendedWeights);
+			TruncateWeightMap(BlendedWeights, NumLockedBones);
+			NormalizeWeightMap(BlendedWeights, 1.0f - TotalLockedWeight);
 			
 			// apply blended weights to this vertex
 			for (const TTuple<BoneIndex, float>& BlendedWeight : BlendedWeights)
@@ -3618,6 +4394,11 @@ void USkinWeightsPaintTool::HammerWeights()
 		return;
 	}
 
+	if (!ShouldProceedWithAllBonesUnlocked())
+	{
+		return;
+	}
+	
 	// reset mesh to ref pose so that Dijkstra path lengths are not deformed
 	Weights.Deformer.SetToRefPose(this);
 	
@@ -3698,6 +4479,11 @@ void USkinWeightsPaintTool::ClampInfluences(const int32 MaxInfluences)
 		ShowEditorMessage(ELogVerbosity::Error, NotificationText);
 		return;
 	}
+
+	if (!ShouldProceedWithAllBonesUnlocked())
+	{
+		return;
+	}
 	
 	// create set of weight edits that clamp the smallest influences
 	FMultiBoneWeightEdits ClampedWeightEdits;
@@ -3771,7 +4557,7 @@ void USkinWeightsPaintTool::CopyWeights()
 
 	// get a map of the average weight of all the selected vertices (accumulating and normalizing produces an average)
 	TMap<BoneIndex, float> WeightsToCopy;
-	AccumulateWeights(Weights.PreChangeWeights, VerticesToCopy, WeightsToCopy);
+	AccumulateWeights(Weights.PreChangeWeights, VerticesToCopy, {}, WeightsToCopy);
 	TruncateWeightMap(WeightsToCopy);
 	NormalizeWeightMap(WeightsToCopy);
 
@@ -3784,8 +4570,8 @@ void USkinWeightsPaintTool::CopyWeights()
 	for (const TPair<BoneIndex, float>& BoneWeight : WeightsToCopy)
 	{
 		TSharedPtr<FJsonObject> WeightJSON = MakeShared<FJsonObject>();
-		WeightJSON->SetStringField("BoneName", GetBoneNameFromIndex(BoneWeight.Key).ToString());
-		WeightJSON->SetNumberField("Weight", BoneWeight.Value);
+		WeightJSON->SetStringField(TEXT("BoneName"), GetBoneNameFromIndex(BoneWeight.Key).ToString());
+		WeightJSON->SetNumberField(TEXT("Weight"), BoneWeight.Value);
 		JSONArray.Add(MakeShared<FJsonValueObject>(WeightJSON));
 	}
 
@@ -3825,6 +4611,11 @@ void USkinWeightsPaintTool::PasteWeights()
 		return;
 	}
 
+	if (!ShouldProceedWithAllBonesUnlocked())
+	{
+		return;
+	}
+
 	// deserialize the string into JSON and parse it as name/weight pairs
 	TMap<BoneIndex, float> LoadedWeights;
 	const FString JsonString = ClipboardContent.RightChop(CopyPasteWeightsIdentifier.Len());
@@ -3855,7 +4646,7 @@ void USkinWeightsPaintTool::PasteWeights()
 			if (IndexOfBone == INDEX_NONE)
 			{
 				bFoundNonExistantBone = true;
-				UE_LOG(LogMeshModelingToolsEditor, Warning, TEXT("Pasted weights referenced a missing bone: %s"), *NameString);
+				UE_LOGF(LogMeshModelingToolsEditor, Warning, "Pasted weights referenced a missing bone: %ls", *NameString);
 				continue;
 			}
 
@@ -3919,7 +4710,7 @@ void USkinWeightsPaintTool::PasteWeights()
 	ShowEditorMessage(ELogVerbosity::Log, NotificationText);
 }
 
-void USkinWeightsPaintTool::TruncateWeightMap(TMap<BoneIndex, float>& InOutWeights)
+void USkinWeightsPaintTool::TruncateWeightMap(TMap<BoneIndex, float>& InOutWeights, int32 NumLockedBones)
 {
 	// sort influences by total weight
 	InOutWeights.ValueSort([](const float& A, const float& B)
@@ -3931,7 +4722,7 @@ void USkinWeightsPaintTool::TruncateWeightMap(TMap<BoneIndex, float>& InOutWeigh
 	int32 Index = 0;
 	for (TMap<BoneIndex, float>::TIterator It(InOutWeights); It; ++It)
 	{
-		if (Index >= MAX_TOTAL_INFLUENCES)
+		if (Index >= MAX_TOTAL_INFLUENCES - NumLockedBones)
 		{
 			It.RemoveCurrent();
 		}
@@ -3942,7 +4733,7 @@ void USkinWeightsPaintTool::TruncateWeightMap(TMap<BoneIndex, float>& InOutWeigh
 	}
 }
 
-void USkinWeightsPaintTool::NormalizeWeightMap(TMap<BoneIndex, float>& InOutWeights)
+void USkinWeightsPaintTool::NormalizeWeightMap(TMap<BoneIndex, float>& InOutWeights, float ExpectedSum)
 {
 	// normalize remaining influences
 	float TotalWeight = 0.f;
@@ -3954,20 +4745,45 @@ void USkinWeightsPaintTool::NormalizeWeightMap(TMap<BoneIndex, float>& InOutWeig
 	for (TTuple<BoneIndex, float>& Weight : InOutWeights)
 	{
 		Weight.Value /= TotalWeight > SMALL_NUMBER ? TotalWeight : 1.f;
+		Weight.Value *= ExpectedSum;
 	}
 }
 
 void USkinWeightsPaintTool::AccumulateWeights(
 	const TArray<SkinPaintTool::VertexWeights>& AllWeights,
 	const TArray<VertexIndex>& VerticesToAccumulate,
-	TMap<BoneIndex, float>& OutWeights)
+	const TSet<BoneIndex>& ExcludedBones,
+	TMap<BoneIndex, float>& OutAccumulatedWeights)
 {
 	for (const VertexIndex VertexID : VerticesToAccumulate)
 	{
 		for (const FVertexBoneWeight& BoneWeight : AllWeights[VertexID])
 		{
-			float& AccumulatedWeight = OutWeights.FindOrAdd(BoneWeight.BoneID);
-			AccumulatedWeight += BoneWeight.Weight;
+			if (!ExcludedBones.Contains(BoneWeight.BoneID))
+			{
+				float& AccumulatedWeight = OutAccumulatedWeights.FindOrAdd(BoneWeight.BoneID);
+				AccumulatedWeight += BoneWeight.Weight;
+			}
+		}
+	}
+}
+
+void USkinWeightsPaintTool::GetLockedWeight(
+	const TArray<VertexWeights>& AllWeights,
+	VertexIndex InVertexID,
+	const TSet<BoneIndex>& LockedBones,
+	float& OutTotalLockedWeight,
+	int32& OutNumLockedBones)
+{
+	OutTotalLockedWeight = 0;
+	OutNumLockedBones = 0;
+	
+	for (const FVertexBoneWeight& BoneWeight : AllWeights[InVertexID])
+	{
+		if (LockedBones.Contains(BoneWeight.BoneID))
+		{
+			OutTotalLockedWeight += BoneWeight.Weight;
+			OutNumLockedBones++;
 		}
 	}
 }
@@ -4009,60 +4825,330 @@ void USkinWeightsPaintTool::HandleSkeletalMeshModified(const TArray<FName>& InBo
 	}
 }
 
+TSharedPtr<SWidget> USkinWeightsPaintTool::GetCustomSkeletonTreeWidget(TSharedPtr<ISkeletalMeshEditorBinding> EditorBinding)
+{
+	if (!SkeletonReader)
+	{
+		return nullptr;
+	}
+	
+	FRefSkeletonTreeDelegates Delegates;
+	Delegates.OnGetRowWidget.BindUObject(this,&USkinWeightsPaintTool::OnGetLockWidget);
+	Delegates.OnExtendCommandList.BindLambda([this]( TSharedPtr<FUICommandList> InOutCommandList)
+		{
+			FSkinWeightsPaintToolCommands Commands = FSkinWeightsPaintToolCommands::Get();
+			InOutCommandList->MapAction( Commands.IsolateSelectedBones,
+				FExecuteAction::CreateUObject(this, &USkinWeightsPaintTool::IsolateSelectedBones),
+				FCanExecuteAction::CreateUObject(this, &USkinWeightsPaintTool::HasSelectedBone));
+			
+			InOutCommandList->MapAction( Commands.ToggleSelectedBonesLockState,
+				FExecuteAction::CreateUObject(this, &USkinWeightsPaintTool::ToggleSelectedBonesLockState),
+				FCanExecuteAction::CreateUObject(this, &USkinWeightsPaintTool::HasSelectedBone));
+			
+			InOutCommandList->MapAction( Commands.LockSelectedBones,
+				FExecuteAction::CreateUObject(this, &USkinWeightsPaintTool::SetLockSelectedBones, true),
+				FCanExecuteAction::CreateUObject(this, &USkinWeightsPaintTool::HasSelectedBone));
+			InOutCommandList->MapAction( Commands.UnlockSelectedBones,
+				FExecuteAction::CreateUObject(this, &USkinWeightsPaintTool::SetLockSelectedBones, false),
+				FCanExecuteAction::CreateUObject(this, &USkinWeightsPaintTool::HasSelectedBone));
+			
+			InOutCommandList->MapAction( Commands.LockAllBones, FExecuteAction::CreateUObject(this, &USkinWeightsPaintTool::SetLockAllBones, true));
+			InOutCommandList->MapAction( Commands.UnlockAllBones, FExecuteAction::CreateUObject(this, &USkinWeightsPaintTool::SetLockAllBones, false));
+			
+			InOutCommandList->MapAction( Commands.BypassLocks,
+				FExecuteAction::CreateUObject(this, &USkinWeightsPaintTool::ToggleBypassLocks),
+				FCanExecuteAction(),
+				FIsActionChecked::CreateUObject(this, &USkinWeightsPaintTool::IsBypassingAllLocks));
+		});
+	Delegates.OnExtendContextMenu.BindLambda([](FMenuBuilder& MenuBuilder)
+		{
+			FSkinWeightsPaintToolCommands Commands = FSkinWeightsPaintToolCommands::Get();
+
+			
+			
+			MenuBuilder.BeginSection("Common", LOCTEXT("CommonSection", "Common"));
+			{
+				MenuBuilder.AddMenuEntry(Commands.IsolateSelectedBones);
+				MenuBuilder.AddMenuEntry(Commands.ToggleSelectedBonesLockState);
+			}
+			MenuBuilder.EndSection();
+			
+			MenuBuilder.BeginSection("Lock", LOCTEXT("LockSection", "Lock"));
+			{
+				MenuBuilder.AddMenuEntry(Commands.LockSelectedBones);
+				MenuBuilder.AddMenuEntry(Commands.LockAllBones);
+			}
+			MenuBuilder.EndSection();
+			
+			MenuBuilder.BeginSection("Unlock", LOCTEXT("UnlockSection", "Unlock"));
+			{
+				MenuBuilder.AddMenuEntry(Commands.UnlockSelectedBones);
+				MenuBuilder.AddMenuEntry(Commands.UnlockAllBones);
+			}
+			MenuBuilder.EndSection();
+			
+			MenuBuilder.BeginSection("Bypass", LOCTEXT("BypassSection", "Bypass"));
+			{
+				MenuBuilder.AddMenuEntry(Commands.BypassLocks);
+			}
+			MenuBuilder.EndSection();
+
+			return true;
+		});
+	
+	ToolSkeletonTree =
+		SNew(SReferenceSkeletonTree)
+		.Modifier(SkeletonReader)
+		.Delegates(Delegates);
+
+	SkeletonTreeNotifierBindScope.Reset(
+		new FSkeletalMeshNotifierBindScope(
+			EditorBinding->GetNotifier(),
+			ToolSkeletonTree->GetNotifier()));	
+		
+	TArray<FName> SelectedBones = EditorBinding->GetSelectedBones();
+	ToolSkeletonTree->GetNotifier()->HandleNotification(SelectedBones, ESkeletalMeshNotifyType::BonesSelected);		
+	
+	return ToolSkeletonTree;
+}
+
+TSharedRef<SWidget> USkinWeightsPaintTool::OnGetLockWidget(FName BoneName)
+{
+	int32 BoneIndex = GetBoneIndexFromName(BoneName);
+
+	auto GetColorAndOpacity = [this, BoneIndex] ()
+		{
+			const bool bIsLockByUser = GetRawLockedBoneIndices().Contains(BoneIndex);
+			const bool bIsHovered = LockButtons[BoneIndex]->IsHovered();
+
+			FLinearColor OutColor = FLinearColor::White;
+			if (IsBypassingAllLocks())
+			{
+				OutColor = FLinearColor::Green;
+			}
+			
+			float Opacity = 0.0f;
+
+			if (bIsLockByUser)
+			{
+				// Directly active, full opacity
+				Opacity = 1.0f;
+			}
+			else if (bIsHovered)
+			{
+				// Mouse is over widget and it is not directly active.
+				Opacity = .8f;
+			}
+			else 
+			{
+				// Not active in any way and mouse is not over widget or item.
+				Opacity = 0.1f;
+			}
+			OutColor.A = Opacity;
+			return OutColor;	
+		};
+
+	TSharedPtr<SButton> LockButton = SNew(SButton)
+		.IsFocusable(false)
+		.ButtonStyle(FAppStyle::Get(), "NoBorder")
+		.ButtonColorAndOpacity_Lambda(GetColorAndOpacity)
+		.OnClicked_Lambda([this, BoneIndex]()
+		{
+			if (LockedBoneIndices.Contains(BoneIndex))
+			{
+				SetLockBone(BoneIndex, false);
+			}
+			else
+			{
+				SetLockBone(BoneIndex, true);
+			}
+			return FReply::Handled();
+		})
+		.ContentPadding(1.f)
+		.ToolTipText(LOCTEXT("BoneWeightLockToolTip", "Skin weights for locked bones cannot be changed"))
+		[
+			SNew(SImage)
+			.ColorAndOpacity_Lambda(GetColorAndOpacity)
+			.Image_Lambda([this]()
+				{
+					if (bBypassLocks)
+					{
+						return FAppStyle::GetBrush("Icons.Unlock");
+					}
+					return FAppStyle::GetBrush("Icons.Lock");
+				})
+		];
+
+	LockButtons.Emplace(BoneIndex, LockButton);
+	
+	return LockButton.ToSharedRef();
+}
+
+void USkinWeightsPaintTool::SetLockAllBones(bool bLock)
+{
+	ISkeletonProvider* SkeletonProvider = CastChecked<ISkeletonProvider>(Target);
+	const FReferenceSkeleton& RefSkeleton = SkeletonProvider->GetSkeleton();
+	int32 NumBones = RefSkeleton.GetRawBoneNum();
+
+	for (BoneIndex BoneIndex = 0; BoneIndex < NumBones; ++BoneIndex)
+	{
+		SetLockBone(BoneIndex, bLock);
+	}
+}
+
+void USkinWeightsPaintTool::SetLockSelectedBones(bool bLock)
+{
+	for (int32 BoneIndex : SelectedBoneIndices)
+	{
+		SetLockBone(BoneIndex, bLock);
+	}
+}
+
+void USkinWeightsPaintTool::IsolateSelectedBones()
+{
+	SetLockAllBones(true);
+	SetLockSelectedBones(false);
+}
+
+void USkinWeightsPaintTool::ToggleSelectedBonesLockState()
+{
+	for (int32 BoneIndex : SelectedBoneIndices)
+	{
+		if (GetRawLockedBoneIndices().Contains(BoneIndex))
+		{
+			SetLockBone(BoneIndex,false);
+		}
+		else
+		{
+			SetLockBone(BoneIndex, true);
+		}
+	}
+}
+
+void USkinWeightsPaintTool::ToggleBypassLocks()
+{
+	bBypassLocks = !bBypassLocks;
+}
+
+void USkinWeightsPaintTool::SetLockBone(BoneIndex InBoneIndex, bool bLock)
+{
+	if (bLock)
+	{
+		LockedBoneIndices.Add(InBoneIndex);
+	}
+	else
+	{
+		LockedBoneIndices.Remove(InBoneIndex);
+	}	
+}
+
+bool USkinWeightsPaintTool::ShouldProceedWithAllBonesUnlocked()
+{
+	if (GetFinalLockedBoneIndices().IsEmpty())
+	{
+		return true;
+	}
+
+	FText Message = LOCTEXT("UnlockAllBonesDialog", "The current operation does not support skin weight locking, unlock weights for all bones and continue?");
+	EAppReturnType::Type Response = FMessageDialog::Open(EAppMsgType::OkCancel, Message);
+
+	if (Response == EAppReturnType::Ok)
+	{
+		SetLockAllBones(false);	
+	}
+	
+	return Response == EAppReturnType::Ok;
+}
+
 void USkinWeightsPaintTool::OnActiveSkinWeightProfileChanged()
 {
+	FScopedSuspendIsolation RetainIsolationScope(this);
 
-	WeightToolProperties->bShowNewProfileName = WeightToolProperties->ActiveSkinWeightProfile == CreateNewName();
+	WeightToolProperties->bShowNewProfileName = WeightToolProperties->SkinWeightProfileOption == CreateNewName();
 
-	if (SelectionIsolator->IsSelectionIsolated())
-	{
-		SelectionIsolator->RestoreFullMesh();
-	}
+	FName DesiredSkinWeightProfileName = WeightToolProperties->GetDesiredSkinWeightProfileForTool();
 
-	if (WeightToolProperties->bShowNewProfileName)
-	{
-		if (!IsProfileValid(WeightToolProperties->NewSkinWeightProfile))
-		{
-			GetOrCreateSkinWeightsAttribute(EditedMesh, WeightToolProperties->NewSkinWeightProfile);
-		} 
-	}
+	GetOrCreateSkinWeightsAttribute(EditedMesh, DesiredSkinWeightProfileName);
 	
-	if (!IsProfileValid(WeightToolProperties->GetActiveSkinWeightProfile()))
-	{
-		WeightToolProperties->ActiveSkinWeightProfile = FSkeletalMeshAttributesShared::DefaultSkinWeightProfileName;
-		WeightToolProperties->bShowNewProfileName = false;
-	}
+	check(IsProfileValid(DesiredSkinWeightProfileName));
 	
-	if (WeightToolProperties->GetActiveSkinWeightProfile() == Weights.Profile)
+	if ( DesiredSkinWeightProfileName == ActiveSkinWeightProfileName)
 	{
 		return;
 	}
 
-	// apply previous changes
-	Weights.ApplyCurrentWeightsToMesh(EditedMesh);
+	ActiveSkinWeightProfileName = DesiredSkinWeightProfileName;
 
-	// re-init Weights with new skin profile
+	// Re-init Weights with new skin profile
 	Weights = FSkinToolWeights();
-	Weights.Profile = WeightToolProperties->GetActiveSkinWeightProfile();
+	Weights.Profile = ActiveSkinWeightProfileName;
 	Weights.InitializeSkinWeights(this, EditedMesh);
-	bVertexColorsNeedUpdated = true;
+	bVertexColorsNeedUpdated = true;	
 }
 
 void USkinWeightsPaintTool::OnNewSkinWeightProfileChanged()
 {
-	if (WeightToolProperties->bShowNewProfileName && WeightToolProperties->NewSkinWeightProfile != Weights.Profile)
+	// We use NewProfilePlaceHolderName() to address the new profile while the tool is running
+	// and only apply user-supplied new profile name to the mesh during shutdown. 
+	// It is done this way because profile rename does not support yet support undo, while weight edits
+	// can undo across profiles. This is not the most intuitive and could be refactored in the future.
+	
+	// Given this design, here we only need to make sure the new profile name is unique w.r.t 
+	// existing profiles + our new profile placeholder name
+	
+	// Note: it is a bit silly that this might be called twice since we are changing the property
+	// being watched.
+	
+	if (ensure(WeightToolProperties->bShowNewProfileName))
 	{
-		const bool bRenamed = RenameSkinWeightsAttribute(EditedMesh, Weights.Profile, WeightToolProperties->NewSkinWeightProfile);
-		if (ensure(bRenamed))
-		{
-			Weights.Profile = WeightToolProperties->NewSkinWeightProfile;
-		}
+		WeightToolProperties->NewSkinWeightProfile = GetValidNewProfileName(WeightToolProperties->NewSkinWeightProfile);
 	}
 }
 
 bool USkinWeightsPaintTool::IsProfileValid(const FName InProfileName)
 {
 	return EditedMesh.Attributes()->HasSkinWeightsAttribute(InProfileName);
+}
+
+USkinWeightsPaintTool::FScopedSuspendIsolation::FScopedSuspendIsolation(USkinWeightsPaintTool* InTool)
+	: Tool(InTool)
+{
+	// Restore to full mesh to add the new profile and reisolate later to default isolation state
+	if (!Tool->GetSelectionIsolator()->IsMeshIsolated())
+	{
+		// apply previous changes
+		Tool->GetWeights().ApplyCurrentWeightsToMesh(Tool->GetMesh());
+	}
+	else
+	{
+		SavedIsolatedTriangles = Tool->GetSelectionIsolator()->GetIsolatedTriangles();
+		// Restore also applies weights
+		Tool->GetSelectionIsolator()->RestoreFullMesh();
+	}
+}
+
+USkinWeightsPaintTool::FScopedSuspendIsolation::~FScopedSuspendIsolation()
+{
+	if (!SavedIsolatedTriangles.IsEmpty())
+	{
+		// re-isolate to default isolation if present
+		Tool->GetSelectionIsolator()->SetTrianglesToIsolate(SavedIsolatedTriangles);
+		Tool->GetSelectionIsolator()->UpdateIsolatedSelection();
+	}
+}
+
+FName USkinWeightsPaintTool::GetValidNewProfileName(const FName& InProposedName) const
+{
+	FName ValidName = InProposedName;
+	TArray<FName> Profiles;
+	EditedMesh.Attributes()->GetSkinWeightsAttributes().GenerateKeyArray(Profiles);
+		
+	while (Profiles.Contains(ValidName))
+	{
+		ValidName.SetNumber(ValidName.GetNumber() + 1);
+	}	
+	
+	return ValidName;
 }
 
 void USkinWeightsPaintTool::ToggleEditingMode()
@@ -4139,7 +5225,14 @@ void UWeightToolSelectionIsolator::UpdateIsolatedSelection()
 	}
 }
 
-bool UWeightToolSelectionIsolator::IsSelectionIsolated() const
+bool UWeightToolSelectionIsolator::CanIsolate() const
+{
+	// Currently only support isolation when the mesh in default isolation state (either full mesh, or isolated to a set externally provided via context)
+	// It also means it is possible for the isolator to start an isolation while already in a isolated state if the default is not full mesh
+	return CurrentlyIsolatedTriangles.Num() == WeightTool->GetDefaultIsolationTriangles().Num();
+}
+
+bool UWeightToolSelectionIsolator::IsMeshIsolated() const
 {
 	return PartialSubMesh.GetBaseMesh() != nullptr;
 }
@@ -4151,6 +5244,15 @@ void UWeightToolSelectionIsolator::IsolateSelectionAsTransaction()
 	TUniquePtr<FIsolateSelectionChange> ActiveChange = MakeUnique<FIsolateSelectionChange>();
 	ActiveChange->IsolatedTrianglesBefore = GetIsolatedTriangles();
 	WeightTool->GetMainMeshSelector()->GetSelectedTriangles(ActiveChange->IsolatedTrianglesAfter);
+	
+	// Selected triangles are in preview mesh space. If currently isolated, remap to EditedMesh (full mesh) space.
+	if (IsMeshIsolated())
+	{
+		for (int32& TriID : ActiveChange->IsolatedTrianglesAfter)
+		{
+			TriID = PartialSubMesh.MapTriangleToBaseMesh(TriID);
+		}
+	}
 
 	UpdateIsolatedSelection();
 	SetTrianglesToIsolate(ActiveChange->IsolatedTrianglesAfter);
@@ -4167,7 +5269,8 @@ void UWeightToolSelectionIsolator::UnIsolateSelectionAsTransaction()
 
 	TUniquePtr<FIsolateSelectionChange> ActiveChange = MakeUnique<FIsolateSelectionChange>();
 	ActiveChange->IsolatedTrianglesBefore = GetIsolatedTriangles();
-	ActiveChange->IsolatedTrianglesAfter = {};
+	// Restore to default isolation, which is either a valid set or empty(full mesh)
+	ActiveChange->IsolatedTrianglesAfter = WeightTool->GetDefaultIsolationTriangles();
 
 	UpdateIsolatedSelection();
 	SetTrianglesToIsolate(ActiveChange->IsolatedTrianglesAfter);
@@ -4195,7 +5298,9 @@ void UWeightToolSelectionIsolator::SetTrianglesToIsolate(const TArray<int32>& Tr
 
 void UWeightToolSelectionIsolator::RestoreFullMesh()
 {
-	if (!IsSelectionIsolated())
+	using namespace UE::MeshModelingToolsEditorOnly::SelectionUtils;
+
+	if (!IsMeshIsolated())
 	{
 		// nothing hidden
 		return;
@@ -4204,34 +5309,39 @@ void UWeightToolSelectionIsolator::RestoreFullMesh()
 	FDynamicMesh3& FullMesh = WeightTool->GetMesh();
 
 	// apply partial mesh weights to full mesh
-	{
-		auto PartialIndexToFullIndex = [this](int32 PartialIndex)
-			{
-				return PartialSubMesh.MapVertexToBaseMesh(PartialIndex);
-			};
-	
-		WeightTool->GetWeights().ApplyCurrentWeightsToMesh(FullMesh, PartialIndexToFullIndex);
-	}
+	ApplyWeightsToFullMesh();
 
+	// retain selection (a convenience for the user that allows for easily adjusting the isolation by going back/forth as needed)
+	const FWeightToolScopedRetainSelection RetainSelectionScope(*this);
+ 
 	// reinitialize with full mesh
 	// this resizes Weights to the full mesh size
 	WeightTool->UpdateCurrentlyEditedMesh(FullMesh);
-
-	// restore selection (a convenience for the user that allows for easily adjusting the isolation by going back/forth as needed)
-	if (UPolygonSelectionMechanic* SelectionMechanic = WeightTool->GetMainMeshSelector()->GetSelectionMechanic())
-	{
-		SelectionMechanic->SetSelection_AsTriangleTopology(IsolatedSelectionToRestoreVertices);
-		SelectionMechanic->SetSelection_AsTriangleTopology(IsolatedSelectionToRestoreEdges);
-		SelectionMechanic->SetSelection_AsTriangleTopology(IsolatedSelectionToRestoreFaces);
-	}
 
 	PartialSubMesh = {};
 	CurrentlyIsolatedTriangles.Reset();
 }
 
+void UWeightToolSelectionIsolator::ApplyWeightsToFullMesh() const
+{
+	// get the weights
+	FSkinToolWeights& Weights = WeightTool->GetWeights();
+	FDynamicMesh3& FullMesh = WeightTool->GetMesh();
+	
+	if (IsMeshIsolated())
+	{
+		auto PartialToFull = [this](int32 Idx) { return PartialSubMesh.MapVertexToBaseMesh(Idx); };
+		Weights.ApplyCurrentWeightsToMesh(FullMesh, PartialToFull);
+	}
+	else
+	{
+		Weights.ApplyCurrentWeightsToMesh(FullMesh);
+	}
+}
+
 int32 UWeightToolSelectionIsolator::PartialToFullMeshVertexIndex(int32 PartialMeshVertexIndex) const
 {
-	if (!IsSelectionIsolated())
+	if (!IsMeshIsolated())
 	{
 		return PartialMeshVertexIndex;
 	}
@@ -4241,7 +5351,7 @@ int32 UWeightToolSelectionIsolator::PartialToFullMeshVertexIndex(int32 PartialMe
 
 int32 UWeightToolSelectionIsolator::FullToPartialMeshVertexIndex(int32 FullMeshVertexIndex) const
 {
-	if (!IsSelectionIsolated())
+	if (!IsMeshIsolated())
 	{
 		return FullMeshVertexIndex;
 	}
@@ -4252,11 +5362,13 @@ int32 UWeightToolSelectionIsolator::FullToPartialMeshVertexIndex(int32 FullMeshV
 const FDynamicMesh3& UWeightToolSelectionIsolator::GetPartialMesh() const
 {
 	static const FDynamicMesh3 Dummy;
-	return IsSelectionIsolated() ? PartialSubMesh.GetSubmesh() : Dummy;
+	return IsMeshIsolated() ? PartialSubMesh.GetSubmesh() : Dummy;
 }
 
 void UWeightToolSelectionIsolator::CreatePartialMesh()
 {
+	using namespace UE::MeshModelingToolsEditorOnly::SelectionUtils;
+
 	UPolygonSelectionMechanic* SelectionMechanic = WeightTool->GetMainMeshSelector()->GetSelectionMechanic();
 	if (!ensure(SelectionMechanic))
 	{
@@ -4268,30 +5380,14 @@ void UWeightToolSelectionIsolator::CreatePartialMesh()
 		return;
 	}
 
-	// get the weights
-	FSkinToolWeights& Weights = WeightTool->GetWeights();
+	ApplyWeightsToFullMesh();
+	
+	// retain selection — captures in full mesh space, restores in new submesh space
+	const FWeightToolScopedRetainSelection RetainSelectionScope(*this);
 
 	FDynamicMesh3& FullMesh = WeightTool->GetMesh();
-	// apply the current weights to the full mesh 
-	Weights.ApplyCurrentWeightsToMesh(FullMesh);
-	
-	// put into ref pose, BEFORE copying the mesh, so that submesh deformer initializes with vertices in ref pose
-	Weights.Deformer.SetToRefPose(WeightTool);
-
-	// store selection to be restored
-	IsolatedSelectionToRestoreVertices.Reset();
-	IsolatedSelectionToRestoreEdges.Reset();
-	IsolatedSelectionToRestoreFaces.Reset();
-	IsolatedSelectionToRestoreVertices.ElementType = UE::Geometry::EGeometryElementType::Vertex;
-	IsolatedSelectionToRestoreEdges.ElementType = UE::Geometry::EGeometryElementType::Edge;
-	IsolatedSelectionToRestoreFaces.ElementType = UE::Geometry::EGeometryElementType::Face;
-	SelectionMechanic->GetSelection_AsTriangleTopology(IsolatedSelectionToRestoreVertices);
-	SelectionMechanic->GetSelection_AsTriangleTopology(IsolatedSelectionToRestoreEdges);
-	SelectionMechanic->GetSelection_AsTriangleTopology(IsolatedSelectionToRestoreFaces);
-	
-	// create a partial sub-mesh from a subset of triangles on the dynamic mesh
+	// create a partial sub-mesh from a subset of triangles on the current mesh
 	PartialSubMesh = UE::Geometry::FDynamicSubmesh3(&FullMesh, CurrentlyIsolatedTriangles);
-
 
 	// reinitialize all mesh data structures
 	WeightTool->UpdateCurrentlyEditedMesh(PartialSubMesh.GetSubmesh());
@@ -4339,16 +5435,33 @@ void USkinWeightsPaintTool::SelectAffected() const
 
 	// optionally add/remove/replace selection based on modifier key state
 	const FGroupTopologySelection& CurrentSelection = SelectionMechanic->GetActiveSelection();
-	if (bShiftToggle)
+	
+	const bool bIsShiftDown = FSlateApplication::IsInitialized() ? FSlateApplication::Get().GetModifierKeys().IsShiftDown() : false;
+	const bool bIsControlDown = FSlateApplication::IsInitialized() ? FSlateApplication::Get().GetModifierKeys().IsControlDown() : false;
+	if (bIsShiftDown)
 	{
 		// ADD to selection
 		Selection.SelectedCornerIDs.Append(CurrentSelection.SelectedCornerIDs);
 		Selection.SelectedCornerIDs.Append(AffectedVertices);
 	}
-	else if (bCtrlToggle)
-	{
-		// REMOVE from selection
-		Selection.SelectedCornerIDs = CurrentSelection.SelectedCornerIDs.Difference(AffectedVertices);
+	else if (bIsControlDown)
+	{		
+		// REMOVE from selection if all affected vertices are contained in the current selection
+		// ADD to the selection otherwise
+		const bool bRemoveFromSelection = Algo::AllOf(AffectedVertices, [&CurrentSelection](const int32 VertexIndex)
+			{
+				return CurrentSelection.SelectedCornerIDs.Contains(VertexIndex);
+			});
+
+		if (bRemoveFromSelection)
+		{
+			Selection.SelectedCornerIDs = CurrentSelection.SelectedCornerIDs.Difference(AffectedVertices);
+		}
+		else
+		{
+			Selection.SelectedCornerIDs.Append(CurrentSelection.SelectedCornerIDs);
+			Selection.SelectedCornerIDs.Append(AffectedVertices);
+		}
 	}
 	else
 	{
@@ -4500,34 +5613,25 @@ void USkinWeightsPaintTool::OnPropertyModified(UObject* ModifiedObject, FPropert
 		{
 			WeightToolProperties->GetBrushConfig().Strength = WeightToolProperties->BrushStrength;
 		}
-		if (ModifiedProperty->GetName() == GET_MEMBER_NAME_STRING_CHECKED(USkinWeightsPaintToolProperties, BrushRadius))
+		else if (ModifiedProperty->GetName() == GET_MEMBER_NAME_STRING_CHECKED(USkinWeightsPaintToolProperties, BrushRadius))
 		{
-			WeightToolProperties->GetBrushConfig().Radius = WeightToolProperties->BrushRadius;
+			// Honour the user's Sync toggle: lockstep across modes when on, per-mode save when off.
+			if (WeightToolProperties->bSyncBrushRadiusAcrossModes)
+			{
+				WeightToolProperties->SetSharedRadius(WeightToolProperties->BrushRadius);
+			}
+			else
+			{
+				WeightToolProperties->GetBrushConfig().Radius = WeightToolProperties->BrushRadius;
+			}
 		}
-		if (ModifiedProperty->GetName() == GET_MEMBER_NAME_STRING_CHECKED(USkinWeightsPaintToolProperties, BrushFalloffAmount))
+		else if (ModifiedProperty->GetName() == GET_MEMBER_NAME_STRING_CHECKED(USkinWeightsPaintToolProperties, BrushFalloffAmount))
 		{
 			WeightToolProperties->GetBrushConfig().Falloff = WeightToolProperties->BrushFalloffAmount;
 		}
-	
-		const FString NameOfModifiedProperty = ModifiedProperty->GetNameCPP();
-
-		// invalidate vertex color cache when any weight color properties are modified
-		const TArray<FString> ColorPropertyNames = {
-			GET_MEMBER_NAME_STRING_CHECKED(USkinWeightsPaintToolProperties, ColorMode),
-			GET_MEMBER_NAME_STRING_CHECKED(USkinWeightsPaintToolProperties, ColorRamp),
-			GET_MEMBER_NAME_STRING_CHECKED(FLinearColor, R),
-			GET_MEMBER_NAME_STRING_CHECKED(FLinearColor, G),
-			GET_MEMBER_NAME_STRING_CHECKED(FLinearColor, B),
-			GET_MEMBER_NAME_STRING_CHECKED(FLinearColor, A)};
-		if (ColorPropertyNames.Contains(NameOfModifiedProperty))
+		else if (ModifiedProperty->GetName() == GET_MEMBER_NAME_STRING_CHECKED(USkinWeightsPaintToolProperties, ColorMode))
 		{
 			bVertexColorsNeedUpdated = true;
-
-			// force all colors to have Alpha = 1
-			for (FLinearColor& Color : WeightToolProperties->ColorRamp)
-			{
-				Color.A = 1.f;
-			}
 		}
 
 		// let the mesh transfer system react to properties being set

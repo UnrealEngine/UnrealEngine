@@ -2,8 +2,10 @@
 
 #include "SceneStateBlueprintFactory.h"
 #include "AssetToolsModule.h"
+#include "ClassViewerFilter.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Kismet2/KismetEditorUtilities.h"
+#include "Kismet2/SClassPickerDialog.h"
 #include "Misc/MessageDialog.h"
 #include "SceneStateBlueprint.h"
 #include "SceneStateBlueprintEditor.h"
@@ -11,8 +13,39 @@
 #include "SceneStateMachineGraph.h"
 #include "SceneStateMachineGraphSchema.h"
 #include "SceneStateObject.h"
+#include "SceneStateSchema.h"
 
 #define LOCTEXT_NAMESPACE "SceneStateBlueprintFactory"
+
+namespace UE::SceneState::Editor
+{
+
+class FClassViewFilter : public IClassViewerFilter
+{
+public:
+	FClassViewFilter()
+		: AllowedChildrenOfClasses({ USceneStateSchema::StaticClass() })
+	{
+	}
+
+	virtual bool IsClassAllowed(const FClassViewerInitializationOptions& InInitOptions, const UClass* InClass, TSharedRef<FClassViewerFilterFuncs> InFilterFuncs) override
+	{
+		return !InClass->HasAnyClassFlags(EClassFlags::CLASS_Deprecated | EClassFlags::CLASS_Abstract)
+			&& InFilterFuncs->IfInChildOfClassesSet(AllowedChildrenOfClasses, InClass);
+	}
+
+	virtual bool IsUnloadedClassAllowed(const FClassViewerInitializationOptions& InInitOptions, const TSharedRef<const IUnloadedBlueprintData> InUnloadedClassData, TSharedRef<FClassViewerFilterFuncs> InFilterFuncs) override
+	{
+		return !InUnloadedClassData->HasAnyClassFlags(EClassFlags::CLASS_Deprecated | EClassFlags::CLASS_Abstract)
+			&& InFilterFuncs->IfInChildOfClassesSet(AllowedChildrenOfClasses, InUnloadedClassData);
+	}
+
+private:
+	/** All children of these classes will be included unless filtered out by another setting. */
+	TSet<const UClass*> AllowedChildrenOfClasses;
+};
+
+} // UE::SceneState::Editor
 
 USceneStateBlueprintFactory::USceneStateBlueprintFactory()
 {
@@ -63,6 +96,29 @@ uint32 USceneStateBlueprintFactory::GetMenuCategories() const
 	return AssetTools.FindAdvancedAssetCategory("MotionDesignCategory");
 }
 
+bool USceneStateBlueprintFactory::ConfigureProperties()
+{
+	SchemaClass = nullptr;
+
+	FClassViewerModule& ClassViewerModule = FModuleManager::LoadModuleChecked<FClassViewerModule>("ClassViewer");
+
+	FClassViewerInitializationOptions Options;
+	Options.Mode = EClassViewerMode::ClassPicker;
+	Options.DisplayMode = EClassViewerDisplayMode::TreeView;
+	Options.NameTypeToDisplay = EClassViewerNameTypeToDisplay::DisplayName;
+	Options.ClassFilters.Emplace(MakeShared<UE::SceneState::Editor::FClassViewFilter>());
+
+	const FText TitleText = LOCTEXT("SelectSceneStateSchema", "Select Scene State Schema");
+
+	UClass* ChosenSchema = nullptr;
+	if (SClassPickerDialog::PickClass(TitleText, Options, ChosenSchema, USceneStateSchema::StaticClass()))
+	{
+		SchemaClass = ChosenSchema;
+		return true;
+	}
+	return false;
+}
+
 UObject* USceneStateBlueprintFactory::FactoryCreateNew(UClass* InClass, UObject* InParent, FName InName, EObjectFlags InFlags, UObject* InContext, FFeedbackContext* InWarn)
 {
 	return FactoryCreateNew(InClass, InParent, InName, InFlags, InContext, InWarn, NAME_None);
@@ -95,6 +151,8 @@ UObject* USceneStateBlueprintFactory::FactoryCreateNew(UClass* InClass, UObject*
 		, TEXT("Scene State Blueprint generated class is not properly set up for %s.\n"
 			"Ensure that this Scene State Blueprint class has a Scene State compiler registered via ISceneStateBlueprintEditorModule")
 		, *GetNameSafe(Blueprint->GetClass()));
+
+	Blueprint->SetSceneStateSchema(SchemaClass);
 
 	UEdGraph* StateMachineGraph = USceneStateBlueprintFactory::AddStateMachine(Blueprint);
 

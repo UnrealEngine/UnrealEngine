@@ -41,6 +41,8 @@ protected:
 
 	bool AreAnyBodiesHidden() const;
 	bool AreAnyConstraintsHidden() const;
+	
+	static EVisibility ShouldShowPoseScalePropagationSettings();
 
 private:
 	TWeakObjectPtr<UPoseWatchElement> PoseWatchElementBodies;

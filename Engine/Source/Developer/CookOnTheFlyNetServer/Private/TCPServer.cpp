@@ -95,7 +95,7 @@ bool FCookOnTheFlyServerTCP::Start()
 
 	if (!SocketSubsystem)
 	{
-		UE_LOG(LogCookOnTheFlyNetworkServer, Error, TEXT("Could not get socket subsystem."));
+		UE_LOGF(LogCookOnTheFlyNetworkServer, Error, "Could not get socket subsystem.");
 	}
 	else
 	{
@@ -108,7 +108,7 @@ bool FCookOnTheFlyServerTCP::Start()
 
 		if (!Socket)
 		{
-			UE_LOG(LogCookOnTheFlyNetworkServer, Error, TEXT("Could not create listen socket."));
+			UE_LOGF(LogCookOnTheFlyNetworkServer, Error, "Could not create listen socket.");
 		}
 		else
 		{
@@ -118,12 +118,12 @@ bool FCookOnTheFlyServerTCP::Start()
 			// bind to the address
 			if (!Socket->Bind(*ListenAddr))
 			{
-				UE_LOG(LogCookOnTheFlyNetworkServer, Warning, TEXT("Failed to bind listen socket %s in FCookOnTheFlyServerTCP"), *ListenAddr->ToString(true));
+				UE_LOGF(LogCookOnTheFlyNetworkServer, Warning, "Failed to bind listen socket %ls in FCookOnTheFlyServerTCP", *ListenAddr->ToString(true));
 			}
 			// listen for connections
 			else if (!Socket->Listen(16))
 			{
-				UE_LOG(LogCookOnTheFlyNetworkServer, Warning, TEXT("Failed to listen on socket %s in FCookOnTheFlyServerTCP"), *ListenAddr->ToString(true));
+				UE_LOGF(LogCookOnTheFlyNetworkServer, Warning, "Failed to listen on socket %ls in FCookOnTheFlyServerTCP", *ListenAddr->ToString(true));
 			}
 			else
 			{
@@ -159,7 +159,7 @@ uint32 FCookOnTheFlyServerTCP::Run()
 
 			if (!Connection->IsRunning())
 			{
-				UE_LOG(LogCookOnTheFlyNetworkServer, Display, TEXT("Client disconnected."));
+				UE_LOGF(LogCookOnTheFlyNetworkServer, Display, "Client disconnected.");
 				Connections.RemoveAtSwap(ConnectionIndex);
 				delete Connection;
 			}
@@ -190,7 +190,7 @@ uint32 FCookOnTheFlyServerTCP::Run()
 						{
 							// kill the connection 
 							PreviousConnection->Disconnect();
-							UE_LOG(LogCookOnTheFlyNetworkServer, Warning, TEXT("Killing client connection because new client connected from same address."));
+							UE_LOGF(LogCookOnTheFlyNetworkServer, Warning, "Killing client connection because new client connected from same address.");
 						}
 					}
 
@@ -198,7 +198,7 @@ uint32 FCookOnTheFlyServerTCP::Run()
 					if (Connection->Initialize())
 					{
 						Connections.Add(Connection);
-						UE_LOG(LogCookOnTheFlyNetworkServer, Display, TEXT("Client connected."));
+						UE_LOGF(LogCookOnTheFlyNetworkServer, Display, "Client connected.");
 					}
 					else
 					{

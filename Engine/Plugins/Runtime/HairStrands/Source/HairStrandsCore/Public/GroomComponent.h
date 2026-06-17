@@ -23,6 +23,7 @@ class UMeshDeformer;
 class UMeshDeformerInstance;
 class UMeshDeformerInstanceSettings;
 class UGroomComponent;
+class UMeshComponent;
 
 UCLASS(HideCategories = (Object, Physics, Activation, Mobility, "Components|Activation"), editinlinenew, meta = (BlueprintSpawnableComponent), ClassGroup = Rendering, MinimalAPI)
 class UGroomComponent : public UMeshComponent, public ILODSyncInterface, public INiagaraPhysicsAssetDICollectorInterface
@@ -98,6 +99,9 @@ public:
 
 	/** Boolean to check when the simulation should be initialized */
 	bool bInitSimulation;
+
+	/** Tracks whether the component was hidden last tick, so we can detect visibility transitions and pause/resume the Niagara sim accordingly. */
+	bool bWasHiddenLastTick = false;
 
 	/** Previous bone matrix to compare the difference and decide to reset or not the simulation */
 	FMatrix	PrevBoneMatrix;
@@ -182,8 +186,11 @@ public:
 	UE_API void InvalidateAndRecreate();
 
 	UE_API virtual void PreFeatureLevelChange(ERHIFeatureLevel::Type PendingFeatureLevel) override;
+	UE_DEPRECATED(5.8, "Use HandlePlatformPreviewChanged(EShaderPlatform) instead.")
 	UE_API void HandlePlatformPreviewChanged(ERHIFeatureLevel::Type InFeatureLevel);
+	UE_DEPRECATED(5.8, "Use HandlePlatformPreviewChanged(EShaderPlatform) instead.")
 	UE_API void HandleFeatureLevelChanged(ERHIFeatureLevel::Type InFeatureLevel);
+	UE_API void HandlePlatformPreviewChanged(EShaderPlatform InShaderPlatform);
 #endif
 
 	UE_API void PostCompilation();
@@ -354,8 +361,13 @@ private:
 	void CheckHairStrandsUsage(int32 ElementIndex) const;
 	void DeleteDeferredHairGroupInstances();
 	void* InitializedResources;
-	class UMeshComponent* RegisteredMeshComponent;
-	class UMeshComponent* DeformedMeshComponent;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMeshComponent> RegisteredMeshComponent;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMeshComponent> DeformedMeshComponent;
+
 	bool bIsGroomAssetCallbackRegistered;
 	bool bIsGroomBindingAssetCallbackRegistered;
 	bool bValidationEnable = true;

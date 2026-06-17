@@ -59,7 +59,7 @@ TArray<TSharedPtr<FDataprepSchemaAction>> FDataprepFilterMenuActionCollector::Co
 		}
 	}
 
-	UE_LOG( LogDataprepEditor, Log, TEXT("The discovery of the filters/fetchers and the creation of the menu actions took %f seconds."), ( FPlatformTime::Seconds() - Start ) );
+	UE_LOGF( LogDataprepEditor, Log, "The discovery of the filters/fetchers and the creation of the menu actions took %f seconds.", ( FPlatformTime::Seconds() - Start ) );
 
 	return Actions;
 }

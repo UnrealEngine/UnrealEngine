@@ -35,13 +35,9 @@ namespace UnrealBuildTool.Rules
                 }
             );
 
-            PrivateIncludePathModuleNames.AddRange(
-                new string[] {
-                    "AssetTools",
-            });
-
             PrivateDependencyModuleNames.AddRange(
                 new string[] {
+	                "AssetDefinition",
                     "Slate",
                     "SlateCore",
 					"EditorFramework",

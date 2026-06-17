@@ -25,6 +25,9 @@
 #include "GroomAsset.h"
 #include "GroomBindingBuilder.h"
 #include "SystemTextures.h"
+#include "ShaderCompilerCore.h"
+#include "Engine/World.h"
+#include "GameFramework/WorldSettings.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraDataInterfaceHairStrands)
 
@@ -129,6 +132,7 @@ static const FName GetStrandsDensityName("GetStrandsDensity");
 static const FName GetStrandsSmoothingName("GetStrandsSmoothing");
 static const FName GetStrandsThicknessName("GetStrandsThickness");
 static const FName GetThicknessScaleName("GetThicknessScale");
+static const FName GetTimeDilationName("GetTimeDilation");
 
 //------------------------------------------------------------------------------------------------------------
 
@@ -258,8 +262,22 @@ static FAutoConsoleVariableRef CVarEnableProxyInstanceTransform(TEXT("r.HairStra
 
 //------------------------------------------------------------------------------------------------------------
 
+bool UsesNanite(const UGroomComponent* In)
+{
+	return In && In->GroomAsset && In->GroomAsset->UsesNanite();
+}
+
 // Forward declaration of the GroomComponent function that is retrieving a ref counted group instance ptr given an index
 TRefCountPtr<FHairGroupInstance> GetRefCountedHairGroupInstance(const UGroomComponent* GroomComponent, const int32 GroupIndex);
+TRefCountPtr<FHairGroupInstance> GetRefCountedHairGroupInstance(const FNDIHairStrandsData* ProxyData)
+{
+	// When a groom asset use Nanite geometry, we don't support simulation and can't retrieve the HairInstance data.
+	if (ProxyData && !ProxyData->bUsesNanite)
+	{
+		return GetRefCountedHairGroupInstance(ProxyData->HairGroupInstSource.Get(), ProxyData->HairGroupIndex);
+	}
+	return nullptr;
+}
 
 //------------------------------------------------------------------------------------------------------------
 // Helper struct/function to extracting used resource prior to dispatching
@@ -343,7 +361,8 @@ static FHairGroupInstanceRDG Convert(FRDGBuilder& GraphBuilder, const TRefCountP
 			Out.PreviousDeformedPositionOffset = PrevDeformedPositionOffset.Buffer;
 		}
 
-		const bool bHasSkinnedInterpolation = In->Guides.DeformedRootResource && In->Guides.DeformedRootResource->IsValid(MeshLODIndex);
+		const bool bHasSkinnedInterpolation = In->Guides.DeformedRootResource && In->Guides.RestRootResource && 
+			In->Guides.DeformedRootResource->IsValid(MeshLODIndex) && In->Guides.RestRootResource->IsValid(MeshLODIndex);
 		if (bHasSkinnedInterpolation)
 		{
 			if (const FHairStrandsLODRestRootResource* RootResource = In->Guides.RestRootResource->GetLOD(MeshLODIndex))
@@ -578,9 +597,18 @@ void FNDIHairStrandsData::Update(
 			NumStrands = InData.NumCurves;
 			LocalSimulation = false;
 			BoneTransform = FTransform::Identity;
+			TimeDilation = 1.0f;
 
 			if (Interface->IsComponentValid())
 			{
+				if(UWorld* World = Interface->SourceComponent->GetWorld())
+				{ 
+					if(AWorldSettings* WorldSettings = World->GetWorldSettings())
+					{ 
+						TimeDilation = WorldSettings->GetEffectiveTimeDilation();
+					}
+				}
+
 				const FHairSimulationSettings& SimulationSettings = Interface->SourceComponent->SimulationSettings;
 				LocalSimulation = SimulationSettings.SimulationSetup.bLocalSimulation;
 				Interface->SourceComponent->BuildSimulationTransform(BoneTransform);
@@ -689,7 +717,7 @@ void FNDIHairStrandsProxy::ConsumePerInstanceDataFromGameThread(void* PerInstanc
 	}
 	else
 	{
-		UE_LOG(LogHairStrands, Log, TEXT("ConsumePerInstanceDataFromGameThread() ... could not find %s"), *FNiagaraUtilities::SystemInstanceIDToString(Instance));
+		UE_LOGF(LogHairStrands, Log, "ConsumePerInstanceDataFromGameThread() ... could not find %ls", *FNiagaraUtilities::SystemInstanceIDToString(Instance));
 	}
 	SourceData->~FNDIHairStrandsData();
 }
@@ -1119,7 +1147,7 @@ void UNiagaraDataInterfaceHairStrands::SimCachePostReadFrame(void* OptionalPerIn
 				FMemMark MemMark(FMemStack::Get());
 				FRDGBuilder GraphBuilder(RHICmdList);
 
-				const TRefCountPtr<FHairGroupInstance> HairGroupInstance = GetRefCountedHairGroupInstance(ProxyData.HairGroupInstSource.Get(), ProxyData.HairGroupIndex);
+				const TRefCountPtr<FHairGroupInstance> HairGroupInstance = GetRefCountedHairGroupInstance(&ProxyData);
 				
 				FNiagaraDataBuffer& ParticlesBuffer = DataSet_RT->GetCurrentDataChecked();
 				if(!GEnableProxyInstanceTransform)
@@ -1466,6 +1494,16 @@ void UNiagaraDataInterfaceHairStrands::GetFunctionsInternal(TArray<FNiagaraFunct
 		Sig.bRequiresContext = false;
 		Sig.Inputs.Add(FNiagaraVariable(FNiagaraTypeDefinition(GetClass()), TEXT("Hair Strands")));
 		Sig.Outputs.Add(FNiagaraVariable(FNiagaraTypeDefinition::GetFloatDef(), TEXT("Strands Density")));
+
+		OutFunctions.Add(Sig);
+	}
+	{
+		FNiagaraFunctionSignature Sig;
+		Sig.Name = GetTimeDilationName;
+		Sig.bMemberFunction = true;
+		Sig.bRequiresContext = false;
+		Sig.Inputs.Add(FNiagaraVariable(FNiagaraTypeDefinition(GetClass()), TEXT("Hair Strands")));
+		Sig.Outputs.Add(FNiagaraVariable(FNiagaraTypeDefinition::GetFloatDef(), TEXT("Time Dilation")));
 
 		OutFunctions.Add(Sig);
 	}
@@ -2271,6 +2309,7 @@ DEFINE_NDI_DIRECT_FUNC_BINDER(UNiagaraDataInterfaceHairStrands, GetCollisionRadi
 DEFINE_NDI_DIRECT_FUNC_BINDER(UNiagaraDataInterfaceHairStrands, GetRadiusScale);
 
 DEFINE_NDI_DIRECT_FUNC_BINDER(UNiagaraDataInterfaceHairStrands, GetStrandsDensity);
+DEFINE_NDI_DIRECT_FUNC_BINDER(UNiagaraDataInterfaceHairStrands, GetTimeDilation);
 DEFINE_NDI_DIRECT_FUNC_BINDER(UNiagaraDataInterfaceHairStrands, GetStrandsSmoothing);
 DEFINE_NDI_DIRECT_FUNC_BINDER(UNiagaraDataInterfaceHairStrands, GetStrandsThickness);
 DEFINE_NDI_DIRECT_FUNC_BINDER(UNiagaraDataInterfaceHairStrands, GetThicknessScale);
@@ -2476,6 +2515,11 @@ void UNiagaraDataInterfaceHairStrands::GetVMExternalFunction(const FVMExternalFu
 	{
 		check(BindingInfo.GetNumInputs() == 1 && BindingInfo.GetNumOutputs() == 1);
 		NDI_FUNC_BINDER(UNiagaraDataInterfaceHairStrands, GetStrandsDensity)::Bind(this, OutFunc);
+	}
+	else if (BindingInfo.Name == GetTimeDilationName)
+	{
+		check(BindingInfo.GetNumInputs() == 1 && BindingInfo.GetNumOutputs() == 1);
+		NDI_FUNC_BINDER(UNiagaraDataInterfaceHairStrands, GetTimeDilation)::Bind(this, OutFunc);
 	}
 	else if (BindingInfo.Name == GetStrandsSmoothingName)
 	{
@@ -3087,6 +3131,17 @@ void UNiagaraDataInterfaceHairStrands::GetStrandsDensity(FVectorVMExternalFuncti
 	}
 }
 
+void UNiagaraDataInterfaceHairStrands::GetTimeDilation(FVectorVMExternalFunctionContext& Context)
+{
+	VectorVM::FUserPtrHandler<FNDIHairStrandsData> InstData(Context);
+	VectorVM::FExternalFuncRegisterHandler<float> OutTimeDilation(Context);
+
+	for (int32 InstanceIdx = 0; InstanceIdx < Context.GetNumInstances(); ++InstanceIdx)
+	{
+		*OutTimeDilation.GetDestAndAdvance() = InstData->TimeDilation;
+	}
+}
+
 void UNiagaraDataInterfaceHairStrands::GetStrandsThickness(FVectorVMExternalFunctionContext& Context)
 {
 	VectorVM::FUserPtrHandler<FNDIHairStrandsData> InstData(Context);
@@ -3493,8 +3548,7 @@ void UNiagaraDataInterfaceHairStrands::SetShaderParameters(const FNiagaraDataInt
 	FNDIHairStrandsProxy& DIProxy = Context.GetProxy<FNDIHairStrandsProxy>();
 	FNDIHairStrandsData* ProxyData = DIProxy.SystemInstancesToProxyData.Find(Context.GetSystemInstanceID());
 	
-	const TRefCountPtr<FHairGroupInstance> HairGroupInstance = ProxyData ?
-		GetRefCountedHairGroupInstance(ProxyData->HairGroupInstSource.Get(), ProxyData->HairGroupIndex) : nullptr;
+	const TRefCountPtr<FHairGroupInstance> HairGroupInstance = GetRefCountedHairGroupInstance(ProxyData);
 
 	FHairGroupInstanceRDG InstanceRDG = Convert(GraphBuilder, HairGroupInstance);
 	
@@ -3546,12 +3600,12 @@ void UNiagaraDataInterfaceHairStrands::SetShaderParameters(const FNiagaraDataInt
 		
 		if (ProxyData->BoneLinearVelocity.ContainsNaN() || ProxyData->BoneAngularVelocity.ContainsNaN() || ProxyData->BoneLinearAcceleration.ContainsNaN() || ProxyData->BoneAngularAcceleration.ContainsNaN())
 		{
-			UE_LOG(LogHairStrands, Log, TEXT("Bad bones state"));
+			UE_LOGF(LogHairStrands, Log, "Bad bones state");
 		}
 
 		if (InstanceRDG.IsDeformedValid() &&  !InstanceRDG.IsRootValid() && InstanceRDG.BindingType == EHairBindingType::Skinning)
 		{
-			UE_LOG(LogHairStrands, Log, TEXT("FNDIHairStrandsParametersCS() Groom Asset %s from component %s is set to use skinning interpolation but the skin resources are not valid"),
+			UE_LOGF(LogHairStrands, Log, "FNDIHairStrandsParametersCS() Groom Asset %ls from component %ls is set to use skinning interpolation but the skin resources are not valid",
 				*HairGroupInstance->Debug.GroomAssetName, *HairGroupInstance->Debug.MeshComponentName);
 		}
 
@@ -3685,8 +3739,7 @@ void FNDIHairStrandsProxy::PostSimulate(const FNDIGpuComputePostSimulateContext&
 		return;
 	}
 
-	const TRefCountPtr<FHairGroupInstance> HairGroupInstance = ProxyData ?
-		GetRefCountedHairGroupInstance(ProxyData->HairGroupInstSource.Get(), ProxyData->HairGroupIndex) : nullptr;
+	const TRefCountPtr<FHairGroupInstance> HairGroupInstance = GetRefCountedHairGroupInstance(ProxyData);
 
 	// MGPU DeformedPositionBuffer copy after simulation
 	FHairStrandsDeformedResource* GuideDeformedBuffer = HairGroupInstance.IsValid() ? HairGroupInstance->Guides.DeformedResource : nullptr;

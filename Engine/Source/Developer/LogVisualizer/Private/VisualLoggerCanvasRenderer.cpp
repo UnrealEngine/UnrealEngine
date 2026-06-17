@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "VisualLoggerCanvasRenderer.h"
+
+#if UE_DEBUG_VISUALIZER_TOOL_ENABLED
 #include "EngineGlobals.h"
 #include "CanvasItem.h"
 #include "DebugRenderSceneProxy.h"
@@ -317,7 +319,7 @@ void FVisualLoggerCanvasRenderer::DrawHistogramGraphs(class UCanvas* Canvas, cla
 			HistogramGraph->SetNumThresholds(0);
 			HistogramGraph->SetStyles(EGraphAxisStyle::Grid, EGraphDataStyle::Lines);
 			HistogramGraph->SetBackgroundColor(GraphsBackgroundColor);
-			HistogramGraph->SetLegendPosition(/*bShowHistogramLabelsOutside*/ false ? ELegendPosition::Outside : ELegendPosition::Inside);
+			HistogramGraph->SetLegendPosition(/*bShowHistogramLabelsOutside false ? ELegendPosition::Outside :*/ ELegendPosition::Inside);
 			HistogramGraph->OffsetDataSets(/*bOffsetDataSet*/false);
 			HistogramGraph->DrawExtremesOnGraph(bDrawExtremesOnGraphs);
 			HistogramGraph->bVisible = true;
@@ -336,3 +338,4 @@ void FVisualLoggerCanvasRenderer::DrawHistogramGraphs(class UCanvas* Canvas, cla
 		}
 	}
 }
+#endif // UE_DEBUG_VISUALIZER_TOOL_ENABLED

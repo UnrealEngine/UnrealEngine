@@ -10,12 +10,12 @@ ONLINESUBSYSTEM_API DECLARE_LOG_CATEGORY_EXTERN(LogOnlineStoreV2, Log, All);
 
 #define UE_LOG_ONLINE_STOREV2(Verbosity, Format, ...) \
 { \
-	UE_LOG(LogOnlineStoreV2, Verbosity, TEXT("%s%s"), ONLINE_LOG_PREFIX, *FString::Printf(Format, ##__VA_ARGS__)); \
+	UE_LOGF(LogOnlineStoreV2, Verbosity, "%ls%ls", ONLINE_LOG_PREFIX, *FString::Printf(Format, ##__VA_ARGS__)); \
 }
 
 #define UE_CLOG_ONLINE_STOREV2(Conditional, Verbosity, Format, ...) \
 { \
-	UE_CLOG(Conditional, LogOnlineStoreV2, Verbosity, TEXT("%s%s"), ONLINE_LOG_PREFIX, *FString::Printf(Format, ##__VA_ARGS__)); \
+	UE_CLOGF(Conditional, LogOnlineStoreV2, Verbosity, "%ls%ls", ONLINE_LOG_PREFIX, *FString::Printf(Format, ##__VA_ARGS__)); \
 }
 
 class FUniqueNetId;
@@ -93,9 +93,7 @@ public:
 	{
 	}
 
-	virtual ~FOnlineStoreOffer()
-	{
-	}
+	virtual ~FOnlineStoreOffer() = default;
 
 	/** Unique offer identifier */
 	FUniqueOfferId OfferId;
@@ -217,7 +215,7 @@ class IOnlineStoreV2
 {
 public:
 
-	virtual ~IOnlineStoreV2(){}
+	virtual ~IOnlineStoreV2()= default;
 
 	/**
 	* Delegate which is executed when QueryForAvailablePurchases completes
@@ -274,4 +272,9 @@ public:
 	 * @return offer if found or null
 	 */
 	virtual TSharedPtr<FOnlineStoreOffer> GetOffer(const FUniqueOfferId& OfferId) const = 0;
+
+	/**
+	* Return store country if it has been fetched.
+	*/
+	virtual FString GetStoreCountry() const { return ""; }
 };

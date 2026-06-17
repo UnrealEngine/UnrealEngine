@@ -27,7 +27,7 @@ namespace vraudio {
 // order, ACN channel sequencing and SN3D normalization.
 class AmbisonicCodec {
  public:
-  virtual ~AmbisonicCodec() {}
+  virtual ~AmbisonicCodec() = default;
   // Encodes the given buffer of decoded vectors (unencoded data).
   //
   // @param input |AudioBuffer| of decoded (unencoded) data.

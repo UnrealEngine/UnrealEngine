@@ -54,6 +54,7 @@
 #include "Tasks/Task.h"
 #include "Misc/MessageDialog.h"
 #include "AssetViewUtils.h"
+#include "IAssetTools.h"
 #include "IContentBrowserDataModule.h"
 #include "ContentBrowserDataSubsystem.h"
 #include "ContentBrowserFileDataCore.h"
@@ -94,20 +95,26 @@ FPyObjectPtr MakeEmptyArgvList()
 	return PyArgvList;
 }
 
+static bool bIsPythonLifeCycleDynamic = false;
+static FAutoConsoleVariableRef CVarIsPythonLifeCycleDynamic(TEXT("Engine.Python.IsPythonLifeCycleDynamic"), bIsPythonLifeCycleDynamic, TEXT("If true python will not be initialized on boot in the editor. This allow the project to control when python should be initialized or not."), ECVF_ReadOnly);
+
+static bool bIsPythonInRestrictiveMode = false;
+static FAutoConsoleVariableRef CVarIsPythonInRestrictiveMode(TEXT("Engine.Python.IsPythonInRestrictiveMode"), bIsPythonInRestrictiveMode, TEXT("If true python will be initialized in the restrive mode of the editor. This allow the project to control what is acessible to Python and is still a work in progress."));
+
 static bool bIsEnabledByDefault = true;
-static FAutoConsoleVariableRef CVarAsyncLoadLocalizationData(TEXT("Engine.Python.IsEnabledByDefault"), bIsEnabledByDefault, TEXT("True if Python is enabled by default (after checking any command line overrides), or False if it should be considered disabled. This must be set prior to OnPostEngineInit."));
+static FAutoConsoleVariableRef CVarIsPythonEnabledByDefault(TEXT("Engine.Python.IsEnabledByDefault"), bIsEnabledByDefault, TEXT("True if Python is enabled by default (after checking any command line overrides), or False if it should be considered disabled. This must be set prior to OnPostEngineInit."));
 
 bool IsPythonEnabled()
 {
 	if (FParse::Param(FCommandLine::Get(), TEXT("ForceEnablePython")))
 	{
-		UE_LOG(LogPython, Log, TEXT("Python enabled via command-line flag '-ForceEnablePython'"));
+		UE_LOGF(LogPython, Log, "Python enabled via command-line flag '-ForceEnablePython'");
 		return true;
 	}
 
 	if (FParse::Param(FCommandLine::Get(), TEXT("DisablePython")))
 	{
-		UE_LOG(LogPython, Log, TEXT("Python disabled via command-line flag '-DisablePython'"));
+		UE_LOGF(LogPython, Log, "Python disabled via command-line flag '-DisablePython'");
 		return false;
 	}
 
@@ -134,7 +141,7 @@ bool IsPythonEnabled()
 				CleanCommandletName(DisablePythonForCommandlet);
 				if (DisablePythonForCommandlet == RunningCommandletName)
 				{
-					UE_LOG(LogPython, Log, TEXT("Python disabled via config setting 'DisablePythonForCommandlet'"));
+					UE_LOGF(LogPython, Log, "Python disabled via config setting 'DisablePythonForCommandlet'");
 					return false;
 				}
 			}
@@ -143,18 +150,18 @@ bool IsPythonEnabled()
 
 	if (FParse::Param(FCommandLine::Get(), TEXT("EnablePython")))
 	{
-		UE_LOG(LogPython, Log, TEXT("Python enabled via command-line flag '-EnablePython'"));
+		UE_LOGF(LogPython, Log, "Python enabled via command-line flag '-EnablePython'");
 		return true;
 	}
 
 	switch (GetDefault<UPythonScriptPluginUserSettings>()->EnablePythonOverride)
 	{
 		case EPythonEnabledOverrideState::Enable:
-			UE_LOG(LogPython, Log, TEXT("Python enabled via PythonScriptPluginUserSettings"));
+			UE_LOGF(LogPython, Log, "Python enabled via PythonScriptPluginUserSettings");
 			return true;
 
 		case EPythonEnabledOverrideState::Disable:
-			UE_LOG(LogPython, Log, TEXT("Python disabled via PythonScriptPluginUserSettings"));
+			UE_LOGF(LogPython, Log, "Python disabled via PythonScriptPluginUserSettings");
 			return false;
 
 		default:
@@ -163,11 +170,11 @@ bool IsPythonEnabled()
 
 	if (UE::Python::Private::bIsEnabledByDefault)
 	{
-		UE_LOG(LogPython, Log, TEXT("Python enabled via CVar 'Engine.Python.IsEnabledByDefault'"));
+		UE_LOGF(LogPython, Log, "Python enabled via CVar 'Engine.Python.IsEnabledByDefault'");
 		return true;
 	}
 
-	UE_LOG(LogPython, Log, TEXT("Python disabled via CVar 'Engine.Python.IsEnabledByDefault'"));
+	UE_LOGF(LogPython, Log, "Python disabled via CVar 'Engine.Python.IsEnabledByDefault'");
 	return false;
 }
 
@@ -355,7 +362,7 @@ bool FPythonCommandExecutor::Exec(const TCHAR* Input)
 {
 	IConsoleManager::Get().AddConsoleHistoryEntry(TEXT("Python"), Input);
 
-	UE_LOG(LogPython, Log, TEXT("%s"), Input);
+	UE_LOGF(LogPython, Log, "%ls", Input);
 
 	PythonScriptPlugin->ExecPythonCommand(Input);
 
@@ -434,7 +441,7 @@ bool FPythonREPLCommandExecutor::Exec(const TCHAR* Input)
 {
 	IConsoleManager::Get().AddConsoleHistoryEntry(TEXT("PythonREPL"), Input);
 
-	UE_LOG(LogPython, Log, TEXT("%s"), Input);
+	UE_LOGF(LogPython, Log, "%ls", Input);
 
 	FPythonCommandEx PythonCommand;
 	PythonCommand.ExecutionMode = EPythonCommandExecutionMode::ExecuteStatement;
@@ -729,11 +736,11 @@ bool FPythonScriptPlugin::ForceEnablePythonAtRuntime(const FString& Location)
 		// Promote the log to a warning if called when Python is disabled by default, or was explicitly disabled by the user
 		if (!UE::Python::Private::bIsEnabledByDefault || GetDefault<UPythonScriptPluginUserSettings>()->EnablePythonOverride == EPythonEnabledOverrideState::Disable)
 		{
-			UE_LOG(LogPython, Warning, TEXT("Python enabled via IPythonScriptPlugin::ForceEnablePythonAtRuntime: %s"), *Location);
+			UE_LOGF(LogPython, Warning, "Python enabled via IPythonScriptPlugin::ForceEnablePythonAtRuntime: %ls", *Location);
 		}
 		else
 		{
-			UE_LOG(LogPython, Log, TEXT("Python enabled via IPythonScriptPlugin::ForceEnablePythonAtRuntime: %s"), *Location);
+			UE_LOGF(LogPython, Log, "Python enabled via IPythonScriptPlugin::ForceEnablePythonAtRuntime: %ls", *Location);
 		}
 		bIsForceEnabledAtRuntime = true;
 
@@ -754,6 +761,26 @@ bool FPythonScriptPlugin::ForceEnablePythonAtRuntime(const FString& Location)
 #endif
 }
 
+void FPythonScriptPlugin::ForceDisablePythonAtRuntime(UE::FSourceLocation Location)
+{
+#if WITH_PYTHON
+	if (bIsInterpreterInitialized)
+	{
+		const FString CallerLocation = UE::SourceLocation::Full(Location).ToString();
+		if (!UE::Python::Private::bIsEnabledByDefault || !UE::Python::Private::bIsPythonLifeCycleDynamic)
+		{
+			UE_LOGF(LogPython, Warning, "Python disabled via IPythonScriptPlugin::DisablePythonAtRuntime: %ls", *CallerLocation);
+		}
+		else
+		{
+			UE_LOGF(LogPython, Log, "Python disabled via IPythonScriptPlugin::DisablePythonAtRuntime: %ls", *CallerLocation);
+		}
+
+		ShutdownPython();
+		bIsForceEnabledAtRuntime = false;
+	}
+#endif
+}
 
 bool FPythonScriptPlugin::ExecPythonCommand(const TCHAR* InPythonCommand)
 {
@@ -779,7 +806,7 @@ bool FPythonScriptPlugin::ExecPythonCommandEx(FPythonCommandEx& InOutPythonComma
 		InOutPythonCommand.CommandResult =
 			TEXT("Attempt to execute python command before PythonScriptPlugin is initialized. Ensure your call is after OnPythonInitialized.");
 
-		UE_LOG(LogPython, Warning, TEXT("%s"), *InOutPythonCommand.CommandResult);
+		UE_LOGF(LogPython, Warning, "%ls", *InOutPythonCommand.CommandResult);
 		return false;
 	}
 
@@ -911,7 +938,7 @@ void FPythonScriptPlugin::StartupModule()
 #if WITH_PYTHON
 	LLM_SCOPE_BYNAME(TEXT("PythonScriptPlugin"));
 
-	FCoreDelegates::OnPostEngineInit.AddRaw(this, &FPythonScriptPlugin::OnPostEngineInit);
+	FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FPythonScriptPlugin::OnPostEngineInit);
 #endif	// WITH_PYTHON
 }
 
@@ -970,6 +997,11 @@ void FPythonScriptPlugin::ConfigureAndInitializePython()
 	OnPythonConfiguredDelegate.Broadcast();
 	OnPythonConfiguredDelegate.Clear();
 
+	if (UE::Python::Private::bIsPythonLifeCycleDynamic && !bIsForceEnabledAtRuntime)
+	{
+		return;
+	}
+
 	if (!IsPythonAvailable())
 	{
 		return;
@@ -978,7 +1010,7 @@ void FPythonScriptPlugin::ConfigureAndInitializePython()
 	if (!InitializePython())
 	{
 		bIsEnabled = false;
-		UE_LOG(LogPython, Error, TEXT("Python could not be initialized and was disabled."))
+		UE_LOGF(LogPython, Error, "Python could not be initialized and was disabled.")
 		if (!FApp::IsUnattended() && !IsRunningCommandlet() && !GIsRunningUnattendedScript)
 		{
 			FDelayedAutoRegisterHelper(EDelayedRegisterRunPhase::EndOfEngineInit, &UE::Python::Private::ShowPythonDisabledNotification);
@@ -998,8 +1030,7 @@ void FPythonScriptPlugin::ConfigureAndInitializePython()
 	FPythonScriptPluginEditorStyle::Get();
 	if (UToolMenus::IsToolMenuUIEnabled())
 	{
-		check(CmdMenu == nullptr);
-		CmdMenu = new FPythonCommandMenuImpl();
+		CmdMenu = MakeUnique<FPythonCommandMenuImpl>();
 		CmdMenu->OnStartupMenu();
 
 		UToolMenus::Get()->RegisterStringCommandHandler("Python", FToolMenuExecuteString::CreateLambda([this](const FString& InString, const FToolMenuContext& InContext) {
@@ -1015,30 +1046,10 @@ void FPythonScriptPlugin::ShutdownModule()
 {
 #if WITH_EDITOR
 	FEditorPythonExecuter::OnShutdownModule();
+	FCoreDelegates::GetOnPostEngineInit().RemoveAll(this);
 #endif
 
 #if WITH_PYTHON
-	FCoreDelegates::OnPreExit.RemoveAll(this);
-	FCoreDelegates::OnPostEngineInit.RemoveAll(this);
-
-	RemoteExecution.Reset();
-
-#if WITH_EDITOR
-	if (CmdMenu)
-	{
-		CmdMenu->OnShutdownMenu();
-		delete CmdMenu;
-		CmdMenu = nullptr;
-	}
-
-	if (UToolMenus* ToolMenus = UToolMenus::TryGet())
-	{
-		ToolMenus->UnregisterStringCommandHandler("Python");
-	}
-#endif // WITH_EDITOR
-
-	IModularFeatures::Get().UnregisterModularFeature(IConsoleCommandExecutor::ModularFeatureName(), &CmdExec);
-	IModularFeatures::Get().UnregisterModularFeature(IConsoleCommandExecutor::ModularFeatureName(), &CmdREPLExec);
 	ShutdownPython();
 #endif	// WITH_PYTHON
 }
@@ -1071,6 +1082,16 @@ void FPythonScriptPlugin::PostChange(const UUserDefinedEnum* Enum, FEnumEditorUt
 #if WITH_PYTHON
 	OnAssetUpdated(Enum);
 #endif //WITH_PYTHON
+}
+
+void FPythonScriptPlugin::AddStartupScriptAllowPath(const FName Owner, const FString& Path)
+{
+	StartupScriptAllowedPaths.AddAllowListItem(Owner, Path);
+}
+
+void FPythonScriptPlugin::RemoveStartupScriptAllowPath(const FName Owner)
+{
+	StartupScriptAllowedPaths.UnregisterOwner(Owner);
 }
 
 #if WITH_PYTHON
@@ -1110,7 +1131,7 @@ bool FPythonScriptPlugin::InitializePython()
 	// Initialize the Python interpreter
 	{
 		static_assert(PY_MAJOR_VERSION >= 3, "Unreal Engine Python integration doesn't support versions prior to Python 3.x");
-		UE_LOG(LogPython, Log, TEXT("Using Python %d.%d.%d"), PY_MAJOR_VERSION, PY_MINOR_VERSION, PY_MICRO_VERSION);
+		UE_LOGF(LogPython, Log, "Using Python %d.%d.%d", PY_MAJOR_VERSION, PY_MINOR_VERSION, PY_MICRO_VERSION);
 
 		FScopedEncodingGuard EncodingGuard;
 
@@ -1131,7 +1152,7 @@ bool FPythonScriptPlugin::InitializePython()
 			!ensure(!PyStatus_Exception(Status)))
 		{
 			PyUtil::LogPythonError();
-			UE_LOG(LogPython, Error, TEXT("Py_PreInitialize failed! Error: '%hs'. Python will be disabled."), Status.err_msg)
+			UE_LOGF(LogPython, Error, "Py_PreInitialize failed! Error: '%s'. Python will be disabled.", Status.err_msg)
 			return false;
 		}
 
@@ -1160,7 +1181,7 @@ bool FPythonScriptPlugin::InitializePython()
 			!ensure(!PyStatus_Exception(Status)))
 		{
 			PyUtil::LogPythonError();
-			UE_LOG(LogPython, Error, TEXT("Py_InitializeFromConfig failed! Error: '%hs'. Python will be disabled."), Status.err_msg)
+			UE_LOGF(LogPython, Error, "Py_InitializeFromConfig failed! Error: '%s'. Python will be disabled.", Status.err_msg)
 			return false;
 		}
 #else
@@ -1189,7 +1210,7 @@ bool FPythonScriptPlugin::InitializePython()
 		if (!ensure(PySys_SetObject("argv", PyArgvList.Get()) == 0))
 		{
 			PyUtil::LogPythonError();
-			UE_LOG(LogPython, Error, TEXT("PySys_SetObject(\"argv\") failed! Python will be disabled."))
+			UE_LOGF(LogPython, Error, "PySys_SetObject(\"argv\") failed! Python will be disabled.")
 			return false;
 		}
 #else
@@ -1225,7 +1246,7 @@ bool FPythonScriptPlugin::InitializePython()
 		if (!ensure(PyMainModule))
 		{
 			PyUtil::LogPythonError();
-			UE_LOG(LogPython, Error, TEXT("Failed to initialize '__main__'! This typically means the Python SDK is missing or could not be loaded"))
+			UE_LOGF(LogPython, Error, "Failed to initialize '__main__'! This typically means the Python SDK is missing or could not be loaded")
 			return false;
 		}
 		PyDefaultGlobalDict = FPyObjectPtr::NewReference(PyModule_GetDict(PyMainModule));
@@ -1276,7 +1297,7 @@ bool FPythonScriptPlugin::InitializePython()
 	{
 		// Create the top-level "unreal" module
 		PyUnrealModule = FPyObjectPtr::NewReference(PyImport_AddModule("unreal"));
-		
+
 		// Import "unreal" into the console by default
 		PyDict_SetItemString(PyConsoleGlobalDict, "unreal", PyUnrealModule);
 
@@ -1301,17 +1322,23 @@ bool FPythonScriptPlugin::InitializePython()
 		FPyWrapperTypeRegistry::Get().OnModuleDirtied().AddRaw(this, &FPythonScriptPlugin::OnModuleDirtied);
 		FModuleManager::Get().OnModulesChanged().AddRaw(this, &FPythonScriptPlugin::OnModulesChanged);
 
+
+		UE::Tasks::FTask PipTask;
+		// We don't support pip installs in a restrictive environment at the moment.
+		if (!UE::Python::Private::bIsPythonInRestrictiveMode)
+		{
 #if WITH_EDITOR
-		IPipInstall& PipInstaller = IPipInstall::Get();
-		UE::Tasks::FTask PipTask = 
-			UE::Tasks::Launch(
-				TEXT("PipInstallAsync"),
-				[&PipInstaller]()
-				{
-					// Init PipInstall task
-					PipInstaller.InitPipInstall();
-				}
-			);
+			IPipInstall& PipInstaller = IPipInstall::Get();
+			PipTask =
+				UE::Tasks::Launch(
+					TEXT("PipInstallAsync"),
+					[&PipInstaller]()
+					{
+						// Init PipInstall task
+						PipInstaller.InitPipInstall();
+					}
+				);
+		}
 #endif // WITH_EDITOR
 
 		// We only allow that during boot
@@ -1321,22 +1348,26 @@ bool FPythonScriptPlugin::InitializePython()
 		FPyWrapperTypeRegistry::Get().GenerateWrappedTypes(bAllowMultithreadedGeneration);
 
 #if WITH_EDITOR
-		PipTask.Wait();
-
-		// Always add pip install site-package path since actual installs may be deferred
-		PipInstaller.RegisterPipSitePackagesPath();
-
-		// Check settings/cmd-line for whether pip installer is forced to run before initialization finished
-		bool bPipInstallOnInit = GetDefault<UPythonScriptPluginSettings>()->bRunPipInstallOnStartup;
-		bool bCmdLineForceInstall = FParse::Param(FCommandLine::Get(), TEXT("ForcePipInstallOnInit"));
-		bool bForceInstall = bPipInstallOnInit || bCmdLineForceInstall;
-		const int32 NumPkgs = PipInstaller.GetNumPackagesToInstall();
-		if (bForceInstall && NumPkgs > 0)
+		// We don't support pip installs in a restrictive environment at the moment.
+		if (!UE::Python::Private::bIsPythonInRestrictiveMode)
 		{
-			// Run PipInstall (in game thread) if any of the force options are on
-			PipInstallLauncher::StartSync(PipInstaller);
+			PipTask.Wait();
+
+			IPipInstall& PipInstaller = IPipInstall::Get();
+			// Always add pip install site-package path since actual installs may be deferred
+			PipInstaller.RegisterPipSitePackagesPath();
+
+			// Check settings/cmd-line for whether pip installer is forced to run before initialization finished
+			bool bPipInstallOnInit = GetDefault<UPythonScriptPluginSettings>()->bRunPipInstallOnStartup;
+			bool bCmdLineForceInstall = FParse::Param(FCommandLine::Get(), TEXT("ForcePipInstallOnInit"));
+			bool bForceInstall = bPipInstallOnInit || bCmdLineForceInstall;
+			const int32 NumPkgs = PipInstaller.GetNumPackagesToInstall();
+			if (bForceInstall && NumPkgs > 0)
+			{
+				// Run PipInstall (in game thread) if any of the force options are on
+				PipInstallLauncher::StartSync(PipInstaller);
+			}
 		}
-		
 #endif
 
 		// Initialize the tick handler
@@ -1426,6 +1457,27 @@ void FPythonScriptPlugin::ShutdownPython()
 		return;
 	}
 
+	FCoreDelegates::OnPreExit.RemoveAll(this);
+
+	RemoteExecution.Reset();
+
+#if WITH_EDITOR
+	if (CmdMenu)
+	{
+		CmdMenu->OnShutdownMenu();
+		CmdMenu.Reset();
+	}
+
+	if (UToolMenus* ToolMenus = UToolMenus::TryGet())
+	{
+		ToolMenus->UnregisterStringCommandHandler("Python");
+	}
+#endif // WITH_EDITOR
+
+	IModularFeatures::Get().UnregisterModularFeature(IConsoleCommandExecutor::ModularFeatureName(), &CmdExec);
+	IModularFeatures::Get().UnregisterModularFeature(IConsoleCommandExecutor::ModularFeatureName(), &CmdREPLExec);
+
+
 	if (PyMainThreadState)
 	{
 		// We need to restore the original GIL prior to calling Py_Finalize
@@ -1473,8 +1525,6 @@ void FPythonScriptPlugin::ShutdownPython()
 	FEditorSupportDelegates::PrepareToCleanseEditorObject.RemoveAll(this);
 #endif	// WITH_EDITOR
 
-	FPyReferenceCollector::Get().PurgeUnrealGeneratedTypes();
-
 #if WITH_EDITOR
 	PyEditor::ShutdownModule();
 #endif	// WITH_EDITOR
@@ -1495,12 +1545,15 @@ void FPythonScriptPlugin::ShutdownPython()
 		Py_Finalize();
 	}
 
-	bIsConfigured = false;
+	ShutdownPyWrappers();
+	FPyReferenceCollector::Get().Shutdown();
+	FPyReferenceCollector::Get().PurgeUnrealGeneratedTypes();
+
 	bIsInterpreterInitialized = false;
 	bIsFullyInitialized = false;
-	bIsEnabled = false;
 	bIsForceEnabledAtRuntime = false;
 	bHasTicked = false;
+	bIsEnabled = false;
 }
 
 void FPythonScriptPlugin::RequestStubCodeGeneration()
@@ -1552,12 +1605,11 @@ void FPythonScriptPlugin::GenerateStubCode()
 
 void FPythonScriptPlugin::RunStartupScripts()
 {
-	if (bIsFullyInitialized)
+	if (bIsFullyInitialized || !bIsInterpreterInitialized)
 	{
 		return;
 	}
 
-	bIsFullyInitialized = true;
 
 	// Run start-up scripts now
 	TArray<FString> PySysPaths;
@@ -1566,9 +1618,11 @@ void FPythonScriptPlugin::RunStartupScripts()
 		PySysPaths = PyUtil::GetSystemPaths();
 	}
 
-	auto RunTimedStartupScript = [this](const FString& StartupScript, const FText& StartupScriptInfoText, const bool bRunAsFile)
+	double InitTotalTime = 0.0;
+
+	auto RunTimedStartupScript = [this, &InitTotalTime](const FString& StartupScript, const FText& StartupScriptInfoText, const bool bRunAsFile)
 	{
-		UE_SCOPED_TIMER(*StartupScriptInfoText.ToString(), LogPython, Display);
+		FScopedDurationTimeCustomLogger TimeLogger(*StartupScriptInfoText.ToString(), InitTotalTime, [](const TCHAR* Msg) { UE_LOGF(LogPython, Display, "%ls", Msg) });
 		if (bRunAsFile)
 		{
 			// Execute these files in the "public" scope, as if their contents had been run directly in the console
@@ -1584,12 +1638,41 @@ void FPythonScriptPlugin::RunStartupScripts()
 		}
 	};
 
+	FPathPermissionList FolderPermissionList;
+	FolderPermissionList.Append(StartupScriptAllowedPaths);
+	FolderPermissionList.Append(IAssetTools::Get().GetFolderPermissionList().Get());
+
+	auto FilePathPassPermissionList = [FolderPermissionList](const FString& FilenamePath) -> bool
+		{
+#if WITH_EDITOR
+			if (!UE::Python::Private::bIsPythonInRestrictiveMode)
+			{
+				return true;
+			}
+
+			bool bIsPathPermitted = false;
+
+			FString OutPackagePath;
+			if (FPackageName::TryConvertFilenameToLongPackageName(FilenamePath, OutPackagePath))
+			{
+				// Writable content folders sort of act as a working user space.
+				bIsPathPermitted = FolderPermissionList.PassesStartsWithFilter(OutPackagePath);
+			}
+
+			return bIsPathPermitted;
+		
+#else // WITH_EDITOR
+			return true;
+#endif
+		};
+
+
 	FScopedSlowTask Progress(PySysPaths.Num() + GetDefault<UPythonScriptPluginSettings>()->StartupScripts.Num(), LOCTEXT("PythonScriptPluginInitScripts", "Running Python start-up scripts..."), true);
 	Progress.MakeDialogDelayed(0.1f);
 	for (const FString& PySysPath : PySysPaths)
 	{
 		const FString PotentialFilePath = PySysPath / TEXT("init_unreal.py");
-		if (FPaths::FileExists(PotentialFilePath))
+		if (FilePathPassPermissionList(PotentialFilePath) && FPaths::FileExists(PotentialFilePath))
 		{
 			FText StartupScriptInfoText = FText::Format(LOCTEXT("PythonScriptPluginInitScripts_Running", "Running start-up script {0}..."), FText::FromString(PotentialFilePath));
 			Progress.EnterProgressFrame(1.0f, StartupScriptInfoText);
@@ -1605,10 +1688,13 @@ void FPythonScriptPlugin::RunStartupScripts()
 
 	for (const FString& StartupScript : GetDefault<UPythonScriptPluginSettings>()->StartupScripts)
 	{
-		FText StartupScriptInfoText = FText::Format(LOCTEXT("PythonScriptPluginInitScripts_Running", "Running start-up script {0}..."), FText::FromString(StartupScript));
-		Progress.EnterProgressFrame(1.0f, StartupScriptInfoText);
+		if (FilePathPassPermissionList(StartupScript))
+		{
+			FText StartupScriptInfoText = FText::Format(LOCTEXT("PythonScriptPluginInitScripts_Running", "Running start-up script {0}..."), FText::FromString(StartupScript));
+			Progress.EnterProgressFrame(1.0f, StartupScriptInfoText);
 
-		RunTimedStartupScript(StartupScript, StartupScriptInfoText, /*bRunAsFile*/false);
+			RunTimedStartupScript(StartupScript, StartupScriptInfoText, /*bRunAsFile*/false);
+		}
 	}
 
 	// Run any deferred commands now
@@ -1617,6 +1703,8 @@ void FPythonScriptPlugin::RunStartupScripts()
 		ExecPythonCommand(*DeferredCommand);
 	}
 	DeferredCommands.Reset();
+
+	bIsFullyInitialized = true;
 
 	// Notify any external listeners
 	OnPythonInitializedDelegate.Broadcast();
@@ -1821,7 +1909,8 @@ bool FPythonScriptPlugin::RunFile(const TCHAR* InFile, const TCHAR* InArgs, FPyt
 	FString FileStr;
 	bool bLoaded = FFileHelper::LoadFileToString(FileStr, *ResolvedFilePath);
 #if WITH_EDITOR
-	if (CmdMenu)
+	// We don't want to update the menu entries for the recent files when running the startups scripts
+	if (CmdMenu && bIsFullyInitialized)
 	{
 		CmdMenu->OnRunFile(ResolvedFilePath, bLoaded);
 	}
@@ -1830,7 +1919,7 @@ bool FPythonScriptPlugin::RunFile(const TCHAR* InFile, const TCHAR* InArgs, FPyt
 	if (!bLoaded)
 	{
 		InOutPythonCommand.CommandResult = FString::Printf(TEXT("Could not load Python file '%s' (resolved from '%s')"), *ResolvedFilePath, InFile);
-		UE_LOG(LogPython, Error, TEXT("%s"), *InOutPythonCommand.CommandResult);
+		UE_LOGF(LogPython, Error, "%ls", *InOutPythonCommand.CommandResult);
 		return false;
 	}
 
@@ -1873,6 +1962,13 @@ bool FPythonScriptPlugin::RunFile(const TCHAR* InFile, const TCHAR* InArgs, FPyt
 		}
 		else if (PyUtil::LogPythonError(&InOutPythonCommand.CommandResult))
 		{
+			TArray<FString> ErrorLines;
+			InOutPythonCommand.CommandResult.ParseIntoArrayLines(ErrorLines);
+
+			for (const FString& ErrorLine : ErrorLines)
+			{
+				InOutPythonCommand.LogOutput.Add(FPythonLogOutputEntry{ EPythonLogOutputType::Error, ErrorLine });
+			}
 			return false;
 		}
 	}

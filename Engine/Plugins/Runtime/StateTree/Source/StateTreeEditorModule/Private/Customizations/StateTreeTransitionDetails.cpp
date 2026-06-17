@@ -14,6 +14,7 @@
 #include "StateTreeEditor.h"
 #include "StateTreeEditorData.h"
 #include "StateTreeEditorNodeUtils.h"
+#include "StateTreeEditorSchema.h"
 #include "StateTreeEditorStyle.h"
 #include "StateTreePropertyHelpers.h"
 #include "StateTreeEditorDataClipboardHelpers.h"
@@ -44,20 +45,7 @@ void FStateTreeTransitionDetails::CustomizeHeader(TSharedRef<IPropertyHandle> St
 	PropUtils = StructCustomizationUtils.GetPropertyUtilities();
 
 	// Find StateTreeEditorData associated with this panel.
-	UStateTreeEditorData* EditorData = nullptr;
-	const TArray<TWeakObjectPtr<>>& Objects = PropUtils->GetSelectedObjects();
-	for (const TWeakObjectPtr<>& WeakObject : Objects)
-	{
-		if (const UObject* Object = WeakObject.Get())
-		{
-			if (UStateTreeEditorData* OuterEditorData = Object->GetTypedOuter<UStateTreeEditorData>())
-			{
-				EditorData = OuterEditorData;
-				break;
-			}
-		}
-	}
-
+	UStateTreeEditorData* EditorData = GetEditorData();
 	if (UStateTreeEditingSubsystem* StateTreeEditingSubsystem = EditorData != nullptr ? GEditor->GetEditorSubsystem<UStateTreeEditingSubsystem>() : nullptr)
 	{
 		StateTreeViewModel = StateTreeEditingSubsystem->FindOrAddViewModel(EditorData->GetOuterUStateTree());
@@ -69,6 +57,7 @@ void FStateTreeTransitionDetails::CustomizeHeader(TSharedRef<IPropertyHandle> St
 	DelegateListener = StructProperty->GetChildHandle(GET_MEMBER_NAME_CHECKED(FStateTreeTransition, DelegateListener));
 	StateProperty = StructProperty->GetChildHandle(GET_MEMBER_NAME_CHECKED(FStateTreeTransition, State));
 	DelayTransitionProperty = StructProperty->GetChildHandle(GET_MEMBER_NAME_CHECKED(FStateTreeTransition, bDelayTransition));
+	TransitionReactivateProperty = StructProperty->GetChildHandle(GET_MEMBER_NAME_CHECKED(FStateTreeTransition, ReactivateTargetState));
 	DelayDurationProperty = StructProperty->GetChildHandle(GET_MEMBER_NAME_CHECKED(FStateTreeTransition, DelayDuration));
 	DelayRandomVarianceProperty = StructProperty->GetChildHandle(GET_MEMBER_NAME_CHECKED(FStateTreeTransition, DelayRandomVariance));
 	ConditionsProperty = StructProperty->GetChildHandle(GET_MEMBER_NAME_CHECKED(FStateTreeTransition, Conditions));
@@ -157,17 +146,116 @@ void FStateTreeTransitionDetails::CustomizeHeader(TSharedRef<IPropertyHandle> St
 		.PasteAction(FUIAction(FExecuteAction::CreateSP(this, &FStateTreeTransitionDetails::OnPasteTransitions)));
 }
 
+EStateTreeVisitor VisitNestedHierachyIncludingLinks_Internal(const TMap<UStateTreeState*, TArray<UStateTreeState*>>& LinkedByStateMap
+	, TSet<UStateTreeState*>& VisitedStates
+	, UStateTreeState& NestedStateLeaf
+	, TFunctionRef<EStateTreeVisitor(UStateTreeState& State)> InFunc)
+{
+	bool bContinue = InFunc(NestedStateLeaf) == EStateTreeVisitor::Continue;
+	VisitedStates.Add(&NestedStateLeaf);
+	if (bContinue)
+	{
+		const TArray<UStateTreeState*>* LinkedByStates = LinkedByStateMap.Find(&NestedStateLeaf);
+		UStateTreeState* ParentState = NestedStateLeaf.Parent;
+
+		if (LinkedByStates)
+		{
+			for (UStateTreeState* LinkedByState : *LinkedByStates)
+			{
+				if (!VisitedStates.Contains(LinkedByState) && ensure(LinkedByState))
+				{
+					bContinue = VisitNestedHierachyIncludingLinks_Internal(LinkedByStateMap, VisitedStates, *LinkedByState, InFunc) == EStateTreeVisitor::Continue;
+					if (!bContinue)
+					{
+						return EStateTreeVisitor::Break;
+					}
+				}
+
+			}
+		}
+		if (!VisitedStates.Contains(ParentState) && ParentState)
+		{
+			bContinue = VisitNestedHierachyIncludingLinks_Internal(LinkedByStateMap, VisitedStates, *ParentState, InFunc) == EStateTreeVisitor::Continue;
+			if (!bContinue)
+			{
+				return EStateTreeVisitor::Break;
+			}
+		}
+
+		return EStateTreeVisitor::Continue;
+	}
+
+	return EStateTreeVisitor::Break;
+}
+
+void VisitNestedHierachyIncludingLinks(UStateTreeEditorData* EditorData, UStateTreeState& NestedStateLeaf, TFunctionRef<EStateTreeVisitor(UStateTreeState& State)> InFunc)
+{
+	// We need to visit our nested state, considering links. Suppose we have:
+	// 
+	// Root
+	// - a -> A
+	// - b -> B
+	// - C -> C
+	// - A -> X
+	// - B -> Y
+	// - C -> X
+	// X 
+	// - I
+	// -- P -> Root (Infinite loop, this won't compile, but we are editor time so still need consider)
+	// -- Q
+	// Y 
+	// - J
+	// 
+	// First we construct a LinkedBy list
+	// A: {a}
+	// B: {b}
+	// C: {c} 
+	// X: {A, C}
+	// Y: {B}
+	// Root: {P}
+	// 
+	// Then we visit Nested & Linked State Parents. 
+	// Algo:
+	// - Visit Current, add to Visited
+	// - For each node in union (LinkedBy[Current], Parent):
+	// -- If not in Visited, recurse Algo as new current.
+	
+	// Note: Ptr's not const since we don't require the callback to be const
+	TMap<UStateTreeState*, TArray<UStateTreeState*>> LinkedByStateMap;
+	EditorData->VisitHierarchy([&LinkedByStateMap, EditorData](UStateTreeState& State, UStateTreeState* ParentState)
+	{
+		if (State.Type == EStateTreeStateType::Linked)
+		{
+			UStateTreeState* LinkedState = EditorData->GetMutableStateByID(State.LinkedSubtree.ID);
+			if (ensure(LinkedState))
+			{
+				LinkedByStateMap.FindOrAdd(LinkedState).Add(&State);
+			}
+		}
+		return EStateTreeVisitor::Continue;
+	});
+
+	TSet<UStateTreeState*> VisitedStates;
+	VisitNestedHierachyIncludingLinks_Internal(LinkedByStateMap, VisitedStates, NestedStateLeaf, InFunc);
+}
+
 void FStateTreeTransitionDetails::CustomizeChildren(TSharedRef<class IPropertyHandle> StructPropertyHandle, class IDetailChildrenBuilder& StructBuilder, IPropertyTypeCustomizationUtils& StructCustomizationUtils)
 {
 	check(TriggerProperty);
 	check(RequiredEventProperty);
 	check(DelegateListener);
 	check(DelayTransitionProperty);
+	check(TransitionReactivateProperty);
 	check(DelayDurationProperty);
 	check(DelayRandomVarianceProperty);
 	check(StateProperty);
 	check(ConditionsProperty);
 	check(IDProperty);
+
+	UStateTreeState* OwningState = GetOwningStateTreeState();
+	TWeakObjectPtr<UStateTreeState> WeakOwningState = OwningState;
+	UStateTreeEditorData* EditorData = GetEditorData();
+	TWeakObjectPtr<UStateTreeEditorData> WeakEditorData = EditorData;
 
 	TWeakPtr<FStateTreeTransitionDetails> WeakSelf = SharedThis(this);
 	auto IsNotCompletionTransition = [WeakSelf]()
@@ -177,6 +265,50 @@ void FStateTreeTransitionDetails::CustomizeChildren(TSharedRef<class IPropertyHa
 			return !EnumHasAnyFlags(Self->GetTrigger(), EStateTreeTransitionTrigger::OnStateCompleted) ? EVisibility::Visible : EVisibility::Collapsed;
 		}
 		return EVisibility::Collapsed;
+	};
+	auto IsInNestedState = [WeakSelf, WeakOwningState, WeakEditorData]()
+	{
+		const TSharedPtr<FStateTreeTransitionDetails> Self = WeakSelf.Pin();
+		TStrongObjectPtr<UStateTreeState> OwningState = WeakOwningState.Pin();
+		TStrongObjectPtr<UStateTreeEditorData> EditorData = WeakEditorData.Pin();
+
+		if (!Self || !OwningState || !EditorData)
+		{
+			return false;
+		}
+
+		// Try to return cached value if it's correct
+		FStateTreeStateLink TargetStateLink = Self->GetTargetState();
+		if (Self->CachedLastTargetState.ID == TargetStateLink.ID)
+		{
+			return Self->bCachedIsTargetStateInNestedState;
+		}
+		else
+		{
+			Self->CachedLastTargetState = TargetStateLink;
+		}
+
+		UStateTree* StateTree = EditorData->GetOuterUStateTree();
+		UStateTreeState* CurrentState = OwningState.Get();
+		FStateTreeStateLink CurrentStateLink = CurrentState->GetLinkToState();
+
+		bool bIsTargetStateInNestedState = false;
+		auto IsTargetState = [TargetStateLink, &bIsTargetStateInNestedState](UStateTreeState& InCurrentState)
+		{
+			if (TargetStateLink.ID != InCurrentState.GetLinkToState().ID)
+			{
+				return EStateTreeVisitor::Continue;
+			}
+			else
+			{
+				bIsTargetStateInNestedState = true;
+				return EStateTreeVisitor::Break;
+			}
+		};
+		VisitNestedHierachyIncludingLinks(EditorData.Get(), *CurrentState, IsTargetState);
+
+		Self->bCachedIsTargetStateInNestedState = bIsTargetStateInNestedState;
+		return bIsTargetStateInNestedState;
 	};
 
 	if (UE::StateTree::Editor::GbDisplayItemIds)
@@ -189,24 +321,24 @@ void FStateTreeTransitionDetails::CustomizeChildren(TSharedRef<class IPropertyHa
 
 	// Show event only when the trigger is set to Event.
 	StructBuilder.AddProperty(RequiredEventProperty.ToSharedRef())
-		.Visibility(TAttribute<EVisibility>::Create(TAttribute<EVisibility>::FGetter::CreateLambda([WeakSelf]()
+		.Visibility(MakeAttributeLambda([WeakSelf]()
 		{
 			if (const TSharedPtr<FStateTreeTransitionDetails> Self = WeakSelf.Pin())
 			{
 				return (Self->GetTrigger() == EStateTreeTransitionTrigger::OnEvent) ? EVisibility::Visible : EVisibility::Collapsed;
 			}
 			return EVisibility::Collapsed;
-		})));
+		}));
 
 	IDetailPropertyRow& DelegateDispatcherRow = StructBuilder.AddProperty(DelegateListener.ToSharedRef())
-		.Visibility(TAttribute<EVisibility>::Create(TAttribute<EVisibility>::FGetter::CreateLambda([WeakSelf]()
+		.Visibility(MakeAttributeLambda([WeakSelf]()
 		{
 			if (const TSharedPtr<FStateTreeTransitionDetails> Self = WeakSelf.Pin())
 			{
 				return (Self->GetTrigger() == EStateTreeTransitionTrigger::OnDelegate) ? EVisibility::Visible : EVisibility::Collapsed;
 			}
 			return EVisibility::Collapsed;
-		})));
+		}));
 
 	FGuid ID;
 	UE::StateTree::PropertyHelpers::GetStructValue<FGuid>(IDProperty, ID);
@@ -217,15 +349,31 @@ void FStateTreeTransitionDetails::CustomizeChildren(TSharedRef<class IPropertyHa
 
 	// Priority
 	StructBuilder.AddProperty(PriorityProperty.ToSharedRef())
-		.Visibility(TAttribute<EVisibility>::Create(TAttribute<EVisibility>::FGetter::CreateLambda(IsNotCompletionTransition)));
+		.Visibility(MakeAttributeLambda(IsNotCompletionTransition));
 
 	// Delay
 	StructBuilder.AddProperty(DelayTransitionProperty.ToSharedRef())
-		.Visibility(TAttribute<EVisibility>::Create(TAttribute<EVisibility>::FGetter::CreateLambda(IsNotCompletionTransition)));
+		.Visibility(MakeAttributeLambda(IsNotCompletionTransition));
 	StructBuilder.AddProperty(DelayDurationProperty.ToSharedRef())
-		.Visibility(TAttribute<EVisibility>::Create(TAttribute<EVisibility>::FGetter::CreateLambda(IsNotCompletionTransition)));
+		.Visibility(MakeAttributeLambda(IsNotCompletionTransition));
 	StructBuilder.AddProperty(DelayRandomVarianceProperty.ToSharedRef())
-		.Visibility(TAttribute<EVisibility>::Create(TAttribute<EVisibility>::FGetter::CreateLambda(IsNotCompletionTransition)));
+		.Visibility(MakeAttributeLambda(IsNotCompletionTransition));
+
+	// Transition Reactivation
+	auto IsTransitionReactiviationSchemaEditable = [WeakEditorData]()
+	{
+		bool bAllowed = false;
+		if (TStrongObjectPtr<UStateTreeEditorData> EditorData = WeakEditorData.Pin())
+		{
+			UStateTree* StateTree = EditorData->GetOuterUStateTree();
+			bAllowed = EnumHasAnyFlags(EditorData->EditorSchema->GetTransitionEditingRules(EditorData.Get()), EStateTreeTransitionEditingRules::AllowReactivation);
+		}
+
+		return bAllowed ? EVisibility::Visible : EVisibility::Collapsed;
+	};
+	StructBuilder.AddProperty(TransitionReactivateProperty.ToSharedRef())
+		.EditCondition(MakeAttributeLambda(IsInNestedState), FOnBooleanValueChanged())
+		.Visibility(MakeAttributeLambda(IsTransitionReactiviationSchemaEditable));
 
 	// Show conditions always expanded, with simplified header (remove item count)
 	IDetailPropertyRow& ConditionsRow = StructBuilder.AddProperty(ConditionsProperty.ToSharedRef());
@@ -389,7 +537,7 @@ void FStateTreeTransitionDetails::OnDeleteTransition() const
 
 				ArrayHandle->DeleteItem(Index);
 
-				UE::StateTreeEditor::RemoveInvalidBindings(EditorData);
+				EditorData->RemoveInvalidBindings();
 			}
 		}
 	}
@@ -408,7 +556,7 @@ void FStateTreeTransitionDetails::OnDeleteAllTransitions() const
 
 				ArrayHandle->EmptyArray();
 
-				UE::StateTreeEditor::RemoveInvalidBindings(EditorData);
+				EditorData->RemoveInvalidBindings();
 			}
 		}
 	}
@@ -480,11 +628,25 @@ void FStateTreeTransitionDetails::OnDuplicateTransition() const
 	}
 }
 
+FStateTreeStateLink FStateTreeTransitionDetails::GetTargetState() const
+{
+	FStateTreeStateLink StateValue;
+	FStateTreeStateLink* StateData;
+	if (ensure(StateProperty.IsValid()))
+	{
+		// Note: This can fail. IE: If we are deleting the current transition
+		if (StateProperty->GetValueData((void*&)StateData) == FPropertyAccess::Success)
+		{
+			StateValue = *StateData;
+		}
+	}
+	return StateValue;
+}
+
 EStateTreeTransitionTrigger FStateTreeTransitionDetails::GetTrigger() const
 {
-	check(TriggerProperty);
 	EStateTreeTransitionTrigger TriggerValue = EStateTreeTransitionTrigger::None;
-	if (TriggerProperty.IsValid())
+	if (ensure(TriggerProperty.IsValid()))
 	{
 		TriggerProperty->GetValue((uint8&)TriggerValue);
 	}
@@ -493,9 +655,8 @@ EStateTreeTransitionTrigger FStateTreeTransitionDetails::GetTrigger() const
 
 bool FStateTreeTransitionDetails::GetDelayTransition() const
 {
-	check(DelayTransitionProperty);
 	bool bDelayTransition = false;
-	if (DelayTransitionProperty.IsValid())
+	if (ensure(DelayTransitionProperty.IsValid()))
 	{
 		DelayTransitionProperty->GetValue(bDelayTransition);
 	}
@@ -556,6 +717,21 @@ void FStateTreeTransitionDetails::OnCopyAllTransitions() const
 	{
 		OnCopyTransition();
 	}
+}
+
+UStateTreeState* FStateTreeTransitionDetails::GetOwningStateTreeState() const
+{
+	TArray<UObject*> OuterObjects;
+	StructProperty->GetOuterObjects(OuterObjects);
+	for (UObject* Outer : OuterObjects)
+	{
+		if (UStateTreeState* OuterStateTreeState = Cast<UStateTreeState>(Outer))
+		{
+			return OuterStateTreeState;
+		}
+	}
+
+	return nullptr;
 }
 
 UStateTreeEditorData* FStateTreeTransitionDetails::GetEditorData() const

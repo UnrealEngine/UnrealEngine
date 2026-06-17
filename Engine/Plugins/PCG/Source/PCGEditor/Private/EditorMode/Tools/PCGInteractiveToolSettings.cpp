@@ -12,6 +12,7 @@
 #include "Subsystems/PCGSubsystem.h"
 
 #include "InteractiveToolManager.h"
+#include "LevelEditorSubsystem.h"
 #include "BaseBehaviors/KeyInputBehavior.h"
 #include "Logging/StructuredLog.h"
 
@@ -28,7 +29,7 @@ namespace UE::PCG::EditorMode::Tool
 	{
 		for (UObject* ToolPropertyObject : InTool->GetToolProperties(false))
 		{
-			if (UPCGInteractiveToolSettings* PCGToolSettings = Cast<UPCGInteractiveToolSettings>(ToolPropertyObject))
+			if (UPCGInteractiveToolBaseSettings* PCGToolSettings = Cast<UPCGInteractiveToolBaseSettings>(ToolPropertyObject))
 			{
 				PCGToolSettings->SaveProperties(InTool);
 
@@ -45,6 +46,11 @@ namespace UE::PCG::EditorMode::Tool
 			}
 		}
 	}
+}
+
+TValueOrError<bool, FText> UPCGInteractiveToolBaseSettings::Initialize(UInteractiveTool* InTool)
+{
+	return MakeValue(true);
 }
 
 UPCGInteractiveToolSettings::UPCGInteractiveToolSettings()
@@ -112,8 +118,10 @@ TValueOrError<bool, FText> UPCGInteractiveToolSettings::InitActorAndComponent()
 	// - Have a PCG Component with valid working data we want to edit
 	check(!EditActor.IsValid());
 
-	if (SelectedActors.Num() == 1 && SelectedActors[0] && IsWorkingActorCompatible(SelectedActors[0]))
+	const bool HasRightNumberOfSelectedActors = CanHandleMultipleActorSelection() ? (SelectedActors.Num() >= 1) : (SelectedActors.Num() == 1);
+	if (HasRightNumberOfSelectedActors && SelectedActors[0] && IsWorkingActorCompatible(SelectedActors[0]))
 	{
+		//Edit Actor is always the first one.
 		EditActor = SelectedActors[0];
 	}
 	// If we have no selected actor, we spawn a working actor that needs to fulfill the same actor requirements. This actor is fully instantiated when Applied.
@@ -216,7 +224,7 @@ void UPCGInteractiveToolSettings::Apply(UInteractiveTool* OwningTool)
 				}
 
 				Obj->ClearFlags(RF_Transient);
-			}, /*bIncludeNestedObjects=*/true);
+			}, EGetObjectsFlags::IncludeNestedObjects);
 	}
 	
 	if (GeneratedResources.GeneratedPCGComponent.IsValid())
@@ -239,6 +247,16 @@ void UPCGInteractiveToolSettings::Apply(UInteractiveTool* OwningTool)
 	}
 
 	OwningTool->GetToolManager()->EndUndoTransaction();
+
+	// Since we might have been moving things around (component wise) we need to force a selection set change, 
+	// Which in turn will trigger a component visualizer update.
+	if (GEditor && GEditor->GetEditorSubsystem<ULevelEditorSubsystem>())
+	{
+		if (UTypedElementSelectionSet* SelectionSet = GEditor->GetEditorSubsystem<ULevelEditorSubsystem>()->GetSelectionSet())
+		{
+			SelectionSet->OnChanged().Broadcast(SelectionSet);
+		}
+	}
 }
 
 void UPCGInteractiveToolSettings::Cancel(UInteractiveTool* OwningTool)
@@ -290,6 +308,15 @@ void UPCGInteractiveToolSettings::Shutdown()
 
 		Component->Generate(true);
 	}
+}
+
+void UPCGInteractiveToolSettings::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+{
+	// We flip the order compared to the Super function so that OnModified can trigger downstream changes before regular calls are made.
+	// This makes it so that when global PostEditChange delegates are called, we have already made the modifications.
+	OnModified.Broadcast(this, PropertyChangedEvent.Property);
+
+	UInteractiveToolPropertySet::PostEditChangeProperty(PropertyChangedEvent);
 }
 
 void UPCGInteractiveToolSettings::RestoreProperties(UInteractiveTool* RestoreToTool, const FString& CacheIdentifier)
@@ -768,7 +795,7 @@ void UPCGInteractiveToolSettings::PostWorkingDataInitialized(FPCGInteractiveTool
 
 void UPCGInteractiveToolSettings::OnPropertyModified(UObject* Object, FProperty* Property)
 {
-	if (Object != this)
+	if (Object != this || Property == nullptr)
 	{
 		return;
 	}

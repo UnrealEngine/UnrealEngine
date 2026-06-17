@@ -14,6 +14,12 @@
 class SWidget;
 class UEdGraphPin;
 
+template <>
+struct TWidgetTypeTraits<class SGraphPinBool>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 class SGraphPinBool : public SGraphPin
 {
 public:

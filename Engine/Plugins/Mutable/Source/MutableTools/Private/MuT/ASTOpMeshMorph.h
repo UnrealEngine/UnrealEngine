@@ -26,9 +26,6 @@ namespace UE::Mutable::Private
 		//! Base mesh to morph.
 		ASTChild Base;
 
-		//! Target to apply on the base depending on the factor
-		ASTChild Target;
-
 	public:
 
 		ASTOpMeshMorph();
@@ -37,7 +34,7 @@ namespace UE::Mutable::Private
 
 		// ASTOp interface
 		EOpType GetOpType() const override { return EOpType::ME_MORPH; }
-		uint64 Hash() const override;
+		uint32 Hash() const override;
 		void ForEachChild(const TFunctionRef<void(ASTChild&)>) override;
 		bool IsEqual(const ASTOp& otherUntyped) const override;
 		Ptr<ASTOp> Clone(MapChildFuncRef mapChild) const override;

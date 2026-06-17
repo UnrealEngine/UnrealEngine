@@ -14,9 +14,11 @@ namespace UnrealBuildTool
 	/// <summary>
 	/// Generate a clang compile_commands file for a target
 	/// </summary>
-	[ToolMode("InlineGeneratedCpps", ToolModeOptions.XmlConfig | ToolModeOptions.BuildPlatforms | ToolModeOptions.SingleInstance | ToolModeOptions.StartPrefetchingEngine | ToolModeOptions.ShowExecutionTime)]
-	class InlineGeneratedCpps : ToolMode
+	internal sealed class InlineGeneratedCpps : IToolMode<InlineGeneratedCpps>
 	{
+		public static string Name => "InlineGeneratedCpps";
+		public static ToolModeOptions Options => ToolModeOptions.XmlConfig | ToolModeOptions.BuildPlatforms | ToolModeOptions.SingleInstance | ToolModeOptions.StartPrefetchingEngine | ToolModeOptions.ShowExecutionTime;
+
 		/// <summary>
 		/// Regex that matches #include statements.
 		/// </summary>
@@ -54,7 +56,7 @@ namespace UnrealBuildTool
 		/// <param name="Arguments">Command line arguments</param>
 		/// <returns>Exit code</returns>
 		/// <param name="Logger"></param>
-		public override Task<int> ExecuteAsync(CommandLineArguments Arguments, ILogger Logger)
+		public async Task<int> ExecuteAsync(CommandLineArguments Arguments, ILogger Logger)
 		{
 			Arguments.ApplyTo(this);
 
@@ -121,14 +123,15 @@ namespace UnrealBuildTool
 									}
 
 									// Search for a header that matches this source file
-									FileItem? FoundHeader = InputFileCollection.HeaderFiles.FirstOrDefault(hf => hf.Name.Replace(".h", String.Empty) == InputFile.Location.GetFileName().Replace(".cpp", String.Empty));
+									string InputFilenameWithoutCpp = InputFile.Location.GetFileName().Replace(".cpp", String.Empty, StringComparison.Ordinal);
+									FileItem? FoundHeader = InputFileCollection.HeaderFiles.FirstOrDefault(hf => hf.Name.Replace(".h", String.Empty, StringComparison.Ordinal) == InputFilenameWithoutCpp);
 									if (FoundHeader == null)
 									{
 										continue;
 									}
 									else
 									{
-										string HeaderText = FileReference.ReadAllText(FoundHeader.Location);
+										string HeaderText = await FileReference.ReadAllTextAsync(FoundHeader.Location);
 										if (!IncludeGenHeaderRegex.IsMatch(HeaderText))
 										{
 											continue;
@@ -143,7 +146,7 @@ namespace UnrealBuildTool
 										}
 									}
 
-									List<string> TextLines = FileReference.ReadAllLines(InputFile.Location).ToList();
+									List<string> TextLines = [.. await FileReference.ReadAllLinesAsync(InputFile.Location)];
 									if (TextLines.Any(Text => InlineReflectionMarkupRegex.IsMatch(Text)))
 									{
 										continue;
@@ -158,7 +161,7 @@ namespace UnrealBuildTool
 
 										if (Line.Contains("//", StringComparison.InvariantCultureIgnoreCase))
 										{
-											Line = Line.Substring(0, Line.IndexOf("//"));
+											Line = Line.Substring(0, Line.IndexOf("//", StringComparison.Ordinal));
 										}
 
 										if (SameLineCommentRegex.IsMatch(Line))
@@ -222,7 +225,7 @@ namespace UnrealBuildTool
 												TextLines.Insert(LastLineOfInclude + 1, String.Empty);
 											}
 
-											TextLines.Insert(LastLineOfInclude + 1, String.Format("#include UE_INLINE_GENERATED_CPP_BY_NAME({0})", FoundHeader.Name.Replace(".h", String.Empty)));
+											TextLines.Insert(LastLineOfInclude + 1, String.Format("#include UE_INLINE_GENERATED_CPP_BY_NAME({0})", FoundHeader.Name.Replace(".h", String.Empty, StringComparison.Ordinal)));
 											TextLines.Insert(LastLineOfInclude + 1, String.Empty);
 										}
 
@@ -238,9 +241,9 @@ namespace UnrealBuildTool
 												Process.StartInfo.FileName = "p4.exe";
 												Process.StartInfo.Arguments = $"edit {InputFile.FullName}";
 												Process.Start();
-												Process.WaitForExit();
+												await Process.WaitForExitAsync();
 											}
-											System.IO.File.WriteAllLines(InputFile.FullName, TextLines);
+											await System.IO.File.WriteAllLinesAsync(InputFile.FullName, TextLines);
 										}
 									}
 									catch (Exception ex)
@@ -256,7 +259,7 @@ namespace UnrealBuildTool
 				}
 			}
 
-			return Task.FromResult(0);
+			return 0;
 		}
 	}
 }

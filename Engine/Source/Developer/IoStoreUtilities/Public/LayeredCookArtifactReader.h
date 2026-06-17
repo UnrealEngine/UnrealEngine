@@ -12,10 +12,16 @@ class FLayeredCookArtifactReader
 public:
 	FLayeredCookArtifactReader() = default;
 
-	void Initialize(bool bCleanBuild) override { for (TSharedRef<ICookArtifactReader>& Layer : Layers) { Layer->Initialize(bCleanBuild); } }
+	void Initialize(bool bCleanBuild) override
+	{
+		for (TSharedRef<UE::Cook::ICookArtifactReader>& Layer : Layers)
+		{
+			Layer->Initialize(bCleanBuild);
+		}
+	}
 
-	IOSTOREUTILITIES_API void AddLayer(TSharedRef<ICookArtifactReader> InLayer);
-	IOSTOREUTILITIES_API bool RemoveLayer(TSharedRef<ICookArtifactReader> InLayer);
+	IOSTOREUTILITIES_API void AddLayer(TSharedRef<UE::Cook::ICookArtifactReader> InLayer);
+	IOSTOREUTILITIES_API bool RemoveLayer(TSharedRef<UE::Cook::ICookArtifactReader> InLayer);
 	IOSTOREUTILITIES_API void EmptyLayers();
 
 	IOSTOREUTILITIES_API bool FileExists(const TCHAR* Filename) override;
@@ -24,5 +30,5 @@ public:
 
 	IOSTOREUTILITIES_API bool IterateDirectory(const TCHAR* Directory, IPlatformFile::FDirectoryVisitor& Visitor) override;
 private:
-	TArray<TSharedRef<ICookArtifactReader>> Layers;
+	TArray<TSharedRef<UE::Cook::ICookArtifactReader>> Layers;
 };

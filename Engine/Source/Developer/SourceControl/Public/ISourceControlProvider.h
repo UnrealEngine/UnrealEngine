@@ -116,7 +116,8 @@ public:
 		/** A connection attempt to the provider will be made as part of the initialization */
 		AttemptConnection	= 1 << 0,
 		/** Errors will not be logged but will still be returned to the caller */
-		SupressErrorLogging = 1 << 1
+		SuppressErrorLogging = 1 << 1,
+		SupressErrorLogging UE_DEPRECATED(5.8, "Spelling typo, please use ISourceControlProvider::EInitFlags::SuppressErrorLogging instead") = 1 << 1
 	};
 
 	/** The result info returned form calls to  ISourceControlProvider::Init */
@@ -156,7 +157,7 @@ public:
 	/**
 	 * Virtual destructor
 	 */
-	virtual ~ISourceControlProvider() {}
+	virtual ~ISourceControlProvider() = default;
 
 	/**
 	 * Initialize source control provider.
@@ -447,25 +448,30 @@ public:
 	virtual bool UsesSnapshots() const = 0;
 
 	/**
+	 * Whether the provider uses soft revert before delete
+	 */
+	virtual bool UsesSoftRevertOnDelete() const = 0;
+
+	/**
 	 * Whether the provider allow a diff between a changed file and the depot
 	 */
 	virtual bool AllowsDiffAgainstDepot() const = 0;
 
 	/**
-	 * Whether the current source control client is at the latest version 
-	 * @note This concept is currently only implemented for the Skein source control provider.
-	 * 
-	 * @return The result of the operation if supported by the provider
+	 * Whether there is anything to sync
 	 */
-	virtual TOptional<bool> IsAtLatestRevision() const = 0;
+	virtual TOptional<bool> HasChangesToSync() const = 0;
 
 	/**
-	 * Returns the number of changes in the local workspace
-	 * NOTE: This concept is currently only implemented for the Skein source control provider.
-	 *
-	 * @return The result of the operation if supported by the provider
+	 * Whether there is anything to check-in
 	 */
-	virtual TOptional<int> GetNumLocalChanges() const = 0;
+	virtual TOptional<bool> HasChangesToCheckIn() const = 0;
+
+	UE_DEPRECATED(5.8, "This function is no longer used.")
+	virtual TOptional<bool> IsAtLatestRevision() const final { return TOptional<bool>(); }
+
+	UE_DEPRECATED(5.8, "This function is no longer used.")
+	virtual TOptional<int> GetNumLocalChanges() const final { return TOptional<int>(); }
 
 	/**
 	 * Called every update.

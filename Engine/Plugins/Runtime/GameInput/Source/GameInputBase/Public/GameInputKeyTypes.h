@@ -64,6 +64,12 @@ struct FGameInputKeys
 	static UE_API const FKey ArcadeStick_Action6;
 	static UE_API const FKey ArcadeStick_Special1;
 	static UE_API const FKey ArcadeStick_Special2;
+
+	//
+	// Sensor Types
+	//
+	UE_EXPERIMENTAL(5.8, "Experimental, API may change in the future")
+	static UE_API const FKey Sensor_HeadingInDegreesFromMagneticNorth;
 };
 
 #undef UE_API

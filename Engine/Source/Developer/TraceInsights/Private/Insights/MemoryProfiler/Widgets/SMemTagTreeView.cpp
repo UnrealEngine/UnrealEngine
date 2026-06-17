@@ -278,7 +278,7 @@ void SMemTagTreeView::UpdateAvailableTagSets()
 		}
 
 		FText TagSetToolTip;
-		const FText TagSetToolTipFmt = LOCTEXT("TagSetToolTipFmt", "'{0}' Tag Set\n\nThe tree view shows memory tags from the selected tag set.\n\nNote:\n\tTrace data is emitted by the Low-Level Memory Tracker system (LLM).\n\tSee documentation about LLM_ALLOW_ASSETS_TAGS macro and\n\tabout \"-llm -llmtagsets=assets,assetclasses\" command line parameters.");
+		const FText TagSetToolTipFmt = LOCTEXT("TagSetToolTipFmt", "'{0}' Tag Set\n\nThe tree view shows memory tags from the selected tag set.\n\nNote:\n\tTrace data is emitted by the Low-Level Memory Tracker system (LLM).\n\tSee documentation \n\tabout \"-llm -llmtagsets=assets,assetclasses\" command line parameters.");
 		TagSetToolTip = FText::Format(TagSetToolTipFmt, TagSetName);
 
 		TSharedRef<SWidget> Widget = SNew(SHorizontalBox)
@@ -1205,7 +1205,7 @@ void SMemTagTreeView::RebuildTree(bool bResync)
 	if (TotalTime > 0.01)
 	{
 		const double SyncTime = SyncStopwatch.GetAccumulatedTime();
-		UE_LOG(LogMemoryProfiler, Log, TEXT("[MemTags] Tree view rebuilt in %.4fs (sync: %.4fs + update: %.4fs) --> %d tags (%d added)"),
+		UE_LOGF(LogMemoryProfiler, Log, "[MemTags] Tree view rebuilt in %.4fs (sync: %.4fs + update: %.4fs) --> %d tags (%d added)",
 			TotalTime, SyncTime, TotalTime - SyncTime, TableRowNodes.Num(), TableRowNodes.Num() - PreviousNodeCount);
 	}
 }
@@ -1317,7 +1317,7 @@ void SMemTagTreeView::UpdateStats()
 	const double TotalTime = Stopwatch.GetAccumulatedTime();
 	if (TotalTime > 0.01)
 	{
-		UE_LOG(LogMemoryProfiler, Log, TEXT("[MemTags] Aggregated stats updated in %.4fs"), TotalTime);
+		UE_LOGF(LogMemoryProfiler, Log, "[MemTags] Aggregated stats updated in %.4fs", TotalTime);
 	}
 }
 
@@ -2499,22 +2499,22 @@ void SMemTagTreeView::InitBudgetOptions()
 				if (FPaths::FileExists(FullPath))
 				{
 					AvailableBudgetFiles.Insert(MakeShared<FMemTagBudgetFileDesc>(Label, FullPath), 0);
-					UE_LOG(LogMemoryProfiler, Log, TEXT("[MemTags] Budget file found (Label=\"%s\", Path=\"%s\")"), *Label, *FullPath);
+					UE_LOGF(LogMemoryProfiler, Log, "[MemTags] Budget file found (Label=\"%ls\", Path=\"%ls\")", *Label, *FullPath);
 				}
 				else
 				{
-					UE_LOG(LogMemoryProfiler, Warning, TEXT("[MemTags] Budget file not found (Label=\"%s\", Path=\"%s\")"), *Label, *FullPath);
+					UE_LOGF(LogMemoryProfiler, Warning, "[MemTags] Budget file not found (Label=\"%ls\", Path=\"%ls\")", *Label, *FullPath);
 				}
 			}
 		}
 		else
 		{
-			UE_LOG(LogMemoryProfiler, Log, TEXT("[MemTags] Couldn't find Insights.MemoryProfiler config section"));
+			UE_LOGF(LogMemoryProfiler, Log, "[MemTags] Couldn't find Insights.MemoryProfiler config section");
 		}
 	}
 	else
 	{
-		UE_LOG(LogMemoryProfiler, Log, TEXT("[MemTags] Couldn't find UnrealInsightsSettings config"));
+		UE_LOGF(LogMemoryProfiler, Log, "[MemTags] Couldn't find UnrealInsightsSettings config");
 	}
 
 	AvailableBudgetModes.Reset();
@@ -2767,7 +2767,7 @@ void SMemTagTreeView::ApplyBudgetToNodes()
 	const double TotalTime = Stopwatch.GetAccumulatedTime();
 	if (TotalTime > 0.01)
 	{
-		UE_LOG(LogMemoryProfiler, Log, TEXT("[MemTags] Budgets updated in %.4fs"), TotalTime);
+		UE_LOGF(LogMemoryProfiler, Log, "[MemTags] Budgets updated in %.4fs", TotalTime);
 	}
 }
 

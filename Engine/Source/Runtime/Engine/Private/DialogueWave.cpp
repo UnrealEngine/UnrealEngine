@@ -32,7 +32,7 @@ const FString FDialogueConstants::PropertyName_DialogueContext			= TEXT("Context
 const FString FDialogueConstants::PropertyName_IsMature					= FString(FLocMetadataObject::COMPARISON_MODIFIER_PREFIX) + TEXT("IsMature");
 #endif //WITH_EDITORONLY_DATA
 
-bool bUseNewSubtitles = false;
+bool bUseNewSubtitles = true;
 FAutoConsoleVariableRef CVarUseNewSubtitles(
 	TEXT("au.UseNewSubtitles"),
 	bUseNewSubtitles,
@@ -539,7 +539,7 @@ void UDialogueWave::Serialize(FArchive& Ar)
 
 	if (FPlatformProperties::RequiresCookedData() && !bCooked && Ar.IsLoading())
 	{
-		UE_LOG(LogAudio, Fatal, TEXT("This platform requires cooked packages, and audio data was not cooked into %s."), *GetFullName());
+		UE_LOGF(LogAudio, Fatal, "This platform requires cooked packages, and audio data was not cooked into %ls.", *GetFullName());
 	}
 }
 
@@ -625,7 +625,7 @@ USoundBase* UDialogueWave::GetWaveFromContext(const FDialogueContext& Context) c
 {
 	if (Context.Speaker == nullptr)
 	{
-		UE_LOG(LogAudio, Warning, TEXT("UDialogueWave::GetWaveFromContext requires a Context.Speaker (%s)."), *GetPathName());
+		UE_LOGF(LogAudio, Warning, "UDialogueWave::GetWaveFromContext requires a Context.Speaker (%ls).", *GetPathName());
 		return nullptr;
 	}
 
@@ -646,7 +646,7 @@ USoundBase* UDialogueWave::GetWaveFromContext(const FDialogueContextMapping& Con
 {
 	if (ContextMapping.Context.Speaker == nullptr)
 	{
-		UE_LOG(LogAudio, Warning, TEXT("UDialogueWave::GetWaveFromContext requires a Context.Speaker (%s)."), *GetPathName());
+		UE_LOGF(LogAudio, Warning, "UDialogueWave::GetWaveFromContext requires a Context.Speaker (%ls).", *GetPathName());
 		return nullptr;
 	}
 
@@ -778,8 +778,8 @@ FString UDialogueWave::GetContextRecordedAudioFilename(const FDialogueContextMap
 
 FString UDialogueWave::BuildRecordedAudioFilename(const FString& FormatString, const FGuid& DialogueGuid, const FString& DialogueName, const FString& ContextId, const int32 ContextIndex)
 {
-	static const FString DialogueWaveSuffix = TEXT("_DialogueWave");
-	static const FString DialogueSuffix = TEXT("_Dialogue");
+	static const FString DialogueWaveSuffix = "_DialogueWave";
+	static const FString DialogueSuffix = "_Dialogue";
 
 	const FString DialogueHash = FString::Printf(TEXT("%08X"), FCrc::MemCrc32(&DialogueGuid, sizeof(FGuid)));
 

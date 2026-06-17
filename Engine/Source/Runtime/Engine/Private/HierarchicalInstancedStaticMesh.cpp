@@ -378,7 +378,7 @@ void UHierarchicalInstancedStaticMeshComponent::FClusterBuilder::BuildTreeAndBuf
 #if WITH_EDITOR
 	if (!FMath::IsNearlyZero(GDebugBuildTreeAsyncDelayInSeconds))
 	{
-		UE_LOG(LogStaticMesh, Warning, TEXT("BuildTree Debug Delay %5.1f (CVar foliage.DebugBuildTreeAsyncDelayInSeconds)"), GDebugBuildTreeAsyncDelayInSeconds);
+		UE_LOGF(LogStaticMesh, Warning, "BuildTree Debug Delay %5.1f (CVar foliage.DebugBuildTreeAsyncDelayInSeconds)", GDebugBuildTreeAsyncDelayInSeconds);
 		FPlatformProcess::Sleep(GDebugBuildTreeAsyncDelayInSeconds);
 	}
 #endif
@@ -655,17 +655,17 @@ bool UHierarchicalInstancedStaticMeshComponent::FClusterTree::PrintLevel(int32 N
 	const FClusterNode& Node = Nodes[NodeIndex];
 	if (Level == CurrentLevel)
 	{
-		UE_LOG(LogConsoleResponse, Display, TEXT("Level %2d  Parent %3d"),
+		UE_LOGF(LogConsoleResponse, Display, "Level %2d  Parent %3d",
 			Level,
 			Parent
 			);
 		FVector Extent(Node.BoundMax - Node.BoundMin);
-		UE_LOG(LogConsoleResponse, Display, TEXT("    Bound (%5.1f, %5.1f, %5.1f) [(%5.1f, %5.1f, %5.1f) - (%5.1f, %5.1f, %5.1f)]"),
+		UE_LOGF(LogConsoleResponse, Display, "    Bound (%5.1f, %5.1f, %5.1f) [(%5.1f, %5.1f, %5.1f) - (%5.1f, %5.1f, %5.1f)]",
 			Extent.X, Extent.Y, Extent.Z, 
 			Node.BoundMin.X, Node.BoundMin.Y, Node.BoundMin.Z, 
 			Node.BoundMax.X, Node.BoundMax.Y, Node.BoundMax.Z
 			);
-		UE_LOG(LogConsoleResponse, Display, TEXT("    children %3d [%3d,%3d]   instances %3d [%3d,%3d]"),
+		UE_LOGF(LogConsoleResponse, Display, "    children %3d [%3d,%3d]   instances %3d [%3d,%3d]",
 			(Node.FirstChild < 0) ? 0 : 1 + Node.LastChild - Node.FirstChild, Node.FirstChild, Node.LastChild,
 			1 + Node.LastInstance - Node.FirstInstance, Node.FirstInstance, Node.LastInstance
 			);
@@ -685,7 +685,7 @@ bool UHierarchicalInstancedStaticMeshComponent::FClusterTree::PrintLevel(int32 N
 
 static void TestFoliage(const TArray<FString>& Args)
 {
-	UE_LOG(LogConsoleResponse, Display, TEXT("Running Foliage test."));
+	UE_LOGF(LogConsoleResponse, Display, "Running Foliage test.");
 	TArray<FInstancedStaticMeshInstanceData> Instances;
 
 	FMatrix Temp;
@@ -715,7 +715,7 @@ static void TestFoliage(const TArray<FString>& Args)
 
 	int32 Level = 0;
 
-	UE_LOG(LogConsoleResponse, Display, TEXT("-----"));
+	UE_LOGF(LogConsoleResponse, Display, "-----");
 
 	while(Builder.Result->PrintLevel(0, Level++, 0, -1))
 	{
@@ -736,7 +736,7 @@ static FAutoConsoleCommand TestFoliageCmd(
 static void FreezeFoliageCulling(const TArray<FString>& Args)
 {
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-	UE_LOG(LogConsoleResponse, Display, TEXT("Freezing Foliage Culling."));
+	UE_LOGF(LogConsoleResponse, Display, "Freezing Foliage Culling.");
 	GDebugTag++;
 	GCaptureDebugRuns = GDebugTag;
 #endif
@@ -751,7 +751,7 @@ static FAutoConsoleCommand FreezeFoliageCullingCmd(
 static void UnFreezeFoliageCulling(const TArray<FString>& Args)
 {
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-	UE_LOG(LogConsoleResponse, Display, TEXT("Unfreezing Foliage Culling."));
+	UE_LOGF(LogConsoleResponse, Display, "Unfreezing Foliage Culling.");
 	GDebugTag++;
 	GCaptureDebugRuns = 0;
 #endif
@@ -816,12 +816,7 @@ FHierarchicalStaticMeshSceneProxy::FHierarchicalStaticMeshSceneProxy(UHierarchic
 	// Store LODDistanceScale so it can be used in FInstancedStaticMeshVertexFactoryShaderParameters::GetElementShaderBindings when dither LOD transitions are enabled
 	float LODDistanceScale = InComponent->InstanceLODDistanceScale * CVarFoliageLODDistanceScale.GetValueOnGameThread();
 	UserData_AllInstances.LODDistanceScale = LODDistanceScale;
-	UserData_SelectedInstances.LODDistanceScale = LODDistanceScale;
-	UserData_DeselectedInstances.LODDistanceScale = LODDistanceScale;
-
-	UserData_AllInstances.AverageInstancesScale = 
-		UserData_SelectedInstances.AverageInstancesScale = 
-		UserData_DeselectedInstances.AverageInstancesScale = InComponent->GetAverageScale();
+	UserData_AllInstances.AverageInstancesScale = InComponent->GetAverageScale();
 }
 
 void FHierarchicalStaticMeshSceneProxy::SetupOcclusion(UHierarchicalInstancedStaticMeshComponent* InComponent)
@@ -856,13 +851,13 @@ void FHierarchicalStaticMeshSceneProxy::SetupOcclusion(UHierarchicalInstancedSta
 		NumNodes = 0;
 		if (ClusterTree.Num())
 		{
-			//UE_LOG(LogTemp, Display, TEXT("No SubOcclusion %d inst"), 1 + ClusterTree[0].LastInstance - ClusterTree[0].FirstInstance);
+			//UE_LOGF(LogTemp, Display, "No SubOcclusion %d inst", 1 + ClusterTree[0].LastInstance - ClusterTree[0].FirstInstance);
 		}
 	}
 	else
 	{
 		//int32 NumPerNode = (1 + ClusterTree[0].LastInstance - ClusterTree[0].FirstInstance) / NumNodes;
-		//UE_LOG(LogTemp, Display, TEXT("Occlusion level %d   %d inst / node"), NumNodes, NumPerNode);
+		//UE_LOGF(LogTemp, Display, "Occlusion level %d   %d inst / node", NumNodes, NumPerNode);
 		OcclusionBounds.Reserve(NumNodes);
 		FMatrix XForm = InComponent->GetRenderMatrix();
 
@@ -1212,12 +1207,11 @@ void FHierarchicalStaticMeshSceneProxy::Traverse(const FFoliageCullInstanceParam
 
 struct FFoliageElementParams
 {
-	const FInstancingUserData* PassUserData[2];
-	int32 NumSelectionGroups;
+	const FInstancingUserData* PassUserData;
 	const FSceneView* View;
 	int32 ViewIndex;
 	bool bSelectionRenderEnabled;
-	bool BatchRenderSelection[2];
+	bool bBatchRenderSelection;
 	bool bIsWireframe;
 	bool bUseHoveredMaterial;
 	bool bUseInstanceRuns;
@@ -1232,11 +1226,13 @@ void FHierarchicalStaticMeshSceneProxy::FillDynamicMeshElements(const FSceneView
 	SCOPE_CYCLE_COUNTER(STAT_FoliageBatchTime);
 	int64 TotalTriangles = 0;
 
-	int32 OnlyLOD = FMath::Min<int32>(CVarOnlyLOD.GetValueOnRenderThread(),InstancedRenderData.VertexFactories.Num() - 1);
-	int32 FirstLOD = FMath::Max((OnlyLOD < 0) ? 0 : OnlyLOD, static_cast<int32>(this->GetCurrentFirstLODIdx_Internal()));
-	int32 LastLODPlusOne = (OnlyLOD < 0) ? InstancedRenderData.VertexFactories.Num() : (OnlyLOD+1);
+	const int32 NumVertexFactories = GetNumRenderDataVertexFactories();
 
-	const bool bUseGPUScene = UseGPUScene(GetScene().GetShaderPlatform(), GetScene().GetFeatureLevel());
+	int32 OnlyLOD = FMath::Min<int32>(CVarOnlyLOD.GetValueOnRenderThread(), NumVertexFactories - 1);
+	int32 FirstLOD = FMath::Max((OnlyLOD < 0) ? 0 : OnlyLOD, static_cast<int32>(this->GetCurrentFirstLODIdx_Internal()));
+	int32 LastLODPlusOne = (OnlyLOD < 0) ? NumVertexFactories : (OnlyLOD+1);
+
+	const bool bUseGPUScene = UseGPUScene(GetScene().GetShaderPlatform());
 
 	for (int32 LODIndex = FirstLOD; LODIndex < LastLODPlusOne; LODIndex++)
 	{
@@ -1254,9 +1250,12 @@ void FHierarchicalStaticMeshSceneProxy::FillDynamicMeshElements(const FSceneView
 		const FStaticMeshLODResources& LODModel = RenderData->LODResources[LODIndex];
 		const int32 TotalNumSections = LODModel.Sections.Num();
 
-		for (int32 SelectionGroupIndex = 0; SelectionGroupIndex < ElementParams.NumSelectionGroups; SelectionGroupIndex++)
 		{
-			FInstancedStaticMeshVFLooseUniformShaderParametersRef LooseUniformBuffer = CreateLooseUniformBuffer(View, ElementParams.PassUserData[SelectionGroupIndex], InstancedLODRange, LODIndex, EUniformBufferUsage::UniformBuffer_SingleFrame);
+			FInstancedStaticMeshVFLooseUniformShaderParametersRef LooseUniformBuffer;
+			if (InstancedRenderData)
+			{
+				LooseUniformBuffer = CreateLooseUniformBuffer(View, InstancedLODRange, LODIndex, EUniformBufferUsage::UniformBuffer_SingleFrame);
+			}
 
 			for (int32 SectionIndex = 0; SectionIndex < TotalNumSections; SectionIndex++)
 			{
@@ -1273,20 +1272,30 @@ void FHierarchicalStaticMeshSceneProxy::FillDynamicMeshElements(const FSceneView
 					FMeshBatch& MeshBatch = Collector.AllocateMesh();
 					INC_DWORD_STAT(STAT_FoliageMeshBatches);
 
-					if (!FStaticMeshSceneProxy::GetMeshElement(LODIndex, 0, SectionIndex, GetDepthPriorityGroup(ElementParams.View), ElementParams.BatchRenderSelection[SelectionGroupIndex], true, MeshBatch))
+					if (!FStaticMeshSceneProxy::GetMeshElement(LODIndex, 0, SectionIndex, GetDepthPriorityGroup(ElementParams.View), ElementParams.bBatchRenderSelection, true, MeshBatch))
 					{
 						continue;
 					}
 
 					checkSlow(MeshBatch.GetNumPrimitives() > 0);
 					MeshBatch.bCanApplyViewModeOverrides = true;
-					MeshBatch.bUseSelectionOutline = ElementParams.BatchRenderSelection[SelectionGroupIndex];
-					MeshBatch.bUseWireframeSelectionColoring = ElementParams.BatchRenderSelection[SelectionGroupIndex];
+					MeshBatch.bUseSelectionOutline = ElementParams.bBatchRenderSelection;
+					MeshBatch.bUseWireframeSelectionColoring = ElementParams.bBatchRenderSelection;
 					MeshBatch.bUseAsOccluder = ShouldUseAsOccluder();
-					MeshBatch.VertexFactory = &InstancedRenderData.VertexFactories[LODIndex];
-
 					FMeshBatchElement& MeshBatchElement = MeshBatch.Elements[0];
-					MeshBatchElement.UserData = ElementParams.PassUserData[SelectionGroupIndex];
+					if (InstancedRenderData)
+					{
+						MeshBatch.VertexFactory = &InstancedRenderData->VertexFactories[LODIndex];
+					}
+					// For dither LOD to work we need to override the VF UB with per-view dynamic data
+					else if (bDitherLODEnabled)
+					{
+						const FLocalVertexFactory* VF = static_cast<const FLocalVertexFactory*>(MeshBatch.VertexFactory);
+						FLocalVertexFactoryInstanceDitherParameters InstanceDitherParameters = GetInstanceDitherParameters(View, InstancedLODRange, LODIndex);
+						MeshBatchElement.VertexFactoryUserData = CreateLocalVFUniformBuffer(VF, VF->GetLightMapCoordinateIndex(), nullptr, 0, 0, &InstanceDitherParameters, EUniformBufferUsage::UniformBuffer_SingleFrame);
+					}
+
+					MeshBatchElement.UserData = ElementParams.PassUserData;
 					MeshBatchElement.bUserDataIsColorVertexBuffer = false;
 					MeshBatchElement.MaxScreenSize = 1.0;
 					MeshBatchElement.MinScreenSize = 0.0;
@@ -1305,16 +1314,16 @@ void FHierarchicalStaticMeshSceneProxy::FillDynamicMeshElements(const FSceneView
 						{
 							if (ElementParams.FinalCullDistance > 9.9E8)
 							{
-								UE_LOG(LogStaticMesh, Display, TEXT("lod:%1d/%1d   sel:%1d   section:%1d/%1d   runs:%4d   inst:%8d   tris:%9lld   cast shadow:%1d   cull:-NONE!!-   shadow:%1d     %s %s"),
-									LODIndex, InstancedRenderData.VertexFactories.Num(), SelectionGroupIndex, SectionIndex, TotalNumSections, RunArray.Num() / 2,
+								UE_LOGF(LogStaticMesh, Display, "lod:%1d/%1d   section:%1d/%1d   runs:%4d   inst:%8d   tris:%9lld   cast shadow:%1d   cull:-NONE!!-   shadow:%1d     %ls %ls",
+									LODIndex, NumVertexFactories, SectionIndex, TotalNumSections, RunArray.Num() / 2,
 									TotalInstances, Tris, (int)MeshBatch.CastShadow, ElementParams.ShadowFrustum,
 									*StaticMesh->GetPathName(),
 									*MeshBatch.MaterialRenderProxy->GetIncompleteMaterialWithFallback(ElementParams.FeatureLevel).GetFriendlyName());
 							}
 							else
 							{
-								UE_LOG(LogStaticMesh, Display, TEXT("lod:%1d/%1d   sel:%1d   section:%1d/%1d   runs:%4d   inst:%8d   tris:%9lld   cast shadow:%1d   cull:%8.0f   shadow:%1d     %s %s"),
-									LODIndex, InstancedRenderData.VertexFactories.Num(), SelectionGroupIndex, SectionIndex, TotalNumSections, RunArray.Num() / 2,
+								UE_LOGF(LogStaticMesh, Display, "lod:%1d/%1d   section:%1d/%1d   runs:%4d   inst:%8d   tris:%9lld   cast shadow:%1d   cull:%8.0f   shadow:%1d     %ls %ls",
+									LODIndex, NumVertexFactories, SectionIndex, TotalNumSections, RunArray.Num() / 2,
 									TotalInstances, Tris, (int)MeshBatch.CastShadow, ElementParams.FinalCullDistance, ElementParams.ShadowFrustum,
 									*StaticMesh->GetPathName(),
 									*MeshBatch.MaterialRenderProxy->GetIncompleteMaterialWithFallback(ElementParams.FeatureLevel).GetFriendlyName());
@@ -1353,8 +1362,9 @@ void FHierarchicalStaticMeshSceneProxy::FillDynamicMeshElements(const FSceneView
 						}
 					}
 				}
-				else
+				else if (ensure(InstancedRenderData))
 				{
+					ensure(DoesPlatformUseInstancedStaticMeshVertexFactory(GetScene().GetShaderPlatform()));
 					int32 NumBatches = 1;
 					int32 CurrentRun = 0;
 					int32 CurrentInstance = 0;
@@ -1375,16 +1385,16 @@ void FHierarchicalStaticMeshSceneProxy::FillDynamicMeshElements(const FSceneView
 						FMeshBatch& MeshElement = Collector.AllocateMesh();
 						INC_DWORD_STAT(STAT_FoliageMeshBatches);
 
-						if (!FStaticMeshSceneProxy::GetMeshElement(LODIndex, 0, SectionIndex, GetDepthPriorityGroup(ElementParams.View), ElementParams.BatchRenderSelection[SelectionGroupIndex], true, MeshElement))
+						if (!FStaticMeshSceneProxy::GetMeshElement(LODIndex, 0, SectionIndex, GetDepthPriorityGroup(ElementParams.View), ElementParams.bBatchRenderSelection, true, MeshElement))
 						{
 							continue;
 						}
 						checkSlow(MeshElement.GetNumPrimitives() > 0);
 
-						MeshElement.VertexFactory = &InstancedRenderData.VertexFactories[LODIndex];
+						MeshElement.VertexFactory = &InstancedRenderData->VertexFactories[LODIndex];
 						FMeshBatchElement& BatchElement0 = MeshElement.Elements[0];
 
-						BatchElement0.UserData = ElementParams.PassUserData[SelectionGroupIndex];
+						BatchElement0.UserData = ElementParams.PassUserData;
 						BatchElement0.bUserDataIsColorVertexBuffer = false;
 						BatchElement0.MaxScreenSize = 1.0;
 						BatchElement0.MinScreenSize = 0.0;
@@ -1393,8 +1403,8 @@ void FHierarchicalStaticMeshSceneProxy::FillDynamicMeshElements(const FSceneView
 						BatchElement0.PrimitiveUniformBuffer = GetUniformBuffer();
 						BatchElement0.LooseParametersUniformBuffer = LooseUniformBuffer;
 						MeshElement.bCanApplyViewModeOverrides = true;
-						MeshElement.bUseSelectionOutline = ElementParams.BatchRenderSelection[SelectionGroupIndex];
-						MeshElement.bUseWireframeSelectionColoring = ElementParams.BatchRenderSelection[SelectionGroupIndex];
+						MeshElement.bUseSelectionOutline = ElementParams.bBatchRenderSelection;
+						MeshElement.bUseWireframeSelectionColoring = ElementParams.bBatchRenderSelection;
 						MeshElement.bUseAsOccluder = ShouldUseAsOccluder();
 
 						if (!bDidStats)
@@ -1407,16 +1417,16 @@ void FHierarchicalStaticMeshSceneProxy::FillDynamicMeshElements(const FSceneView
 							{
 								if (ElementParams.FinalCullDistance > 9.9E8)
 								{
-									UE_LOG(LogStaticMesh, Display, TEXT("lod:%1d/%1d   sel:%1d   section:%1d/%1d   runs:%4d   inst:%8d   tris:%9lld   cast shadow:%1d   cull:-NONE!!-   shadow:%1d     %s %s"),
-										LODIndex, InstancedRenderData.VertexFactories.Num(), SelectionGroupIndex, SectionIndex, TotalNumSections, RunArray.Num() / 2,
+									UE_LOGF(LogStaticMesh, Display, "lod:%1d/%1d   section:%1d/%1d   runs:%4d   inst:%8d   tris:%9lld   cast shadow:%1d   cull:-NONE!!-   shadow:%1d     %ls %ls",
+										LODIndex, InstancedRenderData->VertexFactories.Num(), SectionIndex, TotalNumSections, RunArray.Num() / 2,
 										RemainingInstances, Tris, (int)MeshElement.CastShadow, ElementParams.ShadowFrustum,
 										*StaticMesh->GetPathName(),
 										*MeshElement.MaterialRenderProxy->GetIncompleteMaterialWithFallback(ElementParams.FeatureLevel).GetFriendlyName());
 								}
 								else
 								{
-									UE_LOG(LogStaticMesh, Display, TEXT("lod:%1d/%1d   sel:%1d   section:%1d/%1d   runs:%4d   inst:%8d   tris:%9lld   cast shadow:%1d   cull:%8.0f   shadow:%1d     %s %s"),
-										LODIndex, InstancedRenderData.VertexFactories.Num(), SelectionGroupIndex, SectionIndex, TotalNumSections, RunArray.Num() / 2,
+									UE_LOGF(LogStaticMesh, Display, "lod:%1d/%1d   section:%1d/%1d   runs:%4d   inst:%8d   tris:%9lld   cast shadow:%1d   cull:%8.0f   shadow:%1d     %ls %ls",
+										LODIndex, InstancedRenderData->VertexFactories.Num(), SectionIndex, TotalNumSections, RunArray.Num() / 2,
 										RemainingInstances, Tris, (int)MeshElement.CastShadow, ElementParams.FinalCullDistance, ElementParams.ShadowFrustum,
 										*StaticMesh->GetPathName(),
 										*MeshElement.MaterialRenderProxy->GetIncompleteMaterialWithFallback(ElementParams.FeatureLevel).GetFriendlyName());
@@ -1528,15 +1538,12 @@ void FHierarchicalStaticMeshSceneProxy::GetDynamicMeshElements(const TArray<cons
 
 			FFoliageElementParams ElementParams;
 			ElementParams.bSelectionRenderEnabled = GIsEditor && ViewFamily.EngineShowFlags.Selection;
-			ElementParams.NumSelectionGroups = (ElementParams.bSelectionRenderEnabled && bHasSelectedInstances) ? 2 : 1;
-			ElementParams.PassUserData[0] = bHasSelectedInstances && ElementParams.bSelectionRenderEnabled ? &UserData_SelectedInstances : &UserData_AllInstances;
-			ElementParams.PassUserData[1] = &UserData_DeselectedInstances;
-			ElementParams.BatchRenderSelection[0] = ElementParams.bSelectionRenderEnabled && IsSelected();
-			ElementParams.BatchRenderSelection[1] = false;
+			ElementParams.PassUserData = &UserData_AllInstances;
+			ElementParams.bBatchRenderSelection = ElementParams.bSelectionRenderEnabled && IsSelected();
 			ElementParams.bIsWireframe = ViewFamily.EngineShowFlags.Wireframe;
 			ElementParams.bUseHoveredMaterial = IsHovered();
 			ElementParams.bUseInstanceRuns = (CVarFoliageUseInstanceRuns.GetValueOnRenderThread() > 0);
-			ElementParams.FeatureLevel = InstancedRenderData.FeatureLevel;
+			ElementParams.FeatureLevel = GetScene().GetFeatureLevel();
 			ElementParams.ViewIndex = ViewIndex;
 			ElementParams.View = View;
 
@@ -1596,7 +1603,7 @@ void FHierarchicalStaticMeshSceneProxy::GetDynamicMeshElements(const TArray<cons
 					}
 					else
 					{
-						FMatrix LocalViewProjForCulling = GetLocalToWorld() * View->ViewMatrices.GetViewProjectionMatrix();
+						FMatrix LocalViewProjForCulling = GetLocalToWorld() * View->ViewMatrices.GetWorldToClip();
 
 						GetViewFrustumBounds(InstanceParams.ViewFrustumLocal, LocalViewProjForCulling, bViewFrustumUsesNearPlane, bViewFrustumUsesFarPlane);
 
@@ -1659,7 +1666,7 @@ void FHierarchicalStaticMeshSceneProxy::GetDynamicMeshElements(const TArray<cons
 				float FinalCull = MAX_flt;
 				if (MinSize > 0.0)
 				{
-					FinalCull = ComputeBoundsDrawDistance(MinSize, SphereRadius, View->ViewMatrices.GetProjectionMatrix()) * LODScale;
+					FinalCull = ComputeBoundsDrawDistance(MinSize, SphereRadius, View->ViewMatrices.GetViewToClip()) * LODScale;
 				}
 				if (View->SceneViewInitOptions.OverrideFarClippingPlaneDistance > 0.0f)
 				{
@@ -1685,7 +1692,7 @@ void FHierarchicalStaticMeshSceneProxy::GetDynamicMeshElements(const TArray<cons
 
 				for (int32 LODIndex = 1; LODIndex < InstanceParams.LODs; LODIndex++)
 				{
-					float Distance = ComputeBoundsDrawDistance(RenderData->ScreenSize[LODIndex].GetValue(), SphereRadius, View->ViewMatrices.GetProjectionMatrix()) * LODScale;
+					float Distance = ComputeBoundsDrawDistance(RenderData->ScreenSize[LODIndex].GetValue(), SphereRadius, View->ViewMatrices.GetViewToClip()) * LODScale;
 					InstanceParams.LODPlanesMin[LODIndex - 1] = FMath::Min(FinalCull - LODRandom, Distance - LODRandom);
 					InstanceParams.LODPlanesMax[LODIndex - 1] = FMath::Min(FinalCull, Distance);
 				}
@@ -1870,7 +1877,7 @@ void FHierarchicalStaticMeshSceneProxy::GetDynamicMeshElements(const TArray<cons
 						float FinalCull = MAX_flt;
 						if (MinSize > 0.0)
 						{
-							FinalCull = ComputeBoundsDrawDistance(MinSize, SphereRadius, View->ViewMatrices.GetProjectionMatrix()) * LODScale;
+							FinalCull = ComputeBoundsDrawDistance(MinSize, SphereRadius, View->ViewMatrices.GetViewToClip()) * LODScale;
 						}
 						if (View->SceneViewInitOptions.OverrideFarClippingPlaneDistance > 0.0f)
 						{
@@ -1896,7 +1903,7 @@ void FHierarchicalStaticMeshSceneProxy::GetDynamicMeshElements(const TArray<cons
 
 						for (int32 LODIndex = 1; LODIndex < NumLODs; LODIndex++)
 						{
-							float Distance = ComputeBoundsDrawDistance(RenderData->ScreenSize[LODIndex].GetValue(), SphereRadius, View->ViewMatrices.GetProjectionMatrix()) * LODScale;
+							float Distance = ComputeBoundsDrawDistance(RenderData->ScreenSize[LODIndex].GetValue(), SphereRadius, View->ViewMatrices.GetViewToClip()) * LODScale;
 							LODPlanesMin[LODIndex - 1] = FMath::Min(FinalCull - LODRandom, Distance - LODRandom);
 							LODPlanesMax[LODIndex - 1] = FMath::Min(FinalCull, Distance);
 						}
@@ -2073,8 +2080,6 @@ UHierarchicalInstancedStaticMeshComponent::UHierarchicalInstancedStaticMeshCompo
 	bUseAsOccluder = false;
 }
 
-//We deprecated a TArray and that's being referenced by the dtor as TArray has a non-trivial dtor which will trigger the deprecation warning.
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 UHierarchicalInstancedStaticMeshComponent::~UHierarchicalInstancedStaticMeshComponent()
 {
 	if (ProxySize)
@@ -2083,7 +2088,6 @@ UHierarchicalInstancedStaticMeshComponent::~UHierarchicalInstancedStaticMeshComp
 	}
 	ProxySize = 0;
 }
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 #if WITH_EDITOR
 
@@ -2449,8 +2453,8 @@ bool UHierarchicalInstancedStaticMeshComponent::BatchUpdateInstancesData(int32 S
 void UHierarchicalInstancedStaticMeshComponent::ApplyComponentInstanceData(FInstancedStaticMeshComponentInstanceData* InstancedMeshData)
 {
 	UInstancedStaticMeshComponent::ApplyComponentInstanceData(InstancedMeshData);
-
-	BuildTreeIfOutdated(/*Async*/false, /*ForceUpdate*/false);
+	// Force rebuild, since anything may have changed in the ApplyComponentInstanceData.
+	BuildTreeIfOutdated(/*Async*/false, /*ForceUpdate*/true);
 }
 
 void UHierarchicalInstancedStaticMeshComponent::PreAllocateInstancesMemory(int32 AddedInstanceCount)
@@ -2605,14 +2609,14 @@ void UHierarchicalInstancedStaticMeshComponent::PostBuildStats()
 {
 #if 0
 	const TArray<FClusterNode>& ClusterTree = *ClusterTreePtr;
-	FString MeshName = GetStaticMesh() ? GetStaticMesh()->GetPathName() : FString(TEXT("null"));
+	FString MeshName = GetStaticMesh() ? GetStaticMesh()->GetPathName() : FString("null");
 	check(PerInstanceRenderData.IsValid());
 
 	// Non-nanite HISMs that were built with AcceptPrebuiltTree won't have PerInstanceSMData, so get the instance count from the buffer
 	int32 NumInst = PerInstanceSMData.Num() == 0 ? PerInstanceRenderData->InstanceBuffer.GetNumInstances() : PerInstanceSMData.Num();
 	bool bIsGrass = GetViewRelevanceType() == EHISMViewRelevanceType::Grass;
 
-	UE_LOG(LogStaticMesh, Display, TEXT("Built a foliage hierarchy with %d instances, %d nodes, %f instances / leaf (desired %d) and %d verts in LOD0. Grass? %d    %s"), NumInst, ClusterTree.Num(), ActualInstancesPerLeaf(), DesiredInstancesPerLeaf(), GetVertsForLOD(0), bIsGrass), *MeshName);
+	UE_LOGF(LogStaticMesh, Display, "Built a foliage hierarchy with %d instances, %d nodes, %f instances / leaf (desired %d) and %d verts in LOD0. Grass? %d    %ls", NumInst, ClusterTree.Num(), ActualInstancesPerLeaf(), DesiredInstancesPerLeaf(), GetVertsForLOD(0), bIsGrass), *MeshName);
 #endif
 }
 
@@ -2698,7 +2702,7 @@ void UHierarchicalInstancedStaticMeshComponent::ApplyBuildTreeAsync(ENamedThread
 	{
 		bConcurrentChanges = false;
 
-		UE_LOG(LogStaticMesh, Verbose, TEXT("Discarded foliage hierarchy of %d elements build due to concurrent removal (%.1fs)"), Builder->Result->InstanceReorderTable.Num(), (float)(FPlatformTime::Seconds() - StartTime));
+		UE_LOGF(LogStaticMesh, Verbose, "Discarded foliage hierarchy of %d elements build due to concurrent removal (%.1fs)", Builder->Result->InstanceReorderTable.Num(), (float)(FPlatformTime::Seconds() - StartTime));
 
 		// There were changes while we were building, it's too slow to fix up the result now, so build async again.
 		BuildTreeAsync();
@@ -2785,7 +2789,7 @@ bool UHierarchicalInstancedStaticMeshComponent::BuildTreeIfOutdated(bool Async, 
 
 	if (ForceUpdate 
 		|| bIsOutOfDate
-		|| PrimitiveInstanceDataManager.HasAnyChanges()
+		|| PrimitiveInstanceDataManager.HasAnyInstanceChanges()
 		|| InstanceReorderTable.Num() != PerInstanceSMData.Num()
 		|| NumBuiltInstances != PerInstanceSMData.Num() 
 		|| (GetStaticMesh() != nullptr && CacheMeshExtendedBounds != GetStaticMesh()->GetBounds())
@@ -2854,7 +2858,7 @@ void UHierarchicalInstancedStaticMeshComponent::GetInstanceTransforms(TArray<FMa
 		InstanceTransforms[Index] = PerInstanceSMData[Index].Transform.ConcatTranslation(Offset);
 	}
 
-	UE_LOG(LogStaticMesh, Verbose, TEXT("Copied %d transforms in %.3fs."), Num, float(FPlatformTime::Seconds() - StartTime));
+	UE_LOGF(LogStaticMesh, Verbose, "Copied %d transforms in %.3fs.", Num, float(FPlatformTime::Seconds() - StartTime));
 }
 
 void UHierarchicalInstancedStaticMeshComponent::BuildTreeAsync()
@@ -2972,7 +2976,7 @@ void UHierarchicalInstancedStaticMeshComponent::SetPerInstanceLightMapAndEditorD
 			{
 				// Record if the instance is selected
 				FColor HitProxyColor(ForceInit);
-				bool bSelected = SelectedInstances.IsValidIndex(Index) && SelectedInstances[Index];
+				bool bSelected = !SelectedInstances.IsValidIndex(Index) || SelectedInstances[Index];
 
 				if (HitProxies.IsValidIndex(Index))
 				{
@@ -3018,7 +3022,7 @@ FPrimitiveSceneProxy* UHierarchicalInstancedStaticMeshComponent::CreateSceneProx
 
 	if (CheckPSOPrecachingAndBoostPriority() && GetPSOPrecacheProxyCreationStrategy() == EPSOPrecacheProxyCreationStrategy::DelayUntilPSOPrecached)
 	{
-		UE_LOG(LogStaticMesh, Verbose, TEXT("Skipping CreateSceneProxy for UHierarchicalInstancedStaticMeshComponent %s (UHierarchicalInstancedStaticMeshComponent PSOs are still compiling)"), *GetFullName());
+		UE_LOGF(LogStaticMesh, Verbose, "Skipping CreateSceneProxy for UHierarchicalInstancedStaticMeshComponent %ls (UHierarchicalInstancedStaticMeshComponent PSOs are still compiling)", *GetFullName());
 		return nullptr;
 	}
 
@@ -3269,19 +3273,6 @@ FVector UHierarchicalInstancedStaticMeshComponent::GetAverageScale() const
 }
 
 
-void UHierarchicalInstancedStaticMeshComponent::GetNavigationPerInstanceTransforms(const FBox& AreaBox, TArray<FTransform>& InstanceData) const
-{
-	Super::GetNavigationPerInstanceTransforms(AreaBox, InstanceData);
-}
-
-void UHierarchicalInstancedStaticMeshComponent::PartialNavigationUpdate(const int32 InstanceIdx)
-{
-	Super::PartialNavigationUpdate(InstanceIdx);
-}
-
-void UHierarchicalInstancedStaticMeshComponent::FlushAccumulatedNavigationUpdates()
-{}
-
 // recursive helper to gather all instances with locations inside the specified area. Supply a Filter to exclude leaf nodes based on the instance transform.
 static void GatherInstancesOverlappingArea(const UHierarchicalInstancedStaticMeshComponent& Component, const FBox& AreaBox, int32 Child, TFunctionRef<bool(const FMatrix&)> Filter, TArray<int32>& OutInstanceIndices)
 {
@@ -3400,7 +3391,7 @@ TArray<int32> UHierarchicalInstancedStaticMeshComponent::GetInstancesOverlapping
 static void RebuildFoliageTrees(const TArray<FString>& Args)
 {
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-	UE_LOG(LogConsoleResponse, Display, TEXT("Rebuild Foliage Trees"));
+	UE_LOGF(LogConsoleResponse, Display, "Rebuild Foliage Trees");
 #endif
 	for (TObjectIterator<UHierarchicalInstancedStaticMeshComponent> It; It; ++It)
 	{

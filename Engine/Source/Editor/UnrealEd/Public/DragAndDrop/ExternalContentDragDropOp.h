@@ -12,7 +12,7 @@ public:
 	DRAG_DROP_OPERATOR_TYPE(FExternalContentDragDropOp, FAssetDragDropOp)
 
 	FExternalContentDragDropOp() : Guid(FGuid::NewGuid()) {}
-	virtual ~FExternalContentDragDropOp() {}
+	virtual ~FExternalContentDragDropOp() = default;
 
 	const FGuid& GetGuid() const { return Guid; }
 

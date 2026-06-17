@@ -79,7 +79,7 @@ void SCommentBubble::Construct( const FArguments& InArgs )
 	ToggleButtonCheck		= InArgs._ToggleButtonCheck.IsBound() ?	InArgs._ToggleButtonCheck : 
 																	TAttribute<ECheckBoxState>( this, &SCommentBubble::GetToggleButtonCheck );
 	// Ensue this value is set to something sensible
-	CalculatedForegroundColor = FStyleColors::Foreground;
+	SetForegroundColor(FStyleColors::Foreground);
 	BubbleLuminance = 0.0f;
 
 	// Cache the comment
@@ -115,7 +115,7 @@ void SCommentBubble::Tick( const FGeometry& AllottedGeometry, const double InCur
 	{
 		const FLinearColor BubbleColor = GetBubbleColor().GetSpecifiedColor() * SCommentBubbleDefs::LuminanceCoEff;
 		BubbleLuminance = BubbleColor.R + BubbleColor.G + BubbleColor.B;
-		CalculatedForegroundColor = BubbleLuminance < 0.5f ? FStyleColors::Foreground : FStyleColors::Background;
+		SetForegroundColor(BubbleLuminance < 0.5f ? FStyleColors::Foreground : FStyleColors::Background);
 	}
 
 	TickVisibility(InCurrentTime, InDeltaTime);

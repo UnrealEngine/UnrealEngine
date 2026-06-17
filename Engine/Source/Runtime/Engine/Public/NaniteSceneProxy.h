@@ -52,6 +52,7 @@ struct FMaterialAuditEntry
 	uint8 bHasUnsupportedBlendMode		: 1;
 	uint8 bHasUnsupportedShadingModel	: 1;
 	uint8 bHasPixelDepthOffset			: 1;
+	uint8 bHasTranslucency				: 1;
 	uint8 bHasTessellationEnabled		: 1;
 	uint8 bHasVertexInterpolator		: 1;
 	uint8 bHasVertexUVs					: 1;
@@ -134,6 +135,16 @@ struct FMaterialAudit
 		}
 		return FVector4f(1.0f);
 	}
+
+	inline bool HasTranslucency(int32 MaterialIndex) const
+	{
+		if (Entries.IsValidIndex(MaterialIndex))
+		{
+			return Entries[MaterialIndex].bHasTranslucency;
+		}
+
+		return false;
+	}
 };
 
 ENGINE_API void AuditMaterials(const USkinnedMeshComponent* Component, FMaterialAudit& Audit, bool bSetMaterialUsage = true);
@@ -167,6 +178,7 @@ struct FResourceMeshInfo
 	uint32 NumNodes = 0;
 	uint32 NumVertices = 0;
 	uint32 NumTriangles = 0;
+	uint32 NumCurves = 0;
 	uint32 NumMaterials = 0;
 	uint32 NumSegments = 0;
 
@@ -181,15 +193,13 @@ struct FResourcePrimitiveInfo
 {
 	uint32 ResourceID = INDEX_NONE;
 	uint32 HierarchyOffset = INDEX_NONE;
-	uint32 ImposterIndex = INDEX_NONE;
 	uint32 AssemblyTransformOffset = INDEX_NONE;
 	uint32 AssemblyTransformCount = 0;
 
 	FResourcePrimitiveInfo() = default;
-	explicit FResourcePrimitiveInfo(const FResources& Resources);
+	ENGINE_API explicit FResourcePrimitiveInfo(const FResources& Resources);
 };
 
-// Note: Keep NANITE_FILTER_FLAGS_NUM_BITS in sync
 enum class EFilterFlags : uint8
 {
 	None					= 0u,
@@ -237,7 +247,9 @@ public:
 		uint8 bHasPerInstanceRandomID		: 1 = false;
 		uint8 bHasPerInstanceCustomData		: 1 = false;
 		uint8 bHasVoxels					: 1	= false;
+		uint8 bHasCurves					: 1	= false;
 		uint8 bHidden						: 1 = false;
+		uint8 bTranslucent					: 1 = false;
 		uint8 bCastShadow					: 1 = false;
 		uint8 bAlwaysEvaluateWPO			: 1 = false;
 	#if WITH_EDITORONLY_DATA
@@ -277,6 +289,7 @@ public:
 		bHasPixelProgrammableRaster = false;
 		bHasDynamicDisplacement = false;
 		bHasVoxels = false;
+		bHasCurves = false;
 		bReverseCulling = false;
 		bHasPerClusterDisplacementFallbackRaster = false;
 		bImplementsStreamableAssetGathering = true;
@@ -294,6 +307,7 @@ public:
 		bHasPixelProgrammableRaster = false;
 		bHasDynamicDisplacement = false;
 		bHasVoxels = false;
+		bHasCurves = false;
 		bReverseCulling = false;
 		bHasPerClusterDisplacementFallbackRaster = false;
 		bImplementsStreamableAssetGathering = true;
@@ -355,6 +369,11 @@ public:
 		return bHasVoxels;
 	}
 
+	inline bool HasCurves() const
+	{
+		return bHasCurves;
+	}
+
 	inline const TArray<FMaterialSection>& GetMaterialSections() const
 	{
 		return MaterialSections;
@@ -391,15 +410,6 @@ public:
 
 	virtual FResourceMeshInfo GetResourceMeshInfo() const = 0;
 	virtual FResourcePrimitiveInfo GetResourcePrimitiveInfo() const = 0;
-
-	UE_DEPRECATED(5.6, "This interface will be removed in a future release. Use Nanite::FSceneProxyBase::GetResourcePrimitiveInfo instead.")
-	virtual void GetNaniteResourceInfo(uint32& OutResourceID, uint32& OutHierarchyOffset, uint32& OutImposterIndex) const override
-	{
-		FResourcePrimitiveInfo PrimitiveInfo = GetResourcePrimitiveInfo();
-		OutResourceID = PrimitiveInfo.ResourceID;
-		OutHierarchyOffset = PrimitiveInfo.HierarchyOffset;
-		OutImposterIndex = PrimitiveInfo.ImposterIndex;
-	}
 
 	inline void SetRayTracingId(uint32 InRayTracingId) { RayTracingId = InRayTracingId; }
 	inline uint32 GetRayTracingId() const { return RayTracingId; }
@@ -465,6 +475,7 @@ protected:
 	uint8 bHasPixelProgrammableRaster : 1;
 	uint8 bHasDynamicDisplacement : 1;
 	uint8 bHasVoxels : 1;
+	uint8 bHasCurves : 1;
 	uint8 bReverseCulling : 1;
 	uint8 bHasPerClusterDisplacementFallbackRaster : 1;
 #if WITH_EDITOR
@@ -523,8 +534,8 @@ public:
 	virtual bool IsRayTracingRelevant() const override { return true; }
 	virtual bool IsRayTracingStaticRelevant() const override { return !bDynamicRayTracingGeometry; }
 	ENGINE_API virtual void GetDynamicRayTracingInstances(FRayTracingInstanceCollector& Collector) override;
-	ENGINE_API virtual ERayTracingPrimitiveFlags GetCachedRayTracingInstance(FRayTracingInstance& RayTracingInstance) override;
-	virtual Nanite::CoarseMeshStreamingHandle GetCoarseMeshStreamingHandle() const override { return CoarseMeshStreamingHandle; }
+	ENGINE_API virtual ERayTracingPrimitiveFlags GetRayTracingPrimitiveFlags() override;
+	ENGINE_API virtual void GetStaticRayTracingInstances(FStaticRayTracingInstances& OutRayTracingInstances) override;
 	ENGINE_API virtual RayTracing::FGeometryGroupHandle GetRayTracingGeometryGroupHandle() const override;
 #endif
 
@@ -601,7 +612,9 @@ protected:
 	const FStaticMeshRenderData* RenderData;
 	const FDistanceFieldVolumeData* DistanceFieldData;
 	const FCardRepresentationData* CardRepresentationData;
-
+	
+	/** Whether CardRepresentationData is generated at runtime */
+	uint32 bHasRuntimeCardRepresentationData : 1;
 	uint32 bHasMaterialErrors : 1;
 	
 	uint32 MeshPaintTextureCoordinateIndex : 2;
@@ -624,7 +637,8 @@ protected:
 	ENGINE_API void CreateDynamicRayTracingGeometries(FRHICommandListBase& RHICmdList);
 	ENGINE_API void ReleaseDynamicRayTracingGeometries();
 
-	TArray<FRayTracingGeometry, TInlineAllocator<MAX_MESH_LOD_COUNT>> DynamicRayTracingGeometries;
+	TArray<FRayTracingGeometry> DynamicRayTracingGeometries;
+	UE_DEPRECATED(5.8, "Coarse Mesh Streaming is deprecated.")
 	Nanite::CoarseMeshStreamingHandle CoarseMeshStreamingHandle = INDEX_NONE;
 	TArray<FMeshBatch> CachedRayTracingMaterials;
 	int16 CachedRayTracingMaterialsLODIndex = INDEX_NONE;
@@ -633,7 +647,7 @@ protected:
 	bool bHasRayTracingRepresentation : 1 = false;
 	bool bDynamicRayTracingGeometry : 1 = false;
 
-	RayTracing::FGeometryGroupHandle RayTracingGeometryGroupHandle = INDEX_NONE;
+	RayTracing::FGeometryGroupHandle RayTracingGeometryGroupHandle;
 #endif
 
 	TSharedPtr<FInstanceDataSceneProxy, ESPMode::ThreadSafe> InstanceDataSceneProxy; 
@@ -786,6 +800,9 @@ public:
 	ENGINE_API virtual FResourceMeshInfo GetResourceMeshInfo() const override;
 	ENGINE_API virtual FResourcePrimitiveInfo GetResourcePrimitiveInfo() const override;
 
+	ENGINE_API virtual bool GetInstanceWorldPositionOffsetDisableDistance(float& OutWPODisableDistance) const override;
+	ENGINE_API virtual void SetWorldPositionOffsetDisableDistance_GameThread(int32 NewValue) override;
+
 	FSkinningSceneExtensionProxy* GetSkinningSceneExtensionProxy() const override final
 	{
 		if (IsVisibleInNanite())
@@ -818,7 +835,8 @@ public:
 	virtual bool IsRayTracingRelevant() const override { return true; }
 	virtual bool IsRayTracingStaticRelevant() const override { return !bDynamicRayTracingGeometry; }
 	ENGINE_API virtual void GetDynamicRayTracingInstances(FRayTracingInstanceCollector& Collector) override;
-	ENGINE_API virtual ERayTracingPrimitiveFlags GetCachedRayTracingInstance(FRayTracingInstance& RayTracingInstance) override;
+	ENGINE_API virtual ERayTracingPrimitiveFlags GetRayTracingPrimitiveFlags() override;
+	ENGINE_API virtual void GetStaticRayTracingInstances(FStaticRayTracingInstances& OutRayTracingInstances) override;
 	ENGINE_API virtual RayTracing::FGeometryGroupHandle GetRayTracingGeometryGroupHandle() const override;
 	ENGINE_API virtual TArray<FRayTracingGeometry*> GetStaticRayTracingGeometries() const override;
 #endif
@@ -840,13 +858,15 @@ protected:
 	FCardRepresentationData* CardRepresentationData = nullptr;
 
 #if RHI_RAYTRACING
-	RayTracing::FGeometryGroupHandle RayTracingGeometryGroupHandle = INDEX_NONE;
+	RayTracing::FGeometryGroupHandle RayTracingGeometryGroupHandle;
 	TArray<FMeshBatch> CachedRayTracingMaterials;
 	int16 CachedRayTracingMaterialsLODIndex = INDEX_NONE;
 #endif
 
 	uint32 NaniteResourceID = INDEX_NONE;
 	uint32 NaniteHierarchyOffset = INDEX_NONE;
+
+	uint32 InstanceWPODisableDistance = 0;
 
 	uint16 NumLODs = 1;
 
@@ -861,8 +881,8 @@ protected:
 
 struct FSkinnedSceneProxyDelegates
 {
-	ENGINE_API static inline TMulticastDelegate<void(const FSkinnedSceneProxy*)> OnCreateRenderThreadResources{};
-	ENGINE_API static inline TMulticastDelegate<void(const FSkinnedSceneProxy*)> OnDestroyRenderThreadResources{};
+	ENGINE_API static TMulticastDelegate<void(const FSkinnedSceneProxy*)> OnCreateRenderThreadResources;
+	ENGINE_API static TMulticastDelegate<void(const FSkinnedSceneProxy*)> OnDestroyRenderThreadResources;
 };
 
 } // namespace Nanite

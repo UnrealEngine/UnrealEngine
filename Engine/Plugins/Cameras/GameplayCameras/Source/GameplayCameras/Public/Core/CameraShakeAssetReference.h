@@ -61,6 +61,11 @@ public:
 		}
 	}
 
+public:
+
+	/** Ensure the variable and data tables have the allocations for our referenced camera shake. */
+	void EnsureAllocationInfo(UE::Cameras::FCameraNodeEvaluationResult& OutResult) const;
+
 	/** Applies the parameter override values to the given variable table. */
 	void ApplyParameterOverrides(UE::Cameras::FCameraVariableTable& OutVariableTable, bool bDrivenOnly) const;
 
@@ -70,9 +75,12 @@ public:
 	/** Applies the parameter override values to the given evaluation result. */
 	void ApplyParameterOverrides(UE::Cameras::FCameraNodeEvaluationResult& OutResult, bool bDrivenOnly) const;
 
+	/** Applies the parameter override values, or the default value if not overriden, to the given evaluation result. */
+	void ApplyParameterOverridesAndDefaults(UE::Cameras::FCameraNodeEvaluationResult& OutResult) const;
+
 private:
 
-	void ApplyParameterOverridesImpl(UE::Cameras::FCameraVariableTable* OutVariableTable, UE::Cameras::FCameraContextDataTable* OutContextDataTable, bool bDrivenOnly) const;
+	void ApplyParameterOverridesImpl(UE::Cameras::FCameraVariableTable* OutVariableTable, UE::Cameras::FCameraContextDataTable* OutContextDataTable, bool bDrivenOnly, bool bApplyUnwrittenDefaults) const;
 
 public:
 

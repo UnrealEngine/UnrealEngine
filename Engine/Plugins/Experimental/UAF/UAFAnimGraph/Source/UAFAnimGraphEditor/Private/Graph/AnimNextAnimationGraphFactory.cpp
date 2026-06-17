@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Graph/AnimNextAnimationGraphFactory.h"
+
+#include "UAFCompilationScope.h"
 #include "Graph/AnimNextAnimationGraph.h"
 #include "Graph/AnimNextAnimationGraph_EditorData.h"
 #include "UncookedOnlyUtils.h"
@@ -9,19 +11,19 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNextAnimationGraphFactory)
 
-UAnimNextAnimationGraphFactory::UAnimNextAnimationGraphFactory()
+UUAFAnimGraphFactory::UUAFAnimGraphFactory()
 {
 	bCreateNew = true;
 	bEditAfterNew = true;
-	SupportedClass = UAnimNextAnimationGraph::StaticClass();
+	SupportedClass = UUAFAnimGraph::StaticClass();
 }
 
-bool UAnimNextAnimationGraphFactory::ConfigureProperties()
+bool UUAFAnimGraphFactory::ConfigureProperties()
 {
 	return true;
 }
 
-UObject* UAnimNextAnimationGraphFactory::FactoryCreateNew(UClass* Class, UObject* InParent, FName Name, EObjectFlags Flags, UObject* Context, FFeedbackContext* Warn, FName CallingContext)
+UObject* UUAFAnimGraphFactory::FactoryCreateNew(UClass* Class, UObject* InParent, FName Name, EObjectFlags Flags, UObject* Context, FFeedbackContext* Warn, FName CallingContext)
 {
 	EObjectFlags FlagsToUse = Flags | RF_Public | RF_Standalone | RF_Transactional | RF_LoadCompleted;
 	if(InParent == GetTransientPackage())
@@ -29,12 +31,11 @@ UObject* UAnimNextAnimationGraphFactory::FactoryCreateNew(UClass* Class, UObject
 		FlagsToUse &= ~RF_Standalone;
 	}
 
-	UAnimNextAnimationGraph* NewAnimationGraph = NewObject<UAnimNextAnimationGraph>(InParent, Class, Name, FlagsToUse);
+	UUAFAnimGraph* NewAnimationGraph = NewObject<UUAFAnimGraph>(InParent, Class, Name, FlagsToUse);
 
 	// Create internal editor data
-	UAnimNextAnimationGraph_EditorData* EditorData = NewObject<UAnimNextAnimationGraph_EditorData>(NewAnimationGraph, TEXT("EditorData"), RF_Transactional);
+	UUAFAnimGraph_EditorData* EditorData = NewObject<UUAFAnimGraph_EditorData>(NewAnimationGraph, TEXT("EditorData"), RF_Transactional);
 	NewAnimationGraph->EditorData = EditorData;
-	EditorData->bUsesExternalPackages = false;
 	EditorData->Initialize(/*bRecompileVM*/false);
 
 	// Add a single internal graph entry
@@ -44,7 +45,8 @@ UObject* UAnimNextAnimationGraphFactory::FactoryCreateNew(UClass* Class, UObject
 	NewGraph->SetHiddenInOutliner(true);
 
 	// Compile the initial skeleton
-	EditorData->RecompileVM();
+	UE::UAF::UncookedOnly::Compilation::RequestAssetCompilation(NewAnimationGraph);
+
 	check(!EditorData->bErrorsDuringCompilation);
 
 	return NewAnimationGraph;

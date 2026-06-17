@@ -214,7 +214,7 @@ class UBTNode : public UObject, public IGameplayTaskOwnerInterface
 	}
 
 	/** node name */
-	UPROPERTY(Category=Description, EditAnywhere)
+	UPROPERTY(Category=Description, EditAnywhere, BlueprintReadOnly)
 	FString NodeName;
 	
 private:

@@ -13,24 +13,18 @@
 #include "Engine/Texture.h"
 #include "Materials/MaterialInstanceDynamic.h"
 
-namespace PCGBaseTextureVisualizationConstants
-{
-	static const FSoftObjectPath PlaneMeshPath(TEXT("/Engine/BasicShapes/Plane.Plane"));
-	static const FSoftObjectPath DebugMaterialPath(TEXT("Material'/PCG/DebugObjects/PCG_DebugMaterialTexture.PCG_DebugMaterialTexture'"));
-}
-
 TArray<TSharedPtr<FStreamableHandle>> FPCGBaseTextureDataVisualization::LoadRequiredResources(const UPCGData* Data) const
 {
 	TArray<TSharedPtr<FStreamableHandle>> LoadHandles;
-	LoadHandles.Add(UAssetManager::GetStreamableManager().RequestAsyncLoad(PCGBaseTextureVisualizationConstants::PlaneMeshPath, nullptr));
-	LoadHandles.Add(UAssetManager::GetStreamableManager().RequestAsyncLoad(PCGBaseTextureVisualizationConstants::DebugMaterialPath, nullptr));
+	LoadHandles.Add(UAssetManager::GetStreamableManager().RequestAsyncLoad(PCGTextureVisualizationConstants::PlaneMeshPath, nullptr));
+	LoadHandles.Add(UAssetManager::GetStreamableManager().RequestAsyncLoad(PCGTextureVisualizationConstants::DebugMaterialPath, nullptr));
 
 	return LoadHandles;
 }
 
 FPCGSetupSceneFunc FPCGBaseTextureDataVisualization::GetViewportSetupFunc(const UPCGSettingsInterface* SettingsInterface, const UPCGData* Data) const
 {
-	return [this, WeakData=TWeakObjectPtr<const UPCGBaseTextureData>(Cast<UPCGBaseTextureData>(Data))](FPCGSceneSetupParams& InOutParams)
+	return [this, WeakData=TWeakObjectPtr<const UPCGTexture2DSingleBaseData>(Cast<UPCGTexture2DSingleBaseData>(Data))](FPCGSceneSetupParams& InOutParams)
 	{
 		check(InOutParams.Scene);
 		check(InOutParams.EditorViewportClient);
@@ -43,7 +37,7 @@ FPCGSetupSceneFunc FPCGBaseTextureDataVisualization::GetViewportSetupFunc(const 
 
 		if (!WeakData.IsValid())
 		{
-			UE_LOG(LogPCG, Error, TEXT("Failed to setup data viewport, the data was lost or invalid."));
+			UE_LOGF(LogPCG, Error, "Failed to setup data viewport, the data was lost or invalid.");
 			return;
 		}
 
@@ -57,12 +51,17 @@ FPCGSetupSceneFunc FPCGBaseTextureDataVisualization::GetViewportSetupFunc(const 
 		}
 		else if (WeakData->GetTextureResourceType() == EPCGTextureResourceType::ExportedTexture)
 		{
-			Texture = UPCGVisualizationTexture2D::Create(WeakData);
+			FPCGVisualizationTexture2DParams VisParams;
+			VisParams.TextureRHI = WeakData->GetTextureRHI();
+			VisParams.Resolution = WeakData->GetResolution();
+			VisParams.SliceIndex = WeakData->GetTextureSlice();
+
+			Texture = UPCGVisualizationTexture2D::Create(VisParams);
 			InOutParams.ManagedResources.Add(Texture);
 		}
 		else
 		{
-			UE_LOG(LogPCG, Error, TEXT("Texture data uses an unsupported resource type for data viewport visualization."));
+			UE_LOGF(LogPCG, Error, "Texture data uses an unsupported resource type for data viewport visualization.");
 			return;
 		}
 
@@ -98,7 +97,7 @@ FPCGSetupSceneFunc FPCGBaseTextureDataVisualization::GetViewportSetupFunc(const 
 		// @todo_pcg: These settings should all be exposed through InOutParams. Textures should probably have their own preview scene profile that gets selected automatically.
 		InOutParams.Scene->SetFloorVisibility(false);
 		InOutParams.Scene->SetEnvironmentVisibility(false);
-		InOutParams.EditorViewportClient->SetViewportType(ELevelViewportType::LVT_OrthoTop);
+		InOutParams.PreferredViewportType = ELevelViewportType::LVT_OrthoTop;
 		InOutParams.EditorViewportClient->SetViewMode(EViewModeIndex::VMI_Unlit);
 
 		const FIntPoint ViewportSize = InOutParams.EditorViewportClient->Viewport->GetSizeXY();

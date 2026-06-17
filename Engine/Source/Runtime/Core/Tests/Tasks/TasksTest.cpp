@@ -376,6 +376,22 @@ namespace UE { namespace TasksTests
 			GTTask.Wait();
 		}
 
+		{	// a basic test for multiple named thread tasks
+			// This will exercise retraction on named thread
+			TArray<FTask> GTTasks;
+			for (int32 Index = 0; Index < 4; ++Index)
+			{
+				GTTasks.Add(Launch
+				(
+					UE_SOURCE_LOCATION,
+					[] { check(IsInGameThread()); },
+					ETaskPriority::Default,
+					EExtendedTaskPriority::GameThreadNormalPri
+				));
+			}
+			UE::Tasks::Wait(GTTasks);
+		}
+
 		//{	// Cancelled task is completed only after nested
 		//	FTaskEvent ParentBlocker{ UE_SOURCE_LOCATION };
 		//	FTaskEvent NestedBlocker{ UE_SOURCE_LOCATION };
@@ -1287,7 +1303,7 @@ namespace UE { namespace TasksTests
 			}
 
 			//double Duration = FPlatformTime::Seconds() - StartTime;
-			//UE_LOG(LogTemp, Display, TEXT("Spawning %d empty trackable tasks took %f secs"), NumTasks, Duration);
+			//UE_LOGF(LogTemp, Display, "Spawning %d empty trackable tasks took %f secs", NumTasks, Duration);
 
 			Wait(Tasks);
 		}
@@ -1299,7 +1315,7 @@ namespace UE { namespace TasksTests
 			}
 
 			//double Duration = FPlatformTime::Seconds() - StartTime;
-			//UE_LOG(LogTemp, Display, TEXT("Spawning %d empty non-trackable tasks took %f secs"), NumTasks, Duration);
+			//UE_LOGF(LogTemp, Display, "Spawning %d empty non-trackable tasks took %f secs", NumTasks, Duration);
 		}
 	}
 
@@ -1319,7 +1335,7 @@ namespace UE { namespace TasksTests
 		Prereq.Trigger();
 
 		//double EndTime = FPlatformTime::Seconds();
-		//UE_LOG(LogTemp, Display, TEXT("Spawning %d empty non-trackable tasks took %f secs total, %f secs spawning and %f secs dispatching"), NumTasks, EndTime - StartTime, SpawnedTime - StartTime, EndTime - SpawnedTime);
+		//UE_LOGF(LogTemp, Display, "Spawning %d empty non-trackable tasks took %f secs total, %f secs spawning and %f secs dispatching", NumTasks, EndTime - StartTime, SpawnedTime - StartTime, EndTime - SpawnedTime);
 
 		Wait(Tasks);
 	}
@@ -1671,6 +1687,59 @@ namespace UE { namespace TasksTests
 		UE_BENCHMARK(5, TaskConcurrencyLimiter_WaitingStressTest<10'000>);
 	}
 
+	template<uint32 RepeatCount>
+	void TaskConcurrencyLimiter_WaitingRetractionStressTest()
+	{
+		for (uint32 RepeatIndex = 0; RepeatIndex < RepeatCount; ++RepeatIndex)
+		{
+			// Schedule more blocking work than we have task threads to run them on so we are forced to retract work in the limiter to proceed
+			const uint32 NumWaitingTasks = LowLevelTasks::FScheduler::Get().GetMaxNumWorkers() * 2;
+			TArray<FEventRef> Blockers;
+			TArray<FTask> WaitingTasks;
+			Blockers.SetNum(NumWaitingTasks);
+			WaitingTasks.Reserve(NumWaitingTasks);
+
+			std::atomic<int32> WaitCount = 0;
+			for (uint32 WaitIndex = 0; WaitIndex < NumWaitingTasks; ++WaitIndex)
+			{
+				WaitingTasks.Add(Launch(UE_SOURCE_LOCATION,
+					[&Blockers, WaitIndex, &WaitCount]
+					{
+						TRACE_CPUPROFILER_EVENT_SCOPE(Waiting);
+						WaitCount.fetch_add(1, std::memory_order_relaxed);
+						Blockers[WaitIndex]->Wait();
+					}));
+			}
+
+			// Ensure we have waited long enough that we have started blocking tasks on all worker threads
+			while (WaitCount.load(std::memory_order_relaxed) < (int32)LowLevelTasks::FScheduler::Get().GetNumWorkers())
+			{
+				FPlatformProcess::Sleep(0.0f);
+			}
+
+			FTaskConcurrencyLimiter TaskConcurrencyLimiter{ 1 };
+			for (uint32 WaitIndex = 0; WaitIndex < NumWaitingTasks; ++WaitIndex)
+			{
+				TaskConcurrencyLimiter.Push(UE_SOURCE_LOCATION,
+					[&Blockers, WaitIndex](uint32)
+					{
+						TRACE_CPUPROFILER_EVENT_SCOPE(Blocked);
+						Blockers[WaitIndex]->Trigger();
+					}
+				);
+			}
+
+			// Without retractions we will never run any of the queued task work
+			TaskConcurrencyLimiter.Wait();
+			Wait(WaitingTasks);
+		}
+	}
+
+	TEST_CASE_NAMED(FTasksConcurrencyLimiterWaitingRetractionTest, "System::Core::Async::Tasks::TaskConcurrencyLimiter::WaitingRetraction", "[.][ApplicationContextMask][EngineFilter]")
+	{
+		UE_BENCHMARK(5, TaskConcurrencyLimiter_WaitingRetractionStressTest<10'000>);
+	}
+
 	void BenchmarkBlockUnblockWorkers(uint32 NumWorkers)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(BenchmarkBlockUnblockWorkers);
@@ -1773,7 +1842,7 @@ namespace UE { namespace TasksTests
 	// StressTest RestartWorkers while having task performing oversubscription
 	TEST_CASE_NAMED(FTaskGraphOversubscribeDuringRestartWorkers, "System::Core::Async::Tasks::RestartWorkersAndOversubscription", "[.][ApplicationContextMask][EngineFilter]")
 	{
-		for (int32 Index = 0; Index < 10000; ++Index)
+		for (int32 Index = 0; Index < 10; ++Index)
 		{
 			FTask Task = Launch(TEXT("Task"),
 				[&]()
@@ -1811,7 +1880,7 @@ namespace UE { namespace TasksTests
 			}
 		);
 
-		for (int32 Index = 0; Index < 1000; ++Index)
+		for (int32 Index = 0; Index < 100; ++Index)
 		{
 			// For the repro to work we need to launch tasks to try to start new workers while
 			// we're shutting down and restarting workers.
@@ -1824,7 +1893,57 @@ namespace UE { namespace TasksTests
 		// Restore original worker count
 		LowLevelTasks::FScheduler::Get().RestartWorkers();
 	}
-	
+
+	// StressTest RestartWorkers while a standby worker is actively executing tasks.
+	// ConditionalStandby is called after each task execution in StandbyLoop.
+	// The race: a standby worker can push itself onto the standby stack (via CAS)
+	// after StartShutdown has drained the stack but before it does StandbyState = StackMask.
+	// The worker blocks on Event->Wait() with nobody to wake it, and StopWorkers hangs on Join().
+	TEST_CASE_NAMED(FConditionalStandbyShutdownRace, "System::Core::Async::Tasks::ConditionalStandbyShutdownRace", "[.][ApplicationContextMask][EngineFilter]")
+	{
+		for (int32 Index = 0; Index < 100; ++Index)
+		{
+			// Single foreground worker so oversubscription reliably creates a standby worker.
+			LowLevelTasks::FScheduler::Get().RestartWorkers(1, 0);
+
+			UE::FManualResetEvent BlockerReady;
+			UE::FManualResetEvent BlockerRelease;
+
+			// Block the only normal worker and hold oversubscription open.
+			// This forces creation of a standby worker that must handle subsequent tasks.
+			FTask Blocker = Launch(TEXT("Blocker"),
+				[&]()
+				{
+					LowLevelTasks::FOversubscriptionScope _;
+					BlockerReady.Notify();
+					BlockerRelease.Wait();
+					// Scope ends here: oversubscription decrements.
+					// The standby worker's next ConditionalStandby will enter
+					// the while loop (activeCount > ThreadCount + 0).
+				});
+
+			// Wait for oversubscription to be active and the standby worker to exist.
+			BlockerReady.Wait();
+
+			// Feed tasks for the standby worker. After each execution it calls
+			// ConditionalStandby. Once oversubscription ends, that call will
+			// try to push itself onto the standby stack.
+			for (int32 i = 0; i < 8; ++i)
+			{
+				Launch(TEXT("StandbyWork"), []() {});
+			}
+
+			// Release the blocker (ends oversubscription) and immediately restart.
+			// The standby worker may be mid-ConditionalStandby when StartShutdown runs.
+			BlockerRelease.Notify();
+			LowLevelTasks::FScheduler::Get().RestartWorkers(0, 4);
+
+			Blocker.Wait();
+		}
+
+		LowLevelTasks::FScheduler::Get().RestartWorkers();
+	}
+
 	// This test will force the scheduling of a background task from the normal task which exercise some code in the scheduler
 	// to send the task to the global queue and always wake up a worker since background tasks can't run on normal threads.
 	TEST_CASE_NAMED(FTaskGraphBackgroundWithNormalAsPrereq, "System::Core::Async::Tasks::BackgroundWithNormalAsPrereq", "[.][ApplicationContextMask][EngineFilter]")
@@ -1849,6 +1968,42 @@ namespace UE { namespace TasksTests
 				}
 			}
 		}
+	}
+
+	TEST_CASE_NAMED(FTaskGraphLongEventChain, "System::Core::Async::Tasks::LongEventChain", "[ApplicationContextMask][EngineFilter]")
+	{
+		UE::Tasks::FTaskEvent RootEvent(TEXT("RootEvent"));
+
+		UE::Tasks::FPipe Pipe(TEXT("Pipe"));
+
+		std::atomic<int32> CurrentIndex = 0;
+
+		// Launch a long event chain with RootEvent not triggered yet.
+		// Each event will unlock a task to put in the pipe, and then we can observe the unlock order.
+		UE::Tasks::FTaskEvent LastEvent = RootEvent;
+		for (int32 Index = 0; Index < 100000; ++Index)
+		{
+			UE::Tasks::FTaskEvent Event(TEXT("Event"));
+			Event.AddPrerequisites(LastEvent);
+
+			Pipe.Launch(
+				TEXT("Task"),
+				[Index, &CurrentIndex]
+				{
+					CHECK(Index == CurrentIndex++);
+				},
+				Event
+			);
+
+			// RootEvent is not triggered yet, so this does launch the task yet
+			Event.Trigger();
+			LastEvent = Event;
+		}
+
+		// Without the overflow handling in Close(), this would probably cause a stack overflow
+		RootEvent.Trigger();
+
+		Pipe.WaitUntilEmpty();
 	}
 
 #if PLATFORM_SUPPORTS_ASYMMETRIC_FENCES

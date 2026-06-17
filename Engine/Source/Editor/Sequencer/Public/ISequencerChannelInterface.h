@@ -81,7 +81,7 @@ class ISidebarChannelExtension
  */
 struct ISequencerChannelInterface
 {
-	virtual ~ISequencerChannelInterface() {}
+	virtual ~ISequencerChannelInterface() = default;
 
 	/**
 	 * Add (or update) a key to the specified channel using it's current value at that time, or some external value specified by the extended editor data

@@ -10,34 +10,34 @@
 namespace dnac {
 
 class RemoveBlendShapeCommand::Impl : public CommandImplBase<Impl> {
-    private:
-        using Super = CommandImplBase<Impl>;
+private:
+    using Super = CommandImplBase<Impl>;
 
-    public:
-        explicit Impl(MemoryResource* memRes_) :
-            Super{memRes_},
-            blendShapeIndices{memRes_} {
-        }
+public:
+    explicit Impl(MemoryResource* memRes_) :
+        Super{memRes_},
+        blendShapeIndices{memRes_} {
+    }
 
-        void setBlendShapeIndex(std::uint16_t blendShapeIndex_) {
-            blendShapeIndices.resize(1);
-            blendShapeIndices[0] = blendShapeIndex_;
-        }
+    void setBlendShapeIndex(std::uint16_t blendShapeIndex_) {
+        blendShapeIndices.resize(1);
+        blendShapeIndices[0] = blendShapeIndex_;
+    }
 
-        void setBlendShapeIndices(ConstArrayView<std::uint16_t> blendShapeIndices_) {
-            blendShapeIndices.assign(blendShapeIndices_.begin(), blendShapeIndices_.end());
-        }
+    void setBlendShapeIndices(ConstArrayView<std::uint16_t> blendShapeIndices_) {
+        blendShapeIndices.assign(blendShapeIndices_.begin(), blendShapeIndices_.end());
+    }
 
-        void run(DNACalibDNAReaderImpl* output) {
-            output->removeBlendShapes(ConstArrayView<std::uint16_t>{blendShapeIndices});
-        }
+    void run(DNACalibDNAReaderImpl* output) {
+        output->removeBlendShapes(ConstArrayView<std::uint16_t>{blendShapeIndices});
+    }
 
-    private:
-        Vector<std::uint16_t> blendShapeIndices;
-
+private:
+    Vector<std::uint16_t> blendShapeIndices;
 };
 
-RemoveBlendShapeCommand::RemoveBlendShapeCommand(MemoryResource* memRes) : pImpl{makeScoped<Impl>(memRes)} {
+RemoveBlendShapeCommand::RemoveBlendShapeCommand(MemoryResource* memRes) :
+    pImpl{makeScoped<Impl>(memRes)} {
 }
 
 RemoveBlendShapeCommand::RemoveBlendShapeCommand(std::uint16_t blendShapeIndex, MemoryResource* memRes) :

@@ -265,6 +265,13 @@ void FInsightsCoreStyle::FStyle::Initialize()
 		Set("PrimaryToolbar.MaxUniformToolbarSize", 40.0f);
 	}
 
+	// LegacyExtendersToolbarStyle
+	{
+		FToolBarStyle LegacyExtendersToolbarStyle = FAppStyle::Get().GetWidgetStyle<FToolBarStyle>("SlimToolBar");
+		LegacyExtendersToolbarStyle.BackgroundPadding = FMargin(0.0f);
+		Set("LegacyExtendersToolbarStyle", LegacyExtendersToolbarStyle);
+	}
+
 	// SecondaryToolbar
 	{
 		FToolBarStyle SecondaryToolbarStyle = FAppStyle::Get().GetWidgetStyle<FToolBarStyle>("SlimToolBar");
@@ -282,6 +289,8 @@ void FInsightsCoreStyle::FStyle::Initialize()
 
 		SecondaryToolbarStyle.ButtonStyle.SetNormalPadding( FMargin(6.0f, 2.0f, 4.0f, 2.0f));
 		SecondaryToolbarStyle.ButtonStyle.SetPressedPadding(FMargin(6.0f, 2.0f, 4.0f, 2.0f));
+
+		SecondaryToolbarStyle.WrapButtonStyle.SetWrapButtonPadding(FMargin(0.0f, -2.0f, 0.0f, -2.0f));
 
 		//SecondaryToolbarStyle.IconSize.Set(16.0f, 16.0f);
 

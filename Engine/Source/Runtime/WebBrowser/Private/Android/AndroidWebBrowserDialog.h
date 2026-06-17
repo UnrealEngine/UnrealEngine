@@ -16,8 +16,7 @@ class FAndroidWebBrowserDialog
 	: public IWebBrowserDialog
 {
 public:
-	virtual ~FAndroidWebBrowserDialog()
-	{}
+	virtual ~FAndroidWebBrowserDialog() = default;
 
 	// IWebBrowserDialog interface:
 

@@ -10,6 +10,7 @@ public class RuntimeTests : ModuleRules
 			new string[]
 			{
 				"Core",
+				"MassCore",
 				"MassEntity",
 			}
 		);

@@ -771,7 +771,7 @@ public:
 
 	public:
 
-		typedef TSet<FNodeTracker*>::TRangedForIterator ElementItType;
+		using ElementItType = TSet<FNodeTracker*>::TRangedForIterator;
 
 		FInvalidatedNodeTrackers& InvalidatedNodeTrackers;
 
@@ -791,16 +791,6 @@ public:
 			++Index;
 			++ElementIt;
 			return *this;
-		}
-
-		FORCEINLINE explicit operator bool() const
-		{ 
-			return !!ElementIt; 
-		}
-		
-		FORCEINLINE bool operator !() const 
-		{
-			return !static_cast<bool>(*this);
 		}
 
 		FORCEINLINE ItElementType* operator->() const

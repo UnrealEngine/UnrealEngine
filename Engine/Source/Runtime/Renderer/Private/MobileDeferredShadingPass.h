@@ -17,13 +17,20 @@ struct FSortedLightSetSceneInfo;
 
 extern int32 GMobileUseClusteredDeferredShading;
 
+void MobileDeferredRenderLocalLight(
+	FRHICommandList& RHICmdList,
+	const FScene& Scene,
+	const FViewInfo& View,
+	const FLightSceneInfo& LightSceneInfo,
+	const FVisibleLightInfoArray& VisibleLightInfos);
+
 void MobileDeferredShadingPass(
 	FRHICommandList& RHICmdList,
 	int32 ViewIndex,
 	int32 NumViews,
 	const FViewInfo& View,
-	const FScene& Scene, 
+	const FScene& Scene,
 	const FSortedLightSetSceneInfo& SortedLightSet,
-	const TArray<FVisibleLightInfo, SceneRenderingAllocator>& VisibleLightInfos,
+	const FVisibleLightInfoArray& VisibleLightInfos,
 	EMobileSSRQuality MobileSSRQuality,
 	FRDGTextureRef DynamicBentNormalAOTexture = nullptr);

@@ -39,8 +39,6 @@ public:
 	/** Returns whether the group is empty or not. */
 	UE_API bool IsEmpty() const;
 	/** Create a new host group with the specified URL. */
-	UE_API static TIoStatusOr<FOnDemandHostGroup> Create(FAnsiStringView Url);
-	/** Create a new host group with the specified URL. */
 	UE_API static TIoStatusOr<FOnDemandHostGroup> Create(FStringView Url);
 	/** Create a new host group with the specified URLs. */
 	UE_API static TIoStatusOr<FOnDemandHostGroup> Create(TConstArrayView<FAnsiString> Urls);
@@ -49,15 +47,15 @@ public:
 	/** Default host group name. */
 	UE_API static FName DefaultName;
 
-	/** Returns whether two endpoint instance are the same or not. */
+	/** Returns whether two host group instances are the same or not. */
 	friend inline bool operator==(const FOnDemandHostGroup& Lhs, const FOnDemandHostGroup& Rhs)
 	{
 		return Lhs.Impl.Get() == Rhs.Impl.Get();
 	}
-	/** Returns the type hash of the endpoint. */ 
-	friend inline uint32 GetTypeHash(const FOnDemandHostGroup& Endpoint)
+	/** Returns the type hash of the host group. */ 
+	friend inline uint32 GetTypeHash(const FOnDemandHostGroup& HostGroup)
 	{
-		return *reinterpret_cast<const uint32*>(Endpoint.Impl.Get());
+		return *reinterpret_cast<const uint32*>(HostGroup.Impl.Get());
 	}
 
 private:

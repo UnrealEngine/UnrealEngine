@@ -19,7 +19,7 @@ EAssetCommandResult UAssetDefinition_AnimNextAnimationGraph::OpenAssets(const FA
 	using namespace UE::UAF::Editor;
 	using namespace UE::Workspace;
 
-	for (UAnimNextAnimationGraph* Asset : OpenArgs.LoadObjects<UAnimNextAnimationGraph>())
+	for (UUAFAnimGraph* Asset : OpenArgs.LoadObjects<UUAFAnimGraph>())
 	{
 		IWorkspaceEditorModule& WorkspaceEditorModule = FModuleManager::Get().LoadModuleChecked<IWorkspaceEditorModule>("WorkspaceEditor");
 		WorkspaceEditorModule.OpenWorkspaceForObject(Asset, EOpenWorkspaceMethod::Default, UAnimNextWorkspaceFactory::StaticClass());

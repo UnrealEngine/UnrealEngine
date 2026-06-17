@@ -52,7 +52,10 @@ void FNiagaraDataSetReadback::EnqueueReadback(FNiagaraEmitterInstance* EmitterIn
 		}
 		else
 		{
-			DataSet.CopyFromGPUReadback(nullptr, nullptr, nullptr, 0, 0, 0, 0, 0);
+			FNiagaraDataBuffer& DestBuffer = DataSet.BeginSimulate();
+			DestBuffer.SetNumInstances(0);
+			DestBuffer.Allocate(0);
+			DataSet.EndSimulate();
 		}
 		ParameterStore = StatefulEmitterInstance->GetUpdateExecutionContext().Parameters;
 	}

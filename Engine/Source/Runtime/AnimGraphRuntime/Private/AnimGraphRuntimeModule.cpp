@@ -30,8 +30,8 @@ static FAutoConsoleCommand AuditLoadedAnimGraphs(
 	TEXT("Audit memory breakdown of currently loaded anim graphs. Writes results to the log."), 
 	FConsoleCommandDelegate::CreateLambda([]()
 	{
-		UE_LOG(LogAnimation, Display, TEXT("--- BEGIN audit all loaded anim graphs ---"));
-		UE_LOG(LogAnimation, Display, TEXT("NodeType, Size (B), Count, TotalSize (B)"));
+		UE_LOGF(LogAnimation, Display, "--- BEGIN audit all loaded anim graphs ---");
+		UE_LOGF(LogAnimation, Display, "NodeType, Size (B), Count, TotalSize (B)");
 
 		TMap<UScriptStruct*, uint64> PerNodeTypeCounts;
 		TSet<UAnimBlueprintGeneratedClass*> Classes;
@@ -85,14 +85,14 @@ static FAutoConsoleCommand AuditLoadedAnimGraphs(
 
 			TotalAnimGraphMemory += Count * Size;
 					
-			UE_LOG(LogAnimation, Display, TEXT("%s, %llu, %llu, %llu"), *NodeStruct->GetName(), Size, Count, Size * Count);
+			UE_LOGF(LogAnimation, Display, "%ls, %llu, %llu, %llu", *NodeStruct->GetName(), Size, Count, Size * Count);
 		}
 
-		UE_LOG(LogAnimation, Display, TEXT("Total anim graph mem, %llu Bytes, (%llu KB)"), TotalAnimGraphMemory, TotalAnimGraphMemory / 1024ull);
-		UE_LOG(LogAnimation, Display, TEXT("UAnimInstance count, %d"), NumAnimInstances);
-		UE_LOG(LogAnimation, Display, TEXT("Unique UAnimInstance classes, %d"), Classes.Num());	
+		UE_LOGF(LogAnimation, Display, "Total anim graph mem, %llu Bytes, (%llu KB)", TotalAnimGraphMemory, TotalAnimGraphMemory / 1024ull);
+		UE_LOGF(LogAnimation, Display, "UAnimInstance count, %d", NumAnimInstances);
+		UE_LOGF(LogAnimation, Display, "Unique UAnimInstance classes, %d", Classes.Num());	
 
-		UE_LOG(LogAnimation, Display, TEXT("--- END audit all loaded anim graphs ---"));
+		UE_LOGF(LogAnimation, Display, "--- END audit all loaded anim graphs ---");
 	}),
 	ECVF_Cheat);
 

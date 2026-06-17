@@ -151,7 +151,7 @@ public:
     SparseJacobian(const SparseMatrixConstPtr<T>& sparseMatrix, int startCol)
         : Jacobian<T>(int(sparseMatrix->rows()), startCol, int(sparseMatrix->cols()))
         , m_sparseMatrix(sparseMatrix) {}
-    virtual ~SparseJacobian() {}
+    virtual ~SparseJacobian() = default;
 
     virtual bool IsSparse() const final override { return true; }
 

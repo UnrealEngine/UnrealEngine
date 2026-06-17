@@ -81,7 +81,7 @@ bool FDisplayClusterFailoverNodeCtrlMain::Initialize(const UDisplayClusterConfig
 	const bool bConfigSetup = SetupFailoverConfiguration(ConfigData);
 	if (!bConfigSetup)
 	{
-		UE_LOG(LogDisplayClusterFailover, Warning, TEXT("Couldn't setup failover configuration"));
+		UE_LOGF(LogDisplayClusterFailover, Warning, "Couldn't setup failover configuration");
 		return false;
 	}
 
@@ -114,13 +114,13 @@ bool FDisplayClusterFailoverNodeCtrlMain::HandleFailure(const FString& FailedNod
 		FailoverSettings->PrimaryBackups.ItemNames.Remove(FailedNodeId);
 	}
 
-	UE_LOG(LogDisplayClusterFailover, Log, TEXT("Reported node '%s' failure."), *FailedNodeId);
+	UE_LOGF(LogDisplayClusterFailover, Log, "Reported node '%ls' failure.", *FailedNodeId);
 
 	// If failover is disabled, always terminate
 	if (!FailoverSettings->bEnabled)
 	{
 		bTerminateTransactionProcessingLoop = true;
-		UE_LOG(LogDisplayClusterFailover, Log, TEXT("Failover subsystem is disabled. No failures allowed."));
+		UE_LOGF(LogDisplayClusterFailover, Log, "Failover subsystem is disabled. No failures allowed.");
 		return false;
 	}
 
@@ -128,7 +128,7 @@ bool FDisplayClusterFailoverNodeCtrlMain::HandleFailure(const FString& FailedNod
 	if (ThisNodeId.Equals(FailedNodeId, ESearchCase::IgnoreCase))
 	{
 		bTerminateTransactionProcessingLoop = true;
-		UE_LOG(LogDisplayClusterFailover, Log, TEXT("This node just failed. Terminating..."));
+		UE_LOGF(LogDisplayClusterFailover, Log, "This node just failed. Terminating...");
 		return false;
 	}
 
@@ -136,7 +136,7 @@ bool FDisplayClusterFailoverNodeCtrlMain::HandleFailure(const FString& FailedNod
 	if (FailoverSettings->CriticalNodes.ItemNames.Contains(FailedNodeId))
 	{
 		bTerminateTransactionProcessingLoop = true;
-		UE_LOG(LogDisplayClusterFailover, Log, TEXT("Critical node '%s' has failed. Cluster termination is required."), *FailedNodeId);
+		UE_LOGF(LogDisplayClusterFailover, Log, "Critical node '%ls' has failed. Cluster termination is required.", *FailedNodeId);
 		return false;
 	}
 
@@ -164,7 +164,7 @@ bool FDisplayClusterFailoverNodeCtrlMain::HandleFailure(const FString& FailedNod
 		if (FailoverSettings->CriticalNodes.ItemNames.Contains(NodeProcessing))
 		{
 			bTerminateTransactionProcessingLoop = true;
-			UE_LOG(LogDisplayClusterFailover, Log, TEXT("Critical node '%s' has failed. Cluster termination is required."), *NodeProcessing);
+			UE_LOGF(LogDisplayClusterFailover, Log, "Critical node '%ls' has failed. Cluster termination is required.", *NodeProcessing);
 			return false;
 		}
 
@@ -172,7 +172,7 @@ bool FDisplayClusterFailoverNodeCtrlMain::HandleFailure(const FString& FailedNod
 		if (ThisNodeId.Equals(NodeProcessing, ESearchCase::IgnoreCase))
 		{
 			bTerminateTransactionProcessingLoop = true;
-			UE_LOG(LogDisplayClusterFailover, Log, TEXT("This node just failed. Terminating..."));
+			UE_LOGF(LogDisplayClusterFailover, Log, "This node just failed. Terminating...");
 			return false;
 		}
 
@@ -181,11 +181,11 @@ bool FDisplayClusterFailoverNodeCtrlMain::HandleFailure(const FString& FailedNod
 		if (NewPrimaryId.IsEmpty())
 		{
 			bTerminateTransactionProcessingLoop = true;
-			UE_LOG(LogDisplayClusterFailover, Log, TEXT("No P-node candidates left."));
+			UE_LOGF(LogDisplayClusterFailover, Log, "No P-node candidates left.");
 			return false;
 		}
 
-		UE_LOG(LogDisplayClusterFailover, Log, TEXT("Elected new P-node: '%s'."), *NewPrimaryId);
+		UE_LOGF(LogDisplayClusterFailover, Log, "Elected new P-node: '%ls'.", *NewPrimaryId);
 
 		// Notify everybody about new P-node
 		GDisplayCluster->GetCallbacks().OnDisplayClusterFailoverPrimaryNodeChanged().Broadcast(NewPrimaryId);
@@ -196,7 +196,7 @@ bool FDisplayClusterFailoverNodeCtrlMain::HandleFailure(const FString& FailedNod
 			// If recovery failed, we need to drop this new primary as well
 			NodeProcessing = NewPrimaryId;
 
-			UE_LOG(LogDisplayClusterFailover, Warning, TEXT("Couldn't switch to the new P-node '%s'. Restarting recovery cycle."), *NewPrimaryId);
+			UE_LOGF(LogDisplayClusterFailover, Warning, "Couldn't switch to the new P-node '%ls'. Restarting recovery cycle.", *NewPrimaryId);
 		}
 		else
 		{
@@ -290,7 +290,7 @@ EDisplayClusterCommResult FDisplayClusterFailoverNodeCtrlMain::GetTimeData(doubl
 	return CommResult;
 }
 
-EDisplayClusterCommResult FDisplayClusterFailoverNodeCtrlMain::GetObjectsData(const EDisplayClusterSyncGroup InSyncGroup, TMap<FString, FString>& OutObjectsData)
+EDisplayClusterCommResult FDisplayClusterFailoverNodeCtrlMain::GetObjectsData(EDisplayClusterSyncGroup InSyncGroup, TMap<FString, TArray<uint8>>& OutObjectsData)
 {
 	static const TMap<EDisplayClusterSyncGroup, FName> TxnNames =
 	{
@@ -347,7 +347,7 @@ EDisplayClusterCommResult FDisplayClusterFailoverNodeCtrlMain::GetEventsData(
 	return CommResult;
 }
 
-EDisplayClusterCommResult FDisplayClusterFailoverNodeCtrlMain::GetNativeInputData(TMap<FString, FString>& OutNativeInputData)
+EDisplayClusterCommResult FDisplayClusterFailoverNodeCtrlMain::GetNativeInputData(TMap<FString, TArray<uint8>>& OutNativeInputData)
 {
 	static const FName TxnName = TEXT("GetNativeInputData");
 
@@ -367,6 +367,23 @@ EDisplayClusterCommResult FDisplayClusterFailoverNodeCtrlMain::GetNativeInputDat
 			return GetNodeController()->GetNativeInputData(OutNativeInputData);
 		}
 	);
+
+	return CommResult;
+}
+
+EDisplayClusterCommResult FDisplayClusterFailoverNodeCtrlMain::PropagateStatesData(const TArray<uint8>& InLocalStatesData, TArray<uint8>& OutClusterStatesData)
+{
+	static const FName TxnName     = TEXT("PropagateStatesData");
+	static const FName BarrierName = TEXT("SyncStatesBarrier");
+
+	const EDisplayClusterCommResult CommResult = ProcessTransactionSYNC(
+		TxnName,
+		BarrierName,
+		ThisNodeIdName,
+		[&]() -> EDisplayClusterCommResult // OpSendReq
+		{
+			return GetNodeController()->PropagateStatesData(InLocalStatesData, OutClusterStatesData);
+		});
 
 	return CommResult;
 }
@@ -575,7 +592,7 @@ bool FDisplayClusterFailoverNodeCtrlMain::SetupFailoverConfiguration(const UDisp
 
 	if (!ConfigData || !ConfigData->Cluster)
 	{
-		UE_LOG(LogDisplayClusterFailover, Error, TEXT("Invalid configuration data"));
+		UE_LOGF(LogDisplayClusterFailover, Error, "Invalid configuration data");
 		return false;
 	}
 
@@ -589,20 +606,20 @@ bool FDisplayClusterFailoverNodeCtrlMain::SetupFailoverConfiguration(const UDisp
 
 void FDisplayClusterFailoverNodeCtrlMain::LogFailoverConfiguration(const FDisplayClusterConfigurationFailoverSettings& FailoverCfg)
 {
-	UE_LOG(LogDisplayClusterFailover, Log, TEXT("Failover config: Failover Enabled = %d"), FailoverCfg.bEnabled ? 1 : 0);
+	UE_LOGF(LogDisplayClusterFailover, Log, "Failover config: Failover Enabled = %d", FailoverCfg.bEnabled ? 1 : 0);
 
 	const int32 PrioritizedBackupsNum = FailoverCfg.PrimaryBackups.ItemNames.Num();
-	UE_LOG(LogDisplayClusterFailover, Log, TEXT("Failover config: Prioritized primary backups (%d items):"), PrioritizedBackupsNum);
+	UE_LOGF(LogDisplayClusterFailover, Log, "Failover config: Prioritized primary backups (%d items):", PrioritizedBackupsNum);
 	for (int32 Idx = 0; Idx < PrioritizedBackupsNum; ++Idx)
 	{
-		UE_LOG(LogDisplayClusterFailover, Log, TEXT("Failover config: Prio-backup [%2d]: %s"), Idx, *FailoverCfg.PrimaryBackups.ItemNames[Idx]);
+		UE_LOGF(LogDisplayClusterFailover, Log, "Failover config: Prio-backup [%2d]: %ls", Idx, *FailoverCfg.PrimaryBackups.ItemNames[Idx]);
 	}
 
 	const int32 CriticalNodesNum = FailoverCfg.CriticalNodes.ItemNames.Num();
-	UE_LOG(LogDisplayClusterFailover, Log, TEXT("Failover config: Critical nodes (%d items):"), CriticalNodesNum);
+	UE_LOGF(LogDisplayClusterFailover, Log, "Failover config: Critical nodes (%d items):", CriticalNodesNum);
 	for (int32 Idx = 0; Idx < CriticalNodesNum; ++Idx)
 	{
-		UE_LOG(LogDisplayClusterFailover, Log, TEXT("Failover config: Critical node [%2d]: %s"), Idx, *FailoverCfg.CriticalNodes.ItemNames[Idx]);
+		UE_LOGF(LogDisplayClusterFailover, Log, "Failover config: Critical node [%2d]: %ls", Idx, *FailoverCfg.CriticalNodes.ItemNames[Idx]);
 	}
 }
 
@@ -620,7 +637,7 @@ void FDisplayClusterFailoverNodeCtrlMain::SetupInternals()
 	// Put some logs
 	for (const FString& InvalidBackupNode : InvalidBackupNodes)
 	{
-		UE_LOG(LogDisplayClusterFailover, Log, TEXT("Found invalid backup node '%s'. Removing it from the backup list."), *InvalidBackupNode);
+		UE_LOGF(LogDisplayClusterFailover, Log, "Found invalid backup node '%ls'. Removing it from the backup list.", *InvalidBackupNode);
 	}
 
 	// Update backup nodes list
@@ -637,7 +654,7 @@ bool FDisplayClusterFailoverNodeCtrlMain::ProcessRecovery()
 	// syncrhonization state in response.
 	if (PostFailureNegotiate(InOutRecoveryData) != EDisplayClusterCommResult::Ok)
 	{
-		UE_LOG(LogDisplayClusterFailover, Warning, TEXT("Failed to process recovery syncrhonization"));
+		UE_LOGF(LogDisplayClusterFailover, Warning, "Failed to process recovery syncrhonization");
 		return false;
 	}
 
@@ -712,7 +729,7 @@ EDisplayClusterCommResult FDisplayClusterFailoverNodeCtrlMain::ProcessTransactio
 
 	const uint64 CurrentTransactionNum = GetTransactionCounter(TransactionName);
 
-	UE_LOG(LogDisplayClusterFailover, Verbose, TEXT("Txn GET beg: %s [%lu]"),
+	UE_LOGF(LogDisplayClusterFailover, Verbose, "Txn GET beg: %ls [%llu]",
 		*TransactionName.ToString(), CurrentTransactionNum);
 
 	// We need to run until the transaction is done, or exit requested. Every
@@ -729,7 +746,7 @@ EDisplayClusterCommResult FDisplayClusterFailoverNodeCtrlMain::ProcessTransactio
 			// If data is available in cache, use it
 			if (::Invoke(OpIsCached))
 			{
-				UE_LOG(LogDisplayClusterFailover, Verbose, TEXT("Txn GET@%s: %s [%lu] - using cached data"),
+				UE_LOGF(LogDisplayClusterFailover, Verbose, "Txn GET@%ls: %ls [%llu] - using cached data",
 					*TxnTargetNode, *TransactionName.ToString(), CurrentTransactionNum);
 
 				::Invoke(OpCacheLoad);
@@ -746,7 +763,7 @@ EDisplayClusterCommResult FDisplayClusterFailoverNodeCtrlMain::ProcessTransactio
 				// Update context so this node will be used as destination
 				FDisplayClusterCtrlContext::Get().TargetNodeId = *TxnTargetNode;
 
-				UE_LOG(LogDisplayClusterFailover, Verbose, TEXT("Txn GET@%s: %s [%lu] - sending request"),
+				UE_LOGF(LogDisplayClusterFailover, Verbose, "Txn GET@%ls: %ls [%llu] - sending request",
 					*TxnTargetNode, *TransactionName.ToString(), CurrentTransactionNum);
 
 				// Perform transaction
@@ -761,14 +778,14 @@ EDisplayClusterCommResult FDisplayClusterFailoverNodeCtrlMain::ProcessTransactio
 			}
 		}
 
-		UE_LOG(LogDisplayClusterFailover, Verbose, TEXT("Txn GET@%s: %s [%lu] - request failed"),
+		UE_LOGF(LogDisplayClusterFailover, Verbose, "Txn GET@%ls: %ls [%llu] - request failed",
 			*TxnTargetNode, *TransactionName.ToString(), CurrentTransactionNum);
 
 		// Being here means the primary node has failed. Trigger the drop procedure.
 		GDisplayCluster->GetPrivateClusterMgr()->DropNode(TxnTargetNode, IPDisplayClusterClusterManager::ENodeDropReason::Failed);
 	}
 
-	UE_LOG(LogDisplayClusterFailover, Verbose, TEXT("Txn GET end: %s [%lu]"), *TransactionName.ToString(), CurrentTransactionNum);
+	UE_LOGF(LogDisplayClusterFailover, Verbose, "Txn GET end: %ls [%llu]", *TransactionName.ToString(), CurrentTransactionNum);
 
 	IncrementTransactionCounter(TransactionName);
 
@@ -783,7 +800,7 @@ EDisplayClusterCommResult FDisplayClusterFailoverNodeCtrlMain::ProcessTransactio
 
 	const uint64 CurrentTransactionNum = GetTransactionCounter(TransactionName);
 
-	UE_LOG(LogDisplayClusterFailover, Verbose, TEXT("Txn PUSH beg: %s [%lu]"),
+	UE_LOGF(LogDisplayClusterFailover, Verbose, "Txn PUSH beg: %ls [%llu]",
 		*TransactionName.ToString(), CurrentTransactionNum);
 
 	// We need to run until the transaction is done, or exit requested. Every
@@ -803,7 +820,7 @@ EDisplayClusterCommResult FDisplayClusterFailoverNodeCtrlMain::ProcessTransactio
 			// Update context so this node will be used as destination
 			FDisplayClusterCtrlContext::Get().TargetNodeId = *TxnTargetNode;
 
-			UE_LOG(LogDisplayClusterFailover, VeryVerbose, TEXT("Txn PUSH@%s: %s [%lu] - sending request"),
+			UE_LOGF(LogDisplayClusterFailover, VeryVerbose, "Txn PUSH@%ls: %ls [%llu] - sending request",
 				*TxnTargetNode, *TransactionName.ToString(), CurrentTransactionNum);
 
 			// Perform transaction
@@ -816,14 +833,14 @@ EDisplayClusterCommResult FDisplayClusterFailoverNodeCtrlMain::ProcessTransactio
 			}
 		}
 
-		UE_LOG(LogDisplayClusterFailover, Log, TEXT("Txn PUSH@%s: %s [%lu] - request failed"),
+		UE_LOGF(LogDisplayClusterFailover, Log, "Txn PUSH@%ls: %ls [%llu] - request failed",
 			*TxnTargetNode, *TransactionName.ToString(), CurrentTransactionNum);
 
 		// Being here means the primary node has failed. Trigger the drop procedure.
 		GDisplayCluster->GetPrivateClusterMgr()->DropNode(TxnTargetNode, IPDisplayClusterClusterManager::ENodeDropReason::Failed);
 	}
 
-	UE_LOG(LogDisplayClusterFailover, Verbose, TEXT("Txn PUSH end: %s [%lu]"), *TransactionName.ToString(), CurrentTransactionNum);
+	UE_LOGF(LogDisplayClusterFailover, Verbose, "Txn PUSH end: %ls [%llu]", *TransactionName.ToString(), CurrentTransactionNum);
 
 	IncrementTransactionCounter(TransactionName);
 
@@ -840,7 +857,7 @@ EDisplayClusterCommResult FDisplayClusterFailoverNodeCtrlMain::ProcessTransactio
 
 	const uint64 CurrentTransactionNum = GetTransactionCounter(TransactionName);
 
-	UE_LOG(LogDisplayClusterFailover, Verbose, TEXT("Txn SYNC beg: %s [%lu]"),
+	UE_LOGF(LogDisplayClusterFailover, Verbose, "Txn SYNC beg: %ls [%llu]",
 		*TransactionName.ToString(), CurrentTransactionNum);
 
 	// We need to run until the transaction is done, or exit requested. Every
@@ -857,7 +874,7 @@ EDisplayClusterCommResult FDisplayClusterFailoverNodeCtrlMain::ProcessTransactio
 			// Check if this barrier has been opened. If so, we should skip synchronization on it.
 			if (::Invoke(OpGetBarrierOpen, BarrierId, CallerId))
 			{
-				UE_LOG(LogDisplayClusterFailover, VeryVerbose, TEXT("Txn SYNC@%s: %s [%lu] - using cached data"),
+				UE_LOGF(LogDisplayClusterFailover, VeryVerbose, "Txn SYNC@%ls: %ls [%llu] - using cached data",
 					*TxnTargetNode, *TransactionName.ToString(), CurrentTransactionNum);
 
 				// Update local barrier history
@@ -875,7 +892,7 @@ EDisplayClusterCommResult FDisplayClusterFailoverNodeCtrlMain::ProcessTransactio
 				// Update context so this node will be used as destination
 				FDisplayClusterCtrlContext::Get().TargetNodeId = *TxnTargetNode;
 
-				UE_LOG(LogDisplayClusterFailover, VeryVerbose, TEXT("Txn SYNC@%s: %s [%lu] - sending request"),
+				UE_LOGF(LogDisplayClusterFailover, VeryVerbose, "Txn SYNC@%ls: %ls [%llu] - sending request",
 					*TxnTargetNode, *TransactionName.ToString(), CurrentTransactionNum);
 
 				// Perform transaction
@@ -891,14 +908,14 @@ EDisplayClusterCommResult FDisplayClusterFailoverNodeCtrlMain::ProcessTransactio
 			}
 		}
 
-		UE_LOG(LogDisplayClusterFailover, Log, TEXT("Txn SYNC@%s: %s [%lu] - request failed"),
+		UE_LOGF(LogDisplayClusterFailover, Log, "Txn SYNC@%ls: %ls [%llu] - request failed",
 			*TxnTargetNode, *TransactionName.ToString(), CurrentTransactionNum);
 
 		// Being here means the primary node has failed. Trigger the drop procedure.
 		GDisplayCluster->GetPrivateClusterMgr()->DropNode(TxnTargetNode, IPDisplayClusterClusterManager::ENodeDropReason::Failed);
 	}
 
-	UE_LOG(LogDisplayClusterFailover, Verbose, TEXT("Txn SYNC end: %s [%lu]"), *TransactionName.ToString(), CurrentTransactionNum);
+	UE_LOGF(LogDisplayClusterFailover, Verbose, "Txn SYNC end: %ls [%llu]", *TransactionName.ToString(), CurrentTransactionNum);
 
 	IncrementTransactionCounter(TransactionName);
 
@@ -914,7 +931,7 @@ EDisplayClusterCommResult FDisplayClusterFailoverNodeCtrlMain::ProcessTransactio
 
 	const uint64 CurrentTransactionNum = GetTransactionCounter(TransactionName);
 
-	UE_LOG(LogDisplayClusterFailover, Verbose, TEXT("Txn MCAST beg: %s [%lu]"),
+	UE_LOGF(LogDisplayClusterFailover, Verbose, "Txn MCAST beg: %ls [%llu]",
 		*TransactionName.ToString(), CurrentTransactionNum);
 
 	// For each target there will be a separate transaction
@@ -933,7 +950,7 @@ EDisplayClusterCommResult FDisplayClusterFailoverNodeCtrlMain::ProcessTransactio
 			// Update context so this node will be used as destination
 			FDisplayClusterCtrlContext::Get().TargetNodeId = *TxnTargetNode;
 
-			UE_LOG(LogDisplayClusterFailover, VeryVerbose, TEXT("Txn MCAST@%s: %s [%lu] - sending request"),
+			UE_LOGF(LogDisplayClusterFailover, VeryVerbose, "Txn MCAST@%ls: %ls [%llu] - sending request",
 				*TxnTargetNode, *TransactionName.ToString(), CurrentTransactionNum);
 
 			// Perform transaction
@@ -946,14 +963,14 @@ EDisplayClusterCommResult FDisplayClusterFailoverNodeCtrlMain::ProcessTransactio
 			}
 		}
 
-		UE_LOG(LogDisplayClusterFailover, Log, TEXT("Txn MCAST@%s: %s [%lu] - request failed"),
+		UE_LOGF(LogDisplayClusterFailover, Log, "Txn MCAST@%ls: %ls [%llu] - request failed",
 			*TxnTargetNode, *TransactionName.ToString(), CurrentTransactionNum);
 
 		// Being here means the primary node has failed. Trigger the drop procedure.
 		GDisplayCluster->GetPrivateClusterMgr()->DropNode(TxnTargetNode, IPDisplayClusterClusterManager::ENodeDropReason::Failed);
 	}
 
-	UE_LOG(LogDisplayClusterFailover, Verbose, TEXT("Txn MCAST end: %s [%lu]"), *TransactionName.ToString(), CurrentTransactionNum);
+	UE_LOGF(LogDisplayClusterFailover, Verbose, "Txn MCAST end: %ls [%llu]", *TransactionName.ToString(), CurrentTransactionNum);
 
 	IncrementTransactionCounter(TransactionName);
 
@@ -969,7 +986,7 @@ EDisplayClusterCommResult FDisplayClusterFailoverNodeCtrlMain::ProcessTransactio
 
 	const uint64 CurrentTransactionNum = GetTransactionCounter(TransactionName);
 
-	UE_LOG(LogDisplayClusterFailover, Verbose, TEXT("RECOVERY beg: %s [%lu] - requesting data from '%s'"),
+	UE_LOGF(LogDisplayClusterFailover, Verbose, "RECOVERY beg: %ls [%llu] - requesting data from '%ls'",
 		*TransactionName.ToString(), CurrentTransactionNum, *TxnTargetNode);
 
 	// Update context so this node will be used as destination
@@ -978,7 +995,7 @@ EDisplayClusterCommResult FDisplayClusterFailoverNodeCtrlMain::ProcessTransactio
 	// Perform transaction
 	const EDisplayClusterCommResult CommResult = ::Invoke(OpSendReq);
 
-	UE_LOG(LogDisplayClusterFailover, Verbose, TEXT("RECOVERY end: %s [%lu]"),
+	UE_LOGF(LogDisplayClusterFailover, Verbose, "RECOVERY end: %ls [%llu]",
 		*TransactionName.ToString(), CurrentTransactionNum);
 
 	IncrementTransactionCounter(TransactionName);

@@ -39,9 +39,6 @@ void SSequencerFilterBar::Construct(const FArguments& InArgs, const TSharedRef<F
 {
 	WeakFilterBar = InFilterBar;
 
-	WeakSearchBox = InArgs._FilterSearchBox;
-	FilterBarLayout = InArgs._FilterBarLayout;
-	bCanChangeOrientation = InArgs._CanChangeOrientation;
 	FilterPillStyle = InArgs._FilterPillStyle;
 
 	ContextMenu = MakeShared<FSequencerFilterBarContextMenu>();
@@ -52,40 +49,24 @@ void SSequencerFilterBar::Construct(const FArguments& InArgs, const TSharedRef<F
 
 	ChildSlot
 	[
-		SAssignNew(FilterBoxWidget, SWidgetSwitcher)
-		.WidgetIndex_Lambda([this]()
-			{
-				return (FilterBarLayout == EFilterBarLayout::Horizontal) ? 0 : 1;
-			})
-		+ SWidgetSwitcher::Slot()
-		.Padding(FMargin(0.f, 2.f, 0.f, 0.f))
+		SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot()
 		[
-			SNew(SHorizontalBox)
-			+ SHorizontalBox::Slot()
-			[
-				HorizontalContainerWidget.ToSharedRef()
-			]
-			+ SHorizontalBox::Slot()
-			.AutoWidth()
-			[
-				HorizontalContainerWidget->CreateWrapButton()
-			]
+			HorizontalContainerWidget.ToSharedRef()
 		]
-		+ SWidgetSwitcher::Slot()
+		+ SHorizontalBox::Slot()
+		.AutoWidth()
 		[
-			SAssignNew(VerticalContainerWidget, SScrollBox)
-			.Visibility_Lambda([this]()
-				{
-				   return HasAnyFilterWidgets() ? EVisibility::Visible : EVisibility::Collapsed;
-				})
+			HorizontalContainerWidget->CreateWrapButton()
 		]
 	];
-
-	AttachFilterSearchBox(InArgs._FilterSearchBox);
-
+	
 	CreateFilterWidgetsFromConfig();
 
 	InFilterBar->OnFiltersChanged().AddSP(this, &SSequencerFilterBar::OnFiltersChanged);
+	InFilterBar->OnMuteFiltersChanged().AddSP(this, &SSequencerFilterBar::OnMuteStateChanged);
+	
+	OnMuteStateChanged(InFilterBar->AreFiltersMuted());
 }
 
 FReply SSequencerFilterBar::OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
@@ -117,64 +98,6 @@ TSharedPtr<FSequencerFilterBar> SSequencerFilterBar::GetFilterBar() const
 	return WeakFilterBar.Pin();
 }
 
-void SSequencerFilterBar::SetTextFilterString(const FString& InText)
-{
-	const TSharedPtr<FSequencerFilterBar> FilterBar = WeakFilterBar.Pin();
-	if (!FilterBar.IsValid())
-	{
-		return;
-	}
-
-	if (const TSharedPtr<SSequencerSearchBox> SearchBox = WeakSearchBox.Pin())
-	{
-		if (!InText.Equals(SearchBox->GetText().ToString()))
-		{
-			SearchBox->SetText(FText::FromString(InText));
-		}
-
-		SearchBox->SetError(FilterBar->GetFilterErrorText());
-	}
-}
-
-FText SSequencerFilterBar::GetFilterErrorText() const
-{
-	return WeakFilterBar.IsValid() ? WeakFilterBar.Pin()->GetFilterErrorText() : FText::GetEmpty();
-}
-
-EFilterBarLayout SSequencerFilterBar::GetLayout() const
-{
-	return FilterBarLayout;
-}
-
-void SSequencerFilterBar::SetLayout(const EFilterBarLayout InFilterBarLayout)
-{
-	if (!bCanChangeOrientation)
-	{
-		return;
-	}
-
-	FilterBarLayout = InFilterBarLayout;
-
-	HorizontalContainerWidget->ClearChildren();
-	VerticalContainerWidget->ClearChildren();
-
-	for (const TPair<TSharedRef<FSequencerTrackFilter>, TSharedRef<SSequencerFilter>>& FilterPair : FilterWidgets)
-	{
-		AddWidgetToLayout(FilterPair.Value);
-	}
-}
-
-void SSequencerFilterBar::AttachFilterSearchBox(const TSharedPtr<SSequencerSearchBox>& InFilterSearchBox)
-{
-	if (InFilterSearchBox)
-	{
-		WeakSearchBox = InFilterSearchBox;
-
-		InFilterSearchBox->SetOnSaveSearchHandler(
-			 SFilterSearchBox::FOnSaveSearchClicked::CreateSP(this, &SSequencerFilterBar::CreateAddCustomTextFilterWindowFromSearch));
-	}
-}
-
 bool SSequencerFilterBar::HasAnyFilterWidgets() const
 {
 	return FilterWidgets.Num() > 0;
@@ -182,48 +105,17 @@ bool SSequencerFilterBar::HasAnyFilterWidgets() const
 
 void SSequencerFilterBar::AddWidgetToLayout(const TSharedRef<SWidget>& InWidget)
 {
-	FMargin SlotPadding = FMargin(1); // default editor-wide is FMargin(4, 2) for vertical only
-
-	if (FilterBarLayout == EFilterBarLayout::Horizontal)
-	{
-		switch (FilterPillStyle)
-		{
-		case EFilterPillStyle::Basic:
-			SlotPadding = FMargin(1); // default editor-wide is 2
-			break;
-		case EFilterPillStyle::Default:
-		default:
-			SlotPadding = FMargin(1); // default editor-wide is 3
-		}
-
-		HorizontalContainerWidget->AddSlot()
-			.AutoWidth()
-			.Padding(SlotPadding)
-			[
-				InWidget
-			];
-	}
-	else
-	{
-		VerticalContainerWidget->AddSlot()
-			.AutoSize()
-			.Padding(SlotPadding)
-			[
-				InWidget
-			];
-	}
+	HorizontalContainerWidget->AddSlot()
+		.AutoWidth()
+		.Padding(1)
+		[
+			InWidget
+		];
 }
 
 void SSequencerFilterBar::RemoveWidgetFromLayout(const TSharedRef<SWidget>& InWidget)
 {
-	if (FilterBarLayout == EFilterBarLayout::Horizontal)
-	{
-		HorizontalContainerWidget->RemoveSlot(InWidget);
-	}
-	else
-	{
-		VerticalContainerWidget->RemoveSlot(InWidget);
-	}
+	HorizontalContainerWidget->RemoveSlot(InWidget);
 }
 
 void SSequencerFilterBar::CreateAndAddFilterWidget(const TSharedRef<FSequencerTrackFilter>& InFilter)
@@ -337,7 +229,12 @@ void SSequencerFilterBar::AddFilterWidget(const TSharedRef<FSequencerTrackFilter
 			return InFilterA->GetDisplayName().CompareTo(InFilterB->GetDisplayName()) < 0;
 		});
 
-	AddWidgetToLayout(InFilterWidget);
+	// Make sure the widgets are rendered in alphabetical order.
+	HorizontalContainerWidget->ClearChildren();
+	for (const TPair<TSharedRef<FSequencerTrackFilter>, TSharedRef<SSequencerFilter>>& Pair : FilterWidgets)
+	{
+		AddWidgetToLayout(Pair.Value);
+	}
 }
 
 void SSequencerFilterBar::RemoveFilterWidget(const TSharedRef<FSequencerTrackFilter>& InFilter)
@@ -437,29 +334,6 @@ UWorld* SSequencerFilterBar::GetWorld() const
 	return PlaybackContext->GetWorld();
 }
 
-TWeakPtr<SSequencerSearchBox> SSequencerFilterBar::GetSearchBox() const
-{
-	return WeakSearchBox;
-}
-
-void SSequencerFilterBar::SetMuted(bool bInMuted)
-{
-	if (HorizontalContainerWidget.IsValid())
-	{
-		HorizontalContainerWidget->SetEnabled(!bInMuted);
-	}
-
-	if (VerticalContainerWidget.IsValid())
-	{
-		VerticalContainerWidget->SetEnabled(!bInMuted);
-	}
-
-	if (WeakSearchBox.IsValid())
-	{
-		WeakSearchBox.Pin()->SetEnabled(!bInMuted);
-	}
-}
-
 void SSequencerFilterBar::OnFiltersChanged(const ESequencerFilterChange InChangeType, const TSharedRef<FSequencerTrackFilter>& InFilter)
 {
 	switch (InChangeType)
@@ -485,52 +359,10 @@ void SSequencerFilterBar::OnFiltersChanged(const ESequencerFilterChange InChange
 	};
 }
 
-void SSequencerFilterBar::CreateAddCustomTextFilterWindowFromSearch(const FText& InSearchText)
+void SSequencerFilterBar::OnMuteStateChanged(bool bNewIsMuted)
 {
-	const TSharedPtr<FSequencerFilterBar> FilterBar = WeakFilterBar.Pin();
-	if (!FilterBar.IsValid())
-	{
-		return;
-	}
-
-	FCustomTextFilterData CustomTextFilterData;
-	CustomTextFilterData.FilterLabel = LOCTEXT("NewFilterName", "New Filter Name");
-	CustomTextFilterData.FilterString = InSearchText;
-
-	SSequencerCustomTextFilterDialog::CreateWindow_AddCustomTextFilter(FilterBar.ToSharedRef(), MoveTemp(CustomTextFilterData));
-}
-
-void SSequencerFilterBar::OnOpenTextExpressionHelp()
-{
-	const TSharedPtr<FSequencerFilterBar> FilterBar = WeakFilterBar.Pin();
-	if (!FilterBar.IsValid())
-	{
-		return;
-	}
-
-	FFilterExpressionHelpDialogConfig Config;
-	Config.IdentifierName = TEXT("SequencerCustomTextFilterHelp");
-	Config.DialogTitle = LOCTEXT("SequencerCustomTextFilterHelp", "Sequencer Custom Text Filter Help");
-	Config.TextFilterExpressionContexts = FilterBar->GetTextFilterExpressionContexts();
-
-	SFilterExpressionHelpDialog::Open(MoveTemp(Config));
-}
-void SSequencerFilterBar::SaveCurrentFilterSetAsCustomTextFilter()
-{
-	const TSharedPtr<FSequencerFilterBar> FilterBar = WeakFilterBar.Pin();
-	if (!FilterBar.IsValid())
-	{
-		return;
-	}
-
-	FCustomTextFilterData CustomTextFilterData;
-	CustomTextFilterData.FilterString = FText::FromString(FilterBar->GenerateTextFilterStringFromEnabledFilters());
-	if (CustomTextFilterData.FilterLabel.IsEmpty())
-	{
-		CustomTextFilterData.FilterLabel = LOCTEXT("NewFilterName", "New Filter Name");
-	}
-
-	SSequencerCustomTextFilterDialog::CreateWindow_AddCustomTextFilter(FilterBar.ToSharedRef(), MoveTemp(CustomTextFilterData));
+	const bool bIsEnabled = !bNewIsMuted;
+	HorizontalContainerWidget->SetEnabled(bIsEnabled);
 }
 
 void SSequencerFilterBar::CreateFilterWidgetsFromConfig()
@@ -544,19 +376,14 @@ void SSequencerFilterBar::CreateFilterWidgetsFromConfig()
 	USequencerSettings* const SequencerSettings = FilterBar->GetSequencer().GetSequencerSettings();
 	check(IsValid(SequencerSettings));
 
+	constexpr bool bSaveConfig = false;
 	const FName InstanceIdentifier = FilterBar->GetIdentifier();
-	FSequencerFilterBarConfig* const Config = SequencerSettings->FindTrackFilterBar(InstanceIdentifier);
-	if (!Config)
-	{
-		UE_LOG(LogSequencer, Error, TEXT("SSequencerFilterBar requires that you specify a FilterBarIdentifier to load settings"));
-		return;
-	}
+	const FSequencerFilterBarConfig& Config = SequencerSettings->FindOrAddTrackFilterBar(InstanceIdentifier, bSaveConfig);
 
 	RemoveAllFilterWidgets();
 
 	const TSet<TSharedRef<FFilterCategory>> DisplayableCategories = FilterBar->GetConfigCategories();
-
-	auto LoadFilterFromConfig = [this, &Config, &DisplayableCategories](const TSharedRef<FSequencerTrackFilter>& InFilter)
+	const auto LoadFilterFromConfig = [this, &Config, &DisplayableCategories](const TSharedRef<FSequencerTrackFilter>& InFilter)
 	{
 		const TSharedPtr<FFilterCategory> FilterCategory = InFilter->GetCategory();
 		if (FilterCategory.IsValid() && !DisplayableCategories.Contains(FilterCategory.ToSharedRef()))
@@ -565,7 +392,7 @@ void SSequencerFilterBar::CreateFilterWidgetsFromConfig()
 		}
 
 		const FString FilterName = InFilter->GetDisplayName().ToString();
-		if (!Config->IsFilterEnabled(FilterName))
+		if (!Config.IsFilterEnabled(FilterName))
 		{
 			return;
 		}

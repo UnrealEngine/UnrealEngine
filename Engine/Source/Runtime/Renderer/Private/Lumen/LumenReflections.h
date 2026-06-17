@@ -2,11 +2,12 @@
 
 #pragma once
 
+#include "FrontLayerTranslucency.h"
+
 #include "CoreTypes.h"
 #include "BlueNoise.h"
 #include "ShaderParameterMacros.h"
 
-class FLumenCardTracingInputs;
 class FLumenCardTracingParameters;
 class FLumenMeshSDFGridParameters;
 class FRDGBuilder;
@@ -18,6 +19,7 @@ class FViewFamilyInfo;
 class FViewInfo;
 struct FLumenSceneFrameTemporaries;
 struct FSceneTextures;
+struct FTiledReflection;
 enum class EDiffuseIndirectMethod;
 enum class EReflectionsMethod;
 enum class ERDGPassFlags : uint16;
@@ -82,7 +84,8 @@ BEGIN_SHADER_PARAMETER_STRUCT(FLumenReflectionTracingParameters, )
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, TraceBookmark)
 
 	SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2DArray<float3>, RWTraceRadiance)
-	SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2DArray<float3>, RWTraceBackgroundVisibility)
+	SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2DArray<float3>, RWTraceThroughput)
+	SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2DArray<UNORM float2>, RWTraceBackgroundVisibility)
 	SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2DArray<float>, RWTraceHit)
 	SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2DArray<uint>, RWTraceMaterialId)
 	SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2DArray<uint2>, RWTraceBookmark)
@@ -108,6 +111,15 @@ BEGIN_SHADER_PARAMETER_STRUCT(FCompactedReflectionTraceParameters, )
 	RDG_BUFFER_ACCESS(IndirectArgs, ERHIAccess::IndirectArgs)
 	RDG_BUFFER_ACCESS(RayTraceDispatchIndirectArgs, ERHIAccess::IndirectArgs | ERHIAccess::SRVCompute)
 END_SHADER_PARAMETER_STRUCT()
+
+struct FLumenReflectionsConfig
+{
+	FTiledReflection* TiledReflection = nullptr;
+	FIntPoint DownsampleFactorXY = -1;
+	bool bScreenSpaceReconstruction = true;
+	bool bDenoising = true;
+	const FFrontLayerTranslucencyData* FrontLayerTranslucencyData = nullptr;
+};
 
 namespace LumenReflections
 {

@@ -82,6 +82,8 @@ void SProjectLauncherDeployToDeviceSettings::Construct(const FArguments& InArgs,
 /* SProjectLauncherDeployToDeviceSettings callbacks
  *****************************************************************************/
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
 void SProjectLauncherDeployToDeviceSettings::HandleIncrementalCheckBoxCheckStateChanged(ECheckBoxState NewState)
 {
 	ILauncherProfilePtr SelectedProfile = Model->GetSelectedProfile();
@@ -107,4 +109,7 @@ ECheckBoxState SProjectLauncherDeployToDeviceSettings::HandleIncrementalCheckBox
 
 	return ECheckBoxState::Unchecked;
 }
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 #undef LOCTEXT_NAMESPACE

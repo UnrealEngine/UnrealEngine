@@ -48,14 +48,18 @@ FNetToken FNameTokenStore::GetOrCreateToken(FName Name)
 
 FNetTokenDataStore::FNetTokenStoreKey FNameTokenStore::GetOrCreateTokenStoreKey(FName Name)
 {
-	if (const FNetTokenStoreKey* ExistingKey = FNameToKey.Find(Name))
 	{
-		return *ExistingKey;
+		UE_IRIS_PARALLEL_EXPR(UE::TRWScopeLock FNameReadLock(NameTokenStoreMutex, SLT_ReadOnly));
+		if (const FNetTokenStoreKey* ExistingKey = FNameToKey.Find(Name))
+		{
+			return *ExistingKey;
+		}
 	}
 
 	const FNetTokenStoreKey NewKey = GetNextNetTokenStoreKey();
 	if (NewKey.IsValid())
 	{
+		UE_IRIS_PARALLEL_EXPR(UE::TRWScopeLock FNameWriteLock(NameTokenStoreMutex, SLT_Write));
 		StoredFNames.Add(Name);
 		FNameToKey.Add(Name, NewKey);
 
@@ -85,7 +89,7 @@ FName FNameTokenStore::ResolveToken(FNetToken Token, const FNetTokenStoreState* 
 		}
 		else
 		{
-			UE_LOG(LogNetToken, Error, TEXT("FNameTokenStore::ResolveToken failed to resolve %s in NetTokenDataStore: %s"), *Token.ToString(), *GetTokenStoreName().ToString());
+			UE_LOGF(LogNetToken, Error, "FNameTokenStore::ResolveToken failed to resolve %ls in NetTokenDataStore: %ls", *Token.ToString(), *GetTokenStoreName().ToString());
 		}
 	}
 

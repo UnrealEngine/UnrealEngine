@@ -172,11 +172,17 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Sprite Rendering")
 	ENiagaraRendererSourceDataMode SourceMode = ENiagaraRendererSourceDataMode::Particles;
 
-	/** Imagine the particle texture having an arrow pointing up, these modes define how the particle aligns that texture to other particle attributes.*/
+	/**
+	Imagine the particle texture having an arrow pointing up, these modes define how the particle aligns that texture to other particle attributes.
+	Automatic mode will select between Unaligned & CustomAlignment depending on if SpriteAlignment binding is valid.
+	*/
 	UPROPERTY(EditAnywhere, Category = "Sprite Rendering")
 	ENiagaraSpriteAlignment Alignment = ENiagaraSpriteAlignment::Automatic;
 
-	/** Determines how the particle billboard orients itself relative to the camera.*/
+	/**
+	Determines how the particle billboard orients itself relative to the camera.
+	Automatic mode will select FaceCamera or CustomFacingVector depending on if SpriteFacing binding is valid
+	*/
 	UPROPERTY(EditAnywhere, Category = "Sprite Rendering")
 	ENiagaraSpriteFacingMode FacingMode = ENiagaraSpriteFacingMode::Automatic;
 
@@ -220,7 +226,7 @@ public:
 	The component controls if shadows are enabled, this flag allows you to disable the renderer casting shadows.
 	*/
 	UPROPERTY(EditAnywhere, Category = "Rendering")
-	uint8 bCastShadows : 1 = 1; //-V570
+	uint8 bCastShadows : 1 = 1;
 
 #if WITH_EDITORONLY_DATA
 	/**
@@ -389,6 +395,10 @@ public:
 	/** Use the cutout texture from the material opacity mask, or if none exist, from the material opacity.	*/
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Cutout")
 	bool bUseMaterialCutoutTexture;
+
+	/** When enabled cutouts for SubUVs will generated like there is a single frame rather than atlasing the texture. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Cutout")
+	bool bCutoutIgnoreSubUV = false;
 
 	/** Texture to generate bounding geometry from.	*/
 	UPROPERTY(EditAnywhere, Category="Cutout", meta = (EditCondition = "!bUseMaterialCutoutTexture", EditConditionHides))

@@ -52,7 +52,7 @@ static bool TestMatricesDoubleEqual(FMatrix44d& Mat0, FMatrix44d& Mat1, double T
 			double Diff = Mat0.M[Row][Column] - Mat1.M[Row][Column];
 			if (FMath::Abs(Diff) > Tolerance)
 			{
-				UE_LOG(LogUnrealColorManagementTest, Log, TEXT("Bad(%.8f) at [%i, %i]"), Diff, Row, Column);
+				UE_LOGF(LogUnrealColorManagementTest, Log, "Bad(%.8f) at [%i, %i]", Diff, Row, Column);
 				return false;
 			}
 		}
@@ -276,6 +276,149 @@ static void TestLuminance()
 
 	LuminanceFactors = FColorSpace(EColorSpace::Rec2020).GetLuminanceFactors();
 	CHECK_MESSAGE(TEXT("Rec2020 luminance factors equality test"), LuminanceFactors.Equals(FLinearColor(0.262700212011f, 0.677998071519f, 0.0593017164699f), UE_SMALL_NUMBER));
+}
+
+TEST_CASE_NAMED(FHLG2100TransferFunctionsTest, "System::ColorManagement::HLG2100TransferFunctions", "[EditorContext][EngineFilter]")
+{
+	using namespace UE::Color;
+
+	SECTION("OETF piecewise boundary")
+	{
+		// Verify the piecewise boundary maps correctly: E = 1/12 <-> E' = 0.5
+		CHECK_MESSAGE(TEXT("HLG OETF at boundary (1/12) should equal 0.5"), FMath::IsNearlyEqual(EncodeHLG(1.0f / 12.0f), 0.5f, UE_SMALL_NUMBER));
+		CHECK_MESSAGE(TEXT("HLG inverse OETF at boundary (0.5) should equal 1/12"), FMath::IsNearlyEqual(DecodeHLG(0.5f), 1.0f / 12.0f, UE_SMALL_NUMBER));
+	}
+
+	SECTION("OETF negative values")
+	{
+		// HLG OETF should handle negative values via CopySign
+		float Positive = EncodeHLG(0.5f);
+		float Negative = EncodeHLG(-0.5f);
+		CHECK_MESSAGE(TEXT("HLG OETF negative value should mirror positive"), FMath::IsNearlyEqual(Negative, -Positive, UE_SMALL_NUMBER));
+	}
+
+	SECTION("Reference White scaling via GetReferenceWhiteLinearScale")
+	{
+		// BT.2408 + HLG decode: 75% HLG signal (BT.2100 linear = DecodeHLG(0.75)) should map to UE scene-linear 1.0.
+		const float HLGDecodeScale = GetReferenceWhiteLinearScale(EEncoding::HLG, EReferenceWhite::BT2408, EReferenceWhiteDirection::Decode);
+		CHECK_MESSAGE(TEXT("HLG + BT2408 decode-scale times DecodeHLG(0.75) should equal 1.0"),
+			FMath::IsNearlyEqual(HLGDecodeScale * DecodeHLG(0.75f), 1.0f, 1e-4f));
+		// The encode scale is the inverse.
+		const float HLGEncodeScale = GetReferenceWhiteLinearScale(EEncoding::HLG, EReferenceWhite::BT2408, EReferenceWhiteDirection::Encode);
+		CHECK_MESSAGE(TEXT("HLG + BT2408 encode-scale should equal 1 / decode-scale"),
+			FMath::IsNearlyEqual(HLGEncodeScale, 1.0f / HLGDecodeScale, 1e-4f));
+		// BT.2408 + PQ: 203 nits <-> UE scene-linear 1.0.
+		CHECK_MESSAGE(TEXT("ST2084 + BT2408 decode-scale should equal 1/203"),
+			FMath::IsNearlyEqual(GetReferenceWhiteLinearScale(EEncoding::ST2084, EReferenceWhite::BT2408, EReferenceWhiteDirection::Decode), 1.0f / 203.0f, 1e-6f));
+		CHECK_MESSAGE(TEXT("ST2084 + BT2408 encode-scale should equal 203"),
+			FMath::IsNearlyEqual(GetReferenceWhiteLinearScale(EEncoding::ST2084, EReferenceWhite::BT2408, EReferenceWhiteDirection::Encode), 203.0f, 1e-6f));
+		// None passes through unchanged in either direction.
+		CHECK_MESSAGE(TEXT("None + ST2084 decode-scale should equal 1.0"),
+			FMath::IsNearlyEqual(GetReferenceWhiteLinearScale(EEncoding::ST2084, EReferenceWhite::None, EReferenceWhiteDirection::Decode), 1.0f, 1e-6f));
+		CHECK_MESSAGE(TEXT("None + HLG encode-scale should equal 1.0"),
+			FMath::IsNearlyEqual(GetReferenceWhiteLinearScale(EEncoding::HLG, EReferenceWhite::None, EReferenceWhiteDirection::Encode), 1.0f, 1e-6f));
+		// BT1886 reproduces the pre-BT.2408 media pipeline convention.
+		CHECK_MESSAGE(TEXT("BT1886 + ST2084 decode-scale should equal 1/100"),
+			FMath::IsNearlyEqual(GetReferenceWhiteLinearScale(EEncoding::ST2084, EReferenceWhite::BT1886, EReferenceWhiteDirection::Decode), 1.0f / 100.0f, 1e-6f));
+		// BT1886 + HLG uses an in-house 100-nit convention: BT.2100 linear = (100/1000)^(1/1.2).
+		const float ExpectedBT1886HlgEncodeScale = FMath::Pow(100.0f / 1000.0f, 1.0f / 1.2f);
+		CHECK_MESSAGE(TEXT("BT1886 + HLG encode-scale should equal (100/1000)^(1/1.2)"),
+			FMath::IsNearlyEqual(GetReferenceWhiteLinearScale(EEncoding::HLG, EReferenceWhite::BT1886, EReferenceWhiteDirection::Encode), ExpectedBT1886HlgEncodeScale, 1e-6f));
+		CHECK_MESSAGE(TEXT("BT1886 + HLG decode-scale should equal its inverse"),
+			FMath::IsNearlyEqual(GetReferenceWhiteLinearScale(EEncoding::HLG, EReferenceWhite::BT1886, EReferenceWhiteDirection::Decode), 1.0f / ExpectedBT1886HlgEncodeScale, 1e-4f));
+		CHECK_MESSAGE(TEXT("BT1886 + ST2084 encode-scale should equal 100"),
+			FMath::IsNearlyEqual(GetReferenceWhiteLinearScale(EEncoding::ST2084, EReferenceWhite::BT1886, EReferenceWhiteDirection::Encode), 100.0f, 1e-6f));
+		// DisableNormalization always resolves to 1.0 regardless of encoding or direction.
+		CHECK_MESSAGE(TEXT("DisableNormalization + ST2084 decode-scale should equal 1.0"),
+			FMath::IsNearlyEqual(GetReferenceWhiteLinearScale(EEncoding::ST2084, EReferenceWhite::DisableNormalization, EReferenceWhiteDirection::Decode), 1.0f, 1e-6f));
+		CHECK_MESSAGE(TEXT("DisableNormalization + HLG encode-scale should equal 1.0"),
+			FMath::IsNearlyEqual(GetReferenceWhiteLinearScale(EEncoding::HLG, EReferenceWhite::DisableNormalization, EReferenceWhiteDirection::Encode), 1.0f, 1e-6f));
+		CHECK_MESSAGE(TEXT("DisableNormalization + Linear decode-scale should equal 1.0"),
+			FMath::IsNearlyEqual(GetReferenceWhiteLinearScale(EEncoding::Linear, EReferenceWhite::DisableNormalization, EReferenceWhiteDirection::Decode), 1.0f, 1e-6f));
+	}
+
+	SECTION("BT.2100 round-trip at default luminance")
+	{
+		// Encode then decode should produce identity for display-referred colors.
+		// Note: black and single-channel colors are excluded because the OOTF luminance weighting
+		// (Ys^(gamma-1)) is degenerate at zero luminance, making round-trip undefined.
+		const FLinearColor TestColors[] = {
+			FLinearColor(100.0f, 200.0f, 50.0f),
+			FLinearColor(500.0f, 500.0f, 500.0f),
+			FLinearColor(1000.0f, 1000.0f, 1000.0f),
+			FLinearColor(10.0f, 50.0f, 30.0f),
+		};
+
+		for (const FLinearColor& Src : TestColors)
+		{
+			FLinearColor Encoded = EncodeHLG_2100(Src);
+			FLinearColor Decoded = DecodeHLG_2100(Encoded);
+
+			bool bRClose = FMath::IsNearlyEqual(Decoded.R, Src.R, FMath::Abs(Src.R) * UE_KINDA_SMALL_NUMBER);
+			bool bGClose = FMath::IsNearlyEqual(Decoded.G, Src.G, FMath::Abs(Src.G) * UE_KINDA_SMALL_NUMBER);
+			bool bBClose = FMath::IsNearlyEqual(Decoded.B, Src.B, FMath::Abs(Src.B) * UE_KINDA_SMALL_NUMBER);
+			CHECK_MESSAGE(TEXT("BT.2100 round-trip should preserve color values"), bRClose && bGClose && bBClose);
+		}
+	}
+
+	SECTION("BT.2100 round-trip at various peak luminances")
+	{
+		const FLinearColor Src(200.0f, 400.0f, 100.0f);
+		const float PeakLuminances[] = { 400.0f, 1000.0f, 2000.0f, 4000.0f };
+
+		for (float Peak : PeakLuminances)
+		{
+			FLinearColor Encoded = EncodeHLG_2100(Src, Peak);
+			FLinearColor Decoded = DecodeHLG_2100(Encoded, Peak);
+
+			bool bRClose = FMath::IsNearlyEqual(Decoded.R, Src.R, FMath::Abs(Src.R) * UE_KINDA_SMALL_NUMBER);
+			bool bGClose = FMath::IsNearlyEqual(Decoded.G, Src.G, FMath::Abs(Src.G) * UE_KINDA_SMALL_NUMBER);
+			bool bBClose = FMath::IsNearlyEqual(Decoded.B, Src.B, FMath::Abs(Src.B) * UE_KINDA_SMALL_NUMBER);
+			CHECK_MESSAGE(TEXT("BT.2100 round-trip at varying peak luminance should preserve color values"), bRClose && bGClose && bBClose);
+		}
+	}
+
+	SECTION("BT.2100 round-trip with black luminance")
+	{
+		const FLinearColor Src(300.0f, 600.0f, 150.0f);
+		const float PeakLuminance = 1000.0f;
+		const float BlackLuminance = 0.01f;
+
+		FLinearColor Encoded = EncodeHLG_2100(Src, PeakLuminance, BlackLuminance);
+		FLinearColor Decoded = DecodeHLG_2100(Encoded, PeakLuminance, BlackLuminance);
+
+		bool bRClose = FMath::IsNearlyEqual(Decoded.R, Src.R, FMath::Abs(Src.R) * UE_KINDA_SMALL_NUMBER);
+		bool bGClose = FMath::IsNearlyEqual(Decoded.G, Src.G, FMath::Abs(Src.G) * UE_KINDA_SMALL_NUMBER);
+		bool bBClose = FMath::IsNearlyEqual(Decoded.B, Src.B, FMath::Abs(Src.B) * UE_KINDA_SMALL_NUMBER);
+		CHECK_MESSAGE(TEXT("BT.2100 round-trip with black luminance should preserve color values"), bRClose && bGClose && bBClose);
+	}
+
+	SECTION("BT.2100 black input does not produce NaN at low peak luminance")
+	{
+		// PeakLuminance below ~302 cd/m^2 yields Gamma < 1 via HLG_SystemGamma_Extended,
+		// making the OOTF exponent (Gamma-1) negative. Without a zero-luminance guard,
+		// pow(0, negative) = +inf and inf * 0 = NaN.
+		const FLinearColor Black(0.0f, 0.0f, 0.0f, 1.0f);
+		const float LowPeakLuminances[] = { 100.0f, 200.0f, 300.0f };
+
+		for (float Peak : LowPeakLuminances)
+		{
+			FLinearColor Encoded = EncodeHLG_2100(Black, Peak);
+			CHECK_MESSAGE(TEXT("Encoding black at low peak luminance must not produce NaN"),
+				!FMath::IsNaN(Encoded.R) && !FMath::IsNaN(Encoded.G) && !FMath::IsNaN(Encoded.B));
+
+			FLinearColor Decoded = DecodeHLG_2100(Encoded, Peak);
+			CHECK_MESSAGE(TEXT("Decoding black at low peak luminance must not produce NaN"),
+				!FMath::IsNaN(Decoded.R) && !FMath::IsNaN(Decoded.G) && !FMath::IsNaN(Decoded.B));
+
+			CHECK_MESSAGE(TEXT("Black should round-trip to black RGB"),
+				FMath::IsNearlyZero(Decoded.R) && FMath::IsNearlyZero(Decoded.G) && FMath::IsNearlyZero(Decoded.B));
+
+			CHECK_MESSAGE(TEXT("Alpha should be preserved through BT.2100 round-trip"),
+				FMath::IsNearlyEqual(Decoded.A, 1.0f, UE_SMALL_NUMBER));
+		}
+	}
+
 }
 
 TEST_CASE_NAMED(FColorSpaceTest, "System::ColorManagement::ColorSpace", "[EditorContext][EngineFilter]")

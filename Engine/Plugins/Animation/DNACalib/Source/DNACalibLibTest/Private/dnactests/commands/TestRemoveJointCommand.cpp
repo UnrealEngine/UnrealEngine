@@ -13,18 +13,17 @@
 namespace {
 
 class RemoveJointCommandTest : public ::testing::Test {
-    protected:
-        void SetUp() override {
-            JointDNAReader fixtures;
-            output = dnac::makeScoped<dnac::DNACalibDNAReader>(&fixtures);
-        }
+protected:
+    void SetUp() override {
+        JointDNAReader fixtures;
+        output = dnac::makeScoped<dnac::DNACalibDNAReader>(&fixtures);
+    }
 
-        void TearDown() override {
-        }
+    void TearDown() override {
+    }
 
-    protected:
-        dnac::ScopedPtr<dnac::DNACalibDNAReader, dnac::FactoryDestroy<dnac::DNACalibDNAReader> > output;
-
+protected:
+    dnac::ScopedPtr<dnac::DNACalibDNAReader, dnac::FactoryDestroy<dnac::DNACalibDNAReader>> output;
 };
 
 }  // namespace
@@ -69,24 +68,24 @@ TEST_F(RemoveJointCommandTest, RemoveSingleJoint) {
     ASSERT_EQ(output->getJointGroupCount(), 1u);
 
     static const std::uint16_t expectedJointIndices[] = {0u, 1u};
-    ASSERT_ELEMENTS_EQ(output->getJointGroupJointIndices(0), (dnac::ConstArrayView<std::uint16_t>{expectedJointIndices, 2ul}),
+    ASSERT_ELEMENTS_EQ(output->getJointGroupJointIndices(0),
+                       (dnac::ConstArrayView<std::uint16_t>{expectedJointIndices, 2ul}),
                        2ul);
 
     static const std::uint16_t expectedLODs[] = {2u, 1u};
     ASSERT_ELEMENTS_EQ(output->getJointGroupLODs(0), (dnac::ConstArrayView<std::uint16_t>{expectedLODs, 2ul}), 2ul);
 
     static const std::uint16_t expectedInputIndices[] = {13, 56, 120};
-    ASSERT_ELEMENTS_EQ(output->getJointGroupInputIndices(0), (dnac::ConstArrayView<std::uint16_t>{expectedInputIndices, 3ul}),
+    ASSERT_ELEMENTS_EQ(output->getJointGroupInputIndices(0),
+                       (dnac::ConstArrayView<std::uint16_t>{expectedInputIndices, 3ul}),
                        3ul);
 
     static const std::uint16_t expectedOutputIndices[] = {8, 9};
-    ASSERT_ELEMENTS_EQ(output->getJointGroupOutputIndices(0), (dnac::ConstArrayView<std::uint16_t>{expectedOutputIndices, 2ul}),
+    ASSERT_ELEMENTS_EQ(output->getJointGroupOutputIndices(0),
+                       (dnac::ConstArrayView<std::uint16_t>{expectedOutputIndices, 2ul}),
                        2ul);
 
-    static const float expectedValues[] = {
-        0.5f, 0.2f, 0.3f,
-        0.1f, 0.75f, 1.0f
-    };
+    static const float expectedValues[] = {0.5f, 0.2f, 0.3f, 0.1f, 0.75f, 1.0f};
     ASSERT_ELEMENTS_EQ(output->getJointGroupValues(0), (dnac::ConstArrayView<float>{expectedValues, 6ul}), 6ul);
 
     ASSERT_EQ(output->getSkinWeightsCount(0), 4u);
@@ -161,23 +160,24 @@ TEST_F(RemoveJointCommandTest, RemoveMultipleJoints) {
     ASSERT_EQ(output->getJointGroupCount(), 1u);
 
     static const std::uint16_t expectedJointIndices[] = {0u};
-    ASSERT_ELEMENTS_EQ(output->getJointGroupJointIndices(0), (dnac::ConstArrayView<std::uint16_t>{expectedJointIndices, 1ul}),
+    ASSERT_ELEMENTS_EQ(output->getJointGroupJointIndices(0),
+                       (dnac::ConstArrayView<std::uint16_t>{expectedJointIndices, 1ul}),
                        1ul);
 
     static const std::uint16_t expectedLODs[] = {1u, 1u};
     ASSERT_ELEMENTS_EQ(output->getJointGroupLODs(0), (dnac::ConstArrayView<std::uint16_t>{expectedLODs, 2ul}), 2ul);
 
     static const std::uint16_t expectedInputIndices[] = {13, 56, 120};
-    ASSERT_ELEMENTS_EQ(output->getJointGroupInputIndices(0), (dnac::ConstArrayView<std::uint16_t>{expectedInputIndices, 3ul}),
+    ASSERT_ELEMENTS_EQ(output->getJointGroupInputIndices(0),
+                       (dnac::ConstArrayView<std::uint16_t>{expectedInputIndices, 3ul}),
                        3ul);
 
     static const std::uint16_t expectedOutputIndices[] = {8};
-    ASSERT_ELEMENTS_EQ(output->getJointGroupOutputIndices(0), (dnac::ConstArrayView<std::uint16_t>{expectedOutputIndices, 1u}),
+    ASSERT_ELEMENTS_EQ(output->getJointGroupOutputIndices(0),
+                       (dnac::ConstArrayView<std::uint16_t>{expectedOutputIndices, 1u}),
                        1u);
 
-    static const float expectedValues[] = {
-        0.5f, 0.2f, 0.3f
-    };
+    static const float expectedValues[] = {0.5f, 0.2f, 0.3f};
     ASSERT_ELEMENTS_EQ(output->getJointGroupValues(0), (dnac::ConstArrayView<float>{expectedValues, 3u}), 3u);
 
     ASSERT_EQ(output->getSkinWeightsCount(0), 4u);
@@ -342,24 +342,24 @@ TEST_F(RemoveJointCommandTest, RemoveJointNotInAnyLOD) {
     ASSERT_EQ(output->getJointGroupCount(), 1u);
 
     static const std::uint16_t expectedJointIndices[] = {0u, 1u, 2u};
-    ASSERT_ELEMENTS_EQ(output->getJointGroupJointIndices(0), (dnac::ConstArrayView<std::uint16_t>{expectedJointIndices, 3ul}),
+    ASSERT_ELEMENTS_EQ(output->getJointGroupJointIndices(0),
+                       (dnac::ConstArrayView<std::uint16_t>{expectedJointIndices, 3ul}),
                        3ul);
 
     static const std::uint16_t expectedLODs[] = {4u, 2u};
     ASSERT_ELEMENTS_EQ(output->getJointGroupLODs(0), (dnac::ConstArrayView<std::uint16_t>{expectedLODs, 2ul}), 2ul);
 
     static const std::uint16_t expectedInputIndices[] = {13, 56, 120};
-    ASSERT_ELEMENTS_EQ(output->getJointGroupInputIndices(0), (dnac::ConstArrayView<std::uint16_t>{expectedInputIndices, 3ul}),
+    ASSERT_ELEMENTS_EQ(output->getJointGroupInputIndices(0),
+                       (dnac::ConstArrayView<std::uint16_t>{expectedInputIndices, 3ul}),
                        3ul);
 
     static const std::uint16_t expectedOutputIndices[] = {8, 9, 17, 18};
-    ASSERT_ELEMENTS_EQ(output->getJointGroupOutputIndices(0), (dnac::ConstArrayView<std::uint16_t>{expectedOutputIndices, 4ul}),
+    ASSERT_ELEMENTS_EQ(output->getJointGroupOutputIndices(0),
+                       (dnac::ConstArrayView<std::uint16_t>{expectedOutputIndices, 4ul}),
                        4ul);
 
-    static const float expectedValues[] = {0.5f, 0.2f, 0.3f,
-                                           0.25f, 0.4f, 0.15f,
-                                           0.1f, 0.1f, 0.9f,
-                                           0.1f, 0.75f, 1.0f};
+    static const float expectedValues[] = {0.5f, 0.2f, 0.3f, 0.25f, 0.4f, 0.15f, 0.1f, 0.1f, 0.9f, 0.1f, 0.75f, 1.0f};
     ASSERT_ELEMENTS_EQ(output->getJointGroupValues(0), (dnac::ConstArrayView<float>{expectedValues, 12ul}), 12ul);
 
     ASSERT_EQ(output->getSkinWeightsCount(0), 4u);

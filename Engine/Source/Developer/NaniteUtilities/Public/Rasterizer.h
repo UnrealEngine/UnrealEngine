@@ -3,7 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "VectorUtil.h"
+#include "VectorMathOps.h"
 
 namespace Rasterizer
 {

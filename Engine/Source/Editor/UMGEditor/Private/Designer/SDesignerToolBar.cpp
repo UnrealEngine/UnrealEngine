@@ -20,6 +20,7 @@
 #include "Designer/DesignerCommands.h"
 #include "SViewportToolBarComboMenu.h"
 #include "ViewportToolbar/UnrealEdViewportToolbar.h"
+#include "SequencerCommands.h"
 
 #define LOCTEXT_NAMESPACE "UMG"
 
@@ -69,6 +70,7 @@ TSharedRef< SWidget > SDesignerToolBar::MakeToolBar(const TSharedPtr< FExtender 
 	ToolbarBuilder.BeginBlockGroup();
 	ToolbarBuilder.AddToolBarButton(FDesignerCommands::Get().ToggleOutlines, NAME_None, TAttribute<FText>(), TAttribute<FText>(), TAttribute<FSlateIcon>(), "ToggleOutlines");
 	ToolbarBuilder.AddToolBarButton(FDesignerCommands::Get().ToggleRespectLocks, NAME_None, TAttribute<FText>(), TAttribute<FText>(), TAttribute<FSlateIcon>(), "ToggleRespectLocks");
+	ToolbarBuilder.AddToolBarButton(FSequencerCommands::Get().ToggleLimitViewportSelection, NAME_None, TAttribute<FText>(), TAttribute<FText>(), TAttribute<FSlateIcon>(), "ToggleLimitViewportSelection");
 	ToolbarBuilder.EndBlockGroup();
 	ToolbarBuilder.EndSection();
 

@@ -112,7 +112,9 @@ void FStreamSegmentRequestMP4::GetEndedStreams(TArray<TSharedPtrTS<IStreamSegmen
 
 FTimeValue FStreamSegmentRequestMP4::GetFirstPTS() const
 {
-	return EarliestPTS > FirstPTS ? EarliestPTS : FirstPTS;
+	FTimeValue First(EarliestPTS > FirstPTS ? EarliestPTS : FirstPTS);
+	First.SetSequenceIndex(TimestampSequenceIndex);
+	return First;
 }
 
 FTimeRange FStreamSegmentRequestMP4::GetTimeRange() const
@@ -177,6 +179,11 @@ UEMediaError FStreamReaderMP4::Create(IPlayerSessionServices* InPlayerSessionSer
 	ThreadStart(FMediaRunnable::FStartDelegate::CreateRaw(this, &FStreamReaderMP4::WorkerThread));
 
 	return UEMEDIA_ERROR_OK;
+}
+
+bool FStreamReaderMP4::LoadsMultiplexedTracksSequentially()
+{
+	return true;
 }
 
 void FStreamReaderMP4::Close()

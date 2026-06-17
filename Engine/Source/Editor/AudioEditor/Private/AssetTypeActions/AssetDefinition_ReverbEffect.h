@@ -2,14 +2,14 @@
 
 #pragma once
 
+#include "AssetTypeActions/AssetDefinitionDefault_AudioDiffable.h"
 #include "CoreMinimal.h"
 #include "Sound/ReverbEffect.h"
-#include "AssetDefinitionDefault.h"
 
 #include "AssetDefinition_ReverbEffect.generated.h"
 
 UCLASS()
-class UAssetDefinition_ReverbEffect : public UAssetDefinitionDefault
+class UAssetDefinition_ReverbEffect : public UAssetDefinitionDefault_AudioDiffable
 {
 	GENERATED_BODY()
 
@@ -20,7 +20,7 @@ public:
 	virtual TSoftClassPtr<UObject> GetAssetClass() const override { return UReverbEffect::StaticClass(); }
 	virtual TConstArrayView<FAssetCategoryPath> GetAssetCategories() const override
 	{
-		static const auto Categories = { FAssetCategoryPath(EAssetCategoryPaths::Audio, NSLOCTEXT("AssetTypeActions", "AssetEffectSubMenu", "Effects")) };
+		static const auto Categories = { FAssetCategoryPath(EAssetCategoryPaths::Audio, NSLOCTEXT("AssetTypeActions", "AssetEffectSubMenu", "Legacy")) };
 		return Categories;
 	}
 	// UAssetDefinition End

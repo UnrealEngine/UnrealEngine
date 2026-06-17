@@ -108,7 +108,7 @@ void UMoviePipeline::Initialize(UMoviePipelineExecutorJob* InJob)
 	// This function is called after the PIE world has finished initializing, but before
 	// the PIE world is ticked for the first time. We'll end up waiting for the next tick
 	// for FCoreDelegateS::OnBeginFrame to get called to actually start processing.
-	UE_LOG(LogMovieRenderPipeline, Log, TEXT("[%d] Initializing overall Movie Pipeline"), GFrameCounter);
+	UE_LOGF(LogMovieRenderPipeline, Log, "[%lld] Initializing overall Movie Pipeline", GFrameCounter);
 
 	bPrevGScreenMessagesEnabled = GAreScreenMessagesEnabled;
 	GAreScreenMessagesEnabled = false;
@@ -133,7 +133,7 @@ void UMoviePipeline::Initialize(UMoviePipelineExecutorJob* InJob)
 		//  the UI is the one who updates the configuration from the preset.
 		if (InJob->GetPresetOrigin())
 		{
-			UE_LOG(LogMovieRenderPipeline, Log, TEXT("Job has a primary preset specified, updating local primary configuration from preset."));
+			UE_LOGF(LogMovieRenderPipeline, Log, "Job has a primary preset specified, updating local primary configuration from preset.");
 			InJob->GetConfiguration()->CopyFrom(InJob->GetPresetOrigin());
 		}
 
@@ -142,7 +142,7 @@ void UMoviePipeline::Initialize(UMoviePipelineExecutorJob* InJob)
 		{
 			if (Shot->GetShotOverridePresetOrigin())
 			{
-				UE_LOG(LogMovieRenderPipeline, Log, TEXT("Shot has a preset specified, updating local override configuraton from preset."));
+				UE_LOGF(LogMovieRenderPipeline, Log, "Shot has a preset specified, updating local override configuraton from preset.");
 				Shot->GetShotOverrideConfiguration()->CopyFrom(Shot->GetShotOverridePresetOrigin());
 			}
 		}
@@ -277,7 +277,7 @@ void UMoviePipeline::Initialize(UMoviePipelineExecutorJob* InJob)
 		if (StreamingClass == ULevelStreamingDynamic::StaticClass())
 		{
 			const FString NonPrefixedLevelName = UWorld::StripPIEPrefixFromPackageName(Level->GetWorldAssetPackageName(), GetWorld()->StreamingLevelsPrefix);
-			UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Sub-level '%s' is set to blueprint streaming and will not be visible during a render unless a Sequencer Visibility Track controls its visibility or you have written other code to handle loading it."),
+			UE_LOGF(LogMovieRenderPipeline, Warning, "Sub-level '%ls' is set to blueprint streaming and will not be visible during a render unless a Sequencer Visibility Track controls its visibility or you have written other code to handle loading it.",
 				*NonPrefixedLevelName);
 		}
 	}
@@ -315,14 +315,14 @@ void UMoviePipeline::Initialize(UMoviePipelineExecutorJob* InJob)
 	const bool bIsEmptyPlaybackRange = TargetSequence->GetMovieScene()->GetPlaybackRange().IsEmpty();
 	if (bIsEmptyPlaybackRange)
 	{
-		UE_LOG(LogMovieRenderPipeline, Error, TEXT("Playback Range was zero. End Frames are exclusive, did you mean [n, n+1]?"));
+		UE_LOGF(LogMovieRenderPipeline, Error, "Playback Range was zero. End Frames are exclusive, did you mean [n, n+1]?");
 	}
 
 	// Warn if the shot mask entirely disabled everything.
 	const bool bAllShotsDisabled = ActiveShotList.IsEmpty();
 	if (bAllShotsDisabled)
 	{
-		UE_LOG(LogMovieRenderPipeline, Warning, TEXT("[%d] No shots detected to render. Either all outside playback range, or disabled via shot mask, bailing."), GFrameCounter);
+		UE_LOGF(LogMovieRenderPipeline, Warning, "[%lld] No shots detected to render. Either all outside playback range, or disabled via shot mask, bailing.", GFrameCounter);
 	}
 
 	// If there's no work to do, shut down.
@@ -374,7 +374,7 @@ void UMoviePipeline::RequestShutdownImpl(bool bIsError)
 		// You can call Shutdown during these two, but they won't do anything as we're already shutting down at that point.
 	case EMovieRenderPipelineState::Finalize:
 	case EMovieRenderPipelineState::Export:
-		UE_LOG(LogMovieRenderPipeline, Log, TEXT("[GFrameCounter: %d] Async Shutdown Requested, ignoring due to already being on the way to shutdown."), GFrameCounter);
+		UE_LOGF(LogMovieRenderPipeline, Log, "[GFrameCounter: %lld] Async Shutdown Requested, ignoring due to already being on the way to shutdown.", GFrameCounter);
 		break;
 	}
 }
@@ -463,7 +463,11 @@ void UMoviePipeline::TransitionToState(const EMovieRenderPipelineState InNewStat
 
 			// If we had naturally finished the last shot before doing this transition it will have
 			// already been torn down, so this only catches mid-shot transitions to ensure teardown.
-			if (CurrentShotIndex < ActiveShotList.Num())
+			// We also check that the shot was actually initialized (State != Uninitialized) to avoid
+			// restoring hierarchy state that was never saved. This can happen when PIE ends on the same
+			// frame as MRQ initialization, before the first TickProducingFrames/InitializeShot call.
+			if (CurrentShotIndex < ActiveShotList.Num()
+				&& ActiveShotList[CurrentShotIndex]->ShotInfo.IsInitialized())
 			{
 				// Ensures all in-flight work for that shot is handled.
 				TeardownShot(ActiveShotList[CurrentShotIndex]);
@@ -565,7 +569,7 @@ void UMoviePipeline::TransitionToState(const EMovieRenderPipelineState InNewStat
 
 			GAreScreenMessagesEnabled = bPrevGScreenMessagesEnabled;
 
-			UE_LOG(LogMovieRenderPipeline, Log, TEXT("Movie Pipeline completed. Duration: %s"), *(FDateTime::UtcNow() - InitializationTime).ToString());
+			UE_LOGF(LogMovieRenderPipeline, Log, "Movie Pipeline completed. Duration: %ls", *(FDateTime::UtcNow() - InitializationTime).ToString());
 
 			UMoviePipelineDebugSettings* DebugSetting = FindOrAddSettingForShot<UMoviePipelineDebugSettings>(nullptr);
 			if (DebugSetting)
@@ -581,8 +585,8 @@ void UMoviePipeline::TransitionToState(const EMovieRenderPipelineState InNewStat
 		break;
 	}
 
-	if (!ensureAlwaysMsgf(!bInvalidTransition, TEXT("[GFrameCounter: %d] An invalid transition was requested (from: %d to: %d), ignoring transition request."),
-		GFrameCounter, PipelineState, InNewState))
+	if (!ensureAlwaysMsgf(!bInvalidTransition, TEXT("[GFrameCounter: %lld] An invalid transition was requested (from: %d to: %d), ignoring transition request."),
+		GFrameCounter, EnumToUnderlyingType(PipelineState), EnumToUnderlyingType(InNewState)))
 	{
 		return;
 	}
@@ -593,7 +597,7 @@ void UMoviePipeline::TransitionToState(const EMovieRenderPipelineState InNewStat
 
 void UMoviePipeline::OnEngineTickBeginFrame()
 {
-	UE_LOG(LogMovieRenderPipeline, VeryVerbose, TEXT("OnEngineTickBeginFrame (Start) Engine Frame: [%d]"), GFrameCounter);
+	UE_LOGF(LogMovieRenderPipeline, VeryVerbose, "OnEngineTickBeginFrame (Start) Engine Frame: [%lld]", GFrameCounter);
 	
 	// We should have a custom timestep set up by now.
 	check(CustomTimeStep);
@@ -618,7 +622,7 @@ void UMoviePipeline::OnEngineTickBeginFrame()
 	}
 
 	bHasRunBeginFrameOnce = true;
-	UE_LOG(LogMovieRenderPipeline, VeryVerbose, TEXT("OnEngineTickBeginFrame (End) Engine Frame: [%d]"), GFrameCounter);
+	UE_LOGF(LogMovieRenderPipeline, VeryVerbose, "OnEngineTickBeginFrame (End) Engine Frame: [%lld]", GFrameCounter);
 }
 
 void UMoviePipeline::OnSequenceEvaluated(const UMovieSceneSequencePlayer& Player, FFrameTime CurrentTime, FFrameTime PreviousTime)
@@ -626,7 +630,7 @@ void UMoviePipeline::OnSequenceEvaluated(const UMovieSceneSequencePlayer& Player
 	// This callback exists for logging purposes. DO NOT HINGE LOGIC ON THIS CALLBACK
 	// because this may get called multiple times per frame and may be the result of
 	// a seek operation which is reverted before a frame is even rendered.
-	UE_LOG(LogMovieRenderPipeline, VeryVerbose, TEXT("[GFrameCounter: %d] Sequence Evaluated. CurrentTime: %s PreviousTime: %s"), GFrameCounter, *LexToString(CurrentTime), *LexToString(PreviousTime));
+	UE_LOGF(LogMovieRenderPipeline, VeryVerbose, "[GFrameCounter: %lld] Sequence Evaluated. CurrentTime: %ls PreviousTime: %ls", GFrameCounter, *LexToString(CurrentTime), *LexToString(PreviousTime));
 }
 
 void UMoviePipeline::OnEngineTickEndFrame()
@@ -661,17 +665,17 @@ void UMoviePipeline::OnEngineTickEndFrame()
 		bPauseAtEndOfFrame = false;
 	}
 
-	UE_LOG(LogMovieRenderPipeline, VeryVerbose, TEXT("OnEngineTickEndFrame (Start) Engine Frame: [%d]"), GFrameCounter);
+	UE_LOGF(LogMovieRenderPipeline, VeryVerbose, "OnEngineTickEndFrame (Start) Engine Frame: [%lld]", GFrameCounter);
 
 	ProcessAudioTick();
 	RenderFrame();
 
-	UE_LOG(LogMovieRenderPipeline, VeryVerbose, TEXT("OnEngineTickEndFrame (End) Engine Frame: [%d]"), GFrameCounter);
+	UE_LOGF(LogMovieRenderPipeline, VeryVerbose, "OnEngineTickEndFrame (End) Engine Frame: [%lld]", GFrameCounter);
 }
 
 void UMoviePipeline::ProcessEndOfCameraCut(UMoviePipelineExecutorShot* InCameraCut)
 {
-	UE_LOG(LogMovieRenderPipeline, Log, TEXT("[%d] Finished processing Camera Cut [%d/%d]."), GFrameCounter, CurrentShotIndex + 1, ActiveShotList.Num());
+	UE_LOGF(LogMovieRenderPipeline, Log, "[%lld] Finished processing Camera Cut [%d/%d].", GFrameCounter, CurrentShotIndex + 1, ActiveShotList.Num());
 	InCameraCut->ShotInfo.State = EMovieRenderShotState::Finished;
 
 	// We pause at the end too, just so that frames during finalize don't continue to trigger Sequence Eval messages.
@@ -753,7 +757,7 @@ void UMoviePipeline::TickPostFinalizeExport(const bool bInForceFinish)
 {
 	// This step assumes you have produced data and filled the data structures.
 	check(PipelineState == EMovieRenderPipelineState::Export);
-	UE_LOG(LogMovieRenderPipeline, Verbose, TEXT("[%d] PostFinalize Export (Start)."), GFrameCounter);
+	UE_LOGF(LogMovieRenderPipeline, Verbose, "[%lld] PostFinalize Export (Start).", GFrameCounter);
 
 	// ToDo: Loop through any extensions (such as XML export) and let them export using all of the
 	// data that was generated during this run such as containers, output names and lengths.
@@ -783,7 +787,7 @@ void UMoviePipeline::TickPostFinalizeExport(const bool bInForceFinish)
 
 	} while (true);
 
-	UE_LOG(LogMovieRenderPipeline, Verbose, TEXT("[%d] PostFinalize Export (End)."), GFrameCounter);
+	UE_LOGF(LogMovieRenderPipeline, Verbose, "[%lld] PostFinalize Export (End).", GFrameCounter);
 
 	// If an output container is still working, we'll early out to keep the UI responsive.
 	// If they've forced a finish this will have to be true before we can reach this block.
@@ -846,7 +850,7 @@ void UMoviePipelineCustomTimeStep::SetCachedFrameTiming(const MoviePipeline::FFr
 	}
 	else
 	{
-		UE_LOG(LogMovieRenderPipeline, Error, TEXT("SetCachedFrameTiming called with zero delta time, falling back to 1/24"));
+		UE_LOGF(LogMovieRenderPipeline, Error, "SetCachedFrameTiming called with zero delta time, falling back to 1/24");
 		TimeCache = MoviePipeline::FFrameTimeStepCache(1 / 24.0);
 	}
 }
@@ -955,7 +959,7 @@ void UMoviePipeline::BuildShotListFromSequence()
 		bool bUseCameraCutForWarmUp = AntiAliasingSettings->bUseCameraCutForWarmUp;
 		if (Shot->ShotInfo.NumEngineWarmUpFramesRemaining == 0 && bUseCameraCutForWarmUp)
 		{
-			UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Shot was asked to use excess Camera Cut section data for warm-up but no warmup range was detected. Extend the Camera Cut section to the left for this shot or disable bUseCameraCutForWarmUp to resolve this issue."));
+			UE_LOGF(LogMovieRenderPipeline, Warning, "Shot was asked to use excess Camera Cut section data for warm-up but no warmup range was detected. Extend the Camera Cut section to the left for this shot or disable bUseCameraCutForWarmUp to resolve this issue.");
 			// If they don't have enough data for warmup (no camera cut extended track) fall back to emulated warmup.
 			bUseCameraCutForWarmUp = false;
 		}
@@ -989,6 +993,8 @@ void UMoviePipeline::BuildShotListFromSequence()
 
 void UMoviePipeline::InitializeShot(UMoviePipelineExecutorShot* InShot)
 {
+	CurrentShotRenderedFrameCount = 0;
+
 	// Set the new shot as the active shot. This enables the specified shot section and disables all other shot sections.
 	SetSoloShot(InShot);
 
@@ -1011,7 +1017,9 @@ void UMoviePipeline::InitializeShot(UMoviePipelineExecutorShot* InShot)
 		}
 	}
 
-	FMoviePipelineTelemetry::SendBeginShotRenderTelemetry(InShot);
+	FMoviePipelineBeginShotRenderTelemetryContext BeginShotTelemetry;
+	BeginShotTelemetry.Shot = InShot;
+	FMoviePipelineTelemetry::SendBeginShotRenderTelemetry(BeginShotTelemetry);
 }
 
 void UMoviePipeline::TeardownShot(UMoviePipelineExecutorShot* InShot)
@@ -1069,8 +1077,12 @@ void UMoviePipeline::TeardownShot(UMoviePipelineExecutorShot* InShot)
 	UE::MoviePipeline::RestoreSkeletalMeshClothSubSteps(ClothSimCache);
 	ClothSimCache.Reset();
 
-	constexpr bool bIsGraph = false;
-	FMoviePipelineTelemetry::SendEndShotRenderTelemetry(bIsGraph, !bFatalError, bShutdownRequested);
+	FMoviePipelineEndShotRenderTelemetryContext EndShotTelemetry;
+	EndShotTelemetry.bIsGraph = false;
+	EndShotTelemetry.bWasSuccessful = !bFatalError;
+	EndShotTelemetry.bWasCanceled = bShutdownRequested;
+	EndShotTelemetry.TotalRenderedFrameCount = CurrentShotRenderedFrameCount;
+	FMoviePipelineTelemetry::SendEndShotRenderTelemetry(EndShotTelemetry);
 	
 	if (IsFlushDiskWritesPerShot())
 	{
@@ -1107,9 +1119,9 @@ void UMoviePipeline::TeardownShot(UMoviePipelineExecutorShot* InShot)
 		// Re-add this to our global list (as it has potentially been modified by the CLI encoder)
 		GeneratedShotOutputData.Append(LatestShotData);
 
-		UE_LOG(LogMovieRenderPipelineIO, Verbose, TEXT("Files written to disk for current shot:"));
+		UE_LOGF(LogMovieRenderPipelineIO, Verbose, "Files written to disk for current shot:");
 		PrintVerboseLogForFiles(LatestShotData);
-		UE_LOG(LogMovieRenderPipelineIO, Verbose, TEXT("Completed outputting files written to disk."));
+		UE_LOGF(LogMovieRenderPipelineIO, Verbose, "Completed outputting files written to disk.");
 
 		OnMoviePipelineShotWorkFinishedDelegateNative.Broadcast(Params);
 		OnMoviePipelineShotWorkFinishedDelegate.Broadcast(Params);
@@ -1121,7 +1133,7 @@ void UMoviePipeline::TeardownShot(UMoviePipelineExecutorShot* InShot)
 	// tick the new shot will be initialized and processed.
 	if (CurrentShotIndex >= ActiveShotList.Num())
 	{
-		UE_LOG(LogMovieRenderPipeline, Log, TEXT("[%d] Finished rendering last shot. Moving to Finalize to finish writing items to disk."), GFrameCounter);
+		UE_LOGF(LogMovieRenderPipeline, Log, "[%lld] Finished rendering last shot. Moving to Finalize to finish writing items to disk.", GFrameCounter);
 		TransitionToState(EMovieRenderPipelineState::Finalize);
 	}
 }
@@ -1146,7 +1158,7 @@ void UMoviePipeline::SetSoloShot(UMoviePipelineExecutorShot* InShot)
 	// such as re-using shots or using different parts of shots. To resolve this, we expand the entire tree needed for a given range, render it, and then restore the original
 	// values before moving onto the next shot so that each shot has no effect on the others.
 	{
-		UE_LOG(LogMovieRenderPipeline, Log, TEXT("Expanding Shot %d/%d (Shot: %s Camera: %s)"), CurrentShotIndex + 1, ActiveShotList.Num(), *InShot->OuterName, *InShot->InnerName);
+		UE_LOGF(LogMovieRenderPipeline, Log, "Expanding Shot %d/%d (Shot: %ls Camera: %ls)", CurrentShotIndex + 1, ActiveShotList.Num(), *InShot->OuterName, *InShot->InnerName);
 		
 		// Enable the one hierarchy we do want for rendering. We will re-disable it later when we restore the current Sequence state.
 		MoviePipeline::SetSubSectionHierarchyActive(InShot->ShotInfo.SubSectionHierarchy, true);
@@ -1187,7 +1199,7 @@ void UMoviePipeline::ExpandShot(UMoviePipelineExecutorShot* InShot, const int32 
 	FFrameTime StartTimeInRoot = FFrameRate::TransformTime(InShot->ShotInfo.TotalOutputRangeRoot.GetLowerBoundValue(), InShot->ShotInfo.CachedTickResolution, RootDisplayRate);
 	if(bIsPrePass && StartTimeInRoot.GetSubFrame() != 0.f)
 	{
-		UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Shot/Camera \"%s\" starts on a sub-frame. Rendered range has been rounded to the previous frame to match Sequencer."), *InShot->OuterName, *InShot->InnerName);
+		UE_LOGF(LogMovieRenderPipeline, Warning, "Shot: %ls Camera: %ls starts on a sub-frame. Rendered range has been rounded to the previous frame to match Sequencer.", *InShot->OuterName, *InShot->InnerName);
 		FFrameNumber NewStartFrame = FFrameRate::TransformTime(FFrameTime(StartTimeInRoot.GetFrame()), RootDisplayRate, InShot->ShotInfo.CachedTickResolution).FloorToFrame();
 		InShot->ShotInfo.TotalOutputRangeRoot.SetLowerBoundValue(NewStartFrame);
 	}
@@ -1366,19 +1378,19 @@ void UMoviePipeline::LoadDebugWidget()
 		}
 		else
 		{
-			UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Failed to create Debug Screen UMG Widget. No debug overlay available."));
+			UE_LOGF(LogMovieRenderPipeline, Warning, "Failed to create Debug Screen UMG Widget. No debug overlay available.");
 		}
 	}
 	else
 	{
-		UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Failed to find Debug Screen UMG Widget class. No debug overlay available."));
+		UE_LOGF(LogMovieRenderPipeline, Warning, "Failed to find Debug Screen UMG Widget class. No debug overlay available.");
 	}
 }
 
 FFrameTime FMoviePipelineTimeController::OnRequestCurrentTime(const FQualifiedFrameTime& InCurrentTime, float InPlayRate)
 {
 	FFrameTime RequestTime = FFrameRate::TransformTime(TimeCache.Time, TimeCache.Rate, InCurrentTime.Rate);
-	UE_LOG(LogMovieRenderPipeline, VeryVerbose, TEXT("[%d] OnRequestCurrentTime: %d %f"), GFrameCounter, RequestTime.FloorToFrame().Value, RequestTime.GetSubFrame());
+	UE_LOGF(LogMovieRenderPipeline, VeryVerbose, "[%lld] OnRequestCurrentTime: %d %f", GFrameCounter, RequestTime.FloorToFrame().Value, RequestTime.GetSubFrame());
 
 	return RequestTime;
 }
@@ -1405,9 +1417,9 @@ MoviePipeline::FFrameConstantMetrics UMoviePipeline::CalculateShotFrameMetrics(c
 	{
 		// Apply any motion blur settings from post process volumes in the world
 		FVector ViewLocation = PlayerCameraManager->GetCameraLocation();
-		for (IInterface_PostProcessVolume* PPVolume : GetWorld()->PostProcessVolumes)
+		for (IInterface_PostProcessVolume& PPVolume : GetWorld()->GetPostProcessVolumeIterator())
 		{
-			const FPostProcessVolumeProperties VolumeProperties = PPVolume->GetProperties();
+			const FPostProcessVolumeProperties VolumeProperties = PPVolume.GetProperties();
 
 			// Skip any volumes which are either disabled or don't modify blur amount
 			if (!VolumeProperties.bIsEnabled || !VolumeProperties.Settings->bOverride_MotionBlurAmount)
@@ -1420,7 +1432,7 @@ MoviePipeline::FFrameConstantMetrics UMoviePipeline::CalculateShotFrameMetrics(c
 			if (!VolumeProperties.bIsUnbound)
 			{
 				float DistanceToPoint = 0.0f;
-				PPVolume->EncompassesPoint(ViewLocation, 0.0f, &DistanceToPoint);
+				PPVolume.EncompassesPoint(ViewLocation, 0.0f, &DistanceToPoint);
 
 				if (DistanceToPoint >= 0 && DistanceToPoint < VolumeProperties.BlendRadius)
 				{
@@ -1478,7 +1490,17 @@ MoviePipeline::FFrameConstantMetrics UMoviePipeline::CalculateShotFrameMetrics(c
 		// If the shutter angle is effectively zero, lie about how long a frame is to prevent divide by zero
 		if (Output.ShutterAnglePercentage < 1.0 / 360.0)
 		{
-			Output.TicksWhileShutterOpen = Output.TicksPerOutputFrame * (1.0 / 360.0);
+			// The minimum shutter fraction must guarantee at least 1 whole tick per temporal
+			// sample, otherwise the per-sample delta floors to 0 ticks and causes zero-delta-time
+			// errors. TemporalSampleCount / TicksPerFrame is the smallest fraction that achieves this.
+			//
+			// Example: 200 ticks/frame, 8 temporal samples
+			//   clamp(8/200, 1/360, 1) = 0.04 -> 200 * 0.04 = 8 ticks / 8 samples = 1 tick/sample
+			//   Total timing: 192 closed + (8 * 1) open = 200 ticks/frame
+			const double MinShutterFraction = FMath::Clamp(
+				(double)AntiAliasingSettings->TemporalSampleCount / Output.TicksPerOutputFrame.AsDecimal(),
+				1.0 / 360.0, 1.0);
+			Output.TicksWhileShutterOpen = Output.TicksPerOutputFrame * MinShutterFraction;
 		}
 		else
 		{
@@ -1581,7 +1603,7 @@ void UMoviePipeline::ResolveFilenameFormatArguments(const FString& InFormatStrin
 	bool bForceRelativeFrameNumbers = false;
 	if (InFormatString.Contains(TEXT("{frame")) && InOutputState && InOutputState->TimeData.IsTimeDilated() && !InFormatString.Contains(TEXT("_rel}")))
 	{
-		UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Time Dilation was used but output format does not use relative time, forcing relative numbers. Change {frame_number} to {frame_number_rel} (or shot version) to remove this message."));
+		UE_LOGF(LogMovieRenderPipeline, Warning, "Time Dilation was used but output format does not use relative time, forcing relative numbers. Change {frame_number} to {frame_number_rel} (or shot version) to remove this message.");
 		bForceRelativeFrameNumbers = true;
 	}
 
@@ -1639,9 +1661,9 @@ void UMoviePipeline::OnMoviePipelineFinishedImpl()
 	Params.bSuccess = !bFatalError;
 	Params.ShotData = GeneratedShotOutputData;
 
-	UE_LOG(LogMovieRenderPipelineIO, Verbose, TEXT("Files written to disk for entire sequence:"));
+	UE_LOGF(LogMovieRenderPipelineIO, Verbose, "Files written to disk for entire sequence:");
 	PrintVerboseLogForFiles(GeneratedShotOutputData);
-	UE_LOG(LogMovieRenderPipelineIO, Verbose, TEXT("Completed outputting files written to disk."));
+	UE_LOGF(LogMovieRenderPipelineIO, Verbose, "Completed outputting files written to disk.");
 
 	OnMoviePipelineWorkFinishedDelegateNative.Broadcast(Params);
 	OnMoviePipelineWorkFinishedDelegate.Broadcast(Params);
@@ -1654,14 +1676,14 @@ void UMoviePipeline::PrintVerboseLogForFiles(const TArray<FMoviePipelineShotOutp
 		const UMoviePipelineExecutorShot* Shot = OutputData.Shot.Get();
 		if (Shot)
 		{
-			UE_LOG(LogMovieRenderPipelineIO, Verbose, TEXT("Shot: %s [%s]"), *Shot->OuterName, *Shot->InnerName);
+			UE_LOGF(LogMovieRenderPipelineIO, Verbose, "Shot: %ls [%ls]", *Shot->OuterName, *Shot->InnerName);
 		}
 		for (const TPair<FMoviePipelinePassIdentifier, FMoviePipelineRenderPassOutputData>& Pair : OutputData.RenderPassData)
 		{
-			UE_LOG(LogMovieRenderPipelineIO, Verbose, TEXT("Render Pass: %s"), *Pair.Key.Name);
+			UE_LOGF(LogMovieRenderPipelineIO, Verbose, "Render Pass: %ls", *Pair.Key.Name);
 			for (const FString& FilePath : Pair.Value.FilePaths)
 			{
-				UE_LOG(LogMovieRenderPipelineIO, Verbose, TEXT("\t\t%s"), *FilePath);
+				UE_LOGF(LogMovieRenderPipelineIO, Verbose, "\t\t%ls", *FilePath);
 			}
 		}
 	}
@@ -1690,11 +1712,11 @@ void UMoviePipeline::StartUnrealInsightsCapture()
 	const bool bTraceStarted = FTraceAuxiliary::Start(FTraceAuxiliary::EConnectionType::File, *FinalFilePath);
 	if (bTraceStarted)
 	{
-		UE_LOG(LogMovieRenderPipeline, Log, TEXT("Started capturing UnrealInsights trace file to %s"), *FinalFilePath);
+		UE_LOGF(LogMovieRenderPipeline, Log, "Started capturing UnrealInsights trace file to %ls", *FinalFilePath);
 	}
 	else
 	{
-		UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Failed to start capturing UnrealInsights trace. Is there already a trace session in progress?"));
+		UE_LOGF(LogMovieRenderPipeline, Warning, "Failed to start capturing UnrealInsights trace. Is there already a trace session in progress?");
 	}
 }
 
@@ -1831,10 +1853,10 @@ void UMoviePipeline::WarnAboutAnimatedOverscan(float InInitialOverscan)
 	if (!bHasWarnedAboutAnimatedOverscan)
 	{
 		UMoviePipelineExecutorShot* CurrentShot = ActiveShotList[CurrentShotIndex];
-		UE_LOG(
+		UE_LOGF(
 			LogMovieRenderPipeline,
 			Warning,
-			TEXT("Detected animated Camera Overscan value on shot %s for camera %s. MRQ does not support changing resolution between frames, and a resolution computed from the initial overscan (%f) will be used instead. Overscan can be affected by both the Overscan camera property or distortion parameters on the Lens component"),
+			"Detected animated Camera Overscan value on shot %ls for camera %ls. MRQ does not support changing resolution between frames, and a resolution computed from the initial overscan (%f) will be used instead. Overscan can be affected by both the Overscan camera property or distortion parameters on the Lens component",
 			*CurrentShot->OuterName,
 			*CurrentShot->InnerName,
 			InInitialOverscan);

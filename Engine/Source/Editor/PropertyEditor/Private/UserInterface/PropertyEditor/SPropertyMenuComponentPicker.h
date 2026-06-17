@@ -20,14 +20,17 @@ public:
 	SLATE_BEGIN_ARGS(SPropertyMenuComponentPicker)
 		: _InitialComponent(nullptr)
 		, _AllowClear(true)
+		, _ShowTransient(false)
 		, _ActorFilter()
 	{}
 		SLATE_ARGUMENT(UActorComponent*, InitialComponent)
 		SLATE_ARGUMENT(bool, AllowClear)
+		SLATE_ARGUMENT(bool, ShowTransient)
 		SLATE_ARGUMENT(FOnShouldFilterActor, ActorFilter)
 		SLATE_ARGUMENT(FOnShouldFilterComponent, ComponentFilter)
 		SLATE_EVENT(FOnComponentSelected, OnSet)
 		SLATE_EVENT(FSimpleDelegate, OnClose)
+		SLATE_ARGUMENT(UWorld*, PickerWorld)
 	SLATE_END_ARGS()
 
 	/**

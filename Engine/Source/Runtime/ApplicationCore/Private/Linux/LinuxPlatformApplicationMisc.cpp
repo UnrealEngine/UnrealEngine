@@ -10,6 +10,7 @@
 #include "Unix/UnixApplicationErrorOutputDevice.h"
 #include "Unix/UnixFeedbackContext.h"
 #include "Linux/LinuxApplication.h"
+#include "Misc/ConfigCacheIni.h"
 
 THIRD_PARTY_INCLUDES_START
 	#include <SDL3/SDL.h>
@@ -31,7 +32,7 @@ namespace
 		case EAppMsgType::YesNoYesAllNoAll:
 		case EAppMsgType::YesNoYesAll:
 			Answer = EAppReturnType::No;
-			MessageSuffix = FString(TEXT("No is implied."));
+			MessageSuffix = FString("No is implied.");
 			break;
 
 		case EAppMsgType::OkCancel:
@@ -39,12 +40,12 @@ namespace
 		case EAppMsgType::CancelRetryContinue:
 		case EAppMsgType::YesNoYesAllNoAllCancel:
 			Answer = EAppReturnType::Cancel;
-			MessageSuffix = FString(TEXT("Cancel is implied."));
+			MessageSuffix = FString("Cancel is implied.");
 			break;
 		}
 
 		FString Message = UTF8_TO_TCHAR(SDL_GetError());
-		if (Message != FString(TEXT("No message system available")))
+		if (Message != FString("No message system available"))
 		{
 			Message = FString::Printf(TEXT("MessageBox: %s: %s: %s: %s"), Caption, Text, *Message, *MessageSuffix);
 		}
@@ -74,7 +75,7 @@ EAppReturnType::Type MessageBoxExtImpl(EAppMsgType::Type MsgType, const TCHAR* T
 	{
 		EAppReturnType::Type Answer = EAppReturnType::Type::Cancel;
 		FString Message = GetHeadlessMessageBoxMessage(MsgType, Caption, Text, Answer);
-		UE_LOG(LogLinux, Warning, TEXT("%s"), *Message);
+		UE_LOGF(LogLinux, Warning, "%ls", *Message);
 		return Answer;
 	}
 
@@ -215,10 +216,10 @@ EAppReturnType::Type MessageBoxExtImpl(EAppMsgType::Type MsgType, const TCHAR* T
 	EAppReturnType::Type Answer = EAppReturnType::Type::Cancel;
 
 	FSlowHeartBeatScope SuspendHeartBeat;
-	if (SDL_ShowMessageBox(&MessageBoxData, &ButtonPressed) == -1)
+	if (!SDL_ShowMessageBox(&MessageBoxData, &ButtonPressed))
 	{
 		FString Message = GetHeadlessMessageBoxMessage(MsgType, Caption, Text, Answer);
-		UE_LOG(LogLinux, Warning, TEXT("%s"), *Message);
+		UE_LOGF(LogLinux, Warning, "%ls", *Message);
 	}
 	else
 	{
@@ -282,14 +283,34 @@ DEFINE_LOG_CATEGORY_STATIC( LogSDL3, Log, All );
 
 static void SDLCALL SDLLogOutputFunction(void *userdata, int category, SDL_LogPriority priority, const char *message)
 {
-	UE_LOG(LogSDL3, Log, TEXT("%s"), UTF8_TO_TCHAR(message));
+	UE_LOGF(LogSDL3, Log, "%ls", UTF8_TO_TCHAR(message));
+}
+
+static int UEX11ErrorHandler(const char *errortext, int error_code, int request_code, int minor_code, void *userdata)
+{
+	UE_LOGF(LogInit, Warning, "X11 Error: %ls.  Error Code: %d.  Request Code: %d.  Minor Code: %d.",
+		UTF8_TO_TCHAR(errortext),
+		error_code,
+		request_code,
+		minor_code);
+
+	return 0;
+}
+
+static int UEX11IOErrorHandler(void *userdata)
+{
+	UE_LOGF(LogInit, Error, "Fatal X11 IO Error: Lost connection to X Server");
+	ensure(false);   // send a crash report if we can
+	FLinuxPlatformMisc::RequestExit(true);
+
+	return 0;
 }
 
 bool FLinuxPlatformApplicationMisc::InitSDL()
 {
 	if (!GInitializedSDL)
 	{
-		UE_LOG(LogInit, Log, TEXT("Initializing SDL."));
+		UE_LOGF(LogInit, Log, "Initializing SDL.");
 
 #if !UE_BUILD_SHIPPING || USE_LOGGING_IN_SHIPPING
 		SDL_SetLogOutputFunction(SDLLogOutputFunction, NULL);
@@ -300,7 +321,7 @@ bool FLinuxPlatformApplicationMisc::InitSDL()
 		// In debug mode, let's log all the SDL warnings + errors, etc.
 #if UE_BUILD_DEBUG		
 		SDL_SetLogPriorities(SDL_LOG_PRIORITY_VERBOSE);
-#endif		
+#endif
 
 
 
@@ -308,30 +329,73 @@ bool FLinuxPlatformApplicationMisc::InitSDL()
 		FString EglDeviceHint;
 		if (FParse::Value(FCommandLine::Get(), TEXT("-egldevice="), EglDeviceHint))
 		{
-			UE_LOG(LogInit, Log, TEXT("Hinting SDL to choose EGL device '%s'"), *EglDeviceHint);
+			UE_LOGF(LogInit, Log, "Hinting SDL to choose EGL device '%ls'", *EglDeviceHint);
 			SDL_SetHint("SDL_HINT_EGL_DEVICE", TCHAR_TO_UTF8(*EglDeviceHint));
 		}
+
+		// Initially-unfocused windows should not ignore clicks.
+		SDL_SetHint(SDL_HINT_MOUSE_FOCUS_CLICKTHROUGH, "1");
+
+		// Unreal has support for touches, so this is unnecessary, and on some X11 implementations causes a mismatched number of mouse down/up events
+		// which confuses Slate, preventing touch-based clicks from registering.
+		SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "0"); 
 
 		// The following hints are needed when FLinuxApplication::SetHighPrecisionMouseMode is called and Enable = true.
 		// SDL_SetRelativeMouseMode when enabled is warping the mouse in default mode but we don't want that. 
 		// Furthermore SDL hides the mouse which we prevent by setting SDL_HINT_MOUSE_RELATIVE_CURSOR_VISIBLE
 		SDL_SetHint(SDL_HINT_MOUSE_RELATIVE_CURSOR_VISIBLE, "1"); // When relative mouse mode is active, don't hide cursor.
 
-		// If we're rendering offscreen, use the "dummy" SDL video driver
-		if (FParse::Param(FCommandLine::Get(), TEXT("RenderOffScreen")) && !getenv("SDL_VIDEODRIVER"))
+		// Check for SDL video driver override. Priority (highest to lowest):
+		// 1. -RenderOffScreen (forces dummy driver)
+		// 2. -sdlvideodriver= command line (ALWAYS wins, even over env vars)
+		// 3. SDL_VIDEO_DRIVER / SDL_VIDEODRIVER environment variable
+		// 4. [Linux.SDL] VideoDriver= INI setting
+		// 5. SDL default (auto-detect)
 		{
-			UE_LOG(LogInit, Log, TEXT("Hinting SDL to use 'dummy' video driver."));
-			SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "dummy");
+			FString VideoDriverOverride;
+			if (FParse::Param(FCommandLine::Get(), TEXT("RenderOffScreen")))
+			{
+				UE_LOGF(LogInit, Log, "Hinting SDL to use 'dummy' video driver for offscreen rendering.");
+				SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "dummy");
+			}
+			else if (FParse::Value(FCommandLine::Get(), TEXT("-sdlvideodriver="), VideoDriverOverride))
+			{
+				// Command line always wins -- use SDL_HINT_OVERRIDE to override even env vars.
+				UE_LOGF(LogInit, Log, "Command line override: SDL video driver set to '%ls'", *VideoDriverOverride);
+				SDL_SetHintWithPriority(SDL_HINT_VIDEO_DRIVER, TCHAR_TO_UTF8(*VideoDriverOverride), SDL_HINT_OVERRIDE);
+			}
+			else if (!(getenv("SDL_VIDEO_DRIVER") || getenv("SDL_VIDEODRIVER")))
+			{
+				// No command line override and no env var -- check INI.
+				if (GConfig)
+				{
+					FString VideoDriverConfig;
+					if (GConfig->GetString(TEXT("Linux.SDL"), TEXT("VideoDriver"), VideoDriverConfig, GEngineIni)
+						&& !VideoDriverConfig.IsEmpty())
+					{
+						UE_LOGF(LogInit, Log, "INI override: SDL video driver set to '%ls'", *VideoDriverConfig);
+						SDL_SetHint(SDL_HINT_VIDEO_DRIVER, TCHAR_TO_UTF8(*VideoDriverConfig));
+					}
+				}
+			}
 		}
 
-		// do we need SDL_INIT_HAPTIC, SDL_INIT_SENSOR or SDL_INIT_CAMERA here?
-		if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD | SDL_INIT_EVENTS | SDL_INIT_HAPTIC | SDL_INIT_SENSOR | SDL_INIT_CAMERA | SDL_INIT_JOYSTICK ))
+		// For editor builds, prevent SDL from requesting the X11 window manager to bypass
+		// compositing. Bypassing is good for fullscreen games (less latency) but breaks
+		// desktop compositors like KDE Plasma, causing rendering glitches in the editor UI.
+		if (GIsEditor && !getenv("SDL_VIDEO_X11_NET_WM_BYPASS_COMPOSITOR"))
+		{
+			SDL_SetHint(SDL_HINT_VIDEO_X11_NET_WM_BYPASS_COMPOSITOR, "0");
+		}
+
+		// do we need SDL_INIT_SENSOR or SDL_INIT_CAMERA here?
+		if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD | SDL_INIT_EVENTS | SDL_INIT_SENSOR | SDL_INIT_CAMERA | SDL_INIT_JOYSTICK ))
 		{
 			FString ErrorMessage = UTF8_TO_TCHAR(SDL_GetError());
-			if(ErrorMessage != FString(TEXT("No message system available")))
+			if(ErrorMessage != FString("No message system available"))
 			{
 				// do not fail at this point, allow caller handle failure
-				UE_LOG(LogInit, Warning, TEXT("Could not initialize SDL: %s"), *ErrorMessage);
+				UE_LOGF(LogInit, Warning, "Could not initialize SDL: %ls", *ErrorMessage);
 			}
 			return false;
 		}
@@ -344,7 +408,7 @@ bool FLinuxPlatformApplicationMisc::InitSDL()
 		int CompileTimeSDLVersion = SDL_VERSION;
 		int RunTimeSDLVersion = SDL_GetVersion();
 		FString SdlRevision = UTF8_TO_TCHAR(SDL_GetRevision());
-		UE_LOG(LogInit, Log, TEXT("Initialized SDL %d.%d.%d revision: %s (compiled against %d.%d.%d)"),
+		UE_LOGF(LogInit, Log, "Initialized SDL %d.%d.%d revision: %ls (compiled against %d.%d.%d)",
 			SDL_VERSIONNUM_MAJOR(RunTimeSDLVersion), SDL_VERSIONNUM_MINOR(RunTimeSDLVersion), SDL_VERSIONNUM_MICRO(RunTimeSDLVersion),
 			*SdlRevision,
 			SDL_VERSIONNUM_MAJOR(CompileTimeSDLVersion), SDL_VERSIONNUM_MINOR(CompileTimeSDLVersion), SDL_VERSIONNUM_MICRO(CompileTimeSDLVersion)
@@ -353,9 +417,15 @@ bool FLinuxPlatformApplicationMisc::InitSDL()
 		char const* SdlVideoDriver = SDL_GetCurrentVideoDriver();
 		if (SdlVideoDriver)
 		{
-			UE_LOG(LogInit, Log, TEXT("Using SDL video driver '%s'"),
+			UE_LOGF(LogInit, Log, "Using SDL video driver '%ls'",
 				UTF8_TO_TCHAR(SdlVideoDriver)
 			);
+
+			if (!strcmp(SdlVideoDriver, "x11"))
+			{
+				// Set up an error handler for X11 so we don't get the default version which just calls exit()
+				SDL_SetX11ErrorHandler(UEX11ErrorHandler, nullptr, UEX11IOErrorHandler, nullptr);
+			}
 		}
 
 
@@ -373,13 +443,99 @@ bool FLinuxPlatformApplicationMisc::InitSDL()
 	return true;
 }
 
+bool FLinuxPlatformApplicationMisc::IsUsingWayland()
+{
+	static int IsUsingWayland = -1;
+
+	// If we haven't initialized SDL yet, then we can't say if we are using Wayland
+	if (!GInitializedSDL)
+	{
+		UE_LOGF(LogInit, Warning, "Querying IsUsingWayland before SDL is initialized");
+		return false;
+	}
+
+	if (IsUsingWayland == -1)
+	{
+		char const* SdlVideoDriver = SDL_GetCurrentVideoDriver();
+		if (SdlVideoDriver)
+		{
+			IsUsingWayland = !strcmp(SdlVideoDriver, "wayland");
+		}
+		else
+		{
+			UE_LOGF(LogInit, Warning, "SDL is not returning a video driver while querying IsUsingWayland");	
+			return false;		
+		}
+	}
+	return IsUsingWayland;
+}
+
+bool FLinuxPlatformApplicationMisc::IsUsingX11()
+{
+	static int IsUsingX11 = -1;
+
+	// If we haven't initialized SDL yet, then we can't say if we are using X11
+	if (!GInitializedSDL)
+	{
+		UE_LOGF(LogInit, Warning, "Querying IsUsingX11 before SDL is initialized");
+		return false;
+	}
+
+	if (IsUsingX11 == -1)
+	{
+		char const* SdlVideoDriver = SDL_GetCurrentVideoDriver();
+		if (SdlVideoDriver)
+		{
+			IsUsingX11 = !strcmp(SdlVideoDriver, "x11");
+		}
+		else
+		{
+			UE_LOGF(LogInit, Warning, "SDL is not returning a video driver while querying IsUsingX11");	
+			return false;		
+		}
+	}
+	return IsUsingX11;
+}
+
+struct FDeferredDestroyWindow
+{
+	SDL_Window* Window;
+	int32 FramesRemaining;
+};
+static TArray<FDeferredDestroyWindow> GWindowsPendingDestroy;
+
+struct FDeferredHideWindow
+{
+	SDL_Window* Window;
+	int32 FramesRemaining;
+};
+static TArray<FDeferredHideWindow> GWindowsPendingHide;
+
 void FLinuxPlatformApplicationMisc::TearDown()
 {
 	FGenericPlatformApplicationMisc::TearDown();
 
 	if (GInitializedSDL)
 	{
-		UE_LOG(LogInit, Log, TEXT("Tearing down SDL."));
+		UE_LOGF(LogInit, Log, "Tearing down SDL.");
+
+		// SDL_DestroyWindow handles role + buffer teardown directly; pending hides are redundant.
+		GWindowsPendingHide.Empty();
+
+		// Drain destroys before SDL_Quit. SDL_Quit would clean these up itself, but on Wayland
+		// that triggers a Mutter use-after-free in wl_client_destroy signal cleanup; explicit
+		// destroys give an orderly protocol teardown instead.
+		for (int32 i = GWindowsPendingDestroy.Num() - 1; i >= 0; --i)
+		{
+			UE_LOGF(LogInit, Log, "TearDown: Destroying deferred window %p", GWindowsPendingDestroy[i].Window);
+			SDL_DestroyWindow(GWindowsPendingDestroy[i].Window);
+		}
+		GWindowsPendingDestroy.Empty();
+
+		if (IsUsingX11())
+		{
+			SDL_SetX11ErrorHandler(nullptr, nullptr, nullptr, nullptr);
+		}
 		SDL_Quit();
 		GInitializedSDL = false;
 
@@ -445,10 +601,90 @@ bool FLinuxPlatformApplicationMisc::IsThisApplicationForeground()
 	return (LinuxApplication != nullptr) ? LinuxApplication->IsForeground() : true;
 }
 
+void FLinuxPlatformApplicationMisc::DeferDestroyWindow(SDL_Window* Window)
+{
+	// 3-frame defer gives the RHI thread time to drain in-flight presents.
+	// :todo: replace fixed delay with an explicit RHI sync point.
+
+	// Destroy supersedes hide: SDL_DestroyWindow tears down the role itself, and a stale
+	// hide entry firing on a destroyed pointer is unsafe (SDL may have reissued the
+	// pointer to a different window).
+	for (int32 i = GWindowsPendingHide.Num() - 1; i >= 0; --i)
+	{
+		if (GWindowsPendingHide[i].Window == Window)
+		{
+			GWindowsPendingHide.RemoveAt(i);
+		}
+	}
+
+	// Dedupe -- Slate's destroy paths can fire twice for the same window.
+	for (const FDeferredDestroyWindow& Pending : GWindowsPendingDestroy)
+	{
+		if (Pending.Window == Window)
+		{
+			return;
+		}
+	}
+
+	GWindowsPendingDestroy.Add({Window, 3});
+}
+
+void FLinuxPlatformApplicationMisc::DeferHideWindow(SDL_Window* Window)
+{
+	// 3-frame defer drains the RHI thread before SDL_HideWindow destroys the xdg role.
+	// Caller must set UE.window.present_enabled=false before queueing so IsWindowValid
+	// gates RHI off immediately.
+	// :todo: replace fixed delay with an explicit RHI sync point.
+
+	// Dedupe -- Slate may call Hide() repeatedly during hover transitions.
+	for (const FDeferredHideWindow& Pending : GWindowsPendingHide)
+	{
+		if (Pending.Window == Window)
+		{
+			return;
+		}
+	}
+	GWindowsPendingHide.Add({Window, 3});
+}
+
+void FLinuxPlatformApplicationMisc::CancelDeferredHideWindow(SDL_Window* Window)
+{
+	// FLinuxWindow::Show() calls this to abort a pending hide for the rapid Hide/Show cycle.
+	for (int32 i = GWindowsPendingHide.Num() - 1; i >= 0; --i)
+	{
+		if (GWindowsPendingHide[i].Window == Window)
+		{
+			GWindowsPendingHide.RemoveAt(i);
+		}
+	}
+}
+
 void FLinuxPlatformApplicationMisc::PumpMessages( bool bFromMainLoop )
 {
 	if (GInitializedSDL && bFromMainLoop)
 	{
+		// Tick the deferred-hide queue. Order matters: hide before destroy so a window
+		// queued for both fires hide first while still alive.
+		for (int32 i = GWindowsPendingHide.Num() - 1; i >= 0; --i)
+		{
+			if (--GWindowsPendingHide[i].FramesRemaining <= 0)
+			{
+				UE_LOGF(LogLinuxWindow, Verbose, "Deferred SDL_HideWindow(%p)", GWindowsPendingHide[i].Window);
+				SDL_HideWindow(GWindowsPendingHide[i].Window);
+				GWindowsPendingHide.RemoveAt(i);
+			}
+		}
+
+		// Tick the deferred-destroy queue.
+		for (int32 i = GWindowsPendingDestroy.Num() - 1; i >= 0; --i)
+		{
+			if (--GWindowsPendingDestroy[i].FramesRemaining <= 0)
+			{
+				UE_LOGF(LogLinuxWindow, Verbose, "Deferred SDL_DestroyWindow(%p)", GWindowsPendingDestroy[i].Window);
+				SDL_DestroyWindow(GWindowsPendingDestroy[i].Window);
+				GWindowsPendingDestroy.RemoveAt(i);
+			}
+		}
 		if( LinuxApplication )
 		{
 			LinuxApplication->SaveWindowPropertiesForEventLoop();
@@ -517,7 +753,7 @@ float FLinuxPlatformApplicationMisc::GetDPIScaleFactorAtPoint(float X, float Y)
 	SDL_DisplayID DisplayID = SDL_GetDisplayForPoint(&Point);
 	float Scale = LinuxPlatformApplicationMisc::QuantizeScale(SDL_GetDisplayContentScale(DisplayID));
 
-	UE_LOG(LogLinux, Verbose, TEXT("Scale at X=%f, Y=%f: %f (monitor=#%d)"), X, Y, Scale, DisplayID);
+	UE_LOGF(LogLinux, Verbose, "Scale at X=%f, Y=%f: %f (monitor=#%d)", X, Y, Scale, DisplayID);
 	return Scale;
 
 }
@@ -526,7 +762,7 @@ void FLinuxPlatformApplicationMisc::ClipboardCopy(const TCHAR* Str)
 {
 	if (SDL_WasInit(SDL_INIT_VIDEO) && !SDL_SetClipboardText(TCHAR_TO_UTF8(Str)))
 	{
-		UE_LOG(LogInit, Warning, TEXT("Error copying clipboard contents: %s\n"), UTF8_TO_TCHAR(SDL_GetError()));
+		UE_LOGF(LogInit, Warning, "Error copying clipboard contents: %ls\n", UTF8_TO_TCHAR(SDL_GetError()));
 	}
 }
 
@@ -537,7 +773,7 @@ void FLinuxPlatformApplicationMisc::ClipboardPaste(class FString& Result)
 
 	if (!ClipContent)
 	{
-		UE_LOG(LogInit, Fatal, TEXT("Error pasting clipboard contents: %s\n"), UTF8_TO_TCHAR(SDL_GetError()));
+		UE_LOGF(LogInit, Fatal, "Error pasting clipboard contents: %ls\n", UTF8_TO_TCHAR(SDL_GetError()));
 		// unreachable
 		Result = TEXT("");
 	}
@@ -554,12 +790,12 @@ void FLinuxPlatformApplicationMisc::EarlyUnixInitialization(FString& OutCommandL
 
 void FLinuxPlatformApplicationMisc::UsingVulkan()
 {
-	UE_LOG(LogInit, Log, TEXT("Using SDL_WINDOW_VULKAN"));
+	UE_LOGF(LogInit, Log, "Using SDL_WINDOW_VULKAN");
 	GWindowStyleSDL = SDL_WINDOW_VULKAN;
 }
 
 void FLinuxPlatformApplicationMisc::UsingOpenGL()
 {
-	UE_LOG(LogInit, Log, TEXT("Using SDL_WINDOW_OPENGL"));
+	UE_LOGF(LogInit, Log, "Using SDL_WINDOW_OPENGL");
 	GWindowStyleSDL = SDL_WINDOW_OPENGL;
 }

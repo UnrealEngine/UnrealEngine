@@ -15,6 +15,7 @@
 #include "ContentBrowserDataFilter.h"
 #include "ContentBrowserDataLegacyBridge.h"
 #include "ContentBrowserDelegates.h"
+#include "Experimental/ContentBrowserSearchOverride.h"
 #include "ContentBrowserItem.h"
 #include "ContentBrowserTelemetry.h"
 #include "AssetViewContentSources.h"
@@ -122,6 +123,8 @@ class SAssetView
 public:
 	SLATE_BEGIN_ARGS( SAssetView )
 		: _InitialCategoryFilter(EContentBrowserItemCategoryFilter::IncludeAll)
+		, _AssetShowWarningTextJustification(ETextJustify::Center)
+		, _AssetShowWarningTextSelectable(false)
 		, _ThumbnailLabel( EThumbnailLabel::ClassName )
 		, _AllowThumbnailHintLabel(true)
 		, _bShowPathViewFilters(false)
@@ -169,6 +172,9 @@ public:
 		/** Called when the user double clicks, presses enter, or presses space on an Content Browser item */
 		SLATE_EVENT( FOnContentBrowserItemsActivated, OnItemsActivated )
 
+		/** Called when the user double clicks, presses enter, or presses space on an Content Browser item */
+		SLATE_EVENT( FOnContentBrowserItemsDragged, OnItemsDragged )
+
 		/** Delegate to invoke when a context menu for an item is opening. */
 		SLATE_EVENT( FOnGetContentBrowserItemContextMenu, OnGetItemContextMenu )
 
@@ -193,8 +199,14 @@ public:
 		/** Initial set of item categories that this view should show - may be adjusted further by things like CanShowClasses or legacy delegate bindings */
 		SLATE_ARGUMENT( EContentBrowserItemCategoryFilter, InitialCategoryFilter )
 
-		/** The warning text to display when there are no assets to show */
+		/** The warning text to show as heading (e.g. when there are no assets to show) */
 		SLATE_ATTRIBUTE( FText, AssetShowWarningText )
+
+		/** The justification to use for the AssetShowWarning text (see AssetShowWarningText) */
+		SLATE_ATTRIBUTE( ETextJustify::Type, AssetShowWarningTextJustification )
+
+		/** Whether the warning text is selectable or not (see AssetShowWarningText) */
+		SLATE_ATTRIBUTE( bool, AssetShowWarningTextSelectable )
 
 		/** Attribute to determine what text should be highlighted */
 		SLATE_ATTRIBUTE( FText, HighlightedText )
@@ -328,6 +340,9 @@ public:
 		/** Custom columns that can be use specific */
 		SLATE_EVENT( FOnSearchOptionChanged, OnSearchOptionsChanged)
 
+		/** Called when the user changes column visibility. */
+		SLATE_EVENT( FOnColumnVisibilityChanged, OnColumnVisibilityChanged )
+
 		/** The content browser that owns this view if any */
 		SLATE_ARGUMENT(TSharedPtr<SContentBrowser>, OwningContentBrowser)
 
@@ -387,6 +402,7 @@ public:
 	UE_API void SyncToItems( TArrayView<const FContentBrowserItem> ItemsToSync, const bool bFocusOnSync = true );
 
 	/** Selects the specified virtual paths. */
+	UE_DEPRECATED(5.8, "Use SyncToItems() instead.")
 	UE_API void SyncToVirtualPaths( TArrayView<const FName> VirtualPathsToSync, const bool bFocusOnSync = true );
 
 	/** Selects the specified assets and paths. */
@@ -502,6 +518,15 @@ public:
 	/** Gets the text for the asset count label */
 	UE_API FText GetAssetCountText() const;
 
+	/** Gets the visibility for the majority asset type label */
+	EVisibility GetMajorityAssetTypeTextVisibility() const;
+
+	/** Gets the text for the majority asset type label */
+	UE_API FText GetMajorityAssetTypeText() const;
+
+	/** Gets the tooltip text for the majority asset type label */
+	UE_API FText GetMajorityAssetTypeToolTipText() const;
+
 	/** Gets text name for given thumbnail */
 	static UE_API FText ThumbnailSizeToDisplayName(EThumbnailSize InSize);
 
@@ -510,6 +535,15 @@ public:
 
 	/** Change the delegate bound via the widget argument OnShouldFilterAsset after construction. */
 	UE_API void SetShouldFilterItem(FOnShouldFilterItem InCallback);
+
+	/**
+	 * Pass the active per-view search override instance to the asset view.
+	 * The asset view will intercept items at the publish step and wire publish-results back.
+	 * EXPERIMENTAL: This API is subject to change.
+	 */
+	PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+	UE_API void SetAssetSearchOverride(TSharedPtr<UE::Editor::ContentBrowser::Extension::ICBSearchOverrideInstance> InOverride);
+	PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
 	/** True if we have items pending that ProcessItemsPendingFilter still needs to process */
 	UE_API bool HasItemsPendingFilter() const;
@@ -528,6 +562,39 @@ public:
 		const TOptional<const EColumnSortPriority::Type>& InSortPriority,
 		const TOptional<const FName>& InColumnId,
 		const TOptional<const EColumnSortMode::Type>& InNewSortMode);
+
+	/** @return true when we are showing favorites */
+	UE_INTERNAL UE_API bool IsShowingFavorites() const;
+
+	/** @return true when we are showing C++ content */
+	UE_INTERNAL UE_API bool IsShowingCppContent() const;
+
+	/** @return true when we are showing folders */
+	UE_INTERNAL UE_API bool IsShowingFolders() const;
+
+	/** @return true when we are showing empty folders */
+	UE_INTERNAL UE_API bool IsShowingEmptyFolders() const;
+
+	/** @return true when we are showing plugin content */
+	UE_INTERNAL UE_API bool IsShowingPluginContent() const;
+
+	/** @return true when we are showing engine content */
+	UE_INTERNAL UE_API bool IsShowingEngineContent() const;
+
+	/** @return true when we are showing the developers content */
+	UE_INTERNAL UE_API bool IsShowingDevelopersContent() const;
+
+	/** @return true when we are showing the all virtual folder */
+	UE_INTERNAL UE_API bool IsShowingAllFolder() const;
+
+	/** @return true when we are organizing folders into virtual locations */
+	UE_INTERNAL UE_API bool IsOrganizingFolders() const;
+
+	/** Is the current thumbnail size menu option checked */
+	UE_INTERNAL UE_API bool IsThumbnailSizeChecked(EThumbnailSize InThumbnailSize) const;
+
+	/** Returns true if ViewType is the current view type */
+	UE_INTERNAL UE_API bool IsCurrentViewType(EAssetViewType::Type ViewType) const;
 
 private:
 	/** Sets the pending selection to the current selection (used when changing views or refreshing the view). */
@@ -633,9 +700,6 @@ private:
 	/** Whether or not it's possible to show folders */
 	UE_API bool IsToggleShowFoldersAllowed() const;
 
-	/** @return true when we are showing folders */
-	UE_API bool IsShowingFolders() const;
-
 	/** @return true when we are showing read-only folders */
 	UE_API bool IsShowingReadOnlyFolders() const;
 
@@ -644,9 +708,6 @@ private:
 
 	/** Whether or not it's possible to show empty folders */
 	UE_API bool IsToggleShowEmptyFoldersAllowed() const;
-
-	/** @return true when we are showing empty folders */
-	UE_API bool IsShowingEmptyFolders() const;
 
 	/** @return true when the asset view is showing object redirectors */
 	UE_API bool IsShowingRedirectors() const;
@@ -672,14 +733,8 @@ private:
 	/** Toggle whether plugin content should be shown or not */
 	UE_API void ToggleShowPluginContent();
 
-	/** @return true when we are showing plugin content */
-	UE_API bool IsShowingPluginContent() const;
-
 	/** Toggle whether engine content should be shown or not */
 	UE_API void ToggleShowEngineContent();
-
-	/** @return true when we are showing engine content */
-	UE_API bool IsShowingEngineContent() const;
 
 	/** Toggle whether developers content should be shown or not */
 	UE_API void ToggleShowDevelopersContent();
@@ -692,9 +747,6 @@ private:
 
 	/** Whether or not it's possible to toggle plugin content */
 	UE_API bool IsToggleShowPluginContentAllowed() const;
-	
-	/** @return true when we are showing the developers content */
-	UE_API bool IsShowingDevelopersContent() const;
 
 	/** Toggle whether favorites should be shown or not */
 	UE_API void ToggleShowFavorites();
@@ -702,14 +754,8 @@ private:
 	/** Whether or not it's possible to toggle favorites */
 	UE_API bool IsToggleShowFavoritesAllowed() const;
 
-	/** @return true when we are showing favorites */
-	UE_API bool IsShowingFavorites() const;
-
 	/** Whether or not it's possible to show C++ content */
 	UE_API bool IsToggleShowCppContentAllowed() const;
-
-	/** @return true when we are showing C++ content */
-	UE_API bool IsShowingCppContent() const;
 
 	/** Toggle whether class names should be included in search criteria */
 	UE_API void ToggleIncludeClassNames();
@@ -741,14 +787,8 @@ private:
 	/** Toggle whether we are showing the all virtual folder */
 	UE_API void ToggleShowAllFolder();
 
-	/** @return true when we are showing the all virtual folder */
-	UE_API bool IsShowingAllFolder() const;
-
 	/** Toggle whether we are re-organizing folders into virtual locations */
 	UE_API void ToggleOrganizeFolders();
-
-	/** @return true when we are organizing folders into virtual locations */
-	UE_API bool IsOrganizingFolders() const;
 
 	/** Sets the view type and forcibly dismisses all currently open context menus */
 	UE_API void SetCurrentViewTypeFromMenu(EAssetViewType::Type NewType);
@@ -760,9 +800,6 @@ private:
 	UE_API EAssetViewType::Type GetCurrentViewType() const;
 
 	UE_API TSharedRef<SWidget> CreateShadowOverlay( TSharedRef<STableViewBase> Table );
-
-	/** Returns true if ViewType is the current view type */
-	UE_API bool IsCurrentViewType(EAssetViewType::Type ViewType) const;
 
 	/** Set the keyboard focus to the correct list view that should be active */
 	UE_API void FocusList() const;
@@ -863,9 +900,6 @@ private:
 	/** Called when  thumbnail size is changed */
 	UE_API void OnThumbnailSizeChanged(EThumbnailSize NewThumbnailSize);
 
-	/** Is the current thumbnail size menu option checked */
-	UE_API bool IsThumbnailSizeChecked(EThumbnailSize InThumbnailSize) const;
-
 	/** Are thumbnails allowed to be scaled by the user */
 	UE_API bool IsThumbnailScalingAllowed() const;
 
@@ -923,7 +957,7 @@ private:
 	/** Is the no assets to show warning visible? */
 	UE_API EVisibility IsAssetShowWarningTextVisible() const;
 
-	/** Gets the text for displaying no assets to show warning */
+	/** Gets the warning text to show as heading (e.g. when there are no assets to show) */
 	UE_API FText GetAssetShowWarningText() const;
 
 	/** Whether we have a single source collection selected */
@@ -1013,6 +1047,9 @@ private:
 	UE_API bool IsCustomViewSet() const;
 
 private:
+	/** Cancel the ongoing rename if there is one before starting another one. */
+	void CancelPendingRename();
+
 	friend class FAssetViewFrontendFilterHelper;
 
 	/** Private type managing data retrieved from the backend and async filtering thereof */
@@ -1102,6 +1139,11 @@ private:
 	/** Called to check if an item should be filtered out by external code */
 	FOnShouldFilterItem OnShouldFilterItem;
 
+	/** Active per-view search override instance; when set, intercepts items at the publish step. */
+	PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+	TSharedPtr<UE::Editor::ContentBrowser::Extension::ICBSearchOverrideInstance> AssetSearchOverride;
+	PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+
 	/** Called when the asset view is asked to start to create a temporary item */
 	FOnAssetViewNewItemRequested OnNewItemRequested;
 
@@ -1110,6 +1152,9 @@ private:
 
 	/** Called when the user double clicks, presses enter, or presses space on a Content Browser item */
 	FOnContentBrowserItemsActivated OnItemsActivated;
+
+	/** Called when the user drags a Content Browser item */
+	FOnContentBrowserItemsDragged OnItemsDragged;
 
 	/** Delegate to invoke when generating the context menu for an item */
 	FOnGetContentBrowserItemContextMenu OnGetItemContextMenu;
@@ -1137,6 +1182,9 @@ private:
 
 	/** Called when a search option changes to notify that results should be rebuilt */
 	FOnSearchOptionChanged OnSearchOptionsChanged;
+
+	/** Called when the user changes column visibility */
+	FOnColumnVisibilityChanged OnColumnVisibilityChanged;
 
 	/** Called when opening view options menu */
 	FOnExtendAssetViewOptionsMenuContext OnExtendAssetViewOptionsMenuContext;
@@ -1212,6 +1260,9 @@ private:
 
 	/** When in columns view, this is the name of the asset type which is most commonly found in the recent results */
 	FName MajorityAssetType;
+
+	/** When in columns view, this is the display name of the asset type which is most commonly found in the recent results */
+	FText MajorityAssetTypeText;
 
 	/** The manager responsible for sorting assets in the view */
 	TSharedPtr<FAssetViewSortManager> SortManager;
@@ -1315,8 +1366,14 @@ private:
 	/** The current thumbnail hint color and opacity*/
 	FLinearColor ThumbnailHintColorAndOpacity;
 
-	/** The text to show when there are no assets to show */
-	TAttribute< FText > AssetShowWarningText;
+	/** The warning text to show as heading (e.g. when there are no assets to show) */
+	TAttribute<FText> AssetShowWarningText;
+
+	/** The justification to use for the AssetShowWarning text (see AssetShowWarningText) */
+	TAttribute<ETextJustify::Type> AssetShowWarningTextJustification;
+	
+	/** Whether to allow selection of the warning text or not */
+	TAttribute<bool> AssetShowWarningTextSelectable;
 
 	/** Initial set of item categories that this view should show - may be adjusted further by things like CanShowClasses or legacy delegate bindings */
 	EContentBrowserItemCategoryFilter InitialCategoryFilter;
@@ -1383,6 +1440,9 @@ private:
 
 	/** The actual widget for the custom view */
 	TSharedPtr<SWidget> CustomView;
+	
+	/** Existing item paths to avoid duplicates */
+	TSet<FSoftObjectPath> AlreadyAddedOriginalAssets;
 	
 	/*
 	 * Telemetry-related fields

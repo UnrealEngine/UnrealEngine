@@ -1,11 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-using EpicGames.Core;
-using EpicGames.Horde.Compute;
 using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
+using EpicGames.Core;
+using EpicGames.Horde.Compute;
 using UnrealBuildBase;
 
 namespace UnrealBuildTool
@@ -35,7 +35,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// OIDC id for the login to use
 		/// </summary>
-		[Obsolete("The OidcProvider option is no longer used")]
+		[Obsolete("Deprecated in UE5.8. The OidcProvider option is no longer used")]
 		[XmlConfigFile(Category = "Horde", Name = "OidcProvider")]
 		[CommandLine("-UBAHordeOidc=")]
 		public string? HordeOidcProvider { get; set; }
@@ -236,6 +236,21 @@ namespace UnrealBuildTool
 		[ConfigFile(ConfigHierarchyType.Engine, "Uba.Provider.Horde", "UbaCacheDesiredConnectionCount")]
 		[CommandLine("-UBAHordeCacheDesiredConnectionCount=")]
 		public int CacheDesiredConnectionCount { get; set; } = 1;
+
+		/// <summary>
+		/// Set which platform the agents requested should have. If not set, default will be host platform
+		/// </summary>
+		[ConfigFile(ConfigHierarchyType.Engine, "Uba.Provider.Horde", "UbaAgentPlatform")]
+		[XmlConfigFile(Category = "Horde", Name = "AgentPlatform")]
+		public string? AgentPlatform { get; set; }
+
+		/// <summary>
+		/// When true, enables verbose OIDC auth logging for diagnostics
+		/// </summary>
+		[ConfigFile(ConfigHierarchyType.Engine, "Uba.Provider.Horde", "UbaVerboseAuthLogging")]
+		[XmlConfigFile(Category = "Horde", Name = "VerboseAuthLogging")]
+		[CommandLine("-UBAHordeVerboseAuthLogging")]
+		public bool VerboseAuthLogging { get; set; } = true;
 	}
 
 	#region Extension methods
@@ -304,7 +319,7 @@ namespace UnrealBuildTool
 				if (attribute != null)
 				{
 					string keyName = attribute.KeyName ?? property.Name;
-					object? value = TryGetValue(propertyType, keyName) ?? (keyName.StartsWith("Uba") ? TryGetValue(propertyType, keyName[3..]) : null);
+					object? value = TryGetValue(propertyType, keyName) ?? (keyName.StartsWith("Uba", StringComparison.Ordinal) ? TryGetValue(propertyType, keyName[3..]) : null);
 					if (value != null)
 					{
 						property.SetValue(config, value);

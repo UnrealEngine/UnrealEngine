@@ -2,12 +2,14 @@
 
 #include "EditorTelemetry.h"
 
+#include "Algo/Copy.h"
 #include "AnalyticsTracer.h"
 #include "AssetRegistry/AssetRegistryTelemetry.h"
 #include "CollectionManagerModule.h"
 #include "ContentBrowserModule.h"
 #include "ContentBrowserTelemetry.h"
 #include "CookOnTheSide/CookOnTheFlyServer.h"
+#include "DataValidationTelemetry.h"
 #include "DerivedDataCacheInterface.h"
 #include "DerivedDataCacheUsageStats.h"
 #include "Editor.h"
@@ -17,6 +19,7 @@
 #include "FileHelpers.h"
 #include "HttpManager.h"
 #include "HttpModule.h"
+#include "JsonUtils/RapidJsonUtils.h"
 #include "Misc/FeedbackContext.h"
 #include "Modules/ModuleManager.h"
 #include "Policies/CondensedJsonPrintPolicy.h"
@@ -25,6 +28,7 @@
 #include "StudioTelemetry.h"
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "TelemetryRouter.h"
+#include "Templates/Greater.h"
 #include "UObject/ICookInfo.h"
 #include "UnrealEdGlobals.h"
 #include "Virtualization/VirtualizationSystem.h"
@@ -42,6 +46,45 @@ namespace Private
 		{
 		}
 	};
+}
+
+namespace UE::Telemetry::DataValidation
+{
+	inline const TCHAR* LexToString(EDataValidationResult Result)
+	{
+		switch (Result)
+		{
+			default:
+			case EDataValidationResult::NotValidated: return TEXT("NotValidated");
+			case EDataValidationResult::Invalid: return TEXT("Invalid");
+			case EDataValidationResult::Valid: return TEXT("Valid");
+		}
+	}
+
+	inline const TCHAR* LexToString(EDataValidationUsecase Usecase)
+	{
+		switch (Usecase)
+		{
+			default:
+			case EDataValidationUsecase::None: return TEXT("None");
+			case EDataValidationUsecase::Manual: return TEXT("Manual");
+			case EDataValidationUsecase::Commandlet: return TEXT("Commandlet");
+			case EDataValidationUsecase::Save: return TEXT("Save");
+			case EDataValidationUsecase::PreSubmit: return TEXT("PreSubmit");
+			case EDataValidationUsecase::Script: return TEXT("Script");
+		}
+	}
+
+	inline const TCHAR* LexToString(EValidationMode Mode)
+	{
+		switch (Mode)
+		{
+			default:
+			case EValidationMode::Unknown: return TEXT("Unknown");
+			case EValidationMode::Editor: return TEXT("Editor");
+			case EValidationMode::Commandlet: return TEXT("Commandlet");
+		}
+	}
 }
 
 const TCHAR* LexToString(ECollectionTelemetryAssetAddedWorkflow Enum)
@@ -75,26 +118,49 @@ FEditorTelemetry& FEditorTelemetry::Get()
 	return StudioTelemetryEditorInstance;
 }
 
-void FEditorTelemetry::RecordEvent_Cooking(TArray<FAnalyticsEventAttribute> Attributes)
+void FEditorTelemetry::RecordEvent_Cooking(const FString& Context, const TArray<FAnalyticsEventAttribute>& Attributes)
 {
 #if ENABLE_COOK_STATS
-
-	const int SchemaVersion = 3;
-
-	Attributes.Emplace(TEXT("SchemaVersion"), SchemaVersion);
 
 	TMap<FString,FAnalyticsEventAttribute> CookAttributes;
 	
 	// Sends each cook stat to the studio analytics system.
 	auto GatherAnalyticsAttributes = [&CookAttributes](const FString& StatName, const TArray<FCookStatsManager::StringKeyValue>& StatAttributes)
 	{
-		for (const auto& Attr : StatAttributes)
-		{
-			const FString FormattedAttrName = (StatName + "_" + Attr.Key).Replace(TEXT("."), TEXT("_"));
-
-			if (CookAttributes.Find(FormattedAttrName)==nullptr)
+		auto IsJsonFragment =
+			[](const FString& MaybeJsonStr)
 			{
-				CookAttributes.Emplace(FormattedAttrName, Attr.Value.IsNumeric() ? FAnalyticsEventAttribute(FormattedAttrName, FCString::Atof(*Attr.Value)) : FAnalyticsEventAttribute(FormattedAttrName, Attr.Value));
+				if (MaybeJsonStr.Len() >= 2 && 
+					((MaybeJsonStr[0] == TEXT('{') && MaybeJsonStr[MaybeJsonStr.Len() - 1] == TEXT('}')) || (MaybeJsonStr[0] == TEXT('[') && MaybeJsonStr[MaybeJsonStr.Len() - 1] == TEXT(']')))
+					)
+				{
+					FString MaybeJsonStrToParse = MaybeJsonStr;
+					return UE::Json::ParseInPlace(MaybeJsonStrToParse).HasValue();
+				}
+				return false;
+			};
+
+		for (const FCookStatsManager::StringKeyValue& Attr : StatAttributes)
+		{
+			FString FormattedAttrName = StatName;
+			FormattedAttrName += TEXT("_");
+			FormattedAttrName += Attr.Key;
+			FormattedAttrName.ReplaceCharInline(TEXT('.'), TEXT('_'));
+
+			if (!CookAttributes.Contains(FormattedAttrName))
+			{
+				if (Attr.Value.IsNumeric())
+				{
+					CookAttributes.Emplace(FormattedAttrName, FAnalyticsEventAttribute(FormattedAttrName, FCString::Atof(*Attr.Value)));
+				}
+				else if (IsJsonFragment(Attr.Value))
+				{
+					CookAttributes.Emplace(FormattedAttrName, FAnalyticsEventAttribute(FormattedAttrName, FJsonFragment(CopyTemp(Attr.Value))));
+				}
+				else
+				{
+					CookAttributes.Emplace(FormattedAttrName, FAnalyticsEventAttribute(FormattedAttrName, Attr.Value));
+				}
 			}
 		}
 	};
@@ -102,102 +168,71 @@ void FEditorTelemetry::RecordEvent_Cooking(TArray<FAnalyticsEventAttribute> Attr
 	// Now actually grab the stats 
 	FCookStatsManager::LogCookStats(GatherAnalyticsAttributes);
 
-	// Add the values to the attributes
-	for (TMap<FString, FAnalyticsEventAttribute>::TConstIterator it(CookAttributes); it; ++it)
+	// Build and send the full Cook event
 	{
-		Attributes.Emplace((*it).Value);
-	}
+		const int SchemaVersion = 4;
 
-	// Gather the DDC summary stats
-	FDerivedDataCacheSummaryStats SummaryStats;
+		TArray<FAnalyticsEventAttribute> FullEventAttributes = Attributes;
 
-	GatherDerivedDataCacheSummaryStats(SummaryStats);
+		FullEventAttributes.Emplace(TEXT("SchemaVersion"), SchemaVersion);
+		FullEventAttributes.Emplace(TEXT("Context"), Context);
 
-	// Append to the attributes
-	for (const FDerivedDataCacheSummaryStat& Stat : SummaryStats.Stats)
-	{
-		FString AttributeName = TEXT("DDC_Summary") + Stat.Key.Replace(TEXT("."), TEXT("_"));
-
-		if (Stat.Value.IsNumeric())
+		// Add the values to the full cook event attributes
+		for (TMap<FString, FAnalyticsEventAttribute>::TConstIterator it(CookAttributes); it; ++it)
 		{
-			Attributes.Emplace(AttributeName, FCString::Atof(*Stat.Value));
+			FullEventAttributes.Emplace((*it).Value);
 		}
-		else
+
+		// Append the cook stats
+		FShaderStatsFunctions::GatherShaderAnalytics(FullEventAttributes);
+
+		// Record the full cook event
+		FStudioTelemetry::Get().RecordEvent(TEXT("Core.Cooking"), FullEventAttributes);
+	}
+
+	// Build and send the summarized Cook event
+	{
+		const int SchemaVersion = 1;
+
+		TArray<FAnalyticsEventAttribute> SummaryEventAttributes = Attributes;
+
+		SummaryEventAttributes.Emplace(TEXT("SchemaVersion"), SchemaVersion);
+		SummaryEventAttributes.Emplace(TEXT("Context"), Context);
+
+		// Add the values to the summary cook event attributes
+		for (TMap<FString, FAnalyticsEventAttribute>::TConstIterator it(CookAttributes); it; ++it)
 		{
-			Attributes.Emplace(AttributeName, Stat.Value);
+			const FString& KeyName = (*it).Key;
+
+			// Filter the Cook attributes to the ones we want to send in the summary event
+			if ( KeyName.Find("Cook_Profile_") != INDEX_NONE || KeyName.Find("CookOnTheFlyServer_") != INDEX_NONE || KeyName.Find("Package_") != INDEX_NONE || KeyName.Find("UnversionedProperties_") != INDEX_NONE )
+			{
+				SummaryEventAttributes.Emplace((*it).Value);
+			}
 		}
+
+		// Record the summary cook event
+		FStudioTelemetry::Get().RecordEvent(TEXT("Core.Cooking.Summary"), SummaryEventAttributes);
 	}
 
-#if UE_WITH_ZEN
-	// Gather Zen analytics
-	if (UE::Zen::IsDefaultServicePresent())
-	{
-		UE::Zen::GetDefaultServiceInstance().GatherAnalytics(Attributes);
-	}
-#endif
-
-	if (UE::Virtualization::IVirtualizationSystem::Get().IsEnabled())
-	{
-		// Gather Virtualization analytics
-		UE::Virtualization::IVirtualizationSystem::Get().GatherAnalytics(Attributes);
-	}
-
-	FShaderStatsFunctions::GatherShaderAnalytics(Attributes);
-	
-	FStudioTelemetry::Get().RecordEvent(TEXT("Core.Cooking"), Attributes);
 #endif
 }
 
-void FEditorTelemetry::RecordEvent_Loading(const FString& Context, double LoadingSeconds, TArray<FAnalyticsEventAttribute> Attributes )
+void FEditorTelemetry::RecordEvent_Loading(const FString& Context, double LoadingSeconds, const TArray<FAnalyticsEventAttribute>& Attributes)
 {
-	const int SchemaVersion = 4;
+	const int SchemaVersion = 5;
 
-	Attributes.Emplace(TEXT("SchemaVersion"), SchemaVersion);
-	Attributes.Emplace(TEXT("Context"), Context);
-	Attributes.Emplace(TEXT("LoadingName"), Context);
-	Attributes.Emplace(TEXT("LoadingSeconds"), LoadingSeconds);
+	TArray<FAnalyticsEventAttribute> EventAttributes = Attributes;
+
+	EventAttributes.Emplace(TEXT("SchemaVersion"), SchemaVersion);
+	EventAttributes.Emplace(TEXT("Context"), Context);
+	EventAttributes.Emplace(TEXT("LoadingName"), Context);
+	EventAttributes.Emplace(TEXT("LoadingSeconds"), LoadingSeconds);
 	
-#if ENABLE_COOK_STATS
-
-#if UE_WITH_ZEN
-	// Gather Zen analytics
-	if (UE::Zen::IsDefaultServicePresent())
-	{
-		UE::Zen::GetDefaultServiceInstance().GatherAnalytics(Attributes);
-	}
-#endif
-
-	if (UE::Virtualization::IVirtualizationSystem::Get().IsEnabled())
-	{
-		// Gather Virtualization analytics
-		UE::Virtualization::IVirtualizationSystem::Get().GatherAnalytics(Attributes);
-	}
-
-	// Gather the DDC summary stats
-	FDerivedDataCacheSummaryStats SummaryStats;
-
-	GatherDerivedDataCacheSummaryStats(SummaryStats);
-
-	// Append to the attributes
-	for (const FDerivedDataCacheSummaryStat& Stat : SummaryStats.Stats)
-	{
-		FString AttributeName = TEXT("DDC_Summary_") + Stat.Key.Replace(TEXT("."), TEXT("_"));
-
-		if (Stat.Value.IsNumeric())
-		{
-			Attributes.Emplace(AttributeName, FCString::Atof(*Stat.Value));
-		}
-		else
-		{
-			Attributes.Emplace(AttributeName, Stat.Value);
-		}
-	}
-#endif			
-
-	FStudioTelemetry::Get().RecordEvent(TEXT("Core.Loading"), Attributes);
+	FStudioTelemetry::Get().RecordEvent(TEXT("Core.Loading"), EventAttributes);
 }
 
-void FEditorTelemetry::RecordEvent_DDCResource(const FString& Context, TArray<FAnalyticsEventAttribute> Attributes)
+void FEditorTelemetry::RecordEvent_DDCResource(const FString& Context, const TArray<FAnalyticsEventAttribute>& Attributes)
 {
 #if ENABLE_COOK_STATS
 	// Gather the latest resource stats
@@ -207,9 +242,6 @@ void FEditorTelemetry::RecordEvent_DDCResource(const FString& Context, TArray<FA
 
 	const int SchemaVersion = 4;
 
-	Attributes.Emplace(TEXT("SchemaVersion"), SchemaVersion);
-	Attributes.Emplace(TEXT("Context"), Context);
-	
 	// Send a resource event per asset type
 	for (const FDerivedDataCacheResourceStat& Stat : ResourceStats)
 	{
@@ -224,6 +256,8 @@ void FEditorTelemetry::RecordEvent_DDCResource(const FString& Context, TArray<FA
 	
 		TArray<FAnalyticsEventAttribute> EventAttributes = Attributes;
 
+		EventAttributes.Emplace(TEXT("SchemaVersion"), SchemaVersion);
+		EventAttributes.Emplace(TEXT("Context"), Context);
 		EventAttributes.Emplace(TEXT("AssetType"), Stat.AssetType);
 		EventAttributes.Emplace(TEXT("Load_Count"), Stat.LoadCount);
 		EventAttributes.Emplace(TEXT("Load_TimeSec"), Stat.LoadTimeSec);
@@ -243,13 +277,15 @@ void FEditorTelemetry::RecordEvent_DDCResource(const FString& Context, TArray<FA
 }
 
 
-void FEditorTelemetry::RecordEvent_DDCSummary(const FString& Context, TArray<FAnalyticsEventAttribute> Attributes)
+void FEditorTelemetry::RecordEvent_DDCSummary(const FString& Context, const TArray<FAnalyticsEventAttribute>& Attributes)
 {
 #if ENABLE_COOK_STATS
 	const int SchemaVersion = 4;
 
-	Attributes.Emplace(TEXT("SchemaVersion"), SchemaVersion);
-	Attributes.Emplace(TEXT("Context"), Context);
+	TArray<FAnalyticsEventAttribute> EventAttributes = Attributes;
+
+	EventAttributes.Emplace(TEXT("SchemaVersion"), SchemaVersion);
+	EventAttributes.Emplace(TEXT("Context"), Context);
 
 	// Gather the summary stats
 	FDerivedDataCacheSummaryStats SummaryStats;
@@ -263,52 +299,102 @@ void FEditorTelemetry::RecordEvent_DDCSummary(const FString& Context, TArray<FAn
 
 		if (Stat.Value.IsNumeric())
 		{
-			Attributes.Emplace(AttributeName, FCString::Atof(*Stat.Value));
+			EventAttributes.Emplace(AttributeName, FCString::Atof(*Stat.Value));
 		}
 		else
 		{
-			Attributes.Emplace(AttributeName, Stat.Value);
+			EventAttributes.Emplace(AttributeName, Stat.Value);
 		}
 	}
 
-	FStudioTelemetry::Get().RecordEvent(TEXT("Core.DDC.Summary"), Attributes);
+	FStudioTelemetry::Get().RecordEvent(TEXT("Core.DDC.Summary"), EventAttributes);
 #endif			
 }
 
-void FEditorTelemetry::RecordEvent_Zen(const FString& Context, TArray<FAnalyticsEventAttribute> Attributes)
+void FEditorTelemetry::RecordEvent_DDCVerification(const FString& Context, const TArray<FAnalyticsEventAttribute>& Attributes)
 {
-#if UE_WITH_ZEN
+	const int SchemaVersion = 1;
+
+	FDerivedDataCacheVerificationStats DDCVerifyStats;
+	GetDerivedDataCacheRef().GatherVerificationStats(DDCVerifyStats);
+
+	for (const FDerivedDataCacheVerificationStat& Stat : DDCVerifyStats.Entries)
+	{
+		if (Stat.RecordsTested > 0 || Stat.ValuesTested > 0)
+		{
+			TArray<FAnalyticsEventAttribute> EventAttributes = Attributes;
+
+			EventAttributes.Emplace(TEXT("SchemaVersion"), SchemaVersion);
+			EventAttributes.Emplace(TEXT("Context"), Context);
+			EventAttributes.Emplace(TEXT("Bucket"), Stat.BucketName);
+			EventAttributes.Emplace(TEXT("RecordsTested"), Stat.RecordsTested);
+			EventAttributes.Emplace(TEXT("RecordsMatchedCache"), Stat.RecordsMatchedCache);
+			EventAttributes.Emplace(TEXT("RecordsNotInCache"), Stat.RecordsNotInCache);
+			EventAttributes.Emplace(TEXT("ValuesTested"), Stat.ValuesTested);
+			EventAttributes.Emplace(TEXT("ValuesTestedBytes"), Stat.ValuesTestedBytes);
+			EventAttributes.Emplace(TEXT("ValuesMatchedCache"), Stat.ValuesMatchedCache);
+			EventAttributes.Emplace(TEXT("ValuesMatchedCacheBytes"), Stat.ValuesMatchedCacheBytes);
+			EventAttributes.Emplace(TEXT("ValuesNotInCache"), Stat.ValuesNotInCache);
+			EventAttributes.Emplace(TEXT("ValuesNotInCacheBytes"), Stat.ValuesNotInCacheBytes);
+			EventAttributes.Emplace(TEXT("ValuesChanged"), Stat.ValuesChanged);
+			EventAttributes.Emplace(TEXT("ValuesChangedBytes"), Stat.ValuesChangedBytes);
+			EventAttributes.Emplace(TEXT("ValuesNotInRequest"), Stat.ValuesNotInRequest);
+			EventAttributes.Emplace(TEXT("ValuesNotInRequestBytes"), Stat.ValuesNotInRequestBytes);
+			FStudioTelemetry::Get().RecordEvent(TEXT("Core.DDC.Verify"), EventAttributes);
+		}
+	}
+}
+
+void FEditorTelemetry::RecordEvent_Zen(const FString& Context, const TArray<FAnalyticsEventAttribute>& Attributes)
+{
 	// Gather Zen analytics
 	if (UE::Zen::IsDefaultServicePresent())
 	{
 		const int SchemaVersion = 2;
 
-		Attributes.Emplace(TEXT("SchemaVersion"), SchemaVersion);
-		Attributes.Emplace(TEXT("Context"), Context);
+		TArray<FAnalyticsEventAttribute> EventAttributes = Attributes;
 
-		UE::Zen::GetDefaultServiceInstance().GatherAnalytics(Attributes);
-		FStudioTelemetry::Get().RecordEvent(TEXT("Core.Zen"), Attributes);
+		EventAttributes.Emplace(TEXT("SchemaVersion"), SchemaVersion);
+		EventAttributes.Emplace(TEXT("Context"), Context);
+
+		UE::Zen::GetDefaultServiceInstance().GatherAnalytics(EventAttributes);
+		FStudioTelemetry::Get().RecordEvent(TEXT("Core.Zen"), EventAttributes);
 	}
-#endif
 }
 
-void FEditorTelemetry::RecordEvent_VirtualAssets(const FString& Context, TArray<FAnalyticsEventAttribute> Attributes)
+void FEditorTelemetry::RecordEvent_VirtualAssets(const FString& Context, const TArray<FAnalyticsEventAttribute>& Attributes)
 {
 	if (UE::Virtualization::IVirtualizationSystem::Get().IsEnabled())
 	{
 		const int SchemaVersion = 2;
 
-		Attributes.Emplace(TEXT("SchemaVersion"), SchemaVersion);
-		Attributes.Emplace(TEXT("Context"), Context);
+		TArray<FAnalyticsEventAttribute> EventAttributes = Attributes;
+
+		EventAttributes.Emplace(TEXT("SchemaVersion"), SchemaVersion);
+		EventAttributes.Emplace(TEXT("Context"), Context);
 
 		// Gather Virtualization analytics
-		UE::Virtualization::IVirtualizationSystem::Get().GatherAnalytics(Attributes);
+		UE::Virtualization::IVirtualizationSystem::Get().GatherAnalytics(EventAttributes);
 
-		FStudioTelemetry::Get().RecordEvent(TEXT("Core.VirtualAssets"), Attributes);
+		FStudioTelemetry::Get().RecordEvent(TEXT("Core.VirtualAssets"), EventAttributes);
 	}
 }
 
-void FEditorTelemetry::RecordEvent_MemoryLLM(const FString& Context, TArray<FAnalyticsEventAttribute> Attributes)
+void FEditorTelemetry::RecordEvent_ShaderStats(const FString& Context, const TArray<FAnalyticsEventAttribute>& Attributes)
+{
+	const int SchemaVersion = 1;
+
+	TArray<FAnalyticsEventAttribute> EventAttributes = Attributes;
+
+	EventAttributes.Emplace(TEXT("SchemaVersion"), SchemaVersion);
+	EventAttributes.Emplace(TEXT("Context"), Context);
+
+	FShaderStatsFunctions::GatherShaderAnalytics(EventAttributes);
+
+	FStudioTelemetry::Get().RecordEvent(TEXT("Core.ShaderStats"), EventAttributes);
+}
+
+void FEditorTelemetry::RecordEvent_MemoryLLM(const FString& Context, const TArray<FAnalyticsEventAttribute>& Attributes)
 {
 #if ENABLE_LOW_LEVEL_MEM_TRACKER
 	if (FStudioTelemetry::Get().IsSessionRunning())
@@ -349,7 +435,7 @@ void FEditorTelemetry::RecordEvent_MemoryLLM(const FString& Context, TArray<FAna
 #endif
 }
 
-void FEditorTelemetry::RecordEvent_CoreSystems(const FString& Context, TArray<FAnalyticsEventAttribute> Attributes)
+void FEditorTelemetry::RecordEvent_CoreSystems(const FString& Context, const TArray<FAnalyticsEventAttribute>& Attributes)
 {
 	FEditorTelemetry::RecordEvent_DDCResource(Context, Attributes);
 	FEditorTelemetry::RecordEvent_DDCSummary(Context, Attributes);
@@ -571,7 +657,7 @@ void FEditorTelemetry::StartSession()
 				PIESpan = FStudioTelemetry::Get().StartSpan(PIESpanName);
 
 				// Append the PIE transition count to the PIE name
-				PIEStartupSpan = FStudioTelemetry::Get().StartSpan(PIESessionCount == 0 ? PIEStartupSpanName : FName(*FString::Printf(TEXT("%s%d"), *PIEStartupSpanName.ToString(), PIESessionCount)), PIESpan);
+				PIEStartupSpan = FStudioTelemetry::Get().StartSpan(PIESessionCount == 0 ? PIEStartupSpanName : FName(*FString::Printf(TEXT("%s.Iterate"), *PIEStartupSpanName.ToString())), PIESpan);
 
 				TArray<FAnalyticsEventAttribute> Attributes;
 				Attributes.Emplace(TEXT("MapName"), EditorMapName);
@@ -582,7 +668,7 @@ void FEditorTelemetry::StartSession()
 
 		FEditorDelegates::PreBeginPIE.AddLambda([this](bool)
 			{
-				PIEPreBeginSpan = FStudioTelemetry::Get().StartSpan(PIESessionCount == 0 ? PIEPreBeginSpanName : FName(*FString::Printf(TEXT("%s%d"), *PIEPreBeginSpanName.ToString(), PIESessionCount)), PIESpan);
+				PIEPreBeginSpan = FStudioTelemetry::Get().StartSpan(PIESessionCount == 0 ? PIEPreBeginSpanName : FName(*FString::Printf(TEXT("%s.Iterate"), *PIEPreBeginSpanName.ToString())), PIESpan);
 				PIEPreBeginSpan->AddAttributes(PIESpan->GetAttributes());
 			});
 
@@ -647,7 +733,7 @@ void FEditorTelemetry::StartSession()
 						}
 					}
 
-					PIEInteractSpan = FStudioTelemetry::Get().StartSpan(PIESessionCount == 0 ? PIEInteractSpanName : FName(*FString::Printf(TEXT("%s%d"), *PIEInteractSpanName.ToString(), PIESessionCount)), PIESpan);
+					PIEInteractSpan = FStudioTelemetry::Get().StartSpan(PIESessionCount == 0 ? PIEInteractSpanName : FName(*FString::Printf(TEXT("%s.Iterate"), *PIEInteractSpanName.ToString())), PIESpan);
 					PIEInteractSpan->AddAttributes(PIESpan->GetAttributes());
 				}
 			});
@@ -658,7 +744,7 @@ void FEditorTelemetry::StartSession()
 				{
 					// PIE is ending so no longer interactive
 					FStudioTelemetry::Get().EndSpan(PIEInteractSpan);
-					PIEShutdownSpan = FStudioTelemetry::Get().StartSpan(PIESessionCount == 0 ? PIEShutdownSpanName : FName(*FString::Printf(TEXT("%s%d"), *PIEShutdownSpanName.ToString(), PIESessionCount)), PIESpan);
+					PIEShutdownSpan = FStudioTelemetry::Get().StartSpan(PIESessionCount == 0 ? PIEShutdownSpanName : FName(*FString::Printf(TEXT("%s.Iterate"), *PIEShutdownSpanName.ToString())), PIESpan);
 					PIEShutdownSpan->AddAttributes(PIESpan->GetAttributes());
 				}
 			});
@@ -837,8 +923,10 @@ void FEditorTelemetry::StartSession()
 				TArray<FAnalyticsEventAttribute> Attributes;
 				Attributes.Emplace(TEXT("MapName"), EditorMapName);
 
-				FEditorTelemetry::RecordEvent_Cooking(Attributes);
-				FEditorTelemetry::RecordEvent_CoreSystems(TEXT("Cooking"), Attributes);
+				FEditorTelemetry::RecordEvent_Cooking(TEXT("Cook.End"), Attributes);
+				FEditorTelemetry::RecordEvent_CoreSystems(TEXT("Cook.End"), Attributes);
+				FEditorTelemetry::RecordEvent_DDCVerification(TEXT("Cook.End"), Attributes);
+				FEditorTelemetry::RecordEvent_ShaderStats(TEXT("Cook.End"), CookingSpan->GetAttributes());
 			});
 	}
 
@@ -855,6 +943,9 @@ void FEditorTelemetry::StartSession()
 		Attributes.Emplace(TEXT("MapName"), EditorMapName);
 
 		CookingSpan->AddAttributes(Attributes);
+
+		const double TimeToCook = FPlatformTime::Seconds() - SessionStartTime;
+		FEditorTelemetry::RecordEvent_Loading(TEXT("Cook.Start"), TimeToCook, CookingSpan->GetAttributes());
 	});
 
 	UE::Cook::FDelegates::CookFinished.AddLambda([this](UE::Cook::ICookInfo& CookInfo)
@@ -863,20 +954,27 @@ void FEditorTelemetry::StartSession()
 		{
 			return;
 		}
-		// End the cooking span
 	
-		// Suppress sending telemetry from CookWorkers for now.
 		uint32 MultiprocessId = 0;
 		FParse::Value(FCommandLine::Get(), TEXT("-MultiprocessId="), MultiprocessId);
-		if (MultiprocessId != 0)
+		const bool bIsCookWorker = MultiprocessId != 0;
+
+		if (bIsCookWorker)
 		{
-			return;
+			// Cook-worker specific telemetry goes here
+			FEditorTelemetry::RecordEvent_DDCVerification(TEXT("Cook.End"), CookingSpan->GetAttributes());
 		}
+		else
+		{
+			// Cook director/single-process cook telemetry goes here
+			FEditorTelemetry::RecordEvent_Cooking(TEXT("Cook.End"), CookingSpan->GetAttributes());
+			FEditorTelemetry::RecordEvent_CoreSystems(TEXT("Cook.End"), CookingSpan->GetAttributes());
+			FEditorTelemetry::RecordEvent_DDCVerification(TEXT("Cook.End"), CookingSpan->GetAttributes());
+			FEditorTelemetry::RecordEvent_ShaderStats(TEXT("Cook.End"), CookingSpan->GetAttributes());
 
-		FEditorTelemetry::RecordEvent_Cooking(CookingSpan->GetAttributes());
-		FEditorTelemetry::RecordEvent_CoreSystems(TEXT("Cooking"), CookingSpan->GetAttributes());
-
-		FStudioTelemetry::Get().EndSpan(CookingSpan);
+			// End the cooking span
+			FStudioTelemetry::Get().EndSpan(CookingSpan);
+		}
 	});
 
 	// Install Content Browser callbacks
@@ -929,9 +1027,8 @@ void FEditorTelemetry::StartSession()
 			{
 				Private::FAnalyticsJsonWriter J(&FilterText);
 				J.WriteArrayStart();
-				for (int32 i=0; i < Data.FrontendFilters->Num(); ++i)
+				for (const TSharedPtr<IFilter<FAssetFilterType>>& Filter : *Data.FrontendFilters.Get())
 				{
-					TSharedPtr<IFilter<FAssetFilterType>> Filter = Data.FrontendFilters->GetFilterAtIndex(i);
 					J.WriteValue(Filter->GetName());
 				}
 				J.WriteArrayEnd();
@@ -1008,7 +1105,8 @@ void FEditorTelemetry::StartSession()
 			});
 		});
 		Router.OnTelemetry<FGatherTelemetry>([this](const FGatherTelemetry& Data){
-			FStudioTelemetry::Get().RecordEvent(TEXT("Editor.AssetRegistry.InitialScan"), 
+			const TCHAR* EventName = Data.bIsInitialScan ? TEXT("Editor.AssetRegistry.InitialScan")  : TEXT("Editor.AssetRegistry.AdditionalScan");
+			FStudioTelemetry::Get().RecordEvent(EventName, 
 			{
 				{ TEXT("SchemaVersion"), 1 },
 				{ TEXT("TotalDurationSeconds"), Data.TotalSearchDurationSeconds },
@@ -1054,6 +1152,61 @@ void FEditorTelemetry::StartSession()
 			});
 	}
 
+	// Data validation telemetry
+	{
+		using namespace UE::Telemetry;
+		using namespace UE::Telemetry::DataValidation;
+
+		Router.OnTelemetry<FValidateAssets>([this](const FValidateAssets& Data){
+			FString ValidatorStats;
+			{
+				::Private::FAnalyticsJsonWriter J(&ValidatorStats);
+				J.WriteObjectStart();
+				TArray<TPair<FTopLevelAssetPath, FValidatorStatistics>> Stats;
+				Algo::Copy(Data.ValidatorStatistics, Stats);
+				Algo::SortBy(Stats, 
+					[](const TPair<FTopLevelAssetPath, FValidatorStatistics>& Pair) { return Pair.Value.AssetsValidated + Pair.Value.AssetsAddedForValidation; },
+					TGreater<int32>{});
+				for (const TPair<FTopLevelAssetPath, FValidatorStatistics>& Pair : MakeArrayView(Stats).Left(10))
+				{
+					J.WriteObjectStart(WriteToString<256>(Pair.Key).ToView());
+					J.WriteValue(TEXT("NumAssetsValidated"), Pair.Value.AssetsValidated);
+					J.WriteValue(TEXT("NumAssetsAddedForValidation"), Pair.Value.AssetsAddedForValidation);
+					J.WriteObjectEnd();
+				}
+				J.WriteObjectEnd();
+				J.Close();
+			}
+			FStudioTelemetry::Get().RecordEvent(TEXT("Editor.DataValidation.ValidateAssets"), 
+			{
+				{ TEXT("SchemaVersion"), 1 },
+				{ TEXT("Duration"), Data.Duration },
+				{ TEXT("Mode"), LexToString(Data.Mode) },
+				{ TEXT("Result"), LexToString(Data.Result) },
+				{ TEXT("SkipExcludedDirectories"), Data.bSkipExcludedDirectories },
+				{ TEXT("ValidationUsecase"), LexToString(Data.ValidationUsecase) },
+				{ TEXT("LoadAssetsForValidation"), Data.bLoadAssetsForValidation },
+				{ TEXT("UnloadAssetsLoadedForValidation"), Data.bUnloadAssetsLoadedForValidation },
+				{ TEXT("LoadExternalObjectsForValidation"), Data.bLoadExternalObjectsForValidation },
+				{ TEXT("CaptureAssetLoadLogs"), Data.bCaptureAssetLoadLogs },
+				{ TEXT("CaptureLogsDuringValidation"), Data.bCaptureLogsDuringValidation },
+				{ TEXT("CaptureWarningsDuringValidationAsErrors"), Data.bCaptureWarningsDuringValidationAsErrors },
+				{ TEXT("MaxAssetsToValidate"), Data.MaxAssetsToValidate },
+				{ TEXT("ValidateReferencersOfDeletedAssets"), Data.bValidateReferencersOfDeletedAssets },
+				{ TEXT("NumRequested"), Data.NumRequested },
+				{ TEXT("NumExternalObjects"), Data.NumExternalObjects },
+				{ TEXT("NumChecked"), Data.NumChecked },
+				{ TEXT("NumValid"), Data.NumValid },
+				{ TEXT("NumInvalid"), Data.NumInvalid },
+				{ TEXT("NumSkipped"), Data.NumSkipped },
+				{ TEXT("NumWarnings"), Data.NumWarnings },
+				{ TEXT("NumUnableToValidate"), Data.NumUnableToValidate },
+				{ TEXT("AssetLimitReached"), Data.bAssetLimitReached },
+				{ TEXT("ValidatorStatistics"), FJsonFragment(MoveTemp(ValidatorStats)) },
+			});
+		});
+	}
+
 	{
 		UE::Virtualization::GetAnalyticsRecordEvent().AddLambda([](const FString& EventName, const TArray<FAnalyticsEventAttribute>& Attributes, UE::Virtualization::EAnalyticsFlags Flags)
 			{
@@ -1074,4 +1227,5 @@ void FEditorTelemetry::EndSession()
 		FStudioTelemetry::Get().EndSpan(EditorSpan);
 		EditorSpan.Reset();
 	}
+
 }

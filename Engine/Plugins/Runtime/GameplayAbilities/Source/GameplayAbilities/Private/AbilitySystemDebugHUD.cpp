@@ -480,7 +480,7 @@ void AAbilitySystemDebugHUD::DisplayDebugStrings(UCanvas* InCanvas, const AActor
 	const float TextTop = ScreenLoc.Y - TotalHeight * 0.5f + VerticalOffset;
 
 	// Draw a background
-	const FLinearColor BackgroundColor(0.106, 0.039f, 0.039f, 0.3f);
+	const FLinearColor BackgroundColor(0.106f, 0.039f, 0.039f, 0.3f);
 	const float BoxPadding = 2.f;
 	const FVector2D BoxLocation(TextLeft - BoxPadding, TextTop - BoxPadding);
 	const FVector2D BoxSize(MaxWidth + BoxPadding * 2, TotalHeight + BoxPadding * 2);
@@ -582,6 +582,12 @@ void AAbilitySystemDebugHUD::DrawAbilityDebugInfo(UCanvas* InCanvas, APlayerCont
 		{
 			if (ASC->GetWorld() == PCWorld)
 			{
+				// We need to have actor info for valid debug info.
+				if (!ASC->AbilityActorInfo.IsValid())
+				{
+					continue;
+				}
+				
 				const AActor* AvatarActor = ASC->GetAvatarActor();
 				if (!ShouldDisplayDebugForActor(InCanvas, AvatarActor, CameraPosition, CameraDir))
 				{

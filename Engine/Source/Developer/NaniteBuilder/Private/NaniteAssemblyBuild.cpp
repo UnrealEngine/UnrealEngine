@@ -156,7 +156,7 @@ static FUintVector2 AddAssemblyNodeBoneInfluences(const FNaniteAssemblyNode& Nod
 		{
 			if (NumBoneInfluences == NANITE_MAX_CLUSTER_BONE_INFLUENCES)
 			{
-				UE_LOG(LogStaticMesh, Warning, TEXT("A Nanite Assembly part with too many bone influences encountered - clamped to %d."), NumBoneInfluences);
+				UE_LOGF(LogStaticMesh, Warning, "A Nanite Assembly part with too many bone influences encountered - clamped to %d.", NumBoneInfluences);
 				break;
 			}
 
@@ -200,6 +200,7 @@ bool AddAssemblyParts( FIntermediateResources& AssemblyResources, const FInputAs
 	TArray<FUintVector2> NodeBoneInfluences;
 	TArray<TArray<uint32>> NodeIndicesPerPart;
 	TArray<uint32> PartsToMerge;
+	bool bWarnNodesWithNoBoneInfluence = false;
 
 	FClusterDAG& DAG = AssemblyResources.ClusterDAG;
 
@@ -229,6 +230,7 @@ bool AddAssemblyParts( FIntermediateResources& AssemblyResources, const FInputAs
 		{
 			FUintVector2 BoneInfluences = AddAssemblyNodeBoneInfluences(Node, DAG);
 			NodeBoneInfluences[NodeIndex] = BoneInfluences;
+			bWarnNodesWithNoBoneInfluence |= (BoneInfluences.Y == 0);
 			
 			if (BoneInfluences.Y > 0 && Node.TransformSpace == ENaniteAssemblyNodeTransformSpace::BoneRelative)
 			{
@@ -248,6 +250,51 @@ bool AddAssemblyParts( FIntermediateResources& AssemblyResources, const FInputAs
 		}
 	}
 
+	if (bWarnNodesWithNoBoneInfluence)
+	{
+		UE_LOGF(LogStaticMesh, Warning, "A skinned Nanite Assembly was encountered with 1 or more parts that have no bone influences - this can lead to rendering artifacts.");
+	}
+
+	// Remap assembly bone influences from skeleton-space to unified-space when the containing
+	// skeletal mesh uses unified bone indices. The bind pose calculation above runs in skeleton
+	// space (using AssemblyData.ComposedRefPose), so we deliberately defer this remap until
+	// after that's done. Downstream consumers (vertex bone buffer encoding, fallback decode)
+	// expect indices in the same space as the rest of the encoded data — unified.
+	if (DAG.bHasSkinning && AssemblyData.SkeletonToUnifiedBoneIndex.Num() > 0)
+	{
+		const TConstArrayView<uint16> SkeletonToUnified = AssemblyData.SkeletonToUnifiedBoneIndex;
+		bool bWarnInvalidMapping = false;
+		for (FVector2f& Influence : DAG.AssemblyBoneInfluences)
+		{
+			const uint32 SkeletonBoneIndex = uint32(Influence.X);
+			if (SkeletonToUnified.IsValidIndex(SkeletonBoneIndex))
+			{
+				const uint16 UnifiedIndex = SkeletonToUnified[SkeletonBoneIndex];
+				if (UnifiedIndex != uint16(INDEX_NONE))
+				{
+					Influence.X = float(UnifiedIndex);
+				}
+				else
+				{
+					// Skeleton bone not in unified map; clamp to root with zero weight.
+					Influence.X = 0.0f;
+					Influence.Y = 0.0f;
+					bWarnInvalidMapping = true;
+				}
+			}
+			else
+			{
+				Influence.X = 0.0f;
+				Influence.Y = 0.0f;
+				bWarnInvalidMapping = true;
+			}
+		}
+		if (bWarnInvalidMapping)
+		{
+			UE_LOGF(LogStaticMesh, Warning, "Nanite Assembly contained one or more bone influences with no corresponding unified bone index. Affected influences were clamped to bone 0 with zero weight.");
+		}
+	}
+
 	// Merge parts' clusters into the assembly output, save the last mip level off for the mip tail.
 	for (int32 InputPartIndex = 0; InputPartIndex < NumInputParts; ++InputPartIndex)
 	{
@@ -264,7 +311,7 @@ bool AddAssemblyParts( FIntermediateResources& AssemblyResources, const FInputAs
 		{
 			// Not currently handled; unclear how to identify and de-duplicate common inner clusters
 			// TODO: Nanite-Assemblies: Assemblies of assemblies
-			UE_LOG(LogStaticMesh, Warning, TEXT("Failed to build Nanite assembly. Assemblies of assemblies is not currently supported."));
+			UE_LOGF(LogStaticMesh, Warning, "Failed to build Nanite assembly. Assemblies of assemblies is not currently supported.");
 			return false;
 		}
 
@@ -305,8 +352,8 @@ bool AddAssemblyParts( FIntermediateResources& AssemblyResources, const FInputAs
 	const int32 NumFinalTransforms = DAG.AssemblyInstanceData.Num();
 	if (NumFinalTransforms > NANITE_HIERARCHY_MAX_ASSEMBLY_TRANSFORMS)
 	{
-		UE_LOG(LogStaticMesh, Error,
-			TEXT("Merged Nanite assembly has too many transforms (%d). Max is %d."),
+		UE_LOGF(LogStaticMesh, Error,
+			"Merged Nanite assembly has too many transforms (%d). Max is %d.",
 			NumFinalTransforms, NANITE_HIERARCHY_MAX_ASSEMBLY_TRANSFORMS);
 		return false;
 	}

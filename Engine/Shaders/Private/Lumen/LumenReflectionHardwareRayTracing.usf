@@ -182,6 +182,7 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenReflectionHardwareRayTracing)
 			MaxTraversalIterations,
 			MeshSectionVisibilityTest != 0);
 
+		Context.InstanceMask = RAY_TRACING_MASK_OPAQUE_REFLECTION;
 		Context.bHiResSurface = UseHighResSurface != 0;
 		Context.MaxReflectionBounces = MaxReflectionBounces;
 		Context.bUseBookmark = true;
@@ -282,6 +283,7 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenReflectionHardwareRayTracing)
 		#endif
 
 		bool bNeedsHitLightingPass = false;
+		bool bNeedsFog = true;
 		#if RAY_TRACING_PASS == RAY_TRACING_PASS_DEFAULT || RAY_TRACING_PASS == RAY_TRACING_PASS_FAR_FIELD
 		{
 			if (Result.bIsHit && (HitLightingForceEnabled != 0 || !Result.bIsRadianceCompleted))
@@ -295,6 +297,7 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenReflectionHardwareRayTracing)
 				if (SampleSceneColorAtHit(HitTranslatedWorldPosition, TraceResult.GeometryWorldNormal, ReflectionTracingCoord.Coord, RelativeDepthThickness, TraceResult.Lighting))
 				{
 					bNeedsHitLightingPass = false;
+					bNeedsFog = false;
 				}
 			}
 		}
@@ -340,6 +343,8 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenReflectionHardwareRayTracing)
 							DistantTracingSceneDepth,
 							Result.bIsHit,
 							TraceResult.Lighting);
+
+							bNeedsFog = !Result.bIsHit;
 					}
 				}
 			}
@@ -353,10 +358,9 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenReflectionHardwareRayTracing)
 			{
 				float RandomScalarForStochasticIterpolation = BlueNoiseScalar(ReflectionTracingCoord.Coord, ReflectionsStateFrameIndex);
 
-				float3 WorldPosition = TranslatedWorldPosition - DFHackToFloat(PrimaryView.PreViewTranslation); // LUMEN_LWC_TODO
-				FRadianceCacheCoverage Coverage = GetRadianceCacheCoverage(WorldPosition, RayData.Direction, InterleavedGradientNoise(ReflectionTracingCoord.Coord, ReflectionsStateFrameIndexMod8));
+				FRadianceCacheCoverage Coverage = GetRadianceCacheCoverage(TranslatedWorldPosition, RayData.Direction, InterleavedGradientNoise(ReflectionTracingCoord.Coord, ReflectionsStateFrameIndexMod8));
 
-				SampleRadianceCacheAndApply(Coverage, WorldPosition, RayData.Direction, RayData.ConeHalfAngle, RandomScalarForStochasticIterpolation, TraceResult.Lighting, TraceResult.Transparency);
+				SampleRadianceCacheAndApply(Coverage, TranslatedWorldPosition, RayData.Direction, RayData.ConeHalfAngle, RandomScalarForStochasticIterpolation, TraceResult.Lighting, TraceResult.Transparency);
 				Result.bIsHit = true;
 				bNeedsHitLightingPass = false;
 			}
@@ -373,17 +377,19 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenReflectionHardwareRayTracing)
 
 		float MaxLighting = max3(TraceResult.Lighting.x, TraceResult.Lighting.y, TraceResult.Lighting.z);
 
-		if (SampleHeightFog > 0)
+		if (bNeedsFog && SampleHeightFog > 0)
 		{
-			float CoverageForFog = 1.0; // There is always something of the sky fallback.
-			float3 OriginToCollider = Ray.Direction * TraceResult.OpaqueHitDistance;
-			TraceResult.Lighting.rgb = GetFogOnLuminance(TraceResult.Lighting.rgb, CoverageForFog, TranslatedWorldPosition, Ray.Direction, TraceResult.OpaqueHitDistance);
+			TraceResult.Lighting.rgb = GetFogOnLuminance(TraceResult.Lighting.rgb, TranslatedWorldPosition, Ray.Direction, TraceResult.OpaqueHitDistance, Result.bIsHit);
 		}
 
 		if (MaxLighting > MaxRayIntensity)
 		{
 			TraceResult.Lighting *= MaxRayIntensity / MaxLighting;
 		}
+
+		#if DEBUG_VISUALIZE_TRACE_TYPES
+			TraceResult.Lighting = float3(0, 0, .5f) * View.PreExposure;
+		#endif
 
 		RWTraceRadiance[ReflectionTracingCoord.CoordFlatten] = MakeFinite(TraceResult.Lighting);
 		RWTraceHit[ReflectionTracingCoord.CoordFlatten] = EncodeRayDistance(TraceResult.OpaqueHitDistance, Result.bIsHit);

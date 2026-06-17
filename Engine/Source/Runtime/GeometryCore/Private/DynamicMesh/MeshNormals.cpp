@@ -45,6 +45,57 @@ void FMeshNormals::CopyToVertexNormals(FDynamicMesh3* SetMesh, bool bInvert) con
 }
 
 
+void FMeshNormals::GetVertexNormalsFromOverlayNormals(ECombineSplitNormalsMethod CombineSplitNormals)
+{
+	check(Mesh);
+
+	// no overlay to copy from
+	if (!Mesh->HasAttributes() || !Mesh->Attributes()->PrimaryNormals())
+	{
+		Normals.Init(FVector::UnitZ(), Mesh->MaxVertexID());
+		return;
+	}
+
+	const FDynamicMeshNormalOverlay* NormalOverlay = Mesh->Attributes()->PrimaryNormals();
+	if (CombineSplitNormals == ECombineSplitNormalsMethod::Average)
+	{
+		Normals.Init(FVector::Zero(), Mesh->MaxVertexID());
+		for (int32 TID : Mesh->TriangleIndicesItr())
+		{
+			if (NormalOverlay->IsSetTriangle(TID))
+			{
+				FIndex3i TriV = Mesh->GetTriangle(TID);
+				FVector3f A, B, C;
+				NormalOverlay->GetTriElements(TID, A, B, C);
+				Normals[TriV.A] += (FVector)A;
+				Normals[TriV.B] += (FVector)B;
+				Normals[TriV.C] += (FVector)C;
+			}
+		}
+
+		for (int32 k = 0; k < Normals.Num(); ++k)
+		{
+			Normalize(Normals[k]);
+		}
+	}
+	else // ECombineSplitNormalsMethod::CopyAny
+	{
+		Normals.Init(FVector::UnitZ(), Mesh->MaxVertexID());
+		for (int32 TID : Mesh->TriangleIndicesItr())
+		{
+			if (NormalOverlay->IsSetTriangle(TID))
+			{
+				FIndex3i TriV = Mesh->GetTriangle(TID);
+				FVector3f A, B, C;
+				NormalOverlay->GetTriElements(TID, A, B, C);
+				Normals[TriV.A] = (FVector)A;
+				Normals[TriV.B] = (FVector)B;
+				Normals[TriV.C] = (FVector)C;
+			}
+		}
+	}
+}
+
 
 void FMeshNormals::CopyToOverlay(FDynamicMeshNormalOverlay* NormalOverlay, bool bInvert) const
 {

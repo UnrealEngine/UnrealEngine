@@ -26,12 +26,13 @@ public:
 	UE_API static const FLazyName MessageLogName; // "PerformanceCapture"
 
 private:
-
-	void RegisterMenus();
-
 	TSharedRef<class SDockTab> OnSpawnMocapManager(const class FSpawnTabArgs& SpawnTabArgs);
-	
+
+	void OnMainFrameCreationFinished(TSharedPtr<class SWindow> InRootWindow, bool bIsNewProjectWindow);
+
 	TSharedPtr<class FUICommandList> PluginCommands;
+
+	bool bEditorStartupInProgress = true;
 };
 
 #undef UE_API

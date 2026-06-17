@@ -259,11 +259,21 @@ protected:
 	LEVELSEQUENCE_API virtual UObject* GetInstanceData() const override;
 	LEVELSEQUENCE_API virtual TOptional<EAspectRatioAxisConstraint> GetAspectRatioAxisConstraint() const override;
 	LEVELSEQUENCE_API virtual bool GetIsReplicatedPlayback() const override;
+#if WITH_EDITOR
+	LEVELSEQUENCE_API virtual bool CanPreview(const UMovieSceneSequence& InSequence) const override;
+#endif
 	//~ End IMovieScenePlaybackClient interface
 
 	//~ Begin UObject interface
 	LEVELSEQUENCE_API virtual void PostInitProperties() override;
 	LEVELSEQUENCE_API virtual void PostLoad() override;
+
+#if WITH_EDITOR
+	LEVELSEQUENCE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+
+	void TransformOriginChanged();
+#endif //WITH_EDITOR
+
 public:
 #if WITH_EDITORONLY_DATA
 	static LEVELSEQUENCE_API void DeclareConstructClasses(TArray<FTopLevelAssetPath>& OutConstructClasses, const UClass* SpecificSubclass);

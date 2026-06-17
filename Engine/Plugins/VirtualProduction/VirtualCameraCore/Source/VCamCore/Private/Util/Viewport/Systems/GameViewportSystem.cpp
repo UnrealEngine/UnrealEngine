@@ -82,7 +82,7 @@ namespace UE::VCamCore
 			PIEViewport->SetFixedViewportSize(NewViewportSizeX, NewViewportSizeY);
 		}
 #else 
-		UE_LOG(LogVCamCore, Warning, TEXT("ApplyOverrideResolutionForViewport: Override resolution not implemented for games"));
+		UE_LOGF(LogVCamCore, Warning, "ApplyOverrideResolutionForViewport: Override resolution not implemented for games");
 #endif
 	}
 
@@ -94,7 +94,7 @@ namespace UE::VCamCore
 			PIEViewport->SetFixedViewportSize(0, 0);
 		}
 #else
-		UE_LOG(LogVCamCore, Warning, TEXT("RestoreOverrideResolutionForViewport: Override resolution not implemented for games"));
+		UE_LOGF(LogVCamCore, Warning, "RestoreOverrideResolutionForViewport: Override resolution not implemented for games");
 #endif
 	}
 
@@ -128,7 +128,7 @@ namespace UE::VCamCore
 		}
 #endif
 		
-		UE_LOG(LogVCamCore, Warning, TEXT("GetSceneViewport: No viewport window found for gameplay logic"));
+		UE_LOGF(LogVCamCore, Warning, "GetSceneViewport: No viewport window found for gameplay logic");
 		return nullptr;
 	}
 
@@ -162,7 +162,7 @@ namespace UE::VCamCore
 		}
 #endif
 
-		UE_LOG(LogVCamCore, Warning, TEXT("GetInputWindow: No viewport window found for gameplay logic"));
+		UE_LOGF(LogVCamCore, Warning, "GetInputWindow: No viewport window found for gameplay logic");
 		return nullptr;
 	}
 

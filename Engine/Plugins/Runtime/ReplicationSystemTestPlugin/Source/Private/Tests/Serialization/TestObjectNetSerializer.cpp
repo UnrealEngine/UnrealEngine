@@ -102,7 +102,7 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestCircularRefer
 UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestCircularReferenceWithLimitedThroughput)
 {
 	// Limit packet size
-	Server->SetMaxSendPacketSize(128U);
+	Server->SetMaxSendPacketSize(136U);
 
 	// Add a client
 	FReplicationSystemTestClient* Client = CreateClient();

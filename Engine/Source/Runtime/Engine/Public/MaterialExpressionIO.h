@@ -3,8 +3,11 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "UObject/Class.h"
 #include "SceneTypes.h"
+#include "Math/MathFwd.h"
+#include "Math/Color.h"
+#include "UObject/NameTypes.h"
+#include "UObject/StructOpsTypeTraits.h"
 
 struct FExpressionOutput;
 
@@ -91,7 +94,7 @@ struct FExpressionInput
 	}
 
 	/** Returns the connected expression output if this input is connected to one,	nullptr otherwise. */
-	FExpressionOutput* GetConnectedOutput();
+	FExpressionOutput* GetConnectedOutput() const;
 
 #endif // WITH_EDITOR
 };

@@ -3,7 +3,7 @@
 #include "TraitInterfaces/IGarbageCollection.h"
 
 #include "TraitCore/ExecutionContext.h"
-#include "Graph/GC_GraphInstanceComponent.h"
+#include "TraitCore/NodeInstance.h"
 
 namespace UE::UAF
 {
@@ -21,18 +21,6 @@ namespace UE::UAF
 		return InterfaceShortName;
 	}
 #endif // WITH_EDITOR
-
-	void IGarbageCollection::RegisterWithGC(const FExecutionContext& Context, const FTraitBinding& Binding)
-	{
-		FGCGraphInstanceComponent& Component = Context.GetComponent<FGCGraphInstanceComponent>();
-		Component.Register(Binding.GetTraitPtr());
-	}
-
-	void IGarbageCollection::UnregisterWithGC(const FExecutionContext& Context, const FTraitBinding& Binding)
-	{
-		FGCGraphInstanceComponent& Component = Context.GetComponent<FGCGraphInstanceComponent>();
-		Component.Unregister(Binding.GetTraitPtr());
-	}
 
 	void IGarbageCollection::AddReferencedObjects(const FExecutionContext& Context, const TTraitBinding<IGarbageCollection>& Binding, FReferenceCollector& Collector) const
 	{

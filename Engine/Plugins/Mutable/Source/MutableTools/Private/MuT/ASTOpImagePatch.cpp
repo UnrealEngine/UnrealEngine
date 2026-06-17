@@ -3,7 +3,7 @@
 #include "MuT/ASTOpImagePatch.h"
 
 #include "Containers/Map.h"
-#include "MuR/ModelPrivate.h"
+#include "MuR/Model.h"
 #include "MuR/RefCounted.h"
 #include "MuR/Types.h"
 
@@ -41,12 +41,14 @@ namespace UE::Mutable::Private
 
 
 	//-------------------------------------------------------------------------------------------------
-	uint64 ASTOpImagePatch::Hash() const
+	uint32 ASTOpImagePatch::Hash() const
 	{
-		uint64 res = std::hash<EOpType>()(EOpType::IM_PATCH);
-		hash_combine(res, base.child().get());
-		hash_combine(res, patch.child().get());
-		return res;
+		uint32 Result = GetTypeHash(GetOpType());
+		
+		Result = HashCombineFast(Result, GetTypeHash(base));
+		Result = HashCombineFast(Result, GetTypeHash(patch));
+
+		return Result;
 	}
 
 
@@ -69,44 +71,51 @@ namespace UE::Mutable::Private
 	}
 
 
-	//-------------------------------------------------------------------------------------------------
-	void ASTOpImagePatch::Link(FProgram& program, FLinkerOptions*)
+	void ASTOpImagePatch::Link(FProgram& Program, FLinkerOptions*)
 	{
 		// Already linked?
-		if (!linkedAddress)
+		if (!LinkedAddress)
 		{
-			OP::ImagePatchArgs Args;
+			FOperation::ImagePatchArgs Args;
 			FMemory::Memzero(Args);
 
-			if (base) Args.base = base->linkedAddress;
-			if (patch) Args.patch = patch->linkedAddress;
+			if (base)
+			{
+				Args.base = base->LinkedAddress;
+			}
+
+			if (patch) 
+			{
+				Args.patch = patch->LinkedAddress;
+			}
+
 			Args.minX = location[0];
 			Args.minY = location[1];
 
-			linkedAddress = (OP::ADDRESS)program.OpAddress.Num();
-			program.OpAddress.Add((uint32_t)program.ByteCode.Num());
-			AppendCode(program.ByteCode, EOpType::IM_PATCH);
-			AppendCode(program.ByteCode, Args);
+			++Program.NumOps;
+			LinkedAddress = MakeProgramAddress(GetOpType(), Program.ByteCode.Num());
+			
+			AppendCode(Program.ByteCode, GetOpType());
+			AppendCode(Program.ByteCode, Args);
 		}
-
 	}
 
 
 	//-------------------------------------------------------------------------------------------------
-	FImageDesc ASTOpImagePatch::GetImageDesc(bool returnBestOption, FGetImageDescContext* context) const
+	FImageDesc ASTOpImagePatch::GetImageDesc(bool returnBestOption, FGetImageDescContext* Context) const
 	{
-		FImageDesc res;
+		FImageDesc Result;
 
 		// Local context in case it is necessary
-		FGetImageDescContext localContext;
-		if (!context)
+		FGetImageDescContext LocalContext;
+		if (!Context)
 		{
-			context = &localContext;
+			Context = &LocalContext;
 		}
 		else
 		{
 			// Cached result?
-			FImageDesc* PtrValue = context->m_results.Find(this);
+			FImageDesc* PtrValue = Context->m_results.Find(this);
 			if (PtrValue)
 			{
 				return *PtrValue;
@@ -116,17 +125,13 @@ namespace UE::Mutable::Private
 		// Actual work
 		if (base)
 		{
-			res = base->GetImageDesc(returnBestOption, context);
+			Result = base->GetImageDesc(returnBestOption, Context);
 		}
-
 
 		// Cache the result
-		if (context)
-		{
-			context->m_results.Add(this, res);
-		}
+		Context->m_results.Add(this, Result);
 
-		return res;
+		return Result;
 	}
 
 

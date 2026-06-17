@@ -89,9 +89,6 @@ public:
 	virtual void RefreshCachedData() {}
 
 protected:
-	UE_DEPRECATED(5.4, "Please use RequestRefreshUI.")
-	void RequestUIRefresh() { RequestRefreshUI(); }
-
 	/** Requests the entire find UI to be refreshed */
 	UE_API void RequestRefreshUI();
 
@@ -199,39 +196,11 @@ private:
 	TWeakPtr<SAutoCompleteSearchBox> ReplaceSearchBox;
 };
 
-// DEPRECATED - use UAnimAssetFindReplaceProcessor
-enum class EAnimAssetFindReplaceType : int32
-{
-	Curves,
-	Notifies
-};
-
 /** Configuration for the find/replace tab */
 struct FAnimAssetFindReplaceConfig
 {
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	FAnimAssetFindReplaceConfig() = default;
-	FAnimAssetFindReplaceConfig(const FAnimAssetFindReplaceConfig&) = default;
-	FAnimAssetFindReplaceConfig& operator=(const FAnimAssetFindReplaceConfig&) = default;
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 	/** The initial processor class to use */
 	TSubclassOf<UAnimAssetFindReplaceProcessor> InitialProcessorClass = nullptr;
-
-	UE_DEPRECATED(5.3, "Please use the UAnimAssetFindReplaceProcessor classes to configure the find/replace UI")
-	FString FindString;
-
-	UE_DEPRECATED(5.3, "Please use the UAnimAssetFindReplaceProcessor classes to configure the find/replace UI")
-	FString ReplaceString;
-
-	UE_DEPRECATED(5.3, "Please use the UAnimAssetFindReplaceProcessor classes to configure the find/replace UI")
-	EAnimAssetFindReplaceType Type = EAnimAssetFindReplaceType::Curves;
-
-	UE_DEPRECATED(5.3, "Please use the UAnimAssetFindReplaceProcessor classes to configure the find/replace UI")
-	EAnimAssetFindReplaceMode Mode = EAnimAssetFindReplaceMode::Find;
-
-	UE_DEPRECATED(5.3, "Please use the UAnimAssetFindReplaceProcessor classes to configure the find/replace UI")
-	FAssetData SkeletonFilter;
 };
 
 /** Public interface to the find/replace widget */

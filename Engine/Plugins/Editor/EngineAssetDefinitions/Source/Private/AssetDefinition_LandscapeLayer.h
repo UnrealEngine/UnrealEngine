@@ -17,5 +17,13 @@ public:
 	virtual FText GetAssetDisplayName() const override { return NSLOCTEXT("AssetTypeActions", "AssetTypeActions_LandscapeLayer", "Landscape Layer"); }
 	virtual FLinearColor GetAssetColor() const override { return FLinearColor(FColor(128,192,255)); }
 	virtual TSoftClassPtr<UObject> GetAssetClass() const override { return ULandscapeLayerInfoObject::StaticClass(); }
+	virtual TConstArrayView<FAssetCategoryPath> GetAssetCategories() const override
+	{
+		static const TArray<FAssetCategoryPath> Categories = 
+			{
+				FAssetCategoryPath(EAssetCategoryPaths::Misc, NSLOCTEXT("AssetDefinition", "LandscapeLayer_SubMenu", "Other"), ECategoryMenuType::Section)
+			};
+		return Categories;
+	}
 	// UAssetDefinition End
 };

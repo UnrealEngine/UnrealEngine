@@ -19,7 +19,7 @@ namespace Geometry
 class FRemoveOccludedTrianglesOp : public FDynamicMeshOperator
 {
 public:
-	virtual ~FRemoveOccludedTrianglesOp() {}
+	virtual ~FRemoveOccludedTrianglesOp() = default;
 
 	// inputs
 	TSharedPtr<FDynamicMesh3, ESPMode::ThreadSafe> OriginalMesh;

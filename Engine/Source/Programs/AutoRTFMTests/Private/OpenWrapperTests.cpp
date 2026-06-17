@@ -2,7 +2,7 @@
 
 #include "AutoRTFM.h"
 #include "AutoRTFM/OpenWrapper.h"
-#include "AutoRTFMTesting.h"
+#include "AutoRTFM/Testing.h"
 #include "Catch2Includes.h"
 
 TEST_CASE("OpenWrapper")

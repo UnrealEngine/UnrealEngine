@@ -17,12 +17,12 @@ URewindDebuggerVLogSettings::URewindDebuggerVLogSettings()
 
 FText URewindDebuggerVLogSettings::GetSectionText() const
 {
-	return NSLOCTEXT("RewindDebugger", "RewindDebuggerVLogSettingsName", "Rewind Debugger");
+	return NSLOCTEXT("RewindDebuggerVLogSettings", "RewindDebuggerVLogSettingsName", "Rewind Debugger (Visual Log)");
 }
 
 FText URewindDebuggerVLogSettings::GetSectionDescription() const
 {
-	return NSLOCTEXT("RewindDebugger", "RewindDebuggerVLogSettingsDescription", "Configure options for the Rewind Debugger.");
+	return NSLOCTEXT("RewindDebuggerVLogSettings", "RewindDebuggerVLogSettingsDescription", "Configure options for the visual log tracks in the Rewind Debugger.");
 }
 
 #endif
@@ -42,11 +42,41 @@ void URewindDebuggerVLogSettings::ToggleCategory(FName Category)
 	SaveConfig();
 }
 
-void URewindDebuggerVLogSettings::SetMinVerbosity(ELogVerbosity::Type Value)
+void URewindDebuggerVLogSettings::PostLoad()
 {
-	DisplayVerbosity = Value;
+	Super::PostLoad();
+
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	if (DisplayVerbosity != 0)
+	{
+		for (const FName& Category : DisplayCategories)
+		{
+			if (!DisplayCategoryVerbosities.Contains(Category))
+			{
+				DisplayCategoryVerbosities.Add(Category, DisplayVerbosity);
+			}
+		}
+		DisplayVerbosity = 0;
+		SaveConfig();
+	}
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+}
+
+void URewindDebuggerVLogSettings::SetCategoryVerbosity(FName Category, ELogVerbosity::Type Verbosity)
+{
+	DisplayCategoryVerbosities.Add(Category, static_cast<uint8>(Verbosity));
 	Modify();
 	SaveConfig();
+}
+
+ELogVerbosity::Type URewindDebuggerVLogSettings::GetCategoryVerbosity(FName Category) const
+{
+	if (const uint8* Verbosity = DisplayCategoryVerbosities.Find(Category))
+	{
+		return static_cast<ELogVerbosity::Type>(*Verbosity);
+	}
+
+	return ELogVerbosity::Display;
 }
 
 URewindDebuggerVLogSettings& URewindDebuggerVLogSettings::Get()

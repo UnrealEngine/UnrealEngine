@@ -11,6 +11,19 @@ DEFINE_LOG_CATEGORY(LogMassRepresentation);
 
 namespace UE::Mass::Representation
 {
+const FColor RepresentationTypeColors[] =
+{
+	FColor::Red,     // HighResSpawnedActor
+	FColor::Yellow,  // LowResSpawnedActor
+	FColor::Cyan,    // SkinnedMeshInstance
+	FColor::Emerald, // StaticMeshInstance
+	FColor::White,   // None
+};
+
+static_assert(UE_ARRAY_COUNT(RepresentationTypeColors) == static_cast<uint8>(EMassRepresentationType::None) + 1,
+	"RepresentationTypeColors must have one entry per EMassRepresentationType value. "
+	"If you added a new value to the enum, append a matching color entry here and update this assertion.");
+
 void PushSwapTagsCommand(FMassCommandBuffer& CommandBuffer, const FMassEntityHandle Entity, const EMassVisibility PrevVisibility, const EMassVisibility NewVisibility)
 {
 #define CASE_SWAP_TAGS(OldVisibility, NewVisibility) \
@@ -122,27 +135,4 @@ bool FStaticMeshInstanceVisualizationDesc::IsValid() const
 		}
 	}
 	return false;
-}
-
-//-----------------------------------------------------------------------------
-// FMassISMCSharedDataMap - DEPRECATED
-//-----------------------------------------------------------------------------
-FMassISMCSharedData& FMassISMCSharedDataMap::GetAndMarkDirtyChecked(const uint32 Hash)
-{
-	static FMassISMCSharedData Dummy;
-	return Dummy;
-}
-
-FMassISMCSharedData* FMassISMCSharedDataMap::GetAndMarkDirty(const uint32 Hash)
-{
-	return nullptr;
-}
-
-FMassISMCSharedData* FMassISMCSharedDataMap::Find(const uint32 Hash)
-{
-	return nullptr;
-}
-
-void FMassISMCSharedDataMap::Remove(const uint32 Hash)
-{
 }

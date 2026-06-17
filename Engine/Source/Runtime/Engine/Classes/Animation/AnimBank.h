@@ -9,11 +9,13 @@
 #include "Interfaces/Interface_AsyncCompilation.h"
 #include "IO/IoHash.h"
 #include "Logging/LogMacros.h"
+#include "PhysicsEngine/BodyInstance.h"
 #include "RenderCommandFence.h"
 #include "SkinningDefinitions.h"
 #include "UObject/ObjectPtr.h"
 #include "UObject/WeakObjectPtr.h"
-
+#include "AnimTrackPool.h"
+#include "AnimSequenceTransformProviderData.h"
 #include "AnimBank.generated.h"
 
 ENGINE_API DECLARE_LOG_CATEGORY_EXTERN(LogAnimBank, Log, All);
@@ -26,19 +28,14 @@ struct FRenderBounds;
 struct FReferenceSkeleton;
 class USkinnedAsset;
 class UInstancedSkinnedMeshComponent;
+class FInstancedSkinningSceneExtensionProxy;
 class FAnimBankBuildAsyncCacheTask;
+class IAnimBankTransformProvider;
 
 struct FSkinnedAssetMapping
 {
 	// Bone transforms in global pose.
 	TArray<FTransform> MeshGlobalRefPose;
-	TArray<FTransform> AnimGlobalRefPose;
-
-	// A map to go from the mesh skeleton bone index to anim skeleton bone index.
-	TArray<int32> MeshToAnimIndexMap;
-
-	// Retargeting table to go from the anim skeleton to the mesh skeleton.
-	TArray<TTuple<FQuat, FQuat>> RetargetingTable;
 
 	// Inverse global space transforms
 	TArray<FVector3f> PositionKeys;
@@ -50,9 +47,6 @@ struct FSkinnedAssetMapping
 inline FArchive& operator<<(FArchive& Ar, FSkinnedAssetMapping& AssetMapping)
 {
 	Ar << AssetMapping.MeshGlobalRefPose;
-	Ar << AssetMapping.AnimGlobalRefPose;
-	Ar << AssetMapping.MeshToAnimIndexMap;
-	Ar << AssetMapping.RetargetingTable;
 	Ar << AssetMapping.PositionKeys;
 	Ar << AssetMapping.RotationKeys;
 	Ar << AssetMapping.BoneCount;
@@ -93,6 +87,12 @@ struct FAnimBankEntry
 	uint32 FrameCount	= 0u;
 	uint32 KeyCount		= 0u;
 	uint32 Flags		= 0u;
+
+	inline float GetPlayLength() const
+	{
+		const float SampleInterval = 1.0f / ANIM_BANK_SAMPLE_RATE;
+		return float(FrameCount - 1) * SampleInterval;
+	}
 
 	inline bool IsLooping() const
 	{
@@ -187,10 +187,10 @@ public:
 #if WITH_EDITORONLY_DATA
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Sequences, meta = (ShowOnlyInnerProperties))
 	TArray<struct FAnimBankSequence> Sequences;
+#endif
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Mapping, meta = (ShowOnlyInnerProperties))
 	TObjectPtr<USkinnedAsset> Asset;
-#endif
 
 public:
 	virtual void Serialize(FArchive& Ar) override;
@@ -208,9 +208,25 @@ public:
 	inline const FAnimBankData& GetData() const
 	{
 #if WITH_EDITOR
-		check(!IsCompiling());
+		ensure(!IsCompiling());
 #endif
 		return Data;
+	}
+
+	UFUNCTION(BlueprintCallable, Category = "TransformProviders|AnimBank")
+	ENGINE_API float GetSequencePlayLength(int32 SequenceIndex) const;
+	
+	UFUNCTION(BlueprintCallable, Category = "TransformProviders|AnimBank")
+	ENGINE_API bool IsSequenceLooping(int32 SequenceIndex) const;
+
+	UFUNCTION(BlueprintCallable, Category = "TransformProviders|AnimBank")
+	inline float GetSequenceCount() const
+	{
+#if WITH_EDITORONLY_DATA
+		return static_cast<float>(Sequences.Num());
+#else
+		return static_cast<float>(GetData().Entries.Num());
+#endif
 	}
 
 #if WITH_EDITOR
@@ -415,16 +431,43 @@ public:
 	uint8 bCastCinematicShadow : 1;
 
 	UPROPERTY(EditAnywhere, Category = "Component Settings", meta = (EditCondition = "bCastShadow"))
+	uint8 bCastHiddenShadow : 1;
+
+	UPROPERTY(EditAnywhere, Category = "Component Settings", meta = (EditCondition = "bCastShadow"))
 	uint8 bCastShadowAsTwoSided : 1;
 
 	UPROPERTY(EditAnywhere, Category = "Component Settings")
 	bool bVisibleInRayTracing = true;
 
 	UPROPERTY(EditAnywhere, Category = "Component Settings")
+	bool bVisibleInReflections = true;
+
+	UPROPERTY(EditAnywhere, Category = "Component Settings")
 	bool bAffectDynamicIndirectLighting = true;
 
 	UPROPERTY(EditAnywhere, Category = "Component Settings")
 	bool bAffectDistanceFieldLighting = true;
+
+	UPROPERTY(EditAnywhere, Category = "Component Settings")
+	uint8 bVisible : 1;
+
+	UPROPERTY(EditAnywhere, Category = "Component Settings")
+	uint8 bRenderStatic : 1;
+
+	UPROPERTY(EditAnywhere, Category = "Component Settings")
+	uint8 bEvaluateWorldPositionOffset : 1;
+
+	UPROPERTY(EditAnywhere, Category = "Component Settings")
+	FBodyInstance BodyInstance;
+
+	UPROPERTY(EditAnywhere, Category = "Component Settings")
+	int32 WorldPositionOffsetDisableDistance;
+
+	UPROPERTY(EditAnywhere, Category = "Component Settings")
+	int32 NanitePixelProgrammableDistance;
+
+	UPROPERTY(EditAnywhere, Category = "Component Settings")
+	TEnumAsByte<enum EDetailMode> DetailMode;
 
 	UPROPERTY()
 	FBox PrimitiveBoundsOverride;
@@ -535,79 +578,196 @@ public:
 	TSoftObjectPtr<class UTransformProviderData> TransformProvider;
 };
 
-struct FAnimBankDesc
+class FAnimBankTransformProviderProxy;
+class UAnimBankDataInstance;
+
+class FAnimBankTrackPackedData
 {
-	typedef Experimental::FHashType FDescHash;
+public:
+	/////////////////////////////////////////////////////////////////////////////////////////////////
+	// AutoPlay
 
-	TWeakObjectPtr<const UAnimBank> BankAsset;
-	TWeakObjectPtr<const USkinnedAsset> Asset;
-
-	uint32 SequenceIndex	= 0u;
-	float Position			= 0.0f;
-	float PlayRate			= 1.0f;
-	uint8 bLooping   : 1	= 1;
-	uint8 bAutoStart : 1	= 1;
-
-	ENGINE_API uint32 GetHash() const;
-
-	friend uint32 GetTypeHash(const FAnimBankDesc& Desc)
+	static FAnimBankTrackPackedData Pack(FAnimSequenceTrackAutoPlayData AutoPlayData)
 	{
-		return Desc.GetHash();
+		FAnimBankTrackPackedData Data;
+		Data.ItemIndex            = AutoPlayData.SequenceIndex;
+		Data.bAutoPlay            = 1;
+		Data.LoopMode             = static_cast<uint32>(AutoPlayData.LoopMode);
+		Data.bHasPreviousPosition = true;
+		Data.Position             = AutoPlayData.Position;
+		Data.PreviousPosition     = AutoPlayData.Position;
+		Data.PlayRate             = AutoPlayData.PlayRate;
+		return Data;
 	}
+
+	bool IsAutoPlay() const
+	{
+		return bAutoPlay;
+	}
+
+	FAnimSequenceTrackAutoPlayData UnpackAutoPlay() const
+	{
+		check(IsAutoPlay());
+
+		FAnimSequenceTrackAutoPlayData Data;
+		Data.SequenceIndex = ItemIndex;
+		Data.Position  = Position;
+		Data.PlayRate  = PlayRate;
+		Data.LoopMode  = static_cast<EAnimSequenceTrackLoopMode>(LoopMode);
+		return Data;
+	}
+
+	/////////////////////////////////////////////////////////////////////////////////////////////////
+	// Manual
+
+	static FAnimBankTrackPackedData Pack(FAnimSequenceTrackManualData ManualData)
+	{
+		FAnimBankTrackPackedData Data;
+		Data.ItemIndex            = ManualData.SequenceIndex;
+		Data.bAutoPlay            = 0;
+		Data.LoopMode             = 0;
+		Data.bHasPreviousPosition = false;
+		Data.Position             = ManualData.Position;
+		Data.PreviousPosition     = ManualData.Position;
+		Data.PlayRate             = 0.0f;
+		return Data;
+	}
+
+	bool IsManual() const
+	{
+		return !bAutoPlay;
+	}
+
+	FAnimSequenceTrackManualData UnpackManual() const
+	{
+		check(IsManual());
+
+		FAnimSequenceTrackManualData Data;
+		Data.SequenceIndex        = ItemIndex;
+		Data.Position             = Position;
+		return Data;
+	}
+
+	/////////////////////////////////////////////////////////////////////////////////////////////////
+
+	int32 GetItemIndex() const
+	{
+		return ItemIndex;
+	}
+
+	float GetPosition() const
+	{
+		return Position;
+	}
+
+	float GetPreviousPosition() const
+	{
+		return PreviousPosition;
+	}
+
+	bool HasPreviousPosition() const
+	{
+		return bHasPreviousPosition;
+	}
+
+	EAnimSequenceTrackLoopMode GetLoopMode() const
+	{
+		return static_cast<EAnimSequenceTrackLoopMode>(LoopMode);
+	}
+
+	ENGINE_API void Update(float SequenceLength, bool bLooping, float DeltaTime);
+
+	ENGINE_API void Wrap(float SequenceLength, bool bLooping);
+
+	ENGINE_API void Serialize(FArchive& Ar);
+
+	void SetData(const FAnimBankTrackPackedData& RHS)
+	{
+		*this = RHS;
+	}
+
+private:
+	uint32 ItemIndex            : 20;
+	uint32 LoopMode             : 2;
+	uint32 bAutoPlay            : 1;
+	uint32 bHasPreviousPosition : 1;
+	uint32 Unused               : 8 = 0;
+	float Position;
+	float PreviousPosition;
+	float PlayRate;
+
+	friend class FAnimBankTransformProvider;
 };
 
-struct FAnimBankRecordHandle
+inline FArchive& operator <<(FArchive& Ar, FAnimBankTrackPackedData& Data)
 {
-	int32 Id	= INDEX_NONE;
-	uint32 Hash	= 0u;
+	Data.Serialize(Ar);
+	return Ar;
+}
 
-	inline bool IsValid() const
-	{
-		return Id != INDEX_NONE && Hash != 0u;
-	}
+using FAnimBankTrackPool = TAnimTrackPool<FAnimBankTrackPackedData>;
+
+class FAnimBankRenderData
+{
+public:
+	ENGINE_API ~FAnimBankRenderData();
+
+private:
+	void Patch(FAnimBankTrackPool::FPatch&& Patch);
+	void InsertProxy(FInstancedSkinningSceneExtensionProxy* Proxy);
+	void RemoveProxy(FInstancedSkinningSceneExtensionProxy* Proxy);
+
+	FAnimBankTrackPool Tracks;
+	Experimental::TRobinHoodHashSet<FInstancedSkinningSceneExtensionProxy*> Proxies;
+
+	friend FAnimBankTransformProviderProxy;
+	friend UAnimBankDataInstance;
 };
 
-struct FAnimBankRecord
+class FAnimBankTransformProviderProxy : public FTransformProviderRenderProxy
 {
-	typedef Experimental::FHashElementId FRecordId;
+	friend class UAnimBankDataInstance;
+	friend class UAnimBankData;
 
-	FAnimBankDesc Desc;
-	int32 RecordId = INDEX_NONE;
-	int32 KeyOffset = INDEX_NONE;
-	uint32 KeyCount = 0;
-	int32 FrameCount = 0;
-	int32 ReferenceCount = 0;
+	ENGINE_API FAnimBankTransformProviderProxy(TConstArrayView<FAnimBankItem> AnimBankItems, FInstancedSkinningSceneExtensionProxy* SceneExtensionProxy);
+	ENGINE_API FAnimBankTransformProviderProxy(TConstArrayView<FAnimBankItem> AnimBankItems, FInstancedSkinningSceneExtensionProxy* SceneExtensionProxy, FAnimBankRenderData& RenderData);
 
-	// TODO: De-dup using USkinnedAsset*
-	FSkinnedAssetMapping AssetMapping;
+public:
+	virtual void CreateRenderThreadResources(FSceneInterface& Scene, FRHICommandListBase& RHICmdList) override;
+	virtual void DestroyRenderThreadResources() override;
 
-	TArray<FVector3f>	PositionKeys;
-	TArray<FQuat4f>		RotationKeys;
+	FAnimBankTrackPool& GetTracks()
+	{
+		return *Tracks;
+	}
 
-	// Playback
-	uint8				Playing : 1 = 0;
-	float				CurrentTime = 0.0f;
-	float				PreviousTime = 0.0f;
+	TConstArrayView<FAnimBankItem> GetAnimBankItems() const
+	{
+		return AnimBankItems;
+	}
+
+	const FInstancedSkinningSceneExtensionProxy* GetSceneExtensionProxy() const
+	{
+		return SceneExtensionProxy;
+	}
+
+private:
+	TConstArrayView<FAnimBankItem> AnimBankItems;
+	TUniquePtr<FAnimBankTrackPool> TrackAllocator;
+	FAnimBankRenderData* RenderData = nullptr;
+	FAnimBankTrackPool* Tracks;
+	FInstancedSkinningSceneExtensionProxy* SceneExtensionProxy = nullptr;
+	const USkinnedAsset* SkinnedAsset = nullptr;
+	IAnimBankTransformProvider* AnimBankTransformProvider = nullptr;
 };
 
-struct FAnimBankDescKeyFuncs : TDefaultMapHashableKeyFuncs<FAnimBankDesc, FAnimBankRecord, false>
+class IAnimBankTransformProvider
 {
-	static inline bool Matches(KeyInitType A, KeyInitType B)
-	{
-		return
-			A.BankAsset		== B.BankAsset &&
-			A.SequenceIndex	== B.SequenceIndex &&
-			A.Asset			== B.Asset &&
-			A.Position		== B.Position &&
-			A.PlayRate		== B.PlayRate &&
-			A.bLooping		== B.bLooping &&
-			A.bAutoStart	== B.bAutoStart;
-	}
+public:
+	virtual ~IAnimBankTransformProvider() = default;
 
-	static inline uint32 GetKeyHash(KeyInitType Key)
-	{
-		return Key.GetHash();
-	}
+	virtual void RegisterAnimBank(FAnimBankTransformProviderProxy* Proxy) {}
+	virtual void UnregisterAnimBank(FAnimBankTransformProviderProxy* Proxy) {}
 };
 
 UCLASS(config=Engine, hidecategories=Object, MinimalAPI, BlueprintType)
@@ -617,14 +777,14 @@ class UAnimBankData : public UTransformProviderData
 
 public:
 	virtual bool IsEnabled() const override;
+	virtual bool IsGpuOnly() const override { return true; }
 	virtual const FGuid& GetTransformProviderID() const override;
+	virtual uint32 GetUniqueAnimationCount() const override;
 	virtual bool UsesSkeletonBatching() const override;
-	virtual const uint32 GetUniqueAnimationCount() const override;
 	virtual bool HasAnimationBounds() const override;
 	virtual bool GetAnimationBounds(uint32 AnimationIndex, FRenderBounds& OutBounds) const override;
 	virtual uint32 GetSkinningDataOffset(int32 InstanceIndex, const FTransform& ComponentTransform, const FSkinnedMeshInstanceData& InstanceData) const override;
-	virtual FTransformProviderRenderProxy* CreateRenderThreadResources(FSkinningSceneExtensionProxy* SceneProxy, FSceneInterface& Scene, FRHICommandListBase& RHICmdList) override;
-	virtual void DestroyRenderThreadResources(FTransformProviderRenderProxy* ProviderProxy) override;
+	virtual FTransformProviderRenderProxy* CreateRenderProxy(FInstancedSkinningSceneExtensionProxy* ExtensionProxy) const override;
 	virtual bool IsCompiling() const override;
 
 #if WITH_EDITOR
@@ -635,30 +795,14 @@ public:
 public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = TransformProvider, meta = (ShowOnlyInnerProperties))
 	TArray<struct FAnimBankItem> AnimBankItems;
+
+	// Returns the play length for an anim bank item.
+	UFUNCTION(BlueprintCallable, Category = "TransformProviders|AnimBank")
+	ENGINE_API float GetSequencePlayLength(int32 ItemIndex) const;
+
+protected:
+	bool IsAnimBankValid(FInstancedSkinningSceneExtensionProxy* ExtensionProxy) const;
 };
-
-class FAnimBankDataRenderProxy : public FTransformProviderRenderProxy
-{
-	friend class UAnimBankData;
-
-public:
-	ENGINE_API FAnimBankDataRenderProxy(UAnimBankData* BankData, FSkinningSceneExtensionProxy* SceneProxy, FSceneInterface& Scene);
-	ENGINE_API virtual ~FAnimBankDataRenderProxy();
-	ENGINE_API virtual void CreateRenderThreadResources(FRHICommandListBase& RHICmdList) override;
-	ENGINE_API virtual void DestroyRenderThreadResources() override;
-	ENGINE_API virtual const TConstArrayView<uint64> GetProviderData(bool& bOutValid) const override;
-
-private:
-	FSkinningSceneExtensionProxy* SceneProxy = nullptr;
-	TObjectPtr<const class USkinnedAsset> SkinnedAsset = nullptr;
-	FSceneInterface& Scene;
-	TArray<uint64> AnimBankIds;
-	TArray<FAnimBankRecordHandle> AnimBankHandles;
-	TArray<FAnimBankItem> AnimBankItems;
-	uint32 UniqueAnimationCount = 0;
-};
-
-using FAnimBankRecordMap = Experimental::TRobinHoodHashMap<FAnimBankDesc, FAnimBankRecord, FAnimBankDescKeyFuncs>;
 
 namespace UE::AnimBank
 {

@@ -187,7 +187,9 @@ class FOptionalProperty : public FProperty, public FOptionalPropertyLayout
 
 public:
 
-	UE_API FOptionalProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags);
+	UE_API FOptionalProperty(FFieldVariant InOwner, const FName& InName);
+	UE_DEPRECATED(5.8, "FOptionalProperty constructor with InObjectFlags is deprecated, remove that parameter.")
+	FOptionalProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags) : FOptionalProperty(InOwner, InName) {}
 	UE_API FOptionalProperty(FFieldVariant InOwner, const UECodeGen_Private::FGenericPropertyParams& Prop);
 
 #if UE_WITH_CONSTINIT_UOBJECT
@@ -210,6 +212,9 @@ public:
 	// UObject interface
 	UE_API virtual void Serialize(FArchive& Ar) override;
 	UE_API virtual void GetPreloadDependencies(TArray<UObject*>& OutDeps) override;
+#if UE_WITH_CONSTINIT_UOBJECT && !IS_MONOLITHIC
+	COREUOBJECT_API virtual void LinkCompiledInPointerFields(UE::CoreUObject::Private::FCompiledInObjectLinker& Linker);
+#endif // UE_WITH_CONSTINIT_UOBJECT && !IS_MONOLITHIC
 	// End of UObject interface
 
 	// Field interface
@@ -226,12 +231,12 @@ public:
 
 	// FProperty interface
 	UE_API virtual void LinkInternal(FArchive& Ar) override;
-	UE_API virtual bool Identical(const void* A, const void* B, uint32 PortFlags) const override;
-	UE_API virtual void SerializeItem(FStructuredArchive::FSlot Slot, void* Value, void const* Defaults) const override;
-	UE_API virtual bool NetSerializeItem(FArchive& Ar, UPackageMap* Map, void* Data, TArray<uint8>* MetaData = NULL) const override;
+	UE_API virtual bool Identical(TNotNull<const void*> A, const void* B, uint32 PortFlags) const override;
+	UE_API virtual void SerializeItem(FStructuredArchive::FSlot Slot, TNotNull<void*> Value, void const* Defaults) const override;
+	UE_API virtual bool NetSerializeItem(FArchive& Ar, UPackageMap* Map, TNotNull<void*> Data, TArray<uint8>* MetaData = nullptr) const override;
 	UE_API virtual bool SupportsNetSharedSerialization() const override;
-	UE_API virtual void ExportText_Internal(FString& ValueStr, const void* ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, const void* DefaultValue, UObject* Parent, int32 PortFlags, UObject* ExportRootScope) const override;
-	UE_API virtual const TCHAR* ImportText_Internal(const TCHAR* Buffer, void* ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, UObject* Parent, int32 PortFlags, FOutputDevice* ErrorText) const override;
+	UE_API virtual void ExportText_Internal(FString& ValueStr, TNotNull<const void*> ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, const void* DefaultValue, UObject* Parent, int32 PortFlags, UObject* ExportRootScope) const override;
+	UE_API virtual const TCHAR* ImportText_Internal(const TCHAR* Buffer, TNotNull<void*> ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, UObject* Parent, int32 PortFlags, FOutputDevice* ErrorText) const override;
 	UE_API virtual void CopyValuesInternal(void* Dest, void const* Src, int32 Count) const override;
 	UE_API virtual void ClearValueInternal(void* Data) const override;
 	UE_API virtual void InitializeValueInternal(void* Data) const override;

@@ -8,6 +8,8 @@
 
 #include "MetaHumanStereoCalibrator.h"
 
+#include "Async/StopToken.h"
+
 class FMetaHumanCalibrationPatternDetector
 {
 private:
@@ -17,7 +19,7 @@ private:
 public:
 
 	using FDetectedFrame = TMap<FString, TArray<FVector2D>>;
-	using FDetectedFrames = TArray<FDetectedFrame>;
+	using FDetectedFrames = TMap<int32, FDetectedFrame>;
 
 	struct FPatternInfo
 	{
@@ -26,17 +28,25 @@ public:
 		float SquareSize;
 	};
 
+	struct FCameraInfo
+	{
+		FString Name;
+		FIntVector2 Dimensions;
+	};
+
 	DECLARE_DELEGATE_OneParam(FProgressReporter, double);
 
 	using FFramePaths = TPair<FString, FString>;
 	DECLARE_DELEGATE_RetVal_TwoParams(TOptional<FFramePaths>, FOnFailureFrameProvider, const FFramePaths&, int32);
 
 	static TUniquePtr<FMetaHumanCalibrationPatternDetector> CreateFromExistingCalibrator(TSharedPtr<UE::Wrappers::FMetaHumanStereoCalibrator> InStereoCalibrator);
-	static TUniquePtr<FMetaHumanCalibrationPatternDetector> CreateFromNew(const FPatternInfo& InBoardInfo, const TMap<FString, FIntVector2>& InCameras, float InScale);
+	static TUniquePtr<FMetaHumanCalibrationPatternDetector> CreateFromNew(const FPatternInfo& InBoardInfo, const TArray<FCameraInfo>& InCameras, float InScale);
 
 	FMetaHumanCalibrationPatternDetector(FPrivateToken, TSharedPtr<UE::Wrappers::FMetaHumanStereoCalibrator> InStereoCalibrator, TOptional<float> InScale = {});
 
 	void SetOnProgressReporter(FProgressReporter InProgressReporter);
+	void SetMaximumNumberOfThreads(int32 InMaximumNumberOfThreads);
+	void SetStopToken(UE::CaptureManager::FStopToken InStopToken);
 
 	FDetectedFrames DetectPatterns(const TPair<FString, FString>& InCameraNames,
 								   const TPair<TArray<FString>, TArray<FString>>& InFilteredFrames,
@@ -53,4 +63,6 @@ private:
 	TOptional<float> Scale;
 
 	FProgressReporter ProgressReporter;
+	int32 MaximumNumberOfThreads = 4;
+	TOptional<UE::CaptureManager::FStopToken> StopToken;
 };

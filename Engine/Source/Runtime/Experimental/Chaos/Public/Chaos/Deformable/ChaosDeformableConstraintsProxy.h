@@ -67,7 +67,7 @@ namespace Chaos::Softs
 		int32 SourceParticleIndex = INDEX_NONE;
 		int32 TargetParticleIndex = INDEX_NONE;
 
-		TArray<const Chaos::Softs::FGaussSeidelWeakConstraints<Softs::FSolverReal, Softs::FSolverParticles>::FGaussSeidelConstraintHandle*> Handles;
+		TArray<const Chaos::Softs::FGaussSeidelSpringConstraints::FGaussSeidelConstraintHandle*> Handles;
 	};
 
 

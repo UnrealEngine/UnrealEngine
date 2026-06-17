@@ -10,42 +10,7 @@
 #include "TraitInterfaces/IEvaluate.h"
 #include "TraitInterfaces/IHierarchy.h"
 #include "TraitInterfaces/IUpdate.h"
-
-#include "ApplyAdditiveTrait.generated.h"
-
-/**
- * A trait that can apply a mesh or local space additive to this trait stack.
- * Ex: LookAt's, minor hit reactions, up-down floating, etc.
- */
-USTRUCT(meta = (DisplayName = "Apply Additive", ShowTooltip=true))
-struct FAnimNextApplyAdditiveTraitSharedData : public FAnimNextTraitSharedData
-{
-	GENERATED_BODY()
-
-	/** Base to apply addtitive too. */
-	UPROPERTY()
-	FAnimNextTraitHandle Base;
-
-	/** Addtive to apply. */
-	UPROPERTY()
-	FAnimNextTraitHandle Additive;
-
-	/** 
-	 * Deprecated. Please add an IAlphaInputArgs addtive trait to set alpha.
-	 * @TODO: Remove pre 5.6 once removing latents doesn't cause crash
-	 * 
-	 * How much to apply our addtive, default is 1. 
-	 */
-	UPROPERTY(EditAnywhere, Category = "Default")
-	float Alpha = 1.0f;
-
-	// Latent pin support boilerplate
-	#define TRAIT_LATENT_PROPERTIES_ENUMERATOR(GeneratorMacro) \
-		GeneratorMacro(Alpha) \
-
-	GENERATE_TRAIT_LATENT_PROPERTIES(FAnimNextApplyAdditiveTraitSharedData, TRAIT_LATENT_PROPERTIES_ENUMERATOR)
-	#undef TRAIT_LATENT_PROPERTIES_ENUMERATOR
-};
+#include "Traits/ApplyAdditiveTraitData.h"
 
 namespace UE::UAF
 {
@@ -65,7 +30,7 @@ namespace UE::UAF
 			/** Reference to base for additive we are applying */
 			FTraitPtr Base;
 
-			/** Reference to addtive we are applying */
+			/** Reference to additive we are applying */
 			FTraitPtr Additive;
 
 			/** True if Additive branch has any contribution (Alpha non-zero)  */

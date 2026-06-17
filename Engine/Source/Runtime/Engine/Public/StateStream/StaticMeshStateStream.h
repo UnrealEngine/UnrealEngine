@@ -63,5 +63,5 @@ class IStaticMeshStateStream
 {
 public:
 	DECLARE_STATESTREAM(StaticMesh)
-	virtual FStaticMeshHandle Game_CreateInstance(const FStaticMeshStaticState& Ss, const FStaticMeshDynamicState& Ds) = 0;
+	virtual FStaticMeshHandle Game_CreateInstance(const FStaticMeshStaticState& Ss, const FStaticMeshDynamicState& Ds, uint32 LaneId = DefaultLaneId) = 0;
 };

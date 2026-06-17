@@ -12,6 +12,8 @@
 #include "Kismet2/CompilerResultsLog.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Kismet2/ComponentEditorUtils.h"
+#include "Kismet2/Kismet2NameValidators.h"
+#include "Logging/StructuredLog.h"
 #else
 #include "UObject/LinkerLoad.h"
 #endif
@@ -21,6 +23,41 @@
 
 // We append this suffix to template object names because the FObjectProperty we create at compile time will also be outered to the generated Blueprint class, and because we need cooking to be deterministic with respect to template object names.
 const FString USimpleConstructionScript::ComponentTemplateNameSuffix(TEXT("_GEN_VARIABLE"));
+
+#if WITH_EDITOR
+namespace UE::Private
+{
+	void ConformArchetypeVisibility(UObject* Template)
+	{
+		if(!Template->HasAllFlags(RF_Public))
+		{
+			return;
+		}
+
+		TArray<UObject*> SubObjects;
+		GetObjectsWithOuter(
+			Template,
+			SubObjects,
+			EGetObjectsFlags::IncludeNestedObjects,
+			RF_Transient,
+			EInternalObjectFlags::Garbage);
+
+		for (UObject* SubObject : SubObjects)
+		{
+			// In theory it might be good to propagate to all subobjects of
+			// the template object, but I'm being conservative for now:
+			if(SubObject->HasAnyFlags(RF_ArchetypeObject))
+			{
+				if(!SubObject->HasAllFlags(RF_Public))
+				{
+					UE_LOGFMT(LogBlueprint, Warning, "Conforming subobject flags: {subobject}", SubObject->GetPathName());
+				}
+				SubObject->SetFlags(RF_Public);
+			}
+		}
+	}
+}
+#endif
 
 USimpleConstructionScript::USimpleConstructionScript(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
@@ -112,10 +149,33 @@ void USimpleConstructionScript::Serialize(FArchive& Ar)
 #endif // WITH_EDITORONLY_DATA
 }
 
+template <typename T>
+class TSimpleConstructionScriptMutexScope
+{
+private:
+	T& Mutex;
+public:
+	TSimpleConstructionScriptMutexScope(T& InMutex)
+		: Mutex(InMutex)
+	{
+		if (!Mutex.TryLock())
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(SimpleConstructionScriptMutexContention);
+			Mutex.Lock();
+		}
+	}
+
+	~TSimpleConstructionScriptMutexScope()
+	{
+		Mutex.Unlock();
+	}
+};
+
 void USimpleConstructionScript::PreloadChain()
 {
 	ConditionalPreload();
 
+	TSimpleConstructionScriptMutexScope ScopeLock(Mutex);
 	for (USCS_Node* Node : RootNodes)
 	{
 		Node->PreloadChain();
@@ -141,10 +201,16 @@ void USimpleConstructionScript::PostLoad()
 	if (!Blueprint)
 	{
 		// sometimes the PostLoad can be called, after the object was trashed, we dont want this
-		UE_LOG(LogBlueprint, Warning, TEXT("USimpleConstructionScript::PostLoad() '%s' cannot find its owner blueprint"), *GetPathName());
+		UE_LOGF(LogBlueprint, Warning, "USimpleConstructionScript::PostLoad() '%ls' cannot find its owner blueprint", *GetPathName());
 		return;
 	}
+#endif // WITH_EDITOR
 
+	// Protect AllNodes/RootNodes/DefaultSceneRootNode against concurrent reads from ALT
+	// (via FindArchetype -> FindSCSNode/FindSCSNodeByGuid/PreloadChain).
+	TSimpleConstructionScriptMutexScope ScopeLock(Mutex);
+
+#if WITH_EDITOR
 	// This pass is not needed during reinstancing.
 	if (!GIsDuplicatingClassForReinstancing)
 	{
@@ -259,7 +325,7 @@ void USimpleConstructionScript::PostLoad()
 								const FVector ComponentRelativeScale3D = SceneComponentTemplate->GetRelativeScale3D();
 								if (ComponentRelativeScale3D != FVector(1.0f, 1.0f, 1.0f))
 								{
-									UE_LOG(LogBlueprint, Warning, TEXT("%s: Found non-native root component custom scale for %s (%s) saved prior to being usable; reverting to default scale."), *BPGeneratedClass->GetName(), *Node->GetVariableName().ToString(), *ComponentRelativeScale3D.ToString());
+									UE_LOGF(LogBlueprint, Warning, "%ls: Found non-native root component custom scale for %ls (%ls) saved prior to being usable; reverting to default scale.", *BPGeneratedClass->GetName(), *Node->GetVariableName().ToString(), *ComponentRelativeScale3D.ToString());
 									SceneComponentTemplate->SetRelativeScale3D_Direct(FVector(1.0f, 1.0f, 1.0f));
 								}
 							}
@@ -362,7 +428,7 @@ void USimpleConstructionScript::FixupSceneNodeHierarchy()
 					// if it wasn't already in the RootSet, notify the user
 					if (PreAddNum < RootNodeListRef.Num())
 					{
-						UE_LOG(LogBlueprint, Warning, TEXT("Found orphaned component ('%s') and added it to the Blueprint's root set. Please validate the component hierarchy is as wanted and resave."),
+						UE_LOGF(LogBlueprint, Warning, "Found orphaned component ('%ls') and added it to the Blueprint's root set. Please validate the component hierarchy is as wanted and resave.",
 							*Node->GetVariableName().ToString());
 					}
 				};
@@ -473,7 +539,7 @@ void USimpleConstructionScript::FixupSceneNodeHierarchy()
 			{
 				if (!ensure(Node->ParentComponentOrVariableName.IsNone() || Node->ParentComponentOrVariableName != PendingParent->GetVariableName()))
 				{
-					UE_LOG(LogBlueprint, Warning, TEXT("Reparenting the '%s' component (now nested under '%s)' - possible cyclic linkage? Please validate the component hierarchy and resave the Blueprint."),
+					UE_LOGF(LogBlueprint, Warning, "Reparenting the '%ls' component (now nested under '%ls)' - possible cyclic linkage? Please validate the component hierarchy and resave the Blueprint.",
 						*Node->GetVariableName().ToString(),
 						*PendingParent->GetVariableName().ToString()
 					);
@@ -482,7 +548,7 @@ void USimpleConstructionScript::FixupSceneNodeHierarchy()
  
 				if (RootNodeList.Remove(Node))
 				{
-					UE_LOG(LogBlueprint, Warning, TEXT("The '%s' component is being removed from the root set and nested under '%s' - possible cyclic linkage? Please validate the component hierarchy and resave the Blueprint."),
+					UE_LOGF(LogBlueprint, Warning, "The '%ls' component is being removed from the root set and nested under '%ls' - possible cyclic linkage? Please validate the component hierarchy and resave the Blueprint.",
 						*Node->GetVariableName().ToString(),
 						*PendingParent->GetVariableName().ToString()
 					);
@@ -517,7 +583,7 @@ void USimpleConstructionScript::FixupRootNodeParentReferences()
 	UClass* BPGeneratedClass = GetOwnerClass();
 	if(BPGeneratedClass == NULL)
 	{
-		UE_LOG(LogBlueprint, Warning, TEXT("USimpleConstructionScript::FixupRootNodeParentReferences() - owner class is NULL; skipping."));
+		UE_LOGF(LogBlueprint, Warning, "USimpleConstructionScript::FixupRootNodeParentReferences() - owner class is NULL; skipping.");
 		// cannot do the rest of fixup without a BPGC
 		return;
 	}
@@ -588,7 +654,7 @@ void USimpleConstructionScript::FixupRootNodeParentReferences()
 			// Clear parent info if we couldn't find the parent component instance
 			if(!bWasFound)
 			{
-				UE_LOG(LogBlueprint, Warning, TEXT("USimpleConstructionScript::FixupRootNodeParentReferences() - Couldn't find %s parent component '%s' for '%s' in BlueprintGeneratedClass '%s' (it may have been removed)"), RootNode->bIsParentComponentNative ? TEXT("native") : TEXT("inherited"), *RootNode->ParentComponentOrVariableName.ToString(), *RootNode->GetVariableName().ToString(), *BPGeneratedClass->GetName());
+				UE_LOGF(LogBlueprint, Warning, "USimpleConstructionScript::FixupRootNodeParentReferences() - Couldn't find %ls parent component '%ls' for '%ls' in BlueprintGeneratedClass '%ls' (it may have been removed)", RootNode->bIsParentComponentNative ? TEXT("native") : TEXT("inherited"), *RootNode->ParentComponentOrVariableName.ToString(), *RootNode->GetVariableName().ToString(), *BPGeneratedClass->GetName());
 
 				RootNode->bIsParentComponentNative = false;
 				RootNode->ParentComponentOrVariableName = NAME_None;
@@ -950,7 +1016,7 @@ void USimpleConstructionScript::RemoveNodeAndPromoteChildren(USCS_Node* Node)
 		if (!ensure(ParentNode))
 		{
 #if WITH_EDITOR
-			UE_LOG(LogBlueprint, Error, TEXT("RemoveNodeAndPromoteChildren(%s) failed to find a parent node in Blueprint %s, attaching children to the root"), *Node->GetName(), *GetBlueprint()->GetPathName());
+			UE_LOGF(LogBlueprint, Error, "RemoveNodeAndPromoteChildren(%ls) failed to find a parent node in Blueprint %ls, attaching children to the root", *Node->GetName(), *GetBlueprint()->GetPathName());
 #endif
 			ParentNode = GetDefaultSceneRootNode();
 		}
@@ -983,6 +1049,8 @@ USCS_Node* USimpleConstructionScript::FindParentNode(USCS_Node* InNode) const
 
 USCS_Node* USimpleConstructionScript::FindSCSNode(const FName InName) const
 {
+	TSimpleConstructionScriptMutexScope ScopeLock(Mutex);
+
 	if (NameToSCSNodeMap.Num() > 0)
 	{
 		return NameToSCSNodeMap.FindRef(InName);
@@ -1000,6 +1068,8 @@ USCS_Node* USimpleConstructionScript::FindSCSNode(const FName InName) const
 
 USCS_Node* USimpleConstructionScript::FindSCSNodeByGuid(const FGuid Guid) const
 {
+	TSimpleConstructionScriptMutexScope ScopeLock(Mutex);
+
 	for (USCS_Node* SCSNode : GetAllNodes())
 	{
 		if (SCSNode && (SCSNode->VariableGuid == Guid))
@@ -1123,6 +1193,8 @@ USceneComponent* USimpleConstructionScript::GetSceneRootComponentTemplate(bool b
 void USimpleConstructionScript::ValidateSceneRootNodes()
 {
 #if WITH_EDITOR
+	TSimpleConstructionScriptMutexScope ScopeLock(Mutex);
+
 	UBlueprint* Blueprint = GetBlueprint();
 
 	if(DefaultSceneRootNode == nullptr)
@@ -1376,6 +1448,20 @@ USCS_Node* USimpleConstructionScript::CreateNodeImpl(UActorComponent* NewCompone
 	return NewNode;
 }
 
+// Evicts any orphaned _GEN_VARIABLE object that occupies VariableName's slot in TargetOuter (e.g. a
+// template left behind by an incomplete undo/redo), then renames ComponentTemplate into that slot.
+static void RenameComponentTemplateIntoClass(UActorComponent* ComponentTemplate, UObject* TargetOuter, FName VariableName)
+{
+	const FString FullTemplateName = VariableName.ToString() + USimpleConstructionScript::ComponentTemplateNameSuffix;
+	UObject* Collision = FindObject<UObject>(TargetOuter, *FullTemplateName);
+	while (Collision)
+	{
+		Collision->Rename(nullptr, GetTransientPackage(), REN_DoNotDirty | REN_DontCreateRedirectors | REN_AllowPackageLinkerMismatch);
+		Collision = FindObject<UObject>(TargetOuter, *FullTemplateName);
+	}
+	ComponentTemplate->Rename(*FullTemplateName, TargetOuter, REN_DoNotDirty | REN_DontCreateRedirectors | REN_AllowPackageLinkerMismatch);
+}
+
 USCS_Node* USimpleConstructionScript::CreateNode(UClass* NewComponentClass, FName NewComponentVariableName)
 {
 	UBlueprint* Blueprint = GetBlueprint();
@@ -1388,27 +1474,15 @@ USCS_Node* USimpleConstructionScript::CreateNode(UClass* NewComponentClass, FNam
 	// At this point we should have a unique, explicit name to use for the template object.
 	check(NewComponentVariableName != NAME_None);
 
-	UPackage* TransientPackage = GetTransientPackage();
-
 	// A bit of a hack, but by doing this we ensure that the original object isn't outered to the BPGC. That way if we undo this action later, it'll rename the template away from the BPGC.
 	// This is necessary because of our template object naming scheme that's in place to ensure deterministic cooking. We have to keep the SCS node and template object names in sync as a result,
 	// and leaving the template outered to the BPGC can lead to template object name collisions when attempting to rename the remaining SCS nodes. See USCS_Node::NameWasModified() for more details.
-	UActorComponent* NewComponentTemplate = NewObject<UActorComponent>(TransientPackage, NewComponentClass, NAME_None, RF_ArchetypeObject | RF_Transactional | RF_Public);
+	UActorComponent* NewComponentTemplate = NewObject<UActorComponent>(GetTransientPackage(), NewComponentClass, NAME_None, RF_ArchetypeObject | RF_Transactional | RF_Public);
 
 	// Record initial object state in case we're in a transaction context.
 	NewComponentTemplate->Modify();
 
-	FString Name = NewComponentVariableName.ToString() + ComponentTemplateNameSuffix;
-	// First, make sure that e.g. undo/redo hasn't orphaned any objects in our 'position':
-	UObject* Collision = FindObject<UObject>(Blueprint->GeneratedClass, *Name);
-	while(Collision)
-	{
-		Collision->Rename(nullptr, GetTransientPackage(), REN_DoNotDirty | REN_DontCreateRedirectors);
-		Collision = FindObject<UObject>(Blueprint->GeneratedClass, *Name);
-	}
-
-	// Now set the actual name and outer to the BPGC.
-	NewComponentTemplate->Rename(*Name, Blueprint->GeneratedClass, REN_DoNotDirty | REN_DontCreateRedirectors);
+	RenameComponentTemplateIntoClass(NewComponentTemplate, Blueprint->GeneratedClass, NewComponentVariableName);
 
 	return CreateNodeImpl(NewComponentTemplate, NewComponentVariableName);
 }
@@ -1431,8 +1505,9 @@ USCS_Node* USimpleConstructionScript::CreateNodeAndRenameComponent(UActorCompone
 	// At this point we should have a unique, explicit name to use for the template object.
 	check(NewComponentVariableName != NAME_None);
 
-	// Relocate the instance from the transient package to the BPGC and assign it a unique object name
-	NewComponentTemplate->Rename(*(NewComponentVariableName.ToString() + ComponentTemplateNameSuffix), GetBlueprint()->GeneratedClass, REN_DontCreateRedirectors | REN_DoNotDirty);
+	// Relocate the instance from the transient package to the BPGC and assign it a unique object name,
+	// evicting any orphaned template that may occupy the slot.
+	RenameComponentTemplateIntoClass(NewComponentTemplate, GetBlueprint()->GeneratedClass, NewComponentVariableName);
 
 	return CreateNodeImpl(NewComponentTemplate, NewComponentVariableName);
 }
@@ -1576,6 +1651,10 @@ void USimpleConstructionScript::ValidateNodeTemplates(FCompilerResultsLog& Messa
 					"SimpleConstructionScript", "CorruptComponentFixed", 
 					"SCS Node component template {0} has been recreated because it was unexpectedly not owned by the class"), FText::FromString(VariableName)).ToString());
 			}
+			
+#if WITH_EDITOR
+			UE::Private::ConformArchetypeVisibility(Node->ComponentTemplate);
+#endif//WITH_EDITOR
 		}
 	}
 }

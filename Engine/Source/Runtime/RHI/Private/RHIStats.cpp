@@ -11,9 +11,12 @@ int32 GNumPrimitivesDrawnRHI[MAX_NUM_GPUS] = {};
 
 // Define counter stats.
 #if HAS_GPU_STATS
-	DEFINE_STAT(STAT_RHIDrawPrimitiveCalls);
-	DEFINE_STAT(STAT_RHITriangles);
-	DEFINE_STAT(STAT_RHILines);
+
+	DEFINE_STAT(STAT_RHIDraws);
+	DEFINE_STAT(STAT_RHIDispatches);
+	DEFINE_STAT(STAT_RHIPrimitives);
+	DEFINE_STAT(STAT_RHIVertices);
+
 #endif
 
 // Define memory stats.
@@ -61,7 +64,7 @@ DEFINE_STAT(STAT_D3DDemotedSystemMemory);
 
 CSV_DEFINE_CATEGORY(GPUMem, true);
 
-void UpdateD3DMemoryStatsAndCSV(const FD3DMemoryStats& MemoryStats, bool bUpdateCSV)
+void UpdateD3DMemoryStatsAndCSV(const FRHIMemoryStats& MemoryStats, bool bUpdateCSV)
 {
 #if STATS || CSV_PROFILER_STATS
 	SCOPE_CYCLE_COUNTER(STAT_D3DUpdateVideoMemoryStats);

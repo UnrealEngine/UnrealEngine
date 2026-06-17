@@ -166,7 +166,7 @@ public:
 			SyncObject = { Buffer.DecoderSync.GetReference(), 0, Buffer.MFSample };
 			// note: a reference to the MFSample remains with this instance, but is assumed to soon be released as the instance will be destroyed shortly after this was called
 #else
-			SyncObject = { Buffer.Fence.GetReference(), Buffer.FenceValue, nullptr, Buffer_TaskSync };
+			SyncObject = { Buffer.Fence.GetReference(), Buffer.FenceValue, nullptr };
 #endif
 			return true;
 		}
@@ -232,7 +232,6 @@ public:
 	} Buffer;
 #else
 	FElectraMediaDecoderOutputBufferPool_DX12::FOutputData Buffer;
-	TSharedPtr<FElectraDecodersPlatformResources::FAsyncConsecutiveTaskSync, ESPMode::ThreadSafe> Buffer_TaskSync;
 #endif
 };
 
@@ -241,8 +240,7 @@ public:
 class FElectraVideoDecoderH265_DX : public IElectraVideoDecoderH265_DX
 {
 public:
-	FElectraVideoDecoderH265_DX(const TMap<FString, FVariant>& InOptions);
-
+	FElectraVideoDecoderH265_DX(const Electra::FCodecTypeFormat& InCodecFormat, const TMap<FString, FVariant>& InAdditionalOptions);
 	virtual ~FElectraVideoDecoderH265_DX();
 
 	IElectraDecoder::EType GetType() const override
@@ -266,7 +264,7 @@ public:
 	{
 		TMap<FString, FVariant> DecoderFeatures;
 		GetFeatures(DecoderFeatures);
-		return FElectraDecoderBitstreamProcessorH265::Create(DecoderFeatures, InitialCreationOptions);
+		return FElectraDecoderBitstreamProcessorH265::Create(DecoderFeatures, InitialCodecFormat, InitialCreationOptions);
 	}
 
 	void Suspend() override;
@@ -364,13 +362,13 @@ private:
 	TRefCountPtr<IMFTransform> DecoderTransform;
 	TRefCountPtr<IMFMediaType> CurrentOutputMediaType;
 
+	Electra::FCodecTypeFormat InitialCodecFormat;
 	TMap<FString, FVariant> InitialCreationOptions;
 	uint32 MaxOutputBuffers;
 	uint32 MaxWidth;
 	uint32 MaxHeight;
 #if !ALLOW_MFSAMPLE_WITH_DX12
 	mutable TSharedPtr<FElectraMediaDecoderOutputBufferPool_DX12, ESPMode::ThreadSafe> D3D12ResourcePool;
-	mutable TSharedPtr<FElectraDecodersPlatformResources::FAsyncConsecutiveTaskSync, ESPMode::ThreadSafe> TaskSync;
 #endif
 
 	static const GUID MFTms_AVLowLatencyMode;
@@ -380,20 +378,20 @@ const GUID FElectraVideoDecoderH265_DX::MFTms_AVLowLatencyMode = { 0x9c27891a, 0
 
 
 
-TSharedPtr<IElectraDecoder, ESPMode::ThreadSafe> IElectraVideoDecoderH265_DX::Create(const TMap<FString, FVariant>& InOptions)
+TSharedPtr<IElectraDecoder, ESPMode::ThreadSafe> IElectraVideoDecoderH265_DX::Create(const Electra::FCodecTypeFormat& InCodecFormat, const TMap<FString, FVariant>& InAdditionalOptions)
 {
-	TSharedPtr<FElectraVideoDecoderH265_DX, ESPMode::ThreadSafe> New = MakeShared<FElectraVideoDecoderH265_DX>(InOptions);
+	TSharedPtr<FElectraVideoDecoderH265_DX, ESPMode::ThreadSafe> New = MakeShared<FElectraVideoDecoderH265_DX>(InCodecFormat, InAdditionalOptions);
 	return New;
 }
 
-
-FElectraVideoDecoderH265_DX::FElectraVideoDecoderH265_DX(const TMap<FString, FVariant>& InOptions)
-	: InitialCreationOptions(InOptions)
+FElectraVideoDecoderH265_DX::FElectraVideoDecoderH265_DX(const Electra::FCodecTypeFormat& InCodecFormat, const TMap<FString, FVariant>& InAdditionalOptions)
+	: InitialCodecFormat(InCodecFormat)
+	, InitialCreationOptions(InAdditionalOptions)
 {
-	MaxWidth = Align((uint32)ElectraDecodersUtil::GetVariantValueSafeU64(InOptions, TEXT("max_width"), 3840), 16u);
-	MaxHeight = Align((uint32)ElectraDecodersUtil::GetVariantValueSafeU64(InOptions, TEXT("max_height"), 2160), 16u);
+	MaxWidth = Align((uint32)ElectraDecodersUtil::GetVariantValueSafeU64(InitialCreationOptions, TEXT("max_width"), 3840), 16u);
+	MaxHeight = Align((uint32)ElectraDecodersUtil::GetVariantValueSafeU64(InitialCreationOptions, TEXT("max_height"), 2160), 16u);
 
-	MaxOutputBuffers = (uint32)ElectraDecodersUtil::GetVariantValueSafeU64(InOptions, TEXT("max_output_buffers"), 5);
+	MaxOutputBuffers = (uint32)ElectraDecodersUtil::GetVariantValueSafeU64(InitialCreationOptions, TEXT("max_output_buffers"), 5);
 	MaxOutputBuffers += kElectraDecoderPipelineExtraFrames;
 }
 
@@ -957,11 +955,30 @@ void FElectraVideoDecoderH265_DX::CopyBufferData(TRefCountPtr<IMF2DBuffer> Buffe
 {
 	uint8* Data = nullptr;
 	LONG Pitch = 0;
-	HRESULT Res = Buffer2D->Lock2D(&Data, &Pitch);
-	check(SUCCEEDED(Res));
+	TRefCountPtr<IMF2DBuffer2> Buffer2D2;
+	HRESULT Res = Buffer2D->QueryInterface(IID_PPV_ARGS(Buffer2D2.GetInitReference()));
+	if (SUCCEEDED(Res))
+	{
+		uint8* Start = nullptr;
+		DWORD Length = 0;
+		Res = Buffer2D2->Lock2DSize(MF2DBuffer_LockFlags_Read, &Data, &Pitch, &Start, &Length);
+		if (SUCCEEDED(Res))
+		{
+			check(Length >= static_cast<DWORD>(Pitch * DecodedHeight * 3 / 2));
+		}
+		else
+		{
+			checkNoEntry();
+		}
+	}
+	else
+	{
+		Res = Buffer2D->Lock2D(&Data, &Pitch);
+		check(SUCCEEDED(Res));
+	}
 
 	ID3D12DynamicRHI* const D3D12RHI = GetID3D12DynamicRHI();
-	ID3D12Device* const Device = static_cast<ID3D12Device*>(D3D12RHI->RHIGetNativeDevice());
+	ID3D12Device* const Device = D3D12RHI->RHIGetDevice_NoMGPU();
 
 	void* BufferAddr;
 	Res = BufferResource->Map(0, nullptr, &BufferAddr);
@@ -1187,12 +1204,6 @@ bool FElectraVideoDecoderH265_DX::ConvertDecoderOutput()
 			D3D12ResourcePool = MakeShared<FElectraMediaDecoderOutputBufferPool_DX12, ESPMode::ThreadSafe>(D3D12Device, MaxOutputBuffers, MaxWidth, MaxHeight * 3 / 2, (PixFmt == EPixelFormat::PF_NV12) ? 1 : 2);
 		}
 
-		// Create a tasksync instance so we can have our own async jobs run in consecutive order
-		if (!TaskSync.IsValid())
-		{
-			TaskSync = FElectraDecodersPlatformResources::CreateAsyncConsecutiveTaskSync();
-		}
-
 		// Get data from MFSample...
 		TRefCountPtr<IMF2DBuffer> Buffer2D;
 		if ((Result = Buffer->QueryInterface(__uuidof(IMF2DBuffer), (void**)Buffer2D.GetInitReference())) != S_OK)
@@ -1210,18 +1221,7 @@ bool FElectraVideoDecoderH265_DX::ConvertDecoderOutput()
 		}
 
 		NewOutput->Pitch = BufferPitch;
-
-		if (FElectraDecodersPlatformResources::RunCodeAsync([DecodedOutputSample, Buffer2D, BufferResource = NewOutput->Buffer.Resource, BufferFence = NewOutput->Buffer.Fence, BufferFenceValue = NewOutput->Buffer.FenceValue, BufferPitch, DecodedHeight = NewOutput->DecodedHeight]()
-			{
-				CopyBufferData(Buffer2D, BufferResource, BufferFence, BufferFenceValue, BufferPitch, DecodedHeight);
-			}, TaskSync))
-		{
-			NewOutput->Buffer_TaskSync = TaskSync;
-		}
-		else
-		{
-			CopyBufferData(Buffer2D, NewOutput->Buffer.Resource, NewOutput->Buffer.Fence, NewOutput->Buffer.FenceValue, BufferPitch, NewOutput->DecodedHeight);
-		}
+		CopyBufferData(Buffer2D, NewOutput->Buffer.Resource, NewOutput->Buffer.Fence, NewOutput->Buffer.FenceValue, BufferPitch, NewOutput->DecodedHeight);
 #else
 		//
 		// Post SDK 22621: direct link from MFSample to DX12 resource

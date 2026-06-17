@@ -27,6 +27,7 @@ namespace uba
 		u32 receiveTimeoutSeconds = DefaultNetworkReceiveTimeoutSeconds;
 		u32 workerCount = ~0u; // ~0u means logical processor count will be used
 		bool useMessagePriority = false;
+		bool useThreadedSend = false;
 		const u8* cryptoKey128 = nullptr;
 
 		u32 recvBufferSize = 0;
@@ -76,6 +77,7 @@ namespace uba
 		u64 GetTotalRecvBytes() { return m_recvBytes; }
 
 		NetworkBackend* GetFirstConnectionBackend();
+		void TraverseConnections(const Function<void(NetworkBackend&, void*)>& func);
 
 	private:
 		struct Connection;
@@ -97,10 +99,10 @@ namespace uba
 		u32 m_recvBufferSize;
 		u32 m_sendBufferSize;
 		u32 m_receiveTimeoutSeconds;
-		Atomic<u64> m_sendBytes;
-		Atomic<u64> m_recvBytes;
-		Atomic<u32> m_recvCount;
-		Atomic<bool> m_isDisconnecting;
+		Atomic<u64> m_sendBytes = 0;
+		Atomic<u64> m_recvBytes = 0;
+		Atomic<u32> m_recvCount = 0;
+		Atomic<bool> m_isDisconnecting = false;
 		Timer m_sendTimer;
 
 		Futex m_serverUidLock;
@@ -108,8 +110,9 @@ namespace uba
 
 		Event m_isConnected;
 		Event m_isOrWasConnected;
-		Atomic<u32> m_connectionCount;
+		Atomic<u32> m_connectionCount = 0;
 		bool m_useMessagePriority;
+		bool m_useThreadedSend;
 
 		Futex m_onConnectedFunctionsLock;
 		Vector<OnConnectedFunction> m_onConnectedFunctions;

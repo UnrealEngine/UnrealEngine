@@ -277,7 +277,7 @@ void STutorialOverlay::FocusOnAnyBlueprintNodes(const FTutorialWidgetContent &Wi
 	else if ( !ObjectPath.IsEmpty() )
 	{
 		// if we didn't have a blueprint object to focus on, try it with a regular one
-		UE_CLOG(FPackageName::IsShortPackageName(ObjectPath), LogClass, Warning, TEXT("FocusOnAnyBlueprintNodes expects path names for WrapperIdentifier, got short name instead: \"%s\""), *ObjectPath);
+		UE_CLOGF(FPackageName::IsShortPackageName(ObjectPath), LogClass, Warning, "FocusOnAnyBlueprintNodes expects path names for WrapperIdentifier, got short name instead: \"%ls\"", *ObjectPath);
 		UObject* FocusObject = FindObject<UObject>(nullptr, *ObjectPath);
 		// If we didn't find it, maybe it just hasn't been loaded yet
 		if( FocusObject == nullptr )

@@ -2,6 +2,7 @@
 
 #include "MuCOE/Nodes/CustomizableObjectNodeParameterDetails.h"
 
+#include "CustomizableObjectNodeParameter.h"
 #include "DetailLayoutBuilder.h"
 #include "MuCOE/CustomizableObjectMacroLibrary/CustomizableObjectMacroLibrary.h"
 
@@ -15,5 +16,5 @@ void FCustomizableObjectNodeParameterDetails::CustomizeDetails(IDetailLayoutBuil
 {
 	FCustomizableObjectNodeDetails::CustomizeDetails(DetailBuilder);
 	
-	DetailBuilder.HideProperty("ParameterName");
+	DetailBuilder.HideProperty("ParameterName", UCustomizableObjectNodeParameter::StaticClass());
 }

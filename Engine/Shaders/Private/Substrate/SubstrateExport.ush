@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include "../ToonProfileCommon.ush"
+
 // Do not include that on mobile since FMobileBasePassInterpolantsVSToPS is not the same structure as FBasePassInterpolantsVSToPS
 #if SUBSTRATE_ENABLED && !defined(FMobileBasePassInterpolantsVSToPS)
 
@@ -70,7 +72,7 @@ float3 SubstrateGetBSDFPrecomputedLighting(
 	float DiffuseEnvLightingNoL = 1.0f;
 	float3 LuminanceWeightFinal = LuminanceWeight(DiffuseEnvLightingNoL, CurrentBSDF);
 
-	// Evaluate material environment ligthing parameters
+	// Evaluate material environment lighting parameters
 	const bool bEnableSpecular = false;
 	FSubstrateEnvLightResult SubstrateEnvLight = SubstrateEvaluateForEnvLight(EnvBSDFContext, bEnableSpecular, Settings);
 
@@ -239,7 +241,12 @@ void PackSubstrateOut(
 						const bool bSSSMask = BSDF.bIsBottom;	// SSS and Thin can only be on the bottom layer, so ignoring bIsSimpleVolume here.
 						SubstratePixelHeader.SetHasSubsurface(bSSSMask && bHasSSS && !bIsSimpleVolume);
 
-						SubstratePixelHeader.SetIsComplexSpecialMaterial(bForceComplexSpecialPath);
+						// Ensure the complex path mode is not overriden with a "Slab" if a previous BSDF set it to "SlabSpecial"
+						#if SUBSTRATE_COMPLEXSPECIALPATH
+						SubstratePixelHeader.SetComplexPathMode(bForceComplexSpecialPath ? COMPLEXPATH_MODE_SLABSPECIAL : SubstratePixelHeader.GetComplexPathMode());
+						#else
+						SubstratePixelHeader.SetComplexPathMode(COMPLEXPATH_MODE_SLAB);
+						#endif
 						break;
 					}
 
@@ -294,6 +301,26 @@ void PackSubstrateOut(
 						SubstratePixelHeader.SetMaterialMode(HEADER_MATERIALMODE_SLWATER);
 						break;
 					}
+
+					case SUBSTRATE_BSDF_TYPE_TOON:
+					{
+						bIsOnlySlab	= false;
+						bIsSimpleMaterial = false;
+						bIsSingleMaterial = false;
+						OutEmissiveLuminance += BSDF_GETEMISSIVE(BSDF) * BSDF.LuminanceWeightV;
+
+						TopLayerTotalWeight				+= BSDF.TopLayerDataWeight;
+						TopLayerData.Roughness			+= BSDF.TopLayerDataWeight * TOON_ROUGHNESS(BSDF);
+						TopLayerData.UnlitViewBaseColor += BSDF.TopLayerDataWeight * SubstrateGetBSDFBaseColor(BSDF);
+
+						TopLayerData.Material = TOP_LAYER_MATERIAL_VALID;
+
+						SubstratePixelHeader.SetHasSubsurface(true);									// This is true as Toon uses transmittance shadow. This also prevents classification pass to clear SSSHeader.
+						SubstratePixelHeader.SetMaterialMode(HEADER_MATERIALMODE_SLAB_COMPLEX);			// Use the complex path for Toon for now.
+						SubstratePixelHeader.SetComplexPathMode(COMPLEXPATH_MODE_TOON);
+						break;
+					}
+
 					}
 
 					float3x3 TangentBasis = SubstrateGetBSDFSharedBasis_InlineShading(SubstratePixelHeader, BSDF);
@@ -856,6 +883,30 @@ void PackSubstrateOut(
 							}
 						}
 						break;
+						case SUBSTRATE_BSDF_TYPE_TOON:
+						{
+							uint Data0 = 0;
+							Data0 |= PackR6G6B5Gamma2(TOON_BASECOLOR(BSDF), Dither);
+							Data0 |= PackR5(TOON_SPECULAR(BSDF),  Dither) << 17;
+							Data0 |= PackR5(TOON_METALLIC(BSDF),  Dither) << 22;
+							Data0 |= PackR5(TOON_ROUGHNESS(BSDF), Dither) << 27;
+							SUBSTRATE_STORE_UINT1(Data0);
+
+							uint Data1 = PackToonCustomData(TOON_PATTERNUVS(BSDF), TOON_PROFILEID(BSDF), Dither);
+							SUBSTRATE_STORE_UINT1(Data1);
+
+							if (BSDF_GETHASANISOTROPY(BSDF))
+							{
+								SUBSTRATE_STORE_UINT1(asuint(TOON_ANISOTROPY(BSDF)));
+							}
+
+							SSSDataType = SSS_TYPE_TRANSMITTANCE_SHADOW;
+
+							const float ShadowMFPInMeters = GetToonProfileShadowSettings(TOON_PROFILEID(BSDF)).ShadowMFPInMeters;
+							SSSDataMFP = ShadowMFPInMeters.xxx;
+							// 12 to 16 bytes
+						}
+						break;
 						//case SUBSTRATE_BSDF_TYPE_SINGLELAYERWATER: 
 						//{
 						//	// SLW always use the path defined by bHasFastWaterEncoding.
@@ -892,6 +943,10 @@ void PackSubstrateOut(
 				else if (SSSDataType == SSS_TYPE_DIFFUSION_PROFILE)
 				{
 					SubstrateSubSurfaceHeaderSetProfile(SSSData.Header, SSSDataRadiusScale, SSSDataProfileID);
+				}
+				else if (SSSDataType == SSS_TYPE_TRANSMITTANCE_SHADOW)
+				{
+					SubstrateSubSurfaceHeaderSetTransmittanceShadowMFPInMeters(SSSData.Header, SSSDataMFP);
 				}
 				else
 				{
@@ -970,7 +1025,7 @@ void WriteHair(
 
 // Hidden conversion from root node for opaque material guarantee that there is a BSDF output with Coverage=1 and Transmittance=0 that is always visible.
 // SUBSTRATE_TODO a simple more general way to make this work would be to make sure there is no CoverageWeight node in the graph instead of MATERIAL_IS_SUBSTRATEHIDDENCONVERSION? In this case that optimisation would be valid too.
-#define SUBTRATE_OPTIMISED_LEGACY_OPAQUE_EXPORT (SUBSTRATE_OPAQUE_DEFERRED && MATERIAL_IS_SUBSTRATEHIDDENCONVERSION)
+#define SUBSTRATE_OPTIMISED_LEGACY_OPAQUE_EXPORT (SUBSTRATE_OPAQUE_DEFERRED && MATERIAL_IS_SUBSTRATEHIDDENCONVERSION)
 
 struct FExportResult
 {
@@ -993,6 +1048,9 @@ struct FExportResult
 	float IndirectIrradianceScale;
 	float Curvature;
 	float Opacity;
+#if USE_DEVELOPMENT_SHADERS
+	float3 UnlitViewBaseColor;
+#endif
 };
 
 // This is used to export very simple data for lightmaps, material baking or preview on editor node.
@@ -1004,7 +1062,8 @@ FExportResult SubstrateMaterialExportOut(
 	in float3 V,
 	in float3 SurfaceWorldNormal,
 	in float3 WorldPosition_CamRelative,
-	in float MobileShadingPathCurvature)
+	in float MobileShadingPathCurvature,
+	in float Dither = 0.5f)
 {
 	FExportResult Out = (FExportResult)0;
 	Out.IndirectIrradianceScale = 1.0;
@@ -1013,11 +1072,11 @@ FExportResult SubstrateMaterialExportOut(
 	const int BSDFIdx = 0;
 	#define CurrentBSDF SubstratePixelHeader.SubstrateTree.BSDFs[BSDFIdx]
 
-	#if !SUBTRATE_OPTIMISED_LEGACY_OPAQUE_EXPORT
+	#if !SUBSTRATE_OPTIMISED_LEGACY_OPAQUE_EXPORT
 	if (SubstratePixelHeader.SubstrateTree.BSDFCount > 0)
 	#endif
 	{
-		#if SUBTRATE_OPTIMISED_LEGACY_OPAQUE_EXPORT
+		#if SUBSTRATE_OPTIMISED_LEGACY_OPAQUE_EXPORT
 		// In this case, there is always a BSDF and it is always 100% visible.
 		// Sanitize BSDF before it is exported.
 		CurrentBSDF.SubstrateSanitizeBSDF();
@@ -1030,7 +1089,7 @@ FExportResult SubstrateMaterialExportOut(
 		SubstratePixelHeader.SubstrateUpdateTree(SubstrateData, V, Settings, Out.Coverage, Out.TransmittancePreCoverage);
 		#endif
 
-		#if !SUBTRATE_OPTIMISED_LEGACY_OPAQUE_EXPORT
+		#if !SUBSTRATE_OPTIMISED_LEGACY_OPAQUE_EXPORT
 		if (SubstrateIsBSDFVisible(CurrentBSDF))
 		#endif
 		{
@@ -1042,10 +1101,17 @@ FExportResult SubstrateMaterialExportOut(
 			const float3 T = TangentBasis[0];
 
 			const float GreyScaleWeight = dot(CurrentBSDF.LuminanceWeightV, (1.0 / 3.0).xxx);
+			const float NoV = saturate(dot(SurfaceWorldNormal, V));
+
+			// Bake haziness second specular lobe with its own roughness into primary specular lobe (if not simple clear coat legacy shading model).
+			CurrentBSDF.SubstrateBakeHazinessToSingleRoughness();
+
+			// Bake the F90 into F0 of BSDFs to blend in order to retain some of the original look when using parameter blending or fully simplified materials.
+			CurrentBSDF.SubstrateBakeF90ToReflectivity(NoV);
+			BSDF_SETHASF90(CurrentBSDF, 0);
 			
 			// Bake the Specular Profiles into F0/F90 of BSDFs to blend in order to retain some of the original look when using parameter blending or fully simplified materials.
 		#if SUBSTRATE_SPECPROFILE_ENABLED && MATERIAL_USES_SPECULAR_PROFILE
-			const float NoV = saturate(dot(SurfaceWorldNormal, V));
 			CurrentBSDF.SubstrateBakeSpecularProfileToReflectivity(NoV);
 			BSDF_SETHASSPECPROFILE(CurrentBSDF, 0);
 		#endif
@@ -1055,7 +1121,7 @@ FExportResult SubstrateMaterialExportOut(
 			Out.WorldNormal				= N;
 			Out.EmissiveLuminance		= BSDF_GETEMISSIVE(CurrentBSDF)				* CurrentBSDF.LuminanceWeightV;
 			Out.Specular				= SubstrateGetBSDFSpecular(CurrentBSDF);
-			Out.Roughness				= SubstrateGetBSDFRoughness(CurrentBSDF);
+			Out.Roughness				= SubstrateGetBSDFRoughness(CurrentBSDF);	// When using the adaptive GBuffer, this exported roughness can be roughness modified by the dual specular from a SubsurfaceProfile shading model.
 			Out.Anisotropy				= SubstrateGetBSDFAnisotropy(CurrentBSDF);
 			Out.Metallic				= SubstrateGetBSDFMetallic(CurrentBSDF);
 			Out.Opacity 				= SubstrateGetBSDFOpacity(CurrentBSDF);
@@ -1063,7 +1129,10 @@ FExportResult SubstrateMaterialExportOut(
 			Out.SubsurfaceProfileIDFloat= ConvertSubsurfaceProfileToFloat(SubstrateGetBSDFSubSurfaceProfileID(CurrentBSDF));
 			Out.WorldTangent			= T;
 			Out.ShadingModelID			= SubstrateGetLegacyShadingModels(CurrentBSDF);
-
+			
+		#if USE_DEVELOPMENT_SHADERS
+			Out.UnlitViewBaseColor		= CurrentBSDF.TopLayerDataWeight * SubstrateGetBSDFBaseColor(CurrentBSDF);
+		#endif
 
 #if MATERIAL_SHADINGMODEL_HAIR || !MATERIAL_IS_SUBSTRATEHIDDENCONVERSION // Hair shading model or if not a hidden conversion, then we cannot fully trust the shading model from simplified substrate nodes.
 			if (BSDFType == SUBSTRATE_BSDF_TYPE_HAIR)
@@ -1143,10 +1212,6 @@ FExportResult SubstrateMaterialExportOut(
 #if MATERIAL_SHADINGMODEL_SUBSURFACE_PROFILE || !MATERIAL_IS_SUBSTRATEHIDDENCONVERSION
 				if (SSSType == SSS_TYPE_DIFFUSION_PROFILE)  // Thin and not thin, Subsurface and TwoSided Foliage
 			{
-				// Roughness has been modify when calling GetSubstrateSlabBSDF(), but expending SSS Profile roughness
-				// Revert roughness to its original average value to get correct result
-				Out.Roughness = GetSubsurfaceProfileOriginalRoughness(SLAB_SSSPROFILEID(CurrentBSDF), Out.Roughness, SLAB_SSSPROFILERADIUSSCALE(CurrentBSDF));
-
 				Out.SubsurfaceProfileRadiusScale = SLAB_SSSPROFILERADIUSSCALE(CurrentBSDF);
 				Out.CustomData.rgb = EncodeSubsurfaceProfile(Out.SubsurfaceProfileIDFloat);
 				Out.CustomData.a   = Out.SubsurfaceProfileRadiusScale;
@@ -1212,11 +1277,35 @@ FExportResult SubstrateMaterialExportOut(
 				#endif
 				}
 			}
+			else
+#endif
+#if MATERIAL_SHADINGMODEL_TOON || !MATERIAL_IS_SUBSTRATEHIDDENCONVERSION
+				if (BSDFType == SUBSTRATE_BSDF_TYPE_TOON)
+			{
+				Out.ShadingModelID = SHADINGMODELID_SUBSTRATE_TOON;
+
+				// Data stored using common Getxxx functions above:
+				//	- BaseColor
+				//	- Roughness
+				//	- Metallic
+				//	- Specular
+				//  - Anisotropy is stored in the anisotropy buffer
+
+				uint PackedToonCustomData = PackToonCustomData(TOON_PATTERNUVS(CurrentBSDF), TOON_PROFILEID(CurrentBSDF), Dither);
+				Out.CustomData = UnpackRGBA8(PackedToonCustomData);
+			}
+			else
 #endif
 			// In case of an else, we need to provide a code block.
 			{}
 		}
 		#undef CurrentBSDF
+	}
+
+	if (!LegacyShadingModelSupportsAnisotropy(Out.ShadingModelID))
+	{
+		// Legacy Subsurface profile did not support anisotropy so enforcing that to 0 here for backward compatibility.
+		Out.Anisotropy = 0;
 	}
 
 	return Out;

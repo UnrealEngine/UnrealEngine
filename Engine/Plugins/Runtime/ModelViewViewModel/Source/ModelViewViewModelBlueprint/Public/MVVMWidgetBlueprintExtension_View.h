@@ -99,6 +99,7 @@ public:
 
 #if WITH_EDITOR
 	UE_API virtual void FindDiffs(const UWidgetBlueprint* OwningBlueprint, const UWidgetBlueprint* OtherBlueprint, FDiffResults& Results) const override;
+	UE_API virtual void GatherWidgetMemberReferences(FName WidgetVariableName, const UClass* WidgetClass, TSet<FName>& OutReferencedProperties, TSet<FName>& OutReferencedFunctions) const override;
 #endif //WITH_EDITOR
 	//~ End UWidgetBlueprintExtension interface
 

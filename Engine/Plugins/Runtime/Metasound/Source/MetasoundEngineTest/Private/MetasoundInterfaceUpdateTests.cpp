@@ -3,6 +3,7 @@
 #include "IAudioParameterInterfaceRegistry.h"
 #include "Interfaces/MetasoundTestInterfaces.h"
 #include "MetasoundBuilderSubsystem.h"
+#include "../../MetasoundFrontend/Public/MetasoundFrontendDocumentVersioning.h"
 #include "MetasoundSource.h"
 #include "MetasoundStandardNodesNames.h"
 #include "Misc/AutomationTest.h"
@@ -48,7 +49,11 @@ namespace Metasound::Test::InterfaceUpdate
 		FMetasoundInterfaceMinorUpdateTest,
 		"Audio.Metasound.Interface.MinorVersionUpdate",
 		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-		bool FMetasoundInterfaceMinorUpdateTest::RunTest(const FString&)
+	REGISTER_SIMPLE_AUTOMATION_TEST_TAGS(
+		FMetasoundInterfaceMinorUpdateTest,
+		"Audio.Metasound.Interface.MinorVersionUpdate",
+		"[MustPass]")
+	bool FMetasoundInterfaceMinorUpdateTest::RunTest(const FString&)
 	{
 		using namespace Audio;
 		using namespace Metasound::Frontend;
@@ -163,7 +168,7 @@ namespace Metasound::Test::InterfaceUpdate
 		}
 
 		// This will internally throw an error if there are problems when versioning the asset
-		MetasoundSource->VersionAsset(MetasoundFrontendBuilder);
+		FVersioningManager::Get().VersionInterfaces(MetasoundFrontendBuilder);
 
 		return true;
 	}

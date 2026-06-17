@@ -6,6 +6,17 @@
 #include "NiagaraSystemInstance.h"
 #include "NiagaraSystem.h"
 
+namespace NiagaraLoggingCVars
+{
+	static bool bEmitGPUTickGenErrors = true;
+	static FAutoConsoleVariableRef CVarEmitGPUTickGenErrors(
+		TEXT("fx.Niagara.Logging.EmitGPUGenTickErrors"),
+		bEmitGPUTickGenErrors,
+		TEXT("If true, we will emit errors to the log when Niagara GPU Ticks have critical errors."),
+		ECVF_Default
+	);
+}
+
 #if NIAGARA_VALIDATE_NDIPROXY_REFS
 FNiagaraComputeDataInterfaceInstanceData::~FNiagaraComputeDataInterfaceInstanceData()
 {
@@ -24,6 +35,8 @@ void FNiagaraGPUSystemTick::Init(FNiagaraSystemInstance* InSystemInstance)
 	SystemInstanceID = InSystemInstance->GetId();
 	SystemGpuComputeProxy = InSystemInstance->GetSystemGpuComputeProxy();
  
+	bHasErrors = false;
+
 	uint32 DataSizeForGPU = InSystemInstance->GPUDataInterfaceInstanceDataSize;
 
 	if (DataSizeForGPU > 0)
@@ -87,8 +100,8 @@ void FNiagaraGPUSystemTick::Init(FNiagaraSystemInstance* InSystemInstance)
 
 	// we want to include interpolation parameters (current and previous frame) if any of the emitters in the system
 	// require it
-	const bool IncludeInterpolationParameters = InSystemInstance->GPUParamIncludeInterpolation;
-	const int32 InterpFactor = IncludeInterpolationParameters ? 2 : 1;
+	const bool bIncludeInterpolationParameters = InSystemInstance->GPUParamIncludeInterpolation;
+	const int32 InterpFactor = bIncludeInterpolationParameters ? 2 : 1;
 
 	GlobalParamData = ParamDataBufferPtr;
 	SystemParamData = GlobalParamData + InterpFactor * sizeof(FNiagaraGlobalParameters);
@@ -99,7 +112,7 @@ void FNiagaraGPUSystemTick::Init(FNiagaraSystemInstance* InSystemInstance)
 	FMemory::Memcpy(SystemParamData, &InSystemInstance->GetSystemParameters(), sizeof(FNiagaraSystemParameters));
 	FMemory::Memcpy(OwnerParamData, &InSystemInstance->GetOwnerParameters(), sizeof(FNiagaraOwnerParameters));
 
-	if (IncludeInterpolationParameters)
+	if (bIncludeInterpolationParameters)
 	{
 		FMemory::Memcpy(GlobalParamData + sizeof(FNiagaraGlobalParameters), &InSystemInstance->GetGlobalParameters(true), sizeof(FNiagaraGlobalParameters));
 		FMemory::Memcpy(SystemParamData + sizeof(FNiagaraSystemParameters), &InSystemInstance->GetSystemParameters(true), sizeof(FNiagaraSystemParameters));
@@ -156,8 +169,11 @@ void FNiagaraGPUSystemTick::Init(FNiagaraSystemInstance* InSystemInstance)
 			InstanceData->Context = GPUContext;
 			check(GPUContext->MainDataSet);
 
-			// Validate that we generated interpolation parameters
-			ensureMsgf(GPUContext->HasInterpolationParameters ? IncludeInterpolationParameters : true, TEXT("Mismatch between required interpolation parameters and calculated."));
+			// Validate that we generated interpolation parameters if we need them for the context
+			if (GPUContext->HasInterpolationParameters && !bIncludeInterpolationParameters)
+			{
+				UE_LOGF(LogNiagara, Warning, "Mismatch between required interpolation parameters in GPUContext(%d) vs calculated(%d) Sim(%ls)", GPUContext->HasInterpolationParameters, bIncludeInterpolationParameters, GPUContext->GetDebugSimName());
+			}
 
 			InstanceData->SpawnInfo = GPUContext->GpuSpawnInfo_GT;
 
@@ -167,16 +183,16 @@ void FNiagaraGPUSystemTick::Init(FNiagaraSystemInstance* InSystemInstance)
 				InstanceData->bResetData = GPUContext->bResetPending_GT;
 				GPUContext->bResetPending_GT = false;
 
-				++GPUContext->ParticleCountReadFence;
+				GPUContext->ParticleCountReadFence.fetch_add(1, std::memory_order_relaxed);
 			}
-			InstanceData->ParticleCountFence = GPUContext->ParticleCountReadFence;
+			InstanceData->ParticleCountFence = GPUContext->ParticleCountReadFence.load(std::memory_order_relaxed);
 
 			InstanceData->EmitterParamData = ParamDataBufferPtr;
 			ParamDataBufferPtr += InterpFactor * sizeof(FNiagaraEmitterParameters);
 
 			// actually copy all of the data over
 			FMemory::Memcpy(InstanceData->EmitterParamData, &InSystemInstance->GetEmitterParameters(EmitterIdx), sizeof(FNiagaraEmitterParameters));
-			if (IncludeInterpolationParameters)
+			if (bIncludeInterpolationParameters)
 			{
 				FMemory::Memcpy(InstanceData->EmitterParamData + sizeof(FNiagaraEmitterParameters), &InSystemInstance->GetEmitterParameters(EmitterIdx, true), sizeof(FNiagaraEmitterParameters));
 			}
@@ -199,12 +215,24 @@ void FNiagaraGPUSystemTick::Init(FNiagaraSystemInstance* InSystemInstance)
 			for (UNiagaraDataInterface* DI : DataInterfaces)
 			{
 				FNiagaraDataInterfaceProxy* DIProxy = DI->GetProxy();
-				check(DIProxy);
-				InstanceData->DataInterfaceProxies.Add(DIProxy);
 
-				if ( FNiagaraDataInterfaceProxyRW* RWProxy = DIProxy->AsIterationProxy() )
+				if(DIProxy)
 				{
-					InstanceData->IterationDataInterfaceProxies.Add(RWProxy);
+					InstanceData->DataInterfaceProxies.Add(DIProxy);
+
+					if ( FNiagaraDataInterfaceProxyRW* RWProxy = DIProxy->AsIterationProxy() )
+					{
+						InstanceData->IterationDataInterfaceProxies.Add(RWProxy);
+					}
+				}	
+				else
+				{
+					bHasErrors = true;
+
+					if(NiagaraLoggingCVars::bEmitGPUTickGenErrors)
+					{
+						UE_LOGF(LogNiagara, Error, "Error Generating GPU Tick. Null DI Proxy!\nUse cmd \"fx.Niagara.Logging.EmitGPUGenTickErrors false\" to suppress these errors.\nNiagara System: %ls\nData Interface:%ls", *InSystemInstance->GetSystem()->GetPathName(), DI ? *DI->GetPathName() : TEXT("null DI!"));
+					}
 				}
 			}
 
@@ -307,7 +335,7 @@ void FNiagaraGPUSystemTick::Destroy()
 {
 	for ( FNiagaraComputeInstanceData& Instance : GetInstances() )
 	{
-		Instance.Context->ParticleCountWriteFence = Instance.ParticleCountFence;
+		Instance.Context->ParticleCountWriteFence.store(Instance.ParticleCountFence, std::memory_order_relaxed);
 		Instance.~FNiagaraComputeInstanceData();
 	}
 

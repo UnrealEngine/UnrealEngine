@@ -22,9 +22,7 @@ public:
 	{
 	}
 
-	virtual ~FActorBrowsingModeCommands()
-	{
-	}
+	virtual ~FActorBrowsingModeCommands() = default;
 
 public:
 

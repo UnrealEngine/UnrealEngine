@@ -46,7 +46,7 @@ namespace EpicGames.Horde.Storage.Git
 		public static async Task WriteHeaderAsync(Stream stream, Utf8String type, long size, CancellationToken cancellationToken = default)
 		{
 			byte[] header = new byte[32];
-			int length = GitObject.WriteHeader(type, size, header).Length;
+			int length = WriteHeader(type, size, header).Length;
 			await stream.WriteAsync(header.AsMemory(0, length), cancellationToken);
 		}
 

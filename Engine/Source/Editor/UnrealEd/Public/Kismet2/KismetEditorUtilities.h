@@ -452,13 +452,13 @@ public:
 	static UNREALED_API void UpgradeCosmeticallyStaleBlueprint(UBlueprint* Blueprint);
 
 	/** Create a new event node in the level script blueprint, for the supplied Actor and event (multicast delegate property) name */
-	static UNREALED_API void CreateNewBoundEventForActor(AActor* Actor, FName EventName);
+	static UNREALED_API void CreateNewBoundEventForActor(AActor* Actor, FName EventName, bool bShouldJumpToNode = true);
 
 	/** Create a new event node in the  blueprint, for the supplied component, event name and blueprint */
-	static UNREALED_API void CreateNewBoundEventForComponent(UObject* Component, FName EventName, UBlueprint* Blueprint, FObjectProperty* ComponentProperty);
+	static UNREALED_API void CreateNewBoundEventForComponent(UObject* Component, FName EventName, UBlueprint* Blueprint, FObjectProperty* ComponentProperty, bool bShouldJumpToNode = true);
 
 	/** Create a new event node in the  blueprint, for the supplied class, event name and blueprint */
-	static UNREALED_API void CreateNewBoundEventForClass(UClass* Class, FName EventName, UBlueprint* Blueprint, FObjectProperty* ComponentProperty);
+	static UNREALED_API void CreateNewBoundEventForClass(UClass* Class, FName EventName, UBlueprint* Blueprint, FObjectProperty* ComponentProperty, bool bShouldJumpToNode = true);
 
 	/** Can we paste to this graph? */
 	static UNREALED_API bool CanPasteNodes(const class UEdGraph* Graph);

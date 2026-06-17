@@ -52,6 +52,8 @@ namespace Chaos
 	{
 		if (AnimationPositions.Num() == NumParticles)
 		{
+			Swap(OldAnimationPositions, AnimationPositions);
+			Swap(OldAnimationNormals, AnimationNormals);
 			AccessoryMesh.Update(Solver, TArrayView<Softs::FSolverVec3>(AnimationPositions), TArrayView<Softs::FSolverVec3>(AnimationNormals));
 		}
 	}

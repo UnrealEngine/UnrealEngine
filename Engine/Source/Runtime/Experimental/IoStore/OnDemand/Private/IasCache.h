@@ -25,8 +25,7 @@ public:
 
 	/** Deletes the IAS object, dropping all data persisted to disk and releasing
 	OS resources. As this also deletes the object thus any unique pointers should
-	be released prior to abandonment; TUniquePtr->Release()->Abandon(). Be sure
-	to cancel and collect any Get() tasks beforehand. */
+	be released prior to abandonment; TUniquePtr->Release()->Abandon().*/
 	virtual void Abandon() = 0;
 
 	/** Clears out the cache and resets it back to the default state. */
@@ -56,6 +55,9 @@ public:
 
 	/** Evict an item from the cache. For example it might be corrupt */
 	virtual FIoStatus Evict(const FIoHash& Key) = 0;
+
+	/** Update the value initially provided by FIasCacheConfig::JournalMagic */
+	virtual void UpdateMagicValue(uint32 MagicValue) = 0;
 };
 
 struct FIasCacheConfig

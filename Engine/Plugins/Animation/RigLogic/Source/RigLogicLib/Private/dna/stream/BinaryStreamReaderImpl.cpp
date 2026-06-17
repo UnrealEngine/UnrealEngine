@@ -1,11 +1,17 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#ifdef _MSC_VER
+    #pragma warning(disable : 4503)
+#endif
+
 #include "dna/stream/BinaryStreamReaderImpl.h"
 
 #include "dna/TypeDefs.h"
+#include "dna/types/CoordinateSystemConverter.h"
 #include "dna/types/Limits.h"
 
 #include <status/Provider.h>
+#include <tdm/TDM.h>
 #include <trio/utils/StreamScope.h>
 
 #ifdef _MSC_VER
@@ -21,6 +27,10 @@
 
 namespace dna {
 
+static LODConstraint createLODConstraintFromConfig(const Configuration& config, MemoryResource* memRes) {
+    return (config.lods.size() != 0ul) ? LODConstraint(config.lods, memRes) : LODConstraint(config.maxLOD, config.minLOD, memRes);
+}
+
 BinaryStreamReader::~BinaryStreamReader() = default;
 
 BinaryStreamReader* BinaryStreamReader::create(BoundedIOStream* stream,
@@ -28,8 +38,11 @@ BinaryStreamReader* BinaryStreamReader::create(BoundedIOStream* stream,
                                                UnknownLayerPolicy policy,
                                                std::uint16_t maxLOD,
                                                MemoryResource* memRes) {
-    PolyAllocator<BinaryStreamReaderImpl> alloc{memRes};
-    return alloc.newObject(stream, layer, policy, maxLOD, LODLimits::min(), memRes);
+    Configuration config = {};
+    config.layer = layer;
+    config.unknownLayerPolicy = policy;
+    config.maxLOD = maxLOD;
+    return create(stream, config, memRes);
 }
 
 BinaryStreamReader* BinaryStreamReader::create(BoundedIOStream* stream,
@@ -38,8 +51,12 @@ BinaryStreamReader* BinaryStreamReader::create(BoundedIOStream* stream,
                                                std::uint16_t maxLOD,
                                                std::uint16_t minLOD,
                                                MemoryResource* memRes) {
-    PolyAllocator<BinaryStreamReaderImpl> alloc{memRes};
-    return alloc.newObject(stream, layer, policy, maxLOD, minLOD, memRes);
+    Configuration config = {};
+    config.layer = layer;
+    config.unknownLayerPolicy = policy;
+    config.maxLOD = maxLOD;
+    config.minLOD = minLOD;
+    return create(stream, config, memRes);
 }
 
 BinaryStreamReader* BinaryStreamReader::create(BoundedIOStream* stream,
@@ -48,8 +65,16 @@ BinaryStreamReader* BinaryStreamReader::create(BoundedIOStream* stream,
                                                std::uint16_t* lods,
                                                std::uint16_t lodCount,
                                                MemoryResource* memRes) {
+    Configuration config = {};
+    config.layer = layer;
+    config.unknownLayerPolicy = policy;
+    config.lods = {lods, lodCount};
+    return create(stream, config, memRes);
+}
+
+BinaryStreamReader* BinaryStreamReader::create(BoundedIOStream* stream, const Configuration& config, MemoryResource* memRes) {
     PolyAllocator<BinaryStreamReaderImpl> alloc{memRes};
-    return alloc.newObject(stream, layer, policy, ConstArrayView<std::uint16_t>{lods, lodCount}, memRes);
+    return alloc.newObject(stream, config, memRes);
 }
 
 void BinaryStreamReader::destroy(BinaryStreamReader* instance) {
@@ -59,29 +84,13 @@ void BinaryStreamReader::destroy(BinaryStreamReader* instance) {
     alloc.deleteObject(reader);
 }
 
-BinaryStreamReaderImpl::BinaryStreamReaderImpl(BoundedIOStream* stream_,
-                                               DataLayer layer_,
-                                               UnknownLayerPolicy policy_,
-                                               std::uint16_t maxLOD_,
-                                               std::uint16_t minLOD_,
-                                               MemoryResource* memRes_) :
-    BaseImpl{policy_, UpgradeFormatPolicy::Disallowed, memRes_},
+BinaryStreamReaderImpl::BinaryStreamReaderImpl(BoundedIOStream* stream_, const Configuration& config_, MemoryResource* memRes_) :
+    BaseImpl{config_.unknownLayerPolicy, UpgradeFormatPolicy::Disallowed, memRes_},
     ReaderImpl{memRes_},
     stream{stream_},
-    archive{stream_, layer_, maxLOD_, minLOD_, memRes_},
-    lodConstrained{(maxLOD_ != LODLimits::max()) || (minLOD_ != LODLimits::min())} {
-}
-
-BinaryStreamReaderImpl::BinaryStreamReaderImpl(BoundedIOStream* stream_,
-                                               DataLayer layer_,
-                                               UnknownLayerPolicy policy_,
-                                               ConstArrayView<std::uint16_t> lods_,
-                                               MemoryResource* memRes_) :
-    BaseImpl{policy_, UpgradeFormatPolicy::Disallowed, memRes_},
-    ReaderImpl{memRes_},
-    stream{stream_},
-    archive{stream_, layer_, lods_, memRes_},
-    lodConstrained{true} {
+    archive{stream_, config_.layer, createLODConstraintFromConfig(config_, memRes), memRes_},
+    config{config_},
+    lodConstrained{(config.maxLOD != LODLimits::max()) || (config.minLOD != LODLimits::min()) || (config.lods.size() != 0ul)} {
 }
 
 bool BinaryStreamReaderImpl::isLODConstrained() const {
@@ -89,8 +98,7 @@ bool BinaryStreamReaderImpl::isLODConstrained() const {
 }
 
 void BinaryStreamReaderImpl::unload(DataLayer layer) {
-    if ((layer == DataLayer::All) ||
-        (layer == DataLayer::Descriptor)) {
+    if ((layer == DataLayer::All) || (layer == DataLayer::Descriptor)) {
         dna = DNA{dna.layers.unknownPolicy, dna.layers.upgradePolicy, memRes};
     } else if (layer == DataLayer::TwistSwingBehavior) {
         dna.unloadTwistSwingBehavior();
@@ -127,10 +135,6 @@ void BinaryStreamReaderImpl::read() {
     }
 
     archive >> dna;
-    if (!sc::Status::isOk()) {
-        return;
-    }
-
     if (!archive.isOk()) {
         status.set(InvalidDataError);
         return;
@@ -145,6 +149,20 @@ void BinaryStreamReaderImpl::read() {
         return;
     }
 
+    const bool isSameCoordSys = (dna.descriptor.coordinateSystem == config.coordinateSystem) &&
+                                (dna.descriptorExt.rotationSequence == config.rotationSequence) &&
+                                (dna.descriptorExt.rotationSign == config.rotationSign) &&
+                                (dna.descriptorExt.faceWindingOrder == config.faceWindingOrder);
+    if ((config.coordinateSystemTransformPolicy == CoordinateSystemTransformPolicy::Transform) && !isSameCoordSys) {
+        CoordinateSystemConverter csc{config.coordinateSystem,
+                                      config.rotationSequence,
+                                      config.rotationSign,
+                                      config.faceWindingOrder,
+                                      memRes};
+        csc.convert(dna);
+    }
+
+    // Cache must be populated after coordinate system conversion since some data that is about to be cached needs conversion
     cache.populate(this);
 }
 

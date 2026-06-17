@@ -34,7 +34,7 @@ public:
 		, Type(InType)
 	{}
 
-	virtual ~FTimingEvent() {}
+	virtual ~FTimingEvent() = default;
 
 	FTimingEvent(const FTimingEvent&) = default;
 	FTimingEvent& operator=(const FTimingEvent&) = default;
@@ -80,6 +80,7 @@ public:
 
 	static UE_API uint32 ComputeEventColor(uint32 Id);
 	static UE_API uint32 ComputeEventColor(const TCHAR* Str);
+	static UE_API uint32 ComputeEventColor(const TCHAR* Str, TConstArrayView<uint8> Metadata);
 
 protected:
 	void SetType(uint64 InType) { Type = InType; }
@@ -118,7 +119,7 @@ class FAcceptNoneTimingEventFilter : public ITimingEventFilter
 
 public:
 	FAcceptNoneTimingEventFilter() {}
-	virtual ~FAcceptNoneTimingEventFilter() {}
+	virtual ~FAcceptNoneTimingEventFilter() = default;
 
 	virtual bool FilterTrack(const FBaseTimingTrack& InTrack) const override { return false; }
 	virtual bool FilterEvent(const ITimingEvent& InEvent) const override { return false; }
@@ -134,7 +135,7 @@ class FAcceptAllTimingEventFilter : public ITimingEventFilter
 
 public:
 	FAcceptAllTimingEventFilter() {}
-	virtual ~FAcceptAllTimingEventFilter() {}
+	virtual ~FAcceptAllTimingEventFilter() = default;
 
 	virtual bool FilterTrack(const FBaseTimingTrack& InTrack) const override { return true; }
 	virtual bool FilterEvent(const ITimingEvent& InEvent) const override { return true; }
@@ -150,7 +151,7 @@ class FAggregatedTimingEventFilter : public ITimingEventFilter
 
 public:
 	FAggregatedTimingEventFilter() : ChangeNumber(0) {}
-	virtual ~FAggregatedTimingEventFilter() {}
+	virtual ~FAggregatedTimingEventFilter() = default;
 
 	//////////////////////////////////////////////////
 	// ITimingEventFilter interface
@@ -178,7 +179,7 @@ class FAllAggregatedTimingEventFilter : public FAggregatedTimingEventFilter
 
 public:
 	FAllAggregatedTimingEventFilter() {}
-	virtual ~FAllAggregatedTimingEventFilter() {}
+	virtual ~FAllAggregatedTimingEventFilter() = default;
 
 	//////////////////////////////////////////////////
 	// ITimingEventFilter interface
@@ -230,7 +231,7 @@ class FAnyAggregatedTimingEventFilter : public FAggregatedTimingEventFilter
 
 public:
 	FAnyAggregatedTimingEventFilter() {}
-	virtual ~FAnyAggregatedTimingEventFilter() {}
+	virtual ~FAnyAggregatedTimingEventFilter() = default;
 
 	//////////////////////////////////////////////////
 	// ITimingEventFilter interface
@@ -289,7 +290,7 @@ public:
 		, ChangeNumber(0)
 	{}
 
-	virtual ~FTimingEventFilter() {}
+	virtual ~FTimingEventFilter() = default;
 
 	FTimingEventFilter(const FTimingEventFilter&) = default;
 	FTimingEventFilter& operator=(const FTimingEventFilter&) = default;
@@ -337,7 +338,7 @@ class FTimingEventFilterByMinDuration : public FTimingEventFilter
 
 public:
 	FTimingEventFilterByMinDuration(double InMinDuration) : MinDuration(InMinDuration) {}
-	virtual ~FTimingEventFilterByMinDuration() {}
+	virtual ~FTimingEventFilterByMinDuration() = default;
 
 	//////////////////////////////////////////////////
 	// ITimingEventFilter interface
@@ -369,7 +370,7 @@ class FTimingEventFilterByMaxDuration : public FTimingEventFilter
 
 public:
 	FTimingEventFilterByMaxDuration(double InMaxDuration) : MaxDuration(InMaxDuration) {}
-	virtual ~FTimingEventFilterByMaxDuration() {}
+	virtual ~FTimingEventFilterByMaxDuration() = default;
 
 	//////////////////////////////////////////////////
 	// ITimingEventFilter interface
@@ -401,7 +402,7 @@ class FTimingEventFilterByEventType : public FTimingEventFilter
 
 public:
 	FTimingEventFilterByEventType(uint64 InEventType) : EventType(InEventType) {}
-	virtual ~FTimingEventFilterByEventType() {}
+	virtual ~FTimingEventFilterByEventType() = default;
 
 	//////////////////////////////////////////////////
 	// ITimingEventFilter interface
@@ -438,7 +439,7 @@ class FTimingEventFilterByFrameIndex : public FTimingEventFilter
 
 public:
 	FTimingEventFilterByFrameIndex(uint64 InFrameIndex) : FrameIndex(InFrameIndex) {}
-	virtual ~FTimingEventFilterByFrameIndex() {}
+	virtual ~FTimingEventFilterByFrameIndex() = default;
 
 	//////////////////////////////////////////////////
 	// ITimingEventFilter interface

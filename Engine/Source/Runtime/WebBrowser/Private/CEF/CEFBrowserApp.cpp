@@ -31,23 +31,26 @@ void FCEFBrowserApp::OnBeforeCommandLineProcessing(const CefString& ProcessType,
 {
 	if (bCEFGPUAcceleration)
 	{
-		UE_LOG(LogCEFBrowser, Log, TEXT("CEF GPU acceleration enabled"));
+		UE_LOGF(LogCEFBrowser, Log, "CEF GPU acceleration enabled");
 		CommandLine->AppendSwitch("enable-gpu");
 		CommandLine->AppendSwitch("enable-gpu-compositing");
 
 #if PLATFORM_WINDOWS
 		// Make sure CEF uses the same adapter as UE for shared textures to work,
-		// which requires using ANGLE's D3D11 backend
-		CommandLine->AppendSwitchWithValue("use-angle", "d3d11");
+		// which requires using ANGLE's D3D11 backend and having a valid (non-zero) LUID
 		const uint64_t AdapterLuid = FCEFWebBrowserWindowRHIHelper::GetRHIAdapterLuid();
-		CommandLine->AppendSwitchWithValue("use-adapter-luid",
-			*FString::Printf(TEXT("%u,%u"), static_cast<uint32_t>(AdapterLuid >> 32), static_cast<uint32_t>(AdapterLuid & 0xFFFFFFFF)));
-#endif
+		if (AdapterLuid)
+		{
+			CommandLine->AppendSwitchWithValue("use-angle", "d3d11");
+			CommandLine->AppendSwitchWithValue("use-adapter-luid",
+				*FString::Printf(TEXT("%u,%u"), static_cast<uint32_t>(AdapterLuid >> 32), static_cast<uint32_t>(AdapterLuid & 0xFFFFFFFF)));
+		}
+#endif // PLATFORM_WINDOWS
 
 	}
 	else
 	{
-		UE_LOG(LogCEFBrowser, Log, TEXT("CEF GPU acceleration disabled"));
+		UE_LOGF(LogCEFBrowser, Log, "CEF GPU acceleration disabled");
 		CommandLine->AppendSwitch("disable-gpu");
 		CommandLine->AppendSwitch("disable-gpu-compositing");
 	}
@@ -82,7 +85,7 @@ void FCEFBrowserApp::OnBeforeCommandLineProcessing(const CefString& ProcessType,
 	CommandLine->AppendSwitch("use-mock-keychain"); // Disable the toolchain prompt on macOS.
 #endif
 
-	CommandLine->AppendSwitchWithValue("ipc-connection-timeout", "60"); // Increase the timeout from default 15s to 60s as some plugins can delay things on startup
+	CommandLine->AppendSwitchWithValue("ipc-connection-timeout", "120"); // Increase the timeout from default 15s to 120s as some plugins can delay things on startup
 	CommandLine->AppendSwitchWithValue("test-memory-log-delay-in-minutes", "10000"); // Skip memory metrics reporting, it causes occasional crashes inside the memory-mapped allocator
 
 	// Uncomment these to lines to create a FULL network log from chrome, which can then be inspected using https://netlog-viewer.appspot.com/
@@ -90,17 +93,13 @@ void FCEFBrowserApp::OnBeforeCommandLineProcessing(const CefString& ProcessType,
 	//CommandLine->AppendSwitchWithValue("net-log-capture-mode", "IncludeCookiesAndCredentials");
 }
 
-#if CEF_VERSION_MAJOR < 128
-void FCEFBrowserApp::OnScheduleMessagePumpWork(int64 delay_ms)
-#else
 void FCEFBrowserApp::OnScheduleMessagePumpWork(int64_t delay_ms)
-#endif
 {
 	FScopeLock Lock(&MessagePumpCountdownCS);
 
 	// As per CEF documentation, if delay_ms is <= 0, then the call to CefDoMessageLoopWork should happen reasonably soon.  If delay_ms is > 0, then the call
 	//  to CefDoMessageLoopWork should be scheduled to happen after the specified delay and any currently pending scheduled call should be canceled.
-	if(delay_ms < 0)
+	if (delay_ms < 0)
 	{
 		delay_ms = 0;
 	}
@@ -141,24 +140,29 @@ bool FCEFBrowserApp::TickMessagePump(float DeltaTime, bool bForce)
 		++NumFrames;
 		if (NumFrames % 100 == 0 || SecondsFrameRate > 5.0f)
 		{
-			UE_LOG(LogWebBrowser, Error, TEXT("CefDoMessageLoopWork call Frame Rate %0.2f"), NumFrames / SecondsFrameRate);
+			UE_LOGF(LogCEFBrowser, Log, "CefDoMessageLoopWork call Frame Rate %0.2f", NumFrames / std::max(SecondsFrameRate, 0.01f));
 			SecondsFrameRate = 0;
 			NumFrames = 0;
 		}
-#endif
 
+		static double LastTickTime = FPlatformTime::Seconds();
+		double BeforeSec = FPlatformTime::Seconds();
+#endif
 		CefDoMessageLoopWork();
+#ifdef DEBUG_CEFMESSAGELOOP_FRAMERATE
+		double AfterSec = FPlatformTime::Seconds();
+		UE_LOGF(LogCEFBrowser, Verbose, "FCEFBrowserApp::TickMessagePump %u ms %u ms %ls", static_cast<uint32_t>((BeforeSec - LastTickTime) * 1000), static_cast<uint32_t>((AfterSec - BeforeSec) * 1000), bForce ? TEXT("FORCED") : TEXT(""));
+		LastTickTime = BeforeSec;
+#endif
 		return true;
 	}
 	return false;
 }
 
-#if CEF_VERSION_MAJOR >= 128
 bool FCEFBrowserApp::OnAlreadyRunningAppRelaunch(CefRefPtr<CefCommandLine> CommandLine, const CefString& CurrentDirectory)
 {
 	// nothing to do, except report the relaunch as handled to prevent the default handler from opening a new browser window
 	return true;
 }
-#endif
 
 #endif

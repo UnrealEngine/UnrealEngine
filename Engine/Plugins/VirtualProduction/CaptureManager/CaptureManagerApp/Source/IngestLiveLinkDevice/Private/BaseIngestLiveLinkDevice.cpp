@@ -5,20 +5,80 @@
 #include "HAL/FileManager.h"
 #include "CaptureManagerUnrealEndpointModule.h"
 #include "Settings/CaptureManagerSettings.h"
+#include "Settings/CaptureManagerTemplateTokens.h"
+#include "CaptureManagerEncoderNamingTokens.h"
 
 #include "Utils/IngestLiveLinkDeviceUtils.h"
 #include "Utils/IngestLiveLinkDeviceLog.h"
 
 #include "CaptureDataConverter.h"
+#include "Engine/Engine.h"
 
+#include "NamingTokensEngineSubsystem.h"
 #include "Async/TaskWaiter.h"
 
 DEFINE_LOG_CATEGORY(LogIngestLiveLinkDevice);
 
 namespace UE::CaptureManager::Private
 {
+
+static FString ResolveCommandArgs(const FStringView InDefaultArgs, const FString& InCustomArgs, const FString& InTokenNamespace)
+{
+	FString CommandArgs = InCustomArgs.IsEmpty() ? FString(InDefaultArgs) : InCustomArgs;
+
+	if (!GEngine)
+	{
+		UE_LOGF(LogIngestLiveLinkDevice, Warning, "Cannot resolve encoder command tokens: GEngine is unavailable");
+		return CommandArgs;
+	}
+
+	UNamingTokensEngineSubsystem* NamingTokensSubsystem = GEngine->GetEngineSubsystem<UNamingTokensEngineSubsystem>();
+
+	if (!NamingTokensSubsystem)
+	{
+		UE_LOGF(LogIngestLiveLinkDevice, Warning, "Cannot resolve encoder command tokens: NamingTokensSubsystem is unavailable");
+		return CommandArgs;
+	}
+
+	FNamingTokenFilterArgs FilterArgs;
+	FilterArgs.AdditionalNamespacesToInclude.Add(InTokenNamespace);
+	FilterArgs.bNativeOnly = true;
+
+	CommandArgs = NamingTokensSubsystem->EvaluateTokenString(CommandArgs, FilterArgs).EvaluatedText.ToString();
+
+	return CommandArgs;
+}
+
+static void ApplyThirdPartyEncoderSettings(const UCaptureManagerSettings* InSettings, FCaptureDataConverterParams& OutParams)
+{
+	if (!InSettings || !InSettings->bEnableThirdPartyEncoder || InSettings->ThirdPartyEncoder.FilePath.IsEmpty())
+	{
+		return;
+	}
+
+	const bool bThirdPartyEncoderIsAvailable = FPlatformProcess::ExecProcess(*InSettings->ThirdPartyEncoder.FilePath, TEXT("-version"), nullptr, nullptr, nullptr);
+
+	if (bThirdPartyEncoderIsAvailable)
+	{
+		// {input}, {output} and {params} tokens will remain and are resolved with an FString::Format in the encoder command's Execute() function
+		if (const UCaptureManagerAudioEncoderTokens* AudioTokens = InSettings->GetAudioEncoderNamingTokens())
+		{
+			const FString CommandArgs = ResolveCommandArgs(UE::CaptureManager::EncoderDefaults::AudioCommandArgs, InSettings->CustomAudioCommandArguments, AudioTokens->GetNamespace());
+			OutParams.AudioEncoderConfig = FCaptureManagerEncoderConfig{InSettings->ThirdPartyEncoder.FilePath, CommandArgs};
+		}
+
+		if (const UCaptureManagerVideoEncoderTokens* VideoTokens = InSettings->GetVideoEncoderNamingTokens())
+		{
+			const FString CommandArgs = ResolveCommandArgs(UE::CaptureManager::EncoderDefaults::VideoCommandArgs, InSettings->CustomVideoCommandArguments, VideoTokens->GetNamespace());
+			OutParams.VideoEncoderConfig = FCaptureManagerEncoderConfig{InSettings->ThirdPartyEncoder.FilePath, CommandArgs};
+		}
+	}
+}
+
 static void TryCleanUpWorkingDirectory(const FString& InWorkingDirectory)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FBaseIngestDevice_CleanUpWorkingDirectory);
+
 	FString NormalizedFullPath = FPaths::ConvertRelativePathToFull(InWorkingDirectory);
 	FPaths::NormalizeFilename(NormalizedFullPath);
 
@@ -27,13 +87,11 @@ static void TryCleanUpWorkingDirectory(const FString& InWorkingDirectory)
 
 	if (InWorkingDirectory.IsEmpty())
 	{
-		UE_LOG(
+		UE_LOGF(
 			LogIngestLiveLinkDevice,
 			Error,
-			TEXT(
-				"Refused to clean up the ingest working directory. The supplied path was an empty string, which could "
-				"have resulted in the unintended removal of the current working directory: %s"
-			),
+			"Refused to clean up the ingest working directory. The supplied path was an empty string, which could "
+				"have resulted in the unintended removal of the current working directory: %ls",
 			*NormalizedFullPath
 		);
 
@@ -45,7 +103,7 @@ static void TryCleanUpWorkingDirectory(const FString& InWorkingDirectory)
 
 	if (CaptureManagerSettings->bShouldCleanWorkingDirectory)
 	{
-		UE_LOG(LogIngestLiveLinkDevice, Display, TEXT("Deleting directory: %s"), *NormalizedFullPath);
+		UE_LOGF(LogIngestLiveLinkDevice, Display, "Deleting directory: %ls", *NormalizedFullPath);
 
 		constexpr bool bRequireExists = false;
 		constexpr bool bIsRecursive = true;
@@ -53,12 +111,12 @@ static void TryCleanUpWorkingDirectory(const FString& InWorkingDirectory)
 
 		if (bIsDeleted)
 		{
-			UE_LOG(LogIngestLiveLinkDevice, Display, TEXT("Directory deleted: %s"), *NormalizedFullPath);
+			UE_LOGF(LogIngestLiveLinkDevice, Display, "Directory deleted: %ls", *NormalizedFullPath);
 		}
 		else
 		{
 			const uint32 ErrorCode = FPlatformMisc::GetLastError();
-			UE_LOG(LogIngestLiveLinkDevice, Error, TEXT("Failed to delete directory (Error code: %u): %s"), ErrorCode, *NormalizedFullPath);
+			UE_LOGF(LogIngestLiveLinkDevice, Error, "Failed to delete directory (Error code: %u): %ls", ErrorCode, *NormalizedFullPath);
 		}
 	}
 }
@@ -185,7 +243,7 @@ void UBaseIngestLiveLinkDevice::FImpl::IngestTake(const UIngestCapability_Proces
 	if (!MaybeTakeMetadata.IsSet())
 	{
 		FString Message = FString::Printf(TEXT("Failed to lookup take metadata for take id %d (TakePath=%s)"), TakeId, *TakeFullPath);
-		UE_LOG(LogIngestLiveLinkDevice, Error, TEXT("%s"), *Message);
+		UE_LOGF(LogIngestLiveLinkDevice, Error, "%ls", *Message);
 		Owner->ExecuteProcessFinishedReporter(InProcessHandle, MakeError(FIngestCapability_Error::InvalidArgument, MoveTemp(Message)));
 		return;
 	}
@@ -385,8 +443,8 @@ FCaptureDataConverterResult<void> UBaseIngestLiveLinkDevice::FImpl::RunConversio
 	FCaptureConvertVideoOutputParams VideoParams;
 	VideoParams.Format = InIngestOptions->Video.Format;
 	VideoParams.ImageFileName = InIngestOptions->Video.FileNamePrefix;
-	VideoParams.OutputPixelFormat = Private::ConvertPixelFormat(InIngestOptions->Video.PixelFormat);
-	VideoParams.Rotation = Private::ConvertImageRotation(InIngestOptions->Video.Rotation);
+	VideoParams.OutputPixelFormat = ToMediaPixelFormat(InIngestOptions->Video.PixelFormat);
+	VideoParams.Rotation = ToMediaOrientation(InIngestOptions->Video.Rotation);
 
 	InParams.VideoOutputParams = MoveTemp(VideoParams);
 
@@ -398,7 +456,7 @@ FCaptureDataConverterResult<void> UBaseIngestLiveLinkDevice::FImpl::RunConversio
 
 	FCaptureConvertDepthOutputParams DepthParams;
 	DepthParams.ImageFileName = TEXT("depth");
-	DepthParams.Rotation = Private::ConvertImageRotation(InIngestOptions->Video.Rotation); // Apply the same rotation as video to depth stream
+	DepthParams.Rotation = ToMediaOrientation(InIngestOptions->Video.Rotation); // Apply the same rotation as video to depth stream
 
 	InParams.DepthOutputParams = MoveTemp(DepthParams);
 
@@ -406,6 +464,11 @@ FCaptureDataConverterResult<void> UBaseIngestLiveLinkDevice::FImpl::RunConversio
 	CalibrationParams.FileName = TEXT("calibration");
 
 	InParams.CalibrationOutputParams = MoveTemp(CalibrationParams);
+
+	if (const UCaptureManagerSettings* CaptureManagerSettings = GetDefault<UCaptureManagerSettings>())
+	{
+		Private::ApplyThirdPartyEncoderSettings(CaptureManagerSettings, InParams);
+	}
 
 	FCaptureDataConverter::FProgressReporter ProgressReporter =
 		FCaptureDataConverter::FProgressReporter::CreateLambda([ConvertTask](const double InProgress) mutable
@@ -428,6 +491,8 @@ void UBaseIngestLiveLinkDevice::OnDeviceAdded()
 
 void UBaseIngestLiveLinkDevice::OnDeviceRemoved()
 {
+	Execute_RequestAbortUpdateTakeList(this);
+
 	Impl->OnDeviceRemoved(Execute_GetTakeIdentifiers(this));
 
 	RemoveAllTakes();

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "HeaderViewFunctionListItem.h"
+#include "Kismet2/Kismet2NameValidators.h"
 #include "String/LineEndings.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "K2Node_FunctionEntry.h"
@@ -317,7 +318,7 @@ void FHeaderViewFunctionListItem::OnRenameFunctionTextCommitted(const FText& Com
 				}
 				else
 				{
-					UE_LOG(LogBlueprintHeaderView, Warning, TEXT("Could not find Function Graph named \"%s\" in Blueprint \"%s\""), *OldGraphName.ToString(), *Blueprint->GetName());
+					UE_LOGF(LogBlueprintHeaderView, Warning, "Could not find Function Graph named \"%ls\" in Blueprint \"%ls\"", *OldGraphName.ToString(), *Blueprint->GetName());
 				}
 			}
 		}
@@ -413,7 +414,7 @@ void FHeaderViewFunctionListItem::OnRenameParameterTextCommitted(const FText& Co
 				}
 				else
 				{
-					UE_LOG(LogBlueprintHeaderView, Warning, TEXT("Could not find Function Graph named \"%s\" in Blueprint \"%s\""), *OldGraphName.ToString(), *Blueprint->GetName());
+					UE_LOGF(LogBlueprintHeaderView, Warning, "Could not find Function Graph named \"%ls\" in Blueprint \"%ls\"", *OldGraphName.ToString(), *Blueprint->GetName());
 				}
 			}
 		}

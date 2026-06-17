@@ -16,7 +16,7 @@ namespace Spline
 {
 
 struct UE_EXPERIMENTAL(5.7, "New spline APIs are experimental.") FKnot;
-template <typename VALUETYPE, int32 DEGREE> class UE_EXPERIMENTAL(5.7, "New spline APIs are experimental.") TBSpline;
+template <typename ValueType, int32 Degree> class UE_EXPERIMENTAL(5.7, "New spline APIs are experimental.") TBSpline;
 	
 enum class UE_EXPERIMENTAL(5.7, "New spline APIs are experimental.") EParameterizationPolicy
 {
@@ -37,11 +37,11 @@ struct FKnot
 
 	FKnot()
 		: Value(0.0f)
-		, Multiplicity(1)
+		, Multiplicity(0)
 	{
 	}
 
-	FKnot(float InValue, uint32 InMultiplicity = 1)
+	explicit FKnot(float InValue, uint32 InMultiplicity)
 		: Value(InValue)
 		, Multiplicity(InMultiplicity)
 	{
@@ -119,21 +119,22 @@ struct BSplineNameSelector<3>
 	static constexpr const TCHAR* Name = TEXT("BSpline3");
 };
 
-template <typename VALUETYPE, int32 DEGREE>
+template <typename InValueType, int32 InDegree>
 class TBSpline
-	: public TSplineInterface<VALUETYPE>,
-	  private TSelfRegisteringSpline<TBSpline<VALUETYPE, DEGREE>, VALUETYPE>
+	: public TSplineInterface<InValueType>,
+	  private TSelfRegisteringSpline<TBSpline<InValueType, InDegree>, InValueType>
 {
 public:
-	static constexpr int32 Degree = DEGREE;
-	using ValueType = typename TSplineInterface<VALUETYPE>::ValueType;
+	using ValueType = InValueType;
 
+	static constexpr int32 Degree = InDegree;
 	static constexpr int32 WindowSize = Degree + 1;
 	using FWindow = TStaticArray<const ValueType*, WindowSize>;
-
+	using FWindowStore = TStaticArray<ValueType, WindowSize>;
+	
 	DECLARE_SPLINE_TYPE_ID(
-		BSplineNameSelector<DEGREE>::Name,
-		*TSplineValueTypeTraits<VALUETYPE>::Name
+		BSplineNameSelector<Degree>::Name,
+		*TSplineValueTypeTraits<ValueType>::Name
 	);
 
 	TBSpline() = default;
@@ -153,22 +154,22 @@ public:
 	{
 		if constexpr (std::is_floating_point_v<ValueType>)
 		{
-			UE_LOG(LogSpline, Verbose, TEXT("Values:"));
+			UE_LOGF(LogSpline, Verbose, "Values:");
 			for (int32 Index = 0; Index < Values.Num(); ++Index)
 			{
-				UE_LOG(LogSpline, Verbose, TEXT("  [%d] %f"), Index, Values[Index]);
+				UE_LOGF(LogSpline, Verbose, "  [%d] %f", Index, Values[Index]);
 			}
 		}
 		else if constexpr (THasToString<ValueType>::value)
 		{
-			UE_LOG(LogSpline, Verbose, TEXT("Values:"));
+			UE_LOGF(LogSpline, Verbose, "Values:");
 			for (int32 Index = 0; Index < Values.Num(); ++Index)
 			{
-				UE_LOG(LogSpline, Verbose, TEXT("  [%d] %s"), Index, *Values[Index].ToString());
+				UE_LOGF(LogSpline, Verbose, "  [%d] %ls", Index, *Values[Index].ToString());
 			}
 		}
 
-		UE_LOG(LogSpline, Verbose, TEXT("Knots:"));
+		UE_LOGF(LogSpline, Verbose, "Knots:");
 		PrintKnotVector();
 	}
 
@@ -237,7 +238,7 @@ public:
 
 	virtual TUniquePtr<ISplineInterface> Clone() const override
 	{
-		TUniquePtr<TBSpline<VALUETYPE, DEGREE>> Clone = MakeUnique<TBSpline<VALUETYPE, DEGREE>>();
+		TUniquePtr<TBSpline<ValueType, Degree>> Clone = MakeUnique<TBSpline<ValueType, Degree>>();
 
 		// Copy all member variables
 		Clone->Values = this->Values;
@@ -279,10 +280,16 @@ public:
 		if (NumValues == 0) return ValueType();
 		if (NumValues == 1) return GetValue(0);
 
-		FWindow Window = FindWindow(Parameter);
-
-		// If FindWindow fails, it will return an array of nullptr.
-		if (Window[0] == nullptr) return ValueType();
+		FWindow Window;
+		FWindowStore Scratch;
+		FindWindow(Parameter, Window, Scratch);
+		
+		// If FindWindow fails, it will return an array of nullptr. InterpolateWindow assumes validity of elements.
+		if (!Math::FSplineValidation::IsValidWindow<ValueType, WindowSize>(Window) ||
+				!Math::FSplineValidation::IsValidParameter(Parameter))
+		{
+			return Math::FSplineValidation::GetDefaultValue<ValueType>();
+		}
 
 		return InterpolateWindow(Window, Parameter);
 	}
@@ -339,7 +346,7 @@ public:
 	// Parameterization methods
 	virtual int32 SetParameter(int32 Index, float NewParameter)
 	{
-		UE_LOG(LogSpline, Warning, TEXT("SetParameter is disabled. Use Reparameterize() or a linear spline if you need manual control."));
+		UE_LOGF(LogSpline, Warning, "SetParameter is disabled. Use Reparameterize() or a linear spline if you need manual control.");
 		return INDEX_NONE;
 	}
 
@@ -418,18 +425,6 @@ public:
 		return Index;
 	}
 
-	// Knot vector management
-	const TArray<FKnot>& GetKnotVector() const
-	{
-		return PairKnots;
-	}
-
-	// Get the pair-based knot vector
-	const TArray<FKnot>& GetPairKnots() const
-	{
-		return PairKnots;
-	}
-
 	void ResetKnotVector()
 	{
 		PairKnots.Reset();
@@ -451,42 +446,60 @@ public:
 		return 0;
 	}
 
+	// Knot vector management
+	virtual TArray<FKnot> GetKnotVector() const
+	{
+		return PairKnots;
+	}
+
+	bool ValidateKnotVector(const TArray<FKnot>& InKnots) const
+	{
+		const int32 RequiredKnots = GetExpectedNumKnots();
+		int32 TotalExpandedKnots = 0;
+
+		// Validate knot multiplicities and calculate total expanded knots  
+		for (const FKnot& Knot : InKnots)
+		{
+			if (!ensureAlwaysMsgf(Knot.Multiplicity > 0,
+								  TEXT("Invalid knot with zero multiplicity.")))
+			{
+				return false;
+			}
+
+			TotalExpandedKnots += Knot.Multiplicity;
+		}
+
+		if (!ensureAlwaysMsgf(TotalExpandedKnots >= RequiredKnots,
+							  TEXT("Invalid knot vector size. Need %d knots, got %d."),
+							  RequiredKnots,
+							  TotalExpandedKnots))
+		{
+			return false;
+		}
+
+		// Verify knot values are non-decreasing (strict comparison, no epsilon)
+		for (int32 i = 1; i < InKnots.Num(); ++i)
+		{
+			if (!ensureAlwaysMsgf(InKnots[i].Value >= InKnots[i - 1].Value,
+								  TEXT("Invalid knot vector: knot values must be non-decreasing.")))
+			{
+				return false;
+			}
+		}
+
+		return true;
+	}
+
 	/**
 	 * Sets a custom knot vector using explicit knot/multiplicity pairs
 	 * @param NewKnots - Array of knot values. Must be non-decreasing and have correct length (see GetExpectedNumKnots)
 	 * @return True if the knot vector was valid and set successfully
 	 */
-	bool SetCustomKnots(const TArray<FKnot>& NewKnots)
+	virtual bool SetKnotVector(const TArray<FKnot>& NewKnots)
 	{
-		const int32 RequiredKnots = GetExpectedNumKnots();
-
-		// Validate knot multiplicities and calculate total expanded knots  
-		int32 TotalExpandedKnots = 0;
-		for (const FKnot& Knot : NewKnots)
+		if (!ValidateKnotVector(NewKnots))
 		{
-			if (Knot.Multiplicity == 0)
-			{
-				UE_LOG(LogSpline, Warning, TEXT("Invalid knot with zero multiplicity."));
-				return false;
-			}
-			TotalExpandedKnots += Knot.Multiplicity;
-		}
-
-		if (TotalExpandedKnots < RequiredKnots)
-		{
-			UE_LOG(LogSpline, Warning, TEXT("Invalid knot vector size. Need %d knots, got %d."),
-				RequiredKnots, TotalExpandedKnots);
 			return false;
-		}
-
-		// Verify knot values are non-decreasing (strict comparison, no epsilon)
-		for (int32 i = 1; i < NewKnots.Num(); ++i)
-		{
-			if (NewKnots[i].Value < NewKnots[i - 1].Value)
-			{
-				UE_LOG(LogSpline, Warning, TEXT("Invalid knot vector: knot values must be non-decreasing."));
-				return false;
-			}
 		}
 
 		// Directly assign the knots - no epsilon comparison needed
@@ -495,8 +508,9 @@ public:
 		// Mark the flat knots cache as dirty
 		MarkFlatKnotsCacheDirty();
 
-		UE_LOG(LogSpline, Verbose, TEXT("Set Custom knot vector - Points: %d, Degree: %d, Total Knots: %d, Unique Knots: %d"),
-			NumKeys(), Degree, TotalExpandedKnots, NewKnots.Num());
+		UE_LOGF(LogSpline, Verbose, "Set knot vector (Direct) - Points: %d, Unique Knots: %d",
+			NumKeys(), PairKnots.Num());
+
 		PrintKnotVector();
 
 		return true;
@@ -514,7 +528,7 @@ public:
 		int32 NumValues = Points.Num();
 		if (NumValues < Degree + 1)
 		{
-			UE_LOG(LogSpline, Warning, TEXT("Not enough points for B-spline: %d (need >= %d)"),
+			UE_LOGF(LogSpline, Warning, "Not enough points for B-spline: %d (need >= %d)",
 				NumValues, Degree + 1);
 			return;
 		}
@@ -538,7 +552,7 @@ public:
 		// Mark the flat knots cache as dirty
 		MarkFlatKnotsCacheDirty();
 
-		UE_LOG(LogSpline, Verbose, TEXT("Updated knot vector - Points: %d, Degree: %d, Knots: %d"),
+		UE_LOGF(LogSpline, Verbose, "Updated knot vector - Points: %d, Degree: %d, Knots: %d",
 			Points.Num(), Degree, PairKnots.Num());
 	}
 
@@ -553,7 +567,8 @@ public:
 
 	bool IsClampedEnds() const
 	{
-		return bClampEnds;
+		// Clamping only meaningful for non-closed curves
+		return bClampEnds && !bIsClosedLoop;
 	}
 
 	// Get the valid parameter range in knot space
@@ -582,6 +597,8 @@ protected:
 		}
 
 		PairKnots[KnotIdx].Value = NewValue;
+		// Mark the flat knots cache as dirty
+		MarkFlatKnotsCacheDirty();
 	}
 
 	/**
@@ -618,14 +635,17 @@ protected:
 		FKnot OldA = PairKnots[KnotIdxA];
 		PairKnots[KnotIdxA] = PairKnots[KnotIdxB];
 		PairKnots[KnotIdxB] = OldA;
+		
+		// Mark the flat knots cache as dirty
+		MarkFlatKnotsCacheDirty();
 	}
 
 	/**
 	 * Inserts a knot at the specified parameter value
 	 * @param InKnot - Knot to insert
-	 * @return true if knot insertion was successful, false otherwise.
+	 * @return index of new knot if knot insertion was successful, INDEX_NONE otherwise.
 	 */
-	bool InsertKnot(FKnot InKnot)
+	int32 InsertKnot(FKnot InKnot)
 	{
 		// Binary search the knot vector:
 
@@ -638,8 +658,8 @@ protected:
 
 			if (PairKnots[Mid].Value == InKnot.Value)
 			{
-				UE_LOG(LogSpline, Warning, TEXT("Knot insertion failed, knot already exists!"));
-				return false;
+				UE_LOGF(LogSpline, Warning, "Knot insertion failed, knot already exists!");
+				return INDEX_NONE;
 			}
 			else if (PairKnots[Mid].Value < InKnot.Value)
 			{
@@ -651,10 +671,8 @@ protected:
 			}
 		}
 
-		PairKnots.Insert(InKnot, Low);
 		MarkFlatKnotsCacheDirty();
-
-		return true;
+		return PairKnots.Insert(InKnot, Low);
 	}
 
 	struct FValidKnotSearchParams
@@ -671,14 +689,29 @@ protected:
 		bool bSearchLeft = true;
 	};
 
+	struct FKnotSearchCache
+	{
+		explicit FKnotSearchCache(const TArray<FKnot>& PairKnots)
+		{
+			// Build a set of existing knot values (normalize zeros to avoid -0/+0 duplicates)
+			KnotValuesSet.Reserve(PairKnots.Num());
+			for (const FKnot& Knot : PairKnots)
+			{
+				KnotValuesSet.Add(Param::NormalizeKey(Knot.Value));
+			}
+		}
+
+		TSet<float> KnotValuesSet;
+	};
+
 	/**
 	 * Finds the nearest available knot value that does not conflict with existing knots.
 	 * @param InSearchParams - Describes value to search for and how to search.
 	 * @return The nearest valid knot parameter that does not conflict with existing knots.
 	 */
-	float GetNearestAvailableKnotValue(const FValidKnotSearchParams& InSearchParams) const
+	float GetNearestAvailableKnotValue(const FValidKnotSearchParams& InSearchParams, const FKnotSearchCache& SearchCache) const
 	{
-		const float& DesiredParameter = InSearchParams.DesiredParameter;
+		const float DesiredParameter = InSearchParams.DesiredParameter;
 
 		if (!ensureAlwaysMsgf(!std::isnan(DesiredParameter), TEXT("DesiredParameter is NaN!")) ||
 			!ensureAlwaysMsgf(InSearchParams.bSearchLeft || InSearchParams.bSearchRight, TEXT("Invalid search params!")) ||
@@ -687,16 +720,8 @@ protected:
 			return DesiredParameter;
 		}
 
-		// Build a set of existing knot values (normalize zeros to avoid -0/+0 duplicates)
-		TSet<float> KnotValuesSet;
-		KnotValuesSet.Reserve(PairKnots.Num());
-		for (const FKnot& Knot : PairKnots)
-		{
-			KnotValuesSet.Add(Param::NormalizeKey(Knot.Value));
-		}
-
 		// Return the caller's exact value; NormalizeKey is only for set membership (folds -0.0f/+0.0f).
-		if (!KnotValuesSet.Contains(Param::NormalizeKey(DesiredParameter)))
+		if (!SearchCache.KnotValuesSet.Contains(Param::NormalizeKey(DesiredParameter)))
 		{
 			return DesiredParameter;
 		}
@@ -726,7 +751,7 @@ protected:
 				{
 					Left = NewLeft;
 					AnyProgress = true;
-					if (!KnotValuesSet.Contains(Param::NormalizeKey(Left)))
+					if (!SearchCache.KnotValuesSet.Contains(Param::NormalizeKey(Left)))
 					{
 						return Left;
 					}
@@ -748,7 +773,7 @@ protected:
 				{
 					Right = NewRight;
 					AnyProgress = true;
-					if (!KnotValuesSet.Contains(Param::NormalizeKey(Right)))
+					if (!SearchCache.KnotValuesSet.Contains(Param::NormalizeKey(Right)))
 					{
 						return Right;
 					}
@@ -786,7 +811,7 @@ protected:
 				: Param::EDir::Left);
 
 			float Probe = Param::NormalizeKey(Fallback);
-			if (KnotValuesSet.Contains(Probe))
+			if (SearchCache.KnotValuesSet.Contains(Probe))
 			{
 				// Try the opposite direction once
 				Fallback = Param::Step(
@@ -796,7 +821,7 @@ protected:
 				Probe = Param::NormalizeKey(Fallback);
 			}
 
-			ensureMsgf(!KnotValuesSet.Contains(Probe), TEXT("Fallback still conflicts; check knot packing logic."));
+			ensureMsgf(!SearchCache.KnotValuesSet.Contains(Probe), TEXT("Fallback still conflicts; check knot packing logic."));
 			return Fallback;
 		}
 	}
@@ -916,7 +941,7 @@ protected:
 			// For closed loop, generate periodic knot vector based on chord lengths
 			for (int32 i = 0; i < NumKnots; ++i)
 			{
-				PairKnots.Add(FKnot(static_cast<float>(i) * TotalLength / static_cast<float>(n + d)));
+				PairKnots.Add(FKnot(static_cast<float>(i) * TotalLength / static_cast<float>(n + d), 1));
 			}
 		}
 		else if (bClampEnds)
@@ -972,7 +997,7 @@ protected:
 			for (int32 i = 0; i < KnotCount; ++i)
 			{
 				const float Param = static_cast<float>(i) / static_cast<float>(KnotCount - 1);
-				PairKnots.Add(FKnot(Param * TotalLength));
+				PairKnots.Add(FKnot(Param * TotalLength, 1));
 			}
 		}
 		MarkFlatKnotsCacheDirty();
@@ -1024,7 +1049,7 @@ protected:
 			// Generate periodic knot vector using centripetal parameterization
 			for (int32 i = 0; i < NumKnots; ++i)
 			{
-				PairKnots.Add(FKnot(static_cast<float>(i) * TotalLength / static_cast<float>(n + d)));
+				PairKnots.Add(FKnot(static_cast<float>(i) * TotalLength / static_cast<float>(n + d), 1));
 			}
 		}
 		else if (bClampEnds)
@@ -1064,7 +1089,7 @@ protected:
 
 					// Interpolate Knots
 					const float KnotValue = FMath::Lerp(Params[LowIndex], Params[HighIndex], Alpha);
-					PairKnots.Add(FKnot(KnotValue));
+					PairKnots.Add(FKnot(KnotValue, 1));
 				}
 			}
 			// Set the last (Degree+1) knots to 1.0
@@ -1076,7 +1101,7 @@ protected:
 			for (int32 i = 0; i < KnotCount; ++i)
 			{
 				const float Param = static_cast<float>(i) / static_cast<float>(KnotCount - 1);
-				PairKnots.Add(FKnot(Param * TotalLength));
+				PairKnots.Add(FKnot(Param * TotalLength, 1));
 			}
 		}
 		MarkFlatKnotsCacheDirty();
@@ -1084,17 +1109,29 @@ protected:
 
 	/**
 	 * Applies clamped multiplicity to the knot vector.
-	 * This ensures that the first and last knots have Degree + 1 multiplicity
+	 * This ensures that the first and last knots have Degree + 1 multiplicity if the ends are clamped.
+	 * For unclamped splines (including closed splines), first and last knots will have a multiplicity of Degree.
 	 */
 	void ApplyClampedKnotsMultiplicity()
 	{
-		if (IsClampedEnds() && PairKnots.Num() > 0)
+		if (PairKnots.Num() == 0)
+		{
+			return;
+		}
+
+		if (IsClampedEnds())
 		{
 			// enforce degree + 1 multiplicity at the endpoints
 			PairKnots[0].Multiplicity = Degree + 1;
 			PairKnots.Last().Multiplicity = Degree + 1;
-			MarkFlatKnotsCacheDirty();
 		}
+		else
+		{
+			PairKnots[0].Multiplicity = Degree;
+			PairKnots.Last().Multiplicity = Degree;
+		}
+
+		MarkFlatKnotsCacheDirty();
 	}
 
 	/**
@@ -1122,15 +1159,17 @@ protected:
 	 */
 	void PrintKnotVector() const
 	{
-		for (int32 Index = 0; Index < PairKnots.Num(); ++Index)
+		TArray<FKnot> KnotVector = GetKnotVector();
+
+		for (int32 Index = 0; Index < KnotVector.Num(); ++Index)
 		{
-			const FKnot& Knot = PairKnots[Index];
-			UE_LOG(LogSpline, Verbose, TEXT("  [%d] Value: %f, Multiplicity: %u"), Index, Knot.Value, Knot.Multiplicity);
+			const FKnot& Knot = KnotVector[Index];
+			UE_LOGF(LogSpline, Verbose, "  [%d] Value: %f, Multiplicity: %u", Index, Knot.Value, Knot.Multiplicity);
 		}
 
 		for (int32 j = 0; j < this->FlatKnots.Num(); ++j)
 		{
-			UE_LOG(LogSpline, Verbose, TEXT("  FlatKnot[%d] = %f"), j, this->FlatKnots[j]);
+			UE_LOGF(LogSpline, Verbose, "  FlatKnot[%d] = %f", j, this->FlatKnots[j]);
 		}
 	}
 
@@ -1149,7 +1188,7 @@ private:
 		const int32 NumValues = NumKeys();
 		if (NumValues <= 0)
 		{
-			UE_LOG(LogSpline, Error, TEXT("FindKnotSpan: Not enough knots to define a valid span."));
+			UE_LOGF(LogSpline, Error, "FindKnotSpan: Not enough knots to define a valid span.");
 			return 0; // Safe fallback.
 		}
 
@@ -1188,16 +1227,16 @@ private:
 		}
 
 		// Shouldn't reach here; return fallback
-		UE_LOG(LogSpline, Warning, TEXT("Fallback in FindKnotSpan for t=%f"), Parameter);
+		UE_LOGF(LogSpline, Warning, "Fallback in FindKnotSpan for t=%f", Parameter);
 		return Degree;
 	}
 
-	virtual FWindow FindWindow(float Parameter) const
+	virtual void FindWindow(float Parameter, FWindow& OutWindow, FWindowStore& Scratch) const
 	{
-		FWindow Window = {};
+		OutWindow = {};
 		if (NumKeys() < Degree + 1)
 		{
-			return Window;
+			return;
 		}
 
 		int32 Span = FindKnotSpan(Parameter);
@@ -1212,7 +1251,7 @@ private:
 			{
 				int32 Index = (Span - Degree + i) % NumPoints;
 				if (Index < 0) Index += NumPoints;
-				Window[i] = &GetValue(Index);
+				OutWindow[i] = &GetValue(Index);
 			}
 		}
 		else
@@ -1223,12 +1262,10 @@ private:
 				const int32 Index = Span - Degree + i;
 				if (Index >= 0 && Index < NumKeys())
 				{
-					Window[i] = &GetValue(Index);
+					OutWindow[i] = &GetValue(Index);
 				}
 			}
 		}
-
-		return Window;
 	}
 
 	/**

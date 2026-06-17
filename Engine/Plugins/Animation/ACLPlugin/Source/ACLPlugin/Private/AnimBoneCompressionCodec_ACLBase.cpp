@@ -41,8 +41,8 @@ void FACLCompressedAnimDataBase::SerializeCompressedData(UObject* DataOwner, FAr
 		// Compression failed due to invalid settings or data (see below in Compress(..))
 		// We'll end up outputting the bind pose during decompression
 		// We report an error to cause the cook to fail
-		UE_LOG(LogAnimationCompression, Error,
-			TEXT("ACL failed to compress an anim sequence and will output the bind pose at runtime: %s"),
+		UE_LOGF(LogAnimationCompression, Error,
+			"ACL failed to compress an anim sequence and will output the bind pose at runtime: %ls",
 			DataOwner != nullptr ? *DataOwner->GetPathName() : TEXT("[Unknown Sequence]"));
 	}
 }
@@ -286,7 +286,7 @@ bool UAnimBoneCompressionCodec_ACLBase::Compress(const FCompressibleAnimData& Co
 		ACLBaseTracks = BuildACLTransformTrackArray(ACLAllocatorImpl, CompressibleAnimData, DefaultVirtualVertexDistance, SafeVirtualVertexDistance, true, PhantomTrackMode);
 	}
 
-	UE_LOG(LogAnimationCompression, Verbose, TEXT("ACL Animation raw size: %u bytes [%s]"), ACLTracks.get_raw_size(), *CompressibleAnimData.FullName);
+	UE_LOGF(LogAnimationCompression, Verbose, "ACL Animation raw size: %u bytes [%ls]", ACLTracks.get_raw_size(), *CompressibleAnimData.FullName);
 
 	// If we have an optimization target, use it
 	TArray<USkeletalMesh*> OptimizationTargets = GetOptimizationTargets();
@@ -375,7 +375,7 @@ bool UAnimBoneCompressionCodec_ACLBase::Compress(const FCompressibleAnimData& Co
 		// this is a problem that needs to be fixed. This will allow the editor to continue working with the bind pose we'll output
 		// but cooking will fail preventing us from running with invalid state.
 
-		UE_LOG(LogAnimationCompression, Error, TEXT("ACL failed to compress anim sequence: %s [%s]"), ANSI_TO_TCHAR(CompressionResult.c_str()), *CompressibleAnimData.FullName);
+		UE_LOGF(LogAnimationCompression, Error, "ACL failed to compress anim sequence: %ls [%ls]", ANSI_TO_TCHAR(CompressionResult.c_str()), *CompressibleAnimData.FullName);
 
 		// We reset the tracks to the identity, getting rid of any potentially invalid data.
 		// By setting them to the identity along with their default value as well, bind pose stripping will
@@ -423,8 +423,8 @@ bool UAnimBoneCompressionCodec_ACLBase::Compress(const FCompressibleAnimData& Co
 
 		const acl::track_error TrackError = acl::calculate_compression_error(ACLAllocatorImpl, ACLTracks, Context, *Settings.error_metric, ACLBaseTracks);
 
-		UE_LOG(LogAnimationCompression, Verbose, TEXT("ACL Animation compressed size: %u bytes [%s]"), CompressedClipDataSize, *CompressibleAnimData.FullName);
-		UE_LOG(LogAnimationCompression, Verbose, TEXT("ACL Animation error: %.4f cm (bone %u @ %.3f) [%s]"), TrackError.error, TrackError.index, TrackError.sample_time, *CompressibleAnimData.FullName);
+		UE_LOGF(LogAnimationCompression, Verbose, "ACL Animation compressed size: %u bytes [%ls]", CompressedClipDataSize, *CompressibleAnimData.FullName);
+		UE_LOGF(LogAnimationCompression, Verbose, "ACL Animation error: %.4f cm (bone %u @ %.3f) [%ls]", TrackError.error, TrackError.index, TrackError.sample_time, *CompressibleAnimData.FullName);
 	}
 #endif
 

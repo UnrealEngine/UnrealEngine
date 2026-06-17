@@ -128,9 +128,6 @@ public:
 	void BeginTransaction(const FText& InDescription) const;
 	void EndTransaction() const;
 
-	void UndoAction();
-	void RedoAction();
-
 	void OpenToolSettings() const;
 
 	FFrameRate GetTickResolution() const;
@@ -150,8 +147,8 @@ public:
 	//~ End FGCObject
 
 	//~ Begin FEditorUndoClient
-	virtual void PostUndo(bool bInSuccess) override;
-	virtual void PostRedo(bool bInSuccess) override;
+	virtual void PostUndo(const bool bInSuccess) override;
+	virtual void PostRedo(const bool bInSuccess) override;
 	//~ End FEditorUndoClient
 
 	//~ Begin FTickableEditorObject

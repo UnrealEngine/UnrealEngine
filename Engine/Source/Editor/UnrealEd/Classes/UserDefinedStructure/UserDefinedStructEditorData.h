@@ -104,6 +104,9 @@ struct FStructVariableDescription
 
 	UNREALED_API FEdGraphPinType ToPinType() const;
 
+	/** Return true if it generates the same property. */
+	UNREALED_API bool HasSameType(const FStructVariableDescription& Other) const;
+
 	// UE_DEPRECATED(4.17)
 	void PostSerialize(const FArchive& Ar);
 
@@ -146,12 +149,16 @@ public:
 	UPROPERTY()
 	FString ToolTip;
 
+	UPROPERTY()
+	TMap<FName, FString> MetaData;
+
 public:
 	// UObject interface.
 	UNREALED_API virtual TSharedPtr<ITransactionObjectAnnotation> FactoryTransactionAnnotation(const ETransactionAnnotationCreationMode InCreationMode) const override;
 	UNREALED_API virtual void Serialize(FArchive& Ar) override;
 	UNREALED_API virtual void PostEditUndo() override;
 	UNREALED_API virtual void PostEditUndo(TSharedPtr<ITransactionObjectAnnotation> TransactionAnnotation) override;
+	UNREALED_API virtual void PostLoad() override;
 	UNREALED_API virtual void PostLoadSubobjects(FObjectInstancingGraph* OuterInstanceGraph) override;
 	UNREALED_API virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) override;
 	// End of UObject interface.
@@ -176,12 +183,15 @@ public:
 	UNREALED_API virtual FString GetFriendlyNameForProperty(const UUserDefinedStruct* Struct, const FProperty* Property) const override;
 
 private:
-
 	// Track the structure change that PostEditUndo undid to pass to FUserDefinedStructureCompilerUtils::CompileStruct
 	FStructureEditorUtils::EStructureEditorChangeInfo CachedStructureChange;
 
 	// Utility function for both PostEditUndo to route through
 	UNREALED_API void ConsolidatedPostEditUndo(FStructureEditorUtils::EStructureEditorChangeInfo ActiveChange);
+
+	//Whether the MetaData was loaded from the package and saved in UUserDefinedStructEditorData.
+	UPROPERTY()
+	bool bMetaDataConverted = false;
 
 };
 

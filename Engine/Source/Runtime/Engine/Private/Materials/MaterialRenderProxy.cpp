@@ -41,6 +41,7 @@ FUniformExpressionCache::~FUniformExpressionCache()
 {
 	ResetAllocatedVTs();
 	UniformBuffer.SafeRelease();
+	UniformBufferVS.SafeRelease();
 }
 
 class FUniformExpressionCacheAsyncUpdateTask
@@ -111,9 +112,9 @@ void FUniformExpressionCacheAsyncUpdateScope::WaitForTask()
 class FUniformExpressionCacheAsyncUpdater
 {
 public:
-	void Add(FUniformExpressionCache* UniformExpressionCache, const FUniformExpressionSet* UniformExpressionSet, const FRHIUniformBufferLayout* UniformBufferLayout, const FMaterialRenderContext& Context)
+	void Add(FUniformExpressionCache* UniformExpressionCache, const FUniformExpressionSet* UniformExpressionSet, const FRHIUniformBufferLayout* UniformBufferLayout, const FRHIUniformBufferLayout* InUniformBufferLayoutVS, const FMaterialRenderContext& Context)
 	{
-		Items.Emplace(UniformExpressionCache, UniformExpressionSet, UniformBufferLayout, Context);
+		Items.Emplace(UniformExpressionCache, UniformExpressionSet, UniformBufferLayout, InUniformBufferLayoutVS, Context);
 	}
 
 	void Update(FRHICommandListBase& RHICmdList)
@@ -139,11 +140,22 @@ public:
 
 					for (const FItem& Item : Items)
 					{
-						uint8* TempBuffer = FMemStack::Get().PushBytes(Item.UniformBufferLayout->ConstantBufferSize, SHADER_PARAMETER_STRUCT_ALIGNMENT);
+						uint32 TempBufferSize = Item.UniformBufferLayout->ConstantBufferSize + Item.UniformExpressionSet->GetTemporaryBufferSize() * (4 * sizeof(float));
+						uint8* TempBuffer = FMemStack::Get().PushBytes(TempBufferSize, SHADER_PARAMETER_STRUCT_ALIGNMENT);
 
 						FMaterialRenderContext Context(Item.MaterialRenderProxy, *Item.Material, Item.bShowSelection);
 
-						Item.UniformExpressionSet->FillUniformBuffer(Context, Item.AllocatedVTs, Item.UniformBufferLayout, TempBuffer, Item.UniformBufferLayout->ConstantBufferSize);
+						Item.UniformExpressionSet->FillUniformBuffer(Context, Item.AllocatedVTs, Item.UniformBufferLayout, TempBuffer, TempBufferSize);
+				
+						if (Item.UniformBufferVS)
+						{
+							check(Item.UniformBufferVS != Item.UniformBuffer);
+							check(Item.UniformBufferLayoutVS);
+							check(Item.UniformsVS);
+							uint8* UniformsVSTempBuffer = FMemStack::Get().PushBytes(Item.UniformBufferLayoutVS->ConstantBufferSize, SHADER_PARAMETER_STRUCT_ALIGNMENT);
+							FUniformExpressionSet::CompactUniformBuffer(UniformsVSTempBuffer, Item.UniformBufferLayoutVS->ConstantBufferSize, TempBuffer, Item.UniformBufferLayout->ConstantBufferSize, *Item.UniformsVS);
+							RHICmdList.UpdateUniformBuffer(Item.UniformBufferVS, UniformsVSTempBuffer);
+						}
 
 						RHICmdList.UpdateUniformBuffer(Item.UniformBuffer, TempBuffer);
 					}
@@ -160,22 +172,30 @@ private:
 	struct FItem
 	{
 		FItem() = default;
-		FItem(FUniformExpressionCache* InUniformExpressionCache, const FUniformExpressionSet* InUniformExpressionSet, const FRHIUniformBufferLayout* InUniformBufferLayout, const FMaterialRenderContext& Context)
+		FItem(FUniformExpressionCache* InUniformExpressionCache, const FUniformExpressionSet* InUniformExpressionSet, const FRHIUniformBufferLayout* InUniformBufferLayout, const FRHIUniformBufferLayout* InUniformBufferLayoutVS, const FMaterialRenderContext& Context)
 			: UniformBuffer(InUniformExpressionCache->UniformBuffer)
+			, UniformBufferVS(InUniformExpressionCache->UniformBufferVS)
 			, AllocatedVTs(InUniformExpressionCache->AllocatedVTs)
 			, UniformExpressionSet(InUniformExpressionSet)
 			, UniformBufferLayout(InUniformBufferLayout)
+			, UniformBufferLayoutVS(InUniformBufferLayoutVS)
 			, MaterialRenderProxy(Context.MaterialRenderProxy)
 			, Material(&Context.Material)
+			, UniformsVS( InUniformExpressionSet->GetCompactUniformsVS())
 			, bShowSelection(Context.bShowSelection)
-		{}
+		{
+			check((UniformBufferVS == nullptr) || (UniformBufferVS != UniformBuffer));
+		}
 
 		TRefCountPtr<FRHIUniformBuffer> UniformBuffer;
+		TRefCountPtr<FRHIUniformBuffer> UniformBufferVS;
 		TArray<IAllocatedVirtualTexture*, FConcurrentLinearArrayAllocator> AllocatedVTs;
 		const FUniformExpressionSet* UniformExpressionSet = nullptr;
 		const FRHIUniformBufferLayout* UniformBufferLayout = nullptr;
+		const FRHIUniformBufferLayout* UniformBufferLayoutVS = nullptr;
 		const FMaterialRenderProxy* MaterialRenderProxy = nullptr;
 		const FMaterial* Material = nullptr;
+		const FCompactUniformExpressionSet* UniformsVS = nullptr;
 		bool bShowSelection = false;
 	};
 
@@ -397,7 +417,7 @@ IAllocatedVirtualTexture* FMaterialRenderProxy::AllocateVTStack(FRHICommandListB
 				if (!TextureResource->IsProxy())
 #endif
 				{
-					UE_LOG(LogMaterial, Warning, TEXT("Material '%s' expects texture '%s' to be Virtual"),
+					UE_LOGF(LogMaterial, Warning, "Material '%ls' expects texture '%ls' to be Virtual",
 						*GetFriendlyName(), *Texture->GetName());
 				}
 				continue;
@@ -519,31 +539,41 @@ void FMaterialRenderProxy::EvaluateUniformExpressions(FRHICommandListBase& RHICm
 	}
 
 	const FRHIUniformBufferLayout* UniformBufferLayout = ShaderMap->GetUniformBufferLayout();
+	const FRHIUniformBufferLayout* UniformBufferLayoutVS = ShaderMap->GetUniformBufferLayoutVS();
 
-	if (IsValidRef(OutUniformExpressionCache.UniformBuffer))
+	auto ValidateLayout = [](FUniformBufferRHIRef& UniformBuffer, const FRHIUniformBufferLayout* UniformBufferLayout)
 	{
-		if (!OutUniformExpressionCache.UniformBuffer->IsValid())
+		if (IsValidRef(UniformBuffer))
 		{
-			UE_LOG(LogMaterial, Fatal, TEXT("The Uniformbuffer needs to be valid if it has been set"));
-		}
+			if (!UniformBuffer->IsValid())
+			{
+				UE_LOGF(LogMaterial, Fatal, "The Uniformbuffer needs to be valid if it has been set");
+			}
 
-		/**
-		* The actual pointer may not match because there are cases(in the editor, during the shader compilation) when material's shader map gets updated without proxy's cache
-		* getting invalidated, but the layout contents must match.
-		*/
+			/**
+				* The actual pointer may not match because there are cases(in the editor, during the shader compilation) when material's shader map gets updated without proxy's cache
+				* getting invalidated, but the layout contents must match.
+				*/
 #if WITH_EDITOR
-		/**
-		* If we are in the editor, this is likely occuring due to a mismatch of buffer invalidations and the type of shaders that need processing, so we can safely reset the
-		* Buffer layout to avoid any engine crashes. However we still want this check in project builds for safety when doing QA passes.
-		*/
-		if (OutUniformExpressionCache.UniformBuffer->GetLayoutPtr() != UniformBufferLayout || *OutUniformExpressionCache.UniformBuffer->GetLayoutPtr() != *UniformBufferLayout)
-		{
-			OutUniformExpressionCache.UniformBuffer = nullptr;
-		}
+			/**
+				* If we are in the editor, this is likely occuring due to a mismatch of buffer invalidations and the type of shaders that need processing, so we can safely reset the
+				* Buffer layout to avoid any engine crashes. However we still want this check in project builds for safety when doing QA passes.
+				*/
+			if (UniformBuffer->GetLayoutPtr() != UniformBufferLayout || *UniformBuffer->GetLayoutPtr() != *UniformBufferLayout)
+			{
+				UniformBuffer = nullptr;
+			}
 #else
-		check(OutUniformExpressionCache.UniformBuffer->GetLayoutPtr() == UniformBufferLayout || *OutUniformExpressionCache.UniformBuffer->GetLayoutPtr() == *UniformBufferLayout);
+			check(UniformBuffer->GetLayoutPtr() == UniformBufferLayout || *UniformBuffer->GetLayoutPtr() == *UniformBufferLayout);
 #endif
-	}
+		}	
+	};
+
+	ValidateLayout(OutUniformExpressionCache.UniformBuffer, UniformBufferLayout);
+	ValidateLayout(OutUniformExpressionCache.UniformBufferVS, UniformBufferLayoutVS);
+
+	const FCompactUniformExpressionSet* CompactUniformsVS = UniformExpressionSet.GetCompactUniformsVS();
+	bool bShouldHaveDedicatedMaterialUB = (CompactUniformsVS != nullptr && !CompactUniformsVS->CompactionSegments.IsEmpty());
 
 	if (Updater)
 	{
@@ -552,21 +582,52 @@ void FMaterialRenderProxy::EvaluateUniformExpressions(FRHICommandListBase& RHICm
 			OutUniformExpressionCache.UniformBuffer = RHICreateUniformBuffer(nullptr, UniformBufferLayout, UniformBuffer_MultiFrame);
 		}
 
-		Updater->Add(&OutUniformExpressionCache, &UniformExpressionSet, UniformBufferLayout, Context);
+		if (bShouldHaveDedicatedMaterialUB)
+		{
+			if (!IsValidRef(OutUniformExpressionCache.UniformBufferVS))
+			{
+				OutUniformExpressionCache.UniformBufferVS = RHICreateUniformBuffer(nullptr, UniformBufferLayoutVS, UniformBuffer_MultiFrame);
+			}
+		}
+		else
+		{
+			OutUniformExpressionCache.UniformBufferVS = nullptr;
+		}
+
+		Updater->Add(&OutUniformExpressionCache, &UniformExpressionSet, UniformBufferLayout, UniformBufferLayoutVS, Context);
 	}
 	else
 	{
 		FMemMark Mark(FMemStack::Get());
-		uint8* TempBuffer = FMemStack::Get().PushBytes(UniformBufferLayout->ConstantBufferSize, SHADER_PARAMETER_STRUCT_ALIGNMENT);
-		UniformExpressionSet.FillUniformBuffer(Context, OutUniformExpressionCache, UniformBufferLayout, TempBuffer, UniformBufferLayout->ConstantBufferSize);
+		uint32 TempBufferSize = UniformBufferLayout->ConstantBufferSize + UniformExpressionSet.GetTemporaryBufferSize() * (4 * sizeof(float));
+		uint8* TempBuffer = FMemStack::Get().PushBytes(TempBufferSize, SHADER_PARAMETER_STRUCT_ALIGNMENT);
+		UniformExpressionSet.FillUniformBuffer(Context, OutUniformExpressionCache, UniformBufferLayout, TempBuffer, TempBufferSize);
 
-		if (IsValidRef(OutUniformExpressionCache.UniformBuffer))
+		auto CreateOrUpdateUniformBuffer = [](FRHICommandListBase& RHICmdList, FUniformBufferRHIRef& UniformBuffer, const uint8* TempBuffer, const FRHIUniformBufferLayout* UniformBufferLayout)
 		{
-			RHICmdList.UpdateUniformBuffer(OutUniformExpressionCache.UniformBuffer, TempBuffer);
+			if (IsValidRef(UniformBuffer))
+			{
+				RHICmdList.UpdateUniformBuffer(UniformBuffer, TempBuffer);
+			}
+			else
+			{
+				UniformBuffer = RHICreateUniformBuffer(TempBuffer, UniformBufferLayout, UniformBuffer_MultiFrame);
+			}
+
+		};
+
+		CreateOrUpdateUniformBuffer(RHICmdList, OutUniformExpressionCache.UniformBuffer, TempBuffer, UniformBufferLayout);
+
+		if (bShouldHaveDedicatedMaterialUB)
+		{
+			uint8* UniformsVSTempBuffer = FMemStack::Get().PushBytes(UniformBufferLayoutVS->ConstantBufferSize, SHADER_PARAMETER_STRUCT_ALIGNMENT);
+			FUniformExpressionSet::CompactUniformBuffer(UniformsVSTempBuffer, UniformBufferLayoutVS->ConstantBufferSize, TempBuffer, UniformBufferLayout->ConstantBufferSize, *CompactUniformsVS);
+				
+			CreateOrUpdateUniformBuffer(RHICmdList, OutUniformExpressionCache.UniformBufferVS, UniformsVSTempBuffer, UniformBufferLayoutVS);
 		}
 		else
 		{
-			OutUniformExpressionCache.UniformBuffer = RHICreateUniformBuffer(TempBuffer, UniformBufferLayout, UniformBuffer_MultiFrame);
+			OutUniformExpressionCache.UniformBufferVS = nullptr;
 		}
 	}
 
@@ -600,7 +661,7 @@ void FMaterialRenderProxy::CacheUniformExpressions(FRHICommandListBase& RHICmdLi
 
 	if (IsMarkedForGarbageCollection())
 	{
-		UE_LOG(LogMaterial, Fatal, TEXT("Cannot queue the Expression Cache for Material %s when it is about to be deleted"), *MaterialName);
+		UE_LOGF(LogMaterial, Fatal, "Cannot queue the Expression Cache for Material %ls when it is about to be deleted", *MaterialName);
 	}
 	StartCacheUniformExpressions();
 
@@ -620,7 +681,7 @@ void FMaterialRenderProxy::CacheUniformExpressions_GameThread(bool bRecreateUnif
 {
 	if (FApp::CanEverRender())
 	{
-		UE_LOG(LogMaterial, VeryVerbose, TEXT("Caching uniform expressions for material: %s"), *GetFriendlyName());
+		UE_LOGF(LogMaterial, VeryVerbose, "Caching uniform expressions for material: %ls", *GetFriendlyName());
 
 		FMaterialRenderProxy* RenderProxy = this;
 		ENQUEUE_RENDER_COMMAND(FCacheUniformExpressionsCommand)(
@@ -669,6 +730,7 @@ void FMaterialRenderProxy::InvalidateUniformExpressionCache(bool bRecreateUnifor
 			// This should only be done if the calling code is using FMaterialUpdateContext to recreate the rendering state of primitives using this material, 
 			// Since cached mesh commands also cache uniform buffer pointers.
 			UniformExpressionCache[i].UniformBuffer = nullptr;
+			UniformExpressionCache[i].UniformBufferVS = nullptr;
 		}
 	}
 }
@@ -879,7 +941,7 @@ void FMaterialRenderProxy::UpdateDeferredCachedUniformExpressions(FRHICommandLis
 			FMaterialRenderProxy* MaterialProxy = *It;
 			if (MaterialProxy->IsDeleted())
 			{
-				UE_LOG(LogMaterial, Fatal, TEXT("FMaterialRenderProxy deleted and GC mark was: %i"), MaterialProxy->IsMarkedForGarbageCollection());
+				UE_LOGF(LogMaterial, Fatal, "FMaterialRenderProxy deleted and GC mark was: %i", MaterialProxy->IsMarkedForGarbageCollection());
 			}
 
 			UMaterialInterface::IterateOverActiveFeatureLevels([&](ERHIFeatureLevel::Type InFeatureLevel)
@@ -1048,7 +1110,7 @@ FLightingDensityMaterialRenderProxy::FLightingDensityMaterialRenderProxy(const F
 {
 }
 
-static FName NAME_LightmapRes = FName(TEXT("LightmapRes"));
+static FName NAME_LightmapRes = FName("LightmapRes");
 
 bool FLightingDensityMaterialRenderProxy::GetParameterValue(EMaterialParameterType Type, const FHashedMaterialParameterInfo& ParameterInfo, FMaterialParameterValue& OutValue, const FMaterialRenderContext& Context) const
 {

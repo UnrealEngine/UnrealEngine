@@ -197,7 +197,7 @@ protected:
 	TObjectPtr<UPreviewMesh> PreviewMesh;
 
 	UPROPERTY()
-	TLazyObjectPtr<AGroomActor> TargetGroom;
+	TSoftObjectPtr<AGroomActor> TargetGroom;
 
 	UPROPERTY()
 	TObjectPtr<UPreviewGeometry> PreviewGeom;

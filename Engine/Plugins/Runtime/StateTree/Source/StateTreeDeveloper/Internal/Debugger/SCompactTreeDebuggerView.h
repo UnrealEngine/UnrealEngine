@@ -11,7 +11,7 @@
 
 #include "SCompactTreeDebuggerView.generated.h"
 
-namespace UE::StateTree
+namespace UE::StateTree::Editor
 {
 
 namespace CompactTreeView
@@ -30,13 +30,13 @@ namespace CompactTreeView
 		bool bIsActive = false;
 	};
 } // CompactTreeView
-} // UE::StateTree
+} // UE::StateTree::Editor
 
 #if WITH_STATETREE_TRACE_DEBUGGER
 
 #define UE_API STATETREEDEVELOPER_API
 
-namespace UE::StateTree
+namespace UE::StateTree::Editor
 {
 
 /**
@@ -77,7 +77,7 @@ private:
 	TAttribute<FStateTreeTraceActiveStates> AllActiveStates;
 };
 
-} // UE::StateTree
+} // UE::StateTree::Editor
 
 #undef UE_API
 

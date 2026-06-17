@@ -107,7 +107,7 @@ const UPCGBasePointData* UPCGSpatialData::ToBasePointDataWithContext(const FPCGB
 		}
 	}
 
-	UE_LOG(LogPCG, Error, TEXT("UPCGSpatialData::ToBasePointDataWithContext:: Invalid context handle"));
+	UE_LOGF(LogPCG, Error, "UPCGSpatialData::ToBasePointDataWithContext:: Invalid context handle");
 	return nullptr;
 }
 
@@ -158,29 +158,30 @@ void UPCGSpatialDataWithPointCache::GetResourceSizeEx(FResourceSizeEx& Cumulativ
 	PointArrayDataCache.GetResourceSizeEx(CumulativeResourceSize);
 }
 
-const UPCGBasePointData* FPCGPointDataCache::ToBasePointDataInternal(FPCGContext* Context, const FBox& InBounds, bool bSupportsBoundedPointData, FCriticalSection& InCacheLock, TFunctionRef<const UPCGBasePointData*(FPCGContext*, const FBox&)> CreatePointDataFunc)
+const UPCGBasePointData* FPCGPointDataCache::ToBasePointDataInternal(FPCGContext* Context, const FBox& InBounds, bool bSupportsBoundedPointData, PCG::FLock& InCacheLock, TFunctionRef<const UPCGBasePointData*(FPCGContext*, const FBox&)> CreatePointDataFunc)
 {
 	if (InBounds.IsValid && bSupportsBoundedPointData)
 	{
 		const UPCGBasePointData* BoundedPointData = nullptr;
-		InCacheLock.Lock();
-		check(CachedBoundedPointDataBoxes.Num() == CachedBoundedPointData.Num());
-		for (int CachedDataIndex = 0; CachedDataIndex < CachedBoundedPointDataBoxes.Num(); ++CachedDataIndex)
 		{
-			if (InBounds.Equals(CachedBoundedPointDataBoxes[CachedDataIndex]))
+			PCG::TScopeLock ScopeLock(InCacheLock);
+			check(CachedBoundedPointDataBoxes.Num() == CachedBoundedPointData.Num());
+			for (int CachedDataIndex = 0; CachedDataIndex < CachedBoundedPointDataBoxes.Num(); ++CachedDataIndex)
 			{
-				BoundedPointData = CachedBoundedPointData[CachedDataIndex];
-				break;
+				if (InBounds.Equals(CachedBoundedPointDataBoxes[CachedDataIndex]))
+				{
+					BoundedPointData = CachedBoundedPointData[CachedDataIndex];
+					break;
+				}
+			}
+
+			if (!BoundedPointData)
+			{
+				BoundedPointData = CreatePointDataFunc(Context, InBounds);
+				CachedBoundedPointDataBoxes.Add(InBounds);
+				CachedBoundedPointData.Add(BoundedPointData);
 			}
 		}
-
-		if (!BoundedPointData)
-		{
-			BoundedPointData = CreatePointDataFunc(Context, InBounds);
-			CachedBoundedPointDataBoxes.Add(InBounds);
-			CachedBoundedPointData.Add(BoundedPointData);
-		}
-		InCacheLock.Unlock();
 
 		return BoundedPointData;
 	}
@@ -188,14 +189,11 @@ const UPCGBasePointData* FPCGPointDataCache::ToBasePointDataInternal(FPCGContext
 	{
 		if (!CachedPointData)
 		{
-			InCacheLock.Lock();
-
+			PCG::TScopeLock ScopeLock(InCacheLock);
 			if (!CachedPointData)
 			{
 				CachedPointData = CreatePointDataFunc(Context, InBounds);
 			}
-
-			InCacheLock.Unlock();
 		}
 
 		return CachedPointData;
@@ -216,16 +214,6 @@ const UPCGPointArrayData* UPCGSpatialDataWithPointCache::CreatePointArrayData(FP
 {
 	// Default implementation (not optimal, should be overloaded in sub classes)
 	return CreatePointData(Context, InBounds)->ToPointArrayData(Context);
-}
-
-void UPCGSpatialData::GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize)
-{
-	Super::GetResourceSizeEx(CumulativeResourceSize);
-
-	if (Metadata)
-	{
-		Metadata->GetResourceSizeEx(CumulativeResourceSize);
-	}
 }
 
 float UPCGSpatialData::GetDensityAtPosition(const FVector& InPosition) const
@@ -334,20 +322,20 @@ UPCGSpatialData* UPCGSpatialData::ProjectOn(FPCGContext* InContext, const UPCGSp
 	// Check necessary conditions. Fail to project -> return copy of projection source, i.e. projection not performed.
 	if (!InOther)
 	{
-		UE_LOG(LogPCG, Warning, TEXT("No projection target specified, no projection will occur"));
+		UE_LOGF(LogPCG, Warning, "No projection target specified, no projection will occur");
 		return DuplicateData(InContext);
 	}
 
 	if (GetDimension() > InOther->GetDimension())
 	{
-		UE_LOG(LogPCG, Error, TEXT("Dimension of projection source (%d) must be less than or equal to that of the projection target (%d)"), GetDimension(), InOther->GetDimension());
+		UE_LOGF(LogPCG, Error, "Dimension of projection source (%d) must be less than or equal to that of the projection target (%d)", GetDimension(), InOther->GetDimension());
 		return DuplicateData(InContext);
 	}
 
 	const UPCGSpatialData* ConcreteTarget = InOther->FindFirstConcreteShapeFromNetwork();
 	if (!ConcreteTarget)
 	{
-		UE_LOG(LogPCG, Error, TEXT("Could not find a concrete shape in the target data to project onto."));
+		UE_LOGF(LogPCG, Error, "Could not find a concrete shape in the target data to project onto.");
 		return DuplicateData(InContext);
 	}
 
@@ -388,7 +376,7 @@ UPCGMetadata* UPCGSpatialData::CreateEmptyMetadata()
 {
 	if (Metadata)
 	{
-		UE_LOG(LogPCG, Warning, TEXT("Spatial data already had metadata"));
+		UE_LOGF(LogPCG, Warning, "Spatial data already had metadata");
 	}
 
 	Metadata = NewObject<UPCGMetadata>(this);
@@ -457,7 +445,7 @@ void UPCGSpatialData::InitializeFromData(const UPCGSpatialData* InSource, const 
 		{
 			// Log a warning and ask people to change it
 			// UE_DEPRECATED(5.6, "To be removed")
-			UE_LOG(LogPCG, Warning, TEXT("MetadataParentOverride is deprecated and should not be used anymore. The source data is now responsible to initialize it."));
+			UE_LOGF(LogPCG, Warning, "MetadataParentOverride is deprecated and should not be used anymore. The source data is now responsible to initialize it.");
 			Metadata->Initialize(InMetadataParentOverride, bInheritAttributes);
 		}
 		else

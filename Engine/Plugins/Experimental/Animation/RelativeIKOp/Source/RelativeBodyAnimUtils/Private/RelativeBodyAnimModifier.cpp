@@ -15,6 +15,7 @@
 #include "PhysicsEngine/SkeletalBodySetup.h"
 #include "Rendering/SkeletalMeshRenderData.h"
 #include "Spatial/PointHashGrid3.h"
+#include "Templates/UniquePtr.h"
 
 #define LOCTEXT_NAMESPACE "RelativeBodyAnimModifier"
 
@@ -23,36 +24,42 @@ void URelativeBodyAnimModifier::OnApply_Implementation(UAnimSequence* InAnimatio
 	// TODO: Make log category for relative body utils?
 	if (InAnimation == nullptr)
 	{
-		UE_LOG(LogAnimation, Error, TEXT("Cannot create RelativeBodyAnimNotify. Reason: Invalid Animation"));
+		UE_LOGF(LogAnimation, Error, "Cannot create RelativeBodyAnimNotify. Reason: Invalid Animation");
 		return;
 	}
 
 	if (!SkeletalMeshAsset)
 	{
-		UE_LOG(LogAnimation, Error, TEXT("Cannot create RelativeBodyAnimNotify. Reason: Invalid SkeletalMeshComponent"));
+		UE_LOGF(LogAnimation, Error, "Cannot create RelativeBodyAnimNotify. Reason: Invalid SkeletalMeshComponent");
 		return;
 	}
 
 	if (!SkeletalMeshAsset->CloneMeshDescription(LODIndex, MeshDescription))
 	{
-		UE_LOG(LogAnimation, Error, TEXT("Cannot create RelativeBodyAnimNotify. Reason: Could not clone mesh description"));
+		UE_LOGF(LogAnimation, Error, "Cannot create RelativeBodyAnimNotify. Reason: Could not clone mesh description");
 		return;
 	}
 
 	if (!NotifyClass || NotifyClass == URelativeBodyAnimNotifyBase::StaticClass())
 	{
-		UE_LOG(LogAnimation, Error, TEXT("Cannot create RelativeBodyAnimNotify. Reason: Must specify valid relative body notify subclass to create"));
+		UE_LOGF(LogAnimation, Error, "Cannot create RelativeBodyAnimNotify. Reason: Must specify valid relative body notify subclass to create");
 		return;
 	}
 
 	if (!PhysicsAssetOverride)
 	{
-		UE_LOG(LogAnimation, Warning, TEXT("RelativeBodyAnimModifier: No physics asset override specified, using skeletal mesh physics asset!"))
+		UE_LOGF(LogAnimation, Warning, "RelativeBodyAnimModifier: No physics asset override specified, using skeletal mesh physics asset!")
 	}
 
 	//Cache
 	UPhysicsAsset* PhysicsAsset = GetPhysicsAsset();
 	FReferenceSkeleton& RefSkeleton = SkeletalMeshAsset->GetRefSkeleton();
+
+	if (!PhysicsAsset)
+	{
+		UE_LOGF(LogAnimation, Error, "Cannot create RelativeBodyAnimNotify. Reason: Must specify valid physics asset");
+		return;
+	}
 
 	// TODO: Move cached data out of modifier (or check if it's outdated and only rebuild in that case)
 	CacheBodyDataForSourceMesh(CachedBodySourceData);
@@ -89,7 +96,7 @@ void URelativeBodyAnimModifier::OnApply_Implementation(UAnimSequence* InAnimatio
 		if (bUseDenseNotifyInfo)
 		{
 			FName TrackName("RelBody-<" + SkeletalMeshAsset->GetName() + ">");
-			UE_LOG(LogAnimation, Verbose, TEXT("TrackName %d: '%s'."), GeneratedNotifyTracks.Num()-1, *TrackName.ToString());
+			UE_LOGF(LogAnimation, Verbose, "TrackName %d: '%ls'.", GeneratedNotifyTracks.Num()-1, *TrackName.ToString());
 			const bool bDoesTrackNameAlreadyExist = UAnimationBlueprintLibrary::IsValidAnimNotifyTrackName(InAnimation, TrackName);
 			if (!bDoesTrackNameAlreadyExist)
 			{
@@ -109,6 +116,19 @@ void URelativeBodyAnimModifier::OnApply_Implementation(UAnimSequence* InAnimatio
 				{
 					continue;
 				}
+				
+				FName SourceBodyBoneName = RefSkeleton.GetBoneName(BodyIndicesToBoneIndices[BodyIndex1]);
+				int32 SourceBodyIdx = PhysicsAsset->FindBodyIndex(SourceBodyBoneName);
+				if (SourceBodyIdx == INDEX_NONE)
+				{
+					continue;
+				}
+				FKShapeElem* ShapeElem1 = PhysicsAsset->SkeletalBodySetups[SourceBodyIdx]->AggGeom.GetElement(0);
+				FTransform3f BodyTransform1(ShapeElem1->GetTransform());
+				FVector3f ElementScale3D1 = FRelativeBodyPhysicsUtils::CalcReferenceShapeScale3D(ShapeElem1);
+				BodyTransform1.SetScale3D(ElementScale3D1);
+				BakedAnimNotifyInfo->OffsetTransformsForBones.Emplace(SourceBodyBoneName, BodyTransform1);
+				
 				for (int32 BodyIndex2 = BodyIndex1 + 1; BodyIndex2 < NumBodies; ++BodyIndex2)
 				{
 					if (BodyIndicesToIgnore[BodyIndex2]) continue;
@@ -178,12 +198,12 @@ void URelativeBodyAnimModifier::OnApply_Implementation(UAnimSequence* InAnimatio
 			GetSkinnedVertices(VLocations, CacheToLocals);
 
 			// build a spatial hash grid
-			TArray<UE::Geometry::TPointHashGrid3f<int32>*> BodiesVertHash;
+			TArray<TUniquePtr<UE::Geometry::TPointHashGrid3f<int32>>> BodiesVertHash;
 			BodiesVertHash.SetNum(NumBodies);
 			size_t count = 0;
 			for (int32 BodyIndex = 0; BodyIndex < NumBodies; ++BodyIndex)
 			{
-				BodiesVertHash[BodyIndex] = new UE::Geometry::TPointHashGrid3f<int32>(HashGridCellSize, INDEX_NONE);
+				BodiesVertHash[BodyIndex] = MakeUnique<UE::Geometry::TPointHashGrid3f<int32>>(HashGridCellSize, INDEX_NONE);
 				BodiesVertHash[BodyIndex]->Reserve(VertexIndicesInfluencedByBodyIndices[BodyIndex].Num());
 				for (int32 VertexIndex : VertexIndicesInfluencedByBodyIndices[BodyIndex])
 				{
@@ -192,8 +212,6 @@ void URelativeBodyAnimModifier::OnApply_Implementation(UAnimSequence* InAnimatio
 			}
 
 			TArray<FName> ContactedBodyPairs;
-			TArray<FVector3f> ContactPoints;
-			ContactPoints.Empty();
 			if (BakedAnimNotifyInfo)
 			{
 				BakedAnimNotifyInfo->BodyPairsSampleTime[SampleIndex] = SampleTime;
@@ -265,15 +283,13 @@ void URelativeBodyAnimModifier::OnApply_Implementation(UAnimSequence* InAnimatio
 
 						FVector3f Loc1 = FRelativeBodyAnimUtils::CalcVertLocationInUnitBody(ContactPoint1, BoneName1, RefSkeleton, CacheToLocals, CachedBodySourceData.SourceRetargetGlobalPose, PhysicsAsset);
 						FVector3f Loc2 = FRelativeBodyAnimUtils::CalcVertLocationInUnitBody(ContactPoint2, BoneName2, RefSkeleton, CacheToLocals, CachedBodySourceData.SourceRetargetGlobalPose, PhysicsAsset);
-						ContactPoints.Add(Loc1);
-						ContactPoints.Add(Loc2);
 						
 						// Use your custom notify class
 						if (!bUseDenseNotifyInfo)
 						{
 							FName TrackName("<" + SkeletalMeshAsset->GetName() + ">" + BoneName1.ToString() + "-" + BoneName2.ToString());
 						
-							UE_LOG(LogAnimation, Verbose, TEXT("TrackName %d: '%s'."), GeneratedNotifyTracks.Num()-1, *TrackName.ToString());
+							UE_LOGF(LogAnimation, Verbose, "TrackName %d: '%ls'.", GeneratedNotifyTracks.Num()-1, *TrackName.ToString());
 							const bool bDoesTrackNameAlreadyExist = UAnimationBlueprintLibrary::IsValidAnimNotifyTrackName(InAnimation, TrackName);
 							if (!bDoesTrackNameAlreadyExist)
 							{
@@ -289,9 +305,12 @@ void URelativeBodyAnimModifier::OnApply_Implementation(UAnimSequence* InAnimatio
 						}
 						else if (BakedAnimNotifyInfo)
 						{
+							FTransform3f SourceBodyRot1(FTransform(BakedAnimNotifyInfo->OffsetTransformsForBones[BoneName1].GetRotation()));
+							FTransform3f SourceBodyRot2(FTransform(BakedAnimNotifyInfo->OffsetTransformsForBones[BoneName2].GetRotation()));
+							
 							size_t offset = SampleIndex*BakedAnimNotifyInfo->BodyPairs.Num();
-							BakedAnimNotifyInfo->BodyPairsLocalReference[offset+count*2+0] = Loc1;
-							BakedAnimNotifyInfo->BodyPairsLocalReference[offset+count*2+1] = Loc2;
+							BakedAnimNotifyInfo->BodyPairsLocalReference[offset+count*2+0] = SourceBodyRot1.TransformPosition(Loc1);
+							BakedAnimNotifyInfo->BodyPairsLocalReference[offset+count*2+1] = SourceBodyRot2.TransformPosition(Loc2);
 						}
 					}
 					count++;
@@ -366,7 +385,7 @@ void URelativeBodyAnimModifier::CacheBodyDataForSourceMesh(FRelativeBodySourceDa
 			int32 InfluenceBoneIndex = BoneWeights[InfluenceIndex].GetBoneIndex();
 			float InfluenceBoneWeight = BoneWeights[InfluenceIndex].GetWeight();
 			FName InfluenceBoneName = RefSkeleton.GetBoneName(InfluenceBoneIndex);
-			UE_LOG(LogAnimation, Log, TEXT("Source %d: Bone '%s'[%f]."), VertexIndex, *InfluenceBoneName.ToString(), InfluenceBoneWeight);
+			UE_LOGF(LogAnimation, Log, "Source %d: Bone '%ls'[%f].", VertexIndex, *InfluenceBoneName.ToString(), InfluenceBoneWeight);
 			if (InfluenceBoneWeight > VertexMajorBoneWeight)
 			{
 				VertexMajorBoneIndex = InfluenceBoneIndex;
@@ -422,7 +441,7 @@ void URelativeBodyAnimModifier::CacheBodyDataForSourceMesh(FRelativeBodySourceDa
 
 		OutSourceData.BodyIndicesToIgnore[idx] = true;
 		OutSourceData.IsDomainBody[idx] = false;
-		UE_LOG(LogAnimation, Log, TEXT("%d: Bone '%s' [%d verts]."), idx, *BoneName.ToString(), OutSourceData.SourceVertexIndicesInfluencedByBodyIndices[idx].Num());
+		UE_LOGF(LogAnimation, Log, "%d: Bone '%ls' [%d verts].", idx, *BoneName.ToString(), OutSourceData.SourceVertexIndicesInfluencedByBodyIndices[idx].Num());
 	}
 	for (FName BodyName : DomainBodyNames)
 	{

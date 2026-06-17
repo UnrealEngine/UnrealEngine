@@ -14,6 +14,7 @@
 #include "PixelStreaming2Trace.h"
 #include "RenderTargetPool.h"
 #include "Stats.h"
+#include "UtilsString.h"
 
 namespace UE::PixelStreaming2
 {
@@ -44,53 +45,12 @@ namespace UE::PixelStreaming2
 		int32_t Width = Frame._buffer->GetWidth();
 		int32_t Height = Frame._buffer->GetHeight();
 
-		if (Frame._buffer->GetFormat() != EpicRtcPixelFormat::Native)
+		EpicRtcPixelFormat BufferFormat = Frame._buffer->GetFormat();
+		// Buffers that report an I420 format are backed by EpicRtc internal buffers and not PixelCapture buffers
+		if (BufferFormat == EpicRtcPixelFormat::I420)
 		{
-			UE_LOGFMT(LogPixelStreaming2RTC, Error, "Received an EpicRtcVideoFrame that doesn't have a native buffer!");
-			return;
-		}
-
-		FEpicRtcVideoBuffer* const BaseFrameBuffer = static_cast<FEpicRtcVideoBuffer*>(Frame._buffer);
-		if (!BaseFrameBuffer)
-		{
-			return;
-		}
-
-		if (BaseFrameBuffer->GetBufferFormat() == PixelCaptureBufferFormat::FORMAT_RHI)
-		{
-			FEpicRtcVideoBufferRHI* const FrameBuffer = static_cast<FEpicRtcVideoBufferRHI*>(Frame._buffer);
-			if (FrameBuffer == nullptr)
-			{
-				return;
-			}
-
-			TSharedPtr<FVideoResourceRHI, ESPMode::ThreadSafe> VideoResource = FrameBuffer->GetVideoResource();
-
-			TWeakPtr<FEpicRtcVideoSink> WeakSink = AsWeak();
-			ENQUEUE_RENDER_COMMAND(CaptureDecodedFrameCommand)
-			([WeakSink, VideoResource, Width, Height](FRHICommandList& RHICmdList) {
-				if (TSharedPtr<FEpicRtcVideoSink> PinnedSink = WeakSink.Pin())
-				{
-					TSharedPtr<FVideoResourceRHI, ESPMode::ThreadSafe> LocalVideoResource = VideoResource;
-					if (LocalVideoResource->GetFormat() != EVideoFormat::BGRA)
-					{
-						LocalVideoResource = LocalVideoResource->TransformResource(FVideoDescriptor(EVideoFormat::BGRA, Width, Height));
-					}
-
-					auto& Raw = LocalVideoResource->GetRaw();
-					PinnedSink->VideoCapturer->OnFrame(FPixelCaptureInputFrameRHI(Raw.Texture));
-				}
-			});
-		}
-		else if (BaseFrameBuffer->GetBufferFormat() == PixelCaptureBufferFormat::FORMAT_I420)
-		{
-			FEpicRtcVideoBufferI420* const FrameBuffer = static_cast<FEpicRtcVideoBufferI420*>(Frame._buffer);
-			if (FrameBuffer == nullptr)
-			{
-				return;
-			}
-
-			TSharedPtr<FPixelCaptureBufferI420> I420Buffer = FrameBuffer->GetBuffer();
+			TSharedPtr<FPixelCaptureBufferI420> I420Buffer = MakeShared<FPixelCaptureBufferI420>(Width, Height);
+			FMemory::Memcpy(I420Buffer->GetMutableDataY(), Frame._buffer->GetData(), I420Buffer->GetSize());
 
 			TWeakPtr<FEpicRtcVideoSink> WeakSink = AsWeak();
 			ENQUEUE_RENDER_COMMAND(CaptureDecodedFrameCommand)
@@ -100,6 +60,59 @@ namespace UE::PixelStreaming2
 					PinnedSink->VideoCapturer->OnFrame(FPixelCaptureInputFrameI420(I420Buffer));
 				}
 			});
+		}
+		// Buffers that report a Native format are backed by PixelCapture buffers
+		else if (BufferFormat == EpicRtcPixelFormat::Native)
+		{
+			FEpicRtcVideoBuffer* const BaseFrameBuffer = static_cast<FEpicRtcVideoBuffer*>(Frame._buffer);
+			if (!BaseFrameBuffer)
+			{
+				return;
+			}
+			if (BaseFrameBuffer->GetBufferFormat() == PixelCaptureBufferFormat::FORMAT_RHI)
+			{
+				FEpicRtcVideoBufferRHI* const FrameBuffer = static_cast<FEpicRtcVideoBufferRHI*>(Frame._buffer);
+				if (FrameBuffer == nullptr)
+				{
+					return;
+				}
+				TSharedPtr<FVideoResourceRHI, ESPMode::ThreadSafe> VideoResource = FrameBuffer->GetVideoResource();
+				TWeakPtr<FEpicRtcVideoSink>						   WeakSink = AsWeak();
+				ENQUEUE_RENDER_COMMAND(CaptureDecodedFrameCommand)
+				([WeakSink, VideoResource, Width, Height](FRHICommandList& RHICmdList) {
+					if (TSharedPtr<FEpicRtcVideoSink> PinnedSink = WeakSink.Pin())
+					{
+						TSharedPtr<FVideoResourceRHI, ESPMode::ThreadSafe> LocalVideoResource = VideoResource;
+						if (LocalVideoResource->GetFormat() != EVideoFormat::BGRA)
+						{
+							LocalVideoResource = LocalVideoResource->TransformResource(FVideoDescriptor(EVideoFormat::BGRA, Width, Height));
+						}
+						auto& Raw = LocalVideoResource->GetRaw();
+						PinnedSink->VideoCapturer->OnFrame(FPixelCaptureInputFrameRHI(Raw.Texture));
+					}
+				});
+			}
+			else if (BaseFrameBuffer->GetBufferFormat() == PixelCaptureBufferFormat::FORMAT_I420)
+			{
+				FEpicRtcVideoBufferI420* const FrameBuffer = static_cast<FEpicRtcVideoBufferI420*>(Frame._buffer);
+				if (FrameBuffer == nullptr)
+				{
+					return;
+				}
+				TSharedPtr<FPixelCaptureBufferI420> I420Buffer = FrameBuffer->GetBuffer();
+				TWeakPtr<FEpicRtcVideoSink>			WeakSink = AsWeak();
+				ENQUEUE_RENDER_COMMAND(CaptureDecodedFrameCommand)
+				([WeakSink, I420Buffer](FRHICommandList& RHICmdList) {
+					if (TSharedPtr<FEpicRtcVideoSink> PinnedSink = WeakSink.Pin())
+					{
+						PinnedSink->VideoCapturer->OnFrame(FPixelCaptureInputFrameI420(I420Buffer));
+					}
+				});
+			}
+		}
+		else
+		{
+			UE_LOGFMT(LogPixelStreaming2RTC, Error, "Received an EpicRtcVideoFrame with an unhandled buffer format. Expected EpicRtcPixelFormat::I420 or EpicRtcPixelFormat::Native! Received: {0}", ToString(BufferFormat));
 		}
 	}
 

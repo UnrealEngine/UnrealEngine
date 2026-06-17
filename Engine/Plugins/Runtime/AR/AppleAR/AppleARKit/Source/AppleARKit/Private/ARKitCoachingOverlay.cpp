@@ -82,19 +82,19 @@
 - (void)coachingOverlayViewWillActivate:(ARCoachingOverlayView *)coachingOverlayView
 {
 	// TODO: notify the user about this event
-	UE_LOG(LogAppleARKit, Log, TEXT("FARKitCoachingOverlay: coachingOverlayViewWillActivate"));
+	UE_LOGF(LogAppleARKit, Log, "FARKitCoachingOverlay: coachingOverlayViewWillActivate");
 }
 
 - (void)coachingOverlayViewDidDeactivate:(ARCoachingOverlayView *)coachingOverlayView
 {
 	// TODO: notify the user about this event
-	UE_LOG(LogAppleARKit, Log, TEXT("FARKitCoachingOverlay: coachingOverlayViewDidDeactivate"));
+	UE_LOGF(LogAppleARKit, Log, "FARKitCoachingOverlay: coachingOverlayViewDidDeactivate");
 }
 
 - (void)coachingOverlayViewDidRequestSessionReset:(ARCoachingOverlayView *)coachingOverlayView
 {
 	// TODO: notify the user about this event
-	UE_LOG(LogAppleARKit, Log, TEXT("FARKitCoachingOverlay: coachingOverlayViewDidRequestSessionReset"));
+	UE_LOGF(LogAppleARKit, Log, "FARKitCoachingOverlay: coachingOverlayViewDidRequestSessionReset");
 }
 @end
 

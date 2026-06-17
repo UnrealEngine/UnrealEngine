@@ -40,7 +40,7 @@ void FOutputGameplayTagQueryColumn::SetOutputs(FChooserEvaluationContext& Contex
 #if CHOOSER_DEBUGGING_ENABLED
 			UE_ASSET_LOG(LogChooser, Error, Context.DebuggingInfo.CurrentChooser, TEXT("Invalid index %d passed to FOutputGameplayTagQueryColumn::SetOutputs"), RowIndex);
 #else
-			UE_LOG(LogChooser, Error, TEXT("Invalid index %d passed to FOutputGameplayTagQueryColumn::SetOutputs"), RowIndex);
+			UE_LOGF(LogChooser, Error, "Invalid index %d passed to FOutputGameplayTagQueryColumn::SetOutputs", RowIndex);
 #endif
 		}
 	}
@@ -55,17 +55,17 @@ void FOutputGameplayTagQueryColumn::SetOutputs(FChooserEvaluationContext& Contex
 		FPropertyBagPropertyDesc PropertyDesc(PropertyName, EPropertyBagPropertyType::Struct, FGameplayTagQuery::StaticStruct());
 		PropertyDesc.MetaData.Add(FPropertyBagPropertyDescMetaData("DisplayName", DisplayName.ToString()));
 		PropertyBag.AddProperties({PropertyDesc});
-		PropertyBag.SetValueStruct(PropertyName, RowValues[RowIndex]);
+		PropertyBag.SetValueStruct(PropertyName, GetValueForIndex(RowIndex));
 	}
 
 	void FOutputGameplayTagQueryColumn::SetFromDetails(FInstancedPropertyBag& PropertyBag, int32 ColumnIndex, int32 RowIndex)
 	{
 		FName PropertyName("RowData", ColumnIndex);
-		
+
 		TValueOrError<FStructView, EPropertyBagResult> Result = PropertyBag.GetValueStruct(PropertyName, FGameplayTagQuery::StaticStruct());
 		if (FStructView* StructView = Result.TryGetValue())
 		{
-			RowValues[RowIndex] = StructView->Get<FGameplayTagQuery>();
+			GetValueForIndex(RowIndex) = StructView->Get<FGameplayTagQuery>();
 		}
-	}	
+	}
 #endif

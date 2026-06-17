@@ -151,7 +151,9 @@ TSharedRef<SWidget> UAudioMaterialSlider::RebuildWidget()
 		.MouseUsesStep(bMouseUsesStep)
 		.StepSize(StepSize)
 		.AudioMaterialSliderStyle(&WidgetStyle)
-		.OnValueChanged(BIND_UOBJECT_DELEGATE(FOnFloatValueChanged, HandleOnValueChanged));
+		.OnValueChanged(BIND_UOBJECT_DELEGATE(FOnFloatValueChanged, HandleOnValueChanged))
+		.OnMouseCaptureBegin(BIND_UOBJECT_DELEGATE(FSimpleDelegate, HandleOnMouseCaptureBegin))
+		.OnMouseCaptureEnd(BIND_UOBJECT_DELEGATE(FSimpleDelegate, HandleOnMouseCaptureEnd));
 
 	return Slider.ToSharedRef();
 }
@@ -161,8 +163,18 @@ void UAudioMaterialSlider::HandleOnValueChanged(float InValue)
 	if (Value != InValue)
 	{
 		Value = InValue;
-		OnValueChanged.Broadcast(InValue);	
+		OnValueChanged.Broadcast(InValue);
 	}
+}
+
+void UAudioMaterialSlider::HandleOnMouseCaptureBegin()
+{
+	OnMouseCaptureBegin.Broadcast();
+}
+
+void UAudioMaterialSlider::HandleOnMouseCaptureEnd()
+{
+	OnMouseCaptureEnd.Broadcast();
 }
 
 #undef LOCTEXT_NAMESPACE

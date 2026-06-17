@@ -208,6 +208,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		, bGenerateGlobalCollisionData(false)
 		, bGenerateGlobalCrumblingData(false)
 		, bGenerateGlobalCrumblingChildrenData(false)
+		, bGenerateGlobalTrailingData(false)
 		, EnableGravity(true)
 		, UseInertiaConditioning(true)
 		, UseCCD(false)
@@ -219,6 +220,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		, bUseSimplicialsWhenAvailable(false)
 		, bUseDamagePropagation(false)
 		, bOptimizeForRuntimeMemory(false)
+		, bGyroscopicTorqueEnabled(false)
 		, PositionSolverIterations(8)
 		, VelocitySolverIterations(1)
 		, ProjectionSolverIterations(1)
@@ -230,8 +232,12 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		, SleepThresholdMultiplier(1.0f)
 		, GravityGroupIndex(0)
 		, OneWayInteractionLevel(INDEX_NONE)
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		, SimulationFilterData()
 		, QueryFilterData()
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		, ShapeFilterData()
+		, ShapeInstanceData()
 		, UserData(nullptr)
 #if SIMULATIONPARAMETERS_CACHE_PARAMETERS
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -287,6 +293,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		, bGenerateGlobalCollisionData(Other.bGenerateGlobalCollisionData)
 		, bGenerateGlobalCrumblingData(Other.bGenerateGlobalCrumblingData)
 		, bGenerateGlobalCrumblingChildrenData(Other.bGenerateGlobalCrumblingChildrenData)
+		, bGenerateGlobalTrailingData(Other.bGenerateGlobalTrailingData)
 		, EnableGravity(Other.EnableGravity)
 		, UseInertiaConditioning(Other.UseInertiaConditioning)
 		, UseCCD(Other.UseCCD)
@@ -298,6 +305,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		, bUseSimplicialsWhenAvailable(Other.bUseSimplicialsWhenAvailable)
 		, bUseDamagePropagation(Other.bUseDamagePropagation)
 		, bOptimizeForRuntimeMemory(Other.bOptimizeForRuntimeMemory)
+		, bGyroscopicTorqueEnabled(Other.bGyroscopicTorqueEnabled)
 		, PositionSolverIterations(Other.PositionSolverIterations)
 		, VelocitySolverIterations(Other.VelocitySolverIterations)
 		, ProjectionSolverIterations(Other.ProjectionSolverIterations)
@@ -309,8 +317,12 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		, SleepThresholdMultiplier(Other.SleepThresholdMultiplier)
 		, GravityGroupIndex(Other.GravityGroupIndex)
 		, OneWayInteractionLevel(Other.OneWayInteractionLevel)
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		, SimulationFilterData(Other.SimulationFilterData)
 		, QueryFilterData(Other.QueryFilterData)
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		, ShapeFilterData(Other.ShapeFilterData)
+		, ShapeInstanceData(Other.ShapeInstanceData)
 		, UserData(Other.UserData)
 #if SIMULATIONPARAMETERS_CACHE_PARAMETERS
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -399,6 +411,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	bool bGenerateGlobalCollisionData : 1;
 	bool bGenerateGlobalCrumblingData : 1;
 	bool bGenerateGlobalCrumblingChildrenData : 1;
+	bool bGenerateGlobalTrailingData : 1;
 
 	bool EnableGravity : 1;
 	bool UseInertiaConditioning : 1;
@@ -412,10 +425,11 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	bool bUseDamagePropagation : 1;
 	bool bOptimizeForRuntimeMemory : 1;
+	bool bGyroscopicTorqueEnabled : 1;
 
-	uint8 PositionSolverIterations;
-	uint8 VelocitySolverIterations;
-	uint8 ProjectionSolverIterations;
+	int32 PositionSolverIterations;
+	int32 VelocitySolverIterations;
+	int32 ProjectionSolverIterations;
 
 	float BreakDamagePropagationFactor;
 	float ShockDamagePropagationFactor;
@@ -428,8 +442,12 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	int32 GravityGroupIndex;
 	int32 OneWayInteractionLevel;
 
+	UE_DEPRECATED(5.8, "Use ShapeFilterData and ShapeInstanceData instead")
 	FCollisionFilterData SimulationFilterData;
+	UE_DEPRECATED(5.8, "Use ShapeFilterData and ShapeInstanceData instead")
 	FCollisionFilterData QueryFilterData;
+	Chaos::Filter::FShapeFilterData ShapeFilterData;
+	Chaos::Filter::FInstanceData ShapeInstanceData;
 
 	void* UserData;
 

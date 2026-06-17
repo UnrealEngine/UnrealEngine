@@ -34,11 +34,11 @@ namespace HordeAgent.Leases.Handlers
 			arguments.Add($"-SessionId={session.SessionId}");
 			arguments.Add($"-LeaseId={leaseId}");
 			arguments.Add($"-WorkingDir={session.WorkingDir}");
-			arguments.Add($"-Task={Convert.ToBase64String(conformTask.ToByteArray())}");
 
 			FileReference driverAssembly = FileReference.Combine(new DirectoryReference(AppContext.BaseDirectory), "JobDriver", "JobDriver.dll");
 
 			Dictionary<string, string> environment = ManagedProcess.GetCurrentEnvVars();
+			environment["UE_HORDE_JOB_DRIVER_TASK_ARG"] = $"-Task={Convert.ToBase64String(conformTask.ToByteArray())}";
 			environment[HordeHttpClient.HordeUrlEnvVarName] = session.HordeClient.ServerUrl.ToString();
 			environment[HordeHttpClient.HordeTokenEnvVarName] = await session.HordeClient.GetAccessTokenAsync(false, cancellationToken) ?? String.Empty;
 			environment["UE_LOG_JSON_TO_STDOUT"] = "1";
@@ -46,7 +46,7 @@ namespace HordeAgent.Leases.Handlers
 			int exitCode = await RunDotNetProcessAsync(driverAssembly, arguments, environment, AgentApp.IsSelfContained, serverLogger, cancellationToken);
 			serverLogger.LogInformation("Driver finished with exit code {ExitCode}", exitCode);
 
-			return (exitCode == 0) ? LeaseResult.Success : LeaseResult.Failed;
+			return (exitCode == 0) ? LeaseResult.Success : new LeaseResult(LeaseOutcome.Failed, LeaseOutcomeReason.NonZeroExitCode);
 		}
 	}
 

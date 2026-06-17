@@ -2,7 +2,6 @@
 
 #include "MovieSceneSection.h"
 #include "MovieScene.h"
-#include "MovieSceneTrack.h"
 #include "MovieSceneSequence.h"
 #include "MovieSceneCommonHelpers.h"
 #include "MovieSceneTimeHelpers.h"
@@ -1098,6 +1097,19 @@ bool UMovieSceneSection::ShouldUpgradeEntityData(FArchive& Ar, FMovieSceneEvalua
 }
 
 #if WITH_EDITOR
+
+bool UMovieSceneSection::IsLocalEvalDisabled() const
+{
+	if (bIsLocalEvalDisabled)
+	{
+		return true;
+	}
+	if (UMovieSceneTrack* Track = GetTypedOuter<UMovieSceneTrack>())
+	{
+		return Track->IsRowEvalDisabled(GetRowIndex(), /*bInCheckLocal=*/true);
+	}
+	return false;
+}
 
 void UMovieSceneSection::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {

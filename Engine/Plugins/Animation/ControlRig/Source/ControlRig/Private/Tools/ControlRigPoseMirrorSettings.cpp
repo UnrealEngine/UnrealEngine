@@ -9,7 +9,7 @@ UControlRigPoseMirrorSettings::UControlRigPoseMirrorSettings()
 {
 	MirrorAxis = EAxis::X;
 	AxisToFlip = EAxis::X;
-	MirrorMatchTolerance = .2;
+	MirrorMatchTolerance = .28;
 }
 
 #if WITH_EDITOR

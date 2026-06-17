@@ -18,10 +18,12 @@
 #include "TraceServices/Model/NetProfiler.h"
 
 // TraceInsightsCore
+#include "InsightsCore/Common/Stopwatch.h"
 #include "InsightsCore/Table/ViewModels/Table.h"
 #include "InsightsCore/Table/ViewModels/TableColumn.h"
 
 // TraceInsights
+#include "Insights/InsightsManager.h"
 #include "Insights/InsightsStyle.h"
 #include "Insights/NetworkingProfiler/NetworkingProfilerManager.h"
 #include "Insights/NetworkingProfiler/ViewModels/NetStatsViewColumnFactory.h"
@@ -574,7 +576,7 @@ void SNetStatsView::UpdateTree()
 	const double TotalTime = Stopwatch.GetAccumulatedTime();
 	if (TotalTime > 0.1)
 	{
-		UE_LOG(LogNetworkingProfiler, Log, TEXT("[NetStats] Tree view updated in %.3fs (%d events) --> G:%.3fs + S:%.3fs + F:%.3fs"),
+		UE_LOGF(LogNetworkingProfiler, Log, "[NetStats] Tree view updated in %.3fs (%d events) --> G:%.3fs + S:%.3fs + F:%.3fs",
 			TotalTime, NetEventNodes.Num(), Time1, Time2 - Time1, TotalTime - Time2);
 	}
 }
@@ -807,7 +809,6 @@ TSharedRef<ITableRow> SNetStatsView::TreeView_OnGenerateRow(FNetEventNodePtr Net
 		.OnSetHoveredCell(this, &SNetStatsView::TableRow_SetHoveredCell)
 		.OnGetColumnOutlineHAlignmentDelegate(this, &SNetStatsView::TableRow_GetColumnOutlineHAlignment)
 		.HighlightText(this, &SNetStatsView::TableRow_GetHighlightText)
-		.HighlightedNodeName(this, &SNetStatsView::TableRow_GetHighlightedNodeName)
 		.TablePtr(Table)
 		.NetEventNodePtr(NetEventNodePtr);
 
@@ -839,15 +840,15 @@ void SNetStatsView::TableRow_SetHoveredCell(TSharedPtr<FTable> InTablePtr, TShar
 EHorizontalAlignment SNetStatsView::TableRow_GetColumnOutlineHAlignment(const FName ColumnId) const
 {
 	const TIndirectArray<SHeaderRow::FColumn>& Columns = TreeViewHeaderRow->GetColumns();
-	const int32 LastColumnIdx = Columns.Num() - 1;
 
 	// First column
-	if (Columns[0].ColumnId == ColumnId)
+	if (Columns.Num() == 0 ||
+		Columns[0].ColumnId == ColumnId)
 	{
 		return HAlign_Left;
 	}
 	// Last column
-	else if (Columns[LastColumnIdx].ColumnId == ColumnId)
+	else if (Columns[Columns.Num() - 1].ColumnId == ColumnId)
 	{
 		return HAlign_Right;
 	}
@@ -862,13 +863,6 @@ EHorizontalAlignment SNetStatsView::TableRow_GetColumnOutlineHAlignment(const FN
 FText SNetStatsView::TableRow_GetHighlightText() const
 {
 	return SearchBox->GetText();
-}
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-FName SNetStatsView::TableRow_GetHighlightedNodeName() const
-{
-	return HighlightedNodeName;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -1496,7 +1490,7 @@ void SNetStatsView::RebuildTree(bool bResync)
 	if (TotalTime > 0.01)
 	{
 		const double SyncTime = SyncStopwatch.GetAccumulatedTime();
-		UE_LOG(LogNetworkingProfiler, Log, TEXT("[NetStats] Tree view rebuilt in %.4fs (sync: %.4fs + update: %.4fs) --> %d net events (%d added)"),
+		UE_LOGF(LogNetworkingProfiler, Log, "[NetStats] Tree view rebuilt in %.4fs (sync: %.4fs + update: %.4fs) --> %d net events (%d added)",
 			TotalTime, SyncTime, TotalTime - SyncTime, NetEventNodes.Num(), NetEventNodes.Num() - PreviousNodeCount);
 	}
 }
@@ -1603,7 +1597,7 @@ void SNetStatsView::UpdateStatsInternal()
 	Stopwatch.Stop();
 	const double TotalTime = Stopwatch.GetAccumulatedTime();
 	const double AggregationTime = AggregationStopwatch.GetAccumulatedTime();
-	UE_LOG(LogNetworkingProfiler, Log, TEXT("[NetStats] Aggregated stats updated in %.4fs (%.4fs + %.4fs)"),
+	UE_LOGF(LogNetworkingProfiler, Log, "[NetStats] Aggregated stats updated in %.4fs (%.4fs + %.4fs)",
 		TotalTime, AggregationTime, TotalTime - AggregationTime);
 }
 

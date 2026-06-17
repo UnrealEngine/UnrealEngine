@@ -15,14 +15,14 @@ namespace UE::DataLinkOAuth::Private
 	{
 		if (!bInProcessedSuccessfully || !InResponse.IsValid())
 		{
-			UE_LOG(LogDataLinkOAuth, Error, TEXT("OAuth Code Exchange failed to be processed."));
+			UE_LOGF(LogDataLinkOAuth, Error, "OAuth Code Exchange failed to be processed.");
 			return FString();
 		}
 
 		const int32 ResponseCode = InResponse->GetResponseCode();
 		if (!EHttpResponseCodes::IsOk(ResponseCode))
 		{
-			UE_LOG(LogDataLinkOAuth, Error, TEXT("OAuth Code Exchange failed with response code %d"), ResponseCode);
+			UE_LOGF(LogDataLinkOAuth, Error, "OAuth Code Exchange failed with response code %d", ResponseCode);
 			return FString();
 		}
 
@@ -34,7 +34,7 @@ bool UE::DataLinkOAuth::ExchangeAuthCodeForAccess(const FExchangeAuthCodeParams&
 {
 	if (InParams.AuthCodeView.IsEmpty())
 	{
-		UE_LOG(LogDataLinkOAuth, Error, TEXT("OAuth Code Exchange Failed. Invalid Auth Code."));
+		UE_LOGF(LogDataLinkOAuth, Error, "OAuth Code Exchange Failed. Invalid Auth Code.");
 		return false;
 	}
 
@@ -47,7 +47,7 @@ bool UE::DataLinkOAuth::ExchangeAuthCodeForAccess(const FExchangeAuthCodeParams&
 
 	if (!InParams.OAuthSettings->BuildExchangeCodeTokenUrl(RequestUrl, OAuthInstance, InParams.AuthCodeView))
 	{
-		UE_LOG(LogDataLinkOAuth, Error, TEXT("OAuth Code Exchange Failed. Could not build request URL. (Settings: %s)")
+		UE_LOGF(LogDataLinkOAuth, Error, "OAuth Code Exchange Failed. Could not build request URL. (Settings: %ls)"
 			, *InParams.OAuthSettings->GetName());
 		return false;
 	}

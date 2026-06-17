@@ -1,13 +1,15 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AutoRTFM.h"
-#include "AutoRTFMTesting.h"
+#include "AutoRTFM/Testing.h"
+#include "AutoRTFM/AutoRTFMTestingUE.h"
 #include "CoreMinimal.h"
 #include "Misc/EventPool.h"
 #include "Misc/LazySingleton.h"
+#include "Misc/CString.h"
 #include "Misc/PackageName.h"
+#include "Misc/StringBuilder.h"
 #include "RequiredProgramMainCPPInclude.h" // required for ue programs
-#include "HAL/MallocLeakDetection.h"
 #include "UObject/GCObject.h"
 #include "Serialization/PackageStore.h"
 
@@ -16,60 +18,51 @@ IMPLEMENT_APPLICATION(AutoRTFMTests, "AutoRTFMTests");
 #define CATCH_AMALGAMATED_CUSTOM_MAIN
 #include "catch_amalgamated.cpp"
 
-class FListener final : public Catch::EventListenerBase
-{
-public:
-	using Catch::EventListenerBase::EventListenerBase;
-
-	void testCaseStarting(const Catch::TestCaseInfo&) override
-	{
-		FMallocLeakDetection::Get().SetAllocationCollection(true);
-	}
-
-	void testCaseEnded(const Catch::TestCaseStats&) override
-	{
-		FMallocLeakDetection::Get().SetAllocationCollection(false);
-	}
-
-	void testRunEnded(const Catch::TestRunStats&) override
-	{
-	}
-};
-
-CATCH_REGISTER_LISTENER(FListener)
-
 void AutoRTFM::Testing::AssertionFailure(const char* Expression, const char* File, int Line)
 {
 	FAIL(File << ":" << Line << ": " << Expression);
 }
 
-// Checks for memory leaks. Returns true if no leaks were found, otherwise all
-// leaks are printed to stderr and false is returned.
-bool CheckNoMemoryLeaks();
-
 int RunTests(int ArgC, const char* ArgV[])
 {
 	FTaskTagScope Scope(ETaskTag::EGameThread);
-
-	{
-		// measure_environment lazily allocates an Environment pointer on first
-		// call, and holds this in a static variable. Pre-allocate this with the
-		// leak detector disabled to prevent this being reported as a leak.
-		MALLOCLEAK_IGNORE_SCOPE();
-		Catch::Benchmark::Detail::measure_environment<Catch::Benchmark::default_clock>();
-	}
 
 	Catch::Session Session;
 
 	bool bNoRetry = false;
 	bool bRetryNestedToo = false;
 	bool bEnableBenchmarks = false;
+	AUTORTFM_SANITIZER_ONLY(bool bSanitizerRecordWriteCallstacks = false);
 
 	Session.cli(Session.cli()
 		| Catch::Clara::Opt(bNoRetry)["--no-retry"]
 		| Catch::Clara::Opt(bRetryNestedToo)["--retry-nested-too"]
-		| Catch::Clara::Opt(bEnableBenchmarks)["--enable-benchmarks"]);
+		| Catch::Clara::Opt(bEnableBenchmarks)["--enable-benchmarks"]
+#if AUTORTFM_SANITIZER
+		| Catch::Clara::Opt(bSanitizerRecordWriteCallstacks)["--sanitizer-record-write-callstacks"]
+#endif
+	);
 
+	TStringBuilder<256> CommandLine(InPlace,
+		TEXT("-Multiprocess -csvNoProcessingThread -LogCmds=\"LogCsvProfiler off, LogStreaming off, LogUObjectGlobals off, LogPackageName off, LogAutoRTFM warning\" -AsyncLoadingThread"));
+#if FORCE_USE_STATS
+	CommandLine << TEXT(" -LoadTimeStatsForCommandlet");
+#endif
+	// Allow callers to pass "... -- <UnrealArgs>" on the commandline
+	int OriginalArgC = ArgC;
+	for (int N = 0; N < OriginalArgC; ++N)
+	{
+		if (0 == FCStringAnsi::Strcmp(ArgV[N], "--"))
+		{
+			ArgC = N;
+			for (int CopiedIndex = N + 1; CopiedIndex < OriginalArgC; ++CopiedIndex)
+			{
+				CommandLine << TEXT(" ") << ArgV[CopiedIndex];
+			}
+			break;
+		}
+	}
+	
 	{
 		const int Result = Session.applyCommandLine(ArgC, ArgV);
 
@@ -86,10 +79,8 @@ int RunTests(int ArgC, const char* ArgV[])
 		}
 	}
 
-	FString CommandLine = TEXT("-Multiprocess -csvNoProcessingThread -LogCmds=\"LogCsvProfiler off, LogStreaming off, LogUObjectGlobals off, LogPackageName off, LogAutoRTFM warning\" -AsyncLoadingThread");
-#if FORCE_USE_STATS
-	CommandLine += TEXT(" -LoadTimeStatsForCommandlet");
-#endif
+	AUTORTFM_SANITIZER_ONLY(AutoRTFM::Sanitizer::SetRecordClosedWriteCallstacks(bSanitizerRecordWriteCallstacks));
+
 	GEngineLoop.PreInit(*CommandLine); // Note: Initializes AutoRTFM
 	GLog->SetCurrentThreadAsPrimaryThread();
 
@@ -118,13 +109,6 @@ int RunTests(int ArgC, const char* ArgV[])
 
 	// By default, crash on an internal abort to keep testing honest.
 	AutoRTFM::ForTheRuntime::SetInternalAbortAction(AutoRTFM::ForTheRuntime::EAutoRTFMInternalAbortActionState::Crash);
-
-	// Unexpected memory validation errors should be full assertions, without validation throttling.
-	AutoRTFM::ForTheRuntime::SetMemoryValidationLevel(AutoRTFM::EMemoryValidationLevel::Error);
-	AutoRTFM::ForTheRuntime::SetMemoryValidationThrottlingEnabled(false);
-
-	// Don't print memory validation stats.
-	AutoRTFM::ForTheRuntime::SetMemoryValidationStatisticsEnabled(false);
 
 	// A fake package store backend so we can actually load async packages for testing.
 	struct MyPackageStoreBackend final : IPackageStoreBackend
@@ -178,40 +162,57 @@ int RunTests(int ArgC, const char* ArgV[])
 	return Result;
 }
 
-int main(int ArgC, const char* ArgV[])
+AUTORTFM_DISABLE int main(int ArgC, const char* ArgV[])
 {
-	int Result = RunTests(ArgC, ArgV);
-	
-#if 0 // Memory leak detection disabled - see FORT-794390
-	if (0 == Result && !CheckNoMemoryLeaks() )
+#if AUTORTFM_ENABLE_TEST_UTILS
+	AutoRTFM::Testing::PrintCallstackOnCrash();
+
+	// Install the AutoRTFM memory tracking allocator to test heap allocation correctness.
+	constexpr bool bRecordAllocationStackTraces = false;
+	AutoRTFM::Testing::FTrackingAllocator AutoRTFMTrackingAllocator([](const char* Error) {
+		ensureMsgf(false, TEXT("AutoRTFM tracking allocator failure: %hs"), Error);
+	});
+	AutoRTFM::Testing::InterceptExternAPIs([&](autortfm_extern_api& API)
 	{
-		Result = -1;
+		AutoRTFMTrackingAllocator.Install(API, bRecordAllocationStackTraces);
+	});
+#endif // AUTORTFM_ENABLE_TEST_UTILS
+
+	const int Result = RunTests(ArgC, ArgV);
+
+#define CASE_CATCH_EXIT_CODE(X)														   \
+		case Catch::X:																   \
+			ensureMsgf(false, TEXT("AutoRTFM tests failed with ") TEXT(#X) TEXT(".")); \
+			return Result;
+
+	switch (Result)
+	{
+		CASE_CATCH_EXIT_CODE(UnspecifiedErrorExitCode)
+		CASE_CATCH_EXIT_CODE(NoTestsRunExitCode)
+		CASE_CATCH_EXIT_CODE(UnmatchedTestSpecExitCode)
+		CASE_CATCH_EXIT_CODE(AllTestsSkippedExitCode)
+		CASE_CATCH_EXIT_CODE(InvalidTestSpecExitCode)
+		CASE_CATCH_EXIT_CODE(TestFailureExitCode)
+
+		case 0:  // success
+			break;
+
+		default:
+			ensureMsgf(false, TEXT("AutoRTFM tests failed with code %d"), Result);
+			return Result;
 	}
-#endif
 
-	return 0 == FDebug::GetNumEnsureFailures() ? 0 : -1;
-}
+#undef CASE_CATCH_EXIT_CODE
 
-bool CheckNoMemoryLeaks()
-{
-	class FOutputDeviceStderr final : public FOutputDevice
+#if AUTORTFM_ENABLE_TEST_UTILS
+	if (size_t NumAllocated = AutoRTFMTrackingAllocator.TotalBytesAllocated(); NumAllocated != 0)
 	{
-	public:
-		void Serialize(const TCHAR* V, ELogVerbosity::Type Verbosity, const class FName& Category) override
-		{
-			std::cerr << reinterpret_cast<const char*>(StringCast<UTF8CHAR>(V).Get()) << std::endl;
-		}
-	};
-
-	FOutputDeviceStderr OutputDevice;
-	FMallocLeakReportOptions Options;
-	Options.OutputDevice = &OutputDevice;
-	int32 NumLeaks = FMallocLeakDetection::Get().DumpOpenCallstacks(TEXT("AutoRTFMTests"), Options);
-	if (NumLeaks > 0)
-	{
-		std::cerr << NumLeaks << " memory leaks detected" << std::endl;
-		return false;
+		// Change bRecordAllocationStackTraces to true to see leaked memory callstacks.
+		AutoRTFMTrackingAllocator.PrintAllocationCallstacks();
+		ensureMsgf(false, TEXT("AutoRTFM leaked %zu bytes"), NumAllocated);
+		return -1;
 	}
+#endif // AUTORTFM_ENABLE_TEST_UTILS
 
-	return true;
+	return FDebug::GetNumEnsureFailures() == 0 ? 0 : -1;
 }

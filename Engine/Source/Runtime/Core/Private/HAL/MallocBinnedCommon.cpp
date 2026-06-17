@@ -448,13 +448,13 @@ uint32 FBitTree::CountOnes(uint32 UpTo) const
 	const uint64* At = Bits + OffsetOfLastRow;
 	while (UpTo >= 64)
 	{
-		Result += FMath::CountBits(*At);
+		Result += FMath::CountBits64(*At);
 		At++;
 		UpTo -= 64;
 	}
 	if (UpTo)
 	{
-		Result += FMath::CountBits((*At) << (64 - UpTo));
+		Result += FMath::CountBits64((*At) << (64 - UpTo));
 	}
 	return Result;
 }
@@ -550,14 +550,16 @@ static FAutoConsoleVariableRef GMallocBinnedFlushRegisteredThreadCachesOnOneThre
 	GMallocBinnedFlushRegisteredThreadCachesOnOneThread,
 	TEXT("Whether or not to attempt to flush registered thread caches on one thread (enabled by default)."));
 
-#if UE_MBC_ALLOW_RUNTIME_TWEAKING
-
+#if UE_MBC_SUPPORT_RUNTIME_TLC_TOGGLE
 	int32 GMallocBinnedPerThreadCaches = UE_DEFAULT_GMallocBinnedPerThreadCaches;
 	static FAutoConsoleVariableRef GMallocBinnedPerThreadCachesCVar(
 		TEXT("MallocBinned.PerThreadCaches"),
 		GMallocBinnedPerThreadCaches,
 		TEXT("Enables per-thread caches of small (<= 32768 byte) allocations from FMallocBinned2/3")
 	);
+#endif
+
+#if UE_MBC_ALLOW_RUNTIME_TWEAKING
 
 	int32 GMallocBinnedBundleSize = UE_DEFAULT_GMallocBinnedBundleSize;
 	static FAutoConsoleVariableRef GMallocBinnedBundleSizeCVar(
@@ -586,10 +588,8 @@ static FAutoConsoleVariableRef GMallocBinnedFlushRegisteredThreadCachesOnOneThre
 		GMallocBinnedMaxBundlesBeforeRecycle,
 		TEXT("Number of freed bundles in the global recycler before it returns them to the system, per-block size. Limited by UE_DEFAULT_GBinned3MaxBundlesBeforeRecycle (currently 4)")
 	);
-
 #endif	//~UE_MBC_ALLOW_RUNTIME_TWEAKING
 
-uint32 FMallocBinnedCommonBase::BinnedTlsSlot = FPlatformTLS::InvalidTlsSlot;
 #if UE_MBC_ALLOCATOR_STATS
 	std::atomic<int64> FMallocBinnedCommonBase::TLSMemory(0);
 	std::atomic<int64> FMallocBinnedCommonBase::ConsolidatedMemory(0);
@@ -632,7 +632,7 @@ void FMallocBinnedCommonBase::GetAllocatorStatsInternal(FGenericMemoryStats& Out
 
 void FMallocBinnedCommonBase::UnrecognizedPointerFatalError(void* Ptr)
 {
-	UE_LOG(LogMemory, Fatal, TEXT("FMallocBinnedCommon attempted to GetAllocationSizeExternal on an unrecognized pointer %p"), Ptr);
+	UE_LOGF(LogMemory, Fatal, "FMallocBinnedCommon attempted to GetAllocationSizeExternal on an unrecognized pointer %p", Ptr);
 	FPlatformProcess::SleepInfinite(); // Unreachable
 }
 
@@ -676,7 +676,7 @@ void FMallocBinnedCommonBase::LogLargeAllocation(SIZE_T Size) const
 	// Skip first n entries as they are inside the allocator.
 	uint64* CallStack = &FullCallStack[CallStackEntriesToSkipCount];
 
-	UE_LOG(LogMemory, Log, TEXT("Allocating %d MB - 0x%08llx 0x%08llx 0x%08llx 0x%08llx 0x%08llx 0x%08llx 0x%08llx 0x%08llx 0x%08llx 0x%08llx 0x%08llx 0x%08llx 0x%08llx 0x%08llx 0x%08llx 0x%08llx"),
+	UE_LOGF(LogMemory, Log, "Allocating %d MB - 0x%08llx 0x%08llx 0x%08llx 0x%08llx 0x%08llx 0x%08llx 0x%08llx 0x%08llx 0x%08llx 0x%08llx 0x%08llx 0x%08llx 0x%08llx 0x%08llx 0x%08llx 0x%08llx",
 		   AllocationSizeInMB,
 		   CallStack[0],
 		   CallStack[1],
@@ -805,7 +805,7 @@ void FBinCallStackTracker::ForceCrash()
 		StackAllocationCallStacksFrame[Index] = AllocationCallStacksFrame[CallStackIndex];
 	}
 
-	UE_LOG(LogMemory, Fatal, TEXT("OOM Force crash requested by MallocBinned Light Weight CallStack tracker, Frame %d"), CallStackFrame.load(std::memory_order_relaxed));
+	UE_LOGF(LogMemory, Fatal, "OOM Force crash requested by MallocBinned Light Weight CallStack tracker, Frame %d", CallStackFrame.load(std::memory_order_relaxed));
 }
 // Enable back optimization
 UE_ENABLE_OPTIMIZATION_SHIP

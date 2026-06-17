@@ -88,7 +88,7 @@ static bool IsRunningAsJob()
 		if (!IsProcessInJob(GetCurrentProcess(), NULL, &bIsRunningInJob))
 		{
 			DWORD ErrNo = GetLastError();
-			UE_LOG(LogHAL, Warning, TEXT("IsProcessInJob(GetCurrentProcess(), NULL, &bIsRunningInJob) failed with GetLastError() = %d"),
+			UE_LOGF(LogHAL, Warning, "IsProcessInJob(GetCurrentProcess(), NULL, &bIsRunningInJob) failed with GetLastError() = %d",
 				ErrNo
 			);
 			return false;
@@ -110,19 +110,13 @@ void FWindowsPlatformMemory::Init()
 
 	FGenericPlatformMemory::Init();
 
-#if PLATFORM_32BITS
-	const int64 GB(1024*1024*1024);
-	SET_MEMORY_STAT(MCR_Physical, 2*GB); //2Gb of physical memory on win32
-	SET_MEMORY_STAT(MCR_PhysicalLLM, 5*GB);	// no upper limit on Windows. Choose 5GB because it's roughly the same as current consoles.
-#endif
-
 	if (IsRunningAsJob())
 	{
-		UE_LOG(LogMemory, Log, TEXT("Process is running as part of a Windows Job with separate resource limits"));
+		UE_LOGF(LogMemory, Log, "Process is running as part of a Windows Job with separate resource limits");
 	}
 
 	const FPlatformMemoryConstants& MemoryConstants = FPlatformMemory::GetConstants();
-	UE_LOG(LogMemory, Log, TEXT("Memory total: Physical=%.1fGB (%dGB approx) Virtual=%.1fGB"), 
+	UE_LOGF(LogMemory, Log, "Memory total: Physical=%.1fGB (%dGB approx) Virtual=%.1fGB", 
 		(double)MemoryConstants.TotalPhysical/1024.0/1024.0/1024.0,
 		MemoryConstants.TotalPhysicalGB, 
 		(double)MemoryConstants.TotalVirtual/1024.0/1024.0/1024.0 );
@@ -152,25 +146,21 @@ FMalloc* FWindowsPlatformMemory::BaseAllocator()
 	{
 		AllocatorToUse = EMemoryAllocatorToUse::Ansi;
 	}
-#if PLATFORM_64BITS
 	// Mimalloc is now the default allocator for editor and programs because it has shown
 	// both great performance and as much as half the memory usage of TBB after
 	// heavy editor workloads. See CL 15887498 description for benchmarks.
-	else if ((WITH_EDITORONLY_DATA || IS_PROGRAM || USING_INSTRUMENTATION) && MIMALLOC_ENABLED) //-V517
+	else if ((WITH_EDITORONLY_DATA || IS_PROGRAM || USING_INSTRUMENTATION) && MIMALLOC_ENABLED)
 	{
 		AllocatorToUse = EMemoryAllocatorToUse::Mimalloc;
 	}
-#endif
-	else if ((WITH_EDITORONLY_DATA || IS_PROGRAM) && TBBMALLOC_ENABLED) //-V517
+	else if ((WITH_EDITORONLY_DATA || IS_PROGRAM) && TBBMALLOC_ENABLED)
 	{
 		AllocatorToUse = EMemoryAllocatorToUse::TBB;
 	}
-#if PLATFORM_64BITS
 	else if (USE_MALLOC_BINNED3)
 	{
 		AllocatorToUse = EMemoryAllocatorToUse::Binned3;
 	}
-#endif
 	else if (USE_MALLOC_BINNED2)
 	{
 		AllocatorToUse = EMemoryAllocatorToUse::Binned2;
@@ -205,12 +195,10 @@ FMalloc* FWindowsPlatformMemory::BaseAllocator()
 		AllocatorToUse = EMemoryAllocatorToUse::Mimalloc;
 	}
 #endif
-#if PLATFORM_64BITS
 	else if (FCString::Stristr(CommandLine, TEXT("-binnedmalloc3")))
 	{
 		AllocatorToUse = EMemoryAllocatorToUse::Binned3;
 	}
-#endif
 	else if (FCString::Stristr(CommandLine, TEXT("-binnedmalloc2")))
 	{
 		AllocatorToUse = EMemoryAllocatorToUse::Binned2;
@@ -268,11 +256,9 @@ FMalloc* FWindowsPlatformMemory::BaseAllocator()
 	case EMemoryAllocatorToUse::Binned2:
 		Instance = new FMallocBinned2();
 		break;
-#if PLATFORM_64BITS
 	case EMemoryAllocatorToUse::Binned3:
 		Instance = new FMallocBinned3();
 		break;
-#endif
 	default:	// intentional fall-through
 	case EMemoryAllocatorToUse::Binned:
 		Instance = new FMallocBinned((uint32)(GetConstants().BinnedPageSize&MAX_uint32), (uint64)MAX_uint32 + 1);
@@ -289,7 +275,7 @@ static uint64 QueryContainerCommittedMemory()
 	if (!QueryInformationJobObject(NULL, JobObjectLimitViolationInformation, &LimitInformation, sizeof(LimitInformation), &LengthWritten))
 	{
 		DWORD ErrNo = GetLastError();
-		UE_LOG(LogMemory, Error, TEXT("QueryInformationJobObject(NULL, JobObjectLimitViolationInformation, &LimitInformation, sizeof(LimitInformation), &LengthWritten) failed with GetLastError() = %d"),
+		UE_LOGF(LogMemory, Error, "QueryInformationJobObject(NULL, JobObjectLimitViolationInformation, &LimitInformation, sizeof(LimitInformation), &LengthWritten) failed with GetLastError() = %d",
 			ErrNo
 		);
 		return 0;
@@ -467,7 +453,7 @@ const FPlatformMemoryConstants& FWindowsPlatformMemory::GetConstants()
 			if (!QueryInformationJobObject(NULL, JobObjectExtendedLimitInformation, &JobInfo, sizeof(JobInfo), &LengthWritten))
 			{
 				DWORD ErrNo = GetLastError();
-				UE_LOG(LogMemory, Error, TEXT("QueryInformationJobObject(NULL, JobObjectExtendedLimitInformation, &JobInfo, sizeof(JobInfo), &LengthWritten) failed with GetLastError() = %d"),
+				UE_LOGF(LogMemory, Error, "QueryInformationJobObject(NULL, JobObjectExtendedLimitInformation, &JobInfo, sizeof(JobInfo), &LengthWritten) failed with GetLastError() = %d",
 					ErrNo
 				);
 			}
@@ -475,7 +461,7 @@ const FPlatformMemoryConstants& FWindowsPlatformMemory::GetConstants()
 			{
 				if ((JobInfo.BasicLimitInformation.LimitFlags & (JOB_OBJECT_LIMIT_JOB_MEMORY | JOB_OBJECT_LIMIT_PROCESS_MEMORY)) == 0)
 				{
-					UE_LOG(LogMemory, Display, TEXT("Running as part of a job but no memory limit has been set."));
+					UE_LOGF(LogMemory, Display, "Running as part of a job but no memory limit has been set.");
 				}
 				else
 				{
@@ -483,14 +469,14 @@ const FPlatformMemoryConstants& FWindowsPlatformMemory::GetConstants()
 					if ((JobInfo.BasicLimitInformation.LimitFlags & JOB_OBJECT_LIMIT_JOB_MEMORY) == JOB_OBJECT_LIMIT_JOB_MEMORY)
 					{
 						MemoryLimit = JobInfo.JobMemoryLimit;
-						UE_LOG(LogMemory, Display, TEXT("Detected a job memory limit of %.1fGB for this job."),
+						UE_LOGF(LogMemory, Display, "Detected a job memory limit of %.1fGB for this job.",
 							(double)MemoryLimit / (1024 * 1024 * 1024)
 						);
 					}
 					if ((JobInfo.BasicLimitInformation.LimitFlags & JOB_OBJECT_LIMIT_PROCESS_MEMORY) == JOB_OBJECT_LIMIT_PROCESS_MEMORY)
 					{
 						MemoryLimit = JobInfo.ProcessMemoryLimit;
-						UE_LOG(LogMemory, Display, TEXT("Detected a per-process memory limit of %.1fGB for this job."),
+						UE_LOGF(LogMemory, Display, "Detected a per-process memory limit of %.1fGB for this job.",
 							(double)MemoryLimit / (1024 * 1024 * 1024)
 						);
 					}
@@ -668,25 +654,15 @@ FPlatformMemory::FSharedMemoryRegion* FWindowsPlatformMemory::MapNamedSharedMemo
 			CreateMappingAccess = PAGE_READWRITE;
 		}
 
-		DWORD MaxSizeHigh = 
-#if PLATFORM_64BITS
-			(Size >> 32);
-#else
-			0;
-#endif // PLATFORM_64BITS
-
-		DWORD MaxSizeLow = Size
-#if PLATFORM_64BITS
-			& 0xFFFFFFFF
-#endif // PLATFORM_64BITS
-			;
+		DWORD MaxSizeHigh = (Size >> 32);
+		DWORD MaxSizeLow = Size & 0xFFFFFFFF;
 
 		Mapping = CreateFileMapping(INVALID_HANDLE_VALUE, (SECURITY_ATTRIBUTES*)pSecurityAttributes, CreateMappingAccess, MaxSizeHigh, MaxSizeLow, *Name);
 
 		if (Mapping == NULL)
 		{
 			DWORD ErrNo = GetLastError();
-			UE_LOG(LogHAL, Warning, TEXT("CreateFileMapping(file=INVALID_HANDLE_VALUE, security=NULL, protect=0x%x, MaxSizeHigh=%d, MaxSizeLow=%d, name='%s') failed with GetLastError() = %d"), 
+			UE_LOGF(LogHAL, Warning, "CreateFileMapping(file=INVALID_HANDLE_VALUE, security=NULL, protect=0x%x, MaxSizeHigh=%d, MaxSizeLow=%d, name='%ls') failed with GetLastError() = %d", 
 				CreateMappingAccess, MaxSizeHigh, MaxSizeLow, *Name,
 				ErrNo
 				);
@@ -699,7 +675,7 @@ FPlatformMemory::FSharedMemoryRegion* FWindowsPlatformMemory::MapNamedSharedMemo
 		if (Mapping == NULL)
 		{
 			DWORD ErrNo = GetLastError();
-			UE_LOG(LogHAL, Warning, TEXT("OpenFileMapping(access=0x%x, inherit=false, name='%s') failed with GetLastError() = %d"), 
+			UE_LOGF(LogHAL, Warning, "OpenFileMapping(access=0x%x, inherit=false, name='%ls') failed with GetLastError() = %d", 
 				OpenMappingAccess, *Name,
 				ErrNo
 				);
@@ -740,7 +716,7 @@ bool FWindowsPlatformMemory::UnmapNamedSharedMemoryRegion(FSharedMemoryRegion * 
 			bAllSucceeded = false;
 
 			int ErrNo = GetLastError();
-			UE_LOG(LogHAL, Warning, TEXT("UnmapViewOfFile(address=%p) failed with GetLastError() = %d"), 
+			UE_LOGF(LogHAL, Warning, "UnmapViewOfFile(address=%p) failed with GetLastError() = %d", 
 				WindowsRegion->GetAddress(),
 				ErrNo
 				);

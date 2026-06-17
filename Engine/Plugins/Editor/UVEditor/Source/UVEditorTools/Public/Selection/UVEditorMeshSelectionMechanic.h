@@ -41,7 +41,7 @@ public:
 	using FDynamicMeshAABBTree3 = UE::Geometry::FDynamicMeshAABBTree3;
 	using FUVToolSelection = UE::Geometry::FUVToolSelection;
 
-	virtual ~UUVEditorMeshSelectionMechanic() {}
+	virtual ~UUVEditorMeshSelectionMechanic() = default;
 
 	UE_API virtual void Setup(UInteractiveTool* ParentTool) override;
 	UE_API virtual void Shutdown() override;

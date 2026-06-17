@@ -5,13 +5,15 @@
 #include "Serialization/MemoryWriter.h"
 #include "Serialization/MemoryReader.h"
 #include "IMessageContext.h"
+#include "Shared/UdpMessagingTime.h"
+#include "Trace/UdpMessagingTrace.h"
 
 #include <atomic>
 
 enum class EUdpMessageFormat : uint8;
 
 /**
- * Enumerates possibly states of a serialized message.
+ * Enumerates possible states of a serialized message.
  *
  * @see FUdpSerializedMessage
  */
@@ -115,6 +117,25 @@ public:
 		return Format;
 	}
 
+#if UDPMESSAGINGTRACE_ENABLED
+	struct FTraceMetadata
+	{
+		FTopLevelAssetPath TypeInfo;
+		FUdpMessagingTime SerializationStartTime;
+		FUdpMessagingTime SerializationEndTime;
+	};
+
+	const FTraceMetadata& GetTraceMetadata() const
+	{
+		return TraceMetadata;
+	}
+
+	FTraceMetadata& GetTraceMetadata()
+	{
+		return TraceMetadata;
+	}
+#endif
+
 private:
 	/** Holds the serialized data. */
 	TArray<uint8> DataArray;
@@ -130,4 +151,8 @@ private:
 
 	/** Holds the Protocol Version the message will be serialized in. */
 	uint8 ProtocolVersion;
+
+#if UDPMESSAGINGTRACE_ENABLED
+	FTraceMetadata TraceMetadata;
+#endif
 };

@@ -16,12 +16,12 @@ FNiagaraGpuReadbackManager::~FNiagaraGpuReadbackManager()
 {
 }
 
-void FNiagaraGpuReadbackManager::Tick()
+void FNiagaraGpuReadbackManager::Tick(FRHICommandListImmediate& RHICmdList)
 {
-	TickInternal(false);
+	TickInternal(RHICmdList, false);
 }
 
-void FNiagaraGpuReadbackManager::TickInternal(bool bAssumeGpuIdle)
+void FNiagaraGpuReadbackManager::TickInternal(FRHICommandListImmediate& RHICmdList, bool bAssumeGpuIdle)
 {
 	check(IsInRenderingThread());
 
@@ -37,7 +37,7 @@ void FNiagaraGpuReadbackManager::TickInternal(bool bAssumeGpuIdle)
 		// Gather data an execute the callback
 		for (const TPair<FStagingBufferRHIRef, uint32>& StagingBuffer : Readback->StagingBuffers)
 		{
-			void* DataPtr = RHILockStagingBuffer(StagingBuffer.Key, Readback->Fence.GetReference(), 0, StagingBuffer.Value);
+			void* DataPtr = RHICmdList.LockStagingBuffer(StagingBuffer.Key, Readback->Fence.GetReference(), 0, StagingBuffer.Value);
 			ensureMsgf(DataPtr || (StagingBuffer.Value == 0), TEXT("NiagaraGpuReadbackManager StagingBuffer returned nullptr and size is %d bytes, bAssumeGpuIdle(%d)"), StagingBuffer.Value, bAssumeGpuIdle);
 			ReadbackData.Emplace(DataPtr, StagingBuffer.Value);
 		}
@@ -46,7 +46,7 @@ void FNiagaraGpuReadbackManager::TickInternal(bool bAssumeGpuIdle)
 
 		for (const TPair<FStagingBufferRHIRef, uint32>& StagingBuffer : Readback->StagingBuffers)
 		{
-			RHIUnlockStagingBuffer(StagingBuffer.Key);
+			RHICmdList.UnlockStagingBuffer(StagingBuffer.Key);
 		}
 
 		ReadbackData.Reset();
@@ -61,11 +61,10 @@ void FNiagaraGpuReadbackManager::WaitCompletion(FRHICommandListImmediate& RHICmd
 {
 	// Ensure all GPU commands have been executed as we will ignore the fence
 	// This is because the fence may be implemented as a simple counter rather than a real fence
-	RHICmdList.SubmitCommandsAndFlushGPU();
-	RHICmdList.BlockUntilGPUIdle();
+	RHICmdList.SubmitAndBlockUntilGPUIdle();
 
 	// Perform a tick which will flush everything
-	TickInternal(true);
+	TickInternal(RHICmdList, true);
 }
 
 void FNiagaraGpuReadbackManager::EnqueueReadback(FRDGBuilder& GraphBuilder, FRDGBufferRef Buffer, FCompletionCallback Callback)

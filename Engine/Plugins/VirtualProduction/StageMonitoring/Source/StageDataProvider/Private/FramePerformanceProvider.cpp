@@ -61,7 +61,9 @@ FFramePerformanceProviderMessage GetLatestPerformanceData()
 	const float GameThreadWaitTime = FPlatformTime::ToMilliseconds(GGameThreadWaitTime);
 	const float RenderThreadTime = FPlatformTime::ToMilliseconds(GRenderThreadTime);
 	const float RenderThreadWaitTime = FPlatformTime::ToMilliseconds(GRenderThreadWaitTime);
-	const float IdleTimeMilli = (FApp::GetIdleTime() * 1000.0);
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	const float IdleTimeMilli = (FAppTime::Get_UnsafeNoCheck().IdleTime * 1000.0);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 #if STATS
 	FPlatformMemoryStats Stats = FPlatformMemory::GetStats();
@@ -317,7 +319,7 @@ void FFramePerformanceProvider::CheckHitches(int64 Frame)
 			HitchedFPS = 1000.0f / FullFrameTime;
 		}
 
-		UE_LOG(LogStageDataProvider, VeryVerbose, TEXT("Hitch detected: FullFrameTime=%f, GameThreadTimeWithWaits=%f, RenderThreadTimeWithWaits=%f, Threshold=%f, GameThreadTime=%f, RenderThreadTime=%f"), FullFrameTime, GameThreadTimeWithWaits, RenderThreadTimeWithWaits, TimeThreshold, GameThreadTime, RenderThreadTime);
+		UE_LOGF(LogStageDataProvider, VeryVerbose, "Hitch detected: FullFrameTime=%f, GameThreadTimeWithWaits=%f, RenderThreadTimeWithWaits=%f, Threshold=%f, GameThreadTime=%f, RenderThreadTime=%f", FullFrameTime, GameThreadTimeWithWaits, RenderThreadTimeWithWaits, TimeThreshold, GameThreadTime, RenderThreadTime);
 
 		IStageDataProvider::SendMessage<FHitchDetectionMessage>(EStageMessageFlags::None, GameThreadTimeWithWaits, RenderThreadTimeWithWaits, GameThreadTime, RenderThreadTime, GPUTime, TimeThreshold, HitchedFPS);
 	}

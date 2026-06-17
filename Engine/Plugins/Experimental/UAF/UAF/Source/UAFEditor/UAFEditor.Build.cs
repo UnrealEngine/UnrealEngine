@@ -20,6 +20,7 @@ namespace UnrealBuildTool.Rules
 					"UnrealEd",
 					"SlateCore",
 					"AnimationCore",
+					"AnimGraph",
 					"Slate",
 					"InputCore",
 					"PropertyEditor",
@@ -35,18 +36,25 @@ namespace UnrealBuildTool.Rules
 					"StructUtilsEditor",
 					"BlueprintGraph",	// For K2 Schema
 					"DesktopWidgets",
+					"ClassViewer",
+					"ContentBrowserAssetDataSource",
 					"ContentBrowserFileDataSource",
 					"SubobjectEditor",
 					"Settings",
+					"StatusBar",
 					"EditorWidgets",
 					"WorkspaceEditor",
 					"ContentBrowser",
+					"ContentBrowserData",
+					"DataHierarchyEditor",
 					"UniversalObjectLocator",
 					"UniversalObjectLocatorEditor",
+					"UserAssetTagsEditor",
 					"Kismet",
 					"AdvancedWidgets", 
 					"SceneOutliner",
 					"EditorFramework",
+					"EditorSubsystem",
 					"InteractiveToolsFramework",
 					"EditorInteractiveToolsFramework",
 					"TraceAnalysis",
@@ -58,9 +66,15 @@ namespace UnrealBuildTool.Rules
 					"Projects",
 					"Persona",
 					"DeveloperSettings",
-					"AdvancedPreviewScene"
+					"AdvancedPreviewScene",
+					"HierarchyTableRuntime",
+					"HierarchyTableEditor",
+					"HierarchyTableAnimationRuntime",
+					"PropertyBindingUtils",
 				}
 			);
+			
+			bAllowUETypesInNamespaces = true; 
 		}
 	}
 }

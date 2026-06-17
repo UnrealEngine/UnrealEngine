@@ -63,12 +63,12 @@ FNiagaraSimCacheFeedbackContext::~FNiagaraSimCacheFeedbackContext()
 	{
 		for (const FString& Warning : Warnings)
 		{
-			UE_LOG(LogNiagara, Warning, TEXT("SimCache Warning: %s"), *Warning);
+			UE_LOGF(LogNiagara, Warning, "SimCache Warning: %ls", *Warning);
 		}
 
 		for (const FString& Error : Errors)
 		{
-			UE_LOG(LogNiagara, Warning, TEXT("SimCache Error: %s"), *Error);
+			UE_LOGF(LogNiagara, Warning, "SimCache Error: %ls", *Error);
 		}
 	}
 }
@@ -236,7 +236,7 @@ bool FNiagaraSimCacheDataBuffers::operator==(const FNiagaraSimCacheDataBuffers& 
 	bMatches &= ThisDataBuffer.Num() == OtherDataBuffer.Num();
 	if (bMatches)
 	{
-		bMatches &= FMemory::Memcmp(ThisDataBuffer.GetData(), OtherDataBuffer.GetData(), ThisDataBuffer.Num()) != 0;
+		bMatches &= FMemory::Memcmp(ThisDataBuffer.GetData(), OtherDataBuffer.GetData(), ThisDataBuffer.Num()) == 0;
 	}
 
 	return bMatches;
@@ -263,7 +263,7 @@ void UNiagaraSimCache::Serialize(FArchive& Ar)
 	const int32 NiagaraVersion = Ar.CustomVer(FNiagaraCustomVersion::GUID);
 	if (NiagaraVersion < FNiagaraCustomVersion::SimCache_BulkDataVersion1)
 	{
-		UE_LOG(LogNiagara, Warning, TEXT("SimCache needs to be regenerated as this version is no longer supported. %s (system %s)"), *GetPathName(), *GetPathNameSafe(SoftNiagaraSystem.Get()));
+		UE_LOGF(LogNiagara, Warning, "SimCache needs to be regenerated as this version is no longer supported. %ls (system %ls)", *GetPathName(), *GetPathNameSafe(SoftNiagaraSystem.Get()));
 		SoftNiagaraSystem.Reset();
 		return;
 	}
@@ -296,7 +296,7 @@ void UNiagaraSimCache::Serialize(FArchive& Ar)
 
 	if (!bIsCacheValid)
 	{
-		UE_LOG(LogNiagara, Warning, TEXT("SimCache buffer serialization failed, likely due to bulk data not being supported, cache is invalid. %s"), *GetPathName());
+		UE_LOGF(LogNiagara, Warning, "SimCache buffer serialization failed, likely due to bulk data not being supported, cache is invalid. %ls", *GetPathName());
 		SoftNiagaraSystem.Reset();
 	}
 }
@@ -357,7 +357,15 @@ bool UNiagaraSimCache::BeginWrite(FNiagaraSimCacheCreateParameters InCreateParam
 	DataInterfaceStorage.Empty();
 
 	// Create our debug data (if required)
-	DebugData = CreateParameters.bIncludeDebugData ? NewObject<UNiagaraSimCacheDebugData>(this) : nullptr;
+	if (CreateParameters.bIncludeDebugData)
+	{
+		DebugData = NewObject<UNiagaraSimCacheDebugData>(this);
+		DebugData->SystemStateData = Helper.NiagaraSystem->GetSystemStateData();
+	}
+	else
+	{
+		DebugData = nullptr;
+	}
 
 	// Not explicit capture mode?  Empty the list as internally we reuse this list when in rendering only mode
 	if (CreateParameters.AttributeCaptureMode == ENiagaraSimCacheAttributeCaptureMode::ExplicitAttributes)
@@ -1050,7 +1058,8 @@ bool UNiagaraSimCache::Read(float TimeSeconds, FNiagaraSystemInstance* SystemIns
 	{
 		const float SimulationAgeA = CacheFrames[FrameIndex].SimulationAge;
 		const float SimulationAgeB = CacheFrames[FMath::Min(FrameIndex + 1, NumFramesMinusOne)].SimulationAge;
-		FrameFraction = (TimeSeconds - SimulationAgeA) / (SimulationAgeB - SimulationAgeA);
+		const float AgeDiff = SimulationAgeB - SimulationAgeA;
+		FrameFraction = FMath::IsNearlyEqual(AgeDiff, 0.0f) ? 0.0f : (TimeSeconds - SimulationAgeA) / AgeDiff;
 		if (!CreateParameters.bAllowInterpolation && !CreateParameters.bAllowVelocityExtrapolation && FrameFraction > 0.5f)
 		{
 			FrameFraction = 0.0f;

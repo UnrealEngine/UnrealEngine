@@ -94,6 +94,31 @@ void FLevelInstanceActorDesc::Init(const AActor* InActor)
 				// So we take the loaded data from the last Desc and transfer it to the latest data
 				PropertyOverrideDesc->TransferNonEditedContainers(ExistingOverrideDesc);
 			}
+
+			// Heal the asset to match the desc.
+			// ExistingOverrideDesc was pruned by ULevelInstancePropertyOverrideContainer::Initialize
+			// when it was first registered; TransferNonEditedContainers above carried that pruned
+			// state into the new desc. So PropertyOverrideDesc here is the authoritative survivor set.
+			// Do NOT call Modify() on the asset: dirtying here would surprise the user with a save prompt or undo entry.
+			if (Asset->GetPropertyOverridesPerContainer().Num() > 0)
+			{
+				TArray<FActorContainerPath> AssetPaths;
+				// Need to capture the asset paths here because we mutate the map below
+				Asset->GetPropertyOverridesPerContainer().GetKeys(AssetPaths);
+				for (const FActorContainerPath& Path : AssetPaths)
+				{
+					if (const TMap<FGuid, TSharedPtr<FWorldPartitionActorDesc>>* DescActorDescs = PropertyOverrideDesc->GetActorDescsPerContainer().Find(Path))
+					{
+						// Might find stale overrides
+						Asset->PruneStaleActorOverrides(Path, *DescActorDescs);
+					}
+					else
+					{
+						// This whole storage path is no longer relevant
+						Asset->RemoveContainerOverride(Path);
+					}
+				}
+			}
 		}
 	}
 }

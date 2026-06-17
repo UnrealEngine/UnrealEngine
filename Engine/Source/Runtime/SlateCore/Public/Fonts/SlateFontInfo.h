@@ -142,7 +142,7 @@ struct TStructOpsTypeTraits<FFontOutlineSettings>
 /**
  * A representation of a font in Slate.
  */
-USTRUCT(BlueprintType, meta = (HasNativeMake = "/Script/SlateRHIRenderer.SlateFontBlueprintLibrary.MakeSlateFontInfo"))
+USTRUCT(BlueprintType, meta = (HasNativeMake = "/Script/SlateBaseRenderer.SlateFontInfoBlueprintLibrary.MakeSlateFontInfo"))
 struct FSlateFontInfo
 {
 	GENERATED_USTRUCT_BODY()
@@ -215,7 +215,7 @@ public:
 	SLATECORE_API FSlateFontInfo();
 
 	/** Dtor. Must be inline*/
-	~FSlateFontInfo() {}
+	~FSlateFontInfo() = default;
 
 	/**
 	 * Creates and initializes a new instance with the specified font, size, and emphasis.

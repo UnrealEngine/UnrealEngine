@@ -26,6 +26,7 @@ public:
 	// IOnlinePurchase
 
 	virtual bool IsAllowedToPurchase(const FUniqueNetId& UserId) override;
+	virtual bool IsAllowedToPurchase(const FUniqueNetId& UserId, FOnlineError& Error) override;
 	virtual void Checkout(const FUniqueNetId& UserId, const FPurchaseCheckoutRequest& CheckoutRequest, const FOnPurchaseCheckoutComplete& Delegate) override;
 	virtual void Checkout(const FUniqueNetId& UserId, const FPurchaseCheckoutRequest& CheckoutRequest, const FOnPurchaseReceiptlessCheckoutComplete& Delegate) override;
 	virtual void FinalizePurchase(const FUniqueNetId& UserId, const FString& ReceiptId) override;
@@ -33,6 +34,11 @@ public:
 	virtual void QueryReceipts(const FUniqueNetId& UserId, bool bRestoreReceipts, const FOnQueryReceiptsComplete& Delegate) override;
 	virtual void GetReceipts(const FUniqueNetId& UserId, TArray<FPurchaseReceipt>& OutReceipts) const override;
 	virtual void FinalizeReceiptValidationInfo(const FUniqueNetId& UserId, FString& InReceiptValidationInfo, const FOnFinalizeReceiptValidationInfoComplete& Delegate) override;
+	
+#if !PLATFORM_TVOS && !PLATFORM_VISIONOS
+	virtual void RequestExternalPurchaseToken(const FOnRequestExternalPurchaseTokenComplete& Delegate) const override;
+#endif // !PLATFORM_TVOS && !PLATFORM_VISIONOS
+
 
 	// FOnlinePurchaseIOS
 
@@ -52,6 +58,11 @@ public:
 	 * Log App Receipt content
 	 */
 	void DumpAppReceipt();
+	
+	/**
+	 * Asynchronously retrieves the App Store receipt data
+	 */
+	void GetAppReceipt(TFunction<void(const FString&)> OnComplete);
 	
 	/**
 	 * Method used internally by FStoreKitPurchaseProxy to handle a known transactions. Not meant to be called by user code

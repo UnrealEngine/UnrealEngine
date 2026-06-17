@@ -22,7 +22,7 @@ public:
 		// If we recover, delete the file
 		if (IFileManager::Get().FileExists(*CanaryFilePath))
 		{
-			UE_LOG(LogLiveLinkHub, Display, TEXT("Detected LiveLinkHub canary file."));
+			UE_LOGF(LogLiveLinkHub, Display, "Detected LiveLinkHub canary file.");
 			ReadCanaryFile();
 		}
 		else
@@ -104,7 +104,7 @@ private:
 		}
 		else
 		{
-			UE_LOG(LogLiveLinkHub, Warning, TEXT("Could not read canary file (%s) when attempting to recover from a crash."), *CanaryFilePath);
+			UE_LOGF(LogLiveLinkHub, Warning, "Could not read canary file (%ls) when attempting to recover from a crash.", *CanaryFilePath);
 		}
 	}
 
@@ -145,7 +145,7 @@ private:
 		if (bRecoverLastSave)
 		{
 			RestoreLastAutosave(ProcessId);
-			UE_LOG(LogLiveLinkHub, Display, TEXT("Recovering last autosave."));
+			UE_LOGF(LogLiveLinkHub, Display, "Recovering last autosave.");
 		}
 	}
 
@@ -162,14 +162,14 @@ private:
 				// Only try matching a save file with a process Id that matches the canary file.
 				if (SessionDataPtr->ProcessId == CompatibleProcessId)
 				{
-					UE_LOG(LogLiveLinkHub, Display, TEXT("Restoring session from save %s"), *File.FileName);
+					UE_LOGF(LogLiveLinkHub, Display, "Restoring session from save %ls", *File.FileName);
 					FLiveLinkHub::Get()->GetSessionManager()->RestoreSession(SessionDataPtr.Get());
 					return;
 				}
 			}
 		}
 
-		UE_LOG(LogLiveLinkHub, Display, TEXT("Could not find a valid autosave file to recover from crash."));
+		UE_LOGF(LogLiveLinkHub, Display, "Could not find a valid autosave file to recover from crash.");
 	}
 	
 

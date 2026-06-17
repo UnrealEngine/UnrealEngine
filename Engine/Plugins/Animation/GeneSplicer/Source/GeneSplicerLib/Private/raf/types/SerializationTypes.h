@@ -19,7 +19,9 @@ struct ExpectedValue {
     T expected;
     T got;
 
-    explicit ExpectedValue(const T& value) : expected{value}, got{} {
+    explicit ExpectedValue(const T& value) :
+        expected{value},
+        got{} {
     }
 
     template<class Archive>
@@ -35,7 +37,6 @@ struct ExpectedValue {
     bool matches() const {
         return (expected == got);
     }
-
 };
 
 template<std::size_t Size>
@@ -44,7 +45,8 @@ struct Signature {
 
     ExpectedValue<SignatureValueType> value;
 
-    explicit Signature(SignatureValueType bytes) : value{bytes} {
+    explicit Signature(SignatureValueType bytes) :
+        value{bytes} {
     }
 
     template<class Archive>
@@ -55,7 +57,6 @@ struct Signature {
     bool matches() const {
         return value.matches();
     }
-
 };
 
 struct Version {
@@ -83,7 +84,6 @@ struct Version {
     bool matches(std::uint16_t generation_, std::uint16_t version_) const {
         return (generation == generation_) && (version == version_);
     }
-
 };
 
 }  // namespace raf

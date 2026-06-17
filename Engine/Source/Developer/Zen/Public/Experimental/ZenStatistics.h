@@ -3,11 +3,8 @@
 #pragma once
 
 #include "Containers/UnrealString.h"
-#include "ZenGlobals.h"
 
 #define UE_API ZEN_API
-
-#if UE_WITH_ZEN
 
 class FCbFieldView;
 
@@ -132,7 +129,5 @@ UE_API bool LoadFromCompactBinary(FCbFieldView Field, FZenProjectStats::FGeneral
 UE_API bool LoadFromCompactBinary(FCbFieldView Field, FZenProjectStats& OutValue);
 
 } // namespace UE::Zen
-
-#endif // UE_WITH_ZEN
 
 #undef UE_API

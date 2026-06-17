@@ -19,7 +19,7 @@ DECLARE_MULTICAST_DELEGATE(FOnSettingChanged);
 template<typename NumericType>
 struct INumericTypeInterface
 {
-	virtual ~INumericTypeInterface() {}
+	virtual ~INumericTypeInterface() = default;
 
 	/** Gets the minimum and maximum fractional digits. */
 	virtual int32 GetMinFractionalDigits() const = 0;
@@ -161,7 +161,7 @@ struct TDefaultNumericTypeInterface : INumericTypeInterface<NumericType>
 				|| Algo::Find(NumberFormattingRules.DigitCharacters, InChar) != 0;
 		};
 
-		static const FString ValidChars = TEXT("1234567890()-+=\\/.,*^%%");
+		static const FString ValidChars = "1234567890()-+=\\/.,*^%%";
 		return InChar != 0 && (ValidChars.GetCharArray().Contains(InChar) || IsValidLocalizedCharacter());
 	}
 };

@@ -53,7 +53,10 @@ FRayTracingVisualizationData::FRayTracingVisualizationData()
 		// debugging the geometry itself
 		AddVisualizationMode(TEXT("Instances"), LOCTEXT("Instances", "Instances"), FModeType::Standard, RAY_TRACING_DEBUG_VIZ_INSTANCES, false);
 		AddVisualizationMode(TEXT("Triangles"), LOCTEXT("Triangles", "Triangles"), FModeType::Standard, RAY_TRACING_DEBUG_VIZ_TRIANGLES, false);
-		AddVisualizationMode(TEXT("FarField"), LOCTEXT("FarField", "Far Field"), FModeType::Standard, RAY_TRACING_DEBUG_VIZ_FAR_FIELD, false);
+		if (GRHIGlobals.RayTracing.SupportsClusterOps)
+		{
+			AddVisualizationMode(TEXT("Clusters"), LOCTEXT("Clusters", "Clusters"), FModeType::Standard, RAY_TRACING_DEBUG_VIZ_CLUSTERS, false);
+		}
 		AddVisualizationMode(TEXT("DynamicInstances"), LOCTEXT("DynamicInstances", "Dynamic Instances"), FModeType::Standard, RAY_TRACING_DEBUG_VIZ_DYNAMIC_INSTANCES, false);
 		AddVisualizationMode(TEXT("ProxyType"), LOCTEXT("ProxyType", "Proxy Type"), FModeType::Standard, RAY_TRACING_DEBUG_VIZ_PROXY_TYPE, false);
 		AddVisualizationMode(TEXT("Picker"), LOCTEXT("Picker", "Picker"), FModeType::Standard, RAY_TRACING_DEBUG_VIZ_PICKER, false);
@@ -163,7 +166,7 @@ bool FRayTracingVisualizationData::HasOverrides() const
 FName FRayTracingVisualizationData::ApplyOverrides(const FName& InModeName) const
 {
 	check(IsInParallelRenderingThread());
-	return GRayTracingVisualizeMode != NAME_None ? GRayTracingVisualizeMode : InModeName;
+	return HasOverrides() ? GRayTracingVisualizeMode : InModeName;
 }
 
 void FRayTracingVisualizationData::ConfigureConsoleCommand()
@@ -172,7 +175,7 @@ void FRayTracingVisualizationData::ConfigureConsoleCommand()
 	for (TModeMap::TConstIterator It = ModeMap.CreateConstIterator(); It; ++It)
 	{
 		const FModeRecord& Record = It.Value();
-		AvailableVisualizationModes += FString(TEXT("\n  "));
+		AvailableVisualizationModes += FString("\n  ");
 		AvailableVisualizationModes += Record.ModeString;
 	}
 

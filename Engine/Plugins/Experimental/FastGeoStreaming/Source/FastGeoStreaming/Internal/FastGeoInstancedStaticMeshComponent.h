@@ -4,7 +4,6 @@
 
 #include "FastGeoStaticMeshComponent.h"
 #include "InstancedStaticMeshSceneProxyDesc.h"
-#include "FastGeoInstancedStaticMeshComponent.generated.h"
 
 class FASTGEOSTREAMING_API FFastGeoInstancedStaticMeshComponent : public FFastGeoStaticMeshComponentBase
 {
@@ -19,13 +18,16 @@ public:
 
 	//~ Begin FFastGeoComponent Interface
 	virtual void Serialize(FArchive& Ar) override;
+#if WITH_EDITOR
+	virtual void OnAsyncCreatePhysicsStateBegin_GameThread() override;
+#endif
 	virtual void OnAsyncCreatePhysicsState() override;
+	virtual void OnAsyncCreatePhysicsStateEnd_GameThread() override;
 	virtual void OnAsyncDestroyPhysicsState() override;
 	virtual void OnAsyncDestroyPhysicsStateBegin_GameThread() override;
 	virtual void OnAsyncDestroyPhysicsStateEnd_GameThread() override;
 #if WITH_EDITOR
 	virtual void InitializeFromComponent(UActorComponent* Component) override;
-	virtual UClass* GetEditorProxyClass() const override;
 #endif
 	//~ End FFastGeoComponent Interface
 
@@ -35,7 +37,16 @@ public:
 	virtual bool IsNavigationRelevant() const override;
 	virtual bool DoCustomNavigableGeometryExport(FNavigableGeometryExport& GeomExport) const override;
 	virtual bool ShouldSkipNavigationDirtyAreaOnAddOrRemove() override { return true; }
+	virtual Chaos::FPhysicsObject* GetPhysicsObjectById(Chaos::FPhysicsObjectId Id) const override;
+	virtual TArray<Chaos::FPhysicsObject*> GetAllPhysicsObjects() const override;
+	virtual FBodyInstance* GetBodyInstance(FName BoneName = NAME_None, bool bGetWelded = true, int32 Index = INDEX_NONE) const override;
+#if WITH_EDITOR
+	virtual void ReserveSurrogateInstanceBodyIndices(FFastGeoSurrogateBodyInstanceIndex& InOutNextAvailableInstanceBodyIndex) override;
+#endif
 	//~ End FFastGeoPrimitiveComponent interface
+
+	void ForEachInstanceMatrix(TFunctionRef<void(const FMatrix&)> Func) const;
+	int32 GetInstanceCount() const;
 
 protected:
 	//~ Begin FFastGeoPrimitiveComponent interface
@@ -46,6 +57,7 @@ protected:
 	virtual void ResetSceneProxyDescUnsupportedProperties() override;
 #endif
 	virtual void ApplyWorldTransform(const FTransform& InTransform) override;
+	virtual void GetBodyInstances(TArray<FBodyInstance*>& OutBodyInstances) override;
 	//~ End FFastGeoPrimitiveComponent interface
 
 	//~ Begin FFastGeoStaticMeshComponentBase interface
@@ -57,8 +69,6 @@ protected:
 #endif
 	//~ End FFastGeoStaticMeshComponentBase interface
 
-	TSharedPtr<FInstanceDataSceneProxy, ESPMode::ThreadSafe>& BuildInstanceData();
-
 private:
 	enum class EBoundsType
 	{
@@ -67,37 +77,35 @@ private:
 		NavigationBounds
 	};
 	FBoxSphereBounds CalculateBounds(EBoundsType BoundsType);
+	void BuildInstanceData();
 	void CreateAllInstanceBodies();
-	static TArray<Chaos::FPhysicsObject*> GetAllPhysicsObjects(TArray<FBodyInstance*> InInstanceBodies);
+	static TArray<Chaos::FPhysicsObject*> GetAllPhysicsObjects(const TArray<FBodyInstance*>& InInstanceBodies);
+#if WITH_EDITOR
+	void InitializePerInstanceSMData(const TArray<FInstancedStaticMeshInstanceData>& InPerInstanceSMData);
+#endif
 
 private:
 	// Persistent Data
-	TArray<FInstancedStaticMeshInstanceData> PerInstanceSMData;
+	// ------------------------------
+	TArray<FInstancedStaticMeshInstanceData> HighPrecisionPerInstanceSMData;
+	TArray<FTransform3f> LowPrecisionPerInstanceSMData;
+	int32 LastInstanceBodyIndex = INDEX_NONE;
 	int32 InstancingRandomSeed = 0;
 	TArray<float> PerInstanceSMCustomData;
 	TArray<FInstancedStaticMeshRandomSeed> AdditionalRandomSeeds;
 	FBox NavigationBounds;
+	TArray<FInstanceSceneDataBuffers::FCompressedSpatialHashItem> SpatialHashes;
+	TArray<float> PerInstanceRandomIDs;
 	FInstancedStaticMeshSceneProxyDesc SceneProxyDesc{};
+	bool bUseHighPrecisionPerInstanceSMData : 1 = false;
 
 	// Transient data
-	TSharedPtr<FInstanceDataSceneProxy, ESPMode::ThreadSafe> DataProxy{};
-	TArray<float> InstanceRandomIDs;
-	
+	// ------------------------------
+	bool bAppliedWorldTransform : 1 = false;
 	/** Physics representation of the instance bodies. */
 	TArray<FBodyInstance*> InstanceBodies;
-
 	/** Payload used by asynchronous destruction of physics state (see OnAsyncDestroyPhysicsState). */
 	TArray<FBodyInstance*> AsyncDestroyPhysicsStatePayload;
 
 	friend class FInstancedStaticMeshComponentHelper;
-};
-
-UCLASS()
-class UFastGeoInstancedStaticMeshComponentEditorProxy : public UFastGeoStaticMeshComponentEditorProxy
-{
-	GENERATED_BODY()
-
-#if WITH_EDITOR
-	typedef FFastGeoInstancedStaticMeshComponent ComponentType;
-#endif
 };

@@ -10,7 +10,7 @@
 void UText3DDefaultTokenExtension::PostEditUndo()
 {
 	Super::PostEditUndo();
-	RequestUpdate(EText3DRendererFlags::All, /** Immediate */false);
+	RequestUpdate(EText3DRendererFlags::All);
 }
 
 void UText3DDefaultTokenExtension::PostEditChangeProperty(FPropertyChangedEvent& InPropertyChangedEvent)
@@ -25,7 +25,7 @@ void UText3DDefaultTokenExtension::PostEditChangeProperty(FPropertyChangedEvent&
 			|| InPropertyChangedEvent.ChangeType == EPropertyChangeType::ArrayRemove
 			|| InPropertyChangedEvent.ChangeType == EPropertyChangeType::ArrayMove)
 		{
-			RequestUpdate(EText3DRendererFlags::All, /** Immediate */false);
+			RequestUpdate(EText3DRendererFlags::All);
 		}
 	}
 }
@@ -36,8 +36,10 @@ const FText& UText3DDefaultTokenExtension::GetFormattedText() const
 	return FormattedText;
 }
 
-EText3DExtensionResult UText3DDefaultTokenExtension::PreRendererUpdate(const UE::Text3D::Renderer::FUpdateParameters& InParameters)
+void UText3DDefaultTokenExtension::PrepareBuild(EText3DRendererFlags InUpdateFlags)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(UText3DDefaultTokenExtension::PrepareRebuild);
+
 	const UText3DComponent* Text3DComponent = GetText3DComponent();
 	FormattedText = Text3DComponent->GetText();
 
@@ -57,7 +59,10 @@ EText3DExtensionResult UText3DDefaultTokenExtension::PreRendererUpdate(const UE:
 
 	// For backward compatibility
 	Text3DComponent->FormatText(FormattedText);
+}
 
+EText3DExtensionResult UText3DDefaultTokenExtension::PreRendererUpdate(const UE::Text3D::Renderer::FUpdateParameters& InParameters)
+{
 	return EText3DExtensionResult::Finished;
 }
 

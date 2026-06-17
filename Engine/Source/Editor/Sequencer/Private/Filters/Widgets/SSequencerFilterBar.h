@@ -20,22 +20,9 @@ class SSequencerFilterBar : public SCompoundWidget
 {
 public:
 	SLATE_BEGIN_ARGS(SSequencerFilterBar)
-		: _FilterBarLayout(EFilterBarLayout::Vertical)
-		, _CanChangeOrientation(true)
-		, _FilterPillStyle(EFilterPillStyle::Default)
+		: _FilterPillStyle(EFilterPillStyle::Default)
 		, _UseSectionsForCategories(true)
 	{}
-		/** An SFilterSearchBox that can be attached to this filter bar. When provided along with a CreateTextFilter
-		 *  delegate, allows the user to save searches from the Search Box as text filters for the filter bar.
-		 *	NOTE: Will bind a delegate to SFilterSearchBox::OnClickedAddSearchHistoryButton */
-		SLATE_ARGUMENT(TSharedPtr<SSequencerSearchBox>, FilterSearchBox)
-
-		/** The layout that determines how the filters are laid out */
-		SLATE_ARGUMENT(EFilterBarLayout, FilterBarLayout)
-
-		/** If true, allow dynamically changing the orientation and saving in the config */
-		SLATE_ARGUMENT(bool, CanChangeOrientation)
-
 		/** Determines how each individual filter pill looks like */
 		SLATE_ARGUMENT(EFilterPillStyle, FilterPillStyle)
 
@@ -55,27 +42,7 @@ public:
 
 	TSharedPtr<FSequencerFilterBar> GetFilterBar() const;
 
-	void SetTextFilterString(const FString& InFilterString);
-
-	FText GetFilterErrorText() const;
-
-	EFilterBarLayout GetLayout() const;
-	void SetLayout(const EFilterBarLayout InFilterBarLayout);
-
-	void AttachFilterSearchBox(const TSharedPtr<SSequencerSearchBox>& InFilterSearchBox);
-
 	bool HasAnyFilterWidgets() const;
-
-	void CreateAddCustomTextFilterWindowFromSearch(const FText& InSearchText);
-
-	void OnOpenTextExpressionHelp();
-
-	void SaveCurrentFilterSetAsCustomTextFilter();
-
-	TWeakPtr<SSequencerSearchBox> GetSearchBox() const;
-
-	// Set the state of the filter bar. Muted means that the filters are muted, but the context menu is still enabled and accessible.
-	void SetMuted(bool bInMuted);
 
 protected:
 	void AddWidgetToLayout(const TSharedRef<SWidget>& InWidget);
@@ -92,7 +59,10 @@ protected:
 	void OnEnableAllGroupFilters(bool bEnableAll);
 	void OnNodeGroupFilterClicked(UMovieSceneNodeGroup* NodeGroup);
 
+	/** Refreshes the displayed filters based on the filter change. */
 	void OnFiltersChanged(const ESequencerFilterChange InChangeType, const TSharedRef<FSequencerTrackFilter>& InFilter);
+	/** Updates the mute state in response to the owning FSequencerTrackFilter changing mute state. */
+	void OnMuteStateChanged(bool bNewIsMuted);
 
 	void CreateFilterWidgetsFromConfig();
 
@@ -113,14 +83,8 @@ protected:
 
 	TWeakPtr<FSequencerFilterBar> WeakFilterBar;
 
-	TWeakPtr<SSequencerSearchBox> WeakSearchBox;
-
-	TSharedPtr<SWidgetSwitcher> FilterBoxWidget;
 	TSharedPtr<SFilterBarClippingHorizontalBox> HorizontalContainerWidget;
-	TSharedPtr<SScrollBox> VerticalContainerWidget;
 
-	EFilterBarLayout FilterBarLayout = EFilterBarLayout::Vertical;
-	bool bCanChangeOrientation = true;
 	EFilterPillStyle FilterPillStyle = EFilterPillStyle::Default;
 
 	TMap<TSharedRef<FSequencerTrackFilter>, TSharedRef<SSequencerFilter>> FilterWidgets;

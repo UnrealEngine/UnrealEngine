@@ -2148,6 +2148,8 @@ struct FWindowStyle : public FSlateWidgetStyle
 
 	static SLATECORE_API const FWindowStyle& GetDefault();
 
+	static SLATECORE_API const FWindowStyle& GetBorderless();
+
 	/** Style used to draw the window minimize button */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Appearance)
 	FButtonStyle MinimizeButtonStyle;
@@ -2273,6 +2275,62 @@ private:
 	FSlateBrush ImageCache;
 };
 
+/** A structure used to help the user identify deprecated FInvalidatableBrushAttribute that are now TSlateAttribute. */
+class FDeprecatedInvalidatableBrushAttribute
+{
+public:
+	FDeprecatedInvalidatableBrushAttribute() { }
+	FDeprecatedInvalidatableBrushAttribute(const TAttribute< const FSlateBrush* >& InImage) {}
+
+	bool IsBound() const { return false; }
+	const FSlateBrush* Get() const { return nullptr; }
+	TAttribute< const FSlateBrush* > GetImage() const { return {}; }
+	void SetImage(SWidget& ThisWidget, const TAttribute< const FSlateBrush* >& InImage) {}
+};
+
+/**
+ * Class similar to FInvalidatableBrushAttribute but to be used with TSlateAttribute.
+ * Note that this class does not invalidate on value change unless used inside a TSlateAttribute
+ */
+class FSlateBrushCached
+{
+public:
+	FSlateBrushCached() : Image(nullptr), ImageCache(FSlateBrush()) {}
+	FSlateBrushCached(const FSlateBrush* InImage)
+		: Image(InImage), ImageCache(InImage ? *InImage : FSlateBrush())
+	{
+	}
+
+	const FSlateBrush* GetImage() const
+	{
+		return Image;
+	}
+	void SetImage(const FSlateBrush* InImage)
+	{
+		Image = InImage;
+		ImageCache = InImage ? *InImage : FSlateBrush();
+	}
+	
+	bool operator==(const FSlateBrushCached& Rhs) const
+	{
+		return Image == Rhs.Image;
+	}
+	bool operator==(const FSlateBrush* Rhs) const
+	{
+		if (Image == Rhs)
+		{
+			const FSlateBrush NewImageToCache = Image ? *Image : FSlateBrush();
+			return ImageCache == NewImageToCache;
+		}
+		return false;
+	}
+private:
+	/** The slate brush to draw for the image. */
+	const FSlateBrush* Image;
+
+	/** The copy of the image data, some users reuse the same FSlateBrush pointer, so we need to check it against the last true data to see what changed. */
+	FSlateBrush ImageCache;
+};
 
 /** HACK: We need a UClass here or UHT will complain. */
 UCLASS()

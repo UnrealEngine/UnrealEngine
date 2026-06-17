@@ -64,27 +64,12 @@ public:
 	 */
 	static UE_API void GetPropertyValueNamespaces(const FProperty* InProperty, const void* InContainer, TSet<FString>& OutNamespaces);
 
-	UE_DEPRECATED(5.1, "Please use the updated version that removes the InStruct parameter (no longer needed).")
-	static void GetPropertyValueNamespaces(const UStruct* InStruct, const FProperty* InProperty, const void* InContainer, TSet<FString>& OutNamespaces)
-	{
-		GetPropertyValueNamespaces(InProperty, InContainer, OutNamespaces);
-	}
-
 	/**
 	 * Gathers the set of global namespaces that are implicitly imported by all Blueprint assets.
 	 * 
 	 * @param OutNamespaces	Zero or more unique namespace identifier(s) representing the shared global namespace set.
 	 */
 	static UE_API void GetSharedGlobalImports(TSet<FString>& OutNamespaces);
-
-	/**
-	 * Gathers the set of default namespaces that are implicitly imported by a given Blueprint asset.
-	 *
-	 * @param InBlueprint	A reference to a loaded Blueprint asset.
-	 * @param OutNamespaces	Zero or more unique namespace identifier(s) representing the Blueprint asset's default namespace set.
-	 */
-	UE_DEPRECATED(5.1, "Please use GetDefaultImportsForObject instead")
-	static UE_API void GetDefaultImportsForBlueprint(const UBlueprint* InBlueprint, TSet<FString>& OutNamespaces);
 
 	/**
 	 * Gathers the set of default namespaces that are implicitly imported by a given object's type.

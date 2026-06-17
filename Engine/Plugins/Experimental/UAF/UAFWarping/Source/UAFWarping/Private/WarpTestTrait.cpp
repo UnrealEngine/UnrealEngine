@@ -69,7 +69,7 @@ namespace UE::UAF
 		// @todo: WIP hacky, non thread safe (unless proper tick dependencies are in place) way to retrieve the mesh transform until we find a better way
 		if (const FAnimNextModuleInstance* ModuleInstance = Context.GetRootGraphInstance().GetModuleInstance())
 		{
-			if (const UAnimNextComponent* AnimNextComponent = Cast<UAnimNextComponent>(ModuleInstance->GetObject()))
+			if (const UUAFComponent* AnimNextComponent = Cast<UUAFComponent>(ModuleInstance->GetObject()))
 			{
 				const AActor* Actor = AnimNextComponent->GetOwner();
 				check(Actor);
@@ -95,10 +95,16 @@ void FAnimNextWarpTestTask::Execute(UE::UAF::FEvaluationVM& VM) const
 {
 	using namespace UE::UAF;
 
+	if (VM.GetActiveNamedSet())
+	{
+		// TODO: Implement with new attribute runtime
+		return;
+	}
+
 	const UE::Anim::IAnimRootMotionProvider* RootMotionProvider = UE::Anim::IAnimRootMotionProvider::Get();
 	if (!RootMotionProvider)
 	{
-		UE_LOG(LogAnimNextWarping, Error, TEXT("FAnimNextWarpTestTask::Execute, missing RootMotionProvider"));
+		UE_LOGF(LogAnimNextWarping, Error, "FAnimNextWarpTestTask::Execute, missing RootMotionProvider");
 	}
 	else if (const TUniquePtr<FKeyframeState>* Keyframe = VM.PeekValue<TUniquePtr<FKeyframeState>>(KEYFRAME_STACK_NAME, 0))
 	{

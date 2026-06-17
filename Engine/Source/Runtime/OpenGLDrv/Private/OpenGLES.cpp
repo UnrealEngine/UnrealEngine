@@ -117,8 +117,8 @@ void FOpenGLES::ProcessQueryGLInt()
 	LOG_AND_GET_GL_INT(GL_MAX_VERTEX_ATTRIBS, 0, MaxVertexAttribs);
 	if (MaxVertexAttribs < 16)
 	{
-		UE_LOG(LogRHI, Error,
-			TEXT("Device reports support for %d vertex attributes, UnrealEditor requires 16. Rendering artifacts may occur."),
+		UE_LOGF(LogRHI, Error,
+			"Device reports support for %d vertex attributes, UnrealEditor requires 16. Rendering artifacts may occur.",
 			MaxVertexAttribs
 		);
 	}
@@ -147,8 +147,8 @@ void FOpenGLES::ProcessQueryGLInt()
 	const GLint RequiredMaxVertexUniformComponents = 256;
 	if (MaxVertexUniformComponents < RequiredMaxVertexUniformComponents)
 	{
-		UE_LOG(LogRHI, Warning,
-			TEXT("Device reports support for %d vertex uniform vectors, UnrealEditor requires %d. Rendering artifacts may occur, especially with skeletal meshes. Some drivers, e.g. iOS, report a smaller number than is actually supported."),
+		UE_LOGF(LogRHI, Warning,
+			"Device reports support for %d vertex uniform vectors, UnrealEditor requires %d. Rendering artifacts may occur, especially with skeletal meshes. Some drivers, e.g. iOS, report a smaller number than is actually supported.",
 			MaxVertexUniformComponents,
 			RequiredMaxVertexUniformComponents
 		);
@@ -196,9 +196,9 @@ void FOpenGLES::ProcessExtensions(const FString& ExtensionsString)
 	glGetShaderPrecisionFormat(GL_FRAGMENT_SHADER, GL_LOW_FLOAT, Range, &ShaderLowPrecision);
 	glGetShaderPrecisionFormat(GL_FRAGMENT_SHADER, GL_MEDIUM_FLOAT, Range, &ShaderMediumPrecision);
 	glGetShaderPrecisionFormat(GL_FRAGMENT_SHADER, GL_HIGH_FLOAT, Range, &ShaderHighPrecision);
-	UE_LOG(LogRHI, Log, TEXT("Fragment shader lowp precision: %d"), ShaderLowPrecision);
-	UE_LOG(LogRHI, Log, TEXT("Fragment shader mediump precision: %d"), ShaderMediumPrecision);
-	UE_LOG(LogRHI, Log, TEXT("Fragment shader highp precision: %d"), ShaderHighPrecision);
+	UE_LOGF(LogRHI, Log, "Fragment shader lowp precision: %d", ShaderLowPrecision);
+	UE_LOGF(LogRHI, Log, "Fragment shader mediump precision: %d", ShaderMediumPrecision);
+	UE_LOGF(LogRHI, Log, "Fragment shader highp precision: %d", ShaderHighPrecision);
 
 	if (FPlatformMisc::IsDebuggerPresent() && UE_BUILD_DEBUG)
 	{
@@ -228,7 +228,7 @@ void FOpenGLES::ProcessExtensions(const FString& ExtensionsString)
 		glRenderbufferStorageMultisampleEXT = (PFNGLRENDERBUFFERSTORAGEMULTISAMPLEEXTPROC)((void*)eglGetProcAddress("glRenderbufferStorageMultisampleEXT"));
 		glGetIntegerv(GL_MAX_SAMPLES_EXT, &MaxMSAASamplesTileMem);
 		MaxMSAASamplesTileMem = FMath::Max<GLint>(MaxMSAASamplesTileMem, 1);
-		UE_LOG(LogRHI, Log, TEXT("Support for %dx MSAA detected"), MaxMSAASamplesTileMem);
+		UE_LOGF(LogRHI, Log, "Support for %dx MSAA detected", MaxMSAASamplesTileMem);
 	}
 	else
 	{
@@ -256,7 +256,7 @@ void FOpenGLES::ProcessExtensions(const FString& ExtensionsString)
 		// Just because the driver declares multi-view support and hands us valid function pointers doesn't actually guarantee the feature works...
 		if (bSupportsMobileMultiView)
 		{
-			UE_LOG(LogRHI, Log, TEXT("Device supports mobile multi-view."));
+			UE_LOGF(LogRHI, Log, "Device supports mobile multi-view.");
 		}
 	}
 	

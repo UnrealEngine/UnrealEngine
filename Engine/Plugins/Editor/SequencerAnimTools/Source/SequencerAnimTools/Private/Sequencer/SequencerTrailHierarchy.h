@@ -5,6 +5,7 @@
 #include "TrailHierarchy.h"
 #include "ISequencer.h"
 #include "Tools/EvaluateSequencerTools.h"
+#include "UnrealWidgetFwd.h"
 
 namespace UE::SequencerAnimTools { class FTrail; }
 namespace UE::SequencerAnimTools { class FTrailEvaluateTimes; }
@@ -21,6 +22,12 @@ class UMovieSceneControlRigParameterTrack;
 class UMovieSceneControlRigParameterSection;
 class UControlRig;
 struct FRigHierarchyContainer;
+
+
+namespace UE::Widget
+{
+	enum EWidgetMode;
+};
 namespace UE
 {
 namespace SequencerAnimTools
@@ -62,7 +69,7 @@ public:
 	void OnActorChangedSomehow(AActor* InActor);
 	void OnActorsChangedSomehow(TArray<AActor*>& InActors);	
 
-	FFrameNumber GetLocalTime() const;
+	virtual FFrameNumber GetLocalTime() const override;
 	
 	FGuid AddComponentToHierarchy(const FGuid& InBindingGuid, USceneComponent* CompToAdd, UMovieScene3DTransformTrack* TransformTrack);
 	FGuid AddControlRigTrail(USkeletalMeshComponent* Component, UControlRig* ControlRig, UMovieSceneControlRigParameterTrack* CRTrack, const FName& ControlName);
@@ -123,18 +130,22 @@ public:
 private:
 	//cached guid to check for updates
 	FGuid LastValidMovieSceneGuid;
+	// for offset mode
+	UE::Widget::EWidgetMode SavedWidgetMode;
+	ECoordSystem SavedCoordSystem;
 protected: //callbacks
 	void ClearSelection(); 
 	void RegisterMotionTrailOptionDelegates();
 	void UnRegisterMotionTrailOptionDelegates();
-	void OnPinSelection();
-	void OnUnPinSelection();
-	void OnDeleteAllPinned();
+	void OnPinSelection(ETrailCategory Category);
+	void OnUnPinSelection(ETrailCategory Category);
+	void OnDeleteAllPinned(ETrailCategory Category);
 	void OnPinComponent(USceneComponent* InSceneComponent, FName SocketName);
 	void OnDeletePinned(FGuid InGuid);
 	void OnPutPinnedInSpace(FGuid InGuid, AActor* InActor, FName InComponentName);
 	void OnSetLinearColor(FGuid InGuid, FLinearColor Color);
 	void OnSetHasOffset(FGuid InGuid, bool bOffset);
+
 };
 
 

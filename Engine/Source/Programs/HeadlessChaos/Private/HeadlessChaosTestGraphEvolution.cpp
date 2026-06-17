@@ -10,6 +10,7 @@
 #include "Chaos/Utilities.h"
 #include "Modules/ModuleManager.h"
 #include "HAL/ConsoleManager.h"
+#include "Chaos/Framework/Parallel.h"
 
 namespace ChaosTest
 {
@@ -40,9 +41,9 @@ namespace ChaosTest
 			CVarMomentumPropagation->Set(MomentumPropagation_UnitTestDefault);
 
 			CVarPartialSleepCollisionConstraintsOnly = IConsoleManager::Get().FindConsoleVariable(TEXT("p.Chaos.Solver.Sleep.PartialIslandSleep.CollisionConstraintsOnly"), false);
-			check(CVarPartialSleepCollisionConstraintsOnly && CVarPartialSleepCollisionConstraintsOnly->IsVariableBool());
-			bPartialSleepCollisionConstraintsOnly_EditorDefault = CVarPartialSleepCollisionConstraintsOnly->GetBool();
-			CVarPartialSleepCollisionConstraintsOnly->Set(bPartialSleepCollisionConstraintsOnly_UnitTestDefault);
+			check(CVarPartialSleepCollisionConstraintsOnly && CVarPartialSleepCollisionConstraintsOnly->IsVariableInt());
+			PartialSleepCollisionConstraintsOnly_EditorDefault = CVarPartialSleepCollisionConstraintsOnly->GetInt();
+			CVarPartialSleepCollisionConstraintsOnly->Set(PartialSleepCollisionConstraintsOnly_UnitTestDefault);
 
 			CVarPartialWakePreIntegration = IConsoleManager::Get().FindConsoleVariable(TEXT("p.Chaos.Solver.Sleep.PartialIslandSleep.PartialWakePreIntegration"), false);
 			check(CVarPartialWakePreIntegration && CVarPartialWakePreIntegration->IsVariableBool());
@@ -74,7 +75,7 @@ namespace ChaosTest
 		{
 			CVarPostStepWake->Set(PostStepWake_EditorDefault);
 			CVarMomentumPropagation->Set(MomentumPropagation_EditorDefault);
-			CVarPartialSleepCollisionConstraintsOnly->Set(bPartialSleepCollisionConstraintsOnly_EditorDefault);
+			CVarPartialSleepCollisionConstraintsOnly->Set(PartialSleepCollisionConstraintsOnly_EditorDefault);
 			CVarPartialWakePreIntegration->Set(bPartialWakePreIntegration_EditorDefault);
 			CVarMinMotionlessRatio->Set(MinimumMotionlessThreshold_EditorDefault);
 			CVarLinearWakeThresholdMultiplier->Set(LinearWakeThresholdMultiplier_EditorDefault);
@@ -85,7 +86,7 @@ namespace ChaosTest
 		// Default values for unit testing
 		FRealSingle PostStepWake_UnitTestDefault = 0.0f;
 		FRealSingle MomentumPropagation_UnitTestDefault = 0.0f;
-		bool bPartialSleepCollisionConstraintsOnly_UnitTestDefault = false;
+		int32 PartialSleepCollisionConstraintsOnly_UnitTestDefault = 0;
 		bool bPartialWakePreIntegration_UnitTestDefault = false;
 		FRealSingle MinimumMotionlessThreshold_UnitTestDefault = 0.0f;
 		FRealSingle LinearWakeThresholdMultiplier_UnitTestDefault = 1.0f;
@@ -95,7 +96,7 @@ namespace ChaosTest
 		// Storage for default values editor hard-coded in IslandManager.cpp
 		FRealSingle PostStepWake_EditorDefault;
 		FRealSingle MomentumPropagation_EditorDefault;
-		bool bPartialSleepCollisionConstraintsOnly_EditorDefault;
+		int32 PartialSleepCollisionConstraintsOnly_EditorDefault;
 		bool bPartialWakePreIntegration_EditorDefault;
 		FRealSingle MinimumMotionlessThreshold_EditorDefault;
 		FRealSingle LinearWakeThresholdMultiplier_EditorDefault;
@@ -2805,6 +2806,106 @@ namespace ChaosTest
 		}
 
 		CVarMinMotionlessRatio->Set(MinMotionlessRatioDefault);
+	}
+
+	// Multithreaded access to the island manager is not supported.
+	// This test attempts to remove particles from the constraint graph in parallel
+	// which will corrupt the data stored in the island manager.
+	// This is triggers similar crashes as in UE-215521, UE-296295, UE-296297, UE-297690, UE-314497.
+	// The test needs to be disabled by default and helps testing the debug access detectors added to the island manager.
+	TEST_P(GraphEvolutionTests, DISABLED_TestConstraintGraph_MultithreadedAccess)
+	{
+		const bool bEnablePartialSleep = true;
+		const bool bInParallel = GetParam();
+
+		FGraphEvolutionTest Test(10, bEnablePartialSleep);
+		Test.MakeChain();
+		Test.Advance();
+
+		auto IslandManagerRemoveParticle = [](FPBDIslandManager* IslandManager,
+			FGeometryParticleHandle* ParticleHandle)
+			{
+				IslandManager->RemoveParticle(ParticleHandle);
+			};
+
+		if (bInParallel)
+		{
+			// Multithreaded access not supported, this will crash in debug and development due to access detectors.
+			PhysicsParallelFor(Test.ParticleHandles.Num(),
+				[&](const int32 Index)
+				{
+					IslandManagerRemoveParticle(Test.IslandManager, Test.ParticleHandles[Index]);
+				});
+		}
+		else
+		{
+			for (int32 Index = 0; Index < Test.ParticleHandles.Num(); ++Index)
+			{
+				IslandManagerRemoveParticle(Test.IslandManager, Test.ParticleHandles[Index]);
+			}
+		}
+	}
+
+	// Make sure any particle whose sleep type is NeverSleep will keep levels above awake.
+	TEST_P(GraphEvolutionTests, TestConstraintGraph_NeverSleepFlag)
+	{
+		FGraphEvolutionTest Test(5, GetParam());
+
+		Test.MakeChain();
+		Test.Evolution.SetParticleObjectState(Test.ParticleHandles[4], EObjectStateType::Kinematic);
+
+		// Tick once to create constraint graph and set the nodes' sleep settings
+		Test.Advance();
+
+		// Update the sleep type
+		// Node sleep threshold won't be updated automatically
+		Test.ParticleHandles[1]->SetSleepType(Chaos::ESleepType::NeverSleep);
+
+		for (int32 Tick = 0; Tick < 200; ++Tick)
+		{
+			Test.Advance();
+		}
+
+		EXPECT_EQ(Test.IslandManager->GetNumIslands(), 1);
+		EXPECT_FALSE(Test.IslandManager->GetIsland(0)->IsSleeping());
+		EXPECT_TRUE(Test.ParticleHandles[0]->IsInConstraintGraph());
+		EXPECT_TRUE(Test.ParticleHandles[1]->IsInConstraintGraph());
+		EXPECT_TRUE(Test.ParticleHandles[2]->IsInConstraintGraph());
+		EXPECT_TRUE(Test.ParticleHandles[3]->IsInConstraintGraph());
+		EXPECT_TRUE(Test.ParticleHandles[3]->IsInConstraintGraph());
+		EXPECT_TRUE(Test.ConstraintHandles[0]->IsInConstraintGraph());
+		EXPECT_TRUE(Test.ConstraintHandles[1]->IsInConstraintGraph());
+		EXPECT_TRUE(Test.ConstraintHandles[2]->IsInConstraintGraph());
+		EXPECT_TRUE(Test.ConstraintHandles[3]->IsInConstraintGraph());
+
+		if (Test.CVarPartialSleeping->GetBool())
+		{
+			// All particles farther away from the kinematic than the never sleeping one should be awake (ParticleHandles[0]).
+			// Level-based partial island wake will also wake up one level closer to the kinematic (ParticleHandles[2]). 
+			EXPECT_TRUE(FConstGenericParticleHandle(Test.ParticleHandles[4])->IsKinematic());
+			EXPECT_TRUE(FConstGenericParticleHandle(Test.ParticleHandles[3])->Sleeping());
+			EXPECT_FALSE(FConstGenericParticleHandle(Test.ParticleHandles[2])->Sleeping());
+			EXPECT_FALSE(FConstGenericParticleHandle(Test.ParticleHandles[1])->Sleeping());
+			EXPECT_FALSE(FConstGenericParticleHandle(Test.ParticleHandles[0])->Sleeping());
+
+			EXPECT_TRUE(Test.ConstraintHandles[3]->IsSleeping());
+			EXPECT_FALSE(Test.ConstraintHandles[2]->IsSleeping());
+			EXPECT_FALSE(Test.ConstraintHandles[1]->IsSleeping());
+			EXPECT_FALSE(Test.ConstraintHandles[0]->IsSleeping());
+		}
+		else
+		{
+			EXPECT_TRUE(FConstGenericParticleHandle(Test.ParticleHandles[4])->IsKinematic());
+			EXPECT_FALSE(FConstGenericParticleHandle(Test.ParticleHandles[3])->Sleeping());
+			EXPECT_FALSE(FConstGenericParticleHandle(Test.ParticleHandles[2])->Sleeping());
+			EXPECT_FALSE(FConstGenericParticleHandle(Test.ParticleHandles[1])->Sleeping());
+			EXPECT_FALSE(FConstGenericParticleHandle(Test.ParticleHandles[0])->Sleeping());
+
+			EXPECT_FALSE(Test.ConstraintHandles[3]->IsSleeping());
+			EXPECT_FALSE(Test.ConstraintHandles[2]->IsSleeping());
+			EXPECT_FALSE(Test.ConstraintHandles[1]->IsSleeping());
+			EXPECT_FALSE(Test.ConstraintHandles[0]->IsSleeping());
+		}
 	}
 
 	INSTANTIATE_TEST_SUITE_P(, GraphEvolutionTests,	testing::Bool());

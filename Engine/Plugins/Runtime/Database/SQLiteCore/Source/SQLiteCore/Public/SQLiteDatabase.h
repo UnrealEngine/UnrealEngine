@@ -123,6 +123,11 @@ public:
 	}
 
 	/**
+	 * Get the error string associated with the given result code, if any.
+	 */
+	static UE_API FString GetErrorForCode(const int32 ResultCode);
+
+	/**
 	 * Get the last error reported by this database.
 	 */
 	UE_API FString GetLastError() const;

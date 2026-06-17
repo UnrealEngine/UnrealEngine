@@ -316,11 +316,6 @@ FPCGAttributePropertyInputSelector UPCGMetadataMathsSettings::GetInputSource(uin
 	}
 }
 
-bool UPCGMetadataMathsSettings::IsPinDefaultValueMetadataTypeValid(const FName PinLabel, const EPCGMetadataTypes DataType) const
-{
-	return (Operation == EPCGMetadataMathsOperation::Set) || Super::IsPinDefaultValueMetadataTypeValid(PinLabel, DataType);
-}
-
 FString UPCGMetadataMathsSettings::GetAdditionalTitleInformation() const
 {
 	if (const UEnum* EnumPtr = StaticEnum<EPCGMetadataMathsOperation>())
@@ -334,6 +329,11 @@ FString UPCGMetadataMathsSettings::GetAdditionalTitleInformation() const
 }
 
 #if WITH_EDITOR
+bool UPCGMetadataMathsSettings::IsPinDefaultValueMetadataTypeValid(const FName PinLabel, const EPCGMetadataTypes DataType) const
+{
+	return (Operation == EPCGMetadataMathsOperation::Set) || Super::IsPinDefaultValueMetadataTypeValid(PinLabel, DataType);
+}
+
 FName UPCGMetadataMathsSettings::GetDefaultNodeName() const
 {
 	return TEXT("AttributeMathsOp");

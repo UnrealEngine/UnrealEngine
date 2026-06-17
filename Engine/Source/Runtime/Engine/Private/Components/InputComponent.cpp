@@ -130,7 +130,7 @@ void UInputComponent::LogDeprecatedBindingWarning(const FName BindingName)
 	const UInputSettings* Settings = GetDefault<UInputSettings>();
 	if (Settings->bEnabledLegacyMappingDeprecationWarnings && Settings->IsActionMappingDeprecated(BindingName))
 	{
-		UE_LOG(LogPlayerInput, Warning, TEXT("Attempting to access a deprecated action/axis mapping '%s'"), *BindingName.ToString());
+		UE_LOGF(LogPlayerInput, Warning, "Attempting to access a deprecated action/axis mapping '%ls'", *BindingName.ToString());
 	}
 }
 
@@ -184,7 +184,7 @@ float UInputComponent::GetAxisValue( const FName AxisName ) const
 
 	if (!bFound)
 	{
-		UE_LOG(LogPlayerController, Warning, TEXT("Request for value of axis '%s' returning 0 as it is not bound on this input component."), *AxisName.ToString());
+		UE_LOGF(LogPlayerController, Warning, "Request for value of axis '%ls' returning 0 as it is not bound on this input component.", *AxisName.ToString());
 	}
 
 	return AxisValue;
@@ -208,7 +208,7 @@ float UInputComponent::GetAxisKeyValue( const FKey AxisKey ) const
 
 	if (!bFound)
 	{
-		UE_LOG(LogPlayerController, Warning, TEXT("Request for value of axis key '%s' returning 0 as it is not bound on this input component."), *AxisKey.ToString());
+		UE_LOGF(LogPlayerController, Warning, "Request for value of axis key '%ls' returning 0 as it is not bound on this input component.", *AxisKey.ToString());
 	}
 
 	return AxisValue;
@@ -232,7 +232,7 @@ FVector UInputComponent::GetVectorAxisValue( const FKey AxisKey ) const
 
 	if (!bFound)
 	{
-		UE_LOG(LogPlayerController, Warning, TEXT("Request for value of vector axis key '%s' returning 0 as it is not bound on this input component."), *AxisKey.ToString());
+		UE_LOGF(LogPlayerController, Warning, "Request for value of vector axis key '%ls' returning 0 as it is not bound on this input component.", *AxisKey.ToString());
 	}
 
 	return AxisValue;

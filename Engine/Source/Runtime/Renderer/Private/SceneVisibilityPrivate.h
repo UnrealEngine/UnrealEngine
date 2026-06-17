@@ -4,6 +4,7 @@
 
 #include "SceneVisibility.h"
 #include "ScenePrivate.h"
+#include "SceneViewState.h"
 #include "Containers/ConsumeAllMpmcQueue.h"
 #include "DynamicPrimitiveDrawing.h"
 #include "Async/TaskGraphInterfaces.h"
@@ -591,7 +592,6 @@ private:
 		FGraphEventRef ComputeRelevanceLegacyTask;
 
 		FGraphEventRef DynamicMeshElementsPipe;
-		FGraphEventRef DynamicMeshElementsRenderThread;
 
 		UE::Tasks::FTaskEvent LightVisibility{ UE_SOURCE_LOCATION };
 		UE::Tasks::FTaskEvent BeginInitVisibility{ UE_SOURCE_LOCATION };
@@ -705,6 +705,7 @@ public:
 		const FViewInfo& InView,
 		int32 InViewIndex,
 		const FFilterStaticMeshesForViewData& InViewData,
+		FSceneCullingRendererHierarchicalCullingQuery* InSceneCullingQuery,
 		uint8* InMarkMasks,
 		const UE::Tasks::FTask& PrerequisitesTask);
 
@@ -728,6 +729,7 @@ private:
 	const uint8 ViewBit;
 	const FFilterStaticMeshesForViewData& ViewData;
 	FDynamicPrimitiveViewMasks* DynamicPrimitiveViewMasks;
+	FSceneCullingRendererHierarchicalCullingQuery* SceneCullingQuery = nullptr;
 	uint8* RESTRICT MarkMasks;
 	UE::Tasks::FTask PrerequisitesTask;
 
@@ -740,12 +742,6 @@ private:
 	FMeshPassMask VisibleDynamicMeshesPassMask;
 	FTranslucenyPrimCount TranslucentPrimCount;
 	FRelevancePrimSet<FPrimitiveSceneInfo*> DirtyIndirectLightingCacheBufferPrimitives;
-#if WITH_EDITOR
-	TArray<Nanite::FInstanceDraw> EditorVisualizeLevelInstancesNanite;
-	TArray<Nanite::FInstanceDraw> EditorSelectedInstancesNanite;
-	TArray<Nanite::FInstanceDraw> EditorOverlaidInstancesNanite;
-	TArray<uint32> EditorSelectedNaniteHitProxyIds;
-#endif
 
 	TArray<FVolumetricMeshBatch, SceneRenderingAllocator> VolumetricMeshBatches;
 	TArray<FVolumetricMeshBatch, SceneRenderingAllocator> HeterogeneousVolumesMeshBatches;
@@ -786,6 +782,7 @@ private:
 	bool bUsesCustomDepth = false;
 	bool bUsesCustomStencil = false;
 	bool bUsesMotionVectorWorldOffset = false;
+	bool bSLWUsesMotionVectorWorldOffset = false;
 	bool bSceneHasSkyMaterial = false;
 	bool bHasSingleLayerWaterMaterial = false;
 	bool bUsesSecondStageDepthPass = false;
@@ -817,7 +814,7 @@ private:
 	FRelevancePacket* CreateRelevancePacket()
 	{
 		check(!bLaunchOnAddPrimitive || !bFinished);
-		return Packets.Emplace_GetRef(new FRelevancePacket(TaskData, View, ViewIndex, ViewData, MarkMasks, PrerequisitesTask));
+		return Packets.Emplace_GetRef(new FRelevancePacket(TaskData, View, ViewIndex, ViewData, SceneCullingQuery, MarkMasks, PrerequisitesTask));
 	}
 
 	FVisibilityTaskData& TaskData;
@@ -826,6 +823,7 @@ private:
 	FViewCommands& ViewCommands;
 	int32 ViewIndex;
 	const FFilterStaticMeshesForViewData ViewData;
+	FSceneCullingRendererHierarchicalCullingQuery* SceneCullingQuery = nullptr;
 	const uint32 NumMeshes;
 	const uint32 NumPrimitivesPerPacket;
 	uint8* MarkMasks;
@@ -1003,9 +1001,8 @@ public:
 	// Visitor variant that will process the requests immediately or replay recorded commands.
 	struct FProcessVisitor
 	{
-		FProcessVisitor(FGPUOcclusionPacket& InPacket, FRHICommandList& InRHICmdList, FGlobalDynamicVertexBuffer& InDynamicVertexBuffer)
+		FProcessVisitor(FGPUOcclusionPacket& InPacket, FGlobalDynamicVertexBuffer& InDynamicVertexBuffer)
 			: Packet(InPacket)
-			, RHICmdList(InRHICmdList)
 			, DynamicVertexBuffer(InDynamicVertexBuffer)
 			, PrimitiveOcclusionHistorySet(Packet.ViewState.Occlusion.PrimitiveOcclusionHistorySet)
 		{}
@@ -1068,7 +1065,6 @@ public:
 		void SubmitThrottledOcclusionQueries();
 
 		FGPUOcclusionPacket& Packet;
-		FRHICommandList& RHICmdList;
 		FGlobalDynamicVertexBuffer& DynamicVertexBuffer;
 		TArray<FThrottledOcclusionQuery, SceneRenderingAllocator> ThrottledOcclusionQueries;
 		TSet<FPrimitiveOcclusionHistory, FPrimitiveOcclusionHistoryKeyFuncs>& PrimitiveOcclusionHistorySet;
@@ -1203,7 +1199,7 @@ public:
 	FGPUOcclusionSerial(FVisibilityViewPacket& InViewPacket)
 		: FGPUOcclusion(InViewPacket)
 		, Packet(InViewPacket, State)
-		, ProcessVisitor(Packet, FRHICommandListExecutor::GetImmediateCommandList(), DynamicVertexBuffer)
+		, ProcessVisitor(Packet, DynamicVertexBuffer)
 	{}
 
 	void AddPrimitives(FPrimitiveRange PrimitiveRange) override;

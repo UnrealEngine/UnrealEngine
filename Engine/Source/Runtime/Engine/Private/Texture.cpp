@@ -24,10 +24,11 @@
 #include "Interfaces/ITargetPlatformManagerModule.h"
 #include "AssetCompilingManager.h"
 #include "Engine/TextureLODSettings.h"
-#include "RenderUtils.h"
 #include "ObjectCacheContext.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "Rendering/StreamableTextureResource.h"
 #include "RenderingThread.h"
+#include "RenderUtils.h"
 #include "Interfaces/ITextureFormat.h"
 #include "Interfaces/ITextureFormatModule.h"
 #include "UObject/UE5MainStreamObjectVersion.h"
@@ -69,9 +70,10 @@ static TAutoConsoleVariable<int32> CVarVirtualTextures(
 	ECVF_RenderThreadSafe | ECVF_ReadOnly);
 
 static TAutoConsoleVariable<int32> CVarMobileVirtualTextures(
+	FCVarDeprecationArgs{ TEXT("5.8"), EShadowCVarBehavior::Ensure, TEXT("r.Mobile.VirtualTextures is deprecated, use r.VirtualTextures in platform specific engine .ini files instead")},
 	TEXT("r.Mobile.VirtualTextures"),
 	0,
-	TEXT("Enable virtual texture suppport on mobile platforms.\nAlso requires r.VirtualTextures enabled."),
+	TEXT("[DEPRECATED] Enable virtual texture suppport on mobile platforms."),
 	ECVF_RenderThreadSafe | ECVF_ReadOnly
 );
 
@@ -234,17 +236,12 @@ void UTexture::SetModernSettingsForNewOrChangedTexture()
 
 const FTextureResource* UTexture::GetResource() const
 {
-	if (IsInParallelGameThread() || IsInGameThread() || IsInSlateThread() || IsInAsyncLoadingThread())
-	{
-		return PrivateResource;
-	}
-	else if (IsInParallelRenderingThread() || IsInRHIThread())
+	if (IsInAnyRenderingThread())
 	{
 		return PrivateResourceRenderThread;
 	}
 
-	ensureMsgf(false, TEXT("Attempted to access a texture resource from an unknown thread."));
-	return nullptr;
+	return PrivateResource;
 }
 
 FTextureResource* UTexture::GetResource()
@@ -506,23 +503,7 @@ bool UTexture::IsPostLoadThreadSafe() const
 
 /*static*/ bool UTexture::IsVirtualTexturingEnabled( const ITargetPlatformSettings * TargetPlatform /*= nullptr*/ )
 {
-	// Check the host platform config.
-	if (!UseVirtualTexturing(GMaxRHIShaderPlatform))
-	{
-		return false;
-	}
-
-	// Check the target platform config.	
-	// Optionally could do: if ! TargetPlatform , TargetPlatform = CurrentRunning ?
-	if (TargetPlatform != nullptr)
-	{
-		if (!UseVirtualTexturing(TargetPlatform))
-		{
-			return false;
-		}
-	}
-
-	return true;
+	return UseVirtualTexturing(TargetPlatform);
 }
 
 #if WITH_EDITOR
@@ -545,8 +526,6 @@ void UTexture::BlockOnAnyAsyncBuild()
 	{
 		FTextureCompilingManager::Get().FinishCompilation({this});
 	}
-
-	check( ! IsDefaultTexture() ); // this is always true even in failure/error cases
 }
 
 bool UTexture::Modify(bool bAlwaysMarkDirty)
@@ -554,7 +533,7 @@ bool UTexture::Modify(bool bAlwaysMarkDirty)
 	if (!IsAsyncCacheComplete())
 	{
 		// try to throw away the data since we're going to invalidate it anyway
-		//FAssetCompilingManager::Get().MarkCompilationAsCanceled({ this });
+		FAssetCompilingManager::Get().MarkCompilationAsCanceled({ this });
 	}
 
 	// Before applying any modification to the texture
@@ -658,7 +637,7 @@ void UTexture::ValidateSettingsAfterImportOrEdit(bool * pRequiresNotifyMaterials
 		if ( MipGenSettings == TMGS_LeaveExistingMips && PowerOfTwoMode != ETexturePowerOfTwoSetting::None )
 		{
 			// power of 2 padding or stretching is not allowed with LeaveExistingMips
-			UE_LOG(LogTexture, Display, TEXT("Texture padding or resizing cannot be used with LeaveExistingMips, disabled. (%s)"), *GetName());
+			UE_LOGF(LogTexture, Display, "Texture padding or resizing cannot be used with LeaveExistingMips, disabled. (%ls)", *GetName());
 
 			PowerOfTwoMode = ETexturePowerOfTwoSetting::None;
 		}
@@ -671,7 +650,7 @@ void UTexture::ValidateSettingsAfterImportOrEdit(bool * pRequiresNotifyMaterials
 		if ( PowerOfTwoMode == ETexturePowerOfTwoSetting::ResizeToSpecificResolution && !this->IsA<UTexture2D>() )
 		{
 			// currently resizing is only supported for 2D textures, but can be implemented for other types of textures in the future
-			UE_LOG(LogTexture, Display, TEXT("Currently resizing is only supported for Texture2D, forcing PowerOfTwoMode to None. (%s)"), *GetName());
+			UE_LOGF(LogTexture, Display, "Currently resizing is only supported for Texture2D, forcing PowerOfTwoMode to None. (%ls)", *GetName());
 
 			PowerOfTwoMode = ETexturePowerOfTwoSetting::None;
 		}
@@ -709,7 +688,7 @@ void UTexture::ValidateSettingsAfterImportOrEdit(bool * pRequiresNotifyMaterials
 		{
 			// VT was turned on for this texture, but off for the project
 			//	fix it now, turn off on the texture:
-			UE_LOG(LogTexture, Display, TEXT("Texture %s was VT, but VT is off on the project, turning off on texture."), *GetName());
+			UE_LOGF(LogTexture, Display, "Texture %ls was VT, but VT is off on the project, turning off on texture.", *GetName());
 			VirtualTextureStreaming = false;
 			bRequiresNotifyMaterials = true;
 		}
@@ -720,20 +699,20 @@ void UTexture::ValidateSettingsAfterImportOrEdit(bool * pRequiresNotifyMaterials
 			{
 				if ( GetTextureClass() == ETextureClass::TwoD )
 				{
-					UE_LOG(LogTexture, Display, TEXT("Large Texture %s Dimension=%d changed to VT; to disable VT set MaxTextureSize first"), *GetName(), LargerSourceDimension);
+					UE_LOGF(LogTexture, Display, "Large Texture %ls Dimension=%d changed to VT; to disable VT set MaxTextureSize first", *GetName(), LargerSourceDimension);
 					VirtualTextureStreaming = true;
 					bRequiresNotifyMaterials = true;
 				}
 				else
 				{
-					UE_LOG(LogTexture, Warning, TEXT("Large Texture %s Dimension=%d needs to be VT but is not 2d, changing MaxTextureSize"), *GetName(), LargerSourceDimension);
+					UE_LOGF(LogTexture, Warning, "Large Texture %ls Dimension=%d needs to be VT but is not 2d, changing MaxTextureSize", *GetName(), LargerSourceDimension);
 				
 					MaxTextureSize = RHIMaximumDimension;
 				}
 			}
 			else
 			{
-				UE_LOG(LogTexture, Warning, TEXT("Large Texture %s Dimension=%d must be VT but VirtualTextures are disabled, changing MaxTextureSize"), *GetName(), LargerSourceDimension);
+				UE_LOGF(LogTexture, Warning, "Large Texture %ls Dimension=%d must be VT but VirtualTextures are disabled, changing MaxTextureSize", *GetName(), LargerSourceDimension);
 
 				MaxTextureSize = RHIMaximumDimension;
 			}
@@ -755,7 +734,7 @@ void UTexture::ValidateSettingsAfterImportOrEdit(bool * pRequiresNotifyMaterials
 				}
 				else
 				{
-					UE_LOG(LogTexture, Warning, TEXT("VirtualTextureStreaming not supported for \"%s\", texture size is not a power-of-2"), *GetName());
+					UE_LOGF(LogTexture, Warning, "VirtualTextureStreaming not supported for \"%ls\", texture size is not a power-of-2", *GetName());
 					VirtualTextureStreaming = false;
 					bRequiresNotifyMaterials = true;
 				}
@@ -763,7 +742,7 @@ void UTexture::ValidateSettingsAfterImportOrEdit(bool * pRequiresNotifyMaterials
 
 			if (LODGroup == TEXTUREGROUP_ColorLookupTable)
 			{
-				UE_LOG(LogTexture, Warning, TEXT("VirtualTextureStreaming is not compatible with ColorLookupTable LODGroup as virtual textures require mips (%s)"), *GetName());
+				UE_LOGF(LogTexture, Warning, "VirtualTextureStreaming is not compatible with ColorLookupTable LODGroup as virtual textures require mips (%ls)", *GetName());
 				VirtualTextureStreaming = false;
 				bRequiresNotifyMaterials = true;
 			}
@@ -771,7 +750,7 @@ void UTexture::ValidateSettingsAfterImportOrEdit(bool * pRequiresNotifyMaterials
 			// VTs require mips as VT memory management assumes 1:1 texel/pixel mapping, which requires mips to enforce.
 			if (MipGenSettings == TMGS_NoMipmaps)
 			{
-				UE_LOG(LogTexture, Display, TEXT("Virtual textures require mips and MipGenSettings is NoMipmaps: Forcing to SimpleAverage (%s)"), *GetName());
+				UE_LOGF(LogTexture, Display, "Virtual textures require mips and MipGenSettings is NoMipmaps: Forcing to SimpleAverage (%ls)", *GetName());
 				MipGenSettings = TMGS_SimpleAverage;
 			}
 		}
@@ -938,7 +917,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			if (CompositeTexture && CompositeTexture->CompositeTexture == this)
 			{
-				UE_LOG(LogTexture, Warning, TEXT("Cycle detected: Requested composite texture has this texture as its composite texture!"));
+				UE_LOGF(LogTexture, Warning, "Cycle detected: Requested composite texture has this texture as its composite texture!");
 				CompositeTexture = nullptr;
 			}
 			PRAGMA_ENABLE_DEPRECATION_WARNINGS
@@ -1150,7 +1129,7 @@ void UTexture::Serialize(FArchive& Ar)
 	{
 		if (IsVirtualTexturingEnabled(Ar.CookingTarget()) == false)
 		{
-			UE_LOG(LogTexture, Display, TEXT("%s is marked for virtual streaming but virtual texture streaming is not available."), *GetPathName());
+			UE_LOGF(LogTexture, Display, "%ls is marked for virtual streaming but virtual texture streaming is not available.", *GetPathName());
 		}
 	}
 	
@@ -1175,7 +1154,7 @@ void UTexture::Serialize(FArchive& Ar)
 			&& !Source.bPNGCompressed_DEPRECATED
 			&& Source.CompressionFormat == TSCF_PNG)
 		{
-			UE_LOG(LogTexture, Display, TEXT("Texture \"%s\" has CompressionFormat=PNG but not bPNGCompressed, assuming texture is actually uncompressed."), *GetPathName());
+			UE_LOGF(LogTexture, Display, "Texture \"%ls\" has CompressionFormat=PNG but not bPNGCompressed, assuming texture is actually uncompressed.", *GetPathName());
 			Source.CompressionFormat = TSCF_None;
 		}
 
@@ -1190,7 +1169,7 @@ void UTexture::Serialize(FArchive& Ar)
 			}
 			else if ( Source.CompressionFormat != TSCF_PNG )
 			{
-				UE_LOG(LogTexture, Warning, TEXT("Texture \"%s\" has CompressionFormat=%d=%s with bPNGCompressed, ignoring bPNGCompressed."), 
+				UE_LOGF(LogTexture, Warning, "Texture \"%ls\" has CompressionFormat=%d=%ls with bPNGCompressed, ignoring bPNGCompressed.", 
 					*GetPathName(), (int)Source.CompressionFormat, *Source.GetSourceCompressionAsString() );
 			}
 		}
@@ -1210,7 +1189,7 @@ void UTexture::Serialize(FArchive& Ar)
 			// these formats are incredibly rare and old
 			// just warn and change the enum but don't swap the bits
 			// will appear RB swapped until reimported
-			UE_LOG(LogTexture, Warning, TEXT("TextureSource is a deprecated RB swapped format, needs reimport!: %s"), *GetPathName());
+			UE_LOGF(LogTexture, Warning, "TextureSource is a deprecated RB swapped format, needs reimport!: %ls", *GetPathName());
 		
 			for(int i=0;i<Source.LayerFormat.Num();i++)
 			{
@@ -1228,7 +1207,7 @@ void UTexture::Serialize(FArchive& Ar)
 		// CTM_MAX is mis-named, it's actually one higher than the maximum valid value
 		if ( (uint32)CompositeTextureMode >= (uint32)CTM_MAX )
 		{
-			UE_LOG(LogTexture, Warning, TEXT("CompositeTextureMode was invalid in uasset, disabled.  Fix content and re-save : %s"), *GetPathName());
+			UE_LOGF(LogTexture, Warning, "CompositeTextureMode was invalid in uasset, disabled.  Fix content and re-save : %ls", *GetPathName());
 			
 			CompositeTextureMode = CTM_Disabled;
 		}
@@ -1523,6 +1502,43 @@ void UTexture::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
 }
 #endif
 
+#if WITH_EDITOR
+void UTexture::GetAssetRegistryTagMetadata(TMap<FName, FAssetRegistryTagMetadata>& OutMetadata) const
+{
+	Super::GetAssetRegistryTagMetadata(OutMetadata);
+
+	OutMetadata.Add("SourceCompression",
+		FAssetRegistryTagMetadata()
+			.SetDisplayName(NSLOCTEXT("UTexture", "SourceCompression_Label", "Source Compression"))
+		);
+
+	OutMetadata.Add("SourceFormat",
+		FAssetRegistryTagMetadata()
+			.SetDisplayName(NSLOCTEXT("UTexture", "SourceFormat_Label", "Source Format"))
+		);
+
+	OutMetadata.Add("IsSourceValid",
+		FAssetRegistryTagMetadata()
+			.SetDisplayName(NSLOCTEXT("UTexture", "IsSourceValid_Label", "Is Source Valid"))
+		);
+
+	OutMetadata.Add("PowerOfTwoMode",
+		FAssetRegistryTagMetadata()
+			.SetDisplayName(NSLOCTEXT("UTexture", "PowerOfTwoMode_Label", "Power Of Two Mode"))
+		);
+
+	OutMetadata.Add("MipGenSettings",
+		FAssetRegistryTagMetadata()
+			.SetDisplayName(NSLOCTEXT("UTexture", "MipGenSettings_Label", "Mip Gen Settings"))
+		);
+
+	OutMetadata.Add("MaxTextureSize",
+		FAssetRegistryTagMetadata()
+			.SetDisplayName(NSLOCTEXT("UTexture", "MaxTextureSize_Label", "Max Texture Size"))
+		);
+}
+#endif
+
 FIoFilenameHash UTexture::GetMipIoFilenameHash(const int32 MipIndex) const
 {
 	FTexturePlatformData** PlatformData = const_cast<UTexture*>(this)->GetRunningPlatformData();
@@ -1554,11 +1570,6 @@ bool UTexture::DoesMipDataExist(const int32 MipIndex) const
 bool UTexture::HasPendingRenderResourceInitialization() const
 {
 	return GetResource() && !GetResource()->IsInitialized();
-}
-
-bool UTexture::HasPendingLODTransition() const
-{
-	return GetResource() && GetResource()->MipBiasFade.IsFading();
 }
 
 float UTexture::GetLastRenderTimeForStreaming() const
@@ -2031,7 +2042,7 @@ FStreamableRenderResourceState UTexture::GetResourcePostInitState(const FTexture
 			// in that case streaming in the "nonstreaming" may actually be okay
 			// in the old code, this was expected behavior, let the MaxRuntimeMipCount trump the NonStreaming constraint
 			// in new code (with RequiredBlock4Alignment) we do not expect to see this any more, so warn :
-			UE_LOG(LogTexture, Warning, TEXT("NumOfNonStreamingMips > MaxRuntimeMipCount. (%s)"), *GetName());
+			UE_LOGF(LogTexture, Warning, "NumOfNonStreamingMips > MaxRuntimeMipCount. (%ls)", *GetName());
 			NumOfNonStreamingMips = MaxRuntimeMipCount;
 		}
 
@@ -2681,7 +2692,7 @@ FSharedBuffer FTextureSource::Decompress(IImageWrapperModule* ) const
 	// validate the size of the FSharedBuffer
 	if ( Buffer.GetSize() != ExpectedTotalSize )
 	{
-		UE_LOG(LogTexture,Warning,TEXT("Decompressed buffer does not match expected size : %lld != %lld"),
+		UE_LOGF(LogTexture,Warning,"Decompressed buffer does not match expected size : %lld != %lld",
 			Buffer.GetSize(),ExpectedTotalSize);
 	}
 
@@ -2829,7 +2840,7 @@ FMutableMemoryView FTextureSource::LockMipInternal(int32 BlockIndex, int32 Layer
 			check( LockState == ELockState::ReadOnly );
 			check( RequestedLockState == ELockState::ReadWrite );
 
-			UE_LOG(LogTexture,Error, TEXT("LockMip cannot lock for write when previously locked for read [%s]"), 
+			UE_LOGF(LogTexture,Error, "LockMip cannot lock for write when previously locked for read [%ls]", 
 				Owner ? *Owner->GetFullName() : *TornOffOwnerName);	
 				
 			// no data, you did not get the lock, do not call Unlock
@@ -2868,7 +2879,7 @@ FMutableMemoryView FTextureSource::LockMipInternal(int32 BlockIndex, int32 Layer
 	MipView.MidInline(MipOffset, MipSize);
 	if (MipView.GetSize() != MipSize)
 	{
-		UE_LOG(LogTexture,Error,TEXT("Mip Data is too small : %lld < %lld+%lld"), LockedMipData.GetSize(),MipOffset,MipSize); 
+		UE_LOGF(LogTexture,Error,"Mip Data is too small : %lld < %lld+%lld", LockedMipData.GetSize(),MipOffset,MipSize); 
 		LockedMipData.Reset();
 		return FMutableMemoryView();
 	}
@@ -2916,7 +2927,7 @@ void FTextureSource::UnlockMip(int32 BlockIndex, int32 LayerIndex, int32 MipInde
 		// This will wipe the compression format that we used to have.
 		if (LockState == ELockState::ReadWrite)
 		{
-			UE_CLOG(CompressionFormat == TSCF_JPEG, LogTexture, Warning, TEXT("Call to FTextureSource::UnlockMip will cause texture source to lose it's jpeg storage format"));
+			UE_CLOGF(CompressionFormat == TSCF_JPEG, LogTexture, Warning, "Call to FTextureSource::UnlockMip will cause texture source to lose it's jpeg storage format");
 
 			BulkData.UpdatePayload(LockedMipData.Release(), Owner);
 			// don't compress BulkData yet, it will be done by Compress() from PreSave()
@@ -2978,7 +2989,7 @@ FTextureSource::FMipData FTextureSource::GetMipData(IImageWrapperModule* )
 	if ( LockMipReadOnly(0,0,0) == nullptr )
 	{
 		// failed!
-		UE_LOG(LogTexture, Error, TEXT("LockMipReadOnly failed in GetMipData"));
+		UE_LOGF(LogTexture, Error, "LockMipReadOnly failed in GetMipData");
 
 		return FMipData(*this,FSharedBuffer());
 	}
@@ -3205,7 +3216,7 @@ EGammaSpace FTextureSource::GetGammaSpace(int LayerIndex) const
 		check(LayerIndex < TornOffGammaSpace.Num());
 		if (LayerIndex >= TornOffGammaSpace.Num())
 		{
-			UE_LOG(LogTexture, Error, TEXT("Torn off texture source doesn't have gamma copied!"));
+			UE_LOGF(LogTexture, Error, "Torn off texture source doesn't have gamma copied!");
 			return EGammaSpace::Linear;
 		}
 
@@ -3346,8 +3357,8 @@ FSharedBuffer FTextureSource::TryDecompressData() const
 			int64 LayerSize = CalcLayerSize(0,0);
 			int64 PayloadSize = Payload.GetSize();
 			
-			UE_LOG(LogTexture, Display, TEXT("TryDecompressData failed: LayerSize = %lld PayloadSize = %lld"),LayerSize,PayloadSize);
-			UE_LOG(LogTexture, Display, TEXT("TryDecompressData failed: LoadedMainStreamObjectVersion = %d, TextureSourceVirtualization = %d, VolumetricCloudReflectionSampleCountDefaultUpdate = %d"),
+			UE_LOGF(LogTexture, Display, "TryDecompressData failed: LayerSize = %lld PayloadSize = %lld",LayerSize,PayloadSize);
+			UE_LOGF(LogTexture, Display, "TryDecompressData failed: LoadedMainStreamObjectVersion = %d, TextureSourceVirtualization = %d, VolumetricCloudReflectionSampleCountDefaultUpdate = %d",
 				Owner ? Owner->LoadedMainStreamObjectVersion : 0,
 				FUE5MainStreamObjectVersion::TextureSourceVirtualization,
 				FUE5MainStreamObjectVersion::VolumetricCloudReflectionSampleCountDefaultUpdate);
@@ -3363,12 +3374,12 @@ FSharedBuffer FTextureSource::TryDecompressData() const
 					Owner ? *Owner->GetFullName() : *TornOffOwnerName);
 				const_cast<FTextureSource *>(this)->CompressionFormat = TSCF_None;
 
-				UE_LOG(LogTexture, Warning, TEXT("TryDecompressData data marked compressed appears to be uncompressed?"));
+				UE_LOGF(LogTexture, Warning, "TryDecompressData data marked compressed appears to be uncompressed?");
 				return Payload;
 			}
 			else
 			{
-				UE_LOG(LogTexture, Error, TEXT("TryDecompressData failed to return uncompressed data"));
+				UE_LOGF(LogTexture, Error, "TryDecompressData failed to return uncompressed data");
 				return FSharedBuffer();
 			}
 		}
@@ -3380,7 +3391,7 @@ FSharedBuffer FTextureSource::TryDecompressData() const
 		if ( Image.Format != RawFormat )
 		{
 			// this shouldn't ever happen currently
-			UE_LOG(LogTexture, Warning, TEXT("TryDecompressData unexpected format conversion?"));
+			UE_LOGF(LogTexture, Warning, "TryDecompressData unexpected format conversion?");
 
 			Image.ChangeFormat(RawFormat, GetGammaSpace(0));
 		}
@@ -3397,7 +3408,7 @@ FSharedBuffer FTextureSource::TryDecompressData() const
 	}
 	else
 	{
-		UE_LOG(LogTexture, Warning, TEXT("Compressed source art is in an invalid format NumLayers:(%d) NumSlices:(%d) NumBlocks:(%d)"),
+		UE_LOGF(LogTexture, Warning, "Compressed source art is in an invalid format NumLayers:(%d) NumSlices:(%d) NumBlocks:(%d)",
 			NumLayers, NumSlices, Blocks.Num());
 		return FSharedBuffer();
 	}	
@@ -3426,6 +3437,8 @@ void FTextureSource::ExportCustomProperties(FOutputDevice& Out, uint32 Indent)
 
 void FTextureSource::ImportCustomProperties(const TCHAR* SourceText, FFeedbackContext* Warn)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FTextureSource::ImportCustomProperties);
+
 #if WITH_EDITOR
 	FScopeLock BulkDataExclusiveScope(&const_cast<FCriticalSection &>(BulkDataLock.Get()));
 #endif
@@ -3447,28 +3460,39 @@ void FTextureSource::ImportCustomProperties(const TCHAR* SourceText, FFeedbackCo
 		bool bSuccess = true;
 		if (PayloadSize > (uint64)0)
 		{
-			TCHAR* StopStr;
 			FUniqueBuffer Buffer = FUniqueBuffer::Alloc(PayloadSize);
 			uint8* DestData = (uint8*)Buffer.GetData();
 			if (DestData)
 			{
+				uint64 NumTokensParsed = 0;
 				uint64 Index = 0;
 				while (FChar::IsHexDigit(*SourceText))
 				{
 					if (Index < PayloadSize)
 					{
-						DestData[Index++] = (uint8)FCString::Strtoi(SourceText, &StopStr, 16);
+						uint8 Value = 0;
+						// Don't use FCString::Strtoi as it can be pathologically slow on some platforms because of the StringCast conversion to convert from TCHAR to char. 
 						while (FChar::IsHexDigit(*SourceText))
 						{
-							SourceText++;
+							Value = (Value << 4) | TCharToNibble(*SourceText++);
+						}
+						DestData[Index++] = Value;
+					}
+					else
+					{
+						// If there are more hex tokens despite the Index having reached PayloadSize, then the input is malformed. We still want to advance the parsing in such to avoid looping infintely
+						while (FChar::IsHexDigit(*SourceText))
+						{
+							++SourceText;
 						}
 					}
+					++NumTokensParsed;
 					FParse::Next(&SourceText);
 				}
 
-				if (Index != PayloadSize)
+				if (NumTokensParsed != PayloadSize)
 				{
-					Warn->Log(*NSLOCTEXT("UnrealEd", "Importing_TextureSource_SyntaxError", "Syntax Error").ToString());
+					Warn->Log(*FText::Format(NSLOCTEXT("UnrealEd", "Importing_TextureSource_SyntaxError", "Syntax Error : num tokens: {0} vs. payload size: {1}"), { NumTokensParsed, PayloadSize}).ToString());
 					bSuccess = false;
 				}
 			}
@@ -3994,7 +4018,7 @@ static FName ConditionalGetPrefixedFormat(FName TextureFormatName, const ITarget
 				TextureCompressionFormat = TEXT("TextureFormatOodle");
 
 				UE_CALL_ONCE( [&](){
-					UE_LOG(LogTexture, Verbose, TEXT("AlternateTextureCompression/TextureCompressionFormatWithVersion not specified, using %s."), *TextureCompressionFormat);
+					UE_LOGF(LogTexture, Verbose, "AlternateTextureCompression/TextureCompressionFormatWithVersion not specified, using %ls.", *TextureCompressionFormat);
 				} );
 			}
 		}
@@ -4025,14 +4049,14 @@ static FName ConditionalGetPrefixedFormat(FName TextureFormatName, const ITarget
 			else
 			{
 				UE_CALL_ONCE( [&](){
-						UE_LOG(LogTexture, Warning, TEXT("AlternateTextureCompression specified, Module found, but no TextureFormat : %s."), *TextureCompressionFormat);
+						UE_LOGF(LogTexture, Warning, "AlternateTextureCompression specified, Module found, but no TextureFormat : %ls.", *TextureCompressionFormat);
 				} );
 			}
 		}
 		else
 		{
 			UE_CALL_ONCE( [&](){
-				UE_LOG(LogTexture, Warning, TEXT("AlternateTextureCompression specified but Module not found: %s."), *TextureCompressionFormat);
+				UE_LOGF(LogTexture, Warning, "AlternateTextureCompression specified but Module not found: %ls.", *TextureCompressionFormat);
 			} );
 		}
 	}
@@ -4100,7 +4124,7 @@ void UTexture::GetBuiltTextureSize(const ITargetPlatformSettings* TargetPlatform
 		const bool bVirtualTextureStreaming = VirtualTextureStreaming && IsVirtualTexturingEnabled(TargetPlatformSettings);
 
 		const UTextureLODSettings& LODSettings = TargetPlatformSettings->GetTextureLODSettings();
-		const uint32 LODBiasNoCinematics = FMath::Max<int32>(LODSettings.CalculateLODBias(SizeX, SizeY, MaxTextureSize, LODGroup, LODBias, 0, MipGenSettings, bVirtualTextureStreaming), 0);
+		const uint32 LODBiasNoCinematics = FMath::Max<int32>(LODSettings.CalculateLODBias(SizeX, SizeY, GetMinTextureSize(), GetMaxTextureSize(), LODGroup, LODBias, 0, MipGenSettings, bVirtualTextureStreaming, IsStreamable()), 0);
 		SizeX = FMath::Max<int32>(SizeX >> LODBiasNoCinematics, 1);
 		SizeY = FMath::Max<int32>(SizeY >> LODBiasNoCinematics, 1);
 		if ( bIsVolume )
@@ -4179,31 +4203,27 @@ FName GetDefaultTextureFormatName( const ITargetPlatformSettings* TargetPlatform
 {
 	FName TextureFormatName = NAME_None;
 
-	/**
-	 * IF you add a format to this function don't forget to update GetAllDefaultTextureFormats 
-	 */
-
 #if WITH_EDITOR
 	// Supported texture format names.
-	static FName NameDXT1(TEXT("DXT1"));
-	static FName NameDXT5(TEXT("DXT5"));
-	static FName NameDXT5n(TEXT("DXT5n"));
-	static FName NameAutoDXT(TEXT("AutoDXT"));
-	static FName NameBC4(TEXT("BC4"));
-	static FName NameBC5(TEXT("BC5"));
-	static FName NameBGRA8(TEXT("BGRA8"));
-	static FName NameXGXR8(TEXT("XGXR8"));
-	static FName NameG8(TEXT("G8"));
-	static FName NameG16(TEXT("G16"));
-	static FName NameVU8(TEXT("VU8"));
-	static FName NameRGBA16F(TEXT("RGBA16F"));
-	static FName NameRGBA32F(TEXT("RGBA32F"));
-	static FName NameR16F(TEXT("R16F"));
-	static FName NameR32F(TEXT("R32F"));
-	static FName NameBC6H(TEXT("BC6H"));
-	static FName NameBC7(TEXT("BC7"));
-	static FName NameR5G6B5(TEXT("R5G6B5"));
-	static FName NameA1RGB555(TEXT("A1RGB555"));
+	static FName NameDXT1("DXT1");
+	static FName NameDXT5("DXT5");
+	static FName NameDXT5n("DXT5n");
+	static FName NameAutoDXT("AutoDXT");
+	static FName NameBC4("BC4");
+	static FName NameBC5("BC5");
+	static FName NameBGRA8("BGRA8");
+	static FName NameXGXR8("XGXR8");
+	static FName NameG8("G8");
+	static FName NameG16("G16");
+	static FName NameVU8("VU8");
+	static FName NameRGBA16F("RGBA16F");
+	static FName NameRGBA32F("RGBA32F");
+	static FName NameR16F("R16F");
+	static FName NameR32F("R32F");
+	static FName NameBC6H("BC6H");
+	static FName NameBC7("BC7");
+	static FName NameR5G6B5("R5G6B5");
+	static FName NameA1RGB555("A1RGB555");
 	
 
 	check(TargetPlatformSettings);
@@ -4439,7 +4459,7 @@ FName GetDefaultTextureFormatName( const ITargetPlatformSettings* TargetPlatform
 		{
 			// non-Point filters require remap
 
-			UE_LOG(LogTexture, Display, TEXT("32 bit float texture changed to 16F because Filter is not Nearest and !bSupportFilteredFloat32Textures : %s"), *Texture->GetPathName());
+			UE_LOGF(LogTexture, Display, "32 bit float texture changed to 16F because Filter is not Nearest and !bSupportFilteredFloat32Textures : %ls", *Texture->GetPathName());
 
 			if (TextureFormatName == NameR32F)
 			{
@@ -4471,6 +4491,14 @@ FName GetDefaultTextureFormatName(const ITargetPlatform* TargetPlatform, const U
 	bool bSupportCompressedVolumeTexture, int32 Unused_BlockSize, bool bSupportFilteredFloat32Textures)
 {
 	return GetDefaultTextureFormatName(TargetPlatform->GetTargetPlatformSettings(), TargetPlatform->GetTargetPlatformControls(), Texture, LayerIndex, bSupportCompressedVolumeTexture, Unused_BlockSize, bSupportFilteredFloat32Textures);
+}
+
+void GetAllDefaultTextureFormats( const class ITargetPlatform* TargetPlatform, TArray<FName>& OutFormats)
+{
+}
+
+void GetAllDefaultTextureFormats( const class ITargetPlatformSettings* TargetPlatformSettings, TArray<FName>& OutFormats)
+{
 }
 
 #if WITH_EDITOR
@@ -4555,69 +4583,6 @@ void GetDefaultTextureFormatNamePerLayer(TArray<FName>& OutFormatNames, const cl
 	GetDefaultTextureFormatNamePerLayer(OutFormatNames, TargetPlatform->GetTargetPlatformSettings(), TargetPlatform->GetTargetPlatformControls(), Texture, bSupportCompressedVolumeTexture, Unused_BlockSize, bSupportFilteredFloat32Textures);
 }
 
-void GetAllDefaultTextureFormats(const class ITargetPlatformSettings* TargetPlatformSettings, TArray<FName>& OutFormats)
-{
-	// this is only used by CookOnTheFlyServer, it could be removed entirely
-
-#if WITH_EDITOR
-	static FName NameDXT1(TEXT("DXT1"));
-	static FName NameDXT5(TEXT("DXT5"));
-	static FName NameDXT5n(TEXT("DXT5n"));
-	static FName NameAutoDXT(TEXT("AutoDXT"));
-	static FName NameBC4(TEXT("BC4"));
-	static FName NameBC5(TEXT("BC5"));
-	static FName NameBGRA8(TEXT("BGRA8"));
-	static FName NameXGXR8(TEXT("XGXR8"));
-	static FName NameG8(TEXT("G8"));
-	static FName NameG16(TEXT("G16"));
-	static FName NameVU8(TEXT("VU8"));
-	static FName NameRGBA16F(TEXT("RGBA16F"));
-	static FName NameRGBA32F(TEXT("RGBA32F"));
-	static FName NameR16F(TEXT("R16F"));
-	static FName NameR32F(TEXT("R32F"));
-	static FName NameBC6H(TEXT("BC6H"));
-	static FName NameBC7(TEXT("BC7"));
-
-	OutFormats.Add(NameDXT1);
-	OutFormats.Add(NameDXT5);
-	OutFormats.Add(NameDXT5n);
-	OutFormats.Add(NameAutoDXT);
-	OutFormats.Add(NameBC4);
-	OutFormats.Add(NameBC5);
-	OutFormats.Add(NameBGRA8);
-	OutFormats.Add(NameXGXR8);
-	OutFormats.Add(NameG8);
-	OutFormats.Add(NameG16);
-	OutFormats.Add(NameVU8);
-	OutFormats.Add(NameRGBA16F);
-	OutFormats.Add(NameRGBA32F);
-	OutFormats.Add(NameR16F);
-	OutFormats.Add(NameR32F);
-	OutFormats.Add(NameBC6H);
-	OutFormats.Add(NameBC7);
-	// is there any drawback to just adding the 32F textures here even if we don't want them? -> no.
-	//	what is this list even used for?
-	//  AFAICT it's only used by CookOnTheFlyServer for GetVersionFormatNumbersForIniVersionStrings
-
-	// go over the original base formats only, and possibly add on to the end of the array if there is a prefix needed
-	int NumBaseFormats = OutFormats.Num();
-	for (int Index = 0; Index < NumBaseFormats; Index++)
-	{
-		OutFormats.Add(ConditionalGetPrefixedFormat(OutFormats[Index], TargetPlatformSettings, true));
-		OutFormats.Add(ConditionalGetPrefixedFormat(OutFormats[Index], TargetPlatformSettings, false));
-	}
-	
-	// make unique:		
-	OutFormats.Sort( FNameFastLess() );
-	OutFormats.SetNum( Algo::Unique( OutFormats ) );
-#endif
-}
-
-void GetAllDefaultTextureFormats(const class ITargetPlatform* TargetPlatform, TArray<FName>& OutFormats)
-{
-	GetAllDefaultTextureFormats(TargetPlatform->GetTargetPlatformSettings(), OutFormats);
-}
-
 #if WITH_EDITOR
 
 void UTexture::NotifyMaterials(const ENotifyMaterialsEffectOnShaders EffectOnShaders)
@@ -4673,7 +4638,7 @@ void UTexture::Blueprint_GetTextureSourceDiskAndMemorySize(int64 & OutDiskSize,i
 	OutDiskSize = Source.GetSizeOnDisk();
 #else
 	OutDiskSize = OutMemorySize = 0;
-	UE_LOG(LogTexture, Error, TEXT("Blueprint_GetTextureSourceDiskAndMemorySize can only be called WITH_EDITORONLY_DATA. (%s)"), *GetName());
+	UE_LOGF(LogTexture, Error, "Blueprint_GetTextureSourceDiskAndMemorySize can only be called WITH_EDITORONLY_DATA. (%ls)", *GetName());
 #endif
 }
 
@@ -4715,10 +4680,10 @@ bool UTexture::ComputeTextureSourceChannelMinMax(FLinearColor & OutColorMin, FLi
 		return true;
 	}
 
-	UE_LOG(LogTexture, Error, TEXT("ComputeTextureSourceChannelMinMax failed to GetMipImage. (%s)"), *GetName());
+	UE_LOGF(LogTexture, Error, "ComputeTextureSourceChannelMinMax failed to GetMipImage. (%ls)", *GetName());
 	return false;
 #else
-	UE_LOG(LogTexture, Error, TEXT("ComputeTextureSourceChannelMinMax can only be called WITH_EDITORONLY_DATA. (%s)"), *GetName());
+	UE_LOGF(LogTexture, Error, "ComputeTextureSourceChannelMinMax can only be called WITH_EDITORONLY_DATA. (%ls)", *GetName());
 	return false;
 #endif
 }
@@ -4987,7 +4952,7 @@ bool FTextureSource::UpdateChannelMinMaxFromIncomingTextureData(FMemoryView InNe
 			}
 			else
 			{
-				UE_LOG(LogTexture, Error, TEXT("Invalid mip size in texture source init: passed in size doesn't accomodate all mips!"));
+				UE_LOGF(LogTexture, Error, "Invalid mip size in texture source init: passed in size doesn't accomodate all mips!");
 				ResetLayerColorInfo();
 				return false;
 			}

@@ -31,7 +31,7 @@ public:
 	/**
 	 * Virtual destruction
 	 */
-	virtual ~IImageWriteTaskBase() {}
+	virtual ~IImageWriteTaskBase() = default;
 
 	/**
 	 * 

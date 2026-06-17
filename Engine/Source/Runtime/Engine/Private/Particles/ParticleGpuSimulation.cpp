@@ -46,6 +46,7 @@
 #include "ShaderParameterUtils.h"
 #include "RenderGraphUtils.h"
 #include "SceneTexturesConfig.h"
+#include "ShaderCompilerCore.h"
 
 DECLARE_CYCLE_STAT(TEXT("GPUSpriteEmitterInstance Init GT"), STAT_GPUSpriteEmitterInstance_Init, STATGROUP_Particles);
 DECLARE_GPU_STAT_NAMED(ParticleSimulation, TEXT("Particle Simulation"));
@@ -323,8 +324,8 @@ class FParticleStateTextures : public FRenderResource
 {
 public:
 
-	const TCHAR* PaticlePositonTextureName = TEXT("FParticleStatePosition");
-	const TCHAR* PaticleVelocityTextureName = TEXT("FParticleStateVelocity");
+	const TCHAR* ParticlePositionTextureName = TEXT("FParticleStatePosition");
+	const TCHAR* ParticleVelocityTextureName = TEXT("FParticleStateVelocity");
 
 	/** Contains the positions of all simulating particles. */
 	FTextureRHIRef PositionTextureRHI;
@@ -353,7 +354,7 @@ public:
 			.SetFormat(PixelFormat)
 			.SetClearValue(FClearValueBinding::Transparent)
 			.SetFlags(ETextureCreateFlags::RenderTargetable | ETextureCreateFlags::ShaderResource)
-			.SetInitialState(ERHIAccess::SRVMask);
+			.SetInitialState(ERHIAccess::RTV);
 
 		return RHICmdList.CreateTexture(Desc);
 	}
@@ -365,21 +366,28 @@ public:
 	{
 		// 32-bit per channel RGBA texture for position.
 		check( !IsValidRef( PositionTextureRHI ) );
-		PositionTextureRHI = CreateStateTextureRHI(RHICmdList, PaticlePositonTextureName, GetParticlePositionFormat());
+		PositionTextureRHI = CreateStateTextureRHI(RHICmdList, ParticlePositionTextureName, GetParticlePositionFormat());
 
 		// 16-bit per channel RGBA texture for velocity.
 		check(!IsValidRef(VelocityTextureRHI));
-		VelocityTextureRHI = CreateStateTextureRHI(RHICmdList, PaticleVelocityTextureName, GetParticleVelocityFormat());
+		VelocityTextureRHI = CreateStateTextureRHI(RHICmdList, ParticleVelocityTextureName, GetParticleVelocityFormat());
 
 		// using FName's ability to append a number to a string (..._0) without an extra string allocation, except suffixing is done when number > 0 hence the +1 here : 
-		FName PositionTextureName(PaticlePositonTextureName, ParticleStateIndex + 1);
-		FName VelocityTextureName(PaticleVelocityTextureName, ParticleStateIndex + 1);
+		FName PositionTextureName(ParticlePositionTextureName, ParticleStateIndex + 1);
+		FName VelocityTextureName(ParticleVelocityTextureName, ParticleStateIndex + 1);
 		PositionTextureRHI->SetName(PositionTextureName);
 		VelocityTextureRHI->SetName(VelocityTextureName);
-		RHICmdList.BindDebugLabelName(PositionTextureRHI, PaticlePositonTextureName);
-		RHICmdList.BindDebugLabelName(VelocityTextureRHI, PaticleVelocityTextureName);
+		RHICmdList.BindDebugLabelName(PositionTextureRHI, ParticlePositionTextureName);
+		RHICmdList.BindDebugLabelName(VelocityTextureRHI, ParticleVelocityTextureName);
 
-		bTexturesCleared = false;
+		// Clear textures at creation time to ensure GPU residency is established immediately.
+		ClearRenderTarget(RHICmdList.GetAsImmediate(), PositionTextureRHI);
+		ClearRenderTarget(RHICmdList.GetAsImmediate(), VelocityTextureRHI);
+		RHICmdList.GetAsImmediate().Transition({
+			FRHITransitionInfo(PositionTextureRHI, ERHIAccess::RTV, ERHIAccess::SRVMask),
+			FRHITransitionInfo(VelocityTextureRHI, ERHIAccess::RTV, ERHIAccess::SRVMask)
+		});
+		bTexturesCleared = true;
 	}
 
 	/**
@@ -400,26 +408,36 @@ public:
 		RenderTargetSize.Y = SizeY;
 
 		// allocate the new textures
-		FTextureRHIRef NewPositionTextureRHI = CreateStateTextureRHI(RHICmdList, PaticlePositonTextureName, PF_A32B32G32R32F);
-		FTextureRHIRef NewVelocityTextureRHI = CreateStateTextureRHI(RHICmdList, PaticleVelocityTextureName, PF_FloatRGBA);
-		
-		RHICmdList.Transition(FRHITransitionInfo(NewPositionTextureRHI, ERHIAccess::SRVMask, ERHIAccess::CopyDest));
-		RHICmdList.Transition(FRHITransitionInfo(PositionTextureRHI, ERHIAccess::SRVMask, ERHIAccess::CopySrc));
+		FTextureRHIRef NewPositionTextureRHI = CreateStateTextureRHI(RHICmdList, ParticlePositionTextureName, GetParticlePositionFormat());
+		FTextureRHIRef NewVelocityTextureRHI = CreateStateTextureRHI(RHICmdList, ParticleVelocityTextureName, GetParticleVelocityFormat());
 
-		RHICmdList.Transition(FRHITransitionInfo(NewVelocityTextureRHI, ERHIAccess::SRVMask, ERHIAccess::CopyDest));
-		RHICmdList.Transition(FRHITransitionInfo(VelocityTextureRHI, ERHIAccess::SRVMask, ERHIAccess::CopySrc));
+		if (bTexturesCleared)
+		{
+			{
+				SCOPED_GPU_MASK(RHICmdList, FRHIGPUMask::All());
 
-		FRHICopyTextureInfo CopyTextureInfo;
-		CopyTextureInfo.Size = FIntVector(PositionTextureRHI->GetSizeX(), PositionTextureRHI->GetSizeY(), 0);
+				FRHITexture* NewRenderTargets[] = { NewPositionTextureRHI, NewVelocityTextureRHI };
+				FRHIRenderPassInfo RenderPassInfo(UE_ARRAY_COUNT(NewRenderTargets), NewRenderTargets, ERenderTargetActions::Clear_Store);
+				RHICmdList.BeginRenderPass(RenderPassInfo, TEXT("GPUParticlesClearStateTextures"));
+				RHICmdList.EndRenderPass();
+			}
 
-		RHICmdList.CopyTexture(PositionTextureRHI, NewPositionTextureRHI, CopyTextureInfo);
-		RHICmdList.CopyTexture(VelocityTextureRHI, NewVelocityTextureRHI, CopyTextureInfo);
+			RHICmdList.Transition({
+				FRHITransitionInfo(NewPositionTextureRHI, ERHIAccess::RTV, ERHIAccess::CopyDest),
+				FRHITransitionInfo(PositionTextureRHI, ERHIAccess::SRVMask, ERHIAccess::CopySrc),
+				FRHITransitionInfo(NewVelocityTextureRHI, ERHIAccess::RTV, ERHIAccess::CopyDest),
+				FRHITransitionInfo(VelocityTextureRHI, ERHIAccess::SRVMask, ERHIAccess::CopySrc) });
 
-		RHICmdList.Transition(FRHITransitionInfo(NewPositionTextureRHI, ERHIAccess::CopyDest, ERHIAccess::SRVMask));
-		RHICmdList.Transition(FRHITransitionInfo(PositionTextureRHI, ERHIAccess::CopySrc, ERHIAccess::SRVMask));
+			FRHICopyTextureInfo CopyTextureInfo;
+			CopyTextureInfo.Size = FIntVector(PositionTextureRHI->GetSizeX(), PositionTextureRHI->GetSizeY(), 0);
 
-		RHICmdList.Transition(FRHITransitionInfo(NewVelocityTextureRHI, ERHIAccess::CopyDest, ERHIAccess::SRVMask));
-		RHICmdList.Transition(FRHITransitionInfo(VelocityTextureRHI, ERHIAccess::CopySrc, ERHIAccess::SRVMask));
+			RHICmdList.CopyTexture(PositionTextureRHI, NewPositionTextureRHI, CopyTextureInfo);
+			RHICmdList.CopyTexture(VelocityTextureRHI, NewVelocityTextureRHI, CopyTextureInfo);
+
+			RHICmdList.Transition({
+				FRHITransitionInfo(NewPositionTextureRHI, ERHIAccess::CopyDest, ERHIAccess::SRVMask),
+				FRHITransitionInfo(NewVelocityTextureRHI, ERHIAccess::CopyDest, ERHIAccess::SRVMask) });
+		}
 
 		// release the old textures
 		ReleaseRHI();
@@ -437,7 +455,7 @@ class FParticleAttributesTexture : public FRenderResource
 {
 public:
 
-	const TCHAR* PaticleAttributeTextureName = TEXT("FParticleAttributesTexture");
+	const TCHAR* ParticleAttributeTextureName = TEXT("FParticleAttributesTexture");
 
 	/** Contains the attributes of all simulating particles. */
 	FTextureRHIRef TextureRHI;
@@ -447,7 +465,7 @@ public:
 	FTextureRHIRef CreateAttributesTextureRHI(FRHICommandListBase& RHICmdList)
 	{
 		const FRHITextureCreateDesc Desc =
-			FRHITextureCreateDesc::Create2D(PaticleAttributeTextureName)
+			FRHITextureCreateDesc::Create2D(ParticleAttributeTextureName)
 			.SetExtent(RenderTargetSize.X, RenderTargetSize.Y)
 			.SetFormat(PF_B8G8R8A8)
 			.SetClearValue(FClearValueBinding::Transparent)
@@ -487,8 +505,11 @@ public:
 		// allocate the new textures
 		FTextureRHIRef NewAttributesTextureRHI = CreateAttributesTextureRHI(RHICmdList);
 
-		RHICmdList.Transition(FRHITransitionInfo(NewAttributesTextureRHI, ERHIAccess::RTV, ERHIAccess::CopyDest));
-		RHICmdList.Transition(FRHITransitionInfo(TextureRHI, ERHIAccess::SRVMask, ERHIAccess::CopySrc));
+		ClearRenderTarget(RHICmdList, NewAttributesTextureRHI);
+
+		RHICmdList.Transition({
+			FRHITransitionInfo(NewAttributesTextureRHI, ERHIAccess::RTV, ERHIAccess::CopyDest),
+			FRHITransitionInfo(TextureRHI, ERHIAccess::SRVMask, ERHIAccess::CopySrc) });
 
 		FRHICopyTextureInfo CopyTextureInfo;
 		CopyTextureInfo.Size = FIntVector(TextureRHI->GetSizeX(), TextureRHI->GetSizeY(), 0);
@@ -496,7 +517,6 @@ public:
 		RHICmdList.CopyTexture(TextureRHI, NewAttributesTextureRHI, CopyTextureInfo);
 
 		RHICmdList.Transition(FRHITransitionInfo(NewAttributesTextureRHI, ERHIAccess::CopyDest, ERHIAccess::SRVMask));
-		RHICmdList.Transition(FRHITransitionInfo(TextureRHI, ERHIAccess::CopySrc, ERHIAccess::SRVMask));
 
 		// release the old textures
 		ReleaseRHI();
@@ -572,15 +592,6 @@ public:
 			ParticleResources->StateTextures[1].InitResource(RHICmdList);
 			ParticleResources->RenderAttributesTexture.InitResource(RHICmdList);
 			ParticleResources->SimulationAttributesTexture.InitResource(RHICmdList);
-
-			RHICmdList.Transition({ 
-				FRHITransitionInfo(ParticleResources->RenderAttributesTexture.TextureRHI, ERHIAccess::Unknown, ERHIAccess::SRVMask),
-				FRHITransitionInfo(ParticleResources->SimulationAttributesTexture.TextureRHI, ERHIAccess::Unknown, ERHIAccess::SRVMask),
-				FRHITransitionInfo(ParticleResources->StateTextures[0].PositionTextureRHI, ERHIAccess::Unknown, ERHIAccess::SRVMask),
-				FRHITransitionInfo(ParticleResources->StateTextures[0].VelocityTextureRHI, ERHIAccess::Unknown, ERHIAccess::SRVMask),
-				FRHITransitionInfo(ParticleResources->StateTextures[1].PositionTextureRHI, ERHIAccess::Unknown, ERHIAccess::SRVMask),
-				FRHITransitionInfo(ParticleResources->StateTextures[1].VelocityTextureRHI, ERHIAccess::Unknown, ERHIAccess::SRVMask)
-			});
 		});
 	}
 
@@ -667,7 +678,7 @@ public:
 	void Update(FRHICommandListImmediate& RHICmdList)
 	{
 		if(TileAllocator.SupportResizingTiles())
-		{ 
+		{
 			check(IsInRenderingThread());
 			if (TileAllocator.bDirtyAlloc)
 			{
@@ -1495,7 +1506,6 @@ void ExecuteSimulationCommands(
 
 	SCOPE_CYCLE_COUNTER(STAT_GPUParticlesSimulationCommands);
 	RHI_BREADCRUMB_EVENT_STAT(RHICmdList, ParticleSimulation, "ParticleSimulation");
-	SCOPED_GPU_STAT(RHICmdList, ParticleSimulation);
 
 	FUniformBufferStaticBindings StaticUniformBuffers;
 	if (SceneTexturesUniformBuffer)
@@ -1670,7 +1680,6 @@ void ClearTiles(FRHICommandList& RHICmdList, FGraphicsPipelineStateInitializer& 
 	}
 
 	RHI_BREADCRUMB_EVENT_STAT(RHICmdList, ParticleSimulation, "ClearTiles");
-	SCOPED_GPU_STAT(RHICmdList, ParticleSimulation);
 
 	FParticleShaderParamRef ShaderParam = GParticleScratchVertexBuffer.GetShaderParam();
 	check(ShaderParam);
@@ -3035,7 +3044,7 @@ public:
 				{
 					if (FXSystem->GetParticleSimulationResources()->SupportTileResizing())
 					{
-						UE_LOG(LogParticles, Warning, TEXT("Cascade doesn't support gpu sorting with particle gpu simulation resources resizing"));
+						UE_LOGF(LogParticles, Warning, "Cascade doesn't support gpu sorting with particle gpu simulation resources resizing");
 					}
 					else
 					{ 
@@ -3574,8 +3583,8 @@ FGPUSpriteParticleEmitterInstance(IParticleEmitterInstanceOwner& InComponent, FF
 		}
 		
 #if TRACK_TILE_ALLOCATIONS
-		UE_LOG(LogParticles,VeryVerbose,
-			TEXT("%s|%s|0x%016x [Init] %d tiles"),
+		UE_LOGF(LogParticles,VeryVerbose,
+			"%ls|%ls|0x%016x [Init] %d tiles",
 			*Component->GetName(),*Component->Template->GetName(),(PTRINT)this, AllocatedTiles.Num());
 #endif // #if TRACK_TILE_ALLOCATIONS
 
@@ -3723,7 +3732,7 @@ FGPUSpriteParticleEmitterInstance(IParticleEmitterInstanceOwner& InComponent, FF
 	#if STATS
 				if (NewParticleCount > FXConsoleVariables::GPUSpawnWarningThreshold)
 				{
-					UE_LOG(LogParticles,Warning,TEXT("Spawning %d GPU particles in one frame[%d]: %s/%s"),
+					UE_LOGF(LogParticles,Warning,"Spawning %d GPU particles in one frame[%d]: %ls/%ls",
 						NewParticleCount,
 						GFrameNumber,
 						*SpriteTemplate->GetOuter()->GetName(),
@@ -3867,7 +3876,7 @@ FGPUSpriteParticleEmitterInstance(IParticleEmitterInstanceOwner& InComponent, FF
 	{
 		if ( !GIsEditor )
 		{
-			UE_LOG(LogParticles, Warning, TEXT("ForceUpdateBoundingBox called on a GPU sprite emitter outside of the Editor!") );
+			UE_LOGF(LogParticles, Warning, "ForceUpdateBoundingBox called on a GPU sprite emitter outside of the Editor!" );
 			return;
 		}
 
@@ -4038,8 +4047,8 @@ private:
 					}
 					AllocatedTiles.Reset();
 #if TRACK_TILE_ALLOCATIONS
-					UE_LOG(LogParticles, VeryVerbose,
-						TEXT("%s|%s|0x%016p [ReleaseSimulationResources] %d tiles"),
+					UE_LOGF(LogParticles, VeryVerbose,
+						"%ls|%ls|0x%016p [ReleaseSimulationResources] %d tiles",
 						*Component.GetName(), *Component.Template->GetName(), (PTRINT)this, AllocatedTiles.Num());
 #endif // #if TRACK_TILE_ALLOCATIONS
 				}
@@ -4109,8 +4118,8 @@ private:
 					if (NewTile == INDEX_NONE)
 					{
 						// Out of particle tiles.
-						UE_LOG(LogParticles,Warning,
-							TEXT("Failed to allocate tiles for %s! %d new particles truncated to %d."),
+						UE_LOGF(LogParticles,Warning,
+							"Failed to allocate tiles for %ls! %d new particles truncated to %d.",
 							*Component.GetTemplate()->GetName(), NumNewParticles, ParticleIndex);
 						return ParticleIndex;
 					}
@@ -4492,24 +4501,24 @@ void DumpTileAllocations()
 		const TSet<FGPUSpriteParticleEmitterInstance*>& Emitters = It.Value();
 		int32 TotalAllocatedTiles = 0;
 
-		UE_LOG(LogParticles,Display,TEXT("---------- GPU Particle Tile Allocations : FXSystem=0x%016x ----------"), (PTRINT)FXSystem);
+		UE_LOGF(LogParticles,Display,"---------- GPU Particle Tile Allocations : FXSystem=0x%016x ----------", (PTRINT)FXSystem);
 		for (TSet<FGPUSpriteParticleEmitterInstance*>::TConstIterator It(Emitters); It; ++It)
 		{
 			FGPUSpriteParticleEmitterInstance* Emitter = *It;
 			int32 TileCount = Emitter->GetAllocatedTileCount();
-			UE_LOG(LogParticles,Display,
-				TEXT("%s|%s|0x%016x %d tiles"),
+			UE_LOGF(LogParticles,Display,
+				"%ls|%ls|0x%016x %d tiles",
 				*Emitter->Component->GetName(),*Emitter->Component->Template->GetName(),(PTRINT)Emitter, TileCount);
 			TotalAllocatedTiles += TileCount;
 		}
 
-		UE_LOG(LogParticles,Display,TEXT("---"));
-		UE_LOG(LogParticles,Display,TEXT("Total Allocated: %d"), TotalAllocatedTiles);
-		UE_LOG(LogParticles,Display,TEXT("Free (est.): %d"), FXSystem->GetParticleSimulationResources()->GetAllocatedTileCount() - TotalAllocatedTiles);
+		UE_LOGF(LogParticles,Display,"---");
+		UE_LOGF(LogParticles,Display,"Total Allocated: %d", TotalAllocatedTiles);
+		UE_LOGF(LogParticles,Display,"Free (est.): %d", FXSystem->GetParticleSimulationResources()->GetAllocatedTileCount() - TotalAllocatedTiles);
 		if (FXSystem)
 		{
-			UE_LOG(LogParticles,Display,TEXT("Free (actual): %d"), FXSystem->GetParticleSimulationResources()->GetFreeTileCount());
-			UE_LOG(LogParticles,Display,TEXT("Leaked: %d"), FXSystem->GetParticleSimulationResources()->GetAllocatedTileCount() - TotalAllocatedTiles - FXSystem->GetParticleSimulationResources()->GetFreeTileCount());
+			UE_LOGF(LogParticles,Display,"Free (actual): %d", FXSystem->GetParticleSimulationResources()->GetFreeTileCount());
+			UE_LOGF(LogParticles,Display,"Leaked: %d", FXSystem->GetParticleSimulationResources()->GetAllocatedTileCount() - TotalAllocatedTiles - FXSystem->GetParticleSimulationResources()->GetFreeTileCount());
 		}
 	}
 }
@@ -4539,8 +4548,8 @@ void FFXSystem::InitGPUSimulation()
 
 void FFXSystem::DestroyGPUSimulation()
 {
-	UE_LOG(LogParticles,Verbose,
-		TEXT("Destroying %d GPU particle simulations for FXSystem 0x%p"),
+	UE_LOGF(LogParticles,Verbose,
+		"Destroying %d GPU particle simulations for FXSystem 0x%p",
 		GPUSimulations.Num(),
 		this
 		);
@@ -4757,21 +4766,6 @@ bool FFXSystem::RequiresRayTracingSceneInternal() const
 	return false;
 }
 
-void FFXSystem::PrepareGPUSimulation(FRHICommandListImmediate& RHICmdList)
-{
-	// Grab resources.
-	FParticleStateTextures& CurrentStateTextures = ParticleSimulationResources->GetCurrentStateTextures();
-
-	// Setup render states.
-	RHICmdList.Transition({
-		FRHITransitionInfo(CurrentStateTextures.PositionTextureRHI, ERHIAccess::SRVMask, ERHIAccess::RTV),
-		FRHITransitionInfo(CurrentStateTextures.VelocityTextureRHI, ERHIAccess::SRVMask, ERHIAccess::RTV)
-	});
-}
-
-void FFXSystem::FinalizeGPUSimulation(FRHICommandListImmediate& RHICmdList)
-{
-}
 
 void FFXSystem::SimulateGPUParticles(
 	FRHICommandListImmediate& RHICmdList,
@@ -4793,7 +4787,6 @@ void FFXSystem::SimulateGPUParticles(
 	// Setup render states.
 	FRHITexture* CurrentStateRenderTargets[2] = { CurrentStateTextures.PositionTextureRHI, CurrentStateTextures.VelocityTextureRHI };
 	FRHITexture* PreviousStateRenderTargets[2] = { PrevStateTextures.PositionTextureRHI, PrevStateTextures.VelocityTextureRHI };
-
 
 #if WITH_MGPU
 	TArray<FTransferResourceParams, TInlineAllocator<4>> CrossGPUTransferResources;
@@ -4820,27 +4813,51 @@ void FFXSystem::SimulateGPUParticles(
 	}
 #endif
 
+	// Helper to handle transitions the current state render targets only when required
+	bool bIsCurrentTextureAccessRTV = false;
+
+	const auto PrepareCurrentRenderTargetsAccess =
+		[&]()
+		{
+			if (bIsCurrentTextureAccessRTV == false)
+			{
+				bIsCurrentTextureAccessRTV = true;
+				RHICmdList.Transition({
+					FRHITransitionInfo(CurrentStateTextures.PositionTextureRHI, ERHIAccess::SRVMask, ERHIAccess::RTV),
+					FRHITransitionInfo(CurrentStateTextures.VelocityTextureRHI, ERHIAccess::SRVMask, ERHIAccess::RTV)
+				});
+			}
+		};
+
+	const auto FinalizeCurrentRenderTargetsAccess =
+		[&]()
+		{
+			if (bIsCurrentTextureAccessRTV)
+			{
+				RHICmdList.Transition({
+					FRHITransitionInfo(CurrentStateTextures.PositionTextureRHI, ERHIAccess::RTV, ERHIAccess::SRVMask),
+					FRHITransitionInfo(CurrentStateTextures.VelocityTextureRHI, ERHIAccess::RTV, ERHIAccess::SRVMask)
+				});
+			}
+		};
+
 	{
-		
 		// On some platforms, the textures are filled with garbage after creation, so we need to clear them to black the first time we use them
-		if ( !CurrentStateTextures.bTexturesCleared )
+		if (!CurrentStateTextures.bTexturesCleared)
 		{
 			SCOPED_GPU_MASK(RHICmdList, FRHIGPUMask::All());
 
-			FRHIRenderPassInfo RenderPassInfo(2, CurrentStateRenderTargets, ERenderTargetActions::Clear_Store);
-			RHICmdList.BeginRenderPass(RenderPassInfo, TEXT("GPUParticlesClearStateTextures"));
+			FRHIRenderPassInfo RenderPassInfo(UE_ARRAY_COUNT(CurrentStateRenderTargets), CurrentStateRenderTargets, ERenderTargetActions::Clear_Store);
+			RHICmdList.BeginRenderPass(RenderPassInfo, TEXT("PrepareGPUSimulation_GPUParticlesClearStateTextures"));
 			RHICmdList.EndRenderPass();
-			
+
 			CurrentStateTextures.bTexturesCleared = true;
+			bIsCurrentTextureAccessRTV = true;
 		}
-		
-		if ( !PrevStateTextures.bTexturesCleared )
+
+		if (!PrevStateTextures.bTexturesCleared)
 		{
 			SCOPED_GPU_MASK(RHICmdList, FRHIGPUMask::All());
-
-			RHICmdList.Transition({
-				FRHITransitionInfo(PreviousStateRenderTargets[0], ERHIAccess::SRVMask, ERHIAccess::RTV),
-				FRHITransitionInfo(PreviousStateRenderTargets[1], ERHIAccess::SRVMask, ERHIAccess::RTV)});
 
 			FRHIRenderPassInfo RPInfo(2, PreviousStateRenderTargets, ERenderTargetActions::Clear_Store);
 			RHICmdList.BeginRenderPass(RPInfo, TEXT("GPUParticlesClearPreviousStateTextures"));
@@ -4849,11 +4866,12 @@ void FFXSystem::SimulateGPUParticles(
 			RHICmdList.Transition({
 				FRHITransitionInfo(PreviousStateRenderTargets[0], ERHIAccess::RTV, ERHIAccess::SRVMask),
 				FRHITransitionInfo(PreviousStateRenderTargets[1], ERHIAccess::RTV, ERHIAccess::SRVMask) });
-			
+
 			PrevStateTextures.bTexturesCleared = true;
 		}
 	}
-	
+
+
 	// Simulations that don't use vector fields can share some state.
 	FVectorFieldUniformBufferRef EmptyVectorFieldUniformBuffer;
 	{
@@ -5007,6 +5025,8 @@ void FFXSystem::SimulateGPUParticles(
 
 	if ( SimulationCommands.Num() || TilesToClear.Num())
 	{
+		PrepareCurrentRenderTargetsAccess();
+
 		FRHIRenderPassInfo RPInfo(2, CurrentStateRenderTargets, ERenderTargetActions::Load_Store);
 		RHICmdList.BeginRenderPass(RPInfo, TEXT("GPUParticles_SimulateAndClear"));
 		{
@@ -5055,7 +5075,6 @@ void FFXSystem::SimulateGPUParticles(
 	{
 		SCOPE_CYCLE_COUNTER(STAT_GPUParticlesInjectionTime);
 		RHI_BREADCRUMB_EVENT_STAT(RHICmdList, ParticleSimulation, "ParticleInjection");
-		SCOPED_GPU_STAT(RHICmdList, ParticleSimulation);
 
 		// Set render targets.
 		FRHITexture* InjectRenderTargets[4] =
@@ -5069,7 +5088,7 @@ void FFXSystem::SimulateGPUParticles(
 		FRHIRenderPassInfo RPInfo(4, InjectRenderTargets, ERenderTargetActions::Load_Store);
 		{
 			// Transition attribute textures to writeble, particle state texture are in writeble state already
-			RHICmdList.Transition({ 
+			RHICmdList.Transition({
 				FRHITransitionInfo(InjectRenderTargets[2], ERHIAccess::SRVMask, ERHIAccess::RTV),
 				FRHITransitionInfo(InjectRenderTargets[3], ERHIAccess::SRVMask, ERHIAccess::RTV)
 			});
@@ -5104,18 +5123,15 @@ void FFXSystem::SimulateGPUParticles(
 #endif
 	}
 	
-	// finish current state render
-	RHICmdList.Transition({ 
-		FRHITransitionInfo(CurrentStateRenderTargets[0], ERHIAccess::RTV, ERHIAccess::SRVMask),
-		FRHITransitionInfo(CurrentStateRenderTargets[1], ERHIAccess::RTV, ERHIAccess::SRVMask)});
-
+	FinalizeCurrentRenderTargetsAccess();
+	
 	if (SimulationCommands.Num() && FixDeltaSeconds > 0)
 	{
 		//the fixed timestep works in two stages.  A first stage which simulates the fixed timestep and this second stage which simulates any remaining time from the actual delta time.  e.g.  fixed timestep of 16ms and actual dt of 23ms
 		//will make this second step simulate an interpolated extra 7ms.  This second interpolated step is what we render on THIS frame, but it is NOT fed into the next frame's simulation.
 		FParticleStateTextures& VisualizeStateTextures = ParticleSimulationResources->GetPreviousStateTextures();
 		
-		RHICmdList.Transition({ 
+		RHICmdList.Transition({
 			FRHITransitionInfo(VisualizeStateTextures.PositionTextureRHI, ERHIAccess::SRVMask, ERHIAccess::RTV),
 			FRHITransitionInfo(VisualizeStateTextures.VelocityTextureRHI, ERHIAccess::SRVMask, ERHIAccess::RTV)
 		});
@@ -5147,7 +5163,7 @@ void FFXSystem::SimulateGPUParticles(
 			RHICmdList.EndRenderPass();
 		}
 
-		RHICmdList.Transition({ 
+		RHICmdList.Transition({
 			FRHITransitionInfo(VisualizeStateTextures.PositionTextureRHI, ERHIAccess::RTV, ERHIAccess::SRVMask),
 			FRHITransitionInfo(VisualizeStateTextures.VelocityTextureRHI, ERHIAccess::RTV, ERHIAccess::SRVMask)
 		});
@@ -5189,7 +5205,6 @@ void FFXSystem::UpdateMultiGPUResources(FRHICommandListImmediate& RHICmdList)
 	{		
 		//Inject particles spawned in the last frame, but only update the attribute textures
 		RHI_BREADCRUMB_EVENT_STAT(RHICmdList, ParticleSimulation, "ParticleInjection");
-		SCOPED_GPU_STAT(RHICmdList, ParticleSimulation);
 
 		// Set render targets.
 		FRHITexture* InjectRenderTargets[2] =

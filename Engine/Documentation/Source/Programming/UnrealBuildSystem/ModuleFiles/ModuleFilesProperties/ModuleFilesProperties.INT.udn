@@ -2,7 +2,7 @@ Availability: NoPublish
 Title: Build Configuration Properties Page
 Crumbs:
 Description: This is a procedurally generated markdown page.
-Version: 5.7
+Version: 5.8
 
 ### Read-Only Properties
 
@@ -25,10 +25,6 @@ $ StaticAnalyzerDisabledCheckers (HashSet&lt;String&gt;): The static analyzer de
 $ StaticAnalyzerAdditionalCheckers (HashSet&lt;String&gt;): The static analyzer non-default checkers that should be enabled. Unused if StaticAnalyzerCheckers is populated. This is only supported for Clang. See https://clang.llvm.org/docs/analyzer/checkers.html for a full list. Or run: 'clang -Xclang -analyzer-checker-help' or: 'clang -Xclang -analyzer-checker-help-alpha' for the list of experimental checkers.
 
 $ StaticAnalyzerPVSDisabledErrors (HashSet&lt;String&gt;): The PVS Studio analysis errors that should be disabled.
-
-$ AutoSdkDirectory (String): The AutoSDK directory for the active host platform
-
-$ EngineDirectory (String): The current engine directory
 
 $ PluginDirectory (String): Property for the directory containing this plugin. Useful for adding paths to third party dependencies.
 
@@ -62,7 +58,7 @@ $ PrivateIncludePathModuleNames (List&lt;String&gt;): List of modules name (no p
 
 $ PrivateDependencyModuleNames (List&lt;String&gt;): List of private dependency module names.  These are modules that our private code depends on but nothing in our public include files depend on.
 
-$ CircularlyReferencedDependentModules (List&lt;String&gt;): Only for legacy reason, should not be used in new code. List of module dependencies that should be treated as circular references.  This modules must have already been added to either the public or private dependent module list.
+$ CircularlyReferencedDependentModules (HashSet&lt;String&gt;): Only for legacy reason, should not be used in new code. List of module dependencies that should be treated as circular references.  This modules must have already been added to either the public or private dependent module list.
 
 $ PublicSystemIncludePaths (List&lt;String&gt;): List of system/library include paths - typically used for External (third party) modules.  These are public stable header file directories that are not checked when resolving header dependencies.
 
@@ -132,9 +128,9 @@ $ BinariesSubFolder (String): Subfolder of Binaries/PLATFORM folder to put this 
 
 $ OptimizeCode (CodeOptimization): When this module's code should be optimized.
 
-$ OptimizationLevel (OptimizationMode): Allows fine tuning optimization level for speed and\or code size. This requires a private PCH (or NoPCHs, which is not recommended)
+$ OptimizationLevel (OptimizationMode): Allows fine tuning optimization level for speed and\or code size.
 
-$ FPSemantics (FPSemanticsMode): Allows overriding the FP semantics for this module. This requires a private PCH (or NoPCHs, which is not recommended)
+$ FPSemantics (FPSemanticsMode): Allows overriding the FP semantics for this module.
 
 $ PrivatePCHHeaderFile (String): Explicit private PCH for this module. Implies that this module will not use a shared PCH.
 
@@ -163,6 +159,8 @@ $ bVcRemoveUnreferencedComdat (Boolean): Whether to direct MSVC to remove unrefe
 $ bCodeCoverage (Boolean): Enable code coverage compilation/linking support.
 
 $ MinCpuArchX64 (Nullable&lt;MinimumCpuArchitectureX64&gt;): Direct the compiler to generate AVX instructions wherever SSE or AVX intrinsics are used, on the x64 platforms that support it. Note that by enabling this you are changing the minspec for the PC platform, and the resultant executable will crash on machines without AVX support.
+
+$ bMinCpuArchAPX (Nullable&lt;Boolean&gt;): Direct the compiler to compile with APX support for X64. Note that by enabling this you are changing the minspec for the PC platform, and the resultant executable will crash on machines without APX support.
 
 $ bEnableBufferSecurityChecks (Boolean): Enable buffer security checks.  This should usually be enabled as it prevents severe security risks.
 
@@ -210,7 +208,13 @@ $ bUsePrecompiled (Boolean): Whether this module should use precompiled data. Al
 
 $ bAllowConfidentialPlatformDefines (Boolean): Whether this module can use PLATFORM_XXXX style defines, where XXXX is a confidential platform name. This is used to ensure engine or other shared code does not reveal confidential information inside an #if PLATFORM_XXXX block. Licensee game code may want to allow for them, however.
 
-$ bDisableAutoRTFMInstrumentation (Boolean): Disables AutoRTFM instrumentation to this module only when AutoRTFMCompiler is enabled
+$ bRequiresPlatformSDK (Boolean): Experimental: Whether this module requires platform specific SDK files. Not supported by all platforms yet
+
+$ bDisableAutoRTFMInstrumentation (Boolean): Disables AutoRTFM instrumentation in this module. Only matters when the AutoRTFM compiler is being used. The default value of this depends on whether any `TargetType` can be deduced for the module. It will default to `true` if:
+        * The module has `SupportedTargetTypes` specified and `TargetType.Server` is not one of the target types.
+        * The module is part of a plugin that has a "Type" that is one of "Editor", "EditorAndProgram", "EditorNoCommandlet", or "UncookedOnly".
+        * The module is part of a plugin where the module has `"TargetAllowList"` specified and `"Server"` is not one of the allowed target types.
+        * The module is part of a plugin where the module has `"TargetDenyList"` specified and `"Server"` is one of the denied target types. Otherwise it will default to `false`.
 
 $ bInjectAutoRTFMAttributeDisables (Boolean): If `bDisableAutoRTFMInstrumentation` is true, will make the modules `*_API` define contain `AUTORTFM_DISABLE` to let us enable errors for code that uses transactionally-disabled code in places that are transactionally-enabled.
 
@@ -235,6 +239,8 @@ $ CppStandard (Nullable&lt;CppStandardVersion&gt;): Which stanard to use for com
 $ CStandard (Nullable&lt;CStandardVersion&gt;): Which standard to use for compiling this module
 
 $ ModuleSymbolVisibility (SymbolVisibility): Control visibility of symbols
+
+$ ExternalMetadata (ExternalModuleMetadata): The metadata for external (third-party) modules. Should be non- if and only if the module is of type .
 
 $ bUseAVX (Boolean): Obsolete: Direct the compiler to generate AVX instructions wherever SSE or AVX intrinsics are used, on the platforms that support it. Note that by enabling this you are changing the minspec for the PC platform, and the resultant executable will crash on machines without AVX support.
 

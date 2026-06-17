@@ -19,11 +19,11 @@ struct FSpectatorScreenModeTexturePlusEyeLayout;
 class ISpectatorScreenController : public IModularFeature
 {
 public:
-	virtual ~ISpectatorScreenController() {}
+	virtual ~ISpectatorScreenController() = default;
 
 	static FName GetModularFeatureName()
 	{
-		static FName FeatureName = FName(TEXT("SpectatorScreenController"));
+		static FName FeatureName = FName("SpectatorScreenController");
 		return FeatureName;
 	}
 
@@ -56,7 +56,4 @@ public:
 	* @param	bClearBlack: if true the render target will be drawn black before either rect is drawn.
 	*/
 	virtual void SetSpectatorScreenModeTexturePlusEyeLayout(const FSpectatorScreenModeTexturePlusEyeLayout& Layout) = 0;
-
-	UE_DEPRECATED(5.6, "Create layers with IStereoLayers::LAYER_FLAG_DEBUG instead")
-	virtual void QueueDebugCanvasLayerID(int32 LayerID) final {}
 };

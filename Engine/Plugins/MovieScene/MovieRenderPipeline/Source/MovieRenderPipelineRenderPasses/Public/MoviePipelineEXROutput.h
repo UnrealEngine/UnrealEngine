@@ -72,6 +72,10 @@ enum class EEXRCompressionFormat : uint8
 	DWAA = 8,
 	/** Similar to DWAA but goes in blocks of 256 scanlines instead of 32. More efficient disk space and faster to decode than DWAA. */
 	DWAB = 9,
+	/** High-Throughput JPEG2000 (HTJ2K), 256 scanlines */
+	HTJ2K256 = 10,
+	/** High-Throughput JPEG2000 (HTJ2K), 32 scanlines */
+	HTJ2K32 = 11,
 
 	Max UMETA(Hidden)
 };
@@ -99,7 +103,7 @@ public:
 	 */
 	TArray<EEXRCompressionFormat> CompressionByLayer;
 
-	/** When using a lossy compression format, what is the base-error (CompressionLevel/100000) */
+	/** DWA compression quality level used for DWAA/DWAB compression. */
 	int32 CompressionLevel;
 
 	/** A function to invoke on the game thread when the task has completed */
@@ -158,8 +162,8 @@ private:
 	{
 		Imf::Header Header;
 		Imf::FrameBuffer FrameBuffer;
-		int32 Scanlines;
-		int64 BytesWritten;
+		int32 Scanlines = 0;
+		int64 BytesWritten = 0;
 	};
 
 	/** Generates EXR file parts (header, framebuffer, etc) for the specified layers at the specified resolution */

@@ -156,66 +156,91 @@ struct FKAggregateGeom
 		});
 	}
 
+	template<typename CallableType>
+	void VisitSimElements(CallableType&& InCallable) const
+	{
+		for(const FKSphereElem& Elem : SphereElems)
+		{
+			InCallable(Elem);
+		}
+
+		for(const FKBoxElem& Elem : BoxElems)
+		{
+			InCallable(Elem);
+		}
+
+		for(const FKSphylElem& Elem : SphylElems)
+		{
+			InCallable(Elem);
+		}
+
+		for(const FKConvexElem& Elem : ConvexElems)
+		{
+			InCallable(Elem);
+		}
+	}
+
 	FKShapeElem* GetElement(const EAggCollisionShape::Type Type, const int32 Index)
 	{
 		switch (Type)
 		{
 		case EAggCollisionShape::Sphere:
-			if (ensure(SphereElems.IsValidIndex(Index)))
+			if (SphereElems.IsValidIndex(Index))
 			{
 				return &SphereElems[Index];
 			}
 			break;
 		case EAggCollisionShape::Box:
-			if (ensure(BoxElems.IsValidIndex(Index)))
+			if (BoxElems.IsValidIndex(Index))
 			{
 				return &BoxElems[Index];
 			}
 			break;
 		case EAggCollisionShape::Sphyl:
-			if (ensure(SphylElems.IsValidIndex(Index)))
+			if (SphylElems.IsValidIndex(Index))
 			{
 				return &SphylElems[Index];
 			}
 			break;
 		case EAggCollisionShape::Convex:
-			if (ensure(ConvexElems.IsValidIndex(Index)))
+			if (ConvexElems.IsValidIndex(Index))
 			{
 				return &ConvexElems[Index];
 			}
 			break;
 		case EAggCollisionShape::TaperedCapsule:
-			if (ensure(TaperedCapsuleElems.IsValidIndex(Index)))
+			if (TaperedCapsuleElems.IsValidIndex(Index))
 			{
 				return &TaperedCapsuleElems[Index];
 			}
 			break;
 		case EAggCollisionShape::LevelSet:
-			if (ensure(LevelSetElems.IsValidIndex(Index)))
+			if (LevelSetElems.IsValidIndex(Index))
 			{
 				return &LevelSetElems[Index];
 			}
 			break;
 		case EAggCollisionShape::SkinnedLevelSet:
-			if (ensure(SkinnedLevelSetElems.IsValidIndex(Index)))
+			if (SkinnedLevelSetElems.IsValidIndex(Index))
 			{
 				return &SkinnedLevelSetElems[Index];
 			}
 			break;
 		case EAggCollisionShape::MLLevelSet:
-			if (ensure(MLLevelSetElems.IsValidIndex(Index)))
+			if (MLLevelSetElems.IsValidIndex(Index))
 			{
 				return &MLLevelSetElems[Index];
 			}
 			break;
 		case EAggCollisionShape::SkinnedTriangleMesh:
-			if (ensure(SkinnedTriangleMeshElems.IsValidIndex(Index)))
+			if (SkinnedTriangleMeshElems.IsValidIndex(Index))
 			{
 				return &SkinnedTriangleMeshElems[Index];
 			}
 			break;
 		default:
-			ensure(false);
+			// Failure is OK/returned/handled
+			break;
 		}
 		return nullptr;
 	}
@@ -225,61 +250,62 @@ struct FKAggregateGeom
 		switch (Type)
 		{
 		case EAggCollisionShape::Sphere:
-			if (ensure(SphereElems.IsValidIndex(Index)))
+			if (SphereElems.IsValidIndex(Index))
 			{
 				return &SphereElems[Index];
 			}
 			break;
 		case EAggCollisionShape::Box:
-			if (ensure(BoxElems.IsValidIndex(Index)))
+			if (BoxElems.IsValidIndex(Index))
 			{
 				return &BoxElems[Index];
 			}
 			break;
 		case EAggCollisionShape::Sphyl:
-			if (ensure(SphylElems.IsValidIndex(Index)))
+			if (SphylElems.IsValidIndex(Index))
 			{
 				return &SphylElems[Index];
 			}
 			break;
 		case EAggCollisionShape::Convex:
-			if (ensure(ConvexElems.IsValidIndex(Index)))
+			if (ConvexElems.IsValidIndex(Index))
 			{
 				return &ConvexElems[Index];
 			}
 			break;
 		case EAggCollisionShape::TaperedCapsule:
-			if (ensure(TaperedCapsuleElems.IsValidIndex(Index)))
+			if (TaperedCapsuleElems.IsValidIndex(Index))
 			{
 				return &TaperedCapsuleElems[Index];
 			}
 			break;
 		case EAggCollisionShape::LevelSet:
-			if (ensure(LevelSetElems.IsValidIndex(Index)))
+			if (LevelSetElems.IsValidIndex(Index))
 			{
 				return &LevelSetElems[Index];
 			}
 			break;
 		case EAggCollisionShape::SkinnedLevelSet:
-			if (ensure(SkinnedLevelSetElems.IsValidIndex(Index)))
+			if (SkinnedLevelSetElems.IsValidIndex(Index))
 			{
 				return &SkinnedLevelSetElems[Index];
 			}
 			break;
 		case EAggCollisionShape::MLLevelSet:
-			if (ensure(MLLevelSetElems.IsValidIndex(Index)))
+			if (MLLevelSetElems.IsValidIndex(Index))
 			{
 				return &MLLevelSetElems[Index];
 			}
 			break;
 		case EAggCollisionShape::SkinnedTriangleMesh:
-			if (ensure(SkinnedTriangleMeshElems.IsValidIndex(Index)))
+			if (SkinnedTriangleMeshElems.IsValidIndex(Index))
 			{
 				return &SkinnedTriangleMeshElems[Index];
 			}
 			break;
 		default:
-			ensure(false);
+			// Failure is OK/returned/handled
+			break;
 		}
 		return nullptr;
 	}
@@ -558,6 +584,7 @@ struct FKAggregateGeom
 
 	/** Returns the volume of this element */
 	ENGINE_API FVector::FReal GetScaledVolume(const FVector& Scale3D) const;
+	ENGINE_API FVector::FReal GetScaledVolumeForMassContribution(const FVector& Scale3D) const;
 
 	ENGINE_API FGuid MakeDDCKey() const;
 

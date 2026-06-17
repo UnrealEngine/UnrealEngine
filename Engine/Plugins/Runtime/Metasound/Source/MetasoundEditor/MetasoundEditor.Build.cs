@@ -28,14 +28,13 @@ namespace UnrealBuildTool.Rules
 					"MetasoundGenerator",
 					"MetasoundGraphCore",
 					"MetasoundStandardNodes",
+					"Projects",
 					"SignalProcessing",
 					"SubobjectEditor",
 					"ToolMenus",
 					"ToolWidgets",
 					"WaveTable",
-					"WaveTableEditor",
-					"UMG"
-
+					"WaveTableEditor"
 				}
 			);
 
@@ -60,11 +59,13 @@ namespace UnrealBuildTool.Rules
 					"Engine",
 					"GraphEditor",
 					"InputCore",
+					"ModelViewViewModel",
 					"PropertyEditor",
 					"RenderCore",
 					"Slate",
 					"SlateCore",
 					"StructUtilsEditor",
+					"UMG",
 					"UnrealEd"
 				}
 			);

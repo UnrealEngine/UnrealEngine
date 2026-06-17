@@ -79,8 +79,9 @@ public:
 	CHAOS_API FEvolution(const FCollectionPropertyConstFacade& Properties);
 	~FEvolution() = default;
 
-	/** Reset/empty everything.*/
-	CHAOS_API void Reset();
+	/** Reset/empty everything.
+	 * @param bResetGlobalRules whether or not to reset global rules (e.g., KinematicUpdate) */
+	CHAOS_API void Reset(bool bResetGlobalRules = true);
 
 	/** Move forward in time */
 	CHAOS_API void AdvanceOneTimeStep(const FSolverReal Dt, const FSolverReal TimeDependentIterationMultiplier);

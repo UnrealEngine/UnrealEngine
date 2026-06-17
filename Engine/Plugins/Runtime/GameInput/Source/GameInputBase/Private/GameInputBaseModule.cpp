@@ -6,11 +6,18 @@
 #include "CoreGlobals.h"
 #include "GameInputKeyTypes.h"
 #include "GameInputLogging.h"
+#include "GameInputUtils.h"
 #include "HAL/CriticalSection.h"
 #include "HAL/PlatformProcess.h"
 #include "Misc/App.h"
 #include "Modules/ModuleManager.h"
 #include "Tasks/Task.h"
+
+#if UE_GAME_INPUT_SUPPORTS_HAPTICS
+#include "GameInputHapticEndpointFactory.h"
+#include "GameInputDeveloperSettings.h"
+#include "IAudioEndpoint.h"
+#endif	// #if UE_GAME_INPUT_SUPPORTS_HAPTICS
 
 #define LOCTEXT_NAMESPACE "GameInputBaseModule" 
 
@@ -20,12 +27,6 @@ namespace UE::GameInput
 	// A singleton pointer to the base GameInput interface. 
 	// This provides access to reading the input stream, device callbacks, and more. 
 	static TComPtr<IGameInput> GGameInputInterface;
-
-#if PLATFORM_WINDOWS
-	// The name of the Game Input DLL file which would be needed when running on windows
-	static const FString GameInputDLLPath = TEXT("GameInput.dll");
-#endif	// #if PLATFORM_WINDOWS
-
 #endif	// #if GAME_INPUT_SUPPORT	
 }
 
@@ -45,74 +46,66 @@ bool FGameInputBaseModule::IsAvailable()
 
 void FGameInputBaseModule::StartupModule()
 {
-	UE_LOG(LogGameInput, Log, TEXT("GameInputBase module startup..."));
+	UE_LOGF(LogGameInput, Log, "GameInputBase module startup...");
 	
 	// We don't care for Game Input if we are running a commandlet, like when we are cooking.
 	if (IsRunningCommandlet())
 	{
-		UE_LOG(LogGameInput, Log, TEXT("GameInputBase module is exiting because IsRunningCommandlet is true. GameInput will not be initalized."));
+		UE_LOGF(LogGameInput, Log, "GameInputBase module is exiting because IsRunningCommandlet is true. GameInput will not be initialized.");
 		return;
 	}
 
 	// If there is no project name then we don't need game input either. This means we are in the project launcher
 	if (!FApp::HasProjectName())
 	{
-		UE_LOG(LogGameInput, Log, TEXT("GameInputBase module is exiting because there is no project name. GameInput will not be initalized."));
+		UE_LOGF(LogGameInput, Log, "GameInputBase module is exiting because there is no project name. GameInput will not be initialized.");
 		return;
 	}
 
 	// Unattended app can't receive any user input, so there is no need to try and create the GameInput interface.
 	if (FApp::IsUnattended() && !FApp::AllowUnattendedInput())
 	{
-		UE_LOG(LogGameInput, Log, TEXT("GameInputBase module is exiting because it is unattended (FApp::IsUnattended is true) and thus cannot recieve user input. GameInput will not be initalized."));
+		UE_LOGF(LogGameInput, Log, "GameInputBase module is exiting because it is unattended (FApp::IsUnattended is true) and thus cannot receive user input. GameInput will not be initialized.");
 		return;
 	}
 
 	// Doesn't make sense to have headless apps create game input
 	if (!FApp::CanEverRender())
 	{
-		UE_LOG(LogGameInput, Log, TEXT("GameInputBase module is exiting because it cannot render anything (FApp::CanEverRender is false). GameInput will not be initalized."));
+		UE_LOGF(LogGameInput, Log, "GameInputBase module is exiting because it cannot render anything (FApp::CanEverRender is false). GameInput will not be initialized.");
 		return;
 	}
 
 #if GAME_INPUT_SUPPORT
 
+	UE_LOGF(LogGameInput, Log, "Compiled using GameInput major Version: %d", GAMEINPUT_API_VERSION);
+	
 #if PLATFORM_WINDOWS
-	// Check to see if the GameInput.dll exists...
-	// Search for the GameInput dll on desktop platforms. If for some reason it doesn't exist, then we shouldn't
-	// attempt to call any functions from it. The only known case for this is when running a client on a server OS
-	// which doesn't have game input installed by default. 
-	GameInputDLLHandle = FPlatformProcess::GetDllHandle(*UE::GameInput::GameInputDLLPath);
-	if (GameInputDLLHandle == nullptr)
+
+	if (!UE::GameInput::HasValidVersionOfGameInput())
 	{
-		UE_LOG(LogGameInput, Warning, TEXT("[%hs] module is exiting because '%s' cannot be found. GameInput will not be initalized. Is it installed correctly?"), __func__, *UE::GameInput::GameInputDLLPath);
+		UE_LOGF(LogGameInput, Warning, "[%hs] module is exiting because a valid GameInput version is not installed. GameInput will not be initialized. Is it installed correctly?", __func__);
 		return;
 	}
 
-// Disable warning C4191: 'type cast' : unsafe conversion from 'PROC' to 'XXX' getting the GameInputCreate function
-#pragma warning(push)
-#pragma warning(disable:4191)
+	UE_LOGF(LogGameInput, Log, "Executing with detected GameInput Version: %ls", *UE::GameInput::GetInstalledGameInputVersionInfoString());
 
 	// The GameInputCreate function can be expensive on windows (~5s on startup!) so run it in an async task
-	UE::Tasks::Launch(UE_SOURCE_LOCATION, [DllHandle = GameInputDLLHandle, FinishedDelegate = MakeShared<TMulticastDelegate<void(IGameInput*)>>(OnGameInputCreation)]()
-	{
-		// Create the Game Input interface
-		typedef HRESULT(WINAPI* FGameInputCreateFn)(IGameInput**);
-		FGameInputCreateFn pfnGameInputCreate = (FGameInputCreateFn)GetProcAddress((HMODULE)DllHandle, "GameInputCreate");
-
-		UE_CLOG(!pfnGameInputCreate, LogGameInput, Warning, TEXT("[%hs] Failed to GetProcAddress (GameInputCreate). Game Input will fail to be created."), __func__);
-
+	UE::Tasks::Launch(UE_SOURCE_LOCATION, [FinishedDelegate = MakeShared<TMulticastDelegate<void(IGameInput*)>>(OnGameInputCreation)]()
+	{		
 		GameInputCreationLock.Lock();
-		const HRESULT HResult = pfnGameInputCreate ? pfnGameInputCreate(&UE::GameInput::GGameInputInterface) : E_FAIL;
+
+		const HRESULT HResult = GameInputCreate(&UE::GameInput::GGameInputInterface);
+		
 		GameInputCreationLock.Unlock();
 		
 		if (SUCCEEDED(HResult))
 		{
-			UE_LOG(LogGameInput, Log, TEXT("[FGameInputBaseModule::StartupModule] Successfully created the IGameInput interface"));
+			UE_LOGF(LogGameInput, Log, "[FGameInputBaseModule::StartupModule] Successfully created the IGameInput interface");
 		}
 		else
 		{
-			UE_LOG(LogGameInput, Warning, TEXT("Failed to initialize GameInput: 0x%X"), HResult);	
+			UE_LOGF(LogGameInput, Warning, "Failed to initialize GameInput: 0x%X", HResult);	
 		}
 
 		struct FBroadcastCreationDelegateFunctor
@@ -145,48 +138,46 @@ void FGameInputBaseModule::StartupModule()
 			UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri);
 	});
 
-#pragma warning(pop)
-
 #else 	// PLATFORM_WINDOWS
 	
 	// Create the Game Input interface
 	const HRESULT HResult = GameInputCreate(&UE::GameInput::GGameInputInterface);
 	if (SUCCEEDED(HResult))
 	{
-		UE_LOG(LogGameInput, Log, TEXT("[FGameInputBaseModule::StartupModule] Successfully created the IGameInput interface"));
+		UE_LOGF(LogGameInput, Log, "[FGameInputBaseModule::StartupModule] Successfully created the IGameInput interface");
 	}
 	else
 	{
-		UE_LOG(LogGameInput, Error, TEXT("Failed to initialize GameInput: 0x%X"), HResult);
+		UE_LOGF(LogGameInput, Error, "Failed to initialize GameInput: 0x%X", HResult);
 	}
 	OnGameInputCreation.Broadcast(UE::GameInput::GGameInputInterface);
 	
 #endif	// !PLATFORM_WINDOWS
+
+#if UE_GAME_INPUT_SUPPORTS_HAPTICS
+	InitializeHapticAudioFactory();
+#endif
 	
 	InitializeGameInputKeys();
 	
 #else
-	UE_LOG(LogGameInput, Warning, TEXT("Failed to initalize GameInput! GAME_INPUT_SUPPORT is false!"));
+	UE_LOGF(LogGameInput, Warning, "Failed to initialize GameInput! GAME_INPUT_SUPPORT is false!");
 #endif	// #if GAME_INPUT_SUPPORT
 }
 
 void FGameInputBaseModule::ShutdownModule()
 {
+#if UE_GAME_INPUT_SUPPORTS_HAPTICS
+	ShutdownHapticAudioFactory();
+#endif
+
 #if GAME_INPUT_SUPPORT
 
 #if PLATFORM_WINDOWS
 	FScopeLock Lock(&GameInputCreationLock);
 #endif
-
-	// GGameInputInterface must be reset before we release the DLL handle
-	UE::GameInput::GGameInputInterface.Reset();
 	
-#if PLATFORM_WINDOWS
-	if (GameInputDLLHandle)
-	{
-		FPlatformProcess::FreeDllHandle(GameInputDLLHandle);
-	}
-#endif // #if PLATFORM_WINDOWS
+	UE::GameInput::GGameInputInterface.Reset();	
 
 #endif // #if GAME_INPUT_SUPPORT
 }
@@ -259,9 +250,38 @@ void FGameInputBaseModule::InitializeGameInputKeys()
 	EKeys::AddKey(FKeyDetails(FGameInputKeys::ArcadeStick_Action6, LOCTEXT("GameInput_ArcadeStick_Action6", "Game Input Arcade Stick Action 6"), FKeyDetails::GamepadKey, MenuCategory));
 	EKeys::AddKey(FKeyDetails(FGameInputKeys::ArcadeStick_Special1, LOCTEXT("GameInput_ArcadeStick_Special1", "Game Input Arcade Stick Special 1"), FKeyDetails::GamepadKey, MenuCategory));
 	EKeys::AddKey(FKeyDetails(FGameInputKeys::ArcadeStick_Special2, LOCTEXT("GameInput_ArcadeStick_Special2", "Game Input Arcade Stick Special 2"), FKeyDetails::GamepadKey, MenuCategory));
+	
+	//
+	// Sensor Types
+	//
+	
+	// Analog types
+	EKeys::AddKey(FKeyDetails(FGameInputKeys::Sensor_HeadingInDegreesFromMagneticNorth, LOCTEXT("GameInput_Sensor_HeadingInDegreesFromMagneticNorth", "Game Input Heading From Magnetic North (In Degrees)"), FKeyDetails::Axis1D, MenuCategory));
 
 #endif	// GAME_INPUT_SUPPORT
 }
+
+#if UE_GAME_INPUT_SUPPORTS_HAPTICS
+void FGameInputBaseModule::InitializeHapticAudioFactory()
+{
+	// Create the haptic endpoint factory early — before the audio device initializes
+	// and calls InitializeSoundSubmixes. If we create it later (e.g. in IGameInputDeviceInterface
+	// ctor, which runs on first input tick), the endpoint submix will already have been
+	// initialized with a dummy factory and our CreateNewEndpointInstance will never be called.
+	if (GetDefault<UGameInputDeveloperSettings>()->IsHapticSupportEnabled()
+		&& FGenericPlatformMisc::IsPreferredInputDevice(TEXT("GameInput")))
+	{
+		UE_LOG(LogGameInput, Log, TEXT("GameInputBase: creating haptic endpoint factory (Vibration Output)"));
+		
+		HapticAudioFactory = MakeUnique<FGameInputHapticEndpointFactory>();
+	}
+}
+
+void FGameInputBaseModule::ShutdownHapticAudioFactory()
+{
+	HapticAudioFactory.Reset();
+}
+#endif
 
 IMPLEMENT_MODULE(FGameInputBaseModule, GameInputBase)
 

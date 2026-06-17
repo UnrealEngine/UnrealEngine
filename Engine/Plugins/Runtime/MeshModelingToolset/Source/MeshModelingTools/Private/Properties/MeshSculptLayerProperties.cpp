@@ -63,6 +63,32 @@ void UMeshSculptLayerProperties::SetLayerWeights(UE::Geometry::FDynamicMeshSculp
 	SculptLayers->UpdateLayerWeights(FullLayerWeights);
 }
 
+bool UMeshSculptLayerProperties::ReadSculptLayers(TFunctionRef<void(const UE::Geometry::FDynamicMesh3& Mesh, const UE::Geometry::FDynamicMeshSculptLayers* SculptLayers)> ReadFn)
+{
+	bool bFoundLayers = false;
+	if (Tool)
+	{
+		Tool->ProcessToolMeshes([this, &ReadFn, &bFoundLayers](const UE::Geometry::FDynamicMesh3& Mesh, int32 Idx) -> void
+			{
+				// Sculpt layer UI only supports a single mesh for now
+				if (Idx > 0)
+				{
+					return;
+				}
+				if (const UE::Geometry::FDynamicMeshAttributeSet* Attributes = Mesh.Attributes())
+				{
+					if (const UE::Geometry::FDynamicMeshSculptLayers* SculptLayers = Attributes->GetSculptLayers())
+					{
+						ReadFn(Mesh, SculptLayers);
+						bFoundLayers = true;
+					}
+				}
+			}
+		);
+	}
+	return bFoundLayers;
+}
+
 void UMeshSculptLayerProperties::EditSculptLayers(TFunctionRef<void(UE::Geometry::FDynamicMesh3& Mesh, UE::Geometry::FDynamicMeshSculptLayers* SculptLayers)> EditFn, bool bEmitChange)
 {
 	if (Tool && Tool->AllowToolMeshUpdates())
@@ -168,8 +194,8 @@ bool UMeshSculptLayerProperties::RemoveLayer()
 					SetLayerWeights(SculptLayers);
 				}
 				ActiveLayer = SculptLayers->SetActiveLayer(NumLockedBaseLayers + NonZeroLayerIdx);
-				bRemoveSuccessful = true;
 			}
+			bRemoveSuccessful = true;
 		}, true);
 	return bRemoveSuccessful;
 }
@@ -179,7 +205,7 @@ bool UMeshSculptLayerProperties::RemoveLayerAtIndex(const int32 IndexOfLayerToRe
 	// ensure the provided index is valid
 	if (!LayerWeights.IsValidIndex(IndexOfLayerToRemove))
 	{
-		UE_LOG(LogSculptLayerProps, Warning, TEXT("Sculpt Layer not removed. Invalid index: %d."), IndexOfLayerToRemove);
+		UE_LOGF(LogSculptLayerProps, Warning, "Sculpt Layer not removed. Invalid index: %d.", IndexOfLayerToRemove);
 		return false;
 	}
 
@@ -245,17 +271,32 @@ FName UMeshSculptLayerProperties::GetLayerName(const int32 InIndex)
 	// ensure the provided index is valid
 	if (!LayerWeights.IsValidIndex(InIndex))
 	{
-		UE_LOG(LogSculptLayerProps, Warning, TEXT("Sculpt Layer not found. Invalid index: %d."), InIndex);
+		UE_LOGF(LogSculptLayerProps, Warning, "Sculpt Layer not found. Invalid index: %d.", InIndex);
 		return NAME_None;
 	}
 	
 	FName LayerName;
-	EditSculptLayers([this, &InIndex, &LayerName](UE::Geometry::FDynamicMesh3& Mesh, UE::Geometry::FDynamicMeshSculptLayers* SculptLayers)
+	ReadSculptLayers([this, &InIndex, &LayerName](const UE::Geometry::FDynamicMesh3& Mesh, const UE::Geometry::FDynamicMeshSculptLayers* SculptLayers)->void
 		{
-			LayerName = SculptLayers->GetLayer(InIndex + NumLockedBaseLayers)->GetName();
+			if (const UE::Geometry::FDynamicMeshSculptLayerAttribute* Layer = SculptLayers->GetLayer(InIndex + NumLockedBaseLayers))
+			{
+				LayerName = Layer->GetName();
+			}
 			UpdateSettingsFromMesh(SculptLayers);
-		}, false);
+		});
 	return LayerName;
+}
+
+void UMeshSculptLayerProperties::RefreshFromMesh()
+{
+	ReadSculptLayers([this](const UE::Geometry::FDynamicMesh3& Mesh, const UE::Geometry::FDynamicMeshSculptLayers* SculptLayers)->void
+	{
+		if (SculptLayers)
+		{
+			UpdateSettingsFromMesh(SculptLayers);
+			OnMeshLayersPanelRequestRebuild.Broadcast();
+		}
+	});
 }
 
 void UMeshSculptLayerProperties::SetLayerName(const int32 InIndex, const FName InLayerName)
@@ -263,7 +304,7 @@ void UMeshSculptLayerProperties::SetLayerName(const int32 InIndex, const FName I
 	// ensure the provided index is valid
 	if (!LayerWeights.IsValidIndex(InIndex))
 	{
-		UE_LOG(LogSculptLayerProps, Warning, TEXT("Sculpt Layer not found. Invalid index: %d."), InIndex);
+		UE_LOGF(LogSculptLayerProps, Warning, "Sculpt Layer not found. Invalid index: %d.", InIndex);
 		return;
 	}
 	
@@ -281,19 +322,19 @@ void UMeshSculptLayerProperties::MoveLayer(const int32 InInitIndex, int32 InTarg
 	
 	if (!LayerWeights.IsValidIndex(InInitIndex))
 	{
-		UE_LOG(LogSculptLayerProps, Warning, TEXT("Sculpt Layer not moved. Invalid source index, %d."), InInitIndex);
+		UE_LOGF(LogSculptLayerProps, Warning, "Sculpt Layer not moved. Invalid source index, %d.", InInitIndex);
 		return;
 	}
 
 	if (!LayerWeights.IsValidIndex(InTargetIndex))
 	{
-		UE_LOG(LogSculptLayerProps, Warning, TEXT("Sculpt Layer not moved. Invalid target index, %d."), InTargetIndex);
+		UE_LOGF(LogSculptLayerProps, Warning, "Sculpt Layer not moved. Invalid target index, %d.", InTargetIndex);
 		return;
 	}
 
 	if (InInitIndex == InTargetIndex)
 	{
-		UE_LOG(LogSculptLayerProps, Warning, TEXT("Sculpt Layer not moved. Source and target index cannot be the same."));
+		UE_LOGF(LogSculptLayerProps, Warning, "Sculpt Layer not moved. Source and target index cannot be the same.");
 		return;
 	}
 	
@@ -314,7 +355,7 @@ void UMeshSculptLayerProperties::SetActiveLayer(const int32 InIndex)
 	// ensure the provided index is valid
 	if (!LayerWeights.IsValidIndex(InIndex))
 	{
-		UE_LOG(LogSculptLayerProps, Warning, TEXT("Sculpt Layer not found. Invalid index: %d."), InIndex);
+		UE_LOGF(LogSculptLayerProps, Warning, "Sculpt Layer not found. Invalid index: %d.", InIndex);
 		return;
 	}
 	// account for the locked base layers
@@ -340,7 +381,7 @@ void UMeshSculptLayerProperties::SetLayerWeight(const int32 InIndex, double InWe
 	// ensure the provided index is valid
 	if (!LayerWeights.IsValidIndex(InIndex))
 	{
-		UE_LOG(LogSculptLayerProps, Warning, TEXT("Sculpt Layer not found. Invalid index: %d."), InIndex);
+		UE_LOGF(LogSculptLayerProps, Warning, "Sculpt Layer not found. Invalid index: %d.", InIndex);
 		return;
 	}
 	

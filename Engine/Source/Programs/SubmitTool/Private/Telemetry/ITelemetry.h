@@ -13,4 +13,9 @@ public:
 	virtual void BlockFlush(float InTimeout) const = 0;
 	virtual void SubmitSucceeded(TArray<FAnalyticsEventAttribute>&& InAttribs) const = 0;
 	virtual void CustomEvent(const FString& InEventId, const TArray<FAnalyticsEventAttribute>& InAttribs) const = 0;
+	virtual void Exit() = 0;
+
+
+protected:
+	bool bExiting = false;
 };

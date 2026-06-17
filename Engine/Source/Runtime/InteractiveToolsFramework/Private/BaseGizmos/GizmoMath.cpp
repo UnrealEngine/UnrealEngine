@@ -2,8 +2,12 @@
 
 #include "BaseGizmos/GizmoMath.h"
 
-
-
+#include "Algo/ForEach.h"
+#include "DynamicMeshBuilder.h"
+#include "Materials/MaterialInterface.h"
+#include "PrimitiveDrawInterface.h"
+#include "SceneManagement.h"
+#include "SceneView.h"
 
 FVector GizmoMath::ProjectPointOntoLine(
 	const FVector& Point,
@@ -759,4 +763,254 @@ namespace GizmoMath
 
 	template
 	float INTERACTIVETOOLSFRAMEWORK_API GizmoMath::SnapToIncrement(float Value, float Increment);
+
+	void GetScreenSpaceLineStartEnd(
+		const FSceneView* InSceneView,
+		const FVector& InLineOrigin,
+		const FVector& InLineDirection,
+		const double& InLineLength,
+		FVector& OutScreenStartPoint,
+		FVector& OutScreenEndPoint,
+		double& OutClampedWorldFraction,
+		double& OutClampedWorldStartFraction
+	)
+	{
+		// Facilitator method to quickly return the result of InSceneView->ScreenToPixel
+		auto ScreenToPixel = [&](const FVector4& InScreenPoint)
+		{
+			FVector2D OutPoint = FVector2D::ZeroVector;
+			InSceneView->ScreenToPixel(InScreenPoint, OutPoint);
+			return OutPoint;
+		};
+
+		const FIntRect& ViewRect = InSceneView->UnscaledViewRect;
+
+		const FVector& LineStart = InLineOrigin;
+		const FVector LineEnd = InLineOrigin + InLineDirection * InLineLength;
+
+		const FVector4 ScreenStartPoint = InSceneView->WorldToScreen(LineStart);
+		const FVector4 ScreenEndPoint = InSceneView->WorldToScreen(LineEnd);
+
+		// Pixel coordinates of line Start and End. These could be outside the viewport
+		const FVector2D PixelStartPoint = ScreenToPixel(ScreenStartPoint);
+		const FVector2D PixelEndPoint = ScreenToPixel(ScreenEndPoint);
+
+		// Checks if the provided point is within the viewport or not
+		auto IsOutsideViewRect = [&](const FVector2D& InPoint)
+		{
+			return InPoint.X < ViewRect.Min.X || InPoint.X > ViewRect.Max.X || InPoint.Y < ViewRect.Min.Y
+				|| InPoint.Y > ViewRect.Max.Y;
+		};
+
+		const bool bNeedsClamping = IsOutsideViewRect(PixelStartPoint) || IsOutsideViewRect(PixelEndPoint);
+
+		// If clamping is needed, we need to find their position, and re-compute screen and pixel coordinates
+		if (bNeedsClamping)
+		{
+			FVector ClampedLineStart = LineStart;
+			FVector ClampedLineEnd = LineEnd;
+			// @note: the frustum clipping code below could be cached, with start and end intersection world points
+			// which are then used if the corresponding point is out of bounds
+			// @see: LevelEditorViewport.cpp TrimLineToFrustum
+			FVector IntersectionPoint;
+			for (const FPlane& FrustumPlane : InSceneView->ViewFrustum.Planes)
+			{
+				if (FMath::SegmentPlaneIntersection(LineStart, LineEnd, FrustumPlane, IntersectionPoint))
+				{
+					if ((FrustumPlane.Dot(IntersectionPoint - LineEnd) > UE_DOUBLE_SMALL_NUMBER))
+					{
+						ClampedLineStart = IntersectionPoint;
+					}
+					else
+					{
+						ClampedLineEnd = IntersectionPoint;
+					}
+				}
+			}
+
+			OutClampedWorldFraction = FVector::Distance(ClampedLineStart, ClampedLineEnd) / InLineLength;
+			OutClampedWorldStartFraction = FVector::Distance(LineStart, ClampedLineStart) / InLineLength;
+
+			// We have new Clamped Start and End of line: screen and pixel space points have to be re-computed
+			const FVector4 ClampedScreenStartPoint = InSceneView->WorldToScreen(ClampedLineStart);
+			const FVector4 ClampedScreenEndPoint = InSceneView->WorldToScreen(ClampedLineEnd);
+
+			const FVector2D ClampedPixelStartPoint = ScreenToPixel(ClampedScreenStartPoint);
+			const FVector2D ClampedPixelEndPoint = ScreenToPixel(ClampedScreenEndPoint);
+
+			OutScreenStartPoint = FVector(ClampedPixelStartPoint.X, ClampedPixelStartPoint.Y, ClampedScreenStartPoint.W);
+			OutScreenEndPoint = FVector(ClampedPixelEndPoint.X, ClampedPixelEndPoint.Y, ClampedScreenEndPoint.W);
+		}
+		else
+		{
+			OutScreenStartPoint = FVector(PixelStartPoint.X, PixelStartPoint.Y, ScreenStartPoint.W);
+			OutScreenEndPoint = FVector(PixelEndPoint.X, PixelEndPoint.Y, ScreenEndPoint.W);
+			OutClampedWorldStartFraction = 0.0;
+		}
+
+		// Clip to near plane if needed
+		OutScreenStartPoint.Z = FMath::Max(OutScreenStartPoint.Z, UE_DOUBLE_SMALL_NUMBER);
+		OutScreenEndPoint.Z = FMath::Max(OutScreenEndPoint.Z, UE_DOUBLE_SMALL_NUMBER);
+	}
+
+	double GetPixelToWorldScaleAtScreenFraction(const double& InStartDepthInView, const double& InEndDepthInView, double InScreenFraction)
+	{
+		// Clamp screen fraction to normalized range
+		InScreenFraction = FMath::Clamp(InScreenFraction, 0.0, 1.0);
+
+		// Fraction from the end depth, scaled to the (start - end) range
+		const double ScreenFractionFromEnd = FMath::Max(
+			(1.0 - InScreenFraction) * InEndDepthInView + (InScreenFraction * InStartDepthInView), UE_DOUBLE_SMALL_NUMBER
+		);
+
+		// As a ratio, for parameterization square the result
+		return InEndDepthInView / ScreenFractionFromEnd;
+	}
+
+	void BuildDashedLine(FPrimitiveDrawInterface* InPDI, const FDashLineSettings& InDashSettings)
+	{
+		// Make sure we have at least 3 vertices
+		const int32 NumSides = FMath::Max(3, InDashSettings.NumSides);
+
+		// Determine the number of dashes based on world or screen-space metrics
+		const float DashAndGapLength = (InDashSettings.DashLength + InDashSettings.DashGapLength);
+
+		if (DashAndGapLength == 0)
+		{
+			return;
+		}
+
+		const int32 NumDashes = FMath::Max(1, FMath::CeilToInt32(InDashSettings.TotalLength / DashAndGapLength));
+		const int32 AdjustedNumDashes = FMath::Min(InDashSettings.MaxNumDashes, NumDashes);
+
+		const bool bAddFillerDash = NumDashes - AdjustedNumDashes > 0;
+
+		// Whether to add the filler dash before or after the dashes (used so that the closest geometry has dashes vs. the furthest.
+		const bool bAddFillerBeforeDashes = bAddFillerDash
+										 && InDashSettings.ScreenStartPoint.Z > InDashSettings.ScreenEndPoint.Z;
+
+		// Num Sides * 2 (top and bottom)
+		const int32 NumVerticesPerDash = NumSides * 2;
+
+		// Side Quads NumSides - 1 * 2 triangles per quad, Cap Tris (fan) = NumSides per cap
+		const int32 NumTrianglesPerDash = ((NumSides - 1) * 2) + (NumSides * 2);
+
+		const int32 NumCylinders = (AdjustedNumDashes + (bAddFillerDash ? 1 : 0));
+
+		FDynamicMeshBuilder MeshBuilder(InPDI->View->GetFeatureLevel());
+		MeshBuilder.ReserveVertices(NumVerticesPerDash * NumCylinders);
+		MeshBuilder.ReserveTriangles(NumTrianglesPerDash * NumCylinders);
+
+		TArray<FDynamicMeshVertex> Vertices;
+		Vertices.Reserve(NumVerticesPerDash * NumCylinders);
+
+		TArray<uint32> TriangleIndices;
+		TriangleIndices.Reserve(NumTrianglesPerDash * NumCylinders);
+
+		auto AppendCylinder = [&](const double& InWorldStart,
+								  const double& InWorldEnd,
+								  const double& InRadiusScaleStart,
+								  const double& InRadiusScaleEnd,
+								  TArray<FDynamicMeshVertex>& OutVertices,
+								  TArray<uint32>& OutTriangleIndices)
+		{
+			const float HalfLength = InDashSettings.ScaledLength * 0.5f;
+
+			const float HeightInView = InDashSettings.ScaledLength * InDashSettings.LineFractionInView;
+
+			const double WorldDashMid = 0.5 * (InWorldStart + InWorldEnd);
+			const double HalfDashLength = 0.5 * (InWorldEnd - InWorldStart) * HeightInView;
+
+			// WorldVisibleStart "offsets" the base location according to the cut portion of the dash
+			// This happens when the line origin sits outside the viewport (e.g. Gizmo Shift + Drag translate which moves the camera during translation)
+			const float WorldVisibleStart = InDashSettings.ScaledLength * InDashSettings.WorldStartFraction;
+
+			const FVector Base = (HeightInView * WorldDashMid + WorldVisibleStart - HalfLength) * FVector::UpVector;
+
+			BuildTaperedCylinderVerts(
+				Base,
+				FVector::XAxisVector,
+				FVector::YAxisVector,
+				FVector::ZAxisVector,
+				InDashSettings.Radius * InRadiusScaleStart,
+				InDashSettings.Radius * InRadiusScaleEnd,
+				HalfDashLength,
+				NumSides,
+				OutVertices,
+				OutTriangleIndices
+			);
+		};
+
+		auto AppendDash = [&](const double& InStart, const double& InEnd)
+		{
+			const double WorldStart = InDashSettings.ParamToWorldFunction(InStart);
+			const double WorldEnd = InDashSettings.ParamToWorldFunction(InEnd);
+
+			const double RadiusScaleStart = InDashSettings.ParamToRadiusScaleFunction(InStart);
+			const double RadiusScaleEnd = InDashSettings.ParamToRadiusScaleFunction(InEnd);
+
+			AppendCylinder(WorldStart, WorldEnd, RadiusScaleStart, RadiusScaleEnd, Vertices, TriangleIndices);
+		};
+
+		const int32 NumDashesForSpaceAllocation = FMath::Max(0, AdjustedNumDashes - 1 + (bAddFillerDash ? 1 : 0));
+		const double SpaceForDashes = DashAndGapLength * NumDashesForSpaceAllocation;
+
+		double UsedLength = 0.0;
+
+		// Filler BEFORE dashes
+		if (bAddFillerDash && bAddFillerBeforeDashes)
+		{
+			constexpr double FillerStart = 0.0;
+			const double FillerEnd = (InDashSettings.TotalLength - SpaceForDashes) / InDashSettings.TotalLength;
+
+			AppendDash(FillerStart, FillerEnd);
+
+			UsedLength = InDashSettings.TotalLength - SpaceForDashes;
+		}
+
+		int32 DashIndex = 0;
+		while (UsedLength < InDashSettings.TotalLength - 0.5 && DashIndex < AdjustedNumDashes)
+		{
+			// Clamp the dash length to avoid overshoot
+			const double AdjustedDashLength =
+				FMath::Min(InDashSettings.DashLength, InDashSettings.TotalLength - UsedLength);
+
+			const double DashStart = UsedLength / InDashSettings.TotalLength;
+			const double DashEnd = (UsedLength + AdjustedDashLength) / InDashSettings.TotalLength;
+
+			AppendDash(DashStart, DashEnd);
+
+			UsedLength += AdjustedDashLength + InDashSettings.DashGapLength;
+			++DashIndex;
+		}
+
+		// Filler AFTER dashes
+		if (bAddFillerDash && !bAddFillerBeforeDashes)
+		{
+			const double RemainingLength = InDashSettings.TotalLength - UsedLength;
+			if (RemainingLength > UE_DOUBLE_SMALL_NUMBER)
+			{
+				const double FillerStart = UsedLength / InDashSettings.TotalLength;
+				constexpr double FillerEnd = 1.0;
+
+				AppendDash(FillerStart, FillerEnd);
+			}
+		}
+
+		// Colorize
+		Algo::ForEach(
+			Vertices,
+			[Color = InDashSettings.Color](FDynamicMeshVertex& InVertex)
+			{
+				InVertex.Color = Color;
+			}
+		);
+
+		MeshBuilder.AddVertices(Vertices);
+		MeshBuilder.AddTriangles(TriangleIndices);
+
+		MeshBuilder.Draw(
+			InPDI, InDashSettings.RenderLocalToWorldMatrix, InDashSettings.MaterialInterface->GetRenderProxy(), SDPG_Foreground
+		);
+	}
 } // end namespace GizmoMath

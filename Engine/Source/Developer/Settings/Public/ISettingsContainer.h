@@ -119,7 +119,7 @@ public:
 public:
 
 	/** Virtual destructor. */
-	virtual ~ISettingsContainer() { }
+	virtual ~ISettingsContainer() = default;
 };
 
 

@@ -205,7 +205,7 @@ public:
 	*/
 	virtual FString GetDisplayName()
 	{
-		static FString DisplayName = FString(TEXT("Generic Audio Plugin"));
+		static FString DisplayName = FString("Generic Audio Plugin");
 		return DisplayName;
 	}
 
@@ -246,21 +246,19 @@ class IAudioSpatializationFactory : public IAudioPluginFactory, public IModularF
 {
 public:
 	/** Virtual destructor */
-	virtual ~IAudioSpatializationFactory()
-	{
-	}
+	virtual ~IAudioSpatializationFactory() = default;
 
 	// IModularFeature
 	static FName GetModularFeatureName()
 	{
-		static FName AudioExtFeatureName = FName(TEXT("AudioSpatializationPlugin"));
+		static FName AudioExtFeatureName = FName("AudioSpatializationPlugin");
 		return AudioExtFeatureName;
 	}
 
 	/* Begin IAudioPluginWithMetadata implementation */
 	virtual FString GetDisplayName() override
 	{
-		static FString DisplayName = FString(TEXT("Generic Audio Spatialization Plugin"));
+		static FString DisplayName = FString("Generic Audio Spatialization Plugin");
 		return DisplayName;
 	}
 	/* End IAudioPluginWithMetadata implementation */
@@ -301,9 +299,7 @@ class IAudioSpatialization
 {
 public:
 	/** Virtual destructor */
-	virtual ~IAudioSpatialization()
-	{
-	}
+	virtual ~IAudioSpatialization() = default;
 
 	/**
 	* Shuts down the audio plugin.
@@ -408,21 +404,19 @@ class IAudioSourceDataOverrideFactory : public IAudioPluginFactory, public IModu
 {
 public:
 	/** Virtual destructor */
-	virtual ~IAudioSourceDataOverrideFactory()
-	{
-	}
+	virtual ~IAudioSourceDataOverrideFactory() = default;
 
 	// IModularFeature
 	static FName GetModularFeatureName()
 	{
-		static FName AudioExtFeatureName = FName(TEXT("AudioSourceDataOverridePlugin"));
+		static FName AudioExtFeatureName = FName("AudioSourceDataOverridePlugin");
 		return AudioExtFeatureName;
 	}
 
 	/* Begin IAudioPluginWithMetadata implementation */
 	virtual FString GetDisplayName() override
 	{
-		static FString DisplayName = FString(TEXT("Generic Audio Source Data Override Plugin"));
+		static FString DisplayName = FString("Generic Audio Source Data Override Plugin");
 		return DisplayName;
 	}
 	/* End IAudioPluginWithMetadata implementation */
@@ -447,9 +441,7 @@ class IAudioSourceDataOverride
 {
 public:
 	/** Virtual destructor */
-	virtual ~IAudioSourceDataOverride()
-	{
-	}
+	virtual ~IAudioSourceDataOverride() = default;
 
 	/** Initializes the source data override plugin with the given buffer length. */
 	virtual void Initialize(const FAudioPluginInitializationParams InitializationParams)
@@ -492,21 +484,19 @@ class IAudioOcclusionFactory : public IAudioPluginFactory, public IModularFeatur
 {
 public:
 	/** Virtual destructor */
-	virtual ~IAudioOcclusionFactory()
-	{
-	}
+	virtual ~IAudioOcclusionFactory() = default;
 
 	// IModularFeature
 	static FName GetModularFeatureName()
 	{
-		static FName AudioExtFeatureName = FName(TEXT("AudioOcclusionPlugin"));
+		static FName AudioExtFeatureName = FName("AudioOcclusionPlugin");
 		return AudioExtFeatureName;
 	}
 
 	/* Begin IAudioPluginWithMetadata implementation */
 	virtual FString GetDisplayName() override
 	{
-		static FString DisplayName = FString(TEXT("Generic Audio Occlusion Plugin"));
+		static FString DisplayName = FString("Generic Audio Occlusion Plugin");
 		return DisplayName;
 	}
 	/* End IAudioPluginWithMetadata implementation */
@@ -526,9 +516,7 @@ class IAudioOcclusion
 {
 public:
 	/** Virtual destructor */
-	virtual ~IAudioOcclusion()
-	{
-	}
+	virtual ~IAudioOcclusion() = default;
 
 	/** Initialize the occlusion plugin with the same rate and number of sources. */
 	virtual void Initialize(const FAudioPluginInitializationParams InitializationParams)
@@ -567,14 +555,12 @@ class IAudioModulationFactory : public IModularFeature
 {
 public:
 	/** Virtual destructor */
-	virtual ~IAudioModulationFactory()
-	{
-	}
+	virtual ~IAudioModulationFactory() = default;
 
 	// IModularFeature
 	static FName GetModularFeatureName()
 	{
-		static FName AudioExtFeatureName = FName(TEXT("AudioModulationPlugin"));
+		static FName AudioExtFeatureName = FName("AudioModulationPlugin");
 		return AudioExtFeatureName;
 	}
 
@@ -603,21 +589,19 @@ class IAudioReverbFactory : public IAudioPluginFactory, public IModularFeature
 {
 public:
 	/** Virtual destructor */
-	virtual ~IAudioReverbFactory()
-	{
-	}
+	virtual ~IAudioReverbFactory() = default;
 
 	// IModularFeature
 	static FName GetModularFeatureName()
 	{
-		static FName AudioExtFeatureName = FName(TEXT("AudioReverbPlugin"));
+		static FName AudioExtFeatureName = FName("AudioReverbPlugin");
 		return AudioExtFeatureName;
 	}
 
 	/* Begin IAudioPluginWithMetadata implementation */
 	virtual FString GetDisplayName() override
 	{
-		static FString DisplayName = FString(TEXT("Generic Audio Reverb Plugin"));
+		static FString DisplayName = FString("Generic Audio Reverb Plugin");
 		return DisplayName;
 	}
 	/* End IAudioPluginWithMetadata implementation */
@@ -637,9 +621,7 @@ class IAudioReverb
 {
 public:
 	/** Virtual destructor */
-	virtual ~IAudioReverb()
-	{
-	}
+	virtual ~IAudioReverb() = default;
 
 	/** Initialize the reverb plugin with the same rate and number of sources. */
 	virtual void Initialize(const FAudioPluginInitializationParams InitializationParams)
@@ -691,9 +673,7 @@ public:
 class IAudioPluginListener
 {
 public:
-	virtual ~IAudioPluginListener()
-	{
-	}
+	virtual ~IAudioPluginListener() = default;
 
 	virtual void OnDeviceShutdown(FAudioDevice* AudioDevice)
 	{

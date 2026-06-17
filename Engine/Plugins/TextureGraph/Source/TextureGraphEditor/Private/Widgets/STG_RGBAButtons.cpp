@@ -16,7 +16,7 @@ void STG_RGBAButtons::Construct(const FArguments& InArgs)
 
 TSharedRef<SWidget> STG_RGBAButtons::MakeChannelControlWidget()
 {
-	CheckedBrush = new FSlateRoundedBoxBrush(FLinearColor(0.039, 0.039, 0.039, 1), CoreStyleConstants::InputFocusRadius);
+	CheckedBrush = new FSlateRoundedBoxBrush(FLinearColor(0.039f, 0.039f, 0.039f, 1), CoreStyleConstants::InputFocusRadius);
 
 	TSharedRef<SWidget> ChannelControl =
 		SNew(SHorizontalBox)
@@ -116,20 +116,15 @@ ECheckBoxState STG_RGBAButtons::OnGetChannelButtonCheckState(ETSChannelButton Bu
 	{
 	case ETSChannelButton::Red:
 		return bIsRedChannel ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
-		break;
 	case ETSChannelButton::Green:
 		return bIsGreenChannel ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
-		break;
 	case ETSChannelButton::Blue:
 		return bIsBlueChannel ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
-		break;
 	case ETSChannelButton::Alpha:
 		return bIsAlphaChannel ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
-		break;
 	default:
 		check(false);
 		return ECheckBoxState::Unchecked;
-		break;
 	}
 }
 

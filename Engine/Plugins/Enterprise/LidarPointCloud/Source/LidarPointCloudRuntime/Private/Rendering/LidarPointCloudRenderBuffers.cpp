@@ -156,25 +156,23 @@ void FLidarPointCloudRayTracingGeometry::Initialize(int32 NumPoints)
 	
 	NumPrimitives = NumPoints * 2;
 	NumVertices = NumPoints * 4;
-	
-	SetInitializer(FRayTracingGeometryInitializer());
-	
-	Initializer.IndexBuffer = GLidarPointCloudIndexBuffer.IndexBufferRHI;
-	Initializer.TotalPrimitiveCount = NumPrimitives;
-	Initializer.GeometryType = RTGT_Triangles;
-	Initializer.bFastBuild = true;
-	Initializer.bAllowUpdate = true;
 
-	FRHICommandListBase& RHICmdList = FRHICommandListImmediate::Get();
-	InitResource(RHICmdList);
-	
+	FRayTracingGeometryInitializer NewInitializer;
+	NewInitializer.IndexBuffer = GLidarPointCloudIndexBuffer.IndexBufferRHI;
+	NewInitializer.TotalPrimitiveCount = NumPrimitives;
+	NewInitializer.GeometryType = RTGT_Triangles;
+	NewInitializer.bFastBuild = true;
+	NewInitializer.bAllowUpdate = true;
+
 	FRayTracingGeometrySegment Segment;
 	Segment.VertexBuffer = nullptr;
 	Segment.NumPrimitives = NumPrimitives;
 	Segment.MaxVertices = NumVertices;
-	Initializer.Segments.Add(Segment);
-	
-	UpdateRHI(RHICmdList);
+	NewInitializer.Segments.Add(Segment);
+
+	SetInitializer(MoveTemp(NewInitializer));
+
+	InitResource(FRHICommandListImmediate::Get());
 #endif
 }
 

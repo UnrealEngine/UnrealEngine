@@ -9,6 +9,7 @@
 #include "SkeletalDebugRendering.h"
 #include "ToolTargetManager.h"
 #include "BaseBehaviors/SingleClickBehavior.h"
+#include "Animation/Skeleton.h"
 #include "Engine/SkeletalMesh.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "UnrealClient.h"
@@ -18,10 +19,16 @@
 #include "BaseBehaviors/ClickDragBehavior.h"
 #include "BaseGizmos/GizmoViewContext.h"
 #include "DynamicMesh/MeshNormals.h"
+#include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Preferences/PersonaOptions.h"
+#include "DynamicSubmesh3.h"
 #include "Selection/PolygonSelectionMechanic.h"
 
 #include "SkeletalMesh/SkeletonTransformProxy.h"
+#include "SkeletalMesh/SReferenceSkeletonTree.h"
+#include "SkeletalMesh/SkeletalMeshModelingToolsEditorSettings.h"
+#include "SkeletalMesh/SkeletalMeshToolsHelper.h"
+#include "Components/DynamicMeshComponent.h"
 #include "TargetInterfaces/PrimitiveComponentBackedTarget.h"
 #include "TargetInterfaces/SkeletonProvider.h"
 #include "TargetInterfaces/SkeletonCommitter.h"
@@ -65,6 +72,51 @@ void FRefSkeletonChange::Revert(UObject* Object)
 }
 
 }
+
+
+FSkeletonEditingToolCommands::FSkeletonEditingToolCommands()
+	: TCommands<FSkeletonEditingToolCommands>
+	(
+		TEXT("SkeletonEditingTool"),
+		NSLOCTEXT("Contexts", "SkeletonEditingToolCommands", "Skeleton Editing Tool Commands"),
+		NAME_None,
+		FAppStyle::GetAppStyleSetName()
+	)
+{
+}
+
+void FSkeletonEditingToolCommands::RegisterCommands()
+{
+	UI_COMMAND(NewBone, "New Bone", "Add new Bone.", EUserInterfaceActionType::Button, FInputChord(EKeys::N, EModifierKey::Control));
+	UI_COMMAND(RemoveBone, "Remove Bone", "Remove selected bone(s).", EUserInterfaceActionType::Button, FInputChord(EKeys::Delete), FInputChord(EKeys::BackSpace));
+	UI_COMMAND(UnParentBone, "Unparent Bone", "Unparent selected bone(s).", EUserInterfaceActionType::Button, FInputChord(EKeys::P, EModifierKey::Shift));
+
+	UI_COMMAND(RenameBone, "Rename Bone", "Rename the selected bone.", EUserInterfaceActionType::Button, FInputChord(EKeys::F2));
+	UI_COMMAND(SearchAndReplace, "Search and Replace", "Search and Replace the selected bone(s) name(s).", EUserInterfaceActionType::Button, FInputChord());
+	UI_COMMAND(AddPrefix, "Add Prefix", "Add a prefix to the selected bone(s) name(s).", EUserInterfaceActionType::Button, FInputChord());
+	UI_COMMAND(AddSuffix, "Add Suffix", "Add a suffix to the selected bone(s) name(s).", EUserInterfaceActionType::Button, FInputChord());
+	
+	UI_COMMAND(CopyBones, "Copy Bone(s)", "Copy selected bone(s).", EUserInterfaceActionType::Button, FInputChord(EKeys::C, EModifierKey::Control));
+	UI_COMMAND(PasteBonesLocal, "Paste Bone(s) Local", "Paste bone(s) using the local transform of the copied bones.", EUserInterfaceActionType::Button, FInputChord(EKeys::V, EModifierKey::Control));
+	UI_COMMAND(PasteBonesGlobal, "Paste Bone(s) Global", "Paste bone(s) using the global transform of the copied bones.", EUserInterfaceActionType::Button, FInputChord(EKeys::V, EModifierKey::Control | EModifierKey::Shift));
+	
+	UI_COMMAND(CopyBoneTransforms, "Copy Bone Transform(s)", "Copy selected bone(s) transforms.", EUserInterfaceActionType::Button, FInputChord(EKeys::C, EModifierKey::Control | EModifierKey::Shift));
+	UI_COMMAND(PasteBoneTransformsLocal, "Paste Bone Transform(s) Local", "Paste local bone transform(s) to the selected bones.", EUserInterfaceActionType::Button, FInputChord(EKeys::V, EModifierKey::Control | EModifierKey::Alt));
+	UI_COMMAND(PasteBoneTransformsGlobal, "Paste Bone Transform(s) Global", "Paste global bone transfrom(s) to the selected bones.", EUserInterfaceActionType::Button, FInputChord(EKeys::V, EModifierKey::Control | EModifierKey::Shift | EModifierKey::Alt));
+
+	UI_COMMAND(DuplicateBones, "Duplicate Bone(s)", "Duplicate selected bone(s).", EUserInterfaceActionType::Button, FInputChord(EKeys::D, EModifierKey::Control));
+
+	UI_COMMAND(ImportBonesFromAssignedSkeleton, "Import Bones from Assigned Skeleton",
+		"Adds bones present in the assigned Skeleton asset but missing in this mesh's skeleton, "
+		"merging hierarchies with the assigned skeleton's root taking precedence.",
+		EUserInterfaceActionType::Button, FInputChord());
+
+	// DEPRECATED 5.8
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	UI_COMMAND(PasteBones, "Paste Bone(s) DEPRECATED", "Paste selected bone(s) DEPRECATED, instead use PasteBonesLocal.", EUserInterfaceActionType::Button, FInputChord());
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+}
+
 
 /**
  * USkeletonEditingToolBuilder
@@ -154,8 +206,30 @@ void USkeletonEditingTool::SetupPreviewMesh()
 	PreviewMesh->SetTransform(UE::ToolTarget::GetLocalToWorldTransform(Target));
 
 	ToolSetupUtil::ApplyRenderingConfigurationToPreview(PreviewMesh, Target);
-	PreviewMesh->SetTangentsMode(EDynamicMeshComponentTangentsMode::AutoCalculated);
-	PreviewMesh->ReplaceMesh(UE::ToolTarget::GetDynamicMeshCopy(Target));
+
+	// Use isolated submesh if isolation was active, otherwise use the full mesh
+	{
+		FDynamicMesh3 FullMesh = UE::ToolTarget::GetDynamicMeshCopy(Target);
+		bool bShouldUseFullMesh = true;
+		if (EditorContext.IsValid())
+		{
+			const TArray<int32>& IsolatedTriangles = EditorContext->GetIsolatedTriangles();
+			if (!IsolatedTriangles.IsEmpty())
+			{
+				UE::Geometry::FDynamicSubmesh3 Submesh(&FullMesh, IsolatedTriangles);
+				PreviewMesh->ReplaceMesh(Submesh.GetSubmesh());
+				bShouldUseFullMesh = false;
+			}
+		}
+
+		if (bShouldUseFullMesh)
+		{
+			PreviewMesh->ReplaceMesh(MoveTemp(FullMesh));
+		}
+	}
+
+	SkeletalMeshToolsHelper::SetupPreviewTangentMode(Cast<UDynamicMeshComponent>(PreviewMesh->GetRootComponent()));
+
 
 	const FComponentMaterialSet MaterialSet = UE::ToolTarget::GetMaterialSet(Target);
 	PreviewMesh->SetMaterials(MaterialSet.Materials);
@@ -207,6 +281,11 @@ void USkeletonEditingTool::SetupBehaviors()
 	ClickDragBehavior->Initialize(this);
 	ClickDragBehavior->Modifiers.RegisterModifier(AddToSelectionModifier, FInputDeviceState::IsShiftKeyDown);
 	ClickDragBehavior->Modifiers.RegisterModifier(ToggleSelectionModifier, FInputDeviceState::IsCtrlKeyDown);
+	
+	ClickDragBehavior->SetAllowsCaptureStealing(TAttribute<bool>::CreateLambda([this]
+	{
+		return Operation == EEditingOperation::Select;
+	}));
 	AddInputBehavior(ClickDragBehavior);
 }
 
@@ -306,7 +385,7 @@ void USkeletonEditingTool::SetupComponentsSelection()
 	SelectionMechanic->SetIsEnabled(false);
 	// the property is disabled and managed thru customization
 	SetToolPropertySourceEnabled(SelectionMechanic->Properties, false);
-	SelectionMechanic->SetMarqueeSelectionUpdateType(EMarqueeSelectionUpdateType::OnRelease);
+	SelectionMechanic->SetSelectionDragToolUpdateType(ESelectionDragToolUpdateType::OnRelease);
 	SelectionMechanic->Properties->bDisplayPolygroupReliantControls = false;
 
 	SelectionMechanic->Properties->bSelectVertices = false;
@@ -413,6 +492,8 @@ void USkeletonEditingTool::UpdateGizmo() const
 
 void USkeletonEditingTool::Shutdown(EToolShutdownType ShutdownType)
 {
+	SkeletonTreeNotifierBindScope.Reset();
+	
 	if (ShutdownType == EToolShutdownType::Accept)
 	{
 		GetToolManager()->BeginUndoTransaction(LOCTEXT("SkeletonEditingTool", "Commit Skeleton Editing"));
@@ -482,16 +563,48 @@ void USkeletonEditingTool::RegisterActions(FInteractiveToolActionSet& InOutActio
 	RegisterParentAction(InOutActionSet, GetActionId());
 	RegisterUnParentAction(InOutActionSet, GetActionId());
 	RegisterCopyAction(InOutActionSet, GetActionId());
-	RegisterPasteAction(InOutActionSet, GetActionId());
+	RegisterPasteBonesLocalAction(InOutActionSet, GetActionId());
+	RegisterPasteBonesGlobalAction(InOutActionSet, GetActionId());
 	RegisterDuplicateAction(InOutActionSet, GetActionId());
+	RegisterCopyBoneTransformsAction(InOutActionSet, GetActionId());
+	RegisterPasteBoneTransformsLocalAction(InOutActionSet, GetActionId());    
+	RegisterPasteBoneTransformsGlobalAction(InOutActionSet, GetActionId());   
 	RegisterSelectComponentsAction(InOutActionSet, GetActionId());
 	RegisterSelectionFilterCyclingAction(InOutActionSet, GetActionId());
 	RegisterSnapAction(InOutActionSet, GetActionId());
 }
 
+namespace SkeletonEditingTool::Private
+{
+	namespace Commands
+	{
+		constexpr const TCHAR* CreateNewBone               = TEXT("CreateNewBone");
+		constexpr const TCHAR* DeleteSelectedBones         = TEXT("DeleteSelectedBones");
+		constexpr const TCHAR* SelectBones                 = TEXT("SelectBones");
+		constexpr const TCHAR* ParentBones                 = TEXT("ParentBones");
+		constexpr const TCHAR* UnparentBones               = TEXT("UnparentBones");
+		constexpr const TCHAR* CopyBones                   = TEXT("CopyBones");
+		constexpr const TCHAR* PasteBonesLocal             = TEXT("PasteBonesLocal");
+		constexpr const TCHAR* PasteBonesGlobal            = TEXT("PasteBonesGlobal");
+		constexpr const TCHAR* DuplicateBones              = TEXT("DuplicateBones");
+		constexpr const TCHAR* CopyBoneTransforms          = TEXT("CopyBoneTransforms");
+		constexpr const TCHAR* PasteBoneTransformsLocal    = TEXT("PasteBoneTransformsLocal");
+		constexpr const TCHAR* PasteBoneTransformsGlobal   = TEXT("PasteBoneTransformsGlobal");
+		constexpr const TCHAR* SelectComponents            = TEXT("SelectComponents");
+		constexpr const TCHAR* ComponentCycling            = TEXT("ComponentCycling");
+		constexpr const TCHAR* SnapBone                    = TEXT("SnapBone");
+	}
+
+	constexpr const TCHAR* const HotkeyHintCommands[] = {
+		Commands::CreateNewBone, Commands::DeleteSelectedBones, Commands::SelectBones, Commands::UnparentBones,
+		Commands::CopyBones, Commands::PasteBonesLocal, Commands::PasteBonesGlobal, Commands::DuplicateBones,
+	};
+}
+
 void USkeletonEditingTool::RegisterCreateAction(FInteractiveToolActionSet& InOutActionSet, const int32 InActionId)
 {
-	InOutActionSet.RegisterAction(this, InActionId, TEXT("CreateNewBone"),
+	using namespace SkeletonEditingTool::Private;
+	InOutActionSet.RegisterAction(this, InActionId, Commands::CreateNewBone,
 		LOCTEXT("CreateNewBone", "Create New Bone"),
 		LOCTEXT("CreateNewBoneDesc", "Create New Bone"),
 		EModifierKey::None, EKeys::N,
@@ -505,7 +618,8 @@ void USkeletonEditingTool::RegisterCreateAction(FInteractiveToolActionSet& InOut
 
 void USkeletonEditingTool::RegisterDeleteAction(FInteractiveToolActionSet& InOutActionSet, const int32 InActionId)
 {
-	InOutActionSet.RegisterAction(this, InActionId, TEXT("DeleteSelectedBones"),
+	using namespace SkeletonEditingTool::Private;
+	InOutActionSet.RegisterAction(this, InActionId, Commands::DeleteSelectedBones,
 		LOCTEXT("DeleteSelectedBones", "Delete Selected Bone(s)"),
 		LOCTEXT("DeleteSelectedBonesDesc", "Delete Selected Bone(s)"),
 		EModifierKey::None, EKeys::Delete,
@@ -517,7 +631,8 @@ void USkeletonEditingTool::RegisterDeleteAction(FInteractiveToolActionSet& InOut
 
 void USkeletonEditingTool::RegisterSelectAction(FInteractiveToolActionSet& InOutActionSet, const int32 InActionId)
 {
-	InOutActionSet.RegisterAction(this, InActionId, TEXT("SelectBones"),
+	using namespace SkeletonEditingTool::Private;
+	InOutActionSet.RegisterAction(this, InActionId, Commands::SelectBones,
 		LOCTEXT("SelectBone", "Select Bone"),
 		LOCTEXT("SelectDesc", "Select Bone"),
 		EModifierKey::None, EKeys::Escape,
@@ -534,7 +649,8 @@ void USkeletonEditingTool::RegisterSelectAction(FInteractiveToolActionSet& InOut
 
 void USkeletonEditingTool::RegisterParentAction(FInteractiveToolActionSet& InOutActionSet, const int32 InActionId)
 {
-	InOutActionSet.RegisterAction(this, InActionId, TEXT("ParentBones"),
+	using namespace SkeletonEditingTool::Private;
+	InOutActionSet.RegisterAction(this, InActionId, Commands::ParentBones,
 		LOCTEXT("ParentBones", "Parent Bones"),
 		LOCTEXT("ParentBonesDesc", "Parent Bones"),
 		EModifierKey::None, EKeys::B, // FIXME find another shortcut
@@ -548,7 +664,8 @@ void USkeletonEditingTool::RegisterParentAction(FInteractiveToolActionSet& InOut
 
 void USkeletonEditingTool::RegisterUnParentAction(FInteractiveToolActionSet& InOutActionSet, const int32 InActionId)
 {
-	InOutActionSet.RegisterAction(this, InActionId, TEXT("UnparentBones"),
+	using namespace SkeletonEditingTool::Private;
+	InOutActionSet.RegisterAction(this, InActionId, Commands::UnparentBones,
 		LOCTEXT("UnparentBones", "Unparent Bones"),
 		LOCTEXT("UnparentBonesDesc", "Unparent Bones"),
 		EModifierKey::Shift, EKeys::P,
@@ -561,59 +678,54 @@ void USkeletonEditingTool::RegisterUnParentAction(FInteractiveToolActionSet& InO
 
 void USkeletonEditingTool::RegisterCopyAction(FInteractiveToolActionSet& InOutActionSet, const int32 InActionId)
 {
-	InOutActionSet.RegisterAction(this, InActionId, TEXT("CopyBones"),
+	using namespace SkeletonEditingTool::Private;
+	InOutActionSet.RegisterAction(this, InActionId, Commands::CopyBones,
 		LOCTEXT("CopyBones", "Copy Bone(s)"),
 		LOCTEXT("CopyBonesDesc", "Copy Bone(s)"),
 		EModifierKey::Control, EKeys::C,
 		[this]()
 		{
-			if (Selection.IsEmpty())
+			if (!Modifier)
 			{
 				return;
 			}
-			SkeletonClipboard::CopyToClipboard(*Modifier.Get(), Selection);
+			
+			SkeletonClipboard::CopyBonesToClipboard(*Modifier.Get(), Selection);
 		});
 }
 
-void USkeletonEditingTool::RegisterPasteAction(FInteractiveToolActionSet& InOutActionSet, const int32 InActionId)
+void USkeletonEditingTool::RegisterPasteBonesLocalAction(FInteractiveToolActionSet& InOutActionSet, const int32 InActionId)
 {
-	InOutActionSet.RegisterAction(this, InActionId, TEXT("PasteBones"),
-		LOCTEXT("PasteBones", "Paste Bone(s)"),
-		LOCTEXT("PasteBonesDesc", "Paste Bone(s)"),
+	using namespace SkeletonEditingTool::Private;
+	InOutActionSet.RegisterAction(this, InActionId, Commands::PasteBonesLocal,
+		LOCTEXT("PasteBonesLocal", "Paste Bone(s) Local"),
+		LOCTEXT("PasteBonesDesc", "Paste selected bone(s) using the local transform of the copied bones."),
 		EModifierKey::Control, EKeys::V,
 		[this]()
 		{
-			if (!SkeletonClipboard::IsClipboardValid())
-			{
-				return;
-			}
-			
-			const FName DefaultParent = Selection.IsEmpty() ? NAME_None : Selection[0];
+			constexpr bool bUsingGlobalTransforms = false;
+			PerformPasteBonesAction(bUsingGlobalTransforms);
+		});
+}
 
-			TGuardValue OperationGuard(Operation, EEditingOperation::Create);
-			BeginChange();
-				
-			const TArray<FName> NewBones = SkeletonClipboard::PasteFromClipboard(*Modifier.Get(), DefaultParent);
-			if (!NewBones.IsEmpty())
-			{
-				Selection = NewBones;
-
-				if (NeedsNotification())
-				{
-					GetNotifier()->Notify(NewBones, ESkeletalMeshNotifyType::HierarchyChanged);
-					GetNotifier()->Notify(NewBones, ESkeletalMeshNotifyType::BonesSelected);
-				}
-
-				EndChange();
-			}
-			
-			CancelChange();
+void USkeletonEditingTool::RegisterPasteBonesGlobalAction(FInteractiveToolActionSet& InOutActionSet, const int32 InActionId)
+{
+	using namespace SkeletonEditingTool::Private;
+	InOutActionSet.RegisterAction(this, InActionId, Commands::PasteBonesGlobal,
+		LOCTEXT("PasteBonesGlobal", "Paste Bone(s) Global"),
+		LOCTEXT("PasteBonesGlobalDesc", "Paste selected bone(s) using the global transform of the copied bones"),
+		EModifierKey::Control | EModifierKey::Shift, EKeys::V, 
+		[this]()
+		{
+			constexpr bool bUsingGlobalTransforms = true;
+			PerformPasteBonesAction(bUsingGlobalTransforms);
 		});
 }
 
 void USkeletonEditingTool::RegisterDuplicateAction(FInteractiveToolActionSet& InOutActionSet, const int32 InActionId)
 {
-	InOutActionSet.RegisterAction(this, InActionId, TEXT("DuplicateBones"),
+	using namespace SkeletonEditingTool::Private;
+	InOutActionSet.RegisterAction(this, InActionId, Commands::DuplicateBones,
 		LOCTEXT("DuplicateBones", "Duplicate Bone(s)"),
 		LOCTEXT("DuplicateBonesDesc", "Duplicate Bone(s)"),
 		EModifierKey::Control, EKeys::D,
@@ -623,18 +735,11 @@ void USkeletonEditingTool::RegisterDuplicateAction(FInteractiveToolActionSet& In
 			{
 				return;
 			}
-			
-			SkeletonClipboard::CopyToClipboard(*Modifier.Get(), Selection);
-
-			if (!SkeletonClipboard::IsClipboardValid())
-			{
-				return;
-			} 
 
 			TGuardValue OperationGuard(Operation, EEditingOperation::Create);
 			BeginChange();
 				
-			const TArray<FName> NewBones = SkeletonClipboard::PasteFromClipboard(*Modifier.Get(), NAME_None);
+			const TArray<FName> NewBones = SkeletonClipboard::ClipboardDuplicateBones(*Modifier.Get(), Selection);
 			if (!NewBones.IsEmpty())
 			{
 				Selection = NewBones;
@@ -653,10 +758,57 @@ void USkeletonEditingTool::RegisterDuplicateAction(FInteractiveToolActionSet& In
 		});
 }
 
+void USkeletonEditingTool::RegisterCopyBoneTransformsAction(FInteractiveToolActionSet& InOutActionSet, const int32 InActionId)
+{
+	using namespace SkeletonEditingTool::Private;
+	InOutActionSet.RegisterAction(this, InActionId, Commands::CopyBoneTransforms,
+		LOCTEXT("CopyBoneTransforms", "Copy Bone Transforms(s)"),
+		LOCTEXT("CopyBonesTransformsDesc", "Copy Bone Transforms(s)"),
+		EModifierKey::Control | EModifierKey::Shift, EKeys::C,
+		[this]()
+		{
+			if (!Modifier)
+			{
+				return;
+			}
+			
+			SkeletonClipboard::CopyBoneTransformsToClipboard(*Modifier.Get(), Selection);
+		});
+}
+
+void USkeletonEditingTool::RegisterPasteBoneTransformsLocalAction(FInteractiveToolActionSet& InOutActionSet, const int32 InActionId)
+{
+	using namespace SkeletonEditingTool::Private;
+	InOutActionSet.RegisterAction(this, InActionId, Commands::PasteBoneTransformsLocal,
+		LOCTEXT("PasteBoneTransformsLocal", "Paste Bone Transform(s) Local"),
+		LOCTEXT("PasteBoneTransformsLocalDesc", "Paste local bone transforms(s) to the selected bones"),
+		EModifierKey::Control | EModifierKey::Alt, EKeys::V, 
+		[this]()
+		{
+			constexpr bool bUsingGlobalTransforms = false;
+			PerformPasteBoneTransformsAction(bUsingGlobalTransforms);
+		});	
+}
+
+void USkeletonEditingTool::RegisterPasteBoneTransformsGlobalAction(FInteractiveToolActionSet& InOutActionSet, const int32 InActionId)
+{
+	using namespace SkeletonEditingTool::Private;
+	InOutActionSet.RegisterAction(this, InActionId, Commands::PasteBoneTransformsGlobal,
+	LOCTEXT("PasteBoneTransformsGlobal", "Paste Bone Transform(s) Global"),
+	LOCTEXT("PasteBoneTransformsGlobalDesc", "Paste global bone transfroms(s) to the selected bones"),
+	EModifierKey::Control | EModifierKey::Shift | EModifierKey::Alt, EKeys::V, 
+	[this]()
+	{
+		constexpr bool bUsingGlobalTransforms = true;
+		PerformPasteBoneTransformsAction(bUsingGlobalTransforms);
+	});
+}
+
 void USkeletonEditingTool::RegisterSelectComponentsAction(FInteractiveToolActionSet& InOutActionSet, const int32 InActionId)
 {
+	using namespace SkeletonEditingTool::Private;
 	InOutActionSet.RegisterAction(this, InActionId,
-		TEXT("SelectComponents"),
+		Commands::SelectComponents,
 		LOCTEXT("SelectComponents", "Select Components"),
 		LOCTEXT("SelectComponentsDesc", "Select Components"),
 		EModifierKey::None, EKeys::T,
@@ -670,6 +822,7 @@ void USkeletonEditingTool::RegisterSelectComponentsAction(FInteractiveToolAction
 
 void USkeletonEditingTool::RegisterSelectionFilterCyclingAction(FInteractiveToolActionSet& InOutActionSet, const int32 InActionId)
 {
+	using namespace SkeletonEditingTool::Private;
 	auto UpdateSelect = [this](bool bSelectVertices, bool bSelectEdges, bool bSelectFaces)
 	{
 		const bool bChangingFace = SelectionMechanic->Properties->bSelectFaces != bSelectFaces;
@@ -686,7 +839,7 @@ void USkeletonEditingTool::RegisterSelectionFilterCyclingAction(FInteractiveTool
 	};
 	
 	InOutActionSet.RegisterAction(this, InActionId,
-		TEXT("ComponentCycling"),
+		Commands::ComponentCycling,
 		LOCTEXT("ComponentCycling", "Cycle Selection Filter"),
 		LOCTEXT("ComponentCyclingDesc", "Cycle between vertex, edge, face selection"),
 		EModifierKey::None, EKeys::Y,
@@ -713,7 +866,8 @@ void USkeletonEditingTool::RegisterSelectionFilterCyclingAction(FInteractiveTool
 
 void USkeletonEditingTool::RegisterSnapAction(FInteractiveToolActionSet& InOutActionSet, const int32 InActionId)
 {
-	InOutActionSet.RegisterAction(this, InActionId, TEXT("SnapBone"),
+	using namespace SkeletonEditingTool::Private;
+	InOutActionSet.RegisterAction(this, InActionId, Commands::SnapBone,
 		LOCTEXT("SnapBone", "Snap Bone"),
 		LOCTEXT("SnapBoneBonesDesc", "Snap Bone"),
 		EModifierKey::None, EKeys::V,
@@ -725,6 +879,76 @@ void USkeletonEditingTool::RegisterSnapAction(FInteractiveToolActionSet& InOutAc
 				UpdateGizmo();
 			}
 		});
+}
+
+void USkeletonEditingTool::PerformPasteBonesAction(const bool bUsingGlobalTransforms)
+{
+	if (!Modifier ||
+		!SkeletonClipboard::IsBoneClipboardValid())
+	{
+		return;
+	}
+	
+	const TGuardValue OperationGuard(Operation, EEditingOperation::Create);
+	BeginChange();
+	
+	const FName DefaultParent = Selection.IsEmpty() ? NAME_None : Selection[0];
+	const TArray<FName> NewBones = SkeletonClipboard::PasteBonesFromClipboard(*Modifier.Get(), DefaultParent, bUsingGlobalTransforms);
+	if (!NewBones.IsEmpty())
+	{
+		Selection = NewBones;
+
+		if (NeedsNotification())
+		{
+			GetNotifier()->Notify(NewBones, ESkeletalMeshNotifyType::HierarchyChanged);
+			GetNotifier()->Notify(NewBones, ESkeletalMeshNotifyType::BonesSelected);
+		}
+
+		EndChange();
+	}
+			
+	CancelChange();
+}
+
+void USkeletonEditingTool::PerformPasteBoneTransformsAction(const bool bUsingGlobalTransforms)
+{
+	if (!Modifier ||
+		!SkeletonClipboard::IsBoneTransformClipboardValid())
+	{
+		return;
+	}
+	
+	const SkeletonClipboard::EPasteBoneTransformsFromClipboardFlags PasteFlags = 
+	[bUsingGlobalTransforms, this]()
+		{
+			SkeletonClipboard::EPasteBoneTransformsFromClipboardFlags Flags = SkeletonClipboard::EPasteBoneTransformsFromClipboardFlags::None;
+			if (bUsingGlobalTransforms)
+			{	
+				EnumAddFlags(Flags, SkeletonClipboard::EPasteBoneTransformsFromClipboardFlags::UsingGlobalTransforms);
+			}
+			if (Properties && Properties->bUpdateChildren)
+			{
+				EnumAddFlags(Flags, SkeletonClipboard::EPasteBoneTransformsFromClipboardFlags::UpdateChildren);
+			}
+			return Flags;
+		}();
+	
+	const TGuardValue OperationGuard(Operation, EEditingOperation::Create);
+	BeginChange();
+	
+	const TArray<FName> AffectedBones = SkeletonClipboard::PasteBoneTransformsFromClipboard(*Modifier.Get(), Selection, PasteFlags);
+	if (!AffectedBones.IsEmpty())
+	{
+		if (NeedsNotification())
+		{
+			GetNotifier()->Notify(AffectedBones, ESkeletalMeshNotifyType::HierarchyChanged);
+			GetNotifier()->Notify(AffectedBones, ESkeletalMeshNotifyType::BonesMoved);
+		}
+
+		EndChange();
+	}
+			
+	CancelChange();
 }
 
 TArray<int32> USkeletonEditingTool::GetSelectedComponents() const
@@ -1325,16 +1549,21 @@ FTransform USkeletonEditingTool::ComputeTransformFromComponents(const TArray<int
 
 void USkeletonEditingTool::OnClickPress(const FInputDeviceRay& InPressPos)
 {
-	if (PendingFunction)
+	if (PendingClickFunction)
 	{
-		if (!bDeferUntilFocused)
+		if (bDeferUntilFocused)
 		{
-			PendingFunction();
-			PendingFunction.Reset();
+			DeferredFocusFunction = PendingClickFunction;
+			PendingClickFunction.Reset();
+		}
+		else
+		{
+			PendingClickFunction();
+			PendingClickFunction.Reset();
 		}
 	}
 	else
-	{ // make sure that the PendingFunction handles BeginChange if it needs to
+	{ // make sure that the PendingClickFunction handles BeginChange if it needs to
 		BeginChange();
 	}
 }
@@ -1438,6 +1667,75 @@ void USkeletonEditingTool::OnUpdateModifierState(int InModifierID, bool bIsOn)
 	}
 }
 
+bool USkeletonEditingTool::CanModifySkeleton() const
+{
+	return true;
+}
+
+TSharedPtr<SWidget> USkeletonEditingTool::GetCustomSkeletonTreeWidget(TSharedPtr<ISkeletalMeshEditorBinding> EditorBinding)
+{
+	FRefSkeletonTreeDelegates SkeletonTreeDelegates;
+
+	SkeletonTreeDelegates.OnExtendCommandList.BindLambda(
+		[this](TSharedPtr<FUICommandList> InOutCommandList)
+		{
+			const FSkeletonEditingToolCommands& Commands = FSkeletonEditingToolCommands::Get();
+
+			InOutCommandList->MapAction(Commands.CopyBoneTransforms,
+				FExecuteAction::CreateUObject(this, &USkeletonEditingTool::HandleCopyBoneTransforms),
+				FCanExecuteAction::CreateUObject(this, &USkeletonEditingTool::CanCopyBoneTransforms));
+		
+			constexpr bool bPasteUsingGlobalTransforms = true;
+			InOutCommandList->MapAction(Commands.PasteBoneTransformsLocal,
+				FExecuteAction::CreateUObject(this, &USkeletonEditingTool::HandlePasteBoneTransforms, !bPasteUsingGlobalTransforms),
+				FCanExecuteAction::CreateUObject(this, &USkeletonEditingTool::CanPasteBoneTransforms));
+		
+			InOutCommandList->MapAction(Commands.PasteBoneTransformsGlobal,
+				FExecuteAction::CreateUObject(this, &USkeletonEditingTool::HandlePasteBoneTransforms, bPasteUsingGlobalTransforms),
+				FCanExecuteAction::CreateUObject(this, &USkeletonEditingTool::CanPasteBoneTransforms));
+
+			InOutCommandList->MapAction(Commands.ImportBonesFromAssignedSkeleton,
+				FExecuteAction::CreateUObject(this, &USkeletonEditingTool::HandleImportBonesFromAssignedSkeleton),
+				FCanExecuteAction::CreateUObject(this, &USkeletonEditingTool::CanImportBonesFromAssignedSkeleton));
+		});
+		
+	SkeletonTreeDelegates.OnExtendContextMenu.BindLambda([](FMenuBuilder& MenuBuilder)
+		{
+			// The transform section is added here as it relies on this tool's bUpdateChildren setting
+			const FSkeletonEditingToolCommands& Commands = FSkeletonEditingToolCommands::Get();
+			
+			MenuBuilder.BeginSection("CopyPasteTransforms", LOCTEXT("CopyPasteTransformsSection", "Copy & Paste Transforms"));
+			{
+				MenuBuilder.AddMenuEntry(Commands.CopyBoneTransforms);
+				MenuBuilder.AddMenuEntry(Commands.PasteBoneTransformsLocal);
+				MenuBuilder.AddMenuEntry(Commands.PasteBoneTransformsGlobal);
+			}
+			MenuBuilder.EndSection();
+
+			MenuBuilder.BeginSection("ImportSkeleton", LOCTEXT("ImportSkeletonSection", "Import"));
+			{
+				MenuBuilder.AddMenuEntry(Commands.ImportBonesFromAssignedSkeleton);
+			}
+			MenuBuilder.EndSection();
+
+			return true;
+		});
+
+	SAssignNew(SkeletonTree, SReferenceSkeletonTree)
+		.Modifier(Modifier)
+		.Delegates(SkeletonTreeDelegates);
+
+	SkeletonTreeNotifierBindScope.Reset(
+		new FSkeletalMeshNotifierBindScope(
+			EditorBinding->GetNotifier(),
+			SkeletonTree->GetNotifier()));	
+		
+	TArray<FName> SelectedBones = EditorBinding->GetSelectedBones();
+	SkeletonTree->GetNotifier()->HandleNotification(SelectedBones, ESkeletalMeshNotifyType::BonesSelected);		
+	
+	return SkeletonTree;
+}
+
 EEditingOperation USkeletonEditingTool::GetOperation() const
 {
 	return Operation;	
@@ -1456,6 +1754,24 @@ void USkeletonEditingTool::SetOperation(const EEditingOperation InOperation, con
 bool USkeletonEditingTool::HasSelectedComponent() const
 {
 	return !SelectionMechanic->GetActiveSelection().IsEmpty();
+}
+
+bool USkeletonEditingTool::IsInputIsolationValidOnOutput() const
+{
+	return true;
+}
+
+bool USkeletonEditingTool::IsInputSelectionValidOnOutput()
+{
+	return true;
+}
+
+void USkeletonEditingTool::GetHotkeyHints(TArray<FHotkeyHint>& OutHints) const
+{
+	for (const TCHAR* CommandName : SkeletonEditingTool::Private::HotkeyHintCommands)
+	{
+		IHotkeyHintProvider::TryAppendCommandHint(OutHints, ActionCommandsContextName, CommandName);
+	}
 }
 
 void USkeletonEditingTool::SelectBone(const FName& InBoneName)
@@ -1550,6 +1866,13 @@ void USkeletonEditingTool::NormalizeSelection()
 
 void USkeletonEditingTool::OnClickRelease(const FInputDeviceRay& InReleasePos)
 {
+	if (PendingReleaseFunction)
+	{
+		PendingReleaseFunction();
+		PendingReleaseFunction.Reset();
+		return;
+	}
+
 	if (Operation == EEditingOperation::Create)
 	{
 		return EndChange();
@@ -1566,10 +1889,10 @@ void USkeletonEditingTool::OnTick(float DeltaTime)
 	const FViewport* Viewport = GetToolManager()->GetContextQueriesAPI()->GetFocusedViewport();
 	bDeferUntilFocused = Viewport && !Viewport->HasFocus();
 	
-	if (PendingFunction)
+	if (!bDeferUntilFocused && DeferredFocusFunction)
 	{
-		PendingFunction();
-		PendingFunction.Reset();
+		DeferredFocusFunction();
+		DeferredFocusFunction.Reset();
 	}
 	
 	SelectionWatcher.CheckAndUpdate();
@@ -1589,7 +1912,9 @@ FInputRayHit USkeletonEditingTool::CanBeginClickDragSequence(const FInputDeviceR
 		return InvalidRayHit;
 	}
 	
-	PendingFunction.Reset();
+	PendingClickFunction.Reset();
+	PendingReleaseFunction.Reset();
+	DeferredFocusFunction.Reset();
 	ParentIndex = INDEX_NONE;
 	
 	FViewport* Viewport = GetToolManager()->GetContextQueriesAPI()->GetFocusedViewport();
@@ -1638,7 +1963,7 @@ FInputRayHit USkeletonEditingTool::CanBeginClickDragSequence(const FInputDeviceR
 		}
 		
 		// otherwise, update current selection
-		PendingFunction = [this, BoneIndex]
+		TFunction<void()> SelectFunction = [this, BoneIndex]
 		{
 			const FReferenceSkeleton& ReferenceSkeleton = Modifier->GetReferenceSkeleton();
 			SelectBone(ReferenceSkeleton.GetBoneName(BoneIndex));
@@ -1646,7 +1971,18 @@ FInputRayHit USkeletonEditingTool::CanBeginClickDragSequence(const FInputDeviceR
 			Properties->Name = GetCurrentBone();
 			Properties->Transform = ReferenceSkeleton.GetRefBonePose()[BoneIndex];
 			ParentIndex = ReferenceSkeleton.GetParentIndex(BoneIndex);
-		};
+		}; 
+		
+		if (Operation == EEditingOperation::Select)
+		{
+			// When just doing a select operation, select occurs on mouse up.
+			PendingClickFunction = []{};
+			PendingReleaseFunction = SelectFunction;
+		}
+		else
+		{
+			PendingClickFunction = SelectFunction;
+		}
 	
 		return FInputRayHit(0.0);
 	}
@@ -1654,9 +1990,14 @@ FInputRayHit USkeletonEditingTool::CanBeginClickDragSequence(const FInputDeviceR
 	// if we didn't pick anything
 	if (Operation == EEditingOperation::Select)
 	{
-		Selection.Empty();
-		Properties->Name = GetCurrentBone();
-		return InvalidRayHit;
+		PendingClickFunction = []{ };
+		PendingReleaseFunction = [this]
+		{
+			Selection.Empty();
+			Properties->Name = GetCurrentBone();
+		};
+		
+		return FInputRayHit(0.0);
 	}
 
 	// if we're in creation mode then create a new bone
@@ -1666,7 +2007,7 @@ FInputRayHit USkeletonEditingTool::CanBeginClickDragSequence(const FInputDeviceR
 		if (ProjectionProperties->GetProjectionPoint(InPressPos, HitPoint))
 		{
 			// CurrentBone is gonna be the parent
-			PendingFunction = [this, HitPoint]
+			PendingClickFunction = [this, HitPoint]
 			{
 				const FReferenceSkeleton& ReferenceSkeleton = Modifier->GetReferenceSkeleton();
 				ParentIndex = ReferenceSkeleton.FindRawBoneIndex(GetCurrentBone());
@@ -1682,11 +2023,6 @@ FInputRayHit USkeletonEditingTool::CanBeginClickDragSequence(const FInputDeviceR
 	}
 	
 	return InvalidRayHit;
-}
-
-TWeakObjectPtr<USkeletonModifier> USkeletonEditingTool::GetModifier() const
-{
-	return Modifier;
 }
 
 void USkeletonEditingTool::HandleSkeletalMeshModified(const TArray<FName>& InBoneNames, const ESkeletalMeshNotifyType InNotifyType)
@@ -1752,23 +2088,28 @@ void USkeletonEditingTool::Render(IToolsContextRenderAPI* RenderAPI)
 	{
 		return;
 	}
-
+	
 	const UPersonaOptions* PersonaOptions = GetDefault<UPersonaOptions>();
 	static FSkelDebugDrawConfig DrawConfig;
-		DrawConfig.BoneDrawMode = EBoneDrawMode::Type::All;
+	DrawConfig.BoneDrawMode = EBoneDrawMode::Type::All;
 #if WITH_EDITORONLY_DATA
-		DrawConfig.BoneDrawSize = WeakMesh.IsValid() ? WeakMesh->GetBoneDrawSize() : 1.f;
+	DrawConfig.BoneDrawSize = WeakMesh.IsValid() ? WeakMesh->GetBoneDrawSize() : 1.f;
 #else
-		DrawConfig.BoneDrawSize = 1.f;
+	DrawConfig.BoneDrawSize = 1.f;
 #endif
-		DrawConfig.bAddHitProxy = true;
-		DrawConfig.bForceDraw = false;
-		DrawConfig.DefaultBoneColor = PersonaOptions->DefaultBoneColor;
-		DrawConfig.AffectedBoneColor = PersonaOptions->AffectedBoneColor;
-		DrawConfig.SelectedBoneColor = PersonaOptions->SelectedBoneColor;
-		DrawConfig.ParentOfSelectedBoneColor = PersonaOptions->ParentOfSelectedBoneColor;
-		DrawConfig.AxisConfig.Thickness = Properties->AxisThickness;
-		DrawConfig.AxisConfig.Length = Properties->AxisLength;
+	DrawConfig.bAddHitProxy = true;
+	DrawConfig.bForceDraw = false;
+	DrawConfig.DefaultBoneColor = PersonaOptions->DefaultBoneColor;
+	DrawConfig.AffectedBoneColor = PersonaOptions->AffectedBoneColor;
+	DrawConfig.SelectedBoneColor = PersonaOptions->SelectedBoneColor;
+	DrawConfig.ParentOfSelectedBoneColor = PersonaOptions->ParentOfSelectedBoneColor;
+	
+	if (const USkeletalMeshModelingToolsEditorSettings* const EditorSettings = GetDefault<USkeletalMeshModelingToolsEditorSettings>())
+	{
+		DrawConfig.AxisConfig.Length = EditorSettings->GetLocalRotationAxisLength();
+		DrawConfig.AxisConfig.Thickness = EditorSettings->GetLocalRotationAxisThickness();
+		DrawConfig.bDrawAllLocalRotationAxes = EditorSettings->GetShowAllLocalRotationAxes();
+	}
 	
 	FPrimitiveDrawInterface* PDI = RenderAPI->GetPrimitiveDrawInterface();
 
@@ -1944,6 +2285,236 @@ void USkeletonEditingTool::SetTransforms(const TArray<FName>& InBones, const TAr
 FName USkeletonEditingTool::GetCurrentBone() const
 {
 	return Selection.IsEmpty() ? NAME_None : Selection.Last(); 
+}
+
+void USkeletonEditingTool::HandleCopyBoneTransforms() const
+{
+	if (!ensure(SkeletonTree.IsValid() && Modifier))
+	{
+		return;
+	}
+
+	TArray<FName> SelectedBones;
+	SkeletonTree->GetSelectedBoneNames(SelectedBones);
+
+	if (!SelectedBones.IsEmpty())
+	{
+		SkeletonClipboard::CopyBoneTransformsToClipboard(*Modifier.Get(), SelectedBones);
+	}
+}
+
+bool USkeletonEditingTool::CanCopyBoneTransforms() const
+{
+	if (!SkeletonTree.IsValid() ||
+		!Modifier || 
+		Modifier->IsReadOnly())
+	{
+		return false;
+	}
+
+	return SkeletonTree->HasSelectedItems();
+}
+
+void USkeletonEditingTool::HandlePasteBoneTransforms(const bool bUsingGlobalTransforms)
+{
+	if (!ensure(SkeletonTree.IsValid() && Modifier))
+	{
+		return;
+	}
+
+	TArray<FName> BoneNames;
+	SkeletonTree->GetSelectedBoneNames(BoneNames);
+
+	const SkeletonClipboard::EPasteBoneTransformsFromClipboardFlags PasteFlags = 
+		[bUsingGlobalTransforms, this]()
+		{
+			SkeletonClipboard::EPasteBoneTransformsFromClipboardFlags Flags = SkeletonClipboard::EPasteBoneTransformsFromClipboardFlags::None;
+			if (bUsingGlobalTransforms)
+			{	
+				Flags |= SkeletonClipboard::EPasteBoneTransformsFromClipboardFlags::UsingGlobalTransforms;
+			}
+			if (Properties && Properties->bUpdateChildren)
+			{
+				Flags |= SkeletonClipboard::EPasteBoneTransformsFromClipboardFlags::UpdateChildren;
+			}
+
+			return Flags;
+		}();
+
+	BeginChange();
+	
+	const TArray<FName> AffectedBones = SkeletonClipboard::PasteBoneTransformsFromClipboard(*Modifier.Get(), BoneNames, PasteFlags);
+	if (AffectedBones.IsEmpty())
+	{
+		CancelChange();
+		return;
+	}
+	
+	if (const TSharedPtr<ISkeletalMeshNotifier> MeshNotifier = GetNotifier())
+	{
+		MeshNotifier->Notify(AffectedBones, ESkeletalMeshNotifyType::HierarchyChanged);
+		MeshNotifier->Notify(AffectedBones, ESkeletalMeshNotifyType::BonesMoved);
+	}
+	UpdateGizmo();
+	
+	EndChange();
+}
+
+bool USkeletonEditingTool::CanPasteBoneTransforms() const
+{
+	if (!Modifier ||
+		Modifier->IsReadOnly())
+	{
+		return false;
+	}
+	
+	return SkeletonClipboard::IsBoneTransformClipboardValid();
+}
+
+bool USkeletonEditingTool::CanImportBonesFromAssignedSkeleton() const
+{
+	if (!Modifier ||
+		Modifier->IsReadOnly())
+	{
+		return false;
+	}
+
+	const USkeletalMesh* Mesh = WeakMesh.Get();
+	if (!Mesh)
+	{
+		return false;
+	}
+
+	const USkeleton* AssignedSkeleton = Mesh->GetSkeleton();
+	return AssignedSkeleton != nullptr && AssignedSkeleton->GetReferenceSkeleton().GetRawBoneNum() > 0;
+}
+
+void USkeletonEditingTool::HandleImportBonesFromAssignedSkeleton()
+{
+	if (!ensure(Modifier && WeakMesh.IsValid()))
+	{
+		return;
+	}
+
+	const USkeleton* AssignedSkeleton = WeakMesh->GetSkeleton();
+	if (!AssignedSkeleton)
+	{
+		return;
+	}
+
+	const FReferenceSkeleton& SourceReferenceSkeleton = AssignedSkeleton->GetReferenceSkeleton();
+	const TArray<FMeshBoneInfo>& SourceBoneInfos = SourceReferenceSkeleton.GetRawRefBoneInfo();
+	const TArray<FTransform>& SourceBonePose = SourceReferenceSkeleton.GetRawRefBonePose();
+	if (SourceBoneInfos.IsEmpty())
+	{
+		return;
+	}
+
+	BeginChange();
+
+	// Pass 1: root reconciliation. If the source root is missing from the mesh, insert it as a new
+	// top-level bone and re-parent the existing mesh root underneath it, forcing the merged tree's
+	// root to be the source skeleton's root.
+	const FName SourceRootName = SourceBoneInfos[0].Name;
+	{
+		const FReferenceSkeleton& MeshReferenceSkeleton = Modifier->GetReferenceSkeleton();
+		const FName MeshRootBefore = MeshReferenceSkeleton.GetRawBoneNum() > 0
+			? MeshReferenceSkeleton.GetRawRefBoneInfo()[0].Name
+			: NAME_None;
+		const bool bMeshHasSourceRoot = MeshReferenceSkeleton.FindRawBoneIndex(SourceRootName) != INDEX_NONE;
+
+		if (!bMeshHasSourceRoot)
+		{
+			Modifier->AddBone(SourceRootName, NAME_None, SourceBonePose[0]);
+			if (MeshRootBefore != NAME_None && MeshRootBefore != SourceRootName)
+			{
+				Modifier->ParentBone(MeshRootBefore, SourceRootName);
+			}
+		}
+	}
+
+	// Pass 2: add bones missing in the mesh, in source hierarchy order (parent-before-child is an
+	// invariant of FReferenceSkeleton, which is what guarantees each parent name resolves).
+	TArray<FName> NamesToAdd;
+	TArray<FName> ParentsToAdd;
+	TArray<FTransform> LocalsToAdd;
+	NamesToAdd.Reserve(SourceBoneInfos.Num());
+	ParentsToAdd.Reserve(SourceBoneInfos.Num());
+	LocalsToAdd.Reserve(SourceBoneInfos.Num());
+
+	for (int32 SourceIndex = 0; SourceIndex < SourceBoneInfos.Num(); ++SourceIndex)
+	{
+		const FName BoneName = SourceBoneInfos[SourceIndex].Name;
+		if (Modifier->GetReferenceSkeleton().FindRawBoneIndex(BoneName) != INDEX_NONE)
+		{
+			continue;
+		}
+
+		const int32 SourceParentIndex = SourceReferenceSkeleton.GetRawParentIndex(SourceIndex);
+		const FName SourceParentName = SourceParentIndex == INDEX_NONE
+			? NAME_None
+			: SourceBoneInfos[SourceParentIndex].Name;
+
+		NamesToAdd.Add(BoneName);
+		ParentsToAdd.Add(SourceParentName);
+		LocalsToAdd.Add(SourceBonePose[SourceIndex]);
+	}
+	if (!NamesToAdd.IsEmpty())
+	{
+		Modifier->AddBones(NamesToAdd, ParentsToAdd, LocalsToAdd);
+	}
+
+	// Pass 3: re-parent bones that exist in both skeletons but have a different parent in source.
+	TArray<FName> ReparentNames;
+	TArray<FName> ReparentParents;
+	ReparentNames.Reserve(SourceBoneInfos.Num());
+	ReparentParents.Reserve(SourceBoneInfos.Num());
+
+	const FReferenceSkeleton& MeshReferenceSkeletonAfter = Modifier->GetReferenceSkeleton();
+	for (int32 SourceIndex = 0; SourceIndex < SourceBoneInfos.Num(); ++SourceIndex)
+	{
+		const FName BoneName = SourceBoneInfos[SourceIndex].Name;
+		const int32 MeshIndex = MeshReferenceSkeletonAfter.FindRawBoneIndex(BoneName);
+		if (MeshIndex == INDEX_NONE)
+		{
+			continue;
+		}
+
+		const int32 SourceParentIndex = SourceReferenceSkeleton.GetRawParentIndex(SourceIndex);
+		const FName SourceParentName = SourceParentIndex == INDEX_NONE
+			? NAME_None
+			: SourceBoneInfos[SourceParentIndex].Name;
+
+		const int32 MeshParentIndex = MeshReferenceSkeletonAfter.GetRawParentIndex(MeshIndex);
+		const FName MeshParentName = MeshParentIndex == INDEX_NONE
+			? NAME_None
+			: MeshReferenceSkeletonAfter.GetRawRefBoneInfo()[MeshParentIndex].Name;
+
+		if (SourceParentName != MeshParentName)
+		{
+			ReparentNames.Add(BoneName);
+			ReparentParents.Add(SourceParentName);
+		}
+	}
+	if (!ReparentNames.IsEmpty())
+	{
+		Modifier->ParentBones(ReparentNames, ReparentParents);
+	}
+
+	if (NamesToAdd.IsEmpty() && ReparentNames.IsEmpty())
+	{
+		CancelChange();
+		return;
+	}
+
+	if (const TSharedPtr<ISkeletalMeshNotifier> MeshNotifier = GetNotifier())
+	{
+		TArray<FName> AffectedBones = NamesToAdd;
+		AffectedBones.Append(ReparentNames);
+		MeshNotifier->Notify(AffectedBones, ESkeletalMeshNotifyType::HierarchyChanged);
+	}
+
+	EndChange();
 }
 
 TArray<int32> USkeletonEditingTool::GetSelectedBoneIndexes() const

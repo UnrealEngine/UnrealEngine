@@ -2,8 +2,10 @@
 
 #include "SCineAssemblyConfigWindow.h"
 
+#include "AssetToolsModule.h"
 #include "AssetViewUtils.h"
 #include "CineAssemblyFactory.h"
+#include "CineAssemblySchema.h"
 #include "CineAssemblyToolsStyle.h"
 #include "ContentBrowserModule.h"
 #include "Editor.h"
@@ -29,6 +31,14 @@ void SCineAssemblyConfigWindow::Construct(const FArguments& InArgs, const FStrin
 
 	// Create a new transient CineAssembly to configure in the UI.
 	CineAssemblyToConfigure = TStrongObjectPtr<UCineAssembly>(NewObject<UCineAssembly>(GetTransientPackage(), NAME_None, RF_Transient));
+	CineAssemblyToConfigure->Initialize();
+
+	// Initialize the Assembly's name to a good default
+	FAssetToolsModule& AssetToolsModule = FModuleManager::GetModuleChecked<FAssetToolsModule>("AssetTools");
+	const TOptional<FString> DefaultAssemblyName = AssetToolsModule.Get().GetDefaultAssetNameForClass(UCineAssembly::StaticClass());
+
+	CineAssemblyToConfigure->AssemblyName.Template = DefaultAssemblyName.Get(TEXT("NewCineAssembly"));
+
 	if (UMovieSceneMetaData* MetaDataToConfigure = CineAssemblyToConfigure->FindOrAddMetaData<UMovieSceneMetaData>())
 	{
 		// Default the MetaData for the CineAssembly being configured.
@@ -150,6 +160,17 @@ TSharedRef<SWidget> SCineAssemblyConfigWindow::MakeSchemaPanel()
 			OutAssets.Add(NoSchemaAssetData);
 		});
 
+	Config.OnShouldFilterAsset = FOnShouldFilterAsset::CreateLambda([NoSchemaAssetData](const FAssetData& AssetData) -> bool
+		{
+			const FName IsHiddenPropertyName = GET_MEMBER_NAME_CHECKED(UCineAssemblySchema, bIsHidden);
+
+			bool bIsSchemaHidden = false;
+			AssetData.GetTagValue(IsHiddenPropertyName, bIsSchemaHidden);
+
+			// Filter out any schemas that should be hidden
+			return (AssetData == NoSchemaAssetData) ? false : bIsSchemaHidden;
+		});
+
 	Config.InitialAssetSelection = NoSchemaAssetData;
 
 	// The fake NoSchema asset should not display the normal asset tooltip, just a plain text-based tooltip describing what it is
@@ -191,11 +212,27 @@ void SCineAssemblyConfigWindow::OnSchemaSelected(const FAssetData& AssetData)
 	if (AssetData.AssetName == NoSchemaName)
 	{
 		CineAssemblyToConfigure->ChangeSchema(nullptr);
+		CineAssemblyToConfigure->Initialize();
+
+		// Re-initialize the Assembly's name to a good default
+		FAssetToolsModule& AssetToolsModule = FModuleManager::GetModuleChecked<FAssetToolsModule>("AssetTools");
+		const TOptional<FString> DefaultAssemblyName = AssetToolsModule.Get().GetDefaultAssetNameForClass(UCineAssembly::StaticClass());
+
+		CineAssemblyToConfigure->AssemblyName.Template = DefaultAssemblyName.Get(TEXT("NewCineAssembly"));
+
 		ConfigPanel->Refresh();
 	}
 	else if (UCineAssemblySchema* CineAssemblySchema = Cast<UCineAssemblySchema>(AssetData.GetAsset()))
 	{
-		CineAssemblyToConfigure->ChangeSchema(CineAssemblySchema);
+		CineAssemblyToConfigure->InitializeFromSchema(CineAssemblySchema);
+
+		// If the schema does not override the default Level, reset to the current editor world
+		if (!CineAssemblySchema->bOverrideDefaultLevel)
+		{
+			UWorld* CurrentWorld = GEditor->GetEditorWorldContext().World();
+			CineAssemblyToConfigure->Level = FSoftObjectPath(CurrentWorld);
+		}
+
 		ConfigPanel->Refresh();
 	}
 }
@@ -274,7 +311,8 @@ FReply SCineAssemblyConfigWindow::OnCreateAssetClicked()
 	if (ValidateAssetName())
 	{
 		UCineAssemblyFactory::CreateConfiguredAssembly(CineAssemblyToConfigure.Get(), CreateAssetPath);
-
+		UCineAssemblyFactory::DuplicateSubsequences(CineAssemblyToConfigure.Get());
+		UCineAssemblyFactory::DuplicateAssociatedAssets(CineAssemblyToConfigure.Get());
 		RequestDestroyWindow();
 	}
 	return FReply::Handled();

@@ -90,6 +90,7 @@ struct FActivity
 	FOutcome			Tick(FHttpPeer& Peer, int32* MaxRecvSize=nullptr);
 	void				SetSink(FTicketSink&& InSink, UPTRINT Param);
 	void				SetDestination(FIoBuffer* InDest);
+	bool				CancelTransaction(FHttpPeer& Peer);
 	void				Cancel();
 	void				Done();
 	void				Fail(const FOutcome& Outcome);
@@ -235,6 +236,18 @@ void FActivity::SetDestination(FIoBuffer* InDest)
 }
 
 ////////////////////////////////////////////////////////////////////////////////
+bool FActivity::CancelTransaction(FHttpPeer& Peer)
+{
+	if (TransactId == 0)
+	{
+		return true;
+	}
+
+	bool Result = Peer.Cancel(TransactId);
+	return Result;
+}
+
+////////////////////////////////////////////////////////////////////////////////
 void FActivity::Cancel()
 {
 	if (State >= EState::Completed)
@@ -368,7 +381,7 @@ UPTRINT FActivity::GetSinkParam() const
 ////////////////////////////////////////////////////////////////////////////////
 FIoBuffer& FActivity::GetContent() const
 {
-	check(State == EState::RecvContent || State == EState::RecvStream);
+	check(State == EState::RecvContent || State == EState::RecvStream || State == EState::RecvDone);
 	return *Dest;
 }
 
@@ -526,10 +539,9 @@ FOutcome FActivity::RecvMessage(FHttpPeer& Peer)
 	}
 	else if (!bChunked && DestSize < ContentLength)
 	{
-		// todo: support piece-wise transfer of content (a la chunked).
-		Outcome = FOutcome::Error("Destination buffer too small");
-		Fail(Outcome);
-		return Outcome;
+		// Destination is too small for all the content. The user did however
+		// provide a size so we'll use that to deliver content piecewise.
+		bChunked = true;
 	}
 	else if (enum { MinStreamBuf = 256 }; bChunked && DestSize < MinStreamBuf)
 	{

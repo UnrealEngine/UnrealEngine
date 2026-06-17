@@ -1,17 +1,20 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Engine/StreamableRenderAsset.h"
+#include "Components/PrimitiveComponent.h"
 #include "Containers/Ticker.h"
 #include "RenderAssetUpdate.h"
 #include "Rendering/NaniteCoarseMeshStreamingManager.h"
 #include "RenderingThread.h"
+#include "Streaming/SimpleStreamableAssetManager.h"
+#include "AutoRTFM.h"
 #include "UObject/Package.h"
 #include "UObject/UnrealType.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(StreamableRenderAsset)
 
-static const TCHAR* GNoRefBiasQualityLevelCVarName = TEXT("r.Streaming.NoRefLODBiasQualityLevel");
-static const TCHAR* GNoRefBiasQualityLevelScalabilitySection = TEXT("ViewDistanceQuality");
+const TCHAR* GNoRefBiasQualityLevelCVarName = TEXT("r.Streaming.NoRefLODBiasQualityLevel");
+const TCHAR* GNoRefBiasQualityLevelScalabilitySection = TEXT("ViewDistanceQuality");
 static int32 GNoRefBiasQualityLevel = -1;
 static FAutoConsoleVariableRef CVarNoRefBiasQualityLevel(
 	GNoRefBiasQualityLevelCVarName,
@@ -34,13 +37,20 @@ UStreamableRenderAsset::UStreamableRenderAsset(const FObjectInitializer& ObjectI
 {
 	check(sizeof(FStreamableRenderResourceState) == sizeof(uint64));
 
+	if (FSimpleStreamableAssetManager::IsEnabled())
+	{
+		// Pre-publish: no other thread has a reference to this asset yet, so ordering is trivial.
+		// The wrapper's operator= performs a release-store (default), which is more than enough.
+		SSAMAssetHandle = FSimpleStreamableAssetManager::AllocateAssetHandle();
+	}
+
 	SetNoRefStreamingLODBias(-1);
 	NoRefStreamingLODBias.SetQualityLevelCVarForCooking(GNoRefBiasQualityLevelCVarName, GNoRefBiasQualityLevelScalabilitySection);
 }
 
 UStreamableRenderAsset::~UStreamableRenderAsset() = default;
 
-void UStreamableRenderAsset::RegisterMipLevelChangeCallback(UPrimitiveComponent* Component, int32 LODIndex, float TimeoutSecs, bool bOnStreamIn, FLODStreamingCallback&& Callback)
+void UStreamableRenderAsset::RegisterMipLevelChangeCallback(IPrimitiveComponent* Component, int32 LODIndex, float TimeoutSecs, bool bOnStreamIn, FLODStreamingCallback&& Callback)
 {
 	check(IsInGameThread());
 
@@ -61,7 +71,7 @@ void UStreamableRenderAsset::RegisterMipLevelChangeCallback(UPrimitiveComponent*
 	}
 }
 
-void UStreamableRenderAsset::RegisterMipLevelChangeCallback(UPrimitiveComponent* Component, float TimeoutStartSecs, FLODStreamingCallback&& CallbackStreamingStart, float TimeoutDoneSecs, FLODStreamingCallback&& CallbackStreamingDone)
+void UStreamableRenderAsset::RegisterMipLevelChangeCallback(IPrimitiveComponent* Component, float TimeoutStartSecs, FLODStreamingCallback&& CallbackStreamingStart, float TimeoutDoneSecs, FLODStreamingCallback&& CallbackStreamingDone)
 {
 	check(IsInGameThread());
 
@@ -81,7 +91,7 @@ void UStreamableRenderAsset::RegisterMipLevelChangeCallback(UPrimitiveComponent*
 	}
 }
 
-void UStreamableRenderAsset::RemoveMipLevelChangeCallback(UPrimitiveComponent* Component)
+void UStreamableRenderAsset::RemoveMipLevelChangeCallback(IPrimitiveComponent* Component)
 {
 	check(IsInGameThread());
 
@@ -92,6 +102,14 @@ void UStreamableRenderAsset::RemoveMipLevelChangeCallback(UPrimitiveComponent* C
 			MipChangeCallbacks[Idx].CallbackDone(Component, this, ELODStreamingCallbackResult::ComponentRemoved);
 			MipChangeCallbacks.RemoveAtSwap(Idx--);
 		}
+	}
+}
+
+void UStreamableRenderAsset::RemoveMipLevelChangeCallback(UPrimitiveComponent* Component)
+{
+	if (Component)
+	{
+		RemoveMipLevelChangeCallback(Component->GetPrimitiveComponentInterface());
 	}
 }
 
@@ -223,7 +241,7 @@ private:
 };
 #endif // WITH_EDITOR
 
-void UStreamableRenderAsset::TickStreaming(bool bSendCompletionEvents, TArray<UStreamableRenderAsset*>* DeferredTickCBAssets)
+void UStreamableRenderAsset::TickStreaming(ETickStreamingFlags Flags, TArray<UStreamableRenderAsset*>* DeferredTickCBAssets)
 {
 	// if resident and requested mip counts match then no pending request is in flight
 	if (PendingUpdate)
@@ -246,7 +264,7 @@ void UStreamableRenderAsset::TickStreaming(bool bSendCompletionEvents, TArray<US
 			PendingUpdate.SafeRelease();
 
 #if WITH_EDITOR
-			if (StreamableRenderAsset::bAllowUpdateResourceSize && GIsEditor && bSendCompletionEvents)
+			if (StreamableRenderAsset::bAllowUpdateResourceSize && GIsEditor && EnumHasAnyFlags(Flags, ETickStreamingFlags::SendCompletionEvents))
 			{
 				// When all the requested mips are streamed in, generate an empty property changed event, to force the
 				// ResourceSize asset registry tag to be recalculated.
@@ -256,7 +274,7 @@ void UStreamableRenderAsset::TickStreaming(bool bSendCompletionEvents, TArray<US
 		}
 	}
 
-	if (bSendCompletionEvents)
+	if (EnumHasAnyFlags(Flags, ETickStreamingFlags::SendCompletionEvents))
 	{
 		TickMipLevelChangeCallbacks(DeferredTickCBAssets);
 	}
@@ -286,7 +304,7 @@ void UStreamableRenderAsset::CancelPendingStreamingRequest()
 	}
 }
 
-bool UStreamableRenderAsset::HasPendingInitOrStreaming(bool bWaitForLODTransition) const 
+bool UStreamableRenderAsset::HasPendingInitOrStreaming() const 
 {
 	if (!!PendingUpdate)
 	{
@@ -307,21 +325,11 @@ bool UStreamableRenderAsset::HasPendingInitOrStreaming(bool bWaitForLODTransitio
 				CachedSRRState.bHasPendingInitHint = false;
 			}
 		}
-		if (bWaitForLODTransition && CachedSRRState.bHasPendingLODTransitionHint)
-		{
-			if (HasPendingLODTransition())
-			{
-				return true;
-			}
-			else if (IsInGameThread())
-			{
-				CachedSRRState.bHasPendingLODTransitionHint = false;
-			}
-		}
+		
 		return false;
 	}
 
-	return HasPendingRenderResourceInitialization() || (bWaitForLODTransition && HasPendingLODTransition());
+	return HasPendingRenderResourceInitialization();
 }
 
 /** Whether there is a pending update and it is locked within an update step. Used to prevent dealocks in SuspendRenderAssetStreaming(). */
@@ -338,14 +346,7 @@ void UStreamableRenderAsset::LinkStreaming()
 	{
 		if (StreamingIndex == INDEX_NONE)
 		{
-			if (RenderAssetType == EStreamableRenderAssetType::NaniteCoarseMesh)
-			{
-				IStreamingManager::Get().GetNaniteCoarseMeshStreamingManager()->RegisterRenderAsset(this);
-			}
-			else
-			{
-				IStreamingManager::Get().GetRenderAssetStreamingManager().AddStreamingRenderAsset(this);
-			}
+			IStreamingManager::Get().GetRenderAssetStreamingManager().AddStreamingRenderAsset(this);
 		}
 	}
 	else
@@ -358,15 +359,7 @@ void UStreamableRenderAsset::UnlinkStreaming()
 {
 	if (StreamingIndex != INDEX_NONE)
 	{
-		EStreamableRenderAssetType RenderAssetType = GetRenderAssetType();
-		if (RenderAssetType == EStreamableRenderAssetType::NaniteCoarseMesh)
-		{
-			IStreamingManager::Get().GetNaniteCoarseMeshStreamingManager()->UnregisterRenderAsset(this);
-		}
-		else
-		{
-			IStreamingManager::Get().GetRenderAssetStreamingManager().RemoveStreamingRenderAsset(this);
-		}
+		IStreamingManager::Get().GetRenderAssetStreamingManager().RemoveStreamingRenderAsset(this);
 
 		// Reset the timer effect from SetForceMipLevelsToBeResident()
 		ForceMipLevelsToBeResidentTimestamp = 0;
@@ -409,7 +402,7 @@ bool UStreamableRenderAsset::IsFullyStreamedIn()
 	return false;
 }
 
-void UStreamableRenderAsset::WaitForPendingInitOrStreaming(bool bWaitForLODTransition, bool bSendCompletionEvents)
+void UStreamableRenderAsset::WaitForPendingInitOrStreaming(ETickStreamingFlags Flags)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UStreamableRenderAsset::WaitForPendingInitOrStreaming);
 
@@ -419,15 +412,15 @@ void UStreamableRenderAsset::WaitForPendingInitOrStreaming(bool bWaitForLODTrans
 	//	which turns off streaming
 	// @todo : Viewport resize should not turn off streaming
 
-	while (HasPendingInitOrStreaming(bWaitForLODTransition))
+	while (HasPendingInitOrStreaming())
 	{
 		// Advance the streaming state.
-		TickStreaming(bSendCompletionEvents);
+		TickStreaming(Flags);
 		// Make sure any render commands are executed, in particular things like InitRHI, or asset updates on the render thread.
 		FlushRenderingCommands();
 
 		// Most of the time, sleeping is not required, so avoid loosing a whole quantum (10ms on W10Pro) unless stricly necessary.
-		if (HasPendingInitOrStreaming(bWaitForLODTransition))
+		if (HasPendingInitOrStreaming())
 		{
 			// try to make sure streaming is enabled before doing horrible busy wait
 			ensure(!IsAssetStreamingSuspended());
@@ -438,17 +431,17 @@ void UStreamableRenderAsset::WaitForPendingInitOrStreaming(bool bWaitForLODTrans
 	}
 }
 
-void UStreamableRenderAsset::WaitForStreaming(bool bWaitForLODTransition, bool bSendCompletionEvents)
+void UStreamableRenderAsset::WaitForStreaming(ETickStreamingFlags Flags)
 {
 	// Complete pending streaming so that the asset can executing new requests if needed.
-	WaitForPendingInitOrStreaming(bWaitForLODTransition, bSendCompletionEvents);
+	WaitForPendingInitOrStreaming(Flags);
 
 	if (IsStreamable())
 	{
 		// Update the streamer state for this asset and execute new requests if needed. For example force loading to all LODs.
 		IStreamingManager::Get().GetRenderAssetStreamingManager().UpdateIndividualRenderAsset(this);
 		// Wait for any action to complete.
-		WaitForPendingInitOrStreaming(bWaitForLODTransition, bSendCompletionEvents);
+		WaitForPendingInitOrStreaming(Flags);
 	}
 }
 
@@ -464,6 +457,32 @@ void UStreamableRenderAsset::BeginDestroy()
 
 	// Remove from the list of tracked assets if necessary
 	TrackRenderAssetEvent(nullptr, this, false, nullptr);
+
+	if (FSimpleStreamableAssetManager::IsEnabled())
+	{
+		// Atomically capture-and-clear the SSAM handle and queue it for release. With SSAM
+		// enabled the handle is always valid here: the ctor allocates one, and UnregisterAsset
+		// preserves the "alive asset has a valid handle" invariant by swapping in a fresh
+		// replacement before queueing the old one for release -- so BeginDestroy still has a
+		// handle to reclaim even if UnregisterAsset already ran.
+		//
+		// The atomic Exchange must run from the open (AutoRTFM compiler cannot emit a closed
+		// clone over std::atomic ops); OnCommit must be registered from the closed (OnCommit
+		// from an open nest runs immediately, defeating the deferral). The reconstruction path
+		// snapshots the full UObject memory via RecordOpenWrite before BeginDestroy, so the
+		// Exchange is implicitly rolled back on abort. The queue push mutates global SSAM state
+		// outside that snapshot, so it must be deferred via OnCommit -- which is a no-op outside
+		// transactions and skipped on abort.
+		const FSSAMAssetHandle Captured = AutoRTFM::Open([&]
+		{
+			return SSAMAssetHandle.Exchange(FSSAMAssetHandle{});
+		});
+
+		AutoRTFM::OnCommit([Captured]
+		{
+			FSimpleStreamableAssetManager::QueueRegisteredAssetHandleRelease(Captured);
+		});
+	}
 }
 
 bool UStreamableRenderAsset::IsReadyForFinishDestroy()

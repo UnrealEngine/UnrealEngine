@@ -1,19 +1,20 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-using EpicGames.Core;
-using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Logging.Abstractions;
-using Newtonsoft.Json;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
-using System.Reflection;
 using System.Text;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
+using System.Xml;
 using System.Xml.Serialization;
+using EpicGames.Core;
+using EpicGames.LogMatchers;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using UnrealBuildBase;
 
 namespace UnrealBuildTool
@@ -21,8 +22,16 @@ namespace UnrealBuildTool
 	/// <summary>
 	/// Flags for the PVS analyzer mode
 	/// </summary>
+	[Flags]
+#pragma warning disable CA1028 // uint data type more closely matches the underlying PVS-Studio value
 	public enum PVSAnalysisModeFlags : uint
+#pragma warning restore CA1028
 	{
+		/// <summary>
+		/// No flags
+		/// </summary>
+		None = 0,
+
 		/// <summary>
 		/// Check for 64-bit portability issues
 		/// </summary>
@@ -49,11 +58,16 @@ namespace UnrealBuildTool
 		MISRA = 32,
 	}
 
+#pragma warning disable CA1707 // Identifiers should not contain underscores - public facing API
 	/// <summary>
-	/// Flags for the PVS analyzer timeout
+	/// Supported PVS analyzer timeout values
 	/// </summary>
-	public enum AnalysisTimeoutFlags
+	public enum AnalysisTimeout
 	{
+		/// <summary>
+		/// Analysis timeout when not set (infinite)
+		/// </summary>
+		No_timeout = 0,
 		/// <summary>
 		/// Analysis timeout for file 10 minutes (600 seconds)
 		/// </summary>
@@ -66,11 +80,8 @@ namespace UnrealBuildTool
 		/// Analysis timeout for file 60 minutes (3600 seconds)
 		/// </summary>
 		After_60_minutes = 3600,
-		/// <summary>
-		/// Analysis timeout when not set (a lot of seconds)
-		/// </summary>
-		No_timeout = 999999
 	}
+#pragma warning restore CA1707
 
 	/// <summary>
 	/// Partial representation of PVS-Studio main settings file
@@ -121,7 +132,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// File analysis timeout
 		/// </summary>
-		public AnalysisTimeoutFlags AnalysisTimeout;
+		public AnalysisTimeout AnalysisTimeout;
 
 		/// <summary>
 		/// Disable analyzer Level 3 (Low) messages
@@ -176,7 +187,8 @@ namespace UnrealBuildTool
 				{
 					XmlSerializer Serializer = new(typeof(PVSApplicationSettings));
 					using FileStream Stream = new(SettingsPath.FullName, FileMode.Open, FileAccess.Read, FileShare.Read);
-					return (PVSApplicationSettings?)Serializer.Deserialize(Stream);
+					using XmlReader XmlReader = XmlReader.Create(Stream);
+					return (PVSApplicationSettings?)Serializer.Deserialize(XmlReader);
 				}
 				catch (Exception Ex)
 				{
@@ -233,7 +245,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Override for the analysis timeoutFlag to use
 		/// </summary>
-		public AnalysisTimeoutFlags AnalysisTimeoutFlag
+		public AnalysisTimeout AnalysisTimeoutFlag
 		{
 			get
 			{
@@ -247,7 +259,7 @@ namespace UnrealBuildTool
 				}
 				else
 				{
-					return AnalysisTimeoutFlags.After_30_minutes;
+					return AnalysisTimeout.After_30_minutes;
 				}
 			}
 			set => TimeoutPrivate = value;
@@ -256,7 +268,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Private storage for the analysis timeout
 		/// </summary>
-		AnalysisTimeoutFlags? TimeoutPrivate;
+		AnalysisTimeout? TimeoutPrivate;
 
 		/// <summary>
 		/// Override for the disable Level 3 (Low) analyzer messages
@@ -342,7 +354,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Override for the analysis timeout to use
 		/// </summary>
-		public AnalysisTimeoutFlags AnalysisTimeoutFlag => Inner.AnalysisTimeoutFlag;
+		public AnalysisTimeout AnalysisTimeoutFlag => Inner.AnalysisTimeoutFlag;
 
 		/// <summary>
 		/// Override NoNoise analysis setting to use
@@ -358,9 +370,12 @@ namespace UnrealBuildTool
 	/// <summary>
 	/// Special mode for gathering all the messages into a single output file
 	/// </summary>
-	[ToolMode("PVSGather", ToolModeOptions.None)]
-	class PVSGatherMode : ToolMode
+	internal sealed class PVSGatherMode : IToolMode<PVSGatherMode>
 	{
+		public static string Name => "PVSGather";
+		public static ToolModeOptions Options => ToolModeOptions.None;
+
+#pragma warning disable IDE0044 // Make field readonly - these private static fields are set by command-line parsing.
 		/// <summary>
 		/// Path to the input file list
 		/// </summary>
@@ -390,11 +405,12 @@ namespace UnrealBuildTool
 		/// </summary>
 		[CommandLine("-PrintLevel")]
 		int _printLevel = 1;
+#pragma warning restore IDE0044
 
 		/// <summary>
 		/// If all ThirdParty code should be ignored
 		/// </summary>
-		bool _ignoreThirdParty = true;
+		const bool _ignoreThirdParty = true;
 
 		readonly CaptureLogger _parseLogger = new();
 
@@ -402,13 +418,20 @@ namespace UnrealBuildTool
 
 		CppRootPaths _rootPaths = new();
 
+		private readonly JsonSerializerOptions _jsonSerializerOptions = new()
+		{
+			// PVS-Studio output is camelCased, so we require insensitive property names to deserialize to our
+			// standard C# property names.
+			PropertyNameCaseInsensitive = true,
+		};
+
 		/// <summary>
 		/// Execute the command
 		/// </summary>
 		/// <param name="arguments">List of command line arguments</param>
 		/// <returns>Always zero, or throws an exception</returns>
 		/// <param name="logger"></param>
-		public override async Task<int> ExecuteAsync(CommandLineArguments arguments, ILogger logger)
+		public async Task<int> ExecuteAsync(CommandLineArguments arguments, ILogger logger)
 		{
 			arguments.ApplyTo(this);
 			arguments.CheckAllArgumentsUsed();
@@ -450,7 +473,7 @@ namespace UnrealBuildTool
 
 			using (LogEventParser parser = new(logger))
 			{
-				parser.AddMatchersFromAssembly(Assembly.GetExecutingAssembly());
+				parser.AddMatchers(LogMatcherCollections.UBTMatchers);
 				// Create the combined output file, and print the diagnostics to the log
 				foreach (PVSErrorInfo errorInfo in filteredErrors)
 				{
@@ -482,7 +505,7 @@ namespace UnrealBuildTool
 		{
 			try
 			{
-				PVSErrorInfo errorInfo = JsonConvert.DeserializeObject<PVSErrorInfo>(line) ?? throw new FormatException();
+				PVSErrorInfo errorInfo = JsonSerializer.Deserialize<PVSErrorInfo>(line, _jsonSerializerOptions) ?? throw new FormatException();
 				FileReference? fileReference = errorInfo.Positions.FirstOrDefault()?.UpdateFilePath(_rootPaths);
 				return IsFileIgnored(fileReference) ? null : errorInfo;
 			}
@@ -496,15 +519,13 @@ namespace UnrealBuildTool
 
 	class PVSPosition
 	{
-		[JsonProperty(Required = Required.Always)]
-		public required string File;
+		public required string File { get; set; }
 
-		[JsonProperty(Required = Required.Always)]
-		public required int[] Lines;
+		public required int[] Lines { get; init; }
 
 		public FileReference? UpdateFilePath(CppRootPaths rootPaths)
 		{
-			FileReference? fileReference = !String.IsNullOrWhiteSpace(File) ? FileReference.FromString(File) : null;
+			FileReference? fileReference = FileReference.FromString(File);
 			if (fileReference != null && rootPaths.bUseVfs)
 			{
 				fileReference = rootPaths.GetLocalPath(fileReference);
@@ -516,20 +537,15 @@ namespace UnrealBuildTool
 
 	class PVSErrorInfo
 	{
-		[JsonProperty(Required = Required.Always)]
-		public required string Code;
+		public required string Code { get; init; }
 
-		[JsonProperty(Required = Required.Always)]
-		public required bool FalseAlarm;
+		public required bool FalseAlarm { get; init; }
 
-		[JsonProperty(Required = Required.Always)]
-		public required int Level;
+		public required int Level { get; init; }
 
-		[JsonProperty(Required = Required.Always)]
-		public required string Message;
+		public required string Message { get; init; }
 
-		[JsonProperty(Required = Required.Always)]
-		public required PVSPosition[] Positions;
+		public required PVSPosition[] Positions { get; init; }
 	}
 
 	class PVSToolChain : ISPCToolChain
@@ -546,7 +562,7 @@ namespace UnrealBuildTool
 		static readonly Version _minAnalyzerVersion = new Version("7.30");
 		static readonly Version _analysisPathsSkipVersion = new Version("7.34");
 
-		static string OutputFileExtension = ".PVS-Studio.log";
+		const string OutputFileExtension = ".PVS-Studio.log";
 
 		public PVSToolChain(ReadOnlyTargetRules Target, VCToolChain InInnerToolchain, ILogger Logger)
 			: base(Logger)
@@ -595,18 +611,19 @@ namespace UnrealBuildTool
 				}
 			}
 
-			if (BuildHostPlatform.Current.IsRunningOnWine())
+			if (RuntimePlatform.IsRunningOnWine())
 			{
 				throw new BuildException("PVS-Studio is not supported with Wine.");
 			}
 		}
 
+		/// <inheritdoc/>
 		public override void GetVersionInfo(List<string> Lines)
 		{
 			InnerToolChain.GetVersionInfo(Lines);
 
 			ReadOnlyPVSTargetSettings settings = Target.WindowsPlatform.PVS;
-			Lines.Add(String.Format("Using PVS-Studio {0} at {1} with analysis mode {2} ({3})", AnalyzerVersion, AnalyzerFile, (uint)settings.ModeFlags, settings.ModeFlags.ToString()));
+			Lines.Add($"Using PVS-Studio {AnalyzerVersion} at {AnalyzerFile} with analysis mode {(uint)settings.ModeFlags} ({settings.ModeFlags.ToString()})");
 		}
 
 		public override void GetExternalDependencies(HashSet<FileItem> ExternalDependencies)
@@ -696,7 +713,7 @@ namespace UnrealBuildTool
 		const string CPP_20 = "c++20";
 		const string CPP_23 = "c++23";
 
-		public static string GetLangStandForCfgFile(CppStandardVersion cppStandard, VersionNumber compilerVersion)
+		public static string GetLangStandForCfgFile(CppStandardVersion cppStandard)
 		{
 			return cppStandard switch
 			{
@@ -709,14 +726,14 @@ namespace UnrealBuildTool
 
 		public static bool ShouldCompileAsC(string compilerCommandLine, string sourceFileName)
 		{
-			int cFlagLastPosition = Math.Max(Math.Max(compilerCommandLine.LastIndexOf("/TC "), compilerCommandLine.LastIndexOf("/Tc ")),
-												Math.Max(compilerCommandLine.LastIndexOf("-TC "), compilerCommandLine.LastIndexOf("-Tc ")));
+			int cFlagLastPosition = Math.Max(Math.Max(compilerCommandLine.LastIndexOf("/TC ", StringComparison.Ordinal), compilerCommandLine.LastIndexOf("/Tc ", StringComparison.Ordinal)),
+												Math.Max(compilerCommandLine.LastIndexOf("-TC ", StringComparison.Ordinal), compilerCommandLine.LastIndexOf("-Tc ", StringComparison.Ordinal)));
 
-			int cppFlagLastPosition = Math.Max(Math.Max(compilerCommandLine.LastIndexOf("/TP "), compilerCommandLine.LastIndexOf("/Tp ")),
-												Math.Max(compilerCommandLine.LastIndexOf("-TP "), compilerCommandLine.LastIndexOf("-Tp ")));
+			int cppFlagLastPosition = Math.Max(Math.Max(compilerCommandLine.LastIndexOf("/TP ", StringComparison.Ordinal), compilerCommandLine.LastIndexOf("/Tp ", StringComparison.Ordinal)),
+												Math.Max(compilerCommandLine.LastIndexOf("-TP ", StringComparison.Ordinal), compilerCommandLine.LastIndexOf("-Tp ", StringComparison.Ordinal)));
 
 			bool compileAsCCode = cFlagLastPosition == cppFlagLastPosition
-				? Path.GetExtension(sourceFileName).Equals(".c", StringComparison.InvariantCultureIgnoreCase)
+				? Path.GetExtension(sourceFileName).Equals(".c", StringComparison.OrdinalIgnoreCase)
 				: cFlagLastPosition > cppFlagLastPosition;
 
 			return compileAsCCode;
@@ -736,6 +753,8 @@ namespace UnrealBuildTool
 			};
 			preprocessCompileEnvironment.AdditionalArguments += " /wd4005 /wd4828 /wd5105";
 			preprocessCompileEnvironment.Definitions.Add("PVS_STUDIO");
+			preprocessCompileEnvironment.Definitions.Add($"PVS_VERSION_MAJOR={AnalyzerVersion.Major}");
+			preprocessCompileEnvironment.Definitions.Add($"PVS_VERSION_MINOR={AnalyzerVersion.Minor}");
 			preprocessCompileEnvironment.CppCompileWarnings.UndefinedIdentifierWarningLevel = WarningLevel.Off; // Not sure why THIRD_PARTY_INCLUDES_START doesn't pick this up; the _Pragma appears in the preprocessed output. Perhaps in preprocess-only mode the compiler doesn't respect these?
 
 			preprocessActions = [];
@@ -757,9 +776,9 @@ namespace UnrealBuildTool
 			{
 				foreach (string pathMask in ApplicationSettings.PathMasks)
 				{
-					if (pathMask.Contains(':') || pathMask.Contains('\\') || pathMask.Contains('/'))
+					if (pathMask.Contains(':', StringComparison.Ordinal) || pathMask.Contains('\\', StringComparison.Ordinal) || pathMask.Contains('/', StringComparison.Ordinal))
 					{
-						if (Path.IsPathRooted(pathMask) && !pathMask.Contains(':'))
+						if (Path.IsPathRooted(pathMask) && !pathMask.Contains(':', StringComparison.Ordinal))
 						{
 							configFileContents.AppendFormat("exclude-path=*{0}*\n", pathMask);
 						}
@@ -789,17 +808,16 @@ namespace UnrealBuildTool
 			bool isVisualCppCompiler = windowsCompiler.IsMSVC();
 			if (!shouldCompileAsC)
 			{
-				VersionNumber compilerVersion = Target.WindowsPlatform.Environment.CompilerVersion;
-				string languageStandardForCfg = GetLangStandForCfgFile(compileEnvironment.CppStandard, compilerVersion);
+				string languageStandardForCfg = GetLangStandForCfgFile(compileEnvironment.CppStandard);
 
 				configFileContents.AppendFormat("std={0}\n", languageStandardForCfg);
 
-				bool disableMsExtensionsFromArgs = preprocessAction.Arguments.Any(arg => arg.Equals("/Za") || arg.Equals("-Za") || arg.Equals("/permissive-"));
+				bool disableMsExtensionsFromArgs = preprocessAction.Arguments.Any(arg => arg.Equals("/Za", StringComparison.Ordinal) || arg.Equals("-Za", StringComparison.Ordinal) || arg.Equals("/permissive-", StringComparison.Ordinal));
 				bool disableMsExtensions = isVisualCppCompiler && (languageStandardForCfg == CPP_20 || disableMsExtensionsFromArgs);
 				configFileContents.AppendFormat("disable-ms-extensions={0}\n", disableMsExtensions ? "yes" : "no");
 			}
 
-			if (isVisualCppCompiler && preprocessAction.Arguments.Any(arg => arg.StartsWith("/await")))
+			if (isVisualCppCompiler && preprocessAction.Arguments.Any(arg => arg.StartsWith("/await", StringComparison.Ordinal)))
 			{
 				configFileContents.Append("msvc-await=yes\n");
 			}
@@ -825,7 +843,7 @@ namespace UnrealBuildTool
 				configFileContents.AppendFormat($"errors-off={error}\n");
 			}
 
-			int timeout = Settings.AnalysisTimeoutFlag == AnalysisTimeoutFlags.No_timeout ? 0 : (int)Settings.AnalysisTimeoutFlag;
+			int timeout = (int)Settings.AnalysisTimeoutFlag;
 			configFileContents.AppendFormat("timeout={0}\n", timeout);
 			configFileContents.Append("silent-exit-code-mode=yes\n");
 			configFileContents.Append("new-output-format=yes\n");
@@ -868,6 +886,39 @@ namespace UnrealBuildTool
 				$"--analysis-mode {(uint)Settings.ModeFlags}",
 				$"--lic-name \"{ApplicationSettings?.UserName}\" --lic-key \"{ApplicationSettings?.SerialNumber}\"",
 			];
+
+			// PVS-Studio loads global configuration files prior to the ones specified by the user.
+			DirectoryReference? applicationData = DirectoryReference.GetSpecialFolder(Environment.SpecialFolder.ApplicationData);
+			if (applicationData != null && DirectoryReference.Exists(applicationData))
+			{
+				DirectoryReference globalPVSConfigsDir = DirectoryReference.Combine(applicationData, "PVS-Studio");
+
+				if (DirectoryReference.Exists(globalPVSConfigsDir))
+				{
+					foreach (FileReference configPath in DirectoryReference.EnumerateFiles(globalPVSConfigsDir, "*.pvsconfig", SearchOption.TopDirectoryOnly))
+					{
+						arguments.Add($"--rules-config=\"{configPath.FullName}\"");
+						analyzeAction.PrerequisiteItems.Add(FileItem.GetItemByFileReference(configPath));
+					}
+				}
+			}
+
+			foreach (string configPath in Target.StaticAnalyzerPVSConfigs.Where(path => path.EndsWith(".pvsconfig", StringComparison.InvariantCultureIgnoreCase)))
+			{
+				string fullPVSConfigPath = configPath;
+
+				if (!Path.IsPathRooted(fullPVSConfigPath) && Target.ProjectFile != null)
+				{
+					string projectDir = Path.GetDirectoryName(Target.ProjectFile.FullName)!;
+					fullPVSConfigPath = Path.Combine(projectDir, fullPVSConfigPath);
+				}
+
+				if (Path.Exists(fullPVSConfigPath))
+				{
+					arguments.Add($"--rules-config=\"{fullPVSConfigPath}\"");
+					analyzeAction.PrerequisiteItems.Add(FileItem.GetItemByPath(fullPVSConfigPath));
+				}
+			}
 
 			analyzeAction.CommandArguments = String.Join(' ', arguments);
 
@@ -940,7 +991,7 @@ namespace UnrealBuildTool
 			throw new BuildException("Unable to link with PVS toolchain.");
 		}
 
-		public override void FinalizeOutput(ReadOnlyTargetRules target, TargetMakefileBuilder makefileBuilder)
+		public override void FinalizeOutput(ReadOnlyTargetRules target, TargetMakefileBuilder makefileBuilder, DirectoryReference ExeDir)
 		{
 			string outputFileExtension = OutputFileExtension;
 			FileReference outputFile = target.ProjectFile == null
@@ -999,7 +1050,7 @@ namespace UnrealBuildTool
 				FileItem output = FileItem.GetItemByPath(match.Groups[2].Value);
 				FileItem ignored = FileItem.GetItemByPath(match.Groups[3].Value);
 				FileItem rootPaths = FileItem.GetItemByPath(match.Groups[4].Value);
-				int printLevel = int.Parse(match.Groups[5].Value);
+				int printLevel = Int32.Parse(match.Groups[5].Value);
 
 				FileItem newInput = FileItem.GetItemByFileReference(input.Location.ChangeExtension($".single{input.Location.GetExtension()}"));
 				FileItem newOutput = FileItem.GetItemByFileReference(output.Location.ChangeExtension($".single{output.Location.GetExtension()}"));
@@ -1013,7 +1064,7 @@ namespace UnrealBuildTool
 				string arguments = $"-Input=\"{newInput.Location}\" -Output=\"{newOutput.Location}\" -Ignored=\"{ignored.Location}\" -RootPaths=\"{rootPaths.Location}\" -PrintLevel={printLevel}";
 				Action singleFinalizeAction = new(finalizeAction);
 				singleFinalizeAction.CommandDescription = "Process PVS-Studio Single File Results";
-				singleFinalizeAction.CommandArguments = $"{singleFinalizeAction.CommandArguments[..singleFinalizeAction.CommandArguments.IndexOf("-Input=")]}{arguments}";
+				singleFinalizeAction.CommandArguments = $"{singleFinalizeAction.CommandArguments[..singleFinalizeAction.CommandArguments.IndexOf("-Input=", StringComparison.Ordinal)]}{arguments}";
 				singleFinalizeAction.PrerequisiteItems.Clear();
 				singleFinalizeAction.PrerequisiteItems.Add(newInput);
 				singleFinalizeAction.PrerequisiteItems.Add(ignored);

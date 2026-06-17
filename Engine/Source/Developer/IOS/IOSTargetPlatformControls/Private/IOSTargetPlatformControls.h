@@ -62,8 +62,6 @@ public:
 
 	virtual void GetTextureFormats( const UTexture* Texture, TArray< TArray<FName> >& OutFormats) const override;
 
-	virtual void GetAllTextureFormats( TArray<FName>& OutFormats) const override;
-
 	virtual FName FinalizeVirtualTextureLayerFormat(FName Format) const override;
 
 #endif // WITH_ENGINE

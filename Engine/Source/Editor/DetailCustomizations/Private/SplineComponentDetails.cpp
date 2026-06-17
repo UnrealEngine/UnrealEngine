@@ -923,12 +923,12 @@ void FSplinePointDetails::UpdateValues()
 		bool bValidIndices = true;
 		for (int32 Index : SelectedKeys)
 		{
-			if (Index < 0 || Index > SplineComp->GetNumberOfSplinePoints())
+			if (Index < 0 || Index >= SplineComp->GetNumberOfSplinePoints())
 			{
 				bValidIndices = false;
 				if (!bAlreadyWarnedInvalidIndex)
 				{
-					UE_LOG(LogSplineComponentDetails, Error, TEXT("Spline component details selected keys contains invalid index %d for spline %s with %d points"),
+					UE_LOGF(LogSplineComponentDetails, Error, "Spline component details selected keys contains invalid index %d for spline %ls with %d points",
 						Index,
 						*SplineComp->GetPathName(),
 						SplineComp->GetNumberOfSplinePoints());
@@ -1004,20 +1004,12 @@ bool FSplinePointDetails::CanSetInputKey() const
 		return false;
 	}
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	bool bUsingSplineCurves = SplineComp->GetSplinePropertyName() == GET_MEMBER_NAME_CHECKED(USplineComponent, SplineCurves);
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
-	return IsOnePointSelected() && bUsingSplineCurves;
+	return IsOnePointSelected();
 }
 
 void FSplinePointDetails::OnSetInputKey(float NewValue, ETextCommit::Type CommitInfo)
 {
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	// Note: This function strongly assumes that SplineCurves is the authoritative data structure backing the spline component.
-	// I have made this assumption valid by introducing CanSetInputKey() which verifies this by checking with the selected component.
-	// This assumption is necessary because there is no interface on the component which allows us to modify input keys, we must directly write to SplineCurves.
-	
 	TryAcquireDetailsInterface();
 	
 	if ((CommitInfo != ETextCommit::OnEnter && CommitInfo != ETextCommit::OnUserMovedFocus) || !SplineComp || !SplineDetailsInterface)
@@ -1027,13 +1019,12 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 
 	check(SelectedKeys.Num() == 1);
 	const int32 Index = *SelectedKeys.CreateConstIterator();
-	TArray<FInterpCurvePoint<FVector>>& Positions = SplineComp->GetSplinePointsPosition().Points;
 
-	const int32 NumPoints = Positions.Num();
+	const int32 NumPoints = SplineComp->GetNumberOfSplinePoints();
 
 	bool bModifyOtherPoints = false;
-	if ((Index > 0 && NewValue <= Positions[Index - 1].InVal) ||
-		(Index < NumPoints - 1 && NewValue >= Positions[Index + 1].InVal))
+	if ((Index > 0 && NewValue <= SplineComp->GetInputKeyValueAtSplinePoint(Index - 1)) ||
+		(Index < NumPoints - 1 && NewValue >= SplineComp->GetInputKeyValueAtSplinePoint(Index + 1)))
 	{
 		const FText Title(LOCTEXT("InputKeyTitle", "Input key out of range"));
 		const FText Message(LOCTEXT("InputKeyMessage", "Spline input keys must be numerically ascending. Would you like to modify other input keys in the spline in order to be able to set this value?"));
@@ -1050,39 +1041,31 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	// Scope the transaction to only include the value change and none of the derived data changes that might arise from NotifyPropertyModified
 	{
 		const FScopedTransaction Transaction(LOCTEXT("SetSplinePointInputKey", "Set spline point input key"));
-		SplineComp->Modify();
 
-		TArray<FInterpCurvePoint<FQuat>>& Rotations = SplineComp->GetSplinePointsRotation().Points;
-		TArray<FInterpCurvePoint<FVector>>& Scales = SplineComp->GetSplinePointsScale().Points;
+		SplineComp->Modify();
 
 		if (bModifyOtherPoints)
 		{
 			// Shuffle the previous or next input keys down or up so the input value remains in sequence
-			if (Index > 0 && NewValue <= Positions[Index - 1].InVal)
+			if (Index > 0 && NewValue <= SplineComp->GetInputKeyValueAtSplinePoint(Index - 1))
 			{
-				float Delta = (NewValue - Positions[Index].InVal);
+				float Delta = (NewValue - SplineComp->GetInputKeyValueAtSplinePoint(Index));
 				for (int32 PrevIndex = 0; PrevIndex < Index; PrevIndex++)
 				{
-					Positions[PrevIndex].InVal += Delta;
-					Rotations[PrevIndex].InVal += Delta;
-					Scales[PrevIndex].InVal += Delta;
+					SplineComp->SetInputKeyValueAtSplinePoint(PrevIndex, SplineComp->GetInputKeyValueAtSplinePoint(PrevIndex) + Delta, false);
 				}
 			}
-			else if (Index < NumPoints - 1 && NewValue >= Positions[Index + 1].InVal)
+			else if (Index < NumPoints - 1 && NewValue >= SplineComp->GetInputKeyValueAtSplinePoint(Index + 1))
 			{
-				float Delta = (NewValue - Positions[Index].InVal);
-				for (int32 NextIndex = Index + 1; NextIndex < NumPoints; NextIndex++)
+				float Delta = (NewValue - SplineComp->GetInputKeyValueAtSplinePoint(Index));
+				for (int32 NextIndex = NumPoints - 1; NextIndex >= Index + 1; NextIndex--)
 				{
-					Positions[NextIndex].InVal += Delta;
-					Rotations[NextIndex].InVal += Delta;
-					Scales[NextIndex].InVal += Delta;
+					SplineComp->SetInputKeyValueAtSplinePoint(NextIndex, SplineComp->GetInputKeyValueAtSplinePoint(NextIndex) + Delta, false);
 				}
 			}
 		}
 
-		Positions[Index].InVal = NewValue;
-		Rotations[Index].InVal = NewValue;
-		Scales[Index].InVal = NewValue;
+		SplineComp->SetInputKeyValueAtSplinePoint(Index, NewValue, false);
 	}
 
 	SplineComp->UpdateSpline();
@@ -1119,7 +1102,7 @@ void FSplinePointDetails::OnSetPosition(FVector::FReal NewValue, ETextCommit::Ty
 		{
 			if (Index < 0 || Index >= NumPoints)
 			{
-				UE_LOG(LogSplineComponentDetails, Error, TEXT("Set spline point location: invalid index %d in selected points for spline component %s which contains %d spline points."),
+				UE_LOGF(LogSplineComponentDetails, Error, "Set spline point location: invalid index %d in selected points for spline component %ls which contains %d spline points.",
 					Index, *SplineComp->GetPathName(), NumPoints);
 				continue;
 			}
@@ -1166,7 +1149,7 @@ void FSplinePointDetails::OnSetArriveTangent(FVector::FReal NewValue, ETextCommi
 		{
 			if (Index < 0 || Index >= NumPoints)
 			{
-				UE_LOG(LogSplineComponentDetails, Error, TEXT("Set spline point arrive tangent: invalid index %d in selected points for spline component %s which contains %d spline points."),
+				UE_LOGF(LogSplineComponentDetails, Error, "Set spline point arrive tangent: invalid index %d in selected points for spline component %ls which contains %d spline points.",
 					Index, *SplineComp->GetPathName(), NumPoints);
 				continue;
 			}
@@ -1215,7 +1198,7 @@ void FSplinePointDetails::OnSetLeaveTangent(FVector::FReal NewValue, ETextCommit
 		{
 			if (Index < 0 || Index >= NumPoints)
 			{
-				UE_LOG(LogSplineComponentDetails, Error, TEXT("Set spline point leave tangent: invalid index %d in selected points for spline component %s which contains %d spline points."),
+				UE_LOGF(LogSplineComponentDetails, Error, "Set spline point leave tangent: invalid index %d in selected points for spline component %ls which contains %d spline points.",
 					Index, *SplineComp->GetPathName(), NumPoints);
 				continue;
 			}
@@ -1265,7 +1248,7 @@ void FSplinePointDetails::OnSetRotation(FRotator::FReal NewValue, ETextCommit::T
 		{
 			if (Index < 0 || Index >= NumPoints)
 			{
-				UE_LOG(LogSplineComponentDetails, Error, TEXT("Set spline point rotation: invalid index %d in selected points for spline component %s which contains %d spline points."),
+				UE_LOGF(LogSplineComponentDetails, Error, "Set spline point rotation: invalid index %d in selected points for spline component %ls which contains %d spline points.",
 					Index, *SplineComp->GetPathName(), NumPoints);
 				continue;
 			}
@@ -1376,7 +1359,7 @@ void FSplinePointDetails::OnSetScale(FVector::FReal NewValue, ETextCommit::Type 
 		{
 			if (Index < 0 || Index >= NumPoints)
 			{
-				UE_LOG(LogSplineComponentDetails, Error, TEXT("Set spline point scale: invalid index %d in selected points for spline component %s which contains %d spline points."),
+				UE_LOGF(LogSplineComponentDetails, Error, "Set spline point scale: invalid index %d in selected points for spline component %ls which contains %d spline points.",
 					Index, *SplineComp->GetPathName(), NumPoints);
 				continue;
 			}
@@ -1445,7 +1428,7 @@ void FSplinePointDetails::OnSplinePointTypeChanged(TSharedPtr<FString> NewValue,
 			{
 				if (Index < 0 || Index >= NumPoints)
 				{
-					UE_LOG(LogSplineComponentDetails, Error, TEXT("Set spline point type: invalid index %d in selected points for spline component %s which contains %d spline points."),
+					UE_LOGF(LogSplineComponentDetails, Error, "Set spline point type: invalid index %d in selected points for spline component %ls which contains %d spline points.",
 						Index, *SplineComp->GetPathName(), NumPoints);
 					continue;
 				}
@@ -1530,22 +1513,18 @@ FReply FSplinePointDetails::OnSelectFirstLastSplinePoint(bool bFirst)
 	
 	if (SplineDetailsInterface)
 	{
-		bool bActivateComponentVis = false;
-
 		if (!SplineComp)
 		{
 			SplineComp = GetSplineComponentToVisualize();
-			bActivateComponentVis = true;
 		}
 
 		if (SplineComp)
 		{
 			if (SplineDetailsInterface->HandleSelectFirstLastSplinePoint(SplineComp, bFirst))
 			{
-				if (bActivateComponentVis)
-				{
-					SplineDetailsInterface->ActivateVisualization();
-				}
+				// SplineComp can be cached here while the component visualizer is not the active visualizer,
+				// so always activate -- the previous "only on fresh acquisition" gate was unsound.
+				SplineDetailsInterface->ActivateVisualization();
 			}
 		}
 	}
@@ -1569,22 +1548,16 @@ FReply FSplinePointDetails::OnSelectAllSplinePoints()
 
 	if (SplineDetailsInterface)
 	{
-		bool bActivateComponentVis = false;
-
 		if (!SplineComp)
 		{
 			SplineComp = GetSplineComponentToVisualize();
-			bActivateComponentVis = true;
 		}
 
 		if (SplineComp)
 		{
 			if (SplineDetailsInterface->HandleSelectAllSplinePoints(SplineComp))
 			{
-				if (bActivateComponentVis)
-				{
-					SplineDetailsInterface->ActivateVisualization();
-				}
+				SplineDetailsInterface->ActivateVisualization();
 			}
 		}
 	}

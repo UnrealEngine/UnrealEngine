@@ -8,9 +8,6 @@
 
 #include "MessageEndpointBuilder.h"
 
-#include "CaptureData.h"
-#include "ImageSequenceTimecodeUtils.h"
-
 #include "Misc/SecureHash.h"
 #include "Misc/FileHelper.h"
 
@@ -21,10 +18,8 @@
 #include "Async/HelperFunctions.h"
 #include "Network/TcpServer.h"
 
-#include "IngestAssetCreator.h"
+#include "CaptureManagerIngestPreparation.h"
 #include "IngestProcess/IngestProcessData.h"
-
-#include "SoundWaveTimecodeUtils.h"
 
 #include "Editor.h"
 #include "Engine/Engine.h"
@@ -34,11 +29,6 @@
 
 #include "Settings/CaptureManagerEditorSettings.h"
 #include "Settings/CaptureManagerEditorTemplateTokens.h"
-
-#include "AssetToolsModule.h"
-#include "AssetRegistry/AssetRegistryModule.h"
-#include "AssetRegistry/IAssetRegistry.h"
-#include "FileHelpers.h"
 
 #define LOCTEXT_NAMESPACE "LiveLinkHubWorker"
 
@@ -156,7 +146,9 @@ bool FLiveLinkHubImportWorker::HandleTakeDownload(FUploadDataHeader InHeader, TS
 
 	check(InHeader.ClientId == ClientId);
 
-	FTakeFileContext& Context = AddOrIgnoreContext(InHeader.TakeUploadId, InHeader.TotalLength);
+	FTakeFileContext Context;
+	Context.TotalLength = InHeader.TotalLength;
+	Context.RemainingLength = InHeader.TotalLength;
 
 	FTcpConnectionReader Reader(*InClient);
 
@@ -177,10 +169,9 @@ bool FLiveLinkHubImportWorker::HandleTakeDownload(FUploadDataHeader InHeader, TS
 
 		if (FileHeaderResult.HasError())
 		{
-			UE_LOG(LogLiveLinkHubWorker, Error, TEXT("Failed to fetch file header: %s"), *FileHeaderResult.GetError().GetText().ToString());
+			UE_LOGF(LogLiveLinkHubWorker, Error, "Failed to fetch file header: %ls", *FileHeaderResult.GetError().GetText().ToString());
 
 			DeleteDownloadedData(DataStorage);
-			RemoveContext(InHeader.TakeUploadId);
 
 			FUploadError Error = FileHeaderResult.StealError();
 			PublishDoneEvent(SharedMessenger, InHeader.CaptureSourceId, InHeader.TakeUploadId, Error.GetText().ToString(), Error.GetCode());
@@ -195,10 +186,9 @@ bool FLiveLinkHubImportWorker::HandleTakeDownload(FUploadDataHeader InHeader, TS
 
 		if (Result.HasError())
 		{
-			UE_LOG(LogLiveLinkHubWorker, Error, TEXT("Failed to fetch file: %s"), *Result.GetError().GetText().ToString());
+			UE_LOGF(LogLiveLinkHubWorker, Error, "Failed to fetch file: %ls", *Result.GetError().GetText().ToString());
 
 			DeleteDownloadedData(DataStorage);
-			RemoveContext(InHeader.TakeUploadId);
 
 			FUploadError Error = Result.StealError();
 			PublishDoneEvent(SharedMessenger, InHeader.CaptureSourceId, InHeader.TakeUploadId, Error.GetText().ToString(), Error.GetCode());
@@ -210,7 +200,6 @@ bool FLiveLinkHubImportWorker::HandleTakeDownload(FUploadDataHeader InHeader, TS
 		Context.RemainingLength -= FileHeader.Length;
 	}
 
-	RemoveContext(InHeader.TakeUploadId);
 	SpawnIngestTask(SharedMessenger, 
 					DataStorage, 
 					InHeader.CaptureSourceId, 
@@ -296,28 +285,6 @@ void FLiveLinkHubImportWorker::DeleteDownloadedData(const FString& InTakeStorage
 	FileManager.DeleteDirectory(*InTakeStoragePath, false, true);
 }
 
-FLiveLinkHubImportWorker::FTakeFileContext& FLiveLinkHubImportWorker::AddOrIgnoreContext(const FGuid& InUploadId, uint64 InTotalLength)
-{
-	FScopeLock Lock(&ExportMutex);
-
-	if (FTakeFileContext* Context = TakeFilesContext.Find(InUploadId))
-	{
-		return *Context;
-	}
-
-	FTakeFileContext Context;
-	Context.TotalLength = InTotalLength;
-	Context.RemainingLength = InTotalLength;
-	return TakeFilesContext.Add(InUploadId, MoveTemp(Context));
-}
-
-void FLiveLinkHubImportWorker::RemoveContext(const FGuid& InUploadId)
-{
-	FScopeLock Lock(&ExportMutex);
-
-	TakeFilesContext.Remove(InUploadId);
-}
-
 void FLiveLinkHubImportWorker::SpawnIngestTask(TSharedPtr<FEditorMessenger> InMessenger,
 	const FString& InDataStorage,
 	const FGuid& InCaptureSourceId,
@@ -364,15 +331,14 @@ void FLiveLinkHubImportWorker::SpawnIngestTask(TSharedPtr<FEditorMessenger> InMe
 							return;
 						}
 
-						FCaptureDataAssetInfo CaptureDataAssetInfo = CaptureDataAssetInfos[0];
-						bool Created = CreateCaptureAsset(IngestProcessResult.TakeIngestPackagePath, CaptureDataAssetInfo, IngestProcessResult.CaptureDataTakeInfo);
+						const bool bAutoSave = GetDefault<UCaptureManagerEditorSettings>()->bAutoSaveAssets;
+						UFootageCaptureData* CaptureData = CreateFootageCaptureDataAsset_GameThread(
+							IngestProcessResult.TakeIngestPackagePath,
+							MoveTemp(CaptureDataAssetInfos[0]),
+							IngestProcessResult.CaptureDataTakeInfo,
+							bAutoSave);
 
-						if (GetDefault<UCaptureManagerEditorSettings>()->bAutoSaveAssets)
-						{
-							SaveCaptureCreatedAssets(IngestProcessResult.TakeIngestPackagePath);
-						}
-
-						if (Created)
+						if (CaptureData)
 						{
 							PublishDoneEvent(SharedMessenger, CaptureSourceId, TakeUploadId);
 						}
@@ -389,86 +355,6 @@ void FLiveLinkHubImportWorker::SpawnIngestTask(TSharedPtr<FEditorMessenger> InMe
 		});
 }
 
-bool FLiveLinkHubImportWorker::CreateCaptureAsset(const FString& InAssetPath, const UE::CaptureManager::FCaptureDataAssetInfo& InResult, const FCaptureDataTakeInfo& InTakeInfo)
-{
-	using namespace UE::CaptureManager;
-
-	FString CaptureDataName = InTakeInfo.Name;
-	CaptureDataName.TrimStartAndEndInline();
-	CaptureDataName.ReplaceCharInline(' ', '_');
-
-	UFootageCaptureData* CaptureData = FIngestAssetCreator::GetAssetIfExists<UFootageCaptureData>(InAssetPath, CaptureDataName);
-	if (!CaptureData)
-	{
-		CaptureData = FIngestAssetCreator::CreateAsset<UFootageCaptureData>(InAssetPath, CaptureDataName);
-		if (CaptureData)
-		{
-			CaptureData->ImageSequences.Reset();
-			CaptureData->DepthSequences.Reset();
-			CaptureData->CameraCalibrations.Reset();
-			CaptureData->AudioTracks.Reset();
-
-			for (const FCaptureDataAssetInfo::FImageSequence& ImageSequence : InResult.ImageSequences)
-			{
-				// StartTimecode and FrameRate get set during the creation of the ImageSequence and we don't want to override it
-				// UImageSequenceTimecodeUtils::SetTimecodeInfo(ImageSequence.Timecode, ImageSequence.TimecodeRate, ImageSequence.Asset);
-				CaptureData->ImageSequences.Add(ImageSequence.Asset);
-			}
-
-			for (const FCaptureDataAssetInfo::FImageSequence& DepthSequence : InResult.DepthSequences)
-			{
-				// StartTimecode and FrameRate get set during the creation of the ImageSequence and we don't want to override it
-				// UImageSequenceTimecodeUtils::SetTimecodeInfo(DepthSequence.Timecode, DepthSequence.TimecodeRate, DepthSequence.Asset);
-				CaptureData->DepthSequences.Add(DepthSequence.Asset);
-			}
-
-			for (const FCaptureDataAssetInfo::FAudio& Audio : InResult.Audios)
-			{
-				CaptureData->AudioTracks.Add(Audio.Asset);
-			}
-
-			for (const FCaptureDataAssetInfo::FCalibration& Calibration : InResult.Calibrations)
-			{
-				CaptureData->CameraCalibrations.Add(Calibration.Asset);
-			}
-
-			CaptureData->Metadata.FrameRate = InTakeInfo.FrameRate;
-			CaptureData->Metadata.DeviceModelName = InTakeInfo.DeviceModel;
-			CaptureData->Metadata.SetDeviceClass(InTakeInfo.DeviceModel);
-			CaptureData->CaptureExcludedFrames = InResult.CaptureExcludedFrames;
-
-			return true;
-		}
-	}
-
-	return false;
-}
-
-void FLiveLinkHubImportWorker::SaveCaptureCreatedAssets(const FString& InAssetPath)
-{
-	IAssetTools& AssetTools = FModuleManager::GetModuleChecked<FAssetToolsModule>(TEXT("AssetTools")).Get();
-	IAssetRegistry& AssetRegistry = FModuleManager::GetModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
-
-	TArray<FAssetData> AssetsData;
-	AssetRegistry.GetAssetsByPath(FName{ *InAssetPath }, AssetsData, true, false);
-
-	if (AssetsData.IsEmpty())
-	{
-		return;
-	}
-
-	TArray<UPackage*> Packages;
-	for (const FAssetData& AssetData : AssetsData)
-	{
-		UPackage* Package = AssetData.GetAsset()->GetPackage();
-		if (!Packages.Contains(Package))
-		{
-			Packages.Add(Package);
-		}
-	}
-
-	UEditorLoadingAndSavingUtils::SavePackages(Packages, true);
-}
 }
 
 #undef LOCTEXT_NAMESPACE

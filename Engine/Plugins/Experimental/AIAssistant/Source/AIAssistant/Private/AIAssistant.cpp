@@ -1,6 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-
 #include "AIAssistant.h"
 
 #include "Editor.h"
@@ -12,12 +11,16 @@
 #include "Slate/SceneViewport.h"
 #include "ToolMenus.h"
 #include "Widgets/Docking/SDockTab.h"
+#include "Templates/UnrealTemplate.h"
 
 #include "AIAssistantCommands.h"
+#include "AIAssistantCurrentConfig.h"
 #include "AIAssistantInputProcessor.h"
 #include "AIAssistantSlateQuerier.h"
 #include "AIAssistantStyle.h"
 #include "AIAssistantWebBrowser.h"
+#include "AIAssistantFileLockManager.h"
+#include "ToolsetRegistry/Private/ToolsetRegistry/EngineDelegatesCompatibility.h"
 
 #define LOCTEXT_NAMESPACE "FAIAssistantModule"
 
@@ -34,21 +37,14 @@ static const FName AIAssistantTabName("AIAssistant");
 // FAIAssistantModule
 //
 
-
 /*virtual*/ void FAIAssistantModule::StartupModule()
 {
-	GConfig->GetBool(TEXT("AIAssistant"), TEXT("bIsEnabled"), bIsAIAssistantEnabled, GEditorIni);
+	CurrentConfig = MakeShared<UE::AIAssistant::FCurrentConfig>();
+	if (!CurrentConfig->IsEnabled()) return;
 
-	if (!bIsAIAssistantEnabled)
-	{
-		return;
-	}
-	
-		
 	FAIAssistantStyle::Initialize();
 	FAIAssistantStyle::ReloadTextures();
-
-
+	
 	FAIAssistantCommands::Register();
 
 	PluginCommands = MakeShareable(new FUICommandList);
@@ -82,13 +78,20 @@ static const FName AIAssistantTabName("AIAssistant");
 
 	InputProcessor = MakeShared<FAIAssistantInputProcessor>(PluginCommands);
 
+	auto SetupWhenEditorIsReady = [this]()
+		{
+			RegisterStatusBarPanelDrawerSummon();
+			UE::AIAssistant::FFileLockManager::RegisterWithEditor();
+		};
 	if (GEditor)
 	{
-		RegisterStatusBarPanelDrawerSummon();
+		SetupWhenEditorIsReady();
 	}
 	else
 	{
-		FCoreDelegates::OnPostEngineInit.AddRaw(this, &FAIAssistantModule::RegisterStatusBarPanelDrawerSummon);
+		FSimpleMulticastDelegate& OnPostEngineInit = FOnPostEngineInit<FCoreDelegates>::Get();
+		OnPostEngineInitHandle = UE::ToolsetRegistry::FDelegateHandleRaii::Create(
+			OnPostEngineInit, OnPostEngineInit.AddLambda(MoveTemp(SetupWhenEditorIsReady)));
 	}
 
 	// Some scenarios, like commandlets, don't have slate initialized
@@ -101,11 +104,7 @@ static const FName AIAssistantTabName("AIAssistant");
 
 /*virtual*/ void FAIAssistantModule::ShutdownModule()
 {
-	if (!bIsAIAssistantEnabled)
-	{
-		return;
-	}
-
+	if (!CurrentConfig->IsEnabled()) return;
 	
 	if (FSlateApplication::IsInitialized())
 	{
@@ -123,6 +122,8 @@ static const FName AIAssistantTabName("AIAssistant");
 	FAIAssistantStyle::Shutdown();
 
 	FAIAssistantCommands::Unregister();
+	
+	UE::AIAssistant::FFileLockManager::UnregisterFromEditor();
 
 	FGlobalTabmanager::Get()->UnregisterNomadTabSpawner(AIAssistantTabName);
 }
@@ -197,8 +198,15 @@ void FAIAssistantModule::OnSlateQuery()
 	FWidgetPath WidgetPath = UE::AIAssistant::SlateQuerier::GetWidgetPathUnderCursor();
 	if (WidgetPath.IsValid())
 	{
-		// ..idempotent, call before query to ensure tab is open and guarantee a valid AIAssistantWebBrowserWidget
 		OnOpenPluginTab(WidgetPath);
+		// OnOpenPluginTab can silently fail in contexts that don't support the AI Assistant tab
+		// (e.g. the UEFN widget editor). Guard against proceeding with a null browser widget.
+		if (!GetAIAssistantWebBrowserWidget().IsValid())
+		{
+			UE_LOGF(
+				LogAIAssistant, Warning, "Cannot query UI: AI Assistant tab failed to open.");
+			return;
+		}
 		UE::AIAssistant::SlateQuerier::QueryAIAssistantAboutSlateWidget(WidgetPath);
 	}
 }
@@ -314,7 +322,8 @@ TSharedRef<SDockTab> FAIAssistantModule::OnSpawnPluginTab(const FSpawnTabArgs& S
 
 	// Work around for the web browser drawing out of bounds while doing the on demand clipping
 	AIAssistantWebBrowserWidget = SNew(SAIAssistantWebBrowser, DockTabWidget)
-		.Clipping(EWidgetClipping::ClipToBounds);
+		.Clipping(EWidgetClipping::ClipToBounds)
+		.CurrentConfig(CurrentConfig);
 
 	DockTabWidget->SetContent(AIAssistantWebBrowserWidget.ToSharedRef());
 

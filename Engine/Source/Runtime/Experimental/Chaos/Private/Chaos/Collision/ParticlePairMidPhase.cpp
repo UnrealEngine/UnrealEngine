@@ -2142,7 +2142,7 @@ namespace Chaos
 	{
 		// @todo(chaos): support rewind/resim here
 #if !UE_BUILD_SHIPPING
-		UE_LOG(LogChaos, Warning, TEXT("Unsupported, handle Rewind/Resim in FGenericParticlePairMidPhase::InjectCollisionImpl"));
+		UE_LOGF(LogChaos, Warning, "Unsupported, handle Rewind/Resim in FGenericParticlePairMidPhase::InjectCollisionImpl");
 #endif
 	}
 

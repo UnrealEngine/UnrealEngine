@@ -491,6 +491,15 @@ namespace Harmonix
 		{
 			return DATA_STRUCT::GetAudioProxyTypeName();
 		}
+		static FName GetInterfaceId() { return GetAudioProxyTypeName(); }
+		virtual void* QueryInterface(const FName InterfaceId) override
+		{
+			if (InterfaceId == GetAudioProxyTypeName())
+			{
+				return this;
+			}
+			return Audio::IProxyData::QueryInterface(InterfaceId);
+		}
 		static constexpr bool bWasAudioProxyClassImplemented = true;
 		friend class ::Audio::IProxyData;
 		friend class ::Audio::TProxyData<TAudioRenderableProxy<DATA_STRUCT, QUEUE_TYPE>>;

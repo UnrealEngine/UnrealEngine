@@ -28,6 +28,12 @@ namespace Metasound
 
 		// Base category for all variables 
 		const FText Variables = LOCTEXT("Metasound_VariablesCategory", "Variables");
+
+		// Base category for all favorites 
+		const FText Favorites = LOCTEXT("Metasound_FavoritesCategory", "Favorites");
+
+		// Base category for all recent actions 
+		const FText Recents = LOCTEXT("Metasound_RecentsCategory", "Recently Used");
 	}
 }
 

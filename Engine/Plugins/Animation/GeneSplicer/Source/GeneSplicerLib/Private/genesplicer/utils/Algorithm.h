@@ -19,15 +19,13 @@
 namespace gs4 {
 
 template<typename T, typename OutIter, typename std::enable_if<std::is_unsigned<T>::value, bool>::type = true>
-OutIter mergeIndices(ConstArrayView<ConstArrayView<T> > multipleIndices,
+OutIter mergeIndices(ConstArrayView<ConstArrayView<T>> multipleIndices,
                      T maximumIndex,
                      OutIter outputIter,
                      MemoryResource* memRes) {
     T maximumSize = static_cast<T>(maximumIndex + 1u);
     DynArray<char> contains{maximumSize, cFalse, memRes};
-    const auto mark = [&contains](T index) {
-            contains[index] = cTrue;
-        };
+    const auto mark = [&contains](T index) { contains[index] = cTrue; };
     for (auto indices : multipleIndices) {
         std::for_each(indices.begin(), indices.end(), mark);
     }
@@ -53,8 +51,7 @@ OutIter mergeIndices(ConstArrayView<T> indices,
 
 template<typename T>
 static void inverseMapping(ConstArrayView<T> indices, ArrayView<T> inverseIndices) {
-    assert(indices.size() == 0 ||
-           *std::max_element(indices.begin(), indices.end()) < inverseIndices.size());
+    assert(indices.size() == 0 || *std::max_element(indices.begin(), indices.end()) < inverseIndices.size());
     for (std::uint16_t i = 0; i < indices.size(); i++) {
         inverseIndices[indices[i]] = i;
     }

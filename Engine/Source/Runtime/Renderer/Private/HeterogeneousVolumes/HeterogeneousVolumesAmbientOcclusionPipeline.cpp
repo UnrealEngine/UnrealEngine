@@ -10,12 +10,14 @@
 #include "RayTracingDefinitions.h"
 #include "RayTracingInstance.h"
 #include "RayTracingInstanceBufferUtil.h"
-#include "RendererPrivate.h"
 #include "ScenePrivate.h"
 #include "PrimitiveDrawingUtils.h"
 #include "VolumeLighting.h"
 #include "VolumetricFog.h"
 #include "BlueNoise.h"
+#include "SceneTextureParameters.h"
+#include "Materials/MaterialRenderProxy.h"
+#include "ShaderCompilerCore.h"
 
 static TAutoConsoleVariable<int32> CVarHeterogeneousVolumesAmbientOcclusion(
 	TEXT("r.HeterogeneousVolumes.AmbientOcclusion"),
@@ -219,6 +221,7 @@ class FRenderExistenceMaskWithLiveShadingCS : public FMeshMaterialShader
 		OutEnvironment.CompilerFlags.Add(CFLAG_AllowTypedUAVLoads);
 
 		OutEnvironment.SetDefine(TEXT("GET_PRIMITIVE_DATA_OVERRIDE"), 1);
+		OutEnvironment.SetDefine(TEXT("USE_INSTANCE_CULLING"), 0);
 	}
 
 	static int32 GetThreadGroupSize1D() { return GetThreadGroupSize2D() * GetThreadGroupSize2D(); }
@@ -518,6 +521,7 @@ class FRenderAmbientOcclusionWithLiveShadingCS : public FMeshMaterialShader
 		OutEnvironment.CompilerFlags.Add(CFLAG_AllowTypedUAVLoads);
 
 		OutEnvironment.SetDefine(TEXT("GET_PRIMITIVE_DATA_OVERRIDE"), 1);
+		OutEnvironment.SetDefine(TEXT("USE_INSTANCE_CULLING"), 0);
 	}
 
 	static int32 GetThreadGroupSize1D() { return GetThreadGroupSize2D() * GetThreadGroupSize2D(); }

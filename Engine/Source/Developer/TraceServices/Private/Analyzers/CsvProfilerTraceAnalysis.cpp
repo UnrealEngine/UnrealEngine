@@ -249,7 +249,7 @@ const TCHAR* FCsvProfilerAnalyzer::GetStatSeriesName(const FStatSeriesDefinition
 
 	if (Name.IsEmpty())
 	{
-		UE_LOG(LogTraceServices, Warning, TEXT("Invalid counter name for CSV column %d."), Definition->ColumnIndex);
+		UE_LOGF(LogTraceServices, Warning, "Invalid counter name for CSV column %d.", Definition->ColumnIndex);
 		Name = FString::Printf(TEXT("<noname CSV column %d>"), Definition->ColumnIndex);
 	}
 

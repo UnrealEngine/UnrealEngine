@@ -6,7 +6,7 @@
 #include "MassEntityTypes.h"
 #include "MassReplicationTypes.h"
 #include "MassSubsystemBase.h"
-#include "MassExternalSubsystemTraits.h"
+#include "Mass/ExternalSubsystemTraits.h"
 #include "MassReplicationSubsystem.generated.h"
 
 #define UE_API MASSREPLICATION_API
@@ -208,6 +208,10 @@ public:
 
 	const FReplicationHashGrid2D& GetGrid() const { return ReplicationGrid; }
 	FReplicationHashGrid2D& GetGridMutable() { return ReplicationGrid; }
+
+#if UE_REPLICATION_COMPILE_SERVER_CODE
+	void NotifyEntityDestroyed(FMassEntityHandle EntityHandle);
+#endif
 
 #if UE_REPLICATION_COMPILE_CLIENT_CODE
 

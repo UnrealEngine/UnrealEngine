@@ -31,15 +31,15 @@ private:
 	const FSkelMeshVertexAccessor<UseFullPrecisionUv> MeshVertexAccessor;
 };
 
-FSkeletalMeshUvMapping::FSkeletalMeshUvMapping(TWeakObjectPtr<USkeletalMesh> InMeshObject, int32 InLodIndex, int32 InUvSetIndex)
+FSkeletalMeshUvMapping::FSkeletalMeshUvMapping(TWeakObjectPtr<USkinnedAsset> InMeshObject, int32 InLodIndex, int32 InUvSetIndex)
 	: FMeshUvMapping(InLodIndex, InUvSetIndex)
 	, MeshObject(InMeshObject)
 {
 }
 
-bool FSkeletalMeshUvMapping::IsValidMeshObject(const TWeakObjectPtr<USkeletalMesh>& MeshObject, int32 InLodIndex, int32 InUvSetIndex)
+bool FSkeletalMeshUvMapping::IsValidMeshObject(const TWeakObjectPtr<USkinnedAsset>& MeshObject, int32 InLodIndex, int32 InUvSetIndex)
 {
-	USkeletalMesh* Mesh = MeshObject.Get();
+	USkinnedAsset* Mesh = MeshObject.Get();
 
 	if (!Mesh)
 	{
@@ -68,14 +68,14 @@ bool FSkeletalMeshUvMapping::IsValidMeshObject(const TWeakObjectPtr<USkeletalMes
 	return true;
 }
 
-bool FSkeletalMeshUvMapping::Matches(const TWeakObjectPtr<USkeletalMesh>& InMeshObject, int32 InLodIndex, int32 InUvSetIndex) const
+bool FSkeletalMeshUvMapping::Matches(const TWeakObjectPtr<USkinnedAsset>& InMeshObject, int32 InLodIndex, int32 InUvSetIndex) const
 {
 	return LodIndex == InLodIndex && MeshObject == InMeshObject && UvSetIndex == InUvSetIndex;
 }
 
 const FSkeletalMeshLODRenderData* FSkeletalMeshUvMapping::GetLodRenderData() const
 {
-	if (const USkeletalMesh* Mesh = MeshObject.Get())
+	if (const USkinnedAsset* Mesh = MeshObject.Get())
 	{
 		return GetLodRenderData(*Mesh, LodIndex, UvSetIndex);
 	}
@@ -145,7 +145,7 @@ int32 FSkeletalMeshUvMapping::FindFirstTriangle(const FBox2D& InUvBox, FVector& 
 	return INDEX_NONE;
 }
 
-const FSkeletalMeshLODRenderData* FSkeletalMeshUvMapping::GetLodRenderData(const USkeletalMesh& Mesh, int32 LodIndex, int32 UvSetIndex)
+const FSkeletalMeshLODRenderData* FSkeletalMeshUvMapping::GetLodRenderData(const USkinnedAsset& Mesh, int32 LodIndex, int32 UvSetIndex)
 {
 	if (const FSkeletalMeshRenderData* RenderData = Mesh.GetResourceForRendering())
 	{

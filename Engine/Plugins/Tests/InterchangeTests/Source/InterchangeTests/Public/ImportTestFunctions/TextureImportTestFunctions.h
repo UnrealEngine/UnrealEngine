@@ -23,6 +23,10 @@ public:
 	// UImportTestFunctionsBase interface
 	UE_API virtual UClass* GetAssociatedAssetType() const override;
 
+	/** Check whether the imported textures are of a specific type */
+	UFUNCTION(Exec)
+	static UE_API FInterchangeTestFunctionResult CheckTextureType(const TArray<UTexture*>& Textures, TSubclassOf<UTexture> ExpectedTextureType, int32 ExpectedNumber);
+
 	/** Check whether the expected number of textures are imported */
 	UFUNCTION(Exec)
 	static UE_API FInterchangeTestFunctionResult CheckImportedTextureCount(const TArray<UTexture*>& Textures, int32 ExpectedNumberOfImportedTextures);

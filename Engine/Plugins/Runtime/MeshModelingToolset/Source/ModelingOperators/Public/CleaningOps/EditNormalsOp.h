@@ -47,7 +47,7 @@ namespace Geometry
 class FEditNormalsOp : public FDynamicMeshOperator
 {
 public:
-	virtual ~FEditNormalsOp() {}
+	virtual ~FEditNormalsOp() = default;
 
 	// inputs
 	TSharedPtr<FDynamicMesh3, ESPMode::ThreadSafe> OriginalMesh;

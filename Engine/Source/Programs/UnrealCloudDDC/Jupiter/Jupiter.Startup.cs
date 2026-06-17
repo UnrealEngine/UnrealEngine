@@ -3,17 +3,21 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Net;
 using System.Net.Security;
 using System.Runtime.InteropServices;
 using System.Security.Authentication;
 using System.Threading;
+using Amazon;
 using Amazon.Extensions.NETCore.Setup;
 using Amazon.Runtime;
+using Amazon.S3;
 using Amazon.SecretsManager;
 using Cassandra;
 using Jupiter.Common.Implementation;
 using Jupiter.Controllers;
+using Jupiter.DataStore;
 using Jupiter.Implementation;
 using Jupiter.Implementation.Blob;
 using Jupiter.Implementation.LeaderElection;
@@ -25,7 +29,6 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
-using StatsdClient;
 
 namespace Jupiter
 {
@@ -34,18 +37,7 @@ namespace Jupiter
 	{
 		public JupiterStartup(IConfiguration configuration) : base(configuration, CreateLogger<JupiterStartup>())
 		{
-			string? ddAgentHost = System.Environment.GetEnvironmentVariable("DD_AGENT_HOST");
-			if (!string.IsNullOrEmpty(ddAgentHost))
-			{
-				Logger.LogInformation("Initializing Dogstatsd to connect to: {DatadogAgentHost}", ddAgentHost);
-				StatsdConfig dogstatsdConfig = new StatsdConfig
-				{
-					StatsdServerName = ddAgentHost,
-					StatsdPort = 8125,
-				};
 
-				DogStatsd.Configure(dogstatsdConfig);
-			}
 		}
 
 		protected override void OnAddAuthorization(AuthorizationOptions authorizationOptions, List<string> defaultSchemes)
@@ -118,6 +110,7 @@ namespace Jupiter
 			services.AddOptions<MemoryCacheReferencesSettings>().Configure(o => Configuration.GetSection("CacheRef").Bind(o)).ValidateDataAnnotations();
 			services.AddOptions<MemoryCacheContentIdSettings>().Configure(o => Configuration.GetSection("CacheContentId").Bind(o)).ValidateDataAnnotations();
 
+			services.AddOptions<DataStoreSettings>().Configure(o => Configuration.GetSection("DataStore").Bind(o)).ValidateDataAnnotations();
 			services.AddSingleton(typeof(CompressedBufferUtils), CreateCompressedBufferUtils);
 
 			services.AddSingleton<AWSCredentials>(provider =>
@@ -132,13 +125,20 @@ namespace Jupiter
 			services.AddSingleton<BlobCleanupService>();
 			services.AddHostedService<BlobCleanupService>(p => p.GetService<BlobCleanupService>()!);
 
+			// TODO: Expose all compatible object stores as a IDataStoreObjectStore
+			services.AddSingleton<IDataStoreObjectStore>(provider => provider.GetRequiredService<AmazonS3Store>());
+
+			services.AddSingleton<IDataStoreTableService, DataStoreTableService>();
+			services.AddSingleton<IDataStoreTableLogService, DataStoreTableLogService>();
+			services.AddHostedService<DataStoreTableLogService>(p => (p.GetRequiredService<IDataStoreTableLogService>() as DataStoreTableLogService)!);
+
 			services.AddSingleton(serviceType: typeof(IRefService), typeof(ObjectService));
 			services.AddSingleton(serviceType: typeof(IReferencesStore), ObjectStoreFactory);
 			services.AddSingleton(serviceType: typeof(IReferenceResolver), typeof(ReferenceResolver));
 			services.AddSingleton(serviceType: typeof(IContentIdStore), ContentIdStoreFactory);
 
 			services.AddSingleton(serviceType: typeof(IBlobIndex), BlobIndexFactory);
-			services.AddSingleton<AmazonS3Factory>();
+			services.AddSingleton(serviceType: typeof(IAmazonS3), CreateS3);
 
 			services.AddSingleton(serviceType: typeof(IBlockStore), BlockIndexFactory);
 			services.AddSingleton(serviceType: typeof(IBuildStore), BuildStoreFactory);
@@ -173,9 +173,6 @@ namespace Jupiter
 			services.AddSingleton(serviceType: typeof(ISecretResolver), typeof(SecretResolver));
 			services.AddSingleton(typeof(IAmazonSecretsManager), CreateAWSSecretsManager);
 
-			services.AddSingleton<LastAccessServiceReferences>();
-			services.AddHostedService<LastAccessServiceReferences>(p => p.GetService<LastAccessServiceReferences>()!);
-
 			services.AddSingleton<IServiceCredentials, ServiceCredentials>(p => ActivatorUtilities.CreateInstance<ServiceCredentials>(p));
 
 			services.AddSingleton<ReplicationService>();
@@ -209,6 +206,9 @@ namespace Jupiter
 			services.AddSingleton<RefCleanupService>();
 			services.AddHostedService<RefCleanupService>(p => p.GetService<RefCleanupService>()!);
 
+			services.AddSingleton<TempCleanupService>();
+			services.AddHostedService<TempCleanupService>(p => p.GetService<TempCleanupService>()!);
+
 			// This will technically create a new settings object, but as we do not dynamically update it the settings will reflect what we actually want
 			UnrealCloudDDCSettings settings = services.BuildServiceProvider().GetService<IOptionsMonitor<UnrealCloudDDCSettings>>()!.CurrentValue!;
 
@@ -217,6 +217,17 @@ namespace Jupiter
 				// add the kubernetes leader instance under its actual type as well to make it easier to find
 				services.AddSingleton<KubernetesLeaderElection>(p => (KubernetesLeaderElection)p.GetService<ILeaderElection>()!);
 				services.AddHostedService<KubernetesLeaderElection>(p => p.GetService<KubernetesLeaderElection>()!);
+			}
+
+			if (settings.UseLastAccessBackgroundService)
+			{
+				services.AddSingleton<LastAccessBackgroundService>();
+				services.AddHostedService<LastAccessBackgroundService>(p => p.GetService<LastAccessBackgroundService>()!);
+			}
+			else
+			{
+				services.AddSingleton<LastAccessServiceReferences>();
+				services.AddHostedService<LastAccessServiceReferences>(p => p.GetService<LastAccessServiceReferences>()!);
 			}
 
 			services.AddSingleton<BlobStoreConsistencyCheckService>();
@@ -264,6 +275,8 @@ namespace Jupiter
 					return ActivatorUtilities.CreateInstance<MongoBlobIndex>(provider);
 				case UnrealCloudDDCSettings.BlobIndexImplementations.Cache:
 					return ActivatorUtilities.CreateInstance<CachedBlobIndex>(provider);
+				case UnrealCloudDDCSettings.BlobIndexImplementations.DataStore:
+					return ActivatorUtilities.CreateInstance<DataStoreBlobIndex>(provider);
 				default:
 					throw new NotImplementedException($"Unknown blob index implementation: {settings.BlobIndexImplementation}");
 			}
@@ -311,6 +324,8 @@ namespace Jupiter
 					.CreateInstance<MongoContentIdStore>(provider),
 				UnrealCloudDDCSettings.ContentIdStoreImplementations.Cache => ActivatorUtilities
 					.CreateInstance<CacheContentIdStore>(provider),
+				UnrealCloudDDCSettings.ContentIdStoreImplementations.DataStore => ActivatorUtilities
+					.CreateInstance<DataStoreContentIdStore>(provider),
 				_ => throw new NotImplementedException(
 					$"Unknown content id store implementation: {settings.ContentIdStoreImplementation}")
 			};
@@ -350,13 +365,32 @@ namespace Jupiter
 				.WithLoadBalancingPolicy(Policies.NewDefaultLoadBalancingPolicy(settings.LocalDatacenterName))
 				.WithPoolingOptions(PoolingOptions.Create().SetMaxConnectionsPerHost(HostDistance.Local, settings.MaxConnectionForLocalHost).SetMaxRequestsPerConnection(settings.MaxRequestsPerConnection))
 				.WithExecutionProfiles(options =>
-					options.WithProfile("default", builder => builder.WithConsistencyLevel(ConsistencyLevel.LocalOne)).WithProfile("local_consistent", builder => builder.WithConsistencyLevel(ConsistencyLevel.LocalQuorum)));
+					options.WithProfile("default", builder => builder.WithConsistencyLevel(settings.DefaultConsistencyLevel))
+						.WithProfile("local_consistent", builder =>
+						{
+							ConsistencyLevel level;
+
+							// Use the DefaultConsistencyLevel if it provides higher consistency than LocalQuorum
+							switch (settings.DefaultConsistencyLevel)
+							{
+								case ConsistencyLevel.Quorum:
+								case ConsistencyLevel.EachQuorum:
+								case ConsistencyLevel.All:
+									level = settings.DefaultConsistencyLevel;
+									break;
+								default:
+									level = ConsistencyLevel.LocalQuorum;
+									break;
+							}
+							
+							builder.WithConsistencyLevel(level);
+						}));
 
 			if (settings.ReadTimeout != -1)
 			{
 				clusterBuilder.SocketOptions.SetReadTimeoutMillis(settings.ReadTimeout);
 			}
-			if (settings.UseAzureCosmosDB)
+			if (settings.UseAzureCosmosDB || settings.UseAWSKeyspace)
 			{
 				CassandraConnectionStringBuilder connectionStringBuilder = new CassandraConnectionStringBuilder(connectionString);
 				string[] contactPoints = connectionStringBuilder.ContactPoints;
@@ -463,8 +497,8 @@ namespace Jupiter
 			}
 			localSession.UserDefinedTypes.Define(UdtMap.For<ScyllaBlobIdentifier>("blob_identifier", localKeyspaceName));
 
-			bool isScylla = !settings.UseAzureCosmosDB;
-			return new ScyllaSessionManager(replicatedSession, localSession, isScylla, !isScylla);
+			bool isScylla = !settings.UseAzureCosmosDB && !settings.UseAWSKeyspace;
+			return new ScyllaSessionManager(replicatedSession, localSession, isScylla, !isScylla, settings.UseAWSKeyspace);
 		}
 
 		private IReferencesStore ObjectStoreFactory(IServiceProvider provider)
@@ -476,13 +510,17 @@ namespace Jupiter
 				UnrealCloudDDCSettings.ReferencesDbImplementations.Scylla => ActivatorUtilities.CreateInstance<ScyllaReferencesStore>(provider),
 				UnrealCloudDDCSettings.ReferencesDbImplementations.Mongo => ActivatorUtilities.CreateInstance<MongoReferencesStore>(provider),
 				UnrealCloudDDCSettings.ReferencesDbImplementations.Cache => ActivatorUtilities.CreateInstance<CacheReferencesStore>(provider),
+				UnrealCloudDDCSettings.ReferencesDbImplementations.Galileo => ActivatorUtilities.CreateInstance<GalileoReferencesStore>(provider),
+				UnrealCloudDDCSettings.ReferencesDbImplementations.DataStore => ActivatorUtilities.CreateInstance<DataStoreReferencesStore>(provider),
 				_ => throw new NotImplementedException(
 					$"Unknown references db implementation: {settings.ReferencesDbImplementation}")
 			};
 
 			MemoryCacheReferencesSettings memoryCacheSettings = provider.GetService<IOptionsMonitor<MemoryCacheReferencesSettings>>()!.CurrentValue;
 
-			if (memoryCacheSettings.Enabled)
+			// Memory cache can not be enabled when using data store as it in turn has an in memory cache
+			bool useMemoryCache = settings.ReferencesDbImplementation != UnrealCloudDDCSettings.ReferencesDbImplementations.DataStore && settings.ReferencesDbImplementation != UnrealCloudDDCSettings.ReferencesDbImplementations.Galileo;
+			if (useMemoryCache && memoryCacheSettings.Enabled)
 			{
 				store = ActivatorUtilities.CreateInstance<MemoryCachedReferencesStore>(provider, store);
 			}
@@ -511,6 +549,58 @@ namespace Jupiter
 			{
 				throw new NotImplementedException($"Unknown leader election set {settings.LeaderElectionImplementation}");
 			}
+		}
+
+		private IAmazonS3 CreateS3(IServiceProvider provider)
+		{
+			UnrealCloudDDCSettings settings = provider.GetService<IOptionsMonitor<UnrealCloudDDCSettings>>()!.CurrentValue!;
+
+			if (settings.StorageImplementations == null)
+			{
+				throw new ArgumentException("No storage implementation set");
+			}
+
+			bool isS3InUse = settings.StorageImplementations.Any(x =>
+				string.Equals(x, UnrealCloudDDCSettings.StorageBackendImplementations.S3.ToString(), StringComparison.OrdinalIgnoreCase));
+
+			if (isS3InUse)
+			{
+				S3Settings s3Settings = provider.GetService<IOptionsMonitor<S3Settings>>()!.CurrentValue!;
+				AWSCredentials awsCredentials = provider.GetService<AWSCredentials>()!;
+				AWSOptions awsOptions = Configuration.GetAWSOptions();
+				if (s3Settings.ConnectionString.ToUpper() != "AWS")
+				{
+					awsOptions.DefaultClientConfig.ServiceURL = s3Settings.ConnectionString;
+				}
+
+				awsOptions.Credentials = awsCredentials;
+
+				IAmazonS3 serviceClient = awsOptions.CreateServiceClient<IAmazonS3>();
+
+				if (serviceClient.Config is AmazonS3Config c)
+				{
+					if (s3Settings.ForceAWSPathStyle)
+					{
+						c.ForcePathStyle = true;
+						// this works around a issue with presigned urls when using minio to emulate S3 due to AWS SDK not defaulting to signature v4 for presigned urls outside of us-east-1
+						// see https://github.com/minio/minio/issues/19887
+						AWSConfigsS3.UseSignatureVersion4 = true;
+					}
+
+					if (s3Settings.UseArnRegion.HasValue)
+					{
+						c.UseArnRegion = s3Settings.UseArnRegion.Value;
+					}
+				}
+				else
+				{
+					throw new NotImplementedException();
+				}
+
+				return serviceClient;
+			}
+
+			return null!;
 		}
 
 		private IReplicationLog ReplicationLogFactory(IServiceProvider provider)

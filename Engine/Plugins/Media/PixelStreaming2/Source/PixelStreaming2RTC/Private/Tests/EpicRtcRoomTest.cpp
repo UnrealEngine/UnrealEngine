@@ -79,6 +79,11 @@ namespace UE::PixelStreaming2
 						._id = ToEpicRtcStringView(RoomId),
 						._connectionConfig = ConnectionConfig,
 						._ticket = { ._ptr = nullptr, ._length = 0 },
+						._joinParameters = EpicRtcSignallingJoinParameters{
+							._options = nullptr,
+							._reservedAudioStreamsMaxPoolSize = 0,
+							._audioOnly = false
+						},
 						._observer = Manager->GetRoomObserver(),
 						._audioTrackObserverFactory = Manager->GetAudioTrackObserverFactory(),
 						._dataTrackObserverFactory = Manager->GetDataTrackObserverFactory(),
@@ -101,11 +106,11 @@ namespace UE::PixelStreaming2
 		});
 
 		Manager->OnSessionErrorUpdateNative.AddLambda([](EpicRtcErrorCode Error) {
-			UE_LOG(LogPixelStreaming2RTC, Error, TEXT("Manager->OnSessionErrorUpdate() {%d}"), Error);
+			UE_LOGF(LogPixelStreaming2RTC, Error, "Manager->OnSessionErrorUpdate() {%d}", EnumToUnderlyingType(Error));
 		});
 
 		Manager->OnRoomStateUpdateNative.AddLambda([this, &RoomState](const EpicRtcRoomState State) {
-			UE_LOG(LogPixelStreaming2RTC, Log, TEXT("Manager->OnRoomStateUpdate() Old State (%s), New State (%s)"), *ToString(RoomState), *ToString(State));
+			UE_LOGF(LogPixelStreaming2RTC, Log, "Manager->OnRoomStateUpdate() Old State (%ls), New State (%ls)", *ToString(RoomState), *ToString(State));
 			RoomState = State;
 		});
 

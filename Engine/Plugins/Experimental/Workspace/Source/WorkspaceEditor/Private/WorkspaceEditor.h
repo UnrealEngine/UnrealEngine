@@ -82,6 +82,8 @@ private:
 	virtual FText GetTabSuffix() const override;
 	virtual FText GetToolkitName() const override;
 	virtual FText GetToolkitToolTipText() const override;
+	virtual const FSlateBrush* GetDefaultTabIcon() const override;
+    virtual FLinearColor GetDefaultTabColor() const override;
 	virtual void FindInContentBrowser_Execute() override;
 	virtual void OnToolkitHostingFinished(const TSharedRef<IToolkit>& Toolkit) override;
 	virtual void OnToolkitHostingStarted(const TSharedRef<IToolkit>& Toolkit) override;
@@ -114,6 +116,7 @@ private:
 	virtual const FWorkspaceDocument& GetFocusedWorkspaceDocument() const override;
 	virtual void SetSceneDescription(TObjectPtr<UWorkspaceViewportSceneDescription> InSceneDescription) override;
 	virtual UWorkspaceViewportSceneDescription* GetSceneDescription() const override;
+	virtual UObject* GetFocusedAsset() const override;
 	
 	void ReinitViewportScene();
 
@@ -147,6 +150,10 @@ private:
 	bool AreAssetEntriesModified() const;
 
 	bool IsViewportPinned() const;
+		
+#if WITH_ADDITIONAL_CRASH_CONTEXTS
+	void OnProvideAdditionalCrashContext(FCrashContextExtendedWriter& CrashContextExtendedWriter) const;
+#endif // WITH_ADDITIONAL_CRASH_CONTEXTS
 
 	/** The asset being edited */
 	TObjectPtr<UWorkspace> Workspace = nullptr;

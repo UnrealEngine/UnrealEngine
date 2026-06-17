@@ -2,12 +2,12 @@
 
 #include "Elements/PCGStaticMeshSpawner.h"
 
-#include "PCGComponent.h"
 #include "PCGCustomVersion.h"
 #include "PCGManagedResource.h"
+#include "PCGManagedResourceContainer.h"
 #include "Compute/PCGComputeCommon.h"
 #include "Compute/PCGKernelHelpers.h"
-#include "Compute/BuiltInKernels/PCGCountUniqueAttributeValuesKernel.h"
+#include "Compute/BuiltInKernels/PCGSMSpawnerAnalysisKernel.h"
 #include "Data/PCGBasePointData.h"
 #include "Data/PCGSpatialData.h"
 #include "Elements/PCGStaticMeshSpawnerContext.h"
@@ -18,22 +18,113 @@
 #include "InstanceDataPackers/PCGInstanceDataPackerBase.h"
 #include "MeshSelectors/PCGMeshSelectorBase.h"
 #include "MeshSelectors/PCGMeshSelectorByAttribute.h"
+#include "MeshSelectors/PCGMeshSelectorPrimitiveData.h"
 #include "MeshSelectors/PCGMeshSelectorWeighted.h"
 
 #include "GrassInstancedStaticMeshComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
+#include "Graph/DataOverride/PCGDataOverride.h"
 #include "Materials/MaterialInterface.h"
 #include "UObject/Package.h"
+
+#if WITH_EDITOR
+#include "ScopedTransaction.h"
+#endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGStaticMeshSpawner)
 
 #define LOCTEXT_NAMESPACE "PCGStaticMeshSpawnerElement"
 
-static TAutoConsoleVariable<bool> CVarAllowISMReuse(
-	TEXT("pcg.ISM.AllowReuse"),
-	true,
-	TEXT("Controls whether ISMs can be reused and skipped when re-executing"));
+namespace PCGStaticMeshSpawner
+{
+	/**
+	 * ISM Reuse (all this applies if CVarAllowISMReuse is enabled)
+	 * 
+	 * There are 3 ways a SMS (Static Mesh Spawner) can do actual reuse:
+	 * 1. Full Reuse: Dependencies Crc matches the last execution (all inputs, settings, etc) meaning we can reuse all our resources and skip most processing except for generating an output when needed.
+	 * 2. Partial Reuse: 1-N input Crc matches the last execution in which case the resources from those inputs can be reused and the others generated.
+	 * 3. Component Reuse: No inputs match but the settings/descriptor crc on the components match and so we can reuse the resource but its instances will be reset and rebuild.
+	 * 
+	 * Also of note: bAllowMergeDifferentDataInSameInstancedComponents is a setting that will allow different SMS to output instances to the same components if those components share the same settings/descriptor crc.
+	 * 
+	 * When this 'bAllowMergeDifferentDataInSameInstancedComponents' is enabled and 2 or more SMS do indeed share some resources then actual reusing of Component+Instances becomes impossible as we do not support cleaning up invalid instances.
+	 * Ex: SMS1 outputs instances to Component1 and SMS2 also outputs instances to Component1, on the next execution SMS1 inputs changed and doesn't need to output to Component1 anymore but SMS2 still does. If we were to reuse Component1 as is
+	 * then instances from the previous executon of SMS1 would still be present in the result which is invalid.
+	 * 
+	 * So when a resource is used for more than one SMS then we only allow option 3 which reuses the component but requires that all SMS re-add their instances. This has a negative impact on performance but merging allows a great reduction on
+	 * number of generated resources for large scale generations. We could eventually support "cleaning" up instances from previous generations to get the best of both worlds.
+	 * 
+	 * How do we make sure that 1 and 2 can be achieved?
+	 * 
+	 * 1. Full Reuse uses
+	 *		- DependenciesCrc
+	 *		- FPCGStaticMeshSpawnerContext::UsedResources 
+	 *		- UPCGManagedISMComponent::CrcReuseCount
+	 *		- UPCGManagedISMComponent::Crc
+	 * 
+	 *		In FPCGStaticMeshSpawnerElement::PrepareDataInternal:
+	 *		- Compute 'DependenciesCrc'.
+	 *		- Iterate through all existing resources and accumulate all resources that have the same Crc.
+	 *		- If the accumulated resource count is equal to each of the individual resource CrcReuseCount it means we can do a full reuse,
+	 *			if the reuse count doesn't match it means one of our resources might have been used by another SMS making full reuse impossible.
+	 *      - Once we know we can do full reuse, we also push those resources into: UsedResources so we can update their CrcReuseCount at the end of execution and we also push
+	 *			those resources into the DataCrcToUsedResources (per input) since we can conclude that if we can do full reuse than our resoures would also be valid for partial reuse.
+	 *			The reason why we do this is that if the next execution makes full reuse impossible, we can still fallback on partial reuse as our resource will have been updated properly.
+	 * 
+	 * 2. Partial Reuse uses
+	 *		- DataCrc (per input Crc)
+	 *		- FPCGStaticMeshSpawnerContext::DataCrcToUsedResources
+	 *		- UPCGManagedISMComponent::DataCrcReuseCount
+	 *		- UPCGManagedISMComponent::DataCrc
+	 * 
+	 *		Still in FPCGStaticMeshSpawnerElement::PrepareDataInternal: (if we failed doing full reuse)
+	 *		- Iterate through inputs computing a per input DataCrc
+	 *		- On each input iterate all existing resources and accumulate all resources that have the same DataCrc (and settings crc)
+	 *		- If the accumulated resource count is equal to each of the individual resource DataCrcReuseCount it means we can do reuse for this input,
+	 *			if the reuse count doesn't match it means one of our resources might have been used by another SMS making partial reuse impossible.
+	 *		- Once we know we can do partial reuse, we also push those resources into: DataCrcToUsedResources so we can update their DataCrcReuseCount at the end of execution and we also push
+	 *			those resources into the UsedResources (full reuse) to update their CrcReuseCount and set the DependenciesCrc to make full reuse possible on next execution if nothing changes.
+	 * 
+	 *	This sums up the code that handles the reuse. If we are not reusing then it is important to still compute valid CrcReuseCount/DataCrcReuseCount/Crc/DataCrc for each execution of a SMS so that reuse can happen
+	 *  on subsequent executions.
+	 * 
+	 *  In FPCGStaticMeshSpawnerElement::SpawnStaticMeshInstances is where we do this:
+	 *		- This methods is responsible for setting the Crc (DependenciesCrc) on a resource.
+	 *		- If that resource already has a Crc that differs from our current DependenciesCrc it means that another SMS used this resource in which case we set UsedResources.bMergedResources = true.
+	 *		- We also update that resource's Crc by combining both Crcs so that no matches can happen anymore on this resource.
+	 *		- That flag will be read later one to impact the CrcReuseCount of that resource.
+	 *		- We also add that resource to the UsedResource so that in the end we have a list of all the resources needed for a full reuse.
+	 *		- This method also sets the DataCrc (per input) and adds that resource to the DataCrcToUsedResources map using the DataCrc as a key.
+	 *		- If that resource already has a DataCrc it means that another SMS used this resource in which case we set the bMergedResources to true for its previous DataCrc and the new DataCrc.
+	 *		- This is subtil but it allows flagging other resources assigned to the same input at the end of execution so that they also can't be reused.
+	 *		- We also add that resource to the DataCrcToUsedResources using the new DataCrc as the key.
+	 * 
+	 *	At this point either through FPCGStaticMeshSpawnerElement::PrepareDataInternal or FPCGStaticMeshSpawnerElement::SpawnStaticMeshInstances, we've gathered and updated resources for reuse.
+	 *  
+	 *	The last step is at the end of execution in FPCGStaticMeshSpawnerElement::ExecuteInternal where we are going to go through both UsedResources and DataCrcToUsedResources and based on the bMergedResources flag for each
+	 *  set of resources, are going to set the CrcReuseCount or DataCrcReuseCount to INDEX_NONE if that set has bMergedResources = true or to the actual number of resources if bMergedResources = false.
+	 * 
+	 *  In the case 'bAllowMergeDifferentDataInSameInstancedComponents' is false prior to calling UPCGActorHelpers::GetOrCreateManagedISMC we set DataCrc in the params struct so that we don't reuse an existing resource
+	 *  with the same settings crc.
+	 */
+	static TAutoConsoleVariable<bool> CVarAllowISMReuse(
+		TEXT("pcg.ISM.AllowReuse"),
+		true,
+		TEXT("Controls whether ISMs can be reused and skipped when re-executing"));
+
+	static TAutoConsoleVariable<bool> CVarUseRawDataForAnalysis(
+		TEXT("pcg.RuntimeGeneration.ISM.UseRawDataForGPUAnalysis"),
+		true,
+		TEXT("Read back raw data in GPU primitive instancing path rather than constructing an attribute set, to save CPU time. Read-only, must be set from ini."),
+		ECVF_ReadOnly // Structural change, could flush graph compilation cache, but trickier to flush compute graph instance pool in UPCGGraph currently.
+	);
+
+	static int32 SanitizeCullGridSize(int32 In)
+	{
+		return FMath::RoundUpToPowerOfTwo(FMath::Max(In, 64));
+	}
+};
 
 UPCGStaticMeshSpawnerSettings::UPCGStaticMeshSpawnerSettings(const FObjectInitializer &ObjectInitializer)
 {
@@ -48,29 +139,69 @@ UPCGStaticMeshSpawnerSettings::UPCGStaticMeshSpawnerSettings(const FObjectInitia
 }
 
 #if WITH_EDITOR
-void UPCGStaticMeshSpawnerSettings::CreateKernels(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter, TArray<UPCGComputeKernel*>& OutKernels, TArray<FPCGKernelEdge>& OutEdges) const
+void UPCGStaticMeshSpawnerSettings::CreateKernels(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter, const UPCGNode* InNode, TArray<UPCGComputeKernel*>& OutKernels, TArray<FPCGKernelEdge>& OutEdges) const
 {
-	PCGKernelHelpers::FCreateKernelParams CreateParams(InObjectOuter, this);
+	const UPCGMeshSelectorPrimitiveData* SelectorPrimitiveData = Cast<UPCGMeshSelectorPrimitiveData>(MeshSelectorParameters);
 
-	// Not supported in 5.7, as the spawner will use string keys from the upstream analysis compute graph without remapping to the downstream graph.
-	const bool bUseRawBuffer = false;
+	// Only the by-primitive-data selector supports the raw buffer optimization, for which the analysis data contains table indices.
+	// For by-attribute spawning the analysis data contains upstream string keys which we can't currently remap to the downstream graph string keys.
+	const bool bUseRawBuffer = SelectorPrimitiveData && PCGStaticMeshSpawner::CVarUseRawDataForAnalysis.GetValueOnAnyThread();
 
-	UPCGStaticMeshSpawnerKernel* SpawnerKernel = PCGKernelHelpers::CreateKernel<UPCGStaticMeshSpawnerKernel>(InOutContext, CreateParams, OutKernels, OutEdges);
-	SpawnerKernel->SetUseRawInstanceCountsBuffer(bUseRawBuffer);
+	UPCGStaticMeshSpawnerKernel* SpawnerKernel = nullptr;
+
+	// Create spawner kernel.
+	{
+		PCGKernelHelpers::FCreateKernelParams CreateParams(InObjectOuter, this, InNode);
+
+		// If spawning by-primitive-data, wire up the primitive data.
+		if (const UPCGMeshSelectorPrimitiveData* Selector = Cast<UPCGMeshSelectorPrimitiveData>(MeshSelectorParameters))
+		{
+			CreateParams.NodeInputPinsToWire.Add(PCGStaticMeshSpawner::PrimitiveTablePinLabel);
+		}
+
+		const bool bProduceOutputPoints = !InNode || InNode->IsOutputPinConnected(PCGPinConstants::DefaultOutputLabel) || bIsInspecting || bDebug;
+
+		if (!bProduceOutputPoints)
+		{
+			CreateParams.NodeOutputPinsToWire.Empty();
+		}
+
+		SpawnerKernel = PCGKernelHelpers::CreateKernel<UPCGStaticMeshSpawnerKernel>(InOutContext, CreateParams, OutKernels, OutEdges);
+		SpawnerKernel->SetUseRawInstanceCountsBuffer(bUseRawBuffer);
+		SpawnerKernel->SetProduceOutputPoints(bProduceOutputPoints);
+		SpawnerKernel->SetTargetCullingGridSize(GetCullingCellSize());
+	}
 
 	// If doing by-attribute selection, add analysis kernel that will count how many instances of each mesh are present.
-	if (const UPCGMeshSelectorByAttribute* Selector = Cast<UPCGMeshSelectorByAttribute>(MeshSelectorParameters))
+	const UPCGMeshSelectorByAttribute* SelectorByAttribute = Cast<UPCGMeshSelectorByAttribute>(MeshSelectorParameters);
+	if (SelectorByAttribute || SelectorPrimitiveData)
 	{
+		PCGKernelHelpers::FCreateKernelParams CreateParams(InObjectOuter, this, InNode);
+
 		// Don't wire count kernel to node output pin, wire manually to the spawner kernel below.
 		CreateParams.NodeOutputPinsToWire.Empty();
 
-		UPCGCountUniqueAttributeValuesKernel* CountKernel = PCGKernelHelpers::CreateKernel<UPCGCountUniqueAttributeValuesKernel>(InOutContext, CreateParams, OutKernels, OutEdges);
-		CountKernel->SetAttributeName(Selector->AttributeName);
+		UPCGSMSpawnerAnalysisKernel* CountKernel = PCGKernelHelpers::CreateKernel<UPCGSMSpawnerAnalysisKernel>(InOutContext, CreateParams, OutKernels, OutEdges);
+		CountKernel->SetAttributeName(SelectorByAttribute ? SelectorByAttribute->AttributeName : SelectorPrimitiveData->PrimitiveIndexAttribute);
 		// We operate across all input data rather than spawning for each input data separately.
 		CountKernel->SetEmitPerDataCounts(false);
 		CountKernel->SetOutputRawBuffer(bUseRawBuffer);
+		CountKernel->SetCullingCellExtent(GetCullingCellSize());
+
+		if (SelectorPrimitiveData)
+		{
+			// The max number of unique primitives indices is the num elements in the input primitive data table.
+			CountKernel->SetMaxNumUniqueValuesSource(EPCGMaxNumUniqueValuesSource::UniqueValueTable);
+			CountKernel->SetMeshAttributeName(SelectorPrimitiveData->MeshAttribute);
+			OutEdges.Emplace(FPCGPinReference(PCGStaticMeshSpawner::PrimitiveTablePinLabel), FPCGPinReference(CountKernel, PCGAttributeAnalysisKernelConstants::UniqueValueTablePinLabel));
+		}
+		else
+		{
+			CountKernel->SetMaxNumUniqueValuesSource(EPCGMaxNumUniqueValuesSource::StringKeyValues);
+		}
 
 		OutEdges.Emplace(FPCGPinReference(CountKernel, PCGPinConstants::DefaultOutputLabel), FPCGPinReference(SpawnerKernel, PCGStaticMeshSpawnerKernelConstants::InstanceCountsPinLabel));
+		OutEdges.Emplace(FPCGPinReference(CountKernel, PCGSMSpawnerAnalysisConstants::CullingCellMinMaxPositionsPinLabel), FPCGPinReference(SpawnerKernel, PCGStaticMeshSpawnerKernelConstants::CullingCellMinMaxPositionsPinLabel));
 	}
 }
 
@@ -85,13 +216,31 @@ void UPCGStaticMeshSpawnerSettings::ApplyDeprecation(UPCGNode* InOutNode)
 
 	if (DataVersion < FPCGCustomVersion::StaticMeshSpawnerApplyMeshBoundsToPointsByDefault)
 	{
-		UE_LOG(LogPCG, Log, TEXT("Static Mesh Spawner node migrated from an older version. Disabling 'ApplyMeshBoundsToPoints' by default to match previous behavior."));
+		UE_LOGF(LogPCG, Log, "Static Mesh Spawner node migrated from an older version. Disabling 'ApplyMeshBoundsToPoints' by default to match previous behavior.");
 		bApplyMeshBoundsToPoints = false;
 	}
 
 	Super::ApplyDeprecation(InOutNode);
 }
+
+EPCGChangeType UPCGStaticMeshSpawnerSettings::GetChangeTypeForProperty(const FName& InPropertyName) const
+{
+	EPCGChangeType ChangeType = Super::GetChangeTypeForProperty(InPropertyName);
+
+	if (InPropertyName == GET_MEMBER_NAME_CHECKED(UPCGStaticMeshSpawnerSettings, MeshSelectorType))
+	{
+		// Mesh selectors can drive node pins.
+		ChangeType |= EPCGChangeType::Structural | EPCGChangeType::Cosmetic;
+	}
+
+	return ChangeType;
+}
 #endif
+
+int32 UPCGStaticMeshSpawnerSettings::GetCullingCellSize() const
+{
+	return bSetupCullingCells ? PCGStaticMeshSpawner::SanitizeCullGridSize(CullingCellSize) : 0;
+}
 
 TArray<FPCGPinProperties> UPCGStaticMeshSpawnerSettings::InputPinProperties() const
 {
@@ -102,6 +251,15 @@ TArray<FPCGPinProperties> UPCGStaticMeshSpawnerSettings::InputPinProperties() co
 	TArray<FPCGPinProperties> Properties;
 	FPCGPinProperties& InputPinProperty = Properties.Emplace_GetRef(PCGPinConstants::DefaultInputLabel, EPCGDataType::Point, bAllowMultipleConnections);
 	InputPinProperty.SetRequiredPin();
+
+	if (MeshSelectorType && MeshSelectorType->IsChildOf(UPCGMeshSelectorPrimitiveData::StaticClass()))
+	{
+		FPCGPinProperties& PrimitiveDataPin = Properties.Emplace_GetRef(PCGStaticMeshSpawner::PrimitiveTablePinLabel, EPCGDataType::Param, /*bAllowMultipleConnections=*/false);
+		PrimitiveDataPin.SetRequiredPin();
+#if WITH_EDITOR
+		PrimitiveDataPin.Tooltip = LOCTEXT("PrimitiveDataPinTooltip", "Table of attributes that drive primitive properties. The primitive index attribute on the input points index into rows of this table. This data is only used on the CPU; GPU data will be read back to CPU.");
+#endif
+	}
 
 	return Properties;
 }
@@ -130,11 +288,13 @@ bool FPCGStaticMeshSpawnerElement::PrepareDataInternal(FPCGContext* InContext) c
 		return true;
 	}
 
-	UPCGComponent* SourceComponent = Cast<UPCGComponent>(Context->ExecutionSource.Get());
-	if (!SourceComponent)
+	IPCGGraphExecutionSource* ExecutionSource = Context->ExecutionSource.Get();
+	if (!ExecutionSource)
 	{
 		return true;
 	}
+
+	FPCGManagedResourceContainerHelper ManagedResourcesContainerHelper(ExecutionSource);
 
 #if WITH_EDITOR
 	// In editor, we always want to generate this data for inspection & to prevent caching issues
@@ -146,41 +306,62 @@ bool FPCGStaticMeshSpawnerElement::PrepareDataInternal(FPCGContext* InContext) c
 	// Check if we can reuse existing resources on an "all-or-nothing" basis
 	bool& bSkippedDueToReuse = Context->bSkippedDueToReuse;
 
-	if (!Context->bReuseCheckDone && CVarAllowISMReuse.GetValueOnAnyThread())
+	if (!Context->bReuseCheckDone && PCGStaticMeshSpawner::CVarAllowISMReuse.GetValueOnAnyThread() && ManagedResourcesContainerHelper.IsValid())
 	{
 		// Compute CRC if it has not been computed (it likely isn't, but this is to futureproof this)
 		if (!Context->DependenciesCrc.IsValid())
 		{
-			GetDependenciesCrc(FPCGGetDependenciesCrcParams(&Context->InputData, Settings, Context->ExecutionSource.Get()), Context->DependenciesCrc);
+			FPCGDataCollection TempCollection;
+			const FPCGDataCollection* InputDataCollectionPtr = &Context->InputData;
+
+			// If the collection didn't have any Data crc information yet, we need to compute it, but can't do it on the input directly.
+			if (Context->InputData.DataCrcs.Num() != Context->InputData.TaggedData.Num())
+			{
+				TempCollection = Context->InputData;
+				TempCollection.ComputeCrcs(ShouldComputeFullOutputDataCrc(Context));
+				InputDataCollectionPtr = &TempCollection;
+			}
+
+			GetDependenciesCrc(FPCGGetDependenciesCrcParams(InputDataCollectionPtr, Settings, Context->ExecutionSource.Get()), Context->DependenciesCrc);
 		}
 		
 		if (Context->DependenciesCrc.IsValid())
 		{
+			int32 CrcReuseCount = 0;
 			TArray<UPCGManagedISMComponent*> MISMCs;
-			SourceComponent->ForEachManagedResource([&MISMCs, &Context, Settings](UPCGManagedResource* InResource)
+			ManagedResourcesContainerHelper.ForEachManagedResource([&MISMCs, &Context, Settings, &CrcReuseCount](UPCGManagedResource* InResource)
 			{
 				if (UPCGManagedISMComponent* Resource = Cast<UPCGManagedISMComponent>(InResource))
 				{
-					if (Resource->GetCrc().IsValid() && Resource->GetCrc() == Context->DependenciesCrc)
+					if (Resource->GetCrc().IsValid() && Resource->GetCrc() == Context->DependenciesCrc && Resource->GetCrcReuseCount() != INDEX_NONE)
 					{
-						MISMCs.Add(Resource);
+						if (ensure(CrcReuseCount == 0 || CrcReuseCount == Resource->GetCrcReuseCount()))
+						{
+							CrcReuseCount = Resource->GetCrcReuseCount();
+							MISMCs.Add(Resource);
+						}
 					}
 				}
 			});
 
-			for (UPCGManagedISMComponent* MISMC : MISMCs)
+			if (CrcReuseCount > 0 && CrcReuseCount == MISMCs.Num())
 			{
-				if (!MISMC->IsMarkedUnused() && Settings->bWarnOnIdenticalSpawn)
+				for (UPCGManagedISMComponent* MISMC : MISMCs)
 				{
-					// TODO: Revisit if the stack is added to the managed components at creation
-					PCGLog::LogWarningOnGraph(LOCTEXT("IdenticalISMCSpawn", "Identical ISM Component spawn occurred. It may be beneficial to re-check graph logic for identical spawn conditions (same mesh descriptor at same location, etc) or repeated nodes."), Context);
+					if (!MISMC->IsMarkedUnused() && Settings->bWarnOnIdenticalSpawn)
+					{
+						// TODO: Revisit if the stack is added to the managed components at creation
+						PCGLog::LogWarningOnGraph(LOCTEXT("IdenticalISMCSpawn", "Identical ISM Component spawn occurred. It may be beneficial to re-check graph logic for identical spawn conditions (same mesh descriptor at same location, etc) or repeated nodes."), Context);
+					}
+
+					MISMC->MarkAsReused();
+					Context->UsedResources.Resources.Add(MISMC);
+
+					if (ensure(MISMC->GetDataCrc().IsValid()))
+					{
+						Context->DataCrcToUsedResources.FindOrAdd(MISMC->GetDataCrc().GetValue()).Resources.Add(MISMC);
+					}
 				}
-
-				MISMC->MarkAsReused();
-			}
-
-			if (!MISMCs.IsEmpty())
-			{
 				bSkippedDueToReuse = true;
 			}
 		}
@@ -196,6 +377,15 @@ bool FPCGStaticMeshSpawnerElement::PrepareDataInternal(FPCGContext* InContext) c
 
 	// perform mesh selection
 	TArray<FPCGTaggedData> Inputs = Context->InputData.GetInputsByPin(PCGPinConstants::DefaultInputLabel);
+	TArray<FPCGTaggedData> PrimitiveTableInputs = Context->InputData.GetInputsByPin(PCGStaticMeshSpawner::PrimitiveTablePinLabel);
+
+	if (PrimitiveTableInputs.Num() > 1)
+	{
+		PCGLog::InputOutput::LogFirstInputOnlyWarning(PCGStaticMeshSpawner::PrimitiveTablePinLabel, Context);
+	}
+
+	const FPCGTaggedData* PrimitiveTableInput = !PrimitiveTableInputs.IsEmpty() ? &PrimitiveTableInputs[0] : nullptr;
+
 	TArray<FPCGTaggedData>& Outputs = Context->OutputData.TaggedData;
 
 	while(Context->CurrentInputIndex < Inputs.Num())
@@ -220,7 +410,7 @@ bool FPCGStaticMeshSpawnerElement::PrepareDataInternal(FPCGContext* InContext) c
 				continue;
 			}
 
-			AActor* TargetActor = Settings->TargetActor.Get() ? Settings->TargetActor.Get() : Context->GetTargetActor(nullptr);
+			AActor* TargetActor = Settings->TargetActor.Get() ? Settings->TargetActor.Get() : Context->GetTypedExecutionTarget<AActor>();
 			if (!TargetActor)
 			{
 				PCGE_LOG(Error, GraphAndLog, LOCTEXT("InvalidTargetActor", "Invalid target actor. Ensure TargetActor member is initialized when creating SpatialData."));
@@ -231,9 +421,9 @@ bool FPCGStaticMeshSpawnerElement::PrepareDataInternal(FPCGContext* InContext) c
 			// Prior to selection, if we have MISMC resources that have the same settings crc & the same data crc,
 			// We can skip the selection here, unless we need to output the data (again, could/should be cached instead).
 			FPCGCrc DataCrc;
-			if(!bSkippedDueToReuse && CVarAllowISMReuse.GetValueOnAnyThread())
+			if(!bSkippedDueToReuse && PCGStaticMeshSpawner::CVarAllowISMReuse.GetValueOnAnyThread() && ManagedResourcesContainerHelper.IsValid())
 			{
-				check(Context->DependenciesCrc.IsValid()); // should have been done earlier
+				ensure(Context->DependenciesCrc.IsValid()); // should have been done earlier
 
 				const FPCGCrc SettingsCrc = Settings->GetSettingsCrc();
 				ensure(SettingsCrc.IsValid());
@@ -242,40 +432,55 @@ bool FPCGStaticMeshSpawnerElement::PrepareDataInternal(FPCGContext* InContext) c
 				{
 					FPCGDataCollection SubCollection;
 					SubCollection.TaggedData.Add(Input);
+					if (PrimitiveTableInput)
+					{
+						SubCollection.TaggedData.Add(*PrimitiveTableInput);
+					}
+
 					SubCollection.ComputeCrcs(ShouldComputeFullOutputDataCrc(Context));
 
 					GetDependenciesCrc(FPCGGetDependenciesCrcParams(&SubCollection, Settings, Context->ExecutionSource.Get()), DataCrc);
 				}
 
+				int32 DataCrcReuseCount = 0;
 				TArray<UPCGManagedISMComponent*> MISMCs;
-				SourceComponent->ForEachManagedResource([&MISMCs, &SettingsCrc, &DataCrc, &Context](UPCGManagedResource* InResource)
+				ManagedResourcesContainerHelper.ForEachManagedResource([&MISMCs, &SettingsCrc, &DataCrc, &Context, &DataCrcReuseCount](UPCGManagedResource* InResource)
 				{
 					if (UPCGManagedISMComponent* Resource = Cast<UPCGManagedISMComponent>(InResource))
 					{
+						// All inputs are reused so just make sure to track per data crcs used resources and update data crcs
 						if (Resource->GetSettingsCrc().IsValid() && Resource->GetSettingsCrc() == SettingsCrc &&
-							Resource->GetDataCrc().IsValid() && Resource->GetDataCrc() == DataCrc)
+							Resource->GetDataCrc().IsValid() && Resource->GetDataCrc() == DataCrc &&
+							Resource->GetDataCrcReuseCount() != INDEX_NONE)
 						{
-							MISMCs.Add(Resource);
+							if (ensure(DataCrcReuseCount == 0 || DataCrcReuseCount == Resource->GetDataCrcReuseCount()))
+							{
+								DataCrcReuseCount = Resource->GetDataCrcReuseCount();
+								MISMCs.Add(Resource);
+							}
 						}
 					}
 				});
 
-				for (UPCGManagedISMComponent* MISMC : MISMCs)
+				if (DataCrcReuseCount > 0 && MISMCs.Num() == DataCrcReuseCount)
 				{
-					if (!MISMC->IsMarkedUnused() && Settings->bWarnOnIdenticalSpawn)
+					for (UPCGManagedISMComponent* MISMC : MISMCs)
 					{
-						// TODO: Revisit if the stack is added to the managed components at creation
-						PCGLog::LogWarningOnGraph(LOCTEXT("IdenticalISMCSpawn", "Identical ISM Component spawn occurred. It may be beneficial to re-check graph logic for identical spawn conditions (same mesh descriptor at same location, etc) or repeated nodes."), Context);
+						if (!MISMC->IsMarkedUnused() && Settings->bWarnOnIdenticalSpawn)
+						{
+							// TODO: Revisit if the stack is added to the managed components at creation
+							PCGLog::LogWarningOnGraph(LOCTEXT("IdenticalISMCSpawn", "Identical ISM Component spawn occurred. It may be beneficial to re-check graph logic for identical spawn conditions (same mesh descriptor at same location, etc) or repeated nodes."), Context);
+						}
+
+						MISMC->MarkAsReused();
+
+						// Update global crc, otherwise these resources wouldn't get picked up in a subsequent update
+						MISMC->SetCrc(Context->DependenciesCrc);
+
+						Context->DataCrcToUsedResources.FindOrAdd(DataCrc.GetValue()).Resources.Emplace(MISMC);
+						Context->UsedResources.Resources.Add(MISMC);
 					}
 
-					MISMC->MarkAsReused();
-
-					// Update global crc, otherwise these resources wouldn't get picked up in a subsequent update
-					MISMC->SetCrc(Context->DependenciesCrc);
-				}
-
-				if (!MISMCs.IsEmpty())
-				{
 					Context->bCurrentDataSkippedDueToReuse = true;
 				}
 			}
@@ -406,6 +611,10 @@ bool FPCGStaticMeshSpawnerElement::ExecuteInternal(FPCGContext* InContext) const
 	const UPCGStaticMeshSpawnerSettings* Settings = Context->GetInputSettings<UPCGStaticMeshSpawnerSettings>();
 	check(Settings && !Settings->ShouldExecuteOnGPU());
 
+#if WITH_EDITOR
+	FScopedTransaction Transaction(LOCTEXT("AddISM", "Adding ISM/instances to an ISM from PCG"), Context->ExecutionSource.Get() && Context->ExecutionSource->GetExecutionState().UseTransactions());
+#endif
+
 	while(!Context->MeshInstancesData.IsEmpty())
 	{
 		const FPCGStaticMeshSpawnerContext::FPackedInstanceListData& InstanceList = Context->MeshInstancesData.Last();
@@ -468,7 +677,36 @@ bool FPCGStaticMeshSpawnerElement::ExecuteInternal(FPCGContext* InContext) const
 	const bool bFinishedExecution = Context->MeshInstancesData.IsEmpty();
 	if (bFinishedExecution)
 	{
-		if (AActor* TargetActor = Settings->TargetActor.Get() ? Settings->TargetActor.Get() : Context->GetTargetActor(nullptr))
+		{
+			// We finished executing, make sure to add information needed to compare against full reuse
+			const int32 CrcReuseCount = Context->UsedResources.bMergedResources ? INDEX_NONE : Context->UsedResources.Resources.Num();
+
+			for (TWeakObjectPtr<UPCGManagedISMComponent> WeakManagedResource : Context->UsedResources.Resources)
+			{
+				if (UPCGManagedISMComponent* ManagedResource = WeakManagedResource.Get())
+				{
+					ManagedResource->SetCrcReuseCount(CrcReuseCount);
+				}
+			}
+		}
+
+		{
+			// We finished executing, make sure to add information needed to compare against per input reuse
+			for (auto& [DataCrc, UsedResources] : Context->DataCrcToUsedResources)
+			{
+				const int32 DataCrcReuseCount = UsedResources.bMergedResources ? INDEX_NONE : UsedResources.Resources.Num();
+
+				for (TWeakObjectPtr<UPCGManagedISMComponent> WeakManagedResource : UsedResources.Resources)
+				{
+					if (UPCGManagedISMComponent* ManagedResource = WeakManagedResource.Get())
+					{
+						ManagedResource->SetDataCrcReuseCount(DataCrcReuseCount);
+					}
+				}
+			}
+		}
+
+		if (AActor* TargetActor = Settings->TargetActor.Get() ? Settings->TargetActor.Get() : Context->GetTypedExecutionTarget<AActor>())
 		{
 			for (UFunction* Function : PCGHelpers::FindUserFunctions(TargetActor->GetClass(), Settings->PostProcessFunctionNames, { UPCGFunctionPrototypes::GetPrototypeWithNoParams() }, Context))
 			{
@@ -549,6 +787,7 @@ void FPCGStaticMeshSpawnerElement::SpawnStaticMeshInstances(FPCGStaticMeshSpawne
 	FPCGISMComponentBuilderParams Params;
 	Params.Descriptor = InstanceList.Descriptor;
 	Params.NumCustomDataFloats = PackedCustomData.NumCustomDataFloats;
+	Params.CustomPrimitiveData = MakeConstArrayView(InstanceList.CustomPrimitiveData);
 
 	// If the root actor we're binding to is movable, then the ISMC should be movable by default
 	if (USceneComponent* SceneComponent = TargetActor->GetRootComponent())
@@ -581,30 +820,51 @@ void FPCGStaticMeshSpawnerElement::SpawnStaticMeshInstances(FPCGStaticMeshSpawne
 
 	Params.bAllowDescriptorChanges = Settings->bAllowDescriptorChanges;
 
-	UPCGComponent* SourceComponent = Cast<UPCGComponent>(Context->ExecutionSource.Get());
-	if (!ensure(SourceComponent))
+	IPCGGraphExecutionSource* ExecutionSource = Context->ExecutionSource.Get();
+	if (!ensure(ExecutionSource))
 	{
 		return;
 	}
 
-	UPCGManagedISMComponent* MISMC = UPCGActorHelpers::GetOrCreateManagedISMC(TargetActor, SourceComponent, Params, Context);
+	UPCGManagedISMComponent* MISMC = UPCGActorHelpers::GetOrCreateManagedISMC(TargetActor, ExecutionSource, Params, Context);
 
 	check(MISMC);
-	MISMC->SetCrc(Context->DependenciesCrc);
+
+	// When spawning from different inputs, the dependencies crc will be the same on the same spawner but across multiple spawners it will change and needs
+	// to be updated to disable full reuse across multiple spawners.
+	if (MISMC->GetCrc().IsValid() && MISMC->GetCrc() != Context->DependenciesCrc)
+	{
+		FPCGCrc UpdatedCrc = MISMC->GetCrc();
+		UpdatedCrc.Combine(Context->DependenciesCrc);
+		MISMC->SetCrc(UpdatedCrc);
+		Context->UsedResources.bMergedResources = true;
+	}
+	else
+	{
+		MISMC->SetCrc(Context->DependenciesCrc);
+	}
 
 	ensure(Settings->bAllowMergeDifferentDataInSameInstancedComponents || !MISMC->GetDataCrc().IsValid() && MISMC->GetComponent() && MISMC->GetComponent()->GetNumInstances() == 0);
 
 	// Mutate MISMC data crc, so this will ensure that when we write multiple data to the same ISM that we don't trigger reuse.
 	if (MISMC->GetDataCrc().IsValid())
 	{
-		FPCGCrc UpdatedCrc = MISMC->GetDataCrc();
-		UpdatedCrc.Combine(DataCrc);
-		MISMC->SetDataCrc(UpdatedCrc);
+		FPCGCrc CurrentDataCrc = MISMC->GetDataCrc();
+
+		// This means we have different inputs sharing the same ISM in which case we can't do partial reuse (on both inputs, previous crc and current crc)
+		Context->DataCrcToUsedResources.FindOrAdd(CurrentDataCrc.GetValue()).bMergedResources = true;
+		Context->DataCrcToUsedResources.FindOrAdd(DataCrc.GetValue()).bMergedResources = true;
+
+		CurrentDataCrc.Combine(DataCrc);
+		MISMC->SetDataCrc(CurrentDataCrc);
 	}
 	else
 	{
 		MISMC->SetDataCrc(DataCrc);
 	}
+
+	Context->DataCrcToUsedResources.FindOrAdd(DataCrc.GetValue()).Resources.Emplace(MISMC);
+	Context->UsedResources.Resources.Emplace(MISMC);
 
 	// Keep track of all touched resources in the context, because if the execution is cancelled during the SMS execution
 	// we cannot easily guarantee that the state (esp. vs CRCs) is going to be entirely valid
@@ -642,6 +902,11 @@ void FPCGStaticMeshSpawnerElement::SpawnStaticMeshInstances(FPCGStaticMeshSpawne
 		PCGE_LOG(Verbose, LogOnly, FText::Format(LOCTEXT("GenerationInfo", "Added {0} instances of '{1}' on actor '{2}'"),
 			InstanceList.Instances.Num(), FText::FromString(InstanceList.Descriptor.StaticMesh->GetFName().ToString()), FText::FromString(TargetActor->GetFName().ToString())));
 	}
+}
+
+EPCGDataOverridePhase FPCGStaticMeshSpawnerElement::GetDataOverridePhase() const
+{
+	return EPCGDataOverridePhase::PrepareData;
 }
 
 void FPCGStaticMeshSpawnerElement::AbortInternal(FPCGContext* InContext) const
@@ -708,6 +973,8 @@ void UPCGStaticMeshSpawnerSettings::PostEditChangeProperty(FPropertyChangedEvent
 			RefreshInstancePacker();
 		}
 	}
+
+	CullingCellSize = PCGStaticMeshSpawner::SanitizeCullGridSize(CullingCellSize);
 
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 }

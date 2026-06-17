@@ -411,7 +411,7 @@ EAvaBroadcastOutputState FAvaBroadcastOutputChannel::GetMediaOutputState(const U
 			const FAvaBroadcastMediaOutputInfo& OutputInfo = GetMediaOutputInfo(InMediaOutput);
 			if (!OutputInfo.IsValid())
 			{
-				UE_LOG(LogAvaOutputChannel, Error, TEXT("Channel \"%s\": MediaOutput \"%s\" has invalid info."),
+				UE_LOGF(LogAvaOutputChannel, Error, "Channel \"%ls\": MediaOutput \"%ls\" has invalid info.",
 					*GetNameSafe(InMediaOutput), *GetChannelName().ToString());
 			}
 			
@@ -708,8 +708,8 @@ bool FAvaBroadcastOutputChannel::StartChannelBroadcast()
 	
 	if (GetState() == EAvaBroadcastChannelState::Live)
 	{
-		UE_LOG(LogAvaOutputChannel, Warning
-			, TEXT("Output Channel (%s) attempted to Start Channel Broadcast while already Running!")
+		UE_LOGF(LogAvaOutputChannel, Warning
+			, "Output Channel (%ls) attempted to Start Channel Broadcast while already Running!"
 			, *ChannelName);
 		return true;
 	}
@@ -723,8 +723,8 @@ bool FAvaBroadcastOutputChannel::StartChannelBroadcast()
 	{
 		if (!IsValid(MediaOutput))
 		{
-			UE_LOG(LogAvaOutputChannel, Warning
-				, TEXT("Output Channel (%s) has an Invalid Media Output.")
+			UE_LOGF(LogAvaOutputChannel, Warning
+				, "Output Channel (%ls) has an Invalid Media Output."
 				, *ChannelName);
 			continue;
 		}
@@ -761,7 +761,7 @@ bool FAvaBroadcastOutputChannel::StartChannelBroadcast()
 				Message = FString::Printf(TEXT("Couldn't create media capture."));
 			}
 
-			UE_LOG(LogAvaOutputChannel, Error, TEXT("Output Channel (%s) has a Media Output (%s): %s"),
+			UE_LOGF(LogAvaOutputChannel, Error, "Output Channel (%ls) has a Media Output (%ls): %ls",
 				*ChannelName, *MediaOutput->GetName(), *Message);
 			
 			StopCaptureForOutput(MediaOutput);	// Ensures no stale capture is running.
@@ -1145,7 +1145,7 @@ bool FAvaBroadcastOutputChannel::IsMediaOutputCompatible(UMediaOutput* InMediaOu
 					, *GetChannelName().ToString()
 					, *InRenderTarget->GetName(), RenderTargetSize.X, RenderTargetSize.Y);
 				
-				UE_LOG(LogAvaOutputChannel, Error, TEXT("%s"), *Message);
+				UE_LOGF(LogAvaOutputChannel, Error, "%ls", *Message);
 				return false;
 			}
 		}
@@ -1169,7 +1169,7 @@ bool FAvaBroadcastOutputChannel::IsMediaOutputCompatible(UMediaOutput* InMediaOu
 						, *InRenderTarget->GetName(), GetPixelFormatString(RenderTargetFormat)
 						, OutputNumColorBits, TargetNumColorBits);
 
-					UE_LOG(LogAvaOutputChannel, Error, TEXT("%s"), *Message);
+					UE_LOGF(LogAvaOutputChannel, Error, "%ls", *Message);
 					return false;
 				}
 
@@ -1188,7 +1188,7 @@ bool FAvaBroadcastOutputChannel::IsMediaOutputCompatible(UMediaOutput* InMediaOu
 						, *InRenderTarget->GetName(), GetPixelFormatString(RenderTargetFormat)
 						, OutputNumAlphaBits, TargetNumAlphaBits);
 
-					UE_LOG(LogAvaOutputChannel, Warning, TEXT("%s"), *Message);
+					UE_LOGF(LogAvaOutputChannel, Warning, "%ls", *Message);
 				}
 			}
 		}

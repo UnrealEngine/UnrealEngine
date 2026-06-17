@@ -29,10 +29,14 @@ public:
 	virtual FString GetNodeKeywords() const override { return NodeKeywords; }
 	virtual FString GetNodeDescription() const override { return NodeDescription; }
 	UE_API virtual URigVMFunctionLibrary* GetLibrary() const override;
+	bool IsGraphFunctionDefinition() const { return GetLibrary() != nullptr;}
 	virtual URigVMGraph* GetContainedGraph() const override { return ContainedGraph; }
+	UE_API virtual TArray<FRigVMExternalVariable> GetExternalVariables() const override;
+	UE_API virtual bool IsPure() const override;
 
 	UE_API FString GetEditorSubGraphName() const;
 
+	UE_API FGuid FindPinGuid(const URigVMPin* InPin) const;
 private:
 
 	UPROPERTY()
@@ -46,8 +50,12 @@ private:
 
 	UPROPERTY()
 	FString NodeDescription;
+	
+	UPROPERTY()
+	TMap<FName, FGuid> PinNameToGuid;
 
 	friend class URigVMController;
+	friend class FRigVMMinimalEnvironment;
 };
 
 #undef UE_API

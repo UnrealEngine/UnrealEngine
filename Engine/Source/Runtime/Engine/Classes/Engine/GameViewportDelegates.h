@@ -10,14 +10,24 @@
 class FViewport;
 
 /**
- * Delegate type used by UGameViewportClient when a screenshot has been captured
+ * Delegate type used by UGameViewportClient when a non-HDR screenshot has been captured
  *
  * The first parameter is the width.
  * The second parameter is the height.
- * The third parameter is the array of bitmap data.
+ * The third parameter is the array of bitmap data (FColor).
  * @see UGameViewportClient
  */
 DECLARE_MULTICAST_DELEGATE_ThreeParams(FOnScreenshotCaptured, int32 /*Width*/, int32 /*Height*/, const TArray<FColor>& /*Colors*/);
+
+/**
+ * Delegate type used by UGameViewportClient when an HDR screenshot has been captured
+ *
+ * The first parameter is the width.
+ * The second parameter is the height.
+ * The third parameter is the array of bitmap data (FLinearColor).
+ * @see UGameViewportClient
+ */
+DECLARE_MULTICAST_DELEGATE_ThreeParams(FOnHDRScreenshotCaptured, int32 /*Width*/, int32 /*Height*/, const TArray<FLinearColor>& /*Colors*/);
 
 /**
  * Delegate type used by UGameViewportClient when a viewport is rendered
@@ -68,8 +78,15 @@ DECLARE_MULTICAST_DELEGATE_OneParam(FOnGameViewportTick, float);
 DECLARE_DELEGATE_RetVal_ThreeParams(bool, FOnGameViewportInputKey, FKey, FModifierKeysState, EInputEvent);
 
 /**
-* Delegate type used by UGameViewportClient for when engine in toggling fullscreen
-*
-* @see UGameViewportClient
-*/
+ * Delegate type used by UGameViewportClient for when the window moves to another display
+ *
+ * @see UGameViewportClient
+ */
+DECLARE_MULTICAST_DELEGATE(FOnWindowDisplayChanged);
+
+/**
+ * Delegate type used by UGameViewportClient for when engine in toggling fullscreen
+ *
+ * @see UGameViewportClient
+ */
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnToggleFullscreen, bool);

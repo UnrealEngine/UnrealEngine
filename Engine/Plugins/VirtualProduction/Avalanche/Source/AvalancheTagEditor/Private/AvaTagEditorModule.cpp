@@ -7,11 +7,13 @@
 #include "AvaTagHandle.h"
 #include "AvaTagHandleContainer.h"
 #include "AvaTagSoftHandle.h"
+#include "AvaTagSoftHandleContainer.h"
 #include "Customization/AvaTagAliasCustomization.h"
 #include "Customization/AvaTagCollectionCustomization.h"
 #include "Customization/AvaTagHandleCustomization.h"
 #include "Customization/TagCustomizers/AvaTagHandleContainerCustomizer.h"
 #include "Customization/TagCustomizers/AvaTagHandleCustomizer.h"
+#include "Customization/TagCustomizers/AvaTagSoftHandleContainerCustomizer.h"
 #include "Customization/TagCustomizers/AvaTagSoftHandleCustomizer.h"
 #include "Modules/ModuleManager.h"
 #include "PropertyEditorModule.h"
@@ -51,6 +53,9 @@ void FAvalancheTagEditorModule::RegisterCustomizations()
 
 	PropertyEditorModule.RegisterCustomPropertyTypeLayout(CustomizedTypes.Add_GetRef(FAvaTagHandleContainer::StaticStruct()->GetFName())
 		, UE::AvaTagEditor::Private::CreateTagHandleCustomization<FAvaTagHandleContainerCustomizer>());
+
+	PropertyEditorModule.RegisterCustomPropertyTypeLayout(CustomizedTypes.Add_GetRef(FAvaTagSoftHandleContainer::StaticStruct()->GetFName())
+		, UE::AvaTagEditor::Private::CreateTagHandleCustomization<FAvaTagSoftHandleContainerCustomizer>());
 
 	PropertyEditorModule.RegisterCustomPropertyTypeLayout(CustomizedTypes.Add_GetRef(FAvaTagAlias::StaticStruct()->GetFName())
 		, FOnGetPropertyTypeCustomizationInstance::CreateLambda([]

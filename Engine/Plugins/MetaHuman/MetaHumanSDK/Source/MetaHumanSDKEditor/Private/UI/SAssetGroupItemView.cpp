@@ -11,12 +11,16 @@
 #include "Application/SlateApplicationBase.h"
 #include "AssetThumbnail.h"
 #include "AssetRegistry/IAssetRegistry.h"
+#include "ContentBrowserModule.h"
+#include "IContentBrowserSingleton.h"
 #include "Components/VerticalBox.h"
 #include "HAL/FileManager.h"
+#include "Misc/ScopedSlowTask.h"
 #include "Styling/StyleColors.h"
 #include "Widgets/SOverlay.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
+#include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SWidgetSwitcher.h"
 #include "Widgets/Text/STextBlock.h"
@@ -26,6 +30,7 @@
 
 namespace UE::MetaHuman
 {
+
 // Customized container for asset thumbnail widgets. Adds border and minimize / maximize button.
 class SAssetGroupItemPreview : public SCompoundWidget
 {
@@ -83,9 +88,10 @@ class SAssetGroupItemPreview : public SCompoundWidget
 class FAssetDetails
 {
 public:
-	explicit FAssetDetails(const FName& PackageName)
+	explicit FAssetDetails(const FName& InPackageName)
 	{
-		Name = FPaths::GetBaseFilename(PackageName.ToString());
+		PackageName = InPackageName;
+		Name = FPaths::GetBaseFilename(InPackageName.ToString());
 
 		// We want the size on disk for the asset size
 		const FString Filename = FPackageName::LongPackageNameToFilename(PackageName.ToString(), FPackageName::GetAssetPackageExtension());
@@ -106,10 +112,11 @@ public:
 		}
 	}
 
+	FName PackageName;
 	FString Name;
 	FText Type = LOCTEXT("UnknownType", "Unknown");
 	FLinearColor TypeColor = FLinearColor::White;
-	int Size = 0;
+	int64 Size = 0;
 };
 
 // Represents a row in the details table
@@ -192,7 +199,7 @@ const FName SAssetDetailsRow::SizeColumn = "Size";
 // Handles the display of the asset preview and details
 class SAssetGroupItemDetails : public SCompoundWidget
 {
-	SLATE_BEGIN_ARGS(SAssetGroupItemView)
+	SLATE_BEGIN_ARGS(SAssetGroupItemDetails)
 		{
 		}
 	SLATE_END_ARGS()
@@ -205,7 +212,7 @@ class SAssetGroupItemDetails : public SCompoundWidget
 		// Create the thumbnails for the asset preview pane
 		FAssetThumbnailConfig Config;
 		Config.ShowAssetColor = false;
-		ThumbnailPool = MakeShared<FAssetThumbnailPool>(256, true);
+		ThumbnailPool = MakeShared<FAssetThumbnailPool>(256);
 		AssetThumbnail = MakeShared<FAssetThumbnail>(FAssetData(), SmallThumbnailSize, SmallThumbnailSize, ThumbnailPool);
 		LargeAssetThumbnail = MakeShared<FAssetThumbnail>(FAssetData(), LargeThumbnailSize, LargeThumbnailSize, ThumbnailPool);
 
@@ -262,7 +269,6 @@ class SAssetGroupItemDetails : public SCompoundWidget
 							SNew(STextBlock)
 							.Font(FMetaHumanStyleSet::Get().GetFontStyle("ItemDetails.TitleFont"))
 							.Text(this, &SAssetGroupItemDetails::GetItemName)
-							.ColorAndOpacity(FStyleColors::White)
 						]
 					]
 					+ SVerticalBox::Slot()
@@ -272,7 +278,19 @@ class SAssetGroupItemDetails : public SCompoundWidget
 						.Font(FMetaHumanStyleSet::Get().GetFontStyle("ItemDetails.DetailsTextFont"))
 						.Text(this, &SAssetGroupItemDetails::GetItemAssetTypeName)
 					]
+					// Multi-select subtitle — only visible when other items are also selected
+					+ SVerticalBox::Slot()
+					.AutoHeight()
+					.Padding(FMetaHumanStyleSet::Get().GetMargin("ItemDetails.TitleTextMargin"))
+					[
+						SNew(STextBlock)
+						.Font(FMetaHumanStyleSet::Get().GetFontStyle("ItemDetails.DetailsTextFont"))
+						.Text(this, &SAssetGroupItemDetails::GetOtherSelectedText)
+						.ColorAndOpacity(FStyleColors::AccentGreen)
+						.Visibility(this, &SAssetGroupItemDetails::GetOtherSelectedVisibility)
+					]
 				]
+				// Verification report
 				+ SVerticalBox::Slot()
 				.AutoHeight()
 				.MaxHeight(200.f)
@@ -280,6 +298,14 @@ class SAssetGroupItemDetails : public SCompoundWidget
 				[
 					SAssignNew(ReportView, SMetaHumanAssetReportView)
 				]
+				// Sub-asset exclusion checkboxes (populated dynamically in SetItem)
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				.Padding(FMetaHumanStyleSet::Get().GetMargin("ItemDetails.DetailsSectionMargin"))
+				[
+					SAssignNew(ExclusionPanel, SVerticalBox)
+				]
+				// Asset Details section
 				+ SVerticalBox::Slot()
 				.AutoHeight()
 				.Padding(FMetaHumanStyleSet::Get().GetMargin("ItemDetails.DetailsSectionMargin"))
@@ -310,7 +336,6 @@ class SAssetGroupItemDetails : public SCompoundWidget
 							SNew(STextBlock)
 							.Font(FMetaHumanStyleSet::Get().GetFontStyle("ItemDetails.DetailsEmphasisFont"))
 							.Text(this, &SAssetGroupItemDetails::GetItemTotalSize)
-							.ColorAndOpacity(FStyleColors::White)
 						]
 					]
 					+ SVerticalBox::Slot()
@@ -329,7 +354,6 @@ class SAssetGroupItemDetails : public SCompoundWidget
 							SNew(STextBlock)
 							.Font(FMetaHumanStyleSet::Get().GetFontStyle("ItemDetails.DetailsEmphasisFont"))
 							.Text(this, &SAssetGroupItemDetails::GetItemNumAssets)
-							.ColorAndOpacity(FStyleColors::White)
 						]
 					]
 				]
@@ -346,38 +370,131 @@ class SAssetGroupItemDetails : public SCompoundWidget
 					)
 					.ListItemsSource(&AssetDetails)
 					.OnGenerateRow(this, &SAssetGroupItemDetails::GetDetailsRowForItem)
+					.OnMouseButtonDoubleClick_Lambda([](TSharedPtr<FAssetDetails> Item)
+					{
+						if (Item.IsValid())
+						{
+							TArray<FAssetData> Assets;
+							IAssetRegistry::GetChecked().GetAssetsByPackageName(Item->PackageName, Assets);
+							if (!Assets.IsEmpty())
+							{
+								FContentBrowserModule& ContentBrowserModule = FModuleManager::LoadModuleChecked<FContentBrowserModule>(TEXT("ContentBrowser"));
+								ContentBrowserModule.Get().SyncBrowserToAssets({Assets[0]});
+							}
+						}
+					})
 				]
 			]
-
 		];
 	}
 
-	void SetItem(const TSharedPtr<FMetaHumanAssetDescription> AssetDescription)
+	TSharedPtr<FMetaHumanAssetDescription> GetItem()
+	{
+		return CurrentAssetGroup;
+	}
+
+	void SetItem(const TSharedPtr<FMetaHumanAssetDescription> AssetDescription, int32 InOtherSelectedCount)
 	{
 		if (CurrentAssetGroup == AssetDescription)
 		{
 			if (CurrentAssetGroup.IsValid())
 			{
-				// Re-selecting the same instance, update the report if required.
+				// Re-selecting the same instance — update the report and subtitle if required.
 				ReportView->SetReport(CurrentAssetGroup->VerificationReport);
 			}
+			OtherSelectedCount = InOtherSelectedCount;
 			return;
 		}
 
 		CurrentAssetGroup = AssetDescription;
+		OtherSelectedCount = InOtherSelectedCount;
 		bIsPreviewMaximized = false;
 		AssetDetails.Reset();
+
 		if (CurrentAssetGroup.IsValid())
 		{
 			// Ensure that all asset info is up to date
 			FScopedSlowTask LoadingTask(1, LOCTEXT("UpdatingAssetTask", "Updating asset details..."));
-			LoadingTask.MakeDialog();
+			constexpr float Delay = 2.0f;
+			LoadingTask.MakeDialogDelayed(Delay);
 			LoadingTask.EnterProgressFrame();
 			UMetaHumanAssetManager::UpdateAssetDependencies(*AssetDescription);
 
 			AssetThumbnail->SetAsset(CurrentAssetGroup->AssetData);
 			LargeAssetThumbnail->SetAsset(CurrentAssetGroup->AssetData);
 			ReportView->SetReport(CurrentAssetGroup->VerificationReport);
+
+			// Populate sub-asset exclusion checkboxes.
+			ExclusionPanel->ClearChildren();
+			TArray<FMetaHumanExcludableSubAsset> Excludables = UMetaHumanAssetManager::FindExcludableSubAssets(*AssetDescription);
+			if (!Excludables.IsEmpty())
+			{
+				ExclusionPanel->AddSlot()
+				.AutoHeight()
+				.Padding(FMetaHumanStyleSet::Get().GetMargin("ItemDetails.DetailsTextMargin"))
+				[
+					SNew(STextBlock)
+					.Font(FMetaHumanStyleSet::Get().GetFontStyle("ItemDetails.DetailsEmphasisFont"))
+					.Text(LOCTEXT("SubAssetExclusionTitle", "Include in Package"))
+					.ColorAndOpacity(FStyleColors::White)
+				];
+
+				TSharedPtr<FMetaHumanAssetDescription> AssetPtr = AssetDescription;
+				for (const FMetaHumanExcludableSubAsset& SubAsset : Excludables)
+				{
+					const FName SubAssetRoot = SubAsset.RootPackage;
+					const bool bCurrentlyExcluded = AssetDescription->ExcludedSubAssetRoots.Contains(SubAssetRoot);
+
+					FText TypeLabel;
+					switch (SubAsset.AssetType)
+					{
+					case EMetaHumanAssetType::Groom: TypeLabel = LOCTEXT("ExclGroomType", "Groom"); break;
+					case EMetaHumanAssetType::SkeletalClothing: TypeLabel = LOCTEXT("ExclSkeletalType", "Skeletal Clothing"); break;
+					case EMetaHumanAssetType::OutfitClothing: TypeLabel = LOCTEXT("ExclOutfitType", "Outfit Clothing"); break;
+					default: TypeLabel = LOCTEXT("ExclUnknownType", "Asset"); break;
+					}
+
+					const FText Label = FText::Format(
+						LOCTEXT("SubAssetCheckboxFmt", "{0}: {1}"),
+						TypeLabel,
+						FText::FromName(SubAsset.Name));
+
+					ExclusionPanel->AddSlot()
+					.AutoHeight()
+					.Padding(4.0f, 2.0f)
+					[
+						SNew(SCheckBox)
+						.IsChecked(bCurrentlyExcluded ? ECheckBoxState::Unchecked : ECheckBoxState::Checked)
+						.OnCheckStateChanged_Lambda([AssetPtr, SubAssetRoot, this](ECheckBoxState NewState)
+						{
+							if (AssetPtr.IsValid())
+							{
+								if (NewState == ECheckBoxState::Checked)
+								{
+									AssetPtr->ExcludedSubAssetRoots.Remove(SubAssetRoot);
+								}
+								else
+								{
+									AssetPtr->ExcludedSubAssetRoots.Add(SubAssetRoot);
+								}
+
+								// Re-walk dependencies and rebuild the details list.
+								UMetaHumanAssetManager::UpdateAssetDependencies(*AssetPtr);
+								AssetDetails.Reset();
+								for (const FName& Package : AssetPtr->DependentPackages)
+								{
+									AssetDetails.Emplace(MakeShared<FAssetDetails>(Package));
+								}
+								ListView->RebuildList();
+							}
+						})
+						[
+							SNew(STextBlock)
+							.Text(Label)
+						]
+					];
+				}
+			}
 
 			for (const FName& Package : AssetDescription->DependentPackages)
 			{
@@ -391,14 +508,17 @@ class SAssetGroupItemDetails : public SCompoundWidget
 				const int Comp = A->Type.ToString().Compare(B->Type.ToString());
 				if (Comp == 0)
 				{
-					return A->Name.ToLower().Compare(B->Name.ToLower()) <= 0;
+					return A->Name.ToLower().Compare(B->Name.ToLower()) < 0;
 				}
 				return Comp < 0;
 			});
 		}
 		else
 		{
+			AssetThumbnail->SetAsset({});
+			LargeAssetThumbnail->SetAsset({});
 			ReportView->SetReport(nullptr);
+			ExclusionPanel->ClearChildren();
 		}
 		ListView->RebuildList();
 	}
@@ -452,6 +572,18 @@ private:
 		return LOCTEXT("UnknownAssetType", "Unknown");
 	}
 
+	FText GetOtherSelectedText() const
+	{
+		return FText::Format(
+			LOCTEXT("OtherSelectedFmt", "(+ {0} {0}|plural(one=other,other=others) selected)"),
+			OtherSelectedCount);
+	}
+
+	EVisibility GetOtherSelectedVisibility() const
+	{
+		return OtherSelectedCount > 0 ? EVisibility::Visible : EVisibility::Collapsed;
+	}
+
 	FText GetItemTotalSize() const
 	{
 		const int Size = CurrentAssetGroup.IsValid() ? CurrentAssetGroup->TotalSize : 0;
@@ -472,11 +604,13 @@ private:
 			{
 				return FMetaHumanStyleSet::Get().GetBrush("ItemDetails.GroomIcon");
 			}
-			if (CurrentAssetGroup->AssetType == EMetaHumanAssetType::SkeletalClothing || CurrentAssetGroup->AssetType == EMetaHumanAssetType::OutfitClothing)
+			if (CurrentAssetGroup->AssetType == EMetaHumanAssetType::SkeletalClothing
+				|| CurrentAssetGroup->AssetType == EMetaHumanAssetType::OutfitClothing)
 			{
 				return FMetaHumanStyleSet::Get().GetBrush("ItemDetails.ClothingIcon");
 			}
-			if (CurrentAssetGroup->AssetType == EMetaHumanAssetType::CharacterAssembly || CurrentAssetGroup->AssetType == EMetaHumanAssetType::Character)
+			if (CurrentAssetGroup->AssetType == EMetaHumanAssetType::CharacterAssembly
+				|| CurrentAssetGroup->AssetType == EMetaHumanAssetType::Character)
 			{
 				return FMetaHumanStyleSet::Get().GetBrush("ItemDetails.CharacterIcon");
 			}
@@ -491,6 +625,7 @@ private:
 
 	// UI Elements
 	TSharedPtr<SListView<TSharedPtr<FAssetDetails>>> ListView;
+	TSharedPtr<SVerticalBox> ExclusionPanel;
 
 	// Thumbnail handling
 	TSharedPtr<FAssetThumbnailPool> ThumbnailPool;
@@ -502,6 +637,9 @@ private:
 	TSharedPtr<FMetaHumanAssetDescription> CurrentAssetGroup;
 	TArray<TSharedPtr<FAssetDetails>> AssetDetails;
 	bool bIsPreviewMaximized = false;
+
+	/** Number of other items checked alongside the current item. 0 = this is the only selection. */
+	int32 OtherSelectedCount = 0;
 };
 
 
@@ -533,7 +671,7 @@ void SAssetGroupItemView::Construct(const FArguments& InArgs)
 					SNew(SButton)
 					.HAlign(HAlign_Center)
 					.ButtonStyle(FAppStyle::Get(), "PrimaryButton")
-					.Text(LOCTEXT("PackageButtonText", "Package..."))
+					.Text(InArgs._PackageButtonText)
 					.IsEnabled(InArgs._EnablePackageButton)
 					.OnClicked(FOnClicked::CreateSP(this, &SAssetGroupItemView::OnPackage))
 				]
@@ -543,7 +681,8 @@ void SAssetGroupItemView::Construct(const FArguments& InArgs)
 				[
 					SNew(SButton)
 					.HAlign(HAlign_Center)
-					.Text(LOCTEXT("VerifyButtonText", "Verify"))
+					.Text(InArgs._VerifyButtonText)
+					.IsEnabled(this, &SAssetGroupItemView::EnableVerifyButton)
 					.OnClicked(FOnClicked::CreateSP(this, &SAssetGroupItemView::OnVerify))
 				]
 			]
@@ -551,9 +690,9 @@ void SAssetGroupItemView::Construct(const FArguments& InArgs)
 	];
 }
 
-void SAssetGroupItemView::SetItem(TSharedRef<FMetaHumanAssetDescription> AssetDescription)
+void SAssetGroupItemView::SetItem(TSharedPtr<FMetaHumanAssetDescription> AssetDescription, int32 OtherSelectedCount)
 {
-	ItemDetails->SetItem(AssetDescription.ToSharedPtr());
+	ItemDetails->SetItem(AssetDescription, OtherSelectedCount);
 }
 
 FReply SAssetGroupItemView::OnVerify() const
@@ -567,6 +706,12 @@ FReply SAssetGroupItemView::OnPackage() const
 	OnPackageCallback.ExecuteIfBound();
 	return FReply::Handled();
 }
+
+bool SAssetGroupItemView::EnableVerifyButton() const
+{
+	return ItemDetails->GetItem().IsValid();
 }
+
+} // namespace UE::MetaHuman
 
 #undef LOCTEXT_NAMESPACE

@@ -4,13 +4,22 @@
 #include "HAL/ThreadSafeBool.h"
 #include "Common/StatsCollector.h"
 #include "Common/FileSystem.h"
+#include "Core/AsyncHelpers.h"
 #include "BuildPatchVerify.h"
 #include "BuildPatchUtil.h"
 #include "HAL/UESemaphore.h"
 #include "IBuildManifestSet.h"
 #include "Misc/ConfigCacheIni.h"
 
-DEFINE_LOG_CATEGORY_STATIC(LogVerifier, Log, All);
+#include <thread>
+
+#if PLATFORM_MAC || PLATFORM_LINUX
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
+
+DECLARE_LOG_CATEGORY_EXTERN(LogVerifier, Warning, All);
+DEFINE_LOG_CATEGORY(LogVerifier);
 
 namespace BuildPatchServices
 {
@@ -41,12 +50,16 @@ namespace BuildPatchServices
 	class FVerifier : public IVerifier
 	{
 	public:
-		FVerifier(IFileSystem* FileSystem, IVerifierStat* InVerificationStat, EVerifyMode InVerifyMode, IBuildInstallerSharedContextPtr InSharedContext, IBuildManifestSet* InManifestSet, FString InVerifyDirectory, FString InStagedFileDirectory);
+		FVerifier(IFileSystem* FileSystem, IVerifierStat* InVerificationStat, EVerifyMode InVerifyMode,
+			IBuildInstallerSharedContextPtr InSharedContext, IBuildManifestSet* InManifestSet, 
+			FString InVerifyDirectory, FString InStagedFileDirectory, bool bUseSHA1StageFilenames, 
+			const TMap<FString, FString>& InPerFileSubdirectories);
 		~FVerifier() {}
 
 		// IControllable interface begin.
 		virtual void SetPaused(bool bInIsPaused) override;
 		virtual void Abort() override;
+		virtual void Reset() override;
 		// IControllable interface end.
 
 		// IVerifier interface begin.
@@ -56,8 +69,9 @@ namespace BuildPatchServices
 
 	private:
 		FString SelectFullFilePath(const FString& BuildFile);
-		EVerifyResult VerfiyFileSha(TArray<uint8>& ReadBuffer, const FString& BuildFile, const FFileManifest& BuildFileManifest);
-		EVerifyResult VerfiyFileSize(const FString& BuildFile, const FFileManifest& BuildFileManifest);
+		EVerifyResult VerifyFileSha(TArray<uint8>& ReadBuffer, const FString& BuildFile, const FFileManifest& BuildFileManifest);
+		EVerifyResult VerifyFileSize(const FString& BuildFile, const FFileManifest& BuildFileManifest);
+		EVerifyResult VerifySymlink(const FString& BuildFile, const FFileManifest& BuildFileManifest);
 
 	private:
 		const FString VerifyDirectory;
@@ -65,7 +79,9 @@ namespace BuildPatchServices
 		IFileSystem* const FileSystem;
 		IVerifierStat* const VerifierStat;
 		IBuildManifestSet* const ManifestSet;
+		const bool bUseSHA1StageFilenames;
 		IBuildInstallerSharedContextPtr SharedContext;
+		const TMap<FString, FString>& PerFileSubdirectories;
 
 		EVerifyMode VerifyMode;
 		TSet<FString> FilesToVerify;
@@ -92,19 +108,22 @@ namespace BuildPatchServices
 		void ProcessVerifyJobs(FSemaphore* ThreadDoneSem);
 	};
 
-	FVerifier::FVerifier(IFileSystem* InFileSystem, IVerifierStat* InVerificationStat, EVerifyMode InVerifyMode, IBuildInstallerSharedContextPtr InSharedContext, IBuildManifestSet* InManifestSet, FString InVerifyDirectory, FString InStagedFileDirectory)
+	FVerifier::FVerifier(IFileSystem* InFileSystem, IVerifierStat* InVerificationStat, EVerifyMode InVerifyMode, 
+		IBuildInstallerSharedContextPtr InSharedContext, IBuildManifestSet* InManifestSet, FString InVerifyDirectory, FString InStagedFileDirectory,
+		bool bUseSHA1StageFilenames, const TMap<FString, FString>& InPerFileSubdirectories)
 		: VerifyDirectory(MoveTemp(InVerifyDirectory))
 		, StagedFileDirectory(MoveTemp(InStagedFileDirectory))
 		, FileSystem(InFileSystem)
 		, VerifierStat(InVerificationStat)
 		, ManifestSet(InManifestSet)
+		, bUseSHA1StageFilenames(bUseSHA1StageFilenames)
 		, SharedContext(InSharedContext)
+		, PerFileSubdirectories(InPerFileSubdirectories)
 		, VerifyMode(InVerifyMode)
 		, bIsPaused(false)
 		, bShouldAbort(false)
 	{
 		ManifestSet->GetFilesTaggedForRepair(FilesToVerify);
-
 	}
 
 	void FVerifier::ProcessVerifyJobs(FSemaphore* ThreadDoneSem)
@@ -139,10 +158,31 @@ namespace BuildPatchServices
 			FileReadBuffer.SetNumUninitialized(4 << 20); // 4MB chunked reads.
 
 			FThreadVerifyJob& OurJob = ThreadJobList[OurJobIndex];
+			if (OurJob.BuildFileManifest == nullptr)
+			{
+				UE_LOGF(LogVerifier, Error, "FVerifier: Unable to find a file manifest for: %ls", *OurJob.FileName);
+				ThreadJobResults[OurJobIndex] = EVerifyResult::FileMissing;
+				continue;
+			}
+
+			const bool bIsSymlink = !OurJob.BuildFileManifest->SymlinkTarget.IsEmpty();
+			const bool bVerifySha = OurJob.bVerifySha;
 
 			VerifierStat->OnFileStarted(OurJob.FileName, OurJob.BuildFileManifest->FileSize);
 
-			EVerifyResult FileVerifyResult = OurJob.bVerifySha ? VerfiyFileSha(FileReadBuffer, OurJob.FileName, *OurJob.BuildFileManifest) : VerfiyFileSize(OurJob.FileName, *OurJob.BuildFileManifest);
+			EVerifyResult FileVerifyResult;
+			if (bIsSymlink)
+			{
+				FileVerifyResult = VerifySymlink(OurJob.FileName, *OurJob.BuildFileManifest);
+			}
+			else if (bVerifySha)
+			{
+				FileVerifyResult = VerifyFileSha(FileReadBuffer, OurJob.FileName, *OurJob.BuildFileManifest);
+			}
+			else
+			{
+				FileVerifyResult = VerifyFileSize(OurJob.FileName, *OurJob.BuildFileManifest);
+			}
 
 			VerifierStat->OnFileCompleted(OurJob.FileName, FileVerifyResult);
 
@@ -168,8 +208,21 @@ namespace BuildPatchServices
 		bShouldAbort = true;
 	}
 
+	void FVerifier::Reset()
+	{
+		bShouldAbort = false;
+	}
+
+	int32 ConfigMaxFileVerifyingTasks(int32 DefaultValue)
+	{
+		int32 ConfigMaxFileVerifyingTasks = DefaultValue;
+		GConfig->GetInt(TEXT("Portal.BuildPatch"), TEXT("MaxFileVerifyingTasks"), ConfigMaxFileVerifyingTasks, GEngineIni);
+		return FMath::Clamp(ConfigMaxFileVerifyingTasks, 1, DefaultValue);
+	}
+
 	EVerifyResult FVerifier::Verify(TArray<FString>& CorruptFiles)
 	{
+		bShouldAbort = false;
 		TRACE_CPUPROFILER_EVENT_SCOPE(Verify);
 		bShouldAbort = false;
 		EVerifyResult VerifyResult = EVerifyResult::Success;
@@ -188,7 +241,8 @@ namespace BuildPatchServices
 
 		// Select verify function.
 		const bool bVerifyShaMode = VerifyMode == EVerifyMode::ShaVerifyAllFiles || VerifyMode == EVerifyMode::ShaVerifyTouchedFiles;
-
+		
+		UE_LOGF(LogVerifier, Verbose, "FVerifier: Setup progress tracking: files %d, mode %ls.", VerifyList.Num(), LexToString(VerifyMode));
 
 		ThreadJobList.Reset();
 		ThreadJobResults.Reset();
@@ -260,7 +314,7 @@ namespace BuildPatchServices
 			if (FileVerifyResult != EVerifyResult::Success)
 			{
 				CorruptFiles.Add(ThreadJobList[i].FileName);
-				UE_LOG(LogVerifier, Warning, TEXT("File verification failed on: %s (cause = %d)"), *ThreadJobList[i].FileName, FileVerifyResult);
+				UE_LOGF(LogVerifier, Warning, "File verification failed on: %ls (cause = %d)", *ThreadJobList[i].FileName, EnumToUnderlyingType(FileVerifyResult));
 				if (VerifyResult == EVerifyResult::Success)
 				{
 					VerifyResult = FileVerifyResult;
@@ -287,28 +341,42 @@ namespace BuildPatchServices
 		FString FullFilePath;
 		if (StagedFileDirectory.IsEmpty() == false)
 		{
-			FullFilePath = StagedFileDirectory / BuildFile;
+			FString BuildFilenameToUse = BuildFile;
+			if (bUseSHA1StageFilenames)
+			{
+				const FFileManifest* FileManifest = ManifestSet->GetNewFileManifest(BuildFile);
+				if (FileManifest != nullptr)
+				{
+					FBuildPatchUtils::SHAToBase32(FileManifest->SHA1Hash, BuildFilenameToUse);
+				}
+				else
+				{
+					UE_LOGF(LogVerifier, Error, "FVerifier: Failed to get manifest for file %ls", *BuildFile);
+				}
+			}
+			FullFilePath = StagedFileDirectory / BuildFilenameToUse;
 			int64 FileSize;
 			if (FileSystem->GetFileSize(*FullFilePath, FileSize))
 			{
 				return FullFilePath;
 			}
 		}
-		FullFilePath = VerifyDirectory / BuildFile;
-		return FullFilePath;
+
+		return FBuildPatchUtils::ResolveInstallationFileName(VerifyDirectory, PerFileSubdirectories, BuildFile);
 	}
 
-	EVerifyResult FVerifier::VerfiyFileSha(TArray<uint8>& ReadBuffer, const FString& BuildFile, const FFileManifest& BuildFileManifest)
+	EVerifyResult FVerifier::VerifyFileSha(TArray<uint8>& ReadBuffer, const FString& BuildFile, const FFileManifest& BuildFileManifest)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(VerifyFileSha);
 		ISpeedRecorder::FRecord ActivityRecord;
 		EVerifyResult VerifyResult;
 		const FString FileToVerify = SelectFullFilePath(BuildFile);
-		uint8 ReturnValue = 0;
 		TUniquePtr<FArchive> FileReader = FileSystem->CreateFileReader(*FileToVerify);
+		int64 FileReaderPrevTell = 0;
 		VerifierStat->OnFileProgress(BuildFile, 0);
 		if (FileReader.IsValid())
 		{
+			FileReaderPrevTell = FileReader->Tell();
 			const int64 FileSize = FileReader->TotalSize();
 			if (FileSize != BuildFileManifest.FileSize)
 			{
@@ -348,12 +416,13 @@ namespace BuildPatchServices
 				}
 				HashState.Final();
 				HashState.GetHash(HashValue.Hash);
-				if (HashValue == BuildFileManifest.FileHash)
+				if (HashValue == BuildFileManifest.SHA1Hash)
 				{
 					VerifyResult = EVerifyResult::Success;
 				}
 				else if (!bShouldAbort)
 				{
+					UE_LOGF(LogVerifier, Error, "FVerifier: Hash check failed for %ls. Calculated SHA1: %ls, Manifest SHA1: %ls", *BuildFile, *HashValue.ToString(), *BuildFileManifest.SHA1Hash.ToString());
 					VerifyResult = EVerifyResult::HashCheckFailed;
 				}
 				else
@@ -371,6 +440,7 @@ namespace BuildPatchServices
 		{
 			VerifyResult = EVerifyResult::FileMissing;
 		}
+
 		if (VerifyResult != EVerifyResult::Success)
 		{
 			VerifierStat->OnFileProgress(BuildFile, BuildFileManifest.FileSize);
@@ -379,7 +449,7 @@ namespace BuildPatchServices
 		return VerifyResult;
 	}
 
-	EVerifyResult FVerifier::VerfiyFileSize(const FString& BuildFile, const FFileManifest& BuildFileManifest)
+	EVerifyResult FVerifier::VerifyFileSize(const FString& BuildFile, const FFileManifest& BuildFileManifest)
 	{
 		// Pause if necessary.
 		while (bIsPaused && !bShouldAbort)
@@ -388,8 +458,8 @@ namespace BuildPatchServices
 		}
 
 		VerifierStat->OnFileProgress(BuildFile, 0);
-		int64 FileSize;
-		EVerifyResult VerifyResult;
+		int64 FileSize = 0;
+		EVerifyResult VerifyResult = EVerifyResult::FileSizeFailed;
 		if (FileSystem->GetFileSize(*SelectFullFilePath(BuildFile), FileSize))
 		{
 			if (FileSize == BuildFileManifest.FileSize)
@@ -411,10 +481,54 @@ namespace BuildPatchServices
 		return VerifyResult;
 	}
 
-	IVerifier* FVerifierFactory::Create(IFileSystem* FileSystem, IVerifierStat* VerifierStat, EVerifyMode VerifyMode, IBuildInstallerSharedContextPtr SharedContext, IBuildManifestSet* ManifestSet, FString VerifyDirectory, FString StagedFileDirectory)
+	EVerifyResult FVerifier::VerifySymlink(const FString& BuildFile, const FFileManifest& BuildFileManifest)
+	{
+		VerifierStat->OnFileProgress(BuildFile, 0);
+		EVerifyResult VerifyResult = EVerifyResult::HashCheckFailed;
+#if PLATFORM_MAC || PLATFORM_LINUX
+		// Load the symlink
+		TArray<ANSICHAR> SymlinkTargetAnsi;
+		SymlinkTargetAnsi.AddZeroed(FPlatformMisc::GetMaxPathLength() + 1);
+		if (readlink(TCHAR_TO_UTF8(*SelectFullFilePath(BuildFile)), SymlinkTargetAnsi.GetData(), SymlinkTargetAnsi.Num() - 1) != -1)
+		{
+			// Check the path is correct
+			const FString SymlinkTarget = UTF8_TO_TCHAR(SymlinkTargetAnsi.GetData());
+			if (SymlinkTarget == BuildFileManifest.SymlinkTarget)
+			{
+				VerifyResult = EVerifyResult::Success;
+			}
+			else
+			{
+				VerifyResult = EVerifyResult::HashCheckFailed;
+			}
+		}
+		// If the symlink does not exist
+		else if (errno == ENOENT)
+		{
+			VerifyResult = EVerifyResult::FileMissing;
+		}
+		// Otherwise we treat as not being able to open the link (e.g. permission error or not a link)
+		else
+		{
+			VerifyResult = EVerifyResult::OpenFileFailed;
+		}
+#else
+		// Cannot verify on unsupported platforms
+		VerifyResult = EVerifyResult::Success;
+#endif
+		VerifierStat->OnFileProgress(BuildFile, BuildFileManifest.FileSize);
+
+		ThreadProcessedBytes.fetch_add(BuildFileManifest.FileSize, std::memory_order_release);
+		return VerifyResult;
+	}
+
+	IVerifier* FVerifierFactory::Create(IFileSystem* FileSystem, IVerifierStat* VerifierStat, EVerifyMode VerifyMode, 
+		IBuildInstallerSharedContextPtr SharedContext, IBuildManifestSet* ManifestSet, FString VerifyDirectory, FString StagedFileDirectory,
+		bool bUseSHA1StageFilenames, const TMap<FString, FString>& PerFileSubdirectories)
 	{
 		check(FileSystem != nullptr);
 		check(VerifierStat != nullptr);
-		return new FVerifier(FileSystem, VerifierStat, VerifyMode, SharedContext, ManifestSet, MoveTemp(VerifyDirectory), MoveTemp(StagedFileDirectory));
+		check(ManifestSet != nullptr);
+		return new FVerifier(FileSystem, VerifierStat, VerifyMode, SharedContext, ManifestSet, MoveTemp(VerifyDirectory), MoveTemp(StagedFileDirectory), bUseSHA1StageFilenames, PerFileSubdirectories);
 	}
 }

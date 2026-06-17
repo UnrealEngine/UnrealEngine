@@ -110,7 +110,7 @@ public:
 	/**
 	 * Removes all null tracks from this binding
 	 */
-	MOVIESCENE_API void RemoveNullTracks();
+	MOVIESCENE_API bool RemoveNullTracks();
 
 	/**
 	 * @return All tracks in this binding

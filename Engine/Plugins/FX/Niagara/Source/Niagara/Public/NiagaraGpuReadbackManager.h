@@ -45,11 +45,11 @@ public:
 	NIAGARA_API ~FNiagaraGpuReadbackManager();
 
 	// Tick call which polls for completed readbacks
-	NIAGARA_API void Tick();
+	NIAGARA_API void Tick(FRHICommandListImmediate& RHICmdList);
 	
 private:
 	// Internal tick impl
-	void TickInternal(bool bAssumeGpuIdle);
+	void TickInternal(FRHICommandListImmediate& RHICmdList, bool bAssumeGpuIdle);
 
 public:
 	// Wait for all pending readbacks to complete

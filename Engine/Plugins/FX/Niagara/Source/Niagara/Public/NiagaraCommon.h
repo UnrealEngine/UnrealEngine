@@ -27,6 +27,7 @@ class UNiagaraSystem;
 class UNiagaraScript;
 class UNiagaraDataInterface;
 class UNiagaraEmitter;
+struct FNiagaraEmitterHandle;
 class FNiagaraSystemInstance;
 class UNiagaraParameterCollection;
 class UNiagaraParameterDefinitionsBase;
@@ -51,10 +52,9 @@ using FNiagaraShaderMapRef = TRefCountPtr<FNiagaraShaderMap>;
 
 #define NIAGARA_VERBOSE_LOGGING_ENABLED (!NO_LOGGING && !UE_BUILD_SHIPPING)
 
-
-#ifndef NIAGARA_COMPUTEDEBUG_ENABLED
-	#define NIAGARA_COMPUTEDEBUG_ENABLED WITH_EDITOR
-#endif
+#define NIAGARA_COMPUTEDEBUG_ENABLED_IN_EDITOR	1
+#define NIAGARA_COMPUTEDEBUG_ENABLED_IN_COOKED	0
+#define NIAGARA_COMPUTEDEBUG_ENABLED ((WITH_EDITOR && NIAGARA_COMPUTEDEBUG_ENABLED_IN_EDITOR) || (!WITH_EDITOR && NIAGARA_COMPUTEDEBUG_ENABLED_IN_COOKED))
 
 #define WITH_NIAGARA_GPU_PROFILER_EDITOR (WITH_EDITOR && STATS)
 #define WITH_NIAGARA_GPU_PROFILER ((WITH_PARTICLE_PERF_STATS && !UE_BUILD_SHIPPING) || WITH_NIAGARA_GPU_PROFILER_EDITOR)
@@ -497,8 +497,10 @@ struct FNiagaraFunctionSignature
 	{
 	}
 
-	FNiagaraFunctionSignature(FName InName, TArray<FNiagaraVariable>& InInputs, TArray<FNiagaraVariable>& InOutputs, FName InSource, bool bInRequiresContext, bool bInMemberFunction)
+	FNiagaraFunctionSignature(FName InName, TConstArrayView<FNiagaraVariable> InInputs, TConstArrayView<FNiagaraVariableBase> InOutputs, bool bInRequiresContext, bool bInMemberFunction)
 		: Name(InName)
+		, Inputs(InInputs)
+		, Outputs(InOutputs)
 		, bRequiresContext(bInRequiresContext)
 		, bRequiresExecPin(false)
 		, bMemberFunction(bInMemberFunction)
@@ -516,17 +518,6 @@ struct FNiagaraFunctionSignature
 		, RequiredInputs(INDEX_NONE)
 		, RequiredOutputs(INDEX_NONE)
 	{
-		Inputs.Reserve(InInputs.Num());
-		for (FNiagaraVariable& Var : InInputs)
-		{
-			Inputs.Add(Var);
-		}
-		
-		Outputs.Reserve(InOutputs.Num());
-		for (FNiagaraVariable& Var : InOutputs)
-		{
-			Outputs.Add(Var);
-		}
 	}
 
 	bool operator!=(const FNiagaraFunctionSignature& Other) const
@@ -1225,6 +1216,50 @@ enum ENiagaraBindingSource : int
 	MaxBindingSource
 };
 
+USTRUCT()
+struct FNiagaraScriptDataKey
+{
+	GENERATED_BODY();
+
+	FNiagaraScriptDataKey()
+		: ScriptUsage(ENiagaraScriptUsage::Function)
+	{
+	}
+
+	FNiagaraScriptDataKey(const FGuid& InEmitterHandleId, ENiagaraScriptUsage InScriptUsage, const FGuid& InScriptUsageId)
+		: EmitterHandleId(InEmitterHandleId)
+		, ScriptUsage(InScriptUsage)
+		, ScriptUsageId(InScriptUsageId)
+	{
+	}
+
+	NIAGARA_API FNiagaraScriptDataKey(const FNiagaraEmitterHandle* EmitterHandle, const UNiagaraScript& Script);
+
+	FORCEINLINE bool operator==(const FNiagaraScriptDataKey& Other) const
+	{
+		return EmitterHandleId == Other.EmitterHandleId && 
+			ScriptUsage == Other.ScriptUsage &&
+			ScriptUsageId == Other.ScriptUsageId;
+	}
+
+	friend uint32 GetTypeHash(const FNiagaraScriptDataKey& Ref)
+	{
+		uint32 Hash = GetTypeHash(Ref.EmitterHandleId);
+		Hash = HashCombine(Hash, GetTypeHash(Ref.ScriptUsage));
+		Hash = HashCombine(Hash, GetTypeHash(Ref.ScriptUsageId));
+		return Hash;
+	}
+
+	UPROPERTY()
+	FGuid EmitterHandleId;
+
+	UPROPERTY()
+	ENiagaraScriptUsage ScriptUsage;
+
+	UPROPERTY()
+	FGuid ScriptUsageId;
+};
+
 #if STATS
 
 template<typename ElementType> class TSimpleRingBuffer;
@@ -1578,16 +1613,16 @@ namespace FNiagaraUtilities
 #endif
 
 	// Whether GPU particles are currently allowed. Could change depending on config and runtime switches.
-	bool AllowGPUParticles();
+	NIAGARA_API bool AllowGPUParticles();
 
 	// Whether compute shaders are allowed. Could change depending on config and runtime switches.
-	bool AllowComputeShaders();
+	NIAGARA_API bool AllowComputeShaders();
 
 	// Are we able to use the GPU for culling?
-	bool AllowGPUCulling();
+	NIAGARA_API bool AllowGPUCulling();
 
 	// Are we able to use the GPU for sorting?
-	bool AllowGPUSorting();
+	NIAGARA_API bool AllowGPUSorting();
 
 	//-TODO: Consider deprecating these methods if we don't need the ShaderPlatform
 	inline bool AllowGPUParticles(EShaderPlatform ShaderPlatform) { return AllowGPUParticles(); }
@@ -1636,25 +1671,25 @@ namespace FNiagaraUtilities
 	Converts a Niagara format into a EPixelFormat, will look for fallback options if the requested format can not be satisfied based on the RequiredCapabilities.
 	If the return value optional is invalid that means no format was found.
 	*/
-	NIAGARA_API TOptional<EPixelFormat> BufferFormatToPixelFormat(ENiagaraGpuBufferFormat NiagaraFormat, EPixelFormatCapabilities RequiredCapabilities, int NumberOfChannels = 1);
+	NIAGARA_API TOptional<EPixelFormat> BufferFormatToPixelFormat(ENiagaraGpuBufferFormat NiagaraFormat, EPixelFormatCapabilities RequiredCapabilities, int NumberOfChannels, UObject* RequesterForDebugging);
 
 	/**
 	Converts a Niagara format into a ETextureRenderTargetFormat, will look for fallback options if the requested format can not be satisfied based on the RequiredCapabilities.
 	If the return value optional is invalid that means no format was found.
 	*/
-	NIAGARA_API TOptional<ETextureRenderTargetFormat> BufferFormatToRenderTargetFormat(ENiagaraGpuBufferFormat NiagaraFormat, EPixelFormatCapabilities RequiredCapabilities);
+	NIAGARA_API TOptional<ETextureRenderTargetFormat> BufferFormatToRenderTargetFormat(ENiagaraGpuBufferFormat NiagaraFormat, EPixelFormatCapabilities RequiredCapabilities, UObject* RequesterForDebugging);
 
 	NIAGARA_API FString SanitizeNameForObjectsAndPackages(const FString& InName);
 
 	NIAGARA_API FNiagaraVariable ResolveAliases(const FNiagaraVariable& InVar, const FNiagaraAliasContext& InContext);
 
-	UE_DEPRECATED(5.3, "Please update your code to include EPixelFormatCapabilities.")
-	NIAGARA_API EPixelFormat BufferFormatToPixelFormat(ENiagaraGpuBufferFormat NiagaraFormat);
-	UE_DEPRECATED(5.3, "Please update your code to include EPixelFormatCapabilities.")
-	NIAGARA_API ETextureRenderTargetFormat BufferFormatToRenderTargetFormat(ENiagaraGpuBufferFormat NiagaraFormat);
+	UE_DEPRECATED(5.8, "Please update your code to include the caller information.")
+	NIAGARA_API TOptional<EPixelFormat> BufferFormatToPixelFormat(ENiagaraGpuBufferFormat NiagaraFormat, EPixelFormatCapabilities RequiredCapabilities, int NumberOfChannels = 1);
+	UE_DEPRECATED(5.8, "Please update your code to include the caller information.")
+	NIAGARA_API TOptional<ETextureRenderTargetFormat> BufferFormatToRenderTargetFormat(ENiagaraGpuBufferFormat NiagaraFormat, EPixelFormatCapabilities RequiredCapabilities);
 };
 
-USTRUCT()
+USTRUCT(BlueprintInternalUseOnly)
 struct FNiagaraUserParameterBinding
 {
 	GENERATED_USTRUCT_BODY()
@@ -1663,6 +1698,7 @@ struct FNiagaraUserParameterBinding
 
 	NIAGARA_API FNiagaraUserParameterBinding(const FNiagaraTypeDefinition& InMaterialDef);
 
+	/** Link to a User Parameter to control a value within a Niagara System. */
 	UPROPERTY(EditAnywhere, Category = "User Parameter")
 	FNiagaraVariable Parameter;
 

@@ -17,8 +17,10 @@ void serialize(Archive& archive, Configuration& config) {
             config.loadTwistSwingBehavior,
             config.translationType,
             config.rotationType,
-            config.rotationOrder,
-            config.scaleType);
+            config.scaleType,
+            config.translationPruningThreshold,
+            config.rotationPruningThreshold,
+            config.scalePruningThreshold);
 }
 
 }  // namespace rl4

@@ -23,8 +23,6 @@ void ExportTextAsClipboardEditorData(const FClipboardEditorData& InClipboardEdit
 bool ImportTextAsClipboardEditorData(const UScriptStruct* InTargetType, TNotNull<UStateTreeEditorData*> InTargetTree, TNotNull<UObject*> InOwner,
                                      FClipboardEditorData& OutClipboardEditorData, bool bProcessBuffer = true);
 
-void RemoveInvalidBindings(TNotNull<UStateTreeEditorData*> InEditorData);
-
 void AddErrorNotification(const FText& InText, float InExpiredDuration = 5.f);
 
 USTRUCT()
@@ -77,6 +75,7 @@ struct FClipboardEditorData
 
 private:
 	void CollectBindingsForEditorNodes(TNotNull<const UStateTreeEditorData*> InStateTree, TConstArrayView<FStateTreeEditorNode> InEditorNodes);
+	void CollectBindingsForTransitions(TNotNull<const UStateTreeEditorData*> InStateTree, TConstArrayView<FStateTreeTransition> InEditorNodes);
 
 	UPROPERTY()
 	TArray<FStateTreeEditorNode> EditorNodesBuffer;

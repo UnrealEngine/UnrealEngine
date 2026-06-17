@@ -13,6 +13,7 @@ using HordeServer.Storage;
 using HordeServer.Utilities;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using MongoDB.Bson;
 
@@ -47,17 +48,19 @@ namespace HordeServer.Logs
 		private readonly IEnumerable<ILogExtAuthProvider> _authProviders;
 		private readonly IEnumerable<ILogExtIssueProvider> _issueProviders;
 		private readonly IOptionsSnapshot<ComputeConfig> _computeConfig;
+		private readonly ILogger _logger;
 
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		public LogsController(ILogCollection logCollection, StorageService storageService, IEnumerable<ILogExtAuthProvider> authProviders, IEnumerable<ILogExtIssueProvider> issueProviders, IOptionsSnapshot<ComputeConfig> computeConfig)
+		public LogsController(ILogCollection logCollection, StorageService storageService, IEnumerable<ILogExtAuthProvider> authProviders, IEnumerable<ILogExtIssueProvider> issueProviders, IOptionsSnapshot<ComputeConfig> computeConfig, ILogger<LogsController> logger)
 		{
 			_logCollection = logCollection;
 			_storageService = storageService;
 			_authProviders = authProviders;
 			_issueProviders = issueProviders;
 			_computeConfig = computeConfig;
+			_logger = logger;
 		}
 
 		/// <summary>
@@ -355,7 +358,16 @@ namespace HordeServer.Logs
 			List<GetLogEventResponse> responses = new List<GetLogEventResponse>();
 			foreach (ILogAnchor anchor in anchors)
 			{
-				ILogEventData logEventData = await anchor.GetDataAsync(cancellationToken);
+				ILogEventData logEventData;
+				try
+				{
+					logEventData = await anchor.GetDataAsync(cancellationToken);
+				}
+				catch (StorageException ex)
+				{
+					_logger.LogWarning(ex, "Unable to read log event data for log {LogId} at line {LineIndex} (data may have been garbage collected)", logId, anchor.LineIndex);
+					continue;
+				}
 
 				int? issueId = null;
 				if (anchor.SpanId != null && !spanIdToIssueId.TryGetValue(anchor.SpanId.Value, out issueId))
@@ -370,6 +382,85 @@ namespace HordeServer.Logs
 				responses.Add(CreateGetLogEventResponse(anchor, logEventData, issueId));
 			}
 			return responses;
+		}
+
+		/// <summary>
+		/// Retrieve events for multiple logs in a single request
+		/// </summary>
+		/// <param name="request">Request containing log ids to fetch events for</param>
+		/// <param name="cancellationToken">Cancellation token for the request</param>
+		/// <returns>Events grouped by log id</returns>
+		[HttpPost]
+		[Route("/api/v1/logs/events")]
+		[ProducesResponseType(typeof(GetBatchLogEventsResponse), 200)]
+		public async Task<ActionResult<GetBatchLogEventsResponse>> GetBatchEventsAsync([FromBody] GetBatchLogEventsRequest request, CancellationToken cancellationToken = default)
+		{
+			GetBatchLogEventsResponse response = new GetBatchLogEventsResponse();
+
+			foreach (string logIdStr in request.LogIds)
+			{
+				LogId logId = LogId.Parse(logIdStr);
+				ILog? log = await _logCollection.GetAsync(logId, cancellationToken);
+				if (log == null)
+				{
+					continue;
+				}
+				if (!await AuthorizeAsync(log, LogAclAction.ViewLog, User, cancellationToken))
+				{
+					continue;
+				}
+
+				List<ILogAnchor> anchors = await log.GetAnchorsAsync(null, null, null, cancellationToken);
+
+				IEnumerable<ILogAnchor> matchingAnchors = anchors;
+				if (request.Severity != null)
+				{
+					matchingAnchors = anchors.Where(a => a.Severity == request.Severity.Value);
+				}
+
+				List<ILogAnchor> matchingList = matchingAnchors.ToList();
+				int total = matchingList.Count;
+
+				if (total == 0)
+				{
+					continue;
+				}
+
+				IEnumerable<ILogAnchor> anchorsToFetch = request.Count != null ? matchingList.Take(request.Count.Value) : matchingList;
+
+				Dictionary<ObjectId, int?> spanIdToIssueId = new Dictionary<ObjectId, int?>();
+				List<GetLogEventResponse> events = new List<GetLogEventResponse>();
+
+				foreach (ILogAnchor anchor in anchorsToFetch)
+				{
+					ILogEventData logEventData;
+					try
+					{
+						logEventData = await anchor.GetDataAsync(cancellationToken);
+					}
+					catch (StorageException ex)
+					{
+						_logger.LogWarning(ex, "Unable to read log event data for log {LogId} at line {LineIndex} (data may have been garbage collected)", logId, anchor.LineIndex);
+						continue;
+					}
+
+					int? issueId = null;
+					if (anchor.SpanId != null && !spanIdToIssueId.TryGetValue(anchor.SpanId.Value, out issueId))
+					{
+						foreach (ILogExtIssueProvider issueProvider in _issueProviders)
+						{
+							issueId ??= await issueProvider.GetIssueIdAsync(anchor.SpanId.Value, cancellationToken);
+						}
+						spanIdToIssueId[anchor.SpanId.Value] = issueId;
+					}
+
+					events.Add(CreateGetLogEventResponse(anchor, logEventData, issueId));
+				}
+
+				response.LogEvents[logIdStr] = new BatchLogEventsEntry { Total = total, Events = events };
+			}
+
+			return response;
 		}
 
 		/// <summary>

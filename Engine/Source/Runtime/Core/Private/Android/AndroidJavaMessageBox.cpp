@@ -47,7 +47,7 @@ FName FJavaAndroidMessageBox::GetClassName()
 	}
 	else
 	{
-		return FName("");
+		return FName();
 	}
 }
 

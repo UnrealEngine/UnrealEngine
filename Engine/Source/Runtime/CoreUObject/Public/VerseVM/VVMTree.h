@@ -16,55 +16,59 @@ struct TIntrusiveTree
 	TWriteBarrier<DerivedType> Prev;
 	TWriteBarrier<DerivedType> Next;
 
-	TIntrusiveTree(FAccessContext Context, DerivedType* Parent)
+	TIntrusiveTree(FAccessContext Context, DerivedType* Parent, EWriteMode WriteMode = EWriteMode::Default)
 		: Parent(Context, Parent)
 	{
-		if (Parent)
+		switch (WriteMode)
 		{
-			if (Parent->LastChild)
-			{
-				Prev.Set(Context, Parent->LastChild.Get());
-				Parent->LastChild->Next.Set(Context, This());
-			}
-			Parent->LastChild.Set(Context, This());
+			case EWriteMode::Default:
+				AttachToParent<EWriteMode::Default>(Context);
+				break;
+			case EWriteMode::NonTransactional:
+				AttachToParent<EWriteMode::NonTransactional>(Context);
+				break;
+			case EWriteMode::Transactional:
+				AttachToParent<EWriteMode::Transactional>(Context);
+				break;
 		}
 	}
 
-	template <bool bTransactional>
+	template <EWriteMode WriteMode>
 	void Detach(FAllocationContext Context)
 	{
 		if (Parent && Parent->LastChild.Get() == This())
 		{
 			V_DIE_IF(Next);
-			Parent->LastChild.template Set<bTransactional>(Context, Prev.Get());
+			Parent->LastChild.template Set<WriteMode>(Context, Prev.Get());
 		}
 		if (Prev)
 		{
 			V_DIE_UNLESS(Prev->Next.Get() == This());
-			Prev->Next.template Set<bTransactional>(Context, Next.Get());
+			Prev->Next.template Set<WriteMode>(Context, Next.Get());
 		}
 		if (Next)
 		{
 			V_DIE_UNLESS(Next->Prev.Get() == This());
-			Next->Prev.template Set<bTransactional>(Context, Prev.Get());
+			Next->Prev.template Set<WriteMode>(Context, Prev.Get());
 		}
-		Prev.template Reset<bTransactional>(Context);
-		Next.template Reset<bTransactional>(Context);
+		Prev.template Reset<WriteMode>();
+		Next.template Reset<WriteMode>();
 	}
 
 	void Detach(FAllocationContext Context)
 	{
-		Detach<false>(::MoveTemp(Context));
+		Detach<EWriteMode::NonTransactional>(::MoveTemp(Context));
 	}
 
 	void DetachTransactionally(FAllocationContext Context)
 	{
-		Detach<true>(::MoveTemp(Context));
+		Detach<EWriteMode::Transactional>(::MoveTemp(Context));
 	}
 
 	// Visit each element of the subtree rooted at `this`.
+	// This visits nodes in pre-order: parents are visited before children.
 	template <typename FunctionType>
-	void ForEach(FunctionType&& Function)
+	void ForEachInPreOrder(FunctionType&& Function)
 	{
 		if (LIKELY(!LastChild.Get()))
 		{
@@ -97,6 +101,21 @@ struct TIntrusiveTree
 		Visitor.Visit(LastChild, TEXT("LastChild"));
 		Visitor.Visit(Prev, TEXT("Prev"));
 		Visitor.Visit(Next, TEXT("Next"));
+	}
+
+private:
+	template <EWriteMode WriteMode>
+	void AttachToParent(FAccessContext Context)
+	{
+		if (Parent)
+		{
+			if (Parent->LastChild)
+			{
+				Prev.template Set<WriteMode>(Context, Parent->LastChild.Get());
+				Parent->LastChild->Next.template Set<WriteMode>(Context, This());
+			}
+			Parent->LastChild.template Set<WriteMode>(Context, This());
+		}
 	}
 };
 } // namespace Verse

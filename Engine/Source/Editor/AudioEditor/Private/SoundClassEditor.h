@@ -4,16 +4,18 @@
 
 #include "AudioDefines.h"
 #include "CoreMinimal.h"
-#include "UObject/GCObject.h"
-#include "Widgets/DeclarativeSyntaxSupport.h"
-#include "Toolkits/IToolkitHost.h"
 #include "EditorUndoClient.h"
 #include "GraphEditor.h"
 #include "ISoundClassEditor.h"
+#include "Toolkits/IToolkitHost.h"
+#include "UObject/GCObject.h"
+#include "Widgets/DeclarativeSyntaxSupport.h"
 
 class IDetailsView;
 class UEdGraph;
 class USoundClass;
+class USoundClassGraphNode;
+class SFindInSoundClassGraph;
 
 namespace Audio
 {
@@ -63,7 +65,7 @@ public:
 	virtual FLinearColor GetWorldCentricTabColorScale() const override;
 
 	/** ISoundClassEditor interface */
-	void CreateSoundClass(class UEdGraphPin* FromPin, const FVector2D& Location, const FString& Name) override;
+	virtual void CreateSoundClass(class UEdGraphPin* FromPin, const FVector2D& Location, const FString& Name) override;
 
 	/** FEditorUndoClient Interface */
 	virtual void PostUndo(bool bSuccess) override;
@@ -72,6 +74,7 @@ public:
 private:
 	TSharedRef<SDockTab> SpawnTab_GraphCanvas(const FSpawnTabArgs& Args);
 	TSharedRef<SDockTab> SpawnTab_Properties(const FSpawnTabArgs& Args);
+	TSharedRef<SDockTab> SpawnTab_Find(const FSpawnTabArgs& Args);
 
 private:
 	/** Creates all internal widgets for the tabs to point at */
@@ -110,6 +113,12 @@ private:
 	void ToggleMute();
 	bool CanExcuteToggleMute() const;
 	bool IsMuteToggled() const;
+	
+	virtual void FindInContentBrowser_Execute() override;
+	void OnLaunchReferenceViewer() const;
+	
+	/** Show and focus the Find in Sound Class Graph tab. */
+	void ShowFindInSoundClassGraph();
 
 private:
 	/** The SoundClass asset being inspected */
@@ -120,6 +129,9 @@ private:
 
 	/** Property View */
 	TSharedPtr<class IDetailsView> DetailsView;
+	
+	/** Find in Sound Class Graph widget. */
+	TSharedPtr<SFindInSoundClassGraph> FindWidget;
 
 	/** Command list for this editor */
 	TSharedPtr<FUICommandList> GraphEditorCommands;
@@ -132,10 +144,14 @@ private:
 	/**	The tab ids for all the tabs used */
 	static const FName GraphCanvasTabId;
 	static const FName PropertiesTabId;
+	static const FName FindInSoundClassGraphTabId;
 
 	/** Bind to commands. */
 	void BindCommands();
 
 	/** Helper function to grow the toolbar and add custom buttons */
 	void ExtendToolbar();
+	
+	/** Select & zoom to result */
+	void OnSearchResultActivated(USoundClassGraphNode* Node);
 };

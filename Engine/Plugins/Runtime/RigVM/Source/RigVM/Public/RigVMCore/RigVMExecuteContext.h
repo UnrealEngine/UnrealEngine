@@ -37,45 +37,76 @@
 #define UE_API RIGVM_API
 
 class URigVM;
+class URigVMHost;
 struct FRigVMDispatchFactory;
 struct FRigVMExecuteContext;
 struct FRigVMExtendedExecuteContext;
 struct FRigVMLogSettings;
+struct FRigVMCallableInfo;
+struct FRigVMFunction;
 
-extern RIGVM_API TAutoConsoleVariable<bool> CVarRigVMReportAllMessages;
+extern UE_API TAutoConsoleVariable<bool> CVarRigVMReportAllMessages;
 
-USTRUCT()
+enum class ERigVMSliceType : uint8
+{
+	Invalid,
+	Loop,
+	Callable
+};
+
 struct FRigVMSlice
 {
 public:
 
-	GENERATED_BODY()
-
 	FRigVMSlice()
-	: LowerBound(0)
+    : SliceType(ERigVMSliceType::Invalid)
+	, LowerBound(0)
 	, UpperBound(0)
 	, Index(INDEX_NONE)
 	, Offset(0)
-	, InstructionIndex(INDEX_NONE)
+	, InstructionOrCallableIndex(INDEX_NONE)
 	{
 		Reset();
 	}
 
-	FRigVMSlice(int32 InCount)
-		: LowerBound(0)
-		, UpperBound(InCount - 1)
-		, Index(INDEX_NONE)
-		, Offset(0)
-		, InstructionIndex(INDEX_NONE)
+	static FRigVMSlice MakeForLoop(int32 InCount)
 	{
-		Reset();
+		FRigVMSlice Slice;
+		Slice.SliceType = ERigVMSliceType::Loop;
+		Slice.UpperBound = InCount - 1;
+		Slice.Reset();
+		return Slice;
+	}
+
+	static FRigVMSlice MakeForCallable()
+	{
+		FRigVMSlice Slice;
+		Slice.SliceType = ERigVMSliceType::Callable;
+		// for callables the upperbound of 0 represents a single slice
+		Slice.Reset();
+		return Slice;
 	}
 
 	bool IsValid() const
 	{ 
-		return Index != INDEX_NONE;
+		return Index != INDEX_NONE && SliceType != ERigVMSliceType::Invalid;
 	}
-	
+
+	ERigVMSliceType GetType() const
+	{
+		return SliceType;
+	}
+
+	bool IsLoop() const
+	{
+		return SliceType == ERigVMSliceType::Loop;
+	}
+
+	bool IsCallable() const
+	{
+		return SliceType == ERigVMSliceType::Callable;
+	}
+
 	bool IsComplete() const
 	{
 		return Index > UpperBound;
@@ -111,14 +142,14 @@ public:
 		Offset = InSliceOffset;
 	}
 
-	int32 GetInstructionIndex() const
+	int32 GetInstructionOrCallableIndex() const
 	{
-		return InstructionIndex;
+		return InstructionOrCallableIndex;
 	}
 
-	void SetInstructionIndex(int32 InInstructionIndex)
+	void SetInstructionOrCallableIndex(int32 InInstructionOrCallableIndex)
 	{
-		InstructionIndex = InInstructionIndex;
+		InstructionOrCallableIndex = InInstructionOrCallableIndex;
 	}
 
 	int32 Num() const
@@ -189,16 +220,17 @@ public:
 
 	uint32 GetHash() const
 	{
-		return HashCombine(GetTypeHash(LowerBound), GetTypeHash(Index));
+		return HashCombine(GetTypeHash(SliceType), GetTypeHash(LowerBound), GetTypeHash(Index));
 	}
 
 private:
 
+	ERigVMSliceType SliceType;
 	int32 LowerBound;
 	int32 UpperBound;
 	int32 Index;
 	int32 Offset;
-	int32 InstructionIndex;
+	int32 InstructionOrCallableIndex;
 };
 
 USTRUCT()
@@ -278,15 +310,18 @@ struct FRigVMExecuteContext : public FRigVMExecutePin
 	GENERATED_BODY()
 
 	FRigVMExecuteContext()
-		: EventName(NAME_None)
+		: InstructionIndex(0)
+		, EventName(NAME_None)
 		, FunctionName(NAME_None)
-		, InstructionIndex(0)
 		, NumExecutions(0)
 		, DeltaTime(0.0)
 		, AbsoluteTime(0.0)
 		, FramesPerSecond(1.0 / 60.0)
 #if WITH_EDITOR
 		, bHostBeingDebugged(false)
+#endif
+#if RIGVM_TRACE_ENABLED
+		, bHostPlayingRewindDebugTrace(false)
 #endif
 		, RuntimeSettings()
 		, NameCache(nullptr)
@@ -303,9 +338,9 @@ struct FRigVMExecuteContext : public FRigVMExecutePin
 	{
 	}
 
-	virtual ~FRigVMExecuteContext() {}
+	virtual ~FRigVMExecuteContext() = default;
 
-	void Log(const FRigVMLogSettings& InLogSettings, const FString& InMessage) const
+	virtual void Log(const FRigVMLogSettings& InLogSettings, const FString& InMessage) const
 	{
 		if(RuntimeSettings.LogFunction.IsValid())
 		{
@@ -315,15 +350,15 @@ struct FRigVMExecuteContext : public FRigVMExecutePin
 		{
 			if(InLogSettings.Severity == EMessageSeverity::Error)
 			{
-				UE_LOG(LogRigVM, Error, TEXT("Instruction %d: %s"), InstructionIndex, *InMessage);
+				UE_LOGF(LogRigVM, Error, "Instruction %d: %ls", InstructionIndex, *InMessage);
 			}
 			else if(InLogSettings.Severity == EMessageSeverity::Warning)
 			{
-				UE_LOG(LogRigVM, Warning, TEXT("Instruction %d: %s"), InstructionIndex, *InMessage);
+				UE_LOGF(LogRigVM, Warning, "Instruction %d: %ls", InstructionIndex, *InMessage);
 			}
 			else
 			{
-				UE_LOG(LogRigVM, Display, TEXT("Instruction %d: %s"), InstructionIndex, *InMessage);
+				UE_LOGF(LogRigVM, Display, "Instruction %d: %ls", InstructionIndex, *InMessage);
 			}
 		}
 	}
@@ -360,6 +395,11 @@ struct FRigVMExecuteContext : public FRigVMExecutePin
 	void SetHostBeingDebugged(bool InIsHostBeingDebugged) { bHostBeingDebugged = InIsHostBeingDebugged; }
 #endif
 
+#if RIGVM_TRACE_ENABLED
+	bool IsHostPlayingRewindDebugTrace() const { return bHostPlayingRewindDebugTrace; }
+	void SetHostPlayingRewindDebugTrace(bool InIsHostPlayingRewindDebugTrace) { bHostPlayingRewindDebugTrace = InIsHostPlayingRewindDebugTrace; }
+#endif
+
 	/** The current transform going from rig (global) space to world space */
 	const FTransform& GetToWorldSpaceTransform() const { return ToWorldSpaceTransform; };
 
@@ -378,13 +418,13 @@ struct FRigVMExecuteContext : public FRigVMExecutePin
 	/** The world this VM is running in */
 	const UWorld* GetWorld() const { return World; }
 
-	RIGVM_API void SetOwningObject(const UObject* InOwningObject);
+	UE_API void SetOwningObject(const UObject* InOwningObject);
 
-	RIGVM_API void SetOwningComponent(const USceneComponent* InOwningComponent);
+	UE_API void SetOwningComponent(const USceneComponent* InOwningComponent);
 
-	RIGVM_API void SetOwningActor(const AActor* InActor);
+	UE_API void SetOwningActor(const AActor* InActor);
 
-	RIGVM_API void SetWorld(const UWorld* InWorld);
+	UE_API void SetWorld(const UWorld* InWorld);
 
 	void SetToWorldSpaceTransform(const FTransform& InToWorldSpaceTransform) { ToWorldSpaceTransform = InToWorldSpaceTransform; }
 
@@ -497,8 +537,26 @@ struct FRigVMExecuteContext : public FRigVMExecutePin
 	/**
 	 * Serialize this type from another
 	 */
-	RIGVM_API bool SerializeFromMismatchedTag(const FPropertyTag& Tag, FStructuredArchive::FSlot Slot);
+	UE_API bool SerializeFromMismatchedTag(const FPropertyTag& Tag, FStructuredArchive::FSlot Slot);
 
+	/**
+	 * Completes the execution of this run.  
+	 */
+	void MarkExecutionCompleted()
+	{
+		NumExecutions++;
+	}
+
+	/**
+	 * Resets the number of executions
+	 */
+	void ResetNumExecutions()
+	{
+		NumExecutions = 0;
+	}
+
+	int32 InstructionIndex;
+	
 protected:
 
 	virtual void Reset()
@@ -509,8 +567,6 @@ protected:
 	FName EventName;
 	
 	FName FunctionName;
-	
-	int32 InstructionIndex;
 
 	uint32 NumExecutions;
 
@@ -522,6 +578,10 @@ protected:
 
 #if WITH_EDITOR
 	bool bHostBeingDebugged;
+#endif
+
+#if RIGVM_TRACE_ENABLED
+	bool bHostPlayingRewindDebugTrace;
 #endif
 
 	FRigVMRuntimeSettings RuntimeSettings;
@@ -562,6 +622,11 @@ protected:
 	UEnum* InstanceOpCodeEnum;
 #endif
 
+public:
+	const FRigVMExtendedExecuteContext* GetExtendedExecuteContext() const { return ExtendedExecuteContext; }
+	FRigVMExtendedExecuteContext* GetExtendedExecuteContext() { return ExtendedExecuteContext; }
+	UE_API const FRigVMFunction* FindDispatchFunction(const FName& InDispatchFunctionName) const;
+
 private:
 	// Pointer back to owner execute context. Required for lazy branches Execute
 	FRigVMExtendedExecuteContext* ExtendedExecuteContext = nullptr; 
@@ -571,6 +636,7 @@ private:
 	friend struct FRigVMExtendedExecuteContext;
 	friend class URigVM;
 	friend class URigVMNativized;
+	friend struct FRigVMCallstackGuard;
 };
 
 template<>
@@ -592,6 +658,103 @@ struct FRigVMExternalVariableRuntimeData
 	uint8* Memory = nullptr;
 };
 
+class FRigVMNativizedVMVariables
+{
+};
+
+struct FRigVMExecuteCallstackEntry
+{
+	FRigVMExecuteCallstackEntry() = default;
+
+	FRigVMExecuteCallstackEntry(int32 InInstructionIndex, const FRigVMCallableInfo* InCallable)
+		: InstructionIndex(InInstructionIndex)
+		, Callable(InCallable)
+	{
+	}
+	
+	int32 InstructionIndex = INDEX_NONE;
+	const FRigVMCallableInfo* Callable = nullptr;
+};
+
+struct FRigVMExecuteCallstack
+{
+	FRigVMExecuteCallstack() = default;
+
+	void Reset()
+	{
+		Entries.Reset();
+	}
+
+	bool IsValidIndex(int32 InIndex) const
+	{
+		return Entries.IsValidIndex(InIndex);
+	}
+
+	int32 Num() const
+	{
+		return Entries.Num();
+	}
+
+	bool IsEmpty() const
+	{
+		return Entries.IsEmpty();
+	}
+
+	const FRigVMExecuteCallstackEntry& Last() const
+	{
+		return Entries.Last();
+	}
+
+	const FRigVMExecuteCallstackEntry& operator[](int32 InIndex) const
+	{
+		return Entries[InIndex];
+	}
+
+	int32 Push(const FRigVMExecuteCallstackEntry& InEntry)
+	{
+		return Entries.Add(InEntry);
+	}
+
+	FRigVMExecuteCallstackEntry Pop()
+	{
+		return Entries.Pop();
+	}
+
+	TArray<FRigVMExecuteCallstackEntry> Entries;
+};
+
+/**
+  * Slice addressing and lazy branch execution state for one callable invocation.
+  * Loops push/pop slices here; SliceOffsetsPerInstruction and SliceOffsetsPerCallable
+  * map each node and callsite to the correct offset into Work memory arrays.
+  * Entering a nativized RigVMStruct bends FRigVMExtendedExecuteContext::Frame to point
+  * at the Work-owned FRigVMExecuteCallFrame for the duration of StaticExecute.
+  */
+struct FRigVMExecuteCallFrame
+{
+	void Reset()
+	{
+		Slices.Reset();
+		Slices.Add(FRigVMSlice::MakeForCallable());
+		SliceOffsetsPerInstruction.Reset();
+		SliceOffsetsPerCallable.Reset();
+	}
+	
+	// The list of active slices. Slices can introduced by loops or callables
+	TArray<FRigVMSlice> Slices;
+
+	// The slice offset per instruction. Typically only loop / control flow nodes will
+	// introduce a new loop slice - thus their offset will increase.
+	TArray<uint16> SliceOffsetsPerInstruction;
+
+	// The slice offset per callable. When multiple call sites invoke the same callable,
+	// the offset for that callable index will be increased to make sure each call site
+	// gets its own memory.
+	TArray<uint16> SliceOffsetsPerCallable;
+
+	TArray<FRigVMInstructionSetExecuteState> LazyBranchExecuteState;
+};
+
 /**
  * The execute context is used for mutable nodes to
  * indicate execution order.
@@ -599,6 +762,8 @@ struct FRigVMExternalVariableRuntimeData
 USTRUCT(Blueprintable)
 struct FRigVMExtendedExecuteContext
 {
+public:
+
 	GENERATED_BODY()
 
 	FRigVMExtendedExecuteContext()
@@ -634,11 +799,6 @@ struct FRigVMExtendedExecuteContext
 
 	UE_API void CopyMemoryStorage(const FRigVMExtendedExecuteContext& Other);
 
-	UE_DEPRECATED(5.4, "This function has been deprecated. Please, use CopyMemoryStorage with Context param.")
-	void CopyMemoryStorage(const FRigVMExtendedExecuteContext& Other, UObject* Outer) {}
-	UE_DEPRECATED(5.4, "This function has been deprecated. Please, use CopyMemoryStorage with Context param.")
-	static void CopyMemoryStorage(TObjectPtr<URigVMMemoryStorage>& TargetMemory, const TObjectPtr <URigVMMemoryStorage>& SourceMemory, UObject* Outer) {}
-
 	UE_API FRigVMExtendedExecuteContext& operator =(const FRigVMExtendedExecuteContext& Other);
 
 	UE_API virtual void Initialize(const UScriptStruct* InScriptStruct);
@@ -667,7 +827,8 @@ struct FRigVMExtendedExecuteContext
 	template<typename ExecuteContextType = FRigVMExecuteContext>
 	ExecuteContextType& GetPublicData()
 	{
-		check(PublicDataScope.GetStruct()->IsChildOf(ExecuteContextType::StaticStruct()));
+		const UStruct* PublicDataStruct = PublicDataScope.GetStruct();
+		check(PublicDataStruct == ExecuteContextType::StaticStruct() || PublicDataStruct->IsChildOf(ExecuteContextType::StaticStruct()));
 		return *(ExecuteContextType*)PublicDataScope.GetStructMemory();
 	}
 
@@ -683,44 +844,64 @@ struct FRigVMExtendedExecuteContext
 
 	const FRigVMSlice& GetSlice() const
 	{
-		return Slices.Last();
+		return Frame->Slices.Last();
 	}
 
-	void BeginSlice(int32 InCount, int32 InRelativeIndex = 0)
+	FRigVMSlice& GetSlice()
+	{
+		return Frame->Slices.Last();
+	}
+
+	void BeginLoopSlice(int32 InCount, int32 InRelativeIndex = 0)
 	{
 		ensure(!IsSliceComplete());
-		Slices.Add(FRigVMSlice(InCount));
-		Slices.Last().SetRelativeIndex(InRelativeIndex);
-		Slices.Last().SetInstructionIndex(GetPublicData<>().InstructionIndex);
-		Slices.Last().SetOffset(SliceOffsets[GetPublicData<>().InstructionIndex]);
+		Frame->Slices.Add(FRigVMSlice::MakeForLoop(InCount));
+		Frame->Slices.Last().SetRelativeIndex(InRelativeIndex);
+		Frame->Slices.Last().SetInstructionOrCallableIndex(GetPublicData<>().InstructionIndex);
+		Frame->Slices.Last().SetOffset(Frame->SliceOffsetsPerInstruction[GetPublicData<>().InstructionIndex]);
 	}
 
-
-	void EndSlice()
+	void EndLoopSlice()
 	{
-		ensure(Slices.Num() > 1);
+		ensure(Frame->Slices.Num() > 1);
+		ensure(Frame->Slices.Last().IsLoop());
 
 		// if this slice has reached its upperbound
 		// we want to make sure to increment the offset
 		// for the instruction the slice originated from,
 		// so that next time around the slice indices are not
 		// reused.
-		const FRigVMSlice PoppedSlice = Slices.Pop();
+		const FRigVMSlice PoppedSlice = Frame->Slices.Pop();
 		if(PoppedSlice.GetRelativeIndex() == PoppedSlice.Num() - 1)
 		{
-			if(SliceOffsets.IsValidIndex(PoppedSlice.GetInstructionIndex()))
+			if(Frame->SliceOffsetsPerInstruction.IsValidIndex(PoppedSlice.GetInstructionOrCallableIndex()))
 			{
-				SliceOffsets[PoppedSlice.GetInstructionIndex()] += static_cast<uint16>(PoppedSlice.Num());
+				Frame->SliceOffsetsPerInstruction[PoppedSlice.GetInstructionOrCallableIndex()] += static_cast<uint16>(PoppedSlice.Num());
 			}
 		}
 	}
 
-	void IncrementSlice()
+	void BeginCallableSlice(int32 InCallableIndex)
 	{
-		FRigVMSlice& ActiveSlice = Slices.Last();
-		ActiveSlice++;
+		ensure(!IsSliceComplete());
+		Frame->Slices.Add(FRigVMSlice::MakeForCallable());
+		Frame->Slices.Last().SetInstructionOrCallableIndex(InCallableIndex);
+		Frame->Slices.Last().SetOffset(Frame->SliceOffsetsPerCallable[InCallableIndex]);
 	}
 
+	void EndCallableSlice()
+	{
+		ensure(Frame->Slices.Num() > 0);
+		ensure(Frame->Slices.Last().IsCallable());
+
+		const FRigVMSlice PoppedSlice = Frame->Slices.Pop();
+		if(Frame->SliceOffsetsPerCallable.IsValidIndex(PoppedSlice.GetInstructionOrCallableIndex()))
+		{
+			Frame->SliceOffsetsPerCallable[PoppedSlice.GetInstructionOrCallableIndex()]++;
+		}
+	}
+
+public:
 	bool IsSliceComplete() const
 	{
 		return GetSlice().IsComplete();
@@ -729,12 +910,31 @@ struct FRigVMExtendedExecuteContext
 	uint32 GetSliceHash() const
 	{
 		uint32 Hash = 0;
-		for(const FRigVMSlice& Slice : Slices)
+		for(const FRigVMSlice& Slice : Frame->Slices)
 		{
 			Hash = HashCombine(Hash, Slice.GetHash());
 		}
 		return Hash;
 	}
+
+	const FRigVMExecuteCallstack& GetCallstack() const
+	{
+		return Callstack;
+	}
+
+	uint32 GetCallstackHash() const
+	{
+		return CallstackHash;
+	}
+
+	uint32 GetHashForLazyBranch() const
+	{
+		return HashCombine(GetTypeHash(GetNumExecutions()), GetCallstackHash());
+	}
+
+	UE_API bool StepForward();
+	UE_API bool StepInto();
+	UE_API bool StepOut();
 
 	bool IsValidArrayIndex(int32& InOutIndex, const FScriptArrayHelper& InArrayHelper) const
 	{
@@ -796,8 +996,7 @@ struct FRigVMExtendedExecuteContext
 
 	void InvalidateCachedMemory()
 	{
-		CachedMemoryHandles.Reset();
-		LazyBranchExecuteState.Reset();
+		Frame->LazyBranchExecuteState.Reset();
 	}
 	
 	void UpdateInstanceMemory(FRigVMMemoryStorageStruct* InLiteralMemory)
@@ -820,8 +1019,21 @@ struct FRigVMExtendedExecuteContext
 		return 0;
 	}
 
-	RIGVM_API int32 GetInstructionIndex() const;
-	RIGVM_API FString GetVMPathName() const;
+	void ResetNumExecutions()
+	{
+		if(PublicDataScope.IsValid())
+		{
+			GetPublicData<>().ResetNumExecutions();
+		}
+	}
+
+	UE_API int32 GetInstructionIndex() const;
+	UE_API const URigVM* GetVM() const;
+	UE_API URigVM* GetVM();
+	UE_API FString GetVMPathName() const;
+	UE_API void SetVM(URigVM* InVM);
+
+	UE_API const FRigVMFunction* FindDispatchFunction(const FName& InDispatchFunctionName) const;
 
 	uint32 VMHash = 0;
 
@@ -842,13 +1054,21 @@ struct FRigVMExtendedExecuteContext
 #endif
 
 	FStructOnScope PublicDataScope;
+	URigVMHost* Host = nullptr;
+private:
 	URigVM* VM = nullptr;
-	TArray<FRigVMSlice> Slices;
-	TArray<uint16> SliceOffsets;
-	const FRigVMDispatchFactory* Factory = nullptr;
-	FRigVMNameCache NameCache;
 
-	TArray<FRigVMMemoryHandle> CachedMemoryHandles;
+public:
+
+	FRigVMExecuteCallFrame FrameStorage;
+	FRigVMExecuteCallFrame* Frame = nullptr;
+
+	FRigVMExecuteCallstack Callstack;
+	uint32 CallstackHash = 0;
+
+	const FRigVMDispatchFactory* Factory = nullptr;
+	mutable TMap<FName, const FRigVMFunction*> DispatchFunctionMap;
+	FRigVMNameCache NameCache;
 	
 	int32 ExecutingThreadId = INDEX_NONE;
 
@@ -861,38 +1081,35 @@ struct FRigVMExtendedExecuteContext
 	TArray<FRigVMMemoryStorageStruct*, TInlineAllocator<3>> CurrentVMMemory;
 
 #if WITH_EDITORONLY_DATA
-	// changes to the layout of cached memory array should be reflected in GetContainerIndex()
-	UE_DEPRECATED(5.4, "CachedMemory has been deprecated.")
-	TArray<URigVMMemoryStorage*> CachedMemory;
-	UE_DEPRECATED(5.4, "CurrentMemory has been deprecated, please use CurrentVMMemory with FRigVMMemoryStorageStruct.")
-	TArrayView<URigVMMemoryStorage*> CurrentMemory;
-	UE_DEPRECATED(5.4, "DeferredVMToCopy has been deprecated.")
-	TObjectPtr<URigVM> DeferredVMToCopy = nullptr;
-	UE_DEPRECATED(5.4, "DeferredVMContextToCopy has been deprecated.")
-	const FRigVMExtendedExecuteContext* DeferredVMContextToCopy = nullptr;
+	UE_DEPRECATED(5.8, "CachedMemoryHandles has been deprecated.")
+	TArray<FRigVMMemoryHandle> CachedMemoryHandles;
 #endif
-
-	/** Bindable event for external objects to be notified when the VM reaches an Exit Operation */
-	DECLARE_EVENT_OneParam(URigVM, FExecutionReachedExitEvent, const FName&);
-	UE_DEPRECATED(5.6, "OnExecutionReachedExit has been deprecated, please use OnExecutionReachedExitCallback.")
-	FExecutionReachedExitEvent OnExecutionReachedExit;
-	UE_DEPRECATED(5.6, "OnExecutionReachedExit has been deprecated, please use OnExecutionReachedExitCallback.")
-	FExecutionReachedExitEvent& ExecutionReachedExit() 
-	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		return OnExecutionReachedExit; 
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
 
 	/** Callback for external objects to be notified when the VM reaches an Exit Operation */
 	TFunction<void(const FName& EventName)> OnExecutionReachedExitCallback;
 
-	TArray<FRigVMInstructionSetExecuteState> LazyBranchExecuteState;
 	TArray<FRigVMExternalVariableRuntimeData> ExternalVariableRuntimeData;
+	TSharedPtr<FRigVMNativizedVMVariables> NativizedVMVariables;
+
+	UE_API const FRigVMOperand* GetDebugOperandForOperand(const FRigVMOperand& InOperand) const;
+	UE_API void MarkOperandForDebugging(const FRigVMOperand& InOperand, bool bEnableDebugging = true);
+	UE_API void UnmarkOperandForDebugging(const FRigVMOperand& InOperand);
+	UE_API void MarkAllOperandsForDebugging(bool bEnableDebugging = true);
+	UE_API void UnmarkAllOperandsForDebugging();
+
+	/** An optional operand to debug register map only for this context's memory */
+	TMap<FRigVMOperand, FRigVMOperand> OperandToDebugRegister;
+
+	/** A set indicating which operands should be debugged */
+	TSet<FRigVMOperand> DebuggedOperands;
 
 #if WITH_EDITOR
 
+	UE_DEPRECATED(5.8, "DebugInfo pointer has been deprecated, please use DebugInfoWeak.")
 	FRigVMDebugInfo* DebugInfo = nullptr;
+
+	TWeakPtr<FRigVMDebugInfo> DebugInfoWeak;
+	FRigVMDebugInfo* DebugInfoStrong = nullptr;
 
 	FRigVMInstructionVisitInfo* InstructionVisitInfo = nullptr;
 
@@ -906,14 +1123,34 @@ struct FRigVMExtendedExecuteContext
 		return InstructionVisitInfo;
 	}
 
-	void SetDebugInfo(FRigVMDebugInfo* InDebugInfo)
+	void SetDebugInfo(const TSharedPtr<FRigVMDebugInfo>& InSharedDebugInfo, bool bForce)
 	{
-		DebugInfo = InDebugInfo;
+		if (!bForce)
+		{
+			if (DebugInfoWeak.IsValid())
+			{
+				if (const TSharedPtr<FRigVMDebugInfo>& DebugInfoShared = DebugInfoWeak.Pin())
+				{
+					// don't change actively debugged instances.
+					if (DebugInfoShared->IsActive())
+					{
+						return;
+					}
+				}
+			}
+		}
+		DebugInfoWeak = InSharedDebugInfo.ToWeakPtr();
 	}
 
-	FRigVMDebugInfo* GetRigVMDebugInfo() const
+	UE_DEPRECATED(5.8, "SetDebugInfo with DebugInfo pointer has been deprecated, please use SharedDebugInfo version.")
+	void SetDebugInfo(FRigVMDebugInfo* InDebugInfo) {}
+
+	UE_DEPRECATED(5.8, "GetRigVMDebugInfo has been deprecated, please use GetRigVMDebugInfoWeak instead.")
+	FRigVMDebugInfo* GetRigVMDebugInfo() const { return nullptr; }
+	
+	const TWeakPtr<FRigVMDebugInfo>& GetRigVMDebugInfoWeak() const
 	{
-		return DebugInfo;
+		return DebugInfoWeak;
 	}
 
 	FRigVMProfilingInfo* ProfilingInfo = nullptr;
@@ -931,6 +1168,8 @@ struct FRigVMExtendedExecuteContext
 	TArray<TTuple<int32, int32>> InstructionBrackets;
 
 #endif // WITH_EDITOR
+
+	friend class URigVMNativized;
 };
 
 #undef UE_API

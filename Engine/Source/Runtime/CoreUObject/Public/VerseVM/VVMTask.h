@@ -4,14 +4,14 @@
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
-#include "VerseVM/Inline/VVMValueObjectInline.h"
+#include "AutoRTFM/Defines.h"
 #include "VerseVM/Inline/VVMWriteBarrierInline.h"
 #include "VerseVM/VVMCell.h"
 #include "VerseVM/VVMClass.h"
 #include "VerseVM/VVMDebugger.h"
 #include "VerseVM/VVMGlobalProgram.h"
 #include "VerseVM/VVMGlobalTrivialEmergentTypePtr.h"
-#include "VerseVM/VVMNativeFunction.h"
+#include "VerseVM/VVMNativeProcedure.h"
 #include "VerseVM/VVMReturnSlot.h"
 #include "VerseVM/VVMTaskNativeHook.h"
 #include "VerseVM/VVMTree.h"
@@ -47,11 +47,14 @@ struct VTask : VValueObject
 	};
 	EPhase Phase{EPhase::Active};
 
-	// The task group associated with this task.
-	TWriteBarrier<VTaskGroup> TaskGroup;
+	bool bAwaitInitializing{false};
+	// When the task is in an await, points to the start of the await body.
+	// A read during an await registers the current Task/AwaitPC pair with the VRef.
+	// This field is only meaningful when the effect token is concrete.
+	FOp* AwaitPC{nullptr};
 
 	// To be run on resume or unwind. May point back to the resumer.
-	TWriteBarrier<VTaskNativeHook> NativeDefer;
+	TWriteBarrier<VTaskNativeHook> NativeDefers;
 
 	// Currently tracked suspended native Await() calls.
 	// Invoked in FIFO order when this task completes.
@@ -68,6 +71,11 @@ struct VTask : VValueObject
 	TWriteBarrier<VFrame> YieldFrame;
 	TWriteBarrier<VTask> YieldTask;
 
+	// First VFrame of this task (created with null CallerFrame by CallTask).
+	// When walking VFrame::CallerFrame's we need this to determine where a task
+	// boundary is via 'CurrentFrame == RootFrame' in which case we follow our tasks YieldFrame
+	TWriteBarrier<VFrame> RootFrame;
+
 	// Where execution should continue when complete.
 	TWriteBarrier<VValue> Result;
 	TWriteBarrier<VTask> LastAwait;
@@ -77,14 +85,18 @@ struct VTask : VValueObject
 	TWriteBarrier<VTask> PrevTask;
 	TWriteBarrier<VTask> NextTask;
 
-	COREUOBJECT_API static void BindStruct(FAllocationContext Context, VClass& TaskClass);
-	COREUOBJECT_API static void BindStructTrivial(FAllocationContext Context);
+	// The task group associated with this task.
+	// TODO(SOL-5927): Remove this field when moving away from content scope-based termination.
+	TWriteBarrier<VTaskGroup> TaskGroup;
 
-	static VTask& New(FAllocationContext Context, FOp* YieldPC, VFrame* YieldFrame, VTask* YieldTask, VTask* Parent)
+	AUTORTFM_DISABLE COREUOBJECT_API static void BindStruct(FAllocationContext Context, VClass& TaskClass);
+	AUTORTFM_DISABLE COREUOBJECT_API static void BindStructTrivial(FAllocationContext Context);
+
+	AUTORTFM_DISABLE static VTask& New(FAllocationContext Context, FOp* YieldPC, VFrame* YieldFrame, VTask* YieldTask, VTask* Parent, VFrame* InRootFrame = nullptr)
 	{
 		VEmergentType& TaskEmergentType = *EmergentType;
 		uint64 NumIndexedFields = TaskEmergentType.Shape->NumIndexedFields;
-		VTask& Result = *new (AllocateCell(Context, StaticCppClassInfo, NumIndexedFields)) VTask(Context, TaskEmergentType, YieldPC, YieldFrame, YieldTask, Parent);
+		VTask& Result = *new (AllocateCell(Context, StaticCppClassInfo, NumIndexedFields)) VTask(Context, TaskEmergentType, YieldPC, YieldFrame, YieldTask, Parent, InRootFrame);
 		if (FDebugger* Debugger = GetDebugger())
 		{
 			Debugger->AddTask(Context, Result);
@@ -100,62 +112,57 @@ struct VTask : VValueObject
 	 * This is only safe if we are in the process of unwinding the stack, or the stack is already empty.
 	 * Only a top-level task should be terminated. This is not done transactionally and cannot be rolled back.
 	 */
-	COREUOBJECT_API void Terminate(FAllocationContext Context);
+	AUTORTFM_DISABLE COREUOBJECT_API void Terminate(FAllocationContext Context);
 
 	/** Returns the total number of child tasks beneath this task (including children-of-children). */
 	COREUOBJECT_API int64 GetNumChildrenRecursively() const;
 
-	COREUOBJECT_API FOpResult::EKind Resume(FRunningContext Context, VValue ResumeArgument);
-	COREUOBJECT_API FOpResult::EKind Unwind(FRunningContext Context);
+	AUTORTFM_DISABLE COREUOBJECT_API FOpResult::EKind Resume(FRunningContext Context, VValue ResumeArgument);
+	AUTORTFM_DISABLE COREUOBJECT_API FOpResult::EKind Unwind(FRunningContext Context);
 
 	bool Active() const { return Phase < EPhase::CancelStarted && !Result; }
 	bool Completed() const { return !!Result; }
 
-	COREUOBJECT_API static FOpResult ActiveImpl(FRunningContext Context, VValue Scope, VNativeFunction::Args Arguments);
-	COREUOBJECT_API static FOpResult CompletedImpl(FRunningContext Context, VValue Scope, VNativeFunction::Args Arguments);
-	COREUOBJECT_API static FOpResult CancelingImpl(FRunningContext Context, VValue Scope, VNativeFunction::Args Arguments);
-	COREUOBJECT_API static FOpResult CanceledImpl(FRunningContext Context, VValue Scope, VNativeFunction::Args Arguments);
-	COREUOBJECT_API static FOpResult UnsettledImpl(FRunningContext Context, VValue Scope, VNativeFunction::Args Arguments);
-	COREUOBJECT_API static FOpResult SettledImpl(FRunningContext Context, VValue Scope, VNativeFunction::Args Arguments);
-	COREUOBJECT_API static FOpResult UninterruptedImpl(FRunningContext Context, VValue Scope, VNativeFunction::Args Arguments);
-	COREUOBJECT_API static FOpResult InterruptedImpl(FRunningContext Context, VValue Scope, VNativeFunction::Args Arguments);
+	COREUOBJECT_API static FOpResult ActiveImpl(FRunningContext Context, VValue Scope, VNativeProcedure::Args Arguments);
+	COREUOBJECT_API static FOpResult CompletedImpl(FRunningContext Context, VValue Scope, VNativeProcedure::Args Arguments);
+	COREUOBJECT_API static FOpResult CancelingImpl(FRunningContext Context, VValue Scope, VNativeProcedure::Args Arguments);
+	COREUOBJECT_API static FOpResult CanceledImpl(FRunningContext Context, VValue Scope, VNativeProcedure::Args Arguments);
+	COREUOBJECT_API static FOpResult UnsettledImpl(FRunningContext Context, VValue Scope, VNativeProcedure::Args Arguments);
+	COREUOBJECT_API static FOpResult SettledImpl(FRunningContext Context, VValue Scope, VNativeProcedure::Args Arguments);
+	COREUOBJECT_API static FOpResult UninterruptedImpl(FRunningContext Context, VValue Scope, VNativeProcedure::Args Arguments);
+	COREUOBJECT_API static FOpResult InterruptedImpl(FRunningContext Context, VValue Scope, VNativeProcedure::Args Arguments);
 
-	COREUOBJECT_API static FOpResult AwaitImpl(FRunningContext Context, VValue Scope, VNativeFunction::Args Arguments);
-	COREUOBJECT_API static FOpResult CancelImpl(FRunningContext Context, VValue Scope, VNativeFunction::Args Arguments);
+	AUTORTFM_DISABLE COREUOBJECT_API static FOpResult AwaitImpl(FRunningContext Context, VValue Scope, VNativeProcedure::Args Arguments);
+	AUTORTFM_DISABLE COREUOBJECT_API static FOpResult CancelImpl(FRunningContext Context, VValue Scope, VNativeProcedure::Args Arguments);
 
-	FOpResult Cancel(FRunningContext Context);
+	AUTORTFM_DISABLE FOpResult Cancel(FRunningContext Context);
 
-	void SetPhaseTransactionally(EPhase NewPhase)
+	AUTORTFM_DISABLE void SetPhaseTransactionally(EPhase NewPhase)
 	{
-		AutoRTFM::RecordOpenWrite(&Phase);
-		Phase = NewPhase;
+		AutoRTFM::Assign(Phase, NewPhase);
 	}
 
-	void SetResumePCTransactionally(FOp* NewResumePC)
+	AUTORTFM_DISABLE void SetResumePCTransactionally(FOp* NewResumePC)
 	{
-		AutoRTFM::RecordOpenWrite(&ResumePC);
-		ResumePC = NewResumePC;
+		AutoRTFM::Assign(ResumePC, NewResumePC);
 	}
 
-	void SetYieldPCTransactionally(FOp* NewYieldPC)
+	AUTORTFM_DISABLE void SetYieldPCTransactionally(FOp* NewYieldPC)
 	{
-		AutoRTFM::RecordOpenWrite(&YieldPC);
-		YieldPC = NewYieldPC;
+		AutoRTFM::Assign(YieldPC, NewYieldPC);
 	}
 
-	bool RequestCancel(FRunningContext Context);
-	bool CancelChildren(FRunningContext Context);
+	AUTORTFM_DISABLE bool RequestCancel(FRunningContext Context);
+	AUTORTFM_DISABLE bool CancelChildren(FRunningContext Context);
 
-	void Suspend(FAccessContext Context)
+	AUTORTFM_DISABLE void Suspend(FAccessContext Context)
 	{
-		AutoRTFM::RecordOpenWrite(&bRunning);
-		bRunning = false;
+		AutoRTFM::Assign(bRunning, false);
 	}
 
-	void Resume(FAccessContext Context)
+	AUTORTFM_DISABLE void Resume(FAccessContext Context)
 	{
-		AutoRTFM::RecordOpenWrite(&bRunning);
-		bRunning = true;
+		AutoRTFM::Assign(bRunning, true);
 	}
 
 	void Park(FAllocationContext Context, TWriteBarrier<VTask>& LastTask)
@@ -186,52 +193,44 @@ struct VTask : VValueObject
 			V_DIE_UNLESS(NextTask->PrevTask.Get() == this);
 			NextTask->PrevTask.SetTransactionally(Context, PrevTask.Get());
 		}
-		PrevTask.ResetTransactionally(Context);
-		NextTask.ResetTransactionally(Context);
+		PrevTask.ResetTransactionally();
+		NextTask.ResetTransactionally();
 	}
 
-	template <
-		typename FunctorType
-			UE_REQUIRES(
-				!TIsTFunction<std::decay_t<FunctorType>>::Value && std::is_invocable_r_v<void, std::decay_t<FunctorType>, FAllocationContext, VTask*>)>
-	void Defer(FAllocationContext Context, FunctorType&& Func)
+	template <typename FunctorType>
+		requires(!TIsTFunction<std::decay_t<FunctorType>>::Value && std::is_invocable_r_v<void, std::decay_t<FunctorType>, FAllocationContext, VTask*>)
+	AUTORTFM_DISABLE void Defer(FAllocationContext Context, AUTORTFM_IMPLICIT_ENABLE FunctorType&& Func)
 	{
-		// This function expects to be run in the open
-		AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
-		V_DIE_IF(NativeDefer);
-
-		NativeDefer.SetTransactionally(Context, VTaskNativeHook::New(Context, Func));
+		VTaskNativeHook& NewDefers = VTaskNativeHook::New(Context, Forward<FunctorType>(Func));
+		NewDefers.Next.SetTransactionally(Context, NativeDefers.Get());
+		NativeDefers.SetTransactionally(Context, NewDefers);
 	}
 
-	template <
-		typename FunctorType
-			UE_REQUIRES(
-				!TIsTFunction<std::decay_t<FunctorType>>::Value && std::is_invocable_r_v<void, std::decay_t<FunctorType>, FAllocationContext, VTask*>)>
-	void DeferOpen(FAllocationContext Context, FunctorType&& Func)
+	template <typename FunctorType>
+		requires(!TIsTFunction<std::decay_t<FunctorType>>::Value && std::is_invocable_r_v<void, std::decay_t<FunctorType>, FAllocationContext, VTask*>)
+	AUTORTFM_DISABLE void DeferOpen(FAllocationContext Context, AUTORTFM_IMPLICIT_DISABLE FunctorType&& Func)
 	{
-		// This function expects to be run in the open
-		AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
-		V_DIE_IF(NativeDefer);
-
-		NativeDefer.SetTransactionally(Context, VTaskNativeHook::NewOpen(Context, Func));
+		VTaskNativeHook& NewDefers = VTaskNativeHook::NewOpen(Context, Forward<FunctorType>(Func));
+		NewDefers.Next.SetTransactionally(Context, NativeDefers.Get());
+		NativeDefers.SetTransactionally(Context, NewDefers);
 	}
 
-	void ClearDefer(FAllocationContext Context)
+	void ClearDefer()
 	{
-		NativeDefer.ResetTransactionally(Context);
+		NativeDefers.ResetTransactionally();
 	}
 
 	template <
 		typename FunctorType
 			UE_REQUIRES(
 				!TIsTFunction<std::decay_t<FunctorType>>::Value && std::is_invocable_r_v<void, std::decay_t<FunctorType>, FAccessContext, VTask*>)>
-	void Await(FRunningContext Context, FunctorType&& Func)
+	void Await(FRunningContext Context, AUTORTFM_IMPLICIT_ENABLE FunctorType&& Func)
 	{
 		Await(Context, VTaskNativeHook::New(Context, Func));
 	}
 
-	COREUOBJECT_API void ExecNativeDefer(FAllocationContext);
-	COREUOBJECT_API void ExecNativeAwaits(FAllocationContext);
+	AUTORTFM_DISABLE COREUOBJECT_API void ExecNativeDefer(FAllocationContext);
+	AUTORTFM_DISABLE COREUOBJECT_API void ExecNativeAwaits(FAllocationContext);
 
 	struct FCallerSpec
 	{
@@ -239,13 +238,13 @@ struct VTask : VValueObject
 		VFrame* Frame;
 		VRestValue* ReturnSlot;
 	};
-	COREUOBJECT_API static FCallerSpec MakeFrameForSpawn(FAllocationContext Context);
+	AUTORTFM_DISABLE COREUOBJECT_API static FCallerSpec MakeFrameForSpawn(FAllocationContext Context);
 
-	COREUOBJECT_API static void InitializeGlobals(FAllocationContext Context);
+	AUTORTFM_DISABLE COREUOBJECT_API static void InitializeGlobals(FAllocationContext Context);
 
-	void AppendToStringImpl(FAllocationContext Context, FUtf8StringBuilderBase& Builder, EValueStringFormat Format, TSet<const void*>& VisitedObjects, uint32 RecursionDepth = 0);
-	static void SerializeLayout(FAllocationContext Context, VTask*& This, FStructuredArchiveVisitor& Visitor);
-	void SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor);
+	AUTORTFM_DISABLE COREUOBJECT_API void AppendToStringImpl(FAllocationContext Context, FUtf8StringBuilderBase& Builder, EValueStringFormat Format, TSet<const void*>& VisitedObjects, uint32 RecursionDepth = 0);
+	AUTORTFM_DISABLE static void SerializeLayout(FAllocationContext Context, VTask*& This, FStructuredArchiveVisitor& Visitor);
+	AUTORTFM_DISABLE void SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor);
 
 private:
 	enum class EEndTaskProcedureRegister : uint32
@@ -254,19 +253,11 @@ private:
 		__MAX
 	};
 
-	VTask(FAllocationContext Context, VEmergentType& TaskEmergentType, FOp* YieldPC, VFrame* YieldFrame, VTask* YieldTask, VTask* Parent)
-		: VValueObject(Context, TaskEmergentType)
-		, TIntrusiveTree(Context, Parent)
-		, ResumeSlot(Context, nullptr)
-		, YieldPC(YieldPC)
-		, YieldFrame(Context, YieldFrame)
-		, YieldTask(Context, YieldTask)
-	{
-	}
+	AUTORTFM_DISABLE COREUOBJECT_API VTask(FAllocationContext Context, VEmergentType& TaskEmergentType, FOp* YieldPC, VFrame* YieldFrame, VTask* YieldTask, VTask* Parent, VFrame* InRootFrame);
 
-	COREUOBJECT_API void Await(FAllocationContext Context, VTaskNativeHook& Hook);
+	AUTORTFM_DISABLE COREUOBJECT_API void Await(FAllocationContext Context, VTaskNativeHook& Hook);
 
-	COREUOBJECT_API void TerminateRecursively(FAllocationContext Context);
+	AUTORTFM_DISABLE COREUOBJECT_API void TerminateRecursively(FAllocationContext Context);
 };
 
 // A counting semaphore with room for a single waiting task. Used for structured concurrency.
@@ -282,17 +273,15 @@ struct VSemaphore : VCell
 		return *new (Context.AllocateFastCell(sizeof(VSemaphore))) VSemaphore(Context);
 	}
 
-	int32 IncrementCount(int32 Arg)
+	AUTORTFM_DISABLE int32 IncrementCount(int32 Arg)
 	{
-		AutoRTFM::RecordOpenWrite(&Count);
-		Count += Arg;
+		AutoRTFM::Assign(Count, Count + Arg);
 		return Count;
 	}
 
-	int32 DecrementCount(int32 Arg)
+	AUTORTFM_DISABLE int32 DecrementCount(int32 Arg)
 	{
-		AutoRTFM::RecordOpenWrite(&Count);
-		Count -= Arg;
+		AutoRTFM::Assign(Count, Count - Arg);
 		return Count;
 	}
 

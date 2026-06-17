@@ -28,3 +28,19 @@ typedef TArray<FMaterialInterfacePSOPrecacheParams, TInlineAllocator<4> > FMater
 
 // Unique request ID of MaterialPSOPrecache which can be used to boost the priority of a PSO precache requests if it's needed for rendering
 using FMaterialPSOPrecacheRequestID = uint32;
+
+enum class EPSOPrecachePriority : uint8;
+
+struct FPSOPrecacheData;
+struct FPSOPrecacheRequestResult;
+
+typedef TArray<FPSOPrecacheData> FPSOPrecacheDataArray;
+typedef TArray<FPSOPrecacheRequestResult, TInlineAllocator<4>> FPSOPrecacheRequestResultArray;
+
+struct FMaterialPSOPrecacheParams;
+
+struct FPSOPrecacheVertexFactoryData;
+typedef TArray<FPSOPrecacheVertexFactoryData, TInlineAllocator<2>> FPSOPrecacheVertexFactoryDataList;
+
+struct FPSOPrecacheVertexFactoryDataPerMaterialIndex;
+typedef TArray<FPSOPrecacheVertexFactoryDataPerMaterialIndex, TInlineAllocator<4>> FPSOPrecacheVertexFactoryDataPerMaterialIndexList;

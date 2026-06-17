@@ -160,6 +160,8 @@ void PostfilterMainCS(
 	uint2 DispatchThreadId : SV_DispatchThreadID,
 	uint2 GroupId : SV_GroupID)
 {
+	ResolvedView = ResolveView();
+
 	float2 InputBufferUV = (DispatchThreadId + 0.5) * ConvolutionInputSize.zw;
 	
 	BRANCH

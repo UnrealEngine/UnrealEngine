@@ -26,7 +26,7 @@ class FLiveLinkHubApplicationMode;
 class FLiveLinkHubApplicationBase : public FWorkflowCentricApplication
 {
 public:
-	virtual ~FLiveLinkHubApplicationBase() {}
+	virtual ~FLiveLinkHubApplicationBase() = default;
 
 	/** Add a LiveLinkHub application mode. */
 	virtual void AddLiveLinkHubApplicationMode(FName ModeName, TSharedRef<FLiveLinkHubApplicationMode> Mode) = 0;

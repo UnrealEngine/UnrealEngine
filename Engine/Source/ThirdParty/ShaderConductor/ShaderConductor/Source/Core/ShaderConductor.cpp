@@ -448,6 +448,10 @@ namespace
 {
     bool dllDetaching = false;
 
+	// UE Change Begin: Override allocator
+	IMalloc* s_globalAllocatorOverride = nullptr;
+	// UE Change End: Override allocator
+
     class Dxcompiler
     {
     public:
@@ -456,39 +460,80 @@ namespace
             this->Destroy();
         }
 
+		// UE Change Begin: Override allocator
+		IMalloc* m_localAllocatorOverride = nullptr;
+		static void SetAllocatorOverride(IMalloc* allocatorOverride)
+		{
+			s_globalAllocatorOverride = allocatorOverride;
+		}
+		// UE Change End: Override allocator
+
         static Dxcompiler& Instance()
         {
-            static Dxcompiler instance;
+            static Dxcompiler instance(s_globalAllocatorOverride);
             return instance;
         }
 
         IDxcLibrary* Library() const
         {
-            return m_library;
+			// UE Change Begin: Override allocator
+			if (m_localAllocatorOverride != s_globalAllocatorOverride)
+			{
+				throw std::runtime_error(std::string("Allocator override mismatch!  Make sure the same override exists for the entire lifetime of the compiler."));
+			}
+			// UE Change End: Override allocator
+			return m_library;
         }
 
         IDxcCompiler* Compiler() const
         {
-            return m_compiler;
+			// UE Change Begin: Override allocator
+			if (m_localAllocatorOverride != s_globalAllocatorOverride)
+			{
+				throw std::runtime_error(std::string("Allocator override mismatch!  Make sure the same override exists for the entire lifetime of the compiler."));
+			}
+			// UE Change End: Override allocator
+			return m_compiler;
         }
 
         // UE Change Begin: Add functionality to rewrite HLSL to remove unused code and globals.
         IDxcRewriter* Rewriter() const
         {
-            return m_rewriter;
+			// UE Change Begin: Override allocator
+			if (m_localAllocatorOverride != s_globalAllocatorOverride)
+			{
+				throw std::runtime_error(std::string("Allocator override mismatch!  Make sure the same override exists for the entire lifetime of the compiler."));
+			}
+			// UE Change End: Override allocator
+			return m_rewriter;
         }
         // UE Change End: Add functionality to rewrite HLSL to remove unused code and globals.
 
         IDxcContainerReflection* ContainerReflection() const
         {
-            return m_containerReflection;
+			// UE Change Begin: Override allocator
+			if (m_localAllocatorOverride != s_globalAllocatorOverride)
+			{
+				throw std::runtime_error(std::string("Allocator override mismatch!  Make sure the same override exists for the entire lifetime of the compiler."));
+			}
+			// UE Change End: Override allocator
+			return m_containerReflection;
         }
 
         CComPtr<IDxcLinker> CreateLinker() const
         {
             CComPtr<IDxcLinker> linker;
-            IFT(m_createInstanceFunc(CLSID_DxcLinker, __uuidof(IDxcLinker), reinterpret_cast<void**>(&linker)));
-            return linker;
+			// UE Change Begin: Override allocator
+			if (m_createInstance2Func && m_localAllocatorOverride)
+			{
+				IFT(m_createInstance2Func(m_localAllocatorOverride, CLSID_DxcLinker, __uuidof(IDxcLinker), reinterpret_cast<void**>(&linker)));
+			}
+			else if (m_createInstanceFunc)
+			// UE Change End: Override allocator
+			{
+				IFT(m_createInstanceFunc(CLSID_DxcLinker, __uuidof(IDxcLinker), reinterpret_cast<void**>(&linker)));
+			}
+			return linker;
         }
 
         bool LinkerSupport() const
@@ -505,6 +550,7 @@ namespace
                 m_containerReflection = nullptr;
 
                 m_createInstanceFunc = nullptr;
+                m_createInstance2Func = nullptr;
 
 #ifdef _WIN32
                 ::FreeLibrary(m_dxcompilerDll);
@@ -529,6 +575,10 @@ namespace
 
                 m_createInstanceFunc = nullptr;
 
+				// UE Change Begin: Override allocator
+				m_createInstance2Func = nullptr;
+				// UE Change End: Override allocator
+
                 m_dxcompilerDll = nullptr;
             }
         }
@@ -547,8 +597,11 @@ namespace
 		// UE Change End: Allow to manually shutdown compiler to avoid dangling mutex on Linux.
 
     private:
-        Dxcompiler()
-        {
+        Dxcompiler(IMalloc* allocatorOverride)
+			// UE Change Begin: Override allocator
+			: m_localAllocatorOverride(allocatorOverride)
+			// UE Change End: Override allocator
+		{
             if (dllDetaching)
             {
                 return;
@@ -562,6 +615,9 @@ namespace
             const char* dllName = "libdxcompiler.so";
 #endif
             const char* functionName = "DxcCreateInstance";
+			// UE Change Begin: Override allocator
+            const char* function2Name = "DxcCreateInstance2";
+			// UE Change End: Override allocator
 
 #ifdef _WIN32
             m_dxcompilerDll = ::LoadLibraryA(dllName);
@@ -579,16 +635,43 @@ namespace
 
             if (m_dxcompilerDll != nullptr)
             {
+				// UE Change Begin: Override allocator
+				if (m_localAllocatorOverride)
+				{
 #ifdef _WIN32
-                m_createInstanceFunc = (DxcCreateInstanceProc)::GetProcAddress(m_dxcompilerDll, functionName);
+					m_createInstance2Func = (DxcCreateInstance2Proc)::GetProcAddress(m_dxcompilerDll, function2Name);
 #else
-                m_createInstanceFunc = (DxcCreateInstanceProc)::dlsym(m_dxcompilerDll, functionName);
-#if defined(SC_EXPLICIT_DLLSHUTDOWN)
+					m_createInstance2Func = (DxcCreateInstance2Proc)::dlsym(m_dxcompilerDll, function2Name);
+#endif
+				}
+				else
+				// UE Change End: Override allocator
+				{
+#ifdef _WIN32
+					m_createInstanceFunc = (DxcCreateInstanceProc)::GetProcAddress(m_dxcompilerDll, functionName);
+#else
+					m_createInstanceFunc = (DxcCreateInstanceProc)::dlsym(m_dxcompilerDll, functionName);
+#endif
+				}
+#if !defined(_WIN32) && defined(SC_EXPLICIT_DLLSHUTDOWN)
 				m_dllShutdownFunc = (DxcDllShutdownProc)::dlsym(m_dxcompilerDll, "DllShutdown");
 #endif
-#endif
 
-                if (m_createInstanceFunc != nullptr)
+
+
+				// UE Change Begin: Override allocator
+				if (m_createInstance2Func != nullptr)
+				{
+					IFT(m_createInstance2Func(m_localAllocatorOverride, CLSID_DxcLibrary, __uuidof(IDxcLibrary), reinterpret_cast<void**>(&m_library)));
+					IFT(m_createInstance2Func(m_localAllocatorOverride, CLSID_DxcCompiler, __uuidof(IDxcCompiler), reinterpret_cast<void**>(&m_compiler)));
+#ifdef _WIN32
+					IFT(m_createInstance2Func(m_localAllocatorOverride, CLSID_DxcContainerReflection, __uuidof(IDxcContainerReflection),
+						reinterpret_cast<void**>(&m_containerReflection)));
+#endif
+					IFT(m_createInstance2Func(m_localAllocatorOverride, CLSID_DxcRewriter, __uuidof(IDxcRewriter), reinterpret_cast<void**>(&m_rewriter)));
+				}
+				// UE Change End: Override allocator
+				else if (m_createInstanceFunc != nullptr)
                 {
                     IFT(m_createInstanceFunc(CLSID_DxcLibrary, __uuidof(IDxcLibrary), reinterpret_cast<void**>(&m_library)));
                     IFT(m_createInstanceFunc(CLSID_DxcCompiler, __uuidof(IDxcCompiler), reinterpret_cast<void**>(&m_compiler)));
@@ -622,6 +705,9 @@ namespace
     private:
         HMODULE m_dxcompilerDll = nullptr;
         DxcCreateInstanceProc m_createInstanceFunc = nullptr;
+		// UE Change Begin: Override allocator
+        DxcCreateInstance2Proc m_createInstance2Func = nullptr;
+		// UE Change End: Override allocator
 
         CComPtr<IDxcLibrary> m_library;
         CComPtr<IDxcCompiler> m_compiler;
@@ -2037,6 +2123,13 @@ namespace ShaderConductor
         return result;
     }
     // UE Change End: Allow optimization after source-to-spirv conversion and before spirv-to-source cross-compilation
+
+	// UE Change Begin: Override allocator
+	void Compiler::OverrideAllocator(IMalloc* Allocator)
+	{
+		Dxcompiler::SetAllocatorOverride(Allocator);
+	}
+	// UE Change End: Override allocator
 
     bool Compiler::LinkSupport()
     {

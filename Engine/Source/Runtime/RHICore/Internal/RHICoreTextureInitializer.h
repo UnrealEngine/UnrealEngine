@@ -122,7 +122,7 @@ namespace UE::RHICore
 
 	static FRHITextureInitializer HandleUnknownTextureInitializerInitAction(FRHICommandListBase& RHICmdList, const FRHITextureCreateDesc& CreateDesc)
 	{
-		UE_LOG(LogRHICore, Fatal, TEXT("Unknown or unhandled ERHITextureInitAction: %d"), static_cast<uint32>(CreateDesc.InitAction));
+		UE_LOGF(LogRHICore, Fatal, "Unknown or unhandled ERHITextureInitAction: %d", static_cast<uint32>(CreateDesc.InitAction));
 
 		FRHITexture* Texture = nullptr;
 		return UE::RHICore::FDefaultTextureInitializer(RHICmdList, Texture);

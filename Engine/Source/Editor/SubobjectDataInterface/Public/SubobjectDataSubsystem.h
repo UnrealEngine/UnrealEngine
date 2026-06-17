@@ -7,7 +7,9 @@
 #include "Subsystems/EngineSubsystem.h"
 #include "SubobjectData.h"
 #include "ModuleDescriptor.h"
+#include "Elements/Framework/TypedElementSelectionSet.h"
 #include "SubobjectDataAdapterBase.h"
+
 #include "SubobjectDataSubsystem.generated.h"
 
 #define UE_API SUBOBJECTDATAINTERFACE_API
@@ -86,6 +88,26 @@ struct FReparentSubobjectParams
 	TObjectPtr<AActor> ActorPreviewContext = nullptr;
 };
 
+namespace UE::Editor
+{
+	//~ It would be nice if this were a nested class inside USubobjectDataSubsystem, but
+	//~  we need it in SubobjectDataAdapterBase.h, we can't forward declare nested classes,
+	//~  and it's a pain to forward declare everything from that file here instead.
+	/**
+	 * Struct holding information about the context of a subobject editor
+	 */
+	struct FSubobjectEditorContext
+	{
+		// If editor operates on a single object, the object to use. I.e. the object
+		//  typically returned by GetObjectContext inside a details panel. This might
+		//  eventually be phased out in favor of always using SelectionSetName or
+		//  some other way to identify the target objects (since there may be multiple)
+		UObject* ObjectContext = nullptr;
+		
+		TWeakObjectPtr<UTypedElementSelectionSet> SelectionSet = nullptr;
+	};
+}
+
 /**
 * The Subobject Data Subsystem will produce the reflected subobject data
 * based on a given root object. A root object can be anything, an actor 
@@ -114,10 +136,21 @@ public:
 	* Gather all subobjects that the given UObject context has. Populates an array of 
 	* handles that will have the given context and all it's subobjects.
 	* 
-	* @param Context		Object to gather subobjects for
+	* @param ObjectContext	Object to gather subobjects for
 	* @param OutArray		Array to populate (will be emptied first)
 	*/
-	UE_API void GatherSubobjectData(UObject* Context, TArray<FSubobjectDataHandle>& OutArray);
+	UE_API void GatherSubobjectData(UObject* ObjectContext, TArray<FSubobjectDataHandle>& OutArray);
+
+	/**
+	* Gather all subobjects that the given context has. Populates an array of
+	* handles that will have the relevant subobjects (taken from selection, or from
+	* an object, as appropriate).
+	*
+	* @param OutArray		Array to populate (will be emptied first)
+	*/
+	UE_EXPERIMENTAL(5.8, "Use GatherSubobjectData(UObject*, ...) for now.  This API may change.")
+	UE_API void GatherSubobjectData(const UE::Editor::FSubobjectEditorContext& Context, TArray<FSubobjectDataHandle>& OutArray);
+
 
 	////////////////////////////////////////////
 	// System events
@@ -137,12 +170,9 @@ public:
 	using FSubobjectSubsystemAdapterFilter = TFunction<bool(const TInstancedStruct<FSubobjectDataSubsystemContextDataBase>& ContextData)>;
 	/** */
 	UE_EXPERIMENTAL(5.7, "Experimental adapter to adjust behavior of SubobjectDataSubsystem")
-	UE_API FSubobjectDataSubsystemAdapterHandle RegisterSubsystemAdapter(FSubobjectSubsystemAdapterFilter InFilter, TUniquePtr<FSubobjectDataSubsystemAdapterBase> InAdapter);
+	UE_API FSubobjectDataSubsystemAdapterHandle RegisterSubsystemAdapter(TUniquePtr<FSubobjectDataSubsystemAdapterBase> InAdapter);
 	UE_EXPERIMENTAL(5.7, "Experimental adapter to adjust behavior of SubobjectDataSubsystem")
 	UE_API void UnregisterSubsystemAdapter(FSubobjectDataSubsystemAdapterHandle Handle);
-private:
-	const FSubobjectDataSubsystemAdapterBase* FindSubsystemAdapter(const TInstancedStruct<FSubobjectDataSubsystemContextDataBase>& ContextObject) const;
-public:
 
 	////////////////////////////////////////////
 
@@ -378,6 +408,8 @@ public:
 	*/
 	UFUNCTION(BlueprintCallable, Category = "SubobjectDataSubsystem")
 	UE_API void PasteSubobjects(const FSubobjectDataHandle& PasteToContext, const TArray<FSubobjectDataHandle>& NewParentHandles, UBlueprint* BpContext, TArray<FSubobjectDataHandle>& OutPastedHandles);
+
+	UE_API bool CanDuplicateSubobjects(const FSubobjectDataHandle& Context, const TArray<FSubobjectDataHandle>& SubobjectsToDup);
 	
 	/**
 	 * Duplicate the given array of subobjects on the context. 
@@ -471,7 +503,6 @@ private:
 	{
 		TUniquePtr<FSubobjectDataSubsystemAdapterBase> Adapter;
 		FSubobjectDataSubsystemAdapterHandle Handle;
-		FSubobjectSubsystemAdapterFilter Filter;
 	};
 	uint64 SubsystemAdapterHandleIndex = 0;
 	TArray<FSubsystemAdapterEntry> SubsystemAdapters;

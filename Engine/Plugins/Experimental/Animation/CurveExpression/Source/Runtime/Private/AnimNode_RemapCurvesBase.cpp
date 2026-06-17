@@ -218,7 +218,7 @@ void FAnimNode_RemapCurvesBase::VerifyExpressions(
 		{
 			InReportingFunc(InMessage);
 		}
-		UE_LOG(LogCurveExpression, Warning, TEXT("%s"), *InMessage);
+		UE_LOGF(LogCurveExpression, Warning, "%ls", *InMessage);
 	};
 	
 	if (GetRawExpressions().IsEmpty())
@@ -282,7 +282,7 @@ void FAnimNode_RemapCurvesBase::VerifyExpressions(
 
 	if (!bFoundError)
 	{
-		UE_LOG(LogCurveExpression, Display, TEXT("Curve expressions verified ok."))
+		UE_LOGF(LogCurveExpression, Display, "Curve expressions verified ok.")
 	}
 }
 

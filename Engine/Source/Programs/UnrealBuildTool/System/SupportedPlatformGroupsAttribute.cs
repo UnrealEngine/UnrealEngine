@@ -7,7 +7,7 @@ using System.Linq;
 namespace UnrealBuildTool
 {
 	/// <summary>
-	/// Attribute which can be applied to a TargetRules-dervied class to indicate which platforms it supports
+	/// Attribute which can be applied to a TargetRules-derived or ModuleRules-derived class to indicate which platforms it supports
 	/// </summary>
 	[AttributeUsage(AttributeTargets.Class, AllowMultiple = true)]
 	public sealed class SupportedPlatformGroupsAttribute : SupportedPlatformsAttribute

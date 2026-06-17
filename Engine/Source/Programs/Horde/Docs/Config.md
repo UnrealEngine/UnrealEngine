@@ -41,7 +41,7 @@ practices adopted by Epic.
   artifacts produced by build steps.
 * [Devices](Config/Devices.md): Adding mobile devices and console
   development kits as shared resources.
-* [Automation Hub](Config/AutomationHub.md): Dashboard for
+* [Automation Hub](Config/TestAutomationHub.md): Dashboard for
   surfacing test jamdata and trends across multiple projects and
   streams.
 * [UGS Metadata Server](Config/UgsMetadataServer.md): Surfaces

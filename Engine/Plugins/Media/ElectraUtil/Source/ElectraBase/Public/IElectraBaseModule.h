@@ -13,7 +13,7 @@ class IElectraBaseModule
 {
 public:
 
-	virtual ~IElectraBaseModule() { }
+	virtual ~IElectraBaseModule() = default;
 
 private:
 };

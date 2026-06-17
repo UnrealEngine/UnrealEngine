@@ -119,10 +119,9 @@ FCriticalSection* FSlateNullRenderer::GetResourceCriticalSection()
 	return &ResourceCriticalSection;
 }
 
-int32 FSlateNullRenderer::RegisterCurrentScene(FSceneInterface* Scene) 
+void FSlateNullRenderer::RegisterCurrentScene_Impl(FSceneInterface* Scene)
 {
 	// This is a no-op
-	return -1;
 }
 
 int32 FSlateNullRenderer::GetCurrentSceneIndex() const

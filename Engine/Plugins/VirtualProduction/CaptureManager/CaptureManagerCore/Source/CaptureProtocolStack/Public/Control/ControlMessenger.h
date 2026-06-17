@@ -19,6 +19,8 @@
 
 #include "Async/Async.h"
 
+#include <atomic>
+
 #define UE_API CAPTUREPROTOCOLSTACK_API
 
 namespace UE::CaptureManager
@@ -99,18 +101,23 @@ public:
 		if (!Future.WaitFor(FTimespan::FromSeconds(ResponseWaitTime)))
 		{
 			FScopeLock Lock(&RequestsMutex);
-
-			const TUniquePtr<FRequestContext>& RequestContext = RequestContexts[TransactionId];
-
-			RequestContext->Promise.SetValue(FCaptureProtocolError("Broken promise")); // Actual error to avoid the destructor error.
-
-			RequestContexts.Remove(TransactionId);
+			if (TUniquePtr<FRequestContext>* Found = RequestContexts.Find(TransactionId))
+			{
+				// MessageHandler may have fulfilled the promise between WaitFor and lock acquisition.
+				if (!Future.IsReady())
+				{
+					(*Found)->Promise.SetValue(FCaptureProtocolError("Broken promise"));
+				}
+				RequestContexts.Remove(TransactionId);
+			}
 
 			return FCaptureProtocolError(TEXT("Server failed to respond within 3 seconds."));
 		}
 
-		FScopeLock Lock(&RequestsMutex);
-		const TUniquePtr<FRequestContext>& RequestContext = RequestContexts[TransactionId];
+		{
+			FScopeLock Lock(&RequestsMutex);
+			RequestContexts.Remove(TransactionId);
+		}
 
 		const TProtocolResult<FControlMessage>& FutureResult = Future.Get();
 		check(FutureResult.HasValue());
@@ -127,18 +134,18 @@ public:
 
 		if (!ResponseMessage.GetErrorName().IsEmpty())
 		{
-			return FCaptureProtocolError(TEXT("Server responded with error: ") + ResponseMessage.GetErrorName());
+			return FCaptureProtocolError(FString::Format(TEXT("Server responded with error: {0} : {1}"), { ResponseMessage.GetErrorName(), ResponseMessage.GetErrorDescription() }));
 		}
 
 		typename RequestType::ResponseType Response;
-		RequestContexts.Remove(TransactionId);
-		
+		Response.SetAddressPath(InRequest.GetAddressPath());
+
 		TProtocolResult<void> ParseResult = Response.Parse(ResponseMessage.GetBody());
 		if (ParseResult.HasError())
 		{
 			return FCaptureProtocolError(TEXT("Failed to parse the response: ") + ParseResult.StealError().GetMessage());
 		}
-		
+
 		return Response;
 	}
 
@@ -199,7 +206,7 @@ private:
 	TQueueRunner<FAsyncRequestDelegate> AsyncRequestRunner;
 	FOnDisconnect OnDisconnectHandler;
 
-	FRandomStream RandomStream;
+	mutable std::atomic<uint32> NextTransactionId{0};
 };
 
 }

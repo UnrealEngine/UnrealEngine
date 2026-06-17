@@ -63,7 +63,7 @@ FMetaHumanTakeInfo FCubicCameraSystemIngest::ReadTake(const FString& InFilePath,
 		FText Message = FText::Format(LOCTEXT("TakeMetadataReadFailed", "Failed to load metadata (check format): {0}"), FText::FromString(InFilePath));
 
 		// Log and register as an issue, it's important to do both so the user has a reference log that can be sent, rather than just screenshots.
-		UE_LOG(LogMetaHumanCaptureSource, Warning, TEXT("%s"), *Message.ToString());
+		UE_LOGF(LogMetaHumanCaptureSource, Warning, "%ls", *Message.ToString());
 		MetaHumanTakeInfo.Issues.Emplace(MoveTemp(Message));
 
 		return MetaHumanTakeInfo;
@@ -91,7 +91,7 @@ FMetaHumanTakeInfo FCubicCameraSystemIngest::ReadTake(const FString& InFilePath,
 	{
 		MetaHumanTakeInfo.Issues.Emplace(Result.GetValue());
 
-		UE_LOG(LogMetaHumanCaptureSource, Warning, TEXT("The maximum audio duration can be increased by setting the \"au.SoundWaveImportLengthLimitInSeconds\" CVar."));
+		UE_LOGF(LogMetaHumanCaptureSource, Warning, "The maximum audio duration can be increased by setting the \"au.SoundWaveImportLengthLimitInSeconds\" CVar.");
 	}
 
 	Cameras.Emplace(MetaHumanTakeInfo.Id, MoveTemp(TakeCameras));
@@ -196,7 +196,7 @@ TResult<FCubicCameraSystemIngest::FCameraContextMap, FMetaHumanCaptureError> FCu
 			if (MaxStartFrameNumber != CurrentStartFrameNumber)
 			{
 				int32 Offset = (MaxStartFrameNumber - CurrentStartFrameNumber).Value;
-				UE_LOG(LogMetaHumanCaptureSource, Warning, TEXT("Mismatch detected: Start timecode in \"%s\"(%s) differs from start timecode in \"%s\"(%s)."),
+				UE_LOGF(LogMetaHumanCaptureSource, Warning, "Mismatch detected: Start timecode in \"%ls\"(%ls) differs from start timecode in \"%ls\"(%ls).",
 					*CameraContext.Key, *CameraContext.Value.Timecode.ToString(),
 					*MaxFrameNumberCameraName, *CameraContextMap[MaxFrameNumberCameraName].Timecode.ToString());
 
@@ -211,13 +211,13 @@ TResult<FCubicCameraSystemIngest::FCameraContextMap, FMetaHumanCaptureError> FCu
 			if (MinEndFrameNumber < CurrentEndFrameNumber)
 			{
 				uint32 DiffFromEnd = (CurrentEndFrameNumber - MinEndFrameNumber).Value;
-				UE_LOG(LogMetaHumanCaptureSource, Warning, TEXT("Mismatch detected: %d trailing frames in \"%s\" do not have corresponding frames in \"%s\". They will be ignored."),
+				UE_LOGF(LogMetaHumanCaptureSource, Warning, "Mismatch detected: %d trailing frames in \"%ls\" do not have corresponding frames in \"%ls\". They will be ignored.",
 					DiffFromEnd, *CameraContext.Key, *MinFrameNumberCameraName);
 			}
 		}
 	}
 
-	UE_LOG(LogMetaHumanCaptureSource, Display, TEXT("Number of frames that will be used for depth reconstruction %d"), (MinEndFrameNumber - MaxStartFrameNumber).Value);
+	UE_LOGF(LogMetaHumanCaptureSource, Display, "Number of frames that will be used for depth reconstruction %d", (MinEndFrameNumber - MaxStartFrameNumber).Value);
 
 	return CameraContextMap;
 }

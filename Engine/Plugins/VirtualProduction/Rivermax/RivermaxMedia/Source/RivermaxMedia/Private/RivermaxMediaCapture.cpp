@@ -29,37 +29,13 @@ DECLARE_GPU_STAT(Rmax_FrameReservation);
 /* namespace RivermaxMediaCaptureDevice
 *****************************************************************************/
 
-#if WITH_EDITOR
-namespace RivermaxMediaCaptureAnalytics
-{
-	/**
-	 * @EventName MediaFramework.RivermaxCaptureStarted
-	 * @Trigger Triggered when a Rivermax capture of the viewport or render target is started.
-	 * @Type Client
-	 * @Owner MediaIO Team
-	 */
-	void SendCaptureEvent(const FIntPoint& Resolution, const FFrameRate FrameRate, const FString& CaptureType)
-	{
-		if (FEngineAnalytics::IsAvailable())
-		{
-			TArray<FAnalyticsEventAttribute> EventAttributes;
-			EventAttributes.Add(FAnalyticsEventAttribute(TEXT("CaptureType"), CaptureType));
-			EventAttributes.Add(FAnalyticsEventAttribute(TEXT("ResolutionWidth"), FString::Printf(TEXT("%d"), Resolution.X)));
-			EventAttributes.Add(FAnalyticsEventAttribute(TEXT("ResolutionHeight"), FString::Printf(TEXT("%d"), Resolution.Y)));
-			EventAttributes.Add(FAnalyticsEventAttribute(TEXT("FrameRate"), FrameRate.ToPrettyText().ToString()));
-			FEngineAnalytics::GetProvider().RecordEvent(TEXT("MediaFramework.RivermaxCaptureStarted"), EventAttributes);
-		}
-	}
-}
-#endif
-
 namespace UE::RivermaxMediaCaptureUtil
 {
-	void GetOutputEncodingInfo(ERivermaxMediaOutputPixelFormat InPixelFormat, const FIntPoint& InSize, uint32& OutBytesPerElement, uint32& OutElementsPerFrame)
+	void GetOutputEncodingInfo(ERivermaxPixelFormat InPixelFormat, const FIntPoint& InSize, uint32& OutBytesPerElement, uint32& OutElementsPerFrame)
 	{
 		using namespace UE::RivermaxCore;
 
-		const ESamplingType SamplingType = UE::RivermaxMediaUtils::Private::MediaOutputPixelFormatToRivermaxSamplingType(InPixelFormat);
+		const ESamplingType SamplingType = UE::RivermaxMediaUtils::Private::PixelFormatToRivermaxSamplingType(InPixelFormat);
 		const FVideoFormatInfo Info = FStandardVideoFormat::GetVideoFormatInfo(SamplingType);
 
 		// Compute horizontal byte count (stride) of aligned resolution
@@ -71,32 +47,32 @@ namespace UE::RivermaxMediaCaptureUtil
 
 		switch (InPixelFormat)
 		{
-		case ERivermaxMediaOutputPixelFormat::PF_8BIT_YUV422:
+		case ERivermaxPixelFormat::YUV422_8bit:
 		{
 			OutBytesPerElement = sizeof(UE::RivermaxShaders::FRGBToYUV8Bit422CS::FYUV8Bit422Buffer);
 			break;
 		}
-		case ERivermaxMediaOutputPixelFormat::PF_10BIT_YUV422:
+		case ERivermaxPixelFormat::YUV422_10bit:
 		{
 			OutBytesPerElement = sizeof(UE::RivermaxShaders::FRGBToYUV10Bit422LittleEndianCS::FYUV10Bit422LEBuffer);
 			break;
 		}
-		case ERivermaxMediaOutputPixelFormat::PF_8BIT_RGB:
+		case ERivermaxPixelFormat::RGB_8bit:
 		{
 			OutBytesPerElement = sizeof(UE::RivermaxShaders::FRGBToRGB8BitCS::FRGB8BitBuffer);
 			break;
 		}
-		case ERivermaxMediaOutputPixelFormat::PF_10BIT_RGB:
+		case ERivermaxPixelFormat::RGB_10bit:
 		{
 			OutBytesPerElement = sizeof(UE::RivermaxShaders::FRGBToRGB10BitCS::FRGB10BitBuffer);
 			break;
 		}
-		case ERivermaxMediaOutputPixelFormat::PF_12BIT_RGB:
+		case ERivermaxPixelFormat::RGB_12bit:
 		{
 			OutBytesPerElement = sizeof(UE::RivermaxShaders::FRGBToRGB12BitCS::FRGB12BitBuffer);
 			break;
 		}
-		case ERivermaxMediaOutputPixelFormat::PF_FLOAT16_RGB:
+		case ERivermaxPixelFormat::RGB_16bit_Float:
 		{
 			OutBytesPerElement = sizeof(UE::RivermaxShaders::FRGBToRGB16fCS::FRGB16fBuffer);
 			break;
@@ -145,7 +121,7 @@ bool URivermaxMediaCapture::ValidateMediaOutput() const
 	URivermaxMediaOutput* RivermaxMediaOutput = Cast<URivermaxMediaOutput>(MediaOutput);
 	if (!RivermaxMediaOutput)
 	{
-		UE_LOG(LogRivermaxMedia, Error, TEXT("Can not start the capture. MediaOutput's class is not supported."));
+		UE_LOGF(LogRivermaxMedia, Error, "Can not start the capture. MediaOutput's class is not supported.");
 		return false;
 	}
 
@@ -157,12 +133,6 @@ bool URivermaxMediaCapture::InitializeCapture()
 	URivermaxMediaOutput* RivermaxOutput = CastChecked<URivermaxMediaOutput>(MediaOutput);
 	UE::RivermaxCore::FRivermaxOutputOptions MediaOutputOptions = RivermaxOutput->GenerateStreamOptions();
 	bool bResult = Initialize(MediaOutputOptions);
-#if WITH_EDITOR
-	if (bResult)
-	{
-		RivermaxMediaCaptureAnalytics::SendCaptureEvent(GetDesiredSize(), RivermaxOutput->VideoStream.FrameRate, GetCaptureSourceType());
-	}
-#endif
 	return bResult;
 }
 
@@ -238,14 +208,14 @@ bool URivermaxMediaCapture::Initialize(const UE::RivermaxCore::FRivermaxOutputOp
 				bStreamsInitialized = Streams[StreamId]->Initialize(Options, *this);
 				if (!bStreamsInitialized)
 				{
-					UE_LOG(LogRivermaxMedia, Error, TEXT("Couldn't initialize stream ERivermaxStreamType: %d"), StreamType);
+					UE_LOGF(LogRivermaxMedia, Error, "Couldn't initialize stream ERivermaxStreamType: %d", StreamType);
 					break;
 				}
 			}
 			else
 			{
 				bStreamsInitialized = false;
-				UE_LOG(LogRivermaxMedia, Error, TEXT("Unable to create stream ERivermaxStreamType: %d"), StreamType);
+				UE_LOGF(LogRivermaxMedia, Error, "Unable to create stream ERivermaxStreamType: %d", StreamType);
 				break;
 			}
 		}
@@ -298,7 +268,7 @@ bool URivermaxMediaCapture::ConfigureCapture() const
 		const bool bFoundDevice = Module->GetRivermaxManager()->GetMatchingDevice(VideoOptions->InterfaceAddress, VideoOptions->InterfaceAddress);
 		if (bFoundDevice == false)
 		{
-			UE_LOG(LogRivermaxMedia, Error, TEXT("Could not find a matching interface for IP '%s'"), *VideoOptions->InterfaceAddress);
+			UE_LOGF(LogRivermaxMedia, Error, "Could not find a matching interface for IP '%ls'", *VideoOptions->InterfaceAddress);
 			return false;
 		}
 		
@@ -307,7 +277,7 @@ bool URivermaxMediaCapture::ConfigureCapture() const
 
 		if (VideoOptions->Resolution.X <= 0 || VideoOptions->Resolution.Y <= 0)
 		{
-			UE_LOG(LogRivermaxMedia, Warning, TEXT("Can't start capture. Invalid resolution requested: %dx%d"), VideoOptions->Resolution.X, VideoOptions->Resolution.Y);
+			UE_LOGF(LogRivermaxMedia, Warning, "Can't start capture. Invalid resolution requested: %dx%d", VideoOptions->Resolution.X, VideoOptions->Resolution.Y);
 			return false;
 		}
 
@@ -322,7 +292,7 @@ bool URivermaxMediaCapture::ConfigureCapture() const
 		const bool bFoundDevice = Module->GetRivermaxManager()->GetMatchingDevice(AncOptions->InterfaceAddress, AncOptions->InterfaceAddress);
 		if (bFoundDevice == false)
 		{
-			UE_LOG(LogRivermaxMedia, Error, TEXT("Could not find a matching interface for IP '%s'"), *AncOptions->InterfaceAddress);
+			UE_LOGF(LogRivermaxMedia, Error, "Could not find a matching interface for IP '%ls'", *AncOptions->InterfaceAddress);
 			return false;
 		}
 	}
@@ -375,7 +345,7 @@ void URivermaxMediaCapture::OnFrameCapturedInternal_AnyThread(const FCaptureBase
 	// Video stream is the requirement for Media capture, therefore it is always valid.
 	if (!Streams[ERivermaxStreamType::ST2110_20].IsValid() || Streams[ERivermaxStreamType::ST2110_20]->PushFrame(NewFrameVideo) == false)
 	{
-		UE_LOG(LogRivermaxMedia, Verbose, TEXT("Failed to push captured frame"));
+		UE_LOGF(LogRivermaxMedia, Verbose, "Failed to push captured frame");
 	}
 
 	if (Streams[ERivermaxStreamType::ST2110_40_TC].IsValid())
@@ -402,7 +372,7 @@ void URivermaxMediaCapture::OnRHIResourceCapturedInternal_AnyThread(const FCaptu
 	// Video stream is the requirement for Media capture, therefore it is always valid.
 	if (!Streams[ERivermaxStreamType::ST2110_20].IsValid() || Streams[ERivermaxStreamType::ST2110_20]->PushFrame(NewFrameVideo) == false)
 	{
-		UE_LOG(LogRivermaxMedia, Verbose, TEXT("Failed to push captured frame"));
+		UE_LOGF(LogRivermaxMedia, Verbose, "Failed to push captured frame");
 	}
 
 	if (Streams[ERivermaxStreamType::ST2110_40_TC].IsValid())
@@ -462,12 +432,12 @@ EMediaCaptureResourceType URivermaxMediaCapture::GetCustomOutputResourceType() c
 
 	switch (RivermaxOutput->VideoStream.PixelFormat)
 	{
-	case ERivermaxMediaOutputPixelFormat::PF_8BIT_YUV422:
-	case ERivermaxMediaOutputPixelFormat::PF_10BIT_YUV422:
-	case ERivermaxMediaOutputPixelFormat::PF_8BIT_RGB:
-	case ERivermaxMediaOutputPixelFormat::PF_10BIT_RGB:
-	case ERivermaxMediaOutputPixelFormat::PF_12BIT_RGB:
-	case ERivermaxMediaOutputPixelFormat::PF_FLOAT16_RGB:
+	case ERivermaxPixelFormat::YUV422_8bit:
+	case ERivermaxPixelFormat::YUV422_10bit:
+	case ERivermaxPixelFormat::RGB_8bit:
+	case ERivermaxPixelFormat::RGB_10bit:
+	case ERivermaxPixelFormat::RGB_12bit:
+	case ERivermaxPixelFormat::RGB_16bit_Float:
 	{
 		return EMediaCaptureResourceType::Buffer; //we use compute shader for all since output format doesn't match texture formats
 	}
@@ -494,7 +464,6 @@ void URivermaxMediaCapture::OnCustomCapture_RenderingThread(FRDGBuilder& GraphBu
 {
 	using namespace UE::RivermaxCore;
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, Rmax_Capture, "Rmax_Capture");
-	RDG_GPU_STAT_SCOPE(GraphBuilder, Rmax_Capture);
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(URivermaxMediaCapture::OnCustomCapture_RenderingThread);
 	TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FRivermaxTracingUtils::RmaxOutMediaCapturePipeTraceEvents[GFrameCounterRenderThread % 10]);
@@ -518,7 +487,7 @@ void URivermaxMediaCapture::OnCustomCapture_RenderingThread(FRDGBuilder& GraphBu
 
 	switch (RivermaxOutput->VideoStream.PixelFormat)
 	{
-	case ERivermaxMediaOutputPixelFormat::PF_8BIT_YUV422:
+	case ERivermaxPixelFormat::YUV422_8bit:
 	{
 		TShaderMapRef<FRGBToYUV8Bit422CS> ComputeShader(GlobalShaderMap);
 		FRGBToYUV8Bit422CS::FParameters* Parameters = ComputeShader->AllocateAndSetParameters(GraphBuilder, InSourceTexture, AlignedBufferSize, ViewRect, DesiredOutputSize, MediaShaders::RgbToYuvRec709Scaled, MediaShaders::YUVOffset8bits, bDoLinearToSRGB, OutputBuffer);
@@ -532,7 +501,7 @@ void URivermaxMediaCapture::OnCustomCapture_RenderingThread(FRDGBuilder& GraphBu
 
 		break;
 	}
-	case ERivermaxMediaOutputPixelFormat::PF_10BIT_YUV422:
+	case ERivermaxPixelFormat::YUV422_10bit:
 	{
 		TShaderMapRef<FRGBToYUV10Bit422LittleEndianCS> ComputeShader(GlobalShaderMap);
 		FRGBToYUV10Bit422LittleEndianCS::FParameters* Parameters = ComputeShader->AllocateAndSetParameters(GraphBuilder, InSourceTexture, AlignedBufferSize, ViewRect, DesiredOutputSize, MediaShaders::RgbToYuvRec709Scaled, MediaShaders::YUVOffset10bits, bDoLinearToSRGB, OutputBuffer);
@@ -546,7 +515,7 @@ void URivermaxMediaCapture::OnCustomCapture_RenderingThread(FRDGBuilder& GraphBu
 	
 		break;
 	}
-	case ERivermaxMediaOutputPixelFormat::PF_8BIT_RGB:
+	case ERivermaxPixelFormat::RGB_8bit:
 	{
 		TShaderMapRef<FRGBToRGB8BitCS> ComputeShader(GlobalShaderMap);
 		FRGBToRGB8BitCS::FParameters* Parameters = ComputeShader->AllocateAndSetParameters(GraphBuilder, InSourceTexture, AlignedBufferSize, ViewRect, DesiredOutputSize, OutputBuffer);
@@ -560,7 +529,7 @@ void URivermaxMediaCapture::OnCustomCapture_RenderingThread(FRDGBuilder& GraphBu
 		
 		break;
 	}
-	case ERivermaxMediaOutputPixelFormat::PF_10BIT_RGB:
+	case ERivermaxPixelFormat::RGB_10bit:
 	{
 		TShaderMapRef<FRGBToRGB10BitCS> ComputeShader(GlobalShaderMap);
 		FRGBToRGB10BitCS::FParameters* Parameters = ComputeShader->AllocateAndSetParameters(GraphBuilder, InSourceTexture, AlignedBufferSize, ViewRect, DesiredOutputSize, OutputBuffer);
@@ -574,7 +543,7 @@ void URivermaxMediaCapture::OnCustomCapture_RenderingThread(FRDGBuilder& GraphBu
 
 		break;
 	}
-	case ERivermaxMediaOutputPixelFormat::PF_12BIT_RGB:
+	case ERivermaxPixelFormat::RGB_12bit:
 	{
 		TShaderMapRef<FRGBToRGB12BitCS> ComputeShader(GlobalShaderMap);
 		FRGBToRGB12BitCS::FParameters* Parameters = ComputeShader->AllocateAndSetParameters(GraphBuilder, InSourceTexture, AlignedBufferSize, ViewRect, DesiredOutputSize, OutputBuffer);
@@ -588,7 +557,7 @@ void URivermaxMediaCapture::OnCustomCapture_RenderingThread(FRDGBuilder& GraphBu
 
 		break;
 	}
-	case ERivermaxMediaOutputPixelFormat::PF_FLOAT16_RGB:
+	case ERivermaxPixelFormat::RGB_16bit_Float:
 	{
 		TShaderMapRef<FRGBToRGB16fCS> ComputeShader(GlobalShaderMap);
 		FRGBToRGB16fCS::FParameters* Parameters = ComputeShader->AllocateAndSetParameters(GraphBuilder, InSourceTexture, AlignedBufferSize, ViewRect, DesiredOutputSize, OutputBuffer);
@@ -625,6 +594,23 @@ void URivermaxMediaCapture::OnCustomCapture_RenderingThread(FRDGBuilder& GraphBu
 	AddFrameReservationPass(GraphBuilder);
 }
 
+#if WITH_EDITOR
+FString URivermaxMediaCapture::GetAnalyticsEventPrefix() const
+{
+	return TEXT("MediaFramework.Rivermax");
+}
+
+void URivermaxMediaCapture::GetAnalyticsEventAttributes(const FString& EventName, TArray<FAnalyticsEventAttribute>& InOutAttributes) const
+{
+	Super::GetAnalyticsEventAttributes(EventName, InOutAttributes);
+	
+	if (URivermaxMediaOutput* RivermaxOutput = Cast<URivermaxMediaOutput>(MediaOutput))
+	{
+		InOutAttributes.Add(FAnalyticsEventAttribute(TEXT("FrameRate"), RivermaxOutput->VideoStream.FrameRate.ToPrettyText().ToString()));
+	}
+}
+#endif
+
 bool URivermaxMediaCapture::IsReadyForFinishDestroy()
 {
 	return Super::IsReadyForFinishDestroy();
@@ -640,7 +626,7 @@ void URivermaxMediaCapture::OnInitializationCompleted(bool bHasSucceed)
 
 void URivermaxMediaCapture::OnStreamError()
 {
-	UE_LOG(LogRivermaxMedia, Error, TEXT("Outputstream has caught an error. Stopping capture."));
+	UE_LOGF(LogRivermaxMedia, Error, "Outputstream has caught an error. Stopping capture.");
 	if (GetState() != EMediaCaptureState::Stopped)
 	{
 		SetState(EMediaCaptureState::Error);

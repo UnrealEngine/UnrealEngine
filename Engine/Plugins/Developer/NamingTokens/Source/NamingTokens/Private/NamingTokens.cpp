@@ -5,6 +5,7 @@
 #include "NamingTokensEvaluationData.h"
 #include "NamingTokensLog.h"
 #include "Utils/NamingTokenUtils.h"
+#include "Utils/NamingTokenUtilsPrivate.h"
 
 #include "Engine/Engine.h"
 #include "Internationalization/LocKeyFuncs.h"
@@ -66,7 +67,7 @@ void UNamingTokens::Validate() const
 		FText ErrorMessage;
 		if (!UE::NamingTokens::Utils::ValidateName(Namespace, ErrorMessage))
 		{
-			UE_LOG(LogNamingTokens, Error, TEXT("NamingTokens Namespace '%s' has an invalid name. This should be corrected by the owner of this namespace. Error: %s"),
+			UE_LOGF(LogNamingTokens, Error, "NamingTokens Namespace '%ls' has an invalid name. This should be corrected by the owner of this namespace. Error: %ls",
 				*Namespace, *ErrorMessage.ToString());
 		}
 	}
@@ -78,7 +79,7 @@ void UNamingTokens::Validate() const
 		FText ErrorMessage;
 		if (!UE::NamingTokens::Utils::ValidateName(TokenData.TokenKey, ErrorMessage))
 		{
-			UE_LOG(LogNamingTokens, Error, TEXT("NamingTokens Token '%s' under namespace '%s' has an invalid name. This should be corrected by the owner of this namespace. Error: %s"),
+			UE_LOGF(LogNamingTokens, Error, "NamingTokens Token '%ls' under namespace '%ls' has an invalid name. This should be corrected by the owner of this namespace. Error: %ls",
 				*TokenData.TokenKey, *Namespace, *ErrorMessage.ToString());
 		}
 	}
@@ -126,10 +127,11 @@ FNamingTokenResultData UNamingTokens::EvaluateTokenText(const FText& InTokenText
 	FNamingTokenResultData Result;
 	Result.OriginalText = InTokenText;
 
-	FText FormattedText = InTokenText;
+	const FString NormalizedString = InEvaluationData.bNormalizeInput ? UE::NamingTokens::Utils::Private::NormalizeTokenString(InTokenText.ToString()) : InTokenText.ToString();
+	FText FormattedText = InEvaluationData.bNormalizeInput ? FText::FromString(NormalizedString) : InTokenText;
 
 	// Retrieve all unprocessed tokens within this text.
-	const TArray<FString> UnprocessedTokens = UE::NamingTokens::Utils::GetTokenKeysFromString(FormattedText.ToString());
+	const TArray<FString> UnprocessedTokens = UE::NamingTokens::Utils::GetTokenKeysFromString(NormalizedString, false);
 
 	TSet<FNamingTokenData> DefaultTokensSet(GetDefaultTokens());
 	TSet<FNamingTokenData> CustomTokenSet(CustomTokens);
@@ -214,24 +216,29 @@ FNamingTokenResultData UNamingTokens::EvaluateTokenText(const FText& InTokenText
 			}
 
 			FNamingTokenValueData ValueData;
-			FText TokenValue;
 			
+			// If a token match was found, process it, and store its key/value in the output data, along with this NamingTokens object's namespace
+			// Otherwise, mark it as un-evaluated, and output no value and the original key and namespace from the input string
 			if (SelectedToken)
 			{
 				// If case-sensitive is set, provide an empty string so ProcessToken will look up the exact namespace for this token. Otherwise,
 				// we use what the user provided.
 				const FString NamespaceToCheck = InEvaluationData.bForceCaseSensitive ? FString() : TokenNamespace;
-				TokenValue = ProcessToken(*SelectedToken, NamespaceToCheck, TokenKey, FormattedText);
+				ValueData.TokenValue = ProcessToken(*SelectedToken, NamespaceToCheck, TokenKey, FormattedText);
 				ValueData.bWasEvaluated = true;
+
+				ValueData.TokenKey = SelectedToken->TokenKey;
+				ValueData.TokenNamespace = Namespace;
 			}
 			else
 			{
+				ValueData.TokenValue = FText::GetEmpty();
 				ValueData.bWasEvaluated = false;
+
+				ValueData.TokenKey = TokenKey;
+				ValueData.TokenNamespace = TokenNamespace;
 			}
 			
-			ValueData.TokenKey = SelectedToken ? SelectedToken->TokenKey : TokenKey;
-			ValueData.TokenNamespace = Namespace;
-			ValueData.TokenValue = TokenValue;
 			Result.TokenValues.Add(MoveTemp(ValueData));
 		}
 	}
@@ -307,6 +314,11 @@ TArray<FNamingTokenData> UNamingTokens::GetAllTokens() const
 	return AllTokens;
 }
 
+bool UNamingTokens::IsPrivateNamespace() const
+{
+	return bIsPrivateNamespace;
+}
+
 FDateTime UNamingTokens::GetCurrentDateTime_Implementation() const
 {
 	return CurrentEvaluationData.CurrentDateTime;
@@ -354,7 +366,7 @@ FText UNamingTokens::ProcessToken(const FNamingTokenData& InToken, const FString
 	}
 	else
 	{
-		UE_LOG(LogNamingTokens, Error, TEXT("Could not find function process for token %s"), *FormattedToken);
+		UE_LOGF(LogNamingTokens, Error, "Could not find function process for token %ls", *FormattedToken);
 		return ProcessedToken;
 	}
 
@@ -378,8 +390,8 @@ UFunction* UNamingTokens::FindBlueprintFunctionForToken(const FNamingTokenData& 
 			return Function;
 		}
 		
-		UE_LOG(LogNamingTokens, Warning,
-			TEXT("Token processor function '%s' found for token '%s', but it doesn't have the correct signature"),
+		UE_LOGF(LogNamingTokens, Warning,
+			"Token processor function '%ls' found for token '%ls', but it doesn't have the correct signature",
 			*FunctionName.ToString(), *InTokenData.TokenKey);
 	}
 

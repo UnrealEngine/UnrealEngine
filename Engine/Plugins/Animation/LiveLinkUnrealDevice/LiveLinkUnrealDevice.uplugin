@@ -19,6 +19,10 @@
 		{
 			"Name": "LiveLinkDevice",
 			"Enabled": true
+		},
+		{
+			"Name": "LiveLinkHub",
+			"Enabled": true
 		}
 	],
 	"Modules": [

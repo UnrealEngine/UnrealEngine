@@ -4,6 +4,7 @@
 #include "UnsyncAuth.h"
 #include "UnsyncCompression.h"
 #include "UnsyncFile.h"
+#include "UnsyncHash.h"
 #include "UnsyncJupiter.h"
 #include "UnsyncPool.h"
 #include "UnsyncProgress.h"
@@ -192,7 +193,7 @@ FUnsyncProtocolImpl::FUnsyncProtocolImpl(const FRemoteDesc&				RemoteDesc,
 		{
 			bool bOk = IsValid();
 
-			TResult<FAuthToken> AuthTokenResult = Authenticate(*InAuthDesc);
+			TResult<FAuthToken> AuthTokenResult = Authenticate(*InAuthDesc, RemoteDesc.RecvTimeoutSeconds);
 
 			if (AuthTokenResult.IsOk())
 			{
@@ -679,29 +680,39 @@ FUnsyncProtocolImpl::GetSocketSecurity() const
 }
 
 TResult<ProxyQuery::FHelloResponse>
-ProxyQuery::Hello(const FRemoteDesc& RemoteDesc, const FAuthDesc* OptAuthDesc)
+ProxyQuery::Hello(const FRemoteDesc& RemoteDesc, const FAuthDesc* OptAuthDesc, bool bDisplayAnnouncements)
 {
 	FTlsClientSettings TlsSettings = RemoteDesc.GetTlsClientSettings();
-	FHttpConnection	   Connection(RemoteDesc.Host.Address, RemoteDesc.Host.Port, RemoteDesc.TlsRequirement, TlsSettings);
+	FHttpConnection	   Connection(RemoteDesc.Host.Address, RemoteDesc.Host.Port, RemoteDesc.TlsRequirement, TlsSettings, RemoteDesc.RecvTimeoutSeconds);
 
-	return Hello(RemoteDesc.Protocol, Connection, OptAuthDesc);
+	return Hello(RemoteDesc.Protocol, Connection, OptAuthDesc, bDisplayAnnouncements);
 }
 
 TResult<ProxyQuery::FHelloResponse>
-ProxyQuery::Hello(EProtocolFlavor Protocol, FHttpConnection& Connection, const FAuthDesc* OptAuthDesc)
+ProxyQuery::Hello(EProtocolFlavor Protocol, FHttpConnection& Connection, const FAuthDesc* OptAuthDesc, bool bDisplayAnnouncements)
 {
-	if (Protocol == EProtocolFlavor::Horde)
+	TResult<FHelloResponse> Result = [&]() -> TResult<FHelloResponse>
 	{
-		return FHordeProtocolImpl::QueryHello(Connection);
-	}
-	else if (Protocol == EProtocolFlavor::Unsync)
+		if (Protocol == EProtocolFlavor::Horde)
+		{
+			return FHordeProtocolImpl::QueryHello(Connection);
+		}
+		else if (Protocol == EProtocolFlavor::Unsync)
+		{
+			return FUnsyncProtocolImpl::QueryHello(Connection, OptAuthDesc);
+		}
+		else
+		{
+			return AppError("Protocol does not support server information query");
+		}
+	}();
+
+	if (Result.IsOk() && bDisplayAnnouncements)
 	{
-		return FUnsyncProtocolImpl::QueryHello(Connection, OptAuthDesc);
+		DisplayAnnouncements(Result->Announcements);
 	}
-	else
-	{
-		return AppError("Protocol does not support server information query");
-	}
+
+	return Result;
 }
 
 TResult<ProxyQuery::FHelloResponse>
@@ -714,7 +725,7 @@ FUnsyncProtocolImpl::QueryHello(FHttpConnection& HttpConnection, const FAuthDesc
 	std::string BearerToken;
 	if (OptAuthDesc)
 	{
-		TResult<FAuthToken> AuthTokenResult = Authenticate(*OptAuthDesc);
+		TResult<FAuthToken> AuthTokenResult = Authenticate(*OptAuthDesc, HttpConnection.RecvTimeoutSeconds);
 		if (AuthTokenResult.IsOk())
 		{
 			BearerToken = std::move(AuthTokenResult.GetData().Access);
@@ -816,7 +827,35 @@ FUnsyncProtocolImpl::QueryHello(FHttpConnection& HttpConnection, const FAuthDesc
 				{
 					Result.Features.bBlockDownload = true;
 				}
+				else if (Elem.string_value() == "announcements")
+				{
+					Result.Features.bAnnouncements = true;
+				}
 			}
+		}
+	}
+
+	if (auto& Field = JsonObject["announcements"]; Field.is_array())
+	{
+		for (const auto& Elem : Field.array_items())
+		{
+			if (!Elem.is_object())
+			{
+				continue;
+			}
+
+			ProxyQuery::FAnnouncement Announcement;
+
+			const auto& IdField = Elem["id"];
+			if (!IdField.is_string() || !ParseUint64FromHexString(IdField.string_value(), Announcement.Id))
+			{
+				continue;
+			}
+
+			Announcement.Level	 = Elem["level"].string_value();
+			Announcement.Message = Elem["message"].string_value();
+
+			Result.Announcements.push_back(std::move(Announcement));
 		}
 	}
 
@@ -833,6 +872,56 @@ FUnsyncProtocolImpl::QueryHello(FHttpConnection& HttpConnection, const FAuthDesc
 	Result.bConnectionEncrypted = HttpConnection.IsEncrypted();
 
 	return ResultOk(std::move(Result));
+}
+
+bool GNoServerAnnouncements = false;
+
+void
+ProxyQuery::DisplayAnnouncements(const std::vector<ProxyQuery::FAnnouncement>& Announcements)
+{
+	if (GNoServerAnnouncements || Announcements.empty())
+	{
+		return;
+	}
+
+	static std::unordered_set<uint64> DisplayedIds;
+
+	for (const FAnnouncement& Announcement : Announcements)
+	{
+		if (!DisplayedIds.insert(Announcement.Id).second)
+		{
+			continue;
+		}
+
+		// Split on newlines so each line gets the appropriate log prefix
+		const std::string& Msg = Announcement.Message;
+		uint64 Pos = 0;
+		while (Pos <= Msg.size())
+		{
+			uint64 End = Msg.find('\n', Pos);
+			if (End == std::string::npos)
+			{
+				End = Msg.size();
+			}
+
+			std::string Line = Msg.substr(Pos, End - Pos);
+
+			if (Announcement.Level == "error")
+			{
+				UNSYNC_ERROR(L"%hs", Line.c_str());
+			}
+			else if (Announcement.Level == "warning")
+			{
+				UNSYNC_WARNING(L"%hs", Line.c_str());
+			}
+			else
+			{
+				UNSYNC_LOG(L"%hs", Line.c_str());
+			}
+
+			Pos = End + 1;
+		}
+	}
 }
 
 TResult<ProxyQuery::FDirectoryListing>
@@ -938,7 +1027,7 @@ FUnsyncProtocolImpl::QueryListDirectory(FHttpConnection& Connection, const FAuth
 	std::string BearerToken;
 	if (AuthDesc)
 	{
-		TResult<FAuthToken> AuthToken = Authenticate(*AuthDesc);
+		TResult<FAuthToken> AuthToken = Authenticate(*AuthDesc, Connection.RecvTimeoutSeconds);
 		if (!AuthToken.IsOk())
 		{
 			return MoveError<FDirectoryListing>(AuthToken);
@@ -987,7 +1076,7 @@ ProxyQuery::DownloadFile(FHttpConnection&					 InConnection,
 		std::string BearerToken;
 		if (AuthDesc)
 		{
-			TResult<FAuthToken> AuthToken = Authenticate(*AuthDesc);
+			TResult<FAuthToken> AuthToken = Authenticate(*AuthDesc, Connection->RecvTimeoutSeconds);
 			if (!AuthToken.IsOk())
 			{
 				return std::move(AuthToken.GetError());
@@ -1038,7 +1127,7 @@ ProxyQuery::DownloadFile(FHttpConnection&					 InConnection,
 	std::string BearerToken;
 	if (AuthDesc)
 	{
-		TResult<FAuthToken> AuthToken = Authenticate(*AuthDesc);
+		TResult<FAuthToken> AuthToken = Authenticate(*AuthDesc, InConnection.RecvTimeoutSeconds);
 		if (!AuthToken.IsOk())
 		{
 			Error.Set(std::move(AuthToken.GetError()));
@@ -1334,7 +1423,7 @@ FProxyPool::FProxyPool(const FRemoteDesc& InRemoteDesc, const FAuthDesc* InAuthD
 	auto CreateHttpConnection = [Remote = RemoteDesc]
 	{
 		FTlsClientSettings TlsSettings = Remote.GetTlsClientSettings();
-		return new FHttpConnection(Remote.Host.Address, Remote.Host.Port, Remote.TlsRequirement, TlsSettings);
+		return new FHttpConnection(Remote.Host.Address, Remote.Host.Port, Remote.TlsRequirement, TlsSettings, Remote.RecvTimeoutSeconds);
 	};
 
 	HttpPool.emplace(CreateHttpConnection);
@@ -1445,7 +1534,7 @@ FProxyPool::GetAccessToken()
 
 	if (AuthDesc)
 	{
-		TResult<FAuthToken> AuthTokenResult = Authenticate(*AuthDesc);
+		TResult<FAuthToken> AuthTokenResult = Authenticate(*AuthDesc, RemoteDesc.RecvTimeoutSeconds);
 		if (FAuthToken* AuthToken = AuthTokenResult.TryData())
 		{
 			std::swap(Result, AuthToken->Access);

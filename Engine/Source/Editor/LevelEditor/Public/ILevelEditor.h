@@ -20,6 +20,7 @@ class ISceneOutliner;
 class IAssetViewport;
 class SLevelViewport;
 class UTypedElementSelectionSet;
+struct FSceneOutlinerInitializationOptions;
 namespace UE::WorldHierarchy { class IWorldHierarchy; }
 
 /**
@@ -48,6 +49,12 @@ public:
 
 	/** Gets an array of all viewports in this level editor */
 	virtual TArray< TSharedPtr< SLevelViewport > > GetViewports() const = 0;
+
+	/** 
+	 * Gets a list of all the viewport tabs in this level editor mapped to arrays of all viewports in that tab. 
+	 * There are 4 viewport tabs, mapped to 0 to 3. Standalone viewports are mapped to index 4. 
+	 */
+	virtual TMap< int32, TArray< TSharedPtr< SLevelViewport > > > GetViewportsByTab() const = 0;
 	
 	/** Gets the active level viewport for this level editor */
 	virtual TSharedPtr<SLevelViewport> GetActiveViewportInterface() = 0;
@@ -79,6 +86,9 @@ public:
 
 	UE_DEPRECATED(5.5, "Use AddActorDetailsSCSEditorUICustomization/RemoveActorDetailsSCSEditorUICustomization instead.")
 	virtual void SetActorDetailsSCSEditorUICustomization(TSharedPtr<class ISCSEditorUICustomization> ActorDetailsSCSEditorUICustomization) {};
+	
+	/** Gets the default FSceneOutlinerInitializationOptions for this Level Editor's Scene Outliners */
+	virtual void GetSceneOutlinerInitializationOptions(const FName TabIdentifier, FSceneOutlinerInitializationOptions& OutInitOptions) = 0;
 
 	/** Get an array containing weak pointers to all 4 Scene Outliners which could be potentially active */
 	virtual TArray<TWeakPtr<ISceneOutliner>> GetAllSceneOutliners() const = 0;

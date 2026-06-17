@@ -30,7 +30,7 @@ namespace UE::PixelStreaming2
 	public:
 		FStatGroup(FName CategoryName)
 			: GroupName(CategoryName)
-			, CategoryCanvasItem(FVector2D(0, 0), FText::FromString(FString::Printf(TEXT("---%s---"), *CategoryName.ToString())), FSlateFontInfo(FSlateFontInfo(UEngine::GetSmallFont(), 12)), FLinearColor(0, 0.9, 0.1))
+			, CategoryCanvasItem(FVector2D(0, 0), FText::FromString(FString::Printf(TEXT("---%s---"), *CategoryName.ToString())), FSlateFontInfo(FSlateFontInfo(UEngine::GetSmallFont(), 12)), FLinearColor(0, 0.9f, 0.1f))
 		{
 			CategoryCanvasItem.EnableShadow(FLinearColor::Black);
 		}

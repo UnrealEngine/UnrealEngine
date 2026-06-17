@@ -126,7 +126,7 @@ namespace EpicGames.Horde.Replicators
 	public class StreamReplicatorIdConverter : StringIdConverter<StreamReplicatorId>
 	{
 		/// <inheritdoc/>
-		public override StreamReplicatorId FromStringId(StringId id) => new StreamReplicatorId(id);
+		public override StreamReplicatorId FromStringId(StringId id) => new(id);
 
 		/// <inheritdoc/>
 		public override StringId ToStringId(StreamReplicatorId value) => value.Id;

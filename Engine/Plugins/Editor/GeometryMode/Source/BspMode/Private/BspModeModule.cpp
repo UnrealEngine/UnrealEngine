@@ -21,11 +21,12 @@ FBspBuilderType::FBspBuilderType(
 	UClass* InBuilderClass,
 	const FText& InText,
 	const FText& InToolTipText,
-	const FSlateBrush* InIcon ):
-BuilderClass(InBuilderClass)
-	, Text(InText)
-	, ToolTipText(InToolTipText)
-	, Icon(InIcon)
+	const FSlateBrush* InIcon )
+:	BuilderClass(InBuilderClass)
+,	BuilderClassName(InBuilderClass ? InBuilderClass->GetFName() : NAME_None)
+,	Text(InText)
+,	ToolTipText(InToolTipText)
+,	Icon(InIcon)
 {
 }
 
@@ -58,14 +59,12 @@ void FBspModeModule::StartupModule()
 void FBspModeModule::ShutdownModule()
 {
 	IPlacementModeModule::Get().UnregisterPlacementCategory( CategoryName );
-	UnregisterBspBuilderType(UCubeBuilder::StaticClass());
-	UnregisterBspBuilderType(UConeBuilder::StaticClass());
-	UnregisterBspBuilderType(UCylinderBuilder::StaticClass());
-	UnregisterBspBuilderType(UCurvedStairBuilder::StaticClass());
-	UnregisterBspBuilderType(ULinearStairBuilder::StaticClass());
-	UnregisterBspBuilderType(USpiralStairBuilder::StaticClass());
-	UnregisterBspBuilderType(UTetrahedronBuilder::StaticClass()); 
+	for (const FName BuilderClassName : BspBuilderTypesToUnregisterOnShutdown)
+	{
+		UnregisterBspBuilderType(BuilderClassName);
+	}
 	BspBuilderTypes.Empty();
+	BspBuilderTypesToUnregisterOnShutdown.Empty();
 }
 
 
@@ -82,14 +81,16 @@ void FBspModeModule::RegisterBspBuilderType( class UClass* InBuilderClass, const
 	
 	BuilderType->PlaceableItem =  MakeShared<FPlaceableItem>( Handler, SortOrder++, BuilderType->Text, Name );
 	BuilderType->PlacementModeID = IPlacementModeModule::Get().RegisterPlaceableItem( CategoryName, BuilderType->PlaceableItem.ToSharedRef() );
+
+	BspBuilderTypesToUnregisterOnShutdown.Add( BuilderType->BuilderClassName );
 }
 
 
-void FBspModeModule::UnregisterBspBuilderType( class UClass* InBuilderClass )
+void FBspModeModule::UnregisterBspBuilderType( const FName InBuilderClassName )
 {
-	for (  TSharedPtr<FBspBuilderType> BuilderType : BspBuilderTypes )
+	for ( TSharedPtr<FBspBuilderType> BuilderType : BspBuilderTypes )
 	{
-		if ( BuilderType.IsValid() && BuilderType->PlaceableItem.IsValid() )
+		if ( BuilderType.IsValid() && BuilderType->PlaceableItem.IsValid() && BuilderType->BuilderClassName == InBuilderClassName )
 		{
 			if ( BuilderType->PlacementModeID.IsSet() )
 			{
@@ -97,14 +98,14 @@ void FBspModeModule::UnregisterBspBuilderType( class UClass* InBuilderClass )
 			}
 		}
 	}
-	// If UObject system is not intialized the blow code can not run because it creates weak object pointers which crashes
+	// If UObject system is not initialized the below code cannot run because it creates weak object pointers which crashes
 	// the internal UObject array.
 	if (UObjectInitialized())
 	{
 		BspBuilderTypes.RemoveAll(
-			[InBuilderClass](const TSharedPtr<FBspBuilderType>& RemovalCandidate) -> bool
+			[InBuilderClassName](const TSharedPtr<FBspBuilderType>& RemovalCandidate) -> bool
 			{
-				return (RemovalCandidate->BuilderClass == InBuilderClass);
+				return RemovalCandidate.IsValid() && RemovalCandidate->BuilderClassName == InBuilderClassName;
 			}
 		);
 	}

@@ -111,7 +111,7 @@ void WriteInstanceLocalToRelativeWorld(uint InstanceId, float4x4 LocalToRelative
 void WriteInstanceLocalToWorld(uint InstanceId, uint PrimitiveId, FDFMatrix LocalToWorld, bool StoreDeterminantSign)
 {
 	// Ensure the LocalToWorld matrix is relative to the primitive tile position
-	float4x4 LocalToRelativeWorld = DFMultiplyTranslationDemote(LocalToWorld, -GetPrimitiveData(PrimitiveId).PositionHigh);
+	float4x4 LocalToRelativeWorld = DFMultiplyAffineTranslationDemote(LocalToWorld, -GetPrimitiveData(PrimitiveId).PositionHigh);
 	WriteInstanceLocalToRelativeWorld(InstanceId, LocalToRelativeWorld, StoreDeterminantSign);
 }
 
@@ -153,7 +153,7 @@ void InitializeInstanceSceneDataWS(
  	float RandomId,
  	FDFMatrix LocalToWorld)
  {
-	 float4x4 LocalToRelativeWorld = DFMultiplyTranslationDemote(LocalToWorld, -GetPrimitiveData(PrimitiveId).PositionHigh);
+	 float4x4 LocalToRelativeWorld = DFMultiplyAffineTranslationDemote(LocalToWorld, -GetPrimitiveData(PrimitiveId).PositionHigh);
 	 InitializeInstanceSceneData(InstanceId, PrimitiveId, InstanceRelativeId, PayloadDataFlags, CustomDataCount, RandomId, LocalToRelativeWorld);
  }
 
@@ -241,7 +241,7 @@ void WriteInstanceDynamicData(uint InstanceId, float4x4 PrevLocalToRelativeWorld
 /** This version computes the relative transform from the specified world transform */
 void WriteInstanceDynamicDataWS(FInstancePayloadDataOffsets PayloadOffsets, uint PrimitiveId, FDFMatrix PrevLocalToWorld)
 {
-	float4x4 PrevLocalToRelativeWorld = DFMultiplyTranslationDemote(PrevLocalToWorld, -GetPrimitiveData(PrimitiveId).PositionHigh);
+	float4x4 PrevLocalToRelativeWorld = DFMultiplyAffineTranslationDemote(PrevLocalToWorld, -GetPrimitiveData(PrimitiveId).PositionHigh);
 	WriteInstanceDynamicData(PayloadOffsets, PrevLocalToRelativeWorld);
 }
 

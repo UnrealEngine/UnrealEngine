@@ -9,6 +9,8 @@ public class OnlineSubsystemApple : ModuleRules
 
 	public OnlineSubsystemApple(ReadOnlyTargetRules Target) : base(Target)
     {
+		bRequiresPlatformSDK = true;
+		
 		PCHUsage = ModuleRules.PCHUsageMode.UseExplicitOrSharedPCHs;
 
 		if (Target.IsInPlatformGroup(UnrealPlatformGroup.IOS))

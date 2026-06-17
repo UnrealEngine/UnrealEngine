@@ -32,7 +32,7 @@ void SValidatorsWidget::Construct(const FArguments& InArgs)
 	Columns = {
 		FValidatorColumn(ValidatorsColumns::Name, 1, true, [](TWeakPtr<const FValidatorBase> In) {return In.Pin()->GetValidatorName(); }),
 		FValidatorColumn(ValidatorsColumns::Required, 130, false, [](TWeakPtr<const FValidatorBase> In) {return In.Pin()->Definition->IsRequired ? TEXT("Yes") : TEXT("No"); }),
-		FValidatorColumn(ValidatorsColumns::Status, 130, false, [](TWeakPtr<const FValidatorBase> In) {return In.Pin()->GetStatusText(); }),
+		FValidatorColumn(ValidatorsColumns::Status, 150, false, [](TWeakPtr<const FValidatorBase> In) {return In.Pin()->GetStatusText(); }),
 		FValidatorColumn(ValidatorsColumns::Actions, 200, false, nullptr),
 	};
 
@@ -113,81 +113,84 @@ TSharedRef<SWidget> SValidatorsWidget::BuildValidatorsView(bool bListPreSubmitOp
 		Validators.FindOrAdd(DisplayName).Add(Validator);
 	}
 
-	for(const TPair<FName, TArray<TWeakPtr<const FValidatorBase>>>& Pair : Validators)
-	{
-		bool bInitiallyCollapsed = false;
-		if (!(bListPreSubmitOperations && Pair.Key.IsEqual(ActiveSection)))
-		{
-			bInitiallyCollapsed = !FSubmitToolUserPrefs::Get()->UISectionExpandState.FindOrAdd(Pair.Key, false);
-		}
-
-		VBox->AddSlot()
-			.Padding(FMargin(0.f, 2.f))
-			.AutoHeight()
-			.AttachWidget
-			(
-				SNew(SExpandableArea)
-				.InitiallyCollapsed(bInitiallyCollapsed)
-				.BorderImage(FAppStyle::Get().GetBrush("Brushes.Header"))
-				.BodyBorderImage(FAppStyle::Get().GetBrush("Brushes.Recessed"))
-				.OnAreaExpansionChanged_Lambda([DisplayName = Pair.Key](bool bExpanded) { FSubmitToolUserPrefs::Get()->UISectionExpandState.FindOrAdd(DisplayName, false) = bExpanded; })
-				.BorderBackgroundColor_Lambda([&ValidatorArray = Pair.Value, &DisplayName = Pair.Key, this]
-				{
-					if (DisplayName.IsEqual(InactiveSection))
-					{
-						return FAppStyle::GetColor("ValidatorStateSuccess");
-					}
-
-					bool bRunning = false;
-					bool bValid = true;
-					for(const TWeakPtr<const FValidatorBase>& Validator : ValidatorArray)
-					{
-						bRunning |= Validator.Pin()->GetIsRunning();
-						bValid = bValid && Validator.Pin()->GetHasPassed();
-
-						if(Validator.Pin()->GetValidatorState() == EValidationStates::Failed || 
-							Validator.Pin()->GetValidatorState() == EValidationStates::Timeout)
-						{
-							return FAppStyle::GetColor("ValidatorStateFail");
-						}
-					}
-
-					if(bValid)
-					{
-						return FAppStyle::GetColor("ValidatorStateSuccess");
-					}
-
-					if(bRunning)
-					{
-						return FAppStyle::GetColor("ValidatorStateWarning");
-					}
-
-					return FAppStyle::GetColor("ValidatorStateNormal");})
-				.HeaderPadding(FMargin(4.0f, 2.0f))
-				.Padding(1.0f)
-				.AllowAnimatedTransition(true)
-				.HeaderContent()
-				[
-					SNew(STextBlock)
-					.Text_Lambda([DisplayName = Pair.Key] {return FText::FromName(DisplayName); })
-				]
-				.BodyContent()
-				[
-					SNew(SBox)
-					.Padding(2.5)
-					[
-						SAssignNew(ValidatorsListView, SListView<TWeakPtr<const FValidatorBase>>)
-							.SelectionMode(ESelectionMode::None)
-							.ListItemsSource(&Pair.Value)
-							.HeaderRow(ConstructHeadersRow(Pair.Key))
-							.OnGenerateRow(this, &SValidatorsWidget::GenerateRow)
-							.IsFocusable(false)
-					]
-				]
-			);			
-	}
+	AddValidatorSectionToWidget(VBox, ActiveSection, bListPreSubmitOperations);
+	AddValidatorSectionToWidget(VBox, InactiveSection, bListPreSubmitOperations);
 
 	return VBox;
+}
+
+void SValidatorsWidget::AddValidatorSectionToWidget(TSharedRef<SVerticalBox> InVBox, const FName& InDisplayName, bool InbListPreSubmitOperations)
+{
+	bool bInitiallyCollapsed = false;
+	if (!(InbListPreSubmitOperations && InDisplayName.IsEqual(ActiveSection)))
+	{
+		bInitiallyCollapsed = !FSubmitToolUserPrefs::Get()->UISectionExpandState.FindOrAdd(InDisplayName, false);
+	}
+
+	InVBox->AddSlot()
+	.Padding(FMargin(0.f, 2.f))
+	.AutoHeight()
+	.AttachWidget
+	(
+		SNew(SExpandableArea)
+		.InitiallyCollapsed(bInitiallyCollapsed)
+		.BorderImage(FAppStyle::Get().GetBrush("Brushes.Header"))
+		.BodyBorderImage(FAppStyle::Get().GetBrush("Brushes.Recessed"))
+		.OnAreaExpansionChanged_Lambda([DisplayName = InDisplayName](bool bExpanded) { FSubmitToolUserPrefs::Get()->UISectionExpandState.FindOrAdd(DisplayName, false) = bExpanded; })
+		.BorderBackgroundColor_Lambda([DisplayName = InDisplayName, this]
+			{
+				if (DisplayName.IsEqual(InactiveSection))
+				{
+					return FAppStyle::GetColor("ValidatorStateSuccess");
+				}
+
+				bool bRunning = false;
+				bool bValid = true;
+				for (const TWeakPtr<const FValidatorBase>& Validator : Validators.FindOrAdd(DisplayName))
+				{
+					bRunning |= Validator.Pin()->GetIsRunning();
+					bValid = bValid && Validator.Pin()->GetHasPassed();
+
+					if (Validator.Pin()->GetValidatorState() == EValidationStates::Failed ||
+						Validator.Pin()->GetValidatorState() == EValidationStates::Timeout)
+					{
+						return FAppStyle::GetColor("ValidatorStateFail");
+					}
+				}
+
+				if (bValid)
+				{
+					return FAppStyle::GetColor("ValidatorStateSuccess");
+				}
+
+				if (bRunning)
+				{
+					return FAppStyle::GetColor("ValidatorStateWarning");
+				}
+
+				return FAppStyle::GetColor("ValidatorStateNormal"); })
+		.HeaderPadding(FMargin(4.0f, 2.0f))
+		.Padding(1.0f)
+		.AllowAnimatedTransition(true)
+		.HeaderContent()
+		[
+			SNew(STextBlock)
+				.Text_Lambda([DisplayName = InDisplayName] {return FText::FromName(DisplayName); })
+		]
+		.BodyContent()
+		[
+			SNew(SBox)
+				.Padding(2.5)
+				[
+					SAssignNew(ValidatorsListView, SListView<TWeakPtr<const FValidatorBase>>)
+						.SelectionMode(ESelectionMode::None)
+						.ListItemsSource(&Validators.FindOrAdd(InDisplayName))
+						.HeaderRow(ConstructHeadersRow(InDisplayName))
+						.OnGenerateRow(this, &SValidatorsWidget::GenerateRow)
+						.IsFocusable(false)
+				]
+		]
+	);
 }
 
 void SValidatorsWidget::RefreshValidatorView(bool bListPreSubmitOperations)
@@ -271,7 +274,7 @@ public:
 
 		if(InColumnName == ValidatorsColumns::Name)
 		{
-			const FString NameStr = Node.Pin()->Definition->IsRequired ? Node.Pin()->GetValidatorName() : Node.Pin()->GetValidatorName() + TEXT(" - Optional");
+			const FString NameStr = Node.Pin()->Definition->IsRequired || Node.Pin()->Definition->bRequireCompleteWhenOptional ? Node.Pin()->GetValidatorName() : Node.Pin()->GetValidatorName() + TEXT(" - Optional");
 			TSharedRef<STextBlock> Name = SNew(STextBlock)
 				.Text(FText::FromString(NameStr))
 				.ToolTipText(FText::FromString(Node.Pin()->Definition->ToolTip));
@@ -350,9 +353,23 @@ public:
 		}
 		else if (InColumnName == ValidatorsColumns::Required)
 		{
-			TSharedRef<STextBlock> Required = SNew(STextBlock).Text(FText::FromString(Node.Pin()->Definition->IsRequired ? TEXT("Required") : TEXT("Optional")));
+			FText Text;			
+			if (Node.Pin()->Definition->IsRequired)
+			{
+				Text = FText::FromString(TEXT("Success"));
+			}
+			else if(Node.Pin()->Definition->bRequireCompleteWhenOptional)
+			{
+				Text = FText::FromString(TEXT("Complete"));
+			}
+			else
+			{
+				Text = FText::FromString(TEXT("Optional"));
+			}
+
 			box->SetContent(
-				Required
+				SNew(STextBlock)
+				.Text(Text)
 			);
 		}
 		else if(InColumnName == ValidatorsColumns::Status)
@@ -400,10 +417,20 @@ public:
 				.Padding(3,0,0,0)
 				[
 					SNew(SButton)
-					.IsEnabled_Lambda([this]() {return ModelInterface->GetInputEnabled() && Node.Pin()->GetValidatorState() != EValidationStates::Disabled && bIsRelevantToCL; })
+					.IsEnabled_Lambda([this]() {return (!Node.Pin()->GetIsRunningOrQueued() || Node.Pin()->Definition->bCanBeStoppedByUser) && ModelInterface->GetInputEnabled() && Node.Pin()->GetValidatorState() != EValidationStates::Disabled && bIsRelevantToCL; })
 					.HAlign(EHorizontalAlignment::HAlign_Center)
 					.VAlign(EVerticalAlignment::VAlign_Center)
-					.ToolTipText(FText::FromString(TEXT("Runs this validator. To force run, hold CTRL.")))
+					.ToolTipText_Lambda([this]
+					{
+						if (Node.Pin()->GetIsRunningOrQueued())
+						{
+							return FText::FromString(Node.Pin()->Definition->bCanBeStoppedByUser ? TEXT("Stops this validator.") : TEXT("Stopping this validator is disabled"));
+						}
+						else
+						{
+							return FText::FromString(TEXT("Runs this validator. To force run, hold CTRL."));
+						}
+					})						
 					.OnClicked_Lambda([this]()
 					{
 						if (Node.Pin()->GetIsRunningOrQueued())
@@ -444,8 +471,7 @@ public:
 				.Padding(3, 0, 3, 0)
 				[
 					SNew(SButton)
-					.IsEnabled(&FModelInterface::GetInputEnabled)
-					.Visibility_Lambda([this]{ return Node.Pin()->Definition->bCanBeDisabledByUser ? EVisibility::All : EVisibility::Collapsed; })
+					.IsEnabled_Lambda([this] { return Node.Pin()->Definition->bCanBeDisabledByUser && ModelInterface->GetInputEnabled(); })
 					.HAlign(EHorizontalAlignment::HAlign_Center)
 					.VAlign(EVerticalAlignment::VAlign_Center)
 					.OnClicked_Lambda([this]() 

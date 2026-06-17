@@ -2,11 +2,10 @@
 
 #pragma once
 
-// *INDENT-OFF*
 #ifdef TRIMD_ENABLE_AVX
-#include "trimd/Polyfill.h"
+    #include "trimd/Polyfill.h"
 
-#include <immintrin.h>
+    #include <immintrin.h>
 
 namespace trimd {
 
@@ -17,13 +16,16 @@ struct F256 {
 
     __m256 data;
 
-    F256() : data{_mm256_setzero_ps()} {
+    F256() :
+        data{_mm256_setzero_ps()} {
     }
 
-    explicit F256(__m256 value) : data{value} {
+    explicit F256(__m256 value) :
+        data{value} {
     }
 
-    explicit F256(float value) : F256{_mm256_set1_ps(value)} {
+    explicit F256(float value) :
+        F256{_mm256_set1_ps(value)} {
     }
 
     F256(float v1, float v2, float v3, float v4, float v5, float v6, float v7, float v8) :
@@ -44,66 +46,57 @@ struct F256 {
     }
 
     #ifdef TRIMD_ENABLE_F16C
-        static F256 fromAlignedSource(const std::uint16_t* source) {
-            return F256{_mm256_cvtph_ps(_mm_load_si128(reinterpret_cast<const __m128i*>(source)))};
-        }
-
-        static F256 fromUnalignedSource(const std::uint16_t* source) {
-            return F256{_mm256_cvtph_ps(_mm_loadu_si128(reinterpret_cast<const __m128i*>(source)))};
-        }
-
-        static F256 loadSingleValue(const std::uint16_t* source) {
-            return F256{_mm256_cvtph_ps(_mm_loadu_si16(source))};
-        }
-
+    static F256 fromAlignedSource(const std::uint16_t* source);
+    static F256 fromUnalignedSource(const std::uint16_t* source);
+    static F256 loadSingleValue(const std::uint16_t* source);
     #endif  // TRIMD_ENABLE_F16C
 
     template<typename T>
     static void prefetchT0(const T* source) {
-        #if defined(__clang__) || defined(__GNUC__)
-            #pragma GCC diagnostic push
-            #pragma GCC diagnostic ignored "-Wold-style-cast"
-        #endif
+    #if defined(__clang__) || defined(__GNUC__)
+        #pragma GCC diagnostic push
+        #pragma GCC diagnostic ignored "-Wold-style-cast"
+    #endif
         _mm_prefetch(reinterpret_cast<const char*>(source), _MM_HINT_T0);
-        #if defined(__clang__) || defined(__GNUC__)
-            #pragma GCC diagnostic pop
-        #endif
+    #if defined(__clang__) || defined(__GNUC__)
+        #pragma GCC diagnostic pop
+    #endif
     }
 
     template<typename T>
     static void prefetchT1(const T* source) {
-        #if defined(__clang__) || defined(__GNUC__)
-            #pragma GCC diagnostic push
-            #pragma GCC diagnostic ignored "-Wold-style-cast"
-        #endif
+    #if defined(__clang__) || defined(__GNUC__)
+        #pragma GCC diagnostic push
+        #pragma GCC diagnostic ignored "-Wold-style-cast"
+    #endif
         _mm_prefetch(reinterpret_cast<const char*>(source), _MM_HINT_T1);
-        #if defined(__clang__) || defined(__GNUC__)
-            #pragma GCC diagnostic pop
-        #endif
+    #if defined(__clang__) || defined(__GNUC__)
+        #pragma GCC diagnostic pop
+    #endif
     }
 
     template<typename T>
     static void prefetchT2(const T* source) {
-        #if defined(__clang__) || defined(__GNUC__)
-            #pragma GCC diagnostic push
-            #pragma GCC diagnostic ignored "-Wold-style-cast"
-        #endif
+    #if defined(__clang__) || defined(__GNUC__)
+        #pragma GCC diagnostic push
+        #pragma GCC diagnostic ignored "-Wold-style-cast"
+    #endif
         _mm_prefetch(reinterpret_cast<const char*>(source), _MM_HINT_T2);
-        #if defined(__clang__) || defined(__GNUC__)
-            #pragma GCC diagnostic pop
-        #endif
+    #if defined(__clang__) || defined(__GNUC__)
+        #pragma GCC diagnostic pop
+    #endif
     }
 
     template<typename T>
     static void prefetchNTA(const T* source) {
-        #if defined(__clang__) || defined(__GNUC__)
-            #pragma GCC diagnostic push
-            #pragma GCC diagnostic ignored "-Wold-style-cast"
-        #endif
+    #if defined(__clang__) || defined(__GNUC__)
+        #pragma GCC diagnostic push
+        #pragma GCC diagnostic ignored "-Wold-style-cast"
+    #endif
         _mm_prefetch(reinterpret_cast<const char*>(source), _MM_HINT_NTA);
-        #if defined(__clang__) || defined(__GNUC__)
-            #pragma GCC diagnostic pop
-        #endif
+    #if defined(__clang__) || defined(__GNUC__)
+        #pragma GCC diagnostic pop
+    #endif
     }
 
     void alignedLoad(const float* source) {
@@ -123,41 +116,10 @@ struct F256 {
     }
 
     #ifdef TRIMD_ENABLE_F16C
-    void alignedLoad(const std::uint16_t* source) {
-        data = _mm256_cvtph_ps(_mm_load_si128(reinterpret_cast<const __m128i*>(source)));
-    }
-
-    void unalignedLoad(const std::uint16_t* source) {
-        data = _mm256_cvtph_ps(_mm_loadu_si128(reinterpret_cast<const __m128i*>(source)));
-    }
-
-    void alignedStore(std::uint16_t* dest) const {
-        #if defined(__clang__) || defined(__GNUC__)
-            #pragma GCC diagnostic push
-            #pragma GCC diagnostic ignored "-Wold-style-cast"
-            #if !defined(__clang__)
-                #pragma GCC diagnostic ignored "-Wuseless-cast"
-            #endif
-        #endif
-        _mm_store_si128(reinterpret_cast<__m128i*>(dest), _mm256_cvtps_ph(data, _MM_FROUND_CUR_DIRECTION));
-        #if defined(__clang__) || defined(__GNUC__)
-            #pragma GCC diagnostic pop
-        #endif
-    }
-
-    void unalignedStore(std::uint16_t* dest) const {
-        #if defined(__clang__) || defined(__GNUC__)
-            #pragma GCC diagnostic push
-            #pragma GCC diagnostic ignored "-Wold-style-cast"
-            #if !defined(__clang__)
-                #pragma GCC diagnostic ignored "-Wuseless-cast"
-            #endif
-        #endif
-        _mm_storeu_si128(reinterpret_cast<__m128i*>(dest), _mm256_cvtps_ph(data, _MM_FROUND_CUR_DIRECTION));
-        #if defined(__clang__) || defined(__GNUC__)
-            #pragma GCC diagnostic pop
-        #endif
-    }
+    void alignedLoad(const std::uint16_t* source);
+    void unalignedLoad(const std::uint16_t* source);
+    void alignedStore(std::uint16_t* dest) const;
+    void unalignedStore(std::uint16_t* dest) const;
     #endif  // TRIMD_ENABLE_F16C
 
     float sum() const {
@@ -212,8 +174,59 @@ struct F256 {
     static constexpr std::size_t alignment() {
         return alignof(decltype(data));
     }
-
 };
+
+    #ifdef TRIMD_ENABLE_F16C
+
+TRIMD_TARGET_F16C inline F256 F256::fromAlignedSource(const std::uint16_t* source) {
+    return F256{_mm256_cvtph_ps(_mm_load_si128(reinterpret_cast<const __m128i*>(source)))};
+}
+
+TRIMD_TARGET_F16C inline F256 F256::fromUnalignedSource(const std::uint16_t* source) {
+    return F256{_mm256_cvtph_ps(_mm_loadu_si128(reinterpret_cast<const __m128i*>(source)))};
+}
+
+TRIMD_TARGET_F16C inline F256 F256::loadSingleValue(const std::uint16_t* source) {
+    return F256{_mm256_cvtph_ps(_mm_loadu_si16(source))};
+}
+
+TRIMD_TARGET_F16C inline void F256::alignedLoad(const std::uint16_t* source) {
+    data = _mm256_cvtph_ps(_mm_load_si128(reinterpret_cast<const __m128i*>(source)));
+}
+
+TRIMD_TARGET_F16C inline void F256::unalignedLoad(const std::uint16_t* source) {
+    data = _mm256_cvtph_ps(_mm_loadu_si128(reinterpret_cast<const __m128i*>(source)));
+}
+
+TRIMD_TARGET_F16C inline void F256::alignedStore(std::uint16_t* dest) const {
+        #if defined(__clang__) || defined(__GNUC__)
+            #pragma GCC diagnostic push
+            #pragma GCC diagnostic ignored "-Wold-style-cast"
+            #if !defined(__clang__)
+                #pragma GCC diagnostic ignored "-Wuseless-cast"
+            #endif
+        #endif
+    _mm_store_si128(reinterpret_cast<__m128i*>(dest), _mm256_cvtps_ph(data, _MM_FROUND_CUR_DIRECTION));
+        #if defined(__clang__) || defined(__GNUC__)
+            #pragma GCC diagnostic pop
+        #endif
+}
+
+TRIMD_TARGET_F16C inline void F256::unalignedStore(std::uint16_t* dest) const {
+        #if defined(__clang__) || defined(__GNUC__)
+            #pragma GCC diagnostic push
+            #pragma GCC diagnostic ignored "-Wold-style-cast"
+            #if !defined(__clang__)
+                #pragma GCC diagnostic ignored "-Wuseless-cast"
+            #endif
+        #endif
+    _mm_storeu_si128(reinterpret_cast<__m128i*>(dest), _mm256_cvtps_ph(data, _MM_FROUND_CUR_DIRECTION));
+        #if defined(__clang__) || defined(__GNUC__)
+            #pragma GCC diagnostic pop
+        #endif
+}
+
+    #endif  // TRIMD_ENABLE_F16C
 
 inline F256 operator==(const F256& lhs, const F256& rhs) {
     return F256{_mm256_cmp_ps(lhs.data, rhs.data, _CMP_EQ_OQ)};
@@ -328,15 +341,15 @@ inline F256 rsqrt(const F256& rhs) {
     const __m128i shiftedUpper = _mm_srli_epi32(_mm_castps_si128(upper), 1);
     const __m128i subtractedLower = _mm_sub_epi32(_mm_set1_epi32(0x5f1ffff9), shiftedLower);
     const __m128i subtractedUpper = _mm_sub_epi32(_mm_set1_epi32(0x5f1ffff9), shiftedUpper);
-    F256 result{_mm256_insertf128_ps(_mm256_castps128_ps256(_mm_castsi128_ps(subtractedLower)), _mm_castsi128_ps(subtractedUpper), 1)};
+    F256 result{
+        _mm256_insertf128_ps(_mm256_castps128_ps256(_mm_castsi128_ps(subtractedLower)), _mm_castsi128_ps(subtractedUpper), 1)};
     result *= F256{0.703952253f} * (F256{2.38924456f} - rhs * result * result);
     return result;
     #endif  // TRIMD_ENABLE_FAST_INVERSE_SQRT
 }
 
-} // namespace avx
+}  // namespace avx
 
-} // namespace trimd
+}  // namespace trimd
 
 #endif  // TRIMD_ENABLE_AVX
-// *INDENT-ON*

@@ -66,7 +66,7 @@ void UMaterialExpressionLandscapeVisibilityMask::GetLandscapeLayerNames(TArray<F
 
 void UMaterialExpressionLandscapeVisibilityMask::GetCaption(TArray<FString>& OutCaptions) const
 {
-	OutCaptions.Add(FString(TEXT("Landscape Visibility Mask")));
+	OutCaptions.Add(FString("Landscape Visibility Mask"));
 }
 #endif // WITH_EDITOR
 

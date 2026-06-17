@@ -32,10 +32,6 @@
 
 namespace UE::PoseSearch
 {
-	SDatabaseAssetTree::~SDatabaseAssetTree()
-	{
-	}
-
 	void SDatabaseAssetTree::Construct(
 		const FArguments& InArgs, 
 		TSharedRef<FDatabaseViewModel> InEditorViewModel)
@@ -106,7 +102,7 @@ namespace UE::PoseSearch
 						.VAlign(VAlign_Center)
 						[
 							SNew(STextBlock)
-							.Text(FText::FromString(TEXT("Drag and drop Animation Sequences, Anim Composites, Blendspaces, or Anim Montages")))
+							.Text(LOCTEXT("DragDropHint", "Drag and drop Animation Sequences, Anim Composites, Blendspaces, or Anim Montages"))
 							.Font(FAppStyle::Get().GetFontStyle("DetailsView.CategoryFontStyle"))
 						]
 					]
@@ -115,6 +111,20 @@ namespace UE::PoseSearch
 		];
 
 		RefreshTreeView(true);
+	}
+
+	bool SDatabaseAssetTree::SupportsKeyboardFocus() const
+	{
+		return true;
+	}
+
+	FReply SDatabaseAssetTree::OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+	{
+		// When the database is empty the STreeView has no rows, so STableRow::OnMouseButtonDown never fires
+		// and focus is never acquired. Claim focus here so that keyboard shortcuts (e.g. Ctrl+V) work even
+		// on an empty database. This override is only reached when no deeper widget handled the click, which
+		// is exactly the empty-tree case; non-empty clicks are consumed by STableRow before bubbling here.
+		return FReply::Handled().SetUserFocus(SharedThis(this), EFocusCause::Mouse);
 	}
 
 	FReply SDatabaseAssetTree::OnDragOver(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent)
@@ -226,7 +236,7 @@ namespace UE::PoseSearch
 
 		// Empty node data.
 		RootNodes.Reset();
-		AllNodes.Reset();
+		//AllNodes.Reset();
 
 		const UPoseSearchDatabase* Database = ViewModel->GetPoseSearchDatabase();
 		if (!IsValid(Database))
@@ -293,7 +303,7 @@ namespace UE::PoseSearch
 
 						// Keep track of node
 						RootNodes.Add(SequenceGroupNode);
-						AllNodes.Add(SequenceGroupNode);
+						//AllNodes.Add(SequenceGroupNode);
 					}
 				}
 			}
@@ -421,6 +431,8 @@ namespace UE::PoseSearch
 				++AddedAssets;
 			}
 			
+			PoseSearchDatabase->PostEditChange();
+
 			GWarn->EndSlowTask();
 		}
 
@@ -443,142 +455,6 @@ namespace UE::PoseSearch
 		{
 			MenuBuilder.BeginSection("SelectedAssetsEdit", LOCTEXT("SelectedAssetEdit", "Asset Actions"));
 			{
-				const TSharedPtr<FDatabaseViewModel> ViewModel = EditorViewModel.Pin();
-
-				const EPoseSearchMirrorOption MirrorOption = ViewModel->GetMirrorOption(SelectedNodes[0]->SourceAssetIdx);
-				FName IconToUseForSubMenu = NAME_None;
-
-				if (SelectedNodes.Num() == 1)
-				{
-					switch (MirrorOption)
-					{
-						case EPoseSearchMirrorOption::UnmirroredOnly: IconToUseForSubMenu = "GraphEditor.AlignNodesRight"; break;
-						case EPoseSearchMirrorOption::MirroredOnly: IconToUseForSubMenu = "GraphEditor.AlignNodesLeft"; break;
-						case EPoseSearchMirrorOption::UnmirroredAndMirrored: IconToUseForSubMenu = "GraphEditor.AlignNodesCenter"; break;
-					}
-				}
-				
-				const FText LabelToUseForSubMenu = SelectedNodes.Num() == 1 ? LOCTEXT("SetMirrorOption", "Set Mirror Option") : LOCTEXT("SetMirrorOptionInSelectedAssets", "Set Mirror Option on selected assets");
-				const FText TooltipToUseForSubMenu = LOCTEXT("SetMirrorOptionTooltip", "Set the mirror option in the selected asset(s)");
-					
-				MenuBuilder.AddSubMenu(
-				LabelToUseForSubMenu, 
-				TooltipToUseForSubMenu,
-				FNewMenuDelegate::CreateLambda([this](FMenuBuilder& MenuBuilder)
-				{
-						
-					MenuBuilder.AddMenuEntry(
-						LOCTEXT("OriginalOnly", "Original Only"),
-						LOCTEXT("OriginalOnlyTooltip", "Mirror Option: Original Only"),
-						FSlateIcon(FAppStyle::GetAppStyleSetName(), "GraphEditor.AlignNodesRight"),
-						FUIAction(FExecuteAction::CreateSP(this, &SDatabaseAssetTree::OnSetMirrorOptionForSelectedNodes, EPoseSearchMirrorOption::UnmirroredOnly)),
-						NAME_None,
-						EUserInterfaceActionType::Button
-						);
-
-					MenuBuilder.AddMenuEntry(
-						LOCTEXT("MirrorOnly", "Mirrored Only"),
-						LOCTEXT("MirrorOnlyTooltip", "Mirror Option: Mirrored Only"),
-						FSlateIcon(FAppStyle::GetAppStyleSetName(), "GraphEditor.AlignNodesLeft"),
-						FUIAction(FExecuteAction::CreateSP(this, &SDatabaseAssetTree::OnSetMirrorOptionForSelectedNodes, EPoseSearchMirrorOption::MirroredOnly)),
-						NAME_None,
-						EUserInterfaceActionType::Button
-						);
-					
-					MenuBuilder.AddMenuEntry(
-						LOCTEXT("OriginalAndMirrorOnly", "Original and Mirrored"),
-						LOCTEXT("OriginalAndMirrorOnlyTooltip", "Mirror Option: Original and Mirrored"),
-						FSlateIcon(FAppStyle::GetAppStyleSetName(), "GraphEditor.AlignNodesCenter"),
-						FUIAction(FExecuteAction::CreateSP(this, &SDatabaseAssetTree::OnSetMirrorOptionForSelectedNodes, EPoseSearchMirrorOption::UnmirroredAndMirrored)),
-						NAME_None,
-						EUserInterfaceActionType::Button
-						);
-				}),
-				false,
-				FSlateIcon(FAppStyle::GetAppStyleSetName(), IconToUseForSubMenu));
-
-				if (SelectedNodes.Num() > 1)
-				{
-					MenuBuilder.AddMenuEntry(
-					LOCTEXT("EnableReselection", "Enable pose reselection in selected assets"),
-					LOCTEXT("EnableTooltipReselection", "Enable reselection of poses in the same asset"),
-					FSlateIcon(FAppStyle::GetAppStyleSetName(), "MotionMatchingEditor.EnablePoseReselection"),
-					FUIAction(FExecuteAction::CreateSP(this, &SDatabaseAssetTree::OnSetPoseReselectionForSelectedNodes, true)),
-					NAME_None,
-					EUserInterfaceActionType::Button);
-
-					MenuBuilder.AddMenuEntry(
-						LOCTEXT("DisableReselection", "Disable pose reselection in selected assets"),
-						LOCTEXT("DisableToolTipReselection", "Disable reselection of poses in the same asset"),
-						FSlateIcon(FAppStyle::GetAppStyleSetName(), "MotionMatchingEditor.DisablePoseReselection"),
-						FUIAction(FExecuteAction::CreateSP(this, &SDatabaseAssetTree::OnSetPoseReselectionForSelectedNodes, false)),
-						NAME_None,
-						EUserInterfaceActionType::Button);
-				
-				}
-				else
-				{
-					const bool IsReselectionDisabled = ViewModel->IsDisableReselection(SelectedNodes[0]->SourceAssetIdx);
-					const FName IconToUse = IsReselectionDisabled ? "MotionMatchingEditor.EnablePoseReselection" : "MotionMatchingEditor.DisablePoseReselection";
-					const FText LabelToUse = IsReselectionDisabled ? LOCTEXT("EnablePoseReselection", "Enable pose reselection") : LOCTEXT("DisablePoseReselection", "Disable pose reselection");
-					const FText TooltipToUse = IsReselectionDisabled ? LOCTEXT("EnablePoseReselectionTooltip", "Enable pose reselection in the same asset") : LOCTEXT("DisablePoseReselectionTooltip", "Disable pose reselection in the same asset");
-					
-					MenuBuilder.AddMenuEntry(
-						LabelToUse,
-						TooltipToUse,
-						FSlateIcon(FAppStyle::GetAppStyleSetName(), IconToUse),
-						FUIAction(FExecuteAction::CreateLambda([this, SourceAssetIndex = SelectedNodes[0]->SourceAssetIdx, ViewModel]()
-						{
-							bool IsPoseReselectionDisabled = ViewModel->IsDisableReselection(SourceAssetIndex);
-							ViewModel->SetDisableReselection(SourceAssetIndex, !IsPoseReselectionDisabled);
-							
-							RefreshTreeView(false, true);
-						})),
-						NAME_None,
-						EUserInterfaceActionType::Button);
-				}
-
-				if (SelectedNodes.Num() > 1)
-				{
-					MenuBuilder.AddMenuEntry(
-					LOCTEXT("EnableSelectedAssets", "Enable selected assets"),
-					LOCTEXT("EnableSelectedAssetsToolTip", "Sets Assets Enabled."),
-					FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Visible"),
-					FUIAction(FExecuteAction::CreateSP(this, &SDatabaseAssetTree::OnEnableNodes)),
-					NAME_None,
-					EUserInterfaceActionType::Button);
-
-					MenuBuilder.AddMenuEntry(
-						LOCTEXT("DisableSelectedAssets", "Disable selected assets"),
-						LOCTEXT("DisableSelectedAssetsToolTip", "Sets Assets Disabled."),
-						FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Hidden"),
-						FUIAction(FExecuteAction::CreateSP(this, &SDatabaseAssetTree::OnDisableNodes)),
-						NAME_None,
-						EUserInterfaceActionType::Button);
-				}
-				else
-				{
-					const bool IsEnabled = ViewModel->IsEnabled(SelectedNodes[0]->SourceAssetIdx);
-					const FName IconToUse = !IsEnabled ? "Icons.Visible" : "Icons.Hidden";
-					const FText LabelToUse = !IsEnabled ? LOCTEXT("EnableAsset", "Enable asset") : LOCTEXT("DisableAsset", "Disable asset");
-					const FText TooltipToUse = !IsEnabled ? LOCTEXT("EnableAssetTooltip", "Inlcude asset in query when pose matching / motion matching.") : LOCTEXT("DisableAssetTooltip", "Exclude asset in query when pose matching / motion matching.");
-					
-					MenuBuilder.AddMenuEntry(
-						LabelToUse,
-						TooltipToUse,
-						FSlateIcon(FAppStyle::GetAppStyleSetName(), IconToUse),
-						FUIAction(FExecuteAction::CreateLambda([this, SourceAssetIndex = SelectedNodes[0]->SourceAssetIdx, ViewModel]()
-						{
-							const bool IsEnabled = ViewModel->IsEnabled(SourceAssetIndex);
-							ViewModel->SetIsEnabled(SourceAssetIndex, !IsEnabled);
-							
-							FinalizeTreeChanges();
-						})),
-						NAME_None,
-						EUserInterfaceActionType::Button);
-				}
-				
-
 				MenuBuilder.AddMenuEntry(
 					LOCTEXT("ConvertToBranchIn", "Convert selected assets to sample via BranchIn notify"),
 					LOCTEXT("ConvertToBranchInToolTip", "Creates PoseSearchBranchIn notify state for the asset sampling range"),
@@ -631,7 +507,7 @@ namespace UE::PoseSearch
 		SAssignNew(SearchBox, SSearchBox)
 			.MinDesiredWidth(300.0f)
 			.InitialText(this, &SDatabaseAssetTree::GetFilterText)
-			.ToolTipText(FText::FromString(TEXT("Enter Asset Filter...")))
+			.ToolTipText(LOCTEXT("AssetFilterTooltip", "Enter Asset Filter..."))
 			.OnTextChanged(this, &SDatabaseAssetTree::OnAssetFilterTextCommitted, ETextCommit::Default)
 			.OnTextCommitted(this, &SDatabaseAssetTree::OnAssetFilterTextCommitted);
 
@@ -689,7 +565,7 @@ namespace UE::PoseSearch
 	{
 		TArray<TSharedPtr<FDatabaseAssetTreeNode>> NewSelectedNodes;
 
-		for (const TSharedPtr<FDatabaseAssetTreeNode>& Node : AllNodes)
+		for (const TSharedPtr<FDatabaseAssetTreeNode>& Node : RootNodes)
 		{
 			const bool bFoundNode = PreviouslySelectedNodes.ContainsByPredicate([Node](const TSharedPtr<FDatabaseAssetTreeNode>& PrevSelectedNode) { return PrevSelectedNode->SourceAssetIdx == Node->SourceAssetIdx; });
 			if (bFoundNode)
@@ -794,7 +670,7 @@ namespace UE::PoseSearch
 								}
 								else
 								{
-									UE_LOG(LogPoseSearchEditor, Log, TEXT("Failed to copy %s. Asset(s) with BranchIn notifies do not have clipboard support."), *DatabaseAnimationAsset->GetName())
+									UE_LOGF(LogPoseSearchEditor, Log, "Failed to copy %ls. Asset(s) with BranchIn notifies do not have clipboard support.", *DatabaseAnimationAsset->GetName())
 								}
 							}
 						}
@@ -805,7 +681,7 @@ namespace UE::PoseSearch
 			}
 			else
 			{
-				UE_LOG(LogPoseSearchEditor, Warning, TEXT("Failed create clipboard object while attempting to copy data"));
+				UE_LOGF(LogPoseSearchEditor, Warning, "Failed create clipboard object while attempting to copy data");
 			}
 		}
 	}
@@ -832,7 +708,7 @@ namespace UE::PoseSearch
 		}
 		else
 		{
-			UE_LOG(LogPoseSearchEditor, Warning, TEXT("Failed to get valid clipboard data while attempting to paste data"));
+			UE_LOGF(LogPoseSearchEditor, Warning, "Failed to get valid clipboard data while attempting to paste data");
 		}
 	}
 
@@ -903,6 +779,8 @@ namespace UE::PoseSearch
 					ViewModel->SetIsEnabled(SelectedNode->SourceAssetIdx, bIsEnabled);
 				}
 
+				PoseSearchDatabase->PostEditChange();
+
 				FinalizeTreeChanges();
 			}
 		}
@@ -924,6 +802,8 @@ namespace UE::PoseSearch
 				{
 					ViewModel->SetMirrorOption(SelectedNode->SourceAssetIdx, InMirrorOption);
 				}
+
+				PoseSearchDatabase->PostEditChange();
 
 				FinalizeTreeChanges();
 			}
@@ -947,6 +827,8 @@ namespace UE::PoseSearch
 					ViewModel->SetDisableReselection(SelectedNode->SourceAssetIdx, !bIsEnabled);
 				}
 
+				PoseSearchDatabase->PostEditChange();
+
 				RefreshTreeView(false, true);
 			}
 		}
@@ -966,17 +848,19 @@ namespace UE::PoseSearch
 				
 				for (const TSharedPtr<FDatabaseAssetTreeNode>& SelectedNode : SelectedNodes)
 				{
-					if (FPoseSearchDatabaseAnimationAssetBase* DatabaseAnimationAssetBase = PoseSearchDatabase->GetMutableDatabaseAnimationAsset(SelectedNode->SourceAssetIdx))
+					if (const FPoseSearchDatabaseAnimationAsset* DatabaseAnimationAsset = PoseSearchDatabase->GetDatabaseAnimationAsset(SelectedNode->SourceAssetIdx))
 					{
-						if (UAnimSequenceBase* AnimSequenceBase = Cast<UAnimSequenceBase>(DatabaseAnimationAssetBase->GetAnimationAsset()))
+						if (UAnimSequenceBase* AnimSequenceBase = Cast<UAnimSequenceBase>(DatabaseAnimationAsset->GetAnimationAsset()))
 						{
 							if (!bModified)
 							{
-								AnimSequenceBase->Modify();
+								PoseSearchDatabase->Modify();
 								bModified = true;
 							}
 							
-							const FFloatInterval SamplingRange = DatabaseAnimationAssetBase->GetEffectiveSamplingRange(FVector::ZeroVector);
+							AnimSequenceBase->Modify();
+
+							const FFloatInterval SamplingRange = DatabaseAnimationAsset->GetEffectiveSamplingRange(FVector::ZeroVector);
 							const float StartTime = SamplingRange.Min;
 							const float Duration = SamplingRange.Max - SamplingRange.Min;
 							const FName TrackName = "PoseSearch";
@@ -988,9 +872,20 @@ namespace UE::PoseSearch
 
 							UAnimNotifyState_PoseSearchBranchIn* PoseSearchBranchIn = CastChecked<UAnimNotifyState_PoseSearchBranchIn>(UAnimationBlueprintLibrary::AddAnimationNotifyStateEvent(AnimSequenceBase, TrackName, StartTime, Duration, UAnimNotifyState_PoseSearchBranchIn::StaticClass()));
 							PoseSearchBranchIn->Database = PoseSearchDatabase;
-							DatabaseAnimationAssetBase->BranchInId = PoseSearchBranchIn->GetBranchInId();
+						
+							AnimSequenceBase->PostEditChange();
+
+							FPoseSearchDatabaseAnimationAsset NewDatabaseAnimationAsset = *DatabaseAnimationAsset;
+							NewDatabaseAnimationAsset.BranchInId = PoseSearchBranchIn->GetBranchInId();
+
+							PoseSearchDatabase->SetAnimationAssetAt(NewDatabaseAnimationAsset, SelectedNode->SourceAssetIdx);
 						}
 					}
+				}
+
+				if (bModified)
+				{
+					PoseSearchDatabase->PostEditChange();
 				}
 
 				PoseSearchDatabase->SynchronizeWithExternalDependencies();
@@ -1019,7 +914,7 @@ namespace UE::PoseSearch
 
 		if (SourceAssetIdx >= 0)
 		{
-			for (TSharedPtr<FDatabaseAssetTreeNode>& Node : AllNodes)
+			for (TSharedPtr<FDatabaseAssetTreeNode>& Node : RootNodes)
 			{
 				if (Node->SourceAssetIdx == SourceAssetIdx)
 				{

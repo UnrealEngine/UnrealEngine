@@ -16,7 +16,7 @@ namespace EpicGames.Horde.Compute
 		/// Compute cluster ID
 		/// </summary>
 		ClusterId Cluster { get; }
-		
+
 		/// <summary>
 		/// Properties of the remote machine
 		/// </summary>
@@ -37,10 +37,10 @@ namespace EpicGames.Horde.Compute
 		/// When using relay connection mode, this may be the IP of the relay rather than the remote machine itself.
 		/// </summary>
 		public string Ip { get; }
-		
+
 		/// <inheritdoc cref="UbaConfig" />
 		public UbaConfig? Uba { get; }
-		
+
 		/// <summary>
 		/// How to establish a connection to the remote machine (when not using the default socket)
 		/// </summary>

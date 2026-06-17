@@ -13,6 +13,13 @@
 
 #include "Utils/MetaHumanCalibrationUtils.h"
 
+#include "Misc/ScopedSlowTask.h"
+#include "Tasks/Task.h"
+#include "Async/Fundamental/Task.h"
+#include "Async/Monitor.h"
+
+#define LOCTEXT_NAMESPACE "UMetaHumanCalibrationAutoFrameSelector"
+
 DEFINE_LOG_CATEGORY_STATIC(LogMetaHumanCalibrationAutoFrameSelector, Log, All);
 
 TArray<int32> UMetaHumanCalibrationAutoFrameSelector::Run(const UFootageCaptureData* InCaptureData,
@@ -23,32 +30,32 @@ TArray<int32> UMetaHumanCalibrationAutoFrameSelector::Run(const UFootageCaptureD
 
 	if (!IsValid(InCaptureData))
 	{
-		UE_LOG(LogMetaHumanCalibrationAutoFrameSelector, Error, TEXT("Invalid Capture Data asset provided"));
+		UE_LOGF(LogMetaHumanCalibrationAutoFrameSelector, Error, "Invalid Capture Data asset provided");
 		return TArray<int32>();
 	}
 
 	if (!IsValid(InConfig))
 	{
-		UE_LOG(LogMetaHumanCalibrationAutoFrameSelector, Error, TEXT("Invalid Config object provided"));
+		UE_LOGF(LogMetaHumanCalibrationAutoFrameSelector, Error, "Invalid Config object provided");
 		return TArray<int32>();
 	}
 
 	TValueOrError<void, FString> ConfigValid = InConfig->CheckConfigValidity();
 	if (ConfigValid.HasError())
 	{
-		UE_LOG(LogMetaHumanCalibrationAutoFrameSelector, Error, TEXT("Config doesn't pass validity check: %s"), *ConfigValid.GetError());
+		UE_LOGF(LogMetaHumanCalibrationAutoFrameSelector, Error, "Config doesn't pass validity check: %ls", *ConfigValid.GetError());
 		return TArray<int32>();
 	}
 
 	if (!IsValid(InOptions))
 	{
-		UE_LOG(LogMetaHumanCalibrationAutoFrameSelector, Error, TEXT("Invalid Options object provided"));
+		UE_LOGF(LogMetaHumanCalibrationAutoFrameSelector, Error, "Invalid Options object provided");
 		return TArray<int32>();
 	}
 
 	if (InCaptureData->ImageSequences.Num() < 2)
 	{
-		UE_LOG(LogMetaHumanCalibrationAutoFrameSelector, Error, TEXT("Stereo calibration process expects 2 cameras, but found %d"), InCaptureData->ImageSequences.Num());
+		UE_LOGF(LogMetaHumanCalibrationAutoFrameSelector, Error, "Stereo calibration process expects 2 cameras, but found %d", InCaptureData->ImageSequences.Num());
 		return TArray<int32>();
 	}
 
@@ -58,12 +65,12 @@ TArray<int32> UMetaHumanCalibrationAutoFrameSelector::Run(const UFootageCaptureD
 		.SquareSize = InConfig->BoardSquareSize
 	};
 
-	TMap<FString, FIntVector2> Cameras;
+	TArray<FMetaHumanCalibrationPatternDetector::FCameraInfo> Cameras;
 	for (const UImgMediaSource* ImageSource : InCaptureData->ImageSequences)
 	{
 		if (!IsValid(ImageSource))
 		{
-			UE_LOG(LogMetaHumanCalibrationAutoFrameSelector, Error, TEXT("Invalid Image Media Source asset provided"));
+			UE_LOGF(LogMetaHumanCalibrationAutoFrameSelector, Error, "Invalid Image Media Source asset provided");
 			return TArray<int32>();
 		}
 
@@ -71,7 +78,13 @@ TArray<int32> UMetaHumanCalibrationAutoFrameSelector::Run(const UFootageCaptureD
 		int32 NumberOfImages = 0;
 		FImageSequenceUtils::GetImageSequenceInfoFromAsset(ImageSource, ImageDimensions, NumberOfImages);
 
-		Cameras.Add(ImageSource->GetName(), ImageDimensions);
+		FMetaHumanCalibrationPatternDetector::FCameraInfo CameraInfo =
+		{
+			.Name = ImageSource->GetName(),
+			.Dimensions = ImageDimensions
+		};
+
+		Cameras.Add(MoveTemp(CameraInfo));
 	}
 	
 	const UMetaHumanCalibrationGeneratorSettings* Settings = GetDefault<UMetaHumanCalibrationGeneratorSettings>();
@@ -85,7 +98,7 @@ TArray<int32> UMetaHumanCalibrationAutoFrameSelector::Run(const UFootageCaptureD
 	TOptional<FMetaHumanCalibrationFrameResolver> ResolverOpt = FMetaHumanCalibrationFrameResolver::CreateFromCaptureData(InCaptureData);
 	if (!ResolverOpt.IsSet())
 	{
-		UE_LOG(LogMetaHumanCalibrationAutoFrameSelector, Error, TEXT("Frame Resolver is NOT valid."));
+		UE_LOGF(LogMetaHumanCalibrationAutoFrameSelector, Error, "Frame Resolver is NOT valid.");
 		return TArray<int32>();
 	}
 
@@ -93,80 +106,160 @@ TArray<int32> UMetaHumanCalibrationAutoFrameSelector::Run(const UFootageCaptureD
 
 	if (!Resolver.HasFrames())
 	{
-		UE_LOG(LogMetaHumanCalibrationAutoFrameSelector, Error, TEXT("No matching frames found."));
+		UE_LOGF(LogMetaHumanCalibrationAutoFrameSelector, Error, "No matching frames found.");
 		return TArray<int32>();
 	}
 
 	Resolver.GetFramePathsForCameraIndex(0, CameraPaths.Key);
 	Resolver.GetFramePathsForCameraIndex(1, CameraPaths.Value);
 
-	TArray<int32> FilteredFrameIndices =
-		FilterFrameIndices(CameraPaths, [SampleRate = Settings->AutomaticFrameSelectionSampleRate](int32 InFrame)
+	TArray<int32> FilteredFrameIndices;
+
+	TPair<TArray<FString>, TArray<FString>> FilteredFramePaths =
+		FilterFramePaths(CameraPaths, [&FilteredFrameIndices, SampleRate = Settings->AutomaticFrameSelectionSampleRate](int32 InFrame)
 	{
-		return InFrame % SampleRate == 0;
+		if (InFrame % SampleRate == 0)
+		{
+			FilteredFrameIndices.Add(InFrame);
+			return true;
+		}
+
+		return false;
 	});
 
-	TArray<FString> CameraNamesArray;
-	TArray<FIntVector2> DimensionsArray;
-	Cameras.GenerateKeyArray(CameraNamesArray);
-	Cameras.GenerateValueArray(DimensionsArray);
-
 	TPair<FString, FString> CameraPair;
-	CameraPair.Key = CameraNamesArray[0];
-	CameraPair.Value = CameraNamesArray[1];
+	CameraPair.Key = Cameras[0].Name;
+	CameraPair.Value = Cameras[1].Name;
 
 	TPair<FIntVector2, FIntVector2> DimensionsPair;
-	DimensionsPair.Key = DimensionsArray[0];
-	DimensionsPair.Value = DimensionsArray[1];
+	DimensionsPair.Key = Cameras[0].Dimensions;
+	DimensionsPair.Value = Cameras[1].Dimensions;
 
-	TMap<int32, FMetaHumanCalibrationPatternDetector::FDetectedFrame> DetectedFrames;
+	FScopedSlowTask AutoFrameSelectionTask(FilteredFrameIndices.Num(), LOCTEXT("AutoFrameSelection_TaskMessage", "Running automatic frame selection process"));
+	AutoFrameSelectionTask.MakeDialog(true);
 
-	for (int32 FrameNumber : FilteredFrameIndices)
-	{
-		int32 FrameNumberToTry = FrameNumber;
+	using FDetectedFrame = FMetaHumanCalibrationPatternDetector::FDetectedFrame;
+	using FDetectedFrames = FMetaHumanCalibrationPatternDetector::FDetectedFrames;
+	using FFramePaths = FMetaHumanCalibrationPatternDetector::FFramePaths;
 
-		TPair<FString, FString> FramePath;
-		FramePath.Key = CameraPaths.Key[FrameNumberToTry];
-		FramePath.Value = CameraPaths.Value[FrameNumberToTry];
+	using namespace UE::CaptureManager;
 
-		TOptional<FMetaHumanCalibrationPatternDetector::FDetectedFrame> DetectedFrame = 
-			PatternDetector->DetectPattern(CameraPair, FramePath, InOptions->SharpnessThreshold);
+	// FilteredFrameIndices is accessed from multiple threads so we are protecting it using TMonitor
+	TMonitor<TArray<int32>> ScopedFrameIndicesMonitor(MoveTemp(FilteredFrameIndices));
 
-		if (!DetectedFrame.IsSet())
+	auto FailureFrameProviderLambda =
+		[&CameraPaths, FilteredFramePaths, &ScopedFrameIndicesMonitor](const FFramePaths& InFailedPaths, int32 InTry) -> TOptional<FFramePaths>
 		{
-			for (int32 TryAttempt = 1; TryAttempt <= 5; ++TryAttempt)
+			int32 FirstCameraPathIndex = CameraPaths.Key.IndexOfByKey(InFailedPaths.Key);
+			int32 SecondCameraPathIndex = CameraPaths.Value.IndexOfByKey(InFailedPaths.Value);
+
+			check(FirstCameraPathIndex == SecondCameraPathIndex);
+
+			int32 Index = FirstCameraPathIndex;
+
+			if (Index == INDEX_NONE)
 			{
-				FrameNumberToTry = FrameNumber + TryAttempt;
-
-				// Invalid index, nothing to retry
-				if (!CameraPaths.Key.IsValidIndex(FrameNumberToTry) ||
-					!CameraPaths.Value.IsValidIndex(FrameNumberToTry))
-				{
-					break;
-				}
-
-				// Valid index, but frame is already selected for a check
-				if (FilteredFrameIndices.Contains(FrameNumberToTry))
-				{
-					break;
-				}
-
-				FramePath.Key = CameraPaths.Key[FrameNumberToTry];
-				FramePath.Value = CameraPaths.Value[FrameNumberToTry];
-
-				DetectedFrame = PatternDetector->DetectPattern(CameraPair, FramePath, InOptions->SharpnessThreshold);
-
-				if (DetectedFrame.IsSet())
-				{
-					break;
-				}
+				return {};
 			}
+
+			const int32 PathIndex = Index + InTry;
+
+			FString NewFirstCameraPath;
+			FString NewSecondCameraPath;
+
+			if (CameraPaths.Key.IsValidIndex(PathIndex) && CameraPaths.Value.IsValidIndex(PathIndex))
+			{
+				NewFirstCameraPath = CameraPaths.Key[PathIndex];
+				NewSecondCameraPath = CameraPaths.Value[PathIndex];
+			}
+
+			if (NewFirstCameraPath.IsEmpty() || NewSecondCameraPath.IsEmpty())
+			{
+				return {};
+			}
+
+			if (FilteredFramePaths.Key.Contains(NewFirstCameraPath) ||
+				FilteredFramePaths.Value.Contains(NewSecondCameraPath))
+			{
+				return {};
+			}
+
+			{
+				TMonitor<TArray<int32>>::FHelper ScopeSelectedLock = ScopedFrameIndicesMonitor.Lock();
+
+				int32 IndexToFind = FirstCameraPathIndex + InTry - 1;
+
+				int32 IndexOfChanged = ScopeSelectedLock->Find(IndexToFind);
+				ScopeSelectedLock->operator[](IndexOfChanged) = PathIndex;
+			}
+
+			FFramePaths NewFrame = { MoveTemp(NewFirstCameraPath), MoveTemp(NewSecondCameraPath) };
+			return NewFrame;
+		};
+
+	std::atomic_int Progress = 0;
+	auto ProgressReporter = [&Progress](double)
+		{
+			++Progress;
+		};
+
+	UE::CaptureManager::FStopRequester StopRequest;
+	static constexpr int32 NumberOfThreads = 8;
+	PatternDetector->SetMaximumNumberOfThreads(NumberOfThreads);
+	PatternDetector->SetOnProgressReporter(FMetaHumanCalibrationPatternDetector::FProgressReporter::CreateLambda(MoveTemp(ProgressReporter)));
+	PatternDetector->SetStopToken(StopRequest.CreateToken());
+
+	TPromise<FDetectedFrames> Promise;
+	TFuture<FDetectedFrames> Future = Promise.GetFuture();
+	auto Task = [this,
+		InOptions,
+		CameraNames = CameraPair,
+		FilteredFramePaths = MoveTemp(FilteredFramePaths),
+		FailureFrameProviderLambda = MoveTemp(FailureFrameProviderLambda),
+		PatternDetector = MoveTemp(PatternDetector),
+		&Promise]() mutable
+		{
+			FDetectedFrames DetectedFramesFromPattern =
+				PatternDetector->DetectPatterns(CameraNames,
+												FilteredFramePaths,
+												InOptions->SharpnessThreshold,
+												FMetaHumanCalibrationPatternDetector::FOnFailureFrameProvider::CreateLambda(MoveTemp(FailureFrameProviderLambda)));
+
+			Promise.SetValue(MoveTemp(DetectedFramesFromPattern));
+		};
+
+	using namespace UE::Tasks;
+	Launch(UE_SOURCE_LOCATION, MoveTemp(Task), ETaskPriority::BackgroundNormal);
+
+	while (!Future.WaitFor(FTimespan::FromMilliseconds(50)))
+	{
+		if (AutoFrameSelectionTask.ShouldCancel())
+		{
+			StopRequest.RequestStop();
+			break;
 		}
 
-		if (DetectedFrame.IsSet())
-		{
-			DetectedFrames.Add(FrameNumberToTry, MoveTemp(DetectedFrame.GetValue()));
-		}
+		int32 CurrentProgress = Progress.exchange(0);
+		AutoFrameSelectionTask.EnterProgressFrame(CurrentProgress);
+	}
+
+	FDetectedFrames DetectedFramesFromPattern = Future.Get();
+
+	// In case of leftovers
+	AutoFrameSelectionTask.EnterProgressFrame(Progress.load());
+
+	if (StopRequest.IsStopRequested())
+	{
+		return TArray<int32>();
+	}
+
+	// Grabbing the frame indices back from protected array
+	FilteredFrameIndices = ScopedFrameIndicesMonitor.Claim();
+
+	TMap<int32, FDetectedFrame> DetectedFrames;
+	for (const auto& [Index, DetectedFrame] : DetectedFramesFromPattern)
+	{
+		DetectedFrames.Add(FilteredFrameIndices[Index], DetectedFrame);
 	}
 
 	TPair<FBox2D, FBox2D> AreaOfInterestPair;
@@ -183,3 +276,5 @@ TArray<int32> UMetaHumanCalibrationAutoFrameSelector::Run(const UFootageCaptureD
 
 	return FrameSelector.RunSelection(PatternInfo, DetectedFrames);
 }
+
+#undef LOCTEXT_NAMESPACE

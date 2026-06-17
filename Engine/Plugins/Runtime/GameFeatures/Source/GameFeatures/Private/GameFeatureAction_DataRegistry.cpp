@@ -31,7 +31,7 @@ void UGameFeatureAction_DataRegistry::OnGameFeatureRegistering()
 				{
 					const FSoftObjectPath RegistryPath = RegistryToAdd.ToSoftObjectPath();
 
-					UE_LOG(LogGameFeatures, Log, TEXT("OnGameFeatureRegistering %s: Preloading DataRegistry %s for editor preview"), *GetPathName(), *RegistryPath.ToString())
+					UE_LOGF(LogGameFeatures, Log, "OnGameFeatureRegistering %ls: Preloading DataRegistry %ls for editor preview", *GetPathName(), *RegistryPath.ToString())
 					DataRegistrySubsystem->LoadRegistryPath(RegistryPath);
 				}
 			}
@@ -65,7 +65,7 @@ void UGameFeatureAction_DataRegistry::OnGameFeatureActivating()
 					UDataRegistry* LoadedRegistry = RegistryToAdd.Get();
 					if (!LoadedRegistry)
 					{
-						UE_LOG(LogGameFeatures, Log, TEXT("OnGameFeatureActivating %s: DataRegistry %s was not loaded before activation, this may cause a long hitch"), *GetPathName(), *RegistryPath.ToString())
+						UE_LOGF(LogGameFeatures, Log, "OnGameFeatureActivating %ls: DataRegistry %ls was not loaded before activation, this may cause a long hitch", *GetPathName(), *RegistryPath.ToString())
 					}
 					else
 					{
@@ -75,7 +75,7 @@ void UGameFeatureAction_DataRegistry::OnGameFeatureActivating()
 
 						if (RegistryList.Contains(LoadedRegistry))
 						{
-							UE_LOG(LogGameFeatures, Log, TEXT("OnGameFeatureActivating %s: DataRegistry %s is already enabled from another source! This can cause problems on deactivation"), *GetPathName(), *RegistryPath.ToString())
+							UE_LOGF(LogGameFeatures, Log, "OnGameFeatureActivating %ls: DataRegistry %ls is already enabled from another source! This can cause problems on deactivation", *GetPathName(), *RegistryPath.ToString())
 						}
 					}
 				}
@@ -103,7 +103,7 @@ void UGameFeatureAction_DataRegistry::OnGameFeatureUnregistering()
 					const FSoftObjectPath RegistryPath = RegistryToAdd.ToSoftObjectPath();
 
 					// This should only happen when the user is manually changing phase via the feature editor UI
-					UE_LOG(LogGameFeatures, Log, TEXT("OnGameFeatureUnregistering %s: Temporarily disabling preloaded DataRegistry %s"), *GetPathName(), *RegistryPath.ToString())
+					UE_LOGF(LogGameFeatures, Log, "OnGameFeatureUnregistering %ls: Temporarily disabling preloaded DataRegistry %ls", *GetPathName(), *RegistryPath.ToString())
 
 					DataRegistrySubsystem->IgnoreRegistryPath(RegistryPath);
 				}

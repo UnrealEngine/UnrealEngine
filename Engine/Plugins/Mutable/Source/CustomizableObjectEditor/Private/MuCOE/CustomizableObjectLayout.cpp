@@ -5,6 +5,7 @@
 #include "Engine/StaticMesh.h"
 #include "MuCO/CustomizableObjectCompilerTypes.h"
 #include "MuCO/CustomizableObjectInstancePrivate.h"
+#include "MuCOE/CompilationOptions.h"
 #include "MuCOE/CustomizableObjectCompiler.h"
 #include "MuCOE/GenerateMutableSource/GenerateMutableSourceLayout.h"
 #include "MuCOE/GenerateMutableSource/GenerateMutableSourceMesh.h"
@@ -132,7 +133,7 @@ void UCustomizableObjectLayout::GenerateAutomaticBlocksFromUVs()
 	UCustomizableObject* Object = Editor->GetCustomizableObject();
 	check(Object);
 
-	FCompilationOptions Options = Object->GetPrivate()->GetCompileOptions();
+	FCompilationOptions Options = GetCompilationOptions(*Object);
 
 	TSharedPtr<FMutableCompilationContext> CompilationContext = MakeShared<FMutableCompilationContext>(Object, Compiler, Options);
 	FMutableGraphGenerationContext GenerationContext(CompilationContext);
@@ -155,7 +156,7 @@ void UCustomizableObjectLayout::GenerateAutomaticBlocksFromUVs()
 		}
 	else // Convert Mesh and generate blocks
 	{
-		TSharedPtr<UE::Mutable::Private::FMesh> MutableMesh;
+		UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FMesh> MutableMesh;
 
 		if (USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(GenerationContext.LoadObject(GetMesh())))
 		{
@@ -164,8 +165,7 @@ void UCustomizableObjectLayout::GenerateAutomaticBlocksFromUVs()
 				EMutableMeshConversionFlags::IgnoreSkinning |
 				EMutableMeshConversionFlags::IgnorePhysics |
 				EMutableMeshConversionFlags::IgnoreMorphs |
-				EMutableMeshConversionFlags::IgnoreAUD |
-				EMutableMeshConversionFlags::DoNotCreateMeshMetadata;
+				EMutableMeshConversionFlags::IgnoreAUD;
 
 			GenerationContext.MeshGenerationFlags.Push(ShapeFlags);
 
@@ -228,7 +228,7 @@ void UCustomizableObjectLayout::GenerateAutomaticBlocksFromUVs()
 		Block.bIsAutomatic = true;
 		Block.Id = FGuid::NewGuid();
 
-		TSharedPtr<UE::Mutable::Private::FImage> Mask = LayoutNode->Blocks[i].Mask;
+		UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FImage> Mask = LayoutNode->Blocks[i].Mask;
 		if (Mask)
 		{
 			UTexture2D* UnrealImage = NewObject<UTexture2D>(UTexture2D::StaticClass());

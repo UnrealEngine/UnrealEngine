@@ -11,7 +11,7 @@ namespace UE
 {
 
 /**
- * A recursive mutex that is the size of a pointer and does not depend on ParkingLot.
+ * A recursive mutex that is the size of two pointers and does not depend on ParkingLot.
  *
  * Prefer FRecursiveMutex to FRecursiveWordMutex whenever possible.
  * This mutex is not fair and supports recursive locking.
@@ -22,6 +22,12 @@ namespace UE
 class FRecursiveWordMutex final
 {
 public:
+	[[nodiscard]] inline bool IsLocked() const
+	{
+		return Mutex.IsLocked();
+	}
+
+	[[nodiscard]] UE_API bool IsLockedByCurrentThread() const;
 	[[nodiscard]] UE_API bool TryLock();
 	UE_API void Lock();
 	UE_API void Unlock();

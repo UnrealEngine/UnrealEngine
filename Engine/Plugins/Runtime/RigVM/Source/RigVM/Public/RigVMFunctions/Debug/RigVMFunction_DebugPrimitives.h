@@ -25,24 +25,30 @@ struct FRigVMFunction_DebugRectangle : public FRigVMFunction_DebugBaseMutable
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
 
+	// The transform of the rectangle to draw
 	UPROPERTY(meta = (Input))
 	FTransform Transform;
 
+	// The color to use for the debug draw
 	UPROPERTY(meta = (Input))
 	FLinearColor Color;
 
+	// The scale to apply to the debug draw
 	UPROPERTY(meta = (Input))
 	float Scale;
 
+	// The line thickness to use for the debug draw
 	UPROPERTY(meta = (Input))
 	float Thickness;
 
 	UPROPERTY(meta = (Input))
 	FName Space;
 
+	// The world offset to pre-multiply the positions with
 	UPROPERTY(meta = (Input))
 	FTransform WorldOffset;
 
+	// If set to False the debug drawing will be skipped
 	UPROPERTY(meta = (Input, Constant))
 	bool bEnabled;
 
@@ -71,21 +77,27 @@ struct FRigVMFunction_DebugRectangleNoSpace : public FRigVMFunction_DebugBaseMut
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
 
+	// The transform of the rectangle to draw
 	UPROPERTY(meta = (Input))
 	FTransform Transform;
 
+	// The color to use for the debug draw
 	UPROPERTY(meta = (Input))
 	FLinearColor Color;
 
+	// The scale to apply to the debug draw
 	UPROPERTY(meta = (Input))
 	float Scale;
 
+	// The line thickness to use for the debug draw
 	UPROPERTY(meta = (Input))
 	float Thickness;
 
+	// The world offset to pre-multiply the positions with
 	UPROPERTY(meta = (Input))
 	FTransform WorldOffset;
 
+	// If set to False the debug drawing will be skipped
 	UPROPERTY(meta = (Input))
 	bool bEnabled;
 };
@@ -114,6 +126,7 @@ struct FRigVMFunction_DebugArc : public FRigVMFunction_DebugBaseMutable
 	UPROPERTY(meta = (Input))
 	FTransform Transform;
 
+	// The color to use for the debug draw
 	UPROPERTY(meta = (Input))
 	FLinearColor Color;
 
@@ -126,6 +139,7 @@ struct FRigVMFunction_DebugArc : public FRigVMFunction_DebugBaseMutable
 	UPROPERTY(meta = (Input))
 	float MaximumDegrees;
 
+	// The line thickness to use for the debug draw
 	UPROPERTY(meta = (Input))
 	float Thickness;
 
@@ -135,9 +149,11 @@ struct FRigVMFunction_DebugArc : public FRigVMFunction_DebugBaseMutable
 	UPROPERTY(meta = (Input))
 	FName Space;
 
+	// The world offset to pre-multiply the positions with
 	UPROPERTY(meta = (Input))
 	FTransform WorldOffset;
 
+	// If set to False the debug drawing will be skipped
 	UPROPERTY(meta = (Input, Constant))
 	bool bEnabled;
 
@@ -168,30 +184,39 @@ struct FRigVMFunction_DebugArcNoSpace : public FRigVMFunction_DebugBaseMutable
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
 
+	// The transform of the arc to draw
 	UPROPERTY(meta = (Input))
 	FTransform Transform;
 
+	// The color to use for the debug draw
 	UPROPERTY(meta = (Input))
 	FLinearColor Color;
 
+	// The radius of the arc to draw
 	UPROPERTY(meta = (Input))
 	float Radius;
 
+	// The minimum angle in degrees of the arc
 	UPROPERTY(meta = (Input))
 	float MinimumDegrees;
 
+	// The maximum angle in degrees of the arc
 	UPROPERTY(meta = (Input))
 	float MaximumDegrees;
 
+	// The line thickness to use for the debug draw
 	UPROPERTY(meta = (Input))
 	float Thickness;
 
+	// The detail to use when drawing the arc
 	UPROPERTY(meta = (Input))
 	int32 Detail;
 
+	// The world offset to pre-multiply the positions with
 	UPROPERTY(meta = (Input))
 	FTransform WorldOffset;
 
+	// If set to False the debug drawing will be skipped
 	UPROPERTY(meta = (Input))
 	bool bEnabled;
 };
@@ -217,18 +242,23 @@ struct FRigVMFunction_DebugBoxNoSpace : public FRigVMFunction_DebugBaseMutable
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
 
+	// The input bounding box to draw
 	UPROPERTY(meta = (Input))
 	FBox Box;
 
+	// The color to use for the debug draw
 	UPROPERTY(meta = (Input))
 	FLinearColor Color;
 
+	// The line thickness to use for the debug draw
 	UPROPERTY(meta = (Input))
 	float Thickness;
 
+	// The world offset to pre-multiply the positions with
 	UPROPERTY(meta = (Input))
 	FTransform WorldOffset;
 
+	// If set to False the debug drawing will be skipped
 	UPROPERTY(meta = (Input))
 	bool bEnabled;
 };

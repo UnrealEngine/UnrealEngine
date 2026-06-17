@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Mac/CocoaWindow.h"
+
+#include "Apple/ScopeAutoreleasePool.h"
 #include "Mac/MacApplication.h"
 #include "Mac/CocoaTextView.h"
 #include "Mac/CocoaThread.h"
@@ -280,6 +282,8 @@ NSString* NSPerformDragOperation = @"NSPerformDragOperation";
 
 	if (MacApplication)
 	{
+		const bool bWaitForThread = false;
+		
 		GameThreadCall(^{
 			if (MacApplication) // Another check because game thread may destroy MacApplication before it gets here
 			{
@@ -289,7 +293,7 @@ NSString* NSPerformDragOperation = @"NSPerformDragOperation";
 					MacApplication->OnWindowActivationChanged(Window.ToSharedRef(), EWindowActivation::Activate);
 				}
 			}
-		}, true, @[ NSDefaultRunLoopMode, UnrealResizeEventMode, UnrealShowEventMode, UnrealFullscreenEventMode, UnrealCloseEventMode ]);
+		}, bWaitForThread, @[ NSDefaultRunLoopMode, UnrealResizeEventMode, UnrealShowEventMode, UnrealFullscreenEventMode, UnrealCloseEventMode ]);
 	}
 }
 
@@ -301,6 +305,7 @@ NSString* NSPerformDragOperation = @"NSPerformDragOperation";
 
 	if (MacApplication)
 	{
+		const bool bWaitForThread = false;
 		GameThreadCall(^{
 			if (MacApplication) // Another check because game thread may destroy MacApplication before it gets here
 			{
@@ -310,7 +315,7 @@ NSString* NSPerformDragOperation = @"NSPerformDragOperation";
 					MacApplication->OnWindowActivationChanged(Window.ToSharedRef(), EWindowActivation::Deactivate);
 				}
 			}
-		}, true, @[ NSDefaultRunLoopMode, UnrealResizeEventMode, UnrealShowEventMode, UnrealFullscreenEventMode, UnrealCloseEventMode ]);
+		}, bWaitForThread, @[ NSDefaultRunLoopMode, UnrealResizeEventMode, UnrealShowEventMode, UnrealFullscreenEventMode, UnrealCloseEventMode ]);
 	}
 }
 
@@ -448,6 +453,7 @@ NSString* NSPerformDragOperation = @"NSPerformDragOperation";
 	SCOPED_AUTORELEASE_POOL;
 	if (MacApplication)
 	{
+		MacApplication->DismissAllMenusOnGameThread();
 		MacApplication->DeferEvent(Notification);
 	}
 }
@@ -466,6 +472,8 @@ NSString* NSPerformDragOperation = @"NSPerformDragOperation";
 	SCOPED_AUTORELEASE_POOL;
 	if (MacApplication && sender == self && !bIsBeingOrderedFront) // Skip informing Slate if we're simply changing the z order of windows
 	{
+		const bool bWaitForThread = true;
+		
 		GameThreadCall(^{
 			if (MacApplication) // Another check because game thread may destroy MacApplication before it gets here
 			{
@@ -475,7 +483,7 @@ NSString* NSPerformDragOperation = @"NSPerformDragOperation";
 					MacApplication->OnWindowWillResize(Window.ToSharedRef());
 				}
 			}
-		}, true, @[ NSDefaultRunLoopMode, UnrealResizeEventMode, UnrealShowEventMode, UnrealFullscreenEventMode ]);
+		}, bWaitForThread, @[ NSDefaultRunLoopMode, UnrealResizeEventMode, UnrealShowEventMode, UnrealFullscreenEventMode ]);
 	}
 	return frameSize;
 }
@@ -596,6 +604,10 @@ NSString* NSPerformDragOperation = @"NSPerformDragOperation";
 - (void)windowDidDeminiaturize:(NSNotification *)notification
 {
 	bMinimized = false;
+	if (MacApplication)
+	{
+		MacApplication->ReassociateMouseInput();
+	}
 }
 
 @end

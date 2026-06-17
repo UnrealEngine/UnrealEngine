@@ -41,7 +41,7 @@ namespace HordeServer
 		public Uri? P4SwarmUrl { get; set; }
 
 		/// <summary>
-		/// Url of Robomergem installation
+		/// Url of Robomerge installation
 		/// </summary>
 		public Uri? RobomergeUrl { get; set; }
 
@@ -79,6 +79,11 @@ namespace HordeServer
 		/// Channel to send device reports to
 		/// </summary>
 		public string? DeviceReportChannel { get; set; }
+
+		/// <summary>
+		/// Whether to disable bisection tasks
+		/// </summary>
+		public bool DisableBisection { get; set; } = true;
 
 		/// <summary>
 		/// Whether to run scheduled jobs.
@@ -139,6 +144,16 @@ namespace HordeServer
 		/// The number of months to retain test data
 		/// </summary>
 		public int TestDataRetainMonths { get; set; } = 6;
+
+		/// <summary>
+		/// The number of days to go back in historical data to evaluate test health
+		/// </summary>
+		public int TestHealthHistoryEvaluationDays { get; set; } = 14;
+
+		/// <summary>
+		/// The number of days after which a test health report remind for improvement
+		/// </summary>
+		public int TestHealthReportRemindDays { get; set; } = 14;
 
 		/// <summary>
 		/// Directory to store the fine-grained block cache. This caches individual exports embedded in bundles.

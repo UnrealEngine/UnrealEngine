@@ -118,7 +118,7 @@ public:
 	/**
 	* Sets up dependencies with the first primary prerequisite available if the parent does not tick.   
 	*/
-	CONSTRAINTS_API void EnsurePrimaryDependency(const UWorld* InWorld) const;
+	CONSTRAINTS_API void EnsurePrimaryDependency(const UWorld* InWorld);
 	
 protected:
 
@@ -150,7 +150,8 @@ protected:
 	ETransformConstraintType Type = ETransformConstraintType::Parent;
 
 	/** Handle active state modification if needed. */
-	CONSTRAINTS_API void OnActiveStateChanged() const;
+	UE_DEPRECATED(5.8, "Deprecated, no longer used.")
+	void OnActiveStateChanged() const {};
 
 	/** Returns the handle's tick function (ensuring it lives in the same world). */
 	CONSTRAINTS_API FTickFunction* GetHandleTickFunction(const TObjectPtr<UTransformableHandle>& InHandle) const;

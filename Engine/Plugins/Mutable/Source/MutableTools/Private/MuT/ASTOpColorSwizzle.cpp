@@ -7,7 +7,7 @@
 #include "Math/UnrealMathSSE.h"
 #include "Misc/AssertionMacros.h"
 #include "MuR/ImagePrivate.h"
-#include "MuR/ModelPrivate.h"
+#include "MuR/Model.h"
 #include "MuR/MutableMath.h"
 #include "MuR/RefCounted.h"
 #include "MuR/Types.h"
@@ -58,17 +58,20 @@ namespace UE::Mutable::Private
 	}
 
 
-	uint64 ASTOpColorSwizzle::Hash() const
+	uint32 ASTOpColorSwizzle::Hash() const
 	{
-		uint64 res = std::hash<void*>()(Sources[0].child().get());
-		hash_combine(res, std::hash<void*>()(Sources[1].child().get()));
-		hash_combine(res, std::hash<void*>()(Sources[2].child().get()));
-		hash_combine(res, std::hash<void*>()(Sources[3].child().get()));
-		hash_combine(res, std::hash<uint8>()(SourceChannels[0]));
-		hash_combine(res, std::hash<uint8>()(SourceChannels[1]));
-		hash_combine(res, std::hash<uint8>()(SourceChannels[2]));
-		hash_combine(res, std::hash<uint8>()(SourceChannels[3]));
-		return res;
+		uint32 Result = GetTypeHash(GetOpType());
+		
+		Result = HashCombineFast(Result, GetTypeHash(Sources[0]));
+		Result = HashCombineFast(Result, GetTypeHash(Sources[1]));
+		Result = HashCombineFast(Result, GetTypeHash(Sources[2]));
+		Result = HashCombineFast(Result, GetTypeHash(Sources[3]));
+		Result = HashCombineFast(Result, GetTypeHash(SourceChannels[0]));
+		Result = HashCombineFast(Result, GetTypeHash(SourceChannels[1]));
+		Result = HashCombineFast(Result, GetTypeHash(SourceChannels[2]));
+		Result = HashCombineFast(Result, GetTypeHash(SourceChannels[3]));
+
+		return Result;
 	}
 
 
@@ -93,24 +96,29 @@ namespace UE::Mutable::Private
 	}
 
 
-	void ASTOpColorSwizzle::Link(FProgram& program, FLinkerOptions*)
+	void ASTOpColorSwizzle::Link(FProgram& Program, FLinkerOptions*)
 	{
 		// Already linked?
-		if (!linkedAddress)
+		if (!LinkedAddress)
 		{
-			OP::ColourSwizzleArgs Args;
+			FOperation::ColorSwizzleArgs Args;
 			FMemory::Memzero(Args);
 
 			for (int32 i = 0; i < MUTABLE_OP_MAX_SWIZZLE_CHANNELS; ++i)
 			{
-				if (Sources[i]) Args.sources[i] = Sources[i]->linkedAddress;
+				if (Sources[i]) 
+				{
+					Args.sources[i] = Sources[i]->LinkedAddress;
+				}
+
 				Args.sourceChannels[i] = SourceChannels[i];
 			}			
 
-			linkedAddress = (OP::ADDRESS)program.OpAddress.Num();
-			program.OpAddress.Add((uint32)program.ByteCode.Num());
-			AppendCode(program.ByteCode, GetOpType());
-			AppendCode(program.ByteCode, Args);
+			++Program.NumOps;
+			LinkedAddress = MakeProgramAddress(GetOpType(), Program.ByteCode.Num());	
+
+			AppendCode(Program.ByteCode, GetOpType());
+			AppendCode(Program.ByteCode, Args);
 		}
 	}
 

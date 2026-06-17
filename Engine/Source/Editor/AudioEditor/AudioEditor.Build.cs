@@ -3,6 +3,7 @@
 using System.IO;
 using UnrealBuildTool;
 
+[SupportedTargetTypes(TargetType.Editor, TargetType.Program)]
 public class AudioEditor : ModuleRules
 {
 	public AudioEditor(ReadOnlyTargetRules Target) : base(Target)
@@ -11,15 +12,15 @@ public class AudioEditor : ModuleRules
 		(
 			new string[]
 			{
+				"AudioExtensions",
+				"AudioLinkEngine",
+				"DeveloperSettings",
 				"EditorSubsystem",
 				"GameProjectGeneration",
 				"ToolMenus",
+				"ToolWidgets",
 				"UMG",
-				"DeveloperSettings",
 				"UMGEditor",
-				"AudioExtensions",
-				"AudioLinkEngine",
-				"ToolWidgets"
 			}
 		);
 
@@ -27,26 +28,27 @@ public class AudioEditor : ModuleRules
 		(
 			new string[]
 			{
-				"Core",
-				"CoreUObject",
 				"ApplicationCore",
 				"AssetDefinition",
 				"AudioMixer",
-				"SignalProcessing",
-				"InputCore",
-				"Engine",
+				"ClassViewer",
+				"ContentBrowser",
+				"Core",
+				"CoreUObject",
+				"DetailCustomizations",
 				"EditorFramework",
-				"UnrealEd",
+				"Engine",
+				"GraphEditor",
+				"InputCore",
+				"Kismet",
+				"Landscape",
+				"LevelEditor",
+				"PropertyEditor",
+				"RenderCore",
+				"SignalProcessing",
 				"Slate",
 				"SlateCore",
-				"RenderCore",
-				"LevelEditor",
-				"Landscape",
-				"PropertyEditor",
-				"DetailCustomizations",
-				"ClassViewer",
-				"GraphEditor",
-				"ContentBrowser",
+				"UnrealEd",
 			}
 		);
 

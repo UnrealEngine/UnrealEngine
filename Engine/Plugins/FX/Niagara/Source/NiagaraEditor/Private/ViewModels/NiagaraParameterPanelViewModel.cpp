@@ -6,10 +6,12 @@
 #include "NiagaraActions.h"
 #include "NiagaraClipboard.h"
 #include "NiagaraConstants.h"
+#include "NiagaraDataInterfaceUtilities.h"
 #include "NiagaraEditorData.h"
 #include "NiagaraEditorModule.h"
 #include "NiagaraEditorUtilities.h"
 #include "NiagaraEmitter.h"
+#include "Stateless/NiagaraStatelessEmitter.h"
 #include "NiagaraEmitterHandle.h"
 #include "NiagaraGraph.h"
 #include "NiagaraNodeAssignment.h"
@@ -63,8 +65,6 @@ TArray<FNiagaraParameterPanelCategory> FNiagaraSystemToolkitParameterPanelViewMo
 TArray<FNiagaraParameterPanelCategory> FNiagaraScriptToolkitParameterPanelViewModel::DefaultCategories;
 TArray<FNiagaraParameterPanelCategory> FNiagaraScriptToolkitParameterPanelViewModel::DefaultAdvancedCategories;
 TArray<FNiagaraParameterPanelCategory> FNiagaraParameterDefinitionsToolkitParameterPanelViewModel::DefaultCategories;
-
-
 
 ///////////////////////////////////////////////////////////////////////////////
 /// System Toolkit Parameter Panel Utilities								///
@@ -825,7 +825,6 @@ void FNiagaraSystemToolkitParameterPanelViewModel::Cleanup()
 	for (TSharedRef<FNiagaraEmitterHandleViewModel> EmitterHandleViewModel : SystemViewModel->GetEmitterHandleViewModels())
 	{
 		FNiagaraEmitterHandle* EmitterHandle = EmitterHandleViewModel->GetEmitterHandle();
-		//-TODO:Stateless: Add Stateless support
 		FVersionedNiagaraEmitterData* EmitterData = EmitterHandle ? EmitterHandle->GetEmitterData() : nullptr;
 		if (EmitterData)
 		{
@@ -929,7 +928,6 @@ void FNiagaraSystemToolkitParameterPanelViewModel::Init(const FSystemToolkitUICo
 	{
 		if (FNiagaraEmitterHandle* EmitterHandle = EmitterHandleViewModel->GetEmitterHandle())
 		{
-			//-TODO:Stateless: Add Stateless support?
 			if (EmitterHandle->GetEmitterData() == nullptr)
 			{
 				continue;
@@ -1340,17 +1338,10 @@ void FNiagaraSystemToolkitParameterPanelViewModel::DeleteParameters(const TArray
 				continue;
 			}
 
-			UNiagaraSystem& System = SystemViewModel->GetSystem();
-			const FGuid& ScriptVarId = ItemToDelete.GetVariableMetaData().GetVariableGuid();
-			System.Modify();
-			System.GetExposedParameters().RemoveParameter(ItemToDelete.GetVariable());
-			UNiagaraEditorParametersAdapter* EditorParametersAdapter = SystemViewModel->GetEditorOnlyParametersAdapter();
-			EditorParametersAdapter->Modify();
-			EditorParametersAdapter->GetParameters().RemoveAll([&ScriptVarId](const UNiagaraScriptVariable* ScriptVar) { return ScriptVar->Metadata.GetVariableGuid() == ScriptVarId; });
-
-			// Update anything that was referencing that parameter
-			System.HandleVariableRemoved(ItemToDelete.GetVariable(), true);
-			bAnyChange = true;
+			if (SystemViewModel->DeleteParameter(ItemToDelete.GetVariable()))
+			{
+				bAnyChange = true;
+			}
 		}
 	}
 
@@ -1443,7 +1434,7 @@ TSharedPtr<SWidget> FNiagaraSystemToolkitParameterPanelViewModel::CreateContextM
 
 			FText DeleteToolTip;
 			GetCanDeleteParameterAndToolTip(SelectedItem, DeleteToolTip);
-			MenuBuilder.AddMenuEntry(FNiagaraParameterPanelCommands::Get().DeleteItem, NAME_None, TAttribute<FText>(), DeleteToolTip);
+			MenuBuilder.AddMenuEntry(FNiagaraParameterPanelCommands::Get().DeleteItem, NAME_None, TAttribute<FText>(), DeleteToolTip, FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Delete"));
 
 			FText RenameToolTip;
 			GetCanRenameParameterAndToolTip(SelectedItem, FText(), false, RenameToolTip);
@@ -1479,7 +1470,7 @@ TSharedPtr<SWidget> FNiagaraSystemToolkitParameterPanelViewModel::CreateContextM
 			MenuBuilder.AddMenuEntry(
 				LOCTEXT("DuplicateParameter", "Duplicate"),
 				DuplicateToolTip,
-				FSlateIcon(),
+				FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Duplicate"),
 				FUIAction(
 					FExecuteAction::CreateSP(this, &FNiagaraSystemToolkitParameterPanelViewModel::DuplicateParameters, Items),
 					FCanExecuteAction::CreateLambda([bCanDuplicateParameter](){return bCanDuplicateParameter;})));
@@ -1897,7 +1888,9 @@ TArray<FNiagaraParameterPanelItem> FNiagaraSystemToolkitParameterPanelViewModel:
 	TArray<UNiagaraGraph*> AllGraphs = GetAllGraphsConst();
 	
 	TArray<UNiagaraGraph*> GraphsToCheck;
-	if(SystemViewModel->GetSelectionViewModel()->GetSystemIsSelected() == false && SystemViewModel->GetSelectionViewModel()->GetSelectedEmitterHandleIds().Num() == 0)
+	
+	UNiagaraSystemSelectionViewModel* SelectionViewModel = SystemViewModel->GetSelectionViewModel();
+	if(SelectionViewModel->GetSystemIsSelected() == false && SelectionViewModel->GetSelectedEmitterHandleIds().Num() == 0)
 	{	
 		GraphsToCheck = AllGraphs;
 	}
@@ -2042,7 +2035,7 @@ TArray<FNiagaraParameterPanelItem> FNiagaraSystemToolkitParameterPanelViewModel:
 				auto AddReadReference = [GraphToCheck](const FNiagaraParameterMapHistory::FReadHistory& History, FNiagaraParameterPanelItem& Item)
 				{
 					FNiagaraParameterReferencePath Source;
-					Source.SourceGraph = GraphToCheck;
+					Source.SourceObject = GraphToCheck;
 					Source.ModuleName = History.ReadPin.ModuleName;
 					if (Source.ModuleName == NAME_None && History.ReadPin.Pin->LinkedTo.Num() > 0)
 					{
@@ -2091,10 +2084,7 @@ TArray<FNiagaraParameterPanelItem> FNiagaraSystemToolkitParameterPanelViewModel:
 						// ignore writes from map get nodes, as it's just the default value pin
 						return;
 					}
-					FNiagaraParameterReferencePath Source;
-					Source.SourceGraph = GraphToCheck;
-					Source.ModuleName = History.ModuleName;
-					Item.AddToWriteCount(Source);
+					Item.AddToWriteCount(FNiagaraParameterReferencePath(GraphToCheck, History.ModuleName));
 				};
 
 				const TArray<FName>& CustomIterationSourceNamespaces = Builder.Histories[0].IterationNamespaceOverridesEncountered;
@@ -2109,19 +2099,9 @@ TArray<FNiagaraParameterPanelItem> FNiagaraSystemToolkitParameterPanelViewModel:
 
 					TArray<TNiagaraParameterMapHistory<FNiagaraCompilationGraphBridge>::FReadHistory> ReadHistory = Builder.Histories[0].PerVariableReadHistory[VariableIndex];
 					TArray<TModuleScopedPin<UEdGraphPin>> WriteHistory = Builder.Histories[0].PerVariableWriteHistory[VariableIndex];
-					if (FNiagaraParameterPanelItem* ItemPtr = VisitedParameterToItemMap.Find(Var))
-					{
-						// This variable has already been registered, increment the reference counts.
-						for (const FNiagaraParameterMapHistory::FReadHistory& History : ReadHistory)
-						{
-							AddReadReference(History, *ItemPtr);
-						}
-						for (const FNiagaraParameterMapHistory::FModuleScopedPin& History : WriteHistory)
-						{
-							AddWriteReference(History, *ItemPtr);
-						}
-					}
-					else  // Add newly found variables
+					FNiagaraParameterPanelItem* ItemPtr = VisitedParameterToItemMap.Find(Var);
+					// Add newly found variables
+					if (ItemPtr == nullptr)
 					{
 						// This variable has not been registered, prepare the FNiagaraParameterPanelItem.
 						// -First make sure the variable namespace is in a valid category. If not, skip it.
@@ -2148,25 +2128,10 @@ TArray<FNiagaraParameterPanelItem> FNiagaraSystemToolkitParameterPanelViewModel:
 							TransientParameterToScriptVarMap.Add(Var, ScriptVar);
 						}
 
-						bool bVarOnlyInTopLevelGraph = true;
-						if (!bForceScript)
-						{
-							for (FNiagaraParameterMapHistory::FModuleScopedPin& WritePin : WriteHistory)
-							{
-								UEdGraphNode* VariableOwningNode = WritePin.Pin->GetOwningNode();
-								bVarOnlyInTopLevelGraph &= AllGraphs.Contains(static_cast<const UNiagaraGraph*>(VariableOwningNode->GetGraph()));
-							}
-							for (FNiagaraParameterMapHistory::FReadHistory& ReadPins : ReadHistory)
-							{
-								UEdGraphNode* VariableOwningNode = ReadPins.ReadPin.Pin->GetOwningNode();
-								bVarOnlyInTopLevelGraph &= !AllGraphs.Contains(static_cast<const UNiagaraGraph*>(VariableOwningNode->GetGraph()));
-							}
-						}
-
 						FNiagaraParameterPanelItem Item = FNiagaraParameterPanelItem();
 						Item.ScriptVariable = ScriptVar;
 						Item.NamespaceMetaData = CandidateNamespaceMetaData;
-						Item.bExternallyReferenced = !bVarOnlyInTopLevelGraph;
+						Item.bExternallyReferenced = false;
 
 						// -Determine whether the parameter is from a custom stack context.
 						Item.bSourcedFromCustomStackContext = false;
@@ -2182,59 +2147,231 @@ TArray<FNiagaraParameterPanelItem> FNiagaraSystemToolkitParameterPanelViewModel:
 						// Determine whether the item is name aliasing a parameter definition's parameter.
 						Item.DefinitionMatchState = FNiagaraParameterDefinitionsUtilities::GetDefinitionMatchStateForParameter(Item.ScriptVariable->Variable);
 
-						// -Increment the reference count.
-						for (const FNiagaraParameterMapHistory::FReadHistory& History : ReadHistory)
+						ItemPtr = &VisitedParameterToItemMap.Add(Var, Item);
+					}
+
+					if (!ItemPtr->bExternallyReferenced)
+					{
+						bool bVarOnlyInTopLevelGraph = true;
+						if (!bForceScript)
 						{
-							AddReadReference(History, Item);
-						}
-						for (const FNiagaraParameterMapHistory::FModuleScopedPin& History : WriteHistory)
-						{
-							AddWriteReference(History, Item);
+							for (FNiagaraParameterMapHistory::FModuleScopedPin& WritePin : WriteHistory)
+							{
+								UEdGraphNode* VariableOwningNode = WritePin.Pin->GetOwningNode();
+								bVarOnlyInTopLevelGraph &= AllGraphs.Contains(static_cast<const UNiagaraGraph*>(VariableOwningNode->GetGraph()));
+							}
+							for (FNiagaraParameterMapHistory::FReadHistory& ReadPins : ReadHistory)
+							{
+								UEdGraphNode* VariableOwningNode = ReadPins.ReadPin.Pin->GetOwningNode();
+								bVarOnlyInTopLevelGraph &= !AllGraphs.Contains(static_cast<const UNiagaraGraph*>(VariableOwningNode->GetGraph()));
+							}
 						}
 
-						VisitedParameterToItemMap.Add(Var, Item);
+						ItemPtr->bExternallyReferenced = !bVarOnlyInTopLevelGraph;
+					}
+
+					// -Increment the reference count.
+					for (const FNiagaraParameterMapHistory::FReadHistory& History : ReadHistory)
+					{
+						AddReadReference(History, *ItemPtr);
+					}
+					for (const FNiagaraParameterMapHistory::FModuleScopedPin& History : WriteHistory)
+					{
+						AddWriteReference(History, *ItemPtr);
 					}
 				}
 			}
 		}
 
+		// Stateless emitter usage
+		for (const TSharedRef<FNiagaraEmitterHandleViewModel>& EmitterViewModel : SystemViewModel->GetEmitterHandleViewModels())
+		{
+			FNiagaraEmitterHandle* EmitterHandle = EmitterViewModel->GetEmitterHandle();
+			UNiagaraStatelessEmitter* StatelessEmitter = EmitterHandle && EmitterHandle->GetEmitterMode() == ENiagaraEmitterMode::Stateless ? EmitterHandle->GetStatelessEmitter() : nullptr;
+			if (StatelessEmitter == nullptr)
+			{
+				continue;
+			}
+
+			if (SelectionViewModel->GetSelectedEmitterHandleIds().Num() != 0)
+			{
+				if (!SelectionViewModel->GetSelectedEmitterHandleIds().Contains(EmitterHandle->GetId()))
+				{
+					continue;
+				}
+			}
+
+			StatelessEmitter->GatherSimulationAttributeReferences(
+				[&](FName OwnerName, const FNiagaraVariableBase& Variable, bool bRead, bool bWrite)
+				{
+					if (VisitedInvalidParameters.Contains(Variable))
+					{
+						return;
+					}
+
+					FNiagaraParameterPanelItem* ItemPtr = VisitedParameterToItemMap.Find(Variable);
+					if (ItemPtr == nullptr)
+					{
+						UNiagaraScriptVariable* ScriptVariable = NewObject<UNiagaraScriptVariable>(GetTransientPackage());
+						ScriptVariable->AddToRoot();
+						ScriptVariable->Init(Variable, FNiagaraVariableMetaData());
+						TransientParameterToScriptVarMap.Add(Variable, ScriptVariable);
+
+						FNiagaraNamespaceMetadata CandidateNamespaceMetaData = FNiagaraEditorUtilities::GetNamespaceMetaDataForVariableName(Variable.GetName());
+						if (CachedCurrentCategories.Contains(FNiagaraParameterPanelCategory(CandidateNamespaceMetaData)) == false)
+						{
+							VisitedInvalidParameters.Add(Variable);
+							return;
+						}
+
+						FNiagaraParameterPanelItem Item;
+						Item.ScriptVariable = ScriptVariable;
+						Item.NamespaceMetaData = CandidateNamespaceMetaData;
+						ItemPtr = &VisitedParameterToItemMap.Add(Variable, Item);
+					}
+
+					if (bRead)
+					{
+						ItemPtr->AddToReadCount(FNiagaraParameterReferencePath(StatelessEmitter, OwnerName));
+					}
+					if (bWrite)
+					{
+						ItemPtr->AddToWriteCount(FNiagaraParameterReferencePath(StatelessEmitter, OwnerName));
+					}
+				}
+			);
+		}
+
 		// Add active renderers usage variables to the counts
 		for (TSharedRef<FNiagaraEmitterHandleViewModel> EmitterVMS : SystemViewModel->GetEmitterHandleViewModels())
 		{
-			if (EmitterVMS.Get().IsValid() && EmitterVMS.Get().GetIsEnabled() && EmitterVMS.Get().GetEmitterHandle())
+			if (!EmitterVMS.Get().IsValid() || !EmitterVMS.Get().GetIsEnabled() || !EmitterVMS.Get().GetEmitterHandle())
 			{
-				if (FVersionedNiagaraEmitterData* ED = EmitterVMS.Get().GetEmitterHandle()->GetEmitterData())
-				{
-					FNiagaraAliasContext ResolveAliasesContext(FNiagaraAliasContext::ERapidIterationParameterMode::EmitterOrParticleScript);
-					ResolveAliasesContext.ChangeEmitterNameToEmitter(EmitterVMS.Get().GetEmitterHandle()->GetUniqueInstanceName());
-					
-					ED->ForEachEnabledRenderer(
-						[&](UNiagaraRendererProperties* RenderProperties)
-						{
-							for (const FNiagaraVariableAttributeBinding* Binding : RenderProperties->GetAttributeBindings())
-							{
-								FNiagaraVariable BoundAttribute = RenderProperties->GetBoundAttribute(Binding);
-								if (BoundAttribute.IsValid())
-								{
-									BoundAttribute = FNiagaraUtilities::ResolveAliases(BoundAttribute, ResolveAliasesContext);
+				continue;
+			}
 
-									if (FNiagaraParameterPanelItem* ItemPtr = VisitedParameterToItemMap.Find(BoundAttribute))
-									{
-										// This variable has already been registered, increment the reference count. Otherwise, it is 
-										// not a live binding and we can skip.
-										FNiagaraParameterReferencePath Source;
-										Source.SourceGraph = Cast<UNiagaraScriptSource>(ED->GraphSource)->NodeGraph;
-										Source.ModuleName = FName(RenderProperties->GetWidgetDisplayName().ToString() + " (" + Binding->GetDataSetBindableVariable().GetName().ToString() + " Binding)");
-										ItemPtr->AddToReadCount(Source);
-									}
+			FNiagaraEmitterHandle* EmitterHandle = EmitterVMS.Get().GetEmitterHandle();
+			UObject* SourceObject = EmitterHandle->GetEmitterBase();
+			if (const FVersionedNiagaraEmitterData* EmitterData = EmitterVMS.Get().GetEmitterHandle()->GetEmitterData())
+			{
+				if (UNiagaraScriptSource* ScriptSource = Cast<UNiagaraScriptSource>(EmitterData->GraphSource))
+				{
+					SourceObject = ScriptSource->NodeGraph;
+				}
+			}
+
+			FNiagaraAliasContext ResolveAliasesContext(FNiagaraAliasContext::ERapidIterationParameterMode::EmitterOrParticleScript);
+			ResolveAliasesContext.ChangeEmitterNameToEmitter(EmitterHandle->GetUniqueInstanceName());
+
+			EmitterHandle->ForEachEnabledRendererWithIndex(
+				[&](const UNiagaraRendererProperties* RenderProperties, int32 RendererIndex)
+				{
+					TArray<FNiagaraVariable> BoundAttributes = RenderProperties->GetBoundAttributes();
+
+					// Find attributes first
+					for (const FNiagaraVariableAttributeBinding* AttributeBinding : RenderProperties->GetAttributeBindings())
+					{
+						const FNiagaraVariable BoundAttribute = RenderProperties->GetBoundAttribute(AttributeBinding);
+						if (BoundAttribute.IsValid() == false)
+						{
+							continue;
+						}
+						BoundAttributes.RemoveSwap(BoundAttribute, EAllowShrinking::No);
+
+						const FNiagaraVariable ResolvedAttribute = FNiagaraUtilities::ResolveAliases(BoundAttribute, ResolveAliasesContext);
+						if (FNiagaraParameterPanelItem* ItemPtr = VisitedParameterToItemMap.Find(ResolvedAttribute))
+						{
+							const FName SourceModuleName(RenderProperties->GetWidgetDisplayName().ToString() + " (" + AttributeBinding->GetDataSetBindableVariable().GetName().ToString() + " Binding)");
+							ItemPtr->AddToReadCount(FNiagaraParameterReferencePath(SourceObject, SourceModuleName));
+						}
+					}
+
+					// Add remaining bindings
+					for (const FNiagaraVariable& BoundAttribute : BoundAttributes)
+					{
+						if (BoundAttribute.IsValid() == false)
+						{
+							continue;
+						}
+
+						const FNiagaraVariable ResolvedAttribute = FNiagaraUtilities::ResolveAliases(BoundAttribute, ResolveAliasesContext);
+						if (FNiagaraParameterPanelItem* ItemPtr = VisitedParameterToItemMap.Find(ResolvedAttribute))
+						{
+							const FName SourceModuleName(*RenderProperties->GetWidgetDisplayName().ToString());
+							ItemPtr->AddToReadCount(FNiagaraParameterReferencePath(SourceObject, SourceModuleName));
+						}
+					}
+				}
+			);
+		}
+
+		// Find all data interfaces bindings
+		{
+			TSet<UNiagaraDataInterface*> DiscoveredDIs;
+			const auto FindDataInterfaceBindings =
+				[&](const UObject* Context, UNiagaraDataInterface* DataInterface, const FNiagaraVariableBase& Variable)
+				{
+					if (!DataInterface || DiscoveredDIs.Contains(DataInterface))
+					{
+						return true;
+					}
+					DiscoveredDIs.Add(DataInterface);
+
+					for (TFieldIterator<FStructProperty> PropertyIt(DataInterface->GetClass()); PropertyIt; ++PropertyIt)
+					{
+						FStructProperty* StructProperty = *PropertyIt;
+						if (!StructProperty || !StructProperty->Struct)
+						{
+							continue;
+						}
+
+						if (StructProperty->Struct->IsChildOf(FNiagaraUserParameterBinding::StaticStruct()))
+						{
+							FNiagaraUserParameterBinding* ParameterBinding = StructProperty->ContainerPtrToValuePtr<FNiagaraUserParameterBinding>(DataInterface);
+							if (ParameterBinding->Parameter.IsValid())
+							{
+								if (FNiagaraParameterPanelItem* ItemPtr = VisitedParameterToItemMap.Find(ParameterBinding->Parameter))
+								{
+									ItemPtr->AddToReadCount(FNiagaraParameterReferencePath(Context, Variable.GetName()));
 								}
 							}
 						}
-					);
+						else if (StructProperty->Struct->IsChildOf(FNiagaraParameterBinding::StaticStruct()))
+						{
+							FNiagaraParameterBinding* ParameterBinding = StructProperty->ContainerPtrToValuePtr<FNiagaraParameterBinding>(DataInterface);
+							if (ParameterBinding->ResolvedParameter.IsValid())
+							{
+								if (FNiagaraParameterPanelItem* ItemPtr = VisitedParameterToItemMap.Find(ParameterBinding->ResolvedParameter))
+								{
+									ItemPtr->AddToReadCount(FNiagaraParameterReferencePath(Context, Variable.GetName()));
+								}
+							}
+						}
+					}
+					return true;
+				};
+
+			{
+				const FNiagaraParameterStore& UserParameterStore = SystemViewModel->GetSystem().GetExposedParameters();
+				for (const FNiagaraVariableWithOffset& UserVariable : UserParameterStore.ReadParameterVariables())
+				{
+					if (UserVariable.GetType().IsDataInterface() == false)
+					{
+						continue;
+					}
+					FindDataInterfaceBindings(&SystemViewModel->GetSystem(), UserParameterStore.GetDataInterface(UserVariable.Offset), UserVariable);
 				}
 			}
-		}
 
+			FNiagaraDataInterfaceUtilities::ForEachDataInterface(
+				&SystemViewModel->GetSystem(),
+				[&](const FNiagaraDataInterfaceUtilities::FDataInterfaceUsageContext& UsageContext)
+				{
+					FindDataInterfaceBindings(UsageContext.OwnerObject, UsageContext.DataInterface, UsageContext.Variable);
+					return true;
+				}
+			);
+		}
 	}
 	else if (bForceScript)
 	{
@@ -2541,7 +2678,6 @@ void FNiagaraSystemToolkitParameterPanelViewModel::ReconcileOnGraphChangedBindin
 		{
 			TArray<UNiagaraScript*> EmitterScripts;
 			const bool bCompilableOnly = false;
-			//-TODO:Stateless: Add Stateless support?
 			if (FVersionedNiagaraEmitterData* EmitterData = EmitterHandle->GetEmitterData())
 			{
 				EmitterData->GetScripts(EmitterScripts, bCompilableOnly);
@@ -2902,7 +3038,7 @@ TSharedPtr<SWidget> FNiagaraScriptToolkitParameterPanelViewModel::CreateContextM
 		MenuBuilder.AddMenuEntry(
 			LOCTEXT("CopyParameterMetadata", "Copy Metadata"),
 			CopyParameterMetaDataToolTip,
-			FSlateIcon(),
+			FSlateIcon(FAppStyle::GetAppStyleSetName(), "GenericCommands.Copy"),
 			FUIAction(
 				FExecuteAction::CreateSP(this, &INiagaraImmutableParameterPanelViewModel::CopyParameterMetaData, SelectedItemBase),
 				FCanExecuteAction::CreateLambda([bCanCopyParameterMetaData]() { return bCanCopyParameterMetaData; })));
@@ -2912,7 +3048,7 @@ TSharedPtr<SWidget> FNiagaraScriptToolkitParameterPanelViewModel::CreateContextM
 		MenuBuilder.AddMenuEntry(
 			LOCTEXT("PasteParameterMetadata", "Paste Metadata"),
 			PasteParameterMetaDataToolTip,
-			FSlateIcon(),
+			FSlateIcon(FAppStyle::GetAppStyleSetName(), "GenericCommands.Paste"),
 			FUIAction(
 				FExecuteAction::CreateSP(this, &INiagaraParameterPanelViewModel::PasteParameterMetaData, Items),
 				FCanExecuteAction::CreateLambda([bCanPasteParameterMetaData]() { return bCanPasteParameterMetaData; })));
@@ -2933,7 +3069,7 @@ TSharedPtr<SWidget> FNiagaraScriptToolkitParameterPanelViewModel::CreateContextM
 
 			FText DeleteToolTip;
 			GetCanDeleteParameterAndToolTip(SelectedItem, DeleteToolTip);
-			MenuBuilder.AddMenuEntry(FNiagaraParameterPanelCommands::Get().DeleteItem, NAME_None, TAttribute<FText>(), DeleteToolTip);
+			MenuBuilder.AddMenuEntry(FNiagaraParameterPanelCommands::Get().DeleteItem, NAME_None, TAttribute<FText>(), DeleteToolTip, FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Delete"));
 
 			FText RenameToolTip;
 			GetCanRenameParameterAndToolTip(SelectedItem, FText(), false, RenameToolTip);
@@ -2980,7 +3116,7 @@ TSharedPtr<SWidget> FNiagaraScriptToolkitParameterPanelViewModel::CreateContextM
 			MenuBuilder.AddMenuEntry(
 				LOCTEXT("DuplicateParameter", "Duplicate"),
 				DuplicateToolTip,
-				FSlateIcon(),
+				FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Duplicate"),
 				FUIAction(
 					FExecuteAction::CreateSP(this, &FNiagaraScriptToolkitParameterPanelViewModel::DuplicateParameters, Items),
 					FCanExecuteAction::CreateLambda([bCanDuplicateParameter]() {return bCanDuplicateParameter; })));
@@ -3440,7 +3576,7 @@ TSharedPtr<SWidget> FNiagaraParameterDefinitionsToolkitParameterPanelViewModel::
 
 			FText DeleteToolTip;
 			GetCanDeleteParameterAndToolTip(SelectedItem, DeleteToolTip);
-			MenuBuilder.AddMenuEntry(FNiagaraParameterPanelCommands::Get().DeleteItem, NAME_None, TAttribute<FText>(), DeleteToolTip);
+			MenuBuilder.AddMenuEntry(FNiagaraParameterPanelCommands::Get().DeleteItem, NAME_None, TAttribute<FText>(), DeleteToolTip, FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Delete"));
 
 			FText RenameToolTip;
 			GetCanRenameParameterAndToolTip(SelectedItem, FText(), false, RenameToolTip);
@@ -3467,7 +3603,7 @@ TSharedPtr<SWidget> FNiagaraParameterDefinitionsToolkitParameterPanelViewModel::
 			MenuBuilder.AddMenuEntry(
 				LOCTEXT("DuplicateParameter", "Duplicate"),
 				DuplicateToolTip,
-				FSlateIcon(),
+				FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Duplicate"),
 				FUIAction(
 					FExecuteAction::CreateSP(this, &FNiagaraParameterDefinitionsToolkitParameterPanelViewModel::DuplicateParameters, Items),
 					FCanExecuteAction::CreateLambda([bCanDuplicateParameter]() {return bCanDuplicateParameter; })));

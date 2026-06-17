@@ -9,7 +9,7 @@ FPhysCommandHandler::~FPhysCommandHandler()
 {
 	if(PendingCommands.Num() != 0)
 	{
-		UE_LOG(LogPhysics, Warning, TEXT("~FPhysCommandHandler() - Pending command list is not empty. %d item remain."), PendingCommands.Num());
+		UE_LOGF(LogPhysics, Warning, "~FPhysCommandHandler() - Pending command list is not empty. %d item remain.", PendingCommands.Num());
 	}
 }
 

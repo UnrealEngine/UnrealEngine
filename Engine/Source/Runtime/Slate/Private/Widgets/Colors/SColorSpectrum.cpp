@@ -3,6 +3,7 @@
 #include "Widgets/Colors/SColorSpectrum.h"
 #include "Rendering/DrawElements.h"
 #include "Styling/CoreStyle.h"
+#include "Application/SlateApplicationBase.h"
 
 
 SColorSpectrum::SColorSpectrum()
@@ -24,6 +25,8 @@ void SColorSpectrum::Construct( const FArguments& InArgs )
 	OnMouseCaptureBegin = InArgs._OnMouseCaptureBegin;
 	OnMouseCaptureEnd = InArgs._OnMouseCaptureEnd;
 	OnValueChanged = InArgs._OnValueChanged;
+	bPreventThrottling = InArgs._PreventThrottling;
+	bProcessMouseMoveImmediate = InArgs._ProcessMouseMoveImmediate;
 
 	CtrlMultiplier = InArgs._CtrlMultiplier;
 }
@@ -48,10 +51,23 @@ FReply SColorSpectrum::OnMouseButtonDown( const FGeometry& MyGeometry, const FPo
 {
 	if (MouseEvent.GetEffectingButton() == EKeys::LeftMouseButton)
 	{
+		bHighPrecision = MouseEvent.IsControlDown();
 		ProcessMouseAction(MyGeometry, MouseEvent);
 		OnMouseCaptureBegin.ExecuteIfBound();
 
-		return FReply::Handled().CaptureMouse(SharedThis(this)).UseHighPrecisionMouseMovement(SharedThis(this)).SetUserFocus(SharedThis(this), EFocusCause::Mouse);
+		FReply ReturnReply = FReply::Handled().CaptureMouse(SharedThis(this)).SetUserFocus(SharedThis(this), EFocusCause::Mouse);
+
+		if (bHighPrecision)
+		{
+			ReturnReply = ReturnReply.UseHighPrecisionMouseMovement(SharedThis(this));
+		}
+
+		if (bPreventThrottling)
+		{
+			ReturnReply.PreventThrottling();
+		}
+
+		return ReturnReply;
 	}
 
 	return FReply::Unhandled();
@@ -89,11 +105,34 @@ FReply SColorSpectrum::OnMouseMove( const FGeometry& MyGeometry, const FPointerE
 		LastSpectrumPosition = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
 	}
 
-	ProcessMouseAction(MyGeometry, MouseEvent);
+	if (bProcessMouseMoveImmediate)
+	{
+		ProcessMouseAction(MyGeometry, MouseEvent);
+	}
+	else
+	{
+		LastGeometry = MyGeometry;
+		LastMouseEvent = MouseEvent;
+	}
+
+	bHighPrecision = MouseEvent.IsControlDown();
+	if (bHighPrecision && !FSlateApplicationBase::Get().GetPlatformApplication()->IsUsingHighPrecisionMouseMode())
+	{
+		return FReply::Handled().UseHighPrecisionMouseMovement(SharedThis(this));
+	}
 
 	return FReply::Handled();
 }
 
+void SColorSpectrum::OnFinishedPointerInput()
+{
+	if (bDragging && !LastMouseEvent.GetCursorDelta().IsNearlyZero() && !bProcessMouseMoveImmediate)
+	{
+		ProcessMouseAction(LastGeometry, LastMouseEvent);
+		LastGeometry = FGeometry();
+		LastMouseEvent = FPointerEvent();
+	}
+}
 
 int32 SColorSpectrum::OnPaint( const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled ) const
 {
@@ -153,7 +192,8 @@ void SColorSpectrum::ProcessMouseAction(const FGeometry& MyGeometry, const FPoin
 	{
 		constexpr float SpectrumSensitivity = 0.4f;
 		FVector2f Delta = MouseEvent.GetCursorDelta() * SpectrumSensitivity;
-		if (MouseEvent.IsControlDown())
+
+		if (bHighPrecision)
 		{
 			Delta *= CtrlMultiplier.Get();
 		}

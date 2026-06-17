@@ -239,7 +239,7 @@ void FPixelStreamingEditorModule::StartStreaming(UE::EditorPixelStreaming::EStre
 		break;
 		default:
 		{
-			UE_LOG(LogPixelStreamingEditor, Warning, TEXT("Specified Stream Type doesn't have an associated FPixelStreamingVideoInput"));
+			UE_LOGF(LogPixelStreamingEditor, Warning, "Specified Stream Type doesn't have an associated FPixelStreamingVideoInput");
 		}
 			// Return here as we don't want to start streaming if we didn't set a viewport
 			return;
@@ -405,7 +405,7 @@ void FPixelStreamingEditorModule::MaybeResizeEditor(TSharedPtr<SWindow> RootWind
 		bool UserSpecifiedHeight = FParse::Value(FCommandLine::Get(), TEXT("EditorPixelStreamingResY="), ResolutionY);
 		bSuccess = UserSpecifiedWidth | UserSpecifiedHeight;
 
-		const float AspectRatio = 16.0 / 9.0;
+		const float AspectRatio = 16.0f / 9.0f;
 		if (UserSpecifiedWidth && !UserSpecifiedHeight)
 		{
 			ResolutionY = int32(ResolutionX / AspectRatio);

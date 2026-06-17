@@ -53,6 +53,8 @@
 #include "Engine/UserInterfaceSettings.h"
 #include "Slate/SceneViewport.h"
 #include "Slate/SGameLayerManager.h"
+#include "Widgets/SViewport.h"
+#include "Widgets/SWindow.h"
 #include "ActorEditorUtils.h"
 #include "ComponentRecreateRenderStateContext.h"
 #include "DynamicResolutionState.h"
@@ -78,8 +80,11 @@
 /** This variable allows forcing full screen of the first player controller viewport, even if there are multiple controllers plugged in and no cinematic playing. */
 bool GForceFullscreen = false;
 
-/** Delegate called at the end of the frame when a screenshot is captured */
+/** Delegate called at the end of the frame when a non-HDR screenshot is captured */
 FOnScreenshotCaptured UGameViewportClient::ScreenshotCapturedDelegate;
+
+/** Delegate called at the end of the frame when an HDR screenshot is captured */
+FOnHDRScreenshotCaptured UGameViewportClient::HDRScreenshotCapturedDelegate;
 
 /** Delegate called right after the viewport is rendered */
 FOnViewportRendered UGameViewportClient::ViewportRenderedDelegate;
@@ -277,9 +282,11 @@ void UGameViewportClient::UpdateCsvCameraStats(const TMap<ULocalPlayer*, FSceneV
 UGameViewportClient::UGameViewportClient(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 	, EngineShowFlags(ESFIM_Game)
+	, Viewport(nullptr)
 	, CurrentBufferVisualizationMode(NAME_None)
 	, CurrentNaniteVisualizationMode(NAME_None)
 	, CurrentLumenVisualizationMode(NAME_None)
+	, CurrentMegaLightsVisualizationMode(NAME_None)
 	, CurrentSubstrateVisualizationMode(NAME_None)
 	, CurrentGroomVisualizationMode(NAME_None)
 	, CurrentVirtualShadowMapVisualizationMode(NAME_None)
@@ -327,6 +334,11 @@ UGameViewportClient::UGameViewportClient(const FObjectInitializer& ObjectInitial
 	SplitscreenInfo[ESplitScreenType::ThreePlayer_Horizontal].PlayerData.Add(FPerPlayerSplitscreenData(1.0f, OneOverThree, 0.0f, OneOverThree));
 	SplitscreenInfo[ESplitScreenType::ThreePlayer_Horizontal].PlayerData.Add(FPerPlayerSplitscreenData(1.0f, OneOverThree, 0.0f, TwoOverThree));
 
+	SplitscreenInfo[ESplitScreenType::ThreePlayer_Grid].PlayerData.Add(FPerPlayerSplitscreenData(0.5f, 0.5f, 0.0f, 0.0f));
+	SplitscreenInfo[ESplitScreenType::ThreePlayer_Grid].PlayerData.Add(FPerPlayerSplitscreenData(0.5f, 0.5f, 0.5f, 0.0f));
+	SplitscreenInfo[ESplitScreenType::ThreePlayer_Grid].PlayerData.Add(FPerPlayerSplitscreenData(0.5f, 0.5f, 0.0f, 0.5f));
+
+
 	SplitscreenInfo[ESplitScreenType::FourPlayer_Grid].PlayerData.Add(FPerPlayerSplitscreenData(0.5f, 0.5f, 0.0f, 0.0f));
 	SplitscreenInfo[ESplitScreenType::FourPlayer_Grid].PlayerData.Add(FPerPlayerSplitscreenData(0.5f, 0.5f, 0.5f, 0.0f));
 	SplitscreenInfo[ESplitScreenType::FourPlayer_Grid].PlayerData.Add(FPerPlayerSplitscreenData(0.5f, 0.5f, 0.0f, 0.5f));
@@ -347,18 +359,23 @@ UGameViewportClient::UGameViewportClient(const FObjectInitializer& ObjectInitial
 	if (HasAnyFlags(RF_ClassDefaultObject) == false)
 	{
 		StatUnitData = new FStatUnitData();
+		StatThermalsData = new FStatThermalsData();
 		StatHitchesData = new FStatHitchesData();
 		FCoreDelegates::StatCheckEnabled.AddUObject(this, &UGameViewportClient::HandleViewportStatCheckEnabled);
 		FCoreDelegates::StatEnabled.AddUObject(this, &UGameViewportClient::HandleViewportStatEnabled);
 		FCoreDelegates::StatDisabled.AddUObject(this, &UGameViewportClient::HandleViewportStatDisabled);
 		FCoreDelegates::StatDisableAll.AddUObject(this, &UGameViewportClient::HandleViewportStatDisableAll);
 
-#if WITH_EDITOR
-		if (GIsEditor)
+		if (FSlateApplication::IsInitialized())
 		{
-			FSlateApplication::Get().OnWindowDPIScaleChanged().AddUObject(this, &UGameViewportClient::HandleWindowDPIScaleChanged);
-		}
+			FSlateApplication::Get().OnRegularWindowMovedOrResized().AddUObject(this, &UGameViewportClient::HandleRegularWindowMovedOrResized);
+#if WITH_EDITOR
+			if (GIsEditor)
+			{
+				FSlateApplication::Get().OnWindowDPIScaleChanged().AddUObject(this, &UGameViewportClient::HandleWindowDPIScaleChanged);
+			}
 #endif
+		}
 
 		AudioDeviceDestroyedHandle = FAudioDeviceManagerDelegates::OnAudioDeviceDestroyed.AddLambda([this](const Audio::FDeviceId InDeviceId)
 		{
@@ -372,10 +389,13 @@ UGameViewportClient::UGameViewportClient(const FObjectInitializer& ObjectInitial
 
 UGameViewportClient::UGameViewportClient(FVTableHelper& Helper)
 	: Super(Helper)
+	, bEnablePlayersSplitRT(false)
 	, EngineShowFlags(ESFIM_Game)
+	, Viewport(nullptr)
 	, CurrentBufferVisualizationMode(NAME_None)
 	, CurrentNaniteVisualizationMode(NAME_None)
 	, CurrentLumenVisualizationMode(NAME_None)
+	, CurrentMegaLightsVisualizationMode(NAME_None)
 	, CurrentSubstrateVisualizationMode(NAME_None)
 	, CurrentGroomVisualizationMode(NAME_None)
 	, CurrentVirtualShadowMapVisualizationMode(NAME_None)
@@ -404,12 +424,16 @@ UGameViewportClient::~UGameViewportClient()
 	FCoreDelegates::StatDisabled.RemoveAll(this);
 	FCoreDelegates::StatDisableAll.RemoveAll(this);
 
-#if WITH_EDITOR
-	if (GIsEditor && FSlateApplication::IsInitialized())
+	if (FSlateApplication::IsInitialized())
 	{
-		FSlateApplication::Get().OnWindowDPIScaleChanged().RemoveAll(this);
-	}
+		FSlateApplication::Get().OnRegularWindowMovedOrResized().RemoveAll(this);
+#if WITH_EDITOR
+		if (GIsEditor)
+		{
+			FSlateApplication::Get().OnWindowDPIScaleChanged().RemoveAll(this);
+		}
 #endif
+	}
 
 	if (StatHitchesData)
 	{
@@ -421,6 +445,12 @@ UGameViewportClient::~UGameViewportClient()
 	{
 		delete StatUnitData;
 		StatUnitData = NULL;
+	}
+	
+	if (StatThermalsData)
+	{
+		delete StatThermalsData;
+		StatThermalsData = NULL;
 	}
 }
 
@@ -451,27 +481,26 @@ void UGameViewportClient::DetachViewportClient()
 	RemoveFromRoot();
 }
 
+TSharedRef<FSceneViewport> UGameViewportClient::CreateViewport(TSharedPtr<SViewport> InViewportWidget)
+{
+	return FSceneViewport::Create(this, InViewportWidget);
+}
+
 FSceneViewport* UGameViewportClient::CreateGameViewport(TSharedPtr<SViewport> InViewportWidget)
 {
-	return new FSceneViewport(this, InViewportWidget);
+	FSceneViewport* Result = new FSceneViewport(InViewportWidget);
+	Result->SetViewportClient(this);
+	return Result;
 }
 
 FSceneViewport* UGameViewportClient::GetGameViewport()
 {
-	if (Viewport && Viewport->GetViewportType() == NAME_SceneViewport)
-	{
-		return static_cast<FSceneViewport*>(Viewport);
-	}
-	return nullptr;
+	return Viewport;
 }
 
 const FSceneViewport* UGameViewportClient::GetGameViewport() const
 {
-	if (Viewport && Viewport->GetViewportType() == NAME_SceneViewport)
-	{
-		return static_cast<FSceneViewport*>(Viewport);
-	}
-	return nullptr;
+	return Viewport;
 }
 
 
@@ -508,7 +537,7 @@ void UGameViewportClient::SetEnabledStats(const TArray<FString>& InEnabledStats)
 	}
 	else
 	{
-		UE_LOG(LogPlayerManagement, Warning, TEXT("WARNING: Stats disabled for non multi-threading platforms"));
+		UE_LOGF(LogPlayerManagement, Warning, "WARNING: Stats disabled for non multi-threading platforms");
 	}
 
 #if ENABLE_AUDIO_DEBUG
@@ -547,7 +576,7 @@ void UGameViewportClient::Init(struct FWorldContext& WorldContext, UGameInstance
 			}
 			else
 			{
-				UE_LOG(LogInit, Warning, TEXT("Unknown DefaultViewportMouseCaptureMode %s. Command line setting will be ignored."), *DefaultViewportMouseCaptureMode);
+				UE_LOGF(LogInit, Warning, "Unknown DefaultViewportMouseCaptureMode %ls. Command line setting will be ignored.", *DefaultViewportMouseCaptureMode);
 			}
 		}
 	}
@@ -879,24 +908,21 @@ bool UGameViewportClient::InputChar(FViewport* InViewport, int32 ControllerId, T
 		return bResult;
 	}
 
-	// route to subsystems that care
-	if (!bResult && InViewport->IsSlateViewport() && InViewport->IsPlayInEditorViewport())
+	// fall back to default behavior
+	if (!bResult)
 	{
-		// Absorb all keys so game input events are not routed to the Slate editor frame
-		bResult = true;
+		bResult = Super::InputChar(InViewport, ControllerId, Character);
 	}
 
 	return bResult;
 }
 
 bool UGameViewportClient::InputTouch(
-	FViewport* InViewport,
-	const FInputDeviceId DeviceId,
-	uint32 Handle,
-	ETouchType::Type Type,
+	FViewport* const InViewport,
+	const FTouchId TouchId,
+	const ETouchType::Type Type,
 	const FVector2D& TouchLocation,
-	float Force,
-	uint32 TouchpadIndex,
+	const float Force,
 	const uint64 Timestamp)
 {
 	if (IgnoreInput())
@@ -905,13 +931,13 @@ bool UGameViewportClient::InputTouch(
 	}
 
 	// route to subsystems that care
-	bool bResult = (ViewportConsole ? ViewportConsole->InputTouch(DeviceId, Handle, Type, TouchLocation, Force, Timestamp, TouchpadIndex) : false);
+	bool bResult = (ViewportConsole ? ViewportConsole->InputTouch(TouchId, Type, TouchLocation, Force, Timestamp) : false);
 	if (!bResult)
 	{
-		ULocalPlayer* const TargetPlayer = GEngine->GetLocalPlayerFromInputDevice(this, DeviceId);
+		ULocalPlayer* const TargetPlayer = GEngine->GetLocalPlayerFromInputDevice(this, TouchId.GetDeviceId());
 		if (TargetPlayer && TargetPlayer->PlayerController)
 		{
-			bResult = TargetPlayer->PlayerController->InputTouch(DeviceId, Handle, Type, TouchLocation, Force, TouchpadIndex, Timestamp);
+			bResult = TargetPlayer->PlayerController->InputTouch(TouchId, Type, TouchLocation, Force, Timestamp);
 		}
 	}
 
@@ -932,6 +958,24 @@ bool UGameViewportClient::InputMotion(FViewport* InViewport, const FInputDeviceI
 	if (TargetPlayer && TargetPlayer->PlayerController)
 	{
 		bResult = TargetPlayer->PlayerController->InputMotion(DeviceId, Tilt, RotationRate, Gravity, Acceleration, Timestamp);
+	}
+
+	return bResult;
+}
+
+bool UGameViewportClient::InputGesture(FViewport* InViewport, const FInputDeviceId DeviceId, EGestureEvent GestureType, EGesturePhase GesturePhase, const FVector2D& GestureDelta, bool bIsDirectionInvertedFromDevice, const uint64 Timestamp)
+{
+	if (IgnoreInput())
+	{
+		return false;
+	}
+
+	bool bResult = false;
+
+	ULocalPlayer* const TargetPlayer = GEngine->GetLocalPlayerFromInputDevice(this, DeviceId);
+	if (TargetPlayer && TargetPlayer->PlayerController)
+	{
+		bResult = TargetPlayer->PlayerController->InputGesture(DeviceId, GestureType, GesturePhase, GestureDelta, bIsDirectionInvertedFromDevice, Timestamp);
 	}
 
 	return bResult;
@@ -962,7 +1006,7 @@ void UGameViewportClient::SetIsSimulateInEditorViewport(bool bInIsSimulateInEdit
 
 float UGameViewportClient::UpdateViewportClientWindowDPIScale() const
 {
-	TSharedPtr<SWindow> PinnedWindow = Window.Pin();
+	TSharedPtr<SWindow> PinnedWindow = GetWindow();
 
 	float DPIScale = 1.0f;
 
@@ -1218,7 +1262,7 @@ TOptional<TSharedRef<SWidget>> UGameViewportClient::MapCursor(FViewport* InViewp
 			}
 			else
 			{
-				UE_LOG(LogPlayerManagement, Warning, TEXT("UGameViewportClient::MapCursor: Could not find cursor to map to %d."), int32(CursorReply.GetCursorType()));
+				UE_LOGF(LogPlayerManagement, Warning, "UGameViewportClient::MapCursor: Could not find cursor to map to %d.", int32(CursorReply.GetCursorType()));
 			}
 		}
 	}
@@ -1226,68 +1270,9 @@ TOptional<TSharedRef<SWidget>> UGameViewportClient::MapCursor(FViewport* InViewp
 	return TOptional<TSharedRef<SWidget>>();
 }
 
-void UGameViewportClient::SetDropDetail(float DeltaSeconds)
+void UGameViewportClient::SetViewport( FSceneViewport* InViewport )
 {
-	if (GEngine && GetWorld())
-	{
-		float FrameTime = 0.0f;
-		if (FPlatformProperties::SupportsWindowedMode() == false)
-		{
-			FrameTime = FPlatformTime::ToSeconds(FMath::Max3<uint32>(GRenderThreadTime, GGameThreadTime, RHIGetGPUFrameCycles()));
-			// If DeltaSeconds is bigger than 34 ms we can take it into account as we're not VSYNCing in that case.
-			if( DeltaSeconds > 0.034 )
-			{
-				FrameTime = FMath::Max( FrameTime, DeltaSeconds );
-			}
-		}
-		else
-		{
-			FrameTime = DeltaSeconds;
-		}
-		const float FrameRate	= FrameTime > 0 ? 1 / FrameTime : 0;
-
-		// When using FixedFrameRate, FrameRate here becomes FixedFrameRate (even if actual framerate is smaller).
-		const bool bTimeIsManipulated = FApp::IsBenchmarking() || FApp::UseFixedTimeStep() || GEngine->bUseFixedFrameRate;
-		// Drop detail if framerate is below threshold.
-		GetWorld()->bDropDetail		= FrameRate < FMath::Clamp(GEngine->MinDesiredFrameRate, 1.f, 100.f) && !bTimeIsManipulated;
-		GetWorld()->bAggressiveLOD	= FrameRate < FMath::Clamp(GEngine->MinDesiredFrameRate - 5.f, 1.f, 100.f) && !bTimeIsManipulated;
-
-		// this is slick way to be able to do something based on the frametime and whether we are bound by one thing or another
-#if 0
-		// so where we check to see if we are above some threshold and below 150 ms (any thing above that is usually blocking loading of some sort)
-		// also we don't want to do the auto trace when we are blocking on async loading
-		if ((0.070 < FrameTime) && (FrameTime < 0.150) && IsAsyncLoading() == false && GetWorld()->bRequestedBlockOnAsyncLoading == false && (GetWorld()->GetTimeSeconds() > 30.0f))
-		{
-			// now check to see if we have done a trace in the last 30 seconds otherwise we will just trace ourselves to death
-			static float LastTraceTime = -9999.0f;
-			if( (LastTraceTime+30.0f < GetWorld()->GetTimeSeconds()))
-			{
-				LastTraceTime = GetWorld()->GetTimeSeconds();
-				UE_LOG(LogPlayerManagement, Warning, TEXT("Auto Trace initiated!! FrameTime: %f"), FrameTime );
-
-				// do what ever action you want here (e.g. trace <type>, GShouldLogOutAFrameOfMoveActor = true, c.f. LevelTick.cpp for more)
-				//GShouldLogOutAFrameOfMoveActor = true;
-
-#if !WITH_EDITORONLY_DATA
-				UE_LOG(LogPlayerManagement, Warning, TEXT("    GGameThreadTime: %d GRenderThreadTime: %d "), GGameThreadTime, GRenderThreadTime );
-#endif // WITH_EDITORONLY_DATA
-			}
-		}
-#endif // 0
-	}
-}
-
-
-void UGameViewportClient::SetViewportFrame( FViewportFrame* InViewportFrame )
-{
-	ViewportFrame = InViewportFrame;
-	SetViewport( ViewportFrame ? ViewportFrame->GetViewport() : NULL );
-}
-
-
-void UGameViewportClient::SetViewport( FViewport* InViewport )
-{
-	FViewport* PreviousViewport = Viewport;
+	FSceneViewport* PreviousViewport = Viewport;
 	Viewport = InViewport;
 
 	if ( PreviousViewport == NULL && Viewport != NULL )
@@ -1295,6 +1280,107 @@ void UGameViewportClient::SetViewport( FViewport* InViewport )
 		// ensure that the player's Origin and Size members are initialized the moment we get a viewport
 		LayoutPlayers();
 	}
+}
+
+void UGameViewportClient::AddAssociation(FViewport& InViewport)
+{
+	FSceneViewport* SceneViewport = InViewport.AsSceneViewport();
+	if (!SceneViewport || Viewport == SceneViewport)
+	{
+		return;
+	}
+ 
+	if (Viewport)
+	{
+		// "Primary" viewport is first-come first-served
+		return;
+	}
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	SetViewport(SceneViewport); // To be inlined here after deprecation period
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	if (!GameLayerManager.IsValid())
+	{
+		SAssignNew(GameLayerManager, SGameLayerManager)
+			.SceneViewport(SceneViewport)
+			[
+				SAssignNew(ViewportOverlayWidget, SOverlay)
+			];
+	}
+	GameLayerManager->SetSceneViewport(SceneViewport);
+
+	if (TSharedPtr<SViewport> ViewportWidget = SceneViewport->GetViewportWidget().Pin())
+	{
+		// If the viewport we're drawing to has an overlay as its child, insert instead of replacing (licensee code should not assume this behavior)
+		if (TSharedPtr<SWidget> Child = ViewportWidget->GetContent())
+		{
+			if (Child->GetWidgetClass().GetWidgetType() == SOverlay::StaticWidgetClass().GetWidgetType())
+			{
+				StaticCastSharedPtr<SOverlay>(Child)->AddSlot(0)
+					[
+						GameLayerManager->AsWidget()
+					];
+				return;
+			}
+		}
+		ViewportWidget->SetContent(GameLayerManager->AsWidget());
+	}
+}
+
+void UGameViewportClient::RemoveAssociation(FViewport& InViewport)
+{
+	if (Viewport != &InViewport)
+	{
+		return;
+	}
+
+	FSceneViewport* SceneViewport = InViewport.AsSceneViewport();
+	if (SceneViewport && GameLayerManager.IsValid())
+	{
+		TSharedPtr<SViewport> SlateViewport = SceneViewport->GetViewportWidget().Pin();
+		if (SlateViewport.IsValid())
+		{
+			if (SlateViewport->GetContent() == GameLayerManager->AsWidget())
+			{
+				SlateViewport->SetContent(SNullWidget::NullWidget);
+			}
+			else if (SlateViewport->GetContent().IsValid() && SlateViewport->GetContent()->GetWidgetClass().GetWidgetType() == SOverlay::StaticWidgetClass().GetWidgetType())
+			{
+				TSharedPtr<SOverlay> Overlay = StaticCastSharedPtr<SOverlay>(SlateViewport->GetContent());
+				Overlay->RemoveSlot(GameLayerManager->AsWidget());
+			}
+		}
+
+		GameLayerManager->SetSceneViewport(nullptr);
+	}
+
+	// Without viewport cannot receive MouseLeave to undo the set-to-true from MouseEnter 
+	if (FGenericPlatformMisc::DesktopTouchScreen())
+	{
+		FSlateApplication::Get().SetGameIsFakingTouchEvents(false);
+	}
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	SetViewport(nullptr);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+}
+
+TSharedPtr<SWindow> UGameViewportClient::GetWindow() const
+{
+	if (TSharedPtr<SWindow> Pinned = Window.Pin())
+	{
+		return Pinned;
+	}
+	if (Viewport)
+	{
+		if (TSharedPtr<SViewport> ViewportWidget = Viewport->GetViewportWidget().Pin())
+		{
+			TSharedPtr<SWindow> Found = FSlateApplication::Get().FindWidgetWindow(ViewportWidget.ToSharedRef());
+			Window = Found.ToWeakPtr();
+			return Found;
+		}
+	}
+	return nullptr;
 }
 
 void UGameViewportClient::SetViewportOverlayWidget(TSharedPtr< SWindow > InWindow, TSharedRef<SOverlay> InViewportOverlayWidget)
@@ -1305,7 +1391,7 @@ void UGameViewportClient::SetViewportOverlayWidget(TSharedPtr< SWindow > InWindo
 
 void UGameViewportClient::SetGameLayerManager(TSharedPtr< IGameLayerManager > LayerManager)
 {
-	GameLayerManagerPtr = LayerManager;
+	GameLayerManager = LayerManager;
 }
 
 void UGameViewportClient::GetViewportSize( FVector2D& out_ViewportSize ) const
@@ -1414,13 +1500,21 @@ void UGameViewportClient::Draw(FViewport* InViewport, FCanvas* SceneCanvas)
 	check(SceneCanvas);
 	check(GEngine);
 
+	if (Viewport)
+	{
+		if (TSharedPtr<SViewport> ViewportWidget = Viewport->GetViewportWidget().Pin())
+		{
+			Window = FSlateApplication::Get().FindWidgetWindow(ViewportWidget.ToSharedRef());
+		}
+	}
+
 	BeginDrawDelegate.Broadcast();
 
 	const bool bStereoRendering = GEngine->IsStereoscopic3D(InViewport);
 	FCanvas* DebugCanvas = InViewport->GetDebugCanvas();
 
 	// Create a temporary canvas if there isn't already one.
-	static FName CanvasObjectName(TEXT("CanvasObject"));
+	static FName CanvasObjectName("CanvasObject");
 	UCanvas* CanvasObject = GetCanvasByName(CanvasObjectName);
 	CanvasObject->Canvas = SceneCanvas;
 
@@ -1431,7 +1525,7 @@ void UGameViewportClient::Draw(FViewport* InViewport, FCanvas* SceneCanvas)
 		DebugCanvasSize = GEngine->XRSystem->GetHMDDevice()->GetIdealDebugCanvasRenderTargetSize();
 	}
 
-	static FName DebugCanvasObjectName(TEXT("DebugCanvasObject"));
+	static FName DebugCanvasObjectName("DebugCanvasObject");
 	UCanvas* DebugCanvasObject = GetCanvasByName(DebugCanvasObjectName);
 	DebugCanvasObject->Init(DebugCanvasSize.X, DebugCanvasSize.Y, NULL, DebugCanvas);
 
@@ -1468,6 +1562,12 @@ void UGameViewportClient::Draw(FViewport* InViewport, FCanvas* SceneCanvas)
 		.SetRequireMobileMultiView(bRequireMultiView));
 
 	ViewFamily.DebugDPIScale = GetDPIScale();
+
+	// Setup final resolution multiplier used by system relying on the final pixel size. Only used by the high resolution screenshot
+	if (GIsHighResScreenshot)
+	{
+		ViewFamily.FinalResolutionScale = GetHighResScreenshotConfig().ResolutionMultiplier;
+	}
 
 #if WITH_EDITOR
 	if (GIsEditor && ViewFamily.SupportsScreenPercentage())
@@ -1526,7 +1626,7 @@ void UGameViewportClient::Draw(FViewport* InViewport, FCanvas* SceneCanvas)
 		static IConsoleVariable* ICVar = IConsoleManager::Get().FindConsoleVariable(FBufferVisualizationData::GetVisualizationTargetConsoleCommandName());
 		if (ICVar)
 		{
-			static const FName OverviewName = TEXT("Overview");
+			static const FName OverviewName = "Overview";
 			FString ModeNameString = ICVar->GetString();
 			FName ModeName = *ModeNameString;
 			if (ModeNameString.IsEmpty() || ModeName == OverviewName || ModeName == NAME_None)
@@ -1538,7 +1638,7 @@ void UGameViewportClient::Draw(FViewport* InViewport, FCanvas* SceneCanvas)
 				if (GetBufferVisualizationData().GetMaterial(ModeName) == nullptr)
 				{
 					// Mode is out of range, so display a message to the user, and reset the mode back to the previous valid one
-					UE_LOG(LogConsoleResponse, Warning, TEXT("Buffer visualization mode '%s' does not exist"), *ModeNameString);
+					UE_LOGF(LogConsoleResponse, Warning, "Buffer visualization mode '%ls' does not exist", *ModeNameString);
 					NewBufferVisualizationMode = CurrentBufferVisualizationMode;
 					// todo: cvars are user settings, here the cvar state is used to avoid log spam and to auto correct for the user (likely not what the user wants)
 					ICVar->Set(*NewBufferVisualizationMode.GetPlainNameString(), ECVF_SetByCode);
@@ -1664,11 +1764,12 @@ void UGameViewportClient::Draw(FViewport* InViewport, FCanvas* SceneCanvas)
 
 	TMap<ULocalPlayer*,FSceneView*> PlayerViewMap;
 	TArray<FSceneView*> Views;
+	bool bAnyPlayerCameraCut = false;
 
 	for (FLocalPlayerIterator Iterator(GEngine, MyWorld); Iterator; ++Iterator)
 	{
 		ULocalPlayer* LocalPlayer = *Iterator;
-		if (LocalPlayer)
+		if (LocalPlayer && LocalPlayer->GetViewportClient() == this)
 		{
 			APlayerController* PlayerController = LocalPlayer->PlayerController;
 
@@ -1737,6 +1838,7 @@ void UGameViewportClient::Draw(FViewport* InViewport, FCanvas* SceneCanvas)
 					View->CurrentBufferVisualizationMode = CurrentBufferVisualizationMode;
 					View->CurrentNaniteVisualizationMode = CurrentNaniteVisualizationMode;
 					View->CurrentLumenVisualizationMode = CurrentLumenVisualizationMode;
+					View->CurrentMegaLightsVisualizationMode = CurrentMegaLightsVisualizationMode;
 					View->CurrentSubstrateVisualizationMode = CurrentSubstrateVisualizationMode;
 					View->CurrentGroomVisualizationMode = CurrentGroomVisualizationMode;
 					View->CurrentVirtualShadowMapVisualizationMode = CurrentVirtualShadowMapVisualizationMode;
@@ -1808,20 +1910,24 @@ void UGameViewportClient::Draw(FViewport* InViewport, FCanvas* SceneCanvas)
 						}
 					}
 
-					// Add view information for resource streaming. Allow up to 5X boost for small FOV.
-					const float StreamingScale = 1.f / FMath::Clamp<float>(View->LODDistanceFactor, .2f, 1.f);
-					IStreamingManager::Get().AddViewInformation(View->ViewMatrices.GetViewOrigin(), View->UnscaledViewRect.Width(), View->UnscaledViewRect.Width() * View->ViewMatrices.GetProjectionMatrix().M[0][0], StreamingScale, false, 0, nullptr, World);
-					MyWorld->ViewLocationsRenderedLastFrame.Add(View->ViewMatrices.GetViewOrigin());
-					FWorldCachedViewInfo& WorldViewInfo = World->CachedViewInfoRenderedLastFrame.AddDefaulted_GetRef();
-					WorldViewInfo.ViewMatrix = View->ViewMatrices.GetViewMatrix();
-					WorldViewInfo.ProjectionMatrix = View->ViewMatrices.GetProjectionMatrix();
-					WorldViewInfo.ViewProjectionMatrix = View->ViewMatrices.GetViewProjectionMatrix();
-					WorldViewInfo.ViewToWorld = View->ViewMatrices.GetInvViewMatrix();
+					AddStreamingViewInfo(*World, *View);
 					World->LastRenderTime = World->GetTimeSeconds();
+				}
+			}
+
+			if (PlayerController)
+			{
+				if (APlayerCameraManager* const CameraManager = PlayerController->PlayerCameraManager)
+				{
+					bAnyPlayerCameraCut = bAnyPlayerCameraCut || CameraManager->bGameCameraCutThisFrame;
+					// Assumes any other systems that call ULocalPlayer::CalcSceneView(...) and care about camera cuts will do so before this happens.
+					CameraManager->bGameCameraCutThisFrame = false;
 				}
 			}
 		}
 	}
+
+	InViewport->SetCameraCut(bAnyPlayerCameraCut);
 
 #if CSV_PROFILER_STATS
 	UpdateCsvCameraStats(PlayerViewMap);
@@ -1837,12 +1943,6 @@ void UGameViewportClient::Draw(FViewport* InViewport, FCanvas* SceneCanvas)
 #endif
 
 	FinalizeViews(&ViewFamily, PlayerViewMap);
-
-	if (!GUseUnifiedTimeBudgetForStreaming)
-	{
-		// Update level streaming.
-		MyWorld->UpdateLevelStreaming();
-	}
 
 	// Find largest rectangle bounded by all rendered views.
 	uint32 MinX=InViewport->GetSizeXY().X, MinY=InViewport->GetSizeXY().Y, MaxX=0, MaxY=0;
@@ -1941,7 +2041,7 @@ void UGameViewportClient::Draw(FViewport* InViewport, FCanvas* SceneCanvas)
 
 					if (bWarnOnce && View->PrimaryScreenPercentageMethod == EPrimaryScreenPercentageMethod::TemporalUpscale)
 					{
-						UE_LOG(LogViewport, Warning, TEXT("Temporal upscaling is unsupported when redirecting primary scaling to the HMD runtime. The HMD runtime's spatial scaling will be used instead."));
+						UE_LOGF(LogViewport, Warning, "Temporal upscaling is unsupported when redirecting primary scaling to the HMD runtime. The HMD runtime's spatial scaling will be used instead.");
 						bWarnOnce = false;
 					}
 
@@ -1964,7 +2064,7 @@ void UGameViewportClient::Draw(FViewport* InViewport, FCanvas* SceneCanvas)
 	ViewFamily.bIsMainViewFamily = true;
 
 	// Draw the player views.
-	if (!bDisableWorldRendering && PlayerViewMap.Num() > 0 && FSlateApplication::Get().GetPlatformApplication()->IsAllowedToRender()) //-V560
+	if (!bDisableWorldRendering && PlayerViewMap.Num() > 0 && FSlateApplication::Get().GetPlatformApplication()->IsAllowedToRender())
 	{
 		// Scene view extension SetupView calls already done in LocalPlayer->CalcSceneView above.
 
@@ -1978,25 +2078,27 @@ void UGameViewportClient::Draw(FViewport* InViewport, FCanvas* SceneCanvas)
 	// Clear areas of the rendertarget (backbuffer) that aren't drawn over by the views.
 	if (!bBufferCleared)
 	{
+		const FLinearColor ClearColor = bTransparentViewportClear ? FLinearColor::Transparent : FLinearColor::Black;
+
 		// clear left
 		if( MinX > 0 )
 		{
-			SceneCanvas->DrawTile(0,0,MinX,InViewport->GetSizeXY().Y,0.0f,0.0f,1.0f,1.f,FLinearColor::Black,NULL,false);
+			SceneCanvas->DrawTile(0,0,MinX,InViewport->GetSizeXY().Y,0.0f,0.0f,1.0f,1.f,ClearColor,NULL,false);
 		}
 		// clear right
 		if( MaxX < (uint32)InViewport->GetSizeXY().X )
 		{
-			SceneCanvas->DrawTile(MaxX,0,InViewport->GetSizeXY().X,InViewport->GetSizeXY().Y,0.0f,0.0f,1.0f,1.f,FLinearColor::Black,NULL,false);
+			SceneCanvas->DrawTile(MaxX,0,InViewport->GetSizeXY().X,InViewport->GetSizeXY().Y,0.0f,0.0f,1.0f,1.f,ClearColor,NULL,false);
 		}
 		// clear top
 		if( MinY > 0 )
 		{
-			SceneCanvas->DrawTile(MinX,0,MaxX,MinY,0.0f,0.0f,1.0f,1.f,FLinearColor::Black,NULL,false);
+			SceneCanvas->DrawTile(MinX,0,MaxX,MinY,0.0f,0.0f,1.0f,1.f,ClearColor,NULL,false);
 		}
 		// clear bottom
 		if( MaxY < (uint32)InViewport->GetSizeXY().Y )
 		{
-			SceneCanvas->DrawTile(MinX,MaxY,MaxX,InViewport->GetSizeXY().Y,0.0f,0.0f,1.0f,1.f,FLinearColor::Black,NULL,false);
+			SceneCanvas->DrawTile(MinX,MaxY,MaxX,InViewport->GetSizeXY().Y,0.0f,0.0f,1.0f,1.f,ClearColor,NULL,false);
 		}
 	}
 
@@ -2018,18 +2120,24 @@ void UGameViewportClient::Draw(FViewport* InViewport, FCanvas* SceneCanvas)
 		public:
 			FStateStreamDebugRenderer(FViewport* V, UCanvas* C) : Viewport(V), Canvas(C) {}
 
-			virtual void DrawText(const FStringView& Text) override
+			virtual void DrawText(const FStringView& Text, const FColor& Color) override
 			{
-				Canvas->SetDrawColor(FColor::Orange);
+				Canvas->SetDrawColor(Color);
 				Canvas->DrawText(GEngine->GetSmallFont(), Text, 100, Y);
 				Y += 20;
+			}
+
+			virtual void DrawText(uint32 InX, uint32 InY, const FStringView& Text, const FColor& Color) override
+			{
+				Canvas->SetDrawColor(Color);
+				Canvas->DrawText(GEngine->GetSmallFont(), Text, InX, InY);
 			}
 
 			uint32 Y = 200;
 			FViewport* Viewport;
 			UCanvas* Canvas;
 		} StateStreamDebugRenderer(InViewport, DebugCanvasObject);
-		Manager->Game_DebugRender(StateStreamDebugRenderer);
+		Manager->Game_DebugRender(StateStreamDebugRenderer, 0);
 	}
 #endif
 
@@ -2286,6 +2394,15 @@ bool UGameViewportClient::ProcessScreenShots(FViewport* InViewport)
 			ensureMsgf(FScreenshotRequest::GetViewRect().IsEmpty(), TEXT("Specifying a screenshot view rect is not supported for slate widget screenshots (bShowUI=true). Using the full window size."));
 
 			TSharedRef<SWidget> WindowRef = WindowPtr.ToSharedRef();
+			if (FScreenshotRequest::ShouldRestrictToGameViewport())
+			{
+				TSharedPtr<SViewport> GameViewportWidgetPtr = GetGameViewportWidget();
+				if (GameViewportWidgetPtr.IsValid())
+				{
+					WindowRef = GameViewportWidgetPtr.ToSharedRef();
+				}
+			}
+
 			if (bHdrEnabled)
 			{
 				bScreenshotSuccessful = FSlateApplication::Get().TakeHDRScreenshot(WindowRef, BitmapHDR, Size);
@@ -2426,7 +2543,7 @@ bool UGameViewportClient::ProcessScreenShots(FViewport* InViewport)
 				if (ScreenshotCapturedDelegate.IsBound() && CVarScreenshotDelegate.GetValueOnGameThread())
 				{
 					// Ensure that all pixels' alpha is set to 255
-					for (auto& Color : Bitmap)
+					for (FColor& Color : Bitmap)
 					{
 						Color.A = 255;
 					}
@@ -2441,7 +2558,21 @@ bool UGameViewportClient::ProcessScreenShots(FViewport* InViewport)
 			}
 			else
 			{
-				bIsScreenshotSaved = ProcessScreenshotData(BitmapHDR, Size, 1.0f, bHdrEnabled, bIsUI, TEXT(".exr"));
+				if (HDRScreenshotCapturedDelegate.IsBound() && CVarScreenshotDelegate.GetValueOnGameThread())
+				{
+					// Ensure that all pixels' alpha is set to 1.0f
+					for (FLinearColor& LinearColor : BitmapHDR)
+					{
+						LinearColor.A = 1.0f;
+					}
+
+					// If delegate subscribed, fire it instead of writing out a file to disk
+					HDRScreenshotCapturedDelegate.Broadcast(Size.X, Size.Y, BitmapHDR);
+				}
+				else
+				{
+					bIsScreenshotSaved = ProcessScreenshotData(BitmapHDR, Size, 1.0f, bHdrEnabled, bIsUI, TEXT(".exr"));
+				}
 			}
 		}
 
@@ -2465,13 +2596,13 @@ void UGameViewportClient::Precache()
 		// Precache sounds...
 		if (AudioDevice)
 		{
-			UE_LOG(LogPlayerManagement, Log, TEXT("Precaching sounds..."));
+			UE_LOGF(LogPlayerManagement, Log, "Precaching sounds...");
 			for(TObjectIterator<USoundWave> It;It;++It)
 			{
 				USoundWave* SoundWave = *It;
-				AudioDevice->Precache( SoundWave );
+				AudioDevice->Precache( SoundWave, false, false, false );
 			}
-			UE_LOG(LogPlayerManagement, Log, TEXT("Precaching sounds completed..."));
+			UE_LOGF(LogPlayerManagement, Log, "Precaching sounds completed...");
 		}
 	}
 
@@ -2479,7 +2610,7 @@ void UGameViewportClient::Precache()
 	static bool bIsFirstCallOfFunction = true;
 	if( bIsFirstCallOfFunction )
 	{
-		UE_LOG(LogPlayerManagement, Log, TEXT("%5.2f seconds passed since startup."),FPlatformTime::Seconds()-GStartTime);
+		UE_LOGF(LogPlayerManagement, Log, "%5.2f seconds passed since startup.",FPlatformTime::Seconds()-GStartTime);
 		bIsFirstCallOfFunction = false;
 	}
 }
@@ -2537,11 +2668,6 @@ void UGameViewportClient::ReceivedFocus(FViewport* InViewport)
 	}
 }
 
-bool UGameViewportClient::IsFocused(FViewport* InViewport)
-{
-	return InViewport->HasFocus() || InViewport->HasMouseCapture();
-}
-
 void UGameViewportClient::Activated(FViewport* InViewport, const FWindowActivateEvent& InActivateEvent)
 {
 	ReceivedFocus(InViewport);
@@ -2571,20 +2697,13 @@ void UGameViewportClient::CloseRequested(FViewport* InViewport)
 {
 	check(InViewport == Viewport);
 
-	if (FGenericPlatformMisc::DesktopTouchScreen())
-	{
-		FSlateApplication::Get().SetGameIsFakingTouchEvents(false);
-	}
-
 	// broadcast close request to anyone that registered an interest
 	CloseRequestedDelegate.Broadcast(InViewport);
 
-	SetViewportFrame(NULL);
-
-	TSharedPtr< IGameLayerManager > GameLayerManager(GameLayerManagerPtr.Pin());
-	if (GameLayerManager.IsValid())
+	// Historically, "CloseRequested" means "reset the Viewport reference to null as a signal for the game to shut down"
+	if (InViewport)
 	{
-		GameLayerManager->SetSceneViewport(nullptr);
+		RemoveAssociation(*InViewport);
 	}
 
 	// If this viewport has a high res screenshot window attached to it, close it
@@ -2611,7 +2730,7 @@ void UGameViewportClient::PostRender(UCanvas* Canvas)
 
 void UGameViewportClient::PeekTravelFailureMessages(UWorld* InWorld, ETravelFailure::Type FailureType, const FString& ErrorString)
 {
-	UE_LOG(LogNet, Warning, TEXT("Travel Failure: [%s]: %s"), ETravelFailure::ToString(FailureType), *ErrorString);
+	UE_LOGF(LogNet, Warning, "Travel Failure: [%ls]: %ls", ETravelFailure::ToString(FailureType), *ErrorString);
 }
 
 void UGameViewportClient::PeekNetworkFailureMessages(UWorld *InWorld, UNetDriver *NetDriver, ENetworkFailure::Type FailureType, const FString& ErrorString)
@@ -2619,7 +2738,7 @@ void UGameViewportClient::PeekNetworkFailureMessages(UWorld *InWorld, UNetDriver
 	static double LastTimePrinted = 0.0f;
 	if (FPlatformTime::Seconds() - LastTimePrinted > GEngine->NetErrorLogInterval)
 	{
-		UE_LOG(LogNet, Warning, TEXT("Network Failure: %s[%s]: %s"), NetDriver ? *NetDriver->NetDriverName.ToString() : TEXT("NULL"), ENetworkFailure::ToString(FailureType), *ErrorString);
+		UE_LOGF(LogNet, Warning, "Network Failure: %ls[%ls]: %ls", NetDriver ? *NetDriver->NetDriverName.ToString() : TEXT("NULL"), ENetworkFailure::ToString(FailureType), *ErrorString);
 		LastTimePrinted = FPlatformTime::Seconds();
 	}
 }
@@ -2710,10 +2829,20 @@ ULocalPlayer* UGameViewportClient::SetupInitialLocalPlayer(FString& OutError)
 void UGameViewportClient::UpdateActiveSplitscreenType()
 {
 	ESplitScreenType::Type SplitType = ESplitScreenType::None;
-	const int32 NumPlayers = GEngine->GetNumGamePlayers(GetWorld());
+
+	int32 NumPlayers = 0;
+	for (ULocalPlayer* LocalPlayer : GEngine->GetGamePlayers(this))
+	{
+		if (LocalPlayer && LocalPlayer->GetViewportClient() == this)
+		{
+			++NumPlayers;
+		}
+	}
 	const UGameMapsSettings* Settings = GetDefault<UGameMapsSettings>();
 
-	if (Settings->bUseSplitscreen && !bDisableSplitScreenOverride)
+	const bool bAllowSplitScreen = !bDisableSplitScreenOverride;
+
+	if (Settings->bUseSplitscreen && bAllowSplitScreen)
 	{
 		switch (NumPlayers)
 		{
@@ -2723,63 +2852,84 @@ void UGameViewportClient::UpdateActiveSplitscreenType()
 			break;
 
 		case 2:
-			switch (Settings->TwoPlayerSplitscreenLayout)
+			if (bEnablePlayersSplitRT)
 			{
-			case ETwoPlayerSplitScreenType::Horizontal:
 				SplitType = ESplitScreenType::TwoPlayer_Horizontal;
-				break;
+			}
+			else
+			{
+				switch (Settings->TwoPlayerSplitscreenLayout)
+				{
+				case ETwoPlayerSplitScreenType::Horizontal:
+					SplitType = ESplitScreenType::TwoPlayer_Horizontal;
+					break;
 
-			case ETwoPlayerSplitScreenType::Vertical:
-				SplitType = ESplitScreenType::TwoPlayer_Vertical;
-				break;
+				case ETwoPlayerSplitScreenType::Vertical:
+					SplitType = ESplitScreenType::TwoPlayer_Vertical;
+					break;
 
-			default:
-				check(0);
+				default:
+					check(0);
+				}
 			}
 			break;
 
 		case 3:
-			switch (Settings->ThreePlayerSplitscreenLayout)
+			if (bEnablePlayersSplitRT)
 			{
-			case EThreePlayerSplitScreenType::FavorTop:
-				SplitType = ESplitScreenType::ThreePlayer_FavorTop;
-				break;
+				SplitType = ESplitScreenType::ThreePlayer_Grid;
+			}
+			else
+			{
+				switch (Settings->ThreePlayerSplitscreenLayout)
+				{
+				case EThreePlayerSplitScreenType::FavorTop:
+					SplitType = ESplitScreenType::ThreePlayer_FavorTop;
+					break;
 
-			case EThreePlayerSplitScreenType::FavorBottom:
-				SplitType = ESplitScreenType::ThreePlayer_FavorBottom;
-				break;
+				case EThreePlayerSplitScreenType::FavorBottom:
+					SplitType = ESplitScreenType::ThreePlayer_FavorBottom;
+					break;
 
-			case EThreePlayerSplitScreenType::Vertical:
-				SplitType = ESplitScreenType::ThreePlayer_Vertical;
-				break;
+				case EThreePlayerSplitScreenType::Vertical:
+					SplitType = ESplitScreenType::ThreePlayer_Vertical;
+					break;
 
-			case EThreePlayerSplitScreenType::Horizontal:
-				SplitType = ESplitScreenType::ThreePlayer_Horizontal;
-				break;
+				case EThreePlayerSplitScreenType::Horizontal:
+					SplitType = ESplitScreenType::ThreePlayer_Horizontal;
+					break;
 
-			default:
-				check(0);
+				default:
+					check(0);
+				}
 			}
 			break;
 
 		default:
 			ensure(NumPlayers == 4);
-			switch (Settings->FourPlayerSplitscreenLayout)
+			if (bEnablePlayersSplitRT)
 			{
-			case EFourPlayerSplitScreenType::Grid:
 				SplitType = ESplitScreenType::FourPlayer_Grid;
-				break;
+			}
+			else
+			{
+				switch (Settings->FourPlayerSplitscreenLayout)
+				{
+				case EFourPlayerSplitScreenType::Grid:
+					SplitType = ESplitScreenType::FourPlayer_Grid;
+					break;
 
-			case EFourPlayerSplitScreenType::Vertical:
-				SplitType = ESplitScreenType::FourPlayer_Vertical;
-				break;
+				case EFourPlayerSplitScreenType::Vertical:
+					SplitType = ESplitScreenType::FourPlayer_Vertical;
+					break;
 
-			case EFourPlayerSplitScreenType::Horizontal:
-				SplitType = ESplitScreenType::FourPlayer_Horizontal;
-				break;
+				case EFourPlayerSplitScreenType::Horizontal:
+					SplitType = ESplitScreenType::FourPlayer_Horizontal;
+					break;
 
-			default:
-				check(0);
+				default:
+					check(0);
+				}
 			}
 			break;
 		}
@@ -2802,6 +2952,11 @@ void UGameViewportClient::LayoutPlayers()
 
 	for ( int32 PlayerIdx = 0; PlayerIdx < PlayerList.Num(); PlayerIdx++ )
 	{
+		if (!PlayerList[PlayerIdx] || PlayerList[PlayerIdx]->GetViewportClient() != this)
+		{
+			continue;
+		}
+
 		if ( SplitType < SplitscreenInfo.Num() && PlayerIdx < SplitscreenInfo[SplitType].PlayerData.Num() )
 		{
 			PlayerList[PlayerIdx]->Size.X =	SplitscreenInfo[SplitType].PlayerData[PlayerIdx].SizeX;
@@ -3198,7 +3353,6 @@ void UGameViewportClient::NotifyPlayerAdded( int32 PlayerIndex, ULocalPlayer* Ad
 
 	FSlateApplication::Get().SetUserFocusToGameViewport(PlayerIndex);
 
-	TSharedPtr< IGameLayerManager > GameLayerManager(GameLayerManagerPtr.Pin());
 	if ( GameLayerManager.IsValid() )
 	{
 		GameLayerManager->NotifyPlayerAdded(PlayerIndex, AddedPlayer);
@@ -3211,7 +3365,6 @@ void UGameViewportClient::NotifyPlayerRemoved( int32 PlayerIndex, ULocalPlayer* 
 {
 	LayoutPlayers();
 
-	TSharedPtr< IGameLayerManager > GameLayerManager(GameLayerManagerPtr.Pin());
 	if ( GameLayerManager.IsValid() )
 	{
 		GameLayerManager->NotifyPlayerRemoved(PlayerIndex, RemovedPlayer);
@@ -3222,10 +3375,9 @@ void UGameViewportClient::NotifyPlayerRemoved( int32 PlayerIndex, ULocalPlayer* 
 
 void UGameViewportClient::AddViewportWidgetContent( TSharedRef<SWidget> ViewportContent, const int32 ZOrder )
 {
-	TSharedPtr< SOverlay > PinnedViewportOverlayWidget( ViewportOverlayWidget.Pin() );
-	if( ensure( PinnedViewportOverlayWidget.IsValid() ) )
+	if (ensure(ViewportOverlayWidget.IsValid()))
 	{
-		PinnedViewportOverlayWidget->AddSlot( ZOrder )
+		ViewportOverlayWidget->AddSlot( ZOrder )
 			[
 				ViewportContent
 			];
@@ -3234,10 +3386,9 @@ void UGameViewportClient::AddViewportWidgetContent( TSharedRef<SWidget> Viewport
 
 void UGameViewportClient::RemoveViewportWidgetContent( TSharedRef<SWidget> ViewportContent )
 {
-	TSharedPtr< SOverlay > PinnedViewportOverlayWidget( ViewportOverlayWidget.Pin() );
-	if( PinnedViewportOverlayWidget.IsValid() )
+	if (ViewportOverlayWidget.IsValid())
 	{
-		PinnedViewportOverlayWidget->RemoveSlot( ViewportContent );
+		ViewportOverlayWidget->RemoveSlot(ViewportContent);
 	}
 }
 
@@ -3245,7 +3396,6 @@ void UGameViewportClient::AddViewportWidgetForPlayer(ULocalPlayer* Player, TShar
 {
 	if (ensure(Player))
 	{
-		TSharedPtr< IGameLayerManager > GameLayerManager(GameLayerManagerPtr.Pin());
 		if (GameLayerManager.IsValid())
 		{
 			GameLayerManager->AddWidgetForPlayer(Player, ViewportContent, ZOrder);
@@ -3256,7 +3406,6 @@ void UGameViewportClient::AddViewportWidgetForPlayer(ULocalPlayer* Player, TShar
 
 void UGameViewportClient::RemoveViewportWidgetForPlayer(ULocalPlayer* Player, TSharedRef<SWidget> ViewportContent)
 {
-	TSharedPtr< IGameLayerManager > GameLayerManager(GameLayerManagerPtr.Pin());
 	if ( GameLayerManager.IsValid() )
 	{
 		GameLayerManager->RemoveWidgetForPlayer(Player, ViewportContent);
@@ -3267,13 +3416,11 @@ void UGameViewportClient::RemoveAllViewportWidgets()
 {
 	CursorWidgets.Empty();
 
-	TSharedPtr< SOverlay > PinnedViewportOverlayWidget( ViewportOverlayWidget.Pin() );
-	if( PinnedViewportOverlayWidget.IsValid() )
+	if (ViewportOverlayWidget.IsValid())
 	{
-		PinnedViewportOverlayWidget->ClearChildren();
+		ViewportOverlayWidget->ClearChildren();
 	}
 
-	TSharedPtr< IGameLayerManager > GameLayerManager(GameLayerManagerPtr.Pin());
 	if ( GameLayerManager.IsValid() )
 	{
 		GameLayerManager->ClearWidgets();
@@ -3282,7 +3429,7 @@ void UGameViewportClient::RemoveAllViewportWidgets()
 
 void UGameViewportClient::AddGameLayerWidget(TSharedRef<SWidget> ViewportContent, const int32 ZOrder)
 {
-	if (const TSharedPtr<IGameLayerManager> GameLayerManager = GameLayerManagerPtr.Pin())
+	if (GameLayerManager.IsValid())
 	{
 		GameLayerManager->AddGameLayer(ViewportContent, ZOrder);
 	}
@@ -3290,7 +3437,7 @@ void UGameViewportClient::AddGameLayerWidget(TSharedRef<SWidget> ViewportContent
 
 void UGameViewportClient::RemoveGameLayerWidget(TSharedRef<SWidget> ViewportContent)
 {
-	if (const TSharedPtr<IGameLayerManager> GameLayerManager = GameLayerManagerPtr.Pin())
+	if (GameLayerManager.IsValid())
 	{
 		GameLayerManager->RemoveGameLayer(ViewportContent);
 	}
@@ -3312,7 +3459,7 @@ void UGameViewportClient::SetMouseCaptureMode(EMouseCaptureMode Mode)
 {
 	if (MouseCaptureMode != Mode)
 	{
-		UE_LOG(LogViewport, Display, TEXT("Viewport MouseCaptureMode Changed, %s -> %s"),
+		UE_LOGF(LogViewport, Display, "Viewport MouseCaptureMode Changed, %ls -> %ls",
 			*StaticEnum<EMouseCaptureMode>()->GetNameStringByValue((uint64)MouseCaptureMode),
 			*StaticEnum<EMouseCaptureMode>()->GetNameStringByValue((uint64)Mode)
 		);
@@ -3336,7 +3483,7 @@ void UGameViewportClient::SetMouseLockMode(EMouseLockMode InMouseLockMode)
 {
 	if (MouseLockMode != InMouseLockMode)
 	{
-		UE_LOG(LogViewport, Display, TEXT("Viewport MouseLockMode Changed, %s -> %s"),
+		UE_LOGF(LogViewport, Display, "Viewport MouseLockMode Changed, %ls -> %ls",
 			*StaticEnum<EMouseLockMode>()->GetNameStringByValue((uint64)MouseLockMode),
 			*StaticEnum<EMouseLockMode>()->GetNameStringByValue((uint64)InMouseLockMode)
 		);
@@ -3354,7 +3501,7 @@ void UGameViewportClient::SetHideCursorDuringCapture(bool InHideCursorDuringCapt
 {
 	if (bHideCursorDuringCapture != InHideCursorDuringCapture)
 	{
-		UE_LOG(LogViewport, Display, TEXT("Viewport HideCursorDuringCapture Changed, %s -> %s"),
+		UE_LOGF(LogViewport, Display, "Viewport HideCursorDuringCapture Changed, %ls -> %ls",
 			bHideCursorDuringCapture ? TEXT("True") : TEXT("False"),
 			InHideCursorDuringCapture ? TEXT("True") : TEXT("False")
 		);
@@ -3486,14 +3633,6 @@ bool UGameViewportClient::Exec_Runtime( UWorld* InWorld, const TCHAR* Cmd,FOutpu
 	else if(FParse::Command(&Cmd, TEXT("TEXTUREDEFRAG")))
 	{
 		return HandleTextureDefragCommand( Cmd, Ar );
-	}
-	else if (FParse::Command(&Cmd, TEXT("TOGGLEMIPFADE")))
-	{
-		return HandleToggleMIPFadeCommand( Cmd, Ar );
-	}
-	else if (FParse::Command(&Cmd, TEXT("PAUSERENDERCLOCK")))
-	{
-		return HandlePauseRenderClockCommand( Cmd, Ar );
 	}
 	else
 	{
@@ -3745,9 +3884,9 @@ void UGameViewportClient::ToggleShowCollision()
 			if (PC != NULL && PC->GetPawn() != NULL)
 			{
 				PC->ClientMessage(FString::Printf(TEXT("!!!! Player Pawn %s Collision Info !!!!"), *PC->GetPawn()->GetName()));
-				if (PC->GetPawn()->GetMovementBase())
+				if (const UObject* MovementBaseObject = PC->GetPawn()->GetMovementBaseObject())
 				{
-					PC->ClientMessage(FString::Printf(TEXT("Base %s"), *PC->GetPawn()->GetMovementBase()->GetName()));
+					PC->ClientMessage(FString::Printf(TEXT("Base %s"), *MovementBaseObject->GetName()));
 				}
 				TSet<AActor*> TouchingActors;
 				PC->GetPawn()->GetOverlappingActors(TouchingActors);
@@ -3970,7 +4109,7 @@ bool UGameViewportClient::HandlePreCacheCommand( const TCHAR* Cmd, FOutputDevice
 
 bool UGameViewportClient::SetDisplayConfiguration(const FIntPoint* Dimensions, EWindowMode::Type WindowMode)
 {
-	if (Viewport == NULL || ViewportFrame == NULL)
+	if (Viewport == nullptr)
 	{
 		return true;
 	}
@@ -4009,54 +4148,87 @@ bool UGameViewportClient::SetDisplayConfiguration(const FIntPoint* Dimensions, E
 
 bool UGameViewportClient::HandleToggleFullscreenCommand()
 {
-	if (!Viewport)
+	if constexpr (FPlatformProperties::SupportsWindowedMode())
 	{
-		return true;
-	}
-
-	static auto CVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.FullScreenMode"));
-	check(CVar);
-	auto FullScreenMode = CVar->GetValueOnGameThread() == 0 ? EWindowMode::Fullscreen : EWindowMode::WindowedFullscreen;
-	FullScreenMode = Viewport->IsFullscreen() ? EWindowMode::Windowed : FullScreenMode;
-
-	int32 ResolutionX = GSystemResolution.ResX;
-	int32 ResolutionY = GSystemResolution.ResY;
-	bool bNewModeApplied = false;
-
-	// Make sure the user's settings are updated after pressing Alt+Enter to toggle fullscreen.  Note
-	// that we don't need to "apply" the setting change, as we already did that above directly.
-	UGameEngine* GameEngine = Cast<UGameEngine>( GEngine );
-	if( GameEngine )
-	{
-		UGameUserSettings* UserSettings = GameEngine->GetGameUserSettings();
-		if( UserSettings != nullptr )
+		if (!Viewport)
 		{
-			// Ensure that our desired screen size will fit on the display
-			ResolutionX = UserSettings->GetScreenResolution().X;
-			ResolutionY = UserSettings->GetScreenResolution().Y;
-			UGameEngine::DetermineGameWindowResolution(ResolutionX, ResolutionY, FullScreenMode, true);
-
-			UserSettings->SetScreenResolution(FIntPoint(ResolutionX, ResolutionY));
-			UserSettings->SetFullscreenMode(FullScreenMode);
-			UserSettings->ConfirmVideoMode();
-			UserSettings->ApplySettings(false);
-			bNewModeApplied = true;
+			return true;
 		}
-	}
 
-	if (!bNewModeApplied)
-	{
-		FSystemResolution::RequestResolutionChange(ResolutionX, ResolutionY, FullScreenMode);
-	}
+		static auto CVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.FullScreenMode"));
+		check(CVar);
+		EWindowMode::Type FullScreenMode = Viewport->IsFullscreen()
+			? EWindowMode::Windowed
+			: (((CVar->GetValueOnGameThread() == 0) && Viewport->IsExclusiveFullscreenSupported())
+				? EWindowMode::Fullscreen
+				: EWindowMode::WindowedFullscreen);
 
-	ToggleFullscreenDelegate.Broadcast(FullScreenMode != EWindowMode::Windowed);
+		int32 ResolutionX = GSystemResolution.ResX;
+		int32 ResolutionY = GSystemResolution.ResY;
+		const int32 MonitorIndex = Viewport->GetCurrentMonitorIndex();
+		bool bNewModeApplied = false;
+
+		// Make sure the user's settings are updated after pressing Alt+Enter to toggle fullscreen.  Note
+		// that we don't need to "apply" the setting change, as we already did that above directly.
+		UGameEngine* const GameEngine = Cast<UGameEngine>( GEngine );
+		if (GameEngine != nullptr)
+		{
+			UGameUserSettings* const UserSettings = GameEngine->GetGameUserSettings();
+			if (UserSettings != nullptr)
+			{
+				ResolutionX = UserSettings->GetScreenResolution().X;
+				ResolutionY = UserSettings->GetScreenResolution().Y;
+
+				const FDisplayMetrics& DisplayMetrics = FSlateApplication::Get().GetCachedDisplayMetricsByRef();
+				if (DisplayMetrics.MonitorInfo.IsValidIndex(MonitorIndex))
+				{
+					const FMonitorInfo& Monitor = DisplayMetrics.MonitorInfo[MonitorIndex];
+					if (FullScreenMode == EWindowMode::Fullscreen)
+					{
+						ResolutionX = Monitor.MaxResolution.X;
+						ResolutionY = Monitor.MaxResolution.Y;
+						if ((ResolutionX == 0) || (ResolutionY == 0))
+						{
+							ResolutionX = Monitor.NativeWidth;
+							ResolutionY = Monitor.NativeHeight;
+						}
+					}
+					else
+					{
+						const FPlatformRect& DisplayRect = Monitor.DisplayRect;
+						ResolutionX = DisplayRect.Right - DisplayRect.Left;
+						ResolutionY = DisplayRect.Bottom - DisplayRect.Top;
+					}
+
+					UserSettings->SetDisplayProperties(Monitor.ID, MonitorIndex);
+				}
+
+				// Ensure that our desired screen size will fit on the display
+				UGameEngine::DetermineGameWindowResolution(ResolutionX, ResolutionY, FullScreenMode, true, MonitorIndex);
+
+				UserSettings->SetScreenResolution(FIntPoint(ResolutionX, ResolutionY));
+				UserSettings->SetFullscreenMode(FullScreenMode);
+				UserSettings->ConfirmVideoMode();
+				UserSettings->ApplySettings(false);
+				bNewModeApplied = true;
+			}
+		}
+
+		if (!bNewModeApplied)
+		{
+			FSystemResolution::SetMonitorIndex(MonitorIndex);
+			FSystemResolution::RequestResolutionChange(ResolutionX, ResolutionY, FullScreenMode);
+		}
+
+		ToggleFullscreenDelegate.Broadcast(FullScreenMode != EWindowMode::Windowed);
+	}
 
 	return true;
 }
 
 bool UGameViewportClient::HandleSetResCommand( const TCHAR* Cmd, FOutputDevice& Ar )
 {
-	if(Viewport && ViewportFrame)
+	if (Viewport)
 	{
 		int32 X=FCString::Atoi(Cmd);
 		const TCHAR* CmdTemp = FCString::Strchr(Cmd,'x') ? FCString::Strchr(Cmd,'x')+1 : FCString::Strchr(Cmd,'X') ? FCString::Strchr(Cmd,'X')+1 : TEXT("");
@@ -4407,21 +4579,6 @@ bool UGameViewportClient::HandleTextureDefragCommand( const TCHAR* Cmd, FOutputD
 	return true;
 }
 
-bool UGameViewportClient::HandleToggleMIPFadeCommand( const TCHAR* Cmd, FOutputDevice& Ar )
-{
-	GEnableMipLevelFading = (GEnableMipLevelFading >= 0.0f) ? -1.0f : 1.0f;
-	Ar.Logf(TEXT("Mip-fading is now: %s"), (GEnableMipLevelFading >= 0.0f) ? TEXT("ENABLED") : TEXT("DISABLED"));
-	return true;
-}
-
-bool UGameViewportClient::HandlePauseRenderClockCommand( const TCHAR* Cmd, FOutputDevice& Ar )
-{
-	GPauseRenderingRealtimeClock = !GPauseRenderingRealtimeClock;
-	Ar.Logf(TEXT("The global realtime rendering clock is now: %s"), GPauseRenderingRealtimeClock ? TEXT("PAUSED") : TEXT("RUNNING"));
-	return true;
-}
-
-
 bool UGameViewportClient::RequestBugScreenShot(const TCHAR* Cmd, bool bDisplayHUDInfo)
 {
 	// Path/name is the first (and only supported) argument
@@ -4509,10 +4666,37 @@ void UGameViewportClient::HandleViewportStatDisableAll(const bool bInAnyViewport
 	}
 }
 
+void UGameViewportClient::HandleRegularWindowMovedOrResized(TSharedRef<SWindow> InWindow)
+{
+	if ((InWindow == GetWindow()) && Viewport)
+	{
+		UGameEngine* const GameEngine = Cast<UGameEngine>(GEngine);
+		if (GameEngine)
+		{
+			UGameUserSettings* const UserSettings = GameEngine->GetGameUserSettings();
+			if (UserSettings != nullptr)
+			{
+				const FDisplayMetrics& DisplayMetrics = FSlateApplication::Get().GetCachedDisplayMetricsByRef();
+				const int32 MonitorIndex = Viewport->GetCurrentMonitorIndex();
+				if (DisplayMetrics.MonitorInfo.IsValidIndex(MonitorIndex))
+				{
+					const FString& DisplayID = DisplayMetrics.MonitorInfo[MonitorIndex].ID;
+					if (DisplayID != UserSettings->GetDisplayID())
+					{
+						UserSettings->SetDisplayProperties(DisplayID, MonitorIndex);
+
+						WindowDisplayChangedDelegate.Broadcast();
+					}
+				}
+			}
+		}
+	}
+}
+
 void UGameViewportClient::HandleWindowDPIScaleChanged(TSharedRef<SWindow> InWindow)
 {
 #if WITH_EDITOR
-	if (InWindow == Window)
+	if (InWindow == GetWindow())
 	{
 		RequestUpdateDPIScale();
 	}
@@ -4616,7 +4800,7 @@ bool UGameViewportClient::SetHardwareCursor(EMouseCursor::Type CursorShape, FNam
 			HardwareCursor = LoadCursorFromPngs(*PlatformCursor, CursorPath, HotSpot);
 			if ( !HardwareCursor )
 			{
-				UE_LOG(LogInit, Error, TEXT("Failed to load cursor '%s'"), *CursorPath);
+				UE_LOGF(LogInit, Error, "Failed to load cursor '%ls'", *CursorPath);
 				return false;
 			}
 		}
@@ -4742,7 +4926,7 @@ bool UGameViewportClient::LoadAvailableCursorPngs(TArray< TSharedPtr<FPngFileDat
 
 		if (FCString::IsNumeric(*ScaleFactor) == false)
 		{
-			UE_LOG(LogInit, Error, TEXT("Failed to load cursor '%s', non-numeric characters in the scale factor."), *FullCursorPath);
+			UE_LOGF(LogInit, Error, "Failed to load cursor '%ls', non-numeric characters in the scale factor.", *FullCursorPath);
 			continue;
 		}
 
@@ -4752,7 +4936,7 @@ bool UGameViewportClient::LoadAvailableCursorPngs(TArray< TSharedPtr<FPngFileDat
 
 		if (FFileHelper::LoadFileToArray(PngFileData->FileData, *FullCursorPath, FILEREAD_Silent))
 		{
-			UE_LOG(LogInit, Log, TEXT("Loading Cursor '%s'."), *FullCursorPath);
+			UE_LOGF(LogInit, Log, "Loading Cursor '%ls'.", *FullCursorPath);
 		}
 
 		Results.Add(PngFileData);

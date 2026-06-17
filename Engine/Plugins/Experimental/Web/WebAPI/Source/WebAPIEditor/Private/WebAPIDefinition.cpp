@@ -47,7 +47,7 @@ FString FWebAPIDefinitionTargetModule::GetPath()
 		return ResolvedPath;
 	}
 
-	UE_LOG(LogWebAPIEditor, Error, TEXT("Module path for \"%s\" could not be resolved."), *Name);
+	UE_LOGF(LogWebAPIEditor, Error, "Module path for \"%ls\" could not be resolved.", *Name);
 	return TEXT("");
 }
 

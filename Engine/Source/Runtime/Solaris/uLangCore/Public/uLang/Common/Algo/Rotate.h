@@ -60,7 +60,7 @@ namespace Algo
 	 * @return The new index of the element that was previously at the start of the range.
 	 */
 	template <typename RangeType>
-	ULANG_FORCEINLINE size_t Rotate(RangeType&& Range, size_t Count)
+	size_t Rotate(RangeType&& Range, size_t Count)
 	{
 		return AlgoImpl::RotateInternal(ULangGetData(Range), ULangGetNum(Range), Count);
 	}

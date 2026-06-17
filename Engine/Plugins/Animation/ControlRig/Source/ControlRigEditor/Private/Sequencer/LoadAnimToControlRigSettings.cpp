@@ -16,5 +16,7 @@ void ULoadAnimToControlRigSettings::Reset()
 	SmartReduce.Reset();
 	bUseCustomTimeRange = false;
 	bOntoSelectedControls = false;
+	bResetControls = false;
+
 }
 

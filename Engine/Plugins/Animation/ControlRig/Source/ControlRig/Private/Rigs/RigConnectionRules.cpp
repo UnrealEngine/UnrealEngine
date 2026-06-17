@@ -105,16 +105,22 @@ uint32 GetTypeHash(const FRigConnectionRuleStash& InRuleStash)
 const FRigConnectorElement* FRigConnectionRuleInput::FindPrimaryConnector(FText* OutErrorMessage) const
 {
 	check(Hierarchy);
-	check(Module);
 
+	const bool bIsModularRig = Hierarchy->GetTypedOuter<UModularRig>() != nullptr;
+	if (bIsModularRig)
+	{
+		check(Module);
+	}
 	const FRigConnectorElement* PrimaryConnector = nullptr;
 	Hierarchy->ForEach<FRigConnectorElement>(
-		[this, &PrimaryConnector](FRigConnectorElement* Connector) -> bool
+		[this, &PrimaryConnector, bIsModularRig](FRigConnectorElement* Connector) -> bool
 		{
-			if(Connector->IsPrimary())
+			if (Connector->IsPrimary())
 			{
 				const FName ConnectorModuleName = Hierarchy->GetModuleFName(Connector->GetKey());
-				if(Module->Name == ConnectorModuleName)
+
+				if (!bIsModularRig ||
+					Module->Name == ConnectorModuleName)
 				{
 					PrimaryConnector = Connector;
 					return false; // stop the search
@@ -124,12 +130,19 @@ const FRigConnectorElement* FRigConnectionRuleInput::FindPrimaryConnector(FText*
 		}
 	);
 
-	if(PrimaryConnector == nullptr)
+	if (PrimaryConnector == nullptr)
 	{
-		if(OutErrorMessage)
+		if (OutErrorMessage)
 		{
-			static constexpr TCHAR Format[] = TEXT("No primary connector found for module '%s'.");
-			*OutErrorMessage = FText::FromString(FString::Printf(Format, *Module->Name.ToString()));
+			if (Module)
+			{
+				static constexpr TCHAR Format[] = TEXT("No primary connector found for module '%s'.");
+				*OutErrorMessage = FText::FromString(FString::Printf(Format, *Module->Name.ToString()));
+			}
+			else
+			{
+				static constexpr TCHAR Format[] = TEXT("No primary connector found in Control Rig Module.");
+			}
 		}
 	}
 
@@ -139,16 +152,23 @@ const FRigConnectorElement* FRigConnectionRuleInput::FindPrimaryConnector(FText*
 TArray<const FRigConnectorElement*> FRigConnectionRuleInput::FindSecondaryConnectors(bool bOptional, FText* OutErrorMessage) const
 {
 	check(Hierarchy);
-	check(Module);
+
+	const bool bIsModularRig = Hierarchy->GetTypedOuter<UModularRig>() != nullptr;
+	if (bIsModularRig)
+	{
+		check(Module);
+	}
 
 	TArray<const FRigConnectorElement*> SecondaryConnectors;
 	Hierarchy->ForEach<FRigConnectorElement>(
-		[this, bOptional, &SecondaryConnectors](const FRigConnectorElement* Connector) -> bool
+		[this, bOptional, bIsModularRig, &SecondaryConnectors](const FRigConnectorElement* Connector) -> bool
 		{
-			if(Connector->IsSecondary() && Connector->IsOptional() == bOptional)
+			if (Connector->IsSecondary() && Connector->IsOptional() == bOptional)
 			{
 				const FName ConnectorModuleName = Hierarchy->GetModuleFName(Connector->GetKey());
-				if(Module->Name == ConnectorModuleName)
+
+				if (!bIsModularRig ||
+					Module->Name == ConnectorModuleName)
 				{
 					SecondaryConnectors.Add(Connector);
 				}
@@ -352,22 +372,34 @@ FRigElementResolveResult FRigChildOfPrimaryConnectionRule::Resolve(const FRigBas
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-// FRigOnChainRule
+// FRigArraySizeConnectionRule
 ////////////////////////////////////////////////////////////////////////////////
 
-/*
-FRigElementResolveResult FRigOnChainRule::Resolve(const FRigBaseElement* InTarget, const FRigConnectionRuleInput& InRuleInput) const
+FRigElementResolveResult FRigArraySizeConnectionRule::Resolve(const FRigBaseElement* InTarget, const FRigConnectionRuleInput& InRuleInput) const
 {
-	FRigElementResolveResult Result;
-	Result.State = ERigElementResolveState::PossibleTarget;
+	// The Array Size Rule does not restrict targets
+	FRigElementResolveResult Result(InTarget->GetKey());
+	Result.SetPossibleTarget();
 
-	if(!InHierarchy->HasTag(InTarget->GetKey(), Tag))
-	{
-		static constexpr TCHAR Format[] = TEXT("Element '%s' does not contain tag '%s'.");
-		Result.State = ERigElementResolveState::InvalidTarget;
-		Result.Message = FText::FromString(FString::Printf(Format, *InTarget->GetKey().ToString(), *Tag.ToString()));
-	}
-	
 	return Result;
 }
-*/
+
+TOptional<int32> FRigArraySizeConnectionRule::GetMinNumConnections() const
+{
+	if (bMinEnabled)
+	{
+		return MinNumConnections;
+	}
+
+	return TOptional<int32>{};
+}
+
+TOptional<int32> FRigArraySizeConnectionRule::GetMaxNumConnections() const
+{
+	if (bMaxEnabled)
+	{
+		return MaxNumConnections;
+	}
+
+	return TOptional<int32>{};
+}

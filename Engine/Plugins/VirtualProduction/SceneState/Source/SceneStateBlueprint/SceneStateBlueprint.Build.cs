@@ -17,6 +17,7 @@ public class SceneStateBlueprint : ModuleRules
                 "Engine",
                 "PropertyBindingUtils",
                 "SceneStateBinding",
+                "SceneStateMachineGraph",
                 "SlateCore",
             }
         );
@@ -26,7 +27,6 @@ public class SceneStateBlueprint : ModuleRules
             {
                 "SceneState",
                 "SceneStateEvent",
-                "SceneStateMachineGraph",
                 "StructUtilsEditor",
             }
         );

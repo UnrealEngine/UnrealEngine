@@ -64,7 +64,6 @@ private:
 	TArray<IConsoleObject*> EditorCommands;
 
 	// Asset actions for new asset types
-	FAssetTypeActions_GeometryCollectionCache* GeometryCollectionCacheAssetActions;
 	FGeometryCollectionAssetBroker* AssetBroker;
 
 	// Modular features
@@ -77,5 +76,6 @@ private:
 
 	FLevelEditorModule::FLevelEditorMenuExtender ViewMenuExtender;
 	FDelegateHandle ViewMenuExtenderHandle;
+	FDelegateHandle DataflowMenusHandle;
 };
 

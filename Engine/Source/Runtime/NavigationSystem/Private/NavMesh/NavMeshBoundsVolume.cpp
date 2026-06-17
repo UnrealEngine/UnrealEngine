@@ -12,6 +12,26 @@
 #include "Editor.h"
 #endif // WITH_EDITOR
 
+namespace UE::Navigation::Private
+{
+	static void ApplyNavMeshBoundsCollision(UBrushComponent* Brush, const bool bAllowOverlap)
+	{
+		if (!Brush)
+		{
+			return;
+		}
+
+		if (bAllowOverlap)
+		{
+			Brush->SetCollisionProfileName(UCollisionProfile::OverlapAll_ProfileName);
+		}
+		else
+		{
+			Brush->SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
+		}
+	}
+}
+
 ANavMeshBoundsVolume::ANavMeshBoundsVolume(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
@@ -22,6 +42,8 @@ ANavMeshBoundsVolume::ANavMeshBoundsVolume(const FObjectInitializer& ObjectIniti
 	SupportedAgents.MarkInitialized();
 
 	bColored = true;
+
+	bAllowPhysicsOverlap = false;
 
 #if WITH_EDITORONLY_DATA
 	bIsSpatiallyLoaded = false;
@@ -49,6 +71,15 @@ void ANavMeshBoundsVolume::PostEditChangeProperty( struct FPropertyChangedEvent&
 			NavSys->OnNavigationBoundsUpdated(this);
 		}
 	}
+
+	if (PropertyChangedEvent.Property != nullptr)
+	{
+		static const FName NAME_bAllowPhysicsOverlap(TEXT("bAllowPhysicsOverlap"));
+		if (PropertyChangedEvent.Property->GetFName() == NAME_bAllowPhysicsOverlap)
+		{
+			UE::Navigation::Private::ApplyNavMeshBoundsCollision(GetBrushComponent(), bAllowPhysicsOverlap);
+		}
+	}
 }
 
 void ANavMeshBoundsVolume::PostEditUndo()
@@ -59,6 +90,8 @@ void ANavMeshBoundsVolume::PostEditUndo()
 	{
 		NavSys->OnNavigationBoundsUpdated(this);
 	}
+
+	UE::Navigation::Private::ApplyNavMeshBoundsCollision(GetBrushComponent(), bAllowPhysicsOverlap);
 }
 
 void ANavMeshBoundsVolume::OnPostEngineInit()
@@ -90,6 +123,8 @@ void ANavMeshBoundsVolume::PostRegisterAllComponents()
 	{
 		NavSys->OnNavigationBoundsAdded(this);
 	}
+
+	UE::Navigation::Private::ApplyNavMeshBoundsCollision(GetBrushComponent(), bAllowPhysicsOverlap);
 }
 
 void ANavMeshBoundsVolume::PostUnregisterAllComponents() 

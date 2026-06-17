@@ -86,6 +86,15 @@ bool FMaterialsSceneExtension::ShouldCreateExtension(FScene& InScene)
 	return DoesRuntimeSupportNanite(GetFeatureLevelShaderPlatform(InScene.GetFeatureLevel()), true, true);
 }
 
+FMaterialsSceneExtension::~FMaterialsSceneExtension()
+{
+	// Mark all pending requests as invalid and don't process those request anymore
+	for (auto Iter : PrimitivesWithPendingRequestStaticMeshUpdate)
+	{
+		*(Iter.Value.Get()) = false;
+	}
+}
+
 void FMaterialsSceneExtension::InitExtension(FScene& InScene)
 {
 	// Determine if we want to be initially enabled or disabled
@@ -107,6 +116,36 @@ ISceneExtensionRenderer* FMaterialsSceneExtension::CreateRenderer(FSceneRenderer
 	}
 
 	return new FRenderer(InSceneRenderer, *this);
+}
+
+TSharedPtr<bool> FMaterialsSceneExtension::AddPendingRequestStaticMeshUpdate(const FPrimitiveSceneInfo* PrimitiveSceneInfo)
+{
+	FScopeLock ScopeLock(&PrimitivesWithPendingRequestStaticMeshUpdateCS);
+
+	// Create shared bool which can be used to check if the primitive is still valid when pending task is executed
+	TSharedPtr<bool> RequestValid = MakeShared<bool>(true);
+	check(!PrimitivesWithPendingRequestStaticMeshUpdate.Contains(PrimitiveSceneInfo));
+	PrimitivesWithPendingRequestStaticMeshUpdate.Add(PrimitiveSceneInfo, RequestValid);
+	return RequestValid;
+}
+
+void FMaterialsSceneExtension::ClearPendingRequestStaticMeshUpdate(const FPrimitiveSceneInfo* PrimitiveSceneInfo)
+{
+	FScopeLock ScopeLock(&PrimitivesWithPendingRequestStaticMeshUpdateCS);
+
+	TSharedPtr<bool>* RequestValid = PrimitivesWithPendingRequestStaticMeshUpdate.Find(PrimitiveSceneInfo);
+	if (RequestValid)
+	{
+		// Mark request invalid 
+		*(RequestValid->Get()) = false;
+		PrimitivesWithPendingRequestStaticMeshUpdate.Remove(PrimitiveSceneInfo);
+	}	
+}
+
+bool FMaterialsSceneExtension::HasPendingRequestStaticMeshUpdate(const FPrimitiveSceneInfo* PrimitiveSceneInfo)
+{
+	FScopeLock ScopeLock(&PrimitivesWithPendingRequestStaticMeshUpdateCS);
+	return PrimitivesWithPendingRequestStaticMeshUpdate.Find(PrimitiveSceneInfo) != nullptr;
 }
 
 #if WITH_EDITOR
@@ -328,10 +367,21 @@ void FMaterialsSceneExtension::PostBuildNaniteShadingCommands(
 			DebugViewData.SetNumZeroed(ShadingCommands.MaxShadingBin + 1u);
 			for (const FNaniteShadingCommand& ShadingCommand : ShadingCommands.Commands)
 			{
-				if (ShadingCommand.Pipeline != nullptr)
+				const FNaniteShadingPipeline* ShadingPipeline = ShadingCommand.Pipeline.Get();
+				if (ShadingCommand.IsBindless())
 				{
-					const FNaniteShadingPipeline* ShadingPipeline = ShadingCommand.Pipeline.Get();
-					FNaniteMaterialDebugViewInfo& DebugData = DebugViewData[ShadingCommand.ShadingBin];
+					for (uint32 ShadingBin : ShadingCommand.PipelineGroup->PipelineShadingBins)
+					{
+						FNaniteMaterialDebugViewInfo& DebugData = DebugViewData[ShadingBin];
+
+						// Shading pipelines only run as compute shaders
+						DebugData.InstructionCountCS = ShadingPipeline->InstructionCount;
+						DebugData.LWCComplexityCS = ShadingPipeline->LWCComplexity;
+					}
+				}
+				else
+				{
+					FNaniteMaterialDebugViewInfo& DebugData = DebugViewData[ShadingCommand.ArgsIndex];
 
 					// Shading pipelines only run as compute shaders
 					DebugData.InstructionCountCS = ShadingPipeline->InstructionCount;
@@ -372,7 +422,7 @@ void FMaterialsSceneExtension::FUpdater::End()
 	SceneData->SyncAllTasks();
 }
 
-void FMaterialsSceneExtension::FUpdater::PreSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePreUpdateChangeSet& ChangeSet, FSceneUniformBuffer& SceneUniforms)
+void FMaterialsSceneExtension::FUpdater::PreSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePreUpdateChangeSet& ChangeSet)
 {
 	// If there was a pending upload from a prior update (due to the buffer never being used), finish the upload now.
 	// This keeps the upload entries from growing unbounded and prevents any undefined behavior caused by any
@@ -714,7 +764,7 @@ void FMaterialsSceneExtension::FUpdater::PostCacheNaniteMaterialBins(
 			if (Data.MeshPassMask & MeshPassBit)
 			{
 				uint32 SectionIndex = 0;
-				uint64 UninitializedSlots = (1ull << uint64(NumMaterials)) - 1ull;
+				uint64 UninitializedSlots = NumMaterials >= 64 ? ~0ull : (1ull << uint64(NumMaterials)) - 1ull;
 				for (auto& MaterialSlot : PassMaterialSlots)
 				{
 					const uint64 MaterialIndex = MaterialSections[SectionIndex].MaterialIndex;

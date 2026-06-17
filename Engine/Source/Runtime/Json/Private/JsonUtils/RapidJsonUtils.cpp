@@ -1,11 +1,21 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "JsonUtils/RapidJsonUtils.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 
 namespace UE::Json
 {
 
 const constexpr uint32 DefaultParseFlags = rapidjson::ParseFlag::kParseTrailingCommasFlag;
+
+TOptional<FStringView> GetStringValue(const FValue& Value)
+{
+	if (Value.IsString())
+	{
+		return ValueAsStringView(Value);
+	}
+	return {};
+}
 
 TOptional<bool> GetBoolField(FConstObject Object, const TCHAR* FieldName)
 {
@@ -82,7 +92,7 @@ TOptional<FStringView> GetStringField(FConstObject Object, const TCHAR* FieldNam
 		return {};
 	}
 
-	return FStringView(It->value.GetString(), It->value.GetStringLength());
+	return ValueAsStringView(It->value);
 }
 
 bool HasField(FConstObject Object, const TCHAR* FieldName)
@@ -232,6 +242,7 @@ FString FParseError::CreateMessage(const FStringView JsonText) const
 
 TValueOrError<FDocument, FParseError> Parse(const FStringView JsonText)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("UE::Json::Parse");
 	FDocument Result;
 	Result.Parse<DefaultParseFlags, FDocumentEncoding>(JsonText.GetData(), JsonText.Len());
 
@@ -246,27 +257,70 @@ TValueOrError<FDocument, FParseError> Parse(const FStringView JsonText)
 	return MakeValue(MoveTemp(Result));
 }
 
+struct FInSituStream
+{
+	using Ch = TCHAR;
+
+	FInSituStream(TArrayView<TCHAR> InJsonText)
+		: JsonText(InJsonText)
+	{
+	}
+
+	TCHAR Peek() const
+	{
+		if (ReadCursor < JsonText.Num())
+		{
+			return JsonText[ReadCursor];
+		}
+		return '\0';
+	}
+
+	TCHAR Take() 
+	{
+		if (ReadCursor < JsonText.Num())
+		{
+			return JsonText[ReadCursor++];
+		}
+		return '\0';
+	}
+
+	TCHAR* PutBegin()
+	{
+		WriteCursor = ReadCursor;
+		check (!JsonText.IsEmpty() && WriteCursor < JsonText.Num());
+		return &JsonText[WriteCursor];
+	}
+
+	void Put(TCHAR C)
+	{
+		if (WriteCursor < JsonText.Num())
+		{
+			JsonText[WriteCursor++] = C;
+		}
+	}
+
+	size_t PutEnd(TCHAR* BeganAt)
+	{
+		check (!JsonText.IsEmpty() && WriteCursor <= JsonText.Num());
+		return &JsonText[WriteCursor] - BeganAt;
+	}
+
+	size_t Tell() const
+	{
+		return ReadCursor;
+	}
+	
+	TArrayView<TCHAR> JsonText;
+	int32 ReadCursor = 0;
+	int32 WriteCursor = 0;
+};
+
 TValueOrError<FDocument, FParseError> ParseInPlace(TArrayView<TCHAR> JsonText)
 {
-	if (JsonText.IsEmpty())
-	{
-		// the in-place read crashes if the text is empty
-		// the non in-place parse returns this error code so this just makes it work the same
-		return MakeError(FParseError{
-			.ErrorCode = rapidjson::kParseErrorDocumentEmpty
-		});
-	}
-
-	if (!JsonText.IsEmpty() && JsonText[JsonText.Num()-1] != 0)
-	{
-		return MakeError(FParseError{
-			.Offset = InternalError_NotNullTerminated
-		});
-	}
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("UE::Json::ParseInPlace");
 
 	FDocument Result;
-
-	rapidjson::GenericInsituStringStream<FDocumentEncoding> Stream(JsonText.GetData());
+	FInSituStream Stream(JsonText);
 	Result.ParseStream<DefaultParseFlags | rapidjson::kParseInsituFlag>(Stream);
 
 	if (Result.HasParseError())

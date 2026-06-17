@@ -200,7 +200,7 @@ void FJsonArchiveInputFormatterEx::EnterMap(int32& NumElements)
 {
 	TSharedPtr<FJsonValue>& Value = ValueStack.Top();
 	TSharedPtr<FJsonObject> Object = Value->AsObject();
-	MapIteratorStack.Add(Object->Values);
+	MapIteratorStack.Add(Object->Values.CreateIterator());
 	NumElements = Object->Values.Num();
 }
 

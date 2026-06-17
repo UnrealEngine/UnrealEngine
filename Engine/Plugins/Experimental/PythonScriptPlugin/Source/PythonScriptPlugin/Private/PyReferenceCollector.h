@@ -48,6 +48,8 @@ public:
 	/** Purge any Python references to any Unreal types generated from or for Python */
 	void PurgeUnrealGeneratedTypes();
 
+	void Shutdown();
+
 	//~ FGCObject interface
 	virtual void AddReferencedObjects(FReferenceCollector& InCollector) override;
 	virtual FString GetReferencerName() const override;

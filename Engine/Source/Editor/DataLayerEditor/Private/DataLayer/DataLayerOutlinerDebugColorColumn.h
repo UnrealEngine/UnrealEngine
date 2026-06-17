@@ -17,7 +17,7 @@ class FDataLayerOutlinerDebugColorColumn : public ISceneOutlinerColumn
 public:
 
 	FDataLayerOutlinerDebugColorColumn(ISceneOutliner& SceneOutliner) : WeakSceneOutliner(StaticCastSharedRef<ISceneOutliner>(SceneOutliner.AsShared())) {}
-	virtual ~FDataLayerOutlinerDebugColorColumn() {}
+	virtual ~FDataLayerOutlinerDebugColorColumn() = default;
 	static FName GetID();
 
 	//////////////////////////////////////////////////////////////////////////

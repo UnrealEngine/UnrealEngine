@@ -29,10 +29,8 @@ void UE::RHICore::ValidateStaticUniformBuffer(FRHIUniformBuffer* UniformBuffer, 
 		// But that also means we can't validate existence at the global level.
 		if (!EnumHasAnyFlags(BindingFlags, EUniformBufferBindingFlags::Shader))
 		{
-			UE_LOG(LogRHICore, Fatal,
-				TEXT("Shader requested a global uniform buffer of type '%s' at static slot '%s', but it was null. The uniform buffer should ")
-				TEXT("be bound using RHICmdList.SetStaticUniformBuffers() or passed into an RDG pass using SHADER_PARAMETER_STRUCT_REF() or ")
-				TEXT("SHADER_PARAMETER_RDG_UNIFORM_BUFFER()."),
+			UE_LOGF(LogRHICore, Fatal,
+				"Shader requested a global uniform buffer of type '%ls' at static slot '%ls', but it was null. The uniform buffer should " "be bound using RHICmdList.SetStaticUniformBuffers() or passed into an RDG pass using SHADER_PARAMETER_STRUCT_REF() or " "SHADER_PARAMETER_RDG_UNIFORM_BUFFER().",
 				ExpectedStructMetadata->GetShaderVariableName(), *SlotRegistry.GetDebugDescription(Slot));
 		}
 	}

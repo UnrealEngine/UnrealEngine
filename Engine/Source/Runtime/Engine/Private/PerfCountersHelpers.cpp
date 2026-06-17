@@ -14,6 +14,15 @@ void ENGINE_API PerfCountersSet(const FString& Name, float Val, uint32 Flags)
 	}
 }
 
+void ENGINE_API PerfCountersSet(const FString& Name, double Val, uint32 Flags)
+{
+	IPerfCounters* PerfCounters = IPerfCountersModule::Get().GetPerformanceCounters();
+	if (PerfCounters)
+	{
+		PerfCounters->Set(Name, Val, Flags);
+	}
+}
+
 void ENGINE_API PerfCountersSet(const FString& Name, int32 Val, uint32 Flags)
 {
 	IPerfCounters* PerfCounters = IPerfCountersModule::Get().GetPerformanceCounters();

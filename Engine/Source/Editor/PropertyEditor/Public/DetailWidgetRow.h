@@ -145,7 +145,7 @@ public:
 		return *this;
 	}
 
-	virtual ~FDetailWidgetRow() {}
+	virtual ~FDetailWidgetRow() = default;
 
 	/** IDetailLayoutRow interface */
 	virtual FName GetRowName() const override { return RowTagName; }

@@ -44,6 +44,10 @@ namespace UE::StateTree::ExecutionContext
 	UE_API EStateTreeRunStatus CastToRunStatus(EStateTreeFinishTaskType FinishTask);
 	UE_API UE::StateTree::ETaskCompletionStatus CastToTaskStatus(EStateTreeRunStatus InStatus);
 	UE_API EStateTreeRunStatus CastToRunStatus(UE::StateTree::ETaskCompletionStatus InStatus);
+
+	using FTaskCompletionDelegateDispatcherContainer = TArray<FStateTreeDelegateDispatcher, TInlineAllocator<3>>;
+	/** Find the dispatcher for a task completion if one matches the task node and condition. */
+	UE_API FTaskCompletionDelegateDispatcherContainer GetTaskCompletionDispatcher(TNotNull<const UStateTree*> StateTree, int32 NodeIndex, UE::StateTree::ETaskCompletionStatus TaskStatus);
 }
 
 /**
@@ -369,13 +373,13 @@ public:
 	};
 	UE_API void SetExternalGlobalParameters(const FExternalGlobalParameters* Parameters);
 
-	/** @return const references to the instance data in use, or nullptr if the context is not valid. */
+	/** @return const references to the instance data in use */
 	const FStateTreeInstanceData* GetInstanceData() const
 	{
 		return &InstanceData;
 	}
 
-	/** @return mutable references to the instance data in use, or nullptr if the context is not valid. */
+	/** @return mutable references to the instance data in use */
 	FStateTreeInstanceData* GetMutableInstanceData() const
 	{
 		return &InstanceData;
@@ -435,33 +439,59 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	struct FStartParameters
 	{
-		/** Optional override of parameters initial values. */
-		const FInstancedPropertyBag* GlobalParameters = nullptr;
+		/** Optional override of global parameters initial values. */
+		FConstStructView InitialGlobalParameters;
 
 		/** Optional extension for the execution context. */
 		TInstancedStruct<FStateTreeExecutionExtension> ExecutionExtension;
 
 		/** Optional event queue from another instance data. Marks the event queue not owned. */
 		const TSharedPtr<FStateTreeEventQueue> SharedEventQueue;
-
+		
 		/** Optional override of initial seed for RandomStream. By default FPlatformTime::Cycles() will be used. */
 		TOptional<int32> RandomSeed;
+
+		struct FStateToSelectOverrideArgs
+		{
+			/** Optional override of tag of start state to select. */
+			FGameplayTag StateTag;
+			
+			/** Does the tag needs to match exactly when searching the state. */
+			UStateTree::EStateGameplayTagQueryMethod TagQueryMethod = UStateTree::EStateGameplayTagQueryMethod::MatchesExact;
+		};
+
+		/** Optional override of initial state to select. By default, root state will be selected. */
+		TOptional<FStateToSelectOverrideArgs> SelectStateOverrideArgs;
+
+#if WITH_EDITORONLY_DATA
+		UE_DEPRECATED(5.8, "Use InitialGlobalParameters instead.")
+		/** Optional override of global parameters initial values. */
+		const FInstancedPropertyBag* GlobalParameters = nullptr;
+#endif
 	};
 
 	/**
 	 * Start executing.
-	 * @param InitialParameters Optional override of parameters initial values
-	 * @param RandomSeed Optional override of initial seed for RandomStream. By default FPlatformTime::Cycles() will be used.
 	 * @return Tree execution status after the start.
 	 */
-	UE_API EStateTreeRunStatus Start(const FInstancedPropertyBag* InitialParameters = nullptr, int32 RandomSeed = -1);
+	UE_API EStateTreeRunStatus Start();
+
+	/**
+	 * Start executing.
+	 * @param InitialGlobalParameters Optional override of parameters initial values
+	 * @return Tree execution status after the start.
+	 */
+	UE_API EStateTreeRunStatus Start(FConstStructView InitialGlobalParameters);
 	
 	/**
 	 * Start executing.
 	 * @return Tree execution status after the start.
 	 */
 	UE_API EStateTreeRunStatus Start(FStartParameters Parameter);
-	
+
+	UE_DEPRECATED(5.8, "Use the version with the FStartParameters")
+	UE_API EStateTreeRunStatus Start(const FInstancedPropertyBag* InitialGlobalParameters, int32 RandomSeed = -1);
+
 	/**
 	 * Stop executing if the tree is running.
 	 * @param CompletionStatus Status (and terminal state) reported in the transition when the tree is stopped.
@@ -597,12 +627,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		return CurrentlyProcessedParentFrame;
 	}
 
-	/** @return in progress transition or the latest requested transition. */
+	/** @return the currently processed temporary storage */
 	TSharedPtr<UE::StateTree::ExecutionContext::ITemporaryStorage> GetCurrentlyProcessedTemporaryStorage() const
 	{
-		// A transition requests can be in progress or already succeeded.
-		//Use the current transition request first (for linked frame).
-		return CurrentlyProcessedTemporaryStorage ? CurrentlyProcessedTemporaryStorage : RequestedTransition ? RequestedTransition->Selection : nullptr;
+		return GetCurrentlyProcessedStateSelection();
 	}
 
 	/** @return Array view to named external data descriptors associated with this context. Note: Init() must be called before calling this method. */
@@ -772,12 +800,17 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	UE_DEPRECATED(5.6, "Use UE::StateTree::InstanceData::GetDataView instead.")
 	static FStateTreeDataView GetDataViewFromInstanceStorage(FStateTreeInstanceStorage& InstanceDataStorage, FStateTreeInstanceStorage* CurrentlyProcessedSharedInstanceStorage, const FStateTreeExecutionFrame* ParentFrame, const FStateTreeExecutionFrame& CurrentFrame, const FStateTreeDataHandle Handle)
 	{
-		return UE::StateTree::InstanceData::GetDataView(InstanceDataStorage, CurrentlyProcessedSharedInstanceStorage, ParentFrame, CurrentFrame, Handle);
+		return UE::StateTree::InstanceData::GetDataView(InstanceDataStorage, CurrentlyProcessedSharedInstanceStorage, CurrentFrame, Handle);
 	}
 
-	//@todo deprecate in favor of a find with frameID
 	/** Looks for a frame in provided list of frames. */
+	UE_DEPRECATED(5.8, "Use UE::StateTree::ExecutionContext::FindExecutionFrame instead.")
 	static UE_API const FStateTreeExecutionFrame* FindFrame(const UStateTree* StateTree, FStateTreeStateHandle RootState, TConstArrayView<FStateTreeExecutionFrame> Frames, const FStateTreeExecutionFrame*& OutParentFrame);
+
+protected:
+	static UE_API FStateTreeExecutionFrame* FindMutableExecutionFrame(UE::StateTree::FActiveFrameID InFrameID, TArrayView<FStateTreeExecutionFrame> ActiveFrames, TArrayView<FStateTreeExecutionFrame> InTemporaryFrames);
+
+public:
 
 	/**
 	 * Forces transition to a state. It will skip all conditions.
@@ -843,6 +876,7 @@ protected:
 		//~ITemporaryStorage
 		virtual FFrameAndParent GetExecutionFrame(UE::StateTree::FActiveFrameID ID) override;
 		virtual UE::StateTree::FActiveState GetStateHandle(UE::StateTree::FActiveStateID ID) const override;
+		virtual TConstArrayView<FStateTreeExecutionFrame> GetTemporaryFrames() const override;
 	};
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -987,8 +1021,14 @@ protected:
 	 */
 	UE_API EStateTreeRunStatus TickEvaluatorsAndGlobalTasksForFrame(float DeltaTime, bool bTickGlobalTasks, int32 FrameIndex, const FStateTreeExecutionFrame* CurrentParentFrame, const TNotNull<FStateTreeExecutionFrame*> CurrentFrame);
 
+	/** @return in progress transition or the latest requested transition. */
+	UE_API TSharedPtr<FSelectStateResult> GetCurrentlyProcessedStateSelection() const;
+
 private:
-	template<bool bOnActiveInstances>
+	/** Move the temporary data for each evaluators and tasks to instance data. */
+	void MoveGlobalTemporariesToInstances(FStateTreeExecutionFrame& Frame);
+
+	template<bool bOnActiveInstances, bool bMoveFromTemporary>
 	EStateTreeRunStatus StartGlobalsForFrameInternal(const FStateTreeExecutionFrame* ParentFrame, FStateTreeExecutionFrame& Frame, FStateTreeTransitionResult& Transition);
 
 protected:
@@ -1093,14 +1133,27 @@ protected:
 	/** Handles transition triggering part of the tick. */
 	UE_API void TickTriggerTransitionsInternal();
 
+	/** Broadcasts task completion dispatchers when a task completes. */
+	void BroadcastTaskCompletionDispatchers(TNotNull<const UStateTree*> StateTree, int32 NodeIndex, UE::StateTree::ETaskCompletionStatus TaskStatus);
+
 	/** Gives Execution Extension a chance to react. */
 	UE_API void BeginApplyTransition(const FStateTreeTransitionResult& InTransitionResult);
+
 protected:
 	using FMemoryRequirement = UE::StateTree::InstanceData::FEvaluationScopeInstanceContainer::FMemoryRequirement;
 
 private:
 	template<bool bOnActiveInstances>
 	bool TestAllConditionsInternal(const FStateTreeExecutionFrame* CurrentParentFrame, const FStateTreeExecutionFrame& CurrentFrame, FStateTreeStateHandle CurrentStateHandle, const FMemoryRequirement& MemoryRequirement, const int32 ConditionsOffset, const int32 ConditionsNum, EStateTreeUpdatePhase Phase);
+
+	enum class EConditionFunction
+	{
+		EnterState,
+		ExitState,
+		StateCompleted,
+	};
+	template<bool bOnActiveInstances, EConditionFunction ConditionFunction>
+	void RunAllConditionsInternal(const FStateTreeExecutionFrame* CurrentParentFrame, const FStateTreeExecutionFrame& CurrentFrame, const FCompactStateTreeState& CurrentState, const FStateTreeTransitionResult& CurrentTransition);
 
 protected:
 	/**
@@ -1164,6 +1217,7 @@ protected:
 		EStateTreeTransitionPriority Priority = EStateTreeTransitionPriority::Normal;
 		FStateTreeSharedEvent TransitionEvent;
 		EStateTreeSelectionFallback Fallback = EStateTreeSelectionFallback::None;
+		EStateTreeStateSelectionRules SelectionRules = EStateTreeStateSelectionRules::None;
 	};
 
 	/** Requests transition to a specified state. */
@@ -1190,7 +1244,12 @@ protected:
 	 * Test the completed state transitions.
 	 * @return if the transition is valid and should be entered.
 	 */
-	UE_API bool TriggerTransitions();
+	struct FTriggerTransitionsInternalArgs
+	{
+		TOptional<int32> CompletedSubtreeParentFrameIndex;
+	};
+
+	UE_API bool TriggerTransitions(const FTriggerTransitionsInternalArgs Args = FTriggerTransitionsInternalArgs());
 
 	UE_DEPRECATED(5.7, "Use ForceTransition")
 	/** Create a new transition result from a recorded transition result. It will fail if the recorded transition is malformed. */
@@ -1393,6 +1452,12 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	/** @return String describing all events that are currently being processed  for logging and debug. */
 	[[nodiscard]] UE_API FString DebugGetEventsAsString() const;
 
+	/**
+	 * Move the data from the temporary buffer to the allocated instance data relative to given frame.
+	 * @return instanced data of the specified handle relative to given frame.
+	 */
+	UE_API FStateTreeDataView MoveTemporaryToInstance(const FStateTreeExecutionFrame& Frame, const FStateTreeIndex16 NodeIndex, const FStateTreeDataHandle Handle);
+
 	/** @return data view of the specified handle relative to given frame. */
 	[[nodiscard]] UE_API FStateTreeDataView GetDataView(const FStateTreeExecutionFrame* ParentFrame, const FStateTreeExecutionFrame& CurrentFrame, const FStateTreeDataHandle Handle);
 	[[nodiscard]] UE_API FStateTreeDataView GetDataView(const FStateTreeExecutionFrame* ParentFrame, const FStateTreeExecutionFrame& CurrentFrame, const FPropertyBindingCopyInfo& CopyInfo);
@@ -1464,6 +1529,9 @@ protected:
 	 * @param Parameters parameters to copy
 	 * @returns true if successfully set the parameters
 	 */
+	UE_API bool SetGlobalParameters(FConstStructView Parameters);
+
+	UE_DEPRECATED(5.8, "Use the version with a FConstStructView")
 	UE_API bool SetGlobalParameters(const FInstancedPropertyBag& Parameters);
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -1539,13 +1607,16 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	UE_DEPRECATED(5.7, "Use RequestedTransition instead.")
 	/** Structure describing the origin of the state transition that caused the state change. */
 	FStateTreeTransitionSource NextTransitionSource;
+
+	UE_DEPRECATED(5.8, "No longer used.")
+	TOptional<int32> TriggerTransitionsFromFrameIndex;
 #endif 
 
 	/** Current selected transition. */
 	TUniquePtr<FRequestTransitionResult> RequestedTransition;
 
-	/** When set, start the transitions loop from TriggerTransitionsFromFrameIndex. */
-	TOptional<int32> TriggerTransitionsFromFrameIndex;
+	/** Current broadcasted delegates we're processing. */
+	TArray<FStateTreeDelegateDispatcher> CurrentlyProcessedBroadcastedDelegates;
 
 	/** Current frame we're processing. */
 	const FStateTreeExecutionFrame* CurrentlyProcessedParentFrame = nullptr; 

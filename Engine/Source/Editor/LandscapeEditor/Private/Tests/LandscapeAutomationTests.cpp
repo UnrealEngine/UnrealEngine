@@ -80,24 +80,24 @@ namespace LandscapeTestUtils
 
 	bool LandscapeTestCommands::CreateNewMapWithLandscape(int32 ComponentCountXY, int32 QuadsPerComponent)
 	{
-		UE_LOG(LogLandscapeAutomationTests, Display, TEXT("Creating a new map..."));
+		UE_LOGF(LogLandscapeAutomationTests, Display, "Creating a new map...");
 		UWorld* NewMap = FAutomationEditorCommonUtils::CreateNewMap();
 		if (!NewMap)
 		{
-			UE_LOG(LogLandscapeAutomationTests, Error, TEXT("Unable to create new map"));
+			UE_LOGF(LogLandscapeAutomationTests, Error, "Unable to create new map");
 			return false;
 		}
 
-		UE_LOG(LogLandscapeAutomationTests, Display, TEXT("Switching to Landscape Editor Mode..."));
+		UE_LOGF(LogLandscapeAutomationTests, Display, "Switching to Landscape Editor Mode...");
 		GLevelEditorModeTools().ActivateMode(FBuiltinEditorModes::EM_Landscape);
 		FEdModeLandscape* LandscapeEditMode = (FEdModeLandscape*)GLevelEditorModeTools().GetActiveMode(FBuiltinEditorModes::EM_Landscape);
 		if (!LandscapeEditMode)
 		{
-			UE_LOG(LogLandscapeAutomationTests, Error, TEXT("Unable to enter Landscape Edit Mode"));
+			UE_LOGF(LogLandscapeAutomationTests, Error, "Unable to enter Landscape Edit Mode");
 			return false;
 		}
 
-		UE_LOG(LogLandscapeAutomationTests, Display, TEXT("Creating a new landscape..."));
+		UE_LOGF(LogLandscapeAutomationTests, Display, "Creating a new landscape...");
 		LandscapeEditMode->UISettings->NewLandscape_QuadsPerSection = QuadsPerComponent;
 		LandscapeEditMode->UISettings->NewLandscape_ComponentCount.X = ComponentCountXY;
 		LandscapeEditMode->UISettings->NewLandscape_ComponentCount.Y = ComponentCountXY;
@@ -108,7 +108,7 @@ namespace LandscapeTestUtils
 
 		if (!LandscapeEditMode->GetLandscape())
 		{
-			UE_LOG(LogLandscapeAutomationTests, Error, TEXT("Unable to create a new landscape"));
+			UE_LOGF(LogLandscapeAutomationTests, Error, "Unable to create a new landscape");
 			return false;
 		}
 
@@ -169,7 +169,7 @@ bool FBeginModifyLandscapeCommand::Update()
 	LandscapeEdMode->CurrentTool->BeginTool(SelectedViewport, LandscapeEdMode->CurrentToolTarget, TargetLoctaion);
 	SelectedViewport->Invalidate();
 
-	UE_LOG(LogLandscapeAutomationTests, Display, TEXT("Modified the landscape using the sculpt tool"));
+	UE_LOGF(LogLandscapeAutomationTests, Display, "Modified the landscape using the sculpt tool");
 
 	return true;
 }
@@ -289,13 +289,13 @@ bool FLandscapeEditorCreateNewLayer::RunTest(const FString& Parameters)
 	// Create a new map with landscape
 	LandscapeTestUtils::LandscapeTestCommands::CreateNewMapWithLandscape(8, 63);
 
-	UE_LOG(LogLandscapeAutomationTests, Display, TEXT("Verifying that new landscapes start with 1 layer..."));
+	UE_LOGF(LogLandscapeAutomationTests, Display, "Verifying that new landscapes start with 1 layer...");
 	FEdModeLandscape* LandscapeEditMode = (FEdModeLandscape*)GLevelEditorModeTools().GetActiveMode(FBuiltinEditorModes::EM_Landscape);
 	ALandscape* CurrentLandscape = LandscapeEditMode->GetLandscape();
 	TestNotNull("Current landscape should not be null", CurrentLandscape);
 	TestEqual("New landscapes should start with one edit layer", LandscapeEditMode->GetLayerCount(), 1);
 
-	UE_LOG(LogLandscapeAutomationTests, Display, TEXT("Verifying that we successfully added a new layer..."));
+	UE_LOGF(LogLandscapeAutomationTests, Display, "Verifying that we successfully added a new layer...");
 	FName LayerName = TEXT("TestLayer");
 	CurrentLandscape->CreateLayer(LayerName);
 	TestEqual("The landscape should now have a new edit layer", LandscapeEditMode->GetLayerCount(), 2);

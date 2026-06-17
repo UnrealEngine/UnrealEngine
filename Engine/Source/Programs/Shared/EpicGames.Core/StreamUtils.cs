@@ -79,7 +79,7 @@ namespace EpicGames.Core
 		/// <returns>Contents of the stream</returns>
 		public static async Task<byte[]> ReadAllBytesAsync(this Stream stream, CancellationToken cancellationToken = default)
 		{
-			using MemoryStream memoryStream = new MemoryStream();
+			using MemoryStream memoryStream = new();
 			await stream.CopyToAsync(memoryStream, cancellationToken);
 			return memoryStream.ToArray();
 		}

@@ -52,10 +52,10 @@ public:
 	TFunction<FOpIsCached(const EDisplayClusterSyncGroup InSyncGroup)> GetObjectsData_OpIsCached;
 
 	/** Loads sync objects data from cache */
-	TFunction<void(const EDisplayClusterSyncGroup InSyncGroup, TMap<FString, FString>& OutObjectsData)> GetObjectsData_OpLoad;
+	TFunction<void(const EDisplayClusterSyncGroup InSyncGroup, TMap<FString, TArray<uint8>>& OutObjectsData)> GetObjectsData_OpLoad;
 
 	/** Caches sync objects data */
-	TFunction<void(const EDisplayClusterSyncGroup InSyncGroup, TMap<FString, FString>& InObjectsData)> GetObjectsData_OpSave;
+	TFunction<void(const EDisplayClusterSyncGroup InSyncGroup, TMap<FString, TArray<uint8>>& InObjectsData)> GetObjectsData_OpSave;
 
 public:
 
@@ -74,10 +74,10 @@ public:
 	FOpIsCached GetNativeInputData_OpIsCached;
 
 	/** Loads input data from cache */
-	TFunction<void(TMap<FString, FString>& OutNativeInputData)> GetNativeInputData_OpLoad;
+	TFunction<void(TMap<FString, TArray<uint8>>& OutNativeInputData)> GetNativeInputData_OpLoad;
 
 	/** Caches input data */
-	TFunction<void(TMap<FString, FString>& InNativeInputData)> GetNativeInputData_OpSave;
+	TFunction<void(TMap<FString, TArray<uint8>>& InNativeInputData)> GetNativeInputData_OpSave;
 
 public:
 
@@ -250,12 +250,12 @@ private: // GetObjectsData
 	public:
 
 		/** Object data of a dedicated synchronization group */
-		TMap<FString, FString> ObjData;
+		TMap<FString, TArray<uint8>> ObjData;
 
 	public:
 
 		/** Copies data TO or FROM */
-		void CopyData(bool bCopyOutside, TMap<FString, FString>& ObjDataRef)
+		void CopyData(bool bCopyOutside, TMap<FString, TArray<uint8>>& ObjDataRef)
 		{
 			if (bCopyOutside)
 			{
@@ -341,12 +341,12 @@ private: // GetNativeInputData
 	public:
 
 		/** Native input data cached for current cycle (frame) */
-		TMap<FString, FString> NativeInputData;
+		TMap<FString, TArray<uint8>> NativeInputData;
 
 	public:
 
 		/** Copies data TO or FROM */
-		void CopyData(bool bCopyOutside, TMap<FString, FString>& NativeInputDataRef)
+		void CopyData(bool bCopyOutside, TMap<FString, TArray<uint8>>& NativeInputDataRef)
 		{
 			if (bCopyOutside)
 			{

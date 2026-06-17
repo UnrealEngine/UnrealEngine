@@ -87,9 +87,6 @@ private: // private since this can only be declared if STATS is defined, due to 
 	{
 		return AutoRTFM::Open([&]
 		{
-			// #jira SOL-8290: can remove this `UnreachableIfClosed` once resolved.
-			AutoRTFM::UnreachableIfClosed();
-			
 			return CreateStatIdInternalInTheOpen<TStatGroup>(StatNameOrDescription, Type, IsTimer, bClearEveryFrame);
 		});
 	}
@@ -117,9 +114,6 @@ private: // private since this can only be declared if STATS is defined, due to 
 	{
 		return AutoRTFM::Open([&]
 		{
-			// #jira SOL-8290: can remove this `UnreachableIfClosed` once resolved.
-			AutoRTFM::UnreachableIfClosed();
-
 			return CreateMemoryStatIdInternalInTheOpen<TStatGroup>(StatNameOrDescription, MemRegion);
 		});
 	}

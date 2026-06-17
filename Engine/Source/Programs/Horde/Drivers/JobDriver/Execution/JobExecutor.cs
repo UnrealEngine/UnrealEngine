@@ -28,7 +28,22 @@ using StatusCode = Grpc.Core.StatusCode;
 
 namespace JobDriver.Execution
 {
-	record class JobStepInfo
+	/// <summary>
+	/// Information about a job step to be executed
+	/// </summary>
+	/// <param name="StepId">Unique identifier for the step</param>
+	/// <param name="LogId">Log identifier for the step output</param>
+	/// <param name="Name">Name of the step</param>
+	/// <param name="Credentials">Credentials available to the step</param>
+	/// <param name="Properties">Properties for the step</param>
+	/// <param name="EnvVars">Environment variables for the step</param>
+	/// <param name="Warnings">Whether warnings are enabled</param>
+	/// <param name="Inputs">Input dependencies for the step</param>
+	/// <param name="OptionalInputs">Optional input dependencies for the step</param>
+	/// <param name="OutputNames">Names of outputs produced by the step</param>
+	/// <param name="PublishOutputs">Indices of outputs to publish</param>
+	/// <param name="Artifacts">Artifact definitions for the step</param>
+	public record class JobStepInfo
 	(
 		JobStepId StepId,
 		LogId LogId,
@@ -38,27 +53,64 @@ namespace JobDriver.Execution
 		IReadOnlyDictionary<string, string> EnvVars,
 		bool? Warnings,
 		IReadOnlyList<string> Inputs,
+		IReadOnlyList<string> OptionalInputs,
 		IReadOnlyList<string> OutputNames,
 		IList<int> PublishOutputs,
 		IReadOnlyList<RpcCreateGraphArtifactRequest> Artifacts
 	)
 	{
+		/// <summary>
+		/// Constructor from an RPC response
+		/// </summary>
 		public JobStepInfo(RpcBeginStepResponse response)
-			: this(JobStepId.Parse(response.StepId), LogId.Parse(response.LogId), response.Name, response.Credentials, response.Properties, response.EnvVars, response.Warnings, response.Inputs, response.OutputNames, response.PublishOutputs, response.Artifacts)
+			: this(JobStepId.Parse(response.StepId), LogId.Parse(response.LogId), response.Name, response.Credentials, response.Properties, response.EnvVars, response.Warnings, response.Inputs, response.OptionalInputs, response.OutputNames, response.PublishOutputs, response.Artifacts)
 		{
 		}
 	}
 
-	class JobExecutorOptions
+	/// <summary>
+	/// Options for creating a job executor
+	/// </summary>
+	public class JobExecutorOptions
 	{
+		/// <summary>
+		/// The Horde client instance
+		/// </summary>
 		public IHordeClient HordeClient { get; }
+
+		/// <summary>
+		/// Working directory for the executor
+		/// </summary>
 		public DirectoryReference WorkingDir { get; }
+
+		/// <summary>
+		/// Processes to terminate before/after execution
+		/// </summary>
 		public IReadOnlyList<ProcessToTerminate>? ProcessesToTerminate { get; }
+
+		/// <summary>
+		/// Identifier for the job
+		/// </summary>
 		public JobId JobId { get; }
+
+		/// <summary>
+		/// Identifier for the batch within the job
+		/// </summary>
 		public JobStepBatchId BatchId { get; }
+
+		/// <summary>
+		/// Identifier for the lease
+		/// </summary>
 		public LeaseId LeaseId { get; }
+
+		/// <summary>
+		/// Options for the job
+		/// </summary>
 		public RpcJobOptions JobOptions { get; }
 
+		/// <summary>
+		/// Constructor
+		/// </summary>
 		public JobExecutorOptions(IHordeClient hordeClient, DirectoryReference workingDir, IReadOnlyList<ProcessToTerminate>? processesToTerminate, JobId jobId, JobStepBatchId batchId, LeaseId leaseId, RpcJobOptions jobOptions)
 		{
 			HordeClient = hordeClient;
@@ -71,16 +123,23 @@ namespace JobDriver.Execution
 		}
 	}
 
-	abstract class JobExecutor : IDisposable
+	/// <summary>
+	/// Abstract base class for job executors. Handles running BuildGraph scripts on an agent.
+	/// </summary>
+	public abstract class JobExecutor : IDisposable
 	{
+#pragma warning disable CS1591
 		protected class ExportedNode
 		{
 			public string Name { get; set; } = String.Empty;
 			public bool RunEarly { get; set; }
+			public bool? AllowRetry { get; set; }
 			public bool? Warnings { get; set; }
 			public List<string> Inputs { get; set; } = new List<string>();
+			public List<string> OptionalInputs { get; set; } = [];
 			public List<string> Outputs { get; set; } = new List<string>();
 			public List<string> InputDependencies { get; set; } = new List<string>();
+			public List<string> OptionalInputDependencies { get; set; } = [];
 			public List<string> OrderDependencies { get; set; } = new List<string>();
 			public Dictionary<string, string> Annotations { get; set; } = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 		}
@@ -136,6 +195,7 @@ namespace JobDriver.Execution
 			public List<ExportedBadge> Badges { get; set; } = new List<ExportedBadge>();
 			public List<ExportedArtifact> Artifacts { get; set; } = new List<ExportedArtifact>();
 		}
+#pragma warning restore CS1591
 
 		class TraceEvent
 		{
@@ -194,6 +254,8 @@ namespace JobDriver.Execution
 			public string Name { get; set; } = String.Empty;
 			public string Content { get; set; } = String.Empty;
 			public string FileName { get; set; } = String.Empty;
+			public string? Message { get; set; }
+			public string? Severity { get; set; }
 		}
 
 		const string ScriptArgumentPrefix = "-Script=";
@@ -202,40 +264,36 @@ namespace JobDriver.Execution
 		string PreprocessedScript => $"{EnginePath}/Saved/Horde/Preprocessed.xml";
 		string PreprocessedSchema => $"{EnginePath}/Saved/Horde/Preprocessed.xsd";
 
-		protected List<string> _targets = new List<string>();
-		protected string? _scriptFileName;
-		protected bool _preprocessScript;
-		protected bool _savePreprocessedScript;
-
+#pragma warning disable CS1591
+		protected List<string> Targets { get; set; } = new List<string>();
+		protected string? ScriptFileName { get; set; }
+		protected bool PreprocessScript { get; set; }
+		protected bool SavePreprocessedScript { get; set; }
 		protected string EnginePath => String.IsNullOrEmpty(Batch.EnginePath)? "Engine" : Batch.EnginePath;
-
 		protected Tracer Tracer { get; }
+#pragma warning restore CS1591
 
 		/// <summary>
 		/// Logger for the local agent process (as opposed to job logger)
 		/// </summary>
 		protected ILogger Logger { get; }
 
+#pragma warning disable CS1591
 		protected IHordeClient HordeClient { get; }
 		protected DirectoryReference WorkingDir { get; }
 		protected JobId JobId { get; }
 		protected JobStepBatchId BatchId { get; }
 		protected LeaseId LeaseId { get; }
 		protected IReadOnlyList<ProcessToTerminate>? ProcessesToTerminate { get; }
-
 		protected RpcBeginBatchResponse Batch { get; private set; }
-
-		protected List<string> _additionalArguments = new List<string>();
-		protected bool _allowTargetChanges;
-
-		protected bool _compileAutomationTool = true;
-
+		protected List<string> AdditionalArguments { get; set; } = new List<string>();
+		protected bool AllowTargetChanges { get; set; }
+		protected bool CompileAutomationTool { get; set; } = true;
 		protected RpcJobOptions JobOptions { get; }
-
 		protected JobRpc.JobRpcClient JobRpc { get; private set; }
-		protected Dictionary<string, string> _remapAgentTypes = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-
-		protected Dictionary<string, string> _envVars = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+		protected Dictionary<string, string> RemapAgentTypes { get; set; } = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+		protected Dictionary<string, string> EnvVars { get; set; } = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+#pragma warning restore CS1591
 
 		/// <summary>
 		/// How often to poll the server checking if a step has been aborted
@@ -248,6 +306,34 @@ namespace JobDriver.Execution
 		/// </summary>
 		internal TimeSpan _stepAbortPollRetryDelay = TimeSpan.FromSeconds(30);
 
+		/// <summary>
+		/// Cancellation source for the job executor. Will be cancelled when <see cref="_abortHandle"/> is signaled
+		/// </summary>
+		/// <remarks>
+		/// Exposed as internal to ease testing.
+		/// </remarks>
+		internal CancellationTokenSource _abortCancellationSource = new();
+
+		/// <summary>
+		/// The event handle that will be signaled for the job executor to abort.
+		/// If the event is not created the process can still be canceled by the parent process but without the chance to complete 
+		/// </summary>
+		/// <remarks>
+		/// On Windows will be a shared named event created by the job handler parent process.
+		/// On Linux and macOS will be a local event that is signaled upon receiving a SIGTERM signal. 
+		/// </remarks>
+		/// <remarks>
+		/// Exposed as internal to ease testing.
+		/// </remarks>
+		internal EventWaitHandle? _abortHandle;
+
+		const string AbortEventKeyName = "UE_HORDE_JOB_EXECUTOR_ABORT_EVENT_NAME";
+
+		readonly PosixSignalRegistration? _sigTermHandler;
+
+		/// <summary>
+		/// Constructor
+		/// </summary>
 		protected JobExecutor(JobExecutorOptions options, Tracer tracer, ILogger logger)
 		{
 			HordeClient = options.HordeClient;
@@ -264,19 +350,84 @@ namespace JobDriver.Execution
 
 			Tracer = tracer;
 			Logger = logger;
+
+			(_abortHandle, _sigTermHandler) = CreateAbortEvent(Environment.GetEnvironmentVariable(AbortEventKeyName), SigTermHandler);
+		}
+
+		private static (EventWaitHandle?, PosixSignalRegistration?) CreateAbortEvent(string? name, Action<PosixSignalContext> handler)
+		{
+			EventWaitHandle? ewh = null;
+			PosixSignalRegistration? psr = null;
+
+			if (OperatingSystem.IsWindows())
+			{
+				if (!String.IsNullOrEmpty(name))
+				{
+					try
+					{
+						EventWaitHandle.TryOpenExisting(name, out ewh);
+					}
+					catch
+					{
+						// ignored
+					}
+				}
+				else
+				{
+					// To ease testing on Windows; there won't be a shared event on Windows during tests
+					ewh = new EventWaitHandle(false, EventResetMode.ManualReset);
+				}
+			}
+			else if (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())
+			{
+				psr = PosixSignalRegistration.Create(PosixSignal.SIGTERM, handler);
+				ewh = new EventWaitHandle(false, EventResetMode.ManualReset);
+			}
+
+			return (ewh, psr);
 		}
 
 		/// <inheritdoc/>
 		public void Dispose()
 		{
-			GC.SuppressFinalize(this);
 			Dispose(true);
+			GC.SuppressFinalize(this);
 		}
 
+		/// <summary>
+		/// Disposes managed resources
+		/// </summary>
 		protected virtual void Dispose(bool disposing)
 		{
+			if (disposing)
+			{
+				_sigTermHandler?.Dispose();
+				_abortHandle?.Dispose();
+				_abortCancellationSource.Dispose();
+			}
 		}
 
+		void SigTermHandler(PosixSignalContext context)
+		{
+			if (_abortHandle == null)
+			{
+				return;
+			}
+
+			try
+			{
+				_abortHandle.Set();
+				context.Cancel = true;
+			}
+			catch
+			{
+				// ignored
+			}
+		}
+
+		/// <summary>
+		/// Executes all steps in the job batch
+		/// </summary>
 		public async Task ExecuteAsync(ILogger logger, CancellationToken cancellationToken)
 		{
 			using TelemetrySpan span = Tracer.StartActiveSpan($"{nameof(JobExecutor)}.{nameof(ExecuteAsync)}");
@@ -286,6 +437,43 @@ namespace JobDriver.Execution
 			span.SetAttribute("horde.lease.id", LeaseId.ToString());
 			JobOptions.DecorateSpan(span);
 
+			using CancellationTokenSource stopAbortTask = new();
+			Task abortTask = CancelOnEventAsync(_abortHandle, _abortCancellationSource, logger, stopAbortTask.Token);
+			using CancellationTokenSource combined = CancellationTokenSource.CreateLinkedTokenSource(_abortCancellationSource.Token, cancellationToken);
+
+			try
+			{
+				await ExecuteInternalAsync(logger, combined.Token);
+			}
+			finally
+			{
+				await stopAbortTask.CancelAsync();
+				await abortTask;
+			}
+		}
+
+		static Task CancelOnEventAsync(EventWaitHandle? eventHandle, CancellationTokenSource cancellationSource, ILogger logger, CancellationToken cancellationToken = default)
+		{
+			return Task.Run(async () =>
+			{
+				if (eventHandle != null)
+				{
+					WaitHandle[] handles = [eventHandle, cancellationToken.WaitHandle];
+					int index = WaitHandle.WaitAny(handles);
+					if (index == Array.IndexOf(handles, eventHandle))
+					{
+						logger.LogWarning("Received a cancellation request from the parent job handler process");
+						await cancellationSource.CancelAsync();
+					}
+				}
+			}, CancellationToken.None);
+		}
+
+		/// <summary>
+		/// Internal execution logic for the job batch, polling for and running steps
+		/// </summary>
+		protected virtual async Task ExecuteInternalAsync(ILogger logger, CancellationToken cancellationToken)
+		{
 			string? cleanupVar = Environment.GetEnvironmentVariable("UE_HORDE_JOB_BATCH_CLEANUP");
 			if (cleanupVar != null && Int32.TryParse(cleanupVar, out int v) && v != 0)
 			{
@@ -437,13 +625,20 @@ namespace JobDriver.Execution
 								// Will get called even when cancellation token for the lease/batch fires
 								stepFinishedSource.SetResult(true); // Tell background poll task to stop
 								await stepPollTask;
+
+								// Kill any processes spawned by the step
+								try
+								{
+									await TerminateProcessHelper.TerminateProcessesAsync(TerminateCondition.AfterStep, WorkingDir, ProcessesToTerminate, logger, CancellationToken.None);
+								}
+								catch (Exception ex)
+								{
+									logger.LogWarning(ex, "Exception while terminating processes: {Message}", ex.Message);
+								}
+
+								// Wait for the logger to finish
+								await stepLogger.StopAsync();
 							}
-
-							// Kill any processes spawned by the step
-							await TerminateProcessHelper.TerminateProcessesAsync(TerminateCondition.AfterStep, WorkingDir, ProcessesToTerminate, logger, cancellationToken);
-
-							// Wait for the logger to finish
-							await stepLogger.StopAsync();
 
 							// Reflect the warnings/errors in the step outcome
 							if (stepOutcome > stepLogger.Outcome)
@@ -576,6 +771,9 @@ namespace JobDriver.Execution
 			}
 		}
 
+		/// <summary>
+		/// Initializes the executor with the batch response from the server
+		/// </summary>
 		public virtual async Task InitializeAsync(RpcBeginBatchResponse batch, ILogger logger, CancellationToken cancellationToken)
 		{
 			using TelemetrySpan span = Tracer.StartActiveSpan($"{nameof(JobExecutor)}.{nameof(InitializeAsync)}");
@@ -583,18 +781,18 @@ namespace JobDriver.Execution
 			Batch = batch;
 			JobRpc = await HordeClient.CreateGrpcClientAsync<JobRpc.JobRpcClient>(cancellationToken);
 
-			_envVars[HordeHttpClient.HordeUrlEnvVarName] = HordeClient.ServerUrl.ToString();
+			EnvVars[HordeHttpClient.HordeUrlEnvVarName] = HordeClient.ServerUrl.ToString();
 
 			string? accessToken = await HordeClient.GetAccessTokenAsync(false, cancellationToken);
 			if (accessToken != null)
 			{
-				_envVars[HordeHttpClient.HordeTokenEnvVarName] = accessToken;
+				EnvVars[HordeHttpClient.HordeTokenEnvVarName] = accessToken;
 			}
 
 			// Setup the agent type
 			foreach (KeyValuePair<string, string> envVar in Batch.Environment)
 			{
-				_envVars[envVar.Key] = envVar.Value;
+				EnvVars[envVar.Key] = envVar.Value;
 			}
 
 			// Figure out if we're running as an admin
@@ -621,38 +819,38 @@ namespace JobDriver.Execution
 						int colonIdx = map.IndexOf(':', StringComparison.Ordinal);
 						if (colonIdx != -1)
 						{
-							_remapAgentTypes[map.Substring(0, colonIdx)] = map.Substring(colonIdx + 1);
+							RemapAgentTypes[map.Substring(0, colonIdx)] = map.Substring(colonIdx + 1);
 						}
 					}
 				}
 				else if (argument.StartsWith(ScriptArgumentPrefix, StringComparison.OrdinalIgnoreCase))
 				{
-					_scriptFileName = argument.Substring(ScriptArgumentPrefix.Length);
+					ScriptFileName = argument.Substring(ScriptArgumentPrefix.Length);
 				}
 				else if (argument.Equals("-Preprocess", StringComparison.OrdinalIgnoreCase))
 				{
-					_preprocessScript = true;
+					PreprocessScript = true;
 				}
 				else if (argument.Equals("-SavePreprocessed", StringComparison.OrdinalIgnoreCase))
 				{
-					_savePreprocessedScript = true;
+					SavePreprocessedScript = true;
 				}
 				else if (argument.Equals("-AllowTargetChanges", StringComparison.OrdinalIgnoreCase))
 				{
-					_allowTargetChanges = true;
+					AllowTargetChanges = true;
 				}
 				else if (argument.StartsWith(TargetArgumentPrefix, StringComparison.OrdinalIgnoreCase))
 				{
-					_targets.Add(argument.Substring(TargetArgumentPrefix.Length));
+					Targets.Add(argument.Substring(TargetArgumentPrefix.Length));
 				}
 				else
 				{
-					_additionalArguments.Add(argument);
+					AdditionalArguments.Add(argument);
 				}
 			}
 			if (Batch.PreflightChange != 0)
 			{
-				_additionalArguments.Add($"-set:PreflightChange={Batch.PreflightChange}");
+				AdditionalArguments.Add($"-set:PreflightChange={Batch.PreflightChange}");
 			}
 		}
 
@@ -677,6 +875,9 @@ namespace JobDriver.Execution
 			}
 		}
 
+		/// <summary>
+		/// Runs a single job step
+		/// </summary>
 		public virtual async Task<JobStepOutcome> RunAsync(JobStepInfo step, ILogger logger, CancellationToken cancellationToken)
 		{
 			if (step.Name == "Setup Build")
@@ -703,6 +904,9 @@ namespace JobDriver.Execution
 			}
 		}
 
+		/// <summary>
+		/// Finalizes the executor after all steps have completed
+		/// </summary>
 		public virtual Task FinalizeAsync(ILogger jobLogger, CancellationToken cancellationToken)
 		{
 			using TelemetrySpan span = Tracer.StartActiveSpan($"{nameof(JobExecutor)}.{nameof(FinalizeAsync)}");
@@ -714,6 +918,9 @@ namespace JobDriver.Execution
 			return DirectoryReference.Combine(sharedStorageDir, "UAT");
 		}
 
+		/// <summary>
+		/// Copies pre-built AutomationTool binaries from shared storage into the workspace
+		/// </summary>
 		protected void CopyAutomationTool(DirectoryReference sharedStorageDir, DirectoryReference workspaceDir, ILogger logger)
 		{
 			DirectoryReference buildDir = GetAutomationToolDir(sharedStorageDir);
@@ -721,7 +928,7 @@ namespace JobDriver.Execution
 			FileReference[] automationToolPaths = new FileReference[]
 			{
 				FileReference.Combine(buildDir, $"{EnginePath}/Binaries/DotNET/AutomationTool.exe"),
-				FileReference.Combine(buildDir, $"{EnginePath}/Binaries/DotNET/AutomationTool/AutomationTool.exe")
+				FileReference.Combine(buildDir, $"{EnginePath}/Binaries/DotNET/AutomationTool/AutomationTool.dll")
 			};
 
 			if (automationToolPaths.Any(automationTool => FileReference.Exists(automationTool)))
@@ -737,10 +944,13 @@ namespace JobDriver.Execution
 					DirectoryReference.CreateDirectory(targetFile.Directory);
 					FileReference.Copy(sourceFile, targetFile);
 				}
-				_compileAutomationTool = false;
+				CompileAutomationTool = false;
 			}
 		}
 
+		/// <summary>
+		/// Deletes cached BuildGraph manifests from the workspace
+		/// </summary>
 		protected void DeleteCachedBuildGraphManifests(DirectoryReference workspaceDir, ILogger logger)
 		{
 			DirectoryReference manifestDir = DirectoryReference.Combine(workspaceDir, $"{EnginePath}/Saved/BuildGraph");
@@ -757,8 +967,14 @@ namespace JobDriver.Execution
 			}
 		}
 
+		/// <summary>
+		/// Sets up the build environment for a step. Implemented by derived executors.
+		/// </summary>
 		protected abstract Task<bool> SetupAsync(JobStepInfo step, ILogger logger, CancellationToken cancellationToken);
 
+		/// <summary>
+		/// Executes a step. Implemented by derived executors.
+		/// </summary>
 		protected abstract Task<bool> ExecuteAsync(JobStepInfo step, ILogger logger, CancellationToken cancellationToken);
 
 		const string SetupStepName = "setup";
@@ -769,35 +985,38 @@ namespace JobDriver.Execution
 			return HordeClient.GetStorageNamespace(namespaceId, token);
 		}
 
+		/// <summary>
+		/// Sets up a build step by exporting the BuildGraph definition and uploading it to the server
+		/// </summary>
 		protected virtual async Task<bool> SetupAsync(JobStepInfo step, DirectoryReference workspaceDir, bool? useP4, ILogger logger, CancellationToken cancellationToken)
 		{
 			FileReference definitionFile = FileReference.Combine(workspaceDir, $"{EnginePath}/Saved/Horde/Exported.json");
 
 			StringBuilder arguments = new StringBuilder($"BuildGraph");
-			if (_scriptFileName != null)
+			if (ScriptFileName != null)
 			{
-				arguments.AppendArgument(ScriptArgumentPrefix, _scriptFileName);
+				arguments.AppendArgument(ScriptArgumentPrefix, ScriptFileName);
 			}
 			arguments.AppendArgument("-HordeExport=", definitionFile.FullName);
 			arguments.AppendArgument("-ListOnly");
 
-			if (!_allowTargetChanges)
+			if (!AllowTargetChanges)
 			{
-				foreach (string target in _targets)
+				foreach (string target in Targets)
 				{
 					arguments.AppendArgument(TargetArgumentPrefix + target);
 				}
 			}
 
 			//Arguments.AppendArgument("-TokenSignature=", JobId.ToString());
-			foreach (string additionalArgument in _additionalArguments)
+			foreach (string additionalArgument in AdditionalArguments)
 			{
 				arguments.AppendArgument(additionalArgument);
 			}
 
 			FileReference? preprocessedScriptFile = null;
 			FileReference? preprocessedSchemaFile = null;
-			if (_preprocessScript || _savePreprocessedScript)
+			if (PreprocessScript || SavePreprocessedScript)
 			{
 				preprocessedScriptFile = FileReference.Combine(workspaceDir, PreprocessedScript);
 				arguments.AppendArgument("-Preprocess=", preprocessedScriptFile.FullName);
@@ -874,7 +1093,7 @@ namespace JobDriver.Execution
 			validTargets.UnionWith(updateGraph.Groups.SelectMany(x => x.Nodes).Select(x => x.Name));
 			validTargets.UnionWith(updateGraph.Aggregates.Select(x => x.Name));
 
-			foreach (string target in _targets)
+			foreach (string target in Targets)
 			{
 				if (!validTargets.Contains(target))
 				{
@@ -903,7 +1122,7 @@ namespace JobDriver.Execution
 				foreach (string validAgentTypeName in exportedGroup.Types)
 				{
 					string? thisAgentTypeName;
-					if (!_remapAgentTypes.TryGetValue(validAgentTypeName, out thisAgentTypeName))
+					if (!RemapAgentTypes.TryGetValue(validAgentTypeName, out thisAgentTypeName))
 					{
 						thisAgentTypeName = validAgentTypeName;
 					}
@@ -935,6 +1154,10 @@ namespace JobDriver.Execution
 					{
 						createNode.Inputs.Add(exportedNode.Inputs);
 					}
+					if (exportedNode.OptionalInputs != null)
+					{
+						createNode.OptionalInputs.Add(exportedNode.OptionalInputs);
+					}
 					if (exportedNode.Outputs != null)
 					{
 						createNode.Outputs.Add(exportedNode.Outputs);
@@ -943,11 +1166,16 @@ namespace JobDriver.Execution
 					{
 						createNode.InputDependencies.Add(exportedNode.InputDependencies);
 					}
+					if (exportedNode.OptionalInputDependencies != null)
+					{
+						createNode.OptionalInputDependencies.Add(exportedNode.OptionalInputDependencies);
+					}
 					if (exportedNode.OrderDependencies != null)
 					{
 						createNode.OrderDependencies.Add(exportedNode.OrderDependencies);
 					}
 					createNode.RunEarly = exportedNode.RunEarly;
+					createNode.AllowRetry = exportedNode.AllowRetry;
 					createNode.Warnings = exportedNode.Warnings;
 					createNode.Priority = (int)Priority.Normal;
 					createNode.Annotations.Add(exportedNode.Annotations);
@@ -1076,10 +1304,13 @@ namespace JobDriver.Execution
 			}
 		}
 
+		/// <summary>
+		/// Executes a build step by running BuildGraph with the given workspace
+		/// </summary>
 		protected async Task<bool> ExecuteAsync(JobStepInfo step, DirectoryReference workspaceDir, bool? useP4, ILogger logger, CancellationToken cancellationToken)
 		{
 			StringBuilder arguments = new StringBuilder("BuildGraph");
-			if (_preprocessScript)
+			if (PreprocessScript)
 			{
 				FileReference localPreprocessedScript = FileReference.Combine(workspaceDir, PreprocessedScript);
 				arguments.AppendArgument(ScriptArgumentPrefix, localPreprocessedScript.FullName);
@@ -1116,14 +1347,14 @@ namespace JobDriver.Execution
 					logger.LogInformation("Bundle has no {BuildGraphFolderName} folder; not copying any files", BuildGraphTempStorageDir);
 				}
 			}
-			else if (_scriptFileName != null)
+			else if (ScriptFileName != null)
 			{
-				arguments.AppendArgument(ScriptArgumentPrefix, _scriptFileName);
+				arguments.AppendArgument(ScriptArgumentPrefix, ScriptFileName);
 			}
 
-			if (!_allowTargetChanges)
+			if (!AllowTargetChanges)
 			{
-				foreach (string target in _targets)
+				foreach (string target in Targets)
 				{
 					arguments.AppendArgument(TargetArgumentPrefix + target);
 				}
@@ -1132,9 +1363,9 @@ namespace JobDriver.Execution
 			arguments.AppendArgument("-SingleNode=", step.Name);
 			//			Arguments.AppendArgument("-TokenSignature=", JobId.ToString());
 
-			foreach (string additionalArgument in _additionalArguments)
+			foreach (string additionalArgument in AdditionalArguments)
 			{
-				if (!_preprocessScript || !additionalArgument.StartsWith("-set:", StringComparison.OrdinalIgnoreCase))
+				if (!PreprocessScript || !additionalArgument.StartsWith("-set:", StringComparison.OrdinalIgnoreCase))
 				{
 					arguments.AppendArgument(additionalArgument);
 				}
@@ -1144,6 +1375,9 @@ namespace JobDriver.Execution
 			return result;
 		}
 		
+		/// <summary>
+		/// Creates and uploads an artifact for a job step
+		/// </summary>
 		protected async Task CreateArtifactAsync(JobStepId stepId, ArtifactName name, ArtifactType type, DirectoryReference baseDir, IReadOnlyList<FileInfo> files, ILogger logger, CancellationToken cancellationToken)
 		{
 			try
@@ -1192,6 +1426,7 @@ namespace JobDriver.Execution
 		private async Task<bool> ExecuteWithTempStorageAsync(JobStepInfo step, DirectoryReference workspaceDir, string arguments, bool? useP4, ILogger logger, CancellationToken cancellationToken)
 		{
 			DirectoryReference manifestDir = DirectoryReference.Combine(workspaceDir, $"{EnginePath}/Saved/BuildGraph");
+			DirectoryReference unrealRootDir = GetUnrealRootDirectoryFromWorkspace(workspaceDir);
 
 			// Create the mapping of tag names to file sets
 			Dictionary<string, HashSet<FileReference>> tagNameToFileSet = new Dictionary<string, HashSet<FileReference>>();
@@ -1211,7 +1446,43 @@ namespace JobDriver.Execution
 				string tagName = input.Substring(slashIdx + 1);
 
 				TempStorageTagManifest fileList = await TempStorage.RetrieveTagAsync(HordeClient, JobId, step.StepId, nodeName, tagName, manifestDir, logger, cancellationToken);
-				tagNameToFileSet[tagName] = fileList.ToFileSet(workspaceDir);
+				tagNameToFileSet[tagName] = fileList.ToFileSet(unrealRootDir);
+				inputStorageBlocks.UnionWith(fileList.Blocks);
+			}
+
+			HashSet<string> optionalInputs = new(step.OptionalInputs);
+			foreach (string optionalInput in optionalInputs)
+			{
+				int slashIdx = optionalInput.IndexOf('/', StringComparison.Ordinal);
+				if (slashIdx == -1)
+				{
+					// Bad data (malformed format) is a programming error and should fail the step,
+					// unlike retrieval failures which are expected when the producing step has failed.
+					logger.LogError("Missing slash from node optional input: {OptionalInput}", optionalInput);
+					return false;
+				}
+
+				string nodeName = optionalInput.Substring(0, slashIdx);
+				string tagName = optionalInput.Substring(slashIdx + 1);
+
+				TempStorageTagManifest fileList;
+				try
+				{
+					fileList = await TempStorage.RetrieveTagAsync(HordeClient, JobId, step.StepId, nodeName, tagName, manifestDir, logger, cancellationToken);
+				}
+				catch (Exception ex) when (ex is not OperationCanceledException)
+				{
+					if (Environment.GetEnvironmentVariable("UE_HORDE_LOG_OPTIONAL_INPUT_FAILURE_AS_WARNING") == "1")
+					{
+						logger.LogWarning(ex, "Failed to read optional input {OptionalInput} from temp storage: {Message}. The producing step may have failed. Continuing without it", optionalInput, ex.Message);
+					}
+					else
+					{
+						logger.LogInformation(ex, "Failed to read optional input {OptionalInput} from temp storage: {Message}. The producing step may have failed. Continuing without it", optionalInput, ex.Message);
+					}
+					continue;
+				}
+				tagNameToFileSet[tagName] = fileList.ToFileSet(unrealRootDir);
 				inputStorageBlocks.UnionWith(fileList.Blocks);
 			}
 
@@ -1267,7 +1538,7 @@ namespace JobDriver.Execution
 				logger.LogInformation("Reading local file list from {File}", tagFileListLocation.FullName);
 
 				TempStorageTagManifest fileList = TempStorageTagManifest.Load(tagFileListLocation);
-				tagNameToFileSet[tagName] = fileList.ToFileSet(workspaceDir);
+				tagNameToFileSet[tagName] = fileList.ToFileSet(unrealRootDir);
 			}
 
 			// Check that none of the inputs have been clobbered
@@ -1275,7 +1546,7 @@ namespace JobDriver.Execution
 			foreach (TempStorageFile file in inputManifests.Values.SelectMany(x => x.Files))
 			{
 				string? message;
-				if (!modifiedFiles.ContainsKey(file.RelativePath) && !file.Compare(workspaceDir, out message))
+				if (!modifiedFiles.ContainsKey(file.RelativePath) && !file.Compare(unrealRootDir, out message))
 				{
 					modifiedFiles.Add(file.RelativePath, message);
 				}
@@ -1318,7 +1589,7 @@ namespace JobDriver.Execution
 				HashSet<FileReference> files = tagNameToFileSet[tagName];
 				foreach (FileReference file in files)
 				{
-					if (file.IsUnderDirectory(workspaceDir))
+					if (file.IsUnderDirectory(unrealRootDir))
 					{
 						if (isDefaultOutput)
 						{
@@ -1397,7 +1668,7 @@ namespace JobDriver.Execution
 						}
 						if (pair.Value.Any(x => referencedOutputFiles.Contains(x)))
 						{
-							outputNode.AddDirectory(await TempStorage.ArchiveBlockAsync(manifestDir, step.Name, pair.Key, workspaceDir, pair.Value.ToArray(), blobWriter, logger, cancellationToken));
+							outputNode.AddDirectory(await TempStorage.ArchiveBlockAsync(manifestDir, step.Name, pair.Key, unrealRootDir, pair.Value.ToArray(), blobWriter, logger, cancellationToken));
 						}
 					}
 
@@ -1416,7 +1687,7 @@ namespace JobDriver.Execution
 							}
 						}
 
-						outputNode.AddFile(await TempStorage.ArchiveTagAsync(manifestDir, step.Name, outputName, workspaceDir, files, storageBlocks.ToArray(), blobWriter, logger, cancellationToken));
+						outputNode.AddFile(await TempStorage.ArchiveTagAsync(manifestDir, step.Name, outputName, unrealRootDir, files, storageBlocks.ToArray(), blobWriter, logger, cancellationToken));
 					}
 
 					outputNodeRef = await blobWriter.WriteBlobAsync(outputNode, cancellationToken: cancellationToken);
@@ -1500,6 +1771,9 @@ namespace JobDriver.Execution
 			return true;
 		}
 
+		/// <summary>
+		/// Executes the Unreal AutomationTool (UAT) with the given arguments
+		/// </summary>
 		protected async Task<int> ExecuteAutomationToolAsync(JobStepInfo step, DirectoryReference workspaceDir, string? arguments, bool? useP4, ILogger logger, CancellationToken cancellationToken)
 		{
 			int result;
@@ -1507,7 +1781,7 @@ namespace JobDriver.Execution
 			span.SetAttribute("horde.job.step.id", step.StepId.ToString());
 			span.SetAttribute("horde.job.step.name", step.Name);
 
-			if (!_compileAutomationTool)
+			if (!CompileAutomationTool)
 			{
 				arguments += " -NoCompile";
 			}
@@ -1543,52 +1817,66 @@ namespace JobDriver.Execution
 				throw new Exception("Unsupported platform");
 			}
 
-			_compileAutomationTool = false;
+			CompileAutomationTool = false;
 			return result;
 		}
 
-		static void AddRestrictedDirs(List<DirectoryReference> directories, string subFolder)
+		/// <summary>
+		/// Discovers and loads ignore patterns from the workspace into the given parser
+		/// </summary>
+		protected async Task LoadIgnorePatternsAsync(LogEventParser parser, DirectoryReference workspaceDir, ILogger logger)
 		{
-			int numDirs = directories.Count;
-			for (int idx = 0; idx < numDirs; idx++)
+			List<FileReference> patternFiles;
+			if (Batch.EnableExpandedIgnorePatterns)
 			{
-				DirectoryReference subDir = DirectoryReference.Combine(directories[idx], subFolder);
-				if (DirectoryReference.Exists(subDir))
+				patternFiles = LogEventParser.DiscoverIgnorePatternFiles(workspaceDir, EnginePath);
+			}
+			else
+			{
+				patternFiles = LogEventParser.DiscoverLegacyIgnorePatternFiles(workspaceDir, EnginePath);
+			}
+
+			await parser.ReadIgnorePatternsAsync(patternFiles);
+
+			// Read additional config-specified ignore pattern files (expanded mode only)
+			if (Batch.EnableExpandedIgnorePatterns)
+			{
+				HashSet<FileReference> discoveredFiles = new HashSet<FileReference>(patternFiles);
+				List<FileReference> configFiles = ValidateConfigPatternFiles(workspaceDir, discoveredFiles, logger);
+				if (configFiles.Count > 0)
 				{
-					directories.AddRange(DirectoryReference.EnumerateDirectories(subDir));
+					await parser.ReadIgnorePatternsAsync(configFiles);
 				}
 			}
+
+			logger.LogInformation("Loaded {PatternCount} ignore patterns from workspace", parser.IgnorePatterns.Count);
 		}
 
-		async Task<List<string>> ReadIgnorePatternsAsync(DirectoryReference workspaceDir, ILogger logger)
+		List<FileReference> ValidateConfigPatternFiles(DirectoryReference workspaceDir, HashSet<FileReference> discoveredFiles, ILogger logger)
 		{
-			List<DirectoryReference> baseDirs = new List<DirectoryReference>();
-			baseDirs.Add(DirectoryReference.Combine(workspaceDir, EnginePath));
-			AddRestrictedDirs(baseDirs, "Restricted");
-			AddRestrictedDirs(baseDirs, "Platforms");
+			string workspacePrefix = workspaceDir.FullName.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+			List<FileReference> validFiles = new List<FileReference>();
 
-			List<string> ignorePatternLines = new List<string>();
-			foreach (DirectoryReference baseDir in baseDirs)
+			foreach (string relativePath in Batch.IgnorePatternFiles)
 			{
-				FileReference ignorePatternFile = FileReference.Combine(baseDir, "Build", "Horde", "IgnorePatterns.txt");
-				if (FileReference.Exists(ignorePatternFile))
+				string normalizedPath = Path.GetFullPath(Path.Combine(workspaceDir.FullName, relativePath));
+				if (!normalizedPath.StartsWith(workspacePrefix, StringComparison.OrdinalIgnoreCase))
 				{
-					logger.LogInformation("Reading ignore patterns from {File}...", ignorePatternFile);
-					ignorePatternLines.AddRange(await FileReference.ReadAllLinesAsync(ignorePatternFile));
+					logger.LogWarning("Ignoring config-specified pattern file outside workspace: {Path}", relativePath);
+					continue;
 				}
+
+				FileReference configPatternFile = new FileReference(normalizedPath);
+				if (discoveredFiles.Contains(configPatternFile))
+				{
+					logger.LogDebug("Config-specified file already discovered by auto-scan, skipping: {File}", configPatternFile);
+					continue;
+				}
+
+				validFiles.Add(configPatternFile);
 			}
 
-			HashSet<string> ignorePatterns = new HashSet<string>(StringComparer.Ordinal);
-			foreach (string line in ignorePatternLines)
-			{
-				string trimLine = line.Trim();
-				if (trimLine.Length > 0 && trimLine[0] != '#')
-				{
-					ignorePatterns.Add(trimLine);
-				}
-			}
-
-			return ignorePatterns.ToList();
+			return validFiles;
 		}
 
 		static FileReference GetCleanupScript(DirectoryReference workspaceDir)
@@ -1617,18 +1905,24 @@ namespace JobDriver.Execution
 
 		internal IReadOnlyDictionary<string, string> GetEnvVars()
 		{
-			return new Dictionary<string, string>(_envVars);
+			return new Dictionary<string, string>(EnvVars);
 		}
 
+		/// <summary>
+		/// Runs the lease cleanup script in the workspace if present
+		/// </summary>
 		protected static async Task ExecuteLeaseCleanupScriptAsync(DirectoryReference workspaceDir, ILogger logger)
 		{
-			using (LogParser parser = new LogParser(logger, new List<string>()))
+			using (LogParser parser = new LogParser(logger))
 			{
 				FileReference leaseCleanupScript = GetLeaseCleanupScript(workspaceDir);
 				await ExecuteCleanupScriptAsync(leaseCleanupScript, parser, logger);
 			}
 		}
 
+		/// <summary>
+		/// Terminates processes matching the configured termination rules
+		/// </summary>
 		protected async Task TerminateProcessesAsync(TerminateCondition condition, ILogger logger)
 		{
 			try
@@ -1667,11 +1961,21 @@ namespace JobDriver.Execution
 						cancellationSource.CancelAfter(TimeSpan.FromSeconds(30.0));
 						await ExecuteProcessAsync(fileName, arguments, null, filter, logger, cancellationSource.Token);
 					}
-					FileUtils.ForceDeleteFile(cleanupScript);
 				}
 				catch (OperationCanceledException)
 				{
 					filter.WriteLine("Cleanup script did not complete within allotted time. Aborting.");
+				}
+				finally
+				{
+					try
+					{
+						FileUtils.ForceDeleteFile(cleanupScript);
+					}
+					catch (Exception ex)
+					{
+						logger.LogWarning(KnownLogEvents.Horde_BuildHealth_Ignore, ex, "Failed to delete cleanup script {CleanupScript}", cleanupScript.FullName);
+					}
 				}
 			}
 		}
@@ -1803,13 +2107,15 @@ namespace JobDriver.Execution
 
 		async Task<int> ExecuteCommandAsync(JobStepInfo step, DirectoryReference workspaceDir, string fileName, string arguments, TelemetrySpan buildGraphSpan, ILogger jobLogger, CancellationToken cancellationToken)
 		{
+			DirectoryReference unrealRootDir = GetUnrealRootDirectoryFromWorkspace(workspaceDir);
+
 			// Method for expanding environment variable properties related to this step
 			Dictionary<string, string> properties = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-			properties.Add("RootDir", workspaceDir.FullName);
+			properties.Add("RootDir", unrealRootDir.FullName);
 
 			// Combine all the supplied environment variables together
 			Dictionary<string, string> newEnvVars = new Dictionary<string, string>(StringComparer.Ordinal);
-			foreach (KeyValuePair<string, string> envVar in _envVars)
+			foreach (KeyValuePair<string, string> envVar in EnvVars)
 			{
 				newEnvVars[ConformEnvironmentVariableName(envVar.Key)] = StringUtils.ExpandProperties(envVar.Value, properties);
 			}
@@ -1879,8 +2185,8 @@ namespace JobDriver.Execution
 			}
 
 			// Log all the environment variables to the log
-			HashSet<string> credentialKeys = new HashSet<string>(step.Credentials.Keys, StringComparer.OrdinalIgnoreCase);
-			credentialKeys.Add(HordeHttpClient.HordeTokenEnvVarName);
+			HashSet<string> credentialKeys = new HashSet<string>(step.Credentials.Keys.Select(credentialKey => ConformEnvironmentVariableName(credentialKey)), StringComparer.OrdinalIgnoreCase);
+			credentialKeys.Add(ConformEnvironmentVariableName(HordeHttpClient.HordeTokenEnvVarName));
 
 			foreach (KeyValuePair<string, string> envVar in newEnvVars.OrderBy(x => x.Key))
 			{
@@ -1909,11 +2215,10 @@ namespace JobDriver.Execution
 				FileUtils.ForceDeleteDirectoryContents(telemetryDir);
 			}
 
-			List<string> ignorePatterns = await ReadIgnorePatternsAsync(workspaceDir, jobLogger);
-
 			int exitCode;
-			using (LogParser filter = new LogParser(jobLogger, ignorePatterns))
+			using (LogParser filter = new LogParser(jobLogger))
 			{
+				await LoadIgnorePatternsAsync(filter, workspaceDir, jobLogger);
 				await ExecuteCleanupScriptAsync(cleanupScript, filter, jobLogger);
 				try
 				{
@@ -2028,7 +2333,10 @@ namespace JobDriver.Execution
 
 				await JobRpc.UpdateGraphAsync(updateGraph, null, null, cancellationToken);
 
-				HashSet<string> publishOutputNames = new HashSet<string>(updateGraph.Groups.SelectMany(x => x.Nodes).SelectMany(x => x.Inputs), StringComparer.OrdinalIgnoreCase);
+				IEnumerable<RpcCreateNodeRequest> allNodes = updateGraph.Groups.SelectMany(x => x.Nodes);
+				HashSet<string> publishOutputNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+				publishOutputNames.UnionWith(allNodes.SelectMany(x => x.Inputs));
+				publishOutputNames.UnionWith(allNodes.SelectMany(x => x.OptionalInputs));
 				foreach (string publishOutputName in publishOutputNames)
 				{
 					jobLogger.LogInformation("Required output: {OutputName}", publishOutputName);
@@ -2205,6 +2513,8 @@ namespace JobDriver.Execution
 			request.Placement = report.Placement;
 			request.Name = report.Name;
 			request.Content = report.Content;
+			request.Message = report.Message ?? String.Empty;
+			request.Severity = report.Severity ?? String.Empty;
 			await JobRpc.CreateReportAsync(request);
 		}
 
@@ -2245,6 +2555,9 @@ namespace JobDriver.Execution
 			span.SetAttribute(prefix + "artifact.namespace_id", response.NamespaceId);
 		}
 
+		/// <summary>
+		/// Uploads test data for a job step to the server
+		/// </summary>
 		public async Task UploadTestDataAsync(JobStepId jobStepId, IEnumerable<KeyValuePair<string, object>> pairs)
 		{
 			if (pairs.Any())
@@ -2270,12 +2583,30 @@ namespace JobDriver.Execution
 				}
 			}
 		}
+
+		/// <summary>
+		/// Gets the Unreal root directory from a workspace directory
+		/// </summary>
+		protected DirectoryReference GetUnrealRootDirectoryFromWorkspace(DirectoryReference workspaceDir)
+		{
+			// The Unreal root directory is the parent of the Engine directory
+			return DirectoryReference.Combine(workspaceDir, EnginePath).ParentDirectory!;
+		}
 	}
 
-	interface IJobExecutorFactory
+	/// <summary>
+	/// Factory interface for creating job executors
+	/// </summary>
+	public interface IJobExecutorFactory
 	{
+		/// <summary>
+		/// Name of the executor type
+		/// </summary>
 		string Name { get; }
 
+		/// <summary>
+		/// Creates a new executor instance for the given workspace configuration
+		/// </summary>
 		Task<JobExecutor> CreateExecutorAsync(RpcAgentWorkspace workspaceInfo, RpcAgentWorkspace? autoSdkWorkspaceInfo, JobExecutorOptions options, CancellationToken cancellationToken);
 	}
 

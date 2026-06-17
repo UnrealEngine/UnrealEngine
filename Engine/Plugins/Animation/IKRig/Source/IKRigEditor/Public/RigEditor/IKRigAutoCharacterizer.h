@@ -29,7 +29,6 @@ struct FCharacterizationStandard
 	//
 	
 	// core
-	static const FName Root;
 	static const FName Spine;
 	static const FName Neck;
 	static const FName Head;
@@ -37,6 +36,9 @@ struct FCharacterizationStandard
 	// legs
 	static const FName LeftLeg;
 	static const FName RightLeg;
+	// feet
+	static const FName LeftFoot;
+	static const FName RightFoot;
 	// arms
 	static const FName LeftClavicle;
 	static const FName RightClavicle;
@@ -245,6 +247,7 @@ struct FBoneSettingsForIK
 	
 	FName BoneToApplyTo;
 	float RotationStiffness = 0.f;
+	float PositionStiffness = 0.f;
 	EPreferredAxis PreferredAxis = EPreferredAxis::None;
 	bool bIsHinge = false;
 	bool bExcluded = false;
@@ -260,6 +263,7 @@ struct FAllBoneSettingsForIK
 {
 	void SetPreferredAxis(const FName BoneName, const EPreferredAxis PreferredAxis, const bool bTreatAsHinge=true);
 	void SetRotationStiffness(const FName BoneName, const float RotationStiffness);
+	void SetPositionStiffness(const FName BoneName, const float PositionStiffness);
 	void SetExcluded(const FName BoneName, const bool bExclude);
 	const TArray<FBoneSettingsForIK>& GetBoneSettings() const { return AllBoneSettings; };
 

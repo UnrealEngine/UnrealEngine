@@ -6,6 +6,7 @@
 #include "ChaosCloth/ChaosClothingSimulationMesh.h"
 #include "ChaosCloth/ChaosClothPrivate.h"
 #include "Chaos/Capsule.h"
+#include "Chaos/ExtrudedTaperedCapsule.h"
 #include "Chaos/Plane.h"
 #include "Chaos/Sphere.h"
 #include "Chaos/TaperedCylinder.h"
@@ -107,13 +108,14 @@ void FClothingSimulationCollider::FLODData::Add(
 
 	const int32 NumConvexes = ClothCollisionData.Convexes.Num();
 	const int32 NumBoxes = ClothCollisionData.Boxes.Num();
+	const int32 NumExtrudedCapsules = ClothCollisionData.ExtrudedTaperedCapsules.Num();
 	const int32 NumLevelSets = InClothCollisionDataExtended.LevelSets.Num();
 	const int32 NumSkinnedLevelSets = InClothCollisionDataExtended.SkinnedLevelSets.Num();
 	const int32 NumMLLevelSets = InClothCollisionDataExtended.MLLevelSets.Num();
 	const int32 NumSkinnedTriangleMeshes = InClothCollisionDataExtended.SkinnedTriangleMeshes.Num();
 
 	const bool bSupportsComplexColliders = !Solver->IsLegacySolver();
-	const int32 NumSimpleColliders = NumSpheres + NumCapsules + NumConvexes + NumBoxes + NumLevelSets;
+	const int32 NumSimpleColliders = NumSpheres + NumCapsules + NumConvexes + NumBoxes + NumExtrudedCapsules + NumLevelSets;
 	const int32 NumComplexColliders = NumSkinnedLevelSets + NumMLLevelSets + NumSkinnedTriangleMeshes;
 
 	NumGeometries = NumSimpleColliders + (bSupportsComplexColliders ? NumComplexColliders : 0);
@@ -153,9 +155,9 @@ void FClothingSimulationCollider::FLODData::Add(
 
 			BoneIndices[Index] = GetMappedBoneIndex(UsedBoneIndices, Sphere0.BoneIndex);
 			checkSlow(Sphere0.BoneIndex == Sphere1.BoneIndex);
-			UE_CLOG(Sphere0.BoneIndex != Sphere1.BoneIndex,
-				LogChaosCloth, Warning, TEXT("Found a legacy cloth asset with a collision capsule spanning across two bones. This is not supported with the current system."));
-			UE_LOG(LogChaosCloth, VeryVerbose, TEXT("Found collision capsule on bone index %d."), BoneIndices[Index]);
+			UE_CLOGF(Sphere0.BoneIndex != Sphere1.BoneIndex,
+				LogChaosCloth, Warning, "Found a legacy cloth asset with a collision capsule spanning across two bones. This is not supported with the current system.");
+			UE_LOGF(LogChaosCloth, VeryVerbose, "Found collision capsule on bone index %d.", BoneIndices[Index]);
 
 			const FVec3 X0 = Sphere0.LocalPosition * InScale;
 			const FVec3 X1 = Sphere1.LocalPosition * InScale;
@@ -221,7 +223,7 @@ void FClothingSimulationCollider::FLODData::Add(
 			const FClothCollisionPrim_Sphere& Sphere = ClothCollisionData.Spheres[SphereIndex];
 
 			BoneIndices[Index] = GetMappedBoneIndex(UsedBoneIndices, Sphere.BoneIndex);
-			UE_LOG(LogChaosCloth, VeryVerbose, TEXT("Found collision sphere on bone index %d."), BoneIndices[Index]);
+			UE_LOGF(LogChaosCloth, VeryVerbose, "Found collision sphere on bone index %d.", BoneIndices[Index]);
 
 			BaseTransforms[Index] = Softs::FSolverRigidTransform3::Identity;
 
@@ -242,11 +244,10 @@ void FClothingSimulationCollider::FLODData::Add(
 		{
 			const FClothCollisionPrim_Convex& Convex = ClothCollisionData.Convexes[ConvexIndex];
 
-			// Always initialize the collision particle transforms before setting any geometry as otherwise NaNs gets detected during the bounding box updates
-			BaseTransforms[Index] = Softs::FSolverRigidTransform3::Identity;
+			BaseTransforms[Index] = Softs::FSolverRigidTransform3(Convex.LocalPosition, Convex.LocalRotation);
 
 			BoneIndices[Index] = GetMappedBoneIndex(UsedBoneIndices, Convex.BoneIndex);
-			UE_LOG(LogChaosCloth, VeryVerbose, TEXT("Found collision convex on bone index %d."), BoneIndices[Index]);
+			UE_LOGF(LogChaosCloth, VeryVerbose, "Found collision convex on bone index %d.", BoneIndices[Index]);
 
 			TArray<FConvex::FPlaneType> Planes;
 			TArray<TArray<int32>> FaceIndices;
@@ -256,11 +257,11 @@ void FClothingSimulationCollider::FLODData::Add(
 
 			if (NumSurfacePoints < 4)
 			{
-				UE_LOG(LogChaosCloth, Warning, TEXT("Invalid convex collision: not enough surface points."));
+				UE_LOGF(LogChaosCloth, Warning, "Invalid convex collision: not enough surface points.");
 			}
 			else if (NumFaces < 4)
 			{
-				UE_LOG(LogChaosCloth, Warning, TEXT("Invalid convex collision: not enough faces."));
+				UE_LOGF(LogChaosCloth, Warning, "Invalid convex collision: not enough faces.");
 			}
 			else
 			{
@@ -273,12 +274,12 @@ void FClothingSimulationCollider::FLODData::Add(
 					FPlane NormalizedPlane(Plane);
 					if (!NormalizedPlane.Normalize())
 					{
-						UE_LOG(LogChaosCloth, Warning, TEXT("Invalid convex collision: bad plane normal."));
+						UE_LOGF(LogChaosCloth, Warning, "Invalid convex collision: bad plane normal.");
 						break;
 					}
 					if (!Face.Indices.Num())
 					{
-						UE_LOG(LogChaosCloth, Warning, TEXT("Invalid convex collision: no face indices, this asset might be using a deprecated Apex collision shape."));
+						UE_LOGF(LogChaosCloth, Warning, "Invalid convex collision: no face indices, this asset might be using a deprecated Apex collision shape.");
 						break;
 					}
 					const FConvex::FVec3Type Normal(static_cast<FVector>(NormalizedPlane));
@@ -305,7 +306,7 @@ void FClothingSimulationCollider::FLODData::Add(
 			}
 			else
 			{
-				UE_LOG(LogChaosCloth, Warning, TEXT("Replacing invalid convex collision by a default unit sphere."));
+				UE_LOGF(LogChaosCloth, Warning, "Replacing invalid convex collision by a default unit sphere.");
 				Solver->SetCollisionGeometry(CollisionRangeId, Index, MakeImplicitObjectPtr<FSphere>(FVec3(0.0f), 1.0f));  // Default to a unit sphere to replace the faulty convex
 			}
 		}
@@ -322,15 +323,33 @@ void FClothingSimulationCollider::FLODData::Add(
 			BaseTransforms[Index] = Softs::FSolverRigidTransform3(Box.LocalPosition, Box.LocalRotation);
 			
 			BoneIndices[Index] = GetMappedBoneIndex(UsedBoneIndices, Box.BoneIndex);
-			UE_LOG(LogChaosCloth, VeryVerbose, TEXT("Found collision box on bone index %d."), BoneIndices[Index]);
+			UE_LOGF(LogChaosCloth, VeryVerbose, "Found collision box on bone index %d.", BoneIndices[Index]);
 
 			const FVec3 HalfExtents = Box.HalfExtents * InScale;
 			Solver->SetCollisionGeometry(CollisionRangeId, Index, MakeImplicitObjectPtr<TBox<FReal, 3>>(-HalfExtents, HalfExtents));
 		}
 	}
+
+	// Extruded Tapered Capsules
+	const int32 ExtrudedCapsuleIndexOffset = BoxIndexOffset + NumBoxes;
+	if (NumExtrudedCapsules != 0)
+	{
+		for (int32 Index = ExtrudedCapsuleIndexOffset, ExtrudedCapsuleIndex = 0; ExtrudedCapsuleIndex < NumExtrudedCapsules; ++Index, ++ExtrudedCapsuleIndex)
+		{
+			const FClothCollisionPrim_ExtrudedTaperedCapsule ExtrudedCapsule = ClothCollisionData.ExtrudedTaperedCapsules[ExtrudedCapsuleIndex];
+			BaseTransforms[Index] = Softs::FSolverRigidTransform3::Identity;
+
+			BoneIndices[Index] = GetMappedBoneIndex(UsedBoneIndices, ExtrudedCapsule.BoneIndex);
+			UE_LOGF(LogChaosCloth, VeryVerbose, "Found collision ExtrudedCapsule on bone index %d.", BoneIndices[Index]);
+
+			const FVec3f MajorAxis = FVec3f(ExtrudedCapsule.LocalRotation.RotateVector(FVector::UpVector));
+			const FVec3f MinorAxis = FVec3f(ExtrudedCapsule.LocalRotation.RotateVector(FVector::ForwardVector));
+			Solver->SetCollisionGeometry(CollisionRangeId, Index, MakeImplicitObjectPtr<FExtrudedTaperedCapsule>(FVec3f(ExtrudedCapsule.LocalPosition * InScale), MajorAxis, MinorAxis, ExtrudedCapsule.Length * InScale * .5f, ExtrudedCapsule.Width * InScale * .5f, ExtrudedCapsule.Radius1 * InScale, ExtrudedCapsule.Radius2 * InScale));
+		}
+	}
 	
 	// Level sets
-	const int32 LevelSetIndexOffset = BoxIndexOffset + NumBoxes;
+	const int32 LevelSetIndexOffset = ExtrudedCapsuleIndexOffset + NumExtrudedCapsules;
 	if (NumLevelSets != 0)
 	{
 		for (int32 Index = LevelSetIndexOffset, LevelSetIndex = 0; LevelSetIndex < NumLevelSets; ++Index, ++LevelSetIndex)
@@ -339,7 +358,7 @@ void FClothingSimulationCollider::FLODData::Add(
 			BaseTransforms[Index] = Softs::FSolverRigidTransform3::Identity;
 
 			BoneIndices[Index] = GetMappedBoneIndex(UsedBoneIndices, InClothCollisionDataExtended.LevelSets[LevelSetIndex].BoneIndex);
-			UE_LOG(LogChaosCloth, VeryVerbose, TEXT("Found collision level set on bone index %d."), BoneIndices[Index]);
+			UE_LOGF(LogChaosCloth, VeryVerbose, "Found collision level set on bone index %d.", BoneIndices[Index]);
 
 			// Setup the collision particle geometry
 			FImplicitObjectPtr TransformedLevelSet = MakeImplicitObjectPtr<TImplicitObjectTransformed<FReal, 3>>(InClothCollisionDataExtended.LevelSets[LevelSetIndex].LevelSet->DeepCopyGeometry(),
@@ -348,7 +367,7 @@ void FClothingSimulationCollider::FLODData::Add(
 		}
 	}
 
-	UE_LOG(LogChaosCloth, VeryVerbose, TEXT("Added collisions: %d spheres, %d capsules, %d convexes, %d boxes, %d level sets."), NumSpheres, NumCapsules, NumConvexes, NumBoxes, NumLevelSets);
+	UE_LOGF(LogChaosCloth, VeryVerbose, "Added collisions: %d spheres, %d capsules, %d convexes, %d boxes, %d extruded tapered capsules, %d level sets.", NumSpheres, NumCapsules, NumConvexes, NumBoxes, NumExtrudedCapsules, NumLevelSets);
 
 	if (bSupportsComplexColliders)
 	{
@@ -364,7 +383,7 @@ void FClothingSimulationCollider::FLODData::Add(
 			BaseTransforms[Index] = Softs::FSolverRigidTransform3::Identity;
 
 			BoneIndices[Index] = GetMappedBoneIndex(UsedBoneIndices, InClothCollisionDataExtended.SkinnedLevelSets[SkinnedLevelSetIndex].BoneIndex);
-			UE_LOG(LogChaosCloth, VeryVerbose, TEXT("Found collision skinned level set on bone index %d."), BoneIndices[Index]);
+			UE_LOGF(LogChaosCloth, VeryVerbose, "Found collision skinned level set on bone index %d.", BoneIndices[Index]);
 
 			FImplicitObjectPtr SkinnedLevelSet = InClothCollisionDataExtended.SkinnedLevelSets[SkinnedLevelSetIndex].WeightedLevelSet->DeepCopyGeometry();
 			ComplexColliders->AddSkinnedLevelSet(Index, InClothCollisionDataExtended.SkinnedLevelSets[SkinnedLevelSetIndex].MappedSkinnedBones, SkinnedLevelSet);
@@ -378,7 +397,7 @@ void FClothingSimulationCollider::FLODData::Add(
 			BaseTransforms[Index] = Softs::FSolverRigidTransform3::Identity;
 
 			BoneIndices[Index] = GetMappedBoneIndex(UsedBoneIndices, InClothCollisionDataExtended.MLLevelSets[MLLevelsetIndex].BoneIndex);
-			UE_LOG(LogChaosCloth, VeryVerbose, TEXT("Found collision ml level set on bone index %d."), BoneIndices[Index]);
+			UE_LOGF(LogChaosCloth, VeryVerbose, "Found collision ml level set on bone index %d.", BoneIndices[Index]);
 
 			FImplicitObjectPtr MLLevelSet = InClothCollisionDataExtended.MLLevelSets[MLLevelsetIndex].MLLevelSet->CopyGeometry();
 			ComplexColliders->AddMLLevelSet(Index, InClothCollisionDataExtended.MLLevelSets[MLLevelsetIndex].MappedActiveBoneIndices, MLLevelSet);
@@ -392,7 +411,7 @@ void FClothingSimulationCollider::FLODData::Add(
 			BaseTransforms[Index] = Softs::FSolverRigidTransform3::Identity;
 
 			BoneIndices[Index] = GetMappedBoneIndex(UsedBoneIndices, InClothCollisionDataExtended.SkinnedTriangleMeshes[SkinnedTriMeshIndex].BoneIndex);
-			UE_LOG(LogChaosCloth, VeryVerbose, TEXT("Found collision ml level set on bone index %d."), BoneIndices[Index]);
+			UE_LOGF(LogChaosCloth, VeryVerbose, "Found collision skinned triangle mesh on bone index %d.", BoneIndices[Index]);
 
 			FImplicitObjectPtr SkinnedTriMesh = InClothCollisionDataExtended.SkinnedTriangleMeshes[SkinnedTriMeshIndex].SkinnedTriangleMesh->CopyGeometry();
 			ComplexColliders->AddSkinnedTriangleMesh(Index, InClothCollisionDataExtended.SkinnedTriangleMeshes[SkinnedTriMeshIndex].MappedSkinnedBones, SkinnedTriMesh);
@@ -521,36 +540,6 @@ void FClothingSimulationCollider::ExtractPhysicsAssetCollision(
 	const UPhysicsAsset* PhysicsAsset,
 	const FReferenceSkeleton* ReferenceSkeleton,
 	FClothCollisionData& ClothCollisionData,
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	TArray<FLevelSetCollisionData>& LevelSetCollisions,
-	TArray<FSkinnedLevelSetCollisionData>& SkinnedLevelSetCollisions,
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	TArray<int32>& UsedBoneIndices,
-	bool bUseSphylsOnly,
-	bool bSkipMissingBones)
-{
-	FClothCollisionDataExtended ExtendedCollisionData;
-	TArray<int32> UsedSubBoneIndices;
-	ExtractPhysicsAssetCollision(PhysicsAsset, ReferenceSkeleton, ClothCollisionData, ExtendedCollisionData, UsedBoneIndices, UsedSubBoneIndices, bUseSphylsOnly, bSkipMissingBones);
-	LevelSetCollisions = MoveTemp(ExtendedCollisionData.LevelSets);
-	SkinnedLevelSetCollisions = MoveTemp(ExtendedCollisionData.SkinnedLevelSets);
-
-	// Append SubBones and reindex
-	const int32 Offset = UsedBoneIndices.Num();
-	UsedBoneIndices.Append(UsedSubBoneIndices);
-	for (Chaos::FSkinnedLevelSetCollisionData& SkinnedLevelSetData : SkinnedLevelSetCollisions)
-	{
-		for (int32& MappedBone : SkinnedLevelSetData.MappedSkinnedBones)
-		{
-			MappedBone += Offset;
-		}
-	}
-}
-
-void FClothingSimulationCollider::ExtractPhysicsAssetCollision(
-	const UPhysicsAsset* PhysicsAsset,
-	const FReferenceSkeleton* ReferenceSkeleton,
-	FClothCollisionData& ClothCollisionData,
 	FClothCollisionDataExtended& ClothCollisionDataExtended,
 	TArray<int32>& UsedBoneIndices,
 	TArray<int32>& UsedSubBoneIndices,
@@ -633,7 +622,19 @@ void FClothingSimulationCollider::ExtractPhysicsAssetCollision(
 			// Add tapered capsules
 			for (const FKTaperedCapsuleElem& TaperedCapsuleElem : AggGeom.TaperedCapsuleElems)
 			{
-				if (TaperedCapsuleElem.Length == 0 && !TaperedCapsuleElem.bOneSidedCollision)
+				if (TaperedCapsuleElem.IsExtruded())
+				{
+					FClothCollisionPrim_ExtrudedTaperedCapsule Capsule;
+					Capsule.LocalPosition = TaperedCapsuleElem.Center;
+					Capsule.LocalRotation = TaperedCapsuleElem.Rotation.Quaternion();
+					Capsule.Length = TaperedCapsuleElem.Length;
+					Capsule.Width = TaperedCapsuleElem.Width;
+					Capsule.Radius1 = TaperedCapsuleElem.Radius0;
+					Capsule.Radius2 = TaperedCapsuleElem.Radius1;
+					Capsule.BoneIndex = MappedBoneIndex;
+					ClothCollisionData.ExtrudedTaperedCapsules.Add(MoveTemp(Capsule));
+				}
+				else if (TaperedCapsuleElem.Length == 0 && !TaperedCapsuleElem.IsOneSidedCollision())
 				{
 					// Add extracted sphere collision data
 					FClothCollisionPrim_Sphere Sphere;
@@ -660,7 +661,7 @@ void FClothingSimulationCollider::ExtractPhysicsAssetCollision(
 					FClothCollisionPrim_SphereConnection SphereConnection;
 					SphereConnection.SphereIndices[0] = ClothCollisionData.Spheres.Add(Sphere0);
 					SphereConnection.SphereIndices[1] = ClothCollisionData.Spheres.Add(Sphere1);
-					if (TaperedCapsuleElem.bOneSidedCollision)
+					if (TaperedCapsuleElem.IsOneSidedCollision())
 					{
 						SphereConnection.OneSidedPlaneNormal = TaperedCapsuleElem.Rotation.RotateVector(FVector::ForwardVector);
 					}
@@ -845,11 +846,10 @@ void FClothingSimulationCollider::Add(FClothingSimulationSolver* Solver, FClothi
 	// Initialize scale
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	const FVec3 Scale3D = (FVec3)Cloth->GetMesh()->GetComponentToWorldTransform().GetScale3D();
-	UE_CLOG(FMath::Abs(Scale3D.X - Scale3D.Y) > KINDA_SMALL_NUMBER || FMath::Abs(Scale3D.X - Scale3D.Z) > KINDA_SMALL_NUMBER,
-		LogChaosCloth, Warning, TEXT(
-			"Object '%s' has a non uniform scale, and has a cloth simulation attached. "
+	UE_CLOGF(FMath::Abs(Scale3D.X - Scale3D.Y) > KINDA_SMALL_NUMBER || FMath::Abs(Scale3D.X - Scale3D.Z) > KINDA_SMALL_NUMBER,
+		LogChaosCloth, Warning, "Object '%ls' has a non uniform scale, and has a cloth simulation attached. "
 			"The collision volumes might no longer correctly match the shape of the mesh. "
-			"Please update this component transform scale with the same value for all scale axis."),
+			"Please update this component transform scale with the same value for all scale axis.",
 		*Cloth->GetMesh()->GetDebugName());
 	Scale = Scale3D.X;
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
@@ -1006,12 +1006,6 @@ TConstArrayView<FImplicitObjectPtr> FClothingSimulationCollider::GetCollisionGeo
 
 	const int32 CollisionRangeId = GetCollisionRangeId(Solver, Cloth, CollisionDataType);
 	return CollisionRangeId != INDEX_NONE ? Solver->GetCollisionGeometryView(CollisionRangeId) : TConstArrayView<FImplicitObjectPtr>();
-}
-
-TConstArrayView<TUniquePtr<FImplicitObject>> FClothingSimulationCollider::GetCollisionGeometries(const FClothingSimulationSolver* Solver, const FClothingSimulationCloth* Cloth, ECollisionDataType CollisionDataType) const
-{
-	check(false);
-	return TConstArrayView<TUniquePtr<FImplicitObject>>();
 }
 
 TConstArrayView<bool> FClothingSimulationCollider::GetCollisionStatus(const FClothingSimulationSolver* Solver, const FClothingSimulationCloth* Cloth, ECollisionDataType CollisionDataType) const

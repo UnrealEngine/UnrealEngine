@@ -344,6 +344,9 @@ class ListenerClient(QtCore.QObject):
         self.delegates: Dict[str, Optional[Callable[[Dict], None]]] = {
             "state": None,
             "get sync status": None,
+            "live log data": None,
+            "start live log stream": None,
+            "stop live log stream": None,
         }
 
         self.async_msg_states: dict[uuid.UUID, dict] = {}
@@ -583,6 +586,28 @@ class ListenerClient(QtCore.QObject):
                 if self.receive_file_failed_delegate:
                     self.receive_file_failed_delegate(message['source'],
                                                       message['error'])
+
+        elif "start live log stream" in message:
+            if message['start live log stream'] is True:
+                LOGGER.debug("Live log stream started successfully")
+            else:
+                LOGGER.warning(f"Failed to start live log stream: {message.get('error', 'Unknown error')}")
+
+        elif "stop live log stream" in message:
+            if message['stop live log stream'] is True:
+                LOGGER.debug("Live log stream stopped successfully")
+            else:
+                # This may happen when SBL auto-stops the stream when the UE process dies before Python tries to stop it.
+                LOGGER.debug(f"Stop live log stream response: {message.get('error', 'Unknown error')}")
+
+        elif "live log stream terminated" in message:
+            if message['live log stream terminated'] is True:
+                log_file_path = message.get('log_file_path', 'unknown')
+                reason = message.get('reason', 'unknown reason')
+                LOGGER.info(f"Live log stream terminated for {log_file_path}: {reason}")
+            else:
+                LOGGER.warning(f"Live log stream termination notification failed: {message.get('error', 'Unknown error')}")
+
         else:
             LOGGER.error(f'Unhandled message: {message}')
             raise ValueError

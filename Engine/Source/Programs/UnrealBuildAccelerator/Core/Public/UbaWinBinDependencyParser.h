@@ -2,16 +2,15 @@
 
 #pragma once
 
+#include "UbaAlgorithm.h"
+#include "UbaFunctional.h"
 #include "UbaPlatform.h"
 #include "UbaStringBuffer.h"
-#include <algorithm>
 
 #if !defined(UBA_IS_DETOURED_INCLUDE)
-#define True_CreateFileW ::CreateFileW
 #define True_CreateFileMappingW ::CreateFileMappingW
 #define True_MapViewOfFile ::MapViewOfFile
 #define True_UnmapViewOfFile ::UnmapViewOfFile
-#define True_GetFileSizeEx ::GetFileSizeEx
 #endif
 
 namespace uba
@@ -21,6 +20,8 @@ namespace uba
 	};
 
 	// These dlls should _always_ exist on all machines so we can filter them out from the list of imports to copy
+	// It should somewhat match what is found in Computer\HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\Session Manager\KnownDLLs
+	// but also take info from wine source code which dlls that are custom implemented for wine.
 	static const wchar_t* g_knownSystemFiles[] = // Sorted lowercase
 	{
 		L"advapi32.dll",
@@ -67,7 +68,10 @@ namespace uba
 		L"sechost.dll",
 		L"setupapi.dll",
 		L"shell32.dll",
+		L"shlwapi.dll",
 		L"sspicli.dll",
+		L"tbs.dll",
+		L"traffic.dll",
 		L"ucrtbase.dll",
 		L"umpdc.dll",
 		L"umppc17706.dll",
@@ -91,7 +95,7 @@ namespace uba
 		else
 			nameLower.Append(fileName);
 		nameLower.MakeLower();
-		return std::binary_search(g_knownSystemFiles, g_knownSystemFiles + sizeof_array(g_knownSystemFiles), nameLower.data, [](const wchar_t* a, const wchar_t* b) { return TStrcmp(a, b) < 0; });
+		return uba::BinarySearch(g_knownSystemFiles, g_knownSystemFiles + sizeof_array(g_knownSystemFiles), nameLower.data, [](const wchar_t* a, const wchar_t* b) { return TStrcmp(a, b) < 0; });
 	}
 
 	inline DWORD GetOffset(DWORD rva, PIMAGE_SECTION_HEADER psh, PIMAGE_NT_HEADERS pnt)
@@ -107,7 +111,7 @@ namespace uba
 
 	DWORD UbaExceptionHandlerAllowAccessViolation(DWORD code, _EXCEPTION_POINTERS* info, const tchar* fileName);
 
-	inline bool FindImportsInMem(const tchar* fileName, void* mem, u64 memSize, const Function<void(const tchar* import, bool isKnown, const char* const* importLoaderPaths)>& func)
+	inline bool FindImportsInMem(StringView fileName, void* mem, u64 memSize, const Function<void(const tchar* import, bool isKnown, const tchar* const* importLoaderPaths)>& func, StringBufferBase& outError)
 	{
 		auto hdrs = (PIMAGE_NT_HEADERS)(PCHAR(mem) + PIMAGE_DOS_HEADER(mem)->e_lfanew);
 		auto pSech=IMAGE_FIRST_SECTION(hdrs);
@@ -122,46 +126,52 @@ namespace uba
 			while(true)
 			{
 				if (u64((u8*)importDesc - (u8*)mem) + sizeof(IMAGE_IMPORT_DESCRIPTOR) > memSize)
-					return false;
+					return outError.Appendf(TC("Import parsing error1: %.*s"), fileName.count, fileName.data).ToFalse();
 				if (importDesc->Name == NULL)
 					break;
 				char* name = (PCHAR)((DWORD_PTR)mem + GetOffset(importDesc->Name, pSech, hdrs));
 				if (u64((u8*)name - (u8*)mem) + 2 > memSize)
-					return false;
+					return outError.Appendf(TC("Import parsing error2: %.*s"), fileName.count, fileName.data).ToFalse();
 				StringBuffer<256> wname;
 				wname.Append(name);
 				func(wname.data, IsKnownSystemFile(wname.data), nullptr);
 				++importDesc;
 			}
 		}
-		__except(UbaExceptionHandlerAllowAccessViolation(GetExceptionCode(), GetExceptionInformation(), fileName))
+		__except(UbaExceptionHandlerAllowAccessViolation(GetExceptionCode(), GetExceptionInformation(), fileName.data))
 		{
 			return false;
 		}
 		return true;
 	}
 
-	inline bool ParseBinary(const StringView& filePath, const StringView& originalPath, BinaryInfo& outInfo, const Function<void(const tchar* import, bool isKnown, const char* const* importLoaderPaths)>& func, StringBufferBase& outError)
+	inline bool ParseBinary(const StringView& filePath, const StringView& originalPath, BinaryInfo& outInfo, const Function<void(const tchar* import, bool isKnown, const tchar* const* importLoaderPaths)>& func, StringBufferBase& outError)
 	{
 		if (filePath.EndsWith(TCV(".bat")))
+		{
+			outError.Appendf(TC("Batch file has no dependencies: %.*s"), filePath.count, filePath.data);
 			return true;
-		HANDLE fileHandle = True_CreateFileW(filePath.data, GENERIC_READ, FILE_SHARE_READ, 0, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_SEQUENTIAL_SCAN, 0);
+		}
+		HANDLE fileHandle = ::CreateFileW(filePath.data, GENERIC_READ, FILE_SHARE_READ, 0, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_SEQUENTIAL_SCAN, 0);
 		if (fileHandle == INVALID_HANDLE_VALUE)
+		{
+			outError.Appendf(TC("File not found: %.*s"), filePath.count, filePath.data);
 			return true;
+		}
+
 		auto closeFileHandle = MakeGuard([&]() { CloseHandle(fileHandle); });
 		HANDLE fileMapping = True_CreateFileMappingW(fileHandle, NULL, PAGE_READONLY, 0, 0, NULL);
 		if (!fileMapping)
-			return false;
+			return outError.Appendf(TC("Failed to create mapping: %.*s"), filePath.count, filePath.data).ToFalse();
 		auto closeMappingHandle = MakeGuard([&]() { CloseHandle(fileMapping); });
 		void* mem = True_MapViewOfFile(fileMapping, FILE_MAP_READ, 0, 0, 0);
 		if (!mem)
-			return false;
-		LARGE_INTEGER fileSize;
-		if (!True_GetFileSizeEx(fileHandle, &fileSize))
-			return false;
-
+			return outError.Appendf(TC("Failed to map view of mapping: %.*s"), filePath.count, filePath.data).ToFalse();
 		auto unmap = MakeGuard([&]() { True_UnmapViewOfFile(mem); });
+		LARGE_INTEGER fileSize;
+		if (!::GetFileSizeEx(fileHandle, &fileSize))
+			return outError.Appendf(TC("Failed to get size of file: %.*s"), filePath.count, filePath.data).ToFalse();
 
-		return FindImportsInMem(filePath.data, mem, fileSize.QuadPart, func);
+		return FindImportsInMem(filePath, mem, fileSize.QuadPart, func, outError);
 	}
 }

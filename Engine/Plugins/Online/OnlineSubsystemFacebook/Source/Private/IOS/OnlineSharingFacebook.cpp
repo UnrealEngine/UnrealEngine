@@ -3,6 +3,8 @@
 
 // Module includes
 #include "OnlineSharingFacebook.h"
+#include "Apple/AppleAsyncTask.h"
+#include "Apple/AppleStringUtils.h"
 #include "OnlineSubsystemFacebookPrivate.h"
 #include "OnlineIdentityFacebook.h"
 

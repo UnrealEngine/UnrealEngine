@@ -57,6 +57,7 @@ UInterchangeBaseNode* FMaterialXSurfaceUnlitShader::Translate(mx::NodePtr Surfac
 		}
 	}
 
+	AnalyticsAttributes.Emplace(TEXT("ShaderType"), TEXT("Surface Unlit"));
 	return SurfaceUnlitShaderNode;
 }
 #endif

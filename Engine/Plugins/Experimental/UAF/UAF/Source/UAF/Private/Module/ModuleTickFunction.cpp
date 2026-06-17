@@ -6,12 +6,14 @@
 #include "AnimNextStats.h"
 #include "RigVMRuntimeDataRegistry.h"
 #include "Algo/TopologicalSort.h"
-#include "Component/AnimNextWorldSubsystem.h"
+#include "CrashReporter/CrashReporterHandler.h"
 #include "Module/AnimNextModule.h"
 #include "Module/AnimNextModuleInstance.h"
 #include "Module/ModuleTaskContext.h"
 #include "Module/RigUnit_AnimNextModuleEvents.h"
 #include "Module/ModuleEvents.h"
+#include "Module/SystemReference.h"
+#include "Module/UAFWeakSystemReference.h"
 #include "TraitCore/TraitEventList.h"
 
 namespace UE::UAF
@@ -34,17 +36,20 @@ namespace UE::UAF
 
 void FModuleEventTickFunction::Initialize(float InDeltaTime)
 {
-	ModuleInstance->RunRigVMEvent(FRigUnit_AnimNextInitializeEvent::EventName, InDeltaTime);
+	UAF_CRASH_REPORTER_SCOPE(ModuleInstance->GetObject(), ModuleInstance->GetSystem(), Initialize);
+	ModuleInstance->RunScriptEvent(InitializeEvent, InDeltaTime);
 }
 
 void FModuleEventTickFunction::ExecuteBindings_WT(float InDeltaTime)
 {
-	ModuleInstance->RunRigVMEvent(FRigUnit_AnimNextExecuteBindings_WT::EventName, InDeltaTime);
+	UAF_CRASH_REPORTER_SCOPE(ModuleInstance->GetObject(), ModuleInstance->GetSystem(), ExecuteBindings_WT);
+	ModuleInstance->RunScriptEvent(ExecuteBindings_WTEvent, InDeltaTime);
 }
 
 void FModuleEventTickFunction::EndTick(float DeltaTime)
 {
 	SCOPED_NAMED_EVENT(UAF_Module_EndTick, FColor::Orange);
+	UAF_CRASH_REPORTER_SCOPE(ModuleInstance->GetObject(), ModuleInstance->GetSystem(), EndTick);
 
 	// Give module a chance to finish up processing
 	ModuleInstance->EndExecution(DeltaTime);
@@ -56,14 +61,14 @@ void FModuleEventTickFunction::EndTick(float DeltaTime)
 	FTraitEventList MainThreadActionEventList;
 	if (!ModuleInstance->OutputEventList.IsEmpty())
 	{
-		for (FAnimNextTraitEventPtr& Event : ModuleInstance->OutputEventList)
+		for (FAnimNextTraitEventPtr& OutputEvent : ModuleInstance->OutputEventList)
 		{
-			if (!Event->IsValid())
+			if (!OutputEvent->IsValid())
 			{
 				continue;
 			}
 
-			if (FAnimNextModule_ActionEvent* ActionEvent = Event->AsType<FAnimNextModule_ActionEvent>())
+			if (FAnimNextModule_ActionEvent* ActionEvent = OutputEvent->AsType<FAnimNextModule_ActionEvent>())
 			{
 				if (ActionEvent->IsThreadSafe())
 				{
@@ -73,7 +78,7 @@ void FModuleEventTickFunction::EndTick(float DeltaTime)
 				else
 				{
 					// Defer this action and execute it on the main thread
-					MainThreadActionEventList.Push(Event);
+					MainThreadActionEventList.Push(OutputEvent);
 				}
 			}
 		}
@@ -92,16 +97,8 @@ void FModuleEventTickFunction::EndTick(float DeltaTime)
 #endif
 		)
 		{
-			// Queue task to disable ourselves
-			RunTaskOnGameThread([ModuleHandle = ModuleInstance->Handle, WeakObject = TWeakObjectPtr<UObject>(ModuleInstance->Object)]()
-			{
-				check(IsInGameThread());
-				if (UObject* Object = WeakObject.Get())
-				{
-					UAnimNextWorldSubsystem* WorldSubsystem = UAnimNextWorldSubsystem::Get(Object);
-					WorldSubsystem->EnableHandle(ModuleHandle, false);
-				}
-			});
+			// Disable ourselves (deferred)
+			FSystemReference(*ModuleInstance).SetEnabled(false);
 		}
 	}
 
@@ -127,6 +124,9 @@ void FModuleEventTickFunction::EndTick(float DeltaTime)
 
 void FModuleEventTickFunction::ExecuteTick(float DeltaTime, ELevelTick TickType, ENamedThreads::Type CurrentThread, const FGraphEventRef& MyCompletionGraphEvent)
 {
+	LLM_SCOPE_BYNAME(TEXT("UAF"));
+	UAF_CRASH_REPORTER_SCOPE(ModuleInstance->GetObject(), ModuleInstance->GetSystem(), ExecuteTick);
+	
 	check(PostExecuteGameThreadTaskList.IsEmpty());	// Should always be empty since we move it to the game thread task
 
 	if (BatchedWorkHandle.IsValid() && GetActualEndTickGroup() != TickGroup)
@@ -187,25 +187,24 @@ void FModuleEventTickFunction::ExecuteTick(float DeltaTime, ELevelTick TickType,
 void FModuleEventTickFunction::Run(float InDeltaTime)
 {
 	SCOPED_NAMED_EVENT(UAF_Module_EventTick, FColor::Orange);
-
-	while (!PreExecuteTasks.IsEmpty())
+	UAF_CRASH_REPORTER_SCOPE(ModuleInstance->GetObject(), ModuleInstance->GetSystem(), Run);
+	
 	{
-		TOptional<TUniqueFunction<void(const FModuleTaskContext&)>> Function = PreExecuteTasks.Dequeue();
-		check(Function.IsSet());
-		Function.GetValue()(FModuleTaskContext(*ModuleInstance));
+		TUniqueFunction<void(const FModuleTaskContext&)> Function;
+		while (PreExecuteTasks.Dequeue(Function))
+		{
+			Function(FModuleTaskContext(*ModuleInstance));
+		}
 	}
 
 	if (bFirstUserEvent)
 	{
-#if ANIMNEXT_TRACE_ENABLED
+#if UAF_TRACE_ENABLED
 		ModuleInstance->bTracedThisFrame = false;
 #endif
 
-		if (bRunBindingsEvent)
-		{
-			// Execute any WT bindings
-			ExecuteBindings_WT(InDeltaTime);
-		}
+		// Execute any WT bindings, if the event is valid
+		ExecuteBindings_WT(InDeltaTime);
 
 		// Run the pending initialize if required
 		if (ModuleInstance->InitState == FAnimNextModuleInstance::EInitState::PendingInitializeEvent)
@@ -213,21 +212,25 @@ void FModuleEventTickFunction::Run(float InDeltaTime)
 			Initialize(InDeltaTime);
 			ModuleInstance->TransitionToInitState(FAnimNextModuleInstance::EInitState::FirstUpdate);
 		}
+
+		// Call module component's extension points
+		ModuleInstance->BeginExecution(InDeltaTime);
 	}
 
 	ModuleInstance->RaiseTraitEvents(ModuleInstance->InputEventList);
 
 	OnPreModuleEvent.Broadcast(FModuleTaskContext(*ModuleInstance));
 
-	ModuleInstance->RunRigVMEvent(EventName, InDeltaTime);
+	ModuleInstance->RunScriptEvent(Event, InDeltaTime);
 
 	ModuleInstance->RaiseTraitEvents(ModuleInstance->OutputEventList);
 
-	while (!PostExecuteTasks.IsEmpty())
 	{
-		TOptional<TUniqueFunction<void(const FModuleTaskContext&)>> Function = PostExecuteTasks.Dequeue();
-		check(Function.IsSet());
-		Function.GetValue()(FModuleTaskContext(*ModuleInstance));
+		TUniqueFunction<void(const FModuleTaskContext&)> Function;
+		while (PostExecuteTasks.Dequeue(Function))
+		{
+			Function(FModuleTaskContext(*ModuleInstance));
+		}
 	}
 
 	if (bLastUserEvent)
@@ -301,7 +304,7 @@ FString FModuleEventTickFunction::DiagnosticMessage()
 {
 	TStringBuilder<256> Builder;
 	Builder.Append(TEXT("UAF: "));
-	EventName.AppendString(Builder);
+	Event.GetEventName().AppendString(Builder);
 	return Builder.ToString();
 }
 
@@ -309,6 +312,7 @@ void FModuleEventTickFunction::RunTaskOnGameThread(TUniqueFunction<void(void)>&&
 {
 	if (!InFunction)
 	{
+		UE_LOGF(LogAnimation, Warning, "ModuleEventTickFunction::RunTaskOnGameThread: Could not run task - InFunction is not valid.");
 		return;
 	}
 

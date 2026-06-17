@@ -20,7 +20,7 @@ public:
 	}
 
 	template <typename T>
-	TSharedPtr<T> HasSubOp()
+	bool HasSubOp()
 	{
 		for (auto& SubOp : SubOps)
 		{

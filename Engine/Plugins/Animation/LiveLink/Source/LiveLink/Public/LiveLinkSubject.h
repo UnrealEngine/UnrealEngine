@@ -42,6 +42,14 @@ struct FLiveLinkTimeSynchronizationData
 	FFrameTime SyncStartTime;
 };
 
+/** Struct used to cache information that needs to be accessed on the Game Thread by Timed Data Monitor. */
+struct FTimedDataMonitorInfo
+{
+	FTimedDataChannelSampleTime OldestDataTime;
+	FTimedDataChannelSampleTime NewestDataTime;
+	TArray<FTimedDataChannelSampleTime> DataTimes;
+};
+
 DECLARE_DELEGATE_OneParam(FOnStateChanged, ELiveLinkSubjectState /*NewState*/);
 
 /**
@@ -83,9 +91,6 @@ public:
 	virtual bool HasStaticDataBeenRebroadcasted() const override { return bRebroadcastStaticDataSent; }
 	virtual void SetStaticDataAsRebroadcasted(const bool bInSent) override { bRebroadcastStaticDataSent = bInSent; }
 
-	UE_DEPRECATED(5.6, "Replaced with a new version of PreprocessFrame that also provides const static data.")
-	UE_API virtual void PreprocessFrame(FLiveLinkFrameDataStruct& InOutFrameData) override;
-	
 	UE_API virtual void PreprocessFrame(const FLiveLinkStaticDataStruct& InStaticData, FLiveLinkFrameDataStruct& InOutFrameData) override;
 	UE_API virtual bool IsPaused() const override;
 	UE_API virtual void PauseSubject() override;
@@ -94,6 +99,11 @@ public:
 protected:
 	virtual const FLiveLinkSubjectFrameData& GetFrameSnapshot() const override { return FrameSnapshot; }
 	friend class FLiveLinkClient;
+
+public:
+	UE_API virtual bool EvaluateFrame(TSubclassOf<ULiveLinkRole> InDesiredRole, FLiveLinkSubjectFrameData& OutFrame) override;
+
+protected:
 	//~ End ILiveLinkSubject Interface
 
 	//~Begin ITimedDataSource Interface
@@ -194,6 +204,11 @@ private:
 	/** Update the cached state for this subject. */
 	UE_API void UpdateState();
 
+	//~ Updates cached timed data monitor information from the LiveLink thread (either Game Thread or dedicated thread in Live Link Hub)
+	void UpdateCachedOldestDataTime();
+	void UpdateCachedNewestDataTime();
+	void UdpateCachedDataTimes();
+
 protected:
 	/** The role the subject was build with */
 	TSubclassOf<ULiveLinkRole> Role;
@@ -292,6 +307,15 @@ private:
 
 	/** Last frame ID that was rebroadcasted. Used to avoid LiveLinkClient from rebroadcasting the same frame twice when transmitting evaluated data. */
 	FLiveLinkFrameIdentifier LastRebroadcastFrameId = 0;
+
+	/** 
+	 * This struct is updated on the LiveLink thread (either GameThread or dedicated thread in Live Link Hub).
+	 * Then it's accessed by TimedDataMonitor on the GameThread.
+	 */
+	FTimedDataMonitorInfo CachedTimeDataMonitorInfo;
+
+	/** Critical section used to protect access to the cached timed data monitor information. */
+	mutable FCriticalSection CachedTimedDataMonitorInfoCS;
 	
 	/** 
 	 * Evaluation can be done on any thread so we need to protect statistic logging 
@@ -301,6 +325,9 @@ private:
 
 	/** Used to protect access to translators, preprocessors and interpolation processors since they can be set and accessed in different threads. */
 	mutable FCriticalSection SettingsCriticalSection;
+
+	/** Read-write lock to protect FrameSnapshot access. Allows multiple concurrent readers (EvaluateFrame_AnyThread) but exclusive writer access (Update). */
+	mutable FRWLock FrameSnapshotRWLock;
 };
 
 #undef UE_API

@@ -26,18 +26,19 @@ FRigUnit_EndProfilingTimer_Execute()
 	float Delta = UKismetAnimationLibrary::K2_EndProfilingTimer(false);
 	if(MeasurementsLeft > 0)
 	{
-		AccumulatedTime += Delta / float(FMath::Max(NumberOfMeasurements, 1));
+		AccumulatedTime += Delta;
 		MeasurementsLeft--;
 
 		if (MeasurementsLeft == 0)
 		{
+			AverageTime = AccumulatedTime / float(FMath::Max(NumberOfMeasurements, 1));
 			if (Prefix.IsEmpty())
 			{
-				UE_CONTROLRIG_RIGUNIT_LOG_MESSAGE(TEXT("%0.3f ms (%d runs)."), AccumulatedTime, FMath::Max(NumberOfMeasurements, 1));
+				UE_CONTROLRIG_RIGUNIT_LOG_MESSAGE(TEXT("%0.3f ms (%d runs)."), AverageTime, FMath::Max(NumberOfMeasurements, 1));
 			}
 			else
 			{
-				UE_CONTROLRIG_RIGUNIT_LOG_MESSAGE(TEXT("[%s] %0.3f ms (%d runs)."), *Prefix, AccumulatedTime, FMath::Max(NumberOfMeasurements, 1));
+				UE_CONTROLRIG_RIGUNIT_LOG_MESSAGE(TEXT("[%s] %0.3f ms (%d runs)."), *Prefix, AverageTime, FMath::Max(NumberOfMeasurements, 1));
 			}
 		}
 	}

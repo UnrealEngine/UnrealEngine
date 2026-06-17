@@ -54,7 +54,7 @@ public:
 	FText GetAddressRangeText() const
 	{
 		TStringBuilder<64> Sb;
-		Sb.Appendf(TEXT("0x%016llX-0x%016llX"), Module->Base, Module->Base + Module->Size);
+		Sb.Appendf(TEXT("0x%012llX-0x%012llX"), Module->Base, Module->Base + Module->Size);
 		return FText::FromStringView(Sb.ToView());
 	}
 
@@ -145,6 +145,13 @@ public:
 	FText GetSizeAsText() const
 	{
 		return FText::AsNumber(GetSize());
+	}
+
+	FText GetSizeAsToolTipText() const
+	{
+		TStringBuilder<64> Sb;
+		Sb.Appendf(TEXT("0x%X"), Module->Size);
+		return FText::FromStringView(Sb.ToView());
 	}
 
 private:
@@ -290,6 +297,7 @@ public:
 					SNew(STextBlock)
 					.ColorAndOpacity(this, &SModuleRow::GetSizeColor)
 					.Text(this, &SModuleRow::GetSizeAsText)
+					.ToolTipText(this, &SModuleRow::GetSizeAsToolTipText)
 				];
 		}
 		else
@@ -447,6 +455,19 @@ public:
 		if (ModulePin.IsValid())
 		{
 			return ModulePin->GetSizeAsText();
+		}
+		else
+		{
+			return FText();
+		}
+	}
+
+	FText GetSizeAsToolTipText() const
+	{
+		const TSharedPtr<FModule> ModulePin = WeakModule.Pin();
+		if (ModulePin.IsValid())
+		{
+			return ModulePin->GetSizeAsToolTipText();
 		}
 		else
 		{

@@ -7,7 +7,9 @@
 #include "Templates/SharedPointer.h"
 
 class ALandscape;
+class ALandscapeStreamingProxy;
 class IDetailLayoutBuilder;
+enum class ECheckBoxState : uint8;
 
 class FLandscapeProxyUIDetails : public IDetailCustomization
 {
@@ -25,6 +27,10 @@ private:
 
 	/** Returns true if SetBounds button is enabled */
 	bool IsCreateRuntimeVirtualTextureVolumeEnabled(ALandscape* InLandscapeActor) const;
+
+	/** Callbacks for the override property checkbox */
+	ECheckBoxState IsOverriddenPropertyChecked(TArray<TWeakObjectPtr<ALandscapeStreamingProxy>> InEditingStreamingProxies, FName InPropertyName) const;
+	void OnCheckStateChanged(ECheckBoxState InNewState, TArray<TWeakObjectPtr<ALandscapeStreamingProxy>> InEditingStreamingProxies, FName InPropertyName);
 	
 	/** Callback for Set Bounds button */
 	FReply CreateRuntimeVirtualTextureVolume(ALandscape* InLandscapeActor);

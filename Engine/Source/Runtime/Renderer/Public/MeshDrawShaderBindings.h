@@ -7,6 +7,7 @@
 #pragma once
 
 #include "Shader.h"
+#include "UniformBuffer.h"
 
 // Whether to assert when mesh command shader bindings were not set by the pass processor.
 // Enabled by default in debug

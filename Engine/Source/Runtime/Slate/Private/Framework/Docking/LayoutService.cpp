@@ -120,13 +120,15 @@ static FString GetLayoutStringFromIni(const FString& LayoutString, bool& bOutIsJ
 	return LayoutString
 		.Replace(TEXT("("), TEXT("{"))
 		.Replace(TEXT(")"), TEXT("}"))
-		.Replace(TEXT("\\") LINE_TERMINATOR, LINE_TERMINATOR);
+		// Consider line terminators from any supported platform, as the ini may have been saved on a different platform.
+		.Replace(TEXT("\\\n"), LINE_TERMINATOR)
+		.Replace(TEXT("\\\r\n"), LINE_TERMINATOR);
 }
 
 
 const FString& FLayoutSaveRestore::GetAdditionalLayoutConfigIni()
 {
-	static const FString IniSectionAdditionalConfig = TEXT("SlateAdditionalLayoutConfig");
+	static const FString IniSectionAdditionalConfig = "SlateAdditionalLayoutConfig";
 	return IniSectionAdditionalConfig;
 }
 
@@ -170,7 +172,7 @@ static FString GetLayoutJsonFileName(const FString& InConfigFileName)
 {
 	const FString JsonFileName = FPaths::GetBaseFilename(InConfigFileName) + TEXT(".json");
 #ifdef UE_SAVED_DIR_OVERRIDE
-	const FString UserSettingsPath = FPaths::Combine(FPlatformProcess::UserSettingsDir(), TEXT(PREPROCESSOR_TO_STRING(UE_SAVED_DIR_OVERRIDE)), TEXT("Editor"), JsonFileName);
+	const FString UserSettingsPath = FPaths::Combine(FPlatformProcess::UserSettingsDir(), TEXT(UE_STRINGIZE(UE_SAVED_DIR_OVERRIDE)), TEXT("Editor"), JsonFileName);
 #else
 	const FString UserSettingsPath = FPaths::Combine(FPlatformProcess::UserSettingsDir(), FApp::GetEpicProductIdentifier(), TEXT("Editor"), JsonFileName);
 #endif
@@ -331,13 +333,13 @@ TSharedRef<FTabManager::FLayout> FLayoutSaveRestore::LoadFromConfigPrivate(const
 				{
 					if (GConfig->RemoveKey(GetEditorLayoutsSectionName(), *KeyToRemove, InConfigFileName))
 					{
-						UE_LOG(LogLayoutService, Warning, TEXT("While key \"%s\" was not found, and older version exists (key \"%s\"). This means section \"%s\" was"
-							" created with a previous version of UE and is no longer compatible. The old key has been removed and updated with the new one."),
+						UE_LOGF(LogLayoutService, Warning, "While key \"%ls\" was not found, and older version exists (key \"%ls\"). This means section \"%ls\" was"
+							" created with a previous version of UE and is no longer compatible. The old key has been removed and updated with the new one.",
 							*LayoutNameString, *KeyToRemove, GetEditorLayoutsSectionName());
 					}
 					else
 					{
-						UE_LOG(LogLayoutService, Warning, TEXT("Could not remove old layout key %s because it exists in the fallback section %s instead of the current section %s"),
+						UE_LOGF(LogLayoutService, Warning, "Could not remove old layout key %ls because it exists in the fallback section %ls instead of the current section %ls",
 							*KeyToRemove, DefaultEditorLayoutsSectionName, GetEditorLayoutsSectionName());
 					}
 				}
@@ -456,7 +458,7 @@ void FLayoutSaveRestore::MigrateConfig( const FString& OldConfigFileName, const 
 	// remove old configuration
 	if (!GConfig->EmptySection(GetEditorLayoutsSectionName(), OldConfigFileName))
 	{
-		UE_LOG(LogLayoutService, Warning, TEXT("Could not remove old layout in %s because it is using the fallback section %s instead of the current section %s. New layout file will still be created."),
+		UE_LOGF(LogLayoutService, Warning, "Could not remove old layout in %ls because it is using the fallback section %ls instead of the current section %ls. New layout file will still be created.",
 			*OldConfigFileName, DefaultEditorLayoutsSectionName, GetEditorLayoutsSectionName());
 	}
 	GConfig->Flush(false, OldConfigFileName);

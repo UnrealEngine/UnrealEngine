@@ -46,9 +46,6 @@ namespace UE::MLDeformer
 		// ~END FMLDeformerEditorModel overrides.
 		
 		// Helpers.
-		UE_DEPRECATED(5.4, "Please use GetSamplerForTrainingAnim() or GetSamplerForActiveAnim() instead and cast those manually.")
-		FMLDeformerGeomCacheSampler* GetGeomCacheSampler() const { return nullptr; }
-
 		UE_API UMLDeformerGeomCacheModel* GetGeomCacheModel() const;
 		UE_API UMLDeformerGeomCacheVizSettings* GetGeomCacheVizSettings() const;
 		UE_API FMLDeformerGeomCacheActor* FindGeomCacheEditorActor(int32 ID) const;

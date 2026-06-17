@@ -42,7 +42,7 @@ struct FMainFrameWindowOverrides
 class IEditorMainFrameProvider : public IModularFeature
 {
 public:
-	virtual ~IEditorMainFrameProvider() {}
+	virtual ~IEditorMainFrameProvider() = default;
 
 	static FName GetModularFeatureName()
 	{

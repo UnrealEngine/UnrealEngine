@@ -33,7 +33,7 @@ bool FLuaUtils::CallFunction(lua_State* LuaState, const ANSICHAR* FunctionName)
 	const int NumResults = 0;
 	if (lua_pcall(LuaState, NumArgs, NumResults, 0) != 0)
 	{
-		UE_LOG(LogScriptPlugin, Warning, TEXT("Cannot call Lua function %s: %s"), ANSI_TO_TCHAR(FunctionName), ANSI_TO_TCHAR(lua_tostring(LuaState, -1)));
+		UE_LOGF(LogScriptPlugin, Warning, "Cannot call Lua function %ls: %ls", ANSI_TO_TCHAR(FunctionName), ANSI_TO_TCHAR(lua_tostring(LuaState, -1)));
 		bResult = false;
 	}
 	return bResult;
@@ -528,7 +528,7 @@ static int32 LuaUnrealLog(lua_State* LuaState)
 			Message += ANSI_TO_TCHAR(lua_tostring(LuaState, ArgIndex));
 		}
 	}
-	UE_LOG(LogScriptPlugin, Log, TEXT("%s"), *Message);
+	UE_LOGF(LogScriptPlugin, Log, "%ls", *Message);
 
 	return 0;
 }
@@ -561,7 +561,7 @@ static void* LuaAlloc(void *Ud, void *Ptr, size_t OldSize, size_t NewSize)
 
 static int32 LuaPanic(lua_State *lua_State)
 {
-	UE_LOG(LogScriptPlugin, Error, TEXT("PANIC: unprotected error in call to Lua API(%s)"), ANSI_TO_TCHAR(lua_tostring(lua_State, -1)));
+	UE_LOGF(LogScriptPlugin, Error, "PANIC: unprotected error in call to Lua API(%ls)", ANSI_TO_TCHAR(lua_tostring(lua_State, -1)));
 	return 0;
 }
 
@@ -631,7 +631,7 @@ bool FLuaContext::Initialize(const FString& Code, UObject* Owner)
 	}
 	else
 	{
-		UE_LOG(LogScriptPlugin, Warning, TEXT("Cannot load Lua script for %s: %s"), *Owner->GetPathName(), ANSI_TO_TCHAR(lua_tostring(LuaState, -1)));
+		UE_LOGF(LogScriptPlugin, Warning, "Cannot load Lua script for %ls: %ls", *Owner->GetPathName(), ANSI_TO_TCHAR(lua_tostring(LuaState, -1)));
 	}
 	return bResult;
 }
@@ -680,7 +680,7 @@ bool FLuaContext::CallFunction(const FString& FunctionName)
 	}
 	else
 	{
-		UE_LOG(LogScriptPlugin, Warning, TEXT("Failed to call function '%s' "), *FunctionName);
+		UE_LOGF(LogScriptPlugin, Warning, "Failed to call function '%ls' ", *FunctionName);
 	}
 
 	return bSuccess;
@@ -709,7 +709,7 @@ bool FLuaContext::SetFloatProperty(const FString& PropertyName, float NewValue)
 	}
 	else
 	{
-		UE_LOG(LogScriptPlugin, Warning, TEXT(" [LUA] Global '%s' is NaN. "), *PropertyName);
+		UE_LOGF(LogScriptPlugin, Warning, " [LUA] Global '%ls' is NaN. ", *PropertyName);
 	}
 
 	return bExists;
@@ -728,7 +728,7 @@ float FLuaContext::GetFloatProperty(const FString& PropertyName)
 	}
 	else
 	{
-		UE_LOG(LogScriptPlugin, Warning, TEXT(" [LUA] Global '%s' is NaN. "), *PropertyName);
+		UE_LOGF(LogScriptPlugin, Warning, " [LUA] Global '%ls' is NaN. ", *PropertyName);
 	}
 
 	lua_pop(LuaState, 1);
@@ -768,7 +768,7 @@ bool FLuaContext::SetObjectProperty(const FString& PropertyName, UObject* NewVal
 	}
 	else
 	{
-		UE_LOG(LogScriptPlugin, Warning, TEXT(" [LUA] Global '%s' is NaN. "), *PropertyName);
+		UE_LOGF(LogScriptPlugin, Warning, " [LUA] Global '%ls' is NaN. ", *PropertyName);
 	}
 
 	return bExists;
@@ -787,7 +787,7 @@ UObject* FLuaContext::GetObjectProperty(const FString& PropertyName)
 	}
 	else
 	{
-		UE_LOG(LogScriptPlugin, Warning, TEXT(" [LUA] Global '%s' is NaN. "), *PropertyName);
+		UE_LOGF(LogScriptPlugin, Warning, " [LUA] Global '%ls' is NaN. ", *PropertyName);
 	}
 
 	lua_pop(LuaState, 1);
@@ -817,7 +817,7 @@ bool FLuaContext::SetBoolProperty(const FString& PropertyName, bool NewValue)
 	}
 	else
 	{
-		UE_LOG(LogScriptPlugin, Warning, TEXT(" [LUA] Global '%s' is NaN. "), *PropertyName);
+		UE_LOGF(LogScriptPlugin, Warning, " [LUA] Global '%ls' is NaN. ", *PropertyName);
 	}
 
 	return bExists;
@@ -836,7 +836,7 @@ bool FLuaContext::GetBoolProperty(const FString& PropertyName)
 	}
 	else
 	{
-		UE_LOG(LogScriptPlugin, Warning, TEXT(" [LUA] Global '%s' is NaN. "), *PropertyName);
+		UE_LOGF(LogScriptPlugin, Warning, " [LUA] Global '%ls' is NaN. ", *PropertyName);
 	}
 
 	lua_pop(LuaState, 1);
@@ -863,7 +863,7 @@ bool FLuaContext::SetStringProperty(const FString& PropertyName, const FString& 
 		lua_setglobal(LuaState, TCHAR_TO_ANSI(*PropertyName));
 	}
 
-	UE_CLOG(!bExists, LogScriptPlugin, Warning, TEXT(" [LUA] Global '%s' is not a String. "), *PropertyName);
+	UE_CLOGF(!bExists, LogScriptPlugin, Warning, " [LUA] Global '%ls' is not a String. ", *PropertyName);
 	return bExists;
 }
 
@@ -880,7 +880,7 @@ FString FLuaContext::GetStringProperty(const FString& PropertyName)
 	}
 	else
 	{
-		UE_LOG(LogScriptPlugin, Warning, TEXT(" [LUA] Global '%s' is not a String. "), *PropertyName);
+		UE_LOGF(LogScriptPlugin, Warning, " [LUA] Global '%ls' is not a String. ", *PropertyName);
 	}
 
 	lua_pop(LuaState, 1);

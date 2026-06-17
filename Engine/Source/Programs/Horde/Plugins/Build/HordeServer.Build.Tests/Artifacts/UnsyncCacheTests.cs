@@ -55,7 +55,7 @@ namespace HordeServer.Tests.Artifacts
 			Assert.IsNotNull(manifest);
 
 			UnsyncFile file = manifest.Files[0];
-			Assert.AreEqual(file.Name.ToString(), "hello.txt");
+			Assert.AreEqual("hello.txt", file.Name.ToString());
 
 			int offset = 0;
 			foreach (UnsyncBlock block in file.Blocks)

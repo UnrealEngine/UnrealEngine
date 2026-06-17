@@ -2,6 +2,7 @@
 
 #include "SExportTrajectoriesWindow.h"
 
+#include "Common/ProviderLock.h"
 #include "PropertyCustomizationHelpers.h"
 #include "SSimpleTimeSlider.h"
 #include "Widgets/Input/SComboButton.h"
@@ -21,7 +22,10 @@
 #include "Framework/Application/SlateApplication.h"
 #include "Engine/Font.h"
 #include "CanvasTypes.h"
+#include "ContentBrowserModule.h"
+#include "IContentBrowserSingleton.h"
 #include "SceneView.h"
+#include "SWarningOrErrorBox.h"
 #include "Animation/DebugSkelMeshComponent.h"
 #include "Animation/Skeleton.h"
 #include "TrajectoryExportOperation.h"
@@ -113,12 +117,10 @@ void SPreviewTrajectoryViewport::ResetPreviewSkeletalMesh() const
 	// Preview traced skeletal mesh.
 	if (GameplayProvider && AnimationProvider)
 	{
-		TraceServices::FAnalysisSessionReadScope AnalysisSessionReadScope(*Session);
-
 		FSkeletalMeshInfo SkeletalMeshInfoToPreview {};
 		{
 			const int32 ScrubSampleIndex = GetSampleIndexFromTime(PreviewData->Details->ExportSettings.FrameRate, PreviewData->Timeline.ScrubTime, PreviewData->OutputTrajectory.Samples.Num());
-		
+
 			for (int i = 0; i < PreviewData->OutputTrajectory.TraceInfo.Num(); ++i)
 			{
 				if (PreviewData->OutputTrajectory.TraceInfo.Ranges[i].Contains(ScrubSampleIndex))
@@ -129,43 +131,47 @@ void SPreviewTrajectoryViewport::ResetPreviewSkeletalMesh() const
 			}
 		}
 		ensureMsgf(SkeletalMeshInfoToPreview.Id != 0, TEXT("Invalid skeletal mesh to preview. If this gets hit something went wrong."));
-		
-		if (const FSkeletalMeshInfo* SkeletalMeshInfo = AnimationProvider->FindSkeletalMeshInfo(SkeletalMeshInfoToPreview.Id /*PreviewData->Viewport.SourceSkeletalMeshInfo.Id*/))
-		{
-			if (const FObjectInfo* SkeletalMeshObjectInfo = GameplayProvider->FindObjectInfo(SkeletalMeshInfoToPreview.Id /*PreviewData->Viewport.SourceSkeletalMeshInfo.Id)*/))
-			{
-				USkeletalMesh* SkeletalMesh = TSoftObjectPtr<USkeletalMesh>(FSoftObjectPath(SkeletalMeshObjectInfo->PathName)).LoadSynchronous();
 
-				// Try the skeleton asset preview mesh as a fallback when skeletal mesh asset is not valid.
-				if (SkeletalMesh == nullptr)
+		{
+			TraceServices::FProviderReadScopeLock AnimationProviderReadScope(*AnimationProvider);
+			if (const FSkeletalMeshInfo* SkeletalMeshInfo = AnimationProvider->FindSkeletalMeshInfo(SkeletalMeshInfoToPreview.Id /*PreviewData->Viewport.SourceSkeletalMeshInfo.Id*/))
+			{
+				TraceServices::FProviderReadScopeLock GameplayProviderReadScope(*GameplayProvider);
+				if (const FObjectInfo* SkeletalMeshObjectInfo = GameplayProvider->FindObjectInfo(SkeletalMeshInfoToPreview.Id /*PreviewData->Viewport.SourceSkeletalMeshInfo.Id)*/))
 				{
-					// Ensure our skeleton is valid.
-					if (SkeletalMeshInfo->SkeletonId != 0)
+					USkeletalMesh* SkeletalMesh = TSoftObjectPtr<USkeletalMesh>(FSoftObjectPath(SkeletalMeshObjectInfo->PathName)).LoadSynchronous();
+
+					// Try the skeleton asset preview mesh as a fallback when skeletal mesh asset is not valid.
+					if (SkeletalMesh == nullptr)
 					{
-						const FObjectInfo& SkeletonObjectInfo = GameplayProvider->GetObjectInfo(SkeletalMeshInfo->SkeletonId);
-					
-						USkeleton* Skeleton = TSoftObjectPtr<USkeleton>(FSoftObjectPath(SkeletonObjectInfo.PathName)).LoadSynchronous();
-						if (Skeleton)
+						// Ensure our skeleton is valid.
+						if (SkeletalMeshInfo->SkeletonId != 0)
 						{
-							SkeletalMesh = Skeleton->GetPreviewMesh(true);
+							const FObjectInfo& SkeletonObjectInfo = GameplayProvider->GetObjectInfo(SkeletalMeshInfo->SkeletonId);
+					
+							USkeleton* Skeleton = TSoftObjectPtr<USkeleton>(FSoftObjectPath(SkeletonObjectInfo.PathName)).LoadSynchronous();
+							if (Skeleton)
+							{
+								SkeletalMesh = Skeleton->GetPreviewMesh(true);
+							}
 						}
 					}
-				}
 
-				// Assign loaded skeletal mesh.
-				if (SkeletalMesh)
-				{
-					PreviewComponent->SetSkeletalMesh(SkeletalMesh);
+					// Assign loaded skeletal mesh.
+					if (SkeletalMesh)
+					{
+						PreviewComponent->SetSkeletalMesh(SkeletalMesh);
+					}
 				}
 			}
 		}
 
 		// Run method that sets world position and bone transforms.
-		UpdatePreviewPoseFromScrubTime(AnimationProvider, GameplayProvider, 0, RewindDebugger->CurrentTraceTime());
+		UpdatePreviewPoseFromScrubTime(0, RewindDebugger->CurrentTraceTime());
 	}
 }
 
-void SPreviewTrajectoryViewport::UpdatePreviewPoseFromScrubTime(const IAnimationProvider* InAnimationProvider, const IGameplayProvider* InGameplayProvider, double InTraceStartTime, double InTraceEndTime) const
+void SPreviewTrajectoryViewport::UpdatePreviewPoseFromScrubTime(double InTraceStartTime, double InTraceEndTime) const
 {
 	if (PreviewComponent->GetSkeletalMeshAsset() == nullptr || PreviewData->SourceIndex == INDEX_NONE)
 	{
@@ -274,17 +280,8 @@ void FPreviewTrajectoryViewportClient::Tick(float DeltaTime)
 			// Get data providers for traced objets.
 			if (const TraceServices::IAnalysisSession* Session = RewindDebugger->GetAnalysisSession())
 			{
-				const IGameplayProvider* GameplayProvider = Session->ReadProvider<IGameplayProvider>("GameplayProvider");
-				const IAnimationProvider* AnimationProvider = Session->ReadProvider<IAnimationProvider>("AnimationProvider");
-
-				// Preview traced skeletal mesh.
-				if (GameplayProvider && AnimationProvider)
-				{
-					// Start reading this trace time information.
-					TraceServices::FAnalysisSessionReadScope AnalysisSessionReadScope(*Session);
-					PreviewEditorViewport.Pin().Get()->UpdatePreviewPoseFromScrubTime(AnimationProvider, GameplayProvider, 0, RewindDebugger->CurrentTraceTime());
-				}
-			}	
+				PreviewEditorViewport.Pin().Get()->UpdatePreviewPoseFromScrubTime(0, RewindDebugger->CurrentTraceTime());
+			}
 		}
 	}
 
@@ -853,10 +850,11 @@ void SExportTrajectoriesWindow::Construct(const FArguments& InArgs)
 							.AutoWidth()
 							[
 								SNew(SRichTextBlock)
-								.Text(LOCTEXT("TrajectyPickerLabel", "Trajectory to export"))
+								.Text(LOCTEXT("TrajectoryPickerLabel", "Source"))
 								.TransformPolicy(ETextTransformPolicy::ToUpper)
 								.DecoratorStyleSet(&FAppStyle::Get())
 								.TextStyle(FAppStyle::Get(), "DetailsView.CategoryTextStyle")
+								.ToolTipText(LOCTEXT("TrajectoryPickerTooltip", "Traced Skeletal Mesh Component to use as the export source for a sequence or trajectory."))
 							]
 
 							// Trajectory picker widget
@@ -892,6 +890,17 @@ void SExportTrajectoriesWindow::Construct(const FArguments& InArgs)
 					]
 				]
 
+				// Warning
+				+SVerticalBox::Slot()
+				.Padding(2)
+				.AutoHeight()
+				[
+					SNew(SWarningOrErrorBox)
+					.Visibility_Lambda([this]{ return GetExportValidation() != EExportValidation::Valid ? EVisibility::Visible : EVisibility::Collapsed; })
+					.MessageStyle(EMessageStyle::Warning)
+					.Message_Lambda([this] { return GetWarningMessage(); })
+				]
+				
 				// Export
 				+ SVerticalBox::Slot()
 				.VAlign(VAlign_Bottom)
@@ -909,48 +918,88 @@ void SExportTrajectoriesWindow::Construct(const FArguments& InArgs)
 						.HAlign(HAlign_Center)
 						.IsEnabled_Lambda([this]()
 						{
-							// Early out if export range contains multiple trace ranges.
-							if (PreviewData->OutputTrajectory.TraceInfo.Num() > 1)
-							{
-								int MinIndex = GetSampleIndexFromTime(PreviewData->Details->ExportSettings.FrameRate, PreviewData->Details->ExportSettings.Range.Min, PreviewData->OutputTrajectory.Samples.Num());
-								int MaxIndex = GetSampleIndexFromTime(PreviewData->Details->ExportSettings.FrameRate, PreviewData->Details->ExportSettings.Range.Max, PreviewData->OutputTrajectory.Samples.Num());
-
-								FTrajectoryToolsLibrary::FRangeOverlapTestResult TestResult{};
-								FTrajectoryToolsLibrary::GetRangeOverlaps(PreviewData->OutputTrajectory, TRange<int32>{MinIndex, MaxIndex}, TestResult);
-
-								if (TestResult.bOverlaps && TestResult.Ranges.Num() > 1)
-								{
-									return false;
-								}
-							}
-							
-							return SelectedTrajectoryIndex != INDEX_NONE && ExportDetails && ExportDetails->ExportAssetInfo.IsValid() && ExportDetails->ExportAssetInfo.CanCreateAsset();
+							return GetExportValidation() == EExportValidation::Valid;
 						})
 						.OnClicked_Lambda([this]()
 						{
 							// Export trajectories to assets.
 							UTrajectoryExportOperation::ExportTrajectory(&Trajectories[SelectedTrajectoryIndex], ExportDetails->ExportSettings, ExportDetails->ExportAssetInfo, TrajectoryOwnerNames[SelectedTrajectoryIndex].ToString());
-
-							// Close window after operation is done.
-							if (WidgetWindow.IsValid())
-							{
-								WidgetWindow.Pin()->RequestDestroyWindow();
-							}
 							
 							return FReply::Handled();
 						})
-						.Text(LOCTEXT("ExportButton", "Bake Out"))
+						.Text(LOCTEXT("ExportLabel", "Export"))
 					]
 				]
 			]
 			
 		]
 	];
+	
+	// Now that everything is constructed properly, default to first trajectory as selected, if we have any.
+	if (!Trajectories.IsEmpty())
+	{
+		// Select first valid trajectory
+		for (int i = 0; i < Trajectories.Num(); ++i)
+		{
+			const bool bHasAnyData = !Trajectories[i].Samples.IsEmpty() && !Trajectories[i].Poses.IsEmpty();
+			
+			if (bHasAnyData)
+			{
+				SelectedTrajectoryIndex = i;
+				break;
+			}
+		}
+		
+		if (SelectedTrajectoryIndex != INDEX_NONE)
+		{
+			UpdateViewportAfterTrajectorySelection();
+		}
+	}
 }
 
 void SExportTrajectoriesWindow::AddReferencedObjects(FReferenceCollector& Collector)
 {
 	Collector.AddReferencedObject(ExportDetails);
+}
+
+void SExportTrajectoriesWindow::UpdateViewportAfterTrajectorySelection()
+{
+	// Reset export settings
+	ExportDetails->Reset();
+	PreviewData->Details = ExportDetails;
+
+	// Update which trajectory we are selecting based on the index
+	PreviewData->SourceIndex = SelectedTrajectoryIndex;
+	PreviewData->Viewport.SourceSkeletalMeshInfo = ImmutableState.SkeletalMeshInfos[SelectedTrajectoryIndex];
+	PreviewData->Viewport.SourceSkeletalMeshComponentId = ImmutableState.DebugInfos[SelectedTrajectoryIndex].OwnerId;
+
+	// Allow to view raw data.
+	PreviewData->SourceTrajectories = MakeConstArrayView(Trajectories);
+				
+	// Match export frame rate
+	PreviewData->OutputTrajectory.Samples.Reset();
+	PreviewData->OutputTrajectory.Poses.Reset();
+	PreviewData->OutputTrajectory.TraceInfo.Reset();
+	FTrajectoryToolsLibrary::TransformTrajectoryToMatchFrameRate(Trajectories[SelectedTrajectoryIndex], ExportDetails->ExportSettings.FrameRate, PreviewData->OutputTrajectory);
+
+	// Always start with entire trajectory range marked for available for export
+	if (!PreviewData->OutputTrajectory.Samples.IsEmpty())
+	{
+		ExportDetails->ExportSettings.Range.Min = PreviewData->OutputTrajectory.Samples[0].Time;
+		ExportDetails->ExportSettings.Range.Max = PreviewData->OutputTrajectory.Samples.Last().Time;
+
+		ExportDetails->NumberOfKeyFrames = PreviewData->OutputTrajectory.Samples.Num();
+		ExportDetails->PlayLength = ExportDetails->ExportSettings.Range.Size();
+	}
+
+	// Update asset info
+	UpdateAssetInfo(ExportDetails->ExportAssetInfo.Skeleton, ExportDetails->ExportAssetInfo.SkeletalMesh);
+				
+	// Focus on preview trajectory
+	PreviewViewportFocusOnTrajectory(PreviewData, Viewport->GetViewportClient());
+
+	// Reset viewport.
+	Viewport->ResetPreviewSkeletalMesh();
 }
 
 TSharedRef<SWidget> SExportTrajectoriesWindow::OnGetTrajectoryPickerMenuContent()
@@ -963,7 +1012,7 @@ TSharedRef<SWidget> SExportTrajectoriesWindow::OnGetTrajectoryPickerMenuContent(
 	for (int i = 0; i < TrajectoryOwnerNames.Num(); ++i)
 	{
 		const bool bIsValidTrajectory = Trajectories[i].IsValid();
-		const FText ToolTip = bIsValidTrajectory ? FText::FromName(TrajectoryOwnerNames[i]) : LOCTEXT("InvalidTrajectoryTooltip", "Invalid. Trajectory data is empty or there is a mistmatch between poses and samples.");
+		const FText ToolTip = bIsValidTrajectory ? FText::FromName(TrajectoryOwnerNames[i]) : LOCTEXT("InvalidTrajectoryTooltip", "Invalid. Trajectory data is empty or there is a mismatch between poses and samples.");
 
 		FUIAction UIAction;
 
@@ -980,42 +1029,7 @@ TSharedRef<SWidget> SExportTrajectoriesWindow::OnGetTrajectoryPickerMenuContent(
 
 			if (PrevSelectedTrajectoryIndex != SelectedTrajectoryIndex && SelectedTrajectoryIndex != INDEX_NONE)
 			{
-				// Reset export settings
-				ExportDetails->Reset();
-				PreviewData->Details = ExportDetails;
-
-				// Update which trajectory we are selecting based on the index
-				PreviewData->SourceIndex = SelectedTrajectoryIndex;
-				PreviewData->Viewport.SourceSkeletalMeshInfo = ImmutableState.SkeletalMeshInfos[SelectedTrajectoryIndex];
-				PreviewData->Viewport.SourceSkeletalMeshComponentId = ImmutableState.DebugInfos[SelectedTrajectoryIndex].OwnerId;
-
-				// Allow to view raw data.
-				PreviewData->SourceTrajectories = MakeConstArrayView(Trajectories);
-				
-				// Match export frame rate
-				PreviewData->OutputTrajectory.Samples.Reset();
-				PreviewData->OutputTrajectory.Poses.Reset();
-				PreviewData->OutputTrajectory.TraceInfo.Reset();
-				FTrajectoryToolsLibrary::TransformTrajectoryToMatchFrameRate(Trajectories[SelectedTrajectoryIndex], ExportDetails->ExportSettings.FrameRate, PreviewData->OutputTrajectory);
-
-				// Always start with entire trajectory range marked for available for export
-				if (!PreviewData->OutputTrajectory.Samples.IsEmpty())
-				{
-					ExportDetails->ExportSettings.Range.Min = PreviewData->OutputTrajectory.Samples[0].Time;
-					ExportDetails->ExportSettings.Range.Max = PreviewData->OutputTrajectory.Samples.Last().Time;
-
-					ExportDetails->NumberOfKeyFrames = PreviewData->OutputTrajectory.Samples.Num();
-					ExportDetails->PlayLength = ExportDetails->ExportSettings.Range.Size();
-				}
-
-				// Update asset info
-				UpdateAssetInfo(ExportDetails->ExportAssetInfo.Skeleton, ExportDetails->ExportAssetInfo.SkeletalMesh);
-				
-				// Focus on preview trajectory
-				PreviewViewportFocusOnTrajectory(PreviewData, Viewport->GetViewportClient());
-
-				// Reset viewport.
-				Viewport->ResetPreviewSkeletalMesh();
+				UpdateViewportAfterTrajectorySelection();
 			}
 		});
 		
@@ -1068,6 +1082,63 @@ void SExportTrajectoriesWindow::OnFinishedChangingExportSettingsSelectionPropert
     }
 }
 
+FText SExportTrajectoriesWindow::GetWarningMessage() const
+{
+	const EExportValidation ExportValidationState = GetExportValidation();
+	
+	switch (ExportValidationState)
+	{
+	case EExportValidation::MultipleTraceRanges: return LOCTEXT("MultipleTraceRangeLabel", "Multiple trace ranges");
+	case EExportValidation::NoTrajectorySelected: return  LOCTEXT("NoTrajectorySelectedLabel", "No trajectory selected");
+	case EExportValidation::MissingAssetInfo: return LOCTEXT("MissingAssetInfoLabel", "Missing asset information");
+	case EExportValidation::ExportPathIsInvalid: return LOCTEXT("ExportPathIsInvalidLabel", "Invalid directory");
+	case EExportValidation::AssetAlreadyExists: return LOCTEXT("AssetAlreadyExistsLabel", "Asset already exists");
+	case EExportValidation::Valid:
+	default:
+		return FText::GetEmpty();
+	}
+}
+
+SExportTrajectoriesWindow::EExportValidation SExportTrajectoriesWindow::GetExportValidation() const
+{
+	// Early out if export range contains multiple trace ranges.
+	if (PreviewData->OutputTrajectory.TraceInfo.Num() > 1)
+	{
+		int MinIndex = GetSampleIndexFromTime(PreviewData->Details->ExportSettings.FrameRate, PreviewData->Details->ExportSettings.Range.Min, PreviewData->OutputTrajectory.Samples.Num());
+		int MaxIndex = GetSampleIndexFromTime(PreviewData->Details->ExportSettings.FrameRate, PreviewData->Details->ExportSettings.Range.Max, PreviewData->OutputTrajectory.Samples.Num());
+
+		FTrajectoryToolsLibrary::FRangeOverlapTestResult TestResult{};
+		FTrajectoryToolsLibrary::GetRangeOverlaps(PreviewData->OutputTrajectory, TRange<int32>{MinIndex, MaxIndex}, TestResult);
+
+		if (TestResult.bOverlaps && TestResult.Ranges.Num() > 1)
+		{
+			return EExportValidation::MultipleTraceRanges;
+		}
+	}
+
+	if (SelectedTrajectoryIndex == INDEX_NONE)
+	{
+		return EExportValidation::NoTrajectorySelected;
+	}
+
+	if (ExportDetails == nullptr || !ExportDetails->ExportAssetInfo.IsValid())
+	{
+		return EExportValidation::MissingAssetInfo;	
+	}
+
+	if (!ExportDetails->ExportAssetInfo.IsExportPathValid())
+	{
+		return EExportValidation::ExportPathIsInvalid;
+	}
+
+	if (!ExportDetails->ExportSettings.bShouldOverwriteExistingFiles && ExportDetails->ExportAssetInfo.DoesAssetExistAtPath())
+	{
+		return EExportValidation::AssetAlreadyExists;
+	}
+	
+	return EExportValidation::Valid;
+}
+
 void SExportTrajectoriesWindow::UpdateAssetInfo(FSoftObjectPath&  OutSkeletonPath, FSoftObjectPath & OutSkeletalMeshPath) const
 {
 	if (!ImmutableState.SkeletalMeshInfos.IsValidIndex(SelectedTrajectoryIndex) || !IRewindDebugger::Instance() || !IRewindDebugger::Instance()->GetAnalysisSession())
@@ -1085,9 +1156,6 @@ void SExportTrajectoriesWindow::UpdateAssetInfo(FSoftObjectPath&  OutSkeletonPat
 	
 	if (GameplayProvider && AnimationProvider)
 	{
-		// Start reading this trace time information.
-		TraceServices::FAnalysisSessionReadScope AnalysisSessionReadScope(*Session);
-
 		// Preview using skeletal mesh from current trace range.
 		if (PreviewData->OutputTrajectory.TraceInfo.Num() > 1)
 		{
@@ -1104,6 +1172,7 @@ void SExportTrajectoriesWindow::UpdateAssetInfo(FSoftObjectPath&  OutSkeletonPat
 				// Ensure our skeleton is valid.
 				if (SkeletalMeshInfo.SkeletonId != 0)
 				{
+					TraceServices::FProviderReadScopeLock GameplayProviderReadScope(*GameplayProvider);
 					const FObjectInfo& SkeletonObjectInfo = GameplayProvider->GetObjectInfo(SkeletalMeshInfo.SkeletonId);
 					OutSkeletonPath = FSoftObjectPath(SkeletonObjectInfo.PathName);
 					
@@ -1113,8 +1182,10 @@ void SExportTrajectoriesWindow::UpdateAssetInfo(FSoftObjectPath&  OutSkeletonPat
 		}
 
 		// Preview using initial traced skeletal mesh.
+		TraceServices::FProviderReadScopeLock AnimationProviderReadScope(*AnimationProvider);
 		if (const FSkeletalMeshInfo* SkeletalMeshInfo = AnimationProvider->FindSkeletalMeshInfo(ImmutableState.SkeletalMeshInfos[SelectedTrajectoryIndex].Id))
 		{
+			TraceServices::FProviderReadScopeLock GameplayProviderReadScope(*GameplayProvider);
 			if (const FObjectInfo* SkeletalMeshObjectInfo = GameplayProvider->FindObjectInfo(ImmutableState.SkeletalMeshInfos[SelectedTrajectoryIndex].Id))
 			{
 				OutSkeletalMeshPath = FSoftObjectPath(SkeletalMeshObjectInfo->PathName);

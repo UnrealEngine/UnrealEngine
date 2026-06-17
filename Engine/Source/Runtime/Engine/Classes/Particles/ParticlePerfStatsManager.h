@@ -175,7 +175,7 @@ struct FAccumulatedParticlePerfStats
 class FParticlePerfStatsListener : public TSharedFromThis<FParticlePerfStatsListener, ESPMode::ThreadSafe>
 {
 public:
-	virtual ~FParticlePerfStatsListener() {}
+	virtual ~FParticlePerfStatsListener() = default;
 
 	/** Called when the listener begins receiving data. */
 	virtual void Begin(){}
@@ -199,7 +199,7 @@ public:
 	/** Called when a component has been freed and is no longer tracked by the stats. */
 	virtual void OnRemoveComponent(const TWeakObjectPtr<const UFXSystemComponent>& Component) {}
 
-
+	virtual bool NeedsMemoryStats() const { return false; }
 	virtual bool NeedsWorldStats() const = 0;
 	virtual bool NeedsSystemStats() const = 0;
 	virtual bool NeedsComponentStats() const = 0;
@@ -313,7 +313,7 @@ public:
 	, bGatherComponentStats(bNeedsComponentStats)
 	{}
 
-	virtual ~FParticlePerfStatsListener_GatherAll() {}
+	virtual ~FParticlePerfStatsListener_GatherAll() = default;
 
 	ENGINE_API virtual void Begin() override;
 	ENGINE_API virtual void End() override;
@@ -333,6 +333,7 @@ public:
 	ENGINE_API virtual void OnRemoveComponent(const TWeakObjectPtr<const UFXSystemComponent>& Component)override;
 	#endif
 
+	virtual bool NeedsMemoryStats() const override { return true; }
 	virtual bool NeedsWorldStats() const override { return bGatherWorldStats; }
 	virtual bool NeedsSystemStats() const override { return bGatherSystemStats; }
 	virtual bool NeedsComponentStats() const override { return bGatherComponentStats; }

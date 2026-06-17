@@ -61,7 +61,7 @@ EDataLinkExecutionReply UDataLinkWebSocket::OnExecute(FDataLinkExecutor& InExecu
 			return EDataLinkExecutionReply::Handled;
 		}
 
-		UE_LOG(LogDataLinkWebSocket, Verbose, TEXT("[%.*s] Existing Web Socket found but connection settings differ from requested. Closing web socket.")
+		UE_LOGF(LogDataLinkWebSocket, Verbose, "[%.*ls] Existing Web Socket found but connection settings differ from requested. Closing web socket."
 			, InExecutor.GetContextName().Len(), InExecutor.GetContextName().GetData());
 	}
 
@@ -79,7 +79,7 @@ EDataLinkExecutionReply UDataLinkWebSocket::OnExecute(FDataLinkExecutor& InExecu
 		UDataLinkWebSocketSubsystem::FCreateWebSocketResult CreateWebSocketResult;
 		if (!WebSocketSubsystem->CreateWebSocket(WebSocketSettings, CreateWebSocketResult))
 		{
-			UE_LOG(LogDataLinkWebSocket, Error, TEXT("[%.*s] Failed to create web socket"), InExecutor.GetContextName().Len(), InExecutor.GetContextName().GetData());
+			UE_LOGF(LogDataLinkWebSocket, Error, "[%.*ls] Failed to create web socket", InExecutor.GetContextName().Len(), InExecutor.GetContextName().GetData());
 			return EDataLinkExecutionReply::Unhandled;
 		}
 
@@ -159,7 +159,7 @@ void UDataLinkWebSocket::OnConnectionError(const FString& InError, TWeakPtr<FDat
 		return;
 	}
 
-	UE_LOG(LogDataLinkWebSocket, Error, TEXT("[%.*s] Connection Error: %s")
+	UE_LOGF(LogDataLinkWebSocket, Error, "[%.*ls] Connection Error: %ls"
 		, Executor->GetContextName().Len(), Executor->GetContextName().GetData()
 		, *InError);
 
@@ -174,7 +174,7 @@ void UDataLinkWebSocket::OnClosed(int32 InStatusCode, const FString& InReason, b
 		return;
 	}
 
-	UE_LOG(LogDataLinkWebSocket, Error, TEXT("[%.*s] Web Socket Closed Status: %d --- %s")
+	UE_LOGF(LogDataLinkWebSocket, Error, "[%.*ls] Web Socket Closed Status: %d --- %ls"
 		, Executor->GetContextName().Len(), Executor->GetContextName().GetData()
 		, InStatusCode
 		, *InReason);

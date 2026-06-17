@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -56,6 +57,40 @@ namespace UnrealBuildTool
 		{
 			return FindFiles(DirectoryItem.GetItemByDirectoryReference(DirectoryToSearch), SubdirectoryNamesToExclude, SearchSubdirectories, SearchedDirectories);
 		}
+		public static List<FileReference> FindFiles2(IEnumerable<DirectoryReference> DirectoriesToSearch, List<string>? SubdirectoryNamesToExclude = null, bool SearchSubdirectories = true, HashSet<DirectoryReference>? SearchedDirectories = null)
+		{
+			// Build a list of directory names that we don't want to search under. We always ignore intermediate directories.
+			string[] ExcludedDirectorySuffixes;
+			if (SubdirectoryNamesToExclude == null)
+			{
+				ExcludedDirectorySuffixes = DefaultExcludedDirectorySuffixes;
+			}
+			else
+			{
+				ExcludedDirectorySuffixes = SubdirectoryNamesToExclude.Select(x => $"{Path.DirectorySeparatorChar}{x}").Union(DefaultExcludedDirectorySuffixes).ToArray();
+			}
+
+			// Find all the files
+			List<FileReference> FoundFiles = new List<FileReference>();
+
+			ParallelQueue queue = new();
+			foreach (DirectoryReference dir in DirectoriesToSearch)
+			{
+				queue.Enqueue(() =>
+				{
+					DirectoryItem dirItem = DirectoryItem.GetItemByDirectoryReference(dir);
+					if (SearchSubdirectories)
+					{
+						FindFilesInternalRecursive(dirItem, ExcludedDirectorySuffixes, FoundFiles, SearchedDirectories, queue);
+					}
+					else
+					{
+						FindFilesInternal(dirItem, FoundFiles, SearchedDirectories, queue);
+					}
+				});
+			}
+			return FoundFiles;
+		}
 
 		public static List<FileReference> FindFiles(DirectoryItem DirectoryToSearch, List<string>? SubdirectoryNamesToExclude = null, bool SearchSubdirectories = true, HashSet<DirectoryReference>? SearchedDirectories = null)
 		{
@@ -67,64 +102,114 @@ namespace UnrealBuildTool
 			}
 			else
 			{
-				ExcludedDirectorySuffixes = SubdirectoryNamesToExclude.Select(x => Path.DirectorySeparatorChar + x.ToLowerInvariant()).Union(DefaultExcludedDirectorySuffixes).ToArray();
+				ExcludedDirectorySuffixes = SubdirectoryNamesToExclude.Select(x => $"{Path.DirectorySeparatorChar}{x}").Union(DefaultExcludedDirectorySuffixes).ToArray();
 			}
 
 			// Find all the files
 			List<FileReference> FoundFiles = new List<FileReference>();
 			if (SearchSubdirectories)
 			{
-				FindFilesInternalRecursive(DirectoryToSearch, ExcludedDirectorySuffixes, FoundFiles, SearchedDirectories);
+				FindFilesInternalRecursive(DirectoryToSearch, ExcludedDirectorySuffixes, FoundFiles, SearchedDirectories, null);
 			}
 			else
 			{
-				FindFilesInternal(DirectoryToSearch, ExcludedDirectorySuffixes, FoundFiles, SearchedDirectories);
+				FindFilesInternal(DirectoryToSearch, FoundFiles, SearchedDirectories, null);
 			}
 			return FoundFiles;
 		}
 
-		static void FindFilesInternal(DirectoryItem Directory, string[] ExcludedDirectorySuffixes, List<FileReference> FoundFiles, HashSet<DirectoryReference>? SearchedDirectories)
+		static bool FindFilesInternal(DirectoryItem Directory, List<FileReference> FoundFiles, HashSet<DirectoryReference>? SearchedDirectories, ParallelQueue? queue)
 		{
-			SearchedDirectories?.Add(Directory.Location);
+			if (queue != null && SearchedDirectories != null)
+			{
+				lock (SearchedDirectories)
+				{
+					SearchedDirectories.Add(Directory.Location);
+				}
+			}
+			else
+			{
+				SearchedDirectories?.Add(Directory.Location);
+			}
+
+			List<FileReference> originalFoundFiles = FoundFiles;
+			if (queue != null)
+			{
+				FoundFiles = [];
+			}
 
 			foreach (FileItem File in Directory.EnumerateFiles())
 			{
-				if (ShouldInclude(File.Location, DefaultExcludedFileSuffixes))
+				// Ignore Mac resource fork files on non-HFS partitions
+				if (File.Name.StartsWith("._", StringComparison.Ordinal))
 				{
-					FoundFiles.Add(File.Location);
+					continue;
 				}
-			}
-		}
 
-		static void FindFilesInternalRecursive(DirectoryItem Directory, string[] ExcludedDirectorySuffixes, List<FileReference> FoundFiles, HashSet<DirectoryReference>? SearchedDirectories)
-		{
-			FindFilesInternal(Directory, ExcludedDirectorySuffixes, FoundFiles, SearchedDirectories);
-
-			foreach (DirectoryItem SubDirectory in Directory.EnumerateDirectories())
-			{
-				if (ShouldInclude(SubDirectory.Location, ExcludedDirectorySuffixes))
+				if (IsExcluded(DefaultExcludedFileSuffixes, File.Name))
 				{
-					FindFilesInternalRecursive(SubDirectory, ExcludedDirectorySuffixes, FoundFiles, SearchedDirectories);
+					continue;
 				}
-			}
-		}
 
-		static bool ShouldInclude(FileSystemReference Reference, string[] ExcludedSuffixes)
-		{
-			// Ignore Mac resource fork files on non-HFS partitions
-			if (Path.GetFileName(Reference.FullName).StartsWith("._"))
-			{
-				return false;
-			}
-
-			foreach (string ExcludedSuffix in ExcludedSuffixes)
-			{
-				if (Reference.FullName.EndsWith(ExcludedSuffix, FileSystemReference.Comparison))
+				if (File.Name == ".ubtignore")
 				{
 					return false;
 				}
+
+				FoundFiles.Add(File.Location);
 			}
+
+			if (queue != null)
+			{
+				lock (originalFoundFiles)
+				{
+					originalFoundFiles.AddRange(FoundFiles);
+				}
+			}
+
 			return true;
+		}
+
+		static void FindFilesInternalRecursive(DirectoryItem Directory, string[] ExcludedDirectorySuffixes, List<FileReference> FoundFiles, HashSet<DirectoryReference>? SearchedDirectories, ParallelQueue? queue)
+		{
+			if (!FindFilesInternal(Directory, FoundFiles, SearchedDirectories, queue))
+			{
+				return;
+			}
+
+			foreach (DirectoryItem SubDirectory in Directory.EnumerateDirectories())
+			{
+				if (IsExcluded(ExcludedDirectorySuffixes, SubDirectory.Location.FullName))
+				{
+					continue;
+				}
+
+				if (SubDirectory.Name.StartsWith("__External", StringComparison.Ordinal))
+				{
+					continue;
+				}
+
+				if (queue != null)
+				{
+					queue.Enqueue(() => FindFilesInternalRecursive(SubDirectory, ExcludedDirectorySuffixes, FoundFiles, SearchedDirectories, queue));
+				}
+				else
+				{
+					FindFilesInternalRecursive(SubDirectory, ExcludedDirectorySuffixes, FoundFiles, SearchedDirectories, queue);
+				}
+			}
+		}
+
+		static bool IsExcluded(string[] excludeSuffixes, string testString)
+		{
+			foreach (string excludeSuffix in excludeSuffixes)
+			{
+				if (testString.EndsWith(excludeSuffix, FileSystemReference.Comparison))
+				{
+					return true;
+				}
+			}
+			return false;
 		}
 	}
 }

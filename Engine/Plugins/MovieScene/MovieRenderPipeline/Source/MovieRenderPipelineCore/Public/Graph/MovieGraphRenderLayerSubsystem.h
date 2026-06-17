@@ -150,7 +150,13 @@ protected:
 	 * Utility that returns the given actor in the current world. If currently in PIE, converts editor actors to PIE actors, and vice-versa. If no
 	 * conversion is needed, returns the provided actor as-is.
 	 */
+	UE_DEPRECATED(5.8, "Use GetActorForCurrentWorld(AActor*, const UWorld*) when an evaluation/render world is available.")
 	static MOVIERENDERPIPELINECORE_API AActor* GetActorForCurrentWorld(AActor* InActorToConvert);
+
+	/**
+	 * Utility that returns the given actor in the specified target world. This avoids relying on editor globals, which may be unavailable in remote renders.
+	 */
+	static MOVIERENDERPIPELINECORE_API AActor* GetActorForCurrentWorld(AActor* InActorToConvert, const UWorld* InTargetWorld);
 
 private:
 	/** The operation type that the query is using. */
@@ -388,6 +394,52 @@ private:
 	TSharedPtr<class SClassViewer> ClassViewerWidget;
 };
 
+/** Query type which filters actors by light type. */
+UCLASS(MinimalAPI, BlueprintType)
+class UMovieGraphConditionGroupQuery_LightActorType final : public UMovieGraphConditionGroupQueryBase
+{
+	GENERATED_BODY()
+
+public:
+	MOVIERENDERPIPELINECORE_API UMovieGraphConditionGroupQuery_LightActorType();
+
+	MOVIERENDERPIPELINECORE_API virtual void Evaluate(const TArray<AActor*>& InActorsToQuery, const UWorld* InWorld, TSet<AActor*>& OutMatchingActors) const override;
+	MOVIERENDERPIPELINECORE_API virtual const FSlateIcon& GetIcon() const override;
+	MOVIERENDERPIPELINECORE_API virtual const FText& GetDisplayName() const override;
+
+#if WITH_EDITOR
+	MOVIERENDERPIPELINECORE_API virtual TArray<TSharedRef<SWidget>> GetWidgets() override;
+#endif
+
+	/**
+	 * Sets the enable state for the given light actor type. All enabled light types will be matched by the query. If the given actor type isn't
+	 * one of the supported light types, this does nothing.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Lights")
+	void SetEnableStateForLightType(UClass* InLightActorType, const bool bNewEnableState);
+
+	/** Gets the enable state for the given light actor type. If the provided type isn't a supported light type, returns false. */
+	UFUNCTION(BlueprintCallable, Category = "Lights")
+	bool GetEnableStateForLightType(UClass* InLightActorType);
+
+private:
+	/** The light types that are enabled (and will be matched by the query). */
+	UPROPERTY()
+	TArray<TObjectPtr<UClass>> EnabledLightActorTypes;
+
+private:
+	/** Gets the supported light actor types. */
+	static TArray<UClass*>* GetSupportedLightActorTypes();
+
+#if WITH_EDITOR
+	static MOVIERENDERPIPELINECORE_API const FSlateBrush* GetRowIcon(UClass* InLightActorType);
+	static MOVIERENDERPIPELINECORE_API FText GetRowText(UClass* InLightActorType);
+
+	/** The list widget which displays the light actor types and their enable/disable state. */
+	TSharedPtr<SMovieGraphSimpleList<UClass*>> LightActorTypesList;
+#endif
+};
+
 /** Query type which filters actors by tags on their components. */
 UCLASS(MinimalAPI, BlueprintType)
 class UMovieGraphConditionGroupQuery_ComponentTagName final : public UMovieGraphConditionGroupQueryBase
@@ -433,7 +485,7 @@ public:
 	bool bOnlyMatchComponents;
 };
 
-/** Query type which filters actors via the components contained in them. */
+/** Query type which filters actors via the component types contained in them. */
 UCLASS(MinimalAPI, BlueprintType)
 class UMovieGraphConditionGroupQuery_ComponentType final : public UMovieGraphConditionGroupQueryBase
 {
@@ -474,6 +526,35 @@ public:
 	/** The actor must have one or more of the component type(s) in order to be a match. */
 	UPROPERTY(EditAnywhere, Category="General")
 	TArray<TObjectPtr<UClass>> ComponentTypes;
+
+	/** Whether this should match components or actors. If false, any components that match will instead match their parent actor. */
+	UPROPERTY(EditAnywhere, Category="General")
+	bool bOnlyMatchComponents;
+};
+
+/** Query type which filters actors via the components contained in them (by name). */
+UCLASS(MinimalAPI, BlueprintType)
+class UMovieGraphConditionGroupQuery_ComponentName final : public UMovieGraphConditionGroupQueryBase
+{
+	GENERATED_BODY()
+
+public:
+	MOVIERENDERPIPELINECORE_API UMovieGraphConditionGroupQuery_ComponentName();
+
+	MOVIERENDERPIPELINECORE_API virtual void Evaluate(const TArray<AActor*>& InActorsToQuery, const UWorld* InWorld, TSet<AActor*>& OutMatchingActors) const override;
+	MOVIERENDERPIPELINECORE_API virtual void EvaluateActorsAndComponents(const TArray<AActor*>& InActorsToQuery, const UWorld* InWorld, TSet<AActor*>& OutMatchingActors, TSet<UActorComponent*>& OutMatchingComponents) const override;
+	MOVIERENDERPIPELINECORE_API virtual bool ShouldEvaluateComponents() const override;
+	MOVIERENDERPIPELINECORE_API virtual const FSlateIcon& GetIcon() const override;
+	MOVIERENDERPIPELINECORE_API virtual const FText& GetDisplayName() const override;
+
+#if WITH_EDITOR
+	MOVIERENDERPIPELINECORE_API virtual TArray<TSharedRef<SWidget>> GetWidgets() override;
+#endif
+
+public:
+	/** The actor must have one or more of the component name(s) in order to be a match. */
+	UPROPERTY(EditAnywhere, Category="General")
+	FString ComponentNames;
 
 	/** Whether this should match components or actors. If false, any components that match will instead match their parent actor. */
 	UPROPERTY(EditAnywhere, Category="General")
@@ -540,6 +621,7 @@ private:
 #if WITH_EDITOR
 	static MOVIERENDERPIPELINECORE_API const FSlateBrush* GetRowIcon(TSharedPtr<TSoftObjectPtr<UWorld>> InSublevel);
 	static MOVIERENDERPIPELINECORE_API FText GetRowText(TSharedPtr<TSoftObjectPtr<UWorld>> InSublevel);
+	static MOVIERENDERPIPELINECORE_API bool IsSublevelInActivePersistentLevel(FName InSublevelPackageName);
 
 	/** Adds the provided levels to the query, updating the UI as needed. Calls InOnAddFinished when done. */
 	MOVIERENDERPIPELINECORE_API void AddLevels(const TArray<UWorld*>& InLevels, const FMovieGraphConditionGroupQueryContentsChanged& InOnAddFinished);
@@ -556,6 +638,15 @@ private:
 	// Not ideal to store a duplicate of Sublevels, but SListView requires TSharedPtr<...> as the data source, and UPROPERTY does not
 	// support TSharedPtr<...>
 	TArray<TSharedPtr<TSoftObjectPtr<UWorld>>> ListDataSource;
+#endif
+
+#if WITH_EDITORONLY_DATA
+	/**
+	 * Whether the add menu should only show sublevels from the active persistent level. The value is persisted with the query, but
+	 * only impacts how the UI is filtered.
+	 */
+	UPROPERTY()
+	bool bOnlyShowSublevelsFromActivePersistentLevel = true;
 #endif
 
 public:
@@ -662,7 +753,7 @@ public:
 public:
 	/** Whether the actor is a spawnable or not. */
 	UPROPERTY(EditAnywhere, Category="General")
-	bool bIsSpawnable;
+	bool bIsSpawnable = false;
 };
 
 /** Provides the actors/components returned by a collection or condition group evaluation. */
@@ -883,15 +974,15 @@ class UMovieGraphModifierBase : public UObject
 public:
 	/** Applies this modifier in the provided world. Called once per layer. */
 	UFUNCTION(BlueprintCallable, Category = "Modifier")
-	MOVIERENDERPIPELINECORE_API virtual void ApplyModifier(const UWorld* World) PURE_VIRTUAL(UMovieGraphModifierBase::ApplyModifier, );
+	virtual void ApplyModifier(const UWorld* World) PURE_VIRTUAL(UMovieGraphModifierBase::ApplyModifier, );
 
 	/** Undoes the effects of this modifier. The modifier is responsible for tracking changes that it makes. Called once per layer. */
 	UFUNCTION(BlueprintCallable, Category = "Modifier")
-	MOVIERENDERPIPELINECORE_API virtual void UndoModifier() PURE_VIRTUAL(UMovieGraphModifierBase::UndoModifier, );
+	virtual void UndoModifier() PURE_VIRTUAL(UMovieGraphModifierBase::UndoModifier, );
 
 	/** Gets the name of this modifier. Typically used for UI display purposes. */
 	UFUNCTION(BlueprintCallable, Category = "Modifier")
-	MOVIERENDERPIPELINECORE_API virtual FText GetModifierName() PURE_VIRTUAL(UMovieGraphModifierBase::GetModifierName, return FText::GetEmpty(););
+	virtual FText GetModifierName() PURE_VIRTUAL(UMovieGraphModifierBase::GetModifierName, return FText::GetEmpty(););
 };
 
 /**
@@ -1007,6 +1098,7 @@ private:
 		uint8 bCastShadowWhileHidden : 1 = false;
 		uint8 bAffectIndirectLightingWhileHidden : 1 = false;
 		uint8 bHoldout : 1 = false;
+		uint8 bVisibleInReflections : 1 = true;
 		uint8 bIsHidden : 1 = false;
 	};
 
@@ -1044,6 +1136,9 @@ public:
 	uint8 bOverride_bHoldout : 1;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
+	uint8 bOverride_bVisibleInReflections : 1;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
 	uint8 bOverride_bProcessEditorOnlyActors : 1;
 	
 	/**
@@ -1071,6 +1166,10 @@ public:
 	 */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Settings", meta = (EditCondition = "bOverride_bHoldout"))
 	uint8 bHoldout : 1;
+
+	/** If true, this component will be visible in ray traced reflections. Screen space traces will ignore this flag, as they directly sample SceneColor. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Settings", meta = (EditCondition = "bOverride_bVisibleInReflections"))
+	uint8 bVisibleInReflections : 1;
 
 	/**
 	 * If true, this modifier will process editor-only actors (eg, the billboard icons that represent lights). Defaults to false. Generally, processing

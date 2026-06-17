@@ -165,8 +165,6 @@ void SRigDependencyGraphNode::UpdateGraphNode()
 	RightNodeBox.Reset();
 	LeftNodeBox.Reset();
 
-	this->ContentScale.Bind( this, &SGraphNode::GetContentScale );
-
 	this->GetOrAddSlot( ENodeZone::Center )
 		.HAlign(HAlign_Center)
 		.VAlign(VAlign_Center)

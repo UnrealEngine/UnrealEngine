@@ -273,7 +273,7 @@ void AVREditorAvatarActor::TickManually( const float DeltaTime )
 
 		// @todo vreditor urgent: Head disabled until we can fix late frame update issue
 		check( HeadMeshComponent != nullptr );
-		if( false ) // && VRMode->IsActuallyUsingVR() && GEngine->XRSystem.IsValid() && GEngine->XRSystem->IsHeadTrackingAllowed() )
+		#if 0 // && VRMode->IsActuallyUsingVR() && GEngine->XRSystem.IsValid() && GEngine->XRSystem->IsHeadTrackingAllowed() )
 		{
 			HeadMeshComponent->SetVisibility( true );
 
@@ -287,10 +287,11 @@ void AVREditorAvatarActor::TickManually( const float DeltaTime )
 			}
 			HeadMeshComponent->SetRelativeTransform( RoomSpaceTransformWithWorldToMetersScaling );
 		}
-		else
+		#else
 		{
 			HeadMeshComponent->SetVisibility( false );
 		}
+		#endif
 	}
 
 	// Scale the grid so that it stays the same size in the tracking space

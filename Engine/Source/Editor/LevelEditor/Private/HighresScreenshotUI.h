@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+
 #pragma once
 
 #include "CoreMinimal.h"
@@ -66,7 +67,9 @@ public:
 	static TWeakPtr<class SWindow> OpenDialog(const TSharedPtr<FSceneViewport>& InViewport, TSharedPtr<SCaptureRegionWidget> InCaptureRegionWidget = TSharedPtr<class SCaptureRegionWidget>());
 
 private:
+	EVisibility GetCaptureWarningVisibility() const;
 
+	FReply OnOpenScreenshotFolder();
 	FReply OnCaptureClicked();
 	FReply OnSelectCaptureRegionClicked();
 	FReply OnSelectCaptureCancelRegionClicked();

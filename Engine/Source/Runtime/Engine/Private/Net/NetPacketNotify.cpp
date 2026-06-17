@@ -62,7 +62,6 @@ FNetPacketNotify::SequenceNumberT FNetPacketNotify::UpdateInAckSeqAck(SequenceNu
 		// verify that we have a matching sequence number
 		if (AckData.OutSeq == AckedSeq)
 		{
-			UE_LOG_PACKET_NOTIFY(TEXT("FNetPacketNotify::UpdateInAckSeqAck - InAckSeqAck: %u"), AckData.InAckSeq.Get());
 			return AckData.InAckSeq;
 		}
 	}
@@ -86,14 +85,20 @@ void FNetPacketNotify::Init(SequenceNumberT InitialInSeq, SequenceNumberT Initia
 
 void FNetPacketNotify::SetWaitForSequenceHistoryFlush()
 {
-	UE_LOG_PACKET_NOTIFY_WARNING(TEXT("FNetPacketNotify::SetWaitForSequenceHistoryFlush - Wait for ack of next OutSeq: %u"), OutSeq.Get());
-	WaitingForFlushSeqAck = OutSeq;
+	SequenceNumberT FlushSeq = OutSeq;
+	// If we're in the middle of writing a header (WriteHeader called but not yet Committed), we must wait for the next OutSeq since ackdata might have changed before it is commited.
+	// This handles the edge case where flush triggers between WriteHeader and CommitAndIncrementOutSeq.
+	if (WrittenHistoryWordCount != 0)
+	{
+		++FlushSeq;
+	}
+	UE_LOG_PACKET_NOTIFY_WARNING(TEXT("FNetPacketNotify::SetWaitForSequenceHistoryFlush - Wait for ack of next OutSeq: %u"), FlushSeq.Get());
+	WaitingForFlushSeqAck = FlushSeq;
 }
 
 void FNetPacketNotify::AckSeq(SequenceNumberT AckedSeq, bool IsAck)
 {
 	check( AckedSeq == InSeq);
-
 	while (AckedSeq > InAckSeq)
 	{
 		++InAckSeq;
@@ -102,68 +107,53 @@ void FNetPacketNotify::AckSeq(SequenceNumberT AckedSeq, bool IsAck)
 
 		UE_LOG_PACKET_NOTIFY(TEXT("FNetPacketNotify::AckSeq - AckedSeq: %u, IsAck %u, AckHistorySize: %d"), InAckSeq.Get(), bReportAcked ? 1u : 0u, GetCurrentSequenceHistoryLength());
 
-		InSeqHistory.AddDeliveryStatus(bReportAcked);		
+		InSeqHistory.AddDeliveryStatus(bReportAcked);
 	}
 }
 
 FNetPacketNotify::SequenceNumberT::DifferenceT FNetPacketNotify::InternalUpdate(const FNotificationHeader& NotificationData, SequenceNumberT::DifferenceT InSeqDelta)
 {
-	// We must check if we will overflow our outgoing ack-window, if we do and it contains processed data we must initiate a re-sync of ack-sequence history.
-	// This is done by ignoring any new packets until we are in sync again. 
-	// This would typically only occur in situations where we would have had huge packet loss or spikes on the receiving end.
-	if (!IsWaitingForSequenceHistoryFlush() && !WillSequenceFitInSequenceHistory(NotificationData.Seq))
+	if (!WillSequenceFitInSequenceHistory(NotificationData.Seq) && !IsWaitingForSequenceHistoryFlush())
 	{
+		// If we will overflow our outgoing ack sequence history and it contains accepted processed packets we must initiate a re-sync of ack sequence history.
+		// This is done by ignoring any new packets until we are in sync again.
+		// This would typically only occur in situations where we would have had huge packet loss or spikes on the receiving end.
 		if (GetHasUnacknowledgedAcks())
 		{
 			SetWaitForSequenceHistoryFlush();
+
+			// Mark everything we can as lost up until the end of the sequence history, as we will not accept anything until we are confirmed as flushed
+			SequenceNumberT NewInSeqToAck(NotificationData.Seq);
+			NewInSeqToAck = SequenceNumberT(InAckSeqAck.Get() + MaxSequenceHistoryLength);
+
+			if (NewInSeqToAck >= InAckSeq)
+			{
+				// Need to set InSeq to clamped value before naks
+				InSeq = NewInSeqToAck;
+				AckSeq(NewInSeqToAck, false);
+
+				UE_LOG_PACKET_NOTIFY(TEXT("FNetPacketNotify::Update - Waiting for sequence history flush - Rejected: %u Last InAckSeq: %u"), NotificationData.Seq.Get(), InAckSeq.Get());
+			}
 		}
 		else
 		{
-			// We can reset if we have no previous acks and can then safely synthesize nacks on the receiving end
+			// We can reset if we have no previous acks and then can safely synthesize nacks on the receiving end
 			const SequenceNumberT NewInAckSeqAck(NotificationData.Seq.Get() - 1);
-			UE_LOG_PACKET_NOTIFY_WARNING(TEXT("FNetPacketNotify::Reset SequenceHistory - New InSeqDelta: %u Old: %u"), NewInAckSeqAck.Get(), InAckSeqAck.Get());
+			UE_LOG_PACKET_NOTIFY_WARNING(TEXT("FNetPacketNotify::Reset SequenceHistory - As it is empty. New InAckSeqAck: %u Old: %u"), NewInAckSeqAck.Get(), InAckSeqAck.Get());
 			InAckSeqAck = NewInAckSeqAck;
+			InSeqHistory.Reset();			
 		}
 	}
 
-	if (!IsWaitingForSequenceHistoryFlush())
+	// Update InSeq
+	InSeq = NotificationData.Seq;
+
+	if (IsWaitingForSequenceHistoryFlush())
 	{
-		// Just accept the incoming sequence, under normal circumstances NetConnection explicitly handles the acks.
-		InSeq = NotificationData.Seq;
-
-		return InSeqDelta;
+		UE_LOG_PACKET_NOTIFY(TEXT("FNetPacketNotify::Update - Waiting for sequence history flush - Ignoring current InSeq: %u Last acked InSeq: %u"), NotificationData.Seq.Get(), InAckSeq.Get());
 	}
-	else
-	{
-		// Until we have flushed the history we treat incoming packets as lost while still advancing ack window as far as we can.
-		SequenceNumberT NewInSeqToAck(NotificationData.Seq);
 
-		// Still waiting on flush, but we can fill up the history
-		if (!WillSequenceFitInSequenceHistory(NotificationData.Seq) && GetHasUnacknowledgedAcks())
-		{
-			// Mark everything we can as lost up until the end of the sequence history 
-			NewInSeqToAck = SequenceNumberT(InAckSeqAck.Get() + (MaxSequenceHistoryLength - GetCurrentSequenceHistoryLength()));
-		}
-
-		if (NewInSeqToAck >= InSeq)
-		{
-			const SequenceNumberT::DifferenceT AdjustedSequenceDelta = SequenceNumberT::Diff(NewInSeqToAck, InSeq);
-
-			InSeq = NewInSeqToAck;
-
-			// Nack driven from here
-			AckSeq(NewInSeqToAck, false);
-
-			UE_LOG_PACKET_NOTIFY(TEXT("FNetPacketNotify::Update - Waiting for sequence history flush - Rejected: %u Accepted: InSeq: %u Adjusted delta %d"), NotificationData.Seq.Get(), InSeq.Get(), AdjustedSequenceDelta);
-			
-			return AdjustedSequenceDelta;
-		}
-		else
-		{
-			UE_LOG_PACKET_NOTIFY(TEXT("FNetPacketNotify::Update - Waiting for sequence history flush - Rejected: %u Accepted: InSeq: %u"), NotificationData.Seq.Get(), InSeq.Get());
-			return 0;
-		}
-	}
+	return InSeqDelta;
 };
 
 namespace 
@@ -179,11 +169,21 @@ namespace
 		enum { HistoryWordCountMask	= (1 << HistoryWordCountBits) - 1 };
 		enum { AckSeqShift			= HistoryWordCountBits };
 		enum { SeqShift				= AckSeqShift + FNetPacketNotify::SequenceNumberBits };
+		enum { ResetHistoryValue	= HistoryWordCountMask };
 		
-		static_assert(FNetPacketNotify::SequenceHistoryT::WordCount <= (1 << HistoryWordCountBits), "Sequence history word count (minus one) must fit within HistoryWordCountBits. Check FNetPacketNotify::MaxSequenceHistoryLength.");
+		// Validate expected WordCount, we reserve the last word in order to indicate if we are trying to reset the ack window
+		static_assert(FNetPacketNotify::SequenceHistoryT::WordCount <= ((1 << HistoryWordCountBits) -1), "Sequence history word count (minus one) must fit within HistoryWordCountBits. Check FNetPacketNotify::MaxSequenceHistoryLength.");
 
-		static uint32 Pack(SequenceNumberT Seq, SequenceNumberT AckedSeq, SIZE_T HistoryWordCount)
+		static uint32 Pack(SequenceNumberT Seq, SequenceNumberT AckedSeq, SIZE_T HistoryWordCount, bool bResetHistory)
 		{
+			// We reserve ResetHistoryValue to express if we are currently resetting sequence ack history
+			check(HistoryWordCount != ResetHistoryValue);
+			if (bResetHistory)
+			{
+				check(HistoryWordCount + 1 == FNetPacketNotify::SequenceHistoryT::WordCount);
+				HistoryWordCount = ResetHistoryValue;
+			}
+
 			uint32 Packed = 0u;
 
 			Packed |= Seq.Get() << SeqShift;
@@ -202,8 +202,15 @@ namespace
 // These methods must always write and read the exact same number of bits, that is the reason for not using WriteInt/WrittedWrappedInt
 bool FNetPacketNotify::WriteHeader(FBitWriter& Writer, bool bRefresh)
 {
-	// we always write at least 1 word
+	// We always write at least 1 word
 	SIZE_T CurrentHistoryWordCount = FMath::Clamp<SIZE_T>((GetCurrentSequenceHistoryLength() + SequenceHistoryT::BitsPerWord - 1u) / SequenceHistoryT::BitsPerWord, 1u, SequenceHistoryT::WordCount);
+
+	// If we are waiting for SequenceHistoryFlush we will always write the full sequence history
+	const bool bIsWaitingForSequenceHistoryFlush = IsWaitingForSequenceHistoryFlush();
+	if (bIsWaitingForSequenceHistoryFlush && CurrentHistoryWordCount != SequenceHistoryT::WordCount)
+	{
+		CurrentHistoryWordCount = SequenceHistoryT::WordCount;
+	}
 
 	// We can only do a refresh if we do not need more space for the history
 	if (bRefresh && (CurrentHistoryWordCount > WrittenHistoryWordCount))
@@ -213,14 +220,17 @@ bool FNetPacketNotify::WriteHeader(FBitWriter& Writer, bool bRefresh)
 
 	// How many words of ack data should we write? If this is a refresh we must write the same size as the original header
 	WrittenHistoryWordCount = bRefresh ? WrittenHistoryWordCount : CurrentHistoryWordCount;
-	// This is the last InAck we have acknowledged at this time
+
+	// This is the last InSeq we have acknowledged at this time
 	WrittenInAckSeq = InAckSeq;
 
 	SequenceNumberT::SequenceT Seq = OutSeq.Get();
-	SequenceNumberT::SequenceT AckedSeq = InAckSeq.Get();
+
+	// If we are waiting for sequencehistory flush we send the latest recvd InSeq, otherwise we send the latest accepted or rejected sequence.
+	SequenceNumberT::SequenceT AckedSeq = bIsWaitingForSequenceHistoryFlush ? InSeq.Get() : InAckSeq.Get();
 
 	// Pack data into a uint
-	uint32 PackedHeader = FPackedHeader::Pack(Seq, AckedSeq, WrittenHistoryWordCount - 1);
+	uint32 PackedHeader = FPackedHeader::Pack(Seq, AckedSeq, WrittenHistoryWordCount - 1, bIsWaitingForSequenceHistoryFlush);
 
 	// Write packed header
 	Writer << PackedHeader;
@@ -228,7 +238,11 @@ bool FNetPacketNotify::WriteHeader(FBitWriter& Writer, bool bRefresh)
 	// Write ack history
 	InSeqHistory.Write(Writer, WrittenHistoryWordCount);
 
-	UE_LOG_PACKET_NOTIFY(TEXT("FNetPacketNotify::WriteHeader - Seq %u, AckedSeq %u bReFresh %u HistorySizeInWords %" SIZE_T_FMT), Seq, AckedSeq, bRefresh ? 1u : 0u, WrittenHistoryWordCount);
+	// Write AckedHistorySeq
+	uint16 AckedHistorySeq = InAckSeq.Get();
+	Writer << AckedHistorySeq;
+
+	UE_LOG_PACKET_NOTIFY(TEXT("FNetPacketNotify::WriteHeader - Seq %u, AckedSeq %u bReFresh %u bWaitingForSequenceHistoryFlush %u AckedHistorySeq %u HistorySizeInWords %" SIZE_T_FMT), Seq, AckedSeq, bRefresh ? 1u : 0u, bIsWaitingForSequenceHistoryFlush ? 1u : 0u, AckedHistorySeq, WrittenHistoryWordCount);
 
 	return true;
 }
@@ -239,15 +253,30 @@ bool FNetPacketNotify::ReadHeader(FNotificationHeader& Data, FBitReader& Reader)
 	uint32 PackedHeader = 0;	
 	Reader << PackedHeader;
 
-	// unpack
+	// Unpack
 	Data.Seq = FPackedHeader::GetSeq(PackedHeader);
 	Data.AckedSeq = FPackedHeader::GetAckedSeq(PackedHeader);
-	Data.HistoryWordCount = FPackedHeader::GetHistoryWordCount(PackedHeader) + 1;
-
+	const SIZE_T HistoryWordCount = FPackedHeader::GetHistoryWordCount(PackedHeader);
+	if (HistoryWordCount == FPackedHeader::ResetHistoryValue)
+	{
+		Data.HistoryWordCount = SequenceHistoryT::WordCount;
+		Data.bRemoteIsWaitingForHistoryReset = true;
+	}
+	else
+	{
+		Data.HistoryWordCount = FPlatformMath::Min(HistoryWordCount + 1, SequenceHistoryT::WordCount);
+		Data.bRemoteIsWaitingForHistoryReset = false;
+	}
+	
 	// Read ack history
 	Data.History.Read(Reader, Data.HistoryWordCount);
 
-	UE_LOG_PACKET_NOTIFY(TEXT("FNetPacketNotify::ReadHeader - Seq %u, AckedSeq %u HistorySizeInWords %" SIZE_T_FMT), Data.Seq.Get(), Data.AckedSeq.Get(), Data.HistoryWordCount);
+	// Read AckedHistorySeq
+	uint16 AckedHistorySeq = Data.AckedSeq.Get();
+	Reader << AckedHistorySeq;
+	Data.AckedHistorySeq = SequenceNumberT(AckedHistorySeq);
+
+	UE_LOG_PACKET_NOTIFY(TEXT("FNetPacketNotify::ReadHeader - Seq %u, AckedSeq %u RemoteWaitingForFlush %u AckedHistorySeq %u HistorySizeInWords %" SIZE_T_FMT), Data.Seq.Get(), Data.AckedSeq.Get(), Data.bRemoteIsWaitingForHistoryReset ? 1U : 0U, Data.AckedHistorySeq.Get(), Data.HistoryWordCount);
 
 	return Reader.IsError() == false;
 }
@@ -258,7 +287,7 @@ FNetPacketNotify::SequenceNumberT FNetPacketNotify::CommitAndIncrementOutSeq()
 	check(WrittenHistoryWordCount != 0);
 
 	// Add entry to the ack-record so that we can update the InAckSeqAck when we received the ack for this OutSeq.
-	AckRecord.Enqueue( {OutSeq, WrittenInAckSeq} );
+	AckRecord.Enqueue( {OutSeq, WrittenInAckSeq } );
 	WrittenHistoryWordCount = 0u;
 	
 	return ++OutSeq;

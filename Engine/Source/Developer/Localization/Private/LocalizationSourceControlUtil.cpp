@@ -19,11 +19,15 @@ namespace LocalizationSourceControlUtil
 
 #define LOCTEXT_NAMESPACE "LocalizationSourceControl"
 
-FLocalizationSCC::FLocalizationSCC()
+FLocalizationSCC::FLocalizationSCC(const EInitSCC InitSCC)
 {
 	checkf(IsInGameThread(), TEXT("FLocalizationSCC must be created on the game-thread"));
 
-	ISourceControlModule::Get().GetProvider().Init();
+	if (InitSCC == EInitSCC::Always || (InitSCC == EInitSCC::Commandlet && IsRunningCommandlet()))
+	{
+		ISourceControlModule::Get().GetProvider().Init();
+		bDidInitSCC = true;
+	}
 }
 
 FLocalizationSCC::~FLocalizationSCC()
@@ -32,10 +36,25 @@ FLocalizationSCC::~FLocalizationSCC()
 
 	if (CheckedOutFiles.Num() > 0)
 	{
-		UE_LOG(LogLocalizationSourceControl, Log, TEXT("Revision Control wrapper shutting down with checked out files."));
+		UE_LOGF(LogLocalizationSourceControl, Log, "Revision Control wrapper shutting down with checked out files.");
 	}
 
-	ISourceControlModule::Get().GetProvider().Close();
+	if (bDidInitSCC)
+	{
+		ISourceControlModule::Get().GetProvider().Close();
+	}
+}
+
+TSharedPtr<FLocalizationSCC> FLocalizationSCC::CreateIfSCCEnabled(const EInitSCC InitSCC)
+{
+	checkf(IsInGameThread(), TEXT("FLocalizationSCC::CreateIfSCCEnabled must be called on the game-thread"));
+
+	if (ISourceControlModule::Get().IsEnabled())
+	{
+		return MakeShared<FLocalizationSCC>(InitSCC);
+	}
+	
+	return nullptr;
 }
 
 void FLocalizationSCC::BeginParallelTasks()
@@ -111,6 +130,13 @@ bool FLocalizationSCC::EndParallelTasks(FText& OutError)
 			OutError = LOCTEXT("EndParallelTasksFailed.Generic", "FLocalizationSCC::EndParallelTasksFailed failed to check-out or add some files, but querying the file states also failed");
 		}
 		return false;
+	}
+	else
+	{
+		for (FString& DeferredCheckedOutFile : DeferredCheckedOutFilesArray)
+		{
+			CheckedOutFiles.Add(MoveTemp(DeferredCheckedOutFile));
+		}
 	}
 
 	return true;

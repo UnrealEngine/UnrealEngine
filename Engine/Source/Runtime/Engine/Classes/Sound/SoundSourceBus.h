@@ -30,15 +30,15 @@ class USoundSourceBus : public USoundWave
 public:
 
 	/** How many channels to use for the source bus if the audio bus is not specified, otherwise it will use the audio bus object's channel count. */
-	UPROPERTY(EditAnywhere, Category = BusProperties)
+	UPROPERTY(EditAnywhere, Category = "Sound|Source Bus")
 	ESourceBusChannels SourceBusChannels;
 
 	/** The duration (in seconds) to use for the source bus. A duration of 0.0 indicates to play the source bus indefinitely. */
-	UPROPERTY(EditAnywhere, Category = BusProperties, meta = (UIMin = 0.0, ClampMin = 0.0))
+	UPROPERTY(EditAnywhere, Category = "Sound|Source Bus", meta = (UIMin = 0.0, ClampMin = 0.0))
 	float SourceBusDuration;
 
 	/** Audio bus to use as audio for this source bus. This source bus will sonify the audio from the audio bus. */
-	UPROPERTY(EditAnywhere, Category = BusProperties)
+	UPROPERTY(EditAnywhere, Category = "Sound|Source Bus", meta=(DisplayName="Audio Bus Return"))
 	TObjectPtr<UAudioBus> AudioBus;
 
 	/** Stop the source bus when the volume goes to zero. */

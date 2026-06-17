@@ -2,6 +2,7 @@
 
 #include "ChaosMover/Character/Modes/ChaosSwimmingMode.h"
 
+#include "ChaosMover/ChaosMoverConsoleVariables.h"
 #include "ChaosMover/ChaosMoverLog.h"
 #include "ChaosMover/ChaosMoverSimulation.h"
 #include "ChaosMover/Character/Settings/SharedChaosCharacterMovementSettings.h"
@@ -27,53 +28,80 @@ UChaosSwimmingMode::UChaosSwimmingMode(const FObjectInitializer& ObjectInitializ
 	Transitions.Add(CreateDefaultSubobject<UChaosCharacterWaterCheck>(TEXT("DefaultWaterCheck")));
 }
 
-void UChaosSwimmingMode::GenerateMove_Implementation(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const
+void UChaosSwimmingMode::GenerateMove_Implementation(const FMoverSimContext& SimContext, const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const
 {
+	QUICK_SCOPE_CYCLE_COUNTER(ChaosSwimmingMode_GenerateMove);
+
 	if (!Simulation)
 	{
-		UE_LOG(LogChaosMover, Warning, TEXT("No Simulation set on ChaosSwimmingMode"));
+		UE_LOGF(LogChaosMover, Warning, "No Simulation set on UChaosSwimmingMode. Check you have a Chaos Backend");
 		return;
 	}
 
 	const FChaosMoverSimulationDefaultInputs* DefaultSimInputs = Simulation->GetLocalSimInput().FindDataByType<FChaosMoverSimulationDefaultInputs>();
-	const FCharacterDefaultInputs* CharacterInputs = StartState.InputCmd.InputCollection.FindDataByType<FCharacterDefaultInputs>();
-	if (!DefaultSimInputs || !CharacterInputs)
+	if (!ensureMsgf(DefaultSimInputs, TEXT("ChaosSwimmingMode requires FChaosMoverSimulationDefaultInputs")))
 	{
-		UE_LOG(LogChaosMover, Warning, TEXT("ChaosSwimmingMode requires FChaosMoverSimulationDefaultInputs and FCharacterDefaultInputs"));
 		return;
 	}
-	
+	const FCharacterDefaultInputs* CharacterInputs = StartState.InputCmd.InputCollection.FindDataByType<FCharacterDefaultInputs>();
+	if (!ensureMsgf(CharacterInputs, TEXT("ChaosSwimmingMode requires FCharacterDefaultInputs")))
+	{
+		return;
+	}	
 	const FMoverDefaultSyncState* StartingSyncState = StartState.SyncState.SyncStateCollection.FindDataByType<FMoverDefaultSyncState>();
-	check(StartingSyncState);
-	
-	const float DeltaSeconds = TimeStep.StepMs * 0.001f;
-	
+	if (!ensureMsgf(StartingSyncState, TEXT("ChaosSwimmingMode requires FMoverDefaultSyncState")))
+	{
+		return;
+	}
+
+	TStrongObjectPtr<const USharedChaosCharacterMovementSettings> SharedSettingsStrongPtr = SharedSettingsWeakPtr.Pin();
+	if (!SharedSettingsStrongPtr)
+	{
+		UE_LOGF(LogChaosMover, Warning, "ChaosSwimmingMode unable to read from shared settings (USharedChaosCharacterMovementSettings)");
+		return;
+	}
+	const USharedChaosCharacterMovementSettings* SharedSettings = SharedSettingsStrongPtr.Get();
+	check(SharedSettings);
+
+	const float DeltaSeconds = TimeStep.StepMs * 0.001f;	
 	const float HalfHeight = DefaultSimInputs->PawnCollisionHalfHeight;
 	FVector Velocity = StartingSyncState->GetVelocity_WorldSpace();
 	
 	UMoverBlackboard* SimBlackboard = Simulation->GetBlackboard_Mutable();
-	SimBlackboard->Invalidate(CommonBlackboard::LastFloorResult);
-	SimBlackboard->Invalidate(CommonBlackboard::LastWaterResult);
 	FFloorCheckResult FloorResult;
 	FWaterCheckResult WaterResult;
+	
+	if (UE::ChaosMover::CVars::bEnablePreSimGroundCheck)
+	{
+		SimBlackboard->TryGet(CommonBlackboard::LastFloorResult, FloorResult);
+		SimBlackboard->TryGet(CommonBlackboard::LastWaterResult, WaterResult);
+	}
+	else
+	{
+		SimBlackboard->Invalidate(CommonBlackboard::LastFloorResult);
+		SimBlackboard->Invalidate(CommonBlackboard::LastWaterResult);
 
-	const float QueryDistance = 2.0f * HalfHeight;
-	FVector DeltaPos = Velocity * DeltaSeconds;
-	UE::ChaosMover::Utils::FFloorSweepParams SweepParams{
-		.ResponseParams = DefaultSimInputs->CollisionResponseParams,
-		.QueryParams = DefaultSimInputs->CollisionQueryParams,
-		.Location = StartingSyncState->GetLocation_WorldSpace(),
-		.DeltaPos = DeltaPos,
-		.UpDir = DefaultSimInputs->UpDir,
-		.World = DefaultSimInputs->World,
-		.QueryDistance = QueryDistance,
-		.QueryRadius = FMath::Min(GetGroundQueryRadius(), FMath::Max(DefaultSimInputs->PawnCollisionRadius - 5.0f, 0.0f)),
-		.MaxWalkSlopeCosine = GetMaxWalkSlopeCosine(),
-		.TargetHeight = GetTargetHeight(),
-		.CollisionChannel = DefaultSimInputs->CollisionChannel
-	};
+		const float QueryDistance = 2.0f * HalfHeight;
+		FVector DeltaPos = Velocity * DeltaSeconds;
+		UE::ChaosMover::Utils::FFloorSweepParams SweepParams{
+			.ResponseParams = DefaultSimInputs->CollisionResponseParams,
+			.QueryParams = DefaultSimInputs->CollisionQueryParams,
+			.Location = StartingSyncState->GetLocation_WorldSpace(),
+			.DeltaPos = DeltaPos,
+			.UpDir = DefaultSimInputs->UpDir,
+			.World = DefaultSimInputs->World,
+			.QueryDistance = QueryDistance,
+			.QueryRadius = FMath::Min(GetGroundQueryRadius(), FMath::Max(DefaultSimInputs->PawnCollisionRadius - 5.0f, 0.0f)),
+			.MaxWalkSlopeCosine = GetMaxWalkSlopeCosine(),
+			.TargetHeight = GetTargetHeight(),
+			.CollisionChannel = DefaultSimInputs->CollisionChannel
+		};
 
-	UE::ChaosMover::Utils::FloorSweep_Internal(SweepParams, FloorResult, WaterResult);
+		UE::ChaosMover::Utils::FloorSweep_Internal(SweepParams, FloorResult, WaterResult);
+
+		SimBlackboard->Set(CommonBlackboard::LastFloorResult, FloorResult);
+		SimBlackboard->Set(UE::ChaosMover::Blackboard::GroundDynamicsInfo, UE::ChaosMover::FGroundDynamicsInfo(FloorResult));
+	}
 
 	if (WaterResult.IsSwimmableVolume())
 	{
@@ -88,7 +116,6 @@ void UChaosSwimmingMode::GenerateMove_Implementation(const FMoverTickStartData& 
 		UWaterMovementUtils::UpdateWaterSplineData(SplineParams, WaterResult);
 	}
 
-	SimBlackboard->Set(CommonBlackboard::LastFloorResult, FloorResult);
 	SimBlackboard->Set(CommonBlackboard::LastWaterResult, WaterResult);
 	
 	// Buoyancy Bobbing
@@ -215,20 +242,33 @@ void UChaosSwimmingMode::GenerateMove_Implementation(const FMoverTickStartData& 
 
 void UChaosSwimmingMode::SimulationTick_Implementation(const FSimulationTickParams& Params, FMoverTickEndData& OutputState)
 {
+	QUICK_SCOPE_CYCLE_COUNTER(ChaosSwimmingMode_SimulationTick);
+
 	if (!Simulation)
 	{
-		UE_LOG(LogChaosMover, Warning, TEXT("No Simulation set on ChaosSwimmingMode"));
+		UE_LOGF(LogChaosMover, Warning, "No Simulation set on UChaosSwimmingMode. Check you have a Chaos Backend");
 		return;
 	}
-	
+
 	const FChaosMoverSimulationDefaultInputs* DefaultSimInputs = Simulation->GetLocalSimInput().FindDataByType<FChaosMoverSimulationDefaultInputs>();
+	if (!ensureMsgf(DefaultSimInputs != nullptr, TEXT("No FChaosMoverSimulationDefaultInputs in UChaosSwimmingMode::SimulationTick_Implementation, skipping")))
+	{
+		return;
+	}
 	const FMoverTickStartData& StartState = Params.StartState;
 	const FCharacterDefaultInputs* CharacterInputs = StartState.InputCmd.InputCollection.FindDataByType<FCharacterDefaultInputs>();
+	if (!ensureMsgf(CharacterInputs, TEXT("ChaosSwimmingMode requires FCharacterDefaultInputs")))
+	{
+		return;
+	}
+	const FMoverDefaultSyncState* StartingSyncState = StartState.SyncState.SyncStateCollection.FindDataByType<FMoverDefaultSyncState>();
+	if (!ensureMsgf(StartingSyncState, TEXT("ChaosSwimmingMode requires FMoverDefaultSyncState")))
+	{
+		return;
+	}
+
 	FProposedMove ProposedMove = Params.ProposedMove;
 	const FVector UpDir = DefaultSimInputs->UpDir;
-
-	const FMoverDefaultSyncState* StartingSyncState = StartState.SyncState.SyncStateCollection.FindDataByType<FMoverDefaultSyncState>();
-	check(StartingSyncState);
 
 	FMoverDefaultSyncState& OutputSyncState = OutputState.SyncState.SyncStateCollection.FindOrAddMutableDataByType<FMoverDefaultSyncState>();
 	OutputSyncState = *StartingSyncState;

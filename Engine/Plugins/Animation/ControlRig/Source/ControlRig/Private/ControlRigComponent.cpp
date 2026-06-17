@@ -93,7 +93,7 @@ void UControlRigComponent::PostEditChangeProperty(FPropertyChangedEvent& Propert
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 
-	if (PropertyChangedEvent.MemberProperty && PropertyChangedEvent.MemberProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UControlRigComponent, ControlRigClass))
+	if (PropertyChangedEvent.MemberProperty && PropertyChangedEvent.MemberProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UControlRigComponent, ControlRigAssetReference))
 	{
 		ControlRig = nullptr;
 		SetupControlRigIfRequired();
@@ -121,6 +121,15 @@ void UControlRigComponent::BeginDestroy()
 void UControlRigComponent::Serialize(FArchive& Ar)
 {
 	Super::Serialize(Ar);
+	
+	if (Ar.IsLoading())
+	{
+		if (ControlRigClass_DEPRECATED)
+		{
+			ControlRigAssetReference.Set(ControlRigClass_DEPRECATED);
+			ControlRigClass_DEPRECATED = nullptr;
+		}
+	}
 
 	// after compile, we have to reinitialize
 	// because it needs new execution code
@@ -454,7 +463,7 @@ void UControlRigComponent::Initialize()
 				{
 					if(!TickDependencyErrorMessages.Contains(TickDependencyErrorMessage))
 					{
-						UE_LOG(LogControlRig, Warning, TEXT("%s"), *TickDependencyErrorMessage);
+						UE_LOGF(LogControlRig, Warning, "%ls", *TickDependencyErrorMessage);
 						TickDependencyErrorMessages.Add(TickDependencyErrorMessage);
 					}
 				}
@@ -478,7 +487,7 @@ void UControlRigComponent::Initialize()
 		FString Message = FString::Printf(
 				TEXT("Elements from the same component (%s) should not be mapped to both input and output,"
 					" because it creates ambiguity when inferring tick order."), *ErrorComponent.GetName());
-		UE_LOG(LogControlRig, Warning, TEXT("%s: %s"), *GetPathName(), *Message);
+		UE_LOGF(LogControlRig, Warning, "%ls: %ls", *GetPathName(), *Message);
 	}
 #endif
 }
@@ -1276,7 +1285,7 @@ UControlRig* UControlRigComponent::SetupControlRigIfRequired()
 {
 	if(ControlRig != nullptr)
 	{
-		if (ControlRig->GetClass() != ControlRigClass)
+		if (!ControlRigAssetReference.IsSourceOf(ControlRig))
 		{
 			SetControlRig(nullptr);
 		}
@@ -1286,9 +1295,9 @@ UControlRig* UControlRigComponent::SetupControlRigIfRequired()
 		}
 	}
 
-	if(ControlRigClass)
+	if(ControlRigAssetReference.IsValid())
 	{
-		UControlRig* NewControlRig = NewObject<UControlRig>(this, ControlRigClass);
+		UControlRig* NewControlRig = ControlRigAssetReference.CreateInstance(this);
 
 		SetControlRig(NewControlRig);
 
@@ -1345,10 +1354,16 @@ void UControlRigComponent::SetControlRig(UControlRig* InControlRig)
 
 void UControlRigComponent::SetControlRigClass(TSubclassOf<UControlRig> InControlRigClass)
 {
-	if (ControlRigClass != InControlRigClass)
+	FControlRigAssetStrongReference AssetReference(InControlRigClass);
+	SetControlRigAssetReference(AssetReference);
+}
+
+void UControlRigComponent::SetControlRigAssetReference(FControlRigAssetStrongReference InControlRigAssetReference)
+{
+	if (ControlRigAssetReference != InControlRigAssetReference)
 	{
 		SetControlRig(nullptr);
-		ControlRigClass = InControlRigClass;
+		ControlRigAssetReference = InControlRigAssetReference;
 		Initialize();
 	}
 }
@@ -2044,7 +2059,7 @@ bool UControlRigComponent::EnsureCalledOutsideOfBracket(const TCHAR* InCallingFu
 
 void UControlRigComponent::ReportError(const FString& InMessage)
 {
-	UE_LOG(LogControlRig, Warning, TEXT("%s: %s"), *GetPathName(), *InMessage);
+	UE_LOGF(LogControlRig, Warning, "%ls: %ls", *GetPathName(), *InMessage);
 
 #if WITH_EDITOR
 
@@ -2306,7 +2321,12 @@ void FControlRigSceneProxy::GetDynamicMeshElements(const TArray<const FSceneView
 		if (VisibilityMap & (1 << ViewIndex))
 		{
 			const FSceneView* View = Views[ViewIndex];
+
+#if UE_ENABLE_DEBUG_DRAWING
+			FPrimitiveDrawInterface* PDI = Collector.GetDebugPDI(ViewIndex);
+#else
 			FPrimitiveDrawInterface* PDI = Collector.GetPDI(ViewIndex);
+#endif
 
 			bool bShouldDrawBones = ControlRigComponent->bDrawBones && ControlRigComponent->ControlRig != nullptr;
 

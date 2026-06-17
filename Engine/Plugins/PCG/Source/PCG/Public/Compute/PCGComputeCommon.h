@@ -5,20 +5,23 @@
 #include "PCGCommon.h"
 #include "Data/Registry/PCGDataTypeIdentifier.h"
 
+#include "Engine/TextureRenderTarget2D.h"
+
 #include "PCGComputeCommon.generated.h"
 
+class FRHIShaderResourceView;
+class UObject;
 class UPCGComputeDataInterface;
 class UPCGComputeKernel;
 class UPCGData;
 class UPCGDataBinding;
 class UPCGNode;
-class UObject;
 class UPCGSettings;
-struct FPCGGPUCompilationContext;
+enum EPixelFormat : uint8;
 struct FPCGContext;
+struct FPCGDataCollectionDesc;
+struct FPCGGPUCompilationContext;
 struct FPCGPinProperties;
-
-class FRHIShaderResourceView;
 
 #define PCG_KERNEL_LOGGING_ENABLED (!(UE_BUILD_SHIPPING || UE_BUILD_TEST) || USE_LOGGING_IN_SHIPPING)
 
@@ -55,6 +58,38 @@ enum class EPCGElementDimension : uint8
 	Four
 };
 
+/** Mirror of ETextureRenderTargetFormat that exposes only formats supported in PCG data descriptions. */
+UENUM()
+enum class EPCGRenderTargetFormat : uint8
+{
+	/** R channel, 8 bit per channel fixed point, range [0, 1]. */
+	R8 = RTF_R8,
+
+	/** RG channels, 8 bit per channel fixed point, range [0, 1]. */
+	RG8 = ETextureRenderTargetFormat::RTF_RG8,
+
+	/** RGBA channels, 8 bit per channel fixed point, range [0, 1]. */
+	RGBA8 = ETextureRenderTargetFormat::RTF_RGBA8,
+
+	/** R channel, 16 bit per channel floating point, range [-65504, 65504]. */
+	R16f = ETextureRenderTargetFormat::RTF_R16f,
+
+	/** RG channels, 16 bit per channel floating point, range [-65504, 65504]. */
+	RG16f = ETextureRenderTargetFormat::RTF_RG16f,
+
+	/** RGBA channels, 16 bit per channel floating point, range [-65504, 65504]. */
+	RGBA16f = ETextureRenderTargetFormat::RTF_RGBA16f,
+
+	/** R channel, 32 bit per channel floating point, range [-3.402823 x 10^38, 3.402823 x 10^38]. */
+	R32f = ETextureRenderTargetFormat::RTF_R32f,
+
+	/** RG channels, 32 bit per channel floating point, range [-3.402823 x 10^38, 3.402823 x 10^38]. */
+	RG32f = ETextureRenderTargetFormat::RTF_RG32f,
+
+	/** RGBA channels, 32 bit per channel floating point, range [-3.402823 x 10^38, 3.402823 x 10^38]. */
+	RGBA32f = ETextureRenderTargetFormat::RTF_RGBA32f,
+};
+
 namespace PCGComputeConstants
 {
 	constexpr int32 MAX_PRIMITIVE_COMPONENTS_PER_SPAWNER = 256;
@@ -69,6 +104,9 @@ namespace PCGComputeHelpers
 	/** Gets the element dimension for a given data. E.g. OneD for PointData, TwoD for TextureData, etc. */
 	EPCGElementDimension GetElementDimension(const UPCGData* InData);
 	EPCGElementDimension GetElementDimension(const FPCGDataTypeIdentifier& InDataType);
+
+	/** Maximum number of data that a GPU node pin of the given type can receive/emit. */
+	int32 GetMaxOutputDataCount(const FPCGDataTypeIdentifier& InDataType);
 
 	/** PCG data types supported in GPU node inputs. */
 	const TArray<FPCGDataTypeIdentifier>& GetAllowedInputTypesList();
@@ -99,16 +137,49 @@ namespace PCGComputeHelpers
 	/** Returns true if the given buffer size is dangerously large. Optionally emits error log. */
 	bool IsBufferSizeTooLarge(uint64 InBufferSizeBytes, bool bInLogError = true);
 
+	/** True if all data descriptions share the same type and that type is allowed in a GPU data collection. */
+	PCG_API bool CanPackIntoDataCollection(const FPCGDataCollectionDesc& InDataCollectionDesc);
+
+	/** Computes total GPU memory size in bytes for a data collection descriptor, covering all output types:
+	* data-collection types (Point, Param) via packing helpers, and non-collection types (textures, raw buffers) via element count and format. */
+	PCG_API uint64 ComputeSizeBytes(TSharedPtr<const FPCGDataCollectionDesc> InDataCollectionDesc);
+
 	int32 GetAttributeIdFromMetadataAttributeIndex(int32 InAttributeIndex);
 	int32 GetMetadataAttributeIndexFromAttributeId(int32 InAttributeId);
 
 	/** Produces the data label prefixed with PCGComputeConstants::DataLabelTagPrefix. */
-	FString GetPrefixedDataLabel(const FString& InLabel);
+	PCG_API FString GetPrefixedDataLabel(const FString& InLabel);
+	PCG_API void GetPrefixedDataLabel(const FString& InLabel, FString& OutPrefixedLabel);
 
 	/** Produces the data interface name of a data label resolver. */
 	FString GetDataLabelResolverName(FName InPinLabel);
 
+	PCG_API EPixelFormat GetPixelFormatFromPCGRenderTargetFormat(EPCGRenderTargetFormat InRenderTargetFormat);
+	PCG_API EPCGRenderTargetFormat GetPCGRenderTargetFormatFromPixelFormat(EPixelFormat InPixelFormat);
+
 #if WITH_EDITOR
+	/**
+	 * Processes a .ush template by expanding two directive forms:
+	 *  - {{BeginDuplicateForSRVUAV}} / {{EndDuplicateForSRVUAV}}: emit each region twice, {NameSuffix}=PCG_SRV {BufferSuffix}=SRV and {NameSuffix}=PCG_UAV {BufferSuffix}=UAV. Use for readers that work against either view.
+	 *  - {{BeginUAVOnly}} / {{EndUAVOnly}}: emit region with {NameSuffix}=PCG_UAV / {BufferSuffix}=UAV. Use for setters, atomics, and any UAV-only helper whose body calls into a duplicated reader or references the UAV buffer.
+	 *
+	 * Names produced for the duplicated form should be registered C++-side via GetSRVFunction / GetUAVFunction so the suffixes stay in sync.
+	 *
+	 * If the markers are missing or malformed, ensures and returns the template text unchanged.
+	 */
+	PCG_API FString ExpandShaderTemplateForSRVUAV(const FString& InTemplate);
+
+	/**
+	 * Builds the SRV/UAV-side function name produced by ExpandShaderTemplateForSRVUAV. Use these when populating FShaderFunctionDefinition entries that target a duplicated template region so the C++ and shader-side names stay in sync.
+	 *   GetSRVFunction(TEXT("Load")) -> "Load_PCG_SRV"
+	 *   GetUAVFunction(TEXT("Load")) -> "Load_PCG_UAV"
+	 */
+	PCG_API FString GetSRVFunction(const TCHAR* InBaseName);
+	PCG_API FString GetUAVFunction(const TCHAR* InBaseName);
+
+	/** Inverse of GetSRVFunction / GetUAVFunction: strips a trailing _PCG_SRV or _PCG_UAV suffix in place. */
+	PCG_API void StripSRVUAVSuffix(FString& InOutName);
+
 	void ConvertObjectPathToShaderFilePath(FString& InOutPath);
 
 	struct FCreateDataInterfaceParams
@@ -126,6 +197,12 @@ namespace PCGComputeHelpers
 
 	PCG_API void NotifyGPUToCPUReadback(UPCGDataBinding* InBinding, const UPCGComputeKernel* InKernel, const UPCGSettings* InSettings);
 	PCG_API void NotifyCPUToGPUUpload(UPCGDataBinding* InBinding, const UPCGComputeKernel* InKernel, const UPCGSettings* InSettings);
+
+	/** Sanitizes a pin label for use as a valid HLSL identifier. Replaces invalid characters with underscores and trims leading non-alpha characters. */
+	PCG_API FString SanitizePinLabelForHLSL(FName InLabel);
+
+	/** Returns true if the pin label is already a valid HLSL identifier (i.e. sanitization would not change it). */
+	PCG_API bool IsValidHLSLPinLabel(FName InLabel);
 #endif
 }
 
@@ -203,7 +280,7 @@ public:
 	{
 	}
 
-	PCG_API bool operator==(const FPCGKernelPin& Other) const = default;
+	bool operator==(const FPCGKernelPin& Other) const = default;
 
 public:
 	UPROPERTY()

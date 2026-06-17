@@ -6,7 +6,7 @@
 #include "IMovieSceneSectionRecorder.h"
 #include "IMovieSceneSectionRecorderFactory.h"
 #include "Templates/SharedPointer.h"
-#include "UObject/LazyObjectPtr.h"
+#include "UObject/WeakObjectPtr.h"
 #include "UObject/Object.h"
 
 class FProperty;
@@ -15,7 +15,7 @@ struct FGuid;
 class FMovieSceneMultiPropertyRecorderFactory : public IMovieSceneSectionRecorderFactory
 {
 public:
-	virtual ~FMovieSceneMultiPropertyRecorderFactory() {}
+	virtual ~FMovieSceneMultiPropertyRecorderFactory() = default;
 
 	virtual TSharedPtr<IMovieSceneSectionRecorder> CreateSectionRecorder(const struct FActorRecordingSettings& InActorRecordingSettings) const override;
 	virtual bool CanRecordObject(UObject* InObjectToRecord) const override;
@@ -25,7 +25,7 @@ class FMovieSceneMultiPropertyRecorder : public IMovieSceneSectionRecorder
 {
 public:
 	FMovieSceneMultiPropertyRecorder();
-	virtual ~FMovieSceneMultiPropertyRecorder() { }
+	virtual ~FMovieSceneMultiPropertyRecorder() = default;
 
 	/** IMovieSceneSectionRecorder interface */
 	virtual void CreateSection(UObject* InObjectToRecord, class UMovieScene* InMovieScene, const FGuid& Guid, float Time) override;
@@ -45,7 +45,7 @@ public:
 
 private:
 	/** Object to record from */
-	TLazyObjectPtr<class UObject> ObjectToRecord;
+	TWeakObjectPtr<class UObject> ObjectToRecord;
 
 	/** All of our property recorders */
 	TArray<TSharedPtr<class IMovieScenePropertyRecorder>> PropertyRecorders;

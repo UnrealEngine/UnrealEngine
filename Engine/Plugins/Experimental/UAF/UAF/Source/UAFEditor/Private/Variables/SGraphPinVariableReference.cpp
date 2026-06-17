@@ -3,7 +3,7 @@
 #include "SGraphPinVariableReference.h"
 #include "EditorUtils.h"
 #include "K2Node_CallFunction.h"
-#include "SVariablePickerCombo.h"
+#include "Variables/SVariablePickerCombo.h"
 #include "ScopedTransaction.h"
 #include "UncookedOnlyUtils.h"
 #include "Component/AnimNextComponent.h"
@@ -37,12 +37,18 @@ void SGraphPinVariableReference::Construct(const FArguments& InArgs, UEdGraphPin
 		FilterType = FAnimNextParamType::FromString(AllowedType);
 	}
 
-	VariableReferenceStruct = CastChecked<UScriptStruct>(InPin->PinType.PinSubCategoryObject.Get());
+	bIsContextSensitive = Node->GetPinMetaData(InPin->GetFName(),"ShowAll") != TEXT("true");
 
+	if (UUAFRigVMAsset* Asset = Node->GetTypedOuter<UUAFRigVMAsset>())
+	{
+		WeakFilterAsset = Asset;
+	}
+
+	check(CastChecked<UScriptStruct>(InPin->PinType.PinSubCategoryObject.Get()) == FAnimNextVariableReference::StaticStruct());
 	if (URigVMEdGraphNode* RigVMEdGraphNode = Cast<URigVMEdGraphNode>(Node))
 	{
-		ModelPin = RigVMEdGraphNode->GetModelNode()->FindPin(InPin->GetFName().ToString());
-		check(ModelPin);
+		ModelPin = RigVMEdGraphNode->GetModelPinFromPinPath(InPin->GetName());
+		ensure(ModelPin);
 		RigVMEdGraphNode->GetModel()->OnModified().AddSP(this, &SGraphPinVariableReference::HandleGraphModified);
 	}
 
@@ -60,15 +66,10 @@ TSharedRef<SWidget> SGraphPinVariableReference::GetDefaultValueWidget()
 		{
 			FScopedTransaction Transaction(LOCTEXT("SelectVariable", "Select Variable"));
 
+			FAnimNextVariableReference Reference = FAnimNextVariableReference(InVariableReference);
 			FString ValueAsString;
-			if(VariableReferenceStruct == FAnimNextSoftVariableReference::StaticStruct())
 			{
-				FAnimNextSoftVariableReference::StaticStruct()->ExportText(ValueAsString, &InVariableReference, nullptr, nullptr, PPF_None, nullptr);
-			}
-			else if(VariableReferenceStruct == FAnimNextVariableReference::StaticStruct())
-			{
-				FAnimNextVariableReference VariableReference(InVariableReference);
-				FAnimNextVariableReference::StaticStruct()->ExportText(ValueAsString, &VariableReference, nullptr, nullptr, PPF_None, nullptr);
+				FAnimNextVariableReference::StaticStruct()->ExportText(ValueAsString, &Reference, nullptr, nullptr, PPF_None, nullptr);
 			}
 
 			GraphPinObj->Modify();
@@ -77,17 +78,63 @@ TSharedRef<SWidget> SGraphPinVariableReference::GetDefaultValueWidget()
 
 		UpdateCachedData();
 	});
-	
-	Args.OnFilterVariableType = FOnFilterVariableType::CreateLambda([this](const FAnimNextParamType& InParamType)-> EFilterVariableResult
+
+	if (WeakFilterAsset.Get() != nullptr)
 	{
-		if(FilterType.IsValid())
+		OnIsContextSensitiveDelegate = FOnIsContextSensitive::CreateLambda([this]()
 		{
-			if(!FParamUtils::GetCompatibility(FilterType, InParamType).IsCompatibleWithDataLoss())
+			return bIsContextSensitive;
+		});
+
+		Args.OnIsContextSensitive = &OnIsContextSensitiveDelegate;
+		Args.OnContextSensitivityChanged = FOnContextSensitivityChanged::CreateLambda([this](bool bInIsContextSensitive)
+		{
+			bIsContextSensitive = bInIsContextSensitive;
+		});
+
+		Args.OnGetIncludeExcludeFilter = FOnGetIncludeExcludeFilter::CreateLambda([this](EAnimNextExportedVariableFlags& OutFlagInclusionFilter, EAnimNextExportedVariableFlags& OutFlagExclusionFilter)
+		{
+			// If we are context-sensitive and we have an asset, we allow private variable references from that asset
+			if (bIsContextSensitive && WeakFilterAsset.Get())
 			{
-				return EFilterVariableResult::Exclude;
+				OutFlagInclusionFilter = EAnimNextExportedVariableFlags::Declared;
+				OutFlagExclusionFilter = EAnimNextExportedVariableFlags::Referenced;
+			}
+			else
+			{
+				OutFlagInclusionFilter = EAnimNextExportedVariableFlags::Declared | EAnimNextExportedVariableFlags::Public;
+				OutFlagExclusionFilter = EAnimNextExportedVariableFlags::Referenced;
+			}
+		});
+	}
+
+	Args.OnFilterVariable = FOnFilterVariable::CreateLambda([this](const FAnimNextSoftVariableReference& InVariableReference)
+	{
+		const UUAFRigVMAsset* FilterAsset = WeakFilterAsset.Get();
+		if (FilterAsset == nullptr || !bIsContextSensitive)
+		{
+			return EFilterVariableResult::Include;
+		}
+
+		if (FilterAsset != nullptr)
+		{
+			FSoftObjectPath FilterAssetPath(FilterAsset);
+			if (InVariableReference.GetSoftObjectPath() == FilterAssetPath)
+			{
+				return EFilterVariableResult::Include;
 			}
 		}
 
+		return EFilterVariableResult::Exclude;
+	});
+
+	if (FilterType.IsValid())
+	{
+		Args.CompatibleTypes = { FilterType };
+	}
+
+	Args.OnFilterVariableType = FOnFilterVariableType::CreateLambda([this](const FAnimNextParamType& InParamType) -> EFilterVariableResult
+	{
 		if(InParamType.IsValid())
 		{
 			const FRigVMTemplateArgumentType RigVMType = InParamType.ToRigVMTemplateArgument();
@@ -140,16 +187,9 @@ void SGraphPinVariableReference::UpdateCachedData()
 
 	if(DefaultValueBuilder.Len() > 0)
 	{
-		if(VariableReferenceStruct == FAnimNextSoftVariableReference::StaticStruct())
-		{
-			FAnimNextSoftVariableReference::StaticStruct()->ImportText(DefaultValueBuilder.ToString(), &CachedVariableReference, nullptr, PPF_None, nullptr, FAnimNextSoftVariableReference::StaticStruct()->GetName());
-		}
-		else if(VariableReferenceStruct == FAnimNextVariableReference::StaticStruct())
-		{
-			FAnimNextVariableReference VariableReference;
-			FAnimNextVariableReference::StaticStruct()->ImportText(DefaultValueBuilder.ToString(), &VariableReference, nullptr, PPF_None, nullptr, FAnimNextVariableReference::StaticStruct()->GetName());
-			CachedVariableReference = FAnimNextSoftVariableReference(VariableReference);
-		}
+		FAnimNextVariableReference VariableReference;
+		FAnimNextVariableReference::StaticStruct()->ImportText(DefaultValueBuilder.ToString(), &VariableReference, nullptr, PPF_None, nullptr, FAnimNextVariableReference::StaticStruct()->GetName());
+		CachedVariableReference = FAnimNextSoftVariableReference(VariableReference);
 	}
 
 	if (!CachedVariableReference.IsNone())

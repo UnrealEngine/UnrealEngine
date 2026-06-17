@@ -79,7 +79,7 @@ void UVPRenderingBlueprintLibrary::GenerateSceneViewExtensionIsActiveFunctorForV
 		{
 			if (UGameEngine* GameEngine = Cast<UGameEngine>(GEngine))
 			{
-				if (GameEngine->SceneViewport.IsValid() && (GameEngine->SceneViewport->GetViewport() == Context.Viewport))
+				if (GameEngine->SceneViewport.IsValid() && (GameEngine->SceneViewport.Get() == Context.Viewport))
 				{
 					return TOptional<bool>(true);
 				}

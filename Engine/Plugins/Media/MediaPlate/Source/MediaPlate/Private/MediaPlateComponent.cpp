@@ -366,7 +366,12 @@ void UMediaPlateComponent::TickComponent(float DeltaTime, enum ELevelTick TickTy
 				PendingPlaybackState = IntendedPlaybackState;
 				if (IntendedPlaybackState == EPlaybackState::Playing)
 				{
-					MediaPlayer->Play();
+					if (FMath::IsNearlyZero(CurrentRate) || !MediaPlayer->SupportsRate(CurrentRate, /* Unthinned */ true))
+					{
+						CurrentRate = 1.f;
+					}
+
+					MediaPlayer->SetRate(CurrentRate);
 				}
 				else
 				{
@@ -430,7 +435,7 @@ UMediaTexture* UMediaPlateComponent::GetMediaTexture(int32 Index)
 	else
 	{
 		UE_CALL_ONCE([Index](){
-			UE_LOG(LogMediaPlate, Warning, TEXT("Material does not support texture index %d. Either remove the number of cross fades or change the material."), Index);
+			UE_LOGF(LogMediaPlate, Warning, "Material does not support texture index %d. Either remove the number of cross fades or change the material.", Index);
 		});
 	}
 	return MediaTexture;
@@ -469,17 +474,17 @@ void UMediaPlateComponent::Open()
 			{
 				if (!PlayMediaSource(MediaSource, bPlayOnOpen))
 				{
-					UE_LOG(LogMediaPlate, Warning, TEXT("Open Failed: failed to open media source \"%s\"."), *MediaSource->GetUrl());	
+					UE_LOGF(LogMediaPlate, Warning, "Open Failed: failed to open media source \"%ls\".", *MediaSource->GetUrl());	
 				}
 			}
 			else
 			{
-				UE_LOG(LogMediaPlate, Warning, TEXT("Open Failed: no media source specified."));
+				UE_LOGF(LogMediaPlate, Warning, "Open Failed: no media source specified.");
 			}
 		}
 		else
 		{
-			UE_LOG(LogMediaPlate, Warning, TEXT("Open Failed: missing media player."));
+			UE_LOGF(LogMediaPlate, Warning, "Open Failed: missing media player.");
 		}
 	}
 	else
@@ -537,6 +542,12 @@ void UMediaPlateComponent::Play()
 {
 	IntendedPlaybackState = EPlaybackState::Playing;
 	CurrentRate = 1.0f;
+}
+
+void UMediaPlateComponent::PlayReverse()
+{
+	IntendedPlaybackState = EPlaybackState::Playing;
+	CurrentRate = -1.f;
 }
 
 void UMediaPlateComponent::Pause()
@@ -1708,7 +1719,7 @@ UMediaSoundComponent* UMediaPlateComponent::CreateMediaSoundComponent()
 	// Media player must be valid.
 	if (!MediaPlayer)
 	{
-		UE_LOG(LogMediaPlate, Error, TEXT("Failed to create MediaSoundComponent: Missing Media Player."));
+		UE_LOGF(LogMediaPlate, Error, "Failed to create MediaSoundComponent: Missing Media Player.");
 		return nullptr;
 	}
 	
@@ -1719,7 +1730,7 @@ UMediaSoundComponent* UMediaPlateComponent::CreateMediaSoundComponent()
 		return NewSoundComponent;
 	}
 			
-	UE_LOG(LogMediaPlate, Error, TEXT("Failed to create MediaSoundComponent."));
+	UE_LOGF(LogMediaPlate, Error, "Failed to create MediaSoundComponent.");
 	return nullptr;
 }
 
@@ -1836,11 +1847,18 @@ void UMediaPlateComponent::PostEditUndo()
 
 void UMediaPlateComponent::SwitchStates(EMediaPlateEventState State)
 {
+	static const FTimespan TenSeconds = FTimespan::FromSeconds(10.f);
+
 	switch (State)
 	{
 	case EMediaPlateEventState::Play:
 		{
 			Play();
+		}
+		break;
+	case EMediaPlateEventState::PlayReverse:
+		{
+			PlayReverse();
 		}
 		break;
 	case EMediaPlateEventState::Open:
@@ -1890,6 +1908,42 @@ void UMediaPlateComponent::SwitchStates(EMediaPlateEventState State)
 	case EMediaPlateEventState::Previous:
 		{
 			Previous();
+		}
+		break;
+	case EMediaPlateEventState::JumpToEnd:
+		{
+			if (MediaPlayer != nullptr)
+			{
+				MediaPlayer->Seek(MediaPlayer->GetDuration());
+			}
+		}
+		break;
+	case EMediaPlateEventState::StepForward:
+		{
+			if (MediaPlayer != nullptr)
+			{
+				// TODO: Convert to underlying media player command when framework support is added.
+				const float FrameRate = MediaPlayer->GetVideoTrackFrameRate(INDEX_NONE, INDEX_NONE);
+
+				if (!FMath::IsNearlyZero(FrameRate))
+				{
+					MediaPlayer->Seek(MediaPlayer->GetTime() + FTimespan::FromSeconds(1.f / FrameRate));
+				}
+			}
+		}
+		break;
+	case EMediaPlateEventState::StepBackward:
+		{
+			if (MediaPlayer != nullptr)
+			{
+				// TODO: Convert to underlying media player command when framework support is added.
+				const float FrameRate = MediaPlayer->GetVideoTrackFrameRate(INDEX_NONE, INDEX_NONE);
+
+				if (!FMath::IsNearlyZero(FrameRate))
+				{
+					MediaPlayer->Seek(MediaPlayer->GetTime() - FTimespan::FromSeconds(1.f / FrameRate));
+				}
+			}
 		}
 		break;
 	case EMediaPlateEventState::MAX:

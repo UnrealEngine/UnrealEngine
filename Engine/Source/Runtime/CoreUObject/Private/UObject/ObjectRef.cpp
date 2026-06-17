@@ -234,7 +234,7 @@ UObject* FObjectRef::Resolve(uint32 LoadFlags /*= LOAD_None*/) const
 			else
 			{
 				// Shunt the load request to happen on the game thread and block on its completion.  This is a deadlock risk!  The game thread may be blocked waiting on this thread.
-				UE_LOG(LogObjectRef, Warning, TEXT("Resolve of object in package '%s' from a non-game thread was shunted to the game thread."), *PackageName.ToString());
+				UE_LOGF(LogObjectRef, Warning, "Resolve of object in package '%ls' from a non-game thread was shunted to the game thread.", *PackageName.ToString());
 				TGraphTask<FFullyLoadPackageOnHandleResolveTask>::CreateTask().ConstructAndDispatchWhenReady(TargetPackage)->Wait();
 				bWasObjectOrPackageLoaded = true;
 			}
@@ -267,7 +267,7 @@ UObject* FObjectRef::Resolve(uint32 LoadFlags /*= LOAD_None*/) const
 		else
 		{
 			// Shunt the load request to happen on the game thread and block on its completion.  This is a deadlock risk!  The game thread may be blocked waiting on this thread.
-			UE_LOG(LogObjectRef, Warning, TEXT("Resolve of object in package '%s' from a non-game thread was shunted to the game thread."), *PackageName.ToString());
+			UE_LOGF(LogObjectRef, Warning, "Resolve of object in package '%ls' from a non-game thread was shunted to the game thread.", *PackageName.ToString());
 			TGraphTask<FFullyLoadPackageOnHandleResolveTask>::CreateTask().ConstructAndDispatchWhenReady(TargetPackage)->Wait();
 			bWasObjectOrPackageLoaded = true;
 		}

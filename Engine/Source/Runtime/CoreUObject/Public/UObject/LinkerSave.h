@@ -186,6 +186,12 @@ public:
 		SaveContext = InContext;
 	}
 
+	/**
+	 * Query the temporary SaveContext for the saveable state of an object, if any.
+	 * Returns false if no save context is available
+	 */
+	UE_INTERNAL COREUOBJECT_API bool IsUnsaveable(TObjectPtr<UObject> Object) const;
+
 	/** Returns the appropriate name index for the source name, or INDEX_NONE if not found in NameIndices */
 	int32 MapName( FNameEntryId Name) const;
 
@@ -216,8 +222,6 @@ public:
 	virtual FArchive& operator<<(FSoftObjectPath& SoftObjectPath) override;
 	virtual FArchive& operator<<(FLazyObjectPtr& LazyObjectPtr) override;
 	virtual bool ShouldSkipProperty(const FProperty* InProperty) const override;
-	UE_DEPRECATED(5.5, "GetSerializeContext is not supported. Use FUObjectThreadContext::Get().GetSerializeContext().")
-	FUObjectSerializeContext* GetSerializeContext() override;
 	virtual void UsingCustomVersion(const struct FGuid& Guid) override;
 	virtual void SetUseUnversionedPropertySerialization(bool bInUseUnversioned) override;
 	virtual void SetDebugSerializationFlags(uint32 InCustomFlags) override;
@@ -336,24 +340,6 @@ public:
 	FFileRegionMemoryWriter& GetMemoryMappedBulkDataArchive(FBulkDataCookedIndex CookedIndex);
 
 	bool HasCookedIndexBulkData() const;
-
-	UE_DEPRECATED(5.5, "Use the overload that takes a FBulkDataCookedIndex")
-	FFileRegionMemoryWriter& GetBulkDataArchive()
-	{
-		return GetBulkDataArchive(FBulkDataCookedIndex::Default);
-	}
-
-	UE_DEPRECATED(5.5, "Use the overload that takes a FBulkDataCookedIndex")
-	FFileRegionMemoryWriter& GetOptionalBulkDataArchive()
-	{
-		return GetOptionalBulkDataArchive(FBulkDataCookedIndex::Default);
-	}
-
-	UE_DEPRECATED(5.5, "Use the overload that takes a FBulkDataCookedIndex")
-	FFileRegionMemoryWriter& GetMemoryMappedBulkDataArchive()
-	{
-		return GetMemoryMappedBulkDataArchive(FBulkDataCookedIndex::Default);
-	}
 
 protected:
 	/** Set the filename being saved to */

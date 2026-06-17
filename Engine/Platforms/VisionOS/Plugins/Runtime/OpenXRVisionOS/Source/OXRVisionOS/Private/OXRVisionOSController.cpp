@@ -53,7 +53,7 @@ void VrControllerAPI::Term()
 //=============================================================================
 int32 VrControllerAPI::ControllerOpen(EControllerHand ControllerHand)
 {
-	UE_LOG(LogOXRVisionOS, Warning, TEXT("VrControllerAPI::ControllerOpen() : %d"), static_cast<int32>(ControllerHand));
+	UE_LOGF(LogOXRVisionOS, Warning, "VrControllerAPI::ControllerOpen() : %d", static_cast<int32>(ControllerHand));
 
 	return static_cast<int32>(ControllerHand);
 }
@@ -161,7 +161,7 @@ bool FOXRVisionOSController::GetActionStateBoolean(EOXRVisionOSControllerButton 
 		ControllerState = &UserState.ControllerStates[1];
 		break;
 	default:
-		UE_LOG(LogOXRVisionOS, Error, TEXT("GetActionStateBoolean unknown button %s"), OXRVisionOS::OXRVisionOSControllerButtonToTCHAR(Button));
+		UE_LOGF(LogOXRVisionOS, Error, "GetActionStateBoolean unknown button %ls", OXRVisionOS::OXRVisionOSControllerButtonToTCHAR(Button));
 		OutActive = false;
 		check(false); // We should not fail to find a button here.
 		return false;

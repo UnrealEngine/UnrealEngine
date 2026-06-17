@@ -45,7 +45,7 @@ namespace EpicGames.BuildGraph.Expressions
 		/// <summary>
 		/// Implicit conversion from a regular C# function
 		/// </summary>
-		public static implicit operator BgFunc<TResult>(Func<TResult> func) => new BgFunc<TResult>(func);
+		public static implicit operator BgFunc<TResult>(Func<TResult> func) => new(func);
 
 		/// <summary>
 		/// Call the function with the given arguments
@@ -75,7 +75,7 @@ namespace EpicGames.BuildGraph.Expressions
 		/// <summary>
 		/// Implicit conversion from a regular C# function
 		/// </summary>
-		public static implicit operator BgFunc<TArg, TResult>(Func<TArg, TResult> func) => new BgFunc<TArg, TResult>(func);
+		public static implicit operator BgFunc<TArg, TResult>(Func<TArg, TResult> func) => new(func);
 
 		/// <summary>
 		/// Call the function with the given arguments
@@ -108,7 +108,7 @@ namespace EpicGames.BuildGraph.Expressions
 		/// <summary>
 		/// Implicit conversion from a regular C# function
 		/// </summary>
-		public static implicit operator BgFunc<TArg1, TArg2, TResult>(Func<TArg1, TArg2, TResult> func) => new BgFunc<TArg1, TArg2, TResult>(func);
+		public static implicit operator BgFunc<TArg1, TArg2, TResult>(Func<TArg1, TArg2, TResult> func) => new(func);
 
 		/// <summary>
 		/// Call the function with the given arguments

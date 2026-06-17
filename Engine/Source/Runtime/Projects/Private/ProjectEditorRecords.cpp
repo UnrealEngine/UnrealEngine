@@ -138,7 +138,7 @@ void FProjectEditorRecord::TearDown()
 void FProjectEditorRecord::PruneOldEntries(const TSharedPtr<FJsonObject>& JsonObject)
 {
 	TArray<FString> KeysToRemove;
-	for (const TPair<FString, TSharedPtr<FJsonValue>>& Field : JsonObject->Values)
+	for (const TPair<FJsonObject::FStringType, TSharedPtr<FJsonValue>>& Field : JsonObject->Values)
 	{
 		// Non-object fields are left alone, top level should always be objects with a LastAccessed field that we can check
 		if (Field.Value->Type != EJson::Object)
@@ -156,7 +156,7 @@ void FProjectEditorRecord::PruneOldEntries(const TSharedPtr<FJsonObject>& JsonOb
 		|| (Timestamp - FDateTime::UtcNow()).GetTotalDays() > DaysToKeepRecords)
 		{
 			// If it's not valid, mark it for pruning
-			KeysToRemove.Add(Field.Key);
+			KeysToRemove.Add(FString(Field.Key));
 		}
 		else
 		{

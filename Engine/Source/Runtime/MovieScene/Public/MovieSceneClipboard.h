@@ -118,7 +118,7 @@ private:
 	/** Abstract base class for all key types */
 	struct IKey
 	{
-		virtual ~IKey() {}
+		virtual ~IKey() = default;
 		virtual void CopyTo(TInlineValue<IKey, 64>& OutDest) const = 0;
 		virtual FConversionFunction* FindConversionTo(FName DestinationTypeName) const = 0;
 		virtual FName GetTypeName() const = 0;

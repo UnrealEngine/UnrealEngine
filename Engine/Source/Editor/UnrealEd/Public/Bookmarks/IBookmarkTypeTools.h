@@ -12,7 +12,7 @@ class IBookmarkTypeTools : public FNoncopyable
 {
 protected:
 
-	virtual ~IBookmarkTypeTools() {}
+	virtual ~IBookmarkTypeTools() = default;
 
 public:
 

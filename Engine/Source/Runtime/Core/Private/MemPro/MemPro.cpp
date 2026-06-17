@@ -630,7 +630,7 @@ namespace MemPro
 				used_size += size;
 				new_range = (old_range & 0xffffffff00000000LL) | used_size;
 
-			} while(Platform::MemProInterlockedCompareExchange(&m_UsedRange, new_range, old_range) != old_range);
+			} while(Platform::MemProInterlockedCompareExchange(&m_UsedRange, new_range, old_range) != old_range); //-V567
 
 			m_BytesAddedEvent.Set();
 
@@ -659,7 +659,7 @@ namespace MemPro
 				used_size -= size;
 				new_range = (used_start << 32) | used_size;
 
-			} while(Platform::MemProInterlockedCompareExchange(&m_UsedRange, new_range, old_range) != old_range);
+			} while(Platform::MemProInterlockedCompareExchange(&m_UsedRange, new_range, old_range) != old_range); //-V567
 
 			m_BytesRemovedEvent.Set();
 
@@ -1462,7 +1462,7 @@ namespace MemPro
 
 	//------------------------------------------------------------------------
 	CMemPro::CMemPro()
-	:	m_RingBuffer(m_RingBufferMem, g_RingBufferSize),
+	:	m_RingBuffer(m_RingBufferMem, g_RingBufferSize), //-V670
 		m_Connected(false),
 		m_ReadyToSend(false),
 		m_InEvent(false),
@@ -2078,7 +2078,7 @@ namespace MemPro
 		Platform::MemProEnumerateLoadedModules(StaticEnumerateLoadedModulesCallback, this);
 
 		uint64 terminator = 0xffffffffffffffffULL;
-		Send(terminator);
+		Send(terminator); //-V569
 	}
 
 	//------------------------------------------------------------------------
@@ -2554,6 +2554,7 @@ void MemPro::InitialiseInternal()
 	if(!gp_MemPro && !g_ShuttingDown)
 	{
 		CMemPro* p_mempro = (CMemPro*)g_MemProMem;
+		UE_CLANG_SUPPRESS //warning: Storage type is aligned to 1 bytes but allocated type is aligned to 8 bytes [cplusplus.PlacementNew]
 		new (p_mempro)CMemPro();
 		gp_MemPro = p_mempro;
 		p_mempro->Initialise();

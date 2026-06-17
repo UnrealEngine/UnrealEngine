@@ -67,9 +67,13 @@ struct FIncrementallyModifiedContext
 class FIncrementallyModifiedDiagnostics
 {
 public:
+	FIncrementallyModifiedDiagnostics();
+
 	void AddPackage(FIncrementallyModifiedContext& Context);
-	void WriteToFile(FStringView OutputDirectory) const;
-	void WriteToLogs() const;
+	void WriteFinal(FStringView OutputDirectory) const;
+	bool IsWriteFinalLog() const;
+	bool IsWriteFinalFiles() const;
+	bool IsWriteImmediateLog() const;
 
 private:
 	/** The saved diagnostic data about each reported modified Package. */
@@ -82,11 +86,18 @@ private:
 		EIncrementallyModifiedReason Reason = EIncrementallyModifiedReason::None;
 	};
 
-	TArray<FPackageData> PackageDatas;
-
+	void WriteToFiles(FStringView OutputDirectory) const;
+	void WriteToLog() const;
 	void SortPackageData(TMap<FTopLevelAssetPath, TArray<const FPackageData*>>& OutPackagesPerClass) const;
-	void CreateModifiedCookedPackageContent(const TMap<FTopLevelAssetPath, TArray<const FPackageData*>>& PackagesPerClass, TArray<FString>& OutLines) const;
-	void CreateModifiedEditorPackageContent(const TMap<FTopLevelAssetPath, TArray<const FPackageData*>>& PackagesPerClass, TArray<FString>& OutLines) const;
+	void CreateModifiedCookedPackageContent(const TMap<FTopLevelAssetPath,
+		TArray<const FPackageData*>>& PackagesPerClass, TArray<FString>& OutLines) const;
+	void CreateModifiedEditorPackageContent(const TMap<FTopLevelAssetPath,
+		TArray<const FPackageData*>>& PackagesPerClass, TArray<FString>& OutLines) const;
+
+	TArray<FPackageData> PackageDatas;
+	bool bWriteFinalFiles = false;
+	bool bWriteFinalLog = false;
+	bool bWriteImmediateLog = false;
 };
 
 } // namespace UE::Cook

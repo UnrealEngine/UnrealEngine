@@ -13,13 +13,14 @@ namespace uba
 		LogWriter& logWriter;
 		NetworkBackend& networkBackend;
 		const tchar* rootDir = nullptr;
-		const tchar* host = nullptr;
-		u16 port = 0;
-		const tchar* zone = nullptr;
-		u32 maxProcessorCount = 0;
+		const tchar* host = TC("localhost");
+		u16 port = DefaultPort;
+		const tchar* zone = TC("");
+		u32 maxProcessorCount = ~0u;
 		u32 index = 0;
 		bool createSession = true;
 		bool addDirSuffix = true;
+		bool useDependencyCrawler = false;
 	};
 
 	class Client
@@ -60,12 +61,35 @@ namespace uba
 				sessionClientInfo.rootDir = clientRootDir.data;
 				sessionClientInfo.deleteSessionsOlderThanSeconds = 1;
 				sessionClientInfo.name.Append("Agent").AppendValue(info.index);
+				sessionClientInfo.useDependencyCrawler = info.useDependencyCrawler;
 
 				sessionClient = new SessionClient(sessionClientInfo);
 				sessionClient->Start();
 			}
 			
-			return networkClient->Connect(*networkBackend, info.host, info.port);
+			m_host = info.host;
+			m_port = info.port;
+
+			if (!networkClient->Connect(*networkBackend, m_host.c_str(), m_port))
+				return false;
+
+			m_loopDone.Create(EventResetType_Manual);
+			m_loop.Start([this]()
+				{
+					u32 timeoutMs = 0;
+					while (!m_loopDone.IsSet(timeoutMs))
+					{
+						timeoutMs = 1000;
+						u32 desiredConnections = sessionClient->GetDesiredConnectionCount();
+						if (desiredConnections <= networkClient->GetConnectionCount())
+							continue;
+						networkClient->Connect(*networkBackend, m_host.c_str(), m_port);
+						timeoutMs = 0;
+					}
+					return 0;
+				}, TC("UbaClLoop"));
+
+			return true;
 		}
 
 		bool StartProxy(u16 proxyPort, const Guid& storageServerUid)
@@ -98,6 +122,11 @@ namespace uba
 
 		~Client()
 		{
+			if (m_loopDone.IsCreated())
+			{
+				m_loopDone.Set();
+				m_loop.Wait();
+			}
 			if (proxyNetworkServer)
 				proxyNetworkServer->DisconnectClients();
 			if (storageClient)
@@ -114,6 +143,9 @@ namespace uba
 			delete networkBackendMem;
 		}
 
+		TString m_host;
+		u16 m_port;
+
 		NetworkBackendMemory* networkBackendMem = nullptr;
 		NetworkClient* networkClient = nullptr;
 		StorageClient* storageClient = nullptr;
@@ -123,5 +155,8 @@ namespace uba
 		NetworkServer* proxyNetworkServer = nullptr;
 		StorageProxy* proxyStorage = nullptr;
 		TString serverPrefix;
+
+		Event m_loopDone;
+		Thread m_loop;
 	};
 }

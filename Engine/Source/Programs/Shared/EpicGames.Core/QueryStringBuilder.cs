@@ -11,7 +11,7 @@ namespace EpicGames.Core
 	/// </summary>
 	public class QueryStringBuilder
 	{
-		readonly StringBuilder _builder = new StringBuilder();
+		readonly StringBuilder _builder = new();
 
 		/// <summary>
 		/// Adds a new argument to the query string

@@ -13,9 +13,9 @@ public class RequestIdAllocatorTests
 	public void IdsAreReused()
 	{
 		RequestIdAllocator ria = new();
-		List<string> before = new() { ria.AllocateId(), ria.AllocateId(), ria.AllocateId() };
+		List<string> before = [ria.AllocateId(), ria.AllocateId(), ria.AllocateId()];
 		ria.StartBatch();
-		List<string> after = new() { ria.AllocateId(), ria.AllocateId(), ria.AllocateId() };
+		List<string> after = [ria.AllocateId(), ria.AllocateId(), ria.AllocateId()];
 
 		CollectionAssert.AreEquivalent(before, after);
 	}
@@ -24,11 +24,11 @@ public class RequestIdAllocatorTests
 	public void AcceptedIdsAreNotReused()
 	{
 		RequestIdAllocator ria = new();
-		List<string> before = new() { ria.AllocateId(), ria.AllocateId(), ria.AllocateId() };
+		List<string> before = [ria.AllocateId(), ria.AllocateId(), ria.AllocateId()];
 		ria.MarkAccepted(before[1]);
 
 		ria.StartBatch();
-		List<string> after = new() { ria.AllocateId(), ria.AllocateId(), ria.AllocateId() };
+		List<string> after = [ria.AllocateId(), ria.AllocateId(), ria.AllocateId()];
 		Assert.IsTrue(after.Remove(before[0]));
 		Assert.IsFalse(after.Remove(before[1]));
 		Assert.IsTrue(after.Remove(before[2]));

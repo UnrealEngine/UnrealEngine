@@ -6,6 +6,8 @@ namespace UnrealBuildTool.Rules
 	{
         public MacGraphicsSwitching(ReadOnlyTargetRules Target) : base(Target)
 		{
+			bRequiresPlatformSDK = true;
+			
             PublicDependencyModuleNames.AddRange(
 				new string[]
 				{

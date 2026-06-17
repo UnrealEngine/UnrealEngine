@@ -52,7 +52,10 @@ struct FD3D12DeviceBasicInfo
 	uint32                      NumDeviceNodes;
 	bool                        bSupportsWaveOps;
 	bool                        bSupportsAtomic64;
-	bool						bUMA;
+	bool                        bTileBasedRenderer;
+	bool                        bUMA;
+	bool                        bCacheCoherentUMA;
+	bool                        bSupportsGPUUploadHeaps;
 	ERHIFeatureLevel::Type      MaxRHIFeatureLevel;
 };
 
@@ -88,8 +91,17 @@ struct FD3D12AdapterDesc
 	/** Number of device nodes (read: GPUs) */
 	uint32 NumDeviceNodes = 1;
 
+	/** Whether the GPU is tile-based. */
+	bool bTileBasedRenderer = false;
+
 	/** Whether the GPU has unified memory. This can be used to identify integrated GPU as well. */
 	bool bUMA = false;
+
+	/** Whether the UMA device has cache coherency between the GPU and CPU.  */
+	bool bCacheCoherentUMA = false;
+
+	/** Whether the device supports GPU Upload Heaps  */
+	bool bSupportsGPUUploadHeaps = false;
 
 	/** Whether SM6.0 wave ops are supported */
 	bool bSupportsWaveOps = false;
@@ -268,7 +280,7 @@ public:
 	FORCEINLINE uint32 GetVRSTileSize() const { return VRSTileSize; }
 
 	void CreateDXGIFactory(bool bWithDebug);
-	static void CreateDXGIFactory(TRefCountPtr<IDXGIFactory2>& DxgiFactory2, bool bWithDebug, HMODULE DxgiDllHandle);
+	static void CreateDXGIFactory(TRefCountPtr<IDXGIFactory2>& DxgiFactory2, bool bWithDebug);
 	void InitDXGIFactoryVariants(IDXGIFactory2* InDxgiFactory2);
 	HRESULT EnumAdapters(IDXGIAdapter** TempAdapter) const;
 
@@ -438,8 +450,8 @@ public:
 
 	void BlockUntilIdle();
 
-	const FD3DMemoryStats& CollectMemoryStats();
-	FORCEINLINE const FD3DMemoryStats& GetMemoryStats() const { return MemoryStats; }
+	const FRHIMemoryStats& CollectMemoryStats();
+	FORCEINLINE const FRHIMemoryStats& GetMemoryStats() const { return MemoryStats; }
 	FORCEINLINE uint64 GetMemoryStatsUpdateFrame() const { return MemoryStatsUpdateFrame; }
 
 	bool IsTrackingAllAllocations() const { return bTrackAllAllocation; }
@@ -471,11 +483,19 @@ public:
 	};
 	void FindReleasedAllocationData(D3D12_GPU_VIRTUAL_ADDRESS InGPUVirtualAddress, TArray<FReleasedAllocationData>& OutAllocationData);
 
-	void SetResidencyPriority(ID3D12Pageable* Pageable, D3D12_RESIDENCY_PRIORITY HeapPriority, uint32 GPUIndex);
-
-#if PLATFORM_WINDOWS
-	HMODULE GetDxgiDllHandle() const { return DxgiDllHandle; };
-#endif
+	/**
+	 * Controls the heuristics used by Windows Video Memory Manager to demote resources from GPU physical memory when it is
+	 * overcommitted or fragmented. The D3D12 RHI performs access tracking and manual residency management, however it is
+	 * still possible to overcommit under some conditions on low-VRAM GPUs.
+	 * Render targets, depth buffers and UAVs are assigned high residency priority by default. 
+	 * To differentiate between high priority resources, the size is packed into low 16 bits of the priority value (in units of 10MB).
+	 * If ResourceSize parameter is specified, the final priority value will be packed in a mannner consistent with the
+	 * default priority assignment. Current priority value is stored in the Pageable private data. The size bits will be
+	 * preserved if priority changes but the size is not provided in subsequent calls to this function.
+	 * See https://learn.microsoft.com/en-us/windows/win32/direct3d12/residency.
+	*/
+	void SetResidencyPriority(ID3D12Pageable* Pageable, D3D12_RESIDENCY_PRIORITY HeapPriority,
+							  uint32 GPUIndex, TOptional<uint64> ResourceSize = {});
 
 #if PLATFORM_SUPPORTS_BINDLESS_RENDERING
 	FD3D12BindlessDescriptorAllocator& GetBindlessDescriptorAllocator() { return BindlessDescriptorAllocator; }
@@ -576,10 +596,6 @@ protected:
 	HANDLE ExceptionHandlerHandle = INVALID_HANDLE_VALUE;
 #endif
 
-#if PLATFORM_WINDOWS
-	HMODULE DxgiDllHandle{};
-#endif
-
 	D3D_ROOT_SIGNATURE_VERSION RootSignatureVersion;
 	bool bDepthBoundsTestSupported = false;
 	bool bCopyQueueTimestampQueriesSupported = false;
@@ -639,7 +655,7 @@ protected:
 	TArray<FReleasedAllocationData> ReleasedAllocationData;
 	FCriticalSection TrackedAllocationDataCS;
 
-	FD3DMemoryStats MemoryStats;
+	FRHIMemoryStats MemoryStats;
 	uint64 MemoryStatsUpdateFrame;
 
 	TArray<FTransientUniformBufferAllocator*> TransientUniformBufferAllocators;

@@ -65,9 +65,9 @@ namespace Audio
 	{
 		FString Extension = GetExtensionForFile(InPath);
 
-		static const FString OpusExtension = TEXT("opus");
-		static const FString OggExtension = TEXT("ogg");
-		static const FString WavExtension = TEXT("wav");
+		static const FString OpusExtension = "opus";
+		static const FString OggExtension = "ogg";
+		static const FString WavExtension = "wav";
 
 
 		if (Extension.Equals(WavExtension))
@@ -86,7 +86,7 @@ namespace Audio
 			return new FOpusEncoder(QualityInfo, 4096);
 		}
 #endif
-		UE_LOG(LogTemp, Error, TEXT("Invalid file extension %s."), *Extension);
+		UE_LOGF(LogTemp, Error, "Invalid file extension %ls.", *Extension);
 		return nullptr;
 	}
 

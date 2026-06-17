@@ -58,7 +58,7 @@ void FAvaViewportCheckerboardVisualizer::UpdatePostProcessMaterial()
 	}
 	else
 	{
-		UE_LOG(AvaViewportLog, Warning, TEXT("FAvaViewportCheckerboardVisualizer::UpdatePostProcessMaterial: Missing post process material."));
+		UE_LOGF(AvaViewportLog, Warning, "FAvaViewportCheckerboardVisualizer::UpdatePostProcessMaterial: Missing post process material.");
 	}
 }
 
@@ -105,7 +105,7 @@ bool FAvaViewportCheckerboardVisualizer::InitPostProcessMaterial()
 		}
 	}
 
-	UE_LOG(AvaViewportLog, Warning, TEXT("FAvaViewportCheckerboardVisualizer::InitPostProcessMaterial: Failed to init post process material."));
+	UE_LOGF(AvaViewportLog, Warning, "FAvaViewportCheckerboardVisualizer::InitPostProcessMaterial: Failed to init post process material.");
 	return false;
 }
 
@@ -119,7 +119,7 @@ bool FAvaViewportCheckerboardVisualizer::UpdateFromViewportSettings()
 		return true;
 	}
 
-	UE_LOG(AvaViewportLog, Warning, TEXT("FAvaViewportCheckerboardVisualizer::UpdateFromViewportSettings: Failed to update from viewport settings."));
+	UE_LOGF(AvaViewportLog, Warning, "FAvaViewportCheckerboardVisualizer::UpdateFromViewportSettings: Failed to update from viewport settings.");
 	return false;
 }
 

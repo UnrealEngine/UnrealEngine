@@ -165,6 +165,9 @@ public:
 	RIGVM_API virtual void Save(FArchive& Ar);
 	RIGVM_API virtual void Load(FArchive& Ar);
 	RIGVM_API void CopyDataForSerialization(URigVM* InVM);
+	RIGVM_API void CopyExternalVariableDefs(URigVM* InVM);
+
+	RIGVM_API static bool IsSerializingToDisk(const FArchive& Ar);
 
 	RIGVM_API virtual void PostLoad() override;
 
@@ -185,52 +188,23 @@ public:
 
 	// Generates a unique hash to compare VMs
 	RIGVM_API virtual uint32 ComputeVMHash() const;
-
-	UE_DEPRECATED(5.3, "Please, use GetNativizedClass with FRigVMExternalVariableDef array.")
-	UClass* GetNativizedClass(const TArray<FRigVMExternalVariable>& InExternalVariables) { return nullptr; }
+	RIGVM_API virtual uint32 ComputeVMHash(const TArray<FRigVMExternalVariableDef>& InExternalVariables) const;
+	RIGVM_API virtual uint32 ComputeVMHash(const TArray<FRigVMExternalVariable>& InExternalVariables) const;
 
 	// returns the VM's matching nativized class if it exists
-	RIGVM_API UClass* GetNativizedClass(const TArray<FRigVMExternalVariableDef>& InExternalVariables = TArray<FRigVMExternalVariableDef>());
-	
-	UE_DEPRECATED(5.4, "Please, use Reset with Context param")
-	virtual void Reset(bool IsIgnoringArchetypeRef = false) {}
+	RIGVM_API UClass* GetNativizedClass(uint32 InHash) const;
 
 	// resets the container and maintains all memory
 	RIGVM_API virtual void Reset(FRigVMExtendedExecuteContext& Context);
 
-	UE_DEPRECATED(5.3, "Please, use Empty with Context param")
-	virtual void Empty() {}
-
 	// resets the container and removes all memory
 	RIGVM_API virtual void Empty(FRigVMExtendedExecuteContext& Context);
-
-	UE_DEPRECATED(5.4, "CopyFrom has been deprecated")
-	virtual void CopyFrom(URigVM* InVM, bool bDeferCopy = false, bool bReferenceLiteralMemory = false, bool bReferenceByteCode = false, bool bCopyExternalVariables = false, bool bCopyDynamicRegisters = false) {}
-	
-	// sets the max array size allowed by this VM
-	UE_DEPRECATED(5.3, "Please, use Context.SetRuntimeSettings")
-	void SetRuntimeSettings(FRigVMRuntimeSettings InRuntimeSettings) {}
-
-	UE_DEPRECATED(5.3, "Please, use Initialize with Context param")
-	virtual bool Initialize(TArrayView<URigVMMemoryStorage*> Memory) { return false; }
-
-	UE_DEPRECATED(5.4, "Please, use Initialize with just Context param")
-	virtual bool Initialize(FRigVMExtendedExecuteContext& Context, TArrayView<URigVMMemoryStorage*> Memory) { return false; }
 
 	// Prepares caches and memory for execution
 	RIGVM_API virtual bool Initialize(FRigVMExtendedExecuteContext& Context);
 
 	// Initializes cached memory handles and optionally copies work memory from the CDO to the Context
 	RIGVM_API virtual bool InitializeInstance(FRigVMExtendedExecuteContext& Context, bool bCopyMemory = true);
-
-	UE_DEPRECATED(5.3, "Please, use Execute with Context param")
-	virtual ERigVMExecuteResult Execute(TArrayView<URigVMMemoryStorage*> Memory, const FName& InEntryName = NAME_None) { return ERigVMExecuteResult::Failed; }
-
-	UE_DEPRECATED(5.4, "Please, use ExecuteVM with Context param")
-	virtual ERigVMExecuteResult Execute(FRigVMExtendedExecuteContext& Context, TArrayView<URigVMMemoryStorage*> Memory, const FName& InEntryName = NAME_None) { return ERigVMExecuteResult::Failed; }
-
-	UE_DEPRECATED(5.3, "Please, use Execute with Context param")
-	virtual bool Execute(const FName& InEntryName = NAME_None) { return false; }
 
 	// Executes the VM.
 	// You can optionally provide optional additional operands.
@@ -239,9 +213,6 @@ public:
 	UE_DEPRECATED(5.4, "Please, use ExecuteVM with Context param")
 	UFUNCTION(BlueprintCallable, Category = RigVM, meta = (DeprecatedFunction, DeprecationMessage = "This function has been deprecated and it is no longer supported."))
 	virtual bool Execute(FRigVMExtendedExecuteContext& Context, const FName& InEntryName = NAME_None) { return false; }
-
-	UE_DEPRECATED(5.3, "Please, use ExecuteLazyBranch with Context param")
-	ERigVMExecuteResult ExecuteLazyBranch(const FRigVMBranchInfo& InBranchToRun) { return ERigVMExecuteResult::Failed; }
 
 	// Executes a single branch on the VM. We assume that the memory is already set correctly at this point.
 	RIGVM_API ERigVMExecuteResult ExecuteBranch(FRigVMExtendedExecuteContext& Context, const FRigVMBranchInfo& InBranchToRun);
@@ -256,20 +227,19 @@ public:
 	UFUNCTION()
 	RIGVM_API virtual int32 AddRigVMFunction(UScriptStruct* InRigVMStruct, const FName& InMethodName);
 	RIGVM_API virtual int32 AddRigVMFunction(const FString& InFunctionName);
+	RIGVM_API virtual int32 AddRigVMFunction(const FName& InFunctionFName);
 
+private:
+	RIGVM_API virtual int32 AddRigVMFunctionImpl(const FName& InFunctionFName, const FString& InFunctionName);
+
+public:
 	// Returns the name of a function given its index
 	UFUNCTION()
 	RIGVM_API virtual FString GetRigVMFunctionName(int32 InFunctionIndex) const;
 
-	UE_DEPRECATED(5.4, "GetMemoryByType has been deprecated from the VM. Please, use GetWorkMemory from VMHost or the version with a Context param")
-	virtual URigVMMemoryStorage* GetMemoryByType(ERigVMMemoryType InMemoryType, bool bCreateIfNeeded = true) { return nullptr; }
-
 	// Returns a memory storage by type
 	RIGVM_API virtual FRigVMMemoryStorageStruct* GetMemoryByType(FRigVMExtendedExecuteContext& Context, ERigVMMemoryType InMemoryType);
 	RIGVM_API virtual const FRigVMMemoryStorageStruct* GetMemoryByType(const FRigVMExtendedExecuteContext& Context, ERigVMMemoryType InMemoryType) const;
-
-	UE_DEPRECATED(5.4, "This version of GetLiteralMemory has been deprecated from the VM. Please, use GetLiteralMemory from Host or version with no parameter.")
-	URigVMMemoryStorage* GetLiteralMemory(bool bCreateIfNeeded) { return nullptr; }
 
 	// The default const literal memory
 	FRigVMMemoryStorageStruct* GetLiteralMemory()
@@ -281,9 +251,6 @@ public:
 		return &LiteralMemoryStorage;
 	}
 
-	UE_DEPRECATED(5.4, "GetWorkMemory has been deprecated from the VM. Please, use GetWorkMemory from VMHost or the version with a Context param")
-	URigVMMemoryStorage* GetWorkMemory(bool bCreateIfNeeded = true) { return nullptr; }
-
 	// The instance mutable work memory the VM will use to execute
 	FRigVMMemoryStorageStruct* GetWorkMemory(FRigVMExtendedExecuteContext& Context)
 	{
@@ -293,9 +260,6 @@ public:
 	{
 		return GetMemoryByType(Context, ERigVMMemoryType::Work);
 	}
-
-	UE_DEPRECATED(5.4, "GetDebugMemory has been deprecated from the VM. Please, use GetDebugMemory from VMHost or the version with a Context param")
-	URigVMMemoryStorage* GetDebugMemory(bool bCreateIfNeeded = true) { return nullptr; }
 
 	// The instance debug watch memory
 	FRigVMMemoryStorageStruct* GetDebugMemory(FRigVMExtendedExecuteContext& Context)
@@ -307,8 +271,8 @@ public:
 		return GetMemoryByType(Context, ERigVMMemoryType::Debug);
 	}
 
-	UE_DEPRECATED(5.4, "Please, use GetInstanceMemoryArray with a Context param")
-	TArray<URigVMMemoryStorage*> GetLocalMemoryArray() { return TArray<URigVMMemoryStorage*>(); }
+	// creates the debug memory for a single instance of this VM
+	RIGVM_API FRigVMMemoryStorageStruct* CreateDebugMemory(FRigVMExtendedExecuteContext& Context);
 
 	// The default non mutable reference literal memory (generated by the compiler and copied to the instances as initial state)
 	const FRigVMMemoryStorageStruct& GetDefaultLiteralMemory() const
@@ -330,16 +294,6 @@ public:
 		return DefaultWorkMemoryStorage;
 	}
 
-	// The default non mutable reference debug memory (generated by the compiler and copied to the instances as initial state)
-	const FRigVMMemoryStorageStruct& GetDefaultDebugMemory() const
-	{
-		return DefaultDebugMemoryStorage;
-	}
-	FRigVMMemoryStorageStruct& GetDefaultDebugMemory()
-	{
-		return DefaultDebugMemoryStorage;
-	}
-
 	// Generates the Default memory and copy it to the Context if required by the type of memory
 	RIGVM_API virtual void GenerateMemoryType(FRigVMExtendedExecuteContext& Context, ERigVMMemoryType InMemoryType, const TArray<FRigVMPropertyDescription>* InProperties);
 
@@ -353,9 +307,6 @@ public:
 
 public:
 
-	UE_DEPRECATED(5.4, "Please, use GetLocalMemoryArray with a Context param")
-	virtual void ClearMemory() {}
-
 	RIGVM_API virtual void ClearMemory(FRigVMExtendedExecuteContext& Context);
 
 	UPROPERTY()
@@ -365,7 +316,7 @@ public:
 	FRigVMMemoryStorageStruct DefaultWorkMemoryStorage;
 
 	UPROPERTY()
-	FRigVMMemoryStorageStruct DefaultDebugMemoryStorage;
+	FRigVMMemoryStorageStruct DefaultDebugMemoryStorage_DEPRECATED;
 
 #if WITH_EDITORONLY_DATA
 	// Deprecated 5.4
@@ -392,8 +343,8 @@ public:
 	UPROPERTY()
 	FRigVMByteCode ByteCodeStorage;
 	FRigVMByteCode* ByteCodePtr;
-	FRigVMByteCode& GetByteCode() { return *ByteCodePtr; }
-	const FRigVMByteCode& GetByteCode() const { return *ByteCodePtr; }
+	FRigVMByteCode& GetByteCode() { return const_cast<FRigVMByteCode&>(const_cast<const URigVM*>(this)->GetByteCode()); }
+	virtual const FRigVMByteCode& GetByteCode() const { return *ByteCodePtr; }
 
 	// Returns the instructions of the VM
 	RIGVM_API virtual const FRigVMInstructionArray& GetInstructions();
@@ -406,9 +357,6 @@ public:
 
 	// Returns a list of all valid entry names for this VM's bytecode
 	RIGVM_API virtual const TArray<FName>& GetEntryNames() const;
-
-	UE_DEPRECATED(5.3, "Please, use CanExecuteEntry with Context param")
-	bool CanExecuteEntry(const FName& InEntryName, bool bLogErrorForMissingEntry = true) const { return false; }
 
 	// returns false if an entry can not be executed
 	RIGVM_API bool CanExecuteEntry(const FRigVMExtendedExecuteContext& Context, const FName& InEntryName, bool bLogErrorForMissingEntry = true) const;
@@ -454,17 +402,11 @@ public:
 
 #if WITH_EDITOR
 	
-	UE_DEPRECATED(5.3, "Please, use WasInstructionVisitedDuringLastRun with Context param")
-	bool WasInstructionVisitedDuringLastRun(int32 InIndex) const { return false; }
-
 	// Returns true if the given instruction has been visited during the last run
 	bool WasInstructionVisitedDuringLastRun(const FRigVMExtendedExecuteContext& Context, int32 InIndex) const
 	{
 		return GetInstructionVisitedCount(Context, InIndex) > 0;
 	}
-
-	UE_DEPRECATED(5.3, "Please, use GetInstructionVisitedCount with Context param")
-	int32 GetInstructionVisitedCount(int32 InIndex) const { return 0; }
 
 	// Returns the number of times an instruction has been hit
 	int32 GetInstructionVisitedCount(const FRigVMExtendedExecuteContext& Context, int32 InIndex) const
@@ -476,8 +418,15 @@ public:
 		return 0;
 	}
 
-	UE_DEPRECATED(5.3, "Please, use GetInstructionCycles with Context param")
-	uint64 GetInstructionCycles(int32 InIndex) const { return 0LL; }
+	// Returns the number of times a callable has been hit
+	int32 GetCallableVisitedCount(const FRigVMExtendedExecuteContext& Context, int32 InIndex) const
+	{
+		if (const FRigVMInstructionVisitInfo* InstructionVisitInfo = Context.GetRigVMInstructionVisitInfo())
+		{
+			return InstructionVisitInfo->GetCallableVisitedCountDuringLastRun(InIndex);
+		}
+		return 0;
+	}
 
 	// Returns accumulated cycles spent in an instruction during the last run
 	// This requires bEnabledProfiling to be turned on in the runtime settings.
@@ -491,8 +440,17 @@ public:
 		return UINT64_MAX;
 	}
 
-	UE_DEPRECATED(5.3, "Please, use GetInstructionMicroSeconds with Context param")
-	double GetInstructionMicroSeconds(int32 InIndex) const { return 0.0; }
+	// Returns accumulated cycles spent in a callable  during the last run
+	// This requires bEnabledProfiling to be turned on in the runtime settings.
+	// If there is no information available this function returns UINT64_MAX.
+	uint64 GetCallableCycles(const FRigVMExtendedExecuteContext& Context, int32 InIndex) const
+	{
+		if (const FRigVMProfilingInfo* RigVMProfilingInfo = Context.GetRigVMProfilingInfo())
+		{
+			return RigVMProfilingInfo->GetCallableCyclesDuringLastRun(InIndex);
+		}
+		return UINT64_MAX;
+	}
 
 	// Returns accumulated duration of the instruction in microseconds during the last run
 	// Note: this requires bEnabledProfiling to be turned on in the runtime settings.
@@ -507,8 +465,18 @@ public:
 		return double(Cycles) * FPlatformTime::GetSecondsPerCycle() * 1000.0 * 1000.0;
 	}
 
-	UE_DEPRECATED(5.3, "Please, use GetInstructionVisitOrder with Context param")
-	const TArray<int32> GetInstructionVisitOrder() const { return TArray<int32>(); }
+	// Returns accumulated duration of the callable in microseconds during the last run
+	// Note: this requires bEnabledProfiling to be turned on in the runtime settings.
+	// If there is no information available this function returns -1.0.
+	double GetCallableMicroSeconds(const FRigVMExtendedExecuteContext& Context, int32 InIndex) const
+	{
+		const uint64 Cycles = GetCallableCycles(Context, InIndex);
+		if(Cycles == UINT64_MAX)
+		{
+			return -1.0;
+		}
+		return double(Cycles) * FPlatformTime::GetSecondsPerCycle() * 1000.0 * 1000.0;
+	}
 
 	// Returns the order of all instructions during the last run
 	const TArray<int32> GetInstructionVisitOrder(const FRigVMExtendedExecuteContext& Context) const
@@ -532,9 +500,6 @@ public:
 	// Returns a parameter given it's name
 	RIGVM_API FRigVMParameter GetParameterByName(const FName& InParameterName);
 
-	UE_DEPRECATED(5.4, "Please, use AddParameter with WorkMemory param")
-	FRigVMParameter AddParameter(ERigVMParameterType InType, const FName& InParameterName, const FName& InWorkMemoryPropertyName) { return FRigVMParameter(); }
-
 	FRigVMParameter AddParameter(FRigVMExtendedExecuteContext& Context, ERigVMParameterType InType, const FName& InParameterName, const FName& InWorkMemoryPropertyName)
 	{
 		check(GetWorkMemory(Context));
@@ -545,6 +510,10 @@ public:
 		}
 
 		const FProperty* Property = GetWorkMemory(Context)->FindPropertyByName(InWorkMemoryPropertyName);
+		if (Property == nullptr)
+		{
+			return FRigVMParameter();
+		}
 		const int32 PropertyIndex = GetWorkMemory(Context)->GetPropertyIndex(Property);
 
 		UScriptStruct* Struct = nullptr;
@@ -558,34 +527,28 @@ public:
 		return Parameter;
 	}
 
-	UE_DEPRECATED(5.4, "Please, use GetParameterArraySize with WorkMemory param")
-	int32 GetParameterArraySize(const FRigVMParameter& InParameter) { return 0; }
-
 	// Retrieve the array size of the parameter
 	int32 GetParameterArraySize(FRigVMExtendedExecuteContext& Context, const FRigVMParameter& InParameter)
 	{
 		const int32 PropertyIndex = InParameter.GetRegisterIndex();
-		const FProperty* Property = GetWorkMemory(Context)->GetProperties()[PropertyIndex];
-		const FArrayProperty* ArrayProperty = CastField<FArrayProperty>(Property);
-		if(ArrayProperty)
+		if (PropertyIndex != INDEX_NONE)
 		{
-			FScriptArrayHelper ArrayHelper(ArrayProperty, GetWorkMemory(Context)->GetData<uint8>(PropertyIndex));
-			return ArrayHelper.Num();
+			const FProperty* Property = GetWorkMemory(Context)->GetProperties()[PropertyIndex];
+			const FArrayProperty* ArrayProperty = CastField<FArrayProperty>(Property);
+			if (ArrayProperty)
+			{
+				FScriptArrayHelper ArrayHelper(ArrayProperty, GetWorkMemory(Context)->GetData<uint8>(PropertyIndex));
+				return ArrayHelper.Num();
+			}
 		}
 		return 1;
 	}
-
-	UE_DEPRECATED(5.4, "Please, use GetParameterArraySize with WorkMemory param")
-	int32 GetParameterArraySize(int32 InParameterIndex) { return 0; }
 
 	// Retrieve the array size of the parameter
 	int32 GetParameterArraySize(FRigVMExtendedExecuteContext& Context, int32 InParameterIndex)
 	{
 		return GetParameterArraySize(Context, Parameters[InParameterIndex]);
 	}
-
-	UE_DEPRECATED(5.4, "Please, use GetParameterArraySize with WorkMemory param")
-	int32 GetParameterArraySize(const FName& InParameterName) { return 0; }
 
 	// Retrieve the array size of the parameter
 	int32 GetParameterArraySize(FRigVMExtendedExecuteContext& Context, const FName& InParameterName)
@@ -615,8 +578,6 @@ public:
 			{
 				return *GetWorkMemory(Context)->GetData<T>(InParameter.GetRegisterIndex());
 			}
-			
-			return *GetWorkMemory(Context)->GetData<T>(InParameter.GetRegisterIndex());
 		}
 		return DefaultValue;
 	}
@@ -748,24 +709,14 @@ public:
 	UFUNCTION(BlueprintCallable, Category = RigVM, meta = (DeprecatedFunction, DeprecationMessage = "This function has been deprecated and it is no longer supported, please, update your code."))
 	void SetParameterValueTransform(const FName& InParameterName, const FTransform& InValue, int32 InArrayIndex = 0) {}
 
-	UE_DEPRECATED(5.3, "Please, use ClearExternalVariables with Context param")
-	void ClearExternalVariables() {}
-
 	// Clears the external variables of the VM
-	void ClearExternalVariables(FRigVMExtendedExecuteContext& Context)
-	{
-		ExternalVariables.Reset();
-		Context.ExternalVariableRuntimeData.Reset();
-	}
+	RIGVM_API void ClearExternalVariables(FRigVMExtendedExecuteContext& Context);
 
 	// Returns the external variables of the VM (without variable memory, as it is stored in Context)
 	const TArray<FRigVMExternalVariableDef>& GetExternalVariableDefs() const
 	{
 		return ExternalVariables;
 	}
-
-	UE_DEPRECATED(5.3, "Please use GetExternalVariables with Context parameter.")
-	const TArray<FRigVMExternalVariable> GetExternalVariables() const { return TArray<FRigVMExternalVariable>(); }
 
 	// Returns the external variables of the VM with variable memory
 	const TArray<FRigVMExternalVariable> GetExternalVariables(const FRigVMExtendedExecuteContext& Context) const
@@ -787,29 +738,14 @@ public:
 	// Returns an external variable Def given it's name
 	RIGVM_API FRigVMExternalVariableDef GetExternalVariableDefByName(const FName& InExternalVariableName);
 
-	UE_DEPRECATED(5.3, "Please use GetExternalVariableByName with ExtendedExecuteContext parameter.")
-	FRigVMExternalVariable GetExternalVariableByName(const FName& InExternalVariableName) { return FRigVMExternalVariable(); }
-
 	// Returns an external variable given it's name
 	RIGVM_API FRigVMExternalVariable GetExternalVariableByName(const FRigVMExtendedExecuteContext& Context, const FName& InExternalVariableName);
 
-	UE_DEPRECATED(5.3, "Please use AddExternalVariable with ExtendedExecuteContext parameter.")
-	FRigVMOperand AddExternalVariable(const FRigVMExternalVariable& InExternalVariable) { return FRigVMOperand(); }
-
 	// Sets the external variables without the instance data
-	void SetExternalVariableDefs(const TArray<FRigVMExternalVariable>& InExternalVariables)
-	{
-		ExternalVariables.Reset(InExternalVariables.Num());
-		for (const FRigVMExternalVariableDef& ExternalVariable : InExternalVariables)
-		{
-			ExternalVariables.Add(ExternalVariable);
-		}
-
-		RefreshExternalPropertyPaths();
-	}
+	RIGVM_API void SetExternalVariableDefs(const TArray<FRigVMExternalVariable>& InExternalVariables);
 
 	// Sets the external variables instance data required for execution
-	void SetExternalVariablesInstanceData(FRigVMExtendedExecuteContext& Context, const TArray<FRigVMExternalVariable>& InExternalVariables, bool bAllowNullMemory = false)
+	virtual void SetExternalVariablesInstanceData(FRigVMExtendedExecuteContext& Context, const TArray<FRigVMExternalVariable>& InExternalVariables, bool bAllowNullMemory = false)
 	{
 		const int32 NumExternalVariables = InExternalVariables.Num();
 		check(ExternalVariables.Num() == NumExternalVariables);
@@ -822,27 +758,24 @@ public:
 			FRigVMExternalVariableDef& ExternalVariableDef = ExternalVariables[i];
 
 			// Only check name and property, to allow the case where an UUserStruct is deleted while used inside a Rig
-			check(ExternalVariableDef.Name == InExternalVariable.Name);
-			check(ExternalVariableDef.Property == InExternalVariable.Property);
-			check(bAllowNullMemory || InExternalVariable.Memory != nullptr);
+			check(ExternalVariableDef.GetName() == InExternalVariable.GetName());
+			check(ExternalVariableDef.GetProperty() == InExternalVariable.GetProperty());
+			check(bAllowNullMemory || InExternalVariable.GetMemory() != nullptr);
 			
-			Context.ExternalVariableRuntimeData.Add(FRigVMExternalVariableRuntimeData(InExternalVariable.Memory));
+			Context.ExternalVariableRuntimeData.Add(FRigVMExternalVariableRuntimeData(const_cast<uint8*>(InExternalVariable.GetMemory())));
 		}
 	}
 
 	// Adds a new external / unowned variable to the VM
 	FRigVMOperand AddExternalVariable(FRigVMExtendedExecuteContext& Context, const FRigVMExternalVariable& InExternalVariable, bool bAllowNullMemory = false)
 	{
-		check(bAllowNullMemory || InExternalVariable.Memory != nullptr);
+		check(bAllowNullMemory || InExternalVariable.GetMemory() != nullptr);
 
 		const int32 VariableIndex = ExternalVariables.Add(InExternalVariable);
-		Context.ExternalVariableRuntimeData.Add(FRigVMExternalVariableRuntimeData(InExternalVariable.Memory));
+		Context.ExternalVariableRuntimeData.Add(FRigVMExternalVariableRuntimeData(const_cast<uint8*>(InExternalVariable.GetMemory())));
 
 		return FRigVMOperand(ERigVMMemoryType::External, VariableIndex);
 	}
-
-	UE_DEPRECATED(5.4, "Please use SetPropertyValueFromString with ExtendedExecuteContext parameter.")
-	void SetPropertyValueFromString(const FRigVMOperand& InOperand, const FString& InDefaultValue) {}
 
 	RIGVM_API void SetPropertyValueFromString(FRigVMExtendedExecuteContext& Context, const FRigVMOperand& InOperand, const FString& InDefaultValue);
 
@@ -880,85 +813,34 @@ public:
 
 	// Creates a localized registry for this VM
 	RIGVM_API bool CreateLocalizedRegistryIfRequired(bool bForce = false);
+	RIGVM_API bool CreateLocalizedRegistryIfRequired_NoLock(bool bForce = false);
 
-private:
+protected:
 	//  The local registry to use by the VM
 	TSharedPtr<FRigVMRegistry_NoLock> LocalizedRegistry;
 
+	RIGVM_API FString GetLocalizedRegistryAsString() const;
+	RIGVM_API void SetLocalizedRegistryFromString(const FString& InData);
+
 public:
-
+	
 #if WITH_EDITOR
-	UE_DEPRECATED(5.4, "Please use DumpByteCodeAsTextArray with ExtendedExecuteContext parameter.")
-	TArray<FString> DumpByteCodeAsTextArray(const TArray<int32>& InInstructionOrder = TArray<int32>(), bool bIncludeLineNumbers = true, TFunction<FString(const FString& RegisterName, const FString& RegisterOffsetName)> OperandFormatFunction = nullptr) { return TArray<FString>(); }
-
-	// returns the instructions as text, OperandFormatFunction is an optional argument that allows you to override how operands are displayed, for example, see SRigVMExecutionStackView::PopulateStackView 
+	// returns the instructions as text, OperandFormatFunction is an optional argument that allows you to override how operands are displayed, for example, see SRigVMExecutionStackView::PopulateStackView
 	RIGVM_API TArray<FString> DumpByteCodeAsTextArray(FRigVMExtendedExecuteContext& Context, const TArray<int32> & InInstructionOrder = TArray<int32>(), bool bIncludeLineNumbers = true, TFunction<FString(const FString& RegisterName, const FString& RegisterOffsetName)> OperandFormatFunction = nullptr);
-
-	UE_DEPRECATED(5.4, "Please use DumpByteCodeAsText with ExtendedExecuteContext parameter.")
-	FString DumpByteCodeAsText(const TArray<int32>& InInstructionOrder = TArray<int32>(), bool bIncludeLineNumbers = true) { return FString(); }
 
 	RIGVM_API FString DumpByteCodeAsText(FRigVMExtendedExecuteContext& Context, const TArray<int32>& InInstructionOrder = TArray<int32>(), bool bIncludeLineNumbers = true);
 #endif
 
 #if WITH_EDITOR
-	UE_DEPRECATED(5.4, "Please use GetOperandLabel with ExtendedExecuteContext parameter.")
-	FString GetOperandLabel(const FRigVMOperand& InOperand, TFunction<FString(const FString& RegisterName, const FString& RegisterOffsetName)> FormatFunction = nullptr) { return FString(); }
-
 	// FormatFunction is an optional argument that allows you to override how operands are displayed, for example, see SRigVMExecutionStackView::PopulateStackView
 	RIGVM_API FString GetOperandLabel(FRigVMExtendedExecuteContext& Context, const FRigVMOperand & InOperand, TFunction<FString(const FString& RegisterName, const FString& RegisterOffsetName)> FormatFunction = nullptr);
 #endif
-
-#if WITH_EDITOR
-	UE_DEPRECATED(5.3, "Please use SetDebugInfo in the ExtendedExecuteContext.")
-	void SetDebugInfo(FRigVMDebugInfo* InDebugInfo) { }
-#endif
-
-	UE_DEPRECATED(5.3, "Please use GetNumExecutions() in the ExtendedExecuteContext.")
-	uint32 GetNumExecutions() const { return 0; }
-
-	UE_DEPRECATED(5.3, "Please, use an external Context in the RigVMHost.")
-	const FRigVMExtendedExecuteContext* GetContext() const 
-	{
-		return nullptr;
-	}
-
-	UE_DEPRECATED(5.3, "Please, use an external Context in the RigVMHost.")
-	FRigVMExtendedExecuteContext* GetContext()
-	{
-		return nullptr;
-	}
-
-	template<typename ExecuteContextType = FRigVMExecuteContext>
-	UE_DEPRECATED(5.3, "Please, use an external Context in the RigVMHost.")
-	const ExecuteContextType& GetPublicData() const
-	{
-		static ExecuteContextType Dummy;
-		return Dummy;
-	}
-
-	template<typename ExecuteContextType = FRigVMExecuteContext>
-	UE_DEPRECATED(5.3, "Please, use an external Context in the RigVMHost.")
-	ExecuteContextType& GetPublicData()
-	{
-		static ExecuteContextType Dummy;
-		return Dummy;
-	}
-	
-	UE_DEPRECATED(5.3, "Please, use an external Context in the RigVMHost.")
-	const UScriptStruct* GetContextPublicDataStruct() const
-	{
-		return nullptr;
-	}
-	UE_DEPRECATED(5.3, "Please, use an external Context in the RigVMHost.")
-	void SetContextPublicDataStruct(UScriptStruct* InScriptStruct) {}
 
 private:
 	RIGVM_API bool ResolveFunctionsIfRequired();
 	RIGVM_API void RefreshInstructionsIfRequired();
 
 public:
-	UE_DEPRECATED(5.4, "Please use InvalidateCachedMemory with ExtendedExecuteContext parameter.")
-	void InvalidateCachedMemory() {}
 	RIGVM_API void InvalidateCachedMemory(FRigVMExtendedExecuteContext& Context);
 
 private:
@@ -970,12 +852,13 @@ private:
 		const TFunctionRef<void(
 			FRigVMExtendedExecuteContext& /*Context*/,
 			FRigVMRegistryHandle& /*RegistryHandle*/,
+			int32 /*InstructionIndex*/,
 			int32 /*InHandleIndex*/,
 			const FRigVMBranchInfoKey& /*InBranchInfoKey*/,
 			const FRigVMOperand& /*InArg*/
 		)>& InOpFunc);
 	RIGVM_API void PrepareMemoryForExecution(FRigVMExtendedExecuteContext& Context);
-	RIGVM_API void CacheMemoryHandlesIfRequired(FRigVMExtendedExecuteContext& Context);
+	RIGVM_API void CacheMemoryHandles(FRigVMExtendedExecuteContext& Context);
 	RIGVM_API void RebuildByteCodeOnLoad();
 
 	UPROPERTY(transient)
@@ -983,7 +866,25 @@ private:
 
 protected:
 
-	virtual void SetInstructionIndex(FRigVMExtendedExecuteContext& Context, uint16 InInstructionIndex) { Context.GetPublicData<>().InstructionIndex = InInstructionIndex; }
+	[[nodiscard]] virtual bool SetInstructionIndex(FRigVMExtendedExecuteContext& Context, FRigVMExecuteContext& PublicData, int32 InInstructionIndex) const
+	{
+#if WITH_EDITOR
+		if (Context.DebugInfoStrong != nullptr && Context.DebugInfoStrong->IsActive())
+		{
+			if (Context.DebugInfoStrong->ShouldStop(Context, PublicData.InstructionIndex))
+			{
+				return false;
+			}
+		}
+#endif
+		PublicData.InstructionIndex = InInstructionIndex;
+		return true;
+	}
+
+	[[nodiscard]] bool IncrementInstructionIndex(FRigVMExtendedExecuteContext& Context, FRigVMExecuteContext& PublicData) const
+	{
+		return SetInstructionIndex(Context, PublicData, PublicData.InstructionIndex + 1);
+	}
 
 #if WITH_EDITORONLY_DATA
 	UPROPERTY(transient)
@@ -996,26 +897,29 @@ public:
 	RIGVM_API bool ValidateBytecode();
 	RIGVM_API void RefreshArgumentNameCaches();
 	RIGVM_API TArray<const UObject*> GetUserDefinedDependencies(const TArray<const FRigVMMemoryStorageStruct*> InMemory);
+	RIGVM_API void GetRequiredPlugins(TArray<FString>& OutPlugins);
 
 private:
 
 	UPROPERTY()
 	TArray<FName> FunctionNamesStorage;
 	TArray<FName>* FunctionNamesPtr;
-	TArray<FName>& GetFunctionNames() { return *FunctionNamesPtr; }
-	const TArray<FName>& GetFunctionNames() const { return *FunctionNamesPtr; }
-
+public:
+	TArray<FName>& GetFunctionNames() { return const_cast<TArray<FName>&>(const_cast<const URigVM*>(this)->GetFunctionNames()); }
+	virtual const TArray<FName>& GetFunctionNames() const { return *FunctionNamesPtr; }
+private:
 	TArray<const FRigVMFunction*> FunctionsStorage;
 	TArray<const FRigVMFunction*>* FunctionsPtr;
 public:
-	TArray<const FRigVMFunction*>& GetFunctions() { return *FunctionsPtr; }
-	const TArray<const FRigVMFunction*>& GetFunctions() const { return *FunctionsPtr; }
-
+	TArray<const FRigVMFunction*>& GetFunctions() { return const_cast<TArray<const FRigVMFunction*>&>(const_cast<const URigVM*>(this)->GetFunctions()); }
+	virtual const TArray<const FRigVMFunction*>& GetFunctions() const { return *FunctionsPtr; }
 private:
 	TArray<const FRigVMDispatchFactory*> FactoriesStorage;
 	TArray<const FRigVMDispatchFactory*>* FactoriesPtr;
-	TArray<const FRigVMDispatchFactory*>& GetFactories() { return *FactoriesPtr; }
-	const TArray<const FRigVMDispatchFactory*>& GetFactories() const { return *FactoriesPtr; }
+public:
+	TArray<const FRigVMDispatchFactory*>& GetFactories() { return const_cast<TArray<const FRigVMDispatchFactory*>&>(const_cast<const URigVM*>(this)->GetFactories()); }
+	virtual const TArray<const FRigVMDispatchFactory*>& GetFactories() const { return *FactoriesPtr; }
+private:
 
 	UPROPERTY()
 	TArray<FRigVMParameter> Parameters;
@@ -1025,6 +929,9 @@ private:
 	TArray<uint32> FirstHandleForInstruction;
 
 	int32 MemoryHandleCount = 0;
+
+	TArray<FRigVMMemoryHandle> PreCachedMemoryHandles;
+	TArray<ERigVMMemoryType> PreCachedMemoryHandlesMemoryType;
 
 	TArray<FRigVMExternalVariableDef> ExternalVariables;
 	TArray<FRigVMLazyBranch> LazyBranches;
@@ -1047,19 +954,29 @@ private:
 	// debug watch register memory needs to be cleared for each execution
 	RIGVM_API void ClearDebugMemory(FRigVMExtendedExecuteContext& Context);
 
-	RIGVM_API void CacheSingleMemoryHandle(FRigVMExtendedExecuteContext& Context, const FRigVMRegistryHandle& InRegistry, int32 InHandleIndex, const FRigVMBranchInfoKey& InBranchInfoKey, const FRigVMOperand& InArg, bool bForExecute = false);
+	RIGVM_API void PreCacheSingleMemoryHandle(const FRigVMRegistryHandle& InRegistry, int32 InInstructionIndex, int32 InHandleIndex, const FRigVMBranchInfoKey& InBranchInfoKey, const FRigVMOperand& InArg, bool bForExecute = false);
+
+	RIGVM_API static void GeneratePatchedHandles(
+		const TArrayView<FRigVMMemoryHandle>& OutHandles,
+		const TArray<FRigVMExternalVariableRuntimeData>& ExternalVariablesRuntimeData,
+		const TStaticArray<uint8*, (int32)ERigVMMemoryType::Num>& VMMemoryPtrs,
+		const TArray<FRigVMMemoryHandle>& PreCachedMemoryHandles,
+		const TArray<ERigVMMemoryType>& PreCachedMemoryHandlesMemoryType,
+		int32 FirstHandleIndex,
+		int32 OperandCount);
+
+	RIGVM_API static FRigVMMemoryHandle GeneratePatchedHandle(
+		const TArray<FRigVMExternalVariableRuntimeData>& ExternalVariablesRuntimeData,
+		const TStaticArray<uint8*, (int32)ERigVMMemoryType::Num>& VMMemoryPtrs,
+		ERigVMMemoryType HandleMemoryType,
+		const FRigVMMemoryHandle& PreCachedHandle);
 
 	void CopyOperandForDebuggingIfNeeded(FRigVMExtendedExecuteContext& Context, const FRigVMOperand& InArg, const FRigVMMemoryHandle& InHandle)
 	{
 #if WITH_EDITOR
-		const FRigVMOperand KeyOperand(InArg.GetMemoryType(), InArg.GetRegisterIndex()); // no register offset
-		if(const TArray<FRigVMOperand>* DebugOperandsPtr = OperandToDebugRegisters.Find(KeyOperand))
+		if (const FRigVMOperand* DebugOperandPtr = Context.GetDebugOperandForOperand(InArg))
 		{
-			const TArray<FRigVMOperand>& DebugOperands = *DebugOperandsPtr;
-			for(const FRigVMOperand& DebugOperand : DebugOperands)
-			{
-				CopyOperandForDebuggingImpl(Context, InArg, InHandle, DebugOperand);
-			}
+			CopyOperandForDebuggingImpl(Context, InArg, InHandle, *DebugOperandPtr);
 		}
 #endif
 	}
@@ -1069,8 +986,6 @@ private:
 	RIGVM_API FRigVMCopyOp GetCopyOpForOperands(const FRigVMOperand& InSource, const FRigVMOperand& InTarget);
 	RIGVM_API void RefreshExternalPropertyPaths();
 	
-	TMap<FRigVMOperand, TArray<FRigVMOperand>> OperandToDebugRegisters;
-
 protected:
 
 	struct FEntryExecuteGuard
@@ -1127,7 +1042,11 @@ private:
 	UPROPERTY()
 	uint32 CachedVMHash = 0;
 
+	mutable TOptional<uint32> CachedNativizedVMHash;
+
 	mutable TArray<FName> EntryNames;
+
+	bool bIsSerializing = false;
 
 protected:
 	RIGVM_API const URigVMHost* GetHostCDO() const;
@@ -1136,7 +1055,7 @@ protected:
 	RIGVM_API void ClearMemory_Internal();
 	RIGVM_API void InvalidateCachedMemory_Internal();
 
-	RIGVM_API void SetupInstructionTracking(FRigVMExtendedExecuteContext& Context, int32 InInstructionCount);
+	RIGVM_API void SetupInstructionTracking(FRigVMExtendedExecuteContext& Context, int32 InInstructionCount, int32 InCallableCount, const FName& InEntryName);
 	RIGVM_API void StartProfiling(FRigVMExtendedExecuteContext& Context);
 	RIGVM_API void StopProfiling(FRigVMExtendedExecuteContext& Context);
 
@@ -1145,6 +1064,5 @@ protected:
 
 	friend class URigVMCompiler;
 	friend struct FRigVMCompilerWorkData;
-	friend struct FRigVMCodeGenerator;
+	friend class FRigVMCodeConverter;
 };
-

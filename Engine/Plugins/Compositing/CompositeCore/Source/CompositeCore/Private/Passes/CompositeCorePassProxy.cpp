@@ -8,6 +8,8 @@
 #include "FXRenderingUtils.h"
 #include "RenderGraphBuilder.h"
 #include "RenderGraphUtils.h"
+#include "RHIDefinitions.h"
+#include "SceneView.h"
 #include "PostProcess/LensDistortion.h"
 #include "PostProcess/PostProcessMaterialInputs.h"
 
@@ -22,11 +24,8 @@ namespace UE
 	namespace CompositeCore
 	{
 		FBuiltInRenderPassOptions::FBuiltInRenderPassOptions()
-			: ViewUserFlagsOverride{}
-			, bEnableUnlitViewmode{true}
-			, DilationSize{ CVarCompositeCoreDebugDilationSize.GetValueOnGameThread() }
-			, bOpacifyOutput{true}
 		{
+			DilationSize = CVarCompositeCoreDebugDilationSize.GetValueOnGameThread();
 		}
 
 		const FRenderWork& FRenderWork::GetDefault()
@@ -37,15 +36,10 @@ namespace UE
 					TArray<const FCompositeCorePassProxy*>& SSRInputWork = RenderWork.FramePasses.Add(ISceneViewExtension::EPostProcessingPass::SSRInput);
 					TArray<const FCompositeCorePassProxy*>& AfterTonemapWork = RenderWork.FramePasses.Add(ISceneViewExtension::EPostProcessingPass::Tonemap);
 
-					// Default primary input
-					FPassInputDecl Input0;
-					Input0.Set<FPassInternalResourceDesc>({});
-					
-					// Built-in custom render pass as secondary input
-					FPassInputDecl Input1;
-					Input1.Set<FPassExternalResourceDesc>({ BUILT_IN_CRP_ID });
-
-					const FPassInputDeclArray PassDeclaredInputs = { Input0, Input1 };
+					const FPassInputDeclArray PassDeclaredInputs = {
+						MakeInternalInput(),
+						MakeExternalInput(ResourceId::BuiltInCRP),
+					};
 
 					SSRInputWork.Add(RenderWork.FrameAllocator->Create<FMergePassProxy>(PassDeclaredInputs));
 					AfterTonemapWork.Add(RenderWork.FrameAllocator->Create<FMergePassProxy>(PassDeclaredInputs));
@@ -86,30 +80,115 @@ namespace UE
 
 		FPassInputDeclArray GetDefaultInputDeclArray()
 		{
-			return FPassInputDeclArray{ FPassInputDecl{TInPlaceType<FPassInternalResourceDesc>(), FPassInternalResourceDesc{}} };
+			return FPassInputDeclArray{ MakeInternalInput() };
+		}
+
+		FPassInputDecl MakeInternalInput(int32 Index, bool bOriginalCopyBeforePasses)
+		{
+			FPassInputDecl Decl;
+			Decl.Set<FPassInternalResourceDesc>({ Index, bOriginalCopyBeforePasses });
+			return Decl;
+		}
+
+		FPassInputDecl MakeExternalInput(ResourceId Id)
+		{
+			FPassInputDecl Decl;
+			Decl.Set<FPassExternalResourceDesc>({ Id });
+			return Decl;
+		}
+
+		FPassInputDecl MakePassInput(const FCompositeCorePassProxy* Pass)
+		{
+			FPassInputDecl Decl;
+			Decl.Set<const FCompositeCorePassProxy*>(Pass);
+			return Decl;
 		}
 	}
 }
 
+FRHISamplerState* UE::CompositeCore::FResourceMetadata::GetSamplerState() const
+{
+	return (Filter == SF_Point)
+		? TStaticSamplerState<SF_Point>::GetRHI()
+		: TStaticSamplerState<SF_Bilinear>::GetRHI();
+}
+
 FCompositeCorePassProxy::FCompositeCorePassProxy(UE::CompositeCore::FPassInputDeclArray InPassDeclaredInputs)
 	: PassDeclaredInputs(MoveTemp(InPassDeclaredInputs))
-	, PassDeclaredOutputOverride()
+	, PassDeclaredPrimaryOutputOverride()
 { }
+
+UE::CompositeCore::FPassTypeDescriptor FCompositeCorePassProxy::GetTypeDescriptor() const
+{
+	using namespace UE::CompositeCore;
+
+	// Default implementation: synthesize a descriptor with fallback slot names. Subclasses that
+	// need stable slot names or arity constraints should override this with their own descriptor.
+	FPassTypeDescriptor Descriptor;
+	Descriptor.TypeName = GetTypeName();
+	Descriptor.bSupportsVariadicInputs = true;
+
+	const int32 NumInputs = PassDeclaredInputs.Num();
+	Descriptor.InputSlotNames.Reserve(NumInputs);
+	for (int32 SlotIndex = 0; SlotIndex < NumInputs; ++SlotIndex)
+	{
+		Descriptor.InputSlotNames.Add(*FString::Printf(TEXT("Input%d"), SlotIndex));
+	}
+
+	return Descriptor;
+}
+
+void FCompositeCorePassProxy::SetDeclaredInput(int32 InputIndex, UE::CompositeCore::FPassInputDecl InInput)
+{
+	checkf(PassDeclaredInputs.IsValidIndex(InputIndex),
+		TEXT("SetDeclaredInput index %d is out of range [0, %d). Arity is fixed at construction time."),
+		InputIndex, PassDeclaredInputs.Num());
+
+	PassDeclaredInputs[InputIndex] = MoveTemp(InInput);
+}
 
 FScreenPassRenderTarget FCompositeCorePassProxy::CreateOutputRenderTarget(FRDGBuilder& GraphBuilder,
 	const FSceneView& InView, const FIntRect& OutputViewRect, FRDGTextureDesc OutputDesc, const TCHAR* InName)
 {
-	OutputDesc.Format	= FSceneTexturesConfig::Get().ColorFormat;
+	OutputDesc.Format	= GetSceneColorFormatChecked();
 	OutputDesc.NumMips	= 1;
 	OutputDesc.Depth	= 1;
 	OutputDesc.Flags	= TexCreate_RenderTargetable | TexCreate_ShaderResource | TexCreate_UAV;
 	OutputDesc.Extent	= OutputViewRect.Size();
 
-	return FScreenPassRenderTarget(GraphBuilder.CreateTexture(OutputDesc, InName), OutputViewRect, InView.GetOverwriteLoadAction());
+	const FIntRect ZeroBasedViewRect(FIntPoint::ZeroValue, OutputViewRect.Size());
+	return FScreenPassRenderTarget(GraphBuilder.CreateTexture(OutputDesc, InName), ZeroBasedViewRect, InView.GetOverwriteLoadAction());
+}
+
+EPixelFormat FCompositeCorePassProxy::GetSceneColorFormatChecked(EPixelFormat Fallback)
+{
+	const EPixelFormat SceneColorFormat = FSceneTexturesConfig::Get().ColorFormat;
+	if (SceneColorFormat != PF_Unknown)
+	{
+		return SceneColorFormat;
+	}
+
+	UE_CALL_ONCE([Fallback]()
+	{
+		UE_LOGF(LogCompositeCore, Warning,
+			"FSceneTexturesConfig color format is PF_Unknown; falling back to %ls. "
+			"Compositing should not be active on this view.",
+			GetPixelFormatString(Fallback));
+	});
+	return Fallback;
 }
 
 bool FCompositeCorePassProxy::ValidateInputs(const UE::CompositeCore::FPassInputArray& Inputs) const
 {
+	const UE::CompositeCore::FPassTypeDescriptor Descriptor = GetTypeDescriptor();
+
+	// If the pass declares a fixed input count and is not variadic, enforce the count exactly.
+	if (Descriptor.FixedInputCount.IsSet() && !Descriptor.bSupportsVariadicInputs)
+	{
+		return Inputs.Num() == Descriptor.FixedInputCount.GetValue();
+	}
+
+	// Otherwise require at least the declared input count, with a minimum of one.
 	return Inputs.Num() >= FMath::Max(1, PassDeclaredInputs.Num());
 }
 

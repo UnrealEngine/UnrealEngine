@@ -33,7 +33,7 @@ struct FMountedPakInfo
 	int32 Order = INDEX_NONE;
 };
 
-FUNC_DECLARE_DELEGATE(FCurrentlyMountedPaksDelegate, TArray<FMountedPakInfo>);
+using FCurrentlyMountedPaksDelegate = TDelegate<TArray<FMountedPakInfo>()>;
 
 struct FCoreInternalDelegates
 {

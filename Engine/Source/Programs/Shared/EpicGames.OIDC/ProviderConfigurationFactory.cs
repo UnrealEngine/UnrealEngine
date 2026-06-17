@@ -19,12 +19,12 @@ namespace EpicGames.OIDC
 	{
 		const string ConfigFileName = "oidc-configuration.json";
 
-		public static IReadOnlyList<string> ConfigPaths { get; } = new string[]
-		{
+		public static IReadOnlyList<string> ConfigPaths { get; } =
+		[
 			$"Programs/OidcToken/{ConfigFileName}",
 			$"Restricted/NoRedist/Programs/OidcToken/{ConfigFileName}",
 			$"Restricted/NotForLicensees/Programs/OidcToken/{ConfigFileName}"
-		};
+		];
 
 		public static IConfiguration ReadConfiguration(DirectoryInfo engineDir, DirectoryInfo? gameDir)
 		{
@@ -34,7 +34,7 @@ namespace EpicGames.OIDC
 				throw new Exception($"Failed to locate engine dir at {engineDir}");
 			}
 
-			ConfigurationBuilder configBuilder = new ConfigurationBuilder();
+			ConfigurationBuilder configBuilder = new();
 			configBuilder
 				.AddJsonFile($"{engineDir}/Programs/OidcToken/{ConfigFileName}", true, false)
 				.AddJsonFile($"{engineDir}/Restricted/NoRedist/Programs/OidcToken/{ConfigFileName}", true, false)
@@ -53,7 +53,7 @@ namespace EpicGames.OIDC
 
 		public static IConfiguration MergeConfiguration(IEnumerable<(DirectoryInfo, DirectoryInfo?)> configurationPaths)
 		{
-			ConfigurationBuilder builder = new ConfigurationBuilder();
+			ConfigurationBuilder builder = new();
 			foreach ((DirectoryInfo engineDir, DirectoryInfo? gameDir) in configurationPaths)
 			{
 				IConfiguration newConfiguration = ReadConfiguration(engineDir, gameDir);
@@ -65,12 +65,12 @@ namespace EpicGames.OIDC
 
 		public static async Task<ClientAuthConfigurationV1?> ReadRemoteAuthConfigurationAsync(Uri remoteUrl, string encryptionKey)
 		{
-			using HttpClient httpClient = new HttpClient();
+			using HttpClient httpClient = new();
 			const int MaxAttempts = 3;
 			byte[]? b = null;
 			for (int i = 0; i < MaxAttempts; i++)
 			{
-				using HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Get, new Uri(remoteUrl, "api/v1/auth/oidc-configuration"));
+				using HttpRequestMessage request = new(HttpMethod.Get, new Uri(remoteUrl, "api/v1/auth/oidc-configuration"));
 				using HttpResponseMessage response = await httpClient.SendAsync(request);
 				if (response.StatusCode == HttpStatusCode.NotFound)
 				{
@@ -87,7 +87,7 @@ namespace EpicGames.OIDC
 			{
 				throw new Exception($"Failed to read config after {MaxAttempts} attempts. Unable to read configuration");
 			}
-	
+
 			using Aes aes = Aes.Create();
 			int ivLength = aes.IV.Length;
 			byte[] iv = new byte[ivLength];
@@ -95,20 +95,20 @@ namespace EpicGames.OIDC
 			Array.Copy(b, iv, ivLength);
 
 			byte[] key = Convert.FromHexString(encryptionKey);
-			MemoryStream ms = new MemoryStream(b, ivLength, b.Length - ivLength);
+			MemoryStream ms = new(b, ivLength, b.Length - ivLength);
 			await using CryptoStream cryptoStream = new(ms, aes.CreateDecryptor(key, iv), CryptoStreamMode.Read);
 			using StreamReader decryptReader = new(cryptoStream);
 
 			return await JsonSerializer.DeserializeAsync<ClientAuthConfigurationV1>(cryptoStream, ProviderConfigurationStateContext.Default.ClientAuthConfigurationV1);
 		}
-		
+
 		public const string DefaultEncryptionKey = "892a27ef5cbf4894af2e6bd53a54aa48";
 
 		public static IConfiguration BindOptions(ClientAuthConfigurationV1 remoteAuthConfig)
 		{
-			using MemoryStream ms = new MemoryStream();
+			using MemoryStream ms = new();
 			{
-				using Utf8JsonWriter jsonWriter = new Utf8JsonWriter(ms);
+				using Utf8JsonWriter jsonWriter = new(ms);
 				JsonSerializer.Serialize(jsonWriter, remoteAuthConfig, ProviderConfigurationStateContext.Default.ClientAuthConfigurationV1);
 				ms.Position = 0;
 			}
@@ -117,7 +117,7 @@ namespace EpicGames.OIDC
 		}
 	}
 
-	public class ClientAuthConfigurationV1: OidcTokenOptions
+	public class ClientAuthConfigurationV1 : OidcTokenOptions
 	{
 		/// <summary>
 		/// The provider in Providers to use by default

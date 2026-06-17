@@ -66,7 +66,7 @@ namespace EpicGames.Horde.Storage
 	sealed class NamespaceIdJsonConverter : JsonConverter<NamespaceId>
 	{
 		/// <inheritdoc/>
-		public override NamespaceId Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) => new NamespaceId(new Utf8String(reader.GetUtf8String().ToArray()));
+		public override NamespaceId Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) => new(new Utf8String(reader.GetUtf8String().ToArray()));
 
 		/// <inheritdoc/>
 		public override void Write(Utf8JsonWriter writer, NamespaceId value, JsonSerializerOptions options) => writer.WriteStringValue(value.Text.Span);

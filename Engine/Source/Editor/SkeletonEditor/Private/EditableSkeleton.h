@@ -62,6 +62,7 @@ public:
 	virtual void AddCompatibleSkeleton(const USkeleton* InCompatibleSkeleton) override;
 	virtual void RemoveCompatibleSkeleton(const USkeleton* InCompatibleSkeleton) override;
 	virtual void RemoveUnusedBones() override;
+	virtual void FindUnusedBones(TArray<FName>& OutUnusedBones, bool bSilent = false) override;
 	virtual void UpdateSkeletonReferencePose(USkeletalMesh* InSkeletalMesh) override;
 	virtual void RegisterSlotNode(const FName& InSlotName) override;
 	virtual bool AddSlotGroupName(const FName& InSlotName) override;

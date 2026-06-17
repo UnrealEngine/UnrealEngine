@@ -9,13 +9,13 @@ class URigVMGraph;
 class URigVMEdGraph;
 
 UINTERFACE(MinimalAPI, meta=(CannotImplementInterfaceInBlueprint))
-class UAnimNextRigVMGraphInterface : public UInterface
+class UUAFRigVMGraphInterface : public UInterface
 {
 	GENERATED_BODY()
 };
 
 // Interface for entries that contain a RigVM graph
-class IAnimNextRigVMGraphInterface
+class IUAFRigVMGraphInterface
 {
 	GENERATED_BODY()
 
@@ -30,7 +30,7 @@ public:
 	virtual URigVMEdGraph* GetEdGraph() const = 0;
 
 private:
-	friend class UAnimNextRigVMAssetEditorData;
+	friend class UUAFRigVMAssetEditorData;
 
 	// Set the RigVM graph
 	virtual void SetRigVMGraph(URigVMGraph* InGraph) = 0;

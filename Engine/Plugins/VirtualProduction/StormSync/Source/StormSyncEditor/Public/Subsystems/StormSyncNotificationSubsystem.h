@@ -38,8 +38,8 @@ public:
 	/** Static convenience method to return storm sync notification subsystem */
 	STORMSYNCEDITOR_API static UStormSyncNotificationSubsystem& Get();
 
-	TSharedPtr<SNotificationItem> AddSimpleNotification(const FText& InNotificationText);
-	TSharedPtr<SNotificationItem> AddSimpleNotification(const FNotificationInfo& InInfo);
+	STORMSYNCEDITOR_API TSharedPtr<SNotificationItem> AddSimpleNotification(const FText& InNotificationText);
+	STORMSYNCEDITOR_API TSharedPtr<SNotificationItem> AddSimpleNotification(const FNotificationInfo& InInfo);
 
 	void NewPage(const FText& InLabel, const bool bInAppendDateTime = true);
 	void Info(const FText& InMessageLogText);

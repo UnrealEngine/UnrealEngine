@@ -37,13 +37,18 @@ FSessionManager::FSessionManager(const TSharedRef<IMessageBus, ESPMode::ThreadSa
 		FilteredOwners.Add(Filter);
 	}
 
+	if (!FParse::Value(FCommandLine::Get(), TEXT("SessionPingInterval="), PingInterval))
+	{
+		PingInterval = SESSION_MANAGER_PING_INTERVAL;
+	}
+
 	// connect to message bus
 	MessageEndpoint = FMessageEndpoint::Builder("FSessionManager", InMessageBus)
 		.Handling<FEngineServicePong>(this, &FSessionManager::HandleEnginePongMessage)
 		.Handling<FSessionServicePong>(this, &FSessionManager::HandleSessionPongMessage);
 
 	// initialize ticker
-	TickDelegateHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateRaw(this, &FSessionManager::HandleTicker), SESSION_MANAGER_PING_INTERVAL);
+	TickDelegateHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateRaw(this, &FSessionManager::HandleTicker), PingInterval);
 
 	SendPing();
 }
@@ -338,7 +343,7 @@ bool FSessionManager::HandleTicker(float DeltaTime)
 	// @todo gmp: don't expire sessions for now
 //	FindExpiredSessions(Now);
 
-	if (Now >= LastPingTime + FTimespan::FromSeconds(SESSION_MANAGER_PING_INTERVAL))
+	if (Now >= LastPingTime + FTimespan::FromSeconds(PingInterval))
 	{
 		SendPing();
 	}

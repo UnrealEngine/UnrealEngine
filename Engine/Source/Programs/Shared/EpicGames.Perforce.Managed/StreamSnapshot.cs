@@ -38,7 +38,7 @@ namespace EpicGames.Perforce.Managed
 		/// <returns>List of files</returns>
 		public static List<StreamFile> GetFiles(this StreamSnapshot snapshot)
 		{
-			List<StreamFile> files = new List<StreamFile>();
+			List<StreamFile> files = [];
 			AppendFiles(snapshot, snapshot.Root, files);
 			return files;
 		}

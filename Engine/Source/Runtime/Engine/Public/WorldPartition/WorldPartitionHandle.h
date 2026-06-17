@@ -39,8 +39,11 @@ public:
 		ENGINE_API virtual ~IContext();
 
 	private:
+		// Should return true if the context caches objects that can be released outside its control
+		virtual bool IsDeferringRawObjects() { return false; };
 		virtual void RegisterActor(FWorldPartitionActorDescInstance* InActorDescInstance) = 0;
 		virtual void UnregisterActor(FWorldPartitionActorDescInstance* InActorDescInstance) = 0;
+		virtual void CancelOperation(FWorldPartitionActorDescInstance* InActorDescInstance) = 0;
 	};
 
 	/**
@@ -51,6 +54,7 @@ public:
 	private:
 		ENGINE_API virtual void RegisterActor(FWorldPartitionActorDescInstance* InActorDescInstance) override;
 		ENGINE_API virtual void UnregisterActor(FWorldPartitionActorDescInstance* InActorDescInstance) override;
+		virtual void CancelOperation(FWorldPartitionActorDescInstance* InActorDescInstance) override {} // Immediate context, nothing to cancel
 	};
 
 	/**
@@ -68,16 +72,19 @@ public:
 		bool GetNeedsClearTransactions() const { return bNeedsClearTransactions; }
 
 	private:
+		virtual bool IsDeferringRawObjects() override { return true; };
 		ENGINE_API virtual void RegisterActor(FWorldPartitionActorDescInstance* InActorDescInstance) override;
 		ENGINE_API virtual void UnregisterActor(FWorldPartitionActorDescInstance* InActorDescInstance) override;
+		ENGINE_API virtual void CancelOperation(FWorldPartitionActorDescInstance* InActorDescInstance) override;
 
 		struct FContainerInstanceOps
 		{
 			TSet<FWorldPartitionActorDescInstance*> Registrations;
 			TSet<FWorldPartitionActorDescInstance*> Unregistrations;
 		};
-
 		TMap<UActorDescContainerInstance*, FContainerInstanceOps> ContainerInstanceOps;
+
+		TSet<FWorldPartitionActorDescInstance*> ContainerInstanceCancellations;
 
 		int32 NumRegistrations = 0;
 		int32 NumUnregistrations = 0;
@@ -92,12 +99,13 @@ public:
 	private:
 		virtual void RegisterActor(FWorldPartitionActorDescInstance* InActorDescInstance) override {}
 		virtual void UnregisterActor(FWorldPartitionActorDescInstance* InActorDescInstance) override {}
+		virtual void CancelOperation(FWorldPartitionActorDescInstance* InActorDescInstance) override {}
 	};
 
-	UE_DEPRECATED(5.4, "Use FWorldPartitionActorDescInstance version instead")
-	static void LoadAndRegisterActor(FWorldPartitionActorDesc* ActorDesc) {}
-	UE_DEPRECATED(5.4, "Use FWorldPartitionActorDescInstance version instead")
-	static void UnloadAndUnregisterActor(FWorldPartitionActorDesc* ActorDesc) {}
+	// Returns true if the current context is vulnerable to deleted objects
+	static bool IsDeferringRawObjects();
+	// If the current context is operating on the actor desc, cancel it
+	static void CancelOperationIfAny(FWorldPartitionActorDescInstance* InActorDescInstance);
 
 private:
 	static void LoadAndRegisterActor(FWorldPartitionActorDescInstance* ActorDescInstance);
@@ -165,35 +173,6 @@ public:
 		{
 			IncRefCount();
 		}
-	}
-
-	UE_DEPRECATED(5.4, "Use FWorldPartitionActorDescInstance version")
-	inline TWorldPartitionHandle(TUniquePtr<FWorldPartitionActorDesc>* InActorDesc)
-		: ContainerInstance(nullptr)
-		, ActorDescInstance(nullptr)
-	{
-	}
-
-	UE_DEPRECATED(5.4, "Use FActorDescContainerInstance version")
-	inline TWorldPartitionHandle(UActorDescContainer* InContainer, const FGuid& ActorGuid)
-		: ContainerInstance(nullptr)
-		, ActorDescInstance(nullptr)
-	{
-	}
-		
-	template<class U>
-	struct TActorDescContainerCollectionDeprecated
-	{
-		UE_DEPRECATED(5.4, "Use TActorDescContainerInstanceCollection version")
-		static void Deprecated() {}
-	};
-
-	template<class U>
-	inline TWorldPartitionHandle(TActorDescContainerCollection<U>* ContainerCollection, const FGuid& ActorGuid)
-		: ContainerInstance(nullptr)
-		, ActorDescInstance(nullptr)
-	{
-		TActorDescContainerCollectionDeprecated<U>::Deprecated();
 	}
 	
 	inline TWorldPartitionHandle(const TWorldPartitionHandle& Other)
@@ -348,17 +327,6 @@ public:
 		return IsValid() ? Impl::GetActor(ActorDescInstance->Get()) : nullptr;
 	}
 
-	UE_DEPRECATED(5.4, "Use GetInstance instead")
-	inline FWorldPartitionActorDesc* Get() const
-	{
-		if (ContainerInstance.IsValid() && ActorDescInstance && ActorDescInstance->IsValid())
-		{
-			return Impl::GetActorDesc(ActorDescInstance->Get());
-		}
-
-		return nullptr;
-	}
-
 	inline void Reset()
 	{
 		if (IsValid())
@@ -415,15 +383,6 @@ public:
 
 struct FWorldPartitionImplBase
 {
-	UE_DEPRECATED(5.4, "Use FWorldPartitionActorDescInstance")
-	static TUniquePtr<FWorldPartitionActorDesc>* GetActorDesc(UActorDescContainer* Container, const FGuid& ActorGuid) { return nullptr;}
-	UE_DEPRECATED(5.4, "Use FWorldPartitionActorDescInstance")
-	static UActorDescContainer* GetActorDescContainer(TUniquePtr<FWorldPartitionActorDesc>* ActorDesc) { return nullptr; }
-	UE_DEPRECATED(5.4, "Use FWorldPartitionActorDescInstance")
-	static bool IsActorDescLoaded(FWorldPartitionActorDesc* ActorDesc) { return false; }
-	UE_DEPRECATED(5.4, "Use FWorldPartitionActorDescInstance")
-	static AActor* GetActorDescActor(FWorldPartitionActorDesc* ActorDesc) { return nullptr; }
-	
 	template<class U>
 	static UActorDescContainer* GetActorDescContainer(TActorDescContainerCollection<U>* ContainerCollection, const FGuid& ActorGuid)
 	{
@@ -448,11 +407,6 @@ struct FWorldPartitionImplBase
 
 struct FWorldPartitionHandleImpl : FWorldPartitionImplBase
 {
-	UE_DEPRECATED(5.4, "Use FWorldPartitionActorDescInstance")
-	static void IncRefCount(FWorldPartitionActorDesc* ActorDesc) {}
-	UE_DEPRECATED(5.4, "Use FWorldPartitionActorDescInstance")
-	static void DecRefCount(FWorldPartitionActorDesc* ActorDesc) {}
-
 	static ENGINE_API void IncRefCount(FWorldPartitionActorDescInstance* InActorDescInstance);
 	static ENGINE_API void DecRefCount(FWorldPartitionActorDescInstance* InActorDescInstance);
 
@@ -461,11 +415,6 @@ struct FWorldPartitionHandleImpl : FWorldPartitionImplBase
 
 struct FWorldPartitionReferenceImpl : FWorldPartitionImplBase
 {
-	UE_DEPRECATED(5.4, "Use FWorldPartitionActorDescInstance")
-	static void IncRefCount(FWorldPartitionActorDesc* ActorDesc) {}
-	UE_DEPRECATED(5.4, "Use FWorldPartitionActorDescInstance")
-	static void DecRefCount(FWorldPartitionActorDesc* ActorDesc) {}
-
 	static ENGINE_API void IncRefCount(FWorldPartitionActorDescInstance* InActorDescInstance);
 	static ENGINE_API void DecRefCount(FWorldPartitionActorDescInstance* InActorDescInstance);
 

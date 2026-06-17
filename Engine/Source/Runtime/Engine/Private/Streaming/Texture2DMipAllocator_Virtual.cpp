@@ -39,10 +39,12 @@ bool FTexture2DMipAllocator_Virtual::AllocateMips(
 		return false;
 	}
 
+	FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
+
 	// Step (1) : Create the texture on the renderthread .......
 	if (!IntermediateTextureRHI)
 	{
-		DoConvertToVirtualWithNewMips(Context);
+		DoConvertToVirtualWithNewMips(RHICmdList, Context);
 		// Run the next step, when IntermediateTextureRHI will be somewhat valid (after synchronization).
 		AdvanceTo(ETickState::AllocateMips, ETickThread::Render);
 		return true;
@@ -52,7 +54,7 @@ bool FTexture2DMipAllocator_Virtual::AllocateMips(
 	{
 		const bool bFlushRHIThread = CVarFlushRHIThreadOnSTreamingTextureLocks.GetValueOnAnyThread() > 0;
 
-		RHIVirtualTextureSetFirstMipInMemory(IntermediateTextureRHI, PendingFirstLODIdx);
+		RHICmdList.VirtualTextureSetFirstMipInMemory(IntermediateTextureRHI, PendingFirstLODIdx);
 
 		OutMipInfos.AddDefaulted(CurrentFirstLODIdx);
 
@@ -70,7 +72,7 @@ bool FTexture2DMipAllocator_Virtual::AllocateMips(
 			MipInfo.DataSize = 0;
 #endif
 
-			MipInfo.DestData = RHILockTexture2D(IntermediateTextureRHI, MipIndex, RLM_WriteOnly, MipInfo.RowPitch, false, bFlushRHIThread);
+			MipInfo.DestData = RHICmdList.LockTexture2D(IntermediateTextureRHI, MipIndex, RLM_WriteOnly, MipInfo.RowPitch, false, bFlushRHIThread);
 
 			// Add this mip in the locked list of mips so that it can safely be unlocked when needed.
 			LockedMipIndices.Add(MipIndex);
@@ -89,12 +91,14 @@ bool FTexture2DMipAllocator_Virtual::UploadMips(const FTextureUpdateContext& Con
 		return false;
 	}
 
+	FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
+
 	// Unlock the mips so that the texture can be updated.
-	UnlockNewMips();
+	UnlockNewMips(RHICmdList);
 
 	if(IntermediateTextureRHI)
 	{
-		RHIVirtualTextureSetFirstMipVisible(IntermediateTextureRHI, PendingFirstLODIdx);
+		RHICmdList.VirtualTextureSetFirstMipVisible(IntermediateTextureRHI, PendingFirstLODIdx);
 	}
 
 	AdvanceTo(ETickState::Done, ETickThread::None);
@@ -103,12 +107,14 @@ bool FTexture2DMipAllocator_Virtual::UploadMips(const FTextureUpdateContext& Con
 
 void FTexture2DMipAllocator_Virtual::Cancel(const FTextureUpdateSyncOptions& SyncOptions)
 {
-	// Unlock any locked mips.
-	UnlockNewMips();
-
 	if (IntermediateTextureRHI)
 	{
-		RHIVirtualTextureSetFirstMipInMemory(IntermediateTextureRHI, CurrentFirstLODIdx);
+		FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
+
+		// Unlock any locked mips.
+		UnlockNewMips(RHICmdList);
+
+		RHICmdList.VirtualTextureSetFirstMipInMemory(IntermediateTextureRHI, CurrentFirstLODIdx);
 	}
 }
 
@@ -122,7 +128,7 @@ FTextureMipAllocator::ETickThread FTexture2DMipAllocator_Virtual::GetCancelThrea
 // ********* Helpers **********
 // ****************************
 
-void FTexture2DMipAllocator_Virtual::UnlockNewMips()
+void FTexture2DMipAllocator_Virtual::UnlockNewMips(FRHICommandListImmediate& RHICmdList)
 {
 	// Unlock any locked mips.
 	if (IntermediateTextureRHI)
@@ -130,21 +136,19 @@ void FTexture2DMipAllocator_Virtual::UnlockNewMips()
 		const bool bFlushRHIThread = CVarFlushRHIThreadOnSTreamingTextureLocks.GetValueOnAnyThread() > 0;
 		for (int32 MipIndex : LockedMipIndices)
 		{
-			RHIUnlockTexture2D(IntermediateTextureRHI, MipIndex, false, CVarFlushRHIThreadOnSTreamingTextureLocks.GetValueOnAnyThread() > 0 );
+			RHICmdList.UnlockTexture2D(IntermediateTextureRHI, MipIndex, false, CVarFlushRHIThreadOnSTreamingTextureLocks.GetValueOnAnyThread() > 0 );
 		}
 		LockedMipIndices.Empty();
 	}
 }
 
-void FTexture2DMipAllocator_Virtual::DoConvertToVirtualWithNewMips(const FTextureUpdateContext& Context)
+void FTexture2DMipAllocator_Virtual::DoConvertToVirtualWithNewMips(FRHICommandListImmediate& RHICmdList, const FTextureUpdateContext& Context)
 {
 	if (Context.Resource)
 	{
 		// If the texture is not virtual, then make it virtual immediately.
 		if (!Context.Resource->GetTexture2DRHI() || (Context.Resource->GetTexture2DRHI()->GetFlags() & ETextureCreateFlags::Virtual) != ETextureCreateFlags::Virtual)
 		{
-			FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
-
 			const FTexture2DMipMap& MipMap0 = *Context.MipsView[0];
 
 			FTexture2DResource* Resource2D = Context.Resource->GetTexture2DResource();

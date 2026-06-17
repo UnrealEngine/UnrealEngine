@@ -23,8 +23,8 @@ static TConstArrayView<FEnumerator> StripAliases(TArray<FEnumerator, TInlineAllo
 		for (FEnumerator E : In)
 		{
 			bool bAlias = E.Constant ? (Seen & E.Constant) == E.Constant : bSeen0;
-			checkf(bAlias || FMath::CountBits(E.Constant) <= 1, TEXT("Flag enums must use one bit per enumerator, %s is %llx"), *Debug.Print(E.Name), E.Constant);
-			
+			checkf(bAlias || FMath::CountBits64(E.Constant) <= 1, TEXT("Flag enums must use one bit per enumerator, %s is %llx"), *Debug.Print(E.Name), E.Constant);
+
 			Aliases.Add(bAlias);
 			Seen |= E.Constant;
 			bSeen0 |= E.Constant == 0;
@@ -68,11 +68,12 @@ static TConstArrayView<FEnumerator> StripAliases(TArray<FEnumerator, TInlineAllo
 
 static void ValidateDeclaration(const FEnumDeclaration& Enum)
 {
+#if DO_CHECK
 	if (Enum.Mode == EEnumMode::Flag)
 	{
 		for (FEnumerator E : Enum.GetEnumerators())
 		{
-			checkf(FMath::CountBits(E.Constant) <= 1, TEXT("Flag enums must use one bit per enumerator"));
+			checkf(FMath::CountBits64(E.Constant) <= 1, TEXT("Flag enums must use one bit per enumerator"));
 		}
 	}
 
@@ -80,14 +81,20 @@ static void ValidateDeclaration(const FEnumDeclaration& Enum)
 	TSet<uint64, DefaultKeyFuncs<uint64>,TInlineSetAllocator<64>> Constants;
 	for (FEnumerator E : Enum.GetEnumerators())
 	{
-		//checkf(FMath::FloorLog2_64(E.Constant) < 8 * SizeOf(Enum.Width), TEXT("Enumerator constant larger than declared width"));
-
 		bool bDeclared;
 		Names.FindOrAdd(E.Name.Idx, /* out*/ &bDeclared);
 		checkf(!bDeclared, TEXT("Enumerator name declared twice"));
 		Constants.FindOrAdd(E.Constant, /* out*/ &bDeclared);
 		checkf(!bDeclared, TEXT("Enumerator constant declared twice"));
 	}
+
+	uint64 OverflowMasks[4] = { ~uint64(0) << 8, ~uint64(0) << 16, ~uint64(0) << 32, 0 };
+	uint64 OverflowMask = OverflowMasks[(uint8)Enum.Width];
+	for (FEnumerator E : Enum.GetEnumerators())
+	{
+		checkf(!(E.Constant & OverflowMask), TEXT("Enumerator constant %llx is larger than declared width"), E.Constant);
+	}
+#endif
 }
 
 template<typename T>
@@ -99,7 +106,7 @@ void CopyItems(T* It, TConstArrayView<T> Items)
 	}
 }
 
-const FEnumDeclaration& FEnumDeclarations::Declare(FEnumId Id, FType Type, EEnumMode Mode, TConstArrayView<FEnumerator> Enumerators, EEnumAliases Policy)
+const FEnumDeclaration& FEnumDeclarations::Declare(FEnumId Id, FType Type, EEnumMode Mode, ELeafWidth Width, TConstArrayView<FEnumerator> Enumerators, EEnumAliases Policy)
 {
 	if (static_cast<int32>(Id.Idx) >= Declarations.Num())
 	{
@@ -115,7 +122,7 @@ const FEnumDeclaration& FEnumDeclarations::Declare(FEnumId Id, FType Type, EEnum
 		Enumerators = StripAliases(/* out */ Tmp, Enumerators, Mode, Debug);
 	}
 
-	FEnumDeclaration Header{Type, Mode, IntCastChecked<uint16>(Enumerators.Num())};
+	FEnumDeclaration Header{Type, Mode, Width, IntCastChecked<uint16>(Enumerators.Num())};
 	void* Data = FMemory::Malloc(sizeof(FEnumDeclaration) + Enumerators.Num() * Enumerators.GetTypeSize());
 	Ptr.Reset(new (Data) FEnumDeclaration(Header));
 	CopyItems(Ptr->Enumerators, Enumerators);
@@ -156,6 +163,7 @@ bool FStructDeclaration::Release() const
 
 FStructDeclarationPtr Declare(FStructSpec In) 
 {
+	checkf(!(In.Super && In.Occupancy == EMemberPresence::RequireAll), TEXT("Dense substructs are not supported"));
 	check(In.MemberNames.Num() == In.MemberTypes.Num());
 
 	// Extract inner ids
@@ -216,7 +224,8 @@ FMemberSpec::FMemberSpec(ESizeType MaxSize, FMemberSpec Inner)
 FMemberSpec::FMemberSpec(TConstArrayView<FMemberType> Members, FOptionalInnerId InInnermostId)
 : FMemberSpec(Members.Last(), InInnermostId)
 {
-	for (FMemberType Range : Members.LeftChop(1))
+	TConstArrayView<FMemberType> RangeTypes = Members.LeftChop(1);
+	for (FMemberType Range : ReverseIterate(RangeTypes))
 	{
 		RangeWrap(Range);
 	}
@@ -227,12 +236,29 @@ FMemberSpec::FMemberSpec(FMemberType Type, TConstArrayView<FMemberType> InnerRan
 {
 	if (int32 NumRanges = InnerRangeTypes.Num())
 	{
-		RangeWrap(Type);
-		for (FMemberType Nested : InnerRangeTypes.Slice(0, NumRanges - 1))
+		TConstArrayView<FMemberType> RangeTypes = InnerRangeTypes.Slice(0, NumRanges - 1);
+		for (FMemberType Nested : ReverseIterate(RangeTypes))
 		{
 			RangeWrap(Nested);	
 		}
+		RangeWrap(Type);
 	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////
+
+const FEnumDeclaration&	IDeclarations::Get(FEnumId Id) const
+{
+	const FEnumDeclaration* Out = Find(Id);
+	check(Out);
+	return *Out;
+}
+
+const FStructDeclaration& IDeclarations::Get(FStructId Id) const
+{
+	const FStructDeclaration* Out = Find(Id);
+	check(Out);
+	return *Out;
 }
 
 } // namespace PlainProps

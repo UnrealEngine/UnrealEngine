@@ -41,7 +41,7 @@ public:
 
 	// ~Begin IAvaMaskMaterialHandle
 	virtual bool GetMaskParameters(FAvaMask2DMaterialParameters& OutParameters) override;
-	virtual bool SetMaskParameters(UTexture* InTexture, float InBaseOpacity, EGeometryMaskColorChannel InChannel, bool bInInverted, const FVector2f& InPadding, bool bInApplyFeathering, float InOuterFeathering, float InInnerFeathering) override;
+	virtual bool SetMaskParameters(UTexture* InTexture, float InBaseOpacity, bool bInInverted, const FVector2f& InPadding, bool bInApplyFeathering, float InOuterFeathering, float InInnerFeathering) override;
 	virtual const EBlendMode GetBlendMode() override;
 	virtual void SetBlendMode(const EBlendMode InBlendMode) override;
 	virtual void SetChildMaterial(UMaterialInstanceDynamic* InChildMaterial) override { }

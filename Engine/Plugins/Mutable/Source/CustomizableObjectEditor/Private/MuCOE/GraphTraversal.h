@@ -65,8 +65,12 @@ bool GetParentsUntilRoot(const UCustomizableObject* Object, TArray<UCustomizable
 /** Returns true if the Candidate is parent of the current Customizable Object */
 bool HasCandidateAsParent(UCustomizableObjectNodeObject* Node, UCustomizableObject* ParentCandidate);
 
-/** Return the full graph Customizable Object root of the given node. */
-UCustomizableObject* GetFullGraphRootObject(const UCustomizableObjectNodeObject* Node, TArray<UCustomizableObject*>& VisitedObjects);
+/** Return the full graph Customizable Object root of the given node.
+ * @param Node The CO Node we want to get its root CO
+ * @param VisitedObjects List of objects used to record the search path already taken. It is used to determine if a cycle has been found.
+ * return The root CO. It can be null if a cycle has been found.
+ */
+UCustomizableObject* GetFullGraphRootObject(const UCustomizableObjectNodeObject* Node, TArray<const UObject*>& VisitedObjects);
 
 namespace GraphTraversal
 {
@@ -80,8 +84,8 @@ namespace GraphTraversal
 		 * @param InObject Customizable object whose root CO we are asking for.
 		 * @return The CO that is the root of the provided Customizable Object. It can be equal to InObject if the provided
 		 * object does not have any parent.	*/
-	CUSTOMIZABLEOBJECTEDITOR_API UCustomizableObject* GetRootObject(UCustomizableObject* ChildObject);
-	CUSTOMIZABLEOBJECTEDITOR_API const UCustomizableObject* GetRootObject(const UCustomizableObject* ChildObject);
+	CUSTOMIZABLEOBJECTEDITOR_API UCustomizableObject* GetRootObject(UCustomizableObject* ChildObject, TArray<const UObject*>* OutVisitedObjects = nullptr);
+	CUSTOMIZABLEOBJECTEDITOR_API const UCustomizableObject* GetRootObject(const UCustomizableObject* ChildObject, TArray<const UObject*>* OutVisitedObjects = nullptr);
 	
 	/** Return the full graph Customizable Object Node root of the node given as parameter */
 	UCustomizableObjectNodeObject* GetFullGraphRootNode(const UCustomizableObject* Object, TArray<const UCustomizableObject*>& VisitedObjects);
@@ -105,17 +109,21 @@ namespace GraphTraversal
 }
 
 /** Given an output pin, return the output pin where the mesh is located. */
-const UEdGraphPin* FindMeshBaseSource(const UEdGraphPin& Pin, const bool bOnlyLookForStaticMesh, TArray<const UCustomizableObjectNodeMacroInstance*>* MacroContext = nullptr);
+const UEdGraphPin* FindMeshBaseSource(const UEdGraphPin& Pin, const bool bOnlyLookForStaticMesh, TArray<const UCustomizableObjectNodeMacroInstance*> MacroContext = {});
 
 /** Return the mapping of Group Object Nodes to Child Object Nodes of the given hierarchy.
  * @param Object Child or root Object to start the search from. */
 TMultiMap<FGuid, UCustomizableObjectNodeObject*> GetNodeGroupObjectNodeMapping(UCustomizableObject* Object);
 
-/** Returns all the Customizable Objects in a graph starting at the root object */
-void GetAllObjectsInGraph(UCustomizableObject* Object, TSet<UCustomizableObject*>& OutObjects);
-
 namespace GraphTraversal
 {
+	/** Returns all the Customizable Objects in a graph starting at the root object */
+	void GetAllObjectsInGraph(UCustomizableObject* Object, TSet<UCustomizableObject*>& OutObjects);
+
+	/** Returns all the Customizable Objects in a graph starting at the root object.
+	 * @return true if the full hierarchy could not be discovered due to UCustomizableObjects still async loading. Async loadings are called automatically. */
+	bool GetAllObjectsInGraphIncremental(UCustomizableObject* Object, TSet<UCustomizableObject*>& OutObjects);
+
     /** Return ture if the given Customizable Object is Root Object (not a Child Object). */
     bool IsRootObject(const UCustomizableObject& Object); 
 }

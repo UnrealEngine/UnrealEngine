@@ -345,12 +345,23 @@ void UE::DisplayClusterConfiguratorClusterEditorUtils::ShowNewClusterItemDialogW
 
 	const FVector2D WindowPosition = (DisplayTopLeft + 0.5f * (DisplaySize - DialogWindowSize)) / ScaleFactor;
 
+	// UE-378282
+	// There appears to be an issue with modal dialog behavior on Linux.
+	// The dialog may appear in the background and not behave as expected.
+	// As a workaround, use a simpler window initialization path that does
+	// not explicitly request window position or size.
+#if 1
+	TSharedRef<SWindow> Window = SNew(SWindow)
+		.Title(WindowTitle)
+		.SizingRule(ESizingRule::Autosized);
+#else
 	TSharedRef<SWindow> Window = SNew(SWindow)
 		.Title(WindowTitle)
 		.SizingRule(ESizingRule::Autosized)
 		.AutoCenter(EAutoCenter::None)
 		.ClientSize(DialogWindowSize)
 		.ScreenPosition(WindowPosition);
+#endif
 
 	DialogContent->SetParentWindow(Window);
 	Window->SetContent(DialogContent);

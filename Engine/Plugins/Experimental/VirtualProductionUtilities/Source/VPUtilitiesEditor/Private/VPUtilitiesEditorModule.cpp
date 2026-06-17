@@ -169,13 +169,13 @@ void FVPUtilitiesEditorModule::InitializeOSCServer()
 
 	if (!OverrideAddress.IsEmpty())
 	{
-		UE_LOG(LogVPUtilitiesEditor, Display, TEXT("OSC Server address was overridden from %s to %s."), *ServerAddress, *OverrideAddress);
+		UE_LOGF(LogVPUtilitiesEditor, Display, "OSC Server address was overridden from %ls to %ls.", *ServerAddress, *OverrideAddress);
 		ServerAddress = OverrideAddress;
 	}
 
 	if (OverridePort != 0)
 	{
-		UE_LOG(LogVPUtilitiesEditor, Display, TEXT("OSC Server port was overridden from %d to %d."), ServerPort, OverridePort);
+		UE_LOGF(LogVPUtilitiesEditor, Display, "OSC Server port was overridden from %d to %d.", ServerPort, OverridePort);
 		ServerPort = OverridePort;
 	}
 

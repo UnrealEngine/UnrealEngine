@@ -34,6 +34,14 @@ static TAutoConsoleVariable<int32> CVarVTMaskedPageTableUpdates(
 	ECVF_RenderThreadSafe
 	);
 
+// Align value of VT PageTable texture dimension, reduce frame to frame variation of the render target size 
+static int32 GVTTexturePageTableSizeAlign = 256;
+static FAutoConsoleVariableRef CVarVTTexturePageTableSizeAlign(
+	TEXT("r.VT.TexturePageTableSizeAlign"),
+	GVTTexturePageTableSizeAlign,
+	TEXT("Align value the size of the Virtual Texture PageTable texture width and height. (default: 256 bytes)"),
+	ECVF_RenderThreadSafe);
+
 static EPixelFormat GetFormatForNumLayers(uint32 NumLayers, EVTPageTableFormat Format)
 {
 	const bool bUse16Bits = (Format == EVTPageTableFormat::UInt16);
@@ -144,11 +152,14 @@ void FVirtualTextureSpace::ReleaseRHI()
 FUintPoint FVirtualTextureSpace::GetRequiredPageTableAllocationSize() const
 {
 	// Private spaces should allocate the full page table texture up front.
-	const uint32 Width = Description.bPrivateSpace ? Description.MaxSpaceSize : Allocator.GetAllocatedWidth();
-	const uint32 Height = Description.bPrivateSpace ? Description.MaxSpaceSize : Allocator.GetAllocatedHeight();
-	// We align on some minimum size. Maybe minimum, and align sizes should be different? But OK for now.
-	const uint32 WidthAligned = Align(Width, VIRTUALTEXTURE_MIN_PAGETABLE_SIZE);
-	const uint32 HeightAligned = Align(Height, VIRTUALTEXTURE_MIN_PAGETABLE_SIZE);
+
+	const uint32 Width =  FMath::Max(  Description.bPrivateSpace ? Description.MaxSpaceSize : Allocator.GetAllocatedWidth(), VIRTUALTEXTURE_MIN_PAGETABLE_SIZE );
+	const uint32 Height = FMath::Max(  Description.bPrivateSpace ? Description.MaxSpaceSize : Allocator.GetAllocatedHeight(), VIRTUALTEXTURE_MIN_PAGETABLE_SIZE) ;
+
+	const uint32 AlignValue = (Description.bPrivateSpace) ? VIRTUALTEXTURE_MIN_PAGETABLE_SIZE : FMath::RoundUpToPowerOfTwo( FMath::Clamp(GVTTexturePageTableSizeAlign, 1, GRHIGlobals.MaxTextureDimensions) );
+
+	const uint32 WidthAligned	= Align(Width, AlignValue);
+	const uint32 HeightAligned	= Align(Height, AlignValue);
 	return FUintPoint(WidthAligned, HeightAligned);
 }
 
@@ -312,13 +323,8 @@ void FVirtualTextureSpace::AllocateTextures(FRDGBuilder& GraphBuilder)
 }
 
 
-void FVirtualTextureSpace::ApplyUpdates(FVirtualTextureSystem* System, FRDGBuilder& GraphBuilder, FRDGExternalAccessQueue& ExternalAccessQueue)
+bool FVirtualTextureSpace::BeginUpdates(FVirtualTextureSystem* System, FRDGBuilder& GraphBuilder, FUpdateContext& OutContext)
 {
-	ON_SCOPE_EXIT
-	{
-		FinalizeTextures(GraphBuilder, ExternalAccessQueue);
-	};
-
 	static TArray<FPageTableUpdate> ExpandedUpdates[VIRTUALTEXTURE_SPACE_MAXLAYERS][16];
 
 	if (bNeedToAllocatePageTable)
@@ -329,11 +335,8 @@ void FVirtualTextureSpace::ApplyUpdates(FVirtualTextureSystem* System, FRDGBuild
 		// This could cause a glitch if we sample a VT on the first frame it is allocated. That's usually not the case (we usually sample some time after loading).
 		// But it can be the case for Adaptive Virtual Texture which does a lot of dynamic page table allocation during the texture life.
 		// However Adaptive Virtual Texture is OK because it always sets bPrivateSpace which gives fixed allocation of the actual page table texture.
-		return;
+		return false;
 	}
-
-	// Multi-GPU support
-	RDG_GPU_MASK_SCOPE(GraphBuilder, FRHIGPUMask::All());
 
 	for (uint32 LayerIndex = 0u; LayerIndex < Description.NumPageTableLayers; ++LayerIndex)
 	{
@@ -360,46 +363,79 @@ void FVirtualTextureSpace::ApplyUpdates(FVirtualTextureSystem* System, FRDGBuild
 	}
 	bForceEntireUpdate = false;
 
-	// TODO Expand 3D updates for slices of volume texture
-
 	uint32 TotalNumUpdates = 0;
+	uint32 TextureUpdateMask = 0;
 	for (uint32 LayerIndex = 0u; LayerIndex < Description.NumPageTableLayers; ++LayerIndex)
 	{
+		const uint32 TextureIndex = LayerIndex / LayersPerPageTableTexture;
 		for (uint32 Mip = 0; Mip < CachedNumPageTableLevels; Mip++)
 		{
-			TotalNumUpdates += ExpandedUpdates[LayerIndex][Mip].Num();
+			const int32 NumUpdates = ExpandedUpdates[LayerIndex][Mip].Num();
+			TotalNumUpdates += NumUpdates;
+			TextureUpdateMask |= NumUpdates > 0 ? (1 << TextureIndex) : 0;
 		}
 	}
 
 	if (TotalNumUpdates == 0u)
 	{
-		return;
+		return false;
 	}
 
 	void* StagingMemory = GraphBuilder.Alloc(TotalNumUpdates * sizeof(FPageTableUpdate));
 	uint8* WritePtr = (uint8*)StagingMemory;
-	for (uint32 LayerIndex = 0u; LayerIndex < Description.NumPageTableLayers; ++LayerIndex)
+
+	for (uint32 TextureIndex = 0; TextureIndex < GetNumPageTableTextures(); ++TextureIndex)
 	{
+		const uint32 MinLayerIndex = TextureIndex * LayersPerPageTableTexture;
+		const uint32 MaxLayerIndex = FMath::Min(MinLayerIndex + LayersPerPageTableTexture, (uint32)Description.NumPageTableLayers);
+
 		for (uint32 Mip = 0; Mip < CachedNumPageTableLevels; Mip++)
 		{
-			const uint32 NumUpdates = ExpandedUpdates[LayerIndex][Mip].Num();
-			if (NumUpdates)
+			for (uint32 LayerIndex = MinLayerIndex; LayerIndex < MaxLayerIndex; ++LayerIndex)
 			{
-				size_t UploadSize = NumUpdates * sizeof(FPageTableUpdate);
-				FMemory::Memcpy(WritePtr, ExpandedUpdates[LayerIndex][Mip].GetData(), UploadSize);
-				WritePtr += UploadSize;
+				const uint32 NumUpdates = ExpandedUpdates[LayerIndex][Mip].Num();
+				if (NumUpdates)
+				{
+					size_t UploadSize = NumUpdates * sizeof(FPageTableUpdate);
+					FMemory::Memcpy(WritePtr, ExpandedUpdates[LayerIndex][Mip].GetData(), UploadSize);
+					ExpandedUpdates[LayerIndex][Mip].Reset();
+					WritePtr += UploadSize;
+				}
+				OutContext.NumUpdates[LayerIndex][Mip] = NumUpdates;
 			}
 		}
 	}
 
 	FRDGBufferRef UpdateBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(sizeof(FPageTableUpdate), TotalNumUpdates), TEXT("VirtualTexture_PageTableUpdateBuffer"));
 	GraphBuilder.QueueBufferUpload(UpdateBuffer, StagingMemory, TotalNumUpdates * sizeof(FPageTableUpdate), ERDGInitialDataFlags::NoCopy);
-	
-	FRDGBufferSRVRef UpdateBufferSRV = GraphBuilder.CreateSRV(FRDGBufferSRVDesc(UpdateBuffer, PF_R16G16B16A16_UINT));
 
-	// Draw
-	RDG_EVENT_SCOPE(GraphBuilder, "PageTableUpdate");
+	OutContext.UpdateBufferSRV = GraphBuilder.CreateSRV(FRDGBufferSRVDesc(UpdateBuffer, PF_R16G16B16A16_UINT));
 
+	FRDGTextureAccessArray BatchBarrierTextures;
+	for (uint32 TextureIndex = 0; TextureIndex < GetNumPageTableTextures(); ++TextureIndex)
+	{
+		if ((TextureUpdateMask & (1 << TextureIndex)) != 0)
+		{
+			// ForceImmediateFirstBarrier so that RTV transitions for the page table textures aren't hoisted
+			// into RenderFinalize() or earlier where they will be incorrect for virtual texture sampling.
+			FTextureEntry& PageTableEntry = PageTable[TextureIndex];
+			FRDGTextureRef PageTableTexture = GraphBuilder.RegisterExternalTexture(PageTableEntry.RenderTarget, ERDGTextureFlags::ForceImmediateFirstBarrier);
+			GraphBuilder.UseInternalAccessMode(PageTableTexture);
+
+			OutContext.Textures[TextureIndex] = PageTableTexture;
+			BatchBarrierTextures.Add(FRDGTextureAccess(PageTableTexture, ERHIAccess::RTV));
+		}
+	}
+
+	// Add barrier pass to move all SRV->RTV transition barriers before all the render passes.
+	AddBarrierPass(GraphBuilder, ERDGPassFlags::Raster | ERDGPassFlags::SkipRenderPass | ERDGPassFlags::NeverMerge, BatchBarrierTextures);
+
+	OutContext.Space = this;
+	return true;
+}
+
+void FVirtualTextureSpace::ApplyUpdates(FRDGBuilder& GraphBuilder, FUpdateContext const& Context)
+{
 	auto ShaderMap = GetGlobalShaderMap(GetFeatureLevel());
 	TShaderRef<FPageTableUpdateVS> VertexShader;
 	if (Description.PageTableFormat == EVTPageTableFormat::UInt16)
@@ -413,26 +449,15 @@ void FVirtualTextureSpace::ApplyUpdates(FVirtualTextureSystem* System, FRDGBuild
 	check(VertexShader.IsValid());
 
 	uint32 FirstUpdate = 0;
-	for (uint32 LayerIndex = 0u; LayerIndex < Description.NumPageTableLayers; ++LayerIndex)
+
+	// Loop over mips for each texture.
+	// Inner loop is over texture channels setting the channel mask state.
+	for (uint32 TextureIndex = 0; TextureIndex < GetNumPageTableTextures(); ++TextureIndex)
 	{
-		const uint32 TextureIndex = LayerIndex / LayersPerPageTableTexture;
-		const uint32 LayerInTexture = LayerIndex % LayersPerPageTableTexture;
-		FTextureEntry& PageTableEntry = PageTable[TextureIndex];
-
-		// ForceImmediateFirstBarrier so that RTV transitions for the page table textures aren't hoisted
-		// into RenderFinalize() or earlier where they will be incorrect for virtual texture sampling.
-		FRDGTextureRef PageTableTexture = GraphBuilder.RegisterExternalTexture(PageTableEntry.RenderTarget, ERDGTextureFlags::ForceImmediateFirstBarrier);
-		GraphBuilder.UseInternalAccessMode(PageTableTexture);
-
-		// Use color write mask to update the proper page table entry for this layer
-		FRHIBlendState* BlendStateRHI = nullptr;
-		switch (LayerInTexture)
+		FRDGTextureRef PageTableTexture = Context.Textures[TextureIndex];
+		if (PageTableTexture == nullptr)
 		{
-		case 0u: BlendStateRHI = TStaticBlendState<CW_RED>::GetRHI(); break;
-		case 1u: BlendStateRHI = TStaticBlendState<CW_GREEN>::GetRHI(); break;
-		case 2u: BlendStateRHI = TStaticBlendState<CW_BLUE>::GetRHI(); break;
-		case 3u: BlendStateRHI = TStaticBlendState<CW_ALPHA>::GetRHI(); break;
-		default: check(false); break;
+			continue;
 		}
 
 		TShaderRef<FGlobalShader> PixelShader;
@@ -448,22 +473,44 @@ void FVirtualTextureSpace::ApplyUpdates(FVirtualTextureSystem* System, FRDGBuild
 		}
 		check(PixelShader.IsValid());
 
+		const uint32 MinLayerIndex = TextureIndex * LayersPerPageTableTexture;
+		const uint32 MaxLayerIndex = FMath::Min(MinLayerIndex + LayersPerPageTableTexture, (uint32)Description.NumPageTableLayers);
+		
 		uint32 MipWidth = CachedPageTableWidth;
 		uint32 MipHeight = CachedPageTableHeight;
+	
 		for (uint32 Mip = 0; Mip < CachedNumPageTableLevels; Mip++)
 		{
-			const uint32 NumUpdates = ExpandedUpdates[LayerIndex][Mip].Num();
-			if (NumUpdates)
+			for (uint32 LayerIndex = MinLayerIndex; LayerIndex < MaxLayerIndex; ++LayerIndex)
 			{
+				const uint32 NumUpdates = Context.NumUpdates[LayerIndex][Mip];
+				if (NumUpdates == 0)
+				{
+					continue;
+				}
+
+				const uint32 LayerInTexture = LayerIndex - MinLayerIndex;
+
+				// Use color write mask to update the proper page table entry for this layer
+				FRHIBlendState* BlendStateRHI = nullptr;
+				switch (LayerInTexture)
+				{
+				case 0u: BlendStateRHI = TStaticBlendState<CW_RED>::GetRHI(); break;
+				case 1u: BlendStateRHI = TStaticBlendState<CW_GREEN>::GetRHI(); break;
+				case 2u: BlendStateRHI = TStaticBlendState<CW_BLUE>::GetRHI(); break;
+				case 3u: BlendStateRHI = TStaticBlendState<CW_ALPHA>::GetRHI(); break;
+				default: check(false); break;
+				}
+
 				auto* PassParameters = GraphBuilder.AllocParameters<FPageTableUpdateParameters>();
-				PassParameters->VS.UpdateBuffer = UpdateBufferSRV;
+				PassParameters->VS.UpdateBuffer = Context.UpdateBufferSRV;
 				PassParameters->VS.PageTableSize = FUintVector2(CachedPageTableWidth, CachedPageTableHeight);
 				PassParameters->VS.FirstUpdate = FirstUpdate;
 				PassParameters->VS.NumUpdates = NumUpdates;
 				PassParameters->RenderTargets[0] = FRenderTargetBinding(PageTableTexture, ERenderTargetLoadAction::ELoad, Mip);
 
 				GraphBuilder.AddPass(
-					RDG_EVENT_NAME("PageTableUpdate (Mip: %d)", Mip),
+					RDG_EVENT_NAME("PageTableUpdate (Id: %d, Tex %d, Mip: %d)", ID, TextureIndex, Mip),
 					PassParameters,
 					ERDGPassFlags::Raster,
 					[PassParameters, VertexShader, PixelShader, BlendStateRHI, NumUpdates, MipWidth, MipHeight](FRDGAsyncTask, FRHICommandList& RHICmdList)
@@ -493,38 +540,44 @@ void FVirtualTextureSpace::ApplyUpdates(FVirtualTextureSystem* System, FRDGBuild
 					RHICmdList.DrawIndexedPrimitive(GQuadIndexBuffer.IndexBufferRHI, 0, 0, 32, 0, 2 * QuadsPerInstance, FMath::DivideAndRoundUp(NumUpdates, QuadsPerInstance));
 				});
 
-				ExpandedUpdates[LayerIndex][Mip].Reset();
+				FirstUpdate += NumUpdates;
 			}
 
-			FirstUpdate += NumUpdates;
 			MipWidth = FMath::Max(MipWidth / 2u, 1u);
 			MipHeight = FMath::Max(MipHeight / 2u, 1u);
 		}
-
-		PageTableEntry.RenderTarget = GraphBuilder.ConvertToExternalTexture(PageTableTexture);
 	}
 }
 
-void FVirtualTextureSpace::FinalizeTextures(FRDGBuilder& GraphBuilder, FRDGExternalAccessQueue& ExternalAccessQueue)
+void FVirtualTextureSpace::EndUpdates(FRDGBuilder& GraphBuilder, FUpdateContext const& Context, FRDGExternalAccessQueue& ExternalAccessQueue)
 {
-	for (uint32 LayerIndex = 0u; LayerIndex < Description.NumPageTableLayers; ++LayerIndex)
+	// Add barrier pass to keep all RTV->SRV transition after all the render passes.
+	// Marking the access as RTV here stops the RDG barrier optimizer from moving the barriers earlier where they serialize the render passes.
+	FRDGTextureAccessArray BatchBarrierTextures;
+	for (FRDGTextureRef Texture : Context.Textures)
 	{
-		const uint32 TextureIndex = LayerIndex / LayersPerPageTableTexture;
-		FTextureEntry& PageTableEntry = PageTable[TextureIndex];
-		if (PageTableEntry.RenderTarget)
+		if (Texture != nullptr)
 		{
-			// It's only necessary to enable external access mode on textures modified by RDG this frame.
-			if (FRDGTexture* Texture = GraphBuilder.FindExternalTexture(PageTableEntry.RenderTarget))
-			{
-				ExternalAccessQueue.Add(Texture, ERHIAccess::SRVMask, ERHIPipeline::All);
-			}
+			BatchBarrierTextures.Add(FRDGTextureAccess(Texture, ERHIAccess::RTV));
+		}
+	}
+	AddBarrierPass(GraphBuilder, ERDGPassFlags::Raster | ERDGPassFlags::SkipRenderPass | ERDGPassFlags::NeverMerge, BatchBarrierTextures);
+
+	// Return textures to be externally managed.
+	for (uint32 TextureIndex = 0; TextureIndex < TextureCapacity; ++TextureIndex)
+	{
+		if (FRDGTextureRef Texture = Context.Textures[TextureIndex])
+		{
+			FTextureEntry& PageTableEntry = PageTable[TextureIndex];
+			PageTableEntry.RenderTarget = GraphBuilder.ConvertToExternalTexture(Texture);
+			ExternalAccessQueue.Add(Texture, ERHIAccess::SRVMask, ERHIPipeline::All);
 		}
 	}
 }
 
 void FVirtualTextureSpace::DumpToConsole(bool verbose)
 {
-	UE_LOG(LogConsoleResponse, Display, TEXT("-= Space ID %i =-"), ID);
+	UE_LOGF(LogConsoleResponse, Display, "-= Space ID %i =-", ID);
 	Allocator.DumpToConsole(verbose);
 }
 

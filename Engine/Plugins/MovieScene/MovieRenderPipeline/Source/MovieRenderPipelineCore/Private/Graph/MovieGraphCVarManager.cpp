@@ -38,7 +38,7 @@ void FMovieGraphCVarManager::AddPreset(const TScriptInterface<IMovieSceneConsole
 {
 	if (!InPreset)
 	{
-		UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Invalid CVar preset specified. Ignoring."));
+		UE_LOGF(LogMovieRenderPipeline, Warning, "Invalid CVar preset specified. Ignoring.");
 		return;
 	}
 
@@ -60,7 +60,7 @@ void FMovieGraphCVarManager::AddPreset(const TScriptInterface<IMovieSceneConsole
 		}
 		else
 		{
-			UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Failed to apply CVar \"%s\" (from preset \"%s\") because value could not be parsed into a float. Ignoring."),
+			UE_LOGF(LogMovieRenderPipeline, Warning, "Failed to apply CVar \"%ls\" (from preset \"%ls\") because value could not be parsed into a float. Ignoring.",
 				*CVarPair.Key, *InPreset.GetObject()->GetName());
 		}
 	}
@@ -155,11 +155,11 @@ void FMovieGraphCVarManager::ApplyAllCVars()
 		{
 			PreviousConsoleVariableValues[CVarIndex] = CVar->GetFloat();
 			ApplyCVar(CVar, CVarEntry.Value);
-			UE_LOG(LogMovieRenderPipeline, Log, TEXT("Applying CVar \"%s\", PreviousValue: %f NewValue: %f"), *CVarEntry.Name, PreviousConsoleVariableValues[CVarIndex], CVarEntry.Value);
+			UE_LOGF(LogMovieRenderPipeline, Log, "Applying CVar \"%ls\", PreviousValue: %f NewValue: %f", *CVarEntry.Name, PreviousConsoleVariableValues[CVarIndex], CVarEntry.Value);
 		}
 		else
 		{
-			UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Failed to apply CVar \"%s\" due to no cvar by that name. Ignoring."), *CVarEntry.Name);
+			UE_LOGF(LogMovieRenderPipeline, Warning, "Failed to apply CVar \"%ls\" due to no cvar by that name. Ignoring.", *CVarEntry.Name);
 		}
 	}
 }
@@ -174,11 +174,11 @@ void FMovieGraphCVarManager::RevertAllCVars()
 		if (IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(*TrimmedCvar))
 		{
 			ApplyCVar(CVar, PreviousConsoleVariableValues[CVarIndex]);
-			UE_LOG(LogMovieRenderPipeline, Log, TEXT("Restoring CVar \"%s\", PreviousValue: %f NewValue: %f"), *CVarEntry.Name, CVarEntry.Value, PreviousConsoleVariableValues[CVarIndex]);
+			UE_LOGF(LogMovieRenderPipeline, Log, "Restoring CVar \"%ls\", PreviousValue: %f NewValue: %f", *CVarEntry.Name, CVarEntry.Value, PreviousConsoleVariableValues[CVarIndex]);
 		}
 		else
 		{
-			UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Failed to revert CVar \"%s\" due to no cvar by that name. Ignoring."), *CVarEntry.Name);
+			UE_LOGF(LogMovieRenderPipeline, Warning, "Failed to revert CVar \"%ls\" due to no cvar by that name. Ignoring.", *CVarEntry.Name);
 		}
 	}
 
@@ -190,7 +190,7 @@ void FMovieGraphCVarManager::RunStartConsoleCommands()
 {
 	for (const FString& StartCommand : StartConsoleCommands)
 	{
-		UE_LOG(LogMovieRenderPipeline, Log, TEXT("Executing Console Command \"%s\" before shot starts."), *StartCommand);
+		UE_LOGF(LogMovieRenderPipeline, Log, "Executing Console Command \"%ls\" before shot starts.", *StartCommand);
 		UKismetSystemLibrary::ExecuteConsoleCommand(WorldContext, StartCommand, nullptr);
 	}
 }
@@ -199,7 +199,7 @@ void FMovieGraphCVarManager::RunEndConsoleCommands()
 {
 	for (const FString& EndCommand : EndConsoleCommands)
 	{
-		UE_LOG(LogMovieRenderPipeline, Log, TEXT("Executing Console Command \"%s\" after shot ends."), *EndCommand);
+		UE_LOGF(LogMovieRenderPipeline, Log, "Executing Console Command \"%ls\" after shot ends.", *EndCommand);
 		UKismetSystemLibrary::ExecuteConsoleCommand(WorldContext, EndCommand, nullptr);
 	}
 }

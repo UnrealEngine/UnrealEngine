@@ -5,7 +5,7 @@
 #include "MassArchetypeData.h"
 #include "MassEntityUtils.h"
 #include "Containers/StridedView.h"
-#include "MassTestableEnsures.h"
+#include "Mass/TestableEnsures.h"
 
 //-----------------------------------------------------------------------------
 // FMassArchetypeHandle
@@ -13,6 +13,12 @@
 uint32 GetTypeHash(const FMassArchetypeHandle& Instance)
 {
 	return GetTypeHash(Instance.DataPtr.Get());
+}
+
+const FMassElementBitSet& FMassArchetypeHandle::GetCompositionBitSetChecked() const
+{
+	check(DataPtr);
+	return DataPtr.Get()->GetCompositionBitSet();
 }
 
 //-----------------------------------------------------------------------------
@@ -49,7 +55,7 @@ FORCEINLINE FMassArchetypeEntityCollection::FArchetypeEntityRange FMassArchetype
 
 		const int32 NumEntitiesPerChunk = ArchetypeData->GetNumEntitiesPerChunk();
 		const int32 ChunkIndex = TrueIndex / NumEntitiesPerChunk;
-		const int32 SubchunkStart = TrueIndex % NumEntitiesPerChunk;
+		const int32 SubchunkStart = TrueIndex - (NumEntitiesPerChunk * ChunkIndex);
 		return FArchetypeEntityRange(ChunkIndex, SubchunkStart, 1);
 	}
 
@@ -183,7 +189,7 @@ void FMassArchetypeEntityCollection::BuildEntityRanges(TStridedView<const int32>
 			ChunkEnd = (ChunkIndex + 1) * NumEntitiesPerChunk;
 			SubchunkLen = 0;
 			// new subchunk
-			const int32 SubchunkStart = Index % NumEntitiesPerChunk;
+			const int32 SubchunkStart = Index - (NumEntitiesPerChunk * ChunkIndex);
 			SubChunkPtr = &Ranges.Add_GetRef(FArchetypeEntityRange(ChunkIndex, SubchunkStart));
 		}
 		++SubchunkLen;
@@ -379,7 +385,7 @@ void FMassArchetypeEntityCollectionWithPayload::CreateEntityRangesWithPayload(co
 			// in Archetypes and the "invalid" EntityData doesn't correspond to any, all the invalid entities 
 			// will be silently filtered out.
 			EntityData[i] = FEntityInArchetype();
-			UE_LOG(LogMass, Warning, TEXT("%hs: Invalid entity handle passed in. Ignoring it, but check your code to make sure you don't mix synchronous entity-mutating Mass API function calls with Mass commands")
+			UE_LOGF(LogMass, Warning, "%s: Invalid entity handle passed in. Ignoring it, but check your code to make sure you don't mix synchronous entity-mutating Mass API function calls with Mass commands"
 				, __FUNCTION__);
 		}
 	}

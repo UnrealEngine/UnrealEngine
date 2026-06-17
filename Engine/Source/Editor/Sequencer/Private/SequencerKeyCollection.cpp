@@ -322,7 +322,7 @@ TArrayView<const FFrameNumber> GetKeysInRangeInternal(const TArray<FFrameNumber>
 	return TArrayView<const FFrameNumber>();
 }
 
-TOptional<FFrameNumber> GetNextKeyInternal(const TArray<FFrameNumber>& Times, FFrameNumber FrameNumber, EFindKeyDirection Direction, const TRange<FFrameNumber>& Range)
+TOptional<FFrameNumber> GetNextKeyInternal(const TArray<FFrameNumber>& Times, FFrameNumber FrameNumber, EFindKeyDirection Direction, const TRange<FFrameNumber>& Range, const bool bAllowLoop)
 {
 	TArrayView<const FFrameNumber> KeysInRange = GetKeysInRangeInternal(Times, Range);
 
@@ -340,7 +340,7 @@ TOptional<FFrameNumber> GetNextKeyInternal(const TArray<FFrameNumber>& Times, FF
 	{
 		return KeysInRange[Index];
 	}
-	else if (KeysInRange.Num() > 0)
+	else if (KeysInRange.Num() > 0 && bAllowLoop)
 	{
 		if (Direction == EFindKeyDirection::Forwards)
 		{
@@ -400,19 +400,19 @@ TArrayView<const FFrameNumber> FSequencerKeyCollection::GetKeysInRange(const TRa
 	return TArrayView<const FFrameNumber>();
 }
 
-TOptional<FFrameNumber> FSequencerKeyCollection::GetNextKey(FFrameNumber FrameNumber, EFindKeyDirection Direction, const TRange<FFrameNumber>& Range, EFindKeyType FindKeyType) const
+TOptional<FFrameNumber> FSequencerKeyCollection::GetNextKey(FFrameNumber FrameNumber, EFindKeyDirection Direction, const TRange<FFrameNumber>& Range, EFindKeyType FindKeyType, const bool bAllowLoop) const
 {
 	if (FindKeyType == EFindKeyType::FKT_Keys)
 	{
-		return GetNextKeyInternal(GroupedTimes, FrameNumber, Direction, Range);
+		return GetNextKeyInternal(GroupedTimes, FrameNumber, Direction, Range, bAllowLoop);
 	}
 	else if (FindKeyType == EFindKeyType::FKT_Sections)
 	{
-		return GetNextKeyInternal(GroupedSectionTimes, FrameNumber, Direction, Range);
+		return GetNextKeyInternal(GroupedSectionTimes, FrameNumber, Direction, Range, bAllowLoop);
 	}
 	else if (FindKeyType == EFindKeyType::FKT_All)
 	{
-		return GetNextKeyInternal(AllGroupedTimes, FrameNumber, Direction, Range);
+		return GetNextKeyInternal(AllGroupedTimes, FrameNumber, Direction, Range, bAllowLoop);
 	}
 	return TOptional<FFrameNumber>();
 }

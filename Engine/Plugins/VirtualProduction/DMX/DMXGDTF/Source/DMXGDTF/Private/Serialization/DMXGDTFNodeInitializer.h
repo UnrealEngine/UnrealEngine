@@ -61,7 +61,7 @@ namespace UE::DMX::GDTF
 				}
 				else if(!StringValue.IsEmpty())
 				{
-					UE_LOG(LogDMXGDTF, Warning, TEXT("Failed to parse numerical value from XML attribute '%s' in node '%s'. String was '%s'."), InAttribute, UserObject->GetXmlTag(), *StringValue);
+					UE_LOGF(LogDMXGDTF, Warning, "Failed to parse numerical value from XML attribute '%ls' in node '%ls'. String was '%ls'.", InAttribute, UserObject->GetXmlTag(), *StringValue);
 				}
 			}
 			else if constexpr (std::is_enum_v<AttributeType> && std::is_invocable_v<decltype(&FDMXGDTFNodeInitializer::ParseUEnum<AttributeType>), FDMXGDTFNodeInitializer, const FString&, AttributeType&>)
@@ -73,7 +73,7 @@ namespace UE::DMX::GDTF
 				}
 				else
 				{
-					UE_LOG(LogDMXGDTF, Warning, TEXT("Failed to parse enum value from XML attribute '%s' in node '%s'. String was '%s'."), InAttribute, UserObject->GetXmlTag(), *StringValue);
+					UE_LOGF(LogDMXGDTF, Warning, "Failed to parse enum value from XML attribute '%ls' in node '%ls'. String was '%ls'.", InAttribute, UserObject->GetXmlTag(), *StringValue);
 				}
 			}
 			else if constexpr (std::is_same_v<AttributeType, FVector2D>)
@@ -220,7 +220,7 @@ namespace UE::DMX::GDTF
 				});
 			if (NumChildren > 1)
 			{
-				UE_LOG(LogDMXGDTF, Warning, TEXT("Trying to parse unique child node '%s', but found %i child nodes with this tag '%s'."), InChildTag, NumChildren, InChildTag);
+				UE_LOGF(LogDMXGDTF, Warning, "Trying to parse unique child node '%ls', but found %i child nodes with this tag '%ls'.", InChildTag, NumChildren, InChildTag);
 			}
 
 			return *this;
@@ -241,7 +241,7 @@ namespace UE::DMX::GDTF
 			{
 				OutChild = ConstructChild<ChildType>(nullptr);
 
-				UE_LOG(LogDMXGDTF, Warning, TEXT("Failed to parse non-optional child node '%s' in '%s'."), InChildTag, UserObject->GetXmlTag());
+				UE_LOGF(LogDMXGDTF, Warning, "Failed to parse non-optional child node '%ls' in '%ls'.", InChildTag, UserObject->GetXmlTag());
 			}
 
 			return *this;
@@ -302,7 +302,7 @@ namespace UE::DMX::GDTF
 
 			if (Substrings.Num() != 2)
 			{
-				UE_LOG(LogDMXGDTF, Warning, TEXT("Cannot parse GDTF vector 2D. Expected none or two components, but got %i."), Substrings.Num());
+				UE_LOGF(LogDMXGDTF, Warning, "Cannot parse GDTF vector 2D. Expected none or two components, but got %i.", Substrings.Num());
 				return FVector2D::ZeroVector;
 			}
 
@@ -311,7 +311,7 @@ namespace UE::DMX::GDTF
 			bSuccess |= LexTryParseString(Result.Y, *Substrings[1]);
 			if (!bSuccess)
 			{
-				UE_LOG(LogDMXGDTF, Warning, TEXT("Cannot parse GDTF vector 2D. Failed to parse %s."), *GDTFString);
+				UE_LOGF(LogDMXGDTF, Warning, "Cannot parse GDTF vector 2D. Failed to parse %ls.", *GDTFString);
 				return FVector2D::ZeroVector;
 			}
 
@@ -333,7 +333,7 @@ namespace UE::DMX::GDTF
 
 			if (Substrings.Num() != 3)
 			{
-				UE_LOG(LogDMXGDTF, Warning, TEXT("Cannot parse GDTF vector. Expected none or three components, but got %i."), Substrings.Num());
+				UE_LOGF(LogDMXGDTF, Warning, "Cannot parse GDTF vector. Expected none or three components, but got %i.", Substrings.Num());
 				return FVector::ZeroVector;
 			}
 
@@ -343,7 +343,7 @@ namespace UE::DMX::GDTF
 			bSuccess |= LexTryParseString(Result.Z, *Substrings[2]);
 			if (!bSuccess)
 			{
-				UE_LOG(LogDMXGDTF, Warning, TEXT("Cannot parse GDTF vector 3D. Failed to parse %s."), *GDTFString);
+				UE_LOGF(LogDMXGDTF, Warning, "Cannot parse GDTF vector 3D. Failed to parse %ls.", *GDTFString);
 				return FVector::ZeroVector;
 			}
 
@@ -363,7 +363,7 @@ namespace UE::DMX::GDTF
 
 			if (Substrings.Num() != 3)
 			{
-				UE_LOG(LogDMXGDTF, Warning, TEXT("Cannot parse GDTF color. Expected none or three components, but got %i."), Substrings.Num());
+				UE_LOGF(LogDMXGDTF, Warning, "Cannot parse GDTF color. Expected none or three components, but got %i.", Substrings.Num());
 				return FDMXGDTFColorCIE1931xyY();
 			}
 
@@ -373,7 +373,7 @@ namespace UE::DMX::GDTF
 			bSuccess |= LexTryParseString(Result.YY, *Substrings[2]);
 			if (!bSuccess)
 			{
-				UE_LOG(LogDMXGDTF, Warning, TEXT("Cannot parse GDTF color. Failed to parse %s."), *GDTFString);
+				UE_LOGF(LogDMXGDTF, Warning, "Cannot parse GDTF color. Failed to parse %ls.", *GDTFString);
 				return FDMXGDTFColorCIE1931xyY();
 			}
 
@@ -442,7 +442,7 @@ namespace UE::DMX::GDTF
 				}
 			}
 
-			UE_LOG(LogDMXGDTF, Warning, TEXT("Failed to parse DMX Address. '%s' is not a valid GDTF string"), *GDTFString);
+			UE_LOGF(LogDMXGDTF, Warning, "Failed to parse DMX Address. '%ls' is not a valid GDTF string", *GDTFString);
 			return FDMXGDTFDMXAddress();
 		}
 
@@ -488,7 +488,7 @@ namespace UE::DMX::GDTF
 			const bool bValid = (U.Num() == NumRows && V.Num() == NumRows && W.Num() == NumRows && O.Num() == NumRows);
 			if (!bValid)
 			{
-				UE_LOG(LogDMXGDTF, Warning, TEXT("Cannot parse 3x3 or 4x4 matrix from GDTF string '%s'."), *InGDTFString);
+				UE_LOGF(LogDMXGDTF, Warning, "Cannot parse 3x3 or 4x4 matrix from GDTF string '%ls'.", *InGDTFString);
 				return false;
 			}
 

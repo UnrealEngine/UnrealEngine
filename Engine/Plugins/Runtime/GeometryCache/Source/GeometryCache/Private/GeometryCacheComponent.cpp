@@ -10,6 +10,8 @@
 #include "GeometryCacheTrack.h"
 #include "Logging/MessageLog.h"
 #include "RenderingThread.h"
+#include "Materials/Material.h"
+#include "MaterialDomain.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(GeometryCacheComponent)
 
@@ -24,6 +26,7 @@ UGeometryCacheComponent::UGeometryCacheComponent(const FObjectInitializer& Objec
 	ElapsedTime = 0.0f;
 	bRunning = true;
 	bLooping = true;
+	bInterpolateFrames = true;
 	bExtrapolateFrames = true;
 	PlayDirection = 1.0f;
 	StartTimeOffset = 0.0f;
@@ -64,6 +67,9 @@ void UGeometryCacheComponent::OnRegister()
 	SetupTrackData();
 	IGeometryCacheStreamingManager::Get().AddStreamingComponent(this);
 	Super::OnRegister();
+
+	// Precache PSOs for the used materials
+	PrecachePSOs();
 }
 
 void UGeometryCacheComponent::ClearTrackData()
@@ -101,13 +107,19 @@ void UGeometryCacheComponent::JumpAnimationToTime(float Time, bool bInIsRunning,
 	if (FGeometryCacheSceneProxy* CastedProxy = static_cast<FGeometryCacheSceneProxy*>(SceneProxy))
 	{
 		FGeometryCacheSceneProxy* InSceneProxy = CastedProxy;
-		float AnimationTime = Time;
-		float InPlaybackSpeed = ActualPlaybackSpeed;
-		float InMotionVectorScale = GetMotionVectorScale();
+		FGeometryCacheSceneProxy::FAnimationUpdateParameters UpdatedValues =
+		{
+			Time,
+			bInIsLooping,
+			bInBackwards,
+			ActualPlaybackSpeed,
+			GetMotionVectorScale(),
+			IsInterpolatingFrames()
+		};
 		ENQUEUE_RENDER_COMMAND(FGeometryCacheUpdateAnimation)(
-			[InSceneProxy, AnimationTime, bInIsLooping, bInBackwards, InPlaybackSpeed, InMotionVectorScale](FRHICommandList& RHICmdList)
+			[InSceneProxy, UpdatedValues](FRHICommandList& RHICmdList)
 			{
-				InSceneProxy->UpdateAnimation(RHICmdList, AnimationTime, bInIsLooping, bInBackwards, InPlaybackSpeed, InMotionVectorScale);
+				InSceneProxy->UpdateAnimation(RHICmdList, UpdatedValues);
 			});
 	}
 }
@@ -203,15 +215,19 @@ void UGeometryCacheComponent::TickComponent(float DeltaTime, enum ELevelTick Tic
 		if (FGeometryCacheSceneProxy* CastedProxy = static_cast<FGeometryCacheSceneProxy*>(SceneProxy))
 		{
 			FGeometryCacheSceneProxy* InSceneProxy = CastedProxy;
-			float AnimationTime = GetAnimationTime();
-			bool bInLooping = IsLooping();
-			bool bIsPlayingBackwards = IsPlayingReversed();
-			float InPlaybackSpeed = ActualPlaybackSpeed;
-			float InMotionVectorScale = GetMotionVectorScale();
+			FGeometryCacheSceneProxy::FAnimationUpdateParameters UpdatedValues =
+			{
+				GetAnimationTime(),
+				IsLooping(),
+				IsPlayingReversed(),
+				ActualPlaybackSpeed,
+				GetMotionVectorScale(),
+				IsInterpolatingFrames()
+			};
 			ENQUEUE_RENDER_COMMAND(FGeometryCacheUpdateAnimation)(
-				[InSceneProxy, AnimationTime, bInLooping, bIsPlayingBackwards, InPlaybackSpeed, ActualPlaybackSpeed, InMotionVectorScale](FRHICommandList& RHICmdList)
+				[InSceneProxy, UpdatedValues](FRHICommandList& RHICmdList)
 				{
-					InSceneProxy->UpdateAnimation(RHICmdList, AnimationTime, bInLooping, bIsPlayingBackwards, InPlaybackSpeed, InMotionVectorScale);
+					InSceneProxy->UpdateAnimation(RHICmdList, UpdatedValues);
 				});
 		}
 	}
@@ -271,23 +287,44 @@ void UGeometryCacheComponent::CollectPSOPrecacheData(const FPSOPrecacheParams& B
 
 	FVertexDeclarationElementList Elements;
 	FGeometryCacheVertexVertexFactory::GetVertexElements(GMaxRHIFeatureLevel, EVertexInputStreamType::Default, Data, Elements);
-	
+
+	const bool bReverseCulling = GetRenderMatrix().Determinant() < 0;
+
 	for (UMaterialInterface* Material : GetMaterials())
 	{
-		if (Material != nullptr && Material->CheckMaterialUsage_Concurrent(EMaterialUsage::MATUSAGE_GeometryCache))
+		if (Material == nullptr || !Material->CheckMaterialUsage_Concurrent(MATUSAGE_GeometryCache))
 		{
-			FMaterialInterfacePSOPrecacheParams& ComponentParams = OutParams[OutParams.AddDefaulted()];
-			ComponentParams.Priority = EPSOPrecachePriority::Medium;
-			ComponentParams.MaterialInterface = Material;
-			ComponentParams.VertexFactoryDataList.Add(FPSOPrecacheVertexFactoryData(&FGeometryCacheVertexVertexFactory::StaticType, Elements));
-			ComponentParams.PSOPrecacheParams = BasePrecachePSOParams;
+			Material = UMaterial::GetDefaultMaterial(MD_Surface);
 		}
+
+		FMaterialInterfacePSOPrecacheParams& ComponentParams = OutParams[OutParams.AddDefaulted()];
+		ComponentParams.Priority = EPSOPrecachePriority::Medium;
+		ComponentParams.MaterialInterface = Material;
+		ComponentParams.VertexFactoryDataList.Add(FPSOPrecacheVertexFactoryData(&FGeometryCacheVertexVertexFactory::StaticType, Elements));
+		ComponentParams.PSOPrecacheParams = BasePrecachePSOParams;
+		ComponentParams.PSOPrecacheParams.bReverseCulling |= bReverseCulling;
+	}
+
+	UMaterialInterface* OverlayMaterialInterface = GetOverlayMaterial();
+	if (OverlayMaterialInterface && OverlayMaterialInterface->CheckMaterialUsage_Concurrent(MATUSAGE_GeometryCache))
+	{
+		FMaterialInterfacePSOPrecacheParams& ComponentParams = OutParams.AddDefaulted_GetRef();
+		ComponentParams.Priority = EPSOPrecachePriority::Medium;
+		ComponentParams.MaterialInterface = OverlayMaterialInterface;
+		ComponentParams.VertexFactoryDataList.Add(FPSOPrecacheVertexFactoryData(&FGeometryCacheVertexVertexFactory::StaticType, Elements));
+		ComponentParams.PSOPrecacheParams = BasePrecachePSOParams;
+		ComponentParams.PSOPrecacheParams.bReverseCulling |= bReverseCulling;
 	}
 }
 
 FPrimitiveSceneProxy* UGeometryCacheComponent::CreateSceneProxy()
 {
 	IGeometryCacheStreamingManager::Get().PrefetchData(this);
+	if (CheckPSOPrecachingAndBoostPriority() && GetPSOPrecacheProxyCreationStrategy() == EPSOPrecacheProxyCreationStrategy::DelayUntilPSOPrecached)
+	{
+		UE_LOGF(LogGeometryCache, Verbose, "Skipping CreateSceneProxy for GeometryCacheComponent %ls (PSOs are still compiling)", *GetFullName());
+		return nullptr;
+	}
 	return new FGeometryCacheSceneProxy(this);
 }
 
@@ -431,6 +468,16 @@ void UGeometryCacheComponent::SetLooping(const bool bNewLooping)
 	bLooping = bNewLooping;
 }
 
+bool UGeometryCacheComponent::IsInterpolatingFrames() const
+{
+	return bInterpolateFrames;
+}
+
+void UGeometryCacheComponent::SetInterpolateFrames(const bool bNewInterpolating)
+{
+	bInterpolateFrames = bNewInterpolating;
+}
+
 bool UGeometryCacheComponent::IsExtrapolatingFrames() const
 {
 	return bExtrapolateFrames;
@@ -496,6 +543,8 @@ bool UGeometryCacheComponent::SetGeometryCache(UGeometryCache* NewGeomCache)
 
 	// This will cause us to prefetch the new data which is needed by the render state creation
 	IGeometryCacheStreamingManager::Get().AddStreamingComponent(this);
+
+	PrecachePSOs();
 
 	// Need to send this to render thread at some point
 	MarkRenderStateDirty();

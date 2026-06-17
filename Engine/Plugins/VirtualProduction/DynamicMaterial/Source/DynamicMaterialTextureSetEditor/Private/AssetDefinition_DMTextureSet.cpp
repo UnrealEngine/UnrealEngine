@@ -30,7 +30,10 @@ FLinearColor UAssetDefinition_DMTextureSet::GetAssetColor() const
 
 TConstArrayView<FAssetCategoryPath> UAssetDefinition_DMTextureSet::GetAssetCategories() const
 {
-	static const TArray<FAssetCategoryPath> Categories = {EAssetCategoryPaths::Texture};
+	static const TArray<FAssetCategoryPath> Categories = 
+		{
+			FAssetCategoryPath(EAssetCategoryPaths::Texture, LOCTEXT("AssetDefinition_DMTextureSetSubMenu", "Other"), ECategoryMenuType::Section)
+		};
 	return Categories;
 }
 

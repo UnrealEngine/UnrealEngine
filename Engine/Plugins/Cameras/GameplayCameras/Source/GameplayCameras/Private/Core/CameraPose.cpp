@@ -134,15 +134,15 @@ double FCameraPose::GetEffectiveFieldOfView(float FocalLength, float FieldOfView
 
 	if (!bValidFocalLength && !bValidFieldOfView && GEmitZeroFocalLenthAndFieldOfViewWarning)
 	{
-		UE_LOG(LogCameraSystem, Warning,
-				TEXT("Both FocalLength and FieldOfView have a zero or negative value! Using default FocalLength."));
+		UE_LOGF(LogCameraSystem, Warning,
+				"Both FocalLength and FieldOfView have a zero or negative value! Using default FocalLength.");
 		GEmitZeroFocalLenthAndFieldOfViewWarning = false;
 	}
 
 	if (bValidFocalLength && bValidFieldOfView && GEmitFocalLengthPrioritizationWarning)
 	{
-		UE_LOG(LogCameraSystem, Warning,
-				TEXT("Both FocalLength and FieldOfView are specified on a camera pose! Using FocalLength first."));
+		UE_LOGF(LogCameraSystem, Warning,
+				"Both FocalLength and FieldOfView are specified on a camera pose! Using FocalLength first.");
 		GEmitFocalLengthPrioritizationWarning = false;
 	}
 #endif  // NO_LOGGING	
@@ -193,6 +193,21 @@ void FCameraPose::GetDefaultSensorSize(float& OutSensorWidth, float& OutSensorHe
 	OutSensorHeight = 18.67f;
 }
 
+EAspectRatioAxisConstraint FCameraPose::GetEffectiveAspectRatioAxisConstraint() const
+{
+	// Use the same default as UCameraComponent.
+	return GetEffectiveAspectRatioAxisConstraint(EAspectRatioAxisConstraint::AspectRatio_MaintainXFOV);
+}
+
+EAspectRatioAxisConstraint FCameraPose::GetEffectiveAspectRatioAxisConstraint(EAspectRatioAxisConstraint DefaultAspectRatioAxisConstraint) const
+{
+	if (OverrideAspectRatioAxisConstraint)
+	{
+		return AspectRatioAxisConstraint;
+	}
+	return DefaultAspectRatioAxisConstraint;
+}
+
 double FCameraPose::GetHorizontalProjectionOffset() const
 {
 	// Compute projection offset with similar code to UCineCameraComponent...
@@ -229,6 +244,45 @@ double FCameraPose::GetVerticalProjectionOffset() const
 	const double EffectiveOverscan = (1.0f + Overscan);
 
 	return 2.0 * SensorVerticalOffset / (CroppedSensorHeight * EffectiveOverscan);
+}
+
+void FCameraPose::GetViewInfo(FMinimalViewInfo& OutViewInfo) const
+{
+	OutViewInfo.Location = Location;
+	OutViewInfo.Rotation = Rotation;
+	OutViewInfo.FOV = GetEffectiveFieldOfView();
+	OutViewInfo.DesiredFOV = OutViewInfo.FOV;
+
+	OutViewInfo.AspectRatio = GetSensorAspectRatio();
+	OutViewInfo.bConstrainAspectRatio = ConstrainAspectRatio;
+	OutViewInfo.AspectRatioAxisConstraint = OverrideAspectRatioAxisConstraint ? 
+		TOptional<EAspectRatioAxisConstraint>(AspectRatioAxisConstraint.GetValue()) : 
+		TOptional<EAspectRatioAxisConstraint>();
+
+	OutViewInfo.ProjectionMode = ProjectionMode;
+	if (ProjectionMode == ECameraProjectionMode::Orthographic)
+	{
+		OutViewInfo.OrthoWidth = OrthographicWidth;
+	}
+
+	OutViewInfo.PerspectiveNearClipPlane = NearClippingPlane > 0.0f ? NearClippingPlane : GNearClippingPlane;
+
+	OutViewInfo.bUseFirstPersonParameters = EnableFirstPerson;
+	if (EnableFirstPerson)
+	{
+		OutViewInfo.FirstPersonFOV = FirstPersonFieldOfView > 0 ? FirstPersonFieldOfView : OutViewInfo.FOV;
+		OutViewInfo.FirstPersonScale = FirstPersonScale > 0 ? FirstPersonScale : 1.f;
+	}
+	else
+	{
+		OutViewInfo.FirstPersonFOV = OutViewInfo.FOV;
+		OutViewInfo.FirstPersonScale = 1.f;
+	}
+
+	OutViewInfo.OffCenterProjectionOffset.X = GetHorizontalProjectionOffset();
+	OutViewInfo.OffCenterProjectionOffset.Y = GetVerticalProjectionOffset();
+
+	OutViewInfo.ApplyOverscan(GetOverscan());
 }
 
 bool FCameraPose::ApplyPhysicalCameraSettings(FPostProcessSettings& PostProcessSettings, bool bOverwriteSettings) const

@@ -22,7 +22,7 @@ namespace EpicGames.Horde.Compute
 		/// Initial version number
 		/// </summary>
 		Initial,
-		
+
 		/// <summary>
 		/// Set new env vars UE_HORDE_CPU_COUNT and UE_HORDE_CPU_MULTIPLIER
 		/// </summary>

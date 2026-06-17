@@ -185,7 +185,7 @@ TDefaultErrorResultInternal<FEOSConnectLoginOptions> FEOSConnectLoginOptions::Cr
 	const FEOSConnectTranslationTraits* TranslatorTraits = GetConnectTranslationTraits(ExternalAuthToken.Type);
 	if (TranslatorTraits == nullptr)
 	{
-		UE_LOG(LogOnlineServices, Warning, TEXT("FEOSConnectLoginOptions::Create: Failed - Unsupported external auth type: %s"), *ExternalAuthToken.Type.ToString());
+		UE_LOGF(LogOnlineServices, Warning, "FEOSConnectLoginOptions::Create: Failed - Unsupported external auth type: %ls", *ExternalAuthToken.Type.ToString());
 		return TDefaultErrorResultInternal<FEOSConnectLoginOptions>(Errors::InvalidParams());
 	}
 
@@ -266,7 +266,7 @@ TDefaultErrorResultInternal<FEOSAuthLoginOptions> FEOSAuthLoginOptions::CreateIm
 	const FEOSAuthTranslationTraits* TranslatorTraits = GetLoginTranslatorTraits(CredentialsType);
 	if (TranslatorTraits == nullptr)
 	{
-		UE_LOG(LogOnlineServices, Warning, TEXT("FEOSAuthLoginOptions::Create: Failed - Unsupported login type: %s"), *CredentialsType.ToString());
+		UE_LOGF(LogOnlineServices, Warning, "FEOSAuthLoginOptions::Create: Failed - Unsupported login type: %ls", *CredentialsType.ToString());
 		return TDefaultErrorResultInternal<FEOSAuthLoginOptions>(Errors::InvalidParams());
 	}
 
@@ -285,7 +285,7 @@ TDefaultErrorResultInternal<FEOSAuthLoginOptions> FEOSAuthLoginOptions::CreateIm
 	{
 		if (!CredentialsToken.IsType<FString>())
 		{
-			UE_LOG(LogOnlineServices, Warning, TEXT("FEOSAuthLoginOptions::Create: Failed - Expected CredentialsToken set to string for Login type: %s"), *CredentialsType.ToString());
+			UE_LOGF(LogOnlineServices, Warning, "FEOSAuthLoginOptions::Create: Failed - Expected CredentialsToken set to string for Login type: %ls", *CredentialsType.ToString());
 			return TDefaultErrorResultInternal<FEOSAuthLoginOptions>(Errors::InvalidCreds());
 		}
 
@@ -299,7 +299,7 @@ TDefaultErrorResultInternal<FEOSAuthLoginOptions> FEOSAuthLoginOptions::CreateIm
 	{
 		if (!CredentialsToken.IsType<FExternalAuthToken>())
 		{
-			UE_LOG(LogOnlineServices, Warning, TEXT("FEOSAuthLoginOptions::Create: Failed - Expected CredentialsToken set to ExternalAuthToken for Login type: %s"), *CredentialsType.ToString());
+			UE_LOGF(LogOnlineServices, Warning, "FEOSAuthLoginOptions::Create: Failed - Expected CredentialsToken set to ExternalAuthToken for Login type: %ls", *CredentialsType.ToString());
 			return TDefaultErrorResultInternal<FEOSAuthLoginOptions>(Errors::InvalidCreds());
 		}
 
@@ -307,7 +307,7 @@ TDefaultErrorResultInternal<FEOSAuthLoginOptions> FEOSAuthLoginOptions::CreateIm
 		const FEOSExternalAuthTranslationTraits* ExternalAuthTranslationTraits = GetExternalAuthTranslationTraits(ExternalAuthToken.Type);
 		if (ExternalAuthTranslationTraits == nullptr)
 		{
-			UE_LOG(LogOnlineServices, Warning, TEXT("FEOSAuthLoginOptions::Create: Failed - Unsuppoerted external auth type: %s"), *ExternalAuthToken.Type.ToString());
+			UE_LOGF(LogOnlineServices, Warning, "FEOSAuthLoginOptions::Create: Failed - Unsuppoerted external auth type: %ls", *ExternalAuthToken.Type.ToString());
 			return TDefaultErrorResultInternal<FEOSAuthLoginOptions>(Errors::InvalidCreds());
 		}
 
@@ -317,12 +317,12 @@ TDefaultErrorResultInternal<FEOSAuthLoginOptions> FEOSAuthLoginOptions::CreateIm
 		EOSAuthLoginOptions.CredentialsData.ExternalType = ExternalAuthTranslationTraits->Type;
 		EOSAuthLoginOptions.LinkAccountFlags = ExternalAuthTranslationTraits->LinkAccountFlags;
 
-		UE_LOG(LogOnlineServices, VeryVerbose, TEXT("FEOSAuthLoginOptions::Create: Using token type: %s, Token data: %.*s"), *ExternalAuthToken.Type.ToString(), ExternalAuthToken.Data.Len(), *ExternalAuthToken.Data);
+		UE_LOGF(LogOnlineServices, VeryVerbose, "FEOSAuthLoginOptions::Create: Using token type: %ls, Token data: %.*ls", *ExternalAuthToken.Type.ToString(), ExternalAuthToken.Data.Len(), *ExternalAuthToken.Data);
 	}
 
 	if (!InitSystemAuthCredentialOptions(EOSAuthLoginOptions))
 	{
-		UE_LOG(LogOnlineServices, Warning, TEXT("FEOSAuthLoginOptions::Create: Failed - Failed to initialize system credential options"));
+		UE_LOGF(LogOnlineServices, Warning, "FEOSAuthLoginOptions::Create: Failed - Failed to initialize system credential options");
 		return TDefaultErrorResultInternal<FEOSAuthLoginOptions>(Errors::InvalidCreds());
 	}
 
@@ -337,7 +337,7 @@ TDefaultErrorResultInternal<FEOSAuthLoginOptions> FEOSAuthLoginOptions::CreateIm
 		}
 		else
 		{
-			UE_LOG(LogOnlineServices, Warning, TEXT("FEOSAuthLoginOptions::Create: Failed - Unknown scope: %s"), *Scope);
+			UE_LOGF(LogOnlineServices, Warning, "FEOSAuthLoginOptions::Create: Failed - Unknown scope: %ls", *Scope);
 			bAllScopesValid = false;
 		}
 	}
@@ -400,7 +400,7 @@ void FAccountInfoRegistryEOS::Unregister(FAccountId AccountId)
 	}
 	else
 	{
-		UE_LOG(LogOnlineServices, Warning, TEXT("[FAccountInfoRegistryEOS::Unregister] Failed to find account [%s]."), *ToLogString(AccountId));
+		UE_LOGF(LogOnlineServices, Warning, "[FAccountInfoRegistryEOS::Unregister] Failed to find account [%ls].", *ToLogString(AccountId));
 	}
 }
 
@@ -522,7 +522,7 @@ TOnlineAsyncOpHandle<FAuthLogin> FAuthEOSGS::Login(FAuthLogin::Params&& Params)
 
 					if (LoginResult.IsError())
 					{
-						UE_LOG(LogOnlineServices, Warning, TEXT("[FAuthEOSGS::Login] Failure: LoginEASImpl %s"), *LoginResult.GetErrorValue().GetLogString());
+						UE_LOGF(LogOnlineServices, Warning, "[FAuthEOSGS::Login] Failure: LoginEASImpl %ls", *LoginResult.GetErrorValue().GetLogString());
 						Op->SetError(MoveTemp(LoginResult.GetErrorValue()));
 					}
 					else
@@ -536,7 +536,7 @@ TOnlineAsyncOpHandle<FAuthLogin> FAuthEOSGS::Login(FAuthLogin::Params&& Params)
 			}
 			else
 			{
-				UE_LOG(LogOnlineServices, Warning, TEXT("[FAuthEOSGS::Login] Failure: EAS login enabled and already logged in."));
+				UE_LOGF(LogOnlineServices, Warning, "[FAuthEOSGS::Login] Failure: EAS login enabled and already logged in.");
 				InAsyncOp.SetError(Errors::Auth::AlreadyLoggedIn());
 			}
 		}
@@ -558,7 +558,7 @@ TOnlineAsyncOpHandle<FAuthLogin> FAuthEOSGS::Login(FAuthLogin::Params&& Params)
 			TDefaultErrorResult<FAuthGetExternalAuthTokenImpl> AuthTokenResult = GetExternalAuthTokenImpl(FAuthGetExternalAuthTokenImpl::Params{AccountInfoEOS->EpicAccountId});
 			if (AuthTokenResult.IsError())
 			{
-				UE_LOG(LogOnlineServices, Warning, TEXT("[FAuthEOSGS::Login] Failure: GetExternalAuthTokenImpl %s"), *AuthTokenResult.GetErrorValue().GetLogString());
+				UE_LOGF(LogOnlineServices, Warning, "[FAuthEOSGS::Login] Failure: GetExternalAuthTokenImpl %ls", *AuthTokenResult.GetErrorValue().GetLogString());
 
 				// Failed to acquire token - logout EAS.
 				LogoutEASImpl(FAuthLogoutEASImpl::Params{ AccountInfoEOS->EpicAccountId })
@@ -601,7 +601,7 @@ TOnlineAsyncOpHandle<FAuthLogin> FAuthEOSGS::Login(FAuthLogin::Params&& Params)
 		{
 			if (LoginResult.IsError())
 			{
-				UE_LOG(LogOnlineServices, Warning, TEXT("[FAuthEOSGS::Login] Failure: LoginConnectImpl %s"), *LoginResult.GetErrorValue().GetLogString());
+				UE_LOGF(LogOnlineServices, Warning, "[FAuthEOSGS::Login] Failure: LoginConnectImpl %ls", *LoginResult.GetErrorValue().GetLogString());
 
 				// Logout of EAS on login failure if necessary.
 				if (AccountInfoEOS->EpicAccountId)
@@ -647,7 +647,7 @@ TOnlineAsyncOpHandle<FAuthLogin> FAuthEOSGS::Login(FAuthLogin::Params&& Params)
 			else
 			{
 				FOnlineError ProductUserIdError(Errors::FromEOSResult(ProductUserIdResult));
-				UE_LOG(LogOnlineServices, Warning, TEXT("[FAuthEOSGS::Login] Failure: EOS_ProductUserId_ToString %s"), *ProductUserIdError.GetLogString());
+				UE_LOGF(LogOnlineServices, Warning, "[FAuthEOSGS::Login] Failure: EOS_ProductUserId_ToString %ls", *ProductUserIdError.GetLogString());
 
 				// Handle EAS logout if needed.
 				if (AccountInfoEOS->EpicAccountId)
@@ -678,7 +678,7 @@ TOnlineAsyncOpHandle<FAuthLogin> FAuthEOSGS::Login(FAuthLogin::Params&& Params)
 
 		if (IsOnlineStatus(AccountInfoEOS->LoginStatus))
 		{
-			UE_LOG(LogOnlineServices, Log, TEXT("[FAuthEOSGS::Login] Successfully refreshed logged in as [%s]"), *ToLogString(AccountInfoEOS->AccountId));
+			UE_LOGF(LogOnlineServices, Log, "[FAuthEOSGS::Login] Successfully refreshed logged in as [%ls]", *ToLogString(AccountInfoEOS->AccountId));
 		}
 		else
 		{
@@ -686,7 +686,7 @@ TOnlineAsyncOpHandle<FAuthLogin> FAuthEOSGS::Login(FAuthLogin::Params&& Params)
 			AccountInfoEOS->AccountId = CreateAccountId(AccountInfoEOS->ProductUserId);
 			AccountInfoRegistryEOS.Register(AccountInfoEOS);
 
-			UE_LOG(LogOnlineServices, Log, TEXT("[FAuthEOSGS::Login] Successfully logged in as [%s]"), *ToLogString(AccountInfoEOS->AccountId));
+			UE_LOGF(LogOnlineServices, Log, "[FAuthEOSGS::Login] Successfully logged in as [%ls]", *ToLogString(AccountInfoEOS->AccountId));
 			OnAuthLoginStatusChangedEvent.Broadcast(FAuthLoginStatusChanged{ AccountInfoEOS, AccountInfoEOS->LoginStatus });
 		}
 
@@ -737,7 +737,7 @@ TOnlineAsyncOpHandle<FAuthLogout> FAuthEOSGS::Logout(FAuthLogout::Params&& Param
 				if (Data->ResultCode != EOS_EResult::EOS_Success)
 				{
 					FOnlineError DeletePersistentAuthError(Errors::FromEOSResult(Data->ResultCode));
-					UE_LOG(LogOnlineServices, Warning, TEXT("[FAuthEOSGS::Logout] Failure: DeletePersistentAuthResult %s"), *DeletePersistentAuthError.GetLogString());
+					UE_LOGF(LogOnlineServices, Warning, "[FAuthEOSGS::Logout] Failure: DeletePersistentAuthResult %ls", *DeletePersistentAuthError.GetLogString());
 				}
 
 				Promise.EmplaceValue();
@@ -794,7 +794,7 @@ TOnlineAsyncOpHandle<FAuthLogout> FAuthEOSGS::Logout(FAuthLogout::Params&& Param
 	{
 		const TSharedRef<FAccountInfoEOS>& AccountInfoEOS = GetOpDataChecked<TSharedRef<FAccountInfoEOS>>(InAsyncOp, AccountInfoKeyName);
 
-		UE_LOG(LogOnlineServices, Log, TEXT("[FAuthEOSGS::Logout] Successfully logged out [%s]"), *ToLogString(AccountInfoEOS->AccountId));
+		UE_LOGF(LogOnlineServices, Log, "[FAuthEOSGS::Logout] Successfully logged out [%ls]", *ToLogString(AccountInfoEOS->AccountId));
 		AccountInfoEOS->LoginStatus = ELoginStatus::NotLoggedIn;
 		OnAuthLoginStatusChangedEvent.Broadcast(FAuthLoginStatusChanged{ AccountInfoEOS, AccountInfoEOS->LoginStatus });
 		AccountInfoRegistryEOS.Unregister(AccountInfoEOS->AccountId);
@@ -837,18 +837,18 @@ TOnlineResult<FAuthGetRelyingParty> FAuthEOSGS::GetRelyingParty(FAuthGetRelyingP
 	const FEOSSDKPlatformConfig* Config = Manager ? Manager->GetPlatformConfig(PlatformConfigName) : nullptr;
 	if (Config == nullptr)
 	{
-		UE_LOG(LogOnlineServices, Error, TEXT("[%hs]: No configuration found for EOS platform %s."), __FUNCTION__, *PlatformConfigName);
+		UE_LOGF(LogOnlineServices, Error, "[%s]: No configuration found for EOS platform %ls.", __FUNCTION__, *PlatformConfigName);
 		return TOnlineResult<FAuthGetRelyingParty>(Errors::NotConfigured());
 	}
 
 	FString OutRelyingParty = Config->RelyingPartyURI;
 	if (OutRelyingParty.IsEmpty())
 	{
-		UE_LOG(LogOnlineServices, Warning, TEXT("[%hs]: Relying party configuration is missing for sandbox %s"), __FUNCTION__, *Config->SandboxId);
+		UE_LOGF(LogOnlineServices, Warning, "[%s]: Relying party configuration is missing for sandbox %ls", __FUNCTION__, *Config->SandboxId);
 		return TOnlineResult<FAuthGetRelyingParty>(Errors::NotConfigured());
 	}
 
-	UE_LOG(LogOnlineServices, VeryVerbose, TEXT("[%hs]: Using relying party: %s"), __FUNCTION__, *OutRelyingParty);
+	UE_LOGF(LogOnlineServices, VeryVerbose, "[%s]: Using relying party: %ls", __FUNCTION__, *OutRelyingParty);
 	return TOnlineResult<FAuthGetRelyingParty>(FAuthGetRelyingParty::Result{MoveTemp(OutRelyingParty)});
 }
 
@@ -900,7 +900,7 @@ TFuture<TDefaultErrorResult<FAuthLoginEASImpl>> FAuthEOSGS::LoginEASImpl(const F
 		}
 #endif
         
-		UE_LOG(LogOnlineServices, Verbose, TEXT("[FAuthEOSGS::LoginEASImpl] EOS_Auth_Login Result: [%s]"), *LexToString(Data->ResultCode));
+		UE_LOGF(LogOnlineServices, Verbose, "[FAuthEOSGS::LoginEASImpl] EOS_Auth_Login Result: [%ls]", *LexToString(Data->ResultCode));
 
 		if (Data->ResultCode == EOS_EResult::EOS_Success)
 		{
@@ -919,7 +919,7 @@ TFuture<TDefaultErrorResult<FAuthLoginEASImpl>> FAuthEOSGS::LoginEASImpl(const F
 				EOS_Async(EOS_Auth_LinkAccount, AuthHandle, LinkAccountOptions,
 				[Promise = MoveTemp(Promise)](const EOS_Auth_LinkAccountCallbackInfo* Data) mutable -> void
 				{
-					UE_LOG(LogOnlineServices, Verbose, TEXT("[FAuthEOSGS::LoginEASImpl] EOS_Auth_LinkAccount Result: [%s]"), *LexToString(Data->ResultCode));
+					UE_LOGF(LogOnlineServices, Verbose, "[FAuthEOSGS::LoginEASImpl] EOS_Auth_LinkAccount Result: [%ls]", *LexToString(Data->ResultCode));
 
 					if (Data->ResultCode == EOS_EResult::EOS_Success)
 					{
@@ -933,7 +933,7 @@ TFuture<TDefaultErrorResult<FAuthLoginEASImpl>> FAuthEOSGS::LoginEASImpl(const F
 			}
 			else
 			{
-				UE_LOG(LogOnlineServices, Verbose, TEXT("[FAuthEOSGS::LoginEASImpl] Saving link account continuance token for manual link account usage."));
+				UE_LOGF(LogOnlineServices, Verbose, "[FAuthEOSGS::LoginEASImpl] Saving link account continuance token for manual link account usage.");
 				if (FUserScopedData* UserData = GetOrCreateUserScopedData(PlatformUserId))
 				{
 					UserData->LastLoginContinuationId = FLoginContinuationId(EOnlineServices::Epic, NextLoginContinuationId++);
@@ -941,7 +941,7 @@ TFuture<TDefaultErrorResult<FAuthLoginEASImpl>> FAuthEOSGS::LoginEASImpl(const F
 				}
 				else
 				{
-					UE_LOG(LogOnlineServices, Warning, TEXT("[FAuthEOSGS::LoginEASImpl] Failed to access user scoped data."));
+					UE_LOGF(LogOnlineServices, Warning, "[FAuthEOSGS::LoginEASImpl] Failed to access user scoped data.");
 				}
 
 				Promise.SetValue(TDefaultErrorResult<FAuthLoginEASImpl>(Errors::FromEOSResult(Data->ResultCode)));
@@ -969,7 +969,7 @@ TFuture<TDefaultErrorResult<FAuthLoginEASImpl>> FAuthEOSGS::LoginEASImpl(const F
 					if (Data->ResultCode != EOS_EResult::EOS_Success)
 					{
 						FOnlineError DeletePersistentAuthError(Errors::FromEOSResult(Data->ResultCode));
-						UE_LOG(LogOnlineServices, Warning, TEXT("[FAuthEOS::LoginEASImpl] Failure: DeletePersistentAuthResult %s"), *DeletePersistentAuthError.GetLogString());
+						UE_LOGF(LogOnlineServices, Warning, "[FAuthEOS::LoginEASImpl] Failure: DeletePersistentAuthResult %ls", *DeletePersistentAuthError.GetLogString());
 					}
 
 					Promise.SetValue(TDefaultErrorResult<FAuthLoginEASImpl>(MoveTemp(ResolvedError)));
@@ -1000,12 +1000,12 @@ TFuture<TDefaultErrorResult<FAuthLogoutEASImpl>> FAuthEOSGS::LogoutEASImpl(const
 	{
 		if (Data->ResultCode == EOS_EResult::EOS_Success)
 		{
-			UE_LOG(LogOnlineServices, Verbose, TEXT("[FAuthEOSGS::LogoutEASImpl] EOS_Auth_Logout Result: [%s]"), *LexToString(Data->ResultCode));
+			UE_LOGF(LogOnlineServices, Verbose, "[FAuthEOSGS::LogoutEASImpl] EOS_Auth_Logout Result: [%ls]", *LexToString(Data->ResultCode));
 			Promise.SetValue(TDefaultErrorResult<FAuthLogoutEASImpl>(FAuthLogoutEASImpl::Result{}));
 		}
 		else
 		{
-			UE_LOG(LogOnlineServices, Warning, TEXT("[FAuthEOSGS::LogoutEASImpl] EOS_Auth_Logout Result: [%s]"), *LexToString(Data->ResultCode));
+			UE_LOGF(LogOnlineServices, Warning, "[FAuthEOSGS::LogoutEASImpl] EOS_Auth_Logout Result: [%ls]", *LexToString(Data->ResultCode));
 			Promise.SetValue(TDefaultErrorResult<FAuthLogoutEASImpl>(Errors::FromEOSResult(Data->ResultCode)));
 		}
 	});
@@ -1082,7 +1082,7 @@ TFuture<TDefaultErrorResult<FAuthLoginConnectImpl>> FAuthEOSGS::LoginConnectImpl
 	EOS_Async(EOS_Connect_Login, ConnectHandle, MoveTemp(LoginOptionsResult.GetOkValue()),
 	[ConnectHandle = ConnectHandle, Promise = MoveTemp(Promise)](const EOS_Connect_LoginCallbackInfo* Data) mutable -> void
 	{
-		UE_LOG(LogOnlineServices, Verbose, TEXT("[FAuthEOSGS::LoginConnect] EOS_Connect_Login Result: [%s]"), *LexToString(Data->ResultCode));
+		UE_LOGF(LogOnlineServices, Verbose, "[FAuthEOSGS::LoginConnect] EOS_Connect_Login Result: [%ls]", *LexToString(Data->ResultCode));
 
 		if (Data->ResultCode == EOS_EResult::EOS_Success)
 		{
@@ -1098,7 +1098,7 @@ TFuture<TDefaultErrorResult<FAuthLoginConnectImpl>> FAuthEOSGS::LoginConnectImpl
 			EOS_Async(EOS_Connect_CreateUser, ConnectHandle, ConnectCreateUserOptions,
 			[Promise = MoveTemp(Promise)](const EOS_Connect_CreateUserCallbackInfo* Data) mutable -> void
 			{
-				UE_LOG(LogOnlineServices, Verbose, TEXT("[FAuthEOSGS::LoginConnect] EOS_Connect_CreateUser Result: [%s]"), *LexToString(Data->ResultCode));
+				UE_LOGF(LogOnlineServices, Verbose, "[FAuthEOSGS::LoginConnect] EOS_Connect_CreateUser Result: [%ls]", *LexToString(Data->ResultCode));
 
 				if (Data->ResultCode == EOS_EResult::EOS_Success)
 				{
@@ -1134,12 +1134,12 @@ ONLINESERVICESEOSGS_API TFuture<TDefaultErrorResult<FAuthLogoutConnectImpl>> FAu
 		{
 			if (Data->ResultCode == EOS_EResult::EOS_Success)
 			{
-				UE_LOG(LogOnlineServices, Verbose, TEXT("[FAuthEOSGS::LogoutConnectImpl] EOS_Connect_Logout Result: [%s]"), *LexToString(Data->ResultCode));
+				UE_LOGF(LogOnlineServices, Verbose, "[FAuthEOSGS::LogoutConnectImpl] EOS_Connect_Logout Result: [%ls]", *LexToString(Data->ResultCode));
 				Promise.SetValue(TDefaultErrorResult<FAuthLogoutConnectImpl>(FAuthLogoutConnectImpl::Result{}));
 			}
 			else
 			{
-				UE_LOG(LogOnlineServices, Warning, TEXT("[FAuthEOSGS::LogoutConnectImpl] EOS_Connect_Logout Result: [%s]"), *LexToString(Data->ResultCode));
+				UE_LOGF(LogOnlineServices, Warning, "[FAuthEOSGS::LogoutConnectImpl] EOS_Connect_Logout Result: [%ls]", *LexToString(Data->ResultCode));
 				Promise.SetValue(TDefaultErrorResult<FAuthLogoutConnectImpl>(Errors::FromEOSResult(Data->ResultCode)));
 			}
 		});
@@ -1185,7 +1185,7 @@ TOnlineAsyncOpHandle<FAuthConnectLoginRecoveryImpl> FAuthEOSGS::ConnectLoginReco
 		TDefaultErrorResult<FAuthGetExternalAuthTokenImpl> AuthTokenResult = GetExternalAuthTokenImpl(FAuthGetExternalAuthTokenImpl::Params{ AccountInfoEOS->EpicAccountId });
 		if (AuthTokenResult.IsError())
 		{
-			UE_LOG(LogOnlineServices, Warning, TEXT("[FAuthEOSGS::ConnectLoginRecoveryImplOp] Failure: GetExternalAuthTokenImpl %s"), *AuthTokenResult.GetErrorValue().GetLogString());
+			UE_LOGF(LogOnlineServices, Warning, "[FAuthEOSGS::ConnectLoginRecoveryImplOp] Failure: GetExternalAuthTokenImpl %ls", *AuthTokenResult.GetErrorValue().GetLogString());
 			InAsyncOp.SetError(MoveTemp(AuthTokenResult.GetErrorValue()));
 
 			// Reinitialize recovery timer.
@@ -1209,7 +1209,7 @@ TOnlineAsyncOpHandle<FAuthConnectLoginRecoveryImpl> FAuthEOSGS::ConnectLoginReco
 		{
 			if (LoginResult.IsError())
 			{
-				UE_LOG(LogOnlineServices, Warning, TEXT("[FAuthEOSGS::ConnectLoginRecoveryImplOp] Failure: LoginConnectImpl %s"), *LoginResult.GetErrorValue().GetLogString());
+				UE_LOGF(LogOnlineServices, Warning, "[FAuthEOSGS::ConnectLoginRecoveryImplOp] Failure: LoginConnectImpl %ls", *LoginResult.GetErrorValue().GetLogString());
 				Op->SetError(MoveTemp(LoginResult.GetErrorValue()));
 
 				// Reinitialize recovery timer.
@@ -1230,7 +1230,7 @@ TOnlineAsyncOpHandle<FAuthConnectLoginRecoveryImpl> FAuthEOSGS::ConnectLoginReco
 	{
 		const TSharedRef<FAccountInfoEOS>& AccountInfoEOS = GetOpDataChecked<TSharedRef<FAccountInfoEOS>>(InAsyncOp, AccountInfoKeyName);
 
-		UE_LOG(LogOnlineServices, Log, TEXT("[FAuthEOSGS::ConnectLoginRecoveryImplOp] User has restored online capability [%s]"), *ToLogString(AccountInfoEOS->AccountId));
+		UE_LOGF(LogOnlineServices, Log, "[FAuthEOSGS::ConnectLoginRecoveryImplOp] User has restored online capability [%ls]", *ToLogString(AccountInfoEOS->AccountId));
 		AccountInfoEOS->LoginStatus = ELoginStatus::LoggedIn;
 		OnAuthLoginStatusChangedEvent.Broadcast(FAuthLoginStatusChanged{ AccountInfoEOS, AccountInfoEOS->LoginStatus });
 
@@ -1271,7 +1271,7 @@ TOnlineAsyncOpHandle<FAuthHandleConnectLoginStatusChangedImpl> FAuthEOSGS::Handl
 			// Check if user can be brought back online automatically.
 			if (AccountInfoEOS->EpicAccountId)
 			{
-				UE_LOG(LogOnlineServices, Warning, TEXT("[FAuthEOSGS::HandleConnectLoginStatusChangedImplOp] User has reduced online capability [%s]"), *ToLogString(AccountInfoEOS->AccountId));
+				UE_LOGF(LogOnlineServices, Warning, "[FAuthEOSGS::HandleConnectLoginStatusChangedImplOp] User has reduced online capability [%ls]", *ToLogString(AccountInfoEOS->AccountId));
 				AccountInfoEOS->LoginStatus = ELoginStatus::LoggedInReducedFunctionality;
 				OnAuthLoginStatusChangedEvent.Broadcast(FAuthLoginStatusChanged{ AccountInfoEOS, AccountInfoEOS->LoginStatus });
 
@@ -1280,7 +1280,7 @@ TOnlineAsyncOpHandle<FAuthHandleConnectLoginStatusChangedImpl> FAuthEOSGS::Handl
 			}
 			else
 			{
-				UE_LOG(LogOnlineServices, Warning, TEXT("[FAuthEOSGS::HandleConnectLoginStatusChangedImplOp] User is offline [%s]"), *ToLogString(AccountInfoEOS->AccountId));
+				UE_LOGF(LogOnlineServices, Warning, "[FAuthEOSGS::HandleConnectLoginStatusChangedImplOp] User is offline [%ls]", *ToLogString(AccountInfoEOS->AccountId));
 				AccountInfoEOS->LoginStatus = ELoginStatus::NotLoggedIn;
 				OnAuthLoginStatusChangedEvent.Broadcast(FAuthLoginStatusChanged{ AccountInfoEOS, AccountInfoEOS->LoginStatus });
 				AccountInfoRegistryEOS.Unregister(AccountInfoEOS->AccountId);
@@ -1376,7 +1376,7 @@ TOnlineAsyncOpHandle<FAuthHandleEASLoginStatusChangedImpl> FAuthEOSGS::HandleEAS
 		// Check if the user was kicked offline.
 		if (Params.CurrentStatus == EOS_ELoginStatus::EOS_LS_NotLoggedIn)
 		{
-			UE_LOG(LogOnlineServices, Warning, TEXT("[FAuthEOSGS::HandleEASLoginStatusChangedImplOp] User is now offline [%s]"), *ToLogString(AccountInfoEOS->AccountId));
+			UE_LOGF(LogOnlineServices, Warning, "[FAuthEOSGS::HandleEASLoginStatusChangedImplOp] User is now offline [%ls]", *ToLogString(AccountInfoEOS->AccountId));
 			AccountInfoEOS->LoginStatus = ELoginStatus::NotLoggedIn;
 			OnAuthLoginStatusChangedEvent.Broadcast(FAuthLoginStatusChanged{ AccountInfoEOS, AccountInfoEOS->LoginStatus });
 			AccountInfoRegistryEOS.Unregister(AccountInfoEOS->AccountId);

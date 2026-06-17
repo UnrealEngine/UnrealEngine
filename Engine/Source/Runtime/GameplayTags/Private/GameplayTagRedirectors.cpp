@@ -53,7 +53,7 @@ FGameplayTagRedirectors::FGameplayTagRedirectors()
 
 	if (bFoundDeprecated)
 	{
-		UE_LOG(LogGameplayTags, Error, TEXT("GameplayTagRedirects is in a deprecated location, after editing GameplayTags developer settings you must remove these manually"));
+		UE_LOGF(LogGameplayTags, Error, "GameplayTagRedirects is in a deprecated location, after editing GameplayTags developer settings you must remove these manually");
 	}
 
 #if WITH_EDITOR
@@ -140,7 +140,7 @@ void FGameplayTagRedirectors::AddRedirects(const TArray<FGameplayTagRedirect>& R
 
 				if (IterationsLeft <= 0)
 				{
-					UE_LOG(LogGameplayTags, Warning, TEXT("Invalid new tag %s!  Cannot replace old tag %s."), *Redirect.NewTagName.ToString(), *Redirect.OldTagName.ToString());
+					UE_LOGF(LogGameplayTags, Warning, "Invalid new tag %ls!  Cannot replace old tag %ls.", *Redirect.NewTagName.ToString(), *Redirect.OldTagName.ToString());
 					break;
 				}
 			}
@@ -182,5 +182,18 @@ void FGameplayTagRedirectors::Hash(FBlake3& Hasher)
 		}
 		Hasher.Update(*Builder, Builder.Len() * sizeof(**Builder));
 	}
+}
+
+bool FGameplayTagRedirectors::FindRedirectorsFromTargetTagName(const FName& TargetTagName, TArray<FName>& SourceTagNames) const
+{
+	for (const TPair<FName, FGameplayTag>& It : TagRedirects) // we should have a reverse map instead of looping
+	{
+		if (It.Value.GetTagName() == TargetTagName)
+		{
+			SourceTagNames.Add(It.Key);
+		}
+	}
+
+	return !SourceTagNames.IsEmpty();
 }
 #endif

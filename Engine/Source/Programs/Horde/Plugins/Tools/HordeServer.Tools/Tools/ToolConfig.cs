@@ -87,6 +87,11 @@ namespace HordeServer.Tools
 		public NamespaceId NamespaceId { get; set; } = DefaultNamespaceId;
 
 		/// <summary>
+		/// Maximum number of deployments to retain for this tool. When exceeded, the oldest deployments are removed.
+		/// </summary>
+		public int MaxDeployments { get; set; } = 5;
+
+		/// <summary>
 		/// Permissions for the tool
 		/// </summary>
 		public AclConfig Acl { get; set; } = new AclConfig();

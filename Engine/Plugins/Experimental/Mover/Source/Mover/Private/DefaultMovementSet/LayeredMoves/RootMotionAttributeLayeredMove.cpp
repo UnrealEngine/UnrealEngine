@@ -155,11 +155,6 @@ bool FLayeredMove_RootMotionAttribute::GenerateMove(const FMoverTickStartData& S
 		OutProposedMove = FProposedMove();
 		OutProposedMove.MixMode = MixMode;
 
-		if (MoverComp->HasGameplayTagInState(SimState.SyncState, Mover_SkipVerticalAnimRootMotion, false) && MixMode == EMoveMixMode::OverrideAll)
-		{
-			OutProposedMove.MixMode = EMoveMixMode::OverrideAllExceptVerticalVelocity;
-		}
-
 		// Convert the transform into linear and angular velocities
 		if (DeltaSeconds > UE_SMALL_NUMBER)
 		{
@@ -173,14 +168,14 @@ bool FLayeredMove_RootMotionAttribute::GenerateMove(const FMoverTickStartData& S
 		}
 
 #if !UE_BUILD_SHIPPING
-		UE_CLOG(CVarLogRootMotionAttrSteps->GetBool(), LogMover, Log, TEXT("RootMotionAttr. SimF %i (dt %.3f) => LocalT: %s (WST: %s)  XY Speed: %.6f Z: %.6f   AngV: %s"),
+		UE_CLOGF(CVarLogRootMotionAttrSteps->GetBool(), LogMover, Log, "RootMotionAttr. SimF %i (dt %.3f) => LocalT: %ls (WST: %ls)  XY Speed: %.6f Z: %.6f   AngV: %ls",
 			TimeStep.ServerFrame, DeltaSeconds,
 			*LocalRootMotion.GetTranslation().ToString(), *WorldSpaceRootMotion.GetTranslation().ToString(),
 			OutProposedMove.LinearVelocity.Size2D(), OutProposedMove.LinearVelocity.Z, *OutProposedMove.AngularVelocityDegrees.ToCompactString());
 
 		if (ExcessiveLinearVelocitySquaredThreshold > 0.f && ExcessiveLinearVelocitySquaredThreshold < OutProposedMove.LinearVelocity.SquaredLength())
 		{
-			UE_LOG(LogMover, Warning, TEXT("RootMotionAttr on %s has excessive speed.  LocalTrans: %s (DT: %.5f) -> XY Vel: %.6f  Z Vel: %.6f"),
+			UE_LOGF(LogMover, Warning, "RootMotionAttr on %ls has excessive speed.  LocalTrans: %ls (DT: %.5f) -> XY Vel: %.6f  Z Vel: %.6f",
 				*GetNameSafe(MoverComp->GetOwner()),
 				*LocalRootMotion.GetTranslation().ToString(), DeltaSeconds, OutProposedMove.LinearVelocity.Size2D(), OutProposedMove.LinearVelocity.Z);
 		}

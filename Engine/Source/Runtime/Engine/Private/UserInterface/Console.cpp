@@ -34,8 +34,8 @@
 
 static const uint32 MAX_AUTOCOMPLETION_LINES = 20;
 
-static const FName NAME_Typing = FName(TEXT("Typing"));
-static const FName NAME_Open = FName(TEXT("Open"));
+static const FName NAME_Typing = FName("Typing");
+static const FName NAME_Open = FName("Open");
 
 UConsole::FRegisterConsoleAutoCompleteEntries UConsole::RegisterConsoleAutoCompleteEntries;
 UConsole::FOnConsoleActivationStateChanged UConsole::OnConsoleActivationStateChanged;
@@ -75,7 +75,7 @@ namespace ConsoleDefs
 	static const int32 AutocompleteGap = 6;
 
 	/** Text that appears before the user's typed input string that acts as a visual cue for the editable area */
-	static const FString LeadingInputText(TEXT(" > "));
+	static const FString LeadingInputText(" > ");
 }
 
 class FConsoleVariableAutoCompleteVisitor
@@ -245,7 +245,7 @@ void UConsole::BuildRuntimeAutoCompleteList(bool bForce)
 			}
 			if (bIsLevelScriptFunction)
 			{
-				FuncName = FString(TEXT("ce ")) + FuncName;
+				FuncName = FString("ce ") + FuncName;
 			}
 
 			int32 Idx = 0;
@@ -343,8 +343,8 @@ void UConsole::BuildRuntimeAutoCompleteList(bool bForce)
 	// misc commands
 	{
 		const int32 NewIdx = AutoCompleteList.AddDefaulted();
-		AutoCompleteList[NewIdx].Command = FString(TEXT("open 127.0.0.1"));
-		AutoCompleteList[NewIdx].Desc = FString(TEXT("(opens connection to localhost)"));
+		AutoCompleteList[NewIdx].Command = FString("open 127.0.0.1");
+		AutoCompleteList[NewIdx].Desc = FString("(opens connection to localhost)");
 		AutoCompleteList[NewIdx].Color = ConsoleSettings->AutoCompleteCommandColor;
 	}
 
@@ -354,7 +354,7 @@ void UConsole::BuildRuntimeAutoCompleteList(bool bForce)
 		const TSet<FName>& StatGroupNames = FStatGroupGameThreadNotifier::Get().StatGroupNames;
 		for (const FName& StatGroupName : StatGroupNames)
 		{
-			FString Command = FString(TEXT("Stat "));
+			FString Command = FString("Stat ");
 			Command += StatGroupName.ToString().RightChop(sizeof("STATGROUP_") - 1);
 
 			int32 Idx = 0;
@@ -476,11 +476,19 @@ void CommandToStringArray(const FAutoCompleteCommand& Command, OUT TArray< FStri
 	StringArray.Add(Command.Command);
 }
 
-void UConsole::UpdateCompleteIndices()
+void UConsole::UpdateCompleteIndices(bool bIsSearchNarrowing /*= false*/)
 {
 	if (!bIsRuntimeAutoCompleteUpToDate)
 	{
 		BuildRuntimeAutoCompleteList(true);
+	}
+
+	// If we've just narrowed our search by appending characters to the end, yet we've already determined that
+	// no console commands match our entry, then early out.  It's impossible to discover any new suggestions
+	// by appending text.
+	if (bIsSearchNarrowing && AutoComplete.IsEmpty())
+	{
+		return;
 	}
 
 	AutoComplete.Empty();
@@ -707,7 +715,7 @@ void UConsole::OutputText(const FString& Text)
 
 void UConsole::StartTyping(const FString& Text)
 {
-	static const FName TypingName = FName(TEXT("Typing"));
+	static const FName TypingName = FName("Typing");
 	FakeGotoState(TypingName);
 	SetInputText(Text);
 	SetCursorPos(Text.Len());
@@ -809,23 +817,34 @@ bool UConsole::ProcessShiftKey(FKey Key, EInputEvent Event)
 
 void UConsole::AppendInputText(const FString& Text)
 {
-	FString TextMod = Text;
-	while (TextMod.Len() > 0)
-	{
-		int32 Character = **TextMod.Left(1);
-		TextMod.MidInline(1, MAX_int32, EAllowShrinking::No);
+	// If we already have text, and our insertion point is at the end, then we're appending this text.
+	// Later, we'll pass this hint along to the autocomplete code, who uses it to potentially bypass a LOT of expensive code.
+	const bool bIsAppending = (TypedStrPos > 0 && TypedStrPos == TypedStr.Len());
 
-		// Discard control characters, and allow more than extended ASCII (0xff) for Arabic etc
-		if (Character >= 0x20)
+	FString TextMod = Text;
+	int32 CurrentPos = 0;
+
+	while (CurrentPos < TextMod.Len())
+	{
+		const int32 Character = static_cast<int32>(TextMod[CurrentPos]);
+
+		// Omit all control characters
+		if (Character < 0x20)
 		{
-			TCHAR Temp[2];
-			Temp[0] = Character;
-			Temp[1] = 0;
-			SetInputText(FString::Printf(TEXT("%s%s%s"), *TypedStr.Left(TypedStrPos), Temp, *TypedStr.Right(TypedStr.Len() - TypedStrPos)));
-			SetCursorPos(TypedStrPos + 1);
+			TextMod.RemoveAt(CurrentPos, EAllowShrinking::No);	// No reallocs
 		}
-	};
-	UpdateCompleteIndices();
+		else
+		{
+			++CurrentPos;
+		}
+	}
+
+	SetInputText(
+		FString::Format(TEXT("{0}{1}{2}"), { FStringView(TypedStr).Left(TypedStrPos), TextMod, FStringView(TypedStr).Right(TypedStr.Len() - TypedStrPos) }));
+
+	SetCursorPos(TypedStrPos + TextMod.Len());
+
+	UpdateCompleteIndices(bIsAppending);
 	UpdatePrecompletedInputLine();
 }
 
@@ -971,7 +990,7 @@ bool UConsole::InputKey_InputLine(FInputDeviceId DeviceId, FKey Key, EInputEvent
 
 				AutoCompleteIndex = 0;
 				AutoCompleteCursor = 0;
-				PrecompletedInputLine = FString(TEXT(""));
+				PrecompletedInputLine = FString();
 				LastAutoCompletedCommand = nullptr;
 				AutoComplete.Empty();
 				bAutoCompleteLocked = false;
@@ -1015,7 +1034,7 @@ bool UConsole::InputKey_InputLine(FInputDeviceId DeviceId, FKey Key, EInputEvent
 			}
 
 			// A command was executed and/or the console closed, discard the most recent autocomplete info
-			PrecompletedInputLine = FString(TEXT(""));
+			PrecompletedInputLine = FString();
 			LastAutoCompletedCommand = nullptr;
 
 			return true;
@@ -1109,8 +1128,14 @@ bool UConsole::InputKey_InputLine(FInputDeviceId DeviceId, FKey Key, EInputEvent
 					NewPos = TypedStrPos - 1;
 				}
 
-				SetInputText(FString::Printf(TEXT("%s%s"), *TypedStr.Left(NewPos), *TypedStr.Right(TypedStr.Len() - TypedStrPos)));
+				SetInputText(
+					FString::Format(TEXT("{0}{1}"), { FStringView(TypedStr).Left(NewPos), FStringView(TypedStr).Right(TypedStr.Len() - TypedStrPos) }));
+
 				SetCursorPos(NewPos);
+
+				// Update autocomplete
+				UpdateCompleteIndices();
+				UpdatePrecompletedInputLine();
 
 				// unlock auto-complete (@todo - track the lock position so we don't bother unlocking under bogus cases)
 				bAutoCompleteLocked = false;
@@ -1133,7 +1158,12 @@ bool UConsole::InputKey_InputLine(FInputDeviceId DeviceId, FKey Key, EInputEvent
 					RightStart = TypedStrPos + 1;
 				}
 
-				SetInputText(FString::Printf(TEXT("%s%s"), *TypedStr.Left(TypedStrPos), *TypedStr.Right(TypedStr.Len() - RightStart)));
+				SetInputText(
+					FString::Format(TEXT("{0}{1}"), { FStringView(TypedStr).Left(TypedStrPos), FStringView(TypedStr).Right(TypedStr.Len() - RightStart) }));
+
+				// Update autocomplete
+				UpdateCompleteIndices();
+				UpdatePrecompletedInputLine();
 			}
 			return true;
 		}
@@ -1208,7 +1238,7 @@ void UConsole::UpdatePrecompletedInputLine()
 	else
 	{
 		// Input buffer cleared, or the user is typing some nonexistent command
-		PrecompletedInputLine = FString(TEXT(""));
+		PrecompletedInputLine = FString();
 	}
 }
 
@@ -2046,7 +2076,7 @@ void UConsole::PostRender_InputLine(UCanvas* Canvas, FIntPoint UserInputLinePos)
 	yl /= DPIScale;
 	// draw the cursor
 	ConsoleText.SetColor(ConsoleDefs::CursorColor);
-	ConsoleText.Text = FText::FromString(FString(TEXT("_")));
+	ConsoleText.Text = FText::FromString(FString("_"));
 	Canvas->DrawItem(ConsoleText, UserInputLinePos.X + xl, UserInputLinePos.Y - 1.0f - yl);
 
 }
@@ -2122,7 +2152,7 @@ void UConsole::FakeGotoState(FName NextStateName)
 
 void UConsole::Serialize(const TCHAR* V, ELogVerbosity::Type Verbosity, const class FName& Category)
 {
-	// e.g. UE_LOG(LogConsoleResponse, Display, TEXT("Test"));
+	// e.g. UE_LOGF(LogConsoleResponse, Display, "Test");
 	static const FName ConsoleResponseLog = FName("LogConsoleResponse");
 
 	if (Category == ConsoleResponseLog)

@@ -7,6 +7,16 @@
 #include "Misc/CoreDelegates.h"
 #include "Modules/ModuleManager.h"
 #include "RemoteSessionClient.h"
+#include "Misc/App.h"
+
+#include "EngineAnalytics.h"
+#include "AnalyticsEventAttribute.h"
+#include "Interfaces/IAnalyticsProvider.h"
+#include "IAnalyticsProviderET.h"
+
+#if WITH_NETWORK_SERVICE_DISCOVERY
+#include "INetworkServiceDiscovery.h"
+#endif
 
 #if WITH_EDITOR
 	#include "Editor.h"
@@ -31,6 +41,27 @@ FString IRemoteSessionModule::GetLocalVersion()
 FString IRemoteSessionModule::GetLastSupportedVersion()
 {
 	return REMOTE_SESSION_LEGACY_VERSION_STRING;
+}
+
+namespace UE::RemoteSession::Private
+{
+	static FString GClientBuildInfo;
+	static TSharedPtr<IAnalyticsProviderET> GAnalyticsProvider;
+}
+
+void IRemoteSessionModule::SetClientBuildInfo(const FString& BuildInfo)
+{
+	UE::RemoteSession::Private::GClientBuildInfo = BuildInfo;
+}
+
+FString IRemoteSessionModule::GetClientBuildInfo()
+{
+	return UE::RemoteSession::Private::GClientBuildInfo;
+}
+
+void IRemoteSessionModule::SetAnalyticsProvider(TSharedPtr<IAnalyticsProviderET> Provider)
+{
+	UE::RemoteSession::Private::GAnalyticsProvider = MoveTemp(Provider);
 }
 
 void FRemoteSessionModule::SetAutoStartWithPIE(bool bEnable)
@@ -154,7 +185,7 @@ bool FRemoteSessionModule::HandleSettingsSaved()
 			return Info.Type == Channel;
 			}))
 		{
-			UE_LOG(LogRemoteSession, Error, TEXT("Channel %s in the ini file allow list is not a recognized channel."), *Channel);
+			UE_LOGF(LogRemoteSession, Error, "Channel %ls in the ini file allow list is not a recognized channel.", *Channel);
 		}
 	}
 
@@ -164,7 +195,7 @@ bool FRemoteSessionModule::HandleSettingsSaved()
 			return Info.Type == Channel;
 			}))
 		{
-			UE_LOG(LogRemoteSession, Error, TEXT("Channel %s in the ini file deny list is not a recognized channel."), *Channel);
+			UE_LOGF(LogRemoteSession, Error, "Channel %ls in the ini file deny list is not a recognized channel.", *Channel);
 		}
 	}
 
@@ -197,14 +228,14 @@ void FRemoteSessionModule::OnPIEEnded(bool bSimulating)
 	StopHost(TEXT("PIE Ended"));
 }
 
-TSharedPtr<IRemoteSessionRole> FRemoteSessionModule::CreateClient(const TCHAR* RemoteAddress, bool bUsingPixelStreaming)
+TSharedPtr<IRemoteSessionRole> FRemoteSessionModule::CreateClient(const TCHAR* RemoteAddress)
 {
 	// todo - remove this and allow multiple clients (and hosts) to be created
 	if (Client.IsValid())
 	{
 		StopClient(Client, TEXT("New Client"));
 	}
-	Client = MakeShareable(new FRemoteSessionClient(RemoteAddress, bUsingPixelStreaming));
+	Client = MakeShareable(new FRemoteSessionClient(RemoteAddress));
 	return Client;
 }
 
@@ -226,7 +257,16 @@ void FRemoteSessionModule::InitHost(const int16 Port /*= 0*/)
 {
 	if (Host.IsValid())
 	{
-		Host = nullptr;
+		// Route through StopHost so the previous host's delegate, mDNS advertisement,
+		// and connection are torn down correctly. Preserve HostAnalyticsEventName /
+		// HostAnalyticsEventMode across this implicit teardown: a caller may have
+		// just set them expecting the values to apply to the new host being
+		// initialised here.
+		const FString PreservedEventName = HostAnalyticsEventName;
+		const EAnalyticsRecordEventMode PreservedEventMode = HostAnalyticsEventMode;
+		StopHost(TEXT("InitHost replacing existing host"));
+		HostAnalyticsEventName = PreservedEventName;
+		HostAnalyticsEventMode = PreservedEventMode;
 	}
 
 	TArray<FRemoteSessionChannelInfo> SupportedChannels;
@@ -256,21 +296,82 @@ void FRemoteSessionModule::InitHost(const int16 Port /*= 0*/)
 	if (TSharedPtr<FRemoteSessionHost> NewHost = CreateHostInternal(MoveTemp(SupportedChannels), SelectedPort))
 	{
 		Host = NewHost;
-		UE_LOG(LogRemoteSession, Log, TEXT("Started listening on port %d"), SelectedPort);
+		ConnectionChangeDelegateHandle = Host->RegisterConnectionChangeDelegate(
+			FOnRemoteSessionConnectionChange::FDelegate::CreateRaw(this, &FRemoteSessionModule::OnHostConnectionChanged));
+		UE_LOGF(LogRemoteSession, Log, "Started listening on port %d", SelectedPort);
+
+#if WITH_NETWORK_SERVICE_DISCOVERY
+		// Advertise via mDNS so mobile clients can discover this host
+		if (INetworkServiceDiscoveryModule* Discovery = FModuleManager::GetModulePtr<INetworkServiceDiscoveryModule>("NetworkServiceDiscovery"))
+		{
+			TMap<FString, FString> TxtRecord;
+			TxtRecord.Add(TEXT("version"), IRemoteSessionModule::GetLocalVersion());
+			TxtRecord.Add(TEXT("project"), FApp::GetProjectName());
+			FString ServiceName = FString::Printf(TEXT("%s on %s"), FApp::GetProjectName(), FPlatformProcess::ComputerName());
+			Discovery->RegisterService(ServiceName, TEXT("_unrealremote._tcp."), SelectedPort, TxtRecord);
+		}
+#endif
 	}
 	else
 	{
-		UE_LOG(LogRemoteSession, Error, TEXT("Failed to start host listening on port %d"), SelectedPort);
+		UE_LOGF(LogRemoteSession, Error, "Failed to start host listening on port %d", SelectedPort);
 	}
 }
 
 void FRemoteSessionModule::StopHost(const FString& InReason)
 { 
+#if WITH_NETWORK_SERVICE_DISCOVERY
+	// Stop mDNS advertisement — use the same service name as registration
+	if (INetworkServiceDiscoveryModule* Discovery = FModuleManager::GetModulePtr<INetworkServiceDiscoveryModule>("NetworkServiceDiscovery"))
+	{
+		FString ServiceName = FString::Printf(TEXT("%s on %s"), FApp::GetProjectName(), FPlatformProcess::ComputerName());
+		Discovery->UnregisterService(ServiceName);
+	}
+#endif
+
+	if (Host.IsValid())
+	{
+		Host->RemoveAllDelegates(this);
+	}
+	ConnectionChangeDelegateHandle.Reset();
+	HostAnalyticsEventName = DefaultHostAnalyticsEventName;
+	HostAnalyticsEventMode = DefaultHostAnalyticsEventMode;
+
 	if (IsHostConnected())
 	{
 		Host->Close(InReason);
 	}
-	Host = nullptr; 
+	Host = nullptr;
+}
+
+void FRemoteSessionModule::OnHostConnectionChanged(IRemoteSessionRole* Role, ERemoteSessionConnectionChange Change)
+{
+	if (Change != ERemoteSessionConnectionChange::Connected || Role == nullptr)
+	{
+		return;
+	}
+
+	IAnalyticsProviderET* Provider = UE::RemoteSession::Private::GAnalyticsProvider.Get();
+	if (Provider == nullptr && FEngineAnalytics::IsAvailable())
+	{
+		Provider = &FEngineAnalytics::GetProvider();
+	}
+	if (Provider == nullptr)
+	{
+		return;
+	}
+
+	TArray<FAnalyticsEventAttribute> Attrs;
+	auto OrNone = [](const FString& Value) { return Value.IsEmpty() ? FString(TEXT("none")) : Value; };
+
+	Attrs.Emplace(TEXT("Role"), TEXT("Host"));
+	Attrs.Emplace(TEXT("LocalVersion"), IRemoteSessionModule::GetLocalVersion());
+	Attrs.Emplace(TEXT("RemoteVersion"), OrNone(Role->GetRemoteVersion()));
+	Attrs.Emplace(TEXT("UsingPixelStreaming"), Role->IsUsingPixelStreaming());
+	Attrs.Emplace(TEXT("RemotePixelStreamingVersion"), OrNone(Role->GetRemotePixelStreamingVersion()));
+	Attrs.Emplace(TEXT("RemoteBuildInfo"), OrNone(Role->GetRemoteBuildInfo()));
+
+	Provider->RecordEvent(FString(HostAnalyticsEventName), Attrs, HostAnalyticsEventMode);
 }
 
 bool FRemoteSessionModule::IsHostConnected() const
@@ -291,12 +392,10 @@ TSharedPtr<IRemoteSessionUnmanagedRole> FRemoteSessionModule::CreateHost(TArray<
 TSharedPtr<FRemoteSessionHost> FRemoteSessionModule::CreateHostInternal(TArray<FRemoteSessionChannelInfo> SupportedChannels, int32 Port) const
 {
 #if UE_BUILD_SHIPPING
-
 	const URemoteSessionSettings* Settings = URemoteSessionSettings::StaticClass()->GetDefaultObject<URemoteSessionSettings>();
-	bool bAllowInShipping = false;
 	if (Settings->bAllowInShipping == false)
 	{
-		UE_LOG(LogRemoteSession, Log, TEXT("RemoteSession is disabled. Shipping=1"));
+		UE_LOGF(LogRemoteSession, Log, "RemoteSession is disabled. Shipping=1");
 		return TSharedPtr<FRemoteSessionHost>();
 	}
 #endif

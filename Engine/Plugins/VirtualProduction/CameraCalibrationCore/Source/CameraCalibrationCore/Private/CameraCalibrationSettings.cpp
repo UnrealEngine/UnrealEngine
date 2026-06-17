@@ -34,6 +34,9 @@ UCameraCalibrationSettings::UCameraCalibrationSettings()
 	DefaultDistortionDisplacementMaterials.Add(UBrownConradyDULensDistortionModelHandler::StaticClass(), TSoftObjectPtr<UMaterialInterface>(FSoftObjectPath(TEXT("/CameraCalibrationCore/Materials/M_BrownConradyDUDistortionDisplacementMap.M_BrownConradyDUDistortionDisplacementMap"))));
 	DefaultDistortionMaterials.Add(UBrownConradyDULensDistortionModelHandler::StaticClass(), TSoftObjectPtr<UMaterialInterface>(FSoftObjectPath(TEXT("/CameraCalibrationCore/Materials/M_DistortionPostProcess.M_DistortionPostProcess"))));
 
+	// Defaults priority such that the SVE runs before OpenColorIO and CompositeCore.
+	SceneViewExtensionPriority = 100 + 10 /** OPENCOLORIO_SCENE_VIEW_EXTENSION_PRIORITY + 10 */;
+
 #if WITH_EDITORONLY_DATA
 	auto InitOverlayOverrides = [this]()
 	{
@@ -49,7 +52,7 @@ UCameraCalibrationSettings::UCameraCalibrationSettings()
 		}
 	};
 
-	PostEngineInitHandle = FCoreDelegates::OnPostEngineInit.AddLambda(InitOverlayOverrides);
+	PostEngineInitHandle = FCoreDelegates::GetOnPostEngineInit().AddLambda(InitOverlayOverrides);
 #endif
 }
 
@@ -109,12 +112,13 @@ UMaterialInterface* UCameraCalibrationSettings::GetDefaultDistortionMaterial(con
 #if WITH_EDITOR
 void UCameraCalibrationSettings::PostEditChangeChainProperty(struct FPropertyChangedChainEvent& PropertyChangedEvent)
 {
-	const FName MemberPropertyName = PropertyChangedEvent.PropertyChain.GetActiveMemberNode()->GetValue()->GetFName();
-	if (MemberPropertyName == GET_MEMBER_NAME_CHECKED(UCameraCalibrationSettings, DisplacementMapResolution))
+	const FEditPropertyChain::TDoubleLinkedListNode* ActiveMemberNode = PropertyChangedEvent.PropertyChain.GetActiveMemberNode();
+	const FProperty* MemberProperty = ActiveMemberNode ? ActiveMemberNode->GetValue() : nullptr;
+	if (!MemberProperty || MemberProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UCameraCalibrationSettings, DisplacementMapResolution))
 	{
 		DisplacementMapResolutionChangedDelegate.Broadcast(DisplacementMapResolution);
 	}
-	else if (MemberPropertyName == GET_MEMBER_NAME_CHECKED(UCameraCalibrationSettings, CalibrationInputTolerance))
+	if (!MemberProperty || MemberProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UCameraCalibrationSettings, CalibrationInputTolerance))
 	{
 		CalibrationInputToleranceChangedDelegate.Broadcast(CalibrationInputTolerance);
 	}

@@ -107,18 +107,22 @@ struct FLevelEditorViewportInstanceSettings
 	FLevelEditorViewportInstanceSettings()
 		: ViewportType(LVT_Perspective)
 		, PerspViewModeIndex(VMI_Lit)
-		, OrthoViewModeIndex(VMI_BrushWireframe)
+		, OrthoViewModeIndex(VMI_Unlit)
 		, EditorShowFlagsString()
 		, GameShowFlagsString()
 		, BufferVisualizationMode()
 		, NaniteVisualizationMode()
 		, LumenVisualizationMode()
+		, MegaLightsVisualizationMode()
 		, SubstrateVisualizationMode()
 		, GroomVisualizationMode()
 		, VirtualShadowMapVisualizationMode()
 		, VirtualTextureVisualizationMode()
 		, RayTracingDebugVisualizationMode()
 		, GPUSkinCacheVisualizationMode()
+		, ColorChannelMask(INDEX_NONE)
+		, bInvertAlphaChannelMask(true)
+		, bDrawAlphaBlendedCheckerboard(false)
 		, ExposureSettings()
 		, FOVAngle(EditorViewportDefs::DefaultPerspectiveFOVAngle)
 		, FarViewPlane(0)
@@ -168,6 +172,10 @@ struct FLevelEditorViewportInstanceSettings
 	UPROPERTY(config)
 	FName LumenVisualizationMode;
 
+	/** The MegaLights visualization mode for the viewport. */
+	UPROPERTY(config)
+	FName MegaLightsVisualizationMode;
+
 	/** The Substrate visualization mode for the viewport. */
 	UPROPERTY(config)
 	FName SubstrateVisualizationMode;
@@ -192,6 +200,18 @@ struct FLevelEditorViewportInstanceSettings
 	UPROPERTY(config)
 	FName GPUSkinCacheVisualizationMode;
 
+	/** The color channel to display for this viewport */
+	UPROPERTY(config)
+	int32 ColorChannelMask;
+
+	/** Whether to invert the alpha channel when displaying it */
+	UPROPERTY(config)
+	bool bInvertAlphaChannelMask;
+
+	/** Whether to display an alpha-blended checkerboard beneath the viewport to help visualize alpha in the viewport */
+	UPROPERTY(config)
+	bool bDrawAlphaBlendedCheckerboard;
+	
 	/** Setting to allow designers to override the automatic expose. */
 	UPROPERTY(config)
 	FExposureSettings ExposureSettings;
@@ -427,48 +447,52 @@ class ULevelEditorViewportSettings
 
 public:
 
+	/** If disabled, any and all snapping is disabled */
+	UPROPERTY(EditAnywhere, config, AdvancedDisplay, Category=GridSnapping)
+	bool bSnappingActive = true;
+
 	/** If enabled will use power of 2 grid settings (e.g, 1,2,4,8,16,...,1024) instead of decimal grid sizes */
-	UPROPERTY(EditAnywhere, config, Category=GridSnapping, meta=(DisplayName = "Use Power of Two Snap Size"))
+	UPROPERTY(EditAnywhere, config, Category=GridSnapping, meta=(DisplayName = "Use Power of Two Snap Size", EditCondition="bSnappingActive"))
 	bool bUsePowerOf2SnapSize;
 
 	/** Decimal grid sizes (for translation snapping and grid rendering) */
-	UPROPERTY(EditAnywhere, config, AdvancedDisplay, Category=GridSnapping)
+	UPROPERTY(EditAnywhere, config, AdvancedDisplay, Category=GridSnapping, meta=(EditCondition="bSnappingActive"))
 	TArray<float> DecimalGridSizes;
 
 	/** The number of lines between each major line interval for decimal grids */
-	UPROPERTY(EditAnywhere, config, AdvancedDisplay, Category=GridSnapping)
+	UPROPERTY(EditAnywhere, config, AdvancedDisplay, Category=GridSnapping, meta=(EditCondition="bSnappingActive"))
 	TArray<float> DecimalGridIntervals;	
 
 	/** Power of 2 grid sizes (for translation snapping and grid rendering) */
-	UPROPERTY(EditAnywhere, config, AdvancedDisplay, Category=GridSnapping)
+	UPROPERTY(EditAnywhere, config, AdvancedDisplay, Category=GridSnapping, meta=(EditCondition="bSnappingActive"))
 	TArray<float> Pow2GridSizes;
 
 	/** The number of lines between each major line interval for pow2 grids */
-	UPROPERTY(EditAnywhere, config, AdvancedDisplay, Category=GridSnapping)
+	UPROPERTY(EditAnywhere, config, AdvancedDisplay, Category=GridSnapping, meta=(EditCondition="bSnappingActive"))
 	TArray<float> Pow2GridIntervals;
 
 	/** User defined grid intervals for rotations */
-	UPROPERTY(EditAnywhere, config, AdvancedDisplay, Category=GridSnapping)
+	UPROPERTY(EditAnywhere, config, AdvancedDisplay, Category=GridSnapping, meta=(EditCondition="bSnappingActive"))
 	TArray<float> CommonRotGridSizes;
 
 	/** Preset grid intervals for rotations */
-	UPROPERTY(EditAnywhere, config, AdvancedDisplay, Category=GridSnapping)
+	UPROPERTY(EditAnywhere, config, AdvancedDisplay, Category=GridSnapping, meta=(EditCondition="bSnappingActive"))
 	TArray<float> DivisionsOf360RotGridSizes;
 
 	/** Grid sizes for scaling */
-	UPROPERTY(EditAnywhere, config, AdvancedDisplay, Category=GridSnapping)
+	UPROPERTY(EditAnywhere, config, AdvancedDisplay, Category=GridSnapping, meta=(EditCondition="bSnappingActive"))
 	TArray<float> ScalingGridSizes;
 
 	/** If enabled, actor positions will snap to the grid. */
-	UPROPERTY(EditAnywhere, config, Category=GridSnapping, meta=(DisplayName = "Enable Grid Snapping"))
+	UPROPERTY(EditAnywhere, config, Category=GridSnapping, meta=(DisplayName = "Enable Grid Snapping", EditCondition="bSnappingActive"))
 	uint32 GridEnabled:1;
 	
 	/** If enabled, actor rotations will snap to the grid. */
-	UPROPERTY(EditAnywhere, config, Category=GridSnapping, meta=(DisplayName = "Enable Rotation Snapping"))
+	UPROPERTY(EditAnywhere, config, Category=GridSnapping, meta=(DisplayName = "Enable Rotation Snapping", EditCondition="bSnappingActive"))
 	uint32 RotGridEnabled:1;
 
 	/** If enabled, actor sizes will snap to the grid. */
-	UPROPERTY(EditAnywhere, config, Category=GridSnapping, meta=(DisplayName = "Enable Scale Snapping"))
+	UPROPERTY(EditAnywhere, config, Category=GridSnapping, meta=(DisplayName = "Enable Scale Snapping", EditCondition="bSnappingActive"))
 	uint32 SnapScaleEnabled:1;
 
 	/** If enabled, actors will snap to surfaces in the viewport when dragged around */
@@ -484,7 +508,7 @@ private:
 public:
 
 	/** If enabled, new Actors that you drag into the viewport snap to the active 2D layer. */
-	UPROPERTY(EditAnywhere, config, Category=GridSnapping, meta=(DisplayName = "Enable 2D Layer Snapping"))
+	UPROPERTY(EditAnywhere, config, Category=GridSnapping, meta=(DisplayName = "Enable 2D Layer Snapping", EditCondition="bSnappingActive"))
 	uint32 bEnableLayerSnap:1;
 
 	/** The index of the snap plane to use when 2D Layer Snapping is enabled, from the array of Snap Layers set for the project. */
@@ -492,11 +516,11 @@ public:
 	int32 ActiveSnapLayerIndex;
 
 	/** If true actor snap will be enabled in the editor **/
-	UPROPERTY(config, Category=GridSnapping, VisibleDefaultsOnly,AdvancedDisplay)
+	UPROPERTY(config, Category=GridSnapping, VisibleDefaultsOnly,AdvancedDisplay, meta=(EditCondition="bSnappingActive"))
 	uint32 bEnableActorSnap:1;
 
 	/** Global actor snap scale for the editor */
-	UPROPERTY(config, Category=GridSnapping, VisibleDefaultsOnly,AdvancedDisplay)
+	UPROPERTY(config, Category=GridSnapping, VisibleDefaultsOnly,AdvancedDisplay, meta=(EditCondition="bSnappingActive"))
 	float ActorSnapScale;
 
 	/** Global actor snap distance setting for the editor */
@@ -643,6 +667,10 @@ public:
 	/** Property coloration color for matching objects */
 	UPROPERTY(EditAnywhere, config, Category = LookAndFeel)
 	FColor PropertyColorationColorForMatchingObjects = FColor::Red;
+
+	/** When enabled, the channel mask menu will show up in the editor toolbar next to the View Modes button */
+	UPROPERTY(config)
+	uint32 bShowChannelsInToolbar:1;
 
 private:
 

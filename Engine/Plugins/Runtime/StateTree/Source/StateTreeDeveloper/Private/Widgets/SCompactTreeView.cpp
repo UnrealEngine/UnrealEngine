@@ -14,7 +14,7 @@
 
 #define LOCTEXT_NAMESPACE "SCompactTreeView"
 
-namespace UE::StateTree
+namespace UE::StateTree::Editor
 {
 TMap<FObjectKey, SCompactTreeView::FStateExpansionState> SCompactTreeView::StateExpansionStates;
 
@@ -430,6 +430,6 @@ void SCompactTreeView::RestoreExpansionState()
 	}
 }
 
-} // UE::StateTree
+} // UE::StateTree::Editor
 
 #undef LOCTEXT_NAMESPACE

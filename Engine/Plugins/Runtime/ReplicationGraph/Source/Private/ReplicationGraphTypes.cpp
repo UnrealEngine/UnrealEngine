@@ -197,7 +197,7 @@ private:
 			QUICK_SCOPE_CYCLE_COUNTER(RepList_Pool_Allocation);
 			if (!ForPreAllocation)
 			{
-				UE_LOG(LogReplicationGraph, Warning, TEXT("No pool big enough for requested list size %d. Creating a new pool. (You may want to preallocate a pool of this size or investigate why this size is needed)"), ExpectedMaxSize);
+				UE_LOGF(LogReplicationGraph, Warning, "No pool big enough for requested list size %d. Creating a new pool. (You may want to preallocate a pool of this size or investigate why this size is needed)", ExpectedMaxSize);
 				if (UReplicationGraph::OnListRequestExceedsPooledSize)
 				{
 					// Rep graph can spew debug info but we don't really know who/why the list is being requested from this point
@@ -234,7 +234,7 @@ bool FActorRepListRefView::VerifyContents_Slow() const
 	{
 		if (IsActorValidForReplication(Actor) == false)
 		{
-			UE_LOG(LogReplicationGraph, Warning, TEXT("Actor %s not valid for replication"), *GetActorRepListTypeDebugString(Actor));
+			UE_LOGF(LogReplicationGraph, Warning, "Actor %ls not valid for replication", *GetActorRepListTypeDebugString(Actor));
 			return false;
 		}
 	
@@ -242,7 +242,7 @@ bool FActorRepListRefView::VerifyContents_Slow() const
 		TWeakObjectPtr<AActor> WeakPtr(Actor);
 		if (WeakPtr.Get() == nullptr)
 		{
-			UE_LOG(LogReplicationGraph, Warning, TEXT("Actor %s failed WeakObjectPtr resolve"), *GetActorRepListTypeDebugString(Actor));
+			UE_LOGF(LogReplicationGraph, Warning, "Actor %ls failed WeakObjectPtr resolve", *GetActorRepListTypeDebugString(Actor));
 			return false;
 		}
 	}
@@ -500,7 +500,7 @@ void FGlobalActorReplicationInfoMap::AddDependentActor(AActor* Parent, AActor* C
 		}
 		else if (bDoNotRegisteredWarning)
 		{
-			UE_LOG(LogReplicationGraph, Warning, TEXT("FGlobalActorReplicationInfoMap::AddDependentActor Parent %s not registered yet, cannot add child %s"), *GetNameSafe(Parent), *GetNameSafe(Child));
+			UE_LOGF(LogReplicationGraph, Warning, "FGlobalActorReplicationInfoMap::AddDependentActor Parent %ls not registered yet, cannot add child %ls", *GetNameSafe(Parent), *GetNameSafe(Child));
 		}
 
 		bool bChildHadParentAlready(false);
@@ -518,7 +518,7 @@ void FGlobalActorReplicationInfoMap::AddDependentActor(AActor* Parent, AActor* C
 
 		if (bDoAlreadyDependantWarning && (bChildIsAlreadyDependant || bChildHadParentAlready))
 		{
-			UE_LOG(LogReplicationGraph, Warning, TEXT("FGlobalActorReplicationInfoMap::AddDependentActor child %s already dependant of parent %s"), *GetNameSafe(Child), *GetNameSafe(Parent));
+			UE_LOGF(LogReplicationGraph, Warning, "FGlobalActorReplicationInfoMap::AddDependentActor child %ls already dependant of parent %ls", *GetNameSafe(Child), *GetNameSafe(Parent));
 		}
 	}
 }
@@ -764,6 +764,6 @@ void FLevelBasedActorList::UpdateActorLevel(AActor* NetActor, FName PreviousStre
 	}
 	else
 	{
-		UE_LOG(LogReplicationGraph, Warning, TEXT("FLevelBasedActorList::UpdateActorLevel did not find existing actor %s in level lists"), *GetFullNameSafe(NetActor));
+		UE_LOGF(LogReplicationGraph, Warning, "FLevelBasedActorList::UpdateActorLevel did not find existing actor %ls in level lists", *GetFullNameSafe(NetActor));
 	}
 }

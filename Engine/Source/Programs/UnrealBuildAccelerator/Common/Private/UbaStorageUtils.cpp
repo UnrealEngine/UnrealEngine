@@ -2,9 +2,12 @@
 
 #include "UbaStorageUtils.h"
 #include "UbaCompressedFileHeader.h"
+#include "UbaFileMapping.h"
+#include "UbaNetworkMessage.h"
 #include "UbaStorage.h"
 #include "UbaFileAccessor.h"
 #include "UbaStats.h"
+#include "UbaWorkManager.h"
 #include <oodle2.h>
 
 namespace uba
@@ -51,7 +54,7 @@ namespace uba
 	}
 
 
-	CasKey CalculateCasKey(u8* fileMem, u64 fileSize, bool storeCompressed, WorkManager* workManager, const tchar* hint)
+	CasKey CalculateCasKey(const u8* fileMem, u64 fileSize, bool storeCompressed, WorkManager* workManager, const tchar* hint)
 	{
 		CasKeyHasher hasher;
 
@@ -64,15 +67,15 @@ namespace uba
 		{
 			struct WorkRec
 			{
-				Atomic<u64> refCount;
-				Atomic<u64> counter;
-				Atomic<u64> doneCounter;
-				u8* fileMem = nullptr;
+				Atomic<u64> refCount = 2;
+				Atomic<u64> counter = 0;
+				Atomic<u64> doneCounter = 0;
+				const u8* fileMem = nullptr;
 				u64 workCount = 0;
 				u64 fileSize = 0;
 				bool error = false;
 				Vector<CasKey> keys;
-				Event done;
+				EventSlim done;
 			};
 
 			u32 workCount = u32((fileSize + BufferSlotSize - 1) / BufferSlotSize);
@@ -82,8 +85,7 @@ namespace uba
 			rec->workCount = workCount;
 			rec->fileSize = fileSize;
 			rec->keys.resize(workCount);
-			rec->done.Create(true);
-			rec->refCount = 2;
+			rec->done.Create(EventResetType_Manual);
 
 			auto work = [rec](const WorkContext& context)
 			{
@@ -99,7 +101,7 @@ namespace uba
 
 					u64 startOffset = BufferSlotSize*index;
 					u64 toRead = Min(BufferSlotSize, rec->fileSize - startOffset);
-					u8* slot = rec->fileMem + startOffset;
+					const u8* slot = rec->fileMem + startOffset;
 					CasKeyHasher hasher;
 					hasher.Update(slot, toRead);
 					rec->keys[index] = ToCasKey(hasher, false);
@@ -116,7 +118,7 @@ namespace uba
 				workerCount = Min(workCount, workManager->GetWorkerCount()-1); // We are a worker ourselves
 				workerCount = Min(workerCount, MaxWorkItemsPerAction2); // Cap this to not starve other things
 				rec->refCount += workerCount;
-				workManager->AddWork(work, workerCount, TC("CalculateKey"));
+				workManager->AddWork(WorkFunction(work), workerCount, TC("CalculateKey"));
 			}
 
 			{
@@ -154,10 +156,10 @@ namespace uba
 
 		struct Entry
 		{
-			Entry(u8* slot, u32 i, u32 messageMaxSize) : reader(slot + i * messageMaxSize, 0, SendMaxSize), done(true) {}
+			Entry(u8* slot, u32 i, u32 messageMaxSize) : reader(slot + i * messageMaxSize, 0, SendMaxSize), done(EventResetType_Manual) {}
 			NetworkMessage message;
 			BinaryReader reader;
-			Event done;
+			EventSlim done;
 		};
 
 		u64 sendCountCapacity = capacity / messageMaxSize;
@@ -197,7 +199,7 @@ namespace uba
 			entry.message.Init(client, StorageServiceId, StorageMessageType_FetchSegment, writer);
 			writer.WriteU16(fetchId);
 			writer.WriteU32(readIndex + i + 1);
-			if (entry.message.SendAsync(entry.reader, [](bool error, void* userData) { ((Event*)userData)->Set(); }, &entry.done))
+			if (entry.message.SendAsync(entry.reader, [](bool error, void* userData) { ((EventSlim*)userData)->Set(); }, &entry.done))
 				continue;
 			error = entry.message.GetError();
 			entry.~Entry();
@@ -342,24 +344,9 @@ namespace uba
 		u32 connectionCount = client.GetConnectionCount();
 		if (workManager && connectionCount > 1) // Use parallel send.. to make sure all sockets send buffers are fully utilized
 		{
-			struct Container
-			{
-				struct iterator
-				{
-					iterator() : index(0) {}
-					iterator(u32 i) : index(i) {}
-					iterator operator++(int) { return iterator(index++); }
-					bool operator==(const iterator& o) const { return index == o.index; }
-					u32 index;
-				};
-				Container(u64 c) : count(u32(c)) {}
-				iterator begin() const { return iterator(0); }
-				iterator end() const { return iterator(count); }
-				u32 size() { return count; }
-				u32 count;
-			} container(sendCount);
+			IndexContainer container(sendCount);
 
-			Atomic<bool> error;
+			Atomic<bool> error = false;
 
 			workManager->ParallelFor(connectionCount - 1, container, [&](const WorkContext&, auto& it)
 				{
@@ -406,7 +393,7 @@ namespace uba
 		u64 messageHeader = client.GetMessageHeaderSize();
 		u64 messageHeaderMaxSize = messageHeader + firstMessageOverHead;
 
-		MemoryBlock memoryBlock(sourceSize + messageHeaderMaxSize + 1024);
+		MemoryBlock memoryBlock(TC("FileSender"), sourceSize + messageHeaderMaxSize + 1024);
 		{
 			const u8* uncompressedData = sourceMem;
 			u8* compressBufferStart = memoryBlock.memory + messageHeaderMaxSize;
@@ -463,7 +450,6 @@ namespace uba
 		u64 fileSize = memoryBlock.writtenSize - messageHeaderMaxSize;
 
 		u16 storeId = 0;
-		bool isFirst = true;
 		bool sendEnd = false;
 		u64 sendLeft = fileSize;
 		u64 sendPos = 0;
@@ -481,70 +467,88 @@ namespace uba
 		bool hasSendOneAtTheTimeLock = false;
 		auto lockGuard = MakeGuard([&]() { if (hasSendOneAtTheTimeLock) m_sendOneAtTheTimeLock.Leave(); });
 
-		while (sendLeft)
 		{
-			u64 writerStartOffset = messageHeader + (isFirst ? firstMessageOverHead : (sizeof(u16) + sizeof(u64)));
-			BinaryWriter writer(readData + sendPos - writerStartOffset, 0, client.GetMessageMaxSize());
-			NetworkMessage msg(client, StorageServiceId, isFirst ? StorageMessageType_StoreBegin : StorageMessageType_StoreSegment, writer);
-			if (isFirst)
-			{
-				writer.WriteCasKey(casKey);
-				writer.WriteU64(fileSize);
-				writer.WriteU64(sourceSize);
-				writer.WriteString(hint);
-			}
-			else
-			{
-				UBA_ASSERT(storeId != 0);
-				writer.WriteU16(storeId);
-				writer.WriteU64(sendPos);
-			}
-
+			u64 writerStartOffset = messageHeader + firstMessageOverHead;
+			BinaryWriter writer(readData - writerStartOffset, 0, client.GetMessageMaxSize());
+			NetworkMessage msg(client, StorageServiceId, StorageMessageType_StoreBegin, writer);
+			writer.WriteCasKey(casKey);
+			writer.WriteU64(fileSize);
+			writer.WriteU64(sourceSize);
+			writer.WriteString(hint);
 			u64 capacityLeft = writer.GetCapacityLeft();
 			u64 toWrite = Min(sendLeft, capacityLeft);
 			writer.AllocWrite(toWrite);
-
 			sendLeft -= toWrite;
 			sendPos += toWrite;
 
-			bool isDone = sendLeft == 0;
-
-			if (isFirst && !isDone && m_sendOneBigFileAtTheTime)
+			if (sendLeft != 0 && m_sendOneBigFileAtTheTime)
 			{
 				m_sendOneAtTheTimeLock.Enter();
 				hasSendOneAtTheTimeLock = true;
 			}
+			StackBinaryReader<128> reader;
+			if (!msg.Send(reader))
+				return false;
+			storeId = reader.ReadU16();
+			sendEnd = reader.ReadBool();
+		}
 
-			if (isFirst) // First message must always be acknowledged (provide a reader) to make sure there is an entry on server that can be waited on.
-			{
-				StackBinaryReader<128> reader;
-				if (!msg.Send(reader))
-					return false;
-				storeId = reader.ReadU16();
-				sendEnd = reader.ReadBool();
-				if (isDone)
-					break;
+		if (sendLeft != 0)
+		{
+			if (!storeId) // Zero means error
+				return m_logger.Error(TC("Server failed to start storing file %s (%s)"), CasKeyString(casKey).str, hint);
+			if (storeId == u16(~0)) // File already exists on server
+				return sendEndMessage(); //m_logger.Info(TC("Server already has file %s (%s)"), CasKeyString(casKey).str, hint);
 
-				if (!storeId) // Zero means error
-					return m_logger.Error(TC("Server failed to start storing file %s (%s)"), CasKeyString(casKey).str, hint);
+			u64 writerHeaderSize = messageHeader + (sizeof(u16) + sizeof(u64));
+			u64 writerCapacity = client.GetMessageMaxSize() - writerHeaderSize;
+			u64 sendCount = (sendLeft + writerCapacity - 1) / writerCapacity;
 
-				if (storeId == u16(~0)) // File already exists on server
+			auto SendSegment = [&](u64 index)
 				{
-					//m_logger.Info(TC("Server already has file %s (%s)"), CasKeyString(casKey).str, hint);
-					return sendEndMessage();
-				}
+					u64 segmentPos = sendPos + writerCapacity*index;
+					u8* writerStart = readData + segmentPos - writerHeaderSize;
+					u8 prevData[32];
+					memcpy(prevData, writerStart, writerHeaderSize);
 
-				isFirst = false;
+					BinaryWriter writer(writerStart, 0, client.GetMessageMaxSize());
+					NetworkMessage msg(client, StorageServiceId, StorageMessageType_StoreSegment, writer);
+					writer.WriteU16(storeId);
+					writer.WriteU64(segmentPos);
+					u64 toWrite = Min(fileSize - segmentPos, writerCapacity);
+					writer.AllocWrite(toWrite);
+					bool res = msg.Send();
+					memcpy(writerStart, prevData, writerHeaderSize);
+					return res;
+				};
+
+			// If we have more than one connection we can use parallel for to send to multiple connections at the same time.
+			u32 connectionCount = m_parallelSend && sendCount > 1 ? client.GetConnectionCount() : 1;
+			if (connectionCount > 1)
+			{
+				// We have to leapfrog every other message since the SendSegment modifies the memory just before the sent segment
+				for (u32 i=0;i!=2; ++i)
+				{
+					Atomic<bool> error;
+					IndexContainer container((sendCount+1)/2);
+					m_client.ParallelFor(connectionCount - 1, container, [&](const WorkContext&, auto& it)
+					{
+						u32 index = it.index*2+i;
+						if (index < sendCount)
+							if (!SendSegment(index))
+								error = true;
+					}, TCV("SendCompressedFile"));
+					if (error)
+						return false;
+				}
 			}
 			else
 			{
-				if (!msg.Send())
-					return false;
-				if (isDone)
-					break;
+				for (u64 i=0; i!=sendCount; ++i)
+					if (!SendSegment(i))
+						return false;
 			}
 		}
-
 
 		m_stats.sendCasBytesRaw += sourceSize;
 		m_stats.sendCasBytesComp += fileSize;
@@ -579,6 +583,7 @@ namespace uba
 			NetworkMessage msg(client, StorageServiceId, StorageMessageType_FetchBegin, writer);
 			writer.WriteBool(false);
 			writer.WriteCasKey(casKey);
+			writer.WriteStringKey({});
 			writer.WriteString(destination);
 			BinaryReader reader(slot + (writeCompressed ? sizeof(CompressedFileHeader) : 0), 0, SendMaxSize); // Create some space in front of reader to write obj file header there if destination is compressed
 			if (!msg.Send(reader))
@@ -611,7 +616,7 @@ namespace uba
 
 		FileAccessor destinationFile(logger, destination);
 
-		constexpr bool useFileMapping = true;
+		bool useFileMapping = sizeOnDisk > 0;
 		u8* fileMappingMem = nullptr;
 
 		if (!destinationMem)
@@ -631,12 +636,23 @@ namespace uba
 
 		u64 destOffset = 0;
 
+		auto ReportBadCas = [&]()
+			{
+				StackBinaryWriter<1024> writer;
+				NetworkMessage msg(client, StorageServiceId, StorageMessageType_ReportBadCas, writer);
+				writer.WriteCasKey(casKey);
+				writer.WriteString(destination);
+				StackBinaryReader<8> reader;
+				msg.Send(reader);
+			};
+
+
 		auto WriteDestination = [&](const void* source, u64 sourceSize)
 			{
 				if (fileMappingMem)
 				{
 					TimerScope ts(m_stats.memoryCopy);
-					MapMemoryCopy(fileMappingMem + destOffset, source, sourceSize);
+					FileMapping_CopyMem(fileMappingMem + destOffset, source, sourceSize);
 					destOffset += sourceSize;
 				}
 				else if (destinationMem)
@@ -741,7 +757,10 @@ namespace uba
 						TimerScope ts2(m_stats.decompressRecv);
 						OO_SINTa decompLen = OodleLZ_Decompress(readBuffer, int(compressedSize), destMem, int(decompressedSize), OodleLZ_FuzzSafe_Yes, OodleLZ_CheckCRC_No, OodleLZ_Verbosity_None, NULL, 0, NULL, NULL, decoderMem, decoderMemSize);
 						if (decompLen != decompressedSize)
+						{
+							ReportBadCas();
 							return logger.Error(TC("Expected %u but got %i when decompressing %u bytes for file %s"), decompressedSize, int(decompLen), compressedSize, destination);
+						}
 
 						readBuffer += compressedSize;
 						destMem += decompressedSize;
@@ -817,8 +836,11 @@ namespace uba
 					if (sendSegmentMessage)
 					{
 						if (fetchId == u16(~0))
+						{
+							ReportBadCas();
 							return logger.Error(TC("Cas content error (2). Server believes %s was only one segment but client sees more. UncompressedSize: %llu LeftUncompressed: %llu Size: %llu Left to read: %llu ResponseSize: %u. (%s)"), destination, actualSize, leftUncompressed, fileSize, left, responseSize, CasKeyString(casKey).str);
-						
+						}
+
 						u64 capacity = maxReadSize - u64(readPosition - readBuffer);
 						u64 writeCapacity = capacity;
 						u8* writeDest = readPosition;
@@ -852,7 +874,10 @@ namespace uba
 					if (isFirstInBlock)
 					{
 						if (readPosition - readBuffer < sizeof(u32) * 2)
+						{
+							ReportBadCas();
 							return logger.Error(TC("Received less than minimum amount of data. Most likely corrupt cas file %s (Available: %u UncompressedSize: %llu LeftUncompressed: %llu)"), CasKeyString(casKey).str, u32(readPosition - readBuffer), actualSize, leftUncompressed);
+						}
 						isFirstInBlock = false;
 						u32* blockSize = (u32*)readBuffer;
 						compressedSize = blockSize[0];
@@ -907,7 +932,10 @@ namespace uba
 						TimerScope ts2(m_stats.decompressRecv);
 						OO_SINTa decompLen = OodleLZ_Decompress(readBuffer, int(compressedSize), decompressBuffer, int(decompressedSize));
 						if (decompLen != decompressedSize)
+						{
+							ReportBadCas();
 							return logger.Error(TC("Expected %u but got %i when decompressing %u bytes for file %s"), decompressedSize, int(decompLen), compressedSize, destination);
+						}
 					}
 
 					lastDecompressSize = decompressedSize;
@@ -987,8 +1015,9 @@ namespace uba
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 
-	CompressWriter::CompressWriter(Logger& l, BufferSlots& bs, WorkManager& wm, StorageStats& s, u8 cc, u8 ccl, bool avof)
+	CompressWriter::CompressWriter(Logger& l, SharedMemoryAllocator& a, BufferCache& bs, WorkManager& wm, StorageStats& s, u8 cc, u8 ccl, bool avof)
 	:	m_logger(l)
+	,	m_allocator(a)
 	,	m_bufferSlots(bs)
 	,	m_workManager(wm)
 	,	m_stats(s)
@@ -1019,25 +1048,57 @@ namespace uba
 		return true;
 	}
 
-	bool CompressWriter::CompressToMapping(FileMappingHandle& outMappingHandle, u64& outMappingSize, u8* readMem, u64 fileSize, const tchar* hint)
+	bool CompressWriter::CompressToMapping(SharedMemoryHandle& outMappingHandle, u64& outMappingSize, u8* readMem, u64 fileSize, const tchar* hint)
 	{
 		u64 mappingSize = fileSize + 1024;
-		FileMappingHandle destMapping = CreateMemoryMappingW(m_logger, PAGE_READWRITE, mappingSize, nullptr, hint);
-		if (!destMapping.IsValid())
-			return false;
-		auto destGuard = MakeGuard([&]() { CloseFileMapping(m_logger, destMapping, hint); });
 
-		u8* compressedData = MapViewOfFile(m_logger, destMapping, FILE_MAP_WRITE, 0, mappingSize);
+		SharedMemoryHandle destMapping = m_allocator.CreateHandle(m_logger, hint);
+		m_allocator.ExtendMemory(destMapping, mappingSize, hint, false);
+		auto destGuard = MakeGuard([&]() { m_allocator.CloseHandle(m_logger, destMapping, hint); });
+		u8* compressedData = m_allocator.MapView(destMapping, hint, SharedMemoryMapType_ReadWrite);
 		if (!compressedData)
 			return false;
-		auto unmapGuard = MakeGuard([&]() { UnmapViewOfFile(m_logger, compressedData, mappingSize, hint); });
+		auto unmapGuard = MakeGuard([&]() { m_allocator.UnmapView(destMapping, compressedData); });
 
 		LinearWriterMem destination(compressedData, mappingSize);
 		if (!CompressFromMemOrFile(destination, hint, InvalidFileHandle, readMem, fileSize))
 			return false;
+
+		unmapGuard.Execute();
 		destGuard.Cancel();
+
+		u64 written = destination.GetWritten();
+		m_allocator.TrimMemory(destMapping, written);
+
 		outMappingHandle = destMapping;
-		outMappingSize = destination.GetWritten();
+		outMappingSize = written;
+		return true;
+	}
+
+	bool CompressWriter::CompressToMappingFromFile(SharedMemoryHandle& outMappingHandle, u64& outMappingSize, FileHandle readHandle, u64 fileSize, const tchar* hint)
+	{
+		u64 mappingSize = fileSize + 1024;
+
+		SharedMemoryHandle destMapping = m_allocator.CreateHandle(m_logger, hint);
+		m_allocator.ExtendMemory(destMapping, mappingSize, hint, false);
+		auto destGuard = MakeGuard([&]() { m_allocator.CloseHandle(m_logger, destMapping, hint); });
+		u8* compressedData = m_allocator.MapView(destMapping, hint, SharedMemoryMapType_ReadWrite);
+		if (!compressedData)
+			return false;
+		auto unmapGuard = MakeGuard([&]() { m_allocator.UnmapView(destMapping, compressedData); });
+
+		LinearWriterMem destination(compressedData, mappingSize);
+		if (!CompressFromMemOrFile(destination, hint, readHandle, nullptr, fileSize))
+			return false;
+
+		unmapGuard.Execute();
+		destGuard.Cancel();
+
+		u64 written = destination.GetWritten();
+		m_allocator.TrimMemory(destMapping, written);
+
+		outMappingHandle = destMapping;
+		outMappingSize = written;
 		return true;
 	}
 
@@ -1056,11 +1117,11 @@ namespace uba
 				// For some very unknown reason ASAN on linux triggers on the "new[]" call when doing delete[]
 				// while doing it manually works properly. Will stop investigating this and move on
 				#if PLATFORM_WINDOWS
-				events = new Event[workCount];
+				events = new EventSlim[workCount];
 				#else
-				events = (Event*)aligned_alloc(alignof(Event), sizeof(Event)*workCount);
+				events = (EventSlim*)aligned_alloc(alignof(EventSlim), sizeof(EventSlim)*workCount);
 				for (auto i=0;i!=workCount; ++i)
-					new (events + i) Event();
+					new (events + i) EventSlim();
 				#endif
 			}
 			~WorkRec()
@@ -1069,16 +1130,16 @@ namespace uba
 				delete[] events;
 				#else
 				for (auto i=0;i!=workCount; ++i)
-					events[i].~Event();
+					events[i].~EventSlim();
 				aligned_free(events);
 				#endif
 			}
 			Logger* logger;
 			LinearWriter* destination;
-			BufferSlots* bufferSlots;
+			BufferCache* bufferSlots;
 			Atomic<u64> refCount;
-			Atomic<u64> compressCounter;
-			Event* events;
+			Atomic<u64> compressCounter = 0;
+			EventSlim* events;
 			const u8* uncompressedData = nullptr;
 			u64 written = 0;
 			u64 workCount = 0;
@@ -1101,7 +1162,7 @@ namespace uba
 		rec.casCompressionLevel = m_casCompressionLevel;
 
 		for (u32 i=0; i!=workCount; ++i)
-			rec.events[i].Create(true);
+			rec.events[i].Create(EventResetType_Manual);
 
 		TimerScope cts(m_stats.compressWrite);
 
@@ -1173,7 +1234,7 @@ namespace uba
 		workerCount = Min(workerCount, MaxWorkItemsPerAction2);
 
 		rec.refCount = workerCount + 1; // We need to keep refcount up 1 to make sure it is not deleted before we read rec->written
-		m_workManager.AddWork(work, workerCount-1, TC("Compress")); // We are a worker ourselves
+		m_workManager.AddWork(WorkFunction(work), workerCount-1, TC("Compress")); // We are a worker ourselves
 		{
 			TrackWorkScope tws;
 			work({tws});
@@ -1210,21 +1271,21 @@ namespace uba
 		{
 			if (!readMem)
 			{
-				FileMappingHandle fileMapping = uba::CreateFileMappingW(m_logger, readHandle, PAGE_READONLY, fileSize, from);
+				FileMappingHandle fileMapping = FileMapping_CreateFromFile(m_logger, readHandle, PAGE_READONLY, fileSize, from);
 				if (!fileMapping.IsValid())
 					return m_logger.Error(TC("Failed to create file mapping for %s (%s)"), from, LastErrorToText().data);
 
-				auto fmg = MakeGuard([&]() { CloseFileMapping(m_logger, fileMapping, from); });
-				u8* uncompressedData = MapViewOfFile(m_logger, fileMapping, FILE_MAP_READ, 0, fileSize);
+				auto fmg = MakeGuard([&]() { FileMapping_Close(m_logger, fileMapping, from); });
+				u8* uncompressedData = FileMapping_Map(m_logger, fileMapping, FILE_MAP_READ, 0, fileSize);
 				if (!uncompressedData)
 					return m_logger.Error(TC("Failed to map view of file mapping for %s (%s)"), from, LastErrorToText().data);
 
 				auto udg = MakeGuard([&]()
 					{
 						if (m_asyncUnmapViewOfFile)
-							m_workManager.AddWork([uncompressedData, fileSize, f = TString(from), loggerPtr = &m_logger](const WorkContext&) { UnmapViewOfFile(*loggerPtr, uncompressedData, fileSize, f.c_str()); }, 1, TC("UnmapFile"));
+							m_workManager.AddWork([uncompressedData, fileSize, f = TString(from), loggerPtr = &m_logger](const WorkContext&) { FileMapping_Unmap(*loggerPtr, uncompressedData, fileSize, f.c_str()); }, 1, TC("UnmapFile"));
 						else
-							UnmapViewOfFile(m_logger, uncompressedData, fileSize, from);
+							FileMapping_Unmap(m_logger, uncompressedData, fileSize, from);
 					});
 
 				if (!CompressFromMem(destination, workCount, uncompressedData, fileSize, maxUncompressedBlock, totalWritten))
@@ -1332,7 +1393,7 @@ namespace uba
 			{
 				Logger* logger;
 				const tchar* hint;
-				Atomic<u64> refCount;
+				Atomic<u64> refCount = 2;
 				const u8* readPos = nullptr;
 				u8* writePos = nullptr;
 
@@ -1340,8 +1401,8 @@ namespace uba
 				u64 decompressedSize = 0;
 				u64 decompressedLeft = 0;
 				u64 written = 0;
-				Event done;
-				Atomic<bool> error;
+				EventSlim done;
+				Atomic<bool> error = false;
 			};
 
 			WorkRec* rec = new WorkRec();
@@ -1351,8 +1412,7 @@ namespace uba
 			rec->writePos = writeData;
 			rec->decompressedSize = decompressedSize;
 			rec->decompressedLeft = decompressedSize;
-			rec->done.Create(true);
-			rec->refCount = 2;
+			rec->done.Create(EventResetType_Manual);
 
 			auto work = [rec](const WorkContext&)
 				{
@@ -1413,7 +1473,7 @@ namespace uba
 			u32 workerCount = Min(workCount, m_workManager.GetWorkerCount() - 1); // We are a worker ourselves
 			workerCount = Min(workerCount, MaxWorkItemsPerAction2); // Cap this to not starve other things
 			rec->refCount += workerCount;
-			m_workManager.AddWork(work, workerCount, TC("DecompressMemToMem"));
+			m_workManager.AddWork(WorkFunction(work), workerCount, TC("DecompressMemToMem"));
 
 			TimerScope ts(stats.decompressToMem);
 			{
@@ -1539,14 +1599,14 @@ namespace uba
 			u64 compressedSize;
 			if (!uba::GetFileSizeEx(compressedSize, fileHandle))
 				return m_logger.Error(TC("GetFileSize failed for %s (%s)"), fileName, LastErrorToText().data);
-			FileMappingHandle fileMapping = uba::CreateFileMappingW(m_logger, fileHandle, PAGE_READONLY, compressedSize, fileName);
+			FileMappingHandle fileMapping = FileMapping_CreateFromFile(m_logger, fileHandle, PAGE_READONLY, compressedSize, fileName);
 			if (!fileMapping.IsValid())
 				return m_logger.Error(TC("Failed to create file mapping for %s (%s)"), fileName, LastErrorToText().data);
-			auto fmg = MakeGuard([&]() { CloseFileMapping(m_logger, fileMapping, fileName); });
-			u8* fileData = MapViewOfFile(m_logger, fileMapping, FILE_MAP_READ, 0, compressedSize);
+			auto fmg = MakeGuard([&]() { FileMapping_Close(m_logger, fileMapping, fileName); });
+			u8* fileData = FileMapping_Map(m_logger, fileMapping, FILE_MAP_READ, 0, compressedSize);
 			if (!fileData)
 				return m_logger.Error(TC("Failed to map view of file mapping for %s (%s)"), fileName, LastErrorToText().data);
-			auto udg = MakeGuard([&]() { UnmapViewOfFile(m_logger, fileData, compressedSize, fileName); });
+			auto udg = MakeGuard([&]() { FileMapping_Unmap(m_logger, fileData, compressedSize, fileName); });
 			
 			u8* readPos = fileData + 8 + fileStartOffset;
 			if (!DecompressMemoryToMemory(readPos, compressedSize, dest, decompressedSize, fileName, writeHint))

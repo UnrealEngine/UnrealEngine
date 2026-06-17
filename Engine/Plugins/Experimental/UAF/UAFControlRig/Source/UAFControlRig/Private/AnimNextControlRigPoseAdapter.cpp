@@ -44,7 +44,7 @@ void FAnimNextControlRigPoseAdapter::UpdateInputOutputMappingIfRequired(UControl
 	ParentPoseIndices.SetNumUninitialized(NumBonesInPose);
 	for (int32 Index = 0; Index < NumBonesInPose; Index++)
 	{
-		ParentPoseIndices[Index] = InRefPose.GetLODParentBoneIndex(InCurentLOD, Index);
+		ParentPoseIndices[Index] = FCompactPoseBoneIndex(InRefPose.GetLODParentBoneIndex(InCurentLOD, Index));
 	}
 	RequiresHierarchyForSpaceConversion.AddDefaulted(NumBonesInPose);
 
@@ -134,7 +134,7 @@ void FAnimNextControlRigPoseAdapter::UpdateInputOutputMappingIfRequired(UControl
 			{
 				const int32 HierarchyParentIndex = InHierarchy->GetFirstParent(BoneElementIndex);
 				const int16 PoseIndex = ElementIndexToPoseIndex.FindChecked(BoneElementIndex);
-				const FCompactPoseBoneIndex CompactPoseParentIndex(ParentPoseIndices[PoseIndex]);
+				const FBoneIndexType ParentIndex = ParentPoseIndices[PoseIndex].GetBoneIndex();
 
 				FName HierarchyParentName(NAME_None);
 				FName PoseParentName(NAME_None);
@@ -143,12 +143,12 @@ void FAnimNextControlRigPoseAdapter::UpdateInputOutputMappingIfRequired(UControl
 				{
 					HierarchyParentName = InHierarchy->Get(HierarchyParentIndex)->GetFName();
 				}
-				if (CompactPoseParentIndex.IsValid())
+				if (ParentIndex != INVALID_BONE_INDEX)
 				{
-					const FSkeletonPoseBoneIndex SkeletonIndex(InRefPose.GetSkeletonBoneIndexFromLODBoneIndex(CompactPoseParentIndex.GetInt()));
-					if (SkeletonIndex.IsValid() && RefSkeleton->IsValidIndex(SkeletonIndex.GetInt()))
+					FBoneIndexType SkeletonIndex = InRefPose.GetSkeletonBoneIndexFromLODBoneIndex(ParentIndex);
+					if (SkeletonIndex != INVALID_BONE_INDEX && RefSkeleton->IsValidIndex((int32)SkeletonIndex))
 					{
-						PoseParentName = RefSkeleton->GetBoneName(SkeletonIndex.GetInt());
+						PoseParentName = RefSkeleton->GetBoneName((int32)SkeletonIndex);
 					}
 				}
 

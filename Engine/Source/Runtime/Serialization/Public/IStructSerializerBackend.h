@@ -40,11 +40,6 @@ enum class EStructSerializerBackendFlags
 	WriteLWCTypesAsFloats = 1 << 3,
 
 	/**
-	 * Legacy settings for backwards compatibility with code compiled prior to 4.22.
-	 */
-	Legacy = None,
-
-	/**
 	 * Legacy settings for backwards compatibility with code compiled for 4.25 up to UE5.
 	 */
 	LegacyUE4 = WriteTextAsComplexString | WriteByteArrayAsByteStream | WriteLWCTypesAsFloats,
@@ -207,5 +202,5 @@ public:
 public:
 
 	/** Virtual destructor. */
-	virtual ~IStructSerializerBackend() { }
+	virtual ~IStructSerializerBackend() = default;
 };

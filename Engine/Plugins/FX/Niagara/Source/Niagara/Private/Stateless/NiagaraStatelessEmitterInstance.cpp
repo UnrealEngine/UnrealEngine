@@ -7,6 +7,7 @@
 #include "Stateless/NiagaraStatelessExpression.h"
 #include "Stateless/NiagaraStatelessParticleSimContext.h"
 #include "NiagaraGpuComputeDispatchInterface.h"
+#include "NiagaraParameterCollectionResolver.h"
 #include "NiagaraSystem.h"
 #include "NiagaraSystemInstance.h"
 
@@ -72,6 +73,7 @@ namespace NiagaraStatelessEmitterInstancePrivate
 
 	void SetShaderParameterTransforms(const FNiagaraStatelessSpaceTransforms& Transforms, NiagaraStateless::FCommonShaderParameters* ShaderParameters)
 	{
+		ShaderParameters->Common_LocalToWorldScale = Transforms.GetLocalToWorld().GetScale3D();
 		ShaderParameters->Common_ToSimulationRotations[int(ENiagaraCoordinateSpace::Simulation)] = Transforms.GetTransform(ENiagaraCoordinateSpace::Simulation, ENiagaraCoordinateSpace::Simulation).GetRotation();
 		ShaderParameters->Common_ToSimulationRotations[int(ENiagaraCoordinateSpace::World)] = Transforms.GetTransform(ENiagaraCoordinateSpace::World, ENiagaraCoordinateSpace::Simulation).GetRotation();
 		ShaderParameters->Common_ToSimulationRotations[int(ENiagaraCoordinateSpace::Local)] = Transforms.GetTransform(ENiagaraCoordinateSpace::Local, ENiagaraCoordinateSpace::Simulation).GetRotation();
@@ -293,13 +295,8 @@ void FNiagaraStatelessEmitterInstance::BindParameters(bool bExternalOnly)
 		{
 			ParentSystemInstance->BindToParameterStore(RendererBindings);
 
-			for (UNiagaraParameterCollection* ParameterCollection : EmitterData->BoundParameterCollections)
-			{
-				if (UNiagaraParameterCollectionInstance* ParameterCollectionInstance = ParentSystemInstance->GetParameterCollectionInstance(ParameterCollection))
-				{
-					ParameterCollectionInstance->GetParameterStore().Bind(&RendererBindings);
-				}
-			}
+			const FNiagaraParameterCollectionResolver ParameterCollectionResolver = ParentSystemInstance->CreateParameterCollectionResolver();
+			ParameterCollectionResolver.BindCollections(MakeArrayView(EmitterData->BoundParameterCollections), RendererBindings);
 		}
 	}
 }
@@ -312,15 +309,26 @@ void FNiagaraStatelessEmitterInstance::UnbindParameters(bool bExternalOnly)
 		{
 			ParentSystemInstance->UnbindFromParameterStore(RendererBindings);
 
-			for (UNiagaraParameterCollection* ParameterCollection : EmitterData->BoundParameterCollections)
-			{
-				if (UNiagaraParameterCollectionInstance* ParameterCollectionInstance = ParentSystemInstance->GetParameterCollectionInstance(ParameterCollection))
-				{
-					ParameterCollectionInstance->GetParameterStore().Unbind(&RendererBindings);
-				}
-			}
+			const FNiagaraParameterCollectionResolver ParameterCollectionResolver = ParentSystemInstance->CreateParameterCollectionResolver();
+			ParameterCollectionResolver.UnbindCollections(MakeArrayView(EmitterData->BoundParameterCollections), RendererBindings);
 		}
 	}
+}
+
+void FNiagaraStatelessEmitterInstance::RebindParameterCollection(UNiagaraParameterCollectionInstance* OldCollection, UNiagaraParameterCollectionInstance* NewCollection)
+{
+	if (RendererBindings.IsEmpty() || !ParentSystemInstance)
+	{
+		return;
+	}
+
+	if (!EmitterData->BoundParameterCollections.Contains(OldCollection->GetParent()))
+	{
+		return;
+	}
+
+	OldCollection->GetParameterStore().Unbind(&RendererBindings);
+	NewCollection->GetParameterStore().Bind(&RendererBindings);
 }
 
 bool FNiagaraStatelessEmitterInstance::ShouldTick() const
@@ -330,6 +338,7 @@ bool FNiagaraStatelessEmitterInstance::ShouldTick() const
 
 void FNiagaraStatelessEmitterInstance::Tick(float DeltaSeconds)
 {
+	const bool bForceParametersUpdate = bNeedsEmitterStateInit;
 	if ( bNeedsEmitterStateInit )
 	{
 		bNeedsEmitterStateInit = false;
@@ -342,7 +351,7 @@ void FNiagaraStatelessEmitterInstance::Tick(float DeltaSeconds)
 	TickSpawnInfos();
 	TickEmitterState();
 	CalculateBounds();
-	UpdateSimulationData(DeltaSeconds);
+	UpdateSimulationData(DeltaSeconds, bForceParametersUpdate);
 }
 
 void FNiagaraStatelessEmitterInstance::InitEmitterState()
@@ -362,8 +371,11 @@ void FNiagaraStatelessEmitterInstance::InitEmitterState()
 
 	if (EmitterState.LoopBehavior == ENiagaraLoopBehavior::Once && EmitterState.LoopDurationMode == ENiagaraLoopDurationMode::Infinite)
 	{
-		CurrentLoopDuration	= FLT_MAX;
-		CurrentLoopAgeEnd	= FLT_MAX;
+		// Infinite will loop after this time which works as expected, however we do start to run into numerical precision issues after running for around 1.5 days
+		// We also can not use TNumericLimits<float>::Max() / FLT_MAX as it will introduce numerical precision issues resulting in nothing appearing to spawn for rate based spawning
+		constexpr float LongDuration = 60.0f * 60.0f * 24.0f;
+		CurrentLoopDuration	= LongDuration;
+		CurrentLoopAgeEnd	= LongDuration;
 	}
 	else
 	{
@@ -540,13 +552,13 @@ void FNiagaraStatelessEmitterInstance::CalculateBounds()
 	}
 }
 
-void FNiagaraStatelessEmitterInstance::UpdateSimulationData(float DeltaSeconds)
+void FNiagaraStatelessEmitterInstance::UpdateSimulationData(float DeltaSeconds, bool bForceParametersUpdate)
 {
 	using namespace NiagaraStateless;
 
 	// Update parameter data (if needed)
 	bool bNeedsShaderParametersUpdate = false;
-	bool bNeedsParametersUpdate = false;
+	bool bNeedsParametersUpdate = bForceParametersUpdate;
 	if (RendererBindings.GetParametersDirty())
 	{
 		for (const TPair<int32, FInstancedStruct>& ExpressionMapping : EmitterData->Expressions)
@@ -910,7 +922,7 @@ void FNiagaraStatelessEmitterInstance::SetExecutionStateInternal(ENiagaraExecuti
 	switch (RequestedExecutionState)
 	{
 		case ENiagaraExecutionState::Active:
-			UE_LOG(LogNiagara, Error, TEXT("Lightweight Emitter: Was requested to go Active and we do not supoprt that."));
+			UE_LOGF(LogNiagara, Error, "Lightweight Emitter: Was requested to go Active and we do not supoprt that.");
 			break;
 
 		case ENiagaraExecutionState::Inactive:

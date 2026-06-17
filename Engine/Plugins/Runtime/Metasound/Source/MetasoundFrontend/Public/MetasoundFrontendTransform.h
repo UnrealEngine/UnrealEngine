@@ -6,30 +6,54 @@
 #include "MetasoundAssetBase.h"
 #include "MetasoundFrontendController.h"
 #include "MetasoundFrontendDocument.h"
+#include "MetasoundLog.h"
 #include "MetasoundVertex.h"
 #include "Templates/Function.h"
+#include "Templates/SharedPointer.h"
 
 #define UE_API METASOUNDFRONTEND_API
 
 
 // Forward Declarations
 struct FMetaSoundFrontendDocumentBuilder;
+struct FMetaSoundFrontendPresetTemplate;
 
+
+#define	METASOUND_VERSIONING_LOG(Verbosity, Format, ...) if (DocumentTransform::bVersioningLoggingEnabled) { UE_LOG(LogMetaSound, Verbosity, Format, ##__VA_ARGS__); }
 
 namespace Metasound::Frontend
 {
 	namespace DocumentTransform
 	{
-#if WITH_EDITOR
+		extern bool bVersioningLoggingEnabled;
+
+		#if WITH_EDITOR
 		using FGetNodeDisplayNameProjection = TFunction<FText(const FNodeHandle&)>;
 		using FGetNodeDisplayNameProjectionRef = TFunctionRef<FText(const FNodeHandle&)>;
 
-		METASOUNDFRONTEND_API bool GetVersioningLoggingEnabled();
-		METASOUNDFRONTEND_API void SetVersioningLoggingEnabled(bool bIsEnabled);
-		METASOUNDFRONTEND_API void RegisterNodeDisplayNameProjection(FGetNodeDisplayNameProjection&& InNameProjection);
-		METASOUNDFRONTEND_API FGetNodeDisplayNameProjectionRef GetNodeDisplayNameProjection();
+		UE_API bool GetVersioningLoggingEnabled();
+		UE_API void SetVersioningLoggingEnabled(bool bIsEnabled);
+		UE_API void RegisterNodeDisplayNameProjection(FGetNodeDisplayNameProjection&& InNameProjection);
+		UE_API FGetNodeDisplayNameProjectionRef GetNodeDisplayNameProjection();
 #endif // WITH_EDITOR
 	}
+
+	class IBuilderTransform
+	{
+	public:
+		virtual ~IBuilderTransform() = default;
+
+		virtual bool Transform(FMetaSoundFrontendDocumentBuilder& InOutBuilder) const = 0;
+	};
+
+	class IBuilderVersionTransform : public IBuilderTransform
+	{
+	public:
+		virtual ~IBuilderVersionTransform() = default;
+
+		// Returns version update transform applies
+		virtual const FMetasoundFrontendVersion& GetVersion() const = 0;
+	};
 
 	/** Interface for transforms applied to documents. */
 	class IDocumentTransform
@@ -49,23 +73,20 @@ namespace Metasound::Frontend
 		UE_API virtual bool Transform(FMetasoundFrontendDocument& InOutDocument) const;
 	};
 
-	/** Interface for transforms applied to a graph. */
-	class IGraphTransform
+	class UE_DEPRECATED(5.8, "Use IBuilderTransform or similar instead") IGraphTransform
 	{
 	public:
 		virtual ~IGraphTransform() = default;
 
-		/** Return true if the graph was modified, false otherwise. */
 		virtual bool Transform(FMetasoundFrontendGraph& InOutGraph) const = 0;
 	};
 
 	/** Interface for transforming a node. */
-	class INodeTransform
+	class UE_DEPRECATED(5.8, "Use IBuilderTransform or similar instead") INodeTransform
 	{
 	public:
 		virtual ~INodeTransform() = default;
 
-		/** Return true if the node was modified, false otherwise. */
 		UE_API virtual bool Transform(const FGuid& InNodeID, FMetaSoundFrontendDocumentBuilder& OutBuilder) const;
 	};
 
@@ -172,17 +193,16 @@ namespace Metasound::Frontend
 		UE_API bool Transform(FMetaSoundFrontendDocumentBuilder& InOutBuilderToTransform) const;
 
 	private:
-
-		// Get the class inputs needed for this preset. Input literals set on 
-		// the preset graph will be used if they are set and are marked as inheriting
-		// the default from the referenced graph.
-		TArray<FMetasoundFrontendClassInput> GenerateRequiredClassInputs(FMetaSoundFrontendDocumentBuilder& InDocumentToTransformBuilder, TSet<FName>& OutInputsInheritingDefault) const;
+		// Get the class inputs needed for this preset. Input literals set on
+		// the preset graph will be used if they are set as overriding
+		// the default from the parent graph.
+		TArray<FMetasoundFrontendClassInput> GenerateRequiredClassInputs(FMetaSoundFrontendDocumentBuilder& InDocumentToTransformBuilder) const;
 
 		// Get the class Outputs needed for this preset.
 		TArray<FMetasoundFrontendClassOutput> GenerateRequiredClassOutputs(FMetaSoundFrontendDocumentBuilder& InDocumentToTransformBuilder) const;
 		
 		// Add inputs to parent graph and connect to wrapped graph node.
-		void AddAndConnectInputs(const TArray<FMetasoundFrontendClassInput>& InClassInputs, FMetaSoundFrontendDocumentBuilder& InOutBuilderToTransform, const FGuid& InReferencedNodeID) const;
+		void AddAndConnectInputs(const FMetaSoundFrontendPresetTemplate& PresetTemplate, const TArray<FMetasoundFrontendClassInput>& InClassInputs, FMetaSoundFrontendDocumentBuilder& InOutBuilderToTransform, const FGuid& InReferencedNodeID) const;
 
 		// Add outputs to parent graph and connect to wrapped graph node.
 		void AddAndConnectOutputs(const TArray<FMetasoundFrontendClassOutput>& InClassOutputs, FMetaSoundFrontendDocumentBuilder& InOutBuilderToTransform, const FGuid& InReferencedNodeID) const;
@@ -190,7 +210,7 @@ namespace Metasound::Frontend
 #if WITH_EDITORONLY_DATA
 		using FMemberIDToMetadataMap = TMap<FGuid, TObjectPtr<UMetaSoundFrontendMemberMetadata>>;
 		void AddMemberMetadata(const FMemberIDToMetadataMap& InCachedMemberMetadata, FMetaSoundFrontendDocumentBuilder& InOutBuilderToTransform) const;
-		void CacheMemberMetadata(FMetaSoundFrontendDocumentBuilder& InOutBuilderToTransform, const TSet<FName>& InInputsInheritingDefault, FMemberIDToMetadataMap& InOutCachedMemberMetadata) const;
+		FMemberIDToMetadataMap CacheMemberMetadata(const FMetaSoundFrontendPresetTemplate& PresetTemplate, FMetaSoundFrontendDocumentBuilder& InOutBuilderToTransform) const;
 #endif // WITH_EDITORONLY_DATA
 
 		const FMetaSoundFrontendDocumentBuilder* ParentBuilder = nullptr;
@@ -218,16 +238,18 @@ namespace Metasound::Frontend
 		UE_API bool Transform(FDocumentHandle InDocument);
 		
 		UE_API bool Transform(FMetaSoundFrontendDocumentBuilder& InOutBuilderToTransform);
-
+		UE_API static bool CanAutoUpdate(const FMetaSoundFrontendDocumentBuilder& InOutBuilderToTransform, const FGuid& InNodeID, const FGuid& InPageID);
 	private:
 		// Helper function to go through external nodes and update dependencies
 		bool UpdateExternalDependencies(FMetaSoundFrontendDocumentBuilder& InOutBuilderToTransform);
 
-		// Keeps track of classes already updated so node check can be avoided.
-		// Hack to avoid issue where earlier auto-update passes on pages can
-		// clear out internal change state of a class in the registry causing
-		// nodes to get ignored on later page auto-update passes.
-		TSet<FGuid> UpdatedClasses;
+		static bool HasInterfaceUpdate(const FMetaSoundFrontendDocumentBuilder& InOutBuilderToTransform, const FGuid& InNodeID, const FGuid& InPageID);
+		static bool HasAutoAppliedCustomUpdateTransform(const FMetasoundFrontendClassName& InClassName, int32 InMajorVersion);
+		
+		// Process various updates. Returns true if an update was applied.
+		bool ProcessMinorVersionUpdate(FMetaSoundFrontendDocumentBuilder& InOutBuilderToTransform, const FNodeClassRegistryKey& InCurrentNodeKey, const FNodeClassRegistryKey& InHighestRegistryVersionKey, const FGuid& InNodeID, const FGuid& InPageID, FString* InOutAutoUpdateReasonString=nullptr);
+		bool ProcessMajorVersionUpdate(FMetaSoundFrontendDocumentBuilder& InOutBuilderToTransform, const FNodeClassRegistryKey& InCurrentNodeRegistryKey, const FGuid& InNodeID, const FGuid& InPageID, FNodeClassRegistryKey& OutNewNodeRegistryKey);
+		
 		const FString DebugAssetPath;
 		bool bLogWarningOnDroppedConnection;
 	};

@@ -14,6 +14,7 @@
 #include "MetasoundFrontend.h"
 #include "MetasoundFrontendController.h"
 #include "MetasoundFrontendDocumentModifyDelegates.h"
+#include "MetasoundTemplateWidgetInterface.h"
 #include "Misc/NotifyHook.h"
 #include "SGraphActionMenu.h"
 #include "SGraphPanel.h"
@@ -34,37 +35,39 @@
 
 
 // Forward Declarations
-namespace AudioWidgets
-{
-	class FAudioAnalyzerRack;
-}
-
+class UAudioWidgetSubsystem;
+class FSlateRect;
 class FTabManager;
+class IDetailsView;
+class IToolkitHost;
 class SDockableTab;
 class SGraphEditor;
 class SMetasoundPalette;
-class FSlateRect;
-class IDetailsView;
-class IToolkitHost;
+class SVerticalBox;
+class UAudioComponent;
+class UEdGraphNode;
+class UMetasoundEditorGraph;
+class UMetasoundEditorGraphNode;
+class UMetaSoundPatch;
+class UMetaSoundSource;
 class UUserWidget;
+class UWorld;
 
+struct FGraphActionNode;
 struct FMetaSoundFrontendDocumentBuilder;
+struct FPropertyChangedEvent;
+
+// Forward Declarations
+namespace AudioWidgets
+{
+	class FAudioAnalyzerRack;
+} // AudioWidgets
 
 namespace Metasound::Editor
 {
 	class SFindInMetasound;
 	class SRenderStats;
-}
-class SVerticalBox;
-class UAudioComponent;
-class UEdGraphNode;
-class UMetaSoundPatch;
-class UMetaSoundSource;
-class UMetasoundEditorGraph;
-class UMetasoundEditorGraphNode;
-
-struct FGraphActionNode;
-struct FPropertyChangedEvent;
+} // namespace Metasound::Editor
 
 
 // Base implementation for editor wrappers that provide edit customizations
@@ -100,7 +103,10 @@ namespace Metasound::Editor
 {
 	bool IsPreviewingPageInputDefault(const FMetaSoundFrontendDocumentBuilder& Builder, const FMetasoundFrontendClassInput& InClassInput, const FGuid& InPageID);
 	bool IsPreviewingPageGraph(const FMetaSoundFrontendDocumentBuilder& Builder, const FGuid& InPageID);
-	bool PageEditorEnabled(const FMetaSoundFrontendDocumentBuilder& Builder, bool bHasProjectPageValues, bool bPresetCanEditPageValues = false);
+
+	bool IsPageAuditioningEnabled(const FMetaSoundFrontendDocumentBuilder& Builder, bool bHasProjectPageValues);
+	bool IsPageGraphEditingEnabled(const FMetaSoundFrontendDocumentBuilder& Builder, bool bHasProjectPageValues);
+	bool IsInputPageEditingEnabled(const FMetaSoundFrontendDocumentBuilder& Builder, bool bHasProjectPageValues);
 
 	// Forward Declarations
 	class FMetasoundGraphMemberSchemaAction;
@@ -116,11 +122,10 @@ namespace Metasound::Editor
 		COUNT
 	};
 
-
 	class FEditor : public IMetasoundEditor, public FNotifyHook, public FEditorUndoClient, public FTickableEditorObject
 	{
 	public:
-		static const FName EditorName;
+		static const FLazyName EditorName;
 
 		FEditor();
 		virtual ~FEditor();
@@ -135,6 +140,7 @@ namespace Metasound::Editor
 
 		UAudioComponent* GetAudioComponent() const;
 
+		const Frontend::FMetaSoundTemplate* GetDocumentTemplate() const;
 		FMetaSoundFrontendDocumentBuilder* GetFrontendBuilder() const;
 
 		/** IMetasoundEditor interface */
@@ -169,6 +175,9 @@ namespace Metasound::Editor
 
 		virtual void Play() override;
 		virtual void Stop() override;
+
+		/** Returns whether or not template visibility settings should be ignored (for debugging/development) */
+		static bool IgnoreDocTemplateVisibilitySettings();
 
 		/** Returns whether or not live audition is enabled for previewing */
 		static bool IsLiveAuditionEnabled();
@@ -206,10 +215,7 @@ namespace Metasound::Editor
 
 		void ClearSelectionAndSelectNode(UEdGraphNode* Node);
 
-		int32 GetNumNodesSelected() const
-		{
-			return MetasoundGraphEditor->GetSelectedNodes().Num();
-		}
+		int32 GetNumNodesSelected() const;
 
 		/** Creates analyzers */
 		void CreateAnalyzers(UMetaSoundSource& MetaSoundSource);
@@ -255,6 +261,14 @@ namespace Metasound::Editor
 		}
 
 		void SetDelayedRename();
+
+		void SetDroppedObjectsInfo(FDroppedObjectsInfo InInfo);
+		const TOptional<FDroppedObjectsInfo>& GetDroppedObjectsInfo() const;
+
+		void ClearDroppedObjectsInfo();
+
+		/** Reloads all document template tabs */
+		void ReloadAllDocTemplateTabs();
 
 	protected:
 		// Callbacks for action tree
@@ -345,7 +359,7 @@ namespace Metasound::Editor
 		bool CanCopySelectedMemberItems() const;
 
 		/** Copy selected Member items. */
-		void CopySelectedMemberItems();		
+		void CopySelectedMemberItems();
 		
 		/** Whether the currently selected Member item(s) can be cut. */
 		bool CanCutSelectedMemberItems() const;
@@ -355,6 +369,9 @@ namespace Metasound::Editor
 
 		/** Whether the currently selected Member item(s) can be pasted. */
 		bool CanPasteSelectedMemberItems() const;
+
+		/** Copies the selected nodes, shared connections, and required interfaces to the clipboard as configurator c++ */
+		void CopySelectionAsConfiguratorCodeToClipboard() const;
 
 		/** Paste selected Member items. */
 		void PasteSelectedMemberItems();
@@ -430,6 +447,15 @@ namespace Metasound::Editor
 	private:
 		int32 PromotableSelectedNodes();
 
+		// If target BP Id set, only rebuilds the widget associated with that BP.
+		void RebuildUserWidgets(
+			UWorld& World,
+			UAudioWidgetSubsystem& WidgetSubsystem,
+			TSubclassOf<UInterface> InterfaceClass,
+			TFunction<bool(UUserWidget*)>Filter,
+			TFunction<FMetaSoundTemplateWidgetTabInfo(UUserWidget*)>OnTabConstruct,
+			FGuid TargetBlueprintId = FGuid());
+
 		void RefreshExecVisibility(const FGuid& InPageID) const;
 
 		/** Forces refresh of pages view. */
@@ -439,6 +465,8 @@ namespace Metasound::Editor
 		void RefreshInterfaceView();
 
 		void RemoveInvalidSelection();
+
+		void UpdateEnabledTabs();
 
 		void SetPreviewID(uint32 InPreviewID);
 
@@ -452,14 +480,14 @@ namespace Metasound::Editor
 		/** Creates all internal widgets for the tabs to point at */
 		void CreateInternalWidgets(UObject& MetaSound);
 
-		UUserWidget* CreateUserPresetWidget();
+		void RebuildDocTemplateUserWidgets(const FGuid& TargetBlueprintId = FGuid());
 
-		/** For teardown and regeneration of user preset widget on world change
+		/** For teardown and regeneration of user document template widget on world change
 			Based on UEditorUtilityWidgetBlueprint::ChangeTabWorld */
-		void ChangeUserPresetWidgetWorld(UWorld* World, EMapChangeType MapChangeType);
+		void ChangeDocTemplateWidgetWorld(UWorld* World, EMapChangeType MapChangeType);
 
-		/** Reload preset widget tab on associated widget blueprint recompile */
-		void OnPresetWidgetBlueprintCompiled(UBlueprint* Blueprint);
+		/** Reload document template widget tab on associated widget blueprint recompile */
+		void OnDocTemplateWidgetBlueprintCompiled(UBlueprint* Blueprint);
 
 		/** Builds the toolbar widget for the Metasound editor */
 		void ExtendToolbarInternal();
@@ -484,23 +512,35 @@ namespace Metasound::Editor
 		/** Either play the Metasound or stop currently playing sound */
 		void TogglePlayback();
 
+		/** Whether or not to show the toggle for showing/hiding a graph (i.e. is or is not a MetaSound with a template set) */
+		bool CanToggleShowHideGraph() const;
+
+		/** Toggles showing the graph for the given configured MetaSound */
+		void ToggleShowHideGraph();
+
 		/** Executes specified node (If supported) */
 		void ExecuteNode(UEdGraphNode* Node);
 
 		/** Sync the content browser to the current selection of nodes */
 		void SyncInBrowser();
 
-		/** Converts the MetaSound from a preset to a fully modifiable MetaSound. */
-		void ConvertFromPreset();
+		/** Shows dialog confirming converting from configured document to make parent MetaSound openly modifiable. */
+		void ShowConvertFromConfigDialog();
 
-		/* Whether or not page details should be visible. */
+		/* Whether or not page details should be visible/enabled. */
 		bool ShowPageGraphDetails() const;
 
 		/** Creates audition menu options */
 		TSharedRef<SWidget> CreateAuditionMenuOptions();
 
+		/** Creates template menu options */
+		TSharedRef<SWidget> CreateTemplateMenuOptions();
+
 		/** Creates page menu options */
 		void CreateAuditionPageSubMenuOptions(FMenuBuilder& MenuBuilder);
+
+		/** Creates template menu options */
+		void CreateTemplateSubMenuOptions(FMenuBuilder& MenuBuilder);
 
 		/** Show the Metasound object's Source settings in the Details panel */
 		void EditSourceSettings();
@@ -535,9 +575,6 @@ namespace Metasound::Editor
 
 		/** Updates the page info widget. */
 		void UpdatePageInfo(bool bIsPlaying);
-
-		/** Updates the play time widget.  Returns true if currently playing, false if not. */
-		bool UpdatePlayTime(float InDeltaTime);
 
 		/** Updates the render info widget. */
 		void UpdateRenderInfo(bool bIsPlaying, float InDeltaTime = 0.0f);
@@ -577,8 +614,37 @@ namespace Metasound::Editor
 		/** Widget showing render performance information that overlays the graph */
 		TSharedPtr<SRenderStats> RenderStatsWidget;
 
-		/** User defined widget shown when editing a preset.*/
-		TStrongObjectPtr<UUserWidget> UserPresetWidget;
+		struct FUserWidgetData
+		{
+			TSubclassOf<UInterface> Class;
+			FDelegateHandle RecompileHandle;
+			TStrongObjectPtr<UUserWidget> Widget;
+			FMetaSoundTemplateWidgetTabInfo TabInfo;
+
+			void SetAuditionState(UAudioComponent* AudioComponent, bool bIsAuditioning) const;
+		};
+		using FBlueprintId = FGuid;
+		using FBPIdWidgetDataPair = TPair<FBlueprintId, FUserWidgetData>;
+
+		/** User defined widget data displayed when editing a document template with user widgets enabled.*/
+		TMap<FBlueprintId, FUserWidgetData> DocTemplateWidgetData;
+
+		FWorkflowAllowedTabSet DocTemplateTabSet;
+
+		struct FTemplateWidgetSummoner : public FWorkflowTabFactory
+		{
+		public:
+			FTemplateWidgetSummoner(FName FactoryName, FBlueprintId InBlueprintId, TSharedPtr<class FAssetEditorToolkit> InHostingApp);
+
+			virtual TSharedRef<SWidget> CreateTabBody(const FWorkflowTabSpawnInfo& Info) const override;
+			virtual TSharedRef<SDockTab> SpawnTab(const FWorkflowTabSpawnInfo& Info) const override;
+			virtual FText GetTabToolTipText(const FWorkflowTabSpawnInfo& Info) const override;
+
+		private:
+			TSharedPtr<FEditor> GetParentEditor() const;
+			const FUserWidgetData* GetWidgetData() const;
+			FBlueprintId BlueprintId;
+		};
 
 		TUniquePtr<FGraphConnectionManager> GraphConnectionManager;
 
@@ -625,11 +691,15 @@ namespace Metasound::Editor
 
 		private:
 			virtual void OnBuilderReloaded(Frontend::FDocumentModifyDelegates& OutDelegates) override;
+			void OnDocumentTemplateChanged(const Frontend::FDocumentTemplateChangedArgs& Args);
 			void OnPageSet(const Frontend::FDocumentMutatePageArgs& Args);
-			void OnInputDefaultChanged(int32 Index);
+			void OnInputDefaultChanged(const Frontend::FDocumentArrayPagedInputArgs& Args);
 			void OnMemberMetadataSet(FGuid MemberID);
 		};
 
 		TSharedPtr<FDocumentListener> DocListener;
+
+		// Objects that are currently being dropped onto the editor
+		TOptional<FDroppedObjectsInfo> DroppedObjectsInfo;
 	};
 } // namespace Metasound::Editor

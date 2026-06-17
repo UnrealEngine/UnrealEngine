@@ -26,16 +26,3 @@ UObject* UFileMediaOutputFactory::FactoryCreateNew(UClass* InClass, UObject* InP
 {
 	return NewObject<UFileMediaOutput>(InParent, InClass, InName, Flags);
 }
-
-
-uint32 UFileMediaOutputFactory::GetMenuCategories() const
-{
-	return EAssetTypeCategories::Media;
-}
-
-
-bool UFileMediaOutputFactory::ShouldShowInNewMenu() const
-{
-	return true;
-}
-

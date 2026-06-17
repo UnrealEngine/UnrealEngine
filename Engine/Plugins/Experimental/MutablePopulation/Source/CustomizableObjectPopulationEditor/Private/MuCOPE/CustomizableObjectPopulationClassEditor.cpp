@@ -22,6 +22,7 @@
 #include "MuCO/CustomizableObject.h"
 #include "MuCO/CustomizableObjectInstance.h"
 #include "MuCO/CustomizableSkeletalComponent.h"
+#include "MuCO/CustomizableObjectInstancePrivate.h"
 #include "MuCOP/CustomizableObjectPopulation.h"
 #include "MuCOP/CustomizableObjectPopulationClass.h"
 #include "MuCOP/CustomizableObjectPopulationGenerator.h"
@@ -796,7 +797,7 @@ void FCustomizableObjectPopulationClassEditor::TestPopulationClass()
 							ViewportInstances[i]->SetBuildParameterRelevancy(true);
 							ViewportInstances[i]->UpdateSkeletalMeshAsync(true, true);
 
-							PreviewCustomizableSkeletalComponent->CustomizableObjectInstance = ViewportInstances[i];
+							PreviewCustomizableSkeletalComponent->SetCustomizableObjectInstance(ViewportInstances[i]);
 							// TODO: UE-274335. We want this code to be able to operate with multiple components, not just the first one
 							PreviewCustomizableSkeletalComponent->SetComponentName(CustomizableObject->GetComponentName(0));
 							PreviewCustomizableSkeletalComponent->AttachToComponent(SkeletalMeshComponent, FAttachmentTransformRules::KeepRelativeTransform);
@@ -880,14 +881,25 @@ void FCustomizableObjectPopulationClassEditor::OpenInstance()
 void FCustomizableObjectPopulationClassEditor::OpenSkeletalMesh()
 {
 	int32 SelectedInstance = Viewport->GetSelectedInstance();
-	
-	if (ViewportInstances[SelectedInstance])
+
+	if (!ViewportInstances[SelectedInstance])
 	{
-		if (USkeletalMesh* SkeletalMesh = ViewportInstances[SelectedInstance]->GetSkeletalMesh())
-		{
-			GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(SkeletalMesh);
-		}
+		return;
 	}
+	
+	TMap<FName, TObjectPtr<USkeletalMesh>>::TConstIterator It = ViewportInstances[SelectedInstance]->GetPrivate()->SkeletalMeshes.CreateConstIterator();
+	if (!It)
+	{
+		return;
+	}
+	
+	USkeletalMesh* SkeletalMesh = It->Value;
+	if (!SkeletalMesh)
+	{
+		return;
+	}	
+
+	GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(SkeletalMesh);
 }
 
 

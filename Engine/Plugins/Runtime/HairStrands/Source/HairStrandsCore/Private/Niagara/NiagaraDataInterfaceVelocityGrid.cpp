@@ -17,6 +17,7 @@
 #include "ShaderParameterStruct.h"
 #include "GlobalShader.h"
 #include "PipelineStateCache.h"
+#include "ShaderCompilerCore.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraDataInterfaceVelocityGrid)
 
@@ -164,7 +165,7 @@ bool UNiagaraDataInterfaceVelocityGrid::InitPerInstanceData(void* PerInstanceDat
 
 	if (GridSize != ClampedSize)
 	{
-		UE_LOG(LogVelocityGrid, Warning, TEXT("The grid size is beyond its maximum value (50)"));
+		UE_LOGF(LogVelocityGrid, Warning, "The grid size is beyond its maximum value (50)");
 	}
 	GridSize = ClampedSize;
 
@@ -576,7 +577,7 @@ void FNDIVelocityGridProxy::ConsumePerInstanceDataFromGameThread(void* PerInstan
 	}
 	else
 	{
-		UE_LOG(LogVelocityGrid, Log, TEXT("ConsumePerInstanceDataFromGameThread() ... could not find %s"), *FNiagaraUtilities::SystemInstanceIDToString(Instance));
+		UE_LOGF(LogVelocityGrid, Log, "ConsumePerInstanceDataFromGameThread() ... could not find %ls", *FNiagaraUtilities::SystemInstanceIDToString(Instance));
 	}
 	SourceData->~FNDIVelocityGridData();
 }

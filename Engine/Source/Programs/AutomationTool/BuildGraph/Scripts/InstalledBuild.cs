@@ -75,7 +75,7 @@ namespace AutomationTool
 			return projects;
 		}
 
-		public override BgGraph CreateGraph(BgEnvironment context)
+		public override BgGraph CreateGraph()
 		{
 			string rootDir = CommandUtils.CmdEnv.LocalRoot;
 

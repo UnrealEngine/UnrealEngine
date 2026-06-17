@@ -4,8 +4,6 @@
 
 #if WITH_CHAOS_VISUAL_DEBUGGER
 
-#include "Chaos/PBDRigidClustering.h"
-
 #include "Chaos/Character/CharacterGroundConstraintContainer.h"
 #include "Chaos/Framework/PhysicsSolverBase.h"
 #include "Chaos/ImplicitObject.h"
@@ -13,7 +11,9 @@
 #include "Chaos/ParticleHandle.h"
 #include "Chaos/PBDCollisionConstraints.h"
 #include "Chaos/PBDJointConstraints.h"
+#include "Chaos/PBDRigidClustering.h"
 #include "Chaos/PBDRigidsSOAs.h"
+#include "ChaosVDRuntimeModule.h"
 #include "ChaosVisualDebugger/ChaosVDDataWrapperUtils.h"
 #include "ChaosVisualDebugger/ChaosVDMemWriterReader.h"
 #include "ChaosVisualDebugger/ChaosVDSerializedNameTable.h"
@@ -26,18 +26,24 @@
 #include "DataWrappers/ChaosVDJointDataWrappers.h"
 #include "DataWrappers/ChaosVDParticleDataWrapper.h"
 #include "DataWrappers/ChaosVDQueryDataWrappers.h"
+#include "DataWrappers/ChaosVDCameraDataWrapper.h"
+#include "Engine/Engine.h"
 #include "HAL/CriticalSection.h"
 #include "Misc/ScopeRWLock.h"
-#include "Misc/TransactionallySafeRWLock.h"
 #include "Templates/UniquePtr.h"
+#include "TraceBasedDebuggerRuntime.h"
+#include "UObject/ObjectMacros.h"
 
-static_assert(CHAOS_VISUAL_DEBUGGER_WITHOUT_TRACE || UE_TRACE_MINIMAL_ENABLED || UE_TRACE_ENABLED, "Chaos Visual Debugger support requires Trace or Trace minimal support. Please enable trace support with the Unreal Build Tool flag bEnableTrace, disable cvd support with bCompileChaosVisualDebuggerSupport or allows CVD support without trace by defining CHAOS_VISUAL_DEBUGGER_WITHOUT_TRACE to 1");
+static_assert(TRACE_BASED_DEBUGGERS_WITHOUT_TRACE || UE_TRACE_MINIMAL_ENABLED || UE_TRACE_ENABLED,
+	"Chaos Visual Debugger support requires Trace or Trace minimal support."
+	" Please enable trace support with the Unreal Build Tool flag bEnableTrace, disable cvd support with bCompileChaosVisualDebuggerSupport"
+	" or allows CVD support without trace by defining TRACE_BASED_DEBUGGERS_WITHOUT_TRACE to 1");
 
 UE_TRACE_MINIMAL_EVENT_DEFINE(ChaosVDLogger, ChaosVDSolverFrameStart)
 
 UE_TRACE_MINIMAL_EVENT_DEFINE(ChaosVDLogger, ChaosVDSolverFrameEnd)
 
-UE_TRACE_MINIMAL_CHANNEL_DEFINE(ChaosVDChannel);
+UE_TRACE_MINIMAL_CHANNEL_DEFINE(ChaosVDChannel, "Chaos physics solver frames, simulation steps, particles, constraints (collision, joints, character ground), scene queries, implicit geometry, and debug shapes. Required for the Chaos Visual Debugger (CVD) tool.");
 UE_TRACE_MINIMAL_EVENT_DEFINE(ChaosVDLogger, ChaosVDParticle)
 UE_TRACE_MINIMAL_EVENT_DEFINE(ChaosVDLogger, ChaosVDParticleDestroyed)
 UE_TRACE_MINIMAL_EVENT_DEFINE(ChaosVDLogger, ChaosVDSolverStepStart)
@@ -52,6 +58,7 @@ UE_TRACE_MINIMAL_EVENT_DEFINE(ChaosVDLogger, ChaosVDNonSolverTransform)
 UE_TRACE_MINIMAL_EVENT_DEFINE(ChaosVDLogger, ChaosVDNetworkTickOffset)
 UE_TRACE_MINIMAL_EVENT_DEFINE(ChaosVDLogger, ChaosVDRolledBackDataID)
 UE_TRACE_MINIMAL_EVENT_DEFINE(ChaosVDLogger, ChaosVDUsesAutoRTFM)
+UE_TRACE_MINIMAL_EVENT_DEFINE(ChaosVDLogger, ChaosVDMiscHeaderData)
 UE_TRACE_MINIMAL_EVENT_DEFINE(ChaosVDLogger, ChaosVDTraceRelevancyVolume)
 
 namespace Chaos::VisualDebugger::Cvars
@@ -66,14 +73,20 @@ namespace Chaos::VisualDebugger::Cvars
 	FAutoConsoleVariableRef CVarChaosVDCompressionMode(
 	TEXT("p.Chaos.VD.CompressionMode"),
 	CompressionMode,
-	TEXT("Oodle compression mode to use, 4 is by default which equsals to ECompressionLevel::VeryFast"));
+	TEXT("Oodle compression mode to use, 4 is by default which equals to ECompressionLevel::VeryFast"));
+
+	static bool bUsesSharedGeometryArchiveContext = true;
+	FAutoConsoleVariableRef CVarChaosVDUsesSharedGeometryArchiveContext(
+	TEXT("p.Chaos.VD.UseSharedGeometryArchiveContext"),
+	bUsesSharedGeometryArchiveContext,
+	TEXT("If set to true, CVD will serialize collision geometry using a shared archive context to de-duplicate geometry during serialization instead of during deserialization"));
 }
 
 namespace Chaos::VD
 {
 	FRecordingSessionState::FRecordingSessionState() : CVDNameTable(MakeShared<FChaosVDSerializableNameTable>()),
 	TraceRelevancyVolume(FBox(EForceInit::ForceInitToZero)),
-	bIsTracing(false)
+	bIsTracing(false), ArchiveContext(MakeShared<FChaosArchiveContext>())
 	{
 	}
 
@@ -128,7 +141,7 @@ void FChaosVisualDebuggerTrace::TraceParticle(Chaos::FGeometryParticleHandle* Pa
 
 	if (!ParticleHandle)
 	{
-		UE_LOG(LogChaos, Warning, TEXT("Tried to Trace a null particle %hs"), __FUNCTION__);
+		UE_LOGF(LogChaos, Warning, "Tried to Trace a null particle %s", __FUNCTION__);
 		return;
 	}
 
@@ -192,7 +205,7 @@ void FChaosVisualDebuggerTrace::TraceParticleDestroyed(const Chaos::FGeometryPar
 
 	if (!ParticleHandle)
 	{
-		UE_LOG(LogChaos, Warning, TEXT("Tried to Trace a null particle %hs"), __FUNCTION__);
+		UE_LOGF(LogChaos, Warning, "Tried to Trace a null particle %s", __FUNCTION__);
 		return;
 	}
 
@@ -309,6 +322,30 @@ void FChaosVisualDebuggerTrace::TraceParticlesSoA(const Chaos::FPBDRigidsSOAs& P
 
 	// If we are recording a delta frame, we need to also record the child particles of any cluster (if we have clustering data available)
 	TraceParticleClusterChildData(ParticlesSoA.GetDirtyParticlesView(), ClusteringData, *CVDContextData);
+}
+
+void FChaosVisualDebuggerTrace::TraceCamera(AActor* Object, UWorld* World, FName CameraName, const FVector& Position, const FQuat& Rotation, float FOV)
+{
+	using namespace Chaos::VisualDebugger::Utils;
+	if (!Object || !IsTracing() || !CVDDC_CameraPaths->IsChannelEnabled())
+	{
+		return;
+	}
+
+	FChaosVDCameraDataWrapper DataWrapper;
+
+	DataWrapper.Camera.CameraName = CameraName;
+	DataWrapper.Camera.ActorName = Object->GetFName();
+	DataWrapper.Camera.ActorAssetPath = FSoftObjectPath(Object->GetClass()).GetAssetPath();
+	DataWrapper.Camera.MapAssetPath = FTopLevelAssetPath(World);
+	DataWrapper.Position = Position;
+	DataWrapper.Rotation = Rotation;
+	DataWrapper.FOV = FOV;
+
+	FChaosVDScopedTLSBufferAccessor TLSDataBuffer;
+	Chaos::VisualDebugger::WriteDataToBuffer(TLSDataBuffer.BufferRef, DataWrapper);
+
+	TraceBinaryData(TLSDataBuffer.BufferRef, FChaosVDCameraDataWrapper::WrapperTypeName);
 }
 
 void FChaosVisualDebuggerTrace::SetupForFullCaptureIfNeeded(int32 SolverID, bool& bOutFullCaptureRequested)
@@ -839,9 +876,27 @@ uint32 FChaosVisualDebuggerTrace::TraceImplicitObject(Chaos::FImplicitObject* Ge
 	GeometryDataWrapper.ImplicitObject = GeometryPtr;
 
 	FChaosVDScopedTLSBufferAccessor TLSDataBuffer;
-	Chaos::VisualDebugger::WriteDataToBuffer<FChaosVDImplicitObjectWrapper, Chaos::FChaosArchive>(TLSDataBuffer.BufferRef, GeometryDataWrapper);
 
-	TraceBinaryData(TLSDataBuffer.BufferRef, FChaosVDImplicitObjectWrapper::WrapperTypeName);
+	if (SessionState.UsingSharedGeometryArchiveContext)
+	{
+		// When we use the shared archive, geometry serialization happens essentially in serial
+		// And we need to make sure we unlock the context only after the geometry data was written to the trace stream, otherwise
+		// during deserialization we might try to deserialize it before it is loaded. The reason is that if we read an object tag in the context but we don't have the object
+		// Chaos Archive context assumes the data that follows is the serialized object.
+
+		// The perf impact of doing this serially is mitigated by serializing way less data (as everything that is instanced is serialized only once)
+		// and by the fact whe only attempt to serialize a ptr once. Every subsequent attempt earlies out as this geometry hash will be already cached in TracedGeometryHashCache
+		// and that cache can be accessed in parallel
+
+		UE::TScopeLock ScopeLock(SessionState.ArchiveContextLock);
+		Chaos::VisualDebugger::WriteDataToBuffer<FChaosVDImplicitObjectWrapper>(TLSDataBuffer.BufferRef, GeometryDataWrapper, SessionState.ArchiveContext);
+		TraceBinaryData(TLSDataBuffer.BufferRef, FChaosVDImplicitObjectWrapper::WrapperTypeName);
+	}
+	else
+	{
+		Chaos::VisualDebugger::WriteDataToBuffer<FChaosVDImplicitObjectWrapper, Chaos::FChaosArchive>(TLSDataBuffer.BufferRef, GeometryDataWrapper);
+		TraceBinaryData(TLSDataBuffer.BufferRef, FChaosVDImplicitObjectWrapper::WrapperTypeName);
+	}
 
 	return GeometryHash;
 }
@@ -892,6 +947,13 @@ void FChaosVisualDebuggerTrace::InvalidateGeometryFromCache(const Chaos::FImplic
 		return;
 	}
 
+	{
+		UE::TScopeLock ContextScopeLock(SessionState.ArchiveContextLock);
+
+		// TODO: Should we walk the object hierarchy and remove all inner objects?
+		SessionState.ArchiveContext->ObjToTag.Remove(CachedGeometryToInvalidate);
+	}
+	
 	SessionState.TracedGeometryHashCache.RemoveCachedTraceObjectID(CachedGeometryToInvalidate);
 }
 
@@ -962,7 +1024,7 @@ void FChaosVisualDebuggerTrace::TraceSceneQueryStart(const Chaos::FImplicitObjec
 
 	// In overlap queries, only the start position is valid
 	const bool bEvaluateBothPositions = QueryType != EChaosVDSceneQueryType::Overlap;
-	bool bIsRelevant = bEvaluateBothPositions ? (IsInRelevancyVolumeAtPosition(Start, GeometryOrientation) | IsInRelevancyVolumeAtPosition(End, GeometryOrientation))
+	bool bIsRelevant = bEvaluateBothPositions ? (IsInRelevancyVolumeAtPosition(Start, GeometryOrientation) || IsInRelevancyVolumeAtPosition(End, GeometryOrientation))
 												: IsInRelevancyVolumeAtPosition(Start, GeometryOrientation);
 
 	if (!bIsRelevant)
@@ -1302,17 +1364,18 @@ bool FChaosVisualDebuggerTrace::IsTracing()
 void FChaosVisualDebuggerTrace::RegisterEventHandlers()
 {
 	{
+		using namespace UE::TraceBasedDebuggers;
 		UE::TWriteScopeLock WriteLock(SessionState.DeltaRecordingStatesLock);
 
 		
 		if (!SessionState.RecordingStartedDelegateHandle.IsValid())
 		{
-			SessionState.RecordingStartedDelegateHandle = FChaosVDRuntimeModule::RegisterRecordingStartedCallback(FChaosVDRecordingStateChangedDelegate::FDelegate::CreateStatic(&FChaosVisualDebuggerTrace::HandleRecordingStart));
+			SessionState.RecordingStartedDelegateHandle = FChaosVDRuntimeModule::RegisterRecordingStartedCallback(FRecordingStateChangedDelegate::FDelegate::CreateStatic(&FChaosVisualDebuggerTrace::HandleRecordingStart));
 		}
 
 		if (!SessionState.RecordingStoppedDelegateHandle.IsValid())
 		{
-			SessionState.RecordingStoppedDelegateHandle = FChaosVDRuntimeModule::RegisterRecordingStopCallback(FChaosVDRecordingStateChangedDelegate::FDelegate::CreateStatic(&FChaosVisualDebuggerTrace::HandleRecordingStop));
+			SessionState.RecordingStoppedDelegateHandle = FChaosVDRuntimeModule::RegisterRecordingStopCallback(FRecordingStateChangedDelegate::FDelegate::CreateStatic(&FChaosVisualDebuggerTrace::HandleRecordingStop));
 		}
 
 		if (!SessionState.RecordingFullCaptureRequestedHandle.IsValid())
@@ -1362,6 +1425,8 @@ void FChaosVisualDebuggerTrace::Reset()
 
 	SessionState.TracedGeometryHashCache.Reset();
 	SessionState.ParticleMetadataIDsCache.Reset();
+	SessionState.ArchiveContext = MakeShared<Chaos::FChaosArchiveContext>();
+	SessionState.UsingSharedGeometryArchiveContext = Chaos::VisualDebugger::Cvars::bUsesSharedGeometryArchiveContext;
 }
 
 void FChaosVisualDebuggerTrace::HandleRecordingStop()
@@ -1388,19 +1453,22 @@ void FChaosVisualDebuggerTrace::TraceArchiveHeader()
 
 void FChaosVisualDebuggerTrace::OverrideDefaultEnabledDataChannels(TConstArrayView<FString> EnabledDataChannelsOverrideList)
 {
-	UE_LOG(LogChaos, Log, TEXT("[%s] Channel list override provided - Enabling [%d] Requested channels..."), ANSI_TO_TCHAR(__FUNCTION__), EnabledDataChannelsOverrideList.Num());
+	UE_LOGF(LogChaos, Log, "[%ls] Channel list override provided - Enabling [%d] Requested channels...", ANSI_TO_TCHAR(__FUNCTION__), EnabledDataChannelsOverrideList.Num());
 
 	using namespace Chaos::VisualDebugger;
-	FChaosVDDataChannelsManager::Get().EnumerateChannels([&EnabledDataChannelsOverrideList](const TSharedRef<FChaosVDOptionalDataChannel>& Channel)
+	FChaosVDDataChannelsManager::Get().EnumerateDataChannels([&EnabledDataChannelsOverrideList](const TWeakPtr<FChaosVDOptionalDataChannel>& Channel)
 	{
-		if (Channel->CanChangeEnabledState())
+		if (TSharedPtr<FChaosVDOptionalDataChannel> LockedChannel = Channel.Pin())
 		{
-			// This is far from efficient, but this will be called once when the recording start command is executed, and we only have a handful of channels
-			const FString ChannelIdAsString = Channel->GetId().ToString();
-			const bool bChannelShouldBeEnabled = EnabledDataChannelsOverrideList.Contains(ChannelIdAsString);
-			Channel->SetChannelEnabled(bChannelShouldBeEnabled);
+			if (LockedChannel->CanChangeEnabledState())
+			{
+				// This is far from efficient, but this will be called once when the recording start command is executed, and we only have a handful of channels
+				const FString ChannelIdAsString = LockedChannel->GetId().ToString();
+				const bool bChannelShouldBeEnabled = EnabledDataChannelsOverrideList.Contains(ChannelIdAsString);
+				LockedChannel->SetChannelEnabled(bChannelShouldBeEnabled);
 
-			UE_LOG(LogChaos, Log, TEXT("[%s] Setting enabled state for channel [%s] to [%s]..."), ANSI_TO_TCHAR(__FUNCTION__), *ChannelIdAsString, bChannelShouldBeEnabled ? TEXT("True") : TEXT("False"));
+				UE_LOGF(LogChaos, Log, "[%ls] Setting enabled state for channel [%ls] to [%ls]...", ANSI_TO_TCHAR(__FUNCTION__), *ChannelIdAsString, bChannelShouldBeEnabled ? TEXT("True") : TEXT("False"));
+			}
 		}
 		return true;
 	});
@@ -1410,7 +1478,7 @@ void FChaosVisualDebuggerTrace::RegisterExternalParticleDebugNameGenerator(const
 {
 	if (SessionState.ExternalParticleMetadataGenerator.IsBound())
 	{
-		UE_LOG(LogChaos, Error, TEXT("An external debug name generator for particles is already registered. Ignoring new register attempt"));
+		UE_LOGF(LogChaos, Error, "An external debug name generator for particles is already registered. Ignoring new register attempt");
 		
 		return;
 	}
@@ -1435,6 +1503,9 @@ void FChaosVisualDebuggerTrace::HandleRecordingStart()
 
 	UE_TRACE_MINIMAL_LOG(ChaosVDLogger, ChaosVDUsesAutoRTFM, ChaosVDChannel)
 			<< ChaosVDUsesAutoRTFM.bUsingAutoRTFM(static_cast<bool>(UE_AUTORTFM));
+
+	UE_TRACE_MINIMAL_LOG(ChaosVDLogger, ChaosVDMiscHeaderData, ChaosVDChannel)
+		<< ChaosVDMiscHeaderData.bUsesSharedGeometryContextArchive(SessionState.UsingSharedGeometryArchiveContext);
 
 	SessionState.bIsTracing = true;
 }

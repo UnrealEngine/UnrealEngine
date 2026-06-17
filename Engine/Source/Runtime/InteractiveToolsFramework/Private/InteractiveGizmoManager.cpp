@@ -143,11 +143,9 @@ bool UInteractiveGizmoManager::DestroyGizmo(UInteractiveGizmo* Gizmo)
 		return false;
 	}
 
-	InputRouter->ForceTerminateSource(Gizmo);
+	InputRouter->DeregisterSource(Gizmo);
 
 	Gizmo->Shutdown();
-
-	InputRouter->DeregisterSource(Gizmo);
 
 	ActiveGizmos.RemoveAll(Pred);
 
@@ -263,7 +261,10 @@ void UInteractiveGizmoManager::EndUndoTransaction()
 	TransactionsAPI->EndUndoTransaction();
 }
 
-
+void UInteractiveGizmoManager::CancelUndoTransaction()
+{
+	TransactionsAPI->CancelUndoTransaction();
+}
 
 void UInteractiveGizmoManager::EmitObjectChange(UObject* TargetObject, TUniquePtr<FToolCommandChange> Change, const FText& Description)
 {

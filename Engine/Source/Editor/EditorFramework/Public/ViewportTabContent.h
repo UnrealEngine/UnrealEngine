@@ -27,7 +27,7 @@ class SDockTab;
 class FViewportTabContent
 {
 public:
-	virtual ~FViewportTabContent() {}
+	virtual ~FViewportTabContent() = default;
 
 	/** Returns whether the tab is currently shown */
 	UE_API bool IsVisible() const;

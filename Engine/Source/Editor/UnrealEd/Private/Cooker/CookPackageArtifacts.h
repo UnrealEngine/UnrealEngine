@@ -13,6 +13,7 @@
 #include "Containers/Map.h"
 #include "Containers/UnrealString.h"
 #include "DerivedDataBuildDefinition.h"
+#include "IO/IoChunkId.h"
 #include "IO/IoHash.h"
 #include "Logging/LogVerbosity.h"
 #include "Misc/Optional.h"
@@ -33,6 +34,7 @@ namespace UE::Cook { class FPackageArtifacts; }
 namespace UE::Cook { class ICookInfo; }
 namespace UE::Cook { struct FBuildDefinitionList; }
 namespace UE::Cook { struct FGenerationHelper; }
+namespace UE::Cook::Artifact { struct FAppendPackageMetaDataContext; }
 namespace UE::Cook { struct FIncrementalCookAttachments; }
 
 bool LoadFromCompactBinary(FCbObjectView ObjectView, UE::Cook::FPackageArtifacts& CookAttachments);
@@ -295,6 +297,7 @@ private:
 	FBuildDependencySet SaveBuildDependencies;
 	TArray<FName> RuntimeDependencies;
 	FIoHash StoredPackageSavedHash;
+	FIoChunkId IoStoreChunkId;
 	FName PackageName;
 	bool bHasSaveResults = false;
 	bool bValid = false;
@@ -356,7 +359,7 @@ struct FIncrementalCookAttachments
 	IPackageWriter::ECommitStatus CommitStatus = IPackageWriter::ECommitStatus::NotCommitted;
 
 	void Empty();
-	void AppendCommitAttachments(TArray<IPackageWriter::FCommitAttachmentInfo>& OutAttachments);
+	void AppendCommitAttachments(UE::Cook::Artifact::FAppendPackageMetaDataContext& Context);
 
 	static void Fetch(TArrayView<FPackageIncrementalCookId> PackageIds, const ITargetPlatform* TargetPlatform,
 		ICookedPackageWriter* PackageWriter,

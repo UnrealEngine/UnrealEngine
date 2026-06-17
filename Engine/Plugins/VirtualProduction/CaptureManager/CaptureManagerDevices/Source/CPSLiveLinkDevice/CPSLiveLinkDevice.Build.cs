@@ -14,6 +14,7 @@ public class CPSLiveLinkDevice : ModuleRules
 		{
 			"CaptureUtils",
 			"CaptureProtocolStack",
+			"CaptureManagerCPSClient",
 			"Core"
 		});
 
@@ -29,11 +30,11 @@ public class CPSLiveLinkDevice : ModuleRules
 			"Media",
 			"LiveLinkHubCaptureMessaging",
 			"LiveLinkHub",
-			"LiveLinkFaceMetadata",
+			"RTSPMedia",
+			"CaptureMetadataExtraction",
 			"ToolWidgets",
 			"Slate",
 			"SlateCore",
-			"StereoCameraMetadata",
 			"CaptureManagerTakeMetadata",
 			"CaptureManagerSettings",
 			"CoreUObject",

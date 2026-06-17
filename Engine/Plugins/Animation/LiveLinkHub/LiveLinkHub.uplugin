@@ -28,7 +28,16 @@
 		{
 			"Name": "UdpMessaging",
 			"Enabled": true
+		},
+		{
+			"Name": "MessageBusTester",
+			"Enabled": true
+		},
+		{
+			"Name": "MediaProfile",
+			"Enabled": true
 		}
+		
 	],
 	"Modules": [
 		{

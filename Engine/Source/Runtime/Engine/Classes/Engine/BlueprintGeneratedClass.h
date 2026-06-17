@@ -9,6 +9,7 @@
 #include "Stats/Stats.h"
 #include "UObject/ObjectMacros.h"
 #include "Misc/Guid.h"
+#include "Misc/TransactionallySafeCriticalSection.h"
 #include "UObject/Class.h"
 #include "UObject/UnrealType.h"
 #include "EdGraph/EdGraphPin.h"
@@ -102,11 +103,7 @@ public:
 #endif//VALIDATE_UBER_GRAPH_PERSISTENT_FRAME
 	{}
 
-	~FPointerToUberGraphFrame()
-	{
-		// check(!RawPointer);
-		// We don't want to check here because partially loaded blueprint classes may not be cleaned up properly. Re-enable if you are looking for specific ubergraph issues
-	}
+	~FPointerToUberGraphFrame() = default;
 };
 
 
@@ -459,6 +456,14 @@ private:
 	/** Flag to make sure the custom property list has been initialized */
 	uint8 bCustomPropertyListForPostConstructionInitialized:1;
 
+#if WITH_EDITORONLY_DATA
+	/** Flag to mark this generated class as an internal class, not for public consumption, such as a temporary skeleton or reinstancing class. 
+	 *  Marked as a UPROPERTY so that it carries over during object duplication.
+	 */
+	UPROPERTY()
+	uint8 bIsInternalClass:1;
+#endif
+	
 public:
 	/** Array of objects containing information for dynamically binding delegates to functions in this blueprint */
 	UPROPERTY()
@@ -588,8 +593,6 @@ public:
 	ENGINE_API virtual void PostInitProperties() override;
 	ENGINE_API virtual void GetPreloadDependencies(TArray<UObject*>& OutDeps) override;
 	ENGINE_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
-	UE_DEPRECATED(5.4, "Implement the version that takes FAssetRegistryTagsContext instead.")
-	ENGINE_API virtual void GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const override;
 #if WITH_EDITOR
 	ENGINE_API virtual void GetAdditionalAssetDataObjectsForCook(FArchiveCookContext& CookContext, 
 		TArray<UObject*>& OutObjects) const override;
@@ -631,6 +634,8 @@ public:
 
 	ENGINE_API virtual void InitPropertiesFromCustomList(uint8* DataPtr, const uint8* DefaultDataPtr) override;
 	ENGINE_API virtual void SetupObjectInitializer(FObjectInitializer& ObjectInitializer) const override;
+	ENGINE_API virtual void PostInitInstance(UObject* InObj, FObjectInstancingGraph* InstanceGraph) override;
+	ENGINE_API virtual void PostLoadInstance(UObject* InObj) override;
 
 protected:
 
@@ -692,6 +697,19 @@ public:
 
 	/** Whether or not to use "fast path" component instancing. */
 	ENGINE_API bool UseFastPathComponentInstancing();
+	
+	/** Returns true if this is an internal BP class, either a skeleton or a reinstancing class, which are not meant to be shown to the user.
+	 *  @return true if this class is an internal BP class.
+	 */
+	bool IsInternalClass() const
+	{
+#if WITH_EDITORONLY_DATA
+		return bIsInternalClass;
+#else
+		// Internal BP classes will never show up in non-editor builds.
+		return false;
+#endif
+	}
 
 #if WITH_EDITORONLY_DATA
 	FBlueprintDebugData DebugData;
@@ -736,7 +754,7 @@ private:
 	/** List of native class-owned properties that differ from defaults. This is used to optimize property initialization during post-construction by minimizing the number of native class-owned property values that get copied to the new instance. */
 	TIndirectArray<FCustomPropertyListNode> CustomPropertyListForPostConstruction;
 	/** In some cases UObject::ConditionalPostLoad() code calls PostLoadDefaultObject() on a class that's still being serialized. */
-	FCriticalSection SerializeAndPostLoadCritical;
+	FTransactionallySafeCriticalSection SerializeAndPostLoadCritical;
 
 	using FEditorTags = TSortedMap<FName, FString, FDefaultAllocator, FNameFastLess>;
 
@@ -762,4 +780,8 @@ private:
 	TWeakObjectPtr<UScriptStruct> SparseClassDataPendingConformStruct = nullptr;
 	void* SparseClassDataPendingConform = nullptr;
 #endif // WITH_EDITORONLY_DATA
+	
+	// Also set on UClass, but friend-ness is not an inherited attribute in C++.
+	friend class FBlueprintCompileReinstancer;
+	friend struct FBlueprintCompilationManagerImpl;
 };

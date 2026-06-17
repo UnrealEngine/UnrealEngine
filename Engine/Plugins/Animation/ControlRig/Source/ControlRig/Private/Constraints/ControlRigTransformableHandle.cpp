@@ -12,9 +12,10 @@
 #include "ModularRig.h"
 #include "Transform/TransformableHandleUtils.h"
 #include "Rigs/RigHierarchyElements.h"
-#include "Sequencer/MovieSceneControlRigParameterSection.h"
 #include "Sections/MovieScene3DTransformSection.h"
 #include "Sequencer/ControlRigSequencerHelpers.h"
+#include "Sequencer/MovieSceneControlRigParameterSection.h"
+#include "Sequencer/MovieSceneControlRigParameterTrack.h"
 #include "UObject/Package.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ControlRigTransformableHandle)
@@ -208,8 +209,9 @@ void UTransformableControlHandle::SetGlobalTransform(const FTransform& InGlobal)
 		return;
 	}
 	
-	const FRigElementKey& ControlKey = ControlElement->GetKey();
-	const FTransform& ComponentTransform = BoundComponent->GetComponentTransform();
+	const FTransform ComponentTransform = TransformableHandleUtils::SkipTicking() ?
+		TransformableHandleUtils::GetGlobalTransform(BoundComponent, NAME_None) : 
+		BoundComponent->GetComponentTransform();
 
 	static const FRigControlModifiedContext Context(EControlRigSetKey::Never);
 	static constexpr bool bNotify = false, bSetupUndo = false, bPrintPython = false, bFixEulerFlips = false;
@@ -218,6 +220,7 @@ void UTransformableControlHandle::SetGlobalTransform(const FTransform& InGlobal)
 		UE::Private::FControlPoseChangedNotifier Notifier(ControlRig->GetHierarchy(), ControlElement, BoundComponent);
 	
 		//use this function so we don't set the preferred angles
+		const FRigElementKey& ControlKey = ControlElement->GetKey();
 		ControlRig->SetControlGlobalTransform(ControlKey.Name, InGlobal.GetRelativeTransform(ComponentTransform),
 			bNotify, Context, bSetupUndo, bPrintPython, bFixEulerFlips);
 	}
@@ -349,6 +352,65 @@ UControlRigComponent* UTransformableControlHandle::GetControlRigComponent() cons
 {
 	const TSharedPtr<IControlRigObjectBinding> ObjectBinding = ControlRig.IsValid() ? ControlRig->GetObjectBinding() : nullptr;
 	return ObjectBinding ? Cast<UControlRigComponent>(ObjectBinding->GetBoundObject()) : nullptr;
+}
+
+bool UTransformableControlHandle::HasIndirectDependencyWith(const UTransformableHandle& InOther) const
+{
+	const uint32 OtherHash = InOther.GetHash();
+	if (OtherHash == 0 || OtherHash == GetHash())
+	{
+		return false;
+	}
+	
+	FRigControlElement* ControlElement = GetControlElement();
+	if (!ControlElement)
+	{
+		return false;
+	}
+	
+	const UTransformableControlHandle* OtherCtrlHandle = InOther.IsValid() ? Cast<UTransformableControlHandle>(&InOther) : nullptr;
+	const FRigControlElement* OtherControlElement = OtherCtrlHandle ? OtherCtrlHandle->GetControlElement() : nullptr;
+	if (!OtherCtrlHandle || !OtherControlElement || OtherCtrlHandle->ControlRig != ControlRig)
+	{
+		return false;
+	}
+
+	// look for common ancestor
+	const URigHierarchy* Hierarchy = ControlRig->GetHierarchy();
+	static constexpr bool bRecursive = true;	
+	const FRigBaseElementParentArray& Parents = Hierarchy->GetParents(ControlElement, bRecursive);
+	const FRigBaseElementParentArray& OtherParents = Hierarchy->GetParents(OtherControlElement, bRecursive);
+
+	int32 Index = Parents.Num(), OtherIndex = OtherParents.Num();
+	auto HasCommonAncestor = [&Index, &Parents, &OtherIndex, &OtherParents, OtherControlElement, ControlElement]()
+	{
+		if (!Parents.IsEmpty() && !OtherParents.IsEmpty())
+		{
+			FRigBaseElement* CommonAncestor = nullptr;
+			while (Index > 0 && OtherIndex > 0 && Parents[Index-1] == OtherParents[OtherIndex-1])
+			{
+				CommonAncestor = Parents[Index-1];
+				--Index;
+				--OtherIndex;
+			}
+			return CommonAncestor != nullptr;
+		}
+		return false;
+	};
+
+	// if common ancestor, compare depths
+	if (HasCommonAncestor() && Index != OtherIndex)
+	{
+		return OtherIndex < Index; 
+	}
+
+	// otherwise, compare indices
+	if (OtherControlElement->GetIndex() < ControlElement->GetIndex())
+	{
+		return true;
+	}
+
+	return false;
 }
 
 bool UTransformableControlHandle::HasDirectDependencyWith(const UTransformableHandle& InOther) const
@@ -659,7 +721,7 @@ void UTransformableControlHandle::OnControlModified(
 	FRigControlElement* InControl,
 	const FRigControlModifiedContext& InContext)
 {
-	if (!InControlRig || !InControl)
+	if (!InControlRig || !InControl || ControlName == NAME_None)
 	{
 		return;
 	}
@@ -669,17 +731,22 @@ void UTransformableControlHandle::OnControlModified(
 		return;
 	}
 
-	if (!ControlRig.IsValid() || ControlName == NAME_None)
+	const bool bThisControl = InControl->GetFName() == ControlName;
+	const EHandleEvent Event = InContext.bConstraintUpdate ? EHandleEvent::GlobalTransformUpdated : EHandleEvent::LocalTransformUpdated;
+	if (Event == EHandleEvent::LocalTransformUpdated && !bThisControl)
+	{
+		return;
+	}
+	
+	UControlRig* Rig = ControlRig.Get();
+	if (!Rig || Rig != InControlRig)
 	{
 		return;
 	}
 
-	if (HandleModified().IsBound() && (ControlRig == InControlRig))
+	if (HandleModified().IsBound())
 	{
-		const EHandleEvent Event = InContext.bConstraintUpdate ?
-			EHandleEvent::GlobalTransformUpdated : EHandleEvent::LocalTransformUpdated;
-
-		if (InControl->GetFName() == ControlName)
+		if (bThisControl)
 		{
 			UE::TScopeLock ScopeLock(UE::Private::NotificationLock);
 			
@@ -690,11 +757,11 @@ void UTransformableControlHandle::OnControlModified(
 			}
 			
 			// guard from re-entrant notification
-			const UE::Private::RigGuard NotificationGuard([ControlRig = ControlRig.Get()]()
+			const UE::Private::RigGuard NotificationGuard([Rig]()
 			{
-				UE::Private::NotifyingRigs.Remove(ControlRig);
+				UE::Private::NotifyingRigs.Remove(Rig);
 			});
-			UE::Private::NotifyingRigs.Add(ControlRig.Get());
+			UE::Private::NotifyingRigs.Add(Rig);
 			
 			Notify(Event);
 
@@ -716,11 +783,11 @@ void UTransformableControlHandle::OnControlModified(
 				}
 
 				// guard from re-entrant notification 
-				const UE::Private::RigGuard NotificationGuard([ControlRig = ControlRig.Get()]()
+				const UE::Private::RigGuard NotificationGuard([Rig]()
 				{
-					UE::Private::NotifyingRigs.Remove(ControlRig);
+					UE::Private::NotifyingRigs.Remove(Rig);
 				});
-				UE::Private::NotifyingRigs.Add(ControlRig.Get());
+				UE::Private::NotifyingRigs.Add(Rig);
 
 				const UTickableConstraint* TickableConstraint = GetTypedOuter<UTickableConstraint>();
 				const bool bIsConstraintActive = TickableConstraint && TickableConstraint->IsFullyActive();
@@ -733,6 +800,16 @@ void UTransformableControlHandle::OnControlModified(
 				}
 			}
 		}
+	}
+}
+
+void UTransformableControlHandle::UpdateControlRig(UControlRig* InControlRig)
+{
+	if (InControlRig && InControlRig != ControlRig)
+	{
+		UnregisterDelegates();
+		ControlRig = InControlRig;
+		RegisterDelegates();
 	}
 }
 
@@ -800,14 +877,36 @@ bool UTransformableControlHandle::AddTransformKeys(const TArray<FFrameNumber>& I
 	const TArray<FTransform>& InTransforms,
 	const EMovieSceneTransformChannel& InChannels,
 	const FFrameRate& InTickResolution,
-	UMovieSceneSection*,
+	UMovieSceneSection* InSection,
 	const bool bLocal) const
 {
-	if (!ControlRig.IsValid() || ControlName == NAME_None || InFrames.IsEmpty() || InFrames.Num() != InTransforms.Num())
+	if (!ControlRig.IsValid() || ControlName == NAME_None || !ControlRig->GetHierarchy())
 	{
 		return false;
 	}
-	auto KeyframeFunc = [this, bLocal](const FTransform& InTransform, const FRigControlModifiedContext& InKeyframeContext)
+
+	FRigControlElement* ControlElement = ControlRig.Get()->FindControl(ControlName);
+	if(!ControlElement)
+	{
+		return false;
+	}
+	
+	const int32 NumFrames = InFrames.Num();
+	const int32 NumTransforms = InTransforms.Num();
+	const bool bUpdateDefault = NumFrames == 0 && NumTransforms == 1;
+	if (NumFrames == 0)
+	{
+		if (!bUpdateDefault)
+		{
+			return false;
+		}
+	}
+	else if (NumTransforms != NumFrames)
+	{
+		return false;
+	}
+
+	auto KeyframeFunc = [this, bLocal](const FTransform& InTransform, const FRigControlModifiedContext& InKeyframeContext, FRigControlElement* InControlElement)
 	{
 		UControlRig* InControlRig = ControlRig.Get();
 		static constexpr bool bNotify = true;
@@ -816,6 +915,10 @@ bool UTransformableControlHandle::AddTransformKeys(const TArray<FFrameNumber>& I
 
 		if (bLocal)
 		{
+			const FVector EulerAngle = InTransform.GetRotation().Rotator().Euler();
+			
+			InControlRig->GetHierarchy()->SetControlSpecifiedEulerAngle(InControlElement, EulerAngle);
+
 			InControlRig->SetControlLocalTransform(ControlName, InTransform, bNotify, InKeyframeContext, bUndo, bFixEuler);
 			if (InControlRig->IsAdditive())
 			{
@@ -832,15 +935,26 @@ bool UTransformableControlHandle::AddTransformKeys(const TArray<FFrameNumber>& I
 	};
 
 	FRigControlModifiedContext KeyframeContext;
-	KeyframeContext.SetKey = EControlRigSetKey::Always;
 	KeyframeContext.KeyMask = static_cast<uint32>(InChannels);
-
-	for (int32 Index = 0; Index < InFrames.Num(); ++Index)
+	
+	const FScopedLegacyEvaluationTrack ScopedLegacyEvaluationTrack(InSection);
+	
+	if (bUpdateDefault)
 	{
-		const FFrameNumber& Frame = InFrames[Index];
-		KeyframeContext.LocalTime = InTickResolution.AsSeconds(FFrameTime(Frame));
+		KeyframeFunc(InTransforms[0], KeyframeContext, ControlElement);
+	}
+	else
+	{
+		KeyframeContext.SetKey = EControlRigSetKey::Always;
 
-		KeyframeFunc(InTransforms[Index], KeyframeContext);
+		for (int32 Index = 0; Index < InFrames.Num(); ++Index)
+		{
+			const FFrameNumber& Frame = InFrames[Index];
+			KeyframeContext.LocalTime = InTickResolution.AsSeconds(FFrameTime(Frame));
+
+			KeyframeFunc(InTransforms[Index], KeyframeContext, ControlElement);
+		}
+		
 	}
 
 	return true;
@@ -858,7 +972,7 @@ void UTransformableControlHandle::ResolveBoundObjects(FMovieSceneSequenceID Loca
 		}
 
 		// skip resolving if the rigs don't share the same class type 
-		if (ControlRig && ControlRig->GetClass() != InControlRig->GetClass())
+		if (ControlRig && ControlRig->GetAssetReference() != InControlRig->GetAssetReference())
 		{
 			return;
 		}
@@ -870,9 +984,7 @@ void UTransformableControlHandle::ResolveBoundObjects(FMovieSceneSequenceID Loca
 			const UObject* Bindable = FControlRigObjectBinding::GetBindableObject(ParentObject.Get());
 			if (InControlRig->GetObjectBinding() && InControlRig->GetObjectBinding()->GetBoundObject() == Bindable)
 			{
-				UnregisterDelegates();
-				ControlRig = InControlRig;
-				RegisterDelegates();
+				UpdateControlRig(InControlRig);
 			}
 		}
 	}
@@ -889,6 +1001,23 @@ UTransformableHandle* UTransformableControlHandle::Duplicate(UObject* NewOuter) 
 
 FString UTransformableControlHandle::GetLabel() const
 {
+	const USceneComponent* BoundComponent = GetBoundComponent();
+	if (!BoundComponent)
+	{
+		if (ControlRig.IsValid())
+		{
+			const FString ControlRigLabel = ControlRig->GetName();
+			if (const FRigControlElement* Control = ControlRig->FindControl(ControlName))
+			{
+				return FString::Printf(TEXT("%s(unbound)/%s"), *ControlRigLabel, *Control->GetName() );	
+			}
+			return FString::Printf(TEXT("%s(unbound)/%s(not found)"), *ControlRigLabel, *ControlName.ToString() );			
+		}
+		
+		static const FString DummyLabel;
+		return DummyLabel;
+	}
+	
 	return ControlName.ToString();
 }
 
@@ -897,13 +1026,30 @@ FString UTransformableControlHandle::GetFullLabel() const
 	const USceneComponent* BoundComponent = GetBoundComponent();
 	if (!BoundComponent)
 	{
+		if (ControlRig.IsValid())
+		{
+			const FString ControlRigLabel = ControlRig->GetName();
+			if (const FRigControlElement* Control = ControlRig->FindControl(ControlName))
+			{
+				return FString::Printf(TEXT("%s(unbound)/%s"), *ControlRigLabel, *Control->GetName() );	
+			}
+			return FString::Printf(TEXT("%s(unbound)/%s(not found)"), *ControlRigLabel, *ControlName.ToString() );			
+		}
+		
 		static const FString DummyLabel;
 		return DummyLabel;
 	}
+
+	if (ControlRig.IsValid())
+	{
+		const AActor* Actor = BoundComponent->GetOwner();
+		const FString BoundLabel = Actor ? Actor->GetActorLabel() : BoundComponent->GetName();
+		return FString::Printf(TEXT("%s/%s/%s"), *BoundLabel, *ControlRig->GetName(), *ControlName.ToString() );
+	}
 	
 	const AActor* Actor = BoundComponent->GetOwner();
-	const FString ControlRigLabel = Actor ? Actor->GetActorLabel() : BoundComponent->GetName();
-	return FString::Printf(TEXT("%s/%s"), *ControlRigLabel, *ControlName.ToString() );
+	const FString BoundLabel = Actor ? Actor->GetActorLabel() : BoundComponent->GetName();
+	return FString::Printf(TEXT("%s/%s"), *BoundLabel, *ControlName.ToString() );
 }
 
 void UTransformableControlHandle::OnObjectsReplaced(const TMap<UObject*, UObject*>& InOldToNewInstances)
@@ -912,9 +1058,7 @@ void UTransformableControlHandle::OnObjectsReplaced(const TMap<UObject*, UObject
 	{
 		if (UControlRig* NewControlRig = Cast<UControlRig>(NewObject))
 		{
-			UnregisterDelegates();
-			ControlRig = NewControlRig;
-			RegisterDelegates();
+			UpdateControlRig(NewControlRig);
 		}
 	}
 }

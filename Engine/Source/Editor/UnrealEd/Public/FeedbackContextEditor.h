@@ -28,6 +28,7 @@ class FFeedbackContextEditor : public FFeedbackContext
 	TSharedPtr<class SBuildProgressWidget> BuildProgressWidget;
 
 	bool HasTaskBeenCancelled;
+	bool bFallbackSplashScreenVisible = false;
 
 	double SlowTaskStartTime = 0;
 

@@ -2,6 +2,9 @@
 
 #include "DNAImporterLibrary.h"
 #include "DNAAssetImportFactory.h"
+#include "DNAImporter.h"
+#include "Misc/Paths.h"
+#include "HAL/FileManager.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(DNAImporterLibrary)
 
@@ -11,14 +14,44 @@ DEFINE_LOG_CATEGORY_STATIC(LogDNAImporterLibrary, Log, All);
 
 void UDNAImporterLibrary::ImportSkeletalMeshDNA(const FString FileName, UObject* Mesh)
 {
-	UDNAAssetImportFactory* Factory = Cast<UDNAAssetImportFactory>(UDNAAssetImportFactory::StaticClass()->GetDefaultObject());
-	//Reimport will do the same thing as import we just won't get problems when having the same DNA name as SkeletalMesh, new DNA gets initialized anyway
-	bool bSuccess = FReimportManager::Instance()->Reimport(Mesh, false, false, FileName, Factory, INDEX_NONE, false, true, false);
-	
-	if (!bSuccess)
+	// Clean the path if needed
+	FString CleanedFileName = FileName.TrimStartAndEnd();
+	FPaths::MakeStandardFilename(CleanedFileName);
+	CleanedFileName = FPaths::ConvertRelativePathToFull(CleanedFileName);
+          
+	if(!IFileManager::Get().FileExists(*CleanedFileName))
 	{
-		const FText Message = LOCTEXT("DNA_ReimportFailedMessage", "Reimporting of DNA failed");
-		UE_LOG(LogDNAImporterLibrary, Error, TEXT("%s"), *Message.ToString());
+		UE_LOGF(LogDNAImporterLibrary, Error, "DNA File doesn't exist.");
+		return;
+	}
+
+	TStrongObjectPtr<UDNAImporter> DNAImporter(NewObject<UDNAImporter>());
+
+	if (!DNAImporter->ImportDNAAutomated(CleanedFileName, Cast<USkeletalMesh>(Mesh)))
+	{
+		UE_LOGF(LogDNAImporterLibrary, Error, "Importing of DNA failed.");
+	}
+
+}
+
+void UDNAImporterLibrary::ImportAndAttachDNA(const FString FileName, USkeletalMesh* Mesh, bool bReplaceExisting)
+{
+	// Clean the path if needed
+	FString CleanedFileName = FileName.TrimStartAndEnd();
+	FPaths::MakeStandardFilename(CleanedFileName);
+	CleanedFileName = FPaths::ConvertRelativePathToFull(CleanedFileName);
+
+	if (!IFileManager::Get().FileExists(*CleanedFileName))
+	{
+		UE_LOGF(LogDNAImporterLibrary, Error, "DNA File doesn't exist.");
+		return;
+	}
+
+	TStrongObjectPtr<UDNAImporter> DNAImporter(NewObject<UDNAImporter>());
+
+	if (!DNAImporter->ImportDNAAutomated(CleanedFileName, Mesh, bReplaceExisting))
+	{
+		UE_LOGF(LogDNAImporterLibrary, Error, "Importing of DNA failed.");
 	}
 }
 

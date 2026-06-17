@@ -48,13 +48,16 @@ struct VShape : VCell
 		union
 		{
 			/// The zero-based offset for the given entry that can be used to index into the object.
+			/// Type must be EFieldType::Offset to access.
 			uint64 Index;
 
 			/// For shapes of UObjects, this points to the FProperty associated with this field
 			/// The caller must guarantee that the property lives as long as this shape
+			/// Type must be EFieldType::FProperty, EFieldType::FPropertyVar or EFieldType::FVerseProperty to access.
 			FProperty* UProperty;
 
 			/// The constant value for the given entry.
+			/// Type must be EFieldType::Constant to access.
 			TWriteBarrier<VValue> Value;
 		};
 
@@ -76,6 +79,7 @@ struct VShape : VCell
 
 		bool IsProperty() const { return Type == EFieldType::FProperty || Type == EFieldType::FPropertyVar || Type == EFieldType::FVerseProperty; }
 		bool IsAccessor() const;
+		bool IsMethod() const;
 
 	private:
 		VEntry();
@@ -100,17 +104,13 @@ struct VShape : VCell
 
 	/// Create a new shape. Note that indices for offset-based fields will be discarded and the fields given re-ordered
 	/// indices as part of the new shape created.
-	COREUOBJECT_API static VShape* New(FAllocationContext Context, FieldsMap&& InFields);
+	AUTORTFM_DISABLE COREUOBJECT_API static VShape* New(FAllocationContext Context, FieldsMap&& InFields);
 
 	const VEntry* GetField(const VUniqueString& Name) const;
 	const VEntry& GetField(int32 FieldIndex) const;
-	const int32 GetFieldIndex(FAllocationContext Context, VUniqueString& Name) const
+	const int32 GetFieldIndex(VUniqueString& Name) const
 	{
-		return Fields.FindId({Context, Name}).AsInteger();
-	}
-	const int32 GetFieldIndex(TWriteBarrier<VUniqueString>& Name) const
-	{
-		return Fields.FindId(Name).AsInteger();
+		return Fields.FindIdByHash(GetTypeHash(Name), Name).AsInteger();
 	}
 	const int32 GetMaxFieldIndex() const
 	{
@@ -121,11 +121,11 @@ struct VShape : VCell
 
 	bool operator==(const VShape& Other) const;
 
-	VShape& CopyToMeltedShape(FAllocationContext);
+	AUTORTFM_DISABLE VShape& CopyToMeltedShape(FAllocationContext);
 
 	FieldsMap::TIterator CreateFieldsIterator() { return Fields.CreateIterator(); }
 
-	VShape(FAllocationContext Context, FieldsMap&& InFields);
+	AUTORTFM_DISABLE VShape(FAllocationContext Context, FieldsMap&& InFields);
 
 	/// Mapping of the field names to their data in the layout.
 	/// This should not be mutated after initialization; if this needs to be modified, you

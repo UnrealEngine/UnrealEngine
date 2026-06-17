@@ -373,7 +373,11 @@ public:
 	virtual bool TryFindDefault(FMetasoundFrontendLiteral& OutLiteral, const FGuid* InPageID = nullptr) const override;
 	virtual void UpdatePreviewInstance(const Metasound::FVertexName& InParameterName, TScriptInterface<IAudioParameterControllerInterface>& InParameterInterface) const override;
 	virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& InPropertyChangedEvent) override;
-	virtual void PostLoad() override;
+
+#if WITH_EDITORONLY_DATA
+	virtual bool MigrateProperties() override;
+#endif // WITH_EDITORONLY_DATA
+
 	// Set Range to reasonable limit given current Default value
 	void SetInitialRange();
 

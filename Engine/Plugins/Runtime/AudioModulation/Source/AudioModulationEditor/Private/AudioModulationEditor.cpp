@@ -3,21 +3,13 @@
 
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetRegistry/IAssetRegistry.h"
-#include "AssetTypeActions/AssetTypeActions_SoundControlBus.h"
-#include "AssetTypeActions/AssetTypeActions_SoundControlBusMix.h"
-#include "AssetTypeActions/AssetTypeActions_SoundModulationGenerator.h"
-#include "AssetTypeActions/AssetTypeActions_SoundModulationParameter.h"
-#include "AssetTypeActions/AssetTypeActions_SoundModulationPatch.h"
 #include "AudioModulation.h"
 #include "Editors/ModulationPatchCurveEditorViewStacked.h"
 #include "Framework/Commands/UIAction.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Framework/MultiBox/MultiBoxExtender.h"
-#include "IAudioInsightsEditorModule.h"
 #include "IAudioModulation.h"
 #include "ICurveEditorModule.h"
-#include "Insights/Views/ControlBusDashboardViewFactory.h"
-#include "Insights/Views/ModulationMatrixDashboardViewFactory.h"
 #include "Internationalization/Internationalization.h"
 #include "Layouts/SoundControlBusMixStageLayout.h"
 #include "Layouts/SoundControlModulationPatchLayout.h"
@@ -25,14 +17,19 @@
 #include "Layouts/SoundModulationTransformLayout.h"
 #include "LevelEditor.h"
 #include "Modules/ModuleManager.h"
+#include "MovieSceneToolsModule.h"
 #include "Sound/SoundBase.h"
 #include "SoundModulationParameter.h"
 #include "SoundModulationPatch.h"
 #include "Templates/SharedPointer.h"
 #include "Textures/SlateIcon.h"
 #include "UObject/UObjectIterator.h"
+#include "ISequencerModule.h"
+#include "AudioControlBusTrackEditor.h"
+#include "AudioControlBusMixTrackEditor.h"
 
 #if WITH_AUDIOMODULATION_METASOUND_SUPPORT
+#include "IMetaSoundGraphPanelPinFactory.h"
 #include "MetasoundDataReference.h"
 #include "MetasoundEditorModule.h"
 #endif // WITH_AUDIOMODULATION_METASOUND_SUPPORT
@@ -52,42 +49,6 @@ namespace AudioModulationEditor
 		AssetArray.Add(AssetActionBase);
 	}
 } // namespace AudioModulationEditor
-
-namespace
-{
-	static bool bIsModulationRegisteredInAudioInsights = false;
-
-	void RegisterModulationInAudioInsights()
-	{
-		// Don't run providers in any commandlet to avoid additional, unnecessary overhead as audio modulation insights is dormant.
-		if (!IsRunningCommandlet())
-		{
-			if (!bIsModulationRegisteredInAudioInsights)
-			{
-				IAudioInsightsEditorModule& InsightsEditorModule = IAudioInsightsEditorModule::GetChecked();
-				InsightsEditorModule.RegisterDashboardViewFactory(MakeShared<AudioModulationEditor::FControlBusDashboardViewFactory>());
-				InsightsEditorModule.RegisterDashboardViewFactory(MakeShared<AudioModulationEditor::FModulationMatrixDashboardViewFactory>());
-
-				bIsModulationRegisteredInAudioInsights = true;
-			}
-		}
-	}
-
-	void UnregisterModulationInAudioInsights()
-	{
-		if (bIsModulationRegisteredInAudioInsights)
-		{
-			if (IAudioInsightsEditorModule::IsModuleLoaded())
-			{
-				IAudioInsightsEditorModule& InsightsEditorModule = IAudioInsightsEditorModule::GetChecked();
-				InsightsEditorModule.UnregisterDashboardViewFactory("ControlBuses");
-				InsightsEditorModule.UnregisterDashboardViewFactory("ModulationMatrix");
-
-				bIsModulationRegisteredInAudioInsights = false;
-			}
-		}
-	}
-}
 
 FAudioModulationEditorModule::FAudioModulationEditorModule()
 {
@@ -128,15 +89,6 @@ void FAudioModulationEditorModule::StartupModule()
 	ModulationPatchToolBarExtensibilityManager = MakeShared<FExtensibilityManager>();
 	ModulationPatchMenuExtensibilityManager = MakeShared<FExtensibilityManager>();
 
-	// Register the audio editor asset type actions
-	IAssetTools& AssetTools = FModuleManager::LoadModuleChecked<FAssetToolsModule>(AudioModulationEditor::ToolName).Get();
-
-	AudioModulationEditor::AddAssetAction<FAssetTypeActions_SoundControlBus>(AssetTools, AssetActions);
-	AudioModulationEditor::AddAssetAction<FAssetTypeActions_SoundControlBusMix>(AssetTools, AssetActions);
-	AudioModulationEditor::AddAssetAction<FAssetTypeActions_SoundModulationGenerator>(AssetTools, AssetActions);
-	AudioModulationEditor::AddAssetAction<FAssetTypeActions_SoundModulationParameter>(AssetTools, AssetActions);
-	AudioModulationEditor::AddAssetAction<FAssetTypeActions_SoundModulationPatch>(AssetTools, AssetActions);
-
 	SetIcon(TEXT("SoundControlBus"));
 	SetIcon(TEXT("SoundControlBusMix"));
 	SetIcon(TEXT("SoundModulationGenerator"));
@@ -155,15 +107,27 @@ void FAudioModulationEditorModule::StartupModule()
 
 	FSlateStyleRegistry::RegisterSlateStyle(*StyleSet.Get());
 
+	using namespace UE::MovieScene;
+
+#if WITH_EDITOR
+	if (GIsEditor)
+	{
+		ISequencerModule& SequencerModule = FModuleManager::Get().LoadModuleChecked<ISequencerModule>("Sequencer");
+		AudioControlBusTrackCreateEditorHandle = SequencerModule.RegisterTrackEditor(FOnCreateTrackEditor::CreateStatic(&FAudioControlBusTrackEditor::CreateTrackEditor));
+		AudioControlBusMixTrackCreateEditorHandle = SequencerModule.RegisterTrackEditor(FOnCreateTrackEditor::CreateStatic(&FAudioControlBusMixTrackEditor::CreateTrackEditor));
+	}
+#endif
+
 #if WITH_AUDIOMODULATION_METASOUND_SUPPORT
 	{
 		using namespace Metasound;
 		using namespace Metasound::Editor;
-		IMetasoundEditorModule& MetaSoundEditorModule = FModuleManager::GetModuleChecked<IMetasoundEditorModule>("MetaSoundEditor");
-		MetaSoundEditorModule.RegisterPinType("Modulator");
-		MetaSoundEditorModule.RegisterPinType(CreateArrayTypeNameFromElementTypeName("Modulator"));
-		MetaSoundEditorModule.RegisterPinType("ModulationParameter");
-		MetaSoundEditorModule.RegisterPinType(CreateArrayTypeNameFromElementTypeName("ModulationParameter"));
+		IMetasoundEditorModule& Module = FModuleManager::GetModuleChecked<IMetasoundEditorModule>(IMetasoundEditorModule::ModuleName);
+		TSharedRef<IMetaSoundGraphPanelPinFactory> PinFactory = Module.GetGraphPanelPinFactory();
+		PinFactory->RegisterPin("Modulator");
+		PinFactory->RegisterPin(CreateArrayTypeNameFromElementTypeName("Modulator"));
+		PinFactory->RegisterPin("ModulationParameter");
+		PinFactory->RegisterPin(CreateArrayTypeNameFromElementTypeName("ModulationParameter"));
 	}
 #endif // WITH_AUDIOMODULATION_METASOUND_SUPPORT
 
@@ -190,8 +154,6 @@ void FAudioModulationEditorModule::StartupModule()
 			Parameter->RemoveFromRoot();
 		}
 	});
-
-	::RegisterModulationInAudioInsights();
 }
 
 void FAudioModulationEditorModule::RegisterCustomPropertyLayouts()
@@ -235,7 +197,28 @@ void FAudioModulationEditorModule::ShutdownModule()
 
 	FSlateStyleRegistry::UnRegisterSlateStyle(*StyleSet.Get());
 
-	::UnregisterModulationInAudioInsights();
+#if WITH_AUDIOMODULATION_METASOUND_SUPPORT
+	if (FModuleManager::Get().IsModuleLoaded(Metasound::Editor::IMetasoundEditorModule::ModuleName))
+	{
+		using namespace Metasound;
+		using namespace Metasound::Editor;
+		IMetasoundEditorModule& Module = FModuleManager::GetModuleChecked<IMetasoundEditorModule>(IMetasoundEditorModule::ModuleName);
+		TSharedRef<IMetaSoundGraphPanelPinFactory> PinFactory = Module.GetGraphPanelPinFactory();
+		PinFactory->UnregisterPin("Modulator");
+		PinFactory->UnregisterPin(CreateArrayTypeNameFromElementTypeName("Modulator"));
+		PinFactory->UnregisterPin("ModulationParameter");
+		PinFactory->UnregisterPin(CreateArrayTypeNameFromElementTypeName("ModulationParameter"));
+	}
+#endif // WITH_AUDIOMODULATION_METASOUND_SUPPORT
+
+#if WITH_EDITOR
+	if (GIsEditor)
+	{
+		ISequencerModule& SequencerModule = FModuleManager::Get().LoadModuleChecked<ISequencerModule>("Sequencer");
+		SequencerModule.UnRegisterTrackEditor(AudioControlBusTrackCreateEditorHandle);
+		SequencerModule.UnRegisterTrackEditor(AudioControlBusMixTrackCreateEditorHandle);
+	}
+#endif
 }
 
 IMPLEMENT_MODULE(FAudioModulationEditorModule, AudioModulationEditor);

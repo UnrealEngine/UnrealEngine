@@ -4,12 +4,12 @@
 #include "Widgets/SMoviePipelineQueueEditor.h"
 #include "Widgets/MoviePipelineWidgetConstants.h"
 #include "MovieRenderPipelineDataTypes.h"
+#include "MoviePipelineBasicConfig.h"
 #include "MoviePipelineQueue.h"
 #include "MoviePipelineOutputSetting.h"
 #include "MoviePipelineQueueSubsystem.h"
 #include "MoviePipelinePrimaryConfig.h"
 #include "MovieRenderPipelineStyle.h"
-#include "MovieRenderPipelineSettings.h"
 #include "Sections/MovieSceneCameraCutSection.h"
 #include "MoviePipelineCommands.h"
 #include "MoviePipelineEditorBlueprintLibrary.h"
@@ -267,6 +267,11 @@ public:
 		UMoviePipelineExecutorJob* Job = WeakJob.Get();
 		if (Job)
 		{
+			if (Job->IsUsingBasicConfiguration())
+			{
+				return LOCTEXT("BasicConfigLabel", "Basic");
+			}
+
 			if (Job->IsUsingGraphConfiguration())
 			{
 				if (Job->GetGraphPreset())
@@ -377,7 +382,7 @@ public:
 					if (!Job->IsUsingGraphConfiguration())
 					{
 						Job->SetConfiguration(GetMutableDefault<UMoviePipelineExecutorJob>()->GetConfiguration());
-						UMoviePipelineEditorBlueprintLibrary::EnsureJobHasDefaultSettings(Job);
+						UMoviePipelineEditorBlueprintLibrary::EnsureJobHasDefaultSettings(Job, /*bForce=*/true);
 					}
 				}
 			}
@@ -386,24 +391,22 @@ public:
 
 	}
 
-	void OnReplaceWithRenderGraph()
-	{	
+	void OnSwitchToGraph()
+	{
+		FScopedTransaction Transaction(LOCTEXT("SetGraphConfig_Transaction", "Set Graph Configuration"));
+
 		const bool bIsShot = false;
 		TSet<TSharedPtr<IMoviePipelineQueueTreeItem>> AffectedItems = GetMultiSelectAffectedItems(WeakQueueEditor, bIsShot);
-		
+
 		for (TSharedPtr<IMoviePipelineQueueTreeItem> Item : AffectedItems)
 		{
 			TSharedPtr<FMoviePipelineQueueJobTreeItem> JobTreeItem = Item->AsJob();
 			if (JobTreeItem.IsValid())
 			{
 				UMoviePipelineExecutorJob* Job = JobTreeItem->WeakJob.Get();
-				if (Job)
+				if (Job && !Job->SetConfigMode(EMoviePipelineConfigMode::Graph))
 				{
-					// Only replace jobs that don't already use the render-graph configuration
-					if(!Job->IsUsingGraphConfiguration())
-					{
-						SMoviePipelineQueueEditor::AssignDefaultGraphPresetToJob(Job);
-					}
+					SMoviePipelineQueueEditor::AssignDefaultGraphPresetToJob(Job);
 				}
 			}
 		}
@@ -436,13 +439,13 @@ public:
 		}
 	}
 
-	void OnClearGraph()
+	void OnSwitchToPreset()
 	{
-		FScopedTransaction Transaction(LOCTEXT("ClearJobGraph_Transaction", "Replace Graph with Config"));
+		FScopedTransaction Transaction(LOCTEXT("SetPresetConfig_Transaction", "Set Preset Configuration"));
 
 		const bool bIsShot = false;
 		TSet<TSharedPtr<IMoviePipelineQueueTreeItem>> AffectedItems = GetMultiSelectAffectedItems(WeakQueueEditor, bIsShot);
-		
+
 		for (TSharedPtr<IMoviePipelineQueueTreeItem> Item : AffectedItems)
 		{
 			TSharedPtr<FMoviePipelineQueueJobTreeItem> JobTreeItem = Item->AsJob();
@@ -451,7 +454,8 @@ public:
 				UMoviePipelineExecutorJob* Job = JobTreeItem->WeakJob.Get();
 				if (Job)
 				{
-					Job->SetGraphPreset(nullptr);
+					Job->SetConfigMode(EMoviePipelineConfigMode::Preset);
+					UMoviePipelineEditorBlueprintLibrary::EnsureJobHasDefaultSettings(Job);
 				}
 			}
 		}
@@ -464,15 +468,36 @@ public:
 		UMoviePipelineExecutorJob* Job = WeakJob.Get();
 		if (Job)
 		{
+			// Basic-mode configs are always saved directly on the job, so there's no external asset to be dirty.
+			if (Job->IsUsingBasicConfiguration())
+			{
+				return EVisibility::Collapsed;
+			}
+
 			if (const UMovieGraphConfig* GraphPreset = Job->GetGraphPreset())
 			{
 				return GraphPreset->GetPackage()->IsDirty() ? EVisibility::Visible : EVisibility::Collapsed;
 			}
-			
+
 			return (Job->GetPresetOrigin() == nullptr) ? EVisibility::Visible : EVisibility::Collapsed;
 		}
-		
+
 		return EVisibility::Collapsed;
+	}
+
+	int32 GetConfigLabelWidgetIndex() const
+	{
+		UMoviePipelineExecutorJob* Job = WeakJob.Get();
+		return (Job && Job->IsUsingBasicConfiguration()) ? 0 : 1;
+	}
+
+	FText GetPrimaryConfigLabelWithModifiedIndicator() const
+	{
+		if (GetPrimaryConfigModifiedVisibility() == EVisibility::Visible)
+		{
+			return FText::Format(INVTEXT("{0} *"), GetPrimaryConfigLabel());
+		}
+		return GetPrimaryConfigLabel();
 	}
 
 	void OnEditPrimaryConfigForJob()
@@ -496,7 +521,8 @@ public:
 	{
 		if (UMoviePipelineExecutorJob* Job = WeakJob.Get())
 		{
-			const FString ResolvedOutputDir = UMoviePipelineEditorBlueprintLibrary::ResolveOutputDirectoryFromJob(Job);
+			FText ResolveError;
+			const FString ResolvedOutputDir = UMoviePipelineEditorBlueprintLibrary::TryResolveOutputDirectoryFromJob(Job, ResolveError);
 
 			if (!ResolvedOutputDir.IsEmpty())
 			{
@@ -505,6 +531,14 @@ public:
 				IFileManager::Get().MakeDirectory(*ResolvedOutputDir, true);
 
 				FPlatformProcess::ExploreFolder(*ResolvedOutputDir);
+			}
+			else if (!ResolveError.IsEmpty())
+			{
+				FNotificationInfo Info(LOCTEXT("BrowseToOutputFolder_FailedNotification", "Unable to Open Output Folder"));
+				Info.SubText = ResolveError;
+				Info.Image = FAppStyle::GetBrush(TEXT("Icons.Warning"));
+				Info.ExpireDuration = 5.0f;
+				FSlateNotificationManager::Get().AddNotification(Info);
 			}
 		}
 	}
@@ -553,9 +587,93 @@ public:
 		return Job ? FText::FromString(Job->GetStatusMessage()) : FText();
 	}
 
+	TSharedRef<SWidget> OnGenerateSequencePickerMenu()
+	{
+		FMenuBuilder MenuBuilder(true, nullptr);
+		IContentBrowserSingleton& ContentBrowser = FModuleManager::LoadModuleChecked<FContentBrowserModule>("ContentBrowser").Get();
+
+		FAssetPickerConfig AssetPickerConfig;
+		{
+			AssetPickerConfig.SelectionMode = ESelectionMode::Single;
+			AssetPickerConfig.InitialAssetViewType = EAssetViewType::List;
+			AssetPickerConfig.bFocusSearchBoxWhenOpened = true;
+			AssetPickerConfig.bAllowNullSelection = false;
+			AssetPickerConfig.bShowBottomToolbar = true;
+			AssetPickerConfig.bAutohideSearchBar = false;
+			AssetPickerConfig.bAllowDragging = false;
+			AssetPickerConfig.bCanShowClasses = false;
+			AssetPickerConfig.bShowPathInColumnView = true;
+			AssetPickerConfig.bShowTypeInColumnView = false;
+			AssetPickerConfig.bSortByPathInColumnView = false;
+			AssetPickerConfig.ThumbnailScale = 0.1f;
+			AssetPickerConfig.SaveSettingsName = TEXT("MoviePipelineSequenceAsset");
+
+			AssetPickerConfig.AssetShowWarningText = LOCTEXT("NoSequencesInPicker_Warning", "No Level Sequences Found");
+			AssetPickerConfig.Filter.ClassPaths.Add(ULevelSequence::StaticClass()->GetClassPathName());
+			AssetPickerConfig.Filter.bRecursiveClasses = true;
+			AssetPickerConfig.OnAssetSelected = FOnAssetSelected::CreateRaw(this, &FMoviePipelineQueueJobTreeItem::OnPickSequenceFromAsset);
+		}
+
+		MenuBuilder.BeginSection(NAME_None, LOCTEXT("PickSequence_MenuSection", "Level Sequence"));
+		{
+			TSharedRef<SWidget> PresetPicker = SNew(SBox)
+				.WidthOverride(300.f)
+				.HeightOverride(300.f)
+				[
+					ContentBrowser.CreateAssetPicker(AssetPickerConfig)
+				];
+
+			MenuBuilder.AddWidget(PresetPicker, FText(), true, false);
+		}
+		MenuBuilder.EndSection();
+
+		return MenuBuilder.MakeWidget();
+	}
+
+	void OnPickSequenceFromAsset(const FAssetData& AssetData)
+	{
+		FSlateApplication::Get().DismissAllMenus();
+
+		UMoviePipelineExecutorJob* CurrentJob = WeakJob.Get();
+		if (!CurrentJob)
+		{
+			return;
+		}
+
+		ULevelSequence* LevelSequence = Cast<ULevelSequence>(AssetData.GetAsset());
+		if (!LevelSequence)
+		{
+			return;
+		}
+
+		FScopedTransaction Transaction(LOCTEXT("PickJobSequence_Transaction", "Set Job Sequence"));
+
+		const bool bIsShot = false;
+		TSet<TSharedPtr<IMoviePipelineQueueTreeItem>> AffectedItems = GetMultiSelectAffectedItems(WeakQueueEditor, bIsShot);
+
+		for (TSharedPtr<IMoviePipelineQueueTreeItem> Item : AffectedItems)
+		{
+			TSharedPtr<FMoviePipelineQueueJobTreeItem> JobTreeItem = Item->AsJob();
+			if (JobTreeItem.IsValid())
+			{
+				UMoviePipelineExecutorJob* Job = JobTreeItem->WeakJob.Get();
+				if (Job)
+				{
+					Job->Modify();
+					Job->SetSequence(FSoftObjectPath(LevelSequence));
+					Job->JobName = LevelSequence->GetName();
+				}
+			}
+		}
+	}
+
 	TSharedRef<SWidget> OnGenerateConfigPresetPickerMenu()
 	{
 		UMoviePipelineExecutorJob* Job = WeakJob.Get();
+		if (!Job)
+		{
+			return SNullWidget::NullWidget;
+		}
 
 		UClass* ConfigType = Job->IsUsingGraphConfiguration() ? UMovieGraphConfig::StaticClass() : UMoviePipelinePrimaryConfig::StaticClass();
 		constexpr bool bIsShot = false;
@@ -566,16 +684,21 @@ public:
 			bIsShot,
 			FOnAssetSelected::CreateRaw(this, &FMoviePipelineQueueJobTreeItem::OnPickPresetFromAsset),
 			FExecuteAction::CreateRaw(this, &FMoviePipelineQueueJobTreeItem::OnClearNonGraphPreset),
-			FExecuteAction::CreateRaw(this, &FMoviePipelineQueueJobTreeItem::OnReplaceWithRenderGraph),
+			FExecuteAction::CreateRaw(this, &FMoviePipelineQueueJobTreeItem::OnSwitchToGraph),
 			FExecuteAction::CreateRaw(this, &FMoviePipelineQueueJobTreeItem::OnCreateNewGraphAndAssign),
-			FExecuteAction::CreateRaw(this, &FMoviePipelineQueueJobTreeItem::OnClearGraph)
+			FExecuteAction::CreateRaw(this, &FMoviePipelineQueueJobTreeItem::OnSwitchToPreset)
 			);
 	}
 
 	static TSharedRef<SWidget> OnGenerateConfigPresetPickerMenuFromClass(UClass* InClass,
 		TWeakObjectPtr<UMoviePipelineExecutorJob> TargetJob, const bool bIsShot, FOnAssetSelected InOnAssetSelected, FExecuteAction InClearNonGraphConfig,
-		FExecuteAction InNewRenderGraph, FExecuteAction InCreateNewGraphAndAssign, FExecuteAction InClearGraph)
+		FExecuteAction InSwitchToGraph, FExecuteAction InCreateNewGraphAndAssign, FExecuteAction InSwitchToPreset)
 	{
+		if (!TargetJob.IsValid())
+		{
+			return SNullWidget::NullWidget;
+		}
+
 		FMenuBuilder MenuBuilder(true, nullptr);
 		IContentBrowserSingleton& ContentBrowser = FModuleManager::LoadModuleChecked<FContentBrowserModule>("ContentBrowser").Get();
 
@@ -584,7 +707,7 @@ public:
 			const FText NoAssetsFoundWarning = InClass->IsChildOf(UMoviePipelineConfigBase::StaticClass())
 				? LOCTEXT("NoConfigs_Warning", "No Configurations Found")
 				: LOCTEXT("NoGraphs_Warning", "No Render Graphs Found");
-			
+
 			AssetPickerConfig.SelectionMode = ESelectionMode::Single;
 			AssetPickerConfig.InitialAssetViewType = EAssetViewType::List;
 			AssetPickerConfig.bFocusSearchBoxWhenOpened = true;
@@ -610,8 +733,8 @@ public:
 			if (!TargetJob->IsUsingGraphConfiguration())
 			{
 				MenuBuilder.AddMenuEntry(
-					LOCTEXT("ClearConfig_Label", "Clear Config"),
-					LOCTEXT("ClearConfig_Tooltip", "Resets the changes to the config and goes back to the defaults."),
+					LOCTEXT("ResetConfig_Label", "Reset Configuration"),
+					LOCTEXT("ResetConfig_Tooltip", "Resets the changes to the config and goes back to the defaults."),
 					FSlateIcon(),
 					FUIAction(InClearNonGraphConfig),
 					NAME_None,
@@ -620,14 +743,33 @@ public:
 			}
 			else
 			{
-				// Shots can clear their graph, meaning they will inherit from the parent graph. Primary jobs can revert to using the legacy system.
 				if (bIsShot)
 				{
+					// Shots can clear their graph, meaning they will inherit from the parent graph.
 					MenuBuilder.AddMenuEntry(
 						LOCTEXT("ClearGraph_Label", "Clear Graph"),
 						LOCTEXT("ClearGraph_Tooltip", "Remove the graph assigned to this shot. After removal, the shot will inherit the graph from the primary job."),
 						FSlateIcon(),
-						FUIAction(InClearGraph),
+						FUIAction(InSwitchToPreset),
+						NAME_None,
+						EUserInterfaceActionType::Button
+					);
+				}
+				else
+				{
+					// Primary jobs in graph mode: "Reset Configuration" reassigns the default graph from project settings.
+					MenuBuilder.AddMenuEntry(
+						LOCTEXT("ResetGraphConfig_Label", "Reset Configuration"),
+						LOCTEXT("ResetGraphConfig_Tooltip", "Resets the graph to the default render graph specified in project settings."),
+						FSlateIcon(),
+						FUIAction(FExecuteAction::CreateLambda([TargetJob]()
+						{
+							if (TargetJob.IsValid())
+							{
+								SMoviePipelineQueueEditor::AssignDefaultGraphPresetToJob(TargetJob.Get());
+								FSlateApplication::Get().DismissAllMenus();
+							}
+						})),
 						NAME_None,
 						EUserInterfaceActionType::Button
 					);
@@ -640,34 +782,63 @@ public:
 		{
 			MenuBuilder.BeginSection(NAME_None, LOCTEXT("ConfigurationType_MenuSection", "Configuration Type"));
 			{
-				FUIAction SwitchToPresetAction;
-				SwitchToPresetAction.ExecuteAction = InClearGraph;
-				SwitchToPresetAction.GetActionCheckState = FGetActionCheckState::CreateLambda([TargetJob]() -> ECheckBoxState
+				// Basic radio button
+				FUIAction SwitchToBasicAction;
+				SwitchToBasicAction.ExecuteAction = FExecuteAction::CreateLambda([TargetJob]()
 				{
-					return (TargetJob.IsValid() && TargetJob->IsUsingGraphConfiguration()) ? ECheckBoxState::Unchecked : ECheckBoxState::Checked;
+					if (TargetJob.IsValid())
+					{
+						FScopedTransaction Transaction(LOCTEXT("SetBasicConfig", "Set Basic Configuration"));
+						TargetJob->SetConfigMode(EMoviePipelineConfigMode::Basic);
+						FSlateApplication::Get().DismissAllMenus();
+					}
+				});
+				SwitchToBasicAction.GetActionCheckState = FGetActionCheckState::CreateLambda([TargetJob]() -> ECheckBoxState
+				{
+					return (TargetJob.IsValid() && TargetJob->IsUsingBasicConfiguration()) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
 				});
 
-				FUIAction SwitchToGraphAction;
-				SwitchToGraphAction.ExecuteAction = InNewRenderGraph;
-				SwitchToGraphAction.GetActionCheckState = FGetActionCheckState::CreateLambda([TargetJob]() -> ECheckBoxState
-				{
-					return (TargetJob.IsValid() && TargetJob->IsUsingGraphConfiguration()) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
-				});
-			
 				MenuBuilder.AddMenuEntry(
-					LOCTEXT("ConfigurationType_PresetLabel", "Preset"),
-					LOCTEXT("ConfigurationType_PresetTooltip", "Updates this job or shot to use a preset-based configuration."),
+					LOCTEXT("ConfigurationType_BasicLabel", "Basic"),
+					LOCTEXT("ConfigurationType_BasicTooltip", "Use a simplified set of rendering settings."),
 					FSlateIcon(),
-					SwitchToPresetAction,
+					SwitchToBasicAction,
 					NAME_None,
 					EUserInterfaceActionType::RadioButton
 				);
 
+				// Preset radio button
+				FUIAction SwitchToPresetAction;
+				SwitchToPresetAction.ExecuteAction = InSwitchToPreset;
+				SwitchToPresetAction.GetActionCheckState = FGetActionCheckState::CreateLambda([TargetJob]() -> ECheckBoxState
+				{
+					return (TargetJob.IsValid() && !TargetJob->IsUsingGraphConfiguration() && !TargetJob->IsUsingBasicConfiguration())
+						? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+				});
+
+				// Graph radio button
+				FUIAction SwitchToGraphAction;
+				SwitchToGraphAction.ExecuteAction = InSwitchToGraph;
+				SwitchToGraphAction.GetActionCheckState = FGetActionCheckState::CreateLambda([TargetJob]() -> ECheckBoxState
+				{
+					return (TargetJob.IsValid() && TargetJob->IsUsingGraphConfiguration()) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+				});
+
 				MenuBuilder.AddMenuEntry(
-					LOCTEXT("ConfigurationType_GraphLabel", "Movie Render Graph (Beta)"),
+					LOCTEXT("ConfigurationType_GraphLabel", "Movie Render Graph"),
 					LOCTEXT("ConfigurationType_GraphTooltip", "Updates this job or shot to use a graph-based configuration."),
 					FSlateIcon(),
 					SwitchToGraphAction,
+					NAME_None,
+					EUserInterfaceActionType::RadioButton
+				);
+
+				// Preset radio button
+				MenuBuilder.AddMenuEntry(
+					LOCTEXT("ConfigurationType_PresetLabel", "Legacy Preset"),
+					LOCTEXT("ConfigurationType_PresetTooltip", "Updates this job or shot to use a preset-based configuration."),
+					FSlateIcon(),
+					SwitchToPresetAction,
 					NAME_None,
 					EUserInterfaceActionType::RadioButton
 				);
@@ -675,9 +846,8 @@ public:
 			MenuBuilder.EndSection();
 		}
 
-		// If this menu is being created for a shot, only allow creating a new graph via the menu if the parent job is using a graph. Creating a
-		// graph for a shot with a parent using a preset-based configuration is not valid.
-		if (!bIsShot || (bIsShot && TargetJob->IsUsingGraphConfiguration()))
+		// "Create New Asset" is only relevant in Graph mode. Shots additionally require the parent job to be in Graph mode.
+		if (TargetJob->IsUsingGraphConfiguration())
 		{
 			MenuBuilder.BeginSection(NAME_None, LOCTEXT("CreateNewAsset_MenuSection", "Create New Asset"));
 			{
@@ -693,18 +863,22 @@ public:
 			MenuBuilder.EndSection();
 		}
 
-		MenuBuilder.BeginSection(NAME_None, LOCTEXT("ImportConfig_MenuSection", "Import Configuration"));
+		// Asset picker is not applicable in Basic mode (Basic config is edited directly in the details panel).
+		if (!TargetJob->IsUsingBasicConfiguration())
 		{
-			TSharedRef<SWidget> PresetPicker = SNew(SBox)
-				.WidthOverride(300.f)
-				.HeightOverride(300.f)
-				[
-					ContentBrowser.CreateAssetPicker(AssetPickerConfig)
-				];
+			MenuBuilder.BeginSection(NAME_None, LOCTEXT("ImportConfig_MenuSection", "Import Configuration"));
+			{
+				TSharedRef<SWidget> PresetPicker = SNew(SBox)
+					.WidthOverride(300.f)
+					.HeightOverride(300.f)
+					[
+						ContentBrowser.CreateAssetPicker(AssetPickerConfig)
+					];
 
-			MenuBuilder.AddWidget(PresetPicker, FText(), true, false);
+				MenuBuilder.AddWidget(PresetPicker, FText(), true, false);
+			}
+			MenuBuilder.EndSection();
 		}
-		MenuBuilder.EndSection();
 
 		return MenuBuilder.MakeWidget();
 	}
@@ -728,10 +902,10 @@ TSharedRef<SWidget> SQueueJobListRow::GenerateWidgetForColumn(const FName& Colum
 	if (ColumnName == NAME_Enabled)
 	{
 		return SNew(SBox)
-			.WidthOverride(16)
+			.HAlign(HAlign_Center)
+			.VAlign(VAlign_Center)
 		  	[
 				SNew(SCheckBox)
-				.Style(FMovieRenderPipelineStyle::Get(), "MovieRenderPipeline.Setting.Switch")
 				.IsFocusable(false)
 				.IsChecked(Item.Get(), &FMoviePipelineQueueJobTreeItem::GetCheckState)
 				.OnCheckStateChanged(Item.Get(), &FMoviePipelineQueueJobTreeItem::SetCheckState)
@@ -746,16 +920,53 @@ TSharedRef<SWidget> SQueueJobListRow::GenerateWidgetForColumn(const FName& Colum
 				SNew(SHorizontalBox)
 				+SHorizontalBox::Slot()
 				.AutoWidth()
-				.Padding(0, 0, 6, 0)
+				.Padding(0, 0, 10, 0)
 				[
 					SNew(SExpanderArrow, SharedThis(this))
 				]
 
 				+SHorizontalBox::Slot()
+				.AutoWidth()
+				.Padding(0, 0, 4, 0)
+				.VAlign(VAlign_Center)
+				[
+					SNew(SImage)
+					.Image(FAppStyle::Get().GetBrush("ClassIcon.CameraComponent"))
+					.DesiredSizeOverride(FVector2D(16.f, 16.f))
+					.ColorAndOpacity(FSlateColor::UseForeground())
+				]
+
+				+SHorizontalBox::Slot()
 				.FillWidth(1.f)
+				.VAlign(VAlign_Center)
 				[
 					SNew(STextBlock)
 					.Text(Item.Get(), &FMoviePipelineQueueJobTreeItem::GetJobName)
+				]
+
+				// Sequence picker dropdown
+				+SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				.HAlign(HAlign_Right)
+				.Padding(4, 0, 4, 0)
+				[
+					SNew(SComboButton)
+					.ContentPadding(1)
+					.IsEnabled(Item.Get(), &FMoviePipelineQueueJobTreeItem::IsConfigEditingEnabled)
+					.OnGetMenuContent(Item.Get(), &FMoviePipelineQueueJobTreeItem::OnGenerateSequencePickerMenu)
+					.HasDownArrow(false)
+					.ButtonContent()
+					[
+						SNew(SBox)
+						.Padding(FMargin(2, 0))
+						[
+							SNew(STextBlock)
+							.TextStyle(FAppStyle::Get(), "NormalText.Important")
+							.Font(FAppStyle::Get().GetFontStyle("FontAwesome.10"))
+							.Text(FEditorFontGlyphs::Caret_Down)
+						]
+					]
 				]
 			];
 	}
@@ -766,27 +977,28 @@ TSharedRef<SWidget> SQueueJobListRow::GenerateWidgetForColumn(const FName& Colum
 
 		// Preset Label
 		+ SHorizontalBox::Slot()
-		.AutoWidth()
-		.VAlign(VAlign_Center)
-		.Padding(2, 0)
-		[
-			SNew(SHyperlink)
-			.Text(TAttribute<FText>::Create(TAttribute<FText>::FGetter::CreateSP(Item.Get(), &FMoviePipelineQueueJobTreeItem::GetPrimaryConfigLabel)))
-			.OnNavigate(Item.Get(), &FMoviePipelineQueueJobTreeItem::OnEditPrimaryConfigForJob)
-		]
-
-		+ SHorizontalBox::Slot()
-		.AutoWidth()
-		[
-			SNew(STextBlock)
-			.Text(LOCTEXT("ModifiedConfigIndicator", "*"))
-			.Visibility(Item.Get(), &FMoviePipelineQueueJobTreeItem::GetPrimaryConfigModifiedVisibility)
-		]
-
-		+ SHorizontalBox::Slot()
 		.FillWidth(1.f)
+		.HAlign(HAlign_Left)
+		.VAlign(VAlign_Center)
+		.Padding(4, 0)
 		[
-			SNullWidget::NullWidget
+			SNew(SWidgetSwitcher)
+			.WidgetIndex(Item.Get(), &FMoviePipelineQueueJobTreeItem::GetConfigLabelWidgetIndex)
+
+			// Index 0: Basic config — plain text, no hyperlink
+			+ SWidgetSwitcher::Slot()
+			[
+				SNew(STextBlock)
+				.Text(TAttribute<FText>::Create(TAttribute<FText>::FGetter::CreateSP(Item.Get(), &FMoviePipelineQueueJobTreeItem::GetPrimaryConfigLabel)))
+			]
+
+			// Index 1: Preset/graph config — hyperlink to open preset picker
+			+ SWidgetSwitcher::Slot()
+			[
+				SNew(SHyperlink)
+				.Text(TAttribute<FText>::Create(TAttribute<FText>::FGetter::CreateSP(Item.Get(), &FMoviePipelineQueueJobTreeItem::GetPrimaryConfigLabelWithModifiedIndicator)))
+				.OnNavigate(Item.Get(), &FMoviePipelineQueueJobTreeItem::OnEditPrimaryConfigForJob)
+			]
 		]
 
 		// Dropdown Arrow
@@ -819,6 +1031,7 @@ TSharedRef<SWidget> SQueueJobListRow::GenerateWidgetForColumn(const FName& Colum
 			.IsEnabled(Item.Get(), &FMoviePipelineQueueJobTreeItem::IsEnabled)
 			.VAlign(VAlign_Center)
 			.HAlign(HAlign_Left)
+			.Padding(FMargin(5, 0))
 			[
 				SNew(SHyperlink)
 					.Text(Item.Get(), &FMoviePipelineQueueJobTreeItem::GetOutputLabel)
@@ -829,26 +1042,30 @@ TSharedRef<SWidget> SQueueJobListRow::GenerateWidgetForColumn(const FName& Colum
 	}
 	else if(ColumnName == NAME_Status)
 	{
-		return SNew(SWidgetSwitcher)
-			.WidgetIndex(Item.Get(), &FMoviePipelineQueueJobTreeItem::GetStatusIndex)
-			.IsEnabled(Item.Get(), &FMoviePipelineQueueJobTreeItem::IsEnabled)
-
-			// Status Message Label
-			+ SWidgetSwitcher::Slot()
-			.VAlign(VAlign_Center)
-			.HAlign(HAlign_Center)
+		return SNew(SBox)
+			.Padding(FMargin(5, 0))
 			[
-				SNew(STextBlock)
-				.Text(Item.Get(), &FMoviePipelineQueueJobTreeItem::GetStatusMessage)
-			]
+				SNew(SWidgetSwitcher)
+				.WidgetIndex(Item.Get(), &FMoviePipelineQueueJobTreeItem::GetStatusIndex)
+				.IsEnabled(Item.Get(), &FMoviePipelineQueueJobTreeItem::IsEnabled)
 
-			// Progress Bar
-		+ SWidgetSwitcher::Slot()
-			.VAlign(VAlign_Center)
-			.HAlign(HAlign_Fill)
-			[
-				SNew(SProgressBar)
-				.Percent(Item.Get(), &FMoviePipelineQueueJobTreeItem::GetProgressPercent)
+				// Status Message Label
+				+ SWidgetSwitcher::Slot()
+				.VAlign(VAlign_Center)
+				.HAlign(HAlign_Center)
+				[
+					SNew(STextBlock)
+					.Text(Item.Get(), &FMoviePipelineQueueJobTreeItem::GetStatusMessage)
+				]
+
+				// Progress Bar
+				+ SWidgetSwitcher::Slot()
+				.VAlign(VAlign_Center)
+				.HAlign(HAlign_Fill)
+				[
+					SNew(SProgressBar)
+					.Percent(Item.Get(), &FMoviePipelineQueueJobTreeItem::GetProgressPercent)
+				]
 			];
 
 	}
@@ -1111,6 +1328,17 @@ struct FMoviePipelineShotItem : IMoviePipelineQueueTreeItem
 		UMoviePipelineExecutorShot* Shot = WeakShot.Get();
 		if (Shot)
 		{
+			if (Shot->IsUsingBasicConfiguration())
+			{
+				const UMoviePipelineBasicConfig* ShotConfig = Shot->GetBasicShotConfig();
+				if (ShotConfig && ShotConfig->HasAnyOverrides())
+				{
+					return LOCTEXT("BasicShotOverrideLabel", "Basic (Override)");
+				}
+
+				return LOCTEXT("BasicShotInheritLabel", "Basic");
+			}
+
 			if (Shot->IsUsingGraphConfiguration())
 			{
 				if (const UMovieGraphConfig* GraphConfig = Shot->GetGraphPreset())
@@ -1304,11 +1532,17 @@ struct FMoviePipelineShotItem : IMoviePipelineQueueTreeItem
 	{
 		if (const UMoviePipelineExecutorShot* Shot = WeakShot.Get())
 		{
+			// Basic-mode configs are always saved directly on the job, so there's no external asset to be dirty.
+			if (Shot->IsUsingBasicConfiguration())
+			{
+				return EVisibility::Collapsed;
+			}
+
 			if (const UMovieGraphConfig* GraphPreset = Shot->GetGraphPreset())
 			{
 				return GraphPreset->GetPackage()->IsDirty() ? EVisibility::Visible : EVisibility::Collapsed;
 			}
-		
+
 			if (Shot->GetShotOverrideConfiguration() && (Shot->GetShotOverridePresetOrigin() == nullptr))
 			{
 				return EVisibility::Visible;
@@ -1316,6 +1550,21 @@ struct FMoviePipelineShotItem : IMoviePipelineQueueTreeItem
 		}
 
 		return EVisibility::Collapsed;
+	}
+
+	FText GetShotConfigLabelWithModifiedIndicator() const
+	{
+		if (GetShotConfigModifiedVisibility() == EVisibility::Visible)
+		{
+			return FText::Format(INVTEXT("{0} *"), GetShotConfigLabel());
+		}
+		return GetShotConfigLabel();
+	}
+
+	int32 GetShotConfigLabelWidgetIndex() const
+	{
+		UMoviePipelineExecutorShot* Shot = WeakShot.Get();
+		return (Shot && Shot->IsUsingBasicConfiguration()) ? 0 : 1;
 	}
 
 	void OnEditConfigForShot()
@@ -1328,15 +1577,15 @@ struct FMoviePipelineShotItem : IMoviePipelineQueueTreeItem
 		const UMoviePipelineExecutorShot* Shot = WeakShot.Get();
 		UClass* ConfigType = Shot && Shot->IsUsingGraphConfiguration() ? UMovieGraphConfig::StaticClass() : UMoviePipelineShotConfig::StaticClass();
 		constexpr bool bIsShot = true;
-		const FExecuteAction ReplaceWithGraph = nullptr;
-		
+		const FExecuteAction SwitchToGraph = nullptr;
+
 		return FMoviePipelineQueueJobTreeItem::OnGenerateConfigPresetPickerMenuFromClass(
 			ConfigType,
 			WeakJob,
 			bIsShot,
 			FOnAssetSelected::CreateRaw(this, &FMoviePipelineShotItem::OnPickShotPresetFromAsset),
 			FExecuteAction::CreateRaw(this, &FMoviePipelineShotItem::OnClearNonGraphPreset),
-			ReplaceWithGraph,
+			SwitchToGraph,
 			FExecuteAction::CreateRaw(this, &FMoviePipelineShotItem::OnCreateNewGraphAndAssign),
 			FExecuteAction::CreateRaw(this, &FMoviePipelineShotItem::OnClearGraph)
 			);
@@ -1354,7 +1603,19 @@ void SQueueShotListRow::Construct(const FArguments& InArgs, const TSharedRef<STa
 
 TSharedRef<SWidget> SQueueShotListRow::GenerateWidgetForColumn(const FName& ColumnName)
 {
-	if (ColumnName == SQueueJobListRow::NAME_JobName)
+	if (ColumnName == SQueueJobListRow::NAME_Enabled)
+	{
+		return SNew(SBox)
+			.HAlign(HAlign_Center)
+			.VAlign(VAlign_Center)
+			[
+				SNew(SCheckBox)
+				.IsFocusable(false)
+				.IsChecked(Item.Get(), &FMoviePipelineShotItem::GetCheckState)
+				.OnCheckStateChanged(Item.Get(), &FMoviePipelineShotItem::SetCheckState)
+			];
+	}
+	else if (ColumnName == SQueueJobListRow::NAME_JobName)
 	{
 		return SNew(SBox)
 		.Padding(2.0f)
@@ -1362,17 +1623,22 @@ TSharedRef<SWidget> SQueueShotListRow::GenerateWidgetForColumn(const FName& Colu
 			SNew(SHorizontalBox)
 			.IsEnabled(Item.Get(), &FMoviePipelineShotItem::IsEnabled)
 
-			// Toggle Checkbox for deciding to render or not.
 			+ SHorizontalBox::Slot()
 			.AutoWidth()
-			.Padding(4, 4)
+			.Padding(0, 0, 0, 0)
+			[
+				SNew(SExpanderArrow, SharedThis(this))
+			]
+
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.Padding(0, 0, 4, 0)
 			.VAlign(VAlign_Center)
 			[
-				SNew(SCheckBox)
-				.Style(FMovieRenderPipelineStyle::Get(), "MovieRenderPipeline.Setting.Switch")
-				.IsFocusable(false)
-				.IsChecked(Item.Get(), &FMoviePipelineShotItem::GetCheckState)
-				.OnCheckStateChanged(Item.Get(), &FMoviePipelineShotItem::SetCheckState)
+				SNew(SImage)
+				.Image(FAppStyle::Get().GetBrush("Sequencer.Tracks.CinematicShot"))
+				.DesiredSizeOverride(FVector2D(16.f, 16.f))
+				.ColorAndOpacity(FSlateColor::UseForeground())
 			]
 
 			// Shot Name Label
@@ -1392,27 +1658,28 @@ TSharedRef<SWidget> SQueueShotListRow::GenerateWidgetForColumn(const FName& Colu
 
 		// Preset Label
 		+ SHorizontalBox::Slot()
-		.AutoWidth()
-		.VAlign(VAlign_Center)
-		.Padding(2, 0)
-		[
-			SNew(SHyperlink)
-			.Text(TAttribute<FText>::Create(TAttribute<FText>::FGetter::CreateSP(Item.Get(), &FMoviePipelineShotItem::GetShotConfigLabel)))
-			.OnNavigate(Item.Get(), &FMoviePipelineShotItem::OnEditConfigForShot)
-		]
-
-		+ SHorizontalBox::Slot()
-		.AutoWidth()
-		[
-			SNew(STextBlock)
-			.Text(LOCTEXT("ModifiedShotConfigIndicator", "*"))
-			.Visibility(Item.Get(), &FMoviePipelineShotItem::GetShotConfigModifiedVisibility)
-		]
-
-		+ SHorizontalBox::Slot()
 		.FillWidth(1.f)
+		.HAlign(HAlign_Left)
+		.VAlign(VAlign_Center)
+		.Padding(4, 0)
 		[
-			SNullWidget::NullWidget
+			SNew(SWidgetSwitcher)
+			.WidgetIndex(Item.Get(), &FMoviePipelineShotItem::GetShotConfigLabelWidgetIndex)
+
+			// Index 0: Basic config — plain text, no hyperlink
+			+ SWidgetSwitcher::Slot()
+			[
+				SNew(STextBlock)
+				.Text(TAttribute<FText>::Create(TAttribute<FText>::FGetter::CreateSP(Item.Get(), &FMoviePipelineShotItem::GetShotConfigLabel)))
+			]
+
+			// Index 1: Preset/graph config — hyperlink to open preset picker
+			+ SWidgetSwitcher::Slot()
+			[
+				SNew(SHyperlink)
+				.Text(TAttribute<FText>::Create(TAttribute<FText>::FGetter::CreateSP(Item.Get(), &FMoviePipelineShotItem::GetShotConfigLabelWithModifiedIndicator)))
+				.OnNavigate(Item.Get(), &FMoviePipelineShotItem::OnEditConfigForShot)
+			]
 		]
 
 		// Dropdown Arrow
@@ -1445,35 +1712,39 @@ TSharedRef<SWidget> SQueueShotListRow::GenerateWidgetForColumn(const FName& Colu
 	}
 	else if (ColumnName == SQueueJobListRow::NAME_Status)
 	{
-		return SNew(SWidgetSwitcher)
-			.WidgetIndex(Item.Get(), &FMoviePipelineShotItem::GetStatusIndex)
-			.IsEnabled(Item.Get(), &FMoviePipelineShotItem::IsEnabled)
-
-			// Ready Label
-			+ SWidgetSwitcher::Slot()
-			.VAlign(VAlign_Center)
-			.HAlign(HAlign_Fill)
+		return SNew(SBox)
+			.Padding(FMargin(5, 0))
 			[
-				SNew(STextBlock)
-				.Text(LOCTEXT("PendingJobStatusReady_Label", "Ready"))
-			]
+				SNew(SWidgetSwitcher)
+				.WidgetIndex(Item.Get(), &FMoviePipelineShotItem::GetStatusIndex)
+				.IsEnabled(Item.Get(), &FMoviePipelineShotItem::IsEnabled)
 
-			// Progress Bar
-			+ SWidgetSwitcher::Slot()
-			.VAlign(VAlign_Center)
-			.HAlign(HAlign_Fill)
-			[
-				SNew(SProgressBar)
-				.Percent(Item.Get(), &FMoviePipelineShotItem::GetProgressPercent)
-			]
+				// Ready Label
+				+ SWidgetSwitcher::Slot()
+				.VAlign(VAlign_Center)
+				.HAlign(HAlign_Fill)
+				[
+					SNew(STextBlock)
+					.Text(LOCTEXT("PendingJobStatusReady_Label", "Ready"))
+				]
 
-			// Completed
-			+ SWidgetSwitcher::Slot()
-			.VAlign(VAlign_Center)
-			.HAlign(HAlign_Fill)
-			[
-				SNew(STextBlock)
-				.Text(LOCTEXT("PendingJobStatusCompleted_Label", "Completed!"))
+				// Progress Bar
+				+ SWidgetSwitcher::Slot()
+				.VAlign(VAlign_Center)
+				.HAlign(HAlign_Fill)
+				[
+					SNew(SProgressBar)
+					.Percent(Item.Get(), &FMoviePipelineShotItem::GetProgressPercent)
+				]
+
+				// Completed
+				+ SWidgetSwitcher::Slot()
+				.VAlign(VAlign_Center)
+				.HAlign(HAlign_Fill)
+				[
+					SNew(STextBlock)
+					.Text(LOCTEXT("PendingJobStatusCompleted_Label", "Completed!"))
+				]
 			];
 	}
 
@@ -1508,19 +1779,22 @@ void SMoviePipelineQueueEditor::Construct(const FArguments& InArgs)
 			SNew(SHeaderRow)
 
 			+ SHeaderRow::Column(SQueueJobListRow::NAME_Enabled)
-			.FillWidth(0.05f)
+			.FixedWidth(24.f)
 			.DefaultLabel(FText::FromString(TEXT(" ")))
 
 			+ SHeaderRow::Column(SQueueJobListRow::NAME_JobName)
 			.FillWidth(0.25f)
+			.MinSize(80.f)
 			.DefaultLabel(LOCTEXT("QueueHeaderJobName_Text", "Job"))
 
 			+ SHeaderRow::Column(SQueueJobListRow::NAME_Settings)
 			.FillWidth(0.25f)
-			.DefaultLabel(LOCTEXT("QueueHeaderSettings_Text", "Settings"))
+			.MinSize(80.f)
+			.DefaultLabel(LOCTEXT("QueueHeaderSettings_Text", "Configuration"))
 
 			+ SHeaderRow::Column(SQueueJobListRow::NAME_Output)
 			.FillWidth(0.45f)
+			.MinSize(80.f)
 			.DefaultLabel(LOCTEXT("QueueHeaderOutput_Text", "Output"))
 
 			+ SHeaderRow::Column(SQueueJobListRow::NAME_Status)
@@ -1647,29 +1921,7 @@ TSharedRef<SWidget> SMoviePipelineQueueEditor::OnGenerateNewJobFromAssetMenu()
 
 void SMoviePipelineQueueEditor::AssignDefaultGraphPresetToJob(UMoviePipelineExecutorJob* InJob)
 {
-	if(!InJob)
-	{
-		return;
-	}
-	
-	FScopedTransaction Transaction(LOCTEXT("ConvertJobToGraphConfig_Transaction", "Convert Job to Graph Config"));
-	InJob->Modify();
-
-	const UMovieRenderPipelineProjectSettings* ProjectSettings = GetDefault<UMovieRenderPipelineProjectSettings>();
-	const TSoftObjectPtr<UMovieGraphConfig> ProjectDefaultGraph = ProjectSettings->DefaultGraph;
-	if (const UMovieGraphConfig* DefaultGraph = ProjectDefaultGraph.LoadSynchronous())
-	{
-		InJob->SetGraphPreset(DefaultGraph);
-	}
-	else
-	{
-		FNotificationInfo Info(LOCTEXT("ConvertJobToGraphConfig_InvalidGraphNotification", "Unable to Convert Job"));
-		Info.SubText = LOCTEXT("ConvertJobToGraphConfig_InvalidGraphNotificationSubtext", "The Graph Asset specified in Project Settings (Movie Render Pipeline > Default Graph) could not be loaded.");
-		Info.Image = FAppStyle::GetBrush(TEXT("Icons.Warning"));
-		Info.ExpireDuration = 5.0f;
-
-		FSlateNotificationManager::Get().AddNotification(Info);
-	}
+	UMoviePipelineEditorBlueprintLibrary::AssignDefaultGraphPresetToJob(InJob);
 }
 
 UE_ENABLE_OPTIMIZATION_SHIP
@@ -1708,30 +1960,10 @@ void SMoviePipelineQueueEditor::OnCreateJobFromAsset(const FAssetData& InAsset)
 		}
 	}
 
-	const UMovieRenderPipelineProjectSettings* ProjectSettings = GetDefault<UMovieRenderPipelineProjectSettings>();
-	const UClass* DefaultPipeline = Cast<UClass>(ProjectSettings->DefaultPipeline.TryLoad());
 	for (UMoviePipelineExecutorJob* NewJob : NewJobs)
 	{
 		PendingJobsToSelect.Add(NewJob);
-		
-		{
-			// The job configuration is already set up with an empty configuration, but we'll try and use their last used preset 
-			// (or a engine supplied default) for better user experience. 
-			if (ProjectSettings->LastPresetOrigin.IsValid())
-			{
-				NewJob->SetPresetOrigin(ProjectSettings->LastPresetOrigin.Get());
-			}
-		}
-
-		// Ensure the job has the settings specified by the project settings added. If they're already added
-		// we don't modify the object so that we don't make it confused about whether or not you've modified the preset.
-		UMoviePipelineEditorBlueprintLibrary::EnsureJobHasDefaultSettings(NewJob);
-
-		// If the default class is a movie graph, assign the default graph
-		if (DefaultPipeline && DefaultPipeline == UMovieGraphPipeline::StaticClass())
-		{
-			AssignDefaultGraphPresetToJob(NewJob);
-		}
+		UMoviePipelineEditorBlueprintLibrary::ApplyDefaultConfigurationTypeToJob(NewJob);
 	}
 }
 
@@ -2025,6 +2257,19 @@ void SMoviePipelineQueueEditor::OnJobSelectionChanged_Impl(TSharedPtr<IMoviePipe
 	}
 
 	OnJobSelectionChanged.ExecuteIfBound(SelectedJobs, SelectedShots);
+}
+
+TArray<UMoviePipelineExecutorJob*> SMoviePipelineQueueEditor::GetSelectedJobs() const
+{
+	TArray<UMoviePipelineExecutorJob*> Jobs;
+	for (const TSharedPtr<IMoviePipelineQueueTreeItem>& Item : TreeView->GetSelectedItems())
+	{
+		if (UMoviePipelineExecutorJob* Job = Item->GetOwningJob())
+		{
+			Jobs.AddUnique(Job);
+		}
+	}
+	return Jobs;
 }
 
 void SMoviePipelineQueueEditor::OnQueueLoaded()

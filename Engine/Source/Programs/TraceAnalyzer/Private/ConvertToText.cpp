@@ -7,13 +7,20 @@
 #include "Containers/UnrealString.h"
 #include "HAL/PlatformTime.h"
 #include "Templates/UniquePtr.h"
+
+// TraceAnalysis
 #include "Trace/Analysis.h"
 #include "Trace/Analyzer.h"
 #include "Trace/DataStream.h"
+#include "TraceAnalysisDebug.h"
 
+// TraceAnalyzer
 #include "Command.h"
 #include "Io.h"
 #include "TextSerializer.h"
+#include "TraceAnalyzer.h"
+
+#include <type_traits>
 
 namespace UE
 {
@@ -77,8 +84,13 @@ private:
 	virtual void OnVersion(uint32 InTransportVersion, uint32 InProtocolVersion) override;
 	virtual bool OnNewEvent(uint16 RouteId, const FEventTypeInfo& TypeInfo) override;
 	virtual bool OnEvent(uint16 RouteId, EStyle, const FOnEventContext& Context) override;
-	uint32 GetTotalEventSize(EStyle Style, const FOnEventContext& Context) const;
 	void DefineTimer(uint32 SpecId, const TCHAR* TimerName);
+
+	void WriteArrayHex(FTextSerializer& Serializer, TConstArrayView<uint8> ArrayView, uint32 MaxCount) const;
+
+	template <typename ValueType>
+	void WriteArray(FTextSerializer& Serializer, const TArrayReader<ValueType>& Reader, uint32 MaxCount) const;
+
 	void ConvertToTextEventBatch(const FOnEventContext& Context, FTextSerializer& Serializer, const uint8* BufferPtr, uint32 BufferSize);
 	void ConvertToTextEventBatchV2(const FOnEventContext& Context, FTextSerializer& Serializer, const uint8* BufferPtr, uint32 BufferSize);
 	void PrintUnknownTimers(FTextSerializer& Serializer);
@@ -991,26 +1003,35 @@ bool FConvertToTextAnalyzer::OnNewEvent(uint16 RouteId, const FEventTypeInfo& Ty
 		Serializer.BeginAttribute();
 		Serializer.WriteKey("Flags");
 		Serializer.Append("\"");
-		const uint8 EventFlags = TypeInfo.GetFlags();
-		if ((EventFlags & (uint8)EEventFlags::Definition) != 0)
+
+		IAnalyzer::EEventFlags EventFlags = TypeInfo.GetFlags();
+		if (TypeInfo.IsDefinition())
 		{
 			Serializer.Append("Definition|");
+			EnumRemoveFlags(EventFlags, IAnalyzer::EEventFlags::Definition);
 		}
-		if ((EventFlags & (uint8)EEventFlags::Important) != 0)
+		if (TypeInfo.IsImportant())
 		{
 			Serializer.Append("Important|");
+			EnumRemoveFlags(EventFlags, IAnalyzer::EEventFlags::Important);
 		}
-		if ((EventFlags & (uint8)EEventFlags::MaybeHasAux) != 0)
+		if (TypeInfo.MaybeHasAux())
 		{
 			Serializer.Append("MaybeHasAux|");
+			EnumRemoveFlags(EventFlags, IAnalyzer::EEventFlags::MaybeHasAux);
 		}
-		if ((EventFlags & (uint8)EEventFlags::NoSync) != 0)
+		if (TypeInfo.IsNoSync())
 		{
 			Serializer.Append("NoSync");
+			EnumRemoveFlags(EventFlags, IAnalyzer::EEventFlags::NoSync);
 		}
 		else
 		{
 			Serializer.Append("Sync");
+		}
+		if ((uint32)EventFlags != 0)
+		{
+			Serializer.Appendf("|%u", (uint32)EventFlags);
 		}
 		Serializer.Append("\"");
 		Serializer.EndAttribute();
@@ -1033,43 +1054,92 @@ bool FConvertToTextAnalyzer::OnNewEvent(uint16 RouteId, const FEventTypeInfo& Ty
 		/** The size of the field's data in bytes. */
 		Serializer.WriteAttributeInteger("Size", FieldInfo.GetSize());
 
+		/** Is this field signed? */
+		Serializer.WriteAttributeBool("IsSigned", FieldInfo.IsSigned());
+
+		/** Is this field an array-type field? */
+		Serializer.WriteAttributeBool("IsArray", FieldInfo.IsArray());
+
 		Serializer.BeginAttribute();
 		/** What type of field is this? */
 		Serializer.WriteKey("Type");
+
+		using EType = UE::Trace::IAnalyzer::FEventFieldInfo::EType;
 		switch (FieldInfo.GetType())
 		{
-		case IAnalyzer::FEventFieldInfo::EType::Integer: // int64
+		case EType::Integer:
+		{
 			Serializer.Append("Integer");
+			if (FieldInfo.IsSigned())
+			{
+				switch (FieldInfo.GetTypeSize())
+				{
+				case 1: // int8
+				case 2: // int16
+				case 4: // int32
+				case 8: // int64
+					Serializer.Appendf(" (int%d%s)", 8 * FieldInfo.GetTypeSize(), FieldInfo.IsArray() ? "[]" : "");
+					break;
+				default:
+					Serializer.Appendf(" (%d bytes/element)", FieldInfo.GetTypeSize());
+				}
+			}
+			else
+			{
+				switch (FieldInfo.GetTypeSize())
+				{
+				case 1: // uint8
+				case 2: // uint16
+				case 4: // uint32
+				case 8: // uint64
+					Serializer.Appendf(" (uint%d%s)", 8 * FieldInfo.GetTypeSize(), FieldInfo.IsArray() ? "[]" : "");
+					break;
+				default:
+					Serializer.Appendf(" (%d bytes/element)", FieldInfo.GetTypeSize());
+				}
+			}
 			break;
-		case IAnalyzer::FEventFieldInfo::EType::Float: // double
-			Serializer.Append("Float");
+		}
+		case EType::Float: // Float32 or Float64
+		{
+			Serializer.Appendf("Float");
+			switch (FieldInfo.GetTypeSize())
+			{
+			case 4: // float
+				Serializer.Appendf(" (float%s)", FieldInfo.IsArray() ? "[]" : "");
+				break;
+			case 8: // double
+				Serializer.Appendf(" (double%s)", FieldInfo.IsArray() ? "[]" : "");
+				break;
+			default:
+				Serializer.Appendf(" (%d bytes/element)", FieldInfo.GetTypeSize());
+			}
 			break;
-		case IAnalyzer::FEventFieldInfo::EType::AnsiString:
+		}
+		case EType::AnsiString:
 			Serializer.Append("AnsiString");
 			break;
-		case IAnalyzer::FEventFieldInfo::EType::WideString:
+		case EType::WideString:
 			Serializer.Append("WideString");
 			break;
-		case IAnalyzer::FEventFieldInfo::EType::Reference8:
+		case EType::Reference8:
 			Serializer.Append("Reference8");
 			break;
-		case IAnalyzer::FEventFieldInfo::EType::Reference16:
+		case EType::Reference16:
 			Serializer.Append("Reference16");
 			break;
-		case IAnalyzer::FEventFieldInfo::EType::Reference32:
+		case EType::Reference32:
 			Serializer.Append("Reference32");
 			break;
-		case IAnalyzer::FEventFieldInfo::EType::Reference64:
+		case EType::Reference64:
 			Serializer.Append("Reference64");
 			break;
 		default:
 			Serializer.WriteValueUInt32(static_cast<uint32>(FieldInfo.GetType()));
+			Serializer.Appendf(" (%d bytes/element)", FieldInfo.GetTypeSize());
 			break;
 		}
 		Serializer.EndAttribute();
-
-		/** Is this field an array-type field? */
-		Serializer.WriteAttributeBool("IsArray", FieldInfo.IsArray());
 
 		Serializer.EndField();
 	}
@@ -1177,11 +1247,11 @@ bool FConvertToTextAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEven
 
 	EventsTotalSize += TotalEventSize;
 
-	const bool bHasAttachment = ((TypeInfo.GetFlags() & (uint8)EEventFlags::Important) == 0) &&
+	const bool bHasAttachment = !TypeInfo.IsImportant() &&
 								(AuxSize == 0) &&
 								(RawSize > FixedSize) &&
 								(AttachmentSize > 0) &&
-								EventData.GetAttachment() != nullptr;
+								(EventData.GetAttachment() != nullptr);
 
 	bool bEmitSizeStats = false;
 
@@ -1242,13 +1312,15 @@ bool FConvertToTextAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEven
 			}
 		}
 
+		using EType = UE::Trace::IAnalyzer::FEventFieldInfo::EType;
+
 		Serializer.BeginAttribute();
 		Serializer.WriteKey(FieldInfo.GetName());
 		if (FieldInfo.IsArray())
 		{
 			switch (FieldInfo.GetType())
 			{
-				case FEventFieldInfo::EType::Integer: // int64
+				case EType::Integer:
 				{
 #if 0
 					// Probe element size...
@@ -1284,101 +1356,104 @@ bool FConvertToTextAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEven
 
 					if (FieldInfo.IsSigned())
 					{
-						Serializer.BeginArray();
-						const TArrayReader<int64>& Reader = EventData.GetArray<int64>(FieldInfo.GetName());
-						const uint32 ArrayCount = Reader.Num();
-						const uint32 ActualCount = FMath::Min(ArrayCount, 8u);
-						for (uint32 ArrayIndex = 0; ArrayIndex < ActualCount; ++ArrayIndex)
+						switch (FieldInfo.GetTypeSize())
 						{
-							if (ArrayIndex != 0)
+							case 1: // int8
 							{
-								Serializer.NextArrayElement();
+								const TArrayReader<int8>& Reader = EventData.GetArray<int8>(FieldInfo.GetName());
+								WriteArray<int8>(Serializer, Reader, 64);
+								break;
 							}
-							const int64 Value = Reader[ArrayIndex];
-							Serializer.WriteValueInt64Auto(Value);
-						}
-						if (ActualCount != ArrayCount)
-						{
-							Serializer.Appendf(" ... | %u elements", ArrayCount);
-						}
-						Serializer.EndArray();
+							case 2: // int16
+							{
+								const TArrayReader<int16>& Reader = EventData.GetArray<int16>(FieldInfo.GetName());
+								WriteArray<int16>(Serializer, Reader, 32);
+								break;
+							}
+							case 4: // int32
+							{
+								const TArrayReader<int32>& Reader = EventData.GetArray<int32>(FieldInfo.GetName());
+								WriteArray<int32>(Serializer, Reader, 16);
+								break;
+							}
+							case 8: // int64
+							{
+								const TArrayReader<int64>& Reader = EventData.GetArray<int64>(FieldInfo.GetName());
+								WriteArray<int64>(Serializer, Reader, 8);
+								break;
+							}
+							default:
+							{
+								const TArrayReader<uint8>& Reader = EventData.GetArray<uint8>(FieldInfo.GetName());
+								WriteArrayHex(Serializer, TConstArrayView<uint8>((const uint8*)Reader.GetData(), (int32)Reader.Num()), 32);
+							}
+						} // switch (FieldInfo.GetTypeSize())
 					}
 					else // unsigned
 					{
-						const TArrayReader<uint8>& Reader8 = EventData.GetArray<uint8>(FieldInfo.GetName());
-						const uint8* Data8 = Reader8.GetData();
-						if (Data8)
+						switch (FieldInfo.GetTypeSize())
 						{
-							// Write array as 0x[00 01 ... FF]
-							Serializer.Append("0x");
-							Serializer.BeginArray();
-							const uint32 ArrayCount = Reader8.Num();
-							const uint32 ActualCount = FMath::Min(ArrayCount, 32u);
-							for (uint32 ArrayIndex = 0; ArrayIndex < ActualCount; ++ArrayIndex)
+							case 1: // uint8
 							{
-								if (ArrayIndex != 0)
-								{
-									Serializer.NextArrayElement();
-								}
-								const uint8 Value8 = Reader8[ArrayIndex];
-								const uint32 Value = (uint32)Data8[ArrayIndex];
-								check(Value8 == Data8[ArrayIndex]);
-								Serializer.Appendf("%02X", Value);
+								const TArrayReader<uint8>& Reader = EventData.GetArray<uint8>(FieldInfo.GetName());
+								//WriteArray<uint8>(Serializer, Reader, 64);
+								WriteArrayHex(Serializer, TConstArrayView<uint8>((const uint8*)Reader.GetData(), (int32)Reader.Num()), 32);
+								break;
 							}
-							if (ActualCount != ArrayCount)
+							case 2: // uint16
 							{
-								Serializer.Appendf(" ... | %u bytes", ArrayCount);
+								const TArrayReader<uint16>& Reader = EventData.GetArray<uint16>(FieldInfo.GetName());
+								WriteArray<uint16>(Serializer, Reader, 32);
+								break;
 							}
-							Serializer.EndArray();
+							case 4: // uint32
+							{
+								const TArrayReader<uint32>& Reader = EventData.GetArray<uint32>(FieldInfo.GetName());
+								WriteArray<uint32>(Serializer, Reader, 16);
+								break;
+							}
+							case 8: // uint64
+							{
+								const TArrayReader<uint64>& Reader = EventData.GetArray<uint64>(FieldInfo.GetName());
+								WriteArray<uint64>(Serializer, Reader, 8);
+								break;
+							}
+							default:
+							{
+								const TArrayReader<uint8>& Reader = EventData.GetArray<uint8>(FieldInfo.GetName());
+								WriteArrayHex(Serializer, TConstArrayView<uint8>((const uint8*)Reader.GetData(), (int32)Reader.Num()), 32);
+							}
+						} // switch (FieldInfo.GetTypeSize())
+					}
+					break;
+				}
+
+				case EType::Float: // Float32 or Float64
+				{
+					switch (FieldInfo.GetTypeSize())
+					{
+						case 4: // float
+						{
+							const TArrayReader<float>& Reader = EventData.GetArray<float>(FieldInfo.GetName());
+							WriteArray<float>(Serializer, Reader, 8);
 							break;
 						}
-
-						Serializer.BeginArray();
-						const TArrayReader<uint64>& Reader = EventData.GetArray<uint64>(FieldInfo.GetName());
-						const uint32 ArrayCount = Reader.Num();
-						const uint32 ActualCount = FMath::Min(ArrayCount, 8u);
-						for (uint32 ArrayIndex = 0; ArrayIndex < ActualCount; ++ArrayIndex)
+						case 8: // double
 						{
-							if (ArrayIndex != 0)
-							{
-								Serializer.NextArrayElement();
-							}
-							const uint64 Value = Reader[ArrayIndex];
-							Serializer.WriteValueUInt64Auto(Value);
+							const TArrayReader<double>& Reader = EventData.GetArray<double>(FieldInfo.GetName());
+							WriteArray<double>(Serializer, Reader, 8);
+							break;
 						}
-						if (ActualCount != ArrayCount)
+						default:
 						{
-							Serializer.Appendf(" ... | %u elements", ArrayCount);
+							const TArrayReader<uint8>& Reader = EventData.GetArray<uint8>(FieldInfo.GetName());
+							WriteArrayHex(Serializer, TConstArrayView<uint8>((const uint8*)Reader.GetData(), (int32)Reader.Num()), 32);
 						}
-						Serializer.EndArray();
-					}
+					} // switch (FieldInfo.GetTypeSize())
 					break;
 				}
 
-				case FEventFieldInfo::EType::Float: // double
-				{
-					Serializer.BeginArray();
-					const TArrayReader<double>& Reader = EventData.GetArray<double>(FieldInfo.GetName());
-					const uint32 ArrayCount = Reader.Num();
-					const uint32 ActualCount = FMath::Min(ArrayCount, 4u);
-					for (uint32 ArrayIndex = 0; ArrayIndex < ActualCount; ++ArrayIndex)
-					{
-						if (ArrayIndex != 0)
-						{
-							Serializer.NextArrayElement();
-						}
-						const double Value = Reader[ArrayIndex];
-						Serializer.WriteValueDouble(Value);
-					}
-					if (ActualCount != ArrayCount)
-					{
-						Serializer.Appendf(" ... | %u elements", ArrayCount);
-					}
-					Serializer.EndArray();
-					break;
-				}
-
-				case FEventFieldInfo::EType::AnsiString:
+				case EType::AnsiString:
 				{
 					FAnsiStringView Value;
 					EventData.GetString(FieldInfo.GetName(), Value);
@@ -1386,7 +1461,7 @@ bool FConvertToTextAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEven
 					break;
 				}
 
-				case FEventFieldInfo::EType::WideString:
+				case EType::WideString:
 				{
 					FString Value;
 					EventData.GetString(FieldInfo.GetName(), Value);
@@ -1405,7 +1480,7 @@ bool FConvertToTextAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEven
 		{
 			switch (FieldInfo.GetType())
 			{
-				case FEventFieldInfo::EType::Integer:
+				case EType::Integer:
 				{
 					if (FieldInfo.IsSigned())
 					{
@@ -1442,14 +1517,32 @@ bool FConvertToTextAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEven
 					break;
 				}
 
-				case FEventFieldInfo::EType::Float: // double
+				case EType::Float: // Float32 or Float64
 				{
-					const double Value = EventData.GetValue<double>(FieldInfo.GetName());
-					Serializer.WriteValueDouble(Value);
+					switch (FieldInfo.GetTypeSize())
+					{
+						case 4: // float
+						{
+							const float Value = EventData.GetValue<float>(FieldInfo.GetName());
+							Serializer.WriteValueFloatAuto(Value);
+							break;
+						}
+						case 8: // double
+						{
+							const double Value = EventData.GetValue<double>(FieldInfo.GetName());
+							Serializer.WriteValueDoubleAuto(Value);
+							break;
+						}
+						default:
+						{
+							// error
+							Serializer.Append("<UnknownFloatTypeSize>");
+						}
+					} // switch (FieldInfo.GetTypeSize())
 					break;
 				}
 
-				case FEventFieldInfo::EType::Reference8:
+				case EType::Reference8:
 				{
 					check(FieldInfo.GetSize() == 1);
 					UE::Trace::FEventRef8 RefValue = EventData.GetReferenceValue<uint8>(FieldIndex);
@@ -1457,7 +1550,7 @@ bool FConvertToTextAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEven
 					break;
 				}
 
-				case FEventFieldInfo::EType::Reference16:
+				case EType::Reference16:
 				{
 					check(FieldInfo.GetSize() == 2);
 					UE::Trace::FEventRef16 RefValue = EventData.GetReferenceValue<uint16>(FieldIndex);
@@ -1465,7 +1558,7 @@ bool FConvertToTextAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEven
 					break;
 				}
 
-				case FEventFieldInfo::EType::Reference32:
+				case EType::Reference32:
 				{
 					check(FieldInfo.GetSize() == 4);
 					UE::Trace::FEventRef32 RefValue = EventData.GetReferenceValue<uint32>(FieldIndex);
@@ -1473,7 +1566,7 @@ bool FConvertToTextAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEven
 					break;
 				}
 
-				case FEventFieldInfo::EType::Reference64:
+				case EType::Reference64:
 				{
 					check(FieldInfo.GetSize() == 8);
 					UE::Trace::FEventRef64 RefValue = EventData.GetReferenceValue<uint64>(FieldIndex);
@@ -1529,6 +1622,74 @@ bool FConvertToTextAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEven
 	Serializer.EndEvent();
 
 	return Serializer.Commit();
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void FConvertToTextAnalyzer::WriteArrayHex(FTextSerializer& Serializer, TConstArrayView<uint8> ArrayView, uint32 MaxCount) const
+{
+	// Write array as 0x[00 01 ... FF]
+	Serializer.Append("0x");
+	Serializer.BeginArray();
+
+	const uint32 ArrayCount = ArrayView.Num();
+	const uint32 ActualCount = FMath::Min(ArrayCount, MaxCount);
+	for (uint32 ArrayIndex = 0; ArrayIndex < ActualCount; ++ArrayIndex)
+	{
+		if (ArrayIndex != 0)
+		{
+			Serializer.NextArrayElement();
+		}
+		const uint8 Value = ArrayView.GetData()[ArrayIndex];
+		Serializer.Appendf("%02X", uint32(Value));
+	}
+	if (ActualCount != ArrayCount)
+	{
+		Serializer.Appendf(" ... | %u bytes", ArrayCount);
+	}
+
+	Serializer.EndArray();
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+template <typename ValueType>
+void FConvertToTextAnalyzer::WriteArray(FTextSerializer& Serializer, const TArrayReader<ValueType>& Reader, uint32 MaxCount) const
+{
+	TConstArrayView<ValueType> ArrayView(Reader.GetData(), Reader.Num());
+
+	Serializer.BeginArray();
+
+	const uint32 ArrayCount = Reader.Num();
+	const uint32 ActualCount = FMath::Min(ArrayCount, MaxCount);
+	for (uint32 ArrayIndex = 0; ArrayIndex < ActualCount; ++ArrayIndex)
+	{
+		if (ArrayIndex != 0)
+		{
+			Serializer.NextArrayElement();
+		}
+
+		const ValueType Value = ArrayView[ArrayIndex];
+		const ValueType Value2 = Reader[ArrayIndex];
+		check(Value == Value2);
+
+		     if constexpr (std::is_same_v<ValueType, uint8>)  { Serializer.WriteValueUInt8(Value); }
+		else if constexpr (std::is_same_v<ValueType, uint16>) { Serializer.WriteValueUInt16(Value); }
+		else if constexpr (std::is_same_v<ValueType, uint32>) { Serializer.WriteValueUInt64Auto(uint64(Value)); }
+		else if constexpr (std::is_same_v<ValueType, uint64>) { Serializer.WriteValueUInt64Auto(Value); }
+		else if constexpr (std::is_same_v<ValueType, int8>)   { Serializer.WriteValueInt8(Value); }
+		else if constexpr (std::is_same_v<ValueType, int16>)  { Serializer.WriteValueInt16(Value); }
+		else if constexpr (std::is_same_v<ValueType, int32>)  { Serializer.WriteValueInt64Auto(int64(Value)); }
+		else if constexpr (std::is_same_v<ValueType, int64>)  { Serializer.WriteValueInt64Auto(Value); }
+		else if constexpr (std::is_same_v<ValueType, float>)  { Serializer.WriteValueFloatAuto(Value); }
+		else if constexpr (std::is_same_v<ValueType, double>) { Serializer.WriteValueDoubleAuto(Value); }
+	}
+	if (ActualCount != ArrayCount)
+	{
+		Serializer.Appendf(" ... | %u elements", ArrayCount);
+	}
+
+	Serializer.EndArray();
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -1816,6 +1977,7 @@ static void PrintConvertToTextUsage()
 	puts("    -no_event_log      : no 'event' logging");
 	puts("    -no_analysis_stats : no analysis stats");
 	puts("    -no_event_stats    : no event stats");
+	puts("    -analysis_log_level=<level> : 1=minimum, 2=normal (default), 3=verbose, 4=verbose+");
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -1837,11 +1999,12 @@ static int32 ConvertToTextMain(int32 ArgC, TCHAR const* const* ArgV)
 	bool bNoEventLog = false;
 	bool bNoAnalysisStats = false;
 	bool bNoEventStats = false;
+	uint32 AnalysisLogLevel = 2;
 
 	Input = OpenFile(TraceFileName, false);
 	if (Input < 0)
 	{
-		wprintf(TEXT("Error: Cannot open the input trace file ('%s')!"), TraceFileName);
+		LogTraceAnalyzerError("Cannot open the input trace file ('%s')!", TraceFileName);
 		return -2;
 	}
 
@@ -1853,7 +2016,7 @@ static int32 ConvertToTextMain(int32 ArgC, TCHAR const* const* ArgV)
 			Output = OpenFile(OutputFileName, true);
 			if (Output < 0)
 			{
-				wprintf(TEXT("Warning: Cannot open the output text file ('%s')!\n"), OutputFileName);
+				LogTraceAnalyzerError("Cannot open the output text file('%s')!", OutputFileName);
 				CloseFile(Input);
 				return -3;
 			}
@@ -1874,11 +2037,19 @@ static int32 ConvertToTextMain(int32 ArgC, TCHAR const* const* ArgV)
 		{
 			bNoEventStats = true;
 		}
+		else if (FCString::Strnicmp(TEXT("-analysis_log_level="), ArgV[ArgIndex], 20) == 0)
+		{
+			AnalysisLogLevel = FCString::Atoi(ArgV[ArgIndex] + 20);
+		}
 		else
 		{
-			wprintf(TEXT("Warning: Unknown cmd line argument '%s'!\n"), ArgV[ArgIndex]);
+			LogTraceAnalyzerWarning("Unknown cmd line argument '%s'!", ArgV[ArgIndex]);
 		}
 	}
+
+#if UE_TRACE_ANALYSIS_DEBUG
+	UE::Trace::Analysis::GDebugLevel = AnalysisLogLevel;
+#endif
 
 	struct FDataStream : public UE::Trace::IInDataStream
 	{

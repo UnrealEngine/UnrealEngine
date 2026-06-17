@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Injection/InjectionCallbackProxy.h"
 #include "Animation/AnimSequence.h"
@@ -10,7 +10,7 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(InjectionCallbackProxy)
 
 UInjectionCallbackProxy* UInjectionCallbackProxy::CreateProxyObjectForInjection(
-	UAnimNextComponent* AnimNextComponent,
+	UUAFComponent* AnimNextComponent,
 	FAnimNextVariableReference Site,
 	UObject* Object,
 	FAnimNextFactoryParams FactoryParams,
@@ -24,7 +24,7 @@ UInjectionCallbackProxy* UInjectionCallbackProxy::CreateProxyObjectForInjection(
 }
 
 bool UInjectionCallbackProxy::Inject(
-	UAnimNextComponent* AnimNextComponent,
+	UUAFComponent* AnimNextComponent,
 	FAnimNextVariableReference Site,
 	UObject* Object,
 	FAnimNextFactoryParams&& FactoryParams,
@@ -33,6 +33,7 @@ bool UInjectionCallbackProxy::Inject(
 {
 	if (AnimNextComponent == nullptr)
 	{
+		UE_LOGF(LogAnimation, Warning, "UInjectionCallbackProxy::Inject: Failed to inject - UAFComponent is not valid.");
 		return false;
 	}
 
@@ -48,7 +49,7 @@ bool UInjectionCallbackProxy::Inject(
 	LifetimeEvents.OnInterrupted.BindUObject(this, &UInjectionCallbackProxy::OnInjectionInterrupted);
 	LifetimeEvents.OnBlendingOut.BindUObject(this, &UInjectionCallbackProxy::OnInjectionBlendingOut);
 
-	PlayingRequest = UE::UAF::FInjectionUtils::Inject(AnimNextComponent, AnimNextComponent->GetModuleHandle(), MoveTemp(RequestArgs), MoveTemp(LifetimeEvents));
+	PlayingRequest = UE::UAF::FInjectionUtils::Inject(AnimNextComponent, AnimNextComponent->GetSystemReference(), MoveTemp(RequestArgs), MoveTemp(LifetimeEvents));
 
 	bWasInterrupted = false;
 

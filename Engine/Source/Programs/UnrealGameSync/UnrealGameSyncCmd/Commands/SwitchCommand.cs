@@ -26,7 +26,7 @@ namespace UnrealGameSyncCmd.Commands
 		{
 			// Get the positional argument indicating the file to look for
 			string? targetName;
-			if (!context.Arguments.TryGetPositionalArgument(out targetName))
+			if (!context.Arguments!.TryGetPositionalArgument(out targetName))
 			{
 				throw new UserErrorException("Missing stream or project name to switch to.");
 			}
@@ -41,22 +41,18 @@ namespace UnrealGameSyncCmd.Commands
 				options.Force = true;
 			}
 
-			// Get a connection to the client for this workspace
-			UserWorkspaceSettings settings = UserSettingsUtils.ReadRequiredUserWorkspaceSettings();
-			using IPerforceConnection perforceClient = await PerforceConnectionUtils.ConnectAsync(settings, context.LoggerFactory);
-
 			// Check whether we're switching stream or project
 			if (targetName.StartsWith("//", StringComparison.Ordinal))
 			{
-				await SwitchStreamAsync(perforceClient, targetName, options.Force, context.Logger);
+				await SwitchStreamAsync(context.PerforceClient!, targetName, options.Force, context.Logger!);
 			}
 			else
 			{
-				await SwitchProjectAsync(perforceClient, settings, targetName, context.Logger);
+				await SwitchProjectAsync(context.PerforceClient!, context.UserWorkspaceSettings!, targetName, context.Logger!);
 			}
 		}
 
-		public static async Task SwitchStreamAsync(IPerforceConnection perforceClient, string streamName, bool force, ILogger logger)
+		private static async Task SwitchStreamAsync(IPerforceConnection perforceClient, string streamName, bool force, ILogger logger)
 		{
 			if (!force && await perforceClient.OpenedAsync(OpenedOptions.None, FileSpecList.Any).AnyAsync())
 			{
@@ -68,7 +64,7 @@ namespace UnrealGameSyncCmd.Commands
 			logger.LogInformation("Switched to stream {StreamName}", streamName);
 		}
 
-		public static async Task SwitchProjectAsync(IPerforceConnection perforceClient, UserWorkspaceSettings settings, string projectName, ILogger logger)
+		private static async Task SwitchProjectAsync(IPerforceConnection perforceClient, UserWorkspaceSettings settings, string projectName, ILogger logger)
 		{
 			settings.ProjectPath = await ProjectUtils.FindProjectPathAsync(perforceClient, settings.ClientName, settings.BranchPath, projectName);
 			settings.Save(logger);

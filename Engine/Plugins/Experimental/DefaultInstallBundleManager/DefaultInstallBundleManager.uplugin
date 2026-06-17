@@ -29,6 +29,10 @@
 			"Name": "OnlineFramework",
 			"Enabled": true
 		},
+		{
+			"Name": "PlatformDLC",
+			"Enabled": true
+		}
 	],
 	"LocalizationTargets": [
 		{

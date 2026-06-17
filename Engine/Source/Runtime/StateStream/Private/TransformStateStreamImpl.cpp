@@ -140,6 +140,7 @@ void FTransformStateStreamImpl::Render_OnUpdate(const FTransformStaticState& Ss,
 void FTransformStateStreamImpl::Render_OnDestroy(const FTransformStaticState& Ss, const FTransformDynamicState& Ds, FTransformObject*& UserData)
 {
 	UserData->Release();
+	UserData = nullptr;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

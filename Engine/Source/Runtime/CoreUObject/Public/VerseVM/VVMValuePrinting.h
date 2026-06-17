@@ -26,9 +26,6 @@ constexpr bool IsCellFormat(EValueStringFormat Format)
 	return Format == EValueStringFormat::Cells || Format == EValueStringFormat::CellsWithAddresses;
 }
 
-COREUOBJECT_API void AppendToString(VCell* Cell, FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth = 0);
-COREUOBJECT_API void AppendToString(VValue Value, FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth = 0);
-
 COREUOBJECT_API FUtf8String ToString(VCell* Cell, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth = 0);
 COREUOBJECT_API FUtf8String ToString(VValue Value, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth = 0);
 

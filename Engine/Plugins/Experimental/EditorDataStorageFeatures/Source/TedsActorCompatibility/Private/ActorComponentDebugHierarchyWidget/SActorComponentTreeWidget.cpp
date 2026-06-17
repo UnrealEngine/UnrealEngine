@@ -23,20 +23,23 @@ void SActorComponentTreeWidget::Construct(
 	using namespace UE::Editor::DataStorage;
 	using namespace UE::Editor::DataStorage::Queries;
 
-	TSharedPtr<FHierarchyViewerData> HierarchyData = MakeShared<FHierarchyViewerData>(InHierarchyHandle);
+	if (ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
+	{
+		TSharedPtr<FHierarchyViewerData> HierarchyData = MakeShared<FHierarchyViewerData>(*Storage,InHierarchyHandle);
 	
-	TSharedRef<SHierarchyViewer> HierarchyViewer =
-		SNew(SHierarchyViewer,
-			MoveTemp(HierarchyData))
-			.AllNodeProvider(InRowProvider)
-			.EmptyRowsMessage(LOCTEXT("EmptyRowsMessage", "The provided query has no results."))
-			.CellWidgetPurpose(IUiProvider::FPurposeInfo("General", "RowLabel", NAME_None).GeneratePurposeID())
-			.Columns({FTypedElementLabelColumn::StaticStruct()});
+		TSharedRef<SHierarchyViewer> HierarchyViewer =
+			SNew(SHierarchyViewer,
+				MoveTemp(HierarchyData))
+				.AllNodeProvider(InRowProvider)
+				.EmptyRowsMessage(LOCTEXT("EmptyRowsMessage", "The provided query has no results."))
+				.CellWidgetPurpose(IUiProvider::FPurposeInfo("General", "RowLabel", NAME_None).GeneratePurposeID())
+				.Columns({FTypedElementLabelColumn::StaticStruct()});
 
-	ChildSlot
-	[
-		HierarchyViewer
-	];
+		ChildSlot
+		[
+			HierarchyViewer
+		];
+	}
 }
 
 #undef LOCTEXT_NAMESPACE

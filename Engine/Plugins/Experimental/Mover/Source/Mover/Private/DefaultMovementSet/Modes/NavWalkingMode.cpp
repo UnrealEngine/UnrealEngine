@@ -10,6 +10,7 @@
 #include "Components/ShapeComponent.h"
 #include "DefaultMovementSet/NavMoverComponent.h"
 #include "DefaultMovementSet/Settings/CommonLegacyMovementSettings.h"
+#include "Misc/ConfigCacheIni.h"
 #include "MoveLibrary/FloorQueryUtils.h"
 #include "MoveLibrary/GroundMovementUtils.h"
 #include "MoveLibrary/ModularMovement.h"
@@ -17,6 +18,17 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NavWalkingMode)
 
+
+void NavWalkingUtils::CheckClientSideNavigationSettings(const UMoverComponent* MoverComponent)
+{
+	if (MoverComponent && MoverComponent->GetNetMode() == NM_Client)
+	{
+		bool bClientSideNavigationAllowed = false;
+		GConfig->GetBool(TEXT("/Script/NavigationSystem"), TEXT("bAllowClientSideNavigation"), bClientSideNavigationAllowed, GEngineIni);
+				
+		ensureMsgf(bClientSideNavigationAllowed, TEXT("NavWalking Mode on %s expected a valid navigation system on clients but bAllowClientSideNavigation wasn't enabled. Enable bAllowClientSideNavigation if NavWalking needs to run on Clients."), *GetNameSafe(MoverComponent->GetOwner()));
+	}
+}
 
 UNavWalkingMode::UNavWalkingMode()
 	: bSweepWhileNavWalking(true)
@@ -36,7 +48,7 @@ UNavWalkingMode::UNavWalkingMode()
 	GameplayTags.AddTag(Mover_IsNavWalking);
 }
 
-void UNavWalkingMode::GenerateMove_Implementation(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const
+void UNavWalkingMode::GenerateMove_Implementation(const FMoverSimContext& SimContext, const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const
 {
 	const UMoverComponent* MoverComp = GetMoverComponent();
 	const FCharacterDefaultInputs* CharacterInputs = StartState.InputCmd.InputCollection.FindDataByType<FCharacterDefaultInputs>();
@@ -214,7 +226,7 @@ void UNavWalkingMode::SimulationTick_Implementation(const FSimulationTickParams&
 	if (bDeltaMoveNearlyZero && bSameNavLocation)
 	{
 		DestNavLocation = CachedNavLocation;
-		UE_LOG(LogMover, VeryVerbose, TEXT("%s using cached navmesh location! (bProjectNavMeshWalking = %d)"), *GetNameSafe(GetMoverComponent()->GetOwner()), bProjectNavMeshWalking);
+		UE_LOGF(LogMover, VeryVerbose, "%ls using cached navmesh location! (bProjectNavMeshWalking = %d)", *GetNameSafe(GetMoverComponent()->GetOwner()), bProjectNavMeshWalking);
 	}
 	else
 	{
@@ -268,12 +280,13 @@ void UNavWalkingMode::SimulationTick_Implementation(const FSimulationTickParams&
 
 		if (!bFoundPointOnNavMesh)
 		{
+			FHitResult MoveHitResult;
 			// Can't find nav mesh at this location, so we need to do something else
 			switch (BehaviorOffNavMesh)
 			{
 				default:	// fall through
 				case EOffNavMeshBehavior::SwitchToWalking:
-					UE_LOG(LogMover, Verbose, TEXT("%s could not find valid navigation data at location %s. Switching to walking mode."), *GetNameSafe(MoverComp->GetOwner()), *AdjustedDest.ToCompactString());
+					UE_LOGF(LogMover, Verbose, "%ls could not find valid navigation data at location %ls. Switching to walking mode.", *GetNameSafe(MoverComp->GetOwner()), *AdjustedDest.ToCompactString());
 					OutputState.MovementEndState.NextModeName = DefaultModeNames::Walking;
 					OutputState.MovementEndState.RemainingMs = Params.TimeStep.StepMs;
 					MoveRecord.SetDeltaSeconds(0.0f);
@@ -281,17 +294,15 @@ void UNavWalkingMode::SimulationTick_Implementation(const FSimulationTickParams&
 
 				case EOffNavMeshBehavior::MoveWithoutNavMesh:
 					// allow the full move to occur 
-					// TODO: Need to actually move the updated component and add the movement to the move record
-					ensureMsgf(false, TEXT("NavWalkingMode does not yet support MoveWithoutNavMesh"));
+					UMovementUtils::TrySafeMoveUpdatedComponent(Params.MovingComps, OrigMoveDelta, TargetOrientQuat, /*bSweep?*/ false, MoveHitResult, ETeleportType::None, MoveRecord);
 					break;
 
 				case EOffNavMeshBehavior::DoNotMove:
-					UE_LOG(LogMover, Verbose, TEXT("%s could not find valid navigation data at location %s. Cannot move."), *GetNameSafe(MoverComp->GetOwner()), *AdjustedDest.ToCompactString());
+					UE_LOGF(LogMover, Verbose, "%ls could not find valid navigation data at location %ls. Cannot move.", *GetNameSafe(MoverComp->GetOwner()), *AdjustedDest.ToCompactString());
 					// nothing to be done
 					break;
 
 				case EOffNavMeshBehavior::RotateOnly:
-					FHitResult MoveHitResult;
 					UMovementUtils::TrySafeMoveUpdatedComponent(Params.MovingComps, FVector::ZeroVector, TargetOrientQuat, /*bSweep?*/ false, MoveHitResult, ETeleportType::None, MoveRecord);
 					break;
 			}
@@ -416,18 +427,18 @@ void UNavWalkingMode::SetCollisionForNavWalking(bool bEnable)
 	}
 }
 
-void UNavWalkingMode::Activate()
+void UNavWalkingMode::Activate(const FMoverEventContext& Context, FName PrevModeName, const FMoverSimContext& SimContext, const FMoverTickStartData& StartState, FMoverSyncState* OutSyncState, FMoverAuxStateContext* OutAuxState)
 {
-	Super::Activate();
+	Super::Activate(Context, PrevModeName, SimContext, StartState, OutSyncState, OutAuxState);
 	SetCollisionForNavWalking(true);
 
 	NavDataInterface = GetNavData();
 }
 
-void UNavWalkingMode::Deactivate()
+void UNavWalkingMode::Deactivate(const FMoverEventContext& Context, FName NextModeName, const FMoverSimContext& SimContext)
 {
 	SetCollisionForNavWalking(false);
-	Super::Deactivate();
+	Super::Deactivate(Context, NextModeName, SimContext);
 }
 
 const INavigationDataInterface* UNavWalkingMode::GetNavData() const
@@ -436,11 +447,17 @@ const INavigationDataInterface* UNavWalkingMode::GetNavData() const
 	
 	if (const UWorld* World = GetWorld())
 	{
-		const UNavigationSystemV1* NavSys = Cast<UNavigationSystemV1>(World->GetNavigationSystem());
-		if (NavSys && NavMoverComponent)
+		if (const UNavigationSystemV1* NavSys = Cast<UNavigationSystemV1>(World->GetNavigationSystem()))
 		{
-			const FNavAgentProperties& AgentProps = NavMoverComponent->GetNavAgentPropertiesRef();
-			NavData = NavSys->GetNavDataForProps(AgentProps, NavMoverComponent->GetNavLocation());
+			if (NavMoverComponent)
+			{
+				const FNavAgentProperties& AgentProps = NavMoverComponent->GetNavAgentPropertiesRef();
+				NavData = NavSys->GetNavDataForProps(AgentProps, NavMoverComponent->GetNavLocation());
+			}
+		}
+		else
+		{
+			NavWalkingUtils::CheckClientSideNavigationSettings(GetMoverComponent());
 		}
 	}
 	
@@ -462,23 +479,6 @@ void UNavWalkingMode::FindBestNavMeshLocation(const FVector& TraceStart, const F
 	TArray<FHitResult> MultiTraceHits;
 	GetWorld()->LineTraceMultiByChannel(MultiTraceHits, TraceStart, TraceEnd, ECC_WorldStatic, Params, ResponseParams);
 
-	struct FCompareFHitResultNavMeshTrace
-	{
-		explicit FCompareFHitResultNavMeshTrace(const FVector& inSourceLocation) : SourceLocation(inSourceLocation)
-		{
-		}
-
-		FORCEINLINE bool operator()(const FHitResult& A, const FHitResult& B) const
-		{
-			const float ADistSqr = (SourceLocation - A.ImpactPoint).SizeSquared();
-			const float BDistSqr = (SourceLocation - B.ImpactPoint).SizeSquared();
-
-			return (ADistSqr < BDistSqr);
-		}
-
-		const FVector& SourceLocation;
-	};
-
 	struct FRemoveNotBlockingResponseNavMeshTrace
 	{
 		FRemoveNotBlockingResponseNavMeshTrace(bool bInCheckOnlyWorldStatic) : bCheckOnlyWorldStatic(bInCheckOnlyWorldStatic) {}
@@ -498,10 +498,26 @@ void UNavWalkingMode::FindBestNavMeshLocation(const FVector& TraceStart, const F
 	MultiTraceHits.RemoveAllSwap(FRemoveNotBlockingResponseNavMeshTrace(!bProjectNavMeshOnBothWorldChannels), EAllowShrinking::No);
 	if (MultiTraceHits.Num() > 0)
 	{
-		// Sort the hits by the closest to our origin.
-		MultiTraceHits.Sort(FCompareFHitResultNavMeshTrace(TargetNavLocation));
+		if (ProjectNavMeshToGeometryBehavior == EProjectNavMeshToGeometryBehavior::UseTopGeometry)
+		{
+			FVector UpDirection = (TraceStart - TraceEnd).GetSafeNormal();
+			MultiTraceHits.Sort([UpDirection](const FHitResult& A, const FHitResult& B)
+			{
+				return A.ImpactPoint.Dot(UpDirection) > B.ImpactPoint.Dot(UpDirection);
+			});
+		}
+		else if (ProjectNavMeshToGeometryBehavior == EProjectNavMeshToGeometryBehavior::UseClosestGeometry)
+		{
+			// Sort the hits by the closest to our origin.
+			MultiTraceHits.Sort([TargetNavLocation](const FHitResult& A, const FHitResult& B)
+			{
+				const float ADistSqr = (TargetNavLocation - A.ImpactPoint).SizeSquared();
+				const float BDistSqr = (TargetNavLocation - B.ImpactPoint).SizeSquared();
 
-		// Cache the closest hit and treat it as a blocking hit (we used an overlap to get all the world static hits so we could sort them ourselves)
+				return (ADistSqr < BDistSqr);	
+			});
+		}
+
 		OutHitResult = MultiTraceHits[0];
 		OutHitResult.bBlockingHit = true;
 	}
@@ -539,7 +555,7 @@ FVector UNavWalkingMode::ProjectLocationFromNavMesh(float DeltaSeconds, const FV
 	{
 		if (!bCachedLocationStillValid)
 		{
-			UE_LOG(LogMover, VeryVerbose, TEXT("ProjectLocationFromNavMesh(): %s interval: %.3f [SKIP TRACE]"), *GetNameSafe(GetMoverComponent()->GetOwner()), NavMeshProjectionInterval);
+			UE_LOGF(LogMover, VeryVerbose, "ProjectLocationFromNavMesh(): %ls interval: %.3f [SKIP TRACE]", *GetNameSafe(GetMoverComponent()->GetOwner()), NavMeshProjectionInterval);
 
 			FHitResult HitResult;
 			FindBestNavMeshLocation(TraceStart, TraceEnd, CurrentFeetLocation, TargetNavLocation, HitResult);
@@ -567,7 +583,7 @@ FVector UNavWalkingMode::ProjectLocationFromNavMesh(float DeltaSeconds, const FV
 		}
 		else
 		{
-			UE_LOG(LogMover, VeryVerbose, TEXT("ProjectLocationFromNavMesh(): %s interval: %.3f [SKIP TRACE]"), *GetNameSafe(GetMoverComponent()->GetOwner()), NavMeshProjectionInterval);
+			UE_LOGF(LogMover, VeryVerbose, "ProjectLocationFromNavMesh(): %ls interval: %.3f [SKIP TRACE]", *GetNameSafe(GetMoverComponent()->GetOwner()), NavMeshProjectionInterval);
 		}
 
 		// Wrap around to maintain same relative offset to tick time changes.
@@ -614,9 +630,9 @@ FVector UNavWalkingMode::ProjectLocationFromNavMesh(float DeltaSeconds, const FV
 	return NewLocation;
 }
 
-void UNavWalkingMode::OnRegistered(const FName ModeName)
+void UNavWalkingMode::OnRegistered(const FName ModeName, const FMoverSimContext& SimContext)
 {
-	Super::OnRegistered(ModeName);
+	Super::OnRegistered(ModeName, SimContext);
 
 	UMoverComponent* MoverComponent = GetMoverComponent();
 	CommonLegacySettings = MoverComponent->FindSharedSettings<UCommonLegacyMovementSettings>();
@@ -629,16 +645,16 @@ void UNavWalkingMode::OnRegistered(const FName ModeName)
 	
 	if (!NavMoverComponent)
 	{
-		UE_LOG(LogMover, Warning, TEXT("NavWalkingMode on %s could not find a valid NavMoverComponent and will not function properly."), *GetNameSafe(GetMoverComponent()->GetOwner()));
+		UE_LOGF(LogMover, Warning, "NavWalkingMode on %ls could not find a valid NavMoverComponent and will not function properly.", *GetNameSafe(GetMoverComponent()->GetOwner()));
 	}
 }
 
-void UNavWalkingMode::OnUnregistered()
+void UNavWalkingMode::OnUnregistered(const FMoverSimContext& SimContext)
 {
 	CommonLegacySettings = nullptr;
 	NavDataInterface = nullptr;
 
-	Super::OnUnregistered();
+	Super::OnUnregistered(SimContext);
 }
 
 void UNavWalkingMode::CaptureFinalState(USceneComponent* UpdatedComponent, const FMovementRecord& Record, const FVector& AngularVelocityDegrees, FMoverDefaultSyncState& OutputSyncState) const

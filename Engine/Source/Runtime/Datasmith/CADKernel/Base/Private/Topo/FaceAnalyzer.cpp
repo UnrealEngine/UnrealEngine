@@ -6,7 +6,6 @@
 #include "Topo/TopologicalEdge.h"
 #include "Topo/TopologicalFace.h"
 #include "Topo/TopologicalLoop.h"
-#include "UI/Display.h"
 
 namespace UE::CADKernel
 {
@@ -252,24 +251,11 @@ bool FFaceAnalyzer::IsThinFace(double& OutGapSize)
 
 	Topo::FThinFaceContext Context(*Loop);
 
-	FTimePoint StartTime = FChrono::Now();
 	BuildLoopSegments(Context);
-	Chronos.BuildLoopSegmentsTime = FChrono::Elapse(StartTime);
 
-#ifdef CADKERNEL_DEV
-	DisplayLoopSegments(Context);
-#endif
-
-	StartTime = FChrono::Now();
 	FindClosedSegments(Context);
-	Chronos.FindClosedSegmentTime = FChrono::Elapse(StartTime);
-#ifdef CADKERNEL_DEV
-	DisplayCloseSegments(Context);
-#endif
 
-	StartTime = FChrono::Now();
 	Analyze(Context);
-	Chronos.AnalyzeClosedSegmentTime = FChrono::Elapse(StartTime);
 
 	if (Context.OppositSideEdgeLength < MaxOppositSideLength || (Context.ThinSideEdgeLength > Context.OppositSideEdgeLength && Context.MaxSquareDistance < SquareTolerance ) )
 	{

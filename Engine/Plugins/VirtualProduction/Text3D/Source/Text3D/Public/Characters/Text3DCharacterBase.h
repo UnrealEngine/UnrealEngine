@@ -2,8 +2,12 @@
 
 #pragma once
 
+#include "Math/Rotator.h"
+#include "Math/Transform.h"
+#include "Math/Vector.h"
 #include "Misc/Optional.h"
 #include "Text3DTypes.h"
+#include "UObject/Object.h"
 #include "Text3DCharacterBase.generated.h"
 
 /** Holds data for a single character in Text3D */

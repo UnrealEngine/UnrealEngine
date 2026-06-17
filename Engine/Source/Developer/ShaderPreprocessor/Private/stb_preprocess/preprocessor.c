@@ -1477,6 +1477,7 @@ static int copy_to_action_point(parse_state* cs)
 		// expand output so there's room to copy entire file unmodified, plus padding so SSE operations can write to the end of the buffer without special cases
 		int out_len = arrlen(out);
 		arrsetcap(out, out_len + (cs->src_length - cs->src_offset) + SSE_READ_PADDING);
+		cs->dest = out;  // arrsetcap may realloc 'out' to a new address; keep cs->dest in sync so copy_and_filter_macro uses a valid pointer
 		q = out + out_len;
 
 #if STRIP_BLANK_LINE_WHITESPACE
@@ -1655,6 +1656,7 @@ static int copy_to_action_point_macro_expansion(parse_state* cs)
 	// expand output so copying entire file unmodified is possible
 	int out_len = arrlen(out);
 	arrsetcap(out, out_len + (cs->src_length - cs->src_offset) + SSE_READ_PADDING);
+	cs->dest = out;  // arrsetcap may realloc 'out' to a new address; keep cs->dest in sync so copy_and_filter_macro uses a valid pointer
 	q = out + out_len;
 
 	STB_ASSUME(q != NULL);
@@ -3400,12 +3402,20 @@ static void maybe_expand_macro(parse_state* cs, struct macro_definition* pending
 
 			{
 				char* e;
-				// if this is a single line argument, need to strip trailing whitespace so token-pasting works
-				// otherwise we keep the whitespace as-is by re-inserting the leading ws, and so assume multiline macro arguments are not token pasted
-				arrput(copy, 0);
+				// if this is a multi-line argument maintain the whitespace by re-inserting the leading ws (this assumes multiline macro arguments are not token pasted)
+				if (arg_newlines > 0)
+				{
+					arrinsn(copy, 0, leading_ws_size); //-V568
+					memcpy(copy, leading_ws, leading_ws_size);
+
+				}
+				arrput(copy, 0); // add null terminator to working array
+
 				p = copy;
-				e = copy + arrlen(copy) - 1;  // get address of NUL
+				e = copy + arrlen(copy) - 1;  // get address of null terminator
+				ptrdiff_t len = e - p;			  // get length excluding null terminator
 				
+				// if this is a single line argument, need to strip trailing whitespace so token-pasting works
 				if (arg_newlines == 0)
 				{
 					if (e - 1 > p)
@@ -3414,11 +3424,7 @@ static void maybe_expand_macro(parse_state* cs, struct macro_definition* pending
 						assert(e > p);
 					}
 					*e = 0;
-				}
-				else
-				{
-					arrinsn(copy, 0, leading_ws_size); //-V568
-					memcpy(copy, leading_ws, leading_ws_size);
+					len = e - p; // reset new length after stripping trailing ws
 				}
 
 #if SSE_READ_PADDING
@@ -3442,7 +3448,7 @@ static void maybe_expand_macro(parse_state* cs, struct macro_definition* pending
 				}
 #endif
 
-				arrsetlen(copy, e - p);
+				arrsetlen(copy, len); // set argument string len to exclude null terminator
 				arrput(arguments, copy);
 				cs->src_line_number += arg_newlines;
 				cs->dest_line_number += arg_newlines;
@@ -4732,7 +4738,7 @@ static void transition(int a, int b, int c)
 	else
 	{
 		if (b == DEFAULT)
-			memset(pp_transition_table[a], c, PP_CHAR_CLASS_count); //-V557
+			memset(pp_transition_table[a], c, PP_CHAR_CLASS_count);
 		else if (b == ANY_LETTER)
 		{
 			transition(a, PP_CHAR_CLASS_idtype, c);
@@ -4761,7 +4767,7 @@ static void initscan_transition(int a, int b, int c)
 	else
 	{
 		if (b == DEFAULT)
-			memset(pp_transition_initscan[a], c, PP_CHAR_CLASS_count); //-V557
+			memset(pp_transition_initscan[a], c, PP_CHAR_CLASS_count);
 		else if (b == ANY_LETTER)
 		{
 			initscan_transition(a, PP_CHAR_CLASS_idtype, c);
@@ -4833,6 +4839,9 @@ void init_preprocessor_scanner(void)
 	// by default, all states point to eof so we catch missing transitions
 	for (i = 0; i < PP_STATE_active_count; ++i)
 		transition(i, DEFAULT, PP_STATE_eof);
+
+	// Disable V557 due to false positive and the use of STATE_DEFAULT
+	//-V:transition:557
 
 	// every character class has a default behavior:
 	transition(STATE_DEFAULT, PP_CHAR_CLASS_default, PP_STATE_ready);

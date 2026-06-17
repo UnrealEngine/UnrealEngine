@@ -16,7 +16,7 @@ class SWrapBox;
 class IFilterObject : public TSharedFromThis<IFilterObject>
 {
 public:
-	virtual ~IFilterObject() {}
+	virtual ~IFilterObject() = default;
 
 	/** Return the display text to be displayed for this object */
 	virtual FText GetDisplayText() const = 0;

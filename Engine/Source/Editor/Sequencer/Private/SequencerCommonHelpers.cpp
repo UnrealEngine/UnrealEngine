@@ -3,6 +3,13 @@
 #include "SequencerCommonHelpers.h"
 
 #include "Algo/Reverse.h"
+#include "Decorations/IMovieSceneChannelDecoration.h"
+#include "Decorations/IMovieSceneSectionProviderDecoration.h"
+#include "Decorations/MovieSceneDecorationContainer.h"
+#include "Decorations/MovieSceneDecorationContainerCustomization.h"
+#include "IMovieSceneModule.h"
+#include "ISequencer.h"
+#include "ISequencerDecorationEditor.h"
 #include "EntitySystem/IMovieSceneBlenderSystemSupport.h"
 #include "EntitySystem/MovieSceneBlenderSystem.h"
 #include "FrameNumberDetailsCustomization.h"
@@ -30,6 +37,7 @@
 #include "MovieSceneSequence.h"
 #include "Sections/MovieSceneSubSection.h"
 #include "PropertyEditorModule.h"
+#include "PropertyHandle.h"
 #include "PropertyPermissionList.h"
 #include "SSequencer.h"
 #include "Sequencer.h"
@@ -39,6 +47,8 @@
 #include "Styling/CoreStyle.h"
 #include "Conditions/MovieSceneDirectorBlueprintConditionCustomization.h"
 #include "Conditions/MovieSceneConditionCustomization.h"
+#include "Decorations/IMovieSceneDecorationMenuProvider.h"
+#include "Features/IModularFeatures.h"
 
 void SequencerHelpers::GetAllChannels(TSharedPtr<FViewModel> DataModel, TSet<TSharedPtr<UE::Sequencer::FChannelModel>>& Channels)
 {
@@ -247,14 +257,61 @@ void SequencerHelpers::RemoveDuplicateKeys(const UE::Sequencer::FKeySelection& K
 	using namespace UE::Sequencer;
 
 	TMap<TViewModelPtr<FChannelModel>, TArray<FKeyHandle> > ChannelToKeyHandles;
-
+	TMap<TViewModelPtr<FChannelModel>, bool> ChannelsToCheck;
+	auto ShouldCheckChannel = [&ChannelsToCheck](const TViewModelPtr<FChannelModel>& ChannelModel)
+	{
+		if (ChannelModel)
+		{
+			if (bool* Found = ChannelsToCheck.Find(ChannelModel))
+			{
+				return *Found;
+			}
+			
+			bool bCheck = false;
+			
+			if (FMovieSceneChannel* Channel = ChannelModel->GetChannel())
+			{
+				TArray<FFrameNumber> AllTimes;
+				TArray<FKeyHandle> AllHandles;
+				Channel->GetKeys(TRange<FFrameNumber>::All(), &AllTimes, &AllHandles);
+			
+				if (AllTimes.Num() != AllHandles.Num())
+				{
+					// should never happen btw...
+					bCheck = true;
+				}
+				else if (AllTimes.Num() > 1) // no need to check if there's only one key
+				{
+					// if there is more than one key, check is only needed if the times are not increasing 
+					for (int32 Index = 1; Index < AllTimes.Num(); Index++)
+					{
+						if (AllTimes[Index] <= AllTimes[Index-1])
+						{
+							bCheck = true;
+							break;
+						}
+					}
+				}
+			}
+   
+			ChannelsToCheck.Add(ChannelModel, bCheck);
+			return bCheck;
+		}
+		return false;
+	};
+	
 	for (const FKeyHandle& KeyHandle : KeyHandles)
 	{
 		TViewModelPtr<FChannelModel> ChannelModel = KeySelection.GetModelForKey(KeyHandle);
 		if (ChannelModel)
 		{
-			if (FMovieSceneChannel* Channel = ChannelModel->GetChannel())
+			if (!ShouldCheckChannel(ChannelModel))
 			{
+				continue;
+			}
+			
+			if (FMovieSceneChannel* Channel = ChannelModel->GetChannel())
+			{	
 				if (Channel->GetIndex(KeyHandle) == INDEX_NONE)
 				{
 					continue;
@@ -266,9 +323,13 @@ void SequencerHelpers::RemoveDuplicateKeys(const UE::Sequencer::FKeySelection& K
 				TArray<FFrameNumber> OutKeyTimes;
 				TArray<FKeyHandle> OutKeyHandles;
 				Channel->GetKeys(TRange<FFrameNumber>(KeyTime, KeyTime), &OutKeyTimes, &OutKeyHandles);
-				OutKeyHandles.Remove(KeyHandle);
-
-				ChannelToKeyHandles.FindOrAdd(ChannelModel).Append(OutKeyHandles);
+				
+				// nothing to do if there's only one handle
+				if (OutKeyHandles.Num() > 1)
+				{	
+					OutKeyHandles.Remove(KeyHandle);
+					ChannelToKeyHandles.FindOrAdd(ChannelModel).Append(OutKeyHandles);
+				}
 			}
 		}
 	}
@@ -288,7 +349,7 @@ TSharedPtr<SWidget> SequencerHelpers::SummonContextMenu(FSequencer& Sequencer, c
 	// @todo sequencer replace with UI Commands instead of faking it
 
 	// Attempt to paste into either the current node selection, or the clicked on track
-	TSharedRef<SSequencer> SequencerWidget = StaticCastSharedRef<SSequencer>(Sequencer.GetSequencerWidget());
+	TSharedRef<SSequencer> SequencerWidget = Sequencer.GetUnderlyingSequencerWidget();
 	const FFrameNumber PasteAtTime = Sequencer.GetLocalTime().Time.FrameNumber;
 
 	// The menu are generated through reflection and sometime the API exposes some recursivity (think about a Widget returning it parent which is also a Widget). Just by reflection
@@ -443,6 +504,9 @@ void SequencerHelpers::BuildEditSectionMenu(const TWeakPtr<FSequencer>& InWeakSe
 
 		DetailsView->RegisterInstancedCustomPropertyTypeLayout("MovieSceneDirectorBlueprintConditionData", FOnGetPropertyTypeCustomizationInstance::CreateLambda([=]() {
 			return FMovieSceneDirectorBlueprintConditionCustomization::MakeInstance(CurrentScene.Get());}));
+			
+		DetailsView->RegisterInstancedCustomPropertyTypeLayout("MovieSceneDecorationContainer", FOnGetPropertyTypeCustomizationInstance::CreateLambda([]() {
+			return FMovieSceneDecorationContainerCustomization::MakeInstance(); }));
 	
 		DetailsView->SetIsPropertyVisibleDelegate(FIsPropertyVisible::CreateLambda([](const FPropertyAndParent& PropertyAndParent)
 			{			
@@ -554,6 +618,10 @@ void SequencerHelpers::BuildEditTrackMenu(const TWeakPtr<FSequencer>& InWeakSequ
 		DetailsView->RegisterInstancedCustomPropertyTypeLayout("MovieSceneDirectorBlueprintConditionData", FOnGetPropertyTypeCustomizationInstance::CreateLambda([=]() {
 			return FMovieSceneDirectorBlueprintConditionCustomization::MakeInstance(CurrentScene); }));
 
+		DetailsView->RegisterInstancedCustomPropertyTypeLayout("MovieSceneDecorationContainer", FOnGetPropertyTypeCustomizationInstance::CreateLambda([]() {
+			return FMovieSceneDecorationContainerCustomization::MakeInstance(); }));
+
+
 		DetailsView->SetIsPropertyVisibleDelegate(FIsPropertyVisible::CreateLambda([](const FPropertyAndParent& PropertyAndParent)
 			{
 				return FPropertyEditorPermissionList::Get().DoesPropertyPassFilter(PropertyAndParent.Property.GetOwnerStruct(), PropertyAndParent.Property.GetFName());
@@ -593,6 +661,120 @@ void SequencerHelpers::BuildEditTrackMenu(const TWeakPtr<FSequencer>& InWeakSequ
 	}
 }
 
+void SequencerHelpers::BuildEditDecorationMenu(const TWeakPtr<FSequencer>& InWeakSequencer
+	, const TArray<TWeakObjectPtr<>>& InWeakDecorations
+	, FMenuBuilder& MenuBuilder)
+{
+	using namespace UE::Sequencer;
+
+	if (InWeakDecorations.Num() == 0)
+	{
+		return;
+	}
+
+	const TSharedPtr<FSequencer> Sequencer = InWeakSequencer.Pin();
+	if (!Sequencer)
+	{
+		return;
+	}
+
+	// Group decorations by class so each class gets its own details view
+	TMap<UClass*, TArray<TWeakObjectPtr<>>> DecorationsByClass;
+	for (const TWeakObjectPtr<>& WeakDecoration : InWeakDecorations)
+	{
+		if (UObject* Decoration = WeakDecoration.Get())
+		{
+			DecorationsByClass.FindOrAdd(Decoration->GetClass()).Add(WeakDecoration);
+		}
+	}
+
+	for (const auto& Pair : DecorationsByClass)
+	{
+		UClass* DecorationClass = Pair.Key;
+		const TArray<TWeakObjectPtr<>>& ClassDecorations = Pair.Value;
+
+		// Check if this class has any editable properties - skip if empty
+		TArray<TWeakObjectPtr<>> ObjectsToDisplay;
+		bool bIsSectionProvider = false;
+		{
+			bool bHasEditableProperties = false;
+			for (TFieldIterator<FProperty> PropIt(DecorationClass); PropIt; ++PropIt)
+			{
+				if (PropIt->HasAnyPropertyFlags(CPF_Edit))
+				{
+					bHasEditableProperties = true;
+					break;
+				}
+			}
+			if (!bHasEditableProperties)
+			{
+				continue;
+			}
+
+			ObjectsToDisplay = ClassDecorations;
+
+			for (const TWeakObjectPtr<>& WeakDecoration : ClassDecorations)
+			{
+				if (Cast<IMovieSceneSectionProviderDecoration>(WeakDecoration.Get()))
+				{
+					bIsSectionProvider = true;
+					break;
+				}
+			}
+		}
+
+		if (ObjectsToDisplay.IsEmpty())
+		{
+			continue;
+		}
+
+		TSharedRef<SSectionDetailsNotifyHookWrapper> DetailsNotifyWrapper = SNew(SSectionDetailsNotifyHookWrapper);
+		FDetailsViewArgs DetailsViewArgs;
+		{
+			DetailsViewArgs.bAllowSearch = false;
+			DetailsViewArgs.bCustomFilterAreaLocation = true;
+			DetailsViewArgs.bCustomNameAreaLocation = true;
+			DetailsViewArgs.bHideSelectionTip = true;
+			DetailsViewArgs.bLockable = false;
+			DetailsViewArgs.bSearchInitialKeyFocus = true;
+			DetailsViewArgs.bUpdatesFromSelection = false;
+			DetailsViewArgs.bShowOptions = false;
+			DetailsViewArgs.bShowModifiedPropertiesOption = false;
+			DetailsViewArgs.bShowScrollBar = false;
+			DetailsViewArgs.NotifyHook = &DetailsNotifyWrapper.Get();
+			DetailsViewArgs.ColumnWidth = 0.45f;
+		}
+
+		TSharedRef<IDetailsView> DetailsView = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor").CreateDetailView(DetailsViewArgs);
+
+		DetailsView->SetIsPropertyVisibleDelegate(FIsPropertyVisible::CreateLambda([bIsSectionProvider](const FPropertyAndParent& PropertyAndParent)
+			{
+				// Hide the Decorations property when showing sections from section-providing decorations
+				// to prevent the "Modifiers" category with decoration management UI from appearing
+				if (bIsSectionProvider && PropertyAndParent.Property.GetFName() == TEXT("Decorations"))
+				{
+					return false;
+				}
+				return FPropertyEditorPermissionList::Get().DoesPropertyPassFilter(PropertyAndParent.Property.GetOwnerStruct(), PropertyAndParent.Property.GetFName());
+			})
+		);
+
+		Sequencer->OnInitializeDetailsPanel().Broadcast(DetailsView, Sequencer.ToSharedRef());
+		DetailsView->SetObjects(ObjectsToDisplay);
+
+		DetailsNotifyWrapper->SetDetailsAndSequencer(DetailsView, InWeakSequencer);
+		DetailsNotifyWrapper->SetEnabled(!Sequencer->IsReadOnly());
+
+		// Use the decoration class display name as the section header
+		FText SectionLabel = DecorationClass->GetDisplayNameText();
+		MenuBuilder.BeginSection(*DecorationClass->GetName(), SectionLabel);
+		{
+			MenuBuilder.AddWidget(DetailsNotifyWrapper, FText::GetEmpty(), true);
+		}
+		MenuBuilder.EndSection();
+	}
+}
+
 void SequencerHelpers::BuildBlendingMenu(const TWeakPtr<FSequencer>& InWeakSequencer
 	, const TWeakObjectPtr<UMovieSceneTrack>& InTrackWeak
 	, FMenuBuilder& MenuBuilder)
@@ -625,6 +807,49 @@ void SequencerHelpers::BuildBlendingMenu(const TWeakPtr<FSequencer>& InWeakSeque
 				FSequencerUtilities::PopulateMenu_BlenderSubMenu(SubMenuBuilder, InTrackWeak.Get(), Sequencer);
 			}
 		}));
+}
+
+void SequencerHelpers::BuildObjectBindingMenu(const TWeakPtr<FSequencer>& InWeakSequencer
+	, const UE::Sequencer::TViewModelPtr<UE::Sequencer::FObjectBindingModel>& InObjectBindingModel
+	, FMenuBuilder& MenuBuilder)
+{
+	TSharedPtr<FSequencer> Sequencer = InWeakSequencer.Pin();
+	if (!Sequencer || !InObjectBindingModel)
+	{
+		return;
+	}
+
+	const TSharedPtr<UE::Sequencer::FSequencerEditorViewModel> EditorViewModel = InObjectBindingModel->GetEditor();
+	if (!EditorViewModel)
+	{
+		return;
+	}
+
+	ISequencerModule& SequencerModule = FModuleManager::GetModuleChecked<ISequencerModule>(TEXT("Sequencer"));
+	
+	TArray<UObject*> ContextObjects;
+	for (TWeakObjectPtr<UObject> RuntimeObject : Sequencer->FindObjectsInCurrentSequence(InObjectBindingModel->GetObjectGuid()))
+	{
+		UObject* BoundObject = RuntimeObject.Get();
+		if (BoundObject)
+		{
+			ContextObjects.Add(BoundObject);
+		}
+	}
+
+	const TSharedPtr<FExtender> Extender = EditorViewModel->GetSequencerMenuExtender(
+		SequencerModule.GetSidebarExtensibilityManager(), 
+		ContextObjects,
+		&FSequencerCustomizationInfo::OnBuildSidebarMenu, 
+		InObjectBindingModel);
+
+	if (Extender.IsValid())
+	{
+		MenuBuilder.PushExtender(Extender.ToSharedRef());
+	}
+
+	MenuBuilder.BeginSection(TEXT("ObjectBindingActions"));
+	MenuBuilder.EndSection();
 }
 
 TArray<TWeakObjectPtr<>> SequencerHelpers::GetSectionObjectsFromTrackAreaModels(const UE::Sequencer::FViewModelVariantIterator& InTrackAreaModels)
@@ -916,4 +1141,231 @@ void SequencerHelpers::SortOutlinerItems(FSequencer& Sequencer
 	}
 
 	Sequencer.RefreshTree();
+}
+
+bool SequencerHelpers::HasCompatibleDecorations(const UMovieSceneDecorationContainerObject* DecorationContainer)
+{
+	if (!DecorationContainer)
+	{
+		return false;
+	}
+
+	TSet<UClass*> CompatibleDecorations;
+	IMovieSceneModule::Get().GetCompatibleDecorationsForContainer(DecorationContainer, CompatibleDecorations);
+
+	// Check if any decoration is not already added
+	for (UClass* DecorationClass : CompatibleDecorations)
+	{
+		bool bAlreadyExists = DecorationContainer->GetDecorations().ContainsByPredicate(
+			[DecorationClass](const TObjectPtr<UObject>& Existing)
+			{
+				return Existing && Existing->GetClass() == DecorationClass;
+			});
+		if (!bAlreadyExists)
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+bool SequencerHelpers::HasOutlinerVisibleDecorations(const UMovieSceneDecorationContainerObject* Container)
+{
+	if (!Container)
+	{
+		return false;
+	}
+
+	for (const TObjectPtr<UObject>& Decoration : Container->GetDecorations())
+	{
+		if (!Decoration)
+		{
+			continue;
+		}
+
+		if (Cast<IMovieSceneChannelDecoration>(Decoration.Get()) ||
+			Cast<IMovieSceneSectionProviderDecoration>(Decoration.Get()))
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
+void SequencerHelpers::BuildDecorationMenu(
+	FMenuBuilder& MenuBuilder,
+	UMovieSceneDecorationContainerObject* DecorationContainer,
+	const FGuid& ObjectBindingID,
+	TWeakPtr<ISequencer> InSequencer,
+	const FText& SectionLabel)
+{
+	if (!DecorationContainer)
+	{
+		return;
+	}
+
+	TSet<UClass*> CompatibleDecorations;
+	IMovieSceneModule::Get().GetCompatibleDecorationsForContainer(DecorationContainer, CompatibleDecorations);
+
+	if (CompatibleDecorations.Num() == 0)
+	{
+		return;
+	}
+
+	UObject* BoundObject = nullptr;
+
+	if (const TSharedPtr<ISequencer> PinnedSequencer = InSequencer.Pin())
+	{
+		const TArrayView<TWeakObjectPtr<>> Objects = PinnedSequencer->FindObjectsInCurrentSequence(ObjectBindingID);
+		if (Objects.Num())
+		{
+			BoundObject = Objects[0].Get();
+		}
+	}
+
+	// Get menu providers
+	TArray<IMovieSceneDecorationMenuProvider*> MenuProviders = IModularFeatures::Get().GetModularFeatureImplementations<IMovieSceneDecorationMenuProvider>(IMovieSceneDecorationMenuProvider::GetModularFeatureName());
+
+	// Sort the menu providers so their entries are added in the order specified by their priority.
+	MenuProviders.Sort([](const IMovieSceneDecorationMenuProvider& A, const IMovieSceneDecorationMenuProvider& B)
+	{
+		return A.GetDecorationMenuPriority() < B.GetDecorationMenuPriority();
+	});
+
+	const FText& Label = SectionLabel.IsEmpty() ? NSLOCTEXT("SequencerHelpers", "Modifiers_Label", "Modifiers") : SectionLabel;
+	MenuBuilder.BeginSection(NAME_None, Label);
+	{
+
+		// First, allow menu providers to handle decorations.
+		for (IMovieSceneDecorationMenuProvider* MenuProvider : MenuProviders)
+		{
+			if (!MenuProvider)
+			{
+				continue;
+			}
+			const UClass* HandledClass = MenuProvider->GetHandledDecorationClass();
+			if (CompatibleDecorations.Contains(HandledClass))
+			{
+				// The custom menu provider should handle the case when the decoration already exists, so PopulateAddDecorationMenu is always called.
+				MenuProvider->PopulateAddDecorationMenu(MenuBuilder, BoundObject, DecorationContainer, InSequencer);
+				// Remove class, so its entry isn't duplicated. 
+				CompatibleDecorations.Remove(HandledClass);
+			}
+		}
+
+		for (UClass* DecorationClass : CompatibleDecorations)
+		{
+			const TObjectPtr<UObject>* ExistingDecoration = DecorationContainer->GetDecorations().FindByPredicate(
+				[DecorationClass](const TObjectPtr<UObject>& Existing)
+				{
+					return Existing && Existing->GetClass() == DecorationClass;
+				});
+
+			IMovieSceneSectionProviderDecoration* SectionProvider = ExistingDecoration ? Cast<IMovieSceneSectionProviderDecoration>(ExistingDecoration->Get()) : nullptr;
+			const bool bSupportsMultipleSections = SectionProvider ? SectionProvider->SupportsMultipleSections() : false;
+
+			// Let a registered decoration editor supply an icon for the menu entry.
+			FSlateIcon MenuIcon;
+			if (TSharedPtr<ISequencer> PinnedSequencer = InSequencer.Pin())
+			{
+				if (ISequencerDecorationEditor* DecorationEditor = PinnedSequencer->FindDecorationEditor(DecorationClass))
+				{
+					MenuIcon = DecorationEditor->GetMenuIcon();
+				}
+			}
+
+			if (!ExistingDecoration)
+			{
+				MenuBuilder.AddMenuEntry(
+					DecorationClass->GetDisplayNameText(),
+					DecorationClass->GetToolTipText(),
+					MenuIcon,
+					FUIAction(FExecuteAction::CreateLambda([DecorationContainer, DecorationClass]()
+					{
+						FScopedTransaction Transaction(
+							FText::Format(NSLOCTEXT("SequencerHelpers", "AddDecoration", "Add {0}"),
+							DecorationClass->GetDisplayNameText()));
+
+						DecorationContainer->Modify();
+						UObject* NewDecoration = NewObject<UObject>(
+							DecorationContainer, DecorationClass, NAME_None, RF_Transactional);
+						DecorationContainer->AddDecoration(NewDecoration);
+					}))
+				);
+			}
+			else if (bSupportsMultipleSections)
+			{
+				MenuBuilder.AddMenuEntry(
+					DecorationClass->GetDisplayNameText(),
+					DecorationClass->GetToolTipText(),
+					MenuIcon,
+					FUIAction(FExecuteAction::CreateLambda([DecorationContainer, DecorationClass, SectionProvider, InSequencer]()
+					{
+						FScopedTransaction Transaction(
+							FText::Format(NSLOCTEXT("SequencerHelpers", "AddDecorationSection", "Add {0}"),
+							DecorationClass->GetDisplayNameText()));
+
+						TSharedPtr<ISequencer> Sequencer = InSequencer.IsValid() ? InSequencer.Pin() : nullptr;
+						if (!Sequencer)
+						{
+							return;
+						}
+
+						FQualifiedFrameTime CurrentTime = Sequencer->GetLocalTime();
+						FFrameNumber PlaybackEnd = UE::MovieScene::DiscreteExclusiveUpper(Sequencer->GetFocusedMovieSceneSequence()->GetMovieScene()->GetPlaybackRange());
+
+						DecorationContainer->Modify();
+						UMovieSceneSection* NewSection = SectionProvider->CreateNewSection();
+						if (Sequencer->GetInfiniteKeyAreas() && NewSection->GetSupportsInfiniteRange())
+						{
+							NewSection->SetRange(TRange<FFrameNumber>::All());
+						}
+						else
+						{
+							FFrameNumber NewSectionRangeEnd = PlaybackEnd;
+							if (PlaybackEnd <= CurrentTime.Time.FrameNumber)
+							{
+								const FAnimatedRange ViewRange = Sequencer->GetViewRange();
+								const FFrameRate TickResolution = Sequencer->GetFocusedTickResolution();
+								NewSectionRangeEnd = (ViewRange.GetUpperBoundValue() * TickResolution).FloorToFrame();
+							}
+
+							NewSection->SetRange(TRange<FFrameNumber>(CurrentTime.Time.FrameNumber, NewSectionRangeEnd));
+						}
+						SectionProvider->AddSection(NewSection);
+						DecorationContainer->MarkAsChanged();
+					}))
+				);
+			}
+		}
+	}
+	MenuBuilder.EndSection();
+}
+
+FPropertyPath SequencerHelpers::PropertyHandleToPropertyPath(const IPropertyHandle& InPropertyHandle)
+{
+	TSharedRef<const IPropertyHandle> CurrentHandle = InPropertyHandle.AsShared();
+	TSharedPtr<const IPropertyHandle> ParentHandle = CurrentHandle->GetParentHandle();
+
+	TArray<FPropertyInfo> PropertyInfos;
+	if (CurrentHandle->GetProperty())
+	{
+		PropertyInfos.Emplace(CurrentHandle->GetProperty(), CurrentHandle->GetArrayIndex());
+	}
+
+	while (ParentHandle.IsValid() && ParentHandle->GetProperty())
+	{
+		PropertyInfos.Emplace(ParentHandle->GetProperty(), ParentHandle->GetArrayIndex());
+		CurrentHandle = ParentHandle.ToSharedRef();
+		ParentHandle = ParentHandle->GetParentHandle();
+	}
+
+	FPropertyPath PropertyPath;
+	for (const FPropertyInfo& PropertyInfo : ReverseIterate(PropertyInfos))
+	{
+		PropertyPath.AddProperty(PropertyInfo);
+	}
+
+	return PropertyPath;
 }

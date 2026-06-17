@@ -72,6 +72,9 @@ class FPrintIlluminanceMeterPS : public FGlobalShader
 		SHADER_PARAMETER_TEXTURE(TextureCube, SkyLightCubeTexture)
 		SHADER_PARAMETER_SAMPLER(SamplerState, SkyLightCubeSampler)
 		SHADER_PARAMETER(int32, CubeMipIndexToSampleIlluminance)
+		SHADER_PARAMETER(int32, SkyLightCubemapMaxResolution)
+		SHADER_PARAMETER(int32, HardwareCubemapMaxResolution)
+		SHADER_PARAMETER(int32, CurrentCubemapResolution)
 		SHADER_PARAMETER(FVector3f, SkyLightCaptureWorlPos)
 		SHADER_PARAMETER_STRUCT_INCLUDE(ShaderPrint::FShaderParameters, ShaderPrintParameters)
 		RENDER_TARGET_BINDING_SLOTS()
@@ -115,7 +118,6 @@ FScreenPassTexture ProcessAndRenderIlluminanceMeter(FRDGBuilder& GraphBuilder, c
 	}
 
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, IlluminanceMeter, "IlluminanceMeter");
-	RDG_GPU_STAT_SCOPE(GraphBuilder, IlluminanceMeter);
 
 	// 0- Get source cubemap and allocate cube map transient resources
 
@@ -216,6 +218,12 @@ FScreenPassTexture ProcessAndRenderIlluminanceMeter(FRDGBuilder& GraphBuilder, c
 		PassParameters->SkyLightCubeSampler = TStaticSamplerState<SF_Trilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
 		PassParameters->CubeMipIndexToSampleIlluminance = IlluminanceMeterCubeTexture->Desc.NumMips - 1;
 		PassParameters->SkyLightCaptureWorlPos = FVector3f(SkyLight->CapturePosition);
+
+		PassParameters->CurrentCubemapResolution = SkyLightTextureRHI ? SkyLightTextureRHI->GetDesc().Extent.X : 0;
+		PassParameters->HardwareCubemapMaxResolution = GetMaxCubeTextureDimension();
+		static auto* SkyLightCubemapMaxResolutionCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.SkyLight.CubemapMaxResolution"));
+		PassParameters->SkyLightCubemapMaxResolution = SkyLightCubemapMaxResolutionCVar ? SkyLightCubemapMaxResolutionCVar->GetInt() : 0;
+
 		ShaderPrint::SetParameters(GraphBuilder, View.ShaderPrintData, PassParameters->ShaderPrintParameters);
 		PassParameters->RenderTargets[0] = FRenderTargetBinding(ScreenPassSceneColor.Texture, ERenderTargetLoadAction::ELoad);
 

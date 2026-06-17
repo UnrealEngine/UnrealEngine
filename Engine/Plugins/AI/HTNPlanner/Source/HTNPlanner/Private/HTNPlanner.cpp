@@ -32,7 +32,7 @@ bool FHTNPlanner::GeneratePlan(const FHTNDomain& Domain, const FHTNWorldState& I
 	if (StartTaskID == FHTNPolicy::InvalidTaskID)
 	{
 		// @todo log an error
-		UE_CLOG(!GIsAutomationTesting, LogHTNPlanner, Warning, TEXT("Unable to find start task %s. Make sure your Domain is compiled before using it for planning."), *StartTaskName.ToString());
+		UE_CLOGF(!GIsAutomationTesting, LogHTNPlanner, Warning, "Unable to find start task %ls. Make sure your Domain is compiled before using it for planning.", *StartTaskName.ToString());
 		return false;
 	}
 

@@ -6,11 +6,13 @@
 
 #pragma once
 
+#include "Concepts/PointerEqualityComparableWith.h"
 #include "Containers/UnrealString.h"
 #include "CoreGlobals.h"
 #include "HAL/Platform.h"
 #include "HAL/ThreadSafeCounter.h"
 #include "Misc/Guid.h"
+#include "Misc/UEOps.h"
 #include "Serialization/Archive.h"
 #include "Serialization/StructuredArchive.h"
 #include "Templates/Casts.h"
@@ -25,6 +27,9 @@ class UObject;
 
 template <typename T> struct TIsPODType;
 template <typename T> struct TIsWeakPointerType;
+
+// Max of 10 PIE instance + 1 Play As Client PIE instance
+#define MAX_PIE_INSTANCES 11
 
 /**
  * Wrapper structure for a GUID that uniquely identifies registered UObjects.
@@ -106,17 +111,6 @@ struct FUniqueObjectGuid
 	friend void operator<<(FStructuredArchive::FSlot Slot, FUniqueObjectGuid& ObjectGuid)
 	{
 		Slot << ObjectGuid.Guid;
-	}
-
-	UE_DEPRECATED(5.4, "The current object tag is no longer used by TSoftObjectPtr, you can remove all calls")
-	static int32 GetCurrentTag()
-	{
-		return 0;
-	}
-	UE_DEPRECATED(5.4, "The current object tag is no longer used by TSoftObjectPtr, you can remove all calls")
-	static int32 InvalidateTag()
-	{
-		return 0;
 	}
 
 	static COREUOBJECT_API FUniqueObjectGuid GetOrCreateIDForObject(FObjectPtr Object);
@@ -377,41 +371,19 @@ public:
 		Ar << static_cast<FLazyObjectPtr&>(*this);
 	}
 
-	/** Compare with another TLazyObjectPtr of related type */
-	template<typename U, typename = decltype((T*)nullptr == (U*)nullptr)>
-	UE_FORCEINLINE_HINT bool operator==(const TLazyObjectPtr<U>& Rhs) const
+	template <UE::CPointerEqualityComparableWith<T> U>
+	UE_FORCEINLINE_HINT bool UEOpEquals(const TLazyObjectPtr<U>& Rhs) const
 	{
 		return (const FLazyObjectPtr&)*this == (const FLazyObjectPtr&)Rhs;
 	}
-	template<typename U, typename = decltype((T*)nullptr != (U*)nullptr)>
-	UE_FORCEINLINE_HINT bool operator!=(const TLazyObjectPtr<U>& Rhs) const
-	{
-		return (const FLazyObjectPtr&)*this != (const FLazyObjectPtr&)Rhs;
-	}
-
-	/** Compare for equality with a raw pointer **/
-	template<typename U, typename = decltype((T*)nullptr == (U*)nullptr)>
-	UE_FORCEINLINE_HINT bool operator==(const U* Rhs) const
+	template <UE::CPointerEqualityComparableWith<T> U>
+	UE_FORCEINLINE_HINT bool UEOpEquals(const U* Rhs) const
 	{
 		return Get() == Rhs;
 	}
-
-	/** Compare to null */
-	UE_FORCEINLINE_HINT bool operator==(TYPE_OF_NULLPTR) const
+	UE_FORCEINLINE_HINT bool UEOpEquals(TYPE_OF_NULLPTR) const
 	{
 		return !IsValid();
-	}
-	/** Compare for inequality with a raw pointer	**/
-	template<typename U, typename = decltype((T*)nullptr != (U*)nullptr)>
-	UE_FORCEINLINE_HINT bool operator!=(const U* Rhs) const
-	{
-		return Get() != Rhs;
-	}
-
-	/** Compare for inequality with null **/
-	UE_FORCEINLINE_HINT bool operator!=(TYPE_OF_NULLPTR) const
-	{
-		return IsValid();
 	}
 };
 
@@ -427,34 +399,6 @@ FArchive& operator<<(FArchive& Ar, TLazyObjectPtr<T>& LazyObjectPtr)
 {
 	LazyObjectPtr.SerializePtr(Ar);
 	return Ar;
-}
-
-/** Compare for equality with a raw pointer **/
-template<typename T, typename U, typename = decltype((T*)nullptr == (U*)nullptr)>
-UE_FORCEINLINE_HINT bool operator==(const U* Lhs, const TLazyObjectPtr<T>& Rhs)
-{
-	return Lhs == Rhs.Get();
-}
-
-/** Compare to null */
-template<typename T>
-UE_FORCEINLINE_HINT bool operator==(TYPE_OF_NULLPTR, const TLazyObjectPtr<T>& Rhs)
-{
-	return !Rhs.IsValid();
-}
-
-/** Compare for inequality with a raw pointer	**/
-template<typename T, typename U, typename = decltype((T*)nullptr != (U*)nullptr)>
-UE_FORCEINLINE_HINT bool operator!=(const U* Lhs, const TLazyObjectPtr<T>& Rhs)
-{
-	return Lhs != Rhs.Get();
-}
-
-/** Compare for inequality with null **/
-template<typename T>
-UE_FORCEINLINE_HINT bool operator!=(TYPE_OF_NULLPTR, const TLazyObjectPtr<T>& Rhs)
-{
-	return Rhs.IsValid();
 }
 
 template<class T> struct TIsPODType<TLazyObjectPtr<T> > { enum { Value = TIsPODType<FLazyObjectPtr>::Value }; };

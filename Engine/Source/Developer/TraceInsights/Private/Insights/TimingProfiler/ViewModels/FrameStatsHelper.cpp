@@ -35,12 +35,8 @@ void FFrameStatsHelper::ComputeFrameStatsForTimer(TArray<FFrameStatsCachedEvent>
 					[&FrameStatsEvents, TimerId, SessionDuration, TimingProfilerProvider]
 					(const TraceServices::ITimingProfilerTimeline& Timeline)
 					{
-						TimingProfilerProvider->ReadTimers(
-							[&FrameStatsEvents, TimerId, SessionDuration, &Timeline]
-							(const TraceServices::ITimingProfilerTimerReader& TimerReader)
-							{
-								ProcessTimeline(FrameStatsEvents, TimerId, 0.0, SessionDuration, Timeline, TimerReader);
-							});
+						const TraceServices::ITimingProfilerTimerReader& TimerReader = TimingProfilerProvider->GetTimerReader();
+						ProcessTimeline(FrameStatsEvents, TimerId, 0.0, SessionDuration, Timeline, TimerReader);
 					});
 			}
 		}
@@ -69,12 +65,8 @@ void FFrameStatsHelper::ComputeFrameStatsForTimer(TArray<FFrameStatsCachedEvent>
 				[&FrameStatsEvents, TimerId, SessionDuration, TimingProfilerProvider]
 				(const TraceServices::ITimingProfilerTimeline& Timeline)
 				{
-					TimingProfilerProvider->ReadTimers(
-						[&FrameStatsEvents, TimerId, SessionDuration, &Timeline]
-						(const TraceServices::ITimingProfilerTimerReader& TimerReader)
-						{
-							ProcessTimeline(FrameStatsEvents, TimerId, 0.0, SessionDuration, Timeline, TimerReader);
-						});
+					const TraceServices::ITimingProfilerTimerReader& TimerReader = TimingProfilerProvider->GetTimerReader();
+					ProcessTimeline(FrameStatsEvents, TimerId, 0.0, SessionDuration, Timeline, TimerReader);
 				});
 		}
 	}
@@ -98,12 +90,8 @@ void FFrameStatsHelper::ComputeFrameStatsForTimer(TArray<FFrameStatsCachedEvent>
 			Session->ReadAccessCheck();
 			const double SessionDuration = Session->GetDurationSeconds();
 
-			TimingProfilerProvider->ReadTimers(
-				[&FrameStatsEvents, TimerId, &Timeline, SessionDuration]
-				(const TraceServices::ITimingProfilerTimerReader& TimerReader)
-				{
-					ProcessTimeline(FrameStatsEvents, TimerId, 0.0, SessionDuration, Timeline, TimerReader);
-				});
+			const TraceServices::ITimingProfilerTimerReader& TimerReader = TimingProfilerProvider->GetTimerReader();
+			ProcessTimeline(FrameStatsEvents, TimerId, 0.0, SessionDuration, Timeline, TimerReader);
 		}
 	}
 }

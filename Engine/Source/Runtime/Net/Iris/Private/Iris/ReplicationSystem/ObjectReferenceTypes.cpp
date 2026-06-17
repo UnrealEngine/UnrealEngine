@@ -38,22 +38,22 @@ TAsyncLoadPriority ConvertAsyncLoadingPriority(EIrisAsyncLoadingPriority IrisPri
 		case EIrisAsyncLoadingPriority::High:
 		{
 			return UE::Net::Private::IrisHighAsyncLoadingPriority;
-		} break;
+		}
 
 		case EIrisAsyncLoadingPriority::VeryHigh:
 		{
 			return UE::Net::Private::IrisVeryHighAsyncLoadingPriority;
-		} break;
+		}
 
 		case EIrisAsyncLoadingPriority::Invalid:
 		{
 			ensureMsgf(false, TEXT("Invalid config used, should not happen."));
 			return UE::Net::Private::IrisDefaultAsyncLoadingPriority;
-		} break;
+		}
 
 		default:
 		{
 			return UE::Net::Private::IrisDefaultAsyncLoadingPriority;
-		} break;
+		}
 	}
 }

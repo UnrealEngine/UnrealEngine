@@ -59,19 +59,19 @@ void UGameFeatureAction_AddActorFactory::AddActorFactory()
 #if WITH_EDITOR
 	if (ActorFactory.IsNull())
 	{
-		UE_LOG(LogAddActorFactory, Warning, TEXT("ActorFactory is null. Unable to add factory"));
+		UE_LOGF(LogAddActorFactory, Warning, "ActorFactory is null. Unable to add factory");
 		return;
 	}
 	if (UClass* FactoryClass = ActorFactory.LoadSynchronous())
 	{
 		if (!FactoryClass->IsChildOf(UActorFactory::StaticClass()))
 		{
-			UE_LOG(LogAddActorFactory, Error, TEXT("ActorFactory (%s) was not an ActorFactory class"), *FactoryClass->GetName());
+			UE_LOGF(LogAddActorFactory, Error, "ActorFactory (%ls) was not an ActorFactory class", *FactoryClass->GetName());
 			FMessageDialog::Open(EAppMsgType::Ok, LOCTEXT("AddActorFactory_BadSubclass", "Selected class was not an ActorFactory class."));
 			ActorFactory.Reset();
 			return;
 		}
-		UE_LOG(LogAddActorFactory, Verbose, TEXT("Adding actor factory %s"), *FactoryClass->GetName());
+		UE_LOGF(LogAddActorFactory, Verbose, "Adding actor factory %ls", *FactoryClass->GetName());
 
 		UActorFactory* NewFactory = NewObject<UActorFactory>(GetTransientPackage(), FactoryClass);
 		if (NewFactory->bShouldAutoRegister)
@@ -96,7 +96,7 @@ void UGameFeatureAction_AddActorFactory::RemoveActorFactory()
 #if WITH_EDITOR
 	if (UActorFactory* FactoryToRemove = Cast<UActorFactory>(AddedFactory.Get()))
 	{
-		UE_LOG(LogAddActorFactory, Verbose, TEXT("Removing actor factory %s"), *FactoryToRemove->GetName());
+		UE_LOGF(LogAddActorFactory, Verbose, "Removing actor factory %ls", *FactoryToRemove->GetName());
 
 		GEditor->ActorFactories.Remove(FactoryToRemove);
 		AddedFactory.Reset();

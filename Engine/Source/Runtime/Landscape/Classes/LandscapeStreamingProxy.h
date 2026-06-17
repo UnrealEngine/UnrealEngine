@@ -13,6 +13,7 @@ class ALandscape;
 #if WITH_EDITOR
 class UMaterialInterface;
 struct FActorPartitionIdentifier;
+enum ELandscapeLayerUpdateMode : uint32;
 #endif
 
 UCLASS(MinimalAPI, notplaceable)
@@ -24,8 +25,10 @@ public:
 	ALandscapeStreamingProxy(const FObjectInitializer& ObjectInitializer);
 
 #if WITH_EDITORONLY_DATA
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	UPROPERTY()
 	TLazyObjectPtr<ALandscape> LandscapeActor_DEPRECATED;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #endif // WITH_EDITORONLY_DATA
 
 private:
@@ -34,6 +37,12 @@ private:
 
 	UPROPERTY()
 	TSet<FName> OverriddenSharedProperties;
+
+#if WITH_EDITORONLY_DATA
+	/** Tracks layer update requests made by this proxy's components when the ALandscape is unreachable. Requests are processed on the next registration once the parent ALandscape is valid */
+	UPROPERTY(Transient)
+	uint32 DeferredLayerContentUpdateModes = 0;
+#endif 
 
 public:
 	//~ Begin UObject Interface
@@ -48,6 +57,7 @@ public:
 	virtual bool CanChangeIsSpatiallyLoadedFlag() const override { return AActor::CanChangeIsSpatiallyLoadedFlag(); }
 	virtual bool ShouldIncludeGridSizeInName(UWorld* InWorld, const FActorPartitionIdentifier& InIdentifier) const override;
 	virtual void GetActorDescProperties(FPropertyPairsMap& PropertyPairsMap) const override;
+	virtual void CheckForErrors() override;
 #endif
 	//~ End UObject Interface
 
@@ -65,10 +75,13 @@ public:
 #if WITH_EDITOR
 	//~ Begin ALandscapeProxy Interface
 	virtual bool IsSharedPropertyOverridden(const FName& InPropertyName) const override;
-	virtual void SetSharedPropertyOverride(const FName& InPropertyName, const bool bIsOverridden) override;
+	virtual void SetSharedPropertyOverride(const FName& InPropertyName, const bool bIsOverridden, const bool bInExecutePostEditChangeProperty = true) override;
 	//~ End ALandscapeProxy Interface
 
+	void RequestDeferredLayerContentUpdateModes(ELandscapeLayerUpdateMode InLayerContentUpdateModes);
+	void PerformDeferredLayerContentUpdateModesRequest();
 protected:
+	virtual void CheckOverriddenSharedProperties() override;
 	virtual void FixupOverriddenSharedProperties() override;
 #endif // WITH_EDITOR
 };

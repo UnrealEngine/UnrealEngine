@@ -426,7 +426,7 @@ void FAvaBroadcastDeviceProviderProxyManager::ListAllProviders()
 {
 	if (!IMediaIOCoreModule::IsAvailable())
 	{
-		UE_LOG(LogAvaMedia, Error, TEXT("IMediaIOCoreModule is not available."));
+		UE_LOGF(LogAvaMedia, Error, "IMediaIOCoreModule is not available.");
 		return;
 	}
 
@@ -434,7 +434,7 @@ void FAvaBroadcastDeviceProviderProxyManager::ListAllProviders()
 	const TConstArrayView<IMediaIOCoreDeviceProvider*> DeviceProviders = IMediaIOCoreModule::Get().GetDeviceProviders();
 	for (IMediaIOCoreDeviceProvider* DeviceProvider : DeviceProviders)
 	{
-		UE_LOG(LogAvaMedia, Log, TEXT("Found DeviceProvider: \"%s\"."), *DeviceProvider->GetFName().ToString());
+		UE_LOGF(LogAvaMedia, Log, "Found DeviceProvider: \"%ls\".", *DeviceProvider->GetFName().ToString());
 		// It seems the only way to get the output devices is to query all the output configurations and filter out the unique devices.
 		const TArray<FMediaIOConfiguration> OutputConfigs = DeviceProvider->GetConfigurations(false, true);
 
@@ -443,18 +443,18 @@ void FAvaBroadcastDeviceProviderProxyManager::ListAllProviders()
 			TSet<FString> OutputDeviceNames;
 			for (const FMediaIOConfiguration& Config : OutputConfigs)
 			{
-				//UE_LOG(LogAvaMedia, Log, TEXT("Found Output Config: \"%s\"."), *DeviceProvider->ToText(Config).ToString());
+				//UE_LOGF(LogAvaMedia, Log, "Found Output Config: \"%ls\".", *DeviceProvider->ToText(Config).ToString());
 				OutputDeviceNames.Add(Config.MediaConnection.Device.DeviceName.ToString());
 			}
 
 			for (const FString& OutputDeviceName : OutputDeviceNames)
 			{
-				UE_LOG(LogAvaMedia, Log, TEXT("Found Output Device: \"%s\"."), *OutputDeviceName);
+				UE_LOGF(LogAvaMedia, Log, "Found Output Device: \"%ls\".", *OutputDeviceName);
 			}
 		}
 		else
 		{
-			UE_LOG(LogAvaMedia, Log, TEXT("No Output Devices Available for \"%s\"."), *DeviceProvider->GetFName().ToString());
+			UE_LOGF(LogAvaMedia, Log, "No Output Devices Available for \"%ls\".", *DeviceProvider->GetFName().ToString());
 		}	
 	}
 
@@ -466,12 +466,12 @@ void FAvaBroadcastDeviceProviderProxyManager::ListAllProviders()
 			// Check that it has the ProviderName meta
 			if (FName DeviceProviderName = UE::AvaBroadcastOutputUtils::GetDeviceProviderName(Class); !DeviceProviderName.IsNone())
 			{
-				UE_LOG(LogAvaMedia, Log, TEXT("Found DeviceProviderName: \"%s\" for class \"%s\"."), *DeviceProviderName.ToString(), *Class->GetName());
+				UE_LOGF(LogAvaMedia, Log, "Found DeviceProviderName: \"%ls\" for class \"%ls\".", *DeviceProviderName.ToString(), *Class->GetName());
 
 				if (IMediaIOCoreModule::Get().GetDeviceProvider(DeviceProviderName) == nullptr)
 				{
 					// This is possible, NDI has the meta data field, but it doesn't have a provider.
-					UE_LOG(LogAvaMedia, Log, TEXT("DeviceProvider \"%s\" not found in IMediaIOCoreModule."), *DeviceProviderName.ToString());
+					UE_LOGF(LogAvaMedia, Log, "DeviceProvider \"%ls\" not found in IMediaIOCoreModule.", *DeviceProviderName.ToString());
 				}
 			}
 		}

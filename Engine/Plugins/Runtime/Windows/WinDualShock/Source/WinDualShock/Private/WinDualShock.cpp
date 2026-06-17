@@ -22,30 +22,7 @@
 THIRD_PARTY_INCLUDES_START
 #include <Audioclient.h>					// WASAPI api
 #include <winreg.h>
-
-// ******************************************************************************************************
-// Duplicate of definitions found in AudioMixerPlatformXAudio2.h/cpp
-// ******************************************************************************************************
-// Notes on how the headers and libs are used in UE XAudio2 implementation:
-//   Intel Windows:
-//     Use the MS XAudio2.9 redist header/library/DLL to guarantee 2.9 on any Windows version
-//   Arm64 Windows:
-//     Must use the system XAudio2_9.dll. We could use the Win10 SDK's verison of xaudio2.h, however
-//     UE includes a copy of the DirectX SDK headers, which will interfere with finding the SDK version.
-//     The redist header is usable, however, even tho we are not using the redist libraries. We do not 
-//     need to manually load the DLL because linking with the SDK arm64 .lib, without a DELAYLOAD, 
-//     will make the OS automatically load the DLL correctly.s
-//   Consoles:
-//     Similar to the Arm64 above, except the copy of DirectX SDK headers are not used, so consoles
-//     can use the xaudio2.h from the SDK
-#define USE_REDIST_HEADER PLATFORM_WINDOWS
-#define USE_REDIST_LIB PLATFORM_WINDOWS && !PLATFORM_CPU_ARM_FAMILY
-
-#if USE_REDIST_HEADER
-#include <xaudio2redist.h>
-#else // USE_REDIST_HEADER
 #include <xaudio2.h>
-#endif // USE_REDIST_HEADER
 THIRD_PARTY_INCLUDES_END
 #endif // PLATFORM_WINDOWS
 
@@ -140,6 +117,8 @@ public:
 	{
 	}
 
+	virtual EInputDeviceThreadAffinity GetThreadAffinity() const override { return EInputDeviceThreadAffinity::InputThreadSafe; }
+
 	virtual void Tick(float DeltaTime) override
 	{
 	}
@@ -164,7 +143,9 @@ public:
 			// Don't send events until we have the controller type as we need to set the device scope up.
 			if (Controllers.GetControllerTypeIdentifier(UserIndex) != ESonyControllerType::None)
 			{
-				FInputDeviceScope InputScope(this, InputClassName, UserIndex, Controllers.GetControllerTypeIdentifierName(UserIndex));
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+			FInputDeviceScope InputScope(this, InputClassName, UserIndex, Controllers.GetControllerTypeIdentifierName(UserIndex));
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				Controllers.SendControllerEvents(UserIndex, MessageHandler);
 			}
 		}
@@ -394,7 +375,7 @@ public:
 			static bool bWarningShown = false;
 			if (!bWarningShown)
 			{
-				UE_LOG(LogWinDualShock, Warning, TEXT("This version of libscepad doesn't provide a registry container query API, no audio will be setup."));
+				UE_LOGF(LogWinDualShock, Warning, "This version of libscepad doesn't provide a registry container query API, no audio will be setup.");
 				bWarningShown = true;
 			}
 			return;
@@ -403,7 +384,7 @@ public:
 		HKEY hRegKey;
 		if (RegOpenKeyEx(HKEY_LOCAL_MACHINE, FTCHARToWChar(*RegPath).Get(), 0, KEY_QUERY_VALUE, &hRegKey) != ERROR_SUCCESS)
 		{
-			UE_LOG(LogWinDualShock, Warning, TEXT("Could not query registry."));
+			UE_LOGF(LogWinDualShock, Warning, "Could not query registry.");
 			return;
 		}
 
@@ -444,12 +425,12 @@ public:
 
 		if (OutputDeviceId.IsEmpty() || InputDeviceId.IsEmpty())
 		{
-			UE_LOG(LogWinDualShock, Warning, TEXT("Couldn't locate device id for user=%d"), DeviceKey.UserIndex);
+			UE_LOGF(LogWinDualShock, Warning, "Couldn't locate device id for user=%d", DeviceKey.UserIndex);
 		}
 
 		if (!AudioDevice.Initialize(OutputDeviceId, ControllerType))
 		{
-			UE_LOG(LogWinDualShock, Warning, TEXT("Could not initialize audio for user=%d"), DeviceKey.UserIndex);
+			UE_LOGF(LogWinDualShock, Warning, "Could not initialize audio for user=%d", DeviceKey.UserIndex);
 			return;
 		}
 
@@ -502,32 +483,15 @@ protected:
 	public:
 		bool Initialize(const FString& OutputDeviceId, ESonyControllerType ControllerType)
 		{
-#if USE_REDIST_LIB
-			// Work around the fact the x64 version of XAudio2_7.dll does not properly ref count
-			// by forcing it to be always loaded
-
-			// Load the xaudio2 library and keep a handle so we can free it on teardown
-			// Note: windows internally ref-counts the library per call to load library so 
-			// when we call FreeLibrary, it will only free it once the refcount is zero
-			// Also, FPlatformProcess::GetDllHandle should not be used, as it will not increase ref count further if the library is already loaded.
-			// FPaths::ConvertRelativePathToFull is used for parity with how GetDllHandle calls LoadLibrary.
-			static const FString XAudio2_9Redist = FPaths::EngineDir() / TEXT("Binaries/ThirdParty/Windows/XAudio2_9/x64/xaudio2_9redist.dll");
-			XAudio2Dll = LoadLibrary(*FPaths::ConvertRelativePathToFull(XAudio2_9Redist));
-
-			// returning null means we failed to load XAudio2, which means everything will fail
-			if (XAudio2Dll == nullptr)
-			{
-				UE_LOG(LogInit, Warning, TEXT("Failed to load XAudio2 dll"));
-				FMessageDialog::Open(EAppMsgType::Ok, NSLOCTEXT("Audio", "XAudio2Missing", "XAudio2.7 is not installed. Make sure you have XAudio 2.7 installed. XAudio 2.7 is available in the DirectX End-User Runtime (June 2010)."));
-				return false;
-			}
-#endif // USE_REDIST_LIB
-
 			HRESULT hr;
 			hr = XAudio2Create(&Context, 0, XAUDIO2_DEFAULT_PROCESSOR);
 			if (FAILED(hr))
 			{
-				UE_LOG(LogWinDualShock, Warning, TEXT("Could not create XAudio2 instance hr:%x"), hr);
+				if (hr != LastInitFailureHr)
+				{
+					UE_LOGF(LogWinDualShock, Warning, "Could not create XAudio2 instance hr:%x", hr);
+					LastInitFailureHr = hr;
+				}
 				Shutdown();
 				return false;
 			}
@@ -544,7 +508,11 @@ protected:
 			);
 			if (FAILED(hr))
 			{
-				UE_LOG(LogWinDualShock, Warning, TEXT("Could not create XAudio2 mastering voice hr:%x"), hr);
+				if (hr != LastInitFailureHr)
+				{
+					UE_LOGF(LogWinDualShock, Warning, "Could not create XAudio2 mastering voice hr:%x", hr);
+					LastInitFailureHr = hr;
+				}
 				Shutdown();
 				return false;
 			}
@@ -552,7 +520,11 @@ protected:
 			hr = Context->StartEngine();
 			if (FAILED(hr))
 			{
-				UE_LOG(LogWinDualShock, Warning, TEXT("Could not start XAudio2 engine hr:%x"), hr);
+				if (hr != LastInitFailureHr)
+				{
+					UE_LOGF(LogWinDualShock, Warning, "Could not start XAudio2 engine hr:%x", hr);
+					LastInitFailureHr = hr;
+				}
 				Shutdown();
 				return false;
 			}
@@ -572,7 +544,11 @@ protected:
 				&OutputVoiceCallback);
 			if (FAILED(hr))
 			{
-				UE_LOG(LogWinDualShock, Warning, TEXT("Could not create XAudio2 source voice hr:%x"), hr);
+				if (hr != LastInitFailureHr)
+				{
+					UE_LOGF(LogWinDualShock, Warning, "Could not create XAudio2 source voice hr:%x", hr);
+					LastInitFailureHr = hr;
+				}
 				Shutdown();
 				return false;
 			}
@@ -604,7 +580,7 @@ protected:
 			{
 				if (!FreeLibrary(XAudio2Dll))
 				{
-					UE_LOG(LogAudioMixer, Warning, TEXT("FXAudio2Device failed to free XAudio2 Dll"));
+					UE_LOGF(LogAudioMixer, Warning, "FXAudio2Device failed to free XAudio2 Dll");
 				}
 
 				XAudio2Dll = nullptr;
@@ -625,7 +601,7 @@ protected:
 			hr = SourceVoice->SubmitSourceBuffer(&XAudio2Buffer);
 			if (FAILED(hr))
 			{
-				UE_LOG(LogAudioMixer, Warning, TEXT("SubmitSourceBuffer failed %x"), hr);
+				UE_LOGF(LogAudioMixer, Warning, "SubmitSourceBuffer failed %x", hr);
 			}
 		}
 
@@ -658,6 +634,9 @@ protected:
 		IXAudio2SourceVoice*	SourceVoice = nullptr;
 		bool					bStreamStarted = false;
 		FXAudio2VoiceCallback	OutputVoiceCallback;
+
+		// Last HRESULT logged from a failed Initialize() attempt. Used to dedupe warnings
+		HRESULT					LastInitFailureHr = S_OK;
 	};
 
 	std::atomic_bool		bAudioIsSetup{ false };
@@ -701,6 +680,10 @@ public:
 	FExternalDualShockEndpointFactory(TMap<FDeviceKey, TSharedRef<FWinDualShockAudioDeviceImpl>>& InEarlyDeviceMap)
 		: EarlyDeviceMap(InEarlyDeviceMap)
 	{
+	}
+
+	void Register()
+	{
 		IAudioEndpointFactory::RegisterEndpointType(this);
 		bIsImplemented = true;
 	}
@@ -742,7 +725,7 @@ public:
 		FExternalWinDualShockEndpoint<PortType>* Endpoint = new FExternalWinDualShockEndpoint<PortType>(Device);
 		if (!Endpoint->IsEndpointAllowed())
 		{
-			UE_LOG(LogWinDualShock, Warning, TEXT("Only one instance of %s endpoint submit is allowed.  Additional instances ignored."), *GetEndpointTypeName().ToString());
+			UE_LOGF(LogWinDualShock, Warning, "Only one instance of %ls endpoint submit is allowed.  Additional instances ignored.", *GetEndpointTypeName().ToString());
 		}
 		return TUniquePtr<IAudioEndpoint>(Endpoint);
 	}
@@ -796,13 +779,21 @@ public:
 	{
 	}
 
-	virtual ~FWinDualShockPlugin()
+	virtual ~FWinDualShockPlugin() override
 	{
 	}
 
 	virtual void StartupModule() override
 	{
 		IInputDeviceModule::StartupModule();
+
+		// We only need to register the audio submix endpoints if this input API is preferred.
+		// Otherwise, we may be creating endpoints which are not useable. 
+		if (FGenericPlatformMisc::IsPreferredInputDevice(GetPreferredDeviceAPIString()))
+		{
+			PadSpeakerEndpoint.Register();
+			VibrationEndpoint.Register();	
+		}
 	}
 #endif
 
@@ -823,6 +814,12 @@ public:
 #else
 		return TSharedPtr< class IInputDevice >(nullptr);
 #endif
+	}
+
+	virtual const TCHAR* GetPreferredDeviceAPIString() const override
+	{
+		static const TCHAR* APIName = TEXT("WinDualShock"); 
+		return APIName;
 	}
 };
 

@@ -17,6 +17,9 @@
 /************************************************************************/
 FLevelStreamingGCHelper::FOnGCStreamedOutLevelsEvent FLevelStreamingGCHelper::OnGCStreamedOutLevels;
 TArray<TWeakObjectPtr<ULevel> > FLevelStreamingGCHelper::LevelsPendingUnload;
+int32 FLevelStreamingGCHelper::NumberOfPreparedStreamedOutActorsForGC = 0;
+int32 FLevelStreamingGCHelper::ActorsPendingUnload = 0;
+
 TSet<FName> FLevelStreamingGCHelper::LevelPackageNames;
 bool FLevelStreamingGCHelper::bEnabledForCommandlet = false;
 bool FLevelStreamingGCHelper::bIsPrepareStreamedOutLevelForGCDelayedToWorldTickEnd = false;
@@ -73,19 +76,34 @@ void FLevelStreamingGCHelper::RequestUnload( ULevel* InLevel )
 				// Since PrepareStreamedOutLevelForGC cannot be called inside a world tick, delay it to the next OnWorldTickEnd
 				// TODO: Investigate why NotifyStreamingLevelUnload can't be called inside world's tick
 				bIsPrepareStreamedOutLevelForGCDelayedToWorldTickEnd = true;
-				LevelsPendingUnload.AddUnique(InLevel);
+				if (LevelsPendingUnload.Find(InLevel) == INDEX_NONE)
+				{
+					LevelsPendingUnload.Add(InLevel);
+					InLevel->NumActorsMarkedForPendingUnloadByGC = InLevel->Actors.Num();
+					ActorsPendingUnload += InLevel->NumActorsMarkedForPendingUnloadByGC;
+				}
 			}
 		}
 		else
 		{
-			LevelsPendingUnload.AddUnique(InLevel);
+			if (LevelsPendingUnload.Find(InLevel) == INDEX_NONE)
+			{
+				LevelsPendingUnload.Add(InLevel);
+				InLevel->NumActorsMarkedForPendingUnloadByGC = InLevel->Actors.Num();
+				ActorsPendingUnload += InLevel->NumActorsMarkedForPendingUnloadByGC;
+			}
 		}
 	}
 }
 
 void FLevelStreamingGCHelper::CancelUnloadRequest( ULevel* InLevel )
 {
-	LevelsPendingUnload.Remove( InLevel );
+	if (InLevel && LevelsPendingUnload.Remove(InLevel) && InLevel->NumActorsMarkedForPendingUnloadByGC > 0)
+	{
+		ActorsPendingUnload -= InLevel->NumActorsMarkedForPendingUnloadByGC;
+		check(ActorsPendingUnload >= 0);
+		InLevel->NumActorsMarkedForPendingUnloadByGC = 0;
+	}
 }
 
 void FLevelStreamingGCHelper::OnWorldTickEnd(UWorld* InWorld, ELevelTick InTickType, float InDeltaSeconds)
@@ -117,11 +135,18 @@ void FLevelStreamingGCHelper::PrepareStreamedOutLevelsForGC()
 	for( int32 LevelIndex=0; LevelIndex < LevelsPendingUnload.Num(); LevelIndex++ )
 	{
 		ULevel* Level = LevelsPendingUnload[LevelIndex].Get();
+		if (Level && Level->NumActorsMarkedForPendingUnloadByGC > 0)
+		{
+			// Reset cached NumActorsMarkedForPendingUnloadByGC for level.
+			Level->NumActorsMarkedForPendingUnloadByGC = 0;
+		}
 		PrepareStreamedOutLevelForGC(Level);
 	}
 
 	LevelsPendingUnload.Empty();
 	NumberOfPreparedStreamedOutLevelsForGC = 0;
+	NumberOfPreparedStreamedOutActorsForGC = 0;
+	ActorsPendingUnload = 0;
 }
 
 void FLevelStreamingGCHelper::PrepareStreamedOutLevelForGC(ULevel* InLevel)
@@ -129,9 +154,10 @@ void FLevelStreamingGCHelper::PrepareStreamedOutLevelForGC(ULevel* InLevel)
 	if (InLevel && ((!GIsEditor || bEnabledForCommandlet) || InLevel->GetPackage()->HasAnyPackageFlags(PKG_PlayInEditor)))
 	{
 		++NumberOfPreparedStreamedOutLevelsForGC;
+		NumberOfPreparedStreamedOutActorsForGC += InLevel->Actors.Num();
 
 		UPackage* LevelPackage = InLevel->GetOutermost();
-		UE_LOG(LogStreaming, Log, TEXT("PrepareStreamedOutLevelsForGC called on '%s'"), *LevelPackage->GetName());
+		UE_LOGF(LogStreaming, Log, "PrepareStreamedOutLevelsForGC called on '%ls'", *LevelPackage->GetName());
 
 		for (const FWorldContext& Context : GEngine->GetWorldContexts())
 		{
@@ -177,11 +203,11 @@ void FLevelStreamingGCHelper::PrepareStreamedOutLevelForGC(ULevel* InLevel)
 					PackageObject->ClearFlags(RF_Standalone);
 					PackageObject->MarkAsGarbage();
 					return true;
-				}, true, RF_NoFlags, EInternalObjectFlags::Garbage);
+				}, EGetObjectsFlags::IncludeNestedObjects, RF_NoFlags, EInternalObjectFlags::Garbage);
 
 				Package->MarkAsGarbage();
 			}
-		}, true, RF_NoFlags, EInternalObjectFlags::Garbage);
+		}, EGetObjectsFlags::IncludeNestedObjects, RF_NoFlags, EInternalObjectFlags::Garbage);
 
 		if (!UObjectBaseUtility::IsGarbageEliminationEnabled())
 		{
@@ -189,7 +215,7 @@ void FLevelStreamingGCHelper::PrepareStreamedOutLevelForGC(ULevel* InLevel)
 			for (UPackage* Package : Packages)
 			{
 				FCoreUObjectInternalDelegates::GetOnLeakedPackageRenameDelegate().Broadcast(Package);
-				TrashPackage(Package);
+				TrashObject(Package);
 			}
 
 #if !WITH_EDITOR
@@ -229,13 +255,13 @@ void FLevelStreamingGCHelper::VerifyLevelsGotRemovedByGC()
 				{
 					if (bIsAsyncLoading && Object->HasAnyInternalFlags(EInternalObjectFlags::Async | EInternalObjectFlags_AsyncLoading))
 					{
-						UE_LOG(LogGarbage, Display, TEXT("Level object %s isn't released by async loading yet, "
-							"it will get garbage collected next time instead."),
+						UE_LOGF(LogGarbage, Display, "Level object %ls isn't released by async loading yet, "
+							"it will get garbage collected next time instead.",
 							*Object->GetFullName());
 					}
 					else
 					{
-						UE_LOG(LogGarbage, Warning, TEXT("Level object %s didn't get garbage collected! Trying to find culprit, though this might crash. Try increasing stack size if it does. Referenced by:"), *Object->GetFullName());
+						UE_LOGF(LogGarbage, Warning, "Level object %ls didn't get garbage collected! Trying to find culprit, though this might crash. Try increasing stack size if it does. Referenced by:", *Object->GetFullName());
 						FReferenceChainSearch RefChainSearch(Object, EReferenceChainSearchMode::Shortest | EReferenceChainSearchMode::PrintResults);
 						FailCount++;
 					}
@@ -243,7 +269,7 @@ void FLevelStreamingGCHelper::VerifyLevelsGotRemovedByGC()
 			}
 			if (FailCount > 0)
 			{
-				UE_LOG(LogGarbage, Error, TEXT("Streamed out levels were not completely garbage collected! Please see previous log entries."));
+				UE_LOGF(LogGarbage, Error, "Streamed out levels were not completely garbage collected! Please see previous log entries.");
 				// If not forcing verify, consider errors as fatal
 				check(GLevelStreamingForceVerifyLevelsGotRemovedByGC);
 			}
@@ -258,11 +284,12 @@ int32 FLevelStreamingGCHelper::GetNumLevelsPendingPurge()
 	return LevelsPendingUnload.Num() + NumberOfPreparedStreamedOutLevelsForGC;
 }
 
+int32 FLevelStreamingGCHelper::GetNumActorsPendingPurge()
+{
+	return ActorsPendingUnload + NumberOfPreparedStreamedOutActorsForGC;
+}
+
 void FLevelStreamingGCHelper::TrashPackage(UPackage* InPackage)
 {
-	const FName NewName = MakeUniqueObjectName(nullptr, UPackage::StaticClass(), NAME_TrashedPackage);
-	InPackage->Rename(*NewName.ToString(), nullptr, REN_DontCreateRedirectors | REN_NonTransactional | REN_DoNotDirty);
-
-	// Mark it transient to be sure it is not seen as relevant by various systems
-	InPackage->SetFlags(RF_Transient);
+	TrashObject(InPackage);
 }

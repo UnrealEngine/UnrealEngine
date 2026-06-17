@@ -2,6 +2,7 @@
 
 using UnrealBuildTool;
 
+[SupportedTargetTypes(TargetType.Editor, TargetType.Program)]
 public class HardwareTargeting : ModuleRules
 {
 	public HardwareTargeting(ReadOnlyTargetRules Target) : base(Target)

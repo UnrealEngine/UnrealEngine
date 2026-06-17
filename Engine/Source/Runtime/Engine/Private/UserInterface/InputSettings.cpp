@@ -46,6 +46,7 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	, bEnableDynamicComponentInputBinding(true)
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	, bEnabledLegacyMappingDeprecationWarnings(true)
+	, bEnablePreferredInputAPIPreferences(false)
 	, DefaultViewportMouseCaptureMode(EMouseCaptureMode::CapturePermanently_IncludingInitialMouseDown)
 	, DefaultViewportMouseLockMode(EMouseLockMode::LockOnCapture)
 	, DefaultPlayerInputClass(UPlayerInput::StaticClass())
@@ -63,7 +64,7 @@ void UInputSettings::RemoveInvalidKeys()
 	{
 		if (!(KeyMapping.Key.IsValid() || (KeyMapping.Key.GetFName() == TEXT("None"))))
 		{
-			UE_LOG(LogInput, Warning, TEXT("Action %s uses invalid key %s."), *KeyMapping.ActionName.ToString(), *KeyMapping.Key.ToString());
+			UE_LOGF(LogInput, Warning, "Action %ls uses invalid key %ls.", *KeyMapping.ActionName.ToString(), *KeyMapping.Key.ToString());
 			InvalidIndices.Add(CurrentIndex);
 		}
 		CurrentIndex++;
@@ -85,7 +86,7 @@ void UInputSettings::RemoveInvalidKeys()
 		}
 		else
 		{
-			UE_LOG(LogInput, Warning, TEXT("Use -RemoveInvalidKeys to remove instances of these keys from the action mapping."));
+			UE_LOGF(LogInput, Warning, "Use -RemoveInvalidKeys to remove instances of these keys from the action mapping.");
 		}
 	}
 }
@@ -102,7 +103,7 @@ void UInputSettings::PostInitProperties()
 	{
 		if (KeyMapping.Key.IsDeprecated())
 		{
-			UE_LOG(LogInput, Warning, TEXT("Action %s uses deprecated key %s."), *KeyMapping.ActionName.ToString(), *KeyMapping.Key.ToString());
+			UE_LOGF(LogInput, Warning, "Action %ls uses deprecated key %ls.", *KeyMapping.ActionName.ToString(), *KeyMapping.Key.ToString());
 		}
 	}
 
@@ -110,7 +111,7 @@ void UInputSettings::PostInitProperties()
 	{
 		if (KeyMapping.Key.IsDeprecated())
 		{
-			UE_LOG(LogInput, Warning, TEXT("Axis %s uses deprecated key %s."), *KeyMapping.AxisName.ToString(), *KeyMapping.Key.ToString());
+			UE_LOGF(LogInput, Warning, "Axis %ls uses deprecated key %ls.", *KeyMapping.AxisName.ToString(), *KeyMapping.Key.ToString());
 		}
 	}
 
@@ -154,43 +155,51 @@ void UInputSettings::AddInternationalConsoleKey()
 {
 #if PLATFORM_WINDOWS
 	// If the console key is set to the default we'll see about adding the keyboard default
-	// If they've mapped any additional keys, we'll just assume they've set it up in a way they desire
-	if (ConsoleKeys.Num() == 1 && ConsoleKeys[0] == EKeys::Tilde)
+	if (ConsoleKeys.Num() >= 1 && ConsoleKeys[0] == EKeys::Tilde)
 	{
-		FKey DefaultConsoleKey = EKeys::Tilde;
-		switch (PRIMARYLANGID(LOWORD(GetKeyboardLayout(0))))
+		CHAR KeyboardLayoutName[KL_NAMELENGTH];
+
+		// We need to use this call because it gives the actual layout, rather than the locale
+		if (GetKeyboardLayoutNameA(KeyboardLayoutName))
 		{
-		case LANG_FRENCH:
-		case LANG_HUNGARIAN:
-			DefaultConsoleKey = FInputKeyManager::Get().GetKeyFromCodes(VK_OEM_7, 0);
-			break;
+			FKey DefaultConsoleKey = EKeys::Tilde;
 
-		case LANG_GERMAN:
-			DefaultConsoleKey = EKeys::Caret;
-			break;
+			const int32 KeyboardLayoutId = strtol(KeyboardLayoutName, nullptr, 16);
 
-		case LANG_ITALIAN:
-			DefaultConsoleKey = EKeys::Backslash;
-			break;
+			switch (PRIMARYLANGID(LOWORD(KeyboardLayoutId)))
+			{
+			case LANG_FRENCH:
+			case LANG_HUNGARIAN:
+				DefaultConsoleKey = FInputKeyManager::Get().GetKeyFromCodes(VK_OEM_7, 0);
+				break;
 
-		case LANG_SPANISH:
-			DefaultConsoleKey = FInputKeyManager::Get().GetKeyFromCodes(VK_OEM_5, 0);
-			break;
+			case LANG_GERMAN:
+				DefaultConsoleKey = FInputKeyManager::Get().GetKeyFromCodes(VK_OEM_5, 0);
+				break;
 
-		case LANG_SLOVAK:
-		case LANG_SWEDISH:
-			DefaultConsoleKey = EKeys::Section;
-			break;
+			case LANG_ITALIAN:
+				DefaultConsoleKey = EKeys::Backslash;
+				break;
 
-		case LANG_JAPANESE:
-		case LANG_RUSSIAN:
-			DefaultConsoleKey = FInputKeyManager::Get().GetKeyFromCodes(VK_OEM_3, 0);
-			break;
-		}
+			case LANG_SPANISH:
+				DefaultConsoleKey = FInputKeyManager::Get().GetKeyFromCodes(VK_OEM_5, 0);
+				break;
 
-		if (DefaultConsoleKey != EKeys::Tilde && DefaultConsoleKey.IsValid())
-		{
-			ConsoleKeys.Add(DefaultConsoleKey);
+			case LANG_SLOVAK:
+			case LANG_SWEDISH:
+				DefaultConsoleKey = EKeys::Section;
+				break;
+
+			case LANG_JAPANESE:
+			case LANG_RUSSIAN:
+				DefaultConsoleKey = FInputKeyManager::Get().GetKeyFromCodes(VK_OEM_3, 0);
+				break;
+			}
+
+			if (DefaultConsoleKey != EKeys::Tilde && DefaultConsoleKey.IsValid())
+			{
+				ConsoleKeys.AddUnique(DefaultConsoleKey);
+			}
 		}
 	}
 #endif
@@ -752,5 +761,30 @@ const TArray<FName>& UInputPlatformSettings::GetAllHardwareDeviceNames()
 	}
 
 	return HardwareDevices;
+}
+
+TArray<FHardwareDeviceIdentifier> UInputPlatformSettings::GetAllHardwareDeviceIdentifiers()
+{
+	TArray<FHardwareDeviceIdentifier> Result;
+
+	// Always include the built-in defaults.
+	Result.AddUnique(FHardwareDeviceIdentifier::DefaultKeyboardAndMouse);
+	Result.AddUnique(FHardwareDeviceIdentifier::DefaultGamepad);
+	Result.AddUnique(FHardwareDeviceIdentifier::DefaultMobileTouch);
+
+	TArray<TObjectPtr<UPlatformSettings>> AllInputSettings = UPlatformSettingsManager::Get().GetAllPlatformSettings<UInputPlatformSettings>();
+
+	for (const TObjectPtr<UPlatformSettings>& Setting : AllInputSettings)
+	{
+		if (const UInputPlatformSettings* InputSetting = Cast<UInputPlatformSettings>(Setting))
+		{
+			for (const FHardwareDeviceIdentifier& Device : InputSetting->HardwareDevices)
+			{
+				Result.AddUnique(Device);
+			}
+		}
+	}
+
+	return Result;
 }
 #endif	// WITH_EDITOR

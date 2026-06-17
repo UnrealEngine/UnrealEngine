@@ -155,7 +155,7 @@ static FString DescribeColorHelper(const FColor& Color)
 		}
 	}
 
-	return FString(TEXT("color"));
+	return FString("color");
 }
 
 void UAISenseConfig::DescribeSelfToGameplayDebugger(const UAIPerceptionComponent* PerceptionComponent, FGameplayDebuggerCategory* DebuggerCategory) const

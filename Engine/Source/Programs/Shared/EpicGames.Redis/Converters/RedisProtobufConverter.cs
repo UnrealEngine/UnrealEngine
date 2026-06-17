@@ -47,7 +47,7 @@ namespace EpicGames.Redis.Converters
 		/// <inheritdoc/>
 		public RedisValue ToRedisValue(T value)
 		{
-			using (MemoryStream stream = new MemoryStream())
+			using (MemoryStream stream = new())
 			{
 				Serializer.Serialize(stream, value);
 				return stream.ToArray();
@@ -57,7 +57,7 @@ namespace EpicGames.Redis.Converters
 		/// <inheritdoc/>
 		public T FromRedisValue(RedisValue value)
 		{
-			using (ReadOnlyMemoryStream stream = new ReadOnlyMemoryStream(value))
+			using (ReadOnlyMemoryStream stream = new(value))
 			{
 				T result = Serializer.Deserialize<T>(stream);
 				return result;

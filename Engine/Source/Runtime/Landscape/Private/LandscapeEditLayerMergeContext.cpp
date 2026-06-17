@@ -271,7 +271,7 @@ TArray<FTargetLayerGroup> FMergeContext::GatherTargetLayerGroupsForBlendMethod(E
 				WeightBlendedWeightmapLayerBitIndices[InTargetLayerIndex] = (InWeightmapLayerInfo->GetBlendMethod() == ELandscapeTargetLayerBlendMethod::FinalWeightBlending);
 				return true;
 			});
-		static const FName FinalWeightBlendingLayerGroupName(TEXT("FinalWeightBlendingLayerGroup"));
+		static const FName FinalWeightBlendingLayerGroupName("FinalWeightBlendingLayerGroup");
 		TargetLayerGroups.Emplace(FinalWeightBlendingLayerGroupName, WeightBlendedWeightmapLayerBitIndices);
 	}
 	break;

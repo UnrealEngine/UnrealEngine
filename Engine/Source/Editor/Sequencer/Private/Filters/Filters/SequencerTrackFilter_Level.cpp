@@ -37,6 +37,13 @@ TSharedPtr<FUICommandInfo> FSequencerTrackFilter_Level::GetToggleCommand() const
 	return FSequencerTrackFilterCommands::Get().ToggleFilter_Levels;
 }
 
+void FSequencerTrackFilter_Level::OnPreFilter()
+{
+	const UObject* const PlaybackContext = GetSequencer().GetPlaybackContext();
+	UWorld* const World = PlaybackContext ? PlaybackContext->GetWorld() : nullptr;
+	UpdateWorld(World);
+}
+
 FText FSequencerTrackFilter_Level::GetDisplayName() const
 {
 	return LOCTEXT("SequencerTrackFilter_Level", "Levels");

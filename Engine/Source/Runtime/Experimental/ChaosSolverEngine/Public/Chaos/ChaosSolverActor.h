@@ -185,6 +185,7 @@ public:
 	TSharedPtr<FPhysScene_Chaos> GetPhysicsScene() const { return PhysScene; }
 	Chaos::FPhysicsSolver* GetSolver() const { return RigidSolverProxy.Solver; }
 
+	CHAOSSOLVERENGINE_API virtual void PreRegisterAllComponents() override;
 	CHAOSSOLVERENGINE_API virtual void PostRegisterAllComponents() override;
 	CHAOSSOLVERENGINE_API virtual void PreInitializeComponents() override;
 	CHAOSSOLVERENGINE_API virtual void PostUnregisterAllComponents() override;
@@ -215,6 +216,9 @@ private:
 
 	/** Rigid solver proxy used in dataflow simulation */
 	FDataflowRigidSolverProxy RigidSolverProxy;
+
+	/** Ensure that the solver actor has a valid solver and scene */
+	void ConditionalCreateSolver();
 
 	/** Migrate the solver onto the right owner (World vs Actor)*/
 	void MigrateSolver() const;

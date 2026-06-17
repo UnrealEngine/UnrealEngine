@@ -26,6 +26,15 @@ class TFunction;
 
 enum class ECrashContextType;
 
+enum class EAndroidAudioFocusChange
+{
+	LossTransientCanDuck = -3,
+	LossTransient = -2,
+	Loss = -1,
+	None = 0,
+	Gain = 1
+};
+
 /**
  * Android implementation of the misc OS functions
  */
@@ -40,8 +49,6 @@ struct FAndroidMisc : public FGenericPlatformMisc
 	static CORE_API void PlatformTearDown();
 	static CORE_API void PlatformHandleSplashScreen(bool ShowSplashScreen);
     static EDeviceScreenOrientation GetDeviceOrientation() { return DeviceOrientation; }
-	UE_DEPRECATED(5.1, "SetDeviceOrientation is deprecated. Use SetAllowedDeviceOrientation instead.")
-	static CORE_API void SetDeviceOrientation(EDeviceScreenOrientation NewDeviceOrentation);
 	static CORE_API void SetAllowedDeviceOrientation(EDeviceScreenOrientation NewAllowedDeviceOrientation);
 
 	// Change this to an Enum with Always allow, allow and deny
@@ -53,11 +60,9 @@ struct FAndroidMisc : public FGenericPlatformMisc
 		return ANDROID_MAX_PATH;
 	}
 
-	UE_DEPRECATED(4.21, "void FPlatformMisc::GetEnvironmentVariable(Name, Result, Length) is deprecated. Use FString FPlatformMisc::GetEnvironmentVariable(Name) instead.")
-	static CORE_API void GetEnvironmentVariable(const TCHAR* VariableName, TCHAR* Result, int32 ResultLength);
-
 	static CORE_API FString GetEnvironmentVariable(const TCHAR* VariableName);
 	static CORE_API const TCHAR* GetSystemErrorMessage(TCHAR* OutBuffer, int32 BufferCount, int32 Error);
+	static CORE_API uint32 GetLastError();
 	static CORE_API EAppReturnType::Type MessageBoxExt( EAppMsgType::Type MsgType, const TCHAR* Text, const TCHAR* Caption );
 	static CORE_API bool UseRenderThread();
 	static CORE_API bool HasPlatformFeature(const TCHAR* FeatureName);
@@ -66,6 +71,9 @@ struct FAndroidMisc : public FGenericPlatformMisc
 	static CORE_API bool GetStoredValue(const FString& InStoreId, const FString& InSectionName, const FString& InKeyName, FString& OutValue);
 	static CORE_API bool DeleteStoredValue(const FString& InStoreId, const FString& InSectionName, const FString& InKeyName);
 	static CORE_API bool DeleteStoredSection(const FString& InStoreId, const FString& InSectionName);
+
+	static CORE_API FString GetBillingConfigCountryCode();
+	static CORE_API bool GetIsAlternativeBillingOnlyAvailable();
 
 public:
 
@@ -149,6 +157,8 @@ public:
 	static CORE_API bool IsRunningOnBattery();
 	static CORE_API bool IsInLowPowerMode();
 	static CORE_API float GetDeviceTemperatureLevel();
+	static CORE_API float GetDeviceTemperature();
+	static CORE_API EDeviceThermalState GetDeviceThermalState();
 	static CORE_API bool AreHeadPhonesPluggedIn();
 	static CORE_API ENetworkConnectionType GetNetworkConnectionType();
 #if USE_ANDROID_JNI
@@ -158,6 +168,9 @@ public:
 	static CORE_API void RegisterForRemoteNotifications();
 	static CORE_API void UnregisterForRemoteNotifications();
 	static CORE_API bool IsAllowedRemoteNotifications();
+	
+	static CORE_API FDelegateHandle RegisterAudioFocusChangedEventListener(const FOnAudioFocusChangedDelegate Callback);
+	static CORE_API void UnregisterAudioFocusChangedEventListener(const FDelegateHandle DelegateHandle);
 
 	static CORE_API void HandleNewIntentUri(const FString& IntentUri);
 	static CORE_API FString GetPendingActivationProtocol();
@@ -199,6 +212,9 @@ public:
 	static CORE_API void SetForceUnsupported(bool bInOverride);
 	
 	static CORE_API const TMap<FString, FString>& GetConfigRuleVars();
+
+	// return UTF8 versions of the configrules
+	static CORE_API const FUtf8StringView GetConfigRulesVariableAsUtf8(const FUtf8StringView Key);
 
 	/* HasVulkanDriverSupport
 	 * @return true if this Android device supports a Vulkan API Unreal could use
@@ -340,6 +356,10 @@ public:
 	static CORE_API bool RemoveNetworkListener(FDelegateHandle Handle);
 
 	static CORE_API float GetVirtualKeyboardInputHeight();
+
+#if !UE_BUILD_SHIPPING
+	static CORE_API bool IsConsoleOpen();
+#endif
 
 private:
 	static CORE_API const ANSICHAR* CodeToString(int Signal, int si_code);

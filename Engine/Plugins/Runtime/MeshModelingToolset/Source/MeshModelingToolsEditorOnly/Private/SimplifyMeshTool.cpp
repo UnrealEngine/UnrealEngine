@@ -7,6 +7,9 @@
 #include "Drawing/MeshElementsVisualizer.h"
 #include "ToolBuilderUtil.h"
 #include "MeshDescriptionToDynamicMesh.h"
+#include "DynamicMeshToMeshDescription.h"
+#include "StaticMeshAttributes.h"
+#include "TargetInterfaces/MeshDescriptionProvider.h"
 #include "ModelingToolTargetUtil.h"
 #include "ToolSetupUtil.h"
 #include "DynamicMesh/DynamicMesh3.h"
@@ -50,7 +53,7 @@ USimplifyMeshToolProperties::USimplifyMeshToolProperties()
 	TargetPercentage = 50;
 	TargetTriangleCount = 1000;
 	TargetVertexCount = 1000;
-	MinimalAngleThreshold = 0.01;
+	MinimalAngleThreshold = 0.01f;
 	TargetEdgeLength = 5.0;
 	bReproject = false;
 	bPreventNormalFlips = true;
@@ -118,6 +121,21 @@ void USimplifyMeshTool::Setup()
 	SimplifyProperties->WatchProperty(SimplifyProperties->bShowGroupColors,
 									  [this](bool bNewValue) { UpdateVisualization(); });
 
+	WeightMapProperties = NewObject<UMeshWeightChannelDensityProperties>(this);
+	WeightMapProperties->RestoreProperties(this);
+	AddToolPropertySource(WeightMapProperties);
+
+	WeightMapProperties->InitializeAttributes(OriginalMesh.Get());
+	WeightMapProperties->ValidateSelectedAttribute();
+
+	// Attribute properties
+	WeightMapProperties->WatchProperty(WeightMapProperties->SelectedAttribute,
+		[this](const FName& NewName)
+		{
+			WeightMapProperties->ValidateSelectedAttribute();
+		});
+	
+
 	MeshStatisticsProperties = NewObject<UMeshStatisticsProperties>(this);
 	AddToolPropertySource(MeshStatisticsProperties);
 
@@ -162,6 +180,7 @@ bool USimplifyMeshTool::CanAccept() const
 void USimplifyMeshTool::OnShutdown(EToolShutdownType ShutdownType)
 {
 	SimplifyProperties->SaveProperties(this);
+	WeightMapProperties->SaveProperties(this);
 	
 	if (ensure(MeshElementsDisplay->Settings))
 	{
@@ -204,7 +223,22 @@ TUniquePtr<FDynamicMeshOperator> USimplifyMeshTool::MakeNewOperator()
 
 		FGetMeshParameters GetMeshParams;
 		GetMeshParams.bWantMeshTangents = true;
-		OriginalMeshDescription = MakeShared<FMeshDescription, ESPMode::ThreadSafe>(UE::ToolTarget::GetMeshDescriptionCopy(Target, GetMeshParams));
+
+		IMeshDescriptionProvider* MeshDescriptionProvider = Cast<IMeshDescriptionProvider>(Target);
+		if (MeshDescriptionProvider)
+		{
+			OriginalMeshDescription = MakeShared<FMeshDescription, ESPMode::ThreadSafe>(
+				MeshDescriptionProvider->GetMeshDescriptionCopy(GetMeshParams));
+		}
+		else
+		{
+			// Target doesn't have a mesh description, need to make one from the dynamic mesh
+			OriginalMeshDescription = MakeShared<FMeshDescription, ESPMode::ThreadSafe>();
+			FStaticMeshAttributes Attributes(*OriginalMeshDescription);
+			Attributes.Register();
+			FDynamicMeshToMeshDescription Converter;
+			Converter.Convert(OriginalMesh.Get(), *OriginalMeshDescription, GetMeshParams.bWantMeshTangents);
+		}
 	}
 
 	Op->bDiscardAttributes = SimplifyProperties->bDiscardAttributes;
@@ -221,11 +255,13 @@ TUniquePtr<FDynamicMeshOperator> USimplifyMeshTool::MakeNewOperator()
 	Op->TargetEdgeLength = SimplifyProperties->TargetEdgeLength;
 	Op->TargetMode = SimplifyProperties->TargetMode;
 	Op->TargetPercentage = SimplifyProperties->TargetPercentage;
+	Op->TargetQuadricError = SimplifyProperties->TargetQuadricErrorRoot * SimplifyProperties->TargetQuadricErrorRoot;
 	Op->MeshBoundaryConstraint = (EEdgeRefineFlags)SimplifyProperties->MeshBoundaryConstraint;
 	Op->GroupBoundaryConstraint = (EEdgeRefineFlags)SimplifyProperties->GroupBoundaryConstraint;
 	Op->MaterialBoundaryConstraint = (EEdgeRefineFlags)SimplifyProperties->MaterialBoundaryConstraint;
 	Op->bGeometricDeviationConstraint = SimplifyProperties->bGeometricConstraint;
 	Op->GeometricTolerance = SimplifyProperties->GeometricTolerance;
+	Op->RegularizeWeight = SimplifyProperties->RegularizeWeight;
 	Op->PolyEdgeAngleTolerance = SimplifyProperties->PolyEdgeAngleTolerance;
 	Op->BoundaryEdgeAngleTolerance = SimplifyProperties->BoundaryEdgeAngleTolerance;
 	FTransform LocalToWorld = (FTransform)UE::ToolTarget::GetLocalToWorldTransform(Target);
@@ -237,6 +273,83 @@ TUniquePtr<FDynamicMeshOperator> USimplifyMeshTool::MakeNewOperator()
 
 	IMeshReductionManagerModule& MeshReductionModule = FModuleManager::Get().LoadModuleChecked<IMeshReductionManagerModule>("MeshReductionInterface");
 	Op->MeshReduction = MeshReductionModule.GetStaticMeshReductionInterface();
+
+	if (WeightMapProperties->bUseWeightMap)
+	{
+		int32 WeightMapAttributeLayerIndex = WeightMapProperties->GetSelectedWeightAttributeIndex(OriginalMesh.Get());
+
+		if (WeightMapAttributeLayerIndex >= 0)
+		{
+			TFunction<double(const FDynamicMesh3& Mesh, int VertexA, int VertexB)> EdgeMetricScale =
+			[WeightMapAttributeLayerIndex, RelativeDensity = WeightMapProperties->RelativeDensity](const FDynamicMesh3& Mesh, int VertexA, int VertexB) -> double
+			{
+				if (Mesh.HasAttributes() && Mesh.Attributes()->GetWeightLayer(WeightMapAttributeLayerIndex))
+				{
+					const FDynamicMeshWeightAttribute* const AttributeLayer = Mesh.Attributes()->GetWeightLayer(WeightMapAttributeLayerIndex);
+
+					float WeightValueA;
+					AttributeLayer->GetValue(VertexA, &WeightValueA);
+					WeightValueA = FMath::Clamp(WeightValueA, 0.0f, 1.0f);
+
+					float WeightValueB;
+					AttributeLayer->GetValue(VertexB, &WeightValueB);
+					WeightValueB = FMath::Clamp(WeightValueB, 0.0f, 1.0f);
+
+					// choose the weight that will lead to a larger measure, so we choose the more conservative of the two weights
+					const float UseWeight = RelativeDensity < 0 ? FMath::Max(WeightValueA, WeightValueB) : FMath::Min(WeightValueA, WeightValueB);
+
+					return FMath::Pow(0.5, -RelativeDensity * (double)UseWeight);
+				}
+
+				return 1.0;
+			};
+
+			TFunction<double(const FDynamicMesh3& Mesh, int Vertex)> SquaredVertexMetricScale =
+			[WeightMapAttributeLayerIndex, RelativeDensity = WeightMapProperties->RelativeDensity](const FDynamicMesh3& Mesh, int Vertex) -> double
+			{
+				if (Mesh.HasAttributes() && Mesh.Attributes()->GetWeightLayer(WeightMapAttributeLayerIndex))
+				{
+					const FDynamicMeshWeightAttribute* const AttributeLayer = Mesh.Attributes()->GetWeightLayer(WeightMapAttributeLayerIndex);
+
+					float WeightValue;
+					AttributeLayer->GetValue(Vertex, &WeightValue);
+					WeightValue = FMath::Clamp(WeightValue, 0.0f, 1.0f);
+
+					// We use a squared error metric for the quadric error scale to get a similar scale in effect as the tolerance/edge-len scales, since it is a squared error term
+					return FMath::Pow(0.5, -2. * RelativeDensity * (double)WeightValue);
+				}
+
+				return 1.0;
+			};
+
+			if (bool(SimplifyProperties->ApplyWeightMapTo & (uint32)EApplyWeightMapToSimplifyMeasure::GeometricTolerance))
+			{
+				Op->CustomGeometricErrorScaleF = EdgeMetricScale;
+			}
+			if (bool(SimplifyProperties->ApplyWeightMapTo & (uint32)EApplyWeightMapToSimplifyMeasure::QuadricError))
+			{
+				Op->CustomQuadricErrorScaleF = SquaredVertexMetricScale;
+			}
+			// edge scale is only useful to the op if the simplify target is edge length
+			if (SimplifyProperties->TargetMode == ESimplifyTargetType::EdgeLength && bool(SimplifyProperties->ApplyWeightMapTo & (uint32)EApplyWeightMapToSimplifyMeasure::EdgeLengths))
+			{
+				Op->CustomEdgeLengthScaleF = EdgeMetricScale;
+			}
+
+			TFunction<double(int Vertex)> ClusterEdgeTargetLengthScale =
+			[AttributeLayer = OriginalMesh->Attributes()->GetWeightLayer(WeightMapAttributeLayerIndex),
+				RelativeDensity = WeightMapProperties->RelativeDensity](int Vertex) -> double
+			{
+				float WeightValue;
+				AttributeLayer->GetValue(Vertex, &WeightValue);
+				WeightValue = FMath::Clamp(WeightValue, 0.0f, 1.0f);
+
+				// Note: We use positive RelativeDensity here instead of negative, b/c cluster simplifier scales target length rather measured length
+				return FMath::Pow(0.5, RelativeDensity * WeightValue);
+			};
+			Op->ClusterTargetEdgeLengthScaleF = ClusterEdgeTargetLengthScale;
+		}
+	}
 
 	return Op;
 }

@@ -17,6 +17,7 @@
 #include "AudioResampler.h"
 #include "AudioCompressionSettingsUtils.h"
 #include "Sound/SoundSourceBus.h"
+#include "Sound/SoundWave.h"
 #include "Sound/SoundWaveProcedural.h"
 #include "DSP/FloatArrayMath.h"
 #include "DSP/MultichannelBuffer.h"
@@ -25,6 +26,7 @@
 #include "AudioDecompress.h"
 #include "ISoundWaveCloudStreaming.h"
 #include "Serialization/MemoryReader.h"
+#include "IO/IoHash.h"
 
 #if WITH_EDITORONLY_DATA
 #include "Serialization/MemoryWriter.h"
@@ -229,6 +231,30 @@ static FString GetSoundWaveHash(const USoundWave& InWave, const ITargetPlatform*
 	return SoundWaveHash;
 }
 
+static FString GetSoundWaveRawDataHash(const USoundWave& InWave)
+{
+	const USoundWave::FEditorAudioBulkData& RawData = InWave.RawData;
+	return LexToString(RawData.RawData.GetPayloadId());
+}
+
+static FString GetWaveformTransformationHash(const USoundWave& InWave)
+{
+	// Hash the SoundWave waveform transformations 
+	FString WaveformTransformationHash;
+
+	const TArray<TObjectPtr<UWaveformTransformationBase>>& Transformations = InWave.Transformations;
+	
+	for (const TObjectPtr<UWaveformTransformationBase>& Transformation : Transformations)
+	{
+		if (Transformation)
+		{
+			WaveformTransformationHash += Transformation->GetTransformationHash();
+		}
+	}
+
+	return WaveformTransformationHash;
+}
+
 /**
  * Computes the derived data key suffix for a SoundWave's Streamed Audio.
  * @param SoundWave - The SoundWave for which to compute the derived data key.
@@ -425,7 +451,7 @@ static uint32 PutDerivedDataInCache(
 	DerivedData->Serialize(Ar, NULL);
 	GetDerivedDataCacheRef().Put(*DerivedDataKey, RawDerivedData, SoundWaveName);
 	TotalBytesPut += RawDerivedData.Num();
-	UE_LOG(LogAudio, Verbose, TEXT("%s  Derived Data: %d bytes"), *LogString, RawDerivedData.Num());
+	UE_LOGF(LogAudio, Verbose, "%ls  Derived Data: %d bytes", *LogString, RawDerivedData.Num());
 	return TotalBytesPut;
 }
 
@@ -658,7 +684,7 @@ class FStreamedAudioCacheDerivedDataWorker : public FNonAbandonableTask
 
 				CreateChunkSeektableAndPrefix(Mode, InTable, ChunkStart-Source, Current-Source, Chunk, OutChunkOffsets, CurrentTableSize, BlockCount, AudioSize, Budget);
 		
-				UE_LOG(LogAudio, Verbose, TEXT("Adding Chunk %d because (%s): Blocks=%d (%u bytes), AudioFrames=%u (%2.2f seconds), SeekTableEntries=%d (%d bytes), ChunkSize=%u bytes, PercentFull=%2.2f, Remaining=%u bytes"),
+				UE_LOGF(LogAudio, Verbose, "Adding Chunk %d because (%ls): Blocks=%d (%u bytes), AudioFrames=%u (%2.2f seconds), SeekTableEntries=%d (%d bytes), ChunkSize=%u bytes, PercentFull=%2.2f, Remaining=%u bytes",
 					OutBuffers.Num(), bOverSize ? TEXT("Enough Bytes") : TEXT("Enough Samples"), BlockCount, AudioSize, CurrentAudioFrameCount,
 					(float)CurrentAudioFrameCount / InCookOuputs.SampleRate, BlockCount, CurrentTableSize, Chunk.Num(), ((float)Chunk.Num() / Budget) * 100.f, Budget-Chunk.Num()
 					);
@@ -688,7 +714,7 @@ class FStreamedAudioCacheDerivedDataWorker : public FNonAbandonableTask
 			BlockCount++;
 			CurrentBlock++;
 
-			UE_LOG(LogAudio, VeryVerbose, TEXT("\tAdding Block: Chunk_Block_Count=%d, BlockSize=%d, ChunkSize=%lld"), BlockCount, BlockSize, Current - ChunkStart);
+			UE_LOGF(LogAudio, VeryVerbose, "\tAdding Block: Chunk_Block_Count=%d, BlockSize=%d, ChunkSize=%lld", BlockCount, BlockSize, Current - ChunkStart);
 		}
 
 		// emit any remainder chunks
@@ -700,7 +726,7 @@ class FStreamedAudioCacheDerivedDataWorker : public FNonAbandonableTask
 			const int32 CurrentTableSize = FStreamedAudioChunkSeekTable::CalcSize(BlockCount, Mode);
 			CreateChunkSeektableAndPrefix(Mode, InTable, ChunkStart - Source, Current - Source, Chunk, OutChunkOffsets, CurrentTableSize, BlockCount, AudioSize, Budget);
 
-			UE_LOG(LogAudio, Verbose, TEXT("Adding FINAL Chunk %d because (%s): Blocks=%d (%u bytes), AudioFrames=%u (%2.2f seconds), SeekTableEntries=%d (%d bytes), ChunkSize=%u bytes, PercentFull=%2.2f, Remaining=%u bytes"),
+			UE_LOGF(LogAudio, Verbose, "Adding FINAL Chunk %d because (%ls): Blocks=%d (%u bytes), AudioFrames=%u (%2.2f seconds), SeekTableEntries=%d (%d bytes), ChunkSize=%u bytes, PercentFull=%2.2f, Remaining=%u bytes",
 				OutBuffers.Num(), TEXT("EOF"), BlockCount, AudioSize, CurrentAudioFrameCount,
 				(float)CurrentAudioFrameCount / InCookOuputs.SampleRate, BlockCount, CurrentTableSize, Chunk.Num(), ((float)Chunk.Num() / Budget) * 100.f, Budget-Chunk.Num()
 				);
@@ -838,7 +864,7 @@ class FStreamedAudioCacheDerivedDataWorker : public FNonAbandonableTask
 				                          MaxChunkSizeForCurrentWave, ChunkOffsets, MaxLengthOfFirstAudioChunkInFrames,
 				                          MAX_uint32))
 				{
-					UE_LOG(LogAudio, Display, TEXT("Chunk stats for (%s: Duration=%2.2f secs, Channels=%d), Settings(FirstChunkSize=%u frames, InlineFirst=%s, MaxChunkSize=%d), Chunks=%d, Chunk0=%d bytes, Chunk1=%d bytes, ChunkN=%d)"),
+					UE_LOGF(LogAudio, Display, "Chunk stats for (%ls: Duration=%2.2f secs, Channels=%d), Settings(FirstChunkSize=%u frames, InlineFirst=%ls, MaxChunkSize=%d), Chunks=%d, Chunk0=%d bytes, Chunk1=%d bytes, ChunkN=%d)",
 						*SoundWaveFullName,(float)CookOutputs.NumFrames / CookOutputs.SampleRate, CookOutputs.NumChannels,
 						MaxLengthOfFirstAudioChunkInFrames, ToCStr(LexToString(bInlineFirstAudioChunk)), MaxChunkSizeForCurrentWave,
 						ChunkBuffers.Num(),
@@ -849,7 +875,7 @@ class FStreamedAudioCacheDerivedDataWorker : public FNonAbandonableTask
 					
 					if (ChunkBuffers.Num() > 32)
 					{
-						UE_LOG(LogAudio, Display, TEXT("Sound Wave %s is very large, requiring %d chunks."), *SoundWaveFullName, ChunkBuffers.Num());
+						UE_LOGF(LogAudio, Display, "Sound Wave %ls is very large, requiring %d chunks.", *SoundWaveFullName, ChunkBuffers.Num());
 					}
 
 					if (ChunkBuffers.Num() > 0)
@@ -868,7 +894,7 @@ class FStreamedAudioCacheDerivedDataWorker : public FNonAbandonableTask
 
 						if (NewChunk->BulkData.IsLocked())
 						{
-							UE_LOG(LogAudioDerivedData, Warning, TEXT("While building split chunk for streaming: Raw PCM data already being written to. Chunk Index: 0 SoundWave: %s "), *SoundWaveFullName);
+							UE_LOGF(LogAudioDerivedData, Warning, "While building split chunk for streaming: Raw PCM data already being written to. Chunk Index: 0 SoundWave: %ls ", *SoundWaveFullName);
 						}
 
 						NewChunk->BulkData.Lock(LOCK_READ_WRITE);
@@ -909,7 +935,7 @@ class FStreamedAudioCacheDerivedDataWorker : public FNonAbandonableTask
 						
 						if (NewChunk->BulkData.IsLocked())
 						{
-							UE_LOG(LogAudioDerivedData, Warning, TEXT("While building split chunk for streaming: Raw PCM data already being written to. Chunk Index: %d SoundWave: %s "), ChunkIndex, *SoundWaveFullName);
+							UE_LOGF(LogAudioDerivedData, Warning, "While building split chunk for streaming: Raw PCM data already being written to. Chunk Index: %d SoundWave: %ls ", ChunkIndex, *SoundWaveFullName);
 						}
 
 						NewChunk->BulkData.Lock(LOCK_READ_WRITE);
@@ -937,7 +963,7 @@ class FStreamedAudioCacheDerivedDataWorker : public FNonAbandonableTask
 
 					if (NewChunk->BulkData.IsLocked())
 					{
-						UE_LOG(LogAudioDerivedData, Warning, TEXT("While building single-chunk streaming SoundWave: Raw PCM data already being written to. SoundWave: %s "), *SoundWaveFullName);
+						UE_LOGF(LogAudioDerivedData, Warning, "While building single-chunk streaming SoundWave: Raw PCM data already being written to. SoundWave: %ls ", *SoundWaveFullName);
 					}
 
 					NewChunk->BulkData.Lock(LOCK_READ_WRITE);
@@ -956,7 +982,7 @@ class FStreamedAudioCacheDerivedDataWorker : public FNonAbandonableTask
 			}
 			else
 			{
-				UE_LOG(LogAudio, Display, TEXT("Failed to retrieve compressed data for format %s and soundwave %s."),
+				UE_LOGF(LogAudio, Display, "Failed to retrieve compressed data for format %ls and soundwave %ls.",
 					   *AudioFormatName.GetPlainNameString(),
 					   *SoundWavePath
 					);
@@ -970,7 +996,7 @@ class FStreamedAudioCacheDerivedDataWorker : public FNonAbandonableTask
 		}
 		else
 		{
-			UE_LOG(LogAudio, Display, TEXT("Failed to build %s derived data for %s"),
+			UE_LOGF(LogAudio, Display, "Failed to build %ls derived data for %ls",
 				*AudioFormatName.GetPlainNameString(),
 				*SoundWavePath
 				);
@@ -1279,7 +1305,7 @@ bool FStreamedAudioPlatformData::TryInlineChunkData()
 
 				if (Chunk.BulkData.IsLocked())
 				{
-					UE_LOG(LogAudioDerivedData, Warning, TEXT("In TryInlineChunkData: Raw PCM data already being written to. Chunk: %d DDC Key: %s "), ChunkIndex, *DerivedDataKey);
+					UE_LOGF(LogAudioDerivedData, Warning, "In TryInlineChunkData: Raw PCM data already being written to. Chunk: %d DDC Key: %ls ", ChunkIndex, *DerivedDataKey);
 				}
 
 				Chunk.BulkData.Lock(LOCK_READ_WRITE);
@@ -1357,7 +1383,7 @@ int32 FStreamedAudioPlatformData::GetChunkFromDDC(int32 ChunkIndex, uint8** OutC
 {
 	if (GetNumChunks() == 0)
 	{
-		UE_LOG(LogAudioDerivedData, Display, TEXT("No streamed audio chunks found!"));
+		UE_LOGF(LogAudioDerivedData, Display, "No streamed audio chunks found!");
 		return 0;
 	}
 
@@ -1507,6 +1533,18 @@ void FStreamedAudioPlatformData::Serialize(FArchive& Ar, USoundWave* Owner)
 	{
 		FCookTagList* CookTags = Ar.GetCookContext()->GetCookTagList();
 		CookTags->Add(Owner, "StreamingFormat", LexToString(AudioFormat));
+
+		const ITargetPlatform* CookingTarget = Ar.CookingTarget();
+		check(CookingTarget);
+
+		const FName Format = CookingTarget->GetWaveFormat(Owner);
+
+		/* note: must have "Diff_" prefix for the diff tool to pick up the tag as important for diffing */
+		CookTags->Add(Owner, "Diff_10_RawDataHash", GetSoundWaveRawDataHash(*Owner));
+		CookTags->Add(Owner, "Diff_20_WaveTransformHash", FString(GetWaveformTransformationHash(*Owner)));
+		CookTags->Add(Owner, "Diff_30_FormatHash", Format.ToString());
+		CookTags->Add(Owner, "Diff_40_SoundWaveHash", FString(GetSoundWaveHash(*Owner, CookingTarget)));
+		CookTags->Add(Owner, "Diff_50_CompressedDataGuid", Owner->CompressedDataGuid.ToString());
 	}
 #endif
 
@@ -1549,7 +1587,7 @@ public:
 	explicit FAudioStatusMessageContext( const FText& InMessage )
 	 : FScopedSlowTask(1, InMessage, GIsEditor && !IsRunningCommandlet())
 	{
-		UE_LOG(LogAudioDerivedData, Display, TEXT("%s"), *InMessage.ToString());
+		UE_LOGF(LogAudioDerivedData, Display, "%ls", *InMessage.ToString());
 	}
 };
 
@@ -1590,11 +1628,11 @@ static void ResampleWaveData(Audio::FAlignedFloatBuffer& WaveData, int32 NumChan
 	}
 	else
 	{
-		UE_LOG(LogAudioDerivedData, Error, TEXT("Resampling operation failed."));
+		UE_LOGF(LogAudioDerivedData, Error, "Resampling operation failed.");
 	}
 
 	double TimeDelta = FPlatformTime::Seconds() - StartTime;
-	UE_LOG(LogAudioDerivedData, Display, TEXT("Resampling file from %d to %d took %2.2f seconds."), (int32)SourceSampleRate, (int32)DestinationSampleRate, TimeDelta);
+	UE_LOGF(LogAudioDerivedData, Display, "Resampling file from %d to %d took %2.2f seconds.", (int32)SourceSampleRate, (int32)DestinationSampleRate, TimeDelta);
 }
 
 struct FAudioCookInputs
@@ -1701,7 +1739,7 @@ static TOptional<int32> GetResampleRate(const IAudioFormat* InCompressor, const 
 		static bool bLogOnce = false;
 		if (!InCompressor->IsSampleRateSupported(ResampleRate) && !bLogOnce)
 		{
-			UE_LOG(LogAudio, Warning,  TEXT("SampleRate Override '%d' not supported by AudioFormat '%s'"), InSampleRateOverride, *InFormatName.ToString());
+			UE_LOGF(LogAudio, Warning,  "SampleRate Override '%d' not supported by AudioFormat '%ls'", InSampleRateOverride, *InFormatName.ToString());
 			bLogOnce = true;
 		}
 	}
@@ -1785,12 +1823,12 @@ static void CookSimpleWave(const FAudioCookInputs& Inputs, FAudioCookOutputs& Ou
 
 	if (!Inputs.BulkData.HasPayloadData())
 	{
-		UE_LOG(LogAudioDerivedData, Warning, TEXT("LPCM data failed to load for sound %s"), *Inputs.SoundFullName);
+		UE_LOGF(LogAudioDerivedData, Warning, "LPCM data failed to load for sound %ls", *Inputs.SoundFullName);
 	}
 	else if (!WaveInfo.ReadWaveHeader(RawWaveData, RawDataSize, 0))
 	{
 		// If we failed to parse the wave header, it's either because of an invalid bitdepth or channel configuration.
-		UE_LOG(LogAudioDerivedData, Warning, TEXT("Only mono or stereo 16 bit waves allowed: %s (%d bytes)"), *Inputs.SoundFullName, RawDataSize);
+		UE_LOGF(LogAudioDerivedData, Warning, "Only mono or stereo 16 bit waves allowed: %ls (%d bytes)", *Inputs.SoundFullName, RawDataSize);
 	}
 	else
 	{
@@ -1800,7 +1838,7 @@ static void CookSimpleWave(const FAudioCookInputs& Inputs, FAudioCookOutputs& Ou
 
 	if(!Input.Num())
 	{
-		UE_LOG(LogAudioDerivedData, Warning, TEXT( "Can't cook %s because there is no source LPCM data" ), *Inputs.SoundFullName );
+		UE_LOGF(LogAudioDerivedData, Warning, "Can't cook %ls because there is no source LPCM data", *Inputs.SoundFullName );
 		return;
 	}
 	
@@ -1839,10 +1877,10 @@ static void CookSimpleWave(const FAudioCookInputs& Inputs, FAudioCookOutputs& Ou
 				Transformation->ProcessAudio(TransformationInfo);
 			}
 
-			UE_CLOG(WaveSampleRate != TransformationInfo.SampleRate, LogAudioDerivedData, Warning, TEXT("Wave transformations which alter the sample rate are not supported. Cooked audio for %s may be incorrect"), *Inputs.SoundFullName);
+			UE_CLOGF(WaveSampleRate != TransformationInfo.SampleRate, LogAudioDerivedData, Warning, "Wave transformations which alter the sample rate are not supported. Cooked audio for %ls may be incorrect", *Inputs.SoundFullName);
 			WaveSampleRate = TransformationInfo.SampleRate;
 
-			UE_CLOG(NumChannels != TransformationInfo.NumChannels, LogAudioDerivedData, Error, TEXT("Wave transformations which alter number of channels are not supported. Cooked audio for %s may be incorrect"), *Inputs.SoundFullName);
+			UE_CLOGF(NumChannels != TransformationInfo.NumChannels, LogAudioDerivedData, Error, "Wave transformations which alter number of channels are not supported. Cooked audio for %ls may be incorrect", *Inputs.SoundFullName);
 			NumChannels = TransformationInfo.NumChannels;
 
 			NumSamples = InputFloatBuffer.Num();
@@ -1861,7 +1899,7 @@ static void CookSimpleWave(const FAudioCookInputs& Inputs, FAudioCookOutputs& Ou
 		const float MaxValue = Audio::ArrayMaxAbsValue(InputFloatBuffer);
 		if (MaxValue > 1.0f)
 		{
-			UE_LOG(LogAudioDerivedData, Display, TEXT("Audio clipped during cook: This asset will be normalized by a factor of 1/%f. Consider attenuating the above asset."), MaxValue);
+			UE_LOGF(LogAudioDerivedData, Display, "Audio clipped during cook: This asset will be normalized by a factor of 1/%f. Consider attenuating the above asset.", MaxValue);
 
 			Audio::ArrayMultiplyByConstantInPlace(InputFloatBuffer, 1.f / MaxValue);
 		}
@@ -1877,8 +1915,8 @@ static void CookSimpleWave(const FAudioCookInputs& Inputs, FAudioCookOutputs& Ou
 	FSoundQualityInfo QualityInfo = { 0 };	
 	QualityInfo.Quality = CalculateModifiedCompressionQuality(Inputs.CompressionQuality, Inputs.CompressionQualityModifier);
 
-	UE_CLOG(Inputs.CompressionQuality != QualityInfo.Quality, LogAudioDerivedData,
-		Display, TEXT("Compression Quality for %s will be modified from %d to %d, with modifier [%.2f] "),
+	UE_CLOGF(Inputs.CompressionQuality != QualityInfo.Quality, LogAudioDerivedData,
+		Display, "Compression Quality for %ls will be modified from %d to %d, with modifier [%.2f] ",
 		*Inputs.SoundFullName, Inputs.CompressionQuality, QualityInfo.Quality, Inputs.CompressionQualityModifier);
 
 	QualityInfo.NumChannels = NumChannels;
@@ -1888,18 +1926,18 @@ static void CookSimpleWave(const FAudioCookInputs& Inputs, FAudioCookOutputs& Ou
 	QualityInfo.bStreaming = Inputs.bIsStreaming;
 	QualityInfo.DebugName = Inputs.SoundFullName;
 
-	static const FName NAME_BINKA(TEXT("BINKA"));
+	static const FName NAME_BINKA("BINKA");
 	if (WaveSampleRate > 48000 &&
 		Inputs.BaseFormat == NAME_BINKA)
 	{
 		// We have to do this here because we don't know the name of the wave inside the codec.
-		UE_LOG(LogAudioDerivedData, Warning, TEXT("[%s] High sample rate wave (%d) with Bink Audio - perf waste - high frequencies are discarded by Bink Audio (like most perceptual codecs)."), *Inputs.SoundFullName, WaveSampleRate);
+		UE_LOGF(LogAudioDerivedData, Warning, "[%ls] High sample rate wave (%d) with Bink Audio - perf waste - high frequencies are discarded by Bink Audio (like most perceptual codecs).", *Inputs.SoundFullName, WaveSampleRate);
 	}
 
 	// Cook the data.
 	if (!Inputs.Compressor->Cook(Inputs.BaseFormat, Input, QualityInfo, Outputs.EncodedData))
 	{
-		UE_LOG(LogAudioDerivedData, Warning, TEXT("Cooking sound failed: %s"), *Inputs.SoundFullName);
+		UE_LOGF(LogAudioDerivedData, Warning, "Cooking sound failed: %ls", *Inputs.SoundFullName);
 	}
 
 	// Record the results.
@@ -1935,7 +1973,7 @@ static void CookSurroundWave(const FAudioCookInputs& Inputs, FAudioCookOutputs& 
 
 	if (!RawWaveData || RawDataSize <=0 )
 	{
-		UE_LOG(LogAudioDerivedData, Warning, TEXT("Cooking surround sound failed: %s, Failed to load virtualized bulkdata payload"), *Inputs.SoundFullName);
+		UE_LOGF(LogAudioDerivedData, Warning, "Cooking surround sound failed: %ls, Failed to load virtualized bulkdata payload", *Inputs.SoundFullName);
 		return;
 	}
 
@@ -1994,7 +2032,7 @@ static void CookSurroundWave(const FAudioCookInputs& Inputs, FAudioCookOutputs& 
 
 	if (SampleDataSize == 0)
 	{
-		UE_LOG(LogAudioDerivedData, Warning, TEXT( "Cooking surround sound failed: %s" ), *Inputs.SoundFullName );
+		UE_LOGF(LogAudioDerivedData, Warning, "Cooking surround sound failed: %ls", *Inputs.SoundFullName );
 		return;
 	}
 
@@ -2028,7 +2066,7 @@ static void CookSurroundWave(const FAudioCookInputs& Inputs, FAudioCookOutputs& 
 	
 	if( bChannelCountValidForPlayback == false )
 	{
-		UE_LOG(LogAudioDerivedData, Warning, TEXT( "No format available for a %d channel surround sound: %s" ), ChannelCount, *Inputs.SoundFullName );
+		UE_LOGF(LogAudioDerivedData, Warning, "No format available for a %d channel surround sound: %ls", ChannelCount, *Inputs.SoundFullName );
 		return;
 	}
 
@@ -2086,8 +2124,8 @@ static void CookSurroundWave(const FAudioCookInputs& Inputs, FAudioCookOutputs& 
 				Transformation->ProcessAudio(TransformationInfo);
 			}
 
-			UE_CLOG(WaveSampleRate != TransformationInfo.SampleRate, LogAudioDerivedData, Warning, TEXT("Wave transformations which alter the sample rate are not supported. Cooked audio for %s may be incorrect"), *Inputs.SoundFullName);
-			UE_CLOG(ChannelCount != TransformationInfo.NumChannels, LogAudioDerivedData, Error, TEXT("Wave transformations which alter number of channels are not supported. Cooked audio for %s may be incorrect"), *Inputs.SoundFullName);
+			UE_CLOGF(WaveSampleRate != TransformationInfo.SampleRate, LogAudioDerivedData, Warning, "Wave transformations which alter the sample rate are not supported. Cooked audio for %ls may be incorrect", *Inputs.SoundFullName);
+			UE_CLOGF(ChannelCount != TransformationInfo.NumChannels, LogAudioDerivedData, Error, "Wave transformations which alter number of channels are not supported. Cooked audio for %ls may be incorrect", *Inputs.SoundFullName);
 
 			NumFrames = InterleavedFloatBuffer.Num() / ChannelCount;
 		}
@@ -2104,7 +2142,7 @@ static void CookSurroundWave(const FAudioCookInputs& Inputs, FAudioCookOutputs& 
 		const float MaxValue = Audio::ArrayMaxAbsValue(InterleavedFloatBuffer);
 		if (MaxValue > 1.0f)
 		{
-			UE_LOG(LogAudioDerivedData, Display, TEXT("Audio clipped during cook: This asset will be normalized by a factor of 1/%f. Consider attenuating the above asset."), MaxValue);
+			UE_LOGF(LogAudioDerivedData, Display, "Audio clipped during cook: This asset will be normalized by a factor of 1/%f. Consider attenuating the above asset.", MaxValue);
 
 			Audio::ArrayMultiplyByConstantInPlace(InterleavedFloatBuffer, 1.f / MaxValue);
 		}
@@ -2124,13 +2162,13 @@ static void CookSurroundWave(const FAudioCookInputs& Inputs, FAudioCookOutputs& 
 		}
 	}
 
-	UE_LOG(LogAudioDerivedData, Display, TEXT("Cooking %d channels for: %s"), ChannelCount, *Inputs.SoundFullName);
+	UE_LOGF(LogAudioDerivedData, Display, "Cooking %d channels for: %ls", ChannelCount, *Inputs.SoundFullName);
 
 	FSoundQualityInfo QualityInfo = { 0 };
 	QualityInfo.Quality = CalculateModifiedCompressionQuality(Inputs.CompressionQuality,Inputs.CompressionQualityModifier);
 
-	UE_CLOG(Inputs.CompressionQuality != QualityInfo.Quality, LogAudioDerivedData,
-		Display, TEXT("Compression Quality for %s will be modified from %d to %d, with modifier [%.2f] "),
+	UE_CLOGF(Inputs.CompressionQuality != QualityInfo.Quality, LogAudioDerivedData,
+		Display, "Compression Quality for %ls will be modified from %d to %d, with modifier [%.2f] ",
 		*Inputs.SoundFullName, Inputs.CompressionQuality, QualityInfo.Quality, Inputs.CompressionQualityModifier);
 
 	QualityInfo.NumChannels = ChannelCount;
@@ -2139,18 +2177,18 @@ static void CookSurroundWave(const FAudioCookInputs& Inputs, FAudioCookOutputs& 
 	QualityInfo.bStreaming = Inputs.bIsStreaming;
 	QualityInfo.DebugName = Inputs.SoundFullName;
 
-	static const FName NAME_BINKA(TEXT("BINKA"));
+	static const FName NAME_BINKA("BINKA");
 	if (WaveSampleRate > 48000 &&
 		Inputs.BaseFormat == NAME_BINKA)
 	{
 		// We have to do this here because we don't know the name of the wave inside the codec.
-		UE_LOG(LogAudioDerivedData, Warning, TEXT("[%s] High sample rate wave (%d) with Bink Audio - perf waste - high frequencies are discarded by Bink Audio (like most perceptual codecs)."), *Inputs.SoundFullName, WaveSampleRate);
+		UE_LOGF(LogAudioDerivedData, Warning, "[%ls] High sample rate wave (%d) with Bink Audio - perf waste - high frequencies are discarded by Bink Audio (like most perceptual codecs).", *Inputs.SoundFullName, WaveSampleRate);
 	}
 
 	//@todo tighten up the checking for empty results here
 	if (!Inputs.Compressor->CookSurround(Inputs.BaseFormat, SourceBuffers, QualityInfo,  Outputs.EncodedData))
 	{
-		UE_LOG(LogAudioDerivedData, Warning, TEXT("Cooking surround sound failed: %s"), *Inputs.SoundFullName);
+		UE_LOGF(LogAudioDerivedData, Warning, "Cooking surround sound failed: %ls", *Inputs.SoundFullName);
 	}
  
 	// Record the results.
@@ -2240,7 +2278,7 @@ bool FDerivedAudioDataCompressor::Build(TArray<uint8>& OutData)
 #if WITH_EDITORONLY_DATA
 	if (!CookInputs->Compressor)
 	{
-		UE_LOG(LogAudioDerivedData, Warning, TEXT("Could not find audio format to cook: %s"), *CookInputs->BaseFormat.ToString());
+		UE_LOGF(LogAudioDerivedData, Warning, "Could not find audio format to cook: %ls", *CookInputs->BaseFormat.ToString());
 		return false;
 	}
 
@@ -2309,8 +2347,7 @@ FString FDerivedAudioDataCompressor::GetDebugContextString() const
 
 void USoundWave::CleanupCachedRunningPlatformData()
 {
-	check(SoundWaveDataPtr);
-	SoundWaveDataPtr->RunningPlatformData = FStreamedAudioPlatformData();
+	GetWorkingSoundWaveData()->RunningPlatformData = FStreamedAudioPlatformData();
 }
 
 
@@ -2351,20 +2388,17 @@ void USoundWave::SerializeCookedPlatformData(FArchive& Ar)
 #endif // #if WITH_EDITORONLY_DATA
 	{
 		check(!FPlatformProperties::IsServerOnly());
-		check(SoundWaveDataPtr);
 
 		CleanupCachedRunningPlatformData();
 
 		// Don't serialize streaming data on servers, even if this platform supports streaming in theory
-		SoundWaveDataPtr->RunningPlatformData.Serialize(Ar, this);
+		GetWorkingSoundWaveData()->RunningPlatformData.Serialize(Ar, this);
 	}
 }
 
 #if WITH_EDITORONLY_DATA
 void USoundWave::CachePlatformData(bool bAsyncCache)
 {
-	check(SoundWaveDataPtr);
-
 	// don't interact with the DDC if we were loaded from cooked data in editor
 	if (bLoadedFromCookedData)
 	{
@@ -2376,10 +2410,10 @@ void USoundWave::CachePlatformData(bool bAsyncCache)
 	const FPlatformAudioCookOverrides* CompressionOverrides = GetCookOverridesForRunningPlatform();
 	GetStreamedAudioDerivedDataKey(*this, AudioFormat, CompressionOverrides, GetRunningPlatform(),  DerivedDataKey);
 
-	if (SoundWaveDataPtr->RunningPlatformData.DerivedDataKey != DerivedDataKey)
+	if (GetWorkingSoundWaveData()->RunningPlatformData.DerivedDataKey != DerivedDataKey)
 	{
 		const uint32 CacheFlags = bAsyncCache ? (EStreamedAudioCacheFlags::Async | EStreamedAudioCacheFlags::AllowAsyncBuild) : EStreamedAudioCacheFlags::None;
-		SoundWaveDataPtr->RunningPlatformData.Cache(*this, CompressionOverrides, AudioFormat, CacheFlags, GetRunningPlatform());
+		GetWorkingSoundWaveData()->RunningPlatformData.Cache(*this, CompressionOverrides, AudioFormat, CacheFlags, GetRunningPlatform());
 	}
 }
 
@@ -2542,16 +2576,13 @@ void USoundWave::WillNeverCacheCookedPlatformDataAgain()
 	// so need to keep the cached platform data around
 	Super::WillNeverCacheCookedPlatformDataAgain();
 
-	check(SoundWaveDataPtr);
-	SoundWaveDataPtr->CompressedFormatData.FlushData();
+	GetWorkingSoundWaveData()->CompressedFormatData.FlushData();
 }
 #endif
 
 void USoundWave::FinishCachePlatformData()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(USoundWave::FinishCachePlatformData);
-
-	check(SoundWaveDataPtr);
 
 	// Removed the call to CachePlatformData here since the role of FinishCachePlatformData
 	// should only be to finish any outstanding task. The only place that was relying on
@@ -2561,28 +2592,27 @@ void USoundWave::FinishCachePlatformData()
 	// obviously don't want to start performing new work, just finish the outstanding one.
 
 	// Make sure async requests are finished
-	SoundWaveDataPtr->RunningPlatformData.FinishCache();
+	GetWorkingSoundWaveData()->RunningPlatformData.FinishCache();
 
 #if DO_CHECK
 	// If we're allowing cooked data to be loaded then the derived data key will not have been serialized, so won't match and that's fine
-	if (!GAllowCookedDataInEditorBuilds && SoundWaveDataPtr->RunningPlatformData.GetNumChunks())
+	if (!GAllowCookedDataInEditorBuilds && GetWorkingSoundWaveData()->RunningPlatformData.GetNumChunks())
 	{
 		FString DerivedDataKey;
 		FName AudioFormat = GetWaveFormatForRunningPlatform(*this);
 		const FPlatformAudioCookOverrides* CompressionOverrides = GetCookOverridesForRunningPlatform();
 		GetStreamedAudioDerivedDataKey(*this, AudioFormat,CompressionOverrides, GetRunningPlatform(), DerivedDataKey);
 
-		UE_CLOG(SoundWaveDataPtr->RunningPlatformData.DerivedDataKey != DerivedDataKey, LogAudio, Warning, TEXT("Audio was cooked with the DDC key %s but should've had the DDC key %s. the cook overrides/codec used may be incorrect."), *SoundWaveDataPtr->RunningPlatformData.DerivedDataKey, *DerivedDataKey);
+		UE_CLOGF(GetWorkingSoundWaveData()->RunningPlatformData.DerivedDataKey != DerivedDataKey, LogAudio, Warning, "Audio was cooked with the DDC key %ls but should've had the DDC key %ls. the cook overrides/codec used may be incorrect.", *GetWorkingSoundWaveData()->RunningPlatformData.DerivedDataKey, *DerivedDataKey);
 	}
 #endif
 }
 
 void USoundWave::ForceRebuildPlatformData()
 {
-	check(SoundWaveDataPtr);
 	const FPlatformAudioCookOverrides* CompressionOverrides = GetCookOverridesForRunningPlatform();
 
-	SoundWaveDataPtr->RunningPlatformData.Cache(
+	GetWorkingSoundWaveData()->RunningPlatformData.Cache(
 		*this,
 		CompressionOverrides,
 		GetWaveFormatForRunningPlatform(*this),

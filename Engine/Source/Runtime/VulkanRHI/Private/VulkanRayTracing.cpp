@@ -10,6 +10,7 @@
 #include "Async/ParallelFor.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
+#include "ShaderParameterMacros.h"
 
 static int32 GVulkanRayTracingAllowCompaction = 1;
 static FAutoConsoleVariableRef CVarVulkanRayTracingAllowCompaction(
@@ -34,11 +35,11 @@ static FAutoConsoleVariableRef CVarVulkanRayTracingCompactionMinPrimitiveCount(
 	TEXT("Sets the minimum primitive count threshold below which geometry skips the compaction. (default = 128)\n")
 );
 
-static int32 GVulkanRayTracingMaxShaderGroupStride = 4096;
+static int32 GVulkanRayTracingMaxShaderGroupStride = 512;
 static FAutoConsoleVariableRef GCVarVulkanRayTracingMaxShaderGroupStride(
 	TEXT("r.Vulkan.RayTracing.MaxShaderGroupStride"),
 	GVulkanRayTracingMaxShaderGroupStride,
-	TEXT("The default size to allocate for each record (default: 4096)."),
+	TEXT("The default size to allocate for each record (default: 512)."),
 	ECVF_ReadOnly
 );
 
@@ -68,22 +69,15 @@ DECLARE_CYCLE_STAT(TEXT("RTPSO Compile Shader"), STAT_RTPSO_CompileShader, STATG
 DECLARE_CYCLE_STAT(TEXT("RTPSO Create Pipeline"), STAT_RTPSO_CreatePipeline, STATGROUP_VulkanRayTracing);
 
 
-#if PLATFORM_WINDOWS
-#pragma warning(push)
-#pragma warning(disable : 4191) // warning C4191: 'type cast': unsafe conversion
-#endif // PLATFORM_WINDOWS
 bool FVulkanRayTracingPlatform::CheckVulkanInstanceFunctions(VkInstance inInstance)
 {
 	bool bFoundAllEntryPoints = true;
-#define CHECK_VK_ENTRYPOINTS(Type,Func) if (VulkanDynamicAPI::Func == NULL) { bFoundAllEntryPoints = false; UE_LOG(LogRHI, Warning, TEXT("Failed to find entry point for %s"), TEXT(#Func)); }
+#define CHECK_VK_ENTRYPOINTS(Type,Func) if (VulkanDynamicAPI::Func == NULL) { bFoundAllEntryPoints = false; UE_LOGF(LogRHI, Warning, "Failed to find entry point for %ls", TEXT(#Func)); }
 #if UE_BUILD_DEBUG
 	ENUM_VK_ENTRYPOINTS_RAYTRACING(CHECK_VK_ENTRYPOINTS);
 #endif
 	return bFoundAllEntryPoints;
 }
-#if PLATFORM_WINDOWS
-#pragma warning(pop) // restore 4191
-#endif
 
 enum class EBLASBuildDataUsage
 {	
@@ -217,6 +211,12 @@ static void GetBLASBuildData(
 			: (IndexBuffer->GetSize() > 0) ? IndexBuffer->GetStride() : 4;
 	}
 
+	// Pre allocate LSS Segments to avoid memory reallocation
+	if (GeometryType == RTGT_LinearSweptSpheres)
+	{
+		BuildData.LSSSegments.Reserve(Segments.Num());
+	}
+
 	TArray<uint32, TInlineAllocator<1>> PrimitiveCounts;
 
 	for (int32 SegmentIndex = 0; SegmentIndex < Segments.Num(); ++SegmentIndex)
@@ -243,6 +243,9 @@ static void GetBLASBuildData(
 			// Allow only a single any-hit shader invocation per primitive
 			SegmentGeometry.flags |= VK_GEOMETRY_NO_DUPLICATE_ANY_HIT_INVOCATION_BIT_KHR;
 		}
+
+		VkAccelerationStructureGeometryLinearSweptSpheresDataNV LSSSegmentGeometry;
+		ZeroVulkanStruct(LSSSegmentGeometry, VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_LINEAR_SWEPT_SPHERES_DATA_NV);
 
 		uint32 PrimitiveOffset = 0;
 		switch (GeometryType)
@@ -295,6 +298,36 @@ static void GetBLASBuildData(
 				SegmentGeometry.geometry.aabbs.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_AABBS_DATA_KHR;
 				SegmentGeometry.geometry.aabbs.data = VertexBufferDeviceAddress;
 				SegmentGeometry.geometry.aabbs.stride = Segment.VertexBufferStride;
+
+				break;
+
+			case RTGT_LinearSweptSpheres:
+				// no other application rather than hair strands for now.
+				check(IndexStrideInBytes == 4);
+				check(IndexBufferRHI != nullptr); // must have an index buffer in this case
+
+				// there are 2 indices per primitive
+				PrimitiveOffset = Segment.FirstPrimitive * 2 * IndexStrideInBytes;
+
+				LSSSegmentGeometry.indexType = VK_INDEX_TYPE_UINT32;
+				LSSSegmentGeometry.indexData = IndexBufferDeviceAddress;
+				LSSSegmentGeometry.indexStride = sizeof(uint32);
+				LSSSegmentGeometry.indexingMode = VkRayTracingLssIndexingModeNV::VK_RAY_TRACING_LSS_INDEXING_MODE_LIST_NV;
+				
+				LSSSegmentGeometry.vertexData = VertexBufferDeviceAddress;
+				LSSSegmentGeometry.vertexFormat = VkFormat::VK_FORMAT_R32G32B32_SFLOAT;
+				LSSSegmentGeometry.vertexStride = 4 * sizeof(float);
+				
+				LSSSegmentGeometry.radiusData = {.deviceAddress = VertexBufferDeviceAddress.deviceAddress + 3 * sizeof(float)};
+				LSSSegmentGeometry.radiusFormat = VkFormat::VK_FORMAT_R32_SFLOAT;
+				LSSSegmentGeometry.radiusStride = 4 * sizeof(float);
+
+				LSSSegmentGeometry.endCapsMode = VkRayTracingLssPrimitiveEndCapsModeNV::VK_RAY_TRACING_LSS_PRIMITIVE_END_CAPS_MODE_NONE_NV;
+				
+				BuildData.LSSSegments.Add(LSSSegmentGeometry);
+
+				SegmentGeometry.pNext = &BuildData.LSSSegments[SegmentIndex];
+				SegmentGeometry.geometryType = VkGeometryTypeKHR::VK_GEOMETRY_TYPE_LINEAR_SWEPT_SPHERES_NV;
 
 				break;
 			default:
@@ -373,7 +406,7 @@ FVulkanRayTracingGeometry::FVulkanRayTracingGeometry(FRHICommandListBase& RHICmd
 {
 	INC_DWORD_STAT(STAT_VulkanRayTracingAllocatedBLAS);
 
-	DebugName = !Initializer.DebugName.IsNone() ? Initializer.DebugName : FDebugName(FName(TEXT("BLAS")));
+	DebugName = !Initializer.DebugName.IsNone() ? Initializer.DebugName : FDebugName(FName("BLAS"));
 	OwnerName = Initializer.OwnerName;
 
 	uint32 IndexBufferStride = 0;
@@ -556,7 +589,10 @@ void FVulkanRayTracingGeometry::SetupHitGroupSystemParameters()
 	{
 		if (Buffer)
 		{
-			return BindlessDescriptorManager->AllocateDescriptor(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, Buffer, ExtraOffset);
+			FRHIDescriptorHandle BindlessHandle = BindlessDescriptorManager->AllocateDescriptor(ERHIDescriptorType::BufferUAV);
+			check(ExtraOffset < Buffer->GetCurrentSize());
+			BindlessDescriptorManager->UpdateDescriptor({}, BindlessHandle, Buffer->GetHandle(), Buffer->GetOffset() + ExtraOffset, Buffer->GetCurrentSize() - ExtraOffset, true);
+			return BindlessHandle;
 		}
 		return FRHIDescriptorHandle();
 	};
@@ -591,17 +627,15 @@ void FVulkanRayTracingGeometry::SetupHitGroupSystemParameters()
 
 void FVulkanRayTracingGeometry::ReleaseBindlessHandles()
 {
-	FVulkanBindlessDescriptorManager* BindlessDescriptorManager = Device->GetBindlessDescriptorManager();
-
 	for (FRHIDescriptorHandle BindlesHandle : HitGroupSystemVertexViews)
 	{
-		BindlessDescriptorManager->FreeDescriptor(BindlesHandle);
+		Device->GetDeferredDeletionQueue().EnqueueBindlessHandle(BindlesHandle);
 	}
 	HitGroupSystemVertexViews.Reset(Initializer.Segments.Num());
 
 	if (HitGroupSystemIndexView.IsValid())
 	{
-		BindlessDescriptorManager->FreeDescriptor(HitGroupSystemIndexView);
+		Device->GetDeferredDeletionQueue().EnqueueBindlessHandle(HitGroupSystemIndexView);
 		HitGroupSystemIndexView = FRHIDescriptorHandle();
 	}
 }
@@ -665,34 +699,6 @@ static void GetTLASBuildData(
 		&BuildData.SizesInfo);
 }
 
-static VkGeometryInstanceFlagsKHR TranslateRayTracingInstanceFlags(ERayTracingInstanceFlags InFlags)
-{
-	VkGeometryInstanceFlagsKHR Result = 0;
-
-	if (EnumHasAnyFlags(InFlags, ERayTracingInstanceFlags::TriangleCullDisable))
-	{
-		Result |= VK_GEOMETRY_INSTANCE_TRIANGLE_FACING_CULL_DISABLE_BIT_KHR;
-	}
-
-	if (!EnumHasAnyFlags(InFlags, ERayTracingInstanceFlags::TriangleCullReverse))
-	{
-		// Counterclockwise is the default for UE.
-		Result |= VK_GEOMETRY_INSTANCE_TRIANGLE_FRONT_COUNTERCLOCKWISE_BIT_KHR;
-	}
-
-	if (EnumHasAnyFlags(InFlags, ERayTracingInstanceFlags::ForceOpaque))
-	{
-		Result |= VK_GEOMETRY_INSTANCE_FORCE_OPAQUE_BIT_KHR;
-	}
-
-	if (EnumHasAnyFlags(InFlags, ERayTracingInstanceFlags::ForceNonOpaque))
-	{
-		Result |= VK_GEOMETRY_INSTANCE_FORCE_NO_OPAQUE_BIT_KHR;
-	}
-
-	return Result;
-}
-
 FVulkanRayTracingScene::FVulkanRayTracingScene(FRayTracingSceneInitializer InInitializer, FVulkanDevice& InDevice)
 	: Device(InDevice)
 	, Initializer(MoveTemp(InInitializer))
@@ -730,11 +736,9 @@ void FVulkanRayTracingScene::BindBuffer(FRHIBuffer* InBuffer, uint32 InBufferOff
 	INC_MEMORY_STAT_BY(STAT_VulkanRayTracingTLASMemory, AccelerationStructureBuffer->GetSize());
 
 	{
-		checkf(!View.IsValid(), TEXT("Binding multiple buffers is not currently supported."));
-
 		check(InBufferOffset % GRHIRayTracingAccelerationStructureAlignment == 0);
 
-		View = MakeUnique<FVulkanView>(Device, VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR);
+		View = MakeUnique<FVulkanView>(Device, ERHIDescriptorType::AccelerationStructure);
 		View->InitAsAccelerationStructureView(
 			{},
 			AccelerationStructureBuffer
@@ -745,11 +749,12 @@ void FVulkanRayTracingScene::BindBuffer(FRHIBuffer* InBuffer, uint32 InBufferOff
 		);
 
 #if VULKAN_USE_DEBUG_NAMES
-		VkAccelerationStructureKHR NativeAccelerationStructureHandle = View->GetAccelerationStructureView().Handle;
-
-		FString DebugNameString = Initializer.DebugName.ToString();
-		DebugNameString = (DebugNameString.IsEmpty()) ? TEXT("TLAS") : DebugNameString;
-		VULKAN_SET_DEBUG_NAME(Device, VK_OBJECT_TYPE_ACCELERATION_STRUCTURE_KHR, NativeAccelerationStructureHandle, TEXT("%s"), *DebugNameString);
+		if (const VkAccelerationStructureKHR NativeAccelerationStructureHandle = View->GetAccelerationStructureView().Handle)
+		{
+			FString DebugNameString = Initializer.DebugName.ToString();
+			DebugNameString = (DebugNameString.IsEmpty()) ? TEXT("TLAS") : DebugNameString;
+			VULKAN_SET_DEBUG_NAME(Device, VK_OBJECT_TYPE_ACCELERATION_STRUCTURE_KHR, NativeAccelerationStructureHandle, TEXT("%s"), *DebugNameString);
+		}
 #endif
 	}
 }
@@ -874,7 +879,7 @@ FVulkanRayTracingShaderTable::FVulkanRayTracingShaderTable(FRHICommandListBase& 
 				Alloc.Region.size = Alloc.HandleCount * (uint32)GVulkanRayTracingMaxShaderGroupStride;
 
 				// Host buffer
-				Alloc.HostBuffer.SetNumUninitialized(Alloc.Region.size);
+				Alloc.HostBuffer.SetNumZeroed(Alloc.Region.size);
 			}
 		};
 
@@ -979,7 +984,7 @@ void FVulkanRayTracingShaderTable::SetLocalShaderParameters(EShaderFrequency Fre
 
 	checkfSlow(OffsetWithinRecord % 4 == 0, TEXT("SBT record parameters must be written on DWORD-aligned boundary"));
 	checkfSlow(InDataSize % 4 == 0, TEXT("SBT record parameters must be DWORD-aligned"));
-	checkf(OffsetWithinRecord + InDataSize <= Alloc.Region.stride ? Alloc.Region.stride : Alloc.Region.size, TEXT("SBT record write request is out of bounds"));
+	checkf((OffsetWithinRecord + InDataSize) <= (Alloc.Region.stride ? Alloc.Region.stride : Alloc.Region.size), TEXT("SBT record write request is out of bounds"));
 	checkf((RecordIndex == 0) || (Alloc.Region.stride != 0), TEXT("Attempting to index a record in a region without stride"));
 
 	const uint32 WriteOffset = HandleSizeAligned + (Alloc.Region.stride * RecordIndex) + OffsetWithinRecord;
@@ -1143,12 +1148,6 @@ FShaderBindingTableRHIRef FVulkanDynamicRHI::RHICreateShaderBindingTable(FRHICom
 	return new FVulkanRayTracingShaderTable(RHICmdList, *Device, Initializer);
 }
 
-void FVulkanCommandListContext::RHIClearShaderBindingTable(FRHIShaderBindingTable* InSBT)
-{
-	FVulkanRayTracingShaderTable* SBT = ResourceCast(InSBT);
-	SBT->ReleaseLocalBuffers();
-}
-
 void FVulkanCommandListContext::RHICommitShaderBindingTable(FRHIShaderBindingTable* InSBT, FRHIBuffer* InlineBindingDataBuffer)
 {
 	FVulkanRayTracingShaderTable* SBT = ResourceCast(InSBT);
@@ -1195,7 +1194,7 @@ void FVulkanCommandListContext::RHIBuildAccelerationStructures(TConstArrayView<F
 	uint32 ScratchBufferSize = ScratchBufferRange.Size ? ScratchBufferRange.Size : ScratchBufferRange.Buffer->GetSize();
 
 	checkf(ScratchBufferSize + ScratchBufferRange.Offset <= ScratchBufferRange.Buffer->GetSize(),
-		TEXT("BLAS scratch buffer range size is %lld bytes with offset %lld, but the buffer only has %lld bytes. "),
+		TEXT("BLAS scratch buffer range size is %lld bytes with offset %lld, but the buffer only has %d bytes. "),
 		ScratchBufferRange.Size, ScratchBufferRange.Offset, ScratchBufferRange.Buffer->GetSize());
 
 	const uint64 ScratchAlignment = GRHIRayTracingScratchBufferAlignment;
@@ -1292,12 +1291,7 @@ void FVulkanCommandListContext::RHIBuildAccelerationStructures(TConstArrayView<F
 		FVulkanBuffer* const ScratchBuffer = ResourceCast(SceneBuildParams.ScratchBuffer);
 		FVulkanBuffer* const InstanceBuffer = ResourceCast(SceneBuildParams.InstanceBuffer);
 
-		Scene->ReferencedGeometries.Reserve(SceneBuildParams.ReferencedGeometries.Num());
-
-		for (FRHIRayTracingGeometry* ReferencedGeometry : SceneBuildParams.ReferencedGeometries)
-		{
-			Scene->ReferencedGeometries.Add(ReferencedGeometry);
-		}
+		Scene->SetReferencedResources(SceneBuildParams.ReferencedGeometries, SceneBuildParams.ReferencedBuffers);
 
 		BuildAccelerationStructure(
 			*this,
@@ -1325,9 +1319,7 @@ public:
 
 	static uint64 GetShaderHash64(FRHIRayTracingShader* ShaderRHI)
 	{
-		uint64 ShaderHash; // 64 bits from the shader SHA1
-		FMemory::Memcpy(&ShaderHash, ShaderRHI->GetHash().Hash, sizeof(ShaderHash));
-		return ShaderHash;
+		return ShaderRHI->GetHash().Hash;;
 	}
 
 	struct FKey
@@ -1395,6 +1387,8 @@ public:
 
 		auto CreatePipelineLibraryTask = [this, PipelineLibrary, Shader, Key, bPartial=Initializer.bPartial]()
 			{
+				const EShaderFrequency Frequency = Shader->GetFrequency();
+
 				ANSICHAR EntryPoint[MaxEntryPointNameLength];
 				Shader->GetEntryPoint(EntryPoint, MaxEntryPointNameLength);
 
@@ -1402,7 +1396,7 @@ public:
 				TStaticArray<VkPipelineShaderStageCreateInfo, MaxHitGroupShaderCount> ShaderStages;
 				ZeroVulkanStruct(ShaderStages[ShaderCount], VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO);
 				ShaderStages[ShaderCount].module = Key.ShaderHandle;
-				ShaderStages[ShaderCount].stage = UEFrequencyToVKStageBit(Shader->GetFrequency());  // will default to closestHitShader for SF_RayHitGroup
+				ShaderStages[ShaderCount].stage = UEFrequencyToVKStageBit(Frequency);  // will default to closestHitShader for SF_RayHitGroup
 				ShaderStages[ShaderCount].pName = EntryPoint;
 
 				VkRayTracingShaderGroupCreateInfoKHR ShaderGroup;
@@ -1456,10 +1450,38 @@ public:
 					}
 				}
 
-				VkRayTracingPipelineInterfaceCreateInfoKHR RayTracingPipelineInterfaceCreateInfo;
-				ZeroVulkanStruct(RayTracingPipelineInterfaceCreateInfo, VK_STRUCTURE_TYPE_RAY_TRACING_PIPELINE_INTERFACE_CREATE_INFO_KHR);
-				RayTracingPipelineInterfaceCreateInfo.maxPipelineRayHitAttributeSize = Key.MaxAttributeSizeInBytes;
-				RayTracingPipelineInterfaceCreateInfo.maxPipelineRayPayloadSize = Key.MaxPayloadSizeInBytes;
+				const VkRayTracingPipelineInterfaceCreateInfoKHR RayTracingPipelineInterfaceCreateInfo = {
+					.sType = VK_STRUCTURE_TYPE_RAY_TRACING_PIPELINE_INTERFACE_CREATE_INFO_KHR,
+					.pNext = nullptr,
+					.maxPipelineRayPayloadSize = Key.MaxPayloadSizeInBytes,
+					.maxPipelineRayHitAttributeSize = Key.MaxAttributeSizeInBytes
+				};
+
+				const VkPipelineCreateFlags2CreateInfo Flags2CreateInfo = {
+					.sType = VK_STRUCTURE_TYPE_PIPELINE_CREATE_FLAGS_2_CREATE_INFO,
+					.pNext = nullptr,
+					.flags = VK_PIPELINE_CREATE_2_LIBRARY_BIT_KHR |
+							 Device.GetBindlessDescriptorManager()->GetPipelineCreateFlag() |
+							 (GRHIGlobals.RayTracing.SupportsLinearSweptSpheres ? VK_PIPELINE_CREATE_2_RAY_TRACING_ALLOW_SPHERES_AND_LINEAR_SWEPT_SPHERES_BIT_NV : 0ull)
+				};
+
+				TStaticArray<VkShaderDescriptorSetAndBindingMappingInfoEXT, MaxHitGroupShaderCount> BindingMappingInfos;
+				if (Device.GetBindlessDescriptorManager()->UseDescriptorHeaps())
+				{
+					TConstArrayView<VkDescriptorSetAndBindingMappingEXT> BindingMappings = Device.GetBindlessDescriptorManager()->GetBindingMappings(Frequency, false);
+					for (uint32 StageIndex=0; StageIndex < ShaderCount; ++StageIndex)
+					{
+						BindingMappingInfos[StageIndex] = {
+							.sType = VK_STRUCTURE_TYPE_SHADER_DESCRIPTOR_SET_AND_BINDING_MAPPING_INFO_EXT,
+							.pNext = nullptr,
+							.mappingCount = (uint32)BindingMappings.Num(),
+							.pMappings = BindingMappings.GetData()
+						};
+
+						VkPipelineShaderStageCreateInfo& StageCreateInfo = ShaderStages[StageIndex];
+						AddToPNext(StageCreateInfo, BindingMappingInfos[StageIndex]);
+					}
+				}
 
 				VkRayTracingPipelineCreateInfoKHR RayTracingPipelineCreateInfo;
 				ZeroVulkanStruct(RayTracingPipelineCreateInfo, VK_STRUCTURE_TYPE_RAY_TRACING_PIPELINE_CREATE_INFO_KHR);
@@ -1470,7 +1492,8 @@ public:
 				RayTracingPipelineCreateInfo.pGroups = &ShaderGroup;
 				RayTracingPipelineCreateInfo.maxPipelineRayRecursionDepth = 1;
 				RayTracingPipelineCreateInfo.layout = Device.GetBindlessDescriptorManager()->GetPipelineLayout();
-				RayTracingPipelineCreateInfo.flags = VK_PIPELINE_CREATE_LIBRARY_BIT_KHR | VK_PIPELINE_CREATE_DESCRIPTOR_BUFFER_BIT_EXT;
+				RayTracingPipelineCreateInfo.flags = 0; // using VkPipelineCreateFlags2CreateInfoKHR
+				RayTracingPipelineCreateInfo.pNext = &Flags2CreateInfo;
 
 				const VkResult Result = Device.GetPipelineStateCache()->CreateRayTracingPipeline(RayTracingPipelineCreateInfo, bPartial, PipelineLibrary->PipelineHandle);
 				if (!bPartial)
@@ -1504,7 +1527,7 @@ void FVulkanDevice::InitializeRayTracing()
 		const VkPhysicalDeviceRayTracingPipelinePropertiesKHR& RayTracingPipelineProps = GetOptionalExtensionProperties().RayTracingPipelineProps;
 		if ((uint32)GVulkanRayTracingMaxShaderGroupStride > RayTracingPipelineProps.maxShaderGroupStride)
 		{
-			UE_LOG(LogRHI, Warning, TEXT("Specified value for r.Vulkan.RayTracing.MaxShaderGroupStride is too large for this device! It will be capped."));
+			UE_LOGF(LogRHI, Warning, "Specified value for r.Vulkan.RayTracing.MaxShaderGroupStride is too large for this device! It will be capped.");
 		}
 		GVulkanRayTracingMaxShaderGroupStride = FMath::Min<VkDeviceSize>(RayTracingPipelineProps.maxShaderGroupStride, GVulkanRayTracingMaxShaderGroupStride);
 
@@ -1537,7 +1560,7 @@ static FVulkanUniformBuffer* GetDummyUB(FVulkanDevice& Device, uint32 UBLayoutHa
 		FVulkanUniformBuffer* DummyUB = new FVulkanUniformBuffer(Device, DummyLayout, DummyContent.GetData(), UniformBuffer_MultiFrame, EUniformBufferValidation::None);
 		DummyUBs.Add(UBLayoutHash, DummyUB);
 		const FString& LayoutName = DummyLayout->GetDebugName();
-		UE_LOG(LogRHI, Warning, TEXT("Vulkan ray tracing using DummyUB for %s."), LayoutName.IsEmpty() ? TEXT("<unknown>") : *LayoutName);
+		UE_LOGF(LogRHI, Warning, "Vulkan ray tracing using DummyUB for %ls.", LayoutName.IsEmpty() ? TEXT("<unknown>") : *LayoutName);
 		return DummyUB;
 	}
 	return nullptr;
@@ -1621,15 +1644,26 @@ FVulkanRayTracingPipelineState::FVulkanRayTracingPipelineState(FVulkanDevice& In
 		Pipelines.Add(PipelineLibrary->PipelineHandle);
 	}
 
-	VkRayTracingPipelineInterfaceCreateInfoKHR RayTracingPipelineInterfaceCreateInfo;
-	ZeroVulkanStruct(RayTracingPipelineInterfaceCreateInfo, VK_STRUCTURE_TYPE_RAY_TRACING_PIPELINE_INTERFACE_CREATE_INFO_KHR);
-	RayTracingPipelineInterfaceCreateInfo.maxPipelineRayPayloadSize = Initializer.MaxPayloadSizeInBytes;
-	RayTracingPipelineInterfaceCreateInfo.maxPipelineRayHitAttributeSize = Initializer.MaxAttributeSizeInBytes;
+	const VkRayTracingPipelineInterfaceCreateInfoKHR RayTracingPipelineInterfaceCreateInfo = {
+		.sType = VK_STRUCTURE_TYPE_RAY_TRACING_PIPELINE_INTERFACE_CREATE_INFO_KHR,
+		.pNext = nullptr,
+		.maxPipelineRayPayloadSize = Initializer.MaxPayloadSizeInBytes,
+		.maxPipelineRayHitAttributeSize = Initializer.MaxAttributeSizeInBytes
+	};
 
-	VkPipelineLibraryCreateInfoKHR PipelineLibraryCreateInfo;
-	ZeroVulkanStruct(PipelineLibraryCreateInfo, VK_STRUCTURE_TYPE_PIPELINE_LIBRARY_CREATE_INFO_KHR);
-	PipelineLibraryCreateInfo.libraryCount = Pipelines.Num();
-	PipelineLibraryCreateInfo.pLibraries = Pipelines.GetData();
+	const VkPipelineLibraryCreateInfoKHR PipelineLibraryCreateInfo = {
+		.sType = VK_STRUCTURE_TYPE_PIPELINE_LIBRARY_CREATE_INFO_KHR,
+		.pNext = nullptr,
+		.libraryCount = (uint32)Pipelines.Num(),
+		.pLibraries = Pipelines.GetData()
+	};
+
+	const VkPipelineCreateFlags2CreateInfo Flags2CreateInfo = {
+		.sType = VK_STRUCTURE_TYPE_PIPELINE_CREATE_FLAGS_2_CREATE_INFO,
+		.pNext = nullptr,
+		.flags = Device.GetBindlessDescriptorManager()->GetPipelineCreateFlag() |
+				 (GRHIGlobals.RayTracing.SupportsLinearSweptSpheres ? VK_PIPELINE_CREATE_2_RAY_TRACING_ALLOW_SPHERES_AND_LINEAR_SWEPT_SPHERES_BIT_NV : 0ull)
+	};
 
 	VkRayTracingPipelineCreateInfoKHR RayTracingPipelineCreateInfo;
 	ZeroVulkanStruct(RayTracingPipelineCreateInfo, VK_STRUCTURE_TYPE_RAY_TRACING_PIPELINE_CREATE_INFO_KHR);
@@ -1637,7 +1671,8 @@ FVulkanRayTracingPipelineState::FVulkanRayTracingPipelineState(FVulkanDevice& In
 	RayTracingPipelineCreateInfo.pLibraryInterface = &RayTracingPipelineInterfaceCreateInfo;
 	RayTracingPipelineCreateInfo.maxPipelineRayRecursionDepth = 1;
 	RayTracingPipelineCreateInfo.layout = InDevice.GetBindlessDescriptorManager()->GetPipelineLayout();
-	RayTracingPipelineCreateInfo.flags = VK_PIPELINE_CREATE_DESCRIPTOR_BUFFER_BIT_EXT;
+	RayTracingPipelineCreateInfo.flags = 0; // using VkPipelineCreateFlags2CreateInfo
+	RayTracingPipelineCreateInfo.pNext = &Flags2CreateInfo;
 
 	VERIFYVULKANRESULT_EXPANDED(InDevice.GetPipelineStateCache()->CreateRayTracingPipeline(RayTracingPipelineCreateInfo, bIsPartialPipeline, Pipeline));
 
@@ -1706,7 +1741,7 @@ const FVulkanRayTracingPipelineState::ShaderData& FVulkanRayTracingPipelineState
 
 int32 FVulkanRayTracingPipelineState::GetShaderIndex(const FVulkanRayTracingShader* Shader) const
 {
-	const FSHAHash Hash = Shader->GetHash();
+	const FShaderHash Hash = Shader->GetHash();
 
 	const TArray<TRefCountPtr<FVulkanRayTracingShader>>& ShaderArray = GetShaderData(Shader->GetFrequency()).Shaders;
 	for (int32 Index = 0; Index < ShaderArray.Num(); ++Index)
@@ -1740,7 +1775,10 @@ FVulkanRayTracingCompactedSizeQueryPool::FVulkanRayTracingCompactedSizeQueryPool
 	: FVulkanQueryPool(InDevice, InMaxQueries, EVulkanQueryPoolType::ASCompactedSize)
 {
 	QueryOutput.SetNumZeroed(InMaxQueries);
-	VulkanRHI::vkResetQueryPoolEXT(InDevice.GetHandle(), QueryPool, 0, MaxQueries);
+	if (bIsDirty)
+	{
+		VulkanRHI::vkResetQueryPoolEXT(InDevice.GetHandle(), QueryPool, 0, MaxQueries);
+	}
 }
 
 void FVulkanRayTracingCompactedSizeQueryPool::EndBatch(FVulkanCommandListContext& CommandContext)
@@ -1748,9 +1786,9 @@ void FVulkanRayTracingCompactedSizeQueryPool::EndBatch(FVulkanCommandListContext
 	SyncPoint = CommandContext.GetContextSyncPoint();
 }
 
-void FVulkanRayTracingCompactedSizeQueryPool::Reset(FVulkanCommandBuffer& InCmdBuffer)
+void FVulkanRayTracingCompactedSizeQueryPool::Reset()
 {
-	VulkanRHI::vkCmdResetQueryPool(InCmdBuffer.GetHandle(), QueryPool, 0, MaxQueries);
+	VulkanRHI::vkResetQueryPoolEXT(Device.GetHandle(), QueryPool, 0, MaxQueries);
 	SyncPoint = nullptr;
 	check(QueryOutput.Num() == MaxQueries);
 	FMemory::Memzero(QueryOutput.GetData(), MaxQueries * sizeof(uint64));
@@ -1831,10 +1869,10 @@ void FVulkanRayTracingCompactionRequestHandler::Update(FVulkanCommandListContext
 	// If we have an active batch, wait on those queries and launch compaction when the complete
 	if (ActiveBLASes.Num() > 0)
 	{		
-		FVulkanCommandBuffer& CmdBuffer = InCommandContext.GetCommandBuffer();
-
 		if (QueryPool->TryGetResults(ActiveBLASes.Num()))
 		{
+			FVulkanCommandBuffer& CmdBuffer = InCommandContext.GetCommandBuffer();
+
 			// Compact
 			for (int32 BLASIndex = 0; BLASIndex < ActiveBLASes.Num(); ++BLASIndex)
 			{
@@ -1844,7 +1882,7 @@ void FVulkanRayTracingCompactionRequestHandler::Update(FVulkanCommandListContext
 				}
 			}
 
-			QueryPool->Reset(CmdBuffer);
+			QueryPool->Reset();
 
 			ActiveBLASes.Empty(GVulkanRayTracingMaxBatchedCompaction);
 
@@ -1909,59 +1947,65 @@ void FVulkanRayTracingCompactionRequestHandler::Update(FVulkanCommandListContext
 }
 
 
-static void SetRayGenResources(FVulkanDevice& Device, FVulkanCommandListContext& Context, const FRayTracingShaderBindings& InGlobalResourceBindings, FVulkanRayTracingShaderTable* ShaderTable)
+static void SetRayGenResources(FVulkanDevice& Device, FVulkanCommandListContext& Context, const FRayTracingShaderBindings& InGlobalResourceBindings)
 {
-	TArray<const FVulkanUniformBuffer*> UniformBuffers;
-	UniformBuffers.Reserve(UE_ARRAY_COUNT(InGlobalResourceBindings.UniformBuffers));
+	// Static uniform buffers
+	Context.ApplyShaderBindingLayout();
+
+	const uint32 MaxUniformBuffers = UE_ARRAY_COUNT(InGlobalResourceBindings.UniformBuffers);
 
 	// Uniform buffers
+	if (Device.GetBindlessDescriptorManager()->UseDescriptorHeaps())
 	{
-		uint32 NumSkippedSlots = 0;
-		FVulkanBindlessDescriptorManager::FUniformBufferDescriptorArrays StageUBs;
-		const uint32 MaxUniformBuffers = UE_ARRAY_COUNT(InGlobalResourceBindings.UniformBuffers);
+		TArray<uint32> PushData;
+		PushData.Reserve(MaxUniformBuffers);
+
+		uint64 GlobalAddressOrFirstBinding = MAX_uint64;
 		for (uint32 UBIndex = 0; UBIndex < MaxUniformBuffers; ++UBIndex)
 		{
 			const FVulkanUniformBuffer* UniformBuffer = ResourceCast(InGlobalResourceBindings.UniformBuffers[UBIndex]);
 			if (UniformBuffer)
 			{
-				if (NumSkippedSlots > 0)
+				check(UniformBuffer->GetBindlessHandle().IsValid());
+				if (UBIndex == 0)
 				{
-					UE_LOG(LogRHI, Warning, TEXT("Skipping %u Uniform Buffer bindings, this isn't normal!"), NumSkippedSlots);
-
-					for (uint32 SkipIndex = 0; SkipIndex < NumSkippedSlots; ++SkipIndex)
-					{
-						VkDescriptorAddressInfoEXT& DescriptorAddressInfo = StageUBs[ShaderStage::EStage::RayGen].AddZeroed_GetRef();
-						DescriptorAddressInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_ADDRESS_INFO_EXT;
-					}
-
-					NumSkippedSlots = 0;
+					GlobalAddressOrFirstBinding = UniformBuffer->GetBindlessHandle().GetIndex();
 				}
-				
-				VkDescriptorAddressInfoEXT& DescriptorAddressInfo = StageUBs[ShaderStage::EStage::RayGen].AddZeroed_GetRef();
-				DescriptorAddressInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_ADDRESS_INFO_EXT;
-				DescriptorAddressInfo.address = UniformBuffer->GetDeviceAddress();
-				DescriptorAddressInfo.range = UniformBuffer->GetSize();
-
-				UniformBuffers.AddUnique(UniformBuffer);
-			}
-			else
-			{
-				// :todo-jn: There might be unused indices (see USE_INSTANCE_CULLING_DATA issue), just skip them with a warning for now.
-				NumSkippedSlots++;
+				else
+				{
+					PushData.SetNumZeroed(UBIndex);
+					PushData[UBIndex-1] = UniformBuffer->GetBindlessHandle().GetIndex();
+				}
 			}
 		}
-		Device.GetBindlessDescriptorManager()->RegisterUniformBuffers(Context, VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR, StageUBs);
+
+		Context.GetCommandBuffer().SetBindingPushConstants(SF_RayGen, GlobalAddressOrFirstBinding, PushData);
 	}
-
-	// Static uniform buffers
-	Context.ApplyShaderBindingLayout(VK_SHADER_STAGE_RAYGEN_BIT_KHR);
-
-	// Add all the UBs references by the shader table
-	TArrayView<TRefCountPtr<FRHIUniformBuffer>> ShaderTableUBs = ShaderTable->GetUBRefs();
-	for (TRefCountPtr<FRHIUniformBuffer>& UniformBuffer : ShaderTableUBs)
+	else 
 	{
-		const FVulkanUniformBuffer* VulkanUniformBuffer = ResourceCast(UniformBuffer.GetReference());
-		UniformBuffers.AddUnique(VulkanUniformBuffer);
+		TArray<VkWriteDescriptorSet, TInlineAllocator<VulkanBindless::MaxUniformBuffersPerStage>> UBWrites;
+		TArray<VkDescriptorBufferInfo, TInlineAllocator<VulkanBindless::MaxUniformBuffersPerStage>> UBBufferInfos;
+
+		for (uint32 UBIndex = 0; UBIndex < MaxUniformBuffers; ++UBIndex)
+		{
+			const FVulkanUniformBuffer* UniformBuffer = ResourceCast(InGlobalResourceBindings.UniformBuffers[UBIndex]);
+			if (UniformBuffer)
+			{
+				VkDescriptorBufferInfo& BufferInfo = UBBufferInfos.AddZeroed_GetRef();
+				BufferInfo.buffer = UniformBuffer->GetBufferHandle();
+				BufferInfo.offset = UniformBuffer->GetOffset();
+				BufferInfo.range = UniformBuffer->GetSize();
+
+				VkWriteDescriptorSet& Write = UBWrites.AddZeroed_GetRef();
+				Write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+				Write.dstBinding = UBIndex;
+				Write.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+				Write.descriptorCount = 1;
+				Write.pBufferInfo = &BufferInfo;
+			}
+		}
+
+		Device.GetBindlessDescriptorManager()->RegisterUniformBuffers(Context, VK_SHADER_STAGE_RAYGEN_BIT_KHR, UBWrites);
 	}
 }
 
@@ -1985,7 +2029,7 @@ void FVulkanCommandListContext::RHIRayTraceDispatch(
 	checkSlow(InRayGenShader->GetFrequency() == SF_RayGen);
 	const VkStridedDeviceAddressRegionKHR RayGenRegion = ShaderTable->CommitRayGenShader(*this, Pipeline->GetShaderIndex(RayGenShader), Pipeline->GetShaderHandles(SF_RayGen));
 
-	SetRayGenResources(Device, *this, InGlobalResourceBindings, ShaderTable);
+	SetRayGenResources(Device, *this, InGlobalResourceBindings);
 
 	VulkanRHI::vkCmdTraceRaysKHR(
 		CommandBuffer.GetHandle(),
@@ -2016,7 +2060,7 @@ void FVulkanCommandListContext::RHIRayTraceDispatchIndirect(
 	checkSlow(InRayGenShader->GetFrequency() == SF_RayGen);
 	const VkStridedDeviceAddressRegionKHR RayGenRegion = ShaderTable->CommitRayGenShader(*this, Pipeline->GetShaderIndex(RayGenShader), Pipeline->GetShaderHandles(SF_RayGen));
 
-	SetRayGenResources(Device, *this, InGlobalResourceBindings, ShaderTable);
+	SetRayGenResources(Device, *this, InGlobalResourceBindings);
 
 	FVulkanBuffer* ArgumentBuffer = ResourceCast(InArgumentBuffer);
 	const VkDeviceAddress IndirectDeviceAddress = ArgumentBuffer->GetDeviceAddress() + InArgumentOffset;

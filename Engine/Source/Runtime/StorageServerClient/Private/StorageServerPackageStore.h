@@ -42,7 +42,7 @@ private:
 	struct FStoreEntry
 	{
 		TArray<FPackageId> ImportedPackages;
-		TArray<FSHAHash> ShaderMapHashes;
+		TArray<FShaderHash> ShaderMapHashes;
 #if WITH_EDITOR
 		EPackageStoreEntryFlags Flags;
 		TArray<FPackageId> OptionalSegmentImportedPackageIds;

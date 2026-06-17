@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MetalBuffer.h"
+#include "Apple/ScopeAutoreleasePool.h"
 #include "MetalCommandBuffer.h"
 #include "MetalCommandQueue.h"
 #include "MetalDevice.h"
@@ -106,7 +107,6 @@ FMetalSubBufferHeap::FMetalSubBufferHeap(FMetalDevice& MetalDevice, NS::UInteger
 	Options = (MTL::ResourceOptions)FMetalCommandQueue::GetCompatibleResourceOptions(Options);
 	static bool bSupportsHeaps = Device.SupportsFeature(EMetalFeaturesHeaps);
 	NS::UInteger FullSize = Align(Size, Alignment);
-	METAL_GPUPROFILE(FScopedMetalCPUStats CPUStat(FString::Printf(TEXT("AllocBuffer: %llu, %llu"), FullSize, Options)));
 	
 	MTL::StorageMode Storage = (MTL::StorageMode)((Options & MTL::ResourceStorageModeMask) >> MTL::ResourceStorageModeShift);
 #if PLATFORM_MAC
@@ -503,7 +503,6 @@ FMetalSubBufferLinear::FMetalSubBufferLinear(FMetalDevice& MetalDevice, NS::UInt
 {
 	Options = (MTL::ResourceOptions)FMetalCommandQueue::GetCompatibleResourceOptions(Options);
 	NS::UInteger FullSize = Align(Size, Alignment);
-	METAL_GPUPROFILE(FScopedMetalCPUStats CPUStat(FString::Printf(TEXT("AllocBuffer: %llu, %llu"), FullSize, Options)));
 	
 	MTL::StorageMode Storage = (MTL::StorageMode)((Options & MTL::ResourceStorageModeMask) >> MTL::ResourceStorageModeShift);
 	
@@ -668,7 +667,6 @@ FMetalSubBufferMagazine::FMetalSubBufferMagazine(FMetalDevice& MetalDevice, NS::
     }
     
     NS::UInteger FullSize = Align(Size, MinAlign);
-	METAL_GPUPROFILE(FScopedMetalCPUStats CPUStat(FString::Printf(TEXT("AllocBuffer: %llu, %llu"), FullSize, Options)));
 	
 #if PLATFORM_MAC
 	check(Storage != MTL::StorageModeManaged /* Managed memory cannot be safely suballocated! When you overwrite existing data the GPU buffer is immediately disposed of! */);
@@ -1050,7 +1048,7 @@ FMetalBufferPtr FMetalSubBufferRing::NewBuffer(NS::UInteger Size, uint32 Alignme
 	{
 		NS::UInteger NewBufferSize = AlignArbitrary(BufferSize + Size, Align(BufferSize / 4, MinAlign));
 		
-		UE_LOG(LogMetal, Verbose, TEXT("Reallocating ring-buffer from %d to %d to avoid wrapping write at offset %d into outstanding buffer region %d at frame %lld]"), (uint32)BufferSize, (uint32)NewBufferSize, (uint32)WriteHead, (uint32)RingBufferRef->LastRead, (uint64)GFrameCounter);
+		UE_LOGF(LogMetal, Verbose, "Reallocating ring-buffer from %d to %d to avoid wrapping write at offset %d into outstanding buffer region %d at frame %lld]", (uint32)BufferSize, (uint32)NewBufferSize, (uint32)WriteHead, (uint32)RingBufferRef->LastRead, (uint64)GFrameCounter);
 		
 		Submit();
 		
@@ -1091,7 +1089,7 @@ void FMetalSubBufferRing::Shrink()
 		{
 			Submit();
 			
-			UE_LOG(LogMetal, Verbose, TEXT("Shrinking RingBuffer from %u to %u as max. usage is %u at frame %lld]"), (uint32)RingBufferRef->GetBuffer()->GetLength(), (uint32)ThreeQuarterSize, (uint32)FrameMax, GFrameNumberRenderThread);
+			UE_LOGF(LogMetal, Verbose, "Shrinking RingBuffer from %u to %u as max. usage is %u at frame %d]", (uint32)RingBufferRef->GetBuffer()->GetLength(), (uint32)ThreeQuarterSize, (uint32)FrameMax, GFrameNumberRenderThread);
 			
             RingBufferRef = MakeShared<FMetalRingBufferRef, ESPMode::ThreadSafe>(Device, Device.GetResourceHeap().CreateBuffer(ThreeQuarterSize, MinAlign, BUF_Dynamic, Options, true));
 			BufferSize = ThreeQuarterSize;
@@ -1223,8 +1221,6 @@ MTL::Buffer* FMetalBufferPoolPolicyData::CreateResource(FRHICommandListBase&, Cr
 	NS::UInteger StorageMode = (NS::UInteger)Args.Storage << MTL::ResourceStorageModeShift;
 	MTL::ResourceOptions ResourceOptions = FMetalCommandQueue::GetCompatibleResourceOptions(MTL::ResourceOptions(CpuCacheMode | StorageMode | MTL::ResourceHazardTrackingModeUntracked));
 	
-	METAL_GPUPROFILE(FScopedMetalCPUStats CPUStat(FString::Printf(TEXT("AllocBuffer: %llu, %llu"), BufferSize, ResourceOptions)));
-    
 	MTL::Buffer* NewBuf = Args.Device->GetDevice()->newBuffer(BufferSize, ResourceOptions);
 
 	check(!CreationArgumentMap.Contains(NewBuf));
@@ -1300,7 +1296,6 @@ MTLTexturePtr FMetalTexturePool::CreateTexture(FMetalDevice& Device, MTL::Textur
 	}
 	else
 	{
-		METAL_GPUPROFILE(FScopedMetalCPUStats CPUStat(FString::Printf(TEXT("AllocTexture: %s"), TEXT("")/**FString([Desc.GetPtr() description])*/)));
         Texture = NS::TransferPtr(Device.GetDevice()->newTexture(Desc));
 #if STATS || ENABLE_LOW_LEVEL_MEM_TRACKER
 		MetalLLM::LogAllocTexture(Texture.get());
@@ -1581,6 +1576,13 @@ TDoubleLinkedList<FMetalResourceHeap::MemoryBlock>::TIterator FMetalResourceHeap
 	return BlockItA;
 }
 
+#if PLATFORM_MAC
+static constexpr uint32 METALHEAP_DEFAULT_BLOCKSIZE = 1024 << 19; // 512mb
+#else
+// Use a lower block size on iOS to reduce memory pressure.
+static constexpr uint32 METALHEAP_DEFAULT_BLOCKSIZE = 1024 << 17; // 128mb
+#endif
+
 void FMetalResourceHeap::FreeBlock(const uint32 ResourceAllocationHandle)
 {
 	FScopeLock ScopeLock(&FreeListCS);
@@ -1606,7 +1608,7 @@ void FMetalResourceHeap::FreeBlock(const uint32 ResourceAllocationHandle)
 		NextBlockIt++;
 	}
 	
-	// Put the block into the free list
+	// Put the block into the free list	
 	UsedList->RemoveNode(BlockIt.GetNode(), false);
 	FreeList->InsertNode(BlockIt.GetNode(), NextBlockIt ? NextBlockIt.GetNode() : nullptr);
 	
@@ -1667,6 +1669,16 @@ void FMetalResourceHeap::FreeBlock(const uint32 ResourceAllocationHandle)
 			}
 		}
 	}
+	
+	// If heap is completely deallocated then remove it
+	MemoryBlock& CurrentBlock = *BlockIt;
+	
+	if(CurrentBlock.Size == CurrentBlock.Heap->size())
+	{
+		FMetalDynamicRHI::Get().DeferredDelete([HeapPtr = CurrentBlock.Heap](){});
+		CurrentBlock.Heap = nullptr;
+		FreeList->RemoveNode(BlockIt.GetNode(), false);
+	}
 }
 
 TDoubleLinkedList<FMetalResourceHeap::MemoryBlock>::TIterator FMetalResourceHeap::FindOrAllocateBlock(uint32 Size, uint32 Alignment, MTL::ResourceOptions Options)
@@ -1713,11 +1725,9 @@ TDoubleLinkedList<FMetalResourceHeap::MemoryBlock>::TIterator FMetalResourceHeap
 			}
 		}
 	}
-
-	// Allocate a fresh block to use
-	static constexpr uint32 DefaultBlockSize = 1024 << 20; // 1GB
+	
 	{
-		uint64 NewBlockSize = FMath::Max(Size, DefaultBlockSize);
+		uint64 NewBlockSize = FMath::Max(Size, METALHEAP_DEFAULT_BLOCKSIZE);
 
 		MTL::StorageMode StorageMode = (MTL::StorageMode)(((NS::UInteger)Options & MTL::ResourceStorageModeMask) >> MTL::ResourceStorageModeShift);
 		MTL::CPUCacheMode CpuMode = (MTL::CPUCacheMode)(((NS::UInteger)Options & MTL::ResourceCpuCacheModeMask) >> MTL::ResourceCpuCacheModeShift);
@@ -1736,7 +1746,7 @@ TDoubleLinkedList<FMetalResourceHeap::MemoryBlock>::TIterator FMetalResourceHeap
 		MemoryBlock NewBlock;
 		NewBlock.Heap = BlockHeap;
 		NewBlock.Offset = 0;
-		NewBlock.Size = NewBlockSize;
+		NewBlock.Size = BlockHeap->size();
 		NewBlock.Resource = nullptr;
 		NewBlock.Options = Options;
 
@@ -1941,7 +1951,6 @@ FMetalBufferPtr FMetalResourceHeap::CreateBuffer(uint32 Size, uint32 Alignment, 
 	}
 	else
 	{
-		METAL_GPUPROFILE(FScopedMetalCPUStats CPUStat(FString::Printf(TEXT("AllocBuffer: %llu, %llu"), BlockSize, Options)));
         Buffer = FMetalBufferPtr(new FMetalBuffer(Device.GetDevice()->newBuffer(BlockSize, Options), FMetalBuffer::FreePolicy::Owner));
 	}
 	
@@ -2053,7 +2062,6 @@ MTLTexturePtr FMetalResourceHeap::CreateTexture(MTL::TextureDescriptor* Desc, FM
     MTLHeapPtr Heap = GetTextureHeap(Desc, Res);
 	if (Heap)
 	{
-		METAL_GPUPROFILE(FScopedMetalCPUStats CPUStat(FString::Printf(TEXT("AllocTexture: %s"), TEXT("")/**FString([Desc.GetPtr() description])*/)));
 		MTLTexturePtr Texture = NS::TransferPtr(Heap->newTexture(Desc));
 #if STATS || ENABLE_LOW_LEVEL_MEM_TRACKER
 		MetalLLM::LogAllocTexture(Texture.get());

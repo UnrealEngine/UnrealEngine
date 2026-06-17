@@ -18,6 +18,11 @@ class UPCGSpatialData;
 struct FPCGContext;
 class UStaticMesh;
 
+namespace PCGStaticMeshSpawner
+{
+	static constexpr FLazyName PrimitiveTablePinLabel = "PrimitiveTable";
+}
+
 UCLASS(MinimalAPI, BlueprintType, ClassGroup = (Procedural), meta = (PrioritizeCategories = "Settings"))
 class UPCGStaticMeshSpawnerSettings : public UPCGSettings
 {
@@ -29,18 +34,23 @@ public:
 	// ~Begin UPCGSettings interface
 #if WITH_EDITOR
 	virtual bool DisplayExecuteOnGPUSetting() const override { return true; }
-	UE_API virtual void CreateKernels(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter, TArray<UPCGComputeKernel*>& OutKernels, TArray<FPCGKernelEdge>& OutEdges) const override;
+	UE_API virtual void CreateKernels(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter, const UPCGNode* InNode, TArray<UPCGComputeKernel*>& OutKernels, TArray<FPCGKernelEdge>& OutEdges) const override;
 	virtual FName GetDefaultNodeName() const override { return FName(TEXT("StaticMeshSpawner")); }
 	UE_API virtual FText GetDefaultNodeTitle() const override;
 	virtual EPCGSettingsType GetType() const override { return EPCGSettingsType::Spawner; }
 	UE_API virtual void ApplyDeprecation(UPCGNode* InOutNode) override;
-#endif
+#endif // WITH_EDITOR
 	virtual bool UseSeed() const override { return true; }
+
+	int32 GetCullingCellSize() const;
 
 protected:
 	UE_API virtual TArray<FPCGPinProperties> InputPinProperties() const override;
 	virtual TArray<FPCGPinProperties> OutputPinProperties() const override { return Super::DefaultPointOutputPinProperties(); }
 	UE_API virtual FPCGElementPtr CreateElement() const override;
+#if WITH_EDITOR
+	UE_API virtual EPCGChangeType GetChangeTypeForProperty(const FName& InPropertyName) const override;
+#endif
 	// ~End UPCGSettings interface
 
 public:
@@ -118,6 +128,13 @@ public:
 	bool bWarnOnIdenticalSpawn = true;
 
 protected:
+	/** Experimental: Divide instances into cells to allow renderer to cull subranges of instances early on the CPU. */
+	UPROPERTY(EditAnywhere, Category = GPU, AdvancedDisplay, meta = (EditCondition = "bExecuteOnGPU", EditConditionHides))
+	bool bSetupCullingCells = false;
+
+	UPROPERTY(EditAnywhere, Category = GPU, AdvancedDisplay, meta = (EditCondition = "bExecuteOnGPU && bSetupCullingCells", EditConditionHides, ClampMin = "64", UIMin = "64", UIMax = "65536"))
+	int32 CullingCellSize = 2048;
+
 	UE_API void RefreshMeshSelector();
 	UE_API void RefreshInstancePacker();
 };
@@ -135,6 +152,7 @@ protected:
 	UE_API virtual void AbortInternal(FPCGContext* Context) const override;
 	UE_API void SpawnStaticMeshInstances(FPCGStaticMeshSpawnerContext* Context, const FPCGStaticMeshSpawnerContext::FPackedInstanceListData& InstanceListData, const FPCGMeshInstanceList& InstanceList, const FPCGPackedCustomData* InPackedCustomData) const;
 	virtual bool SupportsBasePointDataInputs(FPCGContext* InContext) const { return true; }
+	UE_API virtual EPCGDataOverridePhase GetDataOverridePhase() const override;
 };
 
 #undef UE_API

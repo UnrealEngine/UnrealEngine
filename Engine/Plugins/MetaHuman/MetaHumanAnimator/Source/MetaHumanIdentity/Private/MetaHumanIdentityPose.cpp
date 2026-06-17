@@ -126,7 +126,7 @@ void UMetaHumanIdentityPose::SetCaptureData(UCaptureData* InCaptureData)
 	{
 		CaptureData = InCaptureData;
 
-		bIsCaptureDataValid = ((CaptureData != nullptr) && CaptureData->IsInitialized(UCaptureData::EInitializedCheck::Full));
+		bIsCaptureDataValid = ((CaptureData != nullptr) && CaptureData->IsInitialized(ECaptureDataInitializedCheck::Full));
 
 		Camera.Reset();
 		UFootageCaptureData::PopulateCameraNames(Cast<UFootageCaptureData>(CaptureData), Camera, CameraNames);
@@ -270,17 +270,13 @@ void UMetaHumanIdentityPose::LoadDefaultTracker()
 {
 	if (DefaultTracker == nullptr)
 	{
-		static constexpr const TCHAR* GenericTrackerPath = TEXT("/" UE_PLUGIN_NAME "/GenericTracker/GenericFaceContourTracker.GenericFaceContourTracker");
-		if (UMetaHumanFaceContourTrackerAsset* Tracker = LoadObject<UMetaHumanFaceContourTrackerAsset>(GetTransientPackage(), GenericTrackerPath))
-		{
-			DefaultTracker = Tracker;
-		}
+		DefaultTracker = UMetaHumanFaceContourTrackerAsset::LoadDefaultTracker();
 	}
 }
 
 void UMetaHumanIdentityPose::UpdateCaptureDataSceneComponent()
 {
-	if (CaptureData != nullptr && CaptureData->IsInitialized(UCaptureData::EInitializedCheck::Full))
+	if (CaptureData != nullptr && CaptureData->IsInitialized(ECaptureDataInitializedCheck::Full))
 	{
 #if WITH_EDITOR
 		CaptureDataSceneComponent = MetaHumanCaptureDataUtils::CreatePreviewComponent(CaptureData, this);
@@ -313,7 +309,7 @@ void UMetaHumanIdentityPose::PostLoad()
 {
 	Super::PostLoad();
 
-	bIsCaptureDataValid = ((CaptureData != nullptr) && CaptureData->IsInitialized(UCaptureData::EInitializedCheck::Full));
+	bIsCaptureDataValid = ((CaptureData != nullptr) && CaptureData->IsInitialized(ECaptureDataInitializedCheck::Full));
 
 	RegisterCaptureDataInternalsChangedDelegate();
 	RegisterCaptureDataSceneComponentTransformChanged();
@@ -351,7 +347,7 @@ void UMetaHumanIdentityPose::PostEditChangeProperty(struct FPropertyChangedEvent
 
 		if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, CaptureData))
 		{
-			bIsCaptureDataValid = ((CaptureData != nullptr) && CaptureData->IsInitialized(UCaptureData::EInitializedCheck::Full));
+			bIsCaptureDataValid = ((CaptureData != nullptr) && CaptureData->IsInitialized(ECaptureDataInitializedCheck::Full));
 
 			Camera.Reset();
 			UFootageCaptureData::PopulateCameraNames(Cast<UFootageCaptureData>(CaptureData), Camera, CameraNames);
@@ -439,7 +435,7 @@ void UMetaHumanIdentityPose::PostTransacted(const FTransactionObjectEvent& InTra
 
 		if (ChangedProperties.Contains(GET_MEMBER_NAME_CHECKED(ThisClass, CaptureData)))
 		{
-			bIsCaptureDataValid = ((CaptureData != nullptr) && CaptureData->IsInitialized(UCaptureData::EInitializedCheck::Full));
+			bIsCaptureDataValid = ((CaptureData != nullptr) && CaptureData->IsInitialized(ECaptureDataInitializedCheck::Full));
 
 			UFootageCaptureData::PopulateCameraNames(Cast<UFootageCaptureData>(CaptureData), Camera, CameraNames);
 
@@ -601,13 +597,11 @@ void UMetaHumanIdentityPose::UpdateRateMatchingDropFrames()
 		const TArray<FFrameNumber> RateMatchingDropFrames = CalculateRateMatchingDropFrames(TargetFrameRate, MoveTemp(SequencedImageTrackInfos));
 		RateMatchingDropFrameRanges = PackIntoFrameRanges(RateMatchingDropFrames);
 
-		UE_LOG(
+		UE_LOGF(
 			LogMetaHumanIdentity,
 			Warning,
-			TEXT(
-				"Detected mismatch in image media frame rates. We need to exclude some frames to make sure everything is paired up correctly, "
-				"you will not be able to promote these frames in the identity (%s)"
-			),
+			"Detected mismatch in image media frame rates. We need to exclude some frames to make sure everything is paired up correctly, "
+				"you will not be able to promote these frames in the identity (%ls)",
 			*GetPathName()
 		);
 	}

@@ -34,7 +34,8 @@ public class MonoVideoIngestDevice : ModuleRules
 			"CaptureManagerSettings",
 			"CoreUObject",
 			"UnrealEd",
-			"VideoLiveLinkDeviceCommon"
+			"VideoLiveLinkDeviceCommon",
+			"CaptureMetadataExtraction"
 		});
 
 		CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;

@@ -21,20 +21,16 @@
 #include "ThumbnailRendering/ThumbnailManager.h"
 #include "MetaHumanWardrobeItem.h"
 #include "MetaHumanWardrobeItemThumbnailRenderer.h"
-#include "Tools/MetaHumanCharacterEditorBodyConformTool.h"
 #include "Tools/MetaHumanCharacterEditorBodyEditingTools.h"
-#include "Tools/MetaHumanCharacterEditorConformTool.h"
 #include "Tools/MetaHumanCharacterEditorCostumeTools.h"
+#include "Tools/MetaHumanCharacterEditorImportTools.h"
 #include "Tools/MetaHumanCharacterEditorMakeupTool.h"
 #include "Tools/MetaHumanCharacterEditorPipelineTools.h"
 #include "Tools/MetaHumanCharacterEditorSkinTool.h"
 #include "Tools/MetaHumanCharacterEditorSubTools.h"
 #include "Tools/MetaHumanCharacterEditorWardrobeTools.h"
-#include "Tools/Customizations/MetaHumanCharacterImportTemplatePropertiesCustomization.h"
 #include "Tools/Customizations/MetaHumanCharacterEditorCostumeItemDetailCustomization.h"
 #include "Tools/Customizations/MetaHumanCharacterEditorPipelineToolPropertiesCustomization.h"
-#include "Tools/Customizations/MetaHumanCharacterImportBodyDNAPropertiesCustomization.h"
-#include "Tools/Customizations/MetaHumanCharacterImportBodyTemplatePropertiesCustomization.h"
 #include "UI/Viewport/SMetaHumanCharacterEditorViewportToolBar.h"
 #include "Widgets/Notifications/SNotificationList.h"
 #include "HAL/FileManager.h"
@@ -45,9 +41,18 @@ DEFINE_LOG_CATEGORY(LogMetaHumanCharacterEditor)
 
 namespace UE::MetaHuman
 {
+	static TAutoConsoleVariable<bool> CVarMHCSuppressContentWarnings
+	{
+		TEXT("mh.Character.SuppressContentWarnings"),
+		false,
+		TEXT("Set to true to disable warnings for missing Optional MHC Content."),
+		ECVF_Default
+	};
+
 	static void CheckMetaHumanContentInstallation()
 	{
-		if (!FMetaHumanCharacterEditorModule::IsOptionalMetaHumanContentInstalled())
+		if (!FMetaHumanCharacterEditorModule::IsOptionalMetaHumanContentInstalled() &&
+			!UE::MetaHuman::CVarMHCSuppressContentWarnings.GetValueOnAnyThread())
 		{
 			static TWeakPtr<SNotificationItem> MetaHumanContentWarningNotification;
 
@@ -105,23 +110,31 @@ bool FMetaHumanCharacterEditorModule::IsOptionalMetaHumanContentInstalled()
 {
 	const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(UE_PLUGIN_NAME);
 	const FString MetaHumanContentFolderPath = Plugin->GetContentDir() + TEXT("/Optional");
+	const FString MetaHumanTextureSynthesisModelPath = MetaHumanContentFolderPath / TEXT("TextureSynthesis");
 	const FString MetaHumanBodyTexturesFolderPath = MetaHumanContentFolderPath / TEXT("BodyTextures");
 	IFileManager& FileManager = IFileManager::Get();
 
 	// Perform a series of checks on folders and files in the Optional folder that are more likely to cause editor issues when not present 
 
 	if (!FPaths::DirectoryExists(MetaHumanContentFolderPath)
+		|| !FPaths::DirectoryExists(MetaHumanTextureSynthesisModelPath)
 		|| !FPaths::DirectoryExists(MetaHumanBodyTexturesFolderPath))
 	{
-		UE_LOGFMT(LogMetaHumanCharacterEditor, Warning, "MetaHuman Optional Content folder not found. MetaHuman Creator plugin initialized with limited features.");
+		if (!UE::MetaHuman::CVarMHCSuppressContentWarnings.GetValueOnAnyThread())
+		{
+			UE_LOGFMT(LogMetaHumanCharacterEditor, Warning, "MetaHuman Optional Content folder not found. MetaHuman Creator plugin initialized with limited features.");
+		}
 		return false;
 	}
 
 	TArray<FString> FoundFiles;
-	FileManager.FindFilesRecursive(FoundFiles, *MetaHumanContentFolderPath, TEXT("*.ar"), /*Files=*/true, /*Directories=*/false);
+	FileManager.FindFilesRecursive(FoundFiles, *MetaHumanTextureSynthesisModelPath, TEXT("*.ar"), /*Files=*/true, /*Directories=*/false);
 	if (FoundFiles.IsEmpty())
 	{
-		UE_LOGFMT(LogMetaHumanCharacterEditor, Warning, "MetaHuman textures synthesis model data not found. Skin editing in the MetaHuman Creator plugin will not function correctly.");
+		if (!UE::MetaHuman::CVarMHCSuppressContentWarnings.GetValueOnAnyThread())
+		{
+			UE_LOGFMT(LogMetaHumanCharacterEditor, Warning, "MetaHuman textures synthesis model data not found. Skin editing in the MetaHuman Creator plugin will not function correctly.");
+		}
 		return false;
 	}
 
@@ -129,7 +142,10 @@ bool FMetaHumanCharacterEditorModule::IsOptionalMetaHumanContentInstalled()
 	FileManager.FindFiles(FoundFiles, *MetaHumanBodyTexturesFolderPath, TEXT("*.uasset"));
 	if (FoundFiles.IsEmpty())
 	{
-		UE_LOGFMT(LogMetaHumanCharacterEditor, Warning, "MetaHuman default textures for body skeletal meshes not found. Skin editing in the MetaHuman Creator plugin will not function correctly.");
+		if (!UE::MetaHuman::CVarMHCSuppressContentWarnings.GetValueOnAnyThread())
+		{
+			UE_LOGFMT(LogMetaHumanCharacterEditor, Warning, "MetaHuman default textures for body skeletal meshes not found. Skin editing in the MetaHuman Creator plugin will not function correctly.");
+		}
 		return false;
 	}
 
@@ -140,15 +156,6 @@ void FMetaHumanCharacterEditorModule::StartupModule()
 {
 	FPropertyEditorModule& PropertyModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>(TEXT("PropertyEditor"));
 
-	PropertyModule.RegisterCustomClassLayout(UMetaHumanCharacterImportTemplateProperties::StaticClass()->GetFName(),
-		FOnGetDetailCustomizationInstance::CreateStatic(&FMetaHumanCharacterImportTemplatePropertiesCustomization::MakeInstance));
-
-	PropertyModule.RegisterCustomClassLayout(UMetaHumanCharacterImportBodyDNAProperties::StaticClass()->GetFName(),
-			FOnGetDetailCustomizationInstance::CreateStatic(&FMetaHumanCharacterImportBodyDNAPropertiesCustomization::MakeInstance));
-	
-	PropertyModule.RegisterCustomClassLayout(UMetaHumanCharacterImportBodyTemplateProperties::StaticClass()->GetFName(),
-			FOnGetDetailCustomizationInstance::CreateStatic(&FMetaHumanCharacterImportBodyTemplatePropertiesCustomization::MakeInstance));
-	
 	PropertyModule.RegisterCustomClassLayout(UMetaHumanCharacterEditorPipelineToolProperties::StaticClass()->GetFName(),
 		FOnGetDetailCustomizationInstance::CreateStatic(&FMetaHumanCharacterEditorPipelineToolPropertiesCustomization::MakeInstance));
 
@@ -161,6 +168,7 @@ void FMetaHumanCharacterEditorModule::StartupModule()
 	FMetaHumanCharacterEditorCommands::Register();
 	FMetaHumanCharacterEditorDebugCommands::Register();
 	FMetaHumanCharacterEditorToolCommands::Register();
+	FMetaHumanCharacterEditorViewportToolbarCommands::Register();
 
 	FMetaHumanCharacterEditorStyle::Register();
 
@@ -175,6 +183,7 @@ void FMetaHumanCharacterEditorModule::ShutdownModule()
 	FMetaHumanCharacterEditorCommands::Unregister();
 	FMetaHumanCharacterEditorDebugCommands::Unregister();
 	FMetaHumanCharacterEditorToolCommands::Unregister();
+	FMetaHumanCharacterEditorViewportToolbarCommands::Unregister();
 	FMetaHumanCharacterEditorStyle::Unregister();
 	if (UObjectInitialized())
 	{
@@ -184,7 +193,6 @@ void FMetaHumanCharacterEditorModule::ShutdownModule()
 			PropertyModulePtr->UnregisterCustomClassLayout(UMetaHumanCharacterEditorMakeupToolProperties::StaticClass()->GetFName());
 			PropertyModulePtr->UnregisterCustomClassLayout(UMetaHumanCharacterEditorCostumeToolProperties::StaticClass()->GetFName());
 			PropertyModulePtr->UnregisterCustomClassLayout(UMetaHumanCharacterEditorSubToolsProperties::StaticClass()->GetFName());
-			PropertyModulePtr->UnregisterCustomClassLayout(UMetaHumanCharacterImportTemplateProperties::StaticClass()->GetFName());
 			PropertyModulePtr->UnregisterCustomClassLayout(UMetaHumanCharacterEditorPreviewSceneDescription::StaticClass()->GetFName());
 			PropertyModulePtr->UnregisterCustomClassLayout(UMetaHumanCharacterEditorCostumeItem::StaticClass()->GetFName());
 		}

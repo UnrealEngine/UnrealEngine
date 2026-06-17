@@ -6,6 +6,8 @@
 
 #include <filesystem>
 
+#include "resourceloader/MetaHumanFileResourceLoader.h"
+
 CARBON_NAMESPACE_BEGIN(TITAN_NAMESPACE)
 
 const std::string InsertSuffix(const std::string& filename, const std::string& suffix)
@@ -29,22 +31,10 @@ const std::string& RigCalibrationDatabaseDescription::GetExpressionBlendshapeMod
 
 bool RigCalibrationDatabaseDescription::Load(const std::string& inputFile, bool jointsAndBlends)
 {
-    const std::string jsonString = ReadFile(inputFile);
-    const JsonElement json = ReadJson(jsonString);
-    const std::string dataDescriptionDirectory = std::filesystem::absolute(std::filesystem::path(inputFile)).parent_path().string();
+	const std::string dataDescriptionDirectory = std::filesystem::path(inputFile).parent_path().string();
 
-    auto makeAbsolute = [&](const std::string& filename)
-        {
-            if (std::filesystem::path(filename).is_relative())
-            {
-                return dataDescriptionDirectory + "/" + filename;
-            }
-            else
-            {
-                return filename;
-            }
-        };
-
+	JsonElement json = FMetaHumanFileResourceLoader::GetJsonElementForFile(inputFile);
+	
     if (json.Contains("identity_model_name"))
     {
         m_loadedIdentityModelName = json["identity_model_name"].String();
@@ -75,7 +65,7 @@ bool RigCalibrationDatabaseDescription::Load(const std::string& inputFile, bool 
         m_skinningModelName = json["skinning_model_name"].String();
         if (json.Contains("skinning_model_path"))
         {
-            m_skinningModelPath = makeAbsolute(json["skinning_model_path"].String());
+            m_skinningModelPath = FMetaHumanFileResourceLoader::GetResolvedPathForFile(dataDescriptionDirectory, json["skinning_model_path"].String());
         }
         else
         {
@@ -93,8 +83,10 @@ bool RigCalibrationDatabaseDescription::Load(const std::string& inputFile, bool 
         auto neutralExpressionIt = jExpressions.Map().find(m_loadedIdentityModelName);
         if (neutralExpressionIt != jExpressions.Map().end())
         {
+        	const std::string NeutralExpression = neutralExpressionIt->second.String();
+        	FMetaHumanFileResourceLoader::GetResolvedPathForFile(dataDescriptionDirectory, NeutralExpression);
             m_loadedModelNames.push_back(neutralExpressionIt->first);
-            m_loadedModelPaths.push_back(makeAbsolute(neutralExpressionIt->second.String()));
+            m_loadedModelPaths.push_back(FMetaHumanFileResourceLoader::GetResolvedPathForFile(dataDescriptionDirectory, NeutralExpression));
             m_loadedBlendshapeModelPaths.push_back({});
         }
         else
@@ -105,7 +97,7 @@ bool RigCalibrationDatabaseDescription::Load(const std::string& inputFile, bool 
         for (auto &&[expressionName, expressionPath] : jExpressions.Map())
         {
             if (expressionName == m_loadedIdentityModelName) continue;
-            const auto path = makeAbsolute(expressionPath.String());
+            const auto path = FMetaHumanFileResourceLoader::GetResolvedPathForFile(dataDescriptionDirectory, expressionPath.String());
             m_loadedModelNames.push_back(expressionName);
             m_loadedModelPaths.push_back(path);
             if (expressionName == m_loadedIdentityModelName)
@@ -133,12 +125,12 @@ bool RigCalibrationDatabaseDescription::Load(const std::string& inputFile, bool 
 
     if (json.Contains("stabilization"))
     {
-        m_stabModelPath = makeAbsolute(json["stabilization"].String());
+        m_stabModelPath = FMetaHumanFileResourceLoader::GetResolvedPathForFile(dataDescriptionDirectory, json["stabilization"].String());
     }
 
     if (json.Contains("genecode"))
     {
-        m_geneCodeMatrixPath = makeAbsolute(json["genecode"].String());
+        m_geneCodeMatrixPath = FMetaHumanFileResourceLoader::GetResolvedPathForFile(dataDescriptionDirectory, json["genecode"].String());
     }
     else
     {
@@ -156,34 +148,42 @@ bool RigCalibrationDatabaseDescription::Load(const std::string& inputFile, bool 
                 {
                     if (json["archetype"]["joints_and_blends"].IsObject())
                     {
-                        m_archetypeDnaPath[0] =  makeAbsolute(json["archetype"]["joints_and_blends"]["with_rbf"].String());
-                        m_archetypeDnaPath[1] =  makeAbsolute(json["archetype"]["joints_and_blends"]["without_rbf"].String());
+                        const std::string jointsWithRBF = json["archetype"]["joints_and_blends"]["with_rbf"].String();
+                    	m_archetypeDnaPath[0] = FMetaHumanFileResourceLoader::GetResolvedPathForFile(dataDescriptionDirectory, jointsWithRBF);
+                    	const std::string jointsNoRBF = json["archetype"]["joints_and_blends"]["without_rbf"].String();
+                    	m_archetypeDnaPath[1] = FMetaHumanFileResourceLoader::GetResolvedPathForFile(dataDescriptionDirectory, jointsNoRBF);
                     }
                     else
                     {
-                        m_archetypeDnaPath[0] =  makeAbsolute(json["archetype"]["joints_and_blends"].String());
-                        m_archetypeDnaPath[1] =  makeAbsolute(json["archetype"]["joints_and_blends"].String());
+                    	const std::string jointsAndBlendsjson = json["archetype"]["joints_and_blends"].String();
+                    	m_archetypeDnaPath[0] = FMetaHumanFileResourceLoader::GetResolvedPathForFile(dataDescriptionDirectory, jointsAndBlendsjson);
+                    	m_archetypeDnaPath[1] = FMetaHumanFileResourceLoader::GetResolvedPathForFile(dataDescriptionDirectory, jointsAndBlendsjson);
                     }
                 }
                 else
                 {
                     if (json["archetype"]["joints_only"].IsObject())
                     {
-                        m_archetypeDnaPath[0] =  makeAbsolute(json["archetype"]["joints_only"]["with_rbf"].String());
-                        m_archetypeDnaPath[1] =  makeAbsolute(json["archetype"]["joints_only"]["without_rbf"].String());
+                    	const std::string jointsOnlyRBF = json["archetype"]["joints_only"]["with_rbf"].String();
+                    	const std::string jointsOnlyNoRBF = json["archetype"]["joints_only"]["without_rbf"].String();
+
+                    	m_archetypeDnaPath[0] = FMetaHumanFileResourceLoader::GetResolvedPathForFile(dataDescriptionDirectory, jointsOnlyRBF);
+                    	m_archetypeDnaPath[1] = FMetaHumanFileResourceLoader::GetResolvedPathForFile(dataDescriptionDirectory, jointsOnlyNoRBF);
                     }
                     else
                     {
-                        m_archetypeDnaPath[0] =  makeAbsolute(json["archetype"]["joints_only"].String());
-                        m_archetypeDnaPath[1] =  makeAbsolute(json["archetype"]["joints_only"].String());
+                    	const std::string jointsOnly = json["archetype"]["joints_only"].String();
+                    	m_archetypeDnaPath[0] = FMetaHumanFileResourceLoader::GetResolvedPathForFile(dataDescriptionDirectory, jointsOnly);
+                    	m_archetypeDnaPath[1] = FMetaHumanFileResourceLoader::GetResolvedPathForFile(dataDescriptionDirectory, jointsOnly);
                     }
                 }
             }
         }
         else
         {
-            m_archetypeDnaPath[0] = makeAbsolute(json["archetype"].String());
-            m_archetypeDnaPath[1] = makeAbsolute(json["archetype"].String());
+        	const std::string archetypeJson = json["archetype"].String();
+        	m_archetypeDnaPath[0] = FMetaHumanFileResourceLoader::GetResolvedPathForFile(dataDescriptionDirectory, archetypeJson);
+        	m_archetypeDnaPath[1] = FMetaHumanFileResourceLoader::GetResolvedPathForFile(dataDescriptionDirectory, archetypeJson);
         }
     }
     else
@@ -211,34 +211,34 @@ bool RigCalibrationDatabaseDescription::Load(const std::string& inputFile, bool 
                 {
                     if (json["rdf"]["joints_and_blends"].IsObject())
                     {
-                        m_rigDefinitionPath[0] =  makeAbsolute(json["rdf"]["joints_and_blends"]["with_rbf"].String());
-                        m_rigDefinitionPath[1] =  makeAbsolute(json["rdf"]["joints_and_blends"]["without_rbf"].String());
+                        m_rigDefinitionPath[0] =  FMetaHumanFileResourceLoader::GetResolvedPathForFile(dataDescriptionDirectory, json["rdf"]["joints_and_blends"]["with_rbf"].String());
+                        m_rigDefinitionPath[1] =  FMetaHumanFileResourceLoader::GetResolvedPathForFile(dataDescriptionDirectory, json["rdf"]["joints_and_blends"]["without_rbf"].String());
                     }
                     else
                     {
-                        m_rigDefinitionPath[0] =  makeAbsolute(json["rdf"]["joints_and_blends"].String());
-                        m_rigDefinitionPath[1] =  makeAbsolute(json["rdf"]["joints_and_blends"].String());
+                        m_rigDefinitionPath[0] =  FMetaHumanFileResourceLoader::GetResolvedPathForFile(dataDescriptionDirectory, json["rdf"]["joints_and_blends"].String());
+                        m_rigDefinitionPath[1] =  FMetaHumanFileResourceLoader::GetResolvedPathForFile(dataDescriptionDirectory, json["rdf"]["joints_and_blends"].String());
                     }
                 }
                 else
                 {
                     if (json["rdf"]["joints_only"].IsObject())
                     {
-                        m_rigDefinitionPath[0] =  makeAbsolute(json["rdf"]["joints_only"]["with_rbf"].String());
-                        m_rigDefinitionPath[1] =  makeAbsolute(json["rdf"]["joints_only"]["without_rbf"].String());
+                        m_rigDefinitionPath[0] =  FMetaHumanFileResourceLoader::GetResolvedPathForFile(dataDescriptionDirectory, json["rdf"]["joints_only"]["with_rbf"].String());
+                        m_rigDefinitionPath[1] =  FMetaHumanFileResourceLoader::GetResolvedPathForFile(dataDescriptionDirectory, json["rdf"]["joints_only"]["without_rbf"].String());
                     }
                     else
                     {
-                        m_rigDefinitionPath[0] =  makeAbsolute(json["rdf"]["joints_only"].String());
-                        m_rigDefinitionPath[1] =  makeAbsolute(json["rdf"]["joints_only"].String());
+                        m_rigDefinitionPath[0] =  FMetaHumanFileResourceLoader::GetResolvedPathForFile(dataDescriptionDirectory, json["rdf"]["joints_only"].String());
+                        m_rigDefinitionPath[1] =  FMetaHumanFileResourceLoader::GetResolvedPathForFile(dataDescriptionDirectory, json["rdf"]["joints_only"].String());
                     }
                 }
             }
         }
         else
         {
-            m_rigDefinitionPath[0] = makeAbsolute(json["rdf"].String());
-            m_rigDefinitionPath[1] = makeAbsolute(json["rdf"].String());
+            m_rigDefinitionPath[0] = FMetaHumanFileResourceLoader::GetResolvedPathForFile(dataDescriptionDirectory, json["rdf"].String());
+            m_rigDefinitionPath[1] = FMetaHumanFileResourceLoader::GetResolvedPathForFile(dataDescriptionDirectory, json["rdf"].String());
         }
     }
     else
@@ -249,7 +249,7 @@ bool RigCalibrationDatabaseDescription::Load(const std::string& inputFile, bool 
 
     if (json.Contains("calibration_configuration"))
     {
-        m_calibrationConfigurationFile = makeAbsolute(json["calibration_configuration"].String());
+        m_calibrationConfigurationFile = FMetaHumanFileResourceLoader::GetResolvedPathForFile(dataDescriptionDirectory, json["calibration_configuration"].String());
     }
     else
     {
@@ -258,7 +258,7 @@ bool RigCalibrationDatabaseDescription::Load(const std::string& inputFile, bool 
 
     if (json.Contains("neutral_fitting_configuration"))
     {
-        m_neutralFittingConfigurationFile = makeAbsolute(json["neutral_fitting_configuration"].String());
+        m_neutralFittingConfigurationFile = FMetaHumanFileResourceLoader::GetResolvedPathForFile(dataDescriptionDirectory, json["neutral_fitting_configuration"].String());
     }
     else
     {

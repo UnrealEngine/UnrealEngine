@@ -40,55 +40,79 @@ namespace UE::PoseSearch
 {
 	static constexpr FLinearColor DisabledColor = FLinearColor(1.f, 1.f, 1.f, 0.25f);
 
-	static FText GetWarningsForDatabaseAsset(const FPoseSearchDatabaseAnimationAssetBase & InDatabaseAsset, const UPoseSearchDatabase & InDatabase)
+	static FText GetWarningsForDatabaseAsset(const FPoseSearchDatabaseAnimationAssetBase& InDatabaseAsset, const UPoseSearchDatabase& InDatabase)
 	{
 		if (InDatabaseAsset.GetAnimationAsset() == nullptr)
 		{
 			return LOCTEXT("ErrorNoAsset", "No asset has been selected.");
 		}
-		else if (!InDatabaseAsset.IsSkeletonCompatible(InDatabase.Schema))
+		
+		if (!InDatabaseAsset.IsSkeletonCompatible(InDatabase.Schema))
 		{
 			return FText::Format(LOCTEXT("ErrorIncompatibleSkeleton", "{0}'s skeleton is not compatible with the schema's skeleton(s)."), FText::FromString(InDatabaseAsset.GetName()));
 		}
-		else if (const UBlendSpace* BlendSpace = Cast<UBlendSpace>(InDatabaseAsset.GetAnimationAsset()))
+		
+		if (!InDatabaseAsset.IsMirrorOptionCompatible(InDatabase.Schema))
+		{
+			return FText::Format(LOCTEXT("ErrorIncompatibleMirrorOption", "{0}'s MirrorOption is not compatible with the schema's MirrorDataTable(s)."), FText::FromString(InDatabaseAsset.GetName()));
+		}
+		
+		if (const UBlendSpace* BlendSpace = Cast<UBlendSpace>(InDatabaseAsset.GetAnimationAsset()))
 		{
 			if (!BlendSpace->bShouldMatchSyncPhases)
 			{
 				return FText::Format(LOCTEXT("ErrorMissingSyncPhaseMatch", "{0}'s bShouldMatchSyncPhases flag is not enabled. This is required for properly pose matching blendspaces."), FText::FromString(InDatabaseAsset.GetName()));
 			}
-			else
+			
+			const TConstArrayView<FBlendSample> BlendSamples = BlendSpace->GetBlendSamples();
+			for (int i = 0; i < BlendSamples.Num() - 1; ++i)
 			{
-				const TConstArrayView<FBlendSample> BlendSamples = BlendSpace->GetBlendSamples();
-				for (int i = 0; i < BlendSamples.Num() - 1; ++i)
+				const FBlendSample& CurrSample = BlendSamples[i];
+				const FBlendSample& NextSample = BlendSamples[i + 1];
+
+				if (CurrSample.Animation && NextSample.Animation)
 				{
-					const FBlendSample& CurrSample = BlendSamples[i];
-					const FBlendSample& NextSample = BlendSamples[i + 1];
-					
-					if (CurrSample.Animation && NextSample.Animation)
+					bool bWarning = false;
+
+					if (CurrSample.Animation->AuthoredSyncMarkers.Num() == NextSample.Animation->AuthoredSyncMarkers.Num())
 					{
-						bool bWarning = false;
-						
-						if (CurrSample.Animation->AuthoredSyncMarkers.Num() == NextSample.Animation->AuthoredSyncMarkers.Num())
+						for (int j = 0; j < CurrSample.Animation->AuthoredSyncMarkers.Num(); ++j)
 						{
-							for (int j = 0; j < CurrSample.Animation->AuthoredSyncMarkers.Num(); ++j)
+							if (CurrSample.Animation->AuthoredSyncMarkers[j].MarkerName != NextSample.Animation->AuthoredSyncMarkers[j].MarkerName)
 							{
-								if (CurrSample.Animation->AuthoredSyncMarkers[j].MarkerName != NextSample.Animation->AuthoredSyncMarkers[j].MarkerName)
-								{
-									bWarning = true;
-									break;
-								}
+								bWarning = true;
+								break;
 							}
 						}
-						else
-						{
-							bWarning = true;
-						}
-						
-						if (bWarning)
-						{
-							return FText::Format(LOCTEXT("ErrorDifferentNumOfSyncMarkers", "{0}'s samples don't share the same layout of sync markers. This is required for properly pose matching blendspaces."), FText::FromString(InDatabaseAsset.GetName()));
-						}
 					}
+					else
+					{
+						bWarning = true;
+					}
+
+					if (bWarning)
+					{
+						return FText::Format(LOCTEXT("ErrorDifferentNumOfSyncMarkers", "{0}'s samples don't share the same layout of sync markers. This is required for properly pose matching blendspaces."), FText::FromString(InDatabaseAsset.GetName()));
+					}
+				}
+			}
+		}
+
+		if (const UObject* ThisAnimAsset = InDatabaseAsset.GetAnimationAsset())
+		{
+			const EPoseSearchMirrorOption ThisMirrorOption = InDatabaseAsset.GetMirrorOption();
+			const FFloatInterval ThisSamplingRange = InDatabaseAsset.GetSamplingRange();
+			const int32 NumAssets = InDatabase.GetNumAnimationAssets();
+			for (int32 OtherIdx = 0; OtherIdx < NumAssets; ++OtherIdx)
+			{
+				const FPoseSearchDatabaseAnimationAsset* Other = InDatabase.GetDatabaseAnimationAsset(OtherIdx);
+				if (Other 
+					&& static_cast<const FPoseSearchDatabaseAnimationAssetBase*>(Other) != &InDatabaseAsset
+					&& Other->GetAnimationAsset() == ThisAnimAsset
+					&& Other->GetMirrorOption() == ThisMirrorOption
+					&& Other->GetSamplingRange() == ThisSamplingRange)
+				{
+					return FText::Format(LOCTEXT("ErrorDuplicateAnimationAsset", "{0} duplicates another entry with the same animation asset, mirror option, and sampling range."), FText::FromString(InDatabaseAsset.GetName()));
 				}
 			}
 		}
@@ -133,27 +157,38 @@ namespace UE::PoseSearch
 
 		virtual FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& InMouseEvent) override
 		{
-			if (const TSharedPtr<FDatabaseAssetTreeNode> AssetTreeNode = WeakAssetTreeNode.Pin())
+			const TSharedPtr<FDatabaseAssetTreeNode> ThisNode = WeakAssetTreeNode.Pin();
+			const TSharedPtr<FDatabaseViewModel> ViewModel = EditorViewModel.Pin();
+			const TSharedPtr<SDatabaseAssetTree> SkeletonViewPtr = SkeletonView.Pin();
+
+			if (ThisNode && ViewModel && SkeletonViewPtr && InMouseEvent.GetEffectingButton() == EKeys::LeftMouseButton)
 			{
-				const TSharedPtr<FDatabaseViewModel> ViewModel = EditorViewModel.Pin();
-
-				if (InMouseEvent.GetEffectingButton() == EKeys::LeftMouseButton)
+				TArray<TSharedPtr<FDatabaseAssetTreeNode>> SelectedNodes = SkeletonViewPtr->GetSelectedNodes();
+				if (!SelectedNodes.Contains(ThisNode))
 				{
-					const FScopedTransaction Transaction(LOCTEXT("OnClickEditMirrorOptionPoseSearchDatabase", "Edit Mirror Option"));
-				
-					// Get next mirror option
-					static const TArray<EPoseSearchMirrorOption> OptionArray = { EPoseSearchMirrorOption::UnmirroredOnly, EPoseSearchMirrorOption::MirroredOnly, EPoseSearchMirrorOption::UnmirroredAndMirrored };
-					const int32 NextOption = (static_cast<int32>(ViewModel->GetMirrorOption(AssetTreeNode->SourceAssetIdx)) + 1) % OptionArray.Num();
-				
-					ViewModel->SetMirrorOption(AssetTreeNode->SourceAssetIdx, OptionArray[NextOption]);
-				
-					SkeletonView.Pin()->RefreshTreeView(false, true);
-					ViewModel->BuildSearchIndex();
-
-					return FReply::Handled();
+					SelectedNodes = { ThisNode };
 				}
+
+				const FScopedTransaction Transaction(LOCTEXT("OnClickEditMirrorOptionPoseSearchDatabase", "Edit Mirror Option"));
+
+				// Next mirror option is driven by the clicked item's current state
+				static const TArray<EPoseSearchMirrorOption> OptionArray = { EPoseSearchMirrorOption::UnmirroredOnly, EPoseSearchMirrorOption::MirroredOnly, EPoseSearchMirrorOption::UnmirroredAndMirrored };
+				const EPoseSearchMirrorOption NextOption = OptionArray[(static_cast<int32>(ViewModel->GetMirrorOption(ThisNode->SourceAssetIdx)) + 1) % OptionArray.Num()];
+
+				for (const TSharedPtr<FDatabaseAssetTreeNode>& Node : SelectedNodes)
+				{
+					if (Node->SourceAssetIdx != INDEX_NONE)
+					{
+						ViewModel->SetMirrorOption(Node->SourceAssetIdx, NextOption);
+					}
+				}
+
+				SkeletonViewPtr->RefreshTreeView(false, true);
+				ViewModel->BuildSearchIndex();
+
+				return FReply::Handled();
 			}
-			
+
 			return FReply::Unhandled();
 		}
 
@@ -838,18 +873,39 @@ namespace UE::PoseSearch
 	void SDatabaseAssetListItem::OnDisableReselectionChanged(ECheckBoxState NewCheckboxState)
 	{
 		const TSharedPtr<FDatabaseViewModel> ViewModelPtr = EditorViewModel.Pin();
+		const TSharedPtr<SDatabaseAssetTree> SkeletonViewPtr = SkeletonView.Pin();
+		if (!ViewModelPtr || !SkeletonViewPtr)
+		{
+			return;
+		}
+
 		if (UPoseSearchDatabase* PoseSearchDatabase = ViewModelPtr->GetPoseSearchDatabase())
 		{
-			if (const TSharedPtr<FDatabaseAssetTreeNode> AssetTreeNode = WeakAssetTreeNode.Pin())
+			TArray<TSharedPtr<FDatabaseAssetTreeNode>> SelectedNodes = SkeletonViewPtr->TreeView->GetSelectedItems();
+
+			const TSharedPtr<FDatabaseAssetTreeNode> ThisNode = WeakAssetTreeNode.Pin();
+			if (!ThisNode)
 			{
-				const FScopedTransaction Transaction(LOCTEXT("EnableChangedForAssetInPoseSearchDatabase", "Update enabled flag for item from Pose Search Database"));
-
-				PoseSearchDatabase->Modify();
-
-				ViewModelPtr->SetDisableReselection(AssetTreeNode->SourceAssetIdx, NewCheckboxState == ECheckBoxState::Checked ? true : false);
-
-				SkeletonView.Pin()->RefreshTreeView(false, true);
+				return;
 			}
+			if (!SelectedNodes.Contains(ThisNode))
+			{
+				SelectedNodes = { ThisNode };
+			}
+
+			const FScopedTransaction Transaction(LOCTEXT("DisableReselectionChangedForAssetInPoseSearchDatabase", "Update disable reselection flag for item from Pose Search Database"));
+			PoseSearchDatabase->Modify();
+
+			for (const TSharedPtr<FDatabaseAssetTreeNode>& Node : SelectedNodes)
+			{
+				if (Node->SourceAssetIdx != INDEX_NONE)
+				{
+					ViewModelPtr->SetDisableReselection(Node->SourceAssetIdx, NewCheckboxState == ECheckBoxState::Checked);
+				}
+			}
+
+			PoseSearchDatabase->PostEditChange();
+			SkeletonViewPtr->RefreshTreeView(false, true);
 		}
 	}
 
@@ -874,14 +930,41 @@ namespace UE::PoseSearch
 
 	void SDatabaseAssetListItem::OnAssetIsEnabledChanged(ECheckBoxState NewCheckboxState)
 	{
-		const FScopedTransaction Transaction(LOCTEXT("EnableChangedForAssetInPoseSearchDatabase", "Update enabled flag for item from Pose Search Database"));
-
 		const TSharedPtr<FDatabaseViewModel> ViewModelPtr = EditorViewModel.Pin();
-		if (const TSharedPtr<FDatabaseAssetTreeNode> AssetTreeNode = WeakAssetTreeNode.Pin())
+		const TSharedPtr<SDatabaseAssetTree> SkeletonViewPtr = SkeletonView.Pin();
+		if (!ViewModelPtr || !SkeletonViewPtr)
 		{
-			ViewModelPtr->SetIsEnabled(AssetTreeNode->SourceAssetIdx, NewCheckboxState == ECheckBoxState::Checked);
+			return;
+		}
 
-			SkeletonView.Pin()->RefreshTreeView(false, true);
+		if (UPoseSearchDatabase* PoseSearchDatabase = ViewModelPtr->GetPoseSearchDatabase())
+		{
+			TArray<TSharedPtr<FDatabaseAssetTreeNode>> SelectedNodes = SkeletonViewPtr->TreeView->GetSelectedItems();
+
+			// If the clicked item is not part of the selection, apply only to it
+			const TSharedPtr<FDatabaseAssetTreeNode> ThisNode = WeakAssetTreeNode.Pin();
+			if (!ThisNode)
+			{
+				return;
+			}
+			if (!SelectedNodes.Contains(ThisNode))
+			{
+				SelectedNodes = { ThisNode };
+			}
+
+			const FScopedTransaction Transaction(LOCTEXT("EnableChangedForAssetInPoseSearchDatabase", "Update enabled flag for item from Pose Search Database"));
+			PoseSearchDatabase->Modify();
+
+			for (const TSharedPtr<FDatabaseAssetTreeNode>& Node : SelectedNodes)
+			{
+				if (Node->SourceAssetIdx != INDEX_NONE)
+				{
+					ViewModelPtr->SetIsEnabled(Node->SourceAssetIdx, NewCheckboxState == ECheckBoxState::Checked);
+				}
+			}
+
+			PoseSearchDatabase->PostEditChange();
+			SkeletonViewPtr->RefreshTreeView(false, true);
 			ViewModelPtr->BuildSearchIndex();
 		}
 	}

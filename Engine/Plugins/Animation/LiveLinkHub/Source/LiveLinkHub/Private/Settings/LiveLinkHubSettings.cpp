@@ -186,7 +186,7 @@ void ULiveLinkHubUserSettings::LoadFilterPreset(const FString& PresetName)
 	}
 	else
 	{
-		UE_LOG(LogLiveLinkHub, Warning, TEXT("Could not find preset %s."), *PresetName);
+		UE_LOGF(LogLiveLinkHub, Warning, "Could not find preset %ls.", *PresetName);
 	}
 }
 

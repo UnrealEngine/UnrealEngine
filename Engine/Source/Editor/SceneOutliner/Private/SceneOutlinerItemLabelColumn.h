@@ -18,7 +18,7 @@ class FSceneOutlinerItemLabelColumn : public ISceneOutlinerColumn
 public:
 	FSceneOutlinerItemLabelColumn(ISceneOutliner& SceneOutliner) : WeakSceneOutliner(StaticCastSharedRef<ISceneOutliner>(SceneOutliner.AsShared())) {}
 	
-	virtual ~FSceneOutlinerItemLabelColumn() {}
+	virtual ~FSceneOutlinerItemLabelColumn() = default;
 
 	static FName GetID() { return FSceneOutlinerBuiltInColumnTypes::Label(); }
 

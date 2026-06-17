@@ -10,7 +10,7 @@ class FChaosUserDefinedEntity
 public:
 	FChaosUserDefinedEntity() = delete;
 	FChaosUserDefinedEntity(FName InEntityTypeName) : EntityTypeName(InEntityTypeName) {};
-	virtual ~FChaosUserDefinedEntity() {};
+	virtual ~FChaosUserDefinedEntity() = default;
 
 	FName GetEntityTypeName() {
 		return EntityTypeName;

@@ -65,6 +65,10 @@ void SFilePathPicker::Construct( const FArguments& InArgs )
 	];
 }
 
+void SFilePathPicker::SimulateTextInput(const FText& NewText)
+{
+	HandleTextBoxTextCommitted(NewText, ETextCommit::Default);
+}
 
 /* SFilePathPicker callbacks
  *****************************************************************************/

@@ -2,12 +2,16 @@
 
 #pragma once
 
+#include "ARLoader.h"
 #include "AssetRegistryImpl.h"
 #include "Containers/Ticker.h"
+#include "Misc/PackageName.h"
 #include "UObject/Object.h"
 
 #include "AssetRegistry.generated.h"
 
+class FAssetDataGatherer;
+namespace UE::AssetRegistry::Impl { class FActiveMountsLoader; }
 namespace UE::AssetRegistry::Premade { struct FAsyncConsumer; }
 
 /**
@@ -49,8 +53,8 @@ public:
 	virtual FAssetData GetAssetByObjectPath( const FName ObjectPath, bool bIncludeOnlyOnDiskAssets = false ) const override;
 	virtual FAssetData GetAssetByObjectPath(const FSoftObjectPath& ObjectPath, bool bIncludeOnlyOnDiskAssets = false, bool bSkipARFilteredAssets = true) const override;
 	virtual UE::AssetRegistry::EExists TryGetAssetByObjectPath(const FSoftObjectPath& ObjectPath, FAssetData& OutAssetData) const override;
-	virtual UE::AssetRegistry::EExists TryGetAssetPackageData(const FName PackageName, FAssetPackageData& OutAssetPackageData) const override;
-	virtual UE::AssetRegistry::EExists TryGetAssetPackageData(const FName PackageName, FAssetPackageData& OutAssetPackageData, FName& OutCorrectCasePackageName) const override;
+	virtual UE::AssetRegistry::EExists TryGetAssetPackageData(const FName PackageName, FAssetPackageData& OutAssetPackageData, bool bFailIfLockHeld = false) const override;
+	virtual UE::AssetRegistry::EExists TryGetAssetPackageData(const FName PackageName, FAssetPackageData& OutAssetPackageData, FName& OutCorrectCasePackageName, bool bFailIfLockHeld = false) const override;
 	virtual bool GetAllAssets(TArray<FAssetData>& OutAssetData, bool bIncludeOnlyOnDiskAssets = false) const override;
 	virtual bool EnumerateAllAssets(TFunctionRef<bool(const FAssetData&)> Callback,
 		UE::AssetRegistry::EEnumerateAssetsFlags InEnumerateFlags = UE::AssetRegistry::EEnumerateAssetsFlags::None) const override;
@@ -58,11 +62,11 @@ public:
 	virtual FName GetFirstPackageByName(FStringView PackageName) const override;
 	virtual bool GetDependencies(const FAssetIdentifier& AssetIdentifier, TArray<FAssetIdentifier>& OutDependencies, UE::AssetRegistry::EDependencyCategory Category = UE::AssetRegistry::EDependencyCategory::All, const UE::AssetRegistry::FDependencyQuery& Flags = UE::AssetRegistry::FDependencyQuery()) const override;
 	virtual bool GetDependencies(const FAssetIdentifier& AssetIdentifier, TArray<FAssetDependency>& OutDependencies, UE::AssetRegistry::EDependencyCategory Category = UE::AssetRegistry::EDependencyCategory::All, const UE::AssetRegistry::FDependencyQuery& Flags = UE::AssetRegistry::FDependencyQuery()) const override;
-	virtual bool GetDependencies(FName PackageName, TArray<FName>& OutDependencies, UE::AssetRegistry::EDependencyCategory Category = UE::AssetRegistry::EDependencyCategory::Package, const UE::AssetRegistry::FDependencyQuery& Flags = UE::AssetRegistry::FDependencyQuery()) const override; //-V1101
+	virtual bool GetDependencies(FName PackageName, TArray<FName>& OutDependencies, UE::AssetRegistry::EDependencyCategory Category = UE::AssetRegistry::EDependencyCategory::Package, const UE::AssetRegistry::FDependencyQuery& Flags = UE::AssetRegistry::FDependencyQuery()) const override;
 	virtual bool ContainsDependency(FName PackageName, FName QueryDependencyName, UE::AssetRegistry::EDependencyCategory Category = UE::AssetRegistry::EDependencyCategory::Package, const UE::AssetRegistry::FDependencyQuery& Flags = UE::AssetRegistry::FDependencyQuery()) const override;
 	virtual bool GetReferencers(const FAssetIdentifier& AssetIdentifier, TArray<FAssetIdentifier>& OutReferencers, UE::AssetRegistry::EDependencyCategory Category = UE::AssetRegistry::EDependencyCategory::All, const UE::AssetRegistry::FDependencyQuery& Flags = UE::AssetRegistry::FDependencyQuery()) const override;
 	virtual bool GetReferencers(const FAssetIdentifier& AssetIdentifier, TArray<FAssetDependency>& OutReferencers, UE::AssetRegistry::EDependencyCategory Category = UE::AssetRegistry::EDependencyCategory::All, const UE::AssetRegistry::FDependencyQuery& Flags = UE::AssetRegistry::FDependencyQuery()) const override;
-	virtual bool GetReferencers(FName PackageName, TArray<FName>& OutReferencers, UE::AssetRegistry::EDependencyCategory Category = UE::AssetRegistry::EDependencyCategory::Package, const UE::AssetRegistry::FDependencyQuery& Flags = UE::AssetRegistry::FDependencyQuery()) const override; //-V1101
+	virtual bool GetReferencers(FName PackageName, TArray<FName>& OutReferencers, UE::AssetRegistry::EDependencyCategory Category = UE::AssetRegistry::EDependencyCategory::Package, const UE::AssetRegistry::FDependencyQuery& Flags = UE::AssetRegistry::FDependencyQuery()) const override;
 	virtual TOptional<FAssetPackageData> GetAssetPackageDataCopy(FName PackageName) const override;
 	virtual TArray<TOptional<FAssetPackageData>> GetAssetPackageDatasCopy(TArrayView<FName> PackageNames) const override;
 	virtual void EnumerateAllPackages(TFunctionRef<void(FName PackageName, const FAssetPackageData& PackageData)> Callback, UE::AssetRegistry::EEnumeratePackagesFlags InEnumerateFlags) const override;
@@ -110,7 +114,25 @@ public:
 	virtual void ScanModifiedAssetFiles(const TArray<FString>& InFilePaths) override;
 	virtual void ScanModifiedAssetFiles(const TArray<FString>& InFilePaths, UE::AssetRegistry::EScanFlags ScanFlags) override;
 	virtual void Serialize(FArchive& Ar) override;
-	virtual void AppendState(const FAssetRegistryState& InState, UE::AssetRegistry::EAppendMode AppendMode = UE::AssetRegistry::EAppendMode::Append) override;
+	virtual void AppendState(const FAssetRegistryState& InState,
+		UE::AssetRegistry::EAppendMode AppendMode = UE::AssetRegistry::EAppendMode::Append) override;
+	virtual bool ActiveMountsIsEnabled() override;
+	virtual void ActiveMountsInitialize() override;
+	virtual bool ActiveMountsRegisterAndLoadFilePathSynchronous(FStringView StateFilePath) override;
+	virtual void ActiveMountsRegisterAndLoadFilePathAsync(FStringView StateFilePath,
+		TFunction<void(bool bSucceeded)> OnComplete = TFunction<void(bool bSucceeded)>(),
+		UE::Tasks::ETaskPriority TaskPriority = UE::Tasks::ETaskPriority::Default) override;
+	virtual void ActiveMountsLoadAsync(TConstArrayView<FStringView> MountPointLongPackageNames,
+		TFunction<void(bool bCanceled)> OnComplete = TFunction<void(bool bCanceled)>()) override;
+	virtual void ActiveMountsReloadAllAsync(
+		TFunction<void(bool bCanceled)> OnComplete = TFunction<void(bool bCanceled)>()) override;
+	virtual void ActiveMountsUnloadAsync(TConstArrayView<FStringView> MountPointLongPackageNames,
+		TFunction<void(bool bCanceled)> OnComplete = TFunction<void(bool bCanceled)>()) override;
+	virtual void ActiveMountsUnloadAllUnmountedAsync(
+		TFunction<void(bool bCanceled)> OnComplete = TFunction<void(bool bCanceled)>()) override;
+	virtual bool ActiveMountsIsLoaded(FStringView MountPointLongPackageName) override;
+	virtual bool ActiveMountsIsInProgress() override;
+	virtual void ActiveMountsReportWhenIdle(TFunction<void()> OnIdle) override;
 	virtual SIZE_T GetAllocatedSize(bool bLogDetailed = false) const override;
 	virtual void LoadPackageRegistryData(FArchive& Ar, FLoadPackageRegistryData& InOutData) const override;
 	virtual void LoadPackageRegistryData(const FString& PackageFilename, FLoadPackageRegistryData& InOutData) const override;
@@ -227,6 +249,7 @@ protected:
 		TSet<FDependsNode*>& ExistingManagedNode, ShouldSetManagerPredicate ShouldSetManager = nullptr) override;
 	virtual void SetManageReferences(UE::AssetRegistry::FSetManageReferencesContext& Context) override;
 	virtual bool SetPrimaryAssetIdForObjectPath(const FSoftObjectPath& ObjectPath, FPrimaryAssetId PrimaryAssetId) override;
+	virtual void CopyManageDependenciesToState(FAssetRegistryState& InOutState) const override;
 
 private:
 	void OnPreExit();
@@ -250,22 +273,22 @@ private:
 #endif
 
 	/**
-	 * Called by the engine core when a new content path is added dynamically at runtime.  This is wired to
+	 * Called by the engine core when a new MountPoint is added dynamically at runtime.  This is wired to
 	 * FPackageName's static delegate.
-	 *
-	 * @param	AssetPath		The new content root asset path that was added (e.g. "/MyPlugin/")
-	 * @param	FileSystemPath	The filesystem path that the AssetPath is mapped to
 	 */
-	void OnContentPathMounted(const FString& AssetPath, const FString& FileSystemPath);
+	void OnMountPointMounted(const TRefCountPtr<UE::PackageName::IMountPoint>& MountPoint);
 
 	/**
-	 * Called by the engine core when a content path is removed dynamically at runtime.  This is wired to
+	 * Called by the engine core when a MountPoint is removed dynamically at runtime.  This is wired to
 	 * FPackageName's static delegate.
-	 *
-	 * @param	AssetPath		The new content root asset path that was added (e.g. "/MyPlugin/")
-	 * @param	FileSystemPath	The filesystem path that the AssetPath is mapped to
 	 */
-	void OnContentPathDismounted(const FString& AssetPath, const FString& FileSystemPath);
+	void OnMountPointDismounted(const TRefCountPtr<UE::PackageName::IMountPoint>& MountPoint);
+
+	/** Batched processing version of OnMountPointMounted. */
+	void OnMultipleMountPointsMounted(TConstArrayView<TRefCountPtr<UE::PackageName::IMountPoint>> MountedMountPoints);
+
+	/** Batched processing version of the OnMountPointDismounted. */
+	void OnMultipleMountPointsDismounted(TConstArrayView<TRefCountPtr<UE::PackageName::IMountPoint>> DismountedMountPoints);
 
 	/** Called to refresh the native classes list, called at end of engine initialization. */
 	void OnPostEngineInit();
@@ -281,6 +304,7 @@ private:
 		UE::AssetRegistry::EScanFlags InScanFlags);
 
 #if WITH_EDITOR
+	void AddLoadedAssetToProcess(const UObject& AssetLoaded);
 	/** Create FAssetData from any loaded UObject assets and store the updated AssetData in the state */
 	void ProcessLoadedAssetsToUpdateCache(UE::AssetRegistry::Impl::FEventContext& EventContext,
 		UE::AssetRegistry::Impl::EGatherStatus Status, UE::AssetRegistry::Impl::FInterruptionContext& InOutInterruptionContext);
@@ -313,12 +337,18 @@ private:
 	bool IsDirAlreadyWatchedByRootWatchers(const FString& Directory) const;
 #endif
 
+	// Implementation methods for FSuspendPathsMounting and FSuspendPathsDismounting
+	virtual void SuspendPathsMounting() override;
+	virtual void ResumePathsMounting() override;
+	virtual void SuspendPathsDismounting() override;
+	virtual void ResumePathsDismounting() override;
+
 	/** Request to pause or resume background processing of scan results.
 	 *  This can be used to allow a priority thread to perform along sequence of operations
 	 *  without having to contend with the background thread for data access
 	 */
-	virtual void RequestPauseBackgroundProcessing();
-	virtual void RequestResumeBackgroundProcessing();
+	virtual void RequestPauseBackgroundProcessing() override;
+	virtual void RequestResumeBackgroundProcessing() override;
 	bool IsBackgroundProcessingPaused() const 
 	{ 
 #if WITH_EDITOR 
@@ -336,6 +366,7 @@ private:
 private:
 
 	UE::AssetRegistry::FAssetRegistryImpl GuardedData;
+	UE::AssetRegistry::Impl::FActiveMountsLoaderWrapper ActiveMountsLoader;
 
 	/** Lock guarding the GuardedData */
 	mutable UE::AssetRegistry::Private::FRWLockWithPriority InterfaceLock;
@@ -350,6 +381,12 @@ private:
 	/** Handles to all registered OnDirectoryChanged delegates */
 	TMap<FString, FDelegateHandle> OnDirectoryChangedDelegateHandles;
 	TArray<FString> DirectoryWatchRoots;
+
+	/** List of objects that need to be processed because they were loaded or saved.
+	*   This object lives outside of the GuardedData as it doesn't require the InterfaceLock
+	*   to be written to. Reads must be coordinated such that only one thread reads at a time.
+	*/
+	TQueue<TWeakObjectPtr<const UObject>, EQueueMode::Mpsc> LoadedAssetsToProcess;
 #endif
 
 #if WITH_EDITORONLY_DATA
@@ -436,8 +473,18 @@ private:
 	FTSTicker::FDelegateHandle TickRequestHandle;
 	FCriticalSection DeferredEventsCriticalSection;
 
-	friend class FAssetDataGatherer;
-	friend class UE::AssetRegistry::FAssetRegistryImpl;
-	friend struct UE::AssetRegistry::Premade::FAsyncConsumer;
+	// Suspension and resuming of paths mounting and dismounting. Used for batching many
+	// OnMountPointMounted/OnMountPointDismounted calls together.
+	std::atomic<int32> SuspendMountingCounter = 0;
+	std::atomic<int32> SuspendDismountingCounter = 0;
+	FCriticalSection MountingCriticalSection;
+	TArray<TRefCountPtr<UE::PackageName::IMountPoint>> ListOfMountedMountPoints;
+	TArray<TRefCountPtr<UE::PackageName::IMountPoint>> ListOfDismountedMountPoints;
+
+
+	friend FAssetDataGatherer;
+	friend UE::AssetRegistry::FAssetRegistryImpl;
+	friend UE::AssetRegistry::Impl::FActiveMountsLoader;
+	friend UE::AssetRegistry::Premade::FAsyncConsumer;
 };
 PRAGMA_ENABLE_DEPRECATION_WARNINGS

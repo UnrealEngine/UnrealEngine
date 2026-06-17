@@ -20,6 +20,8 @@ struct FAnimContextInfos;
 struct FTagToDatabases;
 } // namespace UE::PoseSearch
 
+DECLARE_MULTICAST_DELEGATE_OneParam(FOnPoseSearchInteractionEvent, const UE::PoseSearch::FValidInteractionSearch&);
+
 // World subsystem accepting the publication of characters (via their AnimInstance(s)) FPoseSearchInteractionAvailability, representing the characters willingness to partecipate in an 
 // interaction with other characters from the next frame forward via Query_AnyThread method.
 //
@@ -44,6 +46,7 @@ struct FTagToDatabases;
 // 
 //				Tick Island[k].PreTickFunction (that eventually generates the trajectories with all the updated CMCs or Mover)
 //
+//				Tick Actor[k][0] to have CBP running before and ABP or UAF on the same actor 0
 //				Tick Actor[k][0].SkeletalMeshComponent (or AnimNextComponent, that performs the MotionMatchInteraction queries for all the involved actors via DoSearch_AnyThread)
 // 
 //				Tick Island[k].PostTickFunction (currently just a threading fence for the execution of all the other SkeletalMeshComponent(s) or AnimNextComponent(s))
@@ -51,7 +54,17 @@ struct FTagToDatabases;
 //				for each Actor[k][i]
 //				{
 //					if (i != 0)
-//						Tick SkeletalMeshComponent[k][i] (or AnimNextComponent(s) that DoSearch_AnyThread get the cached result calculated by Tick Actor[k][0].SkeletalMeshComponent) in parallel
+//					{
+//						Tick Actor[k][i] to have CBP running before and ABP or UAF on the same actor i
+// 						Tick SkeletalMeshComponent[k][i] (or AnimNextComponent(s) that DoSearch_AnyThread get the cached result calculated by Tick Actor[k][0].SkeletalMeshComponent) in parallel
+//					}
+//				}
+// 
+//				Tick Island[k].ClosingTickFunction (that calculates all the necessary constraints)
+// 
+//				for each PostClosingTickActorComponent (stored in FInteractionIsland::PostClosingTickActorComponents) with tick dependencies to SkeletalMeshComponent[k][i] (or AnimNextComponent(s))
+//				{
+//					Tick PostClosingTickActorComponent
 //				}
 //			}
 // - next frame UPoseSearchInteractionLibrary::MotionMatchInteraction_Pure(TArray<FPoseSearchInteractionAvailability> Availabilities, UObject* AnimInstance), with the context of all the published 
@@ -68,6 +81,7 @@ class UPoseSearchInteractionSubsystem : public UTickableWorldSubsystem
 
 public:
 	static UE_API UPoseSearchInteractionSubsystem* GetSubsystem_AnyThread(const UObject* AnimInstance);
+	static UE_API UPoseSearchInteractionSubsystem* GetSubsystem_AnyThread(const UWorld* World);
 
 	UE_API virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 	UE_API virtual void Deinitialize() override;
@@ -86,9 +100,26 @@ public:
 	UE_API void Query_AnyThread(const TArrayView<const FPoseSearchInteractionAvailability> Availabilities, const UObject* AnimContext, 
 		FPoseSearchBlueprintResult& Result,	FName PoseHistoryName, const UE::PoseSearch::IPoseHistory* PoseHistory, bool bValidateResultAgainstAvailabilities);
 
+	// use bCompareOwningActors = true in case you're querying the UPoseSearchInteractionSubsystem from a different AnimContext, 
+	// for example when using this API from a different ABP from a different skeletal mesh component
 	UE_API void GetResult_AnyThread(const UObject* AnimContext, FPoseSearchBlueprintResult& Result, bool bCompareOwningActors = false);
 
 	TConstArrayView<UE::PoseSearch::FInteractionIsland*> GetInteractionIslands() const { return Islands; }
+
+	// garbage collection handling
+	static UE_API void AddReferencedObjects(UObject* This, FReferenceCollector& Collector);
+
+	const TConstArrayView<FPoseSearchConstraint> GetConstraints(const UE::PoseSearch::FInteractionSearchContext& SearchContext) const;
+
+	// use bCompareOwningActors = true in case you're querying the UPoseSearchInteractionSubsystem from a different AnimContext, 
+	// for example when using this API from a different ABP from a different skeletal mesh component
+	bool GetConstraint(const UObject* AnimContext, FName SocketName, float& OutDesiredReach, FTransform& OutTransform, bool bCompareOwningActors = false);
+
+	TConstArrayView<UE::PoseSearch::FInteractionIsland*> GetIslands() const { return Islands; }
+
+	FOnPoseSearchInteractionEvent OnInteractionStartedDelegate;
+	FOnPoseSearchInteractionEvent OnInteractionContinuingDelegate;
+	FOnPoseSearchInteractionEvent OnInteractionEndedDelegate;
 
 private:
 #if ENABLE_ANIM_DEBUG
@@ -101,13 +132,12 @@ private:
 	void DestroyIsland(int32 Index);
 	void DestroyAllIslands();
 	void RegenerateAllIslands(float DeltaSeconds);
-	bool ConsolidateAnimContextsAvailabilities();
+	bool ShouldRegenerateAllIslands();
 
 #if DO_CHECK
 	bool ValidateAllIslands() const;
 #endif // DO_CHECK
 
-	void PopulateContinuingProperties(float DeltaSeconds, TArrayView<UE::PoseSearch::FInteractionSearchContext> SearchContexts) const;
 	UE::PoseSearch::FInteractionIsland* FindIsland(const UObject* AnimContext, bool bCompareOwningActors = false);
 	
 #if ENABLE_ANIM_DEBUG
@@ -119,21 +149,15 @@ private:
 	void GenerateAnimContextInfosAndTagToDatabases(UE::PoseSearch::FAnimContextInfos& AnimContextInfos, UE::PoseSearch::FTagToDatabases& TagToDatabases) const;
 	void GenerateSearchContexts(float DeltaSeconds, UE::PoseSearch::FInteractionSearchContexts& SearchContexts) const;
 
-	void UpdateValidInteractionSearches();
-	static void OnInteractionStart(UE::PoseSearch::FValidInteractionSearch& ValidInteractionSearch);
-	static void OnInteractionContinuing(UE::PoseSearch::FValidInteractionSearch& ValidInteractionSearch);
-	static void OnInteractionEnd(UE::PoseSearch::FValidInteractionSearch& ValidInteractionSearch);
-
 	// it could contain duplicated availabilities
-	UPROPERTY(Transient)
-	TArray<FPoseSearchInteractionAnimContextAvailabilities> AnimContextsAvailabilitiesBuffer;
+	TArray<UE::PoseSearch::FInteractionAnimContextAvailabilities> AnimContextsAvailabilitiesBuffer;
 	FThreadSafeCounter AnimContextsAvailabilitiesIndex = 0;
 	int32 AnimContextsAvailabilitiesNum = 0;
 
 	// array of groups of characters that needs to be anaylzed together for possible interactions
 	TArray<UE::PoseSearch::FInteractionIsland*> Islands;
 
-	TArray<UE::PoseSearch::FValidInteractionSearch> ValidInteractionSearches;
+	UE::PoseSearch::FValidInteractionSearches ValidInteractionSearches;
 };
 
 #undef UE_API

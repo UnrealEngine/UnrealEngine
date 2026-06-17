@@ -25,7 +25,7 @@ class TTraceSetFilter : public IFilter<const FTraceViewModel&>, public TSharedFr
 {
 public:
 	TTraceSetFilter();
-	virtual ~TTraceSetFilter() {};
+	virtual ~TTraceSetFilter() = default;
 
 	typedef const FTraceViewModel& ItemType;
 
@@ -83,7 +83,7 @@ public:
 protected:
 	virtual FString GetFilterValueForTrace(const FTraceViewModel& InTrace) const override
 	{
-		return InTrace.Platform.ToString();
+		return InTrace.GetPlatform();
 	}
 };
 
@@ -97,7 +97,7 @@ public:
 protected:
 	virtual FString GetFilterValueForTrace(const FTraceViewModel& InTrace) const override
 	{
-		return InTrace.AppName.ToString();
+		return InTrace.GetAppName();
 	}
 };
 
@@ -111,7 +111,7 @@ public:
 protected:
 	virtual uint8 GetFilterValueForTrace(const FTraceViewModel& InTrace) const override
 	{
-		return (uint8)InTrace.ConfigurationType;
+		return (uint8)InTrace.GetBuildConfiguration();
 	}
 
 	virtual FText ValueToText(const uint8 InValue) const override
@@ -131,13 +131,27 @@ public:
 protected:
 	virtual uint8 GetFilterValueForTrace(const FTraceViewModel& InTrace) const override
 	{
-		return (uint8)InTrace.TargetType;
+		return (uint8)InTrace.GetBuildTarget();
 	}
 
 	virtual FText ValueToText(const uint8 InValue) const override
 	{
 		const TCHAR* Str = LexToString((EBuildTargetType)InValue);
 		return Str ? FText::FromString(Str) : UndefinedValueLabel;
+	}
+};
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+class FTraceFilterByBuildVersion : public FTraceFilterByStringSet
+{
+public:
+	FTraceFilterByBuildVersion();
+
+protected:
+	virtual FString GetFilterValueForTrace(const FTraceViewModel& InTrace) const override
+	{
+		return InTrace.GetBuildVersion();
 	}
 };
 
@@ -151,7 +165,55 @@ public:
 protected:
 	virtual FString GetFilterValueForTrace(const FTraceViewModel& InTrace) const override
 	{
-		return InTrace.Branch.ToString();
+		return InTrace.GetBuildBranch();
+	}
+};
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+class FTraceFilterByChangelist : public TTraceSetFilter<uint8>
+{
+public:
+	enum class EChangelistCategory : uint8
+	{
+		Zero,  // CL 0
+		NotZero,
+
+		InvalidOrMax
+	};
+
+public:
+	FTraceFilterByChangelist();
+
+protected:
+	virtual void AddDefaultValues(TArray<uint8>& InOutDefaultValues) const override;
+
+	virtual uint8 GetFilterValueForTrace(const FTraceViewModel& InTrace) const override
+	{
+		if (InTrace.GetChangelist() == 0)
+		{
+			return (uint8)EChangelistCategory::Zero;
+		}
+		else
+		{
+			return (uint8)EChangelistCategory::NotZero;
+		}
+	}
+
+	virtual FText ValueToText(const uint8 InValue) const override;
+};
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+class FTraceFilterByEngineVersion : public FTraceFilterByStringSet
+{
+public:
+	FTraceFilterByEngineVersion();
+
+protected:
+	virtual FString GetFilterValueForTrace(const FTraceViewModel& InTrace) const override
+	{
+		return InTrace.GetEngineVersion();
 	}
 };
 
@@ -179,15 +241,16 @@ protected:
 
 	virtual uint8 GetFilterValueForTrace(const FTraceViewModel& InTrace) const override
 	{
-		if (InTrace.Size == 0)
+		const uint64 TraceSize = InTrace.GetSize();
+		if (TraceSize == 0)
 		{
 			return (uint8)ESizeCategory::Empty;
 		}
-		else if (InTrace.Size < 1024ull * 1024ull)
+		else if (TraceSize < 1024ull * 1024ull)
 		{
 			return (uint8)ESizeCategory::Small;
 		}
-		else if (InTrace.Size < 1024ull * 1024ull * 1024ull)
+		else if (TraceSize < 1024ull * 1024ull * 1024ull)
 		{
 			return (uint8)ESizeCategory::Medium;
 		}
@@ -212,24 +275,10 @@ protected:
 
 	virtual bool GetFilterValueForTrace(const FTraceViewModel& InTrace) const override
 	{
-		return InTrace.bIsLive;
+		return InTrace.IsLive();
 	}
 
 	virtual FText ValueToText(const bool InValue) const override;
-};
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-class FTraceFilterByVersion : public FTraceFilterByStringSet
-{
-public:
-	FTraceFilterByVersion();
-
-protected:
-	virtual FString GetFilterValueForTrace(const FTraceViewModel& InTrace) const override
-	{
-		return InTrace.BuildVersion.ToString();
-	}
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

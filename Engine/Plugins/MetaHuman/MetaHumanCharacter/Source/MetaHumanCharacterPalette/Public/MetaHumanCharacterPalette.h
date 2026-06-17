@@ -6,7 +6,7 @@
 
 #include "MetaHumanCharacterPaletteItem.h"
 #include "MetaHumanCharacterPipeline.h"
-#include "MetaHumanParameterMappingTable.h"
+#include "MetaHumanPipelineBuiltDataCollection.h"
 
 #include "HAL/CriticalSection.h"
 #include "Interfaces/ITargetPlatform.h"
@@ -15,50 +15,19 @@
 
 #include "MetaHumanCharacterPalette.generated.h"
 
-struct FMetaHumanPipelineSlotSelection;
 class UMetaHumanCharacterPipeline;
-
-/** 
- * The output of a single Character Pipeline's build step.
- * 
- * In other words, the output of the build step for a palette itself, i.e. a Collection or a 
- * Wardrobe Item, not including any items within that palette.
- */
-USTRUCT()
-struct FMetaHumanPipelineBuiltData
-{
-	GENERATED_BODY()
-
-public:
-	/** 
-	 * If this is an item, SlotName is the real slot in the parent pipeline that this item was 
-	 * built for.
-	 * 
-	 * This property is ignored for Collection build output.
-	 */
-	UPROPERTY()
-	FName SlotName;
-
-	UPROPERTY()
-	FInstancedStruct BuildOutput;
-
-#if WITH_EDITORONLY_DATA
-	UPROPERTY()
-	TArray<FMetaHumanGeneratedAssetMetadata> Metadata;
-#endif
-};
 
 /** 
  * The output of the build for an entire palette, include its items and items' items, etc.
  */
 USTRUCT()
-struct METAHUMANCHARACTERPALETTE_API FMetaHumanPaletteBuiltData
+struct FMetaHumanPaletteBuiltData
 {
 	GENERATED_BODY()
 
 public:
 	/** Returns true if there is any build output for this specific item */
-	bool HasBuildOutputForItem(const FMetaHumanPaletteItemPath& ItemPath) const;
+	METAHUMANCHARACTERPALETTE_API bool HasBuildOutputForItem(const FMetaHumanPaletteItemPath& ItemPath) const;
 
 	/** 
 	 * Returns true if this struct contains *only* the build output for the given item and its 
@@ -66,7 +35,7 @@ public:
 	 * 
 	 * This is used to validate the output of item pipelines.
 	 */
-	bool ContainsOnlyValidBuildOutputForItem(const FMetaHumanPaletteItemPath& ItemPath) const;
+	METAHUMANCHARACTERPALETTE_API bool ContainsOnlyValidBuildOutputForItem(const FMetaHumanPaletteItemPath& ItemPath) const;
 
 #if WITH_EDITOR
 	/**
@@ -75,7 +44,7 @@ public:
 	 * Call ContainsOnlyValidBuildOutputForItem on the source data first, to ensure it's valid.
 	 * Passing invalid source data into this function will cause an assertion to fail.
 	 */
-	void IntegrateItemBuiltData(const FMetaHumanPaletteItemPath& SourceItemPath, FName SourceItemSlotName, FMetaHumanPaletteBuiltData&& SourceItemBuiltData);
+	METAHUMANCHARACTERPALETTE_API void IntegrateItemBuiltData(const FMetaHumanPaletteItemPath& SourceItemPath, FName SourceItemSlotName, FMetaHumanPaletteBuiltData&& SourceItemBuiltData);
 #endif // WITH_EDITOR
 
 	/** 
@@ -91,17 +60,13 @@ public:
 	 * only allowing an item's pipeline to access data belonging to that item.
 	 */
 	UPROPERTY()
-	TMap<FMetaHumanPaletteItemPath, FMetaHumanPipelineBuiltData> ItemBuiltData;
+	FMetaHumanPipelineBuiltDataCollection ItemBuiltData;
 };
 
 /** Caches data that is expensive to rebuild */
-USTRUCT()
-struct METAHUMANCHARACTERPALETTE_API FMetaHumanPaletteBuildCacheEntry
+struct FMetaHumanPaletteBuildCacheEntry
 {
-	GENERATED_BODY()
-
-public:
-	UPROPERTY()
+	UE_DEPRECATED(5.8, "FMetaHumanPaletteBuildCacheEntry is unused and will be removed")
 	FInstancedStruct CachedData;
 };
 
@@ -125,7 +90,7 @@ public:
 	 * The Wardrobe Item must be a self-contained asset, rather than an internal Wardrobe Item from 
 	 * another palette. 
 	 */
-	UFUNCTION(BlueprintCallable, Category = "Wardrobe")
+	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Wardrobe")
 	[[nodiscard]] bool TryAddItemFromWardrobeItem(FName SlotName, UMetaHumanWardrobeItem* WardrobeItem, FMetaHumanPaletteItemKey& OutNewItemKey);
 
 	/** 
@@ -143,7 +108,14 @@ public:
 	 * Removes a single item from the palette for the given key. Returns boolean indicating
 	 * success or failure of the operation.
 	 */
-	[[nodiscard]] bool TryRemoveItem(const FMetaHumanPaletteItemKey& ExistingKey);
+	[[nodiscard]] virtual bool TryRemoveItem(const FMetaHumanPaletteItemKey& ExistingKey);
+
+	/**
+	 * Update fields on the item that don't contribute to the palette build.
+	 *
+	 * Doesn't invalidate the build.
+	 */
+	[[nodiscard]] bool TryUpdateItemNonBuildProperties(const FMetaHumanPaletteItemKey& Key, const FMetaHumanCharacterPaletteItem& Source);
 
 	/** 
 	 * Replace an existing item with a new item.
@@ -205,15 +177,42 @@ public:
 	[[nodiscard]] bool TryResolveItemPipeline(const FMetaHumanPaletteItemPath& ItemPath, const UMetaHumanItemPipeline*& OutPipeline) const;
 
 	/** Provides const access to the items array */
-	const TArray<FMetaHumanCharacterPaletteItem>& GetItems() const
-	{
-		return Items;
-	}
+	const TArray<FMetaHumanCharacterPaletteItem>& GetItems() const;
 	
 	virtual const UMetaHumanCharacterPipeline* GetPalettePipeline() const
 		PURE_VIRTUAL(UMetaHumanCharacterPalette::GetPalettePipeline, return nullptr;);
 
 protected:
+#if WITH_EDITOR
+	/** 
+	 * Copies the contents of the Other palette into this palette, discarding this palette's
+	 * existing contents.
+	 * 
+	 * Used for setting up a palette to match another palette as closely as possible.
+	 * 
+	 * Should give a near-identical result to DuplicateObject on Other, except that it updates 
+	 * this object in place instead of creating a new object.
+	 */
+	void CopyContentsFromPalette(TNotNull<const UMetaHumanCharacterPalette*> Other);
+
+	/**
+	 * Called when any of the palette's items are modified, e.g. when items are added or removed.
+	 * 
+	 * This allows subclasses to rebuild any derived data.
+	 */
+	virtual void OnItemsModified();
+
+	/**
+	 * Called by TryAddItemFromWardrobeItem when TestWardrobeItemCompatibilityWithSlot returns Import.
+	 *
+	 * Subclasses that support importing Wardrobe Items with alternative pipelines should override
+	 * this to delegate to their Collection Editor Pipeline's TryCreateItemForImport.
+	 *
+	 * @return true if the item was imported and added to the palette
+	 */
+	virtual bool TryImportWardrobeItem(FName SlotName, TNotNull<const UMetaHumanWardrobeItem*> SourceWardrobeItem, FMetaHumanPaletteItemKey& OutNewItemKey);
+#endif // WITH_EDITOR
+
 	/**
 	 * The items contained in this palette.
 	 * 

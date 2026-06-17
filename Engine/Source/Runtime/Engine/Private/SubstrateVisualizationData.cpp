@@ -16,7 +16,7 @@ static FString ConfigureConsoleCommand(FSubstrateVisualizationData::TModeMap& Mo
 	for (FSubstrateVisualizationData::TModeMap::TConstIterator It = ModeMap.CreateConstIterator(); It; ++It)
 	{
 		const FSubstrateVisualizationData::FModeRecord& Record = It.Value();
-		AvailableVisualizationModes += FString(TEXT("\n  Value="));
+		AvailableVisualizationModes += FString("\n  Value=");
 		AvailableVisualizationModes += FString::Printf(TEXT("%d: "), uint8(Record.ViewMode));
 		AvailableVisualizationModes += Record.ModeString;
 		if (!Record.bAvailableCommand)

@@ -350,23 +350,7 @@ void FWidgetBlueprintCompilerContext::CleanAndSanitizeClass(UBlueprintGeneratedC
 	{
 		if (UWidgetBlueprintGeneratedClass* WBC_ToClean = Cast<UWidgetBlueprintGeneratedClass>(ClassToClean))
 		{
-			if (UWidgetTree* OldArchetype = WBC_ToClean->GetWidgetTreeArchetype())
-			{
-				FString TransientArchetypeString = FString::Printf(TEXT("OLD_TEMPLATE_TREE%s"), *OldArchetype->GetName());
-				RenameObjectToTransientPackage(OldArchetype, *TransientArchetypeString, true);
-
-				TArray<UObject*> Children;
-				ForEachObjectWithOuter(OldArchetype, [&Children] (UObject* Child) {
-					Children.Add(Child);
-				}, false);
-
-				for ( UObject* Child : Children )
-				{
-					RenameObjectToTransientPackage(Child, FName(), false);
-				}
-
-				WBC_ToClean->SetWidgetTreeArchetype(nullptr);
-			}
+			ClearGeneratedClassWidgetTree(WBC_ToClean, bRecompilingOnLoad);
 		}
 	}
 
@@ -654,6 +638,8 @@ void FWidgetBlueprintCompilerContext::CopyTermDefaultsToDefaultObject(UObject* D
 	UUserWidget* DefaultWidget = CastChecked<UUserWidget>(DefaultObject);
 	UWidgetBlueprintGeneratedClass* WidgetClass = CastChecked<UWidgetBlueprintGeneratedClass>(DefaultObject->GetClass());
 
+	const bool bRequiresInputEvents = GetAutomaticallyRegisterInputEvents();
+
 	if ( DefaultWidget )
 	{
 		//TODO Once we handle multiple derived blueprint classes, we need to check parent versions of the class.
@@ -676,20 +662,21 @@ void FWidgetBlueprintCompilerContext::CopyTermDefaultsToDefaultObject(UObject* D
 		{
 			DefaultWidget->bHasScriptImplementedPaint = false;
 		}
-
-		// Reset the value of this flag, which is set on PostCDOCompiled if there are any input nodes
-		// in the widget graphs.
-		DefaultWidget->bAutomaticallyRegisterInputOnConstruction = false;
+		
+		// This "bAutomaticallyRegisterInputEvents" is set to true on node expansion of an input event. 
+		DefaultWidget->bAutomaticallyRegisterInputOnConstruction = bRequiresInputEvents;
 	}
-
 
 	bool bClassOrParentsHaveLatentActions = false;
 	bool bClassOrParentsHaveAnimations = false;
 	bool bClassRequiresNativeTick = false;
+	bool bParentRequiresInputReg = false;
 
-
-	WidgetBP->UpdateTickabilityStats(bClassOrParentsHaveLatentActions, bClassOrParentsHaveAnimations, bClassRequiresNativeTick);
+	WidgetBP->UpdateTickabilityStatsAndInputRegistration(bClassOrParentsHaveLatentActions, bClassOrParentsHaveAnimations, bClassRequiresNativeTick, bParentRequiresInputReg);
 	WidgetClass->SetClassRequiresNativeTick(bClassRequiresNativeTick);
+	
+	// If either this BP or any of its parents require the input registration then we want to use it
+	DefaultWidget->bAutomaticallyRegisterInputOnConstruction = bRequiresInputEvents || bParentRequiresInputReg;	
 
 	// If the widget is not tickable, warn the user that widgets with animations or implemented ticks will most likely not work
 	if (DefaultWidget->GetDesiredTickFrequency() == EWidgetTickFrequency::Never)
@@ -848,8 +835,153 @@ void FWidgetBlueprintCompilerContext::FixAbandonedWidgetTree(UWidgetBlueprint* W
 				AbandonedWidgetTree->Rename(nullptr, GetTransientPackage(), REN_DontCreateRedirectors | REN_NonTransactional | REN_DoNotDirty);
 			}
 
-			WidgetTree->Rename(TEXT("WidgetTree"), nullptr, REN_DontCreateRedirectors | REN_NonTransactional | REN_DoNotDirty);
+			WidgetTree->Rename(TEXT("WidgetTree"), nullptr, REN_DontCreateRedirectors | REN_NonTransactional | REN_DoNotDirty | REN_AllowPackageLinkerMismatch);
 			WidgetTree->SetFlags(RF_DefaultSubObject);
+		}
+	}
+}
+
+void FWidgetBlueprintCompilerContext::UpdateGeneratedClassWidgetTree(UWidgetBlueprint* WidgetBP, UWidgetBlueprintGeneratedClass* BPGClass, UWidgetTree* OldWidgetTree, FCompilerResultsLog* MessageLog)
+{
+	FixAbandonedWidgetTree(WidgetBP);
+
+	{
+		TGuardValue<uint32> DisableInitializeFromWidgetTree(UUserWidget::GetInitializingFromWidgetTree(), 0);
+
+		// Need to clear archetype flag before duplication as we check during dup to see if we should postload
+		EObjectFlags PreviousFlags = WidgetBP->WidgetTree->GetFlags();
+		WidgetBP->WidgetTree->ClearFlags(RF_ArchetypeObject);
+
+		TMap<UObject*, UObject*> DupObjectsMap;
+		FObjectDuplicationParameters DupParams(WidgetBP->WidgetTree, BPGClass);
+		DupParams.DestName = DupParams.SourceObject->GetFName();
+		DupParams.FlagMask = RF_AllFlags & ~RF_DefaultSubObject;
+		DupParams.PortFlags |= PPF_DuplicateVerbatim; // Skip resetting text IDs
+
+		// if we are recompiling the BP on load, skip post load and defer it to the loading process
+		FUObjectSerializeContext* LinkerLoadingContext = nullptr;
+		if (WidgetBP->bIsRegeneratingOnLoad)
+		{
+			FLinkerLoad* Linker = WidgetBP->GetLinker();
+			LinkerLoadingContext = Linker ? FUObjectThreadContext::Get().GetSerializeContext() : nullptr;
+			DupParams.bSkipPostLoad = true;
+			DupParams.CreatedObjects = &DupObjectsMap;
+		}
+
+		UWidgetTree* NewWidgetTree = Cast<UWidgetTree>(StaticDuplicateObjectEx(DupParams));
+
+		// if we have anything in here after duplicate, then hook them in the loading process so they get post loaded
+		if (LinkerLoadingContext)
+		{
+			TArray<UObject*> DupObjects;
+			DupObjectsMap.GenerateValueArray(DupObjects);
+			LinkerLoadingContext->AddUniqueLoadedObjects(DupObjects);
+		}
+
+		BPGClass->SetWidgetTreeArchetype(NewWidgetTree);
+		if (OldWidgetTree)
+		{
+			FLinkerLoad::PRIVATE_PatchNewObjectIntoExport(OldWidgetTree, NewWidgetTree);
+		}
+		OldWidgetTree = nullptr;
+
+		WidgetBP->WidgetTree->SetFlags(PreviousFlags);
+	}
+
+	{
+		TValueOrError<void, UWidget*> HasReference = WidgetBP->HasCircularReferences();
+		if (HasReference.HasError())
+		{
+			if (UWidget* FoundCircularWidget = BPGClass->GetWidgetTreeArchetype()->FindWidget(HasReference.GetError()->GetFName()))
+			{
+				BPGClass->GetWidgetTreeArchetype()->RemoveWidget(FoundCircularWidget);
+			}
+			if (MessageLog)
+			{
+				MessageLog->Error(*FText::Format(LOCTEXT("WidgetTreeCircularReference", "The WidgetTree '{0}' Contains circular references. See widget '{1}'"),
+					FText::FromString(WidgetBP->WidgetTree->GetPathName()),
+					FText::FromString(HasReference.GetError()->GetName())
+				).ToString());
+			}
+		}
+	}
+
+	{
+#if WITH_EDITOR
+		BPGClass->NameClashingInHierarchy.Reset();
+#endif
+		TValueOrError<void, TSet<UWidget*>> HasConflictingWidgetNames = WidgetBP->HasConflictingWidgetNamesFromInheritance();
+		if (HasConflictingWidgetNames.HasError())
+		{
+			TSet<UWidget*>& ConflictingNames = HasConflictingWidgetNames.GetError();
+			for (UWidget* ConflictingWidget : ConflictingNames)
+			{
+#if WITH_EDITOR
+				FName ConflictingWidgetName = ConflictingWidget->GetFName();
+				BPGClass->NameClashingInHierarchy.Add(ConflictingWidgetName);
+#endif
+				if (UWidget* FoundConflictingWidget = BPGClass->GetWidgetTreeArchetype()->FindWidget(ConflictingWidget->GetFName()))
+				{
+					BPGClass->GetWidgetTreeArchetype()->RemoveWidget(FoundConflictingWidget);
+				}
+
+				if (MessageLog)
+				{
+					MessageLog->Error(*FText::Format(LOCTEXT("WidgetTreeDuplicateNames", "The WidgetTree '{0}' already contains a widget named '{1}'."),
+						FText::FromString(WidgetBP->WidgetTree->GetPathName()),
+						FText::FromString(ConflictingWidget->GetName())
+					).ToString());
+				}
+			}
+		}
+	}
+}
+
+void FWidgetBlueprintCompilerContext::ClearGeneratedClassWidgetTree(UWidgetBlueprintGeneratedClass* WBC_ToClean, bool bRecompilingOnLoad)
+{
+	auto RenameObjectToTransientPackage = [bRecompilingOnLoad](UObject* ObjectToRename, const FName BaseName, bool bClearFlags)
+		{
+			ObjectToRename->SetFlags(RF_Transient);
+
+			if (bClearFlags)
+			{
+				ObjectToRename->ClearFlags(RF_Public | RF_Standalone | RF_ArchetypeObject);
+			}
+
+			// Rename will remove the renamed object's linker when moving to a new package so invalidate the export beforehand
+			FLinkerLoad::InvalidateExport(ObjectToRename);
+
+			const ERenameFlags RenFlags = REN_DontCreateRedirectors | REN_NonTransactional | REN_DoNotDirty;
+
+			if (BaseName.IsNone())
+			{
+				ObjectToRename->Rename(nullptr, GetTransientPackage(), RenFlags);
+			}
+			else
+			{
+				FName TransientArchetypeName = MakeUniqueObjectName(GetTransientPackage(), ObjectToRename->GetClass(), BaseName);
+				ObjectToRename->Rename(*TransientArchetypeName.ToString(), GetTransientPackage(), RenFlags);
+			}
+		};
+
+	if (WBC_ToClean)
+	{
+		if (UWidgetTree* OldArchetype = WBC_ToClean->GetWidgetTreeArchetype())
+		{
+			FString TransientArchetypeString = FString::Printf(TEXT("OLD_TEMPLATE_TREE%s"), *OldArchetype->GetName());
+			RenameObjectToTransientPackage(OldArchetype, *TransientArchetypeString, true);
+
+			TArray<UObject*> Children;
+			ForEachObjectWithOuter(OldArchetype, [&Children](UObject* Child) {
+				Children.Add(Child);
+				}, EGetObjectsFlags::None);
+
+			for (UObject* Child : Children)
+			{
+				RenameObjectToTransientPackage(Child, FName(), false);
+			}
+
+			WBC_ToClean->SetWidgetTreeArchetype(nullptr);
 		}
 	}
 }
@@ -884,95 +1016,7 @@ void FWidgetBlueprintCompilerContext::FinishCompilingClass(UClass* Class)
 			UBlueprint::ForceLoadMembers(WidgetBP->WidgetTree, WidgetBP);
 		}
 
-		FixAbandonedWidgetTree(WidgetBP);
-
-		{
-			TGuardValue<uint32> DisableInitializeFromWidgetTree(UUserWidget::GetInitializingFromWidgetTree(), 0);
-
-			// Need to clear archetype flag before duplication as we check during dup to see if we should postload
-			EObjectFlags PreviousFlags = WidgetBP->WidgetTree->GetFlags();
-			WidgetBP->WidgetTree->ClearFlags(RF_ArchetypeObject);
-
-			TMap<UObject*, UObject*> DupObjectsMap;
-			FObjectDuplicationParameters DupParams(WidgetBP->WidgetTree, BPGClass);
-			DupParams.DestName = DupParams.SourceObject->GetFName();
-			DupParams.FlagMask = RF_AllFlags & ~RF_DefaultSubObject;
-			DupParams.PortFlags |= PPF_DuplicateVerbatim; // Skip resetting text IDs
-
-			// if we are recompiling the BP on load, skip post load and defer it to the loading process
-			FUObjectSerializeContext* LinkerLoadingContext = nullptr;
-			if (WidgetBP->bIsRegeneratingOnLoad)
-			{
-				FLinkerLoad* Linker = WidgetBP->GetLinker();
-				LinkerLoadingContext = Linker ? FUObjectThreadContext::Get().GetSerializeContext() : nullptr;
-				DupParams.bSkipPostLoad = true;
-				DupParams.CreatedObjects = &DupObjectsMap;
-			}
-
-			UWidgetTree* NewWidgetTree = Cast<UWidgetTree>(StaticDuplicateObjectEx(DupParams));
-
-			// if we have anything in here after duplicate, then hook them in the loading process so they get post loaded
-			if (LinkerLoadingContext)
-			{
-				TArray<UObject*> DupObjects;
-				DupObjectsMap.GenerateValueArray(DupObjects);
-				LinkerLoadingContext->AddUniqueLoadedObjects(DupObjects);
-			}
-
-			//WidgetBP->IsWidgetFreeFromCircularReferences();
-
-			BPGClass->SetWidgetTreeArchetype(NewWidgetTree);
-			if (OldWidgetTree)
-			{
-				FLinkerLoad::PRIVATE_PatchNewObjectIntoExport(OldWidgetTree, NewWidgetTree);
-			}
-			OldWidgetTree = nullptr;
-
-			WidgetBP->WidgetTree->SetFlags(PreviousFlags);
-		}
-
-		{
-			TValueOrError<void, UWidget*> HasReference = WidgetBP->HasCircularReferences();
-			if (HasReference.HasError())
-			{
-				if (UWidget* FoundCircularWidget = BPGClass->GetWidgetTreeArchetype()->FindWidget(HasReference.GetError()->GetFName()))
-				{
-					BPGClass->GetWidgetTreeArchetype()->RemoveWidget(FoundCircularWidget);
-				}
-				MessageLog.Error(*FText::Format(LOCTEXT("WidgetTreeCircularReference", "The WidgetTree '{0}' Contains circular references. See widget '{1}'"),
-					FText::FromString(WidgetBP->WidgetTree->GetPathName()),
-					FText::FromString(HasReference.GetError()->GetName())
-					).ToString());
-			}
-		}
-
-		{
-#if WITH_EDITOR
-			BPGClass->NameClashingInHierarchy.Reset();
-#endif
-			TValueOrError<void, TSet<UWidget*>> HasConflictingWidgetNames = WidgetBP->HasConflictingWidgetNamesFromInheritance();
-			if (HasConflictingWidgetNames.HasError())
-			{
-				TSet<UWidget*>& ConflictingNames = HasConflictingWidgetNames.GetError();
-				for (UWidget* ConflictingWidget : ConflictingNames)
-				{
-#if WITH_EDITOR
-					FName ConflictingWidgetName = ConflictingWidget->GetFName();
-					BPGClass->NameClashingInHierarchy.Add(ConflictingWidgetName);
-#endif
-					if (UWidget* FoundConflictingWidget = BPGClass->GetWidgetTreeArchetype()->FindWidget(ConflictingWidget->GetFName()))
-					{
-						BPGClass->GetWidgetTreeArchetype()->RemoveWidget(FoundConflictingWidget);
-					}
-
-					MessageLog.Error(*FText::Format(LOCTEXT("WidgetTreeDuplicateNames", "The WidgetTree '{0}' already contains a widget named '{1}'."),
-						FText::FromString(WidgetBP->WidgetTree->GetPathName()),
-						FText::FromString(ConflictingWidget->GetName())
-					).ToString());
-				}
-			}
-		}
-
+		UpdateGeneratedClassWidgetTree(WidgetBP,  BPGClass, OldWidgetTree, &MessageLog);
 
 
 		int32 AnimIndex = 0;
@@ -982,8 +1026,6 @@ void FWidgetBlueprintCompilerContext::FinishCompilingClass(UClass* Class)
 			//ClonedAnimation->SetFlags(RF_Public); // Needs to be marked public so that it can be referenced from widget instances.
 			
 			if (OldWidgetAnimations.IsValidIndex(AnimIndex) && OldWidgetAnimations[AnimIndex])
-
-			if ((AnimIndex < OldWidgetAnimations.Num()) && OldWidgetAnimations[AnimIndex])
 			{
 				FLinkerLoad::PRIVATE_PatchNewObjectIntoExport(OldWidgetAnimations[AnimIndex], ClonedAnimation);
 			}
@@ -1410,11 +1452,26 @@ void FWidgetBlueprintCompilerContext::ValidateDesiredFocusWidgetName()
 		UUserWidget* UserWidgetCDO = WidgetClass->GetDefaultObject<UUserWidget>();
 		if (WidgetBP && UserWidgetCDO)
 		{
-			UWidgetTree* LatestWidgetTree = FWidgetBlueprintEditorUtils::FindLatestWidgetTree(WidgetBP, UserWidgetCDO);
 			FName DesiredFocusWidgetName = UserWidgetCDO->GetDesiredFocusWidgetName();
 
-			if (!DesiredFocusWidgetName.IsNone() && !LatestWidgetTree->FindWidget(DesiredFocusWidgetName))
+			if (!DesiredFocusWidgetName.IsNone())
 			{
+				// Check the current tree first as it could includes named slot content
+				if (WidgetBP->WidgetTree->FindWidget(DesiredFocusWidgetName))
+				{
+					return;
+				}
+
+				// If there is a root widget, also check the latest merged tree (which may include parent-inherited widgets)
+				if (WidgetBP->WidgetTree->RootWidget)
+				{
+					const UWidgetTree* LatestWidgetTree = FWidgetBlueprintEditorUtils::FindLatestWidgetTree(WidgetBP, UserWidgetCDO);
+					if (LatestWidgetTree->FindWidget(DesiredFocusWidgetName))
+					{
+						return;
+					}
+				}
+
 				FBlueprintCompilerLog BlueprintLog(MessageLog, WidgetClass);
 				// Notify that the desired focus widget is not found in the Widget tree, so it's invalid.
 				const FText InvalidDesiredFocusWidgetNameMessage = LOCTEXT("InvalidDesiredFocusWidgetName", "User Widget '{0}' Desired Focus is set to a non-existent widget '{1}'. Select a valid desired focus for this User Widget.");

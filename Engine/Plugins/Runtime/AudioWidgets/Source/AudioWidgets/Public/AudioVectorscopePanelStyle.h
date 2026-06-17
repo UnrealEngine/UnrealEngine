@@ -33,7 +33,7 @@ struct FAudioVectorscopePanelStyle : public FSlateWidgetStyle
 		.SetLineThickness(2.5f);
 	}
 
-	virtual ~FAudioVectorscopePanelStyle() {}
+	virtual ~FAudioVectorscopePanelStyle() = default;
 
 	virtual const FName GetTypeName() const override { return TypeName; }
 	static const FAudioVectorscopePanelStyle& GetDefault() { static FAudioVectorscopePanelStyle Default; return Default; }

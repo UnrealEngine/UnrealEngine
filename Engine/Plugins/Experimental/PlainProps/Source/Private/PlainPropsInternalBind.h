@@ -3,47 +3,10 @@
 #pragma once
 
 #include "PlainPropsBind.h"
+#include "PlainPropsVisitMember.h"
 
 namespace PlainProps 
 {
-
-// Iterates over member bindings
-class FMemberVisitor
-{
-public:
-	explicit FMemberVisitor(const FSchemaBinding& InSchema);
-
-	bool						HasMore() const			{ return MemberIdx < NumMembers; }
-	uint16						GetIndex() const		{ return MemberIdx; }
-	
-	EMemberKind					PeekKind() const;		// @pre HasMore()
-	FMemberBindType				PeekType() const;		// @pre HasMore()
-	uint32						PeekOffset() const;		// @pre HasMore()
-
-	FLeafMemberBinding			GrabLeaf();				// @pre PeekKind() == EMemberKind::Leaf
-	FRangeMemberBinding			GrabRange();			// @pre PeekKind() == EMemberKind::Range
-	FStructMemberBinding		GrabStruct();			// @pre PeekKind() == EMemberKind::Struct
-	FBindId						GrabSuper();			// @pre First grab and has declared super
-	void						SkipMember();
-
-protected: // for unit tests
-	const FSchemaBinding&		Schema;
-	const uint16				NumMembers;
-	uint16						MemberIdx = 0;
-	uint16						InnerRangeIdx = 0;		// Types of [nested] ranges
-	uint16						InnerIdIdx = 0;			// Types of static structs and enums
-
-	using FMemberBindTypeRange = TConstArrayView<FMemberBindType>;
-
-	uint64						GrabMemberOffset();
-	FMemberBindTypeRange		GrabInnerTypes();
-	FInnerId					GrabInnerSchema();
-	FBindId						GrabStructSchema(FStructType Type);
-	FOptionalInnerId			GrabRangeSchema(FMemberType InnermostType);
-	FEnumId						GrabEnumSchema()		{ return GrabInnerSchema().AsEnum(); }
-};
-
-////////////////////////////////////////////////////////////////////////////////////////////////
 
 struct FMemberBinderBase
 {
@@ -71,6 +34,7 @@ struct FMemberBinderBase
 
 	void AddRange(TConstArrayView<FRangeBinding> Ranges, FMemberBindType InnermostType, uint32 Offset)
 	{
+		checkSlow(!Ranges.IsEmpty());
 		AddMember(FMemberBindType(Ranges[0].GetSizeType()), Offset);
 
 		for (FRangeBinding Range : Ranges.RightChop(1))
@@ -102,5 +66,25 @@ struct FMemberBinderBase
 	default:					return FMemberType(In.AsStruct());
 	}
 }
+
+////////////////////////////////////////////////////////////////////////////////////////////////
+
+// FSchemaId -> FInnerId lookup, see IndexAllRuntimeIds
+struct FInnerIds
+{
+	TConstArrayView<FInnerId>		Ids;
+
+	FInnerId						operator[](FSchemaId Schema) const					{ return Ids[Schema.Idx]; }
+	FEnumId							operator[](FEnumSchemaId Schema) const				{ return Ids[Schema.Idx].AsEnum(); }
+	FDeclId							operator[](FStructSchemaId Schema) const			{ return Ids[Schema.Idx].AsStructDeclId(); }
+	FOptionalInnerId				operator[](FOptionalSchemaId Schema) const			{ return Schema ? ToOptional((*this)[Schema.Get()]) : NoId; }
+	FOptionalEnumId					operator[](FOptionalEnumSchemaId Schema) const		{ return Schema ? ToOptional((*this)[Schema.Get()]) : NoId; }
+	FOptionalDeclId					operator[](FOptionalStructSchemaId Schema) const	{ return Schema ? ToOptional((*this)[Schema.Get()]) : NoId; }
+	
+	int32							Num() const											{ return Ids.Num(); }
+	TConstArrayView<FDeclId>		GetDeclIds(uint32 NumStructs) const					{ return MakeArrayView(reinterpret_cast<const FDeclId*>(Ids.GetData()), NumStructs); }
+	TConstArrayView<FStructId>		GetStructIds(uint32 NumStructs) const				{ return MakeArrayView(reinterpret_cast<const FStructId*>(Ids.GetData()), NumStructs); }
+	TConstArrayView<FEnumId>		GetEnumIds(uint32 NumEnums) const					{ return MakeArrayView(reinterpret_cast<const FEnumId*>(Ids.GetData() + Ids.Num() - NumEnums), NumEnums); }
+};
 
 } // namespace PlainProps

@@ -16,7 +16,7 @@ public:
 
 	FPropertyTablePropertyNameColumn( const TSharedRef< IPropertyTable >& InTable );
 
-	virtual ~FPropertyTablePropertyNameColumn() {}
+	virtual ~FPropertyTablePropertyNameColumn() = default;
 
 	//~ Begin IPropertyTableColumn Interface
 

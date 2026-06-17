@@ -12,6 +12,7 @@
 #include "MaterialX/MaterialXUtils/MaterialXOpenPBRSurfaceShader.h"
 #include "MaterialX/MaterialXUtils/MaterialXSurfaceShader.h"
 #include "MaterialX/MaterialXUtils/MaterialXStandardSurfaceShader.h"
+#include "MaterialX/MaterialXUtils/MaterialXGltfPbr.h"
 #include "MaterialX/MaterialXUtils/MaterialXUsdPreviewSurfaceShader.h"
 #include "MaterialX/MaterialXUtils/MaterialXSurfaceUnlitShader.h"
 #include "MaterialX/MaterialXUtils/MaterialXPointLightShader.h"
@@ -23,9 +24,10 @@
 #include "MaterialX/MaterialXUtils/MaterialXVolumeShader.h"
 #include "MaterialX/MaterialXUtils/MaterialXVolumeMaterial.h"
 
-#include "InterchangeMaterialDefinitions.h"
-#include "InterchangeImportLog.h"
+#include "InterchangeAnalyticsHandlerBase.h"
 #include "InterchangeHelper.h"
+#include "InterchangeImportLog.h"
+#include "InterchangeMaterialDefinitions.h"
 
 #define LOCTEXT_NAMESPACE "InterchangeMaterialXManager"
 
@@ -54,7 +56,7 @@ FMaterialXManager::FMaterialXManager()
 	   {{TEXT(""),                            TEXT("inhigh")},      ExpressionInput(UE::Expressions::Inputs::InputHigh)},
 	   {{TEXT(""),                            TEXT("lacunarity")},  ExpressionInput(UE::Expressions::Inputs::Lacunarity)},
 	   {{TEXT(""),                            TEXT("low")},         ExpressionInput(UE::Expressions::Inputs::Min)},
-	   {{TEXT(""),                            TEXT("lumacoeffs")},  ExpressionInput(UE::Expressions::Inputs::LuminanceFactors)}, // for the moment not yet handled by Interchange, because of the attribute being an advanced pin
+	   {{TEXT(""),                            TEXT("lumacoeffs")},  ExpressionInput(UE::Expressions::Inputs::LuminanceFactors)},
 	   {{TEXT(""),                            TEXT("mix")},         ExpressionInput(UE::Expressions::Inputs::Alpha)},
 	   {{TEXT(""),                            TEXT("offset")},      ExpressionInput(UE::Expressions::Inputs::Offset)},
 	   {{TEXT(""),                            TEXT("pivot")},       ExpressionInput(UE::Expressions::Inputs::Pivot)},
@@ -76,6 +78,7 @@ FMaterialXManager::FMaterialXManager()
 	   {{TEXT(""),                            TEXT("value2")},      ExpressionInput(UE::Expressions::Inputs::B)},
 	   {{mx::Category::Atan2,                 TEXT("iny")},         ExpressionInput(UE::Expressions::Inputs::Y)},
 	   {{mx::Category::Atan2,                 TEXT("inx")},         ExpressionInput(UE::Expressions::Inputs::X)},
+	   {{mx::Category::Fractal2D,             TEXT("texcoord")},    ExpressionInput(UE::Expressions::Inputs::Position)},
 	   {{mx::Category::HeightToNormal,        TEXT("scale")},       ExpressionInput(*UE::Interchange::Materials::Standard::Nodes::NormalFromHeightMap::Inputs::Intensity.ToString())},
 	   {{mx::Category::IfGreater,             TEXT("in1")},         ExpressionInput(UE::Expressions::Inputs::AGreaterThanB)},
 	   {{mx::Category::IfGreater,             TEXT("in2")},         ExpressionInput(UE::Expressions::Inputs::ALessThanB)},     //another input is added for the case 'equal', see ConnectIfGreater
@@ -83,8 +86,8 @@ FMaterialXManager::FMaterialXManager()
 	   {{mx::Category::IfGreaterEq,           TEXT("in2")},         ExpressionInput(UE::Expressions::Inputs::ALessThanB)},
 	   {{mx::Category::IfEqual,               TEXT("in1")},         ExpressionInput(UE::Expressions::Inputs::AEqualsB)},
 	   {{mx::Category::IfEqual,               TEXT("in2")},         ExpressionInput(UE::Expressions::Inputs::ALessThanB)},     // another input is added for the case 'greater', see ConnectIfEqual
-	   {{mx::Category::Inside,                TEXT("in")},          ExpressionInput(UE::Expressions::Inputs::A)},			  // Inside is treated as a Multiply node
-	   {{mx::Category::Inside,                TEXT("mask")},        ExpressionInput(UE::Expressions::Inputs::B)},			  // Inside is treated as a Multiply node
+	   {{mx::Category::Inside,                TEXT("in")},          ExpressionInput(UE::Expressions::Inputs::A)},			   // Inside is treated as a Multiply node
+	   {{mx::Category::Inside,                TEXT("mask")},        ExpressionInput(UE::Expressions::Inputs::B)},			   // Inside is treated as a Multiply node
 	   {{mx::Category::Invert,                TEXT("amount")},      ExpressionInput(UE::Expressions::Inputs::A)},
 	   {{mx::Category::Invert,                TEXT("in")},          ExpressionInput(UE::Expressions::Inputs::B)},
 	   {{mx::Category::Mix,                   TEXT("fg")},          ExpressionInput(UE::Expressions::Inputs::B)},
@@ -97,8 +100,8 @@ FMaterialXManager::FMaterialXManager()
 	   {{mx::Category::Normalize,             TEXT("in")},          ExpressionInput(UE::Expressions::Inputs::VectorInput)},
 	   {{mx::Category::NormalMap,             TEXT("in")},          ExpressionInput(UE::Expressions::Inputs::Normal)},
 	   {{mx::Category::NormalMap,             TEXT("scale")},       ExpressionInput(UE::Expressions::Inputs::Flatness)},
-	   {{mx::Category::Outside,               TEXT("in")},          ExpressionInput(UE::Expressions::Inputs::A)},			  // Outside is treated as Multiply node
-	   {{mx::Category::Outside,               TEXT("mask")},        ExpressionInput(UE::Expressions::Inputs::B)},			  // Outside is treated as Multiply node
+	   {{mx::Category::Outside,               TEXT("in")},          ExpressionInput(UE::Expressions::Inputs::A)},			   // Outside is treated as Multiply node
+	   {{mx::Category::Outside,               TEXT("mask")},        ExpressionInput(UE::Expressions::Inputs::B)},			   // Outside is treated as Multiply node
 	   {{mx::Category::Power,                 TEXT("in1")},         ExpressionInput(UE::Expressions::Inputs::Base)},
 	   {{mx::Category::Power,                 TEXT("in2")},         ExpressionInput(UE::Expressions::Inputs::Exponent)},
 	   {{mx::Category::Refract,               TEXT("in")},          ExpressionInput(UE::Expressions::Inputs::RayDirection)},
@@ -106,10 +109,6 @@ FMaterialXManager::FMaterialXManager()
 	   {{mx::Category::Refract,               TEXT("ior")},         ExpressionInput(UE::Expressions::Inputs::RefractiveIndexOrigin)},
 	   {{mx::Category::Rotate2D,              TEXT("in")},          ExpressionInput(UE::Expressions::Inputs::Coordinate)},
 	   {{mx::Category::Rotate2D,              TEXT("amount")},      ExpressionInput(UE::Expressions::Inputs::Time)},
-	   {{mx::Category::Rotate3D,              TEXT("amount")},      ExpressionInput(UE::Expressions::Inputs::RotationAngle)},
-	   {{mx::Category::Rotate3D,              TEXT("axis")},		ExpressionInput(UE::Expressions::Inputs::NormalizedRotationAxis)},
-	   {{mx::Category::Rotate3D,              TEXT("in")},          ExpressionInput(UE::Expressions::Inputs::Position)},
-	   {{mx::Category::Saturate,              TEXT("amount")},      ExpressionInput(UE::Expressions::Inputs::Fraction)},
 	   {{mx::Category::Smoothstep,            TEXT("in")},          ExpressionInput(UE::Expressions::Inputs::Value)},
 	   {{mx::Category::Separate2,             TEXT("in")},          ExpressionInput(UE::Expressions::Inputs::Float2)},
 	   {{mx::Category::Separate3,             TEXT("in")},          ExpressionInput(UE::Expressions::Inputs::Float3)},
@@ -192,18 +191,14 @@ FMaterialXManager::FMaterialXManager()
 		{mx::Category::RampTB,       UE::Expressions::Names::MaterialXRampTopBottom},
 		{mx::Category::SplitLR,      UE::Expressions::Names::MaterialXSplitLeftRight},
 		{mx::Category::SplitTB,      UE::Expressions::Names::MaterialXSplitTopBottom},
-		// Procedural3D nodes
-		{mx::Category::Fractal3D,    UE::Expressions::Names::MaterialXFractal3D},
 		// Geometric nodes 
 		{mx::Category::GeomColor,    UE::Expressions::Names::VertexColor},
 		// Adjustment nodes,
 		{mx::Category::Contrast,     UE::Expressions::Names::Contrast},
 		{mx::Category::HsvToRgb,     UE::Expressions::Names::HsvToRgb},
-		{mx::Category::Luminance,    UE::Expressions::Names::MaterialXLuminance},
 		{mx::Category::Range,        UE::Expressions::Names::MaterialXRange},
 		{mx::Category::Remap,        UE::Expressions::Names::MaterialXRemap},
 		{mx::Category::RgbToHsv,     UE::Expressions::Names::RgbToHsv},
-		{mx::Category::Saturate,     UE::Expressions::Names::Desaturation},
 		{mx::Category::Smoothstep,   UE::Expressions::Names::SmoothStep}
 	}
 	, MaterialXContainerDelegates {
@@ -211,6 +206,7 @@ FMaterialXManager::FMaterialXManager()
 		{mx::Category::Surface, FMaterialXManager::FOnGetMaterialXInstance::CreateStatic(&FMaterialXSurfaceShader::MakeInstance)},
 		{mx::Category::SurfaceUnlit, FMaterialXManager::FOnGetMaterialXInstance::CreateStatic(&FMaterialXSurfaceUnlitShader::MakeInstance)},
 		{mx::Category::StandardSurface, FMaterialXManager::FOnGetMaterialXInstance::CreateStatic(&FMaterialXStandardSurfaceShader::MakeInstance)},
+		{mx::Category::GltfPbr, FMaterialXManager::FOnGetMaterialXInstance::CreateStatic(&FMaterialXGltfPbr::MakeInstance)},
 		{mx::Category::UsdPreviewSurface, FMaterialXManager::FOnGetMaterialXInstance::CreateStatic(&FMaterialXUsdPreviewSurfaceShader::MakeInstance)},
 		{mx::Category::Displacement, FMaterialXManager::FOnGetMaterialXInstance::CreateStatic(&FMaterialXDisplacementShader::MakeInstance)},
 		{mx::Category::Mix, FMaterialXManager::FOnGetMaterialXInstance::CreateStatic(&FMaterialXMixShader::MakeInstance)},
@@ -260,6 +256,7 @@ FMaterialXManager::FMaterialXManager()
 		// Math																								
 		{mx::Category::Place2D,							FMaterialXMaterialFunction{TInPlaceType<FString>{}, MaterialFunctionPackage(UE::MaterialFunctions::Path::MxPlace2D)}},
 		{mx::Category::Refract,							FMaterialXMaterialFunction{TInPlaceType<FString>{}, MaterialFunctionPackage(UE::MaterialFunctions::Path::Refract)}},
+		{mx::Category::Rotate3D,						FMaterialXMaterialFunction{TInPlaceType<FString>{}, MaterialFunctionPackage(UE::MaterialFunctions::Path::MxRotate3D)}},
 		// ColorTransform																					
 		{mx::Category::ACEScgToLinRec709,				FMaterialXMaterialFunction{TInPlaceType<FString>{}, MaterialFunctionPackage(UE::MaterialFunctions::Path::MxACEScgToRec709)}},
 		{mx::Category::AdobeRgbToLinRec709,				FMaterialXMaterialFunction{TInPlaceType<FString>{}, MaterialFunctionPackage(UE::MaterialFunctions::Path::MxAdobeRGBToRec709)}},
@@ -290,6 +287,7 @@ FMaterialXManager::FMaterialXManager()
 	, CategoriesToSkip {
 		mx::Category::ACEScgToLinRec709,
 		mx::Category::AdobeRgbToLinRec709,
+		mx::Category::Blur,
 		mx::Category::Checkerboard,
 		mx::Category::ChiangHairAbsorptionFromColor,
 		mx::Category::ChiangHairRoughness,
@@ -299,9 +297,12 @@ FMaterialXManager::FMaterialXManager()
 		mx::Category::Distance,
 		mx::Category::DeonHairAbsorptionFromMelanin,
 		mx::Category::Extract,
+		mx::Category::Fractal2D,
 		mx::Category::Fractal3D,
+		mx::Category::GltfPbr,
 		mx::Category::GoochShade,
 		mx::Category::HsvAdjust,
+		mx::Category::LatLongImage,
 		mx::Category::Line,
 		mx::Category::LinAdobeRgbToLinRec709,
 		mx::Category::LinDisplayP3ToLinRec709,
@@ -317,7 +318,6 @@ FMaterialXManager::FMaterialXManager()
 		mx::Category::RandomColor,
 		mx::Category::Range,
 		mx::Category::Refract,
-		mx::Category::Saturate,
 		mx::Category::Separate2,
 		mx::Category::Separate3,
 		mx::Category::Separate4,
@@ -343,7 +343,6 @@ FMaterialXManager::FMaterialXManager()
 		mx::Category::IfGreaterEq,
 		mx::Category::Max,
 		mx::Category::Min,
-		mx::Category::Rotate3D,
 		mx::Category::Sub,
 	}
 	, NodeInputsToRemove{
@@ -418,7 +417,7 @@ namespace
 			}
 			else
 			{
-				UE_LOG(LogInterchangeImport, Error, TEXT("%s"), UTF8_TO_TCHAR(MaterialXMessage.c_str()));
+				UE_LOGF(LogInterchangeImport, Error, "%ls", UTF8_TO_TCHAR(MaterialXMessage.c_str()));
 			}
 			return false;
 		}
@@ -446,7 +445,7 @@ namespace
 					}
 					else
 					{
-						UE_LOG(LogInterchangeImport, Error, TEXT("<%s> has no matching NodeDef, aborting import..."), UTF8_TO_TCHAR(Node->getName().c_str()));
+						UE_LOGF(LogInterchangeImport, Error, "<%ls> has no matching NodeDef, aborting import...", UTF8_TO_TCHAR(Node->getName().c_str()));
 					}
 					return false;
 				}
@@ -462,7 +461,7 @@ namespace
 					}
 					else
 					{
-						UE_LOG(LogInterchangeImport, Error, TEXT("<%s> has no matching TypeDef, aborting import..."), UTF8_TO_TCHAR(Node->getName().c_str()));
+						UE_LOGF(LogInterchangeImport, Error, "<%ls> has no matching TypeDef, aborting import...", UTF8_TO_TCHAR(Node->getName().c_str()));
 					}
 					return false;
 				}
@@ -505,7 +504,7 @@ bool FMaterialXManager::Translate(const FString& Filename, UInterchangeBaseNodeC
 			}
 			else
 			{
-				UE_LOG(LogInterchangeImport, Error, TEXT("Couldn't load MaterialX libraries from %s"), UTF8_TO_TCHAR(MaterialXFolder.asString().c_str()));
+				UE_LOGF(LogInterchangeImport, Error, "Couldn't load MaterialX libraries from %ls", UTF8_TO_TCHAR(MaterialXFolder.asString().c_str()));
 			}
 			return false;
 		}
@@ -539,7 +538,7 @@ bool FMaterialXManager::Translate(const FString& Filename, UInterchangeBaseNodeC
 		}
 		else
 		{
-			UE_LOG(LogInterchangeImport, Error, TEXT("%s"), UTF8_TO_TCHAR(Exception.what()));
+			UE_LOGF(LogInterchangeImport, Error, "%ls", UTF8_TO_TCHAR(Exception.what()));
 		}
 	}
 
@@ -550,6 +549,8 @@ bool FMaterialXManager::Translate(MaterialX::DocumentPtr Document, UInterchangeB
 {
 	bool bIsDocumentValid;
 	UE::Interchange::FScopedLambda ScopedLambda([this](){TextureNodeUids.Empty();});
+
+	TArray<FAnalyticsEventAttribute> AnalyticsAttributes;
 
 	try
 	{
@@ -587,6 +588,7 @@ bool FMaterialXManager::Translate(MaterialX::DocumentPtr Document, UInterchangeB
 					{
 						ShaderTranslator->SetTranslator(Translator);
 						ShaderTranslator->Translate(Node);
+						ShaderTranslator->CollectAnalytics(AnalyticsAttributes);
 					}
 				}
 			}
@@ -600,11 +602,17 @@ bool FMaterialXManager::Translate(MaterialX::DocumentPtr Document, UInterchangeB
 			UInterchangeResultError_Generic* Message = Translator->AddMessage<UInterchangeResultError_Generic>();
 			Message->Text = FText::Format(LOCTEXT("MaterialXException", "{0}"),
 										  FText::FromString(Exception.what()));
+			AnalyticsAttributes.Emplace(TEXT("MaterialXFail"), TEXT("[FAILED] MaterialX Document invalid"));
 		}
 		else
 		{
-			UE_LOG(LogInterchangeImport, Error, TEXT("%s"), UTF8_TO_TCHAR(Exception.what()));
+			UE_LOGF(LogInterchangeImport, Error, "%ls", UTF8_TO_TCHAR(Exception.what()));
 		}
+	}
+
+	if (Translator && Translator->AnalyticsHandler)
+	{
+		Translator->AnalyticsHandler->Append(TEXT("Interchange.Usage.Import.MaterialX"), AnalyticsAttributes);
 	}
 
 	return bIsDocumentValid;
@@ -760,13 +768,13 @@ namespace UE::Interchange::MaterialX
 				{
 					if(!FSoftObjectPath(FunctionPath).TryLoad())
 					{
-						UE_LOG(LogInterchangeImport, Warning, TEXT("Couldn't load %s"), *FunctionPath);
+						UE_LOGF(LogInterchangeImport, Warning, "Couldn't load %ls", *FunctionPath);
 						bAllLoaded = false;
 					}
 				}
 				else
 				{
-					UE_LOG(LogInterchangeImport, Warning, TEXT("Couldn't find %s"), *FunctionPath);
+					UE_LOGF(LogInterchangeImport, Warning, "Couldn't find %ls", *FunctionPath);
 					bAllLoaded = false;
 				}
 			}

@@ -86,7 +86,7 @@ static TAutoConsoleVariable<int32> CVarOIT_SortedPixels_Method(
 
 static TAutoConsoleVariable<float> CVarOIT_SortedPixels_TransmittanceThreshold(
 	TEXT("r.OIT.SortedPixels.TransmittanceThreshold"),
-	0.05,
+	0.05f,
 	TEXT("Remove translucent rendering surfaces when the accumulated thransmittance is below this threshold"),
 	ECVF_RenderThreadSafe);
 
@@ -158,7 +158,7 @@ static void AddOITPixelDebugPass(
 
 	FComputeShaderUtils::AddPass(
 		GraphBuilder,
-		RDG_EVENT_NAME("Translucency::OITDebug(Pixel,%s)", !!(OITData.PassType & OITPass_SeperateTranslucency) ? TEXT("SeparateTransluency") : TEXT("Regular")),
+		RDG_EVENT_NAME("Translucency::OITDebug(Pixel,%s)", !!(OITData.PassType & OITPass_SeparateTranslucency) ? TEXT("SeparateTransluency") : TEXT("Regular")),
 		ComputeShader,
 		Parameters,
 		FIntVector(1, 1, 1));
@@ -207,11 +207,12 @@ static void AddInternalOITComposePass(
 	FRDGTextureRef OutLightingTexture,
 	FRDGTextureRef OutTransmittanceTexture)
 {
-	const bool bValidSceneColor = OutColorTexture && OutColorTexture->Desc.NumSamples == 1;
-	const bool bValidModulateColor = OutLightingTexture && OutLightingTexture->Desc.NumSamples == 1 && OutTransmittanceTexture && OutTransmittanceTexture->Desc.NumSamples == 1;
-	const bool bModulate = bValidModulateColor;
+	if (!OutColorTexture && !OutLightingTexture) return;
 
-	if (!(bValidSceneColor || bValidModulateColor) ||
+	const bool bValidSceneColor = OutColorTexture && OutColorTexture->Desc.NumSamples == 1;
+	const bool bModulate = OutLightingTexture && OutLightingTexture->Desc.NumSamples == 1 && OutTransmittanceTexture && OutTransmittanceTexture->Desc.NumSamples == 1;
+
+	if (!(bValidSceneColor || bModulate) ||
 		!OITData.SampleDataTexture ||
 		!OITData.SampleCountTexture)
 		return;
@@ -248,7 +249,7 @@ static void AddInternalOITComposePass(
 	const FIntVector DispatchCount = FIntVector(FMath::DivideAndRoundUp(Resolution.X, GroupSize), FMath::DivideAndRoundUp(Resolution.Y, GroupSize), 1);
 	FComputeShaderUtils::AddPass(
 		GraphBuilder,
-		RDG_EVENT_NAME("Translucency::OITCombine(%s)", !!(OITData.PassType & OITPass_SeperateTranslucency) ? TEXT("SeparateTransluency") : TEXT("Regular")),
+		RDG_EVENT_NAME("Translucency::OITCombine(%s)", !!(OITData.PassType & OITPass_SeparateTranslucency) ? TEXT("SeparateTransluency") : TEXT("Regular")),
 		ComputeShader,
 		Parameters,
 		DispatchCount);
@@ -494,7 +495,7 @@ public:
 
 	static bool SupportDebugMode(EShaderPlatform InPlatform)
 	{
-		return ShaderPrint::IsSupported(InPlatform) && !IsHlslccShaderPlatform(InPlatform);
+		return ShaderPrint::IsSupported(InPlatform);
 	}
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters) 
@@ -712,12 +713,12 @@ static void AddOITSortTriangleIndexPass(
 	{
 		// Compute the primitive Min/Max-Z value in view space. This domain is sliced for sorting
 		const FBoxSphereBounds& Bounds = MeshBatch.Proxy->GetBounds();
-		const FBoxSphereBounds& ViewBounds = Bounds.TransformBy(View.ViewMatrices.GetViewMatrix());
+		const FBoxSphereBounds& ViewBounds = Bounds.TransformBy(View.ViewMatrices.GetWorldToView());
 		const float ViewBoundMinZ = ViewBounds.GetBox().Min.Z;
 		const float ViewBoundMaxZ = ViewBounds.GetBox().Max.Z;
 
 		FOITSortTriangleIndex_ScanCS::FParameters* Parameters = GraphBuilder.AllocParameters<FOITSortTriangleIndex_ScanCS::FParameters>();
-		Parameters->LocalToView				= FMatrix44f(MeshBatch.Proxy->GetLocalToWorld() * View.ViewMatrices.GetViewMatrix());
+		Parameters->LocalToView				= FMatrix44f(MeshBatch.Proxy->GetLocalToWorld() * View.ViewMatrices.GetWorldToView());
 		Parameters->LocalToWorld 			= FMatrix44f(MeshBatch.Proxy->GetLocalToWorld());
 		Parameters->SourcePrimitiveType		= Allocation.SourcePrimitiveType == PT_TriangleStrip ? 1u : 0u;
 		Parameters->NumPrimitives			= Allocation.NumPrimitives;
@@ -739,7 +740,7 @@ static void AddOITSortTriangleIndexPass(
 		// Debug
 		if (bDebugEnable)
 		{
-			Parameters->ViewToWorld		= FMatrix44f(View.ViewMatrices.GetViewMatrix().Inverse());	 // LWC_TODO: Precision loss?
+			Parameters->ViewToWorld		= FMatrix44f(View.ViewMatrices.GetWorldToView().Inverse());	 // LWC_TODO: Precision loss?
 			Parameters->WorldBound_Min	= (FVector3f)Bounds.GetBox().Min;
 			Parameters->WorldBound_Max	= (FVector3f)Bounds.GetBox().Max;
 			Parameters->ViewBound_Min	= (FVector3f)ViewBounds.GetBox().Min;
@@ -984,7 +985,7 @@ namespace OIT
 		// Allocate OIT data		
 		Out.PassType = PassTypeBits & PassType ? PassType : OITPass_None;
 		if (PassTypeBits & OITPass_RegularTranslucency)  Out.SupportedPass |= OITPass_RegularTranslucency;
-		if (PassTypeBits & OITPass_SeperateTranslucency) Out.SupportedPass |= OITPass_SeperateTranslucency;
+		if (PassTypeBits & OITPass_SeparateTranslucency) Out.SupportedPass |= OITPass_SeparateTranslucency;
 
 		if (Out.PassType != OITPass_None)
 		{

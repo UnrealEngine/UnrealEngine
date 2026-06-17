@@ -111,6 +111,16 @@ namespace EpicGames.Core.Telemetry
 
 			return urlParameters;
 		}
+
+		/// <summary>
+		/// Direct access to override the App ID.
+		/// This is used to redirect telemetry data in Databricks.
+		/// </summary>
+		/// <param name="appId"></param>
+		public void OverrideAppId(string appId)
+		{
+			AppId = appId;
+		}
 	}
 
 	/// <summary>
@@ -351,7 +361,7 @@ namespace EpicGames.Core.Telemetry
 		/// </summary>
 		public Uri BaseAddress { get; set; }
 
-		private readonly Timer _autoFlushTimer = new Timer();
+		private readonly Timer _autoFlushTimer = new();
 
 		/// <summary>
 		/// Length of an empty data router post when serialized to json
@@ -362,7 +372,7 @@ namespace EpicGames.Core.Telemetry
 			{
 				if (s_dataRouterPostEmptyJsonLength < 0)
 				{
-					DataRouterPost emptyPost = new DataRouterPost();
+					DataRouterPost emptyPost = new();
 					s_dataRouterPostEmptyJsonLength = JsonSerializer.Serialize(emptyPost).Length;
 				}
 				return s_dataRouterPostEmptyJsonLength;
@@ -375,17 +385,20 @@ namespace EpicGames.Core.Telemetry
 		/// </summary>
 		private void SetHttpClientHeaders()
 		{
-			Assembly? entryAssembly = Assembly.GetEntryAssembly();
-			if (entryAssembly != null)
+			if (HttpClient.DefaultRequestHeaders.UserAgent.Count == 0)
 			{
-				string productName = String.IsNullOrEmpty(entryAssembly.GetName().Name) ? GetType().Name : entryAssembly.GetName().Name!;
-				string productVersion = entryAssembly.GetName().Version == null ? "1.0.0.0" : entryAssembly.GetName().Version!.ToString();
-				ProductInfoHeaderValue userAgent = new ProductInfoHeaderValue(productName, productVersion);
-				HttpClient.DefaultRequestHeaders.UserAgent.Add(userAgent);
-			}
-			else
-			{
-				HttpClient.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue(GetType().Name, "1.0.0.0"));
+				Assembly? entryAssembly = Assembly.GetEntryAssembly();
+				if (entryAssembly != null)
+				{
+					string productName = String.IsNullOrEmpty(entryAssembly.GetName().Name) ? GetType().Name : entryAssembly.GetName().Name!;
+					string productVersion = entryAssembly.GetName().Version == null ? "1.0.0.0" : entryAssembly.GetName().Version!.ToString();
+					ProductInfoHeaderValue userAgent = new(productName, productVersion);
+					HttpClient.DefaultRequestHeaders.UserAgent.Add(userAgent);
+				}
+				else
+				{
+					HttpClient.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue(GetType().Name, "1.0.0.0"));
+				}
 			}
 		}
 
@@ -459,7 +472,7 @@ namespace EpicGames.Core.Telemetry
 		{
 			outPostsList = [];
 
-			SerializedDataRouterPost currentBatch = new SerializedDataRouterPost();
+			SerializedDataRouterPost currentBatch = new();
 
 			int currentBatchSize = DataRouterPostEmptyJsonLength;
 
@@ -506,7 +519,7 @@ namespace EpicGames.Core.Telemetry
 		/// <returns>Http responce</returns>
 		private async Task<HttpResponseMessage> PostRequestAsync(string postDataKey, string jsonBody)
 		{
-			using HttpRequestMessage postRequest = new HttpRequestMessage(HttpMethod.Post, $"{BaseAddress}?{postDataKey}");
+			using HttpRequestMessage postRequest = new(HttpMethod.Post, $"{BaseAddress}?{postDataKey}");
 			postRequest.Content = new StringContent(jsonBody, System.Text.Encoding.UTF8, "application/json");
 			return await HttpClient.SendAsync(postRequest);
 		}
@@ -517,7 +530,7 @@ namespace EpicGames.Core.Telemetry
 		/// <returns>Http responce</returns>
 		private async Task<HttpResponseMessage> HeadRequestAsync()
 		{
-			using HttpRequestMessage headRequest = new HttpRequestMessage(HttpMethod.Head, $"{BaseAddress}");
+			using HttpRequestMessage headRequest = new(HttpMethod.Head, $"{BaseAddress}");
 			return await Task.Run(async () => await HttpClient.SendAsync(headRequest));
 		}
 
@@ -527,7 +540,7 @@ namespace EpicGames.Core.Telemetry
 		/// <returns></returns>
 		public virtual async Task FlushEventsAsync()
 		{
-			ConcurrentDictionary<string, DataRouterPost> posts = new ConcurrentDictionary<string, DataRouterPost>();
+			ConcurrentDictionary<string, DataRouterPost> posts = new();
 			DataRouterEvent? eventData;
 			while (EventsQueue.TryDequeue(out eventData))
 			{
@@ -553,7 +566,7 @@ namespace EpicGames.Core.Telemetry
 				return;
 			}
 
-			JsonSerializerOptions serializeOptions = new JsonSerializerOptions
+			JsonSerializerOptions serializeOptions = new()
 			{
 				WriteIndented = false,
 				Converters =

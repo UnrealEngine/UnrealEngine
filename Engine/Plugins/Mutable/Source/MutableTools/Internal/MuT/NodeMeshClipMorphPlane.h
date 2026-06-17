@@ -6,7 +6,7 @@
 #include "MuR/RefCounted.h"
 #include "MuT/Node.h"
 #include "MuT/NodeMesh.h"
-#include "MuT/NodeModifierMeshClipMorphPlane.h"
+#include "MuT/NodeSurfaceModifierMeshClipMorphPlane.h"
 
 #define UE_API MUTABLETOOLS_API
 
@@ -48,13 +48,13 @@ namespace UE::Mutable::Private
 
 		//! Define the root bone of the subhierarchy of the mesh that will be affected.
 		//! Only one of Box or Bone Hierarchy can be used (the last one set)
-		UE_API void SetVertexSelectionBone(const FBoneName& BoneId, float maxEffectRadius);
+		UE_API void SetVertexSelectionBone(FName BoneId, float maxEffectRadius);
 
 
 	protected:
 
 		/** Forbidden. Manage with the Ptr<> template. */
-		~NodeMeshClipMorphPlane() {}
+		~NodeMeshClipMorphPlane() = default;
 
 	private:
 

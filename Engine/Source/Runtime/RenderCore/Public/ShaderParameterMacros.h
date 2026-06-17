@@ -50,64 +50,9 @@ IMPLEMENT_ALIGNED_TYPE(8);
 IMPLEMENT_ALIGNED_TYPE(16);
 #undef IMPLEMENT_ALIGNED_TYPE
 
-
-#if PLATFORM_64BITS
-
 /** Fixed 8bytes sized and aligned pointer for shader parameters. */
 template<typename PtrType>
 using TAlignedShaderParameterPtr = typename TAlignedTypedef<PtrType, SHADER_PARAMETER_POINTER_ALIGNMENT>::Type;
-
-static_assert(sizeof(void*) == 8, "Wrong PLATFORM_64BITS settings.");
-
-#else //!PLATFORM_64BITS
-
-/** Fixed 8bytes sized pointer for shader parameters. */
-template<typename PtrType>
-class alignas(SHADER_PARAMETER_POINTER_ALIGNMENT) TAlignedShaderParameterPtr
-{
-public:
-	TAlignedShaderParameterPtr()
-	{ }
-
-	TAlignedShaderParameterPtr(const PtrType& Other)
-		: Ref(Other)
-	{ }
-
-	TAlignedShaderParameterPtr(const TAlignedShaderParameterPtr<PtrType>& Other)
-		: Ref(Other.Ref)
-	{ }
-
-	inline void operator=(const PtrType& Other)
-	{
-		Ref = Other;
-	}
-
-	inline operator PtrType&()
-	{
-		return Ref;
-	}
-
-	inline operator const PtrType&() const
-	{
-		return Ref;
-	}
-
-	inline const PtrType& operator->() const
-	{
-		return Ref;
-	}
-
-private:
-	PtrType Ref;
-	#if !PLATFORM_64BITS
-		uint32 _Padding;
-		static_assert(sizeof(void*) == 4, "Wrong PLATFORM_64BITS settings.");
-	#endif
-
-	static_assert(sizeof(PtrType) == sizeof(void*), "T should be a pointer.");
-};
-
-#endif // !PLATFORM_64BITS
 
 /** Retrieve the metadata of a UB type */
 template<class UniformBufferStructType, typename = void>
@@ -159,14 +104,6 @@ public:
 	static TUniformBufferRef<TBufferStruct> CreateEmptyUniformBufferImmediate(EUniformBufferUsage Usage)
 	{
 		return TUniformBufferRef<TBufferStruct>(RHICreateUniformBuffer(nullptr, TUniformBufferMetadataHelper<TBufferStruct>::GetStructMetadata()->GetLayoutPtr(), Usage, EUniformBufferValidation::ValidateResources));
-	}
-
-	UE_DEPRECATED(5.3, "UpdateUniformBufferImmediate requires a command list.")
-	void UpdateUniformBufferImmediate(const TBufferStruct& Value)
-	{
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		RHIUpdateUniformBuffer(GetReference(), &Value);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	void UpdateUniformBufferImmediate(FRHICommandListBase& RHICmdList, const TBufferStruct& Value)
@@ -510,11 +447,6 @@ class alignas(SHADER_PARAMETER_POINTER_ALIGNMENT) TRDGResourceAccessArray
 	using Super = TArray<ResourceAccessType, FRDGArrayAllocator>;
 public:
 	using Super::Super;
-
-private:
-#if !PLATFORM_64BITS
-	uint32 _Padding;
-#endif
 };
 
 using FRDGBufferAccessArray = TRDGResourceAccessArray<FRDGBufferAccess>;
@@ -609,9 +541,6 @@ struct FRenderTargetBinding
 		ArraySlice = InArraySlice;
 		check(Validate());
 	}
-
-	UE_DEPRECATED(5.1, "GetMipIndex has been renamed to SetMipIndex.")
-	void GetMipIndex(uint8 InMipIndex) { SetMipIndex(InMipIndex); }
 
 private:
 	/** Intentionally kept private to force setting the load action in the constructor. */
@@ -1723,6 +1652,14 @@ private:
 #define SHADER_PARAMETER_SRV_ARRAY(ShaderType,MemberName, ArrayDecl) \
 	INTERNAL_SHADER_PARAMETER_EXPLICIT(UBMT_SRV, TShaderResourceParameterTypeInfo<FRHIShaderResourceView* ArrayDecl>, FRHIShaderResourceView*,MemberName,ArrayDecl,,EShaderPrecisionModifier::Float,TEXT(#ShaderType),false)
 
+/** Adds a shader resource collection.
+ *
+ * Example:
+ *	SHADER_PARAMETER_RESOURCE_COLLECTION(FResourceCollection, MyResourceCollection)
+ */
+#define SHADER_PARAMETER_RESOURCE_COLLECTION(ShaderType,MemberName) \
+	INTERNAL_SHADER_PARAMETER_EXPLICIT(UBMT_RESOURCE_COLLECTION, TShaderResourceParameterTypeInfo<FRHIResourceCollection*>, FRHIResourceCollection*,MemberName,, = nullptr,EShaderPrecisionModifier::Float,TEXT(#ShaderType),false)
+
 /** Adds an unordered access view.
  *
  * Example:
@@ -1742,6 +1679,14 @@ private:
 
 #define SHADER_PARAMETER_SAMPLER_ARRAY(ShaderType,MemberName, ArrayDecl) \
 	INTERNAL_SHADER_PARAMETER_EXPLICIT(UBMT_SAMPLER, TShaderResourceParameterTypeInfo<FRHISamplerState* ArrayDecl>, FRHISamplerState*,MemberName,ArrayDecl,,EShaderPrecisionModifier::Float,TEXT(#ShaderType),false)
+
+/** Adds a descriptor range.
+ *
+ * Example:
+ *	SHADER_PARAMETER_DESCRIPTOR_RANGE(FDescriptorRange, MyDescriptorRange)
+ */
+#define SHADER_PARAMETER_DESCRIPTOR_RANGE(ShaderType,MemberName) \
+	INTERNAL_SHADER_PARAMETER_EXPLICIT(UBMT_DESCRIPTOR_RANGE,TShaderResourceParameterTypeInfo<FRHIDescriptorRange*>,FRHIDescriptorRange*,MemberName,,=nullptr,EShaderPrecisionModifier::Float,TEXT(#ShaderType),false)
 
 /** Adds a render graph tracked texture.
  *

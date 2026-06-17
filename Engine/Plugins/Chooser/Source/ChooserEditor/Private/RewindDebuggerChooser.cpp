@@ -4,8 +4,10 @@
 
 #include "Chooser.h"
 #include "ChooserProvider.h"
+#include "Common/ProviderLock.h"
 #include "GameFramework/Actor.h"
 #include "IGameplayProvider.h"
+#include "TraceServices/Model/Frames.h"
 
 FRewindDebuggerChooser::FRewindDebuggerChooser()
 {
@@ -15,15 +17,27 @@ FRewindDebuggerChooser::FRewindDebuggerChooser()
 void FRewindDebuggerChooser::Update(float DeltaTime, IRewindDebugger* RewindDebugger)
 {
 	const TraceServices::IAnalysisSession* AnalysisSession = RewindDebugger->GetAnalysisSession();
-	TraceServices::FAnalysisSessionReadScope SessionReadScope(*AnalysisSession);
-	
 	const FChooserProvider* ChooserProvider = AnalysisSession->ReadProvider<FChooserProvider>(FChooserProvider::ProviderName);
 	const IGameplayProvider* GameplayProvider = AnalysisSession->ReadProvider<IGameplayProvider>("GameplayProvider");
-	
-	const TraceServices::IFrameProvider& FrameProvider = TraceServices::ReadFrameProvider(*RewindDebugger->GetAnalysisSession());
-	TraceServices::FFrame Frame;
-	if (FrameProvider.GetFrameFromTime(ETraceFrameType::TraceFrameType_Game, RewindDebugger->CurrentTraceTime(), Frame))
+	if (!ChooserProvider || !GameplayProvider)
 	{
+		return;
+	}
+
+	const float CurrentTraceTime = IRewindDebugger::Instance()->CurrentTraceTime();
+
+	bool bFrameFound;
+	TraceServices::FFrame Frame;
+	{
+		TraceServices::FAnalysisSessionReadScope SessionReadScope(*AnalysisSession);
+		const TraceServices::IFrameProvider& FrameProvider = TraceServices::ReadFrameProvider(*AnalysisSession);
+		bFrameFound = FrameProvider.GetFrameFromTime(TraceFrameType_Game, CurrentTraceTime, Frame);
+	}
+
+	if (bFrameFound)
+	{
+		TraceServices::FProviderReadScopeLock ChooserProviderReadScope(*ChooserProvider);
+		TraceServices::FProviderReadScopeLock GameplayProviderReadScope(*GameplayProvider);
 		ChooserProvider->EnumerateChooserEvaluationTimelines([GameplayProvider, ChooserProvider, RewindDebugger, Frame](uint64 OwnerId, const FChooserProvider::ChooserEvaluationTimeline& ChooserEvaluationTimeline)
 		{
 			double StartTime = RewindDebugger->GetScrubTime();
@@ -69,7 +83,7 @@ void FRewindDebuggerChooser::Update(float DeltaTime, IRewindDebugger* RewindDebu
 					{
 						if (RootChooser->GetDebugTargetName() == DebugName)
 						{
-							Chooser->SetDebugSelectedRow(ChooserEvaluationData.SelectedIndex);
+							Chooser->SetDebugSelectedRows(ChooserEvaluationData.SelectedIndices);
 							Chooser->SetDebugTestValuesValid(true);
 
 							ChooserProvider->ReadChooserValueTimeline(OwnerId, [StartTime, EndTime, Chooser, &ChooserEvaluationData](const FChooserProvider::ChooserValueTimeline& ValueTimeline)

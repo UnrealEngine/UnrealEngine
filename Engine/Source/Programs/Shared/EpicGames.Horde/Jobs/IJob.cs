@@ -488,7 +488,7 @@ namespace EpicGames.Horde.Jobs
 			{
 				IReadOnlyDictionary<NodeRef, IJobStep> stepForNode = GetStepForNodeMap(job);
 
-				List<IJobStep> steps = new List<IJobStep>();
+				List<IJobStep> steps = [];
 				foreach (NodeRef aggregateNodeRef in aggregate.Nodes)
 				{
 					IJobStep? step;
@@ -611,12 +611,12 @@ namespace EpicGames.Horde.Jobs
 		/// <returns>Map of <see cref="NodeRef"/> to <see cref="IJobStep"/></returns>
 		public static IReadOnlyDictionary<NodeRef, IJobStep> GetStepForNodeMap(this IJob job)
 		{
-			Dictionary<NodeRef, IJobStep> stepForNode = new Dictionary<NodeRef, IJobStep>();
+			Dictionary<NodeRef, IJobStep> stepForNode = [];
 			foreach (IJobStepBatch batch in job.Batches)
 			{
 				foreach (IJobStep batchStep in batch.Steps)
 				{
-					NodeRef batchNodeRef = new NodeRef(batch.GroupIdx, batchStep.NodeIdx);
+					NodeRef batchNodeRef = new(batch.GroupIdx, batchStep.NodeIdx);
 					stepForNode[batchNodeRef] = batchStep;
 				}
 			}
@@ -668,7 +668,7 @@ namespace EpicGames.Horde.Jobs
 				INodeGroup group = graph.Groups[batch.GroupIdx];
 
 				// Step through the batch, keeping track of the time that things finish.
-				TimingInfo timingInfo = new TimingInfo();
+				TimingInfo timingInfo = new();
 
 				// Wait for the dependencies for the batch to start
 				HashSet<INode> dependencyNodes = batch.GetStartDependencies(graph.Groups);
@@ -736,7 +736,7 @@ namespace EpicGames.Horde.Jobs
 					timingInfo.AverageTotalTimeToComplete = timingInfo.AverageTotalTimeToComplete + NullableTimeSpanFromSeconds(stepTimingInfo?.AverageDuration);
 
 					// Add it to the lookup
-					TimingInfo nodeTimingInfo = new TimingInfo(timingInfo);
+					TimingInfo nodeTimingInfo = new(timingInfo);
 					nodeTimingInfo.StepTiming = stepTimingInfo;
 					nodeToTimingInfo[node] = nodeTimingInfo;
 				}
@@ -753,7 +753,7 @@ namespace EpicGames.Horde.Jobs
 		/// <remarks>Any steps not in a terminal state (<see cref="JobStepState.Completed"/>, <see cref="JobStepState.Aborted"/>, <see cref="JobStepState.Skipped"/>) are excluded in total counts except <see cref="JobStepsCompletionInfo.StepTotalCount"/>.</remarks>
 		public static JobStepsCompletionInfo GetStepCompletionInfo(this IJob job)
 		{
-			JobStepsCompletionInfo jobStepsCompletionInfo = new JobStepsCompletionInfo();
+			JobStepsCompletionInfo jobStepsCompletionInfo = new();
 
 			foreach (IJobStepBatch batch in job.Batches)
 			{
@@ -898,12 +898,12 @@ namespace EpicGames.Horde.Jobs
 			if (labelIdx != -1 && labelIdx != graph.Labels.Count)
 			{
 				// Return all the nodes included by the label
-				return new HashSet<NodeRef>(graph.Labels[labelIdx].IncludedNodes);
+				return [.. graph.Labels[labelIdx].IncludedNodes];
 			}
 			else
 			{
 				// Set of nodes which are not covered by an existing label, initially containing everything
-				HashSet<NodeRef> unlabeledNodes = new HashSet<NodeRef>();
+				HashSet<NodeRef> unlabeledNodes = [];
 				for (int groupIdx = 0; groupIdx < graph.Groups.Count; groupIdx++)
 				{
 					INodeGroup group = graph.Groups[groupIdx];
@@ -939,7 +939,7 @@ namespace EpicGames.Horde.Jobs
 			IReadOnlyDictionary<NodeRef, IJobStep> stepForNode = job.GetStepForNodeMap();
 
 			// Set of nodes which are not covered by an existing label, initially containing everything
-			HashSet<NodeRef> unlabeledNodes = new HashSet<NodeRef>();
+			HashSet<NodeRef> unlabeledNodes = [];
 			for (int groupIdx = 0; groupIdx < graph.Groups.Count; groupIdx++)
 			{
 				INodeGroup group = graph.Groups[groupIdx];
@@ -972,7 +972,7 @@ namespace EpicGames.Horde.Jobs
 				}
 
 				// Create the response
-				GetLabelStateResponse response = new GetLabelStateResponse();
+				GetLabelStateResponse response = new();
 				response.DashboardName = label.DashboardName;
 				response.DashboardCategory = label.DashboardCategory;
 				response.UgsName = label.UgsName;
@@ -1001,7 +1001,7 @@ namespace EpicGames.Horde.Jobs
 				INode node = graph.Groups[0].Nodes[0];
 				if (node.Name == IJob.SetupNodeName)
 				{
-					NodeRef nodeRef = new NodeRef(0, 0);
+					NodeRef nodeRef = new(0, 0);
 					if (unlabeledNodes.Contains(nodeRef))
 					{
 						IJobStep step = stepForNode[nodeRef];
@@ -1016,7 +1016,7 @@ namespace EpicGames.Horde.Jobs
 			// Add a response for everything not included elsewhere.
 			GetLabelState(unlabeledNodes, stepForNode, out LabelState otherState, out LabelOutcome otherOutcome);
 
-			GetDefaultLabelStateResponse defaultResponse = new GetDefaultLabelStateResponse();
+			GetDefaultLabelStateResponse defaultResponse = new();
 			defaultResponse.State = otherState;
 			defaultResponse.Outcome = otherOutcome;
 			defaultResponse.Nodes.AddRange(unlabeledNodes.Select(x => graph.GetNode(x).Name));
@@ -1034,7 +1034,7 @@ namespace EpicGames.Horde.Jobs
 		{
 			IReadOnlyDictionary<NodeRef, IJobStep> stepForNodeRef = job.GetStepForNodeMap();
 
-			List<(LabelState, LabelOutcome)> states = new List<(LabelState, LabelOutcome)>();
+			List<(LabelState, LabelOutcome)> states = [];
 			for (int idx = 0; idx < graph.Labels.Count; idx++)
 			{
 				ILabel label = graph.Labels[idx];
@@ -1096,7 +1096,7 @@ namespace EpicGames.Horde.Jobs
 		public static Dictionary<int, UgsBadgeState> GetUgsBadgeStates(this IJob job, IGraph graph, IReadOnlyList<(LabelState, LabelOutcome)> labelStates)
 #pragma warning restore IDE0060 // Remove unused parameter
 		{
-			Dictionary<int, UgsBadgeState> ugsBadgeStates = new Dictionary<int, UgsBadgeState>();
+			Dictionary<int, UgsBadgeState> ugsBadgeStates = [];
 			for (int labelIdx = 0; labelIdx < labelStates.Count; ++labelIdx)
 			{
 				if (graph.Labels[labelIdx].UgsName == null)
@@ -1163,7 +1163,7 @@ namespace EpicGames.Horde.Jobs
 		/// <param name="newOutcome">Receives the outcome of the label</param>
 		public static void GetJobState(this IJob job, IReadOnlyDictionary<NodeRef, IJobStep> stepForNode, out LabelState newState, out LabelOutcome newOutcome)
 		{
-			List<NodeRef> nodes = new List<NodeRef>();
+			List<NodeRef> nodes = [];
 			foreach (IJobStepBatch batch in job.Batches)
 			{
 				foreach (IJobStep step in batch.Steps)
@@ -1445,17 +1445,18 @@ namespace EpicGames.Horde.Jobs
 		public static HashSet<INode> GetStartDependencies(IEnumerable<INode> batchNodes, IReadOnlyList<INodeGroup> groups)
 		{
 			// Find all the nodes that this group will start with.
-			List<INode> nodes = new List<INode>(batchNodes);
+			List<INode> nodes = [.. batchNodes];
 			if (nodes.Any(x => x.RunEarly))
 			{
 				nodes.RemoveAll(x => !x.RunEarly);
 			}
 
 			// Find all their dependencies
-			HashSet<INode> dependencies = new HashSet<INode>();
+			HashSet<INode> dependencies = [];
 			foreach (INode node in nodes)
 			{
 				dependencies.UnionWith(node.InputDependencies.Select(x => groups[x.GroupIdx].Nodes[x.NodeIdx]));
+				dependencies.UnionWith(node.OptionalInputDependencies.Select(x => groups[x.GroupIdx].Nodes[x.NodeIdx]));
 				dependencies.UnionWith(node.OrderDependencies.Select(x => groups[x.GroupIdx].Nodes[x.NodeIdx]));
 			}
 
@@ -1506,6 +1507,11 @@ namespace EpicGames.Horde.Jobs
 		public IReadOnlyList<JobStepOutputRef> Inputs { get; }
 
 		/// <summary>
+		/// References to optional inputs for this node
+		/// </summary>
+		public IReadOnlyList<JobStepOutputRef> OptionalInputs { get; }
+
+		/// <summary>
 		/// List of output names
 		/// </summary>
 		public IReadOnlyList<string> OutputNames { get; }
@@ -1514,6 +1520,11 @@ namespace EpicGames.Horde.Jobs
 		/// Indices of nodes which must have succeeded for this node to run
 		/// </summary>
 		public IReadOnlyList<JobStepId> InputDependencies { get; }
+
+		/// <summary>
+		/// Indices of nodes which could have succeeded for this node to run
+		/// </summary>
+		public IReadOnlyList<JobStepId> OptionalInputDependencies { get; }
 
 		/// <summary>
 		/// Indices of nodes which must have completed for this node to run
@@ -1787,7 +1798,7 @@ namespace EpicGames.Horde.Jobs
 		/// <returns>New TimingInfo instance</returns>
 		public static TimingInfo Max(IEnumerable<TimingInfo> others)
 		{
-			TimingInfo timingInfo = new TimingInfo();
+			TimingInfo timingInfo = new();
 			timingInfo.WaitForAll(others);
 			return timingInfo;
 		}
@@ -1908,6 +1919,21 @@ namespace EpicGames.Horde.Jobs
 		/// Inline data for the report
 		/// </summary>
 		string? Content { get; }
+
+		/// <summary>
+		/// The job/step message
+		/// </summary>
+		string? Message { get; }
+
+		/// <summary>
+		/// The message severity 
+		/// </summary>
+		string? Severity { get; }
+
+		/// <summary>
+		/// The message color
+		/// </summary>
+		string? Color { get; }
 	}
 
 	/// <summary>
@@ -1926,5 +1952,14 @@ namespace EpicGames.Horde.Jobs
 
 		/// <inheritdoc/>
 		public string? Content { get; set; }
+
+		/// <inheritdoc/>
+		public string? Message { get; set; }
+
+		/// <inheritdoc/>
+		public string? Severity { get; set; }
+
+		/// <inheritdoc/>
+		public string? Color { get; set; }
 	}
 }

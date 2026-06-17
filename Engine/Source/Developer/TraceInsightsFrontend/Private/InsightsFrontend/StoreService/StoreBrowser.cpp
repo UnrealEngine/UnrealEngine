@@ -489,7 +489,7 @@ void FStoreBrowser::UpdateTraces()
 #else
 		if (TracesToUpdate.Num() > 0)
 		{
-			UE_LOG(LogInsightsFrontend, Log, TEXT("[StoreBrowser] Starting metadata update for %d trace(s)."), TracesToUpdate.Num());
+			UE_LOGF(LogInsightsFrontend, Log, "[StoreBrowser] Starting metadata update for %d trace(s).", TracesToUpdate.Num());
 			ParallelFor(TracesToUpdate.Num(), [this, &TracesToUpdate](uint32 Index)
 				{
 					UpdateMetadata(TracesToUpdate[Index]);
@@ -501,7 +501,7 @@ void FStoreBrowser::UpdateTraces()
 		Stopwatch.Stop();
 		if (TracesToUpdate.Num() > 0)
 		{
-			UE_LOG(LogInsightsFrontend, Log, TEXT("[StoreBrowser] Metadata updated in %llu ms for %d trace(s) (~%llu ms/trace)."),
+			UE_LOGF(LogInsightsFrontend, Log, "[StoreBrowser] Metadata updated in %llu ms for %d trace(s) (~%llu ms/trace).",
 				Stopwatch.GetAccumulatedTimeMs(),
 				TracesToUpdate.Num(),
 				Stopwatch.GetAccumulatedTimeMs() / TracesToUpdate.Num());
@@ -510,9 +510,9 @@ void FStoreBrowser::UpdateTraces()
 
 	StopwatchTotal.Stop();
 	const uint64 TotalTime = StopwatchTotal.GetAccumulatedTimeMs();
-	if (TotalTime > 5)
+	if (TotalTime > 100)
 	{
-		UE_LOG(LogInsightsFrontend, Log, TEXT("[StoreBrowser] Updated in %llu ms (%llu + %llu + %llu + %llu)."),
+		UE_LOGF(LogInsightsFrontend, Log, "[StoreBrowser] Updated in %llu ms (%llu + %llu + %llu + %llu).",
 			TotalTime, Step1, Step2 - Step1, Step3 - Step2, TotalTime - Step3);
 	}
 }
@@ -636,12 +636,14 @@ void FStoreBrowser::UpdateMetadata(TSharedPtr<FStoreBrowserTraceInfo> TraceInfoP
 			Trace.Platform = Analyzer.Platform;
 			Trace.AppName = Analyzer.AppName;
 			Trace.ProjectName = Analyzer.ProjectName;
-			Trace.CommandLine = Analyzer.CommandLine;
-			Trace.Branch = Analyzer.Branch;
-			Trace.BuildVersion = Analyzer.BuildVersion;
-			Trace.Changelist = Analyzer.Changelist;
 			Trace.ConfigurationType = static_cast<EBuildConfiguration>(Analyzer.ConfigurationType);
 			Trace.TargetType = static_cast<EBuildTargetType>(Analyzer.TargetType);
+			Trace.BuildVersion = Analyzer.BuildVersion;
+			Trace.Branch = Analyzer.Branch;
+			Trace.Changelist = Analyzer.Changelist;
+			Trace.EngineVersion = Analyzer.EngineVersion;
+			Trace.CommandLine = Analyzer.CommandLine;
+			Trace.VFSPaths = Analyzer.VFSPaths;
 		}
 
 		if (DataStream.Status == FDataStream::EReadStatus::StoppedByTimeLimit)
@@ -660,7 +662,7 @@ void FStoreBrowser::UpdateMetadata(TSharedPtr<FStoreBrowserTraceInfo> TraceInfoP
 	}
 
 	DataStream.Stopwatch.Stop();
-	UE_LOG(LogInsightsFrontend, Log, TEXT("[StoreBrowser] Metadata updated in %llu ms for trace \"%s\""),
+	UE_LOGF(LogInsightsFrontend, Log, "[StoreBrowser] Metadata updated in %llu ms for trace \"%ls\"",
 		DataStream.Stopwatch.GetAccumulatedTimeMs(), *Trace.Name);
 }
 

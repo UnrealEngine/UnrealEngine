@@ -61,6 +61,8 @@ struct FShapedTextOptions
 	ETextFlowDirection TextFlowDirection;
 };
 
+enum class EFontFacesLoadingPaintPolicy : uint8;
+
 
 /**
  * Base class for all widgets that use a text layout.
@@ -72,6 +74,8 @@ class UTextLayoutWidget : public UWidget
 	GENERATED_UCLASS_BODY()
 
 public:
+	DECLARE_DYNAMIC_MULTICAST_SPARSE_DELEGATE(FOnAllFontFacesFinishLoading_TextLayoutWidget, UTextLayoutWidget, OnAllFontFacesFinishLoading);
+
 	bool GetAutoWrapText() const { return AutoWrapText; }
 	float GetWrapTextAt() const { return WrapTextAt; }
 
@@ -84,6 +88,7 @@ public:
 	UMG_API void SetWrapTextAt(float InWrapTextAt);
 	UMG_API void SetLineHeightPercentage(float InLineHeightPercentage);
 	UMG_API void SetApplyLineHeightToBottomLine(bool InApplyLineHeightToBottomLine);
+	UMG_API void SetFontFacesLoadingPaintPolicy(EFontFacesLoadingPaintPolicy InFontFacesLoadingPaintPolicy);
 	UMG_API void SetMargin(const FMargin& InMargin);
 
 protected:
@@ -94,6 +99,7 @@ protected:
 	virtual void OnWrapTextAtChanged(float InWrapTextAt) {};
 	virtual void OnLineHeightPercentageChanged(float InLineHeightPercentage) {};
 	virtual void OnApplyLineHeightToBottomLineChanged(bool InApplyLineHeightToBottomLine) {};
+	virtual void OnFontFacesLoadingPaintPolicyChange(EFontFacesLoadingPaintPolicy InFontFacesLoadingPaintPolicy) {};
 	virtual void OnMarginChanged(const FMargin& InMargin) {};
 
 	/** Synchronize the properties with the given widget. A template as the Slate widgets conform to the same API, but don't derive from a common base. */
@@ -109,11 +115,21 @@ protected:
 		InWidget.SetMargin(Margin);
 		InWidget.SetLineHeightPercentage(LineHeightPercentage);
 		InWidget.SetApplyLineHeightToBottomLine(ApplyLineHeightToBottomLine);
+		InWidget.SetFontFacesLoadingPaintPolicy(FontFacesLoadingPaintPolicy);
+	}
+
+	void SlateHandleAllFontFacesFinishLoading()
+	{
+		OnAllFontFacesFinishLoading.Broadcast();
 	}
 
 	/** Controls how the text within this widget should be shaped. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Setter, Category=Localization, AdvancedDisplay, meta=(ShowOnlyInnerProperties))
 	FShapedTextOptions ShapedTextOptions;
+
+	/** Called when all font faces for the text has finished async loading. Is not called if font faces are synchronously loaded. */
+	UPROPERTY(BlueprintAssignable, Category = "Font|Event")
+	FOnAllFontFacesFinishLoading_TextLayoutWidget OnAllFontFacesFinishLoading;
 
 	/** How the text should be aligned with the margin. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, BlueprintSetter=SetJustification, Setter, Category=Appearance)
@@ -131,6 +147,10 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Setter, Category=Appearance, AdvancedDisplay)
 	bool ApplyLineHeightToBottomLine;
 
+	/** Controls how painting the text in the widget should behave when font faces for the text is still loading. */
+	UPROPERTY(EditAnywhere, Setter, Category = Font)
+	EFontFacesLoadingPaintPolicy FontFacesLoadingPaintPolicy;
+
 	/** Whether text wraps onto a new line when it's length exceeds this width; if this value is zero or negative, no wrapping occurs. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Setter, Category=Wrapping)
 	float WrapTextAt;
@@ -142,5 +162,4 @@ protected:
 	/** The amount to scale each lines height by. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Setter, Category=Appearance, AdvancedDisplay)
 	float LineHeightPercentage;
-
 };

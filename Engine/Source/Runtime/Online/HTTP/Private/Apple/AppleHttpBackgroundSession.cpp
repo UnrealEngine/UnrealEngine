@@ -11,7 +11,7 @@
 #include "AppleHttpObjc.h"
 #include "HttpManager.h"
 
-#include "IOS/IOSBackgroundURLSessionHandler.h"
+#include "BackgroundURLSessionHandler.h"
 
 @implementation FApplePlatformHttpBackgroundSessionDelegate
 

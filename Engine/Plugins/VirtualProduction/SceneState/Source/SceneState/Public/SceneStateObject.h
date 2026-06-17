@@ -22,6 +22,7 @@ struct FSceneStateExecutionContext;
 
 namespace UE::SceneState
 {
+	class FDebugger;
 	class FExecutionContextRegistry;
 }
 
@@ -84,6 +85,14 @@ public:
 	/** Gets the context registry owned by this object */
 	UE_API TSharedRef<UE::SceneState::FExecutionContextRegistry> GetContextRegistry() const;
 
+#if WITH_EDITOR
+	/** Gets the currently attached debugger, if any */
+	UE_INTERNAL UE_API TSharedPtr<UE::SceneState::FDebugger> GetDebugger() const;
+
+	/** Attaches a new debugger, detaching the old one if any */
+	void SetDebugger(const TWeakPtr<UE::SceneState::FDebugger>& InDebuggerWeak);
+#endif
+
 	//~ Begin UObject
 	UE_API virtual UWorld* GetWorld() const override final;
 	UE_API virtual void BeginDestroy() override;
@@ -107,6 +116,11 @@ private:
 
 	/** The registry containing all the execution contexts in this object */
 	TSharedPtr<UE::SceneState::FExecutionContextRegistry> ContextRegistry;
+
+#if WITH_EDITOR
+	/** Debugger attached to this object */
+	TWeakPtr<UE::SceneState::FDebugger> DebuggerWeak;
+#endif
 };
 
 #undef UE_API

@@ -15,11 +15,11 @@ public class AndroidDeviceProfileSelector : ModuleRules
 		string SecretGuid;
 		Ini.GetString("AndroidDPSBuildSettings", "SecretGuid", out SecretGuid);
 		if (!string.IsNullOrEmpty(SecretGuid))
-        {
+		{
 			PrivateDefinitions.Add("HASH_PEPPER_SECRET_GUID="+ SecretGuid);
 		}
 
-        PublicDependencyModuleNames.AddRange(
+		PublicDependencyModuleNames.AddRange(
 			new string[]
 			{
 				"Core",
@@ -45,6 +45,8 @@ public class AndroidDeviceProfileSelector : ModuleRules
 			PrivateDependencyModuleNames.Add("PIEPreviewDeviceSpecification");
 			PublicDependencyModuleNames.Add("Json");
 			PublicDependencyModuleNames.Add("JsonUtilities");
+			PrivateDependencyModuleNames.Add("RHI");
+			PrivateDependencyModuleNames.Add("ApplicationCore");
 		}
 	}
 }

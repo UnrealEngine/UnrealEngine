@@ -25,7 +25,7 @@ namespace UE::Mutable::Private
 		ASTChild color;
 		ASTChild mask;
 
-		/** Blend type used for the colour channels. */
+		/** Blend type used for the color channels. */
 		EBlendType blendType = EBlendType::BT_NONE;
 
 		/** Blend type used for the alpha channel if any. This will be applied to the alpha with the channel BlendAlphaSourceChannel of the color. */
@@ -43,8 +43,8 @@ namespace UE::Mutable::Private
 		ASTOpImageLayerColor(const ASTOpImageLayerColor&) = delete;
 		~ASTOpImageLayerColor();
 
-		virtual EOpType GetOpType() const override { return EOpType::IM_LAYERCOLOUR; }
-		virtual uint64 Hash() const override;
+		virtual EOpType GetOpType() const override { return EOpType::IM_LAYERCOLOR; }
+		virtual uint32 Hash() const override;
 		virtual bool IsEqual(const ASTOp& otherUntyped) const override;
 		virtual Ptr<ASTOp> Clone(MapChildFuncRef mapChild) const override;
 		virtual void ForEachChild(const TFunctionRef<void(ASTChild&)>) override;

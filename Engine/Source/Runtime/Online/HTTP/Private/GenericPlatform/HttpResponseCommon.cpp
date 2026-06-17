@@ -78,7 +78,7 @@ FString FHttpResponseCommon::GetHeader(const FString& HeaderName) const
 	FString Result;
 	if (!bIsReady)
 	{
-		UE_LOG(LogHttp, Warning, TEXT("Can't get cached header [%s]. Response still processing. %s"), *HeaderName, *GetURL());
+		UE_LOGF(LogHttp, Warning, "Can't get cached header [%ls]. Response still processing. %ls", *HeaderName, *GetURL());
 	}
 	else
 	{
@@ -95,9 +95,18 @@ const TArray<uint8>& FHttpResponseCommon::GetContent() const
 {
 	if (!bIsReady)
 	{
-		UE_LOG(LogHttp, Warning, TEXT("Payload is incomplete. Response still processing for %s"), *GetURL());
+		UE_LOGF(LogHttp, Warning, "Payload is incomplete. Response still processing for %ls", *GetURL());
 	}
 	return Payload;
+}
+
+TArray<uint8> FHttpResponseCommon::TakeContent()
+{
+	if (!bIsReady)
+	{
+		UE_LOGF(LogHttp, Warning, "Payload is incomplete. Response still processing for %ls", *GetURL());
+	}
+	return MoveTemp(Payload);
 }
 
 FString FHttpResponseCommon::GetContentAsString() const

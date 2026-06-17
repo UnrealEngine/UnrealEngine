@@ -63,7 +63,7 @@ UMediaCapture* URenderTargetMediaOutput::CreateMediaCaptureImpl()
 
 	if (Result)
 	{
-		UE_LOG(LogMediaIOCore, Log, TEXT("Created Render Target Media Capture"));
+		UE_LOGF(LogMediaIOCore, Log, "Created Render Target Media Capture");
 		Result->SetMediaOutput(this);
 	}
 

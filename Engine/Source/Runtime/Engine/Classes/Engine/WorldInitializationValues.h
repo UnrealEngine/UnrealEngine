@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -21,6 +21,7 @@ struct FWorldInitializationValues
 		, bCreateFXSystem(true)
 		, bCreateWorldPartition(false)
 		, bEnableWorldPartitionStreaming(true)
+		, bAllowLumenPrimitiveTrackingInPreviewWorld(false)
 	{
 	}
 
@@ -63,6 +64,9 @@ struct FWorldInitializationValues
 	/** If bCreateWorldPartition is set to true, this flag will init the streaming mode for the WorldPartition object (default to true to preserve previous behavior) */
 	uint32 bEnableWorldPartitionStreaming:1;
 
+	/** Allows LumenSceneData to set bTrackAllPrimitives even if the world is a preview world. This makes it possible to populate the Lumen surface cache and use Lumen in preview worlds, e.g. asset editor viewports. */
+	uint32 bAllowLumenPrimitiveTrackingInPreviewWorld : 1;
+
 	/** The default game mode for this world (if any) */
 	TSubclassOf<class AGameModeBase> DefaultGameMode;
 
@@ -79,6 +83,7 @@ struct FWorldInitializationValues
 	FWorldInitializationValues& CreateFXSystem(const bool bCreate) { bCreateFXSystem = bCreate; return *this; }
 	FWorldInitializationValues& CreateWorldPartition(const bool bCreate) { bCreateWorldPartition = bCreate; return *this; }
 	FWorldInitializationValues& EnableWorldPartitionStreaming(const bool bEnableStreaming) { bEnableWorldPartitionStreaming = bEnableStreaming; return *this; }
+	FWorldInitializationValues& AllowLumenPrimitiveTrackingInPreviewWorld(const bool bAllowLumenPrimitiveTracking) { bAllowLumenPrimitiveTrackingInPreviewWorld = bAllowLumenPrimitiveTracking; return *this; }
 	FWorldInitializationValues& SetDefaultGameMode(TSubclassOf<class AGameModeBase> GameMode) { DefaultGameMode = GameMode; return *this; }
 };
 

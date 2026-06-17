@@ -8,6 +8,8 @@ namespace UnrealBuildTool.Rules
 	{
 		public LocationServicesIOSImpl(ReadOnlyTargetRules Target) : base(Target)
 		{
+			bRequiresPlatformSDK = true;
+			
 			PublicIncludePathModuleNames.AddRange
 			(
 				new string[]

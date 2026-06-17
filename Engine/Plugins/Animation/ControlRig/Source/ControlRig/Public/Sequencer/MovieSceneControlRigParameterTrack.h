@@ -18,6 +18,7 @@
 
 struct FEndLoadPackageContext;
 struct FRigControlElement;
+struct FMovieSceneEvaluationTrack;
 
 USTRUCT()
 struct FControlRotationOrder
@@ -52,6 +53,7 @@ class UMovieSceneControlRigParameterTrack
 public:
 
 	CONTROLRIG_API static bool ShouldUseLegacyTemplate();
+	CONTROLRIG_API static bool ShouldCacheLegacyTemplate();
 
 	// UMovieSceneTrack interface
 	virtual FMovieSceneEvalTemplatePtr CreateTemplateForSection(const UMovieSceneSection& InSection) const override;
@@ -65,6 +67,7 @@ public:
 	virtual bool IsEmpty() const override;
 	virtual const TArray<UMovieSceneSection*>& GetAllSections() const override;
 	virtual FName GetTrackName() const override { return TrackName; }
+	virtual void OnRemovedFromMovieSceneImpl() override;
 
 	// UObject
 	virtual void PostLoad() override;
@@ -84,16 +87,21 @@ public:
 	virtual bool GetFbxCurveDataFromChannelMetadata(const FMovieSceneChannelMetaData& MetaData, FControlRigFbxCurveData& OutCurveData) override;
 #endif // WITH_EDITOR
 
+	CONTROLRIG_API void BindControlRigDelegates();
+private:
+	void UnbindControlRigDelegates();
+	void BindGameWorldControlRigDelegates(UControlRig* GameWorldControlRig);
+	void UnbindGameWorldControlRigDelegates(UControlRig* GameWorldControlRig);
+	
 	//UControlRig Delegates
-	void HandleOnPreConstruct_GameThread();
-	void HandleOnPreConstruct(UControlRig* Subject, const FName& InEventName);
+	void HandleOnPreConstruct_AnyThread(UControlRig* Subject, const FName& InEventName);
 	void HandleOnPostConstructed_GameThread();
 	void HandleOnPostConstructed(UControlRig* Subject, const FName& InEventName);
 
-	CONTROLRIG_API void BindControlRigDelegates();
-	void UnbindControlRigDelegates();
 
 #if WITH_EDITOR
+	void BindPIEDelegates();
+	void UnbindPIEDelegates();
 	void HandlePackageDone(const FEndLoadPackageContext& Context);
 	// control Rigs are ready only after its package is fully end-loaded
 	void HandleControlRigPackageDone(URigVMHost* InControlRig);
@@ -145,7 +153,7 @@ public:
 	CONTROLRIG_API class UMovieSceneSection* FindOrAddSection(FFrameNumber Time, bool& bSectionAdded);
 
 	/**
-	 * Set the section we want to key and recieve globally changed values.
+	 * Set the section we want to key and receive globally changed values.
 	 *
 	 * @param Section The section that changes.
 	 */
@@ -153,7 +161,7 @@ public:
 	virtual void SetSectionToKey(UMovieSceneSection* Section) override;
 
 	/**
-	 * Finds a section we want to key and recieve globally changed values.
+	 * Finds a section we want to key and receive globally changed values.
 	 * @return The Section that changes.
 	 */
 	virtual UMovieSceneSection* GetSectionToKey() const override;
@@ -176,7 +184,13 @@ public:
 	IMovieSceneConstrainedSection::FConstraintChannelAddedEvent& ConstraintChannelAdded() { return OnConstraintChannelAdded; }
 
 	CONTROLRIG_API void UpdateControlRigSettingsOverrides(const FInstancedPropertyBag& InNewOverrides);
-	CONTROLRIG_API void ApplyControlRigSettingsOverrides();
+	CONTROLRIG_API void ApplyControlRigSettingsOverrides(UControlRig* InControlRig);
+	CONTROLRIG_API void RecreateControlRig();
+	
+
+	CONTROLRIG_API FInstancedPropertyBag GetCurrentRigSettings();
+	CONTROLRIG_API void SyncRigSettingsToCurrentRig(FInstancedPropertyBag& InSettings);
+	CONTROLRIG_API FInstancedPropertyBag BuildNewRigSettings(const TMap<FName, FString>& InSettingsToOverride);
 	
 public:
 	CONTROLRIG_API TArray<FName> GetControlsWithDifferentRotationOrders() const;
@@ -209,16 +223,22 @@ private:
 		IMovieSceneConstrainedSection* InSection,
 		FMovieSceneConstraintChannel* InChannel) const;
 	IMovieSceneConstrainedSection::FConstraintChannelAddedEvent OnConstraintChannelAdded;
+
+	void RemoveAllConstraints() const;
+	
 	void ReconstructControlRig();
 
 	//look for name changes in particularly with modular rigs so we can update the rotation order map
 	void CheckForNameChanges();
 
 #if WITH_EDITOR
+	void OnPreBeginPIE(bool bIsSimulating);
 	void OnEndPIE(bool bIsSimulating);
 	void OnShutdownPIE(bool bIsSimulating);
-	FDelegateHandle ShutdownPIEHandle;
+	void OnCleanupGameControlRigs();
+	FDelegateHandle OnPreBeginPIEHandle;
 	FDelegateHandle EndPIEHandle;
+	FDelegateHandle ShutdownPIEHandle;
 #endif
 
 private:
@@ -257,19 +277,41 @@ public:
 	static CONTROLRIG_API FColor LayeredRigTrackColor;
 
 public:
-	UControlRig* GetGameWorldControlRig(UWorld* InWorld);
+	CONTROLRIG_API UControlRig* GetGameWorldControlRig(UWorld* InWorld, UObject* InBoundObject);
 	bool IsAGameInstance(const UControlRig* InControlRig, const bool bCheckValidWorld = false) const;
+	
+	CONTROLRIG_API const TUniquePtr<FMovieSceneEvaluationTrack>& GetLegacyEvaluationTrack() const;
     
 private:
 	/** copy of the controlled control rig that we use in the game world so editor control rig doesn't conflict*/
 	UPROPERTY(transient)
 	TMap<TWeakObjectPtr<UWorld>,TObjectPtr<UControlRig>> GameWorldControlRigs;
 
+	// Cached FMovieSceneEvaluationTrack used to speed up legacy evaluation
+	int32 LegacyEvaluationTrackCount = 0;
+	TUniquePtr<FMovieSceneEvaluationTrack> LegacyEvaluationTrack; 
 
 	friend struct FControlRigParameterTrackSectionToKeyRestore;
+	friend struct FScopedLegacyEvaluationTrack;
 };
 
-//override the section to key, section to key per control, temporarilly
+/**
+ * FScopedLegacyEvaluationTrack allows FMovieSceneEvaluationTrack to be cached when bulk-adding keyframes which significantly improves performance.
+ * Note that this code can be called multiple times for the same track but is not thread-safe as is.
+ */
+
+struct FScopedLegacyEvaluationTrack
+{
+	CONTROLRIG_API FScopedLegacyEvaluationTrack(UMovieSceneControlRigParameterTrack* InTrack);
+	CONTROLRIG_API FScopedLegacyEvaluationTrack(const UMovieSceneSection* InSection);
+	CONTROLRIG_API ~FScopedLegacyEvaluationTrack();
+private:
+	UE_NONCOPYABLE(FScopedLegacyEvaluationTrack);
+	TWeakObjectPtr<UMovieSceneControlRigParameterTrack> WeakTrack;
+	bool bCacheTemplate = false;
+};
+
+//override the section to key, section to key per control, temporarily
 struct FControlRigParameterTrackSectionToKeyRestore
 {
 	FControlRigParameterTrackSectionToKeyRestore(UMovieSceneControlRigParameterTrack* InTrack, UMovieSceneSection* NewSectionToKey, TMap<FName, TWeakObjectPtr<UMovieSceneSection>>& NewSectionToKeyPerControl)

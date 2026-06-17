@@ -6,6 +6,7 @@
 #include "Kismet/KismetSystemLibrary.h"
 #include "Misc/Base64.h"
 #include "PlatformHttp.h"
+#include "RCAllowedRemoteFunctionCallUtilities.h"
 #include "RemoteControlSettings.h"
 #include "Serialization/JsonReader.h"
 #include "UObject/StructOnScope.h"
@@ -204,7 +205,7 @@ bool DeserializeCall(const FHttpServerRequest& InRequest, FRCCall& OutCall, cons
 	if (!bSuccess)
 	{
 		const FString FormattedMsg = FString::Printf(TEXT("Web Remote Call deserialization error: %s"), *ErrorText);
-		UE_LOG(LogRemoteControl, Error, TEXT("%s"), *FormattedMsg);
+		UE_LOGF(LogRemoteControl, Error, "%ls", *FormattedMsg);
 		IRemoteControlModule::BroadcastError(FormattedMsg);
 
 		TUniquePtr<FHttpServerResponse> Response = WebRemoteControlInternalUtils::CreateHttpResponse();
@@ -269,7 +270,7 @@ bool DeserializeObjectRef(const FHttpServerRequest& InRequest, FRCObjectReferenc
 	if (!ErrorText.IsEmpty())
 	{
 		const FString FormattedMsg = FString::Printf(TEXT("Web Remote Object Access error: %s"), *ErrorText);
-		UE_LOG(LogRemoteControl, Error, TEXT("%s"), *FormattedMsg);
+		UE_LOGF(LogRemoteControl, Error, "%ls", *FormattedMsg);
 		IRemoteControlModule::BroadcastError(FormattedMsg);
 
 		TUniquePtr<FHttpServerResponse> Response = WebRemoteControlInternalUtils::CreateHttpResponse();
@@ -354,7 +355,7 @@ bool WebRemoteControlInternalUtils::GetStructParametersDelimiters(TConstArrayVie
 	if (!ErrorText.IsEmpty())
 	{
 		const FString FormattedMsg = FString::Printf(TEXT("Web Remote Control deserialization error: %s"), *ErrorText);
-		UE_LOG(LogRemoteControl, Error, TEXT("%s"), *FormattedMsg);
+		UE_LOGF(LogRemoteControl, Error, "%ls", *FormattedMsg);
 		IRemoteControlModule::BroadcastError(FormattedMsg);
 
 		if (OutErrorText)
@@ -426,7 +427,7 @@ bool WebRemoteControlInternalUtils::GetBatchRequestStructDelimiters(TConstArrayV
 	if (!ErrorText.IsEmpty())
 	{
 		const FString FormattedMsg = FString::Printf(TEXT("Web Remote Control deserialization error: %s"), *ErrorText);
-		UE_LOG(LogRemoteControl, Error, TEXT("%s"), *FormattedMsg);
+		UE_LOGF(LogRemoteControl, Error, "%ls", *FormattedMsg);
 		IRemoteControlModule::BroadcastError(FormattedMsg);
 
 		if (OutErrorText)
@@ -509,7 +510,7 @@ bool WebRemoteControlInternalUtils::GetBatchWebSocketRequestStructDelimiters(TCo
 	if (!ErrorText.IsEmpty())
 	{
 		const FString FormattedMsg = FString::Printf(TEXT("Web Remote Control deserialization error: %s"), *ErrorText);
-		UE_LOG(LogRemoteControl, Error, TEXT("%s"), *FormattedMsg);
+		UE_LOGF(LogRemoteControl, Error, "%ls", *FormattedMsg);
 		IRemoteControlModule::BroadcastError(FormattedMsg);
 		
 		if (OutErrorText)
@@ -537,16 +538,40 @@ bool WebRemoteControlInternalUtils::ValidateContentType(const FHttpServerRequest
 
 bool WebRemoteControlInternalUtils::ValidateFunctionCall(const FRCCall& InRCCall, FString* OutErrorText)
 {
+	using namespace UE::RemoteControl;
+
 	if (!InRCCall.IsValid())
 	{
 		return false;
+	}
+
+	const URemoteControlSettings* const Settings = GetDefault<URemoteControlSettings>();
+	check(Settings);
+
+	if (!Settings->bAllowAnyRemoteFunctionCall)
+	{
+		const FRCRemoteFunctionCallParams RCCallParameters = MakeRemoteFunctionCallParams(InRCCall.CallRef.Object.Get(), InRCCall.CallRef.Function.Get());
+
+		const bool bIsAllowed = IsRemoteFunctionCallAllowed(RCCallParameters, Settings->AllowedRemoteFunctionCalls)
+			|| IsRemoteFunctionCallAllowed(RCCallParameters, Settings->CustomAllowedRemoteFunctionCalls);
+
+		if (!bIsAllowed)
+		{
+			if (OutErrorText)
+			{
+				*OutErrorText = FString::Printf(TEXT("Executing function '%s %s' is not allowed by remote control settings. (see 'Custom Allowed Remote Function Calls' or 'Allow Any Remote Function Call')")
+					, *GetNameSafe(RCCallParameters.ObjectClass)
+					, *RCCallParameters.FunctionName);
+			}
+			return false;
+		}
 	}
 
 	UFunction* ExecuteControlCommandMethod = UKismetSystemLibrary::StaticClass()->FindFunctionByName(GET_FUNCTION_NAME_CHECKED(UKismetSystemLibrary, ExecuteConsoleCommand));
 	
 	if (InRCCall.CallRef.Function == ExecuteControlCommandMethod)
 	{
-		if (!GetDefault<URemoteControlSettings>()->bAllowConsoleCommandRemoteExecution)
+		if (!Settings->bAllowConsoleCommandRemoteExecution)
 		{
 			if (OutErrorText)
 			{
@@ -557,7 +582,7 @@ bool WebRemoteControlInternalUtils::ValidateFunctionCall(const FRCCall& InRCCall
 		}
 
 		// Make sure python is not called through KismetSystemLibrary.
-		if (!GetDefault<URemoteControlSettings>()->bEnableRemotePythonExecution)
+		if (!Settings->bEnableRemotePythonExecution)
 		{
 			if (const FProperty* Property = InRCCall.CallRef.Function->FindPropertyByName("Command"))
 			{

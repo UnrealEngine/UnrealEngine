@@ -2,8 +2,11 @@
 
 #pragma once
 
+#include "AutoRTFM/ReturnFromOpenMode.h"
 #include "Containers/Utf8String.h"
 #include "Templates/SharedPointer.h"
+
+#include <type_traits>
 
 namespace Verse
 {
@@ -32,10 +35,10 @@ class FNativeString
 	struct FCopyOnWriteContents final
 	{
 		FCopyOnWriteContents() = default;
-		FCopyOnWriteContents(const FUtf8String& String)
-			: String(String) {}
-		FCopyOnWriteContents(FUtf8String&& String)
-			: String(String) {}
+		FCopyOnWriteContents(const FUtf8String& InString)
+			: String(InString) {}
+		FCopyOnWriteContents(FUtf8String&& InString)
+			: String(MoveTemp(InString)) {}
 
 		FUtf8String String;
 		mutable int32 CachedHash = 0;
@@ -67,10 +70,10 @@ class FNativeString
 	struct FCopyOnWrite final
 	{
 		UE_FORCEINLINE_HINT FCopyOnWrite() = default;
-		UE_FORCEINLINE_HINT FCopyOnWrite(const FUtf8String& String)
-			: Payload(MakeShared<FCopyOnWriteContents, ESPMode::ThreadSafe>(String)) {}
-		UE_FORCEINLINE_HINT FCopyOnWrite(FUtf8String&& String)
-			: Payload(MakeShared<FCopyOnWriteContents, ESPMode::ThreadSafe>(String)) {}
+		UE_FORCEINLINE_HINT FCopyOnWrite(const FUtf8String& InString)
+			: Payload(MakeShared<FCopyOnWriteContents, ESPMode::ThreadSafe>(InString)) {}
+		UE_FORCEINLINE_HINT FCopyOnWrite(FUtf8String&& InString)
+			: Payload(MakeShared<FCopyOnWriteContents, ESPMode::ThreadSafe>(MoveTemp(InString))) {}
 
 		const FUtf8String& Read() const
 		{
@@ -120,6 +123,9 @@ class FNativeString
 public:
 	using ElementType = FUtf8String::ElementType;
 
+	// FNativeString can be returned from AutoRTFM::Open() via a copy-construction in the closed.
+	static constexpr AutoRTFM::EReturnFromOpenMode AutoRTFMReturnFromOpenMode = AutoRTFM::EReturnFromOpenMode::CopyConstructInClosed;
+
 private:
 	FCopyOnWrite Payload;
 
@@ -138,8 +144,8 @@ public:
 
 	template <
 		typename CharRangeType,
-		typename CharRangeElementType = TElementType_T<CharRangeType>
-			UE_REQUIRES(TIsContiguousContainer<CharRangeType>::Value&& TIsCharType_V<CharRangeElementType>)>
+		typename CharRangeElementType = TElementType_T<CharRangeType>>
+		requires(!std::is_same_v<std::decay_t<CharRangeType>, FNativeString> && TIsContiguousContainer<CharRangeType>::Value && TIsCharType_V<CharRangeElementType>)
 	UE_FORCEINLINE_HINT explicit FNativeString(CharRangeType&& Range)
 		: Payload(FUtf8String(Forward<CharRangeType>(Range)))
 	{
@@ -147,8 +153,8 @@ public:
 
 	template <
 		typename CharRangeType,
-		typename CharRangeElementType = TElementType_T<CharRangeType>
-			UE_REQUIRES(TIsContiguousContainer<CharRangeType>::Value&& std::is_same_v<ElementType, CharRangeElementType>)>
+		typename CharRangeElementType = TElementType_T<CharRangeType>>
+		requires(!std::is_same_v<std::decay_t<CharRangeType>, FNativeString> && TIsContiguousContainer<CharRangeType>::Value && TIsCharType_V<CharRangeElementType>)
 	inline FNativeString& operator=(CharRangeType&& Range)
 	{
 		Payload = FUtf8String(Forward<CharRangeType>(Range));
@@ -167,6 +173,7 @@ public:
 
 	[[nodiscard]] UE_FORCEINLINE_HINT int Len() const { return Payload.Read().Len(); }
 	[[nodiscard]] UE_FORCEINLINE_HINT bool IsEmpty() const { return Payload.Read().IsEmpty(); }
+	[[nodiscard]] UE_FORCEINLINE_HINT bool IsValidIndex(int32 Index) const { return Payload.Read().IsValidIndex(Index); }
 
 	[[nodiscard]] UE_FORCEINLINE_HINT friend bool operator==(const FNativeString& Lhs, const FNativeString& Rhs)
 	{
@@ -229,12 +236,6 @@ public:
 	}
 
 	friend UE_FORCEINLINE_HINT FArchive& operator<<(FArchive& Ar, FNativeString& S) { return Ar << S.Payload.Write(); }
-
-	static void AutoRTFMAssignFromOpenToClosed(FNativeString& Closed, const FNativeString& Open)
-	{
-		const AutoRTFM::EContextStatus Status = AutoRTFM::Close([&] { Closed = Open; });
-		ensure(AutoRTFM::EContextStatus::OnTrack == Status);
-	}
 };
 } // namespace Verse
 

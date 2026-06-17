@@ -114,7 +114,8 @@ void ANavLinkProxy::PostInitProperties()
 	Super::PostInitProperties();
 
 #if WITH_EDITOR
-	if (GIsEditor && !HasAnyFlags(RF_ClassDefaultObject))
+	// During loading, those will be registered to in postload instead for thread-safety
+	if (GIsEditor && !HasAnyFlags(RF_ClassDefaultObject) && !IsInAsyncLoadingThread())
 	{
 		OnNavAreaRegisteredDelegateHandle = UNavigationSystemBase::OnNavAreaRegisteredDelegate().AddUObject(this, &ANavLinkProxy::OnNavAreaRegistered);
 		OnNavAreaUnregisteredDelegateHandle = UNavigationSystemBase::OnNavAreaUnregisteredDelegate().AddUObject(this, &ANavLinkProxy::OnNavAreaUnregistered);
@@ -152,7 +153,7 @@ void ANavLinkProxy::PostEditChangeProperty(FPropertyChangedEvent& PropertyChange
 {
 	static const FName NAME_SmartLinkIsRelevant = GET_MEMBER_NAME_CHECKED(ANavLinkProxy, bSmartLinkIsRelevant);
 	static const FName NAME_PointLinks = GET_MEMBER_NAME_CHECKED(ANavLinkProxy, PointLinks);
-	static const FName NAME_AreaClass = TEXT("AreaClass");
+	static const FName NAME_AreaClass = "AreaClass";
 	const FName PropertyName = PropertyChangedEvent.Property ? PropertyChangedEvent.Property->GetFName() : NAME_None;
 	const FName MemberPropertyName = PropertyChangedEvent.MemberProperty ? PropertyChangedEvent.MemberProperty->GetFName() : NAME_None;
 
@@ -225,6 +226,14 @@ void ANavLinkProxy::PostRegisterAllComponents()
 void ANavLinkProxy::PostLoad()
 {
 	Super::PostLoad();
+
+#if WITH_EDITOR
+	if (GIsEditor && !HasAnyFlags(RF_ClassDefaultObject))
+	{
+		OnNavAreaRegisteredDelegateHandle = UNavigationSystemBase::OnNavAreaRegisteredDelegate().AddUObject(this, &ANavLinkProxy::OnNavAreaRegistered);
+		OnNavAreaUnregisteredDelegateHandle = UNavigationSystemBase::OnNavAreaUnregisteredDelegate().AddUObject(this, &ANavLinkProxy::OnNavAreaUnregistered);
+	}
+#endif // WITH_EDITOR
 
 	for (FNavigationLink& Link : PointLinks)
 	{
@@ -301,7 +310,10 @@ FBox ANavLinkProxy::GetComponentsBoundingBox(bool bNonColliding, bool bIncludeFr
 		LinksBB += SegmentLink.RightEnd;
 	}
 
-	LinksBB = LinksBB.TransformBy(RootComponent->GetComponentTransform());
+	if (RootComponent)
+	{
+		LinksBB = LinksBB.TransformBy(RootComponent->GetComponentTransform());
+	}
 
 	if (SmartLinkComp && SmartLinkComp->IsNavigationRelevant())
 	{

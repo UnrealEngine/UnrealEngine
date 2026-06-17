@@ -126,7 +126,7 @@ namespace Metasound
 			}
 			else
 			{
-				UE_LOG(LogMetaSound, Warning, TEXT("Audio bus writer node requires audio device ID '%s', audio mixer num output frames '%s' and transmitter id '%s' environment variables")
+				UE_LOGF(LogMetaSound, Warning, "Audio bus writer node requires audio device ID '%ls', audio mixer num output frames '%ls' and transmitter id '%ls' environment variables"
 					, *SourceInterface::Environment::DeviceID.ToString(), *SourceInterface::Environment::AudioMixerNumOutputFrames.ToString(), *SourceInterface::Environment::TransmitterID.ToString());
 				return nullptr;
 			}
@@ -148,7 +148,7 @@ namespace Metasound
 			{
 				if (AudioBusProxy->NumChannels <= 0)
 				{
-					UE_LOG(LogMetaSound, Warning, TEXT("AudioBusProxy is invalid (NumChannels = %i)."), AudioBusProxy->NumChannels);
+					UE_LOGF(LogMetaSound, Warning, "AudioBusProxy is invalid (NumChannels = %i).", AudioBusProxy->NumChannels);
 					return;
 				}
 
@@ -181,7 +181,7 @@ namespace Metasound
 				// metasound. 
 				if (EnableResampledAudioBus && (AudioMixerSampleRate != SampleRate) && (AudioMixerSampleRate > 0.f) && (SampleRate > 0.f))
 				{
-					UE_LOG(LogMetaSound, Warning, TEXT("Using a audio bus writer node is inefficient if the MetaSound sample rate %f does not match the AudioMixer sample rate %f. Please update MetaSound SampleRate to match the AudioMixer's SampleRate"), SampleRate, AudioMixerSampleRate);
+					UE_LOGF(LogMetaSound, Warning, "Using a audio bus writer node is inefficient if the MetaSound sample rate %f does not match the AudioMixer sample rate %f. Please update MetaSound SampleRate to match the AudioMixer's SampleRate", SampleRate, AudioMixerSampleRate);
 
 					if (NumBlocksToPush)
 					{
@@ -237,7 +237,7 @@ namespace Metasound
 			}
 			else
 			{
-				UE_LOG(LogMetaSound, Warning, TEXT("Audio bus writer node requires audio device ID '%s', audio mixer num output frames '%s' and transmitter id '%s' environment variables")
+				UE_LOGF(LogMetaSound, Warning, "Audio bus writer node requires audio device ID '%ls', audio mixer num output frames '%ls' and transmitter id '%ls' environment variables"
 					, *SourceInterface::Environment::DeviceID.ToString(), *SourceInterface::Environment::AudioMixerNumOutputFrames.ToString(), *SourceInterface::Environment::TransmitterID.ToString());
 			}
 
@@ -249,7 +249,7 @@ namespace Metasound
 			}
 			else
 			{
-				UE_LOG(LogMetaSound, Warning, TEXT("Audio bus writer node may not render correctly without the audio mixer sample rate '%s' environment variable"), *SourceInterface::Environment::AudioMixerSampleRate.ToString());
+				UE_LOGF(LogMetaSound, Warning, "Audio bus writer node may not render correctly without the audio mixer sample rate '%ls' environment variable", *SourceInterface::Environment::AudioMixerSampleRate.ToString());
 				// Assume matching sample rate if environment variable is missing.
 				AudioMixerSampleRate = SampleRate;
 			}
@@ -343,7 +343,7 @@ namespace Metasound
 
 			if (SamplesPushed < InterleavedBuffer.Num() && !bWasUnderrunReported)
 			{
-				UE_LOG(LogMetaSound, Warning, TEXT("Underrun detected in audio bus writer node."));
+				UE_LOGF(LogMetaSound, Warning, "Underrun detected in audio bus writer node.");
 				bWasUnderrunReported = true;
 			}
 		}

@@ -88,6 +88,15 @@ struct FInitOrValidateUField
 		Destination = Value;
 	}
 
+	template <typename DestinationType, typename ValueType>
+	void CheckValueMismatch(const DestinationType& Destination, const ValueType& Value, const TCHAR* What, const TCHAR* SubWhat = nullptr) const
+	{
+		if (Destination != Value)
+		{
+			LogValueMismatch(Destination, Value, What, SubWhat);
+		}
+	}
+
 protected:
 	template <typename ValueType>
 	static FString FormatValue(ValueType Value)
@@ -131,15 +140,6 @@ protected:
 	}
 
 	template <typename DestinationType, typename ValueType>
-	void CheckValueMismatch(const DestinationType& Destination, const ValueType& Value, const TCHAR* What, const TCHAR* SubWhat = nullptr) const
-	{
-		if (Destination != Value)
-		{
-			LogValueMismatch(Destination, Value, What, SubWhat);
-		}
-	}
-
-	template <typename DestinationType, typename ValueType>
 	void LogValueMismatch(const DestinationType& Destination, const ValueType& Value, const TCHAR* What, const TCHAR* SubWhat = nullptr) const
 	{
 		if (SubWhat != nullptr)
@@ -169,7 +169,7 @@ struct FInitOrValidateUEnum : FInitOrValidateUField
 
 	virtual const FInitOrValidateUEnum* AsUEnum() const override { return this; }
 
-	COREUOBJECT_API void SetEnums(TArray<TPair<FName, int64>>& InNames, UEnum::ECppForm InCppForm) const;
+	COREUOBJECT_API void SetEnums(TArray<TPair<FName, int64>>& InNames, UEnum::ECppForm InCppForm, UEnum::EUnderlyingType InUnderlyingType) const;
 
 	UEnum* GetUEnum() const { return static_cast<UEnum*>(Field.Get()); }
 };
@@ -304,13 +304,13 @@ struct FVerseVMInitOrValidate : FInitOrValidatorSelector<UEType>::Validator
 	{
 		if (bGotError)
 		{
-			UE_LOG(LogVerseValidation, Fatal, TEXT("Type \"%s\" validation terminated due to mismatches with UHT type."), *Super::GetField()->GetName());
+			UE_LOGF(LogVerseValidation, Fatal, "Type \"%ls\" validation terminated due to mismatches with UHT type.", *Super::GetField()->GetName());
 		}
 	}
 
 	virtual void LogError(const FString& text) const override
 	{
-		UE_LOG(LogVerseValidation, Error, TEXT("Type \"%s\" %s"), *Super::GetField()->GetName(), *text);
+		UE_LOGF(LogVerseValidation, Error, "Type \"%ls\" %ls", *Super::GetField()->GetName(), *text);
 		bGotError = true;
 	}
 

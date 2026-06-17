@@ -25,7 +25,7 @@ void UK2Node_GetDMXFixtureType::Serialize(FArchive& Ar)
 	Ar.UsingCustomVersion(FFrameworkObjectVersion::GUID);
 
 	// Check if it not SavingPackage
-	if (Ar.IsSaving() && !GIsSavingPackage)
+	if (Ar.IsSaving() && !UE::IsSavingPackage())
 	{
 		if (Ar.IsObjectReferenceCollector() || Ar.Tell() < 0)
 		{

@@ -101,7 +101,7 @@ void FMediaViewerContentBrowserIntegration::OpenInMediaViewer(TArray<FAssetData>
 
 	if (!MediaViewerModule.OpenTab())
 	{
-		UE_LOG(LogMediaViewer, Error, TEXT("Unable to open Media Viewer Tab."));
+		UE_LOGF(LogMediaViewer, Error, "Unable to open Media Viewer Tab.");
 		return;
 	}
 

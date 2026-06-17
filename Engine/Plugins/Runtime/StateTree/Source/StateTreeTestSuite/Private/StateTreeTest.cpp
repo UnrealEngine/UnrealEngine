@@ -12,6 +12,7 @@
 #include "AutoRTFM.h"
 #include "Engine/World.h"
 #include "Async/ParallelFor.h"
+#include "Considerations/StateTreeCommonConsiderations.h"
 #include "GameplayTagsManager.h"
 #include "StateTreeReference.h"
 
@@ -45,7 +46,7 @@ struct FStateTreeTest_MakeAndBakeStateTree : FStateTreeTestBase
 		auto& TaskB1 = StateA.AddTask<FTestTask_B>();
 		EditorData.AddPropertyBinding(EvalA, TEXT("IntA"), TaskB1, TEXT("IntB"));
 
-		auto& IntCond = StateA.AddEnterCondition<FStateTreeCompareIntCondition>(EGenericAICheck::Less);
+		auto& IntCond = StateA.AddEnterCondition<FStateTreeCompareIntCondition>(UE::StateTree::EComparisonOperator::Less);
 		IntCond.GetInstanceData().Right = 2;
 
 		EditorData.AddPropertyBinding(EvalA, TEXT("IntA"), IntCond, TEXT("Left"));
@@ -57,7 +58,7 @@ struct FStateTreeTest_MakeAndBakeStateTree : FStateTreeTestBase
 		EditorData.AddPropertyBinding(EvalA, TEXT("bBoolA"), TaskB2, TEXT("bBoolB"));
 
 		FStateTreeTransition& Trans = StateB.AddTransition({}, EStateTreeTransitionType::GotoState, &Root);
-		auto& TransFloatCond = Trans.AddCondition<FStateTreeCompareFloatCondition>(EGenericAICheck::Less);
+		auto& TransFloatCond = Trans.AddConditionWithOuter<FStateTreeCompareFloatCondition>(&StateB, UE::StateTree::EComparisonOperator::Less);
 		TransFloatCond.GetInstanceData().Right = 13.0f;
 		EditorData.AddPropertyBinding(EvalA, TEXT("FloatA"), TransFloatCond, TEXT("Left"));
 
@@ -576,7 +577,7 @@ struct FStateTreeTest_SubTree_Condition : FStateTreeTestBase
 		Task2.GetNode().TicksToCompletion = 1;
 		
 		// Allow to enter State1 if Task1 instance data TicksToCompletion > 0.
-		TStateTreeEditorNode<FStateTreeCompareIntCondition>& IntCond1 = State1.AddEnterCondition<FStateTreeCompareIntCondition>(EGenericAICheck::Greater);
+		TStateTreeEditorNode<FStateTreeCompareIntCondition>& IntCond1 = State1.AddEnterCondition<FStateTreeCompareIntCondition>(UE::StateTree::EComparisonOperator::Greater);
 		EditorData.AddPropertyBinding(SubTask, TEXT("CurrentTick"), IntCond1, TEXT("Left"));
 		IntCond1.GetInstanceData().Right = 0;
 
@@ -2050,196 +2051,6 @@ struct FStateTreeTest_NestedOverride : FStateTreeTestBase
 };
 IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_NestedOverride, "System.StateTree.NestedOverride");
 
-// Test parallel tree event priority handling.
-struct FStateTreeTest_RecursiveParallelTask : FStateTreeTestBase
-{
-	virtual bool InstantTest() override
-	{
-		//Tree 1
-		//	Root (with task that runs Tree 1)
-
-		UStateTree& StateTree1 = NewStateTree();
-		{
-			UStateTreeEditorData& EditorData1 = *Cast<UStateTreeEditorData>(StateTree1.EditorData);
-			UStateTreeState* Root1 = &EditorData1.AddSubTree("Tree1StateRoot");
-
-			TStateTreeEditorNode<FStateTreeRunParallelStateTreeTask>& GlobalTask = EditorData1.AddGlobalTask<FStateTreeRunParallelStateTreeTask>();
-			GlobalTask.GetInstanceData().StateTree.SetStateTree(&StateTree1);
-
-			TStateTreeEditorNode<FTestTask_PrintValue>& RootTask = Root1->AddTask<FTestTask_PrintValue>();
-			RootTask.GetInstanceData().Value = 101;
-		}
-		{
-			FStateTreeCompilerLog Log;
-			FStateTreeCompiler Compiler(Log);
-			const bool bResult = Compiler.Compile(StateTree1);
-			AITEST_TRUE(TEXT("StateTreePar should get compiled"), bResult);
-		}
-		{
-			FStateTreeInstanceData InstanceData;
-			FTestStateTreeExecutionContext Exec(StateTree1, StateTree1, InstanceData);
-			const bool bInitSucceeded = Exec.IsValid();
-			AITEST_TRUE(TEXT("StateTree should init"), bInitSucceeded);
-
-			{
- 				GetTestRunner().AddExpectedErrorPlain(TEXT("Trying to start a new parallel tree from the same tree"), EAutomationExpectedErrorFlags::Contains, 1);
-
-				EStateTreeRunStatus Status = Exec.Start();
-				AITEST_EQUAL(TEXT("Start should complete with failed"), Status, EStateTreeRunStatus::Failed);
-				AITEST_TRUE(TEXT(""), GetTestRunner().HasMetExpectedMessages());
-			}
-		}
-		return true;
-	}
-};
-
-IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_RecursiveParallelTask, "System.StateTree.RecursiveParallelTask");
-
-// Test parallel tree event priority handling.
-struct FStateTreeTest_ParallelEventPriority : FStateTreeTestBase
-{
-	EStateTreeTransitionPriority ParallelTreePriority = EStateTreeTransitionPriority::Normal;
-	
-	virtual bool InstantTest() override
-	{
-		FStateTreeCompilerLog Log;
-		
-		const FGameplayTag EventTag = GetTestTag1();
-
-		// Parallel tree
-		// - Root
-		//   - State1 ?-> State2
-		//   - State2
-		UStateTree& StateTreePar = NewStateTree();
-		UStateTreeEditorData& EditorDataPar = *Cast<UStateTreeEditorData>(StateTreePar.EditorData);
-
-		UStateTreeState& RootPar = EditorDataPar.AddSubTree(FName(TEXT("Root")));
-		UStateTreeState& State1 = RootPar.AddChildState(FName(TEXT("State1")));
-		UStateTreeState& State2 = RootPar.AddChildState(FName(TEXT("State2")));
-
-		TStateTreeEditorNode<FTestTask_Stand>& Task1 = State1.AddTask<FTestTask_Stand>(FName(TEXT("Task1")));
-		Task1.GetNode().TicksToCompletion = 100;
-		State1.AddTransition(EStateTreeTransitionTrigger::OnEvent, EventTag, EStateTreeTransitionType::NextState);
-
-		TStateTreeEditorNode<FTestTask_Stand>& Task2 = State2.AddTask<FTestTask_Stand>(FName(TEXT("Task2")));
-		Task2.GetNode().TicksToCompletion = 100;
-
-		{
-			FStateTreeCompiler Compiler(Log);
-			const bool bResult = Compiler.Compile(StateTreePar);
-			AITEST_TRUE(TEXT("StateTreePar should get compiled"), bResult);
-		}
-
-		// Main asset
-		// - Root [StateTreePar]
-		//   - State3 ?-> State4
-		//   - State4
-		UStateTree& StateTree = NewStateTree();
-		UStateTreeEditorData& EditorData = *Cast<UStateTreeEditorData>(StateTree.EditorData);
-
-		UStateTreeState& Root = EditorData.AddSubTree(FName(TEXT("Root")));
-		UStateTreeState& State3 = Root.AddChildState(FName(TEXT("State3")));
-		UStateTreeState& State4 = Root.AddChildState(FName(TEXT("State4")));
-
-		TStateTreeEditorNode<FStateTreeRunParallelStateTreeTask>& TaskPar = Root.AddTask<FStateTreeRunParallelStateTreeTask>();
-		TaskPar.GetNode().SetEventHandlingPriority(ParallelTreePriority);
-		
-		TaskPar.GetInstanceData().StateTree.SetStateTree(&StateTreePar);
-
-		TStateTreeEditorNode<FTestTask_Stand>& Task3 = State3.AddTask<FTestTask_Stand>(FName(TEXT("Task3")));
-		Task3.GetNode().TicksToCompletion = 100;
-		State3.AddTransition(EStateTreeTransitionTrigger::OnEvent, EventTag, EStateTreeTransitionType::NextState);
-
-		TStateTreeEditorNode<FTestTask_Stand>& Task4 = State4.AddTask<FTestTask_Stand>(FName(TEXT("Task4")));
-		Task4.GetNode().TicksToCompletion = 100;
-		
-		{
-			FStateTreeCompiler Compiler(Log);
-			const bool bResult = Compiler.Compile(StateTree);
-			AITEST_TRUE(TEXT("StateTree should get compiled"), bResult);
-		}
-
-		const TCHAR* TickStr(TEXT("Tick"));
-		const TCHAR* EnterStateStr(TEXT("EnterState"));
-		const TCHAR* ExitStateStr(TEXT("ExitState"));
-
-		// Run StateTreePar in parallel with the main tree.
-		// Both trees have a transition on same event.
-		// Setting the priority to Low, should make the main tree to take the transition.
-		EStateTreeRunStatus Status = EStateTreeRunStatus::Unset;
-		FStateTreeInstanceData InstanceData;
-		FTestStateTreeExecutionContext Exec(StateTree, StateTree, InstanceData);
-		const bool bInitSucceeded = Exec.IsValid();
-		AITEST_TRUE(TEXT("StateTree should init"), bInitSucceeded);
-
-		Status = Exec.Start();
-		AITEST_EQUAL(TEXT("Start should complete with Running"), Status, EStateTreeRunStatus::Running);
-		AITEST_TRUE(TEXT("StateTree should enter Task1, Task3"), Exec.Expect(Task1.GetName(), EnterStateStr).Then(Task3.GetName(), EnterStateStr));
-		Exec.LogClear();
-
-		Status = Exec.Tick(0.1f);
-		AITEST_EQUAL(TEXT("Tick should complete with Running"), Status, EStateTreeRunStatus::Running);
-		AITEST_TRUE(TEXT("StateTree should tick Task1, Task3"), Exec.Expect(Task1.GetName(), TickStr).Then(Task3.GetName(), TickStr));
-		Exec.LogClear();
-
-		Exec.SendEvent(EventTag);
-
-		// If the parallel tree priority is < Normal, then it should always be handled after the main tree.
-		// If the parallel tree priority is Normal, then the state order decides (leaf to root)
-		// If the parallel tree priority is > Normal, then it should always be handled before the main tree.
-		if (ParallelTreePriority <= EStateTreeTransitionPriority::Normal)
-		{
-			// Main tree should do the transition.
-			Status = Exec.Tick(0.1f);
-			AITEST_EQUAL(TEXT("Tick should complete with Running"), Status, EStateTreeRunStatus::Running);
-			AITEST_TRUE(TEXT("StateTree should enter Task4"), Exec.Expect(Task4.GetName(), EnterStateStr));
-			Exec.LogClear();
-
-			Status = Exec.Tick(0.1f);
-			AITEST_EQUAL(TEXT("Tick should complete with Running"), Status, EStateTreeRunStatus::Running);
-			AITEST_TRUE(TEXT("StateTree should tick Task1, Task4"), Exec.Expect(Task1.GetName(), TickStr).Then(Task4.GetName(), TickStr));
-			Exec.LogClear();
-		}
-		else
-		{
-			// Parallel tree should do the transition.
-			Status = Exec.Tick(0.1f);
-			AITEST_EQUAL(TEXT("Tick should complete with Running"), Status, EStateTreeRunStatus::Running);
-			AITEST_TRUE(TEXT("StateTree should enter Task2"), Exec.Expect(Task2.GetName(), EnterStateStr));
-			Exec.LogClear();
-
-			Status = Exec.Tick(0.1f);
-			AITEST_EQUAL(TEXT("Tick should complete with Running"), Status, EStateTreeRunStatus::Running);
-			AITEST_TRUE(TEXT("StateTree should tick Task2, Task3"), Exec.Expect(Task2.GetName(), TickStr).Then(Task3.GetName(), TickStr));
-			Exec.LogClear();
-		}
-
-		Exec.Stop();
-		
-		return true;
-	}
-};
-IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_ParallelEventPriority, "System.StateTree.ParallelEventPriority");
-
-
-struct FStateTreeTest_ParallelEventPriority_Low : FStateTreeTest_ParallelEventPriority
-{
-	FStateTreeTest_ParallelEventPriority_Low()
-	{
-		ParallelTreePriority = EStateTreeTransitionPriority::Low;
-	}
-};
-IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_ParallelEventPriority_Low, "System.StateTree.ParallelEventPriority.Low");
-
-struct FStateTreeTest_ParallelEventPriority_High : FStateTreeTest_ParallelEventPriority
-{
-	FStateTreeTest_ParallelEventPriority_High()
-	{
-		ParallelTreePriority = EStateTreeTransitionPriority::High;
-	}
-};
-IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_ParallelEventPriority_High, "System.StateTree.ParallelEventPriority.High");
-
 struct FStateTreeTest_SubTreeTransition : FStateTreeTestBase
 {
 	virtual bool InstantTest() override
@@ -2416,6 +2227,154 @@ struct FStateTreeTest_Reentrant : FStateTreeTestBase
 	}
 };
 IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_Reentrant, "System.StateTree.Reentrant");
+
+struct FStateTreeTest_OverrideStartState : FStateTreeTestBase
+{
+	virtual bool InstantTest() override
+	{
+		//Tree
+		//	Root1
+		//    Child1
+		//    Child2
+		//      Child3
+		//    Subtree1
+		//  Root2
+		//	  Child4
+		//  Root3 SelectionBehavior: Utility
+		//    Child5 score 0.5
+		//    Child6 score 1
+		UStateTree& StateTree = NewStateTree();
+		{
+			UStateTreeEditorData& EditorData = *Cast<UStateTreeEditorData>(StateTree.EditorData);
+			UStateTreeState& Root1 = EditorData.AddSubTree(TEXT("Root1"));
+
+			UStateTreeState& Child1 = Root1.AddChildState(TEXT("Child1"));
+
+			UStateTreeState& Child2 = Root1.AddChildState(TEXT("Child2"));
+			Child2.Tag = GetTestTag1();
+			
+			UStateTreeState& Child3 = Child2.AddChildState(TEXT("Child3"));
+			Child3.Tag = GetTestTag2();
+
+			UStateTreeState& Subtree1 = Root1.AddChildState(TEXT("Subtree1"));
+			Subtree1.Type = EStateTreeStateType::Subtree;
+			Subtree1.Tag = GetTestTag3();
+
+			UStateTreeState& Root2 = EditorData.AddSubTree(TEXT("Root2"));
+			Root2.Tag = GetTestTag4();
+			UStateTreeState& Child4 = Root2.AddChildState(TEXT("Child4"));
+
+			UStateTreeState& Root3 = EditorData.AddSubTree(TEXT("Root4"));
+			Root3.SelectionBehavior = EStateTreeStateSelectionBehavior::TrySelectChildrenWithHighestUtility;
+			{
+				UStateTreeState& Child5 = Root3.AddChildState(TEXT("Child6"));
+				Child5.Tag = GetTestTag5();
+				TStateTreeEditorNode<FStateTreeConstantConsideration>& Child5ConsiderationEditorNode = Child5.AddConsideration<FStateTreeConstantConsideration>();
+				Child5ConsiderationEditorNode.GetInstanceData().Constant = 0.5f;
+			}
+			{
+				UStateTreeState& Child6 = Root3.AddChildState(TEXT("Child7"));
+				TStateTreeEditorNode<FStateTreeConstantConsideration>& Child6ConsiderationEditorNode = Child6.AddConsideration<FStateTreeConstantConsideration>();
+				Child6ConsiderationEditorNode.GetInstanceData().Constant = 1.f;
+			}
+		}
+
+		{
+			FStateTreeCompilerLog Log;
+			FStateTreeCompiler Compiler(Log);
+			const bool bResult = Compiler.Compile(StateTree);
+			AITEST_TRUE("StateTree should get compiled", bResult);
+		}
+
+		{
+			FStateTreeInstanceData InstanceData;
+			
+			FTestStateTreeExecutionContext Exec(StateTree, StateTree, InstanceData);
+			const bool bInitSucceeded = Exec.IsValid();
+			AITEST_TRUE("StateTree should init", bInitSucceeded);
+			
+			// No start state override
+			{
+				EStateTreeRunStatus Status = Exec.Start();
+				AITEST_TRUE("StateTree Active States should be in Root1/Child1",
+					Exec.ExpectInActiveStates("Root1", "Child1"));
+				AITEST_TRUE("StateTree should be running", Status == EStateTreeRunStatus::Running);
+				
+				Exec.LogClear();
+			}
+
+			// Start state Child2
+			{
+				FStateTreeExecutionContext::FStartParameters::FStateToSelectOverrideArgs SelectStateOverrideArgs =
+				{ GetTestTag1(), UStateTree::EStateGameplayTagQueryMethod::MatchesExact };
+
+				EStateTreeRunStatus Status = Exec.Start(FStateTreeExecutionContext::FStartParameters{ .SelectStateOverrideArgs = SelectStateOverrideArgs });
+
+				AITEST_TRUE("StateTree Active States should be in Root1/Child2/Child3 with Child2 override",
+					Exec.ExpectInActiveStates("Root1", "Child2", "Child3"));
+				AITEST_TRUE("StateTree should be running", Status == EStateTreeRunStatus::Running);
+				Exec.LogClear();
+			}
+
+			// Start state Child3
+			{
+				FStateTreeExecutionContext::FStartParameters::FStateToSelectOverrideArgs SelectStateOverrideArgs =
+				{ GetTestTag2(), UStateTree::EStateGameplayTagQueryMethod::MatchesExact };
+
+				EStateTreeRunStatus Status = Exec.Start(FStateTreeExecutionContext::FStartParameters{ .SelectStateOverrideArgs = SelectStateOverrideArgs });
+
+				AITEST_TRUE("StateTree Active States should be in Root1/Child2/Child3 with Child3 override",
+					Exec.ExpectInActiveStates("Root1", "Child2", "Child3"));
+				AITEST_TRUE("StateTree should be running", Status == EStateTreeRunStatus::Running);
+				Exec.LogClear();
+			}
+
+			// Start state Subtree1
+			{
+				FStateTreeExecutionContext::FStartParameters::FStateToSelectOverrideArgs SelectStateOverrideArgs =
+				{ GetTestTag3(), UStateTree::EStateGameplayTagQueryMethod::MatchesExact };
+				
+				EStateTreeRunStatus Status = Exec.Start(FStateTreeExecutionContext::FStartParameters{ .SelectStateOverrideArgs = SelectStateOverrideArgs });
+
+				AITEST_TRUE("StateTree Active States should be in Subtree1 with Subtree1 override",
+					Exec.ExpectInActiveStates("Subtree1"));
+				AITEST_TRUE("StateTree should be running", Status == EStateTreeRunStatus::Running);
+				Exec.LogClear();
+			}
+
+			// Start state Root2
+			{
+				FStateTreeExecutionContext::FStartParameters::FStateToSelectOverrideArgs SelectStateOverrideArgs =
+				{ GetTestTag4(), UStateTree::EStateGameplayTagQueryMethod::MatchesExact };
+				
+				EStateTreeRunStatus Status = Exec.Start(FStateTreeExecutionContext::FStartParameters{ .SelectStateOverrideArgs = SelectStateOverrideArgs });
+
+				AITEST_TRUE("StateTree Active States should be in Root2/Child4 with Root2 override",
+					Exec.ExpectInActiveStates("Root2", "Child4"));
+				AITEST_TRUE("StateTree should be running", Status == EStateTreeRunStatus::Running);
+				Exec.LogClear();
+			}
+
+			// Start state Child6
+			{
+				FStateTreeExecutionContext::FStartParameters::FStateToSelectOverrideArgs SelectStateOverrideArgs =
+				{ GetTestTag5(), UStateTree::EStateGameplayTagQueryMethod::MatchesExact };
+				
+				EStateTreeRunStatus Status = Exec.Start(FStateTreeExecutionContext::FStartParameters{ .SelectStateOverrideArgs = SelectStateOverrideArgs });
+
+				AITEST_TRUE("StateTree Active States should be in Root4/Child6 with Child6 override",
+					Exec.ExpectInActiveStates("Root4", "Child6"));
+				AITEST_TRUE("StateTree should be running", Status == EStateTreeRunStatus::Running);
+				Exec.LogClear();
+			}
+
+			Exec.Stop();
+		}
+
+		return true;
+	}
+};
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_OverrideStartState, "System.StateTree.OverrideStartState");
 
 } // namespace UE::StateTree::Tests
 

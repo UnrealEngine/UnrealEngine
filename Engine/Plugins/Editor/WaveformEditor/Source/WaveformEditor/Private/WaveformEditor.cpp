@@ -2,6 +2,7 @@
 
 #include "WaveformEditor.h"
 
+#include "AssetRegistry/IAssetRegistry.h"
 #include "AudioDevice.h"
 #include "AudioWidgetsStyle.h"
 #include "AssetDefinitionRegistry.h"
@@ -9,6 +10,7 @@
 #include "EditorReimportHandler.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Notifications/NotificationManager.h"
+#include "Containers/Ticker.h"
 #include "Misc/TransactionObjectEvent.h"
 #include "PropertyEditorModule.h"
 #include "Sound/SoundWave.h"
@@ -20,6 +22,7 @@
 #include "ToolMenus.h"
 #include "TransformedWaveformView.h"
 #include "TransformedWaveformViewFactory.h"
+#include "UObject/AssetRegistryTagsContext.h"
 #include "WaveformAudioAnalysisFunctions.h"
 #include "WaveformEditorCommands.h"
 #include "WaveformEditorDetailsCustomization.h"
@@ -57,55 +60,72 @@ bool FWaveformEditor::Init(const EToolkitMode::Type Mode, const TSharedPtr<ITool
 
 	SoundWave = SoundWaveToEdit;
 
-	// Initialize TransformationChainConfig from persisted transformations or if there are none falling back to default transformations.
-	if (SoundWave->Transformations.Num() == 0)
+	bool bIsInitialized = false;
+
+	// If either condition is zero it is an indication of a zero length or corrupt file.
+	// FWaveformEditorInstantiator::CanSoundWaveBeOpenedInEditor already prevents zero-duration waves from opening through the normal route, added guard here to block in other scenarios (e.g. automated testing)
+	if (FMath::IsNearlyZero(SoundWave->GetDuration()) || FMath::IsNearlyZero(SoundWave->TotalSamples))
 	{
-		AddDefaultTransformations();
+		UE_LOGF(LogWaveformEditor, Warning, "Waveform Editor attempted to open Zero-Length SoundWave: %ls", *SoundWave->GetName());
+
+		bIsInitialized = false;
 	}
 	else
 	{
-		TransformationChainConfig = SoundWave->UpdateTransformations();
+		bIsInitialized = true;
+
+		bIsInitialized &= CreateDetailsViews();
+		bIsInitialized &= CreateTransportCoordinator();
+		bIsInitialized &= InitializeZoom();
+		bIsInitialized &= CreateWaveformView();
+		bIsInitialized &= InitializeAudioComponent();
+		bIsInitialized &= CreateTransportController();
+		bIsInitialized &= CreateWaveWriter();
+		bIsInitialized &= BindDelegates();
+		bIsInitialized &= SetUpAssetReimport();
+
+		bIsInitialized &= RegisterToolbar();
+		bIsInitialized &= BindCommands();
 	}
 
-	// Add a trimfade transformation for user to opt to use, but will be removed from transformations on save if values are zero
-	// This does not trigger a modify on the soundwave to avoid marking dirty every time a user opens the waveform, but if they change anything on the trimfade that automatically will modify and mark dirty to save it
-	TObjectPtr<UWaveformTransformationTrimFade> TrimFadeTransformation = GetOrAddTrimFadeTransformation(false);
-	check(TrimFadeTransformation != nullptr);
-
-	if (FMath::IsNearlyEqual(TrimFadeTransformation->EndTime, EndTimeInvalid))
-	{
-		TrimFadeTransformation->EndTime = SoundWave->Duration;
-	}
-
-	bool bIsInitialized = true;
-	
-	bIsInitialized &= CreateDetailsViews();
-	bIsInitialized &= CreateTransportCoordinator();
-	bIsInitialized &= InitializeZoom();
-	bIsInitialized &= CreateWaveformView();
-	bIsInitialized &= InitializeAudioComponent();
-	bIsInitialized &= CreateTransportController();
-	bIsInitialized &= CreateWaveWriter();
-	bIsInitialized &= BindDelegates();
-	bIsInitialized &= SetUpAssetReimport();
-
-	bIsInitialized &= RegisterToolbar();
-	bIsInitialized &= BindCommands();
-
-	GEditor->RegisterForUndo(this);
+	// Must be initialized whether init succeeds or fails for proper destruction
+	FAssetEditorToolkit::InitAssetEditor(
+		Mode,
+		InitToolkitHost,
+		AppIdentifier,
+		StandaloneDefaultLayout,
+		bCreateDefaultStandaloneMenu,
+		bCreateDefaultToolbar,
+		SoundWaveToEdit,
+		bToolbarFocusable,
+		bUseSmallIcons);
 
 	if (bIsInitialized)
 	{
-		FAssetEditorToolkit::InitAssetEditor(
-			Mode,
-			InitToolkitHost,
-			AppIdentifier,
-			StandaloneDefaultLayout,
-			bCreateDefaultStandaloneMenu,
-			bCreateDefaultToolbar,
-			SoundWaveToEdit,
-			bToolbarFocusable,
-			bUseSmallIcons);
+		if (GEditor)
+		{
+			GEditor->RegisterForUndo(this);
+		}
+
+		// Initialize TransformationChainConfig from persisted transformations or if there are none falling back to default transformations.
+		if (SoundWave->Transformations.Num() == 0)
+		{
+			AddDefaultTransformations();
+		}
+		else
+		{
+			TransformationChainConfig = SoundWave->UpdateTransformations();
+		}
+
+		// Add a trimfade transformation for user to opt to use, but will be removed from transformations on save if values are zero
+		// This does not trigger a modify on the soundwave to avoid marking dirty every time a user opens the waveform, but if they change anything on the trimfade that automatically will modify and mark dirty to save it
+		TObjectPtr<UWaveformTransformationTrimFade> TrimFadeTransformation = GetOrAddTrimFadeTransformation(false);
+		check(TrimFadeTransformation != nullptr);
+
+		if (FMath::IsNearlyEqual(TrimFadeTransformation->EndTime, EndTimeInvalid))
+		{
+			TrimFadeTransformation->EndTime = SoundWave->Duration;
+		}
 
 		// Initialize waveform view to with playhead at start of active transformations.
 		check(WaveformView.DataProvider != nullptr);
@@ -147,17 +167,45 @@ bool FWaveformEditor::Init(const EToolkitMode::Type Mode, const TSharedPtr<ITool
 		BindDelegatesForActiveTransformations();
 
 #if WITH_EDITOR
-		UpdateSoundWaveProperties();
-#endif // WITH_EDITOR
-	}
+		if (SoundWave->LUFS == 0.f && SoundWave->SamplePeakDB == 0.f)
+		{
+			// Update the properties without marking the SoundWave dirty to prevent checkouts unintended by the user
+			const bool bWasAlreadyDirty = SoundWave->GetPackage()->IsDirty();
 
-	FSlateApplication::Get().SetKeyboardFocus(TransformationsDetails);
+			UpdateSoundWaveProperties();
+
+			if (!bWasAlreadyDirty)
+			{
+				SoundWave->GetPackage()->ClearDirtyFlag();
+			}
+		}
+#endif // WITH_EDITOR
+	
+		FSlateApplication::Get().SetKeyboardFocus(TransformationsDetails);
+	}
 
 	return bIsInitialized;
 }
 
+bool FWaveformEditor::CloseWindow(EAssetEditorCloseReason InCloseReason)
+{
+	if (InCloseReason == EAssetEditorCloseReason::CloseAllEditorsForAsset
+		|| InCloseReason == EAssetEditorCloseReason::AssetUnloadingOrInvalid
+		|| InCloseReason == EAssetEditorCloseReason::AssetForceDeleted)
+	{
+		bSoundWaveBeingDeleted = true;
+	}
+
+	return FAssetEditorToolkit::CloseWindow(InCloseReason);
+}
+
 FWaveformEditor::~FWaveformEditor()
 {
+	// Cancel any in-flight deferred render tick — its lambda holds a weak ptr to this editor so it would otherwise still fire and operate on an object that's mid-destruction.
+	bDeferredRenderUpdatePending = false;
+	FTSTicker::GetCoreTicker().RemoveTicker(DeferredRenderTickerHandle);
+	DeferredRenderTickerHandle.Reset();
+
 	if (ChangeCuePointOriginNotificationItem.IsValid())
 	{
 		ChangeCuePointOriginNotificationItem->Fadeout();
@@ -173,7 +221,8 @@ FWaveformEditor::~FWaveformEditor()
 			MarkerTransformation->Markers->CueChanged.Unbind();
 		}
 
-		if (TransformationChainConfig.bIsPreviewingLoopRegion)
+		// Skip modifying the SoundWave if it is being deleted — modifications are invalid during asset deletion
+		if (!bSoundWaveBeingDeleted && TransformationChainConfig.bIsPreviewingLoopRegion)
 		{
 			// Note: if the user doesn't save the soundwave asset, bLooping will not be reset.
 			check(SoundWave);
@@ -183,16 +232,17 @@ FWaveformEditor::~FWaveformEditor()
 			MarkerTransformation->ResetLoopPreviewing();
 			SoundWave->UpdateTransformations();
 
-			SoundWave->PostEditChange();
+			NotifySoundWavePostEditChangeProperty(GET_MEMBER_NAME_CHECKED(USoundWave, bLooping));
 		}
 	}
 
-	TObjectPtr<UWaveformTransformationTrimFade> TrimFadeTransformation = GetTrimFadeTransformation();
+	TObjectPtr<UWaveformTransformationTrimFade> TrimFadeTransformation = bSoundWaveBeingDeleted ? nullptr : GetTrimFadeTransformation();
 
 	if (TrimFadeTransformation)
 	{
 		// If the user has not used the trimfade then remove the transformation to avoid unnecessary transformations in the chain
 		check(TrimFadeTransformation != nullptr);
+		check(TrimFadeTransformation->FadeTransformation != nullptr);
 		check(SoundWave != nullptr);
 
 		// Account for a user trimming a single frame by having a 1/2 frame error tolerance
@@ -203,11 +253,13 @@ FWaveformEditor::~FWaveformEditor()
 
 		if (FMath::IsNearlyEqual(TrimFadeTransformation->StartTime, 0, ErrorTolerance) && FMath::IsNearlyEqual(TrimFadeTransformation->EndTime, SoundWave->Duration, ErrorTolerance))
 		{
-			if ((TrimFadeTransformation->FadeFunctions.FadeIn && FMath::IsNearlyEqual(TrimFadeTransformation->FadeFunctions.FadeIn->Duration, 0, ErrorTolerance)
-				&& TrimFadeTransformation->FadeFunctions.FadeOut && FMath::IsNearlyEqual(TrimFadeTransformation->FadeFunctions.FadeOut->Duration, 0, ErrorTolerance))
-				|| (TrimFadeTransformation->FadeFunctions.FadeIn == nullptr && TrimFadeTransformation->FadeFunctions.FadeOut == nullptr))
+			if (TrimFadeTransformation->FadeTransformation->GetFadeRegionsNum() != 1
+				|| (TrimFadeTransformation->GetFadeRegion().FadeIn && FMath::IsNearlyEqual(TrimFadeTransformation->GetFadeRegion().FadeIn->Duration, 0, ErrorTolerance)
+					&& TrimFadeTransformation->GetFadeRegion().FadeOut && FMath::IsNearlyEqual(TrimFadeTransformation->GetFadeRegion().FadeOut->Duration, 0, ErrorTolerance))
+				|| (TrimFadeTransformation->GetFadeRegion().FadeIn == nullptr && TrimFadeTransformation->GetFadeRegion().FadeOut == nullptr))
 			{
-				// If FadeIn and FadeOut Functions are present and they both have a zero duration or if both fade functions are null, remove the transformation
+				// If the number of Fade Regions is invalid
+				// Or if a Fade Region is present and both fades have a zero duration or if both fades are null, remove the transformation
 				SoundWave->Transformations.Remove(TrimFadeTransformation);
 			}
 		}
@@ -218,6 +270,11 @@ FWaveformEditor::~FWaveformEditor()
 	if (FReimportManager::Instance())
 	{
 		FReimportManager::Instance()->OnPostReimport().RemoveAll(this);
+	}
+
+	if (GEditor)
+	{
+		GEditor->UnregisterForUndo(this);
 	}
 }
 
@@ -241,7 +298,7 @@ void FWaveformEditor::AddDefaultTransformations()
 			{
 				if (TransformationClass == UWaveformTransformationTrimFade::StaticClass())
 				{
-					UE_LOG(LogWaveformEditor, Warning, TEXT("UWaveformTransformationTrimFade is already added automatically and removed if unused. Remove it from LaunchTransformations TSet."));
+					UE_LOGF(LogWaveformEditor, Warning, "UWaveformTransformationTrimFade is already added automatically and removed if unused. Remove it from LaunchTransformations TSet.");
 
 					continue;
 				}
@@ -262,7 +319,7 @@ void FWaveformEditor::AddDefaultTransformations()
 			}
 
 			//Update the content browser asset state to dirty
-			SoundWave->PostEditChange();
+			NotifySoundWavePostEditChangeProperty(GET_MEMBER_NAME_CHECKED(USoundWave, Transformations), EPropertyChangeType::ArrayAdd);
 		}
 
 		TransformationChainConfig = SoundWave->UpdateTransformations();
@@ -284,7 +341,7 @@ void FWaveformEditor::NotifyPostTransformationChange(const EPropertyChangeType::
 	NotifyPostChange(PropertyChangedEvent, &PropertyChain);
 
 	//Update the content browser asset state to dirty
-	SoundWave->PostEditChange();
+	NotifySoundWavePostEditChangeProperty(GET_MEMBER_NAME_CHECKED(USoundWave, Transformations), PropertyChangeType);
 
 	TransformationChainConfig = SoundWave->UpdateTransformations();
 }
@@ -318,14 +375,16 @@ TObjectPtr<UWaveformTransformationTrimFade> FWaveformEditor::GetOrAddTrimFadeTra
 			SoundWave->Transformations.Add(TrimFadeTransformation);
 		}
 
+		check(TrimFadeTransformation->FadeTransformation);
+		check(TrimFadeTransformation->FadeTransformation->GetFadeRegionsNum() == 1);
 		// Add default fade curves
-		TrimFadeTransformation->FadeFunctions.FadeIn = NewObject<UFadeFunction>(TrimFadeTransformation.Get(), FadeInType.Get(), NAME_None, RF_Transactional);
-		check(TrimFadeTransformation->FadeFunctions.FadeIn);
-		TrimFadeTransformation->FadeFunctions.FadeOut = NewObject<UFadeFunction>(TrimFadeTransformation.Get(), FadeOutType.Get(), NAME_None, RF_Transactional);
-		check(TrimFadeTransformation->FadeFunctions.FadeOut);
+		TrimFadeTransformation->GetMutableFadeRegion().FadeIn = NewObject<UTransformationFadeFunction>(TrimFadeTransformation->FadeTransformation.Get(), FadeInType.Get(), NAME_None, RF_Transactional);
+		check(TrimFadeTransformation->GetFadeRegion().FadeIn);
+		TrimFadeTransformation->GetMutableFadeRegion().FadeOut = NewObject<UTransformationFadeFunction>(TrimFadeTransformation->FadeTransformation.Get(), FadeOutType.Get(), NAME_None, RF_Transactional);
+		check(TrimFadeTransformation->GetFadeRegion().FadeOut);
 
-		TrimFadeTransformation->FadeFunctions.FadeIn->Duration = 0.f;
-		TrimFadeTransformation->FadeFunctions.FadeOut->Duration = 0.f;
+		TrimFadeTransformation->GetFadeRegion().FadeIn->Duration = 0.f;
+		TrimFadeTransformation->GetFadeRegion().FadeOut->Duration = 0.f;
 
 		TransformationChainConfig = SoundWave->UpdateTransformations();
 	}
@@ -470,15 +529,19 @@ void FWaveformEditor::ToggleFadeIn()
 
 	TObjectPtr<UWaveformTransformationTrimFade> TrimFadeTransformation = GetOrAddTrimFadeTransformation();
 	check(TrimFadeTransformation);
+	check(TrimFadeTransformation->FadeTransformation);
+	check(TrimFadeTransformation->FadeTransformation->GetFadeRegionsNum() == 1);
 
-	if (TrimFadeTransformation->FadeFunctions.FadeIn)
+	const FTransformationFadeFunctionData& ConstFadeRegion = TrimFadeTransformation->GetFadeRegion();
+
+	if (ConstFadeRegion.FadeIn)
 	{
 		GEditor->BeginTransaction(TEXT("PropertyEditor"), LOCTEXT("SetNumericPropertyTransactionToggleFadeIn", "ToggleFadeIn"), nullptr);
 		SoundWave->Modify();
 		TrimFadeTransformation->Modify();
-		TrimFadeTransformation->FadeFunctions.FadeIn->Modify();
+		ConstFadeRegion.FadeIn->Modify();
 		
-		if (TrimFadeTransformation->FadeFunctions.FadeIn->Duration == 0.0f)
+		if (ConstFadeRegion.FadeIn->Duration == 0.0f)
 		{
 			check(DefaultFadeInAmount >= 0.0f);
 
@@ -488,20 +551,24 @@ void FWaveformEditor::ToggleFadeIn()
 			}
 
 			// Ensures the selected subtype (linear, exponential, logarithmic, or sigmoid)
-			if (!TrimFadeTransformation->FadeFunctions.FadeIn.IsA(FadeInType.Get()))
+			if (!ConstFadeRegion.FadeIn.IsA(FadeInType.Get()))
 			{
-				TrimFadeTransformation->FadeFunctions.FadeIn = NewObject<UFadeFunction>(TrimFadeTransformation.Get(), FadeInType.Get(), NAME_None, RF_Transactional);
+				FTransformationFadeFunctionData& MutableFadeRegion = TrimFadeTransformation->GetMutableFadeRegion();
+				MutableFadeRegion.FadeIn = NewObject<UTransformationFadeFunction>(TrimFadeTransformation->FadeTransformation.Get(), FadeInType.Get(), NAME_None, RF_Transactional);
+				MutableFadeRegion.FadeIn->Modify();
+
+				ensure(&ConstFadeRegion == &MutableFadeRegion);
 			}
 
-			TrimFadeTransformation->FadeFunctions.FadeIn->Duration = CachedFadeInAmount;
+			ConstFadeRegion.FadeIn->Duration = CachedFadeInAmount;
 		}
 		else //if fade duration is not 0, assume there is a fade applied and toggle fade "off" by setting fade time to 0
 		{
 			// No need to check for fade type since we are toggling it "off". Type check is done during toggle "on"
-			CachedFadeInAmount = TrimFadeTransformation->FadeFunctions.FadeIn->Duration;
+			CachedFadeInAmount = ConstFadeRegion.FadeIn->Duration;
 
 			//No need to set FadeCurve when toggling off. This will preserve user curve data if they later manually change the StartFadeTime.
-			TrimFadeTransformation->FadeFunctions.FadeIn->Duration = 0.0f;
+			ConstFadeRegion.FadeIn->Duration = 0.0f;
 		}
 		
 		NotifyPostTransformationChange(EPropertyChangeType::ValueSet);
@@ -521,15 +588,19 @@ void FWaveformEditor::ToggleFadeOut()
 
 	TObjectPtr<UWaveformTransformationTrimFade> TrimFadeTransformation = GetOrAddTrimFadeTransformation();
 	check(TrimFadeTransformation);
+	check(TrimFadeTransformation->FadeTransformation);
+	check(TrimFadeTransformation->FadeTransformation->GetFadeRegionsNum() == 1);
 
-	if (TrimFadeTransformation->FadeFunctions.FadeOut)
+	const FTransformationFadeFunctionData& ConstFadeRegion = TrimFadeTransformation->GetFadeRegion();
+
+	if (ConstFadeRegion.FadeOut)
 	{
 		GEditor->BeginTransaction(TEXT("PropertyEditor"), LOCTEXT("SetNumericPropertyTransactionToggleFadeOut", "ToggleFadeOut"), nullptr);
 		SoundWave->Modify();
 		TrimFadeTransformation->Modify();
-		TrimFadeTransformation->FadeFunctions.FadeOut->Modify();
+		ConstFadeRegion.FadeOut->Modify();
 		
-		if (TrimFadeTransformation->FadeFunctions.FadeOut->Duration == 0.0f)
+		if (ConstFadeRegion.FadeOut->Duration == 0.0f)
 		{
 			check(DefaultFadeOutAmount >= 0.0f);
 
@@ -539,20 +610,24 @@ void FWaveformEditor::ToggleFadeOut()
 			}
 
 			// Ensures the selected subtype (linear, exponential, logarithmic, or sigmoid)
-			if (!TrimFadeTransformation->FadeFunctions.FadeOut.IsA(FadeOutType.Get()))
+			if (!ConstFadeRegion.FadeOut.IsA(FadeOutType.Get()))
 			{
-				TrimFadeTransformation->FadeFunctions.FadeOut = NewObject<UFadeFunction>(TrimFadeTransformation.Get(), FadeOutType.Get(), NAME_None, RF_Transactional);
+				FTransformationFadeFunctionData& MutableFadeRegion = TrimFadeTransformation->GetMutableFadeRegion();
+				MutableFadeRegion.FadeOut = NewObject<UTransformationFadeFunction>(TrimFadeTransformation->FadeTransformation.Get(), FadeOutType.Get(), NAME_None, RF_Transactional);
+				MutableFadeRegion.FadeOut->Modify();
+
+				ensure(&ConstFadeRegion == &MutableFadeRegion);
 			}
 
-			TrimFadeTransformation->FadeFunctions.FadeOut->Duration = CachedFadeOutAmount;
+			ConstFadeRegion.FadeOut->Duration = CachedFadeOutAmount;
 		}
 		else //if fade duration is not 0, assume there is a fade applied and toggle fade "off" by setting fade time to 0
 		{
 			// No need to check for fade type since we are toggling it "off". Type check is done during toggle "on"
-			CachedFadeOutAmount = TrimFadeTransformation->FadeFunctions.FadeOut->Duration;
+			CachedFadeOutAmount = ConstFadeRegion.FadeOut->Duration;
 
 			//No need to set FadeCurve when toggling off. This will preserve user curve data if they later manually change the StartFadeTime.
-			TrimFadeTransformation->FadeFunctions.FadeOut->Duration = 0.0f;
+			ConstFadeRegion.FadeOut->Duration = 0.0f;
 		}
 
 		NotifyPostTransformationChange(EPropertyChangeType::ValueSet);
@@ -589,7 +664,7 @@ void FWaveformEditor::CreateMarker(bool bIsLoopRegion)
 
 	FSoundWaveCuePoint NewCuePoint;
 	NewCuePoint.CuePointID = HighestCueID + 1;
-	NewCuePoint.FramePosition = static_cast<int64>(TransportCoordinator->GetFocusPoint() * SoundWave->TotalSamples);
+	NewCuePoint.FramePosition = WaveformView.ViewWidget->GetPlayheadFramePosition();
 
 	if (bIsLoopRegion)
 	{
@@ -606,12 +681,18 @@ void FWaveformEditor::DeleteMarker()
 {
 	check(SoundWave);
 	check(GEditor != nullptr);
+
+	TObjectPtr<UWaveformTransformationMarkers> MarkerTransformation = GetMarkerTransformation();
+
+	if (MarkerTransformation == nullptr)
+	{
+		return;
+	}
+
+	check(MarkerTransformation->Markers);
+	
 	GEditor->BeginTransaction(TEXT("PropertyEditor"), LOCTEXT("SetNumericPropertyTransactionDeleteMarker", "DeleteMarker"), nullptr);
 	SoundWave->Modify();
-
-	TObjectPtr<UWaveformTransformationMarkers> MarkerTransformation = GetOrAddMarkerTransformation();
-	check(MarkerTransformation);
-	check(MarkerTransformation->Markers);
 
 	int32 CueToDelete = MarkerTransformation->Markers->SelectedCue;
 
@@ -652,7 +733,7 @@ void FWaveformEditor::SkipToNextMarker()
 	{
 		check(TransportCoordinator != nullptr);
 		check(SoundWave->TotalSamples > 0);
-		const int64 PlaybackFramePosition = static_cast<int64>(TransportCoordinator->GetFocusPoint() * SoundWave->TotalSamples);
+		const int64 PlaybackFramePosition = WaveformView.ViewWidget->GetPlayheadFramePosition();
 		int64 NewPlaybackFramePosition = MAX_int64;
 
 		// Find the nearest marker beyond the current playhead.
@@ -678,15 +759,46 @@ void FWaveformEditor::SkipToNextMarker()
 			}
 			if (ActiveDuration > 0)
 			{
-				check(TransformationChainConfig.SampleRate > 0);
-				const float ActiveDurationInFrames = ActiveDuration * TransformationChainConfig.SampleRate;
-				const float AdjustedNewPlaybackFramePosition = FMath::Max(NewPlaybackFramePosition - TransformationChainConfig.StartTime * TransformationChainConfig.SampleRate, 0.0f);
-				
-				HandlePlayheadScrub(AdjustedNewPlaybackFramePosition / ActiveDurationInFrames, false);
-				TransportCoordinator->SetProgressRatio(AdjustedNewPlaybackFramePosition / ActiveDurationInFrames);
+				WaveformView.ViewWidget->SetPlayheadFramePosition(NewPlaybackFramePosition);
+				WaveformView.ViewWidget->ResolveFromFramePosition();
 			}
 		}
 	}
+}
+
+void FWaveformEditor::SkipToNextZeroCrossing()
+{
+	check(SoundWave != nullptr);
+
+	const TArray<float>& PCMArray = WaveformView.DataProvider->GetTransformedPCMData();
+	const int64 StartFrame = WaveformView.ViewWidget->GetPlayheadFramePosition();
+
+	float EndTime = TransformationChainConfig.EndTime;
+	if (EndTime < 0)
+	{
+		EndTime = SoundWave->Duration;
+	}
+
+	check(TransformationChainConfig.SampleRate > 0);
+	const int64 EndFrame = FMath::Max(EndTime * TransformationChainConfig.SampleRate - 1, 0);
+
+	if (EndFrame <= StartFrame || StartFrame < 0)
+	{
+		return;
+	}
+
+	const UWaveformEditorTransformationsSettings* TransformationsSettings = GetWaveformEditorTransformationsSettings();
+	check(TransformationsSettings);
+
+	const float NoiseThresholdValue = powf(10.0f, TransformationsSettings->NoiseThreshold / 20.0f);
+
+	check(PCMArray.Num() > 0);
+	check(SoundWave->NumChannels > 0);
+
+	const int64 FramesToMove = UWaveformTransformationMarkers::GetFramesToNextZeroCrossing(StartFrame, EndFrame, PCMArray, true, NoiseThresholdValue, SoundWave->NumChannels);
+
+	WaveformView.ViewWidget->SetPlayheadFramePosition(StartFrame + FramesToMove);
+	WaveformView.ViewWidget->ResolveFromFramePosition();
 }
 
 void FWaveformEditor::RegenerateTransformations()
@@ -705,6 +817,13 @@ void FWaveformEditor::UpdateTransformations(bool bMarkDirty)
 	check(SoundWave);
 
 	bool bIsPlaying = TransportController->IsPlaying();
+	bool bWasAlreadyDirty = SoundWave->GetPackage()->IsDirty();
+	
+	//Update the content browser asset state to dirty
+	const EPropertyChangeType::Type ChangeType = bMarkDirty ? EPropertyChangeType::ValueSet : EPropertyChangeType::Interactive;
+	NotifySoundWavePostEditChangeProperty(GET_MEMBER_NAME_CHECKED(USoundWave, Transformations), ChangeType);
+
+	TransformationChainConfig = SoundWave->UpdateTransformations();
 
 	FProperty* TransformationsProperty = FindFProperty<FProperty>(USoundWave::StaticClass(), GET_MEMBER_NAME_CHECKED(USoundWave, Transformations));
 	check(TransformationsProperty);
@@ -713,26 +832,21 @@ void FWaveformEditor::UpdateTransformations(bool bMarkDirty)
 	PropertyChain.AddHead(TransformationsProperty);
 	PropertyChain.SetActivePropertyNode(TransformationsProperty);
 
-	FPropertyChangedEvent PropertyChangedEvent(TransformationsProperty, EPropertyChangeType::ValueSet);
+	FPropertyChangedEvent PropertyChangedEvent(TransformationsProperty, ChangeType);
 
 	NotifyPostChange(PropertyChangedEvent, &PropertyChain);
 
-	bool bWasAlreadyDirty = SoundWave->GetPackage()->IsDirty();
-
-	//Update the content browser asset state to dirty
-	SoundWave->PostEditChange();
-	TransformationChainConfig = SoundWave->UpdateTransformations();
-
-	// Check if we do not want to mark the package dirty for a user facing change they would not expect to modify data such as selecting a loop region
-	if (!bMarkDirty && !bWasAlreadyDirty)
-	{
-		SoundWave->GetPackage()->ClearDirtyFlag();
-	}
-	else
+	// Check if we do want to mark the package dirty or not. The user would not expect to modify data when doing things like selecting a loop region
+	if (bMarkDirty)
 	{
 #if WITH_EDITOR
+		// Only update SoundWave properties when a change that requires marking it dirty occurs
 		UpdateSoundWaveProperties();
 #endif //WITH_EDITOR
+	}
+	else if (!bWasAlreadyDirty)
+	{
+		SoundWave->GetPackage()->ClearDirtyFlag();
 	}
 
 	if (bIsPlaying)
@@ -744,8 +858,53 @@ void FWaveformEditor::UpdateTransformations(bool bMarkDirty)
 void FWaveformEditor::UpdateRenderElements()
 {
 	check(SoundWave);
-	WaveformView.DataProvider->UpdateRenderElements();
-	TransformationChainConfig = SoundWave->UpdateTransformations();
+
+	// During interactive drag, coalesce heavy PCM regens onto a deferred ticker so GenerateSequenceDataInternal doesn't block every mouse-move event.
+	// The ticker reads the latest property values when it fires, so visual feedback remains correct.
+	if (!bDeferredRenderUpdatePending)
+	{
+		bDeferredRenderUpdatePending = true;
+		TWeakPtr<FWaveformEditor> WeakSelf = SharedThis(this);
+		constexpr float DeferredUpdateDelaySeconds = 0.f; // Wait a single tick, then execute
+
+		DeferredRenderTickerHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([WeakSelf](float /*DeltaTime*/) -> bool
+			{
+				if (TSharedPtr<FWaveformEditor> PinnedSelf = WeakSelf.Pin())
+				{
+					PinnedSelf->DeferredRenderTickerHandle = FTSTicker::FDelegateHandle();
+
+					// Bail out if the editor is tearing down its SoundWave (asset-delete path) or the view has gone away, the asset-teardown window can fire between schedule and tick.
+					if (!PinnedSelf->bDeferredRenderUpdatePending || PinnedSelf->bSoundWaveBeingDeleted || !IsValid(PinnedSelf->SoundWave) || !PinnedSelf->WaveformView.DataProvider.IsValid())
+					{
+						PinnedSelf->bDeferredRenderUpdatePending = false;
+						
+						return false;
+					}
+
+					PinnedSelf->WaveformView.DataProvider->UpdateRenderElements();
+					PinnedSelf->TransformationChainConfig = PinnedSelf->SoundWave->UpdateTransformations();
+					PinnedSelf->bDeferredRenderUpdatePending = false;
+				}
+
+				return false; // one-shot
+			}), DeferredUpdateDelaySeconds);
+	}
+}
+
+void FWaveformEditor::NotifySoundWavePostEditChangeProperty(const FName& PropertyName, const EPropertyChangeType::Type PropertyChangeType)
+{
+	check(SoundWave);
+
+	FProperty* Property = USoundWave::StaticClass()->FindPropertyByName(PropertyName);
+	check(Property);
+
+	FPropertyChangedEvent PropertyChangedEvent(Property, PropertyChangeType);
+	SoundWave->PostEditChangeProperty(PropertyChangedEvent);
+
+	if (PropertyChangeType != EPropertyChangeType::Interactive)
+	{
+		SoundWave->MarkPackageDirty();
+	}
 }
 
 void FWaveformEditor::ModifyMarkerLoopRegion(ELoopModificationControls Modification)
@@ -755,7 +914,7 @@ void FWaveformEditor::ModifyMarkerLoopRegion(ELoopModificationControls Modificat
 	check(MarkersTransformation);
 	check(MarkersTransformation->Markers);
 
-	TArray<float> PCMArray = WaveformView.DataProvider->GetTransformedPCMData();
+	const TArray<float>& PCMArray = WaveformView.DataProvider->GetTransformedPCMData();
 	check(PCMArray.Num() > 0);
 
 	const UWaveformEditorTransformationsSettings* TransformationsSettings = GetWaveformEditorTransformationsSettings();
@@ -784,7 +943,7 @@ void FWaveformEditor::SetCuePointOrigin(TObjectPtr<UWaveformTransformationMarker
 			GEditor->BeginTransaction(TEXT("PropertyEditor"), LOCTEXT("SettingCuePointOrigin", "SetCuePointOrigin"), SoundWave);
 			SoundWave->Modify();
 			SoundWave->SetCuePointOrigin(ESoundWaveCuePointOrigin::MarkerTransformation);
-			SoundWave->PostEditChange();
+			NotifySoundWavePostEditChangeProperty(USoundWave::GetCuePointOriginPropertyName());
 			GEditor->EndTransaction();
 		}
 		else if (SoundWave->GetCuePointOrigin() != ESoundWaveCuePointOrigin::WaveFile)
@@ -792,7 +951,7 @@ void FWaveformEditor::SetCuePointOrigin(TObjectPtr<UWaveformTransformationMarker
 			GEditor->BeginTransaction(TEXT("PropertyEditor"), LOCTEXT("SettingCuePointOrigin", "SetCuePointOrigin"), SoundWave);
 			SoundWave->Modify();
 			SoundWave->SetCuePointOrigin(ESoundWaveCuePointOrigin::WaveFile);
-			SoundWave->PostEditChange();
+			NotifySoundWavePostEditChangeProperty(USoundWave::GetCuePointOriginPropertyName());
 			GEditor->EndTransaction();
 		}
 	}
@@ -905,7 +1064,7 @@ bool FWaveformEditor::CreateTransportController()
 {
 	if (!ensure(AudioComponent))
 	{
-		UE_LOG(LogWaveformEditor, Warning, TEXT("Trying to setup transport controls with a null audio component"));
+		UE_LOGF(LogWaveformEditor, Warning, "Trying to setup transport controls with a null audio component");
 		return false;
 	}
 
@@ -927,7 +1086,7 @@ bool FWaveformEditor::BindDelegates()
 {
 	if (!ensure(AudioComponent))
 	{
-		UE_LOG(LogWaveformEditor, Warning, TEXT("Failed to bind to playback percentage change, audio component is null"));
+		UE_LOGF(LogWaveformEditor, Warning, "Failed to bind to playback percentage change, audio component is null");
 		return false;
 	}
 
@@ -980,8 +1139,13 @@ void FWaveformEditor::ExecuteOverwriteTransformations()
 
 void FWaveformEditor::ResetPlaybackToStart()
 {
-	HandlePlayheadScrub(0, false);
-	TransportCoordinator->SetProgressRatio(0);
+	check(WaveformView.ViewWidget);
+	check(TransportController);
+	
+	WaveformView.ViewWidget->SetPlayheadFramePosition(TransformationChainConfig.GetStartFrameOffset());
+	WaveformView.ViewWidget->ResolveFromFramePosition();
+	// Reset the cached start so the next Play() begins at the active region start, not a stale offset. Zero-based within the post-trim region.
+	TransportController->CacheStartTime(0.0f);
 }
 
 void FWaveformEditor::RegisterTabSpawners(const TSharedRef<FTabManager>& InTabManager)
@@ -1409,11 +1573,11 @@ bool FWaveformEditor::BindCommands()
 		FExecuteAction::CreateSP(ZoomManager.ToSharedRef(), &FWaveformEditorZoomController::ZoomOut),
 		FCanExecuteAction::CreateSP(ZoomManager.ToSharedRef(), &FWaveformEditorZoomController::CanZoomOut));
 
-	constexpr bool bPromptUserToSave = true;
+	constexpr bool bIsAsync = true;
 	
 	ToolkitCommands->MapAction(
 		Commands.ExportWaveform,
-		FExecuteAction::CreateSP(this, &FWaveformEditor::ExportWaveform, bPromptUserToSave),
+		FExecuteAction::CreateSP(this, &FWaveformEditor::ExportWaveform, bIsAsync),
 		FCanExecuteAction::CreateSP(WaveWriter.ToSharedRef(), &FWaveformEditorWaveWriter::CanCreateSoundWaveAsset));
 
 	ToolkitCommands->MapAction(
@@ -1460,37 +1624,37 @@ bool FWaveformEditor::BindCommands()
 		Commands.FadeInLinear,
 		FExecuteAction::CreateLambda([this] 
 			{ 
-				FadeInType = UWaveformTransformationTrimFade::FadeModeToFadeFunctionMap[EWaveEditorFadeMode::Linear];
+				FadeInType = UWaveformTransformationFade::FadeModeToFadeFunctionMap[EWaveEditorTransformationFadeMode::Linear];
 			}),
 		FCanExecuteAction::CreateLambda([this] { return true; }),
-		FIsActionChecked::CreateLambda([this] { return FadeInType == UWaveformTransformationTrimFade::FadeModeToFadeFunctionMap[EWaveEditorFadeMode::Linear]; }));
+		FIsActionChecked::CreateLambda([this] { return FadeInType == UWaveformTransformationFade::FadeModeToFadeFunctionMap[EWaveEditorTransformationFadeMode::Linear]; }));
 
 	ToolkitCommands->MapAction(
 		Commands.FadeInExponential,
 		FExecuteAction::CreateLambda([this] 
 			{ 
-				FadeInType = UWaveformTransformationTrimFade::FadeModeToFadeFunctionMap[EWaveEditorFadeMode::Exponential];
+				FadeInType = UWaveformTransformationFade::FadeModeToFadeFunctionMap[EWaveEditorTransformationFadeMode::Exponential];
 			}),
 		FCanExecuteAction::CreateLambda([this] { return true; }),
-		FIsActionChecked::CreateLambda([this] { return FadeInType == UWaveformTransformationTrimFade::FadeModeToFadeFunctionMap[EWaveEditorFadeMode::Exponential]; }));
+		FIsActionChecked::CreateLambda([this] { return FadeInType == UWaveformTransformationFade::FadeModeToFadeFunctionMap[EWaveEditorTransformationFadeMode::Exponential]; }));
 
 	ToolkitCommands->MapAction(
 		Commands.FadeInLogarithmic,
 		FExecuteAction::CreateLambda([this] 
 			{ 
-				FadeInType = UWaveformTransformationTrimFade::FadeModeToFadeFunctionMap[EWaveEditorFadeMode::Logarithmic];
+				FadeInType = UWaveformTransformationFade::FadeModeToFadeFunctionMap[EWaveEditorTransformationFadeMode::Logarithmic];
 			}),
 		FCanExecuteAction::CreateLambda([this] { return true; }),
-		FIsActionChecked::CreateLambda([this] { return FadeInType == UWaveformTransformationTrimFade::FadeModeToFadeFunctionMap[EWaveEditorFadeMode::Logarithmic]; }));
+		FIsActionChecked::CreateLambda([this] { return FadeInType == UWaveformTransformationFade::FadeModeToFadeFunctionMap[EWaveEditorTransformationFadeMode::Logarithmic]; }));
 
 	ToolkitCommands->MapAction(
 		Commands.FadeInSigmoid,
 		FExecuteAction::CreateLambda([this] 
 			{ 
-				FadeInType = UWaveformTransformationTrimFade::FadeModeToFadeFunctionMap[EWaveEditorFadeMode::Sigmoid];
+				FadeInType = UWaveformTransformationFade::FadeModeToFadeFunctionMap[EWaveEditorTransformationFadeMode::Sigmoid];
 			}),
 		FCanExecuteAction::CreateLambda([this] { return true; }),
-		FIsActionChecked::CreateLambda([this] { return FadeInType == UWaveformTransformationTrimFade::FadeModeToFadeFunctionMap[EWaveEditorFadeMode::Sigmoid]; }));
+		FIsActionChecked::CreateLambda([this] { return FadeInType == UWaveformTransformationFade::FadeModeToFadeFunctionMap[EWaveEditorTransformationFadeMode::Sigmoid]; }));
 
 	ToolkitCommands->MapAction(
 		Commands.ToggleFadeOut,
@@ -1501,37 +1665,37 @@ bool FWaveformEditor::BindCommands()
 		Commands.FadeOutLinear,
 		FExecuteAction::CreateLambda([this] 
 			{ 
-				FadeOutType = UWaveformTransformationTrimFade::FadeModeToFadeFunctionMap[EWaveEditorFadeMode::Linear];
+				FadeOutType = UWaveformTransformationFade::FadeModeToFadeFunctionMap[EWaveEditorTransformationFadeMode::Linear];
 			}),
 		FCanExecuteAction::CreateLambda([this] {return true; }),
-		FIsActionChecked::CreateLambda([this] {return FadeOutType == UWaveformTransformationTrimFade::FadeModeToFadeFunctionMap[EWaveEditorFadeMode::Linear]; }));
+		FIsActionChecked::CreateLambda([this] {return FadeOutType == UWaveformTransformationFade::FadeModeToFadeFunctionMap[EWaveEditorTransformationFadeMode::Linear]; }));
 
 	ToolkitCommands->MapAction(
 		Commands.FadeOutExponential,
 		FExecuteAction::CreateLambda([this] 
 			{ 
-				FadeOutType = UWaveformTransformationTrimFade::FadeModeToFadeFunctionMap[EWaveEditorFadeMode::Exponential];
+				FadeOutType = UWaveformTransformationFade::FadeModeToFadeFunctionMap[EWaveEditorTransformationFadeMode::Exponential];
 			}),
 		FCanExecuteAction::CreateLambda([this] {return true; }),
-		FIsActionChecked::CreateLambda([this] {return FadeOutType == UWaveformTransformationTrimFade::FadeModeToFadeFunctionMap[EWaveEditorFadeMode::Exponential]; }));
+		FIsActionChecked::CreateLambda([this] {return FadeOutType == UWaveformTransformationFade::FadeModeToFadeFunctionMap[EWaveEditorTransformationFadeMode::Exponential]; }));
 
 	ToolkitCommands->MapAction(
 		Commands.FadeOutLogarithmic,
 		FExecuteAction::CreateLambda([this] 
 			{ 
-				FadeOutType = UWaveformTransformationTrimFade::FadeModeToFadeFunctionMap[EWaveEditorFadeMode::Logarithmic];
+				FadeOutType = UWaveformTransformationFade::FadeModeToFadeFunctionMap[EWaveEditorTransformationFadeMode::Logarithmic];
 			}),
 		FCanExecuteAction::CreateLambda([this] {return true; }),
-		FIsActionChecked::CreateLambda([this] {return FadeOutType == UWaveformTransformationTrimFade::FadeModeToFadeFunctionMap[EWaveEditorFadeMode::Logarithmic]; }));
+		FIsActionChecked::CreateLambda([this] {return FadeOutType == UWaveformTransformationFade::FadeModeToFadeFunctionMap[EWaveEditorTransformationFadeMode::Logarithmic]; }));
 
 	ToolkitCommands->MapAction(
 		Commands.FadeOutSigmoid,
 		FExecuteAction::CreateLambda([this] 
 			{ 
-				FadeOutType = UWaveformTransformationTrimFade::FadeModeToFadeFunctionMap[EWaveEditorFadeMode::Sigmoid];
+				FadeOutType = UWaveformTransformationFade::FadeModeToFadeFunctionMap[EWaveEditorTransformationFadeMode::Sigmoid];
 			}),
 		FCanExecuteAction::CreateLambda([this] {return true; }),
-		FIsActionChecked::CreateLambda([this] {return FadeOutType == UWaveformTransformationTrimFade::FadeModeToFadeFunctionMap[EWaveEditorFadeMode::Sigmoid]; }));
+		FIsActionChecked::CreateLambda([this] {return FadeOutType == UWaveformTransformationFade::FadeModeToFadeFunctionMap[EWaveEditorTransformationFadeMode::Sigmoid]; }));
 
 	ToolkitCommands->MapAction(
 		Commands.LeftBoundsIncrease,
@@ -1596,6 +1760,10 @@ bool FWaveformEditor::BindCommands()
 	ToolkitCommands->MapAction(
 		Commands.SkipToNextMarker,
 		FExecuteAction::CreateSP(this, &FWaveformEditor::SkipToNextMarker));
+
+	ToolkitCommands->MapAction(
+		Commands.SkipToNextZeroCrossing,
+		FExecuteAction::CreateSP(this, &FWaveformEditor::SkipToNextZeroCrossing));
 
 	return true;
 }
@@ -1668,17 +1836,17 @@ void FWaveformEditor::NotifyPreChange(FEditPropertyChain* PropertyAboutToChange)
 }
 
 void FWaveformEditor::NotifyPostChange(const FPropertyChangedEvent& PropertyChangedEvent, class FEditPropertyChain* PropertyThatChanged)
-{	
+{
 	TDoubleLinkedList<FProperty*>::TDoubleLinkedListNode* PropertyNode = PropertyThatChanged->GetActiveMemberNode();
 
 	if (!PropertyNode)
 	{
 		return;
 	}
-	
+
 	bool bIsTransformation = false;
 
-	do 
+	do
 	{
 		bIsTransformation |= PropertyNode->GetValue()->GetName() == TEXT("Transformations");
 		PropertyNode = PropertyNode->GetPrevNode();
@@ -1688,8 +1856,10 @@ void FWaveformEditor::NotifyPostChange(const FPropertyChangedEvent& PropertyChan
 	{
 		return;
 	}
-	
-	if (PropertyChangedEvent.ChangeType == EPropertyChangeType::Interactive)
+
+	const bool bIsInteractive = (PropertyChangedEvent.ChangeType == EPropertyChangeType::Interactive);
+
+	if (bIsInteractive)
 	{
 		bIsInteractingWithTransformations = true;
 
@@ -1708,7 +1878,21 @@ void FWaveformEditor::NotifyPostChange(const FPropertyChangedEvent& PropertyChan
 	{
 		WaveformView.DataProvider->GenerateLayersChain();
 	}
-	WaveformView.DataProvider->UpdateRenderElements();
+
+	// Non-interactive changes (mouse-release ValueSet, programmatic edits) run immediately and supersede any pending deferred update.
+	if (bIsInteractive)
+	{
+		UpdateRenderElements();
+	}
+	else
+	{
+		// Immediate update supersedes any pending deferred regen, cancel the in-flight ticker so it doesn't fire a stale no-op next frame.
+		bDeferredRenderUpdatePending = false;
+		FTSTicker::GetCoreTicker().RemoveTicker(DeferredRenderTickerHandle);
+		DeferredRenderTickerHandle = FTSTicker::FDelegateHandle();
+		WaveformView.DataProvider->UpdateRenderElements();
+	}
+	
 	TransformationChainConfig = SoundWave->GetTransformationChainConfig();
 
 	TWeakPtr<FWaveformEditor> WeakWaveformEditor = SharedThis(this);
@@ -1738,6 +1922,7 @@ void FWaveformEditor::NotifyPostChange(const FPropertyChangedEvent& PropertyChan
 	BindDelegatesForActiveTransformations();
 
 	UpdateTransportState();
+
 	bIsInteractingWithTransformations = false;
 
 	PromptToChangeCuePointOrigin();
@@ -1771,11 +1956,34 @@ void FWaveformEditor::UpdateTransportState()
 			TransformInteractionPlayState = EAudioComponentPlayState::Stopped;
 		case EAudioComponentPlayState::Stopped:
 			// Set TransportController and displayed TransportCoordinator to value clamped within TransformationChainConfig.
-			TransportController->CacheStartTime(AdjustedPlaybackTime);
-			if (!TransportCoordinator->IsScrubbing())
+
+			if (!TransportCoordinator->IsScrubbing() && !TransportCoordinator->IsScrolling())
 			{
-				const float CachedAudioStartTimeAsPercentage = TransportController->GetCachedAudioStartTimeAsPercentage();
-				TransportCoordinator->SetProgressRatio(CachedAudioStartTimeAsPercentage);
+				check(SoundWave->GetImportedSampleRate() > 0);
+				const float PlayheadTime = static_cast<float>(WaveformView.ViewWidget->GetPlayheadFramePosition()) / static_cast<float>(SoundWave->GetImportedSampleRate());
+
+				// If the playhead goes out of bounds, snap it to the closest trim edge
+				if (PlayheadTime > TransformationChainConfig.EndTime)
+				{
+					TransportController->CacheStartTime(TransformationChainConfig.EndTime - TransformationChainConfig.StartTime);
+					TransportCoordinator->SetProgressRatio(1.0f);
+
+					// Cache a play time at the end if the end time trim is what caused the playhead to move
+					StartTimeBeforeTransformInteraction = TransformationChainConfig.EndTime;
+				}
+				else if (PlayheadTime < TransformationChainConfig.StartTime)
+				{
+					const float CachedAudioStartTimeAsPercentage = TransportController->GetCachedAudioStartTimeAsPercentage();
+					TransportCoordinator->SetProgressRatio(CachedAudioStartTimeAsPercentage);
+				}
+				else
+				{
+					TransportController->CacheStartTime(AdjustedPlaybackTime);
+				}
+			}
+			else
+			{
+				TransportController->CacheStartTime(AdjustedPlaybackTime);
 			}
 			break;
 		default:
@@ -1795,15 +2003,15 @@ void FWaveformEditor::UpdateSoundWaveProperties()
 	check(SoundWave);
 	check(WaveformView.DataProvider);
 
-	const TArray<float> TransformedPCMData = WaveformView.DataProvider->GetTransformedPCMData();
+	const TArray<float>& TransformedPCMData = WaveformView.DataProvider->GetTransformedPCMData();
 	const uint32 SampleRate = TransformationChainConfig.SampleRate != 0 ?
 		TransformationChainConfig.SampleRate : SoundWave->GetImportedSampleRate();
-
+	
 	if (TransformedPCMData.IsEmpty() || SampleRate == 0)
-	{
+	{		
 		return;
 	}
-
+	
 	const int64 StartSample = FMath::RoundToInt64(TransformationChainConfig.StartTime * SampleRate * TransformationChainConfig.NumChannels);
 	const int64 EndSample = FMath::RoundToInt64(TransformationChainConfig.EndTime * SampleRate * TransformationChainConfig.NumChannels);
 
@@ -1813,6 +2021,10 @@ void FWaveformEditor::UpdateSoundWaveProperties()
 	const float LUFS = WaveformAudioAnalysis::GetLUFS(AudioBuffer, SampleRate, TransformationChainConfig.NumChannels);
 
 	SoundWave->SetLoudnessValues(LUFS, SamplePeakDB);
+
+	// Refresh the asset registry tags so the content browser tooltip displays updated metadata.
+	// This avoids PostEditChangeProperty which would trigger an unnecessary derived data rebuild.
+	IAssetRegistry::GetChecked().AssetUpdateTags(SoundWave, EAssetRegistryTagsCaller::FullUpdate);
 }
 #endif //WITH_EDITOR
 
@@ -1868,17 +2080,17 @@ void FWaveformEditor::InitToolMenuContext(FToolMenuContext& MenuContext)
 	MenuContext.AddObject(Context);
 }
 
-void FWaveformEditor::ExportWaveform(bool bPromptUserToSave)
+void FWaveformEditor::ExportWaveform(bool bIsAsync)
 {
 	check(WaveWriter);
-	WaveWriter->ExportTransformedWaveform(bPromptUserToSave);
+	WaveWriter->ExportTransformedWaveform(bIsAsync);
 }
 
 bool FWaveformEditor::CreateDetailsViews()
 {
 	if (!ensure(SoundWave)) 
 	{
-		UE_LOG(LogWaveformEditor, Warning, TEXT("Trying to setup wav editor properties view from a null SoundWave"));
+		UE_LOGF(LogWaveformEditor, Warning, "Trying to setup wav editor properties view from a null SoundWave");
 		return false;
 	}
 
@@ -1970,7 +2182,7 @@ bool FWaveformEditor::CreateWaveformView()
 {
 	if (!ensure(SoundWave))
 	{
-		UE_LOG(LogWaveformEditor, Warning, TEXT("Trying to setup waveform panel from a null SoundWave"));
+		UE_LOGF(LogWaveformEditor, Warning, "Trying to setup waveform panel from a null SoundWave");
 		return false;
 	}
 	
@@ -2044,7 +2256,7 @@ void FWaveformEditor::HandleAudioComponentPlayStateChanged(const UAudioComponent
 	default:
 		break;
 	case EAudioComponentPlayState::Stopped:
-		if (!TransportCoordinator->IsScrubbing())
+		if (!TransportCoordinator->IsScrubbing() && !TransportCoordinator->IsScrolling())
 		{
 			// USoundWave::PostEditChangeProperty calls USoundWave::UpdateAsset which frees the soundwave's resources,
 			// stopping the sound, calling this handler.  Avoiding this implicit state change is currently too risky and
@@ -2067,12 +2279,14 @@ void FWaveformEditor::HandleRenderDataUpdate()
 	{
 		TransportCoordinator->UpdatePlaybackRange(WaveformView.DataProvider->GetTransformedWaveformBounds());
 		WaveformView.DataProvider->RequestSequenceView(TransportCoordinator->GetDisplayRange());
+		WaveformView.ViewWidget->ResolveFromFramePosition();
 	}
 }
 
 void FWaveformEditor::HandleDisplayRangeUpdate(const TRange<double> NewRange)
 {
 	WaveformView.DataProvider->RequestSequenceView(NewRange);
+	WaveformView.ViewWidget->ResolveFromFramePosition();
 }
 
 void FWaveformEditor::HandlePlayheadScrub(const float InTargetPlayBackRatio, const bool bIsMoving)

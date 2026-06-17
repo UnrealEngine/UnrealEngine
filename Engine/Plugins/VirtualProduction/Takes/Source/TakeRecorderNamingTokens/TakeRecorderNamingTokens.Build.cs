@@ -10,8 +10,6 @@ public class TakeRecorderNamingTokens : ModuleRules
 			new string[] {
 				"Core",
 				"CoreUObject",
-				"UnrealEd",
-				"MovieSceneTools"
 			}
 		);
 
@@ -23,5 +21,15 @@ public class TakeRecorderNamingTokens : ModuleRules
 				"NamingTokens"
 			}
 		);
+
+		if (Target.bBuildEditor == true)
+		{
+			PrivateDependencyModuleNames.AddRange(
+				new string[] {
+					"UnrealEd",
+					"MovieSceneTools"
+				}
+			);
+		}
 	}
 }

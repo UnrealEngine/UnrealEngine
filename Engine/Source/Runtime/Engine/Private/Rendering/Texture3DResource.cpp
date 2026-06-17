@@ -9,7 +9,7 @@
 #include "EngineLogs.h"
 #include "RenderUtils.h"
 
-static const FName NAME_FTexture3DResource(TEXT("FTexture3DResource"));
+static const FName NAME_FTexture3DResource("FTexture3DResource");
 
 //*****************************************************************************
 //************************* FVolumeTextureBulkData ****************************
@@ -67,6 +67,11 @@ FTexture3DResource::FTexture3DResource(UVolumeTexture* InOwner, const FStreamabl
 : FStreamableTextureResource(InOwner, InOwner->GetPlatformData(), InState, false)
 , InitialData(InState.RequestedFirstLODIdx())
 {
+	if (!GRHIGlobals.SupportsTexture3DAnisotropicFiltering)
+	{
+		MaxAniso = 1;
+	}
+
 	const int32 FirstLODIdx = InState.RequestedFirstLODIdx();
 
 	// changed to use TryLoadMipsWithSizes
@@ -94,7 +99,7 @@ FTexture3DResource::FTexture3DResource(UVolumeTexture* InOwner, const FStreamabl
 
 				const uint64 PlatformMipSize = RHICalcTexturePlatformSize(Desc).Size;
 
-				UE_LOG(LogTexture,Verbose,TEXT("FTexture3DResource::FTexture3DResource %d : %dx%dx%d : MipBytes=%d"),
+				UE_LOGF(LogTexture,Verbose,"FTexture3DResource::FTexture3DResource %d : %dx%dx%d : MipBytes=%d",
 					MipIndex,MipExtentX,MipExtentY,MipExtentZ,
 					(int)PlatformMipSize);
 
@@ -115,6 +120,10 @@ FTexture3DResource::FTexture3DResource(UVolumeTexture* InOwner, const FTexture3D
 	, ProxiedResource(InProxiedResource)
 	, InitialData(0)
 {
+	if (!GRHIGlobals.SupportsTexture3DAnisotropicFiltering)
+	{
+		MaxAniso = 1;
+	}
 }
 
 void FTexture3DResource::CreateTexture(FRHICommandListBase& RHICmdList)
@@ -162,7 +171,7 @@ void FTexture3DResource::CreateTexture(FRHICommandListBase& RHICmdList)
 			{
 				FUpdateTextureRegion3D UpdateRegion(0, 0, 0, 0, 0, 0, Mip.SizeX, Mip.SizeY, Mip.SizeZ);
 
-				// RHIUpdateTexture3D crashes on some platforms at engine initialization time.
+				// RHICmdList.UpdateTexture3D crashes on some platforms at engine initialization time.
 				// The default volume texture end up being loaded at that point, which is a problem.
 				// We check if this is really the rendering thread to find out if the engine is initializing.
 				const uint32 NumBlockX = (uint32)FMath::DivideAndRoundUp<int32>(Mip.SizeX, BlockSizeX);
@@ -173,7 +182,7 @@ void FTexture3DResource::CreateTexture(FRHICommandListBase& RHICmdList)
 				int64 UploadSize = NumBlockX * NumBlockY * BlockBytes * Mip.SizeZ;
 				check( MipBytes >= UploadSize );
 
-				UE_LOG(LogTexture,Verbose,TEXT("FTexture3DResource::CreateTexture:RHIUpdateTexture3D %d : %dx%dx%d : RowStride=%d, SliceStride=%d, MipBytes=%d"),
+				UE_LOGF(LogTexture,Verbose,"FTexture3DResource::CreateTexture:UpdateTexture3D %d : %dx%dx%d : RowStride=%d, SliceStride=%d, MipBytes=%d",
 					ResourceMipIdx,Mip.SizeX,Mip.SizeY,Mip.SizeZ,
 					NumBlockX * BlockBytes, NumBlockX * NumBlockY * BlockBytes,
 					(int)MipBytes);

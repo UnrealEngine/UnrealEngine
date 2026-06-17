@@ -154,8 +154,8 @@ namespace Chaos
 
 			OutNormal *= -1;
 			// Reconstruct the position on the sphere in local space (we transform everything below)
-			OutPosition = WorldSweepDir * SphereRadius;
-			TransformSweepResultsToWorld(bResult, OutTime, bComputeMTD, SweptCapsule, SphereLocation, WorldSweepDir, OutPosition, OutNormal, OutFaceIndex, OutPosition, OutNormal, OutFaceNormal);
+			OutPosition = OutNormal * SphereRadius;
+			TransformSweepResultsToWorld(bResult, OutTime, bComputeMTD, TestSphere, SphereLocation, WorldSweepDir, OutPosition, OutNormal, OutFaceIndex, OutPosition, OutNormal, OutFaceNormal);
 		}
 		return bResult;
 	}

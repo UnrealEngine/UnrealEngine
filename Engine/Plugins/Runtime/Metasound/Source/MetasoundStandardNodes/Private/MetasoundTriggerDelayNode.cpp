@@ -85,7 +85,12 @@ namespace Metasound
 			},
 			[this](int32 StartFrame, int32 EndFrame)
 			{
-				const int32 FrameToTrigger = FMath::Max(0, FMath::RoundToInt(DelayTime->GetSeconds() * SampleRate)) + StartFrame;
+				// Static cast to int32 to ensure that values are cast to int32 
+				// before going into FMath::Max(...). This protects us from overflow issues 
+				// when converting between int64->int32.  On some platforms, int64->int32 
+				// can result in surprising outcomes when the int64 is out of range
+				// of the int32. 
+				const int32 FrameToTrigger = FMath::Max(static_cast<int32>(0), static_cast<int32>(FMath::RoundToInt(DelayTime->GetSeconds() * SampleRate))) + StartFrame;
 				TriggerOut->RemoveAfter(StartFrame);
 				TriggerOut->TriggerFrame(FrameToTrigger);
 			}

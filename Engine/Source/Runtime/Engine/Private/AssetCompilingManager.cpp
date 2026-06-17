@@ -24,6 +24,7 @@ LLM_DEFINE_TAG(AssetCompilation, NAME_None, NAME_None, GET_STATFNAME(STAT_AssetC
 #include "ProfilingDebugging/CountersTrace.h"
 #include "Animation/AnimationSequenceCompiler.h"
 #include "Animation/AnimBankCompiler.h"
+#include "Animation/AnimSequenceTransformProviderCompiler.h"
 #include "ShaderCompiler.h"
 #include "Misc/ConfigCacheIni.h"
 
@@ -31,6 +32,7 @@ LLM_DEFINE_TAG(AssetCompilation, NAME_None, NAME_None, GET_STATFNAME(STAT_AssetC
 #include "DerivedDataBuildSchedulerQueue.h"
 #include "DerivedDataThreadPoolTask.h"
 #include "Features/IModularFeatures.h"
+#include "Framework/Application/SlateApplication.h"
 #include "Interfaces/Interface_AsyncCompilation.h"
 #include "Logging/StructuredLog.h"
 #endif
@@ -75,8 +77,6 @@ TRACE_DECLARE_INT_COUNTER(AsyncCompilationConcurrency, TEXT("AsyncCompilation/Co
 TRACE_DECLARE_MEMORY_COUNTER(AsyncCompilationAvailableMemory, TEXT("AsyncCompilation/AvailableMemory"));
 TRACE_DECLARE_MEMORY_COUNTER(AsyncCompilationTotalEstimatedMemory, TEXT("AsyncCompilation/TotalEstimatedMemory"));
 
-TRACE_DECLARE_MEMORY_COUNTER(AsyncCompilationSCWCurrentLimit, TEXT("AsyncCompilation/SCWCurrentLimit"));
-TRACE_DECLARE_MEMORY_COUNTER(AsyncCompilationSCWBaseLimit, TEXT("AsyncCompilation/SCWBaseLimit"));
 
 TRACE_DECLARE_INT_COUNTER(AsyncDelayedTask, TEXT("AsyncCompilation/DelayedTask"));
 TRACE_DECLARE_INT_COUNTER(AsyncDelayedTaskActive, TEXT("AsyncCompilation/DelayedTaskActive"));
@@ -136,9 +136,15 @@ public:
 	{
 	}
 
+
+	virtual int64 GetEstimatedMemory() const override
+	{
+		return TotalEstimatedMemory.load(std::memory_order_relaxed);
+	}
+	
 	static int64 GetHardMemoryLimit()
 	{
-		return (int64)CVarAsyncAssetCompilationMaxMemoryUsage.GetValueOnAnyThread() * 1024 * 1024 * 1024;
+		return (int64)CVarAsyncAssetCompilationMaxMemoryUsage.GetValueOnAnyThread() * 1024ll * 1024ll * 1024ll;
 	}
 	static bool IsMemoryConstrained()
 	{
@@ -147,7 +153,7 @@ public:
 
 	int64 GetDefaultMemoryPerAsset() const
 	{
-		return FMath::Max(0ll, (int64)CVarAsyncAssetCompilationMemoryPerCore.GetValueOnAnyThread(false) * 1024 * 1024 * 1024);
+		return FMath::Max(0ll, (int64)CVarAsyncAssetCompilationMemoryPerCore.GetValueOnAnyThread(false) * 1024ll * 1024ll * 1024ll);
 	}
 
 	int64 GetMemoryAvailableForAssetCompilation() const
@@ -156,7 +162,7 @@ public:
 		
 		// UsedPhysical = "working set"
 		// UsedVirtual  = "commit charge"
-		UE_LOG(LogAsyncCompilation, Verbose, TEXT("GetMemoryAvailableForAssetCompilation UsedPhysical = %.3f MB (Peak %.3f MB) UsedVirtual = %.3f MB (Peak %.3f MB) AvailPhysical = %.3f MB AvailVirtual = %.3f MB "),
+		UE_LOGF(LogAsyncCompilation, Verbose, "GetMemoryAvailableForAssetCompilation UsedPhysical = %.3f MB (Peak %.3f MB) UsedVirtual = %.3f MB (Peak %.3f MB) AvailPhysical = %.3f MB AvailVirtual = %.3f MB ",
 				MemoryStats.UsedPhysical/(1024*1024.f),
 				MemoryStats.PeakUsedPhysical/(1024*1024.f),
 				MemoryStats.UsedVirtual/(1024*1024.f),
@@ -186,11 +192,10 @@ public:
 			if (CurrentDefecit > LargestDefecit) 
 			{
 				LargestDefecit = CurrentDefecit;
-				UE_LOG(LogAsyncCompilation, VeryVerbose, TEXT(
-					"Memory available for asset compilation less than exptected: (Hard Limit %.3f MB - SystemAvailableMemory %.3f MB) < MemoryAvailableAgainstHardLimit = %.3f MB"),
-					   HardMemoryLimit / (1024 * 1024.f),
-					   SystemAvailableMemory / (1024 * 1024.f),
-					   MemoryAvailableAgainstHardLimit / (1024 * 1024.f));
+				UE_LOGF(LogAsyncCompilation, VeryVerbose, "Memory available for asset compilation less than exptected: (Hard Limit %.3f MB - SystemAvailableMemory %.3f MB) < MemoryAvailableAgainstHardLimit = %.3f MB",
+					   HardMemoryLimit / (1024.f * 1024.f),
+					   SystemAvailableMemory / (1024.f * 1024.f),
+					   MemoryAvailableAgainstHardLimit / (1024.f * 1024.f));
 			}
 		}
 
@@ -218,69 +223,34 @@ public:
 	class MemorySharingInfo {
 	private:
 		const TFunction<int64 ()> GetAvailableMemory;
-		mutable FCriticalSection UpdateLock;
-
-		FShaderCompilerMemoryLimits SCWMemoryLimits;
-		FShaderCompileMemoryUsage SCWMemoryUsage;
-
-		int64 AvailableAssetCompilationMemory;
 	public:
-		int64 MemoryToLoan;
-		int64 MemoryLoanThreshold;
-		int64 MemoryToBorrowFromSCW;
-
+		int32 MemoryInMiBToBorrowFromSCW;	//	Memory in MiB to borrow from shader compilation when required for asset compilation.
 		bool IsMemorySharingEnabled;
 
 		MemorySharingInfo(TFunction<int64()> InGetAvailableMemory)
 			: GetAvailableMemory(InGetAvailableMemory)
 		{
-			MemoryToLoan = GConfig->GetIntOrDefault(TEXT("AssetCompilation"), TEXT("MemoryToLoanToSCW"), 2000, GEngineIni);	
-			MemoryLoanThreshold = GConfig->GetIntOrDefault(TEXT("AssetCompilation"), TEXT("MemoryLoanToSCWThreshold"), 3000, GEngineIni);	
-			MemoryToBorrowFromSCW = GConfig->GetIntOrDefault(TEXT("AssetCompilation"), TEXT("MemoryToBorrowFromSCW"), 2000, GEngineIni);	
-
+			MemoryInMiBToBorrowFromSCW = GConfig->GetIntOrDefault(TEXT("AssetCompilation"), TEXT("MemoryToBorrowFromSCW"), 2000, GEngineIni);	
 			IsMemorySharingEnabled = GConfig->GetBoolOrDefault(TEXT("AssetCompilation"), TEXT("SCWMemorySharingEnabled"), false, GEngineIni);
+
+			const FPlatformMemoryStats MemoryStats = FPlatformMemory::GetStats();
+			const FPlatformMemoryConstants& MemoryConstants = FPlatformMemory::GetConstants();
+			UE_LOGF(LogAsyncCompilation, Display, "MemorySharingInfo: UsedMemory=%lldMiB, MaxMemoryAvailable=%lldMiB", MemoryStats.UsedVirtual / 1024ull / 1024ull,	MemoryConstants.TotalVirtual / 1024ull / 1024ull);
 		}	
 
-		int32 GetHighSCWMemory() const
+		void LogMemoryInfo() const
 		{
-			FScopeLock MemLock(&UpdateLock);
-			return SCWMemoryLimits.BaseLimit + MemoryToLoan;
-		}
-
-		int32 GetNormalSCWMemory() const
-		{
-			FScopeLock MemLock(&UpdateLock);
-			return SCWMemoryLimits.BaseLimit;
+			const FPlatformMemoryStats MemoryStats = FPlatformMemory::GetStats();
+			const FPlatformMemoryConstants& MemoryConstants = FPlatformMemory::GetConstants();
+			UE_LOGF(LogAsyncCompilation, Display, "MemorySharingInfo: UsedMemory=%lldMiB, MaxMemoryAvailable=%lldMiB Currently Available=%lldMiB", MemoryStats.UsedVirtual / 1024 / 1024,	MemoryConstants.TotalVirtual / 1024 / 1024, GetAvailableMemory() / 1024 / 1024);
 		}
 
 		bool IsSCWMemoryWithinLimit() const 
-		{ 
-			FScopeLock MemLock(&UpdateLock);
-			return SCWMemoryUsage.VirtualMemory <= (SCWMemoryLimits.CurrentLimit * 1024 * 1024);
-		}
-		bool IsMemoryAvailableToLoan() const
-		{
-			FScopeLock MemLock(&UpdateLock);
-			return AvailableAssetCompilationMemory >= MemoryLoanThreshold;
-		}
-		bool ShouldRetrieveFromSCW() const 
-		{
-			FScopeLock MemLock(&UpdateLock);
-			return IsMemorySharingEnabled && IsMemoryAvailableToLoan() == false && SCWMemoryLimits.CurrentLimit == GetHighSCWMemory();
-		}
-		bool CanLoanToSCW() const 
-		{
-			FScopeLock MemLock(&UpdateLock);
-			return IsMemorySharingEnabled && IsMemoryAvailableToLoan() && SCWMemoryLimits.CurrentLimit == GetNormalSCWMemory();
-		}
+		{ 			
+			FShaderCompileMemoryUsage SCWMemoryUsage = GShaderCompilingManager->GetExternalMemoryUsage();
+			FShaderCompilerMemoryLimits SCWMemoryLimits = GetShaderCompilerCurrentMemoryLimits();		
 
-		void Update()
-		{	
-			FScopeLock MemLock(&UpdateLock);			
-
-			GetShaderCompilerCurrentMemoryLimits(SCWMemoryLimits);								
-			SCWMemoryUsage = GShaderCompilingManager->GetExternalMemoryUsage();
-			AvailableAssetCompilationMemory = GetAvailableMemory() / (1024 * 1024);				
+			return SCWMemoryUsage.VirtualMemory <= static_cast<uint64>(SCWMemoryLimits.CurrentLimit * 1024ull * 1024ull);
 		}
 	};
 
@@ -294,12 +264,11 @@ public:
 		}
 		// Used to make sure this value remains constant between OnScheduled and OnUnscheduled
 		int64 RequiredMemory = 0;
+		uint64 TraceRegionId = 0;
 		MemorySharingInfo& MemoryInfo;
 	protected:
 		void DoThreadedWork() override
-		{			
-			MemoryInfo.Update();					
-
+		{						
 			if (MemoryInfo.IsMemorySharingEnabled && FMemoryBoundQueuedThreadPoolWrapper::IsMemoryConstrained())
 			{
 				auto WaitForSCWMemory = [this]() 
@@ -316,8 +285,6 @@ public:
 					int Counter = 0;
 					for (Counter = 0; Counter < WaitIterations; Counter++) 
 					{
-						MemoryInfo.Update();
-
 						if (MemoryInfo.IsSCWMemoryWithinLimit())
 							break;
 
@@ -326,14 +293,14 @@ public:
 
 					if (Counter > 0)
 					{
-						UE_LOG(LogAsyncCompilation, Display, TEXT("Waited for SCW memory: %d iterations for a total of %f seconds"),
+						UE_LOGF(LogAsyncCompilation, Display, "Waited for SCW memory: %d iterations for a total of %f seconds",
 							   Counter,
 							   Counter * PerIterationWaitTimeSeconds);
 
 
 						if (Counter == WaitIterations)
 						{
-							UE_LOG(LogAsyncCompilation, Display, TEXT("Waited for the maximum allowed time for SCW to reduce memory usage, proceeding with work anyway"));
+							UE_LOGF(LogAsyncCompilation, Display, "Waited for the maximum allowed time for SCW to reduce memory usage, proceeding with work anyway");
 						}
 					}
 				
@@ -342,16 +309,10 @@ public:
 
 				if (RequiredMemory > FMemoryBoundQueuedThreadPoolWrapper::GetHardMemoryLimit())
 				{
-					SetShaderCompilerTargetMemoryLimitInMiB(MemoryInfo.GetNormalSCWMemory() - MemoryInfo.MemoryToBorrowFromSCW);
+					SetShaderCompilerAssetMemoryLoanInMiB(MemoryInfo.MemoryInMiBToBorrowFromSCW);
 					WaitForSCWMemory();
 					FQueuedThreadPoolWrapper::FScheduledWork::DoThreadedWork();
-					SetShaderCompilerTargetMemoryLimitInMiB(MemoryInfo.GetNormalSCWMemory());
-				}
-				else if (MemoryInfo.ShouldRetrieveFromSCW())
-				{
-					SetShaderCompilerTargetMemoryLimitInMiB(MemoryInfo.GetNormalSCWMemory());
-					WaitForSCWMemory();
-					FQueuedThreadPoolWrapper::FScheduledWork::DoThreadedWork();
+					SetShaderCompilerAssetMemoryLoanInMiB(0);
 				}
 				else
 				{
@@ -375,11 +336,6 @@ public:
 		TRACE_COUNTER_SET(AsyncCompilationAvailableMemory, GetMemoryAvailableForAssetCompilation());
 		TRACE_COUNTER_SET(AsyncCompilationTotalEstimatedMemory, TotalEstimatedMemory);
 		TRACE_COUNTER_SET(AsyncCompilationConcurrency, GetCurrentConcurrency());
-
-		FShaderCompilerMemoryLimits SCWMemoryLimits; 
-		GetShaderCompilerCurrentMemoryLimits(SCWMemoryLimits);
-		TRACE_COUNTER_SET(AsyncCompilationSCWCurrentLimit, SCWMemoryLimits.CurrentLimit * 1024 * 1024);
-		TRACE_COUNTER_SET(AsyncCompilationSCWBaseLimit, SCWMemoryLimits.BaseLimit * 1024 * 1024);
 	}
 
 	void OnScheduled(const IQueuedWork* InWork) override
@@ -394,10 +350,14 @@ public:
 			DebugName = TEXT("No DebugName");
 		}
 
-		UE_LOG(LogAsyncCompilation, Verbose, TEXT("OnScheduled [%s] Work->RequiredMemory = %.3f MB TotalEstimatedMemory = %.3f MB"),
+		Work->TraceRegionId = TRACE_BEGIN_REGION_WITH_ID(*FString::Printf(TEXT("%s (%.3f MiB)"), DebugName, Work->RequiredMemory/(1024*1024.f)), TEXT("AsyncCompilation"));
+
+		UE_LOGF(LogAsyncCompilation, Verbose, "OnScheduled [%ls] Work->RequiredMemory = %.3f MB TotalEstimatedMemory = %.3f MB (TraceId %lld)",
 				DebugName,
-				Work->RequiredMemory/(1024*1024.f),
-				TotalEstimatedMemory/(1024*1024.f));
+				Work->RequiredMemory/(1024.f*1024.f),
+				TotalEstimatedMemory/(1024.f*1024.f),
+				Work->TraceRegionId
+			);
 
 		UpdateCounters();
 	}
@@ -407,19 +367,20 @@ public:
 		FMemoryBoundScheduledWork* Work = (FMemoryBoundScheduledWork*)InWork;
 		TotalEstimatedMemory -= Work->RequiredMemory; // atomic
 		check(TotalEstimatedMemory >= 0);
+
+		if (Work->TraceRegionId)
+		{
+			TRACE_END_REGION_WITH_ID(Work->TraceRegionId);
+		}
 		
 		// don't call Work->GetDebugName , it's gone now
-		UE_LOG(LogAsyncCompilation, Verbose, TEXT("OnUnscheduled Work->RequiredMemory = %.3f MB TotalEstimatedMemory = %.3f MB"),
-				Work->RequiredMemory/(1024*1024.f),
-				TotalEstimatedMemory/(1024*1024.f));
+		UE_LOGF(LogAsyncCompilation, Verbose, "OnUnscheduled Work->RequiredMemory = %.3f MB TotalEstimatedMemory = %.3f MB (TraceId %lld)",
+				Work->RequiredMemory/(1024.f*1024.f),
+				TotalEstimatedMemory/(1024.f*1024.f),
+				Work->TraceRegionId
+			);
 
 		UpdateCounters();
-		
-		MemoryInfo.Update();
-		if (MemoryInfo.CanLoanToSCW() && IsMemoryConstrained())
-		{
-			SetShaderCompilerTargetMemoryLimitInMiB(MemoryInfo.GetHighSCWMemory());
-		} 		
 	}
 
 	int32 GetAdjustedMaxConcurrency(EQueuedWorkPriority Priority) const
@@ -490,10 +451,10 @@ public:
 							"BEWARE: AssetCompile memory estimate is greater than the hard memory limit, but we're running it [{TaskName}] anyway! "
 							"RequiredMemory = {TotalEstimatedMemory} MiB + {RequiredMemory} MiB, AvailableAssetCompilationMemory = {AvailableAssetCompilationMemory} MiB, HardMemoryLimit = {HardMemoryLimit} MiB",
 							("TaskName", DebugName),
-							("RequiredMemory", FString::SanitizeFloat(NewRequiredMemory / (1024 * 1024.f), 3)),
-							("TotalEstimatedMemory", FString::SanitizeFloat(TotalEstimatedMemory / (1024 * 1024.f), 3)),
-							("AvailableAssetCompilationMemory", FString::SanitizeFloat(AvailableAssetCompilationMemory / (1024 * 1024.f), 3)),
-							("HardMemoryLimit", FString::SanitizeFloat(HardMemoryLimit / (1024 * 1024.f), 3))
+							("RequiredMemory", FString::SanitizeFloat(NewRequiredMemory / (1024.f * 1024.f), 3)),
+							("TotalEstimatedMemory", FString::SanitizeFloat(TotalEstimatedMemory / (1024.f * 1024.f), 3)),
+							("AvailableAssetCompilationMemory", FString::SanitizeFloat(AvailableAssetCompilationMemory / (1024.f * 1024.f), 3)),
+							("HardMemoryLimit", FString::SanitizeFloat(HardMemoryLimit / (1024.f * 1024.f), 3))
 						);
 					}
 					else
@@ -502,9 +463,9 @@ public:
 							"BEWARE: AssetCompile memory estimate is greater than available, but we're running it [{TaskName}] anyway! "
 							"RequiredMemory = {TotalEstimatedMemory} MiB + {RequiredMemory} MiB, MemoryLimit = {AvailableAssetCompilationMemory} MiB ",
 							("TaskName", DebugName),
-							("RequiredMemory", FString::SanitizeFloat(NewRequiredMemory / (1024 * 1024.f), 3)),
-							("TotalEstimatedMemory", FString::SanitizeFloat(TotalEstimatedMemory / (1024 * 1024.f), 3)),
-							("AvailableAssetCompilationMemory", FString::SanitizeFloat(AvailableAssetCompilationMemory / (1024 * 1024.f), 3))
+							("RequiredMemory", FString::SanitizeFloat(NewRequiredMemory / (1024.f * 1024.f), 3)),
+							("TotalEstimatedMemory", FString::SanitizeFloat(TotalEstimatedMemory / (1024.f * 1024.f), 3)),
+							("AvailableAssetCompilationMemory", FString::SanitizeFloat(AvailableAssetCompilationMemory / (1024.f * 1024.f), 3))
 						);
 					}
 				}
@@ -516,7 +477,7 @@ public:
 			}
 			else
 			{
-				UE_LOG(LogAsyncCompilation, Verbose, TEXT("CONCURRENCY LIMITED to %d/%d; RequiredMemory = %.3f MB + %.3f MB AvailableAssetCompilationMemory = %.3f MB "),
+				UE_LOGF(LogAsyncCompilation, Verbose, "CONCURRENCY LIMITED to %d/%d; RequiredMemory = %.3f MB + %.3f MB AvailableAssetCompilationMemory = %.3f MB ",
 					Concurrency,DynamicMaxConcurrency,
 					NewRequiredMemory/(1024*1024.f),
 					TotalEstimatedMemory/(1024*1024.f),
@@ -544,14 +505,14 @@ public:
 			DebugName = TEXT("No DebugName");
 		}
 
-		if ( RequiredMemory < 0 )
+		if ( RequiredMemory <= 0 )
 		{
 			// log the types that are failing to set required memory
-			UE_LOG(LogAsyncCompilation, Display, TEXT("AddQueuedWork [%s] did not supply a RequiredMemory estimate. This is a bug, all asset types should provide an estimate. When no estimate is provided asset compilation is slowed as the queue has to operate very conservatively."),DebugName);
+			UE_LOGF(LogAsyncCompilation, Display, "AddQueuedWork [%ls] did not supply a RequiredMemory estimate. This is a bug, all asset types should provide an estimate. When no estimate is provided asset compilation is slowed as the queue has to operate very conservatively.",DebugName);
 		}
 		else
 		{
-			UE_LOG(LogAsyncCompilation, Verbose, TEXT("AddQueuedWork [%s] RequiredMemory = %lld"),DebugName,RequiredMemory);
+			UE_LOGF(LogAsyncCompilation, Verbose, "AddQueuedWork [%ls] RequiredMemory = %lld",DebugName,RequiredMemory);
 		}
 
 		FQueuedThreadPoolWrapper::AddQueuedWork(InQueuedWork,InPriority);
@@ -586,6 +547,7 @@ FAssetCompilingManager::FAssetCompilingManager()
 	RegisterManager(&FSoundWaveCompilingManager::Get());
 	RegisterManager(&UE::Anim::FAnimSequenceCompilingManager::Get());
 	RegisterManager(&FAnimBankCompilingManager::Get());
+	RegisterManager(&FAnimSequenceTransformProviderCompilingManager::Get());
 
 	// Ensure that the thread pool is constructed before the memory queue is registered because
 	// the memory queue can call GetThreadPool() from a worker thread, and could lead to a race
@@ -674,7 +636,7 @@ bool FAssetCompilingManager::RegisterManager(IAssetCompilingManager* InAssetComp
 	if (!Algo::TopologicalSort(AssetCompilingManagers, GetVertexDependencies))
 	{
 		AssetCompilingManagersWithValidDependencies.Remove(InAssetCompilingManager);
-		UE_LOG(LogAsyncCompilation, Error, TEXT("AssetCompilingManager %s introduced a circular dependency, it's dependencies will be ignored"), *InAssetCompilingManager->GetAssetTypeName().ToString());
+		UE_LOGF(LogAsyncCompilation, Error, "AssetCompilingManager %ls introduced a circular dependency, it's dependencies will be ignored", *InAssetCompilingManager->GetAssetTypeName().ToString());
 	}
 
 	return true;
@@ -840,6 +802,23 @@ void FAssetCompilingManager::UpdateNumRemainingAssets()
 		FAssetCompilingManager::Get().OnAssetPostCompileEvent().Broadcast({});
 	}
 	LastNumRemainingAssets = NumRemainingAssets;
+
+#if WITH_EDITOR
+	// Hold a Slate responsive-mode request while there is pending work, so the editor ticks at full rate
+	// and the per-frame processing budget is consumed as fast as possible. Without this, Slate can
+	// throttle itself during load (no user input), causing asset compilation to take far longer than necessary.
+	if (NumRemainingAssets > 0)
+	{
+		if (!ResponsiveModeHandle.IsValid() && FSlateApplication::IsInitialized())
+		{
+			ResponsiveModeHandle = FSlateThrottleManager::Get().EnterResponsiveMode();
+		}
+	}
+	else if (ResponsiveModeHandle.IsValid())
+	{
+		FSlateThrottleManager::Get().LeaveResponsiveMode(ResponsiveModeHandle);
+	}
+#endif
 }
 
 #undef LOCTEXT_NAMESPACE

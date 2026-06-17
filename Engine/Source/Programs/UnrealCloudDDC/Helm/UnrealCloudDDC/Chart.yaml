@@ -14,10 +14,3 @@ maintainers:
     email: joakim.lindqvist@epicgames.com
   - name: UE-DevTools
     email: ue-devtools@epicgames.com
-
-dependencies:
-- name: common
-  repository: https://charts.bitnami.com/bitnami
-  tags:
-    - bitnami-common
-  version: 2.x.x

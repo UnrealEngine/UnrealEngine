@@ -8,6 +8,7 @@
 
 //------------------------------------------------------------------------
 
+/** Flags controlling how the repsystem should deal with the object that will no longer be replicated. */
 enum class EEndReplicationFlags : uint32
 {
 	None								= 0U,
@@ -23,6 +24,10 @@ enum class EEndReplicationFlags : uint32
 	ClearNetPushId						= DestroyNetHandle << 1U,
 	/** Skip bPendingEndReplication Validation, In some cases we want to allow detaching instance from replicated object on clients, such as when shutting down */
 	SkipPendingEndReplicationValidation = ClearNetPushId << 1U,
+	/** An object is removed from a server but the client should keep it and maintain its internal data, expecting to receive object updates from another server later. Only supported by clients with replication systems configured to use UE::Net::EProxyType::Backend. */
+	ProxyReuse							= SkipPendingEndReplicationValidation << 1U,
+	/** If true, replication can be resumed effectively canceling the EndReplication by issuing a StartReplication before the StopReplication has been acknowledged by all clients. */
+	AllowAsyncStopReplication			= ProxyReuse << 1U,
 };
 ENUM_CLASS_FLAGS(EEndReplicationFlags);
 
@@ -50,18 +55,25 @@ struct FReplicationBridgeCreateNetRefHandleResult
 	EReplicationBridgeCreateNetRefHandleResultFlags Flags = EReplicationBridgeCreateNetRefHandleResultFlags::None;
 };
 
-//------------------------------------------------------------------------
 
+//------------------------------------------------------------------------
+//TODO: Delete this when deprecating 5.8
 enum class EReplicationBridgeDestroyInstanceReason : uint32
 {
 	DoNotDestroy,
 	TearOff,
 	Destroy,
+	ProxyReuse,
 };
-IRISCORE_API const TCHAR* LexToString(EReplicationBridgeDestroyInstanceReason Reason);
+
+UE_DEPRECATED(5.8, "Enum is deprecated")
+inline const TCHAR* LexToString(EReplicationBridgeDestroyInstanceReason Reason)
+{
+	return TEXT("Deprecated");
+}
 
 //------------------------------------------------------------------------
-
+//TODO: Delete this when deprecating 5.8
 enum class EReplicationBridgeDestroyInstanceFlags : uint32
 {
 	None = 0U,
@@ -70,5 +82,10 @@ enum class EReplicationBridgeDestroyInstanceFlags : uint32
 };
 ENUM_CLASS_FLAGS(EReplicationBridgeDestroyInstanceFlags);
 
-IRISCORE_API const TCHAR* LexToString(EReplicationBridgeDestroyInstanceFlags DestroyFlags);
+UE_DEPRECATED(5.8, "Enum is deprecated")
+inline const TCHAR* LexToString(EReplicationBridgeDestroyInstanceFlags DestroyFlags)
+{
+	return TEXT("Deprecated");
+}
+
 

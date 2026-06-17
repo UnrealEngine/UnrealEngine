@@ -91,7 +91,7 @@ FLookupDisasterRecoveryServerTask::~FLookupDisasterRecoveryServerTask()
 
 void FLookupDisasterRecoveryServerTask::Start()
 {
-	UE_LOG(LogDisasterRecovery, Verbose, TEXT("Looking up disaster recovery server..."));
+	UE_LOGF(LogDisasterRecovery, Verbose, "Looking up disaster recovery server...");
 }
 
 bool FLookupDisasterRecoveryServerTask::Tick()
@@ -102,7 +102,7 @@ bool FLookupDisasterRecoveryServerTask::Tick()
 		if (ServerInfo.ServerName == ServerName)
 		{
 			OnServerFoundFn(ServerInfo.AdminEndpointId);
-			UE_LOG(LogDisasterRecovery, Verbose, TEXT("...Looking up disaster recovery server -> Found"));
+			UE_LOGF(LogDisasterRecovery, Verbose, "...Looking up disaster recovery server -> Found");
 			return true; // Done
 		}
 	}
@@ -146,7 +146,7 @@ FMountDisasterRecoverySessionRepositoryTask::FMountDisasterRecoverySessionReposi
 
 void FMountDisasterRecoverySessionRepositoryTask::Start()
 {
-	UE_LOG(LogDisasterRecovery, Verbose, TEXT("Mounting session repository..."));
+	UE_LOGF(LogDisasterRecovery, Verbose, "Mounting session repository...");
 
 	TWeakPtr<uint8> ExecutionToken = FutureContinuationToken;
 	MountFn().Next([this, ExecutionToken](const FConcertAdmin_MountSessionRepositoryResponse& Response)
@@ -173,7 +173,7 @@ void FMountDisasterRecoverySessionRepositoryTask::Start()
 			OnRepositoryMountedFn();
 		}
 		
-		UE_LOG(LogDisasterRecovery, Verbose, TEXT("...Mounting session repository -> Succeeded"));
+		UE_LOGF(LogDisasterRecovery, Verbose, "...Mounting session repository -> Succeeded");
 		bDone = true; // Will be reported on next Tick().
 	});
 }
@@ -188,7 +188,7 @@ FDiscardDisasterRecoveryRepositoriesTask::FDiscardDisasterRecoveryRepositoriesTa
 
 void FDiscardDisasterRecoveryRepositoriesTask::Start()
 {
-	UE_LOG(LogDisasterRecovery, Verbose, TEXT("Discarding recovery sessions..."));
+	UE_LOGF(LogDisasterRecovery, Verbose, "Discarding recovery sessions...");
 
 	TWeakPtr<uint8> ExecutionToken = FutureContinuationToken;
 	DropRepositoryFn().Next([this, ExecutionToken](const FConcertAdmin_DropSessionRepositoriesResponse& Response)
@@ -200,12 +200,12 @@ void FDiscardDisasterRecoveryRepositoriesTask::Start()
 		else if (Response.ResponseCode != EConcertResponseCode::Success)
 		{
 			OnErrorFn(DisasterRecoveryTasksUtil::GetSystemErrorMessage(Response.ResponseCode));
-			UE_LOG(LogDisasterRecovery, Verbose, TEXT("...Discarding recovery sessions -> Failed"));
+			UE_LOGF(LogDisasterRecovery, Verbose, "...Discarding recovery sessions -> Failed");
 		}
 		else
 		{
 			OnRepositoriesDiscardedFn(Response.DroppedRepositoryIds);
-			UE_LOG(LogDisasterRecovery, Verbose, TEXT("...Discarding recovery sessions -> Succeeded"));
+			UE_LOGF(LogDisasterRecovery, Verbose, "...Discarding recovery sessions -> Succeeded");
 		}
 
 		bDone = true; // Will be reported on next Tick().
@@ -223,7 +223,7 @@ FLookupDisasterRecoverySessionIdTask::FLookupDisasterRecoverySessionIdTask(TFunc
 
 void FLookupDisasterRecoverySessionIdTask::Start()
 {
-	UE_LOG(LogDisasterRecovery, Verbose, TEXT("Looking up recovery session '%s'..."), *SessionName);
+	UE_LOGF(LogDisasterRecovery, Verbose, "Looking up recovery session '%ls'...", *SessionName);
 
 	TWeakPtr<uint8> ExecutionToken = FutureContinuationToken;
 	GetSessionsFn().Next([this, ExecutionToken](const FConcertAdmin_GetAllSessionsResponse& Response)
@@ -235,21 +235,21 @@ void FLookupDisasterRecoverySessionIdTask::Start()
 		else if (Response.ResponseCode != EConcertResponseCode::Success)
 		{
 			OnErrorFn(DisasterRecoveryTasksUtil::GetSystemErrorMessage(Response.ResponseCode));
-			UE_LOG(LogDisasterRecovery, Verbose, TEXT("...Looking up recovery session -> Failed"));
+			UE_LOGF(LogDisasterRecovery, Verbose, "...Looking up recovery session -> Failed");
 		}
 		else if (const FConcertSessionInfo* ArchivedSession = Response.ArchivedSessions.FindByPredicate([this](const FConcertSessionInfo& MatchCandidate){ return MatchCandidate.SessionName == SessionName; }))
 		{
 			OnResultFn(ArchivedSession->SessionId);
-			UE_LOG(LogDisasterRecovery, Verbose, TEXT("...Looking up recovery session -> Found archive session ID %s"), *ArchivedSession->SessionId.ToString());
+			UE_LOGF(LogDisasterRecovery, Verbose, "...Looking up recovery session -> Found archive session ID %ls", *ArchivedSession->SessionId.ToString());
 		}
 		else if (const FConcertSessionInfo* LiveSession = Response.LiveSessions.FindByPredicate([this](const FConcertSessionInfo& MatchCandidate){ return MatchCandidate.SessionName == SessionName; })) // The user live session?
 		{
 			OnResultFn(LiveSession->SessionId);
-			UE_LOG(LogDisasterRecovery, Verbose, TEXT("...Looking up recovery session -> Found live session ID %s"), *LiveSession->SessionId.ToString());
+			UE_LOGF(LogDisasterRecovery, Verbose, "...Looking up recovery session -> Found live session ID %ls", *LiveSession->SessionId.ToString());
 		}
 		else
 		{
-			UE_LOG(LogDisasterRecovery, Verbose, TEXT("...Looking up recovery session -> Not found"));
+			UE_LOGF(LogDisasterRecovery, Verbose, "...Looking up recovery session -> Not found");
 			OnResultFn(FGuid()); // Not found -> Report an invalid Guid.
 		}
 
@@ -279,7 +279,7 @@ FCreateAndJoinDisasterRecoverySessionTask::~FCreateAndJoinDisasterRecoverySessio
 
 void FCreateAndJoinDisasterRecoverySessionTask::Start()
 {
-	UE_LOG(LogDisasterRecovery, Verbose, TEXT("Creating/Restoring session '%s'..."), *SessionName);
+	UE_LOGF(LogDisasterRecovery, Verbose, "Creating/Restoring session '%ls'...", *SessionName);
 
 	TWeakPtr<uint8> ExecutionToken = FutureContinuationToken;
 	CreateAndJoinFn().Next([this, ExecutionToken](EConcertResponseCode Response)
@@ -294,7 +294,7 @@ void FCreateAndJoinDisasterRecoverySessionTask::Start()
 			{
 				OnErrorFn(DisasterRecoveryTasksUtil::GetSystemErrorMessage(Response));
 				bDone = true;
-				UE_LOG(LogDisasterRecovery, Warning, TEXT("Failed to create or restore session %s. Disaster recovery will not be enabled for this session."), *SessionName);
+				UE_LOGF(LogDisasterRecovery, Warning, "Failed to create or restore session %ls. Disaster recovery will not be enabled for this session.", *SessionName);
 			}
 		}
 	});
@@ -308,7 +308,7 @@ bool FCreateAndJoinDisasterRecoverySessionTask::Tick()
 		{
 			OnSessionJoinedFn();
 			bDone = true;
-			UE_LOG(LogDisasterRecovery, Verbose, TEXT("...Creating/Restoring session '%s' -> Succeeded"), *SessionName);
+			UE_LOGF(LogDisasterRecovery, Verbose, "...Creating/Restoring session '%ls' -> Succeeded", *SessionName);
 		}
 	}
 	return FDisasterRecoveryFutureExecTask::Tick();
@@ -331,14 +331,14 @@ void FCreateAndJoinDisasterRecoverySessionTask::OnSessionConnectionChanged(IConc
 		{
 			OnErrorFn(FText::Format(LOCTEXT("FailToJoinSession", "Failed to join the recovery session {0}."), FText::AsCultureInvariant(SessionName)));
 			bDone = true;
-			UE_LOG(LogDisasterRecovery, Verbose, TEXT("...Creating/Restoring session '%s' -> Failed (Disconnected)"), *SessionName);
+			UE_LOGF(LogDisasterRecovery, Verbose, "...Creating/Restoring session '%ls' -> Failed (Disconnected)", *SessionName);
 		}
 	}
 }
 
 void FCreateAndJoinDisasterRecoverySessionTask::OnWorkspaceSynchronized()
 {
-	UE_LOG(LogDisasterRecovery, Verbose, TEXT("Recovery session workspace synched"));
+	UE_LOGF(LogDisasterRecovery, Verbose, "Recovery session workspace synched");
 	bWorkspaceSynchronized = true;
 }
 
@@ -355,7 +355,7 @@ FFindRecoverableDisasterRecoverySessionTask::FFindRecoverableDisasterRecoverySes
 
 void FFindRecoverableDisasterRecoverySessionTask::Start()
 {
-	UE_LOG(LogDisasterRecovery, Verbose, TEXT("Looking up a recoverable session..."));
+	UE_LOGF(LogDisasterRecovery, Verbose, "Looking up a recoverable session...");
 }
 
 bool FFindRecoverableDisasterRecoverySessionTask::Tick()
@@ -367,12 +367,12 @@ bool FFindRecoverableDisasterRecoverySessionTask::Tick()
 		if (!Candidates.Num())
 		{
 			OnCandidateSearchResultFn(nullptr); // No candidate available. Transit to the 'exit' state.
-			UE_LOG(LogDisasterRecovery, Verbose, TEXT("...Looking up a recoverable session -> All candidates were eliminated"));
+			UE_LOGF(LogDisasterRecovery, Verbose, "...Looking up a recoverable session -> All candidates were eliminated");
 			return true; // Done;
 		}
 
 		CurrentCandidate = Candidates.Last();
-		UE_LOG(LogDisasterRecovery, Verbose, TEXT("Evaluating candidate session '%s'."), *CurrentCandidate->SessionName);
+		UE_LOGF(LogDisasterRecovery, Verbose, "Evaluating candidate session '%ls'.", *CurrentCandidate->SessionName);
 
 		TWeakPtr<uint8> Token = ExecutionToken; // Prevent future execution if 'this' was deleted.
 		MountingTask = MakeUnique<FMountDisasterRecoverySessionRepositoryTask>(
@@ -400,7 +400,7 @@ bool FFindRecoverableDisasterRecoverySessionTask::Tick()
 			}
 			else
 			{
-				UE_LOG(LogDisasterRecovery, Verbose, TEXT("Eliminated candidate session '%s'. Failed to mount the session repository."), *CurrentCandidate->SessionName);
+				UE_LOGF(LogDisasterRecovery, Verbose, "Eliminated candidate session '%ls'. Failed to mount the session repository.", *CurrentCandidate->SessionName);
 				Candidates.Pop(); // Failed to mount -> likely mounted by another process, ignore this candidate.
 				CurrentCandidate.Reset(); // Transit to 'Pick a candidate' state.
 			}
@@ -417,7 +417,7 @@ bool FFindRecoverableDisasterRecoverySessionTask::Tick()
 			}
 			else
 			{
-				UE_LOG(LogDisasterRecovery, Verbose, TEXT("Eliminated candidate session '%s'. Failed to find the session files."), *CurrentCandidate->SessionName);
+				UE_LOGF(LogDisasterRecovery, Verbose, "Eliminated candidate session '%ls'. Failed to find the session files.", *CurrentCandidate->SessionName);
 				Candidates.Pop(); // This candidate session could not be found (likely deleted).
 				CurrentCandidate.Reset(); // Transit to 'pick a candidate' state.
 			}
@@ -436,7 +436,7 @@ bool FFindRecoverableDisasterRecoverySessionTask::Tick()
 				if (!Activity->Activity.bIgnored)
 				{
 					OnCandidateSearchResultFn(CurrentCandidate); // Found a candidate with recoverable activities, transit to the 'exit' state.
-					UE_LOG(LogDisasterRecovery, Verbose, TEXT("...Looking up a recoverable session -> Found recoverable session '%s' among the candidates"), *CurrentCandidate->SessionName);
+					UE_LOGF(LogDisasterRecovery, Verbose, "...Looking up a recoverable session -> Found recoverable session '%ls' among the candidates", *CurrentCandidate->SessionName);
 					return true; // Found a recoverable candidate.
 				}
 			}
@@ -447,11 +447,11 @@ bool FFindRecoverableDisasterRecoverySessionTask::Tick()
 		{
 			if (ErrorMsg.IsEmpty()) // No error.
 			{
-				UE_LOG(LogDisasterRecovery, Verbose, TEXT("Eliminated candidate session %s. No recoverable activities available."), *CurrentCandidate->SessionName);
+				UE_LOGF(LogDisasterRecovery, Verbose, "Eliminated candidate session %ls. No recoverable activities available.", *CurrentCandidate->SessionName);
 			}
 			else
 			{
-				UE_LOG(LogDisasterRecovery, Warning, TEXT("Eliminated candidate session %s. Reason: %s"), *CurrentCandidate->SessionName, *ErrorMsg.ToString());
+				UE_LOGF(LogDisasterRecovery, Warning, "Eliminated candidate session %ls. Reason: %ls", *CurrentCandidate->SessionName, *ErrorMsg.ToString());
 			}
 
 			Candidates.Pop();

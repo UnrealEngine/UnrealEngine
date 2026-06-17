@@ -6,7 +6,7 @@
 #include "RigVMModel/Nodes/RigVMVariableNode.h"
 #include "AnimNextSharedVariableNode.generated.h"
 
-class UAnimNextSharedVariables;
+class UUAFSharedVariables;
 class UAnimNextControllerBase;
 
 namespace UE::UAF::UncookedOnly
@@ -20,12 +20,17 @@ class FAnimNextEditorModule;
 }
 
 UCLASS()
-class UAnimNextSharedVariableNode : public URigVMVariableNode
+class UUAFSharedVariableNode : public URigVMVariableNode
 {
 	GENERATED_BODY()
 
 	// URigVMVariableNode interface
 	virtual FString GetNodeSubTitle() const override;
+	virtual void PostLoad() override;
+	virtual void Serialize(FArchive& Ar) override;
+
+private:
+	void UpdateCachedVariableGUID();
 
 private:
 	friend UAnimNextControllerBase;
@@ -33,11 +38,17 @@ private:
 	friend UE::UAF::Editor::FAnimNextEditorModule;
 
 	UPROPERTY()
-	TObjectPtr<const UAnimNextSharedVariables> Asset;
+	TObjectPtr<const UUAFSharedVariables> Asset;
 
 	UPROPERTY()
 	TObjectPtr<const UScriptStruct> Struct;
+
+	UPROPERTY()
+	TScriptInterface<const IRigVMRuntimeAssetInterface> RigVMAsset;
 	
 	UPROPERTY()
 	EAnimNextSharedVariablesType Type;
+	
+	UPROPERTY()
+	FGuid CachedGuid;
 };

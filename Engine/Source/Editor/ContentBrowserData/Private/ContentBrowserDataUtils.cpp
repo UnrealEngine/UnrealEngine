@@ -18,6 +18,8 @@
 #include "Settings/ContentBrowserSettings.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/UObjectGlobals.h"
+#include "VerseVM/VVMVerse.h"
+#include "VerseVM/VVMVerseClass.h"
 
 #define LOCTEXT_NAMESPACE "ContentBrowserAssetDataUtils"
 
@@ -255,24 +257,7 @@ FText ContentBrowserDataUtils::GetFolderItemDisplayNameOverride(const FName InFo
 				UContentBrowserDataSubsystem* ContentBrowser = IContentBrowserDataModule::Get().GetSubsystem();
 				if (ContentBrowser && ContentBrowser->UsePluginVersePath(Plugin.ToSharedRef()))
 				{
-				#if 0
-					// @fixme The semantically correct thing to do would be this:
 					FolderDisplayNameOverride = FText::FromString(FPaths::GetPathLeaf(Plugin->GetVersePath()));
-				#else
-					// However we have an issue with multi-plugin projects to solve first
-					// The root module/plugin uses the project Verse path
-					// Non-root modules are "faking" their Verse path this way: /owner@domain.com/project/module
-					// It's semantically invalid in Verse because that module isn't actually a sub-module of the root module
-					// This creates problems in the content browser: the root plugin being an actual folder, the virtual path 
-					// of other plugins cannot be start with it (i.e. we can't mix real folder hierarchies with virtual path hierarchies)
-					// Another reason to fix this is to support "namespaces" in a project Verse paths such as: 
-					// /owner@domain/purely/organizational/structure/project
-					const FStringView VersePath = Plugin->GetVersePath();
-					const int32 VersePathDomainLen = FPathViews::GetMountPointNameFromPath(VersePath, /*bOutHadClassesPrefix=*/nullptr, /*bInWithoutSlashes=*/false).Len() + 1;
-					FString VersePathRemainder(VersePath.RightChop(VersePathDomainLen));
-					VersePathRemainder.ReplaceInline(TEXT("/"), TEXT(" / "));
-					FolderDisplayNameOverride = FText::FromString(MoveTemp(VersePathRemainder));
-				#endif
 				}
 			}
 
@@ -319,6 +304,19 @@ FText ContentBrowserDataUtils::GetFolderItemDisplayNameOverride(const FName InFo
 
 bool ContentBrowserDataUtils::IsPrimaryAsset(const FAssetData& InAssetData)
 {
+	if (InAssetData.AssetClassPath == UVerseClass::VerseClassTopLevelAssetPath || InAssetData.AssetClassPath == UVerseStruct::VerseStructTopLevelAssetPath)
+	{
+		// We should not be showing generic compiled Verse classes, only `creative_device` subclasses and other types that 
+		// can be drag-and-dropped into the level. We create aliases to display these elsewhere (ie: See FVerseClassAlias)
+		return false;
+	}
+	
+	// NOTE: (yiliang.siew) This tag would have been added during the cook for anything that is an internal-Verse-compiler-implementation detail.
+	if (InAssetData.FindTag(Verse::InternalCodegenAssetRegistryTagName))
+	{
+		return false;
+	}
+
 	// Both GetOptionalOuterPathName and IsUAsset currently do not work on cooked assets
 	//
 	// GetOptionalOuterPathName is not serialized to the asset registry during cook
@@ -339,9 +337,20 @@ bool ContentBrowserDataUtils::IsPrimaryAsset(const FAssetData& InAssetData)
 
 bool ContentBrowserDataUtils::IsPrimaryAsset(UObject* InObject)
 {
-		// External assets are not displayed in the Content Browser or other asset pickers
-	const bool bIsExternalAsset = InObject->IsPackageExternal();
+	if (const UVerseClass* VerseClass = Cast<UVerseClass>(InObject))
+	{
+		// We should not be showing generic compiled Verse classes, only `creative_device` subclasses and other types that 
+		// can be drag-and-dropped into the level. We create aliases to display these elsewhere (ie: See FVerseClassAlias)
+		return false;
+	}
+	if (Verse::IsInternalCodegenAsset(*InObject))
+	{
+		return false;
+	}
 	
+	// External assets are not displayed in the Content Browser or other asset pickers
+	const bool bIsExternalAsset = InObject->IsPackageExternal();
+
 	return !bIsExternalAsset && FAssetData::IsUAsset(InObject);
 }
 

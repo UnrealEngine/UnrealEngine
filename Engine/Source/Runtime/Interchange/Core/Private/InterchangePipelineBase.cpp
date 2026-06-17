@@ -7,6 +7,7 @@
 #include "Misc/ConfigCacheIni.h"
 #include "UObject/Object.h"
 #include "UObject/ObjectMacros.h"
+#include "AnalyticsEventAttribute.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(InterchangePipelineBase)
 
@@ -56,7 +57,7 @@ namespace UE::Interchange::PipelinePrivate
 
 		if (PathString.IsEmpty())
 		{
-			UE_LOG(LogInterchangeCore, Warning, TEXT("Failed to resolve pipeline's original pipeline path. Using class name based config section name."));
+			UE_LOGF(LogInterchangeCore, Warning, "Failed to resolve pipeline's original pipeline path. Using class name based config section name.");
 			// Fallback to class based config section name
 			PathString = TEXT("__PipelineClassName_") + PipelineAsset->GetClass()->GetName();
 		}
@@ -179,6 +180,133 @@ FName UInterchangePipelineBase::GetResultsPropertyName()
 {
 	return GET_MEMBER_NAME_CHECKED(UInterchangePipelineBase, Results);
 }
+
+bool UInterchangePipelineBase::CanAddPropertyToAnalytics(TPropertyValueIterator<FProperty>& PropertyValueIterator) const
+{
+	const FProperty* Property = PropertyValueIterator.Key();
+	if (!ensure(Property))
+	{
+		return false;
+	}
+	const void* PropertyValue = PropertyValueIterator.Value();
+
+	if (Property->HasAnyPropertyFlags(CPF_Transient))
+	{
+		return false;
+	}
+
+	if (Property->GetFName() == UInterchangePipelineBase::GetPropertiesStatesPropertyName())
+	{
+		return false;
+	}
+
+	if (Property->GetFName() == UInterchangePipelineBase::GetResultsPropertyName())
+	{
+		return false;
+	}
+
+#if WITH_EDITORONLY_DATA
+	const FObjectProperty* SubObject = CastField<FObjectProperty>(Property);
+	UInterchangePipelineBase* SubPipeline = SubObject 
+												? Cast<UInterchangePipelineBase>(SubObject->GetObjectPropertyValue(PropertyValue)) 
+												: nullptr;
+	if (!SubPipeline && Property->GetMetaData("Category").IsEmpty())
+	{
+		//In Editor do not add property with no category
+		return false;
+	}
+#endif
+
+	return true;
+}
+
+void UInterchangePipelineBase::AddPropertyAnalytics(TPropertyValueIterator<FProperty>& PropertyValueIterator, TArray<FAnalyticsEventAttribute>& PipelineAttributes)
+{
+	const FProperty* Property = PropertyValueIterator.Key();
+	const void* Value = PropertyValueIterator.Value();
+
+	TArray<const FProperty*> PropertyChain;
+	PropertyValueIterator.GetPropertyChain(PropertyChain);
+
+	const FString PropertyName = [&PropertyChain]() -> FString {
+		if (PropertyChain.Num() == 1)
+		{
+			return PropertyChain[0]->GetName();
+		}
+
+		TStringBuilder<256> StringBuilder;	
+		for (int32 PropertyIndex = PropertyChain.Num() - 1; PropertyIndex >= 0; --PropertyIndex)
+		{
+			StringBuilder << PropertyChain[PropertyIndex]->GetName();
+			if (PropertyIndex > 0)
+			{
+				StringBuilder << TEXT(".");
+			}
+		}
+
+		return StringBuilder.ToString();
+	}();
+	
+	bool bUseDefaultHandler = false;
+	constexpr int32 PortFlags = 0;
+	if (const FArrayProperty* Array = CastField<FArrayProperty>(Property))
+	{
+		FScriptArrayHelper ArrayHelper(Array, Value);
+		for (int32 i = 0; i < ArrayHelper.Num(); i++)
+		{
+			FString	ValueString;
+			Array->Inner->ExportTextItem_Direct(ValueString, ArrayHelper.GetRawPtr(i), ArrayHelper.GetRawPtr(i), this, PortFlags);
+
+			PipelineAttributes.Add(FAnalyticsEventAttribute(FString::Printf(TEXT("Property%s.%s"), *GetCategoryNameForAnalytics(PropertyChain), *PropertyName), ValueString));
+		}
+	}
+	else if(const FStructProperty* StructProperty = CastField<FStructProperty>(Property))
+	{
+		if (StructProperty->Struct == TBaseStructure<FVector>::Get()
+			|| StructProperty->Struct == TBaseStructure<FRotator>::Get()
+			|| StructProperty->Struct == TBaseStructure<FColor>::Get()
+			|| StructProperty->Struct == TBaseStructure<FInt32Interval>::Get())
+		{
+			bUseDefaultHandler = true;
+			PropertyValueIterator.SkipRecursiveProperty();
+		}
+	}
+	else
+	{
+		bUseDefaultHandler = true;
+	}
+
+	if (bUseDefaultHandler)
+	{
+		FString	ValueString;
+		Property->ExportText_Direct(ValueString, Value, Value, this, PortFlags);
+		PipelineAttributes.Add(FAnalyticsEventAttribute(FString::Printf(TEXT("Property%s.%s"), *GetCategoryNameForAnalytics(PropertyChain), *PropertyName), ValueString));
+	}
+}
+
+FString UInterchangePipelineBase::GetCategoryNameForAnalytics(const TArray<const FProperty*>& PropertyChain) const
+{
+	FString CategoryName = FString();
+	if (PropertyChain.IsEmpty())
+	{
+		return CategoryName;
+	}
+
+
+#if WITH_EDITORONLY_DATA
+	if (const FProperty* Property = PropertyChain.Last())
+	{
+		CategoryName = Property->GetMetaData("Category");
+		CategoryName.ReplaceCharInline(TEXT('.'), TEXT('_'));
+		CategoryName.RemoveSpacesInline();
+		CategoryName = TEXT(".") + CategoryName;
+	}
+#endif
+
+	return CategoryName;
+}
+
+
 
 void UInterchangePipelineBase::LoadSettingsInternal(const FName PipelineStackName, const FString& ConfigFilename, TMap<FName, FInterchangePipelinePropertyStates>& ParentPropertiesStates, bool bResetPreDialog, bool& bOutRequiresSaving)
 {
@@ -316,7 +444,7 @@ void UInterchangePipelineBase::LoadSettingsInternal(const FName PipelineStackNam
 					if (Property->ImportText_Direct(*Value, Property->ContainerPtrToValuePtr<uint8>(this, i), this, PortFlags) == NULL)
 					{
 						// this should be an error as the properties from the .ini / .int file are not correctly being read in and probably are affecting things in subtle ways
-						UE_LOG(LogInterchangeCore, Error, TEXT("UInterchangePipeline (class:%s) failed to load settings. Property: %s Value: %s"), *this->GetClass()->GetName(), *Property->GetName(), *Value);
+						UE_LOGF(LogInterchangeCore, Error, "UInterchangePipeline (class:%ls) failed to load settings. Property: %ls Value: %ls", *this->GetClass()->GetName(), *Property->GetName(), *Value);
 					}
 				}
 			}
@@ -437,6 +565,11 @@ FString UInterchangePipelineBase::GetPipelineDisplayName() const
 
 void UInterchangePipelineBase::InternalToggleVisibilityPropertiesOfMetaDataValue(UInterchangePipelineBase* OuterMostPipeline, UInterchangePipelineBase* Pipeline, bool bDoTransientSubPipeline, const FString& MetaDataKey, const FString& MetaDataValue, const bool VisibilityState)
 {
+	if (!OuterMostPipeline)
+	{
+		return;
+	}
+
 	UClass* PipelineClass = Pipeline->GetClass();
 	for (FProperty* Property = PipelineClass->PropertyLink; Property; Property = Property->PropertyLinkNext)
 	{
@@ -482,6 +615,11 @@ void UInterchangePipelineBase::HidePropertiesOfSubCategory(UInterchangePipelineB
 
 void UInterchangePipelineBase::HideProperty(UInterchangePipelineBase* OuterMostPipeline, UInterchangePipelineBase* Pipeline, const FName& HidePropertyName)
 {
+	if (!OuterMostPipeline)
+	{
+		return;
+	}
+
 	constexpr bool bVisibilityState = false;
 	UClass* PipelineClass = Pipeline->GetClass();
 	for (FProperty* Property = PipelineClass->PropertyLink; Property; Property = Property->PropertyLinkNext)

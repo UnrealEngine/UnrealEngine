@@ -27,7 +27,7 @@ namespace ELogVerbosity { enum Type : uint8; }
 /**
 * Enum for async IO priorities. 
 */
-enum EAsyncIOPriorityAndFlags 
+enum EAsyncIOPriorityAndFlags : int32
 {
 	AIOP_PRIORITY_MASK = 0x000000ff,
 
@@ -69,7 +69,8 @@ ENUM_CLASS_FLAGS(EPlatformFileRead);
 enum class EPlatformFileWrite : uint8
 {
 	None = 0x0,
-	AllowRead = 0x01	// attempts to open for write while allowing others to read
+	AllowRead = 0x01,	// attempts to open for write while allowing others to read
+	AttemptDeleteAndCreate = 0x02 // if the target file cannot be open for write, attempt to delete it and create a new one in it splace
 };
 
 ENUM_CLASS_FLAGS(EPlatformFileWrite);
@@ -117,9 +118,7 @@ class IFileHandle
 {
 public:
 	/** Destructor, also the only way to close the file handle **/
-	virtual ~IFileHandle()
-	{
-	}
+	virtual ~IFileHandle() = default;
 
 	/** Return the current write or read position. **/
 	virtual int64		Tell() = 0;
@@ -465,8 +464,15 @@ public:
 	/** For case insensitive filesystems, returns the full path of the file with the same case as in the filesystem */
 	virtual FString GetFilenameOnDisk(const TCHAR* Filename) = 0;
 
-	/** Return true if the file is a symbolic link */
-	virtual ESymlinkResult IsSymlink(const TCHAR* Filename) { return ESymlinkResult::Unimplemented; }
+	/** Return ESymlinkResult::Symlink if the file is a symbolic link, if unimplemented, try to go down a level */
+	virtual ESymlinkResult IsSymlink(const TCHAR* Filename) 
+	{ 
+		if (GetLowerLevel())
+		{
+			return GetLowerLevel()->IsSymlink(Filename);
+		}
+		return ESymlinkResult::Unimplemented; 
+	}
 
 	/**
 	 * Determine if the file has been downloaded from a web browser, based on platform-specific metadata.
@@ -543,16 +549,29 @@ public:
 	{
 		/** No additional flags. */
 		None		= 0,
-		/** Allow other handles/processes to read from this file. */
+		/** Allow the returned handle to be read from. On certain platforms allow other handles/processes to read from this file as well. */
 		AllowRead	= 1 << 0,
 		/** Append to file. */ 
 		Append		= 1 << 1,
 	};
 
-	/** Attempt to open a file for writing. If successful will return a non-nullptr pointer. Close the file by deleting the handle. **/
-	virtual IFileHandle* OpenWrite(const TCHAR* Filename, bool bAppend = false, bool bAllowRead = false) = 0;
+	/** 
+	 * Attempt to open a file for writing.
+	 * NOTE: Physical IPlatformFile Implementations should override exactly one overload of OpenWrite, preferrably the version with flags.
+	 * This overload will be removed in a future revision.
+	 * This default implementation calls the Flags overload.
+	 * 
+	 * @param Filename		The file to be opened
+	 * @param bAppend		Append to file.
+	 * @param bAllowRead	Allow the returned handle to be read from. On certain platforms allow other handles/processes to read from this file as well.
+	 * 
+	 * @return	If successful will return a non-nullptr pointer. Close the file by deleting the handle. 
+	 **/
+	CORE_API virtual IFileHandle* OpenWrite(const TCHAR* Filename, bool bAppend = false, bool bAllowRead = false);
 	/**
-	 * Open a file handle for writing. 
+	 * Open a file handle for writing.
+	 * NOTE: Physical IPlatformFile Implementations should override exactly one overload of OpenWrite, preferrably this one.
+	 * This default implementation calls the Bools overload.
 	 * 
 	 * @param Filename	The file to be opened
 	 * @param Flags		Allows specialization of the open operation, @see EOpenWriteFlags
@@ -580,7 +599,7 @@ public:
 		{
 		}
 
-		virtual ~FDirectoryVisitor() { }
+		virtual ~FDirectoryVisitor() = default;
 
 		/**
 		 * Called with the LeafPathname (FullPath == Path/LeafPathname, LeafPathname == BaseName.Extension) before
@@ -622,7 +641,7 @@ public:
 	class FDirectoryStatVisitor
 	{
 	public:
-		virtual ~FDirectoryStatVisitor() { }
+		virtual ~FDirectoryStatVisitor() = default;
 
 		/**
 		 * Called with the LeafPathname (FullPath == Path/LeafPathname, LeafPathname == BaseName.Extension) before
@@ -780,25 +799,51 @@ public:
 	{
 	}
 
-	/** Open a file for async reading. This call does hit the disk; it is synchronous open. 
-	*
-	* @param Filename		File to be mapped. This doesn't actually map anything, just opens the file.
-	* @return Close the file by deleting the handle. A non-null return value does mean the file exists. 
-	* Null can be returned for many reasons even if the file exists. Perhaps this platform does not support mapped files, or this file is compressed in a pak file.
-	* Generally you attempt to open mapped, and if that fails, then use other file operations instead.
-	*/
-	UE_DEPRECATED(5.6, "Please use OpenMappedEx instead")
-	CORE_API virtual IMappedFileHandle* OpenMapped(const TCHAR* Filename);
+	/** Flags to be used when opening a file for via IPlatformFile::OpenMappedEx */
+	enum class EOpenMappedFlags : uint8
+	{
+		None			= 0,
+		/** Allow the handle to be written to via the memory map. */
+		OpenForWrite	= 1 << 0,
+		/** If the file already exists, do not replace it. Only applies if OpenForWrite is set. */
+		OpenExisting	= 1 << 1,
+		/** Allow other handles/processes to write to this file. 
+		  * On certain platforms this flag is needed to open files that are currently being written to as well. 
+		  * Only applies if OpenForWrite is not set.
+		  */
+		AllowWrite		= 1 << 2,
+		/** On certain platforms allow other handles/processes to read from this file as well.
+		  * Only applies if OpenForWrite is set.
+		  */
+		AllowRead		= 1 << 3,
+		/** Allow the file to be deleted or renamed while keeping this handle valid for reading */
+		AllowDelete		= 1 << 4,
+		
+	};
 
 	/** Open a file for async reading. This call does hit the disk; it is synchronous open.
 	*
 	* @param Filename		File to be mapped. This doesn't actually map anything, just opens the file.
-	* @param OpenOptions	Allows specifying map to be writable via AllowWrite or be ReadOnly by deafault.
+	* @param OpenOptions	Allows specifying map to be writable via AllowWrite or be ReadOnly by default.
 	* @return Close the file by deleting the handle. A non-null return value does mean the file exists.
 	* Null can be returned for many reasons even if the file exists. Perhaps this platform does not support mapped files, or this file is compressed in a pak file.
 	* Generally you attempt to open mapped, and if that fails, then use other file operations instead.
+	* The exact file open behavior may vary per-platform when using AllowWrite.
+	* Prefer OpenMappedEx2 which has more consistent behavior across all supported platforms. 
+	* OpenMappedEx is not currently deprecated so as not to change any platform specific behavior that may be implicitly relied upon.
 	*/
 	CORE_API virtual FOpenMappedResult OpenMappedEx(const TCHAR* Filename, EOpenReadFlags OpenOptions = EOpenReadFlags::None, int64 MaximumSize = 0);
+
+	/** Open a file for async reading. This call does hit the disk; it is synchronous open.
+	*
+	* @param Filename		File to be mapped. This doesn't actually map anything, just opens the file.
+	* @param OpenOptions	Allows specifying map to be writable via OpenForWrite or be ReadOnly by default.
+	* @return Close the file by deleting the handle. A non-null return value does mean the file exists.
+	* Null can be returned for many reasons even if the file exists. Perhaps this platform does not support mapped files, or this file is compressed in a pak file.
+	* Generally you attempt to open mapped, and if that fails, then use other file operations instead.
+	* Prefer OpenMappedEx2 which has consistent behavior across all supported platforms.
+	*/
+	CORE_API virtual FOpenMappedResult OpenMappedEx2(const TCHAR* Filename, EOpenMappedFlags OpenOptions = EOpenMappedFlags::None, int64 MaximumSize = 0);
 
 	CORE_API virtual void GetTimeStampPair(const TCHAR* PathA, const TCHAR* PathB, FDateTime& OutTimeStampA, FDateTime& OutTimeStampB);
 
@@ -924,7 +969,7 @@ public:
 	class IFileServerMessageHandler
 	{
 	public:
-		virtual ~IFileServerMessageHandler() { }
+		virtual ~IFileServerMessageHandler() = default;
 
 		/** Subclass fills out an archive to send to the server */
 		virtual void FillPayload(FArchive& Payload) = 0;
@@ -1083,3 +1128,4 @@ inline FFileJournalData::FFileJournalData()
 
 ENUM_CLASS_FLAGS(IPlatformFile::EOpenReadFlags);
 ENUM_CLASS_FLAGS(IPlatformFile::EOpenWriteFlags);
+ENUM_CLASS_FLAGS(IPlatformFile::EOpenMappedFlags);

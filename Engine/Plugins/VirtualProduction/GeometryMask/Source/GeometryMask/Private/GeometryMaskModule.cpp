@@ -1,8 +1,9 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "GeometryMaskModule.h"
 
 #include "GeometryMaskSettings.h"
+#include "HAL/IConsoleManager.h"
 #include "IGeometryMaskModule.h"
 #include "Interfaces/IPluginManager.h"
 #include "Misc/Paths.h"

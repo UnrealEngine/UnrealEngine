@@ -485,7 +485,7 @@ double SkeletalSimplifier::FMeshSimplifier::ComputeEdgeCollapseCost(SimpEdgeType
 			penalty += BadBonePenalty;
 		}
 
-		if (0)
+		#if (0)
 		// Do all the verts in each vert group have the same bones?
 		{
 
@@ -530,6 +530,7 @@ double SkeletalSimplifier::FMeshSimplifier::ComputeEdgeCollapseCost(SimpEdgeType
 			penalty += VertexGroupBoneValidator(e->v1);
 
 		}
+		#endif
 
 	}
 

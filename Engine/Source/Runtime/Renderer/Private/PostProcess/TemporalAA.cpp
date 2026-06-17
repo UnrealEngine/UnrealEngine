@@ -9,10 +9,9 @@
 #include "PostProcess/PostProcessing.h"
 #include "SceneTextureParameters.h"
 #include "PixelShaderUtils.h"
-#include "ScenePrivate.h"
-#include "RendererModule.h"
 #include "ShaderPlatformCachedIniValue.h"
 #include "Quantization.h"
+#include "SceneViewState.h"
 
 namespace
 {
@@ -140,7 +139,7 @@ public:
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<float4>, EyeAdaptationBuffer)
 
 		// Inputs
-		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, InputSceneColor)
+		SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D, InputSceneColor)
 		SHADER_PARAMETER_SAMPLER(SamplerState, InputSceneColorSampler)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, InputSceneMetadata)
 		SHADER_PARAMETER_SAMPLER(SamplerState, InputSceneMetadataSampler)
@@ -654,18 +653,24 @@ FTAAOutputs AddTemporalAAPass(
 		if (Inputs.bDownsample)
 		{
 			check(bIsComputePass);
-			const FRDGTextureDesc HalfResSceneColorDesc = FRDGTextureDesc::Create2D(
-				SceneColorDesc.Extent / 2,
-				Inputs.DownsampleOverrideFormat != PF_Unknown ? Inputs.DownsampleOverrideFormat : Inputs.SceneColorInput->Desc.Format,
-				FClearValueBinding::Black,
-				TexCreate_ShaderResource | TexCreate_UAV | GFastVRamConfig.Downsample);
+			if (Inputs.DownsampleRenderTarget)
+			{
+				Outputs.DownsampledSceneColor = Inputs.DownsampleRenderTarget;
+			}
+			else
+			{
+				const FRDGTextureDesc HalfResSceneColorDesc = FRDGTextureDesc::Create2D(
+					SceneColorDesc.Extent / 2,
+					Inputs.DownsampleOverrideFormat != PF_Unknown ? Inputs.DownsampleOverrideFormat : Inputs.SceneColorInput->Desc.Format,
+					FClearValueBinding::Black,
+					TexCreate_ShaderResource | TexCreate_UAV | GFastVRamConfig.Downsample);
 
-			Outputs.DownsampledSceneColor = GraphBuilder.CreateTexture(HalfResSceneColorDesc, TEXT("SceneColorHalfRes"));
+				Outputs.DownsampledSceneColor = GraphBuilder.CreateTexture(HalfResSceneColorDesc, TEXT("SceneColorHalfRes"));
+			}
 		}
 	}
 
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, TAA, "TAA");
-	RDG_GPU_STAT_SCOPE(GraphBuilder, TAA);
 
 	TStaticArray<bool, FTemporalAAHistory::kRenderTargetCount> bUseHistoryTexture;
 
@@ -694,7 +699,8 @@ FTAAOutputs AddTemporalAAPass(
 		PassParameters->SceneDepthTextureSampler = TStaticSamplerState<SF_Point>::GetRHI();
 		PassParameters->GBufferVelocityTextureSampler = TStaticSamplerState<SF_Point>::GetRHI();
 
-		PassParameters->StencilTexture = GraphBuilder.CreateSRV(FRDGTextureSRVDesc::CreateWithPixelFormat(Inputs.SceneDepthTexture, PF_X24_G8));
+		FRDGTextureRef StencilSource = Inputs.StencilDepthTexture ? Inputs.StencilDepthTexture : Inputs.SceneDepthTexture;
+		PassParameters->StencilTexture = GraphBuilder.CreateSRV(FRDGTextureSRVDesc::CreateWithPixelFormat(StencilSource, PF_X24_G8));
 
 		// We need a valid velocity buffer texture. Use black (no velocity) if none exists.
 		if (!PassParameters->GBufferVelocityTexture)
@@ -711,7 +717,7 @@ FTAAOutputs AddTemporalAAPass(
 				1.0f / float(InputExtent.Y));
 			PassParameters->InputMinPixelCoord = PracticableSrcRect.Min;
 			PassParameters->InputMaxPixelCoord = PracticableSrcRect.Max - FIntPoint(1, 1);
-			PassParameters->InputSceneColor = Inputs.SceneColorInput;
+			PassParameters->InputSceneColor = GraphBuilder.CreateSRV(FRDGTextureSRVDesc::CreateForMipLevel(Inputs.SceneColorInput, 0));
 			PassParameters->InputSceneColorSampler = TStaticSamplerState<SF_Point>::GetRHI();
 			PassParameters->InputSceneMetadata = Inputs.SceneMetadataInput;
 			PassParameters->InputSceneMetadataSampler = TStaticSamplerState<SF_Point>::GetRHI();
@@ -878,7 +884,16 @@ FTAAOutputs AddTemporalAAPass(
 
 			if (Outputs.DownsampledSceneColor)
 			{
-				PassParameters->OutComputeTexDownsampled = GraphBuilder.CreateUAV(Outputs.DownsampledSceneColor);
+				if (Inputs.DownsampleRenderTarget)
+				{
+					// Use the specified render target and mip level
+					check(Inputs.DownsampleRenderTarget->Desc.NumMips > Inputs.DownsampleRenderTargetMipLevel);
+					PassParameters->OutComputeTexDownsampled = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(Inputs.DownsampleRenderTarget, Inputs.DownsampleRenderTargetMipLevel));
+				}
+				else
+				{
+					PassParameters->OutComputeTexDownsampled = GraphBuilder.CreateUAV(Outputs.DownsampledSceneColor);
+				}
 			}
 		}
 
@@ -1086,6 +1101,68 @@ FDefaultTemporalUpscaler::FOutputs AddGen4MainTemporalAAPasses(
 	}
 	return Outputs;
 } // AddGen4MainTemporalAAPasses()
+
+UE::Renderer::Private::IMegaFilters::FOutputs AddMegaFiltersPass(FRDGBuilder& GraphBuilder, const FViewInfo& View, const TCHAR* Name,const UE::Renderer::Private::IMegaFilters::FInputs& Inputs)
+{
+	using UE::Renderer::Private::IMegaFilters;
+
+	const IMegaFilters* MegaFiltersToUse = View.Family->GetMegaFiltersInterface();
+	IMegaFilters::FOutputs MegaFilterOutputs;
+
+	if (MegaFiltersToUse)
+	{
+		const TCHAR* FilterName = MegaFiltersToUse->GetDebugName();
+
+		IMegaFilters::FInputs MegaFilterInputs = Inputs;
+		checkf(MegaFilterInputs.PrevHistory == nullptr,TEXT("History is set internally"));
+		{
+			// History can be accessed/updated in the same frame at different location for the same MegaFiltersPassType.
+			TRefCountPtr<IMegaFilters::IHistory> PrevHistory = 
+				(View.ViewState && View.ViewState->PrevFrameViewInfo.MegaFiltersHistory) ? 
+				View.ViewState->PrevFrameViewInfo.MegaFiltersHistory : View.PrevViewInfo.MegaFiltersHistory;
+
+			if (PrevHistory && PrevHistory->GetDebugName() == FilterName)
+			{
+				MegaFilterInputs.PrevHistory = PrevHistory;
+			}
+		}
+
+		checkf(MegaFilterInputs.OutputViewRects.Num() > 0, TEXT("At least define one output view rect in MegaFilterInputs.OutputViewRects"));
+
+		RDG_EVENT_SCOPE(
+			GraphBuilder,
+			"MegaFilters %s %dx%d -> %dx%d",
+			Name,
+			View.ViewRect.Width(), View.ViewRect.Height(),
+			MegaFilterInputs.OutputViewRects[0].Width(), MegaFilterInputs.OutputViewRects[0].Height());
+
+		MegaFilterOutputs = MegaFiltersToUse->AddPasses(
+			GraphBuilder,
+			View,
+			MegaFilterInputs);
+
+		if (View.ViewState && !View.bStatePrevViewInfoIsReadOnly)
+		{
+			View.ViewState->PrevFrameViewInfo.MegaFiltersHistory = MegaFilterOutputs.NewHistory;
+		}
+	}
+
+	return MegaFilterOutputs;
+}
+
+FRDGTextureRef AddMegaFiltersTextureCopy(FRDGBuilder& GraphBuilder, const FViewInfo& View, FRDGTextureRef SourceTexture, UE::Renderer::Private::EMegaFiltersPassType PassType, const TCHAR* TextureName)
+{
+    const UE::Renderer::Private::IMegaFilters* MegaFiltersToUse = View.Family->GetMegaFiltersInterface();
+
+    if (MegaFiltersToUse && SourceTexture)
+    {
+        FRDGTextureRef Copy = GraphBuilder.CreateTexture(SourceTexture->Desc, TextureName);
+        AddCopyTexturePass(GraphBuilder, SourceTexture, Copy);
+        return Copy;
+    }
+
+    return nullptr;
+}
 
 EMainTAAPassConfig GetMainTAAPassConfig(const FViewInfo& View)
 {

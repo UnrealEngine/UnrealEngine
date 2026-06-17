@@ -15,6 +15,7 @@
 #include "AnimNodeBase.h"
 #include "Containers/ArrayView.h"
 #include "Animation/BoneSocketReference.h"
+#include "Animation/AnimTypes.h"
 #include "BlendSpace.generated.h"
 
 class UCachedAnalysisProperties;
@@ -36,7 +37,7 @@ public:
 
 	/** Analysis function for this axis */
 	UPROPERTY()
-	FString Function = TEXT("None");
+	FString Function = "None";
 };
 
 /** Interpolation data types. */
@@ -176,6 +177,9 @@ struct FBlendSample
 	
 	UPROPERTY(EditAnywhere, Category = BlendSample, meta=(UIMin="0.01", UIMax="2.0", ClampMin="0.01", ClampMax="64.0"))
 	float RateScale = 1.0f;
+
+	UPROPERTY(EditAnywhere, Category = BlendSample)
+	bool bMirror = false;
 	
 	UPROPERTY(EditAnywhere, Category = BlendSample, meta=(InlineEditConditionToggle))
 	bool bUseSingleFrameForBlending = false;
@@ -224,7 +228,7 @@ struct FBlendSample
 	
 	bool operator==( const FBlendSample& Other ) const 
 	{
-		return (Other.Animation == Animation && Other.SampleValue == SampleValue && Other.bUseSingleFrameForBlending == bUseSingleFrameForBlending && Other.FrameIndexToSample == FrameIndexToSample && FMath::IsNearlyEqual(Other.RateScale, RateScale));
+		return (Other.Animation == Animation && Other.SampleValue == SampleValue && Other.bUseSingleFrameForBlending == bUseSingleFrameForBlending && bMirror == Other.bMirror && Other.FrameIndexToSample == FrameIndexToSample && FMath::IsNearlyEqual(Other.RateScale, RateScale));
 	}
 
 	ENGINE_API float GetSamplePlayLength() const;
@@ -500,6 +504,8 @@ public:
 #endif
 	//~ End UAnimationAsset Interface
 	
+	ENGINE_API TConstArrayView<FAnimSyncMarker> GetAuthoredSyncMarkers() const;
+	
 	// Begin IInterpolationIndexProvider Overrides
 
 	/**
@@ -529,12 +535,6 @@ public:
 	UE_DEPRECATED(4.26, "Use GetAnimationPose with other signature")
 	ENGINE_API void GetAnimationPose(TArray<FBlendSampleData>& BlendSampleDataCache, /*out*/ FCompactPose& OutPose, /*out*/ FBlendedCurve& OutCurve) const;
 	
-	UE_DEPRECATED(5.0, "Use GetAnimationPose with extraction context signature")
-	ENGINE_API void GetAnimationPose(TArray<FBlendSampleData>& BlendSampleDataCache, /*out*/ FAnimationPoseData& OutAnimationPoseData) const;
-
-	UE_DEPRECATED(5.0, "Use GetAnimationPose with extraction context signature")
-	ENGINE_API void GetAnimationPose(TArray<FBlendSampleData>& BlendSampleDataCache, TArrayView<FPoseLink> InPoseLinks, /*out*/ FPoseContext& Output) const;
-
 	ENGINE_API void GetAnimationPose(TArray<FBlendSampleData>& BlendSampleDataCache, const FAnimExtractContext& ExtractionContext, /*out*/ FAnimationPoseData& OutAnimationPoseData) const;
 
 	ENGINE_API void GetAnimationPose(TArray<FBlendSampleData>& BlendSampleDataCache, TArrayView<FPoseLink> InPoseLinks, const FAnimExtractContext& ExtractionContext, /*out*/ FPoseContext& Output) const;
@@ -622,9 +622,6 @@ public:
 	/** edit samples */
 	ENGINE_API bool	EditSampleValue(const int32 BlendSampleIndex, const FVector& NewValue);
 
-	UE_DEPRECATED(5.0, "Please use ReplaceSampleAnimation instead")
-	ENGINE_API bool	UpdateSampleAnimation(UAnimSequence* AnimationSequence, const FVector& SampleValue);
-
 	/** update animation on grid sample */
 	ENGINE_API bool	ReplaceSampleAnimation(const int32 BlendSampleIndex, UAnimSequence* AnimationSequence);
 
@@ -706,12 +703,16 @@ protected:
 
 	/** Initialize Per Bone Blend **/
 	void InitializePerBoneBlend();
-
-	/** Ticks the samples in SampleDataList apart from the HighestWeightIndex one. */
+	
+	UE_DEPRECATED(5.8, "Please use TickFollowerSamples() that takes in the blendspace's tick record.")
 	void TickFollowerSamples(
 		TArray<FBlendSampleData> &SampleDataList, const int32 HighestWeightIndex, FAnimAssetTickContext &Context, 
 		bool bResetMarkerDataOnFollowers, bool bLooping, const UMirrorDataTable* MirrorDataTable = nullptr) const;
 
+	/** Ticks the samples in SampleDataList apart from the HighestWeightIndex one. */
+	void TickFollowerSamples(TArray<FBlendSampleData> &SampleDataList, const int32 HighestWeightIndex, FAnimAssetTickContext &Context, 
+		bool bResetMarkerDataOnFollowers, bool bLooping, const FAnimTickRecord& BlendSpaceInstance) const;
+	
 	/** Returns the blend input clamped to the valid range, unless that axis has been set to wrap in which case no clamping is done **/
 	FVector GetClampedBlendInput(const FVector& BlendInput) const;
 	
@@ -748,6 +749,12 @@ private:
 	// Internal helper function for UpdateBlendSamples and TickAssetPlayer
 	bool UpdateBlendSamples_Internal(const FVector& InBlendSpacePosition, float InDeltaTime, TArray<FBlendSampleData>& InOutOldSampleDataList, TArray<FBlendSampleData>& InOutSampleDataCache, int32& InOutCachedTriangulationIndex) const;	
 
+	/** Gets the appropriate mirror data table for tick record's blend sample. */
+	const UMirrorDataTable* GetEffectiveMirrorDataTableForSample(const FAnimTickRecord& InInstance, const FBlendSample& InBlendSample) const;
+	
+	/** Gets the appropriate mirror data table for a blend sample taking into account any upstream mirror requests */
+	const UMirrorDataTable* GetEffectiveMirrorDataTableForSample(const FBlendSample& InBlendSample, const UMirrorDataTable* InUpStreamMirrorDataTable = nullptr) const;
+	
 public:
 #if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(5.1, "This property is deprecated. Please use/see bContainsRotationOffsetMeshSpaceSamples instead")
@@ -829,6 +836,14 @@ public:
 	/** If true, all follower samples will pass the same amount of markers the leader sample has passed to match its sync phase. Otherwise, followers samples will only match their next valid sync position. */
 	UPROPERTY(EditAnywhere, Category = Animation)
 	bool bShouldMatchSyncPhases = false;
+
+	/** Enable to use the old method for calculating the sample point's effective animation length.
+	The legacy method was to calculate each sample's effective animation length and perform a weighted blend to calculate the animation length for the preview.
+	This means the result is non-linear with respect to each sample's play rate as play rate is the inverse of animation length.
+	The new method is to perform a weighted blend on the play rates directly and then derive the animation length.
+	*/
+	UPROPERTY(EditAnywhere, Category = Animation)
+	bool bUseLegacySamplePointAnimationLengthCalculations = false;
 	
 #if WITH_EDITORONLY_DATA
 	/** Preview Base pose for additive BlendSpace **/
@@ -856,6 +871,10 @@ public:
 	UPROPERTY(EditAnywhere, Category = InputInterpolation)
 	EPreferredTriangulationDirection PreferredTriangulationDirection = EPreferredTriangulationDirection::Tangential;
 
+	// Used to mirror any blend samples with bMirror set to true
+	UPROPERTY(Category=Mirroring, EditAnywhere)
+	TObjectPtr<UMirrorDataTable> MirrorDataTable = nullptr;
+	
 protected:
 
 	/**

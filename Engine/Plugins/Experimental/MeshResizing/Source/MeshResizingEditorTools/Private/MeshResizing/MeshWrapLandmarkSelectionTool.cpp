@@ -175,7 +175,7 @@ void UMeshWrapLandmarkSelectionTool::Setup()
 	SelectionMechanic->Properties->bSelectEdges = false;
 	SelectionMechanic->Properties->bSelectFaces = false;
 
-	SelectionMechanic->Properties->bEnableMarquee = false;
+	SelectionMechanic->Properties->SelectionDragTool = EMeshTopologySelectionMechanicDragTool::None;
 	
 	SelectionMechanic->SetShowEdges(false);
 	SelectionMechanic->SetShowSelectableCorners(false);

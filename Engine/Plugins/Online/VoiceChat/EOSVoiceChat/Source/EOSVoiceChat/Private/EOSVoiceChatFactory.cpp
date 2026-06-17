@@ -15,7 +15,7 @@ IVoiceChatPtr FEOSVoiceChatFactory::CreateInstance()
 	IEOSSDKManager* EOSSDKManager = IEOSSDKManager::Get();
 	check(EOSSDKManager);
 
-	FEOSVoiceChatPtr VoiceChat = MakeShared<FPlatformEOSVoiceChat, ESPMode::ThreadSafe>(*EOSSDKManager, nullptr);
+	FEOSVoiceChatPtr VoiceChat = MakeShared<FPlatformEOSVoiceChat, ESPMode::ThreadSafe>(*EOSSDKManager);
 	Instances.Emplace(VoiceChat);
 	return VoiceChat;
 }
@@ -25,36 +25,22 @@ IVoiceChatPtr FEOSVoiceChatFactory::CreateInstanceWithPlatform(const IEOSPlatfor
 	IEOSSDKManager* EOSSDKManager = IEOSSDKManager::Get();
 	check(EOSSDKManager);
 
-	FEOSVoiceChatPtr VoiceChat = MakeShared<FPlatformEOSVoiceChat, ESPMode::ThreadSafe>(*EOSSDKManager, PlatformHandle);
-	if (VoiceChat->Initialize())
-	{
-		TOptional<bool> bConnectResult;
-		VoiceChat->Connect(FOnVoiceChatConnectCompleteDelegate::CreateLambda([&bConnectResult](const FVoiceChatResult& VoiceChatResult)
-		{
-			bConnectResult = VoiceChatResult.IsSuccess();
-		}));
+	FEOSVoiceChatPtr VoiceChat = MakeShared<FPlatformEOSVoiceChat, ESPMode::ThreadSafe>(*EOSSDKManager);
+	VoiceChat->SetPlatformHandle(PlatformHandle);
+	Instances.Emplace(VoiceChat);
 
-		while (!bConnectResult.IsSet())
-		{
-			PlatformHandle->Tick();
-		}
+	return VoiceChat;
+}
 
-		if (!bConnectResult.GetValue())
-		{
-			UE_LOG(LogEOSVoiceChat, Warning, TEXT("FEOSVoiceChatFactory::CreateInstance Connect failed"));
-			VoiceChat.Reset();
-		}
-	}
-	else
-	{
-		UE_LOG(LogEOSVoiceChat, Warning, TEXT("FEOSVoiceChatFactory::CreateInstance Initialize failed"));
-		VoiceChat.Reset();
-	}
+IVoiceChatPtr FEOSVoiceChatFactory::CreateInstanceWithPlatformConfig(const FString& PlatformConfigName)
+{
+	IEOSSDKManager* EOSSDKManager = IEOSSDKManager::Get();
+	check(EOSSDKManager);
 
-	if(VoiceChat)
-	{
-		Instances.Emplace(VoiceChat);
-	}
+	FEOSVoiceChatPtr VoiceChat = MakeShared<FPlatformEOSVoiceChat, ESPMode::ThreadSafe>(*EOSSDKManager);
+	VoiceChat->SetPlatformConfigName(PlatformConfigName);
+	Instances.Emplace(VoiceChat);
+
 	return VoiceChat;
 }
 

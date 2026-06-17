@@ -65,7 +65,7 @@ bool FSBLHelperClient::Connect(const FConnectionParams& InConnectionParams)
 
 		if (VersionStringArray.Num() != 3)
 		{
-			UE_LOG(LogSBLHelperClient, Error, TEXT("Invalid SBLHelperService version '%s' at endpoint %s"), 
+			UE_LOGF(LogSBLHelperClient, Error, "Invalid SBLHelperService version '%ls' at endpoint %ls", 
 				*ServerVersion,
 				*ConnectionParams.Endpoint.ToString()
 			);
@@ -84,7 +84,7 @@ bool FSBLHelperClient::Connect(const FConnectionParams& InConnectionParams)
 		if ((VersionArray[0] != CompatibleVersion[0]) 
 			|| (VersionArray[1] < CompatibleVersion[1]))
 		{
-			UE_LOG(LogSBLHelperClient, Error, TEXT("Incompatible SBLHelperService version '%s' at endpoint %s. Minimum required is %d.%d.%d"), 
+			UE_LOGF(LogSBLHelperClient, Error, "Incompatible SBLHelperService version '%ls' at endpoint %ls. Minimum required is %d.%d.%d", 
 				*ServerVersion,
 				*ConnectionParams.Endpoint.ToString(),
 				CompatibleVersion[0],
@@ -98,7 +98,7 @@ bool FSBLHelperClient::Connect(const FConnectionParams& InConnectionParams)
 	}
 
 	// Ok, we're good to go.
-	UE_LOG(LogSBLHelperClient, Display, TEXT("Connected to SBLHelperService version '%s' at endpoint %s"),
+	UE_LOGF(LogSBLHelperClient, Display, "Connected to SBLHelperService version '%ls' at endpoint %ls",
 		*ServerVersion,
 		*ConnectionParams.Endpoint.ToString()
 	);
@@ -149,7 +149,7 @@ void FSBLHelperClient::ParseMessage(const FString& Message)
 	}
 	else
 	{
-		UE_LOG(LogSBLHelperClient, Error, TEXT("Unhandled command '%s'"), *Cmd);
+		UE_LOGF(LogSBLHelperClient, Error, "Unhandled command '%ls'", *Cmd);
 	}
 }
 
@@ -196,7 +196,7 @@ TArray<FString> FSBLHelperClient::ReceiveMessages(const float TimeoutSeconds)
 
 			if (!Socket->Recv(Buffer.GetData(), PendingDataSize, BytesRead, ESocketReceiveFlags::None))
 			{
-				UE_LOG(LogSBLHelperClient, Error, TEXT("Error while receiving data via endpoint %s"), 
+				UE_LOGF(LogSBLHelperClient, Error, "Error while receiving data via endpoint %ls", 
 					*ConnectionParams.Endpoint.ToString()
 				);
 
@@ -318,7 +318,7 @@ bool FSBLHelperClient::SendMessage(const FString& Message)
 		return false;
 	}
 
-	UE_LOG(LogSBLHelperClient, Verbose, TEXT("Sending message: %s"), *Message);
+	UE_LOGF(LogSBLHelperClient, Verbose, "Sending message: %ls", *Message);
 
 	// Send the message over the socket. 
 	// Note the "+ 1" to include the null terminator, which is the message delimiter in the SBLHelper protocol.

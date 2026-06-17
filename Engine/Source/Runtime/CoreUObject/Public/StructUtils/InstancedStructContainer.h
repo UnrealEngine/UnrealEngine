@@ -230,7 +230,7 @@ public:
 	/** Type traits */
 	UE_API void AddStructReferencedObjects(FReferenceCollector& Collector);
 	UE_API bool Identical(const FInstancedStructContainer* Other, uint32 PortFlags) const;
-	UE_API bool Serialize(FArchive& Ar);
+	UE_API bool Serialize(FArchive& Ar, UStruct* DefaultsStruct = nullptr, const void* Defaults = nullptr);
 	UE_API void GetPreloadDependencies(TArray<UObject*>& OutDeps) const;
 	UE_API bool ExportTextItem(FString& ValueStr, FInstancedStructContainer const& DefaultValue, UObject* Parent, int32 PortFlags, UObject* ExportRootScope) const;
 	UE_API bool ImportTextItem(const TCHAR*& Buffer, int32 PortFlags, UObject* Parent, FOutputDevice* ErrorText, FArchive* InSerializingArchive = nullptr);
@@ -282,7 +282,24 @@ struct TStructOpsTypeTraits<FInstancedStructContainer> : public TStructOpsTypeTr
 		WithGetPreloadDependencies = true,
 		WithExportTextItem = true,
 		WithImportTextItem = true,
+		WithClearOnFinishDestroy = true,
+		WithZeroConstructor = true,
 	};
+};
+
+/** 
+ * An editor-customized type that holds instanced structs.
+ * It does not allow adding or removing structs in the editor.
+ * Each struct is visualized as a category, with its properties below.
+ * Using this type allows defining 'building blocks of data' in C++, while presenting them to the user as regular properties. * 
+ */
+USTRUCT()
+struct FInstancedStructArray
+{
+	GENERATED_BODY()
+	
+	UPROPERTY(EditAnywhere, Category="Values")
+	TArray<FInstancedStruct> Values;
 };
 
 #undef UE_API

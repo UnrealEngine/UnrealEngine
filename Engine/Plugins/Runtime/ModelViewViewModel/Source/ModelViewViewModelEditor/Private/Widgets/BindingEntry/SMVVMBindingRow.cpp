@@ -281,9 +281,8 @@ EVisibility SBindingRow::GetErrorButtonVisibility() const
 	if (const FMVVMBlueprintViewBinding* ViewModelBinding = GetThisViewBinding())
 	{
 		UMVVMBlueprintView* BlueprintView = GetBlueprintView();
-		bool HasBindingError = BlueprintView->HasBindingMessage(ViewModelBinding->BindingId, EBindingMessageType::Error)
-			|| BlueprintView->HasBindingMessage(ViewModelBinding->BindingId, EBindingMessageType::Warning);
-		return HasBindingError ? EVisibility::Visible : EVisibility::Hidden;
+		const bool HasBindingMessage = BlueprintView->HasBindingMessage(ViewModelBinding->BindingId);
+		return HasBindingMessage ? EVisibility::Visible : EVisibility::Hidden;
 	}
 	return EVisibility::Collapsed;
 }
@@ -296,10 +295,12 @@ FText SBindingRow::GetErrorButtonToolTip() const
 		UMVVMBlueprintView* BlueprintView = GetBlueprintView();
 		TArray<FText> BindingErrorList = BlueprintView->GetBindingMessages(ViewModelBinding->BindingId, EBindingMessageType::Error);
 		TArray<FText> BindingWarningList = BlueprintView->GetBindingMessages(ViewModelBinding->BindingId, EBindingMessageType::Warning);
+		TArray<FText> BindingInfoList = BlueprintView->GetBindingMessages(ViewModelBinding->BindingId, EBindingMessageType::Info);
 		BindingErrorList.Append(BindingWarningList);
+		BindingErrorList.Append(BindingInfoList);
 
 		static const FText NewLineText = FText::FromString(TEXT("\n"));
-		FText HintText = LOCTEXT("ErrorButtonText", "Errors and Warnings: (Click to show in a separate window)");
+		FText HintText = LOCTEXT("ErrorButtonText", "Messages: (Click to show in a separate window)");
 		FText ErrorsText = FText::Join(NewLineText, BindingErrorList);
 		return FText::Join(NewLineText, HintText, ErrorsText);
 	}
@@ -325,9 +326,14 @@ FReply SBindingRow::OnErrorButtonClicked()
 			ErrorItems.Add(MakeShared<FText>(WarningText));
 		}
 
+		for (const FText& InfoText : View->GetBindingMessages(ViewBinding->BindingId, EBindingMessageType::Info))
+		{
+			ErrorItems.Add(MakeShared<FText>(InfoText));
+		}
+
 		const FText BindingDisplayName = FText::FromString(ViewBinding->GetDisplayNameString(WidgetBlueprint));
 		TSharedRef<SCustomDialog> ErrorDialog = SNew(SCustomDialog)
-			.Title(FText::Format(LOCTEXT("Compilation Errors and Warnings", "Compilation Errors and Warnings for {0}"), BindingDisplayName))
+			.Title(FText::Format(LOCTEXT("Compilation Messages", "Compilation messages for {0}"), BindingDisplayName))
 			.Buttons({
 				SCustomDialog::FButton(LOCTEXT("OK", "OK"))
 				})

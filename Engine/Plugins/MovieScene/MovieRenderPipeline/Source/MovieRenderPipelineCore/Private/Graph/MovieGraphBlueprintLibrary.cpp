@@ -146,6 +146,24 @@ namespace
 		}
 	}
 
+	/** Removes all "mrg:" namespacing from {tokens} in the format string. For example, replaces {mrg:branch_name} with {branch_name}. */
+	void RemoveMrgTokenNamespacing(FString& InOutFormatString)
+	{
+		static const FString MrgNamespace = FString::Printf(TEXT("%s:"), *UMovieRenderPipelineNamingTokens::TokenNamespace);
+		
+		for (const FString& IncludedTokenName : GetTokensFromString(InOutFormatString))
+		{
+			if (IncludedTokenName.StartsWith(MrgNamespace))
+			{
+				const FString TokenNameWithoutNamespace = IncludedTokenName.Replace(*MrgNamespace, TEXT(""));
+				const FString SourceToken = FString::Printf(TEXT("{%s}"), *IncludedTokenName);
+				const FString DestToken = FString::Printf(TEXT("{%s}"), *TokenNameWithoutNamespace);
+				
+				InOutFormatString.ReplaceInline(*SourceToken, *DestToken, ESearchCase::CaseSensitive);
+			}
+		}
+	}
+
 	FString ResolveFormatArgumentsHelper(const FString& InFormatString, const FMovieGraphFilenameResolveParams& InParams, const bool bResolveToPath, FMovieGraphResolveArgs& OutMergedFormatArgs)
 	{
 		// There are a number of different sources for file/metadata KVPs. 
@@ -177,7 +195,7 @@ namespace
 			// so we force them into relative mode and then warn users we did that (as their numbers will be out of sync with what they see in the level sequence now).
 			if (InFormatString.Contains(TEXT("{frame")) && InParams.bForceRelativeFrameNumbers && !InFormatString.Contains(TEXT("_rel}")))
 			{
-				UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Time Dilation was used but output format does not use relative time, forcing relative numbers. Change {frame_number} to {frame_number_rel} (or the shot version) to remove this message."));
+				UE_LOGF(LogMovieRenderPipeline, Warning, "Time Dilation was used but output format does not use relative time, forcing relative numbers. Change {frame_number} to {frame_number_rel} (or the shot version) to remove this message.");
 			}
 
 			// Ensure they used relative frame numbers in the output so they get the right number of output frames.
@@ -305,6 +323,10 @@ namespace
 		// The format string may need to be modified from this point onwards, so make a copy so the source string isn't unintentionally changed.
 		FString FormatStringCopy = InFormatString;
 
+		// The "mrg:" namespace is technically allowed. However, for the purposes of resolving, we need to strip off this namespace because the token
+		// names discovered above do not include this namespace, and the Naming Tokens system will not know how to resolve these either.
+		RemoveMrgTokenNamespacing(FormatStringCopy);
+
 		// Resolve non-MRG tokens via the Naming Tokens system.
 		UpdateTokenMapsWithResolvedExternalTokens(FormatStringCopy, GeneratedResolveArgs.FilenameArguments, NamedArgs);
 
@@ -364,8 +386,8 @@ namespace
 		// If the extension is not resolved, ThisTry will be a path
 		const FString ExtToken = TEXT(".{ext}");
 		const FString Extension = FString::Format(*ExtToken, NamedArgs);
-		const FString ResolvedExtension = (Extension == ExtToken) ? FString() : Extension;
-		FString ThisTry = FormattedString + Extension;
+		const FString ResolvedExtension = (Extension == ExtToken || Extension == TEXT(".")) ? FString() : Extension;
+		FString ThisTry = FormattedString + ResolvedExtension;
 		
 		// Check that it's a valid path that we can write to.
 		if (UE::MoviePipeline::CanWriteToFile(*ThisTry, bOverwriteExisting))
@@ -993,6 +1015,37 @@ UMoviePipelineExecutorShot* UMovieGraphBlueprintLibrary::GetCurrentExecutorShot(
 		if (ActiveShotList.IsValidIndex(CurrentShotIndex))
 		{
 			return ActiveShotList[CurrentShotIndex];
+		}
+	}
+
+	return nullptr;
+}
+
+UWorld* UMovieGraphBlueprintLibrary::GetCurrentPlayWorld()
+{
+	if (!GEngine)
+	{
+		return nullptr;
+	}
+
+	// Try the standard path first.
+	if (UWorld* PlayWorld = GEngine->GetCurrentPlayWorld())
+	{
+		return PlayWorld;
+	}
+
+	// Fallback: search engine world contexts for a PIE or Game world.
+	// This covers early MRQ callbacks (e.g., OnJobStart) where
+	// GetCurrentPlayWorld() may return null because the world context
+	// hasn't been fully registered yet.
+	for (const FWorldContext& Context : GEngine->GetWorldContexts())
+	{
+		if (Context.WorldType == EWorldType::PIE || Context.WorldType == EWorldType::Game)
+		{
+			if (Context.World())
+			{
+				return Context.World();
+			}
 		}
 	}
 

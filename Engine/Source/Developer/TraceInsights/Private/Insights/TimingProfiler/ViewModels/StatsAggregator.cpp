@@ -95,7 +95,7 @@ void FStatsAggregator::Start()
 			OperationCount = 0;
 		}
 
-		UE_LOG(LogTimingProfiler, Log, TEXT("[%s] Request async aggregation (op %d) [%fs to %fs] (%fs)..."),
+		UE_LOGF(LogTimingProfiler, Log, "[%ls] Request async aggregation (op %d) [%fs to %fs] (%fs)...",
 			*LogName, OperationCount + 1, IntervalStartTime, IntervalEndTime, IntervalEndTime - IntervalStartTime);
 		bIsStartRequested = true;
 	}
@@ -107,7 +107,7 @@ void FStatsAggregator::Cancel()
 {
 	if (AsyncTask)
 	{
-		UE_LOG(LogTimingProfiler, Log, TEXT("[%s] Cancel requested for async aggregation (op %d)..."), *LogName, OperationCount);
+		UE_LOGF(LogTimingProfiler, Log, "[%ls] Cancel requested for async aggregation (op %d)...", *LogName, OperationCount);
 		CancellationToken->Cancel();
 	}
 }
@@ -147,7 +147,7 @@ void FStatsAggregator::Tick(TSharedPtr<const TraceServices::IAnalysisSession> In
 		AllOpsStopwatch.Update();
 		const double AllOpsDuration = AllOpsStopwatch.GetAccumulatedTime();
 
-		UE_LOG(LogTimingProfiler, Log, TEXT("[%s] Aggregated stats computed in %.4fs (%.4fs + %.4fs)%s%s - total: %.4fs (%d ops)"),
+		UE_LOGF(LogTimingProfiler, Log, "[%ls] Aggregated stats computed in %.4fs (%.4fs + %.4fs)%ls%ls - total: %.4fs (%d ops)",
 			*LogName,
 			CurrentOpDuration, CurrentOpDuration - FinishedDuration, FinishedDuration,
 			CancellationToken->ShouldCancel() ? TEXT(" - CANCELED") : TEXT(""),
@@ -162,7 +162,7 @@ void FStatsAggregator::Tick(TSharedPtr<const TraceServices::IAnalysisSession> In
 			if (!CancellationToken->ShouldCancel())
 			{
 				// Cancel and wait for the previous async task to finish.
-				UE_LOG(LogTimingProfiler, Log, TEXT("[%s] Cancel previous async aggregation (op %d)..."), *LogName, OperationCount);
+				UE_LOGF(LogTimingProfiler, Log, "[%ls] Cancel previous async aggregation (op %d)...", *LogName, OperationCount);
 				CancellationToken->Cancel();
 			}
 		}
@@ -174,7 +174,7 @@ void FStatsAggregator::Tick(TSharedPtr<const TraceServices::IAnalysisSession> In
 			bIsStartRequested = false;
 			CancellationToken->Reset();
 
-			UE_LOG(LogTimingProfiler, Log, TEXT("[%s] Start async aggregation (op %d)..."), *LogName, OperationCount);
+			UE_LOGF(LogTimingProfiler, Log, "[%ls] Start async aggregation (op %d)...", *LogName, OperationCount);
 
 			IStatsAggregationWorker* Worker = CreateWorker(InSession);
 			check(Worker);

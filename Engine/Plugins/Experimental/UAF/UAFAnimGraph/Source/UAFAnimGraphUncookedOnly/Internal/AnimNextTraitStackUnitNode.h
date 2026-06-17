@@ -10,7 +10,7 @@
 #define UE_API UAFANIMGRAPHUNCOOKEDONLY_API
 
 class UUAFGraphNodeTemplate;
-class UAnimNextAnimationGraph_EditorData;
+class UUAFAnimGraph_EditorData;
 class UAnimNextController;
 
 namespace UE::UAF::Editor
@@ -38,10 +38,11 @@ public:
 
 private:
 	friend UUAFGraphNodeTemplate;
-	friend UAnimNextAnimationGraph_EditorData;
+	friend UUAFAnimGraph_EditorData;
 	friend UE::UAF::Editor::FAnimationGraphMenuExtensions;
 
 	void HandlePinDefaultValueChanged(UAnimNextController* InController, URigVMPin* InPin);
+	void HandleAssetRenamed(UAnimNextController* InController, const FAssetData& InAssetData, const FString& InOldName);
 
 	// The template that defines our behavior
 	UPROPERTY(VisibleAnywhere, Category = "Template")

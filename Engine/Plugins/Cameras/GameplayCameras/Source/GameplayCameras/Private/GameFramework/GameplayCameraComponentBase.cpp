@@ -3,6 +3,7 @@
 #include "GameFramework/GameplayCameraComponentBase.h"
 
 #include "CineCameraComponent.h"
+#include "Components/BillboardComponent.h"
 #include "Core/CameraAsset.h"
 #include "Core/CameraEvaluationContextStack.h"
 #include "Core/CameraRigAsset.h"
@@ -12,6 +13,7 @@
 #include "Directors/SingleCameraDirector.h"
 #include "Engine/Canvas.h"
 #include "Engine/EngineTypes.h"
+#include "Engine/Texture2D.h"
 #include "Engine/World.h"
 #include "IGameplayCamerasLiveEditManager.h"
 #include "IGameplayCamerasModule.h"
@@ -21,6 +23,7 @@
 #include "Misc/EngineVersionComparison.h"
 #include "SceneView.h"
 #include "ShowFlags.h"
+#include "UObject/ICookInfo.h"
 
 #if UE_VERSION_NEWER_THAN_OR_EQUAL(5,6,0)
 #include "PrimitiveDrawInterface.h"
@@ -50,8 +53,8 @@ UGameplayCameraComponentBase::UGameplayCameraComponentBase(const FObjectInitiali
 
 void UGameplayCameraComponentBase::BeginDestroy()
 {
-	DestroyCameraSystem();
-	DestroyCameraEvaluationContext();
+	DestroyCameraSystemHost();
+	DestroyEvaluationContext();
 
 	Super::BeginDestroy();
 }
@@ -78,15 +81,13 @@ TSharedPtr<UE::Cameras::FCameraEvaluationContext> UGameplayCameraComponentBase::
 	return EvaluationContext;
 }
 
-void UGameplayCameraComponentBase::ActivateCameraForPlayerIndex(
-		int32 PlayerIndex, bool bSetAsViewTarget, EGameplayCameraComponentActivationMode ActivationMode)
+void UGameplayCameraComponentBase::ActivateCameraForPlayerIndex(int32 PlayerIndex, bool bSetAsViewTarget)
 {
 	APlayerController* PlayerController = UGameplayStatics::GetPlayerController(this, PlayerIndex);
-	ActivateCameraForPlayerController(PlayerController, bSetAsViewTarget, ActivationMode);
+	ActivateCameraForPlayerController(PlayerController, bSetAsViewTarget);
 }
 
-void UGameplayCameraComponentBase::ActivateCameraForPlayerController(
-		APlayerController* PlayerController, bool bSetAsViewTarget, EGameplayCameraComponentActivationMode ActivationMode)
+void UGameplayCameraComponentBase::ActivateCameraForPlayerController(APlayerController* PlayerController, bool bSetAsViewTarget)
 {
 	using namespace UE::Cameras;
 
@@ -94,118 +95,30 @@ void UGameplayCameraComponentBase::ActivateCameraForPlayerController(
 	// our private camera system.
 	Super::Activate(false);
 
-	// Deactivate any existing evaluation context immediately first, since we might be re-activating with
-	// a different player controller, a different insertion point in the director tree, etc.
-	DeactivateCameraEvaluationContext(true);
-
-	// See if we are going to run the camera system on our own, or if we can activate our camera inside
-	// the player camera manager.
-	IGameplayCameraSystemHost* PlayerControllerHost = nullptr;
-	if (bSetAsViewTarget && PlayerController)
+	if (!PlayerController && DefaultPlayer != EAutoReceiveInput::Disabled)
 	{
-		PlayerControllerHost = Cast<IGameplayCameraSystemHost>(PlayerController->PlayerCameraManager);
-	}
-	if (!PlayerControllerHost && ActivationMode != EGameplayCameraComponentActivationMode::Push)
-	{
-		FFrame::KismetExecutionMessage(
-				*FString::Format(
-					TEXT("Gameplay Camera component '{0}.{1}' cannot activate with mode '{2}' because no camera system "
-						 "was found on the given player controller, or no player controller was specified."),
-					{ *GetNameSafe(GetOwner()), *GetNameSafe(this), *UEnum::GetValueAsString(ActivationMode) }),
-				ELogVerbosity::Warning);
+		const int32 PlayerIndex = DefaultPlayer.GetIntValue() - 1;
+		PlayerController = UGameplayStatics::GetPlayerController(this, PlayerIndex);
 	}
 
-	if (PlayerControllerHost)
-	{
-		DestroyCameraSystem();
-		ActivateCameraEvaluationContext(PlayerController, PlayerControllerHost, ActivationMode);
-	}
-	else
-	{
-		EnsureCameraSystemHost();
-		ActivateCameraEvaluationContext(PlayerController, this, EGameplayCameraComponentActivationMode::Push);
+	EnsureEvaluationContext(PlayerController);
+	EnsureCameraSystemHostIfNeeded();
 
-		if (bSetAsViewTarget && PlayerController)
+	if (bSetAsViewTarget)
+	{
+		if (PlayerController)
 		{
 			AActor* OwnerActor = GetOwner();
 			PlayerController->SetViewTarget(OwnerActor);
 		}
-	}
-}
-
-bool UGameplayCameraComponentBase::CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult)
-{
-	using namespace UE::Cameras;
-
-	if (CameraSystemEvaluator)
-	{
-		CameraSystemEvaluator->GetEvaluatedCameraView(OutResult);
-		return true;
-	}
-	return false;
-}
-
-void UGameplayCameraComponentBase::DeactivateCamera(bool bImmediately)
-{
-	DeactivateCameraEvaluationContext(bImmediately);
-}
-
-void UGameplayCameraComponentBase::DeactivateCameraEvaluationContext(bool bImmediately)
-{
-	using namespace UE::Cameras;
-
-	if (!bImmediately && HasCameraSystem())
-	{
-		FFrame::KismetExecutionMessage(
+		else
+		{
+			FFrame::KismetExecutionMessage(
 				*FString::Format(
-					TEXT("Can't deactivate Gameplay Camera component '{0}.{1}' with bImmediately set to false: "
-						 "this component is running its own camera system and cannot therefore blend out from itself."),
+					TEXT("Gameplay Camera component '{0}.{1}' cannot set itself as view target because no player controller was provided."),
 					{ *GetNameSafe(GetOwner()), *GetNameSafe(this) }),
-				ELogVerbosity::Warning);
-		bImmediately = true;
-	}
-
-	if (EvaluationContext && EvaluationContext->IsActive())
-	{
-		UE_LOG(LogCameraSystem, Log, TEXT("Deactivating gameplay camera '%s'."), *GetNameSafe(this));
-
-		TSharedPtr<FCameraSystemEvaluator> HostEvaluator = EvaluationContext->GetCameraSystemEvaluator();
-		ensure(HostEvaluator);
-
-		if (TSharedPtr<FCameraEvaluationContext> ParentContext = EvaluationContext->GetParentContext())
-		{
-			ParentContext->RemoveChildContext(EvaluationContext.ToSharedRef());
+				ELogVerbosity::Error);
 		}
-		else
-		{
-			HostEvaluator->RemoveEvaluationContext(EvaluationContext.ToSharedRef());
-		}
-
-		if (bImmediately)
-		{
-			// We are deactivating immediately (i.e. without letting our camera rigs blend out), so make 
-			// sure everything is frozen or disabled before we delete our evaluation context.
-			FRootCameraNodeEvaluator* RootNodeEvaluator = HostEvaluator->GetRootNodeEvaluator();
-			RootNodeEvaluator->DeactivateAllCameraRigs(EvaluationContext, true);
-		}
-		else
-		{
-			// Don't deactivate the component right away: we still need to update our evaluation context 
-			// while any running camera rigs blend out.
-			PendingDeactivateCameraSystemEvaluator = HostEvaluator;
-			bIsPendingDeactivate = true;
-		}
-	}
-
-	if (bImmediately)
-	{
-		if (OutputCameraComponent)
-		{
-			OutputCameraComponent->SetRelativeTransform(FTransform());
-		}
-
-		DestroyCameraSystem();
-		DestroyCameraEvaluationContext();
 	}
 }
 
@@ -226,15 +139,27 @@ bool UGameplayCameraComponentBase::CanRunCameraSystem() const
 #endif  // WITH_EDITOR
 }
 
-void UGameplayCameraComponentBase::EnsureCameraSystemHost()
+bool UGameplayCameraComponentBase::EnsureCameraSystemHostIfNeeded()
 {
 	using namespace UE::Cameras;
 
-	if (!HasCameraSystem() && CanRunCameraSystem())
+	if (!bRunStandaloneCameraSystem)
+	{
+		return false;
+	}
+
+	if (!CanRunCameraSystem())
+	{
+		return false;
+	}
+
+	// Create a hosted camera system, and then create and active the evalution context.
+	const bool bHadCameraSystem = HasCameraSystem();
+	if (!bHadCameraSystem)
 	{
 		AActor* OwnerActor = GetOwner();
-		UE_LOG(LogCameraSystem, Log, 
-				TEXT("Creating camera system host for gameplay camera '%s'."),
+		UE_LOGF(LogCameraSystem, Log, 
+				"Creating camera system host for gameplay camera '%ls'.",
 				*GetNameSafe(OwnerActor));
 
 		FCameraSystemEvaluatorCreateParams Params;
@@ -247,95 +172,90 @@ void UGameplayCameraComponentBase::EnsureCameraSystemHost()
 #endif  // WITH_EDITOR
 		InitializeCameraSystem(Params);
 	}
+
+	// We need our evaluation context to run anything.
+	if (!ensureMsgf(
+				EvaluationContext.IsValid(),
+				TEXT("Can't activate Gameplay Camera component '%s.%s': failed to create evaluation context!"),
+				*GetNameSafe(GetOwner()), *GetNameSafe(this)))
+	{
+		return false;
+	}
+
+	// If we already had a camera system running, we probably already activated our evaluation context and have 
+	// nothing to do. However, if we just created the camera system, then our evaluation context should not be active
+	// yet, and we'll activate it now.
+	if (!ensureMsgf(
+				bHadCameraSystem || !EvaluationContext->IsActive(),
+				TEXT("Can't activate Gameplay Camera component '%s.%s': it is already active!"),
+				*GetNameSafe(GetOwner()), *GetNameSafe(this)))
+	{
+		return false;
+	}
+
+	TSharedPtr<FCameraSystemEvaluator> HostedEvaluator = GetCameraSystemEvaluator();
+	if (ensure(HostedEvaluator.IsValid()))
+	{
+		if (!EvaluationContext->IsActive())
+		{
+			UE_LOGF(LogCameraSystem, Log, 
+					"Activating gameplay camera '%ls.%ls' with its hosted camera system.",
+					*GetNameSafe(GetOwner()), *GetNameSafe(this));
+
+			FCameraEvaluationContextStack& ContextStack = HostedEvaluator->GetEvaluationContextStack();
+			ContextStack.PushContext(EvaluationContext.ToSharedRef());
+		}
+
+		ensureMsgf(
+				EvaluationContext->GetCameraSystemEvaluator() == HostedEvaluator,
+				TEXT("Gameplay Camera Component '%s.%s' has a mismatch between evaluation context and camera system!"),
+				*GetNameSafe(GetOwner()), *GetNameSafe(this));
+	}
+
+	return true;
 }
 
-void UGameplayCameraComponentBase::ActivateCameraEvaluationContext(APlayerController* PlayerController, IGameplayCameraSystemHost* Host, EGameplayCameraComponentActivationMode ActivationMode)
+void UGameplayCameraComponentBase::DestroyCameraSystemHost()
+{
+	// Reset the output camera component and destroy the hosted camera system.
+	if (OutputCameraComponent)
+	{
+		OutputCameraComponent->SetRelativeTransform(FTransform());
+	}
+
+	DestroyCameraSystem();
+}
+
+void UGameplayCameraComponentBase::EnsureEvaluationContext(APlayerController* PlayerController)
 {
 	using namespace UE::Cameras;
 
-	if (!ensure(Host))
-	{
-		return;
-	}
-
-	if (!CanRunCameraSystem())
-	{
-		return;
-	}
-
-	CreateCameraEvaluationContext(PlayerController);
-
-	if (EvaluationContext->IsActive())
+	if (EvaluationContext.IsValid() && EvaluationContext->GetPlayerController() != PlayerController)
 	{
 		FFrame::KismetExecutionMessage(
 				*FString::Format(
-					TEXT("Can't activate Gameplay Camera component '{0}.{1}': it is already active!"),
-					{ *GetNameSafe(GetOwner()), *GetNameSafe(this) }),
-				ELogVerbosity::Error);
-		return;
+					TEXT("Trying to create an evaluation context for Player Controller '{0}' on Gameplay Camera component '{1}.{2}' "
+						 "but it was already created for Player Controller '{3}'. The evaluation context will be re-created."),
+					{ 
+						*GetNameSafe(PlayerController), 
+						*GetNameSafe(GetOwner()),
+						*GetNameSafe(this),
+						*GetNameSafe(EvaluationContext->GetPlayerController())
+					}),
+				ELogVerbosity::Warning);
+
+		DestroyEvaluationContext();
 	}
-
-	UE_LOG(LogCameraSystem, Log, 
-			TEXT("Activating gameplay camera '%s' with mode '%s'."),
-			*GetNameSafe(this), 
-			*UEnum::GetValueAsString(ActivationMode));
-
-	TSharedPtr<FCameraSystemEvaluator> HostEvaluator = Host->GetCameraSystemEvaluator();
-	FCameraEvaluationContextStack& ContextStack = HostEvaluator->GetEvaluationContextStack();
-
-	switch (ActivationMode)
-	{
-		case EGameplayCameraComponentActivationMode::Push:
-			ContextStack.PushContext(EvaluationContext.ToSharedRef());
-			break;
-		case EGameplayCameraComponentActivationMode::PushAndInsert:
-			{
-				TSharedPtr<FCameraEvaluationContext> PreviousActiveContext = ContextStack.GetActiveContext();
-				ContextStack.PushContext(EvaluationContext.ToSharedRef());
-				if (PreviousActiveContext)
-				{
-					ContextStack.RemoveContext(PreviousActiveContext.ToSharedRef());
-					EvaluationContext->AddChildContext(PreviousActiveContext.ToSharedRef());
-				}
-			}
-			break;
-		case EGameplayCameraComponentActivationMode::InsertOrPush:
-			{
-				if (TSharedPtr<FCameraEvaluationContext> ActiveContext = ContextStack.GetActiveContext())
-				{
-					ActiveContext->AddChildContext(EvaluationContext.ToSharedRef());
-				}
-				else
-				{
-					ContextStack.PushContext(EvaluationContext.ToSharedRef());
-				}
-			}
-			break;
-		default:
-			ensure(false);
-			break;
-	}
-
-	// Cancel any ongoing deactivation.
-	PendingDeactivateCameraSystemEvaluator = nullptr;
-	bIsPendingDeactivate = false;
-}
-
-void UGameplayCameraComponentBase::CreateCameraEvaluationContext(APlayerController* PlayerController)
-{
-	using namespace UE::Cameras;
-
-	ensure(CanRunCameraSystem());
 
 	if (!EvaluationContext.IsValid())
 	{
-		UCameraAsset* CameraAsset = GetCameraAsset();
+		UCameraAsset* CameraAsset = OnCreateEvaluationContext();
 
 		// If we have no camera asset specified, make a placeholder one and log a warning.
 		if (!CameraAsset)
 		{
-			UE_LOG(LogCameraSystem, Warning, 
-					TEXT("No camera asset specified on Gameplay Camera component '%s.%s', using a placeholder one."),
+			UE_LOGF(LogCameraSystem, Warning, 
+					"No camera asset specified on Gameplay Camera component '%ls.%ls', using a placeholder one.",
 					*GetNameSafe(this), *GetNameSafe(GetOwner()));
 
 			UCameraRigAsset* PlaceholderCameraRig = NewObject<UCameraRigAsset>();
@@ -345,7 +265,7 @@ void UGameplayCameraComponentBase::CreateCameraEvaluationContext(APlayerControll
 
 			UCameraAsset* PlaceholderCameraAsset = NewObject<UCameraAsset>();
 			PlaceholderCameraAsset->SetCameraDirector(PlaceholderCameraDirector);
-			
+
 			CameraAsset = PlaceholderCameraAsset;
 		}
 
@@ -357,75 +277,224 @@ void UGameplayCameraComponentBase::CreateCameraEvaluationContext(APlayerControll
 		InitParams.PlayerController = PlayerController;
 		EvaluationContext->Initialize(InitParams);
 
-		UpdateCameraEvaluationContext(true);
+		const bool bForceApplyParameterOverrides = true;
+		UpdateEvaluationContext(bForceApplyParameterOverrides);
 	}
 
 	ensure(EvaluationContext.IsValid());
 }
 
-void UGameplayCameraComponentBase::DestroyCameraEvaluationContext()
+void UGameplayCameraComponentBase::DestroyEvaluationContext()
 {
 	EvaluationContext = nullptr;
 }
 
-#define UE_PRIVATE_GAMEPLAY_CAMERA_COMPONENT_VALIDATE_EVALUATION_CONTEXT(ErrorMsg, ErrorResult)\
-	using namespace UE::Cameras;\
-	if (!EvaluationContext)\
-	{\
-		FFrame::KismetExecutionMessage(\
-				*FString::Format(\
-					TEXT(#ErrorMsg " on Gameplay Camera component '{0}.{1}': it isn't active."),\
-					{ *GetNameSafe(GetOwner()), *GetNameSafe(this) }),\
-				ELogVerbosity::Error);\
-		return ErrorResult;\
-	}
+#define UE_PRIVATE_GAMEPLAY_CAMERA_COMPONENT_ERROR_MESSAGE(ErrorMsg)\
+	FFrame::KismetExecutionMessage(\
+			*FString::Format(\
+				TEXT(#ErrorMsg " on Gameplay Camera component '{0}.{1}': it isn't active."),\
+				{ *GetNameSafe(GetOwner()), *GetNameSafe(this) }),\
+			ELogVerbosity::Error);\
 
 FBlueprintCameraEvaluationDataRef UGameplayCameraComponentBase::GetInitialResult() const
 {
-	UE_PRIVATE_GAMEPLAY_CAMERA_COMPONENT_VALIDATE_EVALUATION_CONTEXT("Can't get shared camera data", FBlueprintCameraEvaluationDataRef());
-
-	return FBlueprintCameraEvaluationDataRef::MakeExternalRef(&EvaluationContext->GetInitialResult());
+	if (EvaluationContext)
+	{
+		return FBlueprintCameraEvaluationDataRef::MakeExternalRef(&EvaluationContext->GetInitialResult());
+	}
+	else
+	{
+		UE_PRIVATE_GAMEPLAY_CAMERA_COMPONENT_ERROR_MESSAGE("Can't get shared camera data");
+		return FBlueprintCameraEvaluationDataRef();
+	}
 }
 
 FBlueprintCameraEvaluationDataRef UGameplayCameraComponentBase::GetConditionalResult(ECameraEvaluationDataCondition Condition) const
 {
-	UE_PRIVATE_GAMEPLAY_CAMERA_COMPONENT_VALIDATE_EVALUATION_CONTEXT("Can't get conditional camera data", FBlueprintCameraEvaluationDataRef());
+	if (EvaluationContext)
+	{
+		return FBlueprintCameraEvaluationDataRef::MakeExternalRef(&EvaluationContext->GetOrAddConditionalResult(Condition));
+	}
+	else
+	{
+		UE_PRIVATE_GAMEPLAY_CAMERA_COMPONENT_ERROR_MESSAGE("Can't get conditional camera data");
+		return  FBlueprintCameraEvaluationDataRef();
+	}
+}
 
-	return FBlueprintCameraEvaluationDataRef::MakeExternalRef(&EvaluationContext->GetOrAddConditionalResult(Condition));
+FCameraRigInstanceID UGameplayCameraComponentBase::ActivatePersistentBaseCameraRig(UCameraRigAsset* CameraRig)
+{
+	if (HasCameraSystem() && ensure(EvaluationContext))
+	{
+		return IGameplayCameraSystemHost::ActivateCameraRig(CameraRig, EvaluationContext, ECameraRigLayer::Base);
+	}
+	else
+	{
+		UE_PRIVATE_GAMEPLAY_CAMERA_COMPONENT_ERROR_MESSAGE("Can't activate base camera rig");
+		return FCameraRigInstanceID();
+	}
+}
+
+FCameraRigInstanceID UGameplayCameraComponentBase::ActivatePersistentGlobalCameraRig(UCameraRigAsset* CameraRig)
+{
+	if (HasCameraSystem() && ensure(EvaluationContext))
+	{
+		return IGameplayCameraSystemHost::ActivateCameraRig(CameraRig, EvaluationContext, ECameraRigLayer::Global);
+	}
+	else
+	{
+		UE_PRIVATE_GAMEPLAY_CAMERA_COMPONENT_ERROR_MESSAGE("Can't activate global camera rig");
+		return FCameraRigInstanceID();
+	}
+}
+
+FCameraRigInstanceID UGameplayCameraComponentBase::ActivatePersistentVisualCameraRig(UCameraRigAsset* CameraRig)
+{
+	if (HasCameraSystem() && ensure(EvaluationContext))
+	{
+		return IGameplayCameraSystemHost::ActivateCameraRig(CameraRig, EvaluationContext, ECameraRigLayer::Visual);
+	}
+	else
+	{
+		UE_PRIVATE_GAMEPLAY_CAMERA_COMPONENT_ERROR_MESSAGE("Can't activate visual camera rig");
+		return FCameraRigInstanceID();
+	}
+}
+
+void UGameplayCameraComponentBase::DeactivateCameraRig(FCameraRigInstanceID InstanceID, bool bImmediately)
+{
+	if (HasCameraSystem())
+	{
+		IGameplayCameraSystemHost::DeactivateCameraRig(InstanceID, bImmediately);
+	}
+	else
+	{
+		UE_PRIVATE_GAMEPLAY_CAMERA_COMPONENT_ERROR_MESSAGE("Can't deactivate camera rig");
+	}
+}
+
+FCameraRigInstanceID UGameplayCameraComponentBase::StartGlobalCameraModifierRig(const UCameraRigAsset* CameraRig, int32 OrderKey)
+{
+	if (HasCameraSystem() && ensure(EvaluationContext))
+	{
+		return IGameplayCameraSystemHost::StartCameraModifierRig(CameraRig, EvaluationContext, ECameraRigLayer::Global, OrderKey);
+	}
+	else
+	{
+		UE_PRIVATE_GAMEPLAY_CAMERA_COMPONENT_ERROR_MESSAGE("Can't start global camera modifier rig");
+		return FCameraRigInstanceID();
+	}
+}
+
+FCameraRigInstanceID UGameplayCameraComponentBase::StartVisualCameraModifierRig(const UCameraRigAsset* CameraRig, int32 OrderKey)
+{
+	if (HasCameraSystem() && ensure(EvaluationContext))
+	{
+		return IGameplayCameraSystemHost::StartCameraModifierRig(CameraRig, EvaluationContext, ECameraRigLayer::Visual, OrderKey);
+	}
+	else
+	{
+		UE_PRIVATE_GAMEPLAY_CAMERA_COMPONENT_ERROR_MESSAGE("Can't start visual camera modifier rig");
+		return FCameraRigInstanceID();
+	}
+}
+
+void UGameplayCameraComponentBase::StopCameraModifierRig(FCameraRigInstanceID InstanceID, bool bImmediately)
+{
+	if (HasCameraSystem())
+	{
+		IGameplayCameraSystemHost::StopCameraModifierRig(InstanceID, bImmediately);
+	}
+	else
+	{
+		UE_PRIVATE_GAMEPLAY_CAMERA_COMPONENT_ERROR_MESSAGE("Can't stop camera modifier rig");
+	}
+}
+
+FCameraShakeInstanceID UGameplayCameraComponentBase::StartCameraShakeAsset(const UCameraShakeAsset* CameraShake, float ShakeScale, ECameraShakePlaySpace PlaySpace, FRotator UserPlaySpaceRotation)
+{
+	if (HasCameraSystem())
+	{
+		return IGameplayCameraSystemHost::StartCameraShake(CameraShake, ShakeScale, PlaySpace, UserPlaySpaceRotation);
+	}
+	else
+	{
+		UE_PRIVATE_GAMEPLAY_CAMERA_COMPONENT_ERROR_MESSAGE("Can't start camera shake");
+		return FCameraShakeInstanceID();
+	}
+}
+
+bool UGameplayCameraComponentBase::IsCameraShakeAssetPlaying(FCameraShakeInstanceID InInstanceID) const
+{
+	if (HasCameraSystem())
+	{
+		return IGameplayCameraSystemHost::IsCameraShakePlaying(InInstanceID);
+	}
+	return false;
+}
+
+bool UGameplayCameraComponentBase::StopCameraShakeAsset(FCameraShakeInstanceID InInstanceID, bool bImmediately)
+{
+	if (HasCameraSystem())
+	{
+		return IGameplayCameraSystemHost::StopCameraShake(InInstanceID, bImmediately);
+	}
+	else
+	{
+		UE_PRIVATE_GAMEPLAY_CAMERA_COMPONENT_ERROR_MESSAGE("Can't stop camera shake");
+		return false;
+	}
+}
+
+FCameraActionInstanceID UGameplayCameraComponentBase::StartAction(const UCameraAction* CameraAction)
+{
+	if (HasCameraSystem())
+	{
+		return IGameplayCameraSystemHost::StartAction(CameraAction);
+	}
+	else
+	{
+		UE_PRIVATE_GAMEPLAY_CAMERA_COMPONENT_ERROR_MESSAGE("Can't start action");
+		return FCameraActionInstanceID();
+	}
+}
+
+bool UGameplayCameraComponentBase::IsActionRunning(FCameraActionInstanceID InInstanceID)
+{
+	if (HasCameraSystem())
+	{
+		return IGameplayCameraSystemHost::IsActionRunning(InInstanceID);
+	}
+	return false;
+}
+
+bool UGameplayCameraComponentBase::StopAction(FCameraActionInstanceID InInstanceID)
+{
+	if (HasCameraSystem())
+	{
+		return IGameplayCameraSystemHost::StopAction(InInstanceID);
+	}
+	else
+	{
+		UE_PRIVATE_GAMEPLAY_CAMERA_COMPONENT_ERROR_MESSAGE("Can't stop action");
+		return false;
+	}
+}
+
+bool UGameplayCameraComponentBase::StopAllActionsOfClass(TSubclassOf<UCameraAction> InActionClass)
+{
+	if (HasCameraSystem())
+	{
+		return IGameplayCameraSystemHost::StopAllActionsOfClass(InActionClass);
+	}
+	else
+	{
+		UE_PRIVATE_GAMEPLAY_CAMERA_COMPONENT_ERROR_MESSAGE("Can't stop actions");
+		return false;
+	}
 }
 
 #undef UE_PRIVATE_GAMEPLAY_CAMERA_COMPONENT_VALIDATE_EVALUATION_CONTEXT
-
-#define UE_PRIVATE_GAMEPLAY_CAMERA_COMPONENT_ACTIVATE_NON_MAIN_RIG(ErrorMsg, RigLayer)\
-	if (EvaluationContext.IsValid())\
-	{\
-		IGameplayCameraSystemHost::ActivateCameraRig(CameraRig, EvaluationContext, ECameraRigLayer::RigLayer);\
-	}\
-	else\
-	{\
-		FFrame::KismetExecutionMessage(\
-				*FString::Format(\
-					TEXT(#ErrorMsg " on Gameplay Camera component '{0}.{1}': it isn't active."),\
-					{ *GetNameSafe(GetOwner()), *GetNameSafe(this) }),\
-				ELogVerbosity::Error);\
-	}
-
-void UGameplayCameraComponentBase::ActivatePersistentBaseCameraRig(UCameraRigAsset* CameraRig)
-{
-	UE_PRIVATE_GAMEPLAY_CAMERA_COMPONENT_ACTIVATE_NON_MAIN_RIG("Can't activate base camera rig", Base);
-}
-
-void UGameplayCameraComponentBase::ActivatePersistentGlobalCameraRig(UCameraRigAsset* CameraRig)
-{
-	UE_PRIVATE_GAMEPLAY_CAMERA_COMPONENT_ACTIVATE_NON_MAIN_RIG("Can't activate global camera rig", Global);
-}
-
-void UGameplayCameraComponentBase::ActivatePersistentVisualCameraRig(UCameraRigAsset* CameraRig)
-{
-	UE_PRIVATE_GAMEPLAY_CAMERA_COMPONENT_ACTIVATE_NON_MAIN_RIG("Can't activate visual camera rig", Visual);
-}
-
-#undef UE_PRIVATE_GAMEPLAY_CAMERA_COMPONENT_ACTIVATE_NON_MAIN_RIG
 
 FRotator UGameplayCameraComponentBase::GetEvaluatedCameraRotation() const
 {
@@ -445,14 +514,6 @@ void UGameplayCameraComponentBase::OnRegister()
 
 	Super::OnRegister();
 
-	if (OutputCameraComponent == nullptr)
-	{
-		OutputCameraComponent = NewObject<UCineCameraComponent>(this, TEXT("OutputCameraComponent"), RF_Transient | RF_TextExportTransient);
-		OutputCameraComponent->SetupAttachment(this);
-		OutputCameraComponent->CreationMethod = CreationMethod;
-		OutputCameraComponent->RegisterComponentWithWorld(GetWorld());
-	}
-
 #if WITH_EDITOR
 
 	UWorld* World = GetWorld();
@@ -463,6 +524,31 @@ void UGameplayCameraComponentBase::OnRegister()
 
 #endif  // WITH_EDITOR
 }
+
+#if WITH_EDITOR
+
+void UGameplayCameraComponentBase::CreateCameraSpriteComponent(const FString& SpriteTexturePath)
+{
+	UTexture2D* EditorSpriteTexture = nullptr;
+	{
+		FCookLoadScope EditorOnlyScope(ECookLoadType::EditorOnly);
+		EditorSpriteTexture = LoadObject<UTexture2D>(nullptr, SpriteTexturePath);
+	}
+
+	if (EditorSpriteTexture)
+	{
+		bVisualizeComponent = true;
+		CreateSpriteComponent(EditorSpriteTexture);
+	}
+
+	if (SpriteComponent)
+	{
+		SpriteComponent->SpriteInfo.Category = TEXT("Cameras");
+		SpriteComponent->SpriteInfo.DisplayName = NSLOCTEXT("SpriteCategory", "Cameras", "Cameras");
+	}
+}
+
+#endif  // WITH_EDITOR
 
 void UGameplayCameraComponentBase::BeginPlay()
 {
@@ -476,30 +562,23 @@ void UGameplayCameraComponentBase::BeginPlay()
 	// However, it can happen that some BP construction script already called ActivateCameraForXyz()
 	// before we got to start play (e.g. from a parent actor) and so in this case, let's skip
 	// re-activating for nothing.
-	if (IsActive() && !EvaluationContext)
+	if (IsActive() && !EvaluationContext && GetNetMode() != NM_DedicatedServer)
 	{
-		if (AutoActivateForPlayer != EAutoReceiveInput::Disabled && GetNetMode() != NM_DedicatedServer)
-		{
-			const int32 PlayerIndex = AutoActivateForPlayer.GetIntValue() - 1;
-			ActivateCameraForPlayerIndex(PlayerIndex);
-		}
-		else
-		{
-			ActivateCameraForPlayerController(nullptr, false, EGameplayCameraComponentActivationMode::Push);
-		}
+		ActivateCameraForPlayerController(nullptr, false);
 	}
 }
 
 void UGameplayCameraComponentBase::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
-	DeactivateCameraEvaluationContext(true);
+	DestroyCameraSystemHost();
+	DestroyEvaluationContext();
 
 	Super::EndPlay(EndPlayReason);
 }
 
 void UGameplayCameraComponentBase::OnComponentDestroyed(bool bDestroyingHierarchy)
 {
-	if (OutputCameraComponent)
+	if (OutputCameraComponent && bIsOwnedOutputCameraComponent)
 	{
 		OutputCameraComponent->DestroyComponent();
 	}
@@ -517,16 +596,25 @@ void UGameplayCameraComponentBase::Activate(bool bReset)
 
 	if (bDoActivate)
 	{
-		DeactivateCameraEvaluationContext(true);
+		EnsureEvaluationContext(nullptr);
+		EnsureCameraSystemHostIfNeeded();
 
-		EnsureCameraSystemHost();
-		ActivateCameraEvaluationContext(nullptr, this, EGameplayCameraComponentActivationMode::Push);
+		if (OutputCameraComponent && bIsOwnedOutputCameraComponent)
+		{
+			OutputCameraComponent->Activate(bReset);
+		}
 	}
 }
 
 void UGameplayCameraComponentBase::Deactivate()
 {
-	DeactivateCameraEvaluationContext(true);
+	DestroyCameraSystemHost();
+	DestroyEvaluationContext();
+
+	if (OutputCameraComponent && bIsOwnedOutputCameraComponent)
+	{
+		OutputCameraComponent->Deactivate();
+	}
 
 	Super::Deactivate();
 }
@@ -538,106 +626,114 @@ void UGameplayCameraComponentBase::TickComponent(float DeltaTime, ELevelTick Tic
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
 
 #if WITH_EDITOR
-
 	// Make sure things are setup (or not) if we want to run the camera logic in editor (or not).
 	AutoManageEditorPreviewEvaluator();
-
 #endif  // WITH_EDITOR
 
-	if (EvaluationContext)
-	{
-		UpdateCameraEvaluationContext(false);
-	}
+	UpdateEvaluationContext(false);
 
 #if WITH_EDITOR
-
 	if (bIsEditorWorld)
 	{
 		UpdateCameraSystemForEditorPreview(DeltaTime);
 	}
-	else
+	else if (bRunStandaloneCameraSystem)
 	{
 		UpdateCameraSystem(DeltaTime);
 		UpdateControlRotationIfNeeded();
 	}
-
 #else
-
-	UpdateCameraSystem(DeltaTime);
-	UpdateControlRotationIfNeeded();
-
+	if (bRunStandaloneCameraSystem)
+	{
+		UpdateCameraSystem(DeltaTime);
+		UpdateControlRotationIfNeeded();
+	}
 #endif  // WITH_EDITOR
 
 	UpdateOutputCameraComponent();
 
-	CheckPendingDeactivation();
+#if WITH_EDITOR
+	UpdateCameraSpriteComponent();
+#endif  // WITH_EDITOR
 }
 
-void UGameplayCameraComponentBase::CheckPendingDeactivation()
+void UGameplayCameraComponentBase::UpdateEvaluationContext(bool bForceApplyParameterOverrides)
 {
 	using namespace UE::Cameras;
 
-	if (!bIsPendingDeactivate)
+	if (EvaluationContext)
 	{
+		FCameraNodeEvaluationResult& InitialResult = EvaluationContext->GetInitialResult();
+
+		const FTransform& OwnerTransform = GetComponentTransform();
+		InitialResult.CameraPose.SetTransform(OwnerTransform, true);
+		InitialResult.bIsCameraCut = false;
+		InitialResult.bIsValid = true;
+
+		if (bIsCameraCutNextFrame)
+		{
+			InitialResult.bIsCameraCut = true;
+			bIsCameraCutNextFrame = false;
+		}
+
+		OnUpdateEvaluationContext(bForceApplyParameterOverrides);
+
+#if WITH_EDITOR
+		EvaluationContext->UpdateForEditorPreview();
+#endif  // WITH_EDITOR
+	}
+}
+
+void UGameplayCameraComponentBase::GetChangedParameterOverrides(
+		const FInstancedPropertyBag& InParameterOverrides,
+		FInstancedPropertyBag& InOutCachedParameterOverrides,
+		TArray<FGuid>& OutChangedParameterGuids)
+{
+	const UPropertyBag* ParameterStruct = InParameterOverrides.GetPropertyBagStruct();
+	const UPropertyBag* CachedParameterStruct = InOutCachedParameterOverrides.GetPropertyBagStruct();
+	const uint8* ParametersContainer = InParameterOverrides.GetValue().GetMemory();
+	const uint8* CachedParameterContainer = InOutCachedParameterOverrides.GetValue().GetMemory();
+	if (!ParameterStruct || !ParametersContainer)
+	{
+		InOutCachedParameterOverrides.Reset();
+		return;
+	}
+	if (!CachedParameterStruct || CachedParameterStruct != ParameterStruct || !CachedParameterContainer)
+	{
+		for (const FPropertyBagPropertyDesc& PropertyDesc : ParameterStruct->GetPropertyDescs())
+		{
+			OutChangedParameterGuids.Add(PropertyDesc.ID);
+		}
+		InOutCachedParameterOverrides = InParameterOverrides;
 		return;
 	}
 
-	// If we were deactivating, we wait until we don't have any running camera rig anymore,
-	// at which point we can tear down all our evaluation apparatus.
-	bool bDoneDeactivating = true;
-
-	TSharedPtr<FCameraSystemEvaluator> CameraSystemToCheck = PendingDeactivateCameraSystemEvaluator.Pin();
-	if (EvaluationContext && CameraSystemToCheck)
+	for (const FPropertyBagPropertyDesc& PropertyDesc : ParameterStruct->GetPropertyDescs())
 	{
-		FRootCameraNodeEvaluator* RootNodeEvaluator = CameraSystemToCheck->GetRootNodeEvaluator();
-		bDoneDeactivating = (RootNodeEvaluator->HasAnyRunningCameraRig(EvaluationContext) == false);
+		if (!PropertyDesc.CachedProperty)
+		{
+			continue;
+		}
+
+		const void* ValuePtr = PropertyDesc.CachedProperty->ContainerPtrToValuePtr<void>(ParametersContainer);
+		const void* CachedValuePtr = PropertyDesc.CachedProperty->ContainerPtrToValuePtr<void>(CachedParameterContainer);
+		if (!ValuePtr || !CachedValuePtr)
+		{
+			continue;
+		}
+
+		if (!PropertyDesc.CachedProperty->Identical(ValuePtr, CachedValuePtr))
+		{
+			OutChangedParameterGuids.Add(PropertyDesc.ID);
+		}
 	}
-
-	if (bDoneDeactivating)
-	{
-		DestroyCameraSystem();
-		DestroyCameraEvaluationContext();
-
-		// Only call the base class method here: we just want to finish deactivating ourselves
-		// by stopping ticking.
-		Super::Deactivate();
-
-		PendingDeactivateCameraSystemEvaluator = nullptr;
-		bIsPendingDeactivate = false;
-	}
-}
-
-void UGameplayCameraComponentBase::UpdateCameraEvaluationContext(bool bForceApplyParameterOverrides)
-{
-	using namespace UE::Cameras;
-
-	FCameraNodeEvaluationResult& InitialResult = EvaluationContext->GetInitialResult();
-
-	const FTransform& OwnerTransform = GetComponentTransform();
-	InitialResult.CameraPose.SetTransform(OwnerTransform, true);
-	InitialResult.bIsCameraCut = false;
-	InitialResult.bIsValid = true;
-
-	if (bIsCameraCutNextFrame)
-	{
-		InitialResult.bIsCameraCut = true;
-		bIsCameraCutNextFrame = false;
-	}
-
-	OnUpdateCameraEvaluationContext(bForceApplyParameterOverrides);
-
-#if WITH_EDITOR
-
-	EvaluationContext->UpdateForEditorPreview();
-
-#endif  // WITH_EDITOR
 }
 
 void UGameplayCameraComponentBase::UpdateControlRotationIfNeeded()
 {
 	using namespace UE::Cameras;
 
-	if (!HasCameraSystem() || !HasCameraEvaluationContext() || !bSetControlRotationWhenViewTarget)
+	if (!HasCameraSystem() || !HasEvaluationContext() || !bSetControlRotationWhenViewTarget)
 	{
 		return;
 	}
@@ -676,7 +772,7 @@ bool UGameplayCameraComponentBase::IsEditorWorld() const
 
 #if WITH_EDITOR
 
-void UGameplayCameraComponentBase::ReinitializeCameraEvaluationContext(
+void UGameplayCameraComponentBase::ReinitializeEvaluationContext(
 			const FCameraVariableTableAllocationInfo& VariableTableAllocationInfo,
 			const FCameraContextDataTableAllocationInfo& ContextDataTableAllocationInfo)
 {
@@ -698,7 +794,7 @@ void UGameplayCameraComponentBase::ReinitializeCameraEvaluationContext(
 	}
 }
 
-void UGameplayCameraComponentBase::RecreateEditorWorldCameraEvaluationContext()
+void UGameplayCameraComponentBase::RecreateEditorWorldEvaluationContext()
 {
 	using namespace UE::Cameras;
 
@@ -730,7 +826,7 @@ void UGameplayCameraComponentBase::RecreateEditorWorldCameraEvaluationContext()
 		}
 		EvaluationContext = nullptr;
 
-		CreateCameraEvaluationContext(nullptr);
+		EnsureEvaluationContext(nullptr);
 		if (CameraSystemEvaluator)
 		{
 			CameraSystemEvaluator->PushEvaluationContext(EvaluationContext.ToSharedRef());
@@ -740,11 +836,58 @@ void UGameplayCameraComponentBase::RecreateEditorWorldCameraEvaluationContext()
 
 #endif  // WITH_EDITOR
 
+void UGameplayCameraComponentBase::EnsureOutputCameraComponent()
+{
+	if (OutputCameraComponent)
+	{
+		return;
+	}
+
+	// If our parent actor has put a camera component under us, we can use it. This is useful for making that camera
+	// component "visible" to the user in the editor.
+	for (USceneComponent* AttachChild : GetAttachChildren())
+	{
+		if (UCineCameraComponent* ChildCamera = Cast<UCineCameraComponent>(AttachChild))
+		{
+			OutputCameraComponent = ChildCamera;
+			bIsOwnedOutputCameraComponent = false;
+			break;
+		}
+	}
+
+	// If we didn't find any child camera component to use, we need to create one ourselves. A component cannot create 
+	// an editor-friendly child component that is visible, so we leave that one hidden (i.e. held in a non-visible 
+	// property)
+	if (OutputCameraComponent == nullptr)
+	{
+		OutputCameraComponent = NewObject<UCineCameraComponent>(this, TEXT("OutputCameraComponent"), RF_Transient);
+		OutputCameraComponent->SetAutoActivate(false);
+		OutputCameraComponent->SetupAttachment(this);
+		OutputCameraComponent->CreationMethod = CreationMethod;
+		OutputCameraComponent->RegisterComponentWithWorld(GetWorld());
+
+		bIsOwnedOutputCameraComponent = true;
+	}
+
+	// Make sure the component is active, otherwise it won't be picked up as a valid view by the engine.
+	if (ensure(OutputCameraComponent))
+	{
+		OutputCameraComponent->Activate();
+	}
+}
+
 void UGameplayCameraComponentBase::UpdateOutputCameraComponent()
 {
 	using namespace UE::Cameras;
 
-	if (!OutputCameraComponent)
+	// Make sure we have a camera component to write to.
+	//
+	// Ideally this would be done once in OnRegister() but we don't know at that time about our attached children.
+	// The next best place would be in BeginPlay(), but that's not called in editor contexts.
+	// So we lazily do it here instead.
+	EnsureOutputCameraComponent();
+
+	if (!OutputCameraComponent || bPlaybackMode)
 	{
 		return;
 	}
@@ -787,6 +930,26 @@ void UGameplayCameraComponentBase::UpdateOutputCameraComponent()
 			OutputCameraComponent->PostProcessSettings = Result.PostProcessSettings.Get();
 			OutputCameraComponent->PostProcessBlendWeight = 1.f;
 
+			if (Result.CameraPose.GetEnableFirstPerson())
+			{
+				const float FirstPersonFieldOfView = Result.CameraPose.GetFirstPersonFieldOfView();
+				const float FirstPersonScale = Result.CameraPose.GetFirstPersonScale();
+
+				OutputCameraComponent->bEnableFirstPersonFieldOfView = (FirstPersonFieldOfView > 0.f);
+				OutputCameraComponent->bEnableFirstPersonScale = (FirstPersonScale > 0.f);
+				OutputCameraComponent->FirstPersonFieldOfView = (
+						FirstPersonFieldOfView > 0.f ? FirstPersonFieldOfView : OutputCameraComponent->FieldOfView);
+				OutputCameraComponent->FirstPersonScale = (
+						FirstPersonScale > 0.f ? FirstPersonScale : 1.f);
+			}
+			else
+			{
+				OutputCameraComponent->bEnableFirstPersonFieldOfView = false;
+				OutputCameraComponent->bEnableFirstPersonScale = false;
+				OutputCameraComponent->FirstPersonFieldOfView = OutputCameraComponent->FieldOfView;
+				OutputCameraComponent->FirstPersonScale = 1.f;
+			}
+			
 			bGotValidTransform = true;
 		}
 	}
@@ -796,6 +959,30 @@ void UGameplayCameraComponentBase::UpdateOutputCameraComponent()
 		OutputCameraComponent->SetRelativeTransform(FTransform());
 	}
 }
+
+#if WITH_EDITOR
+
+void UGameplayCameraComponentBase::UpdateCameraSpriteComponent()
+{
+	if (SpriteComponent)
+	{
+		if (OutputCameraComponent)
+		{
+			const FVector3d RootLocation = GetComponentLocation();
+			const FVector3d OutputLocation = OutputCameraComponent->GetComponentLocation();
+			const double RootToOutputDistance = FVector3d::Distance(RootLocation, OutputLocation);
+
+			const bool bShouldBeVisible = (RootToOutputDistance > EditorSpriteHiddenWhenOutputCameraWithinDistance);
+			SpriteComponent->SetIsTemporarilyHiddenInEditor(!bShouldBeVisible);
+		}
+		else
+		{
+			SpriteComponent->SetIsTemporarilyHiddenInEditor(false);
+		}
+	}
+}
+
+#endif  // WITH_EDITOR
 
 void UGameplayCameraComponentBase::OnUpdateTransform(EUpdateTransformFlags UpdateTransformFlags, ETeleportType Teleport)
 {
@@ -810,7 +997,7 @@ void UGameplayCameraComponentBase::OnUpdateTransform(EUpdateTransformFlags Updat
 
 	if (bIsEditorWorld && EvaluationContext)
 	{
-		UpdateCameraEvaluationContext(false);
+		UpdateEvaluationContext(false);
 	}
 
 #endif  // WITH_EDITOR
@@ -832,10 +1019,10 @@ void UGameplayCameraComponentBase::AutoManageEditorPreviewEvaluator()
 	{
 		// We want to run the camera logic in the editor but we haven't set things up for that.
 		// Let's create the preview evaluator and the evaluation context.
-		EnsureCameraSystemHost();
+		EnsureEvaluationContext(nullptr);
+		EnsureCameraSystemHostIfNeeded();
 
-		ActivateCameraEvaluationContext(nullptr, this, EGameplayCameraComponentActivationMode::Push);
-		if (EvaluationContext)
+		if (ensure(EvaluationContext))
 		{
 			EvaluationContext->SetEditorPreviewCameraRigIndex(EditorPreviewCameraRigIndex);
 		}
@@ -845,14 +1032,8 @@ void UGameplayCameraComponentBase::AutoManageEditorPreviewEvaluator()
 	else if (!bCanRun && (CameraSystemEvaluator || EvaluationContext))
 	{
 		// We don't want to run the camera logic in the editor anymore. Let's tear things down.
-		DeactivateCameraEvaluationContext(true);
-		DestroyCameraSystem();
-		EvaluationContext = nullptr;
-
-		if (OutputCameraComponent)
-		{
-			OutputCameraComponent->SetRelativeTransform(FTransform());
-		}
+		DestroyCameraSystemHost();
+		DestroyEvaluationContext();
 	}
 }
 

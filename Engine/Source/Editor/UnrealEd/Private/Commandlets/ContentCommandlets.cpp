@@ -142,6 +142,7 @@ int32 UResavePackagesCommandlet::InitializeResaveParameters( const TArray<FStrin
 		FString PackageFolderArg;
 		FString Maps;
 		FString File;
+		FString CollectionArg;
 		const FString& CurrentSwitch = Switches[ SwitchIdx ];
 		if( FParse::Value( *CurrentSwitch, TEXT( "PACKAGE="), Package ) )
 		{
@@ -152,7 +153,7 @@ int32 UResavePackagesCommandlet::InitializeResaveParameters( const TArray<FStrin
 			}
 			else
 			{
-				UE_LOG(LogContentCommandlet, Error, TEXT("Failed to find the package given by the cmdline: PACKAGE=%s"), *Package);
+				UE_LOGF(LogContentCommandlet, Error, "Failed to find the package given by the cmdline: PACKAGE=%ls", *Package);
 			}
 			
 			bExplicitPackages = true;
@@ -176,7 +177,7 @@ int32 UResavePackagesCommandlet::InitializeResaveParameters( const TArray<FStrin
 				}
 			}
 
-			UE_CLOG(PackageNames.IsEmpty(), LogContentCommandlet, Warning, TEXT("Failed to find any packages in folder: '%s'"), *PackageFolderArg);
+			UE_CLOGF(PackageNames.IsEmpty(), LogContentCommandlet, Warning, "Failed to find any packages in folder: '%ls'", *PackageFolderArg);
 			bExplicitPackages = true;
 		}
 		else if (FParse::Value(*CurrentSwitch, TEXT("MAP="), Maps))
@@ -221,16 +222,45 @@ int32 UResavePackagesCommandlet::InitializeResaveParameters( const TArray<FStrin
 					}
 					else
 					{
-						UE_LOG(LogContentCommandlet, Error, TEXT("Failed to find package %s"), *Line);
+						UE_LOGF(LogContentCommandlet, Error, "Failed to find package %ls", *Line);
 					}
 				}
 
 				bExplicitPackages = true;
-				UE_LOG(LogContentCommandlet, Display, TEXT("Loaded %d Packages from %s"), PackageNames.Num(), *File);
+				UE_LOGF(LogContentCommandlet, Display, "Loaded %d Packages from %ls", PackageNames.Num(), *File);
 			}
 			else
 			{
-				UE_LOG(LogContentCommandlet, Error, TEXT("Failed to load file %s"), *File);
+				UE_LOGF(LogContentCommandlet, Error, "Failed to load file %ls", *File);
+			}
+		}
+		else if (FParse::Value(*CurrentSwitch, TEXT("COLLECTION="), CollectionArg))
+		{
+			const TSharedRef<ICollectionContainer>& CollectionContainer = FCollectionManagerModule::GetModule().Get().GetProjectCollectionContainer();
+			TArray<FSoftObjectPath> CollectionObjects;
+
+			TArray<FString> Collections;
+			CollectionArg.ParseIntoArray(Collections, TEXT("+"));
+			for (const FString& Collection : Collections)
+			{
+				if (!CollectionContainer->CollectionExists(*Collection, ECollectionShareType::CST_All))
+				{
+					UE_LOGF(LogContentCommandlet, Error, "Unknown source collection '%ls'", *Collection);
+					continue;
+				}
+
+				CollectionObjects.Reset();
+				if (!CollectionContainer->GetAssetsInCollection(*Collection, ECollectionShareType::CST_All, CollectionObjects))
+				{
+					UE_LOGF(LogContentCommandlet, Error, "Failed to get assets in collection '%ls'", *Collection);
+					continue;
+				}
+
+				for (const FSoftObjectPath& CollectionObject : CollectionObjects)
+				{
+					PackageNames.Add(CollectionObject.GetLongPackageName());
+					bExplicitPackages = true;
+				}
 			}
 		}
 	}
@@ -240,13 +270,13 @@ int32 UResavePackagesCommandlet::InitializeResaveParameters( const TArray<FStrin
 	{
 		if (FParse::Value(*CurrentSwitch, TEXT("GCFREQ="), GarbageCollectionFrequency))
 		{
-			UE_LOG(LogContentCommandlet, Display, TEXT("Setting garbage collection to happen every %d packages."), GarbageCollectionFrequency);
+			UE_LOGF(LogContentCommandlet, Display, "Setting garbage collection to happen every %d packages.", GarbageCollectionFrequency);
 		}
 	}
 
 	if ((bShouldBuildLighting || bShouldBuildReflectionCaptures) && !bExplicitPackages)
 	{
-		UE_LOG(LogContentCommandlet, Display, TEXT("No maps found to save when building lighting, checking CommandletSettings:ResavePackages in EditorIni"));
+		UE_LOGF(LogContentCommandlet, Display, "No maps found to save when building lighting, checking CommandletSettings:ResavePackages in EditorIni");
 		// if we haven't specified any maps and we are building lighting check if there are packages setup in the ini file to build
 		TArray<FString> ResavePackages;
 		GConfig->GetArray(TEXT("CommandletSettings"), TEXT("ResavePackages"), ResavePackages, GEditorIni);
@@ -254,7 +284,7 @@ int32 UResavePackagesCommandlet::InitializeResaveParameters( const TArray<FStrin
 		{
 			FString PackageFile;
 			FPackageName::SearchForPackageOnDisk(ResavePackage, NULL, &PackageFile);
-			UE_LOG(LogContentCommandlet, Display, TEXT("Rebuilding lighting for package %s"), *PackageFile);
+			UE_LOGF(LogContentCommandlet, Display, "Rebuilding lighting for package %ls", *PackageFile);
 			PackageNames.Add(*PackageFile);
 			bExplicitPackages = true;
 		}
@@ -305,7 +335,7 @@ int32 UResavePackagesCommandlet::InitializeResaveParameters( const TArray<FStrin
 	// ... if not, load in all packages
 	if( !bExplicitPackages || Switches.Contains(TEXT("SaveAll")))
 	{
-		UE_CLOG( bShouldBuildHLOD, LogContentCommandlet, Display, TEXT( "No maps found to save when building HLODs, checking Project Settings for Directory or Asset Path(s)" ) );
+		UE_CLOGF( bShouldBuildHLOD, LogContentCommandlet, Display, "No maps found to save when building HLODs, checking Project Settings for Directory or Asset Path(s)" );
 
 		uint8 PackageFilter = NORMALIZE_DefaultFlags;
 		if ( Switches.Contains(TEXT("SKIPMAPS")) )
@@ -356,7 +386,7 @@ int32 UResavePackagesCommandlet::InitializeResaveParameters( const TArray<FStrin
 		const FString& CurrentSwitch = Switches[SwitchIdx];
 		if( FParse::Value(*CurrentSwitch,TEXT("MAXPACKAGESTORESAVE="),MaxPackagesToResave))
 		{
-			UE_LOG(LogContentCommandlet, Warning, TEXT( "Only resaving a maximum of %d packages." ), MaxPackagesToResave );
+			UE_LOGF(LogContentCommandlet, Warning, "Only resaving a maximum of %d packages.", MaxPackagesToResave );
 			break;
 		}
 	}
@@ -380,14 +410,14 @@ int32 UResavePackagesCommandlet::InitializeResaveParameters( const TArray<FStrin
 			SystemNames << SystemName << TEXT(",");
 		}
 		SystemNames.RemoveSuffix(1); // Remove the trailing ,
-		UE_LOG(LogContentCommandlet, Display, TEXT("ResaveOnDemand=%s. Only saving packages that are reported via UE::SavePackageUtilities::OnAddResaveOnDemandPackage."),
+		UE_LOGF(LogContentCommandlet, Display, "ResaveOnDemand=%ls. Only saving packages that are reported via UE::SavePackageUtilities::OnAddResaveOnDemandPackage.",
 			*SystemNames);
 		bResaveOnDemand = true;
 		UE::SavePackageUtilities::OnAddResaveOnDemandPackage.BindUObject(this, &UResavePackagesCommandlet::OnAddResaveOnDemandPackage);
 
 		if (!IBulkDataRegistry::IsEnabled() && ResaveOnDemandSystems.Contains(FName("bulkdataduplicates")))
 		{
-			UE_LOG(LogContentCommandlet, Error, TEXT("The BulkDataRegistry must be enabled to use -ResaveOnDemand=BulkDataDuplicates! Try using the -AllowCommandletBulkDataRegistry cmdline switch."));
+			UE_LOGF(LogContentCommandlet, Error, "The BulkDataRegistry must be enabled to use -ResaveOnDemand=BulkDataDuplicates! Try using the -AllowCommandletBulkDataRegistry cmdline switch.");
 			return 1;
 		}
 	}
@@ -549,7 +579,7 @@ int32 UResavePackagesCommandlet::InitializeResaveParameters( const TArray<FStrin
 			{
 				if (FPackageName::IsShortPackageName(ClassName))
 				{
-					UE_LOG(LogContentCommandlet, Warning, TEXT("RESAVECLASS param requires class path names. Short name provided: %s."), *ClassName);
+					UE_LOGF(LogContentCommandlet, Warning, "RESAVECLASS param requires class path names. Short name provided: %ls.", *ClassName);
 					FTopLevelAssetPath ClassPathName = UClass::TryConvertShortTypeNameToPathName<UStruct>(ClassName, ELogVerbosity::Warning, TEXT("ResavePackages"));
 					if (!ClassPathName.IsNull())
 					{
@@ -568,7 +598,7 @@ int32 UResavePackagesCommandlet::InitializeResaveParameters( const TArray<FStrin
 	if (bIncludeChildClasses && ResaveClasses.Num() == 0)
 	{
 		// Sanity check fail
-		UE_LOG(LogContentCommandlet, Error, TEXT("AllowSubclasses param requires ResaveClass param."));
+		UE_LOGF(LogContentCommandlet, Error, "AllowSubclasses param requires ResaveClass param.");
 		return 1;
 	}
 
@@ -615,13 +645,13 @@ void UResavePackagesCommandlet::ParseSourceControlOptions(const TArray<FString>&
 		{
 			if (QueuedPackageFlushLimit >= 0)
 			{
-				UE_LOG(LogContentCommandlet, Display, TEXT("Setting revision control batches to be limited to %d package(s) at a time."), QueuedPackageFlushLimit);
+				UE_LOGF(LogContentCommandlet, Display, "Setting revision control batches to be limited to %d package(s) at a time.", QueuedPackageFlushLimit);
 				SourceControlQueue->SetMaxNumQueuedPackages(QueuedPackageFlushLimit);
 			}
 			else
 			{
 				// Negative values mean we will not flush the source control batch based on the number of packages
-				UE_LOG(LogContentCommandlet, Display, TEXT("Setting revision control batches to have no package limit!"));
+				UE_LOGF(LogContentCommandlet, Display, "Setting revision control batches to have no package limit!");
 			}
 		}
 		else  if (FParse::Value(*CurrentSwitch, TEXT("BatchFileSizeLimit="), QueueFileSizeFlushLimit))
@@ -629,20 +659,20 @@ void UResavePackagesCommandlet::ParseSourceControlOptions(const TArray<FString>&
 			const int64 SizeLimit = TNumericLimits<int64>::Max() / (1024 * 1024);
 			if (QueueFileSizeFlushLimit > SizeLimit)
 			{
-				UE_LOG(LogContentCommandlet, Display, TEXT("-BatchFileSizeLimit=%lld is too large! The max value allowed is %lld, clamping..."), QueueFileSizeFlushLimit, SizeLimit);
+				UE_LOGF(LogContentCommandlet, Display, "-BatchFileSizeLimit=%lld is too large! The max value allowed is %lld, clamping...", QueueFileSizeFlushLimit, SizeLimit);
 				QueueFileSizeFlushLimit = SizeLimit;
 			}
 
 			if (QueueFileSizeFlushLimit >= 0)
 			{
-				UE_LOG(LogContentCommandlet, Display, TEXT("Setting revision control batches to be limited to %lld MB."), QueueFileSizeFlushLimit);
+				UE_LOGF(LogContentCommandlet, Display, "Setting revision control batches to be limited to %lld MB.", QueueFileSizeFlushLimit);
 
 				SourceControlQueue->SetMaxTemporaryFileTotalSize(QueueFileSizeFlushLimit);
 			}
 			else
 			{
 				// Negative values mean we will not flush the source control batch based on the disk space taken by temp files
-				UE_LOG(LogContentCommandlet, Display, TEXT("Setting revision control batches to have no disk space limit!"));
+				UE_LOGF(LogContentCommandlet, Display, "Setting revision control batches to have no disk space limit!");
 			}
 		}
 	}
@@ -708,6 +738,8 @@ void UResavePackagesCommandlet::LoadAndSaveOnePackage(const FString& Filename)
 	}
 
 	FPackagePath PackagePath = FPackagePath::FromLocalPath(Filename);
+	// Convert this path to mounted before querying the asset registry or CollectionFilter because they use mounted paths 
+	PackagePath.TryConvertToMounted();
 	if (CollectionFilter.Num())
 	{
 		FString PackageNameToCreate = PackagePath.GetPackageNameOrFallback();
@@ -722,7 +754,6 @@ void UResavePackagesCommandlet::LoadAndSaveOnePackage(const FString& Filename)
 	{
 		FString PackageNameToCreate = PackagePath.GetPackageNameOrFallback();
 		FName PackageFNameToCreate(*PackageNameToCreate);
-
 		FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
 		IAssetRegistry& AssetRegistry = AssetRegistryModule.Get();
 		TArray<FAssetData> PackageAssetData;
@@ -754,14 +785,14 @@ void UResavePackagesCommandlet::LoadAndSaveOnePackage(const FString& Filename)
 	{
 		if (Verbosity != ONLY_ERRORS)
 		{
-			UE_LOG(LogContentCommandlet, Warning, TEXT("Skipping read-only file %s"), *Filename);
+			UE_LOGF(LogContentCommandlet, Warning, "Skipping read-only file %ls", *Filename);
 		}
 	}
 	else
 	{
 		if (Verbosity != ONLY_ERRORS)
 		{
-			UE_LOG(LogContentCommandlet, Display, TEXT("Loading %s"), *Filename);
+			UE_LOGF(LogContentCommandlet, Display, "Loading %ls", *Filename);
 		}
 
 		static int32 LastErrorCount = 0;
@@ -769,12 +800,16 @@ void UResavePackagesCommandlet::LoadAndSaveOnePackage(const FString& Filename)
 		int32 NumErrorsFromLoading = GWarn->GetNumErrors();
 		if (NumErrorsFromLoading > LastErrorCount)
 		{
-			UE_LOG(LogContentCommandlet, Warning, TEXT("%d total errors encountered during loading"), NumErrorsFromLoading);
+			UE_LOGF(LogContentCommandlet, Warning, "%d total errors encountered during loading", NumErrorsFromLoading);
 		}
 		LastErrorCount = NumErrorsFromLoading;
 
 		// Get the package linker.
 		VerboseMessage(TEXT("Pre GetPackageLinker"));
+
+		// Load the package before accessing its linker to prevent interference with async loads in case
+		// that package was already queued and being loaded asynchronously.
+		LoadPackage(nullptr, PackagePath, LOAD_NoVerify);
 
 		FLinkerLoad* Linker = GetPackageLinker(nullptr, PackagePath, LOAD_NoVerify, nullptr);
 
@@ -834,7 +869,7 @@ void UResavePackagesCommandlet::LoadAndSaveOnePackage(const FString& Filename)
 			// if we do then we want to resave this package
 			if( !bSavePackage && FParse::Param(FCommandLine::Get(),TEXT("SavePackagesThatHaveFailedLoads")) == true )
 			{
-				//UE_LOG(LogContentCommandlet, Warning, TEXT( "NumErrorsFromLoading: %d GWarn->Errors num: %d" ), NumErrorsFromLoading, GWarn->GetNumErrors() );
+				//UE_LOGF(LogContentCommandlet, Warning, "NumErrorsFromLoading: %d GWarn->Errors num: %d", NumErrorsFromLoading, GWarn->GetNumErrors() );
 
 				if( NumErrorsFromLoading != GWarn->GetNumErrors() )
 				{
@@ -865,7 +900,7 @@ void UResavePackagesCommandlet::LoadAndSaveOnePackage(const FString& Filename)
 
 			if (bStripEditorOnlyContent)
 			{
-				UE_LOG(LogContentCommandlet, Log, TEXT("Removing editor only data"));
+				UE_LOGF(LogContentCommandlet, Log, "Removing editor only data");
 				Package->SetPackageFlags(PKG_FilterEditorOnly);
 			}
 
@@ -903,7 +938,7 @@ void UResavePackagesCommandlet::LoadAndSaveOnePackage(const FString& Filename)
 					bSavePackage = false;
 					Package = nullptr;
 					
-					UE_LOG(LogContentCommandlet, Display, TEXT("Package %s is empty and will be deleted"), *Filename);
+					UE_LOGF(LogContentCommandlet, Display, "Package %ls is empty and will be deleted", *Filename);
 
 					DeleteOnePackage(Filename);
 				}
@@ -915,11 +950,11 @@ void UResavePackagesCommandlet::LoadAndSaveOnePackage(const FString& Filename)
 			{
 				if( bIsReadOnly == true && bVerifyContent == true && bAutoCheckOut == false )
 				{
-					UE_LOG(LogContentCommandlet, Warning, TEXT("Package [%s] is read-only but needs to be resaved (UE Version: %i, Licensee Version: %i  Current UE Version: %i, Current Licensee Version: %i)"),
+					UE_LOGF(LogContentCommandlet, Warning, "Package [%ls] is read-only but needs to be resaved (UE Version: %i, Licensee Version: %i  Current UE Version: %i, Current Licensee Version: %i)",
 						*Filename, Linker->Summary.GetFileVersionUE().ToValue(), Linker->Summary.GetFileVersionLicenseeUE(), GPackageFileUEVersion.ToValue(), VER_LATEST_ENGINE_LICENSEEUE4 );
 					if( SavePackageHelper(Package, FString(TEXT("Temp.temp"))) )
 					{
-						UE_LOG(LogContentCommandlet, Warning, TEXT("Correctly saved:  [Temp.temp].") );
+						UE_LOGF(LogContentCommandlet, Warning, "Correctly saved:  [Temp.temp]." );
 					}
 				}
 				else
@@ -939,11 +974,11 @@ void UResavePackagesCommandlet::LoadAndSaveOnePackage(const FString& Filename)
 								FString OtherCheckedOutUser;
 								if( SourceControlState->IsCheckedOutOther(&OtherCheckedOutUser) )
 								{
-									UE_LOG(LogContentCommandlet, Warning, TEXT("[REPORT] Overwriting package %s already checked out by someone else (%s), will not submit"), *Filename, *OtherCheckedOutUser);
+									UE_LOGF(LogContentCommandlet, Warning, "[REPORT] Overwriting package %ls already checked out by someone else (%ls), will not submit", *Filename, *OtherCheckedOutUser);
 								}
 								else if( !SourceControlState->IsCurrent() )
 								{
-									UE_LOG(LogContentCommandlet, Warning, TEXT("[REPORT] Overwriting package %s (not at head), will not submit"), *Filename);
+									UE_LOGF(LogContentCommandlet, Warning, "[REPORT] Overwriting package %ls (not at head), will not submit", *Filename);
 								}
 								else
 								{
@@ -974,11 +1009,11 @@ void UResavePackagesCommandlet::LoadAndSaveOnePackage(const FString& Filename)
 					{
 						if (bSkipCheckedOutFiles)
 						{
-							UE_LOG(LogContentCommandlet, Warning, TEXT("Skipping Package: %s (unable to check out)"), *Filename);
+							UE_LOGF(LogContentCommandlet, Warning, "Skipping Package: %ls (unable to check out)", *Filename);
 						}
 						else
 						{
-							UE_LOG(LogContentCommandlet, Error, TEXT("Unable to check out the Package: %s"), *Filename);
+							UE_LOGF(LogContentCommandlet, Error, "Unable to check out the Package: %ls", *Filename);
 						}
 						
 						return;
@@ -986,22 +1021,22 @@ void UResavePackagesCommandlet::LoadAndSaveOnePackage(const FString& Filename)
 
 					if (Verbosity != ONLY_ERRORS)
 					{
-						UE_LOG(LogContentCommandlet, Display, TEXT("Resaving package [%s] (UE Version: %i, Licensee Version: %i  Saved UE Version: %i, Saved Licensee Version: %i)"),
+						UE_LOGF(LogContentCommandlet, Display, "Resaving package [%ls] (UE Version: %i, Licensee Version: %i  Saved UE Version: %i, Saved Licensee Version: %i)",
 							*Filename,Linker->Summary.GetFileVersionUE().ToValue(), Linker->Summary.GetFileVersionLicenseeUE(), GPackageFileUEVersion.ToValue(), VER_LATEST_ENGINE_LICENSEEUE4 );
 					}
 
-					ESaveFlags SaveFlags = SAVE_None;
+					uint32 SaveFlags = ESaveFlags::SAVE_None;
 					
 					if (bIsReadOnly == false || SourceControlQueue == nullptr)
 					{
 						TRACE_CPUPROFILER_EVENT_SCOPE(UResavePackagesCommandlet::LoadAndSaveOnePackage::SavePackage);
 
-						if (SavePackageHelper(Package, Filename, RF_Standalone, GWarn, SaveFlags))
+						if (SavePackageHelper(Package, Filename, RF_Standalone, GWarn, (ESaveFlags)SaveFlags))
 						{
 							PackagesResaved++;
 							if (Verbosity == VERY_VERBOSE)
 							{
-								UE_LOG(LogContentCommandlet, Display, TEXT("Correctly saved:  [%s]."), *Filename);
+								UE_LOGF(LogContentCommandlet, Display, "Correctly saved:  [%ls].", *Filename);
 							}
 						}
 					}
@@ -1011,7 +1046,11 @@ void UResavePackagesCommandlet::LoadAndSaveOnePackage(const FString& Filename)
 						// need to save to a temporary file first, and then queue the result.
 						const FString TempFilename = CreateTempFilename();
 
-						if (SavePackageHelper(Package, TempFilename, RF_Standalone, GWarn, SaveFlags))
+						// Prevent the persistent GUID of the package being regenerated as we are saving out to a different package path.
+						// We want the GUID to remain the same as we will eventually replace the source package with this temp one.
+						SaveFlags |= ESaveFlags::SAVE_KeepPersistentGUID;
+
+						if (SavePackageHelper(Package, TempFilename, RF_Standalone, GWarn, (ESaveFlags)SaveFlags))
 						{
 							SourceControlQueue->QueueCheckoutAndReplaceOperation(Filename, TempFilename, Package);
 						}
@@ -1036,7 +1075,7 @@ void UResavePackagesCommandlet::LoadAndSaveOnePackage(const FString& Filename)
 
 			if (GarbageCollectionFrequency > 1)
 			{
-				UE_LOG(LogContentCommandlet, Display, TEXT("GC"));
+				UE_LOGF(LogContentCommandlet, Display, "GC");
 			}
 			VerboseMessage(TEXT("Pre CollectGarbage"));
 
@@ -1062,7 +1101,7 @@ void UResavePackagesCommandlet::DeleteOnePackage(const FString& Filename)
 	{
 		if (Verbosity != ONLY_ERRORS)
 		{
-			UE_LOG(LogContentCommandlet, Warning, TEXT("Skipping read-only file %s"), *Filename);
+			UE_LOGF(LogContentCommandlet, Warning, "Skipping read-only file %ls", *Filename);
 		}
 		return;
 	}
@@ -1096,10 +1135,10 @@ void UResavePackagesCommandlet::DeleteOnePackage(const FString& Filename)
 
 	if (SourceControlState.IsValid() && (SourceControlState->IsCheckedOut() || SourceControlState->IsAdded()))
 	{
-		UE_LOG(LogContentCommandlet, Display, TEXT("Revert '%s' from revision control..."), *Filename);
+		UE_LOGF(LogContentCommandlet, Display, "Revert '%ls' from revision control...", *Filename);
 		SourceControlProvider.Execute(ISourceControlOperation::Create<FRevert>(), PackageFilename);
 
-		UE_LOG(LogContentCommandlet, Display, TEXT("Deleting '%s' from revision control..."), *Filename);
+		UE_LOGF(LogContentCommandlet, Display, "Deleting '%ls' from revision control...", *Filename);
 		SourceControlProvider.Execute(ISourceControlOperation::Create<FDelete>(), PackageFilename);
 
 		PackagesDeleted++;
@@ -1108,7 +1147,7 @@ void UResavePackagesCommandlet::DeleteOnePackage(const FString& Filename)
 	}
 	else if (SourceControlState.IsValid() && SourceControlState->CanCheckout())
 	{
-		UE_LOG(LogContentCommandlet, Display, TEXT("Deleting '%s' from revision control..."), *Filename);
+		UE_LOGF(LogContentCommandlet, Display, "Deleting '%ls' from revision control...", *Filename);
 		SourceControlProvider.Execute(ISourceControlOperation::Create<FDelete>(), PackageFilename);
 
 		PackagesDeleted++;
@@ -1117,30 +1156,30 @@ void UResavePackagesCommandlet::DeleteOnePackage(const FString& Filename)
 	}
 	else if (SourceControlState.IsValid() && SourceControlState->IsCheckedOutOther())
 	{
-		UE_LOG(LogContentCommandlet, Warning, TEXT("Couldn't delete '%s' from revision control, someone has it checked out, skipping..."), *Filename);
+		UE_LOGF(LogContentCommandlet, Warning, "Couldn't delete '%ls' from revision control, someone has it checked out, skipping...", *Filename);
 	}
 	else if (SourceControlState.IsValid() && !SourceControlState->IsSourceControlled())
 	{
-		UE_LOG(LogContentCommandlet, Warning, TEXT("'%s' is not in revision control, attempting to delete from disk..."), *Filename);
+		UE_LOGF(LogContentCommandlet, Warning, "'%ls' is not in revision control, attempting to delete from disk...", *Filename);
 		if (IFileManager::Get().Delete(*Filename, false, true) == true)
 		{
 			PackagesDeleted++;
 		}
 		else
 		{
-			UE_LOG(LogContentCommandlet, Warning, TEXT("  ... failed to delete from disk."), *Filename);
+			UE_LOGF(LogContentCommandlet, Warning, "  ... failed to delete from disk.");
 		}
 	}
 	else
 	{
-		UE_LOG(LogContentCommandlet, Warning, TEXT("'%s' is in an unknown revision control state, attempting to delete from disk..."), *Filename);
+		UE_LOGF(LogContentCommandlet, Warning, "'%ls' is in an unknown revision control state, attempting to delete from disk...", *Filename);
 		if (IFileManager::Get().Delete(*Filename, false, true)== true)
 		{
 			PackagesDeleted++;
 		}
 		else
 		{
-			UE_LOG(LogContentCommandlet, Warning, TEXT("  ... failed to delete from disk."), *Filename);
+			UE_LOGF(LogContentCommandlet, Warning, "  ... failed to delete from disk.");
 		}
 	}
 }
@@ -1156,6 +1195,14 @@ int32 UResavePackagesCommandlet::Main( const FString& Params )
 	// Ensure source control is initialized and shut down properly
 	FScopedSourceControl SourceControl;
 
+	// We load the default editor modules to ensure UPackage::OnMetaDataTransferRequestedDelegate is bound and handled
+	// By default FMetaData gets thrown out, the callback re-adds it to the new packages.
+	// One such example is the UserAssetTagsEditor, which needs to be loaded so the tags aren't lost during Resave.
+	if (!GEditor->IsInitialized())
+	{
+		GEditor->LoadDefaultEditorModules();
+	}
+	
 	// strip editor only content
 	bStripEditorOnlyContent = Switches.Contains(TEXT("STRIPEDITORONLY"));
 	// skip the assert when a package can not be opened
@@ -1202,6 +1249,24 @@ int32 UResavePackagesCommandlet::Main( const FString& Params )
 	bSkipPayloadTrailers = Switches.Contains(TEXT("SkipPayloadTrailers"));
 	/** only process packages containing materials */
 	bOnlyMaterials = Switches.Contains(TEXT("onlymaterials"));
+	
+	/** force the materials auto usage flag */
+	{
+		int32 ForceAutoUsageFlagValue = 0;
+		if (FParse::Value(FCommandLine::Get(), TEXT("ForceMaterialAutoUsageFlag="), ForceAutoUsageFlagValue))
+		{
+			if (bOnlyMaterials)
+			{
+				ForceMaterialAutoUsageFlag = (ForceAutoUsageFlagValue != 0);
+			}
+			else
+			{
+				UE_LOGF(LogContentCommandlet, Warning,
+					"ForceMaterialAutoUsageFlag should only be used with -onlymaterials. Ignoring.");
+			}
+		}
+
+	}
 	/** determine if we are building navigation data for the map packages on the pass. **/
 	bShouldBuildNavigationData = Switches.Contains(TEXT("BuildNavigationData"));
 
@@ -1209,8 +1274,8 @@ int32 UResavePackagesCommandlet::Main( const FString& Params )
 	bool bKeepPackageGUIDOnSave = FParse::Param(FCommandLine::Get(), TEXT("KeepPackageGUIDOnSave"));
 	if (bKeepPackageGUIDOnSave)
 	{
-		UE_LOG(LogContentCommandlet, Warning,
-			TEXT("KeepPackageGUIDOnSave is no longer supported, because package save no longer records arbitrary guids but instead records a hash of the package's bytes - PackageSavedHash."));
+		UE_LOGF(LogContentCommandlet, Warning,
+			"KeepPackageGUIDOnSave is no longer supported, because package save no longer records arbitrary guids but instead records a hash of the package's bytes - PackageSavedHash.");
 	}
 
 	/** check for filtering packages by collection. **/
@@ -1228,7 +1293,7 @@ int32 UResavePackagesCommandlet::Main( const FString& Params )
 		if (!CollectionManager.TryParseCollectionPath(FilterByCollection, &CollectionContainer, &CollectionName, &ShareType) ||
 			!CollectionContainer->GetAssetsInCollection(CollectionName, ShareType, CollectionAssets))
 		{
-			UE_LOG(LogContentCommandlet, Warning, TEXT("Could not get assets in collection '%s'. Skipping filter."), *FilterByCollection);
+			UE_LOGF(LogContentCommandlet, Warning, "Could not get assets in collection '%ls'. Skipping filter.", *FilterByCollection);
 		}
 		else
 		{
@@ -1260,14 +1325,14 @@ int32 UResavePackagesCommandlet::Main( const FString& Params )
 		HLODSkipToMap = FString();
 		FParse::Value(*Params, TEXT("SkipToMap="), HLODSkipToMap);
 
-		UE_LOG(LogContentCommandlet, Display, TEXT("Rebuilding HLODs... Options are:"));
-		UE_LOG(LogContentCommandlet, Display, TEXT("  [%s] Clusters"), bGenerateClusters ? TEXT("X") : TEXT(" "));
-		UE_LOG(LogContentCommandlet, Display, TEXT("  [%s] Proxies"), bGenerateMeshProxies ? TEXT("X") : TEXT(" "));
-		UE_LOG(LogContentCommandlet, Display, TEXT("  [%s] ForceClusters"), bForceClusterGeneration ? TEXT("X") : TEXT(" "));
-		UE_LOG(LogContentCommandlet, Display, TEXT("  [%s] ForceProxies"), bForceProxyGeneration ? TEXT("X") : TEXT(" "));
-		UE_LOG(LogContentCommandlet, Display, TEXT("  [%s] SkipSubLevels"), bSkipSubLevels ? TEXT("X") : TEXT(" "));
-		UE_LOG(LogContentCommandlet, Display, TEXT("  [%s] ForceSingleCluster"), bForceSingleClusterForLevel ? TEXT("X") : TEXT(" "));
-		UE_LOG(LogContentCommandlet, Display, TEXT("  [%s] Map Cleanup"), bHLODMapCleanup ? TEXT("X") : TEXT(" "));
+		UE_LOGF(LogContentCommandlet, Display, "Rebuilding HLODs... Options are:");
+		UE_LOGF(LogContentCommandlet, Display, "  [%ls] Clusters", bGenerateClusters ? TEXT("X") : TEXT(" "));
+		UE_LOGF(LogContentCommandlet, Display, "  [%ls] Proxies", bGenerateMeshProxies ? TEXT("X") : TEXT(" "));
+		UE_LOGF(LogContentCommandlet, Display, "  [%ls] ForceClusters", bForceClusterGeneration ? TEXT("X") : TEXT(" "));
+		UE_LOGF(LogContentCommandlet, Display, "  [%ls] ForceProxies", bForceProxyGeneration ? TEXT("X") : TEXT(" "));
+		UE_LOGF(LogContentCommandlet, Display, "  [%ls] SkipSubLevels", bSkipSubLevels ? TEXT("X") : TEXT(" "));
+		UE_LOGF(LogContentCommandlet, Display, "  [%ls] ForceSingleCluster", bForceSingleClusterForLevel ? TEXT("X") : TEXT(" "));
+		UE_LOGF(LogContentCommandlet, Display, "  [%ls] Map Cleanup", bHLODMapCleanup ? TEXT("X") : TEXT(" "));
 
 		// Allow multiple instances when building HLODs
 		FString MutexVariableValue = FPlatformMisc::GetEnvironmentVariable(TEXT("uebp_UATMutexNoWait"));
@@ -1313,9 +1378,9 @@ int32 UResavePackagesCommandlet::Main( const FString& Params )
 		}
 		else
 		{
-			UE_LOG(LogContentCommandlet, Fatal, TEXT( "Unknown Quality(must be Preview/Medium/High/Production): %s"), *QualityStr );
+			UE_LOGF(LogContentCommandlet, Fatal, "Unknown Quality(must be Preview/Medium/High/Production): %ls", *QualityStr );
 		}
-		UE_LOG(LogContentCommandlet, Display, TEXT("Lighing Build Quality is %s"), *QualityStr);
+		UE_LOGF(LogContentCommandlet, Display, "Lighing Build Quality is %ls", *QualityStr);
 	}
 
 	TArray<FString> PackageNames;
@@ -1347,7 +1412,7 @@ int32 UResavePackagesCommandlet::Main( const FString& Params )
 	FParse::Value(*Params, TEXT("PackageSubString="), PackageSubstring);
 	if (PackageSubstring.Len())
 	{
-		UE_LOG(LogContentCommandlet, Display, TEXT( "Restricted to packages containing %s" ), *PackageSubstring );
+		UE_LOGF(LogContentCommandlet, Display, "Restricted to packages containing %ls", *PackageSubstring );
 	}
 
 	// Avoid crash saving blueprint
@@ -1375,7 +1440,7 @@ int32 UResavePackagesCommandlet::Main( const FString& Params )
 			LogVerbosity = FQueuedSourceControlOperations::EVerbosity::ErrorsOnly;
 			break;
 		default:
-			UE_LOG(LogContentCommandlet, Warning, TEXT("Unknown verbosity to pass to FQueuedSourceControlOperations!"));
+			UE_LOGF(LogContentCommandlet, Warning, "Unknown verbosity to pass to FQueuedSourceControlOperations!");
 		}
 
 		SourceControlQueue = MakePimpl<FQueuedSourceControlOperations>(LogVerbosity);	
@@ -1386,7 +1451,7 @@ int32 UResavePackagesCommandlet::Main( const FString& Params )
 	CleanTempFiles();
 
 	//Flush Async loading before running the commandlet to ensure packages we want to save that are being loaded asynchronously are loaded before we begin
-	UE_LOG(LogContentCommandlet, Display, TEXT("Flushing Async Loading"));
+	UE_LOGF(LogContentCommandlet, Display, "Flushing Async Loading");
 	FlushAsyncLoading();
 
 	// Iterate over all packages.
@@ -1407,7 +1472,7 @@ int32 UResavePackagesCommandlet::Main( const FString& Params )
 			}
 			else
 			{
-				UE_LOG(LogContentCommandlet, Display, TEXT("Skipping %s"), *Filename);
+				UE_LOGF(LogContentCommandlet, Display, "Skipping %ls", *Filename);
 				continue;
 			}
 		}
@@ -1430,7 +1495,7 @@ int32 UResavePackagesCommandlet::Main( const FString& Params )
 		// Break out if we've resaved enough packages
 		if( MaxPackagesToResave > -1 && PackagesResaved >= MaxPackagesToResave )
 		{
-			UE_LOG(LogContentCommandlet, Warning, TEXT( "Attempting to resave more than MaxPackagesToResave; exiting" ) );
+			UE_LOGF(LogContentCommandlet, Warning, "Attempting to resave more than MaxPackagesToResave; exiting" );
 			break;
 		}
 	}
@@ -1482,7 +1547,7 @@ int32 UResavePackagesCommandlet::Main( const FString& Params )
 		{
 			if (Verbosity != ONLY_ERRORS)
 			{
-				UE_LOG(LogContentCommandlet, Display, TEXT("Can't delete redirector [%s], unsaved packages reference it"), *Filename);
+				UE_LOGF(LogContentCommandlet, Display, "Can't delete redirector [%ls], unsaved packages reference it", *Filename);
 			}
 			continue;
 		}
@@ -1495,8 +1560,8 @@ int32 UResavePackagesCommandlet::Main( const FString& Params )
 			{
 				if (Verbosity != ONLY_ERRORS)
 				{
-					UE_LOG(LogContentCommandlet, Display,
-						TEXT("Not deleting unreferenced redirector [%s] (age threshold set to %d days, redirector was modified %d days ago)"),
+					UE_LOGF(LogContentCommandlet, Display,
+						"Not deleting unreferenced redirector [%ls] (age threshold set to %d days, redirector was modified %d days ago)",
 						*Filename, DeleteMinimumAgeDays, DaysSinceModification);
 				}
 				continue;
@@ -1505,7 +1570,7 @@ int32 UResavePackagesCommandlet::Main( const FString& Params )
 
 		if (Verbosity != ONLY_ERRORS)
 		{
-			UE_LOG(LogContentCommandlet, Display, TEXT("Deleting unreferenced redirector [%s]"), *Filename);
+			UE_LOGF(LogContentCommandlet, Display, "Deleting unreferenced redirector [%ls]", *Filename);
 		}
 
 		DeleteOnePackage(Filename);
@@ -1519,9 +1584,9 @@ int32 UResavePackagesCommandlet::Main( const FString& Params )
 		FPlatformMisc::SetEnvironmentVar(TEXT("uebp_UATMutexNoWait"), TEXT("0"));		
 	}
 
-	UE_LOG(LogContentCommandlet, Display, TEXT("[REPORT] %d/%d packages were considered for resaving"), PackagesConsideredForResave, TotalPackagesForResave);
-	UE_LOG(LogContentCommandlet, Display, TEXT("[REPORT] %d/%d packages were resaved"), PackagesResaved, PackagesConsideredForResave);
-	UE_LOG(LogContentCommandlet, Display, TEXT("[REPORT] %d/%d packages were deleted"), PackagesDeleted, PackagesConsideredForResave);
+	UE_LOGF(LogContentCommandlet, Display, "[REPORT] %d/%d packages were considered for resaving", PackagesConsideredForResave, TotalPackagesForResave);
+	UE_LOGF(LogContentCommandlet, Display, "[REPORT] %d/%d packages were resaved", PackagesResaved, PackagesConsideredForResave);
+	UE_LOGF(LogContentCommandlet, Display, "[REPORT] %d/%d packages were deleted", PackagesDeleted, PackagesConsideredForResave);
 
 
 	return 0;
@@ -1598,7 +1663,7 @@ void UResavePackagesCommandlet::PerformPreloadOperations( FLinkerLoad* PackageLi
 	// building editor locally and resaving content with a 0 CL version (e.g. BUILD_FROM_CL == 0)
 	if (!bIgnoreChangelist && PackageLinker->Summary.SavedByEngineVersion.GetChangelist() > FEngineVersion::Current().GetChangelist())
 	{
-		UE_LOG(LogContentCommandlet, Warning, TEXT("Skipping resave of %s due to engine version mismatch (Package:%d, Editor:%d) "), 
+		UE_LOGF(LogContentCommandlet, Warning, "Skipping resave of %ls due to engine version mismatch (Package:%d, Editor:%d) ", 
 			*PackageLinker->GetArchiveName(),
 			PackageLinker->Summary.SavedByEngineVersion.GetChangelist(), 
 			FEngineVersion::Current().GetChangelist());
@@ -1623,7 +1688,7 @@ void UResavePackagesCommandlet::PerformPreloadOperations( FLinkerLoad* PackageLi
 		}
 		else
 		{
-			UE_LOG(LogContentCommandlet, Display, TEXT("Resaving %s that contains licensee version (%s)"),
+			UE_LOGF(LogContentCommandlet, Display, "Resaving %ls that contains licensee version (%ls)",
 				*PackageLinker->GetArchiveName(),
 				*PackageLinker->Summary.SavedByEngineVersion.ToString());
 		}
@@ -1705,18 +1770,18 @@ bool UResavePackagesCommandlet::CheckoutFile(const FString& Filename, bool bAddF
 			{
 				if (SourceControlProvider.Execute(ISourceControlOperation::Create<FMarkForAdd>(), *Filename) == ECommandResult::Succeeded)
 				{
-					UE_LOG(LogContentCommandlet, Display, TEXT("[REPORT] %s successfully added"), *Filename);
+					UE_LOGF(LogContentCommandlet, Display, "[REPORT] %ls successfully added", *Filename);
 					return true;
 				}
 				else
 				{
 					if (!bIgnoreAlreadyCheckedOut)
 					{
-						UE_LOG(LogContentCommandlet, Error, TEXT("[REPORT] %s could not be added!"), *Filename);
+						UE_LOGF(LogContentCommandlet, Error, "[REPORT] %ls could not be added!", *Filename);
 					}
 					else
 					{
-						UE_LOG(LogContentCommandlet, Warning, TEXT("[REPORT] %s could not be added!"), *Filename);
+						UE_LOGF(LogContentCommandlet, Warning, "[REPORT] %ls could not be added!", *Filename);
 					}
 				}
 			}
@@ -1725,11 +1790,11 @@ bool UResavePackagesCommandlet::CheckoutFile(const FString& Filename, bool bAddF
 		{
 			if (!bIgnoreAlreadyCheckedOut)
 			{
-				UE_LOG(LogContentCommandlet, Error, TEXT("[REPORT] %s is not synced to head, can not submit"), *Filename);
+				UE_LOGF(LogContentCommandlet, Error, "[REPORT] %ls is not synced to head, can not submit", *Filename);
 			}
 			else
 			{
-				UE_LOG(LogContentCommandlet, Warning, TEXT("[REPORT] %s is not synced to head, can not submit"), *Filename);
+				UE_LOGF(LogContentCommandlet, Warning, "[REPORT] %ls is not synced to head, can not submit", *Filename);
 			}
 		}
 		else if (!SourceControlState->CanCheckout())
@@ -1739,28 +1804,28 @@ bool UResavePackagesCommandlet::CheckoutFile(const FString& Filename, bool bAddF
 			{
 				if (!bIgnoreAlreadyCheckedOut)
 				{
-					UE_LOG(LogContentCommandlet, Error, TEXT("[REPORT] %s level is already checked out by someone else (%s), can not submit!"), *Filename, *CurrentlyCheckedOutUser);
+					UE_LOGF(LogContentCommandlet, Error, "[REPORT] %ls level is already checked out by someone else (%ls), can not submit!", *Filename, *CurrentlyCheckedOutUser);
 				}
 				else
 				{
-					UE_LOG(LogContentCommandlet, Warning, TEXT("[REPORT] %s level is already checked out by someone else (%s), can not submit!"), *Filename, *CurrentlyCheckedOutUser);
+					UE_LOGF(LogContentCommandlet, Warning, "[REPORT] %ls level is already checked out by someone else (%ls), can not submit!", *Filename, *CurrentlyCheckedOutUser);
 				}
 			}
 			else
 			{
-				UE_LOG(LogContentCommandlet, Error, TEXT("[REPORT] Unable to checkout %s, can not submit"), *Filename);
+				UE_LOGF(LogContentCommandlet, Error, "[REPORT] Unable to checkout %ls, can not submit", *Filename);
 			}
 		}
 		else 
 		{
 			if (SourceControlProvider.Execute(ISourceControlOperation::Create<FCheckOut>(), *Filename) == ECommandResult::Succeeded)
 			{
-				UE_LOG(LogContentCommandlet, Display, TEXT("[REPORT] %s Checked out successfully"), *Filename);
+				UE_LOGF(LogContentCommandlet, Display, "[REPORT] %ls Checked out successfully", *Filename);
 				return true;
 			}
 			else
 			{
-				UE_LOG(LogContentCommandlet, Warning, TEXT("[REPORT] %s could not be checked out!"), *Filename);
+				UE_LOGF(LogContentCommandlet, Warning, "[REPORT] %ls could not be checked out!", *Filename);
 			}
 		}
 	}
@@ -1778,11 +1843,11 @@ bool UResavePackagesCommandlet::RevertFile(const FString& Filename)
 		if (SourceControlState->CanRevert() && (SourceControlProvider.Execute(ISourceControlOperation::Create<FRevert>(), *Filename) == ECommandResult::Succeeded))
 		{
 			bSuccesfullyReverted = true;
-			UE_LOG(LogContentCommandlet, Display, TEXT("[REPORT] %s Reverted successfully"), *Filename);			
+			UE_LOGF(LogContentCommandlet, Display, "[REPORT] %ls Reverted successfully", *Filename);			
 		}
 		else
 		{
-			UE_LOG(LogContentCommandlet, Warning, TEXT("[REPORT] %s could not be reverted!"), *Filename);
+			UE_LOGF(LogContentCommandlet, Warning, "[REPORT] %ls could not be reverted!", *Filename);
 		}
 	}
 
@@ -1824,12 +1889,12 @@ void UResavePackagesCommandlet::CheckoutAndSavePackage(UPackage* Package, TArray
 				SublevelFilenames.Add(PackageFilename);
 				if (!SavePackageHelper(Package, PackageFilename))
 				{
-					UE_LOG(LogContentCommandlet, Error, TEXT("Failed to save existing package %s"), *PackageFilename);
+					UE_LOGF(LogContentCommandlet, Error, "Failed to save existing package %ls", *PackageFilename);
 				}
 			}
 			else
 			{
-				UE_LOG(LogContentCommandlet, Error, TEXT("Failed to check out existing package %s"), *PackageFilename);
+				UE_LOGF(LogContentCommandlet, Error, "Failed to check out existing package %ls", *PackageFilename);
 			}
 		}
 		else
@@ -1842,12 +1907,12 @@ void UResavePackagesCommandlet::CheckoutAndSavePackage(UPackage* Package, TArray
 				}
 				else
 				{
-					UE_LOG(LogContentCommandlet, Error, TEXT("Failed to check out new package %s"), *PackageFilename);
+					UE_LOGF(LogContentCommandlet, Error, "Failed to check out new package %ls", *PackageFilename);
 				}
 			}
 			else
 			{
-				UE_LOG(LogContentCommandlet, Error, TEXT("Failed to save new package %s"), *PackageFilename);
+				UE_LOGF(LogContentCommandlet, Error, "Failed to save new package %ls", *PackageFilename);
 			}
 		}
 	}
@@ -1865,13 +1930,13 @@ void UResavePackagesCommandlet::CheckInFiles(const TArray<FString>& InFilesToSub
 	{
 		if (!TryVirtualization(InFilesToSubmit, FinalDescription))
 		{
-			UE_LOG(LogContentCommandlet, Error, TEXT("Files will not be checked in due to virtualization failure!"));
+			UE_LOGF(LogContentCommandlet, Error, "Files will not be checked in due to virtualization failure!");
 			return;
 		}
 	}
 	else
 	{
-		UE_LOG(LogContentCommandlet, Display, TEXT("Skipping virtualization due to the cmdline"));
+		UE_LOGF(LogContentCommandlet, Display, "Skipping virtualization due to the cmdline");
 	}
 
 	TSharedRef<FCheckIn, ESPMode::ThreadSafe> CheckInOperation = ISourceControlOperation::Create<FCheckIn>();
@@ -1912,7 +1977,7 @@ bool UResavePackagesCommandlet::TryVirtualization(const TArray<FString>& FilesTo
 	{
 		for (const FText& Error : Result.Errors)
 		{
-			UE_LOG(LogContentCommandlet, Warning, TEXT("%s"), *Error.ToString());
+			UE_LOGF(LogContentCommandlet, Warning, "%ls", *Error.ToString());
 		}
 
 		// Even though the virtualization process had problems we should continue submitting
@@ -1922,10 +1987,10 @@ bool UResavePackagesCommandlet::TryVirtualization(const TArray<FString>& FilesTo
 	{
 		for (const FText& Error : Result.Errors)
 		{
-			UE_LOG(LogContentCommandlet, Error, TEXT("%s"), *Error.ToString());
+			UE_LOGF(LogContentCommandlet, Error, "%ls", *Error.ToString());
 		}
 
-		UE_LOG(LogContentCommandlet, Error, TEXT("Failed to virtualize the files being submitted!"));
+		UE_LOGF(LogContentCommandlet, Error, "Failed to virtualize the files being submitted!");
 
 		return false;
 	}
@@ -2114,7 +2179,7 @@ void UResavePackagesCommandlet::PerformAdditionalOperations(class UWorld* World,
 						}
 						else
 						{
-							UE_LOG(LogContentCommandlet, Error, TEXT("[REPORT] %s is currently already checked out, cannot continue resaving"), *StreamingLevelPackageFilename);
+							UE_LOGF(LogContentCommandlet, Error, "[REPORT] %ls is currently already checked out, cannot continue resaving", *StreamingLevelPackageFilename);
 							bShouldProceedWithRebuild = false;
 							bShouldBeLoaded = false;
 							break;
@@ -2160,7 +2225,7 @@ void UResavePackagesCommandlet::PerformAdditionalOperations(class UWorld* World,
 
 			if (bShouldBuildHLOD)
 			{
-				UE_LOG( LogContentCommandlet, Display, TEXT( "Generating HLOD data for %s" ), *World->GetOutermost()->GetName() );
+				UE_LOGF( LogContentCommandlet, Display, "Generating HLOD data for %ls", *World->GetOutermost()->GetName() );
 
 				if( !ForceHLODSetupAsset.IsEmpty() )
 				{
@@ -2171,7 +2236,7 @@ void UResavePackagesCommandlet::PerformAdditionalOperations(class UWorld* World,
 					}
 					else
 					{
-						UE_LOG( LogContentCommandlet, Fatal, TEXT( "Could not find HLOD Setup Asset specified with the -ForceHLODSetupAsset option: %s" ), *ForceHLODSetupAsset );
+						UE_LOGF( LogContentCommandlet, Fatal, "Could not find HLOD Setup Asset specified with the -ForceHLODSetupAsset option: %ls", *ForceHLODSetupAsset );
 					}
 				}
 
@@ -2268,7 +2333,7 @@ void UResavePackagesCommandlet::PerformAdditionalOperations(class UWorld* World,
 				FNavigationSystem::AddNavigationSystemToWorld(*World, FNavigationSystemRunMode::EditorMode);
 
 				// Invoke navigation data generator
-				UE_LOG(LogContentCommandlet, Display, TEXT("Building navigation data for %s"), *World->GetOutermost()->GetName());
+				UE_LOGF(LogContentCommandlet, Display, "Building navigation data for %ls", *World->GetOutermost()->GetName());
 				FNavigationSystem::Build(*World);
 
 				// Checkout and save each dirty package
@@ -2288,7 +2353,7 @@ void UResavePackagesCommandlet::PerformAdditionalOperations(class UWorld* World,
  				LightingOptions.QualityLevel = LightingBuildQuality;
 
 				auto BuildFailedDelegate = [&bShouldProceedWithRebuild,&World]() {
-					UE_LOG(LogContentCommandlet, Error, TEXT("[REPORT] Failed building lighting for %s"), *World->GetOutermost()->GetName());
+					UE_LOGF(LogContentCommandlet, Error, "[REPORT] Failed building lighting for %ls", *World->GetOutermost()->GetName());
 					bShouldProceedWithRebuild = false;
 				};
 
@@ -2350,7 +2415,7 @@ void UResavePackagesCommandlet::PerformAdditionalOperations(class UWorld* World,
 		}
 		else
 		{
-			UE_LOG(LogContentCommandlet, Error, TEXT("[REPORT] Failed to complete steps necessary to perform build for %s"), *World->GetName());
+			UE_LOGF(LogContentCommandlet, Error, "[REPORT] Failed to complete steps necessary to perform build for %ls", *World->GetName());
 		}
 
 		if (!bShouldProceedWithRebuild || !bSavePackage)
@@ -2387,11 +2452,11 @@ void UResavePackagesCommandlet::PerformAdditionalOperations(class UWorld* World,
 					{
 						if (OutUser.Len())
 						{
-							UE_LOG(LogContentCommandlet, Warning, TEXT("[REPORT] Skipping %s as it is checked out by %s"), *WorldPackageName, *OutUser);
+							UE_LOGF(LogContentCommandlet, Warning, "[REPORT] Skipping %ls as it is checked out by %ls", *WorldPackageName, *OutUser);
 						}
 						else
 						{
-							UE_LOG(LogContentCommandlet, Warning, TEXT("[REPORT] Skipping %s as it could not be checked out (not at head revision ?)"), *WorldPackageName);
+							UE_LOGF(LogContentCommandlet, Warning, "[REPORT] Skipping %ls as it could not be checked out (not at head revision ?)", *WorldPackageName);
 						}
 					}
 				}
@@ -2402,7 +2467,16 @@ void UResavePackagesCommandlet::PerformAdditionalOperations(class UWorld* World,
 
 void UResavePackagesCommandlet::PerformAdditionalOperations( class UObject* Object, bool& bSavePackage )
 {
-
+	if (bOnlyMaterials && ForceMaterialAutoUsageFlag.IsSet())
+	{
+		if (UMaterial* Material = Cast<UMaterial>(Object); 
+			(Material != nullptr) && (Material->bAutomaticallySetUsageInEditor != *ForceMaterialAutoUsageFlag))
+		{
+			Material->MarkPackageDirty();
+			Material->bAutomaticallySetUsageInEditor = *ForceMaterialAutoUsageFlag;
+			bSavePackage = true;
+		}
+	}
 }
 
 
@@ -2439,7 +2513,7 @@ bool UResavePackagesCommandlet::CleanClassesFromContentPackages( UPackage* Packa
 	{
 		if ( It->IsIn(Package) )
 		{
-			UE_LOG(LogContentCommandlet, Warning, TEXT("Removing class '%s' from package [%s]"), *It->GetPathName(), *Package->GetName());
+			UE_LOGF(LogContentCommandlet, Warning, "Removing class '%ls' from package [%ls]", *It->GetPathName(), *Package->GetName());
 
 			// mark the class as transient so that it won't be saved into the package
 			It->SetFlags(RF_Transient);
@@ -2457,7 +2531,7 @@ void UResavePackagesCommandlet::VerboseMessage(const FString& Message)
 {
 	if (Verbosity == VERY_VERBOSE)
 	{
-		UE_LOG(LogContentCommandlet, Verbose, TEXT("%s"), *Message);
+		UE_LOGF(LogContentCommandlet, Verbose, "%ls", *Message);
 	}
 }
 
@@ -2471,11 +2545,11 @@ void UResavePackagesCommandlet::CleanTempFiles()
 	TRACE_CPUPROFILER_EVENT_SCOPE(UResavePackagesCommandlet::CleanTempFiles);
 	const FString DirPath = GetTempFilesDirectory();
 
-	UE_LOG(LogContentCommandlet, Display, TEXT("Cleaning temp file directory"), *DirPath);
+	UE_LOGF(LogContentCommandlet, Display, "Cleaning temp file directory");
 
 	if (!IFileManager::Get().DeleteDirectory(*DirPath, false, true))
 	{
-		UE_LOG(LogContentCommandlet, Warning, TEXT("Failed to clean temp file directory:  %s"), *DirPath);
+		UE_LOGF(LogContentCommandlet, Warning, "Failed to clean temp file directory:  %ls", *DirPath);
 	}
 }
 
@@ -2692,7 +2766,7 @@ int32 UWrangleContentCommandlet::Main( const FString& Params )
 	bool bShouldLoadAllMaps = FParse::Param(*Params, TEXT("allmaps"));
 	
 	// if no platforms specified, keep them all
-	UE_LOG(LogContentCommandlet, Warning, TEXT("Keeping platform-specific data for ALL platforms"));
+	UE_LOGF(LogContentCommandlet, Warning, "Keeping platform-specific data for ALL platforms");
 
 	FString SectionStr;
 	FParse::Value( *Params, TEXT( "SECTION=" ), SectionStr );
@@ -2711,7 +2785,7 @@ int32 UWrangleContentCommandlet::Main( const FString& Params )
 		}
 		else
 		{
-			UE_LOG(LogContentCommandlet, Warning, TEXT("Could not read in Wrangle.bin so not restoring and doing a full wrangle") );
+			UE_LOGF(LogContentCommandlet, Warning, "Could not read in Wrangle.bin so not restoring and doing a full wrangle" );
 		}
 	}
 	else
@@ -2737,7 +2811,7 @@ int32 UWrangleContentCommandlet::Main( const FString& Params )
 		// we expect either the .ini to exist, or -allmaps to be specified
 		if (!PackagesToFullyLoadSection && !bShouldLoadAllMaps && !CollectionsToFullyLoadSection)
 		{
-			UE_LOG(LogContentCommandlet, Error, TEXT("This commandlet needs a WrangleContent.ini in the Config directory with at least a [WrangleContent.PackagesToFullyLoad] section or a [WragnelContent.CollectionsToFullyLoad] section."));
+			UE_LOGF(LogContentCommandlet, Error, "This commandlet needs a WrangleContent.ini in the Config directory with at least a [WrangleContent.PackagesToFullyLoad] section or a [WragnelContent.CollectionsToFullyLoad] section.");
 			return 1;
 		}
 
@@ -2821,7 +2895,7 @@ int32 UWrangleContentCommandlet::Main( const FString& Params )
 				if (!CollectionManager.TryParseCollectionPath(Collection, &CollectionContainer, &CollectionName, &ShareType) ||
 					!CollectionContainer->GetAssetsInCollection(CollectionName, ShareType, CollectionAssets))
 				{
-					UE_LOG(LogContentCommandlet, Warning, TEXT("Could not get assets in collection '%s'. Skipping filter."), *Collection);
+					UE_LOGF(LogContentCommandlet, Warning, "Could not get assets in collection '%ls'. Skipping filter.", *Collection);
 				}
 				else
 				{
@@ -2862,7 +2936,7 @@ int32 UWrangleContentCommandlet::Main( const FString& Params )
 
 				FString PackageFilename = PackagePath.GetLocalFullPath();
 				SET_WARN_COLOR(COLOR_WHITE);
-				UE_LOG(LogContentCommandlet, Warning, TEXT("Fully loading %s... [%d/%d]"), *PackageFilename, PackageIndex + 1, PackagesToLoad.Num());
+				UE_LOGF(LogContentCommandlet, Warning, "Fully loading %ls... [%d/%d]", *PackageFilename, PackageIndex + 1, PackagesToLoad.Num());
 				CLEAR_WARN_COLOR();
 
 	// @todo josh: track redirects in this package and then save the package instead of copy it if there were redirects
@@ -2929,7 +3003,7 @@ int32 UWrangleContentCommandlet::Main( const FString& Params )
 
 						if (bIsMap && bIsObjectInFullyLoadedPackage && Object->HasAnyFlags(RF_Public))
 						{
-							UE_LOG(LogContentCommandlet, Warning, TEXT("Clearing public flag on map object %s"), *Object->GetFullName());
+							UE_LOGF(LogContentCommandlet, Warning, "Clearing public flag on map object %ls", *Object->GetFullName());
 							Object->ClearFlags(RF_Public);
 							// mark that we need to save the package since we modified it (instead of copying it)
 							Object->MarkPackageDirty();
@@ -2971,19 +3045,19 @@ int32 UWrangleContentCommandlet::Main( const FString& Params )
 					if (Package->IsDirty())
 					{
 						// save the fully load packages
-						UE_LOG(LogContentCommandlet, Warning, TEXT("Saving fully loaded package %s..."), *CutdownPackageName);
+						UE_LOGF(LogContentCommandlet, Warning, "Saving fully loaded package %ls...", *CutdownPackageName);
 						if (!SavePackageHelper(Package, CutdownPackageName))
 						{
-							UE_LOG(LogContentCommandlet, Error, TEXT("Failed to save package %s..."), *CutdownPackageName);
+							UE_LOGF(LogContentCommandlet, Error, "Failed to save package %ls...", *CutdownPackageName);
 						}
 					}
 					else
 					{
-						UE_LOG(LogContentCommandlet, Warning, TEXT("Copying fully loaded package %s..."), *CutdownPackageName);
+						UE_LOGF(LogContentCommandlet, Warning, "Copying fully loaded package %ls...", *CutdownPackageName);
 						// copy the unmodified file (faster than saving) (0 is success)
 						if (IFileManager::Get().Copy(*CutdownPackageName, *PackageFilename) != 0)
 						{
-							UE_LOG(LogContentCommandlet, Error, TEXT("Failed to copy package to %s..."), *CutdownPackageName);
+							UE_LOGF(LogContentCommandlet, Error, "Failed to copy package to %ls...", *CutdownPackageName);
 						}
 					}
 				}
@@ -3026,8 +3100,8 @@ int32 UWrangleContentCommandlet::Main( const FString& Params )
 	if (bShouldDumpUnreferencedContent || bShouldSaveUnreferencedContent)
 	{
 		SET_WARN_COLOR(COLOR_WHITE);
-		UE_LOG(LogContentCommandlet, Warning, TEXT(""));
-		UE_LOG(LogContentCommandlet, Warning, TEXT("Looking for unreferenced objects:"));
+		UE_LOGF(LogContentCommandlet, Warning, "");
+		UE_LOGF(LogContentCommandlet, Warning, "Looking for unreferenced objects:");
 		CLEAR_WARN_COLOR();
 
 		// Iterate over all files doing stuff.
@@ -3036,7 +3110,7 @@ int32 UWrangleContentCommandlet::Main( const FString& Params )
 			FPackagePath PackagePath;
 			if (!FPackagePath::TryFromMountedName(AllPackages[PackageIndex], PackagePath))
 			{
-				UE_LOG(LogContentCommandlet, Warning, TEXT("Skipping unmounted path %s..."), *AllPackages[PackageIndex]);
+				UE_LOGF(LogContentCommandlet, Warning, "Skipping unmounted path %ls...", *AllPackages[PackageIndex]);
 				continue;
 			}
 			FString PackageName = PackagePath.GetPackageName();
@@ -3049,7 +3123,7 @@ int32 UWrangleContentCommandlet::Main( const FString& Params )
 
 			if (PackagePath.GetHeaderExtension() == EPackageExtension::Map)
 			{
-				UE_LOG(LogContentCommandlet, Warning, TEXT("Skipping map %s..."), *PackagePath.GetDebugName());
+				UE_LOGF(LogContentCommandlet, Warning, "Skipping map %ls...", *PackagePath.GetDebugName());
 				continue;
 			}
 			else
@@ -3061,7 +3135,7 @@ int32 UWrangleContentCommandlet::Main( const FString& Params )
 				// and mark the whole package as unreferenced
 				if (PackageObjs == NULL)
 				{
-					UE_LOG(LogContentCommandlet, Warning, TEXT("No objects in %s were referenced..."), *PackagePath.GetDebugName());
+					UE_LOGF(LogContentCommandlet, Warning, "No objects in %ls were referenced...", *PackagePath.GetDebugName());
 					UnnecessaryPublicObjects.Emplace(PackageName,
 						TEXT("ENTIRE PACKAGE"), IPackageResourceManager::Get().FileSize(PackagePath));
 
@@ -3070,14 +3144,18 @@ int32 UWrangleContentCommandlet::Main( const FString& Params )
 				}
 				else if (PackageObjs->bIsFullyLoadedPackage)
 				{
-					UE_LOG(LogContentCommandlet, Warning, TEXT("Skipping fully loaded package %s..."), *PackagePath.GetDebugName());
+					UE_LOGF(LogContentCommandlet, Warning, "Skipping fully loaded package %ls...", *PackagePath.GetDebugName());
 					continue;
 				}
 				else
 				{
-					UE_LOG(LogContentCommandlet, Warning, TEXT("Scanning %s..."), *PackagePath.GetDebugName());
+					UE_LOGF(LogContentCommandlet, Warning, "Scanning %ls...", *PackagePath.GetDebugName());
 				}
 			}
+
+			// Load the package before accessing its linker to prevent interference with async loads in case
+			// that package was already queued and being loaded asynchronously.
+			LoadPackage(nullptr, PackagePath, LOAD_Quiet | LOAD_NoWarn | LOAD_NoVerify);
 
 			FLinkerLoad* Linker = GetPackageLinker(nullptr, PackagePath, LOAD_Quiet | LOAD_NoWarn | LOAD_NoVerify, nullptr);
 
@@ -3090,7 +3168,7 @@ int32 UWrangleContentCommandlet::Main( const FString& Params )
 				// some packages may have brokenness in them so we want to just continue so we can wrangle
 				if( Export.ObjectName == NAME_None )
 				{
-					UE_LOG(LogContentCommandlet, Warning, TEXT( "    Export.ObjectName == NAME_None  for Package: %s " ), *PackagePath.GetDebugName());
+					UE_LOGF(LogContentCommandlet, Warning, "    Export.ObjectName == NAME_None  for Package: %ls ", *PackagePath.GetDebugName());
 					continue;
 				}
 
@@ -3136,7 +3214,7 @@ int32 UWrangleContentCommandlet::Main( const FString& Params )
 
 					if ( !Class )
 					{
-						UE_LOG(LogContentCommandlet, Warning, TEXT("Missing class %s"), *ClassName);
+						UE_LOGF(LogContentCommandlet, Warning, "Missing class %ls", *ClassName);
 						check(bShouldSkipMissingClasses);
 						continue;
 					}
@@ -3166,8 +3244,8 @@ int32 UWrangleContentCommandlet::Main( const FString& Params )
 
 		// go through all packages, and save out referenced objects
 		SET_WARN_COLOR(COLOR_WHITE);
-		UE_LOG(LogContentCommandlet, Warning, TEXT(""));
-		UE_LOG(LogContentCommandlet, Warning, TEXT("Saving referenced objects in %d Packages:"), NumPackages);
+		UE_LOGF(LogContentCommandlet, Warning, "");
+		UE_LOGF(LogContentCommandlet, Warning, "Saving referenced objects in %d Packages:", NumPackages);
 		CLEAR_WARN_COLOR();
 		int32 PackageIndex = 0;
 		for (TMap<FString, FPackageObjects>::TIterator It(AllReferencedPublicObjects); It; ++It, PackageIndex++ )
@@ -3236,12 +3314,12 @@ int32 UWrangleContentCommandlet::Main( const FString& Params )
 				// get original path of package
 				FString OriginalPackageFilename;
 
-				//UE_LOG(LogContentCommandlet, Warning, TEXT( "*It.Key(): %s" ), *It.Key() );
+				//UE_LOGF(LogContentCommandlet, Warning, "*It.Key(): %ls", *It.Key() );
 
 				// we need to be able to find the original package
 				if( FPackageName::DoesPackageExist(PackageName, &OriginalPackageFilename) == false )
 				{
-					UE_LOG(LogContentCommandlet, Fatal, TEXT( "Could not find file in file cache: %s"), *PackageName);
+					UE_LOGF(LogContentCommandlet, Fatal, "Could not find file in file cache: %ls", *PackageName);
 				}
 
 				// any maps need to be fully referenced
@@ -3250,7 +3328,7 @@ int32 UWrangleContentCommandlet::Main( const FString& Params )
 				// make the filename for the output package
 				FString CutdownPackageName = MakeCutdownFilename(OriginalPackageFilename);
 
-				UE_LOG(LogContentCommandlet, Warning, TEXT("Saving %s... [%d/%d]"), *CutdownPackageName, PackageIndex + 1, NumPackages);
+				UE_LOGF(LogContentCommandlet, Warning, "Saving %ls... [%d/%d]", *CutdownPackageName, PackageIndex + 1, NumPackages);
 
 				// save the package now that all needed objects in it are loaded.
 				// At this point, any object still around should be saved so we pass all flags so all objects are saved
@@ -3265,8 +3343,8 @@ int32 UWrangleContentCommandlet::Main( const FString& Params )
 	if (bShouldDumpUnreferencedContent)
 	{
 		SET_WARN_COLOR(COLOR_WHITE);
-		UE_LOG(LogContentCommandlet, Warning, TEXT(""));
-		UE_LOG(LogContentCommandlet, Warning, TEXT("Unreferenced Public Objects:"));
+		UE_LOGF(LogContentCommandlet, Warning, "");
+		UE_LOGF(LogContentCommandlet, Warning, "Unreferenced Public Objects:");
 		CLEAR_WARN_COLOR();
 
 		// create a .csv
@@ -3275,13 +3353,13 @@ int32 UWrangleContentCommandlet::Main( const FString& Params )
 
 		if (!CSVFile)
 		{
-			UE_LOG(LogContentCommandlet, Error, TEXT("Failed to open output file %s"), *CSVFilename);
+			UE_LOGF(LogContentCommandlet, Error, "Failed to open output file %ls", *CSVFilename);
 		}
 
 		for (int32 ObjectIndex = 0; ObjectIndex < UnnecessaryPublicObjects.Num(); ObjectIndex++)
 		{
 			FUnreferencedObject& Object = UnnecessaryPublicObjects[ObjectIndex];
-			UE_LOG(LogContentCommandlet, Warning, TEXT("%s"), *Object.ObjectName);
+			UE_LOGF(LogContentCommandlet, Warning, "%ls", *Object.ObjectName);
 
 			// dump out a line to the .csv file
 			// @todo: sort by size to Excel's 65536 limit gets the biggest objects
@@ -3296,8 +3374,8 @@ int32 UWrangleContentCommandlet::Main( const FString& Params )
 	{
 		int32 NumPackages = UnnecessaryObjectsByPackage.Num();
 		SET_WARN_COLOR(COLOR_WHITE);
-		UE_LOG(LogContentCommandlet, Warning, TEXT(""));
-		UE_LOG(LogContentCommandlet, Warning, TEXT("Saving unreferenced objects [%d packages]:"), NumPackages);
+		UE_LOGF(LogContentCommandlet, Warning, "");
+		UE_LOGF(LogContentCommandlet, Warning, "Saving unreferenced objects [%d packages]:", NumPackages);
 		CLEAR_WARN_COLOR();
 
 		// go through each package that has unnecessary objects in it
@@ -3305,7 +3383,7 @@ int32 UWrangleContentCommandlet::Main( const FString& Params )
 		for (TMap<FString, FPackageObjects>::TIterator PackageIt(UnnecessaryObjectsByPackage); PackageIt; ++PackageIt, PackageIndex++)
 		{
 			const FString& PackageWithUnnecessaryObjects = PackageIt.Key();
-			UE_LOG(LogContentCommandlet, Warning, TEXT("Processing %s"), *PackageWithUnnecessaryObjects);
+			UE_LOGF(LogContentCommandlet, Warning, "Processing %ls", *PackageWithUnnecessaryObjects);
 
 			UPackage* FullyLoadedPackage = NULL;
 			// fully load unnecessary packages with no objects, 
@@ -3335,7 +3413,7 @@ int32 UWrangleContentCommandlet::Main( const FString& Params )
 					// this object should exist since it was gotten from a linker
 					if (!Object)
 					{
-						UE_LOG(LogContentCommandlet, Error, TEXT("Failed to load object %s, it will be deleted permanently!"), *ObjectPathName);
+						UE_LOGF(LogContentCommandlet, Error, "Failed to load object %ls, it will be deleted permanently!", *ObjectPathName);
 					}
 				}
 			}
@@ -3361,7 +3439,7 @@ int32 UWrangleContentCommandlet::Main( const FString& Params )
 						{
 							FString NewPackageName = FString::Printf(TEXT("%s/NFS_%s"), *Path, *AssetName);
 							UPackage* NewPackage = CreatePackage(*NewPackageName);
-							//UE_LOG(LogContentCommandlet, Warning, TEXT("Renaming object from %s to %s.%s"), *UnnecessaryObject->GetPathName(), *NewPackage->GetPathName(), *UnnecessaryObject->GetName());
+							//UE_LOGF(LogContentCommandlet, Warning, "Renaming object from %ls to %ls.%ls", *UnnecessaryObject->GetPathName(), *NewPackage->GetPathName(), *UnnecessaryObject->GetName());
 
 							// move the object if we can. IF the rename fails, then the object was already renamed to this spot, but not GC'd.
 							// that's okay.
@@ -3386,13 +3464,13 @@ int32 UWrangleContentCommandlet::Main( const FString& Params )
 			UPackage* MovedPackage = FindPackage(NULL, *FindPackageName);
 			if (ensure(MovedPackage))
 			{
-				UE_LOG(LogContentCommandlet, Warning, TEXT("Saving package %s [%d/%d]"), *MovedFilename, PackageIndex, NumPackages);
+				UE_LOGF(LogContentCommandlet, Warning, "Saving package %ls [%d/%d]", *MovedFilename, PackageIndex, NumPackages);
 				SavePackageHelper(MovedPackage, *MovedFilename);
 			}
 			else
 			{
-				UE_LOG(LogContentCommandlet, Warning, TEXT("Moved package %s not found."), *FindPackageName);
-				UE_LOG(LogContentCommandlet, Error, TEXT("Can't save package %s [%d/%d]"), *MovedFilename, PackageIndex, NumPackages);
+				UE_LOGF(LogContentCommandlet, Warning, "Moved package %ls not found.", *FindPackageName);
+				UE_LOGF(LogContentCommandlet, Error, "Can't save package %ls [%d/%d]", *MovedFilename, PackageIndex, NumPackages);
 			}
 			CollectGarbage(RF_NoFlags);
 		}
@@ -3437,7 +3515,7 @@ void UListMaterialsUsedWithMeshEmittersCommandlet::ProcessParticleSystem( UParti
 							if(MaterialModule->MeshMaterials[MatIdx])
 							{
 								bFoundMaterials = true;
-								if(!MaterialModule->MeshMaterials[MatIdx]->GetMaterial()->bUsedWithMeshParticles)
+								if(!MaterialModule->MeshMaterials[MatIdx]->GetUsageByFlag(MATUSAGE_MeshParticles))
 								{
 									OutMaterials.AddUnique(MaterialModule->MeshMaterials[MatIdx]->GetPathName());
 								}
@@ -3450,9 +3528,9 @@ void UListMaterialsUsedWithMeshEmittersCommandlet::ProcessParticleSystem( UParti
 				if(!bFoundMaterials && MeshTypeData->bOverrideMaterial)
 				{
 					UMaterialInterface* OverrideMaterial = LODLevel->RequiredModule->Material;
-					if(OverrideMaterial && !OverrideMaterial->GetMaterial()->bUsedWithMeshParticles)
+					if(OverrideMaterial && !OverrideMaterial->GetUsageByFlag(MATUSAGE_MeshParticles))
 					{
-						OutMaterials.AddUnique(OverrideMaterial->GetMaterial()->GetPathName());
+						OutMaterials.AddUnique(OverrideMaterial->GetPathName());
 					}
 				}
 
@@ -3463,10 +3541,9 @@ void UListMaterialsUsedWithMeshEmittersCommandlet::ProcessParticleSystem( UParti
 					{
 						for (int32 MaterialIdx = 0; MaterialIdx < MeshTypeData->Mesh->GetStaticMaterials().Num(); MaterialIdx++)
 						{
-							if(MeshTypeData->Mesh->GetStaticMaterials()[MaterialIdx].MaterialInterface)
+							if(UMaterialInterface* Mat = MeshTypeData->Mesh->GetStaticMaterials()[MaterialIdx].MaterialInterface)
 							{
-								UMaterial* Mat = MeshTypeData->Mesh->GetStaticMaterials()[MaterialIdx].MaterialInterface->GetMaterial();
-								if(!Mat->bUsedWithMeshParticles)
+								if(!Mat->GetUsageByFlag(MATUSAGE_MeshParticles))
 								{
 									OutMaterials.AddUnique(Mat->GetPathName());
 								}
@@ -3487,7 +3564,7 @@ int32 UListMaterialsUsedWithMeshEmittersCommandlet::Main( const FString& Params 
 
 	if( FilesInPath.Num() == 0 )
 	{
-		UE_LOG(LogContentCommandlet, Warning,TEXT("No packages found"));
+		UE_LOGF(LogContentCommandlet, Warning,"No packages found");
 		return 1;
 	}
 
@@ -3499,7 +3576,7 @@ int32 UListMaterialsUsedWithMeshEmittersCommandlet::Main( const FString& Params 
 	FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
 
 	// Update Registry Module
-	UE_LOG(LogContentCommandlet, Display, TEXT("Searching Asset Registry for particle systems"));
+	UE_LOGF(LogContentCommandlet, Display, "Searching Asset Registry for particle systems");
 	AssetRegistryModule.Get().SearchAllAssets(true);
 
 	// Retrieve list of all assets, used to find unreferenced ones.
@@ -3510,12 +3587,12 @@ int32 UListMaterialsUsedWithMeshEmittersCommandlet::Main( const FString& Params 
 	{
 		const FString Filename = AssetList[AssetIdx].GetObjectPathString();
 
-		UE_LOG(LogContentCommandlet, Display, TEXT("Processing particle system (%i/%i):  %s "), AssetIdx, AssetList.Num(), *Filename );
+		UE_LOGF(LogContentCommandlet, Display, "Processing particle system (%i/%i):  %ls ", AssetIdx, AssetList.Num(), *Filename );
 
 		UPackage* Package = LoadPackage( NULL, *Filename, LOAD_Quiet );
 		if ( Package == NULL )
 		{
-			UE_LOG(LogContentCommandlet, Error, TEXT("Error loading %s!"), *Filename );
+			UE_LOGF(LogContentCommandlet, Error, "Error loading %ls!", *Filename );
 			continue;
 		}
 
@@ -3540,17 +3617,17 @@ int32 UListMaterialsUsedWithMeshEmittersCommandlet::Main( const FString& Params 
 	if(MaterialList.Num() > 0)
 	{
 		// Now, dump out the list of materials that require updating.
-		UE_LOG(LogContentCommandlet, Display, TEXT("-------------------------------------------------------------------"));
-		UE_LOG(LogContentCommandlet, Display, TEXT("The following materials require bUsedWithMeshParticles to be enabled:"));
+		UE_LOGF(LogContentCommandlet, Display, "-------------------------------------------------------------------");
+		UE_LOGF(LogContentCommandlet, Display, "The following materials require bUsedWithMeshParticles to be enabled:");
 		for(int32 Index = 0; Index < MaterialList.Num(); ++Index)
 		{
-			UE_LOG(LogContentCommandlet, Error, TEXT("%s"), *MaterialList[Index] );
+			UE_LOGF(LogContentCommandlet, Error, "%ls", *MaterialList[Index] );
 		}
-		UE_LOG(LogContentCommandlet, Display, TEXT("-------------------------------------------------------------------"));
+		UE_LOGF(LogContentCommandlet, Display, "-------------------------------------------------------------------");
 	}
 	else
 	{
-		UE_LOG(LogContentCommandlet, Display, TEXT("No materials require updating!"));
+		UE_LOGF(LogContentCommandlet, Display, "No materials require updating!");
 	}
 	return 0;
 }
@@ -3573,7 +3650,7 @@ int32 UListStaticMeshesImportedFromSpeedTreesCommandlet::Main(const FString& Par
 
 	if (FilesInPath.Num() == 0)
 	{
-		UE_LOG(LogContentCommandlet, Warning, TEXT("No packages found"));
+		UE_LOGF(LogContentCommandlet, Warning, "No packages found");
 		return 1;
 	}
 
@@ -3585,7 +3662,7 @@ int32 UListStaticMeshesImportedFromSpeedTreesCommandlet::Main(const FString& Par
 	FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
 
 	// Update Registry Module
-	UE_LOG(LogContentCommandlet, Display, TEXT("Searching Asset Registry for static mesh "));
+	UE_LOGF(LogContentCommandlet, Display, "Searching Asset Registry for static mesh ");
 	AssetRegistryModule.Get().SearchAllAssets(true);
 
 	// Retrieve list of all assets, used to find unreferenced ones.
@@ -3596,12 +3673,12 @@ int32 UListStaticMeshesImportedFromSpeedTreesCommandlet::Main(const FString& Par
 	{
 		const FString Filename = AssetList[AssetIdx].GetObjectPathString();
 
-		UE_LOG(LogContentCommandlet, Display, TEXT("Processing static mesh (%i/%i):  %s "), AssetIdx, AssetList.Num(), *Filename);
+		UE_LOGF(LogContentCommandlet, Display, "Processing static mesh (%i/%i):  %ls ", AssetIdx, AssetList.Num(), *Filename);
 
 		UPackage* Package = LoadPackage(NULL, *Filename, LOAD_Quiet);
 		if (Package == NULL)
 		{
-			UE_LOG(LogContentCommandlet, Error, TEXT("Error loading %s!"), *Filename);
+			UE_LOGF(LogContentCommandlet, Error, "Error loading %ls!", *Filename);
 			continue;
 		}
 
@@ -3629,17 +3706,17 @@ int32 UListStaticMeshesImportedFromSpeedTreesCommandlet::Main(const FString& Par
 	if (StaticMeshList.Num() > 0)
 	{
 		// Now, dump out the list of materials that require updating.
-		UE_LOG(LogContentCommandlet, Display, TEXT("-------------------------------------------------------------------"));
-		UE_LOG(LogContentCommandlet, Display, TEXT("The following static meshes were imported from SpeedTrees:"));
+		UE_LOGF(LogContentCommandlet, Display, "-------------------------------------------------------------------");
+		UE_LOGF(LogContentCommandlet, Display, "The following static meshes were imported from SpeedTrees:");
 		for (int32 Index = 0; Index < StaticMeshList.Num(); ++Index)
 		{
-			UE_LOG(LogContentCommandlet, Error, TEXT("%s"), *StaticMeshList[Index]);
+			UE_LOGF(LogContentCommandlet, Error, "%ls", *StaticMeshList[Index]);
 		}
-		UE_LOG(LogContentCommandlet, Display, TEXT("-------------------------------------------------------------------"));
+		UE_LOGF(LogContentCommandlet, Display, "-------------------------------------------------------------------");
 	}
 	else
 	{
-		UE_LOG(LogContentCommandlet, Display, TEXT("No static meshes were imported from speedtrees in this project."));
+		UE_LOGF(LogContentCommandlet, Display, "No static meshes were imported from speedtrees in this project.");
 	}
 	return 0;
 }
@@ -3659,7 +3736,7 @@ int32 UStaticMeshMinLodCommandlet::Main(const FString& Params)
 	FEditorFileUtils::FindAllPackageFiles(FilesInPath);
 	if (FilesInPath.Num() == 0)
 	{
-		UE_LOG(LogContentCommandlet, Warning, TEXT("No packages found"));
+		UE_LOGF(LogContentCommandlet, Warning, "No packages found");
 		return 1;
 	}
 
@@ -3678,7 +3755,7 @@ int32 UStaticMeshMinLodCommandlet::Main(const FString& Params)
 
 			if (Entries.Num() != 2)
 			{
-				UE_LOG(LogContentCommandlet, Error, TEXT("Error bad -mapping argument: %s"), *MappingStr);
+				UE_LOGF(LogContentCommandlet, Error, "Error bad -mapping argument: %ls", *MappingStr);
 				return 1;
 			}
 
@@ -3715,7 +3792,7 @@ int32 UStaticMeshMinLodCommandlet::Main(const FString& Params)
 	FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
 
 	// Update Registry Module
-	UE_LOG(LogContentCommandlet, Display, TEXT("Searching Asset Registry for static mesh "));
+	UE_LOGF(LogContentCommandlet, Display, "Searching Asset Registry for static mesh ");
 	AssetRegistryModule.Get().SearchAllAssets(true);
 
 	// Retrieve list of all assets, used to find unreferenced ones.
@@ -3727,12 +3804,12 @@ int32 UStaticMeshMinLodCommandlet::Main(const FString& Params)
 	{
 		bool SavePackage = false;
 		const FString Filename = AssetList[AssetIdx].GetObjectPathString();
-		UE_LOG(LogContentCommandlet, Display, TEXT("Processing static mesh (%i/%i):  %s "), AssetIdx, AssetList.Num(), *Filename);
+		UE_LOGF(LogContentCommandlet, Display, "Processing static mesh (%i/%i):  %ls ", AssetIdx, AssetList.Num(), *Filename);
 
 		UPackage* Package = LoadPackage(NULL, *Filename, LOAD_Quiet);
 		if (Package == NULL)
 		{
-			UE_LOG(LogContentCommandlet, Error, TEXT("Error loading %s!"), *Filename);
+			UE_LOGF(LogContentCommandlet, Error, "Error loading %ls!", *Filename);
 			continue;
 		}
 
@@ -3829,13 +3906,13 @@ int32 UStaticMeshMinLodCommandlet::Main(const FString& Params)
 			}
 		}
 
-		UE_LOG(LogContentCommandlet, Display, TEXT("-------------------------------------------------------------------"));
-		UE_LOG(LogContentCommandlet, Display, TEXT("Mask: %s"), *Pair.Key.ToString());
-		UE_LOG(LogContentCommandlet, Display, TEXT("Nb overrides: %d"), Info.Count);
+		UE_LOGF(LogContentCommandlet, Display, "-------------------------------------------------------------------");
+		UE_LOGF(LogContentCommandlet, Display, "Mask: %ls", *Pair.Key.ToString());
+		UE_LOGF(LogContentCommandlet, Display, "Nb overrides: %d", Info.Count);
 
 		for (int i = 0; i < Info.Names.Num(); i++)
 		{
-			UE_LOG(LogContentCommandlet, Display, TEXT("	%s"), *Info.Names[i]);
+			UE_LOGF(LogContentCommandlet, Display, "	%ls", *Info.Names[i]);
 
 			if (bGenerateCollections)
 			{
@@ -3848,14 +3925,14 @@ int32 UStaticMeshMinLodCommandlet::Main(const FString& Params)
 			CollectionContainer->SaveCollection(Pair.Key, ECollectionShareType::CST_Local);
 		}
 
-		UE_LOG(LogContentCommandlet, Display, TEXT("-------------------------------------------------------------------"));
+		UE_LOGF(LogContentCommandlet, Display, "-------------------------------------------------------------------");
 		TotalOverrideCount += Info.Count;
 	}
 
-	UE_LOG(LogContentCommandlet, Display, TEXT("-------------------------------------------------------------------"));
-	UE_LOG(LogContentCommandlet, Display, TEXT("Total overrides: %d"), TotalOverrideCount);
-	UE_LOG(LogContentCommandlet, Display, TEXT("Total ovestatic meshesrrides: %d"), TotalStaticMeshesChecked);
-	UE_LOG(LogContentCommandlet, Display, TEXT("-------------------------------------------------------------------"));
+	UE_LOGF(LogContentCommandlet, Display, "-------------------------------------------------------------------");
+	UE_LOGF(LogContentCommandlet, Display, "Total overrides: %d", TotalOverrideCount);
+	UE_LOGF(LogContentCommandlet, Display, "Total ovestatic meshesrrides: %d", TotalStaticMeshesChecked);
+	UE_LOGF(LogContentCommandlet, Display, "-------------------------------------------------------------------");
 
 	// save quality level modifications 
 	if (bConvertToQualityLevel)
@@ -3873,7 +3950,7 @@ int32 UStaticMeshMinLodCommandlet::Main(const FString& Params)
 				{
 					if (!IPlatformFile::GetPlatformPhysical().SetReadOnly(*PackageFilename, false))
 					{
-						UE_LOG(LogContentCommandlet, Error, TEXT("Error setting %s writable"), *PackageFilename);
+						UE_LOGF(LogContentCommandlet, Error, "Error setting %ls writable", *PackageFilename);
 						return 1;
 					}
 				}
@@ -3901,7 +3978,7 @@ int32 ULandscapeGrassTypeCommandlet::Main(const FString& Params)
 	FEditorFileUtils::FindAllPackageFiles(FilesInPath);
 	if (FilesInPath.Num() == 0)
 	{
-		UE_LOG(LogContentCommandlet, Warning, TEXT("No packages found"));
+		UE_LOGF(LogContentCommandlet, Warning, "No packages found");
 		return 1;
 	}
 
@@ -3920,7 +3997,7 @@ int32 ULandscapeGrassTypeCommandlet::Main(const FString& Params)
 
 			if (Entries.Num() != 2)
 			{
-				UE_LOG(LogContentCommandlet, Error, TEXT("Error bad -mapping argument: %s"), *MappingStr);
+				UE_LOGF(LogContentCommandlet, Error, "Error bad -mapping argument: %ls", *MappingStr);
 				return 1;
 			}
 
@@ -3936,7 +4013,7 @@ int32 ULandscapeGrassTypeCommandlet::Main(const FString& Params)
 
 	if (PerPlatformToQualityLevel.Num() == 0)
 	{
-		UE_LOG(LogContentCommandlet, Warning, TEXT("No Mapping rules found"));
+		UE_LOGF(LogContentCommandlet, Warning, "No Mapping rules found");
 		return 1;
 	}
 
@@ -3947,7 +4024,7 @@ int32 ULandscapeGrassTypeCommandlet::Main(const FString& Params)
 	FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
 
 	// Update Registry Module
-	UE_LOG(LogContentCommandlet, Display, TEXT("Searching Asset Registry for static mesh "));
+	UE_LOGF(LogContentCommandlet, Display, "Searching Asset Registry for static mesh ");
 	AssetRegistryModule.Get().SearchAllAssets(true);
 
 	// Retrieve list of all assets, used to find unreferenced ones.
@@ -3960,12 +4037,12 @@ int32 ULandscapeGrassTypeCommandlet::Main(const FString& Params)
 	{
 		bool SavePackage = false;
 		const FString Filename = AssetList[AssetIdx].GetObjectPathString();
-		UE_LOG(LogContentCommandlet, Display, TEXT("Processing static mesh (%i/%i):  %s "), AssetIdx, AssetList.Num(), *Filename);
+		UE_LOGF(LogContentCommandlet, Display, "Processing static mesh (%i/%i):  %ls ", AssetIdx, AssetList.Num(), *Filename);
 
 		UPackage* Package = LoadPackage(NULL, *Filename, LOAD_Quiet);
 		if (Package == NULL)
 		{
-			UE_LOG(LogContentCommandlet, Error, TEXT("Error loading %s!"), *Filename);
+			UE_LOGF(LogContentCommandlet, Error, "Error loading %ls!", *Filename);
 			continue;
 		}
 
@@ -4006,7 +4083,7 @@ int32 ULandscapeGrassTypeCommandlet::Main(const FString& Params)
 			{
 				if (!IPlatformFile::GetPlatformPhysical().SetReadOnly(*PackageFilename, false))
 				{
-					UE_LOG(LogContentCommandlet, Error, TEXT("Error setting %s writable"), *PackageFilename);
+					UE_LOGF(LogContentCommandlet, Error, "Error setting %ls writable", *PackageFilename);
 					return 1;
 				}
 			}

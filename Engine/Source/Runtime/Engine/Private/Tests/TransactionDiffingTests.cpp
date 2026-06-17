@@ -2,7 +2,7 @@
 
 #include "Tests/TransactionDiffingTests.h"
 #include "Misc/AutomationTest.h"
-#include "TransactionCommon.h"
+#include "Misc/TransactionCommon.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TransactionDiffingTests)
 

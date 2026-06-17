@@ -142,6 +142,7 @@ namespace HarmonixMetasound
 			, EnableMTRenderingInPin(Args.InMTRenderingEnable)
 			, VoicePoolName(Args.InVoicePoolName)
 			, UsePitchShifters(Args.InUsePitchShifters)
+			, CostReporter(Args.Params.GraphRenderCost ? Args.Params.GraphRenderCost->AddNode(Args.Params.Node.GetInstanceID(), Args.Params.Environment) : FNodeRenderCost{})
 			, OutputChannelLayout(Args.InOutputChannelLayout)
 		{
 			Reset(Args.Params);
@@ -229,6 +230,7 @@ namespace HarmonixMetasound
 		const bool UsePitchShifters;
 
 		//** DATA
+		FNodeRenderCost CostReporter;
 		int32 FramesPerBlock = 0;
 		int32 CurrentTrackNumber = 0;
 		bool MadeAudioLastFrame = false;
@@ -323,7 +325,7 @@ namespace HarmonixMetasound
 				TRefCountedAudioRenderableWithQueuedChanges<FFusionPatchData>* PatchData = FusionPatchDataPtr;
 				if (PatchData->HasUpdate())
 				{
-					UE_LOG(LogFusionSamplerPlayer, Log, TEXT("Has update, resetting fusion patch data."));
+					UE_LOGF(LogFusionSamplerPlayer, Log, "Has update, resetting fusion patch data.");
 					SetPatchAndOverrides(PatchData->GetUpdate());
 				}
 			}
@@ -544,7 +546,7 @@ namespace HarmonixMetasound
 		{
 			if (!SyncLinkOutPin->GetTask().IsCompleted())
 			{
-				UE_LOG(LogFusionSamplerPlayer, Warning, TEXT("FusionSamplerOperator is running multi-threaded, and the Execute method was called again before the last render was complete!"));
+				UE_LOGF(LogFusionSamplerPlayer, Warning, "FusionSamplerOperator is running multi-threaded, and the Execute method was called again before the last render was complete!");
 			}
 			SyncLinkOutPin->Reset();
 		}
@@ -580,11 +582,13 @@ namespace HarmonixMetasound
 			{
 				TRACE_CPUPROFILER_EVENT_SCOPE_STR("FusionAsyncRender");
 				DoRender();
+				CostReporter.SetRenderCost(GetNumVoicesInUse());
 			});
 		}
 		else
 		{
 			DoRender();
+			CostReporter.SetRenderCost(GetNumVoicesInUse());
 		}
 	}
 

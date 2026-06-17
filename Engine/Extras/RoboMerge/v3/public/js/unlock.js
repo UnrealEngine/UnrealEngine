@@ -77,7 +77,7 @@ function unlockVerify() {
                 $(this).text(targetBranchName)
             })
             $('.changelist').each(function() {
-                $(this).text(requestedBranchCl)
+                $(this).html(makeClMenuButton(requestedBranchCl, requestedNode.swarmURL))
             })
 
             // Data all verified, time to perform the node operation.

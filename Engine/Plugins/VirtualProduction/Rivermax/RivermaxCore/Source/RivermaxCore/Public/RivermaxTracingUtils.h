@@ -28,6 +28,9 @@ namespace UE::RivermaxCore
 
 		/** Rivermax player frame selected markup */
 		static TMap<uint8, FString> RmaxInSelectedFrameTraceEvents;
+
+		/** Rivermax ANC output stream sending markup */
+		static TMap<uint8, FString> RmaxOutAncSendingFrameTraceEvents;
 	};
 }
 

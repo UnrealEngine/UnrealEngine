@@ -40,87 +40,16 @@ namespace UE::ChooserEditor
 		{
 			ChooserEditor->SetChooserTableToEdit(Chooser);
 		}
-	}
-
-	// Replace any references to a nested chooser, from either the Result column, or an OutputObject column
-	static void ReplaceReferencesInTable(UChooserTable* ChooserToReplace, UChooserTable* ReplaceWith, UChooserTable* Table)
-	{
-		Table->Modify();
-		
-		for(FInstancedStruct& ResultData : Table->ResultsStructs)
+		else
 		{
-			if (FNestedChooser* NestedChooserResult = ResultData.GetMutablePtr<FNestedChooser>())
+			if (UAssetEditorSubsystem* AssetEditorSS = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>())
 			{
-				if (NestedChooserResult->Chooser == ChooserToReplace)
-				{
-					NestedChooserResult->Chooser = ReplaceWith;
-				}
-			}
-
-			if (FNestedChooser* NestedChooserFallback = Table->FallbackResult.GetMutablePtr<FNestedChooser>())
-			{
-				if (NestedChooserFallback->Chooser == ChooserToReplace)
-				{
-					NestedChooserFallback->Chooser = ReplaceWith;
-				}
-			}
-		}
-		
-		for (FInstancedStruct& ColumnData : Table->ColumnsStructs)
-		{
-			if (FOutputObjectColumn* OutputObjectColumn = ColumnData.GetMutablePtr<FOutputObjectColumn>())
-			{
-				for(FChooserOutputObjectRowData& RowData : OutputObjectColumn->RowValues)
-				{
-					if (FNestedChooser* NestedChooserResult = RowData.Value.GetMutablePtr<FNestedChooser>())
-					{
-						if (NestedChooserResult->Chooser == ChooserToReplace)
-						{
-							NestedChooserResult->Chooser = ReplaceWith;
-						}
-					}	
-				}
-				
-				if (FNestedChooser* NestedChooserFallback = OutputObjectColumn->FallbackValue.Value.GetMutablePtr<FNestedChooser>())
-				{
-					if (NestedChooserFallback->Chooser == ChooserToReplace)
-					{
-						NestedChooserFallback->Chooser = ReplaceWith;
-					}
-				}
-				
-				if (FNestedChooser* NestedChooserDefault = OutputObjectColumn->DefaultRowValue.Value.GetMutablePtr<FNestedChooser>())
-				{
-					if (NestedChooserDefault->Chooser == ChooserToReplace)
-					{
-						NestedChooserDefault->Chooser = ReplaceWith;
-					}
-				}	
-			}
-		}
-
-	}
-	
-	static void ReplaceReferences(UChooserTable* ChooserToReplace, UChooserTable* ReplaceWith, UChooserTable* RootTable)
-	{
-		ReplaceReferencesInTable(ChooserToReplace, ReplaceWith, RootTable);
-
-		for(UObject* NestedObject : RootTable->NestedObjects)
-		{
-			if(UChooserTable* NestedChooser = Cast<UChooserTable>(NestedObject))
-			{
-				ReplaceReferencesInTable(ChooserToReplace, ReplaceWith, NestedChooser);
-
-				// reparent any child tables to the root
-				if (NestedChooser->GetOuter() == ChooserToReplace)
-				{
-					NestedChooser->Rename(nullptr, RootTable);
-				}
+				AssetEditorSS->OpenEditorForAsset(SelectedObject->Object);
 			}
 		}
 	}
 
-	void SNestedChooserTree::DeleteNestedChooser()
+	void SNestedChooserTree::DeleteNestedObject()
 	{
 		TArray<TSharedPtr<FNestedChooserTreeEntry>>SelectedItems = TreeView->GetSelectedItems();
 		if (SelectedItems.Num() == 1)
@@ -129,14 +58,14 @@ namespace UE::ChooserEditor
 			{
 				if (ChooserToDelete != RootChooser)
 				{
-					FScopedTransaction Transaction(LOCTEXT("Delete Nested Choosers", "Delete Nested Choosers"));
-					static FName DeletedChooserName = "DeletedNestedChooser";
-					DeletedChooserName.SetNumber(DeletedChooserName.GetNumber() + 1);
-					ChooserToDelete->Rename(*DeletedChooserName.ToString());
-					RootChooser->Modify(true);
-					RootChooser->RemoveNestedChooser(ChooserToDelete);
-					ReplaceReferences(ChooserToDelete, nullptr, RootChooser);
+					FScopedTransaction Transaction(LOCTEXT("Delete Nested Chooser", "Delete Nested Chooser"));
+					RootChooser->DeleteNestedChooser(ChooserToDelete);
 				}
+			}
+			else if (UObject* ObjectToDelete = SelectedItems[0]->Object)
+			{
+				FScopedTransaction Transaction(LOCTEXT("Delete Nested Object", "Delete Nested Object"));
+				RootChooser->DeleteNestedObject(ObjectToDelete);
 			}
 		}
 	}
@@ -203,7 +132,7 @@ namespace UE::ChooserEditor
 							{
 								if (Event.GetKey() == EKeys::Delete)
 								{
-									DeleteNestedChooser();
+									DeleteNestedObject();
 									return FReply::Handled();
 								}
 								else if (Event.GetKey() == EKeys::F2)
@@ -276,9 +205,9 @@ namespace UE::ChooserEditor
 	TSharedPtr<SWidget> SNestedChooserTree::TreeViewContextMenuOpening()
 	{
 		FMenuBuilder MenuBuilder(true, nullptr);
-		MenuBuilder.AddMenuEntry(LOCTEXT("Delete", "Delete"), LOCTEXT("Delete Tooltip", "Delete Nested Chooser Table"), FSlateIcon(), FUIAction
+		MenuBuilder.AddMenuEntry(LOCTEXT("Delete", "Delete"), LOCTEXT("Delete Tooltip", "Delete Nested Object"), FSlateIcon(), FUIAction
 			(
-				FExecuteAction::CreateRaw(this, &SNestedChooserTree::DeleteNestedChooser)
+				FExecuteAction::CreateRaw(this, &SNestedChooserTree::DeleteNestedObject)
 				)
 				);
 		MenuBuilder.AddMenuEntry(LOCTEXT("Rename", "Rename"), LOCTEXT("Rename Tooltip", "Rename Nested Object"), FSlateIcon(), FUIAction

@@ -6,7 +6,7 @@
 #include "SmartObjectSubsystem.h"
 #endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "Containers/StaticArray.h"
-#include "MassEntityHandle.h"
+#include "Mass/EntityHandle.h"
 #include "MassEntityTypes.h"
 #include "MassSmartObjectTypes.h"
 #include "SmartObjectRequestTypes.h"

@@ -102,6 +102,11 @@ namespace EpicGames.UHT.Types
 		/// Class is marked as final
 		/// </summary>
 		Final = 1 << 13,
+
+		/// <summary>
+		/// Class is a verse root module.
+		/// </summary>
+		VerseIsRootModule = 1 << 14,
 	}
 
 	/// <summary>
@@ -264,6 +269,28 @@ namespace EpicGames.UHT.Types
 		/// If this declaration is part of a UFUNCTION, this will be set
 		/// </summary>
 		public UhtFunction? Function { get; set; }
+
+		/// <summary>
+		/// Construct a type from the cache
+		/// </summary>
+		/// <param name="reader">Reader</param>
+		public UhtDeclaration(UhtInputCacheReader reader)
+		{
+			CompilerDirectives = (UhtCompilerDirective)reader.ReadUInt64();
+			Tokens = reader.ReadTokenArray()!;
+			Function = reader.ReadType() as UhtFunction;
+		}
+
+		/// <summary>
+		/// Write the output type
+		/// </summary>
+		/// <param name="writer"></param>
+		public readonly void Write(UhtInputCacheWriter writer)
+		{
+			writer.WriteUInt64((ulong)CompilerDirectives);
+			writer.WriteVariableLengthTokenArray(Tokens);
+			writer.WriteType(Function);
+		}
 	}
 
 	/// <summary>
@@ -401,55 +428,55 @@ namespace EpicGames.UHT.Types
 		/// Collection of show categories
 		/// </summary>
 		[JsonIgnore]
-		public List<string> ShowCategories { get; } = new List<string>();
+		public List<string> ShowCategories { get; } = [];
 
 		/// <summary>
 		/// Collection of hide categories
 		/// </summary>
 		[JsonIgnore]
-		public List<string> HideCategories { get; } = new List<string>();
+		public List<string> HideCategories { get; } = [];
 
 		/// <summary>
 		/// Collection of auto expand categories
 		/// </summary>
 		[JsonIgnore]
-		public List<string> AutoExpandCategories { get; } = new List<string>();
+		public List<string> AutoExpandCategories { get; } = [];
 
 		/// <summary>
 		/// Collection of auto collapse categories
 		/// </summary>
 		[JsonIgnore]
-		public List<string> AutoCollapseCategories { get; } = new List<string>();
+		public List<string> AutoCollapseCategories { get; } = [];
 
 		/// <summary>
 		/// Collection of prioritize categories
 		/// </summary>
 		[JsonIgnore]
-		public List<string> PrioritizeCategories { get; } = new List<string>();
+		public List<string> PrioritizeCategories { get; } = [];
 
 		/// <summary>
 		/// Collection of show functions
 		/// </summary>
 		[JsonIgnore]
-		public List<string> ShowFunctions { get; } = new List<string>();
+		public List<string> ShowFunctions { get; } = [];
 
 		/// <summary>
 		/// Collection of hide functions
 		/// </summary>
 		[JsonIgnore]
-		public List<string> HideFunctions { get; } = new List<string>();
+		public List<string> HideFunctions { get; } = [];
 
 		/// <summary>
 		/// Sparse class data types
 		/// </summary>
 		[JsonIgnore]
-		public List<string> SparseClassDataTypes { get; } = new List<string>();
+		public List<string> SparseClassDataTypes { get; } = [];
 
 		/// <summary>
 		/// Class group names
 		/// </summary>
 		[JsonIgnore]
-		public List<string> ClassGroupNames { get; } = new List<string>();
+		public List<string> ClassGroupNames { get; } = [];
 
 		/// <summary>
 		/// After functions are fully resolved, points to the first non-delegate function in this class
@@ -552,18 +579,6 @@ namespace EpicGames.UHT.Types
 		public UhtClass? SuperClass => (UhtClass?)Super;
 
 		/// <summary>
-		/// Construct a new instance of the class
-		/// </summary>
-		/// <param name="headerFile">Header being parsed</param>
-		/// <param name="namespaceObj">Namespace where the field was defined</param>
-		/// <param name="outer">The outer type</param>
-		/// <param name="lineNumber">Line number where class begins</param>
-		public UhtClass(UhtHeaderFile headerFile, UhtNamespace namespaceObj, UhtType outer, int lineNumber) : base(headerFile, namespaceObj, outer, lineNumber)
-		{
-			ClassWithin = this;
-		}
-
-		/// <summary>
 		/// True if this class inherits from AActor
 		/// </summary>
 		[JsonIgnore]
@@ -630,9 +645,90 @@ namespace EpicGames.UHT.Types
 		[SuppressMessage("Usage", "CA2227:Collection properties should be read only", Justification = "<Pending>")]
 		public List<UhtToken[]>? VerseInterfaceIdentifiers { get; set; } = null;
 
-		private static readonly List<UhtClass> s_emptyVerseInterfaces = new();
+		private static readonly List<UhtClass> s_emptyVerseInterfaces = [];
 		private List<UhtClass>? _verseInterfaces = null;
 		private List<UhtClass>? _flattenedVerseInterfaces = null;
+
+		/// <summary>
+		/// Construct a new instance of the class
+		/// </summary>
+		/// <param name="headerFile">Header being parsed</param>
+		/// <param name="namespaceObj">Namespace where the field was defined</param>
+		/// <param name="outer">The outer type</param>
+		/// <param name="lineNumber">Line number where class begins</param>
+		public UhtClass(UhtHeaderFile headerFile, UhtNamespace namespaceObj, UhtType outer, int lineNumber) : base(headerFile, namespaceObj, outer, lineNumber)
+		{
+			ClassWithin = this;
+		}
+
+		/// <summary>
+		/// Construct a type from the cache
+		/// </summary>
+		/// <param name="reader">Reader</param>
+		/// <param name="outer">Outer type</param>
+		public UhtClass(UhtInputCacheReader reader, UhtType outer) : base(reader, outer)
+		{
+			ClassWithin = this;
+			_declarations = reader.ReadOptionalList<UhtDeclaration>((reader) => new(reader));
+			Config = reader.ReadString();
+			SerializerDefineScope = (UhtDefineScope)reader.ReadUInt64();
+			ClassFlags = (EClassFlags)reader.ReadUInt64();
+			ClassCastFlags = (EClassCastFlags)reader.ReadUInt64();
+			ClassExportFlags = (UhtClassExportFlags)reader.ReadUInt64();
+			ClassType = (UhtClassType)reader.ReadUInt8();
+			SerializerArchiveType = (UhtSerializerArchiveType)reader.ReadUInt8();
+			PrologLineNumber = reader.ReadInt32();
+			GeneratedBodyLineNumber = reader.ReadInt32();
+			GeneratedBodyAccessSpecifier = (UhtAccessSpecifier)reader.ReadUInt8();
+			HasGeneratedBody = reader.ReadBoolean();
+			RemovedClassFlags = (EClassFlags)reader.ReadUInt64();
+			ClassWithinIdentifier = reader.ReadString();
+			ShowCategories = reader.ReadList((reader) => reader.ReadString());
+			HideCategories = reader.ReadList((reader) => reader.ReadString());
+			AutoExpandCategories = reader.ReadList((reader) => reader.ReadString());
+			AutoCollapseCategories = reader.ReadList((reader) => reader.ReadString());
+			PrioritizeCategories = reader.ReadList((reader) => reader.ReadString());
+			ShowFunctions = reader.ReadList((reader) => reader.ReadString());
+			HideFunctions = reader.ReadList((reader) => reader.ReadString());
+			SparseClassDataTypes = reader.ReadList((reader) => reader.ReadString());
+			ClassGroupNames = reader.ReadList((reader) => reader.ReadString());
+			VerseInterfacesLine = reader.ReadInt32();
+			VerseInterfaceIdentifiers = reader.ReadOptionalList((reader) => reader.ReadTokenArray());
+		}
+
+		/// <summary>
+		/// Write the output type
+		/// </summary>
+		/// <param name="writer"></param>
+		public override void Write(UhtInputCacheWriter writer)
+		{
+			base.Write(writer);
+			writer.WriteOptionalVariableLengthArray(_declarations, (writer, x) => { x.Write(writer); });
+			writer.WriteString(Config);
+			writer.WriteUInt64((ulong)SerializerDefineScope);
+			writer.WriteUInt64((ulong)ClassFlags);
+			writer.WriteUInt64((ulong)ClassCastFlags);
+			writer.WriteUInt64((ulong)ClassExportFlags);
+			writer.WriteUInt8((byte)ClassType);
+			writer.WriteUInt8((byte)SerializerArchiveType);
+			writer.WriteInt32(PrologLineNumber);
+			writer.WriteInt32(GeneratedBodyLineNumber);
+			writer.WriteUInt8((byte)GeneratedBodyAccessSpecifier);
+			writer.WriteBoolean(HasGeneratedBody);
+			writer.WriteUInt64((ulong)RemovedClassFlags);
+			writer.WriteString(ClassWithinIdentifier);
+			writer.WriteVariableLengthArray(ShowCategories, (writer, x) => writer.WriteString(x));
+			writer.WriteVariableLengthArray(HideCategories, (writer, x) => writer.WriteString(x));
+			writer.WriteVariableLengthArray(AutoExpandCategories, (writer, x) => writer.WriteString(x));
+			writer.WriteVariableLengthArray(AutoCollapseCategories, (writer, x) => writer.WriteString(x));
+			writer.WriteVariableLengthArray(PrioritizeCategories, (writer, x) => writer.WriteString(x));
+			writer.WriteVariableLengthArray(ShowFunctions, (writer, x) => writer.WriteString(x));
+			writer.WriteVariableLengthArray(HideFunctions, (writer, x) => writer.WriteString(x));
+			writer.WriteVariableLengthArray(SparseClassDataTypes, (writer, x) => writer.WriteString(x));
+			writer.WriteVariableLengthArray(ClassGroupNames, (writer, x) => writer.WriteString(x));
+			writer.WriteInt32(VerseInterfacesLine);
+			writer.WriteOptionalVariableLengthArray(VerseInterfaceIdentifiers, (writer, x) => writer.WriteVariableLengthTokenArray(x.AsSpan()));
+		}
 
 		/// <summary>
 		/// Add the given list of tokens as a possible declaration
@@ -642,8 +738,8 @@ namespace EpicGames.UHT.Types
 		/// <param name="function">If parsed as part of a UFUNCTION, this will reference it</param>
 		public void AddDeclaration(UhtCompilerDirective compilerDirectives, List<UhtToken> tokens, UhtFunction? function)
 		{
-			_declarations ??= new List<UhtDeclaration>();
-			_declarations.Add(new UhtDeclaration { CompilerDirectives = compilerDirectives, Tokens = tokens.ToArray(), Function = function });
+			_declarations ??= [];
+			_declarations.Add(new UhtDeclaration { CompilerDirectives = compilerDirectives, Tokens = [.. tokens], Function = function });
 		}
 
 		/// <summary>
@@ -723,7 +819,7 @@ namespace EpicGames.UHT.Types
 				BindSuper(SuperIdentifier, UhtFindOptions.Class);
 			}
 			BindBases(BaseIdentifiers, UhtFindOptions.Class);
-			BindVerseInterfaces();       
+			BindVerseInterfaces();
 			base.BindSuperAndBases();
 		}
 
@@ -885,6 +981,18 @@ namespace EpicGames.UHT.Types
 
 						case UhtClassType.VModule:
 							ClassWithin = superClass != null ? superClass.ClassWithin : Session.UObject;
+
+							foreach (UhtType child in Children)
+							{
+								if (child is UhtFunction function)
+								{
+									if (!function.FunctionFlags.HasAnyFlags(EFunctionFlags.Static) ||
+										!function.FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.CppStatic))
+									{
+										this.LogError($"Verse modules class's '{SourceName}' function '{function.SourceName}' must be declared as static");
+									}
+								}
+							}
 							break;
 
 						default:
@@ -970,7 +1078,8 @@ namespace EpicGames.UHT.Types
 							{
 								string interfaceName = GetInterfaceName();
 								UhtClass? interfaceObj = (UhtClass?)Session.FindType(null, UhtFindOptions.SourceName | UhtFindOptions.Class, interfaceName);
-								if (interfaceObj == null)
+								// Only consider actual UINTERFACE classes, not regular UObject classes that happen to have a matching name
+								if (interfaceObj?.ClassType != UhtClassType.Interface)
 								{
 									if (HasGeneratedBody || Children.Count != 0)
 									{
@@ -1074,7 +1183,7 @@ namespace EpicGames.UHT.Types
 									}
 									else
 									{
-										gsToResolve = AddGetterSetter(gsToResolve, property.Getter ?? $"Get{property.SourceName}", property, false);	
+										gsToResolve = AddGetterSetter(gsToResolve, property.Getter ?? $"Get{property.SourceName}", property, false);
 									}
 								}
 							}
@@ -1198,7 +1307,7 @@ namespace EpicGames.UHT.Types
 		/// </summary>
 		protected void LinkFunctions()
 		{
-			List<UhtFunction> functions = new();
+			List<UhtFunction> functions = [];
 			foreach (UhtType type in Children)
 			{
 				// Delegates are not linked into class's field list
@@ -1212,8 +1321,8 @@ namespace EpicGames.UHT.Types
 			using UhtDefineScopeListBuilder<UhtFunction> functionList = new(DefineScope);
 			foreach (UhtFunction function in functions)
 			{
-				if (function.NextFunction is not null) 
-				{ 
+				if (function.NextFunction is not null)
+				{
 					throw new Exception("Unexpectedly initialized next link on property");
 				}
 				function.NextFunction = functionList.Add(function);
@@ -1413,7 +1522,7 @@ namespace EpicGames.UHT.Types
 
 		private static List<string> GetStringListMetaData(UhtType? type, string key)
 		{
-			List<string> outStrings = new();
+			List<string> outStrings = [];
 			AppendStringListMetaData(type, key, outStrings);
 			return outStrings;
 		}
@@ -1456,7 +1565,7 @@ namespace EpicGames.UHT.Types
 			int tokenCount = tokens.Length;
 
 			// Skip all of the API and virtual keywords
-			for (; tokenIndex < tokenCount && (tokens[tokenIndex].IsValue("virtual") || tokens[tokenIndex].Value.Span.EndsWith("_API")); ++tokenIndex)
+			for (; tokenIndex < tokenCount && (tokens[tokenIndex].IsValue("virtual") || tokens[tokenIndex].Value.Span.EndsWith("_API", StringComparison.Ordinal)); ++tokenIndex)
 			{
 				// Nothing to do in the body
 			}
@@ -1601,7 +1710,7 @@ namespace EpicGames.UHT.Types
 
 					// Make sure we match the expected type
 					if (tokenSpan.Length > expectedSpan.Length ||
-						!expectedSpan.StartsWith(tokenSpan))
+						!expectedSpan.StartsWith(tokenSpan, StringComparison.Ordinal))
 					{
 						return false;
 					}
@@ -1674,10 +1783,10 @@ namespace EpicGames.UHT.Types
 		/// <returns>Resulting dictionary</returns>
 		private static Dictionary<string, List<GetterSetterToResolve>> AddGetterSetter(Dictionary<string, List<GetterSetterToResolve>>? gsToResolve, string name, UhtProperty property, bool setter)
 		{
-			gsToResolve ??= new Dictionary<string, List<GetterSetterToResolve>>();
+			gsToResolve ??= [];
 			if (!gsToResolve.TryGetValue(name, out List<GetterSetterToResolve>? gsList))
 			{
-				gsList = new List<GetterSetterToResolve>();
+				gsList = [];
 				gsToResolve.Add(name, gsList);
 			}
 			gsList.Add(new GetterSetterToResolve { Property = property, Setter = setter });
@@ -2201,14 +2310,14 @@ namespace EpicGames.UHT.Types
 			// Add myself as declarations and cross module references
 			collector.AddDeclaration(this, UhtSingletonType.Unregistered);
 			collector.AddDeclaration(this, UhtSingletonType.Registered);
-			collector.AddCrossModuleReference(this, UhtSingletonType.Unregistered);
-			collector.AddCrossModuleReference(this, UhtSingletonType.Registered);
+			collector.AddObjectReference(this, UhtSingletonType.Unregistered);
+			collector.AddObjectReference(this, UhtSingletonType.Registered);
 
 			// Add the super class
 			if (SuperClass != null)
 			{
 				collector.AddDeclaration(SuperClass, UhtSingletonType.Registered);
-				collector.AddCrossModuleReference(SuperClass, UhtSingletonType.Registered);
+				collector.AddObjectReference(SuperClass, UhtSingletonType.Registered);
 			}
 
 			// Add any other base classes
@@ -2216,27 +2325,27 @@ namespace EpicGames.UHT.Types
 			{
 				if (baseObj is UhtClass baseClass)
 				{
-					collector.AddCrossModuleReference(baseClass, UhtSingletonType.Unregistered);
+					collector.AddObjectReference(baseClass, UhtSingletonType.Unregistered);
 				}
 			}
 
 			// Add any verse interfaces
 			foreach (UhtStruct interfaceObj in FlattenedVerseInterfaces)
 			{
-				collector.AddCrossModuleReference(interfaceObj, UhtSingletonType.Unregistered);
+				collector.AddObjectReference(interfaceObj, UhtSingletonType.Unregistered);
 			}
 
 			// Add the package
 			collector.AddDeclaration(Package, UhtSingletonType.Registered);
-			collector.AddCrossModuleReference(Package, UhtSingletonType.Registered);
+			collector.AddObjectReference(Package, UhtSingletonType.Registered);
 
 			// Pointers that are needed for constinit only
-			collector.AddCrossModuleReference(Session.UClass, UhtSingletonType.ConstInit);
-			collector.AddCrossModuleReference(ClassWithin, UhtSingletonType.ConstInit);
+			collector.AddObjectReference(Session.UClass, UhtSingletonType.ConstInit);
+			collector.AddObjectReference(ClassWithin, UhtSingletonType.ConstInit);
 			// Add all parents for constinit initializion of bases array 
 			for (UhtClass? super = SuperClass; super is not null; super = super.SuperClass)
 			{
-				collector.AddCrossModuleReference(super, UhtSingletonType.ConstInit);
+				collector.AddObjectReference(super, UhtSingletonType.ConstInit);
 			}
 
 			// Collect children references
@@ -2290,7 +2399,7 @@ namespace EpicGames.UHT.Types
 					UhtClass? verseInterface = (UhtClass?)FindType(UhtFindOptions.Class | UhtFindOptions.SourceName | UhtFindOptions.NoSelf, identifier);
 					if (verseInterface != null)
 					{
-						_verseInterfaces ??= new List<UhtClass>();
+						_verseInterfaces ??= [];
 						_verseInterfaces.Add(verseInterface);
 					}
 					else

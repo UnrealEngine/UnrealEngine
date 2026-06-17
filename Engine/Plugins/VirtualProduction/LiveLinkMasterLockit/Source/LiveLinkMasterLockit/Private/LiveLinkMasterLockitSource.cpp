@@ -123,7 +123,7 @@ void FLiveLinkMasterLockitSource::OpenConnection()
 	FIPv4Address IPAddr;
 	if (FIPv4Address::Parse(ConnectionSettings.IPAddress, IPAddr) == false)
 	{
-		UE_LOG(LogMasterLockitPlugin, Warning, TEXT("Ill-formed IP Address"));
+		UE_LOGF(LogMasterLockitPlugin, Warning, "Ill-formed IP Address");
 		return;
 	}
 
@@ -134,13 +134,13 @@ void FLiveLinkMasterLockitSource::OpenConnection()
 	
 	if (!Socket->Connect(*Addr))
 	{
-		UE_LOG(LogMasterLockitPlugin, Warning, TEXT("Could not connect the client socket to %s:%d"), *IPAddr.ToString(), PortNumber);
+		UE_LOGF(LogMasterLockitPlugin, Warning, "Could not connect the client socket to %ls:%d", *IPAddr.ToString(), PortNumber);
 		return;
 	}
 
 	if (Socket->GetConnectionState() == ESocketConnectionState::SCS_ConnectionError)
 	{
-		UE_LOG(LogMasterLockitPlugin, Warning, TEXT("Could not connect the client socket to %s:%d"), *IPAddr.ToString(), PortNumber);
+		UE_LOGF(LogMasterLockitPlugin, Warning, "Could not connect the client socket to %ls:%d", *IPAddr.ToString(), PortNumber);
 		return;
 	}
 

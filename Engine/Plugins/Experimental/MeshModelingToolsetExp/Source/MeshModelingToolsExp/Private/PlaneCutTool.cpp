@@ -408,7 +408,7 @@ void UPlaneCutTool::GenerateAsset(const TArray<FDynamicMeshOpResult>& Results)
 
 	ensure(Results.Num() > 0);
 	int32 NumSourceMeshes = MeshesToCut.Num();
-	TArray<TArray<FDynamicMesh3>> AllSplitMeshes; AllSplitMeshes.SetNum(NumSourceMeshes);
+	TArray<TArray<TUniquePtr<FDynamicMesh3>>> AllSplitMeshes; AllSplitMeshes.SetNum(NumSourceMeshes);
 
 	// build a selection change starting w/ the original selection (used if objects are added below)
 	FSelectedObjectsChangeList NewSelection;
@@ -456,8 +456,8 @@ void UPlaneCutTool::GenerateAsset(const TArray<FDynamicMeshOpResult>& Results)
 			TDynamicMeshScalarTriangleAttribute<int>* SubMeshIDs =
 				static_cast<TDynamicMeshScalarTriangleAttribute<int>*>(UseMesh->Attributes()->GetAttachedAttribute(
 					FPlaneCutOp::ObjectIndexAttribute));
-			TArray<FDynamicMesh3>& SplitMeshes = AllSplitMeshes[OrigMeshIdx];
-			bool bWasSplit = FDynamicMeshEditor::SplitMesh(UseMesh, SplitMeshes, [SubMeshIDs](int TID)
+			TArray<TUniquePtr<FDynamicMesh3>>& SplitMeshes = AllSplitMeshes[OrigMeshIdx];
+			bool bWasSplit = FDynamicMeshEditor::SplitMesh(UseMesh, SplitMeshes, false, [SubMeshIDs](int TID)
 			{
 				return SubMeshIDs->GetValue(TID);
 			}
@@ -470,7 +470,7 @@ void UPlaneCutTool::GenerateAsset(const TArray<FDynamicMeshOpResult>& Results)
 					continue;
 				}
 				bNeedToAdd = bNeedToAdd || (SplitMeshes.Num() > 1);
-				UseMesh = &SplitMeshes[0];
+				UseMesh = SplitMeshes[0].Get();
 			}
 		}
 
@@ -481,7 +481,7 @@ void UPlaneCutTool::GenerateAsset(const TArray<FDynamicMeshOpResult>& Results)
 	{
 		for (int OrigMeshIdx = 0; OrigMeshIdx < NumSourceMeshes; OrigMeshIdx++)
 		{
-			TArray<FDynamicMesh3>& SplitMeshes = AllSplitMeshes[OrigMeshIdx];
+			TArray<TUniquePtr<FDynamicMesh3>>& SplitMeshes = AllSplitMeshes[OrigMeshIdx];
 			if (SplitMeshes.Num() < 2)
 			{
 				continue;
@@ -500,7 +500,7 @@ void UPlaneCutTool::GenerateAsset(const TArray<FDynamicMeshOpResult>& Results)
 				NewMeshObjectParams.BaseName = TEXT("PlaneCutOtherPart");
 				NewMeshObjectParams.Materials = ComponentMaterialSet.Materials;
 				NewMeshObjectParams.AssetMaterials = AssetMaterialSet.Materials;
-				NewMeshObjectParams.SetMesh(&SplitMeshes[AddMeshIdx]);
+				NewMeshObjectParams.SetMesh(MoveTemp(*SplitMeshes[AddMeshIdx]));
 				UE::ToolTarget::ConfigureCreateMeshObjectParams(Targets[OrigMeshIdx], NewMeshObjectParams);
 				FCreateMeshObjectResult Result = UE::Modeling::CreateMeshObject(GetToolManager(), MoveTemp(NewMeshObjectParams));
 				if (Result.IsOK() && Result.NewActor != nullptr)

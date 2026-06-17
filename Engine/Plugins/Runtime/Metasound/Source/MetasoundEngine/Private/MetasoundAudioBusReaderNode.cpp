@@ -129,7 +129,7 @@ namespace Metasound
 			}
 			else
 			{
-				UE_LOG(LogMetaSound, Warning, TEXT("Audio bus reader node requires audio device ID '%s' and audio mixer num output frames '%s' environment variables")
+				UE_LOGF(LogMetaSound, Warning, "Audio bus reader node requires audio device ID '%ls' and audio mixer num output frames '%ls' environment variables"
 					, *SourceInterface::Environment::DeviceID.ToString(), *SourceInterface::Environment::AudioMixerNumOutputFrames.ToString());
 				return nullptr;
 			}
@@ -236,7 +236,7 @@ namespace Metasound
 			{
 				if (!bWasUnderrunReported)
 				{
-					UE_LOG(LogMetaSound, Warning, TEXT("Underrun detected in audio bus reader node. Check to see if bus was stopped."));
+					UE_LOGF(LogMetaSound, Warning, "Underrun detected in audio bus reader node. Check to see if bus was stopped.");
 					bWasUnderrunReported = true;
 				}
 
@@ -290,7 +290,7 @@ namespace Metasound
 			{
 				if (AudioBusProxy->NumChannels <= 0)
 				{
-					UE_LOG(LogMetaSound, Warning, TEXT("AudioBusProxy is invalid (NumChannels = %i)."), AudioBusProxy->NumChannels);
+					UE_LOGF(LogMetaSound, Warning, "AudioBusProxy is invalid (NumChannels = %i).", AudioBusProxy->NumChannels);
 					return;
 				}
 
@@ -323,7 +323,7 @@ namespace Metasound
 				// metasound. 
 				if (EnableResampledAudioBus && (AudioMixerSampleRate != SampleRate) && (AudioMixerSampleRate > 0.f) && (SampleRate > 0.f) && AudioBusPatchOutput.IsValid())
 				{
-					UE_LOG(LogMetaSound, Warning, TEXT("Using a audio bus reader node is inefficient if the MetaSound sample rate %f does not match the AudioMixer sample rate %f. Please update MetaSound SampleRate to match the AudioMixer's SampleRate"), SampleRate, AudioMixerSampleRate);
+					UE_LOGF(LogMetaSound, Warning, "Using a audio bus reader node is inefficient if the MetaSound sample rate %f does not match the AudioMixer sample rate %f. Please update MetaSound SampleRate to match the AudioMixer's SampleRate", SampleRate, AudioMixerSampleRate);
 
 					ResampledPatchOutput = MakeUnique<FResampledPatchOutput>(AudioBusChannels, AudioMixerSampleRate, SampleRate, BlockSizeFrames, AudioBusPatchOutput.ToSharedRef());
 
@@ -375,7 +375,7 @@ namespace Metasound
 			}
 			else
 			{
-				UE_LOG(LogMetaSound, Warning, TEXT("Audio bus reader node requires audio device ID '%s', audio mixer num output frames '%s' and transmitter id '%s' environment variables")
+				UE_LOGF(LogMetaSound, Warning, "Audio bus reader node requires audio device ID '%ls', audio mixer num output frames '%ls' and transmitter id '%ls' environment variables"
 					, *SourceInterface::Environment::DeviceID.ToString(), *SourceInterface::Environment::AudioMixerNumOutputFrames.ToString(), *SourceInterface::Environment::TransmitterID.ToString());
 			}
 
@@ -387,7 +387,7 @@ namespace Metasound
 			}
 			else
 			{
-				UE_LOG(LogMetaSound, Warning, TEXT("Audio bus reader node may not render correctly without the audio mixer sample rate '%s' environment variable"), *SourceInterface::Environment::AudioMixerSampleRate.ToString());
+				UE_LOGF(LogMetaSound, Warning, "Audio bus reader node may not render correctly without the audio mixer sample rate '%ls' environment variable", *SourceInterface::Environment::AudioMixerSampleRate.ToString());
 				// Assume matching sample rate if environment variable is missing.
 				AudioMixerSampleRate = SampleRate;
 			}

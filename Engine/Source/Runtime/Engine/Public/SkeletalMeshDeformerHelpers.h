@@ -3,11 +3,13 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "PrimitiveComponentId.h"
 #include "RenderGraphResources.h"
 
 class FRDGBuffer;
 class FRDGExternalAccessQueue;
 class FRHIShaderResourceView;
+class FSceneInterface;
 class FSkeletalMeshObject;
 
 /** Functions that expose some internal functionality of FSkeletalMeshObject required by MeshDeformer systems. */
@@ -31,10 +33,8 @@ public:
 
 	/** Get direct access to morph target buffer SRV. */
 	ENGINE_API static FRHIShaderResourceView* GetMorphTargetBufferForReading(
-		FSkeletalMeshObject const* InMeshObject,
+		const FSkeletalMeshObject* InMeshObject,
 		int32 InLodIndex,
-		int32 InSectionIndex,
-		uint32 InFrameNumber,
 		bool bInPreviousFrame);
 
 	/** Buffer SRVs from the cloth system. */
@@ -65,6 +65,12 @@ public:
 
 	/** Returns the index of the first section that is not disabled */
 	ENGINE_API static int32 GetIndexOfFirstAvailableSection(FSkeletalMeshObject* InMeshObject, int32 InLodIndex);
+	
+	/** 
+	 * Resolves and validates a FSkeletalMeshObject from a scene + component ID.
+	 * Returns nullptr if the primitive is not found, not a skinned mesh, not yet updated, or CPU-skinned. 
+	 */
+	ENGINE_API static FSkeletalMeshObject* GetSkeletalMeshObject(FSceneInterface* InSceneInterface, FPrimitiveComponentId InComponentId);
 	
 #pragma endregion GetInternals
 
@@ -122,6 +128,15 @@ public:
 
 	UE_DEPRECATED(5.4, "UpdateVertexFactoryBufferOverrides requires a command list.")
 	ENGINE_API static void UpdateVertexFactoryBufferOverrides(FSkeletalMeshObject* InMeshObject, int32 InLodIndex);
+
+	UE_DEPRECATED(5.8, "GetMorphTargetBufferForReading no longer requires section index and frame number.")
+	/** Get direct access to morph target buffer SRV. */
+	ENGINE_API static FRHIShaderResourceView* GetMorphTargetBufferForReading(
+		FSkeletalMeshObject const* InMeshObject,
+		int32 InLodIndex,
+		int32 InSectionIndex,
+		uint32 InFrameNumber,
+		bool bInPreviousFrame);
 
 #pragma endregion Deprecated
 };

@@ -117,5 +117,5 @@ public:
 public:
 
 	/** Virtual destructor. */
-	virtual ~IMediaAudioSample() { }
+	virtual ~IMediaAudioSample() = default;
 };

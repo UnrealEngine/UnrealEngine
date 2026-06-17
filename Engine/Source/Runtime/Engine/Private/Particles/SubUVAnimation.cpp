@@ -111,7 +111,7 @@ void USubUVAnimation::Serialize(FStructuredArchive::FRecord Record)
 
 	if (FPlatformProperties::RequiresCookedData() && !bCooked && UnderlyingArchive.IsLoading())
 	{
-		UE_LOG(LogParticles, Fatal, TEXT("This platform requires cooked packages, and this SubUV animation does not contain cooked data %s."), *GetName());
+		UE_LOGF(LogParticles, Fatal, "This platform requires cooked packages, and this SubUV animation does not contain cooked data %ls.", *GetName());
 	}
 
 	if (bCooked)
@@ -126,7 +126,7 @@ void USubUVAnimation::CacheDerivedData()
 
 	if (!SubUVTexture)
 	{
-		UE_LOG(LogParticles, Warning, TEXT("SubUVAnimation %s set with a NULL texture, particle geometry will be a quad by default."), *GetName());
+		UE_LOGF(LogParticles, Warning, "SubUVAnimation %ls set with a NULL texture, particle geometry will be a quad by default.", *GetName());
 	}
 	
 	FGuid SubUVGuid = SubUVTexture ? SubUVTexture->Source.GetId() : FGuid(0, 0, 0, 0);

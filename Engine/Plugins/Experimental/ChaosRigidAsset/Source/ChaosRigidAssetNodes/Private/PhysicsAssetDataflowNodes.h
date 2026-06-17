@@ -12,9 +12,12 @@
 #include "PhysicsAssetDataflowState.h"
 #include "Generators/BoneGeometryGenerators.h"
 #include "Generators/ConstraintGenerators.h"
+#include "Generators/SimulationAffector.h"
 #include "BoneSelection.h"
 #include "RigidDataflowNode.h"
 #include "ShapeElemNodes.h"
+
+#include "Physics/ImmediatePhysics/ImmediatePhysicsDeclares.h"
 
 #include "PhysicsAssetDataflowNodes.generated.h"
 
@@ -22,6 +25,8 @@ class USkeleton;
 class USkeletalMesh;
 class UPhysicsAsset;
 class USkeletalBodySetup;
+class UPhysicsConstraintTemplate;
+class UAnimSequence;
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -355,6 +360,40 @@ private:
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 /**
+ * Merge a bone selection using the specified merge profile
+ */
+USTRUCT()
+struct FDataflowMergeBoneSelection : public FRigidDataflowNode
+{
+	GENERATED_BODY()
+	DATAFLOW_NODE_DEFINE_INTERNAL(FDataflowMergeBoneSelection, "Merge Bones in Selection", "PhysicsAsset", "")
+	DATAFLOW_NODE_RENDER_TYPE("GeomRender", FName("FBoneSelection"), "Selection")
+
+public:
+
+	FDataflowMergeBoneSelection(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid())
+		: FRigidDataflowNode(InParam, InGuid)
+	{
+		Register(InParam);
+	}
+
+private:
+
+	// Resulting bone selection
+	UPROPERTY(meta = (DataflowInput, DataflowOutput, DataflowPassthrough = "Selection"))
+	FRigidAssetBoneSelection Selection;
+
+	// Merge settings to use to decide how to merge the bones
+	UPROPERTY(EditAnywhere, Category = Settings)
+	FBaseGenerationSettings MergeProfile;
+
+	void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+	void Register(const UE::Dataflow::FNodeParameters& InParam);
+};
+
+////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+/**
  * Apply a geometry generator to a bone selection, creating bodies for each bone
  * The method of geometry generation is generic and offloaded to a "Generator" object/
  * @see UBoneGeometryGenerator for implementation and creating your own generator node.
@@ -378,6 +417,7 @@ private:
 
 	UPROPERTY(meta=(DataflowInput))
 	TObjectPtr<UBoneGeometryGenerator> Generator;
+
 
 	UPROPERTY(meta=(DataflowInput))
 	TObjectPtr<USkeletalBodySetup> TemplateBody;
@@ -518,6 +558,72 @@ private:
 
 	void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
 	void Register(const UE::Dataflow::FNodeParameters& InParam);
+};
+
+////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+/**
+* Run a rigid simulation of a Physics asset state and bake it into an animation file 
+*/
+USTRUCT(meta = (Experimental))
+struct FDataflowRigidSimulationCachingNode : public FRigidDataflowNode
+{
+	GENERATED_BODY()
+	DATAFLOW_NODE_DEFINE_INTERNAL(FDataflowRigidSimulationCachingNode, "Rigid Simulation Caching", "PhysicsAsset", "")
+
+public:
+
+	FDataflowRigidSimulationCachingNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid())
+		: FRigidDataflowNode(InParam, InGuid)
+	{
+		Register(InParam);
+	}
+
+private:
+
+	/** Input physics asset state to use for the simulation */
+	UPROPERTY(meta = (DataflowInput))
+	FPhysicsAssetDataflowState State;
+
+	/** Output animation asset  */
+	UPROPERTY(meta = (DataflowOutput))
+	TObjectPtr<UAnimSequence> Animation = nullptr;
+
+	/** Duration in seconds of the simulation */
+	UPROPERTY(EditAnywhere, Category = Caching, meta = (DataflowInput, ClampMin=0))
+	float Duration = 5.0;
+
+	/** Number of frames per second */
+	UPROPERTY(EditAnywhere, Category = Caching, meta = (DataflowInput, ClampMin = 1))
+	int32 FrameRate = 30;
+
+	/** Gravity vector in cm/s^2 */
+	UPROPERTY(EditAnywhere, Category = Simulation, meta = (DataflowInput))
+	FVector Gravity = FVector(0, 0, 980);
+
+	/** Simulation space velocity in cm/s */
+	UPROPERTY(EditAnywhere, Category = Simulation, meta = (DataflowInput))
+	FVector Velocity = FVector(0, 0, 0);
+
+	/** Affector used to manipulate objects in the simulation */
+	UPROPERTY(EditAnywhere, Category = Simulation, meta = (DataflowInput))
+	FDataflowSimulationAffectorTypes Affector;
+
+	void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+	void Register(const UE::Dataflow::FNodeParameters& InParam);
+
+	TUniquePtr<FBodyInstance> CreateBodyInstance(USkeletalBodySetup* BodySetup) const;
+
+	struct FSimulationState
+	{
+		float FixedTimeStep = 0;
+		TUniquePtr<ImmediatePhysics::FSimulation> Simulation;
+		TMap<FName, ImmediatePhysics::FActorHandle*> ActorsByName;
+		TArray<ImmediatePhysics::FActorHandle*> Actors;
+	};
+
+	void BuildSimulationFromState(const FPhysicsAssetDataflowState& InState, FSimulationState& OutSimState) const;
+	void RunSimulation(FSimulationState& Simulation, const FVector& InGravity) const;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////

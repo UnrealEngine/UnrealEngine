@@ -2,17 +2,10 @@
 
 #pragma once
 
-#define RANDSEQ_VERSION 1
 #define RANDSEQ_SFC_TEXTURE 1
-
-#define RANDSEQ_UNROLL_SOBOL PATH_TRACER_USE_COMPACTION // unrolling sobol sampler is best when we can guarantee high occupancy
 
 #define USE_PATH_TRACING_LIGHT_GRID	1
 #define USE_RAY_TRACING_DECAL_GRID	1
-
-// Ignore hair strands if the ray origin is beyond this radius. This is meant to workaround a performance cliff that can occur on some hardware.
-// In ordinary scenes, the most likely occurance of this problem is when combining hair and volumetric atmosphere as rays from several Km can travel back towards the hair and cause long delays or even TDRs
-#define PATH_TRACING_SKIP_HAIR_DISTANCE      1e6
 
 // Debug printing is enabled from config file with r.PathTracing.Debug
 #ifndef DEBUG_ENABLE
@@ -27,9 +20,10 @@
 
 #include "PathTracingCommon.ush"
 #include "../RayTracing/RayTracingHitGroupCommon.ush"
-#include "../RayTracing/RayTracingDecalGrid.ush"
+#include "PathTracingDecals.ush"
 
 #include "../ShadingModels.ush"
+
 #include "./Utilities/PathTracingRandomSequence.ush"
 #include "./Utilities/PathTracingRIS.ush"
 #include "./Light/PathTracingLightSampling.ush"
@@ -43,10 +37,7 @@
 #endif
 
 #if PATH_TRACER_USE_SER
-
-#define NV_HITOBJECT_USE_MACRO_API
-#include "/Engine/Shared/ThirdParty/NVIDIA/nvHLSLExtns.h"
-
+#include "/Engine/Public/NvidiaExtensionsCommon.ush"
 #endif
 
 
@@ -70,16 +61,11 @@ uint MISMode;
 // 1: Light sampling
 uint VolumeMISMode;
 
-uint ApproximateCaustics;
-uint EnableCameraBackfaceCulling;
+float ApproximateCaustics; // Either 0 (off) or 1 (on) -- done this way to avoid conditionals
 uint SamplerType;
-uint EnableDBuffer;
 uint ApplyDiffuseSpecularOverrides;
 uint EnabledDirectLightingContributions;
 uint EnabledIndirectLightingContributions;
-float DecalRoughnessCutoff;
-float MeshDecalRoughnessCutoff;
-float MeshDecalBias;
 float MaxPathIntensity;
 float MaxNormalBias;
 float FilterWidth;
@@ -98,7 +84,6 @@ RWTexture2D<float4> AlbedoTexture;
 RWTexture2D<float4> NormalTexture;
 RWTexture2D<float>  DepthTexture;
 RaytracingAccelerationStructure TLAS;
-RaytracingAccelerationStructure DecalTLAS;
 uint SceneVisibleLightCount;
 
 Buffer<float> StartingMediumData;
@@ -119,9 +104,13 @@ struct FPathState
 	                                // 2 bytes // phase g (could be quantized further)
 	                                // 80 bytes total (see FPathTracingPackedPathState)
 
-	// Temporary parameters not stored				
-	float DepthZ;                   // Camera ray depth
+	// Temporary parameters not stored
+#if PATH_TRACER_KERNEL_TYPE == PATH_TRACER_KERNEL_CAMERA
+	float DepthZ;                   // Camera ray depth (don't need it otherwise)
+#endif
+#if DEBUG_ENABLE && PATH_TRACER_KERNEL_TYPE == PATH_TRACER_KERNEL_CAMERA
 	uint2 PixelCoord;               // Pixel index/coord
+#endif
 
 	float3 GetAlbedo()
 	{
@@ -221,6 +210,36 @@ struct FPathState
 		return FirstScatterType == PATHTRACER_SCATTER_DIFFUSE || FirstScatterType == PATHTRACER_SCATTER_SPECULAR;
 	}
 
+    uint GetInstanceInclusionMaskOpaque()
+    {
+        uint FirstScatterType = GetFirstScatterType();
+        if (FirstScatterType == PATHTRACER_SCATTER_CAMERA ||
+            FirstScatterType == PATHTRACER_SCATTER_REFRACT)
+        {
+            return PATHTRACER_MASK_CAMERA_OPAQUE;
+        }
+        if (FirstScatterType == PATHTRACER_SCATTER_SPECULAR)
+        {
+            return PATHTRACER_MASK_REFLECTION_OPAQUE;
+        }
+        return PATHTRACER_MASK_INDIRECT_OPAQUE;
+    }
+
+    uint GetInstanceInclusionMaskTranslucent()
+    {
+        uint FirstScatterType = GetFirstScatterType();
+        if (FirstScatterType == PATHTRACER_SCATTER_CAMERA ||
+            FirstScatterType == PATHTRACER_SCATTER_REFRACT)
+        {
+            return PATHTRACER_MASK_CAMERA_TRANSLUCENT;
+        }
+        if (FirstScatterType == PATHTRACER_SCATTER_SPECULAR)
+        {
+            return PATHTRACER_MASK_REFLECTION_TRANSLUCENT;
+        }
+        return PATHTRACER_MASK_INDIRECT_TRANSLUCENT;
+    }
+
 	bool UpdateScatterType(uint ScatterType)
 	{
 		// Keep track of the first non-refractive scatter type, and leave it "locked" beyond this
@@ -317,193 +336,43 @@ struct FPathState
 		NormalTexture[TextureIndex].xyz = lerp(OldNormal.xyz,Normal.xyz, Blend);
 	}
 
+#if PATH_TRACER_KERNEL_TYPE == PATH_TRACER_KERNEL_CAMERA
 	void WriteDepth(uint2 TextureIndex)
 	{
 		float OldDepth = Iteration > 0 ? DepthTexture[TextureIndex] : 0;
 		DepthTexture[TextureIndex] = max(OldDepth, ConvertToDeviceZ(DepthZ));
 	}
+#endif
+
+
+    void AccumulateRadiance(float3 PathRadiance)
+    {
+        PathRadiance *= BaseExposure;
+#if PATH_TRACER_KERNEL_TYPE == PATH_TRACER_KERNEL_CAMERA
+        // camera rays, clamp at a fairly high level for half-float final storage into SceneColor buffer
+        float MaxIntensity = MaxHalfFloat;
+#else
+        // User asked for path contributions to be clamped to reduce fireflies from indirect paths
+        // This puts an upper bound on variance within the pixel at the expense of bias
+        float MaxIntensity = MaxPathIntensity;
+#endif
+        // compute factor that will clamp the intensity but preserve the color
+        float Adjust = MaxIntensity / max(max(MaxIntensity, PathRadiance.x), max(PathRadiance.y, PathRadiance.z));
+        // accumulate into the total
+        Radiance += PathRadiance * Adjust;
+    }
 };
-
-void AccumulateRadiance(inout float3 TotalRadiance, float3 PathRadiance, bool bIsCameraRay)
-{
-	PathRadiance *= BaseExposure;
-	// User asked for path contributions to be clamped to reduce fireflies.
-	// This puts an upper bound on variance within the pixel at the expense of bias
-	float MaxPathRadiance = max3(PathRadiance.x, PathRadiance.y, PathRadiance.z);
-	float MaxIntensity = bIsCameraRay ? MaxHalfFloat : MaxPathIntensity;
-	if (MaxPathRadiance > MaxIntensity)
-	{
-		// adjust sample while keeping color
-		PathRadiance *= MaxIntensity / MaxPathRadiance;
-	}
-
-	// accumulate into the total
-	TotalRadiance += PathRadiance;
-}
-
-bool HasDecalData(FDecalShaderPayload DecalPayload)
-{
-	return min3(DecalPayload.GetBaseColor().a, DecalPayload.GetWorldNormal().a, DecalPayload.GetMetallicSpecularRoughness().a) < 1.0;
-}
-
-void ApplyDecal(FDecalShaderPayload DecalPayload, inout FPackedPathTracingPayload PackedPayload, float3 RayDirection, float PathRoughness)
-{
-	{
-		float3 Radiance = PackedPayload.UnpackRadiance();
-		Radiance += DecalPayload.GetEmissive();
-		PackedPayload.PackRadiance(Radiance);
-	}
-
-	float4 DecalBaseColor = DecalPayload.GetBaseColor();
-	float4 DecalWorldNormal = DecalPayload.GetWorldNormal();
-	float4 DecalMetallicSpecularRoughness = DecalPayload.GetMetallicSpecularRoughness();
-
-	bool bHasColorResponse = PackedPayload.HasDecalResponseColor() && DecalBaseColor.a < 1.0;
-	bool bHasNormalResponse = PackedPayload.HasDecalResponseNormal() && DecalWorldNormal.a < 1.0;
-	bool bHasRoughnessResponse = PackedPayload.HasDecalResponseRoughness() && DecalMetallicSpecularRoughness.a < 1.0;
-
-	if (!bHasColorResponse && !bHasNormalResponse && !bHasRoughnessResponse)
-	{
-		// nothing to do
-		return;
-	}
-
-#if PATHTRACING_SUBSTRATE_PAYLOAD
-	float4 RoughnessData = PackedPayload.UnpackRoughnessAniso();
-	float Roughness = RoughnessData.x;
-	float3 DiffuseColor = PackedPayload.UnpackDiffuseColor();
-	float3 SpecularColor = PackedPayload.UnpackSpecularColor();
-	float Metallic = F0RGBToMetallic(SpecularColor);
-	float Specular = F0RGBToDielectricSpecular(SpecularColor);
-	float3 BaseColor = lerp(DiffuseColor, SpecularColor, Metallic);
-#else
-	float3 BaseColor = PackedPayload.UnpackBaseColor();
-	float Metallic = PackedPayload.UnpackMetallic();
-	float Specular = PackedPayload.UnpackSpecular();
-	float Roughness = PackedPayload.UnpackRoughness();
-#endif // PATHTRACING_SUBSTRATE_PAYLOAD
-
-	if (bHasColorResponse)
-	{
-		BaseColor = BaseColor * DecalBaseColor.a + DecalBaseColor.rgb;
-	}
-
-	if (bHasNormalResponse)
-	{
-		// We normalize the normal to get smoother visual result (it helps to avoid having D_GGX explodes toward infinity, and matches ApplyDBufferData(...))
-		float3 WorldNormal = PackedPayload.UnpackWorldNormal();
-		WorldNormal = normalize(WorldNormal * DecalWorldNormal.a + DecalWorldNormal.rgb);
-		// re-apply this (normally happens as part of shading, but since decal changed the normal, apply it again)
-		WorldNormal = AdjustShadingNormal(WorldNormal, PackedPayload.UnpackWorldGeoNormal(), RayDirection);
-
-		PackedPayload.PackWorldNormal(WorldNormal);
-	}
-
-	if (bHasRoughnessResponse)
-	{
-		Metallic  = Metallic  * DecalMetallicSpecularRoughness.a + DecalMetallicSpecularRoughness.x;
-		Specular  = Specular  * DecalMetallicSpecularRoughness.a + DecalMetallicSpecularRoughness.y;
-		Roughness = Roughness * DecalMetallicSpecularRoughness.a + DecalMetallicSpecularRoughness.z;
-
-		if (ApproximateCaustics)
-		{
-			Roughness = max(Roughness, PathRoughness);
-		}
-	}
-
-#if PATHTRACING_SUBSTRATE_PAYLOAD
-	if (bHasColorResponse || bHasRoughnessResponse)
-	{
-		// the encode-decode is potentially lossy, so only do it if we actually need to
-		PackedPayload.PackDiffuseColor(BaseColor - BaseColor * Metallic);
-		PackedPayload.PackSpecularColor(lerp(DielectricSpecularToF0(Specular), BaseColor, Metallic));
-		PackedPayload.PackRoughnessAniso(float4(Roughness, RoughnessData.yzw));
-	}
-#else
-	if (bHasColorResponse)
-	{
-		PackedPayload.PackBaseColor(BaseColor);
-	}
-	if (bHasRoughnessResponse)
-	{
-		PackedPayload.PackMetallicSpecular(Metallic, Specular);
-		PackedPayload.PackRoughnessAniso(Roughness, PackedPayload.UnpackAnisotropy());
-	}
-#endif
-}
-
-void EvaluateDecals(FPathState PathState, float HitT, inout FDecalShaderPayload DecalPayload)
-{
-	if (PathState.GetPathRoughness() < MeshDecalRoughnessCutoff)
-	{
-		FRayDesc DecalRay = (FRayDesc)0;
-		// go a bit further than the current hit, to handle decals partially inside the model
-		DecalRay.Direction = -PathState.Ray.Direction;
-		DecalRay.Origin = DecalPayload.TranslatedWorldPos - DecalRay.Direction * MeshDecalBias;
-		DecalRay.TMin = 0.0f;
-		DecalRay.TMax = HitT + MeshDecalBias;
-
-		const uint InstanceInclusionMask = PathState.GetFirstScatterType() == PATHTRACER_SCATTER_CAMERA ? (PATHTRACER_MASK_CAMERA | PATHTRACER_MASK_CAMERA_TRANSLUCENT) : (PATHTRACER_MASK_INDIRECT | PATHTRACER_MASK_INDIRECT_TRANSLUCENT);
-		const uint MissShaderIndex = 0; // TODO
-
-		for (;;)
-		{
-			DecalPayload.SetMiss();
-			TraceRay(
-				DecalTLAS,
-#if DECAL_USE_REVERSE_CULLING
-				RAY_FLAG_CULL_FRONT_FACING_TRIANGLES,
-#else
-				RAY_FLAG_CULL_BACK_FACING_TRIANGLES,
-#endif
-				InstanceInclusionMask,
-				RAY_TRACING_SHADER_SLOT_MATERIAL,
-				RAY_TRACING_NUM_SHADER_SLOTS,
-				MissShaderIndex,
-				DecalRay.GetNativeDesc(),
-				DecalPayload);
-#if NEED_TMIN_WORKAROUND // extra safety - discard hit if not conforming
-			if (DecalPayload.HitT <= DecalRay.TMin)
-			{
-				DecalPayload.HitT = -1.0; 
-			}
-#endif
-			if (DecalPayload.IsMiss())
-			{
-				break;
-			}
-
-			// prepare next step around the loop
-			// retrace the exact same ray with TMin one ulp past the hit we just found
-			DecalRay.TMin = ComputeNewTMin(DecalRay.Origin, DecalRay.Direction, DecalPayload.HitT);
-		}
-	}
-
-#if PLATFORM_SUPPORTS_CALLABLE_SHADERS
-	if (PathState.GetPathRoughness() < DecalRoughnessCutoff)
-	{
-		FDecalLoopCount DecalLoopCount = DecalGridLookup(DecalPayload.TranslatedWorldPos);
-		for (uint Index = 0, Num = DecalLoopCount.NumDecals; Index < Num; ++Index)
-		{
-			uint DecalId = GetDecalId(Index, DecalLoopCount);
-			CallShader(DecalId, DecalPayload);
-		}
-	}
-#endif
-}
 
 FPackedPathTracingPayload TraceTransparentRay(inout FPathState PathState, int Bounce, inout FVolumeSegment VolumeSegment)
 {
-	const bool bIsCameraRay = Bounce == 0;
 	const bool bLastBounce = Bounce == MaxBounces;
-	const uint RayFlags = bIsCameraRay && EnableCameraBackfaceCulling ? RAY_FLAG_CULL_BACK_FACING_TRIANGLES : 0;
-	const bool bUseCameraRayType = !PathState.HasMadeContributionScatter();
-	uint InstanceInclusionMask = bUseCameraRayType ? PATHTRACER_MASK_CAMERA : PATHTRACER_MASK_INDIRECT;
-	if (length2(PathState.Ray.Origin) < Pow2(PATH_TRACING_SKIP_HAIR_DISTANCE))
-	{
-		InstanceInclusionMask |= bUseCameraRayType ? PATHTRACER_MASK_HAIR_CAMERA : PATHTRACER_MASK_HAIR_INDIRECT;
-	}
-
+#if PATH_TRACER_KERNEL_TYPE == PATH_TRACER_KERNEL_CAMERA
+	// backface culling on camera rays only to match raster but still allow refraction and indirect to work properly
+	const uint RayFlags = RAY_FLAG_CULL_BACK_FACING_TRIANGLES | GetPathTracingHairRayFlags(PathState.Ray.Origin);
+#else
+	const uint RayFlags = GetPathTracingHairRayFlags(PathState.Ray.Origin);
+#endif
+    const uint InstanceInclusionMaskOpaque = PathState.GetInstanceInclusionMaskOpaque();
 
 	const uint MissShaderIndex = 0;
 	float3 RISRandSample = PathState.RandSequence.Get3D();
@@ -518,8 +387,8 @@ FPackedPathTracingPayload TraceTransparentRay(inout FPathState PathState, int Bo
 		PathState.PathThroughput = 0;
 		return Payload;
 	}
-#if PATH_TRACER_TRACE_OPAQUE_FIRST
-	FPackedPathTracingPayload OpaquePayload = InitPathTracingPayload(PathState.GetFirstScatterType(), ApproximateCaustics ? PathState.GetPathRoughness() : 0.0);
+
+	FPackedPathTracingPayload OpaquePayload = InitPathTracingPayload(PathState.GetFirstScatterType(), ApproximateCaustics * PathState.GetPathRoughness());
 	OpaquePayload.SetDBufferA(float4(0, 0, 0, 1));
 	OpaquePayload.SetDBufferB(float4(0, 0, 0, 1));
 	OpaquePayload.SetDBufferC(float4(0, 0, 0, 1));
@@ -531,17 +400,16 @@ FPackedPathTracingPayload TraceTransparentRay(inout FPathState PathState, int Bo
 		NvTraceRayHitObject(
 			TLAS,
 			RayFlags,
-			InstanceInclusionMask,
+			InstanceInclusionMaskOpaque,
 			RAY_TRACING_SHADER_SLOT_MATERIAL,
 			RAY_TRACING_NUM_SHADER_SLOTS,
 			MissShaderIndex,
 			PathState.Ray.GetNativeDesc(),
 			OpaquePayload,
 			Hit);
-		if (!bIsCameraRay)
-		{
-			NvReorderThread(Hit);
-		}
+	#if PATH_TRACER_KERNEL_TYPE != PATH_TRACER_KERNEL_CAMERA
+		NvReorderThread(Hit);
+	#endif
 		NvInvokeHitObject(TLAS, Hit, OpaquePayload);
 	}
 #else
@@ -549,74 +417,42 @@ FPackedPathTracingPayload TraceTransparentRay(inout FPathState PathState, int Bo
 	TraceRay(
 		TLAS,
 		RayFlags,
-		InstanceInclusionMask,
+		InstanceInclusionMaskOpaque,
 		RAY_TRACING_SHADER_SLOT_MATERIAL,
 		RAY_TRACING_NUM_SHADER_SLOTS,
 		MissShaderIndex,
 		PathState.Ray.GetNativeDesc(),
 		OpaquePayload);
 #endif
-	if (OpaquePayload.IsDecalReceiver() && PathState.GetPathRoughness() < max(MeshDecalRoughnessCutoff, DecalRoughnessCutoff))
-	{
-		FDecalShaderPayload DecalPayload = InitDecalShaderPayload(PathState.Ray.Origin + OpaquePayload.HitT * PathState.Ray.Direction);
-		EvaluateDecals(PathState, OpaquePayload.HitT, DecalPayload);
-#if USE_DBUFFER
-		if (OpaquePayload.UsesDBufferLookup() && HasDecalData(DecalPayload))
-		{
-			if (EnableDBuffer)
-			{
-				// Retrace ray with DBuffer data
-				OpaquePayload = InitPathTracingPayload(PathState.GetFirstScatterType(), ApproximateCaustics ? PathState.GetPathRoughness() : 0.0);
-
-				OpaquePayload.SetDBufferA(DecalPayload.GetBaseColor());
-				OpaquePayload.SetDBufferB(DecalPayload.GetWorldNormal());
-				OpaquePayload.SetDBufferC(DecalPayload.GetMetallicSpecularRoughness());
-				OpaquePayload.SetStochasticSlabRand(RISRandSample.z); // Must use same random value to get a consistent result to the first call
-				OpaquePayload.SetFlag(PATH_TRACING_PAYLOAD_INPUT_FLAG_IGNORE_TRANSLUCENT);
-				TraceRay(
-					TLAS,
-					RayFlags,
-					InstanceInclusionMask,
-					RAY_TRACING_SHADER_SLOT_MATERIAL,
-					RAY_TRACING_NUM_SHADER_SLOTS,
-					MissShaderIndex,
-					PathState.Ray.GetNativeDesc(),
-					OpaquePayload);
-			}
-			else
-			{
-				// The user asked for a dbuffer lookup, but we have disabled the double-trace.
-				// Set all the decal response flags so we at least pickup some kind of response
-				// even if it won't be exactly what the user had in mind.
-				OpaquePayload.SetFlag(PATH_TRACING_PAYLOAD_OUTPUT_FLAG_DECAL_RESPONSE_COLOR | PATH_TRACING_PAYLOAD_OUTPUT_FLAG_DECAL_RESPONSE_NORMAL | PATH_TRACING_PAYLOAD_OUTPUT_FLAG_DECAL_RESPONSE_ROUGHNESS);
-			}
-		}
-#endif
-		// Now that we know the real decal data, apply it
-		ApplyDecal(DecalPayload, OpaquePayload, PathState.Ray.Direction, PathState.GetPathRoughness());
-	}
-
-	InstanceInclusionMask = bUseCameraRayType ? PATHTRACER_MASK_CAMERA_TRANSLUCENT : PATHTRACER_MASK_INDIRECT_TRANSLUCENT;
+    if (OpaquePayload.IsDecalReceiver() && PathState.GetPathRoughness() < max(MeshDecalRoughnessCutoff, DecalRoughnessCutoff))
+    {
+        FDecalShaderPayload DecalPayload = InitDecalShaderPayload(PathState.Ray.Origin + OpaquePayload.HitT * PathState.Ray.Direction);
+        // Evaluate mesh decals and decal actors
+        EvaluateDecals(
+            PathState.Ray.Direction,
+            PathState.GetInstanceInclusionMaskOpaque() | PathState.GetInstanceInclusionMaskTranslucent(),
+            OpaquePayload.HitT,
+            PathState.GetPathRoughness(),
+            DecalPayload
+        );
+        // Handle d-buffer requests (will potentially re-trace the primary ray if needed)
+        PATH_TRACER_DECAL_PROCESS_DBUFFER(OpaquePayload, ApproximateCaustics, RISRandSample.z)
+        // Now that we know the real decal data, apply it
+        ApplyDecal(DecalPayload, OpaquePayload, ApproximateCaustics * PathState.GetPathRoughness());
+    }
 
 	if (OpaquePayload.IsHit())
 	{
 		PathState.Ray.TMax = asfloat(asuint(OpaquePayload.HitT) - 1);
 	}
-	
-#else // PATH_TRACER_TRACE_OPAQUE_FIRST
-
-	InstanceInclusionMask |= bUseCameraRayType ? PATHTRACER_MASK_CAMERA_TRANSLUCENT : PATHTRACER_MASK_INDIRECT_TRANSLUCENT;
-
-#endif
 
 	for (;;)
 	{
-		FPackedPathTracingPayload PackedPayload = InitPathTracingPayload(PathState.GetFirstScatterType(), ApproximateCaustics ? PathState.GetPathRoughness() : 0.0);
+		FPackedPathTracingPayload PackedPayload = InitPathTracingPayload(PathState.GetFirstScatterType(), ApproximateCaustics * PathState.GetPathRoughness());
 		PackedPayload.SetDBufferA(float4(0, 0, 0, 1));
 		PackedPayload.SetDBufferB(float4(0, 0, 0, 1));
 		PackedPayload.SetDBufferC(float4(0, 0, 0, 1));
 		PackedPayload.SetStochasticSlabRand(RISRandSample.z);
-#if PATH_TRACER_TRACE_OPAQUE_FIRST
 		if (OpaquePayload.IsHit())
 		{
 			const float3 ViewZ = View.ViewToTranslatedWorld[2].xyz;
@@ -624,7 +460,8 @@ FPackedPathTracingPayload TraceTransparentRay(inout FPathState PathState, int Bo
 			PackedPayload.SetFlag(PATH_TRACING_PAYLOAD_INPUT_FLAG_HAS_SCENE_DEPTH);
 			PackedPayload.SetSceneDepth(dot(TranslatedWorldPos, ViewZ));
 		}
-#endif
+
+        const uint InstanceInclusionMaskTranslucent = PathState.GetInstanceInclusionMaskTranslucent();
 
 #if PATH_TRACER_USE_SER 
 		{
@@ -632,17 +469,16 @@ FPackedPathTracingPayload TraceTransparentRay(inout FPathState PathState, int Bo
 			NvTraceRayHitObject(
 				TLAS,
 				RayFlags,
-				InstanceInclusionMask,
+				InstanceInclusionMaskTranslucent,
 				RAY_TRACING_SHADER_SLOT_MATERIAL,
 				RAY_TRACING_NUM_SHADER_SLOTS,
 				MissShaderIndex,
 				PathState.Ray.GetNativeDesc(),
 				PackedPayload,
 				Hit);
-			if (!bIsCameraRay)
-			{
-				NvReorderThread(Hit);
-			}
+		#if PATH_TRACER_KERNEL_TYPE != PATH_TRACER_KERNEL_CAMERA
+			NvReorderThread(Hit);
+		#endif
 			NvInvokeHitObject(TLAS, Hit, PackedPayload);
 		}
 #else
@@ -650,7 +486,7 @@ FPackedPathTracingPayload TraceTransparentRay(inout FPathState PathState, int Bo
 		TraceRay(
 			TLAS,
 			RayFlags,
-			InstanceInclusionMask,
+			InstanceInclusionMaskTranslucent,
 			RAY_TRACING_SHADER_SLOT_MATERIAL,
 			RAY_TRACING_NUM_SHADER_SLOTS,
 			MissShaderIndex,
@@ -658,13 +494,12 @@ FPackedPathTracingPayload TraceTransparentRay(inout FPathState PathState, int Bo
 			PackedPayload);
 #endif
 
-#if PATH_TRACER_TRACE_OPAQUE_FIRST
 		if (PackedPayload.IsMiss())
 		{
 			// If we miss the translucent geometry, the next hit is the opaque one
 			PackedPayload = OpaquePayload;
 		}
-#endif
+
 		FVolumeIntersectionList VolumeIsectList = VolumeIntersect(PathState.Ray.Origin, PathState.Ray.Direction, PathState.Ray.TMin, PathState.Ray.TMax, PathState.GetPathRoughness(), VolumeFlags);
 		if (VolumeIsectList.HitBlocker() &&
 			(PathState.GetFirstScatterType() == PATHTRACER_SCATTER_VOLUME ||  (VolumeFlags & PATH_TRACER_VOLUME_SHOW_PLANET_GROUND) != 0) &&
@@ -672,15 +507,16 @@ FPackedPathTracingPayload TraceTransparentRay(inout FPathState PathState, int Bo
 		{
 			// we didn't hit any real geometry, but we did hit the volume's blocker geometry
 			// create a virtual hit with it here
-			PackedPayload = VolumeGetBlockerHit(PathState.Ray.Origin, PathState.Ray.Direction, VolumeIsectList.BlockerHitT, bIsCameraRay);
+			PackedPayload = VolumeGetBlockerHit(PathState.Ray.Origin, PathState.Ray.Direction, VolumeIsectList.BlockerHitT, PATH_TRACER_KERNEL_TYPE == PATH_TRACER_KERNEL_CAMERA);
 		}
 
 		// Loop over lights to capture their contribution
 		// #dxr_todo: if we have lots of lights, having some hierarchical structure would be better ....
 		// number of directly visible lights for the first bounce
-		// after the first bounce, we don't need to include lights in the trace call
+#if PATH_TRACER_KERNEL_TYPE == PATH_TRACER_KERNEL_CAMERA
+		// Run this for camera rays only, after the first bounce, we don't need to include lights in the trace call
 		// because NEE handled it for us
-		for (uint LightId = 0, NumVisibleLights = bIsCameraRay ? SceneVisibleLightCount : 0; LightId < NumVisibleLights; ++LightId)
+		for (uint LightId = 0, NumVisibleLights = SceneVisibleLightCount; LightId < NumVisibleLights; ++LightId)
 		{
 			FRayDesc LightRay = PathState.Ray;
 			LightRay.TMax = PackedPayload.IsMiss() ? PathState.Ray.TMax : PackedPayload.HitT;
@@ -693,13 +529,8 @@ FPackedPathTracingPayload TraceTransparentRay(inout FPathState PathState, int Bo
 				//       but is not consistent with how reflections behave and the sorting order will be arbitrary
 				FPathTracingPayload LightHitPayload = (FPathTracingPayload)0; // clear all fields
 				LightHitPayload.HitT = LightHit.HitT;
-				LightHitPayload.Radiance = LightHit.Radiance;
-				if ((SceneLights[LightId].Flags & PATHTRACER_FLAG_TYPE_MASK) == PATHTRACING_LIGHT_SKY)
-				{
-					// UE-222576: cancel out scale factor that is baked into the texture for camera rays only
-					LightHitPayload.Radiance /= GetColor(LightId);
-				}
-				LightHitPayload.ShadingModelID = SHADINGMODELID_UNLIT;
+				LightHitPayload.Radiance = LightHit.Radiance * SceneLights[LightId].CameraColorScale;
+				LightHitPayload.PathTracingShadingModelID = PATH_TRACING_SHADINGMODELID_LAMBERT;
 				// light hits are fully transparent to match how the light loop works (the light surface does not cast a shadow)
 				LightHitPayload.BSDFOpacity = 1.0;
 				LightHitPayload.TransparencyColor = LightHit.HitT == RAY_DEFAULT_T_MAX ? 1.0 - BackgroundAlpha : 1.0;
@@ -707,6 +538,7 @@ FPackedPathTracingPayload TraceTransparentRay(inout FPathState PathState, int Bo
 				PackedPayload = PackPathTracingPayload(LightHitPayload);
 			}
 		}
+#endif
 
 		if (any(PathState.GetSigmaT() > 0))
 		{
@@ -714,7 +546,14 @@ FPackedPathTracingPayload TraceTransparentRay(inout FPathState PathState, int Bo
 			float4 ScatterData = PathState.GetSigmaSAndPhase();
 			float3 MediumAlbedo = select(SigmaT > 0, ScatterData.xyz / SigmaT, 0.0);
 			float3 ColorChannelPdf = PathState.PathThroughput * MediumAlbedo;
-			float ScatterT = !bLastBounce ? SampleSpectralTransmittance(PathState.RandSequence.Get1D(), SigmaT, ColorChannelPdf) : -1;
+			float ScatterT = -1; 
+			BRANCH
+			if (!bLastBounce && any(ColorChannelPdf > 0))
+			{
+				// Only sample scatter hits if we have some scattering albedo and this is not the last bounce (which only cares about emission)
+				float RandSample = PathState.RandSequence.Get1D();
+				ScatterT = SampleSpectralTransmittance(RandSample, SigmaT, ColorChannelPdf);
+			}
 			float HitT = PackedPayload.IsHit() ? PackedPayload.HitT : PathState.Ray.TMax;
 			if (ScatterT < 0)
 			{
@@ -820,11 +659,10 @@ FPackedPathTracingPayload TraceTransparentRay(inout FPathState PathState, int Bo
 					PathState.GetNormal()
 				);
 				HitSample = CloudPayload.GetVolumetricCallableShaderRISContext();
-				AccumulateRadiance(PathState.Radiance, CloudPayload.GetVolumetricCallableShaderOutputRadiance(), bIsCameraRay);
-				if (bIsCameraRay)
-				{
-					PathState.Alpha += CloudPayload.GetVolumetricCallableShaderOutputAlpha();
-				}
+				PathState.AccumulateRadiance(CloudPayload.GetVolumetricCallableShaderOutputRadiance());
+			#if PATH_TRACER_KERNEL_TYPE == PATH_TRACER_KERNEL_CAMERA
+				PathState.Alpha += CloudPayload.GetVolumetricCallableShaderOutputAlpha();
+			#endif
 				if (CloudPayload.HitT > 0)
 				{
 					// If we registered a hit, transfer it to the currently sampled payload
@@ -832,7 +670,7 @@ FPackedPathTracingPayload TraceTransparentRay(inout FPathState PathState, int Bo
 					FPathTracingPayload Result = (FPathTracingPayload)0; // clear all fields
 					Result.HitT = CloudPayload.HitT;
 					Result.TranslatedWorldPos = PathState.Ray.Origin + PathState.Ray.Direction * CloudPayload.HitT;
-					Result.ShadingModelID = SHADINGMODELID_MEDIUM;
+					Result.PathTracingShadingModelID = PATH_TRACING_SHADINGMODELID_MEDIUM;
 					Result.BSDFOpacity = 1.0;
 					Result.PrimitiveLightingChannelMask = 7;
 					Result.SetFrontFace();
@@ -861,7 +699,7 @@ FPackedPathTracingPayload TraceTransparentRay(inout FPathState PathState, int Bo
 				//  - we can't use analytic transmittance (need ray marching for throughput or emission)
 				//  - we are a camera ray and some volumes are flagged as holdouts
 				//  - this is not the last bounce, so we need to select a point for scattering
-				if (!bUseAnalyticTransmittance || (bIsCameraRay && bHaveHoldouts) || !bLastBounce)
+				if (!bUseAnalyticTransmittance || (PATH_TRACER_KERNEL_TYPE == PATH_TRACER_KERNEL_CAMERA && bHaveHoldouts) || !bLastBounce)
 				{
 					// remember the start of our interval before ray marching messes with it
 					float StartVolumeTMin = Interval.VolumeTMin;
@@ -873,7 +711,7 @@ FPackedPathTracingPayload TraceTransparentRay(inout FPathState PathState, int Bo
 					// TODO: This biases the result! Is there a better way to limit the number of steps?
 					for (int Step = 0; Step < MaxRaymarchSteps; Step++)
 					{
-						FVolumeTrackingResult TrackingResult = VolumeSampleDistance(PathThroughput, PathState.Ray.Origin, PathState.Ray.Direction, Interval, bIsCameraRay, PathState.RandSequence);
+						FVolumeTrackingResult TrackingResult = VolumeSampleDistance(PathThroughput, PathState.Ray.Origin, PathState.Ray.Direction, Interval, PATH_TRACER_KERNEL_TYPE == PATH_TRACER_KERNEL_CAMERA, PathState.RandSequence);
 						if (TrackingResult.Distance < 0)
 						{
 							break;
@@ -888,17 +726,16 @@ FPackedPathTracingPayload TraceTransparentRay(inout FPathState PathState, int Bo
 							float3 Ro = PathState.Ray.Origin;
 							float3 Rd = PathState.Ray.Direction;
 							float3 TranslatedWorldPos = Ro + Interval.VolumeTMin * Rd;
-							FVolumeShadedResult Result = VolumeGetDensity(TranslatedWorldPos, Interval.VolumeMask, bIsCameraRay);
+							FVolumeShadedResult Result = VolumeGetDensity(TranslatedWorldPos, TrackingResult.HeterogeneousVolumesIndex, Interval.VolumeMask, PATH_TRACER_KERNEL_TYPE == PATH_TRACER_KERNEL_CAMERA);
 
 							// clamp to make sure we never exceed the majorant (should not be the case, but need to avoid any possible numerical issues)
 							float3 SigmaT = min(Result.SigmaT, TrackingResult.SigmaBar);
 							float3 SigmaN = TrackingResult.SigmaBar - SigmaT;
 
-							if (bIsCameraRay)
-							{
-								float3 SigmaH = min(Result.SigmaH, SigmaT);
-								PathState.Alpha += Luminance(PathThroughput * (SigmaT - SigmaH));
-							}
+						#if PATH_TRACER_KERNEL_TYPE == PATH_TRACER_KERNEL_CAMERA
+							float3 SigmaH = min(Result.SigmaH, SigmaT);
+							PathState.Alpha += Luminance(PathThroughput * (SigmaT - SigmaH));
+						#endif
 
 							// if this is not the last bounce, consider the possibility of scattering to give us medium hits
 							if (!bLastBounce)
@@ -936,7 +773,7 @@ FPackedPathTracingPayload TraceTransparentRay(inout FPathState PathState, int Bo
 						}
 					}
 					// accumulate all at once so clamping applies to entire volume contribution
-					AccumulateRadiance(PathState.Radiance, VolumeRadiance, bIsCameraRay);
+					PathState.AccumulateRadiance(VolumeRadiance);
 					// restore interval start now that we are finished with ray marching
 					Interval.VolumeTMin = StartVolumeTMin;
 
@@ -967,63 +804,23 @@ FPackedPathTracingPayload TraceTransparentRay(inout FPathState PathState, int Bo
 		if (PackedPayload.IsMiss())
 		{
 			// Ray didn't hit any real geometry
-			if (bIsCameraRay)
-			{
-				PathState.Alpha += Luminance(PathState.PathThroughput) * BackgroundAlpha;
-			}
+		#if PATH_TRACER_KERNEL_TYPE == PATH_TRACER_KERNEL_CAMERA
+			PathState.Alpha += Luminance(PathState.PathThroughput) * BackgroundAlpha;
+		#endif
 			break;
 		}
 
-#if PATH_TRACER_TRACE_OPAQUE_FIRST == 0
-		if (PackedPayload.IsDecalReceiver() && PathState.GetPathRoughness() < max(MeshDecalRoughnessCutoff, DecalRoughnessCutoff))
-		{
-			FDecalShaderPayload DecalPayload = InitDecalShaderPayload(PathState.Ray.Origin + PackedPayload.HitT * PathState.Ray.Direction);
-			EvaluateDecals(PathState, PackedPayload.HitT, DecalPayload);
-#if USE_DBUFFER
-			if (PackedPayload.UsesDBufferLookup() && HasDecalData(DecalPayload))
-			{
-				if (EnableDBuffer)
-				{
-					// Retrace ray with DBuffer data
-					PackedPayload = InitPathTracingPayload(PathState.GetFirstScatterType(), ApproximateCaustics ? PathState.GetPathRoughness() : 0.0);
-
-					PackedPayload.SetDBufferA(DecalPayload.GetBaseColor());
-					PackedPayload.SetDBufferB(DecalPayload.GetWorldNormal());
-					PackedPayload.SetDBufferC(DecalPayload.GetMetallicSpecularRoughness());
-					PackedPayload.SetStochasticSlabRand(RISRandSample.z); // Must use same random value to get a consistent result to the first call
-					TraceRay(
-						TLAS,
-						RayFlags,
-						InstanceInclusionMask,
-						RAY_TRACING_SHADER_SLOT_MATERIAL,
-						RAY_TRACING_NUM_SHADER_SLOTS,
-						MissShaderIndex,
-						PathState.Ray.GetNativeDesc(),
-						PackedPayload);
-				}
-				else
-				{
-					// The user asked for a dbuffer lookup, but we have disabled the double-trace.
-					// Set all the decal response flags so we at least pickup some kind of response
-					// even if it won't be exactly what the user had in mind.
-					PackedPayload.SetFlag(PATH_TRACING_PAYLOAD_OUTPUT_FLAG_DECAL_RESPONSE_COLOR | PATH_TRACING_PAYLOAD_OUTPUT_FLAG_DECAL_RESPONSE_NORMAL | PATH_TRACING_PAYLOAD_OUTPUT_FLAG_DECAL_RESPONSE_ROUGHNESS);
-				}
-			}
-#endif
-			// Now that we know the real decal data, apply it
-			ApplyDecal(DecalPayload, PackedPayload, PathState.Ray.Direction, PathState.GetPathRoughness());
-		}
-#endif
-
-		if (!PackedPayload.IsHoldout() && bIsCameraRay)
+		#if PATH_TRACER_KERNEL_TYPE == PATH_TRACER_KERNEL_CAMERA
+		if (!PackedPayload.IsHoldout())
 		{
 			PathState.Alpha += Luminance(PathState.PathThroughput * (1.0 - PackedPayload.UnpackTransparencyColor()));
 		}
+		#endif
 
 		// add in surface emission
 		if (PathState.ShouldAccumulateEmissive())
 		{
-			AccumulateRadiance(PathState.Radiance, PathState.PathThroughput * PackedPayload.UnpackRadiance(), bIsCameraRay);
+			PathState.AccumulateRadiance(PathState.PathThroughput * PackedPayload.UnpackRadiance());
 		}
 
 		if (PackedPayload.HitT == RAY_DEFAULT_T_MAX)
@@ -1032,12 +829,14 @@ FPackedPathTracingPayload TraceTransparentRay(inout FPathState PathState, int Bo
 			break;
 		}
 
-		if (bIsCameraRay && PackedPayload.ShouldOutputDepth() && PathState.DepthZ == 0.0)
+	#if PATH_TRACER_KERNEL_TYPE == PATH_TRACER_KERNEL_CAMERA
+		if (PackedPayload.ShouldOutputDepth() && PathState.DepthZ == 0.0)
 		{
 			const float3 ViewZ = View.ViewToTranslatedWorld[2].xyz;
 			const float3 TranslatedWorldPos = PathState.Ray.Origin + PackedPayload.HitT * PathState.Ray.Direction;
 			PathState.DepthZ = dot(TranslatedWorldPos, ViewZ);
 		}
+	#endif
 
 		if (!bLastBounce)
 		{
@@ -1096,8 +895,8 @@ float3 TraceTransparentVisibilityRay(FRayDesc Ray, float PathRoughness, float Pr
 		return 1.0;
 	}
 
-	const uint RayFlags = RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_CLOSEST_HIT_SHADER;
-	const uint InstanceInclusionMask = PATHTRACER_MASK_SHADOW | (length2(Ray.Origin) < Pow2(PATH_TRACING_SKIP_HAIR_DISTANCE) ? PATHTRACER_MASK_HAIR_SHADOW : 0);
+    const uint RayFlags = RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_CLOSEST_HIT_SHADER | GetPathTracingHairRayFlags(Ray.Origin);
+	const uint InstanceInclusionMask = PATHTRACER_MASK_SHADOW;
 	const uint RayContributionToHitGroupIndex = RAY_TRACING_SHADER_SLOT_SHADOW;
 	const uint MultiplierForGeometryContributionToShaderIndex = RAY_TRACING_NUM_SHADER_SLOTS;
 
@@ -1182,11 +981,8 @@ FProbeResult TraceSSSProbeRay(FRayDesc Ray, inout int InterfaceCounter)
 		// TODO: use smaller payload + flag to skip shading work? (only want smooth+geo normals)
 		//       however supporting blockers would require some shading ...
 		//       
-		const uint RayFlags = 0;
-		const uint InstanceInclusionMask = PATHTRACER_MASK_ALL
-			- PATHTRACER_MASK_HAIR_SHADOW
-			- PATHTRACER_MASK_HAIR_INDIRECT
-			- PATHTRACER_MASK_HAIR_CAMERA; // Ignore hair strands for SSS rays
+		const uint RayFlags = RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES; // ignore procedural hair
+		const uint InstanceInclusionMask = PATHTRACER_MASK_SSS_RANDOM_WALK;
 		const uint MissShaderIndex = 0;
 		TraceRay(
 			TLAS,
@@ -1632,7 +1428,7 @@ bool ProcessSubsurfaceRandomWalk(inout FPathTracingPayload Payload, inout float3
 			Payload.WorldSmoothNormal = SignFlip * ProbeResult.WorldSmoothNormal;
 			Payload.WorldGeoNormal    = SignFlip * ProbeResult.WorldGeoNormal;
 			
-			Payload.ShadingModelID = SHADINGMODELID_NUM; // invalid value so that we get diffuse shading
+			Payload.PathTracingShadingModelID = PATH_TRACING_SHADINGMODELID_LAMBERT; // diffuse shading
 			Payload.BSDFOpacity = 1;
 			Payload.SetBaseColor(1.0);
 			Payload.TransparencyColor = 0;
@@ -1706,9 +1502,10 @@ FPathState CreatePathState(int2 PixelIndex, int2 TextureIndex)
 #endif
 
 	// Initialize ray and payload
+	float4 Jitter = Output.RandSequence.Get4D();
 	float2 ViewportUV;
 	{
-		float2 AAJitter = Output.RandSequence.Get2D();
+		float2 AAJitter = Jitter.xy;
 #if 0
 		// Tent filter
 		float2 P = 2 * AAJitter - 0.99999994f;
@@ -1727,7 +1524,7 @@ FPathState CreatePathState(int2 PixelIndex, int2 TextureIndex)
 	if (CameraLensRadius.y > 0)
 	{
 	    // DOF enabled - apply simple thin-lens model
-		float2 LensSample = Output.RandSequence.Get2D();
+		float2 LensSample = Jitter.zw;
 		float3 ViewX = View.ViewToTranslatedWorld[0].xyz;
 		float3 ViewY = View.ViewToTranslatedWorld[1].xyz;
 		float3 ViewZ = View.ViewToTranslatedWorld[2].xyz;
@@ -1755,7 +1552,7 @@ FPathState CreatePathState(int2 PixelIndex, int2 TextureIndex)
 	Output.SetSigmaSAndPhase(float3(StartingMediumData[3], StartingMediumData[4], StartingMediumData[5]), StartingMediumData[6]);
 	Output.SetFirstScatterType(PATHTRACER_SCATTER_CAMERA);
 
-	#if DEBUG_ENABLE
+	#if DEBUG_ENABLE && PATH_TRACER_KERNEL_TYPE == PATH_TRACER_KERNEL_CAMERA
 	Output.PixelCoord = LaunchIndex;
 	#endif
 
@@ -1773,8 +1570,6 @@ bool PathTracingKernel(inout FPathState PathState, int Bounce)
 	PathState.Radiance = TraceTransparentVisibilityRay(PathState.Ray, 0.0, 0.0, 0, true, true, PathState.RandSequence);
 	return false;
 #endif
-
-	const bool bIsCameraRay = Bounce == 0;
 
 	FVolumeSegment VolumeSegment = CreateEmptyVolumeSegment();
 	FPackedPathTracingPayload PackedPayload = TraceTransparentRay(
@@ -1816,7 +1611,7 @@ bool PathTracingKernel(inout FPathState PathState, int Bounce)
 		if (LightPickingCdfSum > 0.0)
 		{
 			// at least one light is overlapping with our ray, so we have a chance to sample it
-			float3 RandSample = PathState.RandSequence.Get3D();
+			float2 RandSample = PathState.RandSequence.Get2D();
 			int LightSampleLightId = 0;
 			float LightPickPdf = 0.0;
 			SelectLight(RandSample.x * LightPickingCdfSum, NumLights, LightPickingCdf, LightSampleLightId, LightPickPdf);
@@ -1877,7 +1672,7 @@ bool PathTracingKernel(inout FPathState PathState, int Bounce)
 							}
 							LightContrib *= TraceTransparentVisibilityRay(LightRay, 1.0, PathState.GetPathRoughness(), MissShaderIndex, bCastShadows, bCloudCastShadows, CloudFactor, PathState.RandSequence);
 
-							AccumulateRadiance(PathState.Radiance, LightContrib, bIsCameraRay);
+							PathState.AccumulateRadiance(LightContrib);
 						}
 					}
 				}
@@ -1902,7 +1697,7 @@ bool PathTracingKernel(inout FPathState PathState, int Bounce)
 							}
 							MaterialRay.TMax = LightResult.HitT;
 							LightContrib *= TraceTransparentVisibilityRay(MaterialRay, 1.0, PathState.GetPathRoughness(), MissShaderIndex, bCastShadows, bCloudCastShadows, CloudFactor, PathState.RandSequence);
-							AccumulateRadiance(PathState.Radiance, LightContrib, bIsCameraRay);
+							PathState.AccumulateRadiance(LightContrib);
 						}
 					}
 				}
@@ -1930,7 +1725,7 @@ bool PathTracingKernel(inout FPathState PathState, int Bounce)
 	}
 
 	// Don't treat internal volume scattering as a volume sample (so its not affected by those options in the lights)
-	const bool bIsVolumeSample = Payload.ShadingModelID == SHADINGMODELID_MEDIUM && !any(PathState.GetSigmaT() > 0);
+	const bool bIsVolumeSample = Payload.PathTracingShadingModelID == PATH_TRACING_SHADINGMODELID_MEDIUM && !any(PathState.GetSigmaT() > 0);
 
 	FLightLoopCount LightLoopCount = LightGridLookup(Payload.TranslatedWorldPos);
 	// If this is a volume sample, we have not forced the renderer to ignore volume segment sampling _and_ we aren't in an internal medium which does not use volume segments
@@ -1954,7 +1749,7 @@ bool PathTracingKernel(inout FPathState PathState, int Bounce)
 	FMaterialSample MaterialSample = SampleMaterial(-PathState.Ray.Direction, Payload, RandSample.xyz);
 
 	// Debug Printing
-	#if DEBUG_ENABLE
+	#if DEBUG_ENABLE && PATH_TRACER_KERNEL_TYPE == PATH_TRACER_KERNEL_CAMERA
 	FShaderPrintContext Ctx = InitShaderPrintContextAtCursor(PathState.PixelCoord, uint2(50, 50));
 	if (Ctx.bIsActive)
 	{
@@ -1962,7 +1757,7 @@ bool PathTracingKernel(inout FPathState PathState, int Bounce)
 		Print(Ctx, TEXT("Pixel Coord : "), FontWhite); Print(Ctx, PathState.PixelCoord, FontYellow); Newline(Ctx);
 
 		// Example of debugging :
-		#if SUBSTRATE_ENABLED
+		#if SUBSTRATE_PATH_TRACING_GLINTS
 		PrintLineN(Ctx, Payload.GlintValue);
 		PrintLineN(Ctx, Payload.GlintUV);
 		PrintLineN(Ctx, Payload.GlintUVdx);
@@ -2003,11 +1798,11 @@ bool PathTracingKernel(inout FPathState PathState, int Bounce)
 			int LightId;
 			float LightPickPdf = 0;
 
-			SelectLight(RandSample.x * LightPickingCdfSum, LightLoopCount.NumLights, LightPickingCdf, LightId, LightPickPdf);
+			SelectLight(RandSample.z * LightPickingCdfSum, LightLoopCount.NumLights, LightPickingCdf, LightId, LightPickPdf);
 			LightPickPdf /= LightPickingCdfSum;
 
 			LightId = GetLightId(LightId, LightLoopCount);
-			FLightSample LightSample = SampleLight(LightId, RandSample.yz, TranslatedWorldPos, WorldNormal);
+			FLightSample LightSample = SampleLight(LightId, RandSample.xy, TranslatedWorldPos, WorldNormal);
 
 			LightSample.RadianceOverPdf /= LightPickPdf;
 			LightSample.Pdf *= LightPickPdf;
@@ -2022,7 +1817,7 @@ bool PathTracingKernel(inout FPathState PathState, int Bounce)
 				LightRay.TMax = LightSample.Distance;
 				ApplyRayBias(LightRay.Origin, Payload.HitT, SignedPositionBias * Payload.WorldGeoNormal);
 
-				float AvgRoughness = ApproximateCaustics ? GetAverageRoughness(Payload) : 0.0;
+				float AvgRoughness = ApproximateCaustics * GetAverageRoughness(Payload);
 
 				if (bIsVolumeSample)
 				{
@@ -2054,7 +1849,7 @@ bool PathTracingKernel(inout FPathState PathState, int Bounce)
 					const uint MissShaderIndex = GetLightMissShaderIndex(LightId);
 					LightContrib *= TraceTransparentVisibilityRay(LightRay, AvgRoughness, PathState.GetPathRoughness(), MissShaderIndex, bCastShadows, bCloudCastShadows, CloudFactor, PathState.RandSequence);
 
-					AccumulateRadiance(PathState.Radiance, LightContrib, bIsCameraRay);
+					PathState.AccumulateRadiance(LightContrib);
 				}
 			}
 		}
@@ -2213,12 +2008,11 @@ bool PathTracingKernel(inout FPathState PathState, int Bounce)
 				const bool bCloudCastShadows = bIsVolumeSample ? true : CastsCloudShadow(LightId);
 				const float CloudFactor = bIsVolumeSample ? Payload.GetCloudFactor() : 1.0;
 				const uint MissShaderIndex = GetLightMissShaderIndex(LightId);
-				const float ShadowRayRoughness = ApproximateCaustics ? PathState.GetPathRoughness() : 0.0;
+                const float ShadowRayRoughness = ApproximateCaustics * PathState.GetPathRoughness();
 				LightContrib *= TraceTransparentVisibilityRay(LightRay, ShadowRayRoughness, PreviousPathRoughness, MissShaderIndex, bCastShadows, bCloudCastShadows, CloudFactor, PathState.RandSequence);
-				AccumulateRadiance(PathState.Radiance, LightContrib, bIsCameraRay);
+				PathState.AccumulateRadiance(LightContrib);
 			}
 		}
-
 	}
 
 #if PATH_TRACER_USE_CLOUD_SHADER

@@ -11,6 +11,7 @@
 #include "EntitySystem/MovieSceneEntitySystemRunner.h"
 #include "EntitySystem/MovieSceneEntitySystemTask.h"
 #include "MovieScene.h"
+#include "MovieSceneAnimationMixerTrack.h"
 #include "MovieSceneTracksComponentTypes.h"
 #include "Sections/MovieSceneSkeletalAnimationSection.h"
 #include "Tracks/MovieSceneSkeletalAnimationTrack.h"
@@ -36,8 +37,11 @@
 #include "AnimSequencerInstanceProxy.h"
 #include "Animation/AnimSequence.h"
 #include "Animation/AnimRootMotionProvider.h"
+#include "Animation/AnimationAsset.h"
+#include "Animation/AnimationInstanceScope.h"
+#include "Animation/AnimNotifyQueue.h"
 #include "BonePose.h"
-#include "DecompressionTools.h"
+#include "EvaluationVM/Tasks/DecompressionTools.h"
 #include "EvaluationVM/EvaluationVM.h"
 #include "EvaluationVM/KeyframeState.h"
 #include "Animation/BuiltInAttributeTypes.h"
@@ -88,7 +92,7 @@ struct FSkeletalAnimMixerMutation : IMovieSceneEntityMutation
 			AnimMixerComponents->Task,
 			AnimMixerComponents->MixerEntry,
 			AnimMixerComponents->RootMotionSettings,
-			AnimMixerComponents->Tags.RequiresBlending
+			AnimMixerComponents->MirrorTable
 		});
 	}
 
@@ -119,6 +123,9 @@ struct FSkeletalAnimMixerMutation : IMovieSceneEntityMutation
 		TComponentWriter<TSharedPtr<FAnimNextEvaluationTask>> OutTasks = Allocation->WriteComponents(AnimMixerComponents->Task, WriteContext);
 		TComponentWriter<int32> OutPriorities = Allocation->WriteComponents(AnimMixerComponents->Priority, WriteContext);
 		TComponentWriter<FMovieSceneRootMotionSettings> OutRootMotionSettings = Allocation->WriteComponents(AnimMixerComponents->RootMotionSettings, WriteContext);
+		TOptionalComponentReader<TObjectPtr<UMovieSceneAnimationMixerLayer>> OptMixerLayers = Allocation->TryReadComponents(AnimMixerComponents->MixerLayer);
+		
+		TComponentWriter<TObjectPtr<UMirrorDataTable>> OutMirrorTables = Allocation->WriteComponents(AnimMixerComponents->MirrorTable, WriteContext);
 		for (int32 Index = 0; Index < Num; ++Index)
 		{
 			// Initialize a null (empty) task, will be written during evaluation
@@ -127,18 +134,12 @@ struct FSkeletalAnimMixerMutation : IMovieSceneEntityMutation
 			const FMovieSceneSkeletalAnimationComponentData& SkeletalAnim = SkeletalAnimationData[Index];
 			if (SkeletalAnim.Section)
 			{
-				if (SkeletalAnim.Section->MixedAnimationTarget.IsValid())
+				// If we're not on a mixer layer, set a default target and priority
+				if (!OptMixerLayers || !OptMixerLayers[Index])
 				{
-					// Set the assigned target
-					OutAnimTargets[Index] = SkeletalAnim.Section->MixedAnimationTarget;
-				}
-				else
-				{
-					// Set a default target
 					OutAnimTargets[Index] = TInstancedStruct<FMovieSceneMixedAnimationTarget>::Make();
+					OutPriorities[Index] = -100000;
 				}
-
-				OutPriorities[Index] = SkeletalAnim.Section->MixedAnimationPriority;
 
 				UMovieSceneCommonAnimationTrack* Track = SkeletalAnim.Section->GetTypedOuter<UMovieSceneCommonAnimationTrack>();
 				UMovieSceneSkeletalAnimationTrack* SkelAnimTrack = Cast<UMovieSceneSkeletalAnimationTrack>(Track);
@@ -149,6 +150,12 @@ struct FSkeletalAnimMixerMutation : IMovieSceneEntityMutation
 					LegacySwapRootBone = SkelAnimTrack->SwapRootBone;
 				}
 				OutRootMotionSettings[Index].LegacySwapRootBone = LegacySwapRootBone;
+				// Only apply the legacy section MirrorDataTable if set; otherwise
+				// preserve the value from the mirroring decoration (if any).
+				if (SkeletalAnim.Section->Params.MirrorDataTable)
+				{
+					OutMirrorTables[Index] = SkeletalAnim.Section->Params.MirrorDataTable;
+				}
 
 				if (bCapturePreAnimatedState)
 				{
@@ -184,6 +191,11 @@ struct FSkeletalAnimMixerMutation : IMovieSceneEntityMutation
 					{
 						OutRootMotionSettings[Index].bHasRootMotionOverride = true;
 					}
+				}
+
+				if (UAnimSequence* AnimSequence = Cast<UAnimSequence>(SkeletalAnim.Section ? SkeletalAnim.Section->Params.Animation.Get() : nullptr))
+				{
+					OutRootMotionSettings[Index].bForceRootLock = AnimSequence->bForceRootLock && AnimSequence->bEnableRootMotion;
 				}
 			}
 		}
@@ -238,8 +250,6 @@ struct FGatherMixableSkeletalAnimations
 		TRead<FMovieSceneSkeletalAnimationComponentData> SkeletalAnimations,
 		TReadOptional<FFrameTime> OptionalEvalTimes,
 		TWriteOptional<FMovieSceneRootMotionSettings> OptionalRootMotionSettings,
-		const double* OptLocationX, const double* OptLocationY, const double* OptLocationZ,
-		const double* OptRotationX, const double* OptRotationY, const double* OptRotationZ,
 		TWrite<TSharedPtr<FAnimNextEvaluationTask>> EvalTask) const
 	{
 		// Gather all the skeletal animations currently active in all sequences.
@@ -359,9 +369,34 @@ struct FGatherMixableSkeletalAnimations
 			AnimData.bFireNotifies = bFireNotifies && !AnimParams.bSkipAnimNotifiers && !bLooped;
 			// TODO: We want to allow for additive to be set on the section properties
 			AnimData.bAdditive = AnimData.AnimSequence.IsValid() ? AnimData.AnimSequence->IsValidAdditive() : false;
+			AnimData.bSuppressForceRootLock = OptionalRootMotionSettings && OptionalRootMotionSettings[Index].bForceRootLock;
 
-			// TODO: Need to create a mirroring task and add that if appropriate
-			// TODO: Notifies- perhaps this should be a part of the animnext side of things?
+
+			AnimData.PendingNotifies.Reset();
+
+			const float MoveDelta = EvalTime - PreviousEvalTime;
+			if (AnimData.bFireNotifies && !FMath::IsNearlyZero(MoveDelta))
+			{
+				// Per-section player ID so UAnimInstance's ActiveAnimNotifyState diff can
+				// distinguish two sections playing the same UAnimSequence on the same mesh.
+				const uint32 AssetPlayerInstanceID = HashCombine(
+					GetTypeHash(FObjectKey(AnimSection)),
+					GetTypeHash(FObjectKey(SkeletalMeshComponent)));
+
+				// Populate the notify references' context data directly. FAnimTickRecord::MakeContextData
+				// would be more natural but it inlines a private Engine helper we can't link against.
+				FAnimTickRecord StubRecord;
+				StubRecord.SourceAsset = AnimSequence;
+
+				FAnimNotifyContext NotifyContext(StubRecord);
+				AnimSequence->GetAnimNotifies(PreviousEvalTime, MoveDelta, NotifyContext);
+
+				for (FAnimNotifyEventReference& Ref : NotifyContext.ActiveNotifies)
+				{
+					Ref.AddContextData<UE::Anim::FAnimNotifyAssetPlayerInstanceContext>(AssetPlayerInstanceID);
+				}
+				AnimData.PendingNotifies = MoveTemp(NotifyContext.ActiveNotifies);
+			}
 
 			if (!EvalTask[Index].IsValid())
 			{ 
@@ -370,22 +405,6 @@ struct FGatherMixableSkeletalAnimations
 			}
 			TSharedPtr<FMovieSceneSkeletalAnimationEvaluationTask> AnimTask = StaticCastSharedPtr<FMovieSceneSkeletalAnimationEvaluationTask>(EvalTask[Index]);
 			AnimTask->AnimationData = AnimData;
-
-			if (OptionalRootMotionSettings)
-			{
-				FVector  CurrentLocation = OptionalRootMotionSettings[Index].RootLocation;
-				FRotator CurrentRotation = OptionalRootMotionSettings[Index].RootRotation.Rotator();
-
-				if (OptLocationX) { CurrentLocation.X = OptLocationX[Index]; }
-				if (OptLocationY) { CurrentLocation.Y = OptLocationY[Index]; }
-				if (OptLocationZ) { CurrentLocation.Z = OptLocationZ[Index]; }
-				if (OptRotationX) { CurrentRotation.Roll  = OptRotationX[Index]; }
-				if (OptRotationY) { CurrentRotation.Pitch = OptRotationY[Index]; }
-				if (OptRotationZ) { CurrentRotation.Yaw   = OptRotationZ[Index]; }
-
-				OptionalRootMotionSettings[Index].RootLocation = CurrentLocation;
-				OptionalRootMotionSettings[Index].RootRotation = CurrentRotation.Quaternion();
-			}
 		}
 	}
 
@@ -405,6 +424,17 @@ void FMovieSceneSkeletalAnimationEvaluationTask::Execute(UE::UAF::FEvaluationVM&
 {
 	using namespace UE::UAF;
 	using namespace UE::MovieScene;
+
+	if (VM.GetActiveNamedSet())
+	{
+		// TODO: Implement with new attribute runtime
+		FValueBundleStack Collection(VM.GetActiveNamedSet());
+		Collection.InitWithValueSpace(FValueSpace(EValueSpaceType::Local));
+
+		VM.PushValue(ATTRIBUTE_STACK_NAME, MakeUnique<FValueBundle>(MoveTemp(Collection)));
+		return;
+	}
+
 	FAnimMixerComponentTypes* AnimMixerComponents = FAnimMixerComponentTypes::Get();
 	if (const UAnimSequence* AnimSequencePtr = AnimationData.AnimSequence.Get())
 	{
@@ -414,40 +444,72 @@ void FMovieSceneSkeletalAnimationEvaluationTask::Execute(UE::UAF::FEvaluationVM&
 
 		const bool bExtractRootMotion = AnimationData.RootMotionOverride.IsSet();
 		FAnimExtractContext ExtractionContext(AnimationData.ToPosition, bExtractRootMotion, DeltaTime, false);
+#if WITH_EDITOR
+		// When the extraction task will handle root motion, suppress Force Root Lock
+		// during pose evaluation so the root bone retains its actual motion.
+		ExtractionContext.bIgnoreRootLock = AnimationData.bSuppressForceRootLock;
+#endif
 
 		FKeyframeState Keyframe = VM.MakeUninitializedKeyframe(bIsAdditive);
 
-		const bool bUseRawData = FDecompressionTools::ShouldUseRawData(AnimSequencePtr, Keyframe.Pose);
-		const bool bUseRootMotion = AnimSequencePtr->bEnableRootMotion;
-
-		TOptional<FTransform> RootBoneTransform;
-		const int32 RootIndex = Keyframe.Pose.GetRefPose().GetLODBoneIndexFromSkeletonBoneIndex(0);
+		const bool bUseRawData = FDecompressionTools::ShouldUseRawData(AnimSequencePtr, ExtractionContext);
 
 		if (EnumHasAnyFlags(VM.GetFlags(), EEvaluationFlags::Bones))
 		{
 			FDecompressionTools::GetAnimationPose(AnimSequencePtr, ExtractionContext, Keyframe.Pose, bUseRawData);
 
+			// Legacy root motion override: the common animation track pre-computes root motion
+			// transforms and passes them in via RootMotionOverride.
 			if (AnimationData.RootMotionOverride.IsSet())
 			{
-				int32 PoseIndex = INDEX_NONE;
 				if (!AnimationData.RootMotionOverride->bBlendFirstChildOfRoot)
 				{
-					PoseIndex = Keyframe.Pose.GetRefPose().GetLODBoneIndexFromSkeletonBoneIndex(0);
+					// Standard root motion: apply the override to bone 0 and store it
+					// as the RootTransformAttribute so FAnimNextExtractRootMotionTask
+					// (which should not be created for legacy overrides) is not needed.
+					const int32 PoseIndex = Keyframe.Pose.GetRefPose().GetLODBoneIndexFromSkeletonBoneIndex(0);
+					if (PoseIndex != INDEX_NONE)
+					{
+						Keyframe.Pose.LocalTransformsView[PoseIndex] = AnimationData.RootMotionOverride->RootMotion;
+					}
+
+					FTransformAnimationAttribute* RootMotionAttribute = Keyframe.Attributes.FindOrAdd<FTransformAnimationAttribute>(AnimMixerComponents->RootTransformAttributeId);
+					FFloatAnimationAttribute* RootMotionWeight = Keyframe.Attributes.FindOrAdd<FFloatAnimationAttribute>(AnimMixerComponents->RootTransformWeightAttributeId);
+					RootMotionAttribute->Value = AnimationData.RootMotionOverride->RootMotion;
+					RootMotionWeight->Value = 1.f;
+
+					const int32 RootIndex = Keyframe.Pose.GetRefPose().GetLODBoneIndexFromSkeletonBoneIndex(0);
+					if (RootIndex != INDEX_NONE)
+					{
+						Keyframe.Pose.LocalTransformsView[RootIndex] = FTransform::Identity;
+					}
 				}
 				else if (AnimationData.RootMotionOverride->ChildBoneIndex != INDEX_NONE)
 				{
-					PoseIndex = Keyframe.Pose.GetRefPose().GetLODBoneIndexFromSkeletonBoneIndex(AnimationData.RootMotionOverride->ChildBoneIndex);
-				}
-				if (PoseIndex != INDEX_NONE)
-				{
-					Keyframe.Pose.LocalTransformsView[PoseIndex] = AnimationData.RootMotionOverride->RootMotion;
-				}
-			}
+					// Blend-first-child-of-root: the pre-computed transform targets a
+					// child bone, not the root. Apply the override to the child bone.
+					// The root bone's animated value is extracted separately as root
+					// motion so SwapRootBone still works (the old code path applied
+					// SwapRootBone independently after setting the child bone).
+					const int32 ChildPoseIndex = Keyframe.Pose.GetRefPose().GetLODBoneIndexFromSkeletonBoneIndex(AnimationData.RootMotionOverride->ChildBoneIndex);
+					if (ChildPoseIndex != INDEX_NONE)
+					{
+						Keyframe.Pose.LocalTransformsView[ChildPoseIndex] = AnimationData.RootMotionOverride->RootMotion;
+					}
 
-			// Extract the root motion if we've chosen that option
-			if (bUseRootMotion)
-			{
-				RootBoneTransform = Keyframe.Pose.LocalTransformsView[RootIndex];
+					// Extract the root bone's animated value as root motion and zero
+					// it, mirroring what SwapRootBone did in the old code path.
+					const int32 RootIndex = Keyframe.Pose.GetRefPose().GetLODBoneIndexFromSkeletonBoneIndex(0);
+					if (RootIndex != INDEX_NONE)
+					{
+						FTransformAnimationAttribute* RootMotionAttribute = Keyframe.Attributes.FindOrAdd<FTransformAnimationAttribute>(AnimMixerComponents->RootTransformAttributeId);
+						FFloatAnimationAttribute* RootMotionWeight = Keyframe.Attributes.FindOrAdd<FFloatAnimationAttribute>(AnimMixerComponents->RootTransformWeightAttributeId);
+						RootMotionAttribute->Value = Keyframe.Pose.LocalTransformsView[RootIndex];
+						RootMotionWeight->Value = 1.f;
+
+						Keyframe.Pose.LocalTransformsView[RootIndex] = FTransform::Identity;
+					}
+				}
 			}
 		}
 
@@ -459,40 +521,6 @@ void FMovieSceneSkeletalAnimationEvaluationTask::Execute(UE::UAF::FEvaluationVM&
 		if (EnumHasAnyFlags(VM.GetFlags(), EEvaluationFlags::Attributes))
 		{
 			FDecompressionTools::GetAnimationAttributes(AnimSequencePtr, ExtractionContext, Keyframe.Pose.GetRefPose(), Keyframe.Attributes, bUseRawData);
-		}
-
-		// Trajectory is currently held as an attribute
-		if (EnumHasAnyFlags(VM.GetFlags(), EEvaluationFlags::Attributes | EEvaluationFlags::Trajectory))
-		{
-			// We intentionally do not use IAnimRootMotionProvider here to sample root motion:
-			//     We don't want to emit and blend RootMotionDelta attributes for every pose in the mixer,
-			//     we want to blend absolute RootMotionTransform attributes, and emit the final RootMotionDelta
-			//     attribute once, after all blending has been performed. This allows us to blend seamlessly with
-			//     world-space transforms from gamplay
-
-			// If we haven't already grabbed the root transform, grab it here in case we're not doing the full bone sample
-			if (!RootBoneTransform.IsSet())
-			{
-				if (AnimationData.RootMotionOverride.IsSet())
-				{
-					RootBoneTransform = AnimationData.RootMotionOverride->RootMotion;
-				}
-				else if (bUseRootMotion)
-				{
-					RootBoneTransform = AnimSequencePtr->ExtractRootTrackTransform(FAnimExtractContext(AnimationData.ToPosition), nullptr);
-				}
-			}
-		}
-
-		if (RootBoneTransform.IsSet())
-		{
-			Keyframe.Pose.LocalTransformsView[RootIndex] = FTransform::Identity;
-
-			FTransformAnimationAttribute* RootMotionAttribute        = Keyframe.Attributes.FindOrAdd<FTransformAnimationAttribute>(AnimMixerComponents->RootTransformAttributeId);
-			FFloatAnimationAttribute*     RootMotionWeight           = Keyframe.Attributes.FindOrAdd<FFloatAnimationAttribute>(AnimMixerComponents->RootTransformWeightAttributeId);
-
-			RootMotionAttribute->Value = RootBoneTransform.GetValue();
-			RootMotionWeight->Value = 1.f;
 		}
 
 		VM.PushValue(KEYFRAME_STACK_NAME, MakeUnique<FKeyframeState>(MoveTemp(Keyframe)));
@@ -594,12 +622,6 @@ void UMovieSceneMixedSkeletalAnimationSystem::OnSchedulePersistentTasks(UE::Movi
 		.Read(TrackComponents->SkeletalAnimation)
 		.ReadOptional(BuiltInComponents->EvalTime)
 		.WriteOptional(AnimMixerComponents->RootMotionSettings)
-		.ReadOptional(BuiltInComponents->DoubleResult[0]) // Root Offset X
-		.ReadOptional(BuiltInComponents->DoubleResult[1]) // Root Offset Y
-		.ReadOptional(BuiltInComponents->DoubleResult[2]) // Root Offset Z
-		.ReadOptional(BuiltInComponents->DoubleResult[3]) // Root Rotation Offset X
-		.ReadOptional(BuiltInComponents->DoubleResult[4]) // Root Rotation Offset Y
-		.ReadOptional(BuiltInComponents->DoubleResult[5]) // Root Rotation Offset Z
 		.Write(AnimMixerComponents->Task)
 		.FilterAll( { TrackComponents->Tags.AnimMixerPoseProducer })
 		.FilterNone({ BuiltInComponents->Tags.Ignored})

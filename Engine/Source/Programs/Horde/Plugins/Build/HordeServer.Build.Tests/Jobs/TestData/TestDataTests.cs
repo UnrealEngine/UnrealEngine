@@ -3,6 +3,7 @@
 using System.Security.Claims;
 using EpicGames.Horde;
 using EpicGames.Horde.Commits;
+using EpicGames.Horde.Issues;
 using EpicGames.Horde.Jobs;
 using EpicGames.Horde.Jobs.Graphs;
 using EpicGames.Horde.Jobs.Templates;
@@ -41,7 +42,8 @@ namespace HordeServer.Tests.Jobs.TestData
 
 		TestDataController? _testDataController;
 
-		// override DeviceController with valid user
+		// override TestDataController with valid user
+		[System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "MSTEST0036:Do not use shadowing", Justification = "<Pending>")]
 		private new TestDataController TestDataController
 		{
 			get
@@ -77,6 +79,7 @@ namespace HordeServer.Tests.Jobs.TestData
 			StreamConfig streamConfig = new StreamConfig { Id = streamId, Name = streamName };
 			streamConfig.Tabs.Add(new TabConfig { Title = "General", Templates = new List<TemplateId> { new TemplateId("test-template") } });
 			streamConfig.Templates.Add(new TemplateRefConfig { Id = new TemplateId("test-template") });
+			streamConfig.Workflows.Add(new HordeServer.Issues.WorkflowConfig() { Id = new WorkflowId("test-workflow"), ReportChannel = "some-channel" });
 			return streamConfig;
 		}
 
@@ -95,11 +98,14 @@ namespace HordeServer.Tests.Jobs.TestData
 
 			await SetConfigAsync(globalConfig);
 
+			NodeAnnotations workflowAnnotations = new NodeAnnotations();
+			workflowAnnotations.WorkflowId = new WorkflowId("test-workflow-id");
+
 			List<INode> nodes = new List<INode>();
-			nodes.Add(MockNode("Update Version Files", NodeAnnotations.Empty));
-			nodes.Add(MockNode("Compile UnrealHeaderTool Win64", NodeAnnotations.Empty));
-			nodes.Add(MockNode("Compile ShooterGameEditor Win64", NodeAnnotations.Empty));
-			nodes.Add(MockNode("Cook ShooterGame Win64", NodeAnnotations.Empty));
+			nodes.Add(MockNode("Update Version Files", workflowAnnotations));
+			nodes.Add(MockNode("Compile UnrealHeaderTool Win64", workflowAnnotations));
+			nodes.Add(MockNode("Compile ShooterGameEditor Win64", workflowAnnotations));
+			nodes.Add(MockNode("Cook ShooterGame Win64", workflowAnnotations));
 
 			Mock<INodeGroup> grp = new Mock<INodeGroup>(MockBehavior.Strict);
 			grp.SetupGet(x => x.Nodes).Returns(nodes);
@@ -130,6 +136,8 @@ namespace HordeServer.Tests.Jobs.TestData
 					step.SetupGet(x => x.NodeIdx).Returns(nodeIdx);
 					step.SetupGet(x => x.LogId).Returns(logFile.Id);
 					step.SetupGet(x => x.StartTimeUtc).Returns(DateTime.UtcNow + time);
+					step.SetupGet(x => x.Name).Returns(@group.Nodes[nodeIdx].Name);
+					step.SetupGet(x => x.Annotations).Returns(@group.Nodes[nodeIdx].Annotations);
 
 					steps.Add(step.Object);
 				}
@@ -396,6 +404,7 @@ namespace HordeServer.Tests.Jobs.TestData
 			Assert.IsTrue(testnames.Any(t => t.Key == "UE.Automation(Group:Editor) EngineTest"));
 			Assert.IsTrue(testnames.Any(t => t.Key == "UE.Automation(Group:Editor) Lyra"));
 			Assert.AreEqual("Editor", testnames[0].Name);
+			Assert.IsNull(testnames[0].Team);
 
 			GetMetadataRequest metaRequest = new GetMetadataRequest() { Entries = new() { { "Platform", "Win64" } } };
 			ActionResult<List<GetTestMetadataResponse>> metaResult = await TestDataController.GetTestMetadataV2Async(metaRequest);
@@ -427,7 +436,8 @@ namespace HordeServer.Tests.Jobs.TestData
 			Assert.AreEqual(3, tests[0].Phases.Count);
 			Assert.IsTrue(tests[0].Phases.Any(i => i.Name == "EditConditionParser.EvaluateBool"));
 			Assert.IsTrue(tests[0].Phases.Any(i => i.Name == "Editor.Failing.Test"));
-			string phaseId = tests[0].Phases.First(i => i.Name == "Editor.Failing.Test").Id.ToString();
+			GetPhaseResponse phase = tests[0].Phases.First(i => i.Name == "Editor.Failing.Test");
+			string phaseId = phase.Id.ToString();
 
 			GetTestSessionsRequest sessionsRequest = new GetTestSessionsRequest() { StreamIds = streamIds.ToList(), TestIds = testnames.Select(t => t.Id.ToString()).ToList() };
 			ActionResult<List<GetTestSessionResponse>> testSessionResult = await TestDataController.GetTestSessionsV2Async(sessionsRequest);
@@ -437,6 +447,13 @@ namespace HordeServer.Tests.Jobs.TestData
 			Assert.AreEqual(6, sessions.Count);
 			Assert.AreEqual(TestOutcome.Failure, sessions[0].Outcome);
 			Assert.IsTrue(sessions[0].TagIds?.All(id => tags.Any(t => t.Id == id)));
+			Assert.IsNull(sessions[0].RecipeId);
+
+			Assert.IsNotNull(sessions[0].ErrorFingerprints);
+			Assert.AreEqual(1, sessions[0].ErrorFingerprints!.Count);
+			GetErrorFingerprintResponse errorFingerprint = sessions[0].ErrorFingerprints![0];
+			Assert.AreEqual(1, errorFingerprint.Phases.Count);
+			Assert.AreEqual(phase.Key, errorFingerprint.Phases[0]);
 
 			GetPhaseSessionsRequest phaseSessionRequest = new GetPhaseSessionsRequest() { StreamIds = streamIds.ToList(), PhaseIds = tests.SelectMany(t => t.Phases.Select(p => p.Id)).ToList() };
 			ActionResult<List<GetTestPhaseSessionResponse>> phaseSessionResult = await TestDataController.GetTestPhaseSessionsV2Async(phaseSessionRequest);
@@ -446,6 +463,8 @@ namespace HordeServer.Tests.Jobs.TestData
 			Assert.AreEqual(15, phaseSessions.Count);
 			Assert.AreEqual(TestPhaseOutcome.Failed, phaseSessions.First(p => p.PhaseRef == phaseId).Outcome);
 			Assert.IsTrue(phaseSessions.Any(s => s.TagIds?.All(id => tags.Any(t => t.Id == id)) ?? false));
+
+			Assert.IsTrue(phaseSessions.First(p => p.PhaseRef == phaseId).ErrorFingerprint == errorFingerprint.Key);
 
 			// Get the sessions for one phase in one stream
 			phaseSessionRequest = new GetPhaseSessionsRequest() { StreamIds = [streamIds[0]], PhaseIds = [tests[0].Phases[0].Id] };
@@ -470,6 +489,380 @@ namespace HordeServer.Tests.Jobs.TestData
 			Assert.IsNotNull(testDataIds);
 			Assert.IsNotNull(testDataIds.Value);
 			Assert.AreEqual(4, testDataIds.Value.Count);
+		}
+
+		[TestMethod]
+		public async Task SessionReportTestV2RecipeAsync()
+		{
+			await TestDataService.StartAsync(CancellationToken.None);
+
+			string[] streamIds = new string[] { _mainStreamId.ToString(), _releaseStreamId.ToString() };
+
+			IJob job = CreateJob(_mainStreamId, 105, "Test Build", _graph);
+			IJobStep step = job.Batches[0].Steps[0];
+			IJob job2 = CreateJob(_releaseStreamId, 105, "Test Build", _graph);
+			IJobStep step2 = job2.Batches[0].Steps[0];
+			IJob job3 = CreateJob(_mainStreamId, 106, "Test Build", _graph);
+			IJobStep step3 = job3.Batches[0].Steps[0];
+
+			BsonDocument testData = BsonDocument.Parse(String.Join('\n', _sessionTestDataV2Lines4));
+			List<(string key, BsonDocument)> data = new List<(string key, BsonDocument)>();
+			foreach (BsonValue item in testData.GetValue("items").AsBsonArray.ToList())
+			{
+				BsonDocument value = item.AsBsonDocument.GetValue("data").AsBsonDocument;
+				data.Add((item.AsBsonDocument.GetValue("key").AsString, value));
+			}
+
+			BsonDocument testData2 = BsonDocument.Parse(String.Join('\n', _sessionTestDataV2Lines4));
+			List<(string key, BsonDocument)> data2 = new List<(string key, BsonDocument)>();
+			foreach (BsonValue item in testData2.GetValue("items").AsBsonArray.ToList())
+			{
+				BsonDocument value = item.AsBsonDocument.GetValue("data").AsBsonDocument;
+				data2.Add((item.AsBsonDocument.GetValue("key").AsString, value));
+			}
+
+			await TestDataCollectionV2.AddAsync(job, step, data.ToArray());
+			await TestDataCollectionV2.AddAsync(job2, step2, data.ToArray());
+			await TestDataCollectionV2.AddAsync(job3, step3, data2.ToArray());
+
+			await TestDataService.TickForTestingAsync();
+
+			GetStreamTestsRequest streamRequest = new GetStreamTestsRequest() { StreamIds = streamIds.ToList() };
+			ActionResult<List<GetTestSessionStreamResponse>> streamResult = await TestDataController.GetTestStreamsV2Async(streamRequest);
+			Assert.IsNotNull(streamResult);
+			Assert.IsNotNull(streamResult.Value);
+			List<GetTestSessionStreamResponse> streams = streamResult.Value;
+			Assert.AreNotEqual(0, streams.Count);
+
+			GetTestsRequest testRequest = new GetTestsRequest() { TestIds = streams[0].Tests.Select(t => t.Id).ToList() };
+			ActionResult<List<GetTestNameResponse>> testnameResult = await TestDataController.GetTestNameRefV2Async(testRequest);
+			Assert.IsNotNull(testnameResult);
+			Assert.IsNotNull(testnameResult.Value);
+			List<GetTestNameResponse> testnames = testnameResult.Value;
+			Assert.AreEqual(1, testnames.Count);
+			Assert.IsTrue(testnames.Any(t => t.Key == "UE.Automation(Group:Editor) Lyra"));
+			Assert.AreEqual("Editor", testnames[0].Name);
+			Assert.AreEqual("UE", testnames[0].Team);
+			Assert.AreEqual("UE Functional Test", testnames[0].Harness);
+			Assert.AreEqual("test intent", testnames[0].Intent);
+			Assert.AreEqual("functional", testnames[0].Profile);
+
+			GetTestRecipesRequest recipeRequest = new GetTestRecipesRequest() { TestIds = testnames.Select(t => t.Id).ToList() };
+			ActionResult<List<GetTestRecipeResponse>> recipeResult = await TestDataController.GetTestRecipeRefV2Async(recipeRequest);
+			Assert.IsNotNull(recipeResult);
+			Assert.IsNotNull(recipeResult.Value);
+			List<GetTestRecipeResponse> testRecipes = recipeResult.Value;
+			Assert.AreEqual(2, testRecipes.Count);
+			Assert.AreEqual("test-workflow-id", testRecipes[0].WorkflowId);
+			Assert.AreEqual(_mainStreamId.ToString(), testRecipes[0].StreamId);
+			Assert.AreEqual("test-template", testRecipes[0].JobTemplateId);
+			Assert.AreEqual("Update Version Files", testRecipes[0].JobStep);
+			Assert.AreEqual(10, testRecipes[0].TimeoutMinutes);
+			Assert.IsTrue(testRecipes[0].Params?.Any(p => p.Key == "group" && p.Value.Equals("editor")));
+			Assert.IsTrue(testRecipes[0].Params?.Any(p => p.Key == "project" && p.Value.Equals("Lyra")));
+
+			Assert.AreEqual(_releaseStreamId.ToString(), testRecipes[1].StreamId);
+
+			GetTestSessionsRequest sessionsRequest = new GetTestSessionsRequest() { StreamIds = streamIds.ToList(), TestIds = testnames.Select(t => t.Id.ToString()).ToList() };
+			ActionResult<List<GetTestSessionResponse>> testSessionResult = await TestDataController.GetTestSessionsV2Async(sessionsRequest);
+			Assert.IsNotNull(testSessionResult);
+			Assert.IsNotNull(testSessionResult.Value);
+			List<GetTestSessionResponse> sessions = testSessionResult.Value;
+			Assert.AreEqual(3, sessions.Count);
+			Assert.AreEqual(testRecipes[0].Id, sessions[0].RecipeId);
+		}
+
+		[TestMethod]
+		public async Task SessionReportTestV2AuditAsync()
+		{
+			await TestDataService.StartAsync(CancellationToken.None);
+
+			string[] streamIds = new string[] { _mainStreamId.ToString(), _releaseStreamId.ToString() };
+
+			IJob job = CreateJob(_mainStreamId, 105, "Test Build", _graph);
+			IJobStep step = job.Batches[0].Steps[0];
+			IJob job2 = CreateJob(_releaseStreamId, 105, "Test Build", _graph);
+			IJobStep step2 = job2.Batches[0].Steps[0];
+			IJob job3 = CreateJob(_mainStreamId, 106, "Test Build", _graph);
+			IJobStep step3 = job3.Batches[0].Steps[0];
+
+			BsonDocument testData = BsonDocument.Parse(String.Join('\n', _sessionTestDataV2Lines4));
+			List<(string key, BsonDocument)> data = new List<(string key, BsonDocument)>();
+			foreach (BsonValue item in testData.GetValue("items").AsBsonArray.ToList())
+			{
+				BsonDocument value = item.AsBsonDocument.GetValue("data").AsBsonDocument;
+				data.Add((item.AsBsonDocument.GetValue("key").AsString, value));
+			}
+
+			BsonDocument testData2 = BsonDocument.Parse(String.Join('\n', _sessionTestDataV2Lines2));
+			List<(string key, BsonDocument)> data2 = new List<(string key, BsonDocument)>();
+			foreach (BsonValue item in testData2.GetValue("items").AsBsonArray.ToList())
+			{
+				BsonDocument value = item.AsBsonDocument.GetValue("data").AsBsonDocument;
+				data2.Add((item.AsBsonDocument.GetValue("key").AsString, value));
+			}
+
+			await TestDataCollectionV2.AddAsync(job, step, data.ToArray());
+			await TestDataCollectionV2.AddAsync(job2, step2, data.ToArray());
+			await TestDataCollectionV2.AddAsync(job3, step3, data2.ToArray());
+
+			await TestDataService.TickForTestingAsync();
+
+			GetStreamTestsRequest streamRequest = new GetStreamTestsRequest() { StreamIds = streamIds.ToList() };
+			ActionResult<List<GetTestSessionStreamResponse>> streamResult = await TestDataController.GetTestStreamsV2Async(streamRequest);
+			Assert.IsNotNull(streamResult);
+			Assert.IsNotNull(streamResult.Value);
+			List<GetTestSessionStreamResponse> streams = streamResult.Value;
+			Assert.AreNotEqual(0, streams.Count);
+			Assert.AreEqual(2, streams[0].Tests.Count);
+			Assert.IsNull(streams[0].Tests[0].Intent);
+			Assert.AreEqual("UE", streams[0].Tests[0].Team);
+
+			GetTestAuditRequest testRequestAll = new GetTestAuditRequest() { TestIds = streams[0].Tests.Select(t => t.Id).ToList() };
+			ActionResult<List<GetTestAuditResponse>> testauditResult = await TestDataController.GetTestAuditsV2Async(testRequestAll);
+			Assert.IsNotNull(testauditResult);
+			Assert.IsNotNull(testauditResult.Value);
+			List<GetTestAuditResponse> testaudits = testauditResult.Value;
+			Assert.AreEqual(0, testaudits.Count);
+
+			string? userIdString = TestDataController.HttpContext.User.GetUserId()?.ToString();
+
+			// Add one entry for a test id
+			DateTime auditDate = DateTime.UtcNow;
+			string testId1 = streams[0].Tests.FirstOrDefault()!.Id;
+			AddTestAuditRequest testAuditPostRequest = new AddTestAuditRequest()
+			{
+				TestId = testId1,
+				Notes = "Some audit notes",
+				LastAuditDate = auditDate,
+			};
+			ActionResult<GetTestAuditResponse> testauditPostResult = await TestDataController.AddTestAuditV2Async(testAuditPostRequest);
+			Assert.IsNotNull(testauditPostResult);
+			Assert.IsNotNull(testauditPostResult.Value);
+			GetTestAuditResponse testauditPost = testauditPostResult.Value;
+			Assert.AreEqual(testId1, testauditPost.TestId);
+			Assert.AreEqual("Some audit notes", testauditPost.Notes);
+			Assert.AreEqual(auditDate, testauditPost.LastAuditDate);
+			Assert.AreEqual(true, testauditPost.EnableSchedule);
+			Assert.AreEqual(userIdString, testauditPost.UserId);
+			Assert.IsTrue(testauditPost.UserInputDate > auditDate);
+			Assert.IsNull(testauditPost.Intent);
+
+			// Add a second entry for another test id
+			string testId2 = streams[0].Tests[1].Id;
+			AddTestAuditRequest testAuditPostRequest2 = new AddTestAuditRequest()
+			{
+				TestId = testId2,
+				Notes = "Some audit notes 2",
+				LastAuditDate = auditDate,
+			};
+			testauditPostResult = await TestDataController.AddTestAuditV2Async(testAuditPostRequest2);
+			Assert.IsNotNull(testauditPostResult);
+			Assert.IsNotNull(testauditPostResult.Value);
+			GetTestAuditResponse testauditPost2 = testauditPostResult.Value;
+			Assert.AreEqual(testId2, testauditPost2.TestId);
+			Assert.AreEqual("Some audit notes 2", testauditPost2.Notes);
+			Assert.AreEqual(auditDate, testauditPost2.LastAuditDate);
+			Assert.AreEqual(true, testauditPost2.EnableSchedule);
+			Assert.IsNull(testauditPost2.Intent);
+
+			// Check history output
+			GetTestAuditRequest testRequestOne = new GetTestAuditRequest() { TestIds = [testId1] };
+			testauditResult = await TestDataController.GetTestAuditsV2Async(testRequestOne);
+			Assert.IsNotNull(testauditResult);
+			Assert.IsNotNull(testauditResult.Value);
+			testaudits = testauditResult.Value;
+			Assert.AreEqual(1, testaudits.Count);
+			testauditPost = testaudits[0];
+			Assert.AreEqual(testId1, testauditPost.TestId);
+			Assert.AreEqual("Some audit notes", testauditPost.Notes);
+			Assert.AreEqual(auditDate.ToString(), testauditPost.LastAuditDate.ToString());
+			Assert.AreEqual(true, testauditPost.EnableSchedule);
+			Assert.IsNull(testauditPost.Intent);
+			Assert.AreEqual(userIdString, testauditPost.UserId);
+			Assert.IsTrue(testauditPost.UserInputDate > auditDate);
+
+			// Add one more entry for first test id
+			testAuditPostRequest = new AddTestAuditRequest()
+			{
+				TestId = testId1,
+				Notes = "Some audit notes updated",
+				Intent = "Test intent",
+				Team = "TeamTest",
+				Owner = userIdString,
+				Customers = [userIdString!],
+				Notifications = new Dictionary<string, string>(){ { _mainStreamId.ToString(), "test-workflow1" } , { _releaseStreamId.ToString(), "test-workflow2" } }
+			};
+			testauditPostResult = await TestDataController.AddTestAuditV2Async(testAuditPostRequest);
+			Assert.IsNotNull(testauditPostResult);
+			Assert.IsNotNull(testauditPostResult.Value);
+			testauditPost = testauditPostResult.Value;
+			Assert.AreEqual(testId1, testauditPost.TestId);
+			Assert.AreEqual("Some audit notes updated", testauditPost.Notes);
+			Assert.AreEqual("Test intent", testauditPost.Intent);
+			Assert.AreEqual("TeamTest", testauditPost.Team);
+
+			// Check history output with time range for one test
+			testauditResult = await TestDataController.GetTestAuditsV2Async(testRequestOne, DateTimeOffset.UtcNow.AddHours(-1));
+			Assert.IsNotNull(testauditResult);
+			Assert.IsNotNull(testauditResult.Value);
+			testaudits = testauditResult.Value;
+			Assert.AreEqual(2, testaudits.Count);
+			Assert.IsNull(testaudits[0].LastAuditDate);
+			Assert.AreEqual(auditDate.ToString(), testaudits[1].LastAuditDate.ToString());
+
+			// Check history output for latest for 2 tests
+			testRequestOne = new GetTestAuditRequest() { TestIds = [testId1, testId2] };
+			testauditResult = await TestDataController.GetTestAuditsV2Async(testRequestOne);
+			Assert.IsNotNull(testauditResult);
+			Assert.IsNotNull(testauditResult.Value);
+			testaudits = testauditResult.Value;
+			Assert.AreEqual(2, testaudits.Count);
+			Assert.IsTrue(testRequestOne.TestIds.All(t => testaudits.Any( a => a.TestId == t)));
+			testauditPost = testaudits[0];
+			Assert.AreEqual("Some audit notes updated", testauditPost.Notes);
+			Assert.AreEqual(userIdString, testauditPost.Owner);
+			Assert.IsTrue(testauditPost.Customers?.All(c => c == userIdString));
+			Assert.IsTrue(streamIds.All(s => testauditPost.Notifications?.Any(n => n.Key == s) ?? false));
+			Assert.IsTrue(new List<string>(["test-workflow1", "test-workflow2"]).All(w => testauditPost.Notifications?.Any(n => n.Value == w) ?? false));
+			Assert.IsNull(testauditPost.LastAuditDate);
+			Assert.AreEqual("Test intent", testauditPost.Intent);
+			Assert.AreEqual("TeamTest", testauditPost.Team);
+
+			// Check test stream update
+			streamRequest = new GetStreamTestsRequest() { StreamIds = streamIds.ToList() };
+			streamResult = await TestDataController.GetTestStreamsV2Async(streamRequest);
+			Assert.IsNotNull(streamResult);
+			Assert.IsNotNull(streamResult.Value);
+			streams = streamResult.Value;
+			Assert.AreEqual(2, streams.Count);
+			Assert.AreEqual("TeamTest", streams[0].Tests[0].Team);
+		}
+
+		[TestMethod]
+		public async Task TestHealthReportAsync()
+		{
+			await TestDataService.StartAsync(CancellationToken.None);
+
+			string[] streamIds = new string[] { _mainStreamId.ToString(), _releaseStreamId.ToString() };
+
+			IJob job = CreateJob(_mainStreamId, 105, "Test Build", _graph);
+			IJobStep step = job.Batches[0].Steps[0];
+			IJob job2 = CreateJob(_releaseStreamId, 105, "Test Build", _graph);
+			IJobStep step2 = job2.Batches[0].Steps[0];
+			IJob job3 = CreateJob(_mainStreamId, 106, "Test Build", _graph);
+			IJobStep step3 = job3.Batches[0].Steps[0];
+			IJob job4 = CreateJob(_releaseStreamId, 107, "Test Build", _graph);
+			IJobStep step4 = job4.Batches[0].Steps[0];
+
+			BsonDocument testData = BsonDocument.Parse(String.Join('\n', _sessionTestDataV2Lines5));
+			List<(string key, BsonDocument)> data = new List<(string key, BsonDocument)>();
+			foreach (BsonValue item in testData.GetValue("items").AsBsonArray.ToList())
+			{
+				BsonDocument value = item.AsBsonDocument.GetValue("data").AsBsonDocument;
+				data.Add((item.AsBsonDocument.GetValue("key").AsString, value));
+			}
+
+			BsonDocument testData2 = BsonDocument.Parse(String.Join('\n', _sessionTestDataV2Lines4));
+			List<(string key, BsonDocument)> data2 = new List<(string key, BsonDocument)>();
+			foreach (BsonValue item in testData2.GetValue("items").AsBsonArray.ToList())
+			{
+				BsonDocument value = item.AsBsonDocument.GetValue("data").AsBsonDocument;
+				data2.Add((item.AsBsonDocument.GetValue("key").AsString, value));
+			}
+
+			await TestDataCollectionV2.AddAsync(job, step, data.ToArray());
+			await TestDataCollectionV2.AddAsync(job2, step2, data.ToArray());
+			await TestDataCollectionV2.AddAsync(job3, step3, data2.ToArray());
+
+			await TestDataService.TickForTestingAsync();
+
+			string? userIdString = TestDataController.HttpContext.User.GetUserId()?.ToString();
+
+			GetStreamTestsRequest streamRequest = new GetStreamTestsRequest() { StreamIds = streamIds.ToList() };
+			ActionResult<List<GetTestSessionStreamResponse>> streamResult = await TestDataController.GetTestStreamsV2Async(streamRequest);
+			Assert.IsNotNull(streamResult);
+			Assert.IsNotNull(streamResult.Value);
+			List<GetTestSessionStreamResponse> streams = streamResult.Value;
+			Assert.AreNotEqual(0, streams.Count);
+			string streamId1 = streams[0].StreamId;
+			string[] testIds = streams.SelectMany(s => s.Tests.Select(t => t.Id)).Distinct().ToArray();
+			Assert.AreEqual(1, testIds.Length);
+			string testId1 = testIds[0];
+
+			AddTestAuditRequest testAuditPostRequest = new AddTestAuditRequest()
+			{
+				TestId = testId1,
+				Owner = userIdString,
+				Customers = [userIdString!],
+				Notifications = new Dictionary<string, string>() { { _mainStreamId.ToString(), "test-workflow" }, { _releaseStreamId.ToString(), "test-workflow" } }
+			};
+			await TestDataController.AddTestAuditV2Async(testAuditPostRequest);
+
+			GetTestHealthReportRequest testRequestOne = new GetTestHealthReportRequest() { StreamIds = [streamId1], TestIds = [testId1] };
+			ActionResult<List<GetTestHealthReportResponse>> testHealthReports = await TestDataController.GetTestHealthReportsV2Async(testRequestOne);
+
+			Assert.IsNotNull(testHealthReports);
+			Assert.IsNotNull(testHealthReports.Value);
+			List<GetTestHealthReportResponse> reports = testHealthReports.Value;
+			Assert.AreEqual(0, reports.Count);
+
+			await TestHealthService.TickForTestingAsync();
+
+			testHealthReports = await TestDataController.GetTestHealthReportsV2Async(testRequestOne);
+
+			Assert.IsNotNull(testHealthReports);
+			Assert.IsNotNull(testHealthReports.Value);
+			reports = testHealthReports.Value;
+			Assert.AreEqual(1, reports.Count);
+
+			GetTestHealthReportRequest testRequestAll = new GetTestHealthReportRequest() { StreamIds = streamIds.ToList() };
+			testHealthReports = await TestDataController.GetTestHealthReportsV2Async(testRequestAll);
+
+			Assert.IsNotNull(testHealthReports);
+			Assert.IsNotNull(testHealthReports.Value);
+			reports = testHealthReports.Value;
+			Assert.AreEqual(2, reports.Count);
+
+			Assert.AreEqual(true, reports[0].IsHealthy);
+			Assert.AreEqual("Fair", reports[0].State);
+			Assert.AreEqual(33, reports[0].SuccessRate);
+			Assert.AreEqual(25, reports[0].CatastrophicFailureRate);
+			Assert.AreEqual(25, reports[0].RedundantErrorRate);
+			Assert.IsNull(reports[0].NotificationLastDate);
+
+			Assert.AreEqual(false, reports[1].IsHealthy);
+			Assert.AreEqual("Unstable[3 stars]", reports[1].State);
+			Assert.AreEqual(0, reports[1].SuccessRate);
+			Assert.AreEqual(33, reports[1].CatastrophicFailureRate);
+			Assert.AreEqual(0, reports[1].RedundantErrorRate);
+			Assert.IsNotNull(reports[1].NotificationLastDate);
+
+			// Add another run that should improve only the unstable test
+			await TestDataCollectionV2.AddAsync(job4, step4, data2.ToArray());
+			await TestDataService.TickForTestingAsync();
+			await TestHealthService.TickForTestingAsync(true);
+
+			testHealthReports = await TestDataController.GetTestHealthReportsV2Async(testRequestAll);
+
+			Assert.IsNotNull(testHealthReports);
+			Assert.IsNotNull(testHealthReports.Value);
+			reports = testHealthReports.Value;
+			Assert.AreEqual(2, reports.Count);
+
+			Assert.AreEqual(true, reports[0].IsHealthy);
+			Assert.AreEqual("Fair", reports[0].State);
+			Assert.AreEqual(33, reports[0].SuccessRate);
+			Assert.AreEqual(25, reports[0].CatastrophicFailureRate);
+			Assert.AreEqual(25, reports[0].RedundantErrorRate);
+			Assert.IsNull(reports[0].NotificationLastDate);
+
+			Assert.AreEqual(true, reports[1].IsHealthy);
+			Assert.AreEqual("Fair", reports[1].State);
+			Assert.AreEqual(33, reports[1].SuccessRate);
+			Assert.AreEqual(25, reports[1].CatastrophicFailureRate);
+			Assert.AreEqual(25, reports[1].RedundantErrorRate);
+			Assert.IsNull(reports[1].NotificationLastDate);
 		}
 
 		private readonly string[] _simpleTestDataLines =
@@ -1038,6 +1431,201 @@ namespace HordeServer.Tests.Jobs.TestData
 			@"                        ""eventStreamPath"": ""Engine/Programs/AutomationTool/Saved/Logs/UE.EditorAutomation(RunTest=Group_Editor)_(Win64_Development_Editor)/EventStreams/62d99b42.json""",
 			@"                   }",
 			@"                ]",
+			@"                ""metadata"": {",
+			@"                    ""Platform"": ""Win64"",",
+ 			@"                    ""BuildTarget"": ""Editor"",",
+			@"                    ""Configuration"": ""Development"",",
+ 			@"                    ""Project"": ""Lyra"",",
+			@"                    ""RHI"": ""default""",
+			@"                }",
+			@"                ""devices"": {",
+			@"                  ""9AF6B8CC484096D351EC56ABDFBB919F"": {",
+			@"                    ""name"": ""M-SIHLOYQHDOUKO"",",
+			@"                    ""appInstanceLogPath"": ""Engine/Programs/AutomationTool/Saved/Logs/UE.EditorAutomation(RunTest=Group_Editor)_(Win64_Development_Editor)/Editor/EditorOutput.log"",",
+			@"                    ""metadata"": {",
+			@"                      ""platform"": ""WindowsEditor"",",
+			@"                      ""os_version"": ""Windows 10 (22H2) [10.0.19045.5487] "",",
+			@"                      ""model"": ""Default"",",
+			@"                      ""gpu"": ""Parsec Virtual Display Adapter"",",
+			@"                      ""cpumodel"": ""AMD EPYC 7R32"",",
+			@"                      ""ram_in_gb"": ""127"",",
+			@"                      ""render_mode"": ""D3D12_SM6"",",
+			@"                      ""rhi"": ""D3D12 (SM6)""",
+			@"                    }",
+			@"                  }",
+			@"                },",
+			@"            }",
+			@"        }",
+			@"    ]",
+			@"}"
+		};
+
+		private readonly string[] _sessionTestDataV2Lines4 =
+		{
+			@"{",
+			@"  ""items"": [",
+			@"        {",
+			@"            ""key"": ""UE.Automation(Group:Editor) Lyra"",",
+			@"            ""data"": {",
+			@"   		      ""version"" : 2,",
+			@"                ""summary"": {",
+			@"                   ""testName"": ""Editor"",",
+			@"        		     ""dateTime"": ""2025-03-03T18:14:04"",",
+			@"		             ""timeElapseSec"": 207.02324,",
+			@"                   ""commandline"": ""run ue.automation -group=editor -project=Lyra"",",
+			@"        		     ""phasesTotalCount"": 3,",
+			@"		             ""phasesSucceededCount"": 2,",
+			@"        		     ""phasesUndefinedCount"": 0,",
+			@"		             ""phasesFailedCount"": 1",
+			@"        		  },",
+			@"                ""phases"": [",
+			@"                    {",
+			@"                        ""key"": ""874a6711"",",
+			@"                        ""name"": ""EditConditionParser.EvaluateBitFlags"",",
+			@"                        ""dateTime"": ""2025-03-03T18:07:55"",",
+			@"                        ""timeElapseSec"": 0.0879574,",
+			@"                        ""outcome"": ""Success"",",
+			@"                        ""deviceKeys"": [",
+			@"                            ""9AF6B8CC484096D351EC56ABDFBB919F""",
+			@"                        ]",
+			@"                    },",
+			@"                    {",
+			@"                        ""key"": ""03f772e3"",",
+			@"                        ""name"": ""EditConditionParser.EvaluateBool"",",
+			@"                        ""dateTime"": ""2025-03-03T18:08:08"",",
+			@"                        ""timeElapseSec"": 0.008163903,",
+			@"                        ""outcome"": ""Success"",",
+			@"                        ""deviceKeys"": [",
+			@"                            ""9AF6B8CC484096D351EC56ABDFBB919F""",
+			@"                        ]",
+			@"                   },",
+			@"                   {",
+			@"                        ""key"": ""62d99b42"",",
+			@"                        ""name"": ""Editor.Failing.Test"",",
+			@"                        ""dateTime"": ""2025-03-03T18:08:14"",",
+			@"                        ""timeElapseSec"": 0.1961886,",
+			@"                        ""outcome"": ""Failed"",",
+			@"                        ""errorFingerprint"": ""a6efc189"",",
+			@"                        ""deviceKeys"": [",
+			@"                            ""9AF6B8CC484096D351EC56ABDFBB919F""",
+			@"                        ],",
+			@"                        ""eventStreamPath"": ""Engine/Programs/AutomationTool/Saved/Logs/UE.EditorAutomation(RunTest=Group_Editor)_(Win64_Development_Editor)/EventStreams/62d99b42.json""",
+			@"                   }",
+			@"                ]",
+			@"                ""description"": {",
+			@"                    ""intent"": ""test intent"",",
+ 			@"                    ""profile"": ""functional"",",
+			@"                    ""harness"": ""UE Functional Test"",",
+ 			@"                    ""team"": ""UE""",
+			@"                }",
+			@"                ""recipe"": {",
+			@"                    ""nodeClass"": ""testClass"",",
+ 			@"                    ""version"": ""1.0.0"",",
+ 			@"                    ""timeoutMinutes"": 10,",
+			@"                    ""harness"": ""UE Functional Test"",",
+ 			@"                    ""params"": {",
+			@"                      ""group"": ""editor"",",
+			@"                      ""project"": ""Lyra""",
+			@"                    }",
+			@"                }",
+			@"                ""metadata"": {",
+			@"                    ""Platform"": ""Win64"",",
+ 			@"                    ""BuildTarget"": ""Editor"",",
+			@"                    ""Configuration"": ""Development"",",
+ 			@"                    ""Project"": ""Lyra"",",
+			@"                    ""RHI"": ""default""",
+			@"                }",
+			@"                ""devices"": {",
+			@"                  ""9AF6B8CC484096D351EC56ABDFBB919F"": {",
+			@"                    ""name"": ""M-SIHLOYQHDOUKO"",",
+			@"                    ""appInstanceLogPath"": ""Engine/Programs/AutomationTool/Saved/Logs/UE.EditorAutomation(RunTest=Group_Editor)_(Win64_Development_Editor)/Editor/EditorOutput.log"",",
+			@"                    ""metadata"": {",
+			@"                      ""platform"": ""WindowsEditor"",",
+			@"                      ""os_version"": ""Windows 10 (22H2) [10.0.19045.5487] "",",
+			@"                      ""model"": ""Default"",",
+			@"                      ""gpu"": ""Parsec Virtual Display Adapter"",",
+			@"                      ""cpumodel"": ""AMD EPYC 7R32"",",
+			@"                      ""ram_in_gb"": ""127"",",
+			@"                      ""render_mode"": ""D3D12_SM6"",",
+			@"                      ""rhi"": ""D3D12 (SM6)""",
+			@"                    }",
+			@"                  }",
+			@"                },",
+			@"            }",
+			@"        }",
+			@"    ]",
+			@"}"
+		};
+
+		private readonly string[] _sessionTestDataV2Lines5 =
+		{
+			@"{",
+			@"  ""items"": [",
+			@"        {",
+			@"            ""key"": ""UE.Automation(Group:Editor) Lyra"",",
+			@"            ""data"": {",
+			@"   		      ""version"" : 2,",
+			@"                ""summary"": {",
+			@"                   ""testName"": ""Editor"",",
+			@"        		     ""dateTime"": ""2025-03-03T18:14:04"",",
+			@"		             ""timeElapseSec"": 207.02324,",
+			@"                   ""commandline"": ""run ue.automation -group=editor -project=Lyra"",",
+			@"        		     ""phasesTotalCount"": 3,",
+			@"		             ""phasesSucceededCount"": 0,",
+			@"        		     ""phasesUndefinedCount"": 1,",
+			@"		             ""phasesFailedCount"": 2",
+			@"        		  },",
+			@"                ""phases"": [",
+			@"                    {",
+			@"                        ""key"": ""874a6711"",",
+			@"                        ""name"": ""EditConditionParser.EvaluateBitFlags"",",
+			@"                        ""dateTime"": ""2025-03-03T18:07:55"",",
+			@"                        ""timeElapseSec"": 0.0879574,",
+			@"                        ""outcome"": ""Failed"",",
+			@"                        ""errorFingerprint"": ""a6efc189"",",
+			@"                        ""deviceKeys"": [",
+			@"                            ""9AF6B8CC484096D351EC56ABDFBB919F""",
+			@"                        ]",
+			@"                    },",
+			@"                    {",
+			@"                        ""key"": ""03f772e3"",",
+			@"                        ""name"": ""EditConditionParser.EvaluateBool"",",
+			@"                        ""dateTime"": ""2025-03-03T18:08:08"",",
+			@"                        ""timeElapseSec"": 0.008163903,",
+			@"                        ""outcome"": ""Failed"",",
+			@"                        ""errorFingerprint"": ""a6efc188"",",
+			@"                        ""deviceKeys"": [",
+			@"                            ""9AF6B8CC484096D351EC56ABDFBB919F""",
+			@"                        ]",
+			@"                   },",
+			@"                   {",
+			@"                        ""key"": ""62d99b42"",",
+			@"                        ""name"": ""Editor.Failing.Test"",",
+			@"                        ""dateTime"": ""2025-03-03T18:08:14"",",
+			@"                        ""timeElapseSec"": 0.1961886,",
+			@"                        ""outcome"": ""Failed"",",
+			@"                        ""errorFingerprint"": ""a6efc180"",",
+			@"                        ""deviceKeys"": [",
+			@"                            ""9AF6B8CC484096D351EC56ABDFBB919F""",
+			@"                        ],",
+			@"                   }",
+			@"                ]",
+			@"                ""description"": {",
+			@"                    ""intent"": ""test intent"",",
+ 			@"                    ""profile"": ""functional"",",
+			@"                    ""harness"": ""UE Functional Test"",",
+ 			@"                    ""team"": ""UE""",
+			@"                }",
+			@"                ""recipe"": {",
+			@"                    ""nodeClass"": ""testClass"",",
+ 			@"                    ""version"": ""1.0.0"",",
+ 			@"                    ""timeoutMinutes"": 10,",
+			@"                    ""harness"": ""UE Functional Test"",",
+ 			@"                    ""params"": {",
+			@"                      ""group"": ""editor"",",
+			@"                      ""project"": ""Lyra""",
+			@"                    }",
+			@"                }",
 			@"                ""metadata"": {",
 			@"                    ""Platform"": ""Win64"",",
  			@"                    ""BuildTarget"": ""Editor"",",

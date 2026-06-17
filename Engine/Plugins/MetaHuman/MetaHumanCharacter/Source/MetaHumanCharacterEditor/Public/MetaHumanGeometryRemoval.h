@@ -6,6 +6,7 @@
 
 #include "Containers/ArrayView.h"
 #include "Misc/NotNull.h"
+#include "Math/IntVector.h"
 
 struct FImage;
 class FText;
@@ -76,5 +77,56 @@ namespace UE::MetaHuman::GeometryRemoval
 		int32 LODIndex,
 		const FHiddenFaceMapImage& HiddenFaceMap,
 		TConstArrayView<FName> MaterialSlotsToProcess = TConstArrayView<FName>());
+
+	// --------------------------------------------------------------------------------
+	// Low-level utilities shared with other code that needs to remove hidden geometry
+	//
+	// Sharing this functionality here allows us to have precisely consistent behavior
+	// across different code systems.
+	// --------------------------------------------------------------------------------
+
+	/**
+	 * Samples a hidden face map image at the given pixel coordinates.
+	 */
+	float METAHUMANCHARACTEREDITOR_API SampleHiddenFaceMap(const FImage& Image, int32 PixelX, int32 PixelY);
+
+	/**
+	 * Converts a UV coordinate to pixel coordinates in a hidden face map image.
+	 */
+	FIntVector2 METAHUMANCHARACTEREDITOR_API GetHiddenFaceMapPixelForUV(const FVector2f& UV, float ResX, float ResY);
+
+	/**
+	 * Returns true if the triangle (identified by its three UV coordinates) should be
+	 * hidden (fully hidden) according to the hidden face map.
+	 *
+	 * A triangle is stripped only if every pixel that overlaps it has a value at or below
+	 * MaxCullValue. Pixel-triangle overlap is tested precisely, not just by bounding box.
+	 *
+	 * UVs are wrapped to the 0-1 range internally. Triangles that cross an integer UV
+	 * boundary will be handled incorrectly (known limitation).
+	 */
+	bool METAHUMANCHARACTEREDITOR_API ShouldHideTriangle(
+		const FVector2f& UvA,
+		const FVector2f& UvB,
+		const FVector2f& UvC,
+		const FImage& Image,
+		float MaxCullValue);
+
+	/**
+	 * Computes the shrink weight for a pixel value.
+	 *
+	 * Returns 0 if the pixel is at or above MinKeepValue (unaffected),
+	 * 1 if at or below MaxCullValue (fully hidden / max shrink),
+	 * and linearly interpolates in between.
+	 */
+	float METAHUMANCHARACTEREDITOR_API ComputeShrinkWeight(float PixelValue, float MaxCullValue, float MinKeepValue);
+
+	/**
+	 * Returns true if the pixel value indicates the geometry should be culled (fully hidden).
+	 */
+	inline bool IsPixelCulled(float PixelValue, float MaxCullValue)
+	{
+		return PixelValue <= MaxCullValue;
+	}
 
 } // namespace UE::MetaHuman::GeometryRemoval

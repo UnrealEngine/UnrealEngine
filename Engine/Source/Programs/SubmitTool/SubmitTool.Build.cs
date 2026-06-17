@@ -1,11 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System.IO;
 using UnrealBuildTool;
-using System.Collections.Generic;
 public class SubmitTool : ModuleRules
 {
 	public SubmitTool(ReadOnlyTargetRules Target) : base(Target)
 	{
+		NumIncludedBytesPerUnityCPPOverride = 64 * 1024;
+		bRequiresPlatformSDK = true;
+
 		PublicIncludePathModuleNames.AddRange(
 			new string[] {
 				"Launch",
@@ -13,8 +16,11 @@ public class SubmitTool : ModuleRules
 			}
 		);
 
+		PrivateIncludePaths.Add(Path.Combine(EngineDirectory, "Source/Developer/OutputLog/Private"));
+
 		PrivateDependencyModuleNames.AddRange(
 			new string[] {
+				"SubmitToolCore",
 				"AppFramework",
 				"Core",
 				"CoreUObject",
@@ -28,23 +34,17 @@ public class SubmitTool : ModuleRules
 				"StandaloneRenderer",
 				"StudioTelemetry",
 				"ToolWidgets",
-				"SourceControl",
 				"DesktopPlatform", // Open file dialog
 				"Settings",
 				"OutputLog",
 				"HTTP",
+				"HTTPServer",
 				"Json",
 				"JsonUtilities",
 				"Analytics",
 				"AnalyticsET",
 				"PakFile",
 				"Virtualization"
-			}
-		);
-
-		DynamicallyLoadedModuleNames.AddRange(
-			new string[] {
-				"PerforceSourceControl",
 			}
 		);
 
@@ -62,6 +62,17 @@ public class SubmitTool : ModuleRules
 				"SlateReflector",
 				}
 			);
+
+			// Test dependencies
+			PublicDependencyModuleNames.Add("RPCBase");
+		}
+
+		// Include the restricted module if it exists
+		string RestrictedModulePath = Path.Combine(EngineDirectory,
+			"Restricted", "NotForLicensees", "Source", "Programs", "SubmitToolRestricted", "SubmitToolRestricted.Build.cs");
+		if (File.Exists(RestrictedModulePath))
+		{
+			PrivateDependencyModuleNames.Add("SubmitToolRestricted");
 		}
 
 		AddEngineThirdPartyPrivateStaticDependencies(Target, "Perforce");
@@ -107,5 +118,10 @@ public class SubmitTool : ModuleRules
 		RuntimeDependencies.Add("$(EngineDir)/Content/Editor/Slate/Old/DashedBorder.png", StagedFileType.UFS); 
 		RuntimeDependencies.Add("$(EngineDir)/Content/Editor/Slate/Old/ToolTip_Background.png", StagedFileType.UFS);
 		RuntimeDependencies.Add("$(EngineDir)/Content/Editor/Slate/Checkerboard.png", StagedFileType.UFS);
+		RuntimeDependencies.Add("$(EngineDir)/Content/Slate/Starship/Common/AutomationTools.svg", StagedFileType.UFS);
+		RuntimeDependencies.Add("$(EngineDir)/Content/Slate/Starship/SourceControl/SCC_CheckedOut.svg", StagedFileType.UFS);
+		RuntimeDependencies.Add("$(EngineDir)/Content/Slate/Starship/SourceControl/RC_MarkedForAdd.svg", StagedFileType.UFS);
+		RuntimeDependencies.Add("$(EngineDir)/Content/Slate/Starship/SourceControl/SCC_MarkedForDelete.svg", StagedFileType.UFS);
+		RuntimeDependencies.Add("$(EngineDir)/Content/Slate/Starship/SourceControl/SCC_Branched.svg", StagedFileType.UFS);
 	}
 }

@@ -7,22 +7,33 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "RendererInterface.h"
 #include "Containers/Array.h"
 #include "Containers/BitArray.h"
-#include "Engine/EngineTypes.h"
+#include "Templates/RefCounting.h"
+#include "RHIFwd.h"
+#include "RenderGraphFwd.h"
 #include "Shader.h"
-#include "RenderResource.h"
-#include "RenderGraphResources.h"
-#include "ShaderPrintParameters.h"
-#include "GroomVisualizationData.h"
+#include "RenderGraphDefinitions.h"
 #include "HairStrandsDefinitions.h"
 #include "CachedGeometry.h"
 #include "Serialization/BulkData.h"
 
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
+#include "RendererInterface.h"
+#include "Engine/EngineTypes.h"
+#include "RenderResource.h"
+#include "RenderGraphResources.h"
+#include "ShaderPrintParameters.h"
+#include "GroomVisualizationData.h"
+#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
+
+
 class UTexture2D;
 class FSceneInterface;
 class FGlobalShaderMap;
+
+class FViewInfo;
+struct FShaderPrintData;
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 // Shader parameters
@@ -194,6 +205,14 @@ enum EHairGeometryType
 	NoneGeometry
 };
 
+enum class EHairStrandsRayTracingPrimitiveType : uint8
+{
+	Procedural,
+	Triangle,
+	LinearSweptSphere,
+	MAX
+};
+
 enum EHairBindingType
 {
 	NoneBinding,
@@ -212,7 +231,7 @@ enum EHairInterpolationType
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 // Public group data 
 
-struct FHairStrandsInstance : public FRefCountBase
+struct FHairStrandsInstance : public FRefCountedObject
 {
 	virtual ~FHairStrandsInstance() = default;
 	int32 RegisteredIndex = -1;
@@ -221,7 +240,7 @@ struct FHairStrandsInstance : public FRefCountBase
 	virtual const FHairGroupPublicData* GetHairData() const { return nullptr; }
 	virtual const EHairGeometryType GetHairGeometry() const { return EHairGeometryType::NoneGeometry; }
 };
-typedef TArray<FHairStrandsInstance*> FHairStrandsInstances;
+typedef TArray<TRefCountPtr<FHairStrandsInstance>> FHairStrandsInstances;
 
 class FHairGroupPublicData
 {
@@ -537,6 +556,9 @@ RENDERER_API bool IsHairStrandContinuousDecimationReorderingEnabled();
 
 // Return true if continuous LOD is enabled - implies computer raster and continuous decimation reordering is true
 RENDERER_API bool IsHairVisibilityComputeRasterContinuousLODEnabled();
+
+// Return true if Linear Swept Spheres enabled for hair strands
+RENDERER_API bool IsHairStrandsLinearSweptSpheresEnabled();
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 

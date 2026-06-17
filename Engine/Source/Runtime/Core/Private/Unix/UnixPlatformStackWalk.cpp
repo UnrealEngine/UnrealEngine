@@ -11,12 +11,14 @@
 #include "Misc/ScopeLock.h"
 #include "Misc/CommandLine.h"
 #include "Unix/UnixPlatformCrashContext.h"
-#include "Unix/UnixPlatformRealTimeSignals.h"
+#include "Unix/UnixPlatformRealTimeSignals.h" 
 #include "HAL/ExceptionHandling.h"
 #include "HAL/PlatformProcess.h"
 #include "HAL/PlatformTime.h"
+#include "Templates/UnrealTemplate.h"
 #include "AutoRTFM.h"
 
+#include <atomic>
 #include <link.h>
 #include <signal.h>
 
@@ -28,6 +30,31 @@ static TAutoConsoleVariable<float> CVarUnixPlatformThreadCallStackMaxWait(
 	TEXT("UnixPlatformThreadStackWalk.MaxWait"),
 	60.0f,
 	TEXT("The number of seconds allowed to spin before killing the process, with the assumption the signal handler has hung."));
+
+// When true, thread stack capture timeout should not cause a deliberate crash.
+// Set during crash handling to prevent recursive crashes when gathering all thread stacks.
+bool GUnixStackWalkNoCrashOnTimeout = false;
+
+// Set while a stack walk is in progress on the current thread. Without this guard,
+// a failure inside the stack walker can recurse until the stack is exhausted.
+static thread_local bool GStackWalkInProgress = false;
+
+// Returns true if it is safe to start a stack walk on the current thread. Returns false
+// if one is already in progress (the caller should bail out); in that case, an optional
+// caller-supplied buffer is populated with a short marker so its output path is not
+// left with stale data.
+static bool CanProcessStackWalk(ANSICHAR* HumanReadableString = nullptr, SIZE_T HumanReadableStringSize = 0)
+{
+	if (GStackWalkInProgress)
+	{
+		if (HumanReadableString && HumanReadableStringSize > 0)
+		{
+			FCStringAnsi::Strncpy(HumanReadableString, "[stack walker re-entered; skipping]\n", HumanReadableStringSize);
+		}
+		return false;
+	}
+	return true;
+}
 
 // Init'ed in UnixPlatformMemory. Once this is tested more we can remove this fallback flag
 extern bool CORE_API GFullCrashCallstack;
@@ -62,7 +89,7 @@ void CORE_API UnixPlatformStackWalk_PreloadModuleSymbolFile()
 		if (SymbolFileFD == -1)
 		{
 			int ErrNo = errno;
-			UE_LOG(LogHAL, Warning, TEXT("UnixPlatformStackWalk_PreloadedModuleSymbol: open() failed on path %s errno=%d (%s)"),
+			UE_LOGF(LogHAL, Warning, "UnixPlatformStackWalk_PreloadedModuleSymbol: open() failed on path %ls errno=%d (%ls)",
 				*ModuleSymbolPath,
 				ErrNo,
 				UTF8_TO_TCHAR(strerror(ErrNo)));
@@ -75,11 +102,11 @@ void CORE_API UnixPlatformStackWalk_PreloadModuleSymbolFile()
 
 			// Allocate and jump by an extra page size so we can make sure we read only *our* memory and dont read only someone elses.
 			GModuleSymbolFileMemory = (uint8_t*)FMemory::Malloc(GModuleSymbolFileMemorySize +  2 * (FPlatformMemory::GetConstants().PageSize));
-			UE_LOG(LogHAL, Warning, TEXT("UnixPlatformStackWalk_PreloadModuleSymbolFile: GModuleSymbolFileMemory = 0x%x, GModuleSymbolFileMemorySize = %ld bytes"), GModuleSymbolFileMemory, GModuleSymbolFileMemorySize);
+			UE_LOGF(LogHAL, Warning, "UnixPlatformStackWalk_PreloadModuleSymbolFile: GModuleSymbolFileMemory = 0x%llx, GModuleSymbolFileMemorySize = %zu bytes", GModuleSymbolFileMemory, GModuleSymbolFileMemorySize);
 
 			GModuleSymbolFileMemory += FPlatformMemory::GetConstants().PageSize;
-			UE_LOG(LogHAL, Warning, TEXT("UnixPlatformStackWalk_PreloadModuleSymbolFile: GModuleSymbolFileMemory = 0x%x (After adding additional memory page"), GModuleSymbolFileMemory);
-	
+			UE_LOGF(LogHAL, Warning, "UnixPlatformStackWalk_PreloadModuleSymbolFile: GModuleSymbolFileMemory = 0x%llx (After adding additional memory page", GModuleSymbolFileMemory);
+
 			// On linux read() will transfer at most 2,147,479,552 bytes
 			const int32 MaxBytesToRead = 0x7FFFF000;
 
@@ -110,13 +137,13 @@ void CORE_API UnixPlatformStackWalk_PreloadModuleSymbolFile()
 			// Did not read expected amount of bytes
 			if (BytesRead != GModuleSymbolFileMemorySize)
 			{
-				UE_LOG(LogHAL, Warning, TEXT("UnixPlatformStackWalk_PreloadedModuleSymbol: BytesRead %d Expected %ld"), BytesRead, GModuleSymbolFileMemorySize);
+				UE_LOGF(LogHAL, Warning, "UnixPlatformStackWalk_PreloadedModuleSymbol: BytesRead %zd Expected %zu", BytesRead, GModuleSymbolFileMemorySize);
 				UnixPlatformStackWalk_UnloadPreloadedModuleSymbol();
 
 				if (BytesRead == -1)
 				{
 					int ErrNo = errno;
-					UE_LOG(LogHAL, Warning, TEXT("UnixPlatformStackWalk_PreloadedModuleSymbol: read() failed, errno=%d (%s)"),
+					UE_LOGF(LogHAL, Warning, "UnixPlatformStackWalk_PreloadedModuleSymbol: read() failed, errno=%d (%ls)",
 						ErrNo,
 						UTF8_TO_TCHAR(strerror(ErrNo)));
 				}
@@ -267,22 +294,23 @@ namespace
 
 		void ReadOffsetIntoMemory(char* Buffer, size_t MaxSize, uint32_t Offset)
 		{
-			// Offset unsigned -1 (0xffffffff) == Invalid
-			if (Offset == static_cast<uint32_t>(-1))
-			{
-				return;
-			}
+			// We need at least a single byte to record an empty string into `Buffer`
+			check(MaxSize > 0);
 
-			uint32_t StartOfStrings = StartOffset + RecordCount * sizeof(Record);
-			Reader.Read(Buffer, MaxSize, StartOfStrings + Offset);
-
-			// Read the max chunk we can read, then find the next '\n' and replace that with '\0'
-			for (int i = 0; i < MaxSize; i++)
+			// Offset unsigned -1 (0xffffffff) is invalid
+			if (LIKELY(Offset != static_cast<uint32_t>(-1)))
 			{
-				if (Buffer[i] == '\n')
+				uint32_t StartOfStrings = StartOffset + RecordCount * sizeof(Record);
+				Reader.Read(Buffer, MaxSize, StartOfStrings + Offset);
+
+				// Read the max chunk we can read, then find the next '\n' and replace that with '\0'
+				for (int i = 0; i < MaxSize; i++)
 				{
-					Buffer[i] = '\0';
-					return;
+					if (Buffer[i] == '\n')
+					{
+						Buffer[i] = '\0';
+						return;
+					}
 				}
 			}
 
@@ -324,7 +352,7 @@ namespace
 			{
 				if (CheckingEnsureTime)
 				{
-					UE_LOG(LogCore, Log, TEXT("0x%016llx Dladdr: %lfms"), reinterpret_cast<void*>(ProgramCounter), (DladdrEndTime - StartTime) * 1000);
+					UE_LOGF(LogCore, VeryVerbose, "Symbol lookup time for 0x%016llx Dladdr: %lfms", reinterpret_cast<void*>(ProgramCounter), (DladdrEndTime - StartTime) * 1000);
 				}
 
 				// If we cannot find the module name or the module base return early
@@ -519,7 +547,7 @@ namespace
 
 		if (CheckingEnsureTime)
 		{
-			UE_LOG(LogCore, Log, TEXT("0x%016llx Dladdr: %lfms Open: %lfms Search: %lfms"),
+			UE_LOGF(LogCore, VeryVerbose, "Symbol lookup time for 0x%016llx Dladdr: %lfms Open: %lfms Search: %lfms",
 					ProgramCounter,
 					(DladdrEndTime - StartTime) * 1000.0,
 					(RecordReaderEndTime - DladdrEndTime) * 1000.0,
@@ -541,42 +569,28 @@ bool FUnixPlatformStackWalk::ProgramCounterToHumanReadableString( int32 CurrentC
 	// Callstack lines should be written in this standard format
 	//
 	//	0xaddress module!func [file]
-	// 
+	//
 	// E.g. 0x045C8D01 OrionClient.self!UEngine::PerformError() [D:\Epic\Orion\Engine\Source\Runtime\Engine\Private\UnrealEngine.cpp:6481]
 	//
 	// Module may be omitted, everything else should be present, or substituted with a string that conforms to the expected type
 	//
 	// E.g 0x00000000 UnknownFunction []
 	//
-	// 
+	//
 
 	if (HumanReadableString && HumanReadableStringSize > 0)
 	{
 		ANSICHAR TempArray[MAX_SPRINTF];
 		if (CurrentCallDepth < 0)
 		{
-			if (PLATFORM_64BITS)
-			{
-				FCStringAnsi::Sprintf(TempArray, "0x%016llx ", ProgramCounter);
-			}
-			else
-			{
-				FCStringAnsi::Sprintf(TempArray, "0x%08x ", (uint32) ProgramCounter);
-			}
+			FCStringAnsi::Sprintf(TempArray, "0x%016llx ", ProgramCounter);
 			FCStringAnsi::StrncatTruncateDest(HumanReadableString, HumanReadableStringSize, TempArray);
 
 			// won't be able to display names here
 		}
 		else
 		{
-			if (PLATFORM_64BITS)
-			{
-				FCStringAnsi::Sprintf(TempArray, "0x%016llx ", ProgramCounter);
-			}
-			else
-			{
-				FCStringAnsi::Sprintf(TempArray, "0x%08x ", (uint32) ProgramCounter);
-			}
+			FCStringAnsi::Sprintf(TempArray, "0x%016llx ", ProgramCounter);
 			FCStringAnsi::StrncatTruncateDest(HumanReadableString, HumanReadableStringSize, TempArray);
 
 			// Get filename, source file and line number
@@ -678,6 +692,12 @@ bool FUnixPlatformStackWalk::ProgramCounterToHumanReadableString( int32 CurrentC
 
 UE_AUTORTFM_ALWAYS_OPEN void FUnixPlatformStackWalk::StackWalkAndDump( ANSICHAR* HumanReadableString, SIZE_T HumanReadableStringSize, int32 IgnoreCount, void* Context )
 {
+	if (!CanProcessStackWalk(HumanReadableString, HumanReadableStringSize))
+	{
+		return;
+	}
+	TGuardValue<bool> ReentryGuard(GStackWalkInProgress, true);
+
 	if (Context == nullptr)
 	{
 		FUnixCrashContext CrashContext(ECrashContextType::Crash, TEXT(""));
@@ -693,6 +713,12 @@ UE_AUTORTFM_ALWAYS_OPEN void FUnixPlatformStackWalk::StackWalkAndDump( ANSICHAR*
 
 void FUnixPlatformStackWalk::StackWalkAndDump(ANSICHAR* HumanReadableString, SIZE_T HumanReadableStringSize, void* ProgramCounter, void* Context)
 {
+	if (!CanProcessStackWalk(HumanReadableString, HumanReadableStringSize))
+	{
+		return;
+	}
+	TGuardValue<bool> ReentryGuard(GStackWalkInProgress, true);
+
 	FGenericPlatformStackWalk::StackWalkAndDump(HumanReadableString, HumanReadableStringSize, ProgramCounter, Context);
 }
 
@@ -811,17 +837,120 @@ UE_AUTORTFM_ALWAYS_OPEN uint32 FUnixPlatformStackWalk::CaptureStackBackTrace( ui
 	return (uint32)Size;
 }
 
+UE_AUTORTFM_ALWAYS_OPEN uint32 FUnixPlatformStackWalk::CaptureStackBackTraceViaFramePointerWalking(uint64* BackTrace, uint32 MaxDepth)
+{
+#if defined(__aarch64__) || defined(__x86_64__)
+	uint64 StackTopPtr = 0;
+
+	// Cache the main thread's stack top to avoid repeated pthread_getattr_np calls.
+	const bool bIsMainThread = syscall(SYS_gettid) == getpid();
+	static std::atomic<uint64> StackTopMainThread{0};
+	uint64 CachedStackTop = StackTopMainThread.load(std::memory_order_relaxed);
+	if (bIsMainThread && CachedStackTop != 0)
+	{
+		StackTopPtr = CachedStackTop;
+	}
+	else
+	{
+		pthread_attr_t ThreadAttr;
+		if (pthread_getattr_np(pthread_self(), &ThreadAttr) != 0)
+		{
+			return 0;
+		}
+
+		void* StackBase;
+		size_t StackSize;
+		if (pthread_attr_getstack(&ThreadAttr, &StackBase, &StackSize) != 0)
+		{
+			pthread_attr_destroy(&ThreadAttr);
+			return 0;
+		}
+
+		pthread_attr_destroy(&ThreadAttr);
+
+		StackTopPtr = (uint64)StackBase + StackSize;
+
+		if (bIsMainThread)
+		{
+			StackTopMainThread.store(StackTopPtr, std::memory_order_relaxed);
+		}
+	}
+
+	struct StackFrame
+	{
+		StackFrame* NextFrame;
+		UPTRINT ReturnPtr;
+
+		inline UPTRINT GetReturnPtr()
+		{
+#if defined(__aarch64__)
+			uintptr_t Ptr = ReturnPtr;
+			// xpaclri operates on the link register (x30), so move value there and back.
+			// This instruction is HINT #7, mapped to NOP on pre-PAC architectures.
+			asm volatile(
+				"mov x30, %0\n"
+				"xpaclri\n"
+				"mov %0, x30\n"
+				: "+r"(Ptr)
+				:
+				: "x30"
+			);
+			return Ptr;
+#else
+			return ReturnPtr;
+#endif
+		}
+	};
+
+	StackFrame* FrameStart = (StackFrame*)__builtin_frame_address(0);
+	if (FrameStart == nullptr)
+	{
+		return 0;
+	}
+
+	StackFrame* FrameEnd = (StackFrame*)StackTopPtr;
+	uint32 NumStackFrames = 0;
+
+	for (StackFrame* CurrentFrame = FrameStart;
+		NumStackFrames < MaxDepth &&
+		CurrentFrame->NextFrame > FrameStart &&
+		CurrentFrame->NextFrame < FrameEnd &&
+		((UPTRINT)CurrentFrame->NextFrame & (sizeof(StackFrame) - 1)) == 0 && // stop at unaligned frame
+		CurrentFrame->GetReturnPtr() != 0; // stop if function ptr is 0
+		CurrentFrame = CurrentFrame->NextFrame, NumStackFrames++)
+	{
+		BackTrace[NumStackFrames] = CurrentFrame->GetReturnPtr();
+	}
+
+	return NumStackFrames;
+#else
+	return 0;
+#endif
+}
+
 namespace
 {
+	// Shorter timeout for crash handling — the default CVar is 60s which would cause
+	// multi-minute waits if several threads are unresponsive.
+	constexpr double CrashHandlingThreadStackMaxWait = 2.0;
+
 	void WaitForSignalHandlerToFinishOrCrash(ThreadStackUserData& ThreadStack)
 	{
-		double EndWaitTimestamp = FPlatformTime::Seconds() + CVarUnixPlatformThreadCallStackMaxWait.AsVariable()->GetFloat();
+		const double MaxWait = GUnixStackWalkNoCrashOnTimeout
+			? CrashHandlingThreadStackMaxWait
+			: CVarUnixPlatformThreadCallStackMaxWait.AsVariable()->GetFloat();
+		double EndWaitTimestamp = FPlatformTime::Seconds() + MaxWait;
 		double CurrentTimestamp = FPlatformTime::Seconds();
 
 		while (!ThreadStack.bDone)
 		{
 			if (CurrentTimestamp > EndWaitTimestamp)
 			{
+				if (GUnixStackWalkNoCrashOnTimeout)
+				{
+					// During crash handling, skip unresponsive threads rather than causing a recursive crash
+					return;
+				}
 				// We have waited for as long as we should for the signal handler to finish. Assume it has hang and we need to kill our selfs
 				*(int*)0x10 = 0x0;
 			}
@@ -848,12 +977,25 @@ namespace
 		if (syscall(SYS_rt_tgsigqueueinfo, info.si_pid, ThreadId, THREAD_CALLSTACK_GENERATOR, &info) == 0)
 		{
 			WaitForSignalHandlerToFinishOrCrash(ThreadStack);
+
+			if (!ThreadStack.bDone && GUnixStackWalkNoCrashOnTimeout)
+			{
+				// Timed out waiting for signal handler. Explicitly mark as failed so
+				// callers see a deterministic 0 count rather than stale/partial data.
+				ThreadStack.BackTraceCount = 0;
+			}
 		}
 	}
 }
 
 UE_AUTORTFM_ALWAYS_OPEN void FUnixPlatformStackWalk::ThreadStackWalkAndDump(ANSICHAR* HumanReadableString, SIZE_T HumanReadableStringSize, int32 IgnoreCount, uint32 ThreadId)
 {
+	if (!CanProcessStackWalk(HumanReadableString, HumanReadableStringSize))
+	{
+		return;
+	}
+	TGuardValue<bool> ReentryGuard(GStackWalkInProgress, true);
+
 	ThreadStackUserData ThreadCallStack;
 	ThreadCallStack.bCaptureCallStack = true;
 	ThreadCallStack.CallStackSize     = HumanReadableStringSize;
@@ -866,7 +1008,19 @@ UE_AUTORTFM_ALWAYS_OPEN void FUnixPlatformStackWalk::ThreadStackWalkAndDump(ANSI
 
 UE_AUTORTFM_ALWAYS_OPEN uint32 FUnixPlatformStackWalk::CaptureThreadStackBackTrace(uint64 ThreadId, uint64* BackTrace, uint32 MaxDepth, void* Context)
 {
-	ThreadStackUserData ThreadBackTrace;
+	// During crash handling (GUnixStackWalkNoCrashOnTimeout == true), use a ring buffer of
+	// static entries so that if the signal times out and we return early, the in-flight signal
+	// handler on the target thread still has valid memory to write to (avoiding use-after-scope
+	// on a stack local). The ring buffer ensures each timed-out capture gets its own slot,
+	// preventing a late-arriving handler from corrupting the current capture's data.
+	static constexpr uint32 RingBufferSize = 8;
+	static ThreadStackUserData StaticRingBuffer[RingBufferSize];
+	static uint32 RingBufferIndex = 0;
+	ThreadStackUserData StackThreadBackTrace;
+
+	ThreadStackUserData& ThreadBackTrace = GUnixStackWalkNoCrashOnTimeout
+		? StaticRingBuffer[RingBufferIndex++ % RingBufferSize]
+		: StackThreadBackTrace;
 	ThreadBackTrace.bCaptureCallStack = false;
 	ThreadBackTrace.CallStackSize     = MaxDepth;
 	ThreadBackTrace.BackTrace         = BackTrace;

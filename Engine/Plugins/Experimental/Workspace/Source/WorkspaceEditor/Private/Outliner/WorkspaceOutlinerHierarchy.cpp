@@ -5,6 +5,7 @@
 #include "ISceneOutlinerMode.h"
 #include "Workspace.h"
 #include "WorkspaceAssetRegistryInfo.h"
+#include "WorkspaceEditorModule.h"
 #include "WorkspaceOutlinerTreeItem.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetRegistry/IAssetRegistry.h"
@@ -33,9 +34,13 @@ namespace UE::Workspace
 			{
 				auto AddItem = [this, &OutItems](const FWorkspaceOutlinerItemExport& Export)
 				{
-					if (FSceneOutlinerTreeItemPtr Item = Mode->CreateItemFor<FWorkspaceOutlinerTreeItem>(FWorkspaceOutlinerTreeItem::FItemData{Export}))
+					// Only add item types with valid item details
+					if (FWorkspaceEditorModule::GetOutlinerItemDetails(MakeOutlinerDetailsId(Export)))
 					{
-						OutItems.Add(Item);
+						if (FSceneOutlinerTreeItemPtr Item = Mode->CreateItemFor<FWorkspaceOutlinerTreeItem>(FWorkspaceOutlinerTreeItem::FItemData{Export}))
+						{
+							OutItems.Add(Item);
+						}
 					}
 				};
 
@@ -49,24 +54,14 @@ namespace UE::Workspace
 
 				if (bIsReference)
 				{
-					const FWorkspaceOutlinerAssetReferenceItemData& ReferenceItemData = Export.GetData().Get<FWorkspaceOutlinerAssetReferenceItemData>();		
+					const FWorkspaceOutlinerAssetReferenceItemData& ReferenceItemData = Export.GetData().Get<FWorkspaceOutlinerAssetReferenceItemData>();
 
 					// Retrieve AssetRegistry data for the referred asset
-					FARFilter Filter;
-					Filter.SoftObjectPaths.Add(ReferenceItemData.ReferredObjectPath);
-					const IAssetRegistry& AssetRegistry = FAssetRegistryModule::GetRegistry();
-					TArray<FAssetData> OutAssetData;
-					AssetRegistry.GetAssets(Filter, OutAssetData);
+					FAssetData ReferredAssetData = IAssetRegistry::GetChecked().GetAssetByObjectPath(ReferenceItemData.ReferredObjectPath);
 
-					if (OutAssetData.Num())
+					if (ReferredAssetData.IsValid())
 					{
-						// Only ever expect one to be found
-						check(OutAssetData.Num() == 1);
-					
-						const FAssetData& ReferredAssetData = OutAssetData[0];
 						TArray<FSceneOutlinerTreeItemPtr> ReferredItems;
-
-
 						// Make local copy of AssetData array for recursion checks
 						TArray<FAssetData> ReferenceAssets = OutAssets;
 						ReferenceAssets.Add(AssetData);
@@ -75,7 +70,7 @@ namespace UE::Workspace
 						{
 							// Asset reference not at root-level of the workspace, meaning its root entry has to be reparented (in case the find fails, the asset registry exporting is not being done in the same order as outliner representation)
 							// Populate export to-be-used by root-level asset referenced export 
-							const FWorkspaceOutlinerItemExport ReparentedExport(Export.GetIdentifier(), ReparentedHashes.FindChecked(Export.GetParentHash()), Export.GetData());						
+							const FWorkspaceOutlinerItemExport ReparentedExport(Export.GetIdentifier(), ReparentedHashes.FindChecked(Export.GetParentHash()), Export.GetData());
 							ReparentedHashes.Add(GetTypeHash(Export), ReparentedExport);
 							CreateItemsFromAssetData(ReferredAssetData, ReferredItems, ReferenceAssets, &ReparentedExport);
 						}
@@ -129,10 +124,8 @@ namespace UE::Workspace
 				}
 				else
 				{
-					AddItem(Export);				
+					AddItem(Export);
 				}
-
-				
 			}
 			
 			OutAssets.Add(AssetData);
@@ -143,8 +136,7 @@ namespace UE::Workspace
 	{
 		if (const UWorkspace* Workspace = WeakWorkspace.Get())
 		{
-			TArray<FAssetData> AssetDataEntries; 
-			Workspace->GetAssetDataEntries(AssetDataEntries);
+			TConstArrayView<FAssetData> AssetDataEntries = Workspace->GetAssetDataEntriesView(true);
 			ProcessedAssetData.Reset();
 
 			for (const FAssetData& AssetData : AssetDataEntries)
@@ -152,7 +144,7 @@ namespace UE::Workspace
 				TArray<FAssetData> Assets;
 				CreateItemsFromAssetData(AssetData, OutItems, Assets, nullptr);
 			}
-		}		
+		}
 	}
 
 	FSceneOutlinerTreeItemPtr FWorkspaceOutlinerHierarchy::FindOrCreateParentItem(const ISceneOutlinerTreeItem& Item, const TMap<FSceneOutlinerTreeItemID, FSceneOutlinerTreeItemPtr>& Items, bool bCreate)
@@ -170,9 +162,7 @@ namespace UE::Workspace
 				{
 					if (const UWorkspace* Workspace = WeakWorkspace.Get())
 					{
-						TArray<FAssetData> AssetDataEntries; 
-						Workspace->GetAssetDataEntries(AssetDataEntries);
-
+						TConstArrayView<FAssetData> AssetDataEntries = Workspace->GetAssetDataEntriesView();
 						if(const FAssetData* AssetDataPtr = AssetDataEntries.FindByPredicate([AssetPath = TreeItem->Export.GetTopLevelAssetPath()](const FAssetData& AssetData) { return AssetData.GetSoftObjectPath() == AssetPath; }))
 						{
 							FString TagValue;

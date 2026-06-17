@@ -60,7 +60,7 @@ namespace Jupiter
 			return true;
 		}
 
-		public Task StartAsync(CancellationToken cancellationToken)
+		public async Task StartAsync(CancellationToken cancellationToken)
 		{
 			bool shouldPoll = ShouldStartPolling();
 			_logger.LogInformation("Polling service {Service} initialized, will poll: {WillPoll}.", _serviceName, shouldPoll);
@@ -76,7 +76,7 @@ namespace Jupiter
 				_timer?.Change(TimeSpan.FromSeconds(startOffset), _pollFrequency);
 			}
 
-			return Task.CompletedTask;
+			await OnStartingAsync(_state);
 		}
 
 		private static void OnUpdate(object? state, ILogger logger)
@@ -148,6 +148,11 @@ namespace Jupiter
 		public abstract Task<bool> OnPollAsync(T state, CancellationToken cancellationToken);
 
 		protected virtual Task OnStopping(T state)
+		{
+			return Task.CompletedTask;
+		}
+
+		protected virtual Task OnStartingAsync(T state)
 		{
 			return Task.CompletedTask;
 		}

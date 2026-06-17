@@ -14,6 +14,7 @@ using System.Threading;
 using System.Diagnostics;
 using EpicGames.Core;
 using System.Xml;
+using IOS.Automation;
 using UnrealBuildBase;
 using Microsoft.Extensions.Logging;
 
@@ -158,10 +159,24 @@ class IOSClientProcess : IProcessResult
 
 public class IOSPlatform : ApplePlatform
 {
-	bool bCreatedIPA = false;
+	private enum IOSLaunchTool
+	{
+		Libimobiledevice,
+		GoIOS,
+		XcrunDevicectl,
+		Open
+	}
 
-	private string PlatformName = null;
-	private string SDKName = null;
+	private static string GoIOSPath => CombinePaths(CommandUtils.CmdEnv.LocalRoot, "Engine/Extras/ThirdPartyNotUE/go-ios/Win64/ios.exe");
+
+	// Intentionally process-lifetime: the Job Object handle must stay open so the OS
+	// auto-kills go-ios tunnels on UAT exit
+	private static ManagedProcessGroup s_tunnelProcessGroup;
+
+	public bool bCreatedIPA = false;
+
+	public string PlatformName = null;
+	public string SDKName = null;
 	public IOSPlatform()
 		: this(UnrealTargetPlatform.IOS)
 	{
@@ -563,8 +578,6 @@ public class IOSPlatform : ApplePlatform
 		return Devices.ToArray();
 	}
 
-
-
 	public override string GetPlatformPakCommandLine(ProjectParams Params, DeploymentContext SC)
 	{
 		string PakParams = " -patchpaddingalign=0";
@@ -578,31 +591,6 @@ public class IOSPlatform : ApplePlatform
 		return PakParams;
 	}
 
-	public virtual bool PrepForUATPackageOrDeploy(UnrealTargetConfiguration Config, FileReference ProjectFile, string InProjectName, DirectoryReference InProjectDirectory, FileReference Executable, DirectoryReference InEngineDir, bool bForDistribution, string CookFlavor, bool bIsDataDeploy, bool bCreateStubIPA, bool bIsUEGame)
-	{
-		FileReference TargetReceiptFileName = GetTargetReceiptFileName(Config, Executable.FullName, InEngineDir, InProjectDirectory, ProjectFile, bIsUEGame);
-
-		return IOSExports.PrepForUATPackageOrDeploy(Config, ProjectFile, InProjectName, InProjectDirectory, Executable, InEngineDir, bForDistribution, CookFlavor, bIsDataDeploy, bCreateStubIPA, TargetReceiptFileName, Log.Logger);
-	}
-
-
-	private FileReference GetTargetReceiptFileName(UnrealTargetConfiguration Config, string InExecutablePath, DirectoryReference InEngineDir, DirectoryReference InProjectDirectory, FileReference ProjectFile, bool bIsUEGame)
-	{
-Console.WriteLine("target receipt executable path: {0}", InExecutablePath);
-		string TargetName = Path.GetFileNameWithoutExtension(InExecutablePath).Split("-".ToCharArray())[0];
-		FileReference TargetReceiptFileName;
-		UnrealArchitectures Architectures = UnrealArchitectureConfig.ForPlatform(UnrealTargetPlatform.IOS).ActiveArchitectures(ProjectFile, TargetName);
-		if (bIsUEGame)
-		{
-			TargetReceiptFileName = TargetReceipt.GetDefaultPath(InEngineDir, "UnrealGame", UnrealTargetPlatform.IOS, Config, Architectures);
-		}
-		else
-		{
-			TargetReceiptFileName = TargetReceipt.GetDefaultPath(ProjectFile.Directory, TargetName, UnrealTargetPlatform.IOS, Config, Architectures);
-		}
-		return TargetReceiptFileName;
-	}
-
 	public virtual void GetProvisioningData(FileReference InProject, bool bDistribution, out string MobileProvision, out string SigningCertificate, out string TeamUUID, out bool bAutomaticSigning)
 	{
 		IOSExports.GetProvisioningData(InProject, bDistribution, out MobileProvision, out SigningCertificate, out TeamUUID, out bAutomaticSigning);
@@ -613,19 +601,8 @@ Console.WriteLine("target receipt executable path: {0}", InExecutablePath);
 		return IOSExports.GeneratePList(ProjectFile, Config, ProjectDirectory, bIsUEGame, GameName, bIsClient, ProjectName, InEngineDir, AppDirectory, Receipt, Log.Logger);
 	}
 
-	protected string MakeIPAFileName(UnrealTargetConfiguration TargetConfiguration, ProjectParams Params, DeploymentContext SC, bool bAllowDistroPrefix)
-	{
-		string ExeName = SC.StageExecutables[0];
-		if (!SC.IsCodeBasedProject)
-		{
-			ExeName = ExeName.Replace("UnrealGame", Params.RawProjectPath.GetFileNameWithoutExtension());
-		}
-		return Path.Combine(Path.GetDirectoryName(Params.RawProjectPath.FullName), "Binaries", PlatformName,
-			((bAllowDistroPrefix && Params.Distribution) ? "Distro_" : "") + ExeName + ".ipa");
-	}
-
 	// Determine if we should code sign
-	protected bool GetCodeSignDesirability(ProjectParams Params)
+	public bool GetCodeSignDesirability(ProjectParams Params)
 	{
 		//@TODO: Would like to make this true, as it's the common case for everyone else
 		bool bDefaultNeedsSign = true;
@@ -654,27 +631,6 @@ Console.WriteLine("target receipt executable path: {0}", InExecutablePath);
 		return bNeedsSign;
 	}
 
-	private bool IsBuiltAsFramework(ProjectParams Params, DeploymentContext SC)
-	{
-		UnrealTargetConfiguration Config = SC.StageTargetConfigurations[0];
-		string InExecutablePath = CombinePaths(Path.GetDirectoryName(Params.GetProjectExeForPlatform(TargetPlatformType).ToString()), SC.StageExecutables[0]);
-		DirectoryReference InEngineDir = DirectoryReference.Combine(SC.LocalRoot, "Engine");
-		DirectoryReference InProjectDirectory = Params.RawProjectPath.Directory;
-		bool bIsUEGame = !SC.IsCodeBasedProject;
-
-		FileReference ReceiptFileName = GetTargetReceiptFileName(Config, InExecutablePath, InEngineDir, InProjectDirectory, Params.RawProjectPath, bIsUEGame);
-		TargetReceipt Receipt;
-		bool bIsReadSuccessful = TargetReceipt.TryRead(ReceiptFileName, out Receipt);
-
-		bool bIsBuiltAsFramework = false;
-		if (bIsReadSuccessful)
-		{
-			bIsBuiltAsFramework = Receipt.HasValueForAdditionalProperty("CompileAsDll", "true");
-		}
-
-		return bIsBuiltAsFramework;
-	}
-
 	private void StageCustomLocalizationResources(ProjectParams Params, DeploymentContext SC)
 	{
 		string RelativeResourcesPath = CombinePaths("Build", "IOS", "Resources", "Localizations");
@@ -696,619 +652,23 @@ Console.WriteLine("target receipt executable path: {0}", InExecutablePath);
 		}
 	}
 
-	private void StageCustomLaunchScreenStoryboard(ProjectParams Params, DeploymentContext SC)
-	{
-		string InterfaceSBDirectory = Path.GetDirectoryName(Params.RawProjectPath.FullName) + "/Build/IOS/Resources/Interface/";
-		if (Directory.Exists(InterfaceSBDirectory + "LaunchScreen.storyboardc"))
-		{
-			string[] StoryboardFilesToStage = Directory.GetFiles(InterfaceSBDirectory + "LaunchScreen.storyboardc", "*", SearchOption.TopDirectoryOnly);
-
-			if (!DirectoryExists(SC.StageDirectory + "/LaunchScreen.storyboardc"))
-			{
-				DirectoryInfo createddir = Directory.CreateDirectory(SC.StageDirectory + "/LaunchScreen.storyboardc");
-			}
-
-			foreach (string Filename in StoryboardFilesToStage)
-			{
-				string workingFileName = Filename;
-				while (workingFileName.Contains("/"))
-				{
-					workingFileName = workingFileName.Substring(workingFileName.IndexOf('/') + 1);
-				}
-				workingFileName = workingFileName.Substring(workingFileName.IndexOf('/') + 1);
-
-				InternalUtils.SafeCopyFile(Filename, SC.StageDirectory + "/" + workingFileName);
-			}
-
-			string[] StoryboardAssetsToStage = Directory.GetFiles(InterfaceSBDirectory + "Assets/", "*", SearchOption.TopDirectoryOnly);
-
-			foreach (string Filename in StoryboardAssetsToStage)
-			{
-				string workingFileName = Filename;
-				while (workingFileName.Contains("/"))
-				{
-					workingFileName = workingFileName.Substring(workingFileName.IndexOf('/') + 1);
-				}
-				workingFileName = workingFileName.Substring(workingFileName.IndexOf('/') + 1);
-
-				InternalUtils.SafeCopyFile(Filename, SC.StageDirectory + "/" + workingFileName);
-			}
-		}
-		else
-		{
-			Logger.LogWarning("Use Custom Launch Screen Storyboard is checked but not compiled storyboard could be found. Have you compiled on Mac first ? Falling back to Standard Storyboard");
-			StageStandardLaunchScreenStoryboard(Params, SC);
-		}
-	}
-
-	private void StageStandardLaunchScreenStoryboard(ProjectParams Params, DeploymentContext SC)
-	{
-		string BuildGraphicsDirectory = Path.GetDirectoryName(Params.RawProjectPath.FullName) + "/Build/IOS/Resources/Graphics/";
-		if (File.Exists(BuildGraphicsDirectory + "LaunchScreenIOS.png"))
-		{
-			InternalUtils.SafeCopyFile(BuildGraphicsDirectory + "LaunchScreenIOS.png", SC.StageDirectory + "/LaunchScreenIOS.png");
-		}
-	}
-
-	private void StageLaunchScreenStoryboard(ProjectParams Params, DeploymentContext SC)
-	{
-		bool bCustomLaunchscreenStoryboard = false;
-		ConfigHierarchy PlatformGameConfig;
-		if (Params.EngineConfigs.TryGetValue(SC.StageTargetPlatform.PlatformType, out PlatformGameConfig))
-		{
-			PlatformGameConfig.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bCustomLaunchscreenStoryboard", out bCustomLaunchscreenStoryboard);
-		}
-
-		if (bCustomLaunchscreenStoryboard)
-		{
-			StageCustomLaunchScreenStoryboard(Params, SC);
-		}
-		else
-		{
-			StageStandardLaunchScreenStoryboard(Params, SC);
-		}
-	}
-
 	public override void Package(ProjectParams Params, DeploymentContext SC, int WorkingCL)
 	{
-		// use the shared packaging with modern mode
-		if (AppleExports.UseModernXcode(Params.RawProjectPath))
+		if (AppleExports.CreatingAppOnWindows(Params.RawProjectPath))
 		{
-			base.Package(Params, SC, WorkingCL);
+			AppleOnWindowsAppMaker.Package(this, Params, SC, WorkingCL, Logger);	
 			return;
 		}
-
-		Logger.LogInformation("Package {Arg0}", Params.RawProjectPath);
-
-		bool bIsBuiltAsFramework = IsBuiltAsFramework(Params, SC);
-
-		// ensure the UnrealGame binary exists, if applicable
-#if !PLATFORM_MAC
-		string ProjectGameExeFilename = Params.GetProjectExeForPlatform(TargetPlatformType).ToString();
-		string FullExePath = CombinePaths(Path.GetDirectoryName(ProjectGameExeFilename), SC.StageExecutables[0] + (UnrealBuildTool.BuildHostPlatform.Current.Platform != UnrealTargetPlatform.Mac ? ".stub" : ""));
-		if (!SC.IsCodeBasedProject && !FileExists_NoExceptions(FullExePath) && !bIsBuiltAsFramework)
-		{
-			Logger.LogError("{Text}", "Failed to find game binary " + FullExePath);
-			throw new AutomationException(ExitCode.Error_MissingExecutable, "Stage Failed. Could not find binary {0}. You may need to build the Unreal Engine project with your target configuration and platform.", FullExePath);
-		}
-#endif // PLATFORM_MAC
-
-		if (SC.StageTargetConfigurations.Count != 1)
-		{
-			throw new AutomationException("iOS is currently only able to package one target configuration at a time, but StageTargetConfigurations contained {0} configurations", SC.StageTargetConfigurations.Count);
-		}
-
-		var TargetConfiguration = SC.StageTargetConfigurations[0];
-
-		string MobileProvision;
-		string SigningCertificate;
-		string TeamUUID;
-		bool bAutomaticSigning;
-		GetProvisioningData(Params.RawProjectPath, Params.Distribution, out MobileProvision, out SigningCertificate, out TeamUUID, out bAutomaticSigning);
-
-		//@TODO: We should be able to use this code on both platforms, when the following issues are sorted:
-		//   - Raw executable is unsigned & unstripped (need to investigate adding stripping to IPP)
-		//   - IPP needs to be able to codesign a raw directory
-		//   - IPP needs to be able to take a .app directory instead of a Payload directory when doing RepackageFromStage (which would probably be renamed)
-		//   - Some discrepancy in the loading screen pngs that are getting packaged, which needs to be investigated
-		//   - Code here probably needs to be updated to write 0 byte files as 1 byte (difference with IPP, was required at one point when using Ionic.Zip to prevent issues on device, maybe not needed anymore?)
-		if (UnrealBuildTool.BuildHostPlatform.Current.Platform == UnrealTargetPlatform.Mac)
-		{
-			// If we're building as a framework, then we already have everything we need in the .app
-			// so simply package it up as an ipa
-            if (bIsBuiltAsFramework)
-            {
-                PackageIPA(Params, ProjectGameExeFilename, SC);
-                return;
-            }
-
-
-			// copy in all of the artwork and plist
-			PrepForUATPackageOrDeploy(TargetConfiguration, Params.RawProjectPath,
-				Params.ShortProjectName,
-				Params.RawProjectPath.Directory,
-				FileReference.Combine(new FileReference(ProjectGameExeFilename).Directory!, SC.StageExecutables[0]),
-				DirectoryReference.Combine(SC.LocalRoot, "Engine"),
-				Params.Distribution,
-				"",
-				false,
-				false,
-				!SC.IsCodeBasedProject);
-
-			// figure out where to pop in the staged files
-			string AppDirectory = string.Format("{0}/Payload/{1}.app",
-				Path.GetDirectoryName(ProjectGameExeFilename),
-				Path.GetFileNameWithoutExtension(ProjectGameExeFilename));
-
-			// delete the old cookeddata
-			InternalUtils.SafeDeleteDirectory(AppDirectory + "/cookeddata", true);
-			InternalUtils.SafeDeleteFile(AppDirectory + "/uecommandline.txt", true);
-
-			SearchOption searchMethod;
-			if (!Params.IterativeDeploy)
-			{
-				searchMethod = SearchOption.AllDirectories; // copy the Staged files to the AppDirectory
-			}
-			else
-			{
-				searchMethod = SearchOption.TopDirectoryOnly; // copy just the root stage directory files
-			}
-
-			string[] StagedFiles = Directory.GetFiles(SC.StageDirectory.FullName, "*", searchMethod);
-			foreach (string Filename in StagedFiles)
-			{
-				string DestFilename = Filename.Replace(SC.StageDirectory.FullName, AppDirectory);
-				Directory.CreateDirectory(Path.GetDirectoryName(DestFilename));
-				InternalUtils.SafeCopyFile(Filename, DestFilename, true);
-			}
-		}
-
-		StageLaunchScreenStoryboard(Params, SC);
-
-		IOSExports.GenerateAssetCatalog(Params.RawProjectPath, new FileReference(FullExePath), new DirectoryReference(CombinePaths(Params.BaseStageDirectory, (TargetPlatformType == UnrealTargetPlatform.IOS ? "IOS" : "TVOS"))), TargetPlatformType, Log.Logger);
-
-		bCreatedIPA = false;
-		bool bNeedsIPA = false;
-		if (Params.IterativeDeploy)
-		{
-			if (Params.Devices.Count != 1)
-			{
-				throw new AutomationException("Can only interatively deploy to a single device, but {0} were specified", Params.Devices.Count);
-			}
-
-			String NonUFSManifestPath = SC.GetNonUFSDeploymentDeltaPath(Params.DeviceNames[0]);
-			// check to determine if we need to update the IPA
-			if (File.Exists(NonUFSManifestPath))
-			{
-				string NonUFSFiles = File.ReadAllText(NonUFSManifestPath);
-				string[] Lines = NonUFSFiles.Split('\n');
-				bNeedsIPA = Lines.Length > 0 && !string.IsNullOrWhiteSpace(Lines[0]);
-			}
-		}
-
-		if (String.IsNullOrEmpty(Params.Provision))
-		{
-			Params.Provision = MobileProvision;
-		}
-		if (String.IsNullOrEmpty(Params.Certificate))
-		{
-			Params.Certificate = SigningCertificate;
-		}
-		if (String.IsNullOrEmpty(Params.Team))
-		{
-			Params.Team = TeamUUID;
-		}
-
-		Params.AutomaticSigning = bAutomaticSigning;
-
-		// Scheme name and configuration for code signing with Xcode project
-		string SchemeName = SC.StageTargets[0].Receipt.TargetName;
-		string SchemeConfiguration = TargetConfiguration.ToString();
-
-		WriteEntitlements(Params, SC);
-
-		if (UnrealBuildTool.BuildHostPlatform.Current.Platform != UnrealTargetPlatform.Mac)
-		{
-			var ProjectIPA = MakeIPAFileName(TargetConfiguration, Params, SC, Params.Distribution);
-			var ProjectStub = Path.GetFullPath(ProjectGameExeFilename);
-			var IPPProjectIPA = "";
-			if (ProjectStub.Contains("UnrealGame"))
-			{
-				IPPProjectIPA = Path.Combine(Path.GetDirectoryName(ProjectIPA), Path.GetFileName(ProjectIPA).Replace(Params.RawProjectPath.GetFileNameWithoutExtension(), "UnrealGame"));
-			}
-
-			// package a .ipa from the now staged directory
-			var IPPExe = CombinePaths(CmdEnv.LocalRoot, "Engine/Binaries/DotNET/IOS/IPhonePackager.exe");
-
-			Logger.LogDebug("ProjectName={Arg0}", Params.ShortProjectName);
-			Logger.LogDebug("ProjectStub={ProjectStub}", ProjectStub);
-			Logger.LogDebug("ProjectIPA={ProjectIPA}", ProjectIPA);
-			Logger.LogDebug("IPPProjectIPA={IPPProjectIPA}", IPPProjectIPA);
-			Logger.LogDebug("IPPExe={IPPExe}", IPPExe);
-
-			bool cookonthefly = Params.CookOnTheFly || Params.SkipCookOnTheFly;
-
-			// if we are incremental check to see if we need to even update the IPA
-			if (!Params.IterativeDeploy || !File.Exists(ProjectIPA) || bNeedsIPA)
-			{
-				// delete the .ipa to make sure it was made
-				DeleteFile(ProjectIPA);
-				if (IPPProjectIPA.Length > 0)
-				{
-					DeleteFile(IPPProjectIPA);
-				}
-
-				bCreatedIPA = true;
-
-				string IPPArguments = "RepackageFromStage \"" + (Params.IsCodeBasedProject ? Params.RawProjectPath.FullName : "Engine") + "\"";
-				IPPArguments += " -config " + TargetConfiguration.ToString();
-				IPPArguments += " -schemename " + SchemeName + " -schemeconfig \"" + SchemeConfiguration + "\"";
-
-				// targetname will be eg FooClient for a Client Shipping build.
-				IPPArguments += " -targetname " + SC.StageExecutables[0].Split("-".ToCharArray())[0];
-
-				if (TargetConfiguration == UnrealTargetConfiguration.Shipping)
-				{
-					IPPArguments += " -compress=best";
-				}
-
-				// Determine if we should sign
-				bool bNeedToSign = GetCodeSignDesirability(Params);
-
-				if (!String.IsNullOrEmpty(Params.BundleName))
-				{
-					// Have to sign when a bundle name is specified
-					bNeedToSign = true;
-					IPPArguments += " -bundlename " + Params.BundleName;
-				}
-
-				if (bNeedToSign)
-				{
-					IPPArguments += " -sign";
-					if (Params.Distribution)
-					{
-						IPPArguments += " -distribution";
-					}
-					if (Params.IsCodeBasedProject)
-					{
-						IPPArguments += (" -codebased");
-					}
-				}
-
-				if (IsBuiltAsFramework(Params, SC))
-				{
-					IPPArguments += " -buildasframework";
-				}
-
-				IPPArguments += (cookonthefly ? " -cookonthefly" : "");
-
-				string CookPlatformName = GetCookPlatform(Params.DedicatedServer, Params.Client);
-				IPPArguments += " -stagedir \"" + CombinePaths(Params.BaseStageDirectory, CookPlatformName) + "\"";
-				IPPArguments += " -project \"" + Params.RawProjectPath + "\"";
-				if (Params.IterativeDeploy)
-				{
-					IPPArguments += " -iterate";
-				}
-				if (!string.IsNullOrEmpty(Params.Provision))
-				{
-					IPPArguments += " -provision \"" + Params.Provision + "\"";
-				}
-				if (!string.IsNullOrEmpty(Params.Certificate))
-				{
-					IPPArguments += " -certificate \"" + Params.Certificate + "\"";
-				}
-				if (PlatformName == "TVOS")
-				{
-					IPPArguments += " -tvos";
-				}
-				RunAndLog(CmdEnv, IPPExe, IPPArguments);
-
-				if (IPPProjectIPA.Length > 0)
-				{
-					CopyFile(IPPProjectIPA, ProjectIPA);
-					DeleteFile(IPPProjectIPA);
-				}
-			}
-
-			// verify the .ipa exists
-			if (!FileExists(ProjectIPA))
-			{
-				throw new AutomationException(ExitCode.Error_FailedToCreateIPA, "PACKAGE FAILED - {0} was not created", ProjectIPA);
-			}
-
-			if (WorkingCL > 0)
-			{
-				// Open files for add or edit
-				var ExtraFilesToCheckin = new List<string>
-				{
-					ProjectIPA
-				};
-
-				// check in the .ipa along with everything else
-				UnrealBuild.AddBuildProductsToChangelist(WorkingCL, ExtraFilesToCheckin);
-			}
-
-			//@TODO: This automatically deploys after packaging, useful for testing on PC when iterating on IPP
-			//Deploy(Params, SC);
-		}
-		else
-		{
-			// create the ipa
-			string IPAName = CombinePaths(Path.GetDirectoryName(Params.RawProjectPath.FullName), "Binaries", PlatformName, (Params.Distribution ? "Distro_" : "") + Params.ShortProjectName + (SC.StageTargetConfigurations[0] != UnrealTargetConfiguration.Development ? ("-" + PlatformName + "-" + SC.StageTargetConfigurations[0].ToString()) : "") + ".ipa");
-
-			if (!Params.IterativeDeploy || !File.Exists(IPAName) || bNeedsIPA)
-			{
-				bCreatedIPA = true;
-
-				// code sign the app
-				CodeSign(Path.GetDirectoryName(ProjectGameExeFilename), Params.IsCodeBasedProject ? Params.ShortProjectName : Path.GetFileNameWithoutExtension(ProjectGameExeFilename), Params.RawProjectPath, SC.StageTargetConfigurations[0], SC.LocalRoot.FullName, Params.ShortProjectName, Path.GetDirectoryName(Params.RawProjectPath.FullName), SC.IsCodeBasedProject, Params.Distribution, Params.Provision, Params.Certificate, Params.Team, Params.AutomaticSigning, SchemeName, SchemeConfiguration);
-
-				// now generate the ipa
-				PackageIPA(Params, ProjectGameExeFilename, SC);
-			}
-		}
-
-		PrintRunTime();
+		
+		// use the shared packaging with xcode mode
+		base.Package(Params, SC, WorkingCL);
 	}
 
-	private string EnsureXcodeProjectExists(FileReference RawProjectPath, string LocalRoot, string ShortProjectName, string ProjectRoot, bool IsCodeBasedProject, out bool bWasGenerated)
+	public virtual bool PrepForUATPackageOrDeploy(UnrealTargetConfiguration Config, FileReference ProjectFile, string InProjectName, DirectoryReference InProjectDirectory, FileReference Executable, DirectoryReference InEngineDir, bool bForDistribution, string CookFlavor, bool bIsDataDeploy, bool bCreateStubIPA, bool bIsUEGame)
 	{
-		// first check for the .xcodeproj
-		bWasGenerated = false;
-		DirectoryReference RawProjectDir = RawProjectPath.Directory;
-		DirectoryReference XcodeProj = DirectoryReference.Combine(RawProjectDir, "Intermediate/ProjectFiles", $"{RawProjectPath.GetFileNameWithoutAnyExtensions()}_{PlatformName}.xcworkspace");
-		Console.WriteLine("Project: " + XcodeProj.FullName);
-		{
-			// project.xcodeproj doesn't exist, so generate temp project
-			string Arguments = "-project=\"" + RawProjectPath + "\"";
-			Arguments += " -platforms=" + PlatformName + " -game -nointellisense -" + PlatformName + "deployonly -ignorejunk -projectfileformat=XCode -includetemptargets -automated";
+		FileReference TargetReceiptFileName = AppleOnWindowsAppMaker.GetTargetReceiptFileName(Config, Executable.FullName, InEngineDir, InProjectDirectory, ProjectFile, bIsUEGame);
 
-			// If engine is installed then UBT doesn't need to be built
-			if (Unreal.IsEngineInstalled())
-			{
-				Arguments = "-XcodeProjectFiles " + Arguments;
-				RunUBT(CmdEnv, UnrealBuild.UnrealBuildToolDll, Arguments);
-			}
-			else
-			{
-				string Script = CombinePaths(CmdEnv.LocalRoot, "Engine/Build/BatchFiles/Mac/GenerateProjectFiles.sh");
-				string CWD = Directory.GetCurrentDirectory();
-				Directory.SetCurrentDirectory(Path.GetDirectoryName(Script));
-				Run(Script, Arguments, null, ERunOptions.Default);
-				Directory.SetCurrentDirectory(CWD);
-			}
-
-			bWasGenerated = true;
-
-			if (!DirectoryReference.Exists(XcodeProj))
-			{
-				// something very bad happened
-				throw new AutomationException("iOS couldn't find the appropriate Xcode Project " + XcodeProj.FullName);
-			}
-		}
-
-		return XcodeProj.FullName;
-	}
-
-	private void CodeSign(string BaseDirectory, string GameName, FileReference RawProjectPath, UnrealTargetConfiguration TargetConfig, string LocalRoot, string ProjectName, string ProjectDirectory, bool IsCode, bool Distribution, string Provision, string Certificate, string Team, bool bAutomaticSigning, string SchemeName, string SchemeConfiguration)
-	{
-		if (AppleExports.UseModernXcode(RawProjectPath))
-		{
-			throw new AutomationException("Modern Xcode is not expected to enter this function");
-		}
-
-		// check for the proper xcodeproject
-		bool bWasGenerated = false;
-		string XcodeProj = EnsureXcodeProjectExists(RawProjectPath, LocalRoot, ProjectName, ProjectDirectory, IsCode, out bWasGenerated);
-
-		string Arguments = "UBT_NO_POST_DEPLOY=true";
-		Arguments += " /usr/bin/xcrun xcodebuild build -workspace \"" + XcodeProj + "\"";
-		Arguments += " -scheme '";
-		Arguments += SchemeName != null ? SchemeName : GameName;
-		Arguments += "'";
-		Arguments += " -configuration \"" + (SchemeConfiguration != null ? SchemeConfiguration : TargetConfig.ToString()) + "\"";
-		Arguments += $" -destination generic/platform=\"{AppleExports.GetDestinationPlatform(TargetPlatformType, new UnrealArchitectures(UnrealArch.Arm64))}\"";
-		Arguments += " -sdk " + SDKName;
-
-		if (bAutomaticSigning)
-		{
-			Arguments += " CODE_SIGN_IDENTITY=" + (Distribution ? "\"iPhone Distribution\"" : "\"iPhone Developer\"");
-			Arguments += " CODE_SIGN_STYLE=\"Automatic\" -allowProvisioningUpdates";
-			Arguments += " DEVELOPMENT_TEAM=\"" + Team + "\"";
-		}
-		else
-		{
-			if (!string.IsNullOrEmpty(Certificate))
-			{
-				Arguments += " CODE_SIGN_IDENTITY=\"" + Certificate + "\"";
-			}
-			else
-			{
-				Arguments += " CODE_SIGN_IDENTITY=" + (Distribution ? "\"iPhone Distribution\"" : "\"iPhone Developer\"");
-			}
-			if (!string.IsNullOrEmpty(Provision))
-			{
-				// read the provision to get the UUID
-				DirectoryReference MobileProvisionDir = AppleExports.GetProvisionDirectory();
-				FileReference MobileProvisionFile = FileReference.Combine(MobileProvisionDir, Provision);
-				if (File.Exists(MobileProvisionFile.FullName))
-				{
-					string UUID = "";
-					string AllText = File.ReadAllText(MobileProvisionDir.FullName);
-					int idx = AllText.IndexOf("<key>UUID</key>");
-					if (idx > 0)
-					{
-						idx = AllText.IndexOf("<string>", idx);
-						if (idx > 0)
-						{
-							idx += "<string>".Length;
-							UUID = AllText.Substring(idx, AllText.IndexOf("</string>", idx) - idx);
-							Arguments += " PROVISIONING_PROFILE_SPECIFIER=" + UUID;
-
-							Logger.LogInformation("Extracted Provision UUID {UUID} from {Provision}", UUID, Provision);
-						}
-					}
-				}
-			}
-		}
-		IProcessResult Result = Run("/usr/bin/env", Arguments, null, ERunOptions.Default);
-		if (bWasGenerated)
-		{
-			InternalUtils.SafeDeleteDirectory(XcodeProj, true);
-		}
-		if (Result.ExitCode != 0)
-		{
-			throw new AutomationException(ExitCode.Error_FailedToCodeSign, "CodeSign Failed");
-		}
-	}
-
-	private bool ShouldUseMaxIPACompression(ProjectParams Params)
-	{
-		if (!string.IsNullOrEmpty(Params.AdditionalPackageOptions))
-		{
-			string[] OptionsArray = Params.AdditionalPackageOptions.Split(' ');
-			foreach (string Option in OptionsArray)
-			{
-				if (Option.Equals("-ForceMaxIPACompression", StringComparison.InvariantCultureIgnoreCase))
-				{
-					return true;
-				}
-			}
-		}
-
-		return false;
-	}
-
-	private void PackageIPA(ProjectParams Params, string ProjectGameExeFilename, DeploymentContext SC)
-	{
-		string BaseDirectory = Path.GetDirectoryName(ProjectGameExeFilename);
-		string ExeName = Params.IsCodeBasedProject ? SC.StageExecutables[0] : Path.GetFileNameWithoutExtension(ProjectGameExeFilename);
-		string GameName = ExeName.Split("-".ToCharArray())[0];
-		string ProjectName = Params.ShortProjectName;
-		UnrealTargetConfiguration TargetConfig = SC.StageTargetConfigurations[0];
-
-		// create the ipa
-		string IPAName = MakeIPAFileName(TargetConfig, Params, SC, true);
-		// delete the old one
-		if (File.Exists(IPAName))
-		{
-			File.Delete(IPAName);
-		}
-
-		// make the subdirectory if needed
-		string DestSubdir = Path.GetDirectoryName(IPAName);
-		if (!Directory.Exists(DestSubdir))
-		{
-			Directory.CreateDirectory(DestSubdir);
-		}
-
-		// set up the directories
-		string ZipWorkingDir = String.Format("Payload/{0}.app/", GameName);
-		string ZipSourceDir = string.Format("{0}/Payload/{1}.app", BaseDirectory, GameName);
-
-		// create the file
-		using (ZipFile Zip = new ZipFile())
-		{
-			// Set encoding to support unicode filenames
-			Zip.AlternateEncodingUsage = ZipOption.Always;
-			Zip.AlternateEncoding = Encoding.UTF8;
-			Zip.UseZip64WhenSaving = Zip64Option.AsNecessary;
-
-			// set the compression level
-			bool bUseMaxIPACompression = ShouldUseMaxIPACompression(Params);
-			if (Params.Distribution || bUseMaxIPACompression)
-			{
-				Zip.CompressionLevel = CompressionLevel.BestCompression;
-			}
-
-			// add the entire directory
-			Zip.AddDirectory(ZipSourceDir, ZipWorkingDir);
-
-			// Update permissions to be UNIX-style
-			// Modify the file attributes of any added file to unix format
-			foreach (ZipEntry E in Zip.Entries)
-			{
-				const byte FileAttributePlatform_NTFS = 0x0A;
-				const byte FileAttributePlatform_UNIX = 0x03;
-				const byte FileAttributePlatform_FAT = 0x00;
-
-				const int UNIX_FILETYPE_NORMAL_FILE = 0x8000;
-				//const int UNIX_FILETYPE_SOCKET = 0xC000;
-				//const int UNIX_FILETYPE_SYMLINK = 0xA000;
-				//const int UNIX_FILETYPE_BLOCKSPECIAL = 0x6000;
-				const int UNIX_FILETYPE_DIRECTORY = 0x4000;
-				//const int UNIX_FILETYPE_CHARSPECIAL = 0x2000;
-				//const int UNIX_FILETYPE_FIFO = 0x1000;
-
-				const int UNIX_EXEC = 1;
-				const int UNIX_WRITE = 2;
-				const int UNIX_READ = 4;
-
-
-				int MyPermissions = UNIX_READ | UNIX_WRITE;
-				int OtherPermissions = UNIX_READ;
-
-				int PlatformEncodedBy = (E.VersionMadeBy >> 8) & 0xFF;
-				int LowerBits = 0;
-
-				// Try to preserve read-only if it was set
-				bool bIsDirectory = E.IsDirectory;
-
-				// Check to see if this 
-				bool bIsExecutable = false;
-				if (Path.GetFileNameWithoutExtension(E.FileName).Equals(ExeName, StringComparison.InvariantCultureIgnoreCase))
-				{
-					bIsExecutable = true;
-				}
-
-				if (bIsExecutable && !bUseMaxIPACompression)
-				{
-					// The executable will be encrypted in the final distribution IPA and will compress very poorly, so keeping it
-					// uncompressed gives a better indicator of IPA size for our distro builds
-					E.CompressionLevel = CompressionLevel.None;
-				}
-
-				if ((PlatformEncodedBy == FileAttributePlatform_NTFS) || (PlatformEncodedBy == FileAttributePlatform_FAT))
-				{
-					FileAttributes OldAttributes = E.Attributes;
-					//LowerBits = ((int)E.Attributes) & 0xFFFF;
-
-					if ((OldAttributes & FileAttributes.Directory) != 0)
-					{
-						bIsDirectory = true;
-					}
-
-					// Permissions
-					if ((OldAttributes & FileAttributes.ReadOnly) != 0)
-					{
-						MyPermissions &= ~UNIX_WRITE;
-						OtherPermissions &= ~UNIX_WRITE;
-					}
-				}
-
-				if (bIsDirectory || bIsExecutable)
-				{
-					MyPermissions |= UNIX_EXEC;
-					OtherPermissions |= UNIX_EXEC;
-				}
-
-				// Re-jigger the external file attributes to UNIX style if they're not already that way
-				if (PlatformEncodedBy != FileAttributePlatform_UNIX)
-				{
-					int NewAttributes = bIsDirectory ? UNIX_FILETYPE_DIRECTORY : UNIX_FILETYPE_NORMAL_FILE;
-
-					NewAttributes |= (MyPermissions << 6);
-					NewAttributes |= (OtherPermissions << 3);
-					NewAttributes |= (OtherPermissions << 0);
-
-					// Now modify the properties
-					E.AdjustExternalFileAttributes(FileAttributePlatform_UNIX, (NewAttributes << 16) | LowerBits);
-				}
-			}
-
-			// Save it out
-			Zip.Save(IPAName);
-		}
+		return IOSExports.PrepForUATPackageOrDeploy(Config, ProjectFile, InProjectName, InProjectDirectory, Executable, InEngineDir, bForDistribution, CookFlavor, bIsDataDeploy, bCreateStubIPA, TargetReceiptFileName, Log.Logger);
 	}
 
 	public override void GetFilesToDeployOrStage(ProjectParams Params, DeploymentContext SC)
@@ -1351,8 +711,9 @@ Console.WriteLine("target receipt executable path: {0}", InExecutablePath);
 					var TargetConfiguration = SC.StageTargetConfigurations[0];
 
 					DirectoryReference ProjectRoot = SC.ProjectRoot;
+					
 					// keep old logic for BP projects with legacy
-					if (!AppleExports.UseModernXcode(SC.RawProjectPath) && !SC.IsCodeBasedProject)
+					if (AppleExports.CreatingAppOnWindows(SC.RawProjectPath) && !SC.IsCodeBasedProject)
 					{
 						ProjectRoot = DirectoryReference.Combine(SC.LocalRoot, "Engine");
 					}
@@ -1365,10 +726,10 @@ Console.WriteLine("target receipt executable path: {0}", InExecutablePath);
 							(SC.IsCodeBasedProject ? TargetName : "UnrealGame"),
 							SC.IsCodeBasedProject ? false : Params.Client, // Code based projects will have Client in their executable name already
 							SC.ShortProjectName, DirectoryReference.Combine(SC.LocalRoot, "Engine"),
-							DirectoryReference.Combine((SC.IsCodeBasedProject ? SC.ProjectRoot : DirectoryReference.Combine(SC.LocalRoot, "Engine")), "Binaries", PlatformName, AppleExports.UseModernXcode(SC.RawProjectPath) ? "" : "Payload", (SC.IsCodeBasedProject ? SC.ShortProjectName : "UnrealGame") + ".app"),
+							DirectoryReference.Combine((SC.IsCodeBasedProject ? SC.ProjectRoot : DirectoryReference.Combine(SC.LocalRoot, "Engine")), "Binaries", PlatformName, AppleExports.CreatingAppOnWindows(SC.RawProjectPath) ? "Payload" : "", (SC.IsCodeBasedProject ? SC.ShortProjectName : "UnrealGame") + ".app"),
 							SC.StageTargets[0].Receipt);
 
-					if (!AppleExports.UseModernXcode(SC.RawProjectPath))
+					if (AppleExports.CreatingAppOnWindows(SC.RawProjectPath))
 					{
 						// copy the plist to the stage dir
 						SC.StageFile(StagedFileType.SystemNonUFS, TargetPListFile, new StagedFileReference("Info.plist"));
@@ -1455,191 +816,14 @@ Console.WriteLine("target receipt executable path: {0}", InExecutablePath);
 
 	public override void GetFilesToArchive(ProjectParams Params, DeploymentContext SC)
 	{
-		// use the shared archiving with modern mode
-		if (AppleExports.UseModernXcode(Params.RawProjectPath))
+		if (AppleExports.CreatingAppOnWindows(Params.RawProjectPath))
 		{
-			base.GetFilesToArchive(Params, SC);
+			AppleOnWindowsAppMaker.GetFilesToArchive(Params, SC, Logger, PlatformName);
 			return;
 		}
-
-		if (SC.StageTargetConfigurations.Count != 1)
-		{
-			throw new AutomationException("iOS is currently only able to package one target configuration at a time, but StageTargetConfigurations contained {0} configurations", SC.StageTargetConfigurations.Count);
-		}
-		var TargetConfiguration = SC.StageTargetConfigurations[0];
-		var ProjectIPA = MakeIPAFileName(TargetConfiguration, Params, SC, true);
-
-		// verify the .ipa exists
-		if (!FileExists(ProjectIPA))
-		{
-			throw new AutomationException("ARCHIVE FAILED - {0} was not found", ProjectIPA);
-		}
-
-		ConfigHierarchy PlatformGameConfig;
-		bool bXCArchive = false;
-		if (Params.EngineConfigs.TryGetValue(SC.StageTargetPlatform.PlatformType, out PlatformGameConfig))
-		{
-			PlatformGameConfig.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bGenerateXCArchive", out bXCArchive);
-		}
-
-		if (bXCArchive && !OperatingSystem.IsWindows())
-		{
-			// Always put the archive in the current user's Library/Developer/Xcode/Archives path if not on the build machine
-			string ArchivePath = "/Users/" + Environment.UserName + "/Library/Developer/Xcode/Archives";
-			if (IsBuildMachine)
-			{
-				ArchivePath = Params.ArchiveDirectoryParam;
-			}
-			if (!DirectoryExists(ArchivePath))
-			{
-				CreateDirectory(ArchivePath);
-			}
-
-			Console.WriteLine("Generating xc archive package in " + ArchivePath);
-
-			string ArchiveName = Path.Combine(ArchivePath, Path.GetFileNameWithoutExtension(ProjectIPA) + ".xcarchive");
-			if (!DirectoryExists(ArchiveName))
-			{
-				CreateDirectory(ArchiveName);
-			}
-			DeleteDirectoryContents(ArchiveName);
-
-			// create the Products archive folder
-			CreateDirectory(Path.Combine(ArchiveName, "Products", "Applications"));
-
-			// copy in the application
-			string AppName = Path.GetFileNameWithoutExtension(ProjectIPA) + ".app";
-			if (!File.Exists(ProjectIPA))
-			{
-				Console.WriteLine("Couldn't find IPA: " + ProjectIPA);
-			}
-			using (ZipFile Zip = new ZipFile(ProjectIPA))
-			{
-				Zip.ExtractAll(ArchivePath, ExtractExistingFileAction.OverwriteSilently);
-
-				List<string> Dirs = new List<string>(Directory.EnumerateDirectories(Path.Combine(ArchivePath, "Payload"), "*.app"));
-				AppName = Dirs[0].Substring(Dirs[0].LastIndexOf(UnrealBuildTool.BuildHostPlatform.Current.Platform != UnrealTargetPlatform.Mac ? "\\" : "/") + 1);
-				foreach (string Dir in Dirs)
-				{
-					if (Dir.Contains(Params.ShortProjectName + ".app"))
-					{
-						Console.WriteLine("Using Directory: " + Dir);
-						AppName = Dir.Substring(Dir.LastIndexOf(UnrealBuildTool.BuildHostPlatform.Current.Platform != UnrealTargetPlatform.Mac ? "\\" : "/") + 1);
-					}
-				}
-				CopyDirectory_NoExceptions(Path.Combine(ArchivePath, "Payload", AppName), Path.Combine(ArchiveName, "Products", "Applications", AppName));
-			}
-
-			// copy in the dSYM if found
-			var ProjectExe = MakeIPAFileName(TargetConfiguration, Params, SC, false);
-			string dSYMName = (SC.IsCodeBasedProject ? Path.GetFileNameWithoutExtension(ProjectExe) : "UnrealGame") + ".dSYM";
-			string dSYMDestName = AppName + ".dSYM";
-			string dSYMSrcPath = Path.Combine(SC.ProjectBinariesFolder.FullName, dSYMName);
-			string dSYMZipSrcPath = Path.Combine(SC.ProjectBinariesFolder.FullName, dSYMName + ".zip");
-			if (File.Exists(dSYMZipSrcPath))
-			{
-				// unzip the dsym
-				using (ZipFile Zip = new ZipFile(dSYMZipSrcPath))
-				{
-					Zip.ExtractAll(SC.ProjectBinariesFolder.FullName, ExtractExistingFileAction.OverwriteSilently);
-				}
-			}
-
-			if (DirectoryExists(dSYMSrcPath))
-			{
-				// Create the dsyms archive folder
-				CreateDirectory(Path.Combine(ArchiveName, "dSYMs"));
-				string dSYMDstPath = Path.Combine(ArchiveName, "dSYMs", dSYMDestName);
-				// /Volumes/MacOSDrive1/pfEpicWorkspace/Dev-Platform/Samples/Sandbox/PlatformShowcase/Binaries/IOS/PlatformShowcase.dSYM/Contents/Resources/DWARF/PlatformShowcase
-				CopyFile_NoExceptions(Path.Combine(dSYMSrcPath, "Contents", "Resources", "DWARF", SC.IsCodeBasedProject ? Path.GetFileNameWithoutExtension(ProjectExe) : "UnrealGame"), dSYMDstPath);
-			}
-			else if (File.Exists(dSYMSrcPath))
-			{
-				// Create the dsyms archive folder
-				CreateDirectory(Path.Combine(ArchiveName, "dSYMs"));
-				string dSYMDstPath = Path.Combine(ArchiveName, "dSYMs", dSYMDestName);
-				CopyFile_NoExceptions(dSYMSrcPath, dSYMDstPath);
-			}
-
-			// get the settings from the app plist file
-			string AppPlist = Path.Combine(ArchiveName, "Products", "Applications", AppName, "Info.plist");
-			string OldPListData = File.Exists(AppPlist) ? File.ReadAllText(AppPlist) : "";
-
-			string BundleIdentifier = "";
-			string BundleShortVersion = "";
-			string BundleVersion = "";
-			if (!string.IsNullOrEmpty(OldPListData))
-			{
-				// bundle identifier
-				int index = OldPListData.IndexOf("CFBundleIdentifier");
-				index = OldPListData.IndexOf("<string>", index) + 8;
-				int length = OldPListData.IndexOf("</string>", index) - index;
-				BundleIdentifier = OldPListData.Substring(index, length);
-
-				// short version
-				index = OldPListData.IndexOf("CFBundleShortVersionString");
-				index = OldPListData.IndexOf("<string>", index) + 8;
-				length = OldPListData.IndexOf("</string>", index) - index;
-				BundleShortVersion = OldPListData.Substring(index, length);
-
-				// bundle version
-				index = OldPListData.IndexOf("CFBundleVersion");
-				index = OldPListData.IndexOf("<string>", index) + 8;
-				length = OldPListData.IndexOf("</string>", index) - index;
-				BundleVersion = OldPListData.Substring(index, length);
-			}
-			else
-			{
-				Console.WriteLine("Could not load Info.plist");
-			}
-
-			// date we made this
-			const string Iso8601DateTimeFormat = "yyyy-MM-ddTHH:mm:ssZ";
-			string TimeStamp = DateTime.UtcNow.ToString(Iso8601DateTimeFormat);
-
-			// create the archive plist
-			StringBuilder Text = new StringBuilder();
-			Text.AppendLine("<?xml version=\"1.0\" encoding=\"UTF-8\"?>");
-			Text.AppendLine("<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">");
-			Text.AppendLine("<plist version=\"1.0\">");
-			Text.AppendLine("<dict>");
-			Text.AppendLine("\t<key>ApplicationProperties</key>");
-			Text.AppendLine("\t<dict>");
-			Text.AppendLine("\t\t<key>ApplicationPath</key>");
-			Text.AppendLine("\t\t<string>Applications/" + AppName + "</string>");
-			Text.AppendLine("\t\t<key>CFBundleIdentifier</key>");
-			Text.AppendLine(string.Format("\t\t<string>{0}</string>", BundleIdentifier));
-			Text.AppendLine("\t\t<key>CFBundleShortVersionString</key>");
-			Text.AppendLine(string.Format("\t\t<string>{0}</string>", BundleShortVersion));
-			Text.AppendLine("\t\t<key>CFBundleVersion</key>");
-			Text.AppendLine(string.Format("\t\t<string>{0}</string>", BundleVersion));
-			Text.AppendLine("\t\t<key>SigningIdentity</key>");
-			Text.AppendLine(string.Format("\t\t<string>{0}</string>", Params.Certificate));
-			Text.AppendLine("\t</dict>");
-			Text.AppendLine("\t<key>ArchiveVersion</key>");
-			Text.AppendLine("\t<integer>2</integer>");
-			Text.AppendLine("\t<key>CreationDate</key>");
-			Text.AppendLine(string.Format("\t<date>{0}</date>", TimeStamp));
-			Text.AppendLine("\t<key>DefaultToolchainInfo</key>");
-			Text.AppendLine("\t<dict>");
-			Text.AppendLine("\t\t<key>DisplayName</key>");
-			Text.AppendLine("\t\t<string>Xcode 7.3 Default</string>");
-			Text.AppendLine("\t\t<key>Identifier</key>");
-			Text.AppendLine("\t\t<string>com.apple.dt.toolchain.XcodeDefault</string>");
-			Text.AppendLine("\t</dict>");
-			Text.AppendLine("\t<key>Name</key>");
-			Text.AppendLine(string.Format("\t<string>{0}</string>", SC.ShortProjectName));
-			Text.AppendLine("\t<key>SchemeName</key>");
-			Text.AppendLine(string.Format("\t<string>{0}</string>", SC.ShortProjectName));
-			Text.AppendLine("</dict>");
-			Text.AppendLine("</plist>");
-			File.WriteAllText(Path.Combine(ArchiveName, "Info.plist"), Text.ToString());
-		}
-		else if (bXCArchive && OperatingSystem.IsWindows())
-		{
-			Logger.LogWarning("Can not produce an XCArchive on windows");
-		}
-		SC.ArchiveFiles(Path.GetDirectoryName(ProjectIPA), Path.GetFileName(ProjectIPA));
+		
+		// use the shared archiving with xcode mode
+		base.GetFilesToArchive(Params, SC);
 	}
 
 	public override bool RetrieveDeployedManifests(ProjectParams Params, DeploymentContext SC, string DeviceName, out List<string> UFSManifests, out List<string> NonUFSManifests)
@@ -1654,7 +838,6 @@ Console.WriteLine("target receipt executable path: {0}", InExecutablePath);
 		NonUFSManifests = new List<string>();
 		try
 		{
-			var TargetConfiguration = SC.StageTargetConfigurations[0];
 			string BundleIdentifier = "";
 			if (File.Exists(Params.BaseStageDirectory + "/" + PlatformName + "/Info.plist"))
 			{
@@ -1812,6 +995,43 @@ Console.WriteLine("target receipt executable path: {0}", InExecutablePath);
 		File.Delete(Directory.GetCurrentDirectory() + "\\CommandsToPush.txt");
 	}
 
+	private static bool IsDeviceLockedError(string Output)
+	{
+		if (string.IsNullOrEmpty(Output))
+		{
+			return false;
+		}
+		return Output.Contains("for reason: Locked", StringComparison.OrdinalIgnoreCase) ||
+		       Output.Contains("could not be, unlocked", StringComparison.OrdinalIgnoreCase) ||
+		       Output.Contains("Password protected", StringComparison.OrdinalIgnoreCase);
+	}
+
+	private static bool IsGoIOSDeviceLocked(string UDID)
+	{
+		IProcessResult Result = Run(GoIOSPath, $"lockdown get PasswordProtected --udid={UDID}", null, ERunOptions.SpewIsVerbose);
+		return (Result.Output ?? string.Empty).Contains("true");
+	}
+
+	private static bool WaitForDeviceUnlockRetry(Stopwatch Timer, int MaxWaitSeconds)
+	{
+		const int RetryIntervalSeconds = 3;
+		const int RetryIntervalMs = RetryIntervalSeconds * 1000;
+		
+		if (Timer.Elapsed.TotalSeconds >= MaxWaitSeconds)
+		{
+			Logger.LogError("[iOS] Timed out after {MaxWaitSeconds}s waiting for device unlock.", MaxWaitSeconds);
+			return false;
+		}
+
+		Logger.LogInformation("[iOS] Device is locked. Please unlock your device to continue | Retrying in {RetryTimeSeconds}s ...", RetryIntervalSeconds);
+		
+		Thread.Sleep(RetryIntervalMs);
+
+		Logger.LogInformation("[iOS] Retrying...");
+		
+		return true;
+	}
+
 	public override void Deploy(ProjectParams Params, DeploymentContext SC)
 	{
 		if (Params.Devices.Count != 1)
@@ -1828,11 +1048,15 @@ Console.WriteLine("target receipt executable path: {0}", InExecutablePath);
 			throw new AutomationException("iOS cannot deploy a package made for distribution.");
 		}
 
-		// modern mode simply deploys the staged .app which has been fully completed
+		// xcode mode simply deploys the staged .app which has been fully completed
 		string AppToDeploy;
-		if (AppleExports.UseModernXcode(Params.RawProjectPath))
+		if (AppleExports.CreatingAppOnWindows(Params.RawProjectPath))
 		{
-			// modern uses a project-name for the content-only .app, but the StageExecutable is UnrealGame-IOS-Shipping or similar, so
+			AppToDeploy = AppleOnWindowsAppMaker.GetStagedIPAPath(Params, SC, PlatformName);
+		}
+		else
+		{
+			// xcode uses a project-name for the content-only .app, but the StageExecutable is UnrealGame-IOS-Shipping or similar, so
 			// fix up the Unreal part
 			string AppBaseName = SC.StageExecutables[0];
 			if (!SC.IsCodeBasedProject)
@@ -1848,32 +1072,15 @@ Console.WriteLine("target receipt executable path: {0}", InExecutablePath);
 				throw new AutomationException("Iterative deploy is currently not supported with modern, but it shojld be straightforward");
 			}
 		}
-		else
-		{
-			UnrealTargetConfiguration TargetConfiguration = SC.StageTargetConfigurations[0];
-			string ProjectIPA = MakeIPAFileName(TargetConfiguration, Params, SC, true);
-			string StagedIPA = SC.StageDirectory + "\\" + Path.GetFileName(ProjectIPA);
-
-			// verify the .ipa exists
-			if (!FileExists(StagedIPA))
-			{
-				StagedIPA = ProjectIPA;
-				if (!FileExists(StagedIPA))
-				{
-					throw new AutomationException("DEPLOY FAILED - {0} was not found", ProjectIPA);
-				}
-			}
-
-			AppToDeploy = StagedIPA;
-		}
 
 		if (Params.DeviceNames[0].Contains(AppleToolChainSettings.LocalMacUUID) || Params.bMakeMacNative)
 		{
+			FileReference AppToDeployFileReference = new(AppToDeploy);
 			// Deploy on local mac, not on iOS device
 			String MakeMacNativeSHPath = FileReference.Combine(Unreal.EngineDirectory, "Build/BatchFiles/Mac/MakeMacNative.sh").FullName;
-			String Arg1 = FileReference.FromString(AppToDeploy).Directory.FullName;														// Path to staged ios folder
-			String Arg2 = FileReference.Combine(FileReference.FromString(AppToDeploy).Directory.ParentDirectory, "iOSonMac").FullName;	// Path to destination folder
-			String Arg3 = FileReference.FromString(AppToDeploy).GetFileName();															// App name
+			String Arg1 = AppToDeployFileReference.Directory.FullName;														// Path to staged ios folder
+			String Arg2 = FileReference.Combine(AppToDeployFileReference.Directory.ParentDirectory, "iOSonMac").FullName;	// Path to destination folder
+			String Arg3 = AppToDeployFileReference.GetFileName();															// App name
 			Logger.LogInformation("Generating {1}/{2} to be run natively on an Apple Silicon Mac", Arg2, Arg3);
 			String Result = Utils.RunLocalProcessAndReturnStdOut("/bin/sh", $"\"{MakeMacNativeSHPath}\" \"{Arg1}\" \"{Arg2}\" \"{Arg3}\"");
 			if (Result.Length > 0)
@@ -1933,7 +1140,35 @@ Console.WriteLine("target receipt executable path: {0}", InExecutablePath);
 		Directory.SetCurrentDirectory(CombinePaths(CmdEnv.LocalRoot, "Engine/Binaries/DotNET/IOS/"));
 		if (!Params.IterativeDeploy || bCreatedIPA || bNeedsIPA)
 		{
-			RunAndLog(CmdEnv, DeviceInstaller, LibimobileDeviceArguments);
+			if (Params.DeviceLockedTimeout > 0)
+			{
+				Stopwatch Timer = Stopwatch.StartNew();
+				int ExitCode;
+				string Output;
+				do
+				{
+					Output = RunAndLog(CmdEnv, DeviceInstaller, LibimobileDeviceArguments, out ExitCode);
+					if (ExitCode == 0)
+					{
+						break;
+					}
+					string OutputText = Output ?? string.Empty;
+					if (!IsDeviceLockedError(OutputText))
+					{
+						break;
+					}
+				}
+				while (WaitForDeviceUnlockRetry(Timer, Params.DeviceLockedTimeout));
+
+				if (ExitCode != 0)
+				{
+					throw new AutomationException("Failed to deploy to iOS device: {0}", Output);
+				}
+			}
+			else
+			{
+				RunAndLog(CmdEnv, DeviceInstaller, LibimobileDeviceArguments);
+			}
 		}
 
 		// deploy the assets
@@ -2018,9 +1253,13 @@ Console.WriteLine("target receipt executable path: {0}", InExecutablePath);
 			if (OperatingSystem.IsMacOS())
 			{
 				string TargetStageDir = ClientApp.Substring(0, ClientApp.IndexOf('/', Params.BaseStageDirectory.Length + 1));
-				if (AppleExports.UseModernXcode(Params.RawProjectPath))
+				if (AppleExports.CreatingAppOnWindows(Params.RawProjectPath))
 				{
-					// Modern mode runs from the staged dir.
+					PlistFile = Path.Combine(TargetStageDir, "Info.plist");
+				}
+				else
+				{
+					// Xcode mode runs from the staged dir.
 					// Also, Blueprint only projects have "ClientApp" set to UnrealGame, so use the Project name instead
 					string AppName = Path.GetFileNameWithoutExtension(ClientApp);
 					if (!Params.IsCodeBasedProject)
@@ -2038,10 +1277,6 @@ Console.WriteLine("target receipt executable path: {0}", InExecutablePath);
 						}
 					}
 					PlistFile = Path.Combine(TargetStageDir, AppName + ".app", "Info.plist");
-				}
-				else
-				{
-					PlistFile = Path.Combine(TargetStageDir, "Info.plist");
 				}
 			}
 			else
@@ -2065,34 +1300,64 @@ Console.WriteLine("target receipt executable path: {0}", InExecutablePath);
 
 			string Program;
 			string Arguments;
+			IOSLaunchTool LaunchTool;
 			if (Params.DeviceNames[0].Contains(AppleToolChainSettings.LocalMacUUID))
 			{
 				// Run iOS app natively on Mac, the binary is in StagedBuilds/iOSonMac
 				string IOSonMacDir = Path.Combine(Params.BaseStageDirectory, "iOSonMac");
 				string AppName = Path.GetFileNameWithoutExtension(ClientApp);
+				LaunchTool = IOSLaunchTool.Open;
 				Program = "open";
-				Arguments = IOSonMacDir + "/" + AppName + ".app --args";
-			}
-			else if (OperatingSystem.IsMacOS() &&
-				GetDevices().Where(Device => Device.Id == Params.DeviceNames[0] && int.Parse(Device.SoftwareVersion.Split('.').First()) < 17).Count() == 0)
-			{
-				// As of iOS17, Apple changed the remote debugger protocol and libimobiledevice has stopped working for launching apps.
-				// Instead, as of Xcode14(ish), Apple added a new "xcrun devicectl" cli to do pretty much everything libimobiledevice/ios-deploy did.
-				// For now, update the app launch implementation to use devicectl. Windows may need to switch to a different 3rd party implementation.
-				Program = "xcrun";
-				Arguments = "devicectl device process launch";
-				Arguments += " --terminate-existing";	// if it's already running on device, kill it first
-				Arguments += " --console";	// attach to the console so we can get log output
-				Arguments += " --device " + Params.DeviceNames[0];
-				Arguments += " \"" + BundleIdentifier + "\" --";
+				Arguments = "\"" + IOSonMacDir + "/" + AppName + ".app\" --args";
 			}
 			else
 			{
-				Program = GetPathToLibiMobileDeviceTool("idevicedebug");
-				Arguments = " -u '" + Params.DeviceNames[0] + "'";
-				Arguments += " --detach";
-				Arguments = GetLibimobileDeviceNetworkedArgument(Arguments, Params.DeviceNames[0]);
-				Arguments += " run '" + BundleIdentifier + "'";
+				VersionNumber DeviceIOSVersion = GetDeviceIOSVersion(Params.DeviceNames[0]);
+
+				if (DeviceIOSVersion >= new VersionNumber(17))
+				{
+					// As of iOS17, Apple changed the remote debugger protocol and libimobiledevice has stopped working for launching apps.
+					if (OperatingSystem.IsMacOS())
+					{
+						//As of Xcode14(ish), Apple added a new "xcrun devicectl" cli to do pretty much everything libimobiledevice/ios-deploy did.
+						LaunchTool = IOSLaunchTool.XcrunDevicectl;
+						Program = "xcrun";
+						Arguments = "devicectl device process launch";
+						Arguments += " --terminate-existing";	// if it's already running on device, kill it first
+						Arguments += " --console";	// attach to the console so we can get log output
+						Arguments += " --environment-variables '{\\\"APP_DISTRIBUTOR_ID_OVERRIDE\\\":\\\"com.apple.AppStore\\\",\\\"OS_ACTIVITY_DT_MODE\\\":\\\"enable\\\"}'";	// ask os_log to go into stdout/stderr
+						Arguments += " --device " + Params.DeviceNames[0];
+						Arguments += " \"" + BundleIdentifier + "\" --";
+					}
+					else if (OperatingSystem.IsWindows())
+					{
+						// go-ios replaces idevicedebug on Windows, but requires a tunnel for iOS 17+.
+						if (!File.Exists(GoIOSPath))
+						{
+							throw new AutomationException("[iOS] go-ios binary not found at '{0}'. " + "Cannot launch iOS apps on Windows without it.", GoIOSPath);
+						}
+
+						string TunnelArgs = GetGoIOSTunnelArgs(DeviceIOSVersion, Params.DeviceNames[0]);
+						StartGoIOSTunnel(Params.DeviceNames[0], TunnelArgs);
+						LaunchTool = IOSLaunchTool.GoIOS;
+						Program = GoIOSPath;
+						Arguments = $"launch {BundleIdentifier} --kill-existing --udid={Params.DeviceNames[0]}";
+					}
+					else
+					{
+						throw new AutomationException("[iOS] No supported iOS 17+ app launch mechanism for this platform.");
+					}
+				}
+				else
+				{
+					// iOS < 17: idevicedebug still works on all platforms.
+					LaunchTool = IOSLaunchTool.Libimobiledevice;
+					Program = GetPathToLibiMobileDeviceTool("idevicedebug");
+					Arguments = " -u '" + Params.DeviceNames[0] + "'";
+					Arguments += " --detach";
+					Arguments = GetLibimobileDeviceNetworkedArgument(Arguments, Params.DeviceNames[0]);
+					Arguments += " run '" + BundleIdentifier + "'";
+				}
 			}
 
 			if (OperatingSystem.IsMacOS())
@@ -2101,16 +1366,52 @@ Console.WriteLine("target receipt executable path: {0}", InExecutablePath);
 				Arguments += " " + ClientCmdLine;
 			}
 			
-			IProcessResult ClientProcess = Run(Program, Arguments, null, ClientRunFlags);
-			
-			// This failure mode is now valid only for use of libimobiledevice on Windows.
-			if (OperatingSystem.IsWindows() && ClientProcess.ExitCode == -1)
+			IProcessResult ClientProcess = null;
+			if (Params.DeviceLockedTimeout > 0 && !Params.DeviceNames[0].Contains(AppleToolChainSettings.LocalMacUUID) && !Params.bMakeMacNative)
 			{
-				Console.WriteLine("The application {0} has been installed on the device {1} but it cannot be launched automatically because the device does not contain the required developer software. You can launch {0} the manually by clicking its icon on the device.", BundleIdentifier, Params.DeviceNames[0]);
-				Console.WriteLine("To install the developer software tools, connect it to a Mac running Xcode, open the Devices and Simulators window and wait for the tools to be installed.");
-				IProcessResult Result = new ProcessResult("DummyApp", null, false);
-				Result.ExitCode = 0;
-				return Result;
+				Stopwatch Timer = Stopwatch.StartNew();
+				do
+				{
+					// For go-ios, check device lock state before launching to avoid the 5s DTX timeout.
+					if (LaunchTool == IOSLaunchTool.GoIOS && IsGoIOSDeviceLocked(Params.DeviceNames[0]))
+					{
+						if (!WaitForDeviceUnlockRetry(Timer, Params.DeviceLockedTimeout))
+						{
+							break;
+						}
+						continue;
+					}
+
+					ClientProcess = Run(Program, Arguments, null, ClientRunFlags);
+					ClientProcess.WaitForExit();
+
+					if (ClientProcess.ExitCode == 0)
+					{
+						break;
+					}
+
+					string Output = ClientProcess.Output ?? string.Empty;
+					if (!IsDeviceLockedError(Output))
+					{
+						break;
+					}
+				}
+				while (WaitForDeviceUnlockRetry(Timer, Params.DeviceLockedTimeout));
+
+				if (ClientProcess == null || ClientProcess.ExitCode != 0)
+				{
+					string FinalOutput = ClientProcess?.Output ?? string.Empty;
+					throw new AutomationException("Failed to launch app on device: {0}", FinalOutput);
+				}
+			}
+			else
+			{
+				ClientProcess = Run(Program, Arguments, null, ClientRunFlags);
+			}
+
+			if (ClientProcess.ExitCode != 0)
+			{
+				return HandleLaunchFailure(LaunchTool, ClientProcess, BundleIdentifier, Params);
 			}
 			return ClientProcess;
 
@@ -2121,6 +1422,124 @@ Console.WriteLine("target receipt executable path: {0}", InExecutablePath);
 			Result.ExitCode = 0;
 			return Result;
 		}
+	}
+
+	private IProcessResult HandleLaunchFailure(IOSLaunchTool LaunchTool, IProcessResult ClientProcess, string BundleIdentifier, ProjectParams Params)
+	{
+		switch (LaunchTool)
+		{
+			case IOSLaunchTool.Libimobiledevice:
+				if (OperatingSystem.IsWindows() && ClientProcess.ExitCode == -1)
+				{
+					Logger.LogWarning("[iOS] libimobiledevice could not launch {BundleIdentifier} on {DeviceId}. " + "The app is installed but the device may lack developer tools. " +
+									"Launch the app manually, or connect the device to a Mac with Xcode to install developer tools.", BundleIdentifier, Params.DeviceNames[0]);
+					IProcessResult Result = new ProcessResult("DummyApp", null, false);
+					Result.ExitCode = 0;
+					return Result;
+				}
+				break;
+
+			case IOSLaunchTool.GoIOS:
+				// go-ios has a hardcoded 5s DTX timeout that fires even when the app launches successfully.
+				// Check if the app is actually running before declaring failure.
+				IProcessResult ProcessResult = Run(GoIOSPath, $"ps --apps --udid={Params.DeviceNames[0]}", null, ERunOptions.SpewIsVerbose);
+				if ((ProcessResult.Output ?? string.Empty).Contains(BundleIdentifier))
+				{
+					Logger.LogWarning("[iOS] go-ios launch reported failure (exit code {ExitCode}) but {BundleIdentifier} is running on device. Treating as success.", ClientProcess.ExitCode, BundleIdentifier);
+					IProcessResult Result = new ProcessResult("DummyApp", null, false);
+					Result.ExitCode = 0;
+					return Result;
+				}
+				break;
+
+			case IOSLaunchTool.XcrunDevicectl:
+			case IOSLaunchTool.Open:
+				break;
+		}
+
+		return ClientProcess;
+	}
+
+	private static void StartGoIOSTunnel(string UDID, string TunnelArgs)
+	{
+		Logger.LogInformation("[iOS] Starting go-ios tunnel for device {UDID}...", UDID);
+
+		IProcessResult TunnelResult = Run(GoIOSPath, $"tunnel start {TunnelArgs} --udid={UDID}", null, ERunOptions.NoWaitForExit | ERunOptions.SpewIsVerbose);
+
+		// Tie tunnel lifetime to UAT via Windows Job Object — auto-killed on exit/crash.
+		s_tunnelProcessGroup ??= new ManagedProcessGroup();
+		s_tunnelProcessGroup.AddProcess(TunnelResult.ProcessObject);
+
+		// Poll "tunnel ls" until the device appears — this is how go-ios exposes readiness.
+		Stopwatch Timer = Stopwatch.StartNew();
+		int MaxWaitMs = 15000;
+		while (Timer.ElapsedMilliseconds < MaxWaitMs)
+		{
+			Thread.Sleep(1000);
+
+			if (TunnelResult.HasExited)
+			{
+				throw new AutomationException("[iOS] go-ios tunnel exited unexpectedly (exit code {0}): {1}", TunnelResult.ExitCode, TunnelResult.Output);
+			}
+
+			IProcessResult ListResult = Run(GoIOSPath, "tunnel ls", null, ERunOptions.SpewIsVerbose);
+			if ((ListResult.Output ?? string.Empty).Contains(UDID))
+			{
+				Logger.LogInformation("[iOS] Tunnel established for device {UDID} ({ElapsedMs}ms).", UDID, Timer.ElapsedMilliseconds);
+				return;
+			}
+		}
+
+		throw new AutomationException("[iOS] go-ios tunnel did not become ready within {0}ms for device {1}.", MaxWaitMs, UDID);
+	}
+
+	private static string GetGoIOSTunnelArgs(VersionNumber IOSVersion, string UDID)
+	{
+		// Tunnel mode depends on device iOS version:
+		//   17.0 - 17.3: Requires kernel tunnel (--enabletun) + wintun.dll + admin privileges.
+		//   17.4+:       Userspace tunnel (--userspace), no wintun, no admin.
+		if (IOSVersion >= new VersionNumber(17, 4))
+		{
+			return "--userspace";
+		}
+
+		if (IOSVersion >= new VersionNumber(17))
+		{
+			// iOS 17.0-17.3.x requires kernel tunnel with wintun.dll.
+			string GoIOSDir = Path.GetDirectoryName(GoIOSPath);
+			bool bWintunFound = File.Exists(Path.Combine(GoIOSDir, "wintun.dll")) || File.Exists(@"C:\Windows\System32\wintun.dll");
+
+			if (!bWintunFound)
+			{
+				throw new AutomationException(
+					"[iOS] Device {0} is running iOS {1} which requires wintun.dll for tunnel support. " +
+					"Download it from https://www.wintun.net/ and place in C:\\Windows\\System32\\ " +
+					"or alongside ios.exe at {2}. " +
+					"Alternatively, update the device to iOS 17.4+ which does not require wintun.",
+					UDID, IOSVersion, GoIOSDir);
+			}
+
+			Logger.LogWarning("[iOS] Device {UDID} is running iOS {Version} (17.0-17.3.x). " + "Using kernel tunnel mode — this requires administrator privileges.", UDID, IOSVersion);
+			return "--enabletun";
+		}
+		
+		Logger.LogWarning("[iOS] Device {UDID} is running iOS {Version}. Should not be using tunnel mode", UDID, IOSVersion);
+		return "--userspace";
+	}
+
+	private VersionNumber GetDeviceIOSVersion(string UDID)
+	{
+		DeviceInfo[] Devices = GetDevices();
+		DeviceInfo Device = Devices.FirstOrDefault(d => d.Id == UDID);
+		if (Device == null || string.IsNullOrEmpty(Device.SoftwareVersion))
+		{
+			throw new AutomationException("[iOS] Could not determine iOS version for device {0}. Ensure the device is connected and unlocked.", UDID);
+		}
+		if (!VersionNumber.TryParse(Device.SoftwareVersion, out VersionNumber IOSVersion))
+		{
+			throw new AutomationException("[iOS] Could not parse iOS version '{0}' for device {1}.", Device.SoftwareVersion, UDID);
+		}
+		return IOSVersion;
 	}
 
 	private static int GetChunkCount(ProjectParams Params, DeploymentContext SC)
@@ -2352,7 +1771,7 @@ Console.WriteLine("target receipt executable path: {0}", InExecutablePath);
 
 	public override bool RequiresPackageToDeploy(ProjectParams Params)
 	{
-		return !AppleExports.UseModernXcode(Params.RawProjectPath);
+		return AppleExports.CreatingAppOnWindows(Params.RawProjectPath);
 	}
 
 	public override HashSet<StagedFileReference> GetFilesForCRCCheck()
@@ -2372,38 +1791,6 @@ Console.WriteLine("target receipt executable path: {0}", InExecutablePath);
 	public override void StripSymbols(FileReference SourceFile, FileReference TargetFile)
 	{
 		IOSExports.StripSymbols(PlatformType, SourceFile, TargetFile, Log.Logger);
-	}
-
-
-	private void WriteEntitlements(ProjectParams Params, DeploymentContext SC)
-	{
-		// game name
-		string AppName = SC.IsCodeBasedProject ? SC.StageExecutables[0].Split("-".ToCharArray())[0] : "UnrealGame";
-
-		// mobile provisioning file
-		DirectoryReference MobileProvisionDir = AppleExports.GetProvisionDirectory();
-		FileReference MobileProvisionFile = null;
-		
-		if(MobileProvisionDir != null && Params.Provision != null)
-		{
-			MobileProvisionFile = FileReference.Combine(MobileProvisionDir, Params.Provision);
-		}
-
-		// distribution build
-		bool bForDistribution = Params.Distribution;
-
-		// intermediate directory
-		string IntermediateDir = SC.ProjectRoot + "/Intermediate/" + (TargetPlatformType == UnrealTargetPlatform.IOS ? "IOS" : "TVOS");
-
-		//	entitlements file name
-		string OutputFilename = Path.Combine(IntermediateDir, AppName + ".entitlements");
-
-		// ios configuration from the ini file
-		ConfigHierarchy PlatformGameConfig;
-		if (Params.EngineConfigs.TryGetValue(SC.StageTargetPlatform.PlatformType, out PlatformGameConfig))
-		{
-			IOSExports.WriteEntitlements(TargetPlatformType, PlatformGameConfig, AppName, MobileProvisionFile, bForDistribution, IntermediateDir);
-		}
 	}
 
 	public override DirectoryReference GetProjectRootForStage(DirectoryReference RuntimeRoot, StagedDirectoryReference RelativeProjectRootForStage)

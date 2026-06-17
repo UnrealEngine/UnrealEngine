@@ -30,6 +30,7 @@
 #include "EnvironmentComponentsFlags.h"
 #include "SceneRendererInterface.h"
 #include "PostProcess/PostProcessing.h" // IsPostProcessingWithAlphaChannelSupported
+#include "SceneViewState.h"
 
 //  If this is enabled, you also need to touch VolumetricCloud.usf for shaders to be recompiled.
 #define CLOUD_DEBUG_SAMPLES 0 /*!Never check in enabled!*/
@@ -97,9 +98,15 @@ static TAutoConsoleVariable<int32> CVarVolumetricCloudApplyFogOnAllPixel(
 // - Order of operations when PreferAsyncCompute=1 are (1) Cloud tracing in async compute pipe => (2) lumen update translucent lighting volume => (3) VFog upsampling (4) Cloud upsampling.
 // - But cloud tracing in (1) has bad volumetric since it is generated later, and it cannot be moved up because it depends on lumen generating the translucent lighting volume.
 // - So ApplyFogLate=1 allows to to have fog on clouds applied in (4). Which is fine for out single depth operation.
+// This is now enabled by default since perfomance ReplayRun on a game has shown no performance regression.
 static TAutoConsoleVariable<int32> CVarVolumetricCloudApplyFogLate(
-	TEXT("r.VolumetricCloud.ApplyFogLate"), 0,
+	TEXT("r.VolumetricCloud.ApplyFogLate"), 1,
 	TEXT("When true, fog will be applied on cloud later in the frame. This applies fog on cloud without visible latency due to reprojection and reconstruction. It is a bit more expenssive (upsampling pass cost is roughly x2) but the only correct look when Lumen is enabled and tracing is run on async compute using r.VolumetricRenderTarget.PreferAsyncCompute=1."),
+	ECVF_RenderThreadSafe);
+
+static TAutoConsoleVariable<int32> CVarVolumetricCloudApplyFogLateCloudOnTranslucent(
+	TEXT("r.VolumetricCloud.ApplyFogLate.CloudOnTranslucent"), 0,
+	TEXT("When r.VolumetricCloud.ApplyFogLate=1, fog is not into the volumetric cloud reconstructed buffer. So when applied on translucent, a visual discrepancy can become visible for translucent behind clouds. This enables the reconstruction step to also output an extra cloud buffer with fog included for application on translucent. It is more expenssive and use more memory so it is disabled by default."),
 	ECVF_RenderThreadSafe);
 
 ////////////////////////////////////////////////////////////////////////// Shadow tracing
@@ -235,12 +242,12 @@ static TAutoConsoleVariable<int32> CVarVolumetricCloudEnableAtmosphericLightsSam
 static TAutoConsoleVariable<int32> CVarVolumetricCloudEnableLocalLightsSampling(
 	TEXT("r.VolumetricCloud.EnableLocalLightsSampling"), 0,
 	TEXT("[EXPERIMENTAL] Enable/disable local lights contribution on clouds. Expenssive! Use for cinematics if needed."),
-	ECVF_RenderThreadSafe);
+	ECVF_RenderThreadSafe | ECVF_Scalability);
 
 static TAutoConsoleVariable<float> CVarVolumetricCloudLocalLightsShadowSampleCount(
 	TEXT("r.VolumetricCloud.LocalLights.ShadowSampleCount"), 12,
 	TEXT("[EXPERIMENTAL] Set the volumetric shadow sample count when evaluating local lights. Expenssive! Use for cinematics if needed."),
-	ECVF_RenderThreadSafe);
+	ECVF_RenderThreadSafe | ECVF_Scalability);
 
 ////////////////////////////////////////////////////////////////////////// 
 
@@ -333,11 +340,6 @@ bool ShouldViewVisualizeVolumetricCloudConservativeDensity(const FViewInfo& View
 		&& GIsEditor;
 }
 
-bool VolumetricCloudWantsToSampleLocalLights(const FScene* Scene, const FEngineShowFlags& EngineShowFlags)
-{
-	return ShouldRenderVolumetricCloud(Scene, EngineShowFlags) && CVarVolumetricCloudEnableLocalLightsSampling.GetValueOnRenderThread();
-}
-
 static bool ShouldRenderCloudShadowmap(const FLightSceneProxy* AtmosphericLight)
 {
 	return CVarVolumetricCloudShadowMap.GetValueOnRenderThread() > 0 && AtmosphericLight && AtmosphericLight->GetCastCloudShadows() && AtmosphericLight->GetCloudShadowStrength() > 0;
@@ -376,13 +378,26 @@ bool VolumetricCloudWantsSeparatedAtmosphereMieRayLeigh(const FScene* Scene)
 	return false;
 }
 
-bool ShouldVolumetricCloudsApplyFogDuringReconstruction(const FViewInfo& ViewInfo)
+bool ShouldVolumetricCloudsApplyFogDuringUpsampling(const FViewInfo& ViewInfo)
 {
 	if (ViewInfo.ViewState)
 	{
 		FVolumetricRenderTargetViewStateData& VRT = ViewInfo.ViewState->VolumetricCloudRenderTarget;
 		int32 VRTMode = VRT.GetMode();
 		return CVarVolumetricCloudApplyFogLate.GetValueOnRenderThread() > 0 && ShouldViewRenderVolumetricCloudRenderTarget(ViewInfo) && (VRTMode == 0 || VRTMode == 2); // Only restricting to a few mode which can exhibit update delay due to reconstruction/reprojection).
+	}
+	return false;
+}
+
+bool ShouldVolumetricCloudsApplyFogDuringUpsamplingForCloudOnTranslucent(const FViewInfo& ViewInfo)
+{
+	extern bool ShouldRenderFog(const FSceneViewFamily & Family);
+
+	if (ViewInfo.ViewState)
+	{
+		return ShouldVolumetricCloudsApplyFogDuringUpsampling(ViewInfo) && CVarVolumetricCloudApplyFogLateCloudOnTranslucent.GetValueOnRenderThread() > 0 
+			&& ViewInfo.Family && (ViewInfo.Family->Scene->HasAnyExponentialHeightFog() || ViewInfo.LocalFogVolumeViewData.GPUInstanceCount > 0)
+			&& ShouldRenderFog(*ViewInfo.Family);
 	}
 	return false;
 }
@@ -707,7 +722,7 @@ void SetupDefaultRenderVolumetricCloudGlobalParameters(FRDGBuilder& GraphBuilder
 	FRDGTextureRef BlackDummy = GSystemTextures.GetBlackDummy(GraphBuilder);
 	VolumetricCloudParams.VolumetricCloud = CloudInfo.GetVolumetricCloudCommonShaderParameters();
 	VolumetricCloudParams.SceneDepthTexture = BlackDummy;
-	VolumetricCloudParams.SceneDepthMinAndMaxTexture = ((bool)ERHIZBuffer::IsInverted ? GSystemTextures.GetBlackDummy(GraphBuilder) : GSystemTextures.GetWhiteDummy(GraphBuilder));
+	VolumetricCloudParams.SceneDepthMinAndMaxTexture = GSystemTextures.GetBlackDummy(GraphBuilder);
 	VolumetricCloudParams.CloudShadowTexture0 = BlackDummy;
 	VolumetricCloudParams.CloudShadowTexture1 = BlackDummy;
 	VolumetricCloudParams.CloudBilinearTextureSampler = TStaticSamplerState<SF_Bilinear>::GetRHI();
@@ -731,7 +746,7 @@ void SetupDefaultRenderVolumetricCloudGlobalParameters(FRDGBuilder& GraphBuilder
 		VolumetricCloudParams.EnableHeightFog = CVarVolumetricCloudApplyFogOnAllPixel.GetValueOnRenderThread() > 0 ? 2 : 1;
 	}
 	SetupFogUniformParameters(GraphBuilder, ViewInfo, VolumetricCloudParams.FogStruct);
-	if (ShouldVolumetricCloudsApplyFogDuringReconstruction(ViewInfo) && !bForceNonLateFogOnCloud)
+	if (ShouldVolumetricCloudsApplyFogDuringUpsampling(ViewInfo) && !bForceNonLateFogOnCloud)
 	{
 		VolumetricCloudParams.FogStruct.ApplyVolumetricFog = 0;
 		VolumetricCloudParams.EnableHeightFog = 0;
@@ -1685,12 +1700,10 @@ void FSceneRenderer::InitVolumetricCloudsForViews(FRDGBuilder& GraphBuilder, boo
 	{
 		GraphBuilder.AddPostExecuteCallback([&Views]
 		{
+			// Make sure we always clear the texture on views to make sure no dangling texture pointers are ever used
 			CleanUpCloudDataFunction(Views);
 		});
 	};
-
-	// First make sure we always clear the texture on views to make sure no dangling texture pointers are ever used
-	CleanUpCloudDataFunction(Views);
 
 	if (!bShouldRenderVolumetricCloud)
 	{
@@ -1961,7 +1974,6 @@ void FSceneRenderer::InitVolumetricCloudsForViews(FRDGBuilder& GraphBuilder, boo
 			if (CloudVolumeMaterialProxy->GetIncompleteMaterialWithFallback(ViewFamily.GetFeatureLevel()).GetMaterialDomain() == MD_Volume && !ViewFamily.EngineShowFlags.PathTracing)
 			{
 				RDG_EVENT_SCOPE_STAT(GraphBuilder, VolumetricCloudShadow, "VolumetricCloudShadow");
-				RDG_GPU_STAT_SCOPE(GraphBuilder, VolumetricCloudShadow);
 
 				TRefCountPtr<IPooledRenderTarget> BlackDummy = GSystemTextures.BlackDummy;
 				FRDGTextureRef BlackDummyRDG = GraphBuilder.RegisterExternalTexture(BlackDummy);
@@ -2369,7 +2381,7 @@ static TRDGUniformBufferRef<FRenderVolumetricCloudGlobalParameters> CreateCloudP
 	}
 	else
 	{
-		if (ShouldVolumetricCloudsApplyFogDuringReconstruction(MainView))
+		if (ShouldVolumetricCloudsApplyFogDuringUpsampling(MainView))
 		{
 			VolumetricCloudParams.FogStruct.ApplyVolumetricFog = 0;
 			VolumetricCloudParams.EnableHeightFog = 0;
@@ -2616,7 +2628,7 @@ void FSceneRenderer::RenderVolumetricCloudsInternal(FRDGBuilder& GraphBuilder, F
 		PermutationVector.Set<typename FRenderVolumetricCloudRenderViewCS::FCloudSampleSecondLight>(!bCloudDebugViewModeEnabled && bSecondAtmosphereLightEnabled);
 		PermutationVector.Set<typename FRenderVolumetricCloudRenderViewCS::FCloudSampleLocalLights>(!bCloudDebugViewModeEnabled && bCloudEnableLocalLightSampling && !CloudRC.bIsSkyRealTimeReflectionRendering);
 		PermutationVector.Set<typename FRenderVolumetricCloudRenderViewCS::FCloudMinAndMaxDepth>(ShouldVolumetricCloudTraceWithMinMaxDepth(MainView) && CloudRC.SecondaryCloudTracingDataTexture!=nullptr && !CloudRC.bIsReflectionRendering);// Only for mode 0 in non reflection
-		PermutationVector.Set<typename FRenderVolumetricCloudRenderViewCS::FCloudLocalFogVolume>(MainView.LocalFogVolumeViewData.GPUInstanceCount > 0 && !CloudRC.bIsSkyRealTimeReflectionRendering && !ShouldVolumetricCloudsApplyFogDuringReconstruction(MainView)); // LFVs are not culled for real time capture views.
+		PermutationVector.Set<typename FRenderVolumetricCloudRenderViewCS::FCloudLocalFogVolume>(MainView.LocalFogVolumeViewData.GPUInstanceCount > 0 && !CloudRC.bIsSkyRealTimeReflectionRendering && !ShouldVolumetricCloudsApplyFogDuringUpsampling(MainView)); // LFVs are not culled for real time capture views.
 		PermutationVector.Set<typename FRenderVolumetricCloudRenderViewCS::FCloudDebugViewMode>(bCloudDebugViewModeEnabled);
 
 		TShaderRef<FRenderVolumetricCloudRenderViewCS> ComputeShader = MaterialResource->GetShader<FRenderVolumetricCloudRenderViewCS>(&FLocalVertexFactory::StaticType, PermutationVector, false);
@@ -2713,7 +2725,6 @@ bool FSceneRenderer::RenderVolumetricCloud(
 		if (CloudVolumeMaterialProxy->GetIncompleteMaterialWithFallback(ViewFamily.GetFeatureLevel()).GetMaterialDomain() == MD_Volume)
 		{
 			RDG_EVENT_SCOPE_STAT(GraphBuilder, VolumetricCloud, "VolumetricCloud"); 
-			RDG_GPU_STAT_SCOPE(GraphBuilder, VolumetricCloud);
 			SCOPED_NAMED_EVENT(VolumetricCloud, FColor::Emerald);
 
 			FRDGTextureRef SceneDepthZ = SceneTextures.Depth.Resolve;
@@ -2722,7 +2733,7 @@ bool FSceneRenderer::RenderVolumetricCloud(
 			CloudRC.CloudInfo = &CloudInfo;
 			CloudRC.CloudVolumeMaterialProxy= CloudVolumeMaterialProxy;
 			CloudRC.bSkipAtmosphericLightShadowmap = !GetVolumetricCloudReceiveAtmosphericLightShadowmap(AtmosphericLight0);
-			CloudRC.bSecondAtmosphereLightEnabled = Scene->IsSecondAtmosphereLightEnabled();
+			CloudRC.bSecondAtmosphereLightEnabled = Scene->IsSecondAtmosphereLightEnabledForCloud();
 
 			const bool DebugCloudShadowMap = CVarVolumetricCloudShadowMapDebug.GetValueOnRenderThread() && ShouldRenderCloudShadowmap(AtmosphericLight0);
 			const bool DebugCloudSkyAO = CVarVolumetricCloudSkyAODebug.GetValueOnRenderThread() && ShouldRenderCloudSkyAO(SkyLight);
@@ -2941,7 +2952,7 @@ bool FSceneRenderer::RenderVolumetricCloud(
 
 				if (CloudRC.bCloudDebugViewModeEnabled)
 				{
-					CloudRC.SceneDepthZ = (bool)ERHIZBuffer::IsInverted ? GSystemTextures.GetBlackDummy(GraphBuilder) : GSystemTextures.GetWhiteDummy(GraphBuilder);
+					CloudRC.SceneDepthZ = GSystemTextures.GetBlackDummy(GraphBuilder);
 					CloudRC.SceneDepthMinAndMax = CloudRC.SceneDepthZ;
 				}
 

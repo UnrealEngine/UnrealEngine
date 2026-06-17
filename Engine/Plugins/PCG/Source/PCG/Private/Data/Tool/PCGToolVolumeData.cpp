@@ -122,7 +122,7 @@ void FPCGInteractiveToolWorkingData_Volume::OnToolCancel(const FPCGInteractiveTo
 
 		Volume->SetActorTransform(OnToolStartActorTransform);
 
-		if (OnToolStartBrushBuilder)
+		if (OnToolStartBrushBuilder && Volume->GetBrushComponent())
 		{
 			// Recreate the brush from the original actor
 			UActorFactory::CreateBrushForVolumeActor(Volume.Get(), OnToolStartBrushBuilder);

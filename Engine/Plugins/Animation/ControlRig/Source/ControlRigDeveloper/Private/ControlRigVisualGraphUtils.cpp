@@ -25,10 +25,10 @@ FAutoConsoleCommandWithWorldAndArgs FCmdControlRigVisualGraphUtilsDumpHierarchy
 
 		if(InParams.Num() == 0)
 		{
-			UE_LOG(LogVisualGraphUtils, Error, TEXT("Unsufficient parameters. Command usage:"));
-			UE_LOG(LogVisualGraphUtils, Error, TEXT("Example: VisualGraphUtilsControlRig.TraverseHierarchy /Game/Animation/ControlRig/BasicControls_CtrlRig event=update"));
-			UE_LOG(LogVisualGraphUtils, Error, TEXT("Provide one path name to an instance of a control rig."));
-			UE_LOG(LogVisualGraphUtils, Error, TEXT("Optionally provide the event name (%s, %s or %s)."), *BeginExecuteEventName.ToString(), *PrepareForExecuteEventName.ToString(), *InverseExecuteEventName.ToString());
+			UE_LOGF(LogVisualGraphUtils, Error, "Unsufficient parameters. Command usage:");
+			UE_LOGF(LogVisualGraphUtils, Error, "Example: VisualGraphUtilsControlRig.TraverseHierarchy /Game/Animation/ControlRig/BasicControls_CtrlRig event=update");
+			UE_LOGF(LogVisualGraphUtils, Error, "Provide one path name to an instance of a control rig.");
+			UE_LOGF(LogVisualGraphUtils, Error, "Optionally provide the event name (%ls, %ls or %ls).", *BeginExecuteEventName.ToString(), *PrepareForExecuteEventName.ToString(), *InverseExecuteEventName.ToString());
 			return;
 		}
 
@@ -76,26 +76,26 @@ FAutoConsoleCommandWithWorldAndArgs FCmdControlRigVisualGraphUtilsDumpHierarchy
 				}
 				else
 				{
-					UE_LOG(LogVisualGraphUtils, Error, TEXT("Object is not a hierarchy / nor a Control Rig / or short name was provided: '%s'"), *ObjectPathName);
+					UE_LOGF(LogVisualGraphUtils, Error, "Object is not a hierarchy / nor a Control Rig / or short name was provided: '%ls'", *ObjectPathName);
 					return;
 				}
 			}
 			else
 			{
-				UE_LOG(LogVisualGraphUtils, Error, TEXT("Object with pathname '%s' not found."), *ObjectPathName);
+				UE_LOGF(LogVisualGraphUtils, Error, "Object with pathname '%ls' not found.", *ObjectPathName);
 				return;
 			}
 		}
 
 		if(Hierarchies.Num() == 0)
 		{
-			UE_LOG(LogVisualGraphUtils, Error, TEXT("No hierarchy found."));
+			UE_LOGF(LogVisualGraphUtils, Error, "No hierarchy found.");
 			return;
 		}
 
 		const FString DotGraphContent = FControlRigVisualGraphUtils::DumpRigHierarchyToDotGraph(Hierarchies[0], EventName);
 		FPlatformApplicationMisc::ClipboardCopy(*DotGraphContent);
-		UE_LOG(LogVisualGraphUtils, Display, TEXT("The content has been copied to the clipboard."));
+		UE_LOGF(LogVisualGraphUtils, Display, "The content has been copied to the clipboard.");
 	})
 );
 

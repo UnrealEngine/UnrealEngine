@@ -374,7 +374,7 @@ void UMovieSceneTransformOriginSystem::OnSchedulePersistentTasks(UE::MovieScene:
 	.FilterNone({BuiltInComponents->Tags.ImportedEntity})
 	.CombineFilter(LocationAndRotationFilterResults)
 	.SetParams(FTaskParams(TEXT("Gather Transform Origins From Subscenes")).ForcePrePostTask())
-	.Fork_PerAllocation<FGatherTransformOriginsFromSubscenes>(&Linker->EntityManager, TaskScheduler, &InstanceHandleToParentHandle, &TransformOriginsByInstanceID, InstanceRegistry);
+	.Schedule_PerAllocation<FGatherTransformOriginsFromSubscenes>(&Linker->EntityManager, TaskScheduler, &InstanceHandleToParentHandle, &TransformOriginsByInstanceID, InstanceRegistry);
 
 	FTaskID AssignTask = FEntityTaskBuilder()
 	.Read(BuiltInComponents->InstanceHandle)

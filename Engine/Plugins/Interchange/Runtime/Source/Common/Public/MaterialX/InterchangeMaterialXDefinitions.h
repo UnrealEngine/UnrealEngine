@@ -53,6 +53,9 @@ enum class EInterchangeMaterialXShaders : uint8
 	/** Construct a volume shader describing a participating medium. */
 	Volume,
 
+	/** Default settings for glTF Surface shader. */
+	GltfPBR,
+
 	MaxShaderCount UMETA(hidden)
 };
 
@@ -176,7 +179,7 @@ namespace UE
 			inline constexpr const TCHAR* MaterialXDifference = TEXT("MaterialXDifference");
 			inline constexpr const TCHAR* MaterialXDisjointover = TEXT("MaterialXDisjointover");
 			inline constexpr const TCHAR* MaterialXDodge = TEXT("MaterialXDodge");
-			inline constexpr const TCHAR* MaterialXFractal3D = TEXT("MaterialXFractal3D");
+			inline constexpr const TCHAR* MaterialXFractal = TEXT("MaterialXFractal");
 			inline constexpr const TCHAR* MaterialXIn = TEXT("MaterialXIn");
 			inline constexpr const TCHAR* MaterialXLuminance = TEXT("MaterialXLuminance");
 			inline constexpr const TCHAR* MaterialXMask = TEXT("MaterialXMask");
@@ -320,7 +323,11 @@ namespace UE
 			inline constexpr const TCHAR* MxColorCorrect = TEXT("/InterchangeAssets/Functions/MX_ColorCorrect.MX_ColorCorrect");
 			inline constexpr const TCHAR* MxDeonHairAbsorptionFromMelanin = TEXT("/InterchangeAssets/Functions/MX_DeonHairAbsorptionFromMelanin.MX_DeonHairAbsorptionFromMelanin");
 			inline constexpr const TCHAR* MxGoochShade = TEXT("/InterchangeAssets/Functions/MX_GoochShade.MX_GoochShade");
+			inline constexpr const TCHAR* MxHeightToNormalMap = TEXT("/InterchangeAssets/Functions/MX_HeightToNormal.MX_HeightToNormal");
+			inline constexpr const TCHAR* MxHexTiledImage = TEXT("/InterchangeAssets/Functions/MX_HexTiledImage.MX_HexTiledImage");
+			inline constexpr const TCHAR* MxHexTiledNormalMap= TEXT("/InterchangeAssets/Functions/MX_HexTiledNormalMap.MX_HexTiledNormalMap");
 			inline constexpr const TCHAR* MxHsvAdjust = TEXT("/InterchangeAssets/Functions/MX_HSVAdjust.MX_HSVAdjust");
+			inline constexpr const TCHAR* MxLatLongImage = TEXT("/InterchangeAssets/Functions/MX_LatLongImage.MX_LatLongImage");
 			inline constexpr const TCHAR* MxLine = TEXT("/InterchangeAssets/Functions/MX_Line.MX_Line");
 			inline constexpr const TCHAR* MxLinearAdobeRGBToRec709 = TEXT("/InterchangeAssets/Functions/MX_LinearAdobeRGBToRec709.MX_LinearAdobeRGBToRec709");
 			inline constexpr const TCHAR* MxLinearDisplayP3ToRec709 = TEXT("/InterchangeAssets/Functions/MX_LinearDisplayP3ToRec709.MX_LinearDisplayP3ToRec709");
@@ -331,6 +338,7 @@ namespace UE
 			inline constexpr const TCHAR* MxRampGradient = TEXT("/InterchangeAssets/Functions/MX_RampGradient.MX_RampGradient");
 			inline constexpr const TCHAR* MxRandomFloat = TEXT("/InterchangeAssets/Functions/MX_RandomFloat.MX_RandomFloat");
 			inline constexpr const TCHAR* MxRandomColor = TEXT("/InterchangeAssets/Functions/MX_RandomColor.MX_RandomColor");
+			inline constexpr const TCHAR* MxRotate3D = TEXT("/InterchangeAssets/Functions/MX_Rotate3D.MX_Rotate3D");
 			inline constexpr const TCHAR* MxRoughnesAnisotropy = TEXT("/InterchangeAssets/Functions/MX_Roughness_Anisotropy.MX_Roughness_Anisotropy");
 			inline constexpr const TCHAR* MxRoughnessDual = TEXT("/InterchangeAssets/Functions/MX_Roughness_Dual.MX_Roughness_Dual");
 			inline constexpr const TCHAR* MxSrgbDisplayP3ToRec709 = TEXT("/InterchangeAssets/Functions/MX_SrgbDisplayP3ToRec709.MX_SrgbDisplayP3ToRec709");
@@ -397,7 +405,7 @@ MATERIALX_NAMESPACE_BEGIN
 		namespace DefaultValue
 		{
 			inline constexpr float BaseWeight = 1.f;
-			inline constexpr FLinearColor BaseColor{ 0.8, 0.8, 0.8 };
+			inline constexpr FLinearColor BaseColor{ 0.8f, 0.8f, 0.8f };
 			inline constexpr float BaseDiffuseRoughness = 0.f;
 			inline constexpr float BaseMetalness = 0.f;
 			inline constexpr float SpecularWeight = 1.f;
@@ -413,7 +421,7 @@ MATERIALX_NAMESPACE_BEGIN
 			inline constexpr float TransmissionDispersionScale = 0.f;
 			inline constexpr float TransmissionDispersionAbbeNumber = 20.f;
 			inline constexpr float SubsurfaceWeight = 0.f;
-			inline constexpr FLinearColor SubsurfaceColor{ 0.8, 0.8, 0.8 };
+			inline constexpr FLinearColor SubsurfaceColor{ 0.8f, 0.8f, 0.8f };
 			inline constexpr float SubsurfaceRadius = 1.f;
 			inline constexpr FLinearColor SubsurfaceRadiusScale{1, 0.5, 0.25};
 			inline constexpr float SubsurfaceScatterAnisotropy = 0.f;
@@ -491,7 +499,7 @@ MATERIALX_NAMESPACE_BEGIN
 		namespace DefaultValue
 		{
 			inline constexpr float Base = 1.f;
-			inline constexpr FLinearColor BaseColor{ 0.8, 0.8, 0.8 };
+			inline constexpr FLinearColor BaseColor{ 0.8f, 0.8f, 0.8f };
 			inline constexpr float DiffuseRoughness = 0.f;
 			inline constexpr float Metalness = 0.f;
 			inline constexpr float Specular = 1.f;
@@ -623,6 +631,42 @@ MATERIALX_NAMESPACE_BEGIN
 			{
 				inline const FVector3f Normal{ 0.f, 0.f, 1.f };
 			}
+		}
+	}
+
+	namespace GltfPbr
+	{
+		namespace Input
+		{
+			inline constexpr const char* BaseColor = "base_color";
+			inline constexpr const char* Metallic = "metallic";
+			inline constexpr const char* Roughness = "roughness";
+			inline constexpr const char* Normal = "normal";
+			inline constexpr const char* Tangent = "tangent";
+			inline constexpr const char* Occlusion = "occlusion";
+			inline constexpr const char* Transmission = "transmission";
+			inline constexpr const char* Specular = "specular";
+			inline constexpr const char* SpecularColor = "specular_color";
+			inline constexpr const char* Ior = "ior";
+			inline constexpr const char* Alpha = "alpha";
+			inline constexpr const char* AlphaMode = "alpha_mode";
+			inline constexpr const char* AlphaCutoff = "alpha_cutoff";
+			inline constexpr const char* Iridescence = "iridescence";
+			inline constexpr const char* IridescenceIor = "iridescence_ior";
+			inline constexpr const char* IridescenceThickness = "iridescence_thickness";
+			inline constexpr const char* SheenColor = "sheen_color";
+			inline constexpr const char* SheenRoughness = "sheen_roughness";
+			inline constexpr const char* Clearcoat = "clearcoat";
+			inline constexpr const char* ClearcoatRoughness = "clearcoat_roughness";
+			inline constexpr const char* ClearcoatNormal = "clearcoat_normal";
+			inline constexpr const char* Emissive = "emissive";
+			inline constexpr const char* EmissiveStrength = "emissive_strength";
+			inline constexpr const char* Thickness = "thickness";
+			inline constexpr const char* AttenuationDistance = "attenuation_distance";
+			inline constexpr const char* AttenuationColor = "attenuation_color";
+			inline constexpr const char* AnisotropyStrength = "anisotropy_strength";
+			inline constexpr const char* AnisotropyRotation = "anisotropy_rotation";
+			inline constexpr const char* Dispersion = "dispersion";
 		}
 	}
 
@@ -768,6 +812,7 @@ MATERIALX_NAMESPACE_BEGIN
 		inline constexpr const char* CellNoise2D = "cellnoise2d";
 		inline constexpr const char* Checkerboard = "checkerboard";
 		inline constexpr const char* Circle = "circle";
+		inline constexpr const char* Fractal2D = "fractal2d";
 		inline constexpr const char* Line = "line";
 		inline constexpr const char* Noise2D = "noise2d";
 		inline constexpr const char* Ramp4 = "ramp4";
@@ -790,7 +835,10 @@ MATERIALX_NAMESPACE_BEGIN
 		// Organization nodes 
 		inline constexpr const char* Dot = "dot";
 		// Texture nodes 
+		inline constexpr const char* HexTiledImage = "hextiledimage";
+		inline constexpr const char* HexTiledNormalMap = "hextilednormalmap";
 		inline constexpr const char* Image = "image";
+		inline constexpr const char* LatLongImage = "latlongimage";
 		inline constexpr const char* TiledImage = "tiledimage";
 		// Geometric nodes
 		inline constexpr const char* Bitangent = "bitangent";
@@ -885,6 +933,7 @@ MATERIALX_NAMESPACE_BEGIN
 		inline constexpr const char* StandardSurface = "ND_standard_surface_surfaceshader";
 		inline constexpr const char* SurfaceUnlit = "ND_surface_unlit";
 		inline constexpr const char* UsdPreviewSurface = "ND_UsdPreviewSurface_surfaceshader";
+		inline constexpr const char* GltfPbr = "ND_gltf_pbr_surfaceshader";
 		inline constexpr const char* PointLight = "ND_point_light";
 		inline constexpr const char* DirectionalLight = "ND_directional_light";
 		inline constexpr const char* SpotLight = "ND_spot_light";

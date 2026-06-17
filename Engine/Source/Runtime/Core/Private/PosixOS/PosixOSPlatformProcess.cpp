@@ -9,6 +9,7 @@
 #include "Misc/Parse.h"
 #include <sys/fcntl.h>
 #include <sys/file.h>
+#include <unistd.h>
 
 
 static int GFileLockDescriptor = -1;
@@ -24,7 +25,7 @@ bool FPosixOSPlatformProcess::IsFirstInstance()
 		// create the file if it doesn't exist
 		if (GFileLockDescriptor == -1)
 		{
-			FString LockFileName(TEXT("/tmp/"));
+			FString LockFileName("/tmp/");
 			FString ExecPath(FPlatformProcess::ExecutableName());
 			ExecPath.ReplaceInline(TEXT("/"), TEXT("-"), ESearchCase::CaseSensitive);
 			// [RCL] 2015-09-20: can run out of filename limits (256 bytes) due to a long path, be conservative and assume 4-char UTF-8 name like e.g. Japanese
@@ -89,7 +90,7 @@ public:
 		if (flock(fd, LOCK_EX | LOCK_NB) != 0)
 		{
 			close(fd);
-			UE_LOG(LogHAL, Error, TEXT("Another instance is running, unable to create sentinel file %s. Will not create or remove sentinel in this process"), *SavedFilename);
+			UE_LOGF(LogHAL, Error, "Another instance is running, unable to create sentinel file %ls. Will not create or remove sentinel in this process", *SavedFilename);
 			fd = -1;
 			return false;
 		}
@@ -99,7 +100,7 @@ public:
 		ftruncate(fd, 0);
 		write(fd, Convert.Get(), Convert.Length());
 		
-		UE_LOG(LogHAL, Display, TEXT("Created sentinel %s"), *SavedFilename);				
+		UE_LOGF(LogHAL, Display, "Created sentinel %ls", *SavedFilename);				
 		return true;
 	}
 	
@@ -120,7 +121,7 @@ protected:
 		int TempFd = open(TCHAR_TO_UTF8(*Filename), O_RDWR, 0666);
 		if (TempFd == -1)
 		{
-			UE_LOG(LogHAL, Error, TEXT("Didn't expect open to fail %s"), *Filename);		
+			UE_LOGF(LogHAL, Error, "Didn't expect open to fail %ls", *Filename);		
 			return false;
 		}
 		// attempt to get an exclusive lock - if is able to, if it can that means another process

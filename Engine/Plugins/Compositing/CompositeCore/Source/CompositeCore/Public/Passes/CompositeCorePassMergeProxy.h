@@ -57,7 +57,7 @@ namespace UE
 			using FCompositeCorePassProxy::FCompositeCorePassProxy;
 
 			/** Constructor */
-			UE_API FMergePassProxy(FPassInputDeclArray InPassDeclaredInputs, ECompositeCoreMergeOp InMergeOp, const TCHAR* InParentName, ELensDistortionHandling bInUseLensDistortion = ELensDistortionHandling::Enabled);
+			UE_API FMergePassProxy(FPassInputDeclArray InPassDeclaredInputs, ECompositeCoreMergeOp InMergeOp, const TCHAR* InParentName, ELensDistortionHandling bInUseLensDistortion = ELensDistortionHandling::Enabled, bool bInUltimatteBlend = false);
 
 			UE_API FPassTexture Add(FRDGBuilder& GraphBuilder, const FSceneView& InView, const FPassInputArray& Inputs, const FPassContext& PassContext) const override;
 
@@ -66,10 +66,19 @@ namespace UE
 			ECompositeCoreMergeOp MergeOp = ECompositeCoreMergeOp::Over;
 
 			/** Parent pass debug name. */
-			const TCHAR* ParentName = TEXT("None");
+			const TCHAR* ParentName = TEXT("MergePass");
 
 			/** Flag to enable or disable application of engine-provided lens distortion LUTs, true by default. */
 			ELensDistortionHandling bUseLensDistortion = ELensDistortionHandling::Enabled;
+
+			/** When enabled, both inputs are encoded to sRGB before blending and decoded back to linear after. Matches Ultimatte Key & Fill workflows where content is in display space. */
+			bool bUltimatteBlend = false;
+
+			/**
+			 * Divide-only: when true, the matte's RGB uses a single luminance ratio applied uniformly to all channels
+			 * instead of independent per-channel ratios.
+			 */
+			bool bLuminanceOnly = false;
 		};
 
 		const FName& GetMergePassPassName();

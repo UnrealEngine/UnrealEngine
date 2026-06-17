@@ -7,6 +7,7 @@
 #include "Containers/Map.h"
 #include "Containers/Set.h"
 #include "Containers/SparseArray.h"
+#include "Channels/MovieSceneChannelHandle.h"
 #include "SequencerCoreFwd.h"
 #include "Misc/FrameNumber.h"
 #include "SequencerKeyParams.h"
@@ -17,10 +18,17 @@
 class IKeyArea;
 class ISequencer;
 class ISequencerSection;
+class ISequencerDecorationEditor;
 class ISequencerTrackEditor;
+class UMovieSceneSection;
 class UMovieSceneTrack;
-namespace UE::Sequencer { struct FKeyOperation; }
 struct FFrameNumber;
+
+namespace UE::Sequencer
+{
+	class FChannelModel;
+	struct FKeyOperation;
+}
 
 namespace UE
 {
@@ -30,6 +38,7 @@ namespace Sequencer
 class FChannelGroupModel;
 class FViewModel;
 class ITrackExtension;
+class ISectionOwnerExtension;
 class IOutlinerExtension;
 
 /**
@@ -59,6 +68,12 @@ struct FAddKeyOperation
 
 
 	/**
+	 * Construct an operation from a set of channel models. Each channel model's key area will receive a key.
+	 */
+	static UE_API FAddKeyOperation FromChannelModels(const TSet<TWeakViewModelPtr<FChannelModel>>& InChannelModels);
+
+
+	/**
 	 * Commit this operation by choosing the section(s) to key for each key area, and adding a key at the specified time
 	 *
 	 * @param InKeyTime     The time to add keys at
@@ -83,7 +98,7 @@ private:
 	 * @param InTrackEditor         The track editor
 	 * @param InKeyAnythingBeneath  A node to search within for key areas
 	 */
-	UE_API bool ConsiderKeyableAreas(TSharedPtr<ITrackExtension> InTrackModel, FViewModelPtr InKeyAnythingBeneath);
+	UE_API bool ConsiderKeyableAreas(TViewModelPtr<ISectionOwnerExtension> InSectionOwner, FViewModelPtr InKeyAnythingBeneath);
 
 
 	/**
@@ -92,7 +107,7 @@ private:
 	 * @param InTrackNode         The current track node
 	 * @param InKeyAreaNode       The key area node to add key areas from
 	 */
-	UE_API bool ProcessKeyArea(TSharedPtr<ITrackExtension> InTrackModel, TViewModelPtr<FChannelGroupModel> InChannelGroupModel);
+	UE_API bool ProcessKeyArea(ISequencerTrackEditor* InTrackEditor, TViewModelPtr<FChannelGroupModel> InChannelGroupModel);
 
 
 	/**
@@ -115,6 +130,14 @@ private:
 
 	/** Map of key operations stored by their track editor. */
 	TMap<ISequencerTrackEditor*, FKeyOperation> OperationsByTrackEditor;
+
+	/** Pending decoration key operations collected during ProcessKeyArea. */
+	struct FDecorationKeyOp
+	{
+		UMovieSceneSection* Section;
+		FMovieSceneChannelHandle ChannelHandle;
+	};
+	TArray<FDecorationKeyOp> DecorationKeyOperations;
 };
 
 } // namespace Sequencer

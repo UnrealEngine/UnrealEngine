@@ -5,7 +5,7 @@
 #include "MuT/ASTOpBoolEqualIntConst.h"
 #include "HAL/PlatformMath.h"
 #include "Misc/AssertionMacros.h"
-#include "MuR/ModelPrivate.h"
+#include "MuR/Model.h"
 #include "MuR/Parameters.h"
 #include "MuR/RefCounted.h"
 #include "MuR/Types.h"
@@ -38,7 +38,7 @@ namespace UE::Mutable::Private
 			const ASTOpMaterialBreak* Other = static_cast<const ASTOpMaterialBreak*>(&OtherUntyped);
 			return Type == Other->Type &&
 				Material == Other->Material &&
-				ParameterName == Other->ParameterName;
+				ParameterKey == Other->ParameterKey;
 		}
 		return false;
 	}
@@ -48,7 +48,7 @@ namespace UE::Mutable::Private
 	{
 		Ptr<ASTOpMaterialBreak> Result = new ASTOpMaterialBreak();
 		Result->Type = Type;
-		Result->ParameterName = ParameterName;
+		Result->ParameterKey = ParameterKey;
 		Result->Material = MapChild(Material.child());
 
 		return Result;
@@ -61,13 +61,14 @@ namespace UE::Mutable::Private
 	}
 
 
-	uint64 ASTOpMaterialBreak::Hash() const
+	uint32 ASTOpMaterialBreak::Hash() const
 	{
-		uint64 res = std::hash<uint64>()(uint64(Type));
-		hash_combine(res, GetTypeHash(ParameterName));
-		hash_combine(res, Material.child().get());
+		uint32 Result = GetTypeHash(GetOpType());
+	
+		Result = HashCombineFast(Result, GetTypeHash(ParameterKey));
+		Result = HashCombineFast(Result, GetTypeHash(Material));
 		
-		return res;
+		return Result;
 	}
 
 
@@ -80,22 +81,25 @@ namespace UE::Mutable::Private
 	void ASTOpMaterialBreak::Link(FProgram& Program, FLinkerOptions*)
 	{
 		// Already linked?
-		if (!linkedAddress)
+		if (!LinkedAddress)
 		{
-			linkedAddress = (OP::ADDRESS)Program.OpAddress.Num();
-			Program.OpAddress.Add((uint32)Program.ByteCode.Num());
-			AppendCode(Program.ByteCode, Type);
 
-			OP::MaterialBreakArgs Args;
+			FOperation::MaterialBreakArgs Args;
 			FMemory::Memzero(Args);
 
 			if (Material)
 			{
-				Args.Material = Material->linkedAddress;
+				Args.Material = Material->LinkedAddress;
 			}
 
-			Args.ParameterName = Program.AddConstant(ParameterName.ToString());
+			Args.ParameterName = Program.AddConstant(ParameterKey.ParameterName);
+			Args.LayerIndex = ParameterKey.LayerIndex;
 
+
+			++Program.NumOps;
+			LinkedAddress = MakeProgramAddress(GetOpType(), Program.ByteCode.Num());
+
+			AppendCode(Program.ByteCode, GetOpType());
 			AppendCode(Program.ByteCode, Args);
 		}
 	}
@@ -109,7 +113,16 @@ namespace UE::Mutable::Private
 
 		if (Material)
 		{
-			Result = Material->GetImageDesc();
+			// Local context in case it is necessary
+			FGetImageDescContext LocalContext;
+			if (!Context)
+			{
+				Context = &LocalContext;
+			}
+
+			Context->ParameterKey = ParameterKey;
+
+			Result = Material->GetImageDesc(returnBestOption, Context);
 		}
 
 		return Result;

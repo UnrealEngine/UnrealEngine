@@ -11,6 +11,8 @@
 class SAudioRadialSlider;
 enum EAudioRadialSliderLayout : int;
 
+DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnAudioRadialSliderMouseCaptureBeginEvent);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnAudioRadialSliderMouseCaptureEndEvent);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnAudioRadialSliderValueChangedEvent, float, Value);
 
 /**
@@ -85,6 +87,14 @@ public:
 	/** Called when the value is changed by slider or typing. */
 	UPROPERTY(BlueprintAssignable, Category = "Widget Event")
 	FOnAudioRadialSliderValueChangedEvent OnValueChanged;
+
+	/** Called when a mouse drag begins. */
+	UPROPERTY(BlueprintAssignable, Category = "Widget Event")
+	FOnAudioRadialSliderMouseCaptureBeginEvent OnMouseCaptureBegin;
+
+	/** Called when a mouse drag ends. */
+	UPROPERTY(BlueprintAssignable, Category = "Widget Event")
+	FOnAudioRadialSliderMouseCaptureEndEvent OnMouseCaptureEnd;
 
 public: 
 	/** Get output value from normalized linear (0 - 1) based on internal lin to output mapping. */
@@ -166,6 +176,8 @@ public:
 	TSharedPtr<SAudioRadialSlider> MyAudioRadialSlider;
 
 	UE_API void HandleOnValueChanged(float InValue);
+	UE_API void HandleOnMouseCaptureBegin();
+	UE_API void HandleOnMouseCaptureEnd();
 
 	// UWidget interface
 	UE_API virtual TSharedRef<SWidget> RebuildWidget();

@@ -4,6 +4,7 @@
 #include "Engine/Console.h"
 #include "Engine/GameInstance.h"
 #include "Engine/LocalPlayer.h"
+#include "Input/CursorReply.h"
 #include "InputKeyEventArgs.h"
 
 #if WITH_EDITOR
@@ -76,7 +77,8 @@ bool UCommonGameViewportClient::InputAxis(const FInputKeyEventArgs& Args)
 	return Super::InputAxis(Args);
 }
 
-bool UCommonGameViewportClient::InputTouch(FViewport* InViewport, const FInputDeviceId DeviceId, uint32 Handle, ETouchType::Type Type, const FVector2D& TouchLocation, float Force, uint32 TouchpadIndex, const uint64 Timestamp)
+bool UCommonGameViewportClient::InputTouch(FViewport* const InViewport, const FTouchId TouchId, const ETouchType::Type Type, const FVector2D& TouchLocation,
+	const float Force, const uint64 Timestamp)
 {
 #if ALLOW_CONSOLE
 	if (ViewportConsole != nullptr && (ViewportConsole->ConsoleState != NAME_Typing) && (ViewportConsole->ConsoleState != NAME_Open))
@@ -84,16 +86,11 @@ bool UCommonGameViewportClient::InputTouch(FViewport* InViewport, const FInputDe
 	{
 		FReply Result = FReply::Unhandled();
 
-		// Remap the newer FInputDeviceId to the old int32 ControllerId for deprecated code. This can be removed
-		// when OnRerouteTouch() is removed.
-		const FPlatformUserId UserId = IPlatformInputDeviceMapper::Get().GetUserForInputDevice(DeviceId);
-		int32 ControllerId = IPlatformInputDeviceMapper::Get().GetUserIndexForPlatformUser(UserId);
-		 
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		if (!OnRerouteTouchInput().ExecuteIfBound(DeviceId, Handle, Type, TouchLocation, Result) &&
-			!OnRerouteTouch().ExecuteIfBound(ControllerId, Handle, Type, TouchLocation, Result))
+		if (!GetRerouteTouchDelegate().ExecuteIfBound(TouchId, Type, TouchLocation, Result) &&
+			!OnRerouteTouchInput().ExecuteIfBound(TouchId.GetDeviceId(), TouchId.GetIndex(), Type, TouchLocation, Result))
 		{
-			HandleRerouteTouch(DeviceId, Handle, Type, TouchLocation, Result);
+			HandleRerouteTouch(TouchId, Type, TouchLocation, Result);
 		}
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
@@ -103,7 +100,7 @@ bool UCommonGameViewportClient::InputTouch(FViewport* InViewport, const FInputDe
 		}
 	}
 
-	return Super::InputTouch(InViewport, DeviceId, Handle, Type, TouchLocation, Force, TouchpadIndex, Timestamp);
+	return Super::InputTouch(InViewport, TouchId, Type, TouchLocation, Force, Timestamp);
 }
 
 void UCommonGameViewportClient::MouseMove(FViewport* InViewport, int32 X, int32 Y)
@@ -171,14 +168,21 @@ void UCommonGameViewportClient::HandleRerouteAxis(FInputDeviceId DeviceId, FKey 
 	}
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 void UCommonGameViewportClient::HandleRerouteTouch(FInputDeviceId DeviceId, uint32 TouchId, ETouchType::Type TouchType, const FVector2D& TouchLocation, FReply& Reply)
 {
-	ULocalPlayer* LocalPlayer = GameInstance->FindLocalPlayerFromDeviceId(DeviceId);
+	return HandleRerouteTouch(FTouchId(DeviceId, static_cast<ETouchIndex::Type>(TouchId)), TouchType, TouchLocation, Reply);
+}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+void UCommonGameViewportClient::HandleRerouteTouch(FTouchId TouchId, ETouchType::Type TouchType, const FVector2D& TouchLocation, FReply& Reply)
+{
+	ULocalPlayer* LocalPlayer = GameInstance->FindLocalPlayerFromDeviceId(TouchId.GetDeviceId());
 	Reply = FReply::Unhandled();
 
-	if (LocalPlayer && TouchId < EKeys::NUM_TOUCH_KEYS)
+	if (LocalPlayer && TouchId.GetIndex() < EKeys::NUM_TOUCH_KEYS)
 	{
-		FKey KeyPressed = EKeys::TouchKeys[TouchId];
+		FKey KeyPressed = EKeys::TouchKeys[TouchId.GetIndex()];
 		if (KeyPressed.IsValid())
 		{
 			UCommonUIActionRouterBase* ActionRouter = LocalPlayer->GetSubsystem<UCommonUIActionRouterBase>();
@@ -207,18 +211,6 @@ void UCommonGameViewportClient::HandleRerouteTouch(FInputDeviceId DeviceId, uint
 	}
 }
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-void UCommonGameViewportClient::HandleRerouteTouch(int32 ControllerId, uint32 TouchId, ETouchType::Type TouchType, const FVector2D& TouchLocation, FReply& Reply)
-{
-	// Remap the old int32 ControllerId to the new platform user and input device ID
-	FPlatformUserId UserId = FGenericPlatformMisc::GetPlatformUserForUserIndex(ControllerId);
-	FInputDeviceId DeviceID = INPUTDEVICEID_NONE;
-	IPlatformInputDeviceMapper::Get().RemapControllerIdToPlatformUserAndDevice(ControllerId, UserId, DeviceID);
-	
-	return HandleRerouteTouch(DeviceID, TouchId, TouchType, TouchLocation, Reply);
-}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 bool UCommonGameViewportClient::IsKeyPriorityAboveUI(const FInputKeyEventArgs& EventArgs)
 {
 #if ALLOW_CONSOLE
@@ -236,6 +228,18 @@ bool UCommonGameViewportClient::IsKeyPriorityAboveUI(const FInputKeyEventArgs& E
 	}
 
 	return false;
+}
+
+TOptional<TSharedRef<SWidget>> UCommonGameViewportClient::MapCursor(FViewport* InViewport, const FCursorReply& CursorReply)
+{
+	// When the virtual pointer is active, UI widgets may capture OnCursorQuery and return Default
+	// before FSceneViewport gets to return Custom. Redirect any non-None cursor to Custom so the
+	// registered virtual pointer widget is always resolved by the base class lookup.
+	if (bUseVirtualPointerCursor && CursorReply.GetCursorType() != EMouseCursor::None)
+	{
+		return Super::MapCursor(InViewport, FCursorReply::Cursor(EMouseCursor::Custom));
+	}
+	return Super::MapCursor(InViewport, CursorReply);
 }
 
 #undef LOCTEXT_NAMESPACE

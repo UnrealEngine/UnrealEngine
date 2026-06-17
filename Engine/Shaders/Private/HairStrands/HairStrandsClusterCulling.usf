@@ -58,8 +58,6 @@ void MainClearAABBCS(uint2 DispatchThreadId : SV_DispatchThreadID)
 
 #if SHADER_CLUSTER_CULL
 
-#include "../ShaderPrint.ush"  
-
 #define NUM_THREADS_PER_GROUP GROUP_SIZE
 #include "../ThreadGroupPrefixSum.ush"
 

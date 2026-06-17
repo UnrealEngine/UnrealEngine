@@ -14,7 +14,7 @@ class UMassProcessor;
 namespace UE::Mass
 {
 	struct FTypeManager;
-}
+} // namespace UE::Mass
 
 namespace EMassAccessOperation
 {
@@ -31,19 +31,25 @@ struct TMassExecutionAccess
 
 	T& operator[](const uint32 OpIndex)
 	{
-		check(OpIndex <= EMassAccessOperation::MAX);
+		check(OpIndex < EMassAccessOperation::MAX);
 		return OpIndex == EMassAccessOperation::Read ? Read : Write;
 	}
 
 	const T& operator[](const uint32 OpIndex) const
 	{
-		check(OpIndex <= EMassAccessOperation::MAX);
+		check(OpIndex < EMassAccessOperation::MAX);
 		return OpIndex == EMassAccessOperation::Read ? Read : Write;
 	}
 
-	TConstArrayView<T> AsArrayView() const { return MakeArrayView(&Read, 2); }
+	TConstArrayView<T> AsArrayView() const
+	{
+		return MakeArrayView(&Read, 2);
+	}
 
-	bool IsEmpty() const { return Read.IsEmpty() && Write.IsEmpty(); }
+	bool IsEmpty() const
+	{
+		return Read.IsEmpty() && Write.IsEmpty();
+	}
 };
 
 /** 
@@ -54,13 +60,13 @@ template<>
 struct TMassExecutionAccess<FMassConstSharedFragmentBitSet>
 {
 	FMassConstSharedFragmentBitSet Read;
-	TConstArrayView<FMassConstSharedFragmentBitSet> AsArrayView() const 
-	{ 
-		return MakeArrayView(&Read, 1); 
+	TConstArrayView<FMassConstSharedFragmentBitSet> AsArrayView() const
+	{
+		return MakeArrayView(&Read, 1);
 	}
-	bool IsEmpty() const 
-	{ 
-		return Read.IsEmpty(); 
+	bool IsEmpty() const
+	{
+		return Read.IsEmpty();
 	}
 };
 
@@ -73,10 +79,13 @@ struct FMassExecutionRequirements
 	UE_API FMassArchetypeCompositionDescriptor AsCompositionDescriptor() const;
 
 	TMassExecutionAccess<FMassFragmentBitSet> Fragments;
+	TMassExecutionAccess<FMassFragmentBitSet> IndirectFragments;
 	TMassExecutionAccess<FMassChunkFragmentBitSet> ChunkFragments;
 	TMassExecutionAccess<FMassSharedFragmentBitSet> SharedFragments;
 	TMassExecutionAccess<FMassConstSharedFragmentBitSet> ConstSharedFragments;
 	TMassExecutionAccess<FMassExternalSubsystemBitSet> RequiredSubsystems;
+	/** Sparse elements - treated like indirect fragments (archetype-agnostic access) */
+	TMassExecutionAccess<FMassElementBitSet> SparseElements;
 	FMassTagBitSet RequiredAllTags;
 	FMassTagBitSet RequiredAnyTags;
 	FMassTagBitSet RequiredNoneTags;
@@ -87,11 +96,15 @@ struct FMassProcessorDependencySolver
 {
 	struct FNode
 	{
-		FNode(const FName InName, UMassProcessor* InProcessor, const int32 InNodeIndex = INDEX_NONE) 
+		FNode(const FName InName, UMassProcessor* InProcessor, const int32 InNodeIndex = INDEX_NONE)
 			: Name(InName), Processor(InProcessor), NodeIndex(InNodeIndex)
-		{}
+		{
+		}
 
-		bool IsGroup() const { return Processor == nullptr; }
+		bool IsGroup() const
+		{
+			return Processor == nullptr;
+		}
 		/**
 		 * @return `true` when everything's fine, `false` when cycles have been encountered. If that
 		 *	happens `OutCycleIndices` gets filled with the relevant node indices.
@@ -108,7 +121,7 @@ struct FMassProcessorDependencySolver
 		}
 
 
-		FName Name = TEXT("");
+		FName Name;
 		UMassProcessor* Processor = nullptr;
 		TArray<int32> OriginalDependencies;
 		TArray<int32> TransientDependencies;
@@ -119,11 +132,11 @@ struct FMassProcessorDependencySolver
 		/** indicates how often given node can be found in dependencies sequence for other nodes  */
 		int32 TotalWaitingNodes = 0;
 		/**
-		 * Indicates the maximum execution priority represented by this node or any od the nodes
-		 * that depend on it in a logical sense - i.e. it does not include the nodes that are dependencies just by blocing required resources
-		 * @todo reword this comment
-		 * Note that we're using a larger type than UMassProcessor.ExecutionPriority (int32 vs int16)
-		 * to not have to handle overflow in UpdateExecutionPriority
+		 * The highest execution priority across this node and all nodes in its logical dependency chain.
+		 * Nodes that are only dependencies due to resource contention (i.e. blocking shared resources)
+		 * are excluded from this calculation.
+		 * Note: we use int32 rather than UMassProcessor.ExecutionPriority's int16 to avoid overflow
+		 * when propagating priorities in UpdateExecutionPriority.
 		 */
 		int32 MaxExecutionPriority = 0;
 		/** 
@@ -156,14 +169,16 @@ private:
 		
 		FMassExecutionRequirements Requirements;
 		TMassExecutionAccess<FResourceAccess> FragmentsAccess;
+		TMassExecutionAccess<FResourceAccess> IndirectFragmentsAccess;
 		TMassExecutionAccess<FResourceAccess> ChunkFragmentsAccess;
 		TMassExecutionAccess<FResourceAccess> SharedFragmentsAccess;
 		TMassExecutionAccess<FResourceAccess> RequiredSubsystemsAccess;
+		TMassExecutionAccess<FResourceAccess> SparseElementsAccess;
 		TConstArrayView<FNode> AllNodesView;
 
 		template<typename TBitSet>
 		void HandleElementType(TMassExecutionAccess<FResourceAccess>& ElementAccess
-			, const TMassExecutionAccess<TBitSet>& TestedRequirements, FMassProcessorDependencySolver::FNode& InOutNode, const int32 NodeIndex);
+			, const TMassExecutionAccess<TBitSet>& TestedRequirements, FMassProcessorDependencySolver::FNode& InOutNode, const int32 NodeIndex, bool bSkipArchetypeOverlapTest = false);
 
 		template<typename TBitSet>
 		static bool CanAccess(const TMassExecutionAccess<TBitSet>& StoredElements, const TMassExecutionAccess<TBitSet>& TestedElements);
@@ -200,7 +215,10 @@ public:
 	/** Determines whether the dependency solving that produced InResult will produce different results if run with a given EntityManager */
 	static bool IsResultUpToDate(const FResult& InResult, TSharedPtr<FMassEntityManager> EntityManager);
 
-	bool IsSolvingForSingleThread() const { return bSingleThreadTarget; }
+	bool IsSolvingForSingleThread() const
+	{
+		return bSingleThreadTarget;
+	}
 
 protected:
 	// note that internals are protected rather than private to support unit testing
@@ -230,7 +248,7 @@ protected:
 	 * @Note currently the value depends on MASS_DO_PARALLEL and there's no way to configure it otherwise, but there's 
 	 * nothing inherently stopping us from letting users configure it.
 	 */
-	const bool bSingleThreadTarget = bool(!MASS_DO_PARALLEL);
+	const bool bSingleThreadTarget = !MASS_DO_PARALLEL;
 	const bool bGameRuntime = true;
 	FString DependencyGraphFileName;
 	TArray<FNode> AllNodes;

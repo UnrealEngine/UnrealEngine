@@ -26,14 +26,14 @@ void UVisualLoggerKismetLibrary::RedirectVislog(UObject* SourceOwner, UObject* D
 
 void UVisualLoggerKismetLibrary::EnableRecording(bool bEnabled)
 {
-#if ENABLE_VISUAL_LOG
+#if UE_DEBUG_RECORDING_ENABLED
 	FVisualLogger::Get().SetIsRecording(bEnabled);
-#endif // ENABLE_VISUAL_LOG
+#endif // UE_DEBUG_RECORDING_ENABLED
 }
 
 void UVisualLoggerKismetLibrary::LogText(UObject* WorldContextObject, FString Text, FName CategoryName, bool bAddToMessageLog)
 {
-#if ENABLE_VISUAL_LOG
+#if UE_DEBUG_RECORDING_ENABLED
 	FVisualLogger::CategorizedLogf(WorldContextObject, CategoryName, DefaultVerbosity
 		, TEXT("%s"), *Text);
 #endif
@@ -45,7 +45,7 @@ void UVisualLoggerKismetLibrary::LogText(UObject* WorldContextObject, FString Te
 
 void UVisualLoggerKismetLibrary::LogLocation(UObject* WorldContextObject, FVector Location, FString Text, FLinearColor ObjectColor, float Radius, FName CategoryName, bool bAddToMessageLog)
 {
-#if ENABLE_VISUAL_LOG
+#if UE_DEBUG_RECORDING_ENABLED
 	FVisualLogger::LocationLogf(WorldContextObject, CategoryName, DefaultVerbosity
 		, Location, static_cast<uint16>(Radius), ObjectColor.ToFColor(true), TEXT("%s"), *Text);
 #endif
@@ -57,7 +57,7 @@ void UVisualLoggerKismetLibrary::LogLocation(UObject* WorldContextObject, FVecto
 
 void UVisualLoggerKismetLibrary::LogSphere(UObject* WorldContextObject, FVector Center, float Radius, FString Text, FLinearColor ObjectColor, FName CategoryName, bool bAddToMessageLog, bool bWireframe)
 {
-#if ENABLE_VISUAL_LOG
+#if UE_DEBUG_RECORDING_ENABLED
 	FVisualLogger::SphereLogf(WorldContextObject, CategoryName, DefaultVerbosity
 		, Center, Radius, ObjectColor.ToFColor(true), bWireframe, TEXT("%s"), *Text);
 #endif
@@ -69,7 +69,7 @@ void UVisualLoggerKismetLibrary::LogSphere(UObject* WorldContextObject, FVector 
 
 void UVisualLoggerKismetLibrary::LogCone(UObject* WorldContextObject, FVector Origin, FVector Direction, float Length, float Angle, FString Text, FLinearColor ObjectColor, FName CategoryName, bool bAddToMessageLog, bool bWireframe)
 {
-#if ENABLE_VISUAL_LOG
+#if UE_DEBUG_RECORDING_ENABLED
 	FVisualLogger::ConeLogf(WorldContextObject, CategoryName, DefaultVerbosity
 		, Origin, Direction, Length, Angle, ObjectColor.ToFColor(true), bWireframe, TEXT("%s"), *Text);
 #endif
@@ -81,7 +81,7 @@ void UVisualLoggerKismetLibrary::LogCone(UObject* WorldContextObject, FVector Or
 
 void UVisualLoggerKismetLibrary::LogCylinder(UObject* WorldContextObject, FVector Start, FVector End, float Radius, FString Text, FLinearColor ObjectColor, FName CategoryName, bool bAddToMessageLog, bool bWireframe)
 {
-#if ENABLE_VISUAL_LOG
+#if UE_DEBUG_RECORDING_ENABLED
 	FVisualLogger::CylinderLogf(WorldContextObject, CategoryName, DefaultVerbosity, Start, End, Radius, ObjectColor.ToFColor(true), bWireframe, TEXT("%s"), *Text);
 #endif
 	if (bAddToMessageLog)
@@ -92,7 +92,7 @@ void UVisualLoggerKismetLibrary::LogCylinder(UObject* WorldContextObject, FVecto
 
 void UVisualLoggerKismetLibrary::LogCapsule(UObject* WorldContextObject, FVector Base, float HalfHeight, float Radius, FQuat Rotation, FString Text, FLinearColor ObjectColor, FName CategoryName, bool bAddToMessageLog, bool bWireframe)
 {
-#if ENABLE_VISUAL_LOG
+#if UE_DEBUG_RECORDING_ENABLED
 	FVisualLogger::CapsuleLogf(WorldContextObject, CategoryName, DefaultVerbosity
 		, Base, HalfHeight, Radius, Rotation, ObjectColor.ToFColor(true), bWireframe, TEXT("%s"), *Text);
 #endif
@@ -104,7 +104,7 @@ void UVisualLoggerKismetLibrary::LogCapsule(UObject* WorldContextObject, FVector
 
 void UVisualLoggerKismetLibrary::LogBox(UObject* WorldContextObject, FBox Box, FString Text, FLinearColor ObjectColor, FName CategoryName, bool bAddToMessageLog, bool bWireframe)
 {
-#if ENABLE_VISUAL_LOG
+#if UE_DEBUG_RECORDING_ENABLED
 	FVisualLogger::BoxLogf(WorldContextObject, CategoryName, DefaultVerbosity
 		, Box, FMatrix::Identity, ObjectColor.ToFColor(true), bWireframe, TEXT("%s"), *Text);
 #endif
@@ -116,7 +116,7 @@ void UVisualLoggerKismetLibrary::LogBox(UObject* WorldContextObject, FBox Box, F
 
 void UVisualLoggerKismetLibrary::LogOrientedBox(UObject* WorldContextObject, FBox Box, FTransform Transform, FString Text, FLinearColor ObjectColor, FName CategoryName, bool bAddToMessageLog, bool bWireframe)
 {
-#if ENABLE_VISUAL_LOG
+#if UE_DEBUG_RECORDING_ENABLED
 	FVisualLogger::BoxLogf(WorldContextObject, CategoryName, DefaultVerbosity
 		, Box, Transform.ToMatrixWithScale(), ObjectColor.ToFColor(true), bWireframe, TEXT("%s"), *Text);
 #endif
@@ -128,7 +128,7 @@ void UVisualLoggerKismetLibrary::LogOrientedBox(UObject* WorldContextObject, FBo
 
 void UVisualLoggerKismetLibrary::LogArrow(UObject* WorldContextObject, const FVector SegmentStart, const FVector SegmentEnd, FString Text, FLinearColor ObjectColor, FName CategoryName, bool bAddToMessageLog, float ArrowHeadSize)
 {
-#if ENABLE_VISUAL_LOG
+#if UE_DEBUG_RECORDING_ENABLED
 	FVisualLogger::ArrowLineLogf(WorldContextObject, CategoryName, DefaultVerbosity, SegmentStart, SegmentEnd, ObjectColor.ToFColor(true), ArrowHeadSize, TEXT("%s"), *Text);
 #endif
 	if (bAddToMessageLog)
@@ -139,7 +139,7 @@ void UVisualLoggerKismetLibrary::LogArrow(UObject* WorldContextObject, const FVe
 
 void UVisualLoggerKismetLibrary::LogCircle(UObject* WorldContextObject, FVector Center, FVector UpAxis, float Radius, FString Text, FLinearColor ObjectColor, const float Thickness, FName CategoryName, bool bAddToMessageLog, bool bWireframe)
 {
-#if ENABLE_VISUAL_LOG
+#if UE_DEBUG_RECORDING_ENABLED
 	FVisualLogger::DiscLogf(WorldContextObject, CategoryName, DefaultVerbosity, Center, UpAxis, Radius, ObjectColor.ToFColor(true), static_cast<uint16>(Thickness), bWireframe, TEXT("%s"), *Text);
 #endif
 	if (bAddToMessageLog)
@@ -150,7 +150,7 @@ void UVisualLoggerKismetLibrary::LogCircle(UObject* WorldContextObject, FVector 
 
 void UVisualLoggerKismetLibrary::LogSegment(UObject* WorldContextObject, const FVector SegmentStart, const FVector SegmentEnd, FString Text, FLinearColor ObjectColor, const float Thickness, FName CategoryName, bool bAddToMessageLog)
 {
-#if ENABLE_VISUAL_LOG
+#if UE_DEBUG_RECORDING_ENABLED
 	FVisualLogger::SegmentLogf(WorldContextObject, CategoryName, DefaultVerbosity, SegmentStart, SegmentEnd, ObjectColor.ToFColor(true), static_cast<uint16>(Thickness), TEXT("%s"), *Text);
 #endif
 	if (bAddToMessageLog)

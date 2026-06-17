@@ -4,7 +4,7 @@
 #include "MuT/ASTOpMeshAddMetadata.h"
 
 #include "HAL/PlatformMath.h"
-#include "MuR/ModelPrivate.h"
+#include "MuR/Model.h"
 #include "MuR/RefCounted.h"
 #include "MuR/Types.h"
 
@@ -31,16 +31,21 @@ namespace UE::Mutable::Private
 		{
 			const ASTOpMeshClipWithMesh* Other = static_cast<const ASTOpMeshClipWithMesh*>(&OtherUntyped);
 			return Source == Other->Source &&
-				ClipMesh == Other->ClipMesh;
+				ClipMesh == Other->ClipMesh &&
+				FaceCullStrategy == Other->FaceCullStrategy;
 		}
 		return false;
 	}
 
 
-	uint64 ASTOpMeshClipWithMesh::Hash() const
+	uint32 ASTOpMeshClipWithMesh::Hash() const
 	{
-		uint64 Result = std::hash<void*>()(Source.child().get());
-		hash_combine(Result, ClipMesh.child().get());
+		uint32 Result = GetTypeHash(GetOpType());
+
+		Result = HashCombineFast(Result, GetTypeHash(Source));
+		Result = HashCombineFast(Result, GetTypeHash(ClipMesh));
+		Result = HashCombineFast( Result, GetTypeHash(FaceCullStrategy));
+		
 		return Result;
 	}
 
@@ -50,6 +55,7 @@ namespace UE::Mutable::Private
 		Ptr<ASTOpMeshClipWithMesh> New = new ASTOpMeshClipWithMesh();
 		New->Source = MapChild(Source.child());
 		New->ClipMesh = MapChild(ClipMesh.child());
+		New->FaceCullStrategy = FaceCullStrategy;
 		return New;
 	}
 
@@ -64,16 +70,26 @@ namespace UE::Mutable::Private
 	void ASTOpMeshClipWithMesh::Link(FProgram& Program, FLinkerOptions*)
 	{
 		// Already linked?
-		if (!linkedAddress)
+		if (!LinkedAddress)
 		{
-			OP::MeshApplyPoseArgs Args;
+			FOperation::MeshClipWithMeshArgs Args;
 			FMemory::Memzero(Args);
 
-			if (Source) Args.base = Source->linkedAddress;
-			if (ClipMesh) Args.pose = ClipMesh->linkedAddress;
+			if (Source)
+			{
+				Args.Source = Source->LinkedAddress;
+			}
 
-			linkedAddress = (OP::ADDRESS)Program.OpAddress.Num();
-			Program.OpAddress.Add(Program.ByteCode.Num());
+			if (ClipMesh)
+			{
+				Args.ClipMesh = ClipMesh->LinkedAddress;
+			}
+
+			Args.FaceCullStrategy = FaceCullStrategy;
+
+			++Program.NumOps;
+			LinkedAddress = MakeProgramAddress(GetOpType(), Program.ByteCode.Num());
+			
 			AppendCode(Program.ByteCode, GetOpType());
 			AppendCode(Program.ByteCode, Args);
 		}

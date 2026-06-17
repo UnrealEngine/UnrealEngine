@@ -169,10 +169,10 @@ bool FTypedElementViewportInteractionCustomization::GetFocusBounds(const TTypedE
 
 bool FTypedElementViewportInteractionCustomization::GetScaleForGizmo(const TTypedElement<ITypedElementWorldInterface>& InElementWorldHandle, FVector& OutScale)
 {
-	FTransform WorldTransform;
-	if (InElementWorldHandle.GetWorldTransform(WorldTransform))
+	FTransform Transform;
+	if (InElementWorldHandle.GetRelativeTransform(Transform))
 	{
-		OutScale = WorldTransform.GetScale3D();
+		OutScale = Transform.GetScale3D();
 		return true;
 	}
 

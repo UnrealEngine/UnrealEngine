@@ -10,8 +10,10 @@
 /** Struct describing a single template project */
 struct FTemplateItem
 {
-	FText		Name;
-	FText		Description;
+	FText		DisplayNameOverride;
+	FText		DescriptionOverride;
+	TArray<FLocalizedTemplateString> LocalizedDisplayNames;
+	TArray<FLocalizedTemplateString> LocalizedDescriptions;
 	TArray<FName> Categories;
 
 	FString		Key;
@@ -36,4 +38,23 @@ struct FTemplateItem
 	bool		bIsBlankTemplate = false;
 	bool		bThumbnailAsIcon = false;
 	
+	/** Localized name of this template */
+	FText GetDisplayName() const
+	{
+		if (!DisplayNameOverride.IsEmpty())
+		{
+			return DisplayNameOverride;
+		}
+		const FText Name = FLocalizedTemplateString::GetLocalizedText(LocalizedDisplayNames);
+		return Name.IsEmpty() ? FText::FromString(Key) : Name;
+	}
+	/** A description of the template */
+	FText GetDescription() const
+	{
+		if (!DescriptionOverride.IsEmpty())
+		{
+			return DescriptionOverride;
+		}
+		return FLocalizedTemplateString::GetLocalizedText(LocalizedDescriptions);
+	}
 };

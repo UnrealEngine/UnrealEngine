@@ -16,11 +16,7 @@ THIRD_PARTY_INCLUDES_START
 THIRD_PARTY_INCLUDES_END
 #include "Windows/HideWindowsPlatformTypes.h"
 
-#if PLATFORM_32BITS
-typedef ICMP_ECHO_REPLY FIcmpEchoReply;
-#elif PLATFORM_64BITS
 typedef ICMP_ECHO_REPLY32 FIcmpEchoReply;
-#endif
 
 #define ICMP_MAX_REPLIES 10
 
@@ -57,7 +53,7 @@ namespace IcmpWindows
 		PCWSTR Ret = InetNtop(AF_INET, Address, Buffer, 16);
 		if (Ret == nullptr)
 		{
-			UE_LOG(LogIcmp, Warning, TEXT("Error converting Ip Address: 0x%08x"), static_cast<int32>(GetLastError()));
+			UE_LOGF(LogIcmp, Warning, "Error converting Ip Address: 0x%08x", static_cast<int32>(GetLastError()));
 		}
 		return Buffer;
 	}

@@ -13,7 +13,6 @@ namespace UnrealBuildTool.Rules
 					"CoreUObject",
 					"Engine",
 					"RigLogicModule",
-					"MessageLog",
 					"Projects"
 				} 
 			);
@@ -21,6 +20,7 @@ namespace UnrealBuildTool.Rules
 			if (Target.Type == TargetType.Editor)
 			{
 				PublicDependencyModuleNames.Add("UnrealEd");
+				PublicDependencyModuleNames.Add("MessageLog");
 			}
 
 			PrivateDependencyModuleNames.AddRange(
@@ -28,7 +28,6 @@ namespace UnrealBuildTool.Rules
 				{
 					"RigLogicModule",
 					"RigLogicLib",
-					"SkeletalMeshUtilitiesCommon",
 					"GeneSplicerLib"
 				}
 			 );

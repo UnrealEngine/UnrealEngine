@@ -8,26 +8,26 @@
 //------------------------------------------------------------------------------
 static PyObject* isatty_impl(PyObject* self, PyObject** args, Py_ssize_t nargs)
 {
-    HANDLE Handle = nullptr;
+    HANDLE handle = nullptr;
 
     if (nargs > 0 && PyLong_Check(args[0]))
     {
         switch (PyLong_AsLong(args[0]))
         {
-        case 0: Handle = GetStdHandle(STD_INPUT_HANDLE);    break;
-        case 1: Handle = GetStdHandle(STD_OUTPUT_HANDLE);   break;
-        case 2: Handle = GetStdHandle(STD_ERROR_HANDLE);    break;
+        case 0: handle = GetStdHandle(STD_INPUT_HANDLE);    break;
+        case 1: handle = GetStdHandle(STD_OUTPUT_HANDLE);   break;
+        case 2: handle = GetStdHandle(STD_ERROR_HANDLE);    break;
         }
     }
 
-    if (Handle == nullptr)
+    if (handle == nullptr)
         Py_RETURN_NONE;
 
-    DWORD Type = GetFileType(Handle);
+    DWORD Type = GetFileType(handle);
     if (Type == FILE_TYPE_CHAR)
     {
         DWORD Mode;
-        if (GetConsoleMode(Handle, &Mode))
+        if (GetConsoleMode(handle, &Mode))
             Py_RETURN_TRUE;
     }
 

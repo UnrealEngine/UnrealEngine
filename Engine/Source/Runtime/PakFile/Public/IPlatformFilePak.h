@@ -51,8 +51,18 @@
 #include "UObject/NameTypes.h"
 #include "UObject/UnrealNames.h"
 
+#include <atomic>
+
 #ifndef ENABLE_PAKFILE_USE_DIRECTORY_TREE
 #define ENABLE_PAKFILE_USE_DIRECTORY_TREE 1
+#endif
+
+#ifndef EXCLUDE_NONPAK_UE_EXTENSIONS
+// By default EXCLUDE_NONPAK_UE_EXTENSIONS is defined in runtime game and not defined in editor.
+// Use .Build.cs file to define it to 0 if the game relies on accessing loose files.
+// This functionality is not needed in Editor configurations using pak files, because Editor always
+// includes the possibility of any type being uncooked on disk and not in pak.
+#define EXCLUDE_NONPAK_UE_EXTENSIONS (!WITH_EDITOR)
 #endif
 
 class FChunkCacheWorker;
@@ -273,7 +283,7 @@ struct FPakInfo
 			Ar << bIndexIsFrozen;
 			if (bIndexIsFrozen)
 			{
-				UE_LOG(LogPakFile, Fatal, TEXT("PakFile was frozen with version FPakInfo::PakFile_Version_FrozenIndex, which is no longer supported. Regenerate Paks."));
+				UE_LOGF(LogPakFile, Fatal, "PakFile was frozen with version FPakInfo::PakFile_Version_FrozenIndex, which is no longer supported. Regenerate Paks.");
 			}
 		}
 
@@ -535,7 +545,7 @@ struct FPakEntry
 			}
 			else
 			{
-				UE_LOG(LogPakFile, Fatal, TEXT("Found an unknown compression type in pak file, will need to be supported for legacy files"));
+				UE_LOGF(LogPakFile, Fatal, "Found an unknown compression type in pak file, will need to be supported for legacy files");
 			}
 		}
 		else
@@ -748,7 +758,7 @@ struct FPakEntryPair
 /**
  * Pak file.
  */
-class FPakFile : FNoncopyable, public FRefCountBase, public IPakFile
+class FPakFile : FNoncopyable, public FRefCountedObject, public IPakFile
 {
 public:
 	/** Index data that provides a map from the hash of a Filename to an FPakEntryLocation */
@@ -803,6 +813,9 @@ public:
 
 private:
 	friend class FPakPlatformFile;
+	template<typename OpenOptionsType>
+	friend FOpenMappedResult TOpenMappedExImpl(class FPakPlatformFile* pThis, const TCHAR* Filename, OpenOptionsType OpenOptions, int64 MaximumSize,
+		FOpenMappedResult(IPlatformFile::* LowLevelOpenMappedEx)(const TCHAR*, OpenOptionsType, int64));
 
 	/** Pak filename. */
 	FString PakFilename;
@@ -976,7 +989,7 @@ public:
 private:
 	/** Private destructor, use AddRef/Release instead */
 	PAKFILE_API virtual ~FPakFile();
-	friend class FRefCountBase;
+	friend class FRefCountedObject;
 
 public:
 
@@ -1938,6 +1951,8 @@ class FPakPlatformFile : public IPlatformFile
 		uint32 ReadOrder;
 		FGuid EncryptionKeyGuid;
 		int32 PakchunkIndex;
+		FPakMountOptions MountOptions;
+		bool bLoadIndex = true;
 	};
 	
 	/** Wrapped file */
@@ -1950,8 +1965,10 @@ class FPakPlatformFile : public IPlatformFile
 	bool bSigned;
 	/** Synchronization object for accessing the list of currently mounted pak files. */
 	mutable FTransactionallySafeCriticalSection PakListCritical;
-	/** Cache of extensions that we automatically reject if not found in pak file */
+#if EXCLUDE_NONPAK_UE_EXTENSIONS
+	/** Cache of extensions that we automatically reject if not found in pak file. */
 	TSet<FName> ExcludedNonPakExtensions;
+#endif // EXCLUDE_NONPAK_UE_EXTENSIONS
 	/** The extension used for ini files, used for excluding ini files */
 	FString IniFileExtension;
 	/** The filename for the gameusersettings ini file, used for excluding ini files, but not gameusersettings */
@@ -1962,9 +1979,10 @@ class FPakPlatformFile : public IPlatformFile
 	FTSTicker::FDelegateHandle RetireReadersHandle;
 
 #if !UE_BUILD_SHIPPING
-	// if true (via -looklocalfirst) then loose/non-ufs files will be looked for before looking in the .pak file
+	// if true (via -lookloosefirst) then loose/non-ufs files will be looked for before looking in the .pak file
 	// this respects IsNonPakFilenameAllowed()
 	bool bLookLooseFirst = false;
+	std::atomic<bool> bProcessHasEverMountedAPakFile{ false };
 #endif
 
 	/**
@@ -2376,7 +2394,7 @@ public:
 		{
 			double StartTime = (UE_LOG_ACTIVE(LogPakFile, Verbose)) ? FPlatformTime::Seconds() : 0.0;
 			Result = LowerLevel->GetTimeStamp(Filename);
-			UE_LOG(LogPakFile, Verbose, TEXT("GetTimeStamp on disk (!!) for %s took %6.2fms."), Filename, float(FPlatformTime::Seconds() - StartTime) * 1000.0f);
+			UE_LOGF(LogPakFile, Verbose, "GetTimeStamp on disk (!!) for %ls took %6.2fms.", Filename, float(FPlatformTime::Seconds() - StartTime) * 1000.0f);
 		}
 		return Result;
 	}
@@ -2521,6 +2539,11 @@ public:
 	PAKFILE_API virtual void SetAsyncMinimumPriority(EAsyncIOPriorityAndFlags Priority) override;
 
 	virtual FOpenMappedResult OpenMappedEx(const TCHAR* Filename, EOpenReadFlags OpenOptions = EOpenReadFlags::None, int64 MaximumSize = 0) override;
+	virtual FOpenMappedResult OpenMappedEx2(const TCHAR* Filename, EOpenMappedFlags OpenOptions = EOpenMappedFlags::None, int64 MaximumSize = 0) override;
+	template<typename OpenOptionsType>
+	friend FOpenMappedResult TOpenMappedExImpl(FPakPlatformFile* pThis, const TCHAR* Filename, OpenOptionsType OpenOptions, int64 MaximumSize,
+		FOpenMappedResult(IPlatformFile::*LowLevelOpenMappedEx)(const TCHAR*, OpenOptionsType, int64));
+
 	/**
 	 * Converts a filename to a path inside pak file.
 	 *
@@ -2731,7 +2754,7 @@ struct FPakSignatureFile
 	{
 		if (Version == EVersion::Invalid)
 		{
-			UE_LOG(LogPakFile, Warning, TEXT("Pak signature file for '%s' was invalid"), *InFilename);
+			UE_LOGF(LogPakFile, Warning, "Pak signature file for '%ls' was invalid", *InFilename);
 		}
 		else
 		{
@@ -2747,12 +2770,13 @@ struct FPakSignatureFile
 				}
 				else
 				{
-					UE_LOG(LogPakFile, Warning, TEXT("Pak signature table validation failed for '%s'! Expected %s, Received %s"), *InFilename, *DecryptedHash.ToString(), *CurrentHash.ToString());
+					UE_LOGF(LogPakFile, Warning, "Pak signature table validation failed for '%ls'! Expected %ls, Received %ls", *InFilename, *DecryptedHash.ToString(), *CurrentHash.ToString());
 				}
 			}
 			else
 			{
-				UE_LOG(LogPakFile, Warning, TEXT("Pak signature table validation failed for '%s'! Failed to decrypt signature"), *InFilename);
+				FString EncryptedHashString = BytesToHex(EncryptedHash.GetData(), EncryptedHash.Num());
+				UE_LOGF(LogPakFile, Warning, "Pak signature table validation failed for '%ls'! Failed to decrypt signature. Signature EncryptedHash: (Bytes=%d, Data=%ls)", *InFilename, EncryptedHash.Num(), *EncryptedHashString);
 			}
 		}
 

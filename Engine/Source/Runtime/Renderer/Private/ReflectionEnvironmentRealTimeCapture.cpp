@@ -23,6 +23,9 @@
 #include "SkyAtmosphereRendering.h"
 #include "MobileBasePassRendering.h"
 #include "MobileReflectionEnvironmentCapture.h"
+#include "SimpleMeshDrawCommandPass.h"
+#include "SceneCore.h"
+#include "RenderTargetPool.h"
 
 #if WITH_EDITOR
 #include "CanvasTypes.h"
@@ -97,7 +100,7 @@ class FDownsampleCubeFaceCS : public FGlobalShader
 	END_SHADER_PARAMETER_STRUCT()
 
 public:
-	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters) { return GetMaxSupportedFeatureLevel(Parameters.Platform) >= ERHIFeatureLevel::ES3_1; }
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters) { return !IsMobilePlatform(Parameters.Platform); }
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
 		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
@@ -373,7 +376,6 @@ void FScene::AllocateAndCaptureFrameSkyEnvMap(
 
 	SCOPED_NAMED_EVENT(AllocateAndCaptureFrameSkyEnvMap, FColor::Emerald);
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, CaptureConvolveSkyEnvMap, "CaptureConvolveSkyEnvMap");
-	RDG_GPU_STAT_SCOPE(GraphBuilder, CaptureConvolveSkyEnvMap);
 	RDG_CSV_STAT_EXCLUSIVE_SCOPE(GraphBuilder, SkyAtmosphere);
 
 	const int32 CaptureResolutionOverride = CVarRealTimeReflectionCaptureResolutionOverride.GetValueOnRenderThread();
@@ -507,7 +509,7 @@ void FScene::AllocateAndCaptureFrameSkyEnvMap(
 					CloudRC.bShouldViewRenderVolumetricRenderTarget = false;
 					CloudRC.bIsReflectionRendering = true;
 					CloudRC.bIsSkyRealTimeReflectionRendering = true;
-					CloudRC.bSecondAtmosphereLightEnabled = IsSecondAtmosphereLightEnabled();
+					CloudRC.bSecondAtmosphereLightEnabled = IsSecondAtmosphereLightEnabledForCloud();
 
 					CloudRC.bSkipAtmosphericLightShadowmap = !CaptureShadowFromOpaque;
 					if (CaptureShadowFromOpaque)
@@ -645,7 +647,7 @@ void FScene::AllocateAndCaptureFrameSkyEnvMap(
 						FMatrix LowResCubeProjectionMatrix;
 						FViewInfo* LowResCubeViewPtr = nullptr;
 						CreateMainViewSnapshotForRealTimeCapture(LowResCubeViewPtr, LowResCubeProjectionMatrix, CubeWidthLow);
-						FViewInfo& LowResCubeView = *CubeViewPtr;
+						FViewInfo& LowResCubeView = *LowResCubeViewPtr;
 
 						FViewMatrices CubeViewMatrices;
 						SetupCommonViewUniformBufferParameters(LowResCubeView, LowResCubeProjectionMatrix, CubeViewMatrices, CubeWidthLow, CubeFace);
@@ -754,7 +756,7 @@ void FScene::AllocateAndCaptureFrameSkyEnvMap(
 					
 								if (bUseDepthBuffer)
 								{
-									FRDGTextureDesc CubeDepthTextureDesc = FRDGTextureDesc::Create2D(FIntPoint(CubeWidth, CubeWidth), PF_DepthStencil,
+									FRDGTextureDesc CubeDepthTextureDesc = FRDGTextureDesc::Create2D(FIntPoint(CubeWidth, CubeWidth), PF_ShadowDepth,
 										MainView.GetSceneTexturesConfig().DepthClearValue,
 										TexCreate_DepthStencilTargetable | TexCreate_ShaderResource);
 									CubeDepthTexture = GraphBuilder.CreateTexture(CubeDepthTextureDesc, TEXT("SkyLight.CubeDepthTexture"));
@@ -827,12 +829,16 @@ void FScene::AllocateAndCaptureFrameSkyEnvMap(
 								auto* PassParameters = GraphBuilder.AllocParameters<FCaptureSkyMeshReflectionPassParameters>();
 								PassParameters->View = CubeView.GetShaderParameters();
 								PassParameters->RenderTargets = SkyRC.RenderTargets;
-								PassParameters->BasePass = CreateOpaqueBasePassUniformBuffer(GraphBuilder, MainView, 0, {}, {}, false, true);
+
+								const int32 ViewIndex = 0;
+								const bool bEnableSkylight = Scene->ShouldRenderSkylightInBasePass(/*bIsTranslucent*/false);
+								const bool bForRealtimeSkyCapture = true;
+								PassParameters->BasePass = CreateOpaqueBasePassUniformBuffer(GraphBuilder, MainView, ViewIndex, {}, {}, bEnableSkylight, bForRealtimeSkyCapture);
 					
 								// Setup the depth buffer
 								if (bUseDepthBuffer)
 								{
-									FRDGTextureDesc CubeDepthTextureDesc = FRDGTextureDesc::Create2D(FIntPoint(CubeWidth, CubeWidth), PF_DepthStencil,
+									FRDGTextureDesc CubeDepthTextureDesc = FRDGTextureDesc::Create2D(FIntPoint(CubeWidth, CubeWidth), PF_ShadowDepth,
 										MainView.GetSceneTexturesConfig().DepthClearValue,
 										TexCreate_DepthStencilTargetable | TexCreate_ShaderResource);
 									CubeDepthTexture = GraphBuilder.CreateTexture(CubeDepthTextureDesc, TEXT("SkyLight.CubeDepthTexture"));
@@ -1036,7 +1042,7 @@ void FScene::AllocateAndCaptureFrameSkyEnvMap(
 		if (bIsMobilePlatform)
 		{
 			FRDGTextureRef SkyCubeTexture = GraphBuilder.RegisterExternalTexture(SkyRenderTarget, TEXT("SkyRenderTarget"));
-			MobileReflectionEnvironmentCapture::CreateCubeMips(GraphBuilder, GetGlobalShaderMap(FeatureLevel), SkyCubeTexture);
+			CreateCubeMips(GraphBuilder, GetGlobalShaderMap(FeatureLevel), SkyCubeTexture);
 		}
 		else
 		{

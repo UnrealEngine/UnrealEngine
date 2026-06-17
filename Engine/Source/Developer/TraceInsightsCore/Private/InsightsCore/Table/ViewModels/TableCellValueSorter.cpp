@@ -13,7 +13,7 @@
 		{ \
 			return CancelSort(); \
 		} \
-		if (A->IsGroup() != B->IsGroup()) \
+		if (ShouldSortGroupsFirst() && A->IsGroup() != B->IsGroup()) \
 		{ \
 			return A->IsGroup(); \
 		} \
@@ -111,7 +111,7 @@ FSorterByName::FSorterByName(TSharedRef<FTableColumn> InColumnRef)
 		INSIGHTS_DEFAULT_PRESORTING_NODES(A, B)
 
 		// Sort by name (ascending).
-		return A->GetName().LexicalLess(B->GetName());
+		return A->GetDisplayName().CompareTo(B->GetDisplayName()) < 0;
 	};
 
 	DescendingCompareDelegate = [this](const FBaseTreeNodePtr& A, const FBaseTreeNodePtr& B) -> bool
@@ -119,7 +119,7 @@ FSorterByName::FSorterByName(TSharedRef<FTableColumn> InColumnRef)
 		INSIGHTS_DEFAULT_PRESORTING_NODES(A, B)
 
 		// Sort by name (descending).
-		return B->GetName().LexicalLess(A->GetName());
+		return B->GetDisplayName().CompareTo(A->GetDisplayName()) < 0;
 	};
 }
 
@@ -202,7 +202,7 @@ FSorterByBoolValue::FSorterByBoolValue(TSharedRef<FTableColumn> InColumnRef)
 		}
 	};
 
-	DescendingCompareDelegate = [&Column = * InColumnRef, this](const FBaseTreeNodePtr& A, const FBaseTreeNodePtr& B) -> bool
+	DescendingCompareDelegate = [&Column = *InColumnRef, this](const FBaseTreeNodePtr& A, const FBaseTreeNodePtr& B) -> bool
 	{
 		INSIGHTS_DEFAULT_PRESORTING_NODES(A, B)
 

@@ -41,8 +41,9 @@ protected:
     virtual TSharedPtr<FSlateStyleSet> GetCustomStyles() const override;
 	virtual UText3DStyleBase* GetStyle(FName InStyle) const override;
     //~ End UText3DStyleExtensionBase
-    
+
     //~ Begin UText3DExtensionBase
+	virtual void PrepareBuild(EText3DRendererFlags InUpdateFlags) override;
     virtual EText3DExtensionResult PreRendererUpdate(const UE::Text3D::Renderer::FUpdateParameters& InParameters) override;
     virtual EText3DExtensionResult PostRendererUpdate(const UE::Text3D::Renderer::FUpdateParameters& InParameters) override;
     //~ End UText3DExtensionBase

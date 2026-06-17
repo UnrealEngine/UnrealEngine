@@ -22,7 +22,7 @@ public:
 	};
 
 public:
-	virtual ~INiagaraStackItemHeaderValueHandler() { }
+	virtual ~INiagaraStackItemHeaderValueHandler() = default;
 	virtual EValueMode GetMode() const = 0;
 	virtual const UEnum* GetEnum() const = 0;
 	virtual const FText& GetLabelText() const = 0;
@@ -34,6 +34,13 @@ public:
 
 	virtual int32 GetEnumValue() const = 0;
 	virtual void NotifyEnumValueChanged(int32 bInValue) = 0;
+};
+
+struct FNiagaraStackItemCustomIcon
+{
+	const FSlateBrush*		IconBrush = nullptr;
+	TAttribute<FText>		ToolTipText;
+	TAttribute<EVisibility>	VisibleFunction;
 };
 
 UCLASS(MinimalAPI)
@@ -80,6 +87,8 @@ public:
 	virtual TOptional<FText> GetDebugDrawTooltip() const { return {}; }
 	virtual bool IsDebugDrawEnabled() const { return false; }
 	virtual void SetDebugDrawEnabled(bool bInEnabled) {}
+
+	virtual TArray<FNiagaraStackItemCustomIcon> GetCustomIcons() const { return {}; }
 
 protected:
 	NIAGARAEDITOR_API virtual void RefreshChildrenInternal(const TArray<UNiagaraStackEntry*>& CurrentChildren, TArray<UNiagaraStackEntry*>& NewChildren, TArray<FStackIssue>& NewIssues) override;

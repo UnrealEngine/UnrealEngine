@@ -14,8 +14,11 @@ class UChaosVDSolverCharacterGroundConstraintDataComponent;
 class UChaosVDSolverJointConstraintDataComponent;
 struct FChaosVDParticleDataWrapper;
 class UChaosVDParticleDataComponent;
+class UChaosVDParticleExtraDataComponent;
 class UChaosVDSceneQueryDataComponent;
 class UChaosVDSolverCollisionDataComponent;
+class UChaosVDCameraDataComponent;
+struct FChaosVDCameraDataWrapper;
 struct FChaosVDGameFrameData;
 
 enum class EChaosVDParticleType : uint8;
@@ -124,4 +127,7 @@ protected:
 
 	UPROPERTY()
 	TObjectPtr<UChaosVDAdditionalGTDataRouterComponent> GTDataReRouteComponent;
+
+	UPROPERTY()
+	TObjectPtr<UChaosVDParticleExtraDataComponent> ParticleExtraDataComponent;
 };

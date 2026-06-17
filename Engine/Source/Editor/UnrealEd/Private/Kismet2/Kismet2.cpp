@@ -98,6 +98,12 @@ namespace UE::Private
 		TEXT("BP.bLogExplicitCompilationRequests"), bLogExplicitCompilationRequests,
 		TEXT("If true, CompileBlueprint will emit a log indicating the class getting recompiled."),
 		ECVF_Default);
+
+	static bool ExternalDataLayerAssetCopyPropertyFilter(FProperty& Property, UObject& Object)
+	{
+		static FName ExternalDataLayerAssetPropertyName(AActor::GetExternalDataLayerAssetPropertyName());
+		return !Object.IsA<AActor>() || (Property.GetFName() != ExternalDataLayerAssetPropertyName);
+	};
 }
 
 //////////////////////////////////////////////////////////////////////////
@@ -796,7 +802,7 @@ void FKismetEditorUtilities::CompileBlueprint(UBlueprint* BlueprintObj, EBluepri
 		&& !EnumHasAnyFlags(CompileFlags, EBlueprintCompileOptions::IsRegeneratingOnLoad))
 	{
 		LOG_SCOPE_VERBOSITY_OVERRIDE(LogBlueprint, ELogVerbosity::Log);
-		UE_LOG(LogBlueprint, Log, TEXT("Compiling Blueprint '%s'"), *GetPathNameSafe(BlueprintObj));
+		UE_LOGF(LogBlueprint, Log, "Compiling Blueprint '%ls'", *GetPathNameSafe(BlueprintObj));
 	}
 	FBlueprintCompilationManager::CompileSynchronously(FBPCompileRequest(BlueprintObj, CompileFlags, pResults));
 }
@@ -1544,7 +1550,8 @@ UBlueprint* FKismetEditorUtilities::CreateBlueprintFromActor(const FName Bluepri
 			if (NewBlueprint->GeneratedClass != nullptr)
 			{
 				AActor* CDO = CastChecked<AActor>(NewBlueprint->GeneratedClass->GetDefaultObject());
-				const EditorUtilities::ECopyOptions::Type CopyOptions = (EditorUtilities::ECopyOptions::Type)(EditorUtilities::ECopyOptions::OnlyCopyEditOrInterpProperties | EditorUtilities::ECopyOptions::PropagateChangesToArchetypeInstances | EditorUtilities::ECopyOptions::SkipInstanceOnlyProperties);
+				const EditorUtilities::ECopyOptions::Type CopyOptionFlags = (EditorUtilities::ECopyOptions::Type)(EditorUtilities::ECopyOptions::OnlyCopyEditOrInterpProperties | EditorUtilities::ECopyOptions::PropagateChangesToArchetypeInstances | EditorUtilities::ECopyOptions::SkipInstanceOnlyProperties);
+				const EditorUtilities::FCopyOptions CopyOptions(CopyOptionFlags, UE::Private::ExternalDataLayerAssetCopyPropertyFilter); // Don't allow to copy ExternalDataLayerAsset property to NewBlueprint
 				EditorUtilities::CopyActorProperties(Actor, CDO, CopyOptions);
 
 				if (USceneComponent* DstSceneRoot = CDO->GetRootComponent())
@@ -1884,7 +1891,7 @@ void CreateChildActorComponentsForActors(const FBlueprintAssemblyProps& Assembly
 	// unless we rename these temporary components out of the way
 	for (UActorComponent* CAC : ChildActorComponents)
 	{
-		CAC->Rename(nullptr, nullptr, REN_DoNotDirty | REN_DontCreateRedirectors);
+		CAC->Rename(nullptr, nullptr, REN_DoNotDirty | REN_DontCreateRedirectors | REN_AllowPackageLinkerMismatch);
 	}
 }
 
@@ -2200,7 +2207,8 @@ int32 FKismetEditorUtilities::ApplyInstanceChangesToBlueprint(AActor* Actor)
 				AActor* BlueprintCDO = Actor->GetClass()->GetDefaultObject<AActor>();
 				if (BlueprintCDO != NULL)
 				{
-					const EditorUtilities::ECopyOptions::Type CopyOptions = (EditorUtilities::ECopyOptions::Type)(EditorUtilities::ECopyOptions::OnlyCopyEditOrInterpProperties | EditorUtilities::ECopyOptions::PropagateChangesToArchetypeInstances | EditorUtilities::ECopyOptions::SkipInstanceOnlyProperties);
+					const EditorUtilities::ECopyOptions::Type CopyOptionFlags = (EditorUtilities::ECopyOptions::Type)(EditorUtilities::ECopyOptions::OnlyCopyEditOrInterpProperties | EditorUtilities::ECopyOptions::PropagateChangesToArchetypeInstances | EditorUtilities::ECopyOptions::SkipInstanceOnlyProperties);
+					const EditorUtilities::FCopyOptions CopyOptions(CopyOptionFlags, UE::Private::ExternalDataLayerAssetCopyPropertyFilter); // Don't allow to copy ExternalDataLayerAsset property to BlueprintCDO
 					NumChangedProperties = EditorUtilities::CopyActorProperties(Actor, BlueprintCDO, CopyOptions);
 					if (Actor->GetInstanceComponents().Num() > 0)
 					{
@@ -2533,13 +2541,13 @@ void FKismetEditorUtilities::UpgradeCosmeticallyStaleBlueprint(UBlueprint* Bluep
 		if ((OldStateGraph != NULL) && (CollidingObject == NULL))
 		{
 			check(!OldStateGraph->HasAnyFlags(RF_Public));
-			OldStateGraph->Rename(*(UEdGraphSchema_K2::GN_EventGraph.ToString()), OldStateGraph->GetOuter(), REN_DoNotDirty);
+			OldStateGraph->Rename(*(UEdGraphSchema_K2::GN_EventGraph.ToString()), OldStateGraph->GetOuter(), REN_DoNotDirty | REN_AllowPackageLinkerMismatch);
 			Blueprint->Status = BS_Dirty;
 		}
 	}
 }
 
-void FKismetEditorUtilities::CreateNewBoundEventForActor(AActor* Actor, FName EventName)
+void FKismetEditorUtilities::CreateNewBoundEventForActor(AActor* Actor, FName EventName, bool bShouldJumpToNode)
 {
 	if ((Actor != nullptr) && (EventName != NAME_None))
 	{
@@ -2565,7 +2573,7 @@ void FKismetEditorUtilities::CreateNewBoundEventForActor(AActor* Actor, FName Ev
 						}
 					);
 					// Finally, bring up kismet and jump to the new node
-					if (EventNode)
+					if (EventNode && bShouldJumpToNode)
 					{
 						BringKismetToFocusAttentionOnObject(EventNode);
 					}
@@ -2575,15 +2583,15 @@ void FKismetEditorUtilities::CreateNewBoundEventForActor(AActor* Actor, FName Ev
 	}
 }
 
-void FKismetEditorUtilities::CreateNewBoundEventForComponent(UObject* Component, FName EventName, UBlueprint* Blueprint, FObjectProperty* ComponentProperty)
+void FKismetEditorUtilities::CreateNewBoundEventForComponent(UObject* Component, FName EventName, UBlueprint* Blueprint, FObjectProperty* ComponentProperty, bool bShouldJumpToNode)
 {
 	if ( Component != nullptr )
 	{
-		CreateNewBoundEventForClass(Component->GetClass(), EventName, Blueprint, ComponentProperty);
+		CreateNewBoundEventForClass(Component->GetClass(), EventName, Blueprint, ComponentProperty, bShouldJumpToNode);
 	}
 }
 
-void FKismetEditorUtilities::CreateNewBoundEventForClass(UClass* Class, FName EventName, UBlueprint* Blueprint, FObjectProperty* ComponentProperty)
+void FKismetEditorUtilities::CreateNewBoundEventForClass(UClass* Class, FName EventName, UBlueprint* Blueprint, FObjectProperty* ComponentProperty, bool bShouldJumpToNode)
 {
 	if ( ( Class != nullptr ) && ( EventName != NAME_None ) && ( Blueprint != nullptr ) && ( ComponentProperty != nullptr ) )
 	{
@@ -2610,7 +2618,7 @@ void FKismetEditorUtilities::CreateNewBoundEventForClass(UClass* Class, FName Ev
 				);
 
 				// Finally, bring up kismet and jump to the new node
-				if ( EventNode != nullptr )
+				if ( EventNode != nullptr && bShouldJumpToNode)
 				{
 					BringKismetToFocusAttentionOnObject(EventNode);
 				}

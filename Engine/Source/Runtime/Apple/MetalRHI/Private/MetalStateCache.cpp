@@ -14,6 +14,7 @@
 #include "RHIShaderParametersShared.h"
 #include "MetalResourceCollection.h"
 #include "MetalDynamicRHI.h"
+#include "MetalStaticSamplers.h"
 #include "RHIUniformBufferUtilities.h"
 
 #if PLATFORM_MAC
@@ -360,17 +361,13 @@ void FMetalStateCache::SetScissorRect(bool const bEnable, MTL::ScissorRect const
 		Scissor[0].height = Viewport[0].height;
 	}
 	
-	// Clamp to framebuffer size - Metal doesn't allow scissor to be larger.
-	Scissor[0].x = Scissor[0].x;
-	Scissor[0].y = Scissor[0].y;
-	
 	// FrameBufferSize will be 0 if using RT-less rasterization, so ignore
 	if(FrameBufferSize.width != 0 && FrameBufferSize.height != 0)
 	{
-		Scissor[0].width = FMath::Max((Scissor[0].x + Scissor[0].width <= FMath::RoundToInt32(FrameBufferSize.width)) ? Scissor[0].width : FMath::RoundToInt32(FrameBufferSize.width) - Scissor[0].x, (NS::UInteger)1u);
-		Scissor[0].height = FMath::Max((Scissor[0].y + Scissor[0].height <= FMath::RoundToInt32(FrameBufferSize.height)) ? Scissor[0].height : FMath::RoundToInt32(FrameBufferSize.height) - Scissor[0].y, (NS::UInteger)1u);
+		Scissor[0].width = FMath::Max((Scissor[0].x + Scissor[0].width <= FMath::RoundToInt32(FrameBufferSize.width)) ? Scissor[0].width : FMath::RoundToInt32(FrameBufferSize.width) - Scissor[0].x, (NS::UInteger)0u);
+		Scissor[0].height = FMath::Max((Scissor[0].y + Scissor[0].height <= FMath::RoundToInt32(FrameBufferSize.height)) ? Scissor[0].height : FMath::RoundToInt32(FrameBufferSize.height) - Scissor[0].y, (NS::UInteger)0u);
 	}
-	
+
 	RasterBits |= EMetalRenderFlagScissorRect;
 	
 	ActiveScissors = 1;
@@ -554,17 +551,15 @@ bool FMetalStateCache::SetRenderPassInfo(FRHIRenderPassInfo const& InRenderTarge
 				}
 					
 				BoundTargets |= 1 << RenderTargetIndex;
-            
-#if !PLATFORM_MAC
-                if (Surface.Texture.get() == nullptr)
-                {
-                    SampleCount = OldCount;
-                    return true;
-                }
+
+				if (Surface.Texture.get() == nullptr)
+				{
+#if PLATFORM_MAC
+					UE_LOG(LogMetal, Warning, TEXT("Failed to acquire backbuffer drawable texture for color render target %u; skipping render-pass setup for this frame."), RenderTargetIndex);
 #endif
-				
-				// The surface cannot be nullptr - we have to have a valid render-target array after this call.
-				check (Surface.Texture);
+					SampleCount = OldCount;
+					return true;
+				}
 	
 				// user code generally passes -1 as a default, but we need 0
 				uint32 ArraySliceIndex = RenderTargetView.ArraySlice == 0xFFFFFFFF ? 0 : RenderTargetView.ArraySlice;
@@ -769,7 +764,7 @@ bool FMetalStateCache::SetRenderPassInfo(FRHIRenderPassInfo const& InRenderTarge
 				}
 				else if (!bLogged)
 				{
-					UE_LOG(LogMetal, Error, TEXT("If we support separate targets the high level should always give us matching counts"));
+					UE_LOGF(LogMetal, Error, "If we support separate targets the high level should always give us matching counts");
 					bLogged = true;
 				}
             }
@@ -1253,9 +1248,6 @@ void FMetalStateCache::ConditionalUpdateBackBuffer(FMetalSurface& Surface)
 			// set the texture into the backbuffer
 			Surface.GetDrawableTexture();
 		}
-#if PLATFORM_MAC
-		check (Surface.Texture);
-#endif
 	}
 }
 
@@ -1470,6 +1462,11 @@ void FMetalStateCache::SetShaderBuffer(EMetalShaderStages const Frequency, FMeta
 
 #if METAL_USE_METAL_SHADER_CONVERTER
 
+void FMetalStateCache::CacheHeapResidency(MTL::Heap* InHeap, EMetalShaderStages const Frequency)
+{
+	HeapsUsedByStage[Frequency].Add(InHeap);
+}
+
 void FMetalStateCache::CacheOrSkipResourceResidencyUpdate(MTL::Resource* InResource, EMetalShaderStages const Frequency, bool bReadOnly, bool bForceUseResource)
 {
 	bool bAlreadyInSet = false;
@@ -1524,6 +1521,7 @@ void FMetalStateCache::IRMakeSRVResident(EMetalShaderStages const Frequency, FMe
         {
             FMetalAccelerationStructure* AccelerationStructure = SRV->GetAccelerationStructure();
 			CacheOrSkipResourceResidencyUpdate(AccelerationStructure->GetIndirectArgumentBuffer()->GetMTLBuffer(), Frequency, true);
+			CacheOrSkipResourceResidencyUpdate(AccelerationStructure->GetHitContributionsBuffer()->GetMTLBuffer(), Frequency, true);
 			CacheOrSkipResourceResidencyUpdate(AccelerationStructure->GetAccelerationStructure().get(), Frequency, true);
 			
 			break;
@@ -1605,9 +1603,7 @@ void FMetalStateCache::IRMakeTextureResident(EMetalShaderStages const Frequency,
 		CacheOrSkipResourceResidencyUpdate(Texture->parentTexture(), Frequency, true, true);
 	}
 	
-	{
-		CacheOrSkipResourceResidencyUpdate(Texture, Frequency, true, true);
-	}
+	CacheOrSkipResourceResidencyUpdate(Texture, Frequency, true, true);
 }
 
 void FMetalStateCache::IRBindPackedUniforms(EMetalShaderStages const Frequency, int32 Index, uint8 const* Bytes, const uint32 Size, FMetalBufferPtr& Buffer)
@@ -1619,6 +1615,7 @@ void FMetalStateCache::IRBindPackedUniforms(EMetalShaderStages const Frequency, 
 	}
 	
 	CacheOrSkipResourceResidencyUpdate(Buffer->GetMTLBuffer(), Frequency, true);
+	check((uint32)Index < TopLevelABNumEntry);
 	CBVTable[Frequency][Index] = Buffer->GetGPUAddress();
 }
 
@@ -1627,6 +1624,7 @@ void FMetalStateCache::IRBindUniformBuffer(EMetalShaderStages const Frequency, i
 	FMetalBufferPtr Buffer = UB->BackingBuffer;
 	CacheOrSkipResourceResidencyUpdate(Buffer->GetMTLBuffer(), Frequency, true);
 
+	check((uint32)Index < TopLevelABNumEntry);
 	CBVTable[Frequency][Index] = Buffer->GetGPUAddress();
 }
 #endif
@@ -1637,7 +1635,7 @@ void FMetalStateCache::SetShaderTexture(EMetalShaderStages const Frequency, MTL:
 	check(Index < ML_MaxTextures);
 
 #if (PLATFORM_IOS || PLATFORM_TVOS)
-	UE_CLOG(Texture->storageMode() == MTL::StorageModeMemoryless, LogMetal, Fatal, TEXT("FATAL: Attempting to bind a memoryless texture. Stage %u Index %u Texture %s"), Frequency, Index, *NSStringToFString(Texture->description()));
+	UE_CLOGF(Texture->storageMode() == MTL::StorageModeMemoryless, LogMetal, Fatal, "FATAL: Attempting to bind a memoryless texture. Stage %u Index %llu Texture %ls", Frequency, Index, *NSStringToFString(Texture->description()));
 #endif
 	
 	if (ShaderTextures[Frequency].Textures[Index] != Texture
@@ -1877,8 +1875,8 @@ FMetalBufferPtr FMetalStateCache::IRSideUploadToBuffer(void const* Content, uint
 	return Buffer;
 }
 
-template<class ShaderType, EMetalShaderStages Frequency, MTL::FunctionType FunctionType>
-void FMetalStateCache::IRBindResourcesToEncoder(ShaderType Shader, FMetalCommandEncoder* Encoder)
+template<EMetalShaderStages Frequency, MTL::FunctionType FunctionType>
+void FMetalStateCache::FlushUsedResources(FMetalCommandEncoder* Encoder)
 {
 	MTL::RenderStages RenderStage = (MTL::RenderStages)0;
 	switch (FunctionType)
@@ -1918,6 +1916,12 @@ void FMetalStateCache::IRBindResourcesToEncoder(ShaderType Shader, FMetalCommand
 	HeapsUsedByStage[Frequency].Reset();
 	ROResourcesByStage[Frequency].Reset();
 	RWResourcesByStage[Frequency].Reset();
+}
+
+template<class ShaderType, EMetalShaderStages Frequency, MTL::FunctionType FunctionType>
+void FMetalStateCache::IRBindResourcesToEncoder(ShaderType Shader, FMetalCommandEncoder* Encoder)
+{ 	
+	FlushUsedResources<Frequency, FunctionType>(Encoder);
 	
     // Bind Standard/Sampler descriptor heaps.
     FMetalBindlessDescriptorManager* BindlessDescriptorManager = Device.GetBindlessDescriptorManager();
@@ -1931,8 +1935,14 @@ void FMetalStateCache::IRBindResourcesToEncoder(ShaderType Shader, FMetalCommand
 		OverriddenDescriptorHeap->BindToEncoder(Encoder, FunctionType, kIRStandardHeapBindPoint);
 	}
 
+	FMetalStaticSamplers* StaticSamplersTable = Device.GetStaticSamplers();
+	const uint64 StaticSamplersTableVA = StaticSamplersTable->GetGPUAddress();
+
+	check(Shader->Bindings.RSNumCBVs < TopLevelABNumEntry);
+	CBVTable[Frequency][Shader->Bindings.RSNumCBVs] = StaticSamplersTableVA;
+	
     // Bind CBV Table
-    Encoder->SetShaderBytes(FunctionType, (const uint8*)CBVTable[Frequency], sizeof(uint64) * Shader->Bindings.RSNumCBVs, kIRArgumentBufferBindPoint);
+    Encoder->SetShaderBytes(FunctionType, (const uint8*)CBVTable[Frequency], sizeof(uint64) * (Shader->Bindings.RSNumCBVs+1), kIRArgumentBufferBindPoint);
 }
 
 void FMetalStateCache::IRMapVertexBuffers(MTL::RenderCommandEncoder* Encoder, bool bBindForMeshShaders)
@@ -2170,7 +2180,6 @@ void FMetalStateCache::FlushVisibilityResults(FMetalCommandEncoder& CommandEncod
 	{
 		MTL::BlitCommandEncoder* Encoder = CommandEncoder.GetBlitCommandEncoder();
 
-		METAL_GPUPROFILE(FMetalProfiler::GetProfiler()->EncodeBlit(CommandEncoder.GetCommandBufferStats(), __FUNCTION__));
         Encoder->synchronizeResource(VisibilityResults->Buffer->GetMTLBuffer());
 		VisibilityWritten = 0;
 	}
@@ -2317,7 +2326,7 @@ bool FMetalStateCache::ValidateFunctionBindings(FMetalShaderPipeline* Pipeline, 
                             if (ShaderBuffers[Frequency].Buffers[Binding->index()].Buffer == nullptr && ShaderBuffers[Frequency].Buffers[Binding->index()].Bytes == nullptr)
                             {
                                 bOK = false;
-                                UE_LOG(LogMetal, Warning, TEXT("Unbound buffer at Metal index %u which will crash the driver: %s"), (uint32)Binding->index(), *NSStringToFString(Binding->description()));
+                                UE_LOGF(LogMetal, Warning, "Unbound buffer at Metal index %u which will crash the driver: %ls", (uint32)Binding->index(), *NSStringToFString(Binding->description()));
                             }
                         }
                         break;
@@ -2334,12 +2343,12 @@ bool FMetalStateCache::ValidateFunctionBindings(FMetalShaderPipeline* Pipeline, 
                         if (ShaderTextures[Frequency].Textures[Binding->index()] == nullptr)
                         {
                             bOK = false;
-                            UE_LOG(LogMetal, Warning, TEXT("Unbound texture at Metal index %u which will crash the driver: %s"), (uint32)Binding->index(), *NSStringToFString(Binding->description()));
+                            UE_LOGF(LogMetal, Warning, "Unbound texture at Metal index %u which will crash the driver: %ls", (uint32)Binding->index(), *NSStringToFString(Binding->description()));
                         }
                         else if (ShaderTextures[Frequency].Textures[Binding->index()]->textureType() != TextureBinding->textureType())
                         {
                             bOK = false;
-                            UE_LOG(LogMetal, Warning, TEXT("Incorrect texture type bound at Metal index %u which will crash the driver: %s\n%s"),
+                            UE_LOGF(LogMetal, Warning, "Incorrect texture type bound at Metal index %u which will crash the driver: %ls\n%ls",
                                    (uint32)Binding->index(), *NSStringToFString(Binding->description()), *NSStringToFString(ShaderTextures[Frequency].Textures[Binding->index()]->description()));
                         }
                         break;
@@ -2350,7 +2359,7 @@ bool FMetalStateCache::ValidateFunctionBindings(FMetalShaderPipeline* Pipeline, 
                         if (ShaderSamplers[Frequency].Samplers[Binding->index()] == nullptr)
                         {
                             bOK = false;
-                            UE_LOG(LogMetal, Warning, TEXT("Unbound sampler at Metal index %u which will crash the driver: %s"), (uint32)Binding->index(), *NSStringToFString(Binding->description()));
+                            UE_LOGF(LogMetal, Warning, "Unbound sampler at Metal index %u which will crash the driver: %ls", (uint32)Binding->index(), *NSStringToFString(Binding->description()));
                         }
                         break;
                     }
@@ -2394,7 +2403,7 @@ bool FMetalStateCache::ValidateFunctionBindings(FMetalShaderPipeline* Pipeline, 
                             if (ShaderBuffers[Frequency].Buffers[Arg->index()].Buffer == nullptr && ShaderBuffers[Frequency].Buffers[Arg->index()].Bytes == nullptr)
                             {
                                 bOK = false;
-                                UE_LOG(LogMetal, Warning, TEXT("Unbound buffer at Metal index %u which will crash the driver: %s"), (uint32)Arg->index(), *NSStringToFString(Arg->description()));
+                                UE_LOGF(LogMetal, Warning, "Unbound buffer at Metal index %u which will crash the driver: %ls", (uint32)Arg->index(), *NSStringToFString(Arg->description()));
                             }
                         }
                         break;
@@ -2409,12 +2418,12 @@ bool FMetalStateCache::ValidateFunctionBindings(FMetalShaderPipeline* Pipeline, 
                         if (ShaderTextures[Frequency].Textures[Arg->index()] == nullptr)
                         {
                             bOK = false;
-                            UE_LOG(LogMetal, Warning, TEXT("Unbound texture at Metal index %u which will crash the driver: %s"), (uint32)Arg->index(), *NSStringToFString(Arg->description()));
+                            UE_LOGF(LogMetal, Warning, "Unbound texture at Metal index %u which will crash the driver: %ls", (uint32)Arg->index(), *NSStringToFString(Arg->description()));
                         }
                         else if (ShaderTextures[Frequency].Textures[Arg->index()]->textureType() != Arg->textureType())
                         {
                             bOK = false;
-                            UE_LOG(LogMetal, Warning, TEXT("Incorrect texture type bound at Metal index %u which will crash the driver: %s\n%s"), (uint32)Arg->index(), *NSStringToFString(Arg->description()), *NSStringToFString(ShaderTextures[Frequency].Textures[Arg->index()]->description()));
+                            UE_LOGF(LogMetal, Warning, "Incorrect texture type bound at Metal index %u which will crash the driver: %ls\n%ls", (uint32)Arg->index(), *NSStringToFString(Arg->description()), *NSStringToFString(ShaderTextures[Frequency].Textures[Arg->index()]->description()));
                         }
                         break;
                     }
@@ -2424,7 +2433,7 @@ bool FMetalStateCache::ValidateFunctionBindings(FMetalShaderPipeline* Pipeline, 
                         if (ShaderSamplers[Frequency].Samplers[Arg->index()] == nullptr)
                         {
                             bOK = false;
-                            UE_LOG(LogMetal, Warning, TEXT("Unbound sampler at Metal index %u which will crash the driver: %s"), (uint32)Arg->index(), *NSStringToFString(Arg->description()));
+                            UE_LOGF(LogMetal, Warning, "Unbound sampler at Metal index %u which will crash the driver: %ls", (uint32)Arg->index(), *NSStringToFString(Arg->description()));
                         }
                         break;
                     }
@@ -2447,13 +2456,13 @@ void FMetalStateCache::Validate()
     bool bOK = ValidateFunctionBindings(Pipeline, EMetalShaderVertex, GraphicsPSO->VertexShader->SideTableBinding);
     if (!bOK)
     {
-        UE_LOG(LogMetal, Error, TEXT("Metal Validation failures for vertex shader:\n%s"), Pipeline->VertexSource ? *NSStringToFString(Pipeline->VertexSource) : TEXT("nullptr"));
+        UE_LOGF(LogMetal, Error, "Metal Validation failures for vertex shader:\n%ls", Pipeline->VertexSource ? *NSStringToFString(Pipeline->VertexSource) : TEXT("nullptr"));
     }
     
     bOK = ValidateFunctionBindings(GetPipelineState(), EMetalShaderFragment, GraphicsPSO->PixelShader ? GraphicsPSO->PixelShader->SideTableBinding : -1);
     if (!bOK)
     {
-        UE_LOG(LogMetal, Error, TEXT("Metal Validation failures for fragment shader:\n%s"), Pipeline->FragmentSource ? *NSStringToFString(Pipeline->FragmentSource) : TEXT("nullptr"));
+        UE_LOGF(LogMetal, Error, "Metal Validation failures for fragment shader:\n%ls", Pipeline->FragmentSource ? *NSStringToFString(Pipeline->FragmentSource) : TEXT("nullptr"));
     }
 #endif
 }
@@ -2464,7 +2473,6 @@ void FMetalStateCache::SetRenderPipelineState(FMetalCommandEncoder& CommandEncod
 	
     if ((PipelineBits & EMetalPipelineFlagRasterMask) != 0)
     {
-    	// Some Intel drivers need RenderPipeline state to be set after DepthStencil state to work properly
     	FMetalShaderPipeline* Pipeline = GetPipelineState();
 
 		check(Pipeline);

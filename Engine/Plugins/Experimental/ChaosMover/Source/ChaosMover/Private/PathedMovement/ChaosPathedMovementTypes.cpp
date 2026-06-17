@@ -80,13 +80,16 @@ bool FChaosPathedMovementState::NetSerialize(FArchive& Ar, UPackageMap* Map, boo
 
 	bool HasLastChangePathProgress;
 	bool HasLatestMovementStartFrame;
-	bool HasLastChangeFrame;
+	bool HasLastChangeTime;
 
 	if (Ar.IsSaving())
 	{
 		HasLastChangePathProgress = LastChangePathProgress != Defaults.LastChangePathProgress;
 		HasLatestMovementStartFrame = LatestMovementStartFrame != Defaults.LatestMovementStartFrame;
-		HasLastChangeFrame = LastChangeFrame != Defaults.LastChangeFrame;
+		// In variable-dt (non-async) mode, MakeChangeTime sets FrameCount = INDEX_NONE, which matches the default,
+		// so HasLastChangeTime is always false and nothing is sent. This is intentional: variable-dt implies
+		// standalone-only (no networking), so there is nothing to serialize. See note on FChaosPathedMovementInputs.
+		HasLastChangeTime = LastChangeTime.FrameCount != Defaults.LastChangeTime.FrameCount;
 	}
 	else
 	{
@@ -96,7 +99,7 @@ bool FChaosPathedMovementState::NetSerialize(FArchive& Ar, UPackageMap* Map, boo
 
 	Ar.SerializeBits(&HasLastChangePathProgress, 1);
 	Ar.SerializeBits(&HasLatestMovementStartFrame, 1);
-	Ar.SerializeBits(&HasLastChangeFrame, 1);
+	Ar.SerializeBits(&HasLastChangeTime, 1);
 	Ar.SerializeBits(&bIsPathProgressionIncreasing, 1);
 	Ar.SerializeBits(&bHasFinished, 1);
 	PropertiesInEffect.NetSerialize(Ar);
@@ -109,9 +112,9 @@ bool FChaosPathedMovementState::NetSerialize(FArchive& Ar, UPackageMap* Map, boo
 	{
 		Ar << LatestMovementStartFrame;
 	}
-	if (HasLastChangeFrame)
+	if (HasLastChangeTime)
 	{
-		Ar << LastChangeFrame;
+		Ar << LastChangeTime.FrameCount;
 	}
 
 	return true;
@@ -122,7 +125,7 @@ void FChaosPathedMovementState::ToString(FAnsiStringBuilderBase& Out) const
 	FMoverDataStructBase::ToString(Out);
 
 	Out.Appendf("Last Change Path Progress: %.5f | ", LastChangePathProgress);
-	Out.Appendf("Last Change Frame: %d | ", LastChangeFrame);
+	Out.Appendf("Last Change Time: %s | ", *LastChangeTime.ToString());
 	Out.Appendf("Latest Movement Start Frame: %d | ", LatestMovementStartFrame);
 	Out.Appendf("Is Path Progress Increasing: %s | ", bIsPathProgressionIncreasing ? TEXT("True") : TEXT("False"));
 	Out.Appendf("Has Finished: %s | ", bHasFinished ? TEXT("True") : TEXT("False"));
@@ -137,7 +140,7 @@ bool FChaosPathedMovementState::ShouldReconcile(const FMoverDataStructBase& Auth
 
 	if (PropertiesInEffect != TypedAuthority.PropertiesInEffect
 		|| LatestMovementStartFrame != TypedAuthority.LatestMovementStartFrame
-		|| LastChangeFrame != TypedAuthority.LastChangeFrame
+		|| LastChangeTime.FrameCount != TypedAuthority.LastChangeTime.FrameCount
 		|| bIsPathProgressionIncreasing != TypedAuthority.bIsPathProgressionIncreasing
 		|| bHasFinished != TypedAuthority.bHasFinished
 		|| !FMath::IsNearlyEqual(LastChangePathProgress, TypedAuthority.LastChangePathProgress, PathProgressTolerance))
@@ -155,7 +158,7 @@ void FChaosPathedMovementState::Interpolate(const FMoverDataStructBase& From, co
 
 	PropertiesInEffect = (Pct < .5f) ? TypedFrom.PropertiesInEffect : TypedTo.PropertiesInEffect;
 	LatestMovementStartFrame = (Pct < .5f) ? TypedFrom.LatestMovementStartFrame : TypedTo.LatestMovementStartFrame;
-	LastChangeFrame = (Pct < .5f) ? TypedFrom.LastChangeFrame : TypedTo.LastChangeFrame;
+	LastChangeTime = (Pct < .5f) ? TypedFrom.LastChangeTime : TypedTo.LastChangeTime;
 	LastChangePathProgress = FMath::Lerp(TypedFrom.LastChangePathProgress, TypedTo.LastChangePathProgress, Pct);
 	bIsPathProgressionIncreasing = (Pct < .5f) ? TypedFrom.bIsPathProgressionIncreasing : TypedTo.bIsPathProgressionIncreasing;
 	bHasFinished = (Pct < .5f) ? TypedFrom.bHasFinished : TypedTo.bHasFinished;

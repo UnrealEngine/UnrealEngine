@@ -11,11 +11,13 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MassStateTreeExecutionContext)
 
+CSV_DECLARE_CATEGORY_EXTERN(MassStateTreeProcessor);
+
 namespace UE::MassBehavior
 {
 bool CollectExternalData(const FStateTreeExecutionContext& Context, const UStateTree* StateTree, TArrayView<const FStateTreeExternalDataDesc> ExternalDataDescs, TArrayView<FStateTreeDataView> OutDataViews)
 {
-	CSV_SCOPED_TIMING_STAT_EXCLUSIVE(StateTreeProcessorCollectExternalData);
+	CSV_SCOPED_TIMING_STAT(MassStateTreeProcessor, CollectExternalData);
 	
 	const FMassStateTreeExecutionContext& MassStateTreeContext = static_cast<const FMassStateTreeExecutionContext&>(Context); 
 	const FMassEntityManager& EntityManager = MassStateTreeContext.GetEntityManager();
@@ -46,7 +48,7 @@ bool CollectExternalData(const FStateTreeExecutionContext& Context, const UState
 			{
 				if (DataDesc.Requirement == EStateTreeExternalDataRequirement::Required)
 				{
-					UE_LOG(LogMass, Error, TEXT("Missing Fragment: %s"), *GetNameSafe(ScriptStruct));
+					UE_LOGF(LogMass, Error, "Missing Fragment: %ls", *GetNameSafe(ScriptStruct));
 
 					// Note: Not breaking here, so that we can validate all missing ones in one go.
 					bFoundAll = false;
@@ -65,7 +67,7 @@ bool CollectExternalData(const FStateTreeExecutionContext& Context, const UState
 			{
 				if (DataDesc.Requirement == EStateTreeExternalDataRequirement::Required)
 				{
-					UE_LOG(LogMass, Error, TEXT("Missing Shared Fragment: %s"), *GetNameSafe(ScriptStruct));
+					UE_LOGF(LogMass, Error, "Missing Shared Fragment: %ls", *GetNameSafe(ScriptStruct));
 
 					// Note: Not breaking here, so that we can validate all missing ones in one go.
 					bFoundAll = false;
@@ -84,7 +86,7 @@ bool CollectExternalData(const FStateTreeExecutionContext& Context, const UState
 			{
 				if (DataDesc.Requirement == EStateTreeExternalDataRequirement::Required)
 				{
-					UE_LOG(LogMass, Error, TEXT("Missing Const Shared Fragment: %s"), *GetNameSafe(ScriptStruct));
+					UE_LOGF(LogMass, Error, "Missing Const Shared Fragment: %ls", *GetNameSafe(ScriptStruct));
 
 					// Note: Not breaking here, so that we can validate all missing ones in one go.
 					bFoundAll = false;
@@ -103,7 +105,7 @@ bool CollectExternalData(const FStateTreeExecutionContext& Context, const UState
 			{
 				if (DataDesc.Requirement == EStateTreeExternalDataRequirement::Required)
 				{
-					UE_LOG(LogMass, Error, TEXT("Missing Subsystem: %s"), *GetNameSafe(SubClass));
+					UE_LOGF(LogMass, Error, "Missing Subsystem: %ls", *GetNameSafe(SubClass));
 
 					// Note: Not breaking here, so that we can validate all missing ones in one go.
 					bFoundAll = false;
@@ -145,7 +147,7 @@ EStateTreeRunStatus FMassStateTreeExecutionContext::Start(const FInstancedProper
 	Extension.Entity = Entity;
 	return FStateTreeExecutionContext::Start(FStateTreeExecutionContext::FStartParameters
 		{
-			.GlobalParameters = InitialParameters,
+			.InitialGlobalParameters = InitialParameters ? InitialParameters->GetValue() : FConstStructView(),
 			.ExecutionExtension = TInstancedStruct<FMassExecutionExtension>::Make(MoveTemp(Extension)),
 			.RandomSeed = ParamRandomSeed
 		});

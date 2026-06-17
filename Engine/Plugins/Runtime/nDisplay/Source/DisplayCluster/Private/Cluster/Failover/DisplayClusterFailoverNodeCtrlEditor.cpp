@@ -57,7 +57,7 @@ EDisplayClusterCommResult FDisplayClusterFailoverNodeCtrlEditor::GetTimeData(dou
 	return GetNodeController()->GetTimeData(OutDeltaTime, OutGameTime, OutFrameTime);
 }
 
-EDisplayClusterCommResult FDisplayClusterFailoverNodeCtrlEditor::GetObjectsData(const EDisplayClusterSyncGroup InSyncGroup, TMap<FString, FString>& OutObjectsData)
+EDisplayClusterCommResult FDisplayClusterFailoverNodeCtrlEditor::GetObjectsData(EDisplayClusterSyncGroup InSyncGroup, TMap<FString, TArray<uint8>>& OutObjectsData)
 {
 	// `Editor` failover controller doesn't perform any validations, just forward the call
 	return GetNodeController()->GetObjectsData(InSyncGroup, OutObjectsData);
@@ -69,10 +69,16 @@ EDisplayClusterCommResult FDisplayClusterFailoverNodeCtrlEditor::GetEventsData(T
 	return GetNodeController()->GetEventsData(OutJsonEvents, OutBinaryEvents);
 }
 
-EDisplayClusterCommResult FDisplayClusterFailoverNodeCtrlEditor::GetNativeInputData(TMap<FString, FString>& OutNativeInputData)
+EDisplayClusterCommResult FDisplayClusterFailoverNodeCtrlEditor::GetNativeInputData(TMap<FString, TArray<uint8>>& OutNativeInputData)
 {
 	// `Editor` failover controller doesn't perform any validations, just forward the call
 	return GetNodeController()->GetNativeInputData(OutNativeInputData);
+}
+
+EDisplayClusterCommResult FDisplayClusterFailoverNodeCtrlEditor::PropagateStatesData(const TArray<uint8>& InLocalStatesData, TArray<uint8>& OutClusterStatesData)
+{
+	// `Editor` failover controller doesn't perform any validations, just forward the call
+	return GetNodeController()->PropagateStatesData(InLocalStatesData, OutClusterStatesData);
 }
 
 

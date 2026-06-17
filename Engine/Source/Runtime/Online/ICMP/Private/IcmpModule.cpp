@@ -28,7 +28,7 @@ bool FIcmpModule::Exec_Dev(UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& Ar)
 			FParse::Token(Cmd, Url, true);
 			if (Url.IsEmpty())
 			{
-				UE_LOG(LogConsoleResponse, Warning, TEXT("Url is missing, console command is Icmp Ping URL, defaulting to 127.0.0.1"));
+				UE_LOGF(LogConsoleResponse, Warning, "Url is missing, console command is Icmp Ping URL, defaulting to 127.0.0.1");
 				Url = TEXT("127.0.0.1");
 			}
 			FIcmp::IcmpEcho(Url, 1.0f, [](FIcmpEchoResult Result)
@@ -36,11 +36,11 @@ bool FIcmpModule::Exec_Dev(UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& Ar)
 					if (Result.Status == EIcmpResponseStatus::Success)
 					{
 						const double CurPing = static_cast<double>(Result.Time) * 1000.0;
-						UE_LOG(LogConsoleResponse, Display, TEXT("Ping success: Reply from %s time=%.02f ms"), *Result.ReplyFrom, CurPing);
+						UE_LOGF(LogConsoleResponse, Display, "Ping success: Reply from %ls time=%.02f ms", *Result.ReplyFrom, CurPing);
 					}
 					else
 					{
-						UE_LOG(LogConsoleResponse, Display, TEXT("Ping failure"));
+						UE_LOGF(LogConsoleResponse, Display, "Ping failure");
 					}
 				});
 			return true;

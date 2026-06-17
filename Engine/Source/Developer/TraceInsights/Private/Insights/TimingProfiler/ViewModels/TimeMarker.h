@@ -22,7 +22,7 @@ class FTimeMarker : public Timing::ITimeMarker
 {
 public:
 	FTimeMarker() {}
-	virtual ~FTimeMarker() {}
+	virtual ~FTimeMarker() = default;
 
 	double GetTime() const override { return Time; }
 	void SetTime(const double  InTime) override { Time = InTime; }

@@ -3,6 +3,8 @@
 #include "Operations/MeshConvexHull.h"
 #include "Solvers/MeshLinearization.h"
 #include "MeshSimplification.h"
+#include "ProjectionTargets.h"
+#include "DynamicMesh/DynamicMeshAABBTree3.h"
 #include "DynamicMesh/MeshNormals.h"
 #include "CompGeom/ConvexHull3.h"
 #include "Util/GridIndexing3.h"
@@ -28,27 +30,49 @@ bool FMeshConvexHull::Compute(FProgressCancel* Progress)
 
 	if (bPostSimplify)
 	{
-		bOK = SimplifyHull(ConvexHull, MaxTargetFaceCount, Progress);
+		bOK = SimplifyHull(ConvexHull, SimplifyOptions, Progress);
 	}
 
 	return bOK;
 }
 
 
-bool FMeshConvexHull::SimplifyHull(FDynamicMesh3& HullMesh, int32 MaxTargetFaceCount, FProgressCancel* Progress)
+bool FMeshConvexHull::SimplifyHull(FDynamicMesh3& HullMesh, FMeshConvexHull::FSimplifyOptions SimplifyOptions, FProgressCancel* Progress)
 {
 	if (Progress && Progress->Cancelled())
 	{
 		return false;
 	}
 
-	check(MaxTargetFaceCount > 0);
+	if (!ensure(SimplifyOptions.MaxTargetFaceCount > 0))
+	{
+		SimplifyOptions.MaxTargetFaceCount = 1;
+	}
 	bool bSimplified = false;
-	if (HullMesh.TriangleCount() > MaxTargetFaceCount)
+
+	
+	bool bUseGeometricError = SimplifyOptions.GeometricToleranceAfterTarget > 0;
+	FDynamicMeshAABBTree3 Spatial;
+	TUniquePtr<FDynamicMesh3> RefMesh;
+	if (bUseGeometricError)
+	{
+		RefMesh = MakeUnique<FDynamicMesh3>(HullMesh);
+		Spatial.SetMesh(RefMesh.Get(), true);
+	}
+
+	if (HullMesh.TriangleCount() > SimplifyOptions.MaxTargetFaceCount)
 	{
 		FVolPresMeshSimplification Simplifier(&HullMesh);
 		Simplifier.CollapseMode = FVolPresMeshSimplification::ESimplificationCollapseModes::MinimalExistingVertexError;
-		Simplifier.SimplifyToTriangleCount(MaxTargetFaceCount);
+		Simplifier.SimplifyToTriangleCount(SimplifyOptions.MaxTargetFaceCount);
+		if (bUseGeometricError)
+		{
+			Simplifier.GeometricErrorConstraint = FVolPresMeshSimplification::EGeometricErrorCriteria::PredictedPointToProjectionTarget;
+			Simplifier.GeometricErrorTolerance = SimplifyOptions.GeometricToleranceAfterTarget;
+			UE::Geometry::FMeshProjectionTarget ProjTarget(RefMesh.Get(), &Spatial);
+			Simplifier.SetProjectionTarget(&ProjTarget);
+			Simplifier.SimplifyToTriangleCount(1);
+		}
 		bSimplified = true;
 	}
 

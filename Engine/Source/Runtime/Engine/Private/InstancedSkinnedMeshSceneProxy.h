@@ -39,7 +39,7 @@ public:
 	FNaniteInstancedSkinnedMeshSceneProxy(const Nanite::FMaterialAudit& MaterialAudit, const FInstancedSkinnedMeshSceneProxyDesc& InMeshDesc, FSkeletalMeshRenderData* InRenderData);
 
 #if RHI_RAYTRACING
-	virtual ERayTracingPrimitiveFlags GetCachedRayTracingInstance(FRayTracingInstance& RayTracingInstance) override
+	virtual ERayTracingPrimitiveFlags GetRayTracingPrimitiveFlags() override
 	{
 		static const auto RayTracingInstancedSkeletalMeshesCVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.RayTracing.Geometry.InstancedSkeletalMeshes"));
 
@@ -48,7 +48,7 @@ public:
 			return ERayTracingPrimitiveFlags::Exclude;
 		}
 
-		return Super::GetCachedRayTracingInstance(RayTracingInstance);
+		return Super::GetRayTracingPrimitiveFlags();
 	}
 #endif
 
@@ -91,7 +91,7 @@ public:
 	FInstancedSkinnedMeshSceneProxy(const FInstancedSkinnedMeshSceneProxyDesc& InMeshDesc, FSkeletalMeshRenderData* InRenderData);
 
 #if RHI_RAYTRACING
-	virtual ERayTracingPrimitiveFlags GetCachedRayTracingInstance(FRayTracingInstance& RayTracingInstance) override
+	virtual ERayTracingPrimitiveFlags GetRayTracingPrimitiveFlags() override
 	{
 		static const auto RayTracingInstancedSkeletalMeshesCVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.RayTracing.Geometry.InstancedSkeletalMeshes"));
 
@@ -100,12 +100,11 @@ public:
 			return ERayTracingPrimitiveFlags::Exclude;
 		}
 
-		return Super::GetCachedRayTracingInstance(RayTracingInstance);
+		return Super::GetRayTracingPrimitiveFlags();
 	}
 
 	virtual void GetDynamicRayTracingInstances(FRayTracingInstanceCollector& Collector) override
 	{
-		checkNoEntry();
 	}
 #endif
 
@@ -134,6 +133,30 @@ public:
 	virtual float GetAnimationMinScreenSize() const  override
 	{
 		return Data.AnimationMinScreenSize;
+	}
+
+	virtual float GetGpuLodInstanceRadius() const override
+	{
+		// Note that StaticMeshBounds.SphereRadius is a better fit, but doesn't match the value on the GPU used for LOD culling.
+		// That's because GPUScene drops the bounds sphere radius and uses the box. So we end up with the sphere encompassing the box, encompassing the sphere :(
+		return bUseGpuLodSelection ? PreSkinnedLocalBounds.BoxExtent.Length() : 0.0f;
+	}
+
+	virtual uint8 GetCurrentFirstLODIdx_RenderThread() const override
+	{
+		return GetCurrentFirstLODIdx_Internal();
+	}
+
+	virtual FDesiredLODLevel GetDesiredLODLevel_RenderThread(const FSceneView* View) const override
+	{
+		if (bUseGpuLodSelection)
+		{
+			return FDesiredLODLevel::CreateFirst(GetCurrentFirstLODIdx_Internal());
+		}
+		else
+		{
+			return Super::GetDesiredLODLevel_RenderThread(View);
+		}
 	}
 
 private:

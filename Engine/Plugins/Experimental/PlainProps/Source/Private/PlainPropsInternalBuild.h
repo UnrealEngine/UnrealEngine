@@ -21,7 +21,9 @@ struct FBuiltRange
 {
 	~FBuiltRange() = delete; // Allocated in FScratchAllocator
 
-	[[nodiscard]] static FBuiltRange*					Create(FScratchAllocator& Allocator, uint64 NumItems, SIZE_T ItemSize);
+	[[nodiscard]] static FBuiltRange*					Create(FScratchAllocator& Scratch, uint64 NumItems, SIZE_T ItemSize);
+	[[nodiscard]] static FBuiltRange*					Create(FScratchAllocator& Scratch, uint64 NumItems, SIZE_T ItemSize, const void* Items);
+	[[nodiscard]] static FBuiltRange*					CreateIf(FScratchAllocator& Scratch, uint64 NumItems, SIZE_T ItemSize, const void* Items) { return NumItems ? Create(Scratch, NumItems, ItemSize, Items) : nullptr; }
 
 	uint64												Num;
 	uint8												Data[0];

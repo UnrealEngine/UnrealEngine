@@ -7,8 +7,11 @@
 #include "Containers/MpscQueue.h"
 #include "IMessageContext.h"
 #include "Internationalization/GatherableTextData.h"
+#include "Templates/PimplPtr.h"
 
 #include "GatherTextFromAssetsCommandlet.generated.h"
+
+class FGatherTextMetaDataHelper;
 
 struct FARFilter;
 struct FPackageFileSummary;
@@ -49,6 +52,12 @@ struct FGatherTextFromAssetsWorkerMessage_PackageRequest
 
 	UPROPERTY()
 	TSet<FGuid> ExternalActors;
+
+	UPROPERTY()
+	TSet<FName> ExternalPackages;
+
+	UPROPERTY()
+	bool bIsMapPackage = false;
 };
 
 USTRUCT()
@@ -128,19 +137,19 @@ private:
 	void ApplyExcludeExactClassesFilter(const FARFilter& InFilter, TArray<FAssetData>& InOutAssetDataArray) const;
 	void FilterAssetsBasedOnIncludeExcludePaths(TArray<FAssetData>& InOutAssetDataArray) const;
 	
-	bool DiscoverExternalActors(TArray<FAssetData>& InOutAssetDataArray);
-	void RemoveExistingExternalActors(TArray<FAssetData>& InOutAssetDataArray, const TSet<FName>* WorldPackageFilter, TSet<FName>& OutExternalActorsWorldPackageNames, TSet<FName>& OutGameFeatureDataPackageNames) const;
+	bool DiscoverExternalPackages(TArray<FAssetData>& InOutAssetDataArray);
+	void RemoveExistingExternalPackages(TArray<FAssetData>& InOutAssetDataArray, const TSet<FName>* WorldPackageFilter, TSet<FName>& OutExternalActorsWorldPackageNames, TSet<FName>& OutGameFeatureDataPackageNames) const;
 
-	TSet<FName> GetPackageNamesToGather(const TArray<FAssetData>& InAssetDataArray) const;
+	void ExtractPackageNamesToGather(const TArray<FAssetData>& InAssetDataArray, TSet<FName>& OutPackageNames, TMap<FName, FName>& OutExternalToOuterPackages) const;
 	void PopulatePackagesPendingGather(TSet<FName> PackageNamesToGather);
-	void ProcessAndRemoveCachedPackages(TMap<FName, TSet<FGuid>>& OutExternalActorsWithStaleOrMissingCaches);
-	void MergeInExternalActorsWithStaleOrMissingCaches(TMap<FName, TSet<FGuid>>& ExternalActorsWithStaleOrMissingCaches);
+	void ProcessAndRemoveCachedPackages(const TMap<FName, FName>& ExternalToOuterPackages, TMap<FName, TSet<FGuid>>& OutExternalActorsWithStaleOrMissingCaches, TMap<FName, TSet<FName>>& OutExternalPackagesWithStaleOrMissingCaches);
+	void MergeInExternalPackagesWithStaleOrMissingCaches(TMap<FName, TSet<FGuid>>& ExternalActorsWithStaleOrMissingCaches, TMap<FName, TSet<FName>>& ExternalPackagesWithStaleOrMissingCaches);
 
 	bool LoadAndProcessUncachedPackages(TArray<FName>& OutPackagesWithStaleGatherCache);
 
 	void ReportStaleGatherCache(TArray<FName>& InPackagesWithStaleGatherCache) const;
 	/** Determines the loc cache state for a package. This determines whether the package should be fully loaded for gathering.*/
-	EPackageLocCacheState CalculatePackageLocCacheState(const FPackageFileSummary& PackageFileSummary, const FName PackageName, bool bIsExternalActorPackage) const;
+	EPackageLocCacheState CalculatePackageLocCacheState(const FPackageFileSummary& PackageFileSummary, const FName PackageName, bool bIsExternalActorPackage, bool bRequiresMetaDataGather) const;
 	/** Struct containing the data needed by a pending package that we will gather text from */
 	struct FPackagePendingGather
 	{
@@ -156,8 +165,17 @@ private:
 		/** The set of external actors to process for a world partition map package */
 		TSet<FGuid> ExternalActors;
 
+		/** The set of external packages to process */
+		TSet<FName> ExternalPackages;
+
 		/** The localization ID of this package, if any */
 		FString PackageLocalizationId;
+
+		/** True if this package contains a map */
+		bool bIsMapPackage = false;
+
+		/** True if this package must also gather metadata (this will also process it locally rather than on a worker) */
+		bool bRequiresMetaDataGather = false;
 
 		/** Localization cache state of this package */
 		EPackageLocCacheState PackageLocCacheState;
@@ -224,6 +242,9 @@ private:
 	bool bShouldGatherFromEditorOnlyData;
 	bool bShouldExcludeDerivedClasses;
 	bool bFixPackageLocalizationIdConflict;
+
+	/** Helper for gathering text from field metadata (Blueprint/UserDefinedStruct/UserDefinedEnum). Non-null only when InputKeys is configured. */
+	TPimplPtr<FGatherTextMetaDataHelper> MetaDataHelper;
 };
 
 /**
@@ -253,6 +274,12 @@ private:
 
 		/** The set of external actors to process for a world partition map package */
 		TSet<FGuid> ExternalActors;
+
+		/** The set of external packages to process */
+		TSet<FName> ExternalPackages;
+
+		/** True if this package contains a map */
+		bool bIsMapPackage = false;
 
 		/** Address of the endpoint that requested this package to be gathered */
 		FMessageAddress RequestorAddress;

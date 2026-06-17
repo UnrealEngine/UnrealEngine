@@ -93,6 +93,7 @@ private:
 	friend class FWorkspaceOutlinerSourceControlColumn;
 	friend class FWorkspaceOutlinerFileStateColumn;
 	friend class FWorkspaceAssetReferenceOutlinerItemDetails;
+	friend class FWorkspaceOutlinerHierarchy;
 	friend struct FWorkspaceDocument;
 	friend SWorkspaceTabWrapper;
 	friend FWorkspaceEditorContext;

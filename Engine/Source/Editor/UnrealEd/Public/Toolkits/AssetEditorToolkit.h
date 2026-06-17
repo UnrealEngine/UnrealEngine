@@ -26,6 +26,7 @@ class SBorder;
 class SStandaloneAssetEditorToolkitHost;
 class FWorkspaceItem;
 class UToolMenu;
+class UViewportInteractionsBehaviorSource;
 
 namespace UE::Editor::Toolbars
 {
@@ -57,7 +58,7 @@ DECLARE_DELEGATE_RetVal_TwoParams(TSharedRef<FExtender>, FAssetEditorExtender, c
 class FExtensibilityManager
 {
 public:
-	virtual ~FExtensibilityManager() {}
+	virtual ~FExtensibilityManager() = default;
 
 	/** Functions for outsiders to add or remove their extenders */
 	virtual void AddExtender(TSharedPtr<FExtender> Extender) { Extenders.AddUnique(Extender); }
@@ -321,6 +322,21 @@ protected:
 	friend class UAssetEditorToolkitMenuContext;
 
 	/**
+	 * Allows to extend dock tab context menu for an asset editor
+	 */
+	UNREALED_API virtual void OnExtendTabContextMenu(FMenuBuilder& InMenuBuilder);
+
+	/**
+	 * Are there any assets to browse to
+	 */
+	bool OnCanBrowseAssetInContentBrowser() const;
+
+	/**
+	 * Browse to assets in content browser
+	 */
+	void OnBrowseAssetInContentBrowser();
+
+	/**
 	 * Perform any initialization that should happen after the basic toolkit needs are created for the asset editor.
 	 * For example, if you would like to activate a mode that is not the default from a mode manager, do that here.
 	 */
@@ -462,6 +478,18 @@ protected:
 	 * @note Must be called after InitAssetEditor. 
 	 */
 	UNREALED_API void RestoreFromLayout(const TSharedRef<FTabManager::FLayout>& NewLayout, bool bLoadUserLayout);
+
+	/** 
+	 * Enables standalone toolkit implementations to override the tab layout identifier so it differs from "StandaloneToolkit" or one of its variations. 
+	 * If it's not overridden or NAME_None is returned, the default id will be used.
+	 */
+	virtual FName GetOverrideTabId() const { return NAME_None; }
+	
+	UE_EXPERIMENTAL(5.8, "Viewport Interactions are Experimental")
+	UNREALED_API virtual void OnBuildViewportInteractions(UViewportInteractionsBehaviorSource* Source);
+	
+	UE_EXPERIMENTAL(5.8, "Viewport Interactions are Experimental")
+	virtual void PostBuildViewportInteractions(const UViewportInteractionsBehaviorSource* Source) {};
 
 private:
 	// Callback for persisting the Asset Editor's layout.

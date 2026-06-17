@@ -6,11 +6,17 @@ namespace UnrealBuildTool.Rules
 	{
 		public MassInsightsAnalysis(ReadOnlyTargetRules Target) : base(Target)
 		{
-			PublicDependencyModuleNames.AddRange(new string[] { "Core" });
+			PublicDependencyModuleNames.AddRange(
+			new string[]
+			{
+				"Core"
+			});
+
 			PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{
 				"CoreUObject",
+				"MassDeveloper",
 				"TraceLog",
 				"TraceAnalysis",
 				"TraceServices",

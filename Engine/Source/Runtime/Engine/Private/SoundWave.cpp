@@ -112,26 +112,6 @@ FAutoConsoleVariableRef CvarAllowReverbForMultichannelSources(
 	ECVF_Default);
 
 #if UE_AUDIO_PROFILERTRACE_ENABLED
-UE_TRACE_EVENT_BEGIN(Audio, SoundWaveStart)
-	UE_TRACE_EVENT_FIELD(uint32, DeviceId)
-	UE_TRACE_EVENT_FIELD(uint64, Timestamp)
-	UE_TRACE_EVENT_FIELD(uint32, PlayOrder)
-	UE_TRACE_EVENT_FIELD(uint32, ActiveSoundPlayOrder)
-	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, AssetPath)
-	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, SoundClassName)
-	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, ActorLabel)
-UE_TRACE_EVENT_END()
-
-UE_TRACE_EVENT_BEGIN(Audio, SoundWaveIsAlivePing)
-	UE_TRACE_EVENT_FIELD(uint32, DeviceId)
-	UE_TRACE_EVENT_FIELD(uint64, Timestamp)
-	UE_TRACE_EVENT_FIELD(uint32, PlayOrder)
-	UE_TRACE_EVENT_FIELD(uint32, ActiveSoundPlayOrder)
-	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, AssetPath)
-	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, SoundClassName)
-	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, ActorLabel)
-UE_TRACE_EVENT_END()
-
 UE_TRACE_EVENT_BEGIN(Audio, SoundPriority)
 	UE_TRACE_EVENT_FIELD(uint32, DeviceId)
 	UE_TRACE_EVENT_FIELD(uint64, Timestamp)
@@ -228,6 +208,21 @@ namespace SoundWaveCookStats
 }
 #endif
 
+FSoundWaveData::FSoundWaveData(const USoundWave& InWave) 
+	: bIsLooping(0)
+	, bIsTemplate(0)
+	, bIsStreaming(0)
+	, bIsSeekable(0)
+	, bShouldUseStreamCaching(0)
+	, bLoadingBehaviorOverridden(0)
+	, bHasError(0)
+	, bHasSubtitleAssetUserData(0)
+#if WITH_EDITOR
+	, bLoadedFromCookedData(0)
+#endif //WITH_EDITOR
+{
+	InitializeDataFromSoundWave(InWave);
+}
 
 FSoundWaveData::~FSoundWaveData()
 {
@@ -237,15 +232,17 @@ FSoundWaveData::~FSoundWaveData()
 
 void FSoundWaveData::CacheRuntimeFormatDependentState(const FName InFormatName)
 {
-	check(!InFormatName.IsNone());
+	// FindRuntimeFormat returns NAME_None for templates / dedicated servers / !FApp::CanEverRenderAudio() contexts
 	if (!InFormatName.IsNone())
 	{
 		// Save format.
 		RuntimeFormat = InFormatName;
 
 		// Query the factory for the decoder.
+		// Note: not all decoder plugins are loaded in every context (e.g. commandlets, dedicated servers).
+		// Only ensure in contexts where the full audio system is expected to be running.
 		const IAudioInfoFactory* Factory = IAudioInfoFactoryRegistry::Get().Find(InFormatName);
-		ensureMsgf(Factory, TEXT("Decoder for AudioFormat '%s' not found"), *InFormatName.ToString());
+		ensureMsgf(Factory || IsRunningCommandlet() || IsRunningDedicatedServer() || !FApp::CanEverRenderAudio(), TEXT("Decoder for AudioFormat '%s' not found"), *InFormatName.ToString());
 		if (Factory)
 		{
 			bIsSeekable = Factory->IsSeekingSupported(bIsStreaming);	// bStreaming should be set before calling this.
@@ -253,7 +250,7 @@ void FSoundWaveData::CacheRuntimeFormatDependentState(const FName InFormatName)
 	}
 }
 
-void FSoundWaveData::InitializeDataFromSoundWave(USoundWave& InWave)
+void FSoundWaveData::InitializeDataFromSoundWave(const USoundWave& InWave)
 {
 	LLM_SCOPE(ELLMTag::AudioSoundWaves);
 
@@ -280,6 +277,7 @@ void FSoundWaveData::InitializeDataFromSoundWave(USoundWave& InWave)
 	bIsSeekable = false; // This is determined by the decoder in CacheRuntimeFormatDependentState.
 	SoundAssetCompressionType = InWave.GetSoundAssetCompressionType();
 	bShouldUseStreamCaching = InWave.ShouldUseStreamCaching();
+	bHasSubtitleAssetUserData = const_cast<USoundWave&>(InWave).HasAssetUserDataOfClass(USubtitleAssetUserData::StaticClass());
 
 	// Cache the decoder and any dependent state.
 	const FName FoundFormat = FindRuntimeFormat(InWave);
@@ -325,7 +323,7 @@ static FName GetBaseFormatFromSuffixedFormat(const FName& InFormat)
 }
 
 FName FSoundWaveData::FindRuntimeFormat(const USoundWave& InWave) const
-{		
+{	
 #if WITH_EDITOR	
 	// If this is an editor build, we can ask ITargetPlatform.
 	if (!InWave.IsLoadedFromCookedData())
@@ -420,11 +418,55 @@ uint32 FSoundWaveData::GetSizeOfChunk(uint32 ChunkIndex) const
 }
 
 
-void FSoundWaveData::ReleaseCompressedAudio()
+void FSoundWaveData::ReleaseCompressedAudio() const
 {
 	LLM_SCOPE(ELLMTag::AudioSoundWaves);
 
 	FirstChunk = FAudioChunkHandle();
+}
+
+const TArray<FSoundWaveCuePoint> FSoundWaveData::GetCuePointsAndLoopRegions() const
+{
+	TArray<FSoundWaveCuePoint> CuePointsAndLoopRegions;
+	CuePointsAndLoopRegions.Reserve(GetLoopRegions().Num() + GetCuePoints().Num());
+
+	// Previously loops had two cue points (one marked as a cue point, the other a loop region),
+	// now they only have one that is marked as a loop region so we need to append Loop Regions.
+	// Append must happen in this order to maintain the label for loops that were imported before the fix because
+	// meta sounds will pick only one cue point to render if they have matching frames.
+	CuePointsAndLoopRegions.Append(GetLoopRegions());
+	CuePointsAndLoopRegions.Append(GetCuePoints());
+	
+	return CuePointsAndLoopRegions;
+}
+
+TArrayView<const uint8> FSoundWaveData::GetZerothChunk(bool bForImmediatePlayback) const
+{
+	if (GIsEditor)
+	{
+		LoadZerothChunk();
+	}
+
+	if (IsZerothChunkDataLoaded())
+	{
+		if (ShouldUseStreamCaching())
+		{
+			if (GetNumChunks() > 1)
+			{
+				// Prime first chunk for playback
+				IStreamingManager::Get().GetAudioStreamingManager().RequestChunk(this->AsShared(), 1, [](EAudioChunkLoadResult InResult) {}, ENamedThreads::AnyThread, bForImmediatePlayback);
+			}
+
+			return GetZerothChunkDataView();
+		}
+		else
+		{
+			FAudioChunkHandle ChunkHandle = IStreamingManager::Get().GetAudioStreamingManager().GetLoadedChunk(this->AsShared(), 0);
+			return TArrayView<const uint8>(ChunkHandle.GetData(), ChunkHandle.Num());
+		}
+	}
+	
+	return {};
 }
 
 bool FSoundWaveData::HasCompressedData(FName Format, ITargetPlatform* TargetPlatform) const
@@ -479,7 +521,7 @@ bool FSoundWaveData::HasCompressedData(FName Format, ITargetPlatform* TargetPlat
 
 void FSoundWaveData::SetError(const TCHAR* InErrorMsg)
 {
-	UE_CLOG(!bHasError, LogAudio, Warning, TEXT("Flagging SoundWave '%s' to have errors, preventing playback. ErrorMsg='%s'"), 
+	UE_CLOGF(!bHasError, LogAudio, Warning, "Flagging SoundWave '%ls' to have errors, preventing playback. ErrorMsg='%ls'", 
 		*GetPackageName().ToString(),
 		InErrorMsg ? InErrorMsg : TEXT("")
 	);
@@ -498,7 +540,7 @@ bool FSoundWaveData::ResetError()
 	return bHadError;
 }
 
-FByteBulkData* FSoundWaveData::GetCompressedData(FName Format, const FPlatformAudioCookOverrides* CompressionOverrides)
+FByteBulkData* FSoundWaveData::GetCompressedData(FName Format, const FPlatformAudioCookOverrides* CompressionOverrides) const
 {
 	if (IsTemplate() || IsRunningDedicatedServer())
 	{
@@ -520,19 +562,19 @@ FByteBulkData* FSoundWaveData::GetCompressedData(FName Format, const FPlatformAu
 	return Result->GetBulkDataSize() > 0 ? Result : NULL; // we don't return empty bulk data...but we save it to avoid thrashing the DDC
 }
 
-bool FSoundWaveData::GetChunkData(int32 ChunkIndex, uint8** OutChunkData, bool bMakeSureChunkIsLoaded)
+bool FSoundWaveData::GetChunkData(int32 ChunkIndex, uint8** OutChunkData, bool bMakeSureChunkIsLoaded) const
 {
 	LLM_SCOPE(ELLMTag::AudioSoundWaves);
 	if (GetChunkFromDDC(ChunkIndex, OutChunkData, bMakeSureChunkIsLoaded) == 0)
 	{
 #if WITH_EDITORONLY_DATA
 		// Unable to load chunks from the cache. Rebuild the sound and attempt to precache it.
-		UE_LOG(LogAudio, Display, TEXT("GetChunkData failed, rebuilding %s"), *GetPackageName().ToString());
+		UE_LOGF(LogAudio, Display, "GetChunkData failed, rebuilding %ls", *GetPackageName().ToString());
 
 		//		ForceRebuildPlatformData();
 		if (GetChunkFromDDC(ChunkIndex, OutChunkData, bMakeSureChunkIsLoaded) == 0)
 		{
-			UE_LOG(LogAudio, Warning, TEXT("Failed to build sound %s."), *GetPackageName().ToString());
+			UE_LOGF(LogAudio, Warning, "Failed to build sound %ls.", *GetPackageName().ToString());
 		}
 		else
 		{
@@ -541,7 +583,7 @@ bool FSoundWaveData::GetChunkData(int32 ChunkIndex, uint8** OutChunkData, bool b
 		}
 #else
 		// Failed to find the SoundWave chunk in the cooked package.
-		UE_LOG(LogAudio, Warning, TEXT("GetChunkData failed while streaming. Ensure the following package is cooked: %s"), *GetPackageName().ToString());
+		UE_LOGF(LogAudio, Warning, "GetChunkData failed while streaming. Ensure the following package is cooked: %ls", *GetPackageName().ToString());
 #endif // #if WITH_EDITORONLY_DATA
 		return false;
 	}
@@ -574,7 +616,7 @@ const TArrayView<uint8> FSoundWaveData::GetZerothChunkDataView() const
 
 bool FSoundWaveData::HasChunkSeekTable(int32 InChunkIndex) const
 {
-	const TIndirectArray<FStreamedAudioChunk>& Chunks = RunningPlatformData.Chunks;
+	const TIndirectArray<FStreamedAudioChunk>& Chunks = RunningPlatformData.GetChunks();
 	if (Chunks.IsValidIndex(InChunkIndex))
 	{
 		return Chunks[InChunkIndex].SeekOffsetInAudioFrames != INDEX_NONE;
@@ -583,8 +625,8 @@ bool FSoundWaveData::HasChunkSeekTable(int32 InChunkIndex) const
 }
 
 int32 FSoundWaveData::FindChunkIndexForSeeking(uint32 InTimeInAudioFrames) const
-{	
-	const TIndirectArray<FStreamedAudioChunk>& Chunks = RunningPlatformData.Chunks;
+{
+	const TIndirectArray<FStreamedAudioChunk>& Chunks = RunningPlatformData.GetChunks();
 	int32 NumChunks = Chunks.Num();
 
 	// Find most in range chunk.
@@ -609,7 +651,7 @@ int32 FSoundWaveData::FindChunkIndexForSeeking(uint32 InTimeInAudioFrames) const
 	return InRangeChunk;
 }
 
-bool FSoundWaveData::LoadZerothChunk()
+bool FSoundWaveData::LoadZerothChunk() const
 {
 #if WITH_EDITOR
 	TRACE_CPUPROFILER_EVENT_SCOPE(FSoundWaveData::LoadZerothChunk);
@@ -649,7 +691,7 @@ bool FSoundWaveData::LoadZerothChunk()
 				else
 				{
 					ZerothChunkData.Empty();
-					UE_LOG(LogAudio, Warning, TEXT("FSoundWaveData::LoadZerothChunk: Unsuccessful load of zeroth chunk from DDC. Asset requires manual re-cook.\n\tAsset: '%s'\n\tDerivedDataKey: '%s'"),
+					UE_LOGF(LogAudio, Warning, "FSoundWaveData::LoadZerothChunk: Unsuccessful load of zeroth chunk from DDC. Asset requires manual re-cook.\n\tAsset: '%ls'\n\tDerivedDataKey: '%ls'",
 						*GetFName().ToString(),
 						*RunningPlatformData.DerivedDataKey);
 					return false;
@@ -663,10 +705,10 @@ bool FSoundWaveData::LoadZerothChunk()
 					FStreamedAudioChunk& ZerothChunk = GetChunk(0);
 
 					// Sanity check to ensure bulk size is set up
-					UE_CLOG(ZerothChunk.BulkData.GetBulkDataSize() != ZerothChunk.DataSize, LogAudio, Warning
-						, TEXT("SoundWave '%s' bulk data serialized out had a mismatched size with the DataSize field."
+					UE_CLOGF(ZerothChunk.BulkData.GetBulkDataSize() != ZerothChunk.DataSize, LogAudio, Warning
+						, "SoundWave '%ls' bulk data serialized out had a mismatched size with the DataSize field."
 							"\nBulk Data Reported Size: %d"
-							"\nBulk Data Actual Size: %ld")
+							"\nBulk Data Actual Size: %lld"
 						, *GetFName().ToString(), ZerothChunk.DataSize, ZerothChunk.BulkData.GetBulkDataSize());
 
 					ZerothChunkData = ZerothChunk.BulkData.GetCopyAsBuffer(ZerothChunk.AudioDataSize, true);
@@ -691,7 +733,7 @@ int32 FSoundWaveData::GetCurrentChunkRevision() const
 }
 #endif // #if WITH_EDITOR
 
-FStreamedAudioChunk& FSoundWaveData::GetChunk(uint32 ChunkIndex)
+FStreamedAudioChunk& FSoundWaveData::GetChunk(uint32 ChunkIndex) const
 {
 	// This function shouldn't be called on audio marked "ForceInline."
 	ensureMsgf(RunningPlatformData.GetNumChunks()
@@ -703,7 +745,7 @@ FStreamedAudioChunk& FSoundWaveData::GetChunk(uint32 ChunkIndex)
 	return RunningPlatformData.GetChunks()[ChunkIndex];
 }
 
-int32 FSoundWaveData::GetChunkFromDDC(int32 ChunkIndex, uint8** OutChunkData, bool bMakeSureChunkIsLoaded)
+int32 FSoundWaveData::GetChunkFromDDC(int32 ChunkIndex, uint8** OutChunkData, bool bMakeSureChunkIsLoaded) const
 {
 	LLM_SCOPE(ELLMTag::AudioSoundWaves);
 	// This function shouldn't be called on audio marked "ForceInline."
@@ -734,49 +776,42 @@ FString FSoundWaveData::GetDerivedDataKey() const
 #if WITH_EDITOR
 
 /** IInterface_AsyncCompilation implementation begin*/
-
 bool USoundWave::IsCompiling() const
 {
-	return SoundWaveDataPtr != nullptr && SoundWaveDataPtr->RunningPlatformData.IsCompiling();
+	return GetWorkingSoundWaveData()->RunningPlatformData.IsCompiling();
 }
-
 /** IInterface_AsyncCompilation implementation end*/
 
 bool USoundWave::IsAsyncWorkComplete() const
 {
-	return SoundWaveDataPtr == nullptr || SoundWaveDataPtr->RunningPlatformData.IsAsyncWorkComplete();
+	return GetWorkingSoundWaveData()->RunningPlatformData.IsAsyncWorkComplete();
 }
 
 void USoundWave::PostImport()
 {
-	if (SoundWaveDataPtr)
-	{
-		SoundWaveDataPtr->InitializeDataFromSoundWave(*this);
-	}
+	GetWorkingSoundWaveData()->InitializeDataFromSoundWave(*this);
 }
 
 bool USoundWave::RescheduleAsyncTask(FQueuedThreadPool* InThreadPool, EQueuedWorkPriority InPriority)
 {
-	return SoundWaveDataPtr ? SoundWaveDataPtr->RunningPlatformData.RescheduleAsyncTask(InThreadPool, InPriority) : false;
+	return GetWorkingSoundWaveData()->RunningPlatformData.RescheduleAsyncTask(InThreadPool, InPriority);
 }
 
 bool USoundWave::WaitAsyncTaskWithTimeout(float InTimeoutInSeconds)
 {
-	return SoundWaveDataPtr ? SoundWaveDataPtr->RunningPlatformData.WaitAsyncTaskWithTimeout(InTimeoutInSeconds) : false;
+	return GetWorkingSoundWaveData()->RunningPlatformData.WaitAsyncTaskWithTimeout(InTimeoutInSeconds);
 }
 
 #endif // #if WITH_EDITOR
 
 int32 USoundWave::GetResourceSize() const
 {
-	check(SoundWaveDataPtr);
-	return SoundWaveDataPtr->ResourceSize;
+	return GetWorkingSoundWaveData()->ResourceSize;
 }
 
 const uint8* USoundWave::GetResourceData() const
 {
-	check(SoundWaveDataPtr);
-	return SoundWaveDataPtr->GetResourceData();
+	return GetWorkingSoundWaveData()->GetResourceData();
 }
 
 #if WITH_EDITORONLY_DATA
@@ -871,7 +906,7 @@ void FStreamedAudioChunk::Serialize(FArchive& Ar, UObject* Owner, int32 ChunkInd
 	Ar << AudioDataSize;
 
 	if (Ar.IsLoading() )
-	{	
+	{
 		// Sanity check these look sane. 
 		// And ensure reset in the case they are bad.
 		if (!ensure(DataSize > 0))
@@ -1024,15 +1059,13 @@ USoundWave::USoundWave(const FObjectInitializer& ObjectInitializer)
 #if WITH_EDITOR
 	bLoadedFromCookedData = false;
 
-	SoundWaveDataPtr->ResourceData.Empty();
+	GetWorkingSoundWaveData()->ResourceData.Empty();
 #endif
 }
 
 void USoundWave::GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize)
 {
 	Super::GetResourceSizeEx(CumulativeResourceSize);
-
-	check(SoundWaveDataPtr);
 
 	if (!GEngine)
 	{
@@ -1057,7 +1090,7 @@ void USoundWave::GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize)
 	// or the bulk data is culled on this platform, this won't report).
 	if(FApp::CanEverRenderAudio())
 	{
-		CumulativeResourceSize.AddDedicatedSystemMemoryBytes(SoundWaveDataPtr->GetZerothChunkData().GetView().Num());
+		CumulativeResourceSize.AddDedicatedSystemMemoryBytes(GetWorkingSoundWaveData()->GetZerothChunkData().GetView().Num());
 	}
 
 	// Finally, report the actual audio memory being used, if this asset isn't using the stream cache.
@@ -1100,6 +1133,44 @@ TOptional<FSoundWaveTimecodeInfo> USoundWave::GetTimecodeInfo() const
 	return TimecodeInfo;
 }
 
+bool USoundWave::FixTimeCodeInfo()
+{
+	if (TimecodeInfo.OriginatorDate.IsEmpty() && TimecodeInfo.Description.IsEmpty() && TimecodeInfo.OriginatorReference.IsEmpty()
+		&& TimecodeInfo.OriginatorDescription.IsEmpty() && TimecodeInfo.OriginatorTime.IsEmpty())
+	{
+		// TimecodeInfo data is empty and does not need to be fixed
+		return false;
+	}
+
+	FSharedBuffer BulkDataBuffer;
+	BulkDataBuffer = RawData.GetPayload().Get();
+
+	FWaveModInfo WaveInfo;
+	if (!WaveInfo.ReadWaveInfo((const uint8*)BulkDataBuffer.GetData(), BulkDataBuffer.GetSize()))
+	{
+		UE_LOGF(LogAudio, Error, "Sound wave payload in asset %ls failed to parse as a wave in FixTimeCodeInfo!", *GetName());
+
+		return false;
+	}
+
+	if (WaveInfo.TimecodeInfo.IsValid() && 
+		(TimecodeInfo != *WaveInfo.TimecodeInfo.Get() || 
+			TimecodeInfo.OriginatorDate != WaveInfo.TimecodeInfo->OriginatorDate ||
+			TimecodeInfo.Description != WaveInfo.TimecodeInfo->Description ||
+			TimecodeInfo.OriginatorReference != WaveInfo.TimecodeInfo->OriginatorReference ||
+			TimecodeInfo.OriginatorDescription != WaveInfo.TimecodeInfo->OriginatorDescription || 
+			TimecodeInfo.OriginatorTime != WaveInfo.TimecodeInfo->OriginatorTime))
+	{
+		Modify();
+		SetTimecodeInfo(*WaveInfo.TimecodeInfo);
+		MarkPackageDirty();
+
+		return true;
+	}
+
+	return false;
+}
+
 #endif //WITH_EDITORONLY_DATA
 
 int32 USoundWave::GetResourceSizeForFormat(FName Format)
@@ -1113,11 +1184,11 @@ FName USoundWave::GetExporterName()
 #if WITH_EDITORONLY_DATA
 	if( ChannelOffsets.Num() > 0 && ChannelSizes.Num() > 0 )
 	{
-		return( FName( TEXT( "SoundSurroundExporterWAV" ) ) );
+		return( FName( "SoundSurroundExporterWAV" ) );
 	}
 #endif // WITH_EDITORONLY_DATA
 
-	return( FName( TEXT( "SoundExporterWAV" ) ) );
+	return( FName( "SoundExporterWAV" ) );
 }
 
 
@@ -1165,11 +1236,8 @@ void USoundWave::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
 
 void USoundWave::SetSampleRate(uint32 InSampleRate, const bool bFromDecoders)
 {
-	if (SoundWaveDataPtr)
-	{
-		SoundWaveDataPtr->SetSampleRate(IntCastChecked<int32>(InSampleRate));
-	}
-	SampleRate = InSampleRate;;
+	GetWorkingSoundWaveData()->SetSampleRate(IntCastChecked<int32>(InSampleRate));
+	SampleRate = InSampleRate;
 
 	if (bFromDecoders)
 	{
@@ -1181,25 +1249,17 @@ void USoundWave::SetSampleRate(uint32 InSampleRate, const bool bFromDecoders)
 
 void USoundWave::SetNumFrames(uint32 InNumFrames)
 {
-	if (SoundWaveDataPtr)
-	{
-		SoundWaveDataPtr->SetNumFrames(InNumFrames);	
-	}
+	GetWorkingSoundWaveData()->SetNumFrames(InNumFrames);	
 }
 
 uint32 USoundWave::GetNumFrames() const
 {
-	if (SoundWaveDataPtr)
-	{
-		return SoundWaveDataPtr->GetNumFrames();
-	}
-	return 0;
+	return GetWorkingSoundWaveData()->GetNumFrames();
 }
 
 void USoundWave::Serialize( FArchive& Ar )
 {
 	LLM_SCOPE(ELLMTag::AudioSoundWaves);
-	check(SoundWaveDataPtr);
 
 	DECLARE_SCOPE_CYCLE_COUNTER( TEXT("USoundWave::Serialize"), STAT_SoundWave_Serialize, STATGROUP_LoadTime );
 
@@ -1228,7 +1288,7 @@ void USoundWave::Serialize( FArchive& Ar )
 			const ISoundWaveLoadingBehaviorUtil::FClassData OwnerBehavior = GetOwnerLoadingBehavior(Ar.CookingTarget());
 			if (OwnerBehavior.LoadingBehavior != ESoundWaveLoadingBehavior::Uninitialized)
 			{
-				UE_LOG(LogAudio, VeryVerbose, TEXT("Saving Owners Loading Behavior: %s, %s"), 
+				UE_LOGF(LogAudio, VeryVerbose, "Saving Owners Loading Behavior: %ls, %ls", 
 					Audio::ShortEnumString(EnumToString(OwnerBehavior.LoadingBehavior)), *GetFullName());
 				
 				Flags |= HasOwnerLoadingBehaviorFlag;
@@ -1245,7 +1305,7 @@ void USoundWave::Serialize( FArchive& Ar )
 
 	if (FPlatformProperties::RequiresCookedData() && !bCooked && Ar.IsLoading())
 	{
-		UE_LOG(LogAudio, Fatal, TEXT("This platform requires cooked packages, and audio data was not cooked into %s."), *GetFullName());
+		UE_LOGF(LogAudio, Fatal, "This platform requires cooked packages, and audio data was not cooked into %ls.", *GetFullName());
 	}
 
 	Ar.UsingCustomVersion(FFrameworkObjectVersion::GUID);
@@ -1337,7 +1397,7 @@ void USoundWave::Serialize( FArchive& Ar )
 	{
 		FCookTagList* CookTags = Ar.GetCookContext()->GetCookTagList();
 		TArray<FName> CompressedFormats;
-		SoundWaveDataPtr->CompressedFormatData.GetContainedFormats(CompressedFormats);
+		GetWorkingSoundWaveData()->CompressedFormatData.GetContainedFormats(CompressedFormats);
 		CookTags->Add(this, "FormatContainerCount", LexToString(CompressedFormats.Num()));
 		TStringBuilder<256> FormatsListStr;
 		for (int32 FormatIndex = 0; FormatIndex < CompressedFormats.Num(); FormatIndex++)
@@ -1395,7 +1455,7 @@ void USoundWave::Serialize( FArchive& Ar )
 				}
 				bool bMapped = CookingTarget->SupportsFeature(ETargetPlatformFeatures::MemoryMappedFiles) && CookingTarget->SupportsFeature(ETargetPlatformFeatures::MemoryMappedAudio);
 
-				SoundWaveDataPtr->CompressedFormatData.Serialize(Ar, this, &ActualFormatsToSave, true, DEFAULT_ALIGNMENT,
+				GetWorkingSoundWaveData()->CompressedFormatData.Serialize(Ar, this, &ActualFormatsToSave, true, DEFAULT_ALIGNMENT,
 					!bMapped, // inline if not mapped
 					bMapped);
 #endif
@@ -1404,11 +1464,11 @@ void USoundWave::Serialize( FArchive& Ar )
 			{
 				if (FPlatformProperties::SupportsMemoryMappedFiles() && FPlatformProperties::SupportsMemoryMappedAudio())
 				{
-					SoundWaveDataPtr->CompressedFormatData.SerializeAttemptMappedLoad(Ar, this);
+					GetWorkingSoundWaveData()->CompressedFormatData.SerializeAttemptMappedLoad(Ar, this);
 				}
 				else
 				{
-					SoundWaveDataPtr->CompressedFormatData.Serialize(Ar, this);
+					GetWorkingSoundWaveData()->CompressedFormatData.Serialize(Ar, this);
 				}
 			}
 		}
@@ -1505,6 +1565,8 @@ ESoundAssetCompressionType USoundWave::GetSoundAssetCompressionTypeEnum() const
 void USoundWave::SetSoundAssetCompressionType(ESoundAssetCompressionType InSoundAssetCompressionType, bool bMarkDirty)
 {
 #if WITH_EDITOR
+
+	
 	/*
 	 * This is a bit of a hack to make viable for a hot-fixable.
 	 * If bMarkDirty is False and the current compression type is project defined,
@@ -1517,13 +1579,13 @@ void USoundWave::SetSoundAssetCompressionType(ESoundAssetCompressionType InSound
 		SoundAssetCompressionType = InSoundAssetCompressionType;
 	}
 
-	FName RuntimeFormat = SoundWaveDataPtr->FindRuntimeFormat(*this);
+	FName RuntimeFormat = GetWorkingSoundWaveData()->FindRuntimeFormat(*this);
 	if (RuntimeFormat.IsNone())
 	{
 		RuntimeFormat = Audio::ToName(SoundAssetCompressionType);
 	}
 
-	SoundWaveDataPtr->CacheRuntimeFormatDependentState(RuntimeFormat);
+	GetWorkingSoundWaveData()->CacheRuntimeFormatDependentState(RuntimeFormat);
 
 	UpdateAsset(bMarkDirty);
 #endif // #if WITH_EDITOR
@@ -1531,12 +1593,12 @@ void USoundWave::SetSoundAssetCompressionType(ESoundAssetCompressionType InSound
 
 TArray<FSoundWaveCuePoint> USoundWave::GetCuePoints() const
 {
-	return SoundWaveDataPtr->GetCuePoints();
+	return GetWorkingSoundWaveData()->GetCuePoints();
 }
 
 void USoundWave::SetAllCuePoints(TArray<FSoundWaveCuePoint> InCuePoints) const
 {
-	SoundWaveDataPtr->SetAllCuePoints(InCuePoints);
+	GetWorkingSoundWaveData()->SetAllCuePoints(InCuePoints);
 }
 
 #if WITH_EDITOR
@@ -1570,12 +1632,12 @@ void USoundWave::SetLoudnessValues(const float InLUFS, const float InSamplePeakD
 
 TArray<FSoundWaveCuePoint> USoundWave::GetLoopRegions() const
 {
-	return SoundWaveDataPtr->GetLoopRegions();
+	return GetWorkingSoundWaveData()->GetLoopRegions();
 }
 
 FName USoundWave::GetRuntimeFormat() const
 {
-	return SoundWaveDataPtr->GetRuntimeFormat();
+	return GetWorkingSoundWaveData()->GetRuntimeFormat();
 }
 
 void USoundWave::ResetInvalidTemplateArguments()
@@ -1588,6 +1650,15 @@ void USoundWave::ResetInvalidTemplateArguments()
 	ChannelSizes.Reset();
 	Transformations.Empty();
 #endif //WITH_EDITOR
+}
+
+const TSharedRef<FSoundWaveData>& USoundWave::GetWorkingSoundWaveData() const
+{
+#if UE_USOUNDWAVE_HOT_RELOADING_ENABLED
+	return  WorkingSoundWaveData;
+#else // #if UE_USOUNDWAVE_HOT_RELOADING_ENABLED
+	return Proxy->PublishedSoundWaveData;
+#endif // #if UE_USOUNDWAVE_HOT_RELOADING_ENABLED
 }
 
 float USoundWave::GetSubtitlePriority() const
@@ -1642,6 +1713,7 @@ bool USoundWave::HasCompressedData(FName Format, ITargetPlatform* TargetPlatform
 		CompressionOverrides = FPlatformCompressionUtilities::GetCookOverrides();
 	}
 
+
 	if (CompressionOverrides)
 	{
 #if WITH_EDITOR
@@ -1662,11 +1734,11 @@ bool USoundWave::HasCompressedData(FName Format, ITargetPlatform* TargetPlatform
 			CachedFormat = Format;
 		}
 #endif // WITH_EDITOR
-		return SoundWaveDataPtr->CompressedFormatData.Contains(PlatformSpecificFormat);
+		return GetWorkingSoundWaveData()->CompressedFormatData.Contains(PlatformSpecificFormat);
 	}
 	else
 	{
-		return SoundWaveDataPtr->CompressedFormatData.Contains(Format);
+		return GetWorkingSoundWaveData()->CompressedFormatData.Contains(Format);
 	}
 
 }
@@ -1731,7 +1803,7 @@ bool USoundWave::GetImportedSoundWaveData(TArray<uint8>& OutRawPCMData, uint32& 
 				// Check for valid channel count
 				if (1 != *WaveModInfo.pChannels)
 				{
-					UE_LOG(LogAudio, Warning, TEXT("Cannot handle audio format. Expected single channel audio but read %d channels"), *WaveModInfo.pChannels);
+					UE_LOGF(LogAudio, Warning, "Cannot handle audio format. Expected single channel audio but read %d channels", *WaveModInfo.pChannels);
 					
 					return false;
 				}
@@ -1739,7 +1811,7 @@ bool USoundWave::GetImportedSoundWaveData(TArray<uint8>& OutRawPCMData, uint32& 
 				// Check for valid bit depth
 				if (16 != *WaveModInfo.pBitsPerSample)
 				{
-					UE_LOG(LogAudio, Warning, TEXT("Cannot handle audio format. Expected 16bit audio but found %d bit audio"), *WaveModInfo.pBitsPerSample);
+					UE_LOGF(LogAudio, Warning, "Cannot handle audio format. Expected 16bit audio but found %d bit audio", *WaveModInfo.pBitsPerSample);
 					
 					return false;
 				}
@@ -1768,7 +1840,7 @@ bool USoundWave::GetImportedSoundWaveData(TArray<uint8>& OutRawPCMData, uint32& 
 			
 			if (SmallestValidChannelIndex == INDEX_NONE)
 			{
-				UE_LOG(LogAudio, Warning, TEXT("Failed to read wave data: %s."), *GetFullName());
+				UE_LOGF(LogAudio, Warning, "Failed to read wave data: %ls.", *GetFullName());
 				
 				return false;
 			}
@@ -1776,7 +1848,7 @@ bool USoundWave::GetImportedSoundWaveData(TArray<uint8>& OutRawPCMData, uint32& 
 			FWaveModInfo SmallestChannelWaveInfo;
 			if (!SmallestChannelWaveInfo.ReadWaveHeader(Data, ChannelSizes[SmallestValidChannelIndex], ChannelOffsets[SmallestValidChannelIndex]))
 			{
-				UE_LOG(LogAudio, Warning, TEXT("Failed to read wave data: %s."), *GetFullName());
+				UE_LOGF(LogAudio, Warning, "Failed to read wave data: %ls.", *GetFullName());
 				
 				return false;
 			}
@@ -1802,7 +1874,7 @@ bool USoundWave::GetImportedSoundWaveData(TArray<uint8>& OutRawPCMData, uint32& 
 			}
 			else
 			{
-				UE_LOG(LogAudio, Warning, TEXT("Zero samples found in wave data: %s."), *GetFullName());
+				UE_LOGF(LogAudio, Warning, "Zero samples found in wave data: %ls.", *GetFullName());
 
 				return false;
 			}
@@ -1820,7 +1892,7 @@ bool USoundWave::GetImportedSoundWaveData(TArray<uint8>& OutRawPCMData, uint32& 
 				// parse the wave data for a single channel
 				if (!WaveInfo.ReadWaveHeader(Data, ChannelSizes[ChannelIndex], ChannelOffsets[ChannelIndex]))
 				{
-					UE_LOG(LogAudio, Warning, TEXT("Failed to read wave data: %s."), *GetFullName());
+					UE_LOGF(LogAudio, Warning, "Failed to read wave data: %ls.", *GetFullName());
 					return false;
 				}
 
@@ -1845,7 +1917,7 @@ bool USoundWave::GetImportedSoundWaveData(TArray<uint8>& OutRawPCMData, uint32& 
 				}
 				else // Adjust if not all channels have the same number of frames
 				{
-					UE_LOG(LogAudio, Warning, TEXT("Audio channels contain varying number of frames (%d vs %d). Truncating frames."), NumFramesPerChannel, ThisChannelNumFrames);
+					UE_LOGF(LogAudio, Warning, "Audio channels contain varying number of frames (%d vs %d). Truncating frames.", NumFramesPerChannel, ThisChannelNumFrames);
 					check(NumFramesPerChannel < ThisChannelNumFrames);
 
 					// Copy the data instead of referencing it directly so we don't modify the imported WaveInfo
@@ -1880,7 +1952,7 @@ bool USoundWave::GetImportedSoundWaveData(TArray<uint8>& OutRawPCMData, uint32& 
 			// parse the wave data
 			if (!WaveInfo.ReadWaveHeader(Data, DataSize, 0))
 			{
-				UE_LOG(LogAudio, Warning, TEXT("Only mono or stereo 16 bit waves allowed: %s."), *GetFullName());
+				UE_LOGF(LogAudio, Warning, "Only mono or stereo 16 bit waves allowed: %ls.", *GetFullName());
 				return false;
 			}
 
@@ -1890,7 +1962,7 @@ bool USoundWave::GetImportedSoundWaveData(TArray<uint8>& OutRawPCMData, uint32& 
 
 			if (InvalidDataSize || NumSamples % NumChannels != 0)
 			{
-				UE_LOG(LogAudio, Warning, TEXT("Invalid Sample Data Size compared to NumChannels for: %s. Adjusting sample count"), *GetFullName());
+				UE_LOGF(LogAudio, Warning, "Invalid Sample Data Size compared to NumChannels for: %ls. Adjusting sample count", *GetFullName());
 
 				NumSamples -= NumSamples % NumChannels;
 			}
@@ -1917,7 +1989,7 @@ bool USoundWave::GetImportedSoundWaveData(TArray<uint8>& OutRawPCMData, uint32& 
 		return true;
 	}
 
-	UE_LOG(LogAudio, Warning, TEXT("Failed to get imported raw data for sound wave '%s'"), *GetFullName());
+	UE_LOGF(LogAudio, Warning, "Failed to get imported raw data for sound wave '%ls'", *GetFullName());
 	return false;
 }
 #endif
@@ -1970,7 +2042,6 @@ FName USoundWave::GetPlatformSpecificFormat(FName Format, const FPlatformAudioCo
 void USoundWave::BeginGetCompressedData(FName Format, const FPlatformAudioCookOverrides* CompressionOverrides, const ITargetPlatform* InTargetPlatform)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(USoundWave::BeginGetCompressedData);
-	check(SoundWaveDataPtr);
 
 #if WITH_EDITOR
 	if (IsTemplate() || IsRunningDedicatedServer() || bLoadedFromCookedData)
@@ -1983,7 +2054,7 @@ void USoundWave::BeginGetCompressedData(FName Format, const FPlatformAudioCookOv
 
 	FName PlatformSpecificFormat = GetPlatformSpecificFormat(Format, CompressionOverrides);
 
-	if (!SoundWaveDataPtr->CompressedFormatData.Contains(PlatformSpecificFormat) && !AsyncLoadingDataFormats.Contains(PlatformSpecificFormat))
+	if (!GetWorkingSoundWaveData()->CompressedFormatData.Contains(PlatformSpecificFormat) && !AsyncLoadingDataFormats.Contains(PlatformSpecificFormat))
 	{
 		if (GetDerivedDataCache())
 		{
@@ -1995,7 +2066,7 @@ void USoundWave::BeginGetCompressedData(FName Format, const FPlatformAudioCookOv
 		}
 		else
 		{
-			UE_LOG(LogAudio, Error, TEXT("Attempt to access the DDC when there is none available on sound '%s', format = %s."), *GetFullName(), *PlatformSpecificFormat.ToString());
+			UE_LOGF(LogAudio, Error, "Attempt to access the DDC when there is none available on sound '%ls', format = %ls.", *GetFullName(), *PlatformSpecificFormat.ToString());
 		}
 	}
 #else
@@ -2027,10 +2098,8 @@ bool USoundWave::IsLoadedFromCookedData() const
 
 #endif
 
-FByteBulkData* USoundWave::GetCompressedData(FName Format, const FPlatformAudioCookOverrides* CompressionOverrides, const ITargetPlatform* InTargetPlatform )
-{
-	check(SoundWaveDataPtr);
-
+FByteBulkData* USoundWave::GetCompressedData(FName Format, const FPlatformAudioCookOverrides* CompressionOverrides, const ITargetPlatform* InTargetPlatform)
+{ 
 	if (IsTemplate() || IsRunningDedicatedServer())
 	{
 		return nullptr;
@@ -2039,8 +2108,8 @@ FByteBulkData* USoundWave::GetCompressedData(FName Format, const FPlatformAudioC
 	TRACE_CPUPROFILER_EVENT_SCOPE(USoundWave::GetCompressedData);
 	FName PlatformSpecificFormat = GetPlatformSpecificFormat(Format, CompressionOverrides);
 
-	bool bContainedValidData = SoundWaveDataPtr->CompressedFormatData.Contains(PlatformSpecificFormat);
-	FByteBulkData* Result = &SoundWaveDataPtr->CompressedFormatData.GetFormat(PlatformSpecificFormat);
+	bool bContainedValidData = GetWorkingSoundWaveData()->CompressedFormatData.Contains(PlatformSpecificFormat);
+	FByteBulkData* Result = &GetWorkingSoundWaveData()->CompressedFormatData.GetFormat(PlatformSpecificFormat);
 	if (!bContainedValidData)
 	{
 		if (!FPlatformProperties::RequiresCookedData() && GetDerivedDataCache())
@@ -2085,7 +2154,7 @@ FByteBulkData* USoundWave::GetCompressedData(FName Format, const FPlatformAudioC
 		}
 		else
 		{
-			UE_LOG(LogAudio, Error, TEXT("Attempt to access the DDC when there is none available on sound '%s', format = %s. Should have been cooked."), *GetFullName(), *PlatformSpecificFormat.ToString());
+			UE_LOGF(LogAudio, Error, "Attempt to access the DDC when there is none available on sound '%ls', format = %ls. Should have been cooked.", *GetFullName(), *PlatformSpecificFormat.ToString());
 		}
 	}
 	else
@@ -2096,7 +2165,7 @@ FByteBulkData* USoundWave::GetCompressedData(FName Format, const FPlatformAudioC
 #if !WITH_EDITOR
 		if (Result->GetBulkDataSize() == 0)
 		{
-			UE_LOG(LogAudio, Warning, TEXT("Sound format container returned empty sound! sound '%s', format = %s."), *GetFullName(), *PlatformSpecificFormat.ToString());
+			UE_LOGF(LogAudio, Warning, "Sound format container returned empty sound! sound '%ls', format = %ls.", *GetFullName(), *PlatformSpecificFormat.ToString());
 		}
 #endif
 	}
@@ -2108,19 +2177,22 @@ void USoundWave::InvalidateCompressedData(bool bFreeResources, bool bRebuildStre
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(USoundWave::InvalidateCompressedData);
 
-	check(SoundWaveDataPtr);
-
 	CompressedDataGuid = FGuid::NewGuid();
+	
+	// make a new copy of working data so we don't affect the published object
+#if UE_USOUNDWAVE_HOT_RELOADING_ENABLED
+	WorkingSoundWaveData = MakeShared<FSoundWaveData>(*this);
+	Proxy->Publish(WorkingSoundWaveData);
+#endif // #if UE_USOUNDWAVE_HOT_RELOADING_ENABLED
 
 #if WITH_EDITOR
 	// In editor, do not modify SoundWaveDataPtr because it may be accessed by 
 	// another system through the FSoundWaveProxy. Instead, create a new SoundWaveDataPtr
-	// to ensure that SoundWaveDataPtr is not being read while it is being written to. 
-	const bool bIsRetained = SoundWaveDataPtr->FirstChunk.IsValid();
-	CreateNewSoundWaveData();
+	// to ensure that SoundWaveDataPtr is not being read while it is being written to.
+	const bool bIsRetained = GetWorkingSoundWaveData()->FirstChunk.IsValid();
 #else
-	SoundWaveDataPtr->DiscardZerothChunkData();
-	SoundWaveDataPtr->CompressedFormatData.FlushData();
+	GetWorkingSoundWaveData()->DiscardZerothChunkData();
+	GetWorkingSoundWaveData()->CompressedFormatData.FlushData();
 	RemoveAudioResource();
 #endif // WITH_EDITOR
 
@@ -2149,11 +2221,11 @@ void USoundWave::InvalidateCompressedData(bool bFreeResources, bool bRebuildStre
 			//
 			// procedural sources and source buses should be rebased to a yet-to-be
 			// created `USoundWaveBase`
-			SoundWaveDataPtr->InitializeDataFromSoundWave(*this);
+			GetWorkingSoundWaveData()->InitializeDataFromSoundWave(*this);
 		}
 
 		CurrentChunkRevision += 1;
-		SoundWaveDataPtr->CurrentChunkRevision = CurrentChunkRevision;
+		GetWorkingSoundWaveData()->CurrentChunkRevision = CurrentChunkRevision;
 	}
 
 	// If this sound wave is retained, release and re-retain the new chunk.
@@ -2204,14 +2276,12 @@ void USoundWave::FlushAudioRenderingCommands() const
 }
 #endif
 
-bool USoundWave::HasStreamingChunks()
+bool USoundWave::HasStreamingChunks() const
 {
-	check(SoundWaveDataPtr);
-
 	// Only checking to see if it is set to ForceInline. ForceInline is not supported on 
 	// USoundClasses, so it is safe to ignore USoundClasses when calling `GetLoadingBehavior(...)`
 	const bool bIsForceInline = (GetLoadingBehavior(false /* bCheckSoundClasses */) == ESoundWaveLoadingBehavior::ForceInline);
-	const bool bHasChunks = (SoundWaveDataPtr->RunningPlatformData.GetNumChunks() > 0);
+	const bool bHasChunks = (GetWorkingSoundWaveData()->RunningPlatformData.GetNumChunks() > 0);
 	return !bIsForceInline && bHasChunks;
 }
 
@@ -2230,21 +2300,24 @@ void USoundWave::PostLoad()
 	// Log a warning after loading if the source has effect chains but has channels greater than 2.
 	if (SourceEffectChain && SourceEffectChain->Chain.Num() > 0 && NumChannels > 2)
 	{
-		UE_LOG(LogAudio, Warning, TEXT("Sound Wave '%s' has defined an effect chain but is not mono or stereo."), *GetName());
+		UE_LOGF(LogAudio, Warning, "Sound Wave '%ls' has defined an effect chain but is not mono or stereo.", *GetName());
 	}
 
 
-	if (RawData.HasPayloadData() && ImportedSampleRate == 0)
+	if (RawData.HasPayloadData())
 	{
-		// update ImportedSampleRate ASAP so that it reflects the 
-		// will only be valid if this sound wave was from an imported .wav file. 
-		// otherwise we can safely ignore it
-		TArray<uint8> ImportedRawPCMData;
-		uint32 OriginalSampleRate = 0;
-		uint16 ImportedNumChannels = 0;
-		if (GetImportedSoundWaveData(ImportedRawPCMData, OriginalSampleRate, ImportedNumChannels))
+		if (ImportedSampleRate == 0)
 		{
-			ImportedSampleRate = OriginalSampleRate;
+			// update ImportedSampleRate ASAP so that it reflects the 
+			// will only be valid if this sound wave was from an imported .wav file. 
+			// otherwise we can safely ignore it
+			TArray<uint8> ImportedRawPCMData;
+			uint32 OriginalSampleRate = 0;
+			uint16 ImportedNumChannels = 0;
+			if (GetImportedSoundWaveData(ImportedRawPCMData, OriginalSampleRate, ImportedNumChannels))
+			{
+				ImportedSampleRate = OriginalSampleRate;
+			}
 		}
 	}
 	
@@ -2276,26 +2349,30 @@ void USoundWave::PostLoad()
 		// update shared state
 		if (!HasAnyFlags(RF_ClassDefaultObject))
 		{
-			SoundWaveDataPtr->InitializeDataFromSoundWave(*this);
+			GetWorkingSoundWaveData()->InitializeDataFromSoundWave(*this);
 		}
 		
 		ESoundWaveLoadingBehavior ActualLoadingBehavior = GetLoadingBehavior();
+		Proxy->InitializeFromWave(*this);
 
-		if (!Proxy.IsValid() && ActualLoadingBehavior != ESoundWaveLoadingBehavior::ForceInline)
-		{
-			Proxy = CreateSoundWaveProxy();
-		}
+#if UE_USOUNDWAVE_HOT_RELOADING_ENABLED
+		Proxy->Publish(WorkingSoundWaveData);
+#endif // #if UE_USOUNDWAVE_HOT_RELOADING_ENABLED
 
 		if (ShouldUseStreamCaching())
 		{
-			const TIndirectArray<FStreamedAudioChunk>& Chunks = SoundWaveDataPtr->RunningPlatformData.Chunks;
+#if !WITH_EDITOR
+			const TIndirectArray<FStreamedAudioChunk>& Chunks = GetWorkingSoundWaveData()->RunningPlatformData.GetChunks();
 
 			// First chunk can be optionally inlined for the sake of pre-buffering.
 			const bool bIsFirstChunkInlined = Chunks.IsValidIndex(1) ? Chunks[1].BulkData.IsInlined() : false;
+#else
+			static constexpr bool bIsFirstChunkInlined = false; 
+#endif //WITH_EDITOR			
 
 			// Allowing retaining if we're NOT in the editor AND we've NOT disabled retaining (via a cvar).
 			const bool bAllowRetaining = !GIsEditor && !DisableRetainingCVar;
-
+			
 			// Retaining the "inlined" first chunk (which can be any load mode) is enabled via a CVAR.
 			const bool bShouldRetainInlinedFirstChunked = bIsFirstChunkInlined && !!bRetainInlinedFirstChunkCVar;
 
@@ -2304,17 +2381,15 @@ void USoundWave::PostLoad()
 			const bool bShouldRetainFirstChunk = bAllowRetaining &&
 				(ActualLoadingBehavior == ESoundWaveLoadingBehavior::RetainOnLoad || bShouldRetainInlinedFirstChunked);
 
-			UE_CLOG(Audio::MatchesLogFilter(*GetName()), LogAudioTiming, Verbose, TEXT("PostLoad: Wave='%s'\tFormat='%s'\tLooping=%s\tChunk1(Retain=%s,Inlined=%s,Size=%lld),LB=%s, NumChunks=%d"), 
+			UE_CLOGF(Audio::MatchesLogFilter(*GetName()), LogAudioTiming, Verbose, "PostLoad: Wave='%ls'\tFormat='%ls'\tLooping=%ls\tChunk1(Retain=%ls,Inlined=%ls),LB=%ls", 
 				*GetFName().ToString(),
 				*GetRuntimeFormat().ToString(),
 				ToCStr(LexToString(bLooping)),
 				ToCStr(LexToString(bShouldRetainFirstChunk)),
 				ToCStr(LexToString(bIsFirstChunkInlined)),
-				Chunks.IsValidIndex(1) ? Chunks[1].BulkData.GetElementCount() : 0,	
-				Audio::ShortEnumString(EnumToString(ActualLoadingBehavior)),
-				Chunks.Num()
+				Audio::ShortEnumString(EnumToString(ActualLoadingBehavior))
 			);
-			
+						
 			if (bShouldRetainFirstChunk)
 			{
 				RetainCompressedAudio(false);
@@ -2332,7 +2407,7 @@ void USoundWave::PostLoad()
 					const bool bHasMultipleChunks = GetNumChunks() > 1;
 					if (bHasMultipleChunks)
 					{
-						IStreamingManager::Get().GetAudioStreamingManager().RequestChunk(Proxy, 1, [](EAudioChunkLoadResult) {});
+						IStreamingManager::Get().GetAudioStreamingManager().RequestChunk(GetWorkingSoundWaveData(), 1, [](EAudioChunkLoadResult) {});
 					}
 				}
 			}
@@ -2382,7 +2457,7 @@ void USoundWave::PostLoad()
 		if (AudioDevice)
 		{
 			// Upload the data to the hardware, but only if we've precached startup sounds already
-			AudioDevice->Precache(this);
+			AudioDevice->Precache(this, false, false, false);
 		}
 	}
 
@@ -2415,43 +2490,34 @@ void USoundWave::PostLoad()
 
 bool USoundWave::LoadZerothChunk()
 {
-	check(SoundWaveDataPtr);
-
 	if (!ShouldUseStreamCaching())
 	{
 		return true;
 	}
 
 #if WITH_EDITOR 
-
-	if (!SoundWaveDataPtr.IsValid())
-	{
-		// we may be in the middle of garbage collection, don't access RunningPlatformData
-		return false;
-	}
-
 	// Make sure the preparation has been done or push one async so it's hopefully ready when
 	// we actually need the Zeroth Chunk
 	CachePlatformData(true /* bAsyncCache */);
 
-#else // WITH_EDITOR
+#else // WITH_EDITO
 	// If the zeroth chunk is already loaded, early exit.
-	if (SoundWaveDataPtr->ZerothChunkData.GetView().Num() > 0)
+	if (GetWorkingSoundWaveData()->ZerothChunkData.GetView().Num() > 0)
 	{
 		return true;
 	}
 
-	if (SoundWaveDataPtr->RunningPlatformData.Chunks.Num() <= 0)
+	if (GetWorkingSoundWaveData()->RunningPlatformData.Chunks.Num() <= 0)
 	{
 		return false;
 	}
 
 	// Otherwise, the zeroth chunk is cooked out to RunningPlatformData, and we just need to retrieve it.
-	FStreamedAudioChunk& ZerothChunk = SoundWaveDataPtr->RunningPlatformData.Chunks[0];
+	FStreamedAudioChunk& ZerothChunk = GetWorkingSoundWaveData()->RunningPlatformData.Chunks[0];
 	// Some sanity checks to ensure that the bulk size set up
-	UE_CLOG(ZerothChunk.BulkData.GetBulkDataSize() != ZerothChunk.DataSize, LogAudio, Warning, TEXT("Bulk data serialized out had a mismatched size with the DataSize field. Soundwave: %s Bulk Data Reported Size: %d Bulk Data Actual Size: %ld"), *GetFullName(), ZerothChunk.DataSize, ZerothChunk.BulkData.GetBulkDataSize());
+	UE_CLOGF(ZerothChunk.BulkData.GetBulkDataSize() != ZerothChunk.DataSize, LogAudio, Warning, "Bulk data serialized out had a mismatched size with the DataSize field. Soundwave: %ls Bulk Data Reported Size: %d Bulk Data Actual Size: %lld", *GetFullName(), ZerothChunk.DataSize, ZerothChunk.BulkData.GetBulkDataSize());
 
-	SoundWaveDataPtr->ZerothChunkData = ZerothChunk.BulkData.GetCopyAsBuffer(ZerothChunk.AudioDataSize, true);
+	GetWorkingSoundWaveData()->ZerothChunkData = ZerothChunk.BulkData.GetCopyAsBuffer(ZerothChunk.AudioDataSize, true);
 #endif // WITH_EDITOR
 
 	return true;
@@ -2459,38 +2525,14 @@ bool USoundWave::LoadZerothChunk()
 
 uint32 USoundWave::GetNumChunks() const
 {
-	if (SoundWaveDataPtr.IsValid())
-	{
-		return SoundWaveDataPtr->RunningPlatformData.GetNumChunks();
-	}
-	else if (IsTemplate() || IsRunningDedicatedServer())
-	{
-		return 0;
-	}
-	else if (GetOutermost()->HasAnyPackageFlags(PKG_ReloadingForCooker) || !FApp::CanEverRenderAudio())
-	{
-		UE_LOG(LogAudio, Verbose, TEXT("USoundWave::GetNumChunks called either during reloading for cooker or when the application can't render audio."))
-		return 0;
-	}
-	else
-	{
-		ensureAlwaysMsgf(false, TEXT("Call CachePlatformData(false) before calling this function in editor. GetNumChunks() called on: %s"), *GetName());
-		return 0;
-	}
+	return GetWorkingSoundWaveData()->RunningPlatformData.GetNumChunks();
 }
 
 uint32 USoundWave::GetSizeOfChunk(uint32 ChunkIndex) const
 {
 	check(ChunkIndex < GetNumChunks());
 
-	if (SoundWaveDataPtr.IsValid())
-	{
-		return SoundWaveDataPtr->RunningPlatformData.GetChunks()[ChunkIndex].AudioDataSize;
-	}
-	else
-	{
-		return 0;
-	}
+		return GetWorkingSoundWaveData()->RunningPlatformData.GetChunks()[ChunkIndex].AudioDataSize;
 }
 
 void USoundWave::GetChunkSizeStats(uint32& OutTotalBytesOfAudioData, uint32& OutMaxChunkBytesOfAudioData) const
@@ -2498,13 +2540,11 @@ void USoundWave::GetChunkSizeStats(uint32& OutTotalBytesOfAudioData, uint32& Out
 	OutTotalBytesOfAudioData = 0;
 	OutMaxChunkBytesOfAudioData = 0;
 
-	if (SoundWaveDataPtr.IsValid())
+	
+	for (const FStreamedAudioChunk& Chunk : GetWorkingSoundWaveData()->RunningPlatformData.GetChunks())
 	{
-		for (const FStreamedAudioChunk& Chunk : SoundWaveDataPtr->RunningPlatformData.GetChunks())
-		{
-			OutTotalBytesOfAudioData += Chunk.AudioDataSize;
-			OutMaxChunkBytesOfAudioData = FMath::Max((uint32)Chunk.AudioDataSize, OutMaxChunkBytesOfAudioData);
-		}
+		OutTotalBytesOfAudioData += Chunk.AudioDataSize;
+		OutMaxChunkBytesOfAudioData = FMath::Max((uint32)Chunk.AudioDataSize, OutMaxChunkBytesOfAudioData);
 	}
 }
 
@@ -2537,22 +2577,22 @@ void USoundWave::BeginDestroy()
 void USoundWave::InitAudioResource(FByteBulkData& CompressedData)
 {
 	LLM_SCOPE(ELLMTag::AudioSoundWaves);
-	check(SoundWaveDataPtr);
 
-	if (!SoundWaveDataPtr->ResourceSize)
+
+	if (!GetWorkingSoundWaveData()->ResourceSize)
 	{
 		// Grab the compressed vorbis data from the bulk data
-		SoundWaveDataPtr->ResourceSize = CompressedData.GetBulkDataSize();
-		if (SoundWaveDataPtr->ResourceSize > 0)
+		GetWorkingSoundWaveData()->ResourceSize = CompressedData.GetBulkDataSize();
+		if (GetWorkingSoundWaveData()->ResourceSize > 0)
 		{
 #if WITH_EDITOR
 			uint8* TempDataPtr = nullptr;
 			CompressedData.GetCopy((void**)&TempDataPtr, true);
-			SoundWaveDataPtr->ResourceData.Reset(TempDataPtr, SoundWaveDataPtr->ResourceSize);
+			GetWorkingSoundWaveData()->ResourceData.Reset(TempDataPtr, GetWorkingSoundWaveData()->ResourceSize);
 #else
-			if (SoundWaveDataPtr->ResourceData.GetView().GetData())
+			if (GetWorkingSoundWaveData()->ResourceData.GetView().GetData())
 			{
-				UE_LOG(LogAudio, Display, TEXT("Soundwave '%s' Has already had InitAudioResource() called, and taken ownership of it's compressed data.")
+				UE_LOGF(LogAudio, Display, "Soundwave '%ls' Has already had InitAudioResource() called, and taken ownership of it's compressed data."
 					, *GetFullName());
 				return;
 			}
@@ -2570,10 +2610,10 @@ void USoundWave::InitAudioResource(FByteBulkData& CompressedData)
 				FOwnedBulkDataPtr* OwnedBulkDataPtr = CompressedData.StealFileMapping();
 				TempDataPtr = (uint8*)(OwnedBulkDataPtr)->GetPointer();
 			}
-			SoundWaveDataPtr->ResourceData.Reset(TempDataPtr, SoundWaveDataPtr->ResourceSize);
+			GetWorkingSoundWaveData()->ResourceData.Reset(TempDataPtr, GetWorkingSoundWaveData()->ResourceSize);
 			if (!TempDataPtr)
 			{
-				UE_LOG(LogAudio, Error, TEXT("Soundwave '%s' was not loaded when it should have been, forcing a sync load."), *GetFullName());
+				UE_LOGF(LogAudio, Error, "Soundwave '%ls' was not loaded when it should have been, forcing a sync load.", *GetFullName());
 
 				CompressedData.ForceBulkDataResident();
 				if (CompressedData.IsDataMemoryMapped())
@@ -2586,10 +2626,10 @@ void USoundWave::InitAudioResource(FByteBulkData& CompressedData)
 					TempDataPtr = (uint8*)(OwnedBulkDataPtr)->GetPointer();
 				}
 
-				SoundWaveDataPtr->ResourceData.Reset(TempDataPtr, SoundWaveDataPtr->ResourceSize);
+				GetWorkingSoundWaveData()->ResourceData.Reset(TempDataPtr, GetWorkingSoundWaveData()->ResourceSize);
 				if (!TempDataPtr)
 				{
-					UE_LOG(LogAudio, Fatal, TEXT("Soundwave '%s' failed to load even after forcing a sync load."), *GetFullName());
+					UE_LOGF(LogAudio, Fatal, "Soundwave '%ls' failed to load even after forcing a sync load.", *GetFullName());
 				}
 			}
 #endif
@@ -2600,40 +2640,39 @@ void USoundWave::InitAudioResource(FByteBulkData& CompressedData)
 bool USoundWave::InitAudioResource(FName Format)
 {
 	LLM_SCOPE(ELLMTag::AudioSoundWaves);
-	check(SoundWaveDataPtr);
 
-	if (!SoundWaveDataPtr->ResourceSize && (!FPlatformProperties::SupportsAudioStreaming() || !IsStreaming(nullptr)))
+
+	if (!GetWorkingSoundWaveData()->ResourceSize && (!FPlatformProperties::SupportsAudioStreaming() || !IsStreaming(nullptr)))
 	{
 		FByteBulkData* Bulk = GetCompressedData(Format, GetPlatformCompressionOverridesForCurrentPlatform());
 		if (Bulk)
 		{
 #if WITH_EDITOR
-			SoundWaveDataPtr->ResourceSize = Bulk->GetBulkDataSize();
-			check(SoundWaveDataPtr->ResourceSize > 0);
+			GetWorkingSoundWaveData()->ResourceSize = Bulk->GetBulkDataSize();
+			check(GetWorkingSoundWaveData()->ResourceSize > 0);
 
 			uint8* TempDataPtr = nullptr;
 			Bulk->GetCopy((void**)&TempDataPtr, true);
-			SoundWaveDataPtr->ResourceData.Reset(TempDataPtr, SoundWaveDataPtr->ResourceSize);
+			GetWorkingSoundWaveData()->ResourceData.Reset(TempDataPtr, GetWorkingSoundWaveData()->ResourceSize);
 
 #else
 			InitAudioResource(*Bulk);
-			check(SoundWaveDataPtr->ResourceSize > 0);
+			check(GetWorkingSoundWaveData()->ResourceSize > 0);
 #endif
 		}
 		else
 		{
-			UE_LOG(LogAudio, Warning, TEXT("Soundwave: %s doesn't have compressed data! Format = %s"), *GetName(), *WriteToString<64>(Format));
+			UE_LOGF(LogAudio, Warning, "Soundwave: %ls doesn't have compressed data! Format = %ls", *GetName(), *WriteToString<64>(Format));
 		}
 	}
 
-	return SoundWaveDataPtr->ResourceSize > 0;
+	return GetWorkingSoundWaveData()->ResourceSize > 0;
 }
 
 void USoundWave::RemoveAudioResource()
 {
-	check(SoundWaveDataPtr);
-	SoundWaveDataPtr->ResourceSize = 0;
-	SoundWaveDataPtr->ResourceData.Empty();
+	GetWorkingSoundWaveData()->ResourceSize = 0;
+	GetWorkingSoundWaveData()->ResourceData.Empty();
 }
 
 #if WITH_EDITOR
@@ -2779,7 +2818,7 @@ float USoundWave::GetSizeOfFirstAudioChunkInSeconds(const ITargetPlatform* InPla
 	// This is the most important function for determining the size of chunk 1
 
 	// We need to walk up the hierarchy of sound classes to first determine our FirstAudioChunkSize.
-	if (SoundWaveDataPtr->LoadingBehavior == ESoundWaveLoadingBehavior::Uninitialized)
+	if (GetWorkingSoundWaveData()->LoadingBehavior == ESoundWaveLoadingBehavior::Uninitialized)
 	{
 		CacheInheritedLoadingBehavior();
 	}
@@ -2802,8 +2841,8 @@ float USoundWave::GetSizeOfFirstAudioChunkInSeconds(const ITargetPlatform* InPla
 	// ... otherwise (or if we failed above) use this soundwave resolved behavior,
 	if (Behavior.LoadingBehavior == ESoundWaveLoadingBehavior::Uninitialized)		
 	{
-		Behavior.LoadingBehavior = SoundWaveDataPtr->LoadingBehavior;
-		Behavior.LengthOfFirstChunkInSeconds = SoundWaveDataPtr->SizeOfFirstAudioChunkInSeconds;
+		Behavior.LoadingBehavior = GetWorkingSoundWaveData()->LoadingBehavior;
+		Behavior.LengthOfFirstChunkInSeconds = GetWorkingSoundWaveData()->SizeOfFirstAudioChunkInSeconds;
 	}
 
 	// Only give values if the behavior is Retain/Prime.
@@ -2960,13 +2999,13 @@ void USoundWave::BakeFFTAnalysis()
 		// If there are no frequencies to analyze, we can't do the analysis
 		if (!FrequenciesToAnalyze.Num())
 		{
-			UE_LOG(LogAudio, Warning, TEXT("Soundwave '%s' had baked FFT analysis enabled without specifying any frequencies to analyze."), *GetFullName());
+			UE_LOGF(LogAudio, Warning, "Soundwave '%ls' had baked FFT analysis enabled without specifying any frequencies to analyze.", *GetFullName());
 			return;
 		}
 
 		if (ChannelSizes.Num() > 0)
 		{
-			UE_LOG(LogAudio, Warning, TEXT("Soundwave '%s' has multi-channel audio (channels greater than 2). Baking FFT analysis is not currently supported for this yet."), *GetFullName());
+			UE_LOGF(LogAudio, Warning, "Soundwave '%ls' has multi-channel audio (channels greater than 2). Baking FFT analysis is not currently supported for this yet.", *GetFullName());
 			return;
 		}
 
@@ -2988,7 +3027,7 @@ void USoundWave::BakeFFTAnalysis()
 
 		if (RawDataSampleRate == 0 || RawDataNumChannels == 0)
 		{
-			UE_LOG(LogAudio, Error, TEXT("Failed to parse the raw imported data for '%s' for baked FFT analysis."), *GetFullName());
+			UE_LOGF(LogAudio, Error, "Failed to parse the raw imported data for '%ls' for baked FFT analysis.", *GetFullName());
 			return;
 		}
 
@@ -3163,7 +3202,7 @@ void USoundWave::BakeEnvelopeAnalysis()
 	{
 		if (ChannelSizes.Num() > 0)
 		{
-			UE_LOG(LogAudio, Warning, TEXT("Soundwave '%s' has multi-channel audio (channels greater than 2). Baking envelope analysis is not currently supported for this yet."), *GetFullName());
+			UE_LOGF(LogAudio, Warning, "Soundwave '%ls' has multi-channel audio (channels greater than 2). Baking envelope analysis is not currently supported for this yet.", *GetFullName());
 			return;
 		}
 
@@ -3185,7 +3224,7 @@ void USoundWave::BakeEnvelopeAnalysis()
 
 		if (RawDataSampleRate == 0 || RawDataNumChannels == 0)
 		{
-			UE_LOG(LogAudio, Error, TEXT("Failed to parse the raw imported data for '%s' for baked FFT analysis."), *GetFullName());
+			UE_LOGF(LogAudio, Error, "Failed to parse the raw imported data for '%ls' for baked FFT analysis.", *GetFullName());
 			return;
 		}
 
@@ -3304,8 +3343,10 @@ void USoundWave::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEv
 		// Prevent constant re-compression of SoundWave while properties are being changed interactively
 		if (PropertyChangedEvent.ChangeType != EPropertyChangeType::Interactive)
 		{
+		#if UE_USOUNDWAVE_HOT_RELOADING_ENABLED
 			// Avoid modifying FSoundWaveProxy that is still in use by outside systems. 
-			CreateNewSoundWaveData();
+			WorkingSoundWaveData = MakeShared<FSoundWaveData>();
+		#endif // #if UE_USOUNDWAVE_HOT_RELOADING_ENABLED
 			bool bSoundWaveDataNeedsInitialization = true;
 
 			// Regenerate on save any compressed sound formats or if analysis needs to be re-done
@@ -3313,7 +3354,7 @@ void USoundWave::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEv
 			{
 				// Update and cache new loading behavior if it has changed. This
 				// must be called before a new FSoundWaveProxy is created. 
-				SoundWaveDataPtr->LoadingBehavior = ESoundWaveLoadingBehavior::Uninitialized;
+				GetWorkingSoundWaveData()->LoadingBehavior = ESoundWaveLoadingBehavior::Uninitialized;
 				CacheInheritedLoadingBehavior();
 			}
 
@@ -3332,13 +3373,27 @@ void USoundWave::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEv
 				bSoundWaveDataNeedsInitialization = false; //< SetSoundAssetCompressionType eventually calls InitializeDataFromSoundWave(...)
 			}
 
-			if (Name == CompressionQualityFName
+			if (Name == TransformationsFName)
+			{
+				// For transformation changes, invalidate and rebuild compressed data without
+				// stopping currently playing sounds. InvalidateCompressedData forks the
+				// SoundWaveData so existing proxies (held by playing sounds) remain valid
+				// while new playback requests will pick up the updated data.
+				// Essentially UpdateAsset() without FreeResources() and FlushAudioRenderingCommands();
+
+				InvalidateCompressedData();
+				UpdatePlatformData();
+				// Reset any error state we've encountered.
+				ResetError();
+
+				bSoundWaveDataNeedsInitialization = false; //< InvalidateCompressedData() eventually calls InitializeDataFromSoundWave(...)
+			}
+			else if (Name == CompressionQualityFName
 				|| Name == SampleRateFName
 				|| Name == StreamingFName
 				|| Name == LoadingBehaviorFName
 				|| Name == InlinedAudioInSecondsFName
 				|| Name == InitialChunkSizeFName
-				|| Name == TransformationsFName
 				|| Name == CloudStreamingPlatformSettingsFName
 				|| Name == CloudStreamingFName)
 			{
@@ -3348,7 +3403,7 @@ void USoundWave::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEv
 
 			if (bSoundWaveDataNeedsInitialization)	
 			{
-				SoundWaveDataPtr->InitializeDataFromSoundWave(*this);
+				GetWorkingSoundWaveData()->InitializeDataFromSoundWave(*this);
 			}
 
 			if (AnyFFTAnalysisPropertiesChanged(Name))
@@ -3362,30 +3417,6 @@ void USoundWave::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEv
 			}
 		}
 	}
-
-}
-
-void USoundWave::CreateNewSoundWaveData()
-{
-	// Create a new FSoundWaveData to avoid altering an FSoundWaveData while it is
-	// being decoded by FSoundWaveProxy clients.
-	//
-	// USoundWave currently does not have a way to stop clients which utilize
-	// an FSoundWaveProxy or FSoundWaveData outside of this USoundWave. 
-	// 
-	// USoundWave::FreeResources(...) has the ability to stop clients accessing
-	// FSoundWaveData only if those clients expose the USoundWave as the WaveData
-	// on one of an FActiveSound's WaveInstances, or if the USoundWave is being 
-	// played by the "realtime" audio playback system which utilizies FSoundBuffers
-	// to decode and track resource usage. 
-	// 
-	// In the future, all clients should use the proxy system and USoundWave should 
-	// be extended to support notifying clients that it has been edited and replaced 
-	// an existing proxy with a new proxy. Clients can then choose whether to
-	// continue playing their original proxy, or retrieve the updated proxy. 
-	SoundWaveDataPtr = MakeShared<FSoundWaveData, ESPMode::ThreadSafe>();
-	Proxy.Reset();
-
 }
 
 bool USoundWave::CanEditChange(const FProperty* InProperty) const
@@ -3654,7 +3685,7 @@ void USoundWave::Parse(FAudioDevice* AudioDevice, const UPTRINT NodeWaveInstance
 #if !(NO_LOGGING || UE_BUILD_SHIPPING || UE_BUILD_TEST)
 			if (!ActiveSound.bWarnedAboutOrphanedLooping && ActiveSound.GetAudioComponentID() == 0 && ActiveSound.FadeOut == FActiveSound::EFadeOut::None)
 			{
-				UE_LOG(LogAudio, Warning, TEXT("Detected orphaned sound which is not a one-shot '%s'. Sounds which are not one-shots need to have audio components or they risk being orphaned."), *ActiveSound.GetSound()->GetName());
+				UE_LOGF(LogAudio, Warning, "Detected orphaned sound which is not a one-shot '%ls'. Sounds which are not one-shots need to have audio components or they risk being orphaned.", *ActiveSound.GetSound()->GetName());
 				ActiveSound.bWarnedAboutOrphanedLooping = true;
 			}
 #endif
@@ -3722,7 +3753,7 @@ void USoundWave::Parse(FAudioDevice* AudioDevice, const UPTRINT NodeWaveInstance
 		else
 		{
 			WaveInstance->SourceEffectChain = nullptr;
-			UE_LOG(LogAudio, Verbose, TEXT("Sound %s from Audio Component %s has a source effect chain but an incompatible channel count %d, so will not be instantiated"), 
+			UE_LOGF(LogAudio, Verbose, "Sound %ls from Audio Component %ls has a source effect chain but an incompatible channel count %d, so will not be instantiated", 
 				ActiveSound.GetSound() ? *ActiveSound.GetSound()->GetFName().ToString() : TEXT("None"),
 				*ActiveSound.GetAudioComponentName(),
 				NumChannels);
@@ -3739,7 +3770,7 @@ void USoundWave::Parse(FAudioDevice* AudioDevice, const UPTRINT NodeWaveInstance
 		const FSoundClassProperties* SoundClassProperties = AudioDevice->GetSoundClassCurrentProperties(ParseParams.SoundClass);
 		if (!SoundClassProperties)
 		{
-			UE_LOG(LogAudio, Warning, TEXT("Unable to find sound class properties for sound class %s"), *ParseParams.SoundClass->GetName());
+			UE_LOGF(LogAudio, Warning, "Unable to find sound class properties for sound class %ls", *ParseParams.SoundClass->GetName());
 		}
 		else
 		{
@@ -3998,45 +4029,6 @@ void USoundWave::Parse(FAudioDevice* AudioDevice, const UPTRINT NodeWaveInstance
 
 	if (bChannelEnabled && bWaveIsActive && WaveInstance->SoundClass != nullptr)
 	{
-		if (bIsNewWave)
-		{
-			const TObjectPtr<UObject> SoundWaveObjectPtr = FSoftObjectPath(WaveInstance->WaveData->GetPathName()).ResolveObject();
-			if (SoundWaveObjectPtr)
-			{
-				const FString SoundWaveBaseAssetName = Audio::Trace::Util::GetSoundBaseAssetName(SoundWaveObjectPtr->GetClass());
-				const FString OwnerActorLabel = Audio::Trace::Util::GetOwnerActorLabel(ActiveSound);
-
-				UE_TRACE_LOG(Audio, SoundWaveStart, AudioMixerChannel)
-					<< SoundWaveStart.DeviceId(AudioDevice->DeviceID)
-					<< SoundWaveStart.Timestamp(FPlatformTime::Cycles64())
-					<< SoundWaveStart.PlayOrder(WaveInstance->GetPlayOrder())
-					<< SoundWaveStart.ActiveSoundPlayOrder(ActiveSound.GetPlayOrder())
-					<< SoundWaveStart.AssetPath(*SoundWaveObjectPtr->GetPathName())
-					<< SoundWaveStart.SoundClassName(*SoundWaveBaseAssetName)
-					<< SoundWaveStart.ActorLabel(*OwnerActorLabel);
-			}
-		}
-		// Occasionally send a ping to Audio Insights to confirm the sound is still playing.
-		// This is to ensure long duration sounds (such as ambiences) will still appear in snapshot files if their start action was before the snapshot start
-		else if (FMath::Floor(ActiveSound.PlaybackTimeUnscaled + AudioDevice->GetDeviceDeltaTime()) - FMath::Floor(ActiveSound.PlaybackTimeUnscaled) > 0.0f)
-		{
-			const TObjectPtr<UObject> SoundWaveObjectPtr = FSoftObjectPath(WaveInstance->WaveData->GetPathName()).ResolveObject();
-			if (SoundWaveObjectPtr)
-			{
-				const FString SoundWaveBaseAssetName = Audio::Trace::Util::GetSoundBaseAssetName(SoundWaveObjectPtr->GetClass());
-				const FString OwnerActorLabel = Audio::Trace::Util::GetOwnerActorLabel(ActiveSound);
-
-				UE_TRACE_LOG(Audio, SoundWaveIsAlivePing, AudioMixerChannel)
-					<< SoundWaveIsAlivePing.DeviceId(AudioDevice->DeviceID)
-					<< SoundWaveIsAlivePing.Timestamp(FPlatformTime::Cycles64())
-					<< SoundWaveIsAlivePing.PlayOrder(WaveInstance->GetPlayOrder())
-					<< SoundWaveIsAlivePing.ActiveSoundPlayOrder(ActiveSound.GetPlayOrder())
-					<< SoundWaveIsAlivePing.AssetPath(*SoundWaveObjectPtr->GetPathName())
-					<< SoundWaveIsAlivePing.SoundClassName(*SoundWaveBaseAssetName)
-					<< SoundWaveIsAlivePing.ActorLabel(*OwnerActorLabel);
-			}
-		}
-
 		UE_TRACE_LOG(Audio, SoundPriority, AudioMixerChannel)
 			<< SoundPriority.DeviceId(AudioDevice->DeviceID)
 			<< SoundPriority.Timestamp(FPlatformTime::Cycles64())
@@ -4074,17 +4066,17 @@ void USoundWave::Parse(FAudioDevice* AudioDevice, const UPTRINT NodeWaveInstance
 					if (UAudioComponent* AudioComponent = UAudioComponent::GetAudioComponentFromID(AudioComponentID))
 					{
 						AActor* SoundOwner = AudioComponent->GetOwner();
-						UE_LOG(LogAudio, Verbose, TEXT("%s Actor: %s AudioComponent: %s"), *SoundWarningInfo, (SoundOwner ? *SoundOwner->GetName() : TEXT("None")), *AudioComponent->GetName());
+						UE_LOGF(LogAudio, Verbose, "%ls Actor: %ls AudioComponent: %ls", *SoundWarningInfo, (SoundOwner ? *SoundOwner->GetName() : TEXT("None")), *AudioComponent->GetName());
 					}
 					else
 					{
-						UE_LOG(LogAudio, Verbose, TEXT("%s"), *SoundWarningInfo);
+						UE_LOGF(LogAudio, Verbose, "%ls", *SoundWarningInfo);
 					}
 				});
 			}
 			else
 			{
-				UE_LOG(LogAudio, Verbose, TEXT("%s"), *SoundWarningInfo);
+				UE_LOGF(LogAudio, Verbose, "%ls", *SoundWarningInfo);
 			}
 
 			ReportedSounds.Add(this);
@@ -4113,18 +4105,19 @@ bool USoundWave::IsStreaming(const TCHAR* PlatformName/* = nullptr */) const
 
 	if (bIsForcedNonStreaming)
 	{
-		SoundWaveDataPtr->bIsStreaming = false;
+		GetWorkingSoundWaveData()->bIsStreaming = false;
 	}
 	else
 	{
-		SoundWaveDataPtr->bIsStreaming = IsStreaming(*FPlatformCompressionUtilities::GetCookOverrides(PlatformName));
+		GetWorkingSoundWaveData()->bIsStreaming = IsStreaming(*FPlatformCompressionUtilities::GetCookOverrides(PlatformName));
 	}
 	
-	return SoundWaveDataPtr->bIsStreaming;
+	return GetWorkingSoundWaveData()->bIsStreaming;
 }
 
 bool USoundWave::IsStreaming(const FPlatformAudioCookOverrides& Overrides) const
 {
+	
 	// We stream if (A) bStreaming is set to true, (B) bForceInline is false and either bUseLoadOnDemand was set to true in
 	// our cook overrides, or the AutoStreamingThreshold was set and this sound is longer than the auto streaming threshold.
 	const bool bIsForceInline = LoadingBehavior == ESoundWaveLoadingBehavior::ForceInline;
@@ -4134,22 +4127,20 @@ bool USoundWave::IsStreaming(const FPlatformAudioCookOverrides& Overrides) const
 
 	if (bIsForcedNonStreaming)
 	{
-		SoundWaveDataPtr->bIsStreaming = false;
+		GetWorkingSoundWaveData()->bIsStreaming = false;
 	}
 	else
 	{
-		SoundWaveDataPtr->bIsStreaming = true;
+		GetWorkingSoundWaveData()->bIsStreaming = true;
 	}
 
-	return SoundWaveDataPtr->bIsStreaming;
+	return GetWorkingSoundWaveData()->bIsStreaming;
 }
 
 bool USoundWave::ShouldUseStreamCaching() const
 {
-	check(SoundWaveDataPtr);
-
 	const bool bIsStreaming = IsStreaming(nullptr);
-	SoundWaveDataPtr->bShouldUseStreamCaching = bIsStreaming;
+	GetWorkingSoundWaveData()->bShouldUseStreamCaching = bIsStreaming;
 
 	return bIsStreaming;
 }
@@ -4160,52 +4151,39 @@ TArrayView<const uint8> USoundWave::GetZerothChunk(bool bForImmediatePlayback)
 	{
 		return TArrayView<const uint8>();
 	}
-	
-	if (ShouldUseStreamCaching())
+
+	// NOT using stream caching
+	if (false == ShouldUseStreamCaching())
 	{
-		// In editor, we actually don't have a zeroth chunk until we try to play an audio file.
-		if (GIsEditor)
-		{
-			LoadZerothChunk();
-		}
-
-		check(SoundWaveDataPtr->GetZerothChunkData().GetView().Num() > 0);
-
-		if (GetNumChunks() > 1)
-		{
-			// Prime first chunk for playback.
-			if (!Proxy.IsValid())
-			{
-				Proxy = CreateSoundWaveProxy();
-			}
-			IStreamingManager::Get().GetAudioStreamingManager().RequestChunk(Proxy, 1, [](EAudioChunkLoadResult InResult) {}, ENamedThreads::AnyThread, bForImmediatePlayback);
-		}
-
-		FBulkDataBuffer<uint8>::ViewType View = SoundWaveDataPtr->GetZerothChunkData().GetView();
-		check(View.Num() <= MAX_int32);
-		return TArrayView<uint8>(View.GetData(), static_cast<int32>(View.Num()));
-	}
-	else
-	{
-		if (!Proxy.IsValid())
-		{
-			Proxy = CreateSoundWaveProxy();
-		}
-		FAudioChunkHandle ChunkHandle = IStreamingManager::Get().GetAudioStreamingManager().GetLoadedChunk(Proxy, 0);
+		FAudioChunkHandle ChunkHandle = IStreamingManager::Get().GetAudioStreamingManager().GetLoadedChunk(GetWorkingSoundWaveData(), 0);
 		return TArrayView<const uint8>(ChunkHandle.GetData(), ChunkHandle.Num());
 	}
+
+	// using stream caching
+	// In editor, we actually don't have a zeroth chunk until we try to play an audio file.
+	if (GIsEditor)
+	{
+		LoadZerothChunk();
+	}
+
+	check(GetWorkingSoundWaveData()->GetZerothChunkData().GetView().Num() > 0);
+
+	if (GetNumChunks() > 1)
+	{
+		// Prime first chunk for playback.
+		IStreamingManager::Get().GetAudioStreamingManager().RequestChunk(GetWorkingSoundWaveData(), 1, [](EAudioChunkLoadResult InResult) {}, ENamedThreads::AnyThread, bForImmediatePlayback);
+	}
+
+	FBulkDataBuffer<uint8>::ViewType View = GetWorkingSoundWaveData()->GetZerothChunkData().GetView();
+	check(View.Num() <= MAX_int32);
+	return TArrayView<uint8>(View.GetData(), static_cast<int32>(View.Num()));
 }
 
 bool USoundWave::IsSeekable() const
 {
 	// Note derived forms of SoundWave. (i.e. USoundWaveProcedural and USoundSourceBus)
-	// override this call to return false.
-	
-	if (SoundWaveDataPtr)
-	{
-		return SoundWaveDataPtr->bIsSeekable;
-	}
-	return false;
+	// override this call to return false
+	return GetWorkingSoundWaveData()->bIsSeekable;
 }
 
 bool USoundWave::GetSoundWavesWithCookedAnalysisData(TArray<USoundWave*>& OutSoundWaves)
@@ -4241,8 +4219,7 @@ int32 USoundWave::GetCompressionQuality() const
 	}
 }
 
-
-FSoundWaveProxyPtr USoundWave::CreateSoundWaveProxy()
+TSharedRef<const FSoundWaveProxy> USoundWave::GetSoundWaveProxy()
 {
 	if (!FApp::CanEverRenderAudio())
 	{
@@ -4255,21 +4232,27 @@ FSoundWaveProxyPtr USoundWave::CreateSoundWaveProxy()
 	LoadZerothChunk();
 #endif // #if WITH_EDITORONLY_DATA
 
-	check(SoundWaveDataPtr);
+#if UE_USOUNDWAVE_HOT_RELOADING_ENABLED
+	return Proxy;
+#else // #if UE_USOUNDWAVE_HOT_RELOADING_ENABLED
+	return FSoundWaveProxy::CreateNonUpdatingCopy(Proxy);
+#endif // #if UE_USOUNDWAVE_HOT_RELOADING_ENABLED
+}
 
-	return MakeShared<FSoundWaveProxy, ESPMode::ThreadSafe>(this);
+FSoundWaveProxyPtr USoundWave::CreateSoundWaveProxy()
+{
+	return ConstCastSharedPtr<FSoundWaveProxy>(GetSoundWaveProxy().ToSharedPtr());
 }
 
 TSharedPtr<Audio::IProxyData> USoundWave::CreateProxyData(const Audio::FProxyDataInitParams& InitParams)
 {
-	check(SoundWaveDataPtr);
 	LLM_SCOPE(ELLMTag::AudioSoundWaveProxies);
-
-	if (!Proxy.IsValid() && FApp::CanEverRenderAudio())
-	{
-		Proxy = CreateSoundWaveProxy();
-	}
+	
+#if UE_USOUNDWAVE_HOT_RELOADING_ENABLED
 	return Proxy;
+#else // #if UE_USOUNDWAVE_HOT_RELOADING_ENABLED
+	return FSoundWaveProxy::CreateNonUpdatingCopy(Proxy).ToSharedPtr();
+#endif // #if UE_USOUNDWAVE_HOT_RELOADING_ENABLED
 }
 
 void USoundWave::AddPlayingSource(const FSoundWaveClientPtr& Source)
@@ -4296,13 +4279,22 @@ void USoundWave::RemovePlayingSource(const FSoundWaveClientPtr& Source)
 
 void USoundWave::UpdatePlatformData()
 {
-	if (IsStreaming(nullptr) && FApp::CanEverRenderAudio())
+	if (!FApp::CanEverRenderAudio())
 	{
-		if (!Proxy.IsValid())
-		{
-			Proxy = CreateSoundWaveProxy();
-		}
+		return;
+	}
 
+#if UE_USOUNDWAVE_HOT_RELOADING_ENABLED
+	// Publish to the proxy for both streaming and inline waves: FSoundWaveProxy
+	// is the public handle on the latest WorkingSoundWaveData, and callers of
+	// GetSoundWaveDataRef() expect fresh metadata after a mutation. Gating this
+	// on IsStreaming() left inline (ForceInline) waves with a stale, default-
+	// constructed FSoundWaveData.
+	Proxy->Publish(WorkingSoundWaveData);
+#endif // #if UE_USOUNDWAVE_HOT_RELOADING_ENABLED
+
+	if (IsStreaming(nullptr))
+	{
 #if WITH_EDITORONLY_DATA
 		// Recache platform data if the source has changed.
 		CachePlatformData(true /* bAsyncCache */);
@@ -4369,7 +4361,12 @@ float USoundWave::GetSampleRateForCurrentPlatform() const
 		else if (bSampleRateManuallyReset)
 		{
 			CachedSampleRateOverride = SampleRate;
-			bCachedSampleRateFromPlatformSettings = true;
+
+			// Only latch the sample rate cached value once we have a valid value
+			if (CachedSampleRateOverride > 0)
+			{
+				bCachedSampleRateFromPlatformSettings = true;
+			}
 
 			return CachedSampleRateOverride;
 		}
@@ -4381,7 +4378,12 @@ float USoundWave::GetSampleRateForCurrentPlatform() const
 				CachedSampleRateOverride = SampleRate;
 			}
 
-			bCachedSampleRateFromPlatformSettings = true;
+			// Same rationale as the bSampleRateManuallyReset branch — refuse to cache a samplerate zero
+			// so an early caller doesn't poison subsequent calls after Serialize.
+			if (CachedSampleRateOverride > 0)
+			{
+				bCachedSampleRateFromPlatformSettings = true;
+			}
 			return CachedSampleRateOverride;
 		}
 	}
@@ -4408,17 +4410,16 @@ float USoundWave::GetSampleRateForCompressionOverrides(const FPlatformAudioCookO
 
 bool USoundWave::GetChunkData(int32 ChunkIndex, uint8** OutChunkData, bool bMakeSureChunkIsLoaded /* = false */)
 {
-	check(SoundWaveDataPtr);
-	if (SoundWaveDataPtr->RunningPlatformData.GetChunkFromDDC(ChunkIndex, OutChunkData, bMakeSureChunkIsLoaded) == 0)
+	if (GetWorkingSoundWaveData()->RunningPlatformData.GetChunkFromDDC(ChunkIndex, OutChunkData, bMakeSureChunkIsLoaded) == 0)
 	{
 #if WITH_EDITORONLY_DATA
 		// Unable to load chunks from the cache. Rebuild the sound and attempt to recache it.
-		UE_LOG(LogAudio, Display, TEXT("GetChunkData failed, rebuilding %s"), *GetPathName());
+		UE_LOGF(LogAudio, Display, "GetChunkData failed, rebuilding %ls", *GetPathName());
 
 		ForceRebuildPlatformData();
-		if (SoundWaveDataPtr->RunningPlatformData.GetChunkFromDDC(ChunkIndex, OutChunkData, bMakeSureChunkIsLoaded) == 0)
+		if (GetWorkingSoundWaveData()->RunningPlatformData.GetChunkFromDDC(ChunkIndex, OutChunkData, bMakeSureChunkIsLoaded) == 0)
 		{
-			UE_LOG(LogAudio, Warning, TEXT("Failed to build sound %s."), *GetPathName());
+			UE_LOGF(LogAudio, Warning, "Failed to build sound %ls.", *GetPathName());
 		}
 		else
 		{
@@ -4427,13 +4428,34 @@ bool USoundWave::GetChunkData(int32 ChunkIndex, uint8** OutChunkData, bool bMake
 		}
 #else
 		// Failed to find the SoundWave chunk in the cooked package.
-		UE_LOG(LogAudio, Warning, TEXT("GetChunkData failed while streaming. Ensure the following file is cooked: %s"), *GetPathName());
+		UE_LOGF(LogAudio, Warning, "GetChunkData failed while streaming. Ensure the following file is cooked: %ls", *GetPathName());
 #endif // #if WITH_EDITORONLY_DATA
 		return false;
 	}
 	return true;
 }
 
+void USoundWave::OverrideWaveData(int32 InNumChannels, int32 InNumFrames, int32 InSampleRate)
+{
+#if UE_USOUNDWAVE_HOT_RELOADING_ENABLED
+	check(InNumChannels > 0);
+	check(InSampleRate > 0);
+
+	if (InNumChannels != GetWorkingSoundWaveData()->NumChannels || InNumFrames != GetWorkingSoundWaveData()->NumFrames || InSampleRate != GetWorkingSoundWaveData()->SampleRate)
+	{
+		// Replace our SoundWaveData with one with the bare minimum information needed to use it for playback.
+		WorkingSoundWaveData = MakeShared<FSoundWaveData>(); // note: at this point OldSoundWaveData is an invalid reference
+		GetWorkingSoundWaveData()->NumChannels = InNumChannels;
+		GetWorkingSoundWaveData()->NumFrames = InNumFrames;
+		GetWorkingSoundWaveData()->SampleRate = InSampleRate;
+		GetWorkingSoundWaveData()->Duration = InNumFrames / float(InSampleRate);
+		GetWorkingSoundWaveData()->NameCached = GetFName();
+		Proxy->Publish(WorkingSoundWaveData);
+	}
+#else // #if UE_USOUNDWAVE_HOT_RELOADING_ENABLED
+	return;
+#endif // #if UE_USOUNDWAVE_HOT_RELOADING_ENABLED
+}
 
 uint32 USoundWave::GetInterpolatedCookedFFTDataForTimeInternal(float InTime, uint32 StartingIndex, TArray<FSoundWaveSpectralData>& OutData, bool bLoop)
 {
@@ -4648,11 +4670,6 @@ void USoundWave::GetHandleForChunkOfAudio(TFunction<void(FAudioChunkHandle&&)> O
 {
 	ENamedThreads::Type ThreadToDispatchCallbackOn = (DispatchToGameThreadOnChunkRequestCVar != 0) ? ENamedThreads::GameThread : ENamedThreads::AnyThread;
 
-	if (!Proxy.IsValid() && FApp::CanEverRenderAudio())
-	{
-		Proxy = CreateSoundWaveProxy();
-	}
-
 	// if we are requesting a chunk that is out of bounds,
 	// or we shouldn't be interacting w/ the cache, early exit.
 	if (!FApp::CanEverRenderAudio() || (ChunkIndex >= static_cast<int32>(GetNumChunks())))
@@ -4663,15 +4680,15 @@ void USoundWave::GetHandleForChunkOfAudio(TFunction<void(FAudioChunkHandle&&)> O
 	else if (bForceSync)
 	{
 		// For sync cases, we call GetLoadedChunk with bBlockForLoad = true, then execute the callback immediately.
-		FAudioChunkHandle ChunkHandle = IStreamingManager::Get().GetAudioStreamingManager().GetLoadedChunk(Proxy, ChunkIndex, true);
+		FAudioChunkHandle ChunkHandle = IStreamingManager::Get().GetAudioStreamingManager().GetLoadedChunk(GetWorkingSoundWaveData(), ChunkIndex, true);
 		OnLoadCompleted(MoveTemp(ChunkHandle));
 	}
 	else
 	{
 		TWeakObjectPtr<USoundWave> WeakThis = MakeWeakObjectPtr(this);
 
-		// For async cases, we call RequestChunk and request the loaded chunk in the completion callback.
-		IStreamingManager::Get().GetAudioStreamingManager().RequestChunk(Proxy, ChunkIndex, [ThreadToDispatchCallbackOn, WeakThis, OnLoadCompleted, ChunkIndex, CallbackThread](EAudioChunkLoadResult LoadResult)
+		// For async cases, we call RequestChunk and request the loaded chunk in the completion callback
+		IStreamingManager::Get().GetAudioStreamingManager().RequestChunk(GetWorkingSoundWaveData(), ChunkIndex, [ThreadToDispatchCallbackOn, WeakThis, OnLoadCompleted, ChunkIndex, CallbackThread](EAudioChunkLoadResult LoadResult)
 		{
 			auto DispatchOnLoadCompletedCallback = [ThreadToDispatchCallbackOn, OnLoadCompleted, CallbackThread](FAudioChunkHandle&& InHandle)
 			{
@@ -4693,12 +4710,12 @@ void USoundWave::GetHandleForChunkOfAudio(TFunction<void(FAudioChunkHandle&&)> O
 			if (WeakThis.IsValid() && (LoadResult == EAudioChunkLoadResult::Completed || LoadResult == EAudioChunkLoadResult::AlreadyLoaded))
 			{
 				USoundWave* ThisSoundWave = WeakThis.Get();
-				FAudioChunkHandle ChunkHandle = IStreamingManager::Get().GetAudioStreamingManager().GetLoadedChunk(ThisSoundWave->Proxy, ChunkIndex, (BlockOnChunkLoadCompletionCVar != 0));
+				FAudioChunkHandle ChunkHandle = IStreamingManager::Get().GetAudioStreamingManager().GetLoadedChunk(ThisSoundWave->GetWorkingSoundWaveData(), ChunkIndex, (BlockOnChunkLoadCompletionCVar != 0));
 
 				// If we hit this, something went wrong in GetLoadedChunk.
 				if (!ChunkHandle.IsValid())
 				{
-					UE_LOG(LogAudio, Display, TEXT("Failed to retrieve chunk %d from sound %s after successfully requesting it!"), ChunkIndex, *(WeakThis->GetName()));
+					UE_LOGF(LogAudio, Display, "Failed to retrieve chunk %d from sound %ls after successfully requesting it!", ChunkIndex, *(WeakThis->GetName()));
 				}
 				DispatchOnLoadCompletedCallback(MoveTemp(ChunkHandle));
 			}
@@ -4714,8 +4731,7 @@ void USoundWave::GetHandleForChunkOfAudio(TFunction<void(FAudioChunkHandle&&)> O
 
 void USoundWave::RetainCompressedAudio(bool bForceSync /*= false*/)
 {
-	check(SoundWaveDataPtr);
-
+	
 	// Since the zeroth chunk is always inlined and stored in memory,
 	// early exit if we only have one chunk.
 	if (GIsEditor || IsTemplate() || IsRunningDedicatedServer() || !IsStreaming() || !FApp::CanEverRenderAudio() || DisableRetainingCVar || GetNumChunks() <= 1)
@@ -4725,26 +4741,21 @@ void USoundWave::RetainCompressedAudio(bool bForceSync /*= false*/)
 
 	// If the first chunk is already loaded and being retained,
 	// don't kick off another load.
-	if (SoundWaveDataPtr->FirstChunk.IsValid())
+	if (GetWorkingSoundWaveData()->FirstChunk.IsValid())
 	{
 		return;
 	}
 	else if (bForceSync)
 	{
-		if (!Proxy.IsValid())
-		{
-			Proxy = CreateSoundWaveProxy();
-		}
-
-		SoundWaveDataPtr->FirstChunk = IStreamingManager::Get().GetAudioStreamingManager().GetLoadedChunk(Proxy, 1, true);
-		UE_CLOG (Audio::MatchesLogFilter(*GetName()), LogAudioTiming, Verbose, TEXT("RetainCompressedAudio (Sync) on SoundWave: Wave='%s'\tFormat='%s'\tLooping=%s\tChunkSize=%u"), 
-						*SoundWaveDataPtr->GetFName().ToString(),
-						*SoundWaveDataPtr->GetRuntimeFormat().ToString(),
-						ToCStr(LexToString(SoundWaveDataPtr->IsLooping())),
-						SoundWaveDataPtr->FirstChunk.IsValid() ? SoundWaveDataPtr->FirstChunk.Num() : 0
+		GetWorkingSoundWaveData()->FirstChunk = IStreamingManager::Get().GetAudioStreamingManager().GetLoadedChunk(GetWorkingSoundWaveData(), 1, true);
+		UE_CLOGF(Audio::MatchesLogFilter(*GetName()), LogAudioTiming, Verbose, "RetainCompressedAudio (Sync) on SoundWave: Wave='%ls'\tFormat='%ls'\tLooping=%ls\tChunkSize=%u", 
+						*GetWorkingSoundWaveData()->GetFName().ToString(),
+						*GetWorkingSoundWaveData()->GetRuntimeFormat().ToString(),
+						ToCStr(LexToString(GetWorkingSoundWaveData()->IsLooping())),
+						GetWorkingSoundWaveData()->FirstChunk.IsValid() ? GetWorkingSoundWaveData()->FirstChunk.Num() : 0
 					);
 
-		UE_CLOG(!(SoundWaveDataPtr->FirstChunk.IsValid()), LogAudio, Display, TEXT("First chunk was invalid after synchronous load in RetainCompressedAudio(). This was likely because the cache was blown. Sound: %s"), *GetFullName());
+		UE_CLOGF(!(GetWorkingSoundWaveData()->FirstChunk.IsValid()), LogAudio, Display, "First chunk was invalid after synchronous load in RetainCompressedAudio(). This was likely because the cache was blown. Sound: %ls", *GetFullName());
 	}
 	else
 	{
@@ -4758,13 +4769,13 @@ void USoundWave::RetainCompressedAudio(bool bForceSync /*= false*/)
 
 					if (WeakThis.IsValid())
 					{
-						UE_CLOG (Audio::MatchesLogFilter(WeakThis->SoundWaveDataPtr->GetFName()), LogAudioTiming, Verbose, TEXT("Async SetFirstChunk on SoundWave: Wave='%s'\tFormat='%s'\tLooping=%s\tChunkSize=%u"), 
-							*WeakThis->SoundWaveDataPtr->GetFName().ToString(),
-							*WeakThis->SoundWaveDataPtr->GetRuntimeFormat().ToString(),
-							ToCStr(LexToString(WeakThis->SoundWaveDataPtr->IsLooping())),
+						UE_CLOGF(Audio::MatchesLogFilter(WeakThis->GetWorkingSoundWaveData()->GetFName()), LogAudioTiming, Verbose, "Async SetFirstChunk on SoundWave: Wave='%ls'\tFormat='%ls'\tLooping=%ls\tChunkSize=%u",
+							*WeakThis->GetWorkingSoundWaveData()->GetFName().ToString(),
+							*WeakThis->GetWorkingSoundWaveData()->GetRuntimeFormat().ToString(),
+							ToCStr(LexToString(WeakThis->GetWorkingSoundWaveData()->IsLooping())),
 							MovedHandle.Num()
 						);
-						WeakThis->SoundWaveDataPtr->FirstChunk = MoveTemp(MovedHandle);
+						WeakThis->GetWorkingSoundWaveData()->FirstChunk = MoveTemp(MovedHandle);
 					}
 				});
 				
@@ -4776,19 +4787,18 @@ void USoundWave::RetainCompressedAudio(bool bForceSync /*= false*/)
 void USoundWave::ReleaseCompressedAudio()
 {
 	// Here we release the USoundWave's handle to the compressed asset by resetting it.
-	check(SoundWaveDataPtr);
-	SoundWaveDataPtr->FirstChunk = FAudioChunkHandle();
+	GetWorkingSoundWaveData()->FirstChunk = FAudioChunkHandle();
 }
 
 bool USoundWave::IsRetainingAudio()
 {
-	check(SoundWaveDataPtr);
-	return SoundWaveDataPtr->FirstChunk.IsValid();
+	return GetWorkingSoundWaveData()->FirstChunk.IsValid();
 }
 
 void USoundWave::OverrideLoadingBehavior(ESoundWaveLoadingBehavior InLoadingBehavior)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(USoundWave::OverrideLoadingBehavior);
+
 
 	// Don't allow when running the cook commandlet.
 	if (IsRunningCookCommandlet())
@@ -4817,9 +4827,9 @@ void USoundWave::OverrideLoadingBehavior(ESoundWaveLoadingBehavior InLoadingBeha
 
 		// record the new loading behavior
 		// (if this soundwave isn't loaded yet, 
-		// SoundWaveDataPtr->LoadingBehavior will take precedence when it does load)
-		SoundWaveDataPtr->LoadingBehavior = InLoadingBehavior;
-		SoundWaveDataPtr->bLoadingBehaviorOverridden = true;
+		// GetWorkingSoundWaveData()->LoadingBehavior will take precedence when it does load)
+		GetWorkingSoundWaveData()->LoadingBehavior = InLoadingBehavior;
+		GetWorkingSoundWaveData()->bLoadingBehaviorOverridden = true;
 
 		// If we're loading for the cook commandlet, we don't have streamed audio chunks to load.
 		const bool bHasBuiltStreamedAudio = !GetOutermost()->HasAnyPackageFlags(PKG_ReloadingForCooker) && FApp::CanEverRenderAudio();
@@ -4834,23 +4844,14 @@ void USoundWave::OverrideLoadingBehavior(ESoundWaveLoadingBehavior InLoadingBeha
 			}
 			else if (InLoadingBehavior == ESoundWaveLoadingBehavior::PrimeOnLoad)
 			{
+				
 #if WITH_EDITOR
 				// In editor, just make sure that data is available in the local DDC cache for quick access.
 				CachePlatformData(true /* bAsyncCache */);
-
-				if (!Proxy.IsValid() && FApp::CanEverRenderAudio())
-				{
-					Proxy = CreateSoundWaveProxy();
-				}
 #else
 				if (GetNumChunks() > 1 && FApp::CanEverRenderAudio())
 				{
-					if (!Proxy.IsValid())
-					{
-						Proxy = CreateSoundWaveProxy();
-					}
-
-					IStreamingManager::Get().GetAudioStreamingManager().RequestChunk(Proxy, 1, [](EAudioChunkLoadResult) {});
+					IStreamingManager::Get().GetAudioStreamingManager().RequestChunk(GetWorkingSoundWaveData(), 1, [](EAudioChunkLoadResult) {});
 				}
 #endif
 			}
@@ -4893,7 +4894,7 @@ void USoundWave::UpdateAsset(bool bMarkDirty)
 				if (LoadingBehavior == ESoundWaveLoadingBehavior::ForceInline && !GetResourceData())
 				{
 					InitAudioResource(RuntimeFormat);
-					check(SoundWaveDataPtr->ResourceSize > 0);
+					check(GetWorkingSoundWaveData()->ResourceSize > 0);
 				}
 			}
 		}
@@ -4907,22 +4908,28 @@ const FWaveTransformUObjectConfiguration& USoundWave::GetTransformationChainConf
 
 const FWaveTransformUObjectConfiguration& USoundWave::UpdateTransformations()
 {
+	// All TransformationChainConfig are initialized in this UpdateTransformations() and can be modified by transformations
 	TransformationChainConfig = FWaveTransformUObjectConfiguration();
 
 	if (TotalSamples == 0)
 	{
 		UE_LOG(LogAudio, Warning, TEXT("Found %" SIZE_T_FMT " total samples when updating transformations on soundwave %s"), size_t(TotalSamples), *GetNameSafe(this));
-		UE_LOG(LogAudio, Warning, TEXT("Consider reimporting the asset, transformations might not work correctly"));
+		UE_LOGF(LogAudio, Warning, "Consider reimporting the asset, transformations might not work correctly");
 		return TransformationChainConfig;
 	}
+
+	// USoundWave::TotalSamples is named incorrectly and actually represents TotalNumFrames (Duration * SampleRate) 
+	// Can't use Duration * SampleRate here as Duration is updated as the waveform changes length
+	const int32 OriginalNumFrames = FMath::FloorToInt32(TotalSamples);
 
 	TransformationChainConfig.NumChannels = NumChannels;
 	TransformationChainConfig.SampleRate = ImportedSampleRate > 0 ? ImportedSampleRate : GetSampleRateForCurrentPlatform();
 	TransformationChainConfig.StartTime = 0.f;
-	TransformationChainConfig.EndTime = TotalSamples / TransformationChainConfig.SampleRate;
+	TransformationChainConfig.EndTime = OriginalNumFrames / TransformationChainConfig.SampleRate;
 	TransformationChainConfig.WaveCues = CuePoints;
 	TransformationChainConfig.bIsPreviewingLoopRegion = false;
 	TransformationChainConfig.bCachedSoundWaveLoopState = static_cast<bool>(bLooping);
+	TransformationChainConfig.SetOriginalNumFrames(OriginalNumFrames);
 
 	TSet<UClass*> TransformationClassSet;
 	for (int32 i = 0; i < Transformations.Num(); ++i)
@@ -4938,7 +4945,7 @@ const FWaveTransformUObjectConfiguration& USoundWave::UpdateTransformations()
 
 		if (TransformationClassSet.Contains(TransformationClass))
 		{
-			UE_LOG(LogAudio, Warning, TEXT("Can't have more than one %s on a SoundWave"), *TransformationClass->GetName());
+			UE_LOGF(LogAudio, Warning, "Can't have more than one %ls on a SoundWave", *TransformationClass->GetName());
 			Transformation = nullptr;
 
 			break;
@@ -5029,17 +5036,17 @@ void USoundWave::OverwriteSoundWaveDataWithTransformationData(const TArrayView<T
 	{
 		if (!WaveCues.IsEmpty() && !WaveSampleLoops.IsEmpty())
 		{
-			UE_LOG(LogAudio, Warning, TEXT("Files with a channel count > 2 are not currently supported so new cue points or loop regions were not written to the RawData in file: %s"), *GetPathName());
+			UE_LOGF(LogAudio, Warning, "Files with a channel count > 2 are not currently supported so new cue points or loop regions were not written to the RawData in file: %ls", *GetPathName());
 		}
 
 		return;
 	}
 
-	Audio::SoundFileUtils::CreateCueAndSampleChunks(InWaveFileData, WaveFileData, WaveCues, WaveSampleLoops);
-
-	// Update the RawData with the new payload
-	FSharedBuffer Buffer = FSharedBuffer::Clone(WaveFileData.GetData(), WaveFileData.Num());
-	RawData.UpdatePayload(Buffer);
+	if (Audio::SoundFileUtils::CreateCueAndSampleChunks(InWaveFileData, WaveFileData, WaveCues, WaveSampleLoops))
+	{
+		FSharedBuffer Buffer = FSharedBuffer::Clone(WaveFileData.GetData(), WaveFileData.Num());
+		RawData.UpdatePayload(Buffer);
+	}
 }
 
 FWaveformTransformationInfo USoundWave::GetWaveformTransformationInfo() const
@@ -5061,28 +5068,28 @@ FWaveformTransformationInfo USoundWave::GetWaveformTransformationInfo() const
 void USoundWave::CacheInheritedLoadingBehavior() const
 {
 	check(IsInGameThread());
-	check(SoundWaveDataPtr);
+
 
 	// Determine this sound wave's loading behavior and cache it.
 	if (LoadingBehavior != ESoundWaveLoadingBehavior::Inherited)
 	{
 		// If this sound wave specifies it's own loading behavior, use that.
-		if (SoundWaveDataPtr->LoadingBehavior == ESoundWaveLoadingBehavior::Uninitialized)
+		if (GetWorkingSoundWaveData()->LoadingBehavior == ESoundWaveLoadingBehavior::Uninitialized)
 		{
-			SoundWaveDataPtr->LoadingBehavior = LoadingBehavior;
+			GetWorkingSoundWaveData()->LoadingBehavior = LoadingBehavior;
 #if WITH_EDITORONLY_DATA
-			SoundWaveDataPtr->SizeOfFirstAudioChunkInSeconds = SizeOfFirstAudioChunkInSeconds;
+			GetWorkingSoundWaveData()->SizeOfFirstAudioChunkInSeconds = SizeOfFirstAudioChunkInSeconds;
 #endif //WITH_EDITORONLY_DATA
 		}
 	}
- 	else if (SoundWaveDataPtr->bLoadingBehaviorOverridden)
+ 	else if (GetWorkingSoundWaveData()->bLoadingBehaviorOverridden)
  	{
- 		ensureMsgf(SoundWaveDataPtr->LoadingBehavior != ESoundWaveLoadingBehavior::Inherited, TEXT("SoundCue set loading behavior to Inherited on SoudWave: %s"), *GetFullName());
+ 		ensureMsgf(GetWorkingSoundWaveData()->LoadingBehavior != ESoundWaveLoadingBehavior::Inherited, TEXT("SoundCue set loading behavior to Inherited on SoudWave: %s"), *GetFullName());
  	}
 	else
 	{
 		// if this is true then the behavior should not be Inherited here
-		check(!SoundWaveDataPtr->bLoadingBehaviorOverridden);
+		check(!GetWorkingSoundWaveData()->bLoadingBehaviorOverridden);
 
 		USoundClass* CurrentSoundClass = GetSoundClass();
 		ESoundWaveLoadingBehavior SoundClassLoadingBehavior = ESoundWaveLoadingBehavior::Inherited;
@@ -5105,18 +5112,19 @@ void USoundWave::CacheInheritedLoadingBehavior() const
 
 			// override this loading behavior w/ our default
 			SoundClassLoadingBehavior = DefaultLoadingBehavior;
-			SoundWaveDataPtr->bLoadingBehaviorOverridden = true;
+			GetWorkingSoundWaveData()->bLoadingBehaviorOverridden = true;
 		}
 
-		SoundWaveDataPtr->LoadingBehavior = SoundClassLoadingBehavior;
+		GetWorkingSoundWaveData()->LoadingBehavior = SoundClassLoadingBehavior;
 #if WITH_EDITORONLY_DATA		
-		SoundWaveDataPtr->SizeOfFirstAudioChunkInSeconds = SoundClassSizeOfFirstAudioChunkInSeconds;
+		GetWorkingSoundWaveData()->SizeOfFirstAudioChunkInSeconds = SoundClassSizeOfFirstAudioChunkInSeconds;
 #endif //WITH_EDITORONLY_DATA		
 	}
 }
 
 void USoundWave::SerializeCuePoints(FArchive& Ar, const bool bIsLoadingFromCookedArchive)
 {
+	
 	TArray<FSoundWaveCuePoint> PlatformCuePoints;
 #if WITH_EDITORONLY_DATA
 	if (Ar.IsCooking())
@@ -5152,7 +5160,7 @@ void USoundWave::SerializeCuePoints(FArchive& Ar, const bool bIsLoadingFromCooke
 	}
 	else if (Ar.IsLoading() && !bIsLoadingFromCookedArchive)
 	{
-		SoundWaveDataPtr->SetAllCuePoints(GetCuePointsScaledForSampleRate(GetSampleRateForCurrentPlatform()));
+		GetWorkingSoundWaveData()->SetAllCuePoints(GetCuePointsScaledForSampleRate(GetSampleRateForCurrentPlatform()));
 
 		return;
 	}
@@ -5165,7 +5173,7 @@ void USoundWave::SerializeCuePoints(FArchive& Ar, const bool bIsLoadingFromCooke
 
 	if (bIsLoadingFromCookedArchive)
 	{
-		SoundWaveDataPtr->SetAllCuePoints(PlatformCuePoints);
+		GetWorkingSoundWaveData()->SetAllCuePoints(PlatformCuePoints);
 	}
 }
 
@@ -5188,23 +5196,22 @@ bool USoundWave::CanVisualizeAsset() const
 
 ESoundWaveLoadingBehavior USoundWave::GetLoadingBehavior(bool bCheckSoundClasses /*= true*/) const
 {
-	checkf(!bCheckSoundClasses || SoundWaveDataPtr->LoadingBehavior != ESoundWaveLoadingBehavior::Uninitialized,
+	checkf(!bCheckSoundClasses || GetWorkingSoundWaveData()->LoadingBehavior != ESoundWaveLoadingBehavior::Uninitialized,
 		TEXT("Calling GetLoadingBehavior() is only valid if bCheckSoundClasses is false (which it %s) or CacheInheritedLoadingBehavior has already been called on the game thread. (SoundWave: %s)")
 		, bCheckSoundClasses ? TEXT("is not") : TEXT("is"), *GetFullName());
 
-	check(SoundWaveDataPtr);
 
 	if (!bCheckSoundClasses)
 	{
-		if ((LoadingBehavior != ESoundWaveLoadingBehavior::Inherited && !SoundWaveDataPtr->bLoadingBehaviorOverridden))
+		if ((LoadingBehavior != ESoundWaveLoadingBehavior::Inherited && !GetWorkingSoundWaveData()->bLoadingBehaviorOverridden))
 		{
 			// If this sound wave specifies it's own loading behavior, use that.
 			return LoadingBehavior;
 		}
-		else if (SoundWaveDataPtr->bLoadingBehaviorOverridden)
+		else if (GetWorkingSoundWaveData()->bLoadingBehaviorOverridden)
 		{
 			// If this sound wave has already had it's loading behavior cached from soundclasses or soundcues, use that.
-			return SoundWaveDataPtr->LoadingBehavior;
+			return GetWorkingSoundWaveData()->LoadingBehavior;
 		}
 		else
 		{
@@ -5213,302 +5220,343 @@ ESoundWaveLoadingBehavior USoundWave::GetLoadingBehavior(bool bCheckSoundClasses
 			return DefaultSoundWaveBehavior;
 		}
 	}
-	else if (SoundWaveDataPtr->LoadingBehavior == ESoundWaveLoadingBehavior::Uninitialized)
+	else if (GetWorkingSoundWaveData()->LoadingBehavior == ESoundWaveLoadingBehavior::Uninitialized)
 	{
 		CacheInheritedLoadingBehavior();
 	}
 
 	// We should have resolved by now.
-	ensure(SoundWaveDataPtr->LoadingBehavior != ESoundWaveLoadingBehavior::Inherited);
-	return SoundWaveDataPtr->LoadingBehavior;
+	ensure(GetWorkingSoundWaveData()->LoadingBehavior != ESoundWaveLoadingBehavior::Inherited);
+	return GetWorkingSoundWaveData()->LoadingBehavior;
 }
 
+FSoundWaveProxy::FSoundWaveProxy() = default;
+
 FSoundWaveProxy::FSoundWaveProxy(USoundWave* InWave)
-	: SoundWaveDataPtr(InWave->SoundWaveDataPtr)
+{
+	check(InWave);
+	InitializeFromWave(*InWave);
+}
+
+void FSoundWaveProxy::InitializeFromWave(USoundWave& InWave)
 {
 	LLM_SCOPE(ELLMTag::AudioSoundWaveProxies);
 
 	// this should have been allocated by the USoundWave and should always be valid
-	check(SoundWaveDataPtr);
 
-	bool bIsStreaming = InWave->IsStreaming(nullptr);
+	bool bIsStreaming = InWave.IsStreaming(nullptr);
 
 	// non-streaming sources need resource data initialized before the FSoundWaveProxy
 	// can be used. 
-	if (!InWave->InitAudioResource(SoundWaveDataPtr->GetRuntimeFormat()) && !bIsStreaming)
+	if (!InWave.InitAudioResource(InWave.GetRuntimeFormat()) && !bIsStreaming)
 	{
-		UE_LOG(LogAudio, Warning, TEXT("FSoundWaveProxy failed to InitAudioResource: %s, format %s"), *InWave->GetName(), *WriteToString<64>(SoundWaveDataPtr->GetRuntimeFormat()));
+		UE_LOG(LogAudio, Warning, TEXT("FSoundWaveProxy failed to InitAudioResource: %s, format %s"), *InWave.GetName(), *WriteToString<64>(InWave.GetRuntimeFormat()));
 	}
 
 	// We must either be able to stream data, or have the data already.
 	
-	bool bHasResourceData = SoundWaveDataPtr->GetResourceSize() > 0;
+	bool bHasResourceData = InWave.GetResourceSize() > 0;
 
 	check(bIsStreaming || bHasResourceData);
 	if (!bIsStreaming && !bHasResourceData)
 	{
-		UE_LOG(LogAudio, Warning, TEXT("FSoundWaveProxy doesn't have audio data! bIsStreaming = %d, bHasResourceData = %d, Sound = %s"), bIsStreaming, bHasResourceData, *InWave->GetName());
+		UE_LOGF(LogAudio, Warning, "FSoundWaveProxy doesn't have audio data! bIsStreaming = %d, bHasResourceData = %d, Sound = %ls", bIsStreaming, bHasResourceData, *InWave.GetName());
 	}
-	TypeHash = ::GetTypeHash(InWave);
+	TypeHash = ::GetTypeHash(&InWave);
 }
-
-FSoundWaveProxy::FSoundWaveProxy(const FSoundWaveProxy& Other) = default;
 
 FSoundWaveProxy::~FSoundWaveProxy()
 {
 }
 
+TSharedRef<FSoundWaveProxy> FSoundWaveProxy::CreateNonUpdatingCopy(const TSharedRef<const FSoundWaveProxy>& Other)
+{
+	TSharedRef<FSoundWaveProxy> Result = MakeShared<FSoundWaveProxy>();
+	Result->PublishedSoundWaveData = Other->PublishedSoundWaveData;
+	
+	return Result;
+}
+
+TSharedRef<const FSoundWaveProxy> FSoundWaveProxy::CreateNonUpdatingCopy(const TSharedRef<const FSoundWaveData>& Other)
+{
+	TSharedRef<FSoundWaveProxy> Result = MakeShared<FSoundWaveProxy>();
+	Result->PublishedSoundWaveData = ConstCastSharedRef<FSoundWaveData>(Other);
+	
+	return Result;
+}
+
+TSharedRef<const FSoundWaveData> FSoundWaveProxy::GetSoundWaveDataRef() const
+{
+	// if UE_USOUNDWAVE_HOT_RELOADING_ENABLED is false,
+	// all readers have their own copy of the shared ref
+	// that we are not updating (no need for lock)
+#if UE_USOUNDWAVE_HOT_RELOADING_ENABLED
+	FReadScopeLock Lock(PublishedSoundWaveDataLock);
+#endif // #if UE_USOUNDWAVE_HOT_RELOADING_ENABLED
+	return PublishedSoundWaveData;
+}
+
+#if UE_USOUNDWAVE_HOT_RELOADING_ENABLED
+bool FSoundWaveProxy::IsLatestData(const FSoundWaveData* InData) const
+{
+	return InData == &(PublishedSoundWaveData.Get());
+}
+#endif // #if UE_USOUNDWAVE_HOT_RELOADING_ENABLED
+
+#if UE_USOUNDWAVE_HOT_RELOADING_ENABLED
+// note: there are still some things the USoundWave will update
+// on existing proxies (i.e. certain flags). Letting these pointers alias 
+// after "Publish()" is intentional for now.
+void FSoundWaveProxy::Publish(const TSharedRef<FSoundWaveData>& InNewData)
+{
+	FWriteScopeLock Lock(PublishedSoundWaveDataLock);
+	PublishedSoundWaveData = InNewData;
+}
+#endif // #if UE_USOUNDWAVE_HOT_RELOADING_ENABLED
 
 #if WITH_EDITOR
+// (deprecated, 5.8)
 int32 FSoundWaveProxy::GetCurrentChunkRevision() const
 {
-	check(SoundWaveDataPtr);
-	return SoundWaveDataPtr->GetCurrentChunkRevision();
+	return PublishedSoundWaveData->GetCurrentChunkRevision();
 }
 #endif // #if WITH_EDITOR
 
+// (deprecated, 5.8)
 FStreamedAudioChunk& FSoundWaveProxy::GetChunk(uint32 ChunkIndex)
 {
-	check(SoundWaveDataPtr);
-	return SoundWaveDataPtr->GetChunk(ChunkIndex);
+	return PublishedSoundWaveData->GetChunk(ChunkIndex);
 }
 
+// (deprecated, 5.8)
 int32 FSoundWaveProxy::GetChunkFromDDC(int32 ChunkIndex, uint8** OutChunkData, bool bMakeSureChunkIsLoaded)
 {
-	check(SoundWaveDataPtr);
-	return SoundWaveDataPtr->GetChunkFromDDC(ChunkIndex, OutChunkData, bMakeSureChunkIsLoaded);
+	return PublishedSoundWaveData->GetChunkFromDDC(ChunkIndex, OutChunkData, bMakeSureChunkIsLoaded);
 }
 
 #if WITH_EDITORONLY_DATA
+// (deprecated, 5.8)
 FString FSoundWaveProxy::GetDerivedDataKey() const
 {
-	check(SoundWaveDataPtr);
-	return SoundWaveDataPtr->GetDerivedDataKey();
+	return PublishedSoundWaveData->GetDerivedDataKey();
 }
 #endif // #if WITH_EDITORONLY_DATA
 
+// (deprecated, 5.8)
 int32 FSoundWaveProxy::GetResourceSize() const
 {
-	check(SoundWaveDataPtr);
-	return SoundWaveDataPtr->GetResourceSize();
+	return PublishedSoundWaveData->GetResourceSize();
 }
 
+// (deprecated, 5.8)
 const uint8* FSoundWaveProxy::GetResourceData() const
 {
-	check(SoundWaveDataPtr);
-	return SoundWaveDataPtr->GetResourceData();
+	return PublishedSoundWaveData->GetResourceData();
 }
-
-const FSoundWavePtr FSoundWaveProxy::GetSoundWaveData()
-{
-	check(SoundWaveDataPtr);
-	return SoundWaveDataPtr;
-}
-
+// (deprecated, 5.8)
 void FSoundWaveProxy::ReleaseCompressedAudio()
 {
-	check(SoundWaveDataPtr);
-	return SoundWaveDataPtr->ReleaseCompressedAudio();
+	return PublishedSoundWaveData->ReleaseCompressedAudio();
 }
 
+// (deprecated, 5.8)
 bool FSoundWaveProxy::LoadZerothChunk()
 {
-	check(SoundWaveDataPtr);
-	return SoundWaveDataPtr->LoadZerothChunk();
+	return PublishedSoundWaveData->LoadZerothChunk();
 }
 
+// (deprecated, 5.8)
 bool FSoundWaveProxy::GetChunkData(int32 ChunkIndex, uint8** OutChunkData, bool bMakeSureChunkIsLoaded)
 {
-	check(SoundWaveDataPtr);
-	return SoundWaveDataPtr->GetChunkData(ChunkIndex, OutChunkData, bMakeSureChunkIsLoaded);
+	return PublishedSoundWaveData->GetChunkData(ChunkIndex, OutChunkData, bMakeSureChunkIsLoaded);
 }
 
+// (deprecated, 5.8)
 const FName& FSoundWaveProxy::GetFName() const
 {
-	check(SoundWaveDataPtr);
-	return SoundWaveDataPtr->GetFName();
+	return PublishedSoundWaveData->GetFName();
 }
 
+// (deprecated, 5.8)
 const FName& FSoundWaveProxy::GetPackageName() const
 {
-	check(SoundWaveDataPtr);
-	return SoundWaveDataPtr->GetPackageName();
+	return PublishedSoundWaveData->GetPackageName();
 }
 
+// (deprecated, 5.8)
 const FName& FSoundWaveProxy::GetRuntimeFormat() const
 {
-	check(SoundWaveDataPtr);
-	return SoundWaveDataPtr->GetRuntimeFormat();
+	return PublishedSoundWaveData->GetRuntimeFormat();
 }
 
+// (deprecated, 5.8)
 const FObjectKey& FSoundWaveProxy::GetFObjectKey() const
 {
-	check(SoundWaveDataPtr);
-	return SoundWaveDataPtr->GetFObjectKey();
+	return PublishedSoundWaveData->GetFObjectKey();
 }
 
+// (deprecated, 5.8)
 float FSoundWaveProxy::GetDuration() const
 {
-	check(SoundWaveDataPtr);
-	return SoundWaveDataPtr->GetDuration();
+	return PublishedSoundWaveData->GetDuration();
 }
 
+// (deprecated, 5.8)
 float FSoundWaveProxy::GetSampleRate() const
 {
-	check(SoundWaveDataPtr);
-	return SoundWaveDataPtr->GetSampleRate();
+	return PublishedSoundWaveData->GetSampleRate();
 }
 
+// (deprecated, 5.8)
 int32 FSoundWaveProxy::GetNumFrames() const
 {
-	check(SoundWaveDataPtr);
-	return SoundWaveDataPtr->GetNumFrames();
+	return PublishedSoundWaveData->GetNumFrames();
 }
 
+// (deprecated, 5.8)
 uint32 FSoundWaveProxy::GetNumChunks() const
 {
-	check(SoundWaveDataPtr);
-	return SoundWaveDataPtr->GetNumChunks();
+	return PublishedSoundWaveData->GetNumChunks();
 }
 
+// (deprecated, 5.8)
 uint32 FSoundWaveProxy::GetNumChannels() const
 {
-	check(SoundWaveDataPtr);
-	return SoundWaveDataPtr->GetNumChannels();
+	return PublishedSoundWaveData->GetNumChannels();
 }
 
+// (deprecated, 5.8)
 uint32 FSoundWaveProxy::GetSizeOfChunk(uint32 ChunkIndex) const
 {
-	check(SoundWaveDataPtr);
-	return SoundWaveDataPtr->GetSizeOfChunk(ChunkIndex);
+	return PublishedSoundWaveData->GetSizeOfChunk(ChunkIndex);
 }
 
+// (deprecated, 5.8)
 const TArray<FSoundWaveCuePoint>& FSoundWaveProxy::GetCuePoints() const
 {
-	check(SoundWaveDataPtr);
-	return SoundWaveDataPtr->GetCuePoints();
+	return PublishedSoundWaveData->GetCuePoints();
 }
 
+// (deprecated, 5.8)
 const TArray<FSoundWaveCuePoint>& FSoundWaveProxy::GetLoopRegions() const
 {
-	check(SoundWaveDataPtr);
-	return SoundWaveDataPtr->GetLoopRegions();
+	return PublishedSoundWaveData->GetLoopRegions();
+}
+// (deprecated, 5.8)
+bool FSoundWaveProxy::IsLooping() const
+{
+	return PublishedSoundWaveData->IsLooping();
 }
 
+// (deprecated, 5.8)
+bool FSoundWaveProxy::IsTemplate() const
+{
+	return PublishedSoundWaveData->IsTemplate();
+}
+
+// (deprecated, 5.8)
+bool FSoundWaveProxy::IsStreaming() const
+{
+	return PublishedSoundWaveData->IsStreaming();
+}
+
+// (deprecated, 5.8)
+bool FSoundWaveProxy::IsRetainingAudio() const
+{
+	return PublishedSoundWaveData->IsRetainingAudio();
+}
+
+// (deprecated, 5.8)
+bool FSoundWaveProxy::ShouldUseStreamCaching() const
+{
+	return PublishedSoundWaveData->ShouldUseStreamCaching();
+}
+
+// (deprecated, 5.8)
+bool FSoundWaveProxy::IsSeekable() const
+{
+	return PublishedSoundWaveData->IsSeekable();
+}
+
+// (deprecated, 5.8)
+bool FSoundWaveProxy::IsZerothChunkDataLoaded() const
+{
+	return PublishedSoundWaveData->IsZerothChunkDataLoaded();
+}
+
+// (deprecated, 5.8)
+bool FSoundWaveProxy::WasLoadingBehaviorOverridden() const
+{
+	return PublishedSoundWaveData->WasLoadingBehaviorOverridden();
+}
+
+// (deprecated, 5.8)
+bool FSoundWaveProxy::HasCompressedData(FName Format, ITargetPlatform* TargetPlatform) const
+{
+	return PublishedSoundWaveData->HasCompressedData(Format, TargetPlatform);
+}
+
+// (deprecated, 5.8)
+ESoundWaveLoadingBehavior FSoundWaveProxy::GetLoadingBehavior() const
+{
+	return PublishedSoundWaveData->GetLoadingBehavior();
+}
+
+// (deprecated, 5.8)
+const TArrayView<uint8> FSoundWaveProxy::GetZerothChunkDataView() const
+{
+	return PublishedSoundWaveData->GetZerothChunkDataView();
+}
+
+// (deprecated, 5.8)
+FByteBulkData* FSoundWaveProxy::GetCompressedData(FName Format, const FPlatformAudioCookOverrides* CompressionOverrides)
+{
+	return PublishedSoundWaveData->GetCompressedData(Format, CompressionOverrides);
+}
+
+// (deprecated, 5.8)
 const TArray<FSoundWaveCuePoint> FSoundWaveProxy::GetCuePointsAndLoopRegions() const
 {
-	check(SoundWaveDataPtr);
 	
 	TArray<FSoundWaveCuePoint> CuePointsAndLoopRegions;
-	CuePointsAndLoopRegions.Reserve(SoundWaveDataPtr->GetLoopRegions().Num() + SoundWaveDataPtr->GetCuePoints().Num());
+	CuePointsAndLoopRegions.Reserve(PublishedSoundWaveData->GetLoopRegions().Num() + PublishedSoundWaveData->GetCuePoints().Num());
 
 	// Previously loops had two cue points (one marked as a cue point, the other a loop region),
 	// now they only have one that is marked as a loop region so we need to append Loop Regions.
 	// Append must happen in this order to maintain the label for loops that were imported before the fix because
 	// meta sounds will pick only one cue point to render if they have matching frames.
-	CuePointsAndLoopRegions.Append(SoundWaveDataPtr->GetLoopRegions());
-	CuePointsAndLoopRegions.Append(SoundWaveDataPtr->GetCuePoints());
+	CuePointsAndLoopRegions.Append(PublishedSoundWaveData->GetLoopRegions());
+	CuePointsAndLoopRegions.Append(PublishedSoundWaveData->GetCuePoints());
 	
 	return CuePointsAndLoopRegions;
 }
 
-bool FSoundWaveProxy::IsLooping() const
-{
-	check(SoundWaveDataPtr);
-	return SoundWaveDataPtr->IsLooping();
-}
-
-bool FSoundWaveProxy::IsTemplate() const
-{
-	check(SoundWaveDataPtr);
-	return SoundWaveDataPtr->IsTemplate();
-}
-
-bool FSoundWaveProxy::IsStreaming() const
-{
-	check(SoundWaveDataPtr);
-	return SoundWaveDataPtr->IsStreaming();
-}
-
-bool FSoundWaveProxy::IsRetainingAudio() const
-{
-	check(SoundWaveDataPtr);
-	return SoundWaveDataPtr->IsRetainingAudio();
-}
-
-bool FSoundWaveProxy::ShouldUseStreamCaching() const
-{
-	check(SoundWaveDataPtr);
-	return SoundWaveDataPtr->ShouldUseStreamCaching();
-}
-
-bool FSoundWaveProxy::IsSeekable() const
-{
-	check(SoundWaveDataPtr);
-	return SoundWaveDataPtr->IsSeekable();
-}
-
-
-bool FSoundWaveProxy::IsZerothChunkDataLoaded() const
-{
-	check(SoundWaveDataPtr);
-	return SoundWaveDataPtr->IsZerothChunkDataLoaded();
-}
-
-bool FSoundWaveProxy::WasLoadingBehaviorOverridden() const
-{
-	check(SoundWaveDataPtr);
-	return SoundWaveDataPtr->WasLoadingBehaviorOverridden();
-}
-
-bool FSoundWaveProxy::HasCompressedData(FName Format, ITargetPlatform* TargetPlatform) const
-{
-	check(SoundWaveDataPtr);
-	return SoundWaveDataPtr->HasCompressedData(Format, TargetPlatform);
-}
-
-ESoundWaveLoadingBehavior FSoundWaveProxy::GetLoadingBehavior() const
-{
-	check(SoundWaveDataPtr);
-	return SoundWaveDataPtr->GetLoadingBehavior();
-}
-
-const TArrayView<uint8> FSoundWaveProxy::GetZerothChunkDataView() const
-{
-	check(SoundWaveDataPtr);
-	return SoundWaveDataPtr->GetZerothChunkDataView();
-}
-
-FByteBulkData* FSoundWaveProxy::GetCompressedData(FName Format, const FPlatformAudioCookOverrides* CompressionOverrides)
-{
-	check(SoundWaveDataPtr);
-	return SoundWaveDataPtr->GetCompressedData(Format, CompressionOverrides);
-}
-
+// (deprecated, 5.8)
 TArrayView<const uint8> FSoundWaveProxy::GetZerothChunk(const FSoundWaveProxyPtr& SoundWaveProxy, bool bForImmediatePlayback)
 {
 	if (ensure(SoundWaveProxy.IsValid()))
 	{
+		const FSoundWaveData& SoundWaveData = *(SoundWaveProxy->GetSoundWaveDataRef());
 		if (GIsEditor)
 		{
-			SoundWaveProxy->LoadZerothChunk();
+			SoundWaveData.LoadZerothChunk();
 		}
 
-		if (SoundWaveProxy->IsZerothChunkDataLoaded())
+		if (SoundWaveData.IsZerothChunkDataLoaded())
 		{
-			if (SoundWaveProxy->SoundWaveDataPtr->ShouldUseStreamCaching())
+			if (SoundWaveData.ShouldUseStreamCaching())
 			{
-				if (SoundWaveProxy->GetNumChunks() > 1)
+				if (SoundWaveData.GetNumChunks() > 1)
 				{
 					// Prime first chunk for playback
-					IStreamingManager::Get().GetAudioStreamingManager().RequestChunk(SoundWaveProxy, 1, [](EAudioChunkLoadResult InResult) {}, ENamedThreads::AnyThread, bForImmediatePlayback);
+					IStreamingManager::Get().GetAudioStreamingManager().RequestChunk(SoundWaveData.AsShared(), 1, [](EAudioChunkLoadResult InResult) {}, ENamedThreads::AnyThread, bForImmediatePlayback);
 				}
 
-				return SoundWaveProxy->GetZerothChunkDataView();
+				return SoundWaveData.GetZerothChunkDataView();
 			}
 			else
 			{
-				FAudioChunkHandle ChunkHandle = IStreamingManager::Get().GetAudioStreamingManager().GetLoadedChunk(SoundWaveProxy, 0);
+				FAudioChunkHandle ChunkHandle = IStreamingManager::Get().GetAudioStreamingManager().GetLoadedChunk(SoundWaveData.AsShared(), 0);
 				return TArrayView<const uint8>(ChunkHandle.GetData(), ChunkHandle.Num());
 			}
 		}
@@ -5519,20 +5567,17 @@ TArrayView<const uint8> FSoundWaveProxy::GetZerothChunk(const FSoundWaveProxyPtr
 
 void USoundWave::SetError(const TCHAR* InErrorMsg)
 {
-	check(SoundWaveDataPtr);
-	SoundWaveDataPtr->SetError(InErrorMsg);
+	GetWorkingSoundWaveData()->SetError(InErrorMsg);
 }
 
 void USoundWave::ResetError()
 {
-	check(SoundWaveDataPtr);
-	SoundWaveDataPtr->ResetError();
+	GetWorkingSoundWaveData()->ResetError();
 }
 
 bool USoundWave::HasError() const
 {
-	check(SoundWaveDataPtr);
-	return SoundWaveDataPtr->HasError();
+	return GetWorkingSoundWaveData()->HasError();
 }
 
 #if WITH_EDITORONLY_DATA
@@ -5541,7 +5586,7 @@ TFuture<FSharedBuffer> USoundWave::FEditorAudioBulkData::GetPayload(const EPaylo
 	if (SoundWave == nullptr)
 	{
 		// Sanity - should never happen! Just forward the data.
-		UE_LOG(LogAudio, Error, TEXT("SoundWave pointer is null in FEditorAudioBulkData!"));
+		UE_LOGF(LogAudio, Error, "SoundWave pointer is null in FEditorAudioBulkData!");
 		return RawData.GetPayload();
 	}
 
@@ -5583,7 +5628,7 @@ TFuture<FSharedBuffer> USoundWave::FEditorAudioBulkData::GetPayload(const EPaylo
 			FMutableMemoryView ChannelPayload = MutablePayload.Mid(SoundWave->ChannelOffsets[i], SoundWave->ChannelSizes[i]);
 			if (ChannelPayload.GetSize() != SoundWave->ChannelSizes[i])
 			{
-				UE_LOG(LogAudio, Error, TEXT("Sound wave payload in asset %s has inconsitent multi channel size for channel %d: ChannelSizes = %d, Available: %lld. Attempting to continue..."),
+				UE_LOGF(LogAudio, Error, "Sound wave payload in asset %ls has inconsitent multi channel size for channel %d: ChannelSizes = %d, Available: %lld. Attempting to continue...",
 					*SoundWave->GetName(), i, SoundWave->ChannelSizes[i], ChannelPayload.GetSize());
 
 				// On import we fail here, not sure what to do other than try and continue. Presumably this will die
@@ -5592,7 +5637,7 @@ TFuture<FSharedBuffer> USoundWave::FEditorAudioBulkData::GetPayload(const EPaylo
 
 			if (!WaveInfo.ReadWaveInfo((const uint8*)ChannelPayload.GetData(), ChannelPayload.GetSize()))
 			{
-				UE_LOG(LogAudio, Error, TEXT("Sound wave payload in asset %s failed to parse channel %d as a wave!"), *SoundWave->GetName(), i);
+				UE_LOGF(LogAudio, Error, "Sound wave payload in asset %ls failed to parse channel %d as a wave!", *SoundWave->GetName(), i);
 			}
 			else if (*WaveInfo.pFormatTag == FWaveModInfo::WAVE_INFO_FORMAT_OODLE_WAVE)
 			{
@@ -5610,7 +5655,7 @@ TFuture<FSharedBuffer> USoundWave::FEditorAudioBulkData::GetPayload(const EPaylo
 	{
 		if (!WaveInfo.ReadWaveInfo((const uint8*)MutablePayload.GetData(), MutablePayload.GetSize())) 
 		{
-			UE_LOG(LogAudio, Error, TEXT("Sound wave payload in asset %s failed to parse as a wave!"), *SoundWave->GetName());
+			UE_LOGF(LogAudio, Error, "Sound wave payload in asset %ls failed to parse as a wave!", *SoundWave->GetName());
 		}
 		else if (*WaveInfo.pFormatTag == FWaveModInfo::WAVE_INFO_FORMAT_OODLE_WAVE)
 		{
@@ -5635,7 +5680,7 @@ void USoundWave::FEditorAudioBulkData::UpdatePayload(FSharedBuffer InPayload, UO
 	if (SoundWave == nullptr)
 	{
 		// Sanity - should never happen! Just forward the data.
-		UE_LOG(LogAudio, Error, TEXT("SoundWave pointer is null in UpdatePayload!"));
+		UE_LOGF(LogAudio, Error, "SoundWave pointer is null in UpdatePayload!");
 		return RawData.UpdatePayload(InPayload, nullptr);
 	}
 
@@ -5666,7 +5711,7 @@ void USoundWave::FEditorAudioBulkData::UpdatePayload(FSharedBuffer InPayload, UO
 			FMutableMemoryView ChannelPayload = MutablePayload.Mid(SoundWave->ChannelOffsets[i], SoundWave->ChannelSizes[i]);
 			if (ChannelPayload.GetSize() != SoundWave->ChannelSizes[i])
 			{
-				UE_LOG(LogAudio, Error, TEXT("New sound wave payload in asset %s has inconsistent multi channel size for channel %d: ChannelSizes = %d, Available: %lld, payload not updated."),
+				UE_LOGF(LogAudio, Error, "New sound wave payload in asset %ls has inconsistent multi channel size for channel %d: ChannelSizes = %d, Available: %lld, payload not updated.",
 					*SoundWave->GetName(), i, SoundWave->ChannelSizes[i], ChannelPayload.GetSize());	
 				return;
 			}
@@ -5674,7 +5719,7 @@ void USoundWave::FEditorAudioBulkData::UpdatePayload(FSharedBuffer InPayload, UO
 			FWaveModInfo WaveInfo;
 			if (!WaveInfo.ReadWaveInfo((const uint8*)ChannelPayload.GetData(), ChannelPayload.GetSize()))
 			{
-				UE_LOG(LogAudio, Error, TEXT("New sound wave payload failed to parse channel %d as a wave in asset %s! Payload not updated!"), i, *SoundWave->GetFullName());
+				UE_LOGF(LogAudio, Error, "New sound wave payload failed to parse channel %d as a wave in asset %ls! Payload not updated!", i, *SoundWave->GetFullName());
 				return;
 			}
 
@@ -5692,7 +5737,7 @@ void USoundWave::FEditorAudioBulkData::UpdatePayload(FSharedBuffer InPayload, UO
 			}
 			else
 			{
-				UE_LOG(LogAudio, Error, TEXT("New sound wave payload isn't PCM format for channel %d in asset %s (reported = %d) - payload not updated!"), i, *SoundWave->GetFullName(), *WaveInfo.pFormatTag);
+				UE_LOGF(LogAudio, Error, "New sound wave payload isn't PCM format for channel %d in asset %ls (reported = %d) - payload not updated!", i, *SoundWave->GetFullName(), *WaveInfo.pFormatTag);
 				return;
 			}
 		}
@@ -5702,7 +5747,7 @@ void USoundWave::FEditorAudioBulkData::UpdatePayload(FSharedBuffer InPayload, UO
 		FWaveModInfo WaveInfo;
 		if (!WaveInfo.ReadWaveInfo((const uint8*)MutablePayload.GetData(), MutablePayload.GetSize(), 0)) 
 		{
-			UE_LOG(LogAudio, Error, TEXT("USoundWave new payload failed to parse as a wave in asset %s! Payload not updated!"), *SoundWave->GetName());
+			UE_LOGF(LogAudio, Error, "USoundWave new payload failed to parse as a wave in asset %ls! Payload not updated!", *SoundWave->GetName());
 			return;
 		}		
 		
@@ -5721,7 +5766,7 @@ void USoundWave::FEditorAudioBulkData::UpdatePayload(FSharedBuffer InPayload, UO
 		}
 		else
 		{
-			UE_LOG(LogAudio, Error, TEXT("New sound wave payload isn't PCM format in asset %s (reported = %d) - payload not updated!"), *SoundWave->GetFullName(), *WaveInfo.pFormatTag);
+			UE_LOGF(LogAudio, Error, "New sound wave payload isn't PCM format in asset %ls (reported = %d) - payload not updated!", *SoundWave->GetFullName(), *WaveInfo.pFormatTag);
 			return;
 		}
 	}

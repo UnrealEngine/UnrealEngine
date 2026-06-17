@@ -34,10 +34,15 @@ FLandmarkConfigIdentityHelper::FLandmarkConfigIdentityHelper()
 		"pt_tooth_lower", "crv_brow_upper_l", "crv_brow_lower_l", "crv_brow_intermediate_l", "crv_brow_upper_r", "crv_brow_lower_r", "crv_brow_intermediate_r", "crv_eyefold_l", "crv_eyefold_r",
 		"pt_left_contact", "pt_right_contact"
 	};
+	
+	NeutralNoBrowsIrisPoseCurveExclusionList = NeutralPoseCurveExclusionList;
+	NeutralNoBrowsIrisPoseCurveExclusionList.Append({"crv_brow_upper_l", "crv_brow_lower_l", "crv_brow_intermediate_l", "crv_brow_upper_r", "crv_brow_lower_r", "crv_brow_intermediate_r", "crv_iris_l", "crv_iris_r",});
+	NeutralNoBrowsPoseGroupExclusionList = NeutralPoseGroupExclusionList;;
+	NeutralNoBrowsPoseGroupExclusionList.Append({"brow_l", "brow_r"});
 
 	if (!LoadCurvesAndLandmarksFromJson(TEXT("curves_config.json")) || !LoadGroupsFromJson(TEXT("curve_groups.json")))
 	{
-		UE_LOG(LogMetaHumanIdentity, Error, TEXT("Failed to load curve data for the outliner"));
+		UE_LOGF(LogMetaHumanIdentity, Error, "Failed to load curve data for the outliner");
 	}
 }
 
@@ -63,21 +68,19 @@ bool FLandmarkConfigIdentityHelper::LoadCurvesAndLandmarksFromJson(const FString
 
 	if (FJsonSerializer::Deserialize(JsonReader, JsonObject) && JsonObject.IsValid())
 	{
-		TMap<FString, TSharedPtr<FJsonValue>> TopLevelValues = JsonObject->Values;
-
-		if (TSharedPtr<FJsonValue>* ConfigDataEntry = TopLevelValues.Find("data"))
+		if (const TSharedPtr<FJsonValue> ConfigDataEntry = JsonObject->GetFieldUntyped(TEXT("data")); ConfigDataEntry.IsValid())
 		{
-			TMap<FString, TSharedPtr<FJsonValue>> ConfigCurveDataMap = (*ConfigDataEntry)->AsObject()->Values;
+			const TMap<FJsonObject::FStringType, TSharedPtr<FJsonValue>>& ConfigCurveDataMap = ConfigDataEntry->AsObject()->Values;
 			PopulateMarkerDataFromConfig(ConfigCurveDataMap);
 		}
 		else
 		{
-			UE_LOG(LogMetaHumanIdentity, Error, TEXT("Unable to parse curves_config.json. The config does not contain data field"));
+			UE_LOGF(LogMetaHumanIdentity, Error, "Unable to parse curves_config.json. The config does not contain data field");
 		}
 	}
 	else
 	{
-		UE_LOG(LogMetaHumanIdentity, Error, TEXT("%s"), *JsonReader->GetErrorMessage());
+		UE_LOGF(LogMetaHumanIdentity, Error, "%ls", *JsonReader->GetErrorMessage());
 		return false;
 	}
 
@@ -97,11 +100,11 @@ bool FLandmarkConfigIdentityHelper::LoadGroupsFromJson(const FString& InFileName
 
 	if (FJsonSerializer::Deserialize(JsonReader, RootJsonObject) && RootJsonObject.IsValid())
 	{
-		TMap<FString, TSharedPtr<FJsonValue>> Values = RootJsonObject->Values;
+		const TMap<FJsonObject::FStringType, TSharedPtr<FJsonValue>>& Values = RootJsonObject->Values;
 		MarkerDefs->GroupNames.Empty();
-		for (const TPair<FString, TSharedPtr<FJsonValue>>& Pair : Values)
+		for (const TPair<FJsonObject::FStringType, TSharedPtr<FJsonValue>>& Pair : Values)
 		{
-			FString GroupName = Pair.Key;
+			const FString GroupName(Pair.Key);
 			MarkerDefs->GroupNames.Add(GroupName);
 
 			const TSharedPtr<FJsonValue> JsonValue = Pair.Value;
@@ -128,18 +131,18 @@ bool FLandmarkConfigIdentityHelper::LoadGroupsFromJson(const FString& InFileName
 	}
 	else
 	{
-		UE_LOG(LogMetaHumanIdentity, Error, TEXT("%s"), *JsonReader->GetErrorMessage());
+		UE_LOGF(LogMetaHumanIdentity, Error, "%ls", *JsonReader->GetErrorMessage());
 		return false;
 	}
 	return true;
 }
 
-void FLandmarkConfigIdentityHelper::PopulateMarkerDataFromConfig(const TMap<FString, TSharedPtr<class FJsonValue>>& InConfigContourData)
+void FLandmarkConfigIdentityHelper::PopulateMarkerDataFromConfig(const TMap<FJsonObject::FStringType, TSharedPtr<class FJsonValue>>& InConfigContourData)
 {
 	MarkerDefs = MakeShared<FMarkerDefs>();
-	for (const TPair<FString, TSharedPtr<FJsonValue>>& Pair : InConfigContourData)
+	for (const TPair<FJsonObject::FStringType, TSharedPtr<FJsonValue>>& Pair : InConfigContourData)
 	{
-		FString Name = Pair.Key;
+		FString Name(Pair.Key);
 		TSharedPtr<FJsonValue> JsonValue = Pair.Value;
 		TSharedPtr<FJsonObject> SubObject = JsonValue->AsObject();
 		FString SubObjectType = SubObject->GetStringField(TEXT("type"));
@@ -229,33 +232,17 @@ TArray<FMarkerCurveDef> FLandmarkConfigIdentityHelper::GetCurvesForPreset(const 
 
 	if (InCurvePreset == ECurvePresetType::Identity_NeutralPose)
 	{
-		for (const FString& Curve : NeutralPoseCurveExclusionList)
+		PresetCurves.RemoveAll([this](const FMarkerCurveDef& CurveDef)
 		{
-			int32 ItemToRemove = PresetCurves.IndexOfByPredicate([&Curve](const FMarkerCurveDef& CurveDef)
-			{
-				return CurveDef.Name == Curve;
-			});
-			
-			if (ItemToRemove != INDEX_NONE)
-			{
-				PresetCurves.RemoveAt(ItemToRemove);
-			}
-		}
+			return NeutralPoseCurveExclusionList.Contains(CurveDef.Name);
+		});
 	}
 	else if (InCurvePreset == ECurvePresetType::Identity_TeethPose)
 	{
-		for (const FString& Curve : TeethPoseCurveExclusionList)
+		PresetCurves.RemoveAll([this](const FMarkerCurveDef& CurveDef)
 		{
-			int32 ItemToRemove = PresetCurves.IndexOfByPredicate([&Curve](const FMarkerCurveDef& CurveDef)
-			{
-				return CurveDef.Name == Curve;
-			});
-
-			if (ItemToRemove != INDEX_NONE)
-			{
-				PresetCurves.RemoveAt(ItemToRemove);
-			}
-		}
+			return TeethPoseCurveExclusionList.Contains(CurveDef.Name);
+		});
 	}
 	else if (InCurvePreset == ECurvePresetType::Performance)
 	{
@@ -269,6 +256,13 @@ TArray<FMarkerCurveDef> FLandmarkConfigIdentityHelper::GetCurvesForPreset(const 
 		}
 
 		PresetCurves = PerformanceCurves;
+	}
+	else if (InCurvePreset == ECurvePresetType::NeutralPose_NoBrowsNoIris)
+	{
+		PresetCurves.RemoveAll([this](const FMarkerCurveDef& CurveDef)
+		{
+			return NeutralNoBrowsIrisPoseCurveExclusionList.Contains(CurveDef.Name);
+		});
 	}
 
 	return PresetCurves;
@@ -311,6 +305,16 @@ TArray<FString> FLandmarkConfigIdentityHelper::GetGroupListForSelectedPreset(con
 	else if (InSelectedPreset == ECurvePresetType::Identity_TeethPose)
 	{
 		for (const FString& Curve : TeethPoseGroupExclusionList)
+		{
+			if (GroupsForPose.Contains(Curve))
+			{
+				GroupsForPose.Remove(Curve);
+			}
+		}
+	}
+	else if (InSelectedPreset == ECurvePresetType::NeutralPose_NoBrowsNoIris)
+	{
+		for (const FString& Curve : NeutralNoBrowsPoseGroupExclusionList)
 		{
 			if (GroupsForPose.Contains(Curve))
 			{

@@ -9,6 +9,17 @@
 /* FUdpMessageSegmenter structors
  *****************************************************************************/
 
+FUdpMessageSegmenter::FUdpMessageSegmenter(
+	const TSharedRef<FUdpSerializedMessage>& InSerializedMessage,
+	uint16 InSegmentSize
+)
+	: SegmentSize(InSegmentSize)
+	, SerializedMessage(InSerializedMessage)
+{
+	check(InSegmentSize > GetDataSegmentHeaderSize());
+}
+
+
 FUdpMessageSegmenter::~FUdpMessageSegmenter()
 {
 	if (MessageReader != nullptr)
@@ -39,16 +50,16 @@ bool FUdpMessageSegmenter::GetNextPendingSegment(TArray<uint8>& OutData, uint32&
 		return false;
 	}
 
-	if (TConstSetBitIterator<> It(PendingSendSegments); It)
+	if (TConstSetBitIterator<> It(PendingSendSegments, EarliestUnackedSegmentId); It)
 	{
 		OutSegment = It.GetIndex();
 
-		uint64 SegmentOffset = static_cast<uint64>(OutSegment) * SegmentSize;
+		uint64 SegmentOffset = static_cast<uint64>(OutSegment) * GetSegmentPayloadSize();
 		uint64 ActualSegmentSize = MessageReader->TotalSize() - SegmentOffset;
 
-		if (ActualSegmentSize > SegmentSize)
+		if (ActualSegmentSize > GetSegmentPayloadSize())
 		{
-			ActualSegmentSize = SegmentSize;
+			ActualSegmentSize = GetSegmentPayloadSize();
 		}
 
 		OutData.Reset(ActualSegmentSize);
@@ -76,12 +87,12 @@ bool FUdpMessageSegmenter::GetPendingSegment(uint32 InSegment, TArray<uint8>& Ou
 	// Max segment number for protocol 12 is INT32_MAX, if increased, this will need changing
 	if (InSegment < (uint32)PendingSendSegments.Num() && PendingSendSegments[InSegment])
 	{
-		uint64 SegmentOffset = static_cast<uint64>(InSegment) * SegmentSize;
+		uint64 SegmentOffset = static_cast<uint64>(InSegment) * GetSegmentPayloadSize();
 		uint64 ActualSegmentSize = MessageReader->TotalSize() - SegmentOffset;
 
-		if (ActualSegmentSize > SegmentSize)
+		if (ActualSegmentSize > GetSegmentPayloadSize())
 		{
-			ActualSegmentSize = SegmentSize;
+			ActualSegmentSize = GetSegmentPayloadSize();
 		}
 
 		OutData.Reset(ActualSegmentSize);
@@ -97,29 +108,33 @@ bool FUdpMessageSegmenter::GetPendingSegment(uint32 InSegment, TArray<uint8>& Ou
 }
 
 
-void FUdpMessageSegmenter::Initialize()
+bool FUdpMessageSegmenter::TryInitialize()
 {
-	if (MessageReader != nullptr)
+	if (!ensureMsgf(!IsInitialized(), TEXT("Tried to initialize an already initialized segmenter")))
 	{
-		return;
+		return false;
 	}
 
-	if (SerializedMessage->GetState() == EUdpSerializedMessageState::Complete)
+	if (SerializedMessage->GetState() != EUdpSerializedMessageState::Complete)
 	{
-		MessageReader = SerializedMessage->CreateReader();
-		PendingSendSegmentsCount = (MessageReader->TotalSize() + SegmentSize - 1) / SegmentSize;
-		PendingSendSegments.Init(true, PendingSendSegmentsCount);
-		if (EnumHasAnyFlags(GetMessageFlags(), EMessageFlags::Reliable))
-		{
-			AcknowledgeSegments.Init(false, PendingSendSegmentsCount);
-		}
-		else
-		{
-			// Acks for unreliable messages are always zero
-			AcknowledgeSegments.Init(false, 0);
-		}		
-		AcknowledgeSegmentsCount = 0;
+		return false;
 	}
+
+	MessageReader = SerializedMessage->CreateReader();
+	PendingSendSegmentsCount = (MessageReader->TotalSize() + GetSegmentPayloadSize() - 1) / GetSegmentPayloadSize();
+	PendingSendSegments.Init(true, PendingSendSegmentsCount);
+	if (EnumHasAnyFlags(GetMessageFlags(), EMessageFlags::Reliable))
+	{
+		AcknowledgeSegments.Init(false, PendingSendSegmentsCount);
+	}
+	else
+	{
+		// Acks for unreliable messages are always zero
+		AcknowledgeSegments.Init(false, 0);
+	}
+	AcknowledgeSegmentsCount = 0;
+
+	return true;
 }
 
 
@@ -152,7 +167,7 @@ void FUdpMessageSegmenter::MarkAsSent(uint32 SegmentId)
 	{
 		--PendingSendSegmentsCount;
 		PendingSendSegments[SegmentId] = false;
-		UE_LOG(LogUdpMessaging, Verbose, TEXT("Marking segment %d of %d as sent (%d outstanding)"), SegmentId+1, PendingSendSegments.Num(), PendingSendSegmentsCount);
+		UE_LOGF(LogUdpMessaging, Verbose, "Marking segment %d of %d as sent (%d outstanding)", SegmentId+1, PendingSendSegments.Num(), PendingSendSegmentsCount);
 	}
 }
 
@@ -172,7 +187,13 @@ void FUdpMessageSegmenter::MarkAsAcknowledged(uint32 Segment)
 	{
 		++AcknowledgeSegmentsCount;
 		AcknowledgeSegments[Segment] = true;
-		UE_LOG(LogUdpMessaging, Verbose, TEXT("Marked segment %d of %d as acknowledged (%d outstanding)"), Segment + 1, AcknowledgeSegments.Num(), AcknowledgeSegments.Num() - AcknowledgeSegmentsCount);
+		UE_LOGF(LogUdpMessaging, Verbose, "Marked segment %d of %d as acknowledged (%d outstanding)", Segment + 1, AcknowledgeSegments.Num(), AcknowledgeSegments.Num() - AcknowledgeSegmentsCount);
+
+		if (Segment == EarliestUnackedSegmentId)
+		{
+			const int32 NextUnackedId = AcknowledgeSegments.FindFrom(false, EarliestUnackedSegmentId);
+			EarliestUnackedSegmentId = (NextUnackedId == INDEX_NONE) ? AcknowledgeSegments.Num() : NextUnackedId;
+		}
 	}
 
 	// We may have queued a segment to be resent, if so there's now no need to resend it
@@ -180,7 +201,7 @@ void FUdpMessageSegmenter::MarkAsAcknowledged(uint32 Segment)
 	{
 		--PendingSendSegmentsCount;
 		PendingSendSegments[Segment] = false;
-		UE_LOG(LogUdpMessaging, Verbose, TEXT("Received acknowledgment for segment %d that was queued or requeued for transmission. Will skip send"), Segment + 1);
+		UE_LOGF(LogUdpMessaging, Verbose, "Received acknowledgment for segment %d that was queued or requeued for transmission. Will skip send", Segment + 1);
 	}
 }
 
@@ -199,10 +220,14 @@ void FUdpMessageSegmenter::MarkForRetransmission(uint32 SegmentId)
 {
 	if (SegmentId < (uint32)PendingSendSegments.Num() && !PendingSendSegments[SegmentId])
 	{
-		UE_LOG(LogUdpMessaging, Verbose, TEXT("Marking segment %d of %d for retransmission"), SegmentId+1, PendingSendSegments.Num());
+		UE_LOGF(LogUdpMessaging, Verbose, "Marking segment %d of %d for retransmission", SegmentId+1, PendingSendSegments.Num());
 
 		++PendingSendSegmentsCount;
 		PendingSendSegments[SegmentId] = true;
+
+		RetransmittedSegments.Add(SegmentId);
+		++RetransmitCount;
+
 		// Note - we don't need to clear acknowledgments. If any segment is in transit and acknowledged after this
 		// call we'll do that and if possible stop the pending send, and if not we don't need to wait for the ack
 	}
@@ -221,7 +246,18 @@ void FUdpMessageSegmenter::MarkForRetransmission(const TArray<uint16>& Segments)
  */
 void FUdpMessageSegmenter::MarkForRetransmission()
 {
-	UE_LOG(LogUdpMessaging, Verbose, TEXT("Marking all %d segments for retransmission"), PendingSendSegments.Num());
+	UE_LOGF(LogUdpMessaging, Verbose, "Marking all %d segments for retransmission", PendingSendSegments.Num());
+
+	for (TBitArray<>::FConstIterator BIt(AcknowledgeSegments, EarliestUnackedSegmentId); BIt; ++BIt)
+	{
+		const bool bAcknowledged = BIt.GetValue();
+		const int32 SegmentId = BIt.GetIndex();
+		if (!bAcknowledged && !PendingSendSegments[SegmentId])
+		{
+			RetransmittedSegments.Add(SegmentId);
+			++RetransmitCount;
+		}
+	}
 
 	// mark all segments to be resent and clear any pending state
 	PendingSendSegments.Init(true, PendingSendSegments.Num());
@@ -231,67 +267,52 @@ void FUdpMessageSegmenter::MarkForRetransmission()
 	// call we'll do that and if possible stop the pending send, and if not we don't need to wait for the ack
 }
 
-TAutoConsoleVariable<int32> CVarSegmenterTimeout(
-	TEXT("MessageBus.UDP.SegmenterTimeout"),
-	100,
-	TEXT("The number of milliseconds to wait for a segment to be acknowledge before attempting to resend. Values are clamped between 10 and 1000"),
-	ECVF_Default
-);
-TAutoConsoleVariable<int32> CVarSegmenterMaxResends(
-	TEXT("MessageBus.UDP.SegmenterMaxResends"),
-	16,
-	TEXT("The number of attempts to resend data to an endpoint. Values are clamped between 1 and 100."),
-	ECVF_Default
-);
-
-bool FUdpMessageSegmenter::NeedSending(const FDateTime& CurrentTime)
+bool FUdpMessageSegmenter::WasRetransmitted(uint32 SegmentId) const
 {
-	// still have outstanding segments
-	if (PendingSendSegmentsCount > 0)
+	if (RetransmitCount == 0)
 	{
-		return true;
-	}
-
-	const uint16 MaxNumResends = FMath::Clamp(CVarSegmenterMaxResends.GetValueOnAnyThread(), 1, 100);
-	if (AreAcknowledgementsComplete() == false && SentNumber > MaxNumResends)
-	{
-		UE_LOG(LogUdpMessaging, Warning, TEXT("Gave up sending with %d outstanding acks. Attempted %d tries."),
-			   AcknowledgeSegments.Num() - AcknowledgeSegmentsCount,
-			   MaxNumResends
-		);
-		SerializedMessage->UpdateState(EUdpSerializedMessageState::Invalid);
 		return false;
 	}
 
-	const int32 NumMs = FMath::Clamp(CVarSegmenterTimeout.GetValueOnAnyThread(), 10, 5000);
-	const FTimespan SendInterval = FTimespan::FromMilliseconds(NumMs);
-	if (AreAcknowledgementsComplete() == false
-		&& LastSentTime + SendInterval <= CurrentTime)
-	{
-		// We have gone through a period of time where packets or acks may have been lost,
-		// so resend any segments that have yet to be acknowledged
-		for (TBitArray<>::FConstIterator BIt(AcknowledgeSegments); BIt; ++BIt)
-		{
-			const int32 Index = BIt.GetIndex();
-			if (BIt.GetValue() == false && !PendingSendSegments[Index])
-			{
-				PendingSendSegments[Index] = true;
-				++PendingSendSegmentsCount;
-			}
-		}
-		LastSentTime = CurrentTime;
-		++SentNumber;
-		UE_LOG(LogUdpMessaging, Warning, TEXT("Waiting for ack too long. Re-sending %d segments. Attempt %d out of %d tries."),
-			   AcknowledgeSegments.Num() - AcknowledgeSegmentsCount,
-			   SentNumber,
-			   MaxNumResends);
-		return true;
-	}
-
-	return false;
+	return RetransmittedSegments.Contains(SegmentId);
 }
 
-void FUdpMessageSegmenter::UpdateSentTime(const FDateTime& CurrentTime)
+#if UDPMESSAGINGTRACE_ENABLED
+void FUdpMessageSegmenter::EmitPostInitializeTraceEvents(uint16 InSenderTraceId, uint16 InRecipientTraceId, int32 InMessageId)
 {
-	LastSentTime = CurrentTime;
+	const TVariant<FName, FTopLevelAssetPath> TypeInfo(
+		TInPlaceType<FTopLevelAssetPath>(), SerializedMessage->GetTraceMetadata().TypeInfo);
+
+	TRACE_UDPMESSAGING_MESSAGE_TYPEINFO(
+		InSenderTraceId,
+		InRecipientTraceId,
+		InMessageId,
+		TypeInfo
+	);
+
+	TRACE_UDPMESSAGING_MESSAGE_LIFECYCLE(
+		SerializedMessage->GetTraceMetadata().SerializationStartTime.Cycles,
+		InSenderTraceId,
+		InRecipientTraceId,
+		InMessageId,
+		UE::UdpMessaging::Trace::EUdpMessageLifecycleEvent::BeginSerialize
+	);
+
+	TRACE_UDPMESSAGING_MESSAGE_LIFECYCLE(
+		SerializedMessage->GetTraceMetadata().SerializationEndTime.Cycles,
+		InSenderTraceId,
+		InRecipientTraceId,
+		InMessageId,
+		UE::UdpMessaging::Trace::EUdpMessageLifecycleEvent::EndSerialize
+	);
+
+	TRACE_UDPMESSAGING_MESSAGE_SUMMARY(
+		InSenderTraceId,
+		InRecipientTraceId,
+		InMessageId,
+		GetMessageSize(),
+		GetSegmentCount(),
+		GetMessageFlags()
+	);
 }
+#endif // #if UDPMESSAGINGTRACE_ENABLED

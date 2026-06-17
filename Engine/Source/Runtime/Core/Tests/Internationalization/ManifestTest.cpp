@@ -65,7 +65,7 @@ TEST_CASE_NAMED(FLocContextTest, "System::Core::Misc::Internationalization Conte
 
 
 		// Test copy ctor
-		{ //-V760
+		{
 			FManifestContext ContextAClone = ContextA;
 
 			if (ContextAClone.InfoMetadataObj == ContextA.InfoMetadataObj)
@@ -392,7 +392,7 @@ TEST_CASE_NAMED(FManifestTest, "System::Core::Misc::Internationalization Manifes
 		FLocItem Source( TEXT("TestText") );
 		Source.MetadataObj = MakeShareable( new FLocMetadataObject(*SourceMetadataA) );
 
-		FString TestNamespace = TEXT("TestNamespace");
+		FString TestNamespace = "TestNamespace";
 
 
 		// Adding entries with exactly matching Source and matching Context

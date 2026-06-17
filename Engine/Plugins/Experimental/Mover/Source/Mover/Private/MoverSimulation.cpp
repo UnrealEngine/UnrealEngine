@@ -3,13 +3,18 @@
 #include "MoverSimulation.h"
 
 #include "MoveLibrary/MoverBlackboard.h"
-#include "MoveLibrary/RollbackBlackboard.h"
+#include "MoveLibrary/RollbackBlackboardWrappers.h"
+#include "Misc/TransactionallySafeRWLock.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MoverSimulation)
 
 UMoverSimulation::UMoverSimulation()
 {
 	Blackboard = CreateDefaultSubobject<UMoverBlackboard>(TEXT("MoverSimulationBlackboard"));
+	RollbackBlackboard = CreateDefaultSubobject<URollbackBlackboard>(TEXT("MoverSimulationRollbackBlackboard"));
+
+	// TODO: this should be set up depending on whether the simulation is real or purely for prediction 
+	RollbackBlackboardSimWrapper = FRollbackBlackboardSimWrapper(*RollbackBlackboard, /*bIsPredictive*/ false);
 }
 
 const UMoverBlackboard* UMoverSimulation::GetBlackboard() const
@@ -22,17 +27,52 @@ UMoverBlackboard* UMoverSimulation::GetBlackboard_Mutable()
 	return Blackboard;
 }
 
-const URollbackBlackboard_InternalWrapper* UMoverSimulation::GetRollbackBlackboard() const
+FRollbackBlackboardSimWrapper UMoverSimulation::GetRollbackBlackboardSimWrapper() const
 {
-	return RollbackBlackboard;
+	return RollbackBlackboardSimWrapper;
 }
 
-URollbackBlackboard_InternalWrapper* UMoverSimulation::GetRollbackBlackboard_Mutable()
+FRollbackBlackboardSimWrapper UMoverSimulation::GetRollbackBlackboardPredictionWrapper() const
 {
-	return RollbackBlackboard;
+	return FRollbackBlackboardSimWrapper(*RollbackBlackboard, /*bIsPredictive*/ true);
 }
 
-void UMoverSimulation::SetRollbackBlackboard(URollbackBlackboard_InternalWrapper* RollbackSimBlackboard)
+// -----------------------------------------------------------------------------
+// Simulation-level locked queue implementations
+// -----------------------------------------------------------------------------
+
+void UMoverSimulation::QueueLayeredMove(const FScheduledLayeredMove& Move)
 {
-	RollbackBlackboard = RollbackSimBlackboard;
+	UE::TRWScopeLock Lock(SimQueueLock, SLT_Write);
+	QueuedLayeredMoves.Add(Move);
+}
+
+void UMoverSimulation::QueueInstantMovementEffect(const FScheduledInstantMovementEffect& Effect)
+{
+	UE::TRWScopeLock Lock(SimQueueLock, SLT_Write);
+	QueuedInstantMovementEffects.Add(Effect);
+}
+
+void UMoverSimulation::QueueLayeredMoveInstance(TSharedPtr<FLayeredMoveInstance> MoveInstance)
+{
+	UE::TRWScopeLock Lock(SimQueueLock, SLT_Write);
+	QueuedLayeredMoveInstances.Add(MoveInstance);
+}
+
+TArray<FScheduledLayeredMove> UMoverSimulation::ConsumeQueuedLayeredMoves()
+{
+	UE::TRWScopeLock Lock(SimQueueLock, SLT_Write);
+	return MoveTemp(QueuedLayeredMoves);
+}
+
+TArray<FScheduledInstantMovementEffect> UMoverSimulation::ConsumeQueuedInstantMovementEffects()
+{
+	UE::TRWScopeLock Lock(SimQueueLock, SLT_Write);
+	return MoveTemp(QueuedInstantMovementEffects);
+}
+
+TArray<TSharedPtr<FLayeredMoveInstance>> UMoverSimulation::ConsumeQueuedLayeredMoveInstances()
+{
+	UE::TRWScopeLock Lock(SimQueueLock, SLT_Write);
+	return MoveTemp(QueuedLayeredMoveInstances);
 }

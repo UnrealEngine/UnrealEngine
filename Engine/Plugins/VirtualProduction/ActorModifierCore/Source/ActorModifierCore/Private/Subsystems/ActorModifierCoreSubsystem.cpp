@@ -29,6 +29,7 @@ UActorModifierCoreSubsystem::FOnModifierClassRegistered UActorModifierCoreSubsys
 UActorModifierCoreSubsystem::FOnModifierStackRegistered UActorModifierCoreSubsystem::OnModifierStackRegisteredDelegate;
 UActorModifierCoreSubsystem::FOnModifierStackRegistered UActorModifierCoreSubsystem::OnModifierStackUnregisteredDelegate;
 UActorModifierCoreSubsystem::FOnModifierReplaced UActorModifierCoreSubsystem::OnModifierReplacedDelegate;
+FTSTicker UActorModifierCoreSubsystem::ModifierTicker;
 
 UActorModifierCoreSubsystem::UActorModifierCoreSubsystem()
 	: UEngineSubsystem()
@@ -42,6 +43,11 @@ UActorModifierCoreSubsystem* UActorModifierCoreSubsystem::Get()
 		return GEngine->GetEngineSubsystem<UActorModifierCoreSubsystem>();
 	}
 	return nullptr;
+}
+
+FTSTicker& UActorModifierCoreSubsystem::GetModifierTicker()
+{
+	return ModifierTicker;
 }
 
 void UActorModifierCoreSubsystem::Initialize(FSubsystemCollectionBase& Collection)
@@ -65,6 +71,8 @@ void UActorModifierCoreSubsystem::Initialize(FSubsystemCollectionBase& Collectio
 
 void UActorModifierCoreSubsystem::Deinitialize()
 {
+	ModifierTicker.Reset();
+
 	// create a copy to avoid issue with iterator and removal
 	TArray<FName> ModifierNames;
 	ModifiersMetadata.GetKeys(ModifierNames);
@@ -127,7 +135,7 @@ bool UActorModifierCoreSubsystem::RegisterModifierClass(const UClass* InModifier
 
 		if (!CDO->Metadata.IsValid() || !CDO->Metadata->GetClass())
 		{
-			UE_LOG(LogActorModifierCoreSubsystem, Warning, TEXT("[%s] Could not register modifier class : Modifier metadata is invalid"), *CDO->GetClass()->GetName())
+			UE_LOGF(LogActorModifierCoreSubsystem, Warning, "[%ls] Could not register modifier class : Modifier metadata is invalid", *CDO->GetClass()->GetName())
 			return false;	
 		}
 		
@@ -140,7 +148,7 @@ bool UActorModifierCoreSubsystem::RegisterModifierClass(const UClass* InModifier
 
 		if (ModifierName.IsNone())
 		{
-			UE_LOG(LogActorModifierCoreSubsystem, Warning, TEXT("[%s] Could not register modifier class : Modifier name is invalid"), *CDO->GetClass()->GetName())
+			UE_LOGF(LogActorModifierCoreSubsystem, Warning, "[%ls] Could not register modifier class : Modifier name is invalid", *CDO->GetClass()->GetName())
 			return false;
 		}
 
@@ -178,7 +186,9 @@ bool UActorModifierCoreSubsystem::UnregisterModifierClass(const UClass* InModifi
 	{
 		if (It->Value->GetClass() == InModifierClass)
 		{
-			bUnregistered |= UnregisterModifierClass(It->Key);
+			UActorModifierCoreSubsystem::OnModifierClassUnregisteredDelegate.Broadcast(*It.Value());
+			It.RemoveCurrent();
+			bUnregistered = true;
 		}
 	}
 
@@ -536,6 +546,27 @@ void UActorModifierCoreSubsystem::GetSortedModifiers(const TSet<UActorModifierCo
 	});
 }
 
+ETickableTickType UActorModifierCoreSubsystem::GetTickableTickType() const
+{
+	return ETickableTickType::Always;
+}
+
+bool UActorModifierCoreSubsystem::IsTickableInEditor() const
+{
+	return true;
+}
+
+void UActorModifierCoreSubsystem::Tick(float InDeltaTime)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UActorModifierCoreSubsystem::Tick);
+	ModifierTicker.Tick(InDeltaTime);
+}
+
+TStatId UActorModifierCoreSubsystem::GetStatId() const
+{
+	RETURN_QUICK_DECLARE_CYCLE_STAT(UActorModifierCoreSubsystem, STATGROUP_Tickables);
+}
+
 bool UActorModifierCoreSubsystem::MoveModifiers(const TArray<UActorModifierCoreBase*>& InModifiers, UActorModifierCoreStack* InStack, FActorModifierCoreStackMoveOp& InMoveOp) const
 {
 	if (!IsValid(InStack) || InModifiers.IsEmpty())
@@ -587,7 +618,7 @@ bool UActorModifierCoreSubsystem::MoveModifiers(const TArray<UActorModifierCoreB
 					const FText& ErrorText = InMoveOp.FailReason ? *InMoveOp.FailReason : FText::GetEmpty();
 
 					// Move modifiers on actor failed
-					UE_LOG(LogActorModifierCoreSubsystem, Warning, TEXT("Move modifier %s on actor %s failed : %s"),
+					UE_LOGF(LogActorModifierCoreSubsystem, Warning, "Move modifier %ls on actor %ls failed : %ls",
 						*InMoveOp.MoveModifier->GetModifierName().ToString(),
 						*TargetActor->GetActorNameOrLabel(),
 						*ErrorText.ToString());
@@ -653,7 +684,7 @@ TArray<UActorModifierCoreBase*> UActorModifierCoreSubsystem::CloneModifiers(cons
 					const FText& ErrorText = InCloneOp.FailReason ? *InCloneOp.FailReason : FText::GetEmpty();
 
 					// Clone modifiers on actor failed
-					UE_LOG(LogActorModifierCoreSubsystem, Warning, TEXT("Clone modifier %s on actor %s failed : %s"),
+					UE_LOGF(LogActorModifierCoreSubsystem, Warning, "Clone modifier %ls on actor %ls failed : %ls",
 						*InCloneOp.CloneModifier->GetModifierName().ToString(),
 						*TargetActor->GetActorNameOrLabel(),
 						*ErrorText.ToString());
@@ -1481,7 +1512,7 @@ bool UActorModifierCoreSubsystem::RegisterModifierSharedProvider(AActorModifierC
 	UActorModifierCoreSubsystem* MutableThis = const_cast<UActorModifierCoreSubsystem*>(this);
 	MutableThis->ModifierSharedProviders.Add(Level, InSharedActor);
 
-	UE_LOG(LogActorModifierCoreSubsystem, Log, TEXT("Modifier shared provider registered for world %s and level %s"), *Level->GetWorld()->GetDebugDisplayName(), *Level->GetName());
+	UE_LOGF(LogActorModifierCoreSubsystem, Verbose, "Modifier shared provider registered for world %ls and level %ls", *Level->GetWorld()->GetDebugDisplayName(), *Level->GetName());
 
 	return true;
 }
@@ -1510,7 +1541,7 @@ bool UActorModifierCoreSubsystem::UnregisterModifierSharedProvider(const AActor*
 		return false;
 	}
 
-	UE_LOG(LogActorModifierCoreSubsystem, Log, TEXT("Modifier shared provider unregistered for world %s and level %s"), *Level->GetWorld()->GetDebugDisplayName(), *Level->GetName());
+	UE_LOGF(LogActorModifierCoreSubsystem, Verbose, "Modifier shared provider unregistered for world %ls and level %ls", *Level->GetWorld()->GetDebugDisplayName(), *Level->GetName());
 
 	UActorModifierCoreSubsystem* MutableThis = const_cast<UActorModifierCoreSubsystem*>(this);
 	return MutableThis->ModifierSharedProviders.Remove(Level) > 0;

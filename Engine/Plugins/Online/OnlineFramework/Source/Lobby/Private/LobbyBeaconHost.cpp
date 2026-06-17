@@ -102,7 +102,7 @@ ALobbyBeaconPlayerState* ALobbyBeaconHost::HandlePlayerLogin(ALobbyBeaconClient*
 		}
 
 		FString InAuthTicket = UGameplayStatics::ParseOption(Options, TEXT("AuthTicket"));
-		UE_LOG(LogLobbyBeacon, Log, TEXT("Lobby beacon received AuthTicket from client for player: UniqueId:[%s]"), *InUniqueId.ToDebugString());
+		UE_LOGF(LogLobbyBeacon, Log, "Lobby beacon received AuthTicket from client for player: UniqueId:[%ls]", *InUniqueId.ToDebugString());
 
 		if (GetNetMode() != NM_Standalone)
 		{
@@ -121,14 +121,14 @@ ALobbyBeaconPlayerState* ALobbyBeaconHost::HandlePlayerLogin(ALobbyBeaconClient*
 	}
 	else
 	{
-		UE_LOG(LogLobbyBeacon, Warning, TEXT("No lobby state to handle user logging in!"));
+		UE_LOGF(LogLobbyBeacon, Warning, "No lobby state to handle user logging in!");
 		return nullptr;
 	}
 }
 
 void ALobbyBeaconHost::ProcessLogin(ALobbyBeaconClient* ClientActor, const FString& InSessionId, const FUniqueNetIdRepl& InUniqueId, const FString& UrlString)
 {
-	UE_LOG(LogLobbyBeacon, Verbose, TEXT("ProcessLogin %s SessionId %s %s %s from (%s)"),
+	UE_LOGF(LogLobbyBeacon, Verbose, "ProcessLogin %ls SessionId %ls %ls %ls from (%ls)",
 		ClientActor ? *ClientActor->GetName() : TEXT("NULL"),
 		*InSessionId,
 		*InUniqueId.ToString(),
@@ -217,7 +217,7 @@ void ALobbyBeaconHost::PostLogin(ALobbyBeaconClient* ClientActor)
 
 void ALobbyBeaconHost::KickPlayer(ALobbyBeaconClient* ClientActor, const FText& KickReason)
 {
-	UE_LOG(LogLobbyBeacon, Log, TEXT("KickPlayer for %s. IsValid %d UNetConnection %s UNetDriver %s State %d"), *GetNameSafe(ClientActor), IsValid(ClientActor), *GetNameSafe(ClientActor->BeaconConnection), ClientActor->BeaconConnection ? *GetNameSafe(ClientActor->BeaconConnection->Driver) : TEXT("null"), ClientActor->BeaconConnection ? ClientActor->BeaconConnection->GetConnectionState() : -1);
+	UE_LOGF(LogLobbyBeacon, Log, "KickPlayer for %ls. IsValid %d UNetConnection %ls UNetDriver %ls State %d", *GetNameSafe(ClientActor), IsValid(ClientActor), *GetNameSafe(ClientActor->BeaconConnection), ClientActor->BeaconConnection ? *GetNameSafe(ClientActor->BeaconConnection->Driver) : TEXT("null"), ClientActor->BeaconConnection ? ClientActor->BeaconConnection->GetConnectionState() : -1);
 	ClientActor->ClientWasKicked(KickReason);
 	DisconnectClient(ClientActor);
 }
@@ -238,12 +238,12 @@ bool ALobbyBeaconHost::ProcessJoinServer(ALobbyBeaconClient* ClientActor)
 		else
 		{
 			FString PlayerName = ClientActor ? (ClientActor->PlayerState ? *ClientActor->PlayerState->UniqueId.ToString() : TEXT("Unknown")) : TEXT("Unknown Client Actor");
-			UE_LOG(LogLobbyBeacon, Warning, TEXT("Player attempting to join server while not logged in %s Id: %s"), *GetName(), *PlayerName);
+			UE_LOGF(LogLobbyBeacon, Warning, "Player attempting to join server while not logged in %ls Id: %ls", *GetName(), *PlayerName);
 		}
 	}
 	else
 	{
-		UE_LOG(LogLobbyBeacon, Warning, TEXT("No lobby state to handle user joining the game!"));
+		UE_LOGF(LogLobbyBeacon, Warning, "No lobby state to handle user joining the game!");
 	}
 
 	return bSuccess;
@@ -331,7 +331,7 @@ void ALobbyBeaconHost::NotifyClientDisconnected(AOnlineBeaconClient* LeavingClie
 	}
 	else
 	{
-		UE_LOG(LogLobbyBeacon, Warning, TEXT("No lobby beacon state to handle disconnection!"));
+		UE_LOGF(LogLobbyBeacon, Warning, "No lobby beacon state to handle disconnection!");
 	}
 
 	Super::NotifyClientDisconnected(LeavingClientActor);
@@ -343,7 +343,7 @@ void ALobbyBeaconHost::AdvertiseSessionJoinability(const FJoinabilitySettings& S
 
 void ALobbyBeaconHost::DumpState() const
 {
-	UE_LOG(LogLobbyBeacon, Display, TEXT("Lobby Beacon: %s"), *GetBeaconType());
+	UE_LOGF(LogLobbyBeacon, Display, "Lobby Beacon: %ls", *GetBeaconType());
 
 	if (LobbyState)
 	{

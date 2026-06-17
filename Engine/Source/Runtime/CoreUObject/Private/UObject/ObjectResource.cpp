@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "UObject/ObjectResource.h"
+
+#include "AutoRTFM.h"
 #include "UObject/Class.h"
 #include "Templates/Casts.h"
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
@@ -308,9 +310,6 @@ FObjectImport::FObjectImport()
 	: FObjectResource()
 	, SourceIndex(INDEX_NONE)
 	, bImportOptional(false)
-	, bImportPackageHandled(false)
-	, bImportSearchedFor(false)
-	, bImportFailed(false)
 	, XObject(nullptr)
 	, SourceLinker(nullptr)
 {
@@ -322,9 +321,6 @@ FObjectImport::FObjectImport(UObject* InObject)
 	, ClassName(InObject ? InObject->GetClass()->GetFName() : NAME_None)
 	, SourceIndex(INDEX_NONE)
 	, bImportOptional(false)
-	, bImportPackageHandled(false)
-	, bImportSearchedFor(false)
-	, bImportFailed(false)
 	, XObject(InObject)
 	, SourceLinker(nullptr)
 {
@@ -336,9 +332,6 @@ FObjectImport::FObjectImport(UObject* InObject, UClass* InClass)
 	, ClassName((InObject && InClass) ? InClass->GetFName() : NAME_None)
 	, SourceIndex(INDEX_NONE)
 	, bImportOptional(false)
-	, bImportPackageHandled(false)
-	, bImportSearchedFor(false)
-	, bImportFailed(false)
 	, XObject(InObject)
 	, SourceLinker(nullptr)
 {
@@ -359,12 +352,29 @@ void operator<<(FStructuredArchive::FSlot Slot, FObjectImport& I)
 	Record << SA_VALUE(TEXT("OuterIndex"), I.OuterIndex);
 	Record << SA_VALUE(TEXT("ObjectName"), I.ObjectName);
 
-#if WITH_EDITORONLY_DATA
-	if (Slot.GetUnderlyingArchive().UEVer() >= VER_UE4_NON_OUTER_PACKAGE_IMPORT && !Slot.GetUnderlyingArchive().IsFilterEditorOnly())
+	if (Slot.GetUnderlyingArchive().UEVer() >= VER_UE4_NON_OUTER_PACKAGE_IMPORT)
 	{
-		Record << SA_VALUE(TEXT("PackageName"), I.PackageName);
+		if (Slot.GetUnderlyingArchive().IsSaving())
+		{
+			FName SavePackageName = I.PackageName;
+			if (Slot.GetUnderlyingArchive().IsFilterEditorOnly() && SavePackageName.IsNone())
+			{
+				// Hack to avoid collecting the "None" name in cooked packages that does not use the external package feature.
+				// This minimizes the patch size impact, else the PackageName addition would impact the majority of cooked packages.
+				// Serialize an existing name table entry instead, and reset it on load for the legacy cooked loading path.
+				// Note that the PackageStoreOptimizer strips this data anyway, so it will never be loaded in the iostore loading path.
+				ensureMsgf(I.ObjectName.IsNone() || I.ObjectName != I.PackageName,
+					TEXT("Unexpected import names in archive %s: ObjectName=%s, PackageName=%s"),
+					*Slot.GetUnderlyingArchive().GetArchiveName(), *I.ObjectName.ToString(), *I.PackageName.ToString());
+				SavePackageName = I.ObjectName;
+			}
+			Record << SA_VALUE(TEXT("PackageName"), SavePackageName);
+		}
+		else
+		{
+			Record << SA_VALUE(TEXT("PackageName"), I.PackageName);
+		}
 	}
-#endif
 
 	if (Slot.GetUnderlyingArchive().UEVer() >= EUnrealEngineObjectUE5Version::OPTIONAL_RESOURCES)
 	{
@@ -376,6 +386,12 @@ void operator<<(FStructuredArchive::FSlot Slot, FObjectImport& I)
 		I.SourceLinker = NULL;
 		I.SourceIndex = INDEX_NONE;
 		I.XObject = NULL;
+		if (Slot.GetUnderlyingArchive().IsFilterEditorOnly() && I.PackageName == I.ObjectName)
+		{
+			// Reset the data from the above save hack to avoid collecting the "None" name in cooked packages that
+			// does not use the external package feature.
+			I.PackageName = FName{};
+		}
 	}
 }
 
@@ -480,6 +496,8 @@ void operator<<(FStructuredArchive::FSlot Slot, FCellExport& E)
 	Record << SA_VALUE(TEXT("VersePath"), VersePath);
 	if (BaseArchive.IsLoading())
 	{
+		AutoRTFM::UnreachableIfClosed("VerseVM does not support serialization in the closed");
+
 		E.CppClassInfo = Verse::VCppClassInfoRegistry::GetCppClassInfo(*CppClassInfo.ToString());
 
 		Verse::FAllocationContext Context = Verse::FAllocationContextPromise{};
@@ -530,6 +548,8 @@ void operator<<(FStructuredArchive::FSlot Slot, FCellImport& I)
 	Record << SA_VALUE(TEXT("VersePath"), VersePath);
 	if (BaseArchive.IsLoading())
 	{
+		AutoRTFM::UnreachableIfClosed("VerseVM does not support serialization in the closed");
+
 		Verse::FAllocationContext Context = Verse::FAllocationContextPromise{};
 		I.VersePath = &Verse::VUniqueString::New(Context, VersePath);
 	}

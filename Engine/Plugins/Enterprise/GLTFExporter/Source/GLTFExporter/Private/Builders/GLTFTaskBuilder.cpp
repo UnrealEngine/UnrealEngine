@@ -47,6 +47,18 @@ void FGLTFTaskBuilder::ProcessSlowTasks(FFeedbackContext* Context)
 				Task->Process();
 			}
 		}
+
+		//Merge over TasksByPrioritySecondary to TasksByPriority
+		//This works here, because 'PriorityIndexLock' only allows addition to higher PriorityIndices.
+		for (TPair<EGLTFTaskPriority, TArray<TUniquePtr<FGLTFDelayedTask>>>& Entry : TasksByPrioritySecondary)
+		{
+			TArray<TUniquePtr<FGLTFDelayedTask>>& TasksToCopyInto = TasksByPriority.FindOrAdd(Entry.Key);
+			for (TUniquePtr<FGLTFDelayedTask>& EntryTask : Entry.Value)
+			{
+				TasksToCopyInto.Add(MoveTemp(EntryTask));
+			}
+		}
+		TasksByPrioritySecondary.Empty();
 	}
 
 	TasksByPriority.Empty();
@@ -68,7 +80,15 @@ bool FGLTFTaskBuilder::ScheduleSlowTask(TUniquePtr<FGLTFDelayedTask> Task)
 		return false;
 	}
 
-	TasksByPriority.FindOrAdd(Priority).Add(MoveTemp(Task));
+	if (PriorityIndexLock == INDEX_NONE)
+	{
+		TasksByPriority.FindOrAdd(Priority).Add(MoveTemp(Task));
+	}
+	else
+	{
+		TasksByPrioritySecondary.FindOrAdd(Priority).Add(MoveTemp(Task));
+	}
+	
 	return true;
 }
 

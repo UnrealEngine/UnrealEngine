@@ -52,7 +52,6 @@ public:
 	virtual void RemoveInvalidObjects() override;
 	virtual void SetObjectPackageOverrides(const TMap<TWeakObjectPtr<UObject>, TWeakObjectPtr<UPackage>>& InMapping) override;
 	virtual void SetRootObjectCustomizationInstance(TSharedPtr<IDetailRootObjectCustomization> InRootObjectCustomization) override;
-	virtual void ClearSearch() override;
 	virtual void SetObjectFilter(TSharedPtr<FDetailsViewObjectFilter> InFilter) override;
 	virtual void SetClassViewerFilters(const TArray<TSharedRef<class IClassViewerFilter>>& InFilters) override;
 
@@ -205,6 +204,12 @@ private:
 
 	/** Called when Show Sections is clicked */
 	void OnShowSectionsClicked();
+	
+	/** @return true if Show Helper Sections is checked. */
+	bool IsShowHelperSectionsChecked() const;
+	
+	/** Called when Show Helper Sections is clicked */
+	void OnShowHelperSectionsClicked();
 
 	/** Get the color of the toggle favorites button. */
 	FSlateColor GetToggleFavoritesColor() const;

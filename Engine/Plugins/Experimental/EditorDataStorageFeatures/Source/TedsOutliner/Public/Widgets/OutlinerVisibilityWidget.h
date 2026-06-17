@@ -16,6 +16,7 @@
 
 namespace UE::Editor::DataStorage
 {
+	class IHierarchyViewerDataInterface;
 	class ICoreProvider;
 }
 
@@ -77,13 +78,19 @@ public:
 		const UE::Editor::DataStorage::FMetaDataView& Arguments) override;
 };
 
+template<>
+struct TWidgetTypeTraits<class STedsOutlinerVisibilityWidget>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /** Widget responsible for managing the visibility for a single item */
-class STedsVisibilityWidget : public SImage
+class STedsOutlinerVisibilityWidget : public SImage
 {
 	using RowHandle = UE::Editor::DataStorage::RowHandle;
 
 public:
-	SLATE_BEGIN_ARGS(STedsVisibilityWidget) {}
+	SLATE_BEGIN_ARGS(STedsOutlinerVisibilityWidget) {}
 	SLATE_END_ARGS()
 
 	/** Construct this widget */
@@ -92,7 +99,10 @@ public:
 protected:
 
 	/** Returns whether the widget is enabled or not */
-	virtual bool IsEnabled() const { return true; }
+	virtual bool IsEnabled() const;
+
+	/** Returns whether the item on the given row can commit visibility */
+	virtual bool CanCommitVisibility(UE::Editor::DataStorage::ICoreProvider& DataStorage, RowHandle Row) const;
 
 	/** Get the brush for this widget */
 	UE_API virtual const FSlateBrush* GetBrush() const;
@@ -128,7 +138,8 @@ protected:
 	UE_API bool IsSelected() const;
 
 	/** Set the item this widget is responsible for to be hidden or shown */
-	UE_API void SetIsVisible(RowHandle InRow, const bool bVisible);
+	UE_API void SetIsVisible(RowHandle InRow, const bool bVisible, 
+		UE::Editor::DataStorage::FRowHandleArray* ChangedRowsToAppendTo = nullptr);
 
 	RowHandle TargetRow = UE::Editor::DataStorage::InvalidRowHandle;
 	RowHandle WidgetRow = UE::Editor::DataStorage::InvalidRowHandle;
@@ -145,10 +156,17 @@ protected:
 private:
 
 	// Commit the visibility state into the Rows DataStorage. Will trigger a SyncBackToWorld manually but the object is never dirtied.
-	static UE_API void CommitVisibility(UE::Editor::DataStorage::ICoreProvider& DataStorage, RowHandle Row, bool bVisible);
+	UE_API void CommitVisibility(UE::Editor::DataStorage::ICoreProvider& DataStorage, RowHandle Row, bool bVisible, 
+		UE::Editor::DataStorage::FRowHandleArray* ChangedRowsToAppendTo);
 
-	// Recursive internal method to set visibility on a TreeItem and all of it's children.
-	static UE_API void SetVisibility_Recursive(UE::Editor::DataStorage::ICoreProvider& DataStorage, FSceneOutlinerTreeItemPtr TreeItem, bool bVisible);
+	// Recursive internal method to set visibility on a row and all its children.
+	UE_API void SetVisibility_Recursive(UE::Editor::DataStorage::ICoreProvider& DataStorage, RowHandle Row,
+		TSharedPtr<UE::Editor::DataStorage::IHierarchyViewerDataInterface> HierarchyData, bool bVisible,
+		UE::Editor::DataStorage::FRowHandleArray* ChangedRowsToAppendTo);
+
+	// Legacy method to work on Outliner tree items since they don't use the new hierarchy interface yet.
+	UE_API void SetVisibility_Recursive(UE::Editor::DataStorage::ICoreProvider& DataStorage, FSceneOutlinerTreeItemPtr TreeItem, bool bVisible,
+		UE::Editor::DataStorage::FRowHandleArray* ChangedRowsToAppendTo);
 
 	// Returns the tree item associated with this widget.
 	UE_API FSceneOutlinerTreeItemPtr GetTreeItem(RowHandle InRow) const;
@@ -157,7 +175,9 @@ private:
 	static UE_API UE::Editor::DataStorage::ICoreProvider* GetDataStorageUI();
 	static UE_API UE::Editor::DataStorage::ICompatibilityProvider* GetDataStorageCompatibility();
 
-	static UE_API void GetSelectedRows(TArray<RowHandle>& OutSelectedRows);
+	UE_API void GetSelectedRows(TArray<RowHandle>& OutSelectedRows) const;
+
+	TWeakObjectPtr<const UScriptStruct> EditorObjectHierarchyParentTag;
 };
 
 #undef UE_API

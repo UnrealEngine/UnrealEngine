@@ -67,7 +67,7 @@ namespace UE::MovieGraph::Private
 		UMovieGraphNode* RuntimeNode = EdGraphNode->GetRuntimeNode();
 		if (!IsValid(RuntimeNode))
 		{
-			UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Cannot find the runtime node associated with the editor node (the node may be from a plugin that's not currently loaded)."));
+			UE_LOGF(LogMovieRenderPipeline, Warning, "Cannot find the runtime node associated with the editor node (the node may be from a plugin that's not currently loaded).");
 			return nullptr;
 		}
 
@@ -291,6 +291,21 @@ void UMovieGraphSchema::OnPinConnectionDoubleCicked(UEdGraphPin* PinA, UEdGraphP
 	}
 }
 
+bool UMovieGraphSchema::IsCacheVisualizationOutOfDate(int32 InVisualizationCacheID) const
+{
+	return CurrentCacheRefreshID != InVisualizationCacheID;
+}
+
+int32 UMovieGraphSchema::GetCurrentVisualizationCacheID() const
+{
+	return CurrentCacheRefreshID;
+}
+
+void UMovieGraphSchema::ForceVisualizationCacheClear() const
+{
+	++CurrentCacheRefreshID;
+}
+
 void UMovieGraphSchema::InitMoviePipelineNodeClasses()
 {
 	if (MoviePipelineNodeClasses.Num() > 0)
@@ -499,7 +514,7 @@ bool UMovieGraphSchema::TryCreateConnection(UEdGraphPin* InA, UEdGraphPin* InB) 
 	// on creating the connection.
 	if (!IsValid(RuntimeNodeA) || !IsValid(RuntimeNodeB))
 	{
-		UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Cannot create a connection to/from a node which is not currently valid (it may be from a plugin that's not currently loaded)."));
+		UE_LOGF(LogMovieRenderPipeline, Warning, "Cannot create a connection to/from a node which is not currently valid (it may be from a plugin that's not currently loaded).");
 		return false;
 	}
 
@@ -534,7 +549,7 @@ void UMovieGraphSchema::BreakPinLinks(UEdGraphPin& TargetPin, bool bSendsNodeNot
 	UMovieGraphNode* RuntimeNode = MoviePipelineEdGraphNode->GetRuntimeNode();
 	if (!IsValid(RuntimeNode))
 	{
-		UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Cannot remove connection from node which is not currently valid (it may be from a plugin that's not currently loaded)."));
+		UE_LOGF(LogMovieRenderPipeline, Warning, "Cannot remove connection from node which is not currently valid (it may be from a plugin that's not currently loaded).");
 		return;
 	}
 
@@ -567,7 +582,7 @@ void UMovieGraphSchema::BreakSinglePinLink(UEdGraphPin* SourcePin, UEdGraphPin* 
 
 	if (!IsValid(SourceRuntimeNode) || !IsValid(TargetRuntimeNode))
 	{
-		UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Cannot remove connection from node which is not currently valid (it may be from a plugin that's not currently loaded)."));
+		UE_LOGF(LogMovieRenderPipeline, Warning, "Cannot remove connection from node which is not currently valid (it may be from a plugin that's not currently loaded).");
 		return;
 	}
 
@@ -681,6 +696,30 @@ FLinearColor UMovieGraphSchema::GetTypeColor(const FName& InPinCategory, const F
 
 FLinearColor UMovieGraphSchema::GetPinTypeColor(const FEdGraphPinType& PinType) const
 {
+	// GetTypeColor only considers pin category/subcategory names, so struct types like Vector/Rotator/Transform
+	// all resolve to the generic struct color. Check PinSubCategoryObject for well-known struct types first.
+	// These types are probably never used in MRG, but this helps UI consistency.
+	if (PinType.PinCategory == PC_Struct && PinType.PinSubCategoryObject.IsValid())
+	{
+		const UGraphEditorSettings* Settings = GetDefault<UGraphEditorSettings>();
+
+		if (PinType.PinSubCategoryObject == TBaseStructure<FVector>::Get()
+			|| PinType.PinSubCategoryObject == TVariantStructure<FVector3f>::Get())
+		{
+			return Settings->VectorPinTypeColor;
+		}
+
+		if (PinType.PinSubCategoryObject == TBaseStructure<FRotator>::Get())
+		{
+			return Settings->RotatorPinTypeColor;
+		}
+
+		if (PinType.PinSubCategoryObject == TBaseStructure<FTransform>::Get())
+		{
+			return Settings->TransformPinTypeColor;
+		}
+	}
+
 	return GetTypeColor(PinType.PinCategory, PinType.PinSubCategory);
 }
 

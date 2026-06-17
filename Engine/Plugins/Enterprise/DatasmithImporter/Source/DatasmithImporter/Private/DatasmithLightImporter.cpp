@@ -410,7 +410,7 @@ USceneComponent* FDatasmithLightImporter::ImportAreaLightComponent( const TShare
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FDatasmithLightImporter::ImportAreaLightComponent);
 
-	UE_LOG(LogDatasmithImport, Warning, TEXT("For %s, instead of a ChildActorComponent, a DatasmithAreaLightActor will be created instead."), AreaLightElement->GetLabel());
+	UE_LOGF(LogDatasmithImport, Warning, "For %ls, instead of a ChildActorComponent, a DatasmithAreaLightActor will be created instead.", AreaLightElement->GetLabel());
 
 	AActor* AreaLightActor = nullptr;
 

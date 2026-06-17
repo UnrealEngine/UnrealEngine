@@ -133,5 +133,5 @@ public:
 public:
 
 	/** Virtual destructor. */
-	virtual ~ISessionManager() { }
+	virtual ~ISessionManager() = default;
 };

@@ -4,6 +4,8 @@
 #include <ts/utils/ts_utils.h>
 #include <ts/ResizeHelper.h>
 
+#include "resourceloader/MetaHumanFileResourceLoader.h"
+
 
 #if defined(TS_SSE_SUPPORT_RESIZE)
 #define TS_SSE_SUPPORT_TS_MODEL
@@ -28,12 +30,18 @@ bool TextureModel::VersionCheck()
 bool TextureModel::Load(const std::string& ts_params_path, IModel_Data_Provider& modelDataProvider)
 {
     // TS parameters
-    if (!ts::detail::LoadTSParams(ts_params_path, m_params, m_characterParams))
+	JsonElement ts_params_json;
+	if (FMetaHumanFileResourceLoader::ResourceExists(ts_params_path))
+	{
+		ts_params_json = FMetaHumanFileResourceLoader::GetJsonElementForFile(ts_params_path.c_str());
+	}
+	
+    if (!ts::detail::LoadTSParams(ts_params_json, m_params, m_characterParams))
     {
         return false;
     };
 
-    // If the local model has an incorrect version, fail initalization
+    // If the local model has an incorrect version, fail initialization
     if (!VersionCheck())
     {
         return false;
@@ -530,7 +538,7 @@ void TextureModel::GradeHF(ImageType& HF,
     TITAN_NAMESPACE::TaskThreadPool* task_thread_pool) const
 {
     const int resolution = int(HF.cols());
-    const Scalar div3 { 1.0 / 3.0 };
+    const Scalar div3 = static_cast<Scalar>(1.0 / 3.0);
     auto grade_hf = [&](int start, int end)
     {
         for (int r = start; r < end; ++r)

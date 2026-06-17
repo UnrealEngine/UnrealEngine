@@ -6,6 +6,7 @@ using System.Linq;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
 using UnrealBuildBase;
+using UnrealBuildTool.ProjectFiles.VisualStudio;
 
 namespace UnrealBuildTool
 {
@@ -25,6 +26,7 @@ namespace UnrealBuildTool
 		/// <returns></returns>
 		private readonly HashSet<UnrealTargetPlatform> DeprecatedPlatforms = new HashSet<UnrealTargetPlatform>();
 
+#pragma warning disable IDE0044 // Make field readonly - these private static fields are set by command-line parsing.
 		/// <summary>
 		/// When specified only primary project file (root.json) will be generated.
 		/// Normally project files for specific configurations are generated together with primary project file.
@@ -61,10 +63,12 @@ namespace UnrealBuildTool
 		/// </summary>
 		[CommandLine("-Minimize", Value = "Compact")]
 		private JsonWriterStyle Minimize = JsonWriterStyle.Readable;
+#pragma warning restore IDE0044
 
 		public RiderProjectFileGenerator(FileReference? InOnlyGameProject,
+			CSharpProjectCache CSharpProjCache,
 			CommandLineArguments InArguments)
-			: base(InOnlyGameProject)
+			: base(InOnlyGameProject, CSharpProjCache)
 		{
 			Arguments = InArguments;
 			Arguments.ApplyTo(this);
@@ -393,10 +397,10 @@ namespace UnrealBuildTool
 
 					ProjectTarget ProjectTarget = new ProjectTarget
 					(
-						TargetRules: TargetRulesObject,
 						TargetFilePath: TargetFilePath,
 						ProjectFilePath: ProjectFilePath,
 						UnrealProjectFilePath: CheckProjectFile,
+						TargetRules: TargetRulesObject,
 						SupportedPlatforms: TargetRulesObject.GetSupportedPlatforms()
 							.Where(x => UEBuildPlatform.TryGetBuildPlatform(x, out _)).ToArray(),
 						CreateRulesDelegate: (Platform, Configuration) =>
@@ -426,8 +430,7 @@ namespace UnrealBuildTool
 
 		private void SetupSupportedPlatformsAndConfigurations(ILogger Logger)
 		{
-			string SupportedPlatformNames;
-			SetupSupportedPlatformsAndConfigurations(true, Logger, out SupportedPlatformNames);
+			SetupSupportedPlatformsAndConfigurations(true, Logger, out _);
 		}
 
 		public override bool GenerateProjectFiles(PlatformProjectGeneratorCollection PlatformProjectGenerators, string[] arguments, ILogger Logger)
@@ -477,8 +480,8 @@ namespace UnrealBuildTool
 
 			// Generate all necessary .props files for C# projects
 			PrimaryProjectFolder ProgramsFolder = RootFolder.AddSubFolder("Programs");
-			AddRulesModules(Rules.RulesFileType.AutomationModule, "Automation", AutomationProjectFiles, AllGameProjects, RootFolder, ProgramsFolder, Logger);
-			AddRulesModules(Rules.RulesFileType.UbtPlugin, "UnrealBuildTool.Plugins", UbtPluginProjectFiles, AllGameProjects, RootFolder, ProgramsFolder, Logger);
+			AddRulesModules(Rules.RulesFileType.AutomationModule, "Automation", AutomationProjectFiles, AllGameProjects, RootFolder, ProgramsFolder);
+			AddRulesModules(Rules.RulesFileType.UbtPlugin, "UnrealBuildTool.Plugins", UbtPluginProjectFiles, AllGameProjects, RootFolder, ProgramsFolder);
 
 			Logger.LogDebug("Project generation complete ({NumGenerated} generated, {NumImported} imported)", GeneratedProjectFiles.Count,
 				OtherProjectFiles.Count);
@@ -489,14 +492,11 @@ namespace UnrealBuildTool
 		private void GatherProjects(PlatformProjectGeneratorCollection PlatformProjectGenerators,
 			List<FileReference> AllGameProjects, ILogger Logger)
 		{
-			ProjectFile? EngineProject = null;
-			List<ProjectFile>? GameProjects = null;
 			List<ProjectFile>? ModProjects = new List<ProjectFile>();
-			Dictionary<FileReference, ProjectFile>? ProgramProjects = null;
 
 			// Setup buildable projects for all targets
 			AddProjectsForAllTargets(PlatformProjectGenerators, AllGameProjects, Logger,
-				out EngineProject, out GameProjects, out ProgramProjects);
+				out ProjectFile? EngineProject, out List<ProjectFile>? GameProjects, out _);
 
 			AddProjectsForMods(GameProjects, ModProjects);
 			AddAllGameProjects(GameProjects);
@@ -521,21 +521,21 @@ namespace UnrealBuildTool
 			try
 			{
 				HashSet<UnrealTargetPlatform> ValidPlatforms;
-				List<VCProjectFileGenerator.VCSolutionConfigCombination> ValidSolutionConfigs;
+				List<VisualStudioPrimarySolutionProjectParams> VcxSolutionProjectParamList;
 				VCProjectFileGenerator.CollectSolutionConfigurations(SupportedConfigurations,
-					SupportedPlatforms, AllProjectFiles, bMakeProjectPerTarget, Logger, out ValidPlatforms, out ValidSolutionConfigs);
+					SupportedPlatforms, AllProjectFiles, bMakeProjectPerTarget, out ValidPlatforms, out VcxSolutionProjectParamList);
 				FileReference OutputFile = GetRiderProjectLocation("root.json");
 				DirectoryReference.CreateDirectory(OutputFile.Directory);
 				using (JsonWriter Writer = new JsonWriter(OutputFile))
 				{
 					Writer.WriteObjectStart();
 					Writer.WriteArrayStart("ConfigurationsAndPlatforms");
-					foreach (VCProjectFileGenerator.VCSolutionConfigCombination Config in ValidSolutionConfigs)
+					foreach (VisualStudioPrimarySolutionProjectParams Params in VcxSolutionProjectParamList)
 					{
 						Writer.WriteObjectStart();
-						Writer.WriteValue("Configuration", Config.Configuration.ToString());
-						Writer.WriteValue("Platform", Config.Platform.ToString());
-						Writer.WriteValue("Target", Config.TargetConfigurationName.ToString());
+						Writer.WriteValue("Configuration", Params.ProjectConfiguration.ToString());
+						Writer.WriteValue("Platform", Params.ProjectPlatform.ToString());
+						Writer.WriteValue("Target", Params.ProjectTargetType.ToString());
 						Writer.WriteObjectEnd();
 					}
 

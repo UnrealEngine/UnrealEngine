@@ -40,9 +40,31 @@ UE_NET_IMPLEMENT_SERIALIZER_INTERNAL(FNetRoleNetSerializer);
 
 void FNetRoleNetSerializer::Serialize(FNetSerializationContext& Context, const FNetSerializeArgs& Args)
 {
+	if (Context.IsInitializingDefaultState())
+	{
+		return;
+	}
+
 	const ConfigType* Config = static_cast<const ConfigType*>(Args.NetSerializerConfig);
 	const SourceType Value = *reinterpret_cast<const SourceType*>(Args.Source);
-	if (Context.GetInternalContext()->bDowngradeAutonomousProxyRole & (Value == Config->AutonomousProxyValue))
+	if (Context.GetInternalContext()->bAlwaysSwapRolesOnReplication)
+	{
+		FNetSerializeArgs SwapArgs = Args;
+
+		SourceType* OtherRolePtr = reinterpret_cast<SourceType*>(Args.Source + Config->RelativeInternalOffsetToOtherRole);
+		const SourceType OtherRoleValue = *OtherRolePtr;
+
+		if (Context.GetInternalContext()->bDowngradeAutonomousProxyRole & (OtherRoleValue == Config->AutonomousProxyValue))
+		{
+			*OtherRolePtr = Config->SimulatedProxyValue;
+		}
+
+		SwapArgs.Source = NetSerializerValuePointer(OtherRolePtr);
+		Private::FIntRangeNetSerializerBase<SourceType, ConfigType>::Serialize(Context, SwapArgs);
+
+		*OtherRolePtr = OtherRoleValue;
+	}
+	else if (Context.GetInternalContext()->bDowngradeAutonomousProxyRole & (Value == Config->AutonomousProxyValue))
 	{
 		FNetSerializeArgs DowngradedRoleArgs = Args;
 		DowngradedRoleArgs.Source = NetSerializerValuePointer(&Config->SimulatedProxyValue);
@@ -56,6 +78,11 @@ void FNetRoleNetSerializer::Serialize(FNetSerializationContext& Context, const F
 
 void FNetRoleNetSerializer::Deserialize(FNetSerializationContext& Context, const FNetDeserializeArgs& Args)
 {
+	if (Context.IsInitializingDefaultState())
+	{
+		return;
+	}
+
 	Private::FIntRangeNetSerializerBase<SourceType, ConfigType>::Deserialize(Context, Args);
 }
 

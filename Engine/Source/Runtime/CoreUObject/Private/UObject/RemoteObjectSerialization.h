@@ -7,7 +7,7 @@
 namespace UE::RemoteObject::Handle { struct FRemoteObjectStub; }
 
 #ifndef UE_WITH_REMOTEOBJECTARCHIVE_DEBUGGING
-#define UE_WITH_REMOTEOBJECTARCHIVE_DEBUGGING 0
+#define UE_WITH_REMOTEOBJECTARCHIVE_DEBUGGING (!(UE_BUILD_SHIPPING || UE_BUILD_TEST) && !NO_LOGGING)
 #endif
 
 namespace UE::RemoteObject::Serialization
@@ -17,7 +17,8 @@ namespace UE::RemoteObject::Serialization
 		None = 0,
 		UseExistingObjects = (1 << 0),			// If possible re-use existing UObjects and don't reconstruct them when deserializing object data
 		PreserveRemoteReferences = (1 << 1),		// Don't overwrite references to objects that are remote
-		Resetting = (1 << 2)						// Indicates that the serialization process is resetting an object to its archetype state
+		Resetting = (1 << 2),						// Indicates that the serialization process is resetting an object to its archetype state
+		SkipCanonicalRootSearch = (1 << 3),			// Don't attempt to find a canonical root for serialization
 	};
 	ENUM_CLASS_FLAGS(ERemoteObjectSerializationFlags);
 
@@ -26,13 +27,13 @@ namespace UE::RemoteObject::Serialization
 	*/
 	struct FRemoteObjectHeader
 	{
-		FName Name;
-		FRemoteObjectId RemoteId;
+		FRemoteObjectTables::FNameIndexType Name;
+		FRemoteObjectTables::FNameIndexType RemoteId;
 		TObjectPtr<UClass> Class;
 		TObjectPtr<UObject> Outer;
 		TObjectPtr<UObject> Archetype;
 		int32 InternalFlags = 0;
-		int64 NextOffset = 0;
+		int64 StartOffset = 0;
 
 		/** Transient (SerialNumber is local-only but it's stored here for convenience when deserializing object data) */
 		int32 SerialNumber = 0;
@@ -61,7 +62,7 @@ namespace UE::RemoteObject::Serialization
 	public:
 
 		FRemoteObjectConstructionOverrides() = default;
-		explicit FRemoteObjectConstructionOverrides(const TArray<FRemoteObjectHeader>& InObjectHeaders);
+		explicit FRemoteObjectConstructionOverrides(const FRemoteObjectData& ObjectData, const TArray<FRemoteObjectHeader>& InObjectHeaders);
 
 		/**
 		* Finds object construction overrides for an object that will be constricted with the specified Name and Outer
@@ -134,9 +135,10 @@ namespace UE::RemoteObject::Serialization
 	* @param OutObjects All objects that have been serialized (Object and its subobjects and/or parent)
 	* @param OutReferencedObjects Keeps track of all objects that need to be tagged with RemoteReference
 	* @param MigrationContext Contains the meta data of the current migration request
+	* @param InFlags Serialization flags
 	* @return Remote object data representing the serialized objects
 	*/
-	FRemoteObjectData SerializeObjectData(UObject* InObject, TSet<UObject*>& OutObjects, TSet<UObject*>& OutReferencedObjects, const FUObjectMigrationContext* MigrationContext);
+	FRemoteObjectData SerializeObjectData(UObject* InObject, TSet<UObject*>& OutObjects, TSet<UObject*>& OutReferencedObjects, const FUObjectMigrationContext* MigrationContext, ERemoteObjectSerializationFlags InFlags = ERemoteObjectSerializationFlags::None);
 
 	/**
 	* Deserializes remote object data
@@ -164,3 +166,54 @@ namespace UE::RemoteObject::Serialization::Disk
 	void LoadObjectFromDisk(const FUObjectMigrationContext& MigrationContext);
 	void SaveObjectToDisk(const UE::RemoteObject::Transfer::FMigrateSendParams& Params);
 }
+
+namespace UE::RemoteObject::Serialization::Network
+{
+	/*
+	* We want to be able to store "annotations" (metadata) about an Object while it's borrowed in order to
+	* execute it on the owning server when the loan is returned.
+	*/
+	struct FBorrowedRpcAnnotations
+	{
+		// The data for an individual RPC call
+		struct FBorrowedSerializedRPC
+		{
+			/** The object to execute the RPC on */
+			TWeakObjectPtr<UObject> SubObject;
+
+			/** The function name of the RPC */
+			FName FunctionName;
+
+			/** The serialized parameters of the RPC */
+			TArray<uint8> Params;
+
+			friend FArchive& operator<<(FArchive& Ar, FBorrowedSerializedRPC& Value)
+			{
+				Ar << Value.SubObject;
+				Ar << Value.FunctionName;
+				Ar << Value.Params;
+
+				return Ar;
+			}
+		};
+
+		// Serialized RPC Data that were processed (not executed) while borrowed
+		TArray<FBorrowedSerializedRPC> SerializedRPCs;
+
+		// Annotation is default (empty) and removable if it has no RPCs
+		bool IsDefault() const
+		{
+			return SerializedRPCs.IsEmpty();
+		}
+
+		void Serialize(FArchive& Ar)
+		{
+			TArrayPrivateFriend::Serialize(Ar, SerializedRPCs);
+		}
+	};
+}
+
+template<> struct TStructOpsTypeTraits<UE::RemoteObject::Serialization::Network::FBorrowedRpcAnnotations::FBorrowedSerializedRPC> : public TStructOpsTypeTraitsBase2<UE::RemoteObject::Serialization::Network::FBorrowedRpcAnnotations::FBorrowedSerializedRPC>
+{
+	enum { WithSerializer = true };
+};

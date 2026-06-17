@@ -82,14 +82,17 @@ UE::Mutable::Private::FSourceLayoutBlock ToMutable(const FCustomizableObjectLayo
 	if (UnrealBlock.Mask)
 	{
 		// In the editor the src data can be directly accessed
-		TSharedPtr<UE::Mutable::Private::FImage> MaskImage = MakeShared<UE::Mutable::Private::FImage>();
+		UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FImage> MaskImage = UE::Mutable::Private::MakeManaged<UE::Mutable::Private::FImage>();
 
-		FMutableSourceTextureData Tex(*UnrealBlock.Mask);
-		EUnrealToMutableConversionError Error = ConvertTextureUnrealSourceToMutable(MaskImage.Get(), Tex, 0);
+		FMutableSourceTextureData Texture(*UnrealBlock.Mask);
+
+		constexpr int32 MipLevel = 0;
+		constexpr int32 bLoadMipTail = false;
+		EUnrealToMutableConversionError Error = ConvertTextureUnrealSourceToMutable(MaskImage.Get(), Texture, MipLevel, false);
 		if (Error != EUnrealToMutableConversionError::Success)
 		{
 			// This should never happen, so details are not necessary.
-			UE_LOG(LogMutable, Warning, TEXT("Failed to convert layout block mask texture."));
+			UE_LOGF(LogMutable, Warning, "Failed to convert layout block mask texture.");
 		}
 		else
 		{

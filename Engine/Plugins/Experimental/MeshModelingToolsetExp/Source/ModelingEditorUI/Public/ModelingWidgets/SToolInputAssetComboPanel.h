@@ -75,7 +75,7 @@ public:
 	class IRecentAssetsProvider
 	{
 	public:
-		virtual ~IRecentAssetsProvider() {}
+		virtual ~IRecentAssetsProvider() = default;
 		// SToolInputAssetComboPanel calls this to get the recent-assets list each time the flyout is opened
 		virtual TArray<FAssetData> GetRecentAssetsList() = 0;
 		// SToolInputAssetComboPanel calls this whenever the selected asset changes

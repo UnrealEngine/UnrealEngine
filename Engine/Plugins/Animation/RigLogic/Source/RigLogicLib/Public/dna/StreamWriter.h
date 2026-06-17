@@ -9,12 +9,12 @@
 namespace dna {
 
 class DNAAPI StreamWriter : public Writer {
-    public:
-        ~StreamWriter() override;
-        /**
-            @brief Write data to stream from internal structures.
-         */
-        virtual void write() = 0;
+public:
+    ~StreamWriter() override;
+    /**
+        @brief Write data to stream from internal structures.
+     */
+    virtual void write() = 0;
 };
 
 }  // namespace dna

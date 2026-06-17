@@ -12,6 +12,7 @@ struct FSharedStruct;
 struct FConstSharedStruct;
 struct FStructView;
 struct FConstStructView;
+struct FInstancedPropertyBag;
 struct FInstancedStruct;
 class FReferenceCollector;
 class UUserDefinedStruct;
@@ -68,6 +69,13 @@ namespace UE::StructUtils
 		|| std::is_same_v<FSharedStruct, T>
 		|| std::is_same_v<FConstSharedStruct, T>
 		|| std::is_same_v<FInstancedStruct, T>;
+
+	/**
+	 * Whether an FInstancedPropertyBag and an UScriptStruct have exactly the same memory layout.
+	 * The struct UPropertyBag might not be generated if there are no properties in the struct.
+	 * In that case, it matches if the UScriptStruct also doesn’t have properties.
+	 */
+	extern UE_API bool TheSameLayout(const FInstancedPropertyBag& A, const UScriptStruct* B, bool bCheckPropertiesNames = false);
 }
 
 /* Predicate useful to find a struct of a specific type in an container */
@@ -129,24 +137,27 @@ struct FStructTypeSortOperator
 namespace UE::StructUtils::Private
 {
 	// Private structs used during user defined struct reinstancing.
-	struct FStructureToReinstantiateScope
+	struct UE_DEPRECATED(5.8, "Use FStructReinstancer instead.") FStructureToReinstantiateScope
 	{
-		UE_API explicit FStructureToReinstantiateScope(const UUserDefinedStruct* StructureToReinstantiate);
-		UE_API ~FStructureToReinstantiateScope();
-	private:
-		const UUserDefinedStruct* OldStructureToReinstantiate = nullptr;
+		explicit FStructureToReinstantiateScope(const UUserDefinedStruct* StructureToReinstantiate) {}
 	};
 
-	struct FCurrentReinstantiationOuterObjectScope
+	struct UE_DEPRECATED(5.8, "Use FStructReinstancer instead.") FCurrentReinstantiationOuterObjectScope
 	{
-		UE_API explicit FCurrentReinstantiationOuterObjectScope(UObject* CurrentReinstantiateOuterObject);
-		UE_API ~FCurrentReinstantiationOuterObjectScope();
-	private:
-		UObject* OldCurrentReinstantiateOuterObject = nullptr;
+		explicit FCurrentReinstantiationOuterObjectScope(UObject* CurrentReinstantiateOuterObject) {}
 	};
 
-	extern UE_API const UUserDefinedStruct* GetStructureToReinstantiate();
-	extern UE_API UObject* GetCurrentReinstantiationOuterObject();
+	UE_DEPRECATED(5.8, "Use FStructReinstancer instead.")
+	static const UUserDefinedStruct* GetStructureToReinstantiate()
+	{
+		return nullptr;
+	}
+
+	UE_DEPRECATED(5.8, "Use FStructReinstancer instead.")
+	static UObject* GetCurrentReinstantiationOuterObject()
+	{
+		return nullptr;
+	}
 };
 #endif // WITH_EDITOR
 

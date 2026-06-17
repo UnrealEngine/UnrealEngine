@@ -196,224 +196,120 @@
 /** This suffix is appended to all header exported delegates */
 #define HEADER_GENERATED_DELEGATE_SIGNATURE_SUFFIX TEXT("__DelegateSignature")
 
-/** Helper macro that enables passing comma-separated arguments as a single macro parameter */
-#define FUNC_CONCAT( ... ) __VA_ARGS__
-
 /**
  * Declares a delegate that can only bind to one native function at a time
  *
  * @note: The last parameter is variadic and is used as the 'template args' for this delegate's classes (__VA_ARGS__)
  * @note: To avoid issues with macro expansion breaking code navigation, make sure the type/class name macro params are unique across all of these macros
  */
-#define FUNC_DECLARE_DELEGATE( DelegateName, ReturnType, ... ) \
-	typedef TDelegate<ReturnType(__VA_ARGS__)> DelegateName;
+#define UE_PRIVATE_DECLARE_DELEGATE(DelegateName, FuncType) \
+	typedef TDelegate<FuncType> DelegateName;
 
 /** Declares a broadcast delegate that can bind to multiple native functions simultaneously */
-#define FUNC_DECLARE_MULTICAST_DELEGATE( MulticastDelegateName, ReturnType, ... ) \
-	typedef TMulticastDelegate<ReturnType(__VA_ARGS__)> MulticastDelegateName;
+#define UE_PRIVATE_DECLARE_MULTICAST_DELEGATE(MulticastDelegateName, FuncType) \
+	typedef TMulticastDelegate<FuncType> MulticastDelegateName;
 
 /** Declares a broadcast thread-safe delegate that can bind to multiple native functions simultaneously */
-#define FUNC_DECLARE_TS_MULTICAST_DELEGATE( MulticastDelegateName, ReturnType, ... ) \
-	typedef TMulticastDelegate<ReturnType(__VA_ARGS__), FDefaultTSDelegateUserPolicy> MulticastDelegateName;
+#define UE_PRIVATE_DECLARE_TS_MULTICAST_DELEGATE(MulticastDelegateName, FuncType) \
+	typedef TMulticastDelegate<FuncType, FDefaultTSDelegateUserPolicy> MulticastDelegateName;
 
 /**
  * Declares a multicast delegate that is meant to only be activated from OwningType
  *
  * @note: This behavior is not enforced and this type should be considered deprecated for new delegates, use normal multicast instead
  */
-#define FUNC_DECLARE_EVENT( OwningType, EventName, ReturnType, ... ) \
-	class EventName : public TMulticastDelegate<ReturnType(__VA_ARGS__)> \
+#define UE_PRIVATE_DECLARE_EVENT(OwningType, EventName, FuncType) \
+	class EventName : public TMulticastDelegate<FuncType> \
 	{ \
-		friend class OwningType; \
 	};
 
 /** Declares a derived event delegate that works the same as its parent type but is intended to be used by a different owning type */
-#define DECLARE_DERIVED_EVENT( OwningType, BaseTypeEvent, EventName ) \
+#define DECLARE_DERIVED_EVENT(OwningType, BaseTypeEvent, EventName) \
 	class EventName : public BaseTypeEvent { friend class OwningType; };
 
 /** Declare user's dynamic delegate, with wrapper proxy method for executing the delegate */
-#define FUNC_DECLARE_DYNAMIC_DELEGATE( DynamicDelegateClassName, ExecFunction, FuncParamList, FuncParamPassThru, ... ) \
-	class DynamicDelegateClassName : public TBaseDynamicDelegate<FNotThreadSafeDelegateMode, __VA_ARGS__> \
+#define UE_PRIVATE_DECLARE_DYNAMIC_DELEGATE(DynamicDelegateClassName, FuncType) \
+	class DynamicDelegateClassName : public TDynamicDelegate<FuncType> \
 	{ \
 	public: \
-		/** Default constructor */ \
-		DynamicDelegateClassName() \
-		{ \
-		} \
-		\
-		/** Construction from an FScriptDelegate must be explicit.  This is really only used by UObject system internals. */ \
-		explicit DynamicDelegateClassName( const TScriptDelegate<>& InScriptDelegate ) \
-			: TBaseDynamicDelegate<FNotThreadSafeDelegateMode, __VA_ARGS__>( InScriptDelegate ) \
-		{ \
-		} \
-		\
-		/** Execute the delegate.  If the function pointer is not valid, an error will occur. */ \
-		inline void Execute( FuncParamList ) const \
-		{ \
-			/* Verify that the user object is still valid.  We only have a weak reference to it. */ \
-			checkSlow( IsBound() ); \
-			ExecFunction( FuncParamPassThru ); \
-		} \
-		/** Execute the delegate, but only if the function pointer is still valid */ \
-		inline bool ExecuteIfBound( FuncParamList ) const \
-		{ \
-			if( IsBound() ) \
-			{ \
-				ExecFunction( FuncParamPassThru ); \
-				return true; \
-			} \
-			return false; \
-		} \
+		using TDynamicDelegate<FuncType>::TDynamicDelegate; \
 	};
-
-/** Declare user's dynamic delegate with return value, with wrapper proxy method for executing the delegate */
-#define FUNC_DECLARE_DYNAMIC_DELEGATE_RETVAL(DynamicDelegateRetValClassName, ExecFunction, RetValType, FuncParamList, FuncParamPassThru, ...) \
-	class DynamicDelegateRetValClassName : public TBaseDynamicDelegate<FNotThreadSafeDelegateMode, __VA_ARGS__> \
-	{ \
-	public: \
-		/** Default constructor */ \
-		DynamicDelegateRetValClassName() \
-		{ \
-		} \
-		\
-		/** Construction from an FScriptDelegate must be explicit.  This is really only used by UObject system internals. */ \
-		explicit DynamicDelegateRetValClassName( const TScriptDelegate<>& InScriptDelegate ) \
-			: TBaseDynamicDelegate<FNotThreadSafeDelegateMode, __VA_ARGS__>( InScriptDelegate ) \
-		{ \
-		} \
-		\
-		/** Execute the delegate.  If the function pointer is not valid, an error will occur. */ \
-		inline RetValType Execute( FuncParamList ) const \
-		{ \
-			/* Verify that the user object is still valid.  We only have a weak reference to it. */ \
-			checkSlow( IsBound() ); \
-			return ExecFunction( FuncParamPassThru ); \
-		} \
-	};
-
 
 /** Declare user's dynamic multi-cast delegate, with wrapper proxy method for executing the delegate */
-#define FUNC_DECLARE_DYNAMIC_MULTICAST_DELEGATE(DynamicMulticastDelegateClassName, ExecFunction, FuncParamList, FuncParamPassThru, ...) \
-class DynamicMulticastDelegateClassName : public TBaseDynamicMulticastDelegate<FNotThreadSafeDelegateMode, __VA_ARGS__> \
+#define UE_PRIVATE_DECLARE_DYNAMIC_MULTICAST_DELEGATE(DynamicMulticastDelegateClassName, FuncType) \
+	class DynamicMulticastDelegateClassName : public TDynamicMulticastDelegate<FuncType> \
 	{ \
 	public: \
-		/** Default constructor */ \
-		DynamicMulticastDelegateClassName() \
-		{ \
-		} \
-		\
-		/** Construction from an FMulticastScriptDelegate must be explicit.  This is really only used by UObject system internals. */ \
-		explicit DynamicMulticastDelegateClassName( const TMulticastScriptDelegate<>& InMulticastScriptDelegate ) \
-			: TBaseDynamicMulticastDelegate<FNotThreadSafeDelegateMode, __VA_ARGS__>( InMulticastScriptDelegate ) \
-		{ \
-		} \
-		\
-		/** Broadcasts this delegate to all bound objects, except to those that may have expired */ \
-		void Broadcast( FuncParamList ) const \
-		{ \
-			ExecFunction( FuncParamPassThru ); \
-		} \
+		using TDynamicMulticastDelegate<FuncType>::TDynamicMulticastDelegate; \
 	};
 
+// These macros were an implementation detail and should not be used by user code.  The appropriate DECLARE_* macro in DelegateCombinations.h should be used instead.
+#define FUNC_DECLARE_DELEGATE(DelegateName, ReturnType, ...)                            UE_DEPRECATED_MACRO(5.8, "FUNC_DECLARE_DELEGATE has been deprecated.")                   UE_PRIVATE_DECLARE_DELEGATE(DelegateName, ReturnType, ##__VA_ARGS__)
+#define FUNC_DECLARE_MULTICAST_DELEGATE(MulticastDelegateName, ReturnType, ...)         UE_DEPRECATED_MACRO(5.8, "FUNC_DECLARE_MULTICAST_DELEGATE has been deprecated.")         UE_PRIVATE_DECLARE_MULTICAST_DELEGATE(MulticastDelegateName, ReturnType, ##__VA_ARGS__)
+#define FUNC_DECLARE_TS_MULTICAST_DELEGATE(MulticastDelegateName, ReturnType, ...)      UE_DEPRECATED_MACRO(5.8, "FUNC_DECLARE_TS_MULTICAST_DELEGATE has been deprecated.")      UE_PRIVATE_DECLARE_TS_MULTICAST_DELEGATE(MulticastDelegateName, ReturnType, ##__VA_ARGS__)
+#define FUNC_DECLARE_EVENT(OwningType, EventName, ReturnType, ...)                      UE_DEPRECATED_MACRO(5.8, "FUNC_DECLARE_EVENT has been deprecated.")                      UE_PRIVATE_DECLARE_EVENT(OwningType, EventName, ReturnType, ##__VA_ARGS__)
+#define FUNC_DECLARE_DYNAMIC_DELEGATE(DynamicDelegateClassName, ...)                    UE_DEPRECATED_MACRO(5.8, "FUNC_DECLARE_DYNAMIC_DELEGATE has been deprecated.")           UE_PRIVATE_DECLARE_DYNAMIC_DELEGATE(DynamicDelegateClassName, ##__VA_ARGS__)
+#define FUNC_DECLARE_DYNAMIC_MULTICAST_DELEGATE(DynamicMulticastDelegateClassName, ...) UE_DEPRECATED_MACRO(5.8, "FUNC_DECLARE_DYNAMIC_MULTICAST_DELEGATE has been deprecated.") UE_PRIVATE_DECLARE_DYNAMIC_MULTICAST_DELEGATE(DynamicMulticastDelegateClassName, ##__VA_ARGS__)
 
-#define ENABLE_STATIC_FUNCTION_FNAMES (PLATFORM_COMPILER_CLANG && (__clang_major__ > 3 || (__clang_major__ == 3 && __clang_minor__ >= 5)))
-
-#if ENABLE_STATIC_FUNCTION_FNAMES
-
-	namespace NStrAfterLastDoubleColon_Private
+namespace UE::Core::Private
+{
+	template <SIZE_T Len>
+	struct TCharArray
 	{
-		template <typename T>
-		struct TTypedImpl
+		TCharArray() = default;
+
+		constexpr TCharArray(const char(&InStr)[Len])
 		{
-			// Dummy bool parameter needed so that we can ensure the last specialization is partial
-			template <bool Dummy, T... Chars>
-			struct Inner;
-
-			template <typename SecondMatch, T... Chars>
-			struct Inner2
+			for (SIZE_T Index = 0; Index != Len; ++Index)
 			{
-				typedef typename TTypedImpl<T>::template Inner<true, Chars...>::Type Type;
-			};
-
-			template <T... Chars>
-			struct Inner2<TIntegerSequence<T>, Chars...>
-			{
-				typedef TIntegerSequence<T, Chars...> Type;
-			};
-
-			template <bool Dummy, T Char, T... Chars>
-			struct Inner<Dummy, Char, Chars...>
-			{
-				typedef typename Inner<Dummy, Chars...>::Type Type;
-			};
-
-			template <bool Dummy, T... Chars>
-			struct Inner<Dummy, ':', ':', Chars...>
-			{
-				typedef typename Inner2<typename Inner<Dummy, Chars...>::Type, Chars...>::Type Type;
-			};
-
-			// Without the dummy bool parameter, this would not compile, as full specializations
-			// of nested class templates is not allowed.
-			template <bool Dummy>
-			struct Inner<Dummy>
-			{
-				typedef TIntegerSequence<T> Type;
-			};
-		};
-
-
-		template <typename IntSeq>
-		struct TStaticFNameFromCharSequence;
-
-		template <typename T, T... Chars>
-		struct TStaticFNameFromCharSequence<TIntegerSequence<T, Chars...>>
-		{
-			static FName Get()
-			{
-				static const T Str[sizeof...(Chars) + 1] = { Chars..., 0 };
-				FName* Result = nullptr;
-				UE_AUTORTFM_OPEN
-				{
-					static FName StaticResult{Str};
-					Result = &StaticResult;
-				};
-				return *Result;
+				this->Str[Index] = InStr[Index];
 			}
-		};
+		}
 
-		/**
-		 * Metafunction which evaluates to a TIntegerSequence of chars containing only the function name.
-		 *
-		 * Example:
-		 * TStrAfterLastDoubleColon<TEXT("&SomeClass::SomeNestedClass::SomeFunc")_intseq>::Type == TIntegerSequence<TCHAR, 'S', 'o', 'm', 'e', 'F', 'u', 'n', 'c'>
-		 */
-		template <typename T>
-		struct TStrAfterLastDoubleColon;
+		char Str[Len];
+	};
 
-		template <typename T, T... Chars>
-		struct TStrAfterLastDoubleColon<TIntegerSequence<T, Chars...>>
-		{
-			typedef typename NStrAfterLastDoubleColon_Private::TTypedImpl<T>::template Inner<true, Chars...>::Type Type;
-		};
-	}
-
-	/**
-	 * Custom literal operator which converts a string into a TIntegerSequence of chars.
-	 */
-	template <typename T, T... Chars>
-	UE_FORCEINLINE_HINT constexpr TIntegerSequence<T, Chars...> operator""_intseq()
+	// Given a char array as a template argument, returns a new char array that is the substring after the ::
+	template <TCharArray CharArray>
+	constexpr auto GetTrimmedMemberFunctionName()
 	{
-		return {};
+		// Returns the substring after the ::
+		auto FindFuncName = [](const char* Str)
+		{
+			while (Str[0] != ':' || Str[1] != ':')
+			{
+				++Str;
+			}
+			return Str + 2;
+		};
+
+		// Inline version of StrLen that is also constexpr
+		auto StrLen = [](const char* Str)
+		{
+			SIZE_T Result = 0;
+			while (*Str != 0)
+			{
+				++Str;
+				++Result;
+			}
+			return Result;
+		};
+
+		constexpr const char* FuncName = FindFuncName(CharArray.Str);
+		constexpr SIZE_T FuncNameArrayLen = StrLen(FuncName) + 1;
+		TCharArray<FuncNameArrayLen> Result;
+		for (SIZE_T Index = 0; Index != FuncNameArrayLen; ++Index)
+		{
+			Result.Str[Index] = FuncName[Index];
+		}
+		return Result;
 	}
 
-	#define STATIC_FUNCTION_FNAME(str) NStrAfterLastDoubleColon_Private::TStaticFNameFromCharSequence<typename NStrAfterLastDoubleColon_Private::TStrAfterLastDoubleColon<decltype(PREPROCESSOR_JOIN(str, _intseq))>::Type>::Get()
+	template <TCharArray CharArray>
+	constexpr inline auto TrimmedMemberFunctionName = GetTrimmedMemberFunctionName<CharArray>();
+}
 
-#else
-
-	#define STATIC_FUNCTION_FNAME(str) UE::Delegates::Private::GetTrimmedMemberFunctionName(str)
-
-#endif
+#define UE_PRIVATE_STATIC_FUNCTION_FNAME(MemberFunctionName) FName(UE::Core::Private::TrimmedMemberFunctionName<MemberFunctionName>.Str)
 
 
 /**
@@ -422,7 +318,7 @@ class DynamicMulticastDelegateClassName : public TBaseDynamicMulticastDelegate<F
  * @param	UserObject		UObject instance
  * @param	FuncName		Function pointer to member UFUNCTION, usually in form &UClassName::FunctionName
  */
-#define BindDynamic( UserObject, FuncName ) __Internal_BindDynamic( UserObject, FuncName, STATIC_FUNCTION_FNAME( #FuncName ) )
+#define BindDynamic( UserObject, FuncName, ... ) __Internal_BindDynamic( UserObject, FuncName, UE_PRIVATE_STATIC_FUNCTION_FNAME( #FuncName ), ##__VA_ARGS__ )
 
 /**
  * Helper macro to bind a UObject instance and a member UFUNCTION to a dynamic multi-cast delegate.
@@ -430,7 +326,7 @@ class DynamicMulticastDelegateClassName : public TBaseDynamicMulticastDelegate<F
  * @param	UserObject		UObject instance
  * @param	FuncName		Function pointer to member UFUNCTION, usually in form &UClassName::FunctionName
  */
-#define AddDynamic( UserObject, FuncName ) __Internal_AddDynamic( UserObject, FuncName, STATIC_FUNCTION_FNAME( #FuncName ) )
+#define AddDynamic( UserObject, FuncName, ... ) __Internal_AddDynamic( UserObject, FuncName, UE_PRIVATE_STATIC_FUNCTION_FNAME( #FuncName ), ##__VA_ARGS__ )
 
 /**
  * Helper macro to bind a UObject instance and a member UFUNCTION to a dynamic multi-cast delegate, but only if it hasn't been bound before.
@@ -438,7 +334,7 @@ class DynamicMulticastDelegateClassName : public TBaseDynamicMulticastDelegate<F
  * @param	UserObject		UObject instance
  * @param	FuncName		Function pointer to member UFUNCTION, usually in form &UClassName::FunctionName
  */
-#define AddUniqueDynamic( UserObject, FuncName ) __Internal_AddUniqueDynamic( UserObject, FuncName, STATIC_FUNCTION_FNAME( #FuncName ) )
+#define AddUniqueDynamic( UserObject, FuncName, ... ) __Internal_AddUniqueDynamic( UserObject, FuncName, UE_PRIVATE_STATIC_FUNCTION_FNAME( #FuncName ), ##__VA_ARGS__ )
 
 /**
  * Helper macro to unbind a UObject instance and a member UFUNCTION from this multi-cast delegate.
@@ -446,7 +342,7 @@ class DynamicMulticastDelegateClassName : public TBaseDynamicMulticastDelegate<F
  * @param	UserObject		UObject instance
  * @param	FuncName		Function pointer to member UFUNCTION, usually in form &UClassName::FunctionName
  */
-#define RemoveDynamic( UserObject, FuncName ) __Internal_RemoveDynamic( UserObject, FuncName, STATIC_FUNCTION_FNAME( #FuncName ) )
+#define RemoveDynamic( UserObject, FuncName, ... ) __Internal_RemoveDynamic( UserObject, FuncName, UE_PRIVATE_STATIC_FUNCTION_FNAME( #FuncName ), ##__VA_ARGS__ )
 
  /**
   * Helper macro to tests if a UObject instance and a member UFUNCTION are already bound to this multi-cast delegate.
@@ -454,27 +350,7 @@ class DynamicMulticastDelegateClassName : public TBaseDynamicMulticastDelegate<F
   * @param	UserObject		UObject instance
   * @param	FuncName		Function pointer to member UFUNCTION, usually in form &UClassName::FunctionName
   */
-#define IsAlreadyBound( UserObject, FuncName ) __Internal_IsAlreadyBound( UserObject, FuncName, STATIC_FUNCTION_FNAME( #FuncName ) )
-
-
-namespace UE::Delegates::Private
-{
-	/**
-	 * Returns the root function name from a string representing a member function pointer.
-	 * Note: this function only returns a pointer to the substring and doesn't create a new string.
-	 *
-	 * @param  InMacroFunctionName  The string containing the member function name.
-	 * @return An FName of the member function name.
-	 */
-	inline FName GetTrimmedMemberFunctionName(const ANSICHAR* InMacroFunctionName)
-	{
-		// We strip off the class prefix and just return the function name by itself.
-		check(InMacroFunctionName);
-		const ANSICHAR* Result = FCStringAnsi::Strrstr( InMacroFunctionName,  "::" );
-		checkf(Result && Result[2] != '0', TEXT("'%hs' does not look like a member function"), InMacroFunctionName);
-		return FName(Result + 2);
-	}
-}
+#define IsAlreadyBound( UserObject, FuncName, ... ) __Internal_IsAlreadyBound( UserObject, FuncName, UE_PRIVATE_STATIC_FUNCTION_FNAME( #FuncName ), ##__VA_ARGS__ )
 
 
 /*********************************************************************************************************************/

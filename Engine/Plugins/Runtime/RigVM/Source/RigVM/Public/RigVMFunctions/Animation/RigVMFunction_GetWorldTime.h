@@ -21,27 +21,35 @@ struct FRigVMFunction_GetWorldTime : public FRigVMFunction_AnimBase
 	RIGVM_METHOD()
 	RIGVM_API virtual void Execute() override;
 
+	// The Year of the world time
 	UPROPERTY(meta = (Output))
 	float Year;
 
+	// The Month of the world time
 	UPROPERTY(meta = (Output))
 	float Month;
 
+	// The Day of the world time
 	UPROPERTY(meta = (Output))
 	float Day;
 
+	// The WeekDay of the world time
 	UPROPERTY(meta = (Output))
 	float WeekDay;
 
+	// The Hours of the world time
 	UPROPERTY(meta = (Output))
 	float Hours;
 
+	// The Minutes of the world time
 	UPROPERTY(meta = (Output))
 	float Minutes;
 
+	// The Seconds of the world time
 	UPROPERTY(meta = (Output))
 	float Seconds;
 
+	// The OverallSeconds of the world time
 	UPROPERTY(meta = (Output))
 	float OverallSeconds;
 };

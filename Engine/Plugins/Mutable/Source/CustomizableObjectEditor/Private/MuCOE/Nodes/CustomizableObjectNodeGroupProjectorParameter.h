@@ -56,15 +56,16 @@ public:
 	UPROPERTY(EditAnywhere, Category = ProjectorGroup)
 	TObjectPtr<UTexture2D> ReferenceTexture = nullptr;
 
+	// TODO Remove. Only used because poses are the diff from a Reference Skeleton. Once the pose is absolute remove this.
+	UPROPERTY(EditAnywhere, Category = ProjectorGroup)
+	TObjectPtr<USkeletalMesh> ReferenceSkeletalMesh = nullptr;
+	
 	UPROPERTY(EditAnywhere, Category = ProjectorGroup)
 	int32 ProjectionTextureSize = 512;
 
 	UPROPERTY(EditAnywhere, Category = ProjectorGroup, Meta = (ToolTip = "Specifies at which LOD level the projection texture will not be used and possibly save memory. A negative value means they will never be dropped."))
 	int32 DropProjectionTextureAtLOD = -1;
-
-	UPROPERTY(EditAnywhere, Category = ProjectorGroup, Meta = (ToolTip = "If true, projection textures will be shared between LODs of the same object, and will save memory. Only use if all the LODs share the same UV layout."))
-	bool bShareProjectionTexturesBetweenLODs = false;
-
+	
 	UPROPERTY(EditAnywhere, Category = ProjectorGroup)
 	TArray<FGroupProjectorParameterImage> OptionTextures;
 

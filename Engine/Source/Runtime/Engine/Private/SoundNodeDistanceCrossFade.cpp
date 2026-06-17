@@ -67,7 +67,7 @@ void USoundNodeDistanceCrossFade::ParseNodes( FAudioDevice* AudioDevice, const U
 
 			// determine the volume amount we should set the component to before "playing"
 			float VolumeToSet = 1.0f;
-			//UE_LOG(LogAudio, Log,  TEXT("  USoundNodeDistanceCrossFade.  Distance: %f ChildNodeIndex: %d CurrLoc: %s  ListenerLoc: %s"), Distance, ChildNodeIndex, *AudioComponent->CurrentLocation.ToString(), *AudioComponent->Listener->Location.ToString() );
+			//UE_LOGF(LogAudio, Log,  "  USoundNodeDistanceCrossFade.  Distance: %f ChildNodeIndex: %d CurrLoc: %ls  ListenerLoc: %ls", Distance, ChildNodeIndex, *AudioComponent->CurrentLocation.ToString(), *AudioComponent->Listener->Location.ToString() );
 
 			// Check whether crossfading is allowed
 			if( !AllowCrossfading(ActiveSound) )
@@ -77,25 +77,25 @@ void USoundNodeDistanceCrossFade::ParseNodes( FAudioDevice* AudioDevice, const U
 			else if( ( Distance >= FadeInDistanceMin ) && ( Distance <= FadeInDistanceMax ) )
 			{
 				VolumeToSet = (FadeInDistanceMax > 0.f ? CrossFadeInput[ ChildNodeIndex ].Volume * ( 0.0f + ( Distance - FadeInDistanceMin ) / ( FadeInDistanceMax - FadeInDistanceMin ) ) : CrossFadeInput[ ChildNodeIndex ].Volume);
-				//UE_LOG(LogAudio, Log,  TEXT("     FadeIn.  Distance: %f,  VolumeToSet: %f"), Distance, VolumeToSet );
+				//UE_LOGF(LogAudio, Log,  "     FadeIn.  Distance: %f,  VolumeToSet: %f", Distance, VolumeToSet );
 			}
 			// else if we are inside the FadeOut edge
 			else if( ( Distance >= FadeOutDistanceMin ) && ( Distance <= FadeOutDistanceMax ) )
 			{
 				VolumeToSet = (FadeOutDistanceMax > 0.f ? CrossFadeInput[ ChildNodeIndex ].Volume * ( 1.0f - ( Distance - FadeOutDistanceMin ) / ( FadeOutDistanceMax - FadeOutDistanceMin ) ) : 0.f);
-				//UE_LOG(LogAudio, Log,  TEXT("     FadeOut.  Distance: %f,  VolumeToSet: %f"), Distance, VolumeToSet );
+				//UE_LOGF(LogAudio, Log,  "     FadeOut.  Distance: %f,  VolumeToSet: %f", Distance, VolumeToSet );
 			}
 			// else we are in between the fading edges of the CrossFaded sound and we should play the
 			// sound at the CrossFadeInput's specified volume
 			else if( ( Distance >= FadeInDistanceMax ) && ( Distance <= FadeOutDistanceMin ) )
 			{
 				VolumeToSet = CrossFadeInput[ ChildNodeIndex ].Volume;
-				//UE_LOG(LogAudio, Log,  TEXT("     In Between.  Distance: %f,  VolumeToSet: %f"), Distance, VolumeToSet );
+				//UE_LOGF(LogAudio, Log,  "     In Between.  Distance: %f,  VolumeToSet: %f", Distance, VolumeToSet );
 			}
 			// else we are outside of the range of this CrossFadeInput and should not play anything
 			else
 			{
-				//UE_LOG(LogAudio, Log,  TEXT("     OUTSIDE!!!" ));
+				//UE_LOGF(LogAudio, Log,  "     OUTSIDE!!!");
 				VolumeToSet = 0.f; //CrossFadeInput( ChildNodeIndex ).Volume;
 			}
 

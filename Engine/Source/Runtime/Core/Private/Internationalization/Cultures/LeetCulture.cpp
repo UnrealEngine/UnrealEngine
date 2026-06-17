@@ -11,7 +11,7 @@ FLeetCulture::FLeetCulture(const FCultureRef& InInvariantCulture)
 
 const FString& FLeetCulture::StaticGetName()
 {
-	static const FString LeetCultureName = TEXT("LEET");
+	static const FString LeetCultureName = "LEET";
 	return LeetCultureName;
 }
 

@@ -356,7 +356,7 @@ void ULevelInstanceSubsystem::UpdateStreamingStateInternal()
 		}
 #if WITH_EDITOR
 		double ElapsedTime = FPlatformTime::Seconds() - StartTime;
-		UE_LOG(LogLevelInstance, Log, TEXT("Loaded %s levels in %s seconds"), *FText::AsNumber(LevelInstancesToLoadOrUpdateCopy.Num()).ToString(), *FText::AsNumber(ElapsedTime).ToString());
+		UE_LOGF(LogLevelInstance, Log, "Loaded %ls levels in %ls seconds", *FText::AsNumber(LevelInstancesToLoadOrUpdateCopy.Num()).ToString(), *FText::AsNumber(ElapsedTime).ToString());
 #endif
 	}
 
@@ -485,6 +485,12 @@ void ULevelInstanceSubsystem::OnWorldCleanup(UWorld* InWorld, bool bSessionEnded
 			InWorld->RemoveStreamingLevels(StreamingLevels);
 		}
 
+		if (LevelInstanceEdit.IsValid())
+		{
+			ILevelInstanceInterface* LI = LevelInstanceEdit->GetLevelInstance();
+			BroadcastOnLevelInstanceEditModeChanged(LI, ILevelInstanceEditorModule::ELevelInstanceEditMode::None);
+		}
+
 		LoadedLevelInstances.Empty();
 		LevelInstanceEdit.Reset();
 		PropertyOverrideEdit.Reset();
@@ -562,6 +568,8 @@ void ULevelInstanceSubsystem::RegisterLoadedLevelStreamingLevelInstanceEditor(UL
 		check(!LevelInstanceEdit.IsValid());
 		ILevelInstanceInterface* LevelInstance = LevelStreaming->GetLevelInstance();
 		LevelInstanceEdit = MakeUnique<FLevelInstanceEdit>(LevelStreaming, LevelInstance);
+
+		BroadcastOnLevelInstanceEditModeChanged(LevelInstance, ILevelInstanceEditorModule::ELevelInstanceEditMode::Original);
 	}
 }
 
@@ -821,7 +829,7 @@ bool ULevelInstanceSubsystem::CanUseWorldAsset(const ILevelInstanceInterface* Le
 {
 	if (OutReason)
 	{
-		*OutReason = FString(TEXT(""));
+		*OutReason = FString();
 	}
 
 	#if WITH_EDITOR
@@ -938,7 +946,7 @@ void ULevelInstanceSubsystem::Tick()
 		OnUpdateStreamingState();
 
 		// Update Editor Mode if we are the GEditor world's Subsystem
-		if (GEditor->GetEditorWorldContext().World() == GetWorld())
+		if (GEditor && GEditor->GetEditorWorldContext().World() == GetWorld())
 		{
 			if (ILevelInstanceEditorModule* EditorModule = (ILevelInstanceEditorModule*)FModuleManager::Get().GetModule("LevelInstanceEditor"))
 			{
@@ -1211,7 +1219,7 @@ bool ULevelInstanceSubsystem::MoveActorsToLevel(const TArray<AActor*>& ActorsToR
 	const bool bMoveAllOrFail = true;
 	if (!EditorLevelUtils::MoveActorsToLevel(ActorsToRemove, DestinationLevel, bWarnAboutReferences, bWarnAboutRenaming, bMoveAllOrFail, OutActors))
 	{
-		UE_LOG(LogLevelInstance, Warning, TEXT("Failed to move actors out of Level Instance because not all actors could be moved"));
+		UE_LOGF(LogLevelInstance, Warning, "Failed to move actors out of Level Instance because not all actors could be moved");
 		return false;
 	}
 
@@ -1337,7 +1345,7 @@ ILevelInstanceInterface* ULevelInstanceSubsystem::CreateLevelInstanceFrom(const 
 	FText Reason;
 	if (!CanCreateLevelInstanceFrom(ActorsToMove, &Reason))
 	{
-		UE_LOG(LogLevelInstance, Warning, TEXT("Failed to create Level Instance : %s"), *Reason.ToString());
+		UE_LOGF(LogLevelInstance, Warning, "Failed to create Level Instance : %ls", *Reason.ToString());
 		return nullptr;
 	}
 
@@ -1432,7 +1440,7 @@ ILevelInstanceInterface* ULevelInstanceSubsystem::CreateLevelInstanceFrom(const 
 		CreateNewStreamingLevelParams.bCreateWorldPartition = GetWorld()->IsPartitionedWorld();
 		CreateNewStreamingLevelParams.bEnableWorldPartitionStreaming = CreationParams.bEnableStreaming;
 		CreateNewStreamingLevelParams.ActorsToMove = &ActorsToMove;
-		CreateNewStreamingLevelParams.TemplateWorld = CreationParams.TemplateWorld,
+		CreateNewStreamingLevelParams.TemplateWorld = CreationParams.TemplateWorld;
 		CreateNewStreamingLevelParams.LevelStreamingCreatedCallback = [LevelInstanceActorGuid, ParentContainerInstance](ULevelStreaming* InLevelStreaming)
 		{
 			ULevelStreamingLevelInstanceEditor* LevelInstanceLevelStreaming = CastChecked<ULevelStreamingLevelInstanceEditor>(InLevelStreaming);
@@ -1445,7 +1453,7 @@ ILevelInstanceInterface* ULevelInstanceSubsystem::CreateLevelInstanceFrom(const 
 
 	if (!LevelStreaming)
 	{
-		UE_LOG(LogLevelInstance, Warning, TEXT("Failed to create new Level"));
+		UE_LOGF(LogLevelInstance, Warning, "Failed to create new Level");
 		return nullptr;
 	}
 		
@@ -1526,7 +1534,7 @@ ILevelInstanceInterface* ULevelInstanceSubsystem::CreateLevelInstanceFrom(const 
 
 		if (!NewLevelInstanceActor)
 		{
-			UE_LOG(LogLevelInstance, Warning, TEXT("Failed to create packed level blueprint. Creating non blueprint packed level instance instead."));
+			UE_LOGF(LogLevelInstance, Warning, "Failed to create packed level blueprint. Creating non blueprint packed level instance instead.");
 			NewLevelInstanceActor = GetWorld()->SpawnActor<APackedLevelActor>(APackedLevelActor::StaticClass(), SpawnParams);
 		}
 	}
@@ -1665,7 +1673,7 @@ bool ULevelInstanceSubsystem::BreakLevelInstance(ILevelInstanceInterface* LevelI
 	bool bStatus = MovedActors.Num() > 0;
 
 	const double ElapsedTime = FPlatformTime::Seconds() - StartTime;
-	UE_LOG(LogLevelInstance, Log, TEXT("Break took %s seconds (%s actors)"), *FText::AsNumber(ElapsedTime).ToString(), *FText::AsNumber(MovedActors.Num()).ToString());
+	UE_LOGF(LogLevelInstance, Log, "Break took %ls seconds (%ls actors)", *FText::AsNumber(ElapsedTime).ToString(), *FText::AsNumber(MovedActors.Num()).ToString());
 	
 	if (OutMovedActors)
 	{
@@ -1696,7 +1704,7 @@ void ULevelInstanceSubsystem::BreakLevelInstance_Impl(ILevelInstanceInterface* L
 		// Cannot break a level instance which has a level script
 		if (LevelInstanceHasLevelScriptBlueprint(LevelInstance))
 		{
-			UE_LOG(LogLevelInstance, Warning, TEXT("Failed to completely break Level Instance because some children have Level Scripts."));
+			UE_LOGF(LogLevelInstance, Warning, "Failed to completely break Level Instance because some children have Level Scripts.");
 
 			if (LevelInstanceActor->IsA<APackedLevelActor>())
 			{
@@ -1776,7 +1784,7 @@ void ULevelInstanceSubsystem::BreakLevelInstance_Impl(ILevelInstanceInterface* L
 		TArray<AActor*> ActorsMovedThisStage;
 		if (!EditorLevelUtils::CopyActorsToLevel(ActorsToMove.Array(), DestinationLevel, bWarnAboutReferences, bWarnAboutRenaming, bMoveAllOrFail, &ActorsMovedThisStage))
 		{
-			UE_LOG(LogLevelInstance, Warning, TEXT("Failed to break Level Instance because not all actors could be moved"));
+			UE_LOGF(LogLevelInstance, Warning, "Failed to break Level Instance because not all actors could be moved");
 			return;
 		}
 
@@ -1851,6 +1859,19 @@ void ULevelInstanceSubsystem::BreakLevelInstance_Impl(ILevelInstanceInterface* L
 	}
 }
 
+void ULevelInstanceSubsystem::BroadcastOnLevelInstanceEditModeChanged(ILevelInstanceInterface* LevelInstance, ILevelInstanceEditorModule::ELevelInstanceEditMode NewMode)
+{
+	if (LevelInstance == nullptr)
+	{
+		return;
+	}
+
+	if (ILevelInstanceEditorModule* EditorModule = FModuleManager::Get().GetModulePtr<ILevelInstanceEditorModule>("LevelInstanceEditor"))
+	{
+		EditorModule->BroadcastOnLevelInstanceEditModeChanged(LevelInstance, NewMode);
+	}
+}
+
 bool ULevelInstanceSubsystem::LevelInstanceHasLevelScriptBlueprint(const ILevelInstanceInterface* LevelInstance) const
 {
 	if (LevelInstance)
@@ -1910,7 +1931,7 @@ ULevelInstanceSubsystem::FLevelsToRemoveScope::~FLevelsToRemoveScope()
 		check(LevelInstanceSubsystem);
 		LevelInstanceSubsystem->RemoveLevelsFromWorld(Levels, bResetTrans);
 		double ElapsedTime = FPlatformTime::Seconds() - StartTime;
-		UE_LOG(LogLevelInstance, Log, TEXT("Unloaded %s levels in %s seconds"), *FText::AsNumber(Levels.Num()).ToString(), *FText::AsNumber(ElapsedTime).ToString());
+		UE_LOGF(LogLevelInstance, Log, "Unloaded %ls levels in %ls seconds", *FText::AsNumber(Levels.Num()).ToString(), *FText::AsNumber(ElapsedTime).ToString());
 	}
 }
 
@@ -2334,11 +2355,20 @@ bool ULevelInstanceSubsystem::CanEditLevelInstancePropertyOverrides(const ILevel
 		return false;
 	}
 
-	if (!ULevelInstanceSettings::Get()->IsPropertyOverrideEnabled())
+	if (!ULevelInstanceSettings::Get()->IsLevelInstancePropertyOverrideSettingEnabled())
 	{
 		if (OutReason)
 		{
-			*OutReason = LOCTEXT("LevelInstanceNotEnabledPropertyOverrides", "Level Instance property override feature is not enabled");
+			*OutReason = LOCTEXT("LevelInstanceNotEnabledPropertyOverrides", "Check the \"Enable Level Instance Property Overrides\" Editor Setting");
+		}
+		return false;
+	}
+
+	if (!ULevelInstanceSettings::Get()->IsPropertyOverridePolicyDefined())
+	{
+		if (OutReason)
+		{
+			*OutReason = LOCTEXT("LevelInstanceProvidePolicyClass", "Provide an override policy class in your DefaultEngine.ini file.\nFor ex. under [/Script/Engine.LevelInstanceSettings], add PropertyOverridePolicyClass=/Script/Engine.LevelInstancePropertyOverrideSamplePolicy");
 		}
 		return false;
 	}
@@ -2676,6 +2706,7 @@ bool ULevelInstanceSubsystem::CommitLevelInstanceInternal(TUniquePtr<FLevelInsta
 	GEditor->SelectNone(true, true);
 
 	// Remove from streaming level...
+	BroadcastOnLevelInstanceEditModeChanged(LevelInstance, ILevelInstanceEditorModule::ELevelInstanceEditMode::None);
 	InLevelInstanceEdit.Reset();
 
 	if (bChangesCommitted)
@@ -3046,7 +3077,10 @@ void ULevelInstanceSubsystem::EditLevelInstancePropertyOverrides(ILevelInstanceI
 	UActorEditorContextSubsystem::Get()->PushContext();
 
 	// Load Edit LevelInstance level
-	ULevelStreamingLevelInstanceEditorPropertyOverride::Load(GetLevelInstance(LevelInstanceID));
+	LevelInstance = GetLevelInstance(LevelInstanceID);
+	BroadcastOnLevelInstanceEditModeChanged(LevelInstance, ILevelInstanceEditorModule::ELevelInstanceEditMode::Override);
+
+	ULevelStreamingLevelInstanceEditorPropertyOverride::Load(LevelInstance);
 
 	// Select Context Actor
 	SelectActorFromActorName(GetLevelInstance(LevelInstanceID), ActorNameToSelect);
@@ -3125,6 +3159,8 @@ bool ULevelInstanceSubsystem::CommitLevelInstancePropertyOverridesInternal(TUniq
 	{
 		UpdateLevelInstancesFromPropertyOverrideAsset(PreviousOverrideAsset, LevelInstanceWithOverrides->GetPropertyOverrideAsset());
 	}
+
+	BroadcastOnLevelInstanceEditModeChanged(LevelInstanceWithOverrides, ILevelInstanceEditorModule::ELevelInstanceEditMode::None);
 
 	BlockOnLoading();
 

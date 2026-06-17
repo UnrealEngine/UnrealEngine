@@ -9,6 +9,10 @@
 
 #include "ExternalRpcRegistrationComponent.generated.h"
 
+#ifndef WITH_RPC_REGISTRY
+#define WITH_RPC_REGISTRY (USE_RPC_REGISTRY_IN_SHIPPING || !UE_BUILD_SHIPPING )
+#endif
+
 #define UE_API EXTERNALRPCREGISTRY_API
 class FJsonObject;
 enum class EHttpServerRequestVerbs : uint16;
@@ -31,6 +35,17 @@ public:
 	// Outgoing RPC info
 	FString SenderID;
 	FString ListenerAddress;
+
+	UE_API UExternalRpcRegistrationComponent();
+
+	/**
+	 * Deserializes the incoming request body into a JSON object
+	 * 
+	 * @param  InRequestBody  Incoming array of bytes from the request
+	 * 
+	 * @return Valid JSON object on a successful deserialization; otherwise returns a nullptr
+	 */
+	UE_API TSharedPtr<FJsonObject> GetJsonObjectFromRequestBody(const TArray<uint8>& InRequestBody);
 
 	/**
 	* Deregisters and cleans up all routes managed by this component.
@@ -104,7 +119,15 @@ public:
 	 */
 	UE_API TUniquePtr<FHttpServerResponse> CreateSimpleResponse(bool bInWasSuccessful, FString InValue = "", bool bInFatal = false);
 
+protected:
 
+	/**
+	 * Appends timing context information to a response 
+	 * 
+	 * @param  InResponse		The response to append execution time to
+	 * @param  InTimingContext  Handle to the timing context that was used to measure the execution time
+	 */
+	UE_API void AppendTimingContextToResponse(TUniquePtr<FHttpServerResponse>& InResponse, FRpcTimingContext& InTimingContext);
 };
 
 #undef UE_API

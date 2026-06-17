@@ -40,17 +40,20 @@ namespace UnrealGameSyncCmd.Commands
 
 		[CommandLine("-Only")]
 		public bool SingleChange { get; set; }
+
+		[CommandLine("-ArchiveSources", ListSeparator = ';')]
+		public List<string> ArchiveSources { get; set; } = new List<string>();
 	}
 
 	internal class SyncCommand : Command
 	{
-		static async Task<bool> IsCodeChangeAsync(IPerforceConnection perforce, int change)
+		private static async Task<bool> IsCodeChangeAsync(IPerforceConnection perforce, int change)
 		{
 			DescribeRecord describeRecord = await perforce.DescribeAsync(change);
 			return IsCodeChange(describeRecord);
 		}
 
-		static bool IsCodeChange(DescribeRecord describeRecord)
+		private static bool IsCodeChange(DescribeRecord describeRecord)
 		{
 			foreach (DescribeFileRecord file in describeRecord.Files)
 			{
@@ -64,24 +67,22 @@ namespace UnrealGameSyncCmd.Commands
 
 		public override async Task ExecuteAsync(CommandContext context)
 		{
-			ILogger logger = context.Logger;
-			context.Arguments.TryGetPositionalArgument(out string? changeString);
+			ILogger logger = context.Logger!;
+			UserSettings? globalSettings = context.GlobalSettings;
+			UserProjectSettings projectSettings = context.UserProjectSettings!;
+			UserWorkspaceSettings settings = context.UserWorkspaceSettings!;
+			IPerforceConnection perforceClient = context.PerforceClient!;
+			WorkspaceStateWrapper state = context.WorkspaceState!;
+			ProjectInfo projectInfo = context.ProjectInfo!;
+			ConfigFile projectConfig = context.ProjectConfig!;
+			GlobalSettingsFile userSettings = context.UserSettings!;
+
+			context.Arguments!.TryGetPositionalArgument(out string? changeString);
+			changeString ??= "latest";
 
 			SyncCommandOptions syncOptions = new SyncCommandOptions();
 			context.Arguments.ApplyTo(syncOptions);
-
 			context.Arguments.CheckAllArgumentsUsed();
-
-			UserWorkspaceSettings settings = UserSettingsUtils.ReadRequiredUserWorkspaceSettings();
-			using IPerforceConnection perforceClient = await PerforceConnectionUtils.ConnectAsync(settings, context.LoggerFactory);
-			WorkspaceStateWrapper state = await WorkspaceStateUtils.ReadWorkspaceState(perforceClient, settings, context.UserSettings, logger);
-
-			changeString ??= "latest";
-
-			ProjectInfo projectInfo = new ProjectInfo(settings.RootDir, state.Current);
-			UserProjectSettings projectSettings = context.UserSettings.FindOrAddProjectSettings(projectInfo, settings, logger);
-
-			ConfigFile projectConfig = await ConfigUtils.ReadProjectConfigFileAsync(perforceClient, projectInfo, logger, CancellationToken.None);
 
 			bool syncLatest = String.Equals(changeString, "latest", StringComparison.OrdinalIgnoreCase);
 
@@ -120,10 +121,16 @@ namespace UnrealGameSyncCmd.Commands
 			{
 				options |= WorkspaceUpdateOptions.Refilter;
 			}
-			options |= WorkspaceUpdateContext.GetOptionsFromConfig(context.UserSettings.Global, settings);
+			options |= WorkspaceUpdateContext.GetOptionsFromConfig(userSettings.Global, settings);
 			options |= WorkspaceUpdateOptions.RemoveFilteredFiles;
 
-			string[] syncFilter = SyncFilterUtils.ReadSyncFilter(settings, context.UserSettings, projectConfig, state.Current.ProjectIdentifier);
+			// add the base content for uefn projects
+			if (projectInfo.IsUEFNProject && settings.SyncBaseContent)
+			{
+				options |= WorkspaceUpdateOptions.SyncBaseContent;
+			}
+
+			string[] syncFilter = SyncFilterUtils.ReadSyncFilter(settings, projectSettings, userSettings, projectConfig, state.Current.ProjectIdentifier);
 
 			using WorkspaceLock? workspaceLock = CreateWorkspaceLock(settings.RootDir);
 			if (workspaceLock != null && !await workspaceLock.TryAcquireAsync())
@@ -132,54 +139,76 @@ namespace UnrealGameSyncCmd.Commands
 				return;
 			}
 
-			WorkspaceUpdateContext updateContext = new WorkspaceUpdateContext(change, options, BuildConfig.Development, syncFilter, projectSettings.BuildSteps, null);
-			updateContext.PerforceSyncOptions = context.UserSettings.Global.Perforce;
+			WorkspaceUpdateContext updateContext = new WorkspaceUpdateContext(context.ServiceProvider, globalSettings, settings, projectSettings, change, options, BuildConfig.Development, syncFilter, projectSettings.BuildSteps, null);
+			updateContext.PerforceSyncOptions = userSettings.Global.Perforce;
 
 			if (syncOptions.Binaries)
 			{
-				List<BaseArchiveChannel> archives = await BaseArchive.EnumerateChannelsAsync(perforceClient, context.HordeClient, context.CloudStorage, projectConfig, state.Current.ProjectIdentifier, CancellationToken.None);
-
-				BaseArchiveChannel? editorArchiveInfo = archives.FirstOrDefault(x => x.Type == IArchiveChannel.EditorArchiveType);
-				if (editorArchiveInfo == null)
+				if (context.UserProjectSettings != null && context.UserProjectSettings.ArchivesDeactivated)
 				{
-					throw new UserErrorException("No editor archives found for project");
+					logger.LogWarning("Binaries sync is deactivated in the project settings.");
 				}
-
-				KeyValuePair<int, IArchive> revision = editorArchiveInfo.ChangeNumberToArchive.LastOrDefault(x => x.Key <= change);
-				if (revision.Key == 0)
+				else
 				{
-					throw new UserErrorException($"No editor archives found for CL {change}");
-				}
-
-				if (revision.Key < change)
-				{
-					int lastChange = revision.Key;
-
-					List<ChangesRecord> changeRecords = await perforceClient.GetChangesAsync(ChangesOptions.None, 1, ChangeStatus.Submitted, $"//{settings.ClientName}/...@{revision.Key + 1},{change}");
-					foreach (ChangesRecord changeRecord in changeRecords.OrderBy(x => x.Number))
+					HashSet<string> archiveSources = BaseArchive.DefaultArchiveSources;
+					if (syncOptions.ArchiveSources.Any())
 					{
-						if (await IsCodeChangeAsync(perforceClient, changeRecord.Number))
-						{
-							if (syncLatest)
-							{
-								updateContext.ChangeNumber = lastChange;
-							}
-							else
-							{
-								throw new UserErrorException($"No editor binaries found for CL {change} (last archive at CL {revision.Key}, but CL {changeRecord.Number} is a code change)");
-							}
-							break;
-						}
-						change = changeRecord.Number;
+						archiveSources = syncOptions.ArchiveSources.ToHashSet(StringComparer.OrdinalIgnoreCase);
 					}
-				}
 
-				updateContext.Options |= WorkspaceUpdateOptions.SyncArchives;
-				updateContext.ArchiveTypeToArchive[IArchiveChannel.EditorArchiveType] = revision.Value;
+					List<BaseArchiveChannel> archives = await BaseArchive.EnumerateChannelsAsync(perforceClient, context.HordeClient, context.CloudStorage, projectConfig, state.Current.ProjectIdentifier, archiveSources, CancellationToken.None);
+
+					BaseArchiveChannel? editorArchiveInfo = archives.FirstOrDefault(x => x.Type == IArchiveChannel.EditorArchiveType);
+					if (editorArchiveInfo == null)
+					{
+						throw new UserErrorException("No editor archives found for project");
+					}
+
+					KeyValuePair<int, IArchive> revision = editorArchiveInfo.ChangeNumberToArchive.LastOrDefault(x => x.Key <= change);
+					if (revision.Key == 0)
+					{
+						throw new UserErrorException($"No editor archives found for CL {change}");
+					}
+
+					if (revision.Key < change)
+					{
+						int lastChange = revision.Key;
+
+						List<ChangesRecord> changeRecords = await perforceClient.GetChangesAsync(ChangesOptions.None, 1, ChangeStatus.Submitted, $"//{settings.ClientName}/...@{revision.Key + 1},{change}");
+						foreach (ChangesRecord changeRecord in changeRecords.OrderBy(x => x.Number))
+						{
+							if (await IsCodeChangeAsync(perforceClient, changeRecord.Number))
+							{
+								if (syncLatest)
+								{
+									updateContext.ChangeNumber = lastChange;
+								}
+								else
+								{
+									throw new UserErrorException($"No editor binaries found for CL {change} (last archive at CL {revision.Key}, but CL {changeRecord.Number} is a code change)");
+								}
+								break;
+							}
+							change = changeRecord.Number;
+						}
+					}
+
+					updateContext.Options |= WorkspaceUpdateOptions.SyncArchives;
+					updateContext.ArchiveTypeToArchive[IArchiveChannel.EditorArchiveType] = revision.Value;
+				}
+			}
+
+			// additional paths to sync
+			updateContext.AdditionalPathsToSync = ConfigUtils.GetAdditionalPathsToSync(projectConfig);
+
+			// base content paths
+			if (settings.SyncBaseContent && projectInfo.IsUEFNProject)
+			{
+				updateContext.BaseContentPaths = ConfigUtils.GetBaseContentPaths(projectConfig, projectInfo.ProjectIdentifier);
 			}
 
 			WorkspaceUpdate update = new WorkspaceUpdate(updateContext);
-			(WorkspaceUpdateResult result, string message) = await update.ExecuteAsync(perforceClient.Settings, projectInfo, state, context.Logger, CancellationToken.None);
+			(WorkspaceUpdateResult result, string message) = await update.ExecuteAsync(perforceClient.Settings, projectInfo, state, context.Logger!, CancellationToken.None);
 			if (result == WorkspaceUpdateResult.FilesToClobber)
 			{
 				logger.LogWarning("The following files are modified in your workspace:");

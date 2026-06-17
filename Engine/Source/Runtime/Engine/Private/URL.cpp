@@ -511,7 +511,7 @@ FURL::FURL( FURL* Base, const TCHAR* TextURL, ETravelType Type )
 			if (!bFoundMap)
 			{
 				// can't find file, invalidate and bail
-				UE_LOG(LogLongPackageNames, Warning, TEXT("Can't Find URL: %s: %s. Invalidating and reverting to Default URL."), *URLStr, *MapNameError.ToString());
+				UE_LOGF(LogLongPackageNames, Warning, "Can't Find URL: %ls: %ls. Invalidating and reverting to Default URL.", *URLStr, *MapNameError.ToString());
 				*this = FURL();
 				Valid = 0;
 			}
@@ -829,26 +829,26 @@ static bool URLSerializationTests(UWorld* InWorld, const TCHAR* Cmd, FOutputDevi
 
 				if (bHostMatched && bPortMatched &&	bProtocolMatched)
 				{
-					UE_LOG(LogCore, Log, TEXT("Test %s (%s) passed!"), *TestCase.QueryString, (bConversionTest ? *CurQueryString : TEXT("")));
+					UE_LOGF(LogCore, Log, "Test %ls (%ls) passed!", *TestCase.QueryString, (bConversionTest ? *CurQueryString : TEXT("")));
 				}
 				else
 				{
 					bAllCasesPassed = false;
-					UE_LOG(LogCore, Warning, TEXT("Test %s (%s) failed! Matching flags: Host[%d] Port[%d] Protocol[%d]"), *TestCase.QueryString,
+					UE_LOGF(LogCore, Warning, "Test %ls (%ls) failed! Matching flags: Host[%d] Port[%d] Protocol[%d]", *TestCase.QueryString,
 							(bConversionTest ? *CurQueryString : TEXT("")), bHostMatched, bPortMatched, bProtocolMatched);
 					if (!bHostMatched)
 					{
-						UE_LOG(LogCore, Warning, TEXT("URL had host %s, expected %s"), *TestURL.Host, *TestCase.Host);
+						UE_LOGF(LogCore, Warning, "URL had host %ls, expected %ls", *TestURL.Host, *TestCase.Host);
 					}
 
 					if (!bPortMatched)
 					{
-						UE_LOG(LogCore, Warning, TEXT("URL had port %d, expected %d"), TestURL.Port, TestCase.Port);
+						UE_LOGF(LogCore, Warning, "URL had port %d, expected %d", TestURL.Port, TestCase.Port);
 					}
 
 					if (!bProtocolMatched)
 					{
-						UE_LOG(LogCore, Warning, TEXT("URL had protocol %s, expected %s"), *TestURL.Protocol, *TestCase.Protocol);
+						UE_LOGF(LogCore, Warning, "URL had protocol %ls, expected %ls", *TestURL.Protocol, *TestCase.Protocol);
 					}
 				}
 			}
@@ -856,11 +856,11 @@ static bool URLSerializationTests(UWorld* InWorld, const TCHAR* Cmd, FOutputDevi
 
 		if (bAllCasesPassed)
 		{
-			UE_LOG(LogCore, Log, TEXT("All URL serialization cases passed."));
+			UE_LOGF(LogCore, Log, "All URL serialization cases passed.");
 		}
 		else
 		{
-			UE_LOG(LogCore, Warning, TEXT("An URL serialization case failed!"));
+			UE_LOGF(LogCore, Warning, "An URL serialization case failed!");
 		}
 
 		return true;

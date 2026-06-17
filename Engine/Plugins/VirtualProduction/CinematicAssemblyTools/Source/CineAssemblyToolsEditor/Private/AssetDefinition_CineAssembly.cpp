@@ -3,14 +3,13 @@
 #include "AssetDefinition_CineAssembly.h"
 #include "AssetToolsModule.h"
 #include "CineAssembly.h"
+#include "CineAssemblyAssetTags.h"
+#include "CineAssemblySchema.h"
 #include "CineAssemblyToolsStyle.h"
-
-#include "Editor.h"
-#include "FileHelpers.h"
+#include "CineAssemblyEditorFunctionLibrary.h"
+#include "CineAssemblyToolsEditorModule.h"
 
 #define LOCTEXT_NAMESPACE "AssetTypeActions"
-
-DEFINE_LOG_CATEGORY_STATIC(LogCineAssemblyDefinition, Log, All)
 
 FText UAssetDefinition_CineAssembly::GetAssetDisplayName() const
 {
@@ -19,8 +18,14 @@ FText UAssetDefinition_CineAssembly::GetAssetDisplayName() const
 
 FText UAssetDefinition_CineAssembly::GetAssetDisplayName(const FAssetData& AssetData) const
 {
-	const FAssetDataTagMapSharedView::FFindTagResult AssemblyType = AssetData.TagsAndValues.FindTag(UCineAssembly::AssetRegistryTag_AssemblyType);
+	const FAssetData SchemaAssetData = UE::CineAssemblyTools::Private::GetSchemaAssetData(AssetData);
+	if (SchemaAssetData.IsValid())
+	{
+		return FText::FromName(SchemaAssetData.AssetName);
+	}
 
+	// Fallback to the older AssemblyType tag
+	const FAssetDataTagMapSharedView::FFindTagResult AssemblyType = AssetData.TagsAndValues.FindTag(UCineAssembly::AssetRegistryTag_AssemblyType);
 	if (AssemblyType.IsSet())
 	{
 		return FText::FromString(AssemblyType.GetValue());
@@ -31,6 +36,11 @@ FText UAssetDefinition_CineAssembly::GetAssetDisplayName(const FAssetData& Asset
 
 FText UAssetDefinition_CineAssembly::GetAssetDescription(const FAssetData& AssetData) const
 {
+	if (!AssetData.IsAssetLoaded())
+	{
+		return LOCTEXT("AssetDescription_NotLoaded", "Load this Cine Assembly to preview its notes");
+	}
+
 	if (const UCineAssembly* const CineAssembly = Cast<UCineAssembly>(AssetData.GetAsset()))
 	{
 		if (!CineAssembly->AssemblyNote.IsEmpty())
@@ -54,32 +64,46 @@ FLinearColor UAssetDefinition_CineAssembly::GetAssetColor() const
 
 TConstArrayView<FAssetCategoryPath> UAssetDefinition_CineAssembly::GetAssetCategories() const
 {
-	static const FAssetCategoryPath Categories[] = { EAssetCategoryPaths::Cinematics };
+	static const FAssetCategoryPath Categories[] = { UE::CineAssemblyTools::CineAssemblyAssetCategory };
 	return Categories;
 }
 
 const FSlateBrush* UAssetDefinition_CineAssembly::GetThumbnailBrush(const FAssetData& InAssetData, const FName InClassName) const
 {
-	if (const UCineAssembly* const CineAssembly = Cast<UCineAssembly>(InAssetData.GetAsset()))
+	using namespace UE::CineAssemblyTools::Private;
+
+	FCineAssemblyToolsStyle& Style = FCineAssemblyToolsStyle::Get();
+	const FSlateBrush* DefaultBrush = Style.GetBrush("ClassThumbnail.CineAssembly");
+
+	const FAssetData SchemaAssetData = GetSchemaAssetData(InAssetData);
+	if (!SchemaAssetData.IsValid())
 	{
-		const UCineAssemblySchema* Schema = CineAssembly->GetSchema();
-		if (Schema && Schema->ThumbnailImage)
-		{
-			// Use the thumbnail brush associated with the schema
-			FAssetToolsModule& AssetToolsModule = FModuleManager::LoadModuleChecked<FAssetToolsModule>(TEXT("AssetTools"));
-			TSharedPtr<IAssetTypeActions> AssetTypeActions = AssetToolsModule.Get().GetAssetTypeActionsForClass(UCineAssemblySchema::StaticClass()).Pin();
-
-			if (AssetTypeActions)
-			{
-				const FAssetData AssetData = FAssetData(Schema);
-				const FName AssetClassName = AssetData.AssetClassPath.GetAssetName();
-
-				return AssetTypeActions->GetThumbnailBrush(AssetData, AssetClassName);
-			}
-		}
+		return DefaultBrush;
 	}
 
-	return FCineAssemblyToolsStyle::Get().GetBrush("ClassThumbnail.CineAssembly");
+	const FGuid SchemaGuid = GetSchemaID(SchemaAssetData, UCineAssemblySchema::SchemaGuidPropertyName);
+	if (!SchemaGuid.IsValid())
+	{
+		return DefaultBrush;
+	}
+
+	const FName ThumbnailBrushName = Style.GetThumbnailBrushNameForSchema(SchemaGuid);
+	const FSlateBrush* ThumbnailBrush = Style.GetOptionalBrush(ThumbnailBrushName, nullptr, nullptr);
+
+	if (!ThumbnailBrush)
+	{
+		const FSoftObjectPath ThumbnailPath = GetSchemaThumbnailPath(SchemaAssetData);
+		if (ThumbnailPath.IsNull())
+		{
+			return DefaultBrush;
+		}
+
+		UTexture2D* Texture = Cast<UTexture2D>(ThumbnailPath.TryLoad());
+		Style.SetThumbnailBrushTextureForSchema(SchemaGuid, Texture);
+		ThumbnailBrush = Style.GetBrush(ThumbnailBrushName);
+	}
+
+	return ThumbnailBrush;
 }
 
 EAssetCommandResult UAssetDefinition_CineAssembly::OpenAssets(const FAssetOpenArgs& OpenArgs) const
@@ -125,49 +149,13 @@ TArray<FAssetData> UAssetDefinition_CineAssembly::PrepareToActivateAssets(const 
 	if (ActivateArgs.Assets.Num() == 1)
 	{
 		const FAssetData& CineAssemblyData = ActivateArgs.Assets[0];
-		AssetsToOpen.Add(CineAssemblyData);
-
-		const FName IsDataOnlyAssetRegistrySearchablePropertyName = GET_MEMBER_NAME_CHECKED(UCineAssembly, bIsDataOnly);
-
-		bool bAssemblyIsDataOnly;
-		CineAssemblyData.GetTagValue(IsDataOnlyAssetRegistrySearchablePropertyName, bAssemblyIsDataOnly);
 
 		UCineAssembly* CineAssembly = Cast<UCineAssembly>(CineAssemblyData.GetAsset());
-		if (!bAssemblyIsDataOnly && CineAssembly != nullptr)
+
+		// Attempt to open the level associated with this assembly (if it has one). If this operation fails, then the assembly should not be opened. 
+		if (UCineAssemblyEditorFunctionLibrary::OpenAssociatedLevel(CineAssembly))
 		{
-			if (CineAssembly->Level.IsValid())
-			{
-				if (UWorld* WorldToOpen = Cast<UWorld>(CineAssembly->Level.TryLoad()))
-				{
-					UWorld* CurrentWorld = GEditor->GetEditorWorldContext().World();
-					if (CurrentWorld != WorldToOpen)
-					{
-						// Prompt the user to save their unsaved changes to the current level before loading the level associated with this asset
-						constexpr bool bPromptUserToSave = true;
-						constexpr bool bSaveMapPackages = true;
-						constexpr bool bSaveContentPackages = false;
-						if (FEditorFileUtils::SaveDirtyPackages(bPromptUserToSave, bSaveMapPackages, bSaveContentPackages))
-						{
-							if (!WorldToOpen->GetPackage()->HasAnyPackageFlags(PKG_NewlyCreated))
-							{
-								const FString FileToOpen = FPackageName::LongPackageNameToFilename(WorldToOpen->GetOutermost()->GetName(), FPackageName::GetMapPackageExtension());
-								const bool bLoadAsTemplate = false;
-								const bool bShowProgress = true;
-								FEditorFileUtils::LoadMap(FileToOpen, bLoadAsTemplate, bShowProgress);
-							}
-						}
-						else
-						{
-							// If the user canceled out of the prompt to save the current level, then do not try to open the asset
-							AssetsToOpen.Empty();
-						}
-					}
-				}
-				else
-				{
-					UE_LOG(LogCineAssemblyDefinition, Error, TEXT("Failed to load %s while opening %s"), *CineAssembly->Level.ToString(), *CineAssembly->GetFName().ToString());
-				}
-			}
+			AssetsToOpen.Add(CineAssemblyData);
 		}
 	}
 

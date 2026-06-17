@@ -2,8 +2,12 @@
 
 #include "Systems/MovieSceneAnimMixerSystem.h"
 
+#include "MovieSceneAnimationMixerTrack.h"
 #include "MovieSceneRootMotionSection.h"
+#include "MovieSceneRootMotionTargetDecoration.h"
+#include "Channels/MovieSceneDoubleChannel.h"
 #include "Systems/ByteChannelEvaluatorSystem.h"
+#include "Systems/MovieSceneMixerBakeTargetSystem.h"
 
 #include "EntitySystem/BuiltInComponentTypes.h"
 #include "AnimMixerComponentTypes.h"
@@ -33,6 +37,7 @@
 #include "Algo/MaxElement.h"
 #include "Systems/MovieScenePropertyInstantiator.h"
 #include "EntitySystem/Interrogation/MovieSceneInterrogatedPropertyInstantiator.h"
+#include "EntitySystem/MovieScenePreAnimatedStateSystem.h"
 #include "UObject/Object.h"
 #include "EntitySystem/MovieSceneEntityGroupingSystem.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -44,8 +49,861 @@
 #include "Systems/MovieSceneComponentTransformSystem.h"
 #include "Systems/MovieSceneRootMotionSystem.h"
 #include "AnimSubsystem_SequencerMixer.h"
-
+#include "Sections/MovieSceneSkeletalAnimationSection.h"
+#include "Systems/MovieSceneMixedSkeletalAnimationSystem.h"
+#include "MirroringTask.h"
+#include "MovieSceneAnimTransitionSectionBase.h"
+#include "EvaluationVM/Tasks/TransitionEvaluationTask.h"
+#include "EntitySystem/MovieSceneInstanceRegistry.h"
+#include "MovieSceneAnimationMixerLayer.h"
+#include "MovieSceneAnimBusSection.h"
+#include "AnimMixerBusUtils.h"
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneAnimMixerSystem)
+
+namespace UE::MovieScene
+{
+
+// Filter for controlling which mixer entries are included in program building.
+struct FProgramBuildFilter
+{
+	// Entries whose EntityOwner matches are skipped
+	const TSet<FObjectKey>* ExcludeSections = nullptr;
+
+	// If non-null, only entries whose EntityOwner matches are included
+	const TSet<FObjectKey>* IncludeOnly = nullptr;
+
+	// If >= 0, only entries with priority >= MinPriority are included
+	int32 MinPriority = -1;
+
+	// If >= 0, only entries with priority <= MaxPriority are included
+	int32 MaxPriority = -1;
+
+	// When true, skip ConvertRootMotionToWorldSpaceTask - result is in animation space
+	bool bSkipRootMotionConversion = false;
+
+	// When set, the conversion task writes the pre-conversion animation-space root here
+	TSharedPtr<FTransform> CaptureAnimSpaceRoot;
+
+	// When true, the first layer's inter-layer blend is skipped. The program
+	// produces a self-contained keyframe without consuming a base from the
+	// stack. Used for bus-target mixers whose programs are embedded inside
+	// a consuming mixer's entry evaluation.
+	bool bSkipFirstInterLayerBlend = false;
+};
+
+// Context needed for building evaluation programs.
+struct FProgramBuildContext
+{
+	TSharedPtr<FMovieSceneMixerRootMotionComponentData> RootMotion;
+	const UMovieSceneRootMotionSystem* RootMotionSystem = nullptr;
+	const UMovieSceneTransformOriginSystem* TransformOriginSystem = nullptr;
+	UMovieSceneEntitySystemLinker* Linker = nullptr;
+	USceneComponent* Component = nullptr;
+	// Layer blend task builders, keyed by MixerLayer for this specific mixer.
+	// Built from entities with {BoundObjectKey, MixerLayer, LayerBlendTask} matching this mixer's BoundObjectKey.
+	const TMap<TWeakObjectPtr<UMovieSceneAnimationMixerLayer>, FLayerBlendTaskBuilder>* LayerBlendTaskMap = nullptr;
+	// Decoration-provided layer weights. Multiplied into LayerWeight before inter-layer blending.
+	const TMap<TWeakObjectPtr<UMovieSceneAnimationMixerLayer>, double>* DecorationLayerWeightMap = nullptr;
+};
+
+// Returns true if the entry passes the filter (i.e. should be considered for inclusion)
+static bool PassesFilter(const FMovieSceneAnimMixerEntry& Entry, const FProgramBuildFilter& Filter)
+{
+	if (Filter.ExcludeSections && Filter.ExcludeSections->Contains(Entry.EntityOwner))
+	{
+		return false;
+	}
+	if (Filter.IncludeOnly && !Filter.IncludeOnly->Contains(Entry.EntityOwner))
+	{
+		return false;
+	}
+	if (Filter.MinPriority >= 0 && Entry.Priority < Filter.MinPriority)
+	{
+		return false;
+	}
+	if (Filter.MaxPriority >= 0 && Entry.Priority > Filter.MaxPriority)
+	{
+		return false;
+	}
+	return true;
+}
+
+// Builds the ConvertRootMotionToWorldSpace task for a single mixer entry
+// based on its root motion settings. Returns an empty optional if no
+// conversion is needed.
+static TOptional<FAnimNextConvertRootMotionToWorldSpaceTask> BuildSpaceConversionTask(
+	const FMovieSceneAnimMixerEntry& MixerEntry,
+	const FProgramBuildContext& Context,
+	bool bRootComponentHasKeyedTransform)
+{
+	using ESpaceConversions = FAnimNextConvertRootMotionToWorldSpaceTask::ESpaceConversions;
+
+	FTransform TransformOrigin  = FTransform::Identity;
+	FTransform RootTransform    = FTransform::Identity;
+	FVector    RootOffsetOrigin = FVector(ForceInitToZero);
+
+	ESpaceConversions Conversion = ESpaceConversions::None;
+	EMovieSceneRootMotionSpace ThisRootSpace = EMovieSceneRootMotionSpace::AnimationSpace;
+
+	bool bUseAccumulatedOffset = false;
+	FTransform ResolvedAnimSpaceAccumulatedTransform = FTransform::Identity;
+	FTransform ResolvedInitialRootTransform = FTransform::Identity;
+
+	if (MixerEntry.RootMotionSettings)
+	{
+		ThisRootSpace = MixerEntry.RootMotionSettings->RootMotionSpace;
+
+		const bool bHasLocation = !MixerEntry.RootMotionSettings->RootLocation.IsZero();
+		const bool bHasRotation = !MixerEntry.RootMotionSettings->RootRotation.IsIdentity();
+
+		const EMovieSceneRootMotionTransformMode Mode = MixerEntry.RootMotionSettings->TransformMode;
+
+		// Per-frame offsets driven by TransformMode.
+		switch (Mode)
+		{
+			case EMovieSceneRootMotionTransformMode::Override:
+				Conversion |= ESpaceConversions::RootTransformOverride;
+				RootTransform = FTransform(
+					MixerEntry.RootMotionSettings->RootRotation,
+					MixerEntry.RootMotionSettings->RootLocation);
+				break;
+
+			case EMovieSceneRootMotionTransformMode::Offset:
+			case EMovieSceneRootMotionTransformMode::AccumulatedOffset:
+			case EMovieSceneRootMotionTransformMode::BoneMatch:
+				if (bHasLocation || bHasRotation)
+				{
+					Conversion |= ESpaceConversions::RootTransformOffset;
+					RootOffsetOrigin = MixerEntry.RootMotionSettings->RootOriginLocation;
+					RootTransform = FTransform(
+						MixerEntry.RootMotionSettings->RootRotation,
+						MixerEntry.RootMotionSettings->RootLocation);
+				}
+				if (Mode == EMovieSceneRootMotionTransformMode::BoneMatch
+					&& MixerEntry.BoneMatchTransform.IsSet())
+				{
+					Conversion |= ESpaceConversions::BoneMatchOffset;
+				}
+				break;
+
+			case EMovieSceneRootMotionTransformMode::Asset:
+			default:
+				break;
+		}
+
+		// A section only uses the cache when it asked to. Otherwise a prior
+		// section's entry would silently anchor this one.
+		const bool bWantsCrossSectionAccumulation =
+			Mode == EMovieSceneRootMotionTransformMode::AccumulatedOffset;
+		const bool bWantsLoopAccumulation =
+			MixerEntry.RootMotionSettings->LoopMode == EMovieSceneAnimLoopMode::Accumulated
+			&& Mode != EMovieSceneRootMotionTransformMode::Override;
+
+		UMovieSceneSection* OwnerSection = Cast<UMovieSceneSection>(MixerEntry.EntityOwner.ResolveObjectPtr());
+
+		if (OwnerSection && Context.Linker && MixerEntry.InstanceHandle.IsValid())
+		{
+			if (auto* Settings = OwnerSection->FindDecoration<UMovieSceneRootMotionSettingsDecoration>())
+			{
+				if (Settings->bInitialRootTransformValid)
+				{
+					const FMovieSceneContext& MovieContext =
+						Context.Linker->GetInstanceRegistry()->GetContext(MixerEntry.InstanceHandle);
+					ResolvedInitialRootTransform = Settings->GetInitialRootTransformAtTime(
+						MovieContext.GetTime(), MovieContext.GetFrameRate());
+				}
+			}
+		}
+
+		if (bWantsCrossSectionAccumulation || bWantsLoopAccumulation)
+		{
+			UMovieSceneAnimationMixerTrack* MixerTrack = OwnerSection
+				? OwnerSection->GetTypedOuter<UMovieSceneAnimationMixerTrack>() : nullptr;
+			UMovieSceneRootMotionSection* RootMotionSection = nullptr;
+			if (MixerTrack)
+			{
+				if (auto* TargetDecoration = MixerTrack->FindDecoration<UMovieSceneRootMotionTargetDecoration>())
+				{
+					RootMotionSection = TargetDecoration->GetRootMotionSection();
+				}
+			}
+
+			if (RootMotionSection && OwnerSection)
+			{
+				const FFrameTime SectionStart(OwnerSection->HasStartFrame()
+					? OwnerSection->GetInclusiveStartFrame() : FFrameNumber(0));
+
+				bUseAccumulatedOffset = RootMotionSection->HasApplicableAccumulatedEntry(
+					SectionStart, OwnerSection, bWantsCrossSectionAccumulation);
+
+				if (bUseAccumulatedOffset)
+				{
+					FFrameTime CurrentTime = SectionStart;
+					if (Context.Linker && MixerEntry.InstanceHandle.IsValid())
+					{
+						CurrentTime = Context.Linker->GetInstanceRegistry()->GetContext(MixerEntry.InstanceHandle).GetTime();
+					}
+
+					ResolvedAnimSpaceAccumulatedTransform =
+						RootMotionSection->GetAnimSpaceAccumulatedOffsetForSection(
+							CurrentTime, OwnerSection, bWantsCrossSectionAccumulation);
+				}
+			}
+		}
+	}
+
+	if (ThisRootSpace == EMovieSceneRootMotionSpace::AnimationSpace)
+	{
+		Conversion |= ESpaceConversions::ComponentToActorRotation;
+
+		if (bRootComponentHasKeyedTransform)
+		{
+			Conversion |= ESpaceConversions::AnimationToWorld;
+		}
+		else if (Context.TransformOriginSystem && Context.TransformOriginSystem->GetTransformOrigin(MixerEntry.InstanceHandle, TransformOrigin))
+		{
+			Conversion |= ESpaceConversions::TransformOriginToWorld;
+		}
+	}
+	else
+	{
+		Conversion |= ESpaceConversions::WorldSpaceComponentTransformCompensation;
+	}
+
+	if (Conversion != ESpaceConversions::None)
+	{
+		FAnimNextConvertRootMotionToWorldSpaceTask Task =
+			FAnimNextConvertRootMotionToWorldSpaceTask::Make(
+				Context.RootMotion, TransformOrigin, RootTransform, RootOffsetOrigin, Conversion);
+
+		Task.InitialAnimRootTransform = ResolvedInitialRootTransform;
+		Task.AnimSpaceAccumulatedTransform = bUseAccumulatedOffset
+			? ResolvedAnimSpaceAccumulatedTransform
+			: ResolvedInitialRootTransform;
+
+		if (EnumHasAnyFlags(Conversion, ESpaceConversions::BoneMatchOffset) && MixerEntry.BoneMatchTransform.IsSet())
+		{
+			Task.BoneMatchTransform = MixerEntry.BoneMatchTransform.GetValue();
+		}
+
+		return Task;
+	}
+
+	return {};
+}
+
+// One section's contribution to a layer's notify dispatch. IntraLayerWeight is the
+// section's normalized weight within its priority group, or for transitions the
+// (1 - alpha) / alpha crossfade of from/to. Matches legacy MultiWayBlend semantics
+// (non-additives normalize, additives don't).
+struct FNotifyContribution
+{
+	TSharedPtr<FMovieSceneAnimMixerEntry> Entry;
+	double IntraLayerWeight = 1.0;
+};
+
+// Per-layer notify dispatch info collected during program build, resolved into
+// FSequencerMixerPendingNotifyBatch entries in a final reverse pass that walks layers
+// top-to-bottom accumulating the exposure factor.
+struct FNotifyLayerInfo
+{
+	double LayerWeight = 1.0;
+	float MaskMaxBoneWeight = 1.0f;
+	TArray<FNotifyContribution> Contributions;
+};
+
+// Build an evaluation program from a mixer's entries with optional filtering.
+// Handles transition detection (transitions whose from/to sections are filtered out
+// are ignored, and the surviving section is treated normally), priority grouping,
+// blend stacks, root motion space conversion, and mirroring.
+// Does NOT include FAnimNextStoreRootTransformTask - caller adds that if needed.
+// If OutNotifyBatches is non-null, per-section anim-notify batches are appended with
+// their effective final dispatch weight.
+static TSharedPtr<UE::UAF::FEvaluationProgram> BuildProgramFromEntries(
+	const FMovieSceneAnimMixer& Mixer,
+	const FProgramBuildContext& Context,
+	const FProgramBuildFilter& Filter = {},
+	TArray<FSequencerMixerPendingNotifyBatch>* OutNotifyBatches = nullptr)
+{
+	// Crossfade alpha of the transition entry, captured before the transition pass
+	// overwrites CombinedWeight to 1.0 (see transition handling below).
+	TMap<FMovieSceneAnimMixerEntry*, double> TransitionAlphaByEntry;
+
+	// Populated as we walk each priority/layer group; resolved into OutNotifyBatches after the
+	// main loop so we can compute each layer's exposure given the higher layers above it.
+	TArray<FNotifyLayerInfo> NotifyLayers;
+	// First pass: determine which non-transition entries pass the filter.
+	// We need this to decide which transitions are valid.
+	TSet<FObjectKey> IncludedSectionOwners;
+	for (const TWeakPtr<FMovieSceneAnimMixerEntry>& WeakEntry : Mixer.WeakEntries)
+	{
+		TSharedPtr<FMovieSceneAnimMixerEntry> Entry = WeakEntry.Pin();
+		if (!Entry || !Entry->EvalTask.IsValid() || Entry->bIsTransition)
+		{
+			continue;
+		}
+		if (PassesFilter(*Entry, Filter))
+		{
+			// Skip entries whose mixer layer row is muted/disabled on the mixer track.
+			if (UMovieSceneAnimationMixerTrack* MixerTrack = Mixer.OwnerTrack.Get())
+			{
+				if (MixerTrack->IsRowEvalDisabled(Entry->Priority))
+				{
+					continue;
+				}
+			}
+			IncludedSectionOwners.Add(Entry->EntityOwner);
+		}
+	}
+
+	USceneComponent* Component = Context.Component;
+	AActor* Owner = Component ? Component->GetOwner() : nullptr;
+	USceneComponent* Root = Owner ? Owner->GetRootComponent() : nullptr;
+	const bool bRootComponentHasKeyedTransform = (Root && Context.RootMotionSystem && Context.RootMotionSystem->IsTransformKeyed(Root));
+
+	// Second pass: handle transitions. A transition is only valid if BOTH its from and to
+	// sections are in the included set. If a transition is invalid (one side is filtered out),
+	// the surviving section is treated normally (not added to SectionsInTransition).
+	TSet<FObjectKey> SectionsInTransition;
+
+	for (const TWeakPtr<FMovieSceneAnimMixerEntry>& WeakEntry : Mixer.WeakEntries)
+	{
+		TSharedPtr<FMovieSceneAnimMixerEntry> Entry = WeakEntry.Pin();
+		if (!Entry || !Entry->bIsTransition || !Entry->EvalTask.IsValid())
+		{
+			continue;
+		}
+		if (!PassesFilter(*Entry, Filter))
+		{
+			continue;
+		}
+
+		UMovieSceneAnimTransitionSectionBase* TransitionSection = Cast<UMovieSceneAnimTransitionSectionBase>(Entry->EntityOwner.ResolveObjectPtr());
+		if (!TransitionSection || !TransitionSection->IsValid())
+		{
+			continue;
+		}
+
+		FObjectKey FromKey(TransitionSection->FromSection);
+		FObjectKey ToKey(TransitionSection->ToSection);
+
+		// Only activate this transition if both from/to are included
+		if (!IncludedSectionOwners.Contains(FromKey) || !IncludedSectionOwners.Contains(ToKey))
+		{
+			continue;
+		}
+
+		SectionsInTransition.Add(FromKey);
+		SectionsInTransition.Add(ToKey);
+
+		TSharedPtr<FMovieSceneAnimMixerEntry> FromEntry = Mixer.FindEntryByOwner(FromKey);
+		TSharedPtr<FMovieSceneAnimMixerEntry> ToEntry = Mixer.FindEntryByOwner(ToKey);
+
+		// Wrap from/to tasks in mini-programs that include mirroring and
+		// space conversion so the transition blends in world space. This is
+		// required for AccumulatedOffset (different starting positions) and
+		// is more correct in general when sections have different settings.
+		auto WrapEntryTask = [&](const TSharedPtr<FMovieSceneAnimMixerEntry>& WrapEntry)
+			-> TSharedPtr<FAnimNextEvaluationTask>
+		{
+			if (!WrapEntry || !WrapEntry->EvalTask.IsValid())
+			{
+				return nullptr;
+			}
+
+			bool bNeedsMirror = (WrapEntry->MirrorTable != nullptr);
+			bool bNeedsExtraction = WrapEntry->RootMotionSettings.IsSet();
+			TOptional<FAnimNextConvertRootMotionToWorldSpaceTask> SpaceTask;
+			if (!Filter.bSkipRootMotionConversion)
+			{
+				SpaceTask = BuildSpaceConversionTask(*WrapEntry, Context, bRootComponentHasKeyedTransform);
+			}
+
+			if (!bNeedsMirror && !bNeedsExtraction && !SpaceTask.IsSet())
+			{
+				return WrapEntry->EvalTask;
+			}
+
+			TSharedPtr<UE::UAF::FEvaluationProgram> MiniProgram = MakeShared<UE::UAF::FEvaluationProgram>();
+			MiniProgram->AppendTaskPtr(WrapEntry->EvalTask);
+
+			if (bNeedsMirror)
+			{
+				TSharedPtr<FAnimNextEvaluationMirroringTask> MirrorTask = MakeShared<FAnimNextEvaluationMirroringTask>();
+				MirrorTask->Setup.MirrorDataTable = WrapEntry->MirrorTable;
+				MiniProgram->AppendTaskPtr(MirrorTask);
+			}
+
+			if (bNeedsExtraction)
+			{
+				MiniProgram->AppendTask(FAnimNextExtractRootMotionTask::Make(
+					WrapEntry->RootMotionSettings->RootMotionSource));
+			}
+
+			if (Filter.CaptureAnimSpaceRoot && SpaceTask.IsSet())
+			{
+				SpaceTask->CaptureAnimSpaceRoot = Filter.CaptureAnimSpaceRoot;
+			}
+
+			if (SpaceTask.IsSet())
+			{
+				MiniProgram->AppendTask(MoveTemp(SpaceTask.GetValue()));
+			}
+
+			TSharedPtr<FAnimNextExecuteProgramTask> WrappedTask = MakeShared<FAnimNextExecuteProgramTask>();
+			WrappedTask->Program = MiniProgram;
+			return WrappedTask;
+		};
+
+		TSharedPtr<FAnimNextEvaluationTask> FromTask = WrapEntryTask(FromEntry);
+		TSharedPtr<FAnimNextEvaluationTask> ToTask = WrapEntryTask(ToEntry);
+
+		if (FAnimNextTransitionEvaluationTask* TransitionTask =
+			static_cast<FAnimNextTransitionEvaluationTask*>(Entry->EvalTask.Get()))
+		{
+			float DeltaTime = 0.0f;
+			if (Context.Linker && Entry->InstanceHandle.IsValid())
+			{
+				const FMovieSceneContext& MovieContext = Context.Linker->GetInstanceRegistry()->GetContext(Entry->InstanceHandle);
+				const FFrameTime FrameDelta = MovieContext.GetDelta();
+				const FFrameRate FrameRate = MovieContext.GetFrameRate();
+				DeltaTime = static_cast<float>(FrameDelta.AsDecimal() / FrameRate.AsDecimal());
+			}
+
+			double BlendWeight = Entry->CombinedWeight;
+			TransitionTask->Update(FromTask, ToTask, BlendWeight, DeltaTime);
+		}
+
+		// Compute the interpolated section weight for the layer blend.
+		// The transition's CombinedWeight is the crossfade alpha (0..1).
+		double TransitionAlpha = Entry->CombinedWeight;
+		double FromWeight = FromEntry ? FromEntry->SectionWeight : 1.0;
+		double ToWeight = ToEntry ? ToEntry->SectionWeight : 1.0;
+		Entry->SectionWeight = FMath::Lerp(FromWeight, ToWeight, TransitionAlpha);
+		Entry->CombinedWeight = 1.0;
+
+		TransitionAlphaByEntry.Add(Entry.Get(), TransitionAlpha);
+	}
+
+	// Third pass: collect all entries that will actually be evaluated.
+	// Non-transition entries that pass filter AND aren't handled by a transition,
+	// plus transition entries whose from/to are both valid.
+	TArray<TSharedPtr<FMovieSceneAnimMixerEntry>> FinalEntries;
+	for (const TWeakPtr<FMovieSceneAnimMixerEntry>& WeakEntry : Mixer.WeakEntries)
+	{
+		TSharedPtr<FMovieSceneAnimMixerEntry> Entry = WeakEntry.Pin();
+		if (!Entry || !Entry->EvalTask.IsValid())
+		{
+			continue;
+		}
+		if (!PassesFilter(*Entry, Filter))
+		{
+			continue;
+		}
+		if (UMovieSceneAnimationMixerTrack* MixerTrack = Mixer.OwnerTrack.Get())
+		{
+			if (MixerTrack->IsRowEvalDisabled(Entry->Priority))
+			{
+				continue;
+			}
+		}
+		// Skip non-transition entries that are handled by a valid transition
+		if (!Entry->bIsTransition && SectionsInTransition.Contains(Entry->EntityOwner))
+		{
+			continue;
+		}
+		// Skip transition entries whose from/to aren't both included
+		if (Entry->bIsTransition)
+		{
+			UMovieSceneAnimTransitionSectionBase* TransitionSection = Cast<UMovieSceneAnimTransitionSectionBase>(Entry->EntityOwner.ResolveObjectPtr());
+			if (!TransitionSection || !TransitionSection->IsValid())
+			{
+				continue;
+			}
+			if (!IncludedSectionOwners.Contains(FObjectKey(TransitionSection->FromSection)) ||
+				!IncludedSectionOwners.Contains(FObjectKey(TransitionSection->ToSection)))
+			{
+				continue;
+			}
+		}
+		FinalEntries.Add(Entry);
+	}
+
+	if (FinalEntries.Num() == 0)
+	{
+		return nullptr;
+	}
+
+	TSharedPtr<UE::UAF::FEvaluationProgram> Program = MakeShared<UE::UAF::FEvaluationProgram>();
+
+	const int32 NumEntries = FinalEntries.Num();
+
+	// Helper: determine if a priority group needs a weighted average (multiple non-additive entries).
+	auto LookaheadComputeAccumulatedWeight = [&FinalEntries, NumEntries](int32 StartAtIndex, int32 Priority, bool bBackwardsCompat, float& OutAccumulatedWeight) -> bool
+	{
+		int32 NumAbsoluteBlends = 0;
+		int32 NumSkippedBlends = 0;
+		float AccumulatedWeight = 0.f;
+		for (int32 NextIndex = StartAtIndex; NextIndex < NumEntries; ++NextIndex)
+		{
+			const TSharedPtr<FMovieSceneAnimMixerEntry>& NextEntry = FinalEntries[NextIndex];
+			if (!NextEntry->EvalTask.IsValid())
+			{
+				continue;
+			}
+			if (NextEntry->Priority != Priority || NextEntry->bAdditive)
+			{
+				break;
+			}
+			const double EntryWeight = bBackwardsCompat ? NextEntry->CombinedWeight : NextEntry->EasingWeight;
+			if (!FMath::IsNearlyEqual(AccumulatedWeight, AccumulatedWeight + EntryWeight, KINDA_SMALL_NUMBER))
+			{
+				++NumAbsoluteBlends;
+				AccumulatedWeight += EntryWeight;
+			}
+			else
+			{
+				++NumSkippedBlends;
+			}
+		}
+
+		if (NumAbsoluteBlends + NumSkippedBlends > 1 && !FMath::IsNearlyZero(AccumulatedWeight, KINDA_SMALL_NUMBER))
+		{
+			OutAccumulatedWeight = AccumulatedWeight;
+			return true;
+		}
+		return false;
+	};
+
+	// Helper: append eval + mirror + extraction + space conversion for an entry.
+	auto AppendEntryEvaluation = [&](const TSharedPtr<FMovieSceneAnimMixerEntry>& MixerEntry)
+	{
+		// Pre-bake root motion entries (e.g. layered Control Rigs) read bone[0] from the
+		// previous pose to drive their hierarchy; bake accumulated root motion into bone[0]
+		// so they see the moved root rather than the identity left by the previous extract.
+		// Restricted to component-space-root destinations (RootBone, Component-non-root)
+		// since the attribute is in actor-relative space only in those modes.
+		// Also skipped when the eval task itself populates the attribute (legacy SwapRootBone
+		// override) - the bake's write would just be discarded.
+		const bool bHasRootMotionOverride = MixerEntry->RootMotionSettings.IsSet()
+			&& MixerEntry->RootMotionSettings->bHasRootMotionOverride;
+		const bool bWantsBakedBone = MixerEntry->bPreBakeRootMotion
+			&& Context.RootMotion.IsValid()
+			&& Context.RootMotion->bComponentSpaceRoot
+			&& !MixerEntry->bIsTransition
+			&& MixerEntry->MixerLayer.IsValid()
+			&& !bHasRootMotionOverride;
+
+		if (bWantsBakedBone)
+		{
+			Program->AppendTask(FAnimNextBakeRootAttributeToBoneTask::Make(Context.RootMotion));
+		}
+
+		Program->AppendTaskPtr(MixerEntry->EvalTask);
+
+		if (MixerEntry->MirrorTable)
+		{
+			TSharedPtr<FAnimNextEvaluationMirroringTask> MirrorTask = MakeShared<FAnimNextEvaluationMirroringTask>();
+			MirrorTask->Setup.MirrorDataTable = MixerEntry->MirrorTable;
+			Program->AppendTaskPtr(MirrorTask);
+		}
+
+		if (MixerEntry->RootMotionSettings.IsSet() && !MixerEntry->bIsTransition)
+		{
+			// Two reasons to skip extraction here:
+			//   (a) A legacy root motion override (SwapRootBone on the track/section) has the eval task
+			//       populate the RootTransformAttribute directly and zero the root bone, so running extract
+			//       would overwrite the correct attribute value with identity.
+			//   (b) Entries without a mixer layer are on the backwards-compat path (Animation track +
+			//       Control Rig track with the plugin enabled but no Animation Mixer track). In that
+			//       configuration, no downstream layer consumes the RootTransformAttribute, and a
+			//       subsequent pose producer like a Control Rig layer peeks the top-of-stack pose to
+			//       drive its hierarchy -- if we zero bone 0 here, the Control Rig sees an identity root
+			//       and its controls stop following the mesh.
+			const bool bEvalTaskHandledExtraction = MixerEntry->RootMotionSettings->bHasRootMotionOverride;
+			const bool bBackwardsCompat = !MixerEntry->MixerLayer.IsValid();
+			if (!bEvalTaskHandledExtraction && !bBackwardsCompat)
+			{
+				Program->AppendTask(FAnimNextExtractRootMotionTask::Make(
+					MixerEntry->RootMotionSettings->RootMotionSource));
+			}
+		}
+
+		if (bWantsBakedBone)
+		{
+			Program->AppendTask(FAnimNextResetRootBoneTask::Make());
+		}
+
+		if (!Filter.bSkipRootMotionConversion && !MixerEntry->bIsTransition && MixerEntry->RootMotionSettings.IsSet())
+		{
+			TOptional<FAnimNextConvertRootMotionToWorldSpaceTask> SpaceTask =
+				BuildSpaceConversionTask(*MixerEntry, Context, bRootComponentHasKeyedTransform);
+			if (SpaceTask.IsSet())
+			{
+				if (Filter.CaptureAnimSpaceRoot)
+				{
+					SpaceTask->CaptureAnimSpaceRoot = Filter.CaptureAnimSpaceRoot;
+				}
+				Program->AppendTask(MoveTemp(SpaceTask.GetValue()));
+			}
+		}
+	};
+
+	// Append the additive task for an entry, plus its un-normalized notify contribution to
+	// the current layer (additives are not normalized within priority - matches legacy
+	// AdditiveBlendNode bNormalizeAlpha=false).
+	auto AppendAdditive = [&](const TSharedPtr<FMovieSceneAnimMixerEntry>& MixerEntry, FNotifyLayerInfo& InNotifyLayer)
+	{
+		AppendEntryEvaluation(MixerEntry);
+		Program->AppendTask(FAnimNextApplyAdditiveKeyframeTask::Make(MixerEntry->EasingWeight));
+		if (OutNotifyBatches)
+		{
+			InNotifyLayer.Contributions.Add({MixerEntry, MixerEntry->EasingWeight});
+		}
+	};
+
+	// Main evaluation loop- two-level: intra-layer, then inter-layer blend.
+	bool bFirstLayer = true;
+	for (int32 Index = 0; Index < NumEntries; )
+	{
+		const TSharedPtr<FMovieSceneAnimMixerEntry>& PeekEntry = FinalEntries[Index];
+		const int32 Priority = PeekEntry->Priority;
+		const TWeakObjectPtr<UMovieSceneAnimationMixerLayer> Layer = PeekEntry->MixerLayer;
+		
+		// If users are running animation tracks and control rig with the mixer plugin turned on but without using a mixer track,
+		// there will be no 'layer' but we use hardcoded priorities to give the previous behavior. This requires slightly
+		// different handling of weights.
+		const bool bBackwardsCompat = !Layer.IsValid();
+
+		// ---- Level 1: Intra-layer evaluation ----
+		// Produce a single pose on the stack for this priority group.
+		double LayerWeight = 1.0;
+
+		// Check if this group has a transition entry
+		TSharedPtr<FMovieSceneAnimMixerEntry> TransitionEntry;
+		for (int32 ScanIndex = Index; ScanIndex < NumEntries; ++ScanIndex)
+		{
+			const TSharedPtr<FMovieSceneAnimMixerEntry>& ScanEntry = FinalEntries[ScanIndex];
+			if (ScanEntry->Priority != Priority) break;
+			if (ScanEntry->bIsTransition && ScanEntry->EvalTask.IsValid())
+			{
+				TransitionEntry = ScanEntry;
+				break;
+			}
+		}
+
+		FNotifyLayerInfo NotifyLayer;
+
+		if (TransitionEntry)
+		{
+			// Transition: produces a single blended pose from from/to
+			AppendEntryEvaluation(TransitionEntry);
+			LayerWeight = TransitionEntry->SectionWeight;
+
+			// The transition entry itself has no notifies; fire the from/to sections'
+			// notifies weighted by the crossfade alpha.
+			if (OutNotifyBatches)
+			{
+				const double TransitionAlpha = TransitionAlphaByEntry.FindRef(TransitionEntry.Get());
+
+				UMovieSceneAnimTransitionSectionBase* TransitionSection =
+					Cast<UMovieSceneAnimTransitionSectionBase>(TransitionEntry->EntityOwner.ResolveObjectPtr());
+				if (TransitionSection && TransitionSection->IsValid())
+				{
+					if (TSharedPtr<FMovieSceneAnimMixerEntry> FromEntry = Mixer.FindEntryByOwner(FObjectKey(TransitionSection->FromSection)))
+					{
+						NotifyLayer.Contributions.Add({FromEntry, 1.0 - TransitionAlpha});
+					}
+					if (TSharedPtr<FMovieSceneAnimMixerEntry> ToEntry = Mixer.FindEntryByOwner(FObjectKey(TransitionSection->ToSection)))
+					{
+						NotifyLayer.Contributions.Add({ToEntry, TransitionAlpha});
+					}
+				}
+			}
+
+			// Process additives at this priority, skip everything else
+			for ( ; Index < NumEntries; ++Index)
+			{
+				const TSharedPtr<FMovieSceneAnimMixerEntry>& MixerEntry = FinalEntries[Index];
+				if (MixerEntry->Priority != Priority)
+				{
+					break;
+				}
+				if (MixerEntry->bAdditive && MixerEntry->EvalTask.IsValid())
+				{
+					AppendAdditive(MixerEntry, NotifyLayer);
+				}
+			}
+		}
+		else
+		{
+			// Count non-additive entries for weighted average decision
+			float AccumulatedGroupWeight = 1.f;
+			const bool bNeedsSeparateWeightStack = LookaheadComputeAccumulatedWeight(Index, Priority, bBackwardsCompat, AccumulatedGroupWeight);
+
+			double MaxSectionWeight = 0.0;
+			bool bIsFirstAbsoluteBlend = true;
+
+			for ( ; Index < NumEntries; ++Index)
+			{
+				const TSharedPtr<FMovieSceneAnimMixerEntry>& MixerEntry = FinalEntries[Index];
+				if (MixerEntry->Priority != Priority)
+				{
+					break;
+				}
+
+				if (!MixerEntry->EvalTask.IsValid())
+				{
+					continue;
+				}
+
+				if (MixerEntry->bAdditive)
+				{
+					// Additives are applied after the absolute result
+					AppendAdditive(MixerEntry, NotifyLayer);
+					continue;
+				}
+
+				const double IntraWeight = bBackwardsCompat ? MixerEntry->CombinedWeight : MixerEntry->EasingWeight;
+
+				if (bNeedsSeparateWeightStack && FMath::IsNearlyZero(IntraWeight, KINDA_SMALL_NUMBER))
+				{
+					continue;
+				}
+
+				MaxSectionWeight = FMath::Max(MaxSectionWeight, MixerEntry->SectionWeight);
+
+				AppendEntryEvaluation(MixerEntry);
+
+				// Intra-layer blending (weighted average among overlapping sections)
+				if (bNeedsSeparateWeightStack)
+				{
+					if (bIsFirstAbsoluteBlend)
+					{
+						bIsFirstAbsoluteBlend = false;
+						Program->AppendTask(FAnimNextBlendOverwriteKeyframeWithScaleTask::Make(
+							static_cast<float>(IntraWeight / AccumulatedGroupWeight)));
+					}
+					else
+					{
+						Program->AppendTask(FMovieSceneAccumulateAbsoluteBlendTask::Make(
+							static_cast<float>(IntraWeight / AccumulatedGroupWeight)));
+					}
+				}
+
+				// Non-additive entries normalize within their priority group when overlapping
+				// (legacy MultiWayBlend bNormalizeAlpha=true); a sole entry contributes at 1.0.
+				if (OutNotifyBatches)
+				{
+					const double NormalizedIntra = bNeedsSeparateWeightStack
+						? IntraWeight / AccumulatedGroupWeight
+						: 1.0;
+					NotifyLayer.Contributions.Add({MixerEntry, NormalizedIntra});
+				}
+			}
+
+			if (bNeedsSeparateWeightStack)
+			{
+				Program->AppendTask(FAnimNextNormalizeKeyframeRotationsTask());
+				LayerWeight = bBackwardsCompat ? 1.0 : MaxSectionWeight;
+			}
+			else
+			{
+				// Single entry: combined weight (easing * section weight) controls
+				// the blend with the base/lower layer
+				LayerWeight = PeekEntry->CombinedWeight;
+			}
+		}
+
+		// ---- Level 2: Inter-layer blend ----
+		// Blend this layer's result with what's below on the stack.
+		// For bus-target programs, skip the first layer's blend since the
+		// program will be executed inline inside a consuming mixer that
+		// handles the blend with its own base keyframe.
+		const bool bSkipBlend = bFirstLayer && Filter.bSkipFirstInterLayerBlend;
+		bFirstLayer = false;
+
+		if (!bSkipBlend)
+		{
+			// Apply decoration-provided layer weight (e.g. from a Layer Weight decoration)
+			if (Layer.IsValid() && Context.DecorationLayerWeightMap)
+			{
+				if (const double* DecWeight = Context.DecorationLayerWeightMap->Find(Layer))
+				{
+					LayerWeight *= *DecWeight;
+				}
+			}
+
+			TSharedPtr<FAnimNextEvaluationTask> LayerBlendTask;
+			if (Layer.IsValid() && Context.LayerBlendTaskMap)
+			{
+				if (const FLayerBlendTaskBuilder* Builder = Context.LayerBlendTaskMap->Find(Layer))
+				{
+					if (Builder->IsValid())
+					{
+						LayerBlendTask = Builder->Build(LayerWeight);
+						NotifyLayer.MaskMaxBoneWeight = Builder->MaskMaxBoneWeight;
+					}
+				}
+			}
+
+			if (LayerBlendTask)
+			{
+				Program->AppendTaskPtr(LayerBlendTask);
+				Program->AppendTask(FAnimNextNormalizeKeyframeRotationsTask());
+			}
+			else
+			{
+				Program->AppendTask(FAnimNextBlendTwoKeyframesPreserveRootMotionTask::Make(LayerWeight));
+			}
+		}
+
+		if (OutNotifyBatches)
+		{
+			NotifyLayer.LayerWeight = LayerWeight;
+			NotifyLayers.Add(MoveTemp(NotifyLayer));
+		}
+	}
+
+	// Walk layers top-to-bottom, accumulating Exposure as the product over upper layers of
+	// (1 - upper.LayerWeight * upper.MaskMaxBoneWeight). Each contribution's dispatch weight
+	// is IntraLayerWeight * LayerWeight * Exposure, gated at ZERO_ANIMWEIGHT_THRESH.
+	if (OutNotifyBatches)
+	{
+		double Exposure = 1.0;
+		for (int32 LayerIdx = NotifyLayers.Num() - 1; LayerIdx >= 0; --LayerIdx)
+		{
+			FNotifyLayerInfo& NotifyLayer = NotifyLayers[LayerIdx];
+			for (FNotifyContribution& Contribution : NotifyLayer.Contributions)
+			{
+				TSharedPtr<FMovieSceneAnimMixerEntry>& Entry = Contribution.Entry;
+				if (!Entry || Entry->PendingNotifies.IsEmpty())
+				{
+					continue;
+				}
+
+				const double EffectiveWeight = Contribution.IntraLayerWeight * NotifyLayer.LayerWeight * Exposure;
+				if (EffectiveWeight > ZERO_ANIMWEIGHT_THRESH)
+				{
+					FSequencerMixerPendingNotifyBatch Batch;
+					Batch.Notifies = MoveTemp(Entry->PendingNotifies);
+					Batch.Weight = static_cast<float>(EffectiveWeight);
+					OutNotifyBatches->Add(MoveTemp(Batch));
+				}
+				else
+				{
+					Entry->PendingNotifies.Reset();
+				}
+			}
+
+			Exposure *= FMath::Clamp(1.0 - NotifyLayer.LayerWeight * NotifyLayer.MaskMaxBoneWeight, 0.0, 1.0);
+		}
+	}
+
+	return Program;
+}
+
+} // namespace UE::MovieScene
 
 
 namespace UE::MovieScene
@@ -56,13 +914,72 @@ namespace UE::MovieScene
 			TSharedPtr<FAnimNextEvaluationTask> Task,
 			TSharedPtr<FMovieSceneAnimMixerEntry> MixerEntry,
 			const FMovieSceneRootMotionSettings* RootMotionSettings,
-			const double* WeightAndEasings)
+			const double* WeightAndEasings,
+			const double* EasingResult,
+			const double* WeightResult,
+			const FTransform* BoneMatchTransform,
+			const FFrameTime* OptEvalTime)
 		{
-			MixerEntry->EvalTask = Task;
-			MixerEntry->PoseWeight = WeightAndEasings ? *WeightAndEasings : 1.0;
-			if (RootMotionSettings)
+			if (MixerEntry)
 			{
-				MixerEntry->RootMotionSettings = *RootMotionSettings;
+				MixerEntry->EvalTask = Task;
+
+				// The Task component holds any FAnimNextEvaluationTask derivative; gate on the
+				// runtime type before downcasting since a sibling-type static_cast would be UB.
+				MixerEntry->PendingNotifies.Reset();
+				if (Task && Task->GetStruct() == FMovieSceneSkeletalAnimationEvaluationTask::StaticStruct())
+				{
+					FMovieSceneSkeletalAnimationEvaluationTask* AnimTask =
+						static_cast<FMovieSceneSkeletalAnimationEvaluationTask*>(Task.Get());
+					MixerEntry->PendingNotifies = MoveTemp(AnimTask->AnimationData.PendingNotifies);
+				}
+
+				if (MixerEntry->bSkipPoseWeight)
+				{
+					MixerEntry->CombinedWeight = 1.0;
+					MixerEntry->EasingWeight = 1.0;
+					MixerEntry->SectionWeight = 1.0;
+				}
+				else
+				{
+					const double Combined = WeightAndEasings ? *WeightAndEasings : 1.0;
+					MixerEntry->CombinedWeight = Combined;
+					MixerEntry->EasingWeight = EasingResult ? *EasingResult : Combined;
+					MixerEntry->SectionWeight = WeightResult ? *WeightResult : 1.0;
+				}
+
+				if (RootMotionSettings)
+				{
+					MixerEntry->RootMotionSettings = *RootMotionSettings;
+
+					// Evaluate offset channels from the decoration into RootLocation/RootRotation.
+					// The channels are stored as pointers in the settings to avoid using
+					// BuiltInComponents::DoubleChannel which clashes with control rig parameters.
+					if (OptEvalTime)
+					{
+						FMovieSceneRootMotionSettings& Settings = *MixerEntry->RootMotionSettings;
+						FVector Location = Settings.RootLocation;
+						FRotator Rotation = Settings.RootRotation.Rotator();
+						const FMovieSceneDoubleChannel* const* Channels = Settings.OffsetChannels;
+						if (Channels[0]) { double Val; if (Channels[0]->Evaluate(*OptEvalTime, Val)) { Location.X = Val; } }
+						if (Channels[1]) { double Val; if (Channels[1]->Evaluate(*OptEvalTime, Val)) { Location.Y = Val; } }
+						if (Channels[2]) { double Val; if (Channels[2]->Evaluate(*OptEvalTime, Val)) { Location.Z = Val; } }
+						if (Channels[3]) { double Val; if (Channels[3]->Evaluate(*OptEvalTime, Val)) { Rotation.Roll  = Val; } }
+						if (Channels[4]) { double Val; if (Channels[4]->Evaluate(*OptEvalTime, Val)) { Rotation.Pitch = Val; } }
+						if (Channels[5]) { double Val; if (Channels[5]->Evaluate(*OptEvalTime, Val)) { Rotation.Yaw   = Val; } }
+						Settings.RootLocation = Location;
+						Settings.RootRotation = Rotation.Quaternion();
+					}
+				}
+
+				if (BoneMatchTransform)
+				{
+					MixerEntry->BoneMatchTransform = *BoneMatchTransform;
+				}
+				else
+				{
+					MixerEntry->BoneMatchTransform.Reset();
+				}
 			}
 		}
 	};
@@ -73,13 +990,233 @@ namespace UE::MovieScene
 		TMap<FObjectKey, TWeakPtr<FMovieSceneMixerRootMotionComponentData>>* RootMotions;
 		const UMovieSceneRootMotionSystem* RootMotionSystem;
 		const UMovieSceneTransformOriginSystem* TransformOriginSystem;
+		UMovieSceneEntitySystemLinker* Linker;
+		UMovieSceneAnimMixerSystem* MixerSystem;
 
-		FEvaluateAnimMixers(TMap<FMovieSceneAnimMixerKey, TSharedPtr<FMovieSceneAnimMixer>>* InMixers, TMap<FObjectKey, TWeakPtr<FMovieSceneMixerRootMotionComponentData>>* InRootMotions, UMovieSceneEntitySystemLinker* InLinker)
+		// Layer blend task builders grouped by BoundObjectKey -> {MixerLayer -> Builder}
+		TMap<FObjectKey, TMap<TWeakObjectPtr<UMovieSceneAnimationMixerLayer>, FLayerBlendTaskBuilder>> LayerBlendBuilders;
+
+		// Decoration-provided layer weights grouped by BoundObjectKey -> {MixerLayer -> Weight}
+		TMap<FObjectKey, TMap<TWeakObjectPtr<UMovieSceneAnimationMixerLayer>, double>> DecorationLayerWeights;
+
+		FEvaluateAnimMixers(TMap<FMovieSceneAnimMixerKey, TSharedPtr<FMovieSceneAnimMixer>>* InMixers, TMap<FObjectKey, TWeakPtr<FMovieSceneMixerRootMotionComponentData>>* InRootMotions, UMovieSceneEntitySystemLinker* InLinker, UMovieSceneAnimMixerSystem* InMixerSystem)
 			: Mixers(InMixers)
 			, RootMotions(InRootMotions)
+			, Linker(InLinker)
+			, MixerSystem(InMixerSystem)
 		{
 			RootMotionSystem = InLinker->FindSystem<UMovieSceneRootMotionSystem>();
 			TransformOriginSystem = InLinker->FindSystem<UMovieSceneTransformOriginSystem>();
+		}
+
+		void PreTask()
+		{
+			// Build layer blend task lookup from entities produced by the mask system
+			// (or other blend providers).
+			FBuiltInComponentTypes* BuiltInComponents = FBuiltInComponentTypes::Get();
+			FAnimMixerComponentTypes* AnimMixerComponents = FAnimMixerComponentTypes::Get();
+			FEntityTaskBuilder()
+			.Read(BuiltInComponents->BoundObjectKey)
+			.Read(AnimMixerComponents->MixerLayer)
+			.Read(AnimMixerComponents->LayerBlendTask)
+			.FilterNone({ BuiltInComponents->Tags.NeedsUnlink })
+			.Iterate_PerEntity(&Linker->EntityManager,
+				[this](FObjectKey BoundObjectKey, TObjectPtr<UMovieSceneAnimationMixerLayer> MixerLayer, const FLayerBlendTaskBuilder& Builder)
+				{
+					if (MixerLayer && Builder.IsValid())
+					{
+						LayerBlendBuilders.FindOrAdd(BoundObjectKey).Add(MixerLayer, Builder);
+					}
+				}
+			);
+
+			// Build decoration layer weight lookup from layer weight section entities.
+			// These are tagged with LayerWeight and have their WeightResult evaluated
+			// by the standard weight/easing system.
+			FEntityTaskBuilder()
+			.Read(BuiltInComponents->BoundObjectKey)
+			.Read(AnimMixerComponents->MixerLayer)
+			.Read(BuiltInComponents->WeightResult)
+			.FilterAll({ AnimMixerComponents->Tags.LayerWeight })
+			.FilterNone({ BuiltInComponents->Tags.NeedsUnlink })
+			.Iterate_PerEntity(&Linker->EntityManager,
+				[this](FObjectKey BoundObjectKey, TObjectPtr<UMovieSceneAnimationMixerLayer> MixerLayer, double Weight)
+				{
+					if (MixerLayer)
+					{
+						DecorationLayerWeights.FindOrAdd(BoundObjectKey).Add(MixerLayer, Weight);
+					}
+				}
+			);
+
+			// --- Bus evaluation: dependency-ordered pre-evaluation of bus-target mixers ---
+			// Skip the full dependency graph build when no bus targets are in use.
+			if (HasAnyBusTarget())
+			{
+				EvaluateBusTargetMixers();
+			}
+			else
+			{
+				MixerSystem->ClearBusStorage();
+			}
+		}
+
+		bool HasAnyBusTarget() const
+		{
+			for (const auto& MixerPair : *Mixers)
+			{
+				if (MixerPair.Key.Target.GetPtr<FMovieSceneAnimBusTarget>())
+				{
+					return true;
+				}
+			}
+			return false;
+		}
+
+		void EvaluateBusTargetMixers()
+		{
+			MixerSystem->ClearBusStorage();
+
+			// Identify objects with bus targets and mark dirty caches
+			TSet<FObjectKey> ObjectsWithBusTargets;
+			for (const auto& MixerPair : *Mixers)
+			{
+				if (MixerPair.Key.Target.GetPtr<FMovieSceneAnimBusTarget>())
+				{
+					FObjectKey ObjKey = MixerPair.Key.BoundObjectKey;
+					ObjectsWithBusTargets.Add(ObjKey);
+
+					if (TSharedPtr<FMovieSceneAnimMixer> Mixer = MixerPair.Value)
+					{
+						if (Mixer->bNeedsResort)
+						{
+							MixerSystem->GetOrCreateBusTopology(ObjKey).bDirty = true;
+						}
+					}
+				}
+			}
+
+			MixerSystem->RemoveStaleBusTopologies(ObjectsWithBusTargets);
+
+			for (FObjectKey ObjKey : ObjectsWithBusTargets)
+			{
+				auto& Cache = MixerSystem->GetOrCreateBusTopology(ObjKey);
+				if (Cache.bDirty)
+				{
+					// Gather owner tracks for this object only when we need to rebuild
+					TArray<UMovieSceneAnimationMixerTrack*> ObjectTracks;
+					for (const auto& MixerPair : *Mixers)
+					{
+						if (MixerPair.Key.BoundObjectKey == ObjKey)
+						{
+							if (TSharedPtr<FMovieSceneAnimMixer> Mixer = MixerPair.Value)
+							{
+								if (Mixer->OwnerTrack.IsValid())
+								{
+									ObjectTracks.AddUnique(Mixer->OwnerTrack.Get());
+								}
+							}
+						}
+					}
+					Cache.EvalOrder = FAnimMixerBusUtils::ComputeBusEvaluationOrder(ObjectTracks);
+					Cache.bDirty = false;
+				}
+
+				// Build programs and store bus data in cached order
+				for (const FName& BusName : Cache.EvalOrder)
+				{
+					FMovieSceneAnimMixerKey MixerKey;
+					MixerKey.BoundObjectKey = ObjKey;
+					MixerKey.Target = TInstancedStruct<FMovieSceneAnimBusTarget>::Make(BusName);
+
+					TSharedPtr<FMovieSceneAnimMixer> Mixer = Mixers->FindRef(MixerKey);
+					if (!Mixer)
+					{
+						continue;
+					}
+
+					USceneComponent* Component = Cast<USceneComponent>(ObjKey.ResolveObjectPtr());
+					TSharedPtr<FMovieSceneMixerRootMotionComponentData> RootMotion = RootMotions->FindRef(ObjKey).Pin();
+
+					FProgramBuildContext BuildContext;
+					BuildContext.RootMotion = RootMotion;
+					BuildContext.RootMotionSystem = RootMotionSystem;
+					BuildContext.TransformOriginSystem = TransformOriginSystem;
+					BuildContext.Linker = Linker;
+					BuildContext.Component = Component;
+					BuildContext.LayerBlendTaskMap = LayerBlendBuilders.Find(ObjKey);
+					BuildContext.DecorationLayerWeightMap = DecorationLayerWeights.Find(ObjKey);
+
+					FProgramBuildFilter BuildFilter;
+					BuildFilter.bSkipFirstInterLayerBlend = true;
+
+					// Notify batches stay on the bus mixer; consuming mixers fold them in below.
+					Mixer->PendingNotifyBatches.Reset();
+					Mixer->EvaluationProgram = BuildProgramFromEntries(*Mixer, BuildContext, BuildFilter, &Mixer->PendingNotifyBatches);
+
+					// Check root motion per-frame since entries can change
+					bool bHasRootMotion = false;
+					if (Mixer->EvaluationProgram && RootMotion)
+					{
+						for (const TWeakPtr<FMovieSceneAnimMixerEntry>& WeakEntry : Mixer->WeakEntries)
+						{
+							if (TSharedPtr<FMovieSceneAnimMixerEntry> Entry = WeakEntry.Pin())
+							{
+								if (Entry->RootMotionSettings.IsSet())
+								{
+									bHasRootMotion = true;
+									break;
+								}
+								if (UMovieSceneAnimBusSection* BusSection = Cast<UMovieSceneAnimBusSection>(Entry->EntityOwner.ResolveObjectPtr()))
+								{
+									TSharedPtr<FMovieSceneAnimBusData> BusData = MixerSystem->ReadBusData(ObjKey, BusSection->BusName);
+									if (BusData && BusData->bHasRootMotion)
+									{
+										bHasRootMotion = true;
+										break;
+									}
+								}
+							}
+						}
+
+						if (bHasRootMotion)
+						{
+							AActor* Owner = Component ? Component->GetOwner() : nullptr;
+							USceneComponent* Root = Owner ? Owner->GetRootComponent() : nullptr;
+							const bool bComponentHasKeyedTransform = (Component && RootMotionSystem && RootMotionSystem->IsTransformKeyed(Component));
+							const bool bRootComponentHasKeyedTransform = (Root && RootMotionSystem && RootMotionSystem->IsTransformKeyed(Root));
+							FAnimNextStoreRootTransformTask StoreTask = FAnimNextStoreRootTransformTask::Make(RootMotion, bComponentHasKeyedTransform, bRootComponentHasKeyedTransform);
+							StoreTask.bForceRootBoneDestination = true;
+							Mixer->EvaluationProgram->AppendTask(MoveTemp(StoreTask));
+						}
+					}
+
+					if (Mixer->EvaluationProgram)
+					{
+						TSharedPtr<FMovieSceneAnimBusData> BusData = MakeShared<FMovieSceneAnimBusData>();
+						BusData->Program = Mixer->EvaluationProgram;
+						BusData->bHasRootMotion = bHasRootMotion;
+						MixerSystem->StoreBusData(ObjKey, BusName, BusData);
+					}
+				}
+			}
+		}
+
+		// Get an InstanceHandle from the mixer's entries (any valid entry will do).
+		// Mixer entities themselves don't carry InstanceHandle - only section entities do.
+		static FInstanceHandle GetInstanceHandleFromMixer(const FMovieSceneAnimMixer& Mixer)
+		{
+			for (const TWeakPtr<FMovieSceneAnimMixerEntry>& WeakEntry : Mixer.WeakEntries)
+			{
+				if (TSharedPtr<FMovieSceneAnimMixerEntry> Entry = WeakEntry.Pin())
+				{
+					if (Entry->InstanceHandle.IsValid())
+					{
+						return Entry->InstanceHandle;
+					}
+				}
+			}
+			return FInstanceHandle();
 		}
 
 		void ForEachEntity(
@@ -88,7 +1225,12 @@ namespace UE::MovieScene
 			TSharedPtr<FAnimNextEvaluationTask>& MixerTask
 			) const
 		{
-			using ESpaceConversions = FAnimNextConvertRootMotionToWorldSpaceTask::ESpaceConversions;
+			// Bus-target mixers are handled in EvaluateBusTargetMixers. Their
+			// programs are stored in BusStorage, not on the MixerTask entity.
+			if (Target.GetPtr<FMovieSceneAnimBusTarget>())
+			{
+				return;
+			}
 
 			TSharedPtr<FMovieSceneAnimMixer> Mixer = Mixers->FindRef(FMovieSceneAnimMixerKey({ MeshComponent.GetObject(), Target }));
 			if (!Mixer)
@@ -96,239 +1238,174 @@ namespace UE::MovieScene
 				return;
 			}
 
-			if (Mixer->WeakEntries.Num() == 0)
-			{
-				MixerTask = nullptr;
-				Mixer->EvaluationProgram = nullptr;
-				return;
-			}
-
 			USceneComponent* Component = Cast<USceneComponent>(MeshComponent.GetObject());
-			USceneComponent* Root = Component ? Component->GetOwner()->GetRootComponent() : nullptr;
-
-			const bool bComponentHasKeyedTransform = (Component && RootMotionSystem->IsTransformKeyed(Component));
-			const bool bRootComponentHasKeyedTransform = (Root && RootMotionSystem->IsTransformKeyed(Root));
-
-			// Create a new eval program
-			Mixer->EvaluationProgram = MakeShared<UE::UAF::FEvaluationProgram>();
-
-			if (!MixerTask.IsValid())
-			{
-				MixerTask = MakeShared<FAnimNextExecuteProgramTask>();
-			}
-			TSharedPtr<FAnimNextExecuteProgramTask> EvalProgramTask = StaticCastSharedPtr<FAnimNextExecuteProgramTask>(MixerTask);
-			EvalProgramTask->Program = Mixer->EvaluationProgram;
-
-			// From lowest to highest priority, add the tasks to the program, grouped by their priority.
-			// Tasks within the same priority are blending using a weighted average, which is then collapsed into a single pose, and blended with the
-			//      subsequnt priority based on its total accumulated PoseWeight.
-			//
-			// For example, 5 animations with a structure of:
-			// Priority 0: (A, w:0.5), (B, w:0.5), (C, w:0.5)
-			// Priority 2: (D, w:0.25), (E, w:0.5)
-			//
-			// Would result in a blend stack equivalent to the following operation:
-			// P1 = A*(0.5/1.5) + B*(0.5/1.5) + C(0.5/1.5)
-			// P2 = D*(0.25/0.75) + B*(0.5/0.75)
-			//
-			// FinalPose = (0.25*P1) + (0.75*P2)
-			//
-			// Note that we assume here that the target will push some kind of 'base pose' to the VM before evaluating the task. This allows us to blend in/out from gameplay for example.
-
-			const int32 NumMixerEntries = Mixer->WeakEntries.Num();
-
-			// Function that performs a lookahead accumulation of the total number of absolute weights for the specified start index's priority,
-			//  and returns a value indicating whether the entries need a separate blend stack (true) or whether they can be blended as a single operation
-			auto LookaheadComputeAccumulatedWeight = [&Mixer, NumMixerEntries](int32 StartAtIndex, int32 Priority, float& OutAccumulatedWeight) -> bool
-			{
-				int32 NumAbsoluteBlends = 0;
-				int32 NumSkippedBlends = 0;
-				float AccumulatedWeight = 0.f;
-				for (int32 NextIndex = StartAtIndex; NextIndex < NumMixerEntries; ++NextIndex)
-				{
-					TSharedPtr<FMovieSceneAnimMixerEntry> NextMixerEntry = Mixer->WeakEntries[NextIndex].Pin();
-					if (!ensure(NextMixerEntry))
-					{
-						continue;
-					}
-					if (NextMixerEntry->Priority != Priority || NextMixerEntry->bAdditive)
-					{
-						break;
-					}
-					else if (NextMixerEntry->bRequiresBlend && !NextMixerEntry->bAdditive)
-					{
-						if (!FMath::IsNearlyEqual(AccumulatedWeight, AccumulatedWeight + NextMixerEntry->PoseWeight, KINDA_SMALL_NUMBER))
-						{
-							++NumAbsoluteBlends;
-							AccumulatedWeight += NextMixerEntry->PoseWeight;
-						}
-						else
-						{
-							++NumSkippedBlends;
-						}
-					}
-				}
-
-				// When skipping blends, the accumulated weight still needs to be factored in for the absolute blends that aren't skipped,
-				// so if the total is greater than one, use a separate blend stack, and the accumulated weight.
-				if (NumAbsoluteBlends + NumSkippedBlends > 1 && !FMath::IsNearlyZero(AccumulatedWeight, KINDA_SMALL_NUMBER))
-				{
-					OutAccumulatedWeight = AccumulatedWeight;
-					return true;
-				}
-				return false;
-			};
-
 			TSharedPtr<FMovieSceneMixerRootMotionComponentData> RootMotion = RootMotions->FindRef(MeshComponent.GetObject()).Pin();
 
-			for (int32 Index = 0; Index < NumMixerEntries; )
+			FProgramBuildContext BuildContext;
+			BuildContext.RootMotion = RootMotion;
+			BuildContext.RootMotionSystem = RootMotionSystem;
+			BuildContext.TransformOriginSystem = TransformOriginSystem;
+			BuildContext.Linker = Linker;
+			BuildContext.Component = Component;
+
+			// Look up layer blend builders for this bound object
+			const TMap<TWeakObjectPtr<UMovieSceneAnimationMixerLayer>, FLayerBlendTaskBuilder>* BlendMap =
+				LayerBlendBuilders.Find(MeshComponent.GetObject());
+			BuildContext.LayerBlendTaskMap = BlendMap;
+
+			// Look up decoration layer weights for this bound object
+			BuildContext.DecorationLayerWeightMap = DecorationLayerWeights.Find(MeshComponent.GetObject());
+
+			// Apply bake filter from the bake target if present.
+			FProgramBuildFilter BuildFilter;
+			if (const FMovieSceneMixerBakeTarget* BakeTarget = Target.GetPtr<FMovieSceneMixerBakeTarget>())
 			{
-				TSharedPtr<FMovieSceneAnimMixerEntry> PeekEntry = Mixer->WeakEntries[Index].Pin();
-				if (!ensure(PeekEntry))
+				if (!BakeTarget->Filter.ExcludeSections.IsEmpty())
+				{
+					BuildFilter.ExcludeSections = &BakeTarget->Filter.ExcludeSections;
+				}
+				if (!BakeTarget->Filter.IncludeOnlySections.IsEmpty())
+				{
+					BuildFilter.IncludeOnly = &BakeTarget->Filter.IncludeOnlySections;
+				}
+				BuildFilter.MinPriority = BakeTarget->Filter.MinPriority;
+				BuildFilter.MaxPriority = BakeTarget->Filter.MaxPriority;
+				BuildFilter.bSkipRootMotionConversion = BakeTarget->Filter.bSkipRootMotionConversion;
+				BuildFilter.CaptureAnimSpaceRoot = BakeTarget->Filter.CaptureAnimSpaceRoot;
+			}
+
+			// Build program from entries. Gap entries (null EvalTask) are naturally
+			// skipped, so this returns null during a full gap.
+			Mixer->PendingNotifyBatches.Reset();
+			Mixer->EvaluationProgram = BuildProgramFromEntries(*Mixer, BuildContext, BuildFilter, &Mixer->PendingNotifyBatches);
+
+			// Forward notify batches from any bus mixers feeding this consuming mixer, scaled
+			// by the bus section's CombinedWeight. This does not account for the bus section's
+			// layer position or exposure within the consuming mix, which is a deliberate
+			// approximation - the bus pose has already been evaluated independently.
+			for (const TWeakPtr<FMovieSceneAnimMixerEntry>& WeakEntry : Mixer->WeakEntries)
+			{
+				TSharedPtr<FMovieSceneAnimMixerEntry> Entry = WeakEntry.Pin();
+				if (!Entry)
 				{
 					continue;
 				}
-
-				const int32 Priority = PeekEntry->Priority;
-
-				// Recompute the accumulated weights for this priority group
-				float AccumulatedPriorityWeight = 1.f;
-				// If there is more than one pose in this priority with an absolute weight, we need to blend those together using a weighted average before applying additives and blending with the next priority or the base pose
-				const bool bNeedsSeparateWeightStack = LookaheadComputeAccumulatedWeight(Index, Priority, AccumulatedPriorityWeight);
-
-				bool bIsFirstAbsoluteBlend = true;
-				for ( ; Index < NumMixerEntries; ++Index)
+				UMovieSceneAnimBusSection* BusSection = Cast<UMovieSceneAnimBusSection>(Entry->EntityOwner.ResolveObjectPtr());
+				if (!BusSection)
 				{
-					const TSharedPtr<FMovieSceneAnimMixerEntry>& MixerEntry = Mixer->WeakEntries[Index].Pin();
-					if (!MixerEntry)
-					{
-						continue;
-					}
-
-					if (MixerEntry->Priority != Priority)
-					{
-						// Break and continue with the outer loop
-						break;
-					}
-
-					if (!MixerEntry->EvalTask.IsValid())
-					{
-						continue;
-					}
-
-					if (bNeedsSeparateWeightStack && FMath::IsNearlyZero(MixerEntry->PoseWeight, KINDA_SMALL_NUMBER))
-					{
-						continue;
-					}
-
-					// Evaluate the pose itself
-					Mixer->EvaluationProgram->AppendTaskPtr(MixerEntry->EvalTask);
-
-					// Handle root space conversions and manipulations
-					{
-						FTransform TransformOrigin  = FTransform::Identity;
-						FTransform RootTransform    = FTransform::Identity;
-						FVector    RootOffsetOrigin = FVector(ForceInitToZero);
-
-						ESpaceConversions Conversion = ESpaceConversions::None;
-						EMovieSceneRootMotionSpace ThisRootSpace = EMovieSceneRootMotionSpace::AnimationSpace;
-
-						if (MixerEntry->RootMotionSettings)
-						{
-							ThisRootSpace = MixerEntry->RootMotionSettings->RootMotionSpace;
-
-							// If we have a root location or rotation offset/override, set that up
-							const bool bHasLocation = !MixerEntry->RootMotionSettings->RootLocation.IsZero();
-							const bool bHasRotation = !MixerEntry->RootMotionSettings->RootRotation.IsIdentity();
-							if (bHasLocation || bHasRotation)
-							{
-								if (MixerEntry->RootMotionSettings->TransformMode == EMovieSceneRootMotionTransformMode::Offset)
-								{
-									Conversion |= ESpaceConversions::RootTransformOffset;
-									RootOffsetOrigin = MixerEntry->RootMotionSettings->RootOriginLocation;
-								}
-								else
-								{
-									Conversion |= ESpaceConversions::RootTransformOverride;
-								}
-
-								RootTransform = FTransform(
-									MixerEntry->RootMotionSettings->RootRotation,
-									MixerEntry->RootMotionSettings->RootLocation
-									);
-							}
-						}
-
-						if (ThisRootSpace == EMovieSceneRootMotionSpace::AnimationSpace)
-						{
-							Conversion |= ESpaceConversions::ComponentToActorRotation;
-
-							if (bRootComponentHasKeyedTransform)
-							{
-								Conversion |= ESpaceConversions::AnimationToWorld;
-							}
-							else if (TransformOriginSystem && TransformOriginSystem->GetTransformOrigin(MixerEntry->InstanceHandle, TransformOrigin))
-							{
-								Conversion |= ESpaceConversions::TransformOriginToWorld;
-							}
-						}
-						else
-						{
-							Conversion |= ESpaceConversions::WorldSpaceComponentTransformCompensation;
-						}
-
-						if (Conversion != ESpaceConversions::None)
-						{
-							// Need to convert root motion attribute to world space for blending, insert task to do that
-							Mixer->EvaluationProgram->AppendTask(FAnimNextConvertRootMotionToWorldSpaceTask::Make(
-								RootMotion, TransformOrigin, RootTransform, RootOffsetOrigin, Conversion));
-						}
-					}
-
-					if (MixerEntry->bRequiresBlend)
-					{
-						if (MixerEntry->bAdditive)
-						{
-							// Add additive blend task.
-							Mixer->EvaluationProgram->AppendTask(FAnimNextApplyAdditiveKeyframeTask::Make(MixerEntry->PoseWeight));
-						}
-						else if (bNeedsSeparateWeightStack)
-						{
-							// Add absolute blend task. The first absolute task within a priority level needs to overwrite the pose with its weighted average,
-							//     subsequent poses are added to this. This in effect leaves us with a single pose on the stack at the end of this priority level
-							//     that includes the weighted average of all absolutes within this priority level, plus all absolutes
-							if (bIsFirstAbsoluteBlend)
-							{
-								bIsFirstAbsoluteBlend = false;
-								Mixer->EvaluationProgram->AppendTask(FAnimNextBlendOverwriteKeyframeWithScaleTask::Make(MixerEntry->PoseWeight / AccumulatedPriorityWeight));
-							}
-							else
-							{
-								Mixer->EvaluationProgram->AppendTask(FMovieSceneAccumulateAbsoluteBlendTask::Make(MixerEntry->PoseWeight / AccumulatedPriorityWeight));
-							}
-						}
-						else
-						{
-							Mixer->EvaluationProgram->AppendTask(FAnimNextBlendTwoKeyframesPreserveRootMotionTask::Make(MixerEntry->PoseWeight));
-						}
-					}
+					continue;
 				}
-				// If we have a previous amount to blend with the last priority, add the tasks to ensure that happens
-				if (bNeedsSeparateWeightStack)
+				FMovieSceneAnimMixerKey BusKey;
+				BusKey.BoundObjectKey = MeshComponent.GetObject();
+				BusKey.Target = TInstancedStruct<FMovieSceneAnimBusTarget>::Make(BusSection->BusName);
+				TSharedPtr<FMovieSceneAnimMixer> BusMixer = Mixers->FindRef(BusKey);
+				if (!BusMixer || BusMixer->PendingNotifyBatches.IsEmpty())
 				{
-					Mixer->EvaluationProgram->AppendTask(FAnimNextNormalizeKeyframeRotationsTask());
-
-					// For now we always blend weighted averages with the next pose with a weight of 1.
-					//    Ultimately this should be controlled by its own weight within an anim mixer layer track.
-					constexpr float WeightedAverageBlendWeight = 1.f;
-					Mixer->EvaluationProgram->AppendTask(FAnimNextBlendTwoKeyframesPreserveRootMotionTask::Make(WeightedAverageBlendWeight));
+					continue;
+				}
+				const float SectionWeight = static_cast<float>(Entry->CombinedWeight);
+				if (SectionWeight <= ZERO_ANIMWEIGHT_THRESH)
+				{
+					continue;
+				}
+				for (const FSequencerMixerPendingNotifyBatch& BusBatch : BusMixer->PendingNotifyBatches)
+				{
+					const float ForwardWeight = BusBatch.Weight * SectionWeight;
+					if (ForwardWeight <= ZERO_ANIMWEIGHT_THRESH)
+					{
+						continue;
+					}
+					FSequencerMixerPendingNotifyBatch& Forwarded = Mixer->PendingNotifyBatches.AddDefaulted_GetRef();
+					Forwarded.Notifies = BusBatch.Notifies;
+					Forwarded.Weight = ForwardWeight;
 				}
 			}
 
 			if (RootMotion)
 			{
-				// Add task to store the final root motion result
-				Mixer->EvaluationProgram->AppendTask(FAnimNextStoreRootTransformTask::Make(RootMotion, bComponentHasKeyedTransform, bRootComponentHasKeyedTransform));
+				// Check if any entry produces root motion. If none do, this is a
+				// gap (either full - no real entries at all, or soft - only non-root-motion
+				// sections like facial are active). In either case, apply the persisted
+				// gap transform if configured.
+				bool bAnyEntryHasRootMotion = false;
+				for (const TWeakPtr<FMovieSceneAnimMixerEntry>& WeakEntry : Mixer->WeakEntries)
+				{
+					if (TSharedPtr<FMovieSceneAnimMixerEntry> Entry = WeakEntry.Pin())
+					{
+						if (Entry->RootMotionSettings.IsSet())
+						{
+							bAnyEntryHasRootMotion = true;
+							break;
+						}
+						// Check if this entry is a bus section whose source has root motion
+						if (UMovieSceneAnimBusSection* BusSection = Cast<UMovieSceneAnimBusSection>(Entry->EntityOwner.ResolveObjectPtr()))
+						{
+							TSharedPtr<FMovieSceneAnimBusData> BusData = MixerSystem->ReadBusData(MeshComponent.GetObject(), BusSection->BusName);
+							if (BusData && BusData->bHasRootMotion)
+							{
+								bAnyEntryHasRootMotion = true;
+								break;
+							}
+						}
+					}
+				}
+
+				if (!bAnyEntryHasRootMotion
+					&& RootMotion->GapBehavior == EMovieSceneRootMotionGapBehavior::PersistPreviousTransform)
+				{
+					UMovieSceneRootMotionSection* Section = RootMotion->WeakRootMotionSection.Get();
+					FInstanceHandle EntryInstanceHandle = GetInstanceHandleFromMixer(*Mixer);
+					if (Section && EntryInstanceHandle.IsValid())
+					{
+						const FMovieSceneContext& Context = Linker->GetInstanceRegistry()->GetContext(EntryInstanceHandle);
+						FTransform GapTransform = Section->GetAccumulatedOffsetAt(Context.GetTime());
+						if (!GapTransform.Equals(FTransform::Identity))
+						{
+							if (!Mixer->EvaluationProgram)
+							{
+								Mixer->EvaluationProgram = MakeShared<UE::UAF::FEvaluationProgram>();
+							}
+							// Set the cached gap transform directly as the root motion
+							// attribute. The value is already in post-conversion world
+							// space from the trajectory cache.
+							Mixer->EvaluationProgram->AppendTask(
+								FAnimNextSetRootTransformAttributeTask::Make(GapTransform));
+						}
+					}
+				}
+
+				if (Mixer->EvaluationProgram)
+				{
+					// Skip the store task during bake - bake captures the root
+					// motion attribute directly from the result keyframe.
+					if (!Target.GetPtr<FMovieSceneMixerBakeTarget>())
+					{
+						AActor* Owner = Component ? Component->GetOwner() : nullptr;
+						USceneComponent* Root = Owner ? Owner->GetRootComponent() : nullptr;
+						const bool bComponentHasKeyedTransform = (Component && RootMotionSystem->IsTransformKeyed(Component));
+						const bool bRootComponentHasKeyedTransform = (Root && RootMotionSystem->IsTransformKeyed(Root));
+						FAnimNextStoreRootTransformTask StoreTask = FAnimNextStoreRootTransformTask::Make(RootMotion, bComponentHasKeyedTransform, bRootComponentHasKeyedTransform);
+						if (UMovieSceneAnimMixerSystem::IsForceRootBoneDestinationScopeActive())
+						{
+							StoreTask.bForceRootBoneDestination = true;
+						}
+						Mixer->EvaluationProgram->AppendTask(MoveTemp(StoreTask));
+					}
+				}
+			}
+
+			if (Mixer->EvaluationProgram)
+			{
+				if (!MixerTask.IsValid())
+				{
+					MixerTask = MakeShared<FAnimNextExecuteProgramTask>();
+				}
+				TSharedPtr<FAnimNextExecuteProgramTask> EvalProgramTask = StaticCastSharedPtr<FAnimNextExecuteProgramTask>(MixerTask);
+				EvalProgramTask->Program = Mixer->EvaluationProgram;
+			}
+			else
+			{
+				MixerTask = nullptr;
 			}
 		}
 	};
@@ -345,6 +1422,14 @@ void FAnimNextBlendTwoKeyframesPreserveRootMotionTask::Execute(UE::UAF::FEvaluat
 {
 	using namespace UE::UAF;
 	using namespace UE::MovieScene;
+
+	if (VM.GetActiveNamedSet())
+	{
+		// TODO: Implement with new attribute runtime
+		TUniquePtr<FValueBundle> DiscardedCollection;
+		(void)VM.PopValue(ATTRIBUTE_STACK_NAME, DiscardedCollection);
+		return;
+	}
 
 	const UE::Anim::FAttributeId RootMotionDeltaAttributeId(UE::Anim::IAnimRootMotionProvider::AttributeName, FCompactPoseBoneIndex(0));
 
@@ -473,6 +1558,16 @@ void FMovieSceneAccumulateAbsoluteBlendTask::Execute(UE::UAF::FEvaluationVM& VM)
 {
 	using namespace UE::UAF;
 
+	if (VM.GetActiveNamedSet())
+	{
+		// TODO: Implement with new attribute runtime
+		TUniquePtr<FValueBundle> DiscardedCollection;
+		(void)VM.PopValue(ATTRIBUTE_STACK_NAME, DiscardedCollection);
+		return;
+
+		// TODO: Is this task any different from the normal Accumulate task?
+	}
+
 	// Pop our top two poses, we'll re-use the top keyframe for our result
 
 	TUniquePtr<FKeyframeState> KeyframeA;
@@ -486,7 +1581,7 @@ void FMovieSceneAccumulateAbsoluteBlendTask::Execute(UE::UAF::FEvaluationVM& VM)
 	if (!VM.PopValue(KEYFRAME_STACK_NAME, KeyframeB))
 	{
 		// We have a single input, leave it on top of the stack
-		VM.PushValue(KEYFRAME_STACK_NAME, MoveTemp(KeyframeB));
+		VM.PushValue(KEYFRAME_STACK_NAME, MoveTemp(KeyframeA));
 		return;
 	}
 
@@ -524,6 +1619,7 @@ UMovieSceneAnimMixerSystem::UMovieSceneAnimMixerSystem(const FObjectInitializer&
 	{
 		FBuiltInComponentTypes* BuiltInComponents = FBuiltInComponentTypes::Get();
 
+		DefineImplicitPrerequisite(UMovieSceneCachePreAnimatedStateSystem::StaticClass(), GetClass());
 		DefineImplicitPrerequisite(UMovieSceneGenericBoundObjectInstantiator::StaticClass(), GetClass());
 		DefineImplicitPrerequisite(UMovieSceneBoundSceneComponentInstantiator::StaticClass(), GetClass());
 		DefineImplicitPrerequisite(UWeightAndEasingEvaluatorSystem::StaticClass(), GetClass());
@@ -535,6 +1631,7 @@ UMovieSceneAnimMixerSystem::UMovieSceneAnimMixerSystem(const FObjectInitializer&
 		DefineComponentConsumer(GetClass(), AnimMixerComponents->Task);
 		DefineComponentConsumer(GetClass(), AnimMixerComponents->Target);
 		DefineComponentConsumer(GetClass(), AnimMixerComponents->Priority);
+		DefineComponentConsumer(GetClass(), AnimMixerComponents->MirrorTable);
 		DefineComponentProducer(GetClass(), AnimMixerComponents->MixerTask);
 	}
 }
@@ -562,6 +1659,58 @@ TSharedPtr<FMovieSceneMixerRootMotionComponentData> UMovieSceneAnimMixerSystem::
 			if (ThisRootMotion && ThisRootMotion->RootDestination == EMovieSceneRootMotionDestination::Actor)
 			{
 				return ThisRootMotion;
+			}
+		}
+	}
+	return nullptr;
+}
+
+TSharedPtr<FMovieSceneAnimMixer> UMovieSceneAnimMixerSystem::FindMixer(const FMovieSceneAnimMixerKey& InKey) const
+{
+	return Mixers.FindRef(InKey);
+}
+
+TArray<FSequencerMixerPendingNotifyBatch> UMovieSceneAnimMixerSystem::ConsumeMixerNotifyBatches(
+	UMovieSceneEntitySystemLinker* Linker,
+	UObject* BoundObject,
+	const TInstancedStruct<FMovieSceneMixedAnimationTarget>& Target)
+{
+	if (!Linker)
+	{
+		return {};
+	}
+	UMovieSceneAnimMixerSystem* MixerSystem = Linker->FindSystem<UMovieSceneAnimMixerSystem>();
+	if (!MixerSystem)
+	{
+		return {};
+	}
+	TSharedPtr<FMovieSceneAnimMixer> Mixer = MixerSystem->FindMixer(FMovieSceneAnimMixerKey({ FObjectKey(BoundObject), Target }));
+	if (!Mixer)
+	{
+		return {};
+	}
+	return MoveTemp(Mixer->PendingNotifyBatches);
+}
+
+UMovieSceneAnimationMixerLayer* UMovieSceneAnimMixerSystem::FindMixerLayer(
+	TFunctionRef<bool(UMovieSceneAnimationMixerLayer*)> Predicate) const
+{
+	for (const auto& [Key, Mixer] : Mixers)
+	{
+		if (!Mixer)
+		{
+			continue;
+		}
+		UMovieSceneAnimationMixerTrack* MixerTrack = Mixer->OwnerTrack.Get();
+		if (!MixerTrack)
+		{
+			continue;
+		}
+		for (UMovieSceneAnimationMixerLayer* Layer : MixerTrack->GetLayers())
+		{
+			if (Layer && Predicate(Layer))
+			{
+				return Layer;
 			}
 		}
 	}
@@ -598,6 +1747,46 @@ void UMovieSceneAnimMixerSystem::PreInitializeAllRootMotion()
 	}
 }
 
+UMovieSceneAnimMixerSystem::FBusTopologyCache& UMovieSceneAnimMixerSystem::GetOrCreateBusTopology(FObjectKey ObjectKey)
+{
+	return BusTopologyByObject.FindOrAdd(ObjectKey);
+}
+
+namespace UE::MovieScene::Private
+{
+	// Game-thread-only counter - all mixer program building happens on the game thread.
+	static int32 GForceRootBoneDestinationScopeCount = 0;
+}
+
+void UMovieSceneAnimMixerSystem::PushForceRootBoneDestinationScope()
+{
+	check(IsInGameThread());
+	++UE::MovieScene::Private::GForceRootBoneDestinationScopeCount;
+}
+
+void UMovieSceneAnimMixerSystem::PopForceRootBoneDestinationScope()
+{
+	check(IsInGameThread());
+	check(UE::MovieScene::Private::GForceRootBoneDestinationScopeCount > 0);
+	--UE::MovieScene::Private::GForceRootBoneDestinationScopeCount;
+}
+
+bool UMovieSceneAnimMixerSystem::IsForceRootBoneDestinationScopeActive()
+{
+	return UE::MovieScene::Private::GForceRootBoneDestinationScopeCount > 0;
+}
+
+void UMovieSceneAnimMixerSystem::RemoveStaleBusTopologies(const TSet<FObjectKey>& ActiveObjects)
+{
+	for (auto It = BusTopologyByObject.CreateIterator(); It; ++It)
+	{
+		if (!ActiveObjects.Contains(It.Key()))
+		{
+			It.RemoveCurrent();
+		}
+	}
+}
+
 void UMovieSceneAnimMixerSystem::InitializeAllRootMotion()
 {
 	for (auto It = RootMotionByObject.CreateIterator(); It; ++It)
@@ -610,6 +1799,28 @@ void UMovieSceneAnimMixerSystem::InitializeAllRootMotion()
 	}
 }
 
+void UMovieSceneAnimMixerSystem::StoreBusData(FObjectKey BoundObject, FName BusName, TSharedPtr<FMovieSceneAnimBusData> Data)
+{
+	FMovieSceneAnimBusStorageKey Key;
+	Key.BoundObjectKey = BoundObject;
+	Key.BusName = BusName;
+	BusStorage.Add(Key, MoveTemp(Data));
+}
+
+TSharedPtr<FMovieSceneAnimBusData> UMovieSceneAnimMixerSystem::ReadBusData(FObjectKey BoundObject, FName BusName) const
+{
+	FMovieSceneAnimBusStorageKey Key;
+	Key.BoundObjectKey = BoundObject;
+	Key.BusName = BusName;
+	const TSharedPtr<FMovieSceneAnimBusData>* Found = BusStorage.Find(Key);
+	return Found ? *Found : nullptr;
+}
+
+void UMovieSceneAnimMixerSystem::ClearBusStorage()
+{
+	BusStorage.Reset();
+}
+
 bool UMovieSceneAnimMixerSystem::IsRelevantImpl(UMovieSceneEntitySystemLinker* InLinker) const
 {
 	return Mixers.Num() != 0;
@@ -619,6 +1830,95 @@ void UMovieSceneAnimMixerSystem::OnLink()
 {
 	RootMotionSystem = Linker->LinkSystem<UMovieSceneRootMotionSystem>();
 	Linker->SystemGraph.AddReference(this, RootMotionSystem);
+
+	// Force-link the pre-animated state cache when we come online so it's in the
+	// graph before the Instantiation phase starts. Without this, the cache only
+	// links when RestoreState-tagged entities first appear - which can happen
+	// mid-phase as section entities are imported - and the cache gets sorted
+	// upstream of us after we're already running, tripping the in-flight ensure.
+	UMovieSceneCachePreAnimatedStateSystem* CacheSystem = Linker->LinkSystem<UMovieSceneCachePreAnimatedStateSystem>();
+	Linker->SystemGraph.AddReference(this, CacheSystem);
+
+	PreFlushHandle = Linker->Events.PreFlush.AddUObject(this, &UMovieSceneAnimMixerSystem::HandlePreFlush);
+}
+
+void UMovieSceneAnimMixerSystem::OnUnlink()
+{
+	if (PreFlushHandle.IsValid() && Linker)
+	{
+		Linker->Events.PreFlush.Remove(PreFlushHandle);
+		PreFlushHandle.Reset();
+	}
+}
+
+void UMovieSceneAnimMixerSystem::HandlePreFlush(UMovieSceneEntitySystemLinker* InLinker)
+{
+	using namespace UE::MovieScene;
+
+	if (bInsidePreFlush)
+	{
+		return;
+	}
+	TGuardValue<bool> ReentrancyGuard(bInsidePreFlush, true);
+
+	// Don't rebuild the offset cache while a bake scope is active (e.g.
+	// from GetOrEvaluateSectionPose during Render). The rebuild creates
+	// nested FBakeEvaluationScopes that save/restore the outer scope's
+	// bake target instead of the real original target, corrupting results.
+	// The cache will be rebuilt on the next non-bake flush instead.
+	if (UMovieSceneMixerBakeTargetSystem* BakeSystem = InLinker->FindSystem<UMovieSceneMixerBakeTargetSystem>())
+	{
+		if (BakeSystem->bBakeActive)
+		{
+			return;
+		}
+	}
+
+	// Collect dirty tracks before rebuilding. The rebuild triggers re-entrant
+	// flushes (via bake evaluation) which can add/remove Mixers map entries,
+	// so we must not iterate the map during the rebuild.
+	TArray<TWeakObjectPtr<UMovieSceneAnimationMixerTrack>> DirtyTracks;
+	TArray<FInstanceHandle> DirtyHandles;
+
+	for (TPair<FMovieSceneAnimMixerKey, TSharedPtr<FMovieSceneAnimMixer>>& Pair : Mixers)
+	{
+		if (!Pair.Value)
+		{
+			continue;
+		}
+		UMovieSceneAnimationMixerTrack* Track = Pair.Value->OwnerTrack.Get();
+		if (!Track || !Track->HasDirtyAccumulatedOffsetCache())
+		{
+			continue;
+		}
+
+		for (const TWeakPtr<FMovieSceneAnimMixerEntry>& WeakEntry : Pair.Value->WeakEntries)
+		{
+			if (TSharedPtr<FMovieSceneAnimMixerEntry> Entry = WeakEntry.Pin())
+			{
+				if (Entry->InstanceHandle.IsValid())
+				{
+					// Resolve to the root instance handle. The bake evaluation
+					// flushes the ECS which only supports root instance updates.
+					FInstanceHandle Handle = Entry->InstanceHandle;
+					const FSequenceInstance& Instance = InLinker->GetInstanceRegistry()->GetInstance(Handle);
+					FRootInstanceHandle RootHandle = Instance.GetRootInstanceHandle();
+
+					DirtyTracks.Add(Track);
+					DirtyHandles.Add(RootHandle);
+					break;
+				}
+			}
+		}
+	}
+
+	for (int32 Index = 0; Index < DirtyTracks.Num(); ++Index)
+	{
+		if (UMovieSceneAnimationMixerTrack* Track = DirtyTracks[Index].Get())
+		{
+			Track->RebuildDirtyAccumulatedOffsetCache(InLinker, DirtyHandles[Index]);
+		}
+	}
 }
 
 void UMovieSceneAnimMixerSystem::OnRun(FSystemTaskPrerequisites& InPrerequisites, FSystemSubsequentTasks& Subsequents)
@@ -665,7 +1965,11 @@ void UMovieSceneAnimMixerSystem::OnRun(FSystemTaskPrerequisites& InPrerequisites
 		.Write(AnimMixerComponents->MixerEntry)
 		.Read(AnimMixerComponents->Task)
 		.Read(AnimMixerComponents->Priority)
+		.ReadOptional(TrackComponents->SkeletalAnimation)
 		.ReadOptional(AnimMixerComponents->RootMotionSettings)
+		.ReadOptional(AnimMixerComponents->MirrorTable)
+		.ReadOptional(AnimMixerComponents->EntityOwner)
+		.ReadOptional(AnimMixerComponents->MixerLayer)
 		.FilterAll({ BuiltInComponents->Tags.NeedsLink})
 		.Iterate_PerEntity( &Linker->EntityManager,
 		[this, &NewMixers, BuiltInComponents, AnimMixerComponents]
@@ -677,10 +1981,14 @@ void UMovieSceneAnimMixerSystem::OnRun(FSystemTaskPrerequisites& InPrerequisites
 			TSharedPtr<FMovieSceneAnimMixerEntry>& InOutMixerEntry,
 			TSharedPtr<FAnimNextEvaluationTask> Task,
 			int32 Priority,
-			const FMovieSceneRootMotionSettings* RootMotionSettings)
+			const FMovieSceneSkeletalAnimationComponentData* SkelAnimData,
+			const FMovieSceneRootMotionSettings* RootMotionSettings,
+			const TObjectPtr<UMirrorDataTable>* OptMirrorDataTable,
+			const FObjectKey* EntityOwner,
+			const TObjectPtr<UMovieSceneAnimationMixerLayer>* MixerLayer)
 			{
 				// For new entities, we 'resolve' the animation target so if 'Automatic' is picked we choose the right one automatically.
-				Target = ResolveAnimationTarget(BoundObjectKey, Target);
+				Target = ResolveAnimationTarget(BoundObjectKey, Target, SkelAnimData);
 				FMovieSceneAnimMixerKey Key({ BoundObjectKey, Target });
 				TSharedPtr<FMovieSceneAnimMixer> Mixer = Mixers.FindRef(Key);
 				if (!Mixer)
@@ -706,7 +2014,11 @@ void UMovieSceneAnimMixerSystem::OnRun(FSystemTaskPrerequisites& InPrerequisites
 				Entry->EntityID = EntityID;
 				Entry->EvalTask = Task;
 				Entry->Priority = Priority;
-				Entry->PoseWeight = 0;
+				Entry->CombinedWeight = 0;
+				Entry->EasingWeight = 0;
+				Entry->SectionWeight = 1.0;
+				Entry->MixerLayer = (MixerLayer && MixerLayer->Get()) ? *MixerLayer : nullptr;
+				Entry->EntityOwner = EntityOwner ? *EntityOwner : FObjectKey();
 				if (RootMotionSettings)
 				{
 					Entry->RootMotionSettings = *RootMotionSettings;
@@ -743,10 +2055,12 @@ void UMovieSceneAnimMixerSystem::OnRun(FSystemTaskPrerequisites& InPrerequisites
 				{
 					Entry->RootMotionLifetimeReference = nullptr;
 				}
-
 				const FComponentMask& Type = Linker->EntityManager.GetEntityType(EntityID);
 				Entry->bAdditive = Type.Contains(BuiltInComponents->Tags.AdditiveAnimation);
-				Entry->bRequiresBlend = Type.Contains(AnimMixerComponents->Tags.RequiresBlending);
+				Entry->bSkipPoseWeight = Type.Contains(AnimMixerComponents->Tags.SkipPoseWeight);
+				Entry->bPreBakeRootMotion = Type.Contains(AnimMixerComponents->Tags.PreBakeRootMotion);
+				Entry->MirrorTable = OptMirrorDataTable ? *OptMirrorDataTable : nullptr;
+				Entry->bIsTransition = Type.Contains(AnimMixerComponents->Tags.Transition);
 
 				TSharedPtr<FMovieSceneAnimMixer> ExistingMixer = Entry->WeakMixer.Pin();
 				if (ExistingMixer)
@@ -767,6 +2081,14 @@ void UMovieSceneAnimMixerSystem::OnRun(FSystemTaskPrerequisites& InPrerequisites
 				}
 
 				Mixer->bNeedsResort = true;
+
+				if (!Mixer->OwnerTrack.IsValid())
+				{
+					if (UMovieSceneSection* Section = Cast<UMovieSceneSection>(Entry->EntityOwner.ResolveObjectPtr()))
+					{
+						Mixer->OwnerTrack = Section->GetTypedOuter<UMovieSceneAnimationMixerTrack>();
+					}
+				}
 			});
 
 		// ----------------------------------------------------------------------------------------------------------------------------------------
@@ -926,9 +2248,12 @@ void UMovieSceneAnimMixerSystem::OnSchedulePersistentTasks(UE::MovieScene::IEnti
 		.Write(AnimMixerComponents->MixerEntry)
 		.ReadOptional(AnimMixerComponents->RootMotionSettings)
 		.ReadOptional(BuiltInComponents->WeightAndEasingResult)
+		.ReadOptional(BuiltInComponents->EasingResult)
+		.ReadOptional(BuiltInComponents->WeightResult)
+		.ReadOptional(AnimMixerComponents->BoneMatchTransform)
+		.ReadOptional(BuiltInComponents->EvalTime)
 		.FilterNone({BuiltInComponents->Tags.NeedsUnlink, BuiltInComponents->Tags.Ignored})
 		.Schedule_PerEntity<FUpdateTaskEntities>(&Linker->EntityManager, TaskScheduler);
-
 
 	// For each mixer, build the evaluation program task list.
 	FTaskID MixTask = FEntityTaskBuilder()
@@ -936,7 +2261,7 @@ void UMovieSceneAnimMixerSystem::OnSchedulePersistentTasks(UE::MovieScene::IEnti
 		.Read(AnimMixerComponents->Target)
 		.Write(AnimMixerComponents->MixerTask)
 		.FilterNone({BuiltInComponents->Tags.Ignored})
-		.Schedule_PerEntity<FEvaluateAnimMixers>(&Linker->EntityManager, TaskScheduler, &Mixers, &RootMotionByObject, Linker);
+		.Schedule_PerEntity<FEvaluateAnimMixers>(&Linker->EntityManager, TaskScheduler, &Mixers, &RootMotionByObject, Linker, this);
 
 	TaskScheduler->AddPrerequisite(UpdateTask, MixTask);
 }
@@ -980,7 +2305,7 @@ void UMovieSceneAnimMixerSystem::OnCleanTaggedGarbage()
 	);
 }
 
-TInstancedStruct<FMovieSceneMixedAnimationTarget> UMovieSceneAnimMixerSystem::ResolveAnimationTarget(FObjectKey ObjectKey, const TInstancedStruct<FMovieSceneMixedAnimationTarget>& InTarget)
+TInstancedStruct<FMovieSceneMixedAnimationTarget> UMovieSceneAnimMixerSystem::ResolveAnimationTarget(FObjectKey ObjectKey, const TInstancedStruct<FMovieSceneMixedAnimationTarget>& InTarget, const FMovieSceneSkeletalAnimationComponentData* SkelAnimData)
 {
 	// If user has selected the default 'automatic' target, attempt to choose one automatically for them.
 	if (!InTarget.IsValid() || InTarget.GetScriptStruct() == FMovieSceneMixedAnimationTarget::StaticStruct())
@@ -988,18 +2313,18 @@ TInstancedStruct<FMovieSceneMixedAnimationTarget> UMovieSceneAnimMixerSystem::Re
 		if (UObject* Object = ObjectKey.ResolveObjectPtr())
 		{
 			USkeletalMeshComponent* SkeletalMeshComponent = Cast<USkeletalMeshComponent>(Object);
-			UAnimNextComponent* AnimNextComponent = nullptr;
+			UUAFComponent* AnimNextComponent = nullptr;
 			if (!SkeletalMeshComponent)
 			{
 				if (AActor* Actor = Cast<AActor>(Object))
 				{
 					SkeletalMeshComponent = Actor->FindComponentByClass<USkeletalMeshComponent>();
-					AnimNextComponent = SkeletalMeshComponent->GetOwner()->FindComponentByClass<UAnimNextComponent>();
+					AnimNextComponent = SkeletalMeshComponent->GetOwner()->FindComponentByClass<UUAFComponent>();
 				}
 			}
 			else 
 			{
-				AnimNextComponent = SkeletalMeshComponent->GetOwner()->FindComponentByClass<UAnimNextComponent>();
+				AnimNextComponent = SkeletalMeshComponent->GetOwner()->FindComponentByClass<UUAFComponent>();
 			}
 
 			if (AnimNextComponent != nullptr && (!SkeletalMeshComponent || !SkeletalMeshComponent->bEnableAnimation))
@@ -1009,12 +2334,26 @@ TInstancedStruct<FMovieSceneMixedAnimationTarget> UMovieSceneAnimMixerSystem::Re
 			}
 			else if (SkeletalMeshComponent)
 			{
-				if (UAnimInstance* AnimInstance = SkeletalMeshComponent->GetAnimInstance())
+				// Backwards compatibility- are they forcing custom mode?
+				const bool bForceCustomMode = SkelAnimData != nullptr && SkelAnimData->Section && SkelAnimData->Section->Params.bForceCustomMode;
+
+				if (!bForceCustomMode)
 				{
-					if (const FAnimSubsystem_SequencerMixer* MixerSubsystem = AnimInstance->FindSubsystem<FAnimSubsystem_SequencerMixer>())
+					if (UAnimInstance* AnimInstance = SkeletalMeshComponent->GetAnimInstance())
 					{
-						// We have an anim blueprint with sequencer mixer target node(s). Create a target using the default target name.
-						return TInstancedStruct<FMovieSceneAnimBlueprintTarget>::Make();
+						if (const FAnimSubsystem_SequencerMixer* MixerSubsystem = AnimInstance->FindSubsystem<FAnimSubsystem_SequencerMixer>())
+						{
+							FName BlueprintNodeName = FAnimNode_SequencerMixerTarget::DefaultTargetName;
+						
+							// Backwards compatibility- if we have skel anim data with a 'SlotName', use that as the name.
+							if (SkelAnimData != nullptr && SkelAnimData->Section && !SkelAnimData->Section->Params.SlotName.IsNone())
+							{
+								BlueprintNodeName = SkelAnimData->Section->Params.SlotName;
+							}
+						
+							// We have an anim blueprint with sequencer mixer target node(s). Create a target using the default target name.
+							return TInstancedStruct<FMovieSceneAnimBlueprintTarget>::Make((FMovieSceneAnimBlueprintTarget(BlueprintNodeName)));
+						}
 					}
 				}
 

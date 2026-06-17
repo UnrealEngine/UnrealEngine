@@ -136,8 +136,6 @@ public:
 	NIAGARA_API virtual void Serialize(FArchive& Ar) override;
 	NIAGARA_API virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) override;
 #if WITH_EDITORONLY_DATA
-	NIAGARA_API virtual void BeginDestroy() override;
-	NIAGARA_API virtual void PreEditChange(class FProperty* PropertyThatWillChange) override;
 	NIAGARA_API virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
 	NIAGARA_API virtual void RenameVariable(const FNiagaraVariableBase& OldVariable, const FNiagaraVariableBase& NewVariable, const FVersionedNiagaraEmitterBase& InEmitter) override;
 	NIAGARA_API virtual void RemoveVariable(const FNiagaraVariableBase& OldVariable, const FVersionedNiagaraEmitterBase& InEmitter) override;
@@ -150,6 +148,7 @@ public:
 	NIAGARA_API virtual FNiagaraRenderer* CreateEmitterRenderer(ERHIFeatureLevel::Type FeatureLevel, const FNiagaraEmitterInstance* Emitter, const FNiagaraSystemInstanceController& InController) override;
 	NIAGARA_API virtual class FNiagaraBoundsCalculator* CreateBoundsCalculator() override;
 	NIAGARA_API virtual void GetUsedMaterials(const FNiagaraEmitterInstance* InEmitter, TArray<UMaterialInterface*>& OutMaterials) const override;
+	NIAGARA_API virtual void GetUsedMeshes(const FNiagaraEmitterInstance* InEmitter, TArray<UObject*>& OutMeshes) const override;
 	NIAGARA_API virtual void GetStreamingMeshInfo(const FBoxSphereBounds& OwnerBounds, const FNiagaraEmitterInstance* InEmitter, TArray<FStreamingRenderAssetPrimitiveInfo>& OutStreamingRenderAssets) const override;
 	NIAGARA_API virtual const FVertexFactoryType* GetVertexFactoryType() const override;
 	virtual bool IsSimTargetSupported(ENiagaraSimTarget InSimTarget) const override { return true; };
@@ -163,13 +162,19 @@ public:
 	NIAGARA_API virtual	void GetRendererTooltipWidgets(const FNiagaraEmitterInstance* InEmitter, TArray<TSharedPtr<SWidget>>& OutWidgets, TSharedPtr<FAssetThumbnailPool> InThumbnailPool) const override;
 	NIAGARA_API virtual void GetRendererFeedback(const FVersionedNiagaraEmitter& InEmitter, TArray<FNiagaraRendererFeedback>& OutErrors, TArray<FNiagaraRendererFeedback>& OutWarnings, TArray<FNiagaraRendererFeedback>& OutInfo) const override;
 	NIAGARA_API virtual void GetRendererMaterialUsageFeedback(TArray<FNiagaraRendererFeedback>& OutFeedback) const override;
-	NIAGARA_API void OnMeshChanged();
-	NIAGARA_API void OnMeshPostBuild(UStaticMesh*);
-	NIAGARA_API void OnAssetReimported(UObject*);
 	NIAGARA_API void CheckMaterialUsage();
 	NIAGARA_API virtual TArray<FNiagaraVariable> GetBoundAttributes() const override;
 #endif // WITH_EDITORONLY_DATA
 	NIAGARA_API virtual void CacheFromCompiledData(const FNiagaraDataSetCompiledData* CompiledData) override;
+
+#if WITH_EDITOR
+	// Old function should not be called by user code but is in some instances
+	NIAGARA_API void OnMeshChanged();
+	// Internal API call for handling mesh changes (reimport / modification / etc)
+	NIAGARA_API static void OnMeshChanged(UObject* MeshObject);
+	// Internal API to remove all of the mesh changed handlers
+	NIAGARA_API static void RemoveMeshChangedHandlers();
+#endif
 
 	NIAGARA_API void UpdateMICs();
 
@@ -253,7 +258,7 @@ public:
 	The component controls if shadows are enabled, this flag allows you to disable the renderer casting shadows.
 	*/
 	UPROPERTY(EditAnywhere, Category = "Rendering")
-	uint8 bCastShadows : 1 = 1; //-V570
+	uint8 bCastShadows : 1 = 1;
 
 #if WITH_EDITORONLY_DATA
 	/**

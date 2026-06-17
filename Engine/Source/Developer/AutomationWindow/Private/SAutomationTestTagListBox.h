@@ -217,7 +217,7 @@ inline FReply SAutomationTestTagItem::ToggleTagDeletion()
 
 		if (TagListBoxWidget == nullptr)
 		{
-			UE_LOG(LogAutomationTestTagListBox, Error, TEXT("Could not find parent widget with type SAutomationTestTagListBox"));
+			UE_LOGF(LogAutomationTestTagListBox, Error, "Could not find parent widget with type SAutomationTestTagListBox");
 
 			return FReply::Handled();
 		}

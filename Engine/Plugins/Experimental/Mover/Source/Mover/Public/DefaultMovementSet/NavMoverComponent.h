@@ -6,6 +6,8 @@
 #include "GameFramework/Actor.h"
 #include "Components/ActorComponent.h"
 #include "MoverComponent.h"
+#include "AI/RVOAvoidanceInterface.h"
+#include "AI/Navigation/NavigationAvoidanceTypes.h"
 #include "GameFramework/NavMovementInterface.h"
 #include "UObject/WeakInterfacePtr.h"
 
@@ -16,11 +18,13 @@
 /**
  * NavMoverComponent: Responsible for implementing INavMoveInterface with UMoverComponent so pathfinding and other forms of navigation movement work.
  * This component also caches the input given to it that is then consumed by the mover system.
- * Note: This component relies on the parent actor having a MoverComponent as well. By default this component only has a reference to MoverComponent meaning
+ * This component supports a basic version of the RVO avoidance interface to make it usable with Detour Crowd Avoidance. It does not support force based 
+ * RVO avoidance, but this or child component would be a good place to update/evaluate Avoidance information and apply effects to the Mover Simulation.
+ * Note: This component relies on the parent actor having a MoverComponent as well. By default, this component only has a reference to MoverComponent meaning
  * we use other ways (such as gameplay tags for the active movement mode) to check for state rather than calling specific functions on the active MoverComponent.
  */
 UCLASS(MinimalAPI, BlueprintType, meta = (BlueprintSpawnableComponent))
-class UNavMoverComponent : public UActorComponent, public INavMovementInterface
+class UNavMoverComponent : public UActorComponent, public INavMovementInterface, public IRVOAvoidanceInterface
 {
 	GENERATED_BODY()
 
@@ -34,6 +38,38 @@ public:
 	/** Expresses runtime state of character's movement. Put all temporal changes to movement properties here */
 	UPROPERTY()
 	FMovementProperties MovementState;
+	
+	/** No default value, for now it's assumed to be valid if GetAvoidanceManager() returns non-NULL. */
+	UPROPERTY(Category="Avoidance", VisibleAnywhere, BlueprintReadOnly, AdvancedDisplay)
+	int32 AvoidanceUID;
+	
+	/** Moving actor's group mask */
+	UPROPERTY(Category="Avoidance", EditAnywhere, BlueprintReadOnly, AdvancedDisplay)
+	FNavAvoidanceMask AvoidanceGroup;
+	
+	UFUNCTION(BlueprintCallable, Category = "Nav Movement|Avoidance")
+	UE_API void SetAvoidanceGroupMask(const FNavAvoidanceMask& GroupMask);
+	
+	/** Will avoid other agents if they are in one of specified groups */
+	UPROPERTY(Category="Avoidance", EditAnywhere, BlueprintReadOnly, AdvancedDisplay)
+	FNavAvoidanceMask GroupsToAvoid;
+	
+	UFUNCTION(BlueprintCallable, Category = "Nav Movement|Avoidance")
+	UE_API void SetGroupsToAvoidMask(const FNavAvoidanceMask& GroupMask);
+	
+	/** Will NOT avoid other agents if they are in one of specified groups, higher priority than GroupsToAvoid */
+	UPROPERTY(Category="Avoidance", EditAnywhere, BlueprintReadOnly, AdvancedDisplay)
+	FNavAvoidanceMask GroupsToIgnore;
+	
+	UFUNCTION(BlueprintCallable, Category = "Nav Movement|Avoidance")
+	UE_API void SetGroupsToIgnoreMask(const FNavAvoidanceMask& GroupMask);
+	
+	/** De facto default value 0.5 (due to that being the default in the avoidance registration function), indicates RVO behavior. */
+	UPROPERTY(Category="Avoidance", EditAnywhere, BlueprintReadOnly)
+	float AvoidanceWeight;
+	
+	UPROPERTY(Category="Avoidance", EditAnywhere, BlueprintReadOnly, meta=(ForceUnits=cm))
+	float AvoidanceConsiderationRadius;
 	
 protected:
 	/** associated properties for nav movement */
@@ -51,7 +87,6 @@ protected:
 	// Used to store movement input velocity from requested moves
 	FVector CachedNavMoveInputVelocity = FVector::ZeroVector;
 	
-private:
 	/** object implementing IPathFollowingAgentInterface. Is private to control access to it.
 	 *	@see SetPathFollowingAgent, GetPathFollowingAgent */
 	TWeakInterfacePtr<IPathFollowingAgentInterface> PathFollowingComp;
@@ -151,6 +186,24 @@ public:
 
 	/** Returns true if currently flying (moving through a non-fluid volume without resting on the ground) */
 	UE_API virtual bool IsFlying() const override;
+	
+	/** BEGIN IRVOAvoidanceInterface */
+	UE_API virtual void SetRVOAvoidanceUID(int32 UID) override;
+	UE_API virtual int32 GetRVOAvoidanceUID() override;
+	UE_API virtual void SetRVOAvoidanceWeight(float Weight) override;
+	UE_API virtual float GetRVOAvoidanceWeight() override;
+	UE_API virtual FVector GetRVOAvoidanceOrigin() override;
+	UE_API virtual float GetRVOAvoidanceRadius() override;
+	UE_API virtual float GetRVOAvoidanceHeight() override;
+	UE_API virtual float GetRVOAvoidanceConsiderationRadius() override;
+	UE_API virtual FVector GetVelocityForRVOConsideration() override;
+	UE_API virtual void SetAvoidanceGroupMask(int32 GroupFlags) override;
+	UE_API virtual int32 GetAvoidanceGroupMask() override;
+	UE_API virtual void SetGroupsToAvoidMask(int32 GroupFlags) override;
+	UE_API virtual int32 GetGroupsToAvoidMask() override;
+	UE_API virtual void SetGroupsToIgnoreMask(int32 GroupFlags) override;
+	UE_API virtual int32 GetGroupsToIgnoreMask() override;
+	/** END IRVOAvoidanceInterface */
 };
 
 #undef UE_API

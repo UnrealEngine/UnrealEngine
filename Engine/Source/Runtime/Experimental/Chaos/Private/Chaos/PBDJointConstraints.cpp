@@ -84,7 +84,7 @@ namespace Chaos
 
 	void FPBDJointConstraintHandle::ClearConstraintBreaking()
 	{
-		return ConcreteContainer()->ClearConstraintBreaking(ConstraintIndex);
+		ConcreteContainer()->ClearConstraintBreaking(ConstraintIndex);
 	}
 
 	bool FPBDJointConstraintHandle::IsConstraintViolating() const
@@ -94,7 +94,7 @@ namespace Chaos
 
 	void FPBDJointConstraintHandle::ClearConstraintViolating()
 	{
-		return ConcreteContainer()->ClearConstraintViolating(ConstraintIndex);
+		ConcreteContainer()->ClearConstraintViolating(ConstraintIndex);
 	}
 
 	bool FPBDJointConstraintHandle::IsDriveTargetChanged() const
@@ -104,7 +104,7 @@ namespace Chaos
 
 	void FPBDJointConstraintHandle::ClearDriveTargetChanged()
 	{
-		return ConcreteContainer()->ClearDriveTargetChanged(ConstraintIndex);
+		ConcreteContainer()->ClearDriveTargetChanged(ConstraintIndex);
 	}
 
 	bool FPBDJointConstraintHandle::IsConstraintEnabled() const
@@ -139,12 +139,12 @@ namespace Chaos
 
 	void FPBDJointConstraintHandle::SetSyncState(ESyncState SyncState)
 	{
-		return ConcreteContainer()->SetConstraintSyncState(ConstraintIndex, SyncState);
+		ConcreteContainer()->SetConstraintSyncState(ConstraintIndex, SyncState);
 	}
 
 	void FPBDJointConstraintHandle::SetEnabledDuringResim(bool bEnabled)
 	{
-		return ConcreteContainer()->SetConstraintEnabledDuringResim(ConstraintIndex, bEnabled);
+		ConcreteContainer()->SetConstraintEnabledDuringResim(ConstraintIndex, bEnabled);
 	}
 
 	bool FPBDJointConstraintHandle::IsEnabledDuringResim() const
@@ -155,6 +155,11 @@ namespace Chaos
 	EResimType FPBDJointConstraintHandle::ResimType() const
 	{
 		return ConcreteContainer()->GetConstraintResimType(ConstraintIndex);
+	}
+
+	void FPBDJointConstraintHandle::SetResimType(EResimType ResimType)
+	{
+		ConcreteContainer()->SetConstraintResimType(ConstraintIndex, ResimType);
 	}
 
 	constexpr int32 ConstraintChildIndex = 0;
@@ -293,6 +298,12 @@ namespace Chaos
 
 	void FPBDJointConstraintHandle::SetSettings(const FPBDJointSettings& InSettings)
 	{
+		// Track whether plasticity was already initialized before this call.
+		// We only want to restore the buffered targets for subsequent updates,
+		// not during the initial constraint setup.
+		const bool bWasLinearPlasticityInitialized = bLinearPlasticityInitialized;
+		const bool bWasAngularPlasticityInitialized = bAngularPlasticityInitialized;
+
 		// buffer the previous targets so plasticity can reuse them
 		FVec3 LinearTarget = GetSettings().LinearDrivePositionTarget;
 		FRotation3 AngularTarget = GetSettings().AngularDrivePositionTarget;
@@ -309,11 +320,11 @@ namespace Chaos
 
 
 		// transfer the previous targets when controlled by plasticity
-		if (bLinearPlasticityInitialized)
+		if (bWasLinearPlasticityInitialized)
 		{
 			ConcreteContainer()->SetLinearDrivePositionTarget(ConstraintIndex,LinearTarget);
 		}
-		if (bAngularPlasticityInitialized)
+		if (bWasAngularPlasticityInitialized)
 		{
 			ConcreteContainer()->SetAngularDrivePositionTarget(ConstraintIndex,AngularTarget);
 		}
@@ -1004,6 +1015,11 @@ namespace Chaos
 	EResimType FPBDJointConstraints::GetConstraintResimType(int32 ConstraintIndex) const
 	{
 		return ConstraintStates[ConstraintIndex].ResimType;
+	}
+
+	void FPBDJointConstraints::SetConstraintResimType(int32 ConstraintIndex, EResimType ResimType)
+	{
+		ConstraintStates[ConstraintIndex].ResimType = ResimType;
 	}
 
 	void FPBDJointConstraints::PrepareTick()

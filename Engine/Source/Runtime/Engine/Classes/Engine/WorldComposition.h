@@ -133,7 +133,7 @@ class UWorldComposition : public UObject
 	ENGINE_API FBox GetLevelBounds(ULevel* InLevel) const;
 
 	/** Scans world root folder for relevant packages and initializes world composition structures */
-	ENGINE_API void Rescan();
+	ENGINE_API void Rescan(bool bForce = false);
 
 	/**  */
 	ENGINE_API void ReinitializeForPIE();
@@ -169,7 +169,6 @@ class UWorldComposition : public UObject
 
 private:
 	// UObject interface
-	ENGINE_API virtual void PostInitProperties() override;
 	ENGINE_API virtual void Serialize(FArchive& Ar) override;
 	ENGINE_API virtual void PostDuplicate(bool bDuplicateForPIE) override;
 	ENGINE_API virtual void PostLoad() override;
@@ -214,6 +213,10 @@ public:
 #endif //WITH_EDITOR
 
 private:
+#if WITH_EDITOR
+	bool						bRescanned = false;
+#endif // WITH_EDITOR
+
 	// Path to current world composition (long PackageName)
 	FString						WorldRoot;
 	

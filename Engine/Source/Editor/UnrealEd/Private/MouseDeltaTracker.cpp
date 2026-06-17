@@ -10,8 +10,11 @@
 #include "EditorDragTools.h"
 #include "SnappingUtils.h"
 #include "UnrealWidget.h"
-#include "EditorDragTools/EditorDragToolBehaviorTarget.h"
+#include "EditorInteractiveGizmoManager.h"
 #include "Misc/AxisDisplayInfo.h"
+#include "EditorModeManager.h"
+#include "ViewportInteractions/ViewportInteractionsBehaviorSource.h"
+#include "ViewportInteractions/ViewportInteractionsUtilities.h"
 
 #define LOCTEXT_NAMESPACE "MouseDeltaTracker"
 
@@ -216,18 +219,23 @@ void FMouseDeltaTracker::StartTracking(FEditorViewportClient* InViewportClient, 
 	const bool RightMouseButtonDown = InViewportClient->Viewport->KeyState(EKeys::RightMouseButton);
 	const bool MiddleMouseButtonDown = InViewportClient->Viewport->KeyState(EKeys::MiddleMouseButton);
 
+	constexpr bool bAllowWidgetManipulationWithNewTRSGizmo = false;
+	const bool bUsesNewGizmo = InViewportClient->GetModeTools()->UsesViewportITF();
+
+	const bool bAllowWidgetManipulation = !bUsesNewGizmo || bAllowWidgetManipulationWithNewTRSGizmo;
+
 	bool bIsDragging = ((ControlDown || ShiftDown) && (LeftMouseButtonDown || RightMouseButtonDown || MiddleMouseButtonDown)) ||
 		(InViewportClient->GetCurrentWidgetAxis() != EAxisList::None) || bNudge;
 
 	// Update bWidgetAxisControlledByDrag since we now know that we have begun dragging an object with the mouse.
-	if ( bIsDragging )
+	if ( bIsDragging && bAllowWidgetManipulation )
 	{
 		InViewportClient->bWidgetAxisControlledByDrag = true;
 	}
 
 	InViewportClient->TrackingStarted( InInputState, bIsDragging, bNudge );
 
-	if (InViewportClient->Widget)
+	if (InViewportClient->Widget && bAllowWidgetManipulation)
 	{
 		InViewportClient->Widget->SetDragStartPosition(FVector2D(InX, InY));
 		InViewportClient->Widget->SetDragging(bIsDragging);
@@ -287,8 +295,11 @@ void FMouseDeltaTracker::StartTracking(FEditorViewportClient* InViewportClient, 
 	EndSnapped = StartSnapped;
 
 	bExternalMovement = false;	//no external movement has occurred yet.
-	InViewportClient->Widget->ResetDeltaRotation();
 
+	if (bAllowWidgetManipulation)
+	{
+		InViewportClient->Widget->ResetDeltaRotation();	
+	}
 }
 
 /**
@@ -335,7 +346,7 @@ bool FMouseDeltaTracker::EndTracking(FEditorViewportClient* InViewportClient)
 
 void FMouseDeltaTracker::ConditionalBeginUsingDragTool( FEditorViewportClient* InViewportClient )
 {
-	if (UE::Editor::DragTools::UseEditorDragTools())
+	if (InViewportClient->GetModeTools()->UsesViewportITF())
 	{
 		return;
 	}

@@ -7,7 +7,7 @@
 #include "RewindDebuggerTrack.h"
 #include "StateTreeDebuggerTrack.h"
 
-namespace UE::StateTree
+namespace UE::StateTree::Editor
 {
 class SCompactTreeDebuggerView;
 }
@@ -16,6 +16,7 @@ namespace UE::StateTreeDebugger
 {
 class SFrameEventsView;
 
+#if WITH_ENGINE
 /**
  * RewindDebugger track creator for StateTree instances
  */
@@ -32,6 +33,7 @@ protected:
 	virtual bool HasDebugInfoInternal(const RewindDebugger::FObjectId& InObjectId) const override;
 	virtual bool IsCreatingPrimaryChildTrackInternal() const override;
 };
+#endif // WITH_ENGINE
 
 /**
  * RewindDebugger track representing a single StateTree instance
@@ -55,13 +57,13 @@ private:
 	virtual uint64 GetObjectIdInternal() const override;
 	virtual bool HandleDoubleClickInternal() override;
 	virtual FText GetStepCommandTooltipInternal(RewindDebugger::EStepMode) const override;
-	virtual TOptional<double> GetStepFrameTimeInternal(RewindDebugger::EStepMode, double) const override;
+	virtual TOptional<double> GetStepFrameTimeInternal(RewindDebugger::EStepMode, const FScrubTimeInformation&) const override;
 	//~ End RewindDebugger::FRewindDebuggerTrack interface
 
 	FInstanceEventCollection EventCollection;
 	TSharedRef<FInstanceTrackHelper> InstanceTrackHelper;
 	TSharedPtr<const FInstanceDescriptor> Descriptor;
-	TSharedPtr<StateTree::SCompactTreeDebuggerView> CompactTreeView;
+	TSharedPtr<StateTree::Editor::SCompactTreeDebuggerView> CompactTreeView;
 	TSharedPtr<SFrameEventsView> EventsView;
 	FSlateIcon Icon;
 	RewindDebugger::FObjectId ObjectId;

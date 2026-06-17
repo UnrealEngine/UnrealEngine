@@ -2,6 +2,7 @@
 
 #include "SkeletalMeshPoseTrack.h"
 #include "AssetRegistry/AssetData.h"
+#include "Common/ProviderLock.h"
 #include "GameplayProvider.h"
 #include "AnimationProvider.h"
 #include "Insights/ViewModels/TimingTrackViewport.h"
@@ -72,7 +73,7 @@ void FSkeletalMeshPoseTrack::BuildDrawState(ITimingEventsTrackDrawStateBuilder& 
 
 	if(AnimationProvider)
 	{
-		TraceServices::FAnalysisSessionReadScope SessionReadScope(SharedData.GetAnalysisSession());
+		TraceServices::FProviderReadScopeLock ProviderReadScope(*AnimationProvider);
 
 		AnimationProvider->ReadSkeletalMeshPoseTimeline(GetGameplayTrack().GetObjectId(), [&Context, &Builder](const FAnimationProvider::SkeletalMeshPoseTimeline& InTimeline, bool bInHasCurves)
 		{
@@ -103,20 +104,25 @@ void FSkeletalMeshPoseTrack::InitTooltip(FTooltipDrawState& Tooltip, const ITimi
 
 		Tooltip.AddNameValueTextLine(LOCTEXT("EventTime", "Time").ToString(), FText::AsNumber(InFoundStartTime).ToString());
 
+		FString PathName;
 		{
-			TraceServices::FAnalysisSessionReadScope SessionReadScope(SharedData.GetAnalysisSession());
-
 			const FGameplayProvider* GameplayProvider = SharedData.GetAnalysisSession().ReadProvider<FGameplayProvider>(FGameplayProvider::ProviderName);
+			TraceServices::FProviderReadScopeLock ProviderReadScope(*GameplayProvider);
 			const FObjectInfo* SkeletalMeshObjectInfo = GameplayProvider->FindObjectInfo(InMessage.MeshId);
-			if(SkeletalMeshObjectInfo != nullptr)
+			if (SkeletalMeshObjectInfo)
 			{
-				Tooltip.AddNameValueTextLine(LOCTEXT("Mesh", "Mesh").ToString(), SkeletalMeshObjectInfo->PathName);
+				PathName = SkeletalMeshObjectInfo->PathName;
+			}
+		}
 
-				FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
-				if(!AssetRegistryModule.Get().GetAssetByObjectPath(FSoftObjectPath(SkeletalMeshObjectInfo->PathName)).IsValid())
-				{
-					Tooltip.AddTextLine(LOCTEXT("MeshNotFound", "Mesh not found").ToString(), FLinearColor::Red);
-				}
+		if (!PathName.IsEmpty())
+		{
+			Tooltip.AddNameValueTextLine(LOCTEXT("Mesh", "Mesh").ToString(), PathName);
+
+			FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
+			if(!AssetRegistryModule.Get().GetAssetByObjectPath(FSoftObjectPath(PathName)).IsValid())
+			{
+				Tooltip.AddTextLine(LOCTEXT("MeshNotFound", "Mesh not found").ToString(), FLinearColor::Red);
 			}
 		}
 
@@ -152,7 +158,7 @@ void FSkeletalMeshPoseTrack::FindSkeletalMeshPoseMessage(const FTimingEventSearc
 
 			if(AnimationProvider)
 			{
-				TraceServices::FAnalysisSessionReadScope SessionReadScope(SharedData.GetAnalysisSession());
+				TraceServices::FProviderReadScopeLock ProviderReadScope(*AnimationProvider);
 
 				AnimationProvider->ReadSkeletalMeshPoseTimeline(GetGameplayTrack().GetObjectId(), [&InContext](const FAnimationProvider::SkeletalMeshPoseTimeline& InTimeline, bool bInHasCurves)
 				{
@@ -215,40 +221,52 @@ void FSkeletalMeshPoseTrack::BuildContextMenu(FMenuBuilder& MenuBuilder)
 
 	if(GameplayProvider)
 	{
-		TraceServices::FAnalysisSessionReadScope SessionReadScope(SharedData.GetAnalysisSession());
-	
-		const FObjectInfo* ComponentObjectInfo = GameplayProvider->FindObjectInfo(GetGameplayTrack().GetAssociatedObjectId());
-		if(ComponentObjectInfo != nullptr)
+		FString ActorName;
+		RewindDebugger::FObjectId ActorObjectId;
 		{
-			// @FIXME: Outer does always equal owning actor, although does in nearly all cases with skeletal mesh components
-			const FObjectInfo* ActorObjectInfo = GameplayProvider->FindObjectInfo(ComponentObjectInfo->GetOuterId());
-			if(ActorObjectInfo != nullptr)
+			TraceServices::FProviderReadScopeLock ProviderReadScope(*GameplayProvider);
+
+			const FObjectInfo* ComponentObjectInfo = GameplayProvider->FindObjectInfo(GetGameplayTrack().GetAssociatedObjectId());
+			if(ComponentObjectInfo != nullptr)
 			{
-				MenuBuilder.BeginSection(TEXT("DrawingSection"), FText::Format(LOCTEXT("DrawingActor", "Drawing ({0})"), FText::FromString(ActorObjectInfo->Name)));
+				// @FIXME: Outer does always equal owning actor, although does in nearly all cases with skeletal mesh components
+				const FObjectInfo* ActorObjectInfo = GameplayProvider->FindObjectInfo(ComponentObjectInfo->GetOuterId());
+				if(ActorObjectInfo != nullptr)
+				{
+					ActorName = ActorObjectInfo->Name;
+					ActorObjectId = ActorObjectInfo->GetId();
+				}
+			}
+		}
+
+		if(ActorObjectId.IsSet())
+		{
+			{
+				MenuBuilder.BeginSection(TEXT("DrawingSection"), FText::Format(LOCTEXT("DrawingActor", "Drawing ({0})"), FText::FromString(ActorName)));
 				{
 					MenuBuilder.AddMenuEntry(
 						LOCTEXT("ToggleDrawPoseActor", "Draw Pose for Actor"),
 						LOCTEXT("ToggleDrawPoseActor_Tooltip", "Draw the poses in this track and all other tracks for the current actor"),
 						FSlateIcon(),
 						FUIAction(
-							FExecuteAction::CreateLambda([this, ActorObjectInfo, GameplayProvider]()
+							FExecuteAction::CreateLambda([this, ActorObjectId, GameplayProvider]()
 							{
-								TraceServices::FAnalysisSessionReadScope SessionReadScope(SharedData.GetAnalysisSession());
+								TraceServices::FProviderReadScopeLock ProviderReadScope(*GameplayProvider);
 
 								bool bSetDrawPose = true;
-								SharedData.EnumerateSkeletalMeshPoseTracks([GameplayProvider, ActorObjectInfo, &bSetDrawPose](const TSharedRef<FSkeletalMeshPoseTrack>& InTrack)
+								SharedData.EnumerateSkeletalMeshPoseTracks([GameplayProvider, ActorObjectId, &bSetDrawPose](const TSharedRef<FSkeletalMeshPoseTrack>& InTrack)
 								{
 									const FObjectInfo* OtherComponentObjectInfo = GameplayProvider->FindObjectInfo(InTrack->GetGameplayTrack().GetAssociatedObjectId());
-									if(OtherComponentObjectInfo->GetOuterId() == ActorObjectInfo->GetId())
+									if(OtherComponentObjectInfo && OtherComponentObjectInfo->GetOuterId() == ActorObjectId)
 									{
 										bSetDrawPose &= InTrack->bDrawPose;
 									}
 								});
 
-								SharedData.EnumerateSkeletalMeshPoseTracks([GameplayProvider, ActorObjectInfo, &bSetDrawPose](const TSharedRef<FSkeletalMeshPoseTrack>& InTrack)
+								SharedData.EnumerateSkeletalMeshPoseTracks([GameplayProvider, ActorObjectId, &bSetDrawPose](const TSharedRef<FSkeletalMeshPoseTrack>& InTrack)
 								{
 									const FObjectInfo* OtherComponentObjectInfo = GameplayProvider->FindObjectInfo(InTrack->GetGameplayTrack().GetAssociatedObjectId());
-									if(OtherComponentObjectInfo->GetOuterId() == ActorObjectInfo->GetId())
+									if(OtherComponentObjectInfo && OtherComponentObjectInfo->GetOuterId() == ActorObjectId)
 									{
 										InTrack->bDrawPose = !bSetDrawPose;
 										InTrack->UpdateComponentVisibility();
@@ -258,15 +276,15 @@ void FSkeletalMeshPoseTrack::BuildContextMenu(FMenuBuilder& MenuBuilder)
 								SharedData.InvalidateViewports();
 							}),
 							FCanExecuteAction(),
-							FIsActionChecked::CreateLambda([this, ActorObjectInfo, GameplayProvider]()
+							FIsActionChecked::CreateLambda([this, ActorObjectId, GameplayProvider]()
 							{
-								TraceServices::FAnalysisSessionReadScope SessionReadScope(SharedData.GetAnalysisSession());
+								TraceServices::FProviderReadScopeLock ProviderReadScope(*GameplayProvider);
 
 								bool bDrawPoseSet = true;
-								SharedData.EnumerateSkeletalMeshPoseTracks([GameplayProvider, ActorObjectInfo, &bDrawPoseSet](const TSharedRef<FSkeletalMeshPoseTrack>& InTrack)
+								SharedData.EnumerateSkeletalMeshPoseTracks([GameplayProvider, ActorObjectId, &bDrawPoseSet](const TSharedRef<FSkeletalMeshPoseTrack>& InTrack)
 								{
 									const FObjectInfo* OtherComponentObjectInfo = GameplayProvider->FindObjectInfo(InTrack->GetGameplayTrack().GetAssociatedObjectId());
-									if(OtherComponentObjectInfo->GetOuterId() == ActorObjectInfo->GetId())
+									if(OtherComponentObjectInfo && OtherComponentObjectInfo->GetOuterId() == ActorObjectId)
 									{
 										bDrawPoseSet &= InTrack->bDrawPose;
 									}
@@ -283,24 +301,24 @@ void FSkeletalMeshPoseTrack::BuildContextMenu(FMenuBuilder& MenuBuilder)
 						LOCTEXT("ToggleDrawSkeletonActor_Tooltip", "Draw the skeleton for poses in this track and all other tracks for the current actor (when pose drawing is also enabled)"),
 						FSlateIcon(),
 						FUIAction(
-							FExecuteAction::CreateLambda([this, ActorObjectInfo, GameplayProvider]()
+							FExecuteAction::CreateLambda([this, ActorObjectId, GameplayProvider]()
 							{
-								TraceServices::FAnalysisSessionReadScope SessionReadScope(SharedData.GetAnalysisSession());
+								TraceServices::FProviderReadScopeLock ProviderReadScope(*GameplayProvider);
 
 								bool bSetDrawSkeleton = true;
-								SharedData.EnumerateSkeletalMeshPoseTracks([GameplayProvider, ActorObjectInfo, &bSetDrawSkeleton](const TSharedRef<FSkeletalMeshPoseTrack>& InTrack)
+								SharedData.EnumerateSkeletalMeshPoseTracks([GameplayProvider, ActorObjectId, &bSetDrawSkeleton](const TSharedRef<FSkeletalMeshPoseTrack>& InTrack)
 								{
 									const FObjectInfo* OtherComponentObjectInfo = GameplayProvider->FindObjectInfo(InTrack->GetGameplayTrack().GetAssociatedObjectId());
-									if(OtherComponentObjectInfo->GetOuterId() == ActorObjectInfo->GetId())
+									if(OtherComponentObjectInfo && OtherComponentObjectInfo->GetOuterId() == ActorObjectId)
 									{
 										bSetDrawSkeleton &= InTrack->bDrawSkeleton;
 									}
 								});
 
-								SharedData.EnumerateSkeletalMeshPoseTracks([GameplayProvider, ActorObjectInfo, &bSetDrawSkeleton](const TSharedRef<FSkeletalMeshPoseTrack>& InTrack)
+								SharedData.EnumerateSkeletalMeshPoseTracks([GameplayProvider, ActorObjectId, &bSetDrawSkeleton](const TSharedRef<FSkeletalMeshPoseTrack>& InTrack)
 								{
 									const FObjectInfo* OtherComponentObjectInfo = GameplayProvider->FindObjectInfo(InTrack->GetGameplayTrack().GetAssociatedObjectId());
-									if(OtherComponentObjectInfo->GetOuterId() == ActorObjectInfo->GetId())
+									if(OtherComponentObjectInfo && OtherComponentObjectInfo->GetOuterId() == ActorObjectId)
 									{
 										InTrack->bDrawSkeleton = !bSetDrawSkeleton;
 										InTrack->UpdateComponentVisibility();
@@ -310,15 +328,15 @@ void FSkeletalMeshPoseTrack::BuildContextMenu(FMenuBuilder& MenuBuilder)
 								SharedData.InvalidateViewports();
 							}),
 							FCanExecuteAction(),
-							FIsActionChecked::CreateLambda([this, ActorObjectInfo, GameplayProvider]()
+							FIsActionChecked::CreateLambda([this, ActorObjectId, GameplayProvider]()
 							{
-								TraceServices::FAnalysisSessionReadScope SessionReadScope(SharedData.GetAnalysisSession());
+								TraceServices::FProviderReadScopeLock ProviderReadScope(*GameplayProvider);
 
 								bool bDrawSkeletonSet = true;
-								SharedData.EnumerateSkeletalMeshPoseTracks([GameplayProvider, ActorObjectInfo, &bDrawSkeletonSet](const TSharedRef<FSkeletalMeshPoseTrack>& InTrack)
+								SharedData.EnumerateSkeletalMeshPoseTracks([GameplayProvider, ActorObjectId, &bDrawSkeletonSet](const TSharedRef<FSkeletalMeshPoseTrack>& InTrack)
 								{
 									const FObjectInfo* OtherComponentObjectInfo = GameplayProvider->FindObjectInfo(InTrack->GetGameplayTrack().GetAssociatedObjectId());
-									if(OtherComponentObjectInfo->GetOuterId() == ActorObjectInfo->GetId())
+									if(OtherComponentObjectInfo && OtherComponentObjectInfo->GetOuterId() == ActorObjectId)
 									{
 										bDrawSkeletonSet &= InTrack->bDrawSkeleton;
 									}
@@ -377,14 +395,14 @@ void FSkeletalMeshPoseTrack::DrawPoses(UWorld* InWorld, double InTime, double In
 
 		if(AnimationProvider && GameplayProvider)
 		{
-			TraceServices::FAnalysisSessionReadScope SessionReadScope(SharedData.GetAnalysisSession());
-
 			FWorldComponentCache& CacheForWorld = GetWorldCache(InWorld);
 			if(CacheForWorld.Component)
 			{
 				CacheForWorld.Component->SetVisibility(false);
 			}
 
+			TraceServices::FProviderReadScopeLock AnimationProviderReadScope(*AnimationProvider);
+			TraceServices::FProviderReadScopeLock GameplayProviderReadScope(*GameplayProvider);
 			AnimationProvider->ReadSkeletalMeshPoseTimeline(GetGameplayTrack().GetObjectId(), [this, &CacheForWorld, &AnimationProvider, &GameplayProvider, &InFrameStartTime, &InFrameEndTime](const FAnimationProvider::SkeletalMeshPoseTimeline& InTimeline, bool bInHasCurves)
 			{
 				InTimeline.EnumerateEvents(InFrameStartTime, InFrameEndTime, [this, &CacheForWorld, &AnimationProvider, &GameplayProvider, &InFrameStartTime, &InFrameEndTime](double InStartTime, double InEndTime, uint32 InDepth, const FSkeletalMeshPoseMessage& InMessage)

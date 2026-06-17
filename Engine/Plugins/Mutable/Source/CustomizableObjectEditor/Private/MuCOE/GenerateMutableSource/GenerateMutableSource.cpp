@@ -3,6 +3,7 @@
 #include "MuCOE/GenerateMutableSource/GenerateMutableSource.h"
 
 #include "GenerateMutableSourceComponent.h"
+#include "GenerateMutableSourceModifier.h"
 #include "Animation/AnimInstance.h"
 #include "Engine/SkeletalMeshSocket.h"
 #include "Engine/TextureLODSettings.h"
@@ -13,30 +14,24 @@
 #include "MuCO/ICustomizableObjectModule.h"
 #include "MuCOE/CustomizableObjectCompiler.h"
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
-#include "MuCOE/GenerateMutableSource/GenerateMutableSourceGroupProjector.h"
 #include "MuCOE/GenerateMutableSource/GenerateMutableSourceMacro.h"
-#include "MuCOE/GenerateMutableSource/GenerateMutableSourceModifier.h"
 #include "MuCOE/GraphTraversal.h"
 #include "MuCOE/ICustomizableObjectExtensionNode.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeMacroInstance.h"
-#include "MuCOE/Nodes/CustomizableObjectNodeMaterial.h"
+#include "MuCOE/Nodes/CONodeSkeletalMeshSection.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeMeshInterface.h"
-#include "MuCOE/Nodes/CustomizableObjectNodeModifierClipWithMesh.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeObjectGroup.h"
-#include "MuCOE/Nodes/CustomizableObjectNodeStaticString.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeTable.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeTexture.h"
-#include "MuCOE/Nodes/CustomizableObjectNodePassThroughTexture.h"
+#include "MuCOE/Nodes/CustomizableObjectNodeParameter.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeTextureBinarise.h"
-#include "MuCOE/Nodes/CustomizableObjectNodeTextureColourMap.h"
+#include "MuCOE/Nodes/CustomizableObjectNodeTextureColorMap.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeTextureFromChannels.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeTextureInterpolate.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeTextureInvert.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeTextureLayer.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeTextureParameter.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeTextureProject.h"
-#include "MuCOE/Nodes/CustomizableObjectNodeTextureSwitch.h"
-#include "MuCOE/Nodes/CustomizableObjectNodePassThroughTextureSwitch.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeTextureToChannels.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeTextureTransform.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeTextureSaturate.h"
@@ -44,7 +39,7 @@
 #include "MuCOE/Nodes/CustomizableObjectNodeTunnel.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeVariation.h"
 #include "MuCOE/UnrealEditorPortabilityHelpers.h"
-#include "MuT/NodeComponentEdit.h"
+#include "MuT/NodeModifierSkeletalMeshMerge.h"
 #include "MuT/NodeMeshConstant.h"
 #include "MuT/NodeObjectGroup.h"
 #include "MuT/NodeObjectNew.h"
@@ -53,8 +48,8 @@
 #include "PlatformInfo.h"
 #include "Math/NumericLimits.h"
 #include "Hash/CityHash.h"
-#include "MuCO/CustomizableObjectResourceDataTypes.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeGroupProjectorParameter.h"
+#include "MuCOE/Nodes/CONodeSwitch.h"
 
 #define LOCTEXT_NAMESPACE "CustomizableObjectEditor"
 
@@ -97,13 +92,13 @@ bool FGraphCycle::FoundCycle() const
 
 
 /** Warn if the node has more outputs than it is meant to have. */
-void CheckNumOutputs(const UEdGraphPin& Pin, const FMutableGraphGenerationContext& GenerationContext)
+void CheckNode(const UEdGraphPin& Pin, const FMutableGraphGenerationContext& GenerationContext)
 {
 	if (const UCustomizableObjectNode* Typed = Cast<UCustomizableObjectNode>(Pin.GetOwningNode()))
 	{
 		if (Typed->IsSingleOutputNode())
 		{
-			int numOutLinks = 0;
+			int32 numOutLinks = 0;
 			for (UEdGraphPin* NodePin : Typed->GetAllNonOrphanPins())
 			{
 				if (NodePin->Direction == EGPD_Output)
@@ -114,8 +109,14 @@ void CheckNumOutputs(const UEdGraphPin& Pin, const FMutableGraphGenerationContex
 
 			if (numOutLinks > 1)
 			{
-				GenerationContext.CompilationContext->Log(LOCTEXT("MultipleOutgoing", "The node has several outgoing connections, but it should be limited to 1."), CastChecked<UCustomizableObjectNode>(Pin.GetOwningNode()));
+				GenerationContext.CompilationContext->Log(LOCTEXT("MultipleOutgoing", "The node has several outgoing connections, but it should be limited to 1."), Typed);
 			}
+		}
+		
+		if (Typed->IsDeprecated())
+		{
+			const FText Text = FText::Format(LOCTEXT("Deprecated", "Deprecated {0} node. Please replace it."), Typed->GetNodeTitle(ENodeTitleType::ListView));
+			GenerationContext.CompilationContext->Log(Text, Typed);
 		}
 	}
 }
@@ -149,112 +150,35 @@ void FMutableCompilationContext::Log(const FText& Message, const UObject* Contex
 }
 
 
-UE::Mutable::Private::FBoneName FMutableCompilationContext::GetBoneUnique(const FName& InBoneName)
-{
-	const FString BoneNameString = InBoneName.ToString().ToLower();
-	UE::Mutable::Private::FBoneName Bone(CityHash32(reinterpret_cast<const char*>(*BoneNameString), BoneNameString.Len() * sizeof(FString::ElementType)));
-
-	bool bNewRemappedBoneName = false;
-
-	FString& BoneName = UniqueBoneNames.FindOrAdd(Bone, BoneNameString);
-	while (BoneName != InBoneName)
-	{
-		if (UE::Mutable::Private::FBoneName* RemappedBoneName = RemappedBoneNames.Find(BoneNameString))
-		{
-			Bone.Id = RemappedBoneName->Id;
-			break;
-		}
-
-		// Id collision detected
-		bNewRemappedBoneName = true;
-
-		// Increase Id in an attempt to make it unique again.
-		++Bone.Id;
-		BoneName = UniqueBoneNames.FindOrAdd(Bone, BoneNameString);
-	}
-
-	if (bNewRemappedBoneName)
-	{
-		RemappedBoneNames.Add(BoneNameString, Bone);
-	}
-
-	return Bone;
-}
-
-
-uint32 FMutableCompilationContext::GetSkinWeightProfileIdUnique(const FName InProfileName)
-{
-	const FString ProfileNameString = InProfileName.ToString();
-
-	uint32 UniqueProfileId = CityHash32(reinterpret_cast<const char*>(*ProfileNameString), ProfileNameString.Len() * sizeof(FString::ElementType));
-
-	bool bRemappedProfile = false;
-
-	FName& ProfileName = UniqueSkinWeightProfileIds.FindOrAdd(UniqueProfileId, InProfileName);
-	while (ProfileName != InProfileName)
-	{
-		if (uint32* RemappedProfileId = RemappedSkinWeightProfileIds.Find(InProfileName))
-		{
-			UniqueProfileId = *RemappedProfileId;
-			break;
-		}
-
-		// Id collision detected
-		bRemappedProfile = true;
-
-		// Increase Id in an attempt to make it unique again.
-		++UniqueProfileId;
-		ProfileName = UniqueSkinWeightProfileIds.FindOrAdd(UniqueProfileId, InProfileName);
-	}
-
-	if (bRemappedProfile)
-	{
-		RemappedSkinWeightProfileIds.Add(InProfileName, UniqueProfileId);
-	}
-
-	return UniqueProfileId;
-}
-
-
-FMutableCompilationContext::FMutableCompilationContext(const UCustomizableObject* InObject, const TSharedPtr<FCustomizableObjectCompiler>& InCompiler, const FCompilationOptions& InOptions)
-	: Object(InObject)
+FMutableCompilationContext::FMutableCompilationContext(const UCustomizableObject* InRootObject, const TSharedPtr<FCustomizableObjectCompiler>& InCompiler, const FCompilationOptions& InOptions)
+	: RootObject(InRootObject)
 	, Options(InOptions)
 	, WeakCompiler(InCompiler)
 {
 }
 
 
-FMutableComponentInfo* FMutableCompilationContext::GetComponentInfo(FName ComponentName)
+FSkeletalMeshComponentInfo* FMutableCompilationContext::GetComponentInfo(const UCONodeComponentSkeletalMesh* NodeComponentMesh)
 {
-	return ComponentInfos.FindByPredicate([ComponentName](const FMutableComponentInfo& Component)
-		{
-			return Component.ComponentName == ComponentName;
-		});
+	return ComponentInfos.FindByPredicate([&](const FSkeletalMeshComponentInfo& ComponentInfo)
+	{
+		return ComponentInfo.Node == NodeComponentMesh;
+	});
+}
+
+
+FSkeletalMeshComponentInfo* FMutableCompilationContext::GetComponentInfo(UE::Mutable::Private::FComponentId ComponentId)
+{
+	return ComponentInfos.FindByPredicate([&](const FSkeletalMeshComponentInfo& ComponentInfo)
+	{
+		return ComponentInfo.ComponentId == ComponentId;
+	});
 }
 
 
 FString FMutableCompilationContext::GetObjectName() const
 {
-	return GetNameSafe(Object.Get());
-}
-
-
-bool FMutableCompilationContext::FindBone(const FName& InBoneName, UE::Mutable::Private::FBoneName& OutBoneName) const
-{
-	const FString BoneNameString = InBoneName.ToString().ToLower();
-	OutBoneName.Id = CityHash32(reinterpret_cast<const char*>(*BoneNameString), BoneNameString.Len() * sizeof(FString::ElementType));
-	if (UniqueBoneNames.Contains(OutBoneName))
-	{
-		return true;
-	}
-
-	if (const UE::Mutable::Private::FBoneName* BoneName = RemappedBoneNames.Find(BoneNameString))
-	{
-		OutBoneName = *BoneName;
-		return true;
-	}
-
-	return false;
+	return GetNameSafe(RootObject.Get());
 }
 
 
@@ -270,10 +194,13 @@ FMutableGraphGenerationContext::FMutableGraphGenerationContext(const TSharedPtr<
 
 	// Default SocketPriority for mesh generation.
 	SocketPriorityStack.Push(0);
+
+	// Default BonePosePriority for mesh generation.
+	BonePosePriorityStack.Push(0);
 }
 
 
-FString FMutableGraphGenerationContext::GetObjectName()
+FString FMutableGraphGenerationContext::GetObjectName() const
 {
 	return CompilationContext->GetObjectName();
 }
@@ -291,7 +218,7 @@ void FMutableGraphGenerationContext::Log(const FText& Message, const UObject* Co
 }
 
 
-TSharedPtr<UE::Mutable::Private::FMesh> FMutableGraphGenerationContext::FindGeneratedMesh( const FGeneratedMeshData::FKey& Key )
+UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FMesh> FMutableGraphGenerationContext::FindGeneratedMesh( const FGeneratedMeshData::FKey& Key )
 {
 	for (const FGeneratedMeshData& d : GeneratedMeshes)
 	{
@@ -302,31 +229,6 @@ TSharedPtr<UE::Mutable::Private::FMesh> FMutableGraphGenerationContext::FindGene
 	}
 
 	return nullptr;
-}
-
-
-int32 FMutableCompilationContext::AddStreamedResource(UAssetUserData& AssetUserData)
-{
-	const uint32 AssetIdentifier = AssetUserData.GetUniqueID();
-
-	// Return resource index if found.
-	if (int32* ResourceIndex = StreamedResourceIndices.Find(AssetIdentifier))
-	{
-		return *ResourceIndex;
-	}
-
-	FCustomizableObjectAssetUserData ResourceData;
-	ResourceData.AssetUserDataEditor = &AssetUserData;
-
-	const int32 ResourceIndex = StreamedResourceData.Num();
-
-	FCustomizableObjectResourceData& Resource = StreamedResourceData.AddDefaulted_GetRef();
-	Resource.Type = ECOResourceDataType::AssetUserData;
-	Resource.Data.InitializeAs<FCustomizableObjectAssetUserData>(MoveTemp(ResourceData));
-
-	StreamedResourceIndices.Add({ AssetIdentifier, ResourceIndex });
-
-	return ResourceIndex;
 }
 
 
@@ -372,31 +274,50 @@ const FGuid FMutableGraphGenerationContext::GetNodeIdUnchecked(const UCustomizab
 }
 
 
-FMutableComponentInfo* FMutableGraphGenerationContext::GetCurrentComponentInfo()
-{
-	return CompilationContext->GetComponentInfo(CurrentMeshComponent);
-}
-
-
 UObject* FMutableGraphGenerationContext::LoadObject(const FSoftObjectPtr& SoftObject)
 {
 	return  UE::Mutable::Private::LoadObject(SoftObject);
 }
 
 
-FGeneratedKey::FGeneratedKey(void* InFunctionAddress, const UEdGraphPin& InPin, const UCustomizableObjectNode& Node, FMutableGraphGenerationContext& GenerationContext, const bool UseMesh, const bool InbOnlyConnectedLOD)
+FMaterialBreakParameter FMutableGraphGenerationContext::GetCurrentMaterialBreakParameter()
+{
+	if (MaterialBreakParameterStack.Num() == 0)
+	{
+		return FMaterialBreakParameter();
+	}
+	return MaterialBreakParameterStack.Last();
+}
+
+
+FGeneratedKey::FGeneratedKey(void* InFunctionAddress, const UEdGraphPin& InPin, const UCustomizableObjectNode& Node, FMutableGraphGenerationContext& GenerationContext,  const bool UseMesh, const bool InbOnlyConnectedLOD, const bool bUseMaterialBreakStack)
 {
 	FunctionAddress = InFunctionAddress;
 	Pin = &InPin;
 	LOD = Node.IsAffectedByLOD() ? GenerationContext.CurrentLOD : 0;
-	MacroContext = GenerationContext.MacroNodesStack;
 
-	if (UseMesh)
+	if (bUseMaterialBreakStack)
 	{
-		Flags = GenerationContext.MeshGenerationFlags.Last();
-		LayoutFlags = GenerationContext.LayoutGenerationFlags.Last();
-		MeshMorphStack = GenerationContext.MeshMorphStack;
-		bOnlyConnectedLOD = InbOnlyConnectedLOD;
+		MaterialBreakParameterStack = GenerationContext.MaterialBreakParameterStack;
+	}
+
+	if (const UCustomizableObjectNodeParameter* ParameterNode = Cast<UCustomizableObjectNodeParameter>(&Node))
+	{
+		// Do not use the Stack of macros as Key if the Node is a Parameter Node. 
+		// By doing so, we can define parameters inside mutable macros and reuse them without having repeated nodes.
+		MacroContext = TArray<const UCustomizableObjectNodeMacroInstance*>{};
+		ParameterName = ParameterNode->GetParameterName(&GenerationContext.MacroNodesStack);
+	}
+	else
+	{
+		MacroContext = GenerationContext.MacroNodesStack;
+
+		if (UseMesh)
+		{
+			Flags = GenerationContext.MeshGenerationFlags.Last();
+			LayoutFlags = GenerationContext.LayoutGenerationFlags.Last();
+			bOnlyConnectedLOD = InbOnlyConnectedLOD;
+		}
 	}
 }
 
@@ -412,12 +333,86 @@ uint32 GetTypeHash(const FGeneratedKey& Key)
 	Hash = HashCombine(Hash, GetTypeHash(Key.bOnlyConnectedLOD));
 	Hash = HashCombine(Hash, GetTypeHash(Key.CurrentMeshComponent));
 	Hash = HashCombine(Hash, GetTypeHash(Key.ReferenceTextureSize));
+	Hash = HashCombine(Hash, GetTypeHash(Key.MaterialBreakParameterStack));
 
 	for (int32 MacroIndex = 0; MacroIndex < Key.MacroContext.Num(); ++MacroIndex)
 	{
 		Hash = HashCombine(Hash, GetTypeHash(Key.MacroContext[MacroIndex]));
 	}
 	
+	return Hash;
+}
+
+
+uint32 GetTypeHash(const FMaterialBreakParameter& MaterialBreakParameter)
+{
+	uint32 Hash = GetTypeHash(MaterialBreakParameter.ParameterKey);
+	Hash = HashCombine(Hash, GetTypeHash(MaterialBreakParameter.ParameterType));
+	return Hash;
+}
+
+
+uint32 GetTypeHash(const FGeneratedSourceExternalKey& Key)
+{
+	uint32 Hash = GetTypeHash(Key.Pin);
+
+	Hash = HashCombine(Hash, GetTypeHash(Key.Options.MeshOptions));
+	Hash = HashCombine(Hash, GetTypeHash(Key.Options.bLinkedToExtendMaterial));
+	Hash = HashCombine(Hash, GetTypeHash(Key.Options.bOnlyConnectedLOD));
+	Hash = HashCombine(Hash, GetTypeHash(Key.Options.ReferenceTextureSize));
+	
+	return Hash;
+}
+
+
+uint32 GetTypeHash(const FSourceSkeletalMeshObjectOptions& Key)
+{
+	uint32 Hash = 0;
+
+	Hash = HashCombine(Hash, GetTypeHash(Key.ReferenceSkeletalMesh));
+	
+	return Hash;
+}
+
+
+uint32 GetTypeHash(const FSourceSkeletalMeshOptions& Key)
+{
+	uint32 Hash = 0;
+
+	Hash = HashCombine(Hash, GetTypeHash(Key.NumLODs));
+	Hash = HashCombine(Hash, GetTypeHash(Key.FirstLODAvailable));
+
+	return Hash;
+}
+
+
+uint32 GetTypeHash(const FGeneratedSourceSkeletalMeshKey& Key)
+{
+	uint32 Hash = 0;
+
+	Hash = HashCombine(Hash, GetTypeHash(Key.Pin));
+	Hash = HashCombine(Hash, GetTypeHash(Key.Options));
+
+	return Hash;
+}
+
+
+uint32 GetTypeHash(const FGeneratedSourceSkeletalMeshObjectKey& Key)
+{
+	uint32 Hash = 0;
+
+	Hash = HashCombine(Hash, GetTypeHash(Key.Pin));
+	Hash = HashCombine(Hash, GetTypeHash(Key.Options));
+
+	return Hash;
+}
+
+
+uint32 GetTypeHash(const FGeneratedParameterKey& Key)
+{
+	uint32 Hash = GetTypeHash(Key.NodeId);
+	Hash = HashCombine(Hash, GetTypeHash(Key.ParameterName));
+
 	return Hash;
 }
 
@@ -441,7 +436,7 @@ UTexture2D* FindReferenceImage(const UEdGraphPin* Pin, FMutableGraphGenerationCo
 	check(Pin)
 	RETURN_ON_CYCLE(*Pin, GenerationContext)
 
-	CheckNumOutputs(*Pin, GenerationContext);
+	CheckNode(*Pin, GenerationContext);
 	
 	const UEdGraphSchema_CustomizableObject* Schema = GetDefault<UEdGraphSchema_CustomizableObject>();
 	const UCustomizableObjectNode* Node = CastChecked<UCustomizableObjectNode>(Pin->GetOwningNode());
@@ -450,12 +445,7 @@ UTexture2D* FindReferenceImage(const UEdGraphPin* Pin, FMutableGraphGenerationCo
 
 	if (const UCustomizableObjectNodeTexture* TypedNodeTex = Cast<UCustomizableObjectNodeTexture>(Node))
 	{
-		Result = TypedNodeTex->Texture;
-	}
-
-	else if (const UCustomizableObjectNodePassThroughTexture* TypedNodePassThroughTex = Cast<UCustomizableObjectNodePassThroughTexture>(Node))
-	{
-		Result = Cast<UTexture2D>(TypedNodePassThroughTex->PassThroughTexture);
+		Result = Cast<UTexture2D>(TypedNodeTex->Texture);
 	}
 
 	else if (const UCustomizableObjectNodeTextureParameter* ParamNodeTex = Cast<UCustomizableObjectNodeTextureParameter>(Node))
@@ -470,7 +460,7 @@ UTexture2D* FindReferenceImage(const UEdGraphPin* Pin, FMutableGraphGenerationCo
 
 	else if (const UCustomizableObjectNodeTextureInterpolate* TypedNodeInterp = Cast<UCustomizableObjectNodeTextureInterpolate>(Node))
 	{
-		for (int LayerIndex = 0; !Result && LayerIndex < TypedNodeInterp->GetNumTargets(); ++LayerIndex)
+		for (int32 LayerIndex = 0; !Result && LayerIndex < TypedNodeInterp->GetNumTargets(); ++LayerIndex)
 		{
 			if (const UEdGraphPin* ConnectedPin = FollowInputPin(*TypedNodeInterp->Targets(LayerIndex)))
 			{
@@ -481,14 +471,14 @@ UTexture2D* FindReferenceImage(const UEdGraphPin* Pin, FMutableGraphGenerationCo
 
 	else if (const UCustomizableObjectNodeTextureLayer* TypedNodeLayer = Cast<UCustomizableObjectNodeTextureLayer>(Node))
 	{
-		if (const UEdGraphPin* ConnectedPin = FollowInputPin(*TypedNodeLayer->BasePin()))
+		if (const UEdGraphPin* ConnectedPin = FollowInputPin(*TypedNodeLayer->BasePin.Get()))
 		{
 			Result = FindReferenceImage(ConnectedPin, GenerationContext);
 		}
 
-		for (int LayerIndex = 0; !Result && LayerIndex < TypedNodeLayer->GetNumLayers(); ++LayerIndex)
+		for (int32 LayerIndex = 0; !Result && LayerIndex < TypedNodeLayer->GetNumLayers(); ++LayerIndex)
 		{
-			if (const UEdGraphPin* ConnectedPin = FollowInputPin(*TypedNodeLayer->LayerPin(LayerIndex)))
+			if (const UEdGraphPin* ConnectedPin = FollowInputPin(*TypedNodeLayer->GetLayerPin(LayerIndex)))
 			{
 				if (ConnectedPin->PinType.PinCategory == Schema->PC_Texture)
 				{
@@ -498,22 +488,22 @@ UTexture2D* FindReferenceImage(const UEdGraphPin* Pin, FMutableGraphGenerationCo
 		}
 	}
 
-	else if (const UCustomizableObjectNodeTextureSwitch* TypedNodeSwitch = Cast<UCustomizableObjectNodeTextureSwitch>(Node))
+	else if (const UCONodeSwitch* TypedNodeSwitch = CastSwitch(Node, UEdGraphSchema_CustomizableObject::PC_Texture))
 	{
-		for (int SelectorIndex = 0; !Result && SelectorIndex < TypedNodeSwitch->GetNumElements(); ++SelectorIndex)
+		for (int32 SelectorIndex = 0; !Result && SelectorIndex < TypedNodeSwitch->SwitchPins.Num(); ++SelectorIndex)
 		{
-			if (const UEdGraphPin* ConnectedPin = FollowInputPin(*TypedNodeSwitch->GetElementPin(SelectorIndex)))
+			if (const UEdGraphPin* ConnectedPin = FollowInputPin(*TypedNodeSwitch->SwitchPins[SelectorIndex].Get()))
 			{
 				Result = FindReferenceImage(ConnectedPin, GenerationContext);
 			}
 		}
 	}
 
-	else if (const UCustomizableObjectNodePassThroughTextureSwitch* TypedNodePassThroughSwitch = Cast<UCustomizableObjectNodePassThroughTextureSwitch>(Node))
+	else if (const UCONodeSwitch* TypedNodePassThroughSwitch = CastSwitch(Node, UEdGraphSchema_CustomizableObject::PC_Texture_Passthrough))
 	{
-		for (int32 SelectorIndex = 0; !Result && SelectorIndex < TypedNodePassThroughSwitch->GetNumElements(); ++SelectorIndex)
+		for (int32 SelectorIndex = 0; !Result && SelectorIndex < TypedNodePassThroughSwitch->SwitchPins.Num(); ++SelectorIndex)
 		{
-			if (const UEdGraphPin* ConnectedPin = FollowInputPin(*TypedNodePassThroughSwitch->GetElementPin(SelectorIndex)))
+			if (const UEdGraphPin* ConnectedPin = FollowInputPin(*TypedNodePassThroughSwitch->SwitchPins[SelectorIndex].Get()))
 			{
 				Result = FindReferenceImage(ConnectedPin, GenerationContext);
 			}
@@ -527,7 +517,7 @@ UTexture2D* FindReferenceImage(const UEdGraphPin* Pin, FMutableGraphGenerationCo
 			Result = FindReferenceImage(ConnectedPin, GenerationContext);
 		}
 
-		for (int SelectorIndex = 0; !Result && SelectorIndex < TypedNodeVariation->GetNumVariations(); ++SelectorIndex)
+		for (int32 SelectorIndex = 0; !Result && SelectorIndex < TypedNodeVariation->GetNumVariations(); ++SelectorIndex)
 		{
 			if (const UEdGraphPin* ConnectedPin = FollowInputPin(*TypedNodeVariation->VariationPin(SelectorIndex)))
 			{
@@ -584,7 +574,7 @@ UTexture2D* FindReferenceImage(const UEdGraphPin* Pin, FMutableGraphGenerationCo
 		}
 		else
 		{
-			int TexIndex = -1;// TypedNodeProj->OutputPins.Find((UEdGraphPin*)Pin);
+			int32 TexIndex = -1;// TypedNodeProj->OutputPins.Find((UEdGraphPin*)Pin);
 			for (int32 i = 0; i < TypedNodeProj->GetNumOutputs(); ++i)
 			{
 				if (TypedNodeProj->OutputPins(i) == Pin)
@@ -618,9 +608,9 @@ UTexture2D* FindReferenceImage(const UEdGraphPin* Pin, FMutableGraphGenerationCo
 		}
 	}
 
-	else if (const UCustomizableObjectNodeTextureColourMap* TypedNodeColourMap = Cast<UCustomizableObjectNodeTextureColourMap>(Node))
+	else if (const UCustomizableObjectNodeTextureColorMap* TypedNodeColorMap = Cast<UCustomizableObjectNodeTextureColorMap>(Node))
 	{
-		if (const UEdGraphPin* ConnectedPin = FollowInputPin(*TypedNodeColourMap->GetBasePin()))
+		if (const UEdGraphPin* ConnectedPin = FollowInputPin(*TypedNodeColorMap->GetBasePin()))
 		{
 			Result = FindReferenceImage(ConnectedPin, GenerationContext);
 		}
@@ -656,7 +646,7 @@ UTexture2D* FindReferenceImage(const UEdGraphPin* Pin, FMutableGraphGenerationCo
 
 	else if (const UCustomizableObjectNodeMacroInstance* TypedNodeMacro = Cast<UCustomizableObjectNodeMacroInstance>(Node))
 	{
-		if (const UEdGraphPin* OutputPin = TypedNodeMacro->GetMacroIOPin(ECOMacroIOType::COMVT_Output, Pin->PinName))
+		if (const UEdGraphPin* OutputPin = TypedNodeMacro->GetMacroTunnelPin(ECOMacroIOType::COMVT_Output, Pin->PinName))
 		{
 			if (const UEdGraphPin* ConnectedPin = FollowInputPin(*OutputPin))
 			{
@@ -695,23 +685,26 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMeshApplyPose> CreateNodeMes
 {
 	check(ArrayBoneName.Num() == ArrayTransform.Num());
 
-	TSharedPtr<UE::Mutable::Private::FMesh> MutableMesh = MakeShared<UE::Mutable::Private::FMesh>();
+	UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FMesh> MutableMesh = 
+			UE::Mutable::Private::MakeManaged<UE::Mutable::Private::FMesh>();
 	UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMeshConstant> PoseNodeMesh = new UE::Mutable::Private::NodeMeshConstant;
 	PoseNodeMesh->Value = MutableMesh;
 
-	TSharedPtr<UE::Mutable::Private::FSkeleton> MutableSkeleton = MakeShared<UE::Mutable::Private::FSkeleton>();
+	UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FSkeleton> MutableSkeleton = 
+			UE::Mutable::Private::MakeManaged<UE::Mutable::Private::FSkeleton>();
+
 	MutableMesh->SetSkeleton(MutableSkeleton);
 	MutableMesh->SetBonePoseCount(ArrayBoneName.Num());
-	MutableSkeleton->SetBoneCount(ArrayBoneName.Num());
+	MutableSkeleton->BoneNames.Reserve(ArrayBoneName.Num());
+	MutableSkeleton->BoneParents.Reserve(ArrayBoneName.Num());
 
 	for (int32 i = 0; i < ArrayBoneName.Num(); ++i)
 	{
-		const FName BoneName = ArrayBoneName[i];
-		const UE::Mutable::Private::FBoneName& BoneId = GenerationContext.CompilationContext->GetBoneUnique(BoneName);
+		constexpr int16 ParentIndex = -1; // Skeletons from poses don't need bone parents?
 
-		MutableSkeleton->SetDebugName(i, BoneName);
-		MutableSkeleton->SetBoneName(i, { BoneId });
-		MutableMesh->SetBonePose(i, BoneId, (FTransform3f)ArrayTransform[i], UE::Mutable::Private::EBoneUsageFlags::Skinning);
+		UE::Mutable::Private::FBoneIdOrIndex MutableBoneIndex;
+		MutableBoneIndex.Index = MutableSkeleton->AddBone(ArrayBoneName[i], ParentIndex);
+		MutableMesh->SetBonePose(i, MutableBoneIndex, (FTransform3f)ArrayTransform[i], UE::Mutable::Private::EBoneUsageFlags::Skinning);
 	}
 
 	UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMeshApplyPose> NodeMeshApplyPose = new UE::Mutable::Private::NodeMeshApplyPose;
@@ -722,115 +715,72 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMeshApplyPose> CreateNodeMes
 }
 
 
-uint32 AddUniqueSurfaceMetadata(const FMutableSourceSurfaceMetadata& SourceMetadata, FMutableCompilationContext& CompilationContext)
+const FSkeletalMaterial* GetSkeletalMaterial(const USkeletalMesh* SkeletalMesh, uint8 LODIndex, uint8 SectionIndex)
 {
-	auto GetSkeletalMaterialFunc = [](const USkeletalMesh* SkeletalMesh, uint8 LODIndex, uint8 SectionIndex) -> const FSkeletalMaterial*
-		{
-			if (!SkeletalMesh)
-			{
-				return nullptr;
-			}
-
-			// We assume that LODIndex and MaterialIndex are valid for the imported model
-			int32 MaterialIndex = INDEX_NONE;
-
-			// Check if we have lod info map to get the correct material index
-			if (const FSkeletalMeshLODInfo* LodInfo = SkeletalMesh->GetLODInfo(LODIndex))
-			{
-				if (LodInfo->LODMaterialMap.IsValidIndex(SectionIndex))
-				{
-					MaterialIndex = LodInfo->LODMaterialMap[SectionIndex];
-				}
-			}
-
-			if (MaterialIndex == INDEX_NONE)
-			{
-				const FSkeletalMeshModel* ImportedModel = SkeletalMesh->GetImportedModel();
-				if (ImportedModel && ImportedModel->LODModels.IsValidIndex(LODIndex) && ImportedModel->LODModels[LODIndex].Sections.IsValidIndex(SectionIndex))
-				{
-					MaterialIndex = ImportedModel->LODModels[LODIndex].Sections[SectionIndex].MaterialIndex;
-				}
-			}
-
-			if (SkeletalMesh->GetMaterials().IsValidIndex(MaterialIndex))
-			{
-				return &SkeletalMesh->GetMaterials()[MaterialIndex];
-			}
-			
-			return nullptr;
-		};
-
-	auto GetMeshSectionFunc = [](const USkeletalMesh* SkeletalMesh, uint8 LODIndex, uint8 SectionIndex) -> const FSkelMeshSection*
+	if (!SkeletalMesh)
 	{
-		if (!SkeletalMesh)
-		{
-			return nullptr;
-		}
+		return nullptr;
+	}
 
+	// We assume that LODIndex and MaterialIndex are valid for the imported model
+	int32 MaterialIndex = INDEX_NONE;
+
+	// Check if we have lod info map to get the correct material index
+	if (const FSkeletalMeshLODInfo* LodInfo = SkeletalMesh->GetLODInfo(LODIndex))
+	{
+		if (LodInfo->LODMaterialMap.IsValidIndex(SectionIndex))
+		{
+			MaterialIndex = LodInfo->LODMaterialMap[SectionIndex];
+		}
+	}
+
+	if (MaterialIndex == INDEX_NONE)
+	{
 		const FSkeletalMeshModel* ImportedModel = SkeletalMesh->GetImportedModel();
 		if (ImportedModel && ImportedModel->LODModels.IsValidIndex(LODIndex) && ImportedModel->LODModels[LODIndex].Sections.IsValidIndex(SectionIndex))
 		{
-			return &ImportedModel->LODModels[LODIndex].Sections[SectionIndex];
+			MaterialIndex = ImportedModel->LODModels[LODIndex].Sections[SectionIndex].MaterialIndex;
 		}
-
-		return nullptr;
-	};
-
-	auto HashSurfaceMetadataFunc = [](const FMutableSurfaceMetadata& Data) -> uint32
-	{
-		// Create a string representation of the metadata.
-		FString SlotNameString = Data.MaterialSlotName.ToString();
-		SlotNameString.ToLowerInline();
-
-		TArrayView<const uint8> NameDataView(
-				reinterpret_cast<const uint8*>(*SlotNameString), SlotNameString.Len()*sizeof(FString::ElementType));
-
-		TArray<uint8, TInlineAllocator<256>> DataToHash;
-
-		DataToHash.Add(static_cast<uint8>(Data.bCastShadow));
-		DataToHash.Append(NameDataView);
-
-		return CityHash32(reinterpret_cast<const char*>(DataToHash.GetData()), DataToHash.Num());
-	};
-
-	auto CompareSurfaceMetadataFunc = [](const FMutableSurfaceMetadata& A, const FMutableSurfaceMetadata& B)
-	{
-		return A.bCastShadow == B.bCastShadow && A.MaterialSlotName == B.MaterialSlotName;
-	};
-
-	if (uint32* Found = CompilationContext.CachedSurfaceMetadataIds.Find(SourceMetadata))
-	{
-		return *Found;
 	}
+
+	if (SkeletalMesh->GetMaterials().IsValidIndex(MaterialIndex))
+	{
+		return &SkeletalMesh->GetMaterials()[MaterialIndex];
+	}
+		
+	return nullptr;
+}
+
+
+bool DoOptionsMatchEnum(const UCONodeSwitch& InEditorSwitchNode,
+	const UE::Mutable::Private::NodeScalarEnumParameter& MutableScalarParameter)
+{
+	// todo: use the actual UEditor CO node once the issue UE-294591 is resolved. Currently we do need to use the core node as GenerateMutableSource is
+	// capable of navigating over the macro objects while FindInputPin is not
 	
-	USkeletalMesh* MetadataBaseMesh = Cast<USkeletalMesh>(UE::Mutable::Private::LoadObject(SourceMetadata.Mesh));
-	
-	FMutableSurfaceMetadata SurfaceMetadata;
-
-	if (const FSkeletalMaterial* Material = GetSkeletalMaterialFunc(MetadataBaseMesh, SourceMetadata.LODIndex, SourceMetadata.SectionIndex))
+	const int32 EditorNodeSwitchPinsCount = InEditorSwitchNode.SwitchPins.Num();
+	if (MutableScalarParameter.Options.Num() != EditorNodeSwitchPinsCount)
 	{
-		SurfaceMetadata.MaterialSlotName = Material->MaterialSlotName;
+		return false;
 	}
-
-	if (const FSkelMeshSection* MeshSection = GetMeshSectionFunc(MetadataBaseMesh, SourceMetadata.LODIndex, SourceMetadata.SectionIndex))
+		
+	// Compare the name of the enum options. It expects to be able to compare the name of the switch pin with the value of the Enum Parameter
+	for (int32 ValueIndex = 0; ValueIndex < EditorNodeSwitchPinsCount; ++ValueIndex)
 	{
-		SurfaceMetadata.bCastShadow = MeshSection->bCastShadow;
-	}
+		FString SwitchNodeValueName;
+		const UEdGraphPin* SwitchPin = InEditorSwitchNode.SwitchPins[ValueIndex].Get();
+		check(SwitchPin)
 
-	uint32 SurfaceMetadataUniqueHash = Private::GenerateUniquePersistentHash(
-			SurfaceMetadata, CompilationContext.SurfaceMetadata, HashSurfaceMetadataFunc, CompareSurfaceMetadataFunc);
+		SwitchNodeValueName = SwitchPin->PinName.ToString();
+		const FString EnumValueName = MutableScalarParameter.Options[ValueIndex].Name;
 
-	if (SurfaceMetadataUniqueHash != 0)
-	{
-		CompilationContext.SurfaceMetadata.FindOrAdd(SurfaceMetadataUniqueHash, SurfaceMetadata);
-		CompilationContext.CachedSurfaceMetadataIds.FindOrAdd(SourceMetadata, SurfaceMetadataUniqueHash);
+		if (EnumValueName.Compare(SwitchNodeValueName) != 0)
+		{
+			return false;
+		}
 	}
-	else
-	{
-		UE_LOG(LogMutable, Error, TEXT("Maximum number of surfaces reached."));
-	}
-
-	return SurfaceMetadataUniqueHash;
+				
+	return true;
 }
 
 
@@ -842,7 +792,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeObject> GenerateMutableSourc
 	check(Pin)
 	RETURN_ON_CYCLE(*Pin, GenerationContext)
 
-	CheckNumOutputs(*Pin, GenerationContext);
+	CheckNode(*Pin, GenerationContext);
 	
 	UCustomizableObjectNode* Node = CastChecked<UCustomizableObjectNode>(Pin->GetOwningNode());
 	
@@ -873,7 +823,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeObject> GenerateMutableSourc
 		ObjectNode->SetUid(FinalGuid.ToString());
 		
 		// States
-		int NumStates = TypedNodeObj->States.Num();
+		int32 NumStates = TypedNodeObj->States.Num();
 		ObjectNode->SetStateCount(NumStates);
 
 		// In a partial compilation we will filter the states of the root object
@@ -887,44 +837,16 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeObject> GenerateMutableSourc
 			}
 		}
 
-		for (int StateIndex = 0; StateIndex < NumStates && bFilterStates; ++StateIndex)
+		for (int32 StateIndex = 0; StateIndex < NumStates && bFilterStates; ++StateIndex)
 		{
 			const FCustomizableObjectState& State = TypedNodeObj->States[StateIndex];
 			ObjectNode->SetStateName(StateIndex, State.Name);
-			for (int ParamIndex = 0; ParamIndex < State.RuntimeParameters.Num(); ++ParamIndex)
+			for (int32 ParamIndex = 0; ParamIndex < State.RuntimeParameters.Num(); ++ParamIndex)
 			{
 				ObjectNode->AddStateParam(StateIndex, State.RuntimeParameters[ParamIndex]);
 			}
 
-			int32 MinQualityLevelLOD = INT32_MAX;
-			int32 MaxQualityLevelLOD = 0;
-
-			for (const FMutableComponentInfo& ComponentInfo : GenerationContext.CompilationContext->ComponentInfos)
-			{
-				if (!Cast<UCustomizableObjectNodeComponentMesh>(ComponentInfo.Node))
-				{
-					continue;
-				}
-				
-				const FMutableLODSettings& LODSettings = ComponentInfo.Node->LODSettings;
-				const ITargetPlatform* TargetPlatform = GenerationContext.CompilationContext->Options.TargetPlatform;
-				const FSupportedQualityLevelArray SupportedQualityLevels = LODSettings.MinQualityLevelLOD.GetSupportedQualityLevels(*TargetPlatform->GetPlatformInfo().IniPlatformName.ToString());
-				
-				for (const int32& QualitySetting : SupportedQualityLevels)
-				{
-					if (LODSettings.MinQualityLevelLOD.IsQualityLevelValid(QualitySetting))
-					{
-						const int32 QualityLod = LODSettings.MinQualityLevelLOD.GetValueForQualityLevel(QualitySetting);
-						MinQualityLevelLOD = FMath::Min(MinQualityLevelLOD, QualityLod);
-						MaxQualityLevelLOD = FMath::Max(MaxQualityLevelLOD, QualityLod);
-					}
-				}
-			}
-
-			// Generate the difference between the maximum and minimum LODs found.
-			const int32 NumExtraLODsToBuildAfterFirstLOD = MinQualityLevelLOD != INT32_MAX ? MaxQualityLevelLOD - MinQualityLevelLOD : 0;
-
-			ObjectNode->SetStateProperties(StateIndex, State.TextureCompressionStrategy, State.bBuildOnlyFirstLOD, NumExtraLODsToBuildAfterFirstLOD);
+			ObjectNode->SetStateProperties(StateIndex, State.TextureCompressionStrategy, State.bBuildOnlyFirstLOD, 0);
 
 			// UI Data
 			FMutableStateData StateUIData;
@@ -932,7 +854,6 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeObject> GenerateMutableSourc
 			StateUIData.bDisableMeshStreaming = State.bDisableMeshStreaming;
 			StateUIData.bDisableTextureStreaming = State.bDisableTextureStreaming;
 			StateUIData.bLiveUpdateMode = State.bLiveUpdateMode;
-			StateUIData.bReuseInstanceTextures = State.bReuseInstanceTextures;
 			StateUIData.ForcedParameterValues = State.ForcedParameterValues;
 
 			GenerationContext.StateUIDataMap.Add(State.Name, StateUIData);
@@ -958,16 +879,10 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeObject> GenerateMutableSourc
 			TArray<UEdGraphPin*> ConnectedModifierPins = FollowInputPinArray(*ModifierPin);
 			for (UEdGraphPin* const ConnectedModifier : ConnectedModifierPins)
 			{
-				for (const FMutableComponentInfo& Pair : GenerationContext.CompilationContext->ComponentInfos)
+				TArray<UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeModifier>> ModifierNodes = UE::Mutable::Private::GenerateMutableSourceModifier(ConnectedModifier, GenerationContext);
+				for (const UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeModifier>& ModifierNode : ModifierNodes)
 				{
-					GenerationContext.CurrentMeshComponent = Pair.ComponentName;
-					GenerationContext.CurrentAutoLODStrategy = Pair.Node->AutoLODStrategy;
-					
-					UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeModifier> ModifierNode = GenerateMutableSourceModifier(ConnectedModifier, GenerationContext);
 					ObjectNode->Modifiers.Add(ModifierNode);
-
-					GenerationContext.CurrentMeshComponent = {};
-					GenerationContext.CurrentAutoLODStrategy = {};
 				}
 			}
 		}
@@ -1002,7 +917,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeObject> GenerateMutableSourc
 				{
 					if (UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeExtensionData> GeneratedNode = ExtensionNode->GenerateMutableNode(GenerationContext.ExtensionDataCompilerInterface))
 					{
-						ObjectNode->AddExtensionDataNode(GeneratedNode, TCHAR_TO_ANSI(*ExtensionInputPin.GlobalPinName.ToString()));
+						ObjectNode->AddExtensionDataNode(GeneratedNode);
 					}
 				}
 			}
@@ -1026,6 +941,9 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeObject> GenerateMutableSourc
 
 		// All sockets from all mesh parts plugged into this group node will have the following priority when there's a socket name clash
 		GenerationContext.SocketPriorityStack.Push(TypedNodeGroup->SocketPriority);
+
+		// All bone poses from all mesh parts plugged into this group node will have the following priority when there's a EBoneUsageFlags clash
+		GenerationContext.BonePosePriorityStack.Push(TypedNodeGroup->BonePosePriority);
 
 		// Getting node Id. We may need a different ID if the group node is inside a Macro and this Macro is used more than once.
 		// Group nodes of Macros Can Not have external children so we can change their ids here safetely.
@@ -1324,6 +1242,10 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeObject> GenerateMutableSourc
 		// Go back to the parent group node's socket priority if it exists
 		ensure(GenerationContext.SocketPriorityStack.Num() > 0);
 		GenerationContext.SocketPriorityStack.Pop();
+
+		// Go back to the parent group node's bone pose priority if it exists
+		ensure(GenerationContext.BonePosePriorityStack.Num() > 0);
+		GenerationContext.BonePosePriorityStack.Pop();
 	}
 
 	else if (const UCustomizableObjectNodeMacroInstance* TypedNodeMacro = Cast<UCustomizableObjectNodeMacroInstance>(Node))
@@ -1355,36 +1277,6 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeObject> GenerateMutableSourc
 }
 
 
-int32 AddTagToMutableMeshUnique(UE::Mutable::Private::FMesh& MutableMesh, const FString& Tag)
-{
-	const int32 TagCount = MutableMesh.GetTagCount();
-
-	for (int32 TagIndex = TagCount - 1; TagIndex >= 0; --TagIndex)
-	{
-		if (FString(MutableMesh.GetTag(TagIndex)) == Tag)
-		{
-			return TagIndex;
-		}
-	}
-
-	MutableMesh.SetTagCount(TagCount + 1);
-	MutableMesh.SetTag(TagCount, Tag);
-
-	return TagCount;
-}
-
-FString GenerateAnimationInstanceTag(const int32 AnimBpIndex, const FName& SlotIndex)
-{
-	return FString("__AnimBP:") + FString::Printf(TEXT("%s_Slot_"), *SlotIndex.ToString()) + FString::FromInt(AnimBpIndex);
-}
-
-
-FString GenerateGameplayTag(const FString& GameplayTag)
-{
-	return FString("__AnimBPTag:") + GameplayTag;
-}
-
-
 void PopulateReferenceSkeletalMeshesData(FMutableGraphGenerationContext& GenerationContext)
 {
 	const FString PlatformName = GenerationContext.CompilationContext->Options.TargetPlatform->IniPlatformName();
@@ -1394,17 +1286,19 @@ void PopulateReferenceSkeletalMeshesData(FMutableGraphGenerationContext& Generat
 	GenerationContext.ReferenceSkeletalMeshesData.AddDefaulted(ComponentCount);
 	for (uint32 ComponentIndex = 0; ComponentIndex < ComponentCount; ++ComponentIndex)
 	{
-		const FMutableComponentInfo& ComponentInfo = GenerationContext.CompilationContext->ComponentInfos[ComponentIndex];
-		const FName& ComponentName = ComponentInfo.ComponentName;
+		const FSkeletalMeshComponentInfo& ComponentInfo = GenerationContext.CompilationContext->ComponentInfos[ComponentIndex];
 		
 		USkeletalMesh* RefSkeletalMesh = ComponentInfo.RefSkeletalMesh.Get();
-		check(RefSkeletalMesh);
+		if (!RefSkeletalMesh)
+		{
+			continue;
+		}
 
 		FMutableRefSkeletalMeshData& Data = GenerationContext.ReferenceSkeletalMeshesData[ComponentIndex];
 
 		// Set the RefSkeletalMesh
 		if (!GenerationContext.CompilationContext->Options.TargetPlatform->IsClientOnly()
-			|| GenerationContext.CompilationContext->Object->bEnableUseRefSkeletalMeshAsPlaceholder)
+			|| GenerationContext.CompilationContext->RootObject->bEnableUseRefSkeletalMeshAsPlaceholder)
 		{
 			Data.SkeletalMesh = RefSkeletalMesh;
 		}
@@ -1413,36 +1307,6 @@ void PopulateReferenceSkeletalMeshesData(FMutableGraphGenerationContext& Generat
 
 		// Set the optional USkeletalMeshLODSettings that will be applied to the generated transient meshes or the baked meshes
 		Data.SkeletalMeshLODSettings = RefSkeletalMesh->GetLODSettings();
-
-		// Gather LODData, this may include per LOD settings such as render data config or LODDataInfoArray
-		Data.LODData.AddDefaulted(GenerationContext.NumLODs[ComponentName]);
-		
-		const uint32 RefSkeletalMeshLODCount = RefSkeletalMesh->GetLODNum();
-
-		const uint32 LODCount = GenerationContext.NumLODs[ComponentName];
-		for (uint32 LODIndex = 0; LODIndex < LODCount; ++LODIndex)
-		{
-			FMutableRefLODData& LODData = Data.LODData[LODIndex];
-			if(LODIndex < RefSkeletalMeshLODCount)
-			{
-				// Copy LOD info data from the reference skeletal mesh
-				const FSkeletalMeshLODInfo& LODInfo = *RefSkeletalMesh->GetLODInfo(LODIndex);
-				LODData.LODInfo.ScreenSize = LODInfo.ScreenSize.GetValueForPlatform(*PlatformName);
-				LODData.LODInfo.LODHysteresis = LODInfo.LODHysteresis;
-				LODData.LODInfo.bSupportUniformlyDistributedSampling = LODInfo.bSupportUniformlyDistributedSampling;
-				LODData.LODInfo.bAllowCPUAccess = LODInfo.bAllowCPUAccess;
-
-				// Copy Render data settings from the reference skeletal mesh
-				const FSkeletalMeshLODRenderData& ReferenceLODModel = RefSkeletalMesh->GetResourceForRendering()->LODRenderData[LODIndex];
-				LODData.RenderData.bIsLODOptional = ReferenceLODModel.bIsLODOptional;
-				LODData.RenderData.bStreamedDataInlined = ReferenceLODModel.bStreamedDataInlined;
-			}
-			else
-			{
-				LODData.LODInfo.ScreenSize = 0.3f / (LODIndex + 1);
-				LODData.LODInfo.LODHysteresis = 0.02f;				
-			}
-		}
 
 		// Gather SkeletalMesh Sockets;
 		const TArray<USkeletalMeshSocket*>& RefSkeletonSockets = RefSkeletalMesh->GetMeshOnlySocketList();
@@ -1505,25 +1369,13 @@ void PopulateReferenceSkeletalMeshesData(FMutableGraphGenerationContext& Generat
 		{
 			Data.ShadowPhysicsAsset = PhysicsAsset;
 		}
-
-		// Asset User Data
-		if (const TArray<UAssetUserData*>* AssetUserDataArray = RefSkeletalMesh->GetAssetUserDataArray())
-		{
-			for (UAssetUserData* AssetUserData : *AssetUserDataArray)
-			{
-				if (AssetUserData)
-				{
-					Data.AssetUserDataIndices.AddUnique(GenerationContext.CompilationContext->AddStreamedResource(*AssetUserData));
-				}
-			}
-		}
 	}
 }
 
 
-uint32 GetBaseTextureSize(const FMutableGraphGenerationContext& GenerationContext, const UCustomizableObjectNodeMaterialBase* Material, uint32 ImageIndex)
+uint32 GetBaseTextureSize(const FMutableGraphGenerationContext& GenerationContext, const UCONodeSkeletalMeshSection* MeshSectionNode, const UE::Mutable::Private::FParameterKey& ImageKey)
 {
-	const FGeneratedImageProperties* ImageProperties = GenerationContext.ImageProperties.Find({ Material, ImageIndex });
+	const FGeneratedImageProperties* ImageProperties = GenerationContext.ImageProperties.Find({ MeshSectionNode, ImageKey });
 	return ImageProperties ? ImageProperties->TextureSize : 0;
 }
 
@@ -1585,8 +1437,8 @@ uint32 ComputeLODBiasForTexture(const FMutableGraphGenerationContext& Generation
 		const int64 ReferenceTextureSize = MaxRefSourceSize >> PlatformLODBias;
 
 		// Additional LODBias of the Texture
-		const int32 ReferenceTextureLODBias = LODSettings.CalculateLODBias(ReferenceTextureSize, ReferenceTextureSize, 0,	ReferenceTexture->LODGroup,
-			ReferenceTexture->LODBias, 0, ReferenceTexture->MipGenSettings, ReferenceTexture->IsCurrentlyVirtualTextured());
+		const int32 ReferenceTextureLODBias = LODSettings.CalculateLODBias(ReferenceTextureSize, ReferenceTextureSize, 0, 0, ReferenceTexture->LODGroup,
+			ReferenceTexture->LODBias, 0, ReferenceTexture->MipGenSettings, ReferenceTexture->IsCurrentlyVirtualTextured(), ReferenceTexture->IsStreamable());
 
 		return FMath::Max(NumMipsSource - NumMipsRefSource + PlatformLODBias + ReferenceTextureLODBias, 0);
 	}
@@ -1598,7 +1450,7 @@ uint32 ComputeLODBiasForTexture(const FMutableGraphGenerationContext& Generation
 	const int64 TextureSize = SourceSize >> PlatformLODBias;
 
 	// Additional LODBias of the Texture
-	const int32 TextureLODBias = LODSettings.CalculateLODBias(TextureSize, TextureSize, 0, Texture.LODGroup, Texture.LODBias, 0, Texture.MipGenSettings, Texture.IsCurrentlyVirtualTextured());
+	const int32 TextureLODBias = LODSettings.CalculateLODBias(TextureSize, TextureSize, 0, 0, Texture.LODGroup, Texture.LODBias, 0, Texture.MipGenSettings, Texture.IsCurrentlyVirtualTextured(), Texture.IsStreamable());
 
 	return FMath::Max(PlatformLODBias + TextureLODBias, 0);
 }
@@ -1633,9 +1485,27 @@ int32 GetTextureSizeInGame(const UTexture2D& Texture, const UTextureLODSettings&
 	const int32 MaxTextureSizeAllowed = SourceSize >> PlatformLODBias;
 
 	// Calculate the LODBias specific for this texture 
-	const int32 TextureLODBias = LODSettings.CalculateLODBias(MaxTextureSizeAllowed, MaxTextureSizeAllowed, 0, Texture.LODGroup, Texture.LODBias, 0, Texture.MipGenSettings, Texture.IsCurrentlyVirtualTextured());
+	const int32 TextureLODBias = LODSettings.CalculateLODBias(MaxTextureSizeAllowed, MaxTextureSizeAllowed, 0, 0, Texture.LODGroup, Texture.LODBias, 0, Texture.MipGenSettings, Texture.IsCurrentlyVirtualTextured(), Texture.IsStreamable());
 
 	return MaxTextureSizeAllowed >> TextureLODBias;
+}
+
+
+void GetLayoutBlockSizeInPixels(const FMutableGraphGenerationContext& GenerationContext, const UTexture2D* ReferenceTexture, const int32 NumBlocksX, const int32 NumBlocksY, uint16& BlockSizeX, uint16& BlockSizeY)
+{
+	BlockSizeX = 0;
+	BlockSizeY = 0;
+
+	if (ReferenceTexture && NumBlocksX > 0 && NumBlocksY > 0)
+	{
+		const uint32 LODBias = ComputeLODBiasForTexture(GenerationContext, *ReferenceTexture);
+
+		int32 TextureSizeX = FMath::Max(ReferenceTexture->Source.GetSizeX() >> LODBias, 1);
+		int32 TextureSizeY = FMath::Max(ReferenceTexture->Source.GetSizeY() >> LODBias, 1);
+
+		BlockSizeX = FMath::DivideAndRoundUp(TextureSizeX, NumBlocksX);
+		BlockSizeY = FMath::DivideAndRoundUp(TextureSizeY, NumBlocksY);
+	}
 }
 
 
@@ -1669,7 +1539,7 @@ UE::Mutable::Private::FImageDesc GenerateImageDescriptor(UTexture* Texture)
 }
 
 
-TSharedPtr<UE::Mutable::Private::FImage> GenerateImageConstant(UTexture* Texture, FMutableGraphGenerationContext& GenerationContext, bool bIsReference)
+UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FImage> GenerateImageConstant(UTexture* Texture, FMutableGraphGenerationContext& GenerationContext, bool bIsReference)
 {
 	MUTABLE_CPUPROFILER_SCOPE(GenerateImageConstant);
 
@@ -1698,40 +1568,50 @@ TSharedPtr<UE::Mutable::Private::FImage> GenerateImageConstant(UTexture* Texture
 	// For now it is not a problem because passthrough textures shouldn't mix with any other operations.
 	UE::Mutable::Private::FImageDesc ImageDesc = GenerateImageDescriptor(Texture);
 
-	FMutableGraphGenerationContext::FGeneratedReferencedTexture InvalidEntry;
-	InvalidEntry.ID = TNumericLimits<uint32>::Max();
+	UE::Mutable::Private::PASSTHROUGH_ID Id;
 
-	FMutableGraphGenerationContext::FGeneratedReferencedTexture* Entry;
-	int32 Num = 0;
-	
 	if (bIsReference)
 	{
-		Entry = &GenerationContext.PassthroughTextureMap.FindOrAdd(Texture, InvalidEntry);
-		Num = GenerationContext.PassthroughTextureMap.Num();
+		Id = GenerationContext.CompilationContext->PassthroughObjectFactory.Add(*Texture, false);
 	}
 	else if (bIsCompileTime)
 	{
-        Entry = &GenerationContext.CompileTimeTextureMap.FindOrAdd(CastChecked<UTexture2D>(Texture), InvalidEntry);
-		Num = GenerationContext.CompileTimeTextureMap.Num();
+		FMutableGraphGenerationContext::FGeneratedReferencedTexture InvalidEntry;
+		InvalidEntry.ID = UE::Mutable::Private::PASSTHROUGH_ID_INVALID;
+
+        FMutableGraphGenerationContext::FGeneratedReferencedTexture* Entry = &GenerationContext.CompileTimeTextureMap.FindOrAdd(CastChecked<UTexture2D>(Texture), InvalidEntry);
+		int32 Num = GenerationContext.CompileTimeTextureMap.Num();
+
+		if (Entry->ID == UE::Mutable::Private::PASSTHROUGH_ID_INVALID)
+		{
+			Entry->ID = Num - 1;
+		}
+
+		Id = Entry->ID;
 	}
 	else
 	{
-		Entry = &GenerationContext.RuntimeReferencedTextureMap.FindOrAdd(CastChecked<UTexture2D>(Texture), InvalidEntry);
-		Num = GenerationContext.RuntimeReferencedTextureMap.Num();
-	}
+		FMutableGraphGenerationContext::FGeneratedReferencedTexture InvalidEntry;
+		InvalidEntry.ID = UE::Mutable::Private::PASSTHROUGH_ID_INVALID;
 
-	if (Entry->ID == TNumericLimits<uint32>::Max())
-	{
-		Entry->ID = Num - 1;
+		FMutableGraphGenerationContext::FGeneratedReferencedTexture* Entry = &GenerationContext.RuntimeReferencedTextureMap.FindOrAdd(CastChecked<UTexture2D>(Texture), InvalidEntry);
+		int32 Num = GenerationContext.RuntimeReferencedTextureMap.Num();
+
+		if (Entry->ID == UE::Mutable::Private::PASSTHROUGH_ID_INVALID)
+		{
+			Entry->ID = Num - 1;
+		}
+
+		Id = Entry->ID;
 	}
 	
 	// Compile-time references that are left should be resolved immediately (should only happen in editor).
-	TSharedPtr<UE::Mutable::Private::FImage> Result = UE::Mutable::Private::FImage::CreateAsReference(Entry->ID, ImageDesc, bForceLoad);
+	UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FImage> Result = UE::Mutable::Private::FImage::CreateAsReference(UE::Mutable::Private::TPassthroughObjectPtr<UTexture>(Id), ImageDesc, bForceLoad); // TODO GMT If bIsCompileTime it should not create a TPassthroughObjectPtr since it is not a Passthrough
 	return Result;
 }
 
 
-TSharedPtr<UE::Mutable::Private::FMesh> GenerateMeshConstant(
+UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FMesh> GenerateMeshConstant(
 	const FMutableSourceMeshData& Source,
 	FMutableGraphGenerationContext& GenerationContext)
 {
@@ -1742,123 +1622,23 @@ TSharedPtr<UE::Mutable::Private::FMesh> GenerateMeshConstant(
 		return nullptr;
 	}
 
-	bool bForceLoad = false;
-	bool bIsCompileTime = false;
-	if (!Source.bIsPassthrough)
-	{
-		bForceLoad = true;
-		// TODO: For now, even in none, we turn them into compile-time references, since runtime meshes are not
-		// supported yet.
-		//if (GenerationContext.CompilationContext->Options.OptimizationLevel == 0)
-		//{
-		//	bIsCompileTime = false;
-		//}
-		//else
-		{
-			bIsCompileTime = true;
-		}
-	}
-
+	UE::Mutable::Private::PASSTHROUGH_ID Id;
 
 	FMutableGraphGenerationContext::FGeneratedReferencedMesh InvalidEntry;
-	InvalidEntry.ID = TNumericLimits<uint32>::Max();
+	InvalidEntry.ID = UE::Mutable::Private::PASSTHROUGH_ID_INVALID;
 
-	FMutableGraphGenerationContext::FGeneratedReferencedMesh* Entry = nullptr;
-	int32 Num = 0;
+	FMutableGraphGenerationContext::FGeneratedReferencedMesh* Entry = &GenerationContext.CompileTimeMeshMap.FindOrAdd(Source, InvalidEntry);
+	int32 Num = GenerationContext.CompileTimeMeshMap.Num();
 
-	if (Source.bIsPassthrough)
-	{
-		Entry = &GenerationContext.PassthroughMeshMap.FindOrAdd(Source.Mesh, InvalidEntry);
-		Num = GenerationContext.PassthroughMeshMap.Num();
-	}
-	else if (bIsCompileTime)
-	{
-		Entry = &GenerationContext.CompileTimeMeshMap.FindOrAdd(Source, InvalidEntry);
-		Num = GenerationContext.CompileTimeMeshMap.Num();
-	}
-	else
-	{
-		Entry = &GenerationContext.RuntimeReferencedMeshMap.FindOrAdd(Source, InvalidEntry);
-		Num = GenerationContext.RuntimeReferencedMeshMap.Num();
-	}
-
-	if (Entry->ID == TNumericLimits<uint32>::Max())
+	if (Entry->ID == UE::Mutable::Private::PASSTHROUGH_ID_INVALID)
 	{
 		Entry->ID = Num - 1;
 	}
 
-	TSharedPtr<UE::Mutable::Private::FMesh> Result = UE::Mutable::Private::FMesh::CreateAsReference(Entry->ID, bForceLoad);
+	Id = Entry->ID;
+
+	UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FMesh> Result = UE::Mutable::Private::FMesh::CreateAsReference(UE::Mutable::Private::TPassthroughObjectPtr<USkeletalMesh>(Id));
 	return Result;
-}
-
-
-FMutableComponentInfo::FMutableComponentInfo(FName InComponentName, USkeletalMesh* InRefSkeletalMesh)
-{
-	ComponentName = InComponentName;
-
-	if (!InRefSkeletalMesh || !InRefSkeletalMesh->GetSkeleton())
-	{
-		return;
-	}
-
-	RefSkeletalMesh = TStrongObjectPtr<USkeletalMesh>(InRefSkeletalMesh);
-	RefSkeleton = RefSkeletalMesh->GetSkeleton();
-
-	const int32 NumBones = RefSkeleton->GetReferenceSkeleton().GetRawBoneNum();
-	BoneNamesToPathHash.Reserve(NumBones);
-
-	const TArray<FMeshBoneInfo>& Bones = RefSkeleton->GetReferenceSkeleton().GetRawRefBoneInfo();
-
-	for (int32 BoneIndex = 0; BoneIndex < NumBones; ++BoneIndex)
-	{
-		const FMeshBoneInfo& Bone = Bones[BoneIndex];
-
-		// Retrieve parent bone name and respective hash, root-bone is assumed to have a parent hash of 0
-		const FName ParentName = Bone.ParentIndex != INDEX_NONE ? Bones[Bone.ParentIndex].Name : NAME_None;
-		const uint32 ParentHash = Bone.ParentIndex != INDEX_NONE ? GetTypeHash(ParentName) : 0;
-
-		// Look-up the path-hash from root to the parent bone
-		const uint32* ParentPath = BoneNamesToPathHash.Find(ParentName);
-		const uint32 ParentPathHash = ParentPath ? *ParentPath : 0;
-
-		// Append parent hash to path to give full path hash to current bone
-		const uint32 BonePathHash = HashCombine(ParentPathHash, ParentHash);
-
-		// Add path hash to current bone
-		BoneNamesToPathHash.Add(Bone.Name, BonePathHash);
-	}
-}
-
-
-void FMutableComponentInfo::AccumulateBonesToRemovePerLOD(const TArray<FLODReductionSettings>& LODReductionSettings, int32 NumLODs)
-{
-	BonesToRemovePerLOD.SetNum(NumLODs);
-
-	TMap<FName, bool> BonesToRemove;
-
-	const int32 ComponentSettingsLODCount = LODReductionSettings.Num();
-	for (int32 LODIndex = 0; LODIndex < NumLODs; ++LODIndex)
-	{
-		if (LODIndex < ComponentSettingsLODCount)
-		{
-			const FLODReductionSettings& LODReductionSetting = LODReductionSettings[LODIndex];
-
-			for (const FBoneToRemove& Bone : LODReductionSetting.BonesToRemove)
-			{
-				if (bool* bOnlyRemoveChildren = BonesToRemove.Find(Bone.BoneName))
-				{
-					// Removed by a previous LOD
-					*bOnlyRemoveChildren = (*bOnlyRemoveChildren) && Bone.bOnlyRemoveChildren;
-				}
-				else
-				{
-					BonesToRemove.Add(Bone.BoneName, Bone.bOnlyRemoveChildren);
-				}
-			}
-		}
-		
-		BonesToRemovePerLOD[LODIndex] = BonesToRemove;
-	}
 }
 
 #undef LOCTEXT_NAMESPACE
@@ -1890,7 +1670,7 @@ uint32 GetTypeHash(const FGeneratedMutableDataTableKey& Key)
 }
 
 
-FSharedSurfaceKey::FSharedSurfaceKey(const UCustomizableObjectNodeMaterialBase* NodeMaterial, const TArray<const UCustomizableObjectNodeMacroInstance*>& MacroContext)
+FSharedSurfaceKey::FSharedSurfaceKey(const UCONodeSkeletalMeshSection* NodeMaterial, const TArray<const UCustomizableObjectNodeMacroInstance*>& MacroContext)
 {
 	check(NodeMaterial);
 
@@ -1911,3 +1691,5 @@ uint32 GetTypeHash(const FSharedSurfaceKey& Key)
 {
 	return HashCombine(GetTypeHash(Key.MaterialGuid), GetTypeHash(Key.MacroContextGuid));
 }
+
+

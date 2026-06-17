@@ -77,14 +77,13 @@ namespace EpicGames.Horde.Logs
 		/// <returns></returns>
 		public NgramSet ToNgramSet()
 		{
-			List<ushort> values = new List<ushort>();
+			List<ushort> values = [];
 
-			List<Node> nodes = new List<Node>();
-			nodes.Add(_root);
+			List<Node> nodes = [_root];
 
 			for (int bits = 0; bits < (sizeof(ulong) * 8); bits += 4)
 			{
-				List<Node> nextNodes = new List<Node>();
+				List<Node> nextNodes = [];
 				foreach (Node node in nodes)
 				{
 					ushort value = 0;
@@ -104,7 +103,7 @@ namespace EpicGames.Horde.Logs
 				nodes = nextNodes;
 			}
 
-			return new NgramSet(values.ToArray());
+			return new NgramSet([.. values]);
 		}
 	}
 }

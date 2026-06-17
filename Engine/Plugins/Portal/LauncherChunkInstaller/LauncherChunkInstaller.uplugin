@@ -16,6 +16,7 @@
 			"PlatformAllowList": [
 				"Win64",
 				"Linux",
+				"LinuxArm64",
 				"Mac"
 			]
 		}

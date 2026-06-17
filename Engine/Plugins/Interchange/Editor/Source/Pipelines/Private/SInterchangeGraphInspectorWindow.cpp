@@ -1,15 +1,18 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+
 #include "SInterchangeGraphInspectorWindow.h"
 
-#include "DetailsViewArgs.h"
-#include "Framework/MultiBox/MultiBoxBuilder.h"
-#include "Framework/Commands/UICommandList.h"
-#include "GameFramework/Actor.h"
-#include "Framework/Views/TableViewMetadata.h"
-#include "IDetailsView.h"
-#include "IDocumentation.h"
+#include "InterchangeSceneNode.h"
 #include "Nodes/InterchangeBaseNodeContainer.h"
 #include "Nodes/InterchangeFactoryBaseNode.h"
+
+#include "DetailsViewArgs.h"
+#include "Framework/Commands/UICommandList.h"
+#include "Framework/MultiBox/MultiBoxBuilder.h"
+#include "Framework/Views/TableViewMetadata.h"
+#include "GameFramework/Actor.h"
+#include "IDetailsView.h"
+#include "IDocumentation.h"
 #include "PropertyEditorDelegates.h"
 #include "PropertyEditorModule.h"
 #include "Styling/SlateIconFinder.h"
@@ -256,13 +259,19 @@ void SInterchangeGraphInspectorTreeView::OnGetChildrenGraphInspectorTreeView(UIn
 
 void SInterchangeGraphInspectorTreeView::RecursiveSetImport(UInterchangeBaseNode* Node, bool bState)
 {
+	if (!Node)
+	{
+		return;
+	}
+
+	Node->SetEnabled(bState);
+
 	TArray<FString> Childrens = InterchangeBaseNodeContainer->GetNodeChildrenUids(Node->GetUniqueID());
 	for (const FString& ChildID : Childrens)
 	{
 		UInterchangeBaseNode* ChildNode = const_cast<UInterchangeBaseNode*>(InterchangeBaseNodeContainer->GetNode(ChildID));
 		if (!ChildNode)
 			continue;
-		ChildNode->SetEnabled(bState);
 		RecursiveSetImport(ChildNode, bState);
 	}
 }
@@ -366,7 +375,7 @@ void SInterchangeGraphInspectorTreeView::SetSelectionImportState(bool MarkForImp
 
 void SInterchangeGraphInspectorTreeView::OnTreeViewSelectionChanged(UInterchangeBaseNode* Item, ESelectInfo::Type SelectionType)
 {
-	if (SelectionMode.Get() == ESelectionMode::None)
+	if (GetSelectionMode() == ESelectionMode::None)
 	{
 		return;
 	}
@@ -475,6 +484,9 @@ TSharedRef<SBox> SInterchangeGraphInspectorWindow::SpawnGraphInspector()
 
 	FPropertyEditorModule& PropertyEditorModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
 	FDetailsViewArgs DetailsViewArgs;
+	// TODO: @vjavdekar - hidden as this doesn't currently provide any value and existing open modal windows block the property matrix window from opening.
+	// Reconsider this when the Preview Panel gets a UI Pass.
+	DetailsViewArgs.bShowPropertyMatrixButton = false;
 	DetailsViewArgs.bAllowSearch = bPreview;
 	DetailsViewArgs.NameAreaSettings = FDetailsViewArgs::HideNameArea;
 	GraphInspectorDetailsView = PropertyEditorModule.CreateDetailView(DetailsViewArgs);
@@ -494,6 +506,35 @@ void SInterchangeGraphInspectorWindow::Construct(const FArguments& InArgs)
 
 	check(InterchangeBaseNodeContainer != nullptr);
 	check(OwnerWindow.IsValid());
+
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(SInterchangeGraphInspectorWindow::SortingNodes)
+
+		InterchangeBaseNodeContainer->SortNodes(
+			[](const UInterchangeBaseNode& LHS, const UInterchangeBaseNode& RHS)
+			{
+				const bool bLeftIsFactory = LHS.IsA<UInterchangeFactoryBaseNode>();
+				const bool bRightIsFactory = RHS.IsA<UInterchangeFactoryBaseNode>();
+				const bool bLeftIsScene = LHS.IsA<UInterchangeSceneNode>();
+				const bool bRightIsScene = RHS.IsA<UInterchangeSceneNode>();
+
+				// Always put scene nodes above other nodes
+				if (bLeftIsScene != bRightIsScene)
+				{
+					return bLeftIsScene > bRightIsScene;
+				}
+				// Then prefer other nodes above factory nodes
+				else if (bLeftIsFactory != bRightIsFactory)
+				{
+					return bLeftIsFactory < bRightIsFactory;
+				}
+				else
+				{
+					return LHS.GetDisplayLabel() < RHS.GetDisplayLabel();
+				}
+			}
+		);
+	}
 
 	this->ChildSlot
 	[

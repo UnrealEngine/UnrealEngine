@@ -3,8 +3,7 @@
 #pragma once
 
 #include "CoreTypes.h"
-#include "AutoRTFM.h"
-#include "Traits/MemberFunctionPtrOuter.h"
+#include "Traits/MemberPtrOuter.h"
 #include <type_traits>
 
 
@@ -41,14 +40,14 @@ namespace UE::Core::Private
  * See: http://en.cppreference.com/w/cpp/utility/functional/invoke
  */
 template <typename FuncType, typename... ArgTypes>
-AUTORTFM_INFER UE_FORCEINLINE_HINT constexpr auto Invoke(FuncType&& Func, ArgTypes&&... Args)
+UE_FORCEINLINE_HINT constexpr auto Invoke(FuncType&& Func, ArgTypes&&... Args)
 	-> decltype(((FuncType&&)Func)((ArgTypes&&)Args...))
 {
 	return ((FuncType&&)Func)((ArgTypes&&)Args...);
 }
 
 template <typename ReturnType, typename ObjType, typename TargetType>
-AUTORTFM_INFER constexpr auto Invoke(ReturnType ObjType::*pdm, TargetType&& Target)
+constexpr auto Invoke(ReturnType ObjType::*pdm, TargetType&& Target)
 	-> decltype(UE::Core::Private::DereferenceIfNecessary<ObjType>((TargetType&&)Target, &Target).*pdm)
 {
 	return UE::Core::Private::DereferenceIfNecessary<ObjType>((TargetType&&)Target, &Target).*pdm;
@@ -58,9 +57,9 @@ template <
 	typename    PtrMemFunType,
 	typename    TargetType,
 	typename... ArgTypes,
-	typename    ObjType = TMemberFunctionPtrOuter_T<PtrMemFunType>
+	typename    ObjType = TMemberPtrOuter_T<PtrMemFunType>
 >
-AUTORTFM_INFER constexpr auto Invoke(PtrMemFunType PtrMemFun, TargetType&& Target, ArgTypes&&... Args)
+constexpr auto Invoke(PtrMemFunType PtrMemFun, TargetType&& Target, ArgTypes&&... Args)
 	-> decltype((UE::Core::Private::DereferenceIfNecessary<ObjType>((TargetType&&)Target, &Target).*PtrMemFun)((ArgTypes&&)Args...))
 {
 	return (UE::Core::Private::DereferenceIfNecessary<ObjType>((TargetType&&)Target, &Target).*PtrMemFun)((ArgTypes&&)Args...);
@@ -136,4 +135,8 @@ using TInvokeResult_T = typename TInvokeResult<FuncType, ArgTypes...>::Type;
 
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_7
 #include "Templates/UnrealTemplate.h"
+#endif
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
+#include "Traits/MemberFunctionPtrOuterDeprecated.h"
 #endif

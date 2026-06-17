@@ -108,8 +108,10 @@ function showFlowGraph(data, args, addlegend) {
         $('#graph-loading-text').hide();
         const span = $('<span id="svgSpan">').css('margin', 'auto').html(svg);
         const svgEl = $('svg', span).addClass('branch-graph').removeAttr('width');
-        // scale graph to 70% of default size
-        const height = Math.round(parseInt(svgEl.attr('height')) * .7);
+        // scale graph to 70% of default size, but never smaller than MIN_GRAPH_HEIGHT
+        // (single-node graphs render tiny without a floor)
+        const MIN_GRAPH_HEIGHT = 60;
+        const height = Math.max(Math.round(parseInt(svgEl.attr('height')) * .7), MIN_GRAPH_HEIGHT);
         svgEl.attr('height', height + 'px').css('vertical-align', 'top');
         flowGraph.empty();
         flowGraph.append($('<img src="/img/save.png" style="position:absolute" onclick="savePNG()" title="Save Graph as PNG" width="16">'));

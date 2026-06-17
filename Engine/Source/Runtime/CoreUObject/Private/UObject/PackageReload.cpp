@@ -417,10 +417,10 @@ void DumpExternalReferences(UObject* InObject, UPackage* InPackage)
 
 	if (ExternalRefDumps.Num() > 0)
 	{
-		UE_LOG(LogUObjectGlobals, Display, TEXT("ReloadPackage external references for '%s'."), *InObject->GetPathName());
+		UE_LOGF(LogUObjectGlobals, Display, "ReloadPackage external references for '%ls'.", *InObject->GetPathName());
 		for (const FString& ExternalRefDump : ExternalRefDumps)
 		{
-			UE_LOG(LogUObjectGlobals, Display, TEXT("    %s"), *ExternalRefDump);
+			UE_LOGF(LogUObjectGlobals, Display, "    %ls", *ExternalRefDump);
 		}
 	}
 }
@@ -434,7 +434,7 @@ UPackage* ValidateAndPreparePackageForReload(UPackage* InExistingPackage)
 	// We can't reload memory-only packages
 	if (InExistingPackage->HasAnyPackageFlags(PKG_InMemoryOnly))
 	{
-		UE_LOG(LogUObjectGlobals, Warning, TEXT("ReloadPackage cannot reload '%s' as it is marked PKG_InMemoryOnly."), *InExistingPackage->GetName());
+		UE_LOGF(LogUObjectGlobals, Warning, "ReloadPackage cannot reload '%ls' as it is marked PKG_InMemoryOnly.", *InExistingPackage->GetName());
 		return nullptr;
 	}
 
@@ -463,13 +463,13 @@ UPackage* LoadReplacementPackage(UPackage* InExistingPackage, const uint32 InLoa
 	const FString ExistingPackageName = InExistingPackage->GetName();
 
 	// Rename the old package, and then load the new one in its place
-	const ERenameFlags PkgRenameFlags = REN_DoNotDirty | REN_DontCreateRedirectors | REN_NonTransactional | REN_SkipGeneratedClasses;
+	const ERenameFlags PkgRenameFlags = REN_DoNotDirty | REN_DontCreateRedirectors | REN_NonTransactional | REN_SkipGeneratedClasses | REN_AllowPackageLinkerMismatch;
 	InExistingPackage->Rename(*MakeUniqueObjectName(Cast<UPackage>(InExistingPackage->GetOuter()), UPackage::StaticClass(), *FString::Printf(TEXT("%s_DEADPACKAGE"), *InExistingPackage->GetName())).ToString(), nullptr, PkgRenameFlags);
 	MarkPackageReplaced(InExistingPackage);
 	UPackage* NewPackage = LoadPackage(Cast<UPackage>(InExistingPackage->GetOuter()), *ExistingPackageName, InLoadFlags);
 	if (!NewPackage)
 	{
-		UE_LOG(LogUObjectGlobals, Warning, TEXT("ReloadPackage cannot reload '%s' as the new package failed to load. The old package will be restored."), *ExistingPackageName);
+		UE_LOGF(LogUObjectGlobals, Warning, "ReloadPackage cannot reload '%ls' as the new package failed to load. The old package will be restored.", *ExistingPackageName);
 
 		// Make sure that the failed load attempt hasn't left any objects behind that would prevent the rename
 		if (UPackage* FailedPackage = FindObject<UPackage>(Cast<UPackage>(InExistingPackage->GetOuter()), *ExistingPackageName))
@@ -529,11 +529,11 @@ TSharedPtr<FPackageReloadedEvent> GeneratePackageReloadEvent(UPackage* InExistin
 			}
 			else if (ExistingObject->HasAnyFlags(RF_Transient))
 			{
-				UE_LOG(LogUObjectGlobals, Display, TEXT("ReloadPackage failed to find a replacement object for '%s' (transient) in the new package '%s'. Any existing references to this object will be nulled out."), *ExistingObject->GetPathName(InExistingPackage), *InNewPackage->GetName());
+				UE_LOGF(LogUObjectGlobals, Display, "ReloadPackage failed to find a replacement object for '%ls' (transient) in the new package '%ls'. Any existing references to this object will be nulled out.", *ExistingObject->GetPathName(InExistingPackage), *InNewPackage->GetName());
 			}
 			else
 			{
-				UE_LOG(LogUObjectGlobals, Warning, TEXT("ReloadPackage failed to find a replacement object for '%s' in the new package '%s'. Any existing references to this object will be nulled out."), *ExistingObject->GetPathName(InExistingPackage), *InNewPackage->GetName());
+				UE_LOGF(LogUObjectGlobals, Warning, "ReloadPackage failed to find a replacement object for '%ls' in the new package '%ls'. Any existing references to this object will be nulled out.", *ExistingObject->GetPathName(InExistingPackage), *InNewPackage->GetName());
 			}
 		}
 
@@ -615,13 +615,6 @@ void ReloadPackages(const TArrayView<FReloadPackageData>& InPackagesToReload, TA
 {
 	FPackageReferencersHelper PackageReferencersHelper(InPackagesToReload);
 
-	// Interdependencies between packages (in particular Blueprints) make it unsafe to run this logic in batches. 
-	// There are a number of edge cases that would have to be addressed if the batching logic were to be re-enabled, but 
-	// most likely the blueprint reparenting step would have to take in a TMap<UObject*, UObject*> that it could update
-	// when it decided that it needed to replace an instance due to hierarchy changes (e.g. class layout changing
-	// due to SuperStruct changes). For now, just process assets in a batch size of 1:
-	InNumPackagesPerBatch = 1;
-
 	FString Msg;
 	Msg.Append(FString::Printf(TEXT("Reloading %d Package(s):"), InPackagesToReload.Num()));
 	const int32 MAX_PACKAGES_TO_LOG = 10;
@@ -631,7 +624,7 @@ void ReloadPackages(const TArrayView<FReloadPackageData>& InPackagesToReload, TA
 		Msg.Append(TEXT("\n"));
 		Msg.Append(FString::Printf(TEXT("\tAsset Name: %s"), *ReloadPackageData.PackageToReload->GetName()));
 	}
-	UE_LOG(LogUObjectGlobals, Log, TEXT("%s"), *Msg);
+	UE_LOGF(LogUObjectGlobals, Log, "%ls", *Msg);
 
 	FScopedSlowTask ReloadingPackagesSlowTask((float)InPackagesToReload.Num(), NSLOCTEXT("CoreUObject", "ReloadingPackages", "Reloading Packages"));
 	ReloadingPackagesSlowTask.MakeDialogDelayed(3.0f);
@@ -697,7 +690,12 @@ void ReloadPackages(const TArrayView<FReloadPackageData>& InPackagesToReload, TA
 				UPackage* NewPackage = NewPackages.Refs[PackageIndex].Package;
 				NewPackages.Refs[PackageIndex].EventData = PackageReloadInternal::GeneratePackageReloadEvent(ExistingPackage, NewPackage);
 
-				const bool bEndBatch = (PackageIndex == (BatchStartIndex + InNumPackagesPerBatch)) || (ExistingPackage && ExistingPackage->ContainsMap());
+				// Interdependencies between packages (in particular Blueprints) make it unsafe to run this logic in batches. 
+				// There are a number of edge cases that would have to be addressed if the batching logic were to be re-enabled, but 
+				// most likely the blueprint reparenting step would have to take in a TMap<UObject*, UObject*> that it could update
+				// when it decided that it needed to replace an instance due to hierarchy changes (e.g. class layout changing
+				// due to SuperStruct changes). For now, just process assets in a batch size of 1:
+				const bool bEndBatch = true; //(PackageIndex == (BatchStartIndex + InNumPackagesPerBatch - 1)) || (ExistingPackage && ExistingPackage->ContainsMap());
 				if (bEndBatch)
 				{
 					++PackageIndex; // We still need to move on-to the next package for the next batch
@@ -817,7 +815,11 @@ void ReloadPackages(const TArrayView<FReloadPackageData>& InPackagesToReload, TA
 					NewPackages.Refs[BatchPackageIndex].EventData.Reset();
 				}
 			}
-			CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+
+			if (PackageIndex > 0 && (PackageIndex % InNumPackagesPerBatch) == 0)
+			{
+				CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+			}
 
 			FCoreUObjectDelegates::OnPackageReloaded.Broadcast(EPackageReloadPhase::PostBatchPostGC, nullptr);
 		}
@@ -832,6 +834,8 @@ void ReloadPackages(const TArrayView<FReloadPackageData>& InPackagesToReload, TA
 			Package->SetDirtyFlag(false);
 		}
 	}, false);
+	
+	CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
 
 	// Finalization and error reporting
 	OutReloadedPackages.Reserve(ExistingPackages.Refs.Num());
@@ -846,7 +850,7 @@ void ReloadPackages(const TArrayView<FReloadPackageData>& InPackagesToReload, TA
 		// Report any old packages that failed to purge
 		if (ExistingPackage && NewPackage)
 		{
-			UE_LOG(LogUObjectGlobals, Warning, TEXT("ReloadPackage failed to purge the old package '%s'. This is unexpected, and likely means that it was still externally referenced."), *ExistingPackage->GetName());
+			UE_LOGF(LogUObjectGlobals, Warning, "ReloadPackage failed to purge the old package '%ls'. This is unexpected, and likely means that it was still externally referenced.", *ExistingPackage->GetName());
 
 			const bool bDumpExternalReferences = DO_GUARD_SLOW || (WITH_EDITOR && GIsEditor);
 			if (bDumpExternalReferences)
@@ -856,7 +860,7 @@ void ReloadPackages(const TArrayView<FReloadPackageData>& InPackagesToReload, TA
 				//{
 				//	PackageReloadInternal::DumpExternalReferences(InExistingObject, ExistingPackage);
 				//	return true; // continue
-				//}, true, RF_NoFlags, EInternalObjectFlags::Garbage);
+				//}, EGetObjectsFlags::IncludeNestedObjects, RF_NoFlags, EInternalObjectFlags::Garbage);
 			}
 		}
 	}

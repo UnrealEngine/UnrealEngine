@@ -6,7 +6,6 @@
 #include "NiagaraDataChannelCommon.h"
 #include "NiagaraWorldManager.h"
 #include "NiagaraComponent.h"
-#include "NiagaraDataChannelCommon.h"
 #include "NiagaraDataChannelData.h"
 #include "NiagaraFunctionLibrary.h"
 
@@ -18,7 +17,7 @@ namespace NDCMapLocal
 	static FAutoConsoleVariableRef CVarEntryPoolInitialSize(TEXT("fx.Niagara.DataChannels.NDCMapBase.InitialSize"), EntryPoolInitialSize, TEXT("The initial size of the entry pool for NDC Map types."), ECVF_Default);
 
 	float EntryPoolUnusedCleanTime = 60.0f;
-	static FAutoConsoleVariableRef CVarEntryPoolUnusedCleanTime(TEXT("fx.Niagara.DataChannels.NDCMapBase.FreeUnusedTime"), EntryPoolUnusedCleanTime, TEXT("Time in seconds we keep unused entires in the pool."), ECVF_Default);
+	static FAutoConsoleVariableRef CVarEntryPoolUnusedCleanTime(TEXT("fx.Niagara.DataChannels.NDCMapBase.FreeUnusedTime"), EntryPoolUnusedCleanTime, TEXT("Time in seconds we keep unused entries in the pool."), ECVF_Default);
 }
 
 //////////////////////////////////////////////////////////////////////////
@@ -71,11 +70,11 @@ void UNiagaraDataChannelHandler_MapBase::BeginFrame(float DeltaTime)
 	for(auto It = ActiveEntries.CreateIterator(); It; ++It)
 	{
 		FNDCMapEntry& Entry = EntryPool[It.Value()];
-		 if (Entry.Get().BeginFrame(DeltaTime, OwningWorld, It.Key()) == false)
+		if (Entry.Get().BeginFrame(DeltaTime, OwningWorld, It.Key()) == false)
  		{
  			//This entry is done with so reset it and return to the free entries.
  
- 			//Fist clear our it's spawned components.
+ 			// First clear our it's spawned components.
  			for(TObjectPtr<UNiagaraComponent> SpawnedSystem : Entry.Get().SpawnedComponents)
  			{
  				if(SpawnedSystem)
@@ -146,7 +145,12 @@ void UNiagaraDataChannelHandler_MapBase::Tick(float DeltaTime, ETickingGroup Tic
 FNiagaraDataChannelDataPtr UNiagaraDataChannelHandler_MapBase::FindData(FNDCAccessContextInst& AccessContext, ENiagaraResourceAccess AccessType)
 {
 	FNDCMapEntry& Entry = FindOrAddEntry(AccessContext);
-	return Entry.Get().GetData();
+
+	if(Entry.IsValid())
+	{
+		return Entry.Get().GetData();
+	}
+	return nullptr;
 }
 
 UObject* UNiagaraDataChannelHandler_MapBase::GetSystemToSpawn(FNDCAccessContextInst& AccessContext)const
@@ -164,9 +168,10 @@ void UNiagaraDataChannelHandler_MapBase::GenerateKey(FNDCAccessContextInst& Acce
 	const FNDCAccessContext_MapBase& TypedContext = AccessContext.GetChecked<FNDCAccessContext_MapBase>();
 
 	// We write our systems into the key so that all users can use a single NDC that has internally distinct buckets for different handler systems.
-	if(IsValid(TypedContext.SystemToSpawn))
+	const UObject* SystemToSpawn = GetSystemToSpawn(AccessContext);
+	if(IsValid(SystemToSpawn))
 	{
-		KeyWriter << TypedContext.SystemToSpawn->GetFName();
+		KeyWriter << SystemToSpawn->GetFName();
 	}
 }
 
@@ -177,79 +182,102 @@ FNDCMapEntry& UNiagaraDataChannelHandler_MapBase::FindOrAddEntry(FNDCAccessConte
 	//Clear out any transient output data from our context.
 	//TODO; Should possibly use virtual or iterate over properties to clear out all transient output properties here.
 	TypedContext.SpawnedSystems.Reset();
-
+	FNDCMapEntry* Ret = nullptr;
+	int32 NumSpawnedSystems = 0;
 	if (TypedContext.bIsAutoLinkingSystem)
 	{
 		//Only Niagara Components spawned by this NDC should be setting this flag. It is purely to allow auto-linking back to the originating NDC data without the need for generating a key.
-		if(UNiagaraComponent* OwnerComp = Cast<UNiagaraComponent>(TypedContext.GetOwner()))
+		if (UNiagaraComponent* OwnerComp = Cast<UNiagaraComponent>(TypedContext.GetOwner()))
 		{
 			if (CurrentlyInitializingEntry)
 			{
 				if (CurrentlyInitializingEntry->Get().SpawnedComponents.Contains(OwnerComp))
 				{
 					//The currently initializing entry spawned this component so just return this entry.
-					return *CurrentlyInitializingEntry;
+					Ret = CurrentlyInitializingEntry;
 				}
 			}
 			else
 			{
 				//Even if we're not currently activating an entry, this might be a handler system.
 				//Use the reverse mapping to find it without needing to do a full key gen.
-				if(int32* FoundEntryIdx = SpawnedComponentsToActiveEntry.Find(OwnerComp))
+				if (int32* FoundEntryIdx = SpawnedComponentsToActiveEntry.Find(OwnerComp))
 				{
 					check(EntryPool[*FoundEntryIdx].Get().SpawnedComponents.Contains(OwnerComp));
-					return EntryPool[*FoundEntryIdx];
+					Ret = &EntryPool[*FoundEntryIdx];
 				}
 			}
 		}
 	}
-
-	//Generate the key for this Access Context. Each child class will implement this as needed.
-	FNDCMapKey Key;
-	FNDCMapKeyWriter KeyWriter(Key);
-	GenerateKey(AccessContext, KeyWriter);
-
-	int32* ActiveEntry = ActiveEntries.Find(Key);
-	if(ActiveEntry)
-	{
-		return EntryPool[*ActiveEntry];
-	}
 	else
 	{
-		int32 NewEntryIdx = INDEX_NONE;
-		if (FreeEntries.Num() > 0)
-		{
-			NewEntryIdx = FreeEntries.Pop();
+		//Generate the key for this Access Context. Each child class will implement this as needed.
+		FNDCMapKey Key;
+		FNDCMapKeyWriter KeyWriter(Key);
+		GenerateKey(AccessContext, KeyWriter);
+
+		int32* ActiveEntry = ActiveEntries.Find(Key);
+		if (ActiveEntry)
+		{					
+			Ret = &EntryPool[*ActiveEntry];
 		}
-		else
+		else if (!TypedContext.bIsAutoLinkingSystem)//Don't create new entries for auto linking Niagara systems.
 		{
-			NewEntryIdx = EntryPool.Num();
-			EntryPool.Emplace(GetMapEntryType());
-		}
-
-		check(NewEntryIdx != INDEX_NONE);
-		FNDCMapEntry* RetEntry = &EntryPool[NewEntryIdx];
-		check(RetEntry);
-		ActiveEntries.Add(Key) = NewEntryIdx;
-
-		//Init the new entry.
-		//Cache off the currently initializing entry so we can retreive it easily should the entry spawn any systems that re-enter FindData() and need to quickly find their spawning NDC data.
-		CurrentlyInitializingEntry = RetEntry;
-
-		RetEntry->Get().Init(AccessContext, this, Key);
-
-		CurrentlyInitializingEntry = nullptr;
-
-		//Add any spawned components to the reverse lookup map.
-		for (const FNDCSpawnedSystemRef& WeakSpawned : TypedContext.SpawnedSystems)
-		{
-			if (UNiagaraComponent* Spawned = WeakSpawned.Get())
+			int32 NewEntryIdx = INDEX_NONE;
+			if (FreeEntries.Num() > 0)
 			{
-				SpawnedComponentsToActiveEntry.Add(Spawned) = NewEntryIdx;
+				NewEntryIdx = FreeEntries.Pop();
 			}
+			else
+			{
+				NewEntryIdx = EntryPool.Num();
+				EntryPool.Emplace(GetMapEntryType(), NewEntryIdx);
+			}
+
+			check(NewEntryIdx != INDEX_NONE);
+			FNDCMapEntry* RetEntry = &EntryPool[NewEntryIdx];
+			check(RetEntry);
+			ActiveEntries.Add(Key) = NewEntryIdx;
+
+			//Init the new entry.
+			//Cache off the currently initializing entry so we can retreive it easily should the entry spawn any systems that re-enter FindData() and need to quickly find their spawning NDC data.
+			CurrentlyInitializingEntry = RetEntry;
+
+			RetEntry->Get().Init(AccessContext, this, Key);
+
+			NumSpawnedSystems = TypedContext.SpawnedSystems.Num();
+			CurrentlyInitializingEntry = nullptr;
+
+			//Add any spawned components to the reverse lookup map.
+			for (const FNDCSpawnedSystemRef& WeakSpawned : TypedContext.SpawnedSystems)
+			{
+				if (UNiagaraComponent* Spawned = WeakSpawned.Get())
+				{
+					SpawnedComponentsToActiveEntry.Add(Spawned) = NewEntryIdx;
+				}
+			}
+			Ret = RetEntry;
 		}
-		return *RetEntry;
 	}
+	
+	if(Ret)
+	{
+		//Return any existing systems if needed.
+		FNDCMapEntryBase& TypedEntry = Ret->Get<FNDCMapEntryBase>();
+		if(TypedContext.bReturnExistingSystems)
+		{
+			//Any newly spawned systems are added in entry init. If we need all systems, add the rest now.
+			const TArray<TObjectPtr<UNiagaraComponent>>& EntrySystems = TypedEntry.GetSpawnedSystems();
+			for(int32 i=0; i < EntrySystems.Num() - NumSpawnedSystems; ++i)
+			{
+				TypedContext.SpawnedSystems.Add(EntrySystems[i].Get());
+			}			
+		}
+		return *Ret;
+	}
+
+	static FNDCMapEntry Dummy;
+	return Dummy;
 }
 
 //////////////////////////////////////////////////////////////////////////
@@ -289,6 +317,7 @@ void FNDCMapEntryBase::Cleanup()
 
 bool FNDCMapEntryBase::BeginFrame(float DeltaTime, FNiagaraWorldManager* OwningWorld, const FNDCMapKey& Key)
 {
+	check(OwningWorld && OwningWorld->GetWorld());
 	LastUsedTime = OwningWorld->GetWorld()->GetRealTimeSeconds();
 	bool bInUse = false;
 	if (Data)
@@ -330,7 +359,7 @@ void FNDCMapEntryBase::Tick(float DeltaTime, ETickingGroup TickGroup, FNiagaraWo
 	}
 }
 
-UNiagaraComponent* FNDCMapEntryBase::SpawnSystem(FNDCAccessContext_MapBase& AccessContext, UObject* System, USceneComponent* AttacheParent, FVector Location, FVector BoundExtents, bool bActivate)
+UNiagaraComponent* FNDCMapEntryBase::SpawnSystem(FNDCAccessContext_MapBase& AccessContext, UObject* System, USceneComponent* AttachParent, FVector Location, FVector BoundExtents, bool bActivate)
 {
 	UNiagaraComponent* NewComp = nullptr;
 	auto SpawnSys = [&](UNiagaraSystem* Sys)
@@ -345,9 +374,9 @@ UNiagaraComponent* FNDCMapEntryBase::SpawnSystem(FNDCAccessContext_MapBase& Acce
 			SpawnParams.SystemTemplate = Sys;
 			SpawnParams.WorldContextObject = Owner->GetWorld();
 
-			if (AttacheParent)
+			if (AttachParent)
 			{
-				SpawnParams.AttachToComponent = AttacheParent;
+				SpawnParams.AttachToComponent = AttachParent;
 				SpawnParams.LocationType = EAttachLocation::SnapToTarget;
 				NewComp = UNiagaraFunctionLibrary::SpawnSystemAttachedWithParams(SpawnParams);
 			}
@@ -378,9 +407,9 @@ UNiagaraComponent* FNDCMapEntryBase::SpawnSystem(FNDCAccessContext_MapBase& Acce
 	{
 		SpawnSys(NiagaraSystem);
 	}
-	else if(UNiagaraSystemCollection* SystemCollecton = Cast<UNiagaraSystemCollection>(System))
+	else if(UNiagaraSystemCollection* SystemCollection = Cast<UNiagaraSystemCollection>(System))
 	{
-		for(UNiagaraSystem* Sys : SystemCollecton->GetSystems())
+		for(UNiagaraSystem* Sys : SystemCollection->GetSystems())
 		{
 			SpawnSys(Sys);
 		}

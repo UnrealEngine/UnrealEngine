@@ -177,7 +177,7 @@ public:
 			return true;
 		}
 
-		UE_LOG(LogPlayMapInPIE, Error, TEXT("Failed to start the %s map (possibly due to BP compilation issues)"), *MapPackageName);
+		UE_LOGF(LogPlayMapInPIE, Error, "Failed to start the %ls map (possibly due to BP compilation issues)", *MapPackageName);
 		return false;
 	}
 
@@ -208,7 +208,7 @@ void OpenMap(const TArray<FString>& Args)
 {
 	if (Args.Num() != 1)
 	{
-		UE_LOG(LogConsoleResponse, Display, TEXT("Automate.OpenMap failed, the number of arguments is wrong.  Automate.OpenMap MapObjectPath\n"));
+		UE_LOGF(LogConsoleResponse, Display, "Automate.OpenMap failed, the number of arguments is wrong.  Automate.OpenMap MapObjectPath\n");
 		return;
 	}
 

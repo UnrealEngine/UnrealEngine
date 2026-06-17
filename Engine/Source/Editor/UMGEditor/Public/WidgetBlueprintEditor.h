@@ -445,8 +445,11 @@ private:
 	/** Update the name of a track to reflect changes in bindings */
 	UE_API void UpdateTrackName(FGuid ObjectId);
 
-	/* Called after changing dynamic binding properties*/
+	/** Called after changing dynamic binding properties*/
 	UE_API void OnFinishedChangingDynamicBindingProperties(const FPropertyChangedEvent& ChangeEvent, TSharedPtr<FStructOnScope> ValueStruct, FGuid ObjectId);
+
+	/** If editing the matching widget blueprint, sets the blueprint's current debug instance to the given object. */
+	void OnDebugObjectAccess(UObject* DebugObject);
 
 private:
 	/** The preview scene that owns the preview GUI */

@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Threading;
 using System.Threading.Tasks;
 using EpicGames.Core;
 using EpicGames.UHT.Utils;
@@ -69,99 +70,130 @@ namespace UnrealBuildTool
 		private readonly ILogger Logger;
 		public TargetMakefile Makefile { get; }
 
-		private List<Task> WriteTasks = new();
+		public FileHashCache FileHashCache { get; }
 
-		public TargetMakefileBuilder(TargetMakefile InMakefile, ILogger InLogger)
+		private readonly ConcurrentBag<Task> WriteTasks = new();
+
+		public TargetMakefileBuilder(TargetMakefile InMakefile, FileHashCache fileHashCache, ILogger InLogger)
 		{
 			Logger = InLogger;
+			FileHashCache = fileHashCache;
 			Makefile = InMakefile;
 		}
 
 		/// <inheritdoc/>
 		public void AddAction(IExternalAction Action)
 		{
-			Makefile.Actions.Add(Action);
+			lock (Makefile.Actions)
+			{
+				Makefile.Actions.Add(Action);
+			}
 		}
 
 		/// <inheritdoc/>
 		public void CreateIntermediateTextFile(FileItem FileItem, string Contents, bool AllowAsync = true)
 		{
-			if (AllowAsync)
-			{
-				WriteTasks.Add(Task.Run(() =>
-				{
-					Utils.WriteFileIfChanged(FileItem.Location, Contents, Logger);
-				}));
-			}
-			else
-			{
-				Utils.WriteFileIfChanged(FileItem.Location, Contents, Logger);
-			}
+			AddInternalDependency(FileItem);
 
-			Makefile.InternalDependencies.Add(FileItem);
+			Task? task = FileHashCache.WriteFileIfChanged(FileItem, Contents, Logger, AllowAsync);
+			if (task != null)
+			{
+				WriteTasks.Add(task);
+			}
 		}
 
 		/// <inheritdoc/>
 		public void CreateIntermediateTextFile(FileItem FileItem, IEnumerable<string> ContentLines, bool AllowAsync = true)
 		{
-			if (AllowAsync)
+			AddInternalDependency(FileItem);
+
+			Task? task = FileHashCache.WriteFileIfChanged(FileItem, ContentLines, Logger, AllowAsync);
+			if (task != null)
 			{
-				WriteTasks.Add(Task.Run(() =>
-				{
-					Utils.WriteFileIfChanged(FileItem, ContentLines, Logger);
-				}));
+				WriteTasks.Add(task);
 			}
-			else
-			{
-				Utils.WriteFileIfChanged(FileItem.Location, ContentLines, Logger);
-			}
-			// Reset the file info, in case it already knows about the old file
-			Makefile.InternalDependencies.Add(FileItem);
 		}
 
 		/// <inheritdoc/>
 		public void AddSourceDir(DirectoryItem SourceDir)
 		{
-			Makefile.SourceDirectories.Add(SourceDir);
+			lock (Makefile.SourceDirectories)
+			{
+				Makefile.SourceDirectories.Add(SourceDir);
+			}
 		}
 
 		/// <inheritdoc/>
 		public void AddSourceFiles(DirectoryItem SourceDir, FileItem[] SourceFiles)
 		{
-			Makefile.DirectoryToSourceFiles[SourceDir] = SourceFiles.Select(fi => new TargetMakefileSourceFileInfo(fi)).ToArray();
+			lock (Makefile.DirectoryToSourceFiles)
+			{
+				Makefile.DirectoryToSourceFiles[SourceDir] = SourceFiles.Select(fi => new TargetMakefileSourceFileInfo(fi)).ToArray();
+			}
 		}
 
 		/// <inheritdoc/>
 		public virtual void AddHeaderFiles(FileItem[] HeaderFiles)
 		{
-			Makefile.HeaderFiles.UnionWith(HeaderFiles);
+			lock (Makefile.HeaderFiles)
+			{
+				Makefile.HeaderFiles.UnionWith(HeaderFiles);
+			}
 		}
 
 		/// <inheritdoc/>
 		public void AddDiagnostic(string Message)
 		{
-			if (!Makefile.Diagnostics.Contains(Message))
+			lock (Makefile.Diagnostics)
 			{
-				Makefile.Diagnostics.Add(Message);
+				if (!Makefile.Diagnostics.Contains(Message))
+				{
+					Makefile.Diagnostics.Add(Message);
+				}
 			}
 		}
 
 		/// <inheritdoc/>
 		public void AddFileToWorkingSet(FileItem File)
 		{
-			Makefile.WorkingSet.Add(File);
+			lock (Makefile.WorkingSet)
+			{
+				Makefile.WorkingSet.Add(File);
+			}
 		}
 
 		/// <inheritdoc/>
 		public void AddCandidateForWorkingSet(FileItem File)
 		{
-			Makefile.CandidatesForWorkingSet.Add(File);
+			lock (Makefile.CandidatesForWorkingSet)
+			{
+				Makefile.CandidatesForWorkingSet.Add(File);
+			}
 		}
 
 		/// <inheritdoc/>
 		public void SetOutputItemsForModule(string ModuleName, FileItem[] OutputItems)
 		{
-			Makefile.ModuleNameToOutputItems[ModuleName] = OutputItems;
+			lock (Makefile.ModuleNameToOutputItems)
+			{
+				Makefile.ModuleNameToOutputItems[ModuleName] = OutputItems;
+			}
+		}
+
+		public void AddOutputFiles(IEnumerable<FileItem> OutputFiles)
+		{
+			lock (Makefile.OutputItems)
+			{
+				Makefile.OutputItems.AddRange(OutputFiles);
+			}
+		}
+
+		public void AddInternalDependency(FileItem Dependency)
+		{
+			lock (Makefile.InternalDependencies)
+			{
+				Makefile.InternalDependencies.Add(Dependency);
+			}
 		}
 
 		internal void WaitOnWriteTasks()
@@ -193,7 +225,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Additional diagnostic output to print before building this target (toolchain version, etc...)
 		/// </summary>
-		public List<string> Diagnostics = new List<string>();
+		public List<string> Diagnostics;
 
 		/// <summary>
 		/// Any additional information about the build environment which the platform can use to invalidate the makefile
@@ -274,6 +306,11 @@ namespace UnrealBuildTool
 		/// Targets which should be build before building anything
 		/// </summary>
 		public TargetInfo[] PreBuildTargets = Array.Empty<TargetInfo>();
+
+		/// <summary>
+		/// LogEvents captured during makefile creation
+		/// </summary>
+		public LogEvent[] LogEvents;
 
 		/// <summary>
 		/// Every action in the action graph
@@ -448,6 +485,7 @@ namespace UnrealBuildTool
 			this.UbtPlugins = UbtPlugins;
 			this.EnabledUbtPlugins = EnabledUbtPlugins;
 			this.EnabledUhtPlugins = EnabledUhtPlugins;
+			LogEvents = Array.Empty<LogEvent>();
 			Actions = new List<IExternalAction>();
 			OutputItems = new List<FileItem>();
 			ModuleNameToOutputItems = new Dictionary<string, FileItem[]>(StringComparer.OrdinalIgnoreCase);
@@ -467,9 +505,9 @@ namespace UnrealBuildTool
 			InternalDependencies = new HashSet<FileItem>();
 			PlatformSDKInfo = new Dictionary<string, string>();
 
-			UbaDisallowedPaths = [.. EpicGames.UBA.Utils.DisallowedPaths.Select(DirectoryItem.GetItemByPath)];
-			UbaCrossArchitecturePaths = new(EpicGames.UBA.Utils.CrossArchitecturePaths.Select(x => new KeyValuePair<DirectoryItem, DirectoryItem>(DirectoryItem.GetItemByPath(x.Key), DirectoryItem.GetItemByPath(x.Value))));
-			UbaPathHashes = new(EpicGames.UBA.Utils.PathHashes.Select(x => new KeyValuePair<DirectoryItem, string>(DirectoryItem.GetItemByPath(x.Key), x.Value)));
+			UbaDisallowedPaths = [.. EpicGames.UBA.Utils.DisallowedPaths.Select(DirectoryItem.GetItemByDirectoryReference)];
+			UbaCrossArchitecturePaths = new(EpicGames.UBA.Utils.CrossArchitecturePaths.Select(x => new KeyValuePair<DirectoryItem, DirectoryItem>(DirectoryItem.GetItemByDirectoryReference(x.Key), DirectoryItem.GetItemByDirectoryReference(x.Value))));
+			UbaPathHashes = new(EpicGames.UBA.Utils.PathHashes.Select(x => new KeyValuePair<DirectoryItem, string>(DirectoryItem.GetItemByDirectoryReference(x.Key), x.Value)));
 
 			RegisterUBAHandlers();
 		}
@@ -500,6 +538,7 @@ namespace UnrealBuildTool
 			UHTAdditionalArguments = Reader.ReadArray(() => Reader.ReadString())!;
 			PreBuildScripts = Reader.ReadArray(() => Reader.ReadFileReference())!;
 			PreBuildTargets = Reader.ReadArray(() => new TargetInfo(Reader))!;
+			LogEvents = Reader.ReadArray(() => Reader.ReadLogEvent())!;
 			Actions = Reader.ReadList(() => Reader.ReadAction())!;
 			EnvironmentVariables = Reader.ReadList(() => Tuple.Create(Reader.ReadString(), Reader.ReadString()))!;
 			OutputItems = Reader.ReadList(() => Reader.ReadFileItem())!;
@@ -527,14 +566,14 @@ namespace UnrealBuildTool
 			UbaPathHashes = Reader.ReadDictionary(() => Reader.ReadDirectoryItem()!, () => Reader.ReadString())!;
 			MemoryPerActionGB = Reader.ReadDouble();
 
-			EpicGames.UBA.Utils.RegisterDisallowedPaths([.. UbaDisallowedPaths.Where(x => x.Exists).Select(x => x.FullName)]);
+			EpicGames.UBA.Utils.RegisterDisallowedPaths([.. UbaDisallowedPaths.Where(x => x.Exists).Select(x => x.Location)]);
 			foreach (KeyValuePair<DirectoryItem, DirectoryItem> item in UbaCrossArchitecturePaths.Where(x => x.Key.Exists && x.Value.Exists))
 			{
-				EpicGames.UBA.Utils.RegisterCrossArchitecturePath(item.Key.FullName, item.Value.FullName);
+				EpicGames.UBA.Utils.RegisterCrossArchitecturePath(item.Key.Location, item.Value.Location);
 			}
 			foreach (KeyValuePair<DirectoryItem, string> item in UbaPathHashes.Where(x => x.Key.Exists))
 			{
-				EpicGames.UBA.Utils.RegisterPathHash(item.Key.FullName, item.Value);
+				EpicGames.UBA.Utils.RegisterPathHash(item.Key.Location, item.Value);
 			}
 
 			RegisterUBAHandlers();
@@ -542,9 +581,29 @@ namespace UnrealBuildTool
 
 		void RegisterUBAHandlers()
 		{
-			EpicGames.UBA.Utils.DisallowedPathRegistered += (sender, e) => UbaDisallowedPaths.UnionWith(e.Paths.Select(DirectoryItem.GetItemByPath));
-			EpicGames.UBA.Utils.CrossArchitecturePathRegistered += (sender, e) => UbaCrossArchitecturePaths.Add(DirectoryItem.GetItemByPath(e.Path), DirectoryItem.GetItemByPath(e.CrossPath));
-			EpicGames.UBA.Utils.PathHashRegistered += (sender, e) => UbaPathHashes.Add(DirectoryItem.GetItemByPath(e.Path), e.Hash);
+			EpicGames.UBA.Utils.DisallowedPathRegistered += (sender, e) =>
+			{
+				lock (UbaDisallowedPaths)
+				{
+					UbaDisallowedPaths.UnionWith(e.Paths.Select(DirectoryItem.GetItemByDirectoryReference));
+				}
+			};
+
+			EpicGames.UBA.Utils.CrossArchitecturePathRegistered += (sender, e) =>
+			{
+				lock (UbaCrossArchitecturePaths)
+				{
+					UbaCrossArchitecturePaths.TryAdd(DirectoryItem.GetItemByDirectoryReference(e.Path), DirectoryItem.GetItemByDirectoryReference(e.CrossPath));
+				}
+			};
+
+			EpicGames.UBA.Utils.PathHashRegistered += (sender, e) =>
+			{
+				lock (UbaPathHashes)
+				{
+					UbaPathHashes.TryAdd(DirectoryItem.GetItemByDirectoryReference(e.Path), e.Hash);
+				}
+			};
 		}
 
 		/// <summary>
@@ -571,6 +630,7 @@ namespace UnrealBuildTool
 			Writer.WriteArray(UHTAdditionalArguments, Item => Writer.WriteString(Item));
 			Writer.WriteArray(PreBuildScripts, Item => Writer.WriteFileReference(Item));
 			Writer.WriteArray(PreBuildTargets, Item => Item.Write(Writer));
+			Writer.WriteArray(LogEvents, Item => Writer.WriteLogEvent(Item));
 			Writer.WriteList(Actions, x => Writer.WriteAction(x));
 			Writer.WriteList(EnvironmentVariables, x =>
 			{
@@ -711,6 +771,7 @@ namespace UnrealBuildTool
 			TargetMakefile Makefile;
 			using (GlobalTracer.Instance.BuildSpan("Loading makefile").StartActive())
 			{
+				using ITimelineEvent _ = Timeline.ScopeEvent("LoadMakefile");
 				try
 				{
 					using (BinaryArchiveReader Reader = new BinaryArchiveReader(MakefilePath))
@@ -736,7 +797,7 @@ namespace UnrealBuildTool
 				}
 				catch (Exception Ex)
 				{
-					Logger.LogWarning("Failed to read makefile: {ExMessage}", Ex.Message);
+					Logger.LogInformation("Failed to read makefile {File}: {ExMessage}", MakefilePath.FullName, Ex.Message);
 					Logger.LogDebug(Ex, "Exception: {Ex}", Ex.ToString());
 					ReasonNotLoaded = "couldn't read existing makefile";
 					return null;
@@ -758,7 +819,7 @@ namespace UnrealBuildTool
 				foreach (FileReference Manifest in Makefile.AdditionalArguments!
 					.Where(x => x.StartsWith("-Manifest=", StringComparison.OrdinalIgnoreCase))
 					.Select(x => FileReference.FromString(x.Substring("-Manifest=".Length).Trim('"').Trim('\'')))
-					.Where(x => x != null))
+					.OfType<FileReference>())
 				{
 					if (!FileReference.Exists(Manifest))
 					{
@@ -791,6 +852,8 @@ namespace UnrealBuildTool
 
 				// Check to see if the number of plugins changed
 				{
+					using ITimelineEvent _ = Timeline.ScopeEvent("FindPlugins");
+
 					FileReference[] Plugins = EnumPluginsTask.Result;
 
 					if ((Plugins != null) != (Makefile.UbtPlugins != null) ||
@@ -838,140 +901,215 @@ namespace UnrealBuildTool
 		/// <returns>True if the makefile is valid, false otherwise</returns>
 		public static bool IsValidForSourceFiles(TargetMakefile Makefile, FileReference? ProjectFile, UnrealTargetPlatform Platform, ISourceFileWorkingSet WorkingSet, ILogger Logger, out string? ReasonNotLoaded)
 		{
+			using ITimelineEvent _ = Timeline.ScopeEvent("MakefileValid");
+
 			using (GlobalTracer.Instance.BuildSpan("TargetMakefile.IsValidForSourceFiles()").StartActive())
 			{
 				// Get the list of excluded folder names for this platform
 				IReadOnlySet<string> ExcludedFolderNames = UEBuildPlatform.GetBuildPlatform(Platform).GetExcludedFolderNames();
 
-				// Load the metadata cache
-				SourceFileMetadataCache MetadataCache = SourceFileMetadataCache.CreateHierarchy(ProjectFile, Logger);
+				string reasonNotLoaded1 = "";
 
-				// Check if any source files have been added or removed
-				foreach ((DirectoryItem InputDirectory, TargetMakefileSourceFileInfo[] SourceFileInfos) in Makefile.DirectoryToSourceFiles)
+				SourceFileMetadataCache? MetadataCache = null;
+
+				Task<bool> checkTask = Task.Run(() =>
 				{
-					if (!InputDirectory.Exists || InputDirectory.LastWriteTimeUtc > Makefile.CreateTimeUtc)
+
+					// Load the metadata cache
+					MetadataCache = SourceFileMetadataCache.CreateHierarchy(ProjectFile, Logger);
+
+					// Check if any source files have been added or removed
+					foreach ((DirectoryItem InputDirectory, TargetMakefileSourceFileInfo[] SourceFileInfos) in Makefile.DirectoryToSourceFiles)
 					{
-						FileItem[] SourceFiles = UEBuildModuleCPP.GetSourceFiles(InputDirectory, Logger);
-						if (SourceFiles.Length < SourceFileInfos.Length)
+						if (!InputDirectory.Exists || InputDirectory.LastWriteTimeUtc > Makefile.CreateTimeUtc)
 						{
-							ReasonNotLoaded = "source file removed";
-							return false;
-						}
-						else if (SourceFiles.Length > SourceFileInfos.Length)
-						{
-							ReasonNotLoaded = "source file added";
-							return false;
-						}
-						else if (SourceFiles.Intersect(SourceFileInfos.Select((sfi) => sfi.SourceFileItem)).Count() != SourceFiles.Length)
-						{
-							ReasonNotLoaded = "source file modified";
-							return false;
-						}
-						else if (!InputDirectory.Exists)
-						{
-							ReasonNotLoaded = "source directory removed";
-							return false;
+							FileItem[] SourceFiles = UEBuildModuleCPP.GetSourceFiles(InputDirectory, Logger);
+							if (SourceFiles.Length < SourceFileInfos.Length)
+							{
+								reasonNotLoaded1 = "source file removed";
+								return false;
+							}
+							else if (SourceFiles.Length > SourceFileInfos.Length)
+							{
+								reasonNotLoaded1 = "source file added";
+								return false;
+							}
+							else if (SourceFiles.Intersect(SourceFileInfos.Select((sfi) => sfi.SourceFileItem)).Count() != SourceFiles.Length)
+							{
+								reasonNotLoaded1 = "source file modified";
+								return false;
+							}
+							else if (!InputDirectory.Exists)
+							{
+								reasonNotLoaded1 = "source directory removed";
+								return false;
+							}
+
+							foreach (DirectoryItem Directory in InputDirectory.EnumerateDirectories())
+							{
+								if (!Makefile.DirectoryToSourceFiles.ContainsKey(Directory) && ContainsSourceFilesOrHeaders(Directory, ExcludedFolderNames, Logger))
+								{
+									reasonNotLoaded1 = "source directory added";
+									return false;
+								}
+							}
 						}
 
-						foreach (DirectoryItem Directory in InputDirectory.EnumerateDirectories())
+						// Make sure the inlined gen.cpp files didn't change
+						foreach (TargetMakefileSourceFileInfo SourceFileInfo in SourceFileInfos)
 						{
-							if (!Makefile.DirectoryToSourceFiles.ContainsKey(Directory) && ContainsSourceFilesOrHeaders(Directory, ExcludedFolderNames, Logger))
+							int InlineHash = TargetMakefileSourceFileInfo.CalculateInlineGenCppHash(MetadataCache.GetListOfInlinedGeneratedCppFiles(SourceFileInfo.SourceFileItem!));
+							if (SourceFileInfo.InlineGenCppHash != InlineHash)
 							{
-								ReasonNotLoaded = "source directory added";
+								reasonNotLoaded1 = "inlined gen.cpp files changed";
 								return false;
 							}
 						}
 					}
 
-					// Make sure the inlined gen.cpp files didn't change
-					foreach (TargetMakefileSourceFileInfo SourceFileInfo in SourceFileInfos)
+					// Check if any external dependencies have changed. These comparisons are done against the makefile creation time.
+					foreach (FileItem ExternalDependency in Makefile.ExternalDependencies)
 					{
-						int InlineHash = TargetMakefileSourceFileInfo.CalculateInlineGenCppHash(MetadataCache.GetListOfInlinedGeneratedCppFiles(SourceFileInfo.SourceFileItem!));
-						if (SourceFileInfo.InlineGenCppHash != InlineHash)
+						if (!ExternalDependency.Exists)
 						{
-							ReasonNotLoaded = "inlined gen.cpp files changed";
+							Logger.LogDebug("{File} has been deleted since makefile was built.", ExternalDependency.Location);
+							reasonNotLoaded1 = String.Format("{0} deleted", ExternalDependency.Location.GetFileName());
+							return false;
+						}
+						if (ExternalDependency.LastWriteTimeUtc > Makefile.CreateTimeUtc)
+						{
+							Logger.LogDebug("{File} has been modified since makefile was built.", ExternalDependency.Location);
+							reasonNotLoaded1 = String.Format("{0} modified", ExternalDependency.Location.GetFileName());
 							return false;
 						}
 					}
-				}
 
-				// Check if any external dependencies have changed. These comparisons are done against the makefile creation time.
-				foreach (FileItem ExternalDependency in Makefile.ExternalDependencies)
+					return true;
+				});
+
+				bool isValid2 = true;
+				Lock isValidLock2 = new();
+				string reasonNotLoaded2 = "";
+
+				// First collect file timestamps by caching directories. This is much faster than letting each file do a GetFileAttribute
+				List<FileItem> fileItems = new(Makefile.InternalDependencies);
+				fileItems.Sort(static (a, b) => a.Location.CompareTo(b.Location));
+				List<DirectoryItem> dirs = new();
+				DirectoryItem? lastDir = null;
+				foreach (FileItem item in fileItems)
 				{
-					if (!ExternalDependency.Exists)
+					DirectoryItem dir = item.Directory;
+					if (dir != lastDir)
 					{
-						Logger.LogDebug("{File} has been deleted since makefile was built.", ExternalDependency.Location);
-						ReasonNotLoaded = String.Format("{0} deleted", ExternalDependency.Location.GetFileName());
-						return false;
-					}
-					if (ExternalDependency.LastWriteTimeUtc > Makefile.CreateTimeUtc)
-					{
-						Logger.LogDebug("{File} has been modified since makefile was built.", ExternalDependency.Location);
-						ReasonNotLoaded = String.Format("{0} modified", ExternalDependency.Location.GetFileName());
-						return false;
+						dirs.Add(dir);
+						lastDir = dir;
 					}
 				}
+				Parallel2.ForEach(dirs, dir =>
+				{
+					dir.CacheFiles();
+				});
 
 				// Check if any internal dependencies has changed. These comparisons are done against the makefile modified time.
-				foreach (FileItem InternalDependency in Makefile.InternalDependencies)
+				Parallel2.ForEach(Makefile.InternalDependencies, InternalDependency =>
 				{
-					if (!InternalDependency.Exists)
+					if (!InternalDependency.Exists && isValid2)
 					{
-						Logger.LogDebug("{File} has been deleted since makefile was written.", InternalDependency.Location);
-						ReasonNotLoaded = String.Format("{0} deleted", InternalDependency.Location.GetFileName());
-						return false;
+						lock (isValidLock2)
+						{
+							if (isValid2)
+							{
+								isValid2 = false;
+								Logger.LogDebug("{File} has been deleted since makefile was written.", InternalDependency.Location);
+								reasonNotLoaded2 = String.Format("{0} deleted", InternalDependency.Location.GetFileName());
+							}
+						}
 					}
-					if (InternalDependency.LastWriteTimeUtc > Makefile.ModifiedTimeUtc)
+					if (InternalDependency.LastWriteTimeUtc > Makefile.ModifiedTimeUtc && isValid2)
 					{
-						Logger.LogDebug("{File} has been modified since makefile was written.", InternalDependency.Location);
-						ReasonNotLoaded = String.Format("{0} modified", InternalDependency.Location.GetFileName());
-						return false;
+						lock (isValidLock2)
+						{
+							if (isValid2)
+							{
+								isValid2 = false;
+								Logger.LogDebug("{File} has been modified since makefile was written.", InternalDependency.Location);
+								reasonNotLoaded2 = String.Format("{0} modified", InternalDependency.Location.GetFileName());
+							}
+						}
 					}
+				});
+
+				string reasonNotLoaded3 = "";
+
+				bool Func3()
+				{
+					// Check if available Platform SDKs have changed
+					foreach (KeyValuePair<string, string> Pair in Makefile.PlatformSDKInfo)
+					{
+						string value = UEBuildPlatformSDK.GetSDKForPlatform(Pair.Key)?.GetAllSDKInfo().ToString() ?? String.Empty;
+						if (Pair.Value != value)
+						{
+							Logger.LogDebug("Platform SDK {Key} '{Value}' has been modified to '{NewValue}' since makefile was written.", Pair.Key, Pair.Value, !String.IsNullOrEmpty(value) ? value : "Missing");
+							reasonNotLoaded3 = String.Format("Platform SDK {0} modified", Pair.Key);
+							return false;
+						}
+					}
+
+					IEnumerable<DirectoryItem> UbaPaths = [.. Makefile.UbaDisallowedPaths, .. Makefile.UbaPathHashes.Keys, .. Makefile.UbaCrossArchitecturePaths.Keys, .. Makefile.UbaCrossArchitecturePaths.Values];
+					foreach (DirectoryItem item in UbaPaths.Distinct())
+					{
+						if (!item.Exists)
+						{
+							Logger.LogDebug("{Directory} has been deleted since makefile was written.", item.Location);
+							reasonNotLoaded3 = String.Format("{0} deleted", item.Location);
+							return false;
+						}
+					}
+
+					// Check that no new plugins have been added
+					foreach (FileReference PluginFile in PluginsBase.EnumeratePlugins(ProjectFile))
+					{
+						FileItem PluginFileItem = FileItem.GetItemByFileReference(PluginFile);
+						if (!Makefile.PluginFiles.Contains(PluginFileItem))
+						{
+							Logger.LogDebug("{File} has been added", PluginFile.GetFileName());
+							reasonNotLoaded3 = String.Format("{0} has been added", PluginFile.GetFileName());
+							return false;
+						}
+					}
+					return true;
 				}
 
-				// Check if available Platform SDKs have changed
-				foreach (KeyValuePair<string, string> Pair in Makefile.PlatformSDKInfo)
+				bool isValid3 = Func3();
+
+				bool isValid1 = checkTask.Result;
+				if (!isValid1)
 				{
-					string value = UEBuildPlatformSDK.GetSDKForPlatform(Pair.Key)?.GetAllSDKInfo().ToString() ?? String.Empty;
-					if (Pair.Value != value)
-					{
-						Logger.LogDebug("Platform SDK {Key} '{Value}' has been modified to '{NewValue}' since makefile was written.", Pair.Key, Pair.Value, !String.IsNullOrEmpty(value) ? value : "Missing");
-						ReasonNotLoaded = String.Format("Platform SDK {0} modified", Pair.Key);
-						return false;
-					}
+					ReasonNotLoaded = reasonNotLoaded1;
+					return false;
 				}
 
-				IEnumerable<DirectoryItem> UbaPaths = [.. Makefile.UbaDisallowedPaths, .. Makefile.UbaPathHashes.Keys, .. Makefile.UbaCrossArchitecturePaths.Keys, .. Makefile.UbaCrossArchitecturePaths.Values];
-				foreach (DirectoryItem item in UbaPaths.Distinct())
+				if (!isValid2)
 				{
-					if (!item.Exists)
-					{
-						Logger.LogDebug("{Directory} has been deleted since makefile was written.", item.Location);
-						ReasonNotLoaded = String.Format("{0} deleted", item.Location);
-						return false;
-					}
+					ReasonNotLoaded = reasonNotLoaded2;
+					return false;
 				}
 
-				// Check that no new plugins have been added
-				foreach (FileReference PluginFile in PluginsBase.EnumeratePlugins(ProjectFile))
+				if (!isValid3)
 				{
-					FileItem PluginFileItem = FileItem.GetItemByFileReference(PluginFile);
-					if (!Makefile.PluginFiles.Contains(PluginFileItem))
-					{
-						Logger.LogDebug("{File} has been added", PluginFile.GetFileName());
-						ReasonNotLoaded = String.Format("{0} has been added", PluginFile.GetFileName());
-						return false;
-					}
+					ReasonNotLoaded = reasonNotLoaded3;
+					return false;
 				}
 
 				// Find the set of files that contain reflection markup
 				ConcurrentBag<FileItem> NewFilesWithMarkupBag = new ConcurrentBag<FileItem>();
-				using (ThreadPoolWorkQueue Queue = new ThreadPoolWorkQueue())
+				ParallelQueue Queue = new();
 				{
 					foreach (DirectoryItem SourceDirectory in Makefile.SourceDirectories)
 					{
-						Queue.Enqueue(() => FindFilesWithMarkup(SourceDirectory, MetadataCache, ExcludedFolderNames, NewFilesWithMarkupBag, Queue));
+						Queue.Enqueue(() => FindFilesWithMarkup(SourceDirectory, MetadataCache!, ExcludedFolderNames, NewFilesWithMarkupBag, Queue));
 					}
+					Queue.Drain();
 				}
 
 				// Check whether the list has changed
@@ -1055,7 +1193,7 @@ namespace UnrealBuildTool
 		/// <param name="ExcludedFolderNames">Set of folder names to ignore when recursing the directory tree</param>
 		/// <param name="FilesWithMarkup">Receives the set of files which contain reflection markup</param>
 		/// <param name="Queue">Queue to add sub-tasks to</param>
-		static void FindFilesWithMarkup(DirectoryItem Directory, SourceFileMetadataCache MetadataCache, IReadOnlySet<string> ExcludedFolderNames, ConcurrentBag<FileItem> FilesWithMarkup, ThreadPoolWorkQueue Queue)
+		static void FindFilesWithMarkup(DirectoryItem Directory, SourceFileMetadataCache MetadataCache, IReadOnlySet<string> ExcludedFolderNames, ConcurrentBag<FileItem> FilesWithMarkup, ParallelQueue Queue)
 		{
 			if (Directory.TryGetFile(".ubtignore", out FileItem? OutFile))
 			{

@@ -43,11 +43,7 @@
 
 void ClipOccludedPixel(float PixelZ, float SceneZ)
 {
-#if	HAS_INVERTED_Z_BUFFER
 	float ClipDepth = PixelZ - SceneZ;
-#else
-	float ClipDepth = SceneZ - PixelZ;
-#endif
 	clip(ClipDepth);
 }
 

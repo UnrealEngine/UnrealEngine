@@ -26,11 +26,31 @@ public:
 	
 	UE_API TSharedPtr<FStateTreeViewModel> FindViewModel(TNotNull<const UStateTree*> InStateTree) const;
 	UE_API TSharedRef<FStateTreeViewModel> FindOrAddViewModel(TNotNull<UStateTree*> InStateTree);
-	
-	static UE_API bool CompileStateTree(TNotNull<UStateTree*> InStateTree,  FStateTreeCompilerLog& InOutLog);
-	
-	/** Create a StateTreeView widget for the viewmodel. */
+
+	/** Create a state tree view widget for the viewmodel. */
 	static UE_API TSharedRef<SWidget> GetStateTreeView(TSharedRef<FStateTreeViewModel> InViewModel, const TSharedRef<FUICommandList>& TreeViewCommandList);
+	
+	/**
+	 * Compile the state tree asset.
+	 * It will compile the public and internal steps.
+	 */
+	static UE_API bool CompileStateTree(TNotNull<UStateTree*> InStateTree, FStateTreeCompilerLog& InOutLog);
+
+	/** Whether the state tree asset is dirty and requires a compilation. */
+	static UE_API bool NeedsRecompile(TNotNull<const UStateTree*> InStateTree);
+
+	/**
+	 * Mark the public and the internal steps of the state tree asset as dirty.
+	 * It will require the state tree to be compiled before it can be used.
+	 * It will affect the other assets that reference the state tree asset.
+	 */
+	static UE_API void MarkAsPubliclyModified(TNotNull<UStateTree*> InStateTree);
+
+	/**
+	 * Mark the internal step of the state tree asset as dirty.
+	 * It will require the state tree to be compiled before it can be used.
+	 */
+	static UE_API void MarkAsModified(TNotNull<UStateTree*> InStateTree);
 	
 	/**
 	 * Validates and applies the schema restrictions on the StateTree.

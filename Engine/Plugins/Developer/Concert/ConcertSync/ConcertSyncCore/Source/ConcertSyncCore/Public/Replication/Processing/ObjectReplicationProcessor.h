@@ -56,6 +56,13 @@ namespace UE::ConcertSyncCore
 		{
 			/** Info about the object to process */
 			FPendingObjectReplicationInfo ObjectInfo;
+			
+			/** Item you can use to extract the replication info from. */
+			IReplicationDataItem& Item;
+
+			explicit FObjectProcessArgs(FPendingObjectReplicationInfo InObjectInfo, IReplicationDataItem& InItem)
+				: ObjectInfo(MoveTemp(InObjectInfo)) , Item(InItem)
+			{}
 		};
 
 		FORCEINLINE IReplicationDataSource& GetDataSource() const { return DataSource; }

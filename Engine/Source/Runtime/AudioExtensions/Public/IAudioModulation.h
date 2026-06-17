@@ -51,11 +51,11 @@ namespace Audio
 	struct FModulationParameter
 	{
 		AUDIOEXTENSIONS_API FModulationParameter();
-		AUDIOEXTENSIONS_API FModulationParameter(const FModulationParameter& InParam);
-		AUDIOEXTENSIONS_API FModulationParameter(FModulationParameter&& InParam);
+		FModulationParameter(const FModulationParameter& InParam) = default;
+		FModulationParameter(FModulationParameter&& InParam) = default;
 
-		AUDIOEXTENSIONS_API FModulationParameter& operator=(FModulationParameter&& InParam);
-		AUDIOEXTENSIONS_API FModulationParameter& operator=(const FModulationParameter& InParam);
+		FModulationParameter& operator=(FModulationParameter&& InParam) = default;
+		FModulationParameter& operator=(const FModulationParameter& InParam) = default;
 
 		FName ParameterName;
 
@@ -71,6 +71,9 @@ namespace Audio
 		// Whether or not unit conversion is required
 		bool bRequiresConversion = false;
 
+		// Whether or not to clamp normalized values to [0,1] when using this parameter. 
+		bool bClampToNormalizedRange = true;
+		
 		uint32 TypeHash = INDEX_NONE;
 
 #if WITH_EDITORONLY_DATA
@@ -104,6 +107,19 @@ namespace Audio
 	AUDIOEXTENSIONS_API void UnregisterAllModulationParameters();
 	AUDIOEXTENSIONS_API const FModulationParameter* GetModulationParameterPtr(FName InName);
 	AUDIOEXTENSIONS_API const FModulationParameter& GetDefaultModulationParameter();
+	
+	UE_INTERNAL
+	AUDIOEXTENSIONS_API void SetModulationParameterClampOverride(FName InName, bool bClamp);
+	
+	UE_INTERNAL
+	AUDIOEXTENSIONS_API void ClearModulationParameterClampOverride(FName InName);
+	
+	UE_INTERNAL
+	AUDIOEXTENSIONS_API void ClearAllModulationParameterClampOverrides();
+
+	// Returns false if parameter is not registered
+	UE_INTERNAL
+	AUDIOEXTENSIONS_API bool GetModulationParameterClampValue(const FName& ParameterName, bool& bClampOut);
 	
 	UE_DEPRECATED(5.6, "Please use the version of GetModulationParameter which returns a pointer instead of a reference, and check that it is valid in your code.")
 	AUDIOEXTENSIONS_API const FModulationParameter& GetModulationParameter(FName InName);
@@ -166,9 +182,9 @@ namespace Audio
 
 	private:
 		FModulationParameter Parameter;
-		FModulatorHandleId HandleId = INDEX_NONE;
-		FModulatorTypeId ModulatorTypeId = INDEX_NONE;
-		FModulatorId ModulatorId = INDEX_NONE;
+		FModulatorHandleId HandleId = (FModulatorHandleId)INDEX_NONE;
+		FModulatorTypeId ModulatorTypeId = (FModulatorTypeId)INDEX_NONE;
+		FModulatorId ModulatorId = (FModulatorId)INDEX_NONE;
 		TWeakPtr<IAudioModulationManager> Modulation;
 	};
 } // namespace Audio
@@ -183,6 +199,8 @@ public:
 	virtual void Initialize(const FAudioPluginInitializationParams& InitializationParams) = 0;
 
 	virtual void OnAuditionEnd() = 0;
+
+	virtual void GetControlBusAssetPath(TArray<FTopLevelAssetPath>& OutClassNames) = 0;
 
 #if !UE_BUILD_SHIPPING
 	/** Request to post help from active plugin (non-shipping builds only) */

@@ -25,11 +25,13 @@ struct FRigDecorator_AnimNextCppDecorator : public FRigVMTrait
 
 #if WITH_EDITOR
 	UE_API virtual void GetProgrammaticPins(URigVMController* InController, int32 InParentPinIndex, const URigVMPin* InTraitPin, const FString& InDefaultValue, struct FRigVMPinInfoArray& OutPinArray) const override;
-	
+
 	virtual UScriptStruct* GetTraitSharedDataStruct() const override
 	{
 		return DecoratorSharedDataStruct;
 	}
+
+	UE_API virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
 
 	UE_API const UE::UAF::FTrait* GetTrait() const;
 #endif

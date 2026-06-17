@@ -69,7 +69,7 @@ public:
 	void ProcessExport(const FExportWithContext& InProcessContext);
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 	void TryHarvestCellExport(Verse::VCell* InCell);
-	void ProcessCellExport(const FExportWithContext& InProcessContext);
+	AUTORTFM_DISABLE void ProcessCellExport(const FExportWithContext& InProcessContext);
 #endif
 	FHarvestScope EnterRootReferencesScope();
 

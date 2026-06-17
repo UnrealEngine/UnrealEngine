@@ -5,13 +5,18 @@
 #include "DetailCategoryBuilder.h"
 #include "DetailLayoutBuilder.h"
 #include "DetailWidgetRow.h"
+#include "Drawing/MeshElementsVisualizer.h"
+#include "IDetailPropertyRow.h"
 #include "ModelingToolsEditorModeStyle.h"
+#include "PropertyHandle.h"
 #include "Widgets/Input/SSegmentedControl.h"
 #include "SkeletalMesh/SkinWeightsPaintTool.h"
 #include "Widgets/Input/SSpinBox.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SNumericEntryBox.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
+#include "SkeletalMesh/SReferenceSkeletonTree.h"
+#include "SkeletalMeshModelingToolsStyle.h"
 
 #define LOCTEXT_NAMESPACE "SkinWeightToolSettingsEditor"
 
@@ -38,6 +43,7 @@ FSkinWeightDetailCustomization::~FSkinWeightDetailCustomization()
 
 void FSkinWeightDetailCustomization::CustomizeDetails(IDetailLayoutBuilder& DetailBuilder)
 {
+	TWeakPtr<FSkinWeightDetailCustomization> WeakThis = SharedThis(this);
 	CurrentDetailBuilder = &DetailBuilder;
 	
 	TArray<TWeakObjectPtr<UObject>> DetailObjects;
@@ -140,6 +146,64 @@ void FSkinWeightDetailCustomization::CustomizeDetails(IDetailLayoutBuilder& Deta
 		]
 	];
 
+	// Mesh Element Display category
+	IDetailCategoryBuilder& MeshElementDisplayCategory =
+		DetailBuilder.EditCategory("MeshElementDisplay", LOCTEXT("MeshElementDisplayCategory", "Mesh Element Display"), ECategoryPriority::Important);
+
+	auto MakeOnPropertyChangedDelegate = [this, WeakThis](TFunction<void(USkinWeightsPaintToolProperties&, UMeshElementsVisualizerProperties&)> ApplyFn)
+	{
+		return FSimpleDelegate::CreateLambda([this, WeakThis, ApplyFn]()
+		{
+			if (!WeakThis.IsValid())
+			{
+				return;
+			}
+			USkinWeightsPaintToolProperties* Settings = ToolSettings.Get();
+			USkinWeightsPaintTool* WeightTool = Tool.Get();
+			if (!Settings)
+			{
+				return;
+			}
+
+			UMeshElementsVisualizer* Visualizer = WeightTool ? WeightTool->GetMeshElementsDisplay() : nullptr;
+			if (Visualizer && Visualizer->Settings)
+			{
+				ApplyFn(*Settings, *Visualizer->Settings);
+			}
+			Settings->SaveConfig();
+		});
+	};
+
+	TSharedRef<IPropertyHandle> ShowGroupBoundariesHandle =
+		DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(USkinWeightsPaintToolProperties, bShowGroupBoundaries));
+	MeshElementDisplayCategory.AddProperty(ShowGroupBoundariesHandle)
+		.DisplayName(LOCTEXT("ShowPolygroupEdgesLabel", "Show Polygroup Edges"));
+	ShowGroupBoundariesHandle->SetOnPropertyValueChanged(MakeOnPropertyChangedDelegate(
+		[](USkinWeightsPaintToolProperties& ToolProperties, UMeshElementsVisualizerProperties& VisualizerProperties)
+		{
+			VisualizerProperties.bVisible = ToolProperties.bShowGroupBoundaries;
+		}));
+
+	TSharedRef<IPropertyHandle> GroupBoundaryColorHandle =
+		DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(USkinWeightsPaintToolProperties, GroupBoundaryColor));
+	MeshElementDisplayCategory.AddProperty(GroupBoundaryColorHandle)
+		.DisplayName(LOCTEXT("PolygroupEdgeColorLabel", "Polygroup Edge Color"));
+	GroupBoundaryColorHandle->SetOnPropertyValueChanged(MakeOnPropertyChangedDelegate(
+	[](USkinWeightsPaintToolProperties& ToolProperties, UMeshElementsVisualizerProperties& VisualizerProperties)
+		{
+			VisualizerProperties.GroupBoundaryColor = ToolProperties.GroupBoundaryColor;
+		}));
+
+	TSharedRef<IPropertyHandle> GroupBoundaryThicknessHandle =
+		DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(USkinWeightsPaintToolProperties, GroupBoundaryThickness));
+	MeshElementDisplayCategory.AddProperty(GroupBoundaryThicknessHandle)
+		.DisplayName(LOCTEXT("PolygroupEdgeThicknessLabel", "Polygroup Edge Thickness"));
+	GroupBoundaryThicknessHandle->SetOnPropertyValueChanged(MakeOnPropertyChangedDelegate(
+	[](USkinWeightsPaintToolProperties& ToolProperties, UMeshElementsVisualizerProperties& VisualizerProperties)
+		{
+			VisualizerProperties.ThicknessScale = ToolProperties.GroupBoundaryThickness;
+		}));
+
 	AddTransferUI(DetailBuilder);
 
 	// Edit SkinWeightLayer category 
@@ -153,6 +217,9 @@ void FSkinWeightDetailCustomization::CustomizeDetails(IDetailLayoutBuilder& Deta
 	PropertiesToHide.Add(GET_MEMBER_NAME_CHECKED(USkinWeightsPaintToolProperties, EditingMode));
 	PropertiesToHide.Add(GET_MEMBER_NAME_CHECKED(USkinWeightsPaintToolProperties, ColorMode));
 	PropertiesToHide.Add(GET_MEMBER_NAME_CHECKED(USkinWeightsPaintToolProperties, MeshSelectMode));
+	PropertiesToHide.Add(GET_MEMBER_NAME_CHECKED(USkinWeightsPaintToolProperties, bShowGroupBoundaries));
+	PropertiesToHide.Add(GET_MEMBER_NAME_CHECKED(USkinWeightsPaintToolProperties, GroupBoundaryColor));
+	PropertiesToHide.Add(GET_MEMBER_NAME_CHECKED(USkinWeightsPaintToolProperties, GroupBoundaryThickness));
 	PropertiesToHide.Add(GET_MEMBER_NAME_CHECKED(USkinWeightsPaintToolProperties, SourceSkeletalMesh));
 	PropertiesToHide.Add(GET_MEMBER_NAME_CHECKED(USkinWeightsPaintToolProperties, SourceLOD));
 	PropertiesToHide.Add(GET_MEMBER_NAME_CHECKED(USkinWeightsPaintToolProperties, SourceSkinWeightProfile));
@@ -255,32 +322,88 @@ void FSkinWeightDetailCustomization::AddBrushUI(IDetailLayoutBuilder& DetailBuil
 	]
 	.ValueContent()
 	[
-		SNew(SSpinBox<float>)
-		.MinValue(0.01f)
-		.MaxSliderValue(20.f)
-		.Value(10.0f)
-		.SupportDynamicSliderMaxValue(true)
-		.Value_Lambda([this]()
-		{
-			return ToolSettings.IsValid() ? ToolSettings->GetBrushConfig().Radius : 20.f;
-		})
-		.OnValueChanged_Lambda([this](float NewValue)
-		{
-			if (ToolSettings.IsValid())
+		SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot()
+		.Padding(2.f)
+		.FillWidth(1.0f)
+		[
+			SNew(SSpinBox<float>)
+			.MinValue(0.01f)
+			.MaxSliderValue(20.f)
+			.Value(10.0f)
+			.SupportDynamicSliderMaxValue(true)
+			.Value_Lambda([this]()
 			{
-				ToolSettings->BrushRadius = NewValue;
-				ToolSettings->GetBrushConfig().Radius = NewValue;
-				FPropertyChangedEvent PropertyChangedEvent(UBrushBaseProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UBrushBaseProperties, BrushRadius)));
-				ToolSettings->PostEditChangeProperty(PropertyChangedEvent);
-			}
-		})
-		.OnValueCommitted_Lambda([this](float NewValue, ETextCommit::Type CommitType)
-		{
-			if (ToolSettings.IsValid())
+				return ToolSettings.IsValid() ? ToolSettings->GetBrushConfig().Radius : 20.f;
+			})
+			.OnValueChanged_Lambda([this](float NewValue)
 			{
+				if (ToolSettings.IsValid())
+				{
+					ToolSettings->BrushRadius = NewValue;
+					// Honour the user's Sync toggle: lockstep across modes when on,
+					// per-mode save when off. OnPropertyModified will also see this via
+					// PostEditChangeProperty and applies the same gate; the explicit write
+					// here keeps the live slider responsive without depending on that round-trip.
+					if (ToolSettings->bSyncBrushRadiusAcrossModes)
+					{
+						ToolSettings->SetSharedRadius(NewValue);
+					}
+					else
+					{
+						ToolSettings->GetBrushConfig().Radius = NewValue;
+					}
+					FPropertyChangedEvent PropertyChangedEvent(UBrushBaseProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UBrushBaseProperties, BrushRadius)));
+					ToolSettings->PostEditChangeProperty(PropertyChangedEvent);
+				}
+			})
+			.OnValueCommitted_Lambda([this](float NewValue, ETextCommit::Type CommitType)
+			{
+				if (ToolSettings.IsValid())
+				{
+					ToolSettings->SaveConfig();
+				}
+			})
+		]
+		+ SHorizontalBox::Slot()
+		.Padding(2.f)
+		.AutoWidth()
+		[
+			SNew(SCheckBox)
+			.Style(FAppStyle::Get(), "ToggleButtonCheckbox")
+			.IsChecked_Lambda([this]() -> ECheckBoxState
+			{
+				const bool bSync = ToolSettings.IsValid() && ToolSettings->bSyncBrushRadiusAcrossModes;
+				return bSync ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+			})
+			.OnCheckStateChanged_Lambda([this](const ECheckBoxState NewState)
+			{
+				if (!ToolSettings.IsValid()) return;
+				const bool bNewSync = (NewState == ECheckBoxState::Checked);
+				ToolSettings->bSyncBrushRadiusAcrossModes = bNewSync;
+				// Snap-on-enable: when re-linking, push the live radius to every per-mode config
+				// so toggling on never silently drops the active value.
+				if (bNewSync)
+				{
+					ToolSettings->SetSharedRadius(ToolSettings->BrushRadius);
+				}
 				ToolSettings->SaveConfig();
-			}
-		})
+			})
+			.Padding(2.0f)
+			.ToolTipText(LOCTEXT("SyncBrushRadiusTooltip",
+				"When linked, the brush radius is shared across all brush modes. "
+				"When unlinked, each mode remembers its own radius."))
+			.HAlign(HAlign_Center)
+			[
+				SNew(SImage)
+				.Image_Lambda([this]()
+				{
+					const bool bSync = ToolSettings.IsValid() && ToolSettings->bSyncBrushRadiusAcrossModes;
+					return FAppStyle::GetBrush(bSync ? "Icons.Link" : "Icons.Unlink");
+				})
+				.ColorAndOpacity(FSlateColor::UseForeground())
+			]
+		]
 	];
 
 	BrushCategory.AddCustomRow(LOCTEXT("BrushStrengthCategory", "Brush Strength"), false)
@@ -295,10 +418,9 @@ void FSkinWeightDetailCustomization::AddBrushUI(IDetailLayoutBuilder& DetailBuil
 	[
 		SNew(SSpinBox<float>)
 		.MinValue(0.f)
-		.MaxValue(2.0f)
-		.MaxSliderValue(1.f)
+		.MaxValue(1.0f)
+		.MaxSliderValue(1.0f)
 		.Value(1.0f)
-		.SupportDynamicSliderMaxValue(true)
 		.Value_Lambda([this]()
 		{
 			return ToolSettings.IsValid() ? ToolSettings->GetBrushConfig().Strength : 1.f;
@@ -357,6 +479,39 @@ void FSkinWeightDetailCustomization::AddBrushUI(IDetailLayoutBuilder& DetailBuil
 			}
 		})
 	];
+
+	BrushCategory.AddCustomRow(LOCTEXT("BrushAccumulateCategory", "Brush Accumulate"), false)
+	.Visibility(TAttribute<EVisibility>::CreateLambda([this]()
+	{
+		const bool bIsRelax = ToolSettings.IsValid() && ToolSettings->BrushMode == EWeightEditOperation::Relax;
+		return bIsRelax ? EVisibility::Visible : EVisibility::Collapsed;
+	}))
+	.NameContent()
+	[
+		SNew(STextBlock)
+		.Text(LOCTEXT("BrushAccumulateLabel", "Accumulate"))
+		.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
+		.ToolTipText(LOCTEXT("BrushAccumulateTooltip",
+			"When enabled, repeated strokes over the same area continue to smooth. "
+			"When disabled, each stroke produces a single bounded result."))
+	]
+	.ValueContent()
+	[
+		SNew(SCheckBox)
+		.IsChecked_Lambda([this]()
+		{
+			const bool bChecked = ToolSettings.IsValid() && ToolSettings->RelaxBrushAdvancedConfig.bAccumulate;
+			return bChecked ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+		})
+		.OnCheckStateChanged_Lambda([this](ECheckBoxState NewState)
+		{
+			if (ToolSettings.IsValid())
+			{
+				ToolSettings->RelaxBrushAdvancedConfig.bAccumulate = (NewState == ECheckBoxState::Checked);
+				ToolSettings->SaveConfig();
+			}
+		})
+	];
 }
 
 void FSkinWeightDetailCustomization::AddSelectionUI(IDetailLayoutBuilder& DetailBuilder) const
@@ -380,7 +535,8 @@ void FSkinWeightDetailCustomization::AddSelectionUI(IDetailLayoutBuilder& Detail
 		{
 			if (ToolSettings.IsValid())
 			{
-				ToolSettings->SetComponentMode(Mode);
+				const bool bConvertSelection = FSlateApplication::Get().GetModifierKeys().IsControlDown();
+				ToolSettings->SetComponentSelectionMode(Mode, bConvertSelection);
 			}
 		}),
 		FCanExecuteAction::CreateLambda([this]()
@@ -401,17 +557,17 @@ void FSkinWeightDetailCustomization::AddSelectionUI(IDetailLayoutBuilder& Detail
 	AddToggleButtonForBool(
 		EComponentSelectionMode::Vertices,
 		LOCTEXT("VerticesLabel", "Vertices"),
-		LOCTEXT("VerticesTooltip", "Select mesh vertices."),
+		LOCTEXT("VerticesTooltip", "Select mesh vertices. Ctrl-clicking converts the current selection to vertices."),
 		"PolyEd.SelectCorners");
 	AddToggleButtonForBool(
 		EComponentSelectionMode::Edges,
 		LOCTEXT("EdgesLabel", "Edges"),
-		LOCTEXT("EdgesTooltip", "Select mesh edges."),
+		LOCTEXT("EdgesTooltip", "Select mesh edges. Ctrl-clicking converts the current selection to edges."),
 		"PolyEd.SelectEdges");
 	AddToggleButtonForBool(
 		EComponentSelectionMode::Faces,
 		LOCTEXT("FacesLabel", "Faces"),
-		LOCTEXT("FacesTooltip", "Select mesh faces."),
+		LOCTEXT("FacesTooltip", "Select mesh faces. Ctrl-clicking converts the current selection to faces."),
 		"PolyEd.SelectFaces");
 
 	ToolbarBuilder.EndBlockGroup();
@@ -427,24 +583,26 @@ void FSkinWeightDetailCustomization::AddSelectionUI(IDetailLayoutBuilder& Detail
 		[
 			SNew(SHorizontalBox)
 
-			// ISOLATE SELECTION
 			+SHorizontalBox::Slot()
 			.HAlign(HAlign_Center)
 			.VAlign(VAlign_Center)
 			.Padding(2.0f, WeightEditVerticalPadding)
 			[
 				SNew(SHorizontalBox)
+				
+				// Selection Modes
 				+SHorizontalBox::Slot()
 				[
 					ToolbarBuilder.MakeWidget()
 				]
 
+				// Isolate selection
 				+SHorizontalBox::Slot()
 				.AutoWidth()
 				.VAlign(VAlign_Center)
 				[
 					SNew(SCheckBox)
-					.Style(FAppStyle::Get(), "ToggleButtonCheckbox")
+					.Style(FSkeletalMeshModelingToolsStyle::Get(), "SkeletalMeshModelingTools.ToggleButtonCheckbox")
 					.HAlign(HAlign_Center)
 					.ToolTipText(LOCTEXT("IsolateSelectedTooltip",
 							"Shows only the selected faces in the viewport.\n"
@@ -456,7 +614,7 @@ void FSkinWeightDetailCustomization::AddSelectionUI(IDetailLayoutBuilder& Detail
 						{
 							// isolated selection only available on main mesh (for now)
 						   const bool bHasSelection = Tool->GetMainMeshSelector()->IsAnyComponentSelected();
-						   const bool bAlreadyIsolatingSelection = Tool->GetSelectionIsolator()->IsSelectionIsolated();
+						   const bool bAlreadyIsolatingSelection = !Tool->GetSelectionIsolator()->CanIsolate();
 						   return bHasSelection ||  bAlreadyIsolatingSelection;
 						}
 						return false;
@@ -465,7 +623,7 @@ void FSkinWeightDetailCustomization::AddSelectionUI(IDetailLayoutBuilder& Detail
 					{
 						if (Tool.IsValid())
 						{
-							const bool bAlreadyIsolatingSelection = Tool->GetSelectionIsolator()->IsSelectionIsolated();
+							const bool bAlreadyIsolatingSelection = !Tool->GetSelectionIsolator()->CanIsolate();
 							return bAlreadyIsolatingSelection ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
 						}
 						return ECheckBoxState::Unchecked;
@@ -488,7 +646,7 @@ void FSkinWeightDetailCustomization::AddSelectionUI(IDetailLayoutBuilder& Detail
 						SNew(STextBlock)
 						.Text_Lambda([this]()
 						{
-							if (!Tool.IsValid() || Tool->GetSelectionIsolator()->IsSelectionIsolated())
+							if (!Tool.IsValid() || !Tool->GetSelectionIsolator()->CanIsolate())
 							{
 								return LOCTEXT("ShowAllButtonLabel", "Show Full Mesh");
 							}
@@ -1310,7 +1468,7 @@ void FSkinWeightDetailCustomization::AddSelectionUI(IDetailLayoutBuilder& Detail
 			.ToolTipText(LOCTEXT("PruneButtonTooltip",
 				"Removes influences with weights below the given threshold value.\n"
 				"Pruned bones are removed from the list of bones affecting the given vertex.\n"
-				"Pruned bones will no longer recieve weight when a vertex is normalized.\n"
+				"Pruned bones will no longer receive weight when a vertex is normalized.\n"
 				"This command operates on the selected vertices."))
 			.OnClicked_Lambda([this]()
 			{
@@ -1580,7 +1738,14 @@ TSharedRef<SWidget> SVertexWeightItem::GenerateWidgetForColumn(const FName& Colu
 	if (ColumnName == ColumnName_Bone)
 	{
 		const FName BoneName = ParentTable->Tool.IsValid() ? ParentTable->Tool->GetBoneNameFromIndex(Element->BoneIndex) : NAME_None;
-		return SNew(STextBlock).Text(FText::FromName(BoneName));
+		return SNew(STextBlock)
+			.Text_Lambda([Tool = ParentTable->Tool, BoneName, BoneIndex = Element->BoneIndex]()
+				{
+					bool bLocked = Tool.IsValid() ? Tool->GetFinalLockedBoneIndices().Contains(BoneIndex) : false;
+					return FText::Format(LOCTEXT("VertexWeightBoneNameFormat", "{0}{1}"),
+						FText::FromName(BoneName),
+						bLocked ? LOCTEXT("VertexWeightBoneNameLockedText", " (Locked)") : FText());
+				});
 	}
 
 	if (ColumnName == ColumnName_Weight)
@@ -1728,6 +1893,7 @@ void SVertexWeightEditor::Construct(const FArguments& InArgs, USkinWeightsPaintT
 				return Tool.IsValid() && !Tool->GetMainMeshSelector()->GetSelectedVertices().IsEmpty() ? EVisibility::Visible : EVisibility::Collapsed;
 			})
 			.SelectionMode(ESelectionMode::Single)
+			.OnSelectionChanged(this, &SVertexWeightEditor::OnSelectionChanged)
 			.ListItemsSource( &ListViewItems )
 			.OnGenerateRow_Lambda([this](TSharedPtr<FWeightEditorElement> Element, const TSharedRef<STableViewBase>& OwnerTableView)
 			{
@@ -1775,6 +1941,24 @@ void SVertexWeightEditor::RefreshView()
 	}
 	
 	ListView->RequestListRefresh();
+}
+
+void SVertexWeightEditor::OnSelectionChanged(TSharedPtr<FWeightEditorElement> Selection, ESelectInfo::Type SelectInfo)
+{
+	if (!Selection.IsValid() ||
+		!Tool.IsValid())
+	{
+		return;
+	}
+	const USkinWeightsPaintTool& ToolRef = *Tool.Get();
+	
+	if (const TSharedPtr<SReferenceSkeletonTree>& SkeletonTree = ToolRef.GetToolSkeletonTree())
+	{
+		const FName BoneName = ToolRef.GetBoneNameFromIndex(Selection->BoneIndex);
+
+		constexpr bool bFrameSelection = true;
+		SkeletonTree->SelectItemFromNames({ BoneName }, bFrameSelection);
+	}
 }
 
 #undef LOCTEXT_NAMESPACE

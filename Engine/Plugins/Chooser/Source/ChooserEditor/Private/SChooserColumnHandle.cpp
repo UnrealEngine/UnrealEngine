@@ -11,10 +11,10 @@
 namespace UE::ChooserEditor
 {
 
-	TSharedRef<FChooserColumnDragDropOp> FChooserColumnDragDropOp::New(FChooserTableEditor* InEditor, uint32 InColumnIndex)
+	TSharedRef<FChooserColumnDragDropOp> FChooserColumnDragDropOp::New(TSharedPtr<FChooserTableViewModel> InViewModel, uint32 InColumnIndex)
 	{
 		TSharedRef<FChooserColumnDragDropOp> Operation = MakeShareable(new FChooserColumnDragDropOp());
-		Operation->ChooserEditor = InEditor;
+		Operation->ChooserViewModel = InViewModel;
 		Operation->ColumnIndex = InColumnIndex;
 		Operation->DefaultHoverText = LOCTEXT("Chooser Column", "Chooser Column");
 		Operation->CurrentHoverText = Operation->DefaultHoverText;
@@ -26,7 +26,9 @@ namespace UE::ChooserEditor
 	
 	void SChooserColumnHandle::Construct(const FArguments& InArgs)
 	{
-		ChooserEditor = InArgs._ChooserEditor;
+		TableHasFocus = InArgs._TableHasFocus;
+		ChooserViewModel = InArgs._ViewModel;
+		check(ChooserViewModel);
 		ColumnIndex = InArgs._ColumnIndex;
 		bNoDropAfter = InArgs._NoDropAfter;
 
@@ -35,11 +37,11 @@ namespace UE::ChooserEditor
 			SNew(SOverlay)
 				+ SOverlay::Slot()
 				[
-					SNew(SColorBlock).Color_Lambda([this](){ return ChooserEditor->TableHasFocus() ? FStyleColors::Select.GetSpecifiedColor() : FStyleColors::SelectInactive.GetSpecifiedColor(); } )
+					SNew(SColorBlock).Color_Lambda([this](){ return TableHasFocus.Get() ? FStyleColors::Select.GetSpecifiedColor() : FStyleColors::SelectInactive.GetSpecifiedColor(); } )
 							.Visibility_Lambda(
 							[this]()
 							{
-								if (ChooserEditor->IsColumnSelected(ColumnIndex))
+								if (ChooserViewModel->IsColumnSelected(ColumnIndex))
 								{
 									return EVisibility::Visible;
 								}
@@ -69,13 +71,13 @@ namespace UE::ChooserEditor
 	
 	FReply SChooserColumnHandle::OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 	{
-		ChooserEditor->SelectColumn(ChooserEditor->GetChooser(), ColumnIndex);
+		ChooserViewModel->SelectColumn(ChooserViewModel->GetChooser(), ColumnIndex);
 		
 		// act as a move handle if the row is already selected, and if there are multiselect modifiers pressed
 		if (MouseEvent.GetEffectingButton() != EKeys::RightMouseButton && !MouseEvent.IsControlDown() && !MouseEvent.IsShiftDown()
-			&& ChooserEditor->IsColumnSelected(ColumnIndex))
+			&& ChooserViewModel->IsColumnSelected(ColumnIndex))
 		{
-			UChooserTable* Chooser = ChooserEditor->GetChooser();
+			UChooserTable* Chooser = ChooserViewModel->GetChooser();
 			if (!Chooser->ColumnsStructs[ColumnIndex].GetPtr<FRandomizeColumn>()) // don't allow dragging the Randomize Column
 			{
 				return FReply::Handled().DetectDrag(SharedThis(this), EKeys::LeftMouseButton);
@@ -88,9 +90,9 @@ namespace UE::ChooserEditor
 	FReply SChooserColumnHandle::OnDragDetected(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 	{
 		// clear row selection so that delete key can't cause the selected row to be deleted
-		ChooserEditor->ClearSelectedColumn();
+		ChooserViewModel->ClearSelectedColumn();
 		
-		TSharedRef<FChooserColumnDragDropOp> DragDropOp = FChooserColumnDragDropOp::New(ChooserEditor, ColumnIndex);
+		TSharedRef<FChooserColumnDragDropOp> DragDropOp = FChooserColumnDragDropOp::New(ChooserViewModel, ColumnIndex);
 		return FReply::Handled().BeginDragDrop(DragDropOp);
 	}
 
@@ -99,7 +101,7 @@ namespace UE::ChooserEditor
 	{
 		bDropSupported = false;
 
-		UChooserTable* Chooser = ChooserEditor->GetChooser();
+		UChooserTable* Chooser = ChooserViewModel->GetChooser();
 		
 		if (!Chooser->ColumnsStructs.IsValidIndex(ColumnIndex))
 		{
@@ -140,21 +142,21 @@ namespace UE::ChooserEditor
 		
 		if (TSharedPtr<FChooserColumnDragDropOp> Operation = DragDropEvent.GetOperationAs<FChooserColumnDragDropOp>())
 		{
-			if (UChooserTable* Chooser = Operation->ChooserEditor->GetChooser())
+			if (UChooserTable* Chooser = Operation->ChooserViewModel->GetChooser())
 			{
 				int NewColumnIndex = 0; 
 				if (bDropBefore)
 				{
-					NewColumnIndex = ChooserEditor->MoveColumn(Operation->ColumnIndex, ColumnIndex);
+					NewColumnIndex = ChooserViewModel->MoveColumn(Operation->ColumnIndex, ColumnIndex);
 				}
 				else
 				{
-					NewColumnIndex = ChooserEditor->MoveColumn(Operation->ColumnIndex, ColumnIndex+1);
+					NewColumnIndex = ChooserViewModel->MoveColumn(Operation->ColumnIndex, ColumnIndex+1);
 				}
 
 				if (NewColumnIndex >= 0)
 				{
-					ChooserEditor->SelectColumn(Chooser, NewColumnIndex);
+					ChooserViewModel->SelectColumn(Chooser, NewColumnIndex);
 				}
 			}
 		}

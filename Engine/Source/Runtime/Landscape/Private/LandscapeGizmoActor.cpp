@@ -75,46 +75,46 @@ public:
 		switch (Type)
 		{
 		case EMaterialParameterType::Vector:
-			if (ParameterInfo.Name == FName(TEXT("AlphaScaleBias")))
+			if (ParameterInfo.Name == FName("AlphaScaleBias"))
 			{
 				OutValue = ScaleBias;
 				return true;
 			}
-			else if (ParameterInfo.Name == FName(TEXT("MatrixRow1")))
+			else if (ParameterInfo.Name == FName("MatrixRow1"))
 			{
 				OutValue = GetColor(WorldToLandscapeMatrix.M[0]);
 				return true;
 			}
-			else if (ParameterInfo.Name == FName(TEXT("MatrixRow2")))
+			else if (ParameterInfo.Name == FName("MatrixRow2"))
 			{
 				OutValue = GetColor(WorldToLandscapeMatrix.M[1]);
 				return true;
 			}
-			else if (ParameterInfo.Name == FName(TEXT("MatrixRow3")))
+			else if (ParameterInfo.Name == FName("MatrixRow3"))
 			{
 				OutValue = GetColor(WorldToLandscapeMatrix.M[2]);
 				return true;
 			}
-			else if (ParameterInfo.Name == FName(TEXT("MatrixRow4")))
+			else if (ParameterInfo.Name == FName("MatrixRow4"))
 			{
 				OutValue = GetColor(WorldToLandscapeMatrix.M[3]);
 				return true;
 			}
 			break;
 		case EMaterialParameterType::Scalar:
-			if (ParameterInfo.Name == FName(TEXT("Top")))
+			if (ParameterInfo.Name == FName("Top"))
 			{
 				OutValue = TopHeight;
 				return true;
 			}
-			else if (ParameterInfo.Name == FName(TEXT("Bottom")))
+			else if (ParameterInfo.Name == FName("Bottom"))
 			{
 				OutValue = BottomHeight;
 				return true;
 			}
 			break;
 		case EMaterialParameterType::Texture:
-			if (ParameterInfo.Name == FName(TEXT("AlphaTexture")))
+			if (ParameterInfo.Name == FName("AlphaTexture"))
 			{
 				// FIXME: This needs to return a black texture if AlphaTexture is nullptr.
 				// Returning nullptr will cause the material to use GWhiteTexture.
@@ -560,14 +560,14 @@ ALandscapeGizmoActiveActor::ALandscapeGizmoActiveActor(const FObjectInitializer&
 void ALandscapeGizmoActiveActor::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
 	const FName PropertyName = PropertyChangedEvent.Property ? PropertyChangedEvent.Property->GetFName() : NAME_None;
-	if( PropertyName == FName(TEXT("LengthZ")) )
+	if( PropertyName == FName("LengthZ") )
 	{
 		if (LengthZ < 0)
 		{
 			LengthZ = MarginZ;
 		}
 	}
-	else if ( PropertyName == FName(TEXT("TargetLandscapeInfo")) )
+	else if ( PropertyName == FName("TargetLandscapeInfo") )
 	{
 		SetTargetLandscape(TargetLandscapeInfo.Get());
 	}
@@ -1130,7 +1130,7 @@ void ALandscapeGizmoActiveActor::ExportToClipboard()
 	{
 		//GWarn->BeginSlowTask( TEXT("Exporting Gizmo Data From Clipboard"), true);
 
-		FString ClipboardString(TEXT("GizmoData="));
+		FString ClipboardString("GizmoData=");
 
 		ClipboardString += FString::Printf(TEXT(" Type=%d,TextureScaleX=%g,TextureScaleY=%g,SampleSizeX=%d,SampleSizeY=%d,CachedWidth=%g,CachedHeight=%g,CachedScaleXY=%g "), 
 			(int32)DataType, TextureScale.X, TextureScale.Y, SampleSizeX, SampleSizeY, CachedWidth, CachedHeight, CachedScaleXY);

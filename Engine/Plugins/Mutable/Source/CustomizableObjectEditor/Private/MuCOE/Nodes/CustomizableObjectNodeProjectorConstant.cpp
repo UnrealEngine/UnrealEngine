@@ -44,13 +44,7 @@ void UCustomizableObjectNodeProjectorConstant::PostEditChangeProperty(FPropertyC
 
 void UCustomizableObjectNodeProjectorConstant::AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins)
 {
-	const FName Type = UEdGraphSchema_CustomizableObject::PC_Projector;
-	const FName PinName = UEdGraphSchema_CustomizableObject::GetPinCategoryName(Type);
-	const FText PinFriendlyName = UEdGraphSchema_CustomizableObject::GetPinCategoryFriendlyName(Type);
-	
-	UEdGraphPin* ValuePin = CustomCreatePin(EGPD_Output, Type, PinName);
-	ValuePin->PinFriendlyName = PinFriendlyName;
-	ValuePin->bDefaultValueIsIgnored = true;
+	CustomCreatePin(EGPD_Output, UEdGraphSchema_CustomizableObject::PC_Projector);
 }
 
 
@@ -145,7 +139,7 @@ void UCustomizableObjectNodeProjectorConstant::SetProjectorAngle(float Angle)
 
 FText UCustomizableObjectNodeProjectorConstant::GetNodeTitle(ENodeTitleType::Type TitleType) const
 {
-	return LOCTEXT("Projector_Constant", "Projector Constant");
+	return LOCTEXT("Projector_Constant", "Projector");
 }
 
 

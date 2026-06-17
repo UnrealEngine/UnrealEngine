@@ -10,25 +10,19 @@
 
 	#include "RHIBreadcrumbs.h"
 
-	//
-	// Disabled for now until we can solve RHI breadcrumb lifetime issues with Aftermath.
-	// (Aftermath holds pointers to FRHIBreadcrumbNode instances which we may have already deleted by the time the crash callback happens).
-	//
-	#define NV_AFTERMATH_USE_BREADCRUMB_PTRS 0
-
 	namespace UE::RHICore::Nvidia::Aftermath
 	{
 		typedef TUniqueFunction<void(float TimeLimitSeconds, uint32 FrameLimit)> FAssociateShadersFunc;
 		
 		RHICORE_API bool IsEnabled();
 		RHICORE_API bool IsShaderRegistrationEnabled();
+		RHICORE_API bool IsResourceTrackingEnabled();
 		RHICORE_API bool AreMarkersEnabled();
 
 		//
 		// Called by platform RHIs to activate Aftermath.
-		// The optional ResolveMarkerFunc is provided for platform RHIs to replace the default marker resolution with something custom.
 		//
-		RHICORE_API void InitializeBeforeDeviceCreation(bool bResolveMarkers = NV_AFTERMATH_USE_BREADCRUMB_PTRS);
+		RHICORE_API void InitializeBeforeDeviceCreation();
 
 		//
 		// Called by the crash handler to associate shaders after a GPU fault
@@ -68,13 +62,6 @@
 		// Called by platform RHIs when a GPU crash is detected.
 		// Waits for Aftermath to finish crash dump processing, then returns the result.
 		//
-		UE_DEPRECATED(5.6, "Use OnGPUCrash(OutResults) overload instead, Aftermath may report multiple crashes")
-		RHICORE_API FCrashResult OnGPUCrash();
-
-		//
-		// Called by platform RHIs when a GPU crash is detected.
-		// Waits for Aftermath to finish crash dump processing, then returns the result.
-		//
 		RHICORE_API bool OnGPUCrash(TArray<FCrashResult>& OutResults);
 
 		static inline constexpr TCHAR RootNodeName[] = TEXT("<root>");
@@ -85,10 +72,6 @@
 	#if WITH_RHI_BREADCRUMBS
 		class FMarker
 		{
-		#if !NV_AFTERMATH_USE_BREADCRUMB_PTRS
-			FRHIBreadcrumb::FBuffer Buffer;
-		#endif
-
 			void const* Ptr = nullptr;
 			uint32 Size = 0;
 
@@ -98,18 +81,9 @@
 				if (!AreMarkersEnabled())
 					return;
 
-			#if NV_AFTERMATH_USE_BREADCRUMB_PTRS
-				//
 				// Have Aftermath store the breadcrumb node pointer directly.
 				// Aftermath marker API fails if passed nullptr, so replace the tree root with the sentinel node.
-				//
 				Ptr = Breadcrumb ? Breadcrumb : FRHIBreadcrumbNode::Sentinel;
-			#else
-				// Generate the breadcrumb node name and have Aftermath copy the string.
-				TCHAR const* NameStr = Breadcrumb ? Breadcrumb->GetTCHAR(Buffer) : RootNodeName;
-				Ptr = NameStr;
-				Size = (FCString::Strlen(NameStr) + 1) * sizeof(TCHAR);// Include null terminator
-			#endif
 			}
 
 			operator bool() const { return Ptr != nullptr; }

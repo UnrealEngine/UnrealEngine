@@ -47,7 +47,7 @@ private:
 	class ITimingViewSettings
 	{
 	public:
-		virtual ~ITimingViewSettings() {}
+		virtual ~ITimingViewSettings() = default;
 
 		virtual bool IsToggleOptionEnabled(const TCHAR* Key) const = 0;
 		virtual void SetToggleOption(const TCHAR* Key, bool Value) = 0;
@@ -69,9 +69,7 @@ private:
 		{
 		}
 
-		virtual ~FTimingViewPersistentSettings()
-		{
-		}
+		virtual ~FTimingViewPersistentSettings() = default;
 
 		const FName& GetName() const
 		{
@@ -137,7 +135,7 @@ private:
 	{
 	public:
 		FTimingViewLocalSettings() {}
-		virtual ~FTimingViewLocalSettings() {}
+		virtual ~FTimingViewLocalSettings() = default;
 
 		virtual bool IsToggleOptionEnabled(const TCHAR* Key) const override              { return Settings.IsToggleOptionEnabled(Key); }
 		virtual void SetToggleOption(const TCHAR* Key, bool Value) override              { Settings.SetToggleOption(Key, Value); }
@@ -248,8 +246,8 @@ public:
 
 	void GetVisibleTimelineIndexes(TSet<uint32>& OutSet) const;
 
-	TSharedPtr<const ITimingEvent> FindMaxEventInstance(uint32 TimerId, double StartTime, double EndTime);
-	TSharedPtr<const ITimingEvent> FindMinEventInstance(uint32 TimerId, double StartTime, double EndTime);
+	TSharedPtr<const ITimingEvent> FindMaxEventInstance(uint32 TimerId, double StartTime, double EndTime, double MaxValidTime);
+	TSharedPtr<const ITimingEvent> FindMinEventInstance(uint32 TimerId, double StartTime, double EndTime, double MaxValidTime);
 
 private:
 	void CreateThreadGroupsMenu(FMenuBuilder& MenuBuilder);

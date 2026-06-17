@@ -226,12 +226,20 @@ void AMassEntityTestFarmPlot::BeginPlay()
 		|| TestDataFlowerIndicies.Num() == 0
 		|| VisualDataTable.Num() == 0)
 	{
-		UE_LOG(LogMass, Error, TEXT("%s is misconfigured. Make sure TestDataCropIndicies, TestDataFlowerIndicies and VisualDataTable are not empty"), *GetName());
+		UE_LOGF(LogMass, Error, "%ls is misconfigured. Make sure TestDataCropIndicies, TestDataFlowerIndicies and VisualDataTable are not empty", *GetName());
 		return;
 	}
 
 	FMassEntityManager& EntityManager = SharedEntityManager.Get();
+#if WITH_MASS_CONCURRENT_RESERVE
+	FMassEntityManagerStorageInitParams InitParams;
+	InitParams.Emplace<FMassEntityManager_InitParams_Concurrent>();
+	EntityManager.Initialize(FMassEntityManagerStorageInitParams(InitParams));
+#else
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	EntityManager.Initialize();
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+#endif
 
 	FMassArchetypeHandle CropArchetype = EntityManager.CreateArchetype(TArray<const UScriptStruct*>{ FFarmWaterFragment::StaticStruct(), FFarmCropFragment::StaticStruct(), FHarvestTimerFragment::StaticStruct(), FFarmVisualFragment::StaticStruct(), FFarmGridCellData::StaticStruct() });
 	FMassArchetypeHandle FlowerArchetype = EntityManager.CreateArchetype(TArray<const UScriptStruct*>{ FFarmWaterFragment::StaticStruct(), FFarmFlowerFragment::StaticStruct(), FHarvestTimerFragment::StaticStruct(), FFarmVisualFragment::StaticStruct(), FFarmGridCellData::StaticStruct() });

@@ -7,6 +7,8 @@
 
 #define UE_API RIGVMDEVELOPER_API
 
+class URigVMCollapseNode;
+
 /**
  * The Function Interface node is is used as the base class for
  * both the entry and return nodes.
@@ -31,7 +33,11 @@ public:
 
 	// returns true if the interface pin is used for anything within the function / collapse graph
 	UE_API virtual bool IsInterfacePinUsed(const FName& InInterfacePinName) const;
+	
+	// find outer node which contains this interface node in its graph
+	UE_API const URigVMCollapseNode* FindReferencedNode() const;
 
+	// find pin in referenced node that represents this inner pin
 	UE_API const URigVMPin* FindReferencedPin(const URigVMPin* InPin) const;
 	UE_API const URigVMPin* FindReferencedPin(const FString& InPinPath) const;
 

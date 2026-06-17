@@ -15,15 +15,18 @@
 class FCachedPoseNameValidator : public FStringSetNameValidator
 {
 public:
-	FCachedPoseNameValidator(class UBlueprint* InBlueprint, const FString& InExistingName)
+	FCachedPoseNameValidator(const UBlueprint* InBlueprint, const UAnimGraphNode_SaveCachedPose* CurrentNode, const FString& InExistingName)
 		: FStringSetNameValidator(InExistingName)
 	{
-		TArray<UAnimGraphNode_SaveCachedPose*> Nodes;
-		FBlueprintEditorUtils::GetAllNodesOfClass<UAnimGraphNode_SaveCachedPose>(InBlueprint, Nodes);
+		TArray<const UAnimGraphNode_SaveCachedPose*> Nodes;
+		FBlueprintEditorUtils::GetAllNodesOfClass<const UAnimGraphNode_SaveCachedPose>(InBlueprint, Nodes);
 
-		for (auto Node : Nodes)
+		for (const UAnimGraphNode_SaveCachedPose* Node : Nodes)
 		{
-			Names.Add(Node->CacheName);
+			if (Node != CurrentNode)
+			{
+				Names.Add(Node->CacheName);
+			}
 		}
 	}
 };
@@ -116,12 +119,55 @@ void UAnimGraphNode_SaveCachedPose::OnRenameNode(const FString& NewName)
 
 TSharedPtr<class INameValidatorInterface> UAnimGraphNode_SaveCachedPose::MakeNameValidator() const
 {
-	return MakeShareable(new FCachedPoseNameValidator(GetBlueprint(), CacheName));
+	return MakeShared<FCachedPoseNameValidator>(GetBlueprint(), this, CacheName);
+}
+
+void UAnimGraphNode_SaveCachedPose::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+{
+	const FName PropertyName = PropertyChangedEvent.GetPropertyName();
+
+	if (PropertyName == GET_MEMBER_NAME_CHECKED(UAnimGraphNode_SaveCachedPose, CacheName))
+	{
+	 	if (MakeUniqueCacheName())
+	 	{
+			FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(GetBlueprint());
+		}
+	}
+
+	Super::PostEditChangeProperty(PropertyChangedEvent);
+}
+
+void UAnimGraphNode_SaveCachedPose::PostPasteNode()
+{
+	Super::PostPasteNode();
+	if (MakeUniqueCacheName())
+	{
+		FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(GetBlueprint());
+	}
 }
 
 void UAnimGraphNode_SaveCachedPose::GetRequiredExtensions(TArray<TSubclassOf<UAnimBlueprintExtension>>& OutExtensions) const
 {
 	OutExtensions.Add(UAnimBlueprintExtension_CachedPose::StaticClass());
+}
+
+bool UAnimGraphNode_SaveCachedPose::MakeUniqueCacheName()
+{
+	bool bHasChanged = false;
+	// Disallow empty names
+	if (CacheName.IsEmpty())
+	{
+		CacheName = TEXT("CachedPose");
+		bHasChanged = true;
+	}
+	// Check for duplicate names among other SaveCachedPose nodes
+	FCachedPoseNameValidator Validator(GetBlueprint(), this, "");
+	if (Validator.IsValid(CacheName,true) != EValidatorResult::Ok)
+	{
+		Validator.FindValidString(CacheName);
+		bHasChanged = true;
+	}
+	return bHasChanged;
 }
 
 #undef LOCTEXT_NAMESPACE

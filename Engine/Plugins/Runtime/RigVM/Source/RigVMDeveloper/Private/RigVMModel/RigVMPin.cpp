@@ -24,7 +24,10 @@
 #include "RigVMModel/Nodes/RigVMFunctionReturnNode.h"
 #include "RigVMModel/Nodes/RigVMInvokeEntryNode.h"
 #include "RigVMModel/Nodes/RigVMSelectNode.h"
+#include "RigVMModel/Nodes/RigVMVariableNode.h"
 #include "RigVMStringUtils.h"
+#include "RigVMDeveloperTypeUtils.h"
+#include "UObject/FortniteMainBranchObjectVersion.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigVMPin)
 
@@ -36,7 +39,11 @@ TAutoConsoleVariable<bool> CVarRigVMEnablePinOverrides(TEXT("RigVM.EnablePinOver
 
 URigVMGraph* URigVMInjectionInfo::GetGraph() const
 {
-	return GetPin()->GetGraph();
+	if(URigVMPin* Pin = GetPin())
+	{
+		return Pin->GetGraph();
+	}
+	return nullptr;
 }
 
 URigVMPin* URigVMInjectionInfo::GetPin() const
@@ -63,7 +70,40 @@ URigVMInjectionInfo::FWeakInfo URigVMInjectionInfo::GetWeakInfo() const
 const URigVMPin::FPinOverrideMap URigVMPin::EmptyPinOverrideMap;
 const URigVMPin::FPinOverride URigVMPin::EmptyPinOverride = URigVMPin::FPinOverride(FRigVMASTProxy(), EmptyPinOverrideMap);
 
+void URigVMPin::Serialize(FArchive& Ar)
+{
+	Ar.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
+
+	Super::Serialize(Ar);
+}
+
+void URigVMPin::PostLoad()
+{
+	Super::PostLoad();
+
+	if (GetLinkerCustomVersion(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::RigVMPinDefaultValueObjectPtr)
+	{
+		if (IsUObject() && DefaultValueObject == nullptr)
+		{
+			// Patch object default value - value should already be hashed (if not fully loaded) as it is also referenced via the edgraph node
+			FSoftObjectPath SoftObjectPath(DefaultValue.TrimQuotes());
+			DefaultValueObject = SoftObjectPath.ResolveObject();
+			if (!SoftObjectPath.IsNull())
+			{
+				// Log if we couldnt resolve the object reference - this is usually fine as it means the reference didnt exist anyways
+				UE_CLOGF(DefaultValueObject == nullptr, LogRigVMDeveloper, Display, "Could not resolve legacy text pin reference to '%ls'", *SoftObjectPath.ToString());
+			}
+			DefaultValue.Empty();
+		}
+	}
+}
+
 bool URigVMPin::SplitPinPathAtStart(const FString& InPinPath, FString& LeftMost, FString& Right)
+{
+	return RigVMStringUtils::SplitPinPathAtStart(InPinPath, LeftMost, Right);
+}
+
+bool URigVMPin::SplitPinPathAtStart(FStringView InPinPath, FStringView& LeftMost, FStringView& Right)
 {
 	return RigVMStringUtils::SplitPinPathAtStart(InPinPath, LeftMost, Right);
 }
@@ -100,9 +140,9 @@ FString URigVMPin::GetDefaultValueForArray(TConstArrayView<FString> DefaultValue
 	if (DefaultValues.Num())
 	{
 		Builder << DefaultValues[0];
-		for (const FString& DefaultValue : DefaultValues.Slice(1, DefaultValues.Num() - 1))
+		for (const FString& CurrentDefaultValue : DefaultValues.Slice(1, DefaultValues.Num() - 1))
 		{
-			Builder << TCHAR(',') << DefaultValue;
+			Builder << TCHAR(',') << CurrentDefaultValue;
 		}
 	}
 	Builder << TCHAR(')');
@@ -113,6 +153,7 @@ URigVMPin::URigVMPin()
 	: Direction(ERigVMPinDirection::Invalid)
 	, bIsExpanded(false)
 	, bIsConstant(false)
+	, bIsInputVariable(false)
 	, bRequiresWatch(false)
 	, bIsDynamicArray(false)
 	, bIsLazy(false)
@@ -141,7 +182,7 @@ URigVMPin::URigVMPin()
 {
 }
 
-bool URigVMPin::NameEquals(const FString& InName, bool bFollowCoreRedirectors) const
+bool URigVMPin::NameEquals(FStringView InName, bool bFollowCoreRedirectors) const
 {
 	if(InName.Equals(GetName(), ESearchCase::IgnoreCase))
 	{
@@ -177,7 +218,7 @@ bool URigVMPin::NameEquals(const FString& InName, bool bFollowCoreRedirectors) c
 				return NameEquals(*RedirectedNamePtr->ToString(), false);
 			}
 
-			const FCoreRedirectObjectName OldObjectName(*InName, Struct->GetFName(), *Struct->GetOutermost()->GetPathName());
+			const FCoreRedirectObjectName OldObjectName(FName(InName), Struct->GetFName(), *Struct->GetOutermost()->GetPathName());
 			const FCoreRedirectObjectName NewObjectName = FCoreRedirects::GetRedirectedName(ECoreRedirectFlags::Type_Property, OldObjectName);
 			if (OldObjectName != NewObjectName)
 			{
@@ -380,14 +421,15 @@ void URigVMPin::GetExposedPinChainImpl(TArray<const URigVMPin*>& OutExposedPins,
 		// Add target pins connected to the current pin
 		for (URigVMLink* Link : Current->GetTargetLinks())
 		{
-			URigVMPin* TargetPin = Link->GetTargetPin();
-
-			// Variable nodes do not share the operand with their source link
-			if (TargetPin->GetNode()->IsA<URigVMVariableNode>())
+			if (URigVMPin* TargetPin = Link->GetTargetPin())
 			{
-				continue;
+				// Variable nodes do not share the operand with their source link
+				if (TargetPin->GetNode()->IsA<URigVMVariableNode>())
+				{
+					continue;
+				}
+				ToProcess.Push(TargetPin);
 			}
-			ToProcess.Push(TargetPin);
 		}
 
 		// If pin is on a collapse node, add entry pin
@@ -416,6 +458,16 @@ void URigVMPin::GetExposedPinChainImpl(TArray<const URigVMPin*>& OutExposedPins,
 	}		
 }
 
+void URigVMPin::ClearPinPathCache() const
+{
+	for (URigVMPin* SubPin : GetSubPins())
+	{
+		SubPin->ClearPinPathCache();
+	}
+	CachedPinPath.ResetCachedValue();
+	CachedPinPathWithNodePath.ResetCachedValue();
+}
+
 FName URigVMPin::GetDisplayName() const
 {
 	if(CachedDisplayName.IsValid())
@@ -425,12 +477,6 @@ FName URigVMPin::GetDisplayName() const
 
 	if (DisplayName == NAME_None)
 	{
-		if(IsArrayElement())
-		{
-			CachedDisplayName = *FString::FromInt(GetPinIndex());
-			return CachedDisplayName.GetValue();
-		}
-		
 		if(const URigVMNode* Node = GetNode())
 		{
 			const FName DisplayNameFromNode = Node->GetDisplayNameForPin(this);
@@ -499,6 +545,51 @@ bool URigVMPin::IsDefinedAsConstant() const
 		return GetParentPin()->IsDefinedAsConstant();
 	}
 	return bIsConstant;
+}
+
+bool URigVMPin::IsDefinedAsInputVariable() const
+{
+	if (!IsRootPin())
+	{
+		return false;
+	}
+	if (IsDefinedAsConstant())
+	{
+		return false;
+	}
+	return bIsInputVariable;
+}
+
+FRigVMGraphVariableDescription URigVMPin::GetInputVariableDescription() const
+{
+	FRigVMGraphVariableDescription Description;
+	if (IsDefinedAsInputVariable())
+	{
+		const URigVMPin* PinToQueryGuid = this;
+		const URigVMCollapseNode* CollapseNode = Cast<URigVMCollapseNode>(GetNode());
+		if (!CollapseNode)
+		{
+			if (URigVMFunctionInterfaceNode* InterfaceNode = Cast<URigVMFunctionInterfaceNode>(GetNode()))
+			{
+				CollapseNode = InterfaceNode->FindReferencedNode();
+				PinToQueryGuid = InterfaceNode->FindReferencedPin(this);
+			}
+		}
+		
+		if (CollapseNode && PinToQueryGuid)
+		{
+			Description.Guid = CollapseNode->FindPinGuid(PinToQueryGuid);
+		}
+		
+		Description.Name = GetFName();
+		Description.CPPType = GetCPPType();
+		Description.CPPTypeObject = GetCPPTypeObject();
+		if (Description.CPPTypeObject)
+		{
+			Description.CPPTypeObjectPath = *Description.CPPTypeObject->GetPathName();
+		}
+	}
+	return Description;
 }
 
 bool URigVMPin::RequiresWatch(const bool bCheckExposedPinChain) const
@@ -851,6 +942,10 @@ bool URigVMPin::ShouldHideSubPins() const
 				}
 			}
 		}
+		if (IsDefinedAsInputVariable() && GetDirection() == ERigVMPinDirection::Input)
+		{
+			return true;
+		}
 	}
 #endif
 
@@ -968,7 +1063,7 @@ FString URigVMPin::GetDefaultValue(const URigVMPin::FPinOverride& InOverride, bo
 	{
 		static const FString EmptyStructDefaultValue = TEXT("()");
 		
-		if((GetScriptStruct()->StructFlags & (STRUCT_ImportTextItemNative | STRUCT_ExportTextItemNative)) != 0)
+		if((GetScriptStruct()->StructFlags & (STRUCT_ImportTextItemNative | STRUCT_ExportTextItemNative)) == (STRUCT_ImportTextItemNative | STRUCT_ExportTextItemNative))
 		{
 			// If the struct has a native import/export, then its default value must be used verbatim (subpins are not displayed)
 			return DefaultValue;
@@ -1038,7 +1133,7 @@ FString URigVMPin::GetDefaultValue(const URigVMPin::FPinOverride& InOverride, bo
 		
 		return DefaultValue.IsEmpty() ? EmptyStructDefaultValue : DefaultValue;
 	}
-	else if (IsArrayElement() && DefaultValue.IsEmpty())
+	else if (IsArrayElement() && ((!IsUObject() && DefaultValue.IsEmpty()) || (IsUObject() && DefaultValueObject == nullptr)))
 	{
 		// array element cannot have an empty default value because when an array pin is
 		// added as a property to a memory storage class, its default value needs to reflect 
@@ -1051,8 +1146,19 @@ FString URigVMPin::GetDefaultValue(const URigVMPin::FPinOverride& InOverride, bo
 		Cache = URigVMController::GetPinInitialDefaultValue(this);
 		return Cache.GetValue();
 	}
+	else if (IsUObject())
+	{
+		FSoftObjectPath Object(DefaultValueObject);
+		Cache = Object.ToString();
+		return Cache.GetValue();
+	}
 
 	return DefaultValue;
+}
+
+UObject* URigVMPin::GetDefaultValueObject() const
+{
+	return DefaultValueObject;
 }
 
 FString URigVMPin::GetDefaultValueStoredByUserInterface() const
@@ -1435,17 +1541,16 @@ FString URigVMPin::GetMetaData(FName InKey) const
 							return Property->GetMetaData(InKey);
 						}
 					}
+
 				}
 			}
 		}
-		else
+
+		if(const UScriptStruct* Struct = GetParentScriptStruct(UnitNode))
 		{
-			if(const UScriptStruct* Struct = GetParentScriptStruct(UnitNode))
+			if(const FProperty* Property = Struct->FindPropertyByName(GetFName()))
 			{
-				if(const FProperty* Property = Struct->FindPropertyByName(GetFName()))
-				{
-					return Property->GetMetaData(InKey);
-				}
+				return Property->GetMetaData(InKey);
 			}
 		}
 	}
@@ -1537,6 +1642,22 @@ URigVMVariableNode* URigVMPin::GetBoundVariableNode() const
 			return VariableNode;
 		}
 	}
+	if (IsDefinedAsInputVariable() && Links.Num() == 1)
+	{
+		if (Links[0]->GetTargetPin() == this)
+		{
+			if (const URigVMPin* SourcePin = Links[0]->GetSourcePin())
+			{
+				if (URigVMVariableNode* VariableNode = Cast<URigVMVariableNode>(SourcePin->GetNode()))
+				{
+					if (VariableNode->GetValuePin() == SourcePin->GetRootPin())
+					{
+						return VariableNode;
+					}
+				}
+			}
+		}
+	}
 	
 	return nullptr;
 }
@@ -1559,13 +1680,45 @@ const FString URigVMPin::GetBoundVariablePath(const URigVMPin::FPinOverride& InO
 	{
 		if (URigVMVariableNode* VariableNode = Cast<URigVMVariableNode>(InjectionInfo->Node))
 		{
-			FString SegmentPath = InjectionInfo->OutputPin->GetSegmentPath(false);
-			if (SegmentPath.IsEmpty())
+			if (URigVMPin* Pin = InjectionInfo->GetPin())
 			{
-				return VariableNode->GetVariableName().ToString();
+				FString SegmentPath = Pin->GetSegmentPath(false);
+				if (SegmentPath.IsEmpty())
+				{
+					return VariableNode->GetVariableName().ToString();
+				}
+				return VariableNode->GetVariableName().ToString() + TEXT(".") + SegmentPath;
 			}
-			
-			return VariableNode->GetVariableName().ToString() + TEXT(".") + SegmentPath;
+		}
+	}
+	if (IsDefinedAsInputVariable() && Links.Num() == 1)
+	{
+		if (Links[0]->GetTargetPin() == this)
+		{
+			if (const URigVMPin* SourcePin = Links[0]->GetSourcePin())
+			{
+				if (URigVMVariableNode* VariableNode = Cast<URigVMVariableNode>(SourcePin->GetNode()))
+				{
+					if (VariableNode->GetValuePin() == SourcePin->GetRootPin())
+					{
+						const FString SegmentPath = SourcePin->GetSegmentPath(false);
+						if (SegmentPath.IsEmpty())
+						{
+							return VariableNode->GetVariableName().ToString();
+						}
+						return VariableNode->GetVariableName().ToString() + TEXT(".") + SegmentPath;
+					}
+				}
+				if (SourcePin->IsDefinedAsInputVariable() && Cast<URigVMFunctionEntryNode>(SourcePin->GetNode()))
+				{
+					const FString SegmentPath = SourcePin->GetSegmentPath(false);
+					if (SegmentPath.IsEmpty())
+					{
+						return SourcePin->GetName();
+					}
+					return SourcePin->GetName() + TEXT(".") + SegmentPath;
+				}
+			}
 		}
 	}
 	
@@ -1578,6 +1731,19 @@ FString URigVMPin::GetBoundVariableName() const
 	if (URigVMVariableNode* VariableNode = GetBoundVariableNode())
 	{
 		return VariableNode->GetVariableName().ToString();
+	}
+	if (IsDefinedAsInputVariable() && Links.Num() == 1)
+	{
+		if (Links[0]->GetTargetPin() == this)
+		{
+			if (const URigVMPin* SourcePin = Links[0]->GetSourcePin())
+			{
+				if (SourcePin->IsDefinedAsInputVariable() && Cast<URigVMFunctionEntryNode>(SourcePin->GetNode()))
+				{
+					return SourcePin->GetName();
+				}
+			}
+		}
 	}
 
 	return FString();
@@ -1645,9 +1811,9 @@ bool URigVMPin::IsBoundToInputArgument() const
 
 	if (URigVMFunctionEntryNode* EntryNode = GetGraph()->GetEntryNode())
 	{
-		if (EntryNode->FindPin(VariableName))
+		if (const URigVMPin* InterfacePin = EntryNode->FindPin(VariableName))
 		{
-			return true;
+			return !InterfacePin->IsDefinedAsInputVariable();
 		}
 	}
 	
@@ -1666,6 +1832,11 @@ bool URigVMPin::CanBeBoundToVariable(const FRigVMExternalVariable& InExternalVar
 		return false;
 	}
 
+	if (bIsInputVariable && InExternalVariable.IsReadOnly())
+	{
+		return false;
+	}
+
 	// only allow to bind variables to input pins for now
 	if (Direction == ERigVMPinDirection::Output)
 	{
@@ -1678,19 +1849,19 @@ bool URigVMPin::CanBeBoundToVariable(const FRigVMExternalVariable& InExternalVar
 	{
 		return false;
 	}
-	if (IsArray() != InExternalVariable.bIsArray)
+	if (IsArray() != InExternalVariable.IsArray())
 	{
 		return false;
 	}
 
-	FName ExternalCPPType = InExternalVariable.TypeName;
-	UObject* ExternalCPPTypeObject = InExternalVariable.TypeObject;
+	FName ExternalCPPType = InExternalVariable.GetExtendedCPPType();
+	UObject* ExternalCPPTypeObject = const_cast<UObject*>(InExternalVariable.GetCPPTypeObject());
 
 	if(!InSegmentPath.IsEmpty())
 	{
-		check(InExternalVariable.Property);
+		check(InExternalVariable.GetProperty());
 
-		const FProperty* Property = InExternalVariable.Property;
+		const FProperty* Property = InExternalVariable.GetProperty();
 		const FRigVMPropertyPath PropertyPath(Property, InSegmentPath);
 		Property = PropertyPath.GetTailProperty();
 
@@ -1698,7 +1869,7 @@ bool URigVMPin::CanBeBoundToVariable(const FRigVMExternalVariable& InExternalVar
 	}
 
 	const FString CPPBaseType = IsArray() ? GetArrayElementCppType() : GetCPPType();
-	return RigVMTypeUtils::AreCompatible(*CPPBaseType, GetCPPTypeObject(), ExternalCPPType, ExternalCPPTypeObject);
+	return RigVMTypeUtils::AreCompatible(ExternalCPPType, ExternalCPPTypeObject, *CPPBaseType, GetCPPTypeObject());
 }
 
 bool URigVMPin::ShowInDetailsPanelOnly() const
@@ -1756,7 +1927,7 @@ FRigVMExternalVariable URigVMPin::ToExternalVariable() const
 		VariableName = VariableName.Replace(TEXT("."), TEXT("_"));
 	}
 
-	ExternalVariable = RigVMTypeUtils::ExternalVariableFromCPPType(*VariableName, CPPType, GetCPPTypeObject(), false, false);
+	ExternalVariable = RigVMTypeUtils::ExternalVariableFromCPPType(FGuid(), *VariableName, CPPType, GetCPPTypeObject(), false, false);
 	
 	return ExternalVariable;
 }
@@ -2046,9 +2217,9 @@ TArray<URigVMPin*> URigVMPin::GetAllSubPinsRecursively() const
 	return AllSubPins;
 }
 
-URigVMPin* URigVMPin::FindSubPin(const FString& InPinPath) const
+URigVMPin* URigVMPin::FindSubPinView(FStringView InPinPath) const
 {
-	FString Left, Right;
+	FStringView Left, Right;
 	if (!URigVMPin::SplitPinPathAtStart(InPinPath, Left, Right))
 	{
 		Left = InPinPath;
@@ -2062,10 +2233,15 @@ URigVMPin* URigVMPin::FindSubPin(const FString& InPinPath) const
 			{
 				return Pin;
 			}
-			return Pin->FindSubPin(Right);
+			return Pin->FindSubPinView(Right);
 		}
 	}
 	return nullptr;
+}
+
+URigVMPin* URigVMPin::FindSubPin(const FString& InPinPath) const
+{
+	return FindSubPinView(InPinPath);
 }
 
 bool URigVMPin::IsLinkedTo(const URigVMPin* InPin) const
@@ -2316,15 +2492,6 @@ bool URigVMPin::CanLink(const URigVMPin* InSourcePin, const URigVMPin* InTargetP
 		return false;
 	}
 
-	if (InTargetPin->IsDefinedAsConstant() && !InSourcePin->IsDefinedAsConstant())
-	{
-		if (OutFailureReason)
-		{
-			*OutFailureReason = TEXT("Cannot connect non-constants to constants.");
-		}
-		return false;
-	}
-
 	if (InSourcePin->CPPType != InTargetPin->CPPType)
 	{
 		bool bCPPTypesDiffer = true;
@@ -2507,6 +2674,49 @@ bool URigVMPin::CanLink(const URigVMPin* InSourcePin, const URigVMPin* InTargetP
 		return false;
 	}
 
+	if (InTargetPin->IsDefinedAsInputVariable())
+	{
+		if (!InSourcePin->IsDefinedAsInputVariable())
+		{
+			if (!InSourcePin->IsRootPin())
+			{
+				if (OutFailureReason)
+				{
+					*OutFailureReason = TEXT("Variable / Ref pins can only be connected to other root variable pins.");
+				}
+				return false;
+			}
+
+			const URigVMVariableNode* SourceVariableNode = Cast<URigVMVariableNode>(SourceNode);
+			if (!SourceVariableNode)
+			{
+				if (OutFailureReason)
+				{
+					*OutFailureReason = TEXT("Variable / Ref pins can only be connected to other root variable pins.");
+				}
+				return false;
+			}
+
+			if (SourceVariableNode->GetValuePin() != InSourcePin)
+			{
+				if (OutFailureReason)
+				{
+					*OutFailureReason = TEXT("Variable / Ref pins can only be connected to other root variable pins.");
+				}
+				return false;
+			}
+
+			if (SourceVariableNode->IsInputArgument())
+			{
+				if (OutFailureReason)
+				{
+					*OutFailureReason = TEXT("Variable / Ref pins cannot be connected to input arguments.");
+				}
+				return false;
+			}
+		}
+	}
+
 	if (!bInAllowNonArgumentPins)
 	{
 		if (const URigVMTemplateNode* SourceTemplateNode = Cast<URigVMTemplateNode>(SourceNode))
@@ -2610,7 +2820,7 @@ bool URigVMPin::CanLink(const URigVMPin* InSourcePin, const URigVMPin* InTargetP
 				if (!bNodeCanLinkAnywhere)
 				{
 					// pure / immutable nodes can be connected to any input in any order.
-					// since a new link is going to change the abstract syntax tree 
+					// since a new link is going to change the abstract syntax tree
 					if (!SourceNodes[SourceNodeIndex]->IsMutable())
 					{
 						bNodeCanLinkAnywhere = true;
@@ -2640,6 +2850,102 @@ bool URigVMPin::CanLink(const URigVMPin* InSourcePin, const URigVMPin* InTargetP
 					for(URigVMNode* LinkedSourceNode : LinkedSourceNodes)
 					{
 						SourceNodes.AddUnique(LinkedSourceNode);
+					}
+				}
+			}
+		}
+	}
+
+	// In pure function graphs, certain sources cannot connect to IO pins.
+	// Specifically: non-local variables and input parameters are rejected, as they would
+	// allow the pure function to mutate external state. Local variables, constants, and
+	// other function outputs are allowed since they are either function-scoped or immutable.
+	if (const URigVMCollapseNode* OwningFunction = Cast<URigVMCollapseNode>(SourceNode->FindFunctionForNode()))
+	{
+		if (OwningFunction->IsPure() && !InSourcePin->IsExecuteContext() && !InTargetPin->IsExecuteContext())
+		{
+			const URigVMPin* SourcePin = InSourcePin;
+			while (SourcePin->GetNode()->IsA<URigVMRerouteNode>())
+			{
+				if (URigVMRerouteNode* RereouteNode = Cast<URigVMRerouteNode>(SourcePin->GetNode()))
+				{
+					TArray<URigVMPin*> SourcePins = RereouteNode->FindPin(URigVMRerouteNode::ValueName)->GetLinkedSourcePins();
+					if (SourcePins.Num() == 1)
+					{
+						SourcePin = SourcePins[0];
+					}
+					else
+					{
+						break;
+					}
+				}
+			}
+			SourceNode = SourcePin->GetNode();
+			
+			TArray<const URigVMPin*> PinsToVisit = {InTargetPin};
+			TArray<const URigVMPin*> TargetPins;
+			while (!PinsToVisit.IsEmpty())
+			{
+				const URigVMPin* PinToVisit = PinsToVisit.Pop();
+				if (URigVMRerouteNode* RereouteNode = Cast<URigVMRerouteNode>(PinToVisit->GetNode()))
+				{
+					PinsToVisit.Append(RereouteNode->FindPin(URigVMRerouteNode::ValueName)->GetLinkedTargetPins());
+				}
+				else
+				{
+					TargetPins.Add(PinToVisit);
+				}
+			}
+			
+			for (const URigVMPin* TargetPin : TargetPins)
+			{
+				TargetNode = TargetPin->GetNode();
+
+				// If the target pin is const, the connection is fine.
+				// However, whether this target is an IO pin or an input variable pin — both represent
+				// mutable references that a pure function must not be allowed to write through.
+				const bool bIsIOPin = (TargetPin->GetDirection() == ERigVMPinDirection::IO);
+				const bool bIsInputVariablePin = TargetPin->IsDefinedAsInputVariable();
+				const bool bIsConstPin = TargetPin->IsDefinedAsConstant();
+				
+				if (bIsConstPin)
+				{
+					continue;
+				}
+
+				if (bIsIOPin || bIsInputVariablePin)
+				{
+					// Build a human-readable label for the target pin kind used in failure messages
+					const TCHAR* TargetPinKind = bIsInputVariablePin ? TEXT("input variable") : TEXT("IO");
+
+					// Local variable getters are allowed — they're function-scoped and
+					// do not expose external state, so mutation is safe.
+					if (const URigVMVariableNode* VarNode = Cast<URigVMVariableNode>(SourcePin->GetNode()))
+					{
+						if (VarNode->IsGetter() && !VarNode->IsLocalVariable())
+						{
+							if (OutFailureReason)
+							{
+								*OutFailureReason = FString::Printf(
+									TEXT("Only local variables can connect to %s pin '%s' in a pure function %s. Non-local data cannot be modified."),
+									TargetPinKind, *TargetPin->GetPinPath(), *OwningFunction->GetName());
+							}
+
+							return false;
+						}
+					}
+
+					// Entry node pins (input parameters) connected to IO / input variable pins
+					// would allow the pure function to mutate caller-owned data.
+					if (SourceNode->IsA<URigVMFunctionEntryNode>())
+					{
+						if (OutFailureReason)
+						{
+							*OutFailureReason = FString::Printf(
+								TEXT("Input parameter '%s' cannot connect to %s pin '%s' in a pure function %s. This would allow modification of the input."),
+								*SourcePin->GetName(), TargetPinKind, *TargetPin->GetPinPath(), *OwningFunction->GetName());
+						}
+						return false;
 					}
 				}
 			}

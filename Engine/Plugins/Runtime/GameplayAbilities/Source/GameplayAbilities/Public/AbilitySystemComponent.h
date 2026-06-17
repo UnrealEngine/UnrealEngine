@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "AbilitySystemBlueprintLibrary.h"
 #include "CoreMinimal.h"
 #include "UObject/ObjectMacros.h"
 #include "Templates/SubclassOf.h"
@@ -136,6 +137,18 @@ class UAbilitySystemComponent : public UGameplayTasksComponent, public IGameplay
 		return (T*)GetAttributeSubobjectChecked(T::StaticClass());
 	}
 
+	/** Finds existing AttributeSet for the given actor */
+	template <class T >
+	static const T* GetSetOnActor(AActor* InActor)
+	{
+		if (UAbilitySystemComponent* ASC = UAbilitySystemBlueprintLibrary::GetAbilitySystemComponent(InActor))
+		{
+			return ASC->GetSet<T>();
+		}
+
+		return nullptr;
+	}
+
 	/** Adds a new AttributeSet (initialized to default values) */
 	template <class T >
 	const T*  AddSet()
@@ -197,9 +210,6 @@ class UAbilitySystemComponent : public UGameplayTasksComponent, public IGameplay
 
 	/** Remove all current AttributeSets and register the ones in the passed array. Note that it's better to call Add/Remove directly when possible. */
 	UE_API void SetSpawnedAttributes(const TArray<UAttributeSet*>& NewAttributeSet);
-
-	UE_DEPRECATED(5.1, "This function will be made private. Use Add/Remove SpawnedAttributes instead")
-	UE_API TArray<TObjectPtr<UAttributeSet>>& GetSpawnedAttributes_Mutable();
 
 	/** Access the spawned attributes list when you don't intend to modify the list. */
 	UE_API const TArray<UAttributeSet*>& GetSpawnedAttributes() const;
@@ -424,16 +434,12 @@ class UAbilitySystemComponent : public UGameplayTasksComponent, public IGameplay
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = GameplayEffects)
 	UE_API virtual void SetActiveGameplayEffectLevelUsingQuery(FGameplayEffectQuery Query, int32 NewLevel);
 
-	/** Inhibit an active gameplay effect so that it is disabled, but not removed */
-	UE_DEPRECATED(5.4, "Use SetActiveGameplayEffectInhibit with a MoveTemp(ActiveGEHandle) so it's clear the Handle is no longer valid. Check (then use) the returned FActiveGameplayEffectHandle to continue your operation.")
-	UE_API virtual void InhibitActiveGameplayEffect(FActiveGameplayEffectHandle ActiveGEHandle, bool bInhibit, bool bInvokeGameplayCueEvents);
-
 	/**
 	 * (Un-)Inhibit an Active Gameplay Effect so it may be disabled (and perform some disabling actions, such as removing tags).
 	 * An inhibited Active Gameplay Effect will lay dormant for re-enabling on some condition (usually tags).  When it's uninhibited, it will reapply some of its functionality.
 	 * NOTE:  The passed-in ActiveGEHandle is no longer valid.  Use the returned FActiveGameplayEffectHandle to determine if the Active GE Handle is still active.
 	 */
-	UE_API virtual FActiveGameplayEffectHandle SetActiveGameplayEffectInhibit(FActiveGameplayEffectHandle&& ActiveGEHandle, bool bInhibit, bool bInvokeGameplayCueEvents);
+	UE_API virtual FActiveGameplayEffectHandle SetActiveGameplayEffectInhibit(FActiveGameplayEffectHandle&& ActiveGEHandle, bool bInhibit, bool bInvokePredictedEffects);
 
 	/**
 	 * Raw accessor to ask the magnitude of a gameplay effect, not necessarily always correct. How should outside code (UI, etc) ask things like 'how much is this gameplay effect modifying my damage by'
@@ -918,10 +924,6 @@ class UAbilitySystemComponent : public UGameplayTasksComponent, public IGameplay
 	/** Handle GameplayCues that may have been deferred while doing the NetDeltaSerialize and waiting for the avatar actor to get loaded */
 	UE_API virtual void HandleDeferredGameplayCues(const FActiveGameplayEffectsContainer* GameplayEffectsContainer);
 
-	/** Invokes the WhileActive event for all GCs on active, non inhibited, GEs. This would typically be used on "respawn" or something where the mesh/avatar has changed */
-	UE_DEPRECATED(5.4, "ReinvokeActiveGameplayCues was unused and had logic inconsistent with predicting Gameplay Effects.  You can implement it in your own project if desired.")
-	UE_API virtual void ReinvokeActiveGameplayCues();
-
 	/**
 	 *	GameplayAbilities
 	 *	
@@ -1077,6 +1079,7 @@ class UAbilitySystemComponent : public UGameplayTasksComponent, public IGameplay
 	virtual void HandleChangeAbilityCanBeCanceled(const FGameplayTagContainer& AbilityTags, UGameplayAbility* RequestingAbility, bool bCanBeCanceled) {}
 
 	/** Returns true if any passed in tags are blocked */
+	UFUNCTION(BlueprintCallable, Category="Abilities")
 	UE_API virtual bool AreAbilityTagsBlocked(const FGameplayTagContainer& Tags) const;
 
 	/** Block or cancel blocking for specific ability tags */
@@ -1112,10 +1115,6 @@ class UAbilitySystemComponent : public UGameplayTasksComponent, public IGameplay
 	/** Returns an ability spec from a handle. If modifying call MarkAbilitySpecDirty. Treat the return value as ephemeral as the pointer will potentially be invalidated on any subsequent call into AbilitySystemComponent. */
 	UE_API FGameplayAbilitySpec* FindAbilitySpecFromHandle(FGameplayAbilitySpecHandle Handle, EConsiderPending ConsiderPending = EConsiderPending::PendingRemove) const;
 	
-	/** Returns an ability spec from a GE handle. If modifying call MarkAbilitySpecDirty */
-	UE_DEPRECATED(5.3, "FindAbilitySpecFromGEHandle was never accurate because a GameplayEffect can grant multiple GameplayAbilities. It now returns nullptr.")
-	UE_API FGameplayAbilitySpec* FindAbilitySpecFromGEHandle(FActiveGameplayEffectHandle Handle) const;
-
 	/**
 	* Returns all ability spec handles granted from a GE handle. Only the server may call this function.
 	* @param ScopeLock - The lock to communicate to the caller that the return value is only valid for as long as this lock is in scope
@@ -1271,17 +1270,17 @@ class UAbilitySystemComponent : public UGameplayTasksComponent, public IGameplay
 	UE_API virtual void GrabDebugSnapshot(FVisualLogEntry* Snapshot) const override;
 #endif // ENABLE_VISUAL_LOG
 
-	UE_DEPRECATED(4.26, "This will be made private in future engine versions. Use SetClientDebugStrings, GetClientDebugStrings, or GetClientDebugStrings_Mutable instead.")
+private:
 	UPROPERTY(ReplicatedUsing=OnRep_ClientDebugString)
 	TArray<FString>	ClientDebugStrings;
 
+	UPROPERTY(ReplicatedUsing = OnRep_ServerDebugString)
+	TArray<FString>	ServerDebugStrings;
+
+public:
 	UE_API void SetClientDebugStrings(TArray<FString>&& NewClientDebugStrings);
 	UE_API TArray<FString>& GetClientDebugStrings_Mutable();
 	UE_API const TArray<FString>& GetClientDebugStrings() const;
-
-	UE_DEPRECATED(4.26, "This will be made private in future engine versions. Use SetServerDebugStrings, GetServerDebugStrings, or GetServerDebugStrings_Mutable instead.")
-	UPROPERTY(ReplicatedUsing=OnRep_ServerDebugString)
-	TArray<FString>	ServerDebugStrings;
 
 	UE_API void SetServerDebugStrings(TArray<FString>&& NewServerDebugStrings);
 	UE_API TArray<FString>& GetServerDebugStrings_Mutable();
@@ -1448,6 +1447,9 @@ class UAbilitySystemComponent : public UGameplayTasksComponent, public IGameplay
 
 	/** Sets current montages next section name. Expectation is caller should only be stopping it if they are the current animating ability (or have good reason not to check) */
 	UE_API virtual void CurrentMontageSetNextSectionName(FName FromSectionName, FName ToSectionName);
+
+	/** Returns the next section name for the current montage. */
+	UE_API FName CurrentMontageGetNextSectionName() const;
 
 	/** Sets current montage's play rate */
 	UE_API virtual void CurrentMontageSetPlayRate(float InPlayRate);
@@ -1643,6 +1645,7 @@ public:
 	UE_API virtual void OnUnregister() override;
 	UE_API virtual void ReadyForReplication() override;
 	UE_API virtual void BeginPlay() override;
+	UE_API virtual void Serialize(FArchive& Ar) override;
 
 protected:
 	UE_API virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
@@ -1670,15 +1673,14 @@ protected:
 	/** List of gameplay tag container filters, and the delegates they call */
 	TArray<TPair<FGameplayTagContainer, FGameplayEventTagMulticastDelegate>> GameplayEventTagContainerDelegates;
 
+private:
 	/** Full list of all instance-per-execution gameplay abilities associated with this component */
-	UE_DEPRECATED(5.1, "This array will be made private. Use GetReplicatedInstancedAbilities, AddReplicatedInstancedAbility or RemoveReplicatedInstancedAbility instead.")
 	UPROPERTY()
 	TArray<TObjectPtr<UGameplayAbility>>	AllReplicatedInstancedAbilities;
 
+protected:
 	/** Full list of all instance-per-execution gameplay abilities associated with this component */
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	const TArray<UGameplayAbility*>& GetReplicatedInstancedAbilities() const { return AllReplicatedInstancedAbilities; }
-	UE_API PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	/** Add a gameplay ability associated to this component */
 	void AddReplicatedInstancedAbility(UGameplayAbility* GameplayAbility);
@@ -1821,9 +1823,6 @@ protected:
 	/** Returns true if the specified ability should be activated from an event in this network mode */
 	UE_API bool HasNetworkAuthorityToActivateTriggeredAbility(const FGameplayAbilitySpec &Spec) const;
 
-	UE_DEPRECATED(5.3, "Use OnImmunityBlockGameplayEffectDelegate directly.  It is trigger from a UImmunityGameplayEffectComponent.  You can create your own GameplayEffectComponent if you need different functionality.")
-	UE_API virtual void OnImmunityBlockGameplayEffect(const FGameplayEffectSpec& Spec, const FActiveGameplayEffect* ImmunityGE);
-
 	// Internal gameplay cue functions
 	UE_API virtual void AddGameplayCue_Internal(const FGameplayTag GameplayCueTag, FGameplayEffectContextHandle& EffectContext, FActiveGameplayCueContainer& GameplayCueContainer);
 	UE_API virtual void AddGameplayCue_Internal(const FGameplayTag GameplayCueTag, const FGameplayCueParameters& GameplayCueParameters, FActiveGameplayCueContainer& GameplayCueContainer);
@@ -1910,14 +1909,10 @@ protected:
 	friend class UAbilitySystemGlobals;
 
 private:
+	UE_API TArray<TObjectPtr<UAttributeSet>>& GetSpawnedAttributes_Mutable();
 
 	// Needs to be called when modifying the SpawnedAttributes array for changes to be replicated
 	UE_API void SetSpawnedAttributesListDirty();
-
-    // Private accessor to the AllReplicatedInstancedAbilities array until the deprecation tag on it is removed and we can reference the array directly again.
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	TArray<TObjectPtr<UGameplayAbility>>& GetReplicatedInstancedAbilities_Mutable() { return AllReplicatedInstancedAbilities; }
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	/** Tracks abilities that are blocked based on input binding. An ability is blocked if BlockedAbilityBindings[InputID] > 0 */
 	UPROPERTY(Transient, Replicated)
@@ -1926,6 +1921,9 @@ private:
 	UE_DEPRECATED(5.7, "This will be removed in favor of using TagOnly replication state for on the replicated Tag Count Container")
 	UPROPERTY(Replicated)
 	FMinimalReplicationTagCountMap MinimalReplicationTags;
+
+	void RegisterAbilityTriggers(const FGameplayAbilitySpec& Spec, TConstArrayView<FAbilityTriggerData> AbilityTriggers);
+	void UnregisterAbilityTriggers(const FGameplayAbilitySpec& Spec, TConstArrayView<FAbilityTriggerData> AbilityTriggers);
 
 private:
 
@@ -1982,6 +1980,11 @@ protected:
 
 private:
 	UE_API float PlayMontageInternal(UGameplayAbility* AnimatingAbility, FGameplayAbilityActivationInfo ActivationInfo, UAnimMontage* Montage, float InPlayRate, FName StartSectionName, float StartTimeSeconds, TFunctionRef<void(FGameplayAbilityRepAnimMontage&)> MutateRepAnimMontageFunction);
+
+protected:
+	/** Called before activation for LocalPredicted Ability to execute CharacterMovementComponent->FlushServerMoves 
+	 * When overriding make sure to include Super::PrePredictionActivation(Ability) */
+	UE_API virtual void PrePredictionActivation(const UGameplayAbility* Ability);
 	
 };
 

@@ -54,6 +54,7 @@
 #include "ProfilingDebugging/BootProfiling.h"
 #if WITH_ENGINE
 #include "HAL/PlatformSplash.h"
+#include "RenderTimer.h"
 #include "SceneInterface.h"
 #include "StereoRenderUtils.h"
 #include "DataDrivenShaderPlatformInfo.h"
@@ -84,6 +85,7 @@
 #include "Templates/UniquePtr.h"
 
 #include "Compression/OodleDataCompression.h"
+#include "Misc/Compression.h"
 
 #if !(IS_PROGRAM || WITH_EDITOR)
 #include "IPlatformFilePak.h"
@@ -112,6 +114,7 @@
 
 	#if WITH_VERSE_VM || defined(__INTELLISENSE__)
 		#include "VerseVM/VVMVerse.h"
+		#include "VerseVM/VVMWriteBarrier.h"
 	#else
 		#include "VerseVM/VVMExecutionContext.h"
 	#endif
@@ -119,8 +122,11 @@
 
 #if WITH_EDITOR
 	#include "Blueprint/BlueprintSupport.h"
+#if WITH_ENGINE
 	#include "Styling/AppStyle.h"
+#endif// WITH_ENGINE
 	#include "Misc/RemoteConfigIni.h"
+#if WITH_ENGINE
 	#include "EditorCommandLineUtils.h"
 	#include "Input/Reply.h"
 	#include "Styling/CoreStyle.h"
@@ -132,10 +138,12 @@
 	#include "UObject/StrongObjectPtr.h"
 	#include "Editor/UnrealEdEngine.h"
 	#include "Settings/EditorExperimentalSettings.h"
-	#include "PIEPreviewDeviceProfileSelectorModule.h"
+#endif// WITH_ENGINE
 	#include "Serialization/BulkDataRegistry.h"
 	#include "Virtualization/VirtualizationSystem.h"
+#if WITH_ENGINE
 	#include "AnimationUtils.h"
+#endif// WITH_ENGINE
 	#include "UObject/ICookInfo.h"
 
 	#if PLATFORM_WINDOWS
@@ -244,17 +252,13 @@
 	#include "Tests/RHIUnitTests.h"
 #endif
 
-#if PLATFORM_MAC
-	#include "Apple/AppleAsyncTask.h"
-#endif
-
 class FSlateRenderer;
 class SViewport;
 class IPlatformFile;
 class FExternalProfiler;
 class FFeedbackContext;
 
-#if WITH_EDITOR
+#if WITH_EDITOR && WITH_ENGINE
 	#include "FeedbackContextEditor.h"
 	static FFeedbackContextEditor UnrealEdWarn;
 	#include "AudioEditorModule.h"
@@ -304,7 +308,7 @@ class FFeedbackContext;
 #define WITH_CONFIG_PATCHING 0
 #endif
 
-#if PLATFORM_IOS || PLATFORM_TVOS
+#if WITH_APPLICATION_CORE && (PLATFORM_IOS || PLATFORM_TVOS)
 #include "IOS/IOSAppDelegate.h"
 #endif
 
@@ -431,7 +435,7 @@ static FAutoConsoleCommand CmdRunCommandlet(
 		{
 			if ( Args.Num() == 0 )
 			{
-				UE_LOG(LogInit, Error, TEXT("Need to specify a commandlet name to run!"));
+				UE_LOGF(LogInit, Error, "Need to specify a commandlet name to run!");
 				return;
 			}
 
@@ -448,7 +452,7 @@ static FAutoConsoleCommand CmdRunCommandlet(
 			}
 			if (!CommandletClass)
 			{
-				UE_LOG(LogInit, Error, TEXT("Commandlet class '%s' not found!"), *CommandletName);
+				UE_LOGF(LogInit, Error, "Commandlet class '%ls' not found!", *CommandletName);
 				return;
 			}
 			TStrongObjectPtr<UCommandlet> Commandlet( NewObject<UCommandlet>(GetTransientPackage(), CommandletClass) );
@@ -493,10 +497,9 @@ static FAutoConsoleCommand CmdRunCommandlet(
 #if defined(WITH_LAUNCHERCHECK) && defined(WITH_LAUNCHERCHECK_PAKVERIFY) && WITH_LAUNCHERCHECK && WITH_LAUNCHERCHECK_PAKVERIFY
 struct FPakValidator
 {
-	explicit FPakValidator() :
-		bPakMountFailed(false)
+	explicit FPakValidator()
 	{
-		Handle = FCoreDelegates::PakFileMountFailedDelegate.AddLambda([this](const FString&) { bPakMountFailed = true; });
+		Handle = FCoreDelegates::PakFileMountFailedDelegate.AddLambda([this](const FString& InError) { PakMountErrors.Add(InError); });
 	}
 
 	~FPakValidator()
@@ -504,51 +507,71 @@ struct FPakValidator
 		FCoreDelegates::PakFileMountFailedDelegate.Remove(Handle);
 	}
 
-	bool HasPakMountFailed() const { return bPakMountFailed; }
+	bool HasPakMountFailed() const { return !PakMountErrors.IsEmpty(); }
 
-	static void HandlePakMountError()
+	void HandlePakMountError()
 	{
-		bool bRunVerifyInstallation = false;
+		UE_LOGF(LogInit, Warning, "Corrupt or missing files detected: %ls", *FString::Join(PakMountErrors, TEXT(", ")));
+		const FText DialogTitle = LOCTEXT("Error.CorruptInstall.Title", "Corrupt/missing files detected");
+
 		if (ILauncherCheckModule::Get().WasRanFromLauncher())
 		{
-			bRunVerifyInstallation = FMessageDialog::Open(
+			bool bRunVerifyInstallation = FMessageDialog::Open(
 				EAppMsgCategory::Error,
 				EAppMsgType::YesNo,
 				EAppReturnType::No,
-				LOCTEXT("Error.CorruptInstall.VerifyLauncher", "Corrupt files detected. \n\nDo you want to verify your installation?"),
-				LOCTEXT("Error.CorruptInstall.Title", "Corrupt files detected")
+				LOCTEXT("Error.CorruptInstall.VerifyLauncher", "Corrupt or missing files detected. \n\nDo you want to verify your installation?"),
+				DialogTitle
 			) == EAppReturnType::Yes;
-		}
-		else
-		{
-			FMessageDialog::Open(
-				EAppMsgCategory::Error,
-				EAppMsgType::Ok,
-				LOCTEXT("Error.CorruptInstall", "Corrupt files detected. Please verify your installation."),
-				LOCTEXT("Error.CorruptInstall.Title", "Corrupt files detected")
-			);
-		}
-
-		if (bRunVerifyInstallation)
-		{
-			ILauncherCheckModule::Get().RunLauncher(ELauncherAction::AppVerifyInstallation);
+			
+			if (bRunVerifyInstallation)
+			{ 
+				ILauncherCheckModule::Get().RunLauncher(ELauncherAction::AppVerifyInstallation);
+			}
 			RequestEngineExit(TEXT("Corrupt files detected; running verify in launcher"));
 		}
 		else
 		{
-			RequestEngineExit(TEXT("Corrupt files detected; exiting"));
+#if UE_BUILD_SHIPPING
+			FMessageDialog::Open(
+				EAppMsgCategory::Error,
+				EAppMsgType::Ok,
+				LOCTEXT("Error.CorruptInstall", "Corrupt or missing files detected. Please verify your installation."),
+				DialogTitle
+			);
+			RequestEngineExit(TEXT("Corrupt or missing files detected; exiting"));
+#else
+			constexpr int MAX_PAK_ERRORS { 10 };
+			const FString TruncatedMessage = PakMountErrors.Num() > MAX_PAK_ERRORS ? FString::Format(TEXT("(showing first {0} errors)"), { MAX_PAK_ERRORS }) : TEXT("");
+			const TConstArrayView<FString> PakMountErrorsSubset = MakeArrayView(PakMountErrors).Slice(0, FMath::Min(MAX_PAK_ERRORS, PakMountErrors.Num()));
+			const FString Message = FString::Format(TEXT("Corrupt or missing files detected {0}:\n{1}\n\nWould you like to continue loading anyway?"),
+				{ TruncatedMessage, FString::Join(PakMountErrorsSubset, TEXT("\n")) } );
+
+			bool bRequestExit = FMessageDialog::Open(
+				EAppMsgCategory::Error,
+				EAppMsgType::YesNo,
+				EAppReturnType::No,
+				FText::FromString(Message),
+				DialogTitle
+			) == EAppReturnType::No;
+
+			if (bRequestExit)
+			{
+				RequestEngineExit(TEXT("Corrupt or missing files detected; exiting"));
+			}
+#endif
 		}
 	}
 
 private:
 	FDelegateHandle Handle;
-	bool bPakMountFailed;
+	TArray<FString> PakMountErrors;
 };
 
 #else
 struct FPakValidator 
 {
-	static void HandlePakMountError() {}
+	void HandlePakMountError() {}
 	bool HasPakMountFailed() const { return false; }
 };
 
@@ -600,7 +623,7 @@ bool ParseGameProjectFromCommandLine(const TCHAR* InCmdLine, FString& OutProject
 			OutGameName = FPaths::GetBaseFilename(OutProjectFilePath);
 			return true;
 		}
-		else if (FPaths::IsRelative(ProjectFilePath) && FPlatformProperties::IsMonolithicBuild() == false)
+		else if (FPaths::IsRelative(ProjectFilePath) && FPlatformProperties::IsMonolithicBuild() == false && FPlatformProperties::IsMergedModulesBuild() == false)
 		{
 			// Full game name is assumed to be the first token
 			OutGameName = MoveTemp(ProjectFilePath);
@@ -610,7 +633,7 @@ bool ParseGameProjectFromCommandLine(const TCHAR* InCmdLine, FString& OutProject
 		}
 	}
 
-#if WITH_EDITOR
+#if WITH_EDITOR && WITH_ENGINE
 	if (FEditorCommandLineUtils::ParseGameProjectPath(InCmdLine, OutProjectFilePath, OutGameName))
 	{
 		return true;
@@ -699,17 +722,17 @@ bool LaunchSetGameName(const TCHAR *InCmdLine, FString& OutGameProjectFilePathUn
 			bPrinted = true;
 			if (FApp::HasProjectName())
 			{
-				UE_LOG(LogInit, Display, TEXT("Running engine for game: %s"), FApp::GetProjectName());
+				UE_LOGF(LogInit, Display, "Running engine for game: %ls", FApp::GetProjectName());
 			}
 			else
 			{
 				if (FPlatformProperties::RequiresCookedData())
 				{
-					UE_LOG(LogInit, Fatal, TEXT("Non-agnostic games on cooked platforms require a uproject file be specified."));
+					UE_LOGF(LogInit, Fatal, "Non-agnostic games on cooked platforms require a uproject file be specified.");
 				}
 				else
 				{
-					UE_LOG(LogInit, Display, TEXT("Running engine without a game"));
+					UE_LOGF(LogInit, Display, "Running engine without a game");
 				}
 			}
 		}
@@ -725,7 +748,7 @@ bool LaunchSetGameName(const TCHAR *InCmdLine, FString& OutGameProjectFilePathUn
 				// Non-agnostic exes that require cooked data cannot load projects, so make sure that the LocalGameName is the GameName
 				if (LocalGameName != FApp::GetProjectName())
 				{
-					UE_LOG(LogInit, Fatal, TEXT("Non-agnostic games cannot load projects on cooked platforms - expected [%s], found [%s]"), FApp::GetProjectName(), *LocalGameName);
+					UE_LOGF(LogInit, Fatal, "Non-agnostic games cannot load projects on cooked platforms - expected [%ls], found [%ls]", FApp::GetProjectName(), *LocalGameName);
 				}
 			}
 			// Only set the game name if this is NOT a program...
@@ -740,7 +763,7 @@ bool LaunchSetGameName(const TCHAR *InCmdLine, FString& OutGameProjectFilePathUn
 		// In a non-game agnostic exe, the game name should already be assigned by now.
 		if (!FApp::HasProjectName())
 		{
-			UE_LOG(LogInit, Fatal,TEXT("Could not set game name!"));
+			UE_LOGF(LogInit, Fatal,"Could not set game name!");
 		}
 	}
 
@@ -783,7 +806,7 @@ void LaunchFixGameNameCase()
 					FText::FromString(FApp::GetProjectName()));
 				if (!GIsBuildMachine)
 				{
-					UE_LOG(LogInit, Warning, TEXT("%s"), *Message.ToString());
+					UE_LOGF(LogInit, Warning, "%ls", *Message.ToString());
 					FMessageDialog::Open(EAppMsgType::Ok, Message);
 				}
 				FApp::SetProjectName(TEXT("")); // this disables part of the crash reporter to avoid writing log files to a bogus directory
@@ -791,7 +814,7 @@ void LaunchFixGameNameCase()
 				{
 					exit(1);
 				}
-				UE_LOG(LogInit, Fatal, TEXT("%s"), *Message.ToString());
+				UE_LOGF(LogInit, Fatal, "%ls", *Message.ToString());
 			}
 		}
 	}
@@ -923,10 +946,13 @@ bool LaunchCheckForFileOverride(const TCHAR* CmdLine, bool& OutFileOverrideFound
 		IPlatformFile* PlatformFile = ConditionallyCreateFileWrapper(TEXT("PakFile"), CurrentPlatformFile, CmdLine);
 		if (Validator.HasPakMountFailed())
 		{
-			FPakValidator::HandlePakMountError();
-			return false;
+			Validator.HandlePakMountError();
+			if (IsEngineExitRequested())
+			{
+				return false;
+			}
 		}
-		else if (PlatformFile)
+		if (PlatformFile)
 		{
 			CurrentPlatformFile = PlatformFile;
 			FPlatformFileManager::Get().SetPlatformFile(*CurrentPlatformFile);
@@ -1001,6 +1027,9 @@ bool LaunchCheckForFileOverride(const TCHAR* CmdLine, bool& OutFileOverrideFound
 	// If our platform file is different than it was when we started, then an override was used
 	OutFileOverrideFound = (CurrentPlatformFile != &FPlatformFileManager::Get().GetPlatformFile());
 
+	// Report if Zen streaming is in use now that configuration is complete.
+	CSV_METADATA(TEXT("ZenStreaming"), FPlatformFileManager::Get().FindPlatformFile(TEXT("StorageServer")) == nullptr ? TEXT("0") : TEXT("1"));
+
 	return true;
 }
 
@@ -1027,7 +1056,7 @@ void LaunchCheckForCommandLineAliases(const FConfigFile& Config, TArray<FString>
 
 		for (FConfigSection::TConstIterator ConfigIt(*Section); ConfigIt; ++ConfigIt)
 		{
-			FString Key = FString(TEXT("-")) + ConfigIt.Key().ToString();
+			FString Key = FString("-") + ConfigIt.Key().ToString();
 			TArray<FString>::TIterator TokenIt(Tokens);
 			while (TokenIt)
 			{
@@ -1091,7 +1120,7 @@ void LaunchCheckForCmdLineFile(TArray<FString>& PrevExpansions, bool& bChanged)
 		FString FileCmds;
 		if (FFileHelper::LoadFileToString(FileCmds, *InFilePath))
 		{
-			UE_LOG(LogInit, Log, TEXT("Inserting commandline from file: %s, %s"), *InFilePath, *FileCmds);
+			UE_LOGF(LogInit, Log, "Inserting commandline from file: %ls, %ls", *InFilePath, *FileCmds);
 
 			FileCmds = FileCmds.TrimStartAndEnd();
 			if (FileCmds.Len() == 0)
@@ -1128,7 +1157,7 @@ void LaunchCheckForCmdLineFile(TArray<FString>& PrevExpansions, bool& bChanged)
 	{
 		if (!CmdLineFile.EndsWith(TEXT(".txt")))
 		{
-			UE_LOG(LogInit, Warning, TEXT("Can only load commandline files ending with .txt, can't load: %s"), *CmdLineFile);
+			UE_LOGF(LogInit, Warning, "Can only load commandline files ending with .txt, can't load: %ls", *CmdLineFile);
 			RemoveExpansion();
 			continue;
 		}
@@ -1163,7 +1192,7 @@ void LaunchCheckForCmdLineFile(TArray<FString>& PrevExpansions, bool& bChanged)
 
 		if (!bFoundFile)
 		{
-			UE_LOG(LogInit, Warning, TEXT("Failed to load commandline file '%s'."), *CmdLineFile);
+			UE_LOGF(LogInit, Warning, "Failed to load commandline file '%ls'.", *CmdLineFile);
 			RemoveExpansion();
 			continue;
 		}
@@ -1209,14 +1238,14 @@ void LaunchUpdateMostRecentProjectFile()
 				// We attempted to auto-load a project but the last run did not make it to UEditorEngine::InitEditor.
 				// This indicates that there was a problem loading the project.
 				// Do not auto-load the project, instead load normally until the next time the editor starts successfully.
-				UE_LOG(LogInit, Display, TEXT("There was a problem auto-loading %s. Auto-load will be disabled until the editor successfully starts up with a project."), *RecentProjectFileContents);
+				UE_LOGF(LogInit, Display, "There was a problem auto-loading %ls. Auto-load will be disabled until the editor successfully starts up with a project.", *RecentProjectFileContents);
 			}
 			else if ( FPlatformFileManager::Get().GetPlatformFile().FileExists(*RecentProjectFileContents) )
 			{
 				// The previously loaded project file was found. Change the game name here and update the project file path
 				FApp::SetProjectName(*FPaths::GetBaseFilename(RecentProjectFileContents));
 				FPaths::SetProjectFilePath(RecentProjectFileContents);
-				UE_LOG(LogInit, Display, TEXT("Loading recent project file: %s"), *RecentProjectFileContents);
+				UE_LOGF(LogInit, Display, "Loading recent project file: %ls", *RecentProjectFileContents);
 
 				// Write a file indicating that we are trying to auto-load a project.
 				// This file prevents auto-loading of projects for as long as it exists. It is a detection system for failed auto-loads.
@@ -1258,7 +1287,7 @@ private:
 
 	void OnFileOpenedForRead(const TCHAR* PakFileName, const TCHAR* FileName)
 	{
-		//UE_LOG(LogInit, Warning, TEXT("OnFileOpenedForRead %u: %s - %s"), FPlatformTLS::GetCurrentThreadId(), PakFileName, FileName);
+		//UE_LOGF(LogInit, Warning, "OnFileOpenedForRead %u: %ls - %ls", FPlatformTLS::GetCurrentThreadId(), PakFileName, FileName);
 
 		FScopeLock ScopeLock(&HistoryLock);
 		History.Emplace(FFileInPakFileHistory{ PakFileName, FileName });
@@ -1295,21 +1324,21 @@ public:
 
 		auto WriteLine = [Writer](FString&& Line)
 		{
-			UE_LOG(LogInit, Display, TEXT("%s"), *Line);
+			UE_LOGF(LogInit, Display, "%ls", *Line);
 			FTCHARToUTF8 UTF8String(*(MoveTemp(Line) + LINE_TERMINATOR));
 			Writer->Serialize((UTF8CHAR*)UTF8String.Get(), UTF8String.Length());
 		};
 
-		UE_LOG(LogInit, Display, TEXT("Dumping History of files read from Paks to %s"), *SavePath);
-		UE_LOG(LogInit, Display, TEXT("Begin History of files read from Paks"));
-		UE_LOG(LogInit, Display, TEXT("------------------------------------------------------"));
+		UE_LOGF(LogInit, Display, "Dumping History of files read from Paks to %ls", *SavePath);
+		UE_LOGF(LogInit, Display, "Begin History of files read from Paks");
+		UE_LOGF(LogInit, Display, "------------------------------------------------------");
 		WriteLine(FString::Printf(TEXT("PakFile, File")));
 		for (const FFileInPakFileHistory& H : History)
 		{
 			WriteLine(FString::Printf(TEXT("%s, %s"), *H.PakFileName, *H.FileName));
 		}
-		UE_LOG(LogInit, Display, TEXT("------------------------------------------------------"));
-		UE_LOG(LogInit, Display, TEXT("End History of files read from Paks"));
+		UE_LOGF(LogInit, Display, "------------------------------------------------------");
+		UE_LOGF(LogInit, Display, "End History of files read from Paks");
 
 		delete Writer;
 		Writer = nullptr;
@@ -1384,7 +1413,7 @@ bool IsServerDelegateForOSS(FName WorldContextHandle)
 
 	UWorld* World = nullptr;
 #if WITH_EDITOR
-	if (WorldContextHandle != NAME_None)
+	if (GEngine && WorldContextHandle != NAME_None)
 	{
 		const FWorldContext* WorldContext = GEngine->GetWorldContextFromHandle(WorldContextHandle);
 		if (WorldContext)
@@ -1413,7 +1442,7 @@ bool IsServerDelegateForOSS(FName WorldContextHandle)
 #if !WITH_DEV_AUTOMATION_TESTS
 			// Not having a world to make the right determination is a bad thing
 			// In the editor during PIE this will confuse the individual PIE windows and their associated online components
-			UE_CLOG(World == nullptr, LogInit, Error, TEXT("Failed to determine if OSS is server in PIE, OSS requests will fail"));
+			UE_CLOGF(World == nullptr, LogInit, Error, "Failed to determine if OSS is server in PIE, OSS requests will fail");
 #endif
 		}
 	}
@@ -1536,25 +1565,25 @@ namespace AppLifetimeEventCapture
 {
 	static void AppWillDeactivate()
 	{
-		UE_LOG( LogCore, Display, TEXT("AppLifetime: Application will deactivate") );
+		UE_LOGF( LogCore, Display, "AppLifetime: Application will deactivate" );
 		CSV_EVENT_GLOBAL(TEXT("App_WillDeactivate"));
 	}
 
 	static void AppHasReactivated()
 	{
-		UE_LOG( LogCore, Display, TEXT("AppLifetime: Application has reactivated") );
+		UE_LOGF( LogCore, Display, "AppLifetime: Application has reactivated" );
 		CSV_EVENT_GLOBAL(TEXT("App_HasReactivated"));
 	}
 
 	static void AppWillEnterBackground()
 	{
-		UE_LOG( LogCore, Display, TEXT("AppLifetime: Application will enter background") );
+		UE_LOGF( LogCore, Display, "AppLifetime: Application will enter background" );
 		CSV_EVENT_GLOBAL(TEXT("App_WillEnterBackground"));
 	}
 
 	static void AppHasEnteredForeground()
 	{
-		UE_LOG( LogCore, Display, TEXT("AppLifetime: Application has entered foreground") );
+		UE_LOGF( LogCore, Display, "AppLifetime: Application has entered foreground" );
 		CSV_EVENT_GLOBAL(TEXT("App_HasEnteredForeground"));
 	}
 
@@ -1670,7 +1699,7 @@ static FString ExtractGameStringArgument(TArray<FString>& TokenArray, TArray<FSt
 	return FString();
 }
 
-#if WITH_EDITOR
+#if WITH_EDITOR && WITH_ENGINE
 static void GenerateShaderHeaders()
 {
 	//Generate shader headers for all the shader platforms. It's necessary for the cook. I don't do it in the cook commandlet
@@ -1700,6 +1729,10 @@ int32 FEngineLoop::PreInitPreStartupScreen(const TCHAR* CmdLine)
 {
 	ON_SCOPE_EXIT { FBootProfiling::OnPreInitPreStartupScreenComplete(); };
 	FDelayedAutoRegisterHelper::RunAndClearDelayedAutoRegisterDelegates(EDelayedRegisterRunPhase::StartOfEnginePreInit);
+#if WITH_ENGINE && CSV_PROFILER
+	// PreInit the CSV profiler as early as possible in case we're boot profiling with -csvCaptureFrames
+	FCsvProfiler::PreInit(CmdLine);
+#endif
 	SCOPED_BOOT_TIMING("FEngineLoop::PreInitPreStartupScreen");
 
 	// GLog is initialized lazily and its default primary thread is the thread that initialized it.
@@ -1708,9 +1741,19 @@ int32 FEngineLoop::PreInitPreStartupScreen(const TCHAR* CmdLine)
 	// until initialization is far enough along to try to start a dedicated primary thread.
 	GLog->SetCurrentThreadAsPrimaryThread();
 
-	// Most targets have the backlog enabled by default. Enable it as early as possible here for
+#if IS_PROGRAM
+	// Non-program targets have the backlog enabled by default. Enable it as early as possible here for
 	// cases where it is disabled by default. It will be disabled when module loading is complete.
-	GLog->EnableBacklog(true);
+	// Do not disable the backlog if the program enabled it explicitly before calling PreInit().
+	const bool bDisableBacklog = !GLog->EnableBacklog(true);
+	ON_SCOPE_EXIT
+	{
+		if (bDisableBacklog)
+		{
+			GLog->EnableBacklog(false);
+		}
+	};
+#endif
 
 	// Command line option for enabling named events
 	if (FParse::Param(CmdLine, TEXT("statnamedevents")))
@@ -1774,7 +1817,7 @@ int32 FEngineLoop::PreInitPreStartupScreen(const TCHAR* CmdLine)
 	FString Env = FPlatformMisc::GetEnvironmentVariable(TEXT("UE-CmdLineArgs")).TrimStart();
 	if (Env.Len())
 	{
-		UE_LOG(LogInit, Log, TEXT("Inserting commandline from UE-CmdLineArgs: %s"), *Env);
+		UE_LOGF(LogInit, Log, "Inserting commandline from UE-CmdLineArgs: %ls", *Env);
 
 		// Append the command line environment after inserting a space as we can't set it in the
 		// environment.
@@ -1855,7 +1898,7 @@ int32 FEngineLoop::PreInitPreStartupScreen(const TCHAR* CmdLine)
 	if (FParse::Param(CmdLine, TEXT("UTF8Output")))
 	{
 		// UE_DEPRECATED(5.6, "This comment exists to describe when -UTF8Output was deprecated and allow finding it in a search for UE 5.6 deprecations.")
-		UE_LOG(LogInit, Display, TEXT("Output is UTF-8 by default. Use of -UTF8Output on the command is deprecated and can be removed."));
+		UE_LOGF(LogInit, Display, "Output is UTF-8 by default. Use of -UTF8Output on the command is deprecated and can be removed.");
 	}
 
 // If we are in Debug, Development, or Test/Shipping with ALLOW_PROFILEGPU... enabled, then automatically allow draw events.
@@ -1915,13 +1958,13 @@ int32 FEngineLoop::PreInitPreStartupScreen(const TCHAR* CmdLine)
 			{
 				// display it multiple ways, it's very important error message...
 				FPlatformMisc::LowLevelOutputDebugStringf(TEXT("Project file not found: %s\n"), *ProjPath);
-				UE_LOG(LogInit, Display, TEXT("Project file not found: %s"), *ProjPath);
-				UE_LOG(LogInit, Display, TEXT("\tAttempting to find via project info helper."));
+				UE_LOGF(LogInit, Display, "Project file not found: %ls", *ProjPath);
+				UE_LOGF(LogInit, Display, "\tAttempting to find via project info helper.");
 				// Use the uprojectdirs
 				FString GameProjectFile = FUProjectDictionary::GetDefault().GetRelativeProjectPathForGame(FApp::GetProjectName(), FPlatformProcess::BaseDir());
 				if (GameProjectFile.IsEmpty() == false)
 				{
-					UE_LOG(LogInit, Display, TEXT("\tFound project file %s."), *GameProjectFile);
+					UE_LOGF(LogInit, Display, "\tFound project file %ls.", *GameProjectFile);
 					FPaths::SetProjectFilePath(GameProjectFile);
 
 					// Fixup command line if project file wasn't found in specified directory to properly parse next arguments.
@@ -1985,12 +2028,12 @@ int32 FEngineLoop::PreInitPreStartupScreen(const TCHAR* CmdLine)
 		};
 		
 		// UE-230629: On mac UnrealLightmass this would cause assert on main thread
-#if PLATFORM_MAC
-		if (![NSThread isMainThread])
+#if PLATFORM_MAC && WITH_APPLICATION_CORE
+		if (!FMacPlatformApplicationMisc::IsMainThread())
 		{
 #endif
 		FTaskTagScope scope(ETaskTag::EStaticInit);
-#if PLATFORM_MAC
+#if PLATFORM_MAC && WITH_APPLICATION_CORE
 		}
 #endif
 
@@ -2044,8 +2087,7 @@ int32 FEngineLoop::PreInitPreStartupScreen(const TCHAR* CmdLine)
 		TArray<FString> PrevAliasExpansions;
 		TArray<FString> PrevCmdLineFileExpansions;
 
-		bool bChanged = false;
-		for(;;)
+		for (;;)
 		{
 			bool bExpandedAliases = false;
 			LaunchCheckForCommandLineAliases(CommandLineAliasesConfigFile, PrevAliasExpansions, bExpandedAliases);
@@ -2053,27 +2095,22 @@ int32 FEngineLoop::PreInitPreStartupScreen(const TCHAR* CmdLine)
 			bool bExpandedCmdLineFile = false;
 			LaunchCheckForCmdLineFile(PrevCmdLineFileExpansions, bExpandedCmdLineFile);
 
-			if(bExpandedAliases || bExpandedCmdLineFile)
-			{
-				bChanged = true;
-			}
-			else
+			if (!bExpandedAliases && !bExpandedCmdLineFile)
 			{
 				break;
 			}
 		}
 
-		if (bChanged)
-		{
-			CmdLine = FCommandLine::Get();
-		}
+		// Refresh local CmdLine: the alias/file-expansion loop above and OnOutputDevicesInit
+		// may have called FCommandLine::Set/Append internally.
+		CmdLine = FCommandLine::Get();
 	}
 #endif
 
 #if USE_IO_DISPATCHER
 	if (FIoStatus Status = FIoDispatcher::Initialize(); !Status.IsOk())
 	{
-		UE_LOG(LogInit, Error, TEXT("Failed to initialize I/O dispatcher: '%s'"), *Status.ToString());
+		UE_LOGF(LogInit, Error, "Failed to initialize I/O dispatcher: '%ls'", *Status.ToString());
 		return 1;
 	}
 #endif
@@ -2092,12 +2129,13 @@ int32 FEngineLoop::PreInitPreStartupScreen(const TCHAR* CmdLine)
 
 	// allow the command line to override the platform file singleton
 	bool bFileOverrideFound = false;
+	bool bErrorExitAfterSettingUpLogging = false;
 	{
 		SCOPED_BOOT_TIMING("LaunchCheckForFileOverride");
 		if (LaunchCheckForFileOverride(CmdLine, bFileOverrideFound) == false)
 		{
-			// if it failed, we cannot continue
-			return 1;
+			// We will crash at some point. Try to reach log initialization to record the buffered logs and then exit.
+			bErrorExitAfterSettingUpLogging = true;
 		}
 	}
 
@@ -2133,7 +2171,8 @@ int32 FEngineLoop::PreInitPreStartupScreen(const TCHAR* CmdLine)
 			// The engine MUST be launched with <GameName>Game.
 			const FText GameNameText = FText::FromString(FApp::GetProjectName());
 			FMessageDialog::Open(EAppMsgType::Ok, FText::Format(LOCTEXT("RequiresGamePrefix", "Error: UnrealEditor does not append 'Game' to the passed in game name.\nYou must use the full name.\nYou specified '{0}', use '{0}Game'."), GameNameText));
-			return 1;
+			// We will crash at some point. Try to reach log initialization to record the buffered logs and then exit.
+			bErrorExitAfterSettingUpLogging = true;
 		}
 	}
 
@@ -2167,7 +2206,7 @@ int32 FEngineLoop::PreInitPreStartupScreen(const TCHAR* CmdLine)
 	{
 		return bHasCommandletToken || bHasEditorToken || bIsRegularClient || bIsRunningAsDedicatedServer;
 	};
-#if UE_EDITOR || WITH_ENGINE || WITH_EDITOR
+#if UE_EDITOR || WITH_ENGINE
 	FString CommandletCommandLine;
 	auto SetIsRunningAsCommandlet = [&CommandletCommandLine, &QuotedTokenArray,
 		&bHasCommandletToken, &bIsRunningAsDedicatedServer, &bHasEditorToken, &bIsRegularClient, &IsModeSelected, &TokenToForward]
@@ -2192,12 +2231,12 @@ int32 FEngineLoop::PreInitPreStartupScreen(const TCHAR* CmdLine)
 #endif
 
 		CommandletCommandLine = FString::Join(QuotedTokenArray, TEXT(" "));
-#if WITH_EDITOR
+#if WITH_EDITOR && WITH_ENGINE
 		if (CommandletName == TEXTVIEW("cookcommandlet") || FParse::Param(FCommandLine::Get(), TEXT("RunAsCookCommandlet")))
 		{
 			PRIVATE_GIsRunningCookCommandlet = true;
 			UE::Cook::InitializeCookGlobals();
-			PRIVATE_GIsRunningDLCCookCommandlet = (FCString::Strfind(FCommandLine::Get(), TEXT("-dlcname=")) != nullptr);
+			PRIVATE_GIsRunningDLCCookCommandlet = (FCString::Strifind(FCommandLine::Get(), TEXT("-dlcname=")) != nullptr);
 		}
 #endif
 #if WITH_ENGINE
@@ -2270,7 +2309,7 @@ int32 FEngineLoop::PreInitPreStartupScreen(const TCHAR* CmdLine)
 		SetIsRunningAsDedicatedServer();
 	}
 
-#if UE_EDITOR || WITH_ENGINE || WITH_EDITOR
+#if UE_EDITOR || WITH_ENGINE
 	TArray<FString> NonSwitchTokens;
 	TArray<FString> Switches;
 	UCommandlet::ParseCommandLine(CmdLine, NonSwitchTokens, Switches);
@@ -2437,7 +2476,7 @@ int32 FEngineLoop::PreInitPreStartupScreen(const TCHAR* CmdLine)
 		FMath::RandInit(Seed1);
 		FMath::SRandInit(Seed2);
 
-		UE_LOG(LogInit, Verbose, TEXT("RandInit(%d) SRandInit(%d)."), Seed1, Seed2);
+		UE_LOGF(LogInit, Verbose, "RandInit(%d) SRandInit(%d).", Seed1, Seed2);
 	}
 
 #if !IS_PROGRAM
@@ -2478,8 +2517,9 @@ int32 FEngineLoop::PreInitPreStartupScreen(const TCHAR* CmdLine)
 		if (!IProjectManager::Get().LoadProjectFile(FPaths::GetProjectFilePath()))
 		{
 			// The project file was invalid or saved with a newer version of the engine. Exit.
-			UE_LOG(LogInit, Warning, TEXT("Could not find a valid project file, the engine will exit now."));
-			return 1;
+			UE_LOGF(LogInit, Warning, "Could not find a valid project file, the engine will exit now.");
+			// We will crash at some point. Try to reach log initialization to record the buffered logs and then exit.
+			bErrorExitAfterSettingUpLogging = true;
 		}
 
 		if (IProjectManager::Get().IsEnterpriseProject() && FPaths::DirectoryExists(FPaths::EnterpriseDir()))
@@ -2524,14 +2564,14 @@ int32 FEngineLoop::PreInitPreStartupScreen(const TCHAR* CmdLine)
 		bool bCreateIntermediateSuccess = PlatformFile.CreateDirectoryTree(*ProjectIntermediateDir);
 		if (!bCreateIntermediateSuccess)
 		{
-			UE_LOG(LogInit, Fatal, TEXT("Failed to create Intermediate directory '%s'."), *ProjectIntermediateDir);
+			UE_LOGF(LogInit, Fatal, "Failed to create Intermediate directory '%ls'.", *ProjectIntermediateDir);
 		}
 
 		FString AutogenAbsolutePath = FPaths::ConvertRelativePathToFull(ProjectIntermediateDir / TEXT("ShaderAutogen"));
 		bool bCreateAutogenSuccess = PlatformFile.CreateDirectory(*AutogenAbsolutePath);
 		if (!bCreateAutogenSuccess)
 		{
-			UE_LOG(LogInit, Fatal, TEXT("Failed to create Intermediate/ShaderAutogen/ directory '%s'. Make sure Intermediate exists."), *AutogenAbsolutePath);
+			UE_LOGF(LogInit, Fatal, "Failed to create Intermediate/ShaderAutogen/ directory '%ls'. Make sure Intermediate exists.", *AutogenAbsolutePath);
 		}
 
 		AddShaderSourceDirectoryMapping(TEXT("/ShaderAutogen"), AutogenAbsolutePath);
@@ -2561,9 +2601,7 @@ int32 FEngineLoop::PreInitPreStartupScreen(const TCHAR* CmdLine)
 	{
 		SCOPED_BOOT_TIMING("Init FQueuedThreadPool's");
 
-		int32 StackSize = 128 * 1024;
-		// GConfig is not initialized yet, the only solution for now is to hardcode desired values
-		// GConfig->GetInt(TEXT("Core.System"), TEXT("PoolThreadStackSize"), StackSize, GEngineIni);
+		int32 StackSize = FPlatformProcess::GetDefaultPoolThreadStackSize();
 
 		bool bForceEditorStackSize = false;
 #if WITH_EDITOR
@@ -2633,8 +2671,9 @@ int32 FEngineLoop::PreInitPreStartupScreen(const TCHAR* CmdLine)
 		SCOPED_BOOT_TIMING("LoadCoreModules");
 		if (!LoadCoreModules())
 		{
-			UE_LOG(LogInit, Error, TEXT("Failed to load Core modules."));
-			return 1;
+			UE_LOGF(LogInit, Error, "Failed to load Core modules.");
+			// We will crash at some point. Try to reach log initialization to record the buffered logs and then exit.
+			bErrorExitAfterSettingUpLogging = true;
 		}
 	}
 
@@ -2661,7 +2700,7 @@ int32 FEngineLoop::PreInitPreStartupScreen(const TCHAR* CmdLine)
 
 	if(bWithConfigPatching)
 	{
-		UE_LOG(LogInit, Verbose, TEXT("Begin recording CVar changes for config patching."));
+		UE_LOGF(LogInit, Verbose, "Begin recording CVar changes for config patching.");
 
 		UE::ConfigUtilities::RecordApplyCVarSettingsFromIni();
 	}
@@ -2671,7 +2710,7 @@ int32 FEngineLoop::PreInitPreStartupScreen(const TCHAR* CmdLine)
 	InitializeRenderingCVarsCaching();
 #endif
 
-#if WITH_EDITOR
+#if WITH_EDITOR && WITH_ENGINE
 	// If we're running as a game or server but don't have a project, inform the user and exit.
 	if (bHasEditorToken == false && bHasCommandletToken == false)
 	{
@@ -2679,7 +2718,8 @@ int32 FEngineLoop::PreInitPreStartupScreen(const TCHAR* CmdLine)
 		{
 			//@todo this is too early to localize
 			FMessageDialog::Open(EAppMsgType::Ok, NSLOCTEXT("Engine", "UERequiresProjectFiles", "Unreal Engine games require a project file as the first parameter."));
-			return 1;
+			// We will crash at some point. Try to reach log initialization to record the buffered logs and then exit.
+			bErrorExitAfterSettingUpLogging = true;
 		}
 	}
 
@@ -2690,8 +2730,12 @@ int32 FEngineLoop::PreInitPreStartupScreen(const TCHAR* CmdLine)
 	GLogConsole = GScopedLogConsole.Get();
 #endif
 
-	// init Oodle here
+	// init Oodle here ; note Decompressions are okay to run before this point
 	FOodleDataCompression::StartupPreInit();
+	
+	// install named compression format modular features
+	// must be done after FCommandLine and DLL dirs are set up
+	FCompression::Init();
 
 	{
 		SCOPED_BOOT_TIMING("LoadPreInitModules");
@@ -2712,7 +2756,8 @@ int32 FEngineLoop::PreInitPreStartupScreen(const TCHAR* CmdLine)
 #else //WITH_EDITOR
 		FMessageDialog::Open(EAppMsgType::Ok, NSLOCTEXT("Engine", "EditorNotSupported", "Editor not supported in this mode."));
 		FPlatformMisc::RequestExit(false, TEXT("FEngineLoop::PreInitPreStartupScreen.bHasEditorToken"));
-		return 1;
+		// We will crash at some point. Try to reach log initialization to record the buffered logs and then exit.
+		bErrorExitAfterSettingUpLogging = true;
 #endif //WITH_EDITOR
 	}
 #endif // WITH_ENGINE
@@ -2724,9 +2769,17 @@ int32 FEngineLoop::PreInitPreStartupScreen(const TCHAR* CmdLine)
 	// Start the application
 	{
 		SCOPED_BOOT_TIMING("AppInit");
-		if (!AppInit())
+		if (bErrorExitAfterSettingUpLogging)
 		{
+			AppInitLoggingOnly();
 			return 1;
+		}
+		else
+		{
+			if (!AppInit())
+			{
+				return 1;
+			}
 		}
 	}
 
@@ -2839,7 +2892,11 @@ int32 FEngineLoop::PreInitPreStartupScreen(const TCHAR* CmdLine)
 
 	{
 		SCOPED_BOOT_TIMING("AutoRTFM");
-		AutoRTFM::InitializeForUE();
+#if WITH_VERSE_VM
+		AutoRTFM::InitializeForUE(Verse::RollbackAutoRTFMWrite);
+#else
+		AutoRTFM::InitializeForUE(nullptr);
+#endif
 	}
 
 #if WITH_ENGINE
@@ -2866,6 +2923,12 @@ int32 FEngineLoop::PreInitPreStartupScreen(const TCHAR* CmdLine)
 #if UE_WITH_IOSTOREONDEMAND
 	FModuleManager::Get().LoadModule("IoStoreOnDemand");
 #endif // UE_WITH_IOSTOREONDEMAND
+
+#if UE_CLIENT || UE_EDITOR
+	FModuleManager::Get().LoadModule("BandwidthDebugDelegates");
+	FModuleManager::Get().LoadModule("BandwidthMeasurementTool");
+	FModuleManager::Get().LoadModule("DownlinkBandwidthManager");
+#endif // UE_CLIENT || UE_EDITOR
 
 #endif // USE_IO_DISPATCHER
 
@@ -3023,10 +3086,6 @@ int32 FEngineLoop::PreInitPreStartupScreen(const TCHAR* CmdLine)
 	InitEngineTextLocalization();
 
 	bool bForceEnableHighDPI = false;
-#if WITH_EDITOR
-	bForceEnableHighDPI = FPIEPreviewDeviceModule::IsRequestingPreviewDevice();
-#endif
-
 	// This must be called before any window (including the splash screen is created
 	FSlateApplication::InitHighDPI(bForceEnableHighDPI);
 
@@ -3075,7 +3134,7 @@ int32 FEngineLoop::PreInitPreStartupScreen(const TCHAR* CmdLine)
 
 	FEmbeddedCommunication::ForceTick(3);
 
-	SlowTask.EnterProgressFrame(10);
+	SlowTask.EnterProgressFrame(5);
 
 #if USE_LOCALIZED_PACKAGE_CACHE
 	FPackageLocalizationManager::Get().InitializeFromLazyCallback([](FPackageLocalizationManager& InPackageLocalizationManager)
@@ -3105,6 +3164,7 @@ int32 FEngineLoop::PreInitPreStartupScreen(const TCHAR* CmdLine)
 	}
 
 	FDelayedAutoRegisterHelper::RunAndClearDelayedAutoRegisterDelegates(EDelayedRegisterRunPhase::PreRHIInit);
+	SlowTask.EnterProgressFrame(5, LOCTEXT("InitializingRHI", "Initializing Render Hardware Interface..."));
 	{
 		SCOPED_BOOT_TIMING("RHIInit");
 		// Initialize the RHI.
@@ -3523,12 +3583,12 @@ int32 FEngineLoop::PreInitPostStartupScreen(const TCHAR* CmdLine)
 
 #if 0 && PAK_TRACKER// dump the files which have been accessed inside the pak file
 				FPakPlatformFile* PakPlatformFile = (FPakPlatformFile*)(FPlatformFileManager::Get().FindPlatformFile(FPakPlatformFile::GetTypeName()));
-				FString FileList = TEXT("All files accessed before init\n");
+				FString FileList = "All files accessed before init\n";
 				for (const auto& PakMapFile : PakPlatformFile->GetPakMap())
 				{
 					FileList += PakMapFile.Key + TEXT("\n");
 				}
-				UE_LOG(LogInit, Display, TEXT("\n%s"), *FileList);
+				UE_LOGF(LogInit, Display, "\n%ls", *FileList);
 #endif
 
 				useDefaultSplash &= true;
@@ -3686,16 +3746,6 @@ int32 FEngineLoop::PreInitPostStartupScreen(const TCHAR* CmdLine)
 
 		FEmbeddedCommunication::ForceTick(6);
 
-#if WITH_EDITOR
-		if(FPIEPreviewDeviceModule::IsRequestingPreviewDevice())
-		{
-			auto PIEPreviewDeviceModule = FModuleManager::LoadModulePtr<IPIEPreviewDeviceModule>("PIEPreviewDeviceProfileSelector");
-			if (PIEPreviewDeviceModule)
-			{
-				PIEPreviewDeviceModule->ApplyPreviewDeviceState();
-			}
-		}
-#endif
 #if USE_LOCALIZED_PACKAGE_CACHE
 		{
 			SCOPED_BOOT_TIMING("FPackageLocalizationManager::Get().PerformLazyInitialization()");
@@ -3859,6 +3909,10 @@ int32 FEngineLoop::PreInitPostStartupScreen(const TCHAR* CmdLine)
 #if WITH_COREUOBJECT
 	if (GUObjectArray.IsOpenForDisregardForGC())
 	{
+		// Flushing async loading before closing the DisregardForGC window to avoid having packages that start async loading before the window is closed
+		// contain assets that are created after the window is closed.
+		FlushAsyncLoading();
+
 		SCOPED_BOOT_TIMING("CloseDisregardForGC");
 		GUObjectArray.CloseDisregardForGC();
 	}
@@ -3896,7 +3950,7 @@ int32 FEngineLoop::PreInitPostStartupScreen(const TCHAR* CmdLine)
 				{
 					GLogConsole->Show(true);
 				}
-				UE_LOG(LogInit, Error, TEXT("%s looked like a commandlet, but we could not find the class."), *Token);
+				UE_LOGF(LogInit, Error, "%ls looked like a commandlet, but we could not find the class.", *Token);
 				RequestEngineExit(FString::Printf(TEXT("Failed to find commandlet class %s"), *Token));
 				return 1;
 			}
@@ -3924,7 +3978,7 @@ int32 FEngineLoop::PreInitPostStartupScreen(const TCHAR* CmdLine)
 			// print output immediately
 			setvbuf(stdout, nullptr, _IONBF, 0);
 
-			UE_LOG(LogInit, Log,  TEXT("Executing %s"), *CommandletClass->GetFullName() );
+			UE_LOGF(LogInit, Log,  "Executing %ls", *CommandletClass->GetFullName() );
 
 			// Allow commandlets to individually override those settings.
 			UCommandlet* Default = CastChecked<UCommandlet>(CommandletClass->GetDefaultObject());
@@ -3942,7 +3996,7 @@ int32 FEngineLoop::PreInitPostStartupScreen(const TCHAR* CmdLine)
 #else
 			if (Default->IsEditor)
 			{
-				UE_LOG(LogInit, Error, TEXT("Cannot run editor commandlet %s with game executable."), *CommandletClass->GetFullName());
+				UE_LOGF(LogInit, Error, "Cannot run editor commandlet %ls with game executable.", *CommandletClass->GetFullName());
 				RequestEngineExit(TEXT("Tried to run commandlet in non-editor build"));
 				return 1;
 			}
@@ -3965,16 +4019,16 @@ int32 FEngineLoop::PreInitPostStartupScreen(const TCHAR* CmdLine)
 					UClass* EditorEngineClass = StaticLoadClass( UEditorEngine::StaticClass(), nullptr, *EditorEngineClassName);
 					if (EditorEngineClass == nullptr)
 					{
-						UE_LOG(LogInit, Fatal, TEXT("Failed to load Editor Engine class '%s'."), *EditorEngineClassName);
+						UE_LOGF(LogInit, Fatal, "Failed to load Editor Engine class '%ls'.", *EditorEngineClassName);
 					}
 
 					GEngine = GEditor = NewObject<UEditorEngine>(GetTransientPackage(), EditorEngineClass);
 
 					GEngine->ParseCommandline();
 
-					UE_LOG(LogInit, Log, TEXT("Initializing Editor Engine..."));
+					UE_LOGF(LogInit, Log, "Initializing Editor Engine...");
 					GEditor->InitEditor(this);
-					UE_LOG(LogInit, Log, TEXT("Initializing Editor Engine Completed"));
+					UE_LOGF(LogInit, Log, "Initializing Editor Engine Completed");
 				}
 				else
 #endif
@@ -3986,7 +4040,7 @@ int32 FEngineLoop::PreInitPostStartupScreen(const TCHAR* CmdLine)
 
 					if (EngineClass == nullptr)
 					{
-						UE_LOG(LogInit, Fatal, TEXT("Failed to load Engine class '%s'."), *GameEngineClassName);
+						UE_LOGF(LogInit, Fatal, "Failed to load Engine class '%ls'.", *GameEngineClassName);
 					}
 
 					// must do this here so that the engine object that we create on the next line receives the correct property values
@@ -3995,16 +4049,19 @@ int32 FEngineLoop::PreInitPostStartupScreen(const TCHAR* CmdLine)
 
 					GEngine->ParseCommandline();
 
-					UE_LOG(LogInit, Log, TEXT("Initializing Game Engine..."));
+					UE_LOGF(LogInit, Log, "Initializing Game Engine...");
 					GEngine->Init(this);
-					UE_LOG(LogInit, Log, TEXT("Initializing Game Engine Completed"));
+					UE_LOGF(LogInit, Log, "Initializing Game Engine Completed");
 				}
 			}
 
 			// Call init callbacks
 			{
 				SCOPED_NAMED_EVENT_TEXT("FCoreDelegates::OnPostEngineInit", CoreDelegatesColor);
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 				FCoreDelegates::OnPostEngineInit.Broadcast();
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+				FCoreDelegates::GetOnPostEngineInit().Broadcast();
 			}
 
 			// Load all the post-engine init modules
@@ -4077,9 +4134,9 @@ int32 FEngineLoop::PreInitPostStartupScreen(const TCHAR* CmdLine)
 				if (AllErrors.Num() || AllWarnings.Num())
 				{
 					SET_WARN_COLOR(COLOR_WHITE);
-					UE_LOG(LogInit, Display, TEXT(""));
-					UE_LOG(LogInit, Display, TEXT("Warning/Error Summary (Unique only)"));
-					UE_LOG(LogInit, Display, TEXT("-----------------------------------"));
+					UE_LOGF(LogInit, Display, "");
+					UE_LOGF(LogInit, Display, "Warning/Error Summary (Unique only)");
+					UE_LOGF(LogInit, Display, "-----------------------------------");
 
 					const int32 MaxMessagesToShow = (GIsBuildMachine || FParse::Param(FCommandLine::Get(), TEXT("DUMPALLWARNINGS"))) ?
 						(AllErrors.Num() + AllWarnings.Num()) : 50;
@@ -4103,7 +4160,7 @@ int32 FEngineLoop::PreInitPostStartupScreen(const TCHAR* CmdLine)
 								break;
 							}
 
-							UE_LOG(LogInit, Display, TEXT("%s"), *ErrorMessage);
+							UE_LOGF(LogInit, Display, "%ls", *ErrorMessage);
 						}
 					}
 
@@ -4124,7 +4181,7 @@ int32 FEngineLoop::PreInitPostStartupScreen(const TCHAR* CmdLine)
 								break;
 							}
 
-							UE_LOG(LogInit, Display, TEXT("%s"), *WarningMessage);
+							UE_LOGF(LogInit, Display, "%ls", *WarningMessage);
 						}
 					}
 				}
@@ -4132,29 +4189,29 @@ int32 FEngineLoop::PreInitPostStartupScreen(const TCHAR* CmdLine)
 				// Allow the caller to request that we issue an ensure when there are any errors from the executed commandlet
 				ConditionallyEnsureOnCommandletErrors(AllErrors.Num());
 
-				UE_LOG(LogInit, Display, TEXT(""));
+				UE_LOGF(LogInit, Display, "");
 
 				if( ErrorLevel != 0 )
 				{
 					SET_WARN_COLOR(COLOR_RED);
-					UE_LOG(LogInit, Display, TEXT("Commandlet->Main return this error code: %d"), ErrorLevel );
-					UE_LOG(LogInit, Display, TEXT("With %d error(s), %d warning(s)"), AllErrors.Num(), AllWarnings.Num() );
+					UE_LOGF(LogInit, Display, "Commandlet->Main return this error code: %d", ErrorLevel );
+					UE_LOGF(LogInit, Display, "With %d error(s), %d warning(s)", AllErrors.Num(), AllWarnings.Num() );
 				}
 				else if( ( AllErrors.Num() == 0 ) )
 				{
 					SET_WARN_COLOR(AllWarnings.Num() ? COLOR_YELLOW : COLOR_GREEN);
-					UE_LOG(LogInit, Display, TEXT("Success - %d error(s), %d warning(s)"), AllErrors.Num(), AllWarnings.Num() );
+					UE_LOGF(LogInit, Display, "Success - %d error(s), %d warning(s)", AllErrors.Num(), AllWarnings.Num() );
 				}
 				else
 				{
 					SET_WARN_COLOR(COLOR_RED);
-					UE_LOG(LogInit, Display, TEXT("Failure - %d error(s), %d warning(s)"), AllErrors.Num(), AllWarnings.Num() );
+					UE_LOGF(LogInit, Display, "Failure - %d error(s), %d warning(s)", AllErrors.Num(), AllWarnings.Num() );
 				}
 				CLEAR_WARN_COLOR();
 			}
 			else
 			{
-				UE_LOG(LogInit, Display, TEXT("Finished."));
+				UE_LOGF(LogInit, Display, "Finished.");
 			}
 
 			// Return an non-zero code if errors were logged and UseCommandletResultAsExitCode is false
@@ -4167,9 +4224,13 @@ int32 FEngineLoop::PreInitPostStartupScreen(const TCHAR* CmdLine)
 			}
 
 			double CommandletExecutionTime = FPlatformTime::Seconds() - CommandletExecutionStartTime;
+			FPlatformMemoryStats Stats = FPlatformMemory::GetStats();
+			uint64 PeakPhysMemoryMB = static_cast<uint64>(Stats.PeakUsedPhysical) / (1024 * 1024);
+			uint64 PeakVirtMemoryMB = static_cast<uint64>(Stats.PeakUsedVirtual) / (1024 * 1024);
 			if (CommandletExecutionTime <= 60)
 			{
-				UE_LOG(LogInit, Display, LINE_TERMINATOR TEXT("Execution of commandlet took:  %.2f seconds"), CommandletExecutionTime);
+				UE_LOG(LogInit, Display, LINE_TERMINATOR TEXT("Execution of commandlet took:  %.2f seconds, PeakPhysMemoryMB=%llu MB, PeakVirtMemoryMB=%llu MB"), 
+					CommandletExecutionTime, PeakPhysMemoryMB, PeakVirtMemoryMB);
 			}
 			else
 			{
@@ -4181,11 +4242,13 @@ int32 FEngineLoop::PreInitPostStartupScreen(const TCHAR* CmdLine)
 				// seconds in so that it's easy to subtract between multiple runs.
 				if (Hours)
 				{
-					UE_LOG(LogInit, Display, LINE_TERMINATOR TEXT("Execution of commandlet took:  %dh %dm %ds (%.2f seconds)"), Hours, Minutes, Seconds, CommandletExecutionTime);
+					UE_LOG(LogInit, Display, LINE_TERMINATOR TEXT("Execution of commandlet took:  %dh %dm %ds (%.2f seconds), PeakPhysMemoryMB=%llu MB, PeakVirtMemoryMB=%llu MB"), Hours, Minutes, Seconds, CommandletExecutionTime,
+						PeakPhysMemoryMB, PeakVirtMemoryMB);
 				}
 				else
 				{
-					UE_LOG(LogInit, Display, LINE_TERMINATOR TEXT("Execution of commandlet took:  %dm %ds (%.2f seconds)"), Minutes, Seconds, CommandletExecutionTime);
+					UE_LOG(LogInit, Display, LINE_TERMINATOR TEXT("Execution of commandlet took:  %dm %ds (%.2f seconds), PeakPhysMemoryMB=%llu MB, PeakVirtMemoryMB=%llu MB"), Minutes, Seconds, CommandletExecutionTime,
+						PeakPhysMemoryMB, PeakVirtMemoryMB);
 				}
 			}
 
@@ -4209,7 +4272,7 @@ int32 FEngineLoop::PreInitPostStartupScreen(const TCHAR* CmdLine)
 				UClass* TempCommandletClass = FindFirstObject<UClass>(*(Token + TEXT("Commandlet")), EFindFirstObjectOptions::None, ELogVerbosity::Warning, TEXT("Looking for commandlet class"));
 				if (TempCommandletClass)
 				{
-					UE_LOG(LogInit, Fatal, TEXT("You probably meant to call a commandlet. Please use the full name %s."), *(Token+TEXT("Commandlet")));
+					UE_LOGF(LogInit, Fatal, "You probably meant to call a commandlet. Please use the full name %ls.", *(Token+TEXT("Commandlet")));
 				}
 			}
 		}
@@ -4536,8 +4599,10 @@ bool FEngineLoop::LoadStartupCoreModules()
 #endif
 
 #if WITH_EDITOR
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	IAudioEditorModule* AudioEditorModule = &FModuleManager::LoadModuleChecked<IAudioEditorModule>("AudioEditor");
 	AudioEditorModule->RegisterAssetActions();
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #endif // WITH_EDITOR
 
 #if (WITH_EDITOR && !(UE_BUILD_SHIPPING || UE_BUILD_TEST)) // todo: revisit
@@ -4709,7 +4774,7 @@ int32 FEngineLoop::Init()
 		EngineClass = StaticLoadClass( UGameEngine::StaticClass(), nullptr, *GameEngineClassName);
 		if (EngineClass == nullptr)
 		{
-			UE_LOG(LogInit, Fatal, TEXT("Failed to load Game Engine class '%s'."), *GameEngineClassName);
+			UE_LOGF(LogInit, Fatal, "Failed to load Game Engine class '%ls'.", *GameEngineClassName);
 		}
 		GEngine = NewObject<UEngine>(GetTransientPackage(), EngineClass);
 	}
@@ -4722,7 +4787,7 @@ int32 FEngineLoop::Init()
 		EngineClass = StaticLoadClass(UUnrealEdEngine::StaticClass(), nullptr, *UnrealEdEngineClassName);
 		if (EngineClass == nullptr)
 		{
-			UE_LOG(LogInit, Fatal, TEXT("Failed to load UnrealEd Engine class '%s'."), *UnrealEdEngineClassName);
+			UE_LOGF(LogInit, Fatal, "Failed to load UnrealEd Engine class '%ls'.", *UnrealEdEngineClassName);
 		}
 		GEngine = GEditor = GUnrealEd = NewObject<UUnrealEdEngine>(GetTransientPackage(), EngineClass);
 #else
@@ -4766,7 +4831,10 @@ int32 FEngineLoop::Init()
 	// Call init callbacks
 	{
 		SCOPED_BOOT_TIMING("FCoreDelegates::OnPostEngineInit");
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		FCoreDelegates::OnPostEngineInit.Broadcast();
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		FCoreDelegates::GetOnPostEngineInit().Broadcast();
 	}
 
 	SlowTask.EnterProgressFrame(30);
@@ -4903,7 +4971,7 @@ int32 FEngineLoop::Init()
 	FGameThreadHitchHeartBeat::Get().InitSettings();
 
 	// Emit logging. Don't edit! Automation looks for this to detect failures during initialization.
-	UE_LOG(LogInit, Display, TEXT("Engine is initialized. Leaving FEngineLoop::Init()"));
+	UE_LOGF(LogInit, Display, "Engine is initialized. Leaving FEngineLoop::Init()");
 	return 0;
 }
 
@@ -4921,6 +4989,10 @@ void FEngineLoop::Exit()
 	STAT_ADD_CUSTOMMESSAGE_NAME( STAT_NamedMarker, TEXT( "EngineLoop.Exit" ) );
 	SCOPED_NAMED_EVENT_TEXT("FEngineLoop::Exit", FrameColor);
 	TRACE_BOOKMARK(TEXT("EngineLoop.Exit"));
+	
+	// Reset all ticker elements. Registered lambda ticker functions can hold on to resources in their captures,
+	// so we want to make sure those are released before shutting down.
+	FTSTicker::GetCoreTicker().Reset();
 
 	ClearPendingCleanupObjects();
 
@@ -5001,20 +5073,8 @@ void FEngineLoop::Exit()
 
 	// Make sure we're not in the middle of loading something.
 	{
-		bool bFlushOnExit = true;
-		if (GConfig)
-		{
-			FBoolConfigValueHelper FlushStreamingOnExitHelper(TEXT("/Script/Engine.StreamingSettings"), TEXT("s.FlushStreamingOnExit"), GEngineIni);
-			bFlushOnExit = FlushStreamingOnExitHelper;
-		}
-		if (bFlushOnExit)
-		{
-			FlushAsyncLoading();
-		}
-		else
-		{
-			CancelAsyncLoading();
-		}
+		FlushAsyncLoading();
+
 		// From now on it's not allowed to request new async loads
 		// any new requests done during the scope of the flush should have been flushed as well, now prevent any new requests
 		SetAsyncLoadingAllowed(false);
@@ -5123,10 +5183,6 @@ void FEngineLoop::Exit()
 	}
 
 	IStreamingManager::Shutdown();
-
-#if HAS_GPU_STATS && (RHI_NEW_GPU_PROFILER == 0)
-	FRealtimeGPUProfiler::SafeRelease();
-#endif
 
 	DestroyMoviePlayer();
 
@@ -5439,19 +5495,6 @@ static inline void BeginFrameRenderThread(FRHICommandListImmediate& RHICmdList, 
 	TRACE_BEGIN_FRAME(TraceFrameType_Rendering);
 	GFrameNumberRenderThread++;
 
-#if !UE_BUILD_SHIPPING 
-
-		// If we are profiling, kick off a long GPU task to make the GPU always behind the CPU so that we
-		// won't get GPU idle time measured in profiling results
-	#if WITH_PROFILEGPU && (RHI_NEW_GPU_PROFILER == 0)
-		if (GTriggerGPUProfile && !GTriggerGPUHitchProfile)
-		{
-			IssueScalableLongGPUTask(RHICmdList);
-		}
-	#endif
-
-#endif // !UE_BUILD_SHIPPING
-
 #if WITH_RHI_BREADCRUMBS
 #if CSV_PROFILER
 	if (FCsvProfiler::Get()->IsCapturing_Renderthread())
@@ -5462,15 +5505,13 @@ static inline void BeginFrameRenderThread(FRHICommandListImmediate& RHICmdList, 
 		));
 	}
 	else
-#endif
+#endif // CSV_PROFILER
 	{
 		GRHIFrameBreadcrumb.Emplace(RHICmdList, RHI_BREADCRUMB_DESC_FORWARD_VALUES(TEXT("Frame"), TEXT("Frame %d"), RHI_GPU_STAT_ARGS_NONE)(
 			RHI_BREADCRUMB_FIELD("Frame Number", CurrentFrameCounter)
 		));
 	}
-#endif
-
-	GPU_STATS_BEGINFRAME(RHICmdList);
+#endif // WITH_RHI_BREADCRUMBS
 
 	{
 		SCOPED_NAMED_EVENT_TEXT("FCoreDelegates::OnBeginFrameRT", CoreDelegatesColor);
@@ -5517,8 +5558,6 @@ static inline void EndFrameRenderThread(FRHICommandListImmediate& RHICmdList, ui
 
 	GVisualizeTexture.EndFrameRenderThread();
 
-	GPU_STATS_ENDFRAME(RHICmdList);
-
 #if WITH_RHI_BREADCRUMBS
 	GRHIFrameBreadcrumb->End(RHICmdList);
 	GRHIFrameBreadcrumb.Reset();
@@ -5550,7 +5589,7 @@ void FEngineLoop::Tick()
 #if !UE_BUILD_SHIPPING
 	if (GScopedTestExit.IsValid() && GScopedTestExit->RequestExit())
 	{
-		UE_LOG(LogExit, Display, TEXT("**** TestExit: %s ****"), *GScopedTestExit->RequestExitPhrase());
+		UE_LOGF(LogExit, Display, "**** TestExit: %ls ****", *GScopedTestExit->RequestExitPhrase());
 		FPlatformMisc::RequestExit(true, TEXT("FEngineLoop::Tick.GScopedTestExit"));
 	}
 #endif
@@ -5561,11 +5600,6 @@ void FEngineLoop::Tick()
 		FThreadHeartBeat::Get().HeartBeat();
 
 		FGameThreadHitchHeartBeat::Get().FrameStart();
-	}
-
-	{
-		SCOPED_NAMED_EVENT(Tick_Hotfixables, SystemColor);
-		FPlatformMisc::TickHotfixables();
 	}
 
 	// Must be called on the game thread outside of any frame breadcrumbs.
@@ -5601,7 +5635,7 @@ void FEngineLoop::Tick()
 	bTraceCpuChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(CpuChannel);
 	static FAutoNamedEventsToggler TraceNamedEventsToggler;
 	TraceNamedEventsToggler.Update(bTraceCpuChannelEnabled && UE::Trace::IsTracing());
-#endif
+#endif // CPUPROFILERTRACE_ENABLED
 
 	// Generate the Frame event string
 	TCHAR IndexedFrameString[32] = { 0 };
@@ -5612,7 +5646,7 @@ void FEngineLoop::Tick()
 		FCString::Snprintf(IndexedFrameString, 32, TEXT("Csv%s%d"), FrameStringPrefix, FCsvProfiler::Get()->GetCaptureFrameNumber());
 	}
 	else
-#endif
+#endif // CSV_PROFILER
 	{
 		FCString::Snprintf(IndexedFrameString, 32, TEXT("%s%d"), FrameStringPrefix, CurrentFrameCounter);
 	}
@@ -5625,8 +5659,8 @@ void FEngineLoop::Tick()
 #if PLATFORM_LIMIT_PROFILER_UNIQUE_NAMED_EVENTS
 	FrameString = TEXT("FEngineLoop");
 #endif
-	SCOPED_NAMED_EVENT_TCHAR_CONDITIONAL(FrameString, FrameColor, !bTraceCpuChannelEnabled); 
-#endif //ENABLE_NAMED_EVENTS
+	SCOPED_NAMED_EVENT_TCHAR_CONDITIONAL(FrameString, FrameColor, !bTraceCpuChannelEnabled);
+#endif // ENABLE_NAMED_EVENTS
 
 	// execute callbacks for cvar changes
 	{
@@ -5638,21 +5672,6 @@ void FEngineLoop::Tick()
 
 	{
 		SCOPE_CYCLE_COUNTER(STAT_FrameTime);
-
-		#if WITH_PROFILEGPU && !UE_BUILD_SHIPPING && (RHI_NEW_GPU_PROFILER == 0)
-			// Issue the measurement of the execution time of a basic LongGPUTask unit on the very first frame
-			// The results will be retrived on the first call of IssueScalableLongGPUTask
-			if (GFrameCounter == 0 && IsFeatureLevelSupported(GMaxRHIShaderPlatform, ERHIFeatureLevel::SM5) && FApp::CanEverRender())
-			{
-				FlushRenderingCommands();
-
-				ENQUEUE_RENDER_COMMAND(MeasureLongGPUTaskExecutionTimeCmd)(
-					[](FRHICommandListImmediate& RHICmdList)
-					{
-						MeasureLongGPUTaskExecutionTime(RHICmdList);
-					});
-			}
-		#endif
 
 #if WITH_ENGINE && CSV_PROFILER
 		UpdateCoreCsvStats_BeginFrame();
@@ -5681,15 +5700,27 @@ void FEngineLoop::Tick()
 			SCOPED_NAMED_EVENT(FEngineLoop_UpdateTimeAndHandleMaxTickRate, SystemColor);
 			GEngine->UpdateTimeAndHandleMaxTickRate();
 			GEngine->SetSimulationLatencyMarkerStart(CurrentFrameCounter);
+#if WITH_ENGINE && CSV_PROFILER
+			FCsvProfiler::Get()->UpdateFrameTime();
+#endif
 		}
 
 		// beginning of RHI frame
 		{
 			SCOPED_NAMED_EVENT(Render_BeginFrame, SystemColor);
+
+#if WITH_RHI_BREADCRUMBS
+			// Uses _NOMARKER to avoid intersecting "BeginFrame" scope with the "Frame" breadcrumb from BeginFrameRenderThread().
+			ENQUEUE_RENDER_COMMAND_NOMARKER(BeginFrame)([CurrentFrameCounter](FRHICommandListImmediate& RHICmdList)
+			{
+				BeginFrameRenderThread(RHICmdList, CurrentFrameCounter);
+			});
+#else // WITH_RHI_BREADCRUMBS
 			ENQUEUE_RENDER_COMMAND(BeginFrame)([CurrentFrameCounter](FRHICommandListImmediate& RHICmdList)
 			{
 				BeginFrameRenderThread(RHICmdList, CurrentFrameCounter);
 			});
+#endif // WITH_RHI_BREADCRUMBS
 
 			for (FSceneInterface* Scene : GetRendererModule().GetAllocatedScenes())
 			{
@@ -5967,7 +5998,7 @@ void FEngineLoop::Tick()
 			const bool bReplicatedPropertiesDifferent = CurrentDemoNetDriver->ComparePropertyState(PreSlateObjectStates);
 			if (bReplicatedPropertiesDifferent)
 			{
-				UE_LOG(LogInit, Log, TEXT("Replicated properties changed during Slate tick!"));
+				UE_LOGF(LogInit, Log, "Replicated properties changed during Slate tick!");
 			}
 		}
 
@@ -6006,7 +6037,7 @@ void FEngineLoop::Tick()
 		// tick automation worker
 		{
 			SCOPED_NAMED_EVENT(Tick_AutomationWorker, SystemColor);
-			static const FName AutomationWorkerModuleName = TEXT("AutomationWorker");
+			static const FName AutomationWorkerModuleName = "AutomationWorker";
 			if (FModuleManager::Get().IsModuleLoaded(AutomationWorkerModuleName))
 			{
 				FModuleManager::GetModuleChecked<IAutomationWorkerModule>(AutomationWorkerModuleName).Tick();
@@ -6082,7 +6113,7 @@ void FEngineLoop::Tick()
 
 #if !UE_SERVER
 		// tick media framework
-		static const FName MediaModuleName(TEXT("Media"));
+		static const FName MediaModuleName("Media");
 		IMediaModule* MediaModule = FModuleManager::LoadModulePtr<IMediaModule>(MediaModuleName);
 		if (MediaModule != nullptr)
 		{
@@ -6161,7 +6192,7 @@ void FEngineLoop::Tick()
 	
 #if PLATFORM_MAC
 	// drain the apple async task queue from the game thread
-	[FAppleAsyncTask ProcessAsyncTasks];
+	FMacPlatformApplicationMisc::ProcessAsyncTasks();
 #endif
 }
 
@@ -6313,10 +6344,10 @@ bool DoesCurrentTargetRequireUpgrade(const FString& EditorTargetFileName, FStrin
 	// Handle backwards compatibility before we added these properties to the receipt at 5.7.
 	if (Receipt.BuildSettingsVersion.IsEmpty() || Receipt.TargetBuildEnvironment.IsEmpty())
 	{
-		UE_LOG(
+		UE_LOGF(
 			LogInit,
 			Log,
-			TEXT("Unable to discern build settings version & build environment used for target - target may require upgrade. Target file: %s"),
+			"Unable to discern build settings version & build environment used for target - target may require upgrade. Target file: %ls",
 			*EditorTargetFileName
 		);
 		return false;
@@ -6324,14 +6355,14 @@ bool DoesCurrentTargetRequireUpgrade(const FString& EditorTargetFileName, FStrin
 
 	InTargetName = Receipt.TargetName;
 	const bool bIsShared = (Receipt.TargetBuildEnvironment == TEXT("Shared"));
-	const bool bIsUpToDate = (Receipt.BuildSettingsVersion == TEXT("V6"));
+	const bool bIsUpToDate = (Receipt.BuildSettingsVersion == TEXT("V7"));
 
 	if (!bIsUpToDate && bIsShared)
 	{
-		UE_LOG(
+		UE_LOGF(
 			LogInit,
 			Warning,
-			TEXT("Current target requires upgrade to V6, as it is not a unique build environment. File: %s, BuildSettingsVersion: %s, TargetBuildEnvironment: %s"),
+			"Current target requires upgrade to V7, as it is not a unique build environment. File: %ls, BuildSettingsVersion: %ls, TargetBuildEnvironment: %ls",
 			*EditorTargetFileName,
 			*Receipt.BuildSettingsVersion,
 			*Receipt.TargetBuildEnvironment
@@ -6396,7 +6427,7 @@ bool LaunchCorrectEditorExecutable(const FString& EditorTargetFileName)
 	}
 
 	// Relaunch the correct executable
-	UE_LOG(LogInit, Display, TEXT("Running incorrect executable for target (%s). Launching %s instead..."), *CurrentExecutableName, *LaunchExecutableName);
+	UE_LOGF(LogInit, Display, "Running incorrect executable for target (%ls). Launching %ls instead...", *CurrentExecutableName, *LaunchExecutableName);
 	FPlatformProcess::CreateProc(*IFileManager::Get().ConvertToAbsolutePathForExternalAppForRead(*LaunchExecutableName), FCommandLine::GetOriginal(), true, false, false, nullptr, 0, nullptr, nullptr, nullptr);
 	return true;
 }
@@ -6405,8 +6436,7 @@ bool LaunchCorrectEditorExecutable(const FString& EditorTargetFileName)
 /* FEngineLoop static interface
  *****************************************************************************/
 
-
-bool FEngineLoop::AppInit( )
+void FEngineLoop::AppInitUpToSetupOutputDevices()
 {
 	{
 		SCOPED_BOOT_TIMING("BeginInitTextLocalization");
@@ -6468,7 +6498,7 @@ bool FEngineLoop::AppInit( )
 #if PLATFORM_WINDOWS
 
 	// make sure that the log directory tree exists
-	IFileManager::Get().MakeDirectory( *FPaths::ProjectLogDir(), true );
+	IFileManager::Get().MakeDirectory(*FPaths::ProjectLogDir(), true);
 
 	// update the mini dump filename now that we have enough info to point it to the log folder even in installed builds
 	FCString::Strcpy(MiniDumpFilenameW, *IFileManager::Get().ConvertToAbsolutePathForExternalAppForWrite(*FString::Printf(TEXT("%sunreal-v%i-%s.dmp"), *FPaths::ProjectLogDir(), FEngineVersion::Current().GetChangelist(), *FDateTime::Now().ToString())));
@@ -6478,6 +6508,16 @@ bool FEngineLoop::AppInit( )
 		// Init logging to disk
 		FPlatformOutputDevices::SetupOutputDevices();
 	}
+}
+
+void FEngineLoop::AppInitLoggingOnly()
+{
+	AppInitUpToSetupOutputDevices();
+}
+
+bool FEngineLoop::AppInit()
+{
+	AppInitUpToSetupOutputDevices();
 
 	{
 		SCOPED_BOOT_TIMING("FConfigCacheIni::InitializeConfigSystem");
@@ -6505,6 +6545,13 @@ bool FEngineLoop::AppInit( )
 		// Apply boot hotfixes
 		UE::ConfigUtilities::ApplyCVarsFromBootHotfix();
 	}
+	
+#if PLATFORM_WINDOWS
+	{
+		SCOPED_BOOT_TIMING("ApplyWindowsCompatConfigRules");
+		FWindowsPlatformMisc::ApplyWindowsCompatConfigRules();
+	}
+#endif // PLATFORM_WINDOWS
 
 	// Apply config driven presets
 	FTraceAuxiliary::InitializePresets(FCommandLine::Get());
@@ -6604,7 +6651,7 @@ bool FEngineLoop::AppInit( )
 					TEXT("The last build used an outdated BuildSettingsVersion, or the target still requires upgrading."
 						"\n\nPlease upgrade %s.Target.cs:"
 						"\n\n  Update the build settings version (Installed Engine Build & Source Build):"
-						"\n    DefaultBuildSettings = BuildSettingsVersion.V6;"
+						"\n    DefaultBuildSettings = BuildSettingsVersion.V7;"
 						"\n\n  OR"
 						"\n\n  Declare a unique build environment (Source Build only):"
 						"\n    BuildEnvironment = TargetBuildEnvironment.Unique;"
@@ -6632,11 +6679,11 @@ bool FEngineLoop::AppInit( )
 				// Log the modules which need to be rebuilt
 				for (int Idx = 0; Idx < IncompatibleFiles.Num(); Idx++)
 				{
-					UE_LOG(LogInit, Warning, TEXT("Incompatible or missing module: %s"), *IncompatibleFiles[Idx]);
+					UE_LOGF(LogInit, Warning, "Incompatible or missing module: %ls", *IncompatibleFiles[Idx]);
 				}
 
 				// Build the error message for the dialog box
-				FString ModulesList = TEXT("The following modules are missing or built with a different engine version:\n\n");
+				FString ModulesList = "The following modules are missing or built with a different engine version:\n\n";
 
 				int NumModulesToDisplay = (IncompatibleFiles.Num() <= 20)? IncompatibleFiles.Num() : 15;
 				for (int Idx = 0; Idx < NumModulesToDisplay; Idx++)
@@ -6722,7 +6769,7 @@ bool FEngineLoop::AppInit( )
 			{
 				for (int Idx = 0; Idx < StillIncompatibleFiles.Num(); Idx++)
 				{
-					UE_LOG(LogInit, Warning, TEXT("Still incompatible or missing module: %s"), *StillIncompatibleFiles[Idx]);
+					UE_LOGF(LogInit, Warning, "Still incompatible or missing module: %ls", *StillIncompatibleFiles[Idx]);
 				}
 				if (!FApp::IsUnattended())
 				{
@@ -6737,7 +6784,7 @@ bool FEngineLoop::AppInit( )
 	// Put the command line and config info into the suppression system (before plugins start loading)
 	FLogSuppressionInterface::Get().ProcessConfigAndCommandLine();
 
-#if PLATFORM_IOS || PLATFORM_TVOS
+#if WITH_APPLICATION_CORE && (PLATFORM_IOS || PLATFORM_TVOS)
 	// Now that the config system is ready, init the audio system.
 	[[IOSAppDelegate GetDelegate] InitializeAudioSession];
 #endif
@@ -6838,25 +6885,19 @@ bool FEngineLoop::AppInit( )
 #endif
 
 	// Checks.
-	check(sizeof(uint8) == 1);
-	check(sizeof(int8) == 1);
-	check(sizeof(uint16) == 2);
-	check(sizeof(uint32) == 4);
-	check(sizeof(uint64) == 8);
-	check(sizeof(ANSICHAR) == 1);
-
-#if PLATFORM_TCHAR_IS_4_BYTES
-	check(sizeof(TCHAR) == 4);
-#else
-	check(sizeof(TCHAR) == 2);
-#endif
-
-	check(sizeof(int16) == 2);
-	check(sizeof(int32) == 4);
-	check(sizeof(int64) == 8);
-	check(sizeof(bool) == 1);
-	check(sizeof(float) == 4);
-	check(sizeof(double) == 8);
+	static_assert(sizeof(uint8) == 1);
+	static_assert(sizeof(int8) == 1);
+	static_assert(sizeof(uint16) == 2);
+	static_assert(sizeof(uint32) == 4);
+	static_assert(sizeof(uint64) == 8);
+	static_assert(sizeof(ANSICHAR) == 1);
+	static_assert(sizeof(TCHAR) == 2);
+	static_assert(sizeof(int16) == 2);
+	static_assert(sizeof(int32) == 4);
+	static_assert(sizeof(int64) == 8);
+	static_assert(sizeof(bool) == 1);
+	static_assert(sizeof(float) == 4);
+	static_assert(sizeof(double) == 8);
 
 	// Init list of common colors.
 	GColorList.CreateColorMap();
@@ -6874,17 +6915,6 @@ bool FEngineLoop::AppInit( )
 		FCoreDelegates::OnInit.Broadcast();
 	}
 
-#if WITH_EDITOR
-	if (FPIEPreviewDeviceModule::IsRequestingPreviewDevice())
-	{
-		FPIEPreviewDeviceModule* PIEPreviewDeviceProfileSelectorModule = FModuleManager::LoadModulePtr<FPIEPreviewDeviceModule>("PIEPreviewDeviceProfileSelector");
-		if (PIEPreviewDeviceProfileSelectorModule)
-		{
-			Scalability::ChangeScalabilityPreviewPlatform(PIEPreviewDeviceProfileSelectorModule->GetPreviewPlatformName(), GShaderPlatformForFeatureLevel[ERHIFeatureLevel::ES3_1]);
-		}
-	}
-#endif
-
 	FEmbeddedCommunication::ForceTick(19);
 
 	return true;
@@ -6894,21 +6924,12 @@ void FEngineLoop::AppPreExit( )
 {
 	SCOPED_BOOT_TIMING("AppPreExit");
 
-	UE_LOG(LogExit, Log, TEXT("Preparing to exit.") );
+	UE_LOGF(LogExit, Log, "Preparing to exit." );
 
 	{
 		SCOPED_NAMED_EVENT_TEXT("FCoreDelegates::OnPreExit", CoreDelegatesColor);
 		FCoreDelegates::OnPreExit.Broadcast();
 	}
-
-#if WITH_ENGINE
-	if (FString(FCommandLine::Get()).Contains(TEXT("CreatePak")) && GetDerivedDataCache())
-	{
-		// if we are creating a Pak, we need to make sure everything is done and written before we exit
-		UE_LOG(LogInit, Display, TEXT("Closing DDC Pak File."));
-		GetDerivedDataCacheRef().WaitForQuiescence(true);
-	}
-#endif
 
 #if WITH_EDITOR
 	FRemoteConfig::Flush();
@@ -6983,7 +7004,7 @@ void FEngineLoop::AppExit()
 	FTaskGraphInterface::Shutdown();
 #endif // WITH_ENGINE
 
-	UE_LOG(LogExit, Log, TEXT("Exiting."));
+	UE_LOGF(LogExit, Log, "Exiting.");
 
 #if WITH_APPLICATION_CORE
 	FPlatformApplicationMisc::TearDown();
@@ -7006,6 +7027,8 @@ void FEngineLoop::AppExit()
 	FInternationalization::TearDown();
 
 	FTraceAuxiliary::Shutdown();
+	
+	AutoRTFM::Shutdown();
 }
 
 void FEngineLoop::PostInitRHI()
@@ -7027,7 +7050,6 @@ void FEngineLoop::PostInitRHI()
 		const UE::StereoRenderUtils::FStereoShaderAspects Aspects(ShaderPlatform);
 
 		UE::StereoRenderUtils::LogISRInit(Aspects);
-		UE::StereoRenderUtils::VerifyISRConfig(Aspects, ShaderPlatform);
 		
 		// Initialize system textures
 		ENQUEUE_RENDER_COMMAND(InitializeSystemTextures)([](FRHICommandListImmediate& RHICmdList)

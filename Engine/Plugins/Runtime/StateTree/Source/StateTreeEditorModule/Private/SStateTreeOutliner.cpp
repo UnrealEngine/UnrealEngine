@@ -49,7 +49,7 @@ void SStateTreeOutliner::Construct(const FArguments& InArgs, TSharedRef<FStateTr
 
 	ChildSlot
 	[
-		SAssignNew(CompactTreeView, UE::StateTree::SCompactTreeEditorView, StateTreeViewModel)
+		SAssignNew(CompactTreeView, UE::StateTree::Editor::SCompactTreeEditorView, StateTreeViewModel)
 		.SelectionMode(ESelectionMode::Multi)
 		.StateTreeEditorData(StateTreeViewModel->GetStateTreeEditorData())
 		.OnSelectionChanged(this, &SStateTreeOutliner::HandleTreeViewSelectionChanged)

@@ -74,7 +74,7 @@ struct FTrailCurrentStatus
 };
 
 //struct to cacluate color. The same struct is meant to be used in same loop, and will be set up by the owner(trail hierarchy).
-struct  FColorState
+struct FColorState
 {
 	bool bFirstFrame = true;
 	FFrameNumber TicksPerFrame = FFrameNumber(100);
@@ -85,9 +85,9 @@ struct  FColorState
 	FLinearColor CalculatedColor = FColor(0xffffff);
 	UMotionTrailToolOptions* Options = nullptr;
 
-	void Setup(FTrailHierarchy* TrailHierarchy);
-	void ReadyForTrail(bool bInIsPinned, EMotionTrailTrailStyle InPinnedStyle);
-	EMotionTrailTrailStyle GetStyle() const;
+	SEQUENCERANIMTOOLS_API void Setup(FTrailHierarchy* TrailHierarchy);
+	SEQUENCERANIMTOOLS_API void ReadyForTrail(bool bInIsPinned, EMotionTrailTrailStyle InPinnedStyle);
+	SEQUENCERANIMTOOLS_API EMotionTrailTrailStyle GetStyle() const;
 };
 
 //main abstract class that trails implement
@@ -101,7 +101,7 @@ public:
 		, bForceEvaluateNextTick(true)
 	{}
 
-	virtual ~FTrail() {}
+	virtual ~FTrail() = default;
 
 	struct FNewSceneContext
 	{
@@ -132,12 +132,13 @@ public:
 	virtual void DrawHUD(const FSceneView* View, FCanvas* Canvas) {};
 	virtual bool HandleClick(const FGuid& Guid, FEditorViewportClient* InViewportClient, HHitProxy* HitProxy, FInputClick Click) { return false; }
 	virtual bool IsAnythingSelected() const { return false; }
-	virtual bool IsAnythingSelected(FVector& OutVectorPosition)const { return false;}
+	virtual bool IsAnythingSelected(FVector& OutVectorPosition, FQuat& OutRotation)const { return false;}
 	virtual bool IsAnythingSelected(TArray<FVector>& OutVectorPositions)const { return false; }
 	virtual bool IsTrailSelected() const { return false; }
 	virtual bool BoxSelect(FBox& InBox, bool InSelect = true) {return false;}
 	virtual bool FrustumSelect(const FConvexVolume& InFrustum, FEditorViewportClient* InViewportClient, bool InSelect = true)  { return false; }
 	virtual void SetOffsetMode() {};
+	virtual bool GetOffsetMode() const {return false;}
 	virtual bool StartTracking() { return false; }
 	virtual bool ApplyDelta(const FVector& Pos, const FRotator& Rot, const FVector& WidgetLocation, bool bApplyToOffset) { return false; }
 	virtual bool EndTracking() { return false; }
@@ -150,7 +151,7 @@ public:
 	virtual void HasStartedEvaluating() {};
 	virtual void ReadyToDrawTrail(FColorState& ColorState, const FCurrentFramesInfo* InCurrentFramesInfo,bool bIsEvaluating, bool bIsPinned) {};
 	virtual void ActorChanged(AActor* InActor) {};
-	virtual bool HandleObjectsChanged(const TMap<UObject*, UObject*>& ReplacementMap); //return true if there was a changed object
+	SEQUENCERANIMTOOLS_API virtual bool HandleObjectsChanged(const TMap<UObject*, UObject*>& ReplacementMap);
 
 	// Optionally implemented methods
 	virtual TArray<FFrameNumber> GetKeyTimes() const { return TArray<FFrameNumber>(); }
@@ -182,12 +183,12 @@ public:
 
 	virtual void ForceEvaluateNextTick() { bForceEvaluateNextTick = true; }
 
-	virtual void GetColor(const FFrameNumber& CurrentTime, FColorState& InOutColorState);
+	SEQUENCERANIMTOOLS_API virtual void GetColor(const FFrameNumber& CurrentTime, FColorState& InOutColorState);
 	//get and restore trail from it's data
 	class FMotionTrailState
 	{
 	public:
-		virtual ~FMotionTrailState() {}
+		virtual ~FMotionTrailState() = default;
 		virtual void RestoreTrail(FTrailHierarchy* TrailHierarchy) = 0;
 	};
 	virtual TUniquePtr<FMotionTrailState> GetMotionTrailState() const { return nullptr; }

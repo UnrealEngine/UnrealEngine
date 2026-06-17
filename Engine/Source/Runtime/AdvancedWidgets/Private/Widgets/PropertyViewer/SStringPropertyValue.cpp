@@ -8,17 +8,24 @@
 #include "UObject/TextProperty.h"
 #include "UObject/UnrealType.h"
 
-#include "Widgets/Input/SEditableText.h"
+#include "Widgets/Input/SEditableTextBox.h"
+#include "Widgets/Layout/SBox.h"
 
 namespace UE::PropertyViewer
 {
 
 TSharedPtr<SWidget> SStringPropertyValue::CreateInstance(const FPropertyValueFactory::FGenerateArgs Args)
 {
-	return SNew(SStringPropertyValue)
-		.Path(Args.Path)
-		.NotifyHook(Args.NotifyHook)
-		.IsEnabled(Args.bCanEditValue);
+	return SNew(SBox)
+		.HAlign(HAlign_Fill)
+		.VAlign(VAlign_Center)
+		.MinDesiredWidth(100.f)
+		[
+			SNew(SStringPropertyValue)
+			.Path(Args.Path)
+			.NotifyHook(Args.NotifyHook)
+			.IsEnabled(Args.bCanEditValue)
+		];
 }
 
 
@@ -34,7 +41,7 @@ void SStringPropertyValue::Construct(const FArguments& InArgs)
 		{
 			ChildSlot
 			[
-				SNew(SEditableText)
+				SNew(SEditableTextBox)
 				.SelectAllTextWhenFocused(true)
 				.Text(this, &SStringPropertyValue::GetText)
 				.OnTextCommitted(this, &SStringPropertyValue::OnTextCommitted)
@@ -87,7 +94,7 @@ void SStringPropertyValue::OnTextCommitted(const FText& InText, ETextCommit::Typ
 			{
 				NotifyHook->OnPostValueChange(Path);
 			}
-			}
+		}
 		else if (const FTextProperty* TextProperty = CastField<const FTextProperty>(Path.GetLastProperty()))
 		{
 			if (NotifyHook)

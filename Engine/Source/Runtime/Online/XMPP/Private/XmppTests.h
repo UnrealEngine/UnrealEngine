@@ -25,7 +25,7 @@ public:
 	/**
 	* Destructor
 	*/
-	virtual ~FXmppTest() {};
+	virtual ~FXmppTest() = default;
 
 	/**
 	* Kicks off all of the testing process

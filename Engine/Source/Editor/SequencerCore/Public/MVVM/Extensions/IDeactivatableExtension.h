@@ -25,7 +25,7 @@ class IDeactivatableExtension
 public:
 	UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID_API(UE_API, IDeactivatableExtension);
 
-	virtual ~IDeactivatableExtension() {}
+	virtual ~IDeactivatableExtension() = default;
 
 	/** Returns whether this item is deactivated */
 	virtual bool IsDeactivated() const = 0;

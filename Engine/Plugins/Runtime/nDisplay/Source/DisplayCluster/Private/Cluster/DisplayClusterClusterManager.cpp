@@ -12,6 +12,8 @@
 #include "Cluster/Controller/DisplayClusterClusterNodeCtrlEditor.h"
 #include "Cluster/Controller/DisplayClusterClusterNodeCtrlMain.h"
 
+#include "Cluster/CustomStates/IDisplayClusterCustomState.h"
+
 #include "Cluster/Failover/DisplayClusterFailoverNodeCtrlDisabled.h"
 #include "Cluster/Failover/DisplayClusterFailoverNodeCtrlEditor.h"
 #include "Cluster/Failover/DisplayClusterFailoverNodeCtrlMain.h"
@@ -31,10 +33,25 @@
 #include "Misc/DisplayClusterTypesConverter.h"
 #include "Misc/ScopeLock.h"
 
+#include "Serialization/Archive.h"
 #include "UObject/Interface.h"
 
 #include "DisplayClusterConfigurationTypes.h"
 #include "IDisplayClusterCallbacks.h"
+
+
+namespace UE::nDisplay::DisplayCluster::Private
+{
+	static bool GIsCustomStatesPropagationEnabled = true;
+	static FAutoConsoleVariableRef CVarDisplayClusterOptimizeResourcesOnOffscreenNodes(
+		TEXT("nDisplay.Cluster.CustomStatesPropagation.Enabled"),
+		GIsCustomStatesPropagationEnabled,
+		TEXT("Whether states synchronization is required (consumes a bit of traffic)\n")
+		TEXT("0 : Disabled\n")
+		TEXT("1 : Enabled\n"),
+		ECVF_Default
+	);
+}
 
 
 FDisplayClusterClusterManager::FDisplayClusterClusterManager()
@@ -66,7 +83,7 @@ FDisplayClusterClusterManager::FDisplayClusterClusterManager()
 
 FDisplayClusterClusterManager::~FDisplayClusterClusterManager()
 {
-	UE_LOG(LogDisplayClusterCluster, Log, TEXT("Releasing cluster manager..."));
+	UE_LOGF(LogDisplayClusterCluster, Log, "Releasing cluster manager...");
 
 	// Trigger all data cache availability events to prevent client session threads to be deadlocked.
 	SetInternalSyncObjectsReleaseState(true);
@@ -100,12 +117,12 @@ bool FDisplayClusterClusterManager::StartSession(UDisplayClusterConfigurationDat
 {
 	ClusterNodeId = InNodeId;
 
-	UE_LOG(LogDisplayClusterCluster, Log, TEXT("Node ID: %s"), *ClusterNodeId);
+	UE_LOGF(LogDisplayClusterCluster, Log, "Node ID: %ls", *ClusterNodeId);
 
 	// Node name must be valid
 	if (ClusterNodeId.IsEmpty())
 	{
-		UE_LOG(LogDisplayClusterCluster, Error, TEXT("Node ID was not specified"));
+		UE_LOGF(LogDisplayClusterCluster, Error, "Node ID was not specified");
 		return false;
 	}
 
@@ -113,14 +130,14 @@ bool FDisplayClusterClusterManager::StartSession(UDisplayClusterConfigurationDat
 	const UDisplayClusterConfigurationData* const ConfigData = GDisplayCluster->GetPrivateConfigMgr()->GetConfig();
 	if (!ConfigData)
 	{
-		UE_LOG(LogDisplayClusterCluster, Error, TEXT("Couldn't get configuration data"));
+		UE_LOGF(LogDisplayClusterCluster, Error, "Couldn't get configuration data");
 		return false;
 	}
 
 	// Does it exist in the cluster configuration?
 	if (!ConfigData->Cluster->Nodes.Contains(ClusterNodeId))
 	{
-		UE_LOG(LogDisplayClusterCluster, Error, TEXT("Node '%s' not found in the configuration data"), *ClusterNodeId);
+		UE_LOGF(LogDisplayClusterCluster, Error, "Node '%ls' not found in the configuration data", *ClusterNodeId);
 		return false;
 	}
 
@@ -150,7 +167,7 @@ bool FDisplayClusterClusterManager::StartSession(UDisplayClusterConfigurationDat
 	const bool bNetworkingInternalsInitialized = InitializeNetworking(ConfigData);
 	if (!bNetworkingInternalsInitialized)
 	{
-		UE_LOG(LogDisplayClusterCluster, Error, TEXT("Node '%s' could not initialize networking subsystems"), *ClusterNodeId);
+		UE_LOGF(LogDisplayClusterCluster, Error, "Node '%ls' could not initialize networking subsystems", *ClusterNodeId);
 		return false;
 	}
 
@@ -179,14 +196,6 @@ void FDisplayClusterClusterManager::EndSession()
 	ClusterNodeId.Empty();
 }
 
-bool FDisplayClusterClusterManager::StartScene(UWorld* InWorld)
-{
-	check(InWorld);
-	CurrentWorld = InWorld;
-
-	return true;
-}
-
 void FDisplayClusterClusterManager::EndScene()
 {
 	{
@@ -203,7 +212,6 @@ void FDisplayClusterClusterManager::EndScene()
 	}
 
 	NativeInputCache.Reset();
-	CurrentWorld = nullptr;
 }
 
 void FDisplayClusterClusterManager::StartFrame(uint64 FrameNum)
@@ -240,7 +248,7 @@ void FDisplayClusterClusterManager::EndFrame(uint64 FrameNum)
 	NativeInputCache.Reset();
 
 	// Reset objects sync cache for all sync groups
-	for (TPair<EDisplayClusterSyncGroup, TMap<FString, FString>>& It : ObjectsToSyncCache)
+	for (TPair<EDisplayClusterSyncGroup, TMap<FString, TArray<uint8>>>& It : ObjectsToSyncCache)
 	{
 		It.Value.Reset();
 	}
@@ -248,6 +256,9 @@ void FDisplayClusterClusterManager::EndFrame(uint64 FrameNum)
 
 void FDisplayClusterClusterManager::PreTick(float DeltaSeconds)
 {
+	// Sync custom states
+	SyncStates();
+
 	// Sync cluster objects (PreTick)
 	SyncObjects(EDisplayClusterSyncGroup::PreTick);
 
@@ -331,7 +342,7 @@ bool FDisplayClusterClusterManager::DropClusterNode(const FString& NodeId)
 {
 	if (!IsPrimary())
 	{
-		UE_LOG(LogDisplayClusterCluster, Warning, TEXT("Node drop is allowed on P-nodes only"));
+		UE_LOGF(LogDisplayClusterCluster, Warning, "Node drop is allowed on P-nodes only");
 		return false;
 	}
 
@@ -344,7 +355,7 @@ void FDisplayClusterClusterManager::RegisterSyncObject(IDisplayClusterClusterSyn
 	{
 		FScopeLock Lock(&ObjectsToSyncCS);
 		ObjectsToSync[SyncGroup].Add(SyncObj);
-		UE_LOG(LogDisplayClusterCluster, Log, TEXT("Registered sync object: %s"), *SyncObj->GetSyncId());
+		UE_LOGF(LogDisplayClusterCluster, Log, "Registered sync object: %ls", *SyncObj->GetSyncId());
 	}
 }
 
@@ -359,8 +370,51 @@ void FDisplayClusterClusterManager::UnregisterSyncObject(IDisplayClusterClusterS
 			GroupPair.Value.Remove(SyncObj);
 		}
 
-		UE_LOG(LogDisplayClusterCluster, Log, TEXT("Unregistered sync object: %s"), *SyncObj->GetSyncId());
+		UE_LOGF(LogDisplayClusterCluster, Log, "Unregistered sync object: %ls", *SyncObj->GetSyncId());
 	}
+}
+
+bool FDisplayClusterClusterManager::RegisterCustomState(const FName& UniqueStateName, TSharedPtr<IDisplayClusterCustomState>& StateVariable)
+{
+	if (!StateVariable.IsValid())
+	{
+		return false;
+	}
+
+	// Name duplication is not allowed
+	if (IsCustomStateRegistered(UniqueStateName))
+	{
+		return false;
+	}
+
+	// Store for future replication
+	{
+		FScopeLock Lock(&CustomStatesCS);
+		CustomStates.Emplace(UniqueStateName, StateVariable);
+	}
+
+	return true;
+}
+
+bool FDisplayClusterClusterManager::UnregisterCustomState(const FName& UniqueStateName)
+{
+	FScopeLock Lock(&CustomStatesCS);
+	const int32 NumRemovedPairs = CustomStates.Remove(UniqueStateName);
+	return NumRemovedPairs > 0;
+}
+
+TSet<FName> FDisplayClusterClusterManager::GetRegisteredCustomStateNames() const
+{
+	FScopeLock Lock(&CustomStatesCS);
+	TSet<FName> Output;
+	CustomStates.GetKeys(Output);
+	return Output;
+}
+
+bool FDisplayClusterClusterManager::IsCustomStateRegistered(const FName& UniqueStateName) const
+{
+	FScopeLock Lock(&CustomStatesCS);
+	return CustomStates.Contains(UniqueStateName);
 }
 
 TSharedRef<IDisplayClusterGenericBarriersClient> FDisplayClusterClusterManager::CreateGenericBarriersClient()
@@ -383,7 +437,7 @@ void FDisplayClusterClusterManager::RemoveClusterEventListener(TScriptInterface<
 	if (ClusterEventListeners.Contains(Listener))
 	{
 		ClusterEventListeners.Remove(Listener);
-		UE_LOG(LogDisplayClusterCluster, Verbose, TEXT("Cluster event listeners left: %d"), ClusterEventListeners.Num());
+		UE_LOGF(LogDisplayClusterCluster, Verbose, "Cluster event listeners left: %d", ClusterEventListeners.Num());
 	}
 }
 
@@ -413,7 +467,7 @@ void FDisplayClusterClusterManager::RemoveClusterEventBinaryListener(const FOnCl
 
 void FDisplayClusterClusterManager::EmitClusterEventJson(const FDisplayClusterClusterEventJson& Event, bool bPrimaryOnly)
 {
-	UE_LOG(LogDisplayClusterCluster, Verbose, TEXT("JSON event emission request: %s"), *Event.ToString());
+	UE_LOGF(LogDisplayClusterCluster, Verbose, "JSON event emission request: %ls", *Event.ToString());
 
 	FScopeLock Lock(&ClusterEventsJsonCS);
 
@@ -450,7 +504,7 @@ void FDisplayClusterClusterManager::EmitClusterEventJson(const FDisplayClusterCl
 
 void FDisplayClusterClusterManager::EmitClusterEventBinary(const FDisplayClusterClusterEventBinary& Event, bool bPrimaryOnly)
 {
-	UE_LOG(LogDisplayClusterCluster, Verbose, TEXT("BIN event emission request: %d"), Event.EventId);
+	UE_LOGF(LogDisplayClusterCluster, Verbose, "BIN event emission request: %d", Event.EventId);
 
 	FScopeLock Lock(&ClusterEventsBinaryCS);
 
@@ -489,7 +543,7 @@ void FDisplayClusterClusterManager::SendClusterEventTo(const FString& Address, c
 	{
 		if (IsPrimary() || !bPrimaryOnly)
 		{
-			UE_LOG(LogDisplayClusterCluster, Verbose, TEXT("JSON event emission request: recipient=%s:%u, event=%s:%s:%s"), *Address, Port, *Event.Category, *Event.Type, *Event.Name);
+			UE_LOGF(LogDisplayClusterCluster, Verbose, "JSON event emission request: recipient=%ls:%u, event=%ls:%ls:%ls", *Address, Port, *Event.Category, *Event.Type, *Event.Name);
 			NodeCtrl->SendClusterEventTo(Address, Port, Event, bPrimaryOnly);
 		}
 	}
@@ -501,7 +555,7 @@ void FDisplayClusterClusterManager::SendClusterEventTo(const FString& Address, c
 	{
 		if (IsPrimary() || !bPrimaryOnly)
 		{
-			UE_LOG(LogDisplayClusterCluster, Verbose, TEXT("BIN event emission request: recipient=%s:%u, event=%d"), *Address, Port, Event.EventId);
+			UE_LOGF(LogDisplayClusterCluster, Verbose, "BIN event emission request: recipient=%ls:%u, event=%d", *Address, Port, Event.EventId);
 			NodeCtrl->SendClusterEventTo(Address, Port, Event, bPrimaryOnly);
 		}
 	}
@@ -543,7 +597,7 @@ bool FDisplayClusterClusterManager::DropNode(const FString& NodeId, IPDisplayClu
 		}
 	}
 
-	UE_LOG(LogDisplayClusterCluster, Log, TEXT("Requested node '%s' drop, reason=%u"), *NodeId, DropReason);
+	UE_LOGF(LogDisplayClusterCluster, Log, "Requested node '%ls' drop, reason=%u", *NodeId, EnumToUnderlyingType(DropReason));
 
 	// User requests are sent to the desired nodes as "exit" like commands
 	if (DropReason == IPDisplayClusterClusterManager::ENodeDropReason::UserRequest)
@@ -566,7 +620,7 @@ void FDisplayClusterClusterManager::CacheTimeData()
 	GameTimeCache  = FApp::GetGameTime();
 	FrameTimeCache = FApp::GetCurrentFrameTime();
 
-	UE_LOG(LogDisplayClusterCluster, Verbose, TEXT("Time data cache: Delta=%lf, Game=%lf, Frame=%lf"),
+	UE_LOGF(LogDisplayClusterCluster, Verbose, "Time data cache: Delta=%lf, Game=%lf, Frame=%lf",
 		DeltaTimeCache, GameTimeCache, FrameTimeCache.IsSet() ? FrameTimeCache.GetValue().AsSeconds() : 0.f);
 
 	TimeDataCacheReadySignal->Trigger();
@@ -578,11 +632,11 @@ void FDisplayClusterClusterManager::SyncTimeData()
 	double GameTime  = 0.0f;
 	TOptional<FQualifiedFrameTime> FrameTime;
 
-	UE_LOG(LogDisplayClusterCluster, Verbose, TEXT("Downloading synchronization data (time)..."));
+	UE_LOGF(LogDisplayClusterCluster, Verbose, "Downloading synchronization data (time)...");
 
 	GetNetApi().GetClusterSyncAPI()->GetTimeData(DeltaTime, GameTime, FrameTime);
 
-	UE_LOG(LogDisplayClusterCluster, Verbose, TEXT("Downloading finished. Delta=%lf, Game=%lf, Frame=%lf"),
+	UE_LOGF(LogDisplayClusterCluster, Verbose, "Downloading finished. Delta=%lf, Game=%lf, Frame=%lf",
 		DeltaTime, GameTime, FrameTime.IsSet() ? FrameTime.GetValue().AsSeconds() : 0.f);
 
 	// Apply new time data (including primary node)
@@ -618,22 +672,49 @@ void FDisplayClusterClusterManager::ImportTimeData(const double& InDeltaTime, co
 	if (InFrameTime.IsSet())
 	{
 		FApp::SetCurrentFrameTime(InFrameTime.GetValue());
-		UE_LOG(LogDisplayClusterCluster, Verbose, TEXT("DisplayCluster timecode: %s | %s"), *FTimecode::FromFrameNumber(InFrameTime->Time.GetFrame(), InFrameTime->Rate).ToString(), *InFrameTime->Rate.ToPrettyText().ToString());
+		UE_LOGF(LogDisplayClusterCluster, Verbose, "DisplayCluster timecode: %ls | %ls", *FTimecode::FromFrameNumber(InFrameTime->Time.GetFrame(), InFrameTime->Rate).ToString(), *InFrameTime->Rate.ToPrettyText().ToString());
 	}
 	else
 	{
 		FApp::InvalidateCurrentFrameTime();
-		UE_LOG(LogDisplayClusterCluster, Verbose, TEXT("DisplayCluster timecode: Invalid"));
+		UE_LOGF(LogDisplayClusterCluster, Verbose, "DisplayCluster timecode: Invalid");
 	}
+}
+
+void FDisplayClusterClusterManager::SyncStates()
+{
+	// Skip states syncrhonization if disabled by a cvar
+	if (!UE::nDisplay::DisplayCluster::Private::GIsCustomStatesPropagationEnabled)
+	{
+		return;
+	}
+
+	FScopeLock Lock(&CustomStatesCS);
+
+	// Update frame bound data before propagating local updates
+	AdvanceFrameOnCustomStates();
+
+	// Prepare request data. All local states will be serialized into a request buffer.
+	TArray<uint8> StatesRequestData;
+	GenerateLocalStatesPropagationData(StatesRequestData);
+
+	// Propagate our local states, and receive the states of entire cluster
+	TArray<uint8> StatesResponse;
+	UE_LOGF(LogDisplayClusterCluster, Verbose, "Downloading cluster states data (custom states)...");
+	GetNetApi().GetClusterSyncAPI()->PropagateStatesData(StatesRequestData, StatesResponse);
+	UE_LOGF(LogDisplayClusterCluster, Verbose, "Downloading finished. %d bytes received (custom states).", StatesResponse.Num());
+
+	// Deserialize the response, and propagate updates among local state instances
+	ProcessClusterStatesData(StatesResponse);
 }
 
 void FDisplayClusterClusterManager::SyncObjects(EDisplayClusterSyncGroup InSyncGroup)
 {
-	TMap<FString, FString> ObjectsData;
+	TMap<FString, TArray<uint8>> ObjectsData;
 
-	UE_LOG(LogDisplayClusterCluster, Verbose, TEXT("Downloading synchronization data (objects)..."));
+	UE_LOGF(LogDisplayClusterCluster, Verbose, "Downloading synchronization data (objects)...");
 	GetNetApi().GetClusterSyncAPI()->GetObjectsData(InSyncGroup, ObjectsData);
-	UE_LOG(LogDisplayClusterCluster, Verbose, TEXT("Downloading finished. Available %d records (objects)."), ObjectsData.Num());
+	UE_LOGF(LogDisplayClusterCluster, Verbose, "Downloading finished. Available %d records (objects).", ObjectsData.Num());
 
 	// Perform data load (objects state update)
 	ImportObjectsData(InSyncGroup, ObjectsData);
@@ -644,36 +725,44 @@ void FDisplayClusterClusterManager::CacheObjects(EDisplayClusterSyncGroup SyncGr
 	FScopeLock Lock(&ObjectsToSyncCS);
 
 	// Cache data for requested sync group
-	if (TMap<FString, FString>* GroupCache = ObjectsToSyncCache.Find(SyncGroup))
+	if (TMap<FString, TArray<uint8>>* GroupCache = ObjectsToSyncCache.Find(SyncGroup))
 	{
-		UE_LOG(LogDisplayClusterCluster, Verbose, TEXT("Exporting sync data for sync group: %u, items to sync: %d"), (uint8)SyncGroup, GroupCache->Num());
+		UE_LOGF(LogDisplayClusterCluster, Verbose, "Exporting sync data for sync group: %u, items to sync: %d", (uint8)SyncGroup, GroupCache->Num());
 
 		for (IDisplayClusterClusterSyncObject* SyncObj : ObjectsToSync[SyncGroup])
 		{
 			if (SyncObj && SyncObj->IsActive() && SyncObj->IsDirty())
 			{
-				UE_LOG(LogDisplayClusterCluster, Verbose, TEXT("Adding object to sync: %s"), *SyncObj->GetSyncId());
+				// Get ID of the object being serialized
+				FString SyncId = SyncObj->GetSyncId();
+				UE_LOGF(LogDisplayClusterCluster, Verbose, "Adding object to sync: %ls", *SyncId);
 
-				const FString SyncId   = SyncObj->GetSyncId();
-				const FString SyncData = SyncObj->SerializeToString();
+				// Initialize output buffer
+				TArray<uint8> SyncData;
+				constexpr int32 SyncDataReservedBufferSize = 256;
+				SyncData.Reserve(SyncDataReservedBufferSize);
 
-				UE_LOG(LogDisplayClusterCluster, VeryVerbose, TEXT("Sync object: %s - %s"), *SyncId, *SyncData);
+				// Serialize the object
+				FMemoryWriter Writer(SyncData);
+				SyncObj->SerializeDC(Writer);
+
+				UE_LOGF(LogDisplayClusterCluster, VeryVerbose, "Sync object: %ls serialized into %d bytes", *SyncId, SyncData.Num());
 
 				// Cache the object
-				GroupCache->Emplace(SyncId, SyncData);
+				GroupCache->Emplace(MoveTemp(SyncId), MoveTemp(SyncData));
 
 				SyncObj->ClearDirty();
 			}
 		}
 	}
 
-	UE_LOG(LogDisplayClusterCluster, Verbose, TEXT("Objects data cache contains %d records"), ObjectsToSyncCache[SyncGroup].Num());
+	UE_LOGF(LogDisplayClusterCluster, Verbose, "Objects data cache contains %d records", ObjectsToSyncCache[SyncGroup].Num());
 
 	// Notify data is available
 	ObjectsToSyncCacheReadySignals[SyncGroup]->Trigger();
 }
 
-void FDisplayClusterClusterManager::ExportObjectsData(const EDisplayClusterSyncGroup InSyncGroup, TMap<FString, FString>& OutObjectsData)
+void FDisplayClusterClusterManager::ExportObjectsData(const EDisplayClusterSyncGroup InSyncGroup, TMap<FString, TArray<uint8>>& OutObjectsData)
 {
 	// Wait until primary node provides data
 	ObjectsToSyncCacheReadySignals[InSyncGroup]->Wait();
@@ -681,13 +770,13 @@ void FDisplayClusterClusterManager::ExportObjectsData(const EDisplayClusterSyncG
 	OutObjectsData = ObjectsToSyncCache[InSyncGroup];
 }
 
-void FDisplayClusterClusterManager::ImportObjectsData(const EDisplayClusterSyncGroup InSyncGroup, const TMap<FString, FString>& InObjectsData)
+void FDisplayClusterClusterManager::ImportObjectsData(const EDisplayClusterSyncGroup InSyncGroup, const TMap<FString, TArray<uint8>>& InObjectsData)
 {
 	if (InObjectsData.Num() > 0)
 	{
 		for (auto It = InObjectsData.CreateConstIterator(); It; ++It)
 		{
-			UE_LOG(LogDisplayClusterCluster, VeryVerbose, TEXT("sync-data: %s=%s"), *It->Key, *It->Value);
+			UE_LOGF(LogDisplayClusterCluster, VeryVerbose, "sync-data: %ls has %d bytes", *It->Key, It->Value.Num());
 		}
 
 		FScopeLock Lock(&ObjectsToSyncCS);
@@ -697,20 +786,17 @@ void FDisplayClusterClusterManager::ImportObjectsData(const EDisplayClusterSyncG
 			if (SyncObj && SyncObj->IsActive())
 			{
 				const FString SyncId = SyncObj->GetSyncId();
-				if (!InObjectsData.Contains(SyncId))
+				const TArray<uint8>* const FoundSerializedData = InObjectsData.Find(SyncId);
+
+				// Determine whether any data exists for this object
+				if (!FoundSerializedData)
 				{
-					UE_LOG(LogDisplayClusterCluster, VeryVerbose, TEXT("%s has nothing to update"), *SyncId);
+					UE_LOGF(LogDisplayClusterCluster, VeryVerbose, "%ls has nothing to update", *SyncId);
 					continue;
 				}
 
-				if (SyncObj->DeserializeFromString(InObjectsData[SyncId]))
-				{
-					UE_LOG(LogDisplayClusterCluster, VeryVerbose, TEXT("Synchronized object: %s"), *SyncId);
-				}
-				else
-				{
-					UE_LOG(LogDisplayClusterCluster, Error, TEXT("Couldn't apply sync data for sync object %s"), *SyncId);
-				}
+				FMemoryReader Reader(*FoundSerializedData);
+				SyncObj->SerializeDC(Reader);
 			}
 		}
 	}
@@ -722,9 +808,9 @@ void FDisplayClusterClusterManager::SyncEvents()
 	TArray<TSharedPtr<FDisplayClusterClusterEventBinary>> BinaryEvents;
 
 	// Get events data from a provider
-	UE_LOG(LogDisplayClusterCluster, Verbose, TEXT("Downloading synchronization data (events)..."));
+	UE_LOGF(LogDisplayClusterCluster, Verbose, "Downloading synchronization data (events)...");
 	GetNetApi().GetClusterSyncAPI()->GetEventsData(JsonEvents, BinaryEvents);
-	UE_LOG(LogDisplayClusterCluster, Verbose, TEXT("Downloading finished. Available events: json=%d binary=%d"), JsonEvents.Num(), BinaryEvents.Num());
+	UE_LOGF(LogDisplayClusterCluster, Verbose, "Downloading finished. Available events: json=%d binary=%d", JsonEvents.Num(), BinaryEvents.Num());
 
 	// Import and process them
 	ImportEventsData(JsonEvents, BinaryEvents);
@@ -770,7 +856,7 @@ void FDisplayClusterClusterManager::CacheEvents()
 		BinaryEventsCache.Append(MoveTemp(ClusterEventsBinaryNonDiscarded));
 	}
 
-	UE_LOG(LogDisplayClusterCluster, Verbose, TEXT("Cluster events data cache contains: json=%d, binary=%d"), JsonEventsCache.Num(), BinaryEventsCache.Num());
+	UE_LOGF(LogDisplayClusterCluster, Verbose, "Cluster events data cache contains: json=%d, binary=%d", JsonEventsCache.Num(), BinaryEventsCache.Num());
 
 	// Notify data is available
 	CachedEventsDataSignal->Trigger();
@@ -795,7 +881,7 @@ void FDisplayClusterClusterManager::ImportEventsData(const TArray<TSharedPtr<FDi
 
 		for (const TSharedPtr<FDisplayClusterClusterEventJson>& Event : InJsonEvents)
 		{
-			UE_LOG(LogDisplayClusterCluster, Verbose, TEXT("Processing json event %s|%s|%s|s%d|d%d..."), *Event->Category, *Event->Type, *Event->Name, Event->bIsSystemEvent ? 1 : 0, Event->bShouldDiscardOnRepeat ? 1 : 0);
+			UE_LOGF(LogDisplayClusterCluster, Verbose, "Processing json event %ls|%ls|%ls|s%d|d%d...", *Event->Category, *Event->Type, *Event->Name, Event->bIsSystemEvent ? 1 : 0, Event->bShouldDiscardOnRepeat ? 1 : 0);
 			// Fire event
 			OnClusterEventJson.Broadcast(*Event);
 		}
@@ -808,25 +894,25 @@ void FDisplayClusterClusterManager::ImportEventsData(const TArray<TSharedPtr<FDi
 
 		for (const TSharedPtr<FDisplayClusterClusterEventBinary>& Event : InBinaryEvents)
 		{
-			UE_LOG(LogDisplayClusterCluster, Verbose, TEXT("Processing binary event %d..."), Event->EventId);
+			UE_LOGF(LogDisplayClusterCluster, Verbose, "Processing binary event %d...", Event->EventId);
 			// Fire event
 			OnClusterEventBinary.Broadcast(*Event);
 		}
 	}
 }
 
-void FDisplayClusterClusterManager::ImportNativeInputData(TMap<FString, FString>& InNativeInputData)
+void FDisplayClusterClusterManager::ImportNativeInputData(TMap<FString, TArray<uint8>>& InNativeInputData)
 {
 	// Cache input data
 	NativeInputCache = MoveTemp(InNativeInputData);
 
-	UE_LOG(LogDisplayClusterCluster, VeryVerbose, TEXT("Native input data cache: %d items"), NativeInputCache.Num());
+	UE_LOGF(LogDisplayClusterCluster, VeryVerbose, "Native input data cache: %d items", NativeInputCache.Num());
 
 	// Notify the data is available
 	NativeInputCacheReadySignal->Trigger();
 }
 
-void FDisplayClusterClusterManager::ExportNativeInputData(TMap<FString, FString>& OutNativeInputData)
+void FDisplayClusterClusterManager::ExportNativeInputData(TMap<FString, TArray<uint8>>& OutNativeInputData)
 {
 	// Wait for data cache to be ready
 	NativeInputCacheReadySignal->Wait();
@@ -846,7 +932,7 @@ bool FDisplayClusterClusterManager::InitializeNetworking(const UDisplayClusterCo
 	// Initialize the controller
 	if (!NodeCtrl->Initialize())
 	{
-		UE_LOG(LogDisplayClusterCluster, Error, TEXT("Couldn't initialize the networking controller."));
+		UE_LOGF(LogDisplayClusterCluster, Error, "Couldn't initialize the networking controller.");
 		return false;
 	}
 
@@ -856,14 +942,14 @@ bool FDisplayClusterClusterManager::InitializeNetworking(const UDisplayClusterCo
 	// Initialize the controller
 	if (!FailoverCtrl->Initialize(ConfigData))
 	{
-		UE_LOG(LogDisplayClusterCluster, Error, TEXT("Couldn't initialize the failover controller."));
+		UE_LOGF(LogDisplayClusterCluster, Error, "Couldn't initialize the failover controller.");
 		return false;
 	}
 
 	// Finally, setup API
 	NetApi = MakeUnique<FDisplayClusterNetApiFacade>(FailoverCtrl);
 
-	UE_LOG(LogDisplayClusterCluster, Log, TEXT("Networking internals have been successfully initialized."));
+	UE_LOGF(LogDisplayClusterCluster, Log, "Networking internals have been successfully initialized.");
 
 	return true;
 }
@@ -884,17 +970,17 @@ TSharedRef<IDisplayClusterClusterNodeController> FDisplayClusterClusterManager::
 	// Instantiate appropriate controller depending on the operation mode
 	if (CurrentOperationMode == EDisplayClusterOperationMode::Cluster)
 	{
-		UE_LOG(LogDisplayClusterCluster, Log, TEXT("Instantiating 'Main' node controller..."));
+		UE_LOGF(LogDisplayClusterCluster, Log, "Instantiating 'Main' node controller...");
 		return MakeShared<FDisplayClusterClusterNodeCtrlMain>(ClusterNodeId);
 	}
 	else if (CurrentOperationMode == EDisplayClusterOperationMode::Editor)
 	{
-		UE_LOG(LogDisplayClusterCluster, Log, TEXT("Instantiating 'Editor' node controller..."));
+		UE_LOGF(LogDisplayClusterCluster, Log, "Instantiating 'Editor' node controller...");
 		return MakeShared<FDisplayClusterClusterNodeCtrlEditor>();
 	}
 
 	// Otherwise 'Disabled'
-	UE_LOG(LogDisplayClusterCluster, Log, TEXT("Instantiating 'Disabled' node controller..."));
+	UE_LOGF(LogDisplayClusterCluster, Log, "Instantiating 'Disabled' node controller...");
 	return MakeShared<FDisplayClusterClusterNodeCtrlDisabled>();
 }
 
@@ -903,17 +989,17 @@ TSharedRef<IDisplayClusterFailoverNodeController> FDisplayClusterClusterManager:
 	// Instantiate appropriate controller depending on the operation mode
 	if (CurrentOperationMode == EDisplayClusterOperationMode::Cluster)
 	{
-		UE_LOG(LogDisplayClusterCluster, Log, TEXT("Instantiating 'Main' failover controller..."));
+		UE_LOGF(LogDisplayClusterCluster, Log, "Instantiating 'Main' failover controller...");
 		return MakeShared<FDisplayClusterFailoverNodeCtrlMain>(ClusterCtrl);
 	}
 	else if (CurrentOperationMode == EDisplayClusterOperationMode::Editor)
 	{
-		UE_LOG(LogDisplayClusterCluster, Log, TEXT("Instantiating 'Editor' failover controller..."));
+		UE_LOGF(LogDisplayClusterCluster, Log, "Instantiating 'Editor' failover controller...");
 		return MakeShared<FDisplayClusterFailoverNodeCtrlEditor>(ClusterCtrl);
 	}
 
 	// Otherwise 'Disabled'
-	UE_LOG(LogDisplayClusterCluster, Log, TEXT("Instantiating 'Disabled' failover controller..."));
+	UE_LOGF(LogDisplayClusterCluster, Log, "Instantiating 'Disabled' failover controller...");
 	return MakeShared<FDisplayClusterFailoverNodeCtrlDisabled>(ClusterCtrl);
 }
 
@@ -936,7 +1022,7 @@ void FDisplayClusterClusterManager::InitializeClusterRole(const FString& NodeId,
 
 void FDisplayClusterClusterManager::SetPrimaryNode(const FString& NewPrimaryNodeId)
 {
-	UE_LOG(LogDisplayClusterCluster, Verbose, TEXT("Requested new primary node: '%s'"), *NewPrimaryNodeId);
+	UE_LOGF(LogDisplayClusterCluster, Verbose, "Requested new primary node: '%ls'", *NewPrimaryNodeId);
 
 	{
 		FScopeLock LockPrimary(&PrimaryNodeIdCS);
@@ -944,7 +1030,7 @@ void FDisplayClusterClusterManager::SetPrimaryNode(const FString& NewPrimaryNode
 		// Nothing to do if already set
 		if (PrimaryNodeId.Equals(NewPrimaryNodeId, ESearchCase::IgnoreCase))
 		{
-			UE_LOG(LogDisplayClusterCluster, VeryVerbose, TEXT("'%s' is primary already"), *NewPrimaryNodeId);
+			UE_LOGF(LogDisplayClusterCluster, VeryVerbose, "'%ls' is primary already", *NewPrimaryNodeId);
 			return;
 		}
 
@@ -953,7 +1039,7 @@ void FDisplayClusterClusterManager::SetPrimaryNode(const FString& NewPrimaryNode
 			FScopeLock LockActive(&ActiveClusterNodeIdsCS);
 			if (!ActiveClusterNodeIds.Contains(NewPrimaryNodeId))
 			{
-				UE_LOG(LogDisplayClusterCluster, VeryVerbose, TEXT("'%s' was not found in the list of active nodes"), *NewPrimaryNodeId);
+				UE_LOGF(LogDisplayClusterCluster, VeryVerbose, "'%ls' was not found in the list of active nodes", *NewPrimaryNodeId);
 				return;
 			}
 		}
@@ -961,7 +1047,7 @@ void FDisplayClusterClusterManager::SetPrimaryNode(const FString& NewPrimaryNode
 		// Update current primary
 		PrimaryNodeId = NewPrimaryNodeId;
 
-		UE_LOG(LogDisplayClusterCluster, Log, TEXT("New primary node (P-node): '%s'"), *NewPrimaryNodeId);
+		UE_LOGF(LogDisplayClusterCluster, Log, "New primary node (P-node): '%ls'", *NewPrimaryNodeId);
 
 		// Update the role if we're the new primary.
 		const bool bThisNodeIsNowPrimary = NewPrimaryNodeId.Equals(ClusterNodeId, ESearchCase::IgnoreCase);
@@ -975,7 +1061,7 @@ void FDisplayClusterClusterManager::SetPrimaryNode(const FString& NewPrimaryNode
 void FDisplayClusterClusterManager::SetClusterRole(EDisplayClusterNodeRole NewRole)
 {
 	FScopeLock Lock(&CurrentNodeRoleCS);
-	UE_LOG(LogDisplayClusterCluster, Log, TEXT("New cluster role: '%u'"), static_cast<uint8>(NewRole));
+	UE_LOGF(LogDisplayClusterCluster, Log, "New cluster role: '%u'", static_cast<uint8>(NewRole));
 	CurrentNodeRole = NewRole;
 }
 
@@ -1021,7 +1107,7 @@ void FDisplayClusterClusterManager::OnClusterEventJsonHandler(const FDisplayClus
 	{
 		if (!Listener.GetObject() || !IsValidChecked(Listener.GetObject()) || Listener.GetObject()->IsUnreachable()) // Note: .GetInterface() is always returning null when intefrace is added to class in the Blueprint.
 		{
-			UE_LOG(LogDisplayClusterCluster, Warning, TEXT("Will remove invalid cluster event listener"));
+			UE_LOGF(LogDisplayClusterCluster, Warning, "Will remove invalid cluster event listener");
 			InvalidListeners.Add(Listener);
 			continue;
 		}
@@ -1044,7 +1130,7 @@ void FDisplayClusterClusterManager::OnClusterEventBinaryHandler(const FDisplayCl
 	{
 		if (!Listener.GetObject() || !IsValidChecked(Listener.GetObject()) || Listener.GetObject()->IsUnreachable()) // Note: .GetInterface() is always returning null when intefrace is added to class in the Blueprint.
 		{
-			UE_LOG(LogDisplayClusterCluster, Warning, TEXT("Will remove invalid cluster event listener"));
+			UE_LOGF(LogDisplayClusterCluster, Warning, "Will remove invalid cluster event listener");
 			InvalidListeners.Add(Listener);
 			continue;
 		}
@@ -1098,5 +1184,107 @@ void FDisplayClusterClusterManager::OnClusterNodeFailed(const FString& FailedNod
 	{
 		FScopeLock Lock(&ActiveClusterNodeIdsCS);
 		ActiveClusterNodeIds.Remove(FailedNodeId);
+	}
+}
+
+void FDisplayClusterClusterManager::AdvanceFrameOnCustomStates()
+{
+	FScopeLock Lock(&CustomStatesCS);
+
+	for (const TPair<FName, TSharedPtr<IDisplayClusterCustomState>>& CustomState : CustomStates)
+	{
+		CustomState.Value->AdvanceFrame();
+	}
+}
+
+void FDisplayClusterClusterManager::GenerateLocalStatesPropagationData(TArray<uint8>& OutLocalStatesData)
+{
+	FScopeLock Lock(&CustomStatesCS);
+
+	OutLocalStatesData.Reset();
+	FMemoryWriter DataWriter(OutLocalStatesData);
+
+	// States num
+	{
+		int32 StatesNum = CustomStates.Num();
+		DataWriter << StatesNum;
+	}
+
+	// States data
+	{
+		for (TPair<FName, TSharedPtr<IDisplayClusterCustomState>>& CustomState : CustomStates)
+		{
+			// Serialize the sate instance into a blob
+			CustomState.Value->Lock();
+			UE::nDisplay::Cluster::Private::FCustomStateRequestBlob StateBlob(CustomState.Value);
+			CustomState.Value->Unlock();
+
+			// Write this blob to the buffer
+			StateBlob.Serialize(DataWriter);
+		}
+	}
+}
+
+void FDisplayClusterClusterManager::ProcessClusterStatesData(const TArray<uint8>& ClusterStatesData)
+{
+	// Just skip if there is no input data
+	if (ClusterStatesData.Num() <= 0)
+	{
+		return;
+	}
+
+	FMemoryReader DataReader(ClusterStatesData);
+
+	// Read states num
+	int32 StatesNum = 0;
+	DataReader << StatesNum;
+	if (StatesNum <= 0)
+	{
+		checkSlow(StatesNum == 0);
+		return;
+	}
+
+	// Clear data & reserve memory
+	TArray<FClusterStateBlob> ClusterStatesDataMap;
+	ClusterStatesDataMap.Reserve(StatesNum);
+
+	// Read states
+	for (int32 StateIdx = 0; StateIdx < StatesNum; ++StateIdx)
+	{
+		FClusterStateBlob StateBlob;
+		StateBlob.Serialize(DataReader);
+		ClusterStatesDataMap.Add(MoveTemp(StateBlob));
+	}
+
+	// Propagate the updates locally
+	{
+		FScopeLock Lock(&CustomStatesCS);
+
+		// Iterate through all cluster states
+		for (FClusterStateBlob& ClusterState : ClusterStatesDataMap)
+		{
+			// If this state exists locally, let it update itself
+			if (TSharedPtr<IDisplayClusterCustomState>* FoundState = CustomStates.Find(ClusterState.StateName))
+			{
+				// Final data to pass to the local state instance
+				TMap<FName, TArray<uint8>> CompatibleStates;
+
+				// The type of local state data
+				const FName LocalStateType = (*FoundState)->GetType();
+
+				// Iterate through all the states we have received
+				for (TPair<FName, TPair<FName, TArray<uint8>>>& NodeState : ClusterState.NodeStates)
+				{
+					// If types match
+					if (LocalStateType == NodeState.Value.Key)
+					{
+						CompatibleStates.Emplace(NodeState.Key, MoveTemp(NodeState.Value.Value));
+					}
+				}
+
+				// Finally, let the state instance update itself
+				(*FoundState)->Update(CompatibleStates);
+			}
+		}
 	}
 }

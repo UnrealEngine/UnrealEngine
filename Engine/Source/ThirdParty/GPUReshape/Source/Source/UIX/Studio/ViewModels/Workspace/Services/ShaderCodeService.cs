@@ -27,6 +27,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using Avalonia.Threading;
 using Message.CLR;
 using Runtime.ViewModels.Shader;
@@ -83,28 +84,39 @@ namespace Studio.ViewModels.Workspace.Services
                             }
 
                             // Final status
-                            AsyncShaderStatus status;
+                            AsyncObjectStatus status;
                             
                             // Failed to find?
                             if (shaderCode.found == 0)
                             {
-                                status = AsyncShaderStatus.NotFound;
+                                status = AsyncObjectStatus.NotFound;
                             }
 
                             // Only native?
                             else if (shaderCode.native == 1 || shaderCode.fileCount == 0)
                             {
-                                status = AsyncShaderStatus.NoDebugSymbols;
+                                status = AsyncObjectStatus.NoDebugSymbols;
                             }
                             
                             // With debug symbols
                             else
                             {
-                                status = AsyncShaderStatus.DebugSymbols;
+                                status = AsyncObjectStatus.DebugSymbols;
                             }
+
+                            // Is the shader optimized?
+                            bool optimized = shaderCode.optimized == 1;
                             
                             // Update status
-                            Dispatcher.UIThread.InvokeAsync(() => { entry.ShaderViewModel.AsyncStatus |= status; });
+                            Dispatcher.UIThread.InvokeAsync(() =>
+                            {
+                                entry.ShaderViewModel.AsyncStatus |= status;
+
+                                if (status != AsyncObjectStatus.NotFound)
+                                {
+                                    entry.ShaderViewModel.IsOptimized = optimized;
+                                }
+                            });
                             break;
                         }
                         case ShaderCodeFileMessage.ID:
@@ -129,7 +141,7 @@ namespace Studio.ViewModels.Workspace.Services
                             string code = shaderCode.code.String;
                             string filename = shaderCode.filename.String;
 
-                            _pendingShaderFiles.GetOrDefault(entry.ShaderViewModel).Add(new ShaderFileViewModel()
+                            _pendingShaderFiles.GetOrAddDefault(entry.ShaderViewModel).Add(new ShaderFileViewModel()
                             {
                                 Contents = code,
                                 UID = fileUID,
@@ -156,11 +168,18 @@ namespace Studio.ViewModels.Workspace.Services
                                 continue;
                             }
 
-                            // Parse program
-                            Models.IL.Program? program = new Models.IL.Parser().Parse(shaderCode.program.String);
+                            // Message escapes the thread
+                            string reference = shaderCode.program.String;
 
-                            // Copy contents
-                            Dispatcher.UIThread.InvokeAsync(() => { entry.ShaderViewModel.Program = program; });
+                            // Programs can get incredibly complex, schedule it on a worker thread
+                            ThreadPool.QueueUserWorkItem(_ =>
+                            {
+                                // Parse program
+                                Models.IL.Program program = new Models.IL.Parser().Parse(reference);
+
+                                // Copy contents
+                                Dispatcher.UIThread.InvokeAsync(() => { entry.ShaderViewModel.Program = program; });
+                            });
                             break;
                         }
                         case ShaderBlockGraphMessage.ID:
@@ -219,8 +238,7 @@ namespace Studio.ViewModels.Workspace.Services
         /// <summary>
         /// Enqueue a request for shader contents
         /// </summary>
-        /// <param name="shaderViewModel"></param>
-        public void EnqueueShaderContents(ShaderViewModel shaderViewModel)
+        public void EnqueueShaderContents(ShaderViewModel shaderViewModel, bool deferred)
         {
             lock (this)
             {
@@ -236,11 +254,12 @@ namespace Studio.ViewModels.Workspace.Services
                 // Update entry
                 entry.State |= ShaderCodePoolingState.Contents;
                 entry.ShaderViewModel = shaderViewModel;
-
+                
                 // Add request
                 var request = ConnectionViewModel.GetSharedBus().Add<GetShaderCodeMessage>();
                 request.poolCode = 1;
                 request.shaderUID = shaderViewModel.GUID;
+                request.deferred = deferred ? 1 : 0;
             }
         }
 

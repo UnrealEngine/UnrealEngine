@@ -55,6 +55,24 @@ namespace UnrealBuildTool
 		[CommandLine("-EnableUBSan")]
 		[XmlConfigFile(Category = "BuildConfiguration")]
 		public bool bEnableUndefinedBehaviorSanitizer = false;
+
+		/// <summary>
+		/// Enables FAppleContactManager support by linking to the Contacts framework and adding the addressbook entitlement if needed. 
+		/// NOTE: simply turning this on may introduce more paperwork during the App Store review process, so only enable this if you 
+		/// need to use that class!
+		/// </summary>
+		[ConfigFile(ConfigHierarchyType.Game, "/Script/AppleTargetPlatform.AppleTargetSettings", "bEnableContactsManager")]
+		public bool bEnableContactsManager = false;
+
+		/// <summary>
+		/// Experimental: Enable portable toolchain for distributed compilation. Separates SDK-dependent
+		/// files (local) from portable files (remote). Requires Auto SDK (UE_SDKS_ROOT).
+		/// </summary>
+		[CommandLine("-UsePortableToolchain")]
+		[CommandLine("-NoPortableToolchain", Value = "false")]
+		[XmlConfigFile(Category = "BuildConfiguration")]
+		[ConfigFile(ConfigHierarchyType.Engine, "/Script/AppleTargetPlatform.AppleTargetSettings", "bUsePortableToolchain")]
+		public bool bUsePortableToolchain = false;
 	}
 
 	/// <summary>
@@ -88,6 +106,8 @@ namespace UnrealBuildTool
 		public bool bEnableAddressSanitizer => Inner.bEnableAddressSanitizer;
 		public bool bEnableThreadSanitizer => Inner.bEnableThreadSanitizer;
 		public bool bEnableUndefinedBehaviorSanitizer => Inner.bEnableUndefinedBehaviorSanitizer;
+		public bool bEnableContactsManager => Inner.bEnableContactsManager;
+		public bool bUsePortableToolchain => Inner.bUsePortableToolchain;
 #pragma warning restore CS1591
 		#endregion
 	}
@@ -147,11 +167,11 @@ namespace UnrealBuildTool
 		{
 			base.ValidateTarget(Target);
 			
-			if (!string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("CLANG_STATIC_ANALYZER_MODE")))
+			if (!String.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("CLANG_STATIC_ANALYZER_MODE")))
 			{
 				Target.StaticAnalyzer = StaticAnalyzer.Default;
 				Target.StaticAnalyzerOutputType = (Environment.GetEnvironmentVariable("CLANG_ANALYZER_OUTPUT")?.Contains("html", StringComparison.OrdinalIgnoreCase) == true) ? StaticAnalyzerOutputType.Html : StaticAnalyzerOutputType.Text;
-				Target.StaticAnalyzerMode = string.Equals(Environment.GetEnvironmentVariable("CLANG_STATIC_ANALYZER_MODE"), "shallow", StringComparison.OrdinalIgnoreCase) ? StaticAnalyzerMode.Shallow : StaticAnalyzerMode.Deep;
+				Target.StaticAnalyzerMode = String.Equals(Environment.GetEnvironmentVariable("CLANG_STATIC_ANALYZER_MODE"), "shallow", StringComparison.OrdinalIgnoreCase) ? StaticAnalyzerMode.Shallow : StaticAnalyzerMode.Deep;
 			}
 			else if (Target.StaticAnalyzer == StaticAnalyzer.Clang)
 			{
@@ -217,8 +237,9 @@ namespace UnrealBuildTool
 			// shared stuff for all apple platforms
 			
 			CompileEnvironment.Definitions.Add("PLATFORM_APPLE=1");
+			CompileEnvironment.Definitions.Add("UE_PLATFORM_APPLE=1");
 
-			AppleExports.GetSwiftIntegrationSettings(Target.ProjectFile, Target.Type, Platform, out var bUseSwiftUIMain, out _);
+			AppleExports.GetSwiftIntegrationSettings(Target.ProjectFile, Target.Type, Platform, out bool bUseSwiftUIMain, out _);
 			CompileEnvironment.Definitions.Add("UE_USE_SWIFT_UI_MAIN=" + (bUseSwiftUIMain ? "1" : "0"));
 
 			CompileEnvironment.Definitions.Add("WITH_TTS=0");

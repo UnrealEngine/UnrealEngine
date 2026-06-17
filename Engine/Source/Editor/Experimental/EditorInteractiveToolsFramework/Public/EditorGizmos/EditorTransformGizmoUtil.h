@@ -83,6 +83,8 @@ public:
 
 	EDITORINTERACTIVETOOLSFRAMEWORK_API void Initialize(FEditorModeTools* InModeTools);
 	EDITORINTERACTIVETOOLSFRAMEWORK_API void Shutdown();
+	
+	EDITORINTERACTIVETOOLSFRAMEWORK_API void SetGizmosEnabled(bool bInEnabled);
 
 	EDITORINTERACTIVETOOLSFRAMEWORK_API UTransformGizmo* CreateTransformGizmo(
 		UEditorInteractiveGizmoManager* InGizmoManager, const FString& InInstanceIdentifier, void* InOwner) const;
@@ -95,6 +97,10 @@ public:
 	UPROPERTY(Transient)
 	FRotationContext RotationContext;
 	
+	/** Temporary exposure for the purposes of flowing into legacy pivot-only manipulations */
+	UPROPERTY(Transient)
+	bool bIsManipulatingPivot = false;
+	
 private:
 
 	EDITORINTERACTIVETOOLSFRAMEWORK_API void UpdateGizmo(const TArray<FEditorViewportClient*>& InViewportClients) const;
@@ -104,9 +110,6 @@ private:
 	
 	EDITORINTERACTIVETOOLSFRAMEWORK_API void RemoveGizmoManagerBinding();
 	EDITORINTERACTIVETOOLSFRAMEWORK_API void RemoveViewportsBinding();
-
-	typedef FName FEditorModeID;
-	bool SwapDefaultMode(const FEditorModeID InCurrentDefaultMode, const FEditorModeID InNewDefaultMode) const;
 
 	FOnGizmoCreated OnGizmoCreated;
 	

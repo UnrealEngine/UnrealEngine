@@ -19,7 +19,7 @@
 UOpenCVLensCalibrator* UOpenCVLensCalibrator::CreateCalibrator(int32 InBoardWidth /*= 7*/, int32 InBoardHeight /*= 5*/, float InSquareSize /*= 3.f*/, bool bInUseFisheyeModel /*= false*/)
 {
 #if WITH_OPENCV == 0
-	UE_LOG(LogOpenCVLensCalibration, Error, TEXT("OpenCV isn't enabled. Calibration won`t work as expected."));
+	UE_LOGF(LogOpenCVLensCalibration, Error, "OpenCV isn't enabled. Calibration won`t work as expected.");
 #endif
 
 	UOpenCVLensCalibrator* Result = NewObject<UOpenCVLensCalibrator>();
@@ -58,7 +58,7 @@ bool UOpenCVLensCalibrator::FeedRenderTarget(UTextureRenderTarget2D* InTextureRT
 #if WITH_OPENCV
 	if (InTextureRT == nullptr)
 	{
-		UE_LOG(LogOpenCVLensCalibration, Error, TEXT("Invalid render target was fed to LensCalibrator"));
+		UE_LOGF(LogOpenCVLensCalibration, Error, "Invalid render target was fed to LensCalibrator");
 		return false;
 	}
 
@@ -106,7 +106,7 @@ bool UOpenCVLensCalibrator::FeedRenderTarget(UTextureRenderTarget2D* InTextureRT
 	}
 	default:
 	{
-		UE_LOG(LogOpenCVLensCalibration, Warning, TEXT("Invalid pixel format in render target %s"), *InTextureRT->GetName());
+		UE_LOGF(LogOpenCVLensCalibration, Warning, "Invalid pixel format in render target %ls", *InTextureRT->GetName());
 		break;
 	}
 	}
@@ -214,7 +214,7 @@ bool UOpenCVLensCalibrator::CalculateLensParameters(FOpenCVLensDistortionParamet
 			}
 			else
 			{
-				UE_LOG(LogOpenCVLensCalibration, Warning, TEXT("Fisheye calibration requires at least 2 samples."));
+				UE_LOGF(LogOpenCVLensCalibration, Warning, "Fisheye calibration requires at least 2 samples.");
 				return false;
 			}
 		}

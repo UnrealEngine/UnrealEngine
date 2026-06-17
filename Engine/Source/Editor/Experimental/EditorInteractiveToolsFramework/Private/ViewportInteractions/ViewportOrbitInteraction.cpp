@@ -4,89 +4,87 @@
 #include "BaseBehaviors/ClickDragBehavior.h"
 #include "EditorViewportClient.h"
 #include "ViewportClientNavigationHelper.h"
-#include "BaseBehaviors/SingleClickOrDragBehavior.h"
+#include "Behaviors/ViewportClickDragBehavior.h"
+#include "Settings/LevelEditorViewportSettings.h"
 #include "ViewportInteractions/ViewportInteractionsBehaviorSource.h"
 
 UViewportOrbitInteraction::UViewportOrbitInteraction()
 {
-	ToolType = UE::Editor::ViewportInteractions::Orbit;
-
-	InteractionName = TEXT("Orbit");
-
-	if (TStrongObjectPtr<USingleClickOrDragInputBehavior> ClickOrDragBehavior = ClickOrDragInputBehavior.Pin())
-	{
-		// Priority lower than gizmos, so that we can still Alt - Duplicate.
-		// This might need adjustments once we have all the pieces together (gizmo, drag tools, viewport interactions)
-		ClickOrDragBehavior->SetDefaultPriority(FInputCapturePriority::DEFAULT_GIZMO_PRIORITY + 1);
-	}
+	InteractionName = UE::Editor::ViewportInteractions::Orbit;
+	Groups = { UE::Editor::ViewportInteractions::CameraDrag };
+	
+	using namespace UE::Editor::ViewportInteractions;
+	
+	NormalBindings = FButtonBindings({
+		FButtonBinding(EKeys::LeftMouseButton).TriggersStart(),
+    	FButtonBinding(EKeys::LeftAlt).RequiredToContinue(false)
+	});
+	
+	CameraLockedBindings = FButtonBindings({
+		FButtonBinding(EKeys::LeftMouseButton).TriggersStart(),
+		FButtonBinding(EKeys::LeftAlt).Required(false)
+	});
+	
+	ViewportClickDragBehavior->SetBindings(UViewportClickDragBehavior::FGetBindingsDelegate::CreateUObject(this, &UViewportOrbitInteraction::GetBindings));
 }
 
-FInputRayHit UViewportOrbitInteraction::CanBeginClickDragSequence(const FInputDeviceRay& InPressPos)
+bool UViewportOrbitInteraction::CanBeActivated() const
 {
-	if (CanBeActivated())
+	if (Super::CanBeActivated())
 	{
 		if (FEditorViewportClient* EditorViewportClient = GetEditorViewportClient())
 		{
-			return EditorViewportClient->IsPerspective() ? FInputRayHit(TNumericLimits<float>::Max()) : FInputRayHit();
+			return EditorViewportClient->IsPerspective();
 		}
 	}
-
-	return FInputRayHit();
+	return false;
 }
 
-void UViewportOrbitInteraction::OnClickPress(const FInputDeviceRay& InPressPos)
+void UViewportOrbitInteraction::OnDragStart(const FInputDeviceRay& InDragStartPos)
 {
-	UE::Editor::ViewportInteractions::LOG(TEXT("ORBIT 1"));
-
-	if (FEditorViewportClient* EditorViewportClient = GetEditorViewportClient())
-	{
-		EditorViewportClient->ToggleOrbitCamera(true);
-	}
-
 	if (UViewportInteractionsBehaviorSource* BehaviorSource = GetViewportInteractionsBehaviorSource())
 	{
 		BehaviorSource->SetIsMouseLooking(true);
 	}
 
-	UViewportDragInteraction::OnClickPress(InPressPos);
+	UViewportDragInteraction::OnDragStart(InDragStartPos);
 }
 
-void UViewportOrbitInteraction::OnClickRelease(const FInputDeviceRay& InReleasePos)
+void UViewportOrbitInteraction::OnDragEnd(const FInputDeviceRay& InDragEndPos)
 {
-	UE::Editor::ViewportInteractions::LOG(TEXT("ORBIT 0"));
-
-	if (FEditorViewportClient* EditorViewportClient = GetEditorViewportClient())
-	{
-		EditorViewportClient->ToggleOrbitCamera(false);
-	}
-
 	if (UViewportInteractionsBehaviorSource* BehaviorSource = GetViewportInteractionsBehaviorSource())
 	{
 		BehaviorSource->SetIsMouseLooking(false);
 	}
 
-	UViewportDragInteraction::OnClickRelease(InReleasePos);
+	UViewportDragInteraction::OnDragEnd(InDragEndPos);
 }
 
 void UViewportOrbitInteraction::OnDragDelta(float InMouseDeltaX, float InMouseDeltaY)
 {
 	if (FEditorViewportClient* const EditorViewportClient = GetEditorViewportClient())
 	{
-		constexpr bool bNudge = false;
+		const ULevelEditorViewportSettings* ViewportSettings = GetDefault<ULevelEditorViewportSettings>();
+		const float Direction = ViewportSettings->bInvertOrbitYAxis ? -1.0f : 1.0f;
 
-		EditorViewportClient->SetCurrentWidgetAxis(EAxisList::None);
-
-		// TODO: we can probably extract just the part dedicated to perspective view from EditorViewportClient->TranslateDelta
-		FVector Delta = FVector::ZeroVector;
-		Delta += EditorViewportClient->TranslateDelta(EKeys::MouseX, InMouseDeltaX, bNudge);
-		Delta += EditorViewportClient->TranslateDelta(EKeys::MouseY, -InMouseDeltaY, bNudge);
-
-		FVector& ViewportOrbitDelta = EditorViewportClient->GetViewportNavigationHelper()->OrbitDelta;
-		ViewportOrbitDelta += Delta;
+		// Change the viewing angle
+		FVector OrbitDelta = FVector::ZeroVector;
+		OrbitDelta.X = InMouseDeltaX * ViewportSettings->MouseSensitivty;
+		OrbitDelta.Y = -InMouseDeltaY * ViewportSettings->MouseSensitivty * Direction;
+	
+		EditorViewportClient->GetViewportNavigationHelper()->OrbitDelta += OrbitDelta;
 	}
 }
 
-bool UViewportOrbitInteraction::CanBeActivated(const FInputDeviceState& InInputDeviceState) const
+const UE::Editor::ViewportInteractions::FButtonBindings& UViewportOrbitInteraction::GetBindings() const
 {
-	return IsEnabled() && IsAltDown();
+	if (FEditorViewportClient* Client = GetEditorViewportClient())
+	{
+		if (Client->IsCameraLocked())
+		{
+			return CameraLockedBindings;
+		}
+	}
+	return NormalBindings;
 }
+

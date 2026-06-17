@@ -18,7 +18,7 @@ class UObject;
 class FMovieScenePropertyTrackRecorderFactory : public IMovieSceneTrackRecorderFactory
 {
 public:
-	virtual ~FMovieScenePropertyTrackRecorderFactory() {}
+	virtual ~FMovieScenePropertyTrackRecorderFactory() = default;
 
 	// Property Track only records individual UProperties on an object.
 	virtual bool CanRecordObject(UObject* InObjectToRecord) const override { return false; }

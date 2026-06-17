@@ -42,6 +42,6 @@ namespace UE::ConcertSyncClient::Replication
 
 	void FReplicationManagerState_Disconnected::LeaveReplicationSession()
 	{
-		UE_LOG(LogConcert, Warning, TEXT("LeaveReplicationSession: Already disconnected."));
+		UE_LOGF(LogConcert, Warning, "LeaveReplicationSession: Already disconnected.");
 	}
 }

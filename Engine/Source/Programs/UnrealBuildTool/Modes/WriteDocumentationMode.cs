@@ -9,9 +9,11 @@ namespace UnrealBuildTool
 	/// <summary>
 	/// Generates documentation from reflection data
 	/// </summary>
-	[ToolMode("WriteDocumentation", ToolModeOptions.None)]
-	class WriteDocumentationMode : ToolMode
+	internal sealed class WriteDocumentationMode : IToolMode<WriteDocumentationMode>
 	{
+		public static string Name => "WriteDocumentation";
+		public static ToolModeOptions Options => ToolModeOptions.None;
+
 		/// <summary>
 		/// Enum for the type of documentation to generate
 		/// </summary>
@@ -22,6 +24,7 @@ namespace UnrealBuildTool
 			TargetRules,
 		}
 
+#pragma warning disable IDE0044 // Make field readonly - these private static fields are set by command-line parsing.
 		/// <summary>
 		/// Type of documentation to generate
 		/// </summary>
@@ -33,12 +36,13 @@ namespace UnrealBuildTool
 		/// </summary>
 		[CommandLine(Required = true)]
 		FileReference OutputFile = null!;
+#pragma warning restore IDE0044
 
 		/// <summary>
 		/// Entry point for this command
 		/// </summary>
 		/// <returns></returns>
-		public override Task<int> ExecuteAsync(CommandLineArguments Arguments, ILogger Logger)
+		public Task<int> ExecuteAsync(CommandLineArguments Arguments, ILogger Logger)
 		{
 			Arguments.ApplyTo(this);
 			Arguments.CheckAllArgumentsUsed();

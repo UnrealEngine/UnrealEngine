@@ -52,7 +52,7 @@ namespace UE::OSC
 		const FString ThisBundleTag = Stream.ReadString();
 		if (ThisBundleTag != UE::OSC::BundleTag)
 		{
-			UE_LOG(LogOSC, Warning, TEXT("Failed to parse OSCBundle of invalid format. #bundle identifier not first item in packet."));
+			UE_LOGF(LogOSC, Warning, "Failed to parse OSCBundle of invalid format. #bundle identifier not first item in packet.");
 			return;
 		}
 
@@ -75,7 +75,7 @@ namespace UE::OSC
 
 			if (EndPos - StartPos != PacketLength)
 			{
-				UE_LOG(LogOSC, Warning, TEXT("Failed to parse OSCBundle of invalid format. Element size mismatch."));
+				UE_LOGF(LogOSC, Warning, "Failed to parse OSCBundle of invalid format. Element size mismatch.");
 				break;
 			}
 		}

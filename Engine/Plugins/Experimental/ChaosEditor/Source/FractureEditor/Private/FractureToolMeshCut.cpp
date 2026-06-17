@@ -63,11 +63,12 @@ TArray<UObject*> UFractureToolMeshCut::GetSettingsObjects() const
 bool UFractureToolMeshCut::IsCuttingActorValid()
 {
 	const UFractureMeshCutSettings* LocalCutSettings = MeshCutSettings;
-	if (LocalCutSettings->CuttingActor == nullptr)
+	AStaticMeshActor* CuttingActor = LocalCutSettings->CuttingActor.Get();
+	if (CuttingActor == nullptr)
 	{
 		return false;
 	}
-	const UStaticMeshComponent* Component = LocalCutSettings->CuttingActor->GetStaticMeshComponent();
+	const UStaticMeshComponent* Component = CuttingActor->GetStaticMeshComponent();
 	if (Component == nullptr)
 	{
 		return false;
@@ -88,7 +89,7 @@ void UFractureToolMeshCut::Render(const FSceneView* View, FViewport* Viewport, F
 {
 	if (CutterSettings->bDrawDiagram && IsCuttingActorValid())
 	{
-		FBox Box = MeshCutSettings->CuttingActor->GetStaticMeshComponent()->GetStaticMesh()->GetBoundingBox();
+		FBox Box = MeshCutSettings->CuttingActor.Get()->GetStaticMeshComponent()->GetStaticMesh()->GetBoundingBox();
 		
 		EnumerateVisualizationMapping(TransformsMappings, RenderMeshTransforms.Num(), [&](int32 Idx, FVector ExplodedVector)
 		{
@@ -218,6 +219,8 @@ public:
 	FTransform Transform;
 	UE::Geometry::FDynamicMesh3 CuttingMesh;
 	bool bSplitIslands = true;
+	double CloseVertexDistance = 1e-3;
+	double VertexToSurfaceBridgeDistance = 0;
 
 	// TGenericDataOperator interface:
 	virtual void CalculateResult(FProgressCancel* Progress) override
@@ -240,7 +243,7 @@ public:
 
 			FProgressCancel::FProgressScope ProgressScope(Progress, ProgressFrac);
 			constexpr bool bSetDefaultInternalMaterialsFromCollection = true;
-			int32 Index = CutWithMesh(CuttingMesh, ScatterTransform, InternalSurfaceMaterials, *CollectionCopy, BonesToCut, PointSpacing, Transform, bSetDefaultInternalMaterialsFromCollection, Progress, bSplitIslands);
+			int32 Index = CutWithMesh(CuttingMesh, ScatterTransform, InternalSurfaceMaterials, *CollectionCopy, BonesToCut, PointSpacing, Transform, bSetDefaultInternalMaterialsFromCollection, Progress, FIslandSplitSettings(bSplitIslands, CloseVertexDistance, VertexToSurfaceBridgeDistance));
 			if (Progress && Progress->Cancelled())
 			{
 				return;
@@ -318,15 +321,17 @@ int32 UFractureToolMeshCut::ExecuteFracture(const FFractureToolContext& Fracture
 		MeshCutOp->Seed = FractureContext.GetSeed();
 		MeshCutOp->Transform = FractureContext.GetTransform();
 		MeshCutOp->bSplitIslands = CutterSettings->bSplitIslands;
+		MeshCutOp->CloseVertexDistance = CutterSettings->CloseVertexDistance;
+		MeshCutOp->VertexToSurfaceBridgeDistance = CutterSettings->VertexToSurfaceBridgeDistance;
 		if (LocalCutSettings->CutDistribution == EMeshCutDistribution::SingleCut)
 		{
-			MeshCutOp->MeshTransforms.Add(LocalCutSettings->CuttingActor->GetTransform());
+			MeshCutOp->MeshTransforms.Add(LocalCutSettings->CuttingActor.Get()->GetTransform());
 		}
 		else
 		{
 			GenerateMeshTransforms(FractureContext, MeshCutOp->MeshTransforms);
 		}
-		FMeshDescription* MeshDescription = LocalCutSettings->CuttingActor->GetStaticMeshComponent()->GetStaticMesh()->GetMeshDescription(0);
+		FMeshDescription* MeshDescription = LocalCutSettings->CuttingActor.Get()->GetStaticMeshComponent()->GetStaticMesh()->GetMeshDescription(0);
 		MeshCutOp->CuttingMesh = ConvertMeshDescriptionToCuttingDynamicMesh(MeshDescription, FractureContext.GetGeometryCollection()->NumUVLayers());
 
 		int Result = RunCancellableGeometryCollectionOp<FMeshFractureOp>(*(FractureContext.GetGeometryCollection()),

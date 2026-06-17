@@ -27,7 +27,7 @@ namespace UE::Mutable::Private
 		MUTABLE_CPUPROFILER_SCOPE(NewImage)
 		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
 
-		const FImageDesc ImageDesc {FImageSize(uint16(SizeX), uint16(SizeY)), Format, static_cast<uint8>(Lods)};
+		const FImageDesc ImageDesc {FImageSize(uint16(SizeX), uint16(SizeY)), Format, EImageFormat::None, static_cast<uint8>(Lods)};
 		DataStorage.Init(ImageDesc, InitType);
 	}
 
@@ -43,14 +43,13 @@ namespace UE::Mutable::Private
 	}
 
 
-	TSharedPtr<FImage> FImage::CreateAsReference(uint32 ID, const FImageDesc& Desc, bool bForceLoad)
+	TManagedRef<FImage> FImage::CreateAsReference(const TPassthroughObjectPtr<UTexture>& ExternalObject, const FImageDesc& Desc, bool bForceLoad)
 	{
-		TSharedPtr<FImage> Result = MakeShared<FImage>();
-		Result->ReferenceID = ID;
+		TManagedRef<FImage> Result = MakeManaged<FImage>();
+		Result->PassthroughObject = ExternalObject;
 	
 		Result->DataStorage.InitVoid(Desc);
 
-		Result->Flags = EImageFlags::IF_IS_REFERENCE;
 		if (bForceLoad)
 		{
 			Result->Flags = Result->Flags | EImageFlags::IF_IS_FORCELOAD;
@@ -81,11 +80,11 @@ namespace UE::Mutable::Private
 	}
 
 
-	TSharedPtr<FImage> FImage::StaticUnserialise(FInputArchive& Arch)
+	TManagedRef<FImage> FImage::StaticUnserialise(FInputArchive& Arch)
 	{
 		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
 
-		TSharedPtr<FImage> ResultPtr = MakeShared<FImage>();
+		TManagedRef<FImage> ResultPtr = MakeManaged<FImage>();
 		Arch >> *ResultPtr;
 		
 		return ResultPtr;
@@ -96,7 +95,7 @@ namespace UE::Mutable::Private
 		return DataStorage.GetAllocatedSize();
 	}
 
-	TSharedPtr<FImage> FImageOperator::ExtractMip(const FImage* This, int32 Mip)
+	TManagedPtr<FImage> FImageOperator::ExtractMip(const FImage* This, int32 Mip)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(ExtractMip);
 		
@@ -109,7 +108,7 @@ namespace UE::Mutable::Private
 		
 		if (Mip < This->GetLODCount())
 		{
-			TSharedPtr<FImage> Result = CreateImage(MipSize.X, MipSize.Y, 1, This->GetFormat(), EInitializationType::NotInitialized);
+			TManagedPtr<FImage> Result = CreateImage(MipSize.X, MipSize.Y, 1, This->GetFormat(), EInitializationType::NotInitialized);
 			Result->Flags = This->Flags;
 
 			// RLE formats will not allocate memory when created. Resize manually.
@@ -127,7 +126,7 @@ namespace UE::Mutable::Private
 			return Result;	
 		}
 
-		TSharedPtr<FImage> Resized = CreateImage(MipSize.X, MipSize.Y, 1, This->GetFormat(), EInitializationType::NotInitialized);
+		TManagedPtr<FImage> Resized = CreateImage(MipSize.X, MipSize.Y, 1, This->GetFormat(), EInitializationType::NotInitialized);
 		
 		::FImageView SourceView;
 		::FImageView DestView;
@@ -214,21 +213,14 @@ namespace UE::Mutable::Private
 
 	bool FImage::IsReference() const
 	{
-		return Flags & EImageFlags::IF_IS_REFERENCE;
+		return PassthroughObject.IsValid();
 	}
 
 	bool FImage::IsForceLoad() const
 	{
 		return Flags & EImageFlags::IF_IS_FORCELOAD;
 	}
-
-	//---------------------------------------------------------------------------------------------
-	uint32 FImage::GetReferencedTexture() const
-	{
-		ensure(IsReference());
-		return ReferenceID;
-	}
-
+	
 	int32 FImage::CalculateDataSize(int32 SizeX, int32 SizeY, int32 LODCount, EImageFormat Format)
 	{
 		int32 Result = 0;
@@ -382,7 +374,7 @@ namespace UE::Mutable::Private
 	}
 
 	//---------------------------------------------------------------------------------------------
-	bool FImage::IsPlainColour(FVector4f& OutColor) const
+	bool FImage::IsPlainColor(FVector4f& OutColor) const
 	{
 		bool Result = true;
 
@@ -920,7 +912,7 @@ namespace UE::Mutable::Private
 		{
 			// Generic case that supports compressed formats.
 			const FImageFormatData& FormatData = GetImageFormatData(Format);
-			TSharedPtr<FImage> BlockImage = CreateImage(
+			TManagedPtr<FImage> BlockImage = CreateImage(
 						FormatData.PixelsPerBlockX, FormatData.PixelsPerBlockY, 1, EImageFormat::RGBA_UByte, EInitializationType::NotInitialized);
 
 			const uint32 PixelData = 
@@ -936,8 +928,7 @@ namespace UE::Mutable::Private
 				FMemory::Memcpy(UncompressedBlockData + I*4, &PixelData, 4);
 			}
 
-			TSharedPtr<FImage> Converted = ImagePixelFormat(0, BlockImage.Get(), Format);
-			ReleaseImage(BlockImage);
+			TManagedPtr<FImage> Converted = ImagePixelFormat(0, BlockImage.Get(), Format);
 
 			const TArrayView<const uint8> BlockView = Converted->DataStorage.GetLOD(0); 
 
@@ -963,7 +954,6 @@ namespace UE::Mutable::Private
 				}
 			}
 
-			ReleaseImage(Converted);
 			break;	
 		}
 		}

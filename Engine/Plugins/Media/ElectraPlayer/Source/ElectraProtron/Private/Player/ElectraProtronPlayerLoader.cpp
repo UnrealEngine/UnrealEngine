@@ -5,10 +5,7 @@
 #include "IElectraCodecFactoryModule.h"
 #include "IElectraCodecFactory.h"
 #include "IElectraDecoderFeaturesAndOptions.h"
-#include "Utils/MPEG/ElectraUtilsMPEGVideo_H264.h"
-#include "Utils/MPEG/ElectraUtilsMPEGVideo_H265.h"
-#include "Utils/MPEG/ElectraUtilsMPEGAudio.h"
-#include "TrackFormatInfo.h"
+#include "CodecTypeFormat.h"
 
 
 
@@ -48,7 +45,7 @@ uint32 FElectraProtronPlayer::FImpl::FLoaderThread::Run()
 		{
 			SharedPlayParams = MoveTemp(OpenRequest.SharedPlayParams);
 			check(SharedPlayParams.IsValid());
-			Reader = Electra::IFileDataReader::Create();
+			Reader = MP4Utilities::FMP4FileDataReader::Create();
 			FString Filename = MoveTemp(OpenRequest.Filename);
 			if (!Reader->Open(Filename))
 			{
@@ -269,11 +266,11 @@ void FElectraProtronPlayer::FImpl::FLoaderThread::RequestLoad(FMP4TrackSampleBuf
 	{
 		InTrackSampleBuffer->CurrentPlaybackRange = RangeNow;
 		// Locate the first and last sample numbers for the range
-		FTrackIterator RangeIt = InTrackSampleBuffer->TrackAndCodecInfo->MP4Track->CreateIteratorAtKeyframe(Electra::FTimeValue().SetFromTimespan(RangeNow.GetLowerBoundValue()), Electra::FTimeValue::GetZero());
+		FTrackIterator RangeIt = InTrackSampleBuffer->TrackAndCodecInfo->MP4Track->CreateIteratorAtKeyframe(RangeNow.GetLowerBoundValue(), FTimespan(0));
 		if (!RangeIt.IsValid())
 		{
 			LastErrorMessage = InTrackSampleBuffer->TrackAndCodecInfo->MP4Track->GetLastError();
-			UE_LOG(LogElectraProtron, Error, TEXT("%s"), *LastErrorMessage);
+			UE_LOGF(LogElectraProtron, Error, "%ls", *LastErrorMessage);
 			return;
 		}
 		InTrackSampleBuffer->FirstRangeSampleIt = RangeIt->Clone();
@@ -294,13 +291,11 @@ void FElectraProtronPlayer::FImpl::FLoaderThread::RequestLoad(FMP4TrackSampleBuf
 		InTrackSampleBuffer->LastRangeSampleIt = MoveTemp(RangeIt);
 	}
 
-	FTrackIterator TkIt =
-		InTrackSampleBuffer->TrackAndCodecInfo->MP4Track->CreateIteratorAtKeyframe(Electra::FTimeValue().SetFromTimespan(InTime),
-			Electra::FTimeValue().SetFromMilliseconds(InTrackSampleBuffer->TrackAndCodecInfo->bIsKeyframeOnlyFormat ? 0 : Config.NextKeyframeThresholdMillis));
+	FTrackIterator TkIt = InTrackSampleBuffer->TrackAndCodecInfo->MP4Track->CreateIteratorAtKeyframe(InTime, FTimespan::FromMilliseconds(InTrackSampleBuffer->TrackAndCodecInfo->bIsKeyframeOnlyFormat ? 0 : Config.NextKeyframeThresholdMillis));
 	if (!TkIt.IsValid())
 	{
 		LastErrorMessage = InTrackSampleBuffer->TrackAndCodecInfo->MP4Track->GetLastError();
-		UE_LOG(LogElectraProtron, Error, TEXT("%s"), *LastErrorMessage);
+		UE_LOGF(LogElectraProtron, Error, "%ls", *LastErrorMessage);
 		return;
 	}
 
@@ -337,8 +332,8 @@ FElectraProtronPlayer::FImpl::FLoaderThread::ELoadResult FElectraProtronPlayer::
 
 	// Are timecodes from another track referenced?
 	FTrackIterator FwdTkItTC, RevTkItTC;
-	ElectraProtronUtils::FCodecInfo::FTMCDTimecode TimecodeInfo;
-	if (Config.bReadSampleTimecode && LoaderTypeIndex == CodecTypeIndex(ElectraProtronUtils::FCodecInfo::EType::Video))
+	Electra::FCodecTypeFormat::FTMCDTimecode TimecodeInfo;
+	if (Config.bReadSampleTimecode && LoaderTypeIndex == CodecTypeIndex(Electra::FCodecTypeFormat::EType::Video))
 	{
 		if (auto TimecodeTrack = InTrackSampleBuffer->TrackAndCodecInfo->ReferencedTimecodeTrack.Pin())
 		{
@@ -347,7 +342,7 @@ FElectraProtronPlayer::FImpl::FLoaderThread::ELoadResult FElectraProtronPlayer::
 			if (TimecodeTrack->MP4Track->GetNumberOfSamples() == InTrackSampleBuffer->TrackAndCodecInfo->MP4Track->GetNumberOfSamples())
 			{
 				// Get the timecode description from the codec info.
-				TimecodeInfo = TimecodeTrack->CodecInfo.Properties.Get<ElectraProtronUtils::FCodecInfo::FTMCDTimecode>();
+				TimecodeInfo = TimecodeTrack->CodecInfo.Properties.Get<Electra::FCodecTypeFormat::FTMCDTimecode>();
 				FwdTkItTC = TimecodeTrack->MP4Track->CreateIterator(InAtIterator->GetSampleNumber());
 				if (FwdTkItTC.IsValid())
 				{
@@ -392,7 +387,7 @@ FElectraProtronPlayer::FImpl::FLoaderThread::ELoadResult FElectraProtronPlayer::
 			// Abort loading immediately or when we have loaded at least the minimum number of required frames?
 			if (LoadRequestDirty < -1 || (LoadRequestDirty >= 0 && (-RangeToLoad.NumRemainingToLoadAfter + RangeToLoad.NumSamplesAfter > kMinFramesToLoad)))
 			{
-				//UE_LOG(LogTemp, Log, TEXT("Load canceled with %d/%d fwd and %d/%d rev remaining"), RangeToLoad.NumRemainingToLoadAfter, RangeToLoad.NumSamplesAfter, RangeToLoad.NumRemainingToLoadBefore, RangeToLoad.NumSamplesBefore);
+				//UE_LOGF(LogTemp, Log, "Load canceled with %d/%d fwd and %d/%d rev remaining", RangeToLoad.NumRemainingToLoadAfter, RangeToLoad.NumSamplesAfter, RangeToLoad.NumRemainingToLoadBefore, RangeToLoad.NumSamplesBefore);
 				return ELoadResult::Canceled;
 			}
 			if (!Sample.IsValid())
@@ -436,7 +431,7 @@ FElectraProtronPlayer::FImpl::FLoaderThread::ELoadResult FElectraProtronPlayer::
 			// Abort loading immediately or when we have loaded at least the minimum number of required frames?
 			if (LoadRequestDirty < -1 || (LoadRequestDirty >= 0 && (-RangeToLoad.NumRemainingToLoadBefore + RangeToLoad.NumSamplesBefore > kMinFramesToLoad)))
 			{
-				//UE_LOG(LogTemp, Log, TEXT("Load canceled with %d/%d fwd and %d/%d rev remaining"), RangeToLoad.NumRemainingToLoadAfter, RangeToLoad.NumSamplesAfter, RangeToLoad.NumRemainingToLoadBefore, RangeToLoad.NumSamplesBefore);
+				//UE_LOGF(LogTemp, Log, "Load canceled with %d/%d fwd and %d/%d rev remaining", RangeToLoad.NumRemainingToLoadAfter, RangeToLoad.NumSamplesAfter, RangeToLoad.NumRemainingToLoadBefore, RangeToLoad.NumSamplesBefore);
 				return ELoadResult::Canceled;
 			}
 			if (!Sample.IsValid())
@@ -457,7 +452,7 @@ FElectraProtronPlayer::FImpl::FLoaderThread::ELoadResult FElectraProtronPlayer::
 	return ELoadResult::Ok;
 }
 
-TSharedPtr<FElectraProtronPlayer::FImpl::FMP4Sample, ESPMode::ThreadSafe> FElectraProtronPlayer::FImpl::FLoaderThread::RetrieveSample(const FMP4TrackSampleBufferPtr& InTrackSampleBuffer, const FTrackIterator& InSampleIt, const FTrackIterator& InOptionalTimecodeIt, const ElectraProtronUtils::FCodecInfo::FTMCDTimecode& InTimecodeInfo)
+TSharedPtr<FElectraProtronPlayer::FImpl::FMP4Sample, ESPMode::ThreadSafe> FElectraProtronPlayer::FImpl::FLoaderThread::RetrieveSample(const FMP4TrackSampleBufferPtr& InTrackSampleBuffer, const FTrackIterator& InSampleIt, const FTrackIterator& InOptionalTimecodeIt, const Electra::FCodecTypeFormat::FTMCDTimecode& InTimecodeInfo)
 {
 	InTrackSampleBuffer->Lock.Lock();
 	FMP4SamplePtr* CurrentSample = InTrackSampleBuffer->SampleMap.Find(InSampleIt->GetSampleNumber());
@@ -477,7 +472,7 @@ TSharedPtr<FElectraProtronPlayer::FImpl::FMP4Sample, ESPMode::ThreadSafe> FElect
 		return *CurrentSample;
 	}
 
-	auto CheckAbort = Electra::IBaseDataReader::FCancellationCheckDelegate::CreateLambda([&]()
+	auto CheckAbort = MP4Utilities::IMP4DataReaderBase::FCancellationCheckDelegate::CreateLambda([&]()
 	{
 		// We do NOT abort loading of a frame!
 		return false;
@@ -512,7 +507,7 @@ TSharedPtr<FElectraProtronPlayer::FImpl::FMP4Sample, ESPMode::ThreadSafe> FElect
 			NumRead = Reader->ReadData(TimecodeBuffer.GetData(), tcSampleSize, InOptionalTimecodeIt->GetSampleFileOffset(), CheckAbort);
 			if (NumRead == tcSampleSize)
 			{
-				Sample->AssociatedTimecode = InTimecodeInfo.ConvertToTimecode(Electra::GetFromBigEndian(TimecodeBuffer[0]));
+				Sample->AssociatedTimecode = InTimecodeInfo.ConvertToTimecode(MP4Utilities::GetFromBigEndian(TimecodeBuffer[0]));
 				Sample->AssociatedTimecodeFramerate = InTimecodeInfo.GetFrameRate();
 			}
 		}

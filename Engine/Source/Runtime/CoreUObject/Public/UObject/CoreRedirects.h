@@ -64,6 +64,7 @@ enum class ECoreRedirectFlags : uint32
 	Option_MatchWildcardMask =	Option_MatchSubstring, // Bit mask of all possible wildcards
 
 	Option_MissingLoad =		0x04000000, // An automatically-created redirect that was created in response to a missing Thing during load. Redirect will be removed if and when the Thing is loaded.
+	Option_Iterate =			0x08000000, // Indicates that the result of applying this redirect should be iteratively redirected.
 	Option_AllMask =			0xFF000000, // Bit mask of all possible Options
 };
 ENUM_CLASS_FLAGS(ECoreRedirectFlags);
@@ -283,6 +284,23 @@ struct FCoreRedirect
 	/** Returns -,0,+ based on a full lexical-fnames compare of all fields on the two CoreRedirects. */
 	COREUOBJECT_API int Compare(const FCoreRedirect& Other) const;
 
+	COREUOBJECT_API int32 GetTypeHash() const;
+
+	friend int32 GetTypeHash(const FCoreRedirect& CoreRedirect)
+	{
+		return CoreRedirect.GetTypeHash();
+	}
+
+	bool operator==(const FCoreRedirect& Other) const
+	{
+		return Compare(Other) == 0;
+	}
+
+	bool operator<(const FCoreRedirect& Other) const
+	{
+		return Compare(Other) < 0;
+	}
+
 private:
 	friend struct FCoreRedirects;
 	friend class FRedirectionSummary;
@@ -399,16 +417,8 @@ struct FCoreRedirects
 
 #if WITH_EDITOR
 	/**
-	 * Iterate the list of PackageNames and append the hash of all redirects that affect the package, either
-	 * redirecting from or to the package. Used in Incremental cooking to invalidate the cooked version of packages
-	 * when CoreRedirects change. 
-	 */
-	UE_DEPRECATED(5.6, "Use GetHashOfRedirectsAffectingPackages(const TConstArrayView<FName> PackageNames, TArray<FBlake3Hash>& Hashes) instead.")
-	static COREUOBJECT_API void AppendHashOfRedirectsAffectingPackages(FBlake3& Hasher, TConstArrayView<FName> PackageNames);
-
-	/**
 	 * For each package in PackageNames, compute the hash of all redirects that affect the package, either
-	 * redirecting from or to the package. It doesn't include the GlobalRedirects.
+	 * redirecting from or to the package. It doesn't include the GlobalRedirects and doesn't include the object redirects.
 	 * Used in Incremental cooking to invalidate the cooked version of packages when CoreRedirects change.
 	 */
 	static COREUOBJECT_API void GetHashOfRedirectsAffectingPackages(const TConstArrayView<FName>& PackageNames, TArray<FBlake3Hash>& Hashes);
@@ -419,10 +429,24 @@ struct FCoreRedirects
 	 */
 	static COREUOBJECT_API void AppendHashOfGlobalRedirects(FBlake3& Hasher);
 
-	/** Add the given Source->Path redirector to the summary used for AppendHashOfRedirectsAffectingPackages. */
+	/** Calculate the hash of the object redirectors affecting a package, if any. */
+	static COREUOBJECT_API void GetObjectRedirectHashAffectingPackage(const FName& PackageName, FBlake3& Hasher);
+
+	/** Add the given Source->Path redirector to the summary used for GetObjectRedirectHashAffectingPackage. */
 	static COREUOBJECT_API void RecordAddedObjectRedirector(const FSoftObjectPath& Source, const FSoftObjectPath& Dest);
-	/** Remove the given Source->Path redirector to the summary used for AppendHashOfRedirectsAffectingPackages. */
+
+	/** Remove the given Source->Path redirector to the summary used for GetObjectRedirectHashAffectingPackage. */
 	static COREUOBJECT_API void RecordRemovedObjectRedirector(const FSoftObjectPath& Source, const FSoftObjectPath& Dest);
+
+	/** Thread-safe delegate broadcasted when a global core redirect is added to FRedirectionSummary. It can be called from any thread. */
+	DECLARE_TS_MULTICAST_DELEGATE_OneParam(FGlobalCoreRedirectAddedEvent, const FCoreRedirect& CoreRedirect);
+	
+	/** 
+	 * Return the delegate called when a global core redirect is added to FRedirectionSummary.
+	 * Can return nullptr if the current thread context does not use a FRedirectionSummary.
+	 */
+	static COREUOBJECT_API FGlobalCoreRedirectAddedEvent* GetOnGlobalCoreRedirectAdded();
+
 #endif
 
 	/** Runs set of redirector tests, returns false on failure */

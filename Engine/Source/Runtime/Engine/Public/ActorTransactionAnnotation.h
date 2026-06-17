@@ -6,7 +6,7 @@
 #include "ComponentInstanceDataCache.h"
 
 #if WITH_EDITOR
-#include "TransactionCommon.h"
+#include "Misc/TransactionCommon.h"
 #include "Misc/ITransactionObjectAnnotation.h"
 #endif
 

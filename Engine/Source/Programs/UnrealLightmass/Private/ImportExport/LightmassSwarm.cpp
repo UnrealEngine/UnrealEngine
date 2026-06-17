@@ -350,7 +350,7 @@ void FLightmassSwarm::SwarmCallback( NSwarm::FMessage* CallbackMessage, void* Us
 					NSwarm::FTaskSpecification* TaskSpec = (NSwarm::FTaskSpecification*) Response;
 					if ( This->QuitRequest || This->TaskQueue.Push(TaskSpec->TaskGuid) == false )
 					{
-						UE_LOG(LogLightmass, Log, TEXT("SwarmCallback - Rejecting task! (Already shutting down, or task queue overflow.)"));
+						UE_LOGF(LogLightmass, Log, "SwarmCallback - Rejecting task! (Already shutting down, or task queue overflow.)");
 						// We got a task but we've already been told to quit, or our queue is erroneously full!
 						// Reject the task.
 						This->SendMessage( NSwarm::FTaskState(TaskSpec->TaskGuid, NSwarm::JOB_TASK_STATE_REJECTED) );
@@ -373,7 +373,7 @@ void FLightmassSwarm::SwarmCallback( NSwarm::FMessage* CallbackMessage, void* Us
 				NSwarm::FTaskRequestResponse* Response = (NSwarm::FTaskRequestResponse*) CallbackMessage;
 				if ( Response->ResponseType == NSwarm::RESPONSE_TYPE_SPECIFICATION )
 				{
-					UE_LOG(LogLightmass, Log, TEXT("SwarmCallback - Rejecting task! (it wasn't requested.)"));
+					UE_LOGF(LogLightmass, Log, "SwarmCallback - Rejecting task! (it wasn't requested.)");
 					// We're not accepting any tasks at this time.
 					NSwarm::FTaskSpecification* TaskSpec = (NSwarm::FTaskSpecification*) Response;
 					This->SendMessage( NSwarm::FTaskState(TaskSpec->TaskGuid, NSwarm::JOB_TASK_STATE_REJECTED) );

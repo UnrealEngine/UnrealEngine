@@ -12,7 +12,7 @@ class ITraceControllerCommands
 {
 public:
 
-	virtual ~ITraceControllerCommands() {}
+	virtual ~ITraceControllerCommands() = default;
 	
 	/**
 	 * Enables or disables channels by name
@@ -44,6 +44,15 @@ public:
 	 * @param bTruncateFile If the file should be truncated (if already exists)
 	 */
 	virtual void File(FStringView File, FStringView Channels, bool bExcludeTail = false, bool bTruncateFile = false) = 0;
+
+
+	/**
+	 * Start a trace on selected instance using a secure connection. The initiator is required
+	 * to connect to the port using the options specified in the response.
+	 * @param Channels Comma separated list of channels to enable
+	 * @param bExcludeTail If the tail (circular buffer of recent events) should be included
+	 */
+	virtual void SendSecure(FStringView Channels, bool bExcludeTail = false) = 0;
 
 	/**
 	 * On selected instances, make a snapshot of the tail (circular buffer of recent events)
@@ -92,5 +101,20 @@ public:
 	 * @param bEnabled The value to assign to the StatNamedEvents flag.
 	 */
 	virtual void SetStatNamedEventsEnabled(bool bEnabled) = 0;
+
+	/**
+	 * Request update of the status.
+	 */
+	virtual void SendStatusUpdateRequest() = 0;
+
+	/**
+	 * Request update of channel status.
+	 */
+	virtual void SendChannelUpdateRequest() = 0;
+
+	/**
+	 * Request update of setting state.
+	*/
+	virtual void SendSettingsUpdateRequest() = 0;
 };
 

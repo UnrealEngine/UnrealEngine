@@ -43,6 +43,7 @@ Name | Description
 `serverUrl` | `string`<br>Base URL this Horde server is accessible from For example https://horde.mystudio.com. If not set, a default is used based on current hostname. It's important this URL matches where users and agents access the server as it's used for signing auth tokens etc. Must be configured manually when running behind a reverse proxy or load balancer
 `jwtIssuer` | `string`<br>Name of the issuer in bearer tokens from the server
 `jwtExpiryTimeHours` | `integer`<br>Length of time before JWT tokens expire, in hours
+`extendedJwtExpiryTimeHours` | `integer`<br>Length of time before extended JWT tokens expire, in hours, defaults to 1 week
 `adminClaimType` | `string`<br>The claim type for administrators
 `adminClaimValue` | `string`<br>Value of the claim type for administrators
 `corsEnabled` | `boolean`<br>Whether to enable Cors, generally for development purposes
@@ -129,7 +130,7 @@ Name | Description
 `analytics` | [AnalyticsServerConfig](#analyticsserverconfig)<br>Configuration for the analytics plugin
 `build` | [BuildServerConfig](#buildserverconfig)<br>Configuration for the build plugin
 `compute` | [ComputeServerConfig](#computeserverconfig)<br>Configuration for the compute plugin
-`ddc` | [PluginServerConfig](#pluginserverconfig)<br>Configuration for the ddc plugin
+`exampleplugin` | [ExamplePluginServerConfig](#examplepluginserverconfig)<br>Configuration for the exampleplugin plugin
 `experimental` | [ExperimentalServerConfig](#experimentalserverconfig)<br>Configuration for the experimental plugin
 `secrets` | [SecretsServerConfig](#secretsserverconfig)<br>Configuration for the secrets plugin
 `storage` | [StorageServerConfig](#storageserverconfig)<br>Configuration for the storage plugin
@@ -184,7 +185,7 @@ Name | Description
 `perforceConnectionPoolSize` | `integer`<br>Number of pooled perforce connections to keep
 `enableConformTasks` | `boolean`<br>Whether to enable the conform task source.
 `p4SwarmUrl` | `string`<br>Url of P4 Swarm installation
-`robomergeUrl` | `string`<br>Url of Robomergem installation
+`robomergeUrl` | `string`<br>Url of Robomerge installation
 `commitsViewerUrl` | `string`<br>Url of Commits Viewer
 `jiraUsername` | `string`<br>The Jira service account user name
 `jiraApiToken` | `string`<br>The Jira service account API token
@@ -192,6 +193,7 @@ Name | Description
 `sharedDeviceCheckoutDays` | `integer`<br>The number of days shared device checkouts are held
 `deviceProblemCooldownMinutes` | `integer`<br>The number of cooldown minutes for device problems
 `deviceReportChannel` | `string`<br>Channel to send device reports to
+`disableBisection` | `boolean`<br>Whether to disable bisection tasks
 `disableSchedules` | `boolean`<br>Whether to run scheduled jobs.
 `slackToken` | `string`<br>Bot token for interacting with Slack (xoxb-*)
 `slackSocketToken` | `string`<br>Token for opening a socket to slack (xapp-*)
@@ -204,6 +206,8 @@ Name | Description
 `jobNotificationChannel` | `string`<br>Slack channel to send job related notifications to. Multiple channels can be specified, separated by ;
 `agentNotificationChannel` | `string`<br>Slack channel to send agent related notifications to.
 `testDataRetainMonths` | `integer`<br>The number of months to retain test data
+`testHealthHistoryEvaluationDays` | `integer`<br>The number of days to go back in historical data to evaluate test health
+`testHealthReportRemindDays` | `integer`<br>The number of days after which a test health report remind for improvement
 `blockCacheDir` | `string`<br>Directory to store the fine-grained block cache. This caches individual exports embedded in bundles.
 `blockCacheSize` | `string`<br>Maximum size of the block cache. Accepts standard binary suffixes. Currently only allocates in multiples of 1024mb.
 `blockCacheSizeBytes` | `integer`<br>Accessor for the block cache size in bytes
@@ -360,9 +364,9 @@ Name | Description
 `ComputeQueueAwsMetric` | A no-op strategy that reports metrics to let an external AWS auto-scaling policy scale the fleet
 `LeaseUtilizationAwsMetric` | A no-op strategy that reports metrics to let an external AWS auto-scaling policy scale the fleet
 
-## PluginServerConfig
+## ExamplePluginServerConfig
 
-Base class for plugin server config objects
+Server configuration for the ExamplePlugin
 
 Name | Description
 ---- | -----------
@@ -444,6 +448,14 @@ Name | Description
 `AssumeRole` | Assume a particular role. Should specify ARN in
 `AssumeRoleWebIdentity` | Assume a particular role using the current environment variables.
 
+## PluginServerConfig
+
+Base class for plugin server config objects
+
+Name | Description
+---- | -----------
+`enabled` | `boolean`<br>Whether the plugin should be enabled or not
+
 ## ToolsServerConfig
 
 Server configuration for bundled tools
@@ -474,6 +486,7 @@ Name | Description
 `showInToolbox` | `boolean`<br>Whether to show this tool for download in Unreal Toolbox
 `metadata` | `string` `->` `string`<br>Metadata for this tool
 `namespaceId` | `string`<br>Default namespace for new deployments of this tool
+`maxDeployments` | `integer`<br>Maximum number of deployments to retain for this tool. When exceeded, the oldest deployments are removed.
 `acl` | [AclConfig](#aclconfig)<br>Permissions for the tool
 
 ## AclConfig

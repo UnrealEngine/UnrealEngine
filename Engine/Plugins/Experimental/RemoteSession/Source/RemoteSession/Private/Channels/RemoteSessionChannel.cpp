@@ -37,7 +37,7 @@ TSharedPtr<IRemoteSessionChannel> FRemoteSessionChannelRegistry::CreateChannel(c
 
 	if (!RegisteredFactories.Contains(Name))
 	{
-		UE_LOG(LogRemoteSession, Error, TEXT("No factory registered for RemoteSession channel '%s'"), *Name);
+		UE_LOGF(LogRemoteSession, Error, "No factory registered for RemoteSession channel '%ls'", *Name);
 		return TSharedPtr<IRemoteSessionChannel>();
 	}
 

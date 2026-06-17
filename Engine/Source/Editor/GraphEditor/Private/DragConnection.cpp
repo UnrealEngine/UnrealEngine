@@ -59,6 +59,7 @@ void FDragConnection::OnDragged(const class FDragDropEvent& DragDropEvent)
 	CursorDecoratorWindow->MoveWindowTo(DragDropEvent.GetScreenSpacePosition() + DecoratorAdjust);
 	// Request the active panel to scroll if required
 	GraphPanel->RequestDeferredPan(TargetPosition);
+	GraphPanel->Invalidate(EInvalidateWidgetReason::Paint);
 }
 
 void FDragConnection::HoverTargetChanged()

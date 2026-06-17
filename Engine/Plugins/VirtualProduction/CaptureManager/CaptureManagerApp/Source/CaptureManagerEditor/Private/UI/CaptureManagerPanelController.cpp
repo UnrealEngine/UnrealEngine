@@ -14,6 +14,7 @@
 #include "Settings/CaptureManagerSettings.h"
 
 #include "Engine/Engine.h"
+#include "ILiveLinkDeviceModule.h"
 #include "Ingest/LiveLinkDeviceCapability_Ingest.h"
 #include "LiveLinkDeviceCapability_Connection.h"
 
@@ -59,17 +60,25 @@ FCaptureManagerPanelController::FCaptureManagerPanelController(FPrivateToken InP
 	Subsystem->OnDeviceAdded().AddRaw(this, &FCaptureManagerPanelController::OnDeviceAdded);
 	Subsystem->OnDeviceRemoved().AddRaw(this, &FCaptureManagerPanelController::OnDeviceRemoved);
 
+	UpdateTakeListManager = FUpdateTakeListManager::Create();
+
 	UnrealEndpointManager->Start();
 }
 
 FCaptureManagerPanelController::~FCaptureManagerPanelController()
 {
+	if (FModuleManager::Get().IsModuleLoaded("LiveLinkDevice"))
+	{
+		ILiveLinkDeviceModule::Get().OnSelectionChanged().Remove(DeviceSelectionChangedHandle);
+	}
 	IngestJobDetailsView->OnFinishedChangingProperties().Remove(FinishedChangingPropertiesHandle);
 
 	IngestJobProcessorWidget->OnJobsAdded().Unbind();
 	IngestJobProcessorWidget->OnJobsRemoved().Unbind();
 	IngestJobProcessorWidget->OnProcessingStateChanged().Unbind();
 	IngestJobProcessorWidget->OnSelectionChanged().Unbind();
+
+	UpdateTakeListManager = nullptr;
 
 	UnrealEndpointManager->Stop();
 }
@@ -79,6 +88,8 @@ void FCaptureManagerPanelController::CreateViews()
 	CreateIngestManagementViews();
 
 	TakesView = MakeShared<FTakesView>(AsShared());
+
+	DeviceSelectionChangedHandle = ILiveLinkDeviceModule::Get().OnSelectionChanged().AddSP(this, &FCaptureManagerPanelController::OnDeviceSelectionChanged);
 }
 
 void FCaptureManagerPanelController::CreateIngestManagementViews()
@@ -192,6 +203,16 @@ TArray<TObjectPtr<ULiveLinkDevice>> FCaptureManagerPanelController::GetCaptureDe
 	return CaptureDevices;
 }
 
+TSharedRef<FUpdateTakeListManager> FCaptureManagerPanelController::GetUpdateTakeListManager() const
+{
+	return UpdateTakeListManager.ToSharedRef();
+}
+
+void FCaptureManagerPanelController::OnDeviceSelectionChanged(ULiveLinkDevice* InDevice)
+{
+	TakesView->DeviceSelectionChanged(InDevice);
+}
+
 void FCaptureManagerPanelController::OnDeviceAdded(FGuid InDeviceId, ULiveLinkDevice* InDevice)
 {
 	if (!InDevice->Implements<ULiveLinkDeviceCapability_Ingest>())
@@ -280,9 +301,9 @@ void FCaptureManagerPanelController::OnJobsRemoved(const TArray<FGuid> JobGuids)
 
 	if (NumRemoved != JobGuids.Num())
 	{
-		UE_LOG(
+		UE_LOGF(
 			LogCaptureManagerPanelController, Warning,
-			TEXT("Some ingest job settings were not removed from the settings manager (%d out of %d removed)"),
+			"Some ingest job settings were not removed from the settings manager (%d out of %d removed)",
 			NumRemoved,
 			JobGuids.Num()
 		);
@@ -353,7 +374,7 @@ void FCaptureManagerPanelController::OnFinishedEditingJobProperties(const FPrope
 
 			if (!IngestJobProcessorWidget->SetJobSettings(Settings->JobGuid, MoveTemp(IngestJobSettings)))
 			{
-				UE_LOG(LogCaptureManagerPanelController, Warning, TEXT("Failed to update job settings. Job may not exist or may already be in progress"));
+				UE_LOGF(LogCaptureManagerPanelController, Warning, "Failed to update job settings. Job may not exist or may already be in progress");
 			}
 		}
 	}

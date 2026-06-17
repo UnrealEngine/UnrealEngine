@@ -135,6 +135,12 @@ struct FRHIGlobals
 
 		// 0 means not defined yet, use functions like IsRHIDeviceAMD() to access
 		uint32 VendorId = 0;
+
+		// Vendor-specific generation number of the GPU. 0 if unknown.
+		uint32 AdapterGeneration = 0;
+
+		// Amount of VRAM (currently implemented for D3D11/D3D12).
+		uint64 DedicatedVideoMemory = 0;
 	} GpuInfo;
 
 	// true if the RHI supports Pixel Shader UAV
@@ -226,6 +232,9 @@ struct FRHIGlobals
 
 	/** Whether to initialize 3D textures using a bulk data (or through a mip update if false). */
 	bool SupportsTexture3D = true;
+
+	/** Whether RHI supports anisotropic filtering for 3D textures. */
+	bool SupportsTexture3DAnisotropicFiltering = true;
 
 	/** true if bulk data should be used with 3d textures */
 	bool UseTexture3DBulkData = false;
@@ -369,12 +378,6 @@ struct FRHIGlobals
 	/** true for each VET that is supported. One-to-one mapping with EVertexElementType */
 	FVertexElementTypeSupportInfo VertexElementTypeSupport;
 
-	/** Whether the next frame should profile the GPU. */
-	bool TriggerGPUProfile = false;
-
-	/** Whether we are profiling GPU hitches. */
-	bool TriggerGPUHitchProfile = false;
-
 	/** Whether an intentional GPU crash has been scheduled. */
 	ERequestedGPUCrash TriggerGPUCrash = ERequestedGPUCrash::None;
 
@@ -436,6 +439,9 @@ struct FRHIGlobals
 
 		/** Whether or not the RHI supports async building ray tracing acceleration structures. */
 		bool SupportsAsyncBuildAccelerationStructure = false;
+
+		/** Whether or not the RHI supports indirect building of ray tracing top level acceleration structures. */
+		bool SupportsBuildTopLevelAccelerationStructureIndirect = false;
 		
 		/** Whether or not the RHI supports async ray trace dispatch calls. */
 		bool SupportsAsyncRayTraceDispatch = false;
@@ -467,8 +473,11 @@ struct FRHIGlobals
 		/** Whether or not the RHI supports serializing acceleration structures to a file */
 		bool SupportsSerializeAccelerationStructure = false;
 		
-		/** Whether or not the RHI supports a seperate hit group buffer when building the acceleration structure */
+		/** Whether or not the RHI supports a separate hit group buffer when building the acceleration structure */
 		bool RequiresSeparateHitGroupContributionsBuffer = false;
+
+		/** Whether or not the RHI supports linear swept sphere primitives **/
+		bool SupportsLinearSweptSpheres = false;
 
 		/** Required alignment for ray tracing acceleration structures. */
 		uint32 AccelerationStructureAlignment = 0;
@@ -496,6 +505,15 @@ struct FRHIGlobals
 	/** Whether or not the current GPU is integrated into to CPU */
 	bool DeviceIsIntegrated = false;
 
+	/** Whether or not the current device has a Unified Memory Architecture (UMA) - Memory Shared across GPU and CPU but separate Virtual Addresses*/
+	bool DeviceIsUMASeparateVA = false;
+
+	/** Whether or not the current device UMA is Cache Coherent between the GPU and the CPU */
+	bool DeviceIsCacheCoherentUMA = false;
+
+	/** Whether or not the current device supports GPU Uploads Heaps (ReBar) */
+	bool DeviceSupportsGPUUploadHeaps = false;
+
 	/**
 	* Specifies the minimum and maximum number of lanes in the SIMD wave that this GPU can support. I.e. 32 on NVIDIA, 64 on AMD.
 	* Valid values are in range [4..128] (as per SM 6.0 specification) or 0 if unknown.
@@ -519,16 +537,32 @@ struct FRHIGlobals
 	***/
 	bool SupportsParallelRHIExecute = false;
 	
-	/** Enables support for platforms that use render passes to split command list translation across multiple threads. For platforms that require
-	   dependencies on Parent/Child command lists i.e. requiring translation of children to be complete before finishing translation of the
-	   parent, should use ParallelRHIExecuteChildWait and/or ParallelRHIExecuteParentWait */
-	bool SupportsParallelRenderPasses = false;
-	
-	/** Used for parallel render pass support. When true, indicates that the platform RHI requires that the child command list translations in a parallel render pass are completed before the remainder of the parent command list can be translated. */
-	bool ParallelRHIExecuteChildWait = false;
-	
-	/** Used for parallel render pass support. When true, indicates that the platform RHI requires that child command list translations in a parallel render pass do not start until the parent command list translation has reached the BeginParallelRenderPass command. */
-	bool ParallelRHIExecuteParentWait = false;
+	/** 
+	  * If true, RHI submit tasks (those that call RHISubmitCommandLists) are allowed to run concurrently with subsequent RHI translation tasks.
+	  * This is only possible with RHIs that correctly pipeline viewport presentation, and don't implicitly submit GPU work from within RHI translate tasks.
+	  * 
+	  * If false, future RHI translate tasks cannot start until all prior RHI submit tasks have completed. Submit tasks run in isolation on the RHI thread.
+	  */
+	bool SupportsConcurrentTranslateAndSubmit = false;
+
+	struct
+	{
+		/** Enables support for platforms that use render passes to split command list translation across multiple threads. For platforms that require
+		   dependencies on Parent/Child command lists i.e. requiring translation of children to be complete before finishing translation of the
+		   parent, should use ParentWaitForChildTranslate and/or ChildWaitForParentBegin */
+		bool Supported = false;
+
+		/** When true, signals to the renderer that the platform RHI requires a call to RHIGetParallelCommandContext to retrieve RHI contexts for use with parallel render passes.
+		    Otherwise, regular graphics contexts are used. */
+		bool UsesCustomContexts = false;
+
+		/** When true, indicates that the platform RHI requires that the child command list translations in a parallel render pass are completed before the remainder of the parent command list can be translated. */
+		bool ParentWaitForChildTranslate = false;
+
+		/** When true, indicates that the platform RHI requires that child command list translations in a parallel render pass do not start until the parent command list translation has reached the BeginParallelRenderPass command. */
+		bool ChildWaitForParentBegin = false;
+
+	} ParallelRenderPasses;
 
 	/** Whether or not the RHI can perform MSAA sample load. */
 	bool SupportsMSAADepthSampleAccess = false;
@@ -582,6 +616,15 @@ struct FRHIGlobals
 
 		/** Whether Variable Rate Shading deferred shading rate texture update is supported. */
 		bool SupportsLateUpdate = false;
+
+		/** Whether or not the RHI can support offsets for image-based Variable Rate Shading. Currently requires VK_EXT_fragment_density_map_offset to be supported and enabled. */
+		bool SupportsImageOffsets = false;
+		
+		/** Current offsets of the shading rate image, in pixels. NOTE: This MUST be quantized by the amount specified in ImageOffsetGranularity below! */
+		FIntPoint ImageOffsets[2];
+		
+		/** The granularity of the offset, in pixels, required by the RHI. This is queried at runtime, and must be used to enforce granularity for the ImageOffsets above. */
+		FIntPoint ImageOffsetGranularity;
 
 	} VariableRateShading;
 
@@ -665,8 +708,14 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	ERHIBindlessSupport BindlessSupport = ERHIBindlessSupport::Unsupported;
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-	/** Whether dynamic (bindless) resources are supported */
+	/** Whether dynamic (bindless) resources are supported. Can be set even if bindless is not enabled. */
 	bool bSupportsBindless = false;
+
+	/** Whether bindless descriptor ranges are supported. Can be set even if bindless is not enabled. */
+	bool bSupportsDescriptorRange = false;
+
+	/** Array of descriptor type masks showing which descriptor types can be allocated together. */
+	TArray<ERHIDescriptorTypeMask> DescriptorTypeGroups;
 
 	struct FReservedResources
 	{
@@ -695,6 +744,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		* Guaranteed to be the same value on all platforms, regardless of the native virtual memory page size.
 		*/
 		static constexpr int32 TileSizeInBytes = 65536;
+
+		/** Current size of the virtual address space allocated for all reserved buffers and textures */
+		volatile int64 VirtualSize = 0;
 
 	} ReservedResources;
 
@@ -740,15 +792,17 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	/** True if RHI needs to manually apply an RHI transition when a resource is flag as SRVGraphicsNonPixel. */
 	bool NeedsSRVGraphicsNonPixelWorkaround = false;
 
+	/** True if RHI expects RDG to produce dedicated SRVGraphicsPixel/SRVGraphicsNonPixel access for texture srv parameters (instead of using the SRVGraphics mask everywhere). */
+	bool SupportsDedicatedSRVGraphicsNonPixelAccess = false;
+
+	/** True if the platform supports split barriers. */
+	bool SupportsSplitBarriers = false;
+
 	/** Preferred format of FShaderCode (binary code or microcode). Only used for preview platforms with more than one shader code being supported such as D3D12 (supports DXIL and DXBC). */
 	FName PreferredPreviewShaderCodeFormat = NAME_None;
 };
 
 extern RHI_API FRHIGlobals GRHIGlobals;
-
-/** The GPU time taken to render the last frame. Same metric as FPlatformTime::Cycles(). */
-UE_DEPRECATED(5.6, "Direct use of GGPUFrameTime is deprecated. Call the global scope RHIGetGPUFrameCycles() function instead.")
-extern RHI_API uint32 GGPUFrameTime;
 
 //
 // Deprecated old-style names
@@ -841,8 +895,6 @@ extern RHI_API uint32 GGPUFrameTime;
 #define GDrawUPVertexCheckCount                                GRHIGlobals.DrawUPVertexCheckCount
 #define GDrawUPIndexCheckCount                                 GRHIGlobals.DrawUPIndexCheckCount
 #define GVertexElementTypeSupport                              GRHIGlobals.VertexElementTypeSupport
-#define GTriggerGPUProfile                                     GRHIGlobals.TriggerGPUProfile
-#define GTriggerGPUHitchProfile                                GRHIGlobals.TriggerGPUHitchProfile
 #define GTriggerGPUCrash                                       GRHIGlobals.TriggerGPUCrash
 #define GGPUTraceFileName                                      GRHIGlobals.GPUTraceFileName
 #define GRHISupportsTextureStreaming                           GRHIGlobals.SupportsTextureStreaming
@@ -865,14 +917,14 @@ extern RHI_API uint32 GGPUFrameTime;
 #define GRHIRayTracingInstanceDescriptorSize                   GRHIGlobals.RayTracing.InstanceDescriptorSize
 #define GRHISupportsWaveOperations                             GRHIGlobals.SupportsWaveOperations
 #define GRHIDeviceIsIntegrated                                 GRHIGlobals.DeviceIsIntegrated
+#define GRHIDeviceIsUMASeparateVA                              GRHIGlobals.DeviceIsUMASeparateVA
+#define GRHIDeviceIsCacheCoherentUMA                           GRHIGlobals.DeviceIsCacheCoherentUMA
+#define GRHIDeviceSupportsGPUUploadHeaps                       GRHIGlobals.DeviceSupportsGPUUploadHeaps
 #define GRHIMinimumWaveSize                                    GRHIGlobals.MinimumWaveSize
 #define GRHIMaximumWaveSize                                    GRHIGlobals.MaximumWaveSize
 #define GRHISupportsRHIThread                                  GRHIGlobals.SupportsRHIThread
 #define GRHISupportsRHIOnTaskThread                            GRHIGlobals.SupportsRHIOnTaskThread
 #define GRHISupportsParallelRHIExecute                         GRHIGlobals.SupportsParallelRHIExecute
-#define GRHISupportsParallelRenderPasses                       GRHIGlobals.SupportsParallelRenderPasses
-#define GRHIParallelRHIExecuteChildWait                        GRHIGlobals.ParallelRHIExecuteChildWait
-#define GRHIParallelRHIExecuteParentWait                       GRHIGlobals.ParallelRHIExecuteParentWait
 #define GRHISupportsParallelRHIExecute                         GRHIGlobals.SupportsParallelRHIExecute
 #define GRHISupportsMSAADepthSampleAccess                      GRHIGlobals.SupportsMSAADepthSampleAccess
 #define GRHISupportsBackBufferWithCustomDepthStencil           GRHIGlobals.SupportsBackBufferWithCustomDepthStencil
@@ -891,6 +943,9 @@ extern RHI_API uint32 GGPUFrameTime;
 #define GRHIVariableRateShadingImageDataType                   GRHIGlobals.VariableRateShading.ImageDataType
 #define GRHIVariableRateShadingImageFormat                     GRHIGlobals.VariableRateShading.ImageFormat
 #define GRHISupportsLateVariableRateShadingUpdate              GRHIGlobals.VariableRateShading.SupportsLateUpdate
+#define GRHISupportsVariableRateShadingImageOffsets			   GRHIGlobals.VariableRateShading.SupportsImageOffsets
+#define GRHIVariableRateShadingImageOffsets					   GRHIGlobals.VariableRateShading.ImageOffsets
+#define GRHIVariableRateShadingImageOffsetGranularity		   GRHIGlobals.VariableRateShading.ImageOffsetGranularity
 #define GRHIHDRDisplayOutputFormat                             GRHIGlobals.HDRDisplayOutputFormat
 #define GRHIPresentCounter                                     GRHIGlobals.PresentCounter
 #define GRHISupportsArrayIndexFromAnyShader                    GRHIGlobals.SupportsArrayIndexFromAnyShader

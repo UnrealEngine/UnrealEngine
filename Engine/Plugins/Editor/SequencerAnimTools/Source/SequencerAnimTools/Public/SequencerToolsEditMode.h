@@ -12,7 +12,7 @@ class USequencerToolsEditMode : public UBaseLegacyWidgetEdMode
 {
 	GENERATED_BODY()
 public:
-	static FEditorModeID ModeName;
+	SEQUENCERANIMTOOLS_API static FEditorModeID ModeName;
 
 	USequencerToolsEditMode();
 	virtual ~USequencerToolsEditMode();
@@ -25,9 +25,9 @@ public:
 	
 	virtual bool UsesToolkits() const  override { return false; }
 	virtual bool InputKey(FEditorViewportClient* InViewportClient, FViewport* InViewport, FKey InKey, EInputEvent InEvent) override;
-	virtual bool UsesPropertyWidgets() const override { return true; }
-	virtual bool UsesTransformWidget() const { return false; }
+	virtual bool UsesTransformWidget() const override { return false; }
 	virtual bool IsCompatibleWith(FEditorModeID OtherModeID) const override;
+	virtual bool RequiresLegacyViewportInteractions() const override { return false; }
 private:
 
 	void LocalOnModeActivated(const FEditorModeID& InID, bool bIsActive); //UEdMode has this already defined but it's not virtual

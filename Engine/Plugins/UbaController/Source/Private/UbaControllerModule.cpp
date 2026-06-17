@@ -81,11 +81,6 @@ FUbaControllerModule::~FUbaControllerModule()
 
 static bool IsUbaControllerEnabled()
 {
-#if PLATFORM_MAC
-	// Currently disabled for Mac due to shadermap hangs and UBA detour issues on Mac.
-	return false;
-#endif
-
 	if (FParse::Param(FCommandLine::Get(), TEXT("NoUbaController")) || // Compatibility to old terminology
 		FParse::Param(FCommandLine::Get(), TEXT("NoUbaShaderCompile")) || // Same terminology as other shader controllers
 		FParse::Param(FCommandLine::Get(), TEXT("NoShaderWorker")))
@@ -130,7 +125,7 @@ void FUbaControllerModule::CleanWorkingDirectory() const
 	{
 		if (!FileManager.DeleteDirectory(*RootWorkingDirectory, false, true))
 		{
-			UE_LOG(LogUbaController, Log, TEXT("%s => Failed to delete current working Directory => %s"), ANSI_TO_TCHAR(__FUNCTION__), *RootWorkingDirectory);
+			UE_LOGF(LogUbaController, Log, "%ls => Failed to delete current working Directory => %ls", ANSI_TO_TCHAR(__FUNCTION__), *RootWorkingDirectory);
 		}	
 	}
 }
@@ -202,6 +197,7 @@ void FUbaControllerModule::ShutdownModule()
 		}
 
 		PendingRequestedCompilationTasks.Empty();
+		PendingRequestedCompilationCount = 0;
 	}
 
 	CleanWorkingDirectory();
@@ -211,6 +207,8 @@ void FUbaControllerModule::ShutdownModule()
 
 void FUbaControllerModule::InitializeController()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FUbaControllerModule::InitializeController);
+
 	// We should never Initialize the controller twice
 	if (ensureAlwaysMsgf(!bControllerInitialized, TEXT("Multiple initialization of UBA controller!")))
 	{
@@ -257,6 +255,11 @@ FString FUbaControllerModule::CreateUniqueFilePath()
 	return FPaths::Combine(WorkingDirectory, FString::FromInt(FolderID), FString::Printf(TEXT("%d.uba"), FileID));
 }
 
+bool FUbaControllerModule::SupportsVirtualFiles() const
+{
+	return JobDispatcherThread != nullptr && JobDispatcherThread->IsUsingVirtualFiles();
+}
+
 TFuture<FDistributedBuildTaskResult> FUbaControllerModule::EnqueueTask(const FTaskCommandData& CommandData)
 {
 	check(bSupported);
@@ -268,6 +271,8 @@ TFuture<FDistributedBuildTaskResult> FUbaControllerModule::EnqueueTask(const FTa
 	FDistributedBuildTask* Task = new FDistributedBuildTask(NextTaskID++, CommandData, MoveTemp(Promise));
 	{
 		PendingRequestedCompilationTasks.Enqueue(Task);
+		PendingRequestedCompilationCount++;
+		ProcessorWakeEvent->Trigger();
 	}
 
 	return MoveTemp(Future);
@@ -276,14 +281,6 @@ TFuture<FDistributedBuildTaskResult> FUbaControllerModule::EnqueueTask(const FTa
 bool FUbaControllerModule::PollStats(FDistributedBuildStats& OutStats)
 {
 	return JobDispatcherThread != nullptr && JobDispatcherThread->PollStats(OutStats);
-}
-
-void FUbaControllerModule::ReportJobProcessed(const FTaskResponse& InTaskResponse, FDistributedBuildTask* CompileTask)
-{
-	if (CompileTask)
-	{
-		CompileTask->Finalize(InTaskResponse.ReturnCode);
-	}
 }
 
 UBACONTROLLER_API FUbaControllerModule& FUbaControllerModule::Get()
@@ -303,6 +300,7 @@ void FUbaControllerModule::StopAndWaitForDispatcherThread()
 	if (JobDispatcherThread)
 	{
 		JobDispatcherThread->Stop();
+		ProcessorWakeEvent->Trigger();
 		// Wait until the thread is done
 		FPlatformProcess::ConditionalSleep([&]() { return !JobDispatcherThread || JobDispatcherThread->IsWorkDone(); }, 0.1f);
 		JobDispatcherThread = nullptr;

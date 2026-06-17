@@ -6,7 +6,6 @@
 #include "MetaHumanIdentityLog.h"
 #include "MetaHumanIdentityViewportSettings.h"
 #include "MetaHumanIdentityPromotedFrames.h"
-#include "MetaHumanIdentityStateValidator.h"
 #include "ImgMediaSource.h"
 #include "PredictiveSolverInterface.h"
 
@@ -66,6 +65,13 @@ UMetaHumanIdentity::UMetaHumanIdentity()
 	ViewportSettings = CreateDefaultSubobject<UMetaHumanIdentityViewportSettings>(TEXT("MetaHuman Identity Viewport Settings"));
 
 	bMetaHumanAuthoringObjectsPresent = FMetaHumanAuthoringObjects::ArePresent();
+}
+
+void UMetaHumanIdentity::PostInitProperties()
+{
+	Super::PostInitProperties();
+
+	TrackPipeline = MakeUnique<UE::MetaHuman::Pipeline::FPipeline>();
 }
 
 void UMetaHumanIdentity::PostLoad()
@@ -169,13 +175,13 @@ EIdentityErrorCode UMetaHumanIdentity::ImportDNA(TSharedPtr<IDNAReader> InDNARea
 		FString CompatibilityMsg;
 		if (!Face->CheckDNACompatible(InDNAReader.Get(), CompatibilityMsg))
 		{
-			UE_LOG(LogMetaHumanIdentity, Error, TEXT("Provided DNA is incompatible with the Face archetype:\n%s"), *CompatibilityMsg);
+			UE_LOGF(LogMetaHumanIdentity, Error, "Provided DNA is incompatible with the Face archetype:\n%ls", *CompatibilityMsg);
 
 			return EIdentityErrorCode::InCompatibleDNA;
 		}
 
 		const EIdentityErrorCode AppliedDNA = Face->ApplyDNAToRig(InDNAReader);
-		if (AppliedDNA != EIdentityErrorCode::None)
+		if (AppliedDNA != EIdentityErrorCode::None && !IsIdentityErrorCodeWarningOnly(AppliedDNA))
 		{
 			return AppliedDNA;
 		}
@@ -201,7 +207,7 @@ EIdentityErrorCode UMetaHumanIdentity::ImportDNAFile(const FString& InDNAFilePat
 
 		if (FFileHelper::LoadFileToArray(BrowsFileContents, *InBrowsFilePath))
 		{
-			UE_LOG(LogMetaHumanIdentity, Display, TEXT("Applying DNA from files '%s' '%s'"), *InDNAFilePath, *InBrowsFilePath);
+			UE_LOGF(LogMetaHumanIdentity, Display, "Applying DNA from files '%ls' '%ls'", *InDNAFilePath, *InBrowsFilePath);
 			return ImportDNA(DNAReader, BrowsFileContents);
 		}
 	}
@@ -303,7 +309,7 @@ void UMetaHumanIdentity::StartFrameTrackingPipeline(const TArray<FColor>& InImag
 
 		if (!bTrackersLoaded)
 		{
-			UE_LOG(LogMetaHumanIdentity, Warning, TEXT("Failed to load trackers"));
+			UE_LOGF(LogMetaHumanIdentity, Warning, "Failed to load trackers");
 		}
 
 		StartPipeline(InImageData, InWidth, InHeight, InDepthFramePath, Calibrations, FullCameraName, InPromotedFrame, bInShowProgress, bSkipDiagnostics);
@@ -314,7 +320,7 @@ void UMetaHumanIdentity::StartFrameTrackingPipeline(const TArray<FColor>& InImag
 		{
 			if (!bTrackersLoaded)
 			{
-				UE_LOG(LogMetaHumanIdentity, Warning, TEXT("Failed to load trackers"));
+				UE_LOGF(LogMetaHumanIdentity, Warning, "Failed to load trackers");
 			}
 
 			StartPipeline(InImageData, InWidth, InHeight, InDepthFramePath, Calibrations, FullCameraName, InPromotedFrame, bInShowProgress, bSkipDiagnostics);
@@ -326,8 +332,8 @@ void UMetaHumanIdentity::StartPipeline(const TArray<FColor>& InImageData, int32 
 	const TArray<FCameraCalibration> & InCalibrations, const FString & InCamera,
 	UMetaHumanIdentityPromotedFrame* InPromotedFrame, bool bInShowProgress, bool bInSkipDiagnostics)
 {
-	const TSharedPtr<UE::MetaHuman::Pipeline::FFColorToUEImageNode> UEImage = TrackPipeline.MakeNode<UE::MetaHuman::Pipeline::FFColorToUEImageNode>("RenderTarget");
-	const TSharedPtr<UE::MetaHuman::Pipeline::FHyprsenseNode> GenericTracker = TrackPipeline.MakeNode<UE::MetaHuman::Pipeline::FHyprsenseNode>("GenericTracker");
+	const TSharedPtr<UE::MetaHuman::Pipeline::FFColorToUEImageNode> UEImage = TrackPipeline->MakeNode<UE::MetaHuman::Pipeline::FFColorToUEImageNode>("RenderTarget");
+	const TSharedPtr<UE::MetaHuman::Pipeline::FHyprsenseNode> GenericTracker = TrackPipeline->MakeNode<UE::MetaHuman::Pipeline::FHyprsenseNode>("GenericTracker");
 
 	UEImage->Samples = InImageData;
 	UEImage->Width = InWidth;
@@ -335,80 +341,123 @@ void UMetaHumanIdentity::StartPipeline(const TArray<FColor>& InImageData, int32 
 
 	UMetaHumanFaceContourTrackerAsset* FaceContourTracker = InPromotedFrame->ContourTracker;
 
-	bool bSetTrackersSuccessfully = GenericTracker->SetTrackers(FaceContourTracker->FullFaceTracker,
-		FaceContourTracker->FaceDetector,
-		FaceContourTracker->BrowsDenseTracker,
-		FaceContourTracker->EyesDenseTracker,
-		FaceContourTracker->MouthDenseTracker,
-		FaceContourTracker->LipzipDenseTracker,
-		FaceContourTracker->NasioLabialsDenseTracker,
-		FaceContourTracker->ChinDenseTracker,
-		FaceContourTracker->TeethDenseTracker,
-		FaceContourTracker->TeethConfidenceTracker);
+	// Handle back-compatibility of GPU models stored in UMetaHumanFaceContourTrackerAsset.
+	// Define an effective IModelInstanceRunSync to use that is either the deprecated IModelInstanceGPU
+	// if set or the new IModelInstanceRunSync if not.
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+#define EFFECTIVE_TRACKER(TRACKER) TSharedPtr<UE::NNE::IModelInstanceRunSync> TRACKER = FaceContourTracker->TRACKER.IsValid() ? FaceContourTracker->TRACKER : FaceContourTracker->TRACKER##Model;
+	EFFECTIVE_TRACKER(FullFaceTracker)
+	EFFECTIVE_TRACKER(FaceDetector)
+	EFFECTIVE_TRACKER(BrowsDenseTracker)
+	EFFECTIVE_TRACKER(EyesDenseTracker)
+	EFFECTIVE_TRACKER(MouthDenseTracker)
+	EFFECTIVE_TRACKER(LipzipDenseTracker)
+	EFFECTIVE_TRACKER(NasioLabialsDenseTracker)
+	EFFECTIVE_TRACKER(ChinDenseTracker)
+	EFFECTIVE_TRACKER(TeethDenseTracker)
+	EFFECTIVE_TRACKER(TeethConfidenceTracker)
+#undef EFFECTIVE_TRACKER
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	bool bSetTrackersSuccessfully = GenericTracker->SetTrackers(FullFaceTracker,
+		FaceDetector,
+		BrowsDenseTracker,
+		EyesDenseTracker,
+		MouthDenseTracker,
+		LipzipDenseTracker,
+		NasioLabialsDenseTracker,
+		ChinDenseTracker,
+		TeethDenseTracker,
+		TeethConfidenceTracker);
 
 	if (!bSetTrackersSuccessfully)
 	{
 		// a standard pipeline 'Failed to start' error will be triggered but we display this information in the log 
 		// so that the user can act (for example if a custom tracker asset has not been set up correctly)
-		UE_LOG(LogMetaHumanIdentity, Error, TEXT("%s"), *GenericTracker->GetErrorMessage());
+		UE_LOGF(LogMetaHumanIdentity, Error, "%ls", *GenericTracker->GetErrorMessage());
 	}
 
 	const FString TrackingResultsPinName = GenericTracker->Name + ".Contours Out";
 	FString DepthMapDiagnosticsResultsPinName;
 
-	TrackPipeline.MakeConnection(UEImage, GenericTracker);
+	TrackPipeline->MakeConnection(UEImage, GenericTracker);
 
 	// only run diagnostics if the flag is set, there is a depth frame path (ie this is a footage 2 MetaHuman case)
 	// and depth processing plugin is enabled
 	if (!bInSkipDiagnostics && !InDepthFramePath.IsEmpty())
 	{
-		TSharedPtr<UE::MetaHuman::Pipeline::FDepthLoadNode> Depth = TrackPipeline.MakeNode<UE::MetaHuman::Pipeline::FDepthLoadNode>("LoadDepth");
+		TSharedPtr<UE::MetaHuman::Pipeline::FDepthLoadNode> Depth = TrackPipeline->MakeNode<UE::MetaHuman::Pipeline::FDepthLoadNode>("LoadDepth");
 		Depth->FramePathResolver = MakeUnique<UE::MetaHuman::FFramePathResolverSingleFile>(InDepthFramePath);
 
-		TSharedPtr<UE::MetaHuman::Pipeline::FDepthMapDiagnosticsNode> DepthMapDiagnostics = TrackPipeline.MakeNode<UE::MetaHuman::Pipeline::FDepthMapDiagnosticsNode>("DepthMapDiagnostics");
+		TSharedPtr<UE::MetaHuman::Pipeline::FDepthMapDiagnosticsNode> DepthMapDiagnostics = TrackPipeline->MakeNode<UE::MetaHuman::Pipeline::FDepthMapDiagnosticsNode>("DepthMapDiagnostics");
 		DepthMapDiagnostics->Calibrations = InCalibrations;
 		DepthMapDiagnostics->Camera = InCamera;
 		DepthMapDiagnosticsResultsPinName = DepthMapDiagnostics->Name + ".DepthMap Diagnostics Out";
-		TrackPipeline.MakeConnection(GenericTracker, DepthMapDiagnostics);
-		TrackPipeline.MakeConnection(Depth, DepthMapDiagnostics);
+		TrackPipeline->MakeConnection(GenericTracker, DepthMapDiagnostics);
+		TrackPipeline->MakeConnection(Depth, DepthMapDiagnostics);
 	}
 
 	UE::MetaHuman::Pipeline::FFrameComplete OnFrameComplete;
 	UE::MetaHuman::Pipeline::FProcessComplete OnProcessComplete;
 
-	OnFrameComplete.AddLambda([this, InPromotedFrame, TrackingResultsPinName, bInSkipDiagnostics, InDepthFramePath, DepthMapDiagnosticsResultsPinName](const TSharedPtr<UE::MetaHuman::Pipeline::FPipelineData> InPipelineData)
+	TSharedPtr<bool> bDepthDiagnosticsPopulated = MakeShared<bool>(false);
+
+	OnFrameComplete.AddLambda([this, InPromotedFrame, TrackingResultsPinName, bInSkipDiagnostics, InDepthFramePath, DepthMapDiagnosticsResultsPinName, bDepthDiagnosticsPopulated](const TSharedPtr<UE::MetaHuman::Pipeline::FPipelineData> InPipelineData)
 	{
 		const FFrameTrackingContourData& TrackedData = InPipelineData->GetData<FFrameTrackingContourData>(TrackingResultsPinName);
 		InPromotedFrame->UpdateContourDataFromFrameTrackingContours(TrackedData, true);
 
 		if (!bInSkipDiagnostics && !InDepthFramePath.IsEmpty())
 		{
-			TMap<FString, FDepthMapDiagnosticsResult> CurDepthMapDiagnosticsResult(InPipelineData->MoveData<TMap<FString, FDepthMapDiagnosticsResult>>(DepthMapDiagnosticsResultsPinName));
-			check(CurDepthMapDiagnosticsResult.Num() == 1); // currently only supporting a single depthmap so should only be one result per frame
-			InPromotedFrame->DepthMapDiagnostics = CurDepthMapDiagnosticsResult.begin()->Value;
+			if (InPipelineData->HasData<TMap<FString, FDepthMapDiagnosticsResult>>(DepthMapDiagnosticsResultsPinName))
+			{
+				TMap<FString, FDepthMapDiagnosticsResult> CurDepthMapDiagnosticsResult(InPipelineData->MoveData<TMap<FString, FDepthMapDiagnosticsResult>>(DepthMapDiagnosticsResultsPinName));
+				check(CurDepthMapDiagnosticsResult.Num() == 1); // currently only supporting a single depthmap so should only be one result per frame
+				InPromotedFrame->DepthMapDiagnostics = CurDepthMapDiagnosticsResult.begin()->Value;
+				*bDepthDiagnosticsPopulated = true;
+			}
+			else
+			{
+				UE_LOGF(LogMetaHumanIdentity, Warning, "Depth diagnostics data missing — depth calibration may be absent from capture data");
+			}
 		}
 	});
 
-	OnProcessComplete.AddLambda([this, bInSkipDiagnostics, InDepthFramePath, InPromotedFrame](TSharedPtr<UE::MetaHuman::Pipeline::FPipelineData> InPipelineData)
+	OnProcessComplete.AddLambda([this, bInSkipDiagnostics, InDepthFramePath, InPromotedFrame, bDepthDiagnosticsPopulated](TSharedPtr<UE::MetaHuman::Pipeline::FPipelineData> InPipelineData)
 	{
 
 		if (InPipelineData->GetExitStatus() != UE::MetaHuman::Pipeline::EPipelineExitStatus::Ok)
 		{
-			UE_LOG(LogMetaHumanIdentity, Warning, TEXT("Tracking process failed"));
-			FMessageDialog::Open(EAppMsgType::Ok, LOCTEXT("PromotedFrameProcessingFailed", "The promoted frame processing failed."), LOCTEXT("PromotedFrameProcessingFailedTitle", "Promoted frame processing failed"));
+			const FString& ErrorNodeMessage = InPipelineData->GetErrorNodeMessage();
+			UE_LOGF(LogMetaHumanIdentity, Warning, "Tracking process failed: %ls", *ErrorNodeMessage);
+			FText DialogMessage = ErrorNodeMessage.IsEmpty()
+				? LOCTEXT("PromotedFrameProcessingFailed", "The promoted frame processing failed.")
+				: FText::Format(LOCTEXT("PromotedFrameProcessingFailedDetailed", "The promoted frame processing failed.\n\n{0}"), FText::FromString(ErrorNodeMessage));
+			FMessageDialog::Open(EAppMsgType::Ok, DialogMessage, LOCTEXT("PromotedFrameProcessingFailedTitle", "Promoted frame processing failed"));
 		}
 		else if (!bInSkipDiagnostics && !InDepthFramePath.IsEmpty()) 
 		{
-			UMetaHumanIdentityFace* Face = FindPartOfClass<UMetaHumanIdentityFace>();
-			FText DiagnosticsWarningMessage;
-			if (InPromotedFrame->DiagnosticsIndicatesProcessingIssue(Face->MinimumDepthMapFaceCoverage, Face->MinimumDepthMapFaceWidth,  DiagnosticsWarningMessage))
+			if (*bDepthDiagnosticsPopulated)
 			{
-				FMessageDialog::Open(EAppMsgType::Ok, DiagnosticsWarningMessage, LOCTEXT("IdentityContourTrackingDiagnosticsWarningTitle", "Frame Contour Tracking Diagnostics Warning"));
-				UE_LOG(LogMetaHumanIdentity, Warning, TEXT("The frame contour tracking diagnostics check found a potential issue with the data: %s"), *DiagnosticsWarningMessage.ToString());
+				UMetaHumanIdentityFace* Face = FindPartOfClass<UMetaHumanIdentityFace>();
+				FText DiagnosticsWarningMessage;
+				if (Face && InPromotedFrame->DiagnosticsIndicatesProcessingIssue(Face->MinimumDepthMapFaceCoverage, Face->MinimumDepthMapFaceWidth,  DiagnosticsWarningMessage))
+				{
+					FMessageDialog::Open(EAppMsgType::Ok, DiagnosticsWarningMessage, LOCTEXT("IdentityContourTrackingDiagnosticsWarningTitle", "Frame Contour Tracking Diagnostics Warning"));
+					UE_LOGF(LogMetaHumanIdentity, Warning, "The frame contour tracking diagnostics check found a potential issue with the data: %ls", *DiagnosticsWarningMessage.ToString());
+				}
+			}
+			else
+			{
+				UE_LOGF(LogMetaHumanIdentity, Warning, "Depth diagnostics did not produce results. The camera calibration may be missing a depth calibration entry.");
+				FMessageDialog::Open(EAppMsgType::Ok,
+					LOCTEXT("DepthCalibrationMissing", "Depth footage is present but depth diagnostics could not be performed.\n\nThe camera calibration asset may be missing the depth calibration entry. Depth-related quality checks have been skipped."),
+					LOCTEXT("DepthCalibrationMissingTitle", "Depth Diagnostics Unavailable"));
 			}
 		}
 
-		TrackPipeline.Reset();
+		TrackPipeline->Reset();
 	});
 
 	UE::MetaHuman::Pipeline::FPipelineRunParameters PipelineRunParameters;
@@ -422,7 +471,7 @@ void UMetaHumanIdentity::StartPipeline(const TArray<FColor>& InImageData, int32 
 		PipelineRunParameters.SetMode(UE::MetaHuman::Pipeline::EPipelineMode::PushSyncNodes);
 	}
 
-	TrackPipeline.Run(PipelineRunParameters);
+	TrackPipeline->Run(PipelineRunParameters);
 }
 
 void UMetaHumanIdentity::SetBlockingProcessing(bool bInBlockingProcessing)
@@ -432,7 +481,7 @@ void UMetaHumanIdentity::SetBlockingProcessing(bool bInBlockingProcessing)
 
 bool UMetaHumanIdentity::IsFrameTrackingPipelineProcessing() const
 {
-	return TrackPipeline.IsRunning();
+	return TrackPipeline->IsRunning();
 }
 
 void UMetaHumanIdentity::LogInToAutoRigService()
@@ -475,6 +524,10 @@ void UMetaHumanIdentity::CreateDNAForIdentity(bool bInLogOnly)
 		Params.ExportLayers = UE::MetaHuman::EExportLayers::Rbf;
 		Params.HighFrequency = -1;
 
+		// TODO
+		//Params.RigType = UE::MetaHuman::ERigType::JointsAndBlendshapes;
+		//Params.RigRefinementLevel = UE::MetaHuman::ERigRefinementLevel::Medium;
+
 		TSharedRef<UE::MetaHuman::FAutoRigServiceRequest> Request = 
 			UE::MetaHuman::FAutoRigServiceRequest::CreateRequest(Params);
 
@@ -508,7 +561,7 @@ void UMetaHumanIdentity::CreateDNAForIdentity(bool bInLogOnly)
 				return;
 			}
 
-			UE_LOG(LogMetaHumanIdentity, Display, TEXT("Autorigging service executed"));
+			UE_LOGF(LogMetaHumanIdentity, Display, "Autorigging service executed");
 
 			// The DNA cannot be applied after we get the result from the AR service on non-editor builds because 
 			// it depends on USkelMeshDNAUtils which are only available in the editor
@@ -579,7 +632,7 @@ void UMetaHumanIdentity::AutoRigSolveFinished(bool bSuccess, bool bInLogOnly)
 		bDiagnosticsWarning = DiagnosticsIndicatesProcessingIssue(DiagnosticsWarningMessage);
 		if (bDiagnosticsWarning)
 		{
-			UE_LOG(LogMetaHumanIdentity, Warning, TEXT("The Identity creation diagnostics check found a potential issue with the data: %s"), *DiagnosticsWarningMessage.ToString());
+			UE_LOGF(LogMetaHumanIdentity, Warning, "The Identity creation diagnostics check found a potential issue with the data: %ls", *DiagnosticsWarningMessage.ToString());
 		}
 	}
 
@@ -597,7 +650,7 @@ void UMetaHumanIdentity::AutoRigSolveFinished(bool bSuccess, bool bInLogOnly)
 	else if (!bSuccess)
 	{
 		FText ErrorText = LOCTEXT("ARSInvalidInputData", "Error while trying to process data obtained from MetaHuman service");
-		UE_LOG(LogMetaHumanIdentity, Error, TEXT("Autorigging service parse bytes error: '%s'"), *ErrorText.ToString());
+		UE_LOGF(LogMetaHumanIdentity, Error, "Autorigging service parse bytes error: '%ls'", *ErrorText.ToString());
 
 		if (bInLogOnly)
 		{
@@ -760,6 +813,11 @@ bool UMetaHumanIdentity::HandleError(EIdentityErrorCode InErrorCode, bool bInLog
 			"\nPlease make sure the input mesh has common vertices for adjacent triangles merged.");
 		break;
 
+	case EIdentityErrorCode::BrowsProjectionWarning:
+		Message = LOCTEXT("BrowsProjectionWarning", "Some brow annotations project to outside the brows region on the conformed mesh."
+			"\nWe recommend that you edit the brow landmarks and re-solve to correct this.");
+		break;
+
 	default:
 		Message = LOCTEXT("UnknownError", "Unknown error");
 		break;
@@ -767,15 +825,30 @@ bool UMetaHumanIdentity::HandleError(EIdentityErrorCode InErrorCode, bool bInLog
 
 	if (InErrorCode != EIdentityErrorCode::None)
 	{
-		UE_LOG(LogMetaHumanIdentity, Error, TEXT("%s"), *Message.ToString());
+		UE_LOGF(LogMetaHumanIdentity, Error, "%ls", *Message.ToString());
 
 		if (!bInLogOnly)
 		{
-			const FText ErrorDialogTitle = LOCTEXT("IdentityError", "MetaHuman Identity Error");
-			FMessageDialog::Open(EAppMsgType::Ok, Message, ErrorDialogTitle);
+			if (!IsIdentityErrorCodeWarningOnly(InErrorCode))
+			{
+				const FText ErrorDialogTitle = LOCTEXT("IdentityError", "MetaHuman Identity Error");
+				FMessageDialog::Open(EAppMsgType::Ok, Message, ErrorDialogTitle);
+			}
+			else
+			{
+				const FText ErrorDialogTitle = LOCTEXT("IdentityWarning", "MetaHuman Identity Warning");
+				FMessageDialog::Open(EAppMsgType::Ok, Message, ErrorDialogTitle);
+			}
 		}
 
-		return false;
+		if (IsIdentityErrorCodeWarningOnly(InErrorCode))
+		{
+			return true;
+		}
+		else
+		{
+			return false;
+		}
 	}
 
 	return true;
@@ -817,7 +890,7 @@ void UMetaHumanIdentity::HandleIdentityForAutoRigValidation(EAutoRigIdentityVali
 
 	if (InErrorCode != EAutoRigIdentityValidationError::None)
 	{
-		UE_LOG(LogMetaHumanIdentity, Error, TEXT("%s"), *Message.ToString());
+		UE_LOGF(LogMetaHumanIdentity, Error, "%ls", *Message.ToString());
 
 		if (!bInLogOnly)
 		{
@@ -860,7 +933,7 @@ void UMetaHumanIdentity::HandleAutoRigServiceError(EMetaHumanServiceRequestResul
 			ErrorText = LOCTEXT("ARSUnknownError", "Unknown error while interacting with the MetaHuman Service");
 			break;
 	}
-	UE_LOG(LogMetaHumanIdentity, Error, TEXT("Autorigging service returned an error: '%s'"), *ErrorText.ToString());
+	UE_LOGF(LogMetaHumanIdentity, Error, "Autorigging service returned an error: '%ls'", *ErrorText.ToString());
 	if (!bInLogOnly)
 	{
 		FMessageDialog::Open(EAppMsgType::Ok, ErrorText, UMetaHumanIdentity::AutoRigServiceTitleError);

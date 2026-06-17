@@ -57,6 +57,7 @@ FJsonStringifyStructuredArchive::FJsonStringifyStructuredArchive(FArchive& ToWri
 
 TArray<uint8> FJsonStringifyStructuredArchive::ToJson()
 {
+	if(!Object->HasAnyFlags(RF_ClassDefaultObject))
 	{
 		FStructuredArchive StructuredArchive(*this);
 		FStructuredArchive::FRecord ExportRecord = StructuredArchive.Open().EnterRecord();
@@ -739,7 +740,7 @@ void FJsonStringifyStructuredArchive::SerializeStringInternal(const FString& Str
 		return;
 	}
 
-	FString Result = TEXT("\"");
+	FString Result = "\"";
 
 	// Escape the string characters
 	for (int32 Idx = 0; Idx < String.Len(); Idx++)

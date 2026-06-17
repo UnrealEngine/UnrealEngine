@@ -19,7 +19,7 @@ class STraceObjectRowWidget : public STableRow<TSharedPtr<ITraceObject>>
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& InOwnerTableView, TSharedPtr<ITraceObject> InObject);
-	virtual ~STraceObjectRowWidget() {}
+	virtual ~STraceObjectRowWidget() = default;
 
 protected:
 	/* The trace object that this tree item represents */

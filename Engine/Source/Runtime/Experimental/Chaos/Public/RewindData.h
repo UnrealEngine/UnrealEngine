@@ -4,9 +4,12 @@
 #include "Chaos/ParticleHandle.h"
 #include "Chaos/Framework/PhysicsSolverBase.h"
 #include "Serialization/BufferArchive.h"
+#include "Containers/Set.h"
 #include "Containers/CircularBuffer.h"
 #include "Chaos/ResimCacheBase.h"
 #include "Chaos/PBDJointConstraints.h"
+#include "Chaos/AABB.h"
+#include "Chaos/PhysicsProxyHandle.h"
 
 #ifndef VALIDATE_REWIND_DATA
 #define VALIDATE_REWIND_DATA 0
@@ -20,6 +23,9 @@
 #define DEBUG_NETWORK_PHYSICS 0
 #endif
 
+class IPhysicsProxyBase;
+struct FProxyTimestampBase;
+
 namespace Chaos
 {
 	namespace Private
@@ -27,10 +33,20 @@ namespace Chaos
 		class FPBDIsland;
 	}
 
+	namespace ResimDefines
+	{
+		extern const CHAOS_API FName BubbleResimDebugDrawTag;
+	}
+
+	namespace ResimulationCVars
+	{
+		extern float DesyncLeniencyValue;
+	}
+
 /** Base rewind history used in the rewind data */
 struct FBaseRewindHistory
 {
-	FORCEINLINE virtual ~FBaseRewindHistory() {}
+	FORCEINLINE virtual ~FBaseRewindHistory() = default;
 
 	/** Create a new, empty instance with the same concrete type as this object */
 	virtual TUniquePtr<FBaseRewindHistory> CreateNew() const = 0;
@@ -173,7 +189,7 @@ struct TDataRewindHistory : public FBaseRewindHistory
 	{
 		DataHistory.SetNum(NumFrames);
 	}
-	FORCEINLINE virtual ~TDataRewindHistory() {}
+	FORCEINLINE virtual ~TDataRewindHistory() = default;
 
 	/** Initialize history */
 	virtual void Initialize()
@@ -237,13 +253,16 @@ public :
 #if DEBUG_NETWORK_PHYSICS
 			if (bResetSolver)
 			{
-				UE_LOG(LogChaos, Warning, TEXT("		Unable to extract data at frame %d while rewinding the simulation"), ExtractFrame);
+				UE_LOGF(LogChaos, Warning, "		Unable to extract data at frame %d while rewinding the simulation", ExtractFrame);
 			}
 #endif
 			const int32 MinFrameIndex = ClosestData(ExtractFrame, true);
 			const int32 MaxFrameIndex = ClosestData(ExtractFrame, false);
 
-			if (MinFrameIndex != INDEX_NONE && MaxFrameIndex != INDEX_NONE)
+			if (MinFrameIndex != INDEX_NONE
+				&& MaxFrameIndex != INDEX_NONE 
+				&& (MinFrameIndex != MaxFrameIndex)
+				&& (DataHistory[MinFrameIndex].LocalFrame != DataHistory[MaxFrameIndex].LocalFrame))
 			{
 				DataType& ExtractedData = *static_cast<DataType*>(HistoryData);
 				ExtractedData = DataHistory[MinFrameIndex];
@@ -254,12 +273,12 @@ public :
 				ExtractedData.ServerFrame += DeltaFrame;
 				ExtractedData.bDataAltered = true; // This history entry is now altered and doesn't correspond to the source entry
 
-				PRAGMA_DISABLE_DEPRECATION_WARNINGS
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 				ExtractedData.DoInterpolateData(DataHistory[MinFrameIndex], DataHistory[MaxFrameIndex]);
-				PRAGMA_ENABLE_DEPRECATION_WARNINGS
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 #if DEBUG_NETWORK_PHYSICS
-				UE_LOG(LogChaos, Log, TEXT("		Interpolating data between frame %d and %d - > [%d]"), DataHistory[MinFrameIndex].LocalFrame, DataHistory[MaxFrameIndex].LocalFrame, ExtractedData.LocalFrame);
+				UE_LOGF(LogChaos, Log, "		Interpolating data between frame %d and %d - > [%d]", DataHistory[MinFrameIndex].LocalFrame, DataHistory[MaxFrameIndex].LocalFrame, ExtractedData.LocalFrame);
 #endif
 				return true;
 			}
@@ -275,14 +294,14 @@ public :
 				ExtractedData.bDataAltered = true; // This history entry is now altered and doesn't correspond to the source entry
 
 #if DEBUG_NETWORK_PHYSICS
-				UE_LOG(LogChaos, Log, TEXT("		Setting data to frame %d"), DataHistory[MinFrameIndex].LocalFrame);
+				UE_LOGF(LogChaos, Log, "		Setting data to frame %d", DataHistory[MinFrameIndex].LocalFrame);
 #endif
 				return true;
 			}
 			else
 			{
 #if DEBUG_NETWORK_PHYSICS
-				UE_LOG(LogChaos, Log, TEXT("		Failed to find data bounds : Min = %d | Max = %d"), MinFrameIndex, MaxFrameIndex);
+				UE_LOGF(LogChaos, Log, "		Failed to find data bounds : Min = %d | Max = %d", MinFrameIndex, MaxFrameIndex);
 #endif
 				return false;
 			}
@@ -292,15 +311,73 @@ public :
 
 	FORCEINLINE virtual void MergeData(int32 FromFrame, void* ToData) override
 	{
-		const int32 ToFrame = static_cast<DataType*>(ToData)->LocalFrame;
+		if (!ToData)
+		{
+			return;
+		}
+
+		DataType& MergeToData = *static_cast<DataType*>(ToData);
+
+		const int32 ToFrame = MergeToData.LocalFrame;
+		const int32 ToServerFrame = MergeToData.ServerFrame;
+
+		// Save target data as a stable reference for interpolation and as the final *this.
+		// Older frames are accumulated separately so that each MergeData call receives
+		// *this = newer frame and From = older adjacent frame, matching the API contract.
+		const DataType TargetData = MergeToData;
+		DataType AccumulatedOlder;
+		bool bSeeded = false;
+
 		for (; FromFrame < ToFrame; FromFrame++)
 		{
 			const int32 FromIndex = GetFrameIndex(FromFrame);
+
+			// If the frame was never recorded, synthesize it via interpolation between the nearest
+			// earlier known frame and the target. This writes directly into DataHistory[FromIndex]
+			// as a side effect, filling the gap so the merge accumulation can pick it up below.
+			if (FromFrame != DataHistory[FromIndex].LocalFrame)
+			{
+				const int32 MinFrameIndex = ClosestData(FromFrame, true);
+				if (MinFrameIndex != INDEX_NONE)
+				{
+					DataType& NewData = DataHistory[FromIndex];
+					const int32 DeltaFrame = ToFrame - FromFrame;
+					NewData.LocalFrame = FromFrame;
+					NewData.ServerFrame = ToServerFrame - DeltaFrame;
+					NewData.bDataAltered = true;
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+					NewData.DoInterpolateData(DataHistory[MinFrameIndex], TargetData);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+				}
+			}
+
 			if (FromFrame == DataHistory[FromIndex].LocalFrame)
 			{
-				static_cast<DataType*>(ToData)->MergeData(DataHistory[FromIndex]);
-				static_cast<DataType*>(ToData)->bDataAltered = true; // This history entry is now altered and doesn't correspond to the source entry
+				if (!bSeeded)
+				{
+					// Seed the accumulator with the earliest available frame
+					AccumulatedOlder = DataHistory[FromIndex];
+					bSeeded = true;
+				}
+				else
+				{
+					// DataHistory[FromIndex] is newer than AccumulatedOlder.
+					// Call with *this = newer, From = accumulated-older so the API contract holds.
+					DataType NewerFrameCopy = DataHistory[FromIndex];
+					NewerFrameCopy.MergeData(AccumulatedOlder);
+					AccumulatedOlder = NewerFrameCopy;
+				}
 			}
+		}
+
+		// MergeToData was never written in the loop (only AccumulatedOlder was), so it
+		// still holds the original target data (newest). Merge accumulated older frames in:
+		// *this = newest (target), From = accumulated older frames
+		if (bSeeded)
+		{
+			MergeToData.MergeData(AccumulatedOlder);
+			MergeToData.bDataAltered = true;
 		}
 	}
 
@@ -432,6 +509,21 @@ public :
 
 				return &DataHistory[NextIndex];
 			}
+		}
+
+		return nullptr;
+	}
+
+	/** Loads and returns the data on the next index */
+	DataType* GetAndLoadNextData()
+	{
+		if (NumFrames > 0)
+		{
+			const int32 NextIndex = GetFrameIndex(CurrentIndex + 1);
+			CurrentIndex = NextIndex;
+			CurrentFrame = DataHistory[NextIndex].LocalFrame;
+
+			return &DataHistory[NextIndex];
 		}
 
 		return nullptr;
@@ -750,7 +842,7 @@ public:
 		{
 			T HeadVal;
 			CopyDataFromObject(HeadVal, Handle);
-			return *Val == HeadVal;
+			return Val->IsNearlyEqual(HeadVal, ResimulationCVars::DesyncLeniencyValue);
 		}
 
 		return NoEntryInSync<THandle, T, bNoEntryIsHead>::Helper(Handle);
@@ -1000,11 +1092,18 @@ struct FPerShapeDataStateBase
 
 	//helper functions for shape API
 	template <typename TParticle>
-	static const FCollisionFilterData& GetQueryData(const FPerShapeDataStateBase* State, const TParticle& Particle, int32 ShapeIdx)
+	static Chaos::Filter::FCombinedShapeFilterData GetShapeCombinedFilterData(const FPerShapeDataStateBase* State, const TParticle& Particle, int32 ShapeIdx)
 	{
-		PRAGMA_DISABLE_INTERNAL_WARNINGS
+		return State && State->CollisionData.IsSet() ? State->CollisionData.Read().GetCombinedShapeFilterData() : Particle.ShapesArray()[ShapeIdx]->GetCombinedShapeFilterData();
+	}
+
+	template <typename TParticle>
+	UE_DEPRECATED(5.8, "This is unused and will be removed. Use GetCombinedShapeFilterData instead")
+	static FCollisionFilterData GetQueryData(const FPerShapeDataStateBase* State, const TParticle& Particle, int32 ShapeIdx)
+	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		return State && State->CollisionData.IsSet() ? State->CollisionData.Read().GetQueryData() : Particle.ShapesArray()[ShapeIdx]->GetQueryData();
-		PRAGMA_ENABLE_INTERNAL_WARNINGS
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 };
 
@@ -1018,7 +1117,17 @@ public:
 	{
 	}
 
-	const FCollisionFilterData& GetQueryData() const { return FPerShapeDataStateBase::GetQueryData(State, Particle, ShapeIdx); }
+	const Chaos::Filter::FCombinedShapeFilterData GetCombinedShapeFilterData() const
+	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		return FPerShapeDataStateBase::GetShapeCombinedFilterData(State, Particle, ShapeIdx);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
+
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	UE_DEPRECATED(5.8, "This is unused and will be removed. Use GetCombinedShapeFilterData instead")
+	FCollisionFilterData GetQueryData() const { return FPerShapeDataStateBase::GetQueryData(State, Particle, ShapeIdx); }
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 private:
 	const FPerShapeDataStateBase* State;
 	const FGeometryParticleHandle& Particle;
@@ -1073,22 +1182,22 @@ inline FString ToStringHelper(const FRealSingle Val)
 
 inline FString ToStringHelper(const EObjectStateType Val)
 {
-	return FString::Printf(TEXT("%d"), Val);
+	return FString::Printf(TEXT("%d"), EnumToUnderlyingType(Val));
 }
 
 inline FString ToStringHelper(const EPlasticityType Val)
 {
-	return FString::Printf(TEXT("%d"), Val);
+	return FString::Printf(TEXT("%d"), EnumToUnderlyingType(Val));
 }
 
 inline FString ToStringHelper(const EJointForceMode Val)
 {
-	return FString::Printf(TEXT("%d"), Val);
+	return FString::Printf(TEXT("%d"), EnumToUnderlyingType(Val));
 }
 
 inline FString ToStringHelper(const EJointMotionType Val)
 {
-	return FString::Printf(TEXT("%d"), Val);
+	return FString::Printf(TEXT("%d"), EnumToUnderlyingType(Val));
 }
 
 inline FString ToStringHelper(const bool Val)
@@ -1284,14 +1393,6 @@ struct FGeometryParticleStateBase
 	void SyncSimWritablePropsFromSim(FDirtyPropData Manager,const TPBDRigidParticleHandle<FReal,3>& Rigid);
 	void SyncDirtyDynamics(FDirtyPropData& DestManager,const FDirtyChaosProperties& Dirty,const FConstDirtyPropData& SrcManager);
 	
-	template<typename TParticle>
-	UE_DEPRECATED(5.6, "Deprecated, use FRewindData::CachePreResimState instead. Not all moving particles are marked as dirty, for example GeometryCollection children of a ClusterUnion.")
-	void CachePreCorrectionState(const TParticle& Particle)
-	{
-		PreCorrectionXR.SetX(Particle.GetX());
-		PreCorrectionXR.SetR(Particle.GetR());
-	}
-
 	/** Setting bNoEntryIsHead = false in TParticlePropertyBuffer allows us to not cache the data each frame and it will only return entries for a specific frame when fetched 
 	* For example, we don't need to cache a kinematic target that is set to None, instead we only cache when it's not set to None and if we don't have an entry for a specific frame we can expect it to be a None kinematic target.
 	* Note that bNoEntryIsHead = true (which is default) will return the latest cached entry closest to the requested frame and phase without returning an earlier entry. */
@@ -1308,9 +1409,38 @@ struct FGeometryParticleStateBase
 	TParticlePropertyBuffer<FParticleDynamicMisc, EChaosProperty::DynamicMisc, /*bNoEntryIsHead=*/false> TargetStates;
 
 	FShapesArrayStateBase ShapesArrayState;
+};
 
-	UE_DEPRECATED(5.6, "Deprecated, use FRewindData::DirtyParticlePreResimState")
-	FParticlePositionRotation PreCorrectionXR;
+struct FParticleSimpleState
+{
+private:
+	FGeometryParticleHandle* HandlePtr;
+	FVec3 X = { 0,0,0 };
+	FQuat R = FQuat::Identity;
+	FVec3 V = { 0,0,0 };
+	FVec3 W = { 0,0,0 };
+
+public:
+	FParticleSimpleState(FGeometryParticleHandle& InHandle) : HandlePtr(&InHandle)
+	{
+	}
+
+	void CacheXR(FVec3 InX, FQuat InR)
+	{
+		X = InX;
+		R = InR;
+	}
+	void CacheVW(FVec3 InV, FVec3 InW)
+	{
+		V = InV;
+		W = InW;
+	}
+
+	FGeometryParticleHandle* GetObjectPtr() const { return HandlePtr; }
+	FVec3 GetX() const { return X; }
+	FQuat GetR() const { return R; }
+	FVec3 GetV() const { return V; }
+	FVec3 GetW() const { return W; }
 };
 
 class FGeometryParticleState
@@ -1331,7 +1461,6 @@ public:
 	, FrameAndPhase(InFrameAndPhase)
 	{
 	}
-
 
 	REWIND_PARTICLE_STATIC_PROPERTY(ParticlePositionRotation, GetX)
 	REWIND_PARTICLE_STATIC_PROPERTY(ParticlePositionRotation, GetR)
@@ -1609,11 +1738,6 @@ public:
 			KeyToIdx.Remove(Key);
 		}
 	}
-	UE_ALLOWSHRINKING_BOOL_DEPRECATED("Remove")
-	FORCEINLINE void Remove(const TKey Key, const bool bAllowShrinking)
-	{
-		Remove(Key, bAllowShrinking ? EAllowShrinking::Yes : EAllowShrinking::No);
-	}
 
 	void Shrink()
 	{
@@ -1646,43 +1770,30 @@ extern CHAOS_API int32 SkipDesyncTest;
 
 class FPBDRigidsSolver;
 
+DECLARE_MULTICAST_DELEGATE_OneParam(FOnRewindDataResizeInternal, const int32);
+
 class FRewindData
 {
 public:
 	FRewindData(FPBDRigidsSolver* InSolver, int32 NumFrames, bool InRewindDataOptimization, int32 InCurrentFrame);
 	FRewindData(FPBDRigidsSolver* InSolver, int32 NumFrames, int32 InCurrentFrame);
 
-	void Init(FPBDRigidsSolver* InSolver, int32 NumFrames, bool InRewindDataOptimization, int32 InCurrentFrame)
-	{
-		Solver = InSolver;
-		CurFrame = InCurrentFrame;
-		LatestFrame = InCurrentFrame;
-		bRewindDataOptimization = InRewindDataOptimization;
-		LatestTargetFrame = 0;
-		Managers = TCircularBuffer<FFrameManagerInfo>(NumFrames + 1);
-
-		RegisterEvolutionCallbacks();
-	}
-
-	void Init(FPBDRigidsSolver* InSolver, int32 NumFrames, int32 InCurrentFrame)
-	{
-		Solver = InSolver;
-		CurFrame = InCurrentFrame;
-		LatestFrame = InCurrentFrame;
-		LatestTargetFrame = 0;
-		Managers = TCircularBuffer<FFrameManagerInfo>(NumFrames + 1);
-
-		RegisterEvolutionCallbacks();
-	}
+	void Init(FPBDRigidsSolver* InSolver, int32 NumFrames, bool InRewindDataOptimization, int32 InCurrentFrame);
+	void Init(FPBDRigidsSolver* InSolver, int32 NumFrames, int32 InCurrentFrame);
 
 private:
 	void RegisterEvolutionCallbacks();
 
 public: 
+	FOnRewindDataResizeInternal RewindDataResize;
+
 	int32 Capacity() const { return Managers.Capacity(); }
 	int32 CurrentFrame() const { return CurFrame; }
 	int32 GetLatestFrame() const { return LatestFrame; }
 	int32 GetFramesSaved() const { return FramesSaved; }
+
+	/** Check if we need to resize the rewind data */
+	void ResizeRewindDataIfNeeded();
 
 	FReal GetDeltaTimeForFrame(int32 Frame) const
 	{
@@ -1693,24 +1804,16 @@ public:
 	void RemoveObject(const FGeometryParticleHandle* Particle, const EAllowShrinking AllowShrinking=EAllowShrinking::Default)
 	{
 		DirtyParticles.Remove(Particle, AllowShrinking);
-	}
-	UE_ALLOWSHRINKING_BOOL_DEPRECATED("RemoveObject")
-	FORCEINLINE void RemoveObject(const FGeometryParticleHandle* Particle, const bool bAllowShrinking)
-	{
-		RemoveObject(Particle, bAllowShrinking ? EAllowShrinking::Yes : EAllowShrinking::No);
+		DirtyParticlePreResimState.Remove(Particle, AllowShrinking);
+		DirtyParticleErrors.Remove(Particle, AllowShrinking);
 	}
 
 	void RemoveObject(const FPBDJointConstraintHandle* Joint, const EAllowShrinking AllowShrinking = EAllowShrinking::Default)
 	{
 		DirtyJoints.Remove(Joint, AllowShrinking);
 	}
-	UE_ALLOWSHRINKING_BOOL_DEPRECATED("RemoveObject")
-	FORCEINLINE void RemoveObject(const FPBDJointConstraintHandle* Joint, const bool bAllowShrinking)
-	{
-		RemoveObject(Joint, bAllowShrinking ? EAllowShrinking::Yes : EAllowShrinking::No);
-	}
 
-	int32 GetEarliestFrame_Internal() const { return CurFrame - FramesSaved; }
+	int32 CHAOS_API GetEarliestFrame_Internal() const;
 
 	/* Extend the current history size to be sure to include the given frame */
 	void CHAOS_API ExtendHistoryWithFrame(const int32 Frame);
@@ -1724,6 +1827,10 @@ public:
 
 	void CHAOS_API SetTargetStateAtFrame(FGeometryParticleHandle& Handle, const int32 Frame, FFrameAndPhase::EParticleHistoryPhase Phase,
 		const FVector& Position, const FQuat& Quaternion, const FVector& LinVelocity, const FVector& AngVelocity, const bool bShouldSleep);
+
+	void CHAOS_API ForceResimAsFollower(FGeometryParticleHandle* Handle, bool bForceResim);
+
+	int32 CHAOS_API GetLatestReceivedTargetStateFrame(FGeometryParticleHandle& Handle) const;
 
 	/** Extract some history information before cleaning/pushing state*/
 	void ExtractHistoryState(FGeometryParticleHandle& Handle, int32& PositionValidCount, int32& VelocityValidCount, int32& PositionNextIterator, int32& VelocityNextIterator)
@@ -1750,7 +1857,7 @@ public:
 		return Managers[CurFrame].ExternalResimCache.Get();
 	}
 
-	void CHAOS_API DumpHistory_Internal(const int32 FramePrintOffset, const FString& Filename = FString(TEXT("Dump")));
+	void CHAOS_API DumpHistory_Internal(const int32 FramePrintOffset, const FString& Filename = FString("Dump"));
 
 	/** Check if a resim cache based on IResimCacheBase (FEvolutionResimCache by default) is being used. Read FPhysicsSolverBase.SetUseCollisionResimCache() for more info. */
 	bool GetUseCollisionResimCache() const;
@@ -1796,6 +1903,10 @@ public:
 
 	void FinishFrame();
 
+	/** Advance the frame counter without running desync checks or other per-frame logic.
+	 *  Used during adaptive resim coalescing to skip intermediate frames. */
+	void SkipFrames(int32 NumFramesToSkip);
+
 	bool IsResim() const
 	{
 		return CurFrame < LatestFrame;
@@ -1822,6 +1933,8 @@ public:
 	void CHAOS_API MarkDirtyJointFromPT(FPBDJointConstraintHandle& Handle);
 
 	void CHAOS_API SpawnProxyIfNeeded(FSingleParticlePhysicsProxy& Proxy);
+
+	void DisableInHistoryFromFrame(IPhysicsProxyBase* PhysicsProxy, int32 DisableParticleOnFrame = INDEX_NONE);
 
 	/** Add input history to the rewind data for future use while resimulating */
 	void AddInputHistory(const TSharedPtr<FBaseRewindHistory>& InputHistory)
@@ -1907,9 +2020,13 @@ public:
 	/** Get and set the frame we resimulate from */
 	const int32 GetResimFrame() const { return ResimFrame; }
 	void SetResimFrame(int32 Frame) { ResimFrame = Frame; }
+	const bool IsResimCooldown() const { return (LatestFrame < ResimCooldownUntilFrame); }
 
-	/** Check if a frame number is within the current rewind history */
-	bool IsFrameWithinRewindHistory(int32 Frame) { return Frame < CurrentFrame() && Frame >= GetEarliestFrame_Internal(); }
+	/** Called at the end of resim */
+	void EndResim();
+
+	/** Check if a frame number is within the currently allowed rewind span */
+	bool IsFrameWithinRewindHistory(int32 Frame) const { return Frame < LatestFrame && Frame >= GetEarliestFrame_Internal(); }
 
 	/** Request a resimulation by setting a requested frame to rewind to
 	* @param Particle can be used to mark a specific particle as the one triggering the resimulation */
@@ -1929,6 +2046,12 @@ public:
 	* if so compare those with the result of the simulation and if they desync return the frame value to request a rewind for to correct the desync
 	* NOTE: This only happens when the client has desynced and is behind the server, so we receive server states for frames not yet simulated */
 	const int32 CHAOS_API CompareTargetsToLastFrame();
+
+	/** Get cached pre resimulation state for particle, if there is one */
+	void CHAOS_API GetPreResimState(Chaos::FGeometryParticleHandle* GeometryParticle, FParticleSimpleState*& OutPreResimState);
+
+	/** Remove cached pre resimulation state for particle*/
+	void CHAOS_API RemovePreResimState(Chaos::FGeometryParticleHandle* GeometryParticle);
 
 	static bool CHAOS_API CheckVectorThreshold(FVec3 A, FVec3 B, float Threshold);
 	static bool CHAOS_API CheckQuaternionThreshold(FQuat A, FQuat B, float ThresholdDegrees);
@@ -1967,7 +2090,7 @@ private:
 		//A manager can have data for two frames at once, the important part is just knowing which frame it was created on so we know whether the physics data can rely on it
 		//Consider the case where nothing is dirty from GT and then an object moves from the simulation, in that case it needs a manager to record the data into
 		int32 FrameCreatedFor = INDEX_NONE;
-		FReal DeltaTime;
+		FReal DeltaTime = 0.0f;
 	};
 
 	template <typename THistoryType, typename TObj>
@@ -2075,12 +2198,28 @@ private:
 		return DirtyObjs.Find(&Handle);
 	}
 
+	template <typename TDirtyObjs, typename TObj>
+	const auto* FindDirtyObjImp(const TDirtyObjs& DirtyObjs, TObj& Handle) const
+	{
+		return DirtyObjs.Find(&Handle);
+	}
+
 	FDirtyParticleInfo* FindDirtyObj(const FGeometryParticleHandle& Handle)
 	{
 		return FindDirtyObjImp(DirtyParticles, Handle);
 	}
 
 	FDirtyJointInfo* FindDirtyObj(const FPBDJointConstraintHandle& Handle)
+	{
+		return FindDirtyObjImp(DirtyJoints, Handle);
+	}
+
+	const FDirtyParticleInfo* FindDirtyObj(const FGeometryParticleHandle& Handle) const
+	{
+		return FindDirtyObjImp(DirtyParticles, Handle);
+	}
+
+	const FDirtyJointInfo* FindDirtyObj(const FPBDJointConstraintHandle& Handle) const
 	{
 		return FindDirtyObjImp(DirtyJoints, Handle);
 	}
@@ -2113,20 +2252,26 @@ private:
 	auto GetPastStateAtFrameImp(const TDirtyObjs& DirtyObjs, const TObj& Handle, int32 Frame, FFrameAndPhase::EParticleHistoryPhase Phase) const
 	{
 		ensure(!IsResim());
-		ensure(Frame >= GetEarliestFrame_Internal());	//can't get state from before the frame we rewound to
+		ensure(Frame >= LatestFrame - FramesSaved);
 
 		const auto* Info = DirtyObjs.Find(&Handle);
 		const auto* State = Info ? &Info->GetHistory() : nullptr;
 		return TObjState(State, Handle, PropertiesPool, { Frame, Phase });
 	}
 
+	/** Returns whether rewinding to RewindFrame is possible (if we have history for the frame etc.) */
+	bool CanRewindToFrame(int32 RewindFrame);
+
+	/** Returns whether rewinding to RewindFrame is allowed (if we are currently under cooldown etc.) */
+	bool AllowRewindToFrame(int32 RewindFrame) const;
+
 	/** Apply the cached history state for the given frame cached particles and joints */
-	bool RewindToFrame(int32 RewindFrame);
+	void RewindToFrame(int32 RewindFrame);
 
 	/** Apply targets positions and velocities while resimulating */
 	void ApplyTargets(const int32 Frame, const bool bResetSimulation);
 
-	/** Apply resim data for objects not simulating during resimlation */
+	/** Apply resim data for objects not simulating during resimulation */
 	void StepNonResimParticles(const int32 Frame);
 
 	template <typename TDirtyInfo>
@@ -2141,7 +2286,7 @@ private:
 
 	TDirtyObjects<FDirtyParticleInfo> DirtyParticles;
 	TDirtyObjects<FDirtyJointInfo> DirtyJoints;
-	TDirtyObjects<FDirtyParticleErrorInfo> DirtyParticlePreResimState;
+	TDirtyObjects<FParticleSimpleState> DirtyParticlePreResimState;
 	TDirtyObjects<FDirtyParticleErrorInfo> DirtyParticleErrors;
 
 	TArray<TWeakPtr<FBaseRewindHistory>> InputHistories; // Todo, deprecate in favor of Particle->Input map?
@@ -2158,7 +2303,15 @@ private:
 	bool bNeedsSave;	//Indicates that some data is pointing at head and requires saving before a rewind
 	bool bRewindDataOptimization;
 	int32 ResimFrame = INDEX_NONE;
+	int32 ResimCooldownUntilFrame = INDEX_NONE;
+	int32 ResimClampedFrames = INDEX_NONE;
 	int32 LatestTargetFrame;
+	bool AllowResizingFromTickTrate = false;
+	Chaos::FReal InitializedDeltaTime = 0.0f;
+
+	// Used to measure how long a resim takes in realtime and then wait that much before allowing to trigger a new resim
+	uint64 ResimStartCycleCounter = 0;
+	uint64 ResimPerformanceCooldownCycleCounter = 0;
 
 	// Used to block rewinding past a physics change we currently don't handle
 	int32 BlockResimFrame = INDEX_NONE;
@@ -2166,6 +2319,58 @@ private:
 	// Properties for EResimFrameValidation::IslandValidation logic
 	TArray<const Private::FPBDIsland*> IslandValidationIslands;
 	TArray<const FGeometryParticleHandle*> IslandValidationIslandParticles;
+	
+	/** Dynamic particle handles to be set in bulk */
+	TArray<FPBDRigidParticleHandle*> DynamicHandlesUpdateHolder;
+	
+	/** Sleeping particle handles to be set in bulk */
+	TArray<FPBDRigidParticleHandle*> SleepingHandlesUpdateHolder;
+	
+	/** Static particle handles to be set in bulk */
+	TArray<FPBDRigidParticleHandle*> StaticHandlesUpdateHolder;
+	
+	/** Kinematic particle handles to be set in bulk */
+	TArray<FPBDRigidParticleHandle*> KinematicHandlesUpdateHolder;
+
+	TSet<const FGeometryParticleHandle*> ParticlesToForceResimAsFollower;
+
+	/** Average number of predicted frames, overall estimated value */
+	float NumPredictedFramesAverage = 0.0f;
+
+	// BUBBLE RESIM
+	// Bubble resim needs to be enabled, see Chaos::ResimConsoleVars::bIsBubbleResimEnabled
+	// Bubble resim mitigates the cost of resimulations by restricting the amount of particles being resimulated
+	// to those for which resimulation could lead to a change in state compared to the original predictive simulation
+public:
+	// This can be used to determine if an update that affects physics and restricts its effects to within an AABB can be skipped during a resim
+	bool CHAOS_API OverlapsAnyResimBubble(const Chaos::FAABB3& InAABB) const;
+	
+#if WITH_CHAOS_VISUAL_DEBUGGER
+	// Traces the particles that were modified during rewind. in the bubble resim case this also traces particles that were frozen.
+	void TraceParticlesModifiedDuringRewind();
+#endif
+private:
+	// Freeze particles outside resim bubbles before rewind/resim
+	void FreezeParticlesOutsideResimBubbles();
+	// Unfreeze particles that were frozen, this happens at the end of a resim (after all the resim frames have occurred)
+	void UnfreezeParticlesOutsideResimBubbles();
+	// Util function to get a particle's swept AABB at a given frame and phase of the history
+	FAABB3 GetParticleSweptAABB(const FGeometryParticleHandle* ParticleHandle, FDirtyParticleInfo* DirtyParticleInfo, const FFrameAndPhase& AtFrameAndPhase, float HorizonDuration, float ExtraSweptDistance, float ExtraThickness) const;
+	// Adds all particles needing resim and particle likely to interact with them during resim to OutParticlesOverlappingResimBubbles
+	// This is accomplished by creating resim "bubbles" around particles needing resim and growing them as they overlap other particles
+	void FindParticlesOverlappingResimBubbles(const FFrameAndPhase& RewindFrameAndPhase, float TotalResimDuration, TSet<FGeometryParticleHandle*>& OutParticlesOverlappingResimBubbles);
+	// Used to keep track of objects we "freeze" during resim (by making them kinematic and marking them FrozenDuringResim)
+	// and their object state prior to the freezing so it can be set back to its original value
+	TArray<TPair<Chaos::FPhysicsProxyHandle, EObjectStateType>> FrozenParticles;
+#if WITH_CHAOS_VISUAL_DEBUGGER
+	// Used to keep track of which particles were rewound during the last rewind. Emptied at the end of resim.
+	TArray<FGeometryParticleHandle*> ParticlesModifiedDuringRewind;
+#endif
+
+	// Resim bubbles start as the swept AABBs of particles needing resim, and grow to encompass nearby kinematic and dynamic particles involved in the resim
+	// Their formation happens in FindParticlesOverlappingResimBubbles()
+	TArray<Chaos::FAABB3> ResimBubbles;
+	// END OF BUBBLE RESIM
 
 	template <typename TObj>
 	bool IsResimAndInSync(const TObj& Handle) const { return IsResim() && Handle.SyncState() == ESyncState::InSync; }
@@ -2182,6 +2387,8 @@ private:
 struct FResimDebugInfo
 {
 	double ResimTime = 0.0;
+	int32 FramesCoalesced = 0;
+	int32 MaxMultiplierUsed = 1;
 };
 
 /** Used by user code to determine when rewind should occur and gives it the opportunity to record any additional data */
@@ -2189,12 +2396,19 @@ class IRewindCallback
 {
 public:
 	virtual ~IRewindCallback() = default;
-	/** Called before any sim callbacks are triggered but after physics data has marshalled over
+	
+	/** Called just before ProcessInputs_Internal */
+	virtual void PreProcessInputs_Internal(int32 PhysicsStep) {}
+
+	/** Called before any sim callbacks are triggered but after physics data has marshaled over
 	*   This means brand new physics particles are already created for example, and any pending game thread modifications have happened
 	*   See ISimCallbackObject for recording inputs to callbacks associated with this PhysicsStep */
-	virtual void ProcessInputs_Internal(int32 PhysicsStep, const TArray<FSimCallbackInputAndObject>& SimCallbackInputs){}
+	virtual void ProcessInputs_Internal(int32 PhysicsStep, const TArray<FSimCallbackInputAndObject>& SimCallbackInputs) {}
+	
+	/** Called just after ProcessInputs_Internal */
+	virtual void PostProcessInputs_Internal(int32 PhysicsStep) {}
 
-	/** Called after any presim callbacks are triggered and after physics data has marshalled over in order to modify the sim callback outputs */
+	/** Called after any presim callbacks are triggered and after physics data has marshaled over in order to modify the sim callback outputs */
 	virtual void ApplyCallbacks_Internal(int32 PhysicsStep, const TArray<ISimCallbackObject*>& SimCallbackObjects) {}
 
 	/** Called before any inputs are marshalled over to the physics thread.
@@ -2203,12 +2417,18 @@ public:
 	*/
 	virtual void ProcessInputs_External(int32 PhysicsStep, const TArray<FSimCallbackInputAndObject>& SimCallbackInputs) {}
 
-	/** Called before inputs are split into potential sub-steps and marshalled over to the physics thread.
+	/** Called before inputs are split into potential sub-steps and marshaled over to the physics thread.
 	*	The physics state has not been applied yet, and cannot be inspected anyway because this is triggered from the external thread (game thread)
 	*	Gives user the ability to call GetProducerInputData_External one last time.
 	*	Input data is shared amongst sub-steps. If NumSteps > 1 it means any input data injected will be shared for all sub-steps generated
 	*/
-	virtual void InjectInputs_External(int32 PhysicsStep, int32 NumSteps){}
+	virtual void InjectInputs_External(int32 PhysicsStep, int32 NumSteps) {}
+
+	/** Called on game thread for each physics thread task that gets queued up, before async inputs are marshaled.
+	*	Gives user the ability to call GetProducerInputData_External for each physics step.
+	*	Input data is shared amongst sub-steps. If NumSteps > 1 it means any input data injected will be shared for all sub-steps generated
+	*/
+	virtual void ProduceInputs_External(int32 PhysicsStep) {}
 
 	/** Called after sim step to give the option to rewind. Any pending inputs for the next frame will remain in the queue
 	*   Return the PhysicsStep to start resimulating from. Resim will run up until latest step passed into RecordInputs (i.e. latest physics sim simulated so far)
@@ -2216,10 +2436,13 @@ public:
 	*/
 	virtual int32 TriggerRewindIfNeeded_Internal(int32 LatestStepCompleted) { return INDEX_NONE; }
 
+	/** Add potential resimulation requests to the rewind data */
+	virtual void AddResimulationRequest_Internal(const int32 PhysicsStep, const float DeltaSeconds) {}
+
 	/** Called before each rewind step. This is to give user code the opportunity to trigger other code before each rewind step
 	*   Usually to simulate external systems that ran in lock step with the physics sim
 	*/
-	virtual void PreResimStep_Internal(int32 PhysicsStep, bool bFirstStep){}
+	virtual void PreResimStep_Internal(int32 PhysicsStep, bool bFirstStep) {}
 
 	/** Called after each rewind step. This is to give user code the opportunity to trigger other code after each rewind step
 	*   Usually to simulate external systems that ran in lock step with the physics sim
@@ -2233,7 +2456,7 @@ public:
 	virtual void UnregisterRewindableSimCallback_Internal(ISimCallbackObject* Callback) {}
 
 	/** Called When resim is finished with debug information about the resim */
-	virtual void SetResimDebugInfo_Internal(const FResimDebugInfo& ResimDebugInfo){}
+	virtual void SetResimDebugInfo_Internal(const FResimDebugInfo& ResimDebugInfo) {}
 
 	/** Rewind Data holding the callback */
 	Chaos::FRewindData* RewindData = nullptr;

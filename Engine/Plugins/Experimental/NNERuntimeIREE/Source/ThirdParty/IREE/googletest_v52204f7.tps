@@ -7,9 +7,9 @@ TPS
     Download Link: https://github.com/google/googletest/tree/52204f7
     Version: 52204f7
         -->
-<Location></Location>
-<Function>It is part of IREE. The binaries are used to compile neural network models inside the Editor while the static libraries are used both in Editor as well as in games to load and run the models.</Function>
-<Eula>https://github.com/google/googletest/blob/52204f78f94d7512df1f0f3bea1d47437a2c3a58/LICENSE</Eula>
+<Location>Engine/Plugins/Experimental/NNERuntimeIREE/Source/ThirdParty/IREE/</Location>
+<Function>Part of IREE. Binaries are used as compiler inside the Editor. Static libraries are used in games to run the models.</Function>
+<Eula>https://github.com/google/googletest/blob/52204f7/LICENSE</Eula>
   <RedistributeTo>
 <EndUserGroup></EndUserGroup>
     <EndUserGroup>P4</EndUserGroup>

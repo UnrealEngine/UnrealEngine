@@ -155,7 +155,7 @@ FAccountId FOnlineAccountIdRegistryEOS::FindOrAddAccountId(const EOS_ProductUser
 {
 	checkNoEntry();
 
-	UE_LOG(LogTemp, Warning, TEXT("This method is not implemented in FOnlineAccountIdRegistryEOS, use FindOrAddAccountId(const EOS_EpicAccountId InEpicAccountId, const EOS_ProductUserId InProductUserId) instead."));
+	UE_LOGF(LogTemp, Warning, "This method is not implemented in FOnlineAccountIdRegistryEOS, use FindOrAddAccountId(const EOS_EpicAccountId InEpicAccountId, const EOS_ProductUserId InProductUserId) instead.");
 
 	return FAccountId();
 }

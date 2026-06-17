@@ -48,7 +48,7 @@ struct FAnimNextBlendSmootherTraitSharedData : public FAnimNextBlendSmootherCore
 
 	/** What type of blend equation to use when converting the time elapsed into a blend weight. */
 	UPROPERTY(EditAnywhere, Category = "Default", meta = (Inline))
-	EAlphaBlendOption BlendType = EAlphaBlendOption::Linear;
+	EAlphaBlendOption BlendType = UE::Anim::DefaultBlendOption;
 
 	/** Custom curve to use when the Custom blend type is used. */
 	UPROPERTY(EditAnywhere, Category = "Default", meta = (Inline))
@@ -125,7 +125,7 @@ namespace UE::UAF
 		virtual UCurveFloat* GetCustomBlendCurve(FExecutionContext& Context, const TTraitBinding<ISmoothBlend>& Binding, int32 ChildIndex) const override;
 
 #if WITH_EDITOR
-		virtual bool IsHidden() const override { return false; } // overrdie the base, as it is hidden
+		virtual bool IsHidden() const override { return false; } // override the base, as it is hidden
 #endif
 	};
 }

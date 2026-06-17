@@ -279,6 +279,29 @@ struct TStructOpsTypeTraits<FSkeletalMeshComponentClothTickFunction> : public TS
 	};
 };
 
+/**
+* Tick function that waits on the parallel cloth simulation task in TG_LastDemotable
+**/
+USTRUCT()
+struct FSkeletalMeshComponentClothEndTickFunction : public FTickFunction
+{
+	GENERATED_USTRUCT_BODY()
+
+	USkeletalMeshComponent* Target = nullptr;
+
+	virtual void ExecuteTick(float DeltaTime, enum ELevelTick TickType, ENamedThreads::Type CurrentThread, const FGraphEventRef& MyCompletionGraphEvent) override;
+	virtual FString DiagnosticMessage() override;
+	virtual FName DiagnosticContext(bool bDetailed) override;
+};
+
+template<>
+struct TStructOpsTypeTraits<FSkeletalMeshComponentClothEndTickFunction> : public TStructOpsTypeTraitsBase2<FSkeletalMeshComponentClothEndTickFunction>
+{
+	enum
+	{
+		WithCopy = false
+	};
+};
 
 struct FClosestPointOnPhysicsAsset
 {
@@ -426,19 +449,14 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Animation, meta=(ShowOnlyInnerProperties, EditCondition = bEnableAnimation))
 	struct FSingleAnimationPlayData AnimationData;
 
-	// this is explicit copy because this buffer is reused during evaluation
-	// we want to have reference and emptied during evaluation
+	// Blocks on the evaluation task (if necessary) and then returns a copy of the bone space
+	// transforms. A copy is returned because the original array can/will be modified during the
+	// evaluation, which can be running in a parallel task.
 	ENGINE_API TArray<FTransform> GetBoneSpaceTransforms();
 
-	/** Get the bone space transforms as array view. */
+	// Blocks on the evaluation task (if necessary) and then returns bone space transforms as an
+	// array view.
 	ENGINE_API TArrayView<const FTransform> GetBoneSpaceTransformsView();
-
-	/** 
-	 * Temporary array of local-space (relative to parent bone) rotation/translation for each bone. 
-	 * This property is not safe to access during evaluation, so we created wrapper.
-	 */
-	UE_DEPRECATED(4.23, "Direct access to this property is deprecated, please use GetBoneSpaceTransforms instead. We will move to private in the future.")
-	TArray<FTransform> BoneSpaceTransforms;
 
 public:
 	/** Offset of the root bone from the reference pose. Used to offset bounding box. */
@@ -456,6 +474,12 @@ public:
 	ENGINE_API const TArray<FTransform>& GetCachedComponentSpaceTransforms() const;
 
 private:
+	/**
+	 * Temporary array of local-space (relative to parent bone) rotation/translation for each bone.
+	 * This property is not safe to access directly during evaluation - see GetBoneSpaceTransforms() etc
+	 */
+	TArray<FTransform> BoneSpaceTransforms;
+
 	/** Any running linked anim instances */
 	UPROPERTY(transient)
 	TArray<TObjectPtr<UAnimInstance>> LinkedInstances;
@@ -485,19 +509,43 @@ public:
 
 	 * @param BoneName Name of the bone to retrieve try and retrieve the attribute from
 	 * @param AttributeName Name of the attribute to retrieve
-     * @param OutValue (reference) Retrieved attribute value if found, otherwise is set to DefaultValue
+     * @param OutValue (reference) Retrieved attribute value if found
 	 * @param LookupType Determines how the attribute is retrieved from the specified BoneName (see ECustomBoneAttributeLookup)
 	 * @return Whether or not the atttribute was successfully retrieved
 	*/
 	UFUNCTION(BlueprintCallable, Category=CustomAttributes)
 	ENGINE_API bool GetFloatAttribute_Ref(const FName& BoneName, const FName& AttributeName, UPARAM(ref) float& OutValue, ECustomBoneAttributeLookup LookupType = ECustomBoneAttributeLookup::BoneOnly);
 
+	/**
+	 * Get vector type attribute value.
+
+	 * @param BoneName Name of the bone to retrieve try and retrieve the attribute from
+	 * @param AttributeName Name of the attribute to retrieve
+	 * @param OutValue (reference) Retrieved attribute value if found
+	 * @param LookupType Determines how the attribute is retrieved from the specified BoneName (see ECustomBoneAttributeLookup)
+	 * @return Whether or not the atttribute was successfully retrieved
+	*/
+	UFUNCTION(BlueprintCallable, Category = CustomAttributes)
+	ENGINE_API bool GetVectorAttribute_Ref(const FName& BoneName, const FName& AttributeName, UPARAM(ref) FVector& OutValue, ECustomBoneAttributeLookup LookupType = ECustomBoneAttributeLookup::BoneOnly);
+
+	/**
+	 * Get quaternion type attribute value.
+
+	 * @param BoneName Name of the bone to retrieve try and retrieve the attribute from
+	 * @param AttributeName Name of the attribute to retrieve
+	 * @param OutValue (reference) Retrieved attribute value if found
+	 * @param LookupType Determines how the attribute is retrieved from the specified BoneName (see ECustomBoneAttributeLookup)
+	 * @return Whether or not the atttribute was successfully retrieved
+	*/
+	UFUNCTION(BlueprintCallable, Category = CustomAttributes)
+	ENGINE_API bool GetQuaternionAttribute_Ref(const FName& BoneName, const FName& AttributeName, UPARAM(ref) FQuat& OutValue, ECustomBoneAttributeLookup LookupType = ECustomBoneAttributeLookup::BoneOnly);
+
 	/** 
 	 * Get FTransform type attribute value.
 
 	 * @param BoneName Name of the bone to retrieve try and retrieve the attribute from
 	 * @param AttributeName Name of the attribute to retrieve
-     * @param OutValue (reference) Retrieved attribute value if found, otherwise is set to DefaultValue
+     * @param OutValue (reference) Retrieved attribute value if found
 	 * @param LookupType Determines how the attribute is retrieved from the specified BoneName (see ECustomBoneAttributeLookup)
 	 * @return Whether or not the atttribute was successfully retrieved
 	*/
@@ -509,7 +557,7 @@ public:
 
 	 * @param BoneName Name of the bone to retrieve try and retrieve the attribute from
 	 * @param AttributeName Name of the attribute to retrieve
-     * @param OutValue (reference) Retrieved attribute value if found, otherwise is set to DefaultValue
+     * @param OutValue (reference) Retrieved attribute value if found
 	 * @param LookupType Determines how the attribute is retrieved from the specified BoneName (see ECustomBoneAttributeLookup)
 	 * @return Whether or not the atttribute was successfully retrieved
 	*/
@@ -521,7 +569,7 @@ public:
 
 	 * @param BoneName Name of the bone to retrieve try and retrieve the attribute from
 	 * @param AttributeName Name of the attribute to retrieve
-     * @param OutValue (reference) Retrieved attribute value if found, otherwise is set to DefaultValue
+     * @param OutValue (reference) Retrieved attribute value if found
 	 * @param LookupType Determines how the attribute is retrieved from the specified BoneName (see ECustomBoneAttributeLookup)
 	 * @return Whether or not the atttribute was successfully retrieved
 	*/
@@ -541,6 +589,32 @@ public:
 	UFUNCTION(BlueprintCallable, Category = CustomAttributes)
 	ENGINE_API bool GetFloatAttribute(const FName& BoneName, const FName& AttributeName, float DefaultValue, float& OutValue, ECustomBoneAttributeLookup LookupType = ECustomBoneAttributeLookup::BoneOnly);
 	
+	/**
+	 * Get vector type attribute value.
+
+	 * @param BoneName Name of the bone to retrieve try and retrieve the attribute from
+	 * @param AttributeName Name of the attribute to retrieve
+	 * @param DefaultValue In case the attribute could not be found
+	 * @param OutValue Retrieved attribute value if found, otherwise is set to DefaultValue
+	 * @param LookupType Determines how the attribute is retrieved from the specified BoneName (see ECustomBoneAttributeLookup)
+	 * @return Whether or not the atttribute was successfully retrieved
+	*/
+	UFUNCTION(BlueprintCallable, Category = CustomAttributes)
+	ENGINE_API bool GetVectorAttribute(const FName& BoneName, const FName& AttributeName, FVector DefaultValue, FVector& OutValue, ECustomBoneAttributeLookup LookupType = ECustomBoneAttributeLookup::BoneOnly);
+
+	/**
+	 * Get quaternion type attribute value.
+
+	 * @param BoneName Name of the bone to retrieve try and retrieve the attribute from
+	 * @param AttributeName Name of the attribute to retrieve
+	 * @param DefaultValue In case the attribute could not be found
+	 * @param OutValue Retrieved attribute value if found, otherwise is set to DefaultValue
+	 * @param LookupType Determines how the attribute is retrieved from the specified BoneName (see ECustomBoneAttributeLookup)
+	 * @return Whether or not the atttribute was successfully retrieved
+	*/
+	UFUNCTION(BlueprintCallable, Category = CustomAttributes)
+	ENGINE_API bool GetQuaternionAttribute(const FName& BoneName, const FName& AttributeName, FQuat DefaultValue, FQuat& OutValue, ECustomBoneAttributeLookup LookupType = ECustomBoneAttributeLookup::BoneOnly);
+
 	/**
 	 * Get FTransform type attribute value.
 
@@ -695,9 +769,14 @@ public:
 	int32 DeferredKinematicUpdateIndex;
 
 private:
+
 	/** Disable rigid body animation nodes and play original animation without simulation */
 	UPROPERTY(EditAnywhere, Category = Physics)
 	uint8 bDisableRigidBodyAnimNode:1;
+
+	/** Disable Anim Dynamics animation nodes and play original animation without simulation */
+	UPROPERTY(EditAnywhere, Category = Physics)
+	uint8 bDisableAnimDynamicsAnimNode:1;
 
 	/** Disable animation curves for this component. If this is set true, no curves will be processed */
 	UPROPERTY(EditAnywhere, AdvancedDisplay, Category = SkeletalMesh)
@@ -723,9 +802,12 @@ public:
 	/** can't collide with part of environment if total collision volumes exceed 16 capsules or 32 planes per convex */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Clothing)
 	uint8 bCollideWithEnvironment:1;
+
 	/** can't collide with part of attached children if total collision volumes exceed 16 capsules or 32 planes per convex */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Clothing)
+	UE_DEPRECATED(5.8, "bCollideWithAttachedChildren is deprecated. Use CollisionSources to add external collisions instead.")
+	UPROPERTY(BlueprintReadWrite, Category = Clothing, meta=(DeprecatedProperty, DeprecationMessage="CollideWithAttachedChildren is deprecated. Use CollisionSources to add external collisions instead."))
 	uint8 bCollideWithAttachedChildren:1;
+
 	/**
 	 * Forces the cloth simulation to constantly update its external collisions, at the expense of performance.
 	 * This will help to prevent missed collisions if the cloth's skeletal mesh component isn't moving,
@@ -837,6 +919,10 @@ public:
 	/** Whether to skip bounds update when interpolating. Bounds are updated to the target interpolation pose only on ticks when they are evaluated. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, AdvancedDisplay, Category = Optimization)
 	uint8 bSkipBoundsUpdateWhenInterpolating:1;
+
+	/** Prevent notify events from being dispatched for this mesh. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = SkeletalMesh)
+	uint8 bSuppressNotifyEventDispatch : 1;
 
 protected:
 
@@ -1042,7 +1128,10 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	const TArray<UAnimInstance*>& GetLinkedAnimInstances() const { return LinkedInstances; }
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-	/** If true, next time that ConditionallyDispatchQueuedAnimEvents() is called it will trigger any queued anim notifies available. */
+	/** 
+	 * If true, next time that ConditionallyDispatchQueuedAnimEvents() is called it will trigger any 
+	 * queued anim notifies available. Only to be used when not performing a regular anim instance update.
+	 */
 	ENGINE_API void AllowQueuedAnimEventsNextDispatch();
 	
 private:
@@ -1081,7 +1170,7 @@ public:
 	/**
 	 * Returns all tagged linked instance nodes that match the tag.
 	 */
-	UE_DEPRECATED(5.0, "Tags are unique so this funciton is no longer supported. Please use GetLinkedAnimGraphInstanceByTag instead")
+	UE_DEPRECATED(5.0, "Tags are unique so this function is no longer supported. Please use GetLinkedAnimGraphInstanceByTag instead")
 	UFUNCTION(BlueprintPure, Category = "Components|SkeletalMesh|Animation Blueprint Linking", meta = (Keywords = "AnimBlueprint", DeprecatedFunction, DeprecationMessage="Tags are unique so this function is no longer supported. Please use GetLinkedAnimGraphInstanceByTag instead"))
 	ENGINE_API void GetLinkedAnimGraphInstancesByTag(FName InTag, TArray<UAnimInstance*>& OutLinkedInstances) const;
 
@@ -1362,6 +1451,21 @@ public:
 	bool GetAllowRigidBodyAnimNode() const { return !bDisableRigidBodyAnimNode; }
 
 	/**
+	 * Sets whether or not to allow Anim Dynamics animation nodes for this component
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Components|SkeletalMesh")
+	ENGINE_API void SetAllowAnimDynamicsAnimNode(bool bInAllow, bool bReinitAnim = true);
+
+	UFUNCTION(BlueprintCallable, Category = "Components|SkeletalMesh")
+	bool GetAllowAnimDynamicsAnimNode() const { return !bDisableAnimDynamicsAnimNode; }
+
+	/**
+	 * Initialise animation nodes.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Components|SkeletalMesh")
+	ENGINE_API void ReinitializeAnimNodes();
+
+	/**
 	* Sets whether or not to force tick component in order to update animation and refresh transform for this component
 	* This is supported only in the editor
 	*/
@@ -1481,6 +1585,7 @@ public:
 	TArray<struct FConstraintInstance*> Constraints;
 
 	FSkeletalMeshComponentClothTickFunction ClothTickFunction;
+	FSkeletalMeshComponentClothEndTickFunction ClothEndTickFunction;
 
 	/**
 	* Gets the teleportation rotation threshold.
@@ -1597,6 +1702,7 @@ private:
 
 	/** Let the cloth tick and completion tasks have access to private clothing data */
 	friend FSkeletalMeshComponentClothTickFunction;
+	friend FSkeletalMeshComponentClothEndTickFunction;
 	friend class FParallelClothCompletionTask;
 
 	/** Debug mesh component should be able to access for visualisation */
@@ -1627,6 +1733,9 @@ private:
 	 */
 	ENGINE_API bool ShouldWaitForClothInTickFunction() const;
 
+	/** Whether the parallel cloth task wait is owned by the TG_LastDemotable end tick. Returns false to fall back to the legacy OnPreEndOfFrameSync wait. */
+	bool ShouldUseClothEndTickWait() const;
+
 	/** Stalls on any currently running clothing simulations, needed when changing core sim state, or to access the clothing data */
 	ENGINE_API void HandleExistingParallelClothSimulation();
 
@@ -1646,6 +1755,15 @@ protected:
 	TMap<int32, FClothSimulData> CurrentSimulationData;
 
 private:
+
+	/** Called by OnRegister/OnPreRegister before calling Super. */
+	void InitializeBeforeRegister();
+
+	/** Called by OnRegister/OnPreRegister after calling Super. */
+	void InitializeOnRegister();
+
+	/** Shared code between synchronous and asynchronous phyiscs destruction. */
+	void DestroyPhysicsStateInternal();
 
 	/** Wrapper that calls our constraint broken delegate */
 	ENGINE_API void OnConstraintBrokenWrapper(int32 ConstraintIndex);
@@ -1690,6 +1808,9 @@ public:
 
 	/** Tick Clothing Animation , basically this is called inside TickComponent */
 	ENGINE_API void TickClothing(float DeltaTime, FTickFunction& ThisTickFunction);
+
+	/** Tick only montages on the main anim instance to support legacy montages in UAF */
+	ENGINE_API void TickMontagesOnly(float DeltaTime, bool bNeedsValidRootMotion);
 
 	/** Store cloth simulation data into OutClothSimulData. Override USkinnedMeshComponent. */
 	ENGINE_API virtual void GetUpdateClothSimulationData_AnyThread(TMap<int32, FClothSimulData>& OutClothSimulData, FMatrix& OutLocalToWorld, float& OutClothBlendWeight) const override;
@@ -1750,6 +1871,12 @@ public:
 	  * @param	LODIndex	Index of LOD [0-(MaxLOD-1)]
 	*/
 	ENGINE_API void ComputeRequiredBones(TArray<FBoneIndexType>& OutRequiredBones, TArray<FBoneIndexType>& OutFillComponentSpaceTransformsRequiredBones, int32 LODIndex, bool bIgnorePhysicsAsset) const;
+	
+	/** Computes a dense bit array of valid bone transforms, based on a list of required bones.
+	 * The bit array is sized to the full number of bones of our RefSkeleton.
+	 * This can be used to check our component space bone transforms for validity, without iterating over the full required bones list.
+	 */
+	ENGINE_API void ComputeValidMeshPoseTransforms(TArray<FBoneIndexType>& InRequiredBones, TBitArray<>& OutValidTransforms) const;
 
 	// Get the required virtual bones from the SkeletalMesh Reference Skeleton
 	static ENGINE_API void GetRequiredVirtualBones(const USkeletalMesh* SkeletalMesh, TArray<FBoneIndexType>& OutRequiredBones);
@@ -1773,8 +1900,14 @@ public:
 public:
 	//~ Begin UObject Interface.
 	ENGINE_API virtual void Serialize(FArchive& Ar) override;
+	ENGINE_API virtual void PostDuplicate(bool bDuplicateForPIE) override;
 	ENGINE_API virtual void PostLoad() override;
 	ENGINE_API virtual void PostInitProperties() override;
+
+#if WITH_EDITOR
+	ENGINE_API virtual void PostEditImport() override;
+#endif
+
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 	ENGINE_API virtual void PostMigrate(const struct FUObjectMigrationContext& MigrationContext) override;
 #endif
@@ -1810,6 +1943,7 @@ public:
 	ENGINE_API virtual bool HasValidPhysicsState() const override;
 
 protected:
+	ENGINE_API virtual void OnPreRegister() override;
 	ENGINE_API virtual void OnRegister() override;
 	ENGINE_API virtual void OnUnregister() override;
 	ENGINE_API virtual bool ShouldCreatePhysicsState() const override;
@@ -1818,6 +1952,14 @@ protected:
 	ENGINE_API virtual void SendRenderDynamicData_Concurrent() override;
 	ENGINE_API virtual void RegisterComponentTickFunctions(bool bRegister) override;
 public:
+	ENGINE_API virtual bool AllowsAsyncPhysicsStateCreation() const override;
+	ENGINE_API virtual bool AllowsAsyncPhysicsStateDestruction() const override;
+	ENGINE_API virtual void OnAsyncCreatePhysicsStateBegin_GameThread(TSet<UObject*>& OutRootedObjects) override;
+	ENGINE_API virtual bool OnAsyncCreatePhysicsState(const UE::FTimeout& TimeOut) override;
+	ENGINE_API virtual void OnAsyncCreatePhysicsStateEnd_GameThread() override;
+	ENGINE_API virtual void OnAsyncDestroyPhysicsStateBegin_GameThread(TSet<UObject*>& OutRootedObjects) override;
+	ENGINE_API virtual bool OnAsyncDestroyPhysicsState(const UE::FTimeout& Timeout) override;
+
 	ENGINE_API virtual void InitializeComponent() override;
 	ENGINE_API virtual void TickComponent(float DeltaTime, enum ELevelTick TickType, FActorComponentTickFunction *ThisTickFunction) override;
 	ENGINE_API virtual void BeginPlay() override;
@@ -1836,6 +1978,9 @@ public:
 
 	//Handle registering our pre cloth tick function
 	ENGINE_API void RegisterClothTick(bool bRegister);
+
+	//Handle registering our post cloth wait tick function (TG_LastDemotable)
+	void RegisterClothEndTick(bool bRegister);
 
 	//~ End UActorComponent Interface.
 
@@ -2036,6 +2181,7 @@ public:
 	ENGINE_API virtual void UpdateVisualizeLODString(FString& DebugString) override;
 	ENGINE_API virtual void RefreshBoneTransforms( FActorComponentTickFunction* TickFunction = NULL ) override;
 protected:
+	ENGINE_API virtual bool AreBoneTransformsValid() const override;
 	ENGINE_API virtual void DispatchParallelTickPose( FActorComponentTickFunction* TickFunction ) override;
 public:
 	ENGINE_API virtual void TickPose(float DeltaTime, bool bNeedsValidRootMotion) override;
@@ -2248,11 +2394,11 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Physics")
 	ENGINE_API void AccumulateAllBodiesBelowPhysicsBlendWeight(const FName& InBoneName, float AddPhysicsBlendWeight, bool bSkipCustomPhysicsType = false );
 
-	/** Enable or Disable AngularPositionDrive. If motor is in SLERP mode it will be turned on if either EnableSwingDrive OR EnableTwistDrive are enabled. In Twist and Swing mode the twist and the swing can be controlled individually.*/
+	/** Enable or Disable AngularPositionDrive. If motor is in SLERP mode it will be turned on if either bEnableSwingDrive OR bEnableTwistDrive are enabled. In Twist and Swing mode the twist and the swing can be controlled individually.*/
 	UFUNCTION(BlueprintCallable, Category = "Physics")
 	ENGINE_API void SetAllMotorsAngularPositionDrive(bool bEnableSwingDrive, bool bEnableTwistDrive, bool bSkipCustomPhysicsType = false);
 
-	/** Enable or Disable AngularVelocityDrive. If motor is in SLERP mode it will be turned on if either EnableSwingDrive OR EnableTwistDrive are enabled. In Twist and Swing mode the twist and the swing can be controlled individually.*/
+	/** Enable or Disable AngularVelocityDrive. If motor is in SLERP mode it will be turned on if either bEnableSwingDrive OR bEnableTwistDrive are enabled. In Twist and Swing mode the twist and the swing can be controlled individually.*/
 	UFUNCTION(BlueprintCallable, Category = "Physics")
 	ENGINE_API void SetAllMotorsAngularVelocityDrive(bool bEnableSwingDrive, bool bEnableTwistDrive, bool bSkipCustomPhysicsType = false);
 
@@ -2275,10 +2421,10 @@ public:
 	 */
 	ENGINE_API bool GetConstraintProfilePropertiesOrDefault(FConstraintProfileProperties& OutProperties, FName JointName, FName ProfileName);
 
-	/** Enable or Disable AngularPositionDrive based on a list of bone names */
+	/** Enable or Disable AngularPositionDrive based on a list of bone names. If motor is in SLERP mode it will be turned on/off if either bEnableSwingDrive OR bEnableTwistDrive are enabled.   */
 	ENGINE_API void SetNamedMotorsAngularPositionDrive(bool bEnableSwingDrive, bool bEnableTwistDrive, const TArray<FName>& BoneNames, bool bSetOtherBodiesToComplement = false);
 
-	/** Enable or Disable AngularVelocityDrive based on a list of bone names */
+	/** Enable or Disable AngularVelocityDrive based on a list of bone names. If motor is in SLERP mode it will be turned on/off if either bEnableSwingDrive OR bEnableTwistDrive are enabled.   */
 	ENGINE_API void SetNamedMotorsAngularVelocityDrive(bool bEnableSwingDrive, bool bEnableTwistDrive, const TArray<FName>& BoneNames, bool bSetOtherBodiesToComplement = false);
 
 	ENGINE_API void GetWeldedBodies(TArray<FBodyInstance*> & OutWeldedBodies, TArray<FName> & OutChildrenLabels, bool bIncludingAutoWeld = false) override;
@@ -2480,13 +2626,16 @@ protected:
 	ENGINE_API void ProcessClothCollisionWithEnvironment();
 
 	/** copy parent's cloth collisions to attached children, where parent means this component */
-	ENGINE_API void CopyClothCollisionsToChildren();
+	UE_DEPRECATED(5.8, "CopyClothCollisionsToChildren has been deprecated. Use CollisionSources to add external collisions instead.")
+	void CopyClothCollisionsToChildren() {}
 
 	/** copy children's cloth collisions to parent, where parent means this component */
-	ENGINE_API void CopyChildrenClothCollisionsToParent();
+	UE_DEPRECATED(5.8, "CopyChildrenClothCollisionsToParent has been deprecated. Use CollisionSources to add external collisions instead.")
+	void CopyChildrenClothCollisionsToParent(){}
 
 	/** find if this component has collisions for clothing and return the results calculated by bone transforms */
-	ENGINE_API void FindClothCollisions(FClothCollisionData& OutCollisions) const;
+	UE_DEPRECATED(5.8, "FindClothCollisions has been deprecated. Use CollisionSources to add external collisions instead.")
+	void FindClothCollisions(FClothCollisionData& OutCollisions) const {}
 
 #endif
 
@@ -2555,7 +2704,7 @@ private:
 
 public:
 	// Parallel evaluation wrappers
-	ENGINE_API void ParallelAnimationEvaluation();
+	virtual ENGINE_API void ParallelAnimationEvaluation();
 	ENGINE_API virtual void CompleteParallelAnimationEvaluation(bool bDoPostAnimEvaluation);
 
 
@@ -2583,6 +2732,9 @@ protected:
 
 	// Handle post evaluation on all anim instances
 	ENGINE_API void DoInstancePostEvaluation();
+
+	// Handle post animation on all anim instances, whether or not an evaluation took place 
+	ENGINE_API void DoInstanceFinalizeAnimation(bool bWasEvaluated);
 
 	// Returns whether we need to run the Cloth Tick or not
 	ENGINE_API virtual bool ShouldRunClothTick() const;
@@ -2751,7 +2903,7 @@ private:
 #if WITH_EDITORONLY_DATA
 
 	/** Default Animating Rig to Use if bOverrideDefaultAnimatingRig is true */
-	UPROPERTY(EditAnywhere, Category = AnimationRig, BlueprintGetter = GetDefaultAnimatingRigOverride, BlueprintSetter = SetDefaultAnimatingRigOverride, meta = (AllowedClasses = "/Script/ControlRigDeveloper.ControlRigBlueprint"), meta = (editcondition = "bOverrideDefaultAnimatingRig"))
+	UPROPERTY(EditAnywhere, Category = AnimationRig, BlueprintGetter = GetDefaultAnimatingRigOverride, BlueprintSetter = SetDefaultAnimatingRigOverride, meta = (AllowedClasses = "/Script/ControlRigDeveloper.ControlRigBlueprint, /Script/ControlRig.ControlRigBlueprintGeneratedClass"), meta = (editcondition = "bOverrideDefaultAnimatingRig"))
 	TSoftObjectPtr<UObject> DefaultAnimatingRigOverride;
 
 #endif
@@ -2796,7 +2948,6 @@ private:
 	 */
 	ENGINE_API bool AreRequiredCurvesUpToDate() const;
 
-
 private:
 	// Can't rely on time value, because those may be affected by dilation and whether or not
 	// the game is paused.
@@ -2804,6 +2955,11 @@ private:
 	// the pose and we can't guarantee tick order.
 	UPROPERTY(Transient)
 	uint32 LastPoseTickFrame; 
+
+	/** Payload used by asynchronous destruction of physics state (see OnAsyncDestroyPhysicsState). */
+	TArray<FBodyInstance*> AsyncDestroyPhysicsStatePayload;
+	TArray<FConstraintInstance*> AsyncDestroyConstraintsPayload;
+	FPhysicsAggregateHandle AggregatePayload;
 
 public:
 	ENGINE_API void ConditionallyDispatchQueuedAnimEvents();
@@ -2816,6 +2972,9 @@ public:
 	ENGINE_API virtual Chaos::FPhysicsObject* GetPhysicsObjectByName(const FName& Name) const override;
 	ENGINE_API virtual TArray<Chaos::FPhysicsObject*> GetAllPhysicsObjects() const override;
 	//~ End IPhysicsComponent Interface.
+
+private:
+	bool bBoneTransformsInitialized = false;
 };
 
 #if WITH_EDITOR

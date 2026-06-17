@@ -10,6 +10,9 @@
 
 #include "Widgets/SCompoundWidget.h"
 #include "Engine/TimerHandle.h"
+#include "Components/Widget.h"
+
+#include "MetaHumanVideoBaseLiveLinkSubjectMonitorWidget.generated.h"
 
 
 
@@ -35,7 +38,7 @@ public:
 
 private:
 
-	UMetaHumanVideoBaseLiveLinkSubjectSettings* Settings = nullptr;
+	TObjectPtr<UMetaHumanVideoBaseLiveLinkSubjectSettings> Settings = nullptr;
 
 	void OnUpdate(TSharedPtr<UE::MetaHuman::Pipeline::FPipelineData> InPipelineData);
 
@@ -44,12 +47,35 @@ private:
 	FSlateBrush ImageViewerBrush;
 	TObjectPtr<UTexture2D> ImageTexture;
 
-	int32 Dropped = -1;
-	int32 DroppedCount = -1;
-	double DroppedStart = 0;
-
 	void FillTexture(const UE::MetaHuman::Pipeline::FUEImageDataType& InImage);
 	void ClearTexture();
 
 	FTimerHandle EditorTimerHandle;
+};
+
+
+
+UCLASS(MinimalAPI)
+class UMetaHumanVideoBaseLiveLinkSubjectMonitorWidget : public UWidget
+{
+public:
+
+	GENERATED_BODY()
+
+	UFUNCTION(BlueprintCallable, Category = "MetaHumanLiveLink")
+	void SetSubjectSettings(UMetaHumanVideoBaseLiveLinkSubjectSettings* InSettings);
+
+protected:
+
+	// UWidget interface
+	virtual TSharedRef<SWidget> RebuildWidget() override;
+	virtual void ReleaseSlateResources(bool) override;
+	// End of UWidget interface
+
+private:
+
+	TSharedPtr<SMetaHumanVideoBaseLiveLinkSubjectMonitorWidget> Widget = nullptr;
+
+	UPROPERTY()
+	TObjectPtr<UMetaHumanVideoBaseLiveLinkSubjectSettings> Settings = nullptr;
 };

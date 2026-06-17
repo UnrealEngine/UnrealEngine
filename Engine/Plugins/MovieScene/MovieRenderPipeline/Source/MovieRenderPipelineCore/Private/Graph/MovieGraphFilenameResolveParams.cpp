@@ -13,7 +13,8 @@ FMovieGraphFilenameResolveParams FMovieGraphFilenameResolveParams::MakeResolvePa
 	const UMovieGraphPipeline* InPipeline,
 	const TObjectPtr<UMovieGraphEvaluatedConfig>& InEvaluatedConfig,
 	const FMovieGraphTraversalContext& InTraversalContext,
-	const TMap<FString, FString>& InAdditionalFormatArgs)
+	const TMap<FString, FString>& InAdditionalFormatArgs,
+	const UE::MovieGraph::FMovieGraphSampleState* InSamplePayload)
 {
     FMovieGraphFilenameResolveParams Params = FMovieGraphFilenameResolveParams();
 	
@@ -65,7 +66,6 @@ FMovieGraphFilenameResolveParams FMovieGraphFilenameResolveParams::MakeResolvePa
 	// to zero. To do this, we use our zero-relative numbers and offset them by the starting point of the shot/sequence.
 	Params.RootFrameNumberRel = InTraversalContext.Time.OutputFrameNumber + RootFrameNumberRelOffset;
 	Params.ShotFrameNumberRel = InTraversalContext.Time.ShotOutputFrameNumber + ShotFrameNumberRelOffset;
-	//Params.FileMetadata = ToDo: Track File Metadata
 
 	if (InEvaluatedConfig)
 	{
@@ -82,6 +82,12 @@ FMovieGraphFilenameResolveParams FMovieGraphFilenameResolveParams::MakeResolvePa
     Params.bForceRelativeFrameNumbers = bTimeDilationUsed;
 	Params.bEnsureAbsolutePath = true;
 	Params.FileNameFormatOverrides = InAdditionalFormatArgs;
+
+	if (InSamplePayload)
+	{
+		Params.FileNameFormatOverrides.Append(InSamplePayload->AdditionalFormatArgs);
+		Params.FileMetadata.Append(InSamplePayload->AdditionalFileMetadata);
+	}
 
 	return Params;
 }

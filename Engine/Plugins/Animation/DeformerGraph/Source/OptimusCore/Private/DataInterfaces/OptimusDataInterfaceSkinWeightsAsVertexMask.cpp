@@ -296,7 +296,7 @@ FComputeDataProviderRenderProxy* UOptimusSkinWeightsAsVertexMaskDataProvider::Ge
 				CachedBoneIsSelectedPerSectionPerLod.Reset();
 				
 				const FReferenceSkeleton& RefSkeleton = SkeletalMesh->GetSkinnedAsset()->GetRefSkeleton();
-
+				const bool bUnifiedBoneMap = SkeletalMeshRenderData.HasUnifiedBoneMap();
 
 				// Negative distance : Towards Root
 				// Positive distance : Towards Leaf
@@ -358,7 +358,7 @@ FComputeDataProviderRenderProxy* UOptimusSkinWeightsAsVertexMaskDataProvider::Ge
 						}
 					}
 				}
-				
+
 				for (int32 LODIndex = 0; LODIndex < SkeletalMeshRenderData.LODRenderData.Num(); LODIndex++)
 				{
 					FSkeletalMeshLODRenderData const& LocalLodRenderData = SkeletalMeshRenderData.LODRenderData[LODIndex];
@@ -380,6 +380,18 @@ FComputeDataProviderRenderProxy* UOptimusSkinWeightsAsVertexMaskDataProvider::Ge
 								BoneIsSelectedRef[BoneIndex] = true;
 							}
 						}
+
+						// Only process first section when unified.
+						if (bUnifiedBoneMap)
+						{
+							break;
+						}
+					}
+
+					// Unified bone map is cross-LOD, so LOD 0 / Section 0 covers all bones. Break the LOD loop too.
+					if (bUnifiedBoneMap)
+					{
+						break;
 					}
 				}
 			}
@@ -387,34 +399,38 @@ FComputeDataProviderRenderProxy* UOptimusSkinWeightsAsVertexMaskDataProvider::Ge
 			if (bDebugDrawIncludedBones)
 			{
 #if WITH_EDITOR
-				FFunctionGraphTask::CreateAndDispatchWhenReady([ WeakThis = TWeakObjectPtr(this)]()
+				ExecuteOnGameThread(UE_SOURCE_LOCATION, [ WeakThis = TWeakObjectPtr(this)]()
 					{
 						if (WeakThis.IsValid())
 						{
 							if (USkeletalMeshComponent* Mesh = WeakThis->SkeletalMesh.Get())
 							{
 								const FReferenceSkeleton& RefSkeleton = Mesh->GetSkinnedAsset()->GetRefSkeleton();
-					
+
 								const TArray<FTransform>& CurrentComponentSpaceBoneMatrix = Mesh->GetComponentSpaceTransforms();
 
-								for (int32 Index = 0 ; Index < CurrentComponentSpaceBoneMatrix.Num(); Index++)
+								for (int32 Index = 0; Index < CurrentComponentSpaceBoneMatrix.Num(); Index++)
 								{
 									int32 ParentIndex = RefSkeleton.GetParentIndex(Index);
-									if (ParentIndex!=INDEX_NONE && WeakThis->CachedSelectedBones.Contains(ParentIndex))
+									if (ParentIndex != INDEX_NONE && WeakThis->CachedSelectedBones.Contains(ParentIndex))
 									{
-										const FTransform& Child =  CurrentComponentSpaceBoneMatrix[Index] * Mesh->GetComponentTransform();
+										const FTransform& Child = CurrentComponentSpaceBoneMatrix[Index] * Mesh->GetComponentTransform();
 										const FTransform& Parent = CurrentComponentSpaceBoneMatrix[ParentIndex] * Mesh->GetComponentTransform();
-										DrawDebugLine(Mesh->GetWorld(), Child.GetLocation(), Parent.GetLocation(), WeakThis->DebugDrawColor, false, -1, SDPG_Foreground);	
+										DrawDebugLine(Mesh->GetWorld(), Child.GetLocation(), Parent.GetLocation(), WeakThis->DebugDrawColor, false, -1, SDPG_Foreground);
 									}
-								}	
+								}
 							}
 						}
-					}, TStatId(), NULL, ENamedThreads::GameThread);	
+					});	
 #endif
 			}
 			
 			
-			Proxy->SkeletalMeshObject = SkeletalMeshObject;
+			if (SkeletalMesh.IsValid() && SkeletalMesh->IsRegistered())
+			{
+				Proxy->SceneInterface = SkeletalMesh->GetScene();
+				Proxy->ComponentId = SkeletalMesh->GetPrimitiveSceneId();
+			}
 			Proxy->SkinWeightProfile = SkinWeightProfile;
 			Proxy->BoneIsSelectedPerSectionPerLod = CachedBoneIsSelectedPerSectionPerLod;
 		}
@@ -427,11 +443,12 @@ FComputeDataProviderRenderProxy* UOptimusSkinWeightsAsVertexMaskDataProvider::Ge
 
 bool FOptimusSkinWeightsAsVertexMaskDataProviderProxy::IsValid(FValidationData const& InValidationData) const
 {
-	if (InValidationData.ParameterStructSize != sizeof(FParameters))
+	FSkeletalMeshObject* SkeletalMeshObject = FSkeletalMeshDeformerHelpers::GetSkeletalMeshObject(SceneInterface, ComponentId);
+	if (!SkeletalMeshObject)
 	{
 		return false;
 	}
-	if (SkeletalMeshObject == nullptr)
+	if (InValidationData.ParameterStructSize != sizeof(FParameters))
 	{
 		return false;
 	}
@@ -439,8 +456,8 @@ bool FOptimusSkinWeightsAsVertexMaskDataProviderProxy::IsValid(FValidationData c
 	FSkeletalMeshRenderData const& SkeletalMeshRenderData = SkeletalMeshObject->GetSkeletalMeshRenderData();
 	FSkeletalMeshLODRenderData const* LodRenderData = &SkeletalMeshRenderData.LODRenderData[LodIndex];
 
-	// this mismatch can happen during map load for one frame sometimes, when predicted lod != actual lod
-	// TODO: avoid the mismatch in the first place, use actual lod to query NumInvocations
+	// This data interface does not support unified dispatch (because bone maps can be per-section) 
+	// so the invocation count has to match the render sections
 	if (LodRenderData->RenderSections.Num() != InValidationData.NumInvocations)
 	{
 		return false;
@@ -468,19 +485,23 @@ bool FOptimusSkinWeightsAsVertexMaskDataProviderProxy::IsValid(FValidationData c
 
 void FOptimusSkinWeightsAsVertexMaskDataProviderProxy::AllocateResources(FRDGBuilder& GraphBuilder, FAllocationData const& InAllocationData)
 {
+	FSkeletalMeshObject* SkeletalMeshObject = FSkeletalMeshDeformerHelpers::GetSkeletalMeshObject(SceneInterface, ComponentId);
 	const int32 LodIndex = SkeletalMeshObject->GetLOD();
 	FSkeletalMeshRenderData const& SkeletalMeshRenderData = SkeletalMeshObject->GetSkeletalMeshRenderData();
 	FSkeletalMeshLODRenderData const* LodRenderData = &SkeletalMeshRenderData.LODRenderData[LodIndex];
-	
-	
-	BoneIsSelectedBuffersPerSection.AddDefaulted(LodRenderData->RenderSections.Num());
-	BoneIsSelectedBufferSRVsPerSection.AddDefaulted(LodRenderData->RenderSections.Num());	
-	
-	for (int32 InvocationIndex = 0 ; InvocationIndex < LodRenderData->RenderSections.Num(); InvocationIndex++)
+	const bool bUnifiedBoneMap = SkeletalMeshRenderData.HasUnifiedBoneMap();
+	const int32 NumUniqueSections = bUnifiedBoneMap ? 1 : LodRenderData->RenderSections.Num();
+
+	BoneIsSelectedBuffersPerSection.AddDefaulted(NumUniqueSections);
+	BoneIsSelectedBufferSRVsPerSection.AddDefaulted(NumUniqueSections);
+
+	for (int32 InvocationIndex = 0 ; InvocationIndex < NumUniqueSections; InvocationIndex++)
 	{
-		int32 NumBones = LodRenderData->RenderSections[InvocationIndex].BoneMap.Num();
-		
-		const TArray<uint32>& BoneIsSelected = BoneIsSelectedPerSectionPerLod[LodIndex][InvocationIndex];
+		const TArray<uint32>& BoneIsSelected = bUnifiedBoneMap ? BoneIsSelectedPerSectionPerLod[0][0] : BoneIsSelectedPerSectionPerLod[LodIndex][InvocationIndex];
+
+		// When using unified bone map, the BoneIsSelected array was built from LOD 0's bone map.
+		// The current LOD may have a different bone count. Use the smaller of the two to avoid OOB.
+		int32 NumBones = FMath::Min(LodRenderData->RenderSections[InvocationIndex].BoneMap.Num(), BoneIsSelected.Num());
 
 		int32 Stride = sizeof(uint32);
 		int32 ByteSize = NumBones * Stride;
@@ -529,6 +550,7 @@ struct FSkinWeightsAsVertexMaskDataInterfacePermutationIds
 
 void FOptimusSkinWeightsAsVertexMaskDataProviderProxy::GatherPermutations(FPermutationData& InOutPermutationData) const
 {
+	FSkeletalMeshObject* SkeletalMeshObject = FSkeletalMeshDeformerHelpers::GetSkeletalMeshObject(SceneInterface, ComponentId);
 	const int32 LodIndex = SkeletalMeshObject->GetLOD();
 	FSkeletalMeshRenderData const& SkeletalMeshRenderData = SkeletalMeshObject->GetSkeletalMeshRenderData();
 	FSkeletalMeshLODRenderData const* LodRenderData = &SkeletalMeshRenderData.LODRenderData[LodIndex];
@@ -563,9 +585,11 @@ void FOptimusSkinWeightsAsVertexMaskDataProviderProxy::GatherPermutations(FPermu
 
 void FOptimusSkinWeightsAsVertexMaskDataProviderProxy::GatherDispatchData(FDispatchData const& InDispatchData)
 {
+	FSkeletalMeshObject* SkeletalMeshObject = FSkeletalMeshDeformerHelpers::GetSkeletalMeshObject(SceneInterface, ComponentId);
 	const int32 LodIndex = SkeletalMeshObject->GetLOD();
 	FSkeletalMeshRenderData const& SkeletalMeshRenderData = SkeletalMeshObject->GetSkeletalMeshRenderData();
 	FSkeletalMeshLODRenderData const* LodRenderData = &SkeletalMeshRenderData.LODRenderData[LodIndex];
+	const bool bUnifiedBoneMap = SkeletalMeshRenderData.HasUnifiedBoneMap();
 
 	FRHIShaderResourceView* NullSRVBinding = GWhiteVertexBufferWithSRV->ShaderResourceViewRHI.GetReference();
 	
@@ -591,6 +615,6 @@ void FOptimusSkinWeightsAsVertexMaskDataProviderProxy::GatherDispatchData(FDispa
 		Parameters.InputWeightIndexSize = WeightBuffer->GetBoneIndexByteSize() | (WeightBuffer->GetBoneWeightByteSize() << 8);
 		Parameters.InputWeightStream = SkinWeightBufferSRV != nullptr ? SkinWeightBufferSRV : NullSRVBinding;
 		Parameters.InputWeightLookupStream = InputWeightLookupStreamSRV != nullptr ? InputWeightLookupStreamSRV : NullSRVBinding;
-		Parameters.BoneIsSelected = BoneIsSelectedBufferSRVsPerSection[InvocationIndex];
+		Parameters.BoneIsSelected = BoneIsSelectedBufferSRVsPerSection[bUnifiedBoneMap ? 0 : InvocationIndex];
 	}
 }

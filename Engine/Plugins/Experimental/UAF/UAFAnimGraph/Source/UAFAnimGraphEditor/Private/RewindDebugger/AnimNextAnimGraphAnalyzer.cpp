@@ -5,6 +5,7 @@
 #include "HAL/LowLevelMemTracker.h"
 #include "Serialization/MemoryReader.h"
 #include "TraceServices/Model/AnalysisSession.h"
+#include "Common/ProviderLock.h"
 #include "AnimNextAnimGraphProvider.h"
 #include "TraceServices/Utils.h"
 #include "StructUtils/PropertyBag.h"
@@ -27,7 +28,7 @@ bool FAnimNextAnimGraphAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOn
 {
 	LLM_SCOPE_BYNAME(TEXT("Insights/FAnimNextAnimGraphAnalyzer"));
 
-	TraceServices::FAnalysisSessionEditScope _(Session);
+	TraceServices::FProviderEditScopeLock ProviderEditScope(Provider);
 
 	const auto& EventData = Context.EventData;
 	switch (RouteId)

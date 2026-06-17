@@ -53,6 +53,26 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <summary>
+		/// Read from the archive reader
+		/// </summary>
+		/// <param name="reader">Source cache reader</param>
+		public UhtMetaDataKey(UhtInputCacheReader reader)
+		{
+			Name = reader.ReadString();
+			Index = reader.ReadInt32();
+		}
+
+		/// <summary>
+		/// Write to the archive writer
+		/// </summary>
+		/// <param name="writer">Destination cache writer</param>
+		public void Write(UhtInputCacheWriter writer)
+		{
+			writer.WriteString(Name);
+			writer.WriteInt32(Index);
+		}
+
+		/// <summary>
 		/// Convert the key to a string
 		/// </summary>
 		/// <returns>String representation</returns>
@@ -72,7 +92,7 @@ namespace EpicGames.UHT.Types
 	/// <summary>
 	/// Comparer for meta data keys
 	/// </summary>
-	class UhtMetaDataKeyComparer : IEqualityComparer<UhtMetaDataKey>, IComparer<UhtMetaDataKey>
+	sealed class UhtMetaDataKeyComparer : IEqualityComparer<UhtMetaDataKey>, IComparer<UhtMetaDataKey>
 	{
 		/// <summary>
 		/// Compare two keys
@@ -185,6 +205,45 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <summary>
+		/// Read from the archive reader
+		/// </summary>
+		/// <param name="reader">Source reader</param>
+		public void Read(UhtInputCacheReader reader)
+		{
+			LineNumber = reader.ReadInt32();
+
+			int count = reader.ReadInt32();
+			for (int index = 0; index < count; index++)
+			{
+				UhtMetaDataKey key = new(reader);
+				string value = reader.ReadString();
+				GetDictionary().Add(key, value);
+			}
+		}
+
+		/// <summary>
+		/// Write to the archive writer
+		/// </summary>
+		/// <param name="writer">Destination cache writer</param>
+		public void Write(UhtInputCacheWriter writer)
+		{
+			writer.WriteInt32(LineNumber);
+			if (Dictionary == null)
+			{
+				writer.WriteInt32(0);
+			}
+			else
+			{
+				writer.WriteInt32(Dictionary.Count);
+				foreach (KeyValuePair<UhtMetaDataKey, string> kvp in Dictionary)
+				{
+					kvp.Key.Write(writer);
+					writer.WriteString(kvp.Value);
+				}
+			}
+		}
+
+		/// <summary>
 		/// Test to see if the meta data object contains no entries
 		/// </summary>
 		/// <returns>True if the meta data object contains no entries</returns>
@@ -199,15 +258,6 @@ namespace EpicGames.UHT.Types
 		public void Clear()
 		{
 			Dictionary?.Clear();
-		}
-
-		/// <summary>
-		/// Copy the elements of the meta data
-		/// </summary>
-		/// <returns>A deep copy of the meta data</returns>
-		public UhtMetaData Clone()
-		{
-			return (UhtMetaData)MemberwiseClone();
 		}
 
 		/// <summary>
@@ -582,7 +632,7 @@ namespace EpicGames.UHT.Types
 					output.Add(new KeyValuePair<string, string>(GetKeyString(kvp.Key), kvp.Value));
 				}
 
-				output.Sort((KeyValuePair<string, string> lhs, KeyValuePair<string, string> rhs) =>
+				output.Sort((lhs, rhs) =>
 				{
 					return StringComparerUE.OrdinalIgnoreCase.Compare(lhs.Key, rhs.Key);
 				});

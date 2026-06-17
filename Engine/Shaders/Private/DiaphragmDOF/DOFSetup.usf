@@ -399,6 +399,8 @@ void SetupCS(
 	uint GroupThreadIndex : SV_GroupIndex,
 	uint2 DispatchThreadId : SV_DispatchThreadID)
 {
+	ResolvedView = ResolveView();
+
 	FDOFSetupParameters Parameters;
 	Parameters.bOutputFullRes = true;
 	Parameters.bOutputHalfRes = true;
@@ -445,6 +447,8 @@ void SetupCS(
 	uint GroupThreadIndex : SV_GroupIndex,
 	uint2 DispatchThreadId : SV_DispatchThreadID)
 {
+	ResolvedView = ResolveView();
+
 	FDOFSetupParameters Parameters;
 	Parameters.bOutputFullRes = true;
 	Parameters.bOutputHalfRes = false;
@@ -477,6 +481,8 @@ void SetupCS(
 	uint GroupThreadIndex : SV_GroupIndex,
 	uint2 DispatchThreadId : SV_DispatchThreadID)
 {
+	ResolvedView = ResolveView();
+
 	FDOFSetupParameters Parameters;
 	Parameters.bOutputFullRes = false;
 	Parameters.bOutputHalfRes = true;

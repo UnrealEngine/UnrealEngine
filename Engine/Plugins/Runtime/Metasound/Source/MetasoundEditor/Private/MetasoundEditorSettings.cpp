@@ -1,9 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "MetasoundEditorSettings.h"
 
-#include "AudioMaterialSlate/AudioMaterialSlateTypes.h"
-#include "AudioWidgetsStyle.h"
-#include "Framework/Notifications/NotificationManager.h"
 #include "Internationalization/Text.h"
 #include "MetasoundDocumentBuilderRegistry.h"
 #include "MetasoundFrontendDocument.h"
@@ -11,7 +8,6 @@
 #include "PlatformInfo.h"
 #include "Styling/AppStyle.h"
 #include "Styling/SlateWidgetStyleAsset.h"
-#include "Widgets/Notifications/SNotificationList.h"
 #include "UObject/UnrealType.h"
 
 
@@ -39,10 +35,53 @@ UMetasoundEditorSettings::UMetasoundEditorSettings(const FObjectInitializer& Obj
 	WaveTablePinTypeColor = FLinearColor(0.580392f, 0.0f, 0.827450f, 1.0f);		// purple
 
 	NativeNodeTitleColor = FLinearColor(0.4f, 0.85f, 0.35f, 1.0f);				// pale green
-	AssetReferenceNodeTitleColor = FLinearColor(0.047f, 0.686f, 0.988f);		// sky blue
 	InputNodeTitleColor = FLinearColor(0.168f, 1.0f, 0.7294f);					// sea foam
 	OutputNodeTitleColor = FLinearColor(1.0f, 0.878f, 0.1686f);					// yellow
 	VariableNodeTitleColor = FLinearColor(0.211f, 0.513f, 0.035f);				// copper
+}
+
+void UMetasoundEditorSettings::AddRecentlyUsedMetaSoundsGraphAction(FString&& ActionKey)
+{
+	const int32 ExistingIndex = RecentMetaSoundsGraphActions.Find(ActionKey);
+	if (ExistingIndex != INDEX_NONE)
+	{
+		RecentMetaSoundsGraphActions.RemoveAt(ExistingIndex, EAllowShrinking::No);
+	}
+	else if (RecentMetaSoundsGraphActions.Num() >= MaxRecentEntries)
+	{
+		RecentMetaSoundsGraphActions.RemoveAt(0, RecentMetaSoundsGraphActions.Num() - MaxRecentEntries + 1, EAllowShrinking::No);
+	}
+	RecentMetaSoundsGraphActions.Emplace(ActionKey);
+
+	SaveConfig();
+}
+
+int32 UMetasoundEditorSettings::FindRecentlyUsedMetaSoundsGraphAction(const FString& ActionKey) const
+{
+	return RecentMetaSoundsGraphActions.Find(ActionKey);
+}
+
+void UMetasoundEditorSettings::AddFavoriteMetaSoundsGraphAction(FString&& ActionKey)
+{
+	bool bAlreadyFavorite = false;
+	FavoriteMetaSoundsGraphActions.Emplace(ActionKey, &bAlreadyFavorite);
+	if (!bAlreadyFavorite)
+	{
+		SaveConfig();
+	}
+}
+
+void UMetasoundEditorSettings::RemoveFavoriteMetaSoundsGraphAction(const FString& ActionKey)
+{
+	if (FavoriteMetaSoundsGraphActions.Remove(ActionKey) > 0)
+	{
+		SaveConfig();
+	}
+}
+
+bool UMetasoundEditorSettings::IsFavoriteMetaSoundsGraphAction(const FString& ActionKey) const
+{
+	return FavoriteMetaSoundsGraphActions.Contains(ActionKey);
 }
 
 #if WITH_EDITOR
@@ -58,7 +97,12 @@ void UMetasoundEditorSettings::PostEditChangeProperty(FPropertyChangedEvent& Pro
 			Settings->OverrideTargetPageSettings(GetPageForAudition());
 		}
 	}
+	else if (PropertyName == GET_MEMBER_NAME_CHECKED(UMetasoundEditorSettings, MaxRecentEntries))
+	{
+		MaxRecentEntries = FMath::Min(MaxRecentEntries, MaxRecentEntriesEver);
+	}
 }
+
 void UMetasoundEditorSettings::SetAuditionPageMode(EAuditionPageMode InMode)
 {
 	AuditionPageMode = InMode;

@@ -4,10 +4,13 @@
 
 #include "PCGCommon.h"
 #include "PCGNode.h"
+#include "PCGPin.h"
 #include "PCGSettings.h"
+#include "Concepts/UEnum.h"
 #include "Data/PCGToolData.h"
 #include "Editor/PCGGraphCustomization.h"
 #include "Graph/PCGStackContext.h"
+#include "Helpers/PCGAssetHelpers.h"
 #include "Helpers/PCGGraphParameterExtension.h"
 
 #if WITH_EDITOR
@@ -17,6 +20,7 @@
 #include "ComputeFramework/ComputeGraphInstance.h"
 #include "StructUtils/PropertyBag.h"
 #include "UObject/ObjectPtr.h"
+#include "UObject/PerPlatformProperties.h"
 
 #include "PCGGraph.generated.h"
 
@@ -26,6 +30,7 @@ struct FAssetData;
 struct FPCGCompilerDiagnostics;
 class UPCGGraphInterface;
 class UPCGGraphCompilationData;
+class UPCGUserParametersData;
 #if WITH_EDITOR
 class UPCGEditorGraph;
 struct FEdGraphPinType;
@@ -46,6 +51,7 @@ enum class EPCGGraphParameterEvent
 	MultiplePropertiesAdded,
 	UndoRedo,
 	CategoryChanged,
+	MetadataModified,
 	None
 };
 
@@ -55,6 +61,17 @@ DECLARE_MULTICAST_DELEGATE_OneParam(FOnPCGGraphStructureChanged, UPCGGraphInterf
 DECLARE_MULTICAST_DELEGATE_ThreeParams(FOnPCGGraphParametersChanged, UPCGGraphInterface* /*Graph*/, EPCGGraphParameterEvent /*ChangeType*/, FName /*ChangedPropertyName*/);
 DECLARE_MULTICAST_DELEGATE_TwoParams(FOnPCGNodeSourceCompiled, const UPCGNode*, const FPCGCompilerDiagnostics&);
 #endif // WITH_EDITOR
+
+UENUM()
+enum class EPCGGraphUsage
+{
+	/** Used for graphs running on pcg components. */
+	Standard,
+	/** Used for standalone graphs that generate asset(s) and can be run from the content browser. */
+	Asset,
+	/** Used for standalone graphs that affect the currently loaded level and can be run from the content browser. */
+	Level
+};
 
 /**
 * Extended version of FInstancedPropertyBag, to support overrides and have a custom UI for it
@@ -103,6 +120,41 @@ public:
 	TSet<FGuid> PropertiesIDsOverridden;
 };
 
+/**
+ * Struct used to restore graph editor per document settings
+ */
+USTRUCT()
+struct FPCGGraphDocumentInfo
+{
+	GENERATED_BODY()
+
+	/** Edited object */
+	UPROPERTY()
+	FSoftObjectPath EditedObjectPath;
+
+	/** Saved view position */
+	UPROPERTY()
+	FVector2f SavedViewOffset = FVector2f::ZeroVector;
+
+	/** Saved zoom amount */
+	UPROPERTY()
+	float SavedZoomAmount = -1.0f;
+
+	FPCGGraphDocumentInfo() = default;
+
+	FPCGGraphDocumentInfo(UObject* InEditedObject, const FVector2f& InSavedViewOffset, float InSavedZoomAmount)
+		: EditedObjectPath(InEditedObject)
+		, SavedViewOffset(InSavedViewOffset)
+		, SavedZoomAmount(InSavedZoomAmount)
+	{
+	}
+
+	friend bool operator==(const FPCGGraphDocumentInfo& LHS, const FPCGGraphDocumentInfo& RHS)
+	{
+		return LHS.EditedObjectPath == RHS.EditedObjectPath && LHS.SavedViewOffset == RHS.SavedViewOffset && LHS.SavedZoomAmount == RHS.SavedZoomAmount;
+	}
+};
+
 UCLASS(MinimalAPI, BlueprintType, Abstract, ClassGroup = (Procedural))
 class UPCGGraphInterface : public UObject
 {
@@ -131,6 +183,11 @@ public:
 	/** A graph interface is equivalent to another graph interface if they are the same (same ptr), or if they have the same graph. Will be overridden when graph instance supports overrides. */
 	UE_API virtual bool IsEquivalent(const UPCGGraphInterface* Other) const;
 
+	/** Construct a data that will contain a copy of the UserParameters, in order to freeze them while executing a graph. */
+	UE_API UPCGUserParametersData* ConstructUserParametersData(FPCGContext* InContext) const;
+
+	UE_API virtual FText GetDisplayName() const;
+
 #if WITH_EDITOR
 	FOnPCGGraphChanged OnGraphChangedDelegate;
 	FOnPCGGraphParametersChanged OnGraphParametersChangedDelegate;
@@ -139,12 +196,17 @@ public:
 	virtual TOptional<FText> GetTitleOverride() const { return bOverrideTitle ? Title : TOptional<FText>(); }
 	virtual TOptional<FLinearColor> GetColorOverride() const { return bOverrideColor ? Color : TOptional<FLinearColor>(); }
 	virtual TOptional<FPCGGraphToolData> GetGraphToolData() const { return {}; }
-
+	
 	UE_API static bool IsStandaloneGraphAsset(const FAssetData& InAssetData);
+	UE_API static EPCGGraphUsage GetGraphUsage(const FAssetData& InAssetData);
 
 	UFUNCTION()
 	UE_API bool IsStandaloneGraph() const;
 
+	UE_API EPCGGraphUsage GetGraphUsage() const;
+
+	UFUNCTION()
+	UE_API virtual UObject* GetUserParameterHierarchyRoot() const; 
 protected:
 	/** By default export to library is visible only for graph that are assets, but can be enabled/disabled if needed. */
 	UFUNCTION()
@@ -186,6 +248,10 @@ public:
 	/** When enabled and standalone, it adds the action in the asset explorer to trigger a generation. Invisible, to be set in the CDO of child class to disable. */
 	UPROPERTY(AssetRegistrySearchable, meta = (PCGNoHash))
 	bool bExposeGenerationInAssetExplorer = true;
+
+	/** Set of documents that were being edited in this pcg graph, so we can open them right away */
+	UPROPERTY()
+	TArray<FPCGGraphDocumentInfo> LastEditedDocuments;
 #endif
 
 	template <typename T>
@@ -194,7 +260,7 @@ public:
 		const FInstancedPropertyBag* UserParameters = GetUserParametersStruct();
 		check(UserParameters);
 
-		if constexpr (std::is_enum_v<T> && StaticEnum<T>())
+		if constexpr (UE::CUEnum<T>)
 		{
 			return FPCGGraphParameterExtension::GetGraphParameter<T>(*UserParameters, PropertyName, StaticEnum<T>());
 		}
@@ -213,7 +279,7 @@ public:
 		check(UserParameters);
 
 		EPropertyBagResult Result;
-		if constexpr (std::is_enum_v<T> && StaticEnum<T>())
+		if constexpr (UE::CUEnum<T>)
 		{
 			Result = FPCGGraphParameterExtension::SetGraphParameter(*UserParameters, PropertyName, Value, StaticEnum<T>());
 		}
@@ -269,6 +335,7 @@ class UPCGGraph : public UPCGGraphInterface
 	friend class FPCGEditor;
 	friend class FPCGEditorModule;
 	friend class FPCGSubgraphHelpers;
+	friend class FPCGAssetHelpers;
 #endif // WITH_EDITOR
 	friend class UPCGSubgraphSettings;
 
@@ -278,9 +345,16 @@ public:
 	UE_API UPCGGraph(const FObjectInitializer& ObjectInitializer);
 	/** ~Begin UObject interface */
 	UE_API virtual void PostLoad() override;
+	UE_API virtual void PostInitProperties() override;
+	UE_API virtual void PostDuplicate(bool bDuplicateForPIE) override;
+	UE_API virtual void PostEditImport() override;
 	UE_API virtual bool IsEditorOnly() const override;
+	UE_API virtual bool NeedsLoadForTargetPlatform(const ITargetPlatform* TargetPlatform) const override;
+	UE_API virtual void Serialize(FArchive& Ar) override;
 
 #if WITH_EDITOR
+	UE_API void SetupEditorData();
+	
 	UE_API virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) override;
 	static UE_API void DeclareConstructClasses(TArray<FTopLevelAssetPath>& OutConstructClasses, const UClass* SpecificSubclass);
 #endif
@@ -294,19 +368,42 @@ public:
 	UE_API virtual void PostEditUndo() override;
 	
 	virtual TOptional<FPCGGraphToolData> GetGraphToolData() const override { return ToolData; }
+
+	virtual TSubclassOf<UPCGGraph> GetEmbeddedSubgraphClass() const { return UPCGGraph::StaticClass(); }
+
+	UE_API UPCGGraph* AddNewEmbeddedSubgraph();
+	UE_API void DeleteEmbeddedSubgraph(UPCGGraph* InEmbeddedSubgraph);
 #endif
+	UE_API bool ContainsEmbeddedSubgraph(UPCGGraph* InEmbeddedSubgraph) const;
+	UE_API void DuplicateEmbeddedSubgraphs(const TArray<UPCGGraph*>& InEmbeddedSubgraphs, TMap<UPCGGraph*, UPCGGraph*>& OutDuplicatedGraphs);
+
+	virtual bool SupportsEmbeddedSubgraphs() const { return !IsEmbeddedSubgraph(); }
+	UPCGGraph* GetEmbeddedParentGraph() const { return GetTypedOuter<UPCGGraph>(); }
+
+	UFUNCTION()
+	bool IsEmbeddedSubgraph() const { return !!GetEmbeddedParentGraph(); }
+	
+	const TArray<TObjectPtr<UPCGGraph>> GetEmbeddedSubgraphs() { return EmbeddedSubgraphs; }
+
 	/** ~End UObject interface */
 
 	/** ~Begin UPCGGraphInterface interface */
 	virtual UPCGGraph* GetGraph() override { return this; }
 	virtual const UPCGGraph* GetGraph() const override { return this; }
+#if WITH_EDITOR
+	virtual UObject* GetUserParameterHierarchyRoot() const override { return UserParameterHierarchyRoot; }
+#endif
 	/** ~End UPCGGraphInterface interface */
 
-	// Default grid size for generation. For hierarchical generation, nodes outside of grid size graph ranges will generate on this grid.
-	EPCGHiGenGrid GetDefaultGrid() const { ensure(IsHierarchicalGenerationEnabled()); return HiGenGridSize; }
+	/** Default grid for generation. For hierarchical generation, nodes outside of grid size graph ranges will generate on this grid. */
+	UE_API EPCGHiGenGrid GetDefaultGrid() const;
+
+	/** Default grid size for generation. For hierarchical generation, nodes outside of grid size graph ranges will generate on this grid. */
 	UE_API uint32 GetDefaultGridSize() const;
-	bool IsHierarchicalGenerationEnabled() const { return bUseHierarchicalGeneration; }
-	bool Use2DGrid() const { return bUse2DGrid; }
+
+	UE_API bool IsHierarchicalGenerationEnabled() const;
+	UE_API bool Use2DGrid() const;
+
 	bool HasDefaultConstructedInputs() const { return bHasDefaultConstructedInputs; }
 
 	using FComputeGraphInstanceKey = TPair</*GridSize*/uint32, /*Compute graph index*/int32>;
@@ -322,26 +419,31 @@ public:
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = AssetInfo, AssetRegistrySearchable, meta=(PCGNoHash))
 	FText Category;
 
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = AssetInfo, AssetRegistrySearchable, meta=(PCGNoHash))
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = AssetInfo, AssetRegistrySearchable, meta=(Multiline, PCGNoHash))
 	FText Description;
 
 	/** Marks the graph to be not refreshed automatically when the landscape changes, even if it is used. */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Settings|Advanced", meta=(PCGNoHash, EditCondition="!IsStandaloneGraph()", EditConditionHides))
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Settings|Advanced", meta=(PCGNoHash, EditCondition="!IsStandaloneGraph() && !IsEmbeddedSubgraph()", EditConditionHides))
 	bool bIgnoreLandscapeTracking = false;
 
 	UPROPERTY(EditAnywhere, Category = Customization, meta=(PCGNoHash, EditCondition="ShowGraphCustomization()", EditConditionHides))
 	FPCGGraphEditorCustomization GraphCustomization;
 
 	/** Contains the data relevant for PCG Editor Mode usage. */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = AssetInfo, AssetRegistrySearchable, meta=(PCGNoHash))
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = AssetInfo, AssetRegistrySearchable, meta=(PCGNoHash, EditCondition="ShowToolData()", EditConditionHides))
 	FPCGGraphToolData ToolData;
 
-	/** When enabled, this graph can be executed outside of the world using an editor execution source. */
+	/** Controls whether a graph can be executed outside of the context of a PCG actor/entity, e.g. run on for asset or level workflows. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = AssetInfo, AssetRegistrySearchable, meta = (PCGNoHash, EditCondition = "CanToggleStandaloneGraph()", EditConditionHides))
+	EPCGGraphUsage GraphUsageContext = EPCGGraphUsage::Standard;
+
+	/** When enabled, this graph can be executed outside of the world using an editor execution source. */
+	UE_DEPRECATED(5.8, "Use GraphUsageContext instead.")
+	UPROPERTY(BlueprintReadWrite, Category = AssetInfo, meta = (PCGNoHash, DeprecatedProperty, DeprecationMessage = "Deprecated in favor of GraphUsageContext"))
 	bool bIsStandaloneGraph = false;
 #endif
 
-	UPROPERTY(EditAnywhere, Category = "Settings|Advanced", meta=(EditCondition="!IsStandaloneGraph()", EditConditionHides))
+	UPROPERTY(EditAnywhere, Category = "Settings|Advanced", meta=(EditCondition="!IsStandaloneGraph() && !IsEmbeddedSubgraph()", EditConditionHides))
 	bool bLandscapeUsesMetadata = true;
 
 	/** Creates a node using the given settings interface. Does not manage ownership - done outside of this method. */
@@ -386,6 +488,16 @@ public:
 	UFUNCTION(BlueprintCallable, Category = Graph)
 	UPCGNode* GetOutputNode() const { return OutputNode; }
 
+	/** Returns the default graph input pins (from the input node), which exclude the parameter pins, execution dependency pin, etc. */
+	UE_API TArray<FPCGPinProperties> DefaultInputPinProperties() const;
+
+	/** Returns the default graph output pins (from the input node), which exclude the parameter pins, execution dependency pin, etc. */
+	UE_API TArray<FPCGPinProperties> DefaultOutputPinProperties() const;
+
+	/** Returns all the edges of the graph */
+	UFUNCTION(BlueprintCallable, Category = Graph)
+	UE_API TArray<UPCGEdge*> GetAllEdges() const;
+
 	/** Duplicate a given node by creating a new node with the same settings and properties, but without any edges and add it to the graph */
 	UE_API TObjectPtr<UPCGNode> ReconstructNewNode(const UPCGNode* InNode);
 
@@ -425,16 +537,21 @@ public:
 	/** Returns all parent grid sizes for the given child grid size, calculated by inspecting nodes. */
 	UE_API void GetParentGridSizes(const uint32 InChildGridSize, PCGHiGenGrid::FSizeArray& OutParentGridSizes) const;
 
-	/** Returns exponential on grid size, which represents a shift in the grid */
-	uint32 GetGridExponential() const { return HiGenExponential; }
+	/** Returns multiplier on grid size. */
+	double GetGridSizeMultiplier() const { return PCGHiGenGrid::SanitizeGridSizeMultiplier(HiGenGridSizeMultiplier); }
 
-	/** Gets generation radius from grid, considering grid exponential. */
-	UE_API double GetGridGenerationRadiusFromGrid(EPCGHiGenGrid Grid) const;
+	/** Gets generation radius from grid, considering grid size multiplier. */
+	UE_API double GetGridGenerationRadiusFromGrid(uint32 Grid) const;
 
-	/** Gets cleanup radius from grid, considering grid exponential. */
-	UE_API double GetGridCleanupRadiusFromGrid(EPCGHiGenGrid Grid) const;
+	/** Gets cleanup radius from grid, considering grid size multiplier. */
+	UE_API double GetGridCleanupRadiusFromGrid(uint32 Grid) const;
+
+	/** Allows executing runtime PCG graphs without partition actors and local PCG components. */
+	bool UseActorComponentlessGeneration() const;
 
 #if WITH_EDITOR
+	UPCGEditorGraph* GetEditorGraph() const { return PCGEditorGraph; }
+
 	/** Can be overriden by child class to disable debug globally on all settings. */
 	virtual bool ShouldDisplayDebuggingProperties() const { return true; };
 	
@@ -459,10 +576,13 @@ public:
 	UE_API void RemoveExtraEditorNode(const UObject* InNode);
 
 	bool IsInspecting() const { return bIsInspecting; }
-	void EnableInspection(const FPCGStack& InInspectedStack) { bIsInspecting = true; InspectedStack = InInspectedStack; }
-	void DisableInspection() { bIsInspecting = false; InspectedStack = FPCGStack(); }
+	UE_API void EnableInspection(const FPCGStack& InInspectedStack);
+	UE_API void DisableInspection();
 	bool DebugFlagAppliesToIndividualComponents() const { return bDebugFlagAppliesToIndividualComponents; }
-	const FPCGStack& GetInspectedStack() const { return InspectedStack; }
+	UE_API bool IsSameInspectedStack(const FPCGStack& InOtherStack) const;
+
+	UE_DEPRECATED(5.8, "Compare using the IsSameInspectedStack method.")
+	UE_API FPCGStack GetInspectedStack() const;
 	
 	/** Instruct the graph compiler to cache the relevant permutations of this graph. */
 	UE_API bool PrimeGraphCompilationCache();
@@ -474,11 +594,20 @@ public:
 
 	/** Overridable function for child classes to have a graph-wide node title sanitization when the title of a node changes. Returns true if the title have changed. */
 	virtual bool SanitizeNodeTitle(FName& InOutTitle, const UPCGNode* InNode) const { return false; }
+
+	UE_API const TArray<TSubclassOf<UObject>>& GetChangeTrackingIgnoredClasses() const;
 #endif
 
 #if WITH_EDITOR
-	UE_API FPCGSelectionKeyToSettingsMap GetTrackedActorKeysToSettings() const;
-	UE_API void GetTrackedActorKeysToSettings(FPCGSelectionKeyToSettingsMap& OutKeysToSettings, TArray<TObjectPtr<const UPCGGraph>>& OutVisitedGraphs) const;
+	UE_API FPCGSelectionKeyToSettingsMap GetTrackedSelectionKeysToSettings() const;
+	UE_API void GetTrackedSelectionKeysToSettings(FPCGSelectionKeyToSettingsMap& OutKeysToSettings, TArray<TObjectPtr<const UPCGGraph>>& OutVisitedGraphs) const;
+	UE_API bool UpdateTrackedSelectionKeys(FPCGSelectionKeyToSettingsMap& InExistingKeys, FPCGSelectionKeyToSettingsMap& InOutUpdatedKeys, TArray<FPCGSelectionKey>* OptionalChangedKeys) const;
+
+	UE_DEPRECATED(5.8, "Use GetTrackedSelectionKeysToSettings instead")
+	FPCGSelectionKeyToSettingsMap GetTrackedActorKeysToSettings() const { return GetTrackedSelectionKeysToSettings(); }
+
+	UE_DEPRECATED(5.8, "Use GetTrackedSelectionKeysToSettings instead")
+	void GetTrackedActorKeysToSettings(FPCGSelectionKeyToSettingsMap& OutKeysToSettings, TArray<TObjectPtr<const UPCGGraph>>& OutVisitedGraphs) const { GetTrackedSelectionKeysToSettings(OutKeysToSettings, OutVisitedGraphs); }
 #endif
 
 	/** Size of grid on which this node should be executed. Nodes execute at the minimum of all input grid sizes. */
@@ -487,16 +616,28 @@ public:
 	TObjectPtr<UPCGGraphCompilationData> GetCookedCompilationData() { return CookedCompilationData; }
 	const TObjectPtr<UPCGGraphCompilationData> GetCookedCompilationData() const { return CookedCompilationData; }
 
+	/** Returns true if ShouldCook is enabled for the default or any per-platform override. When false, the graph is effectively editor-only and will be excluded from all cooked builds. */
+	bool AnyPlatformShouldCook() const;
+
+	/** Per-target cook decision for this graph. Embedded subgraphs inherit from their parent. */
+	UE_API bool ShouldCookForPlatform(const ITargetPlatform* TargetPlatform) const;
+
 protected:
 #if WITH_EDITOR
 	UFUNCTION()
-	virtual bool CanToggleStandaloneGraph() const { return true; }
+	virtual bool CanToggleStandaloneGraph() const { return !IsEmbeddedSubgraph(); }
 
 	UFUNCTION()
 	virtual bool SupportHierarchicalGeneration() const { return !IsStandaloneGraph(); }
 
 	UFUNCTION()
-	virtual bool ShowGraphCustomization() const { return true; }
+	virtual bool CanEditHierarchicalGeneration() const { return SupportHierarchicalGeneration() && !IsEmbeddedSubgraph(); }
+
+	UFUNCTION()
+	virtual bool ShowGraphCustomization() const { return !IsEmbeddedSubgraph(); }
+
+	UFUNCTION()
+	virtual bool ShowToolData() const { return !IsEmbeddedSubgraph(); }
 
 	virtual bool IsTemplatePropertyEnabled() const override { return IsAsset(); }
 
@@ -549,11 +690,19 @@ protected:
 
 	// Editor graph created from PCG Editor but owned by this, reference is collected using AddReferencedObjects
 	TObjectPtr<UPCGEditorGraph> PCGEditorGraph = nullptr;
+	
+	UPROPERTY(meta=(PCGNoHash))
+	TObjectPtr<UObject> UserParameterHierarchyRoot;
+
+	UE_API void OnUserParameterHierarchyModified();
 #endif // WITH_EDITORONLY_DATA
 
 	// Parameters
-	UPROPERTY(EditAnywhere, Category = "Graph Parameters", DisplayName = "Parameters", meta = (NoResetToDefault, DefaultType = "EPropertyBagPropertyType::Double", IsPinTypeAccepted = "UserParametersIsPinTypeAccepted", CanRemoveProperty = "UserParametersCanRemoveProperty", ChildRowFeatures = "Extended"))
+	UPROPERTY(EditAnywhere, Category = "Graph Parameters", DisplayName = "Parameters", meta = (NoResetToDefault, DefaultType = "EPropertyBagPropertyType::Double", IsPinTypeAccepted = "UserParametersIsPinTypeAccepted", CanRemoveProperty = "UserParametersCanRemoveProperty", ChildRowFeatures = "Extended", PropertyBagSchemaClass="/Script/PCGEditor.PCGGraphParametersSchema"))
 	FInstancedPropertyBag UserParameters;
+
+	UPROPERTY()
+	TArray<TObjectPtr<UPCGGraph>> EmbeddedSubgraphs;
 
 #if WITH_EDITOR
 	UFUNCTION(BlueprintInternalUseOnly)
@@ -565,21 +714,21 @@ protected:
 
 	UE_API virtual FInstancedPropertyBag* GetMutableUserParametersStruct() override;
 
-	UPROPERTY(EditAnywhere, Category = Settings, meta=(EditCondition="SupportHierarchicalGeneration", EditConditionHides))
+	UPROPERTY(EditAnywhere, Category = Settings, meta=(EditCondition="CanEditHierarchicalGeneration()", EditConditionHides))
 	bool bUseHierarchicalGeneration = false;
 
-	UPROPERTY(EditAnywhere, Category = Settings, meta = (DisplayName = "HiGen Default Grid Size", EditCondition = "SupportHierarchicalGeneration && bUseHierarchicalGeneration", EditConditionHides))
+	UPROPERTY(EditAnywhere, Category = Settings, meta = (DisplayName = "HiGen Default Grid Size", EditCondition = "CanEditHierarchicalGeneration() && bUseHierarchicalGeneration", EditConditionHides))
 	EPCGHiGenGrid HiGenGridSize = EPCGHiGenGrid::Grid256;
 
-	/** Shifts the grid sizes upwards based on the value, which allows to use larger grids. A value of 1 will effectively use the graph's Grid-400 values x 2 for the actual Grid-800 sizes and so on. */
-	UPROPERTY(EditAnywhere, Category = Settings, meta = (ClampMax = "10", DisplayName = "HiGen Grid Size Exponent", EditCondition = "SupportHierarchicalGeneration && bUseHierarchicalGeneration", EditConditionHides))
-	uint32 HiGenExponential = 0;
+	/** Scales the grid sizes allowing to use larger or smaller grids than those provided out of the box. Can be useful to align generation to other grids in the world. */
+	UPROPERTY(EditAnywhere, Category = Settings, meta = (DisplayName = "HiGen Grid Size Multiplier", EditCondition = "SupportHierarchicalGeneration && bUseHierarchicalGeneration", EditConditionHides))
+	double HiGenGridSizeMultiplier = 1.0;
 
-	UPROPERTY(EditAnywhere, Category = Settings, meta = (DisplayName = "2D Grid", EditCondition = "SupportHierarchicalGeneration && bUseHierarchicalGeneration", EditConditionHides))
+	UPROPERTY(EditAnywhere, Category = Settings, meta = (DisplayName = "2D Grid", EditCondition = "CanEditHierarchicalGeneration() && bUseHierarchicalGeneration", EditConditionHides))
 	bool bUse2DGrid = true;
 
 	/** Controls whether the default pins (In, ...) are provided data on top-level graphs automatically. Note this will eventually change to be turned off by default. */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta=(EditCondition="!IsStandaloneGraph()", EditConditionHides))
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta=(EditCondition="!IsStandaloneGraph() && !IsEmbeddedSubgraph()", EditConditionHides))
 	bool bHasDefaultConstructedInputs = true;
 
 	/** Execution grid size for nodes. */
@@ -588,7 +737,7 @@ protected:
 	/** All execution grid sizes for nodes (node grid size and all parent grid sizes that it depends on). */
 	mutable TMap<const UPCGNode*, PCGHiGenGrid::FSizeArray> NodeToAllGridSizes;
 
-	mutable FRWLock NodeToGridSizeLock;
+	mutable PCG::FSharedLock NodeToGridSizeLock;
 
 	struct FGridInfo
 	{
@@ -599,18 +748,28 @@ protected:
 	/** Cached information about higen grids present in graph. */
 	mutable TOptional<FGridInfo> CachedGridInfo;
 	mutable TMap<uint32, PCGHiGenGrid::FSizeArray> ChildGridSizeToParentGridSizes;
-	mutable FCriticalSection CachedGridInfoLock;
+	mutable PCG::FLock CachedGridInfoLock;
 
-	/** Sets whether this graph is marked as editor-only; note that the IsEditorOnly call depends on the local graph value and the value in all subgraphs, recursively. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Cooking, meta=(EditCondition="!IsStandaloneGraph()", EditConditionHides))
-	bool bIsEditorOnly = false;
+	/**
+	 * Controls whether this PCG graph is included when cooking for each platform.
+	 * If disabled, the graph and all of its compiled data (compute graphs, kernel sources, pins, nodes, edges)
+	 * will be stripped from cooked builds. Any PCG components or graph instances that reference this graph
+	 * will also be excluded from cooking.
+	 *
+	 * Not exposed on embedded subgraphs: the cook decision is inherited from the parent graph.
+	 */
+	UPROPERTY(EditAnywhere, Category = Cooking, meta=(EditCondition="!IsStandaloneGraph() && !IsEmbeddedSubgraph()", EditConditionHides))
+	FPerPlatformBool ShouldCook = true;
 
 #if WITH_EDITORONLY_DATA
 	/** When true the Debug flag in the graph editor will display debug information contextually for the selected debug object. Otherwise
 	* debug information is displayed for all components using a graph (requires regenerate).
 	*/
-	UPROPERTY(EditAnywhere, Category = Debug, meta=(EditCondition="!IsStandaloneGraph()", EditConditionHides))
+	UPROPERTY(EditAnywhere, Category = Debug, meta=(EditCondition="!IsStandaloneGraph() && !IsEmbeddedSubgraph()", EditConditionHides))
 	bool bDebugFlagAppliesToIndividualComponents = true;
+
+	UPROPERTY(EditAnywhere, Category = ChangeTracking, DisplayName = "Ignored Classes", meta = (EditCondition = "!IsEmbeddedSubgraph()", EditConditionHides))
+	TArray<TSubclassOf<UObject>> ChangeTrackingIgnoredClasses;
 #endif // WITH_EDITORONLY_DATA
 
 	/**
@@ -619,6 +778,16 @@ protected:
 	 */
 	UPROPERTY()
 	TObjectPtr<UPCGGraphCompilationData> CookedCompilationData = nullptr;
+
+private:
+#if WITH_EDITORONLY_DATA
+	/** Cached pin data to get type information without loading. */
+	UPROPERTY(AssetRegistrySearchable)
+	FPCGAssetCachedPins CachedPins;
+
+	/** Builds and returns list of pins as visible for graph creation purposes. */
+	FPCGAssetCachedPins BuildCachedPins() const;
+#endif // WITH_EDITORONLY_DATA
 
 public:
 	virtual const FInstancedPropertyBag* GetUserParametersStruct() const override { return &UserParameters; }
@@ -629,8 +798,26 @@ public:
 	// Best used on a brand new PCG Graph.
 	UE_API EPropertyBagAlterationResult AddUserParameters(const TArray<FPropertyBagPropertyDesc>& InDescs, const UPCGGraph* InOptionalOriginalGraph = nullptr);
 
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Runtime Generation", meta=(EditCondition = "!IsStandaloneGraph()", EditConditionHides))
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Runtime Generation", meta=(EditCondition = "!IsStandaloneGraph() && !IsEmbeddedSubgraph()", EditConditionHides))
 	FPCGRuntimeGenerationRadii GenerationRadii;
+
+	// @todo_pcg: This could be on by default/hidden and graphs which need actors/actor-components could create a target actor on demand when necessary.
+	/** [EXPERIMENTAL] Avoids creating partition actors and local PCG components. Any functionality which depends on a target actor/component are not supported in this mode. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Runtime Generation|Advanced", meta=(EditCondition = "!IsStandaloneGraph() && !IsEmbeddedSubgraph()", EditConditionHides))
+	bool bUseActorComponentlessGeneration = false;
+
+	/** Console variable names that trigger a runtime PCG refresh of this graph when any of their values change. Disabled in shipping game builds. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Runtime Generation", meta=(EditCondition = "!IsStandaloneGraph() && !IsEmbeddedSubgraph()", EditConditionHides))
+	TArray<FString> ConsoleVariablesTriggeringRefresh;
+
+	/** Auto-refresh on render-state events: viewport resize, component re-register, scene material change, preview platform change, fast-geo recreate.
+	 *  Disable for slow CPU-generated graphs that should survive incidental render-state churn. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Runtime Generation", meta=(EditCondition = "!IsStandaloneGraph() && !IsEmbeddedSubgraph()", EditConditionHides))
+	bool bAutoRefreshOnRenderStateRefresh = true;
+
+	/** Auto-refresh when engine scalability settings or the pcg.Quality CVar change. Disable for slow CPU-generated graphs that shouldn't tear down on quality toggles. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Runtime Generation", meta=(EditCondition = "!IsStandaloneGraph() && !IsEmbeddedSubgraph()", EditConditionHides))
+	bool bAutoRefreshOnQualitySettingsChanged = true;
 
 	UE_API virtual void OnGraphParametersChanged(EPCGGraphParameterEvent InChangeType, FName InChangedPropertyName) override;
 
@@ -667,7 +854,25 @@ private:
 	bool bUserPausedNotificationsInGraphEditor = false;
 	bool bIsInspecting = false;
 	FPCGStack InspectedStack;
+	mutable PCG::FSharedLock InspectionStateLock;
 #endif // WITH_EDITOR
+
+	// Deprecated section
+public:
+	UE_DEPRECATED(5.8, "Use version that takes uint32 grid size instead")
+	double GetGridGenerationRadiusFromGrid(EPCGHiGenGrid Grid) const { return GetGridGenerationRadiusFromGrid(PCGHiGenGrid::GridToGridSize(Grid)); }
+	UE_DEPRECATED(5.8, "Use version that takes uint32 grid size instead")
+	double GetGridCleanupRadiusFromGrid(EPCGHiGenGrid Grid) const { return GetGridCleanupRadiusFromGrid(PCGHiGenGrid::GridToGridSize(Grid)); }
+	UE_DEPRECATED(5.8, "Use GetGridSizeMultiplier instead")
+	uint32 GetGridExponential() const { return FMath::RoundToInt(FMath::Log2(FMath::Max(HiGenGridSizeMultiplier, UE_KINDA_SMALL_NUMBER))); }
+	UE_DEPRECATED(5.8, "Use ShouldCook instead")
+	UPROPERTY()
+	bool bIsEditorOnly = false;
+protected:
+	UE_DEPRECATED(5.8, "Use HiGenGridSizeMultiplier instead")
+	UPROPERTY()
+	uint32 HiGenExponential = 0;
+
 };
 
 UCLASS(MinimalAPI, BlueprintType, ClassGroup = (Procedural), hidecategories = (Object))
@@ -686,6 +891,7 @@ public:
 	UE_API virtual void PostEditImport() override;
 	UE_API virtual void BeginDestroy() override;
 	virtual bool IsEditorOnly() const override { return GetGraph() && GetGraph()->IsEditorOnly(); }
+	UE_API virtual bool NeedsLoadForTargetPlatform(const ITargetPlatform* TargetPlatform) const override;
 
 #if WITH_EDITOR
 	UE_API virtual void PreEditChange(FProperty* InProperty) override;
@@ -698,7 +904,7 @@ public:
 	UE_API void SetupCallbacks();
 	UE_API void TeardownCallbacks();
 
-	virtual TOptional<FPCGGraphToolData> GetGraphToolData() const override;
+	UE_API virtual TOptional<FPCGGraphToolData> GetGraphToolData() const override;
 #endif
 
 	UE_API virtual void OnGraphParametersChanged(EPCGGraphParameterEvent InChangeType, FName InChangedPropertyName) override;
@@ -737,16 +943,22 @@ public:
 
 	UFUNCTION()
 	bool ShowToolDataOverrides() const { return IsAsset(); }
+
+	UE_API virtual UObject* GetUserParameterHierarchyRoot() const override;
+
+	UFUNCTION()
+	virtual bool ShouldShowGraphProperty() const { return true; }
+	virtual bool CanSaveAsAsset() const { return true; }
 #endif // WITH_EDITOR
 
 	/** Because subgraph nodes hold graph instances, delegation of the selection can't be done elsewhere, so this function gets called when the dialog is opened and will forward to the graph customization if filtering is applied. */
 	UFUNCTION()
 	UE_API bool GraphAssetFilter(const FAssetData& AssetData) const;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Instance, AssetRegistrySearchable, meta = (GetAssetFilter = "GraphAssetFilter"))
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Instance, AssetRegistrySearchable, meta = (GetAssetFilter = "GraphAssetFilter", EditCondition = "ShouldShowGraphProperty", EditConditionHides))
 	TObjectPtr<UPCGGraphInterface> Graph;
 
-	UPROPERTY(EditAnywhere, Category = Instance, meta = (NoResetToDefault))
+	UPROPERTY(EditAnywhere, Category = Instance, meta = (NoResetToDefault, PropertyBagSchemaClass="/Script/PCGEditor.PCGGraphParametersSchema"))
 	FPCGOverrideInstancedPropertyBag ParametersOverrides;
 
 	virtual const FInstancedPropertyBag* GetUserParametersStruct() const override { return &ParametersOverrides.Parameters; }

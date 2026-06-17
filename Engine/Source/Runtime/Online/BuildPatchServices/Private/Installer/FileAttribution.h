@@ -39,6 +39,7 @@ namespace BuildPatchServices
 		 * @param BuildProgress         The build progress class to update with progress information.
 		 * @return     Ref of an object that can be used to perform the operation.
 		 */
-		static IFileAttribution* Create(IFileSystem* FileSystem, IBuildManifestSet* ManifestSet, TSet<FString> TouchedFiles, const FString& InstallDirectory, const FString& StagedFileDirectory, FBuildPatchProgress* BuildProgress);
+		static IFileAttribution* Create(IFileSystem* FileSystem, IBuildManifestSet* ManifestSet, TSet<FString> TouchedFiles, const FString& InstallDirectory, 
+			const FString& StagedFileDirectory, FBuildPatchProgress* BuildProgress, const TMap<FString, FString>& PerFileSubdirectories);
 	};
 }

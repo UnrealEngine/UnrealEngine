@@ -29,7 +29,8 @@ public class SkeletalMeshMorphTargetEditingTools : ModuleRules
 				// ... add other public dependencies that you statically link with here ...
 				"ModelingToolsEditorMode",
 				"SkeletalMeshModelingTools", 
-				"MeshModelingToolsEditorOnly"
+				"MeshModelingToolsEditorOnly", 
+				"MeshModelingToolsEditorOnlyExp"
 			}
 			);
 			
@@ -39,6 +40,7 @@ public class SkeletalMeshMorphTargetEditingTools : ModuleRules
 			{
 				"CoreUObject",
 				"Engine",
+				"InputCore",
 				"Slate",
 				"SlateCore", 
 				"ModelingComponents", 
@@ -47,6 +49,7 @@ public class SkeletalMeshMorphTargetEditingTools : ModuleRules
 				"MeshModelingToolsEditorOnly", 
 				"InteractiveToolsFramework",
 				"SkeletalMeshUtilitiesCommon",
+				"DynamicMesh",
 				"GeometryCore",
 				"SkeletalMeshModifiers",
 				"MeshDescription",

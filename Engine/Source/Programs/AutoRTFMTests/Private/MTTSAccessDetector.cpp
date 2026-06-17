@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "AutoRTFMTesting.h"
+#include "AutoRTFM/Testing.h"
 #include "Catch2Includes.h"
 #include "Misc/MTTransactionallySafeAccessDetector.h"
 
@@ -425,7 +425,7 @@ TEMPLATE_TEST_CASE("MTTransactionallySafeAccessDetector", "[MTAccessDetector]", 
 
 				AutoRTFM::Open([&]
 				{
-					OtherThread = std::thread([&]
+					OtherThread = std::thread([&] AUTORTFM_ENABLE // SOL-8741
 						{
 							// Let the main thread progress.
 							Handshake += 1;

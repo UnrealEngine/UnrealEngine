@@ -34,6 +34,9 @@ struct FConcertSyncServerLoopInitArgs
 	/** The optional file sharing server to exchange large files. Can be null. */
 	TSharedPtr<IConcertFileSharingService> FileSharingService;
 
+	/** Function to get the file sharing service during initialization of concert server. f this is defined then it takes precedence over FileSharingService member. */
+	TFunction<TSharedPtr<IConcertFileSharingService>()> GetFileSharingServiceFunc;
+	
 	/** Function to get the server settings object to configure the server with with, or unbound to parse the default settings */
 	TFunction<const UConcertServerConfig*()> GetServerConfigFunc;
 

@@ -21,7 +21,9 @@
 #include "Editor.h"
 #endif // WITH_EDITOR
 
-UE_TRACE_CHANNEL_DEFINE(StateTreeDebugChannel)
+UE_TRACE_CHANNEL_DEFINE(StateTreeDebugChannel, "Traces StateTree state machine execution for debugging including world timestamps, asset IDs, instance \
+events, frame events, phase transitions, log messages, state changes, task execution, evaluator execution, transition \
+conditions, condition evaluation, and active state tracking with deferred buffering support.")
 
 UE_TRACE_EVENT_BEGIN(StateTreeDebugger, WorldTimestampEvent)
 	UE_TRACE_EVENT_FIELD(double, WorldTime)
@@ -207,9 +209,6 @@ struct FBufferedDataList
 	/** Traces required events (world time, phase events, etc.) for a given instance. */
 	void Flush_AnyThread(const FStateTreeInstanceDebugId InstanceId);
 
-	/** Traces buffered events, if needed, when traces are enabled. */
-	void OnTracesStarted_GameThread();
-
 	/** Traces closing events and resets some data for subsequent traces. */
 	void OnStoppingTraces_GameThread();
 
@@ -225,11 +224,15 @@ struct FBufferedDataList
 	/** Converts the provided list of execution frames to traceable data format and outputs it to the trace. */
 	void OutputActiveStates_AnyThread(const FStateTreeInstanceDebugId InstanceId, const TConstArrayView<FStateTreeExecutionFrame> ActiveFrames);
 
+	/** Initializes recording world time to 0 if not initialized. */
+	void InitializeWorldTimeIfNeeded_AnyThread();
+
 	/** Sets the world time that might need to be traced by worker threads. */
 	void SetWorldTime_GameThread(const double WorldTime);
 
-	void Reset()
+	void Reset_GameThread()
 	{
+		checkf(IsInGameThread(), TEXT("Expecting to only be called on the main thread before worker threads trace events."));
 		{
 			FRWScopeLock RWScopeLock(TracedInstancesRWLock, SLT_Write);
 			TracedInstances.Empty();
@@ -263,7 +266,7 @@ private:
 	static constexpr double UNINITIALIZED_WORLD_TIME = -1;
 
 	/** World time provided by the game thread at the beginning of the frame */
-	double RecordingWorldTime = UNINITIALIZED_WORLD_TIME;
+	std::atomic<double> RecordingWorldTime = UNINITIALIZED_WORLD_TIME;
 
 	/** World time traced only once by the first worker thread that needs to trace an event */
 	std::atomic<double> TracedRecordingWorldTime = UNINITIALIZED_WORLD_TIME;
@@ -335,13 +338,13 @@ void FBufferedDataList::Flush_AnyThread(const FStateTreeInstanceDebugId Instance
 
 void FBufferedDataList::TraceWorldTimeIfNeeded_AnyThread()
 {
-	checkf(RecordingWorldTime != UNINITIALIZED_WORLD_TIME
-		, TEXT("Expecting world time to always be set at the beginning of the frame before any worker thread attempts to trace."));
+	InitializeWorldTimeIfNeeded_AnyThread();
+
 	double Expected = UNINITIALIZED_WORLD_TIME;
 	if (TracedRecordingWorldTime.compare_exchange_strong(Expected, RecordingWorldTime))
 	{
 		UE_TRACE_LOG(StateTreeDebugger, WorldTimestampEvent, StateTreeDebugChannel)
-			<< WorldTimestampEvent.WorldTime(RecordingWorldTime);
+			<< WorldTimestampEvent.WorldTime(RecordingWorldTime.load());
 	}
 }
 
@@ -388,20 +391,6 @@ void FBufferedDataList::TraceStackedPhases_AnyThread(const FStateTreeInstanceDeb
 					<< PhaseEvent.EventType(static_cast<std::underlying_type_t<EStateTreeTraceEventType>>(EStateTreeTraceEventType::Push));
 		}
 	}
-}
-
-void FBufferedDataList::OnTracesStarted_GameThread()
-{
-	checkf(IsInGameThread(), TEXT("Expecting to only be called by the statetree delegate on the main thread before worker threads trace events."));
-
-	// Delegate can be received before first call to SetWorldTime_GameThread()
-	// In that case we set the time to 0 for any pending lifetime events
-	if (RecordingWorldTime == UNINITIALIZED_WORLD_TIME)
-	{
-		SetWorldTime_GameThread(0);
-	}
-
-	TraceWorldTimeIfNeeded_AnyThread();
 }
 
 void FBufferedDataList::OnStoppingTraces_GameThread()
@@ -505,6 +494,13 @@ void FBufferedDataList::SetWorldTime_GameThread(const double WorldTime)
 
 	// Reset traced time so the first worker thread that will need it will set and trace it
 	TracedRecordingWorldTime = UNINITIALIZED_WORLD_TIME;
+}
+
+void FBufferedDataList::InitializeWorldTimeIfNeeded_AnyThread()
+{
+	constexpr double InitialValue = 0;
+	double Expected = UNINITIALIZED_WORLD_TIME;
+	RecordingWorldTime.compare_exchange_strong(Expected, InitialValue);
 }
 
 /**
@@ -648,19 +644,14 @@ void RegisterGlobalDelegates()
 
 	GTracingStateChangedDelegateHandle = UE::StateTree::Delegates::OnTracingStateChanged.AddLambda([](const EStateTreeTraceStatus TraceStatus)
 	{
-		if (TraceStatus == EStateTreeTraceStatus::TracesStarted)
-		{
-			GBufferedEvents.Reset();
-			GBufferedEvents.OnTracesStarted_GameThread();
-		}
 		// Traces are about to be stopped so allow the buffered events to react.
-		else if (TraceStatus == EStateTreeTraceStatus::StoppingTrace)
+		if (TraceStatus == EStateTreeTraceStatus::StoppingTrace)
 		{
 			GBufferedEvents.OnStoppingTraces_GameThread();
 		}
 		else if (TraceStatus == EStateTreeTraceStatus::Cleared)
 		{
-			GBufferedEvents.Reset();
+			GBufferedEvents.Reset_GameThread();
 		}
 	});
 }
@@ -717,7 +708,17 @@ void OutputInstanceLifetimeEvent(
 		}
 		else if (EventType == EStateTreeTraceEventType::Pop)
 		{
-			TRACE_INSTANCE_LIFETIME_END(Owner, Context->GetInstanceDebugId().ToUint64());
+			const FStateTreeInstanceDebugId InstanceId = Context->GetInstanceDebugId();
+
+			// Emit the StateTree-specific InstanceEvent so the trace provider
+			// sets Lifetime upper bound (making IsInstanceActive() return false).
+			UE_TRACE_LOG(StateTreeDebugger, InstanceEvent, StateTreeDebugChannel)
+				<< InstanceEvent.Cycle(FPlatformTime::Cycles64())
+				<< InstanceEvent.InstanceId(InstanceId.Id)
+				<< InstanceEvent.InstanceSerial(InstanceId.SerialNumber)
+				<< InstanceEvent.EventType(static_cast<std::underlying_type_t<EStateTreeTraceEventType>>(EStateTreeTraceEventType::Pop));
+
+			TRACE_INSTANCE_LIFETIME_END(Owner, InstanceId.ToUint64());
 		}
 	}
 }

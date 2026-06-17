@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "OnlineSubsystemFacebook.h"
+#include "Apple/AppleAsyncTask.h"
+#include "Apple/AppleStringUtils.h"
 #include "OnlineSubsystemFacebookPrivate.h"
 
 #include "Misc/CoreDelegates.h"

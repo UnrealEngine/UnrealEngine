@@ -6,6 +6,7 @@ using System.Security.Claims;
 using EpicGames.Horde.Acls;
 using EpicGames.Horde.Agents;
 using EpicGames.Horde.Agents.Sessions;
+using EpicGames.Horde.Telemetry;
 using EpicGames.Horde.Tools;
 using Google.Protobuf;
 using Google.Protobuf.WellKnownTypes;
@@ -16,6 +17,7 @@ using HordeServer.Acls;
 using HordeServer.Agents;
 using HordeServer.Agents.Sessions;
 using HordeServer.Agents.Telemetry;
+using HordeServer.Telemetry;
 using HordeServer.Tools;
 using HordeServer.Utilities;
 using Microsoft.AspNetCore.Authorization;
@@ -31,7 +33,13 @@ namespace HordeServer.Server
 	public class RpcService : HordeRpc.HordeRpcBase
 	{
 		/// <summary>
-		/// Timeout before closing a long-polling request (client will retry again) 
+		/// Number of session mismatches per agent that generate detailed (Error-level) structured exceptions.
+		/// Beyond this threshold, mismatches are logged at Debug level to suppress spam.
+		/// </summary>
+		internal const int MaxDetailedConflictErrors = 20;
+
+		/// <summary>
+		/// Timeout before closing a long-polling request (client will retry again)
 		/// </summary>
 		internal TimeSpan _longPollTimeout = TimeSpan.FromMinutes(9);
 
@@ -41,12 +49,23 @@ namespace HordeServer.Server
 		readonly IAgentTelemetryCollection _agentTelemetryCollection;
 		readonly IAclService _aclService;
 		readonly IOptionsSnapshot<ComputeConfig> _computeConfig;
+		readonly SessionConflictService _sessionConflictService;
 		readonly ILogger _logger;
+		readonly ITelemetryWriter _telemetryWriter;
 
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		public RpcService(AgentService agentService, ILifetimeService lifetimeService, IToolCollection toolCollection, IAgentTelemetryCollection agentTelemetryCollection, IAclService aclService, IOptionsSnapshot<ComputeConfig> computeConfig, ILogger<RpcService> logger)
+		public RpcService(
+			AgentService agentService,
+			ILifetimeService lifetimeService,
+			IToolCollection toolCollection,
+			IAgentTelemetryCollection agentTelemetryCollection,
+			IAclService aclService,
+			IOptionsSnapshot<ComputeConfig> computeConfig,
+			SessionConflictService sessionConflictService,
+			ILogger<RpcService> logger,
+			ITelemetryWriter telemetryWriter)
 		{
 			_agentService = agentService;
 			_lifetimeService = lifetimeService;
@@ -54,7 +73,9 @@ namespace HordeServer.Server
 			_agentTelemetryCollection = agentTelemetryCollection;
 			_aclService = aclService;
 			_computeConfig = computeConfig;
+			_sessionConflictService = sessionConflictService;
 			_logger = logger;
+			_telemetryWriter = telemetryWriter;
 		}
 
 		/// <summary>
@@ -246,6 +267,9 @@ namespace HordeServer.Server
 				throw new StructuredRpcException(StatusCode.NotFound, "Agent {AgentId} not found", agentId);
 			}
 
+			IPAddress? createRemoteIp = context.GetHttpContext().Connection?.RemoteIpAddress;
+			_logger.LogDebug("Session {SessionId} created for agent {AgentId} from IP {RemoteIp}", agent.SessionId, agent.Id, createRemoteIp);
+
 			// Create the response
 			RpcCreateSessionResponse response = new RpcCreateSessionResponse();
 			response.AgentId = agent.Id.ToString();
@@ -297,7 +321,16 @@ namespace HordeServer.Server
 						// Check we're authorized to update it
 						if (agent.SessionId != sessionId)
 						{
-							throw new StructuredRpcException(StatusCode.PermissionDenied, "Agent {AgentId} has completed session {SessionId}; now executing session {NewSessionId}. Cannot update state.", request.AgentId, sessionId, agent.SessionId?.ToString() ?? "(None)");
+							long conflictCount = await _sessionConflictService.RecordConflictAsync(agent.Id);
+							if (conflictCount <= MaxDetailedConflictErrors)
+							{
+								throw new StructuredRpcException(StatusCode.PermissionDenied, "Agent {AgentId} has completed session {SessionId}; now executing session {NewSessionId}. Cannot update state.", request.AgentId, sessionId, agent.SessionId?.ToString() ?? "(None)");
+							}
+							else
+							{
+								_logger.LogDebug("Agent {AgentId} session mismatch (count: {ConflictCount}): expected {SessionId}, actual {NewSessionId}", request.AgentId, conflictCount, sessionId, agent.SessionId?.ToString() ?? "(None)");
+								throw new RpcException(new Status(StatusCode.PermissionDenied, $"Agent {request.AgentId} session mismatch"));
+							}
 						}
 						if (!_agentService.AuthorizeSession(agent, context.GetHttpContext().User, out string authReason))
 						{
@@ -307,7 +340,8 @@ namespace HordeServer.Server
 						// Update the session
 						try
 						{
-							agent = await _agentService.UpdateSessionWithWaitAsync(agent, sessionId, (AgentStatus)request.Status, request.Capabilities?.MergeDevices(), request.Leases, cancellationSource.Token);
+							RpcAgentCapabilities? capabilityOverrides = request.CapabilityOverrides?.Properties.Count == 0 && request.CapabilityOverrides?.Resources.Count == 0 ? null : request.CapabilityOverrides;
+							agent = await _agentService.UpdateSessionWithWaitAsync(agent, sessionId, (AgentStatus)request.Status, request.Capabilities?.MergeDevices(), request.Leases, capabilityOverrides, cancellationSource.Token);
 						}
 						catch (OperationCanceledException)
 						{
@@ -396,9 +430,10 @@ namespace HordeServer.Server
 				throw new StructuredRpcException(StatusCode.NotFound, $"Missing tool version {version}");
 			}
 
-			await using Stream stream = await deployment.OpenZipStreamAsync(context.CancellationToken);
-			using (IMemoryOwner<byte> buffer = MemoryPool<byte>.Shared.Rent(128 * 1024))
+			try
 			{
+				await using Stream stream = await deployment.OpenZipStreamAsync(context.CancellationToken);
+				using IMemoryOwner<byte> buffer = MemoryPool<byte>.Shared.Rent(128 * 1024);
 				long totalWritten = 0;
 				for (; ; )
 				{
@@ -416,15 +451,42 @@ namespace HordeServer.Server
 				}
 				_logger.LogInformation("Agent software zip is {Size:n0} bytes", totalWritten);
 			}
+			catch (OperationCanceledException) when (context.CancellationToken.IsCancellationRequested)
+			{
+				_logger.LogDebug("DownloadSoftware stream for {ToolId} cancelled by client", toolId);
+			}
 		}
 
 		/// <inheritdoc/>
 		public override Task<Empty> UploadTelemetry(RpcUploadTelemetryRequest request, ServerCallContext context)
 		{
-			_logger.LogDebug("Posting telemetry data for {AgentId}", new AgentId(request.AgentId));
+			AgentId agentId = new AgentId(request.AgentId);
 
-			NewAgentTelemetry telemetry = new NewAgentTelemetry(request.UserCpu, request.IdleCpu, request.SystemCpu, (int)request.FreeRam, (int)request.UsedRam, (int)request.TotalRam, (long)request.FreeDisk, (long)request.TotalDisk);
-			_agentTelemetryCollection.Add(new AgentId(request.AgentId), telemetry);
+			_logger.LogDebug("Posting telemetry data for {AgentId}", agentId);
+
+			NewAgentTelemetry telemetry = new NewAgentTelemetry(
+				request.UserCpu, request.IdleCpu, request.SystemCpu, 
+				(int)request.FreeRam, (int)request.UsedRam, (int)request.TotalRam, 
+				(long)request.WorkingFreeDisk, (long)request.WorkingTotalDisk,
+				(long)request.SystemFreeDisk, (long)request.SystemTotalDisk);
+			_agentTelemetryCollection.Add(agentId, telemetry);
+
+			if (_telemetryWriter.Enabled)
+			{
+				_logger.LogDebug("Writing telemetry event for {AgentId} to data sink(s).", agentId);
+
+				try
+				{
+					_telemetryWriter.WriteEvent(
+						TelemetryStoreId.Default,
+						new AgentTelemetry(telemetry, agentId)
+					);
+				}
+				catch (Exception ex)
+				{
+					_logger.LogError(ex, "Failed to publish agent telemetry.");
+				}
+			}
 
 			return Task.FromResult(new Empty());
 		}

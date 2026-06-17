@@ -20,10 +20,10 @@ public:
 	bool bShowZenBadge = true;
 
 	UPROPERTY(config, EditAnywhere, Category = ZenStreaming, meta=(ClampMin=0, ClampMax=1.0, ConsoleVariable="zen.indicator.x"))
-	float BadgePositionX = 0.05;
+	float BadgePositionX = 0.05f;
 
 	UPROPERTY(config, EditAnywhere, Category = ZenStreaming, meta=(ClampMin=0, ClampMax=1.0, ConsoleVariable="zen.indicator.y"))
-	float BadgePositionY = 0.8;
+	float BadgePositionY = 0.8f;
 
 	/**
 	 * For how long (in seconds) should the badge stay on screen. < 0 will make the badge persistent

@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "HAL/Platform.h"
+#include "CoreMinimal.h"
 
 
 /**
@@ -10,53 +10,64 @@
  */
 namespace DisplayClusterClusterSyncStrings
 {
-	constexpr static const TCHAR* ProtocolName = TEXT("ClusterSync");
-	
-	constexpr static const TCHAR* TypeRequest  = TEXT("Request");
-	constexpr static const TCHAR* TypeResponse = TEXT("Response");
+	extern const FString ProtocolName;
 
-	constexpr static const TCHAR* ArgumentsDefaultCategory = TEXT("CS");
-	constexpr static const TCHAR* ArgumentsJsonEvents      = TEXT("CS_JE");
-	constexpr static const TCHAR* ArgumentsBinaryEvents    = TEXT("CS_BE");
+	extern const FString TypeRequest;
+	extern const FString TypeResponse;
+
+	extern const FString ArgumentsDefaultCategory;
+	extern const FString ArgumentsJsonEvents;
+	extern const FString ArgumentsBinaryEvents;
 
 	namespace WaitForGameStart
 	{
-		constexpr static const TCHAR* Name = TEXT("WaitForGameStart");
+		extern const FString Name;
 	}
 
 	namespace WaitForFrameStart
 	{
-		constexpr static const TCHAR* Name = TEXT("WaitForFrameStart");
+		extern const FString Name;
 	}
 
 	namespace WaitForFrameEnd
 	{
-		constexpr static const TCHAR* Name = TEXT("WaitForFrameEnd");
+		extern const FString Name;
 	}
 
 	namespace GetTimeData
 	{
-		constexpr static const TCHAR* Name = TEXT("GetTimeData");
-		constexpr static const TCHAR* ArgDeltaTime        = TEXT("DeltaTime");
-		constexpr static const TCHAR* ArgGameTime         = TEXT("GameTime");
-		constexpr static const TCHAR* ArgIsFrameTimeValid = TEXT("IsFrameTimeValid");
-		constexpr static const TCHAR* ArgFrameTime        = TEXT("FrameTime");
+		extern const FString Name;
+
+		extern const FString ArgDeltaTime;
+		extern const FString ArgGameTime;
+		extern const FString ArgIsFrameTimeValid;
+		extern const FString ArgFrameTime;
 	}
 
 	namespace GetObjectsData
 	{
-		constexpr static const TCHAR* Name = TEXT("GetObjectsData");
-		constexpr static const TCHAR* ArgSyncGroup = TEXT("SyncGroup");
+		extern const FString Name;
+
+		extern const FString ArgSyncGroup;
 	}
 
 	namespace GetEventsData
 	{
-		constexpr static const TCHAR* Name = TEXT("GetEventsData");
+		extern const FString Name;
 	}
 
 	namespace GetNativeInputData
 	{
-		constexpr static const TCHAR* Name = TEXT("GetNativeInputData");
-		constexpr static const TCHAR* ArgNativeInputData = TEXT("NativeInputData");
+		extern const FString Name;
+
+		extern const FString ArgNativeInputData;
+	}
+
+	namespace PropagateStatesData
+	{
+		extern const FString Name;
+
+		extern const FString ArgLocalStatesData;
+		extern const FString ArgClusterStatesData;
 	}
 };

@@ -46,8 +46,8 @@ namespace ImgMedia
 	/** Name of the ProxyOverride media option. */
 	static const FName ProxyOverrideOption("ProxyOverride");
 
-	/** Name of the MipMapInfo media option. */
-	static const FName MipMapInfoOption("ImgMipMapInfo");
+	/** Name of the LayerName media option. */
+	static const FName LayerNameOption("LayerName");
 
 	/** Name of the NumTilesX media option. */
 	static const FName NumTilesXOption("ImgNumTilesX");

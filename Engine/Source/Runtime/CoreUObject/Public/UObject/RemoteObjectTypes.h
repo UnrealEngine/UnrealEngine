@@ -22,9 +22,21 @@ namespace UE::RemoteObject::Private
 {
 	struct FRemoteIdLocalizationHelper;
 }
+namespace UE::RemoteObject::Handle
+{
+	enum class ECanResolveObjectBehavior
+	{
+		/** Do not consider any state when considering if an Object is resolvable */
+		Default,
 
+		/** If an Object is garbage, say it is not resolvable (optimize away nullptr resolves) */
+		CannotResolveGarbageObjects
+	};
+}
+
+constexpr inline int32 REMOTE_OBJECT_RESERVED_BIT_SIZE = 2;
 constexpr inline int32 REMOTE_OBJECT_SERVER_ID_BIT_SIZE = 10;
-constexpr inline int32 REMOTE_OBJECT_SERIAL_NUMBER_BIT_SIZE = 53;
+constexpr inline int32 REMOTE_OBJECT_SERIAL_NUMBER_BIT_SIZE = 52;
 
 constexpr inline uint64 MAX_REMOTE_OBJECT_SERVER_ID = ((uint64_t)1 << REMOTE_OBJECT_SERVER_ID_BIT_SIZE) - 1;
 constexpr inline uint64 MAX_REMOTE_OBJECT_SERIAL_NUMBER = ((uint64_t)1 << REMOTE_OBJECT_SERIAL_NUMBER_BIT_SIZE) - 1;
@@ -61,16 +73,6 @@ struct FRemoteServerId
 		: Id((uint32)InId)
 	{
 	}
-
-	UE_DEPRECATED(5.6, "Use FRemoteServerId::FromIdNumber(uint32) instead.")
-	explicit FRemoteServerId(uint32 InId)
-		: Id(0)
-	{
-		*this = FromIdNumber(InId);
-	}
-
-	UE_DEPRECATED(5.6, "Use FRemoteServerId::FromString(const FStringView&) instead.")
-	explicit COREUOBJECT_API FRemoteServerId(const FString& InText);
 
 	static COREUOBJECT_API FRemoteServerId FromString(const FStringView& InText);
 	COREUOBJECT_API FString ToString() const;
@@ -168,7 +170,7 @@ private:
 			checkf(Id0 != (uint32)ERemoteServerIdConstants::Local || Id1 == (uint32)ERemoteServerIdConstants::Invalid || Id1 >= (uint32)ERemoteServerIdConstants::FirstReserved,
 				TEXT("When the global server id is not initialized it's only possible to compare predefined server IDs (lhs: %u, rhs: %u)"), Id0, Id1);
 			checkf(Id1 != (uint32)ERemoteServerIdConstants::Local || Id0 == (uint32)ERemoteServerIdConstants::Invalid || Id0 >= (uint32)ERemoteServerIdConstants::FirstReserved,
-				TEXT("When the global server id is not initialized it's only possible to compare predefined server IDs (lhs: %u, rhs: Local)"), Id0, Id1);
+				TEXT("When the global server id is not initialized it's only possible to compare predefined server IDs (lhs: %u, rhs: Local)"), Id0);
 		}
 #endif
 	}
@@ -215,12 +217,14 @@ private:
 	{
 		struct
 		{
-			uint64 Reserved : 1;	/* Reserved for static flag in NetGUID */
+			uint64 Reserved : REMOTE_OBJECT_RESERVED_BIT_SIZE;  /* Reserved for static flag in NetGUID and FRemoteObjectHandle */
 			uint64 SerialNumber : REMOTE_OBJECT_SERIAL_NUMBER_BIT_SIZE;
 			uint64 ServerId : REMOTE_OBJECT_SERVER_ID_BIT_SIZE;
 		};
 		uint64 Id = 0;
 	};
+
+	static_assert((REMOTE_OBJECT_RESERVED_BIT_SIZE + REMOTE_OBJECT_SERIAL_NUMBER_BIT_SIZE + REMOTE_OBJECT_SERVER_ID_BIT_SIZE) <= (sizeof(Id) * 8), "FRemoteObjectId component bit sizes must fit within the Id member");
 
 	inline int64 GetComparableValue() const
 	{
@@ -329,8 +333,22 @@ public:
 
 	COREUOBJECT_API FString ToString(ERemoteIdToStringVerbosity InVerbosityOverride = ERemoteIdToStringVerbosity::Default) const;
 	static COREUOBJECT_API FRemoteObjectId FromString(const FStringView& InText);
-
+	
+	UE_DEPRECATED(5.8, "Use FRemoteObjectId::Generate(InObject, InName, InOuterPathName, InInitialFlags)")
 	COREUOBJECT_API static FRemoteObjectId Generate(UObjectBase* InObject, const TCHAR* InName, EInternalObjectFlags InInitialFlags = EInternalObjectFlags::None);
+
+	/**
+	* Generates remote id for the specified object (assigns the server id of the remote object id based on the fact if the object was loaded or not (Asset / Local).
+	* Note that this happens BEFORE the object is added the to global GUObjectArray
+	* @param InObject Object to generated the id for
+	* @param InName Name of the object (because it might not have one set yet)
+	* @param InOuterPathName Pathname of the Outer object (when the Outer is not set yet, can be null if the Outer is set)
+	* @param InInitialFlags Initial internal flags the specified object is being constructed with
+	* @return Remote id
+	*/
+	COREUOBJECT_API static FRemoteObjectId Generate(UObjectBase* InObject, const TCHAR* InName, const TCHAR* InOuterPathName, EInternalObjectFlags InInitialFlags = EInternalObjectFlags::None);
+	COREUOBJECT_API static FRemoteObjectId Generate(ERemoteServerIdConstants ServerId);
+	COREUOBJECT_API static bool IsMigratingAsset(UObjectBase* InObject);
 
 	COREUOBJECT_API bool Serialize(FArchive& Ar);
 	COREUOBJECT_API bool NetSerialize(FArchive& Ar, class UPackageMap* Map, bool& bOutSuccess);
@@ -340,7 +358,11 @@ public:
 	friend struct UE::Net::FRemoteObjectIdNetSerializer;
 	friend UE::RemoteObject::Private::FRemoteIdLocalizationHelper;
 	friend struct FUObjectItem;
-	friend class FNetGUIDCache;	
+	friend class FNetGUIDCache;
+	friend class URemoteObjectNetRefHandleGenerator;
+private:
+	
+	static bool IsAssetInternal(UObjectBase* InObject, EInternalObjectFlags InInitialFlags);
 };
 
 UE_FORCEINLINE_HINT uint32 GetTypeHash(const FRemoteObjectId& ObjectId)

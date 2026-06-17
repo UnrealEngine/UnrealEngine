@@ -84,25 +84,25 @@ namespace UE::Jni
 	struct FElectraTextureSample: Java::Lang::FObject
 	{
 		static constexpr FAnsiStringView ClassName = "com/epicgames/unreal/ElectraTextureSample";
- 
-		inline static TConstructor<FElectraTextureSample> New;
-		
+
+		inline static TConstructor<FElectraTextureSample()> New;
+
 		static void JNICALL nativeSignalSurfaceReadEvent(JNIEnv* env, jobject thiz, jlong InParentHandle);
- 
+
 		static constexpr FMember Members[]
 		{
 			UE_JNI_MEMBER(New)
 		};
-		
+
 		static constexpr FNativeMethod NativeMethods[]
 		{
 			UE_JNI_NATIVE_METHOD(nativeSignalSurfaceReadEvent)
 		};
 	};
- 
+
 	template struct TInitialize<FElectraTextureSample>;
 }
- 
+
 // ---------------------------------------------------------------------------------------------------------------------
 
 class FElectraTextureSampleSupport : public UE::Jni::TClassObject<UE::Jni::FElectraTextureSample>
@@ -220,7 +220,7 @@ FElectraTextureSampleSupport::FElectraTextureSampleSupport()
 	{
 		if (CVarElectraAndroidUseGpuOutputPath.GetValueOnAnyThread() == 0)
 		{
-			UE_LOG(LogElectraSamples, Log, TEXT("Selecting CPU path because GPU path is disabled via Electra.AndroidUseGpuOutputPath = 0"));
+			UE_LOGF(LogElectraSamples, Log, "Selecting CPU path because GPU path is disabled via Electra.AndroidUseGpuOutputPath = 0");
 		}
 		else
 		{
@@ -237,13 +237,13 @@ FElectraTextureSampleSupport::FElectraTextureSampleSupport()
 			else
 			{
 				bUseGpuOutputPath = true;
-				UE_LOG(LogElectraSamples, Log, TEXT("Selecting GPU path because it is enabled via Electra.AndroidUseGpuOutputPath = 1"));
+				UE_LOGF(LogElectraSamples, Log, "Selecting GPU path because it is enabled via Electra.AndroidUseGpuOutputPath = 1");
 			}
 		}
 	}
 	else
 	{
-		UE_LOG(LogElectraSamples, Log, TEXT("Selecting CPU path because we are on OES"));
+		UE_LOGF(LogElectraSamples, Log, "Selecting CPU path because we are on OES");
 	}
 
 	JNIEnv* JEnv = FAndroidApplication::GetJavaEnv();
@@ -274,7 +274,7 @@ FElectraTextureSampleSupport::FElectraTextureSampleSupport()
 	FImageResources_VScale = FindField(JEnv, FImageResourcesClass, "VScale", "F", false);
 	FImageResources_VOffset = FindField(JEnv, FImageResourcesClass, "VOffset", "F", false);
 
-	FImageResources_ReleaseFN = JEnv->GetMethodID(FImageResourcesClass, "Release", "()V");
+	FImageResources_ReleaseFN = FindMethod(JEnv, FImageResourcesClass, "Release", "()V", false);
 
 	// - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 
@@ -287,7 +287,15 @@ FElectraTextureSampleSupport::FElectraTextureSampleSupport()
 		{
 			SDKint = JEnv->GetStaticIntField(localVersionClass, SdkIntFieldID);
 		}
+		else
+		{
+			JEnv->ExceptionClear();
+		}
 		JEnv->DeleteLocalRef(localVersionClass);
+	}
+	else
+	{
+		JEnv->ExceptionClear();
 	}
 
 	// - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
@@ -326,7 +334,7 @@ FElectraTextureSampleSupport::FElectraTextureSampleSupport()
 	FlushRenderingCommands();
 #else
 	// Setup Java side of things
-	JEnv->CallVoidMethod(Object, InitializeFN.Method, FAndroidMisc::ShouldUseVulkan());
+	JEnv->CallVoidMethod(Object, InitializeFN.Method, UseGpuOutputPath(), FAndroidMisc::ShouldUseVulkan(), (jlong)this);
 
 	// Query surface to be used for decoder
 	jobject Surface = JEnv->CallObjectMethod(Object, GetCodecSurfaceFN.Method);
@@ -375,9 +383,11 @@ FElectraTextureSampleSupport::~FElectraTextureSampleSupport()
 				{
 					JEnv->DeleteGlobalRef(CodecSurfaceToDelete);
 				}
+				JEnv->DeleteGlobalRef(FImageResourcesClass);
 				JEnv->DeleteGlobalRef(FFrameUpdateInfoClass);
 				CodecSurfaceToDelete = nullptr;
-				FFrameUpdateInfoClass = 0;
+				FImageResourcesClass = nullptr;
+				FFrameUpdateInfoClass = nullptr;
 			});
 		});
 		FlushRenderingCommands();
@@ -390,9 +400,11 @@ FElectraTextureSampleSupport::~FElectraTextureSampleSupport()
 		{
 			JEnv->DeleteGlobalRef(CodecSurfaceToDelete);
 		}
+		JEnv->DeleteGlobalRef(FImageResourcesClass);
 		JEnv->DeleteGlobalRef(FFrameUpdateInfoClass);
 		CodecSurfaceToDelete = nullptr;
-		FFrameUpdateInfoClass = 0;
+		FImageResourcesClass = nullptr;
+		FFrameUpdateInfoClass = nullptr;
 	}
 }
 
@@ -620,7 +632,7 @@ FTextureRHIRef FElectraTextureSample::InitializeTextureOES(AHardwareBuffer* Hard
 			EGLClientBuffer NativeClientBuffer = EglGetNativeClientBufferANDROID(HardwareBuffer);
 			if (NativeClientBuffer == nullptr)
 			{
-				UE_LOG(LogElectraSamples, Warning, TEXT("Could not get native client buffer!"));
+				UE_LOGF(LogElectraSamples, Warning, "Could not get native client buffer!");
 				return;
 			}
 
@@ -635,7 +647,7 @@ FTextureRHIRef FElectraTextureSample::InitializeTextureOES(AHardwareBuffer* Hard
 			EGLImageKHR EglImage = EglCreateImageKHR(eglGetCurrentDisplay(), EGL_NO_CONTEXT, EGL_NATIVE_BUFFER_ANDROID, NativeClientBuffer, nullptr);
 			if (EglImage == 0)
 			{
-				UE_LOG(LogElectraSamples, Warning, TEXT("Could not create EGLimage from native client buffer! B=0x%x E=0x%x"), NativeClientBuffer, eglGetError());
+				UE_LOGF(LogElectraSamples, Warning, "Could not create EGLimage from native client buffer! B=0x%x E=0x%x", NativeClientBuffer, eglGetError());
 				return;
 			}
 
@@ -801,7 +813,7 @@ void FElectraTextureSample::CleanupImageResources()
 		}
 		else if (IsInRenderingThread())
 		{
-			FRHICommandListExecutor::GetImmediateCommandList().EnqueueLambda([Resources, ReleaseFN](FRHICommandListImmediate&)
+			FRHICommandListImmediate::Get().EnqueueLambda([Resources, ReleaseFN](FRHICommandListImmediate&)
 			{
 				CleanupImageResourcesJNI(Resources, ReleaseFN);
 			});
@@ -1098,7 +1110,6 @@ bool FElectraTextureSample::ConvertCpuOutputPath(FRHICommandListImmediate& RHICm
 	}
 
 	RHI_BREADCRUMB_EVENT_STAT(RHICmdList, MediaAndroidDecoder_Convert, "AndroidMediaOutputConvertTexture");
-	SCOPED_GPU_STAT(RHICmdList, MediaAndroidDecoder_Convert);
 
 	const FIntPoint Dim = GetDim();
 	const FIntPoint OutputDim = GetOutputDim();

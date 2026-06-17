@@ -25,4 +25,5 @@ public:
 namespace MetaHumanPerformanceSectionPainterHelper
 {
 	int32 PaintAnimationResults(FSequencerSectionPainter& InPainter, int32 InLayerId, const ISequencer* InSequencer, const UMovieSceneSection* InSection, const UMetaHumanPerformance* InPerformance, bool bInPaintAudioSection);
+	int32 PaintCurrentProcessingStage(FSequencerSectionPainter& InPainter, int32 InLayerId, const ISequencer* InSequencer, const UMovieSceneSection* InSection, const UMetaHumanPerformance* InPerformance);
 }

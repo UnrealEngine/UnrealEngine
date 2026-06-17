@@ -139,8 +139,9 @@ void SMetaHumanCharacterEditorParametricConstraintView::Construct(const FArgumen
 			+ SHorizontalBox::Slot()
 			.HAlign(HAlign_Left)
 			.VAlign(VAlign_Center)
-			.FillWidth(.2f)
+			.MinWidth(120.f)
 			.Padding(10.f, 0.f)
+			.AutoWidth()
 			[
 				SNew(STextBlock)
 				.Text(InArgs._Label)
@@ -151,7 +152,7 @@ void SMetaHumanCharacterEditorParametricConstraintView::Construct(const FArgumen
 			+ SHorizontalBox::Slot()
 			.HAlign(HAlign_Fill)
 			.VAlign(VAlign_Center)
-			.FillWidth(.8f)
+			.FillWidth(2.f)
 			.Padding(3.f, 0.f)
 			[
 				SNew(SMetaHumanCharacterEditorParametricSpinBox<float>)
@@ -171,7 +172,7 @@ void SMetaHumanCharacterEditorParametricConstraintView::Construct(const FArgumen
 			.HAlign(HAlign_Right)
 			.VAlign(VAlign_Center)
 			.AutoWidth()
-			.Padding(2.f, 2.f)
+			.AutoWidth()
 			[
 				SNew(SCheckBox)
 				.Style(FMetaHumanCharacterEditorStyle::Get(), TEXT("MetaHumanCharacterEditorTools.ParametricBody.CheckBox"))
@@ -372,6 +373,10 @@ static FText GetLabelForConstraintName(const FName& ConstraintName)
 	{
 		LabelText = LOCTEXT("WristLabelText", "Wrist");
 	}
+	else if (ConstraintName == "Hand Circumference")
+	{
+		LabelText = LOCTEXT("HandCircumferenceLabelText", "Hand Circumference");
+	}
 	else if (ConstraintName == "Inseam")
 	{
 		LabelText = LOCTEXT("InseamLabelText", "Inseam");
@@ -499,6 +504,10 @@ static FText GetToolTipForConstraintName(const FName& ConstraintName)
 	else if (ConstraintName == "Wrist")
 	{
 		ToolTipText = LOCTEXT("WristToolTipText", "Specify wrist circumference (cm)");
+	}
+	else if (ConstraintName == "Hand Circumference")
+	{
+		ToolTipText = LOCTEXT("HandCircumferenceToolTipText", "Specify hand circumference (cm)");
 	}
 	else if (ConstraintName == "Inseam")
 	{

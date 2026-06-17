@@ -4,14 +4,18 @@
 
 #include <carbon/io/Utils.h>
 #include <carbon/io/JsonIO.h>
+#include "carbon/utils/StringUtils.h"
+#include <carbon/utils/Timer.h>
+
 #include <nls/math/Math.h>
 #include <nls/geometry/Mesh.h>
 #include <nls/serialization/BinarySerialization.h>
 #include <nls/serialization/EigenSerialization.h>
 
-#include <carbon/io/JsonIO.h>
-#include <carbon/utils/Timer.h>
 #include <type_traits>
+
+#include "resourceloader/MetaHumanResourceLoaderHub.h"
+#include "resourceloader/MetaHumanFileResourceLoader.h"
 
 CARBON_NAMESPACE_BEGIN(TITAN_NAMESPACE)
 
@@ -227,61 +231,69 @@ void IdentityBlendModel<T, D>::UpdateBlendModelMatrix()
 }
 
 template <class T, int D>
-void IdentityBlendModel<T, D>::LoadModelJson(const std::string& identityModelFile) { LoadModelJson(ReadJson(ReadFile(identityModelFile))); }
+void IdentityBlendModel<T, D>::LoadModelJson(const std::string& identityModelFile)
+{
+	LoadModelJson(FMetaHumanFileResourceLoader::GetJsonElementForFile(identityModelFile));
+}
 
 template <class T, int D>
 bool IdentityBlendModel<T, D>::LoadModelBinary(const std::string& identityModelFile)
 {
     try
     {
-        auto pFile = OpenUtf8File(identityModelFile, "rb");
-        if (pFile)
+        auto ModelData = FMetaHumanFileResourceLoader::GetBoundedIOStreamFromFile(identityModelFile);
+
+        if (!ModelData)
         {
-            bool success = true;
-            int readNumOfRegions = 0;
-
-            const bool hasVersion = io::ReadAndCheckOrRevertFromBinaryFile(pFile, IdentityBlendModelMagicNumber);
-            int32_t currVersion = -1;
-            if (hasVersion)
-            {
-                success = success && io::FromBinaryFile<int32_t>(pFile, currVersion);
-                if (currVersion != IdentityBlendModelVersion)
-                {
-                    CARBON_CRITICAL("Version not supported {}", currVersion);
-                }
-            }
-            if (!io::FromBinaryFile<int>(pFile, readNumOfRegions))
-            {
-                CARBON_CRITICAL("Failed to read binary file {}", identityModelFile);
-            }
-            Eigen::Matrix<T, D, -1> mean;
-            if (!io::FromBinaryFile(pFile, mean))
-            {
-                CARBON_CRITICAL("Failed to read binary file {}", identityModelFile);
-            }
-            std::vector<RegionData> regionsData(readNumOfRegions);
-            for (int i = 0; i < readNumOfRegions; i++)
-            {
-                RegionData regionData;
-                success &= io::FromBinaryFile(pFile, regionData.regionName);
-                success &= io::FromBinaryFile(pFile, regionData.modes);
-                success &= io::FromBinaryFile(pFile, regionData.vertexIDs);
-                success &= io::FromBinaryFile(pFile, regionData.weights);
-                if (currVersion >= 1)
-                {
-                    io::FromBinaryFile(pFile, regionData.modeNames);
-                }
-
-                if (!success)
-                {
-                    CARBON_CRITICAL("Failed to load {}", identityModelFile);
-                }
-                regionsData[i] = std::move(regionData);
-            }
-            SetModel(std::move(mean), std::move(regionsData));
-            fclose(pFile);
-            return success;
+            return false;
         }
+
+        ModelData->open();
+        bool success = true;
+        int readNumOfRegions = 0;
+        int32_t currVersion = -1;
+
+        bool hasVersion = io::ReadAndCheckOrRevertFromBoundedIOStream(ModelData.get(), IdentityBlendModelMagicNumber);
+        if (hasVersion)
+        {
+            success &= io::FromBinaryFile(ModelData.get(), currVersion);
+            if (currVersion != IdentityBlendModelVersion)
+            {
+                CARBON_CRITICAL("Version not supported {}", currVersion);
+            }
+        }
+        if (!io::FromBinaryFile(ModelData.get(), readNumOfRegions))
+        {
+            CARBON_CRITICAL("Failed to read binary file {}", identityModelFile);
+        }
+        Eigen::Matrix<T, D, -1> mean;
+        if (!io::FromBinaryFile(ModelData.get(), mean))
+        {
+            CARBON_CRITICAL("Failed to read binary file {}", identityModelFile);
+        }
+        std::vector<RegionData> regionsData(readNumOfRegions);
+        for (int i = 0; i < readNumOfRegions; i++)
+        {
+            RegionData regionData;
+            success &= io::FromBinaryFile(ModelData.get(), regionData.regionName);
+            success &= io::FromBinaryFile(ModelData.get(), regionData.modes);
+            success &= io::FromBinaryFile(ModelData.get(), regionData.vertexIDs);
+            success &= io::FromBinaryFile(ModelData.get(), regionData.weights);
+            if (currVersion >= 1)
+            {
+                io::FromBinaryFile(ModelData.get(), regionData.modeNames);
+            }
+
+            if (!success)
+            {
+                CARBON_CRITICAL("Failed to load {}", identityModelFile);
+            }
+            regionsData[i] = std::move(regionData);
+        }
+
+        SetModel(std::move(mean), std::move(regionsData));
+
+        return success;
     }
     catch (const std::exception&)
     {}
@@ -496,158 +508,5 @@ template class IdentityBlendModel<float, 3>;
 template class IdentityBlendModel<double, 3>;
 template class IdentityBlendModel<float, -1>;
 template class IdentityBlendModel<double, -1>;
-
-/**
- * @brief Load joints and blendshapes models from binary file and create IdentityBlendModel that unifies the two models
- *
- * @param[in] jointsPCAModelFile - joints pca model path
- * @param[in] blendshapesPCAModelFile - blendshapes pca model path
- */
-template<class T, int D>
-void GlobalExpressionPCAModel<T, D>::LoadModelBinary(const std::string &jointsPCAModelFile, const std::string &blendshapesPCAModelFile)
-{
-    // helper function that reads the regions data and the mean of the model
-    auto readRegionDataAndMean = [&](const std::string &identityModelFile)
-    {
-        FILE *pFile = nullptr;
-#ifdef _MSC_VER
-        fopen_s(&pFile, identityModelFile.c_str(), "rb");
-#else
-        pFile = fopen(identityModelFile.c_str(), "rb");
-#endif
-        if (pFile)
-        {
-            int readNumOfRegions = 0;
-            size_t itemsRead = fread(&readNumOfRegions, sizeof(readNumOfRegions), 1, pFile);
-            if (itemsRead == 0)
-            {
-                CARBON_CRITICAL("Failed to read binary file {}", identityModelFile);
-            }
-            Eigen::Matrix<T, D, -1> mean;
-            if (!io::FromBinaryFile(pFile, mean))
-            {
-                CARBON_CRITICAL("Failed to read binary file {}", identityModelFile);
-            }
-            std::vector<typename IdentityBlendModel<T>::RegionData> regionsData(readNumOfRegions);
-            for (int i = 0; i < readNumOfRegions; i++)
-            {
-                typename IdentityBlendModel<T>::RegionData regionData;
-                io::FromBinaryFile(pFile, regionData.regionName);
-                io::FromBinaryFile(pFile, regionData.modes);
-                io::FromBinaryFile(pFile, regionData.vertexIDs);
-                io::FromBinaryFile(pFile, regionData.weights);
-                regionsData[i] = std::move(regionData);
-            }
-
-            return std::tuple<Eigen::Matrix<T, D, -1>, std::vector<typename IdentityBlendModel<T>::RegionData>>(mean, regionsData);
-        }
-
-        return std::tuple<Eigen::Matrix<T, D, -1>, std::vector<typename IdentityBlendModel<T>::RegionData>>();
-    };
-
-    // read the models
-    auto [jointsMean, jointsRegionData] = readRegionDataAndMean(jointsPCAModelFile);
-    auto [blendshapesMean, blendshapesRegionData] = readRegionDataAndMean(blendshapesPCAModelFile);
-
-    // Merge two models by extending the regions data of the joints model with blendshapes model for the given region
-    std::vector<typename IdentityBlendModel<T>::RegionData> mergedRegionsData(jointsRegionData.size());
-
-
-    const int numJointIDs = (int)jointsMean.cols();
-    const int numBlendIDs = (int)blendshapesMean.cols();
-    const int numMergedIDs = numJointIDs + numBlendIDs;
-
-    for (int i = 0; i < (int)jointsRegionData.size(); i++)
-    {
-        typename IdentityBlendModel<T>::RegionData regionData;
-
-        // Name is the same in both of the models
-        regionData.regionName = jointsRegionData[i].regionName;
-
-        int numJointWeights = (int)jointsRegionData[i].vertexIDs.size();
-        int numBlendWeights = (int)blendshapesRegionData[i].vertexIDs.size();
-
-        regionData.vertexIDs = Eigen::VectorXi(numJointWeights + numBlendWeights);
-        regionData.vertexIDs.head(numJointWeights) = jointsRegionData[i].vertexIDs;
-        regionData.vertexIDs.segment(numJointWeights, numBlendWeights) = blendshapesRegionData[i].vertexIDs.array() + numJointIDs;
-
-
-        regionData.weights = Eigen::VectorX<T>(numJointWeights + numBlendWeights);
-        regionData.weights.head(numJointWeights) = jointsRegionData[i].weights;
-        regionData.weights.segment(numJointWeights, numBlendWeights) = blendshapesRegionData[i].weights;
-
-
-        int jointRows = (int)jointsRegionData[i].modes.rows();
-        int jointCols = (int)jointsRegionData[i].modes.cols();
-
-        int blendRows = (int)blendshapesRegionData[i].modes.rows();
-        int blendCols = (int)blendshapesRegionData[i].modes.cols();
-
-        regionData.modes = Eigen::Matrix<T, -1, -1>(jointRows + blendRows, jointCols + blendCols);
-        regionData.modes.block(0, 0, jointRows, jointCols) = jointsRegionData[i].modes;
-        regionData.modes.block(jointRows, jointCols, blendRows, blendCols) = blendshapesRegionData[i].modes;
-
-        mergedRegionsData[i] = std::move(regionData);
-    }
-
-    // concatenate the means of the two models
-    Eigen::Matrix<T, -1, -1> mergedMean(D, numMergedIDs);
-    mergedMean << jointsMean, blendshapesMean;
-
-    // call the SetModel method to finish the setup
-    IdentityBlendModel<T>::SetModel(std::move(mergedMean), std::move(mergedRegionsData));
-}
-
-template<class T, int D>
-void GlobalExpressionPCAModel<T, D>::LoadModelBinary(const std::string &jointsPCAModelFile)
-{
-    // helper function that reads the regions data and the mean of the model
-    auto readRegionDataAndMean = [&](const std::string &identityModelFile)
-    {
-        FILE *pFile = nullptr;
-#ifdef _MSC_VER
-        fopen_s(&pFile, identityModelFile.c_str(), "rb");
-#else
-        pFile = fopen(identityModelFile.c_str(), "rb");
-#endif
-        if (pFile)
-        {
-            int readNumOfRegions = 0;
-            size_t itemsRead = fread(&readNumOfRegions, sizeof(readNumOfRegions), 1, pFile);
-            if (itemsRead == 0)
-            {
-                CARBON_CRITICAL("Failed to read binary file {}", identityModelFile);
-            }
-            Eigen::Matrix<T, D, -1> mean;
-            if (!io::FromBinaryFile(pFile, mean))
-            {
-                CARBON_CRITICAL("Failed to read binary file {}", identityModelFile);
-            }
-            std::vector<typename IdentityBlendModel<T>::RegionData> regionsData(readNumOfRegions);
-            for (int i = 0; i < readNumOfRegions; i++)
-            {
-                typename IdentityBlendModel<T>::RegionData regionData;
-                io::FromBinaryFile(pFile, regionData.regionName);
-                io::FromBinaryFile(pFile, regionData.modes);
-                io::FromBinaryFile(pFile, regionData.vertexIDs);
-                io::FromBinaryFile(pFile, regionData.weights);
-                regionsData[i] = std::move(regionData);
-            }
-
-            return std::tuple<Eigen::Matrix<T, D, -1>, std::vector<typename IdentityBlendModel<T>::RegionData>>(mean, regionsData);
-        }
-
-        return std::tuple<Eigen::Matrix<T, D, -1>, std::vector<typename IdentityBlendModel<T>::RegionData>>();
-    };
-
-    // read the model
-    auto [jointsMean, jointsRegionData] = readRegionDataAndMean(jointsPCAModelFile);
-
-    // call the SetModel method to finish the setup
-    IdentityBlendModel<T>::SetModel(std::move(jointsMean), std::move(jointsRegionData));
-}
-
-template class GlobalExpressionPCAModel<float, 3>;
-template class GlobalExpressionPCAModel<double, 3>;
 
 CARBON_NAMESPACE_END(TITAN_NAMESPACE)

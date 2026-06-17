@@ -2,6 +2,7 @@
 
 using UnrealBuildTool;
 
+[SupportedTargetTypes(TargetType.Editor, TargetType.Program)]
 public class WorldPartitionEditor : ModuleRules
 {
     public WorldPartitionEditor(ReadOnlyTargetRules Target) : base(Target)
@@ -9,6 +10,7 @@ public class WorldPartitionEditor : ModuleRules
         PrivateDependencyModuleNames.AddRange(
             new string[] {
 				"ApplicationCore",
+				"CommonMenuExtensions",
 				"ContentBrowser",
 				"ContentBrowserData",
 				"Core",
@@ -19,7 +21,9 @@ public class WorldPartitionEditor : ModuleRules
 				"EditorSubsystem",
 				"EditorWidgets",
 				"Engine",
+				"ImageCore",
 				"InputCore",
+				"Json",
 				"LevelEditor",	
 				"MainFrame",
 				"PropertyEditor",				

@@ -54,15 +54,9 @@ void FParametricFaceMesher::Mesh()
 
 	MeshVerticesOfFace(Face);
 
-	FMessage::Printf(EVerboseLevel::Debug, TEXT("Meshing of surface %d\n"), Face.GetId());
-
-	FProgress _(1, TEXT("Meshing Entities : Mesh Surface"));
-
-	FTimePoint StartTime = FChrono::Now();
-
 	if (!GenerateCloud() || Grid.IsDegenerated())
 	{
-		FMessage::Printf(EVerboseLevel::Log, TEXT("The meshing of the surface %d failed due to a degenerated grid\n"), Face.GetId());
+		UE_LOGF(LogCADKernelBase, Warning, "The meshing of the surface %d failed due to a degenerated grid\n", Face.GetId());
 
 		Face.IsDegenerated();
 		Face.SetMeshedMarker();
@@ -99,7 +93,6 @@ bool FParametricFaceMesher::GenerateCloud()
 
 	if (bThinZoneMeshing)
 	{
-		FTimePoint StartTime = FChrono::Now();
 		if (Grid.GetFace().HasThinZone())
 		{
 			MeshThinZones();

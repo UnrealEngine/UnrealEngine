@@ -40,6 +40,7 @@ public class MeshModelingToolsEditorOnlyExp : ModuleRules
 				"ModelingComponentsEditorOnly",
 				"ModelingOperators",
 				"ModelingOperatorsEditorOnly",
+				"MeshModelingToolsEditorOnly",
 				// ... add other public dependencies that you statically link with here ...
 			}
 		);

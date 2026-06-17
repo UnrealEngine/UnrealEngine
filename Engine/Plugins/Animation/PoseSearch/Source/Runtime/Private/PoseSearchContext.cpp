@@ -17,6 +17,12 @@
 namespace UE::PoseSearch
 {
 	
+const UObject* GetAnimContext(const FChooserEvaluationContext* Context)
+{
+	check(Context);
+	return Context->GetFirstObjectParam();
+}
+
 const FTransform& GetContextTransform(const UObject* AnimContext, bool bCheckIsInGameThread)
 {
 	check(!bCheckIsInGameThread || IsInGameThread());
@@ -70,14 +76,6 @@ const USkeleton* GetContextSkeleton(const UObject* AnimContext, bool bCheckIsInG
 	return Skeleton;
 }
 	
-const USkeleton* GetContextSkeleton(FChooserEvaluationContext& Context, bool bCheckIsInGameThread)
-{
-	check(!bCheckIsInGameThread || IsInGameThread());
-	check(!Context.ObjectParams.IsEmpty());
-
-	return GetContextSkeleton(Context.ObjectParams[0].Object, bCheckIsInGameThread);
-}
-
 const USkeletalMeshComponent* GetContextSkeletalMeshComponent(const UObject* AnimContext, bool bCheckIsInGameThread)
 {
 	check(!bCheckIsInGameThread || IsInGameThread());
@@ -165,19 +163,18 @@ public:
 	}
 };
 
-static FAnimInstanceProxy* GetAnimInstanceProxy(TConstArrayView<FChooserEvaluationContext*> AnimContexts)
+static FAnimInstanceProxy* GetAnimInstanceProxy(TConstArrayView<FChooserEvaluationContext*> Contexts)
 {
-	if (!AnimContexts.IsEmpty())
+	if (!Contexts.IsEmpty())
 	{
-		return UAnimInstanceProxyProvider::GetAnimInstanceProxy(Cast<UAnimInstance>(AnimContexts[0]->GetFirstObjectParam()));
+		return UAnimInstanceProxyProvider::GetAnimInstanceProxy(Cast<UAnimInstance>(GetAnimContext(Contexts[0])));
 	}
 	return nullptr;
 }
 
-static const USkinnedMeshComponent* GetMesh(TConstArrayView<FChooserEvaluationContext*> AnimContexts, int32 RoleIndex = 0)
+static const USkinnedMeshComponent* GetMesh(TConstArrayView<FChooserEvaluationContext*> Contexts, int32 RoleIndex = 0)
 {
-	check(AnimContexts.IsValidIndex(RoleIndex));
-	return Cast<USkinnedMeshComponent>(AnimContexts[RoleIndex]->GetFirstObjectParam());
+	return Cast<USkinnedMeshComponent>(GetAnimContext(Contexts[RoleIndex]));
 }
 
 static const UWorld* GetWorld(TConstArrayView<FChooserEvaluationContext*> AnimContexts)
@@ -189,28 +186,10 @@ static const UWorld* GetWorld(TConstArrayView<FChooserEvaluationContext*> AnimCo
 
 //////////////////////////////////////////////////////////////////////////
 // FDebugDrawParams
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-FDebugDrawParams::FDebugDrawParams(TArrayView<FAnimInstanceProxy*> InAnimInstanceProxies, TConstArrayView<const IPoseHistory*> InPoseHistories, const FRoleToIndex& InRoleToIndex, const UPoseSearchDatabase* InDatabase, EDebugDrawFlags InFlags)
-: AnimContexts()
-, PoseHistories(InPoseHistories)
-, RoleToIndex(InRoleToIndex)
-, Database(InDatabase)
-{
-}
-
-FDebugDrawParams::FDebugDrawParams(TArrayView<const USkinnedMeshComponent*> InMeshes, TConstArrayView<const IPoseHistory*> InPoseHistories, const FRoleToIndex& InRoleToIndex, const UPoseSearchDatabase* InDatabase, EDebugDrawFlags InFlags)
-: AnimContexts()
-, PoseHistories(InPoseHistories)
-, RoleToIndex(InRoleToIndex)
-, Database(InDatabase)
-{
-}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
-FDebugDrawParams::FDebugDrawParams(TConstArrayView<FChooserEvaluationContext*> InAnimContexts, TConstArrayView<const IPoseHistory*> InPoseHistories, const FRoleToIndex& InRoleToIndex, const UPoseSearchDatabase* InDatabase)
+FDebugDrawParams::FDebugDrawParams(TConstArrayView<FChooserEvaluationContext*> InAnimContexts, TConstArrayView<const IPoseHistory*> InPoseHistories, const FRoleToIndex& InRoleToIndex, const UPoseSearchDatabase* InDatabase, EDrawContext InDrawContext)
 : FDebugDrawParams()
 {
-	Init(InAnimContexts, InPoseHistories, InRoleToIndex, InDatabase);
+	Init(InAnimContexts, InPoseHistories, InRoleToIndex, InDatabase, InDrawContext);
 }
 
 FDebugDrawParams::FDebugDrawParams(const FDebugDrawParams& Other)
@@ -218,6 +197,7 @@ FDebugDrawParams::FDebugDrawParams(const FDebugDrawParams& Other)
 , PoseHistories(Other.PoseHistories)
 , RoleToIndex(Other.RoleToIndex)
 , Database(Other.Database)
+, DrawContext(Other.DrawContext)
 , DynamicWeightsSqrtBuffer(Other.DynamicWeightsSqrtBuffer)
 {
 	// pointing DynamicWeightsSqrt this object internal DynamicWeightsSqrtBuffer memory buffer!
@@ -229,6 +209,7 @@ FDebugDrawParams::FDebugDrawParams(FDebugDrawParams&& Other)
 , PoseHistories(MoveTemp(Other.PoseHistories))
 , RoleToIndex(MoveTemp(Other.RoleToIndex))
 , Database(Other.Database)
+, DrawContext(Other.DrawContext)
 , DynamicWeightsSqrtBuffer(MoveTemp(Other.DynamicWeightsSqrtBuffer))
 {
 	// pointing DynamicWeightsSqrt this object internal DynamicWeightsSqrtBuffer memory buffer!
@@ -257,12 +238,13 @@ FDebugDrawParams& FDebugDrawParams::operator=(FDebugDrawParams&& Other)
 	return *this;
 }
 
-void FDebugDrawParams::Init(TConstArrayView<FChooserEvaluationContext*> InAnimContexts, TConstArrayView<const IPoseHistory*> InPoseHistories, const FRoleToIndex& InRoleToIndex, const UPoseSearchDatabase* InDatabase)
+void FDebugDrawParams::Init(TConstArrayView<FChooserEvaluationContext*> InAnimContexts, TConstArrayView<const IPoseHistory*> InPoseHistories, const FRoleToIndex& InRoleToIndex, const UPoseSearchDatabase* InDatabase, EDrawContext InDrawContext)
 {
 	AnimContexts = InAnimContexts;
 	PoseHistories = InPoseHistories;
 	RoleToIndex = InRoleToIndex;
 	Database = InDatabase;
+	DrawContext = InDrawContext;
 
 	check(RoleToIndex.Num() == PoseHistories.Num());
 	check(IsValid(RoleToIndex));
@@ -591,13 +573,13 @@ void FDebugDrawParams::DrawCircle(const FMatrix& TransformMatrix, float Radius, 
 	}
 }
 
-void FDebugDrawParams::DrawWedge(const FVector& Origin, const FVector& Direction, float InnerRadius, float OuterRadius, float Width, int32 Segments, const FColor& Color, float Thickness) const
+void FDebugDrawParams::DrawWedge(const FVector& Origin, const FVector& Direction, float InnerRadius, float OuterRadius, float WidthInDegrees, int32 Segments, const FColor& Color, float Thickness) const
 {
 	FVector NormalizedDirection = Direction;
-	if (Color.A > 0 && Segments > 0 && NormalizedDirection.Normalize())
+	if (Color.A > 0 && Segments > 1 && NormalizedDirection.Normalize())
 	{
-		float AngleDeg = -Width * 0.5f;
-		const float AngleDegIncrement = Width / (Segments - 1);
+		float AngleDeg = -WidthInDegrees * 0.5f;
+		const float AngleDegIncrement = WidthInDegrees / (Segments - 1);
 
 		FVector PrevDirection = NormalizedDirection.RotateAngleAxis(AngleDeg, FVector::ZAxisVector);
 		DrawLine(PrevDirection * OuterRadius + Origin, PrevDirection * InnerRadius + Origin, Color);
@@ -866,15 +848,8 @@ FSearchContext::FPoseCandidate FSearchContext::FBestPoseCandidates::GetUnsortedC
 //////////////////////////////////////////////////////////////////////////
 // FSearchContext
 FSearchContext::FSearchContext(float InDesiredPermutationTimeOffset, const FPoseIndicesHistory* InPoseIndicesHistory,
-	const FSearchResult& InCurrentResult, const FFloatInterval& InPoseJumpThresholdTime, bool bInUseCachedChannelData)
-: FSearchContext(InDesiredPermutationTimeOffset, InPoseJumpThresholdTime, FPoseSearchEvent())
-{
-	UpdateContinuingPoseSearchResult(InCurrentResult, InCurrentResult);
-}
-
-FSearchContext::FSearchContext(float InDesiredPermutationTimeOffset, const FPoseIndicesHistory* InPoseIndicesHistory,
 	const FSearchResult& InCurrentResult, const FFloatInterval& InPoseJumpThresholdTime, const FPoseSearchEvent& InEventToSearch)
-: FSearchContext(InDesiredPermutationTimeOffset, InPoseJumpThresholdTime, FPoseSearchEvent())
+: FSearchContext(InDesiredPermutationTimeOffset, InPoseJumpThresholdTime, InEventToSearch)
 {
 	UpdateContinuingPoseSearchResult(InCurrentResult, InCurrentResult);
 }
@@ -931,7 +906,7 @@ void FSearchContext::UpdateContinuingPoseValues()
 	}
 	else
 	{
-		ContinuingPoseValues = TStackAlignedArray<float>();
+		ContinuingPoseValues = {};
 	}
 }
 
@@ -978,7 +953,17 @@ float FSearchContext::GetSampleCurveValueInternal(float SampleTime, const FName&
 	const IPoseHistory* PoseHistory = GetPoseHistory(SampleRole);
 	check(PoseHistory);
 	
-	PoseHistory->GetCurveValueAtTime(SampleTime, CurveName, OutCurveValue);
+#if !NO_LOGGING
+	const bool bSuccess = 
+#endif // !NO_LOGGING
+		PoseHistory->GetCurveValueAtTime(SampleTime, CurveName, OutCurveValue);
+#if !NO_LOGGING
+	if (!bSuccess && !PoseHistory->IsEmpty())
+	{
+		UE_LOGF(LogPoseSearch, Warning, "FSearchContext::GetSampleCurveValueInternal - Couldn't find Curve %ls in the input IPoseHistory requested by %ls. Consider adding it to the Pose History!", *CurveName.ToString(), *Schema->GetName());
+	}
+#endif // !NO_LOGGING
+
 	return OutCurveValue;
 }
 
@@ -1082,8 +1067,9 @@ FTransform FSearchContext::GetWorldRootBoneTransformAtTime(float SampleTime, con
 
 const FPoseIndicesHistory* FSearchContext::GetPoseIndicesHistory() const
 {
-	for (const IPoseHistory* PoseHistory : PoseHistories)
+	if (PoseHistories.Num() > 0)
 	{
+		const IPoseHistory* PoseHistory = PoseHistories[0]; 
 		check(PoseHistory);
 		return PoseHistory->GetPoseIndicesHistory();
 	}
@@ -1105,16 +1091,6 @@ bool FSearchContext::ArePoseHistoriesValid() const
 const IPoseHistory* FSearchContext::GetPoseHistory(const FRole& Role) const
 {
 	return PoseHistories[RoleToIndex[Role]];
-}
-
-const UAnimInstance* FSearchContext::GetAnimInstance(const FRole& Role) const
-{
-	return Cast<UAnimInstance>(AnimContexts[RoleToIndex[Role]]->GetFirstObjectParam());
-}
-
-const UObject* FSearchContext::GetAnimContext(const FRole& Role) const
-{
-	return AnimContexts[RoleToIndex[Role]]->GetFirstObjectParam();
 }
 
 const FChooserEvaluationContext* FSearchContext::GetContext(const FRole& Role) const
@@ -1179,12 +1155,12 @@ FTransform FSearchContext::GetWorldBoneTransformAtTime(float SampleTime, const F
 			{
 				if (!PoseHistory->IsEmpty())
 				{
-					UE_LOG(LogPoseSearch, Warning, TEXT("FSearchContext::GetWorldBoneTransformAtTime - Couldn't find BoneIndexType %d (%s) for Skeleton %s in the input IPoseHistory requested by %s. Consider adding it to the Pose History!"), BoneIndexType, *Skeleton->GetReferenceSkeleton().GetBoneName(BoneIndexType).ToString(), *Skeleton->GetName(), *Schema->GetName());
+					UE_LOGF(LogPoseSearch, Warning, "FSearchContext::GetWorldBoneTransformAtTime - Couldn't find BoneIndexType %d (%ls) for Skeleton %ls in the input IPoseHistory requested by %ls. Consider adding it to the Pose History!", BoneIndexType, *Skeleton->GetReferenceSkeleton().GetBoneName(BoneIndexType).ToString(), *Skeleton->GetName(), *Schema->GetName());
 				}
 			}
 			else
 			{
-				UE_LOG(LogPoseSearch, Warning, TEXT("FSearchContext::GetWorldBoneTransformAtTime - Schema '%s' Skeleton is not properly set"), *Schema->GetName());
+				UE_LOGF(LogPoseSearch, Warning, "FSearchContext::GetWorldBoneTransformAtTime - Schema '%ls' Skeleton is not properly set", *Schema->GetName());
 			}
 		}
 
@@ -1363,15 +1339,17 @@ bool FSearchContext::CanUseContinuingPoseValues() const
 #if UE_POSE_SEARCH_TRACE_ENABLED
 void FSearchContext::Track(const UPoseSearchDatabase* Database, int32 PoseIdx, EPoseCandidateFlags PoseCandidateFlags, const FPoseSearchCost& Cost)
 {
-	check(Database);
-	FBestPoseCandidates& BestPoseCandidates = BestPoseCandidatesMap.FindOrAdd(Database);
-	if (PoseIdx != INDEX_NONE)
+	if (Database)
 	{
-		BestPoseCandidates.Add(PoseIdx, PoseCandidateFlags, Cost);
+		FBestPoseCandidates& BestPoseCandidates = BestPoseCandidatesMap.FindOrAdd(Database);
+		if (PoseIdx != INDEX_NONE)
+		{
+			BestPoseCandidates.Add(PoseIdx, PoseCandidateFlags, Cost);
+		}
 	}
 }
 
-void FSearchContext::Track(const UPoseSearchDatabase* Database, int32 PoseIdx, EPoseCandidateFlags PoseCandidateFlags, TConstArrayView<float> DynamicWeightsSqrt, float ContinuingPoseCostAddend, float ContinuingInteractionCostAddend)
+void FSearchContext::Track(const UPoseSearchDatabase* Database, int32 PoseIdx, EPoseCandidateFlags PoseCandidateFlags, TConstArrayView<float> DynamicWeightsSqrt, float ContinuingPoseCostAddend, float ContinuingInteractionCostAddend, float ContinuingContextInteractionCostAddend)
 {
 	check(PoseIdx >= 0 && Database && Database->Schema);
 
@@ -1399,7 +1377,7 @@ void FSearchContext::Track(const UPoseSearchDatabase* Database, int32 PoseIdx, E
 			TConstArrayView<float> QueryValues = GetOrBuildQuery(Database->Schema);
 			DissimilarityCost = CompareFeatureVectors<false>(SearchIndex.GetPoseValues(PoseIdx), QueryValues, DynamicWeightsSqrt);
 		}
-		const FPoseSearchCost PoseCost(DissimilarityCost, SearchIndex.PoseMetadata[PoseIdx].GetCostAddend(), ContinuingPoseCostAddend, ContinuingInteractionCostAddend);
+		const FPoseSearchCost PoseCost(DissimilarityCost, SearchIndex.PoseMetadata[PoseIdx].GetCostAddend(), ContinuingPoseCostAddend, ContinuingInteractionCostAddend, ContinuingContextInteractionCostAddend);
 		Track(Database, PoseIdx, PoseCandidateFlags, PoseCost);
 	}
 }

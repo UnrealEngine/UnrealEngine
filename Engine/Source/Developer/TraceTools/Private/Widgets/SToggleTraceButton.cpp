@@ -5,6 +5,7 @@
 #include "Framework/Application/SlateApplication.h"
 #include "Internationalization/Text.h"
 #include "SlateOptMacros.h"
+#include "Styling/StarshipCoreStyle.h"
 #include "Styling/StyleColors.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
@@ -29,11 +30,13 @@ void SToggleTraceButton::PrivateRegisterAttributes(FSlateAttributeInitializer& A
 {
 	SLATE_ADD_MEMBER_ATTRIBUTE_DEFINITION_WITH_NAME(AttributeInitializer, "IsTraceRunning", IsTraceRunningAttribute, EInvalidateWidgetReason::Paint);
 	SLATE_ADD_MEMBER_ATTRIBUTE_DEFINITION_WITH_NAME(AttributeInitializer, "DynamicToolTipText", DynamicToolTipTextAttribute, EInvalidateWidgetReason::Paint);
+	SLATE_ADD_MEMBER_ATTRIBUTE_DEFINITION_WITH_NAME(AttributeInitializer, "LabelText", LabelTextAttribute, EInvalidateWidgetReason::Paint);
 }
 
 SToggleTraceButton::SToggleTraceButton()
 	: IsTraceRunningAttribute(*this)
 	, DynamicToolTipTextAttribute(*this)
+	, LabelTextAttribute(*this)
 {
 }
 
@@ -47,7 +50,9 @@ void SToggleTraceButton::Construct(const FArguments& InArgs)
 	OnToggleTraceRequested = InArgs._OnToggleTraceRequested;
 	IsTraceRunningAttribute.Assign(*this, InArgs._IsTraceRunning);
 	DynamicToolTipTextAttribute.Assign(*this, InArgs._DynamicToolTipText);
+	LabelTextAttribute.Assign(*this, InArgs._LabelText);
 	ButtonSize = InArgs._ButtonSize;
+	bShowStopButton = InArgs._ShowStopButton;
 
 	ChildSlot
 	[
@@ -62,29 +67,41 @@ void SToggleTraceButton::Construct(const FArguments& InArgs)
 		.OnUnhovered_Lambda([this]() { this->bIsTraceRecordButtonHovered = false; })
 		.Content()
 		[
-			SNew(SOverlay)
+			SNew(SHorizontalBox)
 
-			+ SOverlay::Slot()
+			+ SHorizontalBox::Slot()
 			[
-				SNew(SImage)
-				.ColorAndOpacity(this, &SToggleTraceButton::GetRecordingButtonColor)
-				.Image(GetToggleTraceCenterBrush())
-				.Visibility(this, &SToggleTraceButton::GetStartTraceIconVisibility)
+				SNew(SOverlay)
+
+				+ SOverlay::Slot()
+				[
+					SNew(SImage)
+					.ColorAndOpacity(this, &SToggleTraceButton::GetRecordingButtonColor)
+					.Image(GetToggleTraceCenterBrush())
+					.Visibility(this, &SToggleTraceButton::GetStartTraceIconVisibility)
+				]
+
+				+ SOverlay::Slot()
+				[
+					SNew(SImage)
+					.ColorAndOpacity(this, &SToggleTraceButton::GetRecordingButtonOutlineColor)
+					.Image(GetToggleTraceOutlineBrush())
+					.Visibility(this, &SToggleTraceButton::GetStartTraceIconVisibility)
+				]
+
+				+ SOverlay::Slot()
+				[
+					SNew(SImage)
+					.Image(GetToggleTraceStopBrush())
+					.Visibility(this, &SToggleTraceButton::GetStopTraceIconVisibility)
+				]
 			]
-
-			+ SOverlay::Slot()
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.Padding(FMargin(4.0f, 2.0f, 0.0f, 0.0f))
 			[
-				SNew(SImage)
-				.ColorAndOpacity(this, &SToggleTraceButton::GetRecordingButtonOutlineColor)
-				.Image(GetToggleTraceOutlineBrush())
-				.Visibility(this, &SToggleTraceButton::GetStartTraceIconVisibility)
-			]
-
-			+ SOverlay::Slot()
-			[
-				SNew(SImage)
-				.Image(GetToggleTraceStopBrush())
-				.Visibility(this, &SToggleTraceButton::GetStopTraceIconVisibility)
+				SNew(STextBlock)
+				.Text(this, &SToggleTraceButton::GetRecordingButtonLabelText)
 			]
 		]
 	];
@@ -103,7 +120,7 @@ EVisibility SToggleTraceButton::GetStartTraceIconVisibility() const
 
 EVisibility SToggleTraceButton::GetStopTraceIconVisibility() const
 {
-	if (bIsTraceRecordButtonHovered && IsTraceRunningAttribute.Get())
+	if (bShowStopButton && bIsTraceRecordButtonHovered && IsTraceRunningAttribute.Get())
 	{
 		return EVisibility::Visible;
 	}
@@ -147,6 +164,11 @@ FText SToggleTraceButton::GetRecordingButtonTooltipText() const
 	}
 
 	return ToolTipText;
+}
+
+FText SToggleTraceButton::GetRecordingButtonLabelText() const
+{
+	return LabelTextAttribute.Get();
 }
 
 void SToggleTraceButton::ToggleTrace_OnClicked() const

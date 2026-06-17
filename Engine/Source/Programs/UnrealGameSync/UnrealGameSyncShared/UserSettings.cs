@@ -6,7 +6,9 @@ using System.Diagnostics.CodeAnalysis;
 using System.Drawing;
 using System.IO;
 using System.Linq;
+using System.Reflection;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Serialization;
 using EpicGames.Core;
@@ -198,9 +200,19 @@ namespace UnrealGameSync
 
 	public class ArchiveSettings
 	{
-		public bool Enabled { get; set; }
-		public string Type { get; set; }
-		public List<string> Order { get; init; }
+		[JsonPropertyName("Enabled")]
+		public bool Enabled { get; set; } = false;
+
+		[JsonPropertyName("Type")]
+		public string Type { get; set; } = String.Empty;
+
+		[JsonPropertyName("Order")]
+		public List<string> Order { get; init; } = new ();
+
+		public ArchiveSettings()
+		{
+
+		}
 
 		public ArchiveSettings(bool enabled, string type, IEnumerable<string> order)
 		{
@@ -393,11 +405,12 @@ namespace UnrealGameSync
 		// The currently selected project, relative to the root directory
 		public string ProjectPath { get; set; } = String.Empty;
 
-		// The currently selected preset
 		public string Preset { get; set; } = String.Empty;
 		
 		// Workspace specific SyncFilters
 		public FilterSettings Filter { get; set; } = new FilterSettings();
+
+		public bool SyncBaseContent { get; set; } = false;
 
 		[JsonIgnore]
 		public FileReference ConfigFile => GetConfigFile(RootDir);
@@ -406,9 +419,9 @@ namespace UnrealGameSync
 		public string ClientProjectPath => $"//{ClientName}{BranchPath}{ProjectPath}";
 
 		[JsonIgnore]
-		public FileReference LocalProjectPath => new FileReference(RootDir.FullName + ProjectPath);
+		public FileReference? LocalProjectPath { get; set; } = null;
 
-		public void Init(string? serverAndPort, string? userName, string clientName, string branchPath, string projectPath)
+		public void Init(string? serverAndPort, string? userName, string clientName, string branchPath, string projectPath, string localPath)
 		{
 			ProjectInfo.ValidateBranchPath(branchPath);
 			ProjectInfo.ValidateProjectPath(projectPath);
@@ -418,6 +431,7 @@ namespace UnrealGameSync
 			ClientName = clientName;
 			BranchPath = branchPath;
 			ProjectPath = projectPath;
+			LocalProjectPath = new FileReference(localPath);
 		}
 
 		public static bool TryLoad(DirectoryReference rootDir, [NotNullWhen(true)] out UserWorkspaceSettings? settings)
@@ -440,9 +454,14 @@ namespace UnrealGameSync
 
 		public bool Save(ILogger logger)
 		{
+			return Save(logger, ConfigFile);
+		}
+
+		public bool Save(ILogger logger, FileReference workspaceSettingsFile)
+		{
 			try
 			{
-				SaveInternal();
+				SaveInternal(workspaceSettingsFile);
 				return true;
 			}
 			catch (Exception ex)
@@ -452,13 +471,13 @@ namespace UnrealGameSync
 			}
 		}
 
-		private void SaveInternal()
+		private void SaveInternal(FileReference fileReference)
 		{
 			lock (_syncRoot)
 			{
-				UserSettings.CreateConfigDir(ConfigFile.Directory);
-				Utility.SaveJson(ConfigFile, this);
-				LastModifiedTimeUtc = FileReference.GetLastWriteTimeUtc(ConfigFile).Ticks;
+				UserSettings.CreateConfigDir(fileReference.Directory);
+				Utility.SaveJson(fileReference, this);
+				LastModifiedTimeUtc = FileReference.GetLastWriteTimeUtc(fileReference).Ticks;
 			}
 		}
 
@@ -473,13 +492,62 @@ namespace UnrealGameSync
 		[JsonIgnore]
 		public FileReference ConfigFile { get; private set; } = null!;
 
-		public List<ConfigObject> BuildSteps { get; init; } = new List<ConfigObject>();
-		public FilterType FilterType { get; set; }
-		public HashSet<string> FilterBadges { get; init; } = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 		[JsonIgnore]
 		public List<string> RequiredBadges { get; init; } = new List<string>();
 
-		static readonly object _syncRoot = new object();
+		[JsonPropertyName("BuildSteps")]
+		public List<ConfigObject> BuildSteps { get; init; } = new List<ConfigObject>();
+
+		[JsonPropertyName("FilterType")]
+		public FilterType FilterType { get; set; }
+
+		[JsonPropertyName("FilterBadges")]
+		public HashSet<string> FilterBadges { get; init; } = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+		[JsonPropertyName("Preset")]
+		public string Preset { get; set; } = String.Empty;
+
+		[JsonPropertyName("PresetSetByUser")]
+		public bool PresetSetByUser { get; set; } = false;
+
+		[JsonPropertyName("Archives")]
+		public List<ArchiveSettings> Archives { get; init; } = new List<ArchiveSettings>();
+
+		[JsonPropertyName("ArchivesDeactivated")]
+		public bool ArchivesDeactivated { get; set; } = false;
+
+		[JsonPropertyName("Version")]
+		public string Version { get; set; } = String.Empty;
+
+		private static readonly object s_syncRoot = new object();
+
+		private static string s_currentVersion = String.Empty;
+		public static string CurrentVersion()
+		{
+			if (!String.IsNullOrWhiteSpace(s_currentVersion))
+			{
+				return s_currentVersion;
+			}
+
+			Queue<PropertyInfo> properties = new Queue<PropertyInfo>(typeof(UserProjectSettings).GetProperties());
+			StringBuilder sb = new StringBuilder();
+			while (properties.TryDequeue(out PropertyInfo? prop))
+			{
+				JsonPropertyNameAttribute? attribute = prop.GetCustomAttribute<JsonPropertyNameAttribute>();
+				if (attribute != null)
+				{
+					sb.AppendLine(attribute.Name);
+				}
+			}
+
+			using SHA256 hasher = SHA256.Create();
+			byte[] inputBytes = System.Text.Encoding.ASCII.GetBytes(sb.ToString());
+			byte[] hashBytes = hasher.ComputeHash(inputBytes);
+
+			s_currentVersion = Convert.ToHexString(hashBytes);
+
+			return s_currentVersion;
+		}
 
 		private UserProjectSettings()
 		{
@@ -506,9 +574,14 @@ namespace UnrealGameSync
 
 		public bool Save(ILogger logger)
 		{
+			return Save(logger, ConfigFile);
+		}
+
+		public bool Save(ILogger logger, FileReference projectSettingsFile)
+		{
 			try
 			{
-				SaveInternal();
+				SaveInternal(projectSettingsFile);
 				return true;
 			}
 			catch (Exception ex)
@@ -518,11 +591,13 @@ namespace UnrealGameSync
 			}
 		}
 
-		void SaveInternal()
+		private void SaveInternal(FileReference fileReference)
 		{
-			lock (_syncRoot)
+			lock (s_syncRoot)
 			{
-				Utility.SaveJson(ConfigFile, this);
+				Version = CurrentVersion();
+				// save the file with the current version
+				Utility.SaveJson(fileReference, this);
 			}
 		}
 	}
@@ -1083,6 +1158,28 @@ namespace UnrealGameSync
 			currentProject.RequiredBadges.AddRange(projectSection.GetValues("RequiredBadges", Array.Empty<string>())); 
 		}
 
+		public bool Save(ILogger logger, FileReference globalSettingsJsonFile, FileReference globalSettingsIniFile)
+		{
+			if (!base.Save(logger, globalSettingsJsonFile))
+			{
+				return false;
+			}
+
+			PrepareConfigFileforSave();
+
+			// Save the file
+			try
+			{
+				_configFile.Save(globalSettingsIniFile);
+				return true;
+			}
+			catch (Exception ex)
+			{
+				logger.LogError(ex, "Unable to save config file {FileName}: {Message}", globalSettingsIniFile, ex.Message);
+				return false;
+			}
+		}
+
 		public override bool Save(ILogger logger)
 		{
 			if (!base.Save(logger))
@@ -1090,6 +1187,23 @@ namespace UnrealGameSync
 				return false;
 			}
 
+			PrepareConfigFileforSave();
+
+			// Save the file
+			try
+			{
+				_configFile.Save(_fileName);
+				return true;
+			}
+			catch (Exception ex)
+			{
+				logger.LogError(ex, "Unable to save config file {FileName}: {Message}", _fileName, ex.Message);
+				return false;
+			}
+		}
+
+		private void PrepareConfigFileforSave()
+		{
 			// General settings
 			ConfigSection generalSection = _configFile.FindOrAddSection("General");
 			generalSection.Clear();
@@ -1126,7 +1240,7 @@ namespace UnrealGameSync
 
 			// Editor arguments
 			List<string> editorArgumentList = new List<string>();
-			foreach (LockableEditorArgument editorArgument in  EditorArguments)
+			foreach (LockableEditorArgument editorArgument in EditorArguments)
 			{
 				editorArgumentList.Add(String.Format("{0}:{1}", editorArgument.Enabled ? 1 : 0, editorArgument.Name));
 			}
@@ -1189,18 +1303,6 @@ namespace UnrealGameSync
 
 			// Perforce settings
 			_configFile.RemoveSection("Perforce");
-
-			// Save the file
-			try
-			{
-				_configFile.Save(_fileName);
-				return true;
-			}
-			catch (Exception ex)
-			{
-				logger.LogError(ex, "Unable to save config file {FileName}: {Message}", _fileName, ex.Message);
-				return false;
-			}
 		}
 
 		[return: NotNullIfNotNull("text")]

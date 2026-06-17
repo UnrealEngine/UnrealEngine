@@ -19,7 +19,9 @@ class ULevelFactory : public UFactory
 
 	//~ Begin UFactory Interface
 	virtual UObject* FactoryCreateText( UClass* Class, UObject* InParent, FName Name, EObjectFlags Flags, UObject* Context, const TCHAR* Type, const TCHAR*& Buffer, const TCHAR* BufferEnd, FFeedbackContext* Warn ) override;
-	//~ Begin UFactory Interface	
+	//~ End UFactory Interface
+
+	UNREALED_API UObject* LevelFactoryCreateText(UClass* Class, UObject* InParent, FName Name, EObjectFlags Flags, UObject* Context, const TCHAR* Type, const TCHAR*& Buffer, const TCHAR* BufferEnd, FFeedbackContext* Warn, TArray<AActor*>* OutActors);
 };
 
 

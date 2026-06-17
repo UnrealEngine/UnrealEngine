@@ -85,7 +85,7 @@ void UE::Interchange::FTaskWaitAssetCompilation_GameThread::Execute()
 			ImportedObjects.Reserve(ImportedObjects.Num() + ImportedInfos.Num());
 			for (const UE::Interchange::FImportAsyncHelper::FImportedObjectInfo& ImportedInfo : ImportedInfos)
 			{
-				ImportedObjects.Add(ImportedInfo.ImportedObject.TryLoad());
+				ImportedObjects.Add(ImportedInfo.GetImportedObject());
 			}
 		};
 
@@ -155,7 +155,7 @@ void UE::Interchange::FTaskPostImport_GameThread::Execute()
 		{
 			for (const UE::Interchange::FImportAsyncHelper::FImportedObjectInfo& ObjectInfo : ImportedInfos)
 			{
-				UObject* ImportedObject = ObjectInfo.ImportedObject.TryLoad();
+				UObject* ImportedObject = ObjectInfo.GetImportedObject();
 				if (ImportedObject && !ObjectInfo.bPostEditChangeCalled)
 				{
 					ObjectInfo.bPostEditChangeCalled = true;
@@ -192,7 +192,7 @@ void UE::Interchange::FTaskPostImport_GameThread::Execute()
 
 			for (const UE::Interchange::FImportAsyncHelper::FImportedObjectInfo& ObjectInfo : ImportedInfos)
 			{
-				UObject* ImportedObject = ObjectInfo.ImportedObject.TryLoad();
+				UObject* ImportedObject = ObjectInfo.GetImportedObject();
 
 				//In case Some factory code cannot run outside of the main thread we offer this callback to finish the work after asset build is finish.
 				if (bCallPostImportGameThreadCallback && ObjectInfo.Factory)
@@ -210,7 +210,7 @@ void UE::Interchange::FTaskPostImport_GameThread::Execute()
 				}
 
 				NodeUniqueIDs.Add(ObjectInfo.FactoryNode->GetUniqueID());
-				ImportedObjects.Add(ObjectInfo.ImportedObject.TryLoad());
+				ImportedObjects.Add(ObjectInfo.GetImportedObject());
 				IsAssetsReimported.Add(ObjectInfo.bIsReimport);
 			}
 		};

@@ -9,6 +9,7 @@
 #include "PhysicsProxy/SingleParticlePhysicsProxyFwd.h"
 #include "Chaos/SimCallbackObject.h"
 #include "Chaos/AsyncInitBodyHelper.h"
+#include "Framework/Threading.h"
 
 class FGeometryCollectionResults;
 
@@ -482,6 +483,9 @@ public:
 	/** Returns the history buffer of the latest NumFrames. The history that comes before these frames is discarded*/
 	CHAOS_API TArray<FPushPhysicsData*> StealHistory_Internal(int32 NumFrames);
 
+	/** Debug and print the history buffer of the latest NumFrames. */
+	CHAOS_API void DebugHistory_Internal(int32 NumFrames);
+
 	/** Return the size of the history queue */
 	int32 GetNumHistory_Internal() const {return HistoryQueue_Internal.Num();}
 
@@ -505,8 +509,8 @@ private:
 
 	//pull
 	FPullPhysicsData* CurPullData;	//the current pull data sim is writing to
-	TSpscQueue<FPullPhysicsData*> PullDataQueue;	//the results the simulation has written to. Consumed by external thread
-	TSpscQueue<FPullPhysicsData*> PullDataPool;	//the pull data pool to avoid reallocs. Pushed by external thread, popped by internal
+	TPhysicsSpscQueue<FPullPhysicsData*> PullDataQueue;	//the results the simulation has written to. Consumed by external thread
+	TPhysicsSpscQueue<FPullPhysicsData*> PullDataPool;	//the pull data pool to avoid reallocs. Pushed by external thread, popped by internal
 	TArray<TUniquePtr<FPullPhysicsData>> BackingPullBuffer;		//all pull data is cleaned up by this
 
 	std::atomic<int32> Delay;

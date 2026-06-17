@@ -245,7 +245,7 @@ public:
 
 		Set(InIsoType, Middle, SurfaceBoundary[Other(InIsoType)]);
 
-		SamplingInitalizing();
+		SamplingInitializing();
 		RunSampling();
 
 		double Step = SurfaceBoundary[InIsoType].Length() / 6;
@@ -285,7 +285,7 @@ public:
 		Swap(SurfaceSampling[Other(InIsoType)], Sampling.Coordinates);
 	}
 
-	virtual void SamplingInitalizing() override
+	virtual void SamplingInitializing() override
 	{
 
 #ifdef DEBUG_CURVE_SAMPLING

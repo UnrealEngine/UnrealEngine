@@ -42,22 +42,14 @@ struct FGenericMemoryStats;
 
 #if defined CACHE_FREED_OS_ALLOCS
 	#define MAX_CACHED_OS_FREES (64)
-	#if PLATFORM_64BITS
-		#define MAX_CACHED_OS_FREES_BYTE_LIMIT (64*1024*1024)
-	#else
-		#define MAX_CACHED_OS_FREES_BYTE_LIMIT (16*1024*1024)
-	#endif
+	#define MAX_CACHED_OS_FREES_BYTE_LIMIT (64*1024*1024)
 #endif
 
 #if defined USE_INTERNAL_LOCKS && !defined USE_COARSE_GRAIN_LOCKS
 #	define USE_FINE_GRAIN_LOCKS
 #endif
 
-#if PLATFORM_64BITS
 typedef int64 BINNED_STAT_TYPE;
-#else
-typedef int32 BINNED_STAT_TYPE;
-#endif
 
 //when modifying the global allocator stats, if we are using COARSE locks, then all callsites for stat modification are covered by the allocator-wide access guard. Thus the stats can be modified directly.
 //If we are using FINE locks, then we must modify the stats through atomics as the locks are either not actually covering the stat callsites, or are locking specific table locks which is not sufficient for stats.
@@ -124,8 +116,11 @@ private:
 	enum { POOL_COUNT = 41 };
 
 	/** Maximum allocation for the pooled allocator */
-	enum { EXTENDED_PAGE_POOL_ALLOCATION_COUNT = 2 };
-	enum { MAX_POOLED_ALLOCATION_SIZE   = 32768+1 };
+	enum
+	{
+		EXTENDED_PAGE_POOL_ALLOCATION_COUNT = 2,
+		MAX_POOLED_ALLOCATION_SIZE = 32768 + 1,
+	};
 	
 	// Forward declares.
 	struct FFreeMem;
@@ -237,7 +232,7 @@ private:
 	FPoolTable  PoolTable[POOL_COUNT];
 	FPoolTable	OsTable;
 	FPoolTable	PagePoolTable[EXTENDED_PAGE_POOL_ALLOCATION_COUNT];
-	FPoolTable* MemSizeToPoolTable[MAX_POOLED_ALLOCATION_SIZE+EXTENDED_PAGE_POOL_ALLOCATION_COUNT];
+	FPoolTable* MemSizeToPoolTable[MAX_POOLED_ALLOCATION_SIZE + EXTENDED_PAGE_POOL_ALLOCATION_COUNT];
 	
 	PoolHashBucket* HashBuckets;
 	PoolHashBucket* HashBucketFreeList;

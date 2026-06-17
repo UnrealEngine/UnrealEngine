@@ -453,7 +453,7 @@ public:
 	bool bCompressChannels = false;
 
 	UPROPERTY()
-	float ChannelsCompressionErrorThreshold = 1e-5;
+	float ChannelsCompressionErrorThreshold = 1e-5f;
 
 	UPROPERTY()
 	float ChannelsCompressionSampleRate = 1.f / 30.f;

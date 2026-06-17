@@ -20,6 +20,16 @@ bool UAnimNotifyLibrary::NotifyStateReachedEnd(const FAnimNotifyEventReference& 
 	return false;
 }
 
+float UAnimNotifyLibrary::GetNotifyStartTime(const FAnimNotifyEventReference& EventReference)
+{
+	if (const FAnimNotifyEvent* NotifyEvent = EventReference.GetNotify())
+	{
+		return NotifyEvent->GetTriggerTime();
+	}
+
+	return 0.0f;
+}
+
 float UAnimNotifyLibrary::GetCurrentAnimationTime(const FAnimNotifyEventReference& EventReference)
 {
 	return EventReference.GetCurrentAnimationTime();

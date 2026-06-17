@@ -25,9 +25,34 @@ static VkImageViewType GetVkImageViewTypeForDimensionUAV(FRHIViewDesc::EDimensio
 
 }
 
+inline ERHIDescriptorType GetUAVDescriptorType(const FRHIViewDesc& ViewDesc)
+{
+	if (ViewDesc.IsTexture())
+	{
+		return ERHIDescriptorType::TextureUAV;
+	}
+
+	switch (ViewDesc.Buffer.UAV.BufferType)
+	{
+	case FRHIViewDesc::EBufferType::Raw:
+	case FRHIViewDesc::EBufferType::Structured:
+		return ERHIDescriptorType::BufferUAV;
+
+	case FRHIViewDesc::EBufferType::Typed:
+		return ERHIDescriptorType::TypedBufferUAV;
+
+	case FRHIViewDesc::EBufferType::AccelerationStructure:
+		return ERHIDescriptorType::AccelerationStructure;
+
+	default:
+		checkNoEntry();
+		return ERHIDescriptorType::Invalid;
+	}
+}
+
 FVulkanUnorderedAccessView::FVulkanUnorderedAccessView(FRHICommandListBase& RHICmdList, FVulkanDevice& InDevice, FRHIViewableResource* InResource, FRHIViewDesc const& InViewDesc)
 	: FRHIUnorderedAccessView(InResource, InViewDesc)
-	, FVulkanLinkedView(InDevice, GetVkDescriptorTypeForViewDesc(InViewDesc))
+	, FVulkanLinkedView(InDevice, GetUAVDescriptorType(InViewDesc))
 {
 	RHICmdList.EnqueueLambda([this](FRHICommandListBase&)
 	{

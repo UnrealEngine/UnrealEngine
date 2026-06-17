@@ -5,6 +5,8 @@
 #include "Editor/IPCGEditorModule.h"
 
 #include "PCGGraphExecutionStateInterface.h"
+#include "DeltaViewportExtensions/PCGDeltaViewportExtension.h"
+#include "DeltaVisualizations/PCGDeltaVisualizationRegistry.h"
 
 #include "Utils/PCGNodeVisualLogs.h"
 
@@ -13,7 +15,12 @@
 #include "Modules/ModuleInterface.h"
 #include "Toolkits/AssetEditorToolkit.h"
 
+class FPCGLoadDataAssetChangeTracker;
+class FPCGManualEditPanelManager;
 class ILevelEditor;
+class SPCGManualEditPanel;
+class UPCGGraph;
+
 // Logs
 DECLARE_LOG_CATEGORY_EXTERN(LogPCGEditor, Log, All);
 
@@ -37,6 +44,25 @@ public:
 	virtual const FPCGNodeVisualLogs& GetNodeVisualLogs() const override { return NodeVisualLogs; }
 	virtual FPCGNodeVisualLogs& GetNodeVisualLogsMutable() override { return NodeVisualLogs; }
 	virtual bool CanSelectPartitionActors() const override;
+	virtual void SetPermissionMode(EPCGEditorPermissionMode InPermissionMode) override;
+	virtual EPCGEditorPermissionMode GetPermissionMode() const { return PermissionMode; }
+	virtual void TransferPropertyBagMetadataIntoHierarchy(UPCGGraph* Graph) const override;
+	virtual UObject* CreatePropertyBagHierarchyRootObject(UPCGGraph* Graph) const override;
+	virtual void ConnectPropertyBagHierarchyRootObjectModifyDelegate(UPCGGraph* Graph) const override;
+	virtual void GraphIsBeingDestroyed(UPCGGraph* Graph) const override;
+
+	static const FPCGDeltaVisualizationRegistry& GetConstDeltaVisualizationRegistry();
+	static FPCGDeltaVisualizationRegistry& GetMutableDeltaVisualizationRegistry();
+	static const FPCGDeltaViewportExtensionRegistry& GetConstDeltaViewportExtensionRegistry();
+	static FPCGDeltaViewportExtensionRegistry& GetMutableDeltaViewportExtensionRegistry();
+
+	DECLARE_DERIVED_EVENT(FPCGEditorModule, IPCGEditorModule::FPermissionModeChanged, FPermissionModeChanged);
+	virtual FPermissionModeChanged& OnPermissionModeChanged() override { return PermissionModeChangedEvent; }
+
+	void UpdateManualEditPanelVisibility();
+
+	/** Returns the manual edit panel if one is currently active, or nullptr. */
+	TSharedPtr<SPCGManualEditPanel> GetManualEditPanel() const;
 
 protected:
 	virtual void OnScheduleGraph(const FPCGStackContext& StackContext) override;
@@ -58,14 +84,27 @@ protected:
 	void UnregisterSettings();
 	void RegisterPCGDataVisualizations();
 	void UnregisterPCGDataVisualizations();
+	void RegisterDeltaVisualizations();
+	void UnregisterDeltaVisualizations();
+	void RegisterDeltaViewportExtensions();
+	void UnregisterDeltaViewportExtensions();
 	void RegisterPinColorAndIcons();
 	void UnregisterPinColorAndIcons();
+	void RegisterTrackerFactories();
+	void UnregisterTrackerFactories();
 
 	void OnLevelEditorCreated(TSharedPtr<ILevelEditor> InLevelEditor);
 	void RegisterOnEditorModeChange();
-	void OnEditorModeIDChanged(const FEditorModeID& EditorModeID, bool bIsEntering);
 
+	/** Discovers all UPCGAssetEditorInteractiveTool subclasses and registers them. Bound to FEditorDelegates::OnEditorInitialized so all plugins are loaded first. */
+	void OnEditorInitialized(double Duration);
+
+	void OnPostEngineInit();
 	void OnPreExit();
+
+	void ExtendShowFlagsMenu();
+	static int32 GetTreatEditorViewportAsGenerationSourceValue();
+	static void OnTreatEditorViewportAsGenerationSourceValueChanged(int32 Value, ESelectInfo::Type SelectInfo);
 
 	/** [EXPERIMENTAL] Used to refresh procedural instances when materials are modified which can otherwise be lost.
 	* Note: This function subject to change/removal without deprecation.
@@ -73,6 +112,8 @@ protected:
 	void OnSceneMaterialsModified();
 
 	bool ShouldDisableCPUThrottling();
+
+	virtual bool ShouldTreatViewportAsGenerationSourceInternal(const APCGWorldActor* InPCGWorldActor) const override;
 
 	TArray<TSharedRef<IAssetTypeActions>> RegisteredAssetTypeActions;
 	static EAssetTypeCategories::Type PCGAssetCategory;
@@ -91,5 +132,17 @@ protected:
 	/** A record of stacks that were executed. Used to populate debugging tool UIs. */
 	TSet<FPCGStackSharedPtr> ExecutedStacks;
 	TMap<FPCGSoftGraphExecutionSource, TSet<FPCGStackSharedPtr>> ExecutedStacksPerSource;
-	mutable FRWLock ExecutedStacksLock;
+	mutable PCG::FSharedLock ExecutedStacksLock;
+
+	EPCGEditorPermissionMode PermissionMode = EPCGEditorPermissionMode::All;
+	FPermissionModeChanged PermissionModeChangedEvent;
+
+	TUniquePtr<FPCGLoadDataAssetChangeTracker> LoadDataAssetChangeTracker;
+
+	TArray<FName> VisualizersToUnregisterOnShutdown;
+
+	TUniquePtr<FPCGManualEditPanelManager> ManualEditPanelManager;
+
+	FPCGDeltaVisualizationRegistry DeltaVisualizationRegistry;
+	FPCGDeltaViewportExtensionRegistry DeltaViewportExtensionRegistry;
 };

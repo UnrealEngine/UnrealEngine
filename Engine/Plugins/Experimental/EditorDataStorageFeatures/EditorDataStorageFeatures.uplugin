@@ -75,6 +75,14 @@
 		{
 			"Name": "TedsEditorCompatibility",
 			"Type": "Editor"
+		},
+		{
+			"Name": "TedsOperations",
+			"Type": "Editor"
+		},
+		{
+			"Name": "UnifiedFavorites",
+			"Type": "Editor"
 		}
 	],
 	"Plugins": [

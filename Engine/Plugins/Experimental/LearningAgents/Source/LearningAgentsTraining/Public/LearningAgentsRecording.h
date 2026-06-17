@@ -2,16 +2,29 @@
 
 #pragma once
 
-#include "LearningArray.h"
-
 #include "Containers/Array.h"
 #include "Engine/DataAsset.h"
 #include "GameplayTagContainer.h"
 #include "UObject/NameTypes.h"
 
+#include "Templates/UniquePtr.h"
+
 #include "LearningAgentsRecording.generated.h"
 
 #define UE_API LEARNINGAGENTSTRAINING_API
+
+namespace UE::Learning
+{
+	struct FReplayBuffer;
+}
+
+class ULearningAgentsInteractor;
+
+namespace UE::Learning::Agents::Recording
+{
+	UE_API int32 GetMagicNumber();
+	UE_API int32 GetVersionNumber();
+}
 
 /** A schema entry. */
 USTRUCT(BlueprintType)
@@ -28,6 +41,21 @@ public:
 	/** Action schema in JSON format. */
 	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category = "LearningAgents")
 	FString ActionSchemaJson;
+};
+
+/** Container for the record's binary data. Kept separate to keep Slate from loading it. */
+UCLASS()
+class ULearningAgentsRecordBlob : public UObject
+{
+	GENERATED_BODY()
+
+public:
+
+	UPROPERTY()
+	TArray<float> ObservationData;
+
+	UPROPERTY()
+	TArray<float> ActionData;
 };
 
 /** A single recording of a series of observations and actions. */
@@ -70,13 +98,9 @@ public:
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "LearningAgents")
 	FGameplayTagContainer Tags;
 
-	/** Observation data */
-	UPROPERTY(BlueprintReadOnly, Category = "LearningAgents")
-	TArray<float> ObservationData;
-
-	/** Action data */
-	UPROPERTY(BlueprintReadOnly, Category = "LearningAgents")
-	TArray<float> ActionData;
+	/** The binary data. */
+	UPROPERTY()
+	TObjectPtr<ULearningAgentsRecordBlob> Blob;
 };
 
 /** Data asset representing an array of records. */
@@ -95,7 +119,7 @@ public:
 
 	/** Resets this recording asset to be empty. */
 	UFUNCTION(CallInEditor, Category = "LearningAgents")
-	UE_API void ResetRecording();
+	UE_API virtual void ResetRecording();
 
 	/** Appends the recording from "RecordingFile" to this recording.  */
 	UFUNCTION(CallInEditor, Category = "LearningAgents")
@@ -115,7 +139,7 @@ public:
 
 	/** Load this recording from a file. */
 	UFUNCTION(BlueprintCallable, Category = "LearningAgents", meta = (RelativePath))
-	UE_API void LoadRecordingFromFile(const FFilePath& File, const FName& SchemaName, const FGameplayTag& Tag, TArray<FLearningAgentsRecord>& OutRecords);
+	UE_API virtual void LoadRecordingFromFile(const FFilePath& File, const FName& SchemaName, const FGameplayTag& Tag, TArray<FLearningAgentsRecord>& OutRecords);
 
 	/** Save this recording to a file. */
 	UFUNCTION(BlueprintCallable, BlueprintPure = false, Category = "LearningAgents", meta = (RelativePath))
@@ -169,8 +193,26 @@ public:
 
 public:
 
+	/**
+	 * Builds a replay buffer from this recording, filtering by tag and validating schema compatibility.
+	 * Returns nullptr if no valid data is found.
+	 *
+	 * @param Interactor							The interactor whose observation/action schemas define the target layout.
+	 * @param RecordingFilterTag					Tag used to filter records. If invalid, no filtering is applied.
+	 * @param bCheckObservationSchemaCompatibility	Whether to validate observation schema subset compatibility.
+	 * @param bCheckActionSchemaCompatibility		Whether to validate action schema subset compatibility.
+	 * @return A replay buffer containing the copied data, or nullptr if no valid records were found.
+	 */
+	UE_API TUniquePtr<UE::Learning::FReplayBuffer> BuildReplayBuffer(
+		const ULearningAgentsInteractor* Interactor,
+		const FGameplayTag& RecordingFilterTag,
+		bool bCheckObservationSchemaCompatibility,
+		bool bCheckActionSchemaCompatibility) const;
+
 	/** Marks this asset as modified even during PIE */
 	UE_API void ForceMarkDirty();
+
+	UE_API void AddSchema(const FName& SchemaName, FLearningAgentsSchema NewSchema);
 
 public:
 

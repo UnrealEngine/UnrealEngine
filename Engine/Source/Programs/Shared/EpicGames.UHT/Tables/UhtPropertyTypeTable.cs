@@ -4,7 +4,6 @@ using System;
 using System.Collections.Generic;
 using System.Reflection;
 using EpicGames.Core;
-using EpicGames.UHT.Tokenizer;
 using EpicGames.UHT.Types;
 using EpicGames.UHT.Utils;
 
@@ -134,7 +133,7 @@ namespace EpicGames.UHT.Tables
 	/// </summary>
 	public class UhtPropertyTypeTable
 	{
-		private readonly Dictionary<StringView, UhtPropertyType> _caseSensitive = new();
+		private readonly Dictionary<StringView, UhtPropertyType> _caseSensitive = [];
 		private readonly Dictionary<StringView, UhtPropertyType> _caseInsensitive = new(StringViewComparer.OrdinalIgnoreCase);
 		private UhtPropertyType? _default = null;
 

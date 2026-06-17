@@ -46,10 +46,10 @@ public:
 
 	// Bindless descriptor allocators are stored in the adapter, so descriptor handles can be allocated once and shared for multi-GPU objects
 	FRHIDescriptorHandle AllocateDescriptor(ERHIDescriptorType DescriptorType);
-	TOptional<FRHIDescriptorAllocation> AllocateDescriptors(ERHIDescriptorType DescriptorType, uint32 DescriptorCount);
+	TOptional<FRHIDescriptorAllocation> AllocateDescriptors(ERHIDescriptorTypeMask DescriptorTypeMask, uint32 DescriptorCount);
 
 	void FreeDescriptor(FRHIDescriptorHandle Handle);
-	void FreeDescriptors(ERHIDescriptorType DescriptorType, uint32 Offset);
+	void FreeDescriptors(FRHIDescriptorAllocation Allocation, ERHIDescriptorTypeMask TypeMask);
 
 	FCriticalSection& GetResourceHeapsCS() { return ResourceHeapsCS; }
 
@@ -86,7 +86,7 @@ public:
 
 	void CleanupResources();
 
-	void InitializeDescriptor(FRHIDescriptorHandle DstHandle, FD3D12SamplerState* SamplerState);
+	void InitializeDescriptor(FRHIDescriptorHandle DstHandle, const FD3D12SamplerState* SamplerState);
 
 	void OpenCommandList(FD3D12CommandContext& Context);
 	void CloseCommandList(FD3D12CommandContext& Context);
@@ -187,8 +187,8 @@ public:
 	void GarbageCollect();
 	void Recycle(FD3D12DescriptorHeap* DescriptorHeap);
 
-	void InitializeDescriptor(FRHIDescriptorHandle DstHandle, FD3D12View* View);
-	void UpdateDescriptor(FD3D12ContextArray const& Contexts, FRHIDescriptorHandle DstHandle, FD3D12View* View);
+	void InitializeDescriptor(FRHIDescriptorHandle DstHandle, const FD3D12View* View);
+	void UpdateDescriptor(FD3D12ContextArray const& Contexts, FRHIDescriptorHandle DstHandle, const FD3D12View* View);
 
 	void FlushPendingDescriptorUpdates(FD3D12CommandContext& Context);
 
@@ -241,10 +241,10 @@ private:
 
 	struct FGpuHeapData
 	{
-		FD3D12DescriptorHeapPtr      GpuHeap;
-		TArray<FRHIDescriptorHandle> UpdatedHandles;
-		bool                         bInUse = true;
-		uint64						 LastUsedGarbageCollectCycle = 0;
+		FD3D12DescriptorHeapPtr       GpuHeap;
+		TArray<FD3D12DescriptorIndex> UpdatedIndices;
+		bool                          bInUse = true;
+		uint64                        LastUsedGarbageCollectCycle = 0;
 	};		
 		
 	int32							ActiveGpuHeapIndex = -1;
@@ -296,9 +296,9 @@ public:
 	void GarbageCollect();
 	void Recycle(FD3D12DescriptorHeap* DescriptorHeap);
 
-	void InitializeDescriptor(FRHIDescriptorHandle DstHandle, FD3D12SamplerState* SamplerState);
-	void InitializeDescriptor(FRHIDescriptorHandle DstHandle, FD3D12View* View);
-	void UpdateDescriptor(FD3D12ContextArray const& Contexts, FRHIDescriptorHandle DstHandle, FD3D12View* SourceView);
+	void InitializeDescriptor(FRHIDescriptorHandle DstHandle, const FD3D12SamplerState* SamplerState);
+	void InitializeDescriptor(FRHIDescriptorHandle DstHandle, const FD3D12View* View);
+	void UpdateDescriptor(FD3D12ContextArray const& Contexts, FRHIDescriptorHandle DstHandle, const FD3D12View* SourceView);
 
 	void FinalizeContext(FD3D12CommandContext& Context);
 

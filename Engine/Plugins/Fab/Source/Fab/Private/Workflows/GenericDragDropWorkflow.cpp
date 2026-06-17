@@ -40,7 +40,14 @@ void FGenericDragDropWorkflow::Execute()
 	FAssetData PlaceHolderAsset(FSoftObjectPath("/Fab/Placeholders/MeshPlaceholder.MeshPlaceholder").TryLoad());
 	DragOperation = MakeUnique<FDragImportOperation>(PlaceHolderAsset, EDragAssetType::Mesh);
 
-	auto OnDragInfoSuccess = [this](const FString& InDownloadUrl, const FFabAssetMetadata& AssetMetadata)
+	TWeakObjectPtr<UFabBrowserApi> WeakApi = FFabBrowser::GetBrowserApi();
+	UFabBrowserApi* FabBrowserApi = WeakApi.Get();
+	if (!FabBrowserApi)
+	{
+		return;
+	}
+
+	auto OnDragInfoSuccess = [this, WeakApi](const FString& InDownloadUrl, const FFabAssetMetadata& AssetMetadata)
 	{
 		if (AssetId == AssetMetadata.AssetId)
 		{
@@ -55,13 +62,16 @@ void FGenericDragDropWorkflow::Execute()
 			}
 			if (SignedUrlHandle.IsValid())
 			{
-				FFabBrowser::GetBrowserApi()->RemoveSignedUrlHandle(SignedUrlHandle);
+				if (UFabBrowserApi* Api = WeakApi.Get())
+				{
+					Api->RemoveSignedUrlHandle(SignedUrlHandle);
+				}
 				SignedUrlHandle.Reset();
 			}
 		}
 	};
 
-	SignedUrlHandle = FFabBrowser::GetBrowserApi()->AddSignedUrlCallback(OnDragInfoSuccess);
+	SignedUrlHandle = FabBrowserApi->AddSignedUrlCallback(OnDragInfoSuccess);
 }
 
 void FGenericDragDropWorkflow::OnContentDownloadProgress(const FFabDownloadRequest* Request, const FFabDownloadStats& DownloadStats)
@@ -72,9 +82,12 @@ void FGenericDragDropWorkflow::OnContentDownloadProgress(const FFabDownloadReque
 	{
 		return;
 	}
-	if (DragOperation && DragOperation->GetSpawnedActor())
+	if (DragOperation)
 	{
-		if (UMeshComponent* const MeshComponent = DragOperation->GetSpawnedActor()->GetComponentByClass<UMeshComponent>())
+		const TWeakObjectPtr<AActor>& SpawnedActor = DragOperation->GetSpawnedActor();
+		if (!SpawnedActor.IsValid()) return;
+
+		if (UMeshComponent* const MeshComponent = SpawnedActor->GetComponentByClass<UMeshComponent>())
 		{
 			if (MeshComponent->GetNumOverrideMaterials() == 0)
 			{

@@ -21,7 +21,7 @@ class FRichTextDecorator : public ITextDecorator
 public:
 	UMG_API FRichTextDecorator(URichTextBlock* InOwner);
 
-	virtual ~FRichTextDecorator() {}
+	virtual ~FRichTextDecorator() = default;
 
 	/** Override this function to specify which types of tags are handled by this decorator */
 	virtual bool Supports(const FTextRunParseResults& RunParseResult, const FString& Text) const override

@@ -12,7 +12,7 @@
 
 #if TS_USING(TS_PLATFORM_WINDOWS)
 static HANDLE GQuitEvent = NULL;
-extern const wchar_t* GQuitEventName;
+static const wchar_t* GQuitEventName = L"Local\\UnrealTraceEvent";
 #endif
 
 constexpr uint32 GSponsorCheckFreqSecs = 5;

@@ -50,23 +50,27 @@ TSharedRef<SWidget> CreateOutputStructColumnWidget(UChooserTable* Chooser, FChoo
 			}
 			else
 			{
-				RowValue = &StructColumn->RowValues[Row];
+				if (StructColumn->RowValues.IsValidIndex(Row))
+				{
+					RowValue = &StructColumn->RowValues[Row];
+				}
 			}
-
 
 			FString Value;
-			if (const UScriptStruct* ScriptStruct = RowValue->GetScriptStruct())
+			if (RowValue)
 			{
-				void* DefaultStructMemory = FMemory_Alloca_Aligned(ScriptStruct->GetStructureSize(), ScriptStruct->GetMinAlignment());
-				ScriptStruct->InitializeStruct(DefaultStructMemory);
-				ScriptStruct->ExportText(Value, RowValue->GetMemory(), DefaultStructMemory, nullptr, PPF_ExternalEditor, nullptr);
-				ScriptStruct->DestroyStruct(DefaultStructMemory);
+				if (const UScriptStruct* ScriptStruct = RowValue->GetScriptStruct())
+				{
+					void* DefaultStructMemory = FMemory_Alloca_Aligned(ScriptStruct->GetStructureSize(), ScriptStruct->GetMinAlignment());
+					ScriptStruct->InitializeStruct(DefaultStructMemory);
+					ScriptStruct->ExportText(Value, RowValue->GetMemory(), DefaultStructMemory, nullptr, PPF_ExternalEditor, nullptr);
+					ScriptStruct->DestroyStruct(DefaultStructMemory);
+					
+					return FText::FromString(Value);
+				}
 			}
-			else
-			{
-				Value = TEXT("()");
-			}
-			return FText::FromString(Value);
+			
+			return FText::FromString(TEXT("()"));
 		});
 
 	TSharedRef<STextBlock> TextBlock = SNew(STextBlock)
@@ -91,9 +95,15 @@ TSharedRef<SWidget> CreateStructPropertyWidget(bool bReadOnly, UObject* Transact
 		.PropertyBindingValue(&ContextProperty->Binding)
 		.OnValueChanged(ValueChanged);
 }
+
+void CreateStructPropertyMenus(UObject* TransactionObject, const IHasContextClass* ContextClassOwner, FInstancedStruct* Parameter, FMenuBuilder& MenuBuilder, TFunction<void()> BindingChanged)
+{
+	CreatePropertyAccessMenus<FStructContextProperty>("struct", TransactionObject, ContextClassOwner, Parameter, MenuBuilder, BindingChanged);
+}
 	
 void RegisterStructWidgets()
 {
+	FObjectChooserWidgetFactories::RegisterParameterMenuCreator(FChooserParameterStructBase::StaticStruct(), CreateStructPropertyMenus);
 	FObjectChooserWidgetFactories::RegisterWidgetCreator(FStructContextProperty::StaticStruct(), CreateStructPropertyWidget);
 	FObjectChooserWidgetFactories::RegisterColumnWidgetCreator(FOutputStructColumn::StaticStruct(), CreateOutputStructColumnWidget);
 }

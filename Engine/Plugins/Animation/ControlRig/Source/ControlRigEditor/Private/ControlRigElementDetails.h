@@ -14,7 +14,7 @@
 #include "Editor/SControlRigGizmoNameList.h"
 #include "Styling/SlateTypes.h"
 #include "IPropertyUtilities.h"
-#include "SSearchableComboBox.h"
+#include "Widgets/Input/SSearchableComboBox.h"
 #include "Widgets/Input/SSegmentedControl.h"
 #include "Widgets/Input/SMenuAnchor.h"
 #include "DetailCategoryBuilder.h"
@@ -27,8 +27,8 @@
 #include "Styling/AppStyle.h"
 #include "Algo/Transform.h"
 #include "Editor/ControlRigEditor.h"
-#include "ControlRigAsset.h"
-#include "Editor/SRigHierarchyTreeView.h"
+#include "ControlRigEditorAsset.h"
+#include "Editor/Hierarchy/Widgets/SRigHierarchyTreeView.h"
 
 #include "ControlRigElementDetails.generated.h"
 
@@ -297,11 +297,37 @@ public:
 
 		FControlRigAssetInterfacePtr GetAsset() const
 		{
+			FControlRigAssetInterfacePtr Asset;
 			if(const UControlRig* ControlRig = GetHierarchy()->GetTypedOuter<UControlRig>())
 			{
-				return FControlRigAssetInterfacePtr(ControlRig->GetClass()->ClassGeneratedBy);
+				Asset = ControlRig->GetClass()->ClassGeneratedBy;
+				if (!Asset)
+				{
+					if (TScriptInterface<IRigVMRuntimeAssetInterface> RuntimeAsset = ControlRig->GetGeneratedByAsset())
+					{
+						Asset = RuntimeAsset->GetEditorOnlyData();
+					}
+				}
 			}
-			return IControlRigAssetInterface::GetInterfaceOuter(GetDefaultHierarchy());
+			if (!Asset)
+			{
+				if (FControlRigAssetInterfacePtr EditorAsset = IControlRigEditorAssetInterface::GetInterfaceOuter(GetDefaultHierarchy()))
+				{
+					Asset = EditorAsset;
+				}
+			}
+			if (!Asset)
+			{
+				if (TScriptInterface<IControlRigRuntimeAssetInterface> CRRuntimeAsset = IControlRigRuntimeAssetInterface::GetInterfaceOuter(GetDefaultHierarchy()))
+				{
+					if (TScriptInterface<IRigVMRuntimeAssetInterface> RigVMRuntimeAsset = CRRuntimeAsset.GetObject())
+					{
+						Asset = RigVMRuntimeAsset->GetEditorOnlyData();
+					}
+				}
+			}
+			ensure(Asset);
+			return Asset;
 		}
 
 		template<typename T = FRigBaseElement>
@@ -814,10 +840,10 @@ private:
 	TSharedRef<ITableRow> HandleGenerateAnimationChannelTypeRow(TSharedPtr<ERigControlType> ControlType, const TSharedRef<STableViewBase>& OwnerTable, FRigElementKey ControlKey);
 
 	// multi parent related callbacks
-	const FRigTreeDisplaySettings& GetDisplaySettings() const { return DisplaySettings; }
+	const FRigHierarchyTreeDisplaySettings& GetDisplaySettings() const { return DisplaySettings; }
 	TSharedRef<SWidget> GetAddSpaceContent(const TSharedRef<IPropertyUtilities> PropertyUtilities);
 	FReply OnAddSpaceMouseDown(const FGeometry& InGeometry, const FPointerEvent& InPointerEvent, const TSharedRef<IPropertyUtilities> PropertyUtilities);
-	void OnAddSpaceSelection(TSharedPtr<FRigTreeElement> Selection, ESelectInfo::Type SelectInfo, const TSharedRef<IPropertyUtilities> PropertyUtilities);
+	void OnAddSpaceSelection(TSharedPtr<FRigHierarchyTreeElement> Selection, ESelectInfo::Type SelectInfo, const TSharedRef<IPropertyUtilities> PropertyUtilities);
 
 	void HandleControlTypeChanged(TSharedPtr<ERigControlType> ControlType, ESelectInfo::Type SelectInfo, FRigElementKey ControlKey, const TSharedRef<IPropertyUtilities> PropertyUtilities);
 	void HandleControlTypeChanged(ERigControlType ControlType, TArray<FRigElementKey> ControlKeys, const TSharedRef<IPropertyUtilities> PropertyUtilities);
@@ -833,7 +859,7 @@ private:
 	TSharedPtr<SControlRigShapeNameList> ShapeNameListWidget; 
 	static TSharedPtr<TArray<ERigControlValueType>> PickedValueTypes;
 
-	FRigTreeDisplaySettings DisplaySettings;
+	FRigHierarchyTreeDisplaySettings DisplaySettings;
 	TSharedPtr<SMenuAnchor> AddSpaceMenuAnchor;
 };
 
@@ -898,15 +924,20 @@ public:
 	void CustomizeConnectorTargets(IDetailLayoutBuilder& DetailBuilder);
 
 private:
-
 	TOptional<EConnectorType> GetConnectorType() const;
 	TOptional<bool> GetIsConnectorArray() const;
-	bool IsArrayEnabled() const;
+	bool CanBeArray() const;
 	bool OnTargetsChanged(TArray<FRigElementKey> InTargets);
+
+	/** Requests to refresh these details */
+	void RequestRefresh();
 
 	TSharedPtr<IPropertyHandle> ConnectorTypeHandle;
 	TSharedPtr<IPropertyHandle> IsArrayHandle;
 	TSharedPtr<IPropertyHandle> IsPostConstructionHandle;
+
+	/** Property utils for this customization */
+	TSharedPtr<IPropertyUtilities> PropertyUtils;
 };
 
 class FRigSocketElementDetails : public FRigNullElementDetails

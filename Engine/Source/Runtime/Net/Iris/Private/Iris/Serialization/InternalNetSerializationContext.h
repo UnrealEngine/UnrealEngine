@@ -6,6 +6,7 @@
 #include "Iris/IrisConstants.h"
 #include "Iris/ReplicationSystem/ObjectReferenceCacheFwd.h"
 
+class FRPCDoSDetection;
 class UReplicationSystem;
 class UObject;
 class UIrisObjectReferencePackageMap;
@@ -55,6 +56,18 @@ public:
 	// If true, object references will be quantized & serialized as FRemoteObjectIds instead of FNetObjectReferences.
 	// Requires UE_WITH_REMOTE_OBJECT_HANDLE.
 	uint32 bSerializeObjectReferencesAsRemoteIds : 1;
+
+	// If true, swap local and remote roles when replicating.
+	uint32 bAlwaysSwapRolesOnReplication : 1;
+
+	// If true, allow calling rep notifies
+	uint32 bAllowExecuteRepNotify : 1;
+
+	// If true, always quantize a static object reference using the object's path
+	uint32 bForceObjectPathSerialization : 1 = 0;
+
+	// RPC DoS Detection instance for the owning connection (set per-connection, used during RPC dispatch)
+	FRPCDoSDetection* RPCDoS = nullptr;
 };
 
 inline FInternalNetSerializationContext::FInternalNetSerializationContext()
@@ -64,6 +77,8 @@ inline FInternalNetSerializationContext::FInternalNetSerializationContext()
 , bDowngradeAutonomousProxyRole(0)
 , bInlineObjectReferenceExports(0)
 , bSerializeObjectReferencesAsRemoteIds(0)
+, bAlwaysSwapRolesOnReplication(0)
+, bAllowExecuteRepNotify(1)
 {}
 
 // Scope used when we actually want to export references.

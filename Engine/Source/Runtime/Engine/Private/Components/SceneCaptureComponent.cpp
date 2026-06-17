@@ -39,6 +39,7 @@
 #include "Engine/TextureRenderTarget2D.h"
 #include "UnrealEngine.h"
 #include "SceneRenderBuilderInterface.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SceneCaptureComponent)
 
@@ -97,9 +98,9 @@ void ASceneCapture::PostLoad()
 			{
 				for (USCS_Node* RootNode : BPClass->SimpleConstructionScript->GetRootNodes())
 				{
-					static const FName OldMeshName(TEXT("CamMesh0"));
-					static const FName OldFrustumName(TEXT("DrawFrust0"));
-					static const FName NewRootName(TEXT("SceneComponent"));
+					static const FName OldMeshName("CamMesh0");
+					static const FName OldFrustumName("DrawFrust0");
+					static const FName NewRootName("SceneComponent");
 					if (RootNode->ParentComponentOrVariableName == OldMeshName || RootNode->ParentComponentOrVariableName == OldFrustumName)
 					{
 						RootNode->ParentComponentOrVariableName = NewRootName;
@@ -170,6 +171,7 @@ USceneCaptureComponent::USceneCaptureComponent(const FObjectInitializer& ObjectI
 	CaptureSource = SCS_SceneColorHDR;
 	bCaptureEveryFrame = true;
 	bCaptureOnMovement = true;
+	bOverrideVirtualTextureThrottle = false;
 	bCaptureGpuNextRender = false;
 	bDumpGpuNextRender = false;
 	bSuppressGpuCaptureOrDump = false;
@@ -178,6 +180,7 @@ USceneCaptureComponent::USceneCaptureComponent(const FObjectInitializer& ObjectI
 	MaxViewDistanceOverride = -1;
 	CaptureSortPriority = 0;
 	bUseRayTracingIfEnabled = 0;
+	SkylightScale = FLinearColor::White;
 
 	// Disable features that are not desired when capturing the scene
 	ShowFlags.SetMotionBlur(0); // motion blur doesn't work correctly with scene captures.
@@ -264,8 +267,9 @@ void USceneCaptureComponent::ReleaseGarbageReferences()
 void USceneCaptureComponent::OnRegister()
 {
 #if WITH_EDITORONLY_DATA
+	// Check IsListedInSceneOutliner() to filter out hidden singleton runtime reflection capture component from showing up as an object in the editor.
 	AActor* MyOwner = GetOwner();
-	if ((MyOwner != nullptr) && !IsRunningCommandlet())
+	if ((MyOwner != nullptr) && !IsRunningCommandlet() && MyOwner->IsListedInSceneOutliner())
 	{
 		if (ProxyMeshComponent == nullptr)
 		{
@@ -407,7 +411,7 @@ FSceneViewStateInterface* USceneCaptureComponent::GetViewState(int32 ViewIndex)
 		ViewStates.Add(new FSceneViewStateReference());
 
 		// Cube map view states can share an origin, saving memory and performance
-		if ((ViewIndex > 0) && IsCube())
+		if ((ViewStates.Num() > 1) && IsCube())
 		{
 			ViewStates.Last().ShareOrigin(&ViewStates[0]);
 		}
@@ -515,6 +519,8 @@ void USceneCaptureComponent::UpdateDeferredCaptures(FSceneInterface* Scene)
 
 void SceneCaptureUpdateDeferredCapturesInternal(FSceneInterface* Scene, TConstArrayView<const FSceneViewFamily*> ViewFamilies, ISceneRenderBuilder& SceneRenderBuilder)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(SceneCaptureUpdateDeferredCapturesInternal);
+
 	FScopeLock ScopeLock(&SceneCapturesToUpdateMapCS);
 	UWorld* World = Scene->GetWorld();
 	if (!World || SceneCapturesToUpdateMap.Num() == 0)
@@ -744,7 +750,7 @@ void USceneCaptureComponent2D::TickComponent(float DeltaTime, enum ELevelTick Ti
 		return;
 	}
 
-	if (bCaptureEveryFrame)
+	if (bCaptureEveryFrame && NumTiles > 0)
 	{
 		TileID++;
 		TileID %= NumTiles;
@@ -1302,6 +1308,9 @@ USceneCaptureComponentCube::USceneCaptureComponentCube(const FObjectInitializer&
 	PrimaryComponentTick.bAllowTickOnDedicatedServer = false;
 	bTickInEditor = true;
 	bCaptureRotation = false;
+	ReflectionTimeSliceFirst = 0;
+	ReflectionTimeSliceCount = 0;
+	ReflectionComponent = nullptr;
 
 	// default to full blend weight..
 	PostProcessBlendWeight = 1.0f;

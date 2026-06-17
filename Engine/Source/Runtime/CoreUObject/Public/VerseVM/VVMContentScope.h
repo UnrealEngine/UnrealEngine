@@ -14,7 +14,7 @@
 #define UE_API COREUOBJECT_API
 
 class UObject;
-enum EObjectFlags;
+enum EObjectFlags : uint32;
 class FReferenceCollector;
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FContentScopeCleanupSignature, bool);
@@ -39,7 +39,7 @@ public:
 	{
 	}
 
-	virtual ~FContentScope() {}
+	virtual ~FContentScope() = default;
 
 	bool ShouldExecuteCodeWithThisScope() const { return !WasTerminated(); }
 	bool WasTerminated() const { return bTerminated; }
@@ -62,6 +62,14 @@ public:
 	virtual void ReleaseActorToQuota() = 0;
 
 	virtual bool HasContent() const = 0;
+
+#if WITH_VERSE_BPVM
+	bool ShouldRuntimeErrorOnNullObjectAccess()
+	{
+		return bShouldRuntimeErrorOnNullObjectAccess;
+	}
+	void SetShouldRuntimeErrorOnNullObjectAccess(bool bShould) { bShouldRuntimeErrorOnNullObjectAccess = bShould; }
+#endif
 
 	UE_API FString GetCreatorDebugName() const;
 	UE_API void SetCreatorDebugName(const FStringView& InCreatorDebugName);
@@ -86,6 +94,9 @@ protected:
 
 	TWeakObjectPtr<const UObject> InstantiationOuter;
 	bool bTerminated = false;
+
+private:
+	bool bShouldRuntimeErrorOnNullObjectAccess{true};
 };
 
 class FContentScopeGuard

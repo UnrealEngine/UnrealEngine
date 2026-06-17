@@ -10,6 +10,7 @@
 #include "ConcertLogGlobal.h"
 #include "ConcertTransportEvents.h"
 #include "IConcertServerEventSink.h"
+#include "IConcertFileSharingService.h"
 
 #include "Algo/AnyOf.h"
 #include "Misc/App.h"
@@ -119,6 +120,12 @@ void FConcertServer::Configure(const UConcertServerConfig* InSettings)
 		ServerInfo.ServerFlags |= EConcertServerFlags::IgnoreSessionRequirement;
 	}
 
+	if (Settings->bEnableFileSharing && FileSharingService)
+	{
+		FileSharingService->SetEnabled(true);
+		FileSharingService->SetPath(Settings->RootFileSharingPath.Path);
+	}
+
 	SessionRepositoryRootDir = FPaths::ProjectSavedDir() / Role / TEXT("Sessions"); // Server default session repository root dir.
 	if (!Settings->SessionRepositoryRootDir.IsEmpty())
 	{
@@ -128,7 +135,7 @@ void FConcertServer::Configure(const UConcertServerConfig* InSettings)
 		}
 		else
 		{
-			UE_LOG(LogConcert, Warning, TEXT("Invalid session repository root directory. Falling back on %s default."), *SessionRepositoryRootDir);
+			UE_LOGF(LogConcert, Warning, "Invalid session repository root directory. Falling back on %ls default.", *SessionRepositoryRootDir);
 		}
 	}
 }
@@ -147,6 +154,21 @@ const UConcertServerConfig* FConcertServer::GetConfiguration() const
 const FConcertServerInfo& FConcertServer::GetServerInfo() const
 {
 	return ServerInfo;
+}
+
+void FConcertServer::SetFileSharingService(TSharedPtr<IConcertFileSharingService> InFileSharingService)
+{
+	FileSharingService = MoveTemp(InFileSharingService);
+	if (FileSharingService && Settings && Settings->bEnableFileSharing)
+	{
+		FileSharingService->SetEnabled(true);
+		FileSharingService->SetPath(Settings->RootFileSharingPath.Path);
+	}
+}
+
+TSharedPtr<IConcertFileSharingService> FConcertServer::GetFileSharingService() const
+{
+	return FileSharingService;
 }
 
 TArray<FConcertEndpointContext> FConcertServer::GetRemoteAdminEndpoints() const
@@ -405,28 +427,28 @@ TSharedPtr<IConcertServerSession> FConcertServer::CreateSession(const FConcertSe
 	if (!SessionInfo.SessionId.IsValid() || SessionInfo.SessionName.IsEmpty())
 	{
 		OutFailureReason = LOCTEXT("Error_CreateSession_EmptySessionIdOrName", "Empty session ID or name");
-		UE_LOG(LogConcert, Error, TEXT("An attempt to create a session was made, but the session info was missing an ID or name!"));
+		UE_LOGF(LogConcert, Error, "An attempt to create a session was made, but the session info was missing an ID or name!");
 		return nullptr;
 	}
 
 	if (!Settings->ServerSettings.bIgnoreSessionSettingsRestriction && SessionInfo.VersionInfos.Num() == 0)
 	{
 		OutFailureReason = LOCTEXT("Error_CreateSession_EmptyVersionInfo", "Empty version info");
-		UE_LOG(LogConcert, Error, TEXT("An attempt to create a session was made, but the session info was missing version info!"));
+		UE_LOGF(LogConcert, Error, "An attempt to create a session was made, but the session info was missing version info!");
 		return nullptr;
 	}
 
 	if (LiveSessions.Contains(SessionInfo.SessionId))
 	{
 		OutFailureReason = FText::Format(LOCTEXT("Error_CreateSession_AlreadyExists", "Session '{0}' already exists"), FText::AsCultureInvariant(SessionInfo.SessionId.ToString()));
-		UE_LOG(LogConcert, Error, TEXT("An attempt to create a session with ID '%s' was made, but that session already exists!"), *SessionInfo.SessionId.ToString());
+		UE_LOGF(LogConcert, Error, "An attempt to create a session with ID '%ls' was made, but that session already exists!", *SessionInfo.SessionId.ToString());
 		return nullptr;
 	}
 
 	if (GetLiveSessionIdByName(SessionInfo.SessionName).IsValid())
 	{
 		OutFailureReason = FText::Format(LOCTEXT("Error_CreateSession_AlreadyExists", "Session '{0}' already exists"), FText::AsCultureInvariant(SessionInfo.SessionName));
-		UE_LOG(LogConcert, Error, TEXT("An attempt to create a session with name '%s' was made, but that session already exists!"), *SessionInfo.SessionName);
+		UE_LOGF(LogConcert, Error, "An attempt to create a session with name '%ls' was made, but that session already exists!", *SessionInfo.SessionName);
 		return nullptr;
 	}
 
@@ -436,7 +458,7 @@ TSharedPtr<IConcertServerSession> FConcertServer::CreateSession(const FConcertSe
 	if (!DefaultSessionRepository && !MountDefaultSessionRepository(Settings.Get()))
 	{
 		OutFailureReason = FText::Format(LOCTEXT("Error_CreateSession_NoRepository", "Session '{0}' could not be created. The default repository used to store sessions files is not mounted. Reason: {1}"), FText::AsCultureInvariant(SessionInfo.SessionName), DefaultSessionRepositoryStatus);
-		UE_LOG(LogConcert, Error, TEXT("An attempt to create a session with name '%s' was made, but the server did not have any repository mounted to store it! The repository may already be mounted by another process."), *SessionInfo.SessionName);
+		UE_LOGF(LogConcert, Error, "An attempt to create a session with name '%ls' was made, but the server did not have any repository mounted to store it! The repository may already be mounted by another process.", *SessionInfo.SessionName);
 		return nullptr;
 	}
 
@@ -451,7 +473,7 @@ TSharedPtr<IConcertServerSession> FConcertServer::RestoreSession(const FGuid& Se
 	}
 
 	OutFailureReason = FText::Format(LOCTEXT("Error_RestoreSession_NotFound", "Session '{0}' not found"), FText::AsCultureInvariant(SessionId.ToString()));
-	UE_LOG(LogConcert, Error, TEXT("An attempt to restore session '%s' was made, but that session could not be found!"), *SessionId.ToString());
+	UE_LOGF(LogConcert, Error, "An attempt to restore session '%ls' was made, but that session could not be found!", *SessionId.ToString());
 	return nullptr;
 }
 
@@ -460,25 +482,25 @@ TSharedPtr<IConcertServerSession> FConcertServer::CopySession(const FGuid& SrcSe
 	if (!NewSessionInfo.SessionId.IsValid() || NewSessionInfo.SessionName.IsEmpty())
 	{
 		OutFailureReason = LOCTEXT("Error_CopySession_EmptySessionIdOrName", "Empty session ID or name");
-		UE_LOG(LogConcert, Error, TEXT("An attempt to copy a session was made, but the session info was missing an ID or name!"));
+		UE_LOGF(LogConcert, Error, "An attempt to copy a session was made, but the session info was missing an ID or name!");
 		return nullptr;
 	}
 	else if (!Settings->ServerSettings.bIgnoreSessionSettingsRestriction && NewSessionInfo.VersionInfos.Num() == 0)
 	{
 		OutFailureReason = LOCTEXT("Error_CopySession_EmptyVersionInfo", "Empty version info");
-		UE_LOG(LogConcert, Error, TEXT("An attempt to copy a session was made, but the session info was missing version info!"));
+		UE_LOGF(LogConcert, Error, "An attempt to copy a session was made, but the session info was missing version info!");
 		return nullptr;
 	}
 	else if (LiveSessions.Contains(NewSessionInfo.SessionId))
 	{
 		OutFailureReason = FText::Format(LOCTEXT("Error_CopySession_AlreadyExists", "Session '{0}' already exists"), FText::AsCultureInvariant(NewSessionInfo.SessionId.ToString()));
-		UE_LOG(LogConcert, Error, TEXT("An attempt to copy a session with ID '%s' was made, but that session already exists!"), *NewSessionInfo.SessionId.ToString());
+		UE_LOGF(LogConcert, Error, "An attempt to copy a session with ID '%ls' was made, but that session already exists!", *NewSessionInfo.SessionId.ToString());
 		return nullptr;
 	}
 	else if (GetLiveSessionIdByName(NewSessionInfo.SessionName).IsValid())
 	{
 		OutFailureReason = FText::Format(LOCTEXT("Error_CopySession_AlreadyExists", "Session '{0}' already exists"), FText::AsCultureInvariant(NewSessionInfo.SessionName));
-		UE_LOG(LogConcert, Error, TEXT("An attempt to copy a session with name '%s' was made, but that session already exists!"), *NewSessionInfo.SessionName);
+		UE_LOGF(LogConcert, Error, "An attempt to copy a session with name '%ls' was made, but that session already exists!", *NewSessionInfo.SessionName);
 		return nullptr;
 	}
 	else if (ArchivedSessions.Contains(SrcSessionId))
@@ -492,18 +514,18 @@ TSharedPtr<IConcertServerSession> FConcertServer::CopySession(const FGuid& SrcSe
 		const FConcertServerSessionRepository& CopySessionRepository = DefaultSessionRepository.IsSet() ? DefaultSessionRepository.GetValue() : GetSessionRepository(LiveSession->GetSessionInfo().SessionId);
 		if (EventSink->CopySession(*this, LiveSession.ToSharedRef(), CopySessionRepository.GetSessionWorkingDir(NewSessionInfo.SessionId), SessionFilter))
 		{
-			UE_LOG(LogConcert, Display, TEXT("Live session '%s' (%s) was copied as '%s' (%s)"), *LiveSessionInfo.SessionName, *LiveSessionInfo.SessionId.ToString(), *NewSessionInfo.SessionName, *NewSessionInfo.SessionId.ToString());
+			UE_LOGF(LogConcert, Display, "Live session '%ls' (%ls) was copied as '%ls' (%ls)", *LiveSessionInfo.SessionName, *LiveSessionInfo.SessionId.ToString(), *NewSessionInfo.SessionName, *NewSessionInfo.SessionId.ToString());
 			return CreateLiveSession(NewSessionInfo, CopySessionRepository);
 		}
 		else
 		{
-			UE_LOG(LogConcert, Error, TEXT("An attempt to copy a session '%s' was made, but failed!"), *SrcSessionId.ToString());
+			UE_LOGF(LogConcert, Error, "An attempt to copy a session '%ls' was made, but failed!", *SrcSessionId.ToString());
 			return nullptr;
 		}
 	}
 
 	OutFailureReason = FText::Format(LOCTEXT("Error_CopySession_NotFound", "Session '{0}' not found"), FText::AsCultureInvariant(SrcSessionId.ToString()));
-	UE_LOG(LogConcert, Error, TEXT("An attempt to copy a session '%s' was made, but that session could not be found!"), *SrcSessionId.ToString());
+	UE_LOGF(LogConcert, Error, "An attempt to copy a session '%ls' was made, but that session could not be found!", *SrcSessionId.ToString());
 	return nullptr;
 }
 
@@ -522,7 +544,7 @@ void FConcertServer::RecoverSessions(const FConcertServerSessionRepository& InRe
 		LiveSessionInfo.ServerInstanceId = ServerInfo.InstanceInfo.InstanceId;
 		if (!LiveSessions.Contains(LiveSessionInfo.SessionId) && !GetLiveSessionIdByName(LiveSessionInfo.SessionName).IsValid() && CreateLiveSession(LiveSessionInfo, InRepository))
 		{
-			UE_LOG(LogConcert, Display, TEXT("Live session '%s' (%s) was recovered."), *LiveSessionInfo.SessionName, *LiveSessionInfo.SessionId.ToString());
+			UE_LOGF(LogConcert, Display, "Live session '%ls' (%ls) was recovered.", *LiveSessionInfo.SessionName, *LiveSessionInfo.SessionId.ToString());
 		}
 	}
 
@@ -586,7 +608,7 @@ void FConcertServer::RecoverSessions(const FConcertServerSessionRepository& InRe
 			ArchivedSessionInfo.ServerInstanceId = ServerInfo.InstanceInfo.InstanceId;
 			if (!ArchivedSessions.Contains(ArchivedSessionInfo.SessionId) && !GetArchivedSessionIdByName(ArchivedSessionInfo.SessionName).IsValid() && CreateArchivedSession(ArchivedSessionInfo))
 			{
-				UE_LOG(LogConcert, Display, TEXT("Archived session '%s' (%s) was discovered."), *ArchivedSessionInfo.SessionName, *ArchivedSessionInfo.SessionId.ToString());
+				UE_LOGF(LogConcert, Display, "Archived session '%ls' (%ls) was discovered.", *ArchivedSessionInfo.SessionName, *ArchivedSessionInfo.SessionId.ToString());
 			}
 		}
 	}
@@ -617,9 +639,9 @@ void FConcertServer::ArchiveOfflineSessions(const FConcertServerSessionRepositor
 
 		if (EventSink->ArchiveSession(*this, InRepository.GetSessionWorkingDir(LiveSessionInfo.SessionId), InRepository.GetSessionSavedDir(ArchivedSessionInfo.SessionId), ArchivedSessionInfo, AutoArchiveSessionFilter))
 		{
-			UE_LOG(LogConcert, Display, TEXT("Deleting %s"), *InRepository.GetSessionWorkingDir(LiveSessionInfo.SessionId));
+			UE_LOGF(LogConcert, Display, "Deleting %ls", *InRepository.GetSessionWorkingDir(LiveSessionInfo.SessionId));
 			ConcertUtil::DeleteDirectoryTree(*InRepository.GetSessionWorkingDir(LiveSessionInfo.SessionId));
-			UE_LOG(LogConcert, Display, TEXT("Live session '%s' (%s) was archived on reboot."), *LiveSessionInfo.SessionName, *LiveSessionInfo.SessionId.ToString());
+			UE_LOGF(LogConcert, Display, "Live session '%ls' (%ls) was archived on reboot.", *LiveSessionInfo.SessionName, *LiveSessionInfo.SessionId.ToString());
 		}
 	}
 }
@@ -796,12 +818,12 @@ EConcertSessionRepositoryMountResponseCode FConcertServer::MountSessionRepositor
 			else if (ExistingRepository->ProcessId == FPlatformProcess::GetCurrentProcessId() &&
 				MountedSessionRepositories.ContainsByPredicate([&Repository](const FConcertServerSessionRepository& MatchCandidate){ return MatchCandidate.RepositoryId == Repository.RepositoryId; })) // Already mounted by this process?
 			{
-				UE_LOG(LogConcert, Display, TEXT("Remounted repository %s. The repository is already mounted by this process."), *Repository.RepositoryId.ToString());
+				UE_LOGF(LogConcert, Display, "Remounted repository %ls. The repository is already mounted by this process.", *Repository.RepositoryId.ToString());
 				bAlreadyMountedByThisProcess = true; // Already mounted by this process, don't process the session files again.
 			}
 			else
 			{
-				UE_LOG(LogConcert, Warning, TEXT("Failed to mount repository %s. The repository is already mounted by another process."), *Repository.RepositoryId.ToString());
+				UE_LOGF(LogConcert, Warning, "Failed to mount repository %ls. The repository is already mounted by another process.", *Repository.RepositoryId.ToString());
 				MountStatus = EConcertSessionRepositoryMountResponseCode::AlreadyMounted; // Already mounted by another process, cannot mount it, the files are not shareable.
 				MountStatusText = LOCTEXT("SessionRepository_AlreadyMounted", "Repository locked by another process.");
 			}
@@ -816,7 +838,7 @@ EConcertSessionRepositoryMountResponseCode FConcertServer::MountSessionRepositor
 		}
 		else
 		{
-			UE_LOG(LogConcert, Warning, TEXT("Failed to mount repository %s. The repository was not found."), *Repository.RepositoryId.ToString());
+			UE_LOGF(LogConcert, Warning, "Failed to mount repository %ls. The repository was not found.", *Repository.RepositoryId.ToString());
 			MountStatus = EConcertSessionRepositoryMountResponseCode::NotFound;
 			MountStatusText = LOCTEXT("SessionRepository_NotFound", "Repository not found.");
 		}
@@ -828,12 +850,12 @@ EConcertSessionRepositoryMountResponseCode FConcertServer::MountSessionRepositor
 		if (MountStatus == EConcertSessionRepositoryMountResponseCode::Mounted)
 		{
 			DefaultSessionRepository = Repository;
-			UE_LOG(LogConcert, Display, TEXT("Default session repository %s set successfully."), *Repository.RepositoryId.ToString());
+			UE_LOGF(LogConcert, Display, "Default session repository %ls set successfully.", *Repository.RepositoryId.ToString());
 		}
 		else
 		{
 			DefaultSessionRepository.Reset();
-			UE_LOG(LogConcert, Warning, TEXT("Default session repository %s failed to mount."), *Repository.RepositoryId.ToString());
+			UE_LOGF(LogConcert, Warning, "Default session repository %ls failed to mount.", *Repository.RepositoryId.ToString());
 		}
 		DefaultSessionRepositoryStatus = MountStatusText;
 	}
@@ -900,11 +922,11 @@ bool FConcertServer::UnmountSessionRepository(const FGuid& RepositoryId, bool bD
 	{
 		DefaultSessionRepository.Reset(); // Will not be able to create new sessions until a mounted repository is set as default.
 		DefaultSessionRepositoryStatus = LOCTEXT("SessionRepository_Unmounted", "Repository unmounted.");
-		UE_LOG(LogConcert, Warning, TEXT("Default repository %s unmounted. No session will be created until a mounted repository is set as default"), *RepositoryId.ToString());
+		UE_LOGF(LogConcert, Warning, "Default repository %ls unmounted. No session will be created until a mounted repository is set as default", *RepositoryId.ToString());
 	}
 	else
 	{
-		UE_LOG(LogConcert, Display, TEXT("Repository %s unmounted."), *RepositoryId.ToString())
+		UE_LOGF(LogConcert, Display, "Repository %ls unmounted.", *RepositoryId.ToString())
 	}
 
 	if (bDropped && !Repository.RepositoryRootDir.IsEmpty()) // When dropped, the repository can be deleted if it has the standard root structure.
@@ -912,7 +934,7 @@ bool FConcertServer::UnmountSessionRepository(const FGuid& RepositoryId, bool bD
 		FString RepositoryDir = Repository.RepositoryRootDir / Repository.RepositoryId.ToString();
 		if (ConcertUtil::DeleteDirectoryTree(*RepositoryDir))
 		{
-			UE_LOG(LogConcert, Display, TEXT("Repository %s deleted."), *Repository.RepositoryId.ToString())
+			UE_LOGF(LogConcert, Display, "Repository %ls deleted.", *Repository.RepositoryId.ToString())
 		}
 	}
 
@@ -1088,9 +1110,92 @@ TFuture<FConcertAdmin_DropSessionRepositoriesResponse> FConcertServer::HandleDro
 	return FConcertAdmin_DropSessionRepositoriesResponse::AsFuture(MoveTemp(ResponseData));
 }
 
+
+EConcertResponseCode FConcertServer::ValidateFileSharing(const FConcertSessionFileShare& InRequest, FConcertSessionFileShare& OutFileShare, FText& OutFailureReason)
+{
+	// Assume that we can't support file sharing and prove otherwise.
+	OutFileShare.bFileShareEnabled = false;
+	OutFileShare.FileShareRoot = TEXT("");
+
+	/* Supply any file share information back to the client. */
+	if (FileSharingService && InRequest.bFileShareEnabled && Settings->bEnableFileSharing)
+	{
+		// Try to accept the file sharing challenge
+		OutFileShare.Challenge = InRequest.Challenge;
+
+		FString BaseDir = FPaths::ConvertRelativePathToFull(Settings->RootFileSharingPath.Path);
+		FString Normalized = FPaths::ConvertRelativePathToFull(InRequest.Challenge.Path);
+
+		if (!BaseDir.IsEmpty() && FPaths::IsUnderDirectory(Normalized, BaseDir))
+		{
+			TSharedPtr<FArchive> Reader = FileSharingService->CreateReader(Normalized);
+			if (Reader)
+			{
+				FConcertSessionChallengeData ChallengeData;
+				*Reader << ChallengeData.ChallengeKey;
+				*Reader << ChallengeData.CreationTimeInTicks;
+	
+				if (ChallengeData == InRequest.Challenge.Data)
+				{
+					// We can accept the challenge.
+					OutFileShare.bFileShareEnabled = true;
+					OutFileShare.FileShareRoot = Settings->RootFileSharingPath.Path;
+				}
+			}	
+		}
+
+		if (!OutFileShare.bFileShareEnabled)
+		{
+			OutFailureReason = LOCTEXT("Error_FailedChallenge", "The client failed to prove they could support file sharing.");
+			return EConcertResponseCode::Failed;
+		}
+	}
+	else if (FileSharingService && FileSharingService->IsEnabled() && Settings->bEnableFileSharing)
+	{
+		OutFailureReason = LOCTEXT("Error_NoFileSharing", "The server is setup for file sharing. Clients joining a session must support file sharing.");
+		return EConcertResponseCode::Failed;
+	}
+	else if (InRequest.bFileShareEnabled)
+	{
+		OutFailureReason = LOCTEXT("Error_FileSharingFromClient", "The client asked for file sharing but the server does not support it.");		
+		return EConcertResponseCode::Failed;
+	}
+
+	return EConcertResponseCode::Success;
+}
+
+template<typename TCreateOrJoinMessage>
+bool FConcertServer::FillSessionResponseInfoFromFileShareChallenge(const TCreateOrJoinMessage* Message, FConcertAdmin_SessionInfoResponse& ResponseData, const FConcertSessionInfo& SessionInfo)
+{
+	const TCHAR* ServerSessionNamePtr = *SessionInfo.SessionName;
+
+	if (Message->FileShare.bFileShareEnabled)
+	{
+		UE_LOGF(LogConcert, Display, "Validating file sharing challenge from user %ls to join session %ls (Id: %ls, Owner: %ls)", *Message->OwnerClientInfo.UserName, ServerSessionNamePtr, *SessionInfo.SessionId.ToString(), *SessionInfo.OwnerUserName);
+	}
+	
+	ResponseData.ResponseCode = ValidateFileSharing(Message->FileShare, ResponseData.FileShare, ResponseData.Reason);
+
+	if (ResponseData.ResponseCode != EConcertResponseCode::Success)
+	{
+		UE_LOGF(LogConcert, Display, "Refusing user %ls to join session %ls because of failed file share challenge. (Id: %ls, Owner: %ls, Reason: %ls)", *Message->OwnerClientInfo.UserName, ServerSessionNamePtr, *SessionInfo.SessionId.ToString(), *SessionInfo.OwnerUserName, *ResponseData.Reason.ToString());
+	}
+	else
+	{
+		// Fill out the session info to return back to the client.
+		ResponseData.SessionInfo = SessionInfo;
+		UE_LOGF(LogConcert, Display, "Allowing user %ls to join session %ls.  File sharing is %ls. (Id: %ls, Owner: %ls)", *Message->OwnerClientInfo.UserName, ServerSessionNamePtr, ResponseData.FileShare.bFileShareEnabled ? TEXT("enabled") : TEXT("disabled"), *SessionInfo.SessionId.ToString(), *SessionInfo.OwnerUserName);
+	}
+
+	return ResponseData.ResponseCode == EConcertResponseCode::Success;  
+}
+
 TFuture<FConcertAdmin_SessionInfoResponse> FConcertServer::HandleCreateSessionRequest(const FConcertMessageContext& Context)
 {
 	const FConcertAdmin_CreateSessionRequest* Message = Context.GetMessage<FConcertAdmin_CreateSessionRequest>();
+
+	// We have a valid session if it succeeded
+	FConcertAdmin_SessionInfoResponse ResponseData;
 
 	// Create a new server session
 	FText CreateFailureReason;
@@ -1103,21 +1208,23 @@ TFuture<FConcertAdmin_SessionInfoResponse> FConcertServer::HandleCreateSessionRe
 		SessionInfo.SessionName = Message->SessionName;
 		SessionInfo.Settings = Message->SessionSettings;
 		SessionInfo.VersionInfos.Add(Message->VersionInfo);
-		NewServerSession = CreateSession(SessionInfo, CreateFailureReason);
+		if (FillSessionResponseInfoFromFileShareChallenge(Message, ResponseData, SessionInfo))
+		{
+			// Copy the session file sharing information to the user. 
+			SessionInfo.FileSharing = ResponseData.FileShare;
+			NewServerSession = CreateSession(SessionInfo, CreateFailureReason);
+			if (NewServerSession)
+			{
+				ResponseData.SessionInfo = NewServerSession->GetSessionInfo();
+			}
+		}
 	}
 
-	// We have a valid session if it succeeded
-	FConcertAdmin_SessionInfoResponse ResponseData;
-	if (NewServerSession)
-	{
-		ResponseData.SessionInfo = NewServerSession->GetSessionInfo();
-		ResponseData.ResponseCode = EConcertResponseCode::Success;
-	}
-	else
+	if (!NewServerSession)
 	{
 		ResponseData.ResponseCode = EConcertResponseCode::Failed;
 		ResponseData.Reason = CreateFailureReason;
-		UE_LOG(LogConcert, Display, TEXT("Session creation failed. (User: %s, Reason: %s)"), *Message->OwnerClientInfo.UserName, *ResponseData.Reason.ToString());
+		UE_LOGF(LogConcert, Display, "Session creation failed. (User: %ls, Reason: %ls)", *Message->OwnerClientInfo.UserName, *ResponseData.Reason.ToString());
 	}
 
 	return FConcertAdmin_SessionInfoResponse::AsFuture(MoveTemp(ResponseData));
@@ -1131,17 +1238,15 @@ TFuture<FConcertAdmin_SessionInfoResponse> FConcertServer::HandleFindSessionRequ
 
 	// Find the session requested
 	TSharedPtr<IConcertServerSession> ServerSession = GetLiveSession(Message->SessionId);
-	const TCHAR* ServerSessionNamePtr = ServerSession ? *ServerSession->GetName() : TEXT("<unknown>");
 	if (CanJoinSession(ServerSession, Message->SessionSettings, Message->VersionInfo, Message->ConcertEndpointId, Message->OwnerClientInfo, &ResponseData.Reason))
 	{
-		ResponseData.ResponseCode = EConcertResponseCode::Success;
-		ResponseData.SessionInfo = ServerSession->GetSessionInfo();
-		UE_LOG(LogConcert, Display, TEXT("Allowing user %s to join session %s (Id: %s, Owner: %s)"), *Message->OwnerClientInfo.UserName, ServerSessionNamePtr, *Message->SessionId.ToString(), *ServerSession->GetSessionInfo().OwnerUserName);
+		FillSessionResponseInfoFromFileShareChallenge(Message, ResponseData, ServerSession->GetSessionInfo());
 	}
 	else
 	{
+		const TCHAR* ServerSessionNamePtr = ServerSession ? *ServerSession->GetName() : TEXT("<unknown>");
 		ResponseData.ResponseCode = EConcertResponseCode::Failed;
-		UE_LOG(LogConcert, Display, TEXT("Refusing user %s to join session %s (Id: %s, Owner: %s, Reason: %s)"), *Message->OwnerClientInfo.UserName, ServerSessionNamePtr, *Message->SessionId.ToString(), ServerSession ? *ServerSession->GetSessionInfo().OwnerUserName : TEXT("unknown owner"), *ResponseData.Reason.ToString());
+		UE_LOGF(LogConcert, Display, "Refusing user %ls to join session %ls (Id: %ls, Owner: %ls, Reason: %ls)", *Message->OwnerClientInfo.UserName, ServerSessionNamePtr, *Message->SessionId.ToString(), ServerSession ? *ServerSession->GetSessionInfo().OwnerUserName : TEXT("unknown owner"), *ResponseData.Reason.ToString());
 	}
 
 	return FConcertAdmin_SessionInfoResponse::AsFuture(MoveTemp(ResponseData));
@@ -1178,7 +1283,7 @@ TFuture<FConcertAdmin_SessionInfoResponse> FConcertServer::HandleCopySessionRequ
 	{
 		ResponseData.ResponseCode = EConcertResponseCode::Failed;
 		ResponseData.Reason = FailureReason;
-		UE_LOG(LogConcert, Display, TEXT("Session copy failed. (User: %s, Reason: %s)"), *Message->OwnerClientInfo.UserName, *ResponseData.Reason.ToString());
+		UE_LOGF(LogConcert, Display, "Session copy failed. (User: %ls, Reason: %ls)", *Message->OwnerClientInfo.UserName, *ResponseData.Reason.ToString());
 	}
 
 	return FConcertAdmin_SessionInfoResponse::AsFuture(MoveTemp(ResponseData));
@@ -1204,20 +1309,20 @@ TFuture<FConcertAdmin_ArchiveSessionResponse> FConcertServer::HandleArchiveSessi
 			ResponseData.ResponseCode = EConcertResponseCode::Success;
 			ResponseData.ArchiveId = ArchivedSessionId;
 			ResponseData.ArchiveName = ArchivedSessionInfo.SessionName;
-			UE_LOG(LogConcert, Display, TEXT("User %s archived session %s (%s) as %s (%s)"), *Message->UserName, *ResponseData.SessionName, *ResponseData.SessionId.ToString(), *ResponseData.ArchiveName, *ResponseData.ArchiveId.ToString());
+			UE_LOGF(LogConcert, Display, "User %ls archived session %ls (%ls) as %ls (%ls)", *Message->UserName, *ResponseData.SessionName, *ResponseData.SessionId.ToString(), *ResponseData.ArchiveName, *ResponseData.ArchiveId.ToString());
 		}
 		else
 		{
 			ResponseData.ResponseCode = EConcertResponseCode::Failed;
 			ResponseData.Reason = FailureReason;
-			UE_LOG(LogConcert, Display, TEXT("User %s failed to archive session %s (Id: %s, Reason: %s)"), *Message->UserName, *ResponseData.SessionName, *ResponseData.SessionId.ToString(), *ResponseData.Reason.ToString());
+			UE_LOGF(LogConcert, Display, "User %ls failed to archive session %ls (Id: %ls, Reason: %ls)", *Message->UserName, *ResponseData.SessionName, *ResponseData.SessionId.ToString(), *ResponseData.Reason.ToString());
 		}
 	}
 	else
 	{
 		ResponseData.ResponseCode = EConcertResponseCode::Failed;
 		ResponseData.Reason = LOCTEXT("Error_SessionDoesNotExist", "Session does not exist.");
-		UE_LOG(LogConcert, Display, TEXT("User %s failed to archive session %s (Id: %s, Reason: %s)"), *Message->UserName, *ResponseData.SessionName, *ResponseData.SessionId.ToString(), *ResponseData.Reason.ToString());
+		UE_LOGF(LogConcert, Display, "User %ls failed to archive session %ls (Id: %ls, Reason: %ls)", *Message->UserName, *ResponseData.SessionName, *ResponseData.SessionId.ToString(), *ResponseData.Reason.ToString());
 	}
 
 	return FConcertAdmin_ArchiveSessionResponse::AsFuture(MoveTemp(ResponseData));
@@ -1241,12 +1346,12 @@ FConcertAdmin_RenameSessionResponse FConcertServer::RenameSessionInternal(const 
 		if (bCheckPermission && !IsRequestFromSessionOwner(ServerSession, Request.UserName, Request.DeviceName)) // Not owner?
 		{
 			ResponseData.Reason = LOCTEXT("Error_Rename_InvalidPerms_NotOwner", "Not the session owner.");
-			UE_LOG(LogConcert, Error, TEXT("User %s failed to rename live session '%s' (Id: %s, Owner: %s, Reason: %s)"), *Request.UserName, *ServerSession->GetName(), *ResponseData.SessionId.ToString(), *ServerSession->GetSessionInfo().OwnerUserName, *ResponseData.Reason.ToString());
+			UE_LOGF(LogConcert, Error, "User %ls failed to rename live session '%ls' (Id: %ls, Owner: %ls, Reason: %ls)", *Request.UserName, *ServerSession->GetName(), *ResponseData.SessionId.ToString(), *ServerSession->GetSessionInfo().OwnerUserName, *ResponseData.Reason.ToString());
 		}
 		else if (GetLiveSessionIdByName(Request.NewName).IsValid()) // Name collision?
 		{
 			ResponseData.Reason = FText::Format(LOCTEXT("Error_Rename_SessionAlreadyExists", "Session '{0}' already exists"),  FText::AsCultureInvariant(Request.NewName));
-			UE_LOG(LogConcert, Error, TEXT("User %s failed to rename live session '%s' (Id: %s, Owner: %s, Reason: %s)"), *Request.UserName, *ServerSession->GetName(), *ResponseData.SessionId.ToString(), *ServerSession->GetSessionInfo().OwnerUserName, *ResponseData.Reason.ToString());
+			UE_LOGF(LogConcert, Error, "User %ls failed to rename live session '%ls' (Id: %ls, Owner: %ls, Reason: %ls)", *Request.UserName, *ServerSession->GetName(), *ResponseData.SessionId.ToString(), *ServerSession->GetSessionInfo().OwnerUserName, *ResponseData.Reason.ToString());
 		}
 		else
 		{
@@ -1254,7 +1359,7 @@ FConcertAdmin_RenameSessionResponse FConcertServer::RenameSessionInternal(const 
 			EventSink->OnLiveSessionRenamed(*this, ServerSession.ToSharedRef());
 
 			ResponseData.ResponseCode = EConcertResponseCode::Success;
-			UE_LOG(LogConcert, Display, TEXT("User %s renamed live session %s from %s to %s"), *Request.UserName, *ResponseData.SessionId.ToString(), *ResponseData.OldName, *ServerSession->GetName());
+			UE_LOGF(LogConcert, Display, "User %ls renamed live session %ls from %ls to %ls", *Request.UserName, *ResponseData.SessionId.ToString(), *ResponseData.OldName, *ServerSession->GetName());
 		}
 	}
 	else if (FConcertSessionInfo* ArchivedSessionInfo = ArchivedSessions.Find(Request.SessionId)) // Archive session?
@@ -1264,12 +1369,12 @@ FConcertAdmin_RenameSessionResponse FConcertServer::RenameSessionInternal(const 
 		if (bCheckPermission && (ArchivedSessionInfo->OwnerUserName != Request.UserName || ArchivedSessionInfo->OwnerDeviceName != Request.DeviceName)) // Not the owner?
 		{
 			ResponseData.Reason = LOCTEXT("Error_Rename_InvalidPerms_NotOwner", "Not the session owner.");
-			UE_LOG(LogConcert, Display, TEXT("User %s failed to rename archived session '%s' (Id: %s, Owner: %s, Reason: %s)"), *Request.UserName, *ArchivedSessionInfo->SessionName, *ResponseData.SessionId.ToString(), *ArchivedSessionInfo->OwnerUserName, *ResponseData.Reason.ToString());
+			UE_LOGF(LogConcert, Display, "User %ls failed to rename archived session '%ls' (Id: %ls, Owner: %ls, Reason: %ls)", *Request.UserName, *ArchivedSessionInfo->SessionName, *ResponseData.SessionId.ToString(), *ArchivedSessionInfo->OwnerUserName, *ResponseData.Reason.ToString());
 		}
 		else if (GetArchivedSessionIdByName(Request.NewName).IsValid()) // Name collision?
 		{
 			ResponseData.Reason = FText::Format(LOCTEXT("Error_Rename_ArchiveAlreadyExists", "Archive '{0}' already exists"), FText::AsCultureInvariant(Request.NewName));
-			UE_LOG(LogConcert, Error, TEXT("User %s failed to rename archived session '%s' (Id: %s, Owner: %s, Reason: %s)"), *Request.UserName, *ArchivedSessionInfo->SessionName, *ResponseData.SessionId.ToString(), *ArchivedSessionInfo->OwnerUserName, *ResponseData.Reason.ToString());
+			UE_LOGF(LogConcert, Error, "User %ls failed to rename archived session '%ls' (Id: %ls, Owner: %ls, Reason: %ls)", *Request.UserName, *ArchivedSessionInfo->SessionName, *ResponseData.SessionId.ToString(), *ArchivedSessionInfo->OwnerUserName, *ResponseData.Reason.ToString());
 		}
 		else
 		{
@@ -1277,13 +1382,13 @@ FConcertAdmin_RenameSessionResponse FConcertServer::RenameSessionInternal(const 
 			EventSink->OnArchivedSessionRenamed(*this, GetSessionSavedDir(Request.SessionId), *ArchivedSessionInfo);
 
 			ResponseData.ResponseCode = EConcertResponseCode::Success;
-			UE_LOG(LogConcert, Display, TEXT("User %s renamed archived session %s from %s to %s"), *Request.UserName, *ResponseData.SessionId.ToString(), *ResponseData.OldName, *Request.NewName);
+			UE_LOGF(LogConcert, Display, "User %ls renamed archived session %ls from %ls to %ls", *Request.UserName, *ResponseData.SessionId.ToString(), *ResponseData.OldName, *Request.NewName);
 		}
 	}
 	else // Not found?
 	{
 		ResponseData.Reason = LOCTEXT("Error_Rename_DoesNotExist", "Session does not exist.");
-		UE_LOG(LogConcert, Display, TEXT("User %s failed to rename session (Id: %s, Reason: %s)"), *Request.UserName, *ResponseData.SessionId.ToString(), *ResponseData.Reason.ToString());
+		UE_LOGF(LogConcert, Display, "User %ls failed to rename session (Id: %ls, Reason: %ls)", *Request.UserName, *ResponseData.SessionId.ToString(), *ResponseData.Reason.ToString());
 	}
 
 	return ResponseData;
@@ -1341,7 +1446,7 @@ bool FConcertServer::ValidateBatchDeletionRequest(const FConcertAdmin_BatchDelet
 			else if (!bHasPermission)
 			{
 				OutResponse.Reason = LOCTEXT("Error_BatchDelete_InvalidPerms_NotOwner", "Not the session owner.");
-				UE_LOG(LogConcert, Display, TEXT("User %s failed to delete live session '%s' (Id: %s, Owner: %s, Reason: %s)"), *Request.UserName, *ServerSession->GetName(), *SessionToDelete.ToString(), *ServerSession->GetSessionInfo().OwnerUserName, *OutResponse.Reason.ToString());
+				UE_LOGF(LogConcert, Display, "User %ls failed to delete live session '%ls' (Id: %ls, Owner: %ls, Reason: %ls)", *Request.UserName, *ServerSession->GetName(), *SessionToDelete.ToString(), *ServerSession->GetSessionInfo().OwnerUserName, *OutResponse.Reason.ToString());
 				return false;
 			}
 
@@ -1357,7 +1462,7 @@ bool FConcertServer::ValidateBatchDeletionRequest(const FConcertAdmin_BatchDelet
 			else if (!bHasPermission)
 			{
 				OutResponse.Reason = LOCTEXT("Error_BatchDelete_InvalidPerms_NotOwner", "Not the session owner.");
-				UE_LOG(LogConcert, Display, TEXT("User %s failed to delete live session '%s' (Id: %s, Owner: %s, Reason: %s)"), *Request.UserName, *ArchivedSessionInfo->SessionName, *SessionToDelete.ToString(), *ArchivedSessionInfo->OwnerUserName, *OutResponse.Reason.ToString());
+				UE_LOGF(LogConcert, Display, "User %ls failed to delete live session '%ls' (Id: %ls, Owner: %ls, Reason: %ls)", *Request.UserName, *ArchivedSessionInfo->SessionName, *SessionToDelete.ToString(), *ArchivedSessionInfo->OwnerUserName, *OutResponse.Reason.ToString());
 				return false;
 			}
 			
@@ -1366,7 +1471,7 @@ bool FConcertServer::ValidateBatchDeletionRequest(const FConcertAdmin_BatchDelet
 		else
 		{
 			OutResponse.Reason = FText::Format(LOCTEXT("Error_BatchDelete_SessionDoesNotExist", "Session ID {0} does not exist."), FText::FromString(SessionToDelete.ToString()));
-			UE_LOG(LogConcert, Display, TEXT("User %s failed to delete session (Id: %s, Reason: %s)"), *Request.UserName, *SessionToDelete.ToString(), *OutResponse.Reason.ToString());
+			UE_LOGF(LogConcert, Display, "User %ls failed to delete session (Id: %ls, Reason: %ls)", *Request.UserName, *SessionToDelete.ToString(), *OutResponse.Reason.ToString());
 			return false;
 		}
 	}
@@ -1393,17 +1498,17 @@ FConcertAdmin_DeleteSessionResponse FConcertServer::DeleteSessionInternal(const 
 		if (bCheckPermission && !IsRequestFromSessionOwner(ServerSession, Request.UserName, Request.DeviceName))
 		{
 			ResponseData.Reason = LOCTEXT("Error_Delete_InvalidPerms_NotOwner", "Not the session owner.");
-			UE_LOG(LogConcert, Display, TEXT("User %s failed to delete live session '%s' (Id: %s, Owner: %s, Reason: %s)"), *Request.UserName, *ResponseData.SessionName, *ResponseData.SessionId.ToString(), *ServerSession->GetSessionInfo().OwnerUserName, *ResponseData.Reason.ToString());
+			UE_LOGF(LogConcert, Display, "User %ls failed to delete live session '%ls' (Id: %ls, Owner: %ls, Reason: %ls)", *Request.UserName, *ResponseData.SessionName, *ResponseData.SessionId.ToString(), *ServerSession->GetSessionInfo().OwnerUserName, *ResponseData.Reason.ToString());
 		}
 		else if (!DestroyLiveSession(Request.SessionId, /*bDeleteSessionData*/true))
 		{
 			ResponseData.Reason = LOCTEXT("Error_Delete_SessionFailedToDestroy", "Failed to destroy session.");
-			UE_LOG(LogConcert, Display, TEXT("User %s failed to delete live session '%s' (Id: %s, Owner: %s, Reason: %s)"), *Request.UserName, *ResponseData.SessionName, *ResponseData.SessionId.ToString(), *ServerSession->GetSessionInfo().OwnerUserName, *ResponseData.Reason.ToString());
+			UE_LOGF(LogConcert, Display, "User %ls failed to delete live session '%ls' (Id: %ls, Owner: %ls, Reason: %ls)", *Request.UserName, *ResponseData.SessionName, *ResponseData.SessionId.ToString(), *ServerSession->GetSessionInfo().OwnerUserName, *ResponseData.Reason.ToString());
 		}
 		else // Succeeded to delete the session.
 		{
 			ResponseData.ResponseCode = EConcertResponseCode::Success;
-			UE_LOG(LogConcert, Display, TEXT("User %s deleted live session %s (%s)"), *Request.UserName, *ResponseData.SessionName, *ResponseData.SessionId.ToString());
+			UE_LOGF(LogConcert, Display, "User %ls deleted live session %ls (%ls)", *Request.UserName, *ResponseData.SessionName, *ResponseData.SessionId.ToString());
 		}
 	}
 	else if (const FConcertSessionInfo* ArchivedSessionInfo = ArchivedSessions.Find(Request.SessionId)) // Archived session?
@@ -1413,23 +1518,23 @@ FConcertAdmin_DeleteSessionResponse FConcertServer::DeleteSessionInternal(const 
 		if (bCheckPermission && (ArchivedSessionInfo->OwnerUserName != Request.UserName || ArchivedSessionInfo->OwnerDeviceName != Request.DeviceName)) // Not the owner?
 		{
 			ResponseData.Reason = LOCTEXT("Error_Delete_InvalidPerms_NotOwner", "Not the session owner.");
-			UE_LOG(LogConcert, Display, TEXT("User %s failed to delete archived session '%s' (Id: %s, Owner: %s, Reason: %s)"), *Request.UserName, *ArchivedSessionInfo->SessionName, *ResponseData.SessionId.ToString(), *ArchivedSessionInfo->OwnerUserName, *ResponseData.Reason.ToString());
+			UE_LOGF(LogConcert, Display, "User %ls failed to delete archived session '%ls' (Id: %ls, Owner: %ls, Reason: %ls)", *Request.UserName, *ArchivedSessionInfo->SessionName, *ResponseData.SessionId.ToString(), *ArchivedSessionInfo->OwnerUserName, *ResponseData.Reason.ToString());
 		}
 		else if (!DestroyArchivedSession(Request.SessionId, /*bDeleteSessionData*/true))
 		{
 			ResponseData.Reason = LOCTEXT("Error_Delete_SessionFailedToDestroy", "Failed to destroy session.");
-			UE_LOG(LogConcert, Display, TEXT("User %s failed to delete archived session '%s' (Id: %s, Reason: %s)"), *Request.UserName, *ResponseData.SessionName, *ResponseData.SessionId.ToString(), *ResponseData.Reason.ToString());
+			UE_LOGF(LogConcert, Display, "User %ls failed to delete archived session '%ls' (Id: %ls, Reason: %ls)", *Request.UserName, *ResponseData.SessionName, *ResponseData.SessionId.ToString(), *ResponseData.Reason.ToString());
 		}
 		else // Succeeded to delete the session.
 		{
 			ResponseData.ResponseCode = EConcertResponseCode::Success;
-			UE_LOG(LogConcert, Display, TEXT("User %s deleted archived session %s (%s)"), *Request.UserName, *ResponseData.SessionName, *ResponseData.SessionId.ToString());
+			UE_LOGF(LogConcert, Display, "User %ls deleted archived session %ls (%ls)", *Request.UserName, *ResponseData.SessionName, *ResponseData.SessionId.ToString());
 		}
 	}
 	else // Not found?
 	{
 		ResponseData.Reason = LOCTEXT("Error_Delete_SessionDoesNotExist", "Session does not exist.");
-		UE_LOG(LogConcert, Display, TEXT("User %s failed to delete session (Id: %s, Reason: %s)"), *Request.UserName, *ResponseData.SessionId.ToString(), *ResponseData.Reason.ToString());
+		UE_LOGF(LogConcert, Display, "User %ls failed to delete session (Id: %ls, Reason: %ls)", *Request.UserName, *ResponseData.SessionId.ToString(), *ResponseData.Reason.ToString());
 	}
 
 	return ResponseData;
@@ -1495,7 +1600,7 @@ TFuture<FConcertAdmin_GetSessionActivitiesResponse> FConcertServer::HandleGetSes
 	{
 		ResponseData.ResponseCode = EConcertResponseCode::Failed;
 		ResponseData.Reason = LOCTEXT("Error_SessionActivities_SessionDoesNotExist", "Session does not exist or its database is corrupted.");
-		UE_LOG(LogConcert, Display, TEXT("Failed to fetch activities from session (Id: %s, Reason: %s)"), *Message->SessionId.ToString(), *ResponseData.Reason.ToString());
+		UE_LOGF(LogConcert, Display, "Failed to fetch activities from session (Id: %ls, Reason: %ls)", *Message->SessionId.ToString(), *ResponseData.Reason.ToString());
 	}
 
 	return FConcertAdmin_GetSessionActivitiesResponse::AsFuture(MoveTemp(ResponseData));
@@ -1562,7 +1667,7 @@ TSharedPtr<IConcertServerSession> FConcertServer::CreateLiveSession(const FConce
 	FConcertSessionInfo LiveSessionInfo = SessionInfo;
 	if (Settings->ServerSettings.bIgnoreSessionSettingsRestriction)
 	{
-		UE_CLOG(LiveSessionInfo.VersionInfos.Num() > 0, LogConcert, Warning, TEXT("Clearing version information when creating session '%s' due to -CONCERTIGNORE. This session will be unversioned!"), *LiveSessionInfo.SessionName);
+		UE_CLOGF(LiveSessionInfo.VersionInfos.Num() > 0, LogConcert, Warning, "Clearing version information when creating session '%ls' due to -CONCERTIGNORE. This session will be unversioned!", *LiveSessionInfo.SessionName);
 		LiveSessionInfo.VersionInfos.Reset();
 	}
 	
@@ -1643,7 +1748,7 @@ FGuid FConcertServer::ArchiveLiveSession(const FGuid& LiveSessionId, const FStri
 		ArchivedSessionInfo.SessionName = MoveTemp(ArchivedSessionName);
 		if (EventSink->ArchiveSession(*this, LiveSession.ToSharedRef(), SessionRepository.GetSessionSavedDir(ArchivedSessionInfo.SessionId), ArchivedSessionInfo, SessionFilter))
 		{
-			UE_LOG(LogConcert, Display, TEXT("Live session '%s' (%s) was archived as '%s' (%s)"), *LiveSession->GetName(), *LiveSession->GetId().ToString(), *ArchivedSessionInfo.SessionName, *ArchivedSessionInfo.SessionId.ToString());
+			UE_LOGF(LogConcert, Display, "Live session '%ls' (%ls) was archived as '%ls' (%ls)", *LiveSession->GetName(), *LiveSession->GetId().ToString(), *ArchivedSessionInfo.SessionName, *ArchivedSessionInfo.SessionId.ToString());
 			if (CreateArchivedSession(ArchivedSessionInfo))
 			{
 				return ArchivedSessionInfo.SessionId;
@@ -1711,7 +1816,7 @@ TSharedPtr<IConcertServerSession> FConcertServer::RestoreArchivedSession(const F
 		// Note: Older archived sessions didn't used to have any version info stored for them, and the version info may be missing completely when using -CONCERTIGNORE
 		if (Settings->ServerSettings.bIgnoreSessionSettingsRestriction)
 		{
-			UE_CLOG(LiveSessionInfo.VersionInfos.Num() > 0, LogConcert, Warning, TEXT("Clearing version information when restoring session '%s' due to -CONCERTIGNORE. This may lead to instability and crashes!"), *NewSessionInfo.SessionName);
+			UE_CLOGF(LiveSessionInfo.VersionInfos.Num() > 0, LogConcert, Warning, "Clearing version information when restoring session '%ls' due to -CONCERTIGNORE. This may lead to instability and crashes!", *NewSessionInfo.SessionName);
 			LiveSessionInfo.VersionInfos.Reset();
 		}
 		else if (NewSessionInfo.VersionInfos.Num() > 0)
@@ -1723,7 +1828,7 @@ TSharedPtr<IConcertServerSession> FConcertServer::RestoreArchivedSession(const F
 			{
 				if (!LiveSessionInfo.VersionInfos.Last().Validate(NewVersionInfo, EConcertVersionValidationMode::Compatible, &OutFailureReason))
 				{
-					UE_LOG(LogConcert, Error, TEXT("An attempt to restore session '%s' was rejected due to a versioning incompatibility: %s"), *NewSessionInfo.SessionName, *OutFailureReason.ToString());
+					UE_LOGF(LogConcert, Error, "An attempt to restore session '%ls' was rejected due to a versioning incompatibility: %ls", *NewSessionInfo.SessionName, *OutFailureReason.ToString());
 					return nullptr;
 				}
 
@@ -1742,7 +1847,7 @@ TSharedPtr<IConcertServerSession> FConcertServer::RestoreArchivedSession(const F
 		const FConcertServerSessionRepository& RestoredSessionRepository = DefaultSessionRepository.IsSet() ? DefaultSessionRepository.GetValue() : ArchivedSessionRepository;
 		if (EventSink->RestoreSession(*this, ArchivedSessionId, RestoredSessionRepository.GetSessionWorkingDir(LiveSessionInfo.SessionId), LiveSessionInfo, SessionFilter))
 		{
-			UE_LOG(LogConcert, Display, TEXT("Archived session '%s' (%s) was restored as '%s' (%s)"), *ArchivedSessionInfo->SessionName, *ArchivedSessionInfo->SessionId.ToString(), *LiveSessionInfo.SessionName, *LiveSessionInfo.SessionId.ToString());
+			UE_LOGF(LogConcert, Display, "Archived session '%ls' (%ls) was restored as '%ls' (%ls)", *ArchivedSessionInfo->SessionName, *ArchivedSessionInfo->SessionId.ToString(), *LiveSessionInfo.SessionName, *LiveSessionInfo.SessionId.ToString());
 			return CreateLiveSession(LiveSessionInfo, RestoredSessionRepository);
 		}
 	}

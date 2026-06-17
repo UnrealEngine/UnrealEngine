@@ -61,6 +61,8 @@
 #include "UObject/UnrealNames.h"
 #include "UnrealExporter.h"
 #include "Misc/SmartSnap.h"
+#include "Modification/Resolution/CurveModelIdCache.h"
+#include "Modification/Resolution/CurveModelLookUpInfo.h"
 #include "Modification/Utils/ScopedCurveChange.h"
 #include "Modification/Utils/ScopedSelectionChange.h"
 #include "Selection/SelectionCleanser.h"
@@ -114,6 +116,7 @@ void FCurveEditor::InitCurveEditor(const FCurveEditorInitParams& InInitParams)
 
 	Selection = FCurveEditorSelection(SharedThis(this));
 	ZoomScalingAttr = InInitParams.ZoomScalingAttr;
+	ResolveCurveModelDelegate = InInitParams.ResolveCurveModelDelegate;
 
 	// Editor Extensions can be registered in the Curve Editor module. To allow users to derive from FCurveEditor
 	// we have to manually reach out to the module and get a list of extensions to create an instance of them.
@@ -146,6 +149,8 @@ void FCurveEditor::InitCurveEditor(const FCurveEditorInitParams& InInitParams)
 	TransactionManager = MakeUnique<UE::CurveEditor::FTransactionManager>(SharedThis(this));
 
 	SelectionCleanser = MakePimpl<UE::CurveEditor::FSelectionCleanser>(SharedThis(this));
+
+	CurveModelIdCache = MakePimpl<UE::CurveEditor::FCurveModelIdCache>();
 }
 
 int32 FCurveEditor::GetSupportedTangentTypes()
@@ -224,11 +229,9 @@ FCurveModelID FCurveEditor::AddCurve(TUniquePtr<FCurveModel>&& InCurve)
 	check(InCurve);
 	
 	// The curve ID is relevant e.g. for undo / redo.
-	// You can undo / redo selecting keys: if undo past a transaction that called FCurveEditor::AddCurve, redoing that transaction needs to add back
-	// the same curve ID so redoing the key selection also works.
-	// If InCurve has no ID set, GetOrInitId will set it here. If the caller actually specifies an ID and that ID is added already, they have a
-	// mistake in their business logic.
-	const FCurveModelID& CurveId = InCurve->GetOrInitId();
+	// If InCurve has no ID set, InitCurveModelIdWithReusedOrNewId will set it here.
+	// If the caller actually specifies an ID and that ID is added already, they have a mistake in their business logic.
+	const FCurveModelID& CurveId = UE::CurveEditor::InitCurveModelIdWithReusedOrNewId(*CurveModelIdCache, *InCurve, CurveData);
 	if (!ensureMsgf(!CurveData.Contains(CurveId), TEXT("Investigate what caused the double-addition and fix it!")))
 	{
 		return FCurveModelID();
@@ -481,13 +484,12 @@ void FCurveEditor::BindCommands()
 
 	CommandList->MapAction(FCurveEditorCommands::Get().ToggleExpandCollapseNodes, FExecuteAction::CreateSP(this, &FCurveEditor::ToggleExpandCollapseNodes, false));
 	CommandList->MapAction(FCurveEditorCommands::Get().ToggleExpandCollapseNodesAndDescendants, FExecuteAction::CreateSP(this, &FCurveEditor::ToggleExpandCollapseNodes, true));
+	CommandList->MapAction(FCurveEditorCommands::Get().ExpandAllNodes, FExecuteAction::CreateSP(this, &FCurveEditor::ExpandAllNodes));
+	CommandList->MapAction(FCurveEditorCommands::Get().CollapseAllNodes, FExecuteAction::CreateSP(this, &FCurveEditor::CollapseAllNodes));
+	CommandList->MapAction(FCurveEditorCommands::Get().SortAllNodes, FExecuteAction::CreateSP(this, &FCurveEditor::SortAllNodes));
 
 	CommandList->MapAction(FCurveEditorCommands::Get().TranslateSelectedKeysLeft, FExecuteAction::CreateSP(this, &FCurveEditor::TranslateSelectedKeysLeft));
 	CommandList->MapAction(FCurveEditorCommands::Get().TranslateSelectedKeysRight, FExecuteAction::CreateSP(this, &FCurveEditor::TranslateSelectedKeysRight));
-
-	CommandList->MapAction(FCurveEditorCommands::Get().SetSelectionRangeStart, FExecuteAction::CreateSP(this, &FCurveEditor::SetSelectionRangeStart));
-	CommandList->MapAction(FCurveEditorCommands::Get().SetSelectionRangeEnd, FExecuteAction::CreateSP(this, &FCurveEditor::SetSelectionRangeEnd));
-	CommandList->MapAction(FCurveEditorCommands::Get().ClearSelectionRange, FExecuteAction::CreateSP(this, &FCurveEditor::ClearSelectionRange));
 
 	CommandList->MapAction(FCurveEditorCommands::Get().SelectAllKeys, FExecuteAction::CreateSP(this, &FCurveEditor::SelectAllKeys));
 	CommandList->MapAction(FCurveEditorCommands::Get().SelectForward, FExecuteAction::CreateSP(this, &FCurveEditor::SelectForward));
@@ -548,6 +550,12 @@ void FCurveEditor::BindCommands()
 		FExecuteAction::CreateLambda( [CurveSettings]{ CurveSettings->SetAutoFrameCurveEditor( !CurveSettings->GetAutoFrameCurveEditor() ); } ),
 		FCanExecuteAction(),
 		FIsActionChecked::CreateLambda( [CurveSettings]{ return CurveSettings->GetAutoFrameCurveEditor(); } )
+	);
+
+	CommandList->MapAction(FCurveEditorCommands::Get().ToggleShowTransportControls,
+		FExecuteAction::CreateLambda([this, CurveSettings] { CurveSettings->SetShowTransportControls(!CurveSettings->GetShowTransportControls()); }),
+		FCanExecuteAction(),
+		FIsActionChecked::CreateLambda([CurveSettings] { return CurveSettings->GetShowTransportControls(); })
 	);
 
 	CommandList->MapAction(FCurveEditorCommands::Get().ToggleShowBars,
@@ -730,6 +738,12 @@ void FCurveEditor::ZoomToFitInternal(EAxisList::Type Axes, const TMap<FCurveMode
 		}
 	};
 
+	TSharedPtr<ITimeSliderController> TimeSliderController = WeakTimeSliderController.Pin();
+
+	const TRange<FFrameNumber> TimeBounds       = TimeSliderController.IsValid() ? TimeSliderController->GetTimeBounds() : TRange<FFrameNumber>();
+	const FFrameRate           TickResolution   = TimeSliderController.IsValid() ? TimeSliderController->GetTickResolution() : FFrameRate();
+	const bool                 bHasTimeBounds   = TimeBounds.HasLowerBound() && TimeBounds.HasUpperBound();
+
 	double AllInputMin = TNumericLimits<double>::Max(), AllInputMax = TNumericLimits<double>::Lowest();
 
 	TSharedPtr<SCurveEditorPanel> Panel = WeakPanel.Pin();
@@ -752,10 +766,16 @@ void FCurveEditor::ZoomToFitInternal(EAxisList::Type Axes, const TMap<FCurveMode
 		{
 			double LocalMin = 0.0, LocalMax = 1.0;
 
-			// Zoom to the entire curve range if no specific keys are specified
-			if (Curve->GetNumKeys())
+			// If there are no keys selected, frame on the time slider's bounds (selection range when active,
+			// otherwise playback range). Fall back to the curve's own time range only when no time slider is
+			// wired up - keeps an undefined infinite-curve case from collapsing to (0, 0).
+			if (bHasTimeBounds)
 			{
-				// Only zoom time range if there are keys on the curve (otherwise where do we zoom *to* on an infinite timeline?)
+				InputMin = TickResolution.AsSeconds(TimeBounds.GetLowerBoundValue());
+				InputMax = TickResolution.AsSeconds(TimeBounds.GetUpperBoundValue());
+			}
+			else if (Curve->GetNumKeys())
+			{
 				Curve->GetTimeRange(LocalMin, LocalMax);
 				InputMin = FMath::Min(InputMin, LocalMin);
 				InputMax = FMath::Max(InputMax, LocalMax);
@@ -797,6 +817,13 @@ void FCurveEditor::ZoomToFitInternal(EAxisList::Type Axes, const TMap<FCurveMode
 			TrackHorizontalBoundsForView(View.ToSharedRef(), CurveID, InputMin, InputMax);
 			TrackVerticalBoundsForView(View.ToSharedRef(), CurveID, OutputMin, OutputMax);
 		}
+	}
+
+	// CurveKeySet was empty (e.g. ZoomToFitSelection with nothing selected): fall back to the time slider's bounds.
+	if (AllInputMin == TNumericLimits<double>::Max() && AllInputMax == TNumericLimits<double>::Lowest() && bHasTimeBounds)
+	{
+		AllInputMin = TickResolution.AsSeconds(TimeBounds.GetLowerBoundValue());
+		AllInputMax = TickResolution.AsSeconds(TimeBounds.GetUpperBoundValue());
 	}
 
 	auto AdjustHorizontalBounds = [this, Panel, View](TSharedPtr<SCurveEditorView> InView, double CurrentInputMin, double CurrentInputMax, double& NewInputMin, double& NewInputMax)
@@ -901,28 +928,34 @@ void FCurveEditor::ZoomToFitInternal(EAxisList::Type Axes, const TMap<FCurveMode
 
 void FCurveEditor::TranslateSelectedKeys(double SecondsToAdd)
 {
-	if (Selection.Count() > 0)
+	using namespace UE::CurveEditor;
+
+	const TMap<FCurveModelID, FKeyHandleSet> CurvesToKeys = ResolveSelectedOrRelativeKeys(*this);
+	if (CurvesToKeys.IsEmpty())
 	{
-		for (const TTuple<FCurveModelID, FKeyHandleSet>& Pair : Selection.GetAll())
+		return;
+	}
+
+	const FScopedCurveChange CurveChange(FCurvesSnapshotBuilder(SharedThis(this), CurvesToKeys, ECurveChangeFlags::MoveKeys));
+	for (const TTuple<FCurveModelID, FKeyHandleSet>& Pair : CurvesToKeys)
+	{
+		if (FCurveModel* Curve = FindCurve(Pair.Key))
 		{
-			if (FCurveModel* Curve = FindCurve(Pair.Key))
+			int32 NumKeys = Pair.Value.Num();
+
+			if (NumKeys > 0)
 			{
-				int32 NumKeys = Pair.Value.Num();
+				TArrayView<const FKeyHandle> KeyHandles = Pair.Value.AsArray();
+				TArray<FKeyPosition> KeyPositions;
+				KeyPositions.SetNum(KeyHandles.Num());
 
-				if (NumKeys > 0)
+				Curve->GetKeyPositions(KeyHandles, KeyPositions);
+
+				for (int KeyIndex = 0; KeyIndex < KeyPositions.Num(); ++KeyIndex)
 				{
-					TArrayView<const FKeyHandle> KeyHandles = Pair.Value.AsArray();
-					TArray<FKeyPosition> KeyPositions;
-					KeyPositions.SetNum(KeyHandles.Num());
-
-					Curve->GetKeyPositions(KeyHandles, KeyPositions);
-
-					for (int KeyIndex = 0; KeyIndex < KeyPositions.Num(); ++KeyIndex)
-					{
-						KeyPositions[KeyIndex].InputValue += SecondsToAdd;
-					}
-					Curve->SetKeyPositions(KeyHandles, KeyPositions);
+					KeyPositions[KeyIndex].InputValue += SecondsToAdd;
 				}
+				Curve->SetKeyPositions(KeyHandles, KeyPositions);
 			}
 		}
 	}
@@ -1004,74 +1037,28 @@ void FCurveEditor::SnapToSelectedKey()
 	}
 }
 
-void FCurveEditor::SetSelectionRangeStart()
-{
-	TSharedPtr<ITimeSliderController> TimeSliderController = WeakTimeSliderController.Pin();
-	if (!TimeSliderController.IsValid())
-	{
-		return;
-	}
-
-	FFrameNumber LocalTime = TimeSliderController->GetScrubPosition().FrameNumber;
-	FFrameNumber UpperBound = TimeSliderController->GetSelectionRange().GetUpperBoundValue();
-	if (UpperBound <= LocalTime)
-	{
-		TimeSliderController->SetSelectionRange(TRange<FFrameNumber>(LocalTime, LocalTime + 1));
-	}
-	else
-	{
-		TimeSliderController->SetSelectionRange(TRange<FFrameNumber>(LocalTime, UpperBound));
-	}
-}
-
-void FCurveEditor::SetSelectionRangeEnd()
-{
-	TSharedPtr<ITimeSliderController> TimeSliderController = WeakTimeSliderController.Pin();
-	if (!TimeSliderController.IsValid())
-	{
-		return;
-	}
-
-	FFrameNumber LocalTime = TimeSliderController->GetScrubPosition().FrameNumber;
-	FFrameNumber LowerBound = TimeSliderController->GetSelectionRange().GetLowerBoundValue();
-	if (LowerBound >= LocalTime)
-	{
-		TimeSliderController->SetSelectionRange(TRange<FFrameNumber>(LocalTime - 1, LocalTime));
-	}
-	else
-	{
-		TimeSliderController->SetSelectionRange(TRange<FFrameNumber>(LowerBound, LocalTime));
-	}
-}
-
-void FCurveEditor::ClearSelectionRange()
-{
-	TSharedPtr<ITimeSliderController> TimeSliderController = WeakTimeSliderController.Pin();
-	if (!TimeSliderController.IsValid())
-	{
-		return;
-	}
-
-	TimeSliderController->SetSelectionRange(TRange<FFrameNumber>::Empty());
-}
-
 void FCurveEditor::SelectAllKeys()
 {
 	const UE::CurveEditor::FScopedSelectionChange Transaction(SharedThis(this), LOCTEXT("SelectAllKeys", "Select all keys"));
+
+	TMap<FCurveModelID, TArray<FKeyHandle>> SelectedKeysByCurve;
+
 	for (FCurveModelID ID : GetEditedCurves())
 	{
 		if (FCurveModel* Curve = FindCurve(ID))
 		{
-			const TArray<FKeyHandle> KeyHandles = Curve->GetAllKeys();
-			Selection.Add(ID, ECurvePointType::Key, KeyHandles);
+			SelectedKeysByCurve.Add(ID, Curve->GetAllKeys());
 		}
 	}
+
+	Selection.Replace(SelectedKeysByCurve, ECurvePointType::Key);
 }
 
 void FCurveEditor::SelectForward()
 {
 	const UE::CurveEditor::FScopedSelectionChange Transaction(SharedThis(this), LOCTEXT("SelectForward", "Select forward"));
-	Selection.Clear();
+
+	TMap<FCurveModelID, TArray<FKeyHandle>> SelectedKeysByCurve;
 
 	TSharedPtr<ITimeSliderController> TimeSliderController = WeakTimeSliderController.Pin();
 	if (!TimeSliderController.IsValid())
@@ -1089,15 +1076,18 @@ void FCurveEditor::SelectForward()
 		{
 			TArray<FKeyHandle> KeyHandles;
 			Curve->GetKeys(CurrentTime, TNumericLimits<double>::Max(), TNumericLimits<double>::Lowest(), TNumericLimits<double>::Max(), KeyHandles);
-			Selection.Add(ID, ECurvePointType::Key, KeyHandles);
+			SelectedKeysByCurve.Add(ID, MoveTemp(KeyHandles));
 		}
 	}
+
+	Selection.Replace(SelectedKeysByCurve, ECurvePointType::Key);
 }
 
 void FCurveEditor::SelectBackward()
 {
 	const UE::CurveEditor::FScopedSelectionChange Transaction(SharedThis(this), LOCTEXT("SelectBackward", "Select backward"));
-	Selection.Clear();
+
+	TMap<FCurveModelID, TArray<FKeyHandle>> SelectedKeysByCurve;
 
 	TSharedPtr<ITimeSliderController> TimeSliderController = WeakTimeSliderController.Pin();
 	if (!TimeSliderController.IsValid())
@@ -1115,9 +1105,11 @@ void FCurveEditor::SelectBackward()
 		{
 			TArray<FKeyHandle> KeyHandles;
 			Curve->GetKeys(TNumericLimits<double>::Min(), CurrentTime, TNumericLimits<double>::Lowest(), TNumericLimits<double>::Max(), KeyHandles);
-			Selection.Add(ID, ECurvePointType::Key, KeyHandles);
+			SelectedKeysByCurve.Add(ID, MoveTemp(KeyHandles));
 		}
 	}
+
+	Selection.Replace(SelectedKeysByCurve, ECurvePointType::Key);
 }
 
 void FCurveEditor::SelectNone()
@@ -1349,6 +1341,21 @@ void FCurveEditor::FlipCurve(ECurveFlipDirection Direction)
 void FCurveEditor::ToggleExpandCollapseNodes(bool bRecursive)
 {
 	Tree.ToggleExpansionState(bRecursive);
+}
+
+void FCurveEditor::ExpandAllNodes()
+{
+	Tree.ExpandAllNodes();
+}
+
+void FCurveEditor::CollapseAllNodes()
+{
+	Tree.CollapseAllNodes();
+}
+
+void FCurveEditor::SortAllNodes()
+{
+	Tree.SortTreeItems();
 }
 
 FCurveEditorScreenSpaceH FCurveEditor::GetPanelInputSpace() const
@@ -1758,16 +1765,16 @@ bool FCurveEditor::CopyBufferCurveToCurveID(
 		CurrentTime = TickResolution.AsSeconds(TimeSliderController->GetScrubPosition());
 	}
 
+	// If pasting relative, bring all pasted values down to the first key to the left of the scrubber.
+	const double ValueInset = EnumHasAnyFlags(InFlags, ECurveEditorPasteFlags::Relative)
+		? PasteDetail::FindRelativeKeyPasteInset(InSourceCurve, TargetCurveModel, CurrentTime) : 0.0;
+	
 	// Sometimes when you paste you want to delete any keys that already exist in the timerange you'll be replacing
 	// because mixing the pasted results with the original results wouldn't make any sense.
 	if (InMode == ECurveEditorPasteMode::OverwriteRange)
 	{
 		PasteDetail::RemovePastedKeysInRange(InSourceCurve, TargetCurveModel, InTimeOffset, CurrentTime);
 	}
-
-	// If pasting relative, bring all pasted values down to the first key to the left of the scrubber.
-	const double ValueInset = EnumHasAnyFlags(InFlags, ECurveEditorPasteFlags::Relative)
-		? PasteDetail::FindRelativeKeyPasteInset(InSourceCurve, TargetCurveModel, CurrentTime) : 0.0;
 
 	for (int32 Index = 0; Index < InSourceCurve->KeyPositions.Num(); ++Index)
 	{
@@ -1981,6 +1988,37 @@ void FCurveEditor::PasteKeys(UE::CurveEditor::FKeyPasteArgs InArgs)
 				CurvesToMatchTo.Remove(Curve);
 			}
 		}
+
+		// If the primary pass used long-name matching and some target curves were never
+		// matched (e.g. an unrelated control selected alongside the exact-match one),
+		// do a second pass using IntentionName only so those curves still receive the paste. 
+		// (e.g foot_R can be pasted onto both foot_R and foot_L of another control)
+		if (bUseLongNameForMatches && CurvesToMatchTo.Num() > 0)
+		{
+			for (UCurveEditorCopyableCurveKeys* SourceCurveKeys : SourceBuffer->Curves)
+			{
+				TArray<FCurveModelID> CurvesToRemove;
+				for (const FCurveModelID& TargetCurveID : CurvesToMatchTo)
+				{
+					FCurveModel* TargetCurve = FindCurve(TargetCurveID);
+					if (TargetCurve && SourceCurveKeys->IntentionName == TargetCurve->GetIntentionName())
+					{
+						CopyPairs.Add(TPair<UCurveEditorCopyableCurveKeys*, FCurveModelID>(SourceCurveKeys, TargetCurveID));
+						CurvesToRemove.Add(TargetCurveID);
+
+						if (!bOnlyOneSetOfSourceIntentions)
+						{
+							break;
+						}
+					}
+				}
+
+				for (const FCurveModelID& Curve : CurvesToRemove)
+				{
+					CurvesToMatchTo.Remove(Curve);
+				}
+			}
+		}
 	}
 
 	// Now that we've calculated the source curve for each destination curve, copy them over.
@@ -2178,11 +2216,7 @@ void FCurveEditor::SmartSnapSelection()
 		});
 
 	// Some keys might have been removed. Clean up the selection.
-	Selection.Clear();
-	for (const TTuple<FCurveModelID, FKeyHandleSet>& OutSet : OutKeysToSelect)
-	{
-		Selection.Add(OutSet.Key, ECurvePointType::Key, OutSet.Value.AsArray());
-	}
+	Selection.Replace(OutKeysToSelect);
 }
 
 bool FCurveEditor::CanSmartSnapSelection() const
@@ -2355,7 +2389,7 @@ void FCurveEditor::AddBufferedCurves(const TSet<FCurveModelID>& InCurves)
 		}
 		else
 		{
-			UE_LOG(LogCurveEditor, Warning, TEXT("Failed to buffer curve, curve model did not provide a copy."))
+			UE_LOGF(LogCurveEditor, Warning, "Failed to buffer curve, curve model did not provide a copy.")
 		}
 	}
 }
@@ -2665,6 +2699,13 @@ void FCurveEditor::OnAxisSnappingChanged()
 	{
 		Panel->UpdateAxisSnapping();
 	}
+}
+
+TUniquePtr<FCurveModel> FCurveEditor::ResolveCurve(const FCurveModelID& InCurveID) const
+{
+	return ResolveCurveModelDelegate.IsBound()
+	? ResolveCurveModelDelegate.Execute(UE::CurveEditor::FCurveModelLookUpArgs(*this, InCurveID))
+	: nullptr;
 }
 
 void FCurveEditor::HandleCurveColorChanged(FCurveModelID CurveId)

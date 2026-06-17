@@ -4,10 +4,10 @@
 
 #include "MuCO/CustomizableObjectCustomVersion.h"
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
-#include "MuCOE/CustomizableObjectMacroLibrary/CustomizableObjectMacroLibrary.h"
 #include "MuCOE/GraphTraversal.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeMacroInstance.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeStaticString.h"
+#include "ScopedTransaction.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CustomizableObjectNodeParameter)
 
@@ -20,13 +20,13 @@ void UCustomizableObjectNodeParameter::AllocateDefaultPins(UCustomizableObjectNo
 {
 	const FName Type = GetCategory();
 	const FName PinName = UEdGraphSchema_CustomizableObject::GetPinCategoryName(Type);
-	const FText PinFriendlyName = UEdGraphSchema_CustomizableObject::GetPinCategoryFriendlyName(Type);
+	const FText PinFriendlyName = GetCategoryFriendlyName();
 	
-	UEdGraphPin* ValuePin = CustomCreatePin(EGPD_Output, Type, PinName);
+	UEdGraphPin* ValuePin = CustomCreatePin(EGPD_Output, Type, PinName, PinFriendlyName);
 	ValuePin->PinFriendlyName = PinFriendlyName;
 	ValuePin->bDefaultValueIsIgnored = true;
 
-	NamePin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_String, FName("Name"));
+	NamePin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_String, TEXT("Name"), LOCTEXT("Name", "Name"));
 }
 
 
@@ -44,7 +44,7 @@ void UCustomizableObjectNodeParameter::BackwardsCompatibleFixup(int32 Customizab
 	{
 		if (!NamePin.Get())
 		{
-			NamePin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_String, FName("Name"));
+			NamePin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_String, TEXT("Name"), LOCTEXT("Name", "Name"));
 		}
 	}
 }
@@ -58,22 +58,37 @@ bool UCustomizableObjectNodeParameter::CanRenamePin(const UEdGraphPin& Pin) cons
 
 FText UCustomizableObjectNodeParameter::GetPinEditableName(const UEdGraphPin& Pin) const
 {
-	return FText::FromString(GetParameterName());
+	if (NamePin.Get()->PinId == Pin.PinId)
+	{
+		return FText::FromString(GetParameterName());
+	}
+	else
+	{
+		return Super::GetPinEditableName(Pin);
+	}
 }
 
 
 void UCustomizableObjectNodeParameter::SetPinEditableName(const UEdGraphPin& Pin, const FText& InValue)
 {
-	SetParameterName(InValue.ToString());
+	if (NamePin.Get()->PinId == Pin.PinId)
+	{
+		FScopedTransaction LocalTransaction(LOCTEXT("UCustomizableObjectNodeParameter_SetParameterName", "Change ParameterName PinName"));
+		Modify();
+		
+		SetParameterName(InValue.ToString());
+		PinEditableNameChangedDelegate.Broadcast(Pin, InValue);
+	}
+	else
+	{
+		Super::SetPinEditableName(Pin, InValue);
+	}
 }
 
 
 FText UCustomizableObjectNodeParameter::GetNodeTitle(ENodeTitleType::Type TitleType) const
 {
-	FFormatNamedArguments Args;
-	Args.Add(TEXT("Type"), UEdGraphSchema_CustomizableObject::GetPinCategoryFriendlyName(GetCategory()));
-
-	return FText::Format(LOCTEXT("ParameterTitle_ListView", "{Type} Parameter"), Args);
+	return FText::Format(LOCTEXT("ParameterTitle_ListView", "{0} Parameter"), GetCategoryFriendlyName());
 }
 
 
@@ -104,6 +119,12 @@ void UCustomizableObjectNodeParameter::PinConnectionListChanged(UEdGraphPin* Pin
 	{
 		GetGraph()->NotifyGraphChanged();
 	}
+}
+
+
+FText UCustomizableObjectNodeParameter::GetCategoryFriendlyName() const
+{
+	return UEdGraphSchema_CustomizableObject::GetPinCategoryFriendlyName(GetCategory());
 }
 
 

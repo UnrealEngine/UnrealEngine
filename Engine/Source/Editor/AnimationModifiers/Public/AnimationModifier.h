@@ -84,10 +84,6 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Settings")
 	bool bReapplyPostOwnerChange = false;
 
-	/** Whether or not this modifier is in the process of being applied to an Animation Asset */
-	UE_DEPRECATED(5.2, "IsCurrentlyApplyingModifier has been deprecated, can check for modifiers being applied with UE::Anim::FApplyModifiersScope::IsScopePending")
-	bool IsCurrentlyApplyingModifier() const { return CurrentAnimSequence != nullptr || CurrentSkeleton != nullptr; };
-
 protected:
 	// Derived class accessors to skeleton and anim sequence 
 	UE_API const UAnimSequence* GetAnimationSequence();

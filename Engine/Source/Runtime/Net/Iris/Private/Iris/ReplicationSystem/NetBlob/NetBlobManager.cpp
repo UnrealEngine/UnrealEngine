@@ -1,17 +1,23 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Iris/ReplicationSystem/NetBlob/NetBlobManager.h"
+
 #include "HAL/IConsoleManager.h"
+
 #include "Iris/ReplicationSystem/NetBlob/NetObjectBlobHandler.h"
 #include "Iris/ReplicationSystem/NetBlob/NetRPCHandler.h"
 #include "Iris/ReplicationSystem/NetBlob/PartialNetObjectAttachmentHandler.h"
+
 #include "Iris/ReplicationSystem/ReplicationConnections.h"
 #include "Iris/ReplicationSystem/ReplicationSystem.h"
 #include "Iris/ReplicationSystem/ReplicationSystemInternal.h"
 #include "Iris/ReplicationSystem/ReplicationWriter.h"
+#include "Iris/ReplicationSystem/NetRefHandleManager.h"
 #include "Iris/ReplicationSystem/ObjectReplicationBridge.h"
+
 #include "Iris/Core/NetObjectReference.h"
 #include "Iris/Core/IrisLog.h"
+
 #include "Net/Core/Trace/NetDebugName.h"
 
 namespace UE::Net::Private
@@ -21,6 +27,9 @@ static TAutoConsoleVariable<int32> CVarEnableIrisRPCs(TEXT("net.Iris.EnableRPCs"
 
 static bool bThrottleRPCWarnings = true;
 static FAutoConsoleVariableRef CVarThrottleRPCWarnings(TEXT("net.Iris.ThrottleRPCWarnings"), bThrottleRPCWarnings, TEXT("Only log send failure warnings once per RPC type."));
+
+static bool bEnableRPCSendWarnings = true;
+static FAutoConsoleVariableRef CVarEnableRPCSendWarnings(TEXT("net.Iris.EnableRPCSendWarnings"), bEnableRPCSendWarnings, TEXT("Whether to warn about RPC send failures or not. Defaults to true"));
 
 static bool bAllowRPCsOnDormantObjects = true;
 static FAutoConsoleVariableRef CVarAllowRPCsOnDormantObjects(TEXT("net.Iris.RPC.AllowOnDormantObjects"), bAllowRPCsOnDormantObjects, TEXT("When true allow RPCs to be sent on dormant objects. When false block all RPCs from the moment the dormant change is requested."));
@@ -63,7 +72,7 @@ bool FNetBlobManager::QueueNetObjectAttachment(uint32 ConnectionId, const FNetOb
 
 	if (!Connections->IsValidConnection(ConnectionId))
 	{
-		UE_LOG(LogIris, Warning, TEXT("Dropping attachment to invalid connection %u."), ConnectionId);
+		UE_LOGF(LogIris, Warning, "Dropping attachment to invalid connection %u.", ConnectionId);
 		return true;
 	}
 
@@ -78,7 +87,7 @@ bool FNetBlobManager::QueueNetObjectAttachment(uint32 ConnectionId, const FNetOb
 	{
 		if (!TargetRef.IsValid())
 		{
-			UE_LOG(LogIris, Warning, TEXT("QueueNetObjectAttachment %s Failed due to invalid Target. Unable to resolve target reference %s."), *Attachment->GetNetObjectReference().ToString(), *TargetRef.ToString());
+			UE_LOGF(LogIris, Warning, "QueueNetObjectAttachment %ls Failed due to invalid Target. Unable to resolve target reference %ls.", *Attachment->GetNetObjectReference().ToString(), *TargetRef.ToString());
 			return false;
 		}
 
@@ -86,13 +95,13 @@ bool FNetBlobManager::QueueNetObjectAttachment(uint32 ConnectionId, const FNetOb
 		//This probably happens when the outer list looks like this: Actor->ActorComponent->SubObject1->SubObject2. 
 
 		// If the TargetRef is a valid reference but not replicated, then the outer must be used instead
-		OwnerInfo.CallerRef = ObjectReferenceCache->GetReplicatedOuter(TargetRef);
+		OwnerInfo.CallerRef = ObjectReferenceCache->GetReplicatedOuter(TargetRef, ReplicationSystem);
 
 		// Can that outer send RPCs
 		bCanSendRpc = GetRootObjectAndSubObjectIndicesFromAnyHandle(OwnerInfo.CallerRef.GetRefHandle(), OwnerInfo.RootObjectIndex, OwnerInfo.SubObjectIndex);
 		if (!bCanSendRpc)
 		{
-			UE_LOG(LogIris, Warning, TEXT("QueueNetObjectAttachment %s Failed due to invalid Outer. Unable to resolve outer reference %s (index: %u) for target reference %s (index: %u)."), 
+			UE_LOGF(LogIris, Warning, "QueueNetObjectAttachment %ls Failed due to invalid Outer. Unable to resolve outer reference %ls (index: %u) for target reference %ls (index: %u).", 
 				*Attachment->GetNetObjectReference().ToString(), ToCStr(OwnerInfo.CallerRef.ToString()), OwnerInfo.RootObjectIndex, ToCStr(TargetRef.ToString()), OwnerInfo.SubObjectIndex);
 
 			return false;
@@ -152,7 +161,7 @@ bool FNetBlobManager::SendMulticastRPC(const FSendRPCContext& Context, const voi
 	const TRefCountPtr<FNetRPC>& RPC = Handler->CreateRPC(OwnerInfo.CallerRef, Context.Function, Parameters);
 	if (!RPC.IsValid())
 	{
-		UE_LOG(LogIris, Warning, TEXT("Unable to create RPC for function %s."), ToCStr(Context.Function->GetName()));
+		UE_LOGF(LogIris, Warning, "Unable to create RPC for function %ls.", ToCStr(Context.Function->GetName()));
 		return true;
 	}
 
@@ -197,7 +206,7 @@ bool FNetBlobManager::SendUnicastRPC(uint32 ConnectionId, const FSendRPCContext&
 
 	if (!Connections->IsValidConnection(ConnectionId))
 	{
-		UE_LOG(LogIris, Warning, TEXT("Trying to call RPC on non-existing connection %u."), ConnectionId);
+		UE_LOGF(LogIris, Warning, "Trying to call RPC on non-existing connection %u.", ConnectionId);
 		return true;
 	}
 
@@ -228,7 +237,7 @@ bool FNetBlobManager::SendUnicastRPC(uint32 ConnectionId, const FSendRPCContext&
 	const TRefCountPtr<FNetRPC>& RPC = Handler->CreateRPC(OwnerInfo.CallerRef, Context.Function, Parameters);
 	if (!RPC.IsValid())
 	{
-		UE_LOG(LogIris, Warning, TEXT("Unable to create RPC for function %s."), ToCStr(Context.Function->GetName()));
+		UE_LOGF(LogIris, Warning, "Unable to create RPC for function %ls.", ToCStr(Context.Function->GetName()));
 		return true;
 	}
 
@@ -251,7 +260,7 @@ bool FNetBlobManager::GetRPCOwner(FRPCOwner& OutOwnerInfo, const FSendRPCContext
 	// If a root object is sending an RPC
 	if (Context.SubObject == nullptr)
 	{
-		OutOwnerInfo.TargetRef = ObjectReferenceCache->GetOrCreateObjectReference(Context.RootObject);
+		OutOwnerInfo.TargetRef = ObjectReferenceCache->GetOrCreateObjectReference(Context.RootObject, ReplicationSystem);
 		OutOwnerInfo.CallerRef = OutOwnerInfo.TargetRef;
 
 		bCanSendRpc = GetRootObjectIndicesFromHandle(OutOwnerInfo.TargetRef.GetRefHandle(), OutOwnerInfo.RootObjectIndex);
@@ -265,7 +274,7 @@ bool FNetBlobManager::GetRPCOwner(FRPCOwner& OutOwnerInfo, const FSendRPCContext
 				bLogRPCFailed = !bWasAlreadyLogged;
 				bWasAlreadyLogged = true;
 			}
-			UE_CLOG(bLogRPCFailed, LogIris, Warning, TEXT("SendRPC %s for %s Failed. This rootobject is not yet replicated (RefHandle: %s Index: %u)."),
+			UE_CLOGF(bEnableRPCSendWarnings && bLogRPCFailed, LogIris, Warning, "SendRPC %ls for %ls Failed. This root object is not yet replicated (RefHandle: %ls Index: %u).",
 					ToCStr(Context.Function->GetName()), *GetNameSafe(Context.RootObject), ToCStr(OutOwnerInfo.CallerRef.GetRefHandle().ToString()), OutOwnerInfo.RootObjectIndex);
 		}
 	}
@@ -277,7 +286,7 @@ bool FNetBlobManager::GetRPCOwner(FRPCOwner& OutOwnerInfo, const FSendRPCContext
 		// If the subobject can be referenced
 		if (SubObjectNetRef.IsValid())
 		{
-			OutOwnerInfo.TargetRef = ObjectReferenceCache->GetOrCreateObjectReference(Context.SubObject);
+			OutOwnerInfo.TargetRef = ObjectReferenceCache->GetOrCreateObjectReference(Context.SubObject, ReplicationSystem);
 			OutOwnerInfo.CallerRef = OutOwnerInfo.TargetRef;
 
 			check(OutOwnerInfo.TargetRef.GetRefHandle() == SubObjectNetRef);
@@ -288,8 +297,8 @@ bool FNetBlobManager::GetRPCOwner(FRPCOwner& OutOwnerInfo, const FSendRPCContext
 		// Send the RPC via the Root object if the subobject is not capable
 		if (!bCanSendRpc)
 		{
-			OutOwnerInfo.TargetRef = ObjectReferenceCache->GetOrCreateObjectReference(Context.SubObject);
-			OutOwnerInfo.CallerRef = ObjectReferenceCache->GetOrCreateObjectReference(Context.RootObject);
+			OutOwnerInfo.TargetRef = ObjectReferenceCache->GetOrCreateObjectReference(Context.SubObject, ReplicationSystem);
+			OutOwnerInfo.CallerRef = ObjectReferenceCache->GetOrCreateObjectReference(Context.RootObject, ReplicationSystem);
 
 			bCanSendRpc = GetRootObjectIndicesFromHandle(OutOwnerInfo.CallerRef.GetRefHandle(), OutOwnerInfo.RootObjectIndex);
 		}
@@ -304,7 +313,7 @@ bool FNetBlobManager::GetRPCOwner(FRPCOwner& OutOwnerInfo, const FSendRPCContext
 				bWasAlreadyLogged = true;
 			}
 
-			UE_CLOG(bLogRPCFailed, LogIris, Warning, TEXT("SendRPC %s for %s::%s Failed. The root object (RefHandle: %s Index: %u) and subobject (RefHandle: %s Index: %u) is not yet replicated."),
+			UE_CLOGF(bLogRPCFailed, LogIris, Warning, "SendRPC %ls for %ls::%ls Failed. The root object (RefHandle: %ls Index: %u) and subobject (RefHandle: %ls Index: %u) is not yet replicated.",
 					ToCStr(Context.Function->GetName()), *GetNameSafe(Context.RootObject), *GetNameSafe(Context.SubObject), ToCStr(OutOwnerInfo.CallerRef.ToString()), OutOwnerInfo.RootObjectIndex, ToCStr(OutOwnerInfo.TargetRef.ToString()), OutOwnerInfo.SubObjectIndex);
 		}
 	}
@@ -320,12 +329,12 @@ bool FNetBlobManager::GetRootObjectIndicesFromHandle(FNetRefHandle RootObjectRef
 	}
 
 	const FInternalNetRefIndex ObjectIndex = NetRefHandleManager->GetInternalIndex(RootObjectRefHandle);
-	if (ObjectIndex == FNetRefHandleManager::InvalidInternalIndex)
+	if (ObjectIndex == InvalidInternalNetRefIndex)
 	{
 		return false;
 	}
 
-	checkf(NetRefHandleManager->GetReplicatedObjectDataNoCheck(ObjectIndex).SubObjectRootIndex == FNetRefHandleManager::InvalidInternalIndex, TEXT("Object %s (index:%u) (netref:%s) is not a rootobject"),
+	checkf(NetRefHandleManager->GetReplicatedObjectDataNoCheck(ObjectIndex).SubObjectRootIndex == InvalidInternalNetRefIndex, TEXT("Object %s (index:%u) (netref:%s) is not a rootobject"),
 		*GetNameSafe(NetRefHandleManager->GetReplicatedObjectInstance(ObjectIndex)), ObjectIndex, ToCStr(RootObjectRefHandle.ToString()));
 
 	OutRootObjectIndex = ObjectIndex;
@@ -341,20 +350,20 @@ bool FNetBlobManager::GetRootObjectAndSubObjectIndicesFromSubObjectHandle(FNetRe
 	}
 
 	const FInternalNetRefIndex ObjectIndex = NetRefHandleManager->GetInternalIndex(SubObjectRefHandle);
-	if (ObjectIndex == FNetRefHandleManager::InvalidInternalIndex)
+	if (ObjectIndex == InvalidInternalNetRefIndex)
 	{
 		return false;
 	}
 
 	const FNetRefHandleManager::FReplicatedObjectData& ObjectData = NetRefHandleManager->GetReplicatedObjectDataNoCheck(ObjectIndex);
 
-	checkf(ObjectData.SubObjectRootIndex != FNetRefHandleManager::InvalidInternalIndex, TEXT("SubObject %s (index:%u) (netref:%s) does not have a rootobject"),
+	checkf(ObjectData.SubObjectRootIndex != InvalidInternalNetRefIndex, TEXT("SubObject %s (index:%u) (netref:%s) does not have a rootobject"),
 		*GetNameSafe(NetRefHandleManager->GetReplicatedObjectInstance(ObjectIndex)), ObjectIndex, ToCStr(SubObjectRefHandle.ToString()));
 
 	OutRootObjectIndex = ObjectData.SubObjectRootIndex;
 	OutSubObjectIndex = ObjectIndex;
 
-	return OutRootObjectIndex != FNetRefHandleManager::InvalidInternalIndex;
+	return OutRootObjectIndex != InvalidInternalNetRefIndex;
 }
 
 bool FNetBlobManager::GetRootObjectAndSubObjectIndicesFromAnyHandle(FNetRefHandle AnyRefHandle, FInternalNetRefIndex& OutRootObjectIndex, FInternalNetRefIndex& OutSubObjectIndex) const
@@ -365,14 +374,14 @@ bool FNetBlobManager::GetRootObjectAndSubObjectIndicesFromAnyHandle(FNetRefHandl
 	}
 
 	const FInternalNetRefIndex ObjectIndex = NetRefHandleManager->GetInternalIndex(AnyRefHandle);
-	if (ObjectIndex == FNetRefHandleManager::InvalidInternalIndex)
+	if (ObjectIndex == InvalidInternalNetRefIndex)
 	{
 		return false;
 	}
 
 	const FNetRefHandleManager::FReplicatedObjectData& ObjectData = NetRefHandleManager->GetReplicatedObjectDataNoCheck(ObjectIndex);
 	// If it's a sub object
-	if (ObjectData.SubObjectRootIndex != FNetRefHandleManager::InvalidInternalIndex)
+	if (ObjectData.SubObjectRootIndex != InvalidInternalNetRefIndex)
 	{
 		OutRootObjectIndex = ObjectData.SubObjectRootIndex;
 		OutSubObjectIndex = ObjectIndex;
@@ -381,7 +390,7 @@ bool FNetBlobManager::GetRootObjectAndSubObjectIndicesFromAnyHandle(FNetRefHandl
 	else
 	{
 		OutRootObjectIndex = ObjectIndex;
-		OutSubObjectIndex = FNetRefHandleManager::InvalidInternalIndex;
+		OutSubObjectIndex = InvalidInternalNetRefIndex;
 	}
 
 	return true;
@@ -594,7 +603,7 @@ void FNetBlobManager::FNetObjectAttachmentSendQueue::PrepareProcessQueue(FReplic
 		uint32 CurrentEntryIndex = 0U;
 		for (const FNetObjectAttachmentQueueEntry& Entry : MakeArrayView(AttachmentQueue))
 		{
-			const uint32 TargetInternalObjectIndex = Entry.SubObjectIndex != FNetRefHandleManager::InvalidInternalIndex ? Entry.SubObjectIndex : Entry.OwnerIndex;
+			const uint32 TargetInternalObjectIndex = Entry.SubObjectIndex != InvalidInternalNetRefIndex ? Entry.SubObjectIndex : Entry.OwnerIndex;
 
 			const bool bIsAttachmentToObjectGoingOutOfScope = !ScopableObjects.GetBit(TargetInternalObjectIndex) && PrevScopableObjects.GetBit(TargetInternalObjectIndex);
 			if (bIsAttachmentToObjectGoingOutOfScope)
@@ -692,7 +701,7 @@ void FNetBlobManager::FNetObjectAttachmentSendQueue::ProcessQueue(EProcessMode P
 		{
 			if (bIsMultiPartAttachment)
 			{
-				UE_LOG(LogIris, Warning, TEXT("Splitting multicast net object attachment %s."), ReplicationStateDescriptor != nullptr && ReplicationStateDescriptor->DebugName ? ReplicationStateDescriptor->DebugName->Name : TEXT("Unknown"));
+				UE_LOGF(LogIris, Warning, "Splitting multicast net object attachment %ls.", ReplicationStateDescriptor != nullptr && ReplicationStateDescriptor->DebugName ? ReplicationStateDescriptor->DebugName->Name : TEXT("Unknown"));
 			}
 
 			const FNetBlobCreationInfo& BlobCreationInfo = Attachment->GetCreationInfo();

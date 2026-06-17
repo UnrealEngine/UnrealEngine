@@ -22,7 +22,7 @@ public:
 
 	UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID_API(UE_API, IMutableExtension)
 
-	virtual ~IMutableExtension(){}
+	virtual ~IMutableExtension()= default;
 
 	/** Returns whether this item is muted */
 	virtual bool IsMuted() const = 0;

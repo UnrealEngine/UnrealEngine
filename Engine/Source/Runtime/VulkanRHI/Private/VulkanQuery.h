@@ -84,12 +84,22 @@ public:
 	void ReserveQuery(FVulkanRenderQuery* Query);
 	uint32 ReserveQuery(uint64* ResultPtr);
 
-	void Reset(FVulkanCommandBuffer& InCmdBuffer, uint32 InQueryStride = 1u);
+	void Reset(FVulkanCommandBuffer* InCmdBuffer, uint32 InQueryStride = 1u);
 	bool IsStale() const;
 
 	void IncrementUnusedFrameCount()
 	{
 		UnusedFrameCount++;
+	}
+
+	void SetDirty()
+	{
+		bIsDirty = true;
+	}
+
+	bool IsDirty() const
+	{
+		return bIsDirty;
 	}
 
 protected:
@@ -106,6 +116,7 @@ protected:
 	 *  can be summed together to get the actual value. */
 	uint32 QueryStride = 1u;
 	int32 UnusedFrameCount = 0;
+	bool bIsDirty = true;
 
 	friend FVulkanDynamicRHI;
 };

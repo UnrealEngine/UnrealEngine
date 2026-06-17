@@ -48,6 +48,7 @@ namespace UE::Audio::Insights
 
 		virtual uint32 GetSizeOf() const override;
 		virtual const FName GetMessageName() const override { return AudioBusMessageNames::Start; }
+		virtual FCacheWriteHandler GetCacheWriteHandler() const override;
 
 		FString Name;
 		int32 NumChannels = 0;
@@ -61,6 +62,7 @@ namespace UE::Audio::Insights
 
 		virtual uint32 GetSizeOf() const override { return sizeof(FAudioBusHasActivityMessage); };
 		virtual const FName GetMessageName() const override { return AudioBusMessageNames::HasActivity; }
+		virtual FCacheWriteHandler GetCacheWriteHandler() const override;
 
 		bool bHasActivity = false;
 	};
@@ -72,6 +74,7 @@ namespace UE::Audio::Insights
 
 		virtual uint32 GetSizeOf() const override { return sizeof(FAudioBusEnvelopeFollowerEnabledMessage); };
 		virtual const FName GetMessageName() const override { return AudioBusMessageNames::EnvelopeFollowerEnabled; }
+		virtual FCacheWriteHandler GetCacheWriteHandler() const override;
 
 		bool bEnvelopeFollowerEnabled = false;
 	};
@@ -83,6 +86,7 @@ namespace UE::Audio::Insights
 
 		virtual uint32 GetSizeOf() const override;
 		virtual const FName GetMessageName() const override { return AudioBusMessageNames::EnvelopeValues; }
+		virtual FCacheWriteHandler GetCacheWriteHandler() const override;
 
 		TArray<float> EnvelopeValues;
 	};
@@ -94,6 +98,7 @@ namespace UE::Audio::Insights
 
 		virtual uint32 GetSizeOf() const override { return sizeof(FAudioBusStopMessage); };
 		virtual const FName GetMessageName() const override { return AudioBusMessageNames::Stop; }
+		virtual FCacheWriteHandler GetCacheWriteHandler() const override;
 	};
 
 	class FAudioBusMessages
@@ -107,27 +112,6 @@ namespace UE::Audio::Insights
 		friend class FAudioBusTraceProvider;
 	};
 
-#if !WITH_EDITOR
-	struct FAudioBusSessionCachedMessages
-	{
-		FAudioBusSessionCachedMessages(TraceServices::IAnalysisSession& InSession)
-			: StartCachedMessages(InSession.GetLinearAllocator(), 4096)
-			, HasActivityCachedMessages(InSession.GetLinearAllocator(), 4096)
-			, EnvelopeFollowerEnabledCachedMessages(InSession.GetLinearAllocator(), 4096)
-			, EnvelopeValuesCachedMessages(InSession.GetLinearAllocator(), 4096)
-			, StopCachedMessages(InSession.GetLinearAllocator(), 4096)
-		{
-
-		}
-
-		TraceServices::TPagedArray<FAudioBusStartMessage> StartCachedMessages;
-		TraceServices::TPagedArray<FAudioBusHasActivityMessage> HasActivityCachedMessages;
-		TraceServices::TPagedArray<FAudioBusEnvelopeFollowerEnabledMessage> EnvelopeFollowerEnabledCachedMessages;
-		TraceServices::TPagedArray<FAudioBusEnvelopeValuesMessage> EnvelopeValuesCachedMessages;
-		TraceServices::TPagedArray<FAudioBusStopMessage> StopCachedMessages;
-	};
-#endif // !WITH_EDITOR
-
 	struct FAudioBusDashboardEntry : public IObjectDashboardEntry
 	{
 		FAudioBusDashboardEntry();
@@ -138,6 +122,7 @@ namespace UE::Audio::Insights
 		FAudioBusDashboardEntry& operator=(const FAudioBusDashboardEntry& Other);
 
 		virtual FText GetDisplayName() const override { return FText::FromString(AudioBusType == EAudioBusType::AssetBased ? FSoftObjectPath(Name).GetAssetName() : Name); }
+		virtual FString GetObjectPath() const override { return Name; }
 		virtual const UObject* GetObject() const override { return FSoftObjectPath(Name).ResolveObject(); }
 		virtual UObject* GetObject() override { return FSoftObjectPath(Name).ResolveObject(); }
 		virtual bool IsValid() const override { return AudioBusId != static_cast<uint32>(INDEX_NONE); }

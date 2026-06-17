@@ -52,6 +52,7 @@ public:
 	UE_API FString GetSolverConfigData() const;
 	UE_API FString GetSolverDefinitionsData() const;
 	UE_API FString GetSolverHierarchicalDefinitionsData() const;
+	UE_API FString GetSolverHierarchicalDefinitionsPlusChinCompressData() const;
 	UE_API FString GetSolverPCAFromDNAData() const;
 
 	UE_API FString GetFittingTemplateData() const;
@@ -85,6 +86,7 @@ private:
 	FByteBulkData SolverConfigDataCipherText;
 	FByteBulkData SolverDefinitionsCipherText;
 	FByteBulkData SolverHierarchicalDefinitionsCipherText;
+	FByteBulkData SolverHierarchicalDefinitionsPlusChinCompressCipherText;
 	FByteBulkData SolverPCAFromDNACipherText;
 	FByteBulkData FittingTemplateDataCipherText;
 	FByteBulkData FittingConfigDataCipherText;
@@ -105,7 +107,7 @@ private:
 		const FString& InFittingIdentityModelDataJson, const FString& InFittingControlsDataJson, FString& OutErrorString) const;
 
 	UE_API bool VerifySolverConfig(const FString& InSolverTemplateDataJson, const FString& InSolverConfigDataJson, const FString& InSolverDefinitionsDataJson,
-		const FString& InSolverHierarchicalDefinitionsDataJson, const FString& InSolverPCAFromDNADataJson, FString& OutErrorString) const;
+		const FString& InSolverHierarchicalDefinitionsDataJson, const FString& InSolverHierarchicalDefinitionsPlusChinCompressDataJson, const FString& InSolverPCAFromDNADataJson, FString& OutErrorString) const;
 
 };
 

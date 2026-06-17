@@ -15,12 +15,14 @@ namespace UnrealBuildTool
 	/// Parses an MSVC timing info file generated from cl-filter to turn it into a form that can be used by other tooling.
 	/// This is implemented as a separate mode to allow it to be done as part of the action graph.
 	/// </summary>
-	[ToolMode("ParseMsvcTimingInfo", ToolModeOptions.None)]
-	class ParseMsvcTimingInfoMode : ToolMode
+	internal sealed class ParseMsvcTimingInfoMode : IToolMode<ParseMsvcTimingInfoMode>
 	{
+		public static string Name => "ParseMsvcTimingInfo";
+		public static ToolModeOptions Options => ToolModeOptions.None;
+
 		const string TimingDataRegex = @"^\t\t(?<Indent>\t*)(?<Name>[^\t]+):\s*(?<Duration>[0-9\.]+)s$";
 
-		public override Task<int> ExecuteAsync(CommandLineArguments Arguments, ILogger Logger)
+		public async Task<int> ExecuteAsync(CommandLineArguments Arguments, ILogger Logger)
 		{
 			FileReference InputFile = Arguments.GetFileReference("-TimingFile=");
 
@@ -29,11 +31,11 @@ namespace UnrealBuildTool
 			if (Arguments.HasOption("-Tracing"))
 			{
 				ParseTimingDataToTracingFiles(InputFile);
-				return Task.FromResult(0);
+				return 0;
 			}
 
 			// Break the input file into the various sections for processing.
-			string[] AllLines = FileReference.ReadAllLines(InputFile);
+			string[] AllLines = await FileReference.ReadAllLinesAsync(InputFile);
 			List<string> Includes = new List<string>();
 			List<string> Classes = new List<string>();
 			List<string> Functions = new List<string>();
@@ -101,7 +103,7 @@ namespace UnrealBuildTool
 			}
 
 			// Build the summary.
-			TimingData Summary = new TimingData(InputFile.FullName.Replace(".timing.txt", String.Empty), TimingDataType.Summary);
+			TimingData Summary = new TimingData(InputFile.FullName.Replace(".timing.txt", String.Empty, StringComparison.Ordinal), TimingDataType.Summary);
 			Summary.AddChild(SummarizeParsedTimingData("IncludeTimings", TimingDataType.Include, Includes));
 			Summary.AddChild(SummarizeParsedTimingData("ClassTimings", TimingDataType.Class, Classes));
 			Summary.AddChild(SummarizeParsedTimingData("FunctionTimings", TimingDataType.Function, Functions));
@@ -112,10 +114,10 @@ namespace UnrealBuildTool
 				Writer.Write(Summary);
 			}
 
-			return Task.FromResult(0);
+			return 0;
 		}
 
-		TimingData SummarizeParsedTimingData(string SummaryName, TimingDataType TimingType, IEnumerable<string> Lines)
+		private static TimingData SummarizeParsedTimingData(string SummaryName, TimingDataType TimingType, IEnumerable<string> Lines)
 		{
 			TimingData Summary = new TimingData(SummaryName, TimingDataType.Summary);
 			List<TimingData> ParsedTimingData = ParseTimingDataFromLines(TimingType, Lines);
@@ -137,7 +139,7 @@ namespace UnrealBuildTool
 			return Summary;
 		}
 
-		List<TimingData> ParseTimingDataFromLines(TimingDataType TimingType, IEnumerable<string> Lines)
+		private static List<TimingData> ParseTimingDataFromLines(TimingDataType TimingType, IEnumerable<string> Lines)
 		{
 			List<TimingData> ParsedTimingData = new List<TimingData>();
 			int LastDepth = 0;
@@ -187,7 +189,7 @@ namespace UnrealBuildTool
 			return ParsedTimingData;
 		}
 
-		TimingData? ParseTimingDataFromLine(TimingDataType TimingType, string Line, out int LineDepth)
+		private static TimingData? ParseTimingDataFromLine(TimingDataType TimingType, string Line, out int LineDepth)
 		{
 			Match TimingDataMatch = Regex.Match(Line, TimingDataRegex);
 			if (!TimingDataMatch.Success)
@@ -206,7 +208,7 @@ namespace UnrealBuildTool
 
 		#region "Chrome Tracing Parsing"
 
-		void ParseTimingDataToTracingFiles(FileReference InputFile)
+		private static void ParseTimingDataToTracingFiles(FileReference InputFile)
 		{
 			string[] Lines = FileReference.ReadAllLines(InputFile);
 			for (int LineIdx = 0; LineIdx < Lines.Length;)
@@ -231,7 +233,7 @@ namespace UnrealBuildTool
 			}
 		}
 
-		int ParseIncludeHeadersToTraces(string[] Lines, int LineIdx, FileReference OutputFile)
+		private static int ParseIncludeHeadersToTraces(string[] Lines, int LineIdx, FileReference OutputFile)
 		{
 			if (LineIdx < Lines.Length && Lines[LineIdx].StartsWith("\tCount:", StringComparison.Ordinal))
 			{
@@ -288,7 +290,7 @@ namespace UnrealBuildTool
 			return LineIdx;
 		}
 
-		int ParseDefinitions(string[] Lines, int LineIdx, FileReference OutputFile)
+		private static int ParseDefinitions(string[] Lines, int LineIdx, FileReference OutputFile)
 		{
 			if (LineIdx < Lines.Length && Lines[LineIdx].StartsWith("\tCount:", StringComparison.Ordinal))
 			{
@@ -306,7 +308,7 @@ namespace UnrealBuildTool
 
 				string ClassName = Match.Groups[1].Value;
 
-				int TemplateIdx = ClassName.IndexOf('<');
+				int TemplateIdx = ClassName.IndexOf('<', StringComparison.Ordinal);
 				if (TemplateIdx != -1)
 				{
 					ClassName = ClassName.Substring(0, TemplateIdx) + "<>";

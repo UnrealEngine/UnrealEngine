@@ -47,13 +47,13 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, AdvancedDisplay, Category=Rendering)
 	float OverlayMaterialMaxDrawDistance;
 
-	/** Get the overlay material used by this instance */
+	/** Get the overlay material used by this instance. If GetMaterialSlot is enabled, the relative slot material is returned. */
 	UFUNCTION(BlueprintCallable, Category="Rendering|Material")
-	ENGINE_API class UMaterialInterface* GetOverlayMaterial() const;
+	ENGINE_API class UMaterialInterface* GetOverlayMaterial(bool bGetMaterialSlot = false, int32 SlotIndex = 0) const;
 
-	/** Change the overlay material used by this instance */
+	/** Change the overlay material used by this instance. If SetMaterialSlot is enabled, the relative slot material is changed. */
 	UFUNCTION(BlueprintCallable, Category="Rendering|Material")
-	ENGINE_API void SetOverlayMaterial(class UMaterialInterface* NewOverlayMaterial);
+	ENGINE_API void SetOverlayMaterial(class UMaterialInterface* NewOverlayMaterial, bool bSetMaterialSlot = false, int32 SlotIndex = 0);
 
 	/** Get the overlay material used by this instance */
 	UFUNCTION(BlueprintCallable, Category="Rendering|Material")
@@ -108,6 +108,11 @@ public:
 #if WITH_EDITOR
 	ENGINE_API virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent) override;
 #endif
+
+	//~ Begin UActorComponent Interface
+	ENGINE_API virtual void BeginPlay() override;
+	ENGINE_API virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+	//~ End UActorComponent Interface
 
 	//~ Begin UPrimitiveComponent Interface
 	ENGINE_API virtual int32 GetNumMaterials() const override;
@@ -233,7 +238,6 @@ public:
 	virtual void GetDefaultMaterialSlotsOverlayMaterial(TArray<TObjectPtr<UMaterialInterface>>& OutMaterialSlotOverlayMaterials) const { return; }
 
 protected:
-
 	//~ Begin UObject Interface.
 	ENGINE_API virtual void BeginDestroy() override;
 	//~ End UObject Interface.
@@ -263,6 +267,10 @@ protected:
 		float ScalarParameterDefaultValue = 0.f;
 	};
 
+	ENGINE_API void SetParameterValueOnMaterials(const FName ParameterName
+		, const TFunction<void(UMaterialInstanceDynamic* DynamicMaterial)>& SetParameterFunction
+		, const TFunction<const TArray<int32>& (const FMaterialParameterCache* ParameterCache)>& GetMaterialIndicesFromCacheFunction);
+
 public:
 
 	/** Whether or not to cache material parameter to speed up setting scalar or vector value on materials */
@@ -275,4 +283,5 @@ protected:
 	uint8 bCachedMaterialParameterIndicesAreDirty : 1;
 
 	TSortedMap<FName, FMaterialParameterCache, FDefaultAllocator, FNameFastLess> MaterialParameterCache;
+	TSortedMap<FName, FMaterialParameterCache, FDefaultAllocator, FNameFastLess> MaterialSlotsOverlayMaterialParameterCache;
 };

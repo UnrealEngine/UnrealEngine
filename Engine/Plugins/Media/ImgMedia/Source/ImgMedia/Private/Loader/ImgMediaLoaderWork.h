@@ -3,7 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "Assets/ImgMediaMipMapInfo.h"
+#include "Assets/MediaTileSelection.h"
 #include "Misc/IQueuedWork.h"
 
 class FImgMediaLoader;
@@ -40,7 +40,7 @@ public:
 	 * @param InExistingFrame If set, then use this frame to load into.
 	 * @see Shutdown
 	 */
-	void Initialize(int32 InJobID, int32 InFrameNumber, TMap<int32, FImgMediaTileSelection> InMipTiles, TSharedPtr<FImgMediaFrame, ESPMode::ThreadSafe> InExistingFrame);
+	void Initialize(int32 InJobID, int32 InFrameNumber, TMap<int32, FMediaTileSelection> InMipTiles, TSharedPtr<FImgMediaFrame, ESPMode::ThreadSafe> InExistingFrame);
 
 public:
 
@@ -68,7 +68,7 @@ private:
 	int32 FrameNumber;
 
 	/** Which tiles we should load per mip level. */
-	TMap<int32, FImgMediaTileSelection> MipTiles;
+	TMap<int32, FMediaTileSelection> MipTiles;
 	
 	/** If set, then load the image into this frame instead of making a new one. */
 	TSharedPtr<FImgMediaFrame, ESPMode::ThreadSafe> ExistingFrame;

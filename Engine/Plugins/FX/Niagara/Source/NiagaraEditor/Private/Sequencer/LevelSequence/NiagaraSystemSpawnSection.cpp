@@ -11,7 +11,7 @@ FNiagaraSystemSpawnSection::FNiagaraSystemSpawnSection(UMovieSceneSection& InSec
 
 UMovieSceneSection* FNiagaraSystemSpawnSection::FNiagaraSystemSpawnSection::GetSectionObject()
 {
-	return Section;
+	return Section.Get();
 }
 
 int32 FNiagaraSystemSpawnSection::OnPaintSection(FSequencerSectionPainter& InPainter) const

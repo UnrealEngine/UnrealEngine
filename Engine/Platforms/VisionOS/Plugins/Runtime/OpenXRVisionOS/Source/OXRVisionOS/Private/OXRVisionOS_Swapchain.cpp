@@ -3,7 +3,6 @@
 #include "OXRVisionOS_Swapchain.h"
 #include "OpenXRCore.h"
 #include "OpenXRPlatformRHI.h"
-#include "XRThreadUtils.h"
 #include "OpenXRHMD_Swapchain.h"
 #include "OXRVisionOS_openxr_platform.h"
 #include "OXRVisionOSPlatformRHI.h"
@@ -24,8 +23,15 @@ static TArray<XrSwapchainImageOXRVisionOS> EnumerateImagesOXRVisionOS(XrSwapchai
 	return Images;
 }
 
-FXRSwapChainPtr CreateSwapchain_OXRVisionOS(XrSession InSession, uint8 Format, uint8& OutActualFormat, uint32 SizeX, uint32 SizeY, uint32 ArraySize, uint32 NumMips, uint32 NumSamples, ETextureCreateFlags CreateFlags, const FClearValueBinding& ClearValueBinding)
+FXRSwapChainPtr CreateSwapchain_OXRVisionOS(XrSession InSession, uint8 Format, uint8& OutActualFormat, uint32 SizeX, uint32 SizeY, uint32 ArraySize, uint32 NumMips, uint32 NumSamples, ETextureDimension Dimension, ETextureCreateFlags CreateFlags, const FClearValueBinding& ClearValueBinding)
 {
+	if (Dimension != ETextureDimension::Texture2D)
+	{
+		UE_LOGF(LogHMD, Error, "Unsupported texture dimension for VisionOS");
+		ensure(false);
+		return nullptr;
+	}
+
 	// We use UE formats in OXRVisionOS
 	TFunction<uint32(uint8)> ToPlatformFormat = [](uint8 InFormat) { return InFormat; };
 
@@ -36,7 +42,7 @@ FXRSwapChainPtr CreateSwapchain_OXRVisionOS(XrSession InSession, uint8 Format, u
 	}
 
 	OutActualFormat = Format;
-	XrSwapchain Swapchain = FOpenXRSwapchain::CreateSwapchain(InSession, Format, SizeX, SizeY, ArraySize, NumMips, NumSamples, CreateFlags);
+	XrSwapchain Swapchain = FOpenXRSwapchain::CreateSwapchain(InSession, Format, SizeX, SizeY, ArraySize, NumMips, NumSamples, Dimension, CreateFlags);
 	if (!Swapchain)
 	{
 		return nullptr;

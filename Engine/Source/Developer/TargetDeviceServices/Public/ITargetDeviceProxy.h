@@ -301,5 +301,5 @@ public:
 public:
 
 	/** Virtual destructor. */
-	virtual ~ITargetDeviceProxy() { }
+	virtual ~ITargetDeviceProxy() = default;
 };

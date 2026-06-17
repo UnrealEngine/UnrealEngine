@@ -3,13 +3,16 @@
 #include "PreflightValidator.h"
 
 #include "Logic/PreflightService.h"
-#include "Logic/TagService.h"
+#include "Logic/Services/Interfaces/ITagService.h"
+#include "Logic/Validators/ValidatorFactory.h"
 #include "Logging/SubmitToolLog.h"
 #include "Internationalization/Regex.h"
 #include "Models/ModelInterface.h"
 #include "Misc/StringOutputDevice.h"
 #include "HAL/PlatformFileManager.h"
 #include "GenericPlatform/GenericPlatformFile.h"
+
+REGISTER_VALIDATOR_TYPE(SubmitToolParseConstants::PreflightValidator, FPreflightValidator)
 
 FPreflightValidator::FPreflightValidator(const FName& InNameId, const FSubmitToolParameters& InParameters, TSharedRef<FSubmitToolServiceProvider> InServiceProvider, const FString& InDefinition)
 : FValidatorBase(InNameId, InParameters, InServiceProvider, InDefinition)
@@ -20,7 +23,7 @@ FPreflightValidator::FPreflightValidator(const FName& InNameId, const FSubmitToo
 bool FPreflightValidator::Activate()
 {
 	bIsValidSetup = FValidatorBase::Activate();
-	PreflightTag = ServiceProvider.Pin()->GetService<FTagService>()->GetTagOfSubtype(TEXT("preflight"));
+	PreflightTag = ServiceProvider.Pin()->GetService<ITagService>()->GetTagOfSubtype(TEXT("preflight"));
 
 	bIsValidSetup = bIsValidSetup && PreflightTag != nullptr;
 
@@ -37,13 +40,14 @@ void FPreflightValidator::ParseDefinition(const FString& InDefinition)
 
 	if (!Errors.IsEmpty())
 	{
-		UE_LOG(LogSubmitTool, Error, TEXT("[%s] Error loading parameter file %s"), *GetValidatorName(), *Errors);
+		UE_LOGF(LogSubmitTool, Error, "[%ls] Error loading parameter file %ls", *GetValidatorName(), *Errors);
 		FModelInterface::SetErrorState();
 	}
 }
 
-bool FPreflightValidator::Validate(const FString& InCLDescription, const TArray<FSourceControlStateRef>& InFilteredFilesInCL, const TArray<const FTag*>& InTags)
+bool FPreflightValidator::Validate(const FString& InCLDescription, const TArray<FSCFileRef>& InFilteredFilesInCL, const TArray<const FTag*>& InTags)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FPreflightValidator::Validate);
 	if(!PreflightTag->IsEnabled() || PreflightTag->GetValues().Num() == 0)
 	{
 		Skip();
@@ -53,7 +57,7 @@ bool FPreflightValidator::Validate(const FString& InCLDescription, const TArray<
 	{
 		for(const FString& PreflightId : PreflightTag->GetValues())
 		{
-			if(PreflightId.Equals(TEXT("skip")) || PreflightId.Equals(TEXT("none")))
+			if(PreflightId.Equals(TEXT("skip"), ESearchCase::IgnoreCase) || PreflightId.Equals(TEXT("none"), ESearchCase::IgnoreCase))
 			{
 				// if we have at least one skip or none value, skip the validation altogether
 				Skip();
@@ -90,7 +94,41 @@ bool FPreflightValidator::Validate(const FString& InCLDescription, const TArray<
 	return true;
 }
 
-void FPreflightValidator::ValidatePreflights(const TUniquePtr<FPreflightList>& InPreflightListPtr, const TMap<FString, FPreflightData>& InUnlinkedPreflights)
+const FString FPreflightValidator::GetPopupMessageWhenFailedText() const
+{
+	const FString FailedPreflightProp = TEXT("$(FailedPreflightUrls)");
+
+	if(Definition->PopupMessageWhenFailed.Contains(FailedPreflightProp))
+	{
+		TSharedPtr<FPreflightService> PreflightService = ServiceProvider.Pin()->GetService<FPreflightService>();
+		const TArray<FString>& PreflightValues = PreflightTag->GetValues();
+
+		TStringBuilder<1024> PreflightURLs;
+
+		for (const FPreflightData* PreflightData : PreflightService->GetTaggedPreflights())
+		{
+			if (PreflightData != nullptr && (PreflightData->CachedResults.State != EPreflightState::Completed || PreflightData->CachedResults.Outcome != EPreflightOutcome::Success))
+			{
+				if (PreflightURLs.Len() != 0)
+				{
+					PreflightURLs << TEXT(" - ");
+				}
+				PreflightURLs << GetURLTextblock(PreflightData->ID);
+			}
+		}
+
+		return Definition->PopupMessageWhenFailed.Replace(*FailedPreflightProp, PreflightURLs.ToString());
+	}
+
+	return Definition->PopupMessageWhenFailed;
+}
+
+	const FString FPreflightValidator::GetURLTextblock(const FString& InPFId) const
+	{
+		return FString::Printf(TEXT("<a id=\"browser\" style=\"Hyperlink\" href=\"%sjob/%s\">%s</>"), *SubmitToolParameters.HordeParameters.HordeServerAddress, *InPFId, *InPFId);
+	}
+
+	void FPreflightValidator::ValidatePreflights(const TUniquePtr<FPreflightList>& InPreflightListPtr, const TMap<FString, FPreflightData>& InUnlinkedPreflights)
 {
 	if (!InPreflightListPtr.IsValid())
 	{
@@ -142,7 +180,7 @@ void FPreflightValidator::ValidatePreflights(const TUniquePtr<FPreflightList>& I
 					if(Definition->bInvalidatesWhenOutOfDate)
 					{
 						IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
-						for(const FSourceControlStateRef& file : ServiceProvider.Pin()->GetService<FChangelistService>()->GetFilesInCL())
+						for(const FSCFileRef& file : ServiceProvider.Pin()->GetService<IChangelistService>()->GetFilesInCL())
 						{
 							const FDateTime FileTimestampUTC = PlatformFile.GetTimeStamp(*file->GetFilename());
 							if(FileTimestampUTC > FoundData->CreateTime)
@@ -168,29 +206,31 @@ void FPreflightValidator::ValidatePreflights(const TUniquePtr<FPreflightList>& I
 								LogFailure(FString::Printf(TEXT("[%s] Preflight %s is %d hours old, submitting changes with preflights older than %d hours is not recommended."), *GetValidatorName(), *PreflightId, FMath::FloorToInt(PreflightAge.GetTotalHours()), GetTypedDefinition<FPreflightValidatorDefinition>()->MaxPreflightAgeInHours));
 								WarningPreflights.Add(FoundData);
 							}
-							else
+
+							switch(FoundData->CachedResults.Outcome)
 							{
-								switch(FoundData->CachedResults.Outcome)
-								{
-									case EPreflightOutcome::Success:
-										FoundData->CachedResults.WasSuccessful() ? ValidPreflights.Add(FoundData) : FailedPreflights.Add(FoundData);
-										break;
-									case EPreflightOutcome::Unspecified:
-									case EPreflightOutcome::Failure:
+								case EPreflightOutcome::Success:
+									FoundData->CachedResults.WasSuccessful() ? ValidPreflights.Add(FoundData) : FailedPreflights.Add(FoundData);
+									break;
+								case EPreflightOutcome::Unspecified:
+								case EPreflightOutcome::Failure:
+									FailedPreflights.Add(FoundData);
+									break;
+								case EPreflightOutcome::Warnings:
+									if(Definition->bTreatWarningsAsErrors)
+									{
+										LogFailure(FString::Printf(TEXT("[%s] %s preflight has completed with warnings and they are treated as errors."), *GetValidatorName(), *PreflightId));
 										FailedPreflights.Add(FoundData);
-										break;
-									case EPreflightOutcome::Warnings:
-										if(Definition->bTreatWarningsAsErrors)
+									}
+									else
+									{
+										if (!WarningPreflights.Contains(FoundData))
 										{
-											LogFailure(FString::Printf(TEXT("[%s] %s preflight has completed with warnings and they are treated as errors."), *GetValidatorName(), *PreflightId));
-											FailedPreflights.Add(FoundData);
+											WarningPreflights.Add(FoundData);
 										}
-										else
-										{
-											ValidPreflights.Add(FoundData);
-										}
-										break;
-								}
+										ValidPreflights.Add(FoundData);
+									}
+									break;
 							}
 							break;
 
@@ -208,7 +248,7 @@ void FPreflightValidator::ValidatePreflights(const TUniquePtr<FPreflightList>& I
 			}
 			else
 			{
-				UE_LOG(LogValidators, Log, TEXT("[%s] Tag value '%s' is not a valid preflight id or the preflight list is empty."), *GetValidatorName(), *PreflightId);
+				UE_LOGF(LogValidators, Log, "[%ls] Tag value '%ls' is not a valid preflight id or the preflight list is empty.", *GetValidatorName(), *PreflightId);
 				++IgnoredPreflights;
 			}
 		}
@@ -221,8 +261,8 @@ void FPreflightValidator::ValidatePreflights(const TUniquePtr<FPreflightList>& I
 
 	if (RunningPreflights > 0)
 	{
-		UE_LOG(LogValidators, Log, TEXT("[%s] Periodically checking updated horde state... If you see your PF has finished in horde you can force a refresh in the preflight tag refresh button"), *GetValidatorName());
-		UE_LOG(LogValidatorsResult, Log, TEXT("[%s] Periodically checking updated horde state... If you see your PF has finished in horde you can force a refresh in the preflight tag refresh button"), *GetValidatorName());
+		UE_LOGF(LogValidators, Log, "[%ls] Periodically checking updated horde state... If you see your PF has finished in horde you can force a refresh in the preflight tag refresh button", *GetValidatorName());
+		UE_LOGF(LogValidatorsResult, Log, "[%ls] Periodically checking updated horde state... If you see your PF has finished in horde you can force a refresh in the preflight tag refresh button", *GetValidatorName());
 	}
 
 	// Fail early even if other PF are running
@@ -244,25 +284,26 @@ void FPreflightValidator::ValidatePreflights(const TUniquePtr<FPreflightList>& I
 	{
 		for (const FPreflightData* PreflightPtr : WarningPreflights)
 		{
-			UE_LOG(LogValidators, Warning, TEXT("[%s] %s preflight has warnings."), *GetValidatorName(), *PreflightPtr->ID);
+			UE_LOGF(LogValidators, Warning, "[%ls] %ls preflight has warnings.", *GetValidatorName(), *PreflightPtr->ID);
+			UE_LOGF(LogValidatorsResult, Warning, "[%ls] %ls preflight has warnings.", *GetValidatorName(), *PreflightPtr->ID);
 		}
 
 		for(const FString& PreflightId : UnverifiedPreflights)
 		{
-			UE_LOG(LogValidators, Error, TEXT("[%s] %s preflight can't be verified with Horde, check that the id is correct and there are no connection errors."), *GetValidatorName(), *PreflightId);
-			UE_LOG(LogValidatorsResult, Error, TEXT("[%s] %s preflight can't be verified with Horde, check that the id is correct and there are no connection errors."), *GetValidatorName(), *PreflightId);
+			UE_LOGF(LogValidators, Error, "[%ls] %ls preflight can't be verified with Horde, check that the id is correct and there are no connection errors.", *GetValidatorName(), *PreflightId);
+			UE_LOGF(LogValidatorsResult, Error, "[%ls] %ls preflight can't be verified with Horde, check that the id is correct and there are no connection errors.", *GetValidatorName(), *PreflightId);
 		}		
 
 		for(const FPreflightData* PreflightPtr : ValidPreflights)
 		{
 			if (!SuggestedTemplate.Template.IsEmpty() && SuggestedTemplate.Template != ServiceProvider.Pin()->GetService<FPreflightService>()->GetDefaultPreflightTemplate() && PreflightPtr->TemplateId != SuggestedTemplate.Template)
 			{
-				UE_LOG(LogValidators, Warning, TEXT("[%s] %s preflight used template %s, submit tool recommended preflight for your CL was %s, make sure your changes are covered by the %s preflight"), *GetValidatorName(), *PreflightPtr->ID, *PreflightPtr->TemplateId, *SuggestedTemplate.Template, *PreflightPtr->TemplateId);
-				UE_LOG(LogValidatorsResult, Warning, TEXT("[%s] %s preflight used template %s, submit tool recommended preflight for your CL was %s, make sure your changes are covered by the %s preflight"), *GetValidatorName(), *PreflightPtr->ID, *PreflightPtr->TemplateId, *SuggestedTemplate.Template, *PreflightPtr->TemplateId);
+				UE_LOGF(LogValidators, Warning, "[%ls] %ls preflight used template %ls, submit tool recommended preflight for your CL was %ls, make sure your changes are covered by the %ls preflight", *GetValidatorName(), *PreflightPtr->ID, *PreflightPtr->TemplateId, *SuggestedTemplate.Template, *PreflightPtr->TemplateId);
+				UE_LOGF(LogValidatorsResult, Warning, "[%ls] %ls preflight used template %ls, submit tool recommended preflight for your CL was %ls, make sure your changes are covered by the %ls preflight", *GetValidatorName(), *PreflightPtr->ID, *PreflightPtr->TemplateId, *SuggestedTemplate.Template, *PreflightPtr->TemplateId);
 			}
 
-			UE_LOG(LogValidators, Log, TEXT("[%s] %s preflight is valid and has succeeded"), *GetValidatorName(), *PreflightPtr->ID);
-			UE_LOG(LogValidatorsResult, Log, TEXT("[%s] %s preflight is valid and has succeeded"), *GetValidatorName(), *PreflightPtr->ID);
+			UE_LOGF(LogValidators, Log, "[%ls] %ls preflight is valid and has succeeded", *GetValidatorName(), *PreflightPtr->ID);
+			UE_LOGF(LogValidatorsResult, Log, "[%ls] %ls preflight is valid and has succeeded", *GetValidatorName(), *PreflightPtr->ID);
 		}
 
 		ValidationFinished(ValidPreflights.Num() == (PreflightValues.Num() - IgnoredPreflights));

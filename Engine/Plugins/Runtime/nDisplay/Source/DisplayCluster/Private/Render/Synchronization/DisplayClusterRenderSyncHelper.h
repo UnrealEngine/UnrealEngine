@@ -3,7 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-
+#include "RHIFwd.h"
 
 /**
  * RHI agnostic helper interface
@@ -14,7 +14,7 @@ public:
 	virtual ~IDisplayClusterRenderSyncHelper() = default;
 
 public:
-	virtual bool WaitForVBlank()
+	virtual bool WaitForVBlank(FRHIViewport* ViewportRHI)
 	{
 		return false;
 	}
@@ -24,12 +24,12 @@ public:
 		return false;
 	}
 
-	virtual bool GetMaximumFrameLatency(uint32& OutMaximumFrameLatency)
+	virtual bool GetMaximumFrameLatency(FRHIViewport* ViewportRHI, uint32& OutMaximumFrameLatency)
 	{
 		return false;
 	}
 
-	virtual bool SetMaximumFrameLatency(uint32 MaximumFrameLatency)
+	virtual bool SetMaximumFrameLatency(FRHIViewport* ViewportRHI, uint32 MaximumFrameLatency)
 	{
 		return false;
 	}
@@ -59,10 +59,10 @@ private:
 	// DX helper implementation
 	struct FDCRSHelperDX : public IDisplayClusterRenderSyncHelper
 	{
-		virtual bool WaitForVBlank() override;
+		virtual bool WaitForVBlank(FRHIViewport* ViewportRHI) override;
 		virtual bool IsWaitForVBlankSupported() override;
-		virtual bool GetMaximumFrameLatency(uint32& OutMaximumFrameLatency) override;
-		virtual bool SetMaximumFrameLatency(uint32 MaximumFrameLatency) override;
+		virtual bool GetMaximumFrameLatency(FRHIViewport* ViewportRHI, uint32& OutMaximumFrameLatency) override;
+		virtual bool SetMaximumFrameLatency(FRHIViewport* ViewportRHI, uint32 MaximumFrameLatency) override;
 	};
 #endif
 
@@ -70,10 +70,10 @@ private:
 	// Vulkan helper implementation
 	struct FDCRSHelperVulkan : public IDisplayClusterRenderSyncHelper
 	{
-		virtual bool WaitForVBlank() override;
+		virtual bool WaitForVBlank(FRHIViewport* ViewportRHI) override;
 		virtual bool IsWaitForVBlankSupported() override;
-		virtual bool GetMaximumFrameLatency(uint32& OutMaximumFrameLatency) override;
-		virtual bool SetMaximumFrameLatency(uint32 MaximumFrameLatency) override;
+		virtual bool GetMaximumFrameLatency(FRHIViewport* ViewportRHI, uint32& OutMaximumFrameLatency) override;
+		virtual bool SetMaximumFrameLatency(FRHIViewport* ViewportRHI, uint32 MaximumFrameLatency) override;
 	};
 
 private:

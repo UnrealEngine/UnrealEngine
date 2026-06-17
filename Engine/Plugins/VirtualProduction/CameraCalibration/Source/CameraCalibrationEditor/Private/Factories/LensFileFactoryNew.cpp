@@ -2,7 +2,7 @@
 
 #include "Factories/LensFileFactoryNew.h"
 
-#include "AssetTypeCategories.h"
+#include "AssetToolsModule.h"
 #include "LensFile.h"
 
 
@@ -28,7 +28,8 @@ UObject* ULensFileFactoryNew::FactoryCreateNew(UClass* InClass, UObject* InParen
 
 uint32 ULensFileFactoryNew::GetMenuCategories() const
 {
-	return EAssetTypeCategories::Misc;
+	IAssetTools& AssetTools = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools").Get();
+	return AssetTools.FindAdvancedAssetCategory("VirtualProduction");
 }
 
 

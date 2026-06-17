@@ -5,6 +5,7 @@
 #include "Camera/CameraComponent.h"
 #include "CompositeActor.h"
 #include "CompositeRenderTargetPool.h"
+#include "Misc/TransactionObjectEvent.h"
 #include "Passes/CompositePassMaterial.h"
 #include "Components/CompositeSceneCapture2DComponent.h"
 #include "Engine/DirectionalLight.h"
@@ -45,38 +46,6 @@ namespace UE
 {
 	namespace CompositeCore
 	{
-		/**
-		* Utility function to create the inverse depth projection transform to be used by the shader system.
-		* Copied from SceneView.cpp.
-		*/
-		FVector4f CreateInvDeviceZToWorldZTransform(const FMatrix& ProjMatrix)
-		{
-			float DepthMul = (float)ProjMatrix.M[2][2];
-			float DepthAdd = (float)ProjMatrix.M[3][2];
-
-			if (DepthAdd == 0.f)
-			{
-				// Avoid dividing by 0 in this case
-				DepthAdd = 0.00000001f;
-			}
-
-			bool bIsPerspectiveProjection = ProjMatrix.M[3][3] < 1.0f;
-			if (bIsPerspectiveProjection)
-			{
-				float SubtractValue = DepthMul / DepthAdd;
-
-				// Subtract a tiny number to avoid divide by 0 errors in the shader when a very far distance is decided from the depth buffer.
-				// This fixes fog not being applied to the black background in the editor.
-				SubtractValue -= 0.00000001f;
-
-				return FVector4f( 0.0f, 0.0f, 1.0f / DepthAdd, SubtractValue );
-			}
-			else
-			{
-				return FVector4f((float)(1.0f / ProjMatrix.M[2][2]), (float)(-ProjMatrix.M[3][2] / ProjMatrix.M[2][2] + 1.0f), 0.0f, 1.0f);
-			}
-		}
-
 		class FCompositeSingleLightShadowProxy : public FCompositeCorePassProxy
 		{
 		public:
@@ -87,7 +56,6 @@ namespace UE
 			FPassTexture Add(FRDGBuilder& GraphBuilder, const FSceneView& InView, const FPassInputArray& Inputs, const FPassContext& PassContext) const override
 			{
 				RDG_EVENT_SCOPE_STAT(GraphBuilder, FCompositeSingleLightShadow, "Composite.SingleLayerShadow");
-				RDG_GPU_STAT_SCOPE(GraphBuilder, FCompositeSingleLightShadow);
 
 				check(ValidateInputs(Inputs));
 
@@ -98,9 +66,8 @@ namespace UE
 
 				if (!Output.IsValid())
 				{
-					FRDGTextureDesc Desc = SceneDepth.Texture->Desc;
-					Desc.Format = FSceneTexturesConfig::Get().ColorFormat;
-					Output = CreateOutputRenderTarget(GraphBuilder, InView, PassContext.OutputViewRect, Desc, TEXT("CompositeSingleLayerShadow"));
+					// Format is set inside CreateOutputRenderTarget.
+					Output = CreateOutputRenderTarget(GraphBuilder, InView, PassContext.OutputViewRect, SceneDepth.Texture->Desc, TEXT("CompositeSingleLayerShadow"));
 				}
 
 				// Calculate scene depth position scale bias
@@ -110,8 +77,8 @@ namespace UE
 				// Calculate scene depth screen to world matrix (without jitter).
 				FMatrix44f SceneDepthScreenToWorld = FMatrix44f(
 					InView.ViewMatrices.GetScreenToClipMatrix() *
-					InView.ViewMatrices.GetProjectionNoAAMatrix().Inverse() *
-					InView.ViewMatrices.GetInvViewMatrix()
+					InView.ViewMatrices.GetViewToClipNoAA().Inverse() *
+					InView.ViewMatrices.GetViewToWorld()
 				);
 
 				// The shadow map texture size
@@ -129,7 +96,7 @@ namespace UE
 				Parameters->SceneDepthScreenToWorld		= SceneDepthScreenToWorld;
 				Parameters->ShadowInvDeviceZToWorldZ	= ShadowInvDeviceZToWorldZ;
 				Parameters->ShadowMatrix				= ShadowMatrix;
-				Parameters->ShadowBufferSize			= FVector4f((float)ShadowMapSize.X, (float)ShadowMapSize.Y, 1.0f / (float)ShadowMapSize.X, 1.0f / (float)ShadowMapSize.Y);
+				Parameters->ShadowBufferSize			= FVector4f((float)ShadowMapSize.X, (float)ShadowMapSize.Y, FMath::SafeDivide(1.0f, (float)ShadowMapSize.X), FMath::SafeDivide(1.0f, (float)ShadowMapSize.Y));
 				Parameters->ShadowStrengthBias		= ShadowStrengthBias;
 				Parameters->LightWorldDirection			= LightWorldDirection;
 				// We can use the current view since we the depth render matches the main view
@@ -160,23 +127,27 @@ namespace UE
 
 UCompositeLayerSingleLightShadow::UCompositeLayerSingleLightShadow(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
+	, bAutomaticBounds{ true }
+	, OrthographicWidth{ DEFAULT_ORTHOWIDTH }
+	, ShadowMapResolution{ 2048 }
+	, ShadowStrength{ 0.5f }
+	, RenderTargetResolution{ FCompositeRenderTargetPool::DefaultSize }
 {
 	Operation = ECompositeCoreMergeOp::Multiply;
 
 	if (!HasAnyFlags(RF_ClassDefaultObject))
 	{
-		// 5.7 hotfix: We must use delegates since adding virtual function overrides is not permitted
-		FWorldDelegates::OnWorldPreSendAllEndOfFrameUpdates.AddUObject(this, &UCompositeLayerSingleLightShadow::OnEndOfFrameUpdate);
+		constexpr bool bEnabled = true;
+		RegisterEndOfFrameUpdate(bEnabled);
 	}
 }
 
-void UCompositeLayerSingleLightShadow::OnRemoved(const UWorld* World)
+void UCompositeLayerSingleLightShadow::OnRemoved(ACompositeActor* LastOwner)
 {
-	ACompositeActor* CompositeActor = GetTypedOuter<ACompositeActor>();
 	// Note: We don't use IsValid(..) since destruction should proceed even if the actor is pending kill.
-	if (CompositeActor != nullptr)
+	if (LastOwner != nullptr)
 	{
-		CompositeActor->DestroySceneCaptures(this);
+		LastOwner->DestroySceneCaptures(this);
 	}
 }
 
@@ -184,12 +155,33 @@ void UCompositeLayerSingleLightShadow::BeginDestroy()
 {
 	Super::BeginDestroy();
 
-	OnRemoved(GetWorld()); // Redundant remove call for safety
+	OnRemoved(GetTypedOuter<ACompositeActor>()); // Redundant remove call for safety
+}
 
-	FWorldDelegates::OnWorldPreSendAllEndOfFrameUpdates.RemoveAll(this);
+void UCompositeLayerSingleLightShadow::SetRenderTargetResolution(FIntPoint InRenderTargetResolution)
+{
+	RenderTargetResolution.X = FMath::Max(InRenderTargetResolution.X, 1);
+	RenderTargetResolution.Y = FMath::Max(InRenderTargetResolution.Y, 1);
 }
 
 #if WITH_EDITOR
+void UCompositeLayerSingleLightShadow::PreEditChange(FProperty* PropertyAboutToChange)
+{
+	Super::PreEditChange(PropertyAboutToChange);
+
+	if (!PropertyAboutToChange)
+	{
+		return;
+	}
+
+	const FName PropertyName = PropertyAboutToChange->GetFName();
+
+	if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, ShadowCastingActors))
+	{
+		SpawnableBindings.CachePreEditState(ShadowCastingActors);
+	}
+}
+
 void UCompositeLayerSingleLightShadow::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
@@ -198,7 +190,12 @@ void UCompositeLayerSingleLightShadow::PostEditChangeProperty(FPropertyChangedEv
 
 	if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, ShadowCastingActors))
 	{
-		SetShadowCastingActors(MoveTemp(ShadowCastingActors));
+		SetShadowCastingActorsInternal(MoveTemp(ShadowCastingActors));
+		SpawnableBindings.SyncOnPropertyChange(ShadowCastingActors, GetWorld());
+	}
+	else if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, RenderTargetResolution))
+	{
+		SetRenderTargetResolution(RenderTargetResolution);
 	}
 }
 
@@ -206,24 +203,70 @@ void UCompositeLayerSingleLightShadow::PostEditUndo()
 {
 	Super::PostEditUndo();
 
-	SetShadowCastingActors(MoveTemp(ShadowCastingActors));
+	// ShadowCastingActors and SpawnableBindings.Bindings are both UPROPERTY on this object, so the
+	// transaction system restores them atomically — the parallel-array invariant is preserved
+	// without an explicit SyncOnPropertyChange. SetShadowCastingActorsInternal is re-run to refresh
+	// non-transactional state (scene capture component show-only list) that the transaction does
+	// not capture.
+	SetShadowCastingActorsInternal(MoveTemp(ShadowCastingActors));
+}
+
+void UCompositeLayerSingleLightShadow::PostTransacted(const FTransactionObjectEvent& TransactionEvent)
+{
+	Super::PostTransacted(TransactionEvent);
+
+	if (TransactionEvent.GetEventType() == ETransactionObjectEventType::UndoRedo &&
+		TransactionEvent.GetChangedProperties().Contains(GET_MEMBER_NAME_CHECKED(ThisClass, RenderTargetResolution)))
+	{
+		/**
+		* When a resolution change is undone, the previous render targets are deserialized & replaced.
+		* This leaves previous assignments invalid so we make sure to return them to the pool.
+		*/
+		if (UCompositeSceneCapture2DComponent* Capture = CachedSceneDepthCapture.Get())
+		{
+			FCompositeRenderTargetPool::Get().ReleaseAssigneeTargets(Capture);
+		}
+	}
 }
 #endif
 
-bool UCompositeLayerSingleLightShadow::GetProxy(FTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator, FCompositeCorePassProxy*& OutProxy) const
+void UCompositeLayerSingleLightShadow::OnEndOfFrameUpdate(UWorld* InWorld)
+{
+	SpawnableBindings.TickResolveStale(ShadowCastingActors, InWorld, GetUniqueID());
+
+	/**
+	* In order to retain the ability to reference actors in sublevels, we prefer using weak pointer components on scene captures. However,
+	* primitive components may often be recreated (see RerunConstructionScripts(), FStaticMeshComponentRecreateRenderStateContext, dynamic
+	* text primitives, etc). To prevent issues with destroyed primitives disappearing in our scene captures, we re-register them every frame.
+	*/
+	if (CachedShadowMapCapture.IsValid())
+	{
+		UpdateSceneCaptureComponents(*CachedShadowMapCapture, ShadowCastingActors);
+	}
+
+	if (CachedSceneDepthCapture.IsValid())
+	{
+		UpdateSceneCaptureComponents(*CachedSceneDepthCapture, ShadowCastingActors);
+	}
+}
+
+bool UCompositeLayerSingleLightShadow::GetIsActive() const
+{
+	return Super::GetIsActive()
+		&& IsValid(GetTypedOuter<ACompositeActor>())
+		&& IsValid(Light)
+		&& ShadowStrength > 0.0f
+		&& !ShadowCastingActors.IsEmpty();
+}
+
+FCompositeCorePassProxy* UCompositeLayerSingleLightShadow::GetProxy(const UE::CompositeCore::FPassInputDecl& /*InputDecl*/, FCompositeTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator) const
 {
 	using namespace UE::CompositeCore;
 
 	ACompositeActor* CompositeActor = GetTypedOuter<ACompositeActor>();
-	if (!IsValid(CompositeActor) || !IsValid(Light))
+	if (!IsValid(CompositeActor))
 	{
-		return false;
-	}
-
-	// Disable with zero strength
-	if (ShadowStrength <= 0.0f)
-	{
-		return false;
+		return nullptr;
 	}
 
 	if (!CachedShadowMapCapture.IsValid())
@@ -239,28 +282,69 @@ bool UCompositeLayerSingleLightShadow::GetProxy(FTraversalContext& InContext, FS
 	// Both cached scene captures are now expected to be valid
 	if (!CachedShadowMapCapture.IsValid() || !CachedSceneDepthCapture.IsValid())
 	{
-		return false;
+		return nullptr;
 	}
 
 	// Update properties that may be dynamic
 	{
-		// Keep exposed properties & transform in sync
-		CachedShadowMapCapture->OrthoWidth = OrthographicWidth;
-		CachedShadowMapCapture->SetWorldTransform(Light->GetTransform());
+		if (bAutomaticBounds)
+		{
+			FBox ShadowCastingBoundingBox = FBox(EForceInit::ForceInitToZero);
+
+			for (const TSoftObjectPtr<AActor>& ShadowCastingActor : ShadowCastingActors)
+			{
+				const AActor* Actor = ShadowCastingActor.Get();
+				if (IsValid(Actor))
+				{
+					ShadowCastingBoundingBox += Actor->GetComponentsBoundingBox();
+				}
+			}
+
+			// Assume shadow is projected onto the ground xy-plane.
+			const FQuat LightRotation = Light->GetTransform().GetRotation();
+			const FVector LightDirection = LightRotation.RotateVector(FVector(1, 0, 0)).GetSafeNormal();
+			const FVector Up = FVector::UpVector;
+			const FVector Location = ShadowCastingBoundingBox.GetCenter() - 2.0 * LightDirection * ShadowCastingBoundingBox.GetSize().GetMax();
+
+			const float CosTheta = FMath::Abs(FVector::DotProduct(LightDirection, FVector::UpVector));
+
+			CachedShadowMapCapture->SetWorldTransform(FTransform(LightRotation, Location));
+			
+			if (CosTheta < UE_KINDA_SMALL_NUMBER)
+			{
+				CachedShadowMapCapture->OrthoWidth = FMath::Max(DEFAULT_ORTHOWIDTH, ShadowCastingBoundingBox.GetSize().GetMax() * 10.0f);
+			}
+			else
+			{
+				const float Theta = FMath::Acos(FMath::Clamp(CosTheta, -1.0f, 1.0f));
+				const float BoxHeight = ShadowCastingBoundingBox.GetSize().Z;
+				const float ShadowLength = BoxHeight * FMath::Tan(Theta);
+				constexpr float ShadowLengthMargin = 2.0f;
+				constexpr float MinOrthoWidth = 1.f;
+
+				CachedShadowMapCapture->OrthoWidth = FMath::Max(MinOrthoWidth, ShadowLengthMargin * ShadowLength);
+			}
+		}
+		else
+		{
+			CachedShadowMapCapture->OrthoWidth = OrthographicWidth;
+			CachedShadowMapCapture->SetWorldTransform(Light->GetTransform());
+		}
 
 		// Acquire render target
 		FCompositeRenderTargetPool::Get().ConditionalAcquireTarget(CachedShadowMapCapture.Get(), CachedShadowMapCapture->TextureTarget, FIntPoint(ShadowMapResolution, ShadowMapResolution), RTF_R32f);
-		FCompositeRenderTargetPool::Get().ConditionalAcquireTarget(CachedSceneDepthCapture.Get(), CachedSceneDepthCapture->TextureTarget, GetRenderResolution(), RTF_R32f);
+		FCompositeRenderTargetPool::Get().ConditionalAcquireTarget(CachedSceneDepthCapture.Get(), CachedSceneDepthCapture->TextureTarget, RenderTargetResolution, RTF_R32f);
 	}
 	
 	// Setup child shadow pass proxy
-	FCompositeSingleLightShadowProxy* ShadowProxy;
+	FCompositeCorePassProxy* InputProxy;
+
 	{
-		// Display-resolution scene depth without jitter as an external texture.
-		const ResourceId SceneDepthId = InContext.FindOrCreateExternalTexture(CachedSceneDepthCapture->TextureTarget, {});
+		// Scene depth without jitter as an external texture.
+		const ResourceId SceneDepthId = InContext.FindOrCreateExternalTexture(CachedSceneDepthCapture->TextureTarget, { .DebugName = TEXT("CompositSceneDepthTex") });
 
 		// Shadow map texture
-		const ResourceId ShadowMapId = InContext.FindOrCreateExternalTexture(CachedShadowMapCapture->TextureTarget, {});
+		const ResourceId ShadowMapId = InContext.FindOrCreateExternalTexture(CachedShadowMapCapture->TextureTarget, { .DebugName = TEXT("CompositeShadowMapTex") });
 
 		// Setup shadow pass inputs
 		FPassInputDeclArray PassInputs;
@@ -268,19 +352,26 @@ bool UCompositeLayerSingleLightShadow::GetProxy(FTraversalContext& InContext, FS
 		PassInputs[0].Set<FPassExternalResourceDesc>({ SceneDepthId });
 		PassInputs[1].Set<FPassExternalResourceDesc>({ ShadowMapId });
 
-		ShadowProxy = InFrameAllocator.Create<FCompositeSingleLightShadowProxy>(PassInputs);
+		FCompositeSingleLightShadowProxy* ShadowProxy = InFrameAllocator.Create<FCompositeSingleLightShadowProxy>(PassInputs);
 		ShadowProxy->ShadowStrengthBias = FVector4f(ShadowStrength, 0.0f, 0.0f, 0.0f);
 		GetShadowMatrices(*CachedShadowMapCapture, ShadowProxy->ShadowMatrix, ShadowProxy->ShadowInvDeviceZToWorldZ);
+		ShadowProxy->LightWorldDirection = FVector3f(CachedShadowMapCapture->GetComponentTransform().TransformVector(FVector(1, 0, 0)));
+
+		// Set input proxy as shadow pass
+		InputProxy = ShadowProxy;
 	}
-	ShadowProxy->LightWorldDirection = FVector3f(Light->GetTransform().TransformVector(FVector(1, 0, 0)));
+
+	FPassInputDecl PassInput;
+	PassInput.Set<const FCompositeCorePassProxy*>(InputProxy);
+
+	AddChildPasses(PassInput, InContext, InFrameAllocator, LayerPasses);
 
 	FPassInputDeclArray Inputs;
 	Inputs.SetNum(FixedNumLayerInputs);
-	Inputs[0].Set<const FCompositeCorePassProxy*>(ShadowProxy);
+	Inputs[0] = PassInput;
 	Inputs[1] = GetDefaultSecondInput(InContext);
 
-	OutProxy = InFrameAllocator.Create<FMergePassProxy>(MoveTemp(Inputs), GetMergeOperation(InContext), TEXT("SingleLightShadowCatcher"));
-	return true;
+	return InFrameAllocator.Create<FMergePassProxy>(MoveTemp(Inputs), GetMergeOperation(InContext), TEXT("SingleLightShadowCatcher"));
 }
 
 const TArray<TSoftObjectPtr<AActor>> UCompositeLayerSingleLightShadow::GetShadowCastingActors() const
@@ -290,7 +381,14 @@ const TArray<TSoftObjectPtr<AActor>> UCompositeLayerSingleLightShadow::GetShadow
 
 void UCompositeLayerSingleLightShadow::SetShadowCastingActors(TArray<TSoftObjectPtr<AActor>> InShadowCaster)
 {
-	ShadowCastingActors = InShadowCaster;
+	SpawnableBindings.CachePreEditState(ShadowCastingActors);
+	SetShadowCastingActorsInternal(MoveTemp(InShadowCaster));
+	SpawnableBindings.SyncOnPropertyChange(ShadowCastingActors, GetWorld());
+}
+
+void UCompositeLayerSingleLightShadow::SetShadowCastingActorsInternal(TArray<TSoftObjectPtr<AActor>> InShadowCasters)
+{
+	ShadowCastingActors = MoveTemp(InShadowCasters);
 
 	ACompositeActor* CompositeActor = GetTypedOuter<ACompositeActor>();
 	if (!IsValid(CompositeActor))
@@ -357,63 +455,6 @@ UCompositeSceneCapture2DComponent* UCompositeLayerSingleLightShadow::FindOrCreat
 	return ShadowMapCapture;
 }
 
-void UCompositeLayerSingleLightShadow::UpdateSceneCaptureComponents(USceneCaptureComponent2D& SceneCaptureComponent, TArrayView<TSoftObjectPtr<AActor>> InActors) const
-{
-	auto UpdateComponentsFn = [InActors](TArray<TWeakObjectPtr<UPrimitiveComponent>>& InComponents) -> void
-		{
-			InComponents.Reset(InActors.Num());
-			
-			for (const TSoftObjectPtr<AActor>& SoftActor : InActors)
-			{
-				if (const AActor* Actor = SoftActor.Get())
-				{
-					for (UActorComponent* Component : Actor->GetComponents())
-					{
-						if (UPrimitiveComponent* PrimitiveComponent = Cast<UPrimitiveComponent>(Component))
-						{
-							InComponents.Add(PrimitiveComponent);
-						}
-					}
-				}
-			}
-		};
-
-	if (SceneCaptureComponent.PrimitiveRenderMode == ESceneCapturePrimitiveRenderMode::PRM_UseShowOnlyList)
-	{
-		UpdateComponentsFn(SceneCaptureComponent.ShowOnlyComponents);
-	}
-	else
-	{
-		UpdateComponentsFn(SceneCaptureComponent.HiddenComponents);
-	}
-}
-
-void UCompositeLayerSingleLightShadow::OnEndOfFrameUpdate(UWorld* InWorld)
-{
-	/**
-	* In order to retain the ability to reference actors in sublevels, we prefer using weak pointer components on scene captures. However,
-	* primitive components may often be recreated (see RerunConstructionScripts(), FStaticMeshComponentRecreateRenderStateContext, dynamic
-	* text primitives, etc). To prevent issues with destroyed primitives disappearing in our scene captures, we re-register them every frame.
-	*/
-	if (IsEnabled())
-	{
-		ACompositeActor* CompositeActor = GetTypedOuter<ACompositeActor>();
-
-		if (IsValid(CompositeActor) && CompositeActor->GetCompositeLayers().Contains(this))
-		{
-			if (CachedShadowMapCapture.IsValid())
-			{
-				UpdateSceneCaptureComponents(*CachedShadowMapCapture, ShadowCastingActors);
-			}
-
-			if (CachedSceneDepthCapture.IsValid())
-			{
-				UpdateSceneCaptureComponents(*CachedSceneDepthCapture, ShadowCastingActors);
-			}
-		}
-	}
-}
-
 void UCompositeLayerSingleLightShadow::GetShadowMatrices(UCompositeSceneCapture2DComponent& ShadowMapCapture, FMatrix44f& OutShadowMatrix, FVector4f& OutShadowInvDeviceZToWorldZ) const
 {
 	FMinimalViewInfo ViewInfo;
@@ -440,7 +481,7 @@ void UCompositeLayerSingleLightShadow::GetShadowMatrices(UCompositeSceneCapture2
 	
 	//TODO: Max subject depth logic will need to be updated once support perspective projection.
 	float MaxSubjectDepth = 1.0f;
-	float InvMaxSubjectDepth = 1.0f / MaxSubjectDepth;
+	float InvMaxSubjectDepth = 1.0f / MaxSubjectDepth; 
 	const float ShadowResolutionFractionX = 0.5f;
 	const float ShadowResolutionFractionY = 0.5f;
 
@@ -454,7 +495,7 @@ void UCompositeLayerSingleLightShadow::GetShadowMatrices(UCompositeSceneCapture2
 		);
 
 	OutShadowMatrix = FMatrix44f(WorldToShadowMatrix);
-	OutShadowInvDeviceZToWorldZ = UE::CompositeCore::CreateInvDeviceZToWorldZTransform(ShadowProjectionMatrix);
+	OutShadowInvDeviceZToWorldZ = CreateInvDeviceZToWorldZTransform(ShadowProjectionMatrix);
 }
 
 

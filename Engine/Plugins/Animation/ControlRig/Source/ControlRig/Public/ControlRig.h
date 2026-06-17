@@ -8,6 +8,7 @@
 #include "ControlRigDefines.h"
 #include "ControlRigGizmoLibrary.h"
 #include "ControlRigOverride.h"
+#include "ControlRigAssetReference.h"
 #include "Rigs/RigHierarchy.h"
 #include "Units/RigUnitContext.h"
 #include "Animation/NodeMappingProviderInterface.h"
@@ -36,6 +37,8 @@
 
 #include "ControlRig.generated.h"
 
+class UControlRigRuntimeAsset;
+class UControlRig;
 class IControlRigObjectBinding;
 class UScriptStruct;
 class USkeletalMesh;
@@ -56,7 +59,7 @@ CONTROLRIG_API DECLARE_LOG_CATEGORY_EXTERN(LogControlRig, Log, All);
 DECLARE_MULTICAST_DELEGATE_OneParam(FControlRigOverrideAssetsChanged, UControlRig*);
 
 /** Runs logic for mapping input data to transforms (the "Rig") */
-UCLASS(MinimalAPI, Blueprintable, Abstract, editinlinenew)
+UCLASS(MinimalAPI, Blueprintable, editinlinenew)
 class UControlRig : public URigVMHost, public INodeMappingProviderInterface, public IRigHierarchyProvider, public IMeshDeformerProducer
 {
 	GENERATED_UCLASS_BODY()
@@ -90,10 +93,13 @@ public:
 	static CONTROLRIG_API TArray<UControlRig*> FindControlRigs(UObject* Outer, TSubclassOf<UControlRig> OptionalClass);
 
 public:
+	
 	CONTROLRIG_API virtual UWorld* GetWorld() const override;
 	CONTROLRIG_API virtual void Serialize(FArchive& Ar) override;
 	CONTROLRIG_API virtual void PostLoad() override;
 	virtual UScriptStruct* GetPublicContextStruct() const override { return FControlRigExecuteContext::StaticStruct(); }
+	
+	CONTROLRIG_API FControlRigAssetStrongReference GetAssetReference() const;
 
 	// Returns the settings of the module this instance belongs to
 	CONTROLRIG_API const FRigModuleSettings& GetRigModuleSettings() const;
@@ -117,13 +123,6 @@ public:
 	// Returns the parent rig hosting this module instance
 	CONTROLRIG_API UControlRig* GetParentRig() const;
 
-	// Returns the namespace of this module (for example ArmModule::)
-	UE_DEPRECATED(5.6, "Please use UControlRig::GetRigModulePrefix()")
-	const FString& GetRigModuleNameSpace() const
-	{
-		return GetRigModulePrefix();
-	}
-	
 	// Returns the module prefix of this module (for example Arm/ )
 	CONTROLRIG_API const FString& GetRigModulePrefix() const;
 
@@ -180,6 +179,9 @@ public:
 	/* For additive rigs, will set control values by inverting the pose found after the backwards solve */
 	/* Returns the array of control elements that were modified*/
 	CONTROLRIG_API TArray<FRigControlElement*> InvertInputPose(const TArray<FRigElementKey>& InElements = TArray<FRigElementKey>(), EControlRigSetKey InSetKey = EControlRigSetKey::Never);
+
+	/** Get cached control pose after backwards solve*/
+	const FRigPose& GetControlsAfterBackwardsSolve() const { return  ControlsAfterBackwardsSolve; }
 
 	/** Setup bindings to a runtime object (or clear by passing in nullptr). */
 	void SetObjectBinding(TSharedPtr<IControlRigObjectBinding> InObjectBinding)
@@ -276,6 +278,18 @@ public:
 	CONTROLRIG_API virtual bool Execute_Internal(const FName& InEventName) override;
 	CONTROLRIG_API virtual void RequestInit() override;
 	virtual void RequestInitVMs()  { Super::RequestInit(); }
+
+	/**
+	 * Returns true if this rig instance needs the sequencer to re-run its instance-level
+	 * initialization (re-binding, re-transferring bones from the skeletal mesh, etc.) on
+	 * the next bind. Set by InitializeFromCDO when the rig is backed by a Runtime Asset —
+	 * since those re-initialize the same UObject in place, the sequencer's track-map check
+	 * (which is keyed by GetUniqueID()) would otherwise skip the refresh. BP rigs don't
+	 * need this flag because BP reinstancing produces a new UObject with a new UniqueID.
+	 */
+	bool NeedsInstanceInitialization() const { return bNeedsInstanceInitialization; }
+	void ClearInstanceInitializationPending() { bNeedsInstanceInitialization = false; }
+
 	virtual bool SupportsEvent(const FName& InEventName) const override { return Super::SupportsEvent(InEventName); }
 	virtual const TArray<FName>& GetSupportedEvents() const override{ return Super::GetSupportedEvents(); }
 
@@ -381,6 +395,8 @@ public:
 	CONTROLRIG_API virtual TArray<FName> CurrentControlSelection() const;
 	UFUNCTION(BlueprintPure, Category = "Control Rig")
 	CONTROLRIG_API virtual bool IsControlSelected(const FName& InControlName)const;
+	UFUNCTION(BlueprintPure, Category = "Control Rig")
+	CONTROLRIG_API virtual TArray<FName> GetSortedControls() const;
 
 	// Returns true if this manipulatable subject is currently
 	// available for manipulation / is enabled.
@@ -472,7 +488,7 @@ public:
 protected:
 
 	CONTROLRIG_API virtual void PostInitInstance(URigVMHost* InCDO) override;
-
+	
 	UPROPERTY()
 	TMap<FRigElementKey, FRigControlElementCustomization> ControlCustomizations;
 
@@ -563,6 +579,23 @@ private:
 protected:
 	
 	CONTROLRIG_API virtual void EmitPostConstructionEventFinished();
+	CONTROLRIG_API void SendSelectionBeforeInitNotifications();
+
+	/**
+	 * Session-local flag set by InitializeFromCDO when the rig is backed by a Runtime Asset.
+	 * Consumed by BindToSequencerInstance (and similar paths) to force a re-bind/refresh
+	 * even though the rig's UniqueID is unchanged. Cleared after the refresh completes.
+	 */
+	bool bNeedsInstanceInitialization = false;
+
+#if RIGVM_TRACE_ENABLED
+public:
+	CONTROLRIG_API virtual UObject* GetBoundOuterForTrace() const override;
+	
+protected:
+	CONTROLRIG_API virtual void TraceExecuteData(FRigVMTraceArchiveWriter& InArchive) const override;
+	CONTROLRIG_API virtual void LoadTracedExecuteData(FRigVMTraceArchiveReader& InArchive) override;
+#endif
 
 private:
 #if WITH_EDITOR
@@ -626,6 +659,8 @@ protected:
 
 
 	mutable FRigElementKeyRedirector ElementKeyRedirector;
+	
+	TArray<FRigHierarchyKey> SelectionBeforeInit;
 
 public:
 
@@ -737,6 +772,8 @@ protected:
 
 	FControlRigOverrideAssetsChanged OverrideAssetsChangedDelegate;
 
+ 	CONTROLRIG_API virtual void GenerateRequiredPluginsData(FRigVMExtendedExecuteContext& Context) override;
+	
 private:
 
 #if WITH_EDITORONLY_DATA
@@ -780,32 +817,19 @@ protected:
 private:
 	float DebugBoneRadiusMultiplier;
 
-	// Physics Simulations (i.e. the simulations instantiated based on the Physics Solver components)
-	TMap<FRigComponentKey, TSharedPtr<FRigPhysicsSimulationBase>> PhysicsSimulations;
-
 public:
 
-	/**
-	 * Returns the physics simulation given the key of the component used to create it
-	 * @param InComponentKey The id identifying the physics simulation
-	 * @return The physics simulation (may be null)
-	 */
-	CONTROLRIG_API FRigPhysicsSimulationBase* GetPhysicsSimulation(const FRigComponentKey& InComponentKey);
+	// We no longer support the idea of ControlRig hosting simulations - that can be done by adding
+	// them to elements or components (etc). 
+	UE_DEPRECATED(5.8, "Control Rig core no longer supports owning simulations")
+	FRigPhysicsSimulationBase* GetPhysicsSimulation(const FRigComponentKey& InComponentKey) { return nullptr ;}
 
-	/**
-	 * Returns the physics simulation given the key of the component used to create it
-	 * @param InComponentKey The id identifying the physics simulation
-	 * @return The physics simulation (may be null)
-	 */
-	CONTROLRIG_API const FRigPhysicsSimulationBase* GetPhysicsSimulation(const FRigComponentKey& InComponentKey) const;
+	UE_DEPRECATED(5.8, "Control Rig core no longer supports owning simulations")
+	const FRigPhysicsSimulationBase* GetPhysicsSimulation(const FRigComponentKey& InComponentKey) const { return nullptr; }
 
-	/**
-	 * Registers and stores (taking ownership) of a physics simulation. The simulation will be 
-	 * responsible for the low-level storage and simulation of objects. Returns false if the world 
-	 * can't be registered - e.g. if there is already a simulation registered with the key.
-	 */
-	CONTROLRIG_API bool RegisterPhysicsSimulation(
-		TSharedPtr<FRigPhysicsSimulationBase> PhysicsSimulation, const FRigComponentKey& InComponentKey);
+	UE_DEPRECATED(5.8, "Control Rig core no longer supports owning simulations")
+	bool RegisterPhysicsSimulation(
+		TSharedPtr<FRigPhysicsSimulationBase> PhysicsSimulation, const FRigComponentKey& InComponentKey) { return false; }
 
 #if WITH_EDITOR	
 
@@ -847,9 +871,7 @@ private:
 	UPROPERTY()
 	FRigModuleSettings RigModuleSettings;
 
-	UPROPERTY(transient)
-	mutable FString RigModulePrefix;
-
+	mutable TPair<FName, FString> RigModulePrefix = {NAME_None, FString()};
 
 public:
 
@@ -974,9 +996,17 @@ public:
 	CONTROLRIG_API bool IsReplayEnabled() const;
 	CONTROLRIG_API void SetReplay(UControlRigReplay* InReplay);
 
-	CONTROLRIG_API bool ContainsSimulation() const;
+	// Nodes/components etc that contain "simulation" (i.e. contain significant amounts of state,
+	// and won't behave nicely when given extra "updates") should set this on the control rig during
+	// construction or during execution. It will be used to prevent additional updates of the
+	// control rig that are there primarily to make it feel responsive when editing. Note that the
+	// flag will be reset automatically before construction etc.
+	void SetContainsSimulation() { bContainsSimulation = true; }
+	bool ContainsSimulation() const { return bContainsSimulation; }
 
 private:
+	bool bContainsSimulation = false;
+
 	int32 ReplayTimeIndex;
 	TObjectPtr<UControlRigReplay> Replay;
 
@@ -988,8 +1018,9 @@ private:
 	friend class SControlRigAnimAttributeView;
 	friend class UEngineTestControlRig;
  	friend class FControlRigEditMode;
-	friend class IControlRigAssetInterface;
+	friend class IControlRigEditorAssetInterface;
 	friend class UControlRigBlueprint;
+	friend class UControlRigRuntimeAsset;
 	friend class UControlRigComponent;
 	friend class UControlRigBlueprintGeneratedClass;
 	friend class FControlRigInteractionScope;
@@ -1105,3 +1136,4 @@ private:
 	FControlRigBracketScope InteractionBracketScope;
 	FControlRigBracketScope SyncBracketScope;
 };
+

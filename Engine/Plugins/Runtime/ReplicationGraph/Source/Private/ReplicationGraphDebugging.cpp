@@ -86,7 +86,7 @@ UNetConnection* AReplicationGraphDebugActor::GetNetConnection() const
 
 void AReplicationGraphDebugActor::ServerStartDebugging_Implementation()
 {
-	UE_LOG(LogReplicationGraph, Display, TEXT("ServerStartDebugging"));
+	UE_LOGF(LogReplicationGraph, Display, "ServerStartDebugging");
 	ConnectionManager->bEnableDebugging = true;
 
 	UReplicationGraphNode_GridSpatialization2D* GridNode =  nullptr;
@@ -135,17 +135,17 @@ void AReplicationGraphDebugActor::ServerStartDebugging_Implementation()
 		MaxY = FMath::Max<int32>(MaxY, GridY.Num());
 	}
 
-	UE_LOG(LogReplicationGraph, Display, TEXT("Grid Dimensions: %d x %d (%d)"), GridNode->Grid.Num(), MaxY, GridNode->Grid.Num() * MaxY);
-	UE_LOG(LogReplicationGraph, Display, TEXT("Total Num Cells: %d"), TotalNumCells);
-	UE_LOG(LogReplicationGraph, Display, TEXT("Total Num Leaf Nodes: %d"), TotalLeafNodes);
-	UE_LOG(LogReplicationGraph, Display, TEXT("Total List Elements: %d"), TotalElementsInLists);
-	UE_LOG(LogReplicationGraph, Display, TEXT("Total Unique Spatial Actors: %d"), UniqueActors.Num());
+	UE_LOGF(LogReplicationGraph, Display, "Grid Dimensions: %d x %d (%d)", GridNode->Grid.Num(), MaxY, GridNode->Grid.Num() * MaxY);
+	UE_LOGF(LogReplicationGraph, Display, "Total Num Cells: %d", TotalNumCells);
+	UE_LOGF(LogReplicationGraph, Display, "Total Num Leaf Nodes: %d", TotalLeafNodes);
+	UE_LOGF(LogReplicationGraph, Display, "Total List Elements: %d", TotalElementsInLists);
+	UE_LOGF(LogReplicationGraph, Display, "Total Unique Spatial Actors: %d", UniqueActors.Num());
 
-	UE_LOG(LogReplicationGraph, Display, TEXT("Stream Levels per grid Frequency Report:"));
+	UE_LOGF(LogReplicationGraph, Display, "Stream Levels per grid Frequency Report:");
 	NumStreamLevelsMap.ValueSort(TGreater<int32>());
 	for (auto It : NumStreamLevelsMap)
 	{
-		UE_LOG(LogReplicationGraph, Display, TEXT("%d Levels --> %d"), It.Key, It.Value);
+		UE_LOGF(LogReplicationGraph, Display, "%d Levels --> %d", It.Key, It.Value);
 	}
 }
 
@@ -240,11 +240,11 @@ void UReplicationGraph::DebugPrintCullDistances(UNetReplicationGraphConnection* 
 
 		if( SpecificConnection == nullptr )
 		{
-			UE_LOG(LogReplicationGraph, Display, TEXT("%s (%s) [%d] GlobalCullDistance (%.2f)"), *GetNameSafe(Data.Class), *GetNameSafe(NativeParent), Data.Count, Data.Dist);
+			UE_LOGF(LogReplicationGraph, Display, "%ls (%ls) [%d] GlobalCullDistance (%.2f)", *GetNameSafe(Data.Class), *GetNameSafe(NativeParent), Data.Count, Data.Dist);
 		}
 		else
 		{
-			UE_LOG(LogReplicationGraph, Display, TEXT("%s (%s) [%d] GlobalCullDistance (%.2f) ConnectionCullDistance (%.2f)"), *GetNameSafe(Data.Class), *GetNameSafe(NativeParent), Data.Count, Data.Dist, Data.ConnectionDist);
+			UE_LOGF(LogReplicationGraph, Display, "%ls (%ls) [%d] GlobalCullDistance (%.2f) ConnectionCullDistance (%.2f)", *GetNameSafe(Data.Class), *GetNameSafe(NativeParent), Data.Count, Data.Dist, Data.ConnectionDist);
 		}
 	}
 }
@@ -419,7 +419,7 @@ void AReplicationGraphDebugActor::ServerCellInfo_Implementation()
 
 		if (LocationsSent.Contains(CellLocation))
 		{
-			UE_LOG(LogReplicationGraph, Verbose, TEXT("Skipping location %s as we've already sent it"), *(CellLocation.ToString()));
+			UE_LOGF(LogReplicationGraph, Verbose, "Skipping location %ls as we've already sent it", *(CellLocation.ToString()));
 			continue;
 		}
 
@@ -470,7 +470,7 @@ void AReplicationGraphDebugActor::ClientCellInfo_Implementation(FVector CellLoca
 		}
 	}
 
-	UE_LOG(LogReplicationGraph, Display, TEXT("NullActors: %d"), NullActors);
+	UE_LOGF(LogReplicationGraph, Display, "NullActors: %d", NullActors);
 }
 
 FAutoConsoleCommandWithWorldAndArgs NetRepGraphCellInfo(TEXT("Net.RepGraph.Spatial.CellInfo"),TEXT(""),
@@ -489,7 +489,7 @@ void AReplicationGraphDebugActor::ServerSetCullDistanceForClass_Implementation(U
 {
 	if (!Class)
 	{
-		UE_LOG(LogReplicationGraph, Display, TEXT("Invalid Class"));
+		UE_LOGF(LogReplicationGraph, Display, "Invalid Class");
 		return;
 	}
 
@@ -497,7 +497,7 @@ void AReplicationGraphDebugActor::ServerSetCullDistanceForClass_Implementation(U
 
 	FClassReplicationInfo& ClassInfo = ReplicationGraph->GlobalActorReplicationInfoMap.GetClassInfo(Class);
 	ClassInfo.SetCullDistanceSquared(CullDistSq);
-	UE_LOG(LogReplicationGraph, Display, TEXT("Setting cull distance for class %s to %.2f"), *Class->GetName(), CullDistance);
+	UE_LOGF(LogReplicationGraph, Display, "Setting cull distance for class %ls to %.2f", *Class->GetName(), CullDistance);
 
 	for (TActorIterator<AActor> ActorIt(GetWorld(), Class); ActorIt; ++ActorIt)
 	{
@@ -505,14 +505,14 @@ void AReplicationGraphDebugActor::ServerSetCullDistanceForClass_Implementation(U
 		if (FGlobalActorReplicationInfo* ActorInfo = ReplicationGraph->GlobalActorReplicationInfoMap.Find(Actor))
 		{
 			ActorInfo->Settings.SetCullDistanceSquared(CullDistSq);
-			UE_LOG(LogReplicationGraph, Display, TEXT("Setting GlobalActorInfo cull distance for %s to %.2f"), *Actor->GetName(), CullDistance);
+			UE_LOGF(LogReplicationGraph, Display, "Setting GlobalActorInfo cull distance for %ls to %.2f", *Actor->GetName(), CullDistance);
 		}
 
 
 		if (FConnectionReplicationActorInfo* ConnectionActorInfo = ConnectionManager->ActorInfoMap.Find(Actor))
 		{
 			ConnectionActorInfo->SetCullDistanceSquared(CullDistSq);
-			UE_LOG(LogReplicationGraph, Display, TEXT("Setting Connection cull distance for %s to %.2f"), *Actor->GetName(), CullDistance);
+			UE_LOGF(LogReplicationGraph, Display, "Setting Connection cull distance for %ls to %.2f", *Actor->GetName(), CullDistance);
 		}
 	}
 }
@@ -522,21 +522,21 @@ FAutoConsoleCommandWithWorldAndArgs NetRepGraphSetClassCullDistance(TEXT("Net.Re
 	{
 		if (Args.Num() <= 1)
 		{
-			UE_LOG(LogReplicationGraph, Display, TEXT("Usage: Net.RepGraph.SetClassCullDistance <Class> <Distance>"));
+			UE_LOGF(LogReplicationGraph, Display, "Usage: Net.RepGraph.SetClassCullDistance <Class> <Distance>");
 			return;
 		}
 
 		UClass* Class = UClass::TryFindTypeSlow<UClass>(Args[0]);
 		if (Class == nullptr)
 		{
-			UE_LOG(LogReplicationGraph, Display, TEXT("Could not find Class: %s"), *Args[0]);
+			UE_LOGF(LogReplicationGraph, Display, "Could not find Class: %ls", *Args[0]);
 			return;
 		}
 
 		float Distance = 0.f;
 		if (!LexTryParseString<float>(Distance, *Args[1]))
 		{
-			UE_LOG(LogReplicationGraph, Display, TEXT("Could not parse %s as float."), *Args[1]);
+			UE_LOGF(LogReplicationGraph, Display, "Could not parse %ls as float.", *Args[1]);
 		}
 
 		for (TActorIterator<AReplicationGraphDebugActor> It(World); It; ++It)
@@ -552,19 +552,19 @@ void AReplicationGraphDebugActor::ServerSetPeriodFrameForClass_Implementation(UC
 {
 	if (!Class)
 	{
-		UE_LOG(LogReplicationGraph, Display, TEXT("Invalid Class"));
+		UE_LOGF(LogReplicationGraph, Display, "Invalid Class");
 		return;
 	}
 
 	if (PeriodFrame < 0 || PeriodFrame > MAX_uint16)
 	{
-		UE_LOG(LogReplicationGraph, Display, TEXT("Invalid PeriodFrame"));
+		UE_LOGF(LogReplicationGraph, Display, "Invalid PeriodFrame");
 		return;
 	}
 
 	FClassReplicationInfo& ClassInfo = ReplicationGraph->GlobalActorReplicationInfoMap.GetClassInfo(Class);
 	ClassInfo.ReplicationPeriodFrame = static_cast<uint16>(PeriodFrame);
-	UE_LOG(LogReplicationGraph, Display, TEXT("Setting ReplicationPeriodFrame for class %s to %u"), *Class->GetName(), ClassInfo.ReplicationPeriodFrame);
+	UE_LOGF(LogReplicationGraph, Display, "Setting ReplicationPeriodFrame for class %ls to %u", *Class->GetName(), ClassInfo.ReplicationPeriodFrame);
 
 	for (TActorIterator<AActor> ActorIt(GetWorld(), Class); ActorIt; ++ActorIt)
 	{
@@ -572,14 +572,14 @@ void AReplicationGraphDebugActor::ServerSetPeriodFrameForClass_Implementation(UC
 		if (FGlobalActorReplicationInfo* ActorInfo = ReplicationGraph->GlobalActorReplicationInfoMap.Find(Actor))
 		{
 			ActorInfo->Settings.ReplicationPeriodFrame = static_cast<uint16>(PeriodFrame);
-			UE_LOG(LogReplicationGraph, Display, TEXT("Setting GlobalActorInfo ReplicationPeriodFrame for %s to %u"), *Actor->GetName(), ActorInfo->Settings.ReplicationPeriodFrame);
+			UE_LOGF(LogReplicationGraph, Display, "Setting GlobalActorInfo ReplicationPeriodFrame for %ls to %u", *Actor->GetName(), ActorInfo->Settings.ReplicationPeriodFrame);
 		}
 
 
 		if (FConnectionReplicationActorInfo* ConnectionActorInfo = ConnectionManager->ActorInfoMap.Find(Actor))
 		{
 			ConnectionActorInfo->ReplicationPeriodFrame = static_cast<uint16>(PeriodFrame);
-			UE_LOG(LogReplicationGraph, Display, TEXT("Setting Connection ReplicationPeriodFrame for %s to %u"), *Actor->GetName(), ConnectionActorInfo->ReplicationPeriodFrame);
+			UE_LOGF(LogReplicationGraph, Display, "Setting Connection ReplicationPeriodFrame for %ls to %u", *Actor->GetName(), ConnectionActorInfo->ReplicationPeriodFrame);
 		}
 	}
 }
@@ -589,21 +589,21 @@ FAutoConsoleCommandWithWorldAndArgs NetRepGraphSetPeriodFrame(TEXT("Net.RepGraph
 	{
 		if (Args.Num() <= 1)
 		{
-			UE_LOG(LogReplicationGraph, Display, TEXT("Usage: Net.RepGraph.SetPeriodFrame <Class> <PeriodFrameNum>"));
+			UE_LOGF(LogReplicationGraph, Display, "Usage: Net.RepGraph.SetPeriodFrame <Class> <PeriodFrameNum>");
 			return;
 		}
 
 		UClass* Class = UClass::TryFindTypeSlow<UClass>(Args[0]);
 		if (Class == nullptr)
 		{
-			UE_LOG(LogReplicationGraph, Display, TEXT("Could not find Class: %s"), *Args[0]);
+			UE_LOGF(LogReplicationGraph, Display, "Could not find Class: %ls", *Args[0]);
 			return;
 		}
 
 		float Distance = 0.f;
 		if (!LexTryParseString<float>(Distance, *Args[1]))
 		{
-			UE_LOG(LogReplicationGraph, Display, TEXT("Could not parse %s as float."), *Args[1]);
+			UE_LOGF(LogReplicationGraph, Display, "Could not parse %ls as float.", *Args[1]);
 		}
 
 		for (TActorIterator<AReplicationGraphDebugActor> It(World); It; ++It)
@@ -620,18 +620,18 @@ void AReplicationGraphDebugActor::ServerSetConditionalActorBreakpoint_Implementa
 	DebugActorConnectionPair.Actor = Actor;
 	DebugActorConnectionPair.Connection = Actor ? this->GetNetConnection() : nullptr; // clear connection if null actor was sent
 
-	UE_LOG(LogReplicationGraph, Display, TEXT("AReplicationGraphDebugActor::ServerSetConditionalActorBreakpoint set to %s/%s"), *GetPathNameSafe(Actor), DebugActorConnectionPair.Connection.IsValid() ? *DebugActorConnectionPair.Connection->Describe() : TEXT("Null") );
+	UE_LOGF(LogReplicationGraph, Display, "AReplicationGraphDebugActor::ServerSetConditionalActorBreakpoint set to %ls/%ls", *GetPathNameSafe(Actor), DebugActorConnectionPair.Connection.IsValid() ? *DebugActorConnectionPair.Connection->Describe() : TEXT("Null") );
 }
 
 FAutoConsoleCommandWithWorldAndArgs NetRepGraphSetDebugActorConnectionCmd(TEXT("Net.RepGraph.SetDebugActor"),TEXT("Set DebugActorConnectionPair on server, from client. Specify  "),
 	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
 	{
-		UE_LOG(LogReplicationGraph, Display, TEXT("Usage: Net.RepGraph.SetDebugActor <Class>"));
+		UE_LOGF(LogReplicationGraph, Display, "Usage: Net.RepGraph.SetDebugActor <Class>");
 
 		APlayerController* PC = GEngine->GetFirstLocalPlayerController(World);
 		if (!PC)
 		{
-			UE_LOG(LogReplicationGraph, Display, TEXT("No PC found!"));
+			UE_LOGF(LogReplicationGraph, Display, "No PC found!");
 			return;
 		}
 
@@ -639,7 +639,7 @@ FAutoConsoleCommandWithWorldAndArgs NetRepGraphSetDebugActorConnectionCmd(TEXT("
 
 		if (Args.Num() <= 0)
 		{
-			UE_LOG(LogReplicationGraph, Display, TEXT("No class specified. Clearing debug actor!"));
+			UE_LOGF(LogReplicationGraph, Display, "No class specified. Clearing debug actor!");
 		}
 		else
 		{
@@ -681,12 +681,12 @@ FAutoConsoleCommandWithWorldAndArgs NetRepGraphSetDebugActorConnectionCmd(TEXT("
 
 			if (ClosestMatchActor)
 			{
-				UE_LOG(LogReplicationGraph, Display, TEXT("Best Match = %s. (Class=%s)"), *ClosestMatchActor->GetPathName(), *ClosestMatchActor->GetClass()->GetName());
+				UE_LOGF(LogReplicationGraph, Display, "Best Match = %ls. (Class=%ls)", *ClosestMatchActor->GetPathName(), *ClosestMatchActor->GetClass()->GetName());
 				NewDebugActor = ClosestMatchActor;
 			}
 			else
 			{
-				UE_LOG(LogReplicationGraph, Display, TEXT("Unable to find actor that matched class %s"), *Args[0]);
+				UE_LOGF(LogReplicationGraph, Display, "Unable to find actor that matched class %ls", *Args[0]);
 			}
 		}
 
@@ -1059,7 +1059,7 @@ void UReplicationGraph::CollectRepListStats(FActorRepListStatCollector& StatColl
 
 void UReplicationGraph::VerifyActorReferences()
 {
-	UE_LOG(LogReplicationGraph, Verbose, TEXT("UReplicationGraph::VerifyActorReferences - %s"),
+	UE_LOGF(LogReplicationGraph, Verbose, "UReplicationGraph::VerifyActorReferences - %ls",
 		*GetName());
 
 	VerifyActorReferencesInternal();
@@ -1104,13 +1104,13 @@ bool UReplicationGraphNode::VerifyActorReference(const FActorRepListType& Actor)
 	//However, if we have a case where the Actor was cleaned up or stomped, we would crash on GetNameSafe, so I'm logging the Node separately
 	const bool bIsValid = Actor && IsValid(Actor);
 	
-	UE_CLOG(!bIsValid, LogReplicationGraph, Error, TEXT("VerifyActorReference Invalid Actor in RepGraphNode: %s"),
+	UE_CLOGF(!bIsValid, LogReplicationGraph, Error, "VerifyActorReference Invalid Actor in RepGraphNode: %ls",
 		*GetName());
 
 	const bool bIsValidLowLevel = Actor && Actor->IsValidLowLevel();
 
-	UE_CLOG(!bIsValid || !bIsValidLowLevel, LogReplicationGraph, Error,
-		TEXT("Invalid Actor %s (%s) is still referenced in %s. Actor bIsValid: %d bIsValidLowLevel:%d"),
+	UE_CLOGF(!bIsValid || !bIsValidLowLevel, LogReplicationGraph, Error,
+		"Invalid Actor %ls (%ls) is still referenced in %ls. Actor bIsValid: %d bIsValidLowLevel:%d",
 		*GetPathNameSafe(Actor),
 		*GetNameSafe(Actor ? Actor->GetClass() : nullptr),
 		*GetName(),
@@ -1393,7 +1393,7 @@ TFunction<void()> LogPrioritizedListHelper(FOutputDevice& Ar, const TArray< FStr
 	UReplicationGraph* Graph = RepGraphDebugging::FindReplicationGraphHelper(Args);
 	if (!Graph)
 	{
-		UE_LOG(LogReplicationGraph, Warning, TEXT("Could not find valid Replication Graph."));
+		UE_LOGF(LogReplicationGraph, Warning, "Could not find valid Replication Graph.");
 		return ResetFunc;
 	}
 
@@ -1405,7 +1405,7 @@ TFunction<void()> LogPrioritizedListHelper(FOutputDevice& Ar, const TArray< FStr
 
 	if (Graph->Connections.IsValidIndex(ConnectionIdx) == false)
 	{
-		UE_LOG(LogReplicationGraph, Warning, TEXT("Invalid ConnectionIdx %d"), ConnectionIdx);
+		UE_LOGF(LogReplicationGraph, Warning, "Invalid ConnectionIdx %d", ConnectionIdx);
 		return ResetFunc;
 	}
 
@@ -1485,7 +1485,7 @@ FAutoConsoleCommand RepGraphPrintAllCmd(TEXT("Net.RepGraph.PrintAll"), TEXT(""),
 	UReplicationGraph* Graph = RepGraphDebugging::FindReplicationGraphHelper(Args);
 	if (!Graph)
 	{
-		UE_LOG(LogReplicationGraph, Warning, TEXT("Could not find valid Replication Graph."));
+		UE_LOGF(LogReplicationGraph, Warning, "Could not find valid Replication Graph.");
 		return;
 	}
 
@@ -1503,7 +1503,7 @@ FAutoConsoleCommand RepGraphPrintAllCmd(TEXT("Net.RepGraph.PrintAll"), TEXT(""),
 
 	if (Graph->Connections.IsValidIndex(ConnectionIdx) == false)
 	{
-		UE_LOG(LogReplicationGraph, Warning, TEXT("Invalid ConnectionIdx %d"), ConnectionIdx);
+		UE_LOGF(LogReplicationGraph, Warning, "Invalid ConnectionIdx %d", ConnectionIdx);
 		return;
 	}
 	UNetReplicationGraphConnection* ConnectionManager = Graph->Connections[ConnectionIdx];
@@ -1540,14 +1540,14 @@ FAutoConsoleCommand RepDriverListsStatsCmd(TEXT("Net.RepGraph.Lists.Stats"), TEX
 	UReplicationGraph* Graph = RepGraphDebugging::FindReplicationGraphHelper(Args);
 	if (!Graph)
 	{
-		UE_LOG(LogReplicationGraph, Warning, TEXT("Could not find valid Replication Graph."));
+		UE_LOGF(LogReplicationGraph, Warning, "Could not find valid Replication Graph.");
 		return;
 	}
 
 	FActorRepListStatCollector StatCollector;
 	Graph->CollectRepListStats(StatCollector);
 
-	UE_LOG(LogReplicationGraph, Display, TEXT("Printing ActorRepList stats of %s"), *Graph->GetName());
+	UE_LOGF(LogReplicationGraph, Display, "Printing ActorRepList stats of %ls", *Graph->GetName());
 	StatCollector.PrintCollectedData(*GLog);
 }));
 

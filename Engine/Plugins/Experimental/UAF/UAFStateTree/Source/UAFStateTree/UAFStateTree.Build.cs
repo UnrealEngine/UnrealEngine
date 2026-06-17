@@ -6,10 +6,13 @@ namespace UnrealBuildTool.Rules
 	{
 		public UAFStateTree(ReadOnlyTargetRules Target) : base(Target)
 		{
+			bAllowUETypesInNamespaces = true;
+			
 			PrivateDependencyModuleNames.AddRange(
 				new string[]
 				{
 					"UAFAnimGraph",
+					"UAFAnimNode",
 					"RigVM"
 				});
 
@@ -21,6 +24,8 @@ namespace UnrealBuildTool.Rules
 					"StateTreeModule",
 					"Engine",
 					"UAF",
+					"HierarchyTableRuntime",
+					"HierarchyTableAnimationRuntime",
 				}
 			);
 

@@ -391,18 +391,18 @@ void FDatasmithImporter::ImportClothes(FDatasmithImportContext& ImportContext)  
 	const TArray<IDatasmithClothFactoryClassesProvider*> ClothFactoryClassesProviders = IModularFeatures::Get().GetModularFeatureImplementations<IDatasmithClothFactoryClassesProvider>(IDatasmithClothFactoryClassesProvider::FeatureName);
 	if (!ClothFactoryClassesProviders.Num() || !ClothFactoryClassesProviders[0])
 	{
-		UE_LOG(LogDatasmithImport, Warning, TEXT("No cloth factory class provider found, cloth import skipped."));
+		UE_LOGF(LogDatasmithImport, Warning, "No cloth factory class provider found, cloth import skipped.");
 		return;
 	}
 	const UDatasmithClothAssetFactory* const ClothAssetFactory = ClothFactoryClassesProviders[0]->GetClothAssetFactoryClass().GetDefaultObject();
 	if (!ClothAssetFactory)
 	{
-		UE_LOG(LogDatasmithImport, Warning, TEXT("Invalid (null) cloth asset factory, cloth import skipped."));
+		UE_LOGF(LogDatasmithImport, Warning, "Invalid (null) cloth asset factory, cloth import skipped.");
 		return;
 	}
 	if (ClothFactoryClassesProviders.Num() > 1)
 	{
-		UE_LOG(LogDatasmithImport, Warning, TEXT("Multiple cloth asset providers found, only the cloth asset type from provider %s will be imported."), *ClothFactoryClassesProviders[0]->GetName().ToString());
+		UE_LOGF(LogDatasmithImport, Warning, "Multiple cloth asset providers found, only the cloth asset type from provider %ls will be imported.", *ClothFactoryClassesProviders[0]->GetName().ToString());
 	}
 
 	TUniquePtr<FScopedSlowTask> ProgressPtr;
@@ -437,13 +437,13 @@ void FDatasmithImporter::ImportClothes(FDatasmithImportContext& ImportContext)  
 			TRACE_CPUPROFILER_EVENT_SCOPE(FDatasmithImporter::ImportClothes:TranslatorLoadCloth);
 			if (!ImportContext.SceneTranslator->LoadCloth(ClothElement, Payload))
 			{
-				UE_LOG(LogDatasmithImport, Warning, TEXT("Cloth %s: load failed, translator issue."), ClothElement->GetName());
+				UE_LOGF(LogDatasmithImport, Warning, "Cloth %ls: load failed, translator issue.", ClothElement->GetName());
 				return;
 			}
 
 			if (Payload.Cloth.Patterns.IsEmpty())
 			{
-				UE_LOG(LogDatasmithImport, Warning, TEXT("Cloth %s: no patterns, import skipped."), ClothElement->GetName());
+				UE_LOGF(LogDatasmithImport, Warning, "Cloth %ls: no patterns, import skipped.", ClothElement->GetName());
 				return;
 			}
 		}

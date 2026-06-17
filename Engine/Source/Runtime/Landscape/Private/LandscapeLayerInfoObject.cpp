@@ -54,6 +54,11 @@ void ULandscapeLayerInfoObject::SetBlendMethod(ELandscapeTargetLayerBlendMethod 
 #endif // WITH_EDITOR
 }
 
+FName ULandscapeLayerInfoObject::GetBlendGroup() const
+{
+	return (BlendMethod == ELandscapeTargetLayerBlendMethod::PremultipliedAlphaBlending) ? BlendGroup : NAME_None;
+}
+
 void ULandscapeLayerInfoObject::SetBlendGroup(const FName& InBlendGroup, bool bInModify)
 {
 	const bool bHasValueChanged = (InBlendGroup != BlendGroup);

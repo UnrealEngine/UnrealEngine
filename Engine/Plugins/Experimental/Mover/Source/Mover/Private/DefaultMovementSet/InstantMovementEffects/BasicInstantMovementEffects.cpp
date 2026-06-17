@@ -47,7 +47,7 @@ bool FTeleportEffect::ApplyMovementEffect(FApplyMovementEffectParams& ApplyEffec
 	if (OwnerActor->TeleportTo(TargetLocation, FinalTargetRotation))
 	{
 		const FVector UpdatedLocation = UpdatedComponent->GetComponentLocation();
-#if !defined(BUILD_SHIPPING) || !BUILD_SHIPPING
+#if !UE_BUILD_SHIPPING
 		if (ShowTeleportDiffs)
 		{
 			if (!(UpdatedLocation - TargetLocation).IsNearlyZero())	// if it was adjusted, show the original error
@@ -56,7 +56,7 @@ bool FTeleportEffect::ApplyMovementEffect(FApplyMovementEffectParams& ApplyEffec
 			}
 			DrawDebugCapsule(OwnerActor->GetWorld(), UpdatedLocation, OwnerActor->GetSimpleCollisionHalfHeight(), OwnerActor->GetSimpleCollisionRadius(), FQuat::Identity, FColor(100, 100, 255), false, ShowTeleportDiffsLifetimeSecs);
 		}
-#endif // !defined(BUILD_SHIPPING) || !BUILD_SHIPPING
+#endif // !UE_BUILD_SHIPPING
 
 		FMoverDefaultSyncState& OutputSyncState = OutputState.SyncStateCollection.FindOrAddMutableDataByType<FMoverDefaultSyncState>();
 		OutputSyncState.SetTransforms_WorldSpace(UpdatedLocation,
@@ -72,19 +72,19 @@ bool FTeleportEffect::ApplyMovementEffect(FApplyMovementEffectParams& ApplyEffec
 			SimBlackboard->Invalidate(CommonBlackboard::LastFoundDynamicMovementBase);
 		}
 
-		ApplyEffectParams.OutputEvents.Add(MakeShared<FTeleportSucceededEventData>(ApplyEffectParams.TimeStep->BaseSimTimeMs, PreviousLocation, PreviousRotation, TargetLocation, FQuat(FinalTargetRotation)));
+		ApplyEffectParams.OutputEvents.Add(MakeShared<FTeleportSucceededEventData>(*ApplyEffectParams.TimeStep, PreviousLocation, PreviousRotation, TargetLocation, FQuat(FinalTargetRotation)));
 
 		return true;
 	}
 
-#if !defined(BUILD_SHIPPING) || !BUILD_SHIPPING
+#if !UE_BUILD_SHIPPING
 	if (ShowTeleportDiffs)
 	{
 		DrawDebugCapsule(OwnerActor->GetWorld(), TargetLocation, OwnerActor->GetSimpleCollisionHalfHeight(), OwnerActor->GetSimpleCollisionRadius(), FQuat::Identity, FColor::Red, false, ShowTeleportDiffsLifetimeSecs);
 	}
-#endif // !defined(BUILD_SHIPPING) || !BUILD_SHIPPING
+#endif // !UE_BUILD_SHIPPING
 
-	ApplyEffectParams.OutputEvents.Add(MakeShared<FTeleportFailedEventData>(ApplyEffectParams.TimeStep->BaseSimTimeMs, PreviousLocation, PreviousRotation, TargetLocation, FQuat(FinalTargetRotation), ETeleportFailureReason::Reason_NotAvailable));
+	ApplyEffectParams.OutputEvents.Add(MakeShared<FTeleportFailedEventData>(*ApplyEffectParams.TimeStep, PreviousLocation, PreviousRotation, TargetLocation, FQuat(FinalTargetRotation), ETeleportFailureReason::Reason_NotAvailable));
 
 	return false;
 }
@@ -221,6 +221,10 @@ bool FJumpImpulseEffect::ApplyMovementEffect(FApplyMovementEffectParams& ApplyEf
 	{
 		FMoverDefaultSyncState& OutputSyncState = OutputState.SyncStateCollection.FindOrAddMutableDataByType<FMoverDefaultSyncState>();
 		
+		// If we're leaving a movement base, include its current velocity in our initial airborne velocity
+		FVector MovementBaseVelocityWS;
+		UBasedMovementUtils::GetMovementBaseVelocityAtPoint(SyncState->GetMovementBase(), ApplyEffectParams.UpdatedComponent->GetComponentLocation(), OUT MovementBaseVelocityWS);
+
 		const FVector UpDir = ApplyEffectParams.MoverComp->GetUpDirection();
 		const FVector ImpulseVelocity = UpDir * UpwardsSpeed;
 	
@@ -239,7 +243,8 @@ bool FJumpImpulseEffect::ApplyMovementEffect(FApplyMovementEffectParams& ApplyEf
 			SimBlackboard->TryGet(CommonBlackboard::LastFoundDynamicMovementBase, MovementBaseInfo);
 		}
 
-		const FVector FinalVelocity = StartingNonUpwardsVelocity + ImpulseVelocity;
+		const FVector FinalVelocity = StartingNonUpwardsVelocity + ImpulseVelocity + MovementBaseVelocityWS;
+		
 		OutputSyncState.SetTransforms_WorldSpace( ApplyEffectParams.UpdatedComponent->GetComponentLocation(),
 												  ApplyEffectParams.UpdatedComponent->GetComponentRotation(),
 												  FinalVelocity,

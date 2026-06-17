@@ -12,6 +12,7 @@
 #include "MetaHumanCharacterBodyIdentity.h"
 
 class IDNAReader;
+class UDNA;
 class USkeletalMesh;
 enum class EMetaHumanImportDNAType : uint8;
 enum class EMetaHumanCharacterTemplateType : uint8;
@@ -37,8 +38,7 @@ struct FMetaHumanCharacterSkelMeshUtils
 		BaseMesh = 1 << 0,
 		Joints = 1 << 1,
 		SkinWeights = 1 << 2,
-		DNABehavior = 1 << 3,
-		DNAGeometry = 1 << 4,
+		DNA = 1 << 3,
 		//MorphTargets = 1 << 6, // TODO
 		All = MAX_uint32
 	};
@@ -84,16 +84,31 @@ struct FMetaHumanCharacterSkelMeshUtils
 		float Tolerance = UE_KINDA_SMALL_NUMBER);
 
 	/**
-	 * Compares the vertex and normals positions of each LOD in the input DNA and the Skeletal Mesh
-	 * Note that the face state is evaluated internally
+	 * Compares the vertex positions and normals of each LOD in the input DNA and the Skeletal Mesh
+	 * Note that the face state is evaluated internally.
+	 *
+	 * @param InMeshIndicesToCheck Optional DNA mesh indices to check. When empty, every mesh in the DNA is checked.
 	 */
 	static bool CompareDnaToStateVerticesAndNormals(
 		TSharedPtr<const IDNAReader> InDNAReader, 
 		const TArray<FVector3f>& InStateVertices,
 		const TArray<FVector3f>& InStateNormals,
 		TSharedPtr<const FMetaHumanCharacterIdentity::FState> InState,
-		float Tolerance = UE_KINDA_SMALL_NUMBER);
+		float Tolerance = UE_KINDA_SMALL_NUMBER,
+		TConstArrayView<int32> InMeshIndicesToCheck = {});
 
+	/**
+	 * Compares the vertex positions of each LOD in the input DNA and the Skeletal Mesh
+	 * Note that the face state is evaluated internally.
+	 *
+	 * @param InMeshIndicesToCheck Optional DNA mesh indices to check. When empty, every mesh in the DNA is checked.
+	 */
+	static bool CompareDnaToStateVertices(
+		TSharedPtr<const IDNAReader> InDNAReader, 
+		const TArray<FVector3f>& InStateVertices,
+		TSharedPtr<const FMetaHumanCharacterIdentity::FState> InState,
+		float Tolerance = UE_KINDA_SMALL_NUMBER,
+		TConstArrayView<int32> InMeshIndicesToCheck = {});
 
 	// Copy from the FDNAUtilities::CheckDNACompatibility in MetaHuman plugin
 	static bool CheckDNACompatibility(IDNAReader* InDnaReaderA, IDNAReader* InDnaReaderB);
@@ -123,7 +138,16 @@ struct FMetaHumanCharacterSkelMeshUtils
 		TObjectPtr<USkeletalMesh> InMergedHeadAndBody = nullptr,
 		const UE::MetaHuman::FMergedMeshMapping* InMergedMeshMapping = nullptr,
 		bool bInUpdateMergedMeshNormals = false);
-
+	
+	/** Converts component joint positions and rotations in DNA space and converts them to UE coordinates */
+	static TArray<FTransform> GetUECoordinateComponentTransforms(USkeletalMesh* InSkelMesh, 
+		const TSharedPtr<IDNAReader>& InArchetypeDNAReader, 
+		const TArray<FVector3f>& InJointPositions, 
+		const TArray<FRotator3f>& InJointRotations,
+		FDNAToSkelMeshMap* InDNAToSkelMeshMap, 
+		EMetaHumanCharacterOrientation InCharacterOrientation);
+	
+	/** Checks for shared joints between source and target meshes and updates target ref pose shared joints from the source ref pose */
 	static void UpdateBindPoseFromSource(TNotNull<USkeletalMesh*> InSourceSkelMesh,	TNotNull<USkeletalMesh*> InTargetSkelMesh);
 
 	static void PopulateSkelMeshData(TNotNull<USkeletalMesh*> InSkelMesh, TSharedPtr<IDNAReader> InDNAReader, bool bIsFaceMesh);
@@ -176,17 +200,17 @@ struct FMetaHumanCharacterSkelMeshUtils
 
 	static USkeletalMesh* CreateArchetypeSkelMeshFromDNA(const EMetaHumanImportDNAType InImportDNAType, TSharedPtr<IDNAReader>& OutArchetypeDnaReader);
 
-	static UDNAAsset* GetArchetypeDNAAseet(const EMetaHumanImportDNAType InImportDNAType, UObject* InOuter);
+	static UDNA* GetArchetypeDNAAsset(const EMetaHumanImportDNAType InImportDNAType, UObject* InOuter);
 	
 	static FString GetTransientArchetypeMeshAssetName(const EMetaHumanImportDNAType InImportDNAType);
 
 	static class UPhysicsAsset* GetFaceArchetypePhysicsAsset(EMetaHumanCharacterTemplateType InTemplateType);
 	static class USkeletalMeshLODSettings* GetFaceArchetypeLODSettings(EMetaHumanCharacterTemplateType InTemplateType);
-	static class UControlRigBlueprint* GetFaceArchetypeDefaultAnimatingRig(EMetaHumanCharacterTemplateType InTemplateType);
+	static TSoftObjectPtr<UObject> GetFaceArchetypeDefaultAnimatingRig(EMetaHumanCharacterTemplateType InTemplateType);
 
 	static class UPhysicsAsset* GetBodyArchetypePhysicsAsset(EMetaHumanCharacterTemplateType InTemplateType);
 	static class USkeletalMeshLODSettings* GetBodyArchetypeLODSettings(EMetaHumanCharacterTemplateType InTemplateType);
-	static class UControlRigBlueprint* GetBodyArchetypeDefaultAnimatingRig(EMetaHumanCharacterTemplateType InTemplateType);
+	static TSoftObjectPtr<UObject> GetBodyArchetypeDefaultAnimatingRig(EMetaHumanCharacterTemplateType InTemplateType);
 };
 
 ENUM_CLASS_FLAGS(FMetaHumanCharacterSkelMeshUtils::EUpdateFlags);

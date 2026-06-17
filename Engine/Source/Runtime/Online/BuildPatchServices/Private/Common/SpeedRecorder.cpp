@@ -94,7 +94,7 @@ namespace BuildPatchServices
 
 		// ISpeedRecorder interface begin.
 		virtual void AddRecord(const FRecord& Record);
-		virtual double GetAverageSpeed(float Seconds) const;
+		virtual double GetAverageSpeed(float Seconds, bool bIncludeInactiveTime) const;
 		virtual double GetPeakSpeed() const;
 		// ISpeedRecorder interface end.
 
@@ -137,7 +137,7 @@ namespace BuildPatchServices
 		RecordsQueue.Enqueue(Record);
 	}
 
-	double FSpeedRecorder::GetAverageSpeed(float Seconds) const
+	double FSpeedRecorder::GetAverageSpeed(float Seconds, bool bIncludeInactiveTime) const
 	{
 		checkSlow(IsInGameThread());
 		// Fill Temp with correct range data.
@@ -157,7 +157,8 @@ namespace BuildPatchServices
 			}
 			TotalSize += Record.Size;
 		}
-		return TotalCycles > 0 ? TotalSize / FStatsCollector::CyclesToSeconds(TotalCycles) : 0.0;
+		double SecondsDivisor = bIncludeInactiveTime ? Seconds : FStatsCollector::CyclesToSeconds(TotalCycles);
+		return TotalCycles > 0 ? TotalSize / SecondsDivisor : 0.0;
 	}
 
 	double FSpeedRecorder::GetPeakSpeed() const

@@ -13,13 +13,13 @@
 
 #define UE_API DERIVEDDATACACHE_API
 
-class FCbFieldView;
-class FCbObjectView;
-class FCbWriter;
 template <typename FuncType> class TFunctionRef;
 
-namespace UE::DerivedData::Private { class ICacheRecordPolicyShared; }
+namespace UE::DerivedData { class FCacheRecord; }
 namespace UE::DerivedData { class FOptionalCacheRecordPolicy; }
+namespace UE::DerivedData { class FValue; }
+namespace UE::DerivedData { class FValueWithId; }
+namespace UE::DerivedData::Private { class ICacheRecordPolicyShared; }
 
 namespace UE::DerivedData
 {
@@ -36,7 +36,10 @@ namespace UE::DerivedData
  * Get(Default | SkipData): Check for existence in any cache. Store the response to any caches if missing.
  * Get(Default | PartialRecord): Fetch from any cache, and return a partial record if values are missing data.
  *
- * Put(Default): Store to every cache, and do not overwrite existing valid records or values.
+ * Put(Default | SkipData): Store to every cache, do not overwrite existing valid records or values, and skip fetching
+ *                          values from conflicting existing records for the record returned in the response.
+ * Put(Default): Store to every cache, and do not overwrite existing valid records or values, and fetch values
+ *               from conflicting existing records for the record returned in the response.
  * Put(Store): Store to every cache, and overwrite existing records or values.
  * Put(Local): Store to every local cache, skipping remote caches.
  * Put(Default | PartialRecord): Store to every cache, even if the record has missing data for its values.
@@ -97,6 +100,17 @@ enum class ECachePolicy : uint32
 	 * This flag is meant to be used when subsequent accesses will not tolerate a cache miss.
 	 */
 	KeepAlive       = 1 << 7,
+
+	/**
+	 * Values associated with this policy are known to be non-deterministic.
+	 *
+	 * This is meant to be applied to values that are expected to differ between builds.
+	 * Disables reporting of non-determinism in put requests and disables verification of
+	 * determinism for associated values when running in verify mode.
+	 *
+	 * DO NOT APPLY THIS FLAG TO VALUES THAT ARE WRITTEN TO COOKED PACKAGES.
+	 */
+	NonDeterministic = 1 << 8,
 };
 
 ENUM_CLASS_FLAGS(ECachePolicy);
@@ -120,9 +134,6 @@ UE_API FUtf8StringBuilderBase& operator<<(FUtf8StringBuilderBase& Builder, ECach
 UE_API bool TryLexFromString(ECachePolicy& OutPolicy, FUtf8StringView String);
 UE_API bool TryLexFromString(ECachePolicy& OutPolicy, FWideStringView String);
 
-UE_API FCbWriter& operator<<(FCbWriter& Writer, ECachePolicy Policy);
-UE_API bool LoadFromCompactBinary(FCbFieldView Field, ECachePolicy& OutPolicy, ECachePolicy Default = ECachePolicy::Default);
-
 /** A value ID and the cache policy to use for that value. */
 struct FCacheValuePolicy
 {
@@ -130,11 +141,8 @@ struct FCacheValuePolicy
 	ECachePolicy Policy = ECachePolicy::Default;
 
 	/** Flags that are valid on a value policy. */
-	static constexpr ECachePolicy PolicyMask = ECachePolicy::Default | ECachePolicy::SkipData;
+	static constexpr ECachePolicy PolicyMask = ECachePolicy::Default | ECachePolicy::SkipData | ECachePolicy::NonDeterministic;
 };
-
-UE_API FCbWriter& operator<<(FCbWriter& Writer, const FCacheValuePolicy& Policy);
-UE_API bool LoadFromCompactBinary(FCbFieldView Field, FCacheValuePolicy& OutPolicy);
 
 /** Interface for the private implementation of the cache record policy. */
 class Private::ICacheRecordPolicyShared
@@ -256,9 +264,17 @@ public:
 	inline void Reset() { *this = FOptionalCacheRecordPolicy(); }
 };
 
-UE_API FCbWriter& operator<<(FCbWriter& Writer, const FCacheRecordPolicy& Policy);
-UE_API bool LoadFromCompactBinary(FCbFieldView Field, FCacheRecordPolicy& OutPolicy);
+/** Apply the policy to the value by removing data if SkipData is present. */
+UE_API FValue ApplySkipPolicy(const FValue& Value, ECachePolicy Policy);
+/** Apply the policy to the value by removing data if SkipData is present. */
+UE_API FValueWithId ApplySkipPolicy(const FValueWithId& Value, ECachePolicy Policy);
+/** Apply the policy to the record by removing data if SkipData is present and metadata if SkipMeta is present. */
+UE_API FCacheRecord ApplySkipPolicy(const FCacheRecord& Record, const FCacheRecordPolicy& Policy);
 
 } // UE::DerivedData
 
 #undef UE_API
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
+#include "DerivedDataSerialization.h"
+#endif

@@ -2,6 +2,9 @@
 
 #ifdef NEW_DIRECTLINK_PLUGIN
 
+#pragma warning( push )
+#pragma warning( disable: 5103 )
+
 #include "DatasmithMaxDirectLink.h"
 #include "DatasmithMaxLogger.h"
 
@@ -661,7 +664,7 @@ public:
 			{
 				if (GetExporter())
 				{
-					MCHAR* ScriptCode = _T("Datasmith_ExportDialog selected:false");
+					const MCHAR* ScriptCode = _T("Datasmith_ExportDialog selected:false");
 #if MAX_PRODUCT_YEAR_NUMBER >= 2022
 					 ExecuteMAXScriptScript(ScriptCode, MAXScript::ScriptSource::NonEmbedded);
 #else
@@ -679,7 +682,7 @@ public:
 			{
 				if (GetExporter())
 				{
-					MCHAR* ScriptCode = _T("Datasmith_ExportDialog selected:true");
+					const MCHAR* ScriptCode = _T("Datasmith_ExportDialog selected:true");
 #if MAX_PRODUCT_YEAR_NUMBER >= 2022
 					 ExecuteMAXScriptScript(ScriptCode, MAXScript::ScriptSource::NonEmbedded);
 #else
@@ -751,5 +754,7 @@ Primitive SetupActions_pf(_M("Datasmith_SetupActions"), SetupActions_cf);
 }
 
 #include "Windows/HideWindowsPlatformTypes.h"
+
+#pragma warning( pop )
 
 #endif // NEW_DIRECTLINK_PLUGIN

@@ -20,11 +20,11 @@ namespace UE::PoseSearch
 		SLATE_BEGIN_ARGS(SDatabaseAssetTree) {}
 		SLATE_END_ARGS()
 
-		virtual ~SDatabaseAssetTree();
-
 		void Construct(const FArguments& InArgs, TSharedRef<FDatabaseViewModel> InEditorViewModel);
 
 		// SWidget interface
+		virtual bool SupportsKeyboardFocus() const override;
+		virtual FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 		virtual FReply OnDragOver(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
 		virtual FReply OnDrop(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
 		virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
@@ -40,6 +40,7 @@ namespace UE::PoseSearch
 		void FinalizeTreeChanges(bool bRecoverSelection = false, bool bRefreshView = true);
 
 		void SetSelectedItem(int32 SourceAssetIdx, bool bClearSelection);
+		TArray<TSharedPtr<FDatabaseAssetTreeNode>> GetSelectedNodes() const { return TreeView->GetSelectedItems(); }
 		
 	protected:
 		TWeakPtr<FDatabaseViewModel> EditorViewModel;
@@ -51,7 +52,6 @@ namespace UE::PoseSearch
 		TSharedPtr<STreeView<TSharedPtr<FDatabaseAssetTreeNode>>> TreeView;
 		TSharedPtr<SWidget> TreeViewDragAndDropSuggestion;
 		TArray<TSharedPtr<FDatabaseAssetTreeNode>> RootNodes;
-		TArray<TSharedPtr<FDatabaseAssetTreeNode>> AllNodes;
 
 		TSharedRef<ITableRow> MakeTableRowWidget(
 			TSharedPtr<FDatabaseAssetTreeNode> InItem,

@@ -66,7 +66,7 @@ EAssetCommandResult UAssetDefinition_FleshAsset::OpenAssets(const FAssetOpenArgs
 			{
 				if (UDataflow* const NewDataflowAsset = Cast<UDataflow>(UE::DataflowAssetDefinitionHelpers::NewOrOpenDataflowAsset(FleshAsset)))
 				{
-					FleshAsset->DataflowAsset = NewDataflowAsset;
+					FleshAsset->SetDataflowAsset(NewDataflowAsset);
 				}
 			}
 
@@ -99,6 +99,5 @@ EAssetCommandResult UAssetDefinition_FleshAsset::OpenAssets(const FAssetOpenArgs
 	}
 	return EAssetCommandResult::Unhandled;
 }
-
 
 #undef LOCTEXT_NAMESPACE

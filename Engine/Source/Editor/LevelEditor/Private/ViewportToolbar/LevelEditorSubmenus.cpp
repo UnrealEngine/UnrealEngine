@@ -6,6 +6,7 @@
 #include "Bookmarks/BookmarkUI.h"
 #include "Bookmarks/IBookmarkTypeTools.h"
 #include "Camera/CameraActor.h"
+#include "EditorInteractiveGizmoManager.h"
 #include "EditorViewportCommands.h"
 #include "Engine/SceneCapture.h"
 #include "Engine/GameViewportClient.h"
@@ -31,12 +32,15 @@
 #include "ViewportToolbar/UnrealEdViewportToolbar.h"
 #include "VirtualTextureVisualizationMenuCommands.h"
 #include "Widgets/Input/SNumericEntryBox.h"
-#include "Widgets/Input/SSpinBox.h"
 #include "Widgets/Input/SVolumeControl.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SToolTip.h"
-#include "WorldPartition/IWorldPartitionEditorModule.h"
 #include "VirtualShadowMapVisualizationData.h"
+#include "Tools/EdModeInteractiveToolsContext.h"
+#include "RayTracingDebugVisualizationMenuCommands.h"
+#include "MegaLightsVisualizationData.h"
+#include "MegaLightsVisualizationMenuCommands.h"
+#include "RenderUtils.h"
 
 #define LOCTEXT_NAMESPACE "LevelEditorViewportToolbar"
 
@@ -902,6 +906,169 @@ TSharedRef<SWidget> CreateOrthographicViewportGestureDirectionWidget()
 	return SNullWidget::NullWidget;
 }
 
+FToolMenuEntry CreateChannelsSubmenu(const TWeakPtr<::SLevelViewport>& LevelViewportWeak, bool bUseFullLabel)
+{
+	static FText ChannelLabels[] =
+	{
+		LOCTEXT("ChannelRGB_Label", "RGB"),
+		LOCTEXT("ChannelRed_Label", "Red"),
+		LOCTEXT("ChannelGreen_Label", "Green"),
+		LOCTEXT("ChannelBlue_Label", "Blue"),
+		LOCTEXT("ChannelAlpha_Label", "Alpha")
+	};
+
+	static FName ChannelIcons[] =
+	{
+		"EditorViewport.AllChannelsMask",
+		"EditorViewport.RedChannelMask",
+		"EditorViewport.GreenChannelMask",
+		"EditorViewport.BlueChannelMask",
+		"EditorViewport.AlphaChannelMask"
+	};
+
+	FToolMenuEntry Entry = FToolMenuEntry::InitSubMenu(
+		"Channels",
+		TAttribute<FText>::CreateLambda([LevelViewportWeak, bUseFullLabel]
+		{
+			if (const TSharedPtr<::SLevelViewport> Viewport = LevelViewportWeak.Pin())
+			{
+				const int8 ChannelMaskIndex = (int8)Viewport->GetViewportClient()->ChannelMaskParams.ColorChannelMask;
+				return bUseFullLabel
+					? FText::Format(LOCTEXT("ChannelsMenu_LabelFormat", "Channels ({0})"), ChannelLabels[ChannelMaskIndex + 1])
+					: ChannelLabels[ChannelMaskIndex + 1];
+			}
+
+			return FText::GetEmpty();
+		}),
+		LOCTEXT("ChannelsMenu_ToolTip", "Display specific color channels in this viewport"),
+		FNewToolMenuDelegate::CreateLambda([LevelViewportWeak](UToolMenu* InMenu)
+		{
+			FToolMenuSection& ChannelsSubMenuSection =
+				InMenu->AddSection("ChannelsSubMenuSection", LOCTEXT("ChannelsSubMenuSectionHeader", "Channels"));
+
+			ChannelsSubMenuSection.AddMenuEntry(FEditorViewportCommands::Get().AllChannelsMask);
+			ChannelsSubMenuSection.AddMenuEntry(FEditorViewportCommands::Get().RedChannelMask);
+			ChannelsSubMenuSection.AddMenuEntry(FEditorViewportCommands::Get().GreenChannelMask);
+			ChannelsSubMenuSection.AddMenuEntry(FEditorViewportCommands::Get().BlueChannelMask);
+			ChannelsSubMenuSection.AddMenuEntry(FEditorViewportCommands::Get().AlphaChannelMask);
+
+			FToolMenuSection& OptionsSubMenuSection =
+				InMenu->AddSection("OptionsSubMenuSection", LOCTEXT("OptionsSubMenuSectionHeader", "Options"));
+
+			OptionsSubMenuSection.AddMenuEntry(
+				"ShowChannelsInViewportToolbar",
+				LOCTEXT("ShowChannelsInToolbarLabel", "Show Channels in Viewport Toolbar"),
+				LOCTEXT("ShowChannelsInToolbarToolTip", "Show the channel selector in the level editor toolbar"),
+				FSlateIcon(),
+				FUIAction(
+					FExecuteAction::CreateLambda([]()
+					{
+						if (ULevelEditorViewportSettings* Settings = GetMutableDefault<ULevelEditorViewportSettings>())
+						{
+							Settings->bShowChannelsInToolbar = !Settings->bShowChannelsInToolbar;
+						}
+					}),
+					FCanExecuteAction(),
+					FGetActionCheckState::CreateLambda([]()
+					{
+						return GetDefault<ULevelEditorViewportSettings>()->bShowChannelsInToolbar ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+					})
+				),
+				EUserInterfaceActionType::ToggleButton
+			);
+
+			OptionsSubMenuSection.AddMenuEntry(
+				"InvertAlpha",
+				LOCTEXT("InvertAlphaLabel", "View Alpha as Inverted"),
+				LOCTEXT("InvertAlphaToolTip", "Invert the alpha value displayed when viewing the alpha channel"),
+				FSlateIcon(),
+				FUIAction(
+					FExecuteAction::CreateLambda([LevelViewportWeak]
+					{
+						if (const TSharedPtr<::SLevelViewport> Viewport = LevelViewportWeak.Pin())
+						{
+							Viewport->GetViewportClient()->ChannelMaskParams.bInvertAlphaChannelMask = !Viewport->GetViewportClient()->ChannelMaskParams.bInvertAlphaChannelMask;
+							if (!Viewport->GetViewportClient()->ChannelMaskParams.bInvertAlphaChannelMask)
+							{
+								// Disable the checkerboard blend when not inverting alpha as it will be broken due to UE conventions around alpha
+								Viewport->GetViewportClient()->ChannelMaskParams.bDrawAlphaBlendedCheckerboard = false;
+							}
+							
+							Viewport->GetViewportClient()->Invalidate();
+						}
+					}),
+					FCanExecuteAction(),
+					FGetActionCheckState::CreateLambda([LevelViewportWeak]
+					{
+						bool bChecked = false;
+						if (const TSharedPtr<::SLevelViewport> Viewport = LevelViewportWeak.Pin())
+						{
+							bChecked = Viewport->GetViewportClient()->ChannelMaskParams.bInvertAlphaChannelMask; 
+						}
+
+						return bChecked ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+					})
+				),
+				EUserInterfaceActionType::ToggleButton
+			);
+
+			OptionsSubMenuSection.AddMenuEntry(
+				"VisualizeAlphaWithCheckerboard",
+				LOCTEXT("VisualizeWithCheckerboardLabel", "Visualize Alpha with Checkerboard"),
+				LOCTEXT("VisualizeWithCheckerboardToolTip", "Displays a checkerboard underneath the viewport to help visualize the alpha channel"),
+				FSlateIcon(),
+				FUIAction(
+					FExecuteAction::CreateLambda([LevelViewportWeak]
+					{
+						if (const TSharedPtr<::SLevelViewport> Viewport = LevelViewportWeak.Pin())
+						{
+							Viewport->GetViewportClient()->ChannelMaskParams.bDrawAlphaBlendedCheckerboard = !Viewport->GetViewportClient()->ChannelMaskParams.bDrawAlphaBlendedCheckerboard;
+							Viewport->GetViewportClient()->Invalidate();
+						}
+					}),
+					FCanExecuteAction::CreateLambda([LevelViewportWeak]
+					{
+						FLevelEditorModule& LevelEditorModule = FModuleManager::GetModuleChecked<FLevelEditorModule>(TEXT("LevelEditor"));
+						const bool bEnabled = LevelEditorModule.OnGetVisualizeCheckerboardEnabled().IsBound() ?
+							LevelEditorModule.OnGetVisualizeCheckerboardEnabled().Execute() : true;
+						
+						if (const TSharedPtr<::SLevelViewport> Viewport = LevelViewportWeak.Pin())
+						{
+							return bEnabled && Viewport->GetViewportClient()->ChannelMaskParams.bInvertAlphaChannelMask;
+						}
+
+						return bEnabled;
+					}),
+					FGetActionCheckState::CreateLambda([LevelViewportWeak]
+					{
+						bool bChecked = false;
+						if (const TSharedPtr<::SLevelViewport> Viewport = LevelViewportWeak.Pin())
+						{
+							bChecked = Viewport->GetViewportClient()->ChannelMaskParams.bDrawAlphaBlendedCheckerboard; 
+						}
+
+						return bChecked ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+					})
+				),
+				EUserInterfaceActionType::ToggleButton
+			);
+		}),
+		/*bInOpenSubMenuOnClick=*/false,
+		TAttribute<FSlateIcon>::CreateLambda(
+			[LevelViewportWeak]
+			{
+				if (const TSharedPtr<::SLevelViewport> Viewport = LevelViewportWeak.Pin())
+				{
+					const int8 ChannelMaskIndex = (int8)Viewport->GetViewportClient()->ChannelMaskParams.ColorChannelMask;
+					return FSlateIcon(FAppStyle::GetAppStyleSetName(), ChannelIcons[ChannelMaskIndex + 1]);
+				}
+				return FSlateIcon();
+			})
+	);
+
+	return Entry;
+}
+
 } // namespace UE::LevelEditor::Private
 
 namespace UE::LevelEditor
@@ -955,6 +1122,33 @@ void PopulateViewModesMenu(UToolMenu* InMenu)
 		);
 	}
 
+	if (IsRayTracingEnabled())
+	{
+		FToolMenuSection& Section = InMenu->FindOrAddSection("ViewMode");
+		Section.AddSubMenu(
+			"RayTracingDebugSubMenu",
+			LOCTEXT("RayTracingDebugSubMenu", "Ray Tracing Debug"),
+			LOCTEXT("RayTracing_ToolTip", "Select ray tracing buffer visualization view modes"),
+			FNewToolMenuDelegate::CreateStatic(&FRayTracingDebugVisualizationMenuCommands::BuildVisualisationSubMenu),
+			FUIAction(
+				FExecuteAction(),
+				FCanExecuteAction(),
+				FIsActionChecked::CreateLambda(
+					[WeakViewport = LevelViewport.ToWeakPtr()]()
+					{
+						const TSharedPtr<::SLevelViewport> Viewport = WeakViewport.Pin();
+						check(Viewport.IsValid());
+						FLevelEditorViewportClient& ViewportClient = Viewport->GetLevelViewportClient();
+						return ViewportClient.IsViewModeEnabled(VMI_RayTracingDebug);
+					}
+				)
+			),
+			EUserInterfaceActionType::RadioButton,
+			/* bInOpenSubMenuOnClick = */ false,
+			FSlateIcon(FAppStyle::GetAppStyleSetName(), "EditorViewport.RayTracingDebugMode")
+		);
+	}
+
 	{
 		FToolMenuSection& Section = InMenu->FindOrAddSection("ViewMode");
 		Section.AddSubMenu(
@@ -1004,6 +1198,36 @@ void PopulateViewModesMenu(UToolMenu* InMenu)
 			EUserInterfaceActionType::RadioButton,
 			/* bInOpenSubMenuOnClick = */ false,
 			FSlateIcon(FAppStyle::GetAppStyleSetName(), "EditorViewport.VisualizeLumenMode")
+		);
+	}
+
+	if (ShouldCompileMegaLightsShaders(GMaxRHIShaderPlatform))
+	{
+		FToolMenuSection& Section = InMenu->FindOrAddSection("ViewMode");
+		Section.AddSubMenu(
+			"VisualizeMegaLightsViewMode",
+			LOCTEXT("VisualizeMegaLightsViewModeDisplayName", "MegaLights"),
+			LOCTEXT("MegaLightsVisualizationMenu_ToolTip", "Select a mode for MegaLights visualization"),
+			FNewMenuDelegate::CreateLambda([WeakViewport = LevelViewport.ToWeakPtr()](FMenuBuilder& Menu)
+			{
+				FMegaLightsVisualizationMenuCommands::BuildVisualisationSubMenu(Menu, WeakViewport);
+			}),
+			FUIAction(
+				FExecuteAction(),
+				FCanExecuteAction(),
+				FIsActionChecked::CreateLambda(
+					[WeakViewport = LevelViewport.ToWeakPtr()]()
+					{
+						const TSharedPtr<::SLevelViewport> Viewport = WeakViewport.Pin();
+						check(Viewport.IsValid());
+						FLevelEditorViewportClient& ViewportClient = Viewport->GetLevelViewportClient();
+						return ViewportClient.IsViewModeEnabled(VMI_VisualizeMegaLights);
+					}
+				)
+			),
+			EUserInterfaceActionType::RadioButton,
+			/* bInOpenSubMenuOnClick = */ false,
+			FSlateIcon(FAppStyle::GetAppStyleSetName(), "EditorViewport.VisualizeMegaLightsMode")
 		);
 	}
 
@@ -1184,6 +1408,14 @@ void PopulateViewModesMenu(UToolMenu* InMenu)
 			/* bInOpenSubMenuOnClick = */ false,
 			FSlateIcon(FAppStyle::GetAppStyleSetName(), "EditorViewport.VisualizeActorColorationMode")
 		);
+	}
+
+	{
+		FToolMenuSection& Section =
+			InMenu->AddSection("LevelViewportChannels", LOCTEXT("ChannelsHeader", "Channels"), InsertPosition);
+
+		constexpr bool bUseFullLabel = true;
+		Section.AddEntry(UE::LevelEditor::Private::CreateChannelsSubmenu(LevelViewport.ToWeakPtr(), bUseFullLabel));
 	}
 
 	{
@@ -1405,293 +1637,6 @@ FToolMenuEntry CreateShowFoliageSubmenu()
 		),
 		false,
 		FSlateIcon(FAppStyle::Get().GetStyleSetName(), "ShowFlagsMenu.SubMenu.FoliageTypes")
-	);
-}
-
-FToolMenuEntry CreateShowHLODsSubmenu()
-{
-	// This is a dynamic entry so we can skip adding the submenu if the context
-	// indicates that the viewport's world isn't partitioned.
-	return FToolMenuEntry::InitDynamicEntry(
-		"ShowHLODsDynamic",
-		FNewToolMenuSectionDelegate::CreateLambda(
-			[](FToolMenuSection& InDynamicSection) -> void
-			{
-				TSharedPtr<::SLevelViewport> Viewport = ULevelViewportContext::GetLevelViewport(InDynamicSection);
-				if (!Viewport)
-				{
-					return;
-				}
-
-				UWorld* World = Viewport->GetWorld();
-				if (!World)
-				{
-					return;
-				}
-
-				// Only add this submenu for partitioned worlds.
-				if (!World->IsPartitionedWorld())
-				{
-					return;
-				}
-
-				InDynamicSection.AddSubMenu(
-					"ShowHLODsMenu",
-					LOCTEXT("ShowHLODsMenu", "HLODs"),
-					LOCTEXT("ShowHLODsMenu_ToolTip", "Settings for HLODs in editor"),
-					FNewToolMenuDelegate::CreateLambda(
-						[](UToolMenu* Submenu)
-						{
-							TSharedPtr<::SLevelViewport> Viewport = ULevelViewportContext::GetLevelViewport(Submenu);
-							if (!Viewport)
-							{
-								return;
-							}
-
-							UWorld* World = Viewport->GetWorld();
-							UWorldPartition* WorldPartition = World ? World->GetWorldPartition() : nullptr;
-							if (!WorldPartition)
-							{
-								return;
-							}
-
-							IWorldPartitionEditorModule* WorldPartitionEditorModule =
-								FModuleManager::GetModulePtr<IWorldPartitionEditorModule>("WorldPartitionEditor");
-							if (!WorldPartitionEditorModule)
-							{
-								return;
-							}
-
-							FText HLODInEditorDisallowedReason;
-							const bool bHLODInEditorAllowed =
-								WorldPartitionEditorModule->IsHLODInEditorAllowed(World, &HLODInEditorDisallowedReason);
-
-							// Show HLODs
-							{
-								FToolUIAction UIAction;
-								UIAction.ExecuteAction = FToolMenuExecuteAction::CreateLambda(
-									[WorldPartitionEditorModule](const FToolMenuContext& InContext)
-									{
-										WorldPartitionEditorModule->SetShowHLODsInEditor(
-											!WorldPartitionEditorModule->GetShowHLODsInEditor()
-										);
-									}
-								);
-								UIAction.CanExecuteAction = FToolMenuCanExecuteAction::CreateLambda(
-									[bHLODInEditorAllowed](const FToolMenuContext& InContext)
-									{
-										return bHLODInEditorAllowed;
-									}
-								);
-								UIAction.GetActionCheckState = FToolMenuGetActionCheckState::CreateLambda(
-									[WorldPartitionEditorModule](const FToolMenuContext& InContext)
-									{
-										return WorldPartitionEditorModule->GetShowHLODsInEditor()
-												 ? ECheckBoxState::Checked
-												 : ECheckBoxState::Unchecked;
-									}
-								);
-								FToolMenuEntry MenuEntry = FToolMenuEntry::InitMenuEntry(
-									"ShowHLODs",
-									LOCTEXT("ShowHLODs", "Show HLODs"),
-									bHLODInEditorAllowed ? LOCTEXT("ShowHLODsToolTip", "Show/Hide HLODs")
-														 : HLODInEditorDisallowedReason,
-									FSlateIcon(),
-									UIAction,
-									EUserInterfaceActionType::ToggleButton
-								);
-								Submenu->AddMenuEntry(NAME_None, MenuEntry);
-							}
-
-							// Show HLODs Over Loaded Regions
-							{
-								FToolUIAction UIAction;
-								UIAction.ExecuteAction = FToolMenuExecuteAction::CreateLambda(
-									[WorldPartitionEditorModule](const FToolMenuContext& InContext)
-									{
-										WorldPartitionEditorModule->SetShowHLODsOverLoadedRegions(
-											!WorldPartitionEditorModule->GetShowHLODsOverLoadedRegions()
-										);
-									}
-								);
-								UIAction.CanExecuteAction = FToolMenuCanExecuteAction::CreateLambda(
-									[bHLODInEditorAllowed](const FToolMenuContext& InContext)
-									{
-										return bHLODInEditorAllowed;
-									}
-								);
-								UIAction.GetActionCheckState = FToolMenuGetActionCheckState::CreateLambda(
-									[WorldPartitionEditorModule](const FToolMenuContext& InContext)
-									{
-										return WorldPartitionEditorModule->GetShowHLODsOverLoadedRegions()
-												 ? ECheckBoxState::Checked
-												 : ECheckBoxState::Unchecked;
-									}
-								);
-								FToolMenuEntry ShowHLODsEntry = FToolMenuEntry::InitMenuEntry(
-									"ShowHLODsOverLoadedRegions",
-									LOCTEXT("ShowHLODsOverLoadedRegions", "Show HLODs Over Loaded Regions"),
-									bHLODInEditorAllowed
-										? LOCTEXT("ShowHLODsOverLoadedRegions_ToolTip", "Show/Hide HLODs over loaded actors or regions")
-										: HLODInEditorDisallowedReason,
-									FSlateIcon(),
-									UIAction,
-									EUserInterfaceActionType::ToggleButton
-								);
-								Submenu->AddMenuEntry(NAME_None, ShowHLODsEntry);
-							}
-
-							// Min/Max Draw Distance
-							{
-								const double MinDrawDistanceMinValue = 0;
-								const double MinDrawDistanceMaxValue = 102400;
-
-								const double MaxDrawDistanceMinValue = 0;
-								const double MaxDrawDistanceMaxValue = 1638400;
-
-								// double SLevelViewportToolBar::OnGetHLODInEditorMinDrawDistanceValue() const
-								auto OnGetHLODInEditorMinDrawDistanceValue = []() -> double
-								{
-									IWorldPartitionEditorModule* WorldPartitionEditorModule =
-										FModuleManager::GetModulePtr<IWorldPartitionEditorModule>("WorldPartitionEditor");
-									return WorldPartitionEditorModule
-											 ? WorldPartitionEditorModule->GetHLODInEditorMinDrawDistance()
-											 : 0;
-								};
-
-								// void SLevelViewportToolBar::OnHLODInEditorMinDrawDistanceValueChanged(double NewValue) const
-								auto OnHLODInEditorMinDrawDistanceValueChanged = [](double NewValue) -> void
-								{
-									IWorldPartitionEditorModule* WorldPartitionEditorModule =
-										FModuleManager::GetModulePtr<IWorldPartitionEditorModule>("WorldPartitionEditor");
-									if (WorldPartitionEditorModule)
-									{
-										WorldPartitionEditorModule->SetHLODInEditorMinDrawDistance(NewValue);
-										GEditor->RedrawLevelEditingViewports(true);
-									}
-								};
-
-								TSharedRef<SSpinBox<double>> MinDrawDistanceSpinBox =
-									SNew(SSpinBox<double>)
-										.MinValue(MinDrawDistanceMinValue)
-										.MaxValue(MinDrawDistanceMaxValue)
-										.IsEnabled(bHLODInEditorAllowed)
-										.Value_Lambda(OnGetHLODInEditorMinDrawDistanceValue)
-										.OnValueChanged_Lambda(OnHLODInEditorMinDrawDistanceValueChanged)
-										.ToolTipText(
-											bHLODInEditorAllowed
-												? LOCTEXT(
-													  "HLODsInEditor_MinDrawDistance_Tooltip",
-													  "Sets the minimum distance at which HLOD will be rendered"
-												  )
-												: HLODInEditorDisallowedReason
-										)
-										.OnBeginSliderMovement_Lambda(
-											[]()
-											{
-												// Disable Slate throttling during slider drag to ensure immediate updates while moving the slider.
-												FSlateThrottleManager::Get().DisableThrottle(true);
-											}
-										)
-										.OnEndSliderMovement_Lambda(
-											[](double)
-											{
-												FSlateThrottleManager::Get().DisableThrottle(false);
-											}
-										);
-
-								// double SLevelViewportToolBar::OnGetHLODInEditorMaxDrawDistanceValue() const
-								auto OnGetHLODInEditorMaxDrawDistanceValue = []() -> double
-								{
-									IWorldPartitionEditorModule* WorldPartitionEditorModule =
-										FModuleManager::GetModulePtr<IWorldPartitionEditorModule>("WorldPartitionEditor");
-									return WorldPartitionEditorModule
-											 ? WorldPartitionEditorModule->GetHLODInEditorMaxDrawDistance()
-											 : 0;
-								};
-
-								// void SLevelViewportToolBar::OnHLODInEditorMaxDrawDistanceValueChanged(double NewValue) const
-								auto OnHLODInEditorMaxDrawDistanceValueChanged = [](double NewValue) -> void
-								{
-									IWorldPartitionEditorModule* WorldPartitionEditorModule =
-										FModuleManager::GetModulePtr<IWorldPartitionEditorModule>("WorldPartitionEditor");
-									if (WorldPartitionEditorModule)
-									{
-										WorldPartitionEditorModule->SetHLODInEditorMaxDrawDistance(NewValue);
-										GEditor->RedrawLevelEditingViewports(true);
-									}
-								};
-
-								TSharedRef<SSpinBox<double>> MaxDrawDistanceSpinBox =
-									SNew(SSpinBox<double>)
-										.MinValue(MaxDrawDistanceMinValue)
-										.MaxValue(MaxDrawDistanceMaxValue)
-										.IsEnabled(bHLODInEditorAllowed)
-										.Value_Lambda(OnGetHLODInEditorMaxDrawDistanceValue)
-										.OnValueChanged_Lambda(OnHLODInEditorMaxDrawDistanceValueChanged)
-										.ToolTipText(
-											bHLODInEditorAllowed
-												? LOCTEXT(
-													  "HLODsInEditor_MaxDrawDistance_Tooltip", "Sets the maximum distance at which HLODs will be rendered (0.0 means infinite)"
-												  )
-												: HLODInEditorDisallowedReason
-										)
-										.OnBeginSliderMovement_Lambda(
-											[]()
-											{
-												// Disable Slate throttling during slider drag to ensure immediate updates while moving the slider.
-												FSlateThrottleManager::Get().DisableThrottle(true);
-											}
-										)
-										.OnEndSliderMovement_Lambda(
-											[](double)
-											{
-												FSlateThrottleManager::Get().DisableThrottle(false);
-											}
-										);
-
-								auto CreateDrawDistanceWidget = [](TSharedRef<SSpinBox<double>> InSpinBoxWidget)
-								{
-									// clang-format off
-									return SNew(SBox)
-										.HAlign(HAlign_Right)
-										[
-											SNew(SBox)
-										  .Padding(FMargin(0.0f, 0.0f, 0.0f, 0.0f))
-										  .WidthOverride(100.0f)
-											[
-												SNew(SBorder)
-												.BorderImage(FAppStyle::Get().GetBrush("Menu.WidgetBorder"))
-												.Padding(FMargin(1.0f))
-												[
-													InSpinBoxWidget
-												]
-											]
-										];
-									// clang-format on
-								};
-
-								FToolMenuEntry MinDrawDistanceMenuEntry = FToolMenuEntry::InitWidget(
-									"Min Draw Distance",
-									CreateDrawDistanceWidget(MinDrawDistanceSpinBox),
-									LOCTEXT("MinDrawDistance", "Min Draw Distance")
-								);
-								Submenu->AddMenuEntry(NAME_None, MinDrawDistanceMenuEntry);
-
-								FToolMenuEntry MaxDrawDistanceMenuEntry = FToolMenuEntry::InitWidget(
-									"Max Draw Distance",
-									CreateDrawDistanceWidget(MaxDrawDistanceSpinBox),
-									LOCTEXT("MaxDrawDistance", "Max Draw Distance")
-								);
-								Submenu->AddMenuEntry(NAME_None, MaxDrawDistanceMenuEntry);
-							}
-						}
-					),
-					false,
-					FSlateIcon(FAppStyle::Get().GetStyleSetName(), "ShowFlagsMenu.SubMenu.HLODs")
-				);
-			}
-		)
 	);
 }
 
@@ -1936,6 +1881,29 @@ FToolMenuEntry CreateShowStatsSubmenu(bool bInAddToggleStatsCheckbox, TAttribute
 }
 #endif
 
+FToolMenuEntry CreateDynamicChannelsSubmenu()
+{
+	// This has to be a dynamic entry for the ViewModes submenu's label to be able to access the context.
+	return FToolMenuEntry::InitDynamicEntry(
+		"DynamicChannels",
+		FNewToolMenuSectionDelegate::CreateLambda(
+			[](FToolMenuSection& InDynamicSection) -> void
+			{
+				if (ULevelViewportContext* const LevelViewportContext = InDynamicSection.FindContext<ULevelViewportContext>())
+				{
+					constexpr bool bUseFullLabel = false;
+					FToolMenuEntry& Entry = InDynamicSection.AddEntry(UE::LevelEditor::Private::CreateChannelsSubmenu(LevelViewportContext->LevelViewport, bUseFullLabel));
+					Entry.Visibility = TAttribute<bool>::CreateLambda([]
+					{
+						return (bool)GetDefault<ULevelEditorViewportSettings>()->bShowChannelsInToolbar;
+					});
+					Entry.ToolBarData.ResizeParams.ClippingPriority = 800;
+				}
+			}
+		)
+	);
+}
+
 FToolMenuEntry CreateShowSubmenu()
 {
 	return UE::UnrealEd::CreateShowSubmenu(
@@ -1970,13 +1938,6 @@ FToolMenuEntry CreateShowSubmenu()
 					ShowFoliageSubmenu.Label = LOCTEXT("ShowFoliageLabel", "Foliage");
 					ShowFoliageSubmenu.InsertPosition.Position = EToolMenuInsertType::First;
 					AllShowFlagsSection.AddEntry(ShowFoliageSubmenu);
-				}
-
-				// Show HLODs
-				{
-					FToolMenuEntry ShowHLODSubmenu = CreateShowHLODsSubmenu();
-					ShowHLODSubmenu.InsertPosition.Position = EToolMenuInsertType::First;
-					AllShowFlagsSection.AddEntry(ShowHLODSubmenu);
 				}
 
 				// Show Layers
@@ -2065,23 +2026,24 @@ FToolMenuEntry CreateFeatureLevelPreviewSubmenu()
 						FText::FromString(PlatformName.ToString()),
 						FText(),
 						FNewToolMenuDelegate::CreateLambda(
-							[CommandList, CommandListJson](UToolMenu* InSubMenu)
+							[CommandList, CommandListJson, PlatformName](UToolMenu* InSubMenu)
 							{
 								for (const FLevelEditorCommands::PreviewPlatformCommand& Command : CommandList)
 								{
 									FToolMenuSection& Section = InSubMenu->FindOrAddSection(
 										Command.SectionName,
-										FText::Format(LOCTEXT("PreviewJson", "{0}"), FText::FromName(Command.SectionName))
+										FText::Format(LOCTEXT("PreviewShaderPlatform", "{0}"), FText::FromName(Command.SectionName))
 									);
 									Section.AddMenuEntry(Command.CommandInfo);
 								}
 
-								if (CommandListJson != nullptr)
+								bool bJsonPreviewEnabled = FLevelEditorActionCallbacks::IsPreviewJsonVisible(PlatformName) || FLevelEditorActionCallbacks::IsGeneratePreviewJsonVisible(PlatformName);
+								if (bJsonPreviewEnabled && CommandListJson != nullptr)
 								{
 									FToolMenuSection& SectionJson = InSubMenu->FindOrAddSection(
 										"PreviewWithJson", LOCTEXT("PreviewWithJsonLabel", "Preview With Json")
 									);
-									TMap<FName, TArray<TSharedPtr<FUICommandInfo>>> SectionNameToCommandList;
+									TArray < TSharedPtr<FUICommandInfo>> CommandArray;
 									for (const FLevelEditorCommands::PreviewPlatformCommand& PreviewJsonPlatform :
 										 *CommandListJson)
 									{
@@ -2091,35 +2053,29 @@ FToolMenuEntry CreateFeatureLevelPreviewSubmenu()
 										}
 										else
 										{
-											SectionNameToCommandList.FindOrAdd(PreviewJsonPlatform.SectionName)
-												.Add(PreviewJsonPlatform.CommandInfo);
+											CommandArray.Add(PreviewJsonPlatform.CommandInfo);
 										}
 									}
 
-									for (auto Iter = SectionNameToCommandList.CreateConstIterator(); Iter; ++Iter)
-									{
-										FName SectionName = Iter.Key();
-										const TArray<TSharedPtr<FUICommandInfo>>& CommandListValue = Iter.Value();
-										SectionJson.AddSubMenu(
-											SectionName,
-											FText::Format(
-												LOCTEXT("PreviewJsonLabel", "Preview {0}"), FText::FromName(SectionName)
-											),
-											FText::Format(
-												LOCTEXT("PreviewJsonTooltip", "Preview {0}"), FText::FromName(SectionName)
-											),
-											FNewToolMenuDelegate::CreateLambda(
-												[CommandListValue](UToolMenu* InSubMenu)
+									SectionJson.AddSubMenu(
+										PlatformName,
+										FText::Format(
+											LOCTEXT("PreviewJsonLabel", "Preview {0} with Json"), FText::FromName(PlatformName)
+										),
+										FText::Format(
+											LOCTEXT("PreviewJsonTooltip", "Preview {0} with Json"), FText::FromName(PlatformName)
+										),
+										FNewToolMenuDelegate::CreateLambda(
+											[CommandArray](UToolMenu* InSubMenu)
+											{
+												FToolMenuSection& Section = InSubMenu->AddSection(NAME_None);
+												for (const TSharedPtr<FUICommandInfo>& Command : CommandArray)
 												{
-													FToolMenuSection& Section = InSubMenu->AddSection(NAME_None);
-													for (const TSharedPtr<FUICommandInfo>& Command : CommandListValue)
-													{
-														Section.AddMenuEntry(Command);
-													}
+													Section.AddMenuEntry(Command);
 												}
-											)
-										);
-									}
+											}
+										)
+									);
 								}
 							}
 						)
@@ -2182,8 +2138,10 @@ FToolMenuEntry CreatePerformanceAndScalabilitySubmenu()
 						UnnamedSection.AddEntry(UE::UnrealEd::CreateRemoveRealtimeOverrideEntry(Context->Viewport));
 					}
 
-					FToolMenuEntry& MenuEntry = UnnamedSection.AddMenuEntry(FLevelViewportCommands::Get().ToggleAllowConstrainedAspectRatioInPreview);
-					MenuEntry.SetShowInToolbarTopLevel(true);
+					FToolMenuEntry& MenuEntryAllowConstrainedAspectRatio = UnnamedSection.AddMenuEntry(FLevelViewportCommands::Get().ToggleAllowConstrainedAspectRatioInPreview);
+					MenuEntryAllowConstrainedAspectRatio.SetShowInToolbarTopLevel(true);
+					FToolMenuEntry& MenuEntryFlipConstrainedAspectRatio = UnnamedSection.AddMenuEntry(FLevelViewportCommands::Get().ToggleFlipConstrainedAspectRatioInPreview);
+					MenuEntryFlipConstrainedAspectRatio.SetShowInToolbarTopLevel(true);
 				}
 
 				{
@@ -2223,9 +2181,11 @@ FToolMenuEntry CreatePIEPerformanceAndScalabilitySubmenu()
 				{
 					FToolMenuSection& UnnamedSection = Submenu->FindOrAddSection(NAME_None);
 
-					FToolMenuEntry& MenuEntry = UnnamedSection.AddMenuEntry(FLevelViewportCommands::Get().ToggleAllowConstrainedAspectRatioInPreview);
-					MenuEntry.SetShowInToolbarTopLevel(true);
-					
+					FToolMenuEntry& MenuEntryAllowConstrainedAspectRatio = UnnamedSection.AddMenuEntry(FLevelViewportCommands::Get().ToggleAllowConstrainedAspectRatioInPreview);
+					MenuEntryAllowConstrainedAspectRatio.SetShowInToolbarTopLevel(true);
+					FToolMenuEntry& MenuEntryAllowFlipConstrainedAspectRatio = UnnamedSection.AddMenuEntry(FLevelViewportCommands::Get().ToggleFlipConstrainedAspectRatioInPreview);
+					MenuEntryAllowFlipConstrainedAspectRatio.SetShowInToolbarTopLevel(true);
+
 					UnnamedSection.AddEntry(UE::UnrealEd::CreateResetScalabilitySubmenu());
 				}
 
@@ -2608,6 +2568,11 @@ FToolMenuEntry CreatePIESettingsSubmenu()
 							BuildPIEVolumeControlCustomWidget(Context->LevelViewport),
 							LOCTEXT("PIEVolumeControlLabel", "Volume")
 						));
+						FToolMenuEntry EditorShortcutsEntry = FToolMenuEntry::InitMenuEntry(FLevelViewportCommands::Get().EnableEditorShortcutsInPIE,
+							TAttribute<FText>(), TAttribute<FText>(),
+							FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.BrowseViewportControls"));
+						EditorShortcutsEntry.SetShowInToolbarTopLevel(true);
+						SettingsSection.AddEntry(EditorShortcutsEntry);
 					}
 					
 					// Viewport advanced settings
@@ -3107,6 +3072,87 @@ void ExtendTransformSubmenu(FName InTransformSubmenuName)
 		SelectionSection.AddMenuEntry(FLevelEditorCommands::Get().TransparentBoxSelect);
 		SelectionSection.AddMenuEntry(FLevelEditorCommands::Get().ShowSelectionSubcomponents);
 		SelectionSection.AddMenuEntry(FLevelEditorCommands::Get().EnableViewportHoverFeedback);
+
+		// Marquee selection options
+		{
+			FToolMenuEntry& MarqueeMode = SelectionSection.AddSubMenu(
+				"StrictBoxSelect", // Overwrite the other setting
+				LOCTEXT("MarqueeSelectionLabel", "Marquee Selection"),
+				LOCTEXT("MarqueeSelectionTooltip", "Define how objects are selected by marquee selection"),
+				FNewToolMenuDelegate::CreateLambda(
+					[](UToolMenu* Menu)
+					{
+						FProperty* Property = ULevelEditorViewportSettings::StaticClass()->FindPropertyByName(
+							GET_MEMBER_NAME_CHECKED(ULevelEditorViewportSettings, MarqueeSelectionMode)
+						);
+						if (!Property || !Property->IsA<FEnumProperty>())
+						{
+							return;
+						}
+
+						FEnumProperty* EnumProperty = StaticCast<FEnumProperty*>(Property);
+						UEnum* Enum = EnumProperty->GetEnum();
+						if (!Enum)
+						{
+							return;
+						}
+
+						TWeakObjectPtr<UEnum> WeakEnum = Enum;
+
+						FToolMenuSection& Section = Menu->AddSection("Mode", LOCTEXT("MarqueeModeSection", "Mode"));
+
+						const int32 MaxIndex = Enum->NumEnums() - (Enum->ContainsExistingMax() ? 1 : 0);
+						for (int32 Index = 0; Index < MaxIndex; Index++)
+						{
+							Section.AddMenuEntry(
+								NAME_None,
+								Enum->GetDisplayNameTextByIndex(Index),
+								Enum->GetToolTipTextByIndex(Index),
+								FSlateIcon(),
+								FUIAction(
+									FExecuteAction::CreateLambda(
+										[WeakEnum, Index]
+										{
+											if (UEnum* Enum = WeakEnum.Get())
+											{
+												ULevelEditorViewportSettings* Settings =
+													GetMutableDefault<ULevelEditorViewportSettings>();
+												Settings->MarqueeSelectionMode =
+													static_cast<EMarqueeSelectionMode>(Enum->GetValueByIndex(Index));
+												Settings->SaveConfig();
+											}
+										}
+									),
+									FCanExecuteAction(),
+									FIsActionChecked::CreateLambda(
+										[WeakEnum, Index]
+										{
+											if (UEnum* Enum = WeakEnum.Get())
+											{
+												const ULevelEditorViewportSettings* Settings =
+													GetDefault<ULevelEditorViewportSettings>();
+												return Settings->MarqueeSelectionMode
+													== static_cast<EMarqueeSelectionMode>(Enum->GetValueByIndex(Index));
+											}
+											return false;
+										}
+									)
+								),
+								EUserInterfaceActionType::RadioButton
+							);
+						}
+					}
+				)
+
+			);
+			MarqueeMode.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.StrictBoxSelect");
+			MarqueeMode.InsertPosition = FToolMenuInsert("TransparentBoxSelect", EToolMenuInsertType::Before);
+			MarqueeMode.Visibility = TAttribute<bool>::CreateLambda([]()
+			{
+				// ITF Drag Tools are automatically enabled by new TRS Gizmos
+				return GLevelEditorModeTools().GetInteractiveToolsContext()->UsesViewportInteractions();
+			});
+		}
 	}
 }
 

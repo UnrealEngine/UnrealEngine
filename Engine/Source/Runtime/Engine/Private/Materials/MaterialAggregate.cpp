@@ -14,37 +14,6 @@
 
 #if WITH_EDITOR
 
-EMaterialAggregateAttributeType MaterialValueTypeToMaterialAggregateAttributeType(EMaterialValueType Type)
-{
-	switch (Type)
-	{
-		case MCT_Float:
-			// FMaterialAttributeDefinitionMap::InitializeAttributeMap treats Float as Float1. This is a known bug,
-			// but fixing it would require resaving all materials because component masks are cached. This would cause the
-			// old trnaslator to generate an error about "not enough components".
-			// Fallthrough
-		case MCT_Float1: return EMaterialAggregateAttributeType::Float1;
-		case MCT_Float2: return EMaterialAggregateAttributeType::Float2;
-		case MCT_Float3: return EMaterialAggregateAttributeType::Float3;
-		case MCT_Float4: return EMaterialAggregateAttributeType::Float4;
-	
-		case MCT_UInt:
-		case MCT_UInt1: return EMaterialAggregateAttributeType::UInt1;
-		case MCT_UInt2: return EMaterialAggregateAttributeType::UInt2;
-		case MCT_UInt3: return EMaterialAggregateAttributeType::UInt3;
-		case MCT_UInt4: return EMaterialAggregateAttributeType::UInt4;
-
-		case MCT_Bool: return EMaterialAggregateAttributeType::Bool1;
-
-		case MCT_ShadingModel: return EMaterialAggregateAttributeType::ShadingModel;
-		case MCT_MaterialAttributes: return EMaterialAggregateAttributeType::MaterialAttributes;
-	
-		default:
-			checkf(false, TEXT("This material value type '%d' cannot be expressed to a material aggregate attribute type."), (int32)Type);
-			return {};
-	}
-}
-
 EMaterialValueType FMaterialAggregateAttribute::ToMaterialValueType() const
 {
 	switch (Type)
@@ -64,10 +33,13 @@ EMaterialValueType FMaterialAggregateAttribute::ToMaterialValueType() const
 		case EMaterialAggregateAttributeType::Float3: return MCT_Float3;
 		case EMaterialAggregateAttributeType::Float4: return MCT_Float4;
 		
+		case EMaterialAggregateAttributeType::Normal: return MCT_Float3;
 		case EMaterialAggregateAttributeType::ShadingModel: return MCT_ShadingModel;
 		case EMaterialAggregateAttributeType::MaterialAttributes: return MCT_MaterialAttributes;
+		case EMaterialAggregateAttributeType::SubstrateData: return MCT_Substrate;
+
 		case EMaterialAggregateAttributeType::Aggregate:
-			return Aggregate.Get() == UMaterialAggregate::GetMaterialAttributes() ? MCT_MaterialAttributes : MCT_Unknown;
+			return Aggregate.Get() == MaterialAttributesAggregate::Get() ? MCT_MaterialAttributes : MCT_Unknown;
 		
 		default:
 			checkNoEntry();
@@ -132,35 +104,131 @@ static void ClearCyclicDependencies(UMaterialAggregate* Aggregate, bool bDisplay
 	}
 }
 
-static FMaterialAggregateAttribute MakeAttributeFromMaterialProperty(EMaterialProperty Property)
+int32 UMaterialAggregate::FindAttributeIndexByName(FName Name) const
+{
+	// @massimo.tristano We might want to make this constant time
+	return Attributes.IndexOfByPredicate([Name](const FMaterialAggregateAttribute& Attribute)
+	{
+		return Attribute.Name.IsEqual(Name, ENameCase::CaseSensitive);
+	});
+}
+
+void UMaterialAggregate::PostLoad()
+{
+	ClearCyclicDependencies(this, false);
+
+	Super::PostLoad();
+}
+
+void UMaterialAggregate::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+{
+	Super::PostEditChangeProperty(PropertyChangedEvent);
+	
+	if (!(PropertyChangedEvent.ChangeType & EPropertyChangeType::ValueSet))
+	{
+		return;
+	}
+
+	const FName PropertyName = PropertyChangedEvent.Property ? PropertyChangedEvent.Property->GetFName() : NAME_None;
+	
+	if (PropertyName == GET_MEMBER_NAME_CHECKED(FMaterialAggregateAttribute, Type))
+	{
+		for (FMaterialAggregateAttribute& Attr : Attributes)
+		{
+			if (Attr.Type != EMaterialAggregateAttributeType::Aggregate)
+			{
+				Attr.Aggregate = nullptr;
+			}
+		}
+	}
+	else if (PropertyName == GET_MEMBER_NAME_CHECKED(FMaterialAggregateAttribute, Aggregate))
+	{
+		ClearCyclicDependencies(this, true);
+	}
+}
+
+#endif // #if WITH_EDITOR
+
+#if WITH_EDITOR
+namespace MaterialAttributesAggregate
+{
+
+static EMaterialAggregateAttributeType MaterialValueTypeToMaterialAggregateAttributeType(EMaterialValueType Type)
+{
+	switch (Type)
+	{
+		case MCT_Float:
+			// FMaterialAttributeDefinitionMap::InitializeAttributeMap treats Float as Float1. This is a known bug,
+			// but fixing it would require resaving all materials because component masks are cached. This would cause the
+			// old trnaslator to generate an error about "not enough components".
+			// Fallthrough
+		case MCT_Float1: return EMaterialAggregateAttributeType::Float1;
+		case MCT_Float2: return EMaterialAggregateAttributeType::Float2;
+		case MCT_Float3: return EMaterialAggregateAttributeType::Float3;
+		case MCT_Float4: return EMaterialAggregateAttributeType::Float4;
+	
+		case MCT_UInt:
+		case MCT_UInt1: return EMaterialAggregateAttributeType::UInt1;
+		case MCT_UInt2: return EMaterialAggregateAttributeType::UInt2;
+		case MCT_UInt3: return EMaterialAggregateAttributeType::UInt3;
+		case MCT_UInt4: return EMaterialAggregateAttributeType::UInt4;
+
+		case MCT_Bool: return EMaterialAggregateAttributeType::Bool1;
+
+		case MCT_ShadingModel: return EMaterialAggregateAttributeType::ShadingModel;
+		case MCT_MaterialAttributes: return EMaterialAggregateAttributeType::MaterialAttributes;
+		case MCT_Substrate: return EMaterialAggregateAttributeType::SubstrateData;
+
+		default:
+			checkf(false, TEXT("This material value type '%d' cannot be expressed to a material aggregate attribute type."), (int32)Type);
+			return {};
+	}
+}
+
+static EMaterialAggregateAttributeType GetPropertyType(EMaterialProperty Property)
+{
+	switch (Property)
+	{
+		case MP_Normal: return EMaterialAggregateAttributeType::Normal;
+		case MP_SubsurfaceColor: return EMaterialAggregateAttributeType::Float4;
+		default: return MaterialValueTypeToMaterialAggregateAttributeType(FMaterialAttributeDefinitionMap::GetValueType(Property));
+	}
+}
+
+static FMaterialAggregateAttribute MakeAttributeFromProperty(EMaterialProperty Property)
 { 
 	FMaterialAggregateAttribute Attribute;
-	Attribute.Name = (Property == MP_SubsurfaceColor) ? TEXT("Subsurface") : *FMaterialAttributeDefinitionMap::GetAttributeName(Property);
-	Attribute.Type = MaterialValueTypeToMaterialAggregateAttributeType((Property == MP_SubsurfaceColor) ? MCT_Float4 : FMaterialAttributeDefinitionMap::GetValueType(Property));
+	Attribute.Name = FName(FMaterialAttributeDefinitionMap::GetAttributeName(Property));
+	Attribute.Type = GetPropertyType(Property);
 	
-	//ShadingModel defaults to 0, i.e. unlit. This is overriden for the old material system via editor only data, but we can't access that here so we force the value to Lit(1.0)
-	Attribute.DefaultValue = (Property == MP_ShadingModel) ? FVector4f(1.0f, 0.0f, 0.0f, 0.0f) : FMaterialAttributeDefinitionMap::GetDefaultValue(Property);
+	// ShadingModel defaults to 0, i.e. unlit. This is overriden for the old material system via editor only data, but we can't access that here so we force the value to Lit(1.0)
+	Attribute.DefaultValue = (Property == MP_ShadingModel) ? FVector4f(1.0f, 0.0f, 0.0f, 0.0f) : FMaterialAttributeDefinitionMap::GetDefaultValue(Property); // Should that be changed for substrate?
 	
 	return Attribute;
 }
 
-struct FMaterialAttributePropertyIndexMap
+struct FAttributePropertyIndexMap
 {
+	static const uint32 NumMaxCustomizedUVs = 8;
+
 	// Constant time lookups for Property/Index mapping
 	EMaterialProperty IndexToProperty[MP_MAX];
+
+	//
 	int PropertyToIndex[MP_MAX];
 
+	//
 	int NumAttributes = 0;
 
-	static const FMaterialAttributePropertyIndexMap& Get()
+	static const FAttributePropertyIndexMap& Get()
 	{
-		static const FMaterialAttributePropertyIndexMap MaterialAttributeProperties;
-		return MaterialAttributeProperties;
+		static const FAttributePropertyIndexMap Instance;
+		return Instance;
 	}
 
 	// This map is the ground truth for which material properties we compile in the new compiler.
 	// Dynamically extendable whilst retaining constant time referencing.
-	FMaterialAttributePropertyIndexMap()
+	FAttributePropertyIndexMap()
 	{
 		//Initialise all empty values to defaults so we aren't referencing incorrect data after creating the maps
 		for (int32 ArrayIndex = 0; ArrayIndex < MP_MAX; ArrayIndex++)
@@ -221,89 +289,49 @@ struct FMaterialAttributePropertyIndexMap
 	}
 };
 
-const TConstArrayView<EMaterialProperty> UMaterialAggregate::GetMaterialAttributesProperties()
+const TConstArrayView<EMaterialProperty> GetMaterialProperties()
 {
-	return { FMaterialAttributePropertyIndexMap::Get().IndexToProperty, FMaterialAttributePropertyIndexMap::Get().NumAttributes};
+	const auto& Properties = FAttributePropertyIndexMap::Get();
+	return { Properties.IndexToProperty, Properties.NumAttributes };
 }
 
-const UMaterialAggregate* UMaterialAggregate::GetMaterialAttributes()
+const UMaterialAggregate* Get()
 {
-	static TObjectPtr<UMaterialAggregate> Instance = []
-	{
+	static const TObjectPtr<UMaterialAggregate> Instance = [] () {
 		TObjectPtr<UMaterialAggregate> MA = NewObject<UMaterialAggregate>(GetTransientPackage());
 		MA->Rename(TEXT("MaterialAttributes"));
 		MA->AddToRoot();
-		for (EMaterialProperty Property : GetMaterialAttributesProperties())
+		for (EMaterialProperty Property : GetMaterialProperties())
 		{
-			MA->Attributes.Add(MakeAttributeFromMaterialProperty(Property));
+			MA->Attributes.Add(MakeAttributeFromProperty(Property));
 		}
 		return MA;
 	}();
 	return Instance.Get();
 }
 
-const FMaterialAggregateAttribute* UMaterialAggregate::GetMaterialAttribute(EMaterialProperty Property)
+const FMaterialAggregateAttribute* GetAttribute(EMaterialProperty Property)
 {
-	int32 PropertyIndex = MaterialPropertyToAttributeIndex(Property);
-	if (FMaterialAttributePropertyIndexMap::Get().IsValidIndex(PropertyIndex))
+	int32 PropertyIndex = MaterialPropertyToAttributeIndex( Property);
+	if (FAttributePropertyIndexMap::Get().IsValidIndex(PropertyIndex))
 	{
-		return &GetMaterialAttributes()->Attributes[PropertyIndex];
+		return &Get()->Attributes[PropertyIndex];
 	}
 	return nullptr;
 }
 
-int32 UMaterialAggregate::MaterialPropertyToAttributeIndex(EMaterialProperty Property)
+int32 MaterialPropertyToAttributeIndex(EMaterialProperty Property)
 {
 	check(Property < MP_MAX);
-	return (Property < MP_MAX) ? FMaterialAttributePropertyIndexMap::Get().PropertyToIndex[Property] : INDEX_NONE;
+	return (Property < MP_MAX) ? FAttributePropertyIndexMap::Get().PropertyToIndex[Property] : INDEX_NONE;
 }
 
-EMaterialProperty UMaterialAggregate::AttributeIndexToMaterialProperty(int32 MaterialAttributeIndex)
+EMaterialProperty AttributeIndexToMaterialProperty(int32 MaterialAttributeIndex)
 {
-	ensure(FMaterialAttributePropertyIndexMap::Get().IsValidIndex(MaterialAttributeIndex));
-	return FMaterialAttributePropertyIndexMap::Get().IndexToProperty[MaterialAttributeIndex];
+	ensure(FAttributePropertyIndexMap::Get().IsValidIndex(MaterialAttributeIndex));
+	return FAttributePropertyIndexMap::Get().IndexToProperty[MaterialAttributeIndex];
 }
 
-int32 UMaterialAggregate::FindAttributeIndexByName(FName Name) const
-{
-	return Attributes.IndexOfByPredicate([Name](const FMaterialAggregateAttribute& Attribute)
-	{
-		return Attribute.Name == Name;
-	});
-}
+} // MaterialAttributesAggregate
+#endif // #if WITH_EDITOR
 
-void UMaterialAggregate::PostLoad()
-{
-	ClearCyclicDependencies(this, false);
-
-	Super::PostLoad();
-}
-
-void UMaterialAggregate::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
-{
-	Super::PostEditChangeProperty(PropertyChangedEvent);
-	
-	if (!(PropertyChangedEvent.ChangeType & EPropertyChangeType::ValueSet))
-	{
-		return;
-	}
-
-	const FName PropertyName = PropertyChangedEvent.Property ? PropertyChangedEvent.Property->GetFName() : NAME_None;
-	
-	if (PropertyName == GET_MEMBER_NAME_CHECKED(FMaterialAggregateAttribute, Type))
-	{
-		for (FMaterialAggregateAttribute& Attr : Attributes)
-		{
-			if (Attr.Type != EMaterialAggregateAttributeType::Aggregate)
-			{
-				Attr.Aggregate = nullptr;
-			}
-		}
-	}
-	else if (PropertyName == GET_MEMBER_NAME_CHECKED(FMaterialAggregateAttribute, Aggregate))
-	{
-		ClearCyclicDependencies(this, true);
-	}
-}
-
-#endif // WITH_EDITOR

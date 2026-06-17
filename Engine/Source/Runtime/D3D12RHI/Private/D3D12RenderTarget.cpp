@@ -5,15 +5,13 @@
 	=============================================================================*/
 
 #include "D3D12RHIPrivate.h"
-#include "BatchedElements.h"
-#include "ScreenRendering.h"
 #include "RHIStaticStates.h"
 #include "ResolveShader.h"
-#include "SceneUtils.h"
 #include "PipelineStateCache.h"
 #include "Math/PackedVector.h"
 #include "RHISurfaceDataConversion.h"
 #include "CommonRenderResources.h"
+#include "ProfilingDebugging/RealtimeGPUProfiler.h"
 
 static uint32 D3D12RT_ComputeBytesPerPixel(DXGI_FORMAT Format)
 {
@@ -184,13 +182,6 @@ void FD3D12CommandContext::ResolveTextureUsingShader(
 		// Clear the destination texture.
 		if (bClearDestTexture)
 		{
-		#if (RHI_NEW_GPU_PROFILER == 0)
-			if (IsDefaultContext())
-			{
-				GetParentDevice()->RegisterGPUWork(0);
-			}
-		#endif
-
 			FlushResourceBarriers();
 
 			GraphicsCommandList()->ClearDepthStencilView(DestTextureDSV->GetOfflineCpuHandle(), D3D12_CLEAR_FLAG_DEPTH | D3D12_CLEAR_FLAG_STENCIL, 0, 0, 0, nullptr);
@@ -215,13 +206,6 @@ void FD3D12CommandContext::ResolveTextureUsingShader(
 		// Clear the destination texture.
 		if (bClearDestTexture)
 		{
-		#if (RHI_NEW_GPU_PROFILER == 0)
-			if (IsDefaultContext())
-			{
-				GetParentDevice()->RegisterGPUWork(0);
-			}
-		#endif
-
 			FlushResourceBarriers();
 
 			FLinearColor ClearColor(0, 0, 0, 0);
@@ -309,13 +293,6 @@ static DXGI_FORMAT GetPlaneFormat(DXGI_FORMAT InFormat, uint32 InPlaneSlice)
 void FD3D12CommandContext::ResolveTexture(UE::RHICore::FResolveTextureInfo Info)
 {
 	uint32 GPUIndex = GetGPUIndex();
-
-#if (RHI_NEW_GPU_PROFILER == 0)
-	if (IsDefaultContext())
-	{
-		GetParentDevice()->RegisterGPUWork();
-	}
-#endif
 
 	FD3D12Texture* SourceTexture         = GetD3D12TextureFromRHITexture(Info.SourceTexture, GPUIndex);
 	FD3D12Resource* SourceResource       = SourceTexture->GetResource();
@@ -457,12 +434,7 @@ TRefCountPtr<FD3D12Resource> FD3D12DynamicRHI::GetStagingTexture(FRHITexture* Te
 			Subresource = CalcSubresource(InFlags.GetMip(), bIsTextureArray ? InFlags.GetArrayIndex() : 0, TextureRHI->GetNumMips());
 		}
 
-		D3D12_BOX* RectPtr = nullptr; // API prefers NULL for entire texture.
-		if (Rect.left != 0 || Rect.top != 0 || Rect.right != SourceDesc.Width || Rect.bottom != SourceDesc.Height)
-		{
-			// ..Sub rectangle required, use the D3D12_BOX.
-			RectPtr = &Rect;
-		}
+		const bool bSubrect = (Rect.left != 0 || Rect.top != 0 || Rect.right != SourceDesc.Width || Rect.bottom != SourceDesc.Height);
 
 		D3D12_PLACED_SUBRESOURCE_FOOTPRINT DestFootprint{};
 		DestFootprint.Footprint.Depth = 1;
@@ -479,15 +451,23 @@ TRefCountPtr<FD3D12Resource> FD3D12DynamicRHI::GetStagingTexture(FRHITexture* Te
 		ReadbackHeapDesc = DestFootprint;
 
 		// TODO: transition only subresource not the whole resource
-		RHICmdList.TransitionInternal(FRHITransitionInfo(TextureRHI, ERHIAccess::Unknown, ERHIAccess::CopySrc, EResourceTransitionFlags::IgnoreAfterState));
+		RHICmdList.Transition(FRHITransitionInfo(TextureRHI, ERHIAccess::Unknown, ERHIAccess::CopySrc, EResourceTransitionFlags::IgnoreAfterState));
 
-		RHICmdList.EnqueueLambda([&](FRHICommandList& ExecutingCmdList)
+		RHICmdList.EnqueueLambda(
+		[Texture, GPUIndex, Rect, bSubrect, DestCopyLocation = MoveTemp(DestCopyLocation), SourceCopyLocation = MoveTemp(SourceCopyLocation), TempTexture2D = CopyTemp(TempTexture2D)](FRHICommandList& ExecutingCmdList)
 		{
 			FD3D12CommandContext& Context = FD3D12CommandContext::Get(ExecutingCmdList, GPUIndex);
 
 			//FScopedResourceBarrier ScopeResourceBarrierSource(Context, Texture->GetResource(), &Texture->ResourceLocation, D3D12_RESOURCE_STATE_COPY_SOURCE, SourceCopyLocation.SubresourceIndex);
 			Context.FlushResourceBarriers();
 			// Upload heap doesn't need to transition
+
+			const D3D12_BOX* RectPtr = nullptr; // API prefers NULL for entire texture.
+			if (bSubrect)
+			{
+				// ..Sub rectangle required, use the D3D12_BOX.
+				RectPtr = &Rect;
+			}
 
 			Context.CopyTextureRegionChecked(
 				&DestCopyLocation,
@@ -496,10 +476,12 @@ TRefCountPtr<FD3D12Resource> FD3D12DynamicRHI::GetStagingTexture(FRHITexture* Te
 				&SourceCopyLocation,
 				RectPtr,
 				Texture->GetFormat(),
-				Texture->GetName()
+				TempTexture2D->GetName(),		// DestName
+				Texture->GetName()				// SourceName
 			);
 
 			Context.UpdateResidency(Texture->GetResource());
+			Context.UpdateResidency(TempTexture2D);
 		});
 
 		RHICmdList.TransitionInternal(FRHITransitionInfo(TextureRHI, ERHIAccess::CopySrc, ERHIAccess::Unknown, EResourceTransitionFlags::IgnoreAfterState));
@@ -797,19 +779,20 @@ void FD3D12DynamicRHI::ReadSurfaceDataMSAARaw(FRHITexture* TextureRHI, FIntRect 
 	// Can be optimized by doing all subsamples into a large enough rendertarget in one pass (multiple draw calls)
 	for (uint32 SampleIndex = 0; SampleIndex < NumSamples; ++SampleIndex)
 	{
-		RHICmdList.EnqueueLambda([&](FRHICommandListBase& ExecutingCmdList)
+		RHICmdList.EnqueueLambda(
+		[Texture, GPUIndex, SampleIndex, InRect, Rect, NonMSAADesc, NonMSAATexture2D, NonMSAARTV, StagingTexture2D, DestCopyLocation = MoveTemp(DestCopyLocation), SourceCopyLocation = MoveTemp(SourceCopyLocation)](FRHICommandListBase& ExecutingCmdList) mutable
 		{
 			FD3D12CommandContext& Context = FD3D12CommandContext::Get(ExecutingCmdList, GPUIndex);
 
 			// Resolve the sample to the non-MSAA render target.
 			Context.ResolveTextureUsingShader<FResolveSingleSamplePS>(
-				ResourceCast(TextureRHI->GetTexture2D()),
+				ResourceCast(Texture->GetTexture2D()),
 				NULL,
 				&NonMSAARTV,
 				NULL,
 				NonMSAADesc,
 				FResolveRect(InRect.Min.X, InRect.Min.Y, InRect.Max.X, InRect.Max.Y),
-				FResolveRect(0, 0, SizeX, SizeY),
+				FResolveRect(0, 0, InRect.Width(), InRect.Height()),
 				SampleIndex
 				);
 
@@ -828,7 +811,8 @@ void FD3D12DynamicRHI::ReadSurfaceDataMSAARaw(FRHITexture* TextureRHI, FIntRect 
 				&SourceCopyLocation,
 				&Rect,
 				Texture->GetFormat(),
-				Texture->GetName()
+				StagingTexture2D->GetName(),		// DestName
+				Texture->GetName()					// SourceName
 			);
 
 			Context.UpdateResidency(StagingTexture2D);
@@ -992,7 +976,8 @@ void FD3D12DynamicRHI::RHIReadSurfaceFloatData(FRHITexture* TextureRHI, FIntRect
 	CD3DX12_TEXTURE_COPY_LOCATION SourceCopyLocation(Texture->GetResource()->GetResource(), Subresource);
 
 	FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
-	RHICmdList.EnqueueLambda([&](FRHICommandListBase& ExecutingCmdList)
+	RHICmdList.EnqueueLambda(
+	[Texture, GPUIndex, Rect, DestCopyLocation = MoveTemp(DestCopyLocation), SourceCopyLocation = MoveTemp(SourceCopyLocation), TempTexture2D = CopyTemp(TempTexture2D)](FRHICommandListBase& ExecutingCmdList)
 	{
 		FD3D12CommandContext& Context = FD3D12CommandContext::Get(ExecutingCmdList, GPUIndex);
 
@@ -1011,10 +996,12 @@ void FD3D12DynamicRHI::RHIReadSurfaceFloatData(FRHITexture* TextureRHI, FIntRect
 			&SourceCopyLocation,
 			&Rect,
 			Texture->GetFormat(),
-			Texture->GetName()
+			TempTexture2D->GetName(),		// DestName
+			Texture->GetName()				// SourceName
 		);
 
 		Context.UpdateResidency(Texture->GetResource());
+		Context.UpdateResidency(TempTexture2D);
 	});
 
 	// We need to execute the command list so we can read the data from the map below
@@ -1111,7 +1098,8 @@ void FD3D12DynamicRHI::RHIRead3DSurfaceFloatData(FRHITexture* TextureRHI, FIntRe
 	CD3DX12_TEXTURE_COPY_LOCATION SourceCopyLocation(Texture->GetResource()->GetResource(), Subresource);
 
 	FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
-	RHICmdList.EnqueueLambda([&](FRHICommandListBase& ExecutingCmdList)
+	RHICmdList.EnqueueLambda(
+	[Texture, GPUIndex, Rect, DestCopyLocation = MoveTemp(DestCopyLocation), SourceCopyLocation = MoveTemp(SourceCopyLocation), TempTexture3D = CopyTemp(TempTexture3D)](FRHICommandListBase& ExecutingCmdList)
 	{
 		FD3D12CommandContext& Context = FD3D12CommandContext::Get(ExecutingCmdList, GPUIndex);
 
@@ -1130,10 +1118,12 @@ void FD3D12DynamicRHI::RHIRead3DSurfaceFloatData(FRHITexture* TextureRHI, FIntRe
 			&SourceCopyLocation,
 			&Rect,
 			Texture->GetFormat(),
-			Texture->GetName()
+			TempTexture3D->GetName(),		// DestName
+			Texture->GetName()				// SourceName
 		);
 
 		Context.UpdateResidency(Texture->GetResource());
+		Context.UpdateResidency(TempTexture3D);
 	});
 
 	// We need to execute the command list so we can read the data from the map below

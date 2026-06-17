@@ -3,6 +3,7 @@
 #include "MetasoundGeneratorBuilder.h"
 
 #include "AudioParameter.h"
+#include "MetasoundChannelAgnosticType.h"
 #include "MetasoundDynamicOperatorTransactor.h"
 #include "MetasoundFrontendDataTypeRegistry.h"
 #include "MetasoundOperatorBuilder.h"
@@ -54,7 +55,7 @@ namespace Metasound
 		}
 		else 
 		{
-			UE_LOG(LogMetaSound, Error, TEXT("Failed to build Metasound operator from graph in MetasoundSource [%s]"), *InitParams.AssetPath.ToString());
+			UE_LOGF(LogMetaSound, Error, "Failed to build Metasound operator from graph in MetasoundSource [%ls]", *InitParams.AssetPath.ToString());
 			// Set null generator data to inform that generator failed to build. 
 			// Otherwise, generator will continually wait for a new generator.
 			Generator->SetPendingGraphBuildFailed();
@@ -138,6 +139,26 @@ namespace Metasound
 
 	namespace GeneratorBuilder
 	{
+		TOptional<FChannelAgnosticTypeReadRef> FindOutputChannelAgnostic(const TArray<FVertexName>& InAudioVertexNames, const FVertexInterfaceData& InVertexData, const FOperatorSettings& InOperatorSettings, const FTopLevelAssetPath& InAssetPath)
+		{
+			const FOutputVertexInterfaceData& OutputVertexData = InVertexData.GetOutputs();
+
+			for (const FVertexName& AudioOutputName : InAudioVertexNames)
+			{
+				if (OutputVertexData.IsVertexBound(AudioOutputName))
+				{
+					if (const FAnyDataReference* Ref = OutputVertexData.FindDataReference(AudioOutputName))
+					{
+						if (IsCastable(Ref->GetDataTypeName(), GetMetasoundDataTypeName<FChannelAgnosticType>()))
+						{
+							return Ref->GetDataReadReference<FChannelAgnosticType>();
+						}
+					}
+				}
+			}
+			return {};
+		}
+		
 		TArray<FAudioBufferReadRef> FindOutputAudioBuffers(const TArray<FVertexName>& InAudioVertexNames, const FVertexInterfaceData& InVertexData, const FOperatorSettings& InOperatorSettings, const FTopLevelAssetPath& InAssetPath)
 		{
 			TArray<FAudioBufferReadRef> OutputBuffers;
@@ -147,11 +168,13 @@ namespace Metasound
 			// Get output audio buffers.
 			for (const FVertexName& AudioOutputName : InAudioVertexNames)
 			{
-				if (!OutputVertexData.IsVertexBound(AudioOutputName))
+				if (const FAnyDataReference* Ref = OutputVertexData.FindDataReference(AudioOutputName))
 				{
-					UE_LOG(LogMetaSound, Warning, TEXT("MetasoundSource [%s] does not contain audio output [%s] in output"), *InAssetPath.ToString(), *AudioOutputName.ToString());
+					if (Ref->GetDataTypeName() == Metasound::GetMetasoundDataTypeName<FAudioBuffer>())
+					{
+						OutputBuffers.Add(OutputVertexData.GetOrConstructDataReadReference<FAudioBuffer>(AudioOutputName, InOperatorSettings));
+					}
 				}
-				OutputBuffers.Add(OutputVertexData.GetOrConstructDataReadReference<FAudioBuffer>(AudioOutputName, InOperatorSettings));
 			}
 
 			return OutputBuffers;
@@ -164,7 +187,7 @@ namespace Metasound
 			{
 				if (Error.IsValid())
 				{
-					UE_LOG(LogMetaSound, Warning, TEXT("MetasoundSource [%s] build error [%s] \"%s\""), *InAssetPath.ToString(), *(Error->GetErrorType().ToString()), *(Error->GetErrorDescription().ToString()));
+					UE_LOGF(LogMetaSound, Warning, "MetasoundSource [%ls] build error [%ls] \"%ls\"", *InAssetPath.ToString(), *(Error->GetErrorType().ToString()), *(Error->GetErrorDescription().ToString()));
 				}
 			}
 		}
@@ -200,7 +223,7 @@ namespace Metasound
 
 			if (!InInitParams.Graph)
 			{
-				UE_LOG(LogMetaSound, Error, TEXT("Unable to build graph operator inputs for null graph in MetaSoundSource [%s]"), *InInitParams.AssetPath.ToString());
+				UE_LOGF(LogMetaSound, Error, "Unable to build graph operator inputs for null graph in MetaSoundSource [%ls]", *InInitParams.AssetPath.ToString());
 				return FInputVertexInterfaceData();
 			}
 
@@ -224,12 +247,12 @@ namespace Metasound
 					}
 					else if(MetaSoundParameterEnableWarningOnIgnoredParameterCVar)
 					{
-						UE_LOG(LogMetaSound, Warning, TEXT("Failed to create initial input data reference from parameter %s of type %s on graph in MetaSoundSource [%s]"), *ParamName.ToString(), *InputVertex->DataTypeName.ToString(), *InInitParams.AssetPath.ToString());
+						UE_LOGF(LogMetaSound, Warning, "Failed to create initial input data reference from parameter %ls of type %ls on graph in MetaSoundSource [%ls]", *ParamName.ToString(), *InputVertex->DataTypeName.ToString(), *InInitParams.AssetPath.ToString());
 					}
 				}
 				else if(MetaSoundParameterEnableWarningOnIgnoredParameterCVar)
 				{
-					UE_LOG(LogMetaSound, Warning, TEXT("Failed to set initial input parameter %s on graph in MetaSoundSource [%s]"), *ParamName.ToString(), *InInitParams.AssetPath.ToString());
+					UE_LOGF(LogMetaSound, Warning, "Failed to set initial input parameter %ls on graph in MetaSoundSource [%ls]", *ParamName.ToString(), *InInitParams.AssetPath.ToString());
 				}
 			}
 
@@ -266,7 +289,7 @@ namespace Metasound
 
 			if (!InInitParams.Graph)
 			{
-				UE_LOG(LogMetaSound, Error, TEXT("Unable to build graph operator for null graph in MetaSoundSource [%s]"), *InInitParams.AssetPath.ToString());
+				UE_LOGF(LogMetaSound, Error, "Unable to build graph operator for null graph in MetaSoundSource [%ls]", *InInitParams.AssetPath.ToString());
 				return OpAndInputs;
 			}
 			// Create an instance of the new graph operator
@@ -333,7 +356,9 @@ namespace Metasound
 			FTriggerWriteRef PlayTrigger = VertexData.GetInputs().GetOrCreateDefaultDataWriteReference<FTrigger>(SourceInterface::Inputs::OnPlay, InOperatorSettings);
 
 			// Get outputs
-			TArray<FAudioBufferReadRef> OutputBuffers = FindOutputAudioBuffers(InInitParams.AudioOutputNames, VertexData, InOperatorSettings, InInitParams.AssetPath);
+			TArray<FAudioBufferReadRef> OutputAudioBuffers = FindOutputAudioBuffers(InInitParams.AudioOutputNames, VertexData, InOperatorSettings, InInitParams.AssetPath);
+			TOptional<FChannelAgnosticTypeReadRef> OutputCat = FindOutputChannelAgnostic(InInitParams.AudioOutputNames, VertexData, InOperatorSettings, InInitParams.AssetPath);
+			
 			FTriggerReadRef FinishTrigger = TDataReadReferenceFactory<FTrigger>::CreateExplicitArgs(InOperatorSettings, false);
 
 			if (const FAnyDataReference* FinishTriggerRef = VertexData.GetOutputs().FindDataReference(SourceOneShotInterface::Outputs::OnFinished))
@@ -357,9 +382,10 @@ namespace Metasound
 				MoveTemp(ParameterSetters),
 				MoveTemp(ParameterPackSetters),
 				MoveTemp(InAnalyzer),
-				MoveTemp(OutputBuffers),
+				MoveTemp(OutputAudioBuffers),
 				MoveTemp(PlayTrigger),
 				MoveTemp(FinishTrigger),
+				MoveTemp(OutputCat)
 			};
 		}
 

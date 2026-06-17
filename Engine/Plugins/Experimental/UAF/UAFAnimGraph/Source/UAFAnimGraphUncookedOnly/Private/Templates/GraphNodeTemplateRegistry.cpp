@@ -13,6 +13,7 @@
 #include "Kismet2/KismetEditorUtilities.h"
 #include "Blueprint/BlueprintSupport.h"
 #include "String/ParseTokens.h"
+#include "Param/ParamType.h"
 
 namespace UE::UAF
 {
@@ -24,6 +25,9 @@ namespace Private
 
 	// Map from asset type to drag-drop handlers for that asset
 	static TMap<FTopLevelAssetPath, TArray<FGraphNodeTemplateInfo>> GAssetDragDropHandlers;
+	
+	// Map from variable type to drag-drop handlers for that variable type
+	static TMap<FAnimNextParamType, TArray<FGraphNodeTemplateInfo>> GVariableDragDropHandlers;
 
 	// Make sure we dont initialize more than once
 	static bool bGIsTemplateRegistryInitialized = false;
@@ -179,7 +183,7 @@ void FGraphNodeTemplateRegistry::LazyInitialize()
 
 				FGraphNodeTemplateInfo NewInfo = GetTemplateInfoFromAsset(AssetData, ClassPath);
 
-				// Add new drag-drop handelrs
+				// Add new drag-drop handlers
 				if (NewInfo.DragDropAssetTypes.Num() > 0)
 				{
 					for (const FTopLevelAssetPath& AssetType : NewInfo.DragDropAssetTypes)
@@ -223,12 +227,22 @@ void FGraphNodeTemplateRegistry::LazyInitialize()
 		GraphNodeTemplateInfo.Tooltip = CDO->GetTooltipText();
 		GraphNodeTemplateInfo.Category = CDO->GetCategory();
 		GraphNodeTemplateInfo.DragDropAssetTypes = CDO->GetDragDropAssetTypes();
+		GraphNodeTemplateInfo.DragDropVariableTypes = CDO->GetDragDropVariableTypes();
 
 		if (GraphNodeTemplateInfo.DragDropAssetTypes.Num() > 0)
 		{
 			for (const FTopLevelAssetPath& AssetType : GraphNodeTemplateInfo.DragDropAssetTypes)
 			{
 				TArray<FGraphNodeTemplateInfo>& Handlers = Private::GAssetDragDropHandlers.FindOrAdd(AssetType);
+				Handlers.Add(GraphNodeTemplateInfo);
+			}
+		}
+		
+		if (GraphNodeTemplateInfo.DragDropVariableTypes.Num() > 0)
+		{
+			for (const FAnimNextParamType& VariableType : GraphNodeTemplateInfo.DragDropVariableTypes)
+			{
+				TArray<FGraphNodeTemplateInfo>& Handlers = Private::GVariableDragDropHandlers.FindOrAdd(VariableType);
 				Handlers.Add(GraphNodeTemplateInfo);
 			}
 		}
@@ -256,6 +270,10 @@ void FGraphNodeTemplateRegistry::Shutdown()
 
 	FCoreUObjectDelegates::OnObjectPostCDOCompiled.Remove(Private::GOnObjectPostCDOCompiledHandle);
 
+	Private::GAllTemplates.Empty();
+	Private::GAssetDragDropHandlers.Empty();
+	Private::GVariableDragDropHandlers.Empty();
+
 	Private::bGIsTemplateRegistryInitialized = false;
 }
 
@@ -269,6 +287,16 @@ TConstArrayView<FGraphNodeTemplateInfo> FGraphNodeTemplateRegistry::GetDragDropH
 {
 	LazyInitialize();
 	if (TArray<FGraphNodeTemplateInfo>* FoundHandlers = Private::GAssetDragDropHandlers.Find(InAssetData.AssetClassPath))
+	{
+		return *FoundHandlers;
+	}
+	return TConstArrayView<FGraphNodeTemplateInfo>();
+}
+
+TConstArrayView<FGraphNodeTemplateInfo> FGraphNodeTemplateRegistry::GetDragDropHandlersForVariable(const FAnimNextParamType& InVariableType)
+{
+	LazyInitialize();
+	if (TArray<FGraphNodeTemplateInfo>* FoundHandlers = Private::GVariableDragDropHandlers.Find(InVariableType))
 	{
 		return *FoundHandlers;
 	}

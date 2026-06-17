@@ -159,7 +159,7 @@ bool FLidarPointCloudViewData::ComputeFromEditorViewportClient(FViewportClient* 
 			FSceneViewFamilyContext ViewFamily(CVS);
 			FSceneView* View = Client->CalcSceneView(&ViewFamily);
 
-			const FMatrix& ProjectionMatrix = View->ViewMatrices.GetProjectionMatrix();
+			const FMatrix& ProjectionMatrix = View->ViewMatrices.GetViewToClip();
 			ScreenSizeFactor = FMath::Square(FMath::Max(0.5f * ProjectionMatrix.M[0][0], 0.5f * ProjectionMatrix.M[1][1]));
 			ViewOrigin = View->ViewMatrices.GetViewOrigin();
 			ViewDirection = View->GetViewDirection();

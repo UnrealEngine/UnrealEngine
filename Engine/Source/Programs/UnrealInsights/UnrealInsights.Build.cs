@@ -8,6 +8,8 @@ public class UnrealInsights : ModuleRules
 	{
 		CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;
 
+		bRequiresPlatformSDK = true;
+
 		PublicIncludePathModuleNames.Add("Launch");
 
 		PrivateDependencyModuleNames.AddRange(

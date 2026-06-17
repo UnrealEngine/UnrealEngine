@@ -1,4 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="..\..\Source\Programs\Shared\UnrealEngine.csproj.props" />
 
   <PropertyGroup>
     <OutputType>Exe</OutputType>
@@ -12,12 +13,17 @@
     <NoWarn>CA1812</NoWarn>
   </PropertyGroup>
 
+  <!-- Version information - uebp_CL is set by Horde on build machines -->
+  <PropertyGroup>
+    <Version>1.0.0</Version>
+    <BuildChangelist>$(uebp_CL)</BuildChangelist>
+    <BuildChangelist Condition="'$(BuildChangelist)' == ''">NoCL</BuildChangelist>
+    <InformationalVersion>$(Version)-$(BuildChangelist)</InformationalVersion>
+  </PropertyGroup>
+
     <PropertyGroup>
-      <IsWindows Condition="'$([System.Runtime.InteropServices.RuntimeInformation]::IsOSPlatform($([System.Runtime.InteropServices.OSPlatform]::Windows)))' == 'true'">true</IsWindows> 
-      <IsOSX Condition="'$([System.Runtime.InteropServices.RuntimeInformation]::IsOSPlatform($([System.Runtime.InteropServices.OSPlatform]::OSX)))' == 'true'">true</IsOSX> 
-      <IsLinux Condition="'$([System.Runtime.InteropServices.RuntimeInformation]::IsOSPlatform($([System.Runtime.InteropServices.OSPlatform]::Linux)))' == 'true'">true</IsLinux> 
-      <WithRestricted Condition="Exists('..\..\Restricted\NotForLicensees\Extras\P4VUtils\P4VUtils.ini')">true</WithRestricted> 
-      <NFLPrefix Condition="'$(WithRestricted)'=='true'">../../Restricted/NotForLicensees/Extras/P4VUtils/</NFLPrefix> 
+      <WithRestricted Condition="Exists('..\..\Restricted\NotForLicensees\Extras\P4VUtils\P4VUtils.ini')">true</WithRestricted>
+      <NFLPrefix Condition="'$(WithRestricted)'=='true'">../../Restricted/NotForLicensees/Extras/P4VUtils/</NFLPrefix>
     </PropertyGroup>
 
     <PropertyGroup Condition=" '$(Configuration)|$(Platform)' == 'Release|AnyCPU' ">
@@ -26,7 +32,7 @@
     <Choose>
     <When Condition="'$(IsWindows)'=='true'">
       <PropertyGroup>
-        <TargetFramework>net8.0-windows</TargetFramework>
+        <TargetFramework>net10.0-windows</TargetFramework>
         <UseWindowsForms>true</UseWindowsForms>
         <UseWPF>true</UseWPF>
         <DefineConstants>$(DefineConstants);IS_WINDOWS</DefineConstants>
@@ -34,7 +40,7 @@
         <RuntimeIdentifier>win-x64</RuntimeIdentifier>
       </PropertyGroup>
       <Choose>
-        <When Condition="'$([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture)' == 'Arm64'">
+        <When Condition="'$(IsArm64)'=='true'">
           <PropertyGroup>
             <RuntimeIdentifier>win-arm64</RuntimeIdentifier>
           </PropertyGroup>
@@ -43,7 +49,7 @@
     </When>
     <Otherwise>
       <PropertyGroup>
-        <TargetFramework>net8.0</TargetFramework>
+        <TargetFramework>net10.0</TargetFramework>
       </PropertyGroup>
       <Choose>
       <When Condition="'$(IsOSX)'=='true'">
@@ -87,7 +93,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="Microsoft.Extensions.Logging.Console" Version="8.0.1" />
+    <PackageReference Include="Microsoft.Extensions.Logging.Console" Version="10.0.6" />
   </ItemGroup>
 
   <ItemGroup>

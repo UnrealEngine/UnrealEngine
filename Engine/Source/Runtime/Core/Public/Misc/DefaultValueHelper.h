@@ -95,7 +95,11 @@ public:
 	 *
 	 * @return true if the conversion happened, false otherwise
 	 */
-	static CORE_API bool ParseInt(const FString& Source, int32& OutVal);
+	UE_REWRITE static bool ParseInt(const FString& Source, int32& OutVal)
+	{ 
+		return ParseInt(*Source, OutVal); 
+	}
+	static CORE_API bool ParseInt(const TCHAR* Source, int32& OutVal);
 
 	/**
 	 * Converts a string into a bool.

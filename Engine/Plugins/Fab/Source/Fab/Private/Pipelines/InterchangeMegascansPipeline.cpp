@@ -3,6 +3,8 @@
 #include "InterchangeMegascansPipeline.h"
 
 #include "FoliageType.h"
+#include "InterchangeCommonPipelineDataFactoryNode.h"
+#include "InterchangeGenericAssetsPipelineSharedSettings.h"
 #include "InterchangeMaterialFactoryNode.h"
 #include "InterchangeMaterialInstanceNode.h"
 #include "InterchangeMeshFactoryNode.h"
@@ -13,12 +15,15 @@
 #include "InterchangeShaderGraphNode.h"
 #include "InterchangeStaticMeshFactoryNode.h"
 #include "InterchangeStaticMeshLodDataNode.h"
+
+#include "Engine/StaticMesh.h"
 #include "InterchangeTextureFactoryNode.h"
 
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
 
 #include "Materials/MaterialInstanceConstant.h"
+#include "Mesh/InterchangeMeshHelper.h"
 
 #include "Nodes/InterchangeInstancedFoliageTypeFactoryNode.h"
 #include "Nodes/InterchangeUserDefinedAttribute.h"
@@ -369,14 +374,31 @@ void UInterchangeMegascansPipeline::SetupMeshLod(UInterchangeStaticMeshFactoryNo
 	const FString SceneNodeUid = SceneNode->GetUniqueID();
 
 	// UInterchangeUserDefinedAttributesAPI::DuplicateAllUserDefinedAttribute(SceneNode, StaticMeshFactoryNode, true);
-	StaticMeshFactoryNode->AddTargetNodeUid(SceneNodeUid);
-	StaticMeshLodDataNode->AddMeshUid(SceneNodeUid);
 	SceneNode->AddTargetNodeUid(StaticMeshFactoryUid);
 
 	FString MeshNodeUid;
 	SceneNode->GetCustomAssetInstanceUid(MeshNodeUid);
 	if (const UInterchangeMeshNode* MeshNode = Cast<UInterchangeMeshNode>(BaseNodeContainer->GetNode(MeshNodeUid)))
 	{
+		bool bBakeMeshes = false;
+		bool bBakePivotMeshes = false;
+
+		if (CommonMeshesProperties.IsValid())
+		{
+			bBakeMeshes = CommonMeshesProperties->bBakeMeshes;
+			bBakePivotMeshes = CommonMeshesProperties->bBakePivotMeshes;
+		}
+
+		FTransform GlobalOffsetTransform = FTransform::Identity;
+        if (UInterchangeCommonPipelineDataFactoryNode* CommonPipelineDataFactoryNode = UInterchangeCommonPipelineDataFactoryNode::GetUniqueInstance(BaseNodeContainer))
+        {
+            CommonPipelineDataFactoryNode->GetCustomGlobalOffsetTransform(GlobalOffsetTransform);
+        }
+
+		FTransform CompleteSceneNodeTransform = UE::Interchange::Private::MeshHelper::CalculateCompleteSceneNodeTransform(BaseNodeContainer, SceneNode, bBakeMeshes, bBakePivotMeshes, GlobalOffsetTransform);
+		StaticMeshLodDataNode->AddLODMeshData(FInterchangeLODMeshData(MeshNodeUid, CompleteSceneNodeTransform));
+		StaticMeshFactoryNode->AddTargetNodeUid(MeshNodeUid);
+
 		TMap<FString, FString> SlotMaterialDependencies;
 		MeshNode->GetSlotMaterialDependencies(SlotMaterialDependencies);
 		UE::Interchange::MeshesUtilities::ApplySlotMaterialDependencies(
@@ -534,7 +556,7 @@ void UInterchangeMegascansPipeline::SetupStaticMeshParams(const UInterchangeStat
 		const UInterchangeSceneNode* SceneNode = FindNodeOfTypeByName<UInterchangeSceneNode>(StaticMeshFactoryNode->GetDisplayLabel());
 		SetupMeshLod(ParentStaticMeshFactoryNode, SceneNode, LodIndex);
 
-		BaseNodeContainer->ReplaceNode(StaticMeshFactoryUid, nullptr);
+		BaseNodeContainer->RemoveFactoryNode(StaticMeshFactoryUid);
 	}
 }
 

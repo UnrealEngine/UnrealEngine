@@ -22,9 +22,13 @@ class FD3D12Queue;
 class FD3D12Timing;
 class FD3D12Buffer;
 class FD3D12Resource;
+class FD3D12Viewport;
 
 class FD3D12SyncPoint;
 using FD3D12SyncPointRef = TRefCountPtr<FD3D12SyncPoint>;
+
+// Helper macro to create a static FName from a string literal, avoiding repeated FName construction.
+#define UE_D3D12_STATIC_FNAME(String) (([]() -> const FName& { static const FName Name(TEXT(String)); return Name; })())
 
 enum class ED3D12SyncPointType
 {
@@ -72,7 +76,7 @@ struct FD3D12ResolvedFence
 // Sync points are one-shot, meaning they represent a single timeline point, and are released after use, via ref-counting.
 // Use FD3D12SyncPoint::Create() to make a new sync point and hold a reference to it via a FD3D12SyncPointRef object.
 //
-class FD3D12SyncPoint final : public FThreadSafeRefCountedObject
+class FD3D12SyncPoint final : public FRefCountedObject
 {
 	friend FD3D12DynamicRHI;
 	friend FD3D12Queue;
@@ -86,7 +90,7 @@ class FD3D12SyncPoint final : public FThreadSafeRefCountedObject
 	TOptional<FD3D12ResolvedFence> ResolvedFence;
 	FGraphEventRef GraphEvent;
 
-	FD3D12SyncPoint(ED3D12SyncPointType Type, const TCHAR* InDebugName)
+	FD3D12SyncPoint(ED3D12SyncPointType Type, FName InDebugName)
 #if RHI_USE_SYNC_POINT_DEBUG_NAME
 		:DebugName(InDebugName)
 #endif
@@ -98,7 +102,7 @@ class FD3D12SyncPoint final : public FThreadSafeRefCountedObject
 	}
 
 public:
-	static FD3D12SyncPointRef Create(ED3D12SyncPointType Type, const TCHAR* InDebugName)
+	static FD3D12SyncPointRef Create(ED3D12SyncPointType Type, FName InDebugName)
 	{
 		LLM_SCOPE_BYNAME(TEXT("RHIMisc/CreateSyncPoint"));
 		return new FD3D12SyncPoint(Type, InDebugName);
@@ -142,19 +146,19 @@ public:
 		MemoryPool.Push(Pointer);
 	}
 	 
-	inline const TCHAR* GetDebugName() const
+	inline FName GetDebugName() const
 	{
 #if RHI_USE_SYNC_POINT_DEBUG_NAME
 		return DebugName;
 #else
-		return TEXT("SyncPointBusyWait");
+		return UE_D3D12_STATIC_FNAME("SyncPointBusyWait");
 #endif
 	}
 
 private:
 
 #if RHI_USE_SYNC_POINT_DEBUG_NAME
-	const TCHAR* DebugName = nullptr;
+	FName DebugName;
 #endif
 
 };
@@ -189,6 +193,22 @@ struct FD3D12PayloadBaseFixLayout
 	virtual ~FD3D12PayloadBaseFixLayout() = default;
 };
 
+struct FD3D12PresentArgs
+{
+	//Sync event -> Present called
+	FGraphEventRef	PresentEvent;
+
+	// In params
+	FD3D12Viewport*	DrawingViewport = nullptr;
+	uint64 FrameCounter = 0;
+	bool bLockToVsync = false;
+
+	inline bool IsValid() const
+	{
+		return DrawingViewport != nullptr;
+	}
+};
+
 // A single unit of work (specific to a single GPU node and queue type) to be processed by the submission thread.
 struct FD3D12PayloadBase : public FD3D12PayloadBaseFixLayout
 {
@@ -201,10 +221,14 @@ struct FD3D12PayloadBase : public FD3D12PayloadBaseFixLayout
 		// The value to signal the fence with.
 		uint64 Value;
 
+		// Optional bool pointer to check whether this fence has been signalled
+		TSharedPtr<std::atomic<bool>> bHasSignalled;
+
 		FManualFence() = default;
-		FManualFence(TRefCountPtr<ID3D12Fence>&& Fence, uint64 Value)
+		FManualFence(TRefCountPtr<ID3D12Fence>&& Fence, uint64 Value, const TSharedPtr<std::atomic<bool>>& bHasSignalled)
 			: Fence(MoveTemp(Fence))
 			, Value(Value)
+			, bHasSignalled(bHasSignalled)
 		{}
 	};
 
@@ -226,7 +250,11 @@ struct FD3D12PayloadBase : public FD3D12PayloadBaseFixLayout
 		uint64 Value;
 	};
 	TArray<FQueueFence, TInlineAllocator<GD3D12MaxNumQueues>> QueueFencesToWait;
-	TArray<FManualFence> ManualFencesToWait;
+	struct : TArray<FManualFence>
+	{
+		int32 Index = 0;
+
+	} ManualFencesToWait;
 
 	void AddQueueFenceWait(FD3D12Fence& Fence, uint64 Value);
 
@@ -258,15 +286,15 @@ struct FD3D12PayloadBase : public FD3D12PayloadBaseFixLayout
 
 	FD3D12BatchedPayloadObjects BatchedObjects;
 
+	FD3D12PresentArgs PresentArgs;
+
 #if WITH_RHI_BREADCRUMBS
 	FRHIBreadcrumbRange BreadcrumbRange {};
 	TSharedPtr<FRHIBreadcrumbAllocatorArray> BreadcrumbAllocators {};
 #endif
 
-#if RHI_NEW_GPU_PROFILER
 	UE::RHI::GPUProfiler::FEventStream EventStream;
 	TOptional<UE::RHI::GPUProfiler::FEvent::FFrameBoundary> EndFrameEvent;
-#endif
 
 	virtual ~FD3D12PayloadBase();
 
@@ -294,11 +322,11 @@ struct FD3D12PayloadBase : public FD3D12PayloadBaseFixLayout
 
 	virtual bool HasSignalWork() const
 	{
-		return RequiresQueueFenceSignal() || ManualFencesToSignal.Num() > 0 || SubmissionEvent != nullptr
-		#if RHI_NEW_GPU_PROFILER
-			|| EndFrameEvent.IsSet()
-		#endif
-		;
+		return RequiresQueueFenceSignal()
+			|| ManualFencesToSignal.Num() > 0
+			|| SubmissionEvent != nullptr
+			|| PresentArgs.IsValid()
+			|| EndFrameEvent.IsSet();
 	}
 
 protected:

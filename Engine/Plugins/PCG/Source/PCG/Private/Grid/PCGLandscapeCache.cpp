@@ -328,7 +328,7 @@ bool FPCGLandscapeCacheEntry::TouchAndLoad(int32 InTouch) const
 
 	if (!bDataLoaded)
 	{
-		FScopeLock ScopeDataLock(&DataLock);
+		PCG::TScopeLock ScopeDataLock(DataLock);
 		if (!bDataLoaded)
 		{
 			return SerializeFromBulkData();
@@ -424,7 +424,7 @@ bool FPCGLandscapeCacheEntry::SerializeFromBulkData() const
 
 	if (!Data)
 	{
-		UE_LOG(LogPCG, Error, TEXT("Unable to load Landscape Cache Entry bulk data"));
+		UE_LOGF(LogPCG, Error, "Unable to load Landscape Cache Entry bulk data");
 		return false;
 	}
 
@@ -718,7 +718,10 @@ void UPCGLandscapeCache::PrimeCache()
 		FTaskTagScope Scope(ETaskTag::EParallelGameThread);
 		const TTuple<ULandscapeInfo*, ULandscapeComponent*, CacheMapKey>& CacheEntryInfo = CacheEntriesToBuild[EntryIndex];
 		NewEntries[EntryIndex] = FPCGLandscapeCacheEntry::CreateCacheEntry(CacheEntryInfo.Get<0>(), CacheEntryInfo.Get<1>());
-		NewEntries[EntryIndex]->OwningCache = this;
+		if (NewEntries[EntryIndex])
+		{
+			NewEntries[EntryIndex]->OwningCache = this;
+		}
 	});
 
 	if (SerializationMode != EPCGLandscapeCacheSerializationMode::NeverSerialize)
@@ -899,7 +902,7 @@ TSharedPtr<const FPCGLandscapeCacheEntry> UPCGLandscapeCache::GetOrCreateCacheEn
 		return CacheEntry;
 	}
 		
-	FWriteScopeLock ScopeLock(CacheLock);
+	PCG::TUniqueScopeLock WriteLock(CacheLock);
 	CacheMapKey ComponentKey(LandscapeGuid, InComponentKey, LandscapeComponent->GetOwner());
 	if (const TSharedPtr<FPCGLandscapeCacheEntry>* FoundEntry = CachedData.Find(ComponentKey))
 	{
@@ -940,11 +943,11 @@ TSharedPtr<const FPCGLandscapeCacheEntry> UPCGLandscapeCache::GetCacheEntryInter
 
 	{
 #if WITH_EDITOR
-		FReadScopeLock ScopeLock(CacheLock);
+		PCG::TSharedScopeLock ReadLock(CacheLock);
 #else
 		if (!bLoggedNoCacheError && CachedData.IsEmpty())
 		{
-			UE_LOG(LogPCG, Error, TEXT("PCG Landscape cache is empty; it probably was never serialized. Check the landscape cache object on the PCG World Actor."));
+			UE_LOGF(LogPCG, Error, "PCG Landscape cache is empty; it probably was never serialized. Check the landscape cache object on the PCG World Actor.");
 			bLoggedNoCacheError = true;
 		}
 #endif
@@ -972,7 +975,7 @@ TSharedPtr<const FPCGLandscapeCacheEntry> UPCGLandscapeCache::GetCacheEntryInter
 TArray<FName> UPCGLandscapeCache::GetLayerNames(ALandscapeProxy* Landscape)
 {
 #if WITH_EDITOR
-	FReadScopeLock ScopeLock(CacheLock);
+	PCG::TSharedScopeLock ReadLock(CacheLock);
 #endif
 	return CachedLayerNames.Array();
 }
@@ -987,7 +990,7 @@ void UPCGLandscapeCache::SampleMetadataOnPoint(ALandscapeProxy* Landscape, const
 	ULandscapeInfo* LandscapeInfo = Landscape->GetLandscapeInfo();
 	if (!LandscapeInfo)
 	{
-		UE_LOG(LogPCG, Warning, TEXT("Unable to get landscape layer weights because the landscape info is not available (landscape not registered yet?"));
+		UE_LOGF(LogPCG, Warning, "Unable to get landscape layer weights because the landscape info is not available (landscape not registered yet?");
 		return;
 	}
 
@@ -1079,7 +1082,7 @@ void UPCGLandscapeCache::OnLandscapeChanged(ALandscapeProxy* InLandscape, const 
 		return;
 	}
 
-	CacheLock.WriteLock();
+	PCG::TUniqueScopeLock WriteLock(CacheLock);
 
 	// Just remove these from the cache, they'll be added back on demand
 	InChangeParams.ForEachComponent([this, InLandscape](const ULandscapeComponent* LandscapeComponent)
@@ -1096,8 +1099,6 @@ void UPCGLandscapeCache::OnLandscapeChanged(ALandscapeProxy* InLandscape, const 
 	});
 
 	CacheLayerNames(InLandscape);
-
-	CacheLock.WriteUnlock();
 }
 
 void UPCGLandscapeCache::OnLandscapeMoved(AActor* InActor)
@@ -1108,14 +1109,12 @@ void UPCGLandscapeCache::OnLandscapeMoved(AActor* InActor)
 		return;
 	}
 
-	CacheLock.WriteLock();
+	PCG::TUniqueScopeLock WriteLock(CacheLock);
 
 	// Just remove these from the cache, they'll be added back on demand
 	RemoveComponentFromCache_Unsafe(Landscape);
 
 	CacheLayerNames(Landscape);
-
-	CacheLock.WriteUnlock();
 }
 
 void UPCGLandscapeCache::OnLandscapeDeleted(AActor* Actor)
@@ -1126,13 +1125,11 @@ void UPCGLandscapeCache::OnLandscapeDeleted(AActor* Actor)
 		return;
 	}
 
-	CacheLock.WriteLock();
+	PCG::TUniqueScopeLock WriteLock(CacheLock);
 
 	RemoveComponentFromCache_Unsafe(LandscapeProxy);
 
 	Landscapes.Remove(LandscapeProxy);
-
-	CacheLock.WriteUnlock();
 }
 
 void UPCGLandscapeCache::OnLandscapeLoaded(AActor& Actor)

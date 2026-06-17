@@ -36,7 +36,7 @@ namespace UE::RivermaxCore::Utils
 						const FPropertyAccess::Result Result = PropertyHandle->SetValue(SelectedIp);
 						if (Result != FPropertyAccess::Success)
 						{
-							UE_LOG(LogTemp, Warning, TEXT("Failed to set InterfaceAddress via IPropertyHandle (Result=%d)"), (int32)Result);
+							UE_LOGF(LogTemp, Warning, "Failed to set InterfaceAddress via IPropertyHandle (Result=%d)", (int32)Result);
 						}
 				})
 			];
@@ -67,7 +67,7 @@ namespace UE::RivermaxCore::Utils
 						const FPropertyAccess::Result Result = InterfaceHandle->SetValue(SelectedIp);
 						if (Result != FPropertyAccess::Success)
 						{
-							UE_LOG(LogTemp, Warning, TEXT("Failed to set InterfaceAddress via IPropertyHandle (Result=%d)"), (int32)Result);
+							UE_LOGF(LogTemp, Warning, "Failed to set InterfaceAddress via IPropertyHandle (Result=%d)", (int32)Result);
 						}
 					})
 			];

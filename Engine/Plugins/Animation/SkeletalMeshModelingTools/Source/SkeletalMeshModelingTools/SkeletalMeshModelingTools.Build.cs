@@ -9,9 +9,11 @@ public class SkeletalMeshModelingTools : ModuleRules
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{
+				"CommonMenuExtensions",
 				"ContentBrowser",
 				"Core",
 				"CoreUObject",
+				"DetailCustomizations",
 				"EditorFramework",
 				"EditorInteractiveToolsFramework",
 				"Engine",
@@ -44,7 +46,13 @@ public class SkeletalMeshModelingTools : ModuleRules
 				"MeshConversion",
 				"InterchangeEngine",
 				"GeometryFramework",
-				"EditorWidgets" 
+				"EditorWidgets",
+				"DeveloperSettings",
+				"DynamicMesh", 
+				"MeshModelingToolsEditorOnlyExp",
+				"MeshModelingToolsExp",
+				"GeometryScriptingEditor",
+				"Projects"
 			}
 		);
 

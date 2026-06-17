@@ -4,7 +4,6 @@
 #include "Framework/Application/SlateApplication.h"
 
 THIRD_PARTY_INCLUDES_START
-__pragma(warning(disable:4191)) // hide a warning from TraceLoggingProvider.h
 #include "Windows/AllowWindowsPlatformTypes.h"
 #include <reflexstats.h>
 #include "Windows/HideWindowsPlatformTypes.h"
@@ -27,8 +26,12 @@ void FReflexStatsLatencyMarkers::Initialize()
 
 void FReflexStatsLatencyMarkers::SetEnabled(bool bInEnabled)
 {
-	FWindowsApplication* WindowsApplication = (FWindowsApplication*)FSlateApplication::Get().GetPlatformApplication().
-		Get();
+	if (FSlateApplication::Get().IsRenderingOffScreen())
+	{
+		return;
+	}
+
+	FWindowsApplication* WindowsApplication = static_cast<FWindowsApplication*>(FSlateApplication::Get().GetPlatformApplication().Get());
 	check(WindowsApplication);
 
 	if (bReflexStatsEnabled)

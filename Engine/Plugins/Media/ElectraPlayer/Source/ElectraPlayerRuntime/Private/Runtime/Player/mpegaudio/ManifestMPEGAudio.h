@@ -13,6 +13,7 @@
 #include "Utilities/Utilities.h"
 #include "Utilities/URLParser.h"
 #include "Utilities/UtilsMPEG.h"
+#include "MediaStreamMetadata.h"
 
 namespace Electra
 {
@@ -78,6 +79,10 @@ public:
 
 	FErrorDetail Build(const FMPEGAudioInfoHeader& InHeader, const FString& URL);
 
+	EMediaFormatType GetMediaFormatType() const override;
+	bool ReloadsPlaylistPeriodically() const override;
+	bool SupportsMultipleTracksPerKind() const override;
+	bool OrderOfTracksCanChangeDynamically() const override;
 	EType GetPresentationType() const override;
 	EReplayEventType GetReplayType() const override
 	{ return IManifest::EReplayEventType::NoReplay; }
@@ -101,7 +106,7 @@ public:
 	void ClearDefaultEndTime() override
 	{ DefaultEndTime.SetToInvalid(); }
 	void GetTrackMetadata(TArray<FTrackMetadata>& OutMetadata, EStreamType StreamType) const override;
-	void UpdateRunningMetaData(TSharedPtrTS<UtilsMP4::FMetadataParser> InUpdatedMetaData) override;
+	void UpdateRunningMetaData(TSharedPtrTS<FMetadataParser> InUpdatedMetaData) override;
 	FTimeValue GetMinBufferTime() const override;
 	FTimeValue GetDesiredLiveLatency() const override;
 	ELiveEdgePlayMode GetLiveEdgePlayMode() const override;
@@ -123,8 +128,7 @@ public:
 	class FRepresentationMPEGAudio : public IPlaybackAssetRepresentation
 	{
 	public:
-		virtual ~FRepresentationMPEGAudio()
-		{ }
+		virtual ~FRepresentationMPEGAudio() = default;
 
 		FErrorDetail CreateFrom(const FMPEGAudioInfoHeader& InHeader, const FString& URL);
 
@@ -157,8 +161,7 @@ public:
 	class FAdaptationSetMPEGAudio : public IPlaybackAssetAdaptationSet
 	{
 	public:
-		virtual ~FAdaptationSetMPEGAudio()
-		{ }
+		virtual ~FAdaptationSetMPEGAudio() = default;
 
 		FErrorDetail CreateFrom(const FMPEGAudioInfoHeader& InHeader, const FString& URL);
 
@@ -190,8 +193,7 @@ public:
 			: PlayerSessionServices(nullptr)
 		{ }
 
-		virtual ~FTimelineAssetMPEGAudio()
-		{ }
+		virtual ~FTimelineAssetMPEGAudio() = default;
 
 		FErrorDetail Build(IPlayerSessionServices* InPlayerSessionServices, const FMPEGAudioInfoHeader& InHeader, const FString& URL);
 

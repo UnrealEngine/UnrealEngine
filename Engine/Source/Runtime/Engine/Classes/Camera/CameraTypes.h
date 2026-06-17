@@ -239,6 +239,12 @@ public:
 	ENGINE_API FVector TransformWorldToFirstPerson(const FVector& WorldPosition, bool bIgnoreFirstPersonScale) const;
 
 	/**
+	 * Transforms a first person space location back into world space.
+	 * bScaleWasIgnoredOnInput should be set to true if the first person position was calculated with TransformWorldToFirstPerson() and bIgnoreFirstPersonScale set to true.
+	 */
+	ENGINE_API FVector TransformFirstPersonToWorld(const FVector& FirstPersonPosition, bool bScaleWasIgnoredOnInput) const;
+
+	/**
 	 * Correction factor to apply to the first person transform used on primitives tagged as "IsFirstPerson" to achieve a first person specific field of view.
 	 * It is computed as tan(SceneFOVRadians * 0.5) / tan(FirstPersonFOVRadians * 0.5).
 	 */

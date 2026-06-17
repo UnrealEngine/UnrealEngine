@@ -70,7 +70,7 @@ EDisplayClusterCommResult FDisplayClusterClusterSyncClient::WaitForGameStart()
 
 	if (!Response)
 	{
-		UE_LOG(LogDisplayClusterNetwork, Warning, TEXT("Network error on '%s'"), *Request->GetName());
+		UE_LOGF(LogDisplayClusterNetwork, Warning, "Network error on '%ls'", *Request->GetName());
 		return EDisplayClusterCommResult::NetworkError;
 	}
 
@@ -93,7 +93,7 @@ EDisplayClusterCommResult FDisplayClusterClusterSyncClient::WaitForFrameStart()
 
 	if (!Response)
 	{
-		UE_LOG(LogDisplayClusterNetwork, Warning, TEXT("Network error on '%s'"), *Request->GetName());
+		UE_LOGF(LogDisplayClusterNetwork, Warning, "Network error on '%ls'", *Request->GetName());
 		return EDisplayClusterCommResult::NetworkError;
 	}
 
@@ -116,7 +116,7 @@ EDisplayClusterCommResult FDisplayClusterClusterSyncClient::WaitForFrameEnd()
 
 	if (!Response)
 	{
-		UE_LOG(LogDisplayClusterNetwork, Warning, TEXT("Network error on '%s'"), *Request->GetName());
+		UE_LOGF(LogDisplayClusterNetwork, Warning, "Network error on '%ls'", *Request->GetName());
 		return EDisplayClusterCommResult::NetworkError;
 	}
 
@@ -139,7 +139,7 @@ EDisplayClusterCommResult FDisplayClusterClusterSyncClient::GetTimeData(double& 
 
 	if (!Response)
 	{
-		UE_LOG(LogDisplayClusterNetwork, Warning, TEXT("Network error on '%s'"), *Request->GetName());
+		UE_LOGF(LogDisplayClusterNetwork, Warning, "Network error on '%ls'", *Request->GetName());
 		return EDisplayClusterCommResult::NetworkError;
 	}
 
@@ -147,7 +147,7 @@ EDisplayClusterCommResult FDisplayClusterClusterSyncClient::GetTimeData(double& 
 	FString StrDeltaTime;
 	if (!Response->GetTextArg(DisplayClusterClusterSyncStrings::ArgumentsDefaultCategory, DisplayClusterClusterSyncStrings::GetTimeData::ArgDeltaTime, StrDeltaTime))
 	{
-		UE_LOG(LogDisplayClusterNetwork, Warning, TEXT("Couldn't extract parameter: %s"), DisplayClusterClusterSyncStrings::GetTimeData::ArgDeltaTime);
+		UE_LOGF(LogDisplayClusterNetwork, Warning, "Couldn't extract parameter: %ls", *DisplayClusterClusterSyncStrings::GetTimeData::ArgDeltaTime);
 		return EDisplayClusterCommResult::WrongResponseData;
 	}
 
@@ -157,7 +157,7 @@ EDisplayClusterCommResult FDisplayClusterClusterSyncClient::GetTimeData(double& 
 	FString StrGameTime;
 	if (!Response->GetTextArg(DisplayClusterClusterSyncStrings::ArgumentsDefaultCategory, DisplayClusterClusterSyncStrings::GetTimeData::ArgGameTime, StrGameTime))
 	{
-		UE_LOG(LogDisplayClusterNetwork, Warning, TEXT("Couldn't extract parameter: %s"), DisplayClusterClusterSyncStrings::GetTimeData::ArgGameTime);
+		UE_LOGF(LogDisplayClusterNetwork, Warning, "Couldn't extract parameter: %ls", *DisplayClusterClusterSyncStrings::GetTimeData::ArgGameTime);
 		return EDisplayClusterCommResult::WrongResponseData;
 	}
 
@@ -168,7 +168,7 @@ EDisplayClusterCommResult FDisplayClusterClusterSyncClient::GetTimeData(double& 
 	bool bIsFrameTimeValid = false;
 	if (!Response->GetTextArg(DisplayClusterClusterSyncStrings::ArgumentsDefaultCategory, DisplayClusterClusterSyncStrings::GetTimeData::ArgIsFrameTimeValid, bIsFrameTimeValid))
 	{
-		UE_LOG(LogDisplayClusterNetwork, Warning, TEXT("Couldn't extract parameter: %s"), DisplayClusterClusterSyncStrings::GetTimeData::ArgIsFrameTimeValid);
+		UE_LOGF(LogDisplayClusterNetwork, Warning, "Couldn't extract parameter: %ls", *DisplayClusterClusterSyncStrings::GetTimeData::ArgIsFrameTimeValid);
 		return EDisplayClusterCommResult::WrongResponseData;
 	}
 
@@ -177,7 +177,7 @@ EDisplayClusterCommResult FDisplayClusterClusterSyncClient::GetTimeData(double& 
 		FQualifiedFrameTime NewFrameTime;
 		if (!Response->GetTextArg(DisplayClusterClusterSyncStrings::ArgumentsDefaultCategory, DisplayClusterClusterSyncStrings::GetTimeData::ArgFrameTime, NewFrameTime))
 		{
-			UE_LOG(LogDisplayClusterNetwork, Warning, TEXT("Couldn't extract parameter: %s"), DisplayClusterClusterSyncStrings::GetTimeData::ArgFrameTime);
+			UE_LOGF(LogDisplayClusterNetwork, Warning, "Couldn't extract parameter: %ls", *DisplayClusterClusterSyncStrings::GetTimeData::ArgFrameTime);
 			return EDisplayClusterCommResult::WrongResponseData;
 		}
 
@@ -187,7 +187,7 @@ EDisplayClusterCommResult FDisplayClusterClusterSyncClient::GetTimeData(double& 
 	return Response->GetCommResult();
 }
 
-EDisplayClusterCommResult FDisplayClusterClusterSyncClient::GetObjectsData(const EDisplayClusterSyncGroup InSyncGroup, TMap<FString, FString>& OutObjectsData)
+EDisplayClusterCommResult FDisplayClusterClusterSyncClient::GetObjectsData(EDisplayClusterSyncGroup InSyncGroup, TMap<FString, TArray<uint8>>& OutObjectsData)
 {
 	static TSharedPtr<FDisplayClusterPacketInternal> Request = MakeShared<FDisplayClusterPacketInternal>(
 			DisplayClusterClusterSyncStrings::GetObjectsData::Name,
@@ -205,12 +205,12 @@ EDisplayClusterCommResult FDisplayClusterClusterSyncClient::GetObjectsData(const
 
 	if (!Response)
 	{
-		UE_LOG(LogDisplayClusterNetwork, Warning, TEXT("Network error on '%s'"), *Request->GetName());
+		UE_LOGF(LogDisplayClusterNetwork, Warning, "Network error on '%ls'", *Request->GetName());
 		return EDisplayClusterCommResult::NetworkError;
 	}
 
 	// Extract data from response packet
-	OutObjectsData = Response->GetTextArgs(DisplayClusterClusterSyncStrings::ArgumentsDefaultCategory);
+	OutObjectsData = Response->GetBinArgs(DisplayClusterClusterSyncStrings::ArgumentsDefaultCategory);
 
 	return Response->GetCommResult();
 }
@@ -231,7 +231,7 @@ EDisplayClusterCommResult FDisplayClusterClusterSyncClient::GetEventsData(TArray
 
 	if (!Response)
 	{
-		UE_LOG(LogDisplayClusterNetwork, Warning, TEXT("Network error on '%s'"), *Request->GetName());
+		UE_LOGF(LogDisplayClusterNetwork, Warning, "Network error on '%ls'", *Request->GetName());
 		return EDisplayClusterCommResult::NetworkError;
 	}
 
@@ -242,7 +242,7 @@ EDisplayClusterCommResult FDisplayClusterClusterSyncClient::GetEventsData(TArray
 	return Response->GetCommResult();
 }
 
-EDisplayClusterCommResult FDisplayClusterClusterSyncClient::GetNativeInputData(TMap<FString, FString>& OutNativeInputData)
+EDisplayClusterCommResult FDisplayClusterClusterSyncClient::GetNativeInputData(TMap<FString, TArray<uint8>>& OutNativeInputData)
 {
 	static const TSharedPtr<FDisplayClusterPacketInternal> Request = MakeShared<FDisplayClusterPacketInternal>(
 			DisplayClusterClusterSyncStrings::GetNativeInputData::Name,
@@ -258,12 +258,40 @@ EDisplayClusterCommResult FDisplayClusterClusterSyncClient::GetNativeInputData(T
 
 	if (!Response)
 	{
-		UE_LOG(LogDisplayClusterNetwork, Warning, TEXT("Network error on '%s'"), *Request->GetName());
+		UE_LOGF(LogDisplayClusterNetwork, Warning, "Network error on '%ls'", *Request->GetName());
 		return EDisplayClusterCommResult::NetworkError;
 	}
 
 	// Extract data from response packet
-	OutNativeInputData = Response->GetTextArgs(DisplayClusterClusterSyncStrings::ArgumentsDefaultCategory);
+	OutNativeInputData = Response->GetBinArgs(DisplayClusterClusterSyncStrings::ArgumentsDefaultCategory);
+
+	return Response->GetCommResult();
+}
+
+EDisplayClusterCommResult FDisplayClusterClusterSyncClient::PropagateStatesData(const TArray<uint8>& InLocalStatesData, TArray<uint8>& OutClusterStatesData)
+{
+	static const TSharedPtr<FDisplayClusterPacketInternal> Request = MakeShared<FDisplayClusterPacketInternal>(
+		DisplayClusterClusterSyncStrings::PropagateStatesData::Name,
+		DisplayClusterClusterSyncStrings::TypeRequest,
+		DisplayClusterClusterSyncStrings::ProtocolName);
+
+	Request->SetBinArg(DisplayClusterClusterSyncStrings::ArgumentsDefaultCategory, DisplayClusterClusterSyncStrings::PropagateStatesData::ArgLocalStatesData, InLocalStatesData);
+
+	TSharedPtr<FDisplayClusterPacketInternal> Response;
+
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(CLN_CS::PropagateStatesData);
+		Response = SendRecvPacket(Request);
+	}
+
+	if (!Response)
+	{
+		UE_LOGF(LogDisplayClusterNetwork, Warning, "Network error on '%ls'", *Request->GetName());
+		return EDisplayClusterCommResult::NetworkError;
+	}
+
+	// Extract data from response packet
+	Response->GetBinArg(DisplayClusterClusterSyncStrings::ArgumentsDefaultCategory, DisplayClusterClusterSyncStrings::PropagateStatesData::ArgClusterStatesData, OutClusterStatesData);
 
 	return Response->GetCommResult();
 }

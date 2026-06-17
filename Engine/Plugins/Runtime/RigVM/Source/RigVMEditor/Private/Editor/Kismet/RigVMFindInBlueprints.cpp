@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#if !WITH_RIGVMLEGACYEDITOR
-
 #include "Editor/Kismet/RigVMFindInBlueprints.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(RigVMFindInBlueprints)
+
+#if !WITH_RIGVMLEGACYEDITOR
 
 #include "Editor/RigVMNewEditor.h"
 #include "BlueprintEditorModule.h"
@@ -94,7 +96,6 @@
 #include "Widgets/Views/STableRow.h"
 #include "RigVMBlueprintLegacy.h"
 
-#include UE_INLINE_GENERATED_CPP_BY_NAME(RigVMFindInBlueprints)
 
 class ITableRow;
 class SWidget;
@@ -1236,12 +1237,19 @@ void SRigVMFindInBlueprints::MakeSearchQuery(FString InSearchString, bool bInIsF
 				StreamSearch.Reset();
 			}
 
-			UBlueprint* Blueprint =
+			UBlueprint* Blueprint = nullptr;
 #if WITH_EDITOR
-				EditorPtr.Pin()->GetRigVMBlueprint();
-#else
-				nullptr;
+			if (TSharedPtr<FRigVMEditorBase> StrongEditor = EditorPtr.Pin())
+			{
+				Blueprint = Cast<UBlueprint>(EditorPtr.Pin()->GetRigVMAssetInterface().GetObject());
+			}
 #endif
+			
+			if (!Blueprint)
+			{
+				return;
+			}
+			
 			FString ParentClass;
 			if (FProperty* ParentClassProp = Blueprint->GetClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UBlueprint, ParentClass)))
 			{
@@ -1305,7 +1313,7 @@ void SRigVMFindInBlueprints::MakeSearchQuery(FString InSearchString, bool bInIsF
 
 			TreeView->RequestTreeRefresh();
 
-			UE_LOG(LogRigVMFindInBlueprint, Log, TEXT("Search completed in %0.2f seconds."), FPlatformTime::Seconds() - StartTime);
+			UE_LOGF(LogRigVMFindInBlueprint, Log, "Search completed in %0.2f seconds.", FPlatformTime::Seconds() - StartTime);
 		}
 		else
 		{

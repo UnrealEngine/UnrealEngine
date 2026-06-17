@@ -32,7 +32,7 @@ public:
 	// If set, this function will be passed to UTransformGizmo instances to override the default material and display size.
 	TFunction<const FGizmoCustomization()> CustomizationFunction;
 
-private:
+protected:
 	static UE_API const UEditorTransformGizmoContextObject* GetTransformGizmoContext(const FToolBuilderState& InSceneState);
 };
 

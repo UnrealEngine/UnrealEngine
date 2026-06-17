@@ -25,7 +25,7 @@ public:
 		SLATE_ATTRIBUTE(UWorldPartitionConvertOptions*, ConvertOptions)
 	SLATE_END_ARGS()
 
-	~SWorldPartitionConvertDialog() {}
+	~SWorldPartitionConvertDialog() = default;
 
 	/**
 	 * Construct this widget.  Called by the SNew() Slate macro.

@@ -7,6 +7,7 @@ namespace BuildPatchServices
 {
 	class ISpeedRecorder;
 	class IInstallerAnalytics;
+	class IInstallActionStatistics;
 	class IFileOperationTracker;
 
 	/**
@@ -50,6 +51,6 @@ namespace BuildPatchServices
 		 * @param FileOperationTracker  The file operation tracker which will be used to update data states.
 		 * @return the new IInstallChunkSourceStatistics instance created.
 		 */
-		static IInstallChunkSourceStatistics* Create(ISpeedRecorder* SpeedRecorder, IInstallerAnalytics* InstallerAnalytics, IFileOperationTracker* FileOperationTracker);
+		static IInstallChunkSourceStatistics* Create(ISpeedRecorder* SpeedRecorder, IInstallerAnalytics* InstallerAnalytics, IInstallActionStatistics* InInstallerActionStatistics, IFileOperationTracker* FileOperationTracker);
 	};
 }

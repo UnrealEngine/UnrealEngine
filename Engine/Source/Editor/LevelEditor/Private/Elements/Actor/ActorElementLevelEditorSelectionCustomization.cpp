@@ -64,7 +64,12 @@ FTypedElementHandle FActorElementLevelEditorSelectionCustomization::GetSelection
 
 void FActorElementLevelEditorSelectionCustomization::GetNormalizedElements(const TTypedElement<ITypedElementSelectionInterface>& InElementSelectionHandle, FTypedElementListConstRef InSelectionSet, const FTypedElementSelectionNormalizationOptions& InNormalizationOptions, FTypedElementListRef OutNormalizedElements)
 {
-	AActor* Actor = ActorElementDataUtil::GetActorFromHandleChecked(InElementSelectionHandle);
+	AActor* Actor = ActorElementDataUtil::GetActorFromHandle(InElementSelectionHandle);
+	if (!Actor)
+	{
+		UE_LOGF(LogActorLevelEditorSelection, Warning, "GetNormalizedElements: Failed to resolve actor from element handle");
+		return;
+	}
 
 	if (InSelectionSet->HasElementsOfType(NAME_Components))
 	{
@@ -91,7 +96,7 @@ bool IsActorReachable(const AActor* Actor)
 	bool ReturnValue = true;
 	if (!Actor->GetLevel() || Actor->GetLevel()->HasAnyFlags(InvalidSelectableFlags) || (!GIsTransacting && (!IsValidChecked(Actor->GetLevel()) || Actor->GetLevel()->IsUnreachable())))
 	{
-		UE_LOG(LogActorLevelEditorSelection, Warning, TEXT("SelectActor: %s (%s) Flags: (0x%08X)"),
+		UE_LOGF(LogActorLevelEditorSelection, Warning, "SelectActor: %ls (%ls) Flags: (0x%08X)",
 			TEXT("The requested operation could not be completed because the level has invalid flags."),
 			*Actor->GetActorLabel(),
 			static_cast<std::underlying_type_t<EInternalObjectFlags>>(Actor->GetInternalFlags()));
@@ -99,7 +104,7 @@ bool IsActorReachable(const AActor* Actor)
 	}
 	if (Actor->HasAnyFlags(InvalidSelectableFlags) || (!GIsTransacting && (!IsValidChecked(Actor) || Actor->IsUnreachable())))
 	{
-		UE_LOG(LogActorLevelEditorSelection, Warning, TEXT("SelectActor: %s (%s) Flags: (0x%08X)"),
+		UE_LOGF(LogActorLevelEditorSelection, Warning, "SelectActor: %ls (%ls) Flags: (0x%08X)",
 			TEXT("The requested operation could not be completed because the actor has invalid flags."),
 			*Actor->GetActorLabel(),
 			static_cast<std::underlying_type_t<EInternalObjectFlags>>(Actor->GetInternalFlags()));
@@ -113,7 +118,12 @@ bool IsActorReachable(const AActor* Actor)
 
 bool FActorElementLevelEditorSelectionCustomization::CanSelectActorElement(const TTypedElement<ITypedElementSelectionInterface>& InActorSelectionHandle, const FTypedElementSelectionOptions& InSelectionOptions) const
 {
-	AActor* Actor = ActorElementDataUtil::GetActorFromHandleChecked(InActorSelectionHandle);
+	AActor* Actor = ActorElementDataUtil::GetActorFromHandle(InActorSelectionHandle);
+	if (!Actor)
+	{
+		UE_LOGF(LogActorLevelEditorSelection, Warning, "CanSelectActorElement: Failed to resolve actor from element handle");
+		return false;
+	}
 
 	// Bail if global selection is locked, or this actor cannot be edited or selected
 	if (GEdSelectionLock || !Actor->IsEditable() || !Actor->IsSelectable())
@@ -143,7 +153,7 @@ bool FActorElementLevelEditorSelectionCustomization::CanSelectActorElement(const
 
 	if (!Actor->IsTemplate() && FLevelUtils::IsLevelLocked(SelectionLevel))
 	{
-		UE_CLOG(InSelectionOptions.WarnIfLocked(), LogActorLevelEditorSelection, Warning, TEXT("SelectActor: %s (%s)"), TEXT("The requested operation could not be completed because the level is locked."), *Actor->GetActorLabel());
+		UE_CLOGF(InSelectionOptions.WarnIfLocked(), LogActorLevelEditorSelection, Warning, "SelectActor: %ls (%ls)", TEXT("The requested operation could not be completed because the level is locked."), *Actor->GetActorLabel());
 		return false;
 	}
 
@@ -165,7 +175,12 @@ bool FActorElementLevelEditorSelectionCustomization::CanSelectActorElement(const
 
 bool FActorElementLevelEditorSelectionCustomization::CanDeselectActorElement(const TTypedElement<ITypedElementSelectionInterface>& InActorSelectionHandle, const FTypedElementSelectionOptions& InSelectionOptions) const
 {
-	AActor* Actor = ActorElementDataUtil::GetActorFromHandleChecked(InActorSelectionHandle);
+	AActor* Actor = ActorElementDataUtil::GetActorFromHandle(InActorSelectionHandle);
+	if (!Actor)
+	{
+		UE_LOGF(LogActorLevelEditorSelection, Warning, "CanDeselectActorElement: Failed to resolve actor from element handle");
+		return true;
+	}
 
 	// Bail if global selection is locked
 	if (GEdSelectionLock)
@@ -189,7 +204,12 @@ bool FActorElementLevelEditorSelectionCustomization::CanDeselectActorElement(con
 
 bool FActorElementLevelEditorSelectionCustomization::SelectActorElement(const TTypedElement<ITypedElementSelectionInterface>& InActorSelectionHandle, FTypedElementListRef InSelectionSet, const FTypedElementSelectionOptions& InSelectionOptions)
 {
-	AActor* Actor = ActorElementDataUtil::GetActorFromHandleChecked(InActorSelectionHandle);
+	AActor* Actor = ActorElementDataUtil::GetActorFromHandle(InActorSelectionHandle);
+	if (!Actor)
+	{
+		UE_LOGF(LogActorLevelEditorSelection, Warning, "SelectActorElement: Failed to resolve actor from element handle");
+		return false;
+	}
 
 	if (const IToolkitHost* ToolkitHostPtr = GetToolkitHost())
 	{
@@ -235,7 +255,7 @@ bool FActorElementLevelEditorSelectionCustomization::SelectActorElement(const TT
 		}
 	}
 
-	UE_LOG(LogActorLevelEditorSelection, Verbose, TEXT("Selected Actor: %s (%s)"), *Actor->GetActorLabel(), *Actor->GetClass()->GetName());
+	UE_LOGF(LogActorLevelEditorSelection, Verbose, "Selected Actor: %ls (%ls)", *Actor->GetActorLabel(), *Actor->GetClass()->GetName());
 	
 	// Bind the override delegates for the components on the selected actor
 	for (UActorComponent* Component : Actor->GetComponents())
@@ -262,7 +282,12 @@ bool FActorElementLevelEditorSelectionCustomization::SelectActorElement(const TT
 
 bool FActorElementLevelEditorSelectionCustomization::DeselectActorElement(const TTypedElement<ITypedElementSelectionInterface>& InActorSelectionHandle, FTypedElementListRef InSelectionSet, const FTypedElementSelectionOptions& InSelectionOptions)
 {
-	AActor* Actor = ActorElementDataUtil::GetActorFromHandleChecked(InActorSelectionHandle);
+	AActor* Actor = ActorElementDataUtil::GetActorFromHandle(InActorSelectionHandle);
+	if (!Actor)
+	{
+		UE_LOGF(LogActorLevelEditorSelection, Warning, "DeselectActorElement: Failed to resolve actor from element handle");
+		return false;
+	}
 
 	if (const IToolkitHost* ToolkitHostPtr = GetToolkitHost())
 	{
@@ -309,7 +334,7 @@ bool FActorElementLevelEditorSelectionCustomization::DeselectActorElement(const 
 		}
 	}
 	
-	UE_LOG(LogActorLevelEditorSelection, Verbose, TEXT("Deselected Actor: %s (%s)"), *Actor->GetActorLabel(), *Actor->GetClass()->GetName());
+	UE_LOGF(LogActorLevelEditorSelection, Verbose, "Deselected Actor: %ls (%ls)", *Actor->GetActorLabel(), *Actor->GetClass()->GetName());
 	
 	// Deselect and unbind the override delegates for the components on the selected actor
 	{

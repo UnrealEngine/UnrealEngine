@@ -39,6 +39,9 @@ struct TMovieSceneChannelTraitsBase
 {
 	enum { SupportsDefaults = true };
 
+	/** Whether this channel type supports keying. Default-only channels should set this to false. */
+	enum { SupportsKeying = true };
+
 #if WITH_EDITOR
 
 	/** Type that specifies what editor data should be associated with ChannelType. Void (default) implies no extended data. */

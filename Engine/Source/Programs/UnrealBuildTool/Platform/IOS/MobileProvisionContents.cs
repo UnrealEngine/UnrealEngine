@@ -17,12 +17,12 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// The contents of the provision
 		/// </summary>
-		XmlDocument Document;
+		readonly XmlDocument Document;
 
 		/// <summary>
 		/// Map of key names to XML elements holding their values
 		/// </summary>
-		Dictionary<string, XmlElement> NameToValue = new Dictionary<string, XmlElement>();
+		readonly Dictionary<string, XmlElement> NameToValue = new Dictionary<string, XmlElement>();
 
 		/// <summary>
 		/// Constructor
@@ -68,71 +68,6 @@ namespace UnrealBuildTool
 				throw new BuildException("Missing UUID in MobileProvision");
 			}
 			return UniqueIdElement.InnerText;
-		}
-
-		/// <summary>
-		/// Gets the bundle id for this mobileprovision
-		/// </summary>
-		/// <returns>Bundle Identifier for the provision</returns>
-		public string GetBundleIdentifier()
-		{
-			XmlElement? UniqueIdElement = null;
-			XmlElement? UniqueIdEntitlement;
-			if (!NameToValue.TryGetValue("Entitlements", out UniqueIdEntitlement) || UniqueIdEntitlement.Name != "dict")
-			{
-				throw new BuildException("Missing Entitlements in MobileProvision");
-			}
-
-			XmlNodeList? Nodes = UniqueIdEntitlement.SelectNodes("key");
-			if (Nodes != null)
-			{
-				foreach (XmlElement? KeyElement in Nodes)
-				{
-					if (KeyElement == null)
-					{
-						continue;
-					}
-
-					Console.WriteLine("Found entitlement node:" + KeyElement.InnerText);
-					if (!KeyElement.InnerText.Equals("application-identifier"))
-					{
-						continue;
-					}
-					UniqueIdElement = KeyElement.NextSibling as XmlElement;
-					break;
-				}
-			}
-
-			if (UniqueIdElement == null)
-			{
-				throw new BuildException("Missing Bundle Identifier in MobileProvision");
-			}
-			return UniqueIdElement.InnerText.Substring(UniqueIdElement.InnerText.IndexOf('.') + 1);
-		}
-
-		/// <summary>
-		/// Gets the team unique id for this mobileprovision
-		/// </summary>
-		/// <param name="UniqueId">Receives the team unique id</param>
-		/// <returns>True if the team unique ID was found, false otherwise</returns>
-		public bool TryGetTeamUniqueId(out string? UniqueId)
-		{
-			XmlElement? UniqueIdElement;
-			if (!NameToValue.TryGetValue("TeamIdentifier", out UniqueIdElement) || UniqueIdElement.Name != "array")
-			{
-				UniqueId = null;
-				return false;
-			}
-
-			XmlElement? ValueElement = UniqueIdElement.SelectSingleNode("string") as XmlElement;
-			if (ValueElement == null)
-			{
-				UniqueId = null;
-				return false;
-			}
-
-			UniqueId = ValueElement.InnerText;
-			return true;
 		}
 
 		/// <summary>
@@ -200,7 +135,7 @@ namespace UnrealBuildTool
 			for (int i = 0; i < elemList.Count; i++)
 			{
 				XmlNode? Node = elemList[i];
-				if (Node != null && Node.InnerXml.Equals(InValue))
+				if (Node != null && Node.InnerXml.Equals(InValue, StringComparison.Ordinal))
 				{
 					XmlNode? valueNode = Node.NextSibling;
 
@@ -220,12 +155,12 @@ namespace UnrealBuildTool
 			for (int i = 0; i < elemList.Count; i++)
 			{
 				XmlNode? Node = elemList[i];
-				if (Node != null && Node.InnerXml.Equals(InValue))
+				if (Node != null && Node.InnerXml.Equals(InValue, StringComparison.Ordinal))
 				{
 					XmlNode? valueNode = Node.NextSibling;
 					if (valueNode != null)
 					{
-						if (valueNode.Name.Equals("array"))
+						if (valueNode.Name.Equals("array", StringComparison.Ordinal))
 						{
 							XmlNode? firstChildNode = valueNode.FirstChild;
 							if (firstChildNode != null)

@@ -4,8 +4,13 @@
 #include "NiagaraMeshRendererProperties.h"
 #include "NiagaraRenderer.h"
 #include "NiagaraShaderParametersBuilder.h"
+
 #include "Engine/StaticMesh.h"
 #include "RenderingThread.h"
+
+#if WITH_EDITOR
+#include "ScopedTransaction.h"
+#endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraDataInterfaceMeshRendererInfo)
 
@@ -258,8 +263,7 @@ bool UNiagaraDataInterfaceMeshRendererInfo::UpgradeFunctionCall(FNiagaraFunction
 	return bWasChanged;
 }
 
-void UNiagaraDataInterfaceMeshRendererInfo::GetFeedback(UNiagaraSystem* InAsset, UNiagaraComponent* InComponent, TArray<FNiagaraDataInterfaceError>& OutErrors, TArray<FNiagaraDataInterfaceFeedback>& OutWarnings,
-	TArray<FNiagaraDataInterfaceFeedback>& OutInfo)
+void UNiagaraDataInterfaceMeshRendererInfo::GetFeedback(UNiagaraSystem* InAsset, UNiagaraComponent* InComponent, TArray<FNiagaraDataInterfaceError>& OutErrors, TArray<FNiagaraDataInterfaceFeedback>& OutWarnings, TArray<FNiagaraDataInterfaceFeedback>& OutInfo)
 {
 	if (MeshRenderer == nullptr)
 	{
@@ -270,23 +274,37 @@ void UNiagaraDataInterfaceMeshRendererInfo::GetFeedback(UNiagaraSystem* InAsset,
 		);
 		OutWarnings.Add(NoMeshRendererSelectedWarning);
 	}
-	else 
+	else if (!MeshRenderer->GetIsEnabled())
 	{
-		if (!MeshRenderer->GetIsEnabled())
-		{
-			FNiagaraDataInterfaceFeedback MeshRendererDisabledWarning(
-				LOCTEXT("RendererDisabledWarning", "The selected Mesh Renderer is disabled"),
-				LOCTEXT("RendererDisabledWarningSummary", "Mesh Renderer is disabled"),
-				FNiagaraDataInterfaceFix::CreateLambda(
-					[this]()
-					{
-						MeshRenderer->SetIsEnabled(true);
-						return true;
-					}
-				)
-			);
-			OutWarnings.Add(MeshRendererDisabledWarning);
-		}
+		FNiagaraDataInterfaceFeedback MeshRendererDisabledWarning(
+			LOCTEXT("RendererDisabledWarning", "The selected Mesh Renderer is disabled"),
+			LOCTEXT("RendererDisabledWarningSummary", "Mesh Renderer is disabled"),
+			FNiagaraDataInterfaceFix::CreateLambda(
+				[this]()
+				{
+					MeshRenderer->SetIsEnabled(true);
+					return true;
+				}
+			)
+		);
+		OutWarnings.Add(MeshRendererDisabledWarning);
+	}
+	// Check for the renderer being referenced but no longer referenced by it's parent emitter as that's likely a invalid dangling reference
+	else if ( !MeshRenderer->IsContainedInEmitterRendererArray() )
+	{
+		OutWarnings.Emplace(
+			LOCTEXT("OrphanedRendererWarning", "The selected Mesh Renderer is invalid"),
+			LOCTEXT("OrphanedRendererWarningSummary", "Mesh Renderer is orphaned and no longer valid"),
+			FNiagaraDataInterfaceFix::CreateLambda(
+				[this]()
+				{
+					const FScopedTransaction Transaction(LOCTEXT("ClearMeshRenderer", "Clear Mesh Renderer"));
+					Modify();
+					MeshRenderer = nullptr;
+					return true;
+				}
+			)
+		);
 	}
 }
 

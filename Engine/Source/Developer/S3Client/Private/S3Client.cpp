@@ -36,11 +36,41 @@ IMPLEMENT_MODULE(FDefaultModuleImpl, S3Client);
 
 DEFINE_LOG_CATEGORY_STATIC(LogS3Client, Log, All);
 
+// Enable to start logging debug output from curl
+#define UE_ENABLE_S3_DEBUGGING 0
+
 namespace UE
 {
 
 namespace S3Client
 {
+
+#if UE_ENABLE_S3_DEBUGGING
+
+int DebugCallback(CURL* Handle, curl_infotype Type, char* Data, size_t Size, void* UserData)
+{
+	FString Message(Size, Data);
+	Message.TrimEndInline();
+
+	switch (Type)
+	{
+		case CURLINFO_TEXT:
+			UE_LOGF(LogS3Client, Display, "Info: %ls", *Message);
+			break;
+		case CURLINFO_HEADER_OUT:
+			UE_LOGF(LogS3Client, Display, "Send Header: %ls", *Message);
+			break;
+		case CURLINFO_HEADER_IN:
+			UE_LOGF(LogS3Client, Display, "Recv Header: %ls", *Message);
+			break;
+		default:
+			break;
+	}
+
+	return 0;
+}
+
+#endif // UE_ENABLE_S3_DEBUGGING
 
 ////////////////////////////////////////////////////////////////////////////////
 static FAnsiStringBuilderBase& AppendUrl(
@@ -346,8 +376,6 @@ FS3CredentialsProfileStore FS3CredentialsProfileStore::FromFile(const FString& F
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-
-FS3Response::FS3Response() = default;
 
 FS3Response::FS3Response(const FS3Response& Other) = default;
 
@@ -666,6 +694,12 @@ FS3Response FS3Client::FS3Request::Perform(EMethod Method, const ANSICHAR* Url, 
 
 	// Setup the request
 	curl_easy_reset(Curl);
+
+#if UE_ENABLE_S3_DEBUGGING
+	curl_easy_setopt(Curl, CURLOPT_DEBUGFUNCTION, S3Client::DebugCallback);
+	curl_easy_setopt(Curl, CURLOPT_DEBUGDATA, nullptr);
+	curl_easy_setopt(Curl, CURLOPT_VERBOSE, 1L);
+#endif //UE_ENABLE_S3_DEBUGGING
 	
 	if (Method == EMethod::Get || Method == EMethod::Head)
 	{
@@ -735,7 +769,7 @@ FS3Response FS3Client::FS3Request::Perform(EMethod Method, const ANSICHAR* Url, 
 	
 	if (CurlResult != CURLE_OK)
 	{
-		UE_LOG(LogS3Client, Error, TEXT("%hs"), ErrorBuffer);
+		UE_LOGF(LogS3Client, Error, "%s", ErrorBuffer);
 	}
 
 	const char* ErrorMsg = curl_easy_strerror(CurlResult);
@@ -1106,5 +1140,7 @@ FS3DeleteObjectResponse FS3Client::DeleteObject(const FS3DeleteObjectRequest& De
 }
 
 } // namespace UE
+
+#undef UE_ENABLE_S3_DEBUGGING
 
 #endif // (IS_PROGRAM || WITH_EDITOR)

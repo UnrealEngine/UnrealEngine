@@ -61,7 +61,7 @@ namespace AVEncoder
 		AMF_RESULT res = AmfFactory->CreateComponent(AmfContext, AMFVideoEncoderVCE_AVC, &outEncoder);
 		if (res != AMF_OK)
 		{
-			UE_LOG(LogEncoderAMF, Error, TEXT("AMF failed to create Encoder component with code: %d"), res);
+			UE_LOGF(LogEncoderAMF, Error, "AMF failed to create Encoder component with code: %d", res);
 			return false;
 		}
 		return true;
@@ -113,12 +113,12 @@ namespace AVEncoder
 		if (RHIType == ERHIInterfaceType::D3D11)
 		{
 			Res = AmfContext->InitDX11(NativeDevice);
-			UE_LOG(LogEncoderAMF, Log, TEXT("Amf initialised with D3D11"));
+			UE_LOGF(LogEncoderAMF, Log, "Amf initialised with D3D11");
 		}
 		else if (RHIType == ERHIInterfaceType::D3D12)
 		{
 			Res = AMFContext2Ptr(AmfContext)->InitDX12(NativeDevice);
-			UE_LOG(LogEncoderAMF, Log, TEXT("Amf initialised with D3D12"));
+			UE_LOGF(LogEncoderAMF, Log, "Amf initialised with D3D12");
 		}
 		else if (RHIType == ERHIInterfaceType::Vulkan)
 		{
@@ -138,11 +138,11 @@ namespace AVEncoder
 			{
 				Res = pContext1->InitVulkan(NativeDevice);
 			}
-			UE_LOG(LogEncoderAMF, Log, TEXT("Amf initialised with Vulkan"));
+			UE_LOGF(LogEncoderAMF, Log, "Amf initialised with Vulkan");
 		}
 		else
 		{
-			UE_LOG(LogEncoderAMF, Fatal, TEXT("Currently %s not supported by Amf as an RHI"), *RHIName);
+			UE_LOGF(LogEncoderAMF, Fatal, "Currently %ls not supported by Amf as an RHI", *RHIName);
 		}
 
 		bIsCtxInitialized = (Res == AMF_OK);

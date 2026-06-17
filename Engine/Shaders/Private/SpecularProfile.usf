@@ -6,6 +6,18 @@
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 
+#if defined(SHADER_COPY) || defined(SHADER_CONVOLVE)
+	#if PERMUTATION_COMPONENT_COUNT == 3
+		#define SPECULAR_PROFILE_TYPE float3
+		#define SPECULAR_PROFILE_WRITE(RGBValue) RGBValue
+	#elif PERMUTATION_COMPONENT_COUNT == 4
+		#define SPECULAR_PROFILE_TYPE float4
+		#define SPECULAR_PROFILE_WRITE(RGBValue) float4(RGBValue,1)
+	#else
+		#error Only component counts of 3 or 4 are currently supported
+	#endif
+#endif
+
 #ifdef SHADER_COPY
 
 int2 SourceResolution;
@@ -13,8 +25,8 @@ uint SourceMipCount;
 int2 TargetResolution;
 uint TargetIndex;
 SamplerState SourceSampler;
-Texture2D<float4> SourceTexture;
-RWTexture2DArray<float4> TargetTexture;
+Texture2D<SPECULAR_PROFILE_TYPE> SourceTexture;
+RWTexture2DArray<SPECULAR_PROFILE_TYPE> TargetTexture;
 
 Buffer<float4> ViewColorBuffer;
 Buffer<float4> LightColorBuffer;
@@ -30,13 +42,14 @@ void MainCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 		{
 			const float3 C0 = ViewColorBuffer[PixelPos.x].xyz;
 			const float3 C1 = LightColorBuffer[PixelPos.y].xyz;
-			TargetTexture[uint3(PixelPos,TargetIndex * SUBSTRATE_SPECULAR_PROFILE_ENTRY_COUNT + SUBSTRATE_SPECULAR_PROFILE_ENTRY_LIGHT)] = float4(C0 * C1, 1);
+			const float3 C0C1 = C0 * C1;
+			TargetTexture[uint3(PixelPos,TargetIndex * SUBSTRATE_SPECULAR_PROFILE_ENTRY_COUNT + SUBSTRATE_SPECULAR_PROFILE_ENTRY_LIGHT)] = SPECULAR_PROFILE_WRITE(C0C1);
 		}
 		#else
 		{
 			const float SourceMip = clamp(log2(SourceResolution.x) - log2(TargetResolution.x), 0.f, SourceMipCount-1);
-			const float4 Value = SourceTexture.SampleLevel(SourceSampler, TexCoord, SourceMip);
-			TargetTexture[uint3(PixelPos,TargetIndex * SUBSTRATE_SPECULAR_PROFILE_ENTRY_COUNT + SUBSTRATE_SPECULAR_PROFILE_ENTRY_LIGHT)] = Value;
+			const float3 Value = SourceTexture.SampleLevel(SourceSampler, TexCoord, SourceMip).xyz;
+			TargetTexture[uint3(PixelPos,TargetIndex * SUBSTRATE_SPECULAR_PROFILE_ENTRY_COUNT + SUBSTRATE_SPECULAR_PROFILE_ENTRY_LIGHT)] = SPECULAR_PROFILE_WRITE(Value);
 		}
 		#endif
 	}
@@ -54,9 +67,9 @@ uint SampleCount;
 int2 Resolution;
 uint ProfileCount;
 #if PERMUTATION_READ_WRITE_ON_ARRAY == 0
-Texture2DArray<float4> SourceTexture;
+Texture2DArray<SPECULAR_PROFILE_TYPE> SourceTexture;
 #endif
-RWTexture2DArray<float4> TargetTexture;
+RWTexture2DArray<SPECULAR_PROFILE_TYPE> TargetTexture;
 StructuredBuffer<float> ProfileSignBuffer;
 
 float3 EvaluateSpecularProfile(float NoV, float NoL, float VoH, float NoH, float SpecularProfileId)
@@ -123,7 +136,7 @@ void MainCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 		const float3 ConvolvedColor = Convolve(V, N, Roughness, SpecularProfileId);
 
 		const uint3 OutCoord = uint3(PixelPos, ProfileIndex * SUBSTRATE_SPECULAR_PROFILE_ENTRY_COUNT + SUBSTRATE_SPECULAR_PROFILE_ENTRY_ENV);
-		TargetTexture[OutCoord] = float4(ConvolvedColor, 1);
+		TargetTexture[OutCoord] = SPECULAR_PROFILE_WRITE(ConvolvedColor);
 	}
 }
 #endif

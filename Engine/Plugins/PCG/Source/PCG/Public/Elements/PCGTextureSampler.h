@@ -29,9 +29,11 @@ public:
 	virtual FName GetDefaultNodeName() const override { return FName(TEXT("GetTextureData")); }
 	virtual FText GetDefaultNodeTitle() const override { return NSLOCTEXT("PCGTextureSamplerSettings", "NodeTitle", "Get Texture Data"); }
 	virtual FText GetNodeTooltipText() const override;
+	virtual TOptional<FPCGNodeThumbnailProxy> GetNodeThumbnail() const override;
 	virtual EPCGSettingsType GetType() const override { return EPCGSettingsType::Spatial; }
 	virtual void GetStaticTrackedKeys(FPCGSelectionKeyToSettingsMap& OutKeysToSettings, TArray<TObjectPtr<const UPCGGraph>>& OutVisitedGraphs) const override;
 	virtual bool CanDynamicallyTrackKeys() const override { return true; }
+	virtual EPCGChangeType GetChangeTypeForProperty(const FName& InPropertyName) const override;
 #endif
 
 protected:
@@ -121,13 +123,13 @@ public:
 	bool bForceEditorOnlyCPUSampling = false;
 #endif
 
+	/** If enabled, output points with a density value of zero will NOT be automatically filtered out. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (PCG_Overridable))
+	bool bKeepZeroDensityPoints = false;
+
 	/** By default, texture loading is asynchronous, can force it synchronous if needed. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Settings|Debug")
 	bool bSynchronousLoad = false;
-
-	/** Skip CPU readback during initialization of the texture data. */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings)
-	bool bSkipReadbackToCPU = false;
 
 protected:
 	/** Texture specific parameters */
@@ -141,6 +143,12 @@ protected:
 #endif
 
 	friend class FPCGTextureSamplerElement;
+
+	// Deprecated section
+public:
+	UE_DEPRECATED(5.8, "bSkipReadbackToCPU has been removed. CPU readback is now always deferred.")
+	UPROPERTY(meta = (DeprecatedProperty, DeprecatedMessage = "bSkipReadbackToCPU has been removed. CPU readback is now always deferred."))
+	bool bSkipReadbackToCPU = false;
 };
 
 struct FPCGTextureSamplerContext : public FPCGContext, public IPCGAsyncLoadingContext

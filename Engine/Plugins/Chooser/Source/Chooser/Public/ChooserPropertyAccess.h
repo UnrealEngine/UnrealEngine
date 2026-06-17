@@ -83,7 +83,7 @@ struct FChooserPropertyBinding
 {
 	GENERATED_BODY()
 
-	virtual ~FChooserPropertyBinding() {}
+	virtual ~FChooserPropertyBinding() = default;
 	
 	UPROPERTY()
 	TArray<FName> PropertyBindingChain;
@@ -474,7 +474,7 @@ typename TEnableIf<!TIsArithmetic<T>::Value, bool>::Type FChooserPropertyBinding
 	{\
 		Binding.Compile(Owner, bForce);\
 	};\
-	virtual bool HasCompileErrors(FText& Message) override\
+	virtual bool HasCompileErrors(FText& Message) const override\
 	{\
 		Message = Binding.CompileMessage; \
 		return !Message.IsEmpty(); \
@@ -529,7 +529,7 @@ typename TEnableIf<!TIsArithmetic<T>::Value, bool>::Type FChooserPropertyBinding
 	{\
 		Binding.Compile(Owner, bForce);\
 	}\
-	virtual bool HasCompileErrors(FText& Message) override\
+	virtual bool HasCompileErrors(FText& Message) const override\
 	{\
 		Message = Binding.CompileMessage; \
 		return !Message.IsEmpty(); \
@@ -540,7 +540,7 @@ typename TEnableIf<!TIsArithmetic<T>::Value, bool>::Type FChooserPropertyBinding
 	{\
 		Binding.Compile(Owner, bForce);\
 	}\
-	virtual bool HasCompileErrors(FText& Message) override\
+	virtual bool HasCompileErrors(FText& Message) const override\
 	{\
 		return false;\
 	}

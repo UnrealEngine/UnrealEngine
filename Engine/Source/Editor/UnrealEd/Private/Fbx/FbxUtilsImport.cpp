@@ -19,7 +19,7 @@ namespace UE::Fbx::Private
 		if (!bLogged)
 		{
 			bLogged = true;
-			UE_LOG(LogFbx, Error, TEXT("Import mesh have some infinite value in the data."));
+			UE_LOGF(LogFbx, Error, "Import mesh have some infinite value in the data.");
 		}
 	}
 

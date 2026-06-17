@@ -13,6 +13,7 @@ void SAudioMaterialButton::Construct(const FArguments& InArgs)
 	AudioMaterialButtonStyle = InArgs._AudioMaterialButtonStyle;
 	bIsPressedAttribute = InArgs._bIsPressedAttribute;
 	OnBooleanValueChanged = InArgs._OnBooleanValueChanged;
+	OnMouseCaptureBegin = InArgs._OnMouseCaptureBegin;
 	OnMouseCaptureEnd = InArgs._OnMouseCaptureEnd;
 
 	ApplyNewMaterial();
@@ -104,8 +105,8 @@ FReply SAudioMaterialButton::OnMouseButtonDown(const FGeometry& MyGeometry, cons
 {
 	if ((MouseEvent.GetEffectingButton() == EKeys::LeftMouseButton))
 	{
+		OnMouseCaptureBegin.ExecuteIfBound();
 		CommitNewState(!bIsPressedAttribute.Get());
-
 		FReply Reply = FReply::Handled().CaptureMouse(SharedThis(this));
 		return Reply;
 	}
@@ -117,11 +118,16 @@ FReply SAudioMaterialButton::OnMouseButtonUp(const FGeometry& MyGeometry, const 
 {
 	if ((MouseEvent.GetEffectingButton() == EKeys::LeftMouseButton) && this->HasMouseCapture())
 	{
-		OnMouseCaptureEnd.ExecuteIfBound();
 		return FReply::Handled().ReleaseMouseCapture();
 	}
 
 	return FReply::Unhandled();
+}
+
+void SAudioMaterialButton::OnMouseCaptureLost(const FCaptureLostEvent& CaptureLostEvent)
+{
+	OnMouseCaptureEnd.ExecuteIfBound();
+	SLeafWidget::OnMouseCaptureLost(CaptureLostEvent);
 }
 
 void SAudioMaterialButton::CommitNewState(bool InPressedState)

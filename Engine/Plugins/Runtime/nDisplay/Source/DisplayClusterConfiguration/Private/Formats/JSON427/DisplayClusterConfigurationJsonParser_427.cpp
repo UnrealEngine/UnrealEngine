@@ -26,16 +26,16 @@ namespace JSON427
 		// Load json text to the string object
 		if (!FFileHelper::LoadFileToString(JsonText, *FilePath))
 		{
-			UE_LOG(LogDisplayClusterConfiguration, Error, TEXT("Couldn't read file: %s"), *FilePath);
+			UE_LOGF(LogDisplayClusterConfiguration, Error, "Couldn't read file: %ls", *FilePath);
 			return nullptr;
 		}
 
-		UE_LOG(LogDisplayClusterConfiguration, Log, TEXT("nDisplay json configuration: %s"), *JsonText);
+		UE_LOGF(LogDisplayClusterConfiguration, Log, "nDisplay json configuration: %ls", *JsonText);
 
 		// Parse the string object
 		if (!FJsonObjectConverter::JsonObjectStringToUStruct<FDisplayClusterConfigurationJsonContainer_427>(JsonText, &JsonData, 0, 0))
 		{
-			UE_LOG(LogDisplayClusterConfiguration, Error, TEXT("Couldn't deserialize json file: %s"), *FilePath);
+			UE_LOGF(LogDisplayClusterConfiguration, Error, "Couldn't deserialize json file: %ls", *FilePath);
 			return nullptr;
 		}
 
@@ -47,13 +47,13 @@ namespace JSON427
 
 	bool FDisplayClusterConfigurationJsonParser::SaveData(const UDisplayClusterConfigurationData* ConfigData, const FString& FilePath)
 	{
-		UE_LOG(LogDisplayClusterConfiguration, Error, TEXT("Export to JSON 427 is not supported. Use JSON 500 exporter."));
+		UE_LOGF(LogDisplayClusterConfiguration, Error, "Export to JSON 427 is not supported. Use JSON 500 exporter.");
 		return false;
 	}
 
 	bool FDisplayClusterConfigurationJsonParser::AsString(const UDisplayClusterConfigurationData* ConfigData, FString& OutString)
 	{
-		UE_LOG(LogDisplayClusterConfiguration, Error, TEXT("Export to JSON 427 is not supported. Use JSON 500 exporter."));
+		UE_LOGF(LogDisplayClusterConfiguration, Error, "Export to JSON 427 is not supported. Use JSON 500 exporter.");
 		return false;
 	}
 

@@ -165,10 +165,10 @@ FLinearColor UCurveLinearColor::GetUnadjustedLinearColorValue(float InTime) cons
 	return Result;
 }
 
-static const FName RedCurveName(TEXT("R"));
-static const FName GreenCurveName(TEXT("G"));
-static const FName BlueCurveName(TEXT("B"));
-static const FName AlphaCurveName(TEXT("A"));
+static const FName RedCurveName("R");
+static const FName GreenCurveName("G");
+static const FName BlueCurveName("B");
+static const FName AlphaCurveName("A");
 
 TArray<FRichCurveEditInfoConst> UCurveLinearColor::GetCurves() const 
 {

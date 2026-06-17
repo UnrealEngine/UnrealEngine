@@ -71,7 +71,7 @@ UMovieSceneControlRigParameterSection* CreateControlRigSequence(const FString& P
 {
 	if (!SkeletalMesh || !ControlRigClass)
 	{
-		UE_LOG(LogRigMapperEditor, Error, TEXT("Could not create level sequence and control rig track to record, invalid skeletal mesh or control rig class provided"))
+		UE_LOGF(LogRigMapperEditor, Error, "Could not create level sequence and control rig track to record, invalid skeletal mesh or control rig class provided")
 		return nullptr;
 	}
 
@@ -102,7 +102,7 @@ UMovieSceneControlRigParameterSection* CreateControlRigSequence(const FString& P
 	const FGuid NewGuid = Sequence->AllowsSpawnableObjects() ? CreateSequencerSpawnable(MovieScene, SkeletalMesh) : FGuid();
 	if (!NewGuid.IsValid())
 	{
-		UE_LOG(LogRigMapperEditor, Error, TEXT("Failed to create sequencer spawnable from the given skeletal mesh asset"))
+		UE_LOGF(LogRigMapperEditor, Error, "Failed to create sequencer spawnable from the given skeletal mesh asset")
 		return nullptr;
 	}
 	
@@ -254,13 +254,13 @@ bool URigMapperEditorSubsystem::ConvertCurveValuesToAnimSequence(TArray<FString>
 	FRigMapperProcessor RigMapperProcessor(Definitions);
 	if (!RigMapperProcessor.IsValid())
 	{
-		UE_LOG(LogRigMapperEditor, Error, TEXT("Rig Mapper Processor is invalid"))
+		UE_LOGF(LogRigMapperEditor, Error, "Rig Mapper Processor is invalid")
 		return false;
 	}
 	FFrameValues ConvertedCurveValuesPerFrame;
 	if (!RigMapperProcessor.EvaluateFrames(CurveNamesConverted, CurveValuesPerFrame, CurveNamesConverted, ConvertedCurveValuesPerFrame))
 	{
-		UE_LOG(LogRigMapperEditor, Error, TEXT("Rig Mapper Processor failed to evaluate frames"))
+		UE_LOGF(LogRigMapperEditor, Error, "Rig Mapper Processor failed to evaluate frames")
 		return false;
 	}
 
@@ -279,24 +279,24 @@ bool URigMapperEditorSubsystem::AddCurveValuesToAnimSequence(UAnimSequence* Targ
 {	
 	if (CurveNames.IsEmpty())
 	{
-		UE_LOG(LogRigMapperEditor, Error, TEXT("Failed to add empty curves list"))
+		UE_LOGF(LogRigMapperEditor, Error, "Failed to add empty curves list")
 		return false;
 	}
 	if (FrameTimes.IsEmpty())
 	{
-		UE_LOG(LogRigMapperEditor, Error, TEXT("Failed to add curves with no frame times"))
+		UE_LOGF(LogRigMapperEditor, Error, "Failed to add curves with no frame times")
 		return false;
 	}
 	if (CurveValuesPerFrame.Num() != FrameTimes.Num())
 	{
-		UE_LOG(LogRigMapperEditor, Error, TEXT("Failed to add curves: number of frames does not match expected number (%d vs %d)"), CurveValuesPerFrame.Num(), FrameTimes.Num())
+		UE_LOGF(LogRigMapperEditor, Error, "Failed to add curves: number of frames does not match expected number (%d vs %d)", CurveValuesPerFrame.Num(), FrameTimes.Num())
 		return false;
 	}
 	
 	const FFrameRate FrameRate = GetAnimSequenceRate(Target);
 	if (!FrameRate.IsValid())
 	{
-		UE_LOG(LogRigMapperEditor, Error, TEXT("Invalid rate %f"), FrameRate.AsDecimal())
+		UE_LOGF(LogRigMapperEditor, Error, "Invalid rate %f", FrameRate.AsDecimal())
 		return false;
 	}
 	
@@ -429,12 +429,12 @@ bool URigMapperEditorSubsystem::ConvertAnimSequence(const UAnimSequence* Source,
 	TArray<FFrameTime> FrameTimes;
 	FFrameValues CurveValuesPerFrame;
 
-	UE_LOG(LogRigMapperEditor, Log, TEXT("Loading curves from anim sequence"))
+	UE_LOGF(LogRigMapperEditor, Log, "Loading curves from anim sequence")
 	if (!LoadCurveValuesFromAnimSequence(Source, CurveNames, FrameTimes, CurveValuesPerFrame))
 	{
 		return false;
 	}
-	UE_LOG(LogRigMapperEditor, Log, TEXT("Converting curves to anim sequence: %d named curves, %d frame times, %d frame curves"), CurveNames.Num(), FrameTimes.Num(), CurveValuesPerFrame.Num())
+	UE_LOGF(LogRigMapperEditor, Log, "Converting curves to anim sequence: %d named curves, %d frame times, %d frame curves", CurveNames.Num(), FrameTimes.Num(), CurveValuesPerFrame.Num())
 	
 	return ConvertCurveValuesToAnimSequence(CurveNames, FrameTimes, CurveValuesPerFrame, Target, Definitions);
 }
@@ -451,7 +451,7 @@ UAnimSequence* URigMapperEditorSubsystem::ConvertAnimSequenceNew(const UAnimSequ
 
 		if (!ConvertAnimSequence(Source, NewSequence, Definitions))
 		{
-			UE_LOG(LogRigMapperEditor, Error, TEXT("Failed to convert anim sequence using selected RigMapper Definitions"));
+			UE_LOGF(LogRigMapperEditor, Error, "Failed to convert anim sequence using selected RigMapper Definitions");
 			return nullptr;
 		}
 
@@ -459,7 +459,7 @@ UAnimSequence* URigMapperEditorSubsystem::ConvertAnimSequenceNew(const UAnimSequ
 	}
 	else
 	{
-		UE_LOG(LogRigMapperEditor, Error, TEXT("Failed to create anim sequence %s in folder %s"), *NewAssetName.ToString(), *NewAssetPath.Path);
+		UE_LOGF(LogRigMapperEditor, Error, "Failed to create anim sequence %ls in folder %ls", *NewAssetName.ToString(), *NewAssetPath.Path);
 	}
 	return NewSequence;
 }
@@ -963,17 +963,17 @@ bool URigMapperEditorSubsystem::BakeSparseKeys(const FFramePoses& Poses, const T
 {
 	if (Poses.IsEmpty())
 	{
-		UE_LOG(LogRigMapperEditor, Error, TEXT("Failed to bake sparse keys: not enough poses"))
+		UE_LOGF(LogRigMapperEditor, Error, "Failed to bake sparse keys: not enough poses")
 		return false;
 	}
 	if (CurveNames.IsEmpty())
 	{
-		UE_LOG(LogRigMapperEditor, Error, TEXT("Failed to bake sparse keys: not enough curves"))
+		UE_LOGF(LogRigMapperEditor, Error, "Failed to bake sparse keys: not enough curves")
 		return false;
 	}
 	if (Poses.Num() != FrameTimes.Num())
 	{
-		UE_LOG(LogRigMapperEditor, Error, TEXT("Number of poses does not match number of frame times (%d vs %d)"), Poses.Num(), FrameTimes.Num())
+		UE_LOGF(LogRigMapperEditor, Error, "Number of poses does not match number of frame times (%d vs %d)", Poses.Num(), FrameTimes.Num())
 		return false;
 	}
 	
@@ -1021,17 +1021,17 @@ bool URigMapperEditorSubsystem::BakeSparseKeys(const FFramePoses& Poses, const T
 	
 	if (CurveValuesPerFrame.Num() != FrameTimes.Num())
 	{
-		UE_LOG(LogRigMapperEditor, Error, TEXT("Number of baked frames does not match number of frame times (%d vs %d)"), CurveValuesPerFrame.Num(), FrameTimes.Num())
+		UE_LOGF(LogRigMapperEditor, Error, "Number of baked frames does not match number of frame times (%d vs %d)", CurveValuesPerFrame.Num(), FrameTimes.Num())
 		return false;
 	}
 	if (CurveValuesPerFrame[0].Num() != CurveNames.Num())
 	{
-		UE_LOG(LogRigMapperEditor, Error, TEXT("Number of curves in first frame does not match expected number of curves (%d vs %d)"), CurveValuesPerFrame[0].Num(), CurveNames.Num())
+		UE_LOGF(LogRigMapperEditor, Error, "Number of curves in first frame does not match expected number of curves (%d vs %d)", CurveValuesPerFrame[0].Num(), CurveNames.Num())
 		return false;
 	}
 	if (CurveValuesPerFrame.Last().Num() != CurveNames.Num())
 	{
-		UE_LOG(LogRigMapperEditor, Error, TEXT("Number of curves in last frame does not match expected number of curves (%d vs %d)"), CurveValuesPerFrame.Last().Num(), CurveNames.Num())
+		UE_LOGF(LogRigMapperEditor, Error, "Number of curves in last frame does not match expected number of curves (%d vs %d)", CurveValuesPerFrame.Last().Num(), CurveNames.Num())
 		return false;
 	}
 	return true;

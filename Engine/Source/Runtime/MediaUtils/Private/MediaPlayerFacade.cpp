@@ -128,7 +128,7 @@ namespace MediaPlayerFacade
 
 static FTimespan WrappedModulo(FTimespan Time, FTimespan Duration)
 {
-	return (Time >= FTimespan::Zero()) ? (Time % Duration) : (Duration + (Time % Duration));
+	return Duration > FTimespan::Zero() ? (Time >= FTimespan::Zero() ? (Time % Duration) : (Duration + (Time % Duration))) : Time;
 }
 
 static bool IsDurationValidAndFinite(FTimespan Duration)
@@ -611,6 +611,16 @@ FString FMediaPlayerFacade::GetTrackLanguage(EMediaTrackType TrackType, int32 Tr
 		return FString();
 	}
 	return CurrentPlayer->GetTracks().GetTrackLanguage((EMediaTrackType)TrackType, TrackIndex);
+}
+
+TOptional<FTimespan> FMediaPlayerFacade::GetTrackDuration(EMediaTrackType TrackType, int32 TrackIndex) const
+{
+	TSharedPtr<IMediaPlayer, ESPMode::ThreadSafe> CurrentPlayer(Player);
+	if (!CurrentPlayer.IsValid())
+	{
+		return TOptional<FTimespan>();
+	}
+	return CurrentPlayer->GetTracks().GetTrackDuration((EMediaTrackType)TrackType, TrackIndex);
 }
 
 
@@ -1161,6 +1171,14 @@ bool FMediaPlayerFacade::ContinueOpen(IMediaPlayerLifecycleManagerDelegate::ICon
 
 		return false;
 	}
+
+#if WITH_EDITOR
+	// Record the successful open to analytics
+	if (Player->ShouldAutoRecordSourceOpenedEvent())
+	{
+		Player->RecordSourceOpenedEvent();
+	}
+#endif
 
 	{
 		FScopeLock Lock(&TimeValueLock);
@@ -1757,7 +1775,7 @@ bool FMediaPlayerFacade::BlockOnFetch() const
 
 void FMediaPlayerFacade::Flush(bool bExcludePlayer, bool bOnSeek)
 {
-	UE_LOG(LogMediaUtils, Verbose, TEXT("PlayerFacade: Flushing sinks"));
+	UE_LOGF(LogMediaUtils, Verbose, "PlayerFacade: Flushing sinks");
 
 	FScopeLock Lock(&CriticalSection);
 
@@ -1866,7 +1884,7 @@ IMediaPlayerFactory* FMediaPlayerFacade::GetPlayerFactoryForUrl(const FString& U
 
 	if (MediaModule == nullptr)
 	{
-		UE_LOG(LogMediaUtils, Error, TEXT("Failed to load Media module"));
+		UE_LOGF(LogMediaUtils, Error, "Failed to load Media module");
 		return nullptr;
 	}
 
@@ -1891,7 +1909,7 @@ IMediaPlayerFactory* FMediaPlayerFacade::GetPlayerFactoryForUrl(const FString& U
 
 		if (Factory == nullptr)
 		{
-			UE_LOG(LogMediaUtils, Error, TEXT("Could not find desired player %s for %s"), *PlayerName.ToString(), *Url);
+			UE_LOGF(LogMediaUtils, Error, "Could not find desired player %ls for %ls", *PlayerName.ToString(), *Url);
 		}
 
 		return Factory;
@@ -1903,7 +1921,7 @@ IMediaPlayerFactory* FMediaPlayerFacade::GetPlayerFactoryForUrl(const FString& U
 	const TArray<IMediaPlayerFactory*>& PlayerFactories = MediaModule->GetPlayerFactories();
 	if (PlayerFactories.Num() == 0)
 	{
-		UE_LOG(LogMediaUtils, Error, TEXT("Cannot play %s: no media player plug-ins are installed and enabled in this project"), *Url);
+		UE_LOGF(LogMediaUtils, Error, "Cannot play %ls: no media player plug-ins are installed and enabled in this project", *Url);
 		return nullptr;
 	}
 	struct FCandidate
@@ -1945,16 +1963,16 @@ IMediaPlayerFactory* FMediaPlayerFacade::GetPlayerFactoryForUrl(const FString& U
 	//
 	// No suitable player found!
 	//
-	UE_LOG(LogMediaUtils, Error, TEXT("Cannot play %s, because none of the enabled media player plug-ins support it:"), *Url);
+	UE_LOGF(LogMediaUtils, Error, "Cannot play %ls, because none of the enabled media player plug-ins support it:", *Url);
 	for (IMediaPlayerFactory* Factory : PlayerFactories)
 	{
 		if (Factory->SupportsPlatform(RunningPlatformName))
 		{
-			UE_LOG(LogMediaUtils, Log, TEXT("| %s (URI scheme or file extension not supported)"), *Factory->GetPlayerName().ToString());
+			UE_LOGF(LogMediaUtils, Log, "| %ls (URI scheme or file extension not supported)", *Factory->GetPlayerName().ToString());
 		}
 		else
 		{
-			UE_LOG(LogMediaUtils, Log, TEXT("| %s (only available on %s, but not on %s)"), *Factory->GetPlayerName().ToString(), *FString::Join(Factory->GetSupportedPlatforms(), TEXT(", ")), *RunningPlatformName);
+			UE_LOGF(LogMediaUtils, Log, "| %ls (only available on %ls, but not on %ls)", *Factory->GetPlayerName().ToString(), *FString::Join(Factory->GetSupportedPlatforms(), TEXT(", ")), *RunningPlatformName);
 		}
 	}
 	return nullptr;
@@ -1992,11 +2010,11 @@ void FMediaPlayerFacade::ProcessEvent(EMediaEvent Event, bool bIsBroadcastAllowe
 
 		if (MediaInfo.IsEmpty())
 		{
-			UE_LOG(LogMediaUtils, Verbose, TEXT("PlayerFacade: Media Info: n/a"));
+			UE_LOGF(LogMediaUtils, Verbose, "PlayerFacade: Media Info: n/a");
 		}
 		else
 		{
-			UE_LOG(LogMediaUtils, Verbose, TEXT("PlayerFacade: Media Info:\n%s"), *MediaInfo);
+			UE_LOGF(LogMediaUtils, Verbose, "PlayerFacade: Media Info:\n%ls", *MediaInfo);
 		}
 	}
 	else if (Event == EMediaEvent::TracksChanged)
@@ -2315,7 +2333,7 @@ void FMediaPlayerFacade::TickInput(FTimespan DeltaTime, FTimespan Timecode)
 				if (!Player.IsValid() || bEventCancelsBlock)
 				{
 					// Disable blocking feature for now (a new open would reset this)
-					UE_LOG(LogMediaUtils, Warning, TEXT("Blocking media playback closed or failed. Disabling it for this playback session."));
+					UE_LOGF(LogMediaUtils, Warning, "Blocking media playback closed or failed. Disabling it for this playback session.");
 					BlockOnRangeDisabled = true;
 					break;
 				}
@@ -2327,7 +2345,7 @@ void FMediaPlayerFacade::TickInput(FTimespan DeltaTime, FTimespan Timecode)
 #if !UE_BUILD_SHIPPING
 					Url = Player->GetUrl();
 #endif // !UE_BUILD_SHIPPING
-					UE_LOG(LogMediaUtils, Error, TEXT("Blocking media playback timed out on range [%s (seq:%d, loop:%d), %s (seq:%d, loop:%d)]. Disabling it for this playback session. URL:%s"),
+					UE_LOGF(LogMediaUtils, Error, "Blocking media playback timed out on range [%ls (seq:%d, loop:%d), %ls (seq:%d, loop:%d)]. Disabling it for this playback session. URL:%ls",
 						*TimeRange.GetLowerBoundValue().Time.ToString(TEXT("%h:%m:%s.%t")), TimeRange.GetLowerBoundValue().GetSequenceIndex(), TimeRange.GetLowerBoundValue().GetLoopIndex(),
 						*TimeRange.GetUpperBoundValue().Time.ToString(TEXT("%h:%m:%s.%t")), TimeRange.GetUpperBoundValue().GetSequenceIndex(), TimeRange.GetUpperBoundValue().GetLoopIndex(),
 						*Url);
@@ -2447,7 +2465,7 @@ void FMediaPlayerFacade::TickFetch(FTimespan DeltaTime, FTimespan Timecode)
 			{
 				if ((FDateTime::UtcNow() - BlockedTime) >= FTimespan::FromSeconds(BlockOnFetchTimeout))
 				{
-					UE_LOG(LogMediaUtils, Verbose, TEXT("PlayerFacade: Aborted block on fetch %s after %i seconds"),
+					UE_LOGF(LogMediaUtils, Verbose, "PlayerFacade: Aborted block on fetch %ls after %i seconds",
 						*BlockOnRange.GetRange().GetLowerBoundValue().Time.ToString(TEXT("%h:%m:%s.%t")),
 						static_cast<int32>(BlockOnFetchTimeout)
 					);
@@ -2457,7 +2475,7 @@ void FMediaPlayerFacade::TickFetch(FTimespan DeltaTime, FTimespan Timecode)
 			}
 			else
 			{
-				UE_LOG(LogMediaUtils, VeryVerbose, TEXT("PlayerFacade: Blocking on fetch %s"), *BlockOnRange.GetRange().GetLowerBoundValue().Time.ToString(TEXT("%h:%m:%s.%t")));
+				UE_LOGF(LogMediaUtils, VeryVerbose, "PlayerFacade: Blocking on fetch %ls", *BlockOnRange.GetRange().GetLowerBoundValue().Time.ToString(TEXT("%h:%m:%s.%t")));
 
 				Blocked = true;
 				BlockedTime = FDateTime::UtcNow();
@@ -2624,11 +2642,11 @@ void FMediaPlayerFacade::ExecuteNextSeek()
 
 	if (nst.IsSet() && !IsSeeking())
 	{
-		UE_LOG(LogMediaUtils, Verbose, TEXT("PlayerFacade: Internal Seek at %s."), *nst.GetValue().ToString(TEXT("%h:%m:%s.%t")));
+		UE_LOGF(LogMediaUtils, Verbose, "PlayerFacade: Internal Seek at %ls.", *nst.GetValue().ToString(TEXT("%h:%m:%s.%t")));
 
 		if (!Seek(nst.GetValue()))
 		{
-			UE_LOG(LogMediaUtils, Error, TEXT("PlayerFacade: Failed Internal Seek at %s."), *nst.GetValue().ToString(TEXT("%h:%m:%s.%t")));
+			UE_LOGF(LogMediaUtils, Error, "PlayerFacade: Failed Internal Seek at %ls.", *nst.GetValue().ToString(TEXT("%h:%m:%s.%t")));
 		}
 	}
 }
@@ -3297,12 +3315,12 @@ bool FMediaPlayerFacade::ProcessVideoSamples(IMediaSamples& Samples, const TRang
 #if !NO_LOGGING
 		if (VideoSampleSinks.IsEmpty())
 		{
-			UE_LOG(LogMediaUtils, Verbose, TEXT("PlayerFacade: No Video Sample Sinks available, Dropping Sample %s Sequence %d Loop %d"),
+			UE_LOGF(LogMediaUtils, Verbose, "PlayerFacade: No Video Sample Sinks available, Dropping Sample %ls Sequence %d Loop %d",
 				*SampleTime.GetTime().ToString(TEXT("%h:%m:%s.%t")), SampleTime.GetSequenceIndex(), SampleTime.GetLoopIndex());
 		}
 		else
 		{
-			UE_LOG(LogMediaUtils, VeryVerbose, TEXT("PlayerFacade: Enqueuing Sample %s Sequence %d Loop %d"),
+			UE_LOGF(LogMediaUtils, VeryVerbose, "PlayerFacade: Enqueuing Sample %ls Sequence %d Loop %d",
 				*SampleTime.GetTime().ToString(TEXT("%h:%m:%s.%t")), SampleTime.GetSequenceIndex(), SampleTime.GetLoopIndex());
 		}
 #endif
@@ -3349,7 +3367,7 @@ void FMediaPlayerFacade::ProcessCaptionSamples(IMediaSamples& Samples, const TRa
 			if (Sample.IsValid() && !CaptionSampleSinks.Enqueue(Sample.ToSharedRef()))
 			{
 #if MEDIAPLAYERFACADE_TRACE_SINKOVERFLOWS
-				UE_LOG(LogMediaUtils, VeryVerbose, TEXT("PlayerFacade: Caption sample sink overflow"));
+				UE_LOGF(LogMediaUtils, VeryVerbose, "PlayerFacade: Caption sample sink overflow");
 #endif
 			}
 		}
@@ -3374,13 +3392,19 @@ void FMediaPlayerFacade::ProcessSubtitleSamples(IMediaSamples& Samples, const TR
 	}
 	else
 	{
-		while(Samples.FetchSubtitle(TimeRange, Sample))
+		const bool bReverse = CurrentRate < 0.0f;
+		TRange<FMediaTimeStamp> TempRange = bReverse ? TRange<FMediaTimeStamp>::AtLeast(TimeRange.GetUpperBoundValue()) : TRange<FMediaTimeStamp>::AtMost(TimeRange.GetUpperBoundValue());
+		while(Samples.FetchSubtitle(TempRange, Sample))
+		{ }
+		if (Sample.IsValid() &&
+			((!bReverse && ((Sample->GetTime() + Sample->GetDuration()) > TimeRange.GetLowerBoundValue())) ||
+				(bReverse && ((Sample->GetTime() - Sample->GetDuration()) < TimeRange.GetLowerBoundValue()))))
 		{
-			//UE_LOG(LogMediaUtils, Display, TEXT("Subtitle @%.3f: %s"), Sample->GetTime().Time.GetTotalSeconds(), *Sample->GetText().ToString());
+			//UE_LOGF(LogMediaUtils, Display, "Subtitle @%.3f: %ls", Sample->GetTime().Time.GetTotalSeconds(), *Sample->GetText().ToString());
 			if (Sample.IsValid() && !SubtitleSampleSinks.Enqueue(Sample.ToSharedRef()))
 			{
 #if MEDIAPLAYERFACADE_TRACE_SINKOVERFLOWS
-				UE_LOG(LogMediaUtils, VeryVerbose, TEXT("PlayerFacade: Subtitle sample sink overflow"));
+				UE_LOGF(LogMediaUtils, VeryVerbose, "PlayerFacade: Subtitle sample sink overflow");
 #endif
 			}
 		}
@@ -3410,7 +3434,7 @@ void FMediaPlayerFacade::ProcessMetadataSamples(IMediaSamples& Samples, const TR
 			if (Sample.IsValid() && !MetadataSampleSinks.Enqueue(Sample.ToSharedRef()))
 			{
 #if MEDIAPLAYERFACADE_TRACE_SINKOVERFLOWS
-				UE_LOG(LogMediaUtils, VeryVerbose, TEXT("PlayerFacade: Metadata sample sink overflow"));
+				UE_LOGF(LogMediaUtils, VeryVerbose, "PlayerFacade: Metadata sample sink overflow");
 #endif
 			}
 		}
@@ -3432,7 +3456,7 @@ void FMediaPlayerFacade::ProcessAudioSamplesV1(IMediaSamples& Samples, TRange<FT
 		if (!AudioSampleSinks.Enqueue(Sample.ToSharedRef()))
 		{
 #if MEDIAPLAYERFACADE_TRACE_SINKOVERFLOWS
-			UE_LOG(LogMediaUtils, VeryVerbose, TEXT("PlayerFacade: Audio sample sink overflow"));
+			UE_LOGF(LogMediaUtils, VeryVerbose, "PlayerFacade: Audio sample sink overflow");
 #endif
 		}
 		else
@@ -3464,20 +3488,20 @@ void FMediaPlayerFacade::ProcessVideoSamplesV1(IMediaSamples& Samples, TRange<FT
 			CurrentFrameVideoDisplayTimeStamp = CurrentFrameVideoTimeStamp = Sample->GetTime();
 		}
 
-		UE_LOG(LogMediaUtils, VeryVerbose, TEXT("PlayerFacade: Fetched video sample %s"), *Sample->GetTime().Time.ToString(TEXT("%h:%m:%s.%t")));
+		UE_LOGF(LogMediaUtils, VeryVerbose, "PlayerFacade: Fetched video sample %ls", *Sample->GetTime().Time.ToString(TEXT("%h:%m:%s.%t")));
 
 		if (VideoSampleSinks.Enqueue(Sample.ToSharedRef()))
 		{
 			if (CurrentRate >= 0.0f)
 			{
 				NextVideoSampleTime = Sample->GetTime().Time + Sample->GetDuration();
-				UE_LOG(LogMediaUtils, VeryVerbose, TEXT("PlayerFacade: Next video sample time %s"), *NextVideoSampleTime.ToString(TEXT("%h:%m:%s.%t")));
+				UE_LOGF(LogMediaUtils, VeryVerbose, "PlayerFacade: Next video sample time %ls", *NextVideoSampleTime.ToString(TEXT("%h:%m:%s.%t")));
 			}
 		}
 		else
 		{
 #if MEDIAPLAYERFACADE_TRACE_SINKOVERFLOWS
-			UE_LOG(LogMediaUtils, VeryVerbose, TEXT("PlayerFacade: Video sample sink overflow"));
+			UE_LOGF(LogMediaUtils, VeryVerbose, "PlayerFacade: Video sample sink overflow");
 #endif
 		}
 	}
@@ -3492,7 +3516,7 @@ void FMediaPlayerFacade::ProcessCaptionSamplesV1(IMediaSamples& Samples, TRange<
 		if (Sample.IsValid() && !CaptionSampleSinks.Enqueue(Sample.ToSharedRef()))
 		{
 #if MEDIAPLAYERFACADE_TRACE_SINKOVERFLOWS
-			UE_LOG(LogMediaUtils, VeryVerbose, TEXT("PlayerFacade: Caption sample sink overflow"));
+			UE_LOGF(LogMediaUtils, VeryVerbose, "PlayerFacade: Caption sample sink overflow");
 #endif
 		}
 	}
@@ -3508,10 +3532,10 @@ void FMediaPlayerFacade::ProcessSubtitleSamplesV1(IMediaSamples& Samples, TRange
 		if (Sample.IsValid() && !SubtitleSampleSinks.Enqueue(Sample.ToSharedRef()))
 		{
 			FString Caption = Sample->GetText().ToString();
-			//UE_LOG(LogMediaUtils, Log, TEXT("New caption @%.3f: %s"), Sample->GetTime().Time.GetTotalSeconds(), *Caption);
+			//UE_LOGF(LogMediaUtils, Log, "New caption @%.3f: %ls", Sample->GetTime().Time.GetTotalSeconds(), *Caption);
 
 #if MEDIAPLAYERFACADE_TRACE_SINKOVERFLOWS
-			UE_LOG(LogMediaUtils, VeryVerbose, TEXT("PlayerFacade: Subtitle sample sink overflow"));
+			UE_LOGF(LogMediaUtils, VeryVerbose, "PlayerFacade: Subtitle sample sink overflow");
 #endif
 		}
 	}
@@ -3527,7 +3551,7 @@ void FMediaPlayerFacade::ProcessMetadataSamplesV1(IMediaSamples& Samples, TRange
 		if (Sample.IsValid() && !MetadataSampleSinks.Enqueue(Sample.ToSharedRef()))
 		{
 #if MEDIAPLAYERFACADE_TRACE_SINKOVERFLOWS
-			UE_LOG(LogMediaUtils, VeryVerbose, TEXT("PlayerFacade: Metadata sample sink overflow"));
+			UE_LOGF(LogMediaUtils, VeryVerbose, "PlayerFacade: Metadata sample sink overflow");
 #endif
 		}
 	}
@@ -3630,39 +3654,48 @@ void FMediaPlayerFacade::ReceiveMediaEvent(EMediaEvent Event)
 
 			case EMediaEvent::Internal_VideoSamplesAvailable:
 			{
-				UE_LOG(LogMediaUtils, VeryVerbose, TEXT("PlayerFacade: Video samples ARE available"));
+				UE_LOGF(LogMediaUtils, VeryVerbose, "PlayerFacade: Video samples ARE available");
 				VideoSampleAvailability = 1;
 				break;
 			}
 			case EMediaEvent::Internal_VideoSamplesUnavailable:
 			{
-				UE_LOG(LogMediaUtils, VeryVerbose, TEXT("PlayerFacade: Video samples are NOT available"));
+				UE_LOGF(LogMediaUtils, VeryVerbose, "PlayerFacade: Video samples are NOT available");
 				VideoSampleAvailability = 0;
 				break;
 			}
 			case EMediaEvent::Internal_AudioSamplesAvailable:
 			{
-				UE_LOG(LogMediaUtils, VeryVerbose, TEXT("PlayerFacade: Audio samples ARE available"));
+				UE_LOGF(LogMediaUtils, VeryVerbose, "PlayerFacade: Audio samples ARE available");
 				AudioSampleAvailability = 1;
 				break;
 			}
 			case EMediaEvent::Internal_AudioSamplesUnavailable:
 			{
-				UE_LOG(LogMediaUtils, VeryVerbose, TEXT("PlayerFacade: Audio samples are NOT available"));
+				UE_LOGF(LogMediaUtils, VeryVerbose, "PlayerFacade: Audio samples are NOT available");
 				AudioSampleAvailability = 0;
+				break;
+			}
+
+			case EMediaEvent::Internal_RequestVideoSampleRefresh:
+			{
+				// Clear the "last sample still good" cache so the next TickInput re-fetches even if player is paused.
+				UE_LOGF(LogMediaUtils, VeryVerbose, "PlayerFacade [%ls]: Request video sample refresh", *PlayerGuid.ToString());
+				FScopeLock Lock(&TimeValueLock);
+				LastVideoSampleProcessedTimeRange = TRange<FMediaTimeStamp>::Empty();
 				break;
 			}
 
 			default:
 			{
-				UE_LOG(LogMediaUtils, VeryVerbose, TEXT("PlayerFacade: Received media event %s"), *MediaUtils::EventToString(Event));
+				UE_LOGF(LogMediaUtils, VeryVerbose, "PlayerFacade: Received media event %ls", *MediaUtils::EventToString(Event));
 				break;
 			}
 		}
 	}
 	else
 	{
-		UE_LOG(LogMediaUtils, VeryVerbose, TEXT("PlayerFacade: Received media event %s"), *MediaUtils::EventToString(Event));
+		UE_LOGF(LogMediaUtils, VeryVerbose, "PlayerFacade: Received media event %ls", *MediaUtils::EventToString(Event));
 		QueuedEvents.Enqueue(Event);
 	}
 }

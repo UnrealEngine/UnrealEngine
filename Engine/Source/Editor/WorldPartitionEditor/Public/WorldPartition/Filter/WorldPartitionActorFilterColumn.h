@@ -13,7 +13,7 @@ class FWorldPartitionActorFilterColumn : public ISceneOutlinerColumn
 {
 public:
 	FWorldPartitionActorFilterColumn(ISceneOutliner& SceneOutliner) : WeakSceneOutliner(StaticCastSharedRef<ISceneOutliner>(SceneOutliner.AsShared())) {}
-	virtual ~FWorldPartitionActorFilterColumn() {}
+	virtual ~FWorldPartitionActorFilterColumn() = default;
 	static FName GetID();
 
 	//////////////////////////////////////////////////////////////////////////

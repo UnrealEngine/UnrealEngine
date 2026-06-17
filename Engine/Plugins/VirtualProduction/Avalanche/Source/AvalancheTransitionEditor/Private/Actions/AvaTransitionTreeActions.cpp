@@ -12,7 +12,7 @@
 #include "ViewModels/AvaTransitionEditorViewModel.h"
 #include "ViewModels/AvaTransitionViewModelSharedData.h"
 
-#if WITH_STATETREE_DEBUGGER
+#if UE_AVA_WITH_TRANSITION_DEBUG
 #include "Debugger/AvaTransitionDebugger.h"
 #endif
 
@@ -46,7 +46,7 @@ void FAvaTransitionTreeActions::BindCommands(const TSharedRef<FUICommandList>& I
 		, FCanExecuteAction()
 		, FIsActionChecked::CreateStatic(&FAvaTransitionCompiler::HasSaveOnCompile, EStateTreeSaveOnCompile::SuccessOnly));
 
-#if WITH_STATETREE_DEBUGGER
+#if UE_AVA_WITH_TRANSITION_DEBUG
 	InCommandList->MapAction(Commands.ToggleDebug
 		, FExecuteAction::CreateSP(this, &FAvaTransitionTreeActions::ToggleDebugger)
 		, FCanExecuteAction()
@@ -101,46 +101,36 @@ void FAvaTransitionTreeActions::ImportTransitionTree(UAvaTransitionTree* InTempl
 {
 	if (!InTemplateTree)
 	{
-		UE_LOG(LogAvaEditorTransition, Error, TEXT("Failed to Import Transition Tree. Template Tree is null"));
+		UE_LOGF(LogAvaEditorTransition, Error, "Failed to Import Transition Tree. Template Tree is null");
 		return;
 	}
 
 	UAvaTransitionTree* TransitionTree = Owner.GetTransitionTree();
 	if (!TransitionTree)
 	{
-		UE_LOG(LogAvaEditorTransition, Error, TEXT("Failed to Import Transition Tree. Target Tree is null"));
+		UE_LOGF(LogAvaEditorTransition, Error, "Failed to Import Transition Tree. Target Tree is null");
 		return;
 	}
 
 	UAvaTransitionTreeEditorData* TemplateEditorData = Cast<UAvaTransitionTreeEditorData>(InTemplateTree->EditorData);
 	if (!TemplateEditorData)
 	{
-		UE_LOG(LogAvaEditorTransition, Error, TEXT("Failed to Import Transition Tree. Editor Data is null in Template '%s'."), *InTemplateTree->GetFullName());
+		UE_LOGF(LogAvaEditorTransition, Error, "Failed to Import Transition Tree. Editor Data is null in Template '%ls'.", *InTemplateTree->GetFullName());
 		return;
-	}
-
-	FAvaTagHandle TransitionLayer;
-	if (UAvaTransitionTreeEditorData* CurrentEditorData = Cast<UAvaTransitionTreeEditorData>(TransitionTree->EditorData))
-	{
-		TransitionLayer = CurrentEditorData->GetTransitionLayer();
 	}
 
 	FScopedTransaction Transaction(LOCTEXT("ImportTransitionTree", "Import Tree"));
 	TransitionTree->Modify();
 
-	// Duplicate the Entire Tree, but keep the same Transition Layer
 	if (UAvaTransitionTreeEditorData* NewEditorData = DuplicateObject<UAvaTransitionTreeEditorData>(TemplateEditorData, TransitionTree))
 	{
-		NewEditorData->SetTransitionLayer(TransitionLayer);
-
 		TransitionTree->EditorData = NewEditorData;
-
 		Owner.UpdateEditorData();
 		Owner.Refresh();
 	}
 }
 
-#if WITH_STATETREE_DEBUGGER
+#if UE_AVA_WITH_TRANSITION_DEBUG
 void FAvaTransitionTreeActions::ToggleDebugger()
 {
 	TSharedRef<FAvaTransitionDebugger> Debugger = Owner.GetSharedData()->GetDebugger();
@@ -159,6 +149,6 @@ bool FAvaTransitionTreeActions::IsDebuggerActive() const
 	TSharedRef<FAvaTransitionDebugger> Debugger = Owner.GetSharedData()->GetDebugger();
 	return Debugger->IsActive();
 }
-#endif // WITH_STATETREE_DEBUGGER
+#endif // UE_AVA_WITH_TRANSITION_DEBUG
 
 #undef LOCTEXT_NAMESPACE

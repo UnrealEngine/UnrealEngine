@@ -181,7 +181,7 @@ private:
 			return Query.QueryTokenStream[CurStreamIdx++];
 		}
 		
-		UE_LOG(LogGameplayTags, Warning, TEXT("Error parsing FGameplayTagQuery!"));
+		UE_LOGF(LogGameplayTags, Warning, "Error parsing FGameplayTagQuery!");
 		bReadError = true; 
 		return 0;
 	}
@@ -912,7 +912,7 @@ bool FGameplayTagContainer::Serialize(FStructuredArchive::FSlot Slot)
 		TArray<FName> Tags_DEPRECATED;
 		Slot << Tags_DEPRECATED;
 		// Too old to deal with
-		UE_LOG(LogGameplayTags, Error, TEXT("Failed to load old GameplayTag container, too old to migrate correctly"));
+		UE_LOGF(LogGameplayTags, Error, "Failed to load old GameplayTag container, too old to migrate correctly");
 	}
 	else
 	{
@@ -934,23 +934,36 @@ bool FGameplayTagContainer::Serialize(FStructuredArchive::FSlot Slot)
 
 	if (UnderlyingArchive.IsSaving())
 	{
+
+#if WITH_EDITOR
+		FObjectSavePackageSerializeContext* SaveContext = nullptr;
+		bool bCreateDependencies = false;
+		if (UnderlyingArchive.IsCooking())
+		{
+			FArchiveSavePackageData* SavePackageData = const_cast<FArchive&>(UnderlyingArchive).GetSavePackageData();
+			check(SavePackageData);
+			SaveContext = &SavePackageData->SavePackageContext;
+
+			if (SaveContext->IsHarvestingCookDependencies())
+			{
+				bCreateDependencies = true;
+			}
+		}
+#endif //#if WITH_EDITOR
+
 		// This marks the saved name for later searching
 		for (const FGameplayTag& Tag : GameplayTags)
 		{
 			UnderlyingArchive.MarkSearchableName(FGameplayTag::StaticStruct(), Tag.TagName);
-		}
 
 #if WITH_EDITOR
-		if (UnderlyingArchive.IsCooking())
-		{
-			check(UnderlyingArchive.GetSavePackageData());
-			FObjectSavePackageSerializeContext& SaveContext = UnderlyingArchive.GetSavePackageData()->SavePackageContext;
-			if (SaveContext.IsHarvestingCookDependencies())
+			if (bCreateDependencies)
 			{
-				SaveContext.AddCookLoadDependency(UGameplayTagsManager::Get().CreateCookDependency());
+				SaveContext->AddCookLoadDependency(UGameplayTagsManager::Get().CreateCookDependency(Tag));
 			}
+#endif //#if WITH_EDITOR
+
 		}
-#endif
 	}
 
 	return true;
@@ -1138,7 +1151,7 @@ FText FGameplayTagContainer::ToMatchingText(EGameplayContainerMatchType MatchTyp
 			break;
 
 		default:
-			UE_LOG(LogGameplayTags, Warning, TEXT("Invalid value for TagsToMatch (EGameplayContainerMatchType) %d.  Should only be Any or All."), static_cast<int32>(MatchType));
+			UE_LOGF(LogGameplayTags, Warning, "Invalid value for TagsToMatch (EGameplayContainerMatchType) %d.  Should only be Any or All.", static_cast<int32>(MatchType));
 			break;
 	}
 
@@ -1369,7 +1382,7 @@ bool FGameplayTag::NetSerialize_ForReplayUsingFastReplication(FArchive& Ar, UPac
 			// Warn (once) if the tag isn't found
 			if (!Tag.IsValid() && !NetFieldExportGroup->NetFieldExports[NetIndex].bIncompatible)
 			{ 
-				UE_LOG(LogGameplayTags, Warning, TEXT( "Gameplay tag not found (marking incompatible): %s"), *TagName.ToString());
+				UE_LOGF(LogGameplayTags, Warning, "Gameplay tag not found (marking incompatible): %ls", *TagName.ToString());
 				NetFieldExportGroup->NetFieldExports[NetIndex].bIncompatible = true;
 			}
 
@@ -1435,7 +1448,7 @@ namespace UE::GameplayTags::GameplayTagDynamicSerialization
 				if (!NetFieldExport.bExported)
 				{
 					NetFieldExport = FNetFieldExport(TagTokenIndex, 0, GameplayTag.GetTagName());
-					UE_LOG(LogGameplayTags, Verbose, TEXT("Replay> Exported Tag %s as NetFieldIndex %u"), *NetFieldExport.ExportName.ToString(), TagTokenIndex);
+					UE_LOGF(LogGameplayTags, Verbose, "Replay> Exported Tag %ls as NetFieldIndex %u", *NetFieldExport.ExportName.ToString(), TagTokenIndex);
 				}
 
 				// Track the export so that it gets added to the replay index
@@ -1468,7 +1481,7 @@ namespace UE::GameplayTags::GameplayTagDynamicSerialization
 					// Warn (once) if the tag isn't found
 					if (!GameplayTag.IsValid() && !NetFieldExportGroup->NetFieldExports[TagTokenIndex].bIncompatible)
 					{ 
-						UE_LOG(LogGameplayTags, Warning, TEXT( "Gameplay tag not found (marking incompatible): %s"), *TagName.ToString());
+						UE_LOGF(LogGameplayTags, Warning, "Gameplay tag not found (marking incompatible): %ls", *TagName.ToString());
 						NetFieldExportGroup->NetFieldExports[TagTokenIndex].bIncompatible = true;
 					}
 					return true;
@@ -1522,7 +1535,7 @@ namespace UE::GameplayTags::GameplayTagDynamicSerialization
 			}
 			else
 			{
-				UE_LOG(LogGameplayTags, Error, TEXT("FGameplayTag::NetSerialize::Could not find required FGameplayTagTokenStore"));
+				UE_LOGF(LogGameplayTags, Error, "FGameplayTag::NetSerialize::Could not find required FGameplayTagTokenStore");
 				ensure(false);
 			}
 		}
@@ -1546,7 +1559,7 @@ namespace UE::GameplayTags::GameplayTagDynamicSerialization
 			}
 			else
 			{
-				UE_LOG(LogGameplayTags, Error, TEXT("FGameplayTag::NetSerialize::Could not find required FGameplayTagTokenStore"));	
+				UE_LOGF(LogGameplayTags, Error, "FGameplayTag::NetSerialize::Could not find required FGameplayTagTokenStore");	
 				ensure(false);
 				Ar.SetError();
 			}
@@ -1636,15 +1649,16 @@ void FGameplayTag::PostSerialize(const FArchive& Ar)
 #if WITH_EDITOR
 		if (Ar.IsCooking())
 		{
-			check(const_cast<FArchive&>(Ar).GetSavePackageData());
-			FObjectSavePackageSerializeContext& SaveContext =
-				const_cast<FArchive&>(Ar).GetSavePackageData()->SavePackageContext;
+			FArchiveSavePackageData* SavePackageData = const_cast<FArchive&>(Ar).GetSavePackageData();
+			check(SavePackageData);
+			FObjectSavePackageSerializeContext& SaveContext = SavePackageData->SavePackageContext;
+
 			if (SaveContext.IsHarvestingCookDependencies())
 			{
-				SaveContext.AddCookLoadDependency(UGameplayTagsManager::Get().CreateCookDependency());
+				SaveContext.AddCookLoadDependency(UGameplayTagsManager::Get().CreateCookDependency(*this));
 			}
 		}
-#endif
+#endif //#if WITH_EDITOR
 	}
 }
 
@@ -1690,7 +1704,13 @@ void FGameplayTag::FromExportString(const FString& ExportString, int32 PortFlags
 
 FGameplayTagNativeAdder::FGameplayTagNativeAdder()
 {
-	UGameplayTagsManager::OnLastChanceToAddNativeTags().AddRaw(this, &FGameplayTagNativeAdder::AddTags);
+	AddTagsHandle = UGameplayTagsManager::CallOrRegister_OnAddNativeTagsDelegate(
+		FSimpleMulticastDelegate::FDelegate::CreateRaw(this, &FGameplayTagNativeAdder::AddTags));
+}
+
+FGameplayTagNativeAdder::~FGameplayTagNativeAdder()
+{
+	UGameplayTagsManager::UnregisterNativeTagDelegate(AddTagsHandle);
 }
 
 FGameplayTagQuery::FGameplayTagQuery()
@@ -2385,7 +2405,7 @@ bool FGameplayTagQueryExpression::ConvertToJsonObject(TSharedRef<FJsonObject>& O
 		}
 		else
 		{
-			UE_LOG(LogGameplayTags, Error, TEXT("Failed to convert GameplayTag (%s) to json"), *GameplayTag.ToString());
+			UE_LOGF(LogGameplayTags, Error, "Failed to convert GameplayTag (%ls) to json", *GameplayTag.ToString());
 			return false;
 		}
 	}
@@ -2398,7 +2418,7 @@ bool FGameplayTagQueryExpression::ConvertToJsonObject(TSharedRef<FJsonObject>& O
 		}
 		else
 		{
-			UE_LOG(LogGameplayTags, Error, TEXT("Failed to convert tag query expression to json"));
+			UE_LOGF(LogGameplayTags, Error, "Failed to convert tag query expression to json");
 			return false;
 		}
 	}
@@ -2420,7 +2440,7 @@ bool FGameplayTagQueryExpression::MakeFromJsonObject(const TSharedRef<FJsonObjec
 	}
 	else
 	{
-		UE_LOG(LogGameplayTags, Error, TEXT("Failed to get ExprType from json object. Unable to make GameplayTagQueryExpression"));
+		UE_LOGF(LogGameplayTags, Error, "Failed to get ExprType from json object. Unable to make GameplayTagQueryExpression");
 		return false;
 	}
 
@@ -2437,7 +2457,7 @@ bool FGameplayTagQueryExpression::MakeFromJsonObject(const TSharedRef<FJsonObjec
 				}
 				else
 				{
-					UE_LOG(LogGameplayTags, Error, TEXT("Failed to make GameplayTag from Json"));
+					UE_LOGF(LogGameplayTags, Error, "Failed to make GameplayTag from Json");
 					return false;
 				}
 			}
@@ -2456,7 +2476,7 @@ bool FGameplayTagQueryExpression::MakeFromJsonObject(const TSharedRef<FJsonObjec
 				}
 				else
 				{
-					UE_LOG(LogGameplayTags, Error, TEXT("Failed to make GameplayTagQueryExpression from Json"));
+					UE_LOGF(LogGameplayTags, Error, "Failed to make GameplayTagQueryExpression from Json");
 					return false;
 				}
 			}
@@ -2518,7 +2538,7 @@ static void TagPackingTest()
 		}
 	}
 
-	UE_LOG(LogGameplayTags, Warning, TEXT("TagPackingTest completed!"));
+	UE_LOGF(LogGameplayTags, Warning, "TagPackingTest completed!");
 
 }
 

@@ -3,26 +3,29 @@
 #include "Algo/Accumulate.h"
 #include "Algo/AllOf.h"
 #include "Algo/AnyOf.h"
-#include "Algo/Compare.h"
 #include "Algo/Find.h"
 #include "Algo/MinElement.h"
-#include "Async/Mutex.h"
+#include "Async/SharedLock.h"
+#include "Async/SharedMutex.h"
+#include "Async/SharedRecursiveMutex.h"
 #include "Async/UniqueLock.h"
 #include "Containers/Array.h"
 #include "Containers/StaticArray.h"
+#include "DerivedDataBackendInterface.h"
 #include "DerivedDataCache.h"
+#include "DerivedDataCacheMaintainer.h"
 #include "DerivedDataCacheStats.h"
 #include "DerivedDataCacheStore.h"
 #include "DerivedDataCacheUsageStats.h"
 #include "DerivedDataLegacyCacheStore.h"
 #include "DerivedDataRequest.h"
 #include "DerivedDataRequestOwner.h"
-#include "HAL/CriticalSection.h"
 #include "HAL/PlatformAtomics.h"
+#include "HAL/PlatformProcess.h"
 #include "Logging/StructuredLog.h"
 #include "MemoryCacheStore.h"
+#include "Misc/CommandLine.h"
 #include "Misc/EnumClassFlags.h"
-#include "Misc/ScopeRWLock.h"
 #include "ProfilingDebugging/CookStats.h"
 #include "Serialization/CompactBinary.h"
 #include "Templates/Invoke.h"
@@ -35,26 +38,47 @@ void GatherDerivedDataCacheResourceStats(TArray<FDerivedDataCacheResourceStat>& 
 namespace UE::DerivedData
 {
 
-ILegacyCacheStore* CreateCacheStoreAsync(ILegacyCacheStore* InnerCache, IMemoryCacheStore* MemoryCache, bool bDeleteInnerCache);
+ILegacyCacheStore* CreateCacheStoreAsync(ICacheStoreOwner& Owner, ILegacyCacheStore* InnerCache, IMemoryCacheStore* MemoryCache, bool bDeleteInnerCache);
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-class FCacheStoreHierarchy final : public ILegacyCacheStore, public ICacheStoreOwner
+class FCacheStoreHierarchy final : public ILegacyCacheStore, public ICacheStoreOwner, public ICacheStoreMaintainer
 {
 public:
-	explicit FCacheStoreHierarchy(ICacheStoreOwner*& OutOwner, TFunctionRef<void (IMemoryCacheStore*&)> MemoryCacheCreator);
+	explicit FCacheStoreHierarchy(
+		ICacheStoreOwner*& OutOwner,
+		ICacheStoreMaintainer*& OutMaintainer,
+		TFunctionRef<void (IMemoryCacheStore*&)> MemoryCacheCreator);
 	~FCacheStoreHierarchy() final;
 
-	void Add(ILegacyCacheStore* CacheStore, ECacheStoreFlags Flags) final;
+	// ICacheStoreOwner Interface
+
+	void Add(const FSharedString& Name, ILegacyCacheStore* CacheStore, ECacheStoreFlags Flags) final;
 	void SetFlags(ILegacyCacheStore* CacheStore, ECacheStoreFlags Flags) final;
 	void RemoveNotSafe(ILegacyCacheStore* CacheStore) final;
 
 	bool HasAllFlags(ECacheStoreFlags Flags) const final;
 
+	void AddMaintainer(ICacheStoreMaintainer* Maintainer) final;
+	void RemoveMaintainer(ICacheStoreMaintainer* Maintainer) final;
+
+	int32 AddToAsyncTaskCounter(int32 Value) final;
+
 	ICacheStoreStats* CreateStats(ILegacyCacheStore* CacheStore, ECacheStoreFlags Flags, FStringView Type, FStringView Name, FStringView Path) final;
 	void DestroyStats(ICacheStoreStats* Stats) final;
 
 	void LegacyResourceStats(TArray<FDerivedDataCacheResourceStat>& OutStats) const final;
+
+	void SetShuttingDown() final { bShuttingDown.store(true, std::memory_order_relaxed); }
+	bool IsShuttingDown() const final { return bShuttingDown.load(std::memory_order_relaxed); }
+	void WaitForIdle() const final;
+
+	// ICacheStoreMaintainer Interface
+
+	bool IsIdle() const final;
+	void BoostPriority() final;
+
+	// ICacheStore Interface
 
 	void Put(
 		TConstArrayView<FCachePutRequest> Requests,
@@ -82,8 +106,6 @@ public:
 		FOnCacheGetChunkComplete&& OnComplete) final;
 
 	void LegacyStats(FDerivedDataCacheStatsNode& OutNode) final;
-
-	bool LegacyDebugOptions(FBackendDebugOptions& Options) final;
 
 	template <typename PutRequestType, typename GetRequestType> struct TBatchParams;
 	using FCacheRecordBatchParams = TBatchParams<FCachePutRequest, FCacheGetRequest>;
@@ -123,9 +145,6 @@ private:
 	static uint64 MeasureLogicalRecordSize(const FCacheRecord& Record);
 	static uint64 MeasureLogicalValueSize(const FValue& Value);
 
-	static const FCacheKey& GetKey(const FCachePutRequest& Request) { return Request.Record.GetKey(); }
-	static const FCacheKey& GetKey(const FCachePutValueRequest& Request) { return Request.Key; }
-
 	struct FCacheStoreNode
 	{
 		inline void SetCacheFlags(ECacheStoreFlags NewCacheFlags)
@@ -138,18 +157,24 @@ private:
 			return (ECacheStoreFlags)static_cast<std::underlying_type_t<ECacheStoreFlags>>(FPlatformAtomics::AtomicRead(reinterpret_cast<const std::make_signed_t<std::underlying_type_t<ECacheStoreFlags>>*>(&CacheFlags)));
 		}
 
+		FSharedString Name;
 		ILegacyCacheStore* Cache{};
 		ECacheStoreFlags CacheFlags{};
 		ECacheStoreNodeFlags NodeFlags{};
-		TUniquePtr<ILegacyCacheStore> AsyncCache;
+		ILegacyCacheStore* AsyncCache{};
 		TArray<FCacheStoreStats*> CacheStats;
 	};
 
-	mutable FRWLock NodesLock;
+	mutable FSharedRecursiveMutex NodesMutex;
 	std::atomic<ECacheStoreNodeFlags> CombinedNodeFlags{};
 	TArray<FCacheStoreNode, TInlineAllocator<8>> Nodes;
 	IMemoryCacheStore* MemoryCache;
 	FCacheStats CacheStats;
+	std::atomic<int32> AsyncTaskCounter = 0;
+	std::atomic<bool> bShuttingDown = false;
+
+	TArray<ICacheStoreMaintainer*> CacheStoreMaintainers;
+	mutable FSharedMutex CacheStoreMaintainerMutex;
 };
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -264,10 +289,14 @@ ENUM_CLASS_FLAGS(FCacheStoreHierarchy::ECacheStoreNodeFlags);
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-FCacheStoreHierarchy::FCacheStoreHierarchy(ICacheStoreOwner*& OutOwner, TFunctionRef<void (IMemoryCacheStore*&)> MemoryCacheCreator)
+FCacheStoreHierarchy::FCacheStoreHierarchy(
+	ICacheStoreOwner*& OutOwner,
+	ICacheStoreMaintainer*& OutMaintainer,
+	TFunctionRef<void (IMemoryCacheStore*&)> MemoryCacheCreator)
 {
 	// Assign OutOwner before MemoryCache in case the creator depends on the owner.
 	OutOwner = this;
+	OutMaintainer = this;
 	MemoryCacheCreator(MemoryCache);
 }
 
@@ -279,7 +308,13 @@ FCacheStoreHierarchy::~FCacheStoreHierarchy()
 		const int32 NodeIndex = Nodes.Num() - 1;
 		FCacheStoreNode& Node = Nodes[NodeIndex];
 
-		Node.AsyncCache.Reset();
+		if (Node.AsyncCache != Node.Cache)
+		{
+			delete Node.AsyncCache;
+			// Deleting Node.Cache below can access Node.AsyncCache if it calls RemoveNotSafe.
+			// Assign it here as if this was a native-async node.
+			Node.AsyncCache = Node.Cache;
+		}
 		delete Node.Cache;
 
 		if (Nodes.Num() <= NodeIndex)
@@ -300,13 +335,14 @@ FCacheStoreHierarchy::~FCacheStoreHierarchy()
 	}
 }
 
-void FCacheStoreHierarchy::Add(ILegacyCacheStore* CacheStore, ECacheStoreFlags Flags)
+void FCacheStoreHierarchy::Add(const FSharedString& Name, ILegacyCacheStore* CacheStore, ECacheStoreFlags Flags)
 {
-	FWriteScopeLock Lock(NodesLock);
+	TUniqueLock Lock(NodesMutex);
 	checkf(!Algo::FindBy(Nodes, CacheStore, &FCacheStoreNode::Cache),
 		TEXT("Attempting to add a cache store that was previously registered to the hierarchy."));
-	TUniquePtr<ILegacyCacheStore> AsyncCacheStore(CreateCacheStoreAsync(CacheStore, /*MemoryCache*/ nullptr, /*bDeleteInnerCache*/ false));
-	Nodes.Add({CacheStore, Flags, {}, MoveTemp(AsyncCacheStore)});
+	ILegacyCacheStore* AsyncCacheStore = EnumHasAnyFlags(Flags, ECacheStoreFlags::NativeAsync) ? CacheStore
+		: CreateCacheStoreAsync(*this, CacheStore, /*MemoryCache*/ nullptr, /*bDeleteInnerCache*/ false);
+	Nodes.Emplace(Name, CacheStore, Flags, ECacheStoreNodeFlags::None, AsyncCacheStore, TArray<FCacheStoreStats*>{});
 	UpdateNodeFlags();
 }
 
@@ -314,7 +350,7 @@ void FCacheStoreHierarchy::SetFlags(ILegacyCacheStore* CacheStore, ECacheStoreFl
 {
 	// Doing this as a read lock and relying on atomic access to the Nodes' CacheFlags and the hierarchy's CombinedNodeFlags
 	// to prevent a partial read/write from two concurrent executions.
-	FReadScopeLock Lock(NodesLock);
+	TSharedLock Lock(NodesMutex);
 	FCacheStoreNode* Node = Algo::FindBy(Nodes, CacheStore, &FCacheStoreNode::Cache);
 	checkf(!!Node, TEXT("Attempting to set flags on a cache store that is not registered to the hierarchy."));
 	Node->SetCacheFlags(Flags);
@@ -323,7 +359,7 @@ void FCacheStoreHierarchy::SetFlags(ILegacyCacheStore* CacheStore, ECacheStoreFl
 
 void FCacheStoreHierarchy::RemoveNotSafe(ILegacyCacheStore* CacheStore)
 {
-	FWriteScopeLock Lock(NodesLock);
+	TUniqueLock Lock(NodesMutex);
 	FCacheStoreNode* Node = Algo::FindBy(Nodes, CacheStore, &FCacheStoreNode::Cache);
 	checkf(!!Node, TEXT("Attempting to remove a cache store that is not registered to the hierarchy."));
 	const int32 NodeIndex = UE_PTRDIFF_TO_INT32(Node - Nodes.GetData());
@@ -334,13 +370,17 @@ void FCacheStoreHierarchy::RemoveNotSafe(ILegacyCacheStore* CacheStore)
 			"Leaked stats for {Type} cache store '{Name}' with path '{Path}'.",
 			Stats->Type, Stats->Name, Stats->Path);
 	}
+	if (Node->AsyncCache != Node->Cache)
+	{
+		delete Node->AsyncCache;
+	}
 	Nodes.RemoveAt(NodeIndex);
 	UpdateNodeFlags();
 }
 
 bool FCacheStoreHierarchy::HasAllFlags(ECacheStoreFlags Flags) const
 {
-	FReadScopeLock Lock(NodesLock);
+	TSharedLock Lock(NodesMutex);
 	ECacheStoreFlags CombinedFlags = ECacheStoreFlags::None;
 	for (const FCacheStoreNode& Node : Nodes)
 	{
@@ -350,6 +390,38 @@ bool FCacheStoreHierarchy::HasAllFlags(ECacheStoreFlags Flags) const
 		}
 	}
 	return EnumHasAllFlags(CombinedFlags, Flags);
+}
+
+void FCacheStoreHierarchy::AddMaintainer(ICacheStoreMaintainer* Maintainer)
+{
+	TUniqueLock Lock(CacheStoreMaintainerMutex);
+	CacheStoreMaintainers.Add(Maintainer);
+}
+
+void FCacheStoreHierarchy::RemoveMaintainer(ICacheStoreMaintainer* Maintainer)
+{
+	TUniqueLock Lock(CacheStoreMaintainerMutex);
+	CacheStoreMaintainers.Remove(Maintainer);
+}
+
+bool FCacheStoreHierarchy::IsIdle() const
+{
+	TSharedLock Lock(CacheStoreMaintainerMutex);
+	return Algo::AllOf(CacheStoreMaintainers, &ICacheStoreMaintainer::IsIdle);
+}
+
+void FCacheStoreHierarchy::BoostPriority()
+{
+	TSharedLock Lock(CacheStoreMaintainerMutex);
+	for (ICacheStoreMaintainer* Maintainer : CacheStoreMaintainers)
+	{
+		Maintainer->BoostPriority();
+	}
+}
+
+int32 FCacheStoreHierarchy::AddToAsyncTaskCounter(int32 Value)
+{
+	return AsyncTaskCounter.fetch_add(Value);
 }
 
 void FCacheStoreHierarchy::UpdateNodeFlags()
@@ -396,7 +468,7 @@ void FCacheStoreHierarchy::UpdateNodeFlags()
 
 ICacheStoreStats* FCacheStoreHierarchy::CreateStats(ILegacyCacheStore* CacheStore, ECacheStoreFlags Flags, FStringView Type, FStringView Name, FStringView Path)
 {
-	FWriteScopeLock Lock(NodesLock);
+	TUniqueLock Lock(NodesMutex);
 	for (FCacheStoreNode& Node : Nodes)
 	{
 		if (Node.Cache == CacheStore)
@@ -419,7 +491,7 @@ ICacheStoreStats* FCacheStoreHierarchy::CreateStats(ILegacyCacheStore* CacheStor
 
 void FCacheStoreHierarchy::DestroyStats(ICacheStoreStats* Stats)
 {
-	FWriteScopeLock Lock(NodesLock);
+	TUniqueLock Lock(NodesMutex);
 	for (FCacheStoreNode& Node : Nodes)
 	{
 		if (Node.CacheStats.RemoveSingle((FCacheStoreStats*)Stats))
@@ -533,6 +605,24 @@ void FCacheStoreHierarchy::LegacyResourceStats(TArray<FDerivedDataCacheResourceS
 		}
 	}
 #endif
+}
+
+void FCacheStoreHierarchy::WaitForIdle() const
+{
+	const double StartTime = FPlatformTime::Seconds();
+	double LastPrint = StartTime;
+	while (const int32 Counter = AsyncTaskCounter.load(std::memory_order_relaxed))
+	{
+		check(Counter > 0);
+		FPlatformProcess::Sleep(0.1f);
+		const double CurrentTime = FPlatformTime::Seconds();
+		if (CurrentTime - LastPrint > 5.0)
+		{
+			UE_LOGFMT(LogDerivedDataCache, Log, "Waited {WaitTime}s for Derived Data Dache to finish {TaskCount} tasks...",
+				int32(CurrentTime - StartTime), Counter);
+			LastPrint = CurrentTime;
+		}
+	}
 }
 
 FCacheRecordPolicy FCacheStoreHierarchy::AddPolicy(const FCacheRecordPolicy& BasePolicy, ECachePolicy Policy)
@@ -665,7 +755,7 @@ void FCacheStoreHierarchy::TPutBatch<Params>::Begin(
 template <typename Params>
 void FCacheStoreHierarchy::TPutBatch<Params>::DispatchRequests()
 {
-	FReadScopeLock Lock(Hierarchy.NodesLock);
+	TSharedLock Lock(Hierarchy.NodesMutex);
 	FDynamicRequestBarrier Barrier;
 
 	for (const int32 NodeCount = Hierarchy.Nodes.Num(); NodePutIndex < NodeCount && !BatchOwner.IsCanceled(); ++NodePutIndex)
@@ -815,7 +905,7 @@ void FCacheStoreHierarchy::TPutBatch<Params>::CompletePutRequest(FPutResponse&& 
 		check(!State.bFinished);
 		bool bCanQuery;
 		{
-			FReadScopeLock Lock(Hierarchy.NodesLock);
+			TSharedLock Lock(Hierarchy.NodesMutex);
 			bCanQuery = EnumHasAnyFlags(Hierarchy.Nodes[NodePutIndex].GetCacheFlags(), ECacheStoreFlags::Query);
 		}
 		if (bCanQuery)
@@ -836,7 +926,7 @@ void FCacheStoreHierarchy::TPutBatch<Params>::CompletePutRequest(FPutResponse&& 
 template <typename Params>
 void FCacheStoreHierarchy::TPutBatch<Params>::FinishRequest(FPutResponse&& Response, const FPutRequest& Request)
 {
-	Hierarchy.RecordStats(Response.Key.Bucket, GetBatchType(), ERequestOp::Put, Response.Status, 0, MeasureLogicalSize(Request));
+	Hierarchy.RecordStats(GetCacheKey(Response).Bucket, GetBatchType(), ERequestOp::Put, Response.Status, 0, MeasureLogicalSize(Request));
 	OnComplete(MoveTemp(Response));
 }
 
@@ -927,7 +1017,7 @@ void FCacheStoreHierarchy::TGetBatch<Params>::Begin(
 template <typename Params>
 void FCacheStoreHierarchy::TGetBatch<Params>::DispatchRequests()
 {
-	FReadScopeLock Lock(Hierarchy.NodesLock);
+	TSharedLock Lock(Hierarchy.NodesMutex);
 	FDynamicRequestBarrier Barrier;
 
 	TArray<FGetRequest, TInlineAllocator<8>> NodeRequests;
@@ -1055,7 +1145,7 @@ void FCacheStoreHierarchy::TGetBatch<Params>::CompleteRequest(FGetResponse&& Res
 		return;
 	}
 
-	FReadScopeLock Lock(Hierarchy.NodesLock);
+	TSharedLock Lock(Hierarchy.NodesMutex);
 
 	const FCacheStoreNode& Node = Hierarchy.Nodes[State.NodeIndex];
 	const bool bFirstOk = State.Response.Status == EStatus::Ok && PreviousStatus == EStatus::Error;
@@ -1225,35 +1315,12 @@ FCacheGetResponse FCacheStoreHierarchy::FCacheRecordBatchParams::FilterResponseB
 	const FCacheGetResponse& Response,
 	const FCacheGetRequest& Request)
 {
-	const ECachePolicy RecordPolicy = Request.Policy.GetRecordPolicy();
-	if (Response.Status != EStatus::Ok && !EnumHasAnyFlags(RecordPolicy, ECachePolicy::PartialRecord))
-	{
-		FCacheRecordBuilder Builder(Response.Record.GetKey());
-		return {Response.Name, Builder.Build(), Response.UserData, Response.Status};
-	}
-	const bool bMightSkipData = EnumHasAnyFlags(RecordPolicy, ECachePolicy::SkipData) || !Request.Policy.IsUniform();
-	if ((bMightSkipData && Algo::AnyOf(Response.Record.GetValues(), &FValue::HasData)) ||
-		(EnumHasAnyFlags(RecordPolicy, ECachePolicy::SkipMeta) && Response.Record.GetMeta()))
-	{
-		FCacheRecordBuilder Builder(Response.Record.GetKey());
-		if (!EnumHasAnyFlags(RecordPolicy, ECachePolicy::SkipMeta))
-		{
-			Builder.SetMeta(CopyTemp(Response.Record.GetMeta()));
-		}
-		for (const FValueWithId& Value : Response.Record.GetValues())
-		{
-			if (EnumHasAnyFlags(Request.Policy.GetValuePolicy(Value.GetId()), ECachePolicy::SkipData))
-			{
-				Builder.AddValue(Value.GetId(), Value.RemoveData());
-			}
-			else
-			{
-				Builder.AddValue(Value);
-			}
-		}
-		return {Response.Name, Builder.Build(), Response.UserData, Response.Status};
-	}
-	return Response;
+	const bool bCreateEmptyRecord =
+		Response.Status != EStatus::Ok &&
+		!EnumHasAnyFlags(Request.Policy.GetRecordPolicy(), ECachePolicy::PartialRecord) &&
+		(Response.Record.GetMeta() || !Response.Record.GetValues().IsEmpty());
+	FCacheRecord Record(bCreateEmptyRecord ? FCacheRecord(Response.Record.GetKey()) : ApplySkipPolicy(Response.Record, Request.Policy));
+	return {Response.Name, MoveTemp(Record), Response.UserData, Response.Status};
 }
 
 template <>
@@ -1471,7 +1538,7 @@ void FCacheStoreHierarchy::FGetChunksBatch::Begin(
 
 void FCacheStoreHierarchy::FGetChunksBatch::DispatchRequests()
 {
-	FReadScopeLock Lock(Hierarchy.NodesLock);
+	TSharedLock Lock(Hierarchy.NodesMutex);
 	FDynamicRequestBarrier Barrier;
 
 	TArray<FCacheGetChunkRequest, TInlineAllocator<8>> NodeRequests;
@@ -1598,7 +1665,7 @@ static void ConvertToLegacyStats(FDerivedDataCacheStatsNode& OutNode, FCacheStor
 
 void FCacheStoreHierarchy::LegacyStats(FDerivedDataCacheStatsNode& OutNode)
 {
-	FReadScopeLock Lock(NodesLock);
+	TSharedLock Lock(NodesMutex);
 	OutNode.Children.Reserve(Nodes.Num());
 	for (const FCacheStoreNode& Node : Nodes)
 	{
@@ -1607,11 +1674,6 @@ void FCacheStoreHierarchy::LegacyStats(FDerivedDataCacheStatsNode& OutNode)
 			ConvertToLegacyStats(OutNode.Children.Add_GetRef(MakeShared<FDerivedDataCacheStatsNode>()).Get(), *Stats);
 		}
 	}
-}
-
-bool FCacheStoreHierarchy::LegacyDebugOptions(FBackendDebugOptions& Options)
-{
-	return false;
 }
 
 void FCacheStoreHierarchy::RecordStats(FCacheBucket Bucket, ERequestType Type, ERequestOp Op, EStatus Status, uint64 LogicalReadSize, uint64 LogicalWriteSize)
@@ -1665,9 +1727,12 @@ uint64 FCacheStoreHierarchy::MeasureLogicalValueSize(const FValue& Value)
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-ILegacyCacheStore* CreateCacheStoreHierarchy(ICacheStoreOwner*& OutOwner, TFunctionRef<void (IMemoryCacheStore*&)> MemoryCacheCreator)
+ILegacyCacheStore* CreateCacheStoreHierarchy(
+	ICacheStoreOwner*& OutOwner,
+	ICacheStoreMaintainer*& OutMaintainer,
+	TFunctionRef<void (IMemoryCacheStore*&)> MemoryCacheCreator)
 {
-	return new FCacheStoreHierarchy(OutOwner, MemoryCacheCreator);
+	return new FCacheStoreHierarchy(OutOwner, OutMaintainer, MemoryCacheCreator);
 }
 
 } // UE::DerivedData

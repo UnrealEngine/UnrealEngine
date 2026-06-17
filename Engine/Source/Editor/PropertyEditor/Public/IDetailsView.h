@@ -118,6 +118,11 @@ public:
 	 * Clears any search terms in the current filter
 	 */
 	virtual void ClearSearch() = 0;
+	
+	/** 
+	 * Sets the active search for the current filter
+	 */
+	virtual void SetSearchText(const FText& InSearch) = 0;
 
 	/**
 	 * @return The number of visible top level objects. This value is affected by filtering. 

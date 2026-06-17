@@ -13,12 +13,18 @@
 #include "TraceServices/ModuleService.h"
 #include "UObject/NameTypes.h"
 
+#if WITH_EDITOR
+#include "AssetEditorCommands.h"
+#include "AudioInsightsSettings.h"
+#endif // WITH_EDITOR
+
 #if !WITH_EDITOR
 #include "AudioInsightsComponent.h"
 #include "Views/AudioBusDashboardViewFactory.h"
 #include "Views/AudioEventLogDashboardViewFactory.h"
 #include "Views/AudioMetersPanelDashboardViewFactory.h"
 #include "Views/OutputMeterDashboardViewFactory.h"
+#include "Views/SignalFlowDashboardViewFactory.h"
 #include "Views/SoundDashboardViewFactory.h"
 #include "Views/SoundPlotsDashboardViewFactory.h"
 #include "Views/SubmixDashboardViewFactory.h"
@@ -36,33 +42,45 @@ namespace UE::Audio::Insights
 		// Don't run providers in any commandlet to avoid additional, unnecessary overhead as audio insights is dormant.
 		if (!IsRunningCommandlet())
 		{
+#if WITH_EDITOR
+			// Re-load settings from engine-wide config so they persist across projects
+			GetMutableDefault<UAudioInsightsSettings>()->LoadConfig(nullptr, *UAudioInsightsSettings::GetAudioInsightsConfigFilename());
+#endif
+
 			TraceModule = MakeUnique<FTraceModule>();
 			RewindDebuggerExtension = MakeUnique<FRewindDebuggerAudioInsightsRuntime>();
 
 			IModularFeatures::Get().RegisterModularFeature(TraceServices::ModuleFeatureName, TraceModule.Get());
 			IModularFeatures::Get().RegisterModularFeature(IRewindDebuggerRuntimeExtension::ModularFeatureName, RewindDebuggerExtension.Get());
 
-			DashboardFactory = MakeShared<FDashboardFactory>();
-			
-			FDashboardAssetCommands::Register();
-
-#if WITH_EDITOR
-			CacheManager = MakeUnique<FAudioInsightsCacheManager>();
-#endif // WITH_EDITOR
+			AudioInsightsTimingViewExtender.BindToTraceModule(*TraceModule);
 
 #if !WITH_EDITOR
-			IModularFeatures::Get().RegisterModularFeature(UE::Insights::Timing::TimingViewExtenderFeatureName, &AudioInsightsTimingViewExtender);
-
 			AudioInsightsComponent = FAudioInsightsComponent::CreateInstance();
 
 			IUnrealInsightsModule& UnrealInsightsModule = FModuleManager::LoadModuleChecked<IUnrealInsightsModule>("TraceInsights");
 			UnrealInsightsModule.RegisterComponent(AudioInsightsComponent);
+#endif // !WITH_EDITOR
+
+			DashboardFactory = MakeShared<FDashboardFactory>();
+			FDashboardAssetCommands::Register();
+
+#if WITH_EDITOR
+			FAssetEditorCommands::Register();
+#endif // WITH_EDITOR
+
+			CacheManager = MakeUnique<FAudioInsightsCacheManager>();
+			AudioInsightsTimingViewExtender.BindToCacheManager(*CacheManager);
+
+#if !WITH_EDITOR
+			IModularFeatures::Get().RegisterModularFeature(UE::Insights::Timing::TimingViewExtenderFeatureName, &AudioInsightsTimingViewExtender);
 
 			TSharedRef<FSoundDashboardViewFactory> SoundsDashboard = MakeShared<FSoundDashboardViewFactory>();
 			TSharedRef<FSoundPlotsDashboardViewFactory> PlotsDashboard = MakeShared<FSoundPlotsDashboardViewFactory>();
 			TSharedRef<FSubmixDashboardViewFactory> SubmixDashboard = MakeShared<FSubmixDashboardViewFactory>();
+			EventLogViewFactory = MakeShared<FAudioEventLogDashboardViewFactory>();
 
-			DashboardFactory->RegisterViewFactory(MakeShared<FAudioEventLogDashboardViewFactory>());
+			DashboardFactory->RegisterViewFactory(EventLogViewFactory.ToSharedRef());
 			DashboardFactory->RegisterViewFactory(SoundsDashboard);
 			DashboardFactory->RegisterViewFactory(MakeShared<FVirtualLoopDashboardViewFactory>());
 			DashboardFactory->RegisterViewFactory(PlotsDashboard);
@@ -70,6 +88,7 @@ namespace UE::Audio::Insights
 			DashboardFactory->RegisterViewFactory(MakeShared<FAudioBusDashboardViewFactory>());
 			DashboardFactory->RegisterViewFactory(MakeShared<FAudioMetersPanelDashboardViewFactory>());
 			DashboardFactory->RegisterViewFactory(MakeShared<FOutputMeterDashboardViewFactory>(SubmixDashboard));
+			DashboardFactory->RegisterViewFactory(MakeShared<FSignalFlowDashboardViewFactory>());
 
 			PlotsDashboard->InitPlots(SoundsDashboard);
 #endif // !WITH_EDITOR
@@ -80,7 +99,7 @@ namespace UE::Audio::Insights
 				IUnrealInsightsModule& UnrealInsightsModule = FModuleManager::LoadModuleChecked<IUnrealInsightsModule>("TraceInsights");
 				if (!UnrealInsightsModule.GetStoreClient())
 				{
-					UE_LOG(LogCore, Display, TEXT("AudioInsights module auto-connecting to local trace server..."));
+					UE_LOGF(LogCore, Display, "AudioInsights module auto-connecting to local trace server...");
 					UnrealInsightsModule.ConnectToStore(TEXT("127.0.0.1"));
 					UnrealInsightsModule.CreateSessionViewer(false);
 				}
@@ -98,12 +117,20 @@ namespace UE::Audio::Insights
 
 			AudioInsightsComponent.Reset();
 
-			IModularFeatures::Get().UnregisterModularFeature(TraceServices::ModuleFeatureName, &AudioInsightsTimingViewExtender);
+			EventLogViewFactory.Reset();
+
+			IModularFeatures::Get().UnregisterModularFeature(UE::Insights::Timing::TimingViewExtenderFeatureName, &AudioInsightsTimingViewExtender);
 #endif // !WITH_EDITOR
 
 			FDashboardAssetCommands::Unregister();
 
+#if WITH_EDITOR
+			FAssetEditorCommands::Unregister();
+#endif // WITH_EDITOR
+
 			DashboardFactory.Reset();
+
+			AudioInsightsTimingViewExtender.UnbindFromTraceModule(*TraceModule);
 
 			IModularFeatures::Get().UnregisterModularFeature(TraceServices::ModuleFeatureName, TraceModule.Get());
 			TraceModule.Reset();
@@ -111,29 +138,67 @@ namespace UE::Audio::Insights
 			IModularFeatures::Get().UnregisterModularFeature(IRewindDebuggerRuntimeExtension::ModularFeatureName, RewindDebuggerExtension.Get());
 			RewindDebuggerExtension.Reset();
 
-#if WITH_EDITOR
+			AudioInsightsTimingViewExtender.UnbindFromCacheManager(*CacheManager);
 			CacheManager.Reset();
-#endif // WITH_EDITOR
 		}
 	}
 
 	void FAudioInsightsModule::RegisterDashboardViewFactory(TSharedRef<IDashboardViewFactory> InDashboardFactory)
 	{
-		DashboardFactory->RegisterViewFactory(InDashboardFactory);
+		check(!IsRunningCommandlet() && DashboardFactory.IsValid());
+
+		if (DashboardFactory.IsValid())
+		{
+			DashboardFactory->RegisterViewFactory(InDashboardFactory);
+		}
 	}
 
 	void FAudioInsightsModule::UnregisterDashboardViewFactory(FName InName)
 	{
-		DashboardFactory->UnregisterViewFactory(InName);
+		check(!IsRunningCommandlet() && DashboardFactory.IsValid());
+
+		if (DashboardFactory.IsValid())
+		{
+			DashboardFactory->UnregisterViewFactory(InName);
+		}
+	}
+
+	void FAudioInsightsModule::RegisterEventLogCategories(const TMap<FString, TSet<FString>>& InCategoriesToEvents)
+	{
+#if !WITH_EDITOR
+		if (EventLogViewFactory.IsValid())
+		{
+			EventLogViewFactory->RegisterExternalEventTypes(InCategoriesToEvents);
+		}
+#endif // !WITH_EDITOR
+	}
+
+	void FAudioInsightsModule::RegisterEventLogDisplayNames(const TMap<FString, FText>& InDisplayNames)
+	{
+#if !WITH_EDITOR
+		if (EventLogViewFactory.IsValid())
+		{
+			EventLogViewFactory->RegisterExternalDisplayNames(InDisplayNames);
+		}
+#endif // !WITH_EDITOR
 	}
 
 	::Audio::FDeviceId FAudioInsightsModule::GetDeviceId() const
 	{
+		check(!IsRunningCommandlet() && DashboardFactory.IsValid());
+
 		return DashboardFactory->GetDeviceId();
+	}
+
+	bool FAudioInsightsModule::IsModuleLoaded()
+	{
+		return FModuleManager::Get().IsModuleLoaded("AudioInsights");
 	}
 
 	FAudioInsightsModule& FAudioInsightsModule::GetChecked()
 	{
+		ensureMsgf(IsInGameThread(), TEXT("Do not call this from outside of the Game Thread, if the module is not loaded this will fail - use FAudioInsightsModule::GetModulePtr() instead."));
+
 		return static_cast<FAudioInsightsModule&>(FModuleManager::LoadModuleChecked<IAudioInsightsModule>("AudioInsights"));
 	}
 
@@ -149,28 +214,36 @@ namespace UE::Audio::Insights
 
 	TSharedRef<FDashboardFactory> FAudioInsightsModule::GetDashboardFactory()
 	{
+		check(!IsRunningCommandlet() && DashboardFactory.IsValid());
+
 		return DashboardFactory->AsShared();
 	}
 
 	const TSharedRef<FDashboardFactory> FAudioInsightsModule::GetDashboardFactory() const
 	{
+		check(!IsRunningCommandlet() && DashboardFactory.IsValid());
+
 		return DashboardFactory->AsShared();
 	}
 
 	IAudioInsightsTraceModule& FAudioInsightsModule::GetTraceModule()
 	{
+		check(!IsRunningCommandlet() && TraceModule.IsValid());
+
 		return *TraceModule;
 	}
 
-#if WITH_EDITOR
 	FAudioInsightsCacheManager& FAudioInsightsModule::GetCacheManager()
 	{
+		check(!IsRunningCommandlet() && CacheManager.IsValid());
+
 		return *CacheManager;
 	}
-#endif // WITH_EDITOR
 
 	TSharedRef<SDockTab> FAudioInsightsModule::CreateDashboardTabWidget(const FSpawnTabArgs& Args)
 	{
+		check(!IsRunningCommandlet() && DashboardFactory.IsValid());
+
 		return DashboardFactory->MakeDockTabWidget(Args);
 	}
 } // namespace UE::Audio::Insights

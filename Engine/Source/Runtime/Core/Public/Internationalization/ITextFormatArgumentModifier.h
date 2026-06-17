@@ -164,7 +164,7 @@ class ITextFormatArgumentModifier
 {
 public:
 	/** Virtual destructor */
-	virtual ~ITextFormatArgumentModifier() {}
+	virtual ~ITextFormatArgumentModifier() = default;
 
 	/** Validate the argument modifier is valid based on the rules of the given culture */
 	virtual bool Validate(const FCultureRef& InCulture, TArray<FString>& OutValidationErrors) const = 0;

@@ -3,6 +3,7 @@
 #include "Customizations/MVVMPropertyBindingExtension.h"
 
 #include "Bindings/MVVMBindingHelper.h"
+#include "Bindings/MVVMConversionFunctionHelper.h"
 #include "BlueprintEditor.h"
 #include "Components/Widget.h"
 #include "DetailLayoutBuilder.h"
@@ -17,11 +18,14 @@
 #include "PropertyHandle.h"
 #include "PropertyPathHelpers.h"
 #include "ScopedTransaction.h"
+#include "SPrimaryButton.h"
 #include "Styling/CoreStyle.h"
 #include "Styling/StyleColors.h"
 #include "UMGEditorProjectSettings.h"
 #include "Widgets/ViewModelFieldDragDropOp.h"
 #include "Widgets/Images/SImage.h"
+#include "Widgets/Input/SButton.h"
+#include "Widgets/Views/SListView.h"
 #include "Widgets/SMVVMFieldSelectorMenu.h"
 #include "Widgets/Text/STextBlock.h"
 
@@ -29,6 +33,82 @@
 
 namespace UE::MVVM
 {
+namespace Private
+{
+
+struct FCreatePropertyBindingParams
+{
+	TWeakObjectPtr<const UWidgetBlueprint> WidgetBlueprint;
+	TWeakObjectPtr<UMVVMBlueprintView> MVVMBlueprintView;
+	TWeakObjectPtr<UWidget> Widget;
+	TSharedPtr<IPropertyHandle> PropertyHandle;
+};
+
+void CreateBindingFromProperty(const FCreatePropertyBindingParams& Params, FMVVMLinkedPinValue LinkedValue, const FMVVMFieldConversion& Conversion)
+{
+	UWidgetBlueprint* WidgetBlueprint = const_cast<UWidgetBlueprint*>(Params.WidgetBlueprint.Get());
+	UMVVMBlueprintView* MVVMBlueprintView = Params.MVVMBlueprintView.Get();
+	UMVVMEditorSubsystem* Subsystem = GEditor->GetEditorSubsystem<UMVVMEditorSubsystem>();
+	UWidget* Widget = Params.Widget.Get();
+	if (WidgetBlueprint == nullptr || MVVMBlueprintView == nullptr || Widget == nullptr || Subsystem == nullptr)
+	{
+		return;
+	}
+
+	//Search for existing binding by property target, and create it only if missing.
+	//Not perfect as if there are many bindings, only the first one will be used, but this is the limitation of the design.
+	FMVVMBlueprintViewBinding* Binding = MVVMBlueprintView->FindBinding(Widget, Params.PropertyHandle.Get()->GetProperty());
+	if (Binding == nullptr)
+	{
+		Binding = &MVVMBlueprintView->AddDefaultBinding();
+	}
+
+	if (LinkedValue.IsValid() && LinkedValue.IsPropertyPath())
+	{
+		const FMVVMBlueprintPropertyPath& SourcePath = LinkedValue.GetPropertyPath();
+		Binding->SourcePath = SourcePath;
+
+		// Generate the destination path from the widget property that we are dropping on.
+		FCachedPropertyPath CachedPropertyPath(Params.PropertyHandle->GeneratePathToProperty());
+		CachedPropertyPath.Resolve(Widget);
+
+		// Set the destination path.
+		FMVVMBlueprintPropertyPath DestinationPropertyPath;
+		DestinationPropertyPath.ResetPropertyPath();
+
+		for (int32 SegNum = 0; SegNum < CachedPropertyPath.GetNumSegments(); SegNum++)
+		{
+			FFieldVariant Field = CachedPropertyPath.GetSegment(SegNum).GetField();
+			DestinationPropertyPath.AppendPropertyPath(WidgetBlueprint, UE::MVVM::FMVVMConstFieldVariant(Field));
+		}
+
+		if (Widget->GetFName() == WidgetBlueprint->GetFName())
+		{
+			DestinationPropertyPath.SetSelfContext();
+		}
+		else
+		{
+			DestinationPropertyPath.SetWidgetName(Widget->GetFName());
+		}
+		Binding->DestinationPath = DestinationPropertyPath;
+		Binding->BindingType = EMVVMBindingMode::OneWayToDestination;
+
+		if (Conversion.IsValid())
+		{
+			Subsystem->SetSourceToDestinationConversionFunction(WidgetBlueprint, *Binding, Conversion.ToBlueprintFunctionReference(WidgetBlueprint));
+			Subsystem->SetPathForConversionFunctionArgument(WidgetBlueprint, *Binding, Conversion.ParameterId, SourcePath, true);
+		}
+	}
+	else
+	{
+		MVVMBlueprintView->RemoveBinding(Binding);
+	}
+
+	//Refresh after change.
+	MVVMBlueprintView->OnBindingsUpdated.Broadcast();
+}
+}
+
 void FMVVMPropertyBindingExtension::ExtendBindingsMenu(FMenuBuilder& MenuBuilder, TSharedRef<FMVVMPropertyBindingExtension> MVVMPropertyBindingExtension, const UWidgetBlueprint* WidgetBlueprint, UWidget* Widget, TSharedPtr<IPropertyHandle> WidgetPropertyHandle)
 {
 	const UUMGEditorProjectSettings* UMGEditorProjectSettings = GetMutableDefault<UUMGEditorProjectSettings>();
@@ -563,71 +643,33 @@ TSharedRef<SWidget> FMVVMPropertyBindingExtension::OnGenerateMenu(const UWidgetB
 		return SNullWidget::NullWidget;
 	}
 
-	TWeakObjectPtr<UMVVMBlueprintView> WeakMVVMBlueprintView = TWeakObjectPtr<UMVVMBlueprintView>(MVVMBlueprintView);
-	TWeakObjectPtr<const UWidgetBlueprint> WeakWidgetBlueprint = TWeakObjectPtr<const UWidgetBlueprint>(WidgetBlueprint);
-	TWeakObjectPtr<UWidget> WeakWidget = TWeakObjectPtr<UWidget>(Widget);
-	SFieldSelectorMenu::FOnLinkedValueSelected HandleFieldSelectionChanged = SFieldSelectorMenu::FOnLinkedValueSelected::CreateLambda([WeakWidgetBlueprint, WeakMVVMBlueprintView, PropertyHandle, WeakWidget, DetailsView](FMVVMLinkedPinValue LinkedValue, SFieldSelectorMenu::ESelectionType SelectionType)
-	{
-		const UWidgetBlueprint* WidgetBlueprint = WeakWidgetBlueprint.Get();
-		UMVVMBlueprintView* MVVMBlueprintView = WeakMVVMBlueprintView.Get();
-		UWidget* Widget = WeakWidget.Get();
-		if (WidgetBlueprint == nullptr || MVVMBlueprintView == nullptr || Widget == nullptr)
+	Private::FCreatePropertyBindingParams CreateBindingParams;
+	CreateBindingParams.WidgetBlueprint = TWeakObjectPtr<const UWidgetBlueprint>(WidgetBlueprint);
+	CreateBindingParams.MVVMBlueprintView = TWeakObjectPtr<UMVVMBlueprintView>(MVVMBlueprintView);
+	CreateBindingParams.Widget = TWeakObjectPtr<UWidget>(Widget);
+	CreateBindingParams.PropertyHandle = PropertyHandle;
+
+	SFieldSelectorMenu::FOnLinkedValueConversionSelected HandleFieldConversionSelectionChanged = SFieldSelectorMenu::FOnLinkedValueConversionSelected::CreateLambda(
+		[CreateBindingParams, DetailsView]
+		(FMVVMLinkedPinValue LinkedValue, const FMVVMFieldConversion& Conversion, SFieldSelectorMenu::ESelectionType SelectionType)
 		{
-			return;
-		}
+			FSlateApplication::Get().DismissAllMenus();
 
-		//Search for existing binding by property target, and create it only if missing.
-		//Not perfect as if there are many bindings, only the first one will be used, but this is the limitation of the design.
-		FMVVMBlueprintViewBinding* Binding = MVVMBlueprintView->FindBinding(Widget, PropertyHandle.Get()->GetProperty());
-		if (Binding == nullptr)
-		{
-			Binding = &MVVMBlueprintView->AddDefaultBinding();
-		}
+			Private::CreateBindingFromProperty(CreateBindingParams, LinkedValue, Conversion);
 
-		//Setup the binding
-		if (LinkedValue.IsValid() && LinkedValue.IsPropertyPath())
-		{
-			Binding->SourcePath = LinkedValue.GetPropertyPath();
-
-			// Generate the destination path from the widget property that we are dropping on.
-			FCachedPropertyPath CachedPropertyPath(PropertyHandle->GeneratePathToProperty());
-			CachedPropertyPath.Resolve(Widget);
-
-			// Set the destination path.
-			FMVVMBlueprintPropertyPath DestinationPropertyPath;
-			DestinationPropertyPath.ResetPropertyPath();
-
-			for (int32 SegNum = 0; SegNum < CachedPropertyPath.GetNumSegments(); SegNum++)
+			IDetailsView* DetailsViewPtr = DetailsView.Pin().Get();
+			if (DetailsViewPtr != nullptr)
 			{
-				FFieldVariant Field = CachedPropertyPath.GetSegment(SegNum).GetField();
-				DestinationPropertyPath.AppendPropertyPath(WidgetBlueprint, UE::MVVM::FMVVMConstFieldVariant(Field));
+				DetailsViewPtr->ForceRefresh();
 			}
+		});
 
-			if (Widget->GetFName() == WidgetBlueprint->GetFName())
-			{
-				DestinationPropertyPath.SetSelfContext();
-			}
-			else
-			{
-				DestinationPropertyPath.SetWidgetName(Widget->GetFName());
-			}
-			Binding->DestinationPath = DestinationPropertyPath;
-			Binding->BindingType = EMVVMBindingMode::OneWayToDestination;
-		}
-		else
+	SFieldSelectorMenu::FOnLinkedValueSelected HandleFieldSelectionChanged = SFieldSelectorMenu::FOnLinkedValueSelected::CreateLambda(
+		[HandleFieldConversionSelectionChanged]
+		(FMVVMLinkedPinValue LinkedValue, const SFieldSelectorMenu::ESelectionType SelectionType)
 		{
-			MVVMBlueprintView->RemoveBinding(Binding);
-		}
-
-		//Refresh after change.
-		MVVMBlueprintView->OnBindingsUpdated.Broadcast();
-		FSlateApplication::Get().DismissAllMenus();
-		IDetailsView* DetailsViewPtr = DetailsView.Pin().Get();
-		if (DetailsViewPtr != nullptr)
-		{
-			DetailsViewPtr->ForceRefresh();
-		}
-	});
+			HandleFieldConversionSelectionChanged.ExecuteIfBound(LinkedValue, FMVVMFieldConversion(), SelectionType);
+		});
 
 	FSimpleDelegate HandleMenuClosed = FSimpleDelegate::CreateLambda([]()
 	{
@@ -642,7 +684,6 @@ TSharedRef<SWidget> FMVVMPropertyBindingExtension::OnGenerateMenu(const UWidgetB
 	FFieldSelectionContext SelectionContext;
 	SelectionContext.BindingMode = EMVVMBindingMode::OneWayToDestination;
 	SelectionContext.AssignableTo = PropertyHandle.Get()->GetProperty();
-	SelectionContext.bAllowConversionFunctions = false;
 
 	//Right before displaying the menu (as the value can be changed anytime from UI), ensure the list of properties is filtered with compatible types only.
 	FMVVMViewBindingFilterSettings FilterSettings = MVVMExtensionPtr->GetFilterSettings();
@@ -654,12 +695,15 @@ TSharedRef<SWidget> FMVVMPropertyBindingExtension::OnGenerateMenu(const UWidgetB
 	TSharedRef<SFieldSelectorMenu> Menu = SNew(SFieldSelectorMenu, WidgetBlueprint)
 		.CurrentSelected(CurrentSelected)
 		.OnSelected(HandleFieldSelectionChanged)
+		.OnSelectedConversion(HandleFieldConversionSelectionChanged)
 		.OnMenuCloseRequested(HandleMenuClosed)
 		.SelectionContext(SelectionContext)
 		.IsBindingToEvent(false)
 		.CanCreateEvent(false)
 		.IsEnableContextToggleAvailable(false)
-		.IsClearEnableable(bHasBinding);
+		.IsClearEnableable(bHasBinding)
+		.CanConvertField(true)
+		.ShowTooltipText(true);
 
 	return Menu;
 }

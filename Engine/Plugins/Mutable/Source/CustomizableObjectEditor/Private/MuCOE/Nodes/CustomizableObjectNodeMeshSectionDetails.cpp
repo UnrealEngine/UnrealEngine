@@ -2,20 +2,21 @@
 
 #include "MuCOE/Nodes/CustomizableObjectNodeMeshSectionDetails.h"
 
+#include "CONodeMaterialModify.h"
 #include "MuCOE/CustomizableObjectEditorUtilities.h"
-#include "MuCOE/CustomizableObjectEditorStyle.h"
 #include "MuCOE/GraphTraversal.h"
-#include "MuCOE/Nodes/CustomizableObjectNodeMaterial.h"
+#include "MuCOE/Nodes/CONodeSkeletalMeshSection.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeSkeletalMesh.h"
 #include "MuCOE/UnrealEditorPortabilityHelpers.h"
 #include "PropertyCustomizationHelpers.h"
 #include "Widgets/Input/STextComboBox.h"
-#include "Widgets/Input/SSearchBox.h"
-#include "Widgets/Input/SButton.h"
 #include "DetailLayoutBuilder.h"
 #include "IDetailsView.h"
 #include "Engine/SkeletalMesh.h"
 #include "Misc/Attribute.h"
+#include "MuCOE/CustomizableObjectEditor.h"
+#include "MuCOE/CustomizableObjectGraph.h"
+#include "MuCOE/CustomizableObjectMacroLibrary/CustomizableObjectGraphEditorToolkit.h"
 
 
 #define LOCTEXT_NAMESPACE "CustomizableObjectDetails"
@@ -34,7 +35,7 @@ void FCustomizableObjectNodeMeshSectionDetails::CustomizeDetails( IDetailLayoutB
 	TSharedPtr<const IDetailsView> DetailsView = DetailBuilder.GetDetailsViewSharedPtr();
 	if (DetailsView && DetailsView->GetSelectedObjects().Num())
 	{
-		Node = Cast<UCustomizableObjectNodeMaterial>( DetailsView->GetSelectedObjects()[0].Get() );
+		Node = Cast<UCONodeSkeletalMeshSection>( DetailsView->GetSelectedObjects()[0].Get() );
 	}
 
 	if (!Node)
@@ -48,7 +49,7 @@ void FCustomizableObjectNodeMeshSectionDetails::CustomizeDetails( IDetailLayoutB
 
 	// Add the required tags widget
 	{
-		TagsPropertyHandle = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UCustomizableObjectNodeMaterial, Tags), UCustomizableObjectNodeMaterial::StaticClass());
+		TagsPropertyHandle = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UCONodeSkeletalMeshSection, Tags), UCONodeSkeletalMeshSection::StaticClass());
 		DetailBuilder.HideProperty(TagsPropertyHandle);
 
 		TagsPropertyHandle->SetOnPropertyValueChanged(FSimpleDelegate::CreateSP(this, &FCustomizableObjectNodeMeshSectionDetails::OnEnableTagsPropertyChanged));

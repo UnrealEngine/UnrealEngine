@@ -35,7 +35,7 @@ namespace UE::Chaos::FleshGenerator
 		FTimeScope::~FTimeScope()
 		{
 			const FTimespan Duration = FDateTime::UtcNow() - StartTime;
-			UE_LOG(LogChaosFleshGeneratorPrivate, Log, TEXT("%s took %f secs"), *Name, Duration.GetTotalSeconds());
+			UE_LOGF(LogChaosFleshGeneratorPrivate, Log, "%ls took %f secs", *Name, Duration.GetTotalSeconds());
 		}
 
 		TArray<int32> ParseFrames(const FString& FramesString)
@@ -45,7 +45,7 @@ namespace UE::Chaos::FleshGenerator
 		
 			if (!FRegexMatcher(AllowedCharsPattern, FramesString).FindNext())
 			{
-			    UE_LOG(LogChaosFleshGeneratorPrivate, Error, TEXT("Input contains invalid characters."));
+			    UE_LOGF(LogChaosFleshGeneratorPrivate, Error, "Input contains invalid characters.");
 			    return Result;
 			}
 		
@@ -83,7 +83,7 @@ namespace UE::Chaos::FleshGenerator
 		    	
 		    	if (!bSegmentValid)
 		    	{
-		    	    UE_LOG(LogChaosFleshGeneratorPrivate, Error, TEXT("Invalid format in segment: %s"), *Segment);
+		    	    UE_LOGF(LogChaosFleshGeneratorPrivate, Error, "Invalid format in segment: %ls", *Segment);
 		    	}
 		    }
 		
@@ -114,7 +114,7 @@ namespace UE::Chaos::FleshGenerator
 			const TArray<int32>& Map = MLDLOD.MeshToImportVertexMap;
 			if (Map.IsEmpty())
 			{
-				UE_LOG(LogChaosFleshGeneratorPrivate, Warning, TEXT("MeshToImportVertexMap is empty. MLDeformer Asset should be an imported SkeletalMesh (e.g. from fbx)."));
+				UE_LOGF(LogChaosFleshGeneratorPrivate, Warning, "MeshToImportVertexMap is empty. MLDeformer Asset should be an imported SkeletalMesh (e.g. from fbx).");
 				return None;
 			}
 
@@ -137,7 +137,7 @@ namespace UE::Chaos::FleshGenerator
 				int32 NumSections = MLDLOD.Sections.Num();
 				if (NumSections != 1)
 				{
-					UE_LOG(LogChaosFleshGeneratorPrivate, Warning, TEXT("SkeletalMeshAsset should have only one section."));
+					UE_LOGF(LogChaosFleshGeneratorPrivate, Warning, "SkeletalMeshAsset should have only one section.");
 					return None;
 				}
 
@@ -146,7 +146,7 @@ namespace UE::Chaos::FleshGenerator
 					const FSkelMeshSection& MLDSection = MLDLOD.Sections[SectionIndex];
 					if (MLDSection.NumVertices != Positions.Num())
 					{
-						UE_LOG(LogChaosFleshGeneratorPrivate, Warning, TEXT("SkeletalMeshAsset and FleshAsset have different number of vertices in section %d. Check if the assets have the same mesh."), SectionIndex);
+						UE_LOGF(LogChaosFleshGeneratorPrivate, Warning, "SkeletalMeshAsset and FleshAsset have different number of vertices in section %d. Check if the assets have the same mesh.", SectionIndex);
 						return None;
 					}
 
@@ -156,7 +156,7 @@ namespace UE::Chaos::FleshGenerator
 						const FVector3f& FleshPosition = Positions[VertexIndex];
 						if (!MLDPosition.Equals(FleshPosition, UE_KINDA_SMALL_NUMBER))
 						{
-							UE_LOG(LogChaosFleshGeneratorPrivate, Warning, TEXT("SkeletalMeshAsset and FleshAsset have different vertex positions. Check if the assets have the same vertex order."));
+							UE_LOGF(LogChaosFleshGeneratorPrivate, Warning, "SkeletalMeshAsset and FleshAsset have different vertex positions. Check if the assets have the same vertex order.");
 							return None;
 						}
 					}

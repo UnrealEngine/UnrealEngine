@@ -118,7 +118,7 @@ void FMeshMakeCleanGeometryNode::ApplyMakeCleanGeometry(FDynamicMesh3& Mesh, con
 			}
 		}
 
-		//UE_LOG(LogGeometry, Warning, TEXT("GeometryFlow::MeshMakeCleanGeometryNode: Reduced from %d holes to %d holes"), BoundaryLoops.Loops.Num(), FMeshBoundaryLoops(&Mesh).Loops.Num());
+		//UE_LOGF(LogGeometry, Warning, "GeometryFlow::MeshMakeCleanGeometryNode: Reduced from %d holes to %d holes", BoundaryLoops.Loops.Num(), FMeshBoundaryLoops(&Mesh).Loops.Num());
 	}
 
 	if (Settings.bOutputMeshVertexNormals)

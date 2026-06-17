@@ -39,6 +39,9 @@ public:
 	DeclareVIOSOFunc(VWB_getWarpBlendMesh);
 	DeclareVIOSOFunc(VWB_destroyWarpBlendMesh);
 
+	// Protect VIOSO SDK calls: the DLL is not thread-safe.
+	FCriticalSection DllAccessCS;
+
 private:
 	/** Imprort all functionf from VIOSO DLL. Return true on success. */
 	bool InitializeDLL();

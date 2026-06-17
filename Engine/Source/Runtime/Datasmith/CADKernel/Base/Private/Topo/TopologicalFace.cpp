@@ -2,7 +2,6 @@
 
 #include "Topo/TopologicalFace.h"
 
-#include "Core/System.h"
 #include "Geo/Curves/RestrictionCurve.h"
 #include "Geo/Curves/SegmentCurve.h"
 #include "Geo/GeoPoint.h"

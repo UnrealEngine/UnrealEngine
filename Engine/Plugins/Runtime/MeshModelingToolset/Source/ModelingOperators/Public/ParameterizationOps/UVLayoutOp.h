@@ -30,7 +30,7 @@ enum class EUVLayoutOpLayoutModes
 class FUVLayoutOp : public FDynamicMeshOperator
 {
 public:
-	virtual ~FUVLayoutOp() {}
+	virtual ~FUVLayoutOp() = default;
 
 	// inputs
 	TSharedPtr<FDynamicMesh3, ESPMode::ThreadSafe> OriginalMesh;

@@ -4,7 +4,7 @@
 
 #include "MuT/ASTOpMeshMorph.h"
 #include "HAL/PlatformMath.h"
-#include "MuR/ModelPrivate.h"
+#include "MuR/Model.h"
 #include "MuR/RefCounted.h"
 #include "MuR/Types.h"
 
@@ -51,31 +51,35 @@ namespace UE::Mutable::Private
 	}
 
 
-	uint64 ASTOpBoolEqualIntConst::Hash() const
+	uint32 ASTOpBoolEqualIntConst::Hash() const
 	{
-		uint64 Res = std::hash<ASTOp*>()(Value.child().get());
-		hash_combine(Res, Constant);
-		return Res;
+		uint32 Result = GetTypeHash(GetOpType());
+		
+		Result = HashCombineFast(Result, GetTypeHash(Value));
+		Result = HashCombineFast(Result, GetTypeHash(Constant));
+
+		return Result;
 	}
 
 
 	void ASTOpBoolEqualIntConst::Link(FProgram& Program, FLinkerOptions*)
 	{
 		// Already linked?
-		if (!linkedAddress)
+		if (!LinkedAddress)
 		{
-			OP::BoolEqualScalarConstArgs Args;
+			FOperation::BoolEqualScalarConstArgs Args;
 			FMemory::Memzero(Args);
 
 			Args.Constant = Constant;
 
 			if (Value)
 			{
-				Args.Value = Value->linkedAddress;
+				Args.Value = Value->LinkedAddress;
 			}
 
-			linkedAddress = (OP::ADDRESS)Program.OpAddress.Num();
-			Program.OpAddress.Add((uint32)Program.ByteCode.Num());
+			++Program.NumOps;
+			LinkedAddress = MakeProgramAddress(GetOpType(), Program.ByteCode.Num());
+
 			AppendCode(Program.ByteCode, GetOpType());
 			AppendCode(Program.ByteCode, Args);
 		}

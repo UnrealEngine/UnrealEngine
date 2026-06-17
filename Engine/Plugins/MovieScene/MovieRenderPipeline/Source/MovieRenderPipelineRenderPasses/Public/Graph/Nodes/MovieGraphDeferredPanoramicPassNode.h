@@ -2,9 +2,15 @@
 
 #pragma once
 
+#include "Graph/MovieGraphTimeStepData.h"
 #include "Graph/Nodes/MovieGraphImagePassBaseNode.h"
 #include "MoviePipelinePanoramicBlenderBase.h"
 #include "MovieGraphDeferredPanoramicPassNode.generated.h"
+
+namespace UE::MovieGraph::Private
+{
+	struct FLumenCvarCache;
+}
 
 #define UE_API MOVIERENDERPIPELINERENDERPASSES_API
 
@@ -15,6 +21,11 @@ class UMovieGraphDeferredPanoramicNode final : public UMovieGraphImagePassBaseNo
 
 public:
 	UE_API UMovieGraphDeferredPanoramicNode();
+	UE_API virtual ~UMovieGraphDeferredPanoramicNode() override;
+
+	// UMovieGraphRenderPassNode Interface
+	UE_API virtual void RenderImpl(const FMovieGraphTraversalContext& InFrameTraversalContext, const FMovieGraphTimeStepData& InTimeData) override;
+	// ~UMovieGraphRenderPassNode Interface
 
 	// UMovieGraphImagePassBaseNode Interface
 	UE_API virtual FEngineShowFlags GetShowFlags() const override;
@@ -28,6 +39,14 @@ public:
 	UE_API virtual EAntiAliasingMethod GetAntiAliasingMethod() const override;
 	virtual bool GetEnableHistoryPerTile() const { return bAllocateHistoryPerPane; }
 	UE_API virtual void GetFormatResolveArgs(FMovieGraphResolveArgs& OutMergedFormatArgs, const FMovieGraphRenderDataIdentifier& InRenderDataIdentifier) const;
+	UE_API virtual void PreLayerRender(
+		const TUniquePtr<UE::MovieGraph::Rendering::FMovieGraphImagePassBase>& InInstance,
+		const FMovieGraphTraversalContext& InFrameTraversalContext,
+		const FMovieGraphTimeStepData& InTimeData) override;
+	UE_API virtual void PostLayerRender(
+		const TUniquePtr<UE::MovieGraph::Rendering::FMovieGraphImagePassBase>& InInstance,
+		const FMovieGraphTraversalContext& InFrameTraversalContext,
+		const FMovieGraphTimeStepData& InTimeData) override;
 	// ~UMovieGraphImagePassBaseNode Interface
 
 	// UMovieGraphNode Interface
@@ -157,6 +176,21 @@ public:
 	*/
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "View Mode", meta = (EditCondition = "bOverride_ViewModeIndex", InvalidEnumValues = "VMI_PathTracing,VMI_VisualizeBuffer,VMI_Unknown"))
 	TEnumAsByte<EViewModeIndex> ViewModeIndex;
+
+private:
+	/**
+	 * Lumen cvar caches, one per pass instance, populated by PreLayerRender and consumed by
+	 * PostLayerRender. Keyed by the instance pointer so that layers are isolated from one another.
+	 * TUniquePtr guarantees the cache's destructor runs on removal (as a safety net).
+	 */
+	TMap<const UE::MovieGraph::Rendering::FMovieGraphImagePassBase*, TUniquePtr<UE::MovieGraph::Private::FLumenCvarCache>> ActiveLayerCaches;
+
+	/**
+	 * Shared across every PreLayerRender call within a single RenderImpl invocation so its
+	 * RenderedFrameNumber accumulates monotonically across all layers' warm-up renders. That
+	 * monotonic progression is required for stable Lumen lighting.
+	 */
+	FMovieGraphTimeStepData CurrentWarmUpTimeStepData;
 };
 
 #undef UE_API

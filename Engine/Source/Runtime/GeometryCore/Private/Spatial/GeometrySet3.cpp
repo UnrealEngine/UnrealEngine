@@ -120,7 +120,8 @@ bool FGeometrySet3::FindNearestPointToRay(const FRay3d& Ray, FNearest& ResultOut
 		}
 	});
 
-	if (NearestID != -1)
+	const bool bFound = NearestID != -1;
+	if (bFound)
 	{
 		ResultOut.ID = NearestID;
 		ResultOut.bIsPoint = true;
@@ -129,7 +130,7 @@ bool FGeometrySet3::FindNearestPointToRay(const FRay3d& Ray, FNearest& ResultOut
 		ResultOut.RayParam = MinRayParamT;
 	}
 
-	return NearestID != -1;
+	return bFound;
 }
 
 bool FGeometrySet3::CollectPointsNearRay(const FRay3d& Ray, TArray<FNearest>& ResultsOut,

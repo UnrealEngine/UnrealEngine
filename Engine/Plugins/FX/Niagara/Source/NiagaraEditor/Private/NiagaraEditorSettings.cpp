@@ -90,7 +90,7 @@ FLinearColor UNiagaraEditorSettings::GetSourceColor(EScriptSource  Source) const
 		return ActionColors.DeveloperColor;
 	}
 
-	return FLinearColor(1.f,1.f,1.f,0.3);
+	return FLinearColor(1.f,1.f,1.f,0.3f);
 }
 
 FLinearColor UNiagaraEditorSettings::GetDefaultNoteColor() const
@@ -295,6 +295,11 @@ void UNiagaraEditorSettings::SetupNamespaceMetadata()
 		FNiagaraNamespaceMetadata({FNiagaraConstants::OwnerNamespace})
 			.SetDisplayName(LOCTEXT("OwnerDisplayName", "Owner"))
 			.SetDescription(LOCTEXT("OwnerDescription", "A namespace modifier which specifies that an engine provided parameter comes from the owner, or component."))
+			.SetBackgroundColor(FLinearColor(FColor(170, 170, 170)))
+			.SetForegroundStyle("NiagaraEditor.ParameterName.NamespaceTextDark"),
+		FNiagaraNamespaceMetadata({FNiagaraConstants::SharedNamespace})
+			.SetDisplayName(LOCTEXT("SharedDisplayName", "Shared"))
+			.SetDescription(LOCTEXT("SharedDescription", "A namespace modifier which specifies that a parameter is being used to 'share' a value across multiple inputs and the UI should display it accordingly."))
 			.SetBackgroundColor(FLinearColor(FColor(170, 170, 170)))
 			.SetForegroundStyle("NiagaraEditor.ParameterName.NamespaceTextDark"),
 	};
@@ -699,6 +704,12 @@ void UNiagaraEditorSettings::SetOnShouldFilterAssetInNiagaraAssetBrowser(const F
 	OnShouldFilterAssetInNiagaraAssetBrowser = InOnShouldFilterAssetInNiagaraAssetBrowser;
 }
 
+void UNiagaraEditorSettings::SetOnGetExternalAssetTabSpawners(FOnGetExternalTabsForAsset InOnGetExternalTabsForAsset, FOnExternalExtendLayoutForAsset InOnExternalExtendLayoutForAsset)
+{
+	OnGetExternalTabsForAsset = InOnGetExternalTabsForAsset;
+	OnExternalExtendLayoutForAsset = InOnExternalExtendLayoutForAsset;
+}
+
 bool UNiagaraEditorSettings::IsVisibleClass(const UClass* InClass) const
 {
 	return OnIsClassVisibleDelegate.IsBound() == false || OnIsClassVisibleDelegate.Execute(InClass);
@@ -726,6 +737,16 @@ bool UNiagaraEditorSettings::ShouldTrackClassUsage(const UClass* InClass) const
 		}
 	}
 	return false;
+}
+
+void UNiagaraEditorSettings::GetExternalTabSpawnersForAsset(TSharedRef<FAssetEditorToolkit> InHostToolkit, UObject& InAsset, TArray<TSharedRef<FWorkflowTabFactory>>& OutExternalTabSpawners) const
+{
+	OnGetExternalTabsForAsset.ExecuteIfBound(InHostToolkit, InAsset, OutExternalTabSpawners);
+}
+
+void UNiagaraEditorSettings::ExternalExtendLayoutForAsset(TSharedRef<FLayoutExtender> InLayoutExtender, UObject& InAsset) const
+{
+	OnExternalExtendLayoutForAsset.ExecuteIfBound(InLayoutExtender, InAsset);
 }
 
 UObject::FAssetRegistryTag UNiagaraEditorSettings::CreateClassUsageAssetRegistryTag(const UObject* SourceObject) const
@@ -766,7 +787,7 @@ bool UNiagaraEditorSettings::IsAllowedAssetObjectByClassUsageInternal(const UObj
 		{
 			if (GbLogFoundButNotAllowedAssets)
 			{
-				UE_LOG(LogNiagaraEditor, Log, TEXT("Asset %s is not allowed due to object %s with class %s which is not allowed in this editor context."),
+				UE_LOGF(LogNiagaraEditor, Log, "Asset %ls is not allowed due to object %ls with class %ls which is not allowed in this editor context.",
 					*AssetObject.GetPathName(), *ObjectInPackage->GetPathName(), *ObjectInPackage->GetClass()->GetClassPathName().ToString());
 			}
 			return false;
@@ -780,7 +801,7 @@ bool UNiagaraEditorSettings::IsAllowedAssetObjectByClassUsageInternal(const UObj
 		{
 			if (IsAllowedAssetObjectByClassUsageInternal(*NiagaraNode->GetReferencedAsset(), CheckedAssetObjects) == false)
 			{
-				UE_LOG(LogNiagaraEditor, Log, TEXT("Asset %s is not allowed due to referenced asset %s which is not allowed in this editor context."),
+				UE_LOGF(LogNiagaraEditor, Log, "Asset %ls is not allowed due to referenced asset %ls which is not allowed in this editor context.",
 					*AssetObject.GetPathName(), *NiagaraNode->GetReferencedAsset()->GetPathName());
 				return false;
 			}
@@ -819,7 +840,7 @@ bool UNiagaraEditorSettings::IsAllowedObjectByClassUsageInternal(const UObject& 
 	CheckedObjects.Add(&InObject);
 
 	TArray<UObject*> ObjectsWithOuter;
-	GetObjectsWithOuter(&InObject, ObjectsWithOuter, true);
+	GetObjectsWithOuter(&InObject, ObjectsWithOuter, EGetObjectsFlags::IncludeNestedObjects);
 	
 	for (const UObject* ObjectInPackage : ObjectsWithOuter)
 	{
@@ -827,7 +848,7 @@ bool UNiagaraEditorSettings::IsAllowedObjectByClassUsageInternal(const UObject& 
 		{
 			if (GbLogFoundButNotAllowedAssets)
 			{
-				UE_LOG(LogNiagaraEditor, Log, TEXT("Asset %s is not allowed due to object %s with class %s which is not allowed in this editor context."),
+				UE_LOGF(LogNiagaraEditor, Log, "Asset %ls is not allowed due to object %ls with class %ls which is not allowed in this editor context.",
 					*InObject.GetPackage()->GetPathName(), *ObjectInPackage->GetPathName(), *ObjectInPackage->GetClass()->GetClassPathName().ToString());
 			}
 			return false;
@@ -841,7 +862,7 @@ bool UNiagaraEditorSettings::IsAllowedObjectByClassUsageInternal(const UObject& 
 		{
 			if (IsAllowedAssetObjectByClassUsageInternal(*NiagaraNode->GetReferencedAsset(), CheckedObjects) == false)
 			{
-				UE_LOG(LogNiagaraEditor, Log, TEXT("Asset %s is not allowed due to referenced asset %s which is not allowed in this editor context."),
+				UE_LOGF(LogNiagaraEditor, Log, "Asset %ls is not allowed due to referenced asset %ls which is not allowed in this editor context.",
 					*InObject.GetPackage()->GetPathName(), *NiagaraNode->GetReferencedAsset()->GetPathName());
 				return false;
 			}
@@ -886,12 +907,12 @@ bool UNiagaraEditorSettings::IsAllowedAssetByClassUsage(const FAssetData& InAsse
 					{
 						if (UsedClass == nullptr)
 						{
-							UE_LOG(LogNiagaraEditor, Log, TEXT("Asset %s is not allowed due to class %s which is was not found."),
+							UE_LOGF(LogNiagaraEditor, Log, "Asset %ls is not allowed due to class %ls which is was not found.",
 								*InAssetData.GetFullName(), *ClassUsageListLine);
 						}
 						else
 						{
-							UE_LOG(LogNiagaraEditor, Log, TEXT("Asset %s is not allowed due to class %s which is not allowed in this editor context."),
+							UE_LOGF(LogNiagaraEditor, Log, "Asset %ls is not allowed due to class %ls which is not allowed in this editor context.",
 								*InAssetData.GetFullName(), *UsedClass->GetPathName());
 						}
 					}

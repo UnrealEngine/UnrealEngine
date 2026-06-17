@@ -20,7 +20,7 @@ namespace Defaults
 	constexpr float kMinRenderSpeed = 0.001f;
 	constexpr float kMaxRenderSpeed = 10.0f;
 
-	constexpr float kMinPitchShift = 0.0001;
+	constexpr float kMinPitchShift = 0.0001f;
 	constexpr float kMaxPitchShift = 10.0f;
 
 	static const int32 kMaxNumVoices = 100;
@@ -238,12 +238,12 @@ void FFusionSampler::SetSpeed(float InSpeed, bool InMaintainPitch)
 	FScopeLock Lock(&GetBusLock());
 	if (InSpeed <= Defaults::kMinRenderSpeed)
 	{
-		UE_LOG(LogFusionSampler, Warning, TEXT("Speed value cannot be less than %.8f. Clamping"), Defaults::kMinRenderSpeed);
+		UE_LOGF(LogFusionSampler, Warning, "Speed value cannot be less than %.8f. Clamping", Defaults::kMinRenderSpeed);
 		Speed = Defaults::kMinRenderSpeed;	
 	}
 	else if (InSpeed > Defaults::kMaxRenderSpeed)
 	{
-		UE_LOG(LogFusionSampler, Warning, TEXT("Speed value cannot greater than %.2f. Clamping"), Defaults::kMaxRenderSpeed);
+		UE_LOGF(LogFusionSampler, Warning, "Speed value cannot greater than %.2f. Clamping", Defaults::kMaxRenderSpeed);
 		Speed = Defaults::kMaxRenderSpeed;
 	}
 	else
@@ -383,7 +383,7 @@ int32 FFusionSampler::GatherMatchingKeyzones(uint8 TransposedNote, uint8 InVeloc
 	for (int32 KeyzoneIdx = 0; KeyzoneIdx < InKeyzones.Num(); ++KeyzoneIdx)
 	{
 		const FKeyzoneSettings& Keyzone = InKeyzones[KeyzoneIdx];
-		if (!Keyzone.SoundWaveProxy)
+		if (!Keyzone.SoundWaveData)
 		{
 			continue;
 		}
@@ -419,7 +419,7 @@ int32 FFusionSampler::StartNote(FMidiVoiceId InVoiceId, uint8 InMidiNoteNumber, 
 
 	if (VoicePool == nullptr)
 	{
-		UE_LOG(LogFusionSampler, Warning, TEXT("Cannot \"start note \" on a sampler with no voice pool!"));
+		UE_LOGF(LogFusionSampler, Warning, "Cannot \"start note \" on a sampler with no voice pool!");
 		return 0;
 	}
 
@@ -545,7 +545,7 @@ bool FFusionSampler::TryKeyOnZone(FMidiVoiceId InVoiceId, uint8 InTriggeredNote,
 	FFusionVoice* Voice = VoicePool->GetFreeVoice(this, InVoiceId, InKeyzone, [this](FFusionVoice* Voice) { return RelinquishVoice(Voice); }, PitchShifterFactory);
 	if (Voice == nullptr)
 	{
-		UE_LOG(LogFusionSampler, Warning, TEXT("Voice pool failed to create voice, can't play note!"), InTriggeredNote);
+		UE_LOGF(LogFusionSampler, Warning, "Voice pool failed to create voice, can't play note!");
 		return false;
 	}
 
@@ -674,7 +674,7 @@ void FFusionSampler::AllNotesOffWithFrameOffset(int32 InNumFrames)
 	NoteOffWithFrameOffset(FMidiVoiceId::Any(), 0, 0, InNumFrames);
 }
 
-void FFusionSampler::SetPatch(FFusionPatchData* PatchData)
+void FFusionSampler::SetPatch(FFusionPatchDataProxy::NodePtr PatchData)
 {
 	if (PatchData == FusionPatchData)
 	{
@@ -692,6 +692,7 @@ void FFusionSampler::SetPatch(FFusionPatchData* PatchData)
 
 	if (FusionPatchData)
 	{
+		FusionPatchData->ConnectSampler(this);
 		ApplyPatchSettings();
 	}
 }
@@ -862,13 +863,12 @@ void FFusionSampler::ResetPatchRelatedState()
 		RandomizerSettings[ModulatorIdx] = {};
 	}
 	
-	// set up the default randomizer settings
+	// set up the default velocity modulator settings
 	for (int32 ModulatorIdx = 0; ModulatorIdx < kNumModulators; ++ModulatorIdx)
 	{
 		VelocityModulatorSettings[ModulatorIdx] = {};
 	}
-
-
+	
 	MaxNumVoices = Defaults::kMaxNumVoices;
 
 	SetIsPortamentoEnabled(false);
@@ -2012,7 +2012,7 @@ void FFusionSampler::SetSubstreamMidiGain(int32 Idx, uint8 InMidiGain)
 {
 	if (Idx >= kMaxSubstreams)
 	{
-		UE_LOG(LogFusionSampler, Error, TEXT("Substream index out of range!"));
+		UE_LOGF(LogFusionSampler, Error, "Substream index out of range!");
 		return;
 	}
 

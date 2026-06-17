@@ -2,87 +2,26 @@
 
 #pragma once
 
+#include "CONodeSkeletalMeshObjectMake.h"
 #include "CustomizableObjectNodeComponent.h"
-#include "CustomizableObjectNodeComponentMeshBase.h"
 #include "MuR/System.h"
 
 #include "CustomizableObjectNodeComponentMesh.generated.h"
 
-#define UE_API CUSTOMIZABLEOBJECTEDITOR_API
-
 class UMaterialInterface;
 
-UENUM()
-enum class ECustomizableObjectSelectionOverride : uint8
-{
-	NoOverride = 0 UMETA(DisplayName = "No Override"),
-	Disable    = 1 UMETA(DisplayName = "Disable"    ),
-	Enable     = 2 UMETA(DisplayName = "Enable"     )
-};
 
-
-USTRUCT()
-struct FBoneToRemove
-{
-	GENERATED_USTRUCT_BODY()
-
-	UPROPERTY(EditAnywhere, Category = CustomizableObject)
-	bool bOnlyRemoveChildren = false;
-
-	UPROPERTY(EditAnywhere, Category = CustomizableObject)
-	FName BoneName;
-};
-
-
-USTRUCT()
-struct FLODReductionSettings
-{
-	GENERATED_USTRUCT_BODY()
-
-	/** Selects which bones will be removed from the final skeleton
-	* BoneName: Name of the bone that will be removed. Its children will be removed too.
-	* Remove Only Children: If true, only the children of the selected bone will be removed. The selected bone will remain.
-	*/
-	UPROPERTY(EditAnywhere, Category = CustomizableObject)
-	TArray<FBoneToRemove> BonesToRemove;
-};
-
-
-UCLASS(MinimalAPI)
-class UCustomizableObjectNodeComponentMesh : public UCustomizableObjectNodeComponent, public ICustomizableObjectNodeComponentMeshInterface
+UCLASS()
+class UCustomizableObjectNodeComponentMesh : public UCustomizableObjectNodeComponent
 {
 	GENERATED_BODY()
 
 public:
-	UE_API UCustomizableObjectNodeComponentMesh();
+	
+	UCustomizableObjectNodeComponentMesh();
 	
 	// UObject interface
-	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
-	UE_API virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
-
-	// UEdGraphNode interface
-	UE_API virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
-	UE_API virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
-
-	//UCustomizableObjectNode interface
-	UE_API bool IsSingleOutputNode() const;
-
-	// Own interface
-	UE_API TSoftObjectPtr<UMaterialInterface> GetOverlayMaterial() const;
-	UE_API UEdGraphPin* GetOverlayMaterialAssetPin() const;
-
-	// ComponentMesh Interface
-	UE_API virtual int32 GetNumLODs() override;
-	UE_API virtual ECustomizableObjectAutomaticLODStrategy GetAutoLODStrategy() override;
-	UE_API virtual const TArray<FEdGraphPinReference>& GetLODPins() const override;
-	UE_API virtual UEdGraphPin* GetOutputPin() const;
-	UE_API virtual void SetOutputPin(const UEdGraphPin* Pin);
-	UE_API virtual const UCustomizableObjectNode* GetOwningNode() const;
-
-public:
-
-	/*UPROPERTY(EditAnywhere, Category = ComponentMesh)
-	FName ComponentName = "Default name";*/
+	virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
 	
 	/** All the Skeletal Meshes generated for this component will use the Reference Skeletal Mesh properties
 	 * for everything Mutable doesn't create or modify. This includes data like LOD distances, Physics
@@ -93,28 +32,21 @@ public:
 	UPROPERTY(EditAnywhere, Category = ComponentMesh)
 	TObjectPtr<USkeletalMesh> ReferenceSkeletalMesh;
 
-	/** LOD reduction settings to apply on top of the LOD settings of the Reference Skeletal Mesh. */
-	UPROPERTY(EditAnywhere, Category = ComponentMesh)
-	TArray<FLODReductionSettings> LODReductionSettings;
-
-	UPROPERTY(EditAnywhere, Category = ComponentMesh)
-	TSoftObjectPtr<UMaterialInterface> OverlayMaterial;
-
-	UPROPERTY(EditAnywhere, Category = ComponentMesh)
-	FMutableLODSettings LODSettings;
-
-	/** Details selected LOD. */
-	int32 SelectedLOD = 0;
-
-	UPROPERTY(EditAnywhere, Category = ComponentMesh)
-	int32 NumLODs = 1;
-
-	UPROPERTY(EditAnywhere, Category = ComponentMesh, DisplayName = "Auto LOD Strategy")
-	ECustomizableObjectAutomaticLODStrategy AutoLODStrategy = ECustomizableObjectAutomaticLODStrategy::AutomaticFromMesh;
+	UPROPERTY()
+	TSoftObjectPtr<UMaterialInterface> OverlayMaterial_DEPRECATED;
 
 	UPROPERTY()
-	TArray<FEdGraphPinReference> LODPins;
+	FMutableLODSettings LODSettings_DEPRECATED;
 
+	UPROPERTY()
+	int32 NumLODs_DEPRECATED = 1;
+
+	UPROPERTY()
+	FEdGraphPinReference SkeletalMeshPin;
+	
+	UPROPERTY()
+	TArray<FEdGraphPinReference> LODPins_DEPRECATED;
+
+	UPROPERTY()
+	FEdGraphPinReference OverlayMaterialPin;
 };
-
-#undef UE_API

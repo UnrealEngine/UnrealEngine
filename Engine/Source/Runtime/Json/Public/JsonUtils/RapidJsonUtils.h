@@ -90,6 +90,23 @@ namespace Private
 	}
 
 	/**
+	 * Reads a string from the specified value.
+	 * @note The given value must be a string.
+	 */
+	inline FStringView ValueAsStringView(const FValue& Value)
+	{
+		check(Value.IsString());
+		return FStringView(Value.GetString(), Value.GetStringLength());
+	}
+
+	/**
+	 * Attempts to read a string from the specified value.
+	 *
+	 * Returns the value, if it matches the type explicitly
+	 */
+	JSON_API TOptional<FStringView> GetStringValue(const FValue& Value);
+
+	/**
 	 * Attempts to read a boolean with a specified name.
 	 * 
 	 * Returns the value, if found and matches the type explicitly

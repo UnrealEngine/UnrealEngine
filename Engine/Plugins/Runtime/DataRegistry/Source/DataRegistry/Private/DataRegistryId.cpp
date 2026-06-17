@@ -111,6 +111,14 @@ bool FDataRegistryId::SerializeFromMismatchedTag(struct FPropertyTag const& Tag,
 	return false;
 }
 
+void FDataRegistryId::PostSerialize(const FArchive& Ar)
+{
+	if (Ar.IsSaving() && IsValid())
+	{
+		Ar.MarkSearchableName(FDataRegistryId::StaticStruct(), FName(*ToString()));
+	}
+}
+
 FString FDataRegistryId::ToString() const
 {
 	if (IsValid())

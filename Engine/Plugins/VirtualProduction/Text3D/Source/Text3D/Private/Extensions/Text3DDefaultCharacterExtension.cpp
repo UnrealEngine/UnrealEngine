@@ -33,6 +33,20 @@ void UText3DDefaultCharacterExtension::AllocateCharacters(uint16 InCount)
 	AllocateTextCharacters(InCount);
 }
 
+void UText3DDefaultCharacterExtension::PostLoad()
+{
+	Super::PostLoad();
+
+	// Prior to 5.8 TextCharacters were not set to RF_Transactional
+	for (UText3DCharacterBase* Character : TextCharacters)
+	{
+		if (Character)
+		{
+			Character->SetFlags(RF_Transactional);
+		}
+	}
+}
+
 void UText3DDefaultCharacterExtension::AllocateTextCharacters(uint16 InCharacterCount)
 {
 	TextCharacters.RemoveAll([](const UText3DCharacterBase* InCharacter)
@@ -50,6 +64,10 @@ void UText3DDefaultCharacterExtension::AllocateTextCharacters(uint16 InCharacter
 
 	const int32 RemainingCharacterCount = TextCharacters.Num() - InCharacterCount;
 
+	// Adding to/removing from the TextCharactersPool doesn't set/clear the transient flags
+	// so needs to be done manually here
+	constexpr EObjectFlags PoolFlags = RF_Transient | RF_DuplicateTransient | RF_TextExportTransient;
+
 	if (RemainingCharacterCount > 0)
 	{
 		for (int32 CharacterIndex = InCharacterCount; CharacterIndex < TextCharacters.Num(); CharacterIndex++)
@@ -57,6 +75,7 @@ void UText3DDefaultCharacterExtension::AllocateTextCharacters(uint16 InCharacter
 			if (UText3DCharacterBase* Character = TextCharacters[CharacterIndex])
 			{
 				Character->ResetCharacterState();
+				Character->SetFlags(PoolFlags);
 				TextCharactersPool.Add(Character);
 			}
 		}
@@ -75,9 +94,10 @@ void UText3DDefaultCharacterExtension::AllocateTextCharacters(uint16 InCharacter
 			if (!TextCharacter)
 			{
 				const FName ObjectName = MakeUniqueObjectName(this, UText3DDefaultCharacter::StaticClass(), FName(TEXT("Char")));
-				TextCharacter = NewObject<UText3DCharacterBase>(this, UText3DDefaultCharacter::StaticClass(), ObjectName, RF_NoFlags);
+				TextCharacter = NewObject<UText3DCharacterBase>(this, UText3DDefaultCharacter::StaticClass(), ObjectName, RF_Transactional);
 			}
 
+			TextCharacter->ClearFlags(PoolFlags);
 			TextCharacters.Add(TextCharacter);
 		}
 	}

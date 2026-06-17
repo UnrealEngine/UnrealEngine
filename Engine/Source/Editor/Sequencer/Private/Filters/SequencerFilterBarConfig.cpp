@@ -104,12 +104,16 @@ bool FSequencerFilterBarConfig::RemoveCustomTextFilter(const FString& InFilterNa
 	return false;
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 EFilterBarLayout FSequencerFilterBarConfig::GetFilterBarLayout() const
 {
-	return FilterBarLayout;
+	return FilterBarLayout_DEPRECATED;
 }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 void FSequencerFilterBarConfig::SetFilterBarLayout(const EFilterBarLayout InLayout)
 {
-	FilterBarLayout = InLayout;
+	FilterBarLayout_DEPRECATED = InLayout;
 }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS

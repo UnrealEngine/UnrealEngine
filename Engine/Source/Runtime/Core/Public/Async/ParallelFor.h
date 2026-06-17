@@ -208,7 +208,7 @@ namespace ParallelForImpl
 		//shared data between tasks
 		struct alignas(PLATFORM_CACHE_LINE_SIZE) FParallelForData 
 			: public TConcurrentLinearObject<FParallelForData, FTaskGraphBlockAllocationTag>
-			, public FThreadSafeRefCountedObject
+			, public FRefCountedObject
 			, private UE::FInheritedContextBase
 		{
 			using UE::FInheritedContextBase::RestoreInheritedContext;

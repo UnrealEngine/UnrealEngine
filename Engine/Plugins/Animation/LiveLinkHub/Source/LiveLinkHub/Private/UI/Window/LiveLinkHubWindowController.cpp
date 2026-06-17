@@ -4,10 +4,12 @@
 
 #include "Clients/LiveLinkHubProvider.h"
 #include "CoreGlobals.h"
+#include "Framework/Application/SWindowTitleBar.h"
 #include "Features/IModularFeatures.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Docking/LayoutService.h"
 #include "Framework/Notifications/NotificationManager.h"
+#include "Interfaces/IMainFrameModule.h"
 #include "LiveLinkHub.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "Misc/ConfigCacheIni.h"
@@ -19,62 +21,14 @@
 
 #define LOCTEXT_NAMESPACE "LiveLinkHubWindowController"
 
+const FName FLiveLinkHubWindowController::LiveLinkHubTabId = "LiveLinkHub";
+
 FLiveLinkHubWindowController::FLiveLinkHubWindowController()
 {
-	ModalWindowManager = InitializeSlateApplication();
-}
+	IModularFeatures::Get().RegisterModularFeature(IEditorMainFrameProvider::GetModularFeatureName(), this);
 
-FLiveLinkHubWindowController::~FLiveLinkHubWindowController()
-{
-	if (RootWindow)
-	{
-		RootWindow->SetOnWindowClosed(nullptr);
-	}
-}
-
-TSharedRef<SWindow> FLiveLinkHubWindowController::CreateWindow()
-{
-	FDisplayMetrics DisplayMetrics;
-	FSlateApplication::Get().GetDisplayMetrics(DisplayMetrics);
-	const float DPIScaleFactor = FPlatformApplicationMisc::GetDPIScaleFactorAtPoint(DisplayMetrics.PrimaryDisplayWorkAreaRect.Left, DisplayMetrics.PrimaryDisplayWorkAreaRect.Top);
-
-	constexpr bool bEmbedTitleAreaContent = true;
-	const FVector2D ClientSize(1200.0f * DPIScaleFactor, 800.0f * DPIScaleFactor);
-	TSharedRef<SWindow> RootWindowRef = SNew(SWindow)
-		.Title(LOCTEXT("WindowTitle", "Live Link Hub"))
-		.CreateTitleBar(!bEmbedTitleAreaContent)
-		.SupportsMaximize(true)
-		.SupportsMinimize(true)
-		.IsInitiallyMaximized(false)
-		.IsInitiallyMinimized(false)
-		.SizingRule(ESizingRule::UserSized)
-		.AutoCenter(EAutoCenter::PreferredWorkArea)
-		.ClientSize(ClientSize)
-		.AdjustInitialSizeAndPositionForDPIScale(false);
-
-	RootWindow = RootWindowRef;
-		
-	constexpr bool bShowRootWindowImmediately = false;
-	FSlateApplication::Get().AddWindow(RootWindowRef, bShowRootWindowImmediately);
-	FGlobalTabmanager::Get()->SetRootWindow(RootWindowRef);
-	FGlobalTabmanager::Get()->SetAllowWindowMenuBar(true);
-	FSlateNotificationManager::Get().SetRootWindow(RootWindowRef);	
-
-
-	RootWindow->SetRequestDestroyWindowOverride(FRequestDestroyWindowOverride::CreateRaw(this, &FLiveLinkHubWindowController::CloseRootWindowOverride));
-	RootWindow->SetOnWindowClosed(FOnWindowClosed::CreateRaw(this, &FLiveLinkHubWindowController::OnWindowClosed));
-
-	return RootWindowRef;
-}
-void FLiveLinkHubWindowController::RestoreLayout(TSharedPtr<FAssetEditorToolkit> AssetEditorToolkit)
-{
-	TRACE_CPUPROFILER_EVENT_SCOPE(FLiveLinkHubWindowController::RestoreLayout);
-
-	static const FTabId StandaloneTabId("StandaloneToolkit");
-
-	const FName LayoutName = TEXT("LiveLinkHub_v1.1");
-	const TSharedRef<FTabManager::FLayout> DefaultLayout =
-		FTabManager::NewLayout(LayoutName)
+	const FName LayoutName = TEXT("LiveLinkHub_v1.2");
+	DefaultLayout = FTabManager::NewLayout(LayoutName)
 		->AddArea
 		(
 			// Toolkits window
@@ -83,26 +37,55 @@ void FLiveLinkHubWindowController::RestoreLayout(TSharedPtr<FAssetEditorToolkit>
 			(
 				FTabManager::NewStack()
 				->SetSizeCoefficient(1.0f)
-				->AddTab(StandaloneTabId, ETabState::ClosedTab)
+				->AddTab(LiveLinkHubTabId, ETabState::ClosedTab)
+				->AddTab("StandaloneToolkit", ETabState::ClosedTab) // This tab is placed here in case the user opens an asset editor (ie. Media Profile)
 			)
 		);
+}
 
+FLiveLinkHubWindowController::~FLiveLinkHubWindowController()
+{
+	if (RootWindow)
 	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(FLiveLinkHubWindowController::RestoreFrom);
-		constexpr bool bEmbedTitleAreaContent = true;
-		const TSharedPtr<SWidget> Content = FGlobalTabmanager::Get()->RestoreFrom(DefaultLayout, RootWindow, bEmbedTitleAreaContent, EOutputCanBeNullptr::Never);
-		RootWindow->SetContent(Content.ToSharedRef());
+		RootWindow->SetOnWindowClosed(nullptr);
 	}
 
-	RootWindow->ShowWindow();
-	constexpr bool bForceWindowToFront = true;
-	RootWindow->BringToFront(bForceWindowToFront);
+	IModularFeatures::Get().UnregisterModularFeature(IEditorMainFrameProvider::GetModularFeatureName(), this);
+}
+
+TSharedRef<SWidget> FLiveLinkHubWindowController::CreateMainFrameContentWidget() const
+{
+	// We defer creation until RestoreLayout is called so that the widget has a valid RootWindow to use for restoring layout.
+	return SNullWidget::NullWidget;
+}
+
+FMainFrameWindowOverrides FLiveLinkHubWindowController::GetDesiredWindowConfiguration() const
+{
+	FMainFrameWindowOverrides Overrides;
+	Overrides.WindowSize = FVector2D(1200.0f, 800.0f);
+	Overrides.WindowTitle = LOCTEXT("WindowTitle", "Live Link Hub");
+	Overrides.bEmbedTitleAreaContent = true;
+	Overrides.bInitiallyMaximized = false;
+	return Overrides;
+}
+
+void FLiveLinkHubWindowController::RestoreLayout(TSharedPtr<FAssetEditorToolkit> AssetEditorToolkit)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FLiveLinkHubWindowController::RestoreLayout);
+
+	FModuleManager::Get().LoadModuleChecked<IMainFrameModule>("MainFrame").CreateDefaultMainFrame(false, false);
+
+	RootWindow = FGlobalTabmanager::Get()->GetRootWindow();
+	RootWindow->SetRequestDestroyWindowOverride(FRequestDestroyWindowOverride::CreateRaw(this, &FLiveLinkHubWindowController::CloseRootWindowOverride));
+	RootWindow->SetOnWindowClosed(FOnWindowClosed::CreateRaw(this, &FLiveLinkHubWindowController::OnWindowClosed));
+
+	constexpr bool bEmbedTitleAreaContent = true;
+	const TSharedPtr<SWidget> Content = FGlobalTabmanager::Get()->RestoreFrom(DefaultLayout.ToSharedRef(), RootWindow, bEmbedTitleAreaContent, EOutputCanBeNullptr::Never);
+	RootWindow->SetContent(Content.ToSharedRef());
 
 	// Pass a dummy object to the asset editor since we're not actually editing an object.
 	UObject* DummyObject = GetMutableDefault<UObject>();
-	AssetEditorToolkit->InitAssetEditor(EToolkitMode::Standalone, nullptr, "LiveLinkHub", DefaultLayout, /*bCreateDefaultStandaloneMenu*/true, /*bCreateDefaultToolbar*/true, DummyObject, /*bInIsToolbarFocusable*/true, true, {});
-
-	FGlobalTabmanager::Get()->SetMainTab(StandaloneTabId);
+	AssetEditorToolkit->InitAssetEditor(EToolkitMode::Standalone, nullptr, LiveLinkHubTabId, DefaultLayout.ToSharedRef(), /*bCreateDefaultStandaloneMenu*/true, /*bCreateDefaultToolbar*/true, DummyObject, /*bInIsToolbarFocusable*/true, true, {});
 
 	TSharedRef<SWidget> ProviderNameWidget =
 		SNew(SBox)
@@ -126,19 +109,10 @@ void FLiveLinkHubWindowController::RestoreLayout(TSharedPtr<FAssetEditorToolkit>
 			SNew(SLiveLinkHubMemoryStats)
 		];
 
-	TSharedPtr<SDockTab> MainTab = FGlobalTabmanager::Get()->FindExistingLiveTab(StandaloneTabId);
+	FGlobalTabmanager::Get()->SetMainTab(LiveLinkHubTabId);
+	TSharedPtr<SDockTab> MainTab = FGlobalTabmanager::Get()->FindExistingLiveTab(LiveLinkHubTabId);
 	MainTab->SetTitleBarRightContent(RightMenuWidget);
 	MainTab->SetTabIcon(FSlateIcon("LiveLinkStyle", "LiveLinkHub.Icon.Small").GetIcon());
-}
-
-TSharedPtr<FModalWindowManager> FLiveLinkHubWindowController::InitializeSlateApplication()
-{
-	TRACE_CPUPROFILER_EVENT_SCOPE(FLiveLinkHubWindowController::InitializeSlateApplication);
-
-	const FText ApplicationTitle = LOCTEXT("AppTitle", "Live Link Hub");
-	FGlobalTabmanager::Get()->SetApplicationTitle(ApplicationTitle);
-
-	return MakeShared<FModalWindowManager>(CreateWindow());
 }
 
 void FLiveLinkHubWindowController::CloseRootWindowOverride(const TSharedRef<SWindow>& Window)

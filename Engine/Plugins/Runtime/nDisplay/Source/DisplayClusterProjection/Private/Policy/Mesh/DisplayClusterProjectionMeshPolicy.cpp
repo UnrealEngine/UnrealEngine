@@ -106,7 +106,7 @@ bool FDisplayClusterProjectionMeshPolicy::CreateWarpMeshInterface(IDisplayCluste
 		{
 			if (!IsEditorOperationMode(InViewport))
 			{
-				UE_LOG(LogDisplayClusterProjectionMesh, Warning, TEXT("Couldn't create mesh warpblend interface"));
+				UE_LOGF(LogDisplayClusterProjectionMesh, Warning, "Couldn't create mesh warpblend interface");
 			}
 
 			return false;
@@ -135,7 +135,7 @@ bool FDisplayClusterProjectionMeshPolicy::HandleStartScene(IDisplayClusterViewpo
 	{
 		if (!IsEditorOperationMode(InViewport))
 		{
-			UE_LOG(LogDisplayClusterProjectionMesh, Error, TEXT("Couldn't create warp interface for viewport '%s'"), *InViewport->GetId());
+			UE_LOGF(LogDisplayClusterProjectionMesh, Error, "Couldn't create warp interface for viewport '%ls'", *InViewport->GetId());
 		}
 
 		return false;
@@ -161,7 +161,7 @@ bool FDisplayClusterProjectionMeshPolicy::GetWarpMeshConfiguration(IDisplayClust
 	ADisplayClusterRootActor* SceneRootActor = InViewport->GetConfiguration().GetRootActor(EDisplayClusterRootActorType::Scene);
 	if (!SceneRootActor)
 	{
-		UE_LOG(LogDisplayClusterProjectionMesh, Error, TEXT("Couldn't get a VR root object"));
+		UE_LOGF(LogDisplayClusterProjectionMesh, Error, "Couldn't get a VR root object");
 		return false;
 	}
 
@@ -179,7 +179,7 @@ bool FDisplayClusterProjectionMeshPolicy::GetWarpMeshConfiguration(IDisplayClust
 
 		if (!IsEditorOperationMode(InViewport))
 		{
-			UE_LOG(LogDisplayClusterProjectionMesh, Error, TEXT("No component ID '%s' specified for projection policy '%s'"), *ComponentId, *GetId());
+			UE_LOGF(LogDisplayClusterProjectionMesh, Error, "No component ID '%ls' specified for projection policy '%ls'", *ComponentId, *GetId());
 		}
 
 		return false;
@@ -190,11 +190,11 @@ bool FDisplayClusterProjectionMeshPolicy::GetWarpMeshConfiguration(IDisplayClust
 	{
 		if (CfgBaseUVIndex >= 0) //-V547
 		{
-			UE_LOG(LogDisplayClusterProjectionMesh, Verbose, TEXT("Found BaseUVIndex value - '%d'"), CfgBaseUVIndex);
+			UE_LOGF(LogDisplayClusterProjectionMesh, Verbose, "Found BaseUVIndex value - '%d'", CfgBaseUVIndex);
 		}
 		else if(CfgBaseUVIndex != INDEX_NONE) //-V547
 		{
-			UE_LOG(LogDisplayClusterProjectionMesh, Error, TEXT("Invalid BaseUVIndex value - '%d'"), CfgBaseUVIndex);
+			UE_LOGF(LogDisplayClusterProjectionMesh, Error, "Invalid BaseUVIndex value - '%d'", CfgBaseUVIndex);
 			CfgBaseUVIndex = INDEX_NONE;
 		}
 	}
@@ -205,11 +205,11 @@ bool FDisplayClusterProjectionMeshPolicy::GetWarpMeshConfiguration(IDisplayClust
 	{
 		if (CfgChromakeyUVIndex >= 0) //-V547
 		{
-			UE_LOG(LogDisplayClusterProjectionMesh, Verbose, TEXT("Found ChromakeyUVIndex value - '%d'"), CfgChromakeyUVIndex);
+			UE_LOGF(LogDisplayClusterProjectionMesh, Verbose, "Found ChromakeyUVIndex value - '%d'", CfgChromakeyUVIndex);
 		}
 		else if(CfgChromakeyUVIndex != INDEX_NONE) //-V547
 		{
-			UE_LOG(LogDisplayClusterProjectionMesh, Error, TEXT("Invalid ChromakeyUVIndex value - '%d'"), CfgChromakeyUVIndex);
+			UE_LOGF(LogDisplayClusterProjectionMesh, Error, "Invalid ChromakeyUVIndex value - '%d'", CfgChromakeyUVIndex);
 			CfgChromakeyUVIndex = INDEX_NONE;
 		}
 	}
@@ -226,13 +226,13 @@ bool FDisplayClusterProjectionMeshPolicy::GetWarpMeshConfiguration(IDisplayClust
 		{
 			if (CfgLODIndex >= 0) //-V547
 			{
-				UE_LOG(LogDisplayClusterProjectionMesh, Verbose, TEXT("Found StaticMeshComponent LODIndex value - '%d'"), CfgLODIndex);
+				UE_LOGF(LogDisplayClusterProjectionMesh, Verbose, "Found StaticMeshComponent LODIndex value - '%d'", CfgLODIndex);
 
 				OutWarpCfg.StaticMeshComponentLODIndex = CfgLODIndex;
 			}
 			else
 			{
-				UE_LOG(LogDisplayClusterProjectionMesh, Error, TEXT("Invalid StaticMeshComponent LODIndex value - '%d'"), CfgLODIndex);
+				UE_LOGF(LogDisplayClusterProjectionMesh, Error, "Invalid StaticMeshComponent LODIndex value - '%d'", CfgLODIndex);
 			}
 		}
 	}
@@ -246,7 +246,7 @@ bool FDisplayClusterProjectionMeshPolicy::GetWarpMeshConfiguration(IDisplayClust
 		{
 			if (!IsEditorOperationMode(InViewport))
 			{
-				UE_LOG(LogDisplayClusterProjectionMesh, Warning, TEXT("Couldn't find mesh component '%s' in RootActor"), *ComponentId);
+				UE_LOGF(LogDisplayClusterProjectionMesh, Warning, "Couldn't find mesh component '%ls' in RootActor", *ComponentId);
 			}
 
 			return false;
@@ -257,13 +257,13 @@ bool FDisplayClusterProjectionMeshPolicy::GetWarpMeshConfiguration(IDisplayClust
 		{
 			if (CfgSectionIndex >= 0) //-V547
 			{
-				UE_LOG(LogDisplayClusterProjectionMesh, Verbose, TEXT("Found ProceduralMeshComponent SectionIndex value - '%d'"), CfgSectionIndex);
+				UE_LOGF(LogDisplayClusterProjectionMesh, Verbose, "Found ProceduralMeshComponent SectionIndex value - '%d'", CfgSectionIndex);
 
 				OutWarpCfg.ProceduralMeshComponentSectionIndex = CfgSectionIndex;
 			}
 			else
 			{
-				UE_LOG(LogDisplayClusterProjectionMesh, Error, TEXT("Invalid ProceduralMeshComponent SectionIndex value - '%d'"), CfgSectionIndex);
+				UE_LOGF(LogDisplayClusterProjectionMesh, Error, "Invalid ProceduralMeshComponent SectionIndex value - '%d'", CfgSectionIndex);
 			}
 		}
 	}

@@ -141,7 +141,7 @@ void UCompositingPostProcessPass::RenderPostPassesToSwapChain(UTexture* Input, U
 	}
 	else if (PostProcessPasses.Num() > 0)
 	{
-		UE_LOG(Composure, Error, TEXT("Missing PostProcessProxy - unable to apply post-process."))
+		UE_LOGF(Composure, Error, "Missing PostProcessProxy - unable to apply post-process.")
 	}
 }
 
@@ -225,7 +225,7 @@ UTexture* UCompositingTonemapPass::ApplyTransform_Implementation(UTexture* Input
 	}
 	else
 	{
-		UE_LOG(Composure, Error, TEXT("Missing PostProcessProxy - unable to apply tonemapping."))
+		UE_LOGF(Composure, Error, "Missing PostProcessProxy - unable to apply tonemapping.")
 	}
 	return Result;
 }

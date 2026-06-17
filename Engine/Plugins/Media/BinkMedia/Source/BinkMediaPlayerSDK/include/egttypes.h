@@ -3,7 +3,7 @@
 //   and the separate 'Unreal Engine End User License Agreement for Publishing'.
 
 //===============================================
-// Copyright Epic Games Tools, LLC. All Rights Reserved.
+// Copyright Epic Games All Rights Reserved.
 //===============================================
 
 #ifndef __EGTTYPESH__
@@ -13,7 +13,7 @@
 #define __RADTYPESH__
 #define __RADRR_COREH__ // block old rr_core
 
-#define RADCOPYRIGHT "Copyright (C) 1994-2025, Epic Games Tools, LLC"
+#define RADCOPYRIGHT "Copyright (C) 1994-2026, Epic Games, Inc."
 
 #if !defined(__RADRES__) // don't include anything for resource compiles
 

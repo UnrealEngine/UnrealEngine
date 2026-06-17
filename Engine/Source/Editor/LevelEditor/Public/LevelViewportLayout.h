@@ -29,7 +29,7 @@ class ILevelViewportLayoutEntity : public IEditorViewportLayoutEntity
 {
 public:
 	/** Virtual destruction */
-	virtual ~ILevelViewportLayoutEntity() {};
+	virtual ~ILevelViewportLayoutEntity() = default;
 
 	/** Optionally return this entity as an SLevelViewport. Legacy function for interop with code that used to deal directly with SLevelViewports */
 	virtual TSharedPtr<SLevelViewport> AsLevelViewport() const { return nullptr; }

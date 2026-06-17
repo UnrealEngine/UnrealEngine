@@ -124,7 +124,7 @@ void FNetPropertyConditionManager::PostGarbageCollect()
 	{
 		if (
 #if UE_WITH_REMOTE_OBJECT_HANDLE
-			FObjectPtr(It.Key().GetRemoteId()).IsRemote() ||
+			FObjectPtr(It.Key().GetRemoteId()).GetResidence() == EResidence::Remote ||
 #endif
 			!It.Key().ResolveObjectPtr())
 		{

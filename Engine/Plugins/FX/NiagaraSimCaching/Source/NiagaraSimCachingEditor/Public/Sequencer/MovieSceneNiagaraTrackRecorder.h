@@ -21,7 +21,7 @@ class  UMovieSceneTrackRecorderSettings;
 class FMovieSceneNiagaraTrackRecorderFactory : public IMovieSceneTrackRecorderFactory
 {
 public:
-	virtual ~FMovieSceneNiagaraTrackRecorderFactory() {}
+	virtual ~FMovieSceneNiagaraTrackRecorderFactory() = default;
 
 	// ~Begin IMovieSceneTrackRecorderFactory Interface
 	UE_API virtual bool CanRecordObject(class UObject* InObjectToRecord) const override;
@@ -66,7 +66,7 @@ private:
 	TWeakObjectPtr<UMovieSceneNiagaraCacheSection> NiagaraCacheSection;
 
 	/** Object to record from */
-	TLazyObjectPtr<UNiagaraComponent> SystemToRecord;
+	TWeakObjectPtr<UNiagaraComponent> SystemToRecord;
 
 	TOptional<FFrameNumberRange> RecordRange;
 

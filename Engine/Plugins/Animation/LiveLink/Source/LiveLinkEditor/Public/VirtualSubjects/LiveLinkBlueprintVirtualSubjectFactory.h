@@ -27,6 +27,7 @@ public:
 	UE_API virtual UObject* FactoryCreateNew(UClass* Class, UObject* InParent, FName Name, EObjectFlags Flags, UObject* Context, FFeedbackContext* Warn, FName CallingContext) override;
 	UE_API virtual bool ShouldShowInNewMenu() const override;
 	UE_API virtual uint32 GetMenuCategories() const override;
+	UE_API virtual TArray<FAssetCategoryPath> GetAssetMenuPathsForCategory(FName InCategory) const override;
 	//~ Begin UFactory Interface
 };
 

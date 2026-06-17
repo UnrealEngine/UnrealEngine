@@ -72,6 +72,9 @@ public:
 	UFUNCTION(BlueprintPure, Category = RigVMLibraryNode)
 	UE_API TArray<FRigVMVariantRef> GetMatchingVariants() const;
 
+	UFUNCTION(BlueprintPure, Category = RigVMLibraryNode)
+	bool ContainsLocalVariable(const FName& InVariableName) const;
+
 protected:
 
 	UE_API virtual TArray<int32> GetInstructionsForVMImpl(const FRigVMExtendedExecuteContext& Context, URigVM* InVM, const FRigVMASTProxy& InProxy = FRigVMASTProxy()) const override; 

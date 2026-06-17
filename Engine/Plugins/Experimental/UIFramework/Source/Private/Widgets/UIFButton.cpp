@@ -4,29 +4,17 @@
 #include "Types/UIFWidgetTree.h"
 #include "UIFLog.h"
 #include "UIFModule.h"
+#include "UIFrameworkButtonWidget.h"
 
+#include "CommonInputSubsystem.h"
 #include "Components/Button.h"
 #include "Components/ButtonSlot.h"
-
+#include "Engine/AssetManager.h"
 #include "Misc/RedirectCollector.h"
 #include "Net/UnrealNetwork.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(UIFButton)
 
-
-UUIFrameworkButtonWidget::UUIFrameworkButtonWidget()
-{
-	FButtonStyle TempStyle = GetStyle();
-	TempStyle.NormalPadding = FMargin(0.0f);
-	TempStyle.Normal.DrawAs = ESlateBrushDrawType::NoDrawType;
-	TempStyle.Hovered.DrawAs = ESlateBrushDrawType::NoDrawType;
-	TempStyle.Pressed.DrawAs = ESlateBrushDrawType::NoDrawType;
-	SetStyle(TempStyle);
-}
-
-/**
- * 
- */
 UUIFrameworkButton::UUIFrameworkButton()
 {
 // TODO: FIXME: Loading this asset fails. Temporary fixed by using UUIFrameworkButtonWidget::StaticClass()
@@ -48,6 +36,7 @@ void UUIFrameworkButton::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& O
 	FDoRepLifetimeParams Params;
 	Params.bIsPushBased = true;
 	DOREPLIFETIME_WITH_PARAMS_FAST(ThisClass, Slot, Params);
+	DOREPLIFETIME_WITH_PARAMS_FAST(ThisClass, TriggeringInputAction, Params);
 }
 
 void UUIFrameworkButton::SetContent(FUIFrameworkSimpleSlot InEntry)
@@ -97,14 +86,14 @@ void UUIFrameworkButton::AuthorityRemoveChild(UUIFrameworkWidget* Widget)
 void UUIFrameworkButton::LocalOnUMGWidgetCreated()
 {
 	Super::LocalOnUMGWidgetCreated();
-	UButton* Button = CastChecked<UButton>(LocalGetUMGWidget());
-	Button->OnClicked.AddUniqueDynamic(this, &ThisClass::HandleClick);
-	Button->OnReceivedFocus.BindUObject(this, &ThisClass::HandleFocusReceived);
-	Button->OnLostFocus.BindUObject(this, &ThisClass::HandleFocusLost);
-	Button->OnHovered.AddUniqueDynamic(this, &ThisClass::HandleHovered);
-	Button->OnUnhovered.AddUniqueDynamic(this, &ThisClass::HandleUnhovered);
+	UUIFrameworkButtonWidget* Button = CastChecked<UUIFrameworkButtonWidget>(LocalGetUMGWidget());
+	Button->OnTriggered.AddUniqueDynamic(this, &ThisClass::HandleClick);
+	Button->OnHovered.AddUniqueDynamic(this, &ThisClass::HandleHover);
+	Button->OnUnhovered.AddUniqueDynamic(this, &ThisClass::HandleUnhover);
+	Button->OnTouchLongPress.BindUObject(this, &ThisClass::HandleHighlight);
+	Button->OnTouchEnded.BindUObject(this, &ThisClass::HandleUnhighlight);
+	LoadInputAction();
 }
-
 
 void UUIFrameworkButton::LocalAddChild(FUIFrameworkWidgetId ChildId)
 {
@@ -134,6 +123,59 @@ void UUIFrameworkButton::LocalAddChild(FUIFrameworkWidgetId ChildId)
 	}
 }
 
+void UUIFrameworkButton::SetTriggeringInputAction(TSoftObjectPtr<UInputAction> InputAction)
+{
+	if (InputAction != TriggeringInputAction)
+	{
+		TriggeringInputAction = InputAction;
+		MARK_PROPERTY_DIRTY_FROM_NAME(ThisClass, TriggeringInputAction, this);
+	}
+}
+
+void UUIFrameworkButton::OnRep_TriggeringInputAction()
+{
+	LoadInputAction();
+}
+
+void UUIFrameworkButton::HandleInputActionLoaded()
+{
+#if !UE_SERVER
+	if (UUIFrameworkButtonWidget* Button = Cast<UUIFrameworkButtonWidget>(LocalGetUMGWidget()))
+	{
+		Button->SetTriggeringEnhancedInputAction(TriggeringInputAction.Get());
+	}
+	AsyncLoadInputActionHandle.Reset();
+#endif
+}
+
+void UUIFrameworkButton::LoadInputAction()
+{
+#if !UE_SERVER
+	if (AsyncLoadInputActionHandle.IsValid())
+	{
+		AsyncLoadInputActionHandle->CancelHandle();
+	}
+	AsyncLoadInputActionHandle.Reset();
+
+	if (!TriggeringInputAction.IsNull())
+	{
+		if (TriggeringInputAction.IsValid())
+		{
+			HandleInputActionLoaded();
+		}
+		else
+		{
+			FStreamableDelegate Delegate = FStreamableDelegate::CreateUObject(this, &UUIFrameworkButton::HandleInputActionLoaded);
+			AsyncLoadInputActionHandle = UAssetManager::GetStreamableManager().RequestAsyncLoad(TriggeringInputAction.ToSoftObjectPath(), Delegate);
+		}
+	}
+	else
+	{
+		HandleInputActionLoaded();
+	}
+#endif
+}
+
 void UUIFrameworkButton::HandleClick()
 {
 	// todo the click event should send the userid
@@ -148,56 +190,70 @@ void UUIFrameworkButton::ServerClick_Implementation(APlayerController* PlayerCon
 	OnClick.Broadcast(Argument);
 }
 
-void UUIFrameworkButton::HandleFocusReceived()
+void UUIFrameworkButton::HandleHover()
 {
-	ServerFocusReceived(GetPlayerController());
+	if (const APlayerController* PlayerController = GetPlayerController())
+	{
+		if (const UCommonInputSubsystem* CommonInputSubsystem = UCommonInputSubsystem::Get(PlayerController->GetLocalPlayer()))
+		{
+			if (CommonInputSubsystem->GetCurrentInputType() == ECommonInputType::Touch)
+			{
+				return;
+			}
+		}
+	}
+
+	HandleHighlight();
 }
 
-void UUIFrameworkButton::ServerFocusReceived_Implementation(APlayerController* PlayerController)
+void UUIFrameworkButton::HandleUnhover()
 {
-	FUIFrameworkFocusEventArgument Argument;
+	if (const APlayerController* PlayerController = GetPlayerController())
+	{
+		if (const UCommonInputSubsystem* CommonInputSubsystem = UCommonInputSubsystem::Get(PlayerController->GetLocalPlayer()))
+		{
+			if (CommonInputSubsystem->GetCurrentInputType() == ECommonInputType::Touch)
+			{
+				return;
+			}
+		}
+	}
+
+	HandleUnhighlight();
+}
+
+void UUIFrameworkButton::HandleHighlight()
+{
+	if (!bIsHighlighted)
+	{
+		ServerHighlight(GetPlayerController());
+		bIsHighlighted = true;
+	}
+}
+
+void UUIFrameworkButton::HandleUnhighlight()
+{
+	if (bIsHighlighted)
+	{
+		ServerUnhighlight(GetPlayerController());
+		bIsHighlighted = false;
+	}
+}
+
+void UUIFrameworkButton::ServerHighlight_Implementation(APlayerController* PlayerController)
+{
+	FUIFrameworkHighlightEventArgument Argument;
 	Argument.PlayerController = PlayerController;
 	Argument.Sender = this;
-	OnFocusReceived.Broadcast(Argument);
+	OnHighlight.Broadcast(Argument);
 }
 
-void UUIFrameworkButton::HandleFocusLost()
+void UUIFrameworkButton::ServerUnhighlight_Implementation(APlayerController* PlayerController)
 {
-	ServerFocusLost(GetPlayerController());
-}
-
-void UUIFrameworkButton::ServerFocusLost_Implementation(APlayerController* PlayerController)
-{
-	FUIFrameworkFocusEventArgument Argument;
+	FUIFrameworkUnhighlightEventArgument Argument;
 	Argument.PlayerController = PlayerController;
 	Argument.Sender = this;
-	OnFocusLost.Broadcast(Argument);
-}
-
-void UUIFrameworkButton::HandleHovered()
-{
-	ServerHovered(GetPlayerController());
-}
-
-void UUIFrameworkButton::ServerHovered_Implementation(APlayerController* PlayerController)
-{
-	FUIFrameworkHoverEventArgument Argument;
-	Argument.PlayerController = PlayerController;
-	Argument.Sender = this;
-	OnHovered.Broadcast(Argument);
-}
-
-void UUIFrameworkButton::HandleUnhovered()
-{
-	ServerUnhovered(GetPlayerController());
-}
-
-void UUIFrameworkButton::ServerUnhovered_Implementation(APlayerController* PlayerController)
-{
-	FUIFrameworkHoverEventArgument Argument;
-	Argument.PlayerController = PlayerController;
-	Argument.Sender = this;
-	OnUnhovered.Broadcast(Argument);
+	OnUnhighlight.Broadcast(Argument);
 }
 
 void UUIFrameworkButton::OnRep_Slot()

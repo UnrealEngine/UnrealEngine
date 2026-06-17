@@ -6,6 +6,7 @@
 #include "Kismet/KismetSystemLibrary.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigVMDispatch_Print)
+#define LOCTEXT_NAMESPACE "RigVMDispatch_Print"
 
 FName FRigVMDispatch_Print::GetArgumentNameForOperandIndex(int32 InOperandIndex, int32 InTotalOperands, FRigVMRegistryHandle& InRegistry) const
 {
@@ -68,14 +69,14 @@ FString FRigVMDispatch_Print::GetArgumentDefaultValue(const FName& InArgumentNam
 	}
 	if(InArgumentName == ScreenDurationName)
 	{
-		return TEXT("0.050000");
+		return TEXT("0.0");
 	}
 	return FRigVMDispatchFactory::GetArgumentDefaultValue(InArgumentName, InTypeIndex);
 }
 
 FString FRigVMDispatch_Print::GetArgumentMetaData(const FName& InArgumentName, const FName& InMetaDataKey) const
 {
-	if(InArgumentName == ScreenDurationName || InArgumentName == ScreenColorName)
+	if(InArgumentName == ScreenColorName)
 	{
 		if(InMetaDataKey == FRigVMStruct::DetailsOnlyMetaName)
 		{
@@ -83,6 +84,31 @@ FString FRigVMDispatch_Print::GetArgumentMetaData(const FName& InArgumentName, c
 		}
 	}
 	return FRigVMDispatchFactory::GetArgumentMetaData(InArgumentName, InMetaDataKey);
+}
+
+FText FRigVMDispatch_Print::GetArgumentTooltip(const FName& InArgumentName, TRigVMTypeIndex InTypeIndex) const
+{
+	if (InArgumentName == PrefixName)
+	{
+		return LOCTEXT("PrefixToolTip", "The prefix to place at the start of the printed out message");
+	}
+	if (InArgumentName == ValueName)
+	{
+		return LOCTEXT("ValueToolTip", "The value to print");
+	}
+	if (InArgumentName == EnabledName)
+	{
+		return LOCTEXT("EnabledToolTip", "If False the printing of the message will be skipped");
+	}
+	if (InArgumentName == ScreenDurationName)
+	{
+		return LOCTEXT("ScreenDurationToolTip", "The duration of the printed message to appear on the screen. Zero will show it for a single frame. Negative will not display the message.");
+	}
+	if (InArgumentName == ScreenColorName)
+	{
+		return LOCTEXT("ScreenColorToolTip", "The color of the message on the screen");
+	}
+	return FRigVMDispatchFactory::GetArgumentTooltip(InArgumentName, InTypeIndex);
 }
 
 #endif
@@ -112,16 +138,16 @@ void FRigVMDispatch_Print::Execute(FRigVMExtendedExecuteContext& InContext, FRig
 	ValueProperty->ExportText_Direct(String, Value, Value, nullptr, PPF_None, nullptr);
 
 	FString ObjectPath;
-	if(InContext.VM)
+	if(InContext.GetVM())
 	{
-		ObjectPath = InContext.VM->GetName();
+		ObjectPath = InContext.GetVM()->GetName();
 	}
 
 	static constexpr TCHAR LogFormat[] = TEXT("%s[%04d] %s%s");
 	InContext.GetPublicData<>().Logf({EMessageSeverity::Info, false}, LogFormat, *ObjectPath, InContext.GetPublicData<>().GetInstructionIndex(), *Prefix, *String);
-	const UObject* WorldObject = (const UObject*)InContext.VM;
+	const UObject* WorldObject = (const UObject*)InContext.GetVM();
 
-	if(ScreenDuration > SMALL_NUMBER && WorldObject)
+	if(ScreenDuration >= 0.0f && WorldObject)
 	{
 		static constexpr TCHAR PrintStringFormat[] = TEXT("[%04d] %s%s");
 		UKismetSystemLibrary::PrintString(WorldObject, FString::Printf(PrintStringFormat, InContext.GetPublicData<>().GetInstructionIndex(), *Prefix, *String), true, false, ScreenColor, ScreenDuration);
@@ -129,3 +155,4 @@ void FRigVMDispatch_Print::Execute(FRigVMExtendedExecuteContext& InContext, FRig
 #endif
 }
 
+#undef LOCTEXT_NAMESPACE

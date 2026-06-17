@@ -53,7 +53,7 @@ EDataLinkExecutionReply UDataLinkStringToJson::OnExecute(FDataLinkExecutor& InEx
 		TSharedRef<TJsonReader<>> JsonReader = TJsonReaderFactory<>::Create(InputData.Value);
 		if (!FJsonSerializer::Deserialize(JsonReader, JsonValue))
 		{
-			UE_LOG(LogDataLinkJson, Error, TEXT("[%.*s] Failed to deserialize JSON from string %s")
+			UE_LOGF(LogDataLinkJson, Error, "[%.*ls] Failed to deserialize JSON from string %ls"
 				, InExecutor.GetContextName().Len()
 				, InExecutor.GetContextName().GetData()
 				, *InputData.Value);
@@ -66,7 +66,7 @@ EDataLinkExecutionReply UDataLinkStringToJson::OnExecute(FDataLinkExecutor& InEx
 	{
 		if (JsonArray->Num() != 1 || !(*JsonArray)[0].IsValid())
 		{
-			UE_LOG(LogDataLinkJson, Error, TEXT("[%.*s] Failed to find a valid JSON object from string %s. Expected 1 valid json object in top level array. Found %d")
+			UE_LOGF(LogDataLinkJson, Error, "[%.*ls] Failed to find a valid JSON object from string %ls. Expected 1 valid json object in top level array. Found %d"
 				, InExecutor.GetContextName().Len()
 				, InExecutor.GetContextName().GetData()
 				, *InputData.Value
@@ -83,7 +83,7 @@ EDataLinkExecutionReply UDataLinkStringToJson::OnExecute(FDataLinkExecutor& InEx
 
 	if (!OutputData.JsonObject.IsValid())
 	{
-		UE_LOG(LogDataLinkJson, Error, TEXT("[%.*s] Failed to find a valid JSON object from string %s")
+		UE_LOGF(LogDataLinkJson, Error, "[%.*ls] Failed to find a valid JSON object from string %ls"
 			, InExecutor.GetContextName().Len()
 			, InExecutor.GetContextName().GetData()
 			, *InputData.Value);

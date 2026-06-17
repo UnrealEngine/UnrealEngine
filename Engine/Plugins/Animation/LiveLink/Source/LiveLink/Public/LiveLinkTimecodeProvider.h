@@ -20,9 +20,11 @@ enum class ELiveLinkTimecodeProviderEvaluationType
 {
 	/** Interpolate between, or extrapolate using the 2 frames that are the closest to the current world time. */
 	Lerp,
+
 	/** Use the frame that is closest to the current world time. */
 	Nearest,
-	/** Use the newest frame that was received. */
+
+	/** Use the newest frame that was received. When LiveLink Custom Time Step is active, uses the timecode captured at the genlock trigger point. */
 	Latest,
 };
 
@@ -124,6 +126,15 @@ private:
 	TArray<FLiveLinkTime> SubjectFrameTimes;
 	mutable FCriticalSection SubjectFrameLock; // Only lock SubjectFrameTimes
 	FDelegateHandle RegisterForFrameDataReceivedHandle;
+
+	/** Cached flag indicating whether the monitored subject is from a sequencer source */
+	std::atomic<bool> bIsSequencerSourceAnyThread = false;
+
+	/** Stores the original external subject key before sequencer takes over, so we can restore it when sequencer stops */
+	FLiveLinkSubjectKey OriginalExternalSubjectKey;
+
+	/** When sequencer takes over, we also register to the disabled external subject to read its timecode */
+	FDelegateHandle ExternalSubjectFrameDataReceivedHandle;
 
 	friend struct FLiveLinkHubTimecodeSettings;
 };

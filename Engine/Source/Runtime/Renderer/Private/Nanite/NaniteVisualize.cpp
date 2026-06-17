@@ -13,6 +13,8 @@
 #include "PrimitiveDrawingUtils.h"
 #include "Rendering/NaniteStreamingManager.h"
 #include "DebugViewModeHelpers.h"
+#include "DebugViewModeRendering.h"
+#include "Engine/StreamableRenderAsset.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialRenderProxy.h"
 #include "MeshPaintVisualize.h"
@@ -182,6 +184,7 @@ class FNaniteVisualizeCS : public FNaniteGlobalShader
 		SHADER_PARAMETER(FIntPoint, PickingPixelPos)
 		SHADER_PARAMETER(uint32, NumEditorSelectedHitProxyIds)
 		SHADER_PARAMETER(uint32, MeshPaintTextureCoordinate)
+		SHADER_PARAMETER(uint32, NumShadingGroups)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FViewShaderParameters, View)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneUniformParameters, Scene)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FVirtualShadowMapUniformParameters, VirtualShadowMap)
@@ -223,6 +226,11 @@ class FNanitePickingCS : public FNaniteGlobalShader
 		OutEnvironment.SetDefine(TEXT("NANITE_USE_VIEW_UNIFORM_BUFFER"), 1);
 	}
 
+	static EShaderPermutationPrecacheRequest ShouldPrecachePermutation(const FGlobalShaderPermutationParameters& Parameters) 
+	{ 
+		return EShaderPermutationPrecacheRequest::NotPrecached; 
+	}
+
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_INCLUDE(ShaderPrint::FShaderParameters, ShaderPrintUniformBuffer)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<FNanitePickingFeedback>, FeedbackBuffer)
@@ -232,6 +240,7 @@ class FNanitePickingCS : public FNaniteGlobalShader
 		SHADER_PARAMETER(uint32, RenderFlags)
 		SHADER_PARAMETER(uint32, RegularMaterialRasterBinCount)
 		SHADER_PARAMETER(FIntPoint, PickingPixelPos)
+		SHADER_PARAMETER(uint32, NumShadingGroups)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FViewShaderParameters, View)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneUniformParameters, Scene)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FNaniteRasterBinMeta>, RasterBinMeta)
@@ -309,6 +318,8 @@ public:
 		SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, MaterialHitProxyTable)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, EditorSelectedHitProxyIds)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, ShadingBinData)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, StreamingDeficitData)
+		SHADER_PARAMETER_ARRAY(FLinearColor, StreamingDeficitColors, [NumLODColorationColors])
 		RENDER_TARGET_BINDING_SLOTS()
 	END_SHADER_PARAMETER_STRUCT()
 
@@ -338,8 +349,10 @@ public:
 		OutEnvironment.SetDefine(TEXT("DEBUG_VIEW_LIGHTMAP_DENSITY"),	(uint32)Nanite::EDebugViewMode::LightmapDensity);
 		OutEnvironment.SetDefine(TEXT("DEBUG_VIEW_PRIMITIVE_COLOR"),	(uint32)Nanite::EDebugViewMode::PrimitiveColor);
 		OutEnvironment.SetDefine(TEXT("DEBUG_VIEW_LWC_COMPLEXITY"),		(uint32)Nanite::EDebugViewMode::LWCComplexity);
+		OutEnvironment.SetDefine(TEXT("DEBUG_VIEW_STREAMING_DEFICIT"),	(uint32)Nanite::EDebugViewMode::StreamingDeficit);
 
 		OutEnvironment.SetDefine(TEXT("MATERIAL_DEBUG_VIEW_INFO_STRIDE"), (uint32)sizeof(FNaniteMaterialDebugViewInfo::FPacked));
+		OutEnvironment.SetDefine(TEXT("NUM_LOD_COLORATION_COLORS"),		(uint32)NumLODColorationColors);
 	}
 };
 IMPLEMENT_GLOBAL_SHADER(FExportDebugViewPS, "/Engine/Private/Nanite/NaniteDebugViews.usf", "ExportDebugViewPS", SF_Pixel);
@@ -436,6 +449,7 @@ static FRDGBufferRef PerformPicking(
 		PassParameters->RenderFlags = Data.RenderFlags;
 		PassParameters->RegularMaterialRasterBinCount = RasterPipelines.GetRegularBinCount();
 		PassParameters->PickingPixelPos = FIntPoint((int32)VisualizationData.GetPickingMousePos().X, (int32)VisualizationData.GetPickingMousePos().Y);
+		PassParameters->NumShadingGroups = Nanite::GGlobalResources.NumShadingGroups;
 		PassParameters->VisibleClustersSWHW = GraphBuilder.CreateSRV(Data.VisibleClustersSWHW);
 		PassParameters->AssemblyTransforms = GraphBuilder.CreateSRV(Data.AssemblyTransforms);
 		PassParameters->AssemblyMeta = GraphBuilder.CreateSRV(Data.AssemblyMeta);
@@ -682,7 +696,6 @@ void AddVisualizationPasses(
 
 					LLM_SCOPE_BYTAG(Nanite);
 					RDG_EVENT_SCOPE_STAT(GraphBuilder, NaniteDebug, "Nanite::Visualization");
-					RDG_GPU_STAT_SCOPE(GraphBuilder, NaniteDebug);
 
 					const FRDGSystemTextures& SystemTextures = FRDGSystemTextures::Get(GraphBuilder);
 					const FIntPoint TileGridDim = FMath::DivideAndRoundUp(ViewSize, { 8, 8 });
@@ -750,7 +763,11 @@ void AddVisualizationPasses(
 					}
 
 				#if WITH_EDITOR
-					const uint32 HitProxyIdCount = View.EditorSelectedNaniteHitProxyIds.Num();
+					uint32 HitProxyIdCount = 0;
+					if (const Nanite::FEditorSceneExtension* EditorExtension = Scene->GetExtensionPtr<Nanite::FEditorSceneExtension>())
+					{
+						HitProxyIdCount = EditorExtension->GetSelectionGroup(Nanite::FEditorSceneExtension::ESelectionGroup::Selected).HitProxyIds.Num();
+					}
 					if (bRequiresHitProxyIDs && !bHitProxyIDBufferCreated)
 					{
 						auto& MaterialsExtension = Scene->GetExtension<Nanite::FMaterialsSceneExtension>();
@@ -844,6 +861,7 @@ void AddVisualizationPasses(
 						PassParameters->NumEditorSelectedHitProxyIds = HitProxyIdCount;
 						PassParameters->RegularMaterialRasterBinCount = RasterPipelines.GetRegularBinCount();
 						PassParameters->PickingPixelPos = FIntPoint((int32)VisualizationData.GetPickingMousePos().X, (int32)VisualizationData.GetPickingMousePos().Y);
+						PassParameters->NumShadingGroups = Nanite::GGlobalResources.NumShadingGroups;
 						PassParameters->VisibleClustersSWHW = GraphBuilder.CreateSRV(VisibleClustersSWHW);
 						PassParameters->AssemblyTransforms = GraphBuilder.CreateSRV(AssemblyTransforms);
 						PassParameters->AssemblyMeta = GraphBuilder.CreateSRV(AssemblyMeta);
@@ -859,7 +877,7 @@ void AddVisualizationPasses(
 						PassParameters->ShadingBinData = GetShadingBinDataSRV(GraphBuilder);
 						PassParameters->RasterBinMeta = GraphBuilder.CreateSRV(RasterBinMeta);
 						PassParameters->DebugOutput = GraphBuilder.CreateUAV(Visualization.ModeOutput);
-						PassParameters->EditorSelectedHitProxyIds = Nanite::GetEditorSelectedHitProxyIdsSRV(GraphBuilder, View);
+						PassParameters->EditorSelectedHitProxyIds = Nanite::GetEditorSelectedHitProxyIdsSRV(GraphBuilder, *Scene);
 						PassParameters->MeshPaintTexture = GetMeshPaintTexture();
 						PassParameters->MeshPaintTextureCoordinate = MeshPaintVisualize::GetTextureCoordinateIndex();
 
@@ -893,7 +911,7 @@ void AddVisualizationPasses(
 			TUniquePtr<FRHIGPUBufferReadback>* GPUBufferReadback = &PickingBuffers[PickingBufferWriteIndex];
 			if (!GPUBufferReadback->IsValid())
 			{
-				static const FName PickingFeedbackName(TEXT("Nanite.PickingFeedback"));
+				static const FName PickingFeedbackName("Nanite.PickingFeedback");
 				PickingBuffers[PickingBufferWriteIndex] = MakeUnique<FRHIGPUBufferReadback>(PickingFeedbackName);
 				GPUBufferReadback = &PickingBuffers[PickingBufferWriteIndex];
 			}
@@ -938,6 +956,114 @@ void AddVisualizationPasses(
 
 #if WITH_DEBUG_VIEW_MODES
 
+#if !UE_BUILD_SHIPPING
+/** Build a per-primitive buffer of streaming deficit indices (0-7) for the Nanite debug view shader. */
+static FRDGBufferRef BuildStreamingDeficitBuffer(FRDGBuilder& GraphBuilder, const FScene& Scene, const FViewInfo& View)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(Nanite_BuildStreamingDeficitBuffer);
+
+	const FEngineShowFlags& ShowFlags = View.Family->EngineShowFlags;
+	const bool bTextureDeficit = ShowFlags.StreamingTextureDeficit;
+	const bool bTextureResidency = ShowFlags.StreamingTextureResidency;
+	const bool bMeshDeficit = ShowFlags.StreamingMeshLODDeficit;
+	const bool bMeshResidency = ShowFlags.StreamingMeshLODResidency;
+	const bool bIsTexture = bTextureDeficit || bTextureResidency;
+	const bool bUseWantedMips = bTextureDeficit || bMeshDeficit;
+
+	const int32 MaxPrimitiveIndex = Scene.GetMaxPersistentPrimitiveIndex();
+	if (MaxPrimitiveIndex <= 0)
+	{
+		return GSystemTextures.GetDefaultByteAddressBuffer(GraphBuilder, 4u);
+	}
+
+	TArray<uint32> DeficitData;
+	DeficitData.SetNumZeroed(MaxPrimitiveIndex);
+
+	TMap<const FMaterialRenderProxy*, int32> MaterialCache;
+
+	TConstArrayView<FPrimitiveSceneProxy*> Proxies = Scene.GetPrimitiveSceneProxies();
+	for (int32 PackedIdx = 0; PackedIdx < Proxies.Num(); ++PackedIdx)
+	{
+		const FPrimitiveSceneProxy* Proxy = Proxies[PackedIdx];
+		if (!Proxy)
+		{
+			continue;
+		}
+
+		const FPrimitiveSceneInfo* SceneInfo = Proxy->GetPrimitiveSceneInfo();
+		if (!SceneInfo)
+		{
+			continue;
+		}
+
+		const int32 PersistentIdx = SceneInfo->GetPersistentIndex().Index;
+		if (PersistentIdx < 0 || PersistentIdx >= MaxPrimitiveIndex)
+		{
+			continue;
+		}
+
+		int32 Deficit = 0;
+		if (bIsTexture)
+		{
+			// Helper to accumulate deficit from a material render proxy
+			auto AccumulateMaterialDeficit = [&](const FMaterialRenderProxy* MatProxy)
+			{
+				if (!MatProxy)
+				{
+					return;
+				}
+				if (int32* Cached = MaterialCache.Find(MatProxy))
+				{
+					Deficit = FMath::Max(Deficit, *Cached);
+				}
+				else
+				{
+					const FMaterial* Material = MatProxy->GetMaterialNoFallback(View.GetFeatureLevel());
+					if (!Material)
+					{
+						return;
+					}
+					int32 MatDeficit = ComputeTextureStreamingDeficitForMaterial(*MatProxy, *Material, bUseWantedMips);
+					MaterialCache.Add(MatProxy, MatDeficit);
+					Deficit = FMath::Max(Deficit, MatDeficit);
+				}
+			};
+
+			// Nanite proxies store materials in MaterialSections, not in StaticMeshes
+			if (Proxy->IsNaniteMesh())
+			{
+				const Nanite::FSceneProxyBase* NaniteProxy = static_cast<const Nanite::FSceneProxyBase*>(Proxy);
+				for (const Nanite::FSceneProxyBase::FMaterialSection& Section : NaniteProxy->GetMaterialSections())
+				{
+					AccumulateMaterialDeficit(Section.ShadingMaterialProxy);
+				}
+			}
+			else
+			{
+				for (const FStaticMeshBatch& Mesh : SceneInfo->StaticMeshes)
+				{
+					AccumulateMaterialDeficit(Mesh.MaterialRenderProxy);
+				}
+			}
+		}
+		else if (bMeshDeficit)
+		{
+			Deficit = Proxy->GetStreamingLODWantedDeficit();
+		}
+		else if (bMeshResidency)
+		{
+			Deficit = Proxy->GetCurrentFirstLODIdx_RenderThread();
+		}
+
+		DeficitData[PersistentIdx] = static_cast<uint32>(FMath::Clamp(Deficit, 0, NumLODColorationColors - 1));
+	}
+
+	FRDGBufferRef Buffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateByteAddressDesc(MaxPrimitiveIndex * sizeof(uint32)), TEXT("Nanite.StreamingDeficitData"));
+	GraphBuilder.QueueBufferUpload(Buffer, DeficitData.GetData(), MaxPrimitiveIndex * sizeof(uint32));
+	return Buffer;
+}
+#endif // !UE_BUILD_SHIPPING
+
 void RenderDebugViewMode(
 	FRDGBuilder& GraphBuilder,
 	EDebugViewMode DebugViewMode,
@@ -952,11 +1078,10 @@ void RenderDebugViewMode(
 {
 	LLM_SCOPE_BYTAG(Nanite);
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, NaniteDebug, "Nanite::DebugView");
-	RDG_GPU_STAT_SCOPE(GraphBuilder, NaniteDebug);
 
 	if (!FExportDebugViewPS::IsPlatformSupported(View.GetShaderPlatform()))
 	{
-		UE_CALL_ONCE([](){ UE_LOG(LogNanite, Error, TEXT("Platform does not support Nanite debug view shaders")); });
+		UE_CALL_ONCE([](){ UE_LOGF(LogNanite, Error, "Platform does not support Nanite debug view shaders"); });
 		return;
 	}
 
@@ -994,8 +1119,26 @@ void RenderDebugViewMode(
 	PassParameters->SceneDepth = InputDepthTexture;
 	PassParameters->ShadingMask = RasterResults.ShadingMask;
 	PassParameters->DebugViewData = GraphBuilder.CreateSRV(Scene.GetExtension<Nanite::FMaterialsSceneExtension>().CreateDebugViewModeBuffer(GraphBuilder));
-	PassParameters->EditorSelectedHitProxyIds = Nanite::GetEditorSelectedHitProxyIdsSRV(GraphBuilder, View);
+	PassParameters->EditorSelectedHitProxyIds = Nanite::GetEditorSelectedHitProxyIdsSRV(GraphBuilder, Scene);
 	PassParameters->ShadingBinData = GetShadingBinDataSRV(GraphBuilder);
+
+#if !UE_BUILD_SHIPPING
+	if (DebugViewMode == EDebugViewMode::StreamingDeficit)
+	{
+		PassParameters->StreamingDeficitData = GraphBuilder.CreateSRV(BuildStreamingDeficitBuffer(GraphBuilder, Scene, View));
+		const TArray<FLinearColor>& Colors = GEngine->StreamingDeficitColors;
+		for (int32 i = 0; i < NumLODColorationColors; ++i)
+		{
+			PassParameters->StreamingDeficitColors[i] = (i < Colors.Num()) ? Colors[i] : FLinearColor::Black;
+		}
+	}
+	else
+#endif
+	{
+		PassParameters->StreamingDeficitData = GraphBuilder.CreateSRV(GSystemTextures.GetDefaultByteAddressBuffer(GraphBuilder, 4u));
+		FMemory::Memzero(PassParameters->StreamingDeficitColors);
+	}
+
 	PassParameters->MaterialHitProxyTable = GraphBuilder.CreateSRV(
 	#if WITH_EDITOR
 		Scene.GetExtension<Nanite::FMaterialsSceneExtension>().CreateHitProxyIDBuffer(GraphBuilder)
@@ -1011,7 +1154,11 @@ void RenderDebugViewMode(
 	PassParameters->RenderTargets.DepthStencil = FDepthStencilBinding(OutputDepthTexture, ERenderTargetLoadAction::ELoad, ERenderTargetLoadAction::ELoad, FExclusiveDepthStencil::DepthWrite);
 
 #if WITH_EDITOR
-	const uint32 HitProxyIdCount = View.EditorSelectedNaniteHitProxyIds.Num();
+	uint32 HitProxyIdCount = 0;
+	if (const Nanite::FEditorSceneExtension* EditorExtension = Scene.GetExtensionPtr<Nanite::FEditorSceneExtension>())
+	{
+		HitProxyIdCount = EditorExtension->GetSelectionGroup(Nanite::FEditorSceneExtension::ESelectionGroup::Selected).HitProxyIds.Num();
+	}
 #else
 	const uint32 HitProxyIdCount = 0;
 #endif

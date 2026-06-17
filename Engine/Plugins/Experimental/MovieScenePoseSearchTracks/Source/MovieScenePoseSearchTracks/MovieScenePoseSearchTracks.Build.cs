@@ -19,7 +19,8 @@ namespace UnrealBuildTool.Rules
 					"UAFPoseSearch",
 					"UAFAnimGraph",
 					"AnimGraphRuntime",
-					"PoseSearch"
+					"PoseSearch",
+					"SlateCore"
 				}
 			);
 		}

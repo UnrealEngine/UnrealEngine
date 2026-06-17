@@ -3,9 +3,11 @@
 
 #include "Algo/Find.h"
 #include "Async/Async.h"
+#include "CoreGlobals.h"
 #include "MetasoundBuilderBase.h"
 #include "MetasoundDocumentInterface.h"
 #include "MetasoundFrontendDocument.h"
+#include "MetasoundFrontendDocumentBuilderRegistry.h"
 #include "MetasoundFrontendRegistries.h"
 #include "MetasoundLog.h"
 #include "MetasoundSettings.h"
@@ -66,6 +68,8 @@ namespace Metasound::Engine
 		template <typename BuilderClass = UMetaSoundBuilderBase>
 		BuilderClass& FindOrBeginBuilding(UObject& InMetaSoundObject, bool bIsTransacting = false) const
 		{
+			check(IsInGameThread());
+
 			if (!bIsTransacting)
 			{
 				check(InMetaSoundObject.IsAsset());
@@ -73,6 +77,10 @@ namespace Metasound::Engine
 
 			TScriptInterface<IMetaSoundDocumentInterface> DocInterface = &InMetaSoundObject;
 			check(DocInterface.GetObject());
+
+#if WITH_EDITORONLY_DATA
+			WaitUntilVersioningComplete(InMetaSoundObject);
+#endif // WITH_EDITORONLY_DATA
 
 			FScopeLock Lock(&BuildersCriticalSection);
 			if (UMetaSoundBuilderBase* Builder = FindBuilderObject(&InMetaSoundObject))
@@ -113,6 +121,8 @@ namespace Metasound::Engine
 
 		UE_API virtual FMetaSoundFrontendDocumentBuilder* FindBuilder(TScriptInterface<IMetaSoundDocumentInterface> MetaSound) const override;
 		UE_API virtual FMetaSoundFrontendDocumentBuilder* FindBuilder(const FMetasoundFrontendClassName& InClassName, const FTopLevelAssetPath& AssetPath) const override;
+
+		UE_API virtual TArray<FMetaSoundFrontendDocumentBuilder*> FindBuilders(const FMetasoundFrontendClassName& ClassName) const override;
 
 		UE_API virtual FMetaSoundFrontendDocumentBuilder* FindOutermostBuilder(const UObject& InSubObject) const override;
 
@@ -164,6 +174,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		UE_API void SetEventLogVerbosity(ELogEvent Event, ELogVerbosity::Type Verbosity);
 
 	private:
+#if WITH_EDITORONLY_DATA
+		UE_API void WaitUntilVersioningComplete(UObject& InMetaSoundObject) const;
+#endif // WITH_EDITORONLY_DATA
+
 		UE_API void AddBuilderInternal(const FMetasoundFrontendClassName& InClassName, UMetaSoundBuilderBase* NewBuilder) const;
 		UE_API bool CanPostEventLog(ELogEvent Event, ELogVerbosity::Type Verbosity) const;
 		UE_API void FinishBuildingInternal(UMetaSoundBuilderBase& Builder, bool bForceUnregisterNodeClass) const;

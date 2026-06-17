@@ -190,7 +190,7 @@ namespace FbxMeshUtils
 	{
 		if (!BaseStaticMesh)
 		{
-			UE_LOG(LogExportMeshUtils, Log, TEXT("Cannot import custom LOD because the staticmesh is NULL."));
+			UE_LOGF(LogExportMeshUtils, Log, "Cannot import custom LOD because the staticmesh is NULL.");
 			return false;
 		}
 
@@ -239,7 +239,7 @@ namespace FbxMeshUtils
 
 		bool bSuccess = false;
 
-		UE_LOG(LogExportMeshUtils, Log, TEXT("Fbx LOD loading"));
+		UE_LOGF(LogExportMeshUtils, Log, "Fbx LOD loading");
 
 		// logger for all error/warnings
 		// this one prints all messages that are stored in FFbxImporter
@@ -372,7 +372,7 @@ namespace FbxMeshUtils
 	{
 		if (!BaseStaticMesh)
 		{
-			UE_LOG(LogExportMeshUtils, Log, TEXT("Cannot import custom high res mesh because the staticmesh is NULL."));
+			UE_LOGF(LogExportMeshUtils, Log, "Cannot import custom high res mesh because the staticmesh is NULL.");
 			return false;
 		}
 
@@ -435,7 +435,7 @@ namespace FbxMeshUtils
 
 		bool bSuccess = false;
 
-		UE_LOG(LogExportMeshUtils, Log, TEXT("Fbx Mesh loading"));
+		UE_LOGF(LogExportMeshUtils, Log, "Fbx Mesh loading");
 
 		UnFbx::FFbxImporter* FFbxImporter = UnFbx::FFbxImporter::GetInstance();
 		UnFbx::FFbxLoggerSetter Logger(FFbxImporter);
@@ -518,7 +518,7 @@ namespace FbxMeshUtils
 		//Make sure skeletal mesh is valid
 		if (!SelectedSkelMesh)
 		{
-			UE_LOG(LogExportMeshUtils, Error, TEXT("Cannot import a LOD if there is not a valid selected skeletal mesh."));
+			UE_LOGF(LogExportMeshUtils, Error, "Cannot import a LOD if there is not a valid selected skeletal mesh.");
 			return false;
 		}
 
@@ -1002,7 +1002,7 @@ namespace FbxMeshUtils
 
 		if (bInvalidLodIndex)
 		{
-			UE_LOG(LogExportMeshUtils, Warning, TEXT("ImportMeshLODDialog: Invalid mesh LOD index %d, no prior LOD index exists."), LODLevel);
+			UE_LOGF(LogExportMeshUtils, Warning, "ImportMeshLODDialog: Invalid mesh LOD index %d, no prior LOD index exists.", LODLevel);
 			FbxMeshUtils::Private::ShowFailedToImportLodDialog(LODLevel);
 			Promise->SetValue(false);
 			return Promise->GetFuture();
@@ -1049,14 +1049,14 @@ namespace FbxMeshUtils
 					}
 					else
 					{
-						UE_LOG(LogExportMeshUtils, Display, TEXT("ImportMeshLODDialog: Error when picking a file to import LOD index %d."), LODLevel);
+						UE_LOGF(LogExportMeshUtils, Display, "ImportMeshLODDialog: Error when picking a file to import LOD index %d.", LODLevel);
 						Promise->SetValue(false);
 						return Promise->GetFuture();
 					}
 				}
 				else
 				{
-					UE_LOG(LogExportMeshUtils, Display, TEXT("ImportMeshLODDialog: User cancel import LOD index %d."), LODLevel);
+					UE_LOGF(LogExportMeshUtils, Display, "ImportMeshLODDialog: User cancel import LOD index %d.", LODLevel);
 					Promise->SetValue(false);
 					return Promise->GetFuture();
 				}
@@ -1065,7 +1065,7 @@ namespace FbxMeshUtils
 
 		if (!bSourceFileExists)
 		{
-			UE_LOG(LogExportMeshUtils, Display, TEXT("ImportMeshLODDialog: Cannot import LOD index %d. The filename do not exist."), LODLevel);
+			UE_LOGF(LogExportMeshUtils, Display, "ImportMeshLODDialog: Cannot import LOD index %d. The filename do not exist.", LODLevel);
 			Promise->SetValue(false);
 			return Promise->GetFuture();
 		}

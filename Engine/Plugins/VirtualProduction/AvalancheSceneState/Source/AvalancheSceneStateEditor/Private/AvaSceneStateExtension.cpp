@@ -3,6 +3,7 @@
 #include "AvaSceneStateExtension.h"
 #include "AvaSceneStateActor.h"
 #include "AvaSceneStateBlueprint.h"
+#include "AvaSceneStateSchema.h"
 #include "BlueprintActionDatabase.h"
 #include "Editor.h"
 #include "Editor/UnrealEdEngine.h"
@@ -89,9 +90,9 @@ AAvaSceneStateActor* FAvaSceneStateExtension::FindSceneStateActor() const
 {
 	if (UWorld* const World = GetWorld())
 	{
-		for (AAvaSceneStateActor* SceneStateActor : TActorRange<AAvaSceneStateActor>(World))
+		if (TActorIterator<AAvaSceneStateActor>It(World); It)
 		{
-			return SceneStateActor;
+			return *It;
 		}
 	}
 	return nullptr;
@@ -105,9 +106,9 @@ AAvaSceneStateActor* FAvaSceneStateExtension::FindOrSpawnSceneStateActor() const
 		return nullptr;
 	}
 
-	for (AAvaSceneStateActor* SceneStateActor : TActorRange<AAvaSceneStateActor>(World))
+	if (TActorIterator<AAvaSceneStateActor>It(World); It)
 	{
-		return SceneStateActor;
+		return *It;
 	}
 
 	return World->SpawnActor<AAvaSceneStateActor>();
@@ -117,10 +118,11 @@ USceneStateBlueprint* FAvaSceneStateExtension::CreateSceneStateBlueprint(AAvaSce
 {
 	check(InSceneStateActor);
 
-	UFactory* SceneStateBlueprintFactory = NewObject<USceneStateBlueprintFactory>(GetTransientPackage());
-	check(SceneStateBlueprintFactory);
+	USceneStateBlueprintFactory* Factory = NewObject<USceneStateBlueprintFactory>(GetTransientPackage());
+	check(Factory);
+	Factory->SchemaClass = UAvaSceneStateSchema::StaticClass();
 
-	USceneStateBlueprint* NewSceneStateBlueprint = CastChecked<USceneStateBlueprint>(SceneStateBlueprintFactory->FactoryCreateNew(UAvaSceneStateBlueprint::StaticClass()
+	USceneStateBlueprint* NewSceneStateBlueprint = CastChecked<USceneStateBlueprint>(Factory->FactoryCreateNew(UAvaSceneStateBlueprint::StaticClass()
 		, InSceneStateActor
 		, TEXT("SceneStateBlueprint")
 		, RF_Transactional

@@ -33,7 +33,7 @@ public:
 	FGeometryCollectionTrackEditor( TSharedRef<ISequencer> InSequencer );
 
 	/** Virtual destructor. */
-	virtual ~FGeometryCollectionTrackEditor() { }
+	virtual ~FGeometryCollectionTrackEditor() = default;
 
 	/**
 	 * Creates an instance of this class.  Called by a sequencer 
@@ -74,7 +74,7 @@ public:
 	FGeometryCollectionTrackSection( UMovieSceneSection& InSection, TWeakPtr<ISequencer> InSequencer);
 
 	/** Virtual destructor. */
-	virtual ~FGeometryCollectionTrackSection() { }
+	virtual ~FGeometryCollectionTrackSection() = default;
 
 public:
 

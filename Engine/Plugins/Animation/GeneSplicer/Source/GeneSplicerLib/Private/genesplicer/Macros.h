@@ -15,8 +15,12 @@
         #define ASSUME_TRUE(condition) __assume(condition)
     #else
         // *INDENT-OFF*
-        #define ASSUME_TRUE(condition) do {if (!(condition)) __builtin_unreachable();} while (0)
-        // *INDENT-ON*
+        #define ASSUME_TRUE(condition)                                                                                           \
+            do {                                                                                                                 \
+                if (!(condition))                                                                                                \
+                    __builtin_unreachable();                                                                                     \
+            } while (0)
+    // *INDENT-ON*
     #endif
 #endif
 

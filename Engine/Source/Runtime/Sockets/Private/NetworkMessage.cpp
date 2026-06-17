@@ -81,7 +81,7 @@ bool FNFSMessageHeader::WrapAndSendPayload(const TArray<uint8>& Payload, const F
 	// Send it, and make sure it sent it all
 	if (!Socket.Send(Ar.GetData(), Ar.Num()))
 	{
-		UE_LOG(LogSockets, Error, TEXT("Unable to send."));
+		UE_LOGF(LogSockets, Error, "Unable to send.");
 		return false;
 	}
 	return true;
@@ -96,7 +96,7 @@ bool FNFSMessageHeader::ReceivePayload(FArrayReader& OutPayload, const FSimpleAb
 		
 	if (!Socket.Receive(HeaderBytes.GetData(), Size))
 	{
-		UE_LOG(LogSockets, Error, TEXT("Unable to read full network header"));
+		UE_LOGF(LogSockets, Error, "Unable to read full network header");
 		return false;
 	}
 
@@ -108,12 +108,12 @@ bool FNFSMessageHeader::ReceivePayload(FArrayReader& OutPayload, const FSimpleAb
 	// make sure it's valid
 	if (Header.Magic != Socket.GetMagic())
 	{
-		UE_LOG(LogSockets, Error, TEXT("Bad network header magic"));
+		UE_LOGF(LogSockets, Error, "Bad network header magic");
 		return false;
 	}
 	if (!Header.PayloadSize)
 	{
-		UE_LOG(LogSockets, Error, TEXT("Empty payload"));
+		UE_LOGF(LogSockets, Error, "Empty payload");
 		return false;
 	}
 
@@ -129,7 +129,7 @@ bool FNFSMessageHeader::ReceivePayload(FArrayReader& OutPayload, const FSimpleAb
 	// receive the payload
 	if (!Socket.Receive(OutPayload.GetData() + PayloadOffset, Header.PayloadSize))
 	{
-		UE_LOG(LogSockets, Error, TEXT("Unable to read full payload"));
+		UE_LOGF(LogSockets, Error, "Unable to read full payload");
 		return false;
 	}
 
@@ -137,7 +137,7 @@ bool FNFSMessageHeader::ReceivePayload(FArrayReader& OutPayload, const FSimpleAb
 	uint32 ActualPayloadCrc = FCrc::MemCrc_DEPRECATED(OutPayload.GetData() + PayloadOffset, Header.PayloadSize);
 	if (Header.PayloadCrc != ActualPayloadCrc)
 	{
-		UE_LOG(LogSockets, Error, TEXT("Payload Crc failure."));
+		UE_LOGF(LogSockets, Error, "Payload Crc failure.");
 		return false;
 	}
 

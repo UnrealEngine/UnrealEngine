@@ -8,7 +8,6 @@
 
 #include "VulkanResources.h"
 #include "VulkanRHIPrivate.h"
-#include "VulkanGPUProfiler.h"
 #include "VulkanSubmission.h"
 #include "VulkanSynchronization.h"
 
@@ -35,11 +34,16 @@ ENUM_CLASS_FLAGS(EVulkanFlushFlags)
 
 struct FVulkanDynamicRenderingInfo
 {
+	// Vulkan structures sent to API
 	TStaticArray<VkRenderingAttachmentInfo, MaxSimultaneousRenderTargets> ColorAttachmentInfos;
 	VkRenderingAttachmentInfo DepthAttachmentInfo;
 	VkRenderingAttachmentInfo StencilAttachmentInfo;
 	VkRenderingFragmentShadingRateAttachmentInfoKHR FragmentShadingRateAttachmentInfo;
 	VkRenderingInfo RenderingInfo;
+
+	// View tracking used for input attachments
+	TStaticArray<FVulkanView*, MaxSimultaneousRenderTargets> ColorAttachmentViews;
+	FVulkanView* PartialDepthAttachmentView;
 };
 
 struct FVulkanParallelRenderPassInfo
@@ -114,7 +118,6 @@ public:
 			Payload.WaitFlags.Reserve(Payload.WaitFlags.Num() + InWaitSemaphores.Num());
 			for (int32 Index = 0; Index < InWaitSemaphores.Num(); ++Index)
 			{
-				InWaitSemaphores[Index]->AddRef();
 				Payload.WaitFlags.Add(InWaitFlags);
 			}
 			Payload.WaitSemaphores.Append(InWaitSemaphores);
@@ -214,12 +217,12 @@ public:
 protected:
 
 	// End the current payload, insert the parallel rendering work, and leave context with a valid payload
-	void AppendParallelRenderPayload(FVulkanPayload* ParallelRenderingPayload);
+	void AppendParallelRenderPayload(FVulkanPayload* ParallelRenderingPayload, VkRenderingInfo* NeedsResumeInfo);
 
 private:
 
 	FVulkanQueryPool* GetCurrentTimestampQueryPool(FVulkanPayload& Payload);
-	void PrepareNewCommandBuffer(FVulkanPayload& Payload);
+	void PrepareNewCommandBuffer(FVulkanPayload& Payload, bool bAllowTimestamp=true);
 	void NewPayload();
 	void EndPayload();
 
@@ -233,6 +236,8 @@ private:
 
 	// Sync point signaled when the current context is finalized
 	FVulkanSyncPointRef ContextSyncPoint;
+
+	friend class FVulkanDynamicRHI;
 };
 
 
@@ -240,11 +245,11 @@ private:
 class FVulkanCommandListContext : public FVulkanContextCommon, public IRHICommandContext
 {
 public:
-	FVulkanCommandListContext(FVulkanDevice& InDevice, ERHIPipeline InPipeline, FVulkanCommandListContext* InImmediate);
+	FVulkanCommandListContext(FVulkanDevice& InDevice, ERHIPipeline InPipeline, bool bInImmediate);
 	virtual ~FVulkanCommandListContext();
 
 	// Constructor for parallel render contexts that use secondary command buffers
-	FVulkanCommandListContext(FVulkanDevice& InDevice, FVulkanCommandListContext* InImmediate, FVulkanParallelRenderPassInfo* InParallelRenderPassInfo);
+	FVulkanCommandListContext(FVulkanDevice& InDevice, FVulkanParallelRenderPassInfo* InParallelRenderPassInfo);
 
 	static inline FVulkanCommandListContext& Get(FRHICommandListBase& RHICmdList)
 	{
@@ -253,7 +258,7 @@ public:
 
 	inline bool IsImmediate() const
 	{
-		return Immediate == nullptr;
+		return bImmediate;
 	}
 
 	virtual ERHIPipeline GetPipeline() const override
@@ -270,28 +275,14 @@ public:
 	virtual void RHISetStereoViewport(float LeftMinX, float RightMinX, float LeftMinY, float RightMinY, float MinZ, float LeftMaxX, float RightMaxX, float LeftMaxY, float RightMaxY, float MaxZ) override;
 	virtual void RHISetScissorRect(bool bEnable, uint32 MinX, uint32 MinY, uint32 MaxX, uint32 MaxY) final override;
 	virtual void RHISetGraphicsPipelineState(FRHIGraphicsPipelineState* GraphicsState, uint32 StencilRef, bool bApplyAdditionalState) final override;
-	void RHISetShaderTexture(FRHIGraphicsShader* Shader, uint32 TextureIndex, FRHITexture* NewTexture);
-	void RHISetShaderTexture(FRHIComputeShader* PixelShader, uint32 TextureIndex, FRHITexture* NewTexture);
-	void RHISetShaderSampler(FRHIComputeShader* ComputeShader, uint32 SamplerIndex, FRHISamplerState* NewState);
-	void RHISetShaderSampler(FRHIGraphicsShader* Shader, uint32 SamplerIndex, FRHISamplerState* NewState);
-	void RHISetUAVParameter(FRHIPixelShader* PixelShader, uint32 UAVIndex, FRHIUnorderedAccessView* UAV);
-	void RHISetUAVParameter(FRHIComputeShader* ComputeShader, uint32 UAVIndex, FRHIUnorderedAccessView* UAV);
-	void RHISetUAVParameter(FRHIComputeShader* ComputeShader, uint32 UAVIndex, FRHIUnorderedAccessView* UAV, uint32 InitialCount);
-	void RHISetShaderResourceViewParameter(FRHIGraphicsShader* Shader, uint32 SamplerIndex, FRHIShaderResourceView* SRV);
-	void RHISetShaderResourceViewParameter(FRHIComputeShader* ComputeShader, uint32 SamplerIndex, FRHIShaderResourceView* SRV);
 	virtual void RHISetStaticUniformBuffers(const FUniformBufferStaticBindings& InUniformBuffers) final override;
 	virtual void RHISetStaticUniformBuffer(FUniformBufferStaticSlot Slot, FRHIUniformBuffer* Buffer) final override;
 	virtual void RHISetUniformBufferDynamicOffset(FUniformBufferStaticSlot Slot, uint32 InOffset) final override;
-	void RHISetShaderUniformBuffer(FRHIGraphicsShader* Shader, uint32 BufferIndex, FRHIUniformBuffer* Buffer);
-	void RHISetShaderUniformBuffer(FRHIComputeShader* ComputeShader, uint32 BufferIndex, FRHIUniformBuffer* Buffer);
-	void RHISetShaderParameter(FRHIGraphicsShader* Shader, uint32 BufferIndex, uint32 BaseIndex, uint32 NumBytes, const void* NewValue);
-	void RHISetShaderParameter(FRHIComputeShader* ComputeShader, uint32 BufferIndex, uint32 BaseIndex, uint32 NumBytes, const void* NewValue);
 	virtual void RHISetShaderParameters(FRHIGraphicsShader* Shader, TConstArrayView<uint8> InParametersData, TConstArrayView<FRHIShaderParameter> InParameters, TConstArrayView<FRHIShaderParameterResource> InResourceParameters, TConstArrayView<FRHIShaderParameterResource> InBindlessParameters) final override;
 	virtual void RHISetShaderParameters(FRHIComputeShader* Shader, TConstArrayView<uint8> InParametersData, TConstArrayView<FRHIShaderParameter> InParameters, TConstArrayView<FRHIShaderParameterResource> InResourceParameters, TConstArrayView<FRHIShaderParameterResource> InBindlessParameters) final override;
 	virtual void RHISetStencilRef(uint32 StencilRef) final override;
 	virtual void RHIDrawPrimitive(uint32 BaseVertexIndex, uint32 NumPrimitives, uint32 NumInstances) final override;
 	virtual void RHIDrawPrimitiveIndirect(FRHIBuffer* ArgumentBuffer, uint32 ArgumentOffset) final override;
-	virtual void RHIDrawIndexedIndirect(FRHIBuffer* IndexBufferRHI, FRHIBuffer* ArgumentsBufferRHI, int32 DrawArgumentsIndex, uint32 NumInstances) final override;
 	virtual void RHIDrawIndexedPrimitive(FRHIBuffer* IndexBuffer, int32 BaseVertexIndex, uint32 FirstInstance, uint32 NumVertices, uint32 StartIndex, uint32 NumPrimitives, uint32 NumInstances) final override;
 	virtual void RHIDrawIndexedPrimitiveIndirect(FRHIBuffer* IndexBuffer, FRHIBuffer* ArgumentBuffer, uint32 ArgumentOffset) final override;
 #if PLATFORM_SUPPORTS_MESH_SHADERS
@@ -303,7 +294,6 @@ public:
 	virtual void RHIBeginBreadcrumbGPU(FRHIBreadcrumbNode* Breadcrumb) final override;
 	virtual void RHIEndBreadcrumbGPU  (FRHIBreadcrumbNode* Breadcrumb) final override;
 #endif
-
 	virtual void RHISetComputePipelineState(FRHIComputePipelineState* ComputePipelineState) final override;
 	virtual void RHIDispatchComputeShader(uint32 ThreadGroupCountX, uint32 ThreadGroupCountY, uint32 ThreadGroupCountZ) final override;
 	virtual void RHIDispatchIndirectComputeShader(FRHIBuffer* ArgumentBuffer, uint32 ArgumentOffset) final override;
@@ -322,7 +312,6 @@ public:
 	virtual void RHIBeginRenderQuery(FRHIRenderQuery* RenderQuery) final override;
 	virtual void RHIEndRenderQuery(FRHIRenderQuery* RenderQuery) final override;
 
-#if RHI_NEW_GPU_PROFILER
 	void FlushProfilerStats()
 	{
 		// Flush accumulated draw stats (if breadcrumbs are available to attach them to)
@@ -332,13 +321,8 @@ public:
 			StatEvent = {};
 		}
 	}
-#else
-	virtual void RHICalibrateTimers(FRHITimestampCalibrationQuery* CalibrationQuery) final override;
-#endif
 
 	virtual void Finalize(TArray<FVulkanPayload*>& OutPayloads) override;
-
-	virtual void RHIEndDrawingViewport(FRHIViewport* Viewport, bool bPresent, bool bLockToVsync) final override;
 
 	virtual void RHIBeginRenderPass(const FRHIRenderPassInfo& InInfo, const TCHAR* InName) final override;
 	virtual void RHIEndRenderPass() final override;
@@ -347,7 +331,6 @@ public:
 	virtual void RHIBeginParallelRenderPass(TSharedPtr<FRHIParallelRenderPassInfo> InInfo, const TCHAR* InName) final override;
 	virtual void RHIEndParallelRenderPass() final override;
 
-	virtual void RHIClearShaderBindingTable(FRHIShaderBindingTable* SBT) final override;
 	virtual void RHICommitShaderBindingTable(FRHIShaderBindingTable* SBT, FRHIBuffer* InlineBindingDataBuffer) final override;
 	virtual void RHIBindAccelerationStructureMemory(FRHIRayTracingScene* Scene, FRHIBuffer* Buffer, uint32 BufferOffset) final override;
 	virtual void RHIBuildAccelerationStructures(TConstArrayView<FRayTracingGeometryBuildParams> Params, const FRHIBufferRange& ScratchBufferRange) final override;
@@ -364,6 +347,8 @@ public:
 		FRHIRayTracingPipelineState* Pipeline,
 		uint32 NumBindings, const FRayTracingLocalShaderBindings* Bindings,
 		ERayTracingBindingType BindingType) final override;
+
+	void InsertEndFrameDebugLabel();
 
 	inline FVulkanPendingGfxState* GetPendingGfxState()
 	{
@@ -386,13 +371,6 @@ public:
 	{
 		return CurrentFramebuffer;
 	}
-
-#if (RHI_NEW_GPU_PROFILER == 0)
-	inline FVulkanGPUProfiler& GetGPUProfiler()
-	{
-		return GpuProfiler;
-	}
-#endif
 
 	void BeginRecursiveCommand()
 	{
@@ -421,15 +399,14 @@ public:
 	FVulkanRenderPass* PrepareRenderPassForPSOCreation(const FGraphicsPipelineStateInitializer& Initializer);
 	FVulkanRenderPass* PrepareRenderPassForPSOCreation(const FVulkanRenderTargetLayout& Initializer);
 
-	void ApplyShaderBindingLayout(VkShaderStageFlags ShaderStageFlags);
+	void ApplyShaderBindingLayout();
 
-protected:
 	void ExtractDepthStencilLayouts(const FRHIRenderPassInfo& InInfo, VkImageLayout& OutDepthLayout, VkImageLayout& OutStencilLayout);
 	void FillDynamicRenderingInfo(const FRHIRenderPassInfo& RenderPassInfo, FVulkanDynamicRenderingInfo& OutRenderingInfo);
 
-	FVulkanCommandListContext* Immediate;
 	const ERHIPipeline RHIPipeline;
 	const bool bSupportsBreadcrumbs;
+	const bool bImmediate;
 
 	void BeginOcclusionQueryBatch(uint32 NumQueriesInBatch, uint32 MultiViewCount);
 
@@ -439,6 +416,7 @@ protected:
 	FVulkanFramebuffer* CurrentFramebuffer = nullptr;
 
 	FVulkanParallelRenderPassInfo* CurrentParallelRenderPassInfo = nullptr;
+	FVulkanDynamicRenderingInfo* CurrentDynamicRenderingInfo = nullptr;
 
 	FVulkanPendingGfxState* PendingGfxState = nullptr;
 	FVulkanPendingComputeState* PendingComputeState = nullptr;
@@ -458,36 +436,19 @@ protected:
 	TMap<uint32, class FVulkanTypedDescriptorPoolSet*> TypedDescriptorPoolSets;
 	void AcquirePoolSetContainer();
 
+	inline const TArray<FRHIUniformBuffer*>& GetStaticUniformBuffers() const
+	{
+		return StaticUniformBuffers;
+	}
+
 private:
 	void RHIClearMRT(bool bClearColor, int32 NumClearColors, const FLinearColor* ColorArray, bool bClearDepth, float Depth, bool bClearStencil, uint32 Stencil);
 
 	friend class FVulkanDevice;
 	friend class FVulkanDynamicRHI;
 
-#if (RHI_NEW_GPU_PROFILER == 0)
-	void RegisterGPUWork(uint32 NumPrimitives = 0, uint32 NumVertices = 0)	{ GpuProfiler.RegisterGPUWork(NumPrimitives, NumVertices); }
-	void RegisterGPUDispatch(FIntVector GroupCount)	                        { GpuProfiler.RegisterGPUDispatch(GroupCount); }
-
-	FVulkanGPUProfiler GpuProfiler;
-	FVulkanGPUTiming* FrameTiming = nullptr;
-#endif
-
-	template <typename TRHIShader>
-	void ApplyStaticUniformBuffers(TRHIShader* Shader);
-
-	TArray<FRHIUniformBuffer*> GlobalUniformBuffers;
+	TArray<FRHIUniformBuffer*> StaticUniformBuffers;
 	const FRHIShaderBindingLayout* ShaderBindingLayout = nullptr;
-};
-
-class FVulkanCommandListContextImmediate : public FVulkanCommandListContext
-{
-public:
-	static inline FVulkanCommandListContextImmediate& Get(FRHICommandListBase& RHICmdList)
-	{
-		return static_cast<FVulkanCommandListContextImmediate&>(RHICmdList.GetContext().GetLowestLevelContext());
-	}
-
-	FVulkanCommandListContextImmediate(FVulkanDevice& InDevice);
 };
 
 class FVulkanUploadContext : public FVulkanContextCommon, public IRHIUploadContext

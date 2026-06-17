@@ -137,7 +137,7 @@ public:
 
 	static INSTALLBUNDLEMANAGER_API TSharedPtr<IInstallBundleManager> GetPlatformInstallBundleManager();
 
-	virtual ~IInstallBundleManager() {}
+	virtual ~IInstallBundleManager() = default;
 
 	virtual void Initialize() {}
 
@@ -148,6 +148,8 @@ public:
 
 	INSTALLBUNDLEMANAGER_API virtual const TSharedPtr<IInstallBundleSource> GetBundleSource(FInstallBundleSourceType SourceType) const;
 
+	// Note: Some bundles sources may call this from a background task, so it should be threadsafe
+	virtual int32 SelectBundleSubset(const FString& BundleName, TConstArrayView<FString> BundleSubsets) const { return INDEX_NONE; }
 
 	virtual FDelegateHandle PushInitErrorCallback(FInstallBundleManagerInitErrorHandler Callback) = 0;
 	virtual void PopInitErrorCallback() = 0;
@@ -170,6 +172,8 @@ public:
 	virtual FDelegateHandle GetInstallState(TArrayView<const FName> BundleNames, bool bAddDependencies, FInstallBundleGetInstallStateDelegate Callback, FName RequestTag = NAME_None) = 0;
 	INSTALLBUNDLEMANAGER_API TValueOrError<FInstallBundleCombinedInstallState, EInstallBundleResult> GetInstallStateSynchronous(FName BundleName, bool bAddDependencies) const;
 	virtual TValueOrError<FInstallBundleCombinedInstallState, EInstallBundleResult> GetInstallStateSynchronous(TArrayView<const FName> BundleNames, bool bAddDependencies) const = 0;
+	virtual EInstallBundleResult GetAllMountedBundles(TArray<FName>& OutBundleNames) const = 0;
+	virtual EInstallBundleResult GetAllBundlesWithState(EInstallBundleInstallState InstallState, TArray<FName>& OutBundleNames) const = 0;
 	virtual void CancelAllGetInstallStateRequestsForTag(FName RequestTag) = 0;
 	virtual void CancelAllGetInstallStateRequests(FDelegateHandle Handle) = 0;
 
@@ -214,6 +218,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	INSTALLBUNDLEMANAGER_API void UpdateContentRequestFlags(FName BundleName, EInstallBundleRequestFlags AddFlags, EInstallBundleRequestFlags RemoveFlags);
 	virtual void UpdateContentRequestFlags(TArrayView<const FName> BundleNames, EInstallBundleRequestFlags AddFlags, EInstallBundleRequestFlags RemoveFlags) = 0;
 	virtual void SetCellularPreference(int32 Value) = 0;
+	virtual void SetLimitedDataPreference(int32 Value) = 0;
+	
 	// Unblocks any pending downloads that are waiting for opting into using cellular data.
 	// Semantic wrapper until we get a better API. 
 	virtual void UnblockAnyDownloadsWaitingForCellularOptIn()

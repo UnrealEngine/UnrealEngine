@@ -3,7 +3,6 @@
 #pragma once
 
 #include "Logic/Services/Interfaces/ISTSourceControlService.h"
-#include "Parameters/SubmitToolParameters.h"
 #include "PerforceData.h"
 #include "Containers/Ticker.h"
 #include "Containers/LockFreeFixedSizeAllocator.h"
@@ -13,17 +12,22 @@ class ISourceControlProvider;
 
 DECLARE_DELEGATE_RetVal(bool, FOnIsCancelled);
 
-class FP4KeepAlive : public KeepAlive
+class FSTP4KeepAlive : public KeepAlive
 {
 public:
-	FP4KeepAlive(FOnIsCancelled InIsCancelled)
+	FSTP4KeepAlive(FOnIsCancelled InIsCancelled)
 		: IsCancelled(InIsCancelled)
 	{}
 
 	/** Called when the perforce connection wants to know if it should stay connected */
 	virtual int IsAlive() override
 	{
-		return 0;
+		if (IsCancelled.IsBound() && IsCancelled.Execute())
+		{
+			return 0;
+		}
+
+		return 1;
 	}
 
 	FOnIsCancelled IsCancelled;
@@ -31,28 +35,28 @@ public:
 
 struct FClientApiWrapper
 {
-	FClientApiWrapper(TUniquePtr<ClientApi>&& InConnection, FOnIsCancelled InKeepAlive)
-	: bIsReady(true), KeepAlive(InKeepAlive), Connection(Forward<TUniquePtr<ClientApi>>(InConnection))
+	FClientApiWrapper(TUniquePtr<ClientApi>&& InConnection)
+	: bIsReady(true), KeepAlive(FOnIsCancelled::CreateLambda([this] { return bWantsCancel.load(); })), Connection(MoveTemp(InConnection))
 	{
 		Connection->SetBreak(&KeepAlive);
 	}
 
-	bool bIsReady = true;
-	FP4KeepAlive KeepAlive;
+	std::atomic<bool> bIsReady = true;
+	FSTP4KeepAlive KeepAlive;
 	TUniquePtr<ClientApi> Connection;
+	std::atomic<bool> bWantsCancel = false;
 };
 
 struct FP4Connection
 {
 public:
-	FP4Connection(FClientApiWrapper& InConnection, FCriticalSection& InMutex);
+	FP4Connection(FClientApiWrapper& InConnection);
 	~FP4Connection();
 
 	ClientApi& GetConnection() const { return *Connection.Connection; }
 
 private:
 	FClientApiWrapper& Connection;
-	FCriticalSection& P4ConnectionMutex;
 };
 
 class FConnectionPool
@@ -60,13 +64,11 @@ class FConnectionPool
 public:
 	FConnectionPool() = default;
 	~FConnectionPool();
-	TUniquePtr<FP4Connection> GetAvailableConnection();
-	
-	void RequestCancel(){ bWantsCancel = true; }
+	TUniquePtr<FP4Connection> GetAvailableConnection();	
+	void CancelCurrentRequests();
 private:
-	size_t CreateConnection();
-	bool bWantsCancel = false;
-	bool bConnectionFailed = false;
+	int32 CreateConnection();
+	std::atomic<bool> bConnectionFailed = false;
 	TArray<TUniquePtr<FClientApiWrapper>> P4Connections;
 	FCriticalSection Mutex;
 };
@@ -74,22 +76,16 @@ private:
 class FSubmitToolPerforce final : public ISTSourceControlService
 {
 public:
-	FSubmitToolPerforce(const FSubmitToolParameters& InParameters);
+	FSubmitToolPerforce();
 	~FSubmitToolPerforce();
 
-	virtual const TUniquePtr<ISourceControlProvider>& GetProvider() const override;
+
+	virtual void InitializeParameters(const FSubmitToolParameters& InParameters);
 	virtual void GetUsers(const FOnUsersGet::FDelegate& Callback) override;
 	virtual void GetGroups(const FOnGroupsGet::FDelegate& Callback) override;
 	virtual void GetUsersAndGroups(const FOnUsersAndGroupsGet::FDelegate& Callback) override;
 
-	virtual UE::Tasks::TTask<FSCCResultNoRet> DownloadFiles(const FString& InFilepath, TArray<FSharedBuffer>& OutFileBuffers) override;
-
-	virtual bool IsAvailable() const override
-	{
-		return SCCProvider.IsValid() && SCCProvider->IsAvailable();
-	}
-
-	virtual bool Tick(float InDeltaTime) override;
+	virtual UE::Tasks::TTask<bool> DownloadFiles(TArray<FString>&& FilePaths, TMap<FString, FSharedBuffer>& OutFileBuffers, bool bSilentErrors = false) override;
 
 	virtual const TArray<TSharedPtr<FUserData>>& GetRecentUsers() const override;
 	virtual void AddRecentUser(TSharedPtr<FUserData>& User) override;
@@ -102,30 +98,37 @@ public:
 	virtual const FSCCStream* GetSCCStream(const FString& InStreamName) override;
 	virtual const FString GetRootStreamName() override;
 	virtual const FString GetCurrentStreamName() override;
-	virtual const size_t GetDepotStreamLength(const FString& InDepotName) override;
+	virtual int32 GetDepotStreamDepth(const FString& InDepotName) override;
 	virtual const FAuthTicket& GetAuthTicket() override;
+	virtual void RequestCancel() override;
+	virtual bool IsBusy() const override;
 			
 protected:
-	virtual bool RunCommandInternal(const FString& InCommand, const TArray<FString>& InAdditionalArgs, FSCCRecordSet& OutResultValues, FSourceControlResultInfo& OutResultInfo, TArray<FSharedBuffer>* OutData = nullptr) override;
+	virtual bool RunCommandInternal(FSCCommand& Command) override;
 
 private:
-	bool RunP4Command(const FString& InCommand, const TArray<FString>& InAdditionalArgs, TArray<TMap<FString, FString>>& OutResultValues, FSourceControlResultInfo& OutResults, EP4ClientUserFlags InCmdFlags, TArray<FSharedBuffer>* OutData = nullptr);
+	bool RunP4Command(FSCCommand& Command, EP4ClientUserFlags CmdFlags = DefaultFlags);
 
-	const FSubmitToolParameters& Parameters;
-	UE::Tasks::TTask<FSCCResultNoRet> GetStream(const FString& InStream = FString(), bool bRequestHierarchy = true);
+	UE::Tasks::TTask<TSharedRef<FSCCommand>> GetStream(const FString& InStream = FString());
+	void ParseStreamCommand(const FSCCommand& InCompletedCommand, const FString& InRequestedStream = FString(), bool bParseHierarchy = true);
+	void WaitForInitialStreamTask();
+
+	TArray<FString> GroupsToExclude;
 	TMap<FString, TSharedPtr<FUserData>> CachedUsers;
 	TArray<TSharedPtr<FUserData>> CachedUsersArray;
 	TArray<TSharedPtr<FString>> CachedGroupsArray;
-	UE::Tasks::TTask<FSCCResultNoRet> UserTask;
-	UE::Tasks::TTask<bool> GroupTask;
+	UE::Tasks::TTask<TSharedRef<FSCCommand>> InitialStreamTask;
+	bool bUserTaskIsRunning = false;
+	std::atomic<bool> bGroupTaskIsRunning = false;
+	bool bIsUnicodeServer = false;
 	bool bUsersReady = false;
 	bool bGroupsReady = false;
 	FOnUsersGet OnUsersGetCallbacks;
 	FOnGroupsGet OnGroupsGetCallbacks;
 	FOnUsersAndGroupsGet OnUsersAndGroupsGetCallbacks;
+	std::atomic<uint64> ActiveCommands = 0;
 	
 	FTSTicker::FDelegateHandle TickHandle;
-	TUniquePtr<ISourceControlProvider> SCCProvider;
 
 	void LoadRecentUsers();
 	void SaveRecentUsers();
@@ -136,12 +139,8 @@ private:
 	const FString GetRecentGroupsFilepath() const;
 	TArray<TSharedPtr<FString>> RecentGroups;
 
-	FCriticalSection Mutex;
-	bool bIsUnicodeServer = false;
-
-	mutable FCriticalSection StreamMutex;
 	TMap<FString, TUniquePtr<FSCCStream>> Streams;
-	TMap<FString, size_t> DepotStreamLengths;
+	TMap<FString, int32> DepotStreamDepths;
 
 	TArray<FSCCStream*> StreamHierarchy;
 	FAuthTicket P4Ticket;

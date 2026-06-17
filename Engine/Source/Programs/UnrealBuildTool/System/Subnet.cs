@@ -31,7 +31,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Bytes corresponding to the prefix address
 		/// </summary>
-		byte[] PrefixBytes;
+		readonly byte[] PrefixBytes;
 
 		/// <summary>
 		/// Constructor
@@ -52,7 +52,7 @@ namespace UnrealBuildTool
 		/// <returns>New subnet that was parsed</returns>
 		public static Subnet Parse(string Text)
 		{
-			int SlashIdx = Text.IndexOf('/');
+			int SlashIdx = Text.IndexOf('/', StringComparison.Ordinal);
 			IPAddress Address = IPAddress.Parse(Text.Substring(0, SlashIdx));
 			return new Subnet(Address, Int32.Parse(Text.Substring(SlashIdx + 1)));
 		}

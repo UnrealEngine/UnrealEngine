@@ -7,6 +7,7 @@
 #include "riglogic/TypeDefs.h"
 #include "riglogic/rbf/cpu/CPURBFBehaviorFactory.h"
 #include "riglogic/rbf/cpu/RBFSolver.h"
+#include "riglogic/riglogic/RigMetadata.h"
 
 #ifdef _MSC_VER
     #pragma warning(push)
@@ -26,8 +27,8 @@ struct Evaluator<T, TF256, TF128>::Accessor {
         ASSERT_EQ(result.lods.indicesPerLOD, rltests::rbf::optimized::lods.indicesPerLOD);
         ASSERT_EQ(result.lods.count, rltests::rbf::optimized::lods.count);
         ASSERT_EQ(result.solvers.size(), rltests::rbf::optimized::lods.count);
-        ASSERT_EQ(result.maximumInputCount, rltests::rbf::optimized::maximumInputCount);
-        ASSERT_EQ(result.maxTargetCount, rltests::rbf::optimized::maxTargetCount);
+        ASSERT_EQ(result.inputCountPerSolver, rltests::rbf::optimized::inputCountPerSolver);
+        ASSERT_EQ(result.targetCountPerSolver, rltests::rbf::optimized::targetCountPerSolver);
 
         for (std::uint16_t si = {}; si < rltests::rbf::unoptimized::solverTypes.size(); ++si) {
             const auto& solver = result.solvers[si];
@@ -48,7 +49,6 @@ struct Evaluator<T, TF256, TF128>::Accessor {
             ASSERT_EQ(result.poseOutputControlWeights[pi], rltests::rbf::unoptimized::poseOutputControlWeights[pi]);
         }
     }
-
 };
 
 }  // namespace cpu
@@ -61,65 +61,64 @@ namespace {
 
 template<typename TTestTypes>
 class RBFStorageBuilderTest : public ::testing::Test {
-    protected:
-        template<typename TestTypes = TTestTypes>
-        typename std::enable_if<std::tuple_size<TestTypes>::value != 0ul, void>::type buildStorage() {
-            using T = typename std::tuple_element<0, TTestTypes>::type;
-            using TF256 = typename std::tuple_element<1, TTestTypes>::type;
-            using TF128 = typename std::tuple_element<2, TTestTypes>::type;
-            auto evaluator = rl4::rbf::cpu::Factory<T, TF256, TF128>::create(&reader, &memRes);
-            auto evaluatorImpl = static_cast<rl4::rbf::cpu::Evaluator<T, TF256, TF128>*>(evaluator.get());
-            rl4::rbf::cpu::Evaluator<T, TF256, TF128>::Accessor::assertRawDataEqual(*evaluatorImpl);
-        }
+protected:
+    template<typename TestTypes = TTestTypes>
+    typename std::enable_if<std::tuple_size<TestTypes>::value != 0ul, void>::type buildStorage() {
+        using T = typename std::tuple_element<0, TTestTypes>::type;
+        using TF256 = typename std::tuple_element<1, TTestTypes>::type;
+        using TF128 = typename std::tuple_element<2, TTestTypes>::type;
+        rl4::Configuration config = {};
+        auto meta = rl4::RigMetadata::create(config, &reader, &memRes, rl4::InitializationMethod::Create);
+        auto evaluator = rl4::rbf::cpu::Factory<T, TF256, TF128>::create(meta.get(), &reader, &memRes);
+        auto evaluatorImpl = static_cast<rl4::rbf::cpu::Evaluator<T, TF256, TF128>*>(evaluator.get());
+        rl4::rbf::cpu::Evaluator<T, TF256, TF128>::Accessor::assertRawDataEqual(*evaluatorImpl);
+    }
 
-        template<typename TestTypes = TTestTypes>
-        typename std::enable_if<std::tuple_size<TestTypes>::value == 0ul, void>::type buildStorage() {
-        }
+    template<typename TestTypes = TTestTypes>
+    typename std::enable_if<std::tuple_size<TestTypes>::value == 0ul, void>::type buildStorage() {
+    }
 
-    protected:
-        pma::AlignedMemoryResource memRes;
-        rltests::rbf::RBFReader reader;
-
+protected:
+    pma::AlignedMemoryResource memRes;
+    rltests::rbf::RBFReader reader;
 };
 
 }  // namespace
 
 #if defined(RL_BUILD_WITH_AVX) && defined(RL_BUILD_WITH_SSE)
-    using StorageValueTypeList = ::testing::Types<
+using StorageValueTypeList = ::testing::Types<
     #ifdef RL_BUILD_WITH_HALF_FLOATS
-            std::tuple<float, trimd::avx::F256, trimd::sse::F128>,
-            std::tuple<float, trimd::sse::F256, trimd::sse::F128>
+    std::tuple<float, trimd::avx::F256, trimd::sse::F128>,
+    std::tuple<float, trimd::sse::F256, trimd::sse::F128>
     #else
-            std::tuple<float, trimd::avx::F256, trimd::sse::F128>,
-            std::tuple<float, trimd::sse::F256, trimd::sse::F128>,
-            std::tuple<float, trimd::scalar::F256, trimd::scalar::F128>
+    std::tuple<float, trimd::avx::F256, trimd::sse::F128>,
+    std::tuple<float, trimd::sse::F256, trimd::sse::F128>,
+    std::tuple<float, trimd::scalar::F256, trimd::scalar::F128>
     #endif  // RL_BUILD_WITH_HALF_FLOATS
-        >;
+    >;
 #elif defined(RL_BUILD_WITH_AVX)
-    using StorageValueTypeList = ::testing::Types<
+using StorageValueTypeList = ::testing::Types<
     #ifdef RL_BUILD_WITH_HALF_FLOATS
-            std::tuple<float, trimd::avx::F256, trimd::sse::F128>
+    std::tuple<float, trimd::avx::F256, trimd::sse::F128>
     #else
-            std::tuple<float, trimd::avx::F256, trimd::sse::F128>,
-            std::tuple<float, trimd::scalar::F256, trimd::scalar::F128>
+    std::tuple<float, trimd::avx::F256, trimd::sse::F128>,
+    std::tuple<float, trimd::scalar::F256, trimd::scalar::F128>
     #endif  // RL_BUILD_WITH_HALF_FLOATS
-        >;
+    >;
 #elif defined(RL_BUILD_WITH_SSE)
-    using StorageValueTypeList = ::testing::Types<
+using StorageValueTypeList = ::testing::Types<
     #ifdef RL_BUILD_WITH_HALF_FLOATS
-            std::tuple<float, trimd::sse::F256, trimd::sse::F128>
+    std::tuple<float, trimd::sse::F256, trimd::sse::F128>
     #else
-            std::tuple<float, trimd::sse::F256, trimd::sse::F128>,
-            std::tuple<float, trimd::scalar::F256, trimd::scalar::F128>
+    std::tuple<float, trimd::sse::F256, trimd::sse::F128>,
+    std::tuple<float, trimd::scalar::F256, trimd::scalar::F128>
     #endif  // RL_BUILD_WITH_HALF_FLOATS
-        >;
+    >;
 #else
     #ifndef RL_BUILD_WITH_HALF_FLOATS
-        using StorageValueTypeList = ::testing::Types<
-            std::tuple<float, trimd::scalar::F256, trimd::scalar::F128>
-            >;
+using StorageValueTypeList = ::testing::Types<std::tuple<float, trimd::scalar::F256, trimd::scalar::F128>>;
     #else
-        using StorageValueTypeList = ::testing::Types<std::tuple<> >;
+using StorageValueTypeList = ::testing::Types<std::tuple<>>;
     #endif  // RL_BUILD_WITH_HALF_FLOATS
 #endif
 

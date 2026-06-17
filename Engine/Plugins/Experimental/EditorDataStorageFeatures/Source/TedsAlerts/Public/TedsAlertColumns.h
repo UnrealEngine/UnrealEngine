@@ -31,9 +31,6 @@ struct FTedsAlertColumn final : public FEditorDataStorageColumn
 	UPROPERTY()
 	FText Message;
 
-	// Store a copy of the parent row so it's possible to detect if a row has been reparented.
-	UE::Editor::DataStorage::RowHandle CachedParent;
-
 	/**
 	 * If valid, points to the next alert in the chain.The next alert will take the place of the current
 	 * alert if this alert is cleared.
@@ -64,10 +61,24 @@ struct FTedsChildAlertColumn final : public FEditorDataStorageColumn
 {
 	GENERATED_BODY()
 
-	// Store a copy of the parent row so it's possible to detect if a row has been reparented.
-	UE::Editor::DataStorage::RowHandle CachedParent;
-
 	uint16 Counts[static_cast<size_t>(FTedsAlertColumnType::MAX)];
+
+	/** How many direct contributing children (leaf alerts or intermediate nodes) have propagated to this row. */
+	uint16 ProcessedChildCount = 0;
+
+	/** Expected number of direct contributing children. Set at reset time by the "Count alert children" processor. */
+	uint16 NumAlertChildren = 0;
+};
+
+/**
+ * Column that holds info about the hierarchy an alert is participating in
+ */
+USTRUCT(meta = (DisplayName = "Alert Hierarchy Column"))
+struct FTedsAlertHierarchyColumn final : public FEditorDataStorageColumn
+{
+	GENERATED_BODY()
+	
+	UE::Editor::DataStorage::FHierarchyHandle HierarchyHandle;
 };
 
 /**
@@ -107,6 +118,7 @@ namespace UE::Editor::DataStorage::Columns
 	
 	using FAlertColumn = FTedsAlertColumn;
 	using FChildAlertColumn = FTedsChildAlertColumn;
+	using FAlertHierarchyColumn = FTedsAlertHierarchyColumn;
 	using FAlertActionColumn = FTedsAlertActionColumn;
 	using FAlertChainTag = FTedsAlertChainTag;
 	using FUnsortedAlertChainTag = FTedsUnsortedAlertChainTag;

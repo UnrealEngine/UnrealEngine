@@ -182,18 +182,18 @@ UReplicationGraphNode_AlwaysRelevant_ForConnection* UBasicReplicationGraph::GetA
 			}
 			else
 			{
-				UE_LOG(LogNet, Warning, TEXT("AlwaysRelevantNode for connection %s is null."), *GetNameSafe(Connection));
+				UE_LOGF(LogNet, Warning, "AlwaysRelevantNode for connection %ls is null.", *GetNameSafe(Connection));
 			}
 		}
 		else
 		{
-			UE_LOG(LogNet, Warning, TEXT("Could not find AlwaysRelevantNode for connection %s. This should have been created in UBasicReplicationGraph::InitConnectionGraphNodes."), *GetNameSafe(Connection));
+			UE_LOGF(LogNet, Warning, "Could not find AlwaysRelevantNode for connection %ls. This should have been created in UBasicReplicationGraph::InitConnectionGraphNodes.", *GetNameSafe(Connection));
 		}
 	}
 	else
 	{
 		// Basic implementation requires owner is set on spawn that never changes. A more robust graph would have methods or ways of listening for owner to change
-		UE_LOG(LogNet, Warning, TEXT("Actor: bOnlyRelevantToOwner is set but does not have an owning Netconnection. It will not be replicated"));
+		UE_LOGF(LogNet, Warning, "Actor: bOnlyRelevantToOwner is set but does not have an owning Netconnection. It will not be replicated");
 	}
 
 	return Node;

@@ -5,22 +5,59 @@
 #include "CoreMinimal.h"
 #include "IAnimationProvider.h"
 #include "Common/PagedArray.h"
+#include "Common/ProviderLock.h"
 #include "Model/IntervalTimeline.h"
 #include "Model/PointTimeline.h"
 #include "Containers/ArrayView.h"
 #include "Model/IntervalTimeline.h"
 
-namespace TraceServices { class IAnalysisSession; }
+namespace TraceServices
+{
+	class IAnalysisSession;
+	extern thread_local FProviderLock::FThreadLocalState GAnimationProviderLockState;
+}
 class FGameplayProvider;
 struct FObjectInfo;
 class USkeletalMesh;
 
-class FAnimationProvider : public IAnimationProvider
+class FAnimationProvider : public IAnimationProvider, public TraceServices::IEditableProvider
 {
 public:
 	static FName ProviderName;
 
 	FAnimationProvider(TraceServices::IAnalysisSession& InSession, FGameplayProvider& InGameplayProvider);
+
+	//~ IProvider (read lock)
+	virtual void BeginRead() const override
+	{
+		Lock.BeginRead(TraceServices::GAnimationProviderLockState);
+	}
+
+	virtual void EndRead() const override
+	{
+		Lock.EndRead(TraceServices::GAnimationProviderLockState);
+	}
+
+	virtual void ReadAccessCheck() const override
+	{
+		Lock.ReadAccessCheck(TraceServices::GAnimationProviderLockState);
+	}
+
+	//~ IEditableProvider (edit lock)
+	virtual void BeginEdit() const override
+	{
+		Lock.BeginWrite(TraceServices::GAnimationProviderLockState);
+	}
+
+	virtual void EndEdit() const override
+	{
+		Lock.EndWrite(TraceServices::GAnimationProviderLockState);
+	}
+
+	virtual void EditAccessCheck() const override
+	{
+		Lock.WriteAccessCheck(TraceServices::GAnimationProviderLockState);
+	}
 
 	/** IAnimationProvider interface */
 	virtual void EnumerateSkeletalMeshPoseTimelines(TFunctionRef<void(uint64 ObjectId, const SkeletalMeshPoseTimeline&)> Callback) const override;
@@ -63,6 +100,7 @@ public:
 
 	/** Add a tick record */
 	void AppendTickRecord(uint64 InAnimInstanceId, double InProfileTime, double InRecordingTime, uint64 InAssetId, int32 InNodeId, float InBlendWeight, float InPlaybackTime, float InRootMotionWeight, float InPlayRate, float InBlendSpacePositionX, float InBlendSpacePositionY, float InBlendSpaceFilteredPositionX, float InBlendSpaceFilteredPositionY, uint16 InFrameCounter, bool bInLooping, bool bInIsBlendSpace);
+	void AppendTickRecord(uint64 InAnimInstanceId, double InProfileTime, double InRecordingTime, uint64 InAssetId, int32 InNodeId, float InBlendWeight, float InPlaybackTime, float InRootMotionWeight, float InPlayRate, float InBlendSpacePositionX, float InBlendSpacePositionY, float InBlendSpaceFilteredPositionX, float InBlendSpaceFilteredPositionY, uint16 InFrameCounter, bool bInLooping, bool bInIsBlendSpace, uint32 InSyncGroupName, bool bInIsSyncGroupLeader, float InSyncLeaderScore, float TimeToPrevMarker, float TimeToNextMarker, int32 PrevMarkerIndex, int32 NextMarkerIndex);
 
 	/** Add a skeletal mesh */
 	void AppendSkeletalMesh(uint64 InObjectId, uint64 SkeletonId, const TArrayView<const int32>& ParentIndices);
@@ -133,8 +171,11 @@ private:
 	/** Handle an object ending play - terminate existing scopes */
 	void HandleObjectEndPlay(uint64 InObjectId, double InTime, const FObjectInfo& InObjectInfo);
 
+	void UpdateSessionDurationSeconds(double InTime) const;
+
 private:
 	TraceServices::IAnalysisSession& Session;
+	mutable TraceServices::FProviderLock Lock;
 	FGameplayProvider& GameplayProvider;
 
 	/** Maps into timeline arrays per-object */

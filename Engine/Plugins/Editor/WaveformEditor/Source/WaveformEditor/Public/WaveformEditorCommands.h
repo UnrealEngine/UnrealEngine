@@ -63,4 +63,5 @@ public:
 	TSharedPtr<FUICommandInfo> DeleteMarker;
 
 	TSharedPtr<FUICommandInfo> SkipToNextMarker;
+	TSharedPtr<FUICommandInfo> SkipToNextZeroCrossing;
 };

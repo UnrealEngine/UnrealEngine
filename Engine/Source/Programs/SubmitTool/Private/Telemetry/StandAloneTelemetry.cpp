@@ -9,12 +9,13 @@
 FStandAloneTelemetry::FStandAloneTelemetry(const FString& InUrl, const FGuid& InSessionID)
 {
 	FAnalyticsET::Config Config;
-
-	// this is a huge bucket where we all !shipping builds are considered local dev builds
-#if UE_BUILD_SHIPPING || UE_BUILD_DEVELOPMENT
+	
+#if defined(SUBMIT_TOOL_PRERELEASE)
+	Config.APIKeyET = TEXT("SubmitToolStandalone.PreRelease");
+#elif defined(SUBMIT_TOOL_RELEASE)
 	Config.APIKeyET = TEXT("SubmitToolStandalone.Live");
 #else
-	Config.APIKeyET = TEXT("SubmitToolStandalone.Debug");
+	Config.APIKeyET = TEXT("SubmitToolStandalone.Source");
 #endif
 
 	Config.APIServerET = InUrl;
@@ -27,7 +28,7 @@ FStandAloneTelemetry::FStandAloneTelemetry(const FString& InUrl, const FGuid& In
 
 	// There are other things to configure, but the default are usually fine.
 	
-	this->Provider = FAnalyticsET::Get().CreateAnalyticsProvider(Config);
+	Provider = FAnalyticsET::Get().CreateAnalyticsProvider(Config);
 	checkf(Provider.IsValid(), TEXT("Failure constructing analytics provider!"));
 
 	Provider->SetUserID(InSessionID.ToString());
@@ -40,7 +41,7 @@ FStandAloneTelemetry::~FStandAloneTelemetry()
 
 void FStandAloneTelemetry::Start(const FString& InCurrentStream) const
 {
-	if (this->Provider == nullptr)
+	if (Provider == nullptr)
 	{
 		return;
 	}
@@ -65,7 +66,7 @@ void FStandAloneTelemetry::BlockFlush(float InTimeout) const
 }
 void FStandAloneTelemetry::CustomEvent(const FString& InEventId, const TArray<FAnalyticsEventAttribute>& InAttribs) const
 {
-	if(this->Provider == nullptr)
+	if(Provider == nullptr || bExiting)
 	{
 		return;
 	}
@@ -73,9 +74,26 @@ void FStandAloneTelemetry::CustomEvent(const FString& InEventId, const TArray<FA
 	Provider->RecordEvent(InEventId, InAttribs);
 }
 
+void FStandAloneTelemetry::Exit()
+{
+	bExiting = true;
+
+	if (Provider == nullptr)
+	{
+		return;
+	}
+
+	Provider->RecordEvent(
+		TEXT("SubmitTool.StandAlone.Exit"),
+		MakeAnalyticsEventAttributeArray(
+			TEXT("Version"), FAppVersion::GetVersion()
+		)
+	);
+}
+
 void FStandAloneTelemetry::SubmitSucceeded(TArray<FAnalyticsEventAttribute>&& InAttribs) const
 {
-	if (this->Provider == nullptr)
+	if (Provider == nullptr || bExiting)
 	{
 		return;
 	}

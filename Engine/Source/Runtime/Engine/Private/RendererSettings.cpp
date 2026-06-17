@@ -33,16 +33,6 @@ extern UNREALED_API class UEditorEngine* GEditor;
 
 #define LOCTEXT_NAMESPACE "RendererSettings"
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-namespace EAlphaChannelMode
-{
-	EAlphaChannelMode::Type FromInt(int32 InAlphaChannelMode)
-	{
-		return static_cast<EAlphaChannelMode::Type>(FMath::Clamp(InAlphaChannelMode, (int32)Disabled, (int32)AllowThroughTonemapper));
-	}
-}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 namespace EDefaultBackBufferPixelFormat
 {
 	EPixelFormat Convert2PixelFormat(EDefaultBackBufferPixelFormat::Type InDefaultBackBufferPixelFormat)
@@ -85,8 +75,7 @@ URendererSettings::URendererSettings(const FObjectInitializer& ObjectInitializer
 	bSupportPointLightWholeSceneShadows = true;
 	MorphTargetMaxBlendWeight = 5.f;
 	bSupportSkyAtmosphere = true;
-	bSupportSkinCacheShaders = false;
-	bSkipCompilingGPUSkinVF = false;
+	SkinningShaderSupport = ESkinningShaderSupportMode::InlineShadersOnly;
 	GPUSimulationTextureSizeX = 1024;
 	GPUSimulationTextureSizeY = 1024;
 	bEnableRayTracing = 0;
@@ -182,7 +171,7 @@ void URendererSettings::PreInitPropertiesFixup()
 		constexpr int32 LegacyAllowThroughTonemapper = 2;
 		if (PropagateAlphaIntValue == LegacyAllowThroughTonemapper)
 		{
-			UE_LOG(LogEngine, Warning, TEXT("r.PostProcessing.PropagateAlpha config value under /Script/Engine.RendererSettings was automatically converted from 2 to True, please version the change."));
+			UE_LOGF(LogEngine, Warning, "r.PostProcessing.PropagateAlpha config value under /Script/Engine.RendererSettings was automatically converted from 2 to True, please version the change.");
 
 			bEnableAlphaChannelInPostProcessing = true;
 			UpdateDependentPropertyInConfigFile(this, GET_MEMBER_NAME_CHECKED(URendererSettings, bEnableAlphaChannelInPostProcessing));
@@ -203,7 +192,7 @@ void URendererSettings::FixAntiAliasingOnShadingPathChange(FPropertyChangedEvent
 			if (MobileAntiAliasing == EMobileAntiAliasingMethod::MSAA)
 			{
 				MobileAntiAliasing = EMobileAntiAliasingMethod::None;
-				UE_LOG(LogTemp, Warning, TEXT("Disabling Mobile AA because MSAA is not compatible with Mobile Deferred Shading"));
+				UE_LOGF(LogTemp, Warning, "Disabling Mobile AA because MSAA is not compatible with Mobile Deferred Shading");
 			}
 		}
 		UpdateDependentPropertyInConfigFile(this, GET_MEMBER_NAME_CHECKED(URendererSettings, MobileAntiAliasing));
@@ -219,7 +208,7 @@ void URendererSettings::FixAntiAliasingOnShadingPathChange(FPropertyChangedEvent
 		else // When we disable forward shading we need to change AA method
 		{
 			DefaultFeatureAntiAliasing = EAntiAliasingMethod::AAM_None;
-			UE_LOG(LogTemp, Warning, TEXT("Disabling AA because MSAA is not compatible with Deferred Shading"));
+			UE_LOGF(LogTemp, Warning, "Disabling AA because MSAA is not compatible with Deferred Shading");
 		}
 		UpdateDependentPropertyInConfigFile(this, GET_MEMBER_NAME_CHECKED(URendererSettings, DefaultFeatureAntiAliasing));
 		ExportValuesToConsoleVariables(GetClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(URendererSettings, DefaultFeatureAntiAliasing)));
@@ -234,7 +223,7 @@ void URendererSettings::FixAntiAliasingOnShadingPathChange(FPropertyChangedEvent
 			UpdateDependentPropertyInConfigFile(this, GET_MEMBER_NAME_CHECKED(URendererSettings, MobileAntiAliasing));
 			ExportValuesToConsoleVariables(GetClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(URendererSettings, MobileAntiAliasing)));
 
-			UE_LOG(LogTemp, Error, TEXT("MSAA can't be used with Mobile Deferred Rendering. Resetting Mobile AA to None."));
+			UE_LOGF(LogTemp, Error, "MSAA can't be used with Mobile Deferred Rendering. Resetting Mobile AA to None.");
 		}
 	}
 	else if (PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(URendererSettings, DefaultFeatureAntiAliasing))
@@ -245,7 +234,7 @@ void URendererSettings::FixAntiAliasingOnShadingPathChange(FPropertyChangedEvent
 			UpdateDependentPropertyInConfigFile(this, GET_MEMBER_NAME_CHECKED(URendererSettings, DefaultFeatureAntiAliasing));
 			ExportValuesToConsoleVariables(GetClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(URendererSettings, DefaultFeatureAntiAliasing)));
 			
-			UE_LOG(LogTemp, Error, TEXT("MSAA can't be used with Deferred Rendering. Resetting AA to None."));
+			UE_LOGF(LogTemp, Error, "MSAA can't be used with Deferred Rendering. Resetting AA to None.");
 		}
 	}
 }
@@ -268,17 +257,17 @@ void URendererSettings::PostEditChangeProperty(FPropertyChangedEvent& PropertyCh
 			GPUSimulationTextureSizeY = FMath::RoundUpToPowerOfTwo( FMath::Clamp(GPUSimulationTextureSizeY, MinGPUSimTextureSize, MaxGPUSimTextureSize) );
 		}
 
-		if (PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(URendererSettings, bEnableRayTracing) 
+		if (PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(URendererSettings, bEnableRayTracing)
 			&& bEnableRayTracing 
-			&& !bSupportSkinCacheShaders)
+			&& SkinningShaderSupport==ESkinningShaderSupportMode::InlineShadersOnly)
 		{
 			FString FullPath = FPaths::ConvertRelativePathToFull(GetDefaultConfigFilename());
 			FPlatformFileManager::Get().GetPlatformFile().SetReadOnly(*FullPath, false);
 
 			if (FMessageDialog::Open(EAppMsgType::YesNo, LOCTEXT("Skin Cache Disabled", "Ray Tracing requires enabling skin cache. Do you want to automatically enable skin cache now?")) == EAppReturnType::Yes)
 			{
-				bSupportSkinCacheShaders = 1;
-				UpdateDependentPropertyInConfigFile(this, GET_MEMBER_NAME_CHECKED(URendererSettings, bSupportSkinCacheShaders));
+				SkinningShaderSupport = ESkinningShaderSupportMode::InlineAndSkinCacheShaders;
+				UpdateDependentPropertyInConfigFile(this, GET_MEMBER_NAME_CHECKED(URendererSettings, SkinningShaderSupport));
 			}
 			else
 			{
@@ -287,15 +276,15 @@ void URendererSettings::PostEditChangeProperty(FPropertyChangedEvent& PropertyCh
 			}
 		}
 
-		if (PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(URendererSettings, bSupportSkinCacheShaders)
-			&& !bSupportSkinCacheShaders
-			&& bSkipCompilingGPUSkinVF)
+		if (PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(URendererSettings, SkinningShaderSupport)
+			&& bEnableRayTracing
+			&& SkinningShaderSupport == ESkinningShaderSupportMode::InlineShadersOnly)
 		{
-			FString FullPath = FPaths::ConvertRelativePathToFull(GetDefaultConfigFilename());
-			FPlatformFileManager::Get().GetPlatformFile().SetReadOnly(*FullPath, false);
+			FMessageDialog::Open(EAppMsgType::Ok, LOCTEXT("Ray Tracing Requires Skin Cache", "Ray Tracing is enabled and requires the use of skin cache shaders. The Skin Cache Shader Support has been reenabled."));
 
-			bSkipCompilingGPUSkinVF = 0;
-			UpdateDependentPropertyInConfigFile(this, GET_MEMBER_NAME_CHECKED(URendererSettings, bSkipCompilingGPUSkinVF));
+			SkinningShaderSupport = ESkinningShaderSupportMode::InlineAndSkinCacheShaders;
+			
+			UpdateDependentPropertyInConfigFile(this, GET_MEMBER_NAME_CHECKED(URendererSettings, SkinningShaderSupport));
 		}
 
 		if (PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(URendererSettings, DynamicGlobalIllumination) 
@@ -380,6 +369,12 @@ void URendererSettings::PostEditChangeProperty(FPropertyChangedEvent& PropertyCh
 			}
 		}
 
+		if (PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(URendererSettings, bEnableAlphaChannelInPostProcessing))
+		{
+			// Auto-disable primitive alpha holdout if alpha output is disabled.
+			bDeferredSupportPrimitiveAlphaHoldout &= bEnableAlphaChannelInPostProcessing;
+		}
+
 		ExportValuesToConsoleVariables(PropertyChangedEvent.Property);
 
 		if (PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(URendererSettings, ReflectionCaptureResolution) &&
@@ -393,9 +388,9 @@ void URendererSettings::PostEditChangeProperty(FPropertyChangedEvent& PropertyCh
 					// This is to make sure that we have valid data for Mobile Preview.
 
 					// ES31->SM5 to be able to capture
-					GEditor->ToggleFeatureLevelPreview();
+					GEditor->TogglePreviewPlatform();
 					// SM5->ES31 BuildReflectionCaptures are triggered here on callback
-					GEditor->ToggleFeatureLevelPreview();
+					GEditor->TogglePreviewPlatform();
 				}
 				else
 				{
@@ -436,6 +431,32 @@ void URendererSettings::PostEditChangeProperty(FPropertyChangedEvent& PropertyCh
 			}
 		}
 
+		// When SLW depth prepass is disabled, auto-correct velocity to base pass mode
+		if (PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(URendererSettings, bWaterSingleLayerDepthPrepass) 
+			|| PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(URendererSettings, SingleLayerWaterVelocityOutputPass))
+		{
+			static IConsoleVariable* DepthPrepassCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Water.SingleLayer.DepthPrepass"));
+			static IConsoleVariable* VelocityOutputPassCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Water.SingleLayer.VelocityOutputPass"));
+
+			if (DepthPrepassCVar && VelocityOutputPassCVar)
+			{
+				const bool bDepthPrepass = DepthPrepassCVar->GetInt() != 0;
+				const int32 VelocityMode = VelocityOutputPassCVar->GetInt();
+
+				if (!bDepthPrepass && VelocityMode == /* DepthPrepass */1)
+				{
+					SingleLayerWaterVelocityOutputPass = ESingleLayerWaterVelocityOutputPass::BasePass;
+					UpdateDependentPropertyInConfigFile(this, GET_MEMBER_NAME_CHECKED(URendererSettings, SingleLayerWaterVelocityOutputPass));
+					FProperty* VelocityProp = GetClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(URendererSettings, SingleLayerWaterVelocityOutputPass));
+					if (VelocityProp)
+					{
+						ExportValuesToConsoleVariables(VelocityProp);
+					}
+					UE_LOGF(LogTemp, Warning, "r.Water.SingleLayer.VelocityOutputPass set to 2 (base pass) because DepthPrepass is disabled.");
+				}
+			}
+		}
+
 		FixAntiAliasingOnShadingPathChange(PropertyChangedEvent);
 	}
 }
@@ -445,18 +466,6 @@ bool URendererSettings::CanEditChange(const FProperty* InProperty) const
 	if (!Super::CanEditChange(InProperty))
 	{
 		return false;
-	}
-
-	if ((InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(URendererSettings, bSupportSkinCacheShaders)))
-	{
-		//only allow DISABLE of skincache shaders if raytracing is also disabled as skincache is a dependency of raytracing.
-		return !bSupportSkinCacheShaders || !bEnableRayTracing;
-	}
-
-	// the bSkipCompilingGPUSkinVF setting can only be edited if the skin cache is on.
-	if ((InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(URendererSettings, bSkipCompilingGPUSkinVF)))
-	{
-		return bSupportSkinCacheShaders;
 	}
 
 	// the following settings can only be edited if ray tracing is enabled
@@ -506,9 +515,10 @@ bool URendererSettings::CanEditChange(const FProperty* InProperty) const
 
 void URendererSettings::CheckForMissingShaderModels()
 {
+	static bool bWarnedAboutMissingShaderModel = false;
 	// Don't show the SM6 toasts on non-Windows/Linux platforms to avoid confusion around platform requirements.
 #if PLATFORM_WINDOWS || PLATFORM_LINUX || PLATFORM_MAC
-	if (GIsEditor && (ShadowMapMethod == EShadowMapMethod::VirtualShadowMaps || bEnableRayTracing))
+	if (GIsEditor && (ShadowMapMethod == EShadowMapMethod::VirtualShadowMaps || bEnableRayTracing) && !bWarnedAboutMissingShaderModel)
 	{
 		auto CopySM6Format = [](const TCHAR* ShaderFormatName, const TArray<FString>& SrcArray, TArray<FString>& DstArray)
 		{
@@ -570,13 +580,18 @@ void URendererSettings::CheckForMissingShaderModels()
 
 		if (bProjectMissingD3DSM6 || bProjectMissingWindowsVulkanSM6 || bProjectMissingLinuxVulkanSM6 || bProjectMissingMacSM6)
 		{
-			auto DismissNotification = [this]()
+			bWarnedAboutMissingShaderModel = true;
+
+			auto DismissNotification = [This = TStrongObjectPtr(this)]
 			{
-				if (TSharedPtr<SNotificationItem> NotificationPin = ShaderModelNotificationPtr.Pin())
+				if (URendererSettings* Settings = This.Get())
 				{
-					NotificationPin->SetCompletionState(SNotificationItem::CS_None);
-					NotificationPin->ExpireAndFadeout();
-					ShaderModelNotificationPtr.Reset();
+					if (TSharedPtr<SNotificationItem> NotificationPin = Settings->ShaderModelNotificationPtr.Pin())
+					{
+						NotificationPin->SetCompletionState(SNotificationItem::CS_None);
+						NotificationPin->ExpireAndFadeout();
+						Settings->ShaderModelNotificationPtr.Reset();
+					}
 				}
 			};
 

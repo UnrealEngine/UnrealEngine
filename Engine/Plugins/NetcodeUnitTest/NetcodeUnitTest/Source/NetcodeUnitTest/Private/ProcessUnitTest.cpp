@@ -521,7 +521,7 @@ void UProcessUnitTest::PollProcessOutput()
 
 				if (bPartialRead)
 				{
-					UE_LOG(NetCodeTestNone, Log, TEXT("%s"), *PartialLog);
+					UE_LOGF(NetCodeTestNone, Log, "%ls", *PartialLog);
 				}
 
 				for (int LineIdx=0; LineIdx<LogLines.Num(); LineIdx++)
@@ -544,7 +544,7 @@ void UProcessUnitTest::PollProcessOutput()
 						}
 					}
 
-					UE_LOG(NetCodeTestNone, Log, TEXT("%s%s"), *CurHandle->LogPrefix, *CurLine);
+					UE_LOGF(NetCodeTestNone, Log, "%ls%ls", *CurHandle->LogPrefix, *CurLine);
 				}
 
 				GPrintLogCategory = bOldPrintLogCategory;

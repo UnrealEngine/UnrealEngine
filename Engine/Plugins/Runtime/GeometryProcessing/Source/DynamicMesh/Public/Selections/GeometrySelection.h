@@ -149,6 +149,9 @@ struct FGeometrySelection
 	/** Set of selected items/elements */
 	TSet<uint64> Selection;
 
+	/** Map of soft selected vertices and their weights*/
+	TMap<uint64, double> SoftSelectedVertices;
+	
 	/**
 	 * @return true if Selection is empty
 	 */
@@ -197,6 +200,20 @@ struct FGeometrySelection
 	bool IsSameType(const FGeometrySelection& OtherSelection) const
 	{
 		return ElementType == OtherSelection.ElementType && TopologyType == OtherSelection.TopologyType;
+	}
+
+	/**
+	 * @return a FGeometrySelection containing the soft selected vertices
+	 */
+	FGeometrySelection GetSoftSelectedVertices() const
+	{
+		FGeometrySelection Result;
+		Result.TopologyType = TopologyType;
+		Result.ElementType = EGeometryElementType::Vertex;
+
+		SoftSelectedVertices.GetKeys(Result.Selection);
+	
+		return Result;
 	}
 };
 
@@ -308,8 +325,6 @@ struct FGeometrySelectionUpdateResult
 
 	FGeometrySelectionDelta SelectionDelta;
 };
-
-
 
 /**
  * FGeometrySelectionEditor is a utility/helper class used for modifying

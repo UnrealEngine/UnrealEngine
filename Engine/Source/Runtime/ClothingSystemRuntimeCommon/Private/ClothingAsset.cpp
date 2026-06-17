@@ -41,63 +41,97 @@
 //==============================================================================
 
 #if WITH_EDITOR
-void ClothingAssetUtils::UnbindFromSkeletalMesh(const UClothingAssetBase& Asset, USkeletalMesh& SkeletalMesh)
+void ClothingAssetUtils::UnbindFromSkeletalMesh(const UClothingAssetBase& Asset, USkeletalMesh& SkeletalMesh, const int32 MeshLodIndex, const int32 LodSectionIndex)
 {
-	if (HasAnyMeshClothingAssetBindings(&SkeletalMesh))
+	FSkeletalMeshModel* const Mesh = SkeletalMesh.GetImportedModel();
+	if (!Mesh)
 	{
-		FScopedSkeletalMeshPostEditChange SkeletalMeshPostEditChange(&SkeletalMesh);
-
-		if (const FSkeletalMeshModel* const Mesh = SkeletalMesh.GetImportedModel())
-		{
-			const int32 NumLods = Mesh->LODModels.Num();
-			for (int32 LodIndex = 0; LodIndex < NumLods; ++LodIndex)
-			{
-				UnbindFromSkeletalMesh(Asset, SkeletalMesh, LodIndex);
-			}
-		}
+		UE_LOGF(LogClothingAsset, Warning,
+			"UnbindFromSkeletalMesh: Failed to unbind Clothing Data [%ls] from Skeletal Mesh [%ls], the Skeletal Mesh imported model doesn't exist.",
+			*Asset.GetName(),
+			*SkeletalMesh.GetName());
+		return;
 	}
-}
 
-void ClothingAssetUtils::UnbindFromSkeletalMesh(const UClothingAssetBase& Asset, USkeletalMesh& SkeletalMesh, const int32 MeshLodIndex)
-{
-	if (HasAnyLodMeshClothingAssetBindings(&SkeletalMesh, MeshLodIndex))
+	int32 StartMeshLodIndex = 0;
+	int32 EndMeshLodIndex = -1;
+	if (MeshLodIndex == INDEX_NONE)
 	{
-		FSkeletalMeshModel* const Mesh = SkeletalMesh.GetImportedModel();
-		if (!Mesh || !Mesh->LODModels.IsValidIndex(MeshLodIndex))
+		EndMeshLodIndex += Mesh->LODModels.Num();
+	}
+	else if (Mesh->LODModels.IsValidIndex(MeshLodIndex))
+	{
+		StartMeshLodIndex = EndMeshLodIndex = MeshLodIndex;
+	}
+	else
+	{
+		UE_LOGF(LogClothingAsset, Warning,
+			"UnbindFromSkeletalMesh: Failed to unbind Clothing Data [%ls] from Skeletal Mesh [%ls], LOD%d doesn't exist.",
+			*Asset.GetName(),
+			*SkeletalMesh.GetName(),
+			MeshLodIndex);
+		return;
+	}
+
+	bool bChangedMesh = false;
+	ON_SCOPE_EXIT  // If the mesh changed we need to re-register any components that use it to reflect the changes
 		{
-			UE_LOG(LogClothingAsset, Warning, TEXT("Failed to remove clothing asset [%s] from mesh LOD%d as that LOD doesn't exist."),
+			if (bChangedMesh)
+			{
+				FScopedSkeletalMeshPostEditChange SkeletalMeshPostEditChange(&SkeletalMesh);
+			}
+		};
+	for (int32 LodIndex = StartMeshLodIndex; LodIndex <= EndMeshLodIndex; ++LodIndex)
+	{
+		FSkeletalMeshLODModel& LodModel = Mesh->LODModels[LodIndex];
+
+		int32 StartLodSectionIndex = 0;
+		int32 EndLodSectionIndex = -1;
+
+		if (MeshLodIndex == INDEX_NONE || LodSectionIndex == INDEX_NONE)
+		{
+			EndLodSectionIndex += LodModel.Sections.Num();
+		}
+		else if (LodModel.Sections.IsValidIndex(LodSectionIndex))
+		{
+			StartLodSectionIndex = EndLodSectionIndex = LodSectionIndex;
+		}
+		else
+		{
+			UE_LOGF(LogClothingAsset, Warning,
+				"UnbindFromSkeletalMesh: Failed to unbind Clothing Data [%ls] from Skeletal Mesh [%ls], LOD%d section %d doesn't exist.",
 				*Asset.GetName(),
-				MeshLodIndex);
+				*SkeletalMesh.GetName(),
+				MeshLodIndex,
+				LodSectionIndex);
 			return;
 		}
 
-		bool bChangedMesh = false;
-		FSkeletalMeshLODModel& LodModel = Mesh->LODModels[MeshLodIndex];
-
-		for (int32 SectionIdx = LodModel.Sections.Num() - 1; SectionIdx >= 0; --SectionIdx)
+		for (int32 SectionIndex = EndLodSectionIndex; SectionIndex >= StartLodSectionIndex; --SectionIndex)
 		{
-			FSkelMeshSection& Section = LodModel.Sections[SectionIdx];
+			FSkelMeshSection& Section = LodModel.Sections[SectionIndex];
 			if (Section.HasClothingData() && Section.ClothingData.AssetGuid == Asset.GetAssetGuid())
 			{
 				// Don't do this when in async task, this should have been done before initiating the build
-				if (IsInGameThread())
+				if (IsInGameThread() && !bChangedMesh)
 				{
 					SkeletalMesh.PreEditChange(nullptr);
 				}
 
 				// Log the LOD bias mapping data that will be removed
-				for (int32 LodIndex = 0; LodIndex < MeshLodIndex; ++LodIndex)
+				for (int32 BiasLodIndex = 0; BiasLodIndex < LodIndex; ++BiasLodIndex)
 				{
-					const int32 LODBias = MeshLodIndex - LodIndex;
+					const int32 LodBias = LodIndex - BiasLodIndex;
 
-					UE_CLOG(Section.ClothMappingDataLODs.IsValidIndex(LODBias) && Section.ClothMappingDataLODs[LODBias].Num(),
-						LogClothingAsset, Verbose, TEXT("Removed deformer data for [%s/%s], section %d LODBias = %d, render mesh LOD = %d, sim mesh LOD = %d"),
+					UE_CLOGF(Section.ClothMappingDataLODs.IsValidIndex(LodBias) && Section.ClothMappingDataLODs[LodBias].Num(),
+						LogClothingAsset, Verbose,
+						"Removed deformer data for [%ls/%ls], section %d LOD bias = %d, render mesh LOD = %d, sim mesh LOD = %d",
 						*SkeletalMesh.GetName(),
 						*Asset.GetName(),
-						SectionIdx,
-						LODBias,
-						MeshLodIndex,
-						LodIndex);
+						SectionIndex,
+						LodBias,
+						LodIndex,
+						BiasLodIndex);
 				}
 
 				Section.ClothingData.AssetGuid = FGuid();
@@ -113,17 +147,10 @@ void ClothingAssetUtils::UnbindFromSkeletalMesh(const UClothingAssetBase& Asset,
 				}
 
 				// Clear all remaining LOD bias mapping data from other LODs that relied on this section
-				ClothingAssetUtils::ClearLODBiasMappings(SkeletalMesh, MeshLodIndex, SectionIdx);
+				ClothingAssetUtils::ClearLODBiasMappings(SkeletalMesh, LodIndex, SectionIndex);
 
 				bChangedMesh = true;
 			}
-		}
-
-		// If the mesh changed we need to re-register any components that use it to reflect the changes
-		if (bChangedMesh)
-		{
-			//Register the scope post edit change
-			FScopedSkeletalMeshPostEditChange SkeletalMeshPostEditChange(&SkeletalMesh);
 		}
 	}
 }
@@ -213,6 +240,225 @@ void ClothingAssetUtils::GetAllLodMeshClothingAssetBindings(const USkeletalMesh*
 	}
 }
 
+void ClothingAssetUtils::UpdateLODBiasMappings(
+	const UClothingAssetBase& Asset,
+	const USkeletalMesh* SkeletalMesh,
+	const int32 UpdatedLODIndex,
+	const int32 SectionIndex,
+	const bool bSmoothTransition,
+	const bool bUseMultipleInfluences,
+	const float SkinningKernelRadius)
+{
+	check(SkeletalMesh);
+	check(UpdatedLODIndex >= 0);
+
+	FSkeletalMeshModel* const SkeletalMeshModel = SkeletalMesh->GetImportedModel();
+	check(SkeletalMeshModel);
+
+	const bool bAddMappingsToAnyLOD = (SkeletalMesh->GetClothLODBiasMode() == EClothLODBiasMode::MappingsToAnyLOD);
+	const bool bAddMappingsToMinLOD = (SkeletalMesh->GetClothLODBiasMode() == EClothLODBiasMode::MappingsToMinLOD && SkeletalMesh->GetRayTracingMinLOD() > 0);
+
+	TIndirectArray<FSkeletalMeshLODModel>& LODModels = SkeletalMeshModel->LODModels;
+
+	// Render mesh desc helper lambda
+	TArray<FVector3f> RenderPositions;
+	TArray<FVector3f> RenderNormals;
+	TArray<FVector3f> RenderTangents;
+	TArray<uint32> RenderIndices;
+
+	auto PrepareDeformerTargetDescriptor = [&LODModels, &RenderPositions, &RenderNormals, &RenderTangents, &RenderIndices](
+			int32 LODIndex,
+			int32 SectionIndex) -> ClothingMeshUtils::ClothMeshDesc
+		{
+			FSkeletalMeshLODModel& LODModel = LODModels[LODIndex];
+			FSkelMeshSection& Section = LODModel.Sections[SectionIndex];
+
+			RenderPositions.Reset(Section.SoftVertices.Num());
+			RenderNormals.Reset(Section.SoftVertices.Num());
+			RenderTangents.Reset(Section.SoftVertices.Num());
+
+			for (const FSoftSkinVertex& SoftSkinVertex : Section.SoftVertices)
+			{
+				RenderPositions.Add(SoftSkinVertex.Position);
+				RenderNormals.Add(SoftSkinVertex.TangentZ);
+				RenderTangents.Add(SoftSkinVertex.TangentX);
+			}
+
+			const TConstArrayView<uint32> Indices = TConstArrayView<uint32>(LODModel.IndexBuffer).Slice(Section.BaseIndex, Section.NumTriangles * 3);
+
+			RenderIndices.Reset(Section.NumTriangles * 3);
+			for (uint32 VertexIndex : Indices)
+			{
+				RenderIndices.Add(VertexIndex - Section.BaseVertexIndex);
+			}
+
+			return ClothingMeshUtils::ClothMeshDesc(RenderPositions, RenderNormals, RenderTangents, RenderIndices);
+		};
+
+	// Cloth sim mesh and max distance helper lambda
+	TArray<FVector3f> SimPositions;
+	TArray<uint32> SimIndices;
+	FPointWeightMap SimMaxDistances;
+
+	auto PrepareDeformerSourceDescriptor = [&SimPositions, &SimIndices, &SimMaxDistances](
+			const UClothingAssetBase& ClothingAsset,
+			const int32 LODIndex,
+			FPointWeightMap*& OutMaxDistances) -> ClothingMeshUtils::ClothMeshDesc
+		{
+			TArray<float> TempMaxDistances;
+			ClothingAsset.GetSimulationMesh(LODIndex, SimPositions, SimIndices, TempMaxDistances);
+			if (TempMaxDistances.Num() == SimPositions.Num())
+			{
+				SimMaxDistances.Values = MoveTemp(TempMaxDistances);
+				OutMaxDistances = &SimMaxDistances;
+			}
+			else
+			{
+				OutMaxDistances = nullptr;  // Null max distance will safely disable smoothing transition calculations
+			}
+			return ClothingMeshUtils::ClothMeshDesc(SimPositions, SimIndices);  // Calculate averaged normals
+		};
+
+	// Get the min and max LODs that might be affected by LOD bias and update other sections' bias with this LOD section
+	int32 MinLOD = 0;
+	int32 MaxLOD = 0;
+
+	if (bAddMappingsToAnyLOD)
+	{
+		MinLOD = UpdatedLODIndex + 1;
+		MaxLOD = LODModels.Num() - 1;
+	}
+	else
+	{
+		const int32 RayTracingMinLOD = SkeletalMesh->GetRayTracingMinLOD();
+		if (bAddMappingsToMinLOD && LODModels.IsValidIndex(RayTracingMinLOD))
+		{
+			MinLOD = MaxLOD = RayTracingMinLOD;
+		}
+	}
+	if (UpdatedLODIndex < MinLOD && MinLOD <= MaxLOD)
+	{
+		// Prepare the deformer source (simulation) mesh descriptor
+		FPointWeightMap* MaxDistances;
+		const ClothingMeshUtils::ClothMeshDesc SourceMesh = PrepareDeformerSourceDescriptor(Asset, UpdatedLODIndex, MaxDistances);
+
+		// Generate the mappings for this section at the various LODs using the current simulation mesh
+		// so that higher LODs have something to map to when raytracing bias is active and a higher LOD is rendered
+		for (int32 LODIndex = MinLOD; LODIndex <= MaxLOD; ++LODIndex)
+		{
+			FSkeletalMeshLODModel& LODModel = LODModels[LODIndex];  // Note that the section LOD being updated here is the biased (raytraced) section LOD, not the UpdatedLODIndex which is done in the second loop below
+
+			if (!LODModel.Sections.IsValidIndex(SectionIndex))
+			{
+				continue;
+			}
+
+			FSkelMeshSection& Section = LODModel.Sections[SectionIndex];
+
+			if (!Section.HasClothingData())  // Note it doesn't matter if this section has a different asset at this point, only that the shader will want to access the clothing data
+			{
+				continue;  // This LOD section won't render clothing and therefore can be skipped as it won't ever need mappings
+			}
+
+			// Update bias mapping to the newly updated LOD index
+			const int32 LODBias = LODIndex - UpdatedLODIndex;
+			check(LODBias > 0);
+
+			Section.ClothMappingDataLODs.SetNum(FMath::Max(LODBias + 1, Section.ClothMappingDataLODs.Num()));
+
+			TArray<FMeshToMeshVertData>& MeshToMeshData = Section.ClothMappingDataLODs[LODBias];
+			MeshToMeshData.Reset();
+
+			// Prepare the deformer target (render) mesh descriptor
+			const ClothingMeshUtils::ClothMeshDesc TargetMesh = PrepareDeformerTargetDescriptor(LODIndex, SectionIndex);
+
+			// Generate the missing bias mapping data
+			ClothingMeshUtils::GenerateMeshToMeshVertData(
+				MeshToMeshData,
+				TargetMesh,
+				SourceMesh,
+				MaxDistances,
+				bSmoothTransition,
+				bUseMultipleInfluences,
+				SkinningKernelRadius);
+
+			UE_LOGF(LogClothingAsset, Verbose, "Added deformer data for [%ls/%ls], section %d, LODBias = %d, render mesh LOD = %d, sim mesh LOD = %d",
+				*SkeletalMesh->GetName(),
+				*Asset.GetName(),
+				SectionIndex,
+				LODBias,
+				LODIndex,
+				UpdatedLODIndex);
+		}
+	}
+
+	// Update this LOD section bias mappings that didn't get setup since there weren't no cloth attached to it yet
+	if (bAddMappingsToAnyLOD || (bAddMappingsToMinLOD && UpdatedLODIndex == SkeletalMesh->GetRayTracingMinLOD()))
+	{
+		FSkeletalMeshLODModel& LODModel = LODModels[UpdatedLODIndex];  // Note that the section LOD being updated here is the UpdatedLODIndex
+		FSkelMeshSection& Section = LODModel.Sections[SectionIndex];   // not the biased (raytraced) section LOD which is done in the first loop above
+		check(Section.HasClothingData());
+
+		// Prepare the deformer target (render) mesh descriptor
+		const ClothingMeshUtils::ClothMeshDesc TargetMesh = PrepareDeformerTargetDescriptor(UpdatedLODIndex, SectionIndex);
+
+		// Iterate through all the LOD that could be rendered and need this source LOD to be raytraced
+		for (int32 LODIndex = 0; LODIndex < UpdatedLODIndex; ++LODIndex)
+		{
+			FSkeletalMeshLODModel& SourceLODModel = LODModels[LODIndex];
+
+			if (!SourceLODModel.Sections.IsValidIndex(SectionIndex))
+			{
+				continue;
+			}
+
+			FSkelMeshSection& SourceSection = SourceLODModel.Sections[SectionIndex];
+
+			// Locate the deformer's source (simulation) cloth asset, since it could be a different cloth asset.
+			const UClothingAssetBase* const ClothingAsset = SkeletalMesh->GetClothingAsset(SourceSection.ClothingData.AssetGuid);
+			if (!ClothingAsset)
+			{
+				UE_LOGF(LogClothingAsset, Warning, "Incomplete raytracing cloth LOD bias mappings generation on [%ls/%ls], section %d, LOD %d due to no clothing data set to LOD %d.",
+					*SkeletalMesh->GetName(),
+					*Asset.GetName(),
+					SectionIndex,
+					UpdatedLODIndex,
+					LODIndex);
+				continue;
+			}
+
+			// Prepare the deformer source (simulation) mesh descriptor
+			FPointWeightMap* MaxDistances;
+			const ClothingMeshUtils::ClothMeshDesc SourceMesh = PrepareDeformerSourceDescriptor(*ClothingAsset, LODIndex, MaxDistances);
+
+			// Update bias mapping for the updated LOD section
+			const int32 LODBias = UpdatedLODIndex - LODIndex;
+			check(LODBias > 0);
+
+			Section.ClothMappingDataLODs.SetNum(FMath::Max(LODBias + 1, Section.ClothMappingDataLODs.Num()));
+			TArray<FMeshToMeshVertData>& MeshToMeshData = Section.ClothMappingDataLODs[LODBias];
+			MeshToMeshData.Reset();
+
+			ClothingMeshUtils::GenerateMeshToMeshVertData(
+				MeshToMeshData,
+				TargetMesh,
+				SourceMesh,
+				MaxDistances,
+				bSmoothTransition,
+				bUseMultipleInfluences,
+				SkinningKernelRadius);
+
+			UE_LOGF(LogClothingAsset, Verbose, "Added deformer data for [%ls/%ls], section %d, LODBias = %d, render mesh LOD = %d, sim mesh LOD = %d",
+				*SkeletalMesh->GetName(),
+				*Asset.GetName(),
+				SectionIndex,
+				LODBias,
+				UpdatedLODIndex,
+				LODIndex);
+		}
+	}
+}
+
 // UE_DEPRECATED(5.7, "Unused low level function, will be removed or re-added as a member to FSkelMeshSection.")
 void ClothingAssetUtils::ClearSectionClothingData(FSkelMeshSection& Section)
 {
@@ -243,7 +489,7 @@ void ClothingAssetUtils::ClearLODBiasMappings(USkeletalMesh& SkeletalMesh, const
 
 						const UClothingAssetBase* const Asset = SkeletalMesh.GetClothingAsset(BiasSection.ClothingData.AssetGuid);
 
-						UE_LOG(LogClothingAsset, Verbose, TEXT("Removed deformer data for [%s/%s], section %d LODBias = %d, render mesh LOD = %d, sim mesh LOD = %d"),
+						UE_LOGF(LogClothingAsset, Verbose, "Removed deformer data for [%ls/%ls], section %d LODBias = %d, render mesh LOD = %d, sim mesh LOD = %d",
 							*SkeletalMesh.GetName(),
 							Asset ? *Asset->GetName() : TEXT("?"),
 							SectionIndex,
@@ -418,21 +664,7 @@ bool UClothingAssetCommon::BindToSkeletalMesh(
 		}
 	}
 	
-	// Verify number of bones against current capabilities
-	if(TempBoneMap.Num() > FGPUBaseSkinVertexFactory::GetMaxGPUSkinBones())
-	{
-		// Failed to apply as we've exceeded the number of bones we can skin
-		const FText Error = FText::Format(
-			LOCTEXT("Error_TooManyBones", "Failed to bind clothing asset {0} LOD{1} as this causes the section to require {2} bones. The maximum per section is currently {3}."), 
-			FText::FromString(GetName()), 
-			InAssetLodIndex, 
-			TempBoneMap.Num(), 
-			FGPUBaseSkinVertexFactory::GetMaxGPUSkinBones());
-		WarningNotification(Error);
-		return false;
-	}
-
-	// After verifying copy the new bone map to the section
+	// Copy the new bone map to the section
 	OriginalSection.BoneMap = TempBoneMap;
 
 	//Register the scope post edit change
@@ -489,7 +721,14 @@ bool UClothingAssetCommon::BindToSkeletalMesh(
 	if (InSkelMesh->GetSupportRayTracing())
 	{
 		check(LodMap[InMeshLodIndex] == InAssetLodIndex);  // UpdateLODBiasMappings relies on the LodMap being up to date
-		UpdateLODBiasMappings(InSkelMesh, InMeshLodIndex, InSectionIndex);
+		ClothingAssetUtils::UpdateLODBiasMappings(
+			*this,
+			InSkelMesh,
+			InMeshLodIndex,
+			InSectionIndex,
+			ClothLodData.bSmoothTransition,
+			ClothLodData.bUseMultipleInfluences,
+			ClothLodData.SkinningKernelRadius);
 	}
 
 	return true;
@@ -508,232 +747,79 @@ void UClothingAssetCommon::UpdateAllLODBiasMappings(USkeletalMesh* SkeletalMesh)
 	}
 
 	// Iterate through all source LODs with cloth that could lead to upper (raytraced) sections needing some additional mapping
-	TIndirectArray<FSkeletalMeshLODModel>& LODModels = SkeletalMesh->GetImportedModel()->LODModels;
+	TIndirectArray<FSkeletalMeshLODModel>& LODModels = SkeletalMeshModel->LODModels;
 
 	for (int32 LODIndex = LODModels.Num() - 1; LODIndex >= 0; --LODIndex)  // Iterate in reverse order to allow shrinking the mapping array first
 	{
-		// Go through all sections to find the one(s?) that uses this cloth asset and clear the existing bias mappings
-		TArray<FSkelMeshSection>& Sections = LODModels[LODIndex].Sections;
-		
-		for (int32 SectionIndex = 0; SectionIndex < Sections.Num(); ++SectionIndex)
+		if (LodMap.IsValidIndex(LODIndex) && LodData.IsValidIndex(LodMap[LODIndex]))
 		{
-			if (Sections[SectionIndex].ClothingData.AssetGuid == GetAssetGuid())
-			{
-				Sections[SectionIndex].ClothMappingDataLODs.SetNum(1);  // Only keep ClothMappingDataLODs[0] that is the same LOD mapping to remove LOD bias mappings
+			const FClothLODDataCommon& ClothLodData = LodData[LodMap[LODIndex]];
 
-				if (SkeletalMesh->GetSupportRayTracing())
+			// Go through all sections to find the one(s?) that uses this cloth asset and clear the existing bias mappings
+			TArray<FSkelMeshSection>& Sections = LODModels[LODIndex].Sections;
+		
+			for (int32 SectionIndex = 0; SectionIndex < Sections.Num(); ++SectionIndex)
+			{
+				if (Sections[SectionIndex].ClothingData.AssetGuid == GetAssetGuid())
 				{
-					UpdateLODBiasMappings(SkeletalMesh, LODIndex, SectionIndex);  // Updates the upper LODs mappings of the specified section from this LODIndex
+					Sections[SectionIndex].ClothMappingDataLODs.SetNum(1);  // Only keep ClothMappingDataLODs[0] that is the same LOD mapping to remove LOD bias mappings
+
+					if (SkeletalMesh->GetSupportRayTracing())  // This conditional is inside the loop so that the SetNum(1) can removed the unused bias mappings
+					{
+						// Updates the upper LODs mappings of the specified section from this LODIndex
+						ClothingAssetUtils::UpdateLODBiasMappings(
+							*this,
+							SkeletalMesh,
+							LODIndex,
+							SectionIndex,
+							ClothLodData.bSmoothTransition,
+							ClothLodData.bUseMultipleInfluences,
+							ClothLodData.SkinningKernelRadius);
+					}
 				}
 			}
 		}
 	}
 }
 
-void UClothingAssetCommon::UpdateLODBiasMappings(const USkeletalMesh* SkeletalMesh, int32 UpdatedLODIndex, int32 SectionIndex)
+void UClothingAssetCommon::GetSimulationMesh(const int32 InMeshLodIndex, TArray<FVector3f>& OutPositions, TArray<uint32>& OutIndices, TArray<float>& OutMaxDistances)const
 {
-	check(SkeletalMesh);
-	check(UpdatedLODIndex >= 0);
-	
-	FSkeletalMeshModel* const SkeletalMeshModel = SkeletalMesh->GetImportedModel();
-	check(SkeletalMeshModel);
+	OutPositions.Reset();
+	OutIndices.Reset();
+	OutMaxDistances.Reset();
 
-	const bool bAddMappingsToAnyLOD = (SkeletalMesh->GetClothLODBiasMode() == EClothLODBiasMode::MappingsToAnyLOD);
-	const bool bAddMappingsToMinLOD = (SkeletalMesh->GetClothLODBiasMode() == EClothLODBiasMode::MappingsToMinLOD && SkeletalMesh->GetRayTracingMinLOD() > 0);
-
-	TIndirectArray<FSkeletalMeshLODModel>& LODModels = SkeletalMeshModel->LODModels;
-
-	TArray<FVector3f> RenderPositions;
-	TArray<FVector3f> RenderNormals;
-	TArray<FVector3f> RenderTangents;
-	TArray<uint32> RenderIndices;
-
-	auto PrepareDeformerTargetDescriptor = [&LODModels, &RenderPositions, &RenderNormals, &RenderTangents, &RenderIndices](int32 LODIndex, int32 SectionIndex)
+	if (LodMap.IsValidIndex(InMeshLodIndex) && LodData.IsValidIndex(LodMap[InMeshLodIndex]))
 	{
-		FSkeletalMeshLODModel& LODModel = LODModels[LODIndex];
-		FSkelMeshSection& Section = LODModel.Sections[SectionIndex];
+		const FClothPhysicalMeshData& PhysicalMeshData = LodData[LodMap[InMeshLodIndex]].PhysicalMeshData;
 
-		RenderPositions.Reset(Section.SoftVertices.Num());
-		RenderNormals.Reset(Section.SoftVertices.Num());
-		RenderTangents.Reset(Section.SoftVertices.Num());
-
-		for (const FSoftSkinVertex& SoftSkinVertex : Section.SoftVertices)
+		OutPositions = PhysicalMeshData.Vertices;
+		OutIndices = PhysicalMeshData.Indices;
+		if (const FPointWeightMap* const MaxDistances = PhysicalMeshData.FindWeightMap(EWeightMapTargetCommon::MaxDistance);
+			MaxDistances && MaxDistances->Num() == OutPositions.Num())
 		{
-			RenderPositions.Add(SoftSkinVertex.Position);
-			RenderNormals.Add(SoftSkinVertex.TangentZ);
-			RenderTangents.Add(SoftSkinVertex.TangentX);
-		}
-
-		const TConstArrayView<uint32> Indices = TConstArrayView<uint32>(LODModel.IndexBuffer).Slice(Section.BaseIndex, Section.NumTriangles * 3);
-
-		RenderIndices.Reset(Section.NumTriangles * 3);
-		for (uint32 VertexIndex : Indices)
-		{
-			RenderIndices.Add(VertexIndex - Section.BaseVertexIndex);
-		}
-
-		return ClothingMeshUtils::ClothMeshDesc(RenderPositions, RenderNormals, RenderTangents, RenderIndices);
-	};
-
-	// Get the min and max LODs that might be affected by LOD bias and update other sections' bias with this LOD section
-	int32 MinLOD = 0;
-	int32 MaxLOD = 0;
-	
-	if (bAddMappingsToAnyLOD)
-	{
-		MinLOD = UpdatedLODIndex + 1;
-		MaxLOD = LODModels.Num() - 1;
-	}
-	else if (bAddMappingsToMinLOD)
-	{
-		MinLOD = MaxLOD = SkeletalMesh->GetRayTracingMinLOD();
-	}
-
-	if (UpdatedLODIndex < MinLOD && MinLOD <= MaxLOD)
-	{
-		// Prepare the deformer source (simulation) mesh descriptor
-		const FClothLODDataCommon& ClothLodData = LodData[LodMap[UpdatedLODIndex]];
-		const ClothingMeshUtils::ClothMeshDesc SourceMesh(ClothLodData.PhysicalMeshData.Vertices, ClothLodData.PhysicalMeshData.Indices);  // Calculate averaged normals
-
-		// Retrieve max distance mask
-		const FPointWeightMap* const MaxDistances = ClothLodData.PhysicalMeshData.FindWeightMap(EWeightMapTargetCommon::MaxDistance);
-
-		// Iterate through all deformer target (render) mesh sections
-		for (int32 LODIndex = MinLOD; LODIndex <= MaxLOD; ++LODIndex)
-		{
-			FSkeletalMeshLODModel& LODModel = LODModels[LODIndex];  // Note that the section LOD being updated here is the biased (raytraced) section LOD, not the UpdatedLODIndex which is done in the second loop below
-
-			if (!LODModel.Sections.IsValidIndex(SectionIndex))
-			{
-				continue;
-			}
-
-			FSkelMeshSection& Section = LODModel.Sections[SectionIndex];
-
-			if (!Section.HasClothingData())
-			{
-				continue;  // This LOD section won't render clothing and therefore can be skipped as it won't ever need mappings
-			}
-
-			// Update bias mapping to the newly updated LOD index
-			const int32 LODBias = LODIndex - UpdatedLODIndex;
-			check(LODBias > 0);
-
-			Section.ClothMappingDataLODs.SetNum(FMath::Max(LODBias + 1, Section.ClothMappingDataLODs.Num()));
-
-			TArray<FMeshToMeshVertData>& MeshToMeshData = Section.ClothMappingDataLODs[LODBias];
-			MeshToMeshData.Reset();
-
-			// Prepare the deformer target (render) mesh descriptor
-			const ClothingMeshUtils::ClothMeshDesc TargetMesh = PrepareDeformerTargetDescriptor(LODIndex, SectionIndex);
-
-			// Generate the missing bias mapping data
-			ClothingMeshUtils::GenerateMeshToMeshVertData(MeshToMeshData, TargetMesh, SourceMesh, MaxDistances,
-				ClothLodData.bSmoothTransition, ClothLodData.bUseMultipleInfluences, ClothLodData.SkinningKernelRadius);
-
-			UE_LOG(LogClothingAsset, Verbose, TEXT("Added deformer data for [%s/%s], section %d, LODBias = %d, render mesh LOD = %d, sim mesh LOD = %d"),
-				*SkeletalMesh->GetName(),
-				*GetName(),
-				SectionIndex,
-				LODBias,
-				LODIndex,
-				UpdatedLODIndex);
-		}
-	}
-
-	// Update this LOD section bias mappings that didn't get setup since there weren't no cloth attached to it yet
-	if (bAddMappingsToAnyLOD || (bAddMappingsToMinLOD && UpdatedLODIndex == SkeletalMesh->GetRayTracingMinLOD()))
-	{
-		FSkeletalMeshLODModel& LODModel = LODModels[UpdatedLODIndex];  // Note that the section LOD being updated here is the UpdatedLODIndex, not the biased (raytraced) section LOD  which is done in the first loop above
-		FSkelMeshSection& Section = LODModel.Sections[SectionIndex];
-		check(Section.HasClothingData());
-
-		// Prepare the deformer target (render) mesh descriptor
-		const ClothingMeshUtils::ClothMeshDesc TargetMesh = PrepareDeformerTargetDescriptor(UpdatedLODIndex, SectionIndex);
-
-		// Iterate through all the LOD that could be rendered and need this source LOD to be raytraced
-		for (int32 LODIndex = 0; LODIndex < UpdatedLODIndex; ++LODIndex)
-		{
-			FSkeletalMeshLODModel& SourceLODModel = LODModels[LODIndex];
-
-			if (!SourceLODModel.Sections.IsValidIndex(SectionIndex))
-			{
-				continue;
-			}
-
-			FSkelMeshSection& SourceSection = SourceLODModel.Sections[SectionIndex];
-
-			// Locate the deformer's source (simulation) cloth asset, since it could be a different cloth asset.
-			const UClothingAssetCommon* const ClothingAsset = Cast<UClothingAssetCommon>(SkeletalMesh->GetClothingAsset(SourceSection.ClothingData.AssetGuid));
-
-			if (!ClothingAsset)
-			{
-				const FText Error = FText::Format(
-					LOCTEXT("Error_DifferentAsset", "Incomplete raytracing cloth LOD bias mappings generation on [{0}/{1}], section {2}, LOD {3} due to missing cloth asset at LOD {4}."),
-					FText::FromString(SkeletalMesh->GetName()),
-					FText::FromString(GetName()),
-					SectionIndex,
-					UpdatedLODIndex, 
-					LODIndex);
-				WarningNotification(Error);
-				continue;
-			}
-
-			// Prepare the deformer source (simulation) mesh descriptor
-			const FClothLODDataCommon& ClothLodData = ClothingAsset->LodData[LodMap[LODIndex]];
-			const ClothingMeshUtils::ClothMeshDesc SourceMesh(ClothLodData.PhysicalMeshData.Vertices, ClothLodData.PhysicalMeshData.Indices);  // Calculate averaged normals
-
-			// Retrieve max distance mask
-			const FPointWeightMap* const MaxDistances = ClothLodData.PhysicalMeshData.FindWeightMap(EWeightMapTargetCommon::MaxDistance);
-
-			// Update bias mapping for the updated LOD section
-			const int32 LODBias = UpdatedLODIndex - LODIndex;
-			check(LODBias > 0);
-
-			Section.ClothMappingDataLODs.SetNum(FMath::Max(LODBias + 1, Section.ClothMappingDataLODs.Num()));
-			TArray<FMeshToMeshVertData>& MeshToMeshData = Section.ClothMappingDataLODs[LODBias];
-			MeshToMeshData.Reset();
-
-			ClothingMeshUtils::GenerateMeshToMeshVertData(MeshToMeshData, TargetMesh, SourceMesh, MaxDistances,
-				ClothLodData.bSmoothTransition, ClothLodData.bUseMultipleInfluences, ClothLodData.SkinningKernelRadius);
-
-			UE_LOG(LogClothingAsset, Verbose, TEXT("Added deformer data for [%s/%s], section %d, LODBias = %d, render mesh LOD = %d, sim mesh LOD = %d"),
-				*SkeletalMesh->GetName(),
-				*GetName(),
-				SectionIndex,
-				LODBias,
-				UpdatedLODIndex,
-				LODIndex);
+			OutMaxDistances = MaxDistances->Values;
 		}
 	}
 }
 
-void UClothingAssetCommon::UnbindFromSkeletalMesh(USkeletalMesh* SkeletalMesh)
+void UClothingAssetCommon::UnbindFromSkeletalMesh(USkeletalMesh* InSkelMesh, const int32 InMeshLodIndex, const int32 InSectionIndex)
 {
-	// Clear the entire LOD map to allow for rebinding a new asset
-	for (int32& LodMapIndex : LodMap)
+	// Clear the LOD map entries to allow for rebinding a new asset
+	if (InMeshLodIndex == INDEX_NONE)
 	{
-		LodMapIndex = INDEX_NONE;  // Note: This must be done prior calling UnbindFromSkeletalMesh(), so that the info is correct when rebuilding the mesh
+		for (int32& LodMapIndex : LodMap)
+		{
+			LodMapIndex = INDEX_NONE;  // Note: This must be done prior calling UnbindFromSkeletalMesh(), so that the info is correct when rebuilding the mesh
+		}
 	}
-
-	// Unbind from the Skeletal Mesh
-	if (SkeletalMesh)
+	else if (LodMap.IsValidIndex(InMeshLodIndex))
 	{
-		ClothingAssetUtils::UnbindFromSkeletalMesh(*this, *SkeletalMesh);
-	}
-}
-
-void UClothingAssetCommon::UnbindFromSkeletalMesh(USkeletalMesh* SkeletalMesh, const int32 MeshLodIndex)
-{
-	// Clear the LOD map entry to allow for rebinding a new asset
-	if (LodMap.IsValidIndex(MeshLodIndex))
-	{
-		LodMap[MeshLodIndex] = INDEX_NONE;  // Note: This must be done prior calling UnbindFromSkeletalMesh(), so that the info is correct when rebuilding the mesh
+		LodMap[InMeshLodIndex] = INDEX_NONE;  // Note: This must be done prior calling UnbindFromSkeletalMesh(), so that the info is correct when rebuilding the mesh
 	}
 	// Unbind from the Skeletal Mesh
-	if (SkeletalMesh)
+	if (InSkelMesh)
 	{
-		ClothingAssetUtils::UnbindFromSkeletalMesh(*this, *SkeletalMesh, MeshLodIndex);
+		ClothingAssetUtils::UnbindFromSkeletalMesh(*this, *InSkelMesh, InMeshLodIndex, InSectionIndex);
 	}
 }
 
@@ -789,31 +875,33 @@ void UClothingAssetCommon::ApplyParameterMasks(bool bUpdateFixedVertData, bool b
 	
 	if (bUpdateFixedVertData && SkeletalMesh)
 	{
-		FSkeletalMeshModel* Resource = SkeletalMesh->GetImportedModel();
-		FScopedSkeletalMeshPostEditChange ScopedSkeletalMeshPostEditChange(SkeletalMesh);
-
-		SkeletalMesh->PreEditChange(nullptr);
-
-		for (FSkeletalMeshLODModel& LodModel : Resource->LODModels)
+		if (FSkeletalMeshModel* const Resource = SkeletalMesh->GetImportedModel())
 		{
-			for (FSkelMeshSection& Section : LodModel.Sections)
-			{
-				if (!Section.HasClothingData() || Cast<UClothingAssetCommon>(SkeletalMesh->GetClothingAsset(Section.ClothingData.AssetGuid)) != this)
-				{
-					continue;
-				}
-				const FClothLODDataCommon& LodDatum = LodData[Section.ClothingData.AssetLodIndex];
-				const FPointWeightMap* const MaxDistances = LodDatum.PhysicalMeshData.FindWeightMap(EWeightMapTargetCommon::MaxDistance);
+			FScopedSkeletalMeshPostEditChange ScopedSkeletalMeshPostEditChange(SkeletalMesh);
 
-				for (TArray<FMeshToMeshVertData>& ClothMappingData : Section.ClothMappingDataLODs)
+			SkeletalMesh->PreEditChange(nullptr);
+
+			for (FSkeletalMeshLODModel& LodModel : Resource->LODModels)
+			{
+				for (FSkelMeshSection& Section : LodModel.Sections)
 				{
-					ClothingMeshUtils::ComputeVertexContributions(ClothMappingData, MaxDistances, LodDatum.bSmoothTransition, LodDatum.bUseMultipleInfluences);
+					if (!Section.HasClothingData() || Cast<UClothingAssetCommon>(SkeletalMesh->GetClothingAsset(Section.ClothingData.AssetGuid)) != this)
+					{
+						continue;
+					}
+					const FClothLODDataCommon& LodDatum = LodData[Section.ClothingData.AssetLodIndex];
+					const FPointWeightMap* const MaxDistances = LodDatum.PhysicalMeshData.FindWeightMap(EWeightMapTargetCommon::MaxDistance);
+
+					for (TArray<FMeshToMeshVertData>& ClothMappingData : Section.ClothMappingDataLODs)
+					{
+						ClothingMeshUtils::ComputeVertexContributions(ClothMappingData, MaxDistances, LodDatum.bSmoothTransition, LodDatum.bUseMultipleInfluences);
+					}
 				}
 			}
-		}
-		if (bInvalidateDerivedDataCache)  // We must always dirty the DDC key unless previewing
-		{
-			SkeletalMesh->InvalidateDeriveDataCacheGUID();
+			if (bInvalidateDerivedDataCache)  // We must always dirty the DDC key unless previewing
+			{
+				SkeletalMesh->InvalidateDeriveDataCacheGUID();
+			}
 		}
 	}
 }
@@ -899,6 +987,22 @@ void UClothingAssetCommon::PostEditUndo()
 			}
 		}
 	}
+}
+
+TArray<TPair<FText, FText>> UClothingAssetCommon::GetStats() const
+{
+	TArray<TPair<FText, FText>> Stats;
+
+	for (int32 LodIndex = 0; LodIndex < LodData.Num(); ++LodIndex)
+	{
+		Stats.Emplace(FText::Format(LOCTEXT("LodIndexLabel", "LOD {0}"), FText::AsNumber(LodIndex)), FText{});
+		const FClothPhysicalMeshData& PhysMeshData = LodData[LodIndex].PhysicalMeshData;
+		Stats.Emplace(LOCTEXT("SimulVertexCount", "Simul Verts"), FText::AsNumber(PhysMeshData.Vertices.Num() - PhysMeshData.NumFixedVerts));
+		Stats.Emplace(LOCTEXT("FixedVertexCount", "Fixed Verts"), FText::AsNumber(PhysMeshData.NumFixedVerts));
+		Stats.Emplace(LOCTEXT("TriangleCount", "Sim Triangles"), FText::AsNumber(PhysMeshData.Indices.Num() / 3));
+		Stats.Emplace(LOCTEXT("MaxBoneWeights", "Bone Weights"), FText::AsNumber(PhysMeshData.MaxBoneWeights));
+	}
+	return Stats;
 }
 #endif // WITH_EDITOR
 
@@ -1151,17 +1255,17 @@ void UClothingAssetCommon::PostLoad()
 	if (ClothSimConfig_DEPRECATED)
 	{
 		ClothSimConfig_DEPRECATED->ConditionalPostLoad();  // PostLoad old configs before replacing them
-		ClothSimConfig_DEPRECATED->Rename(nullptr, nullptr, REN_DoNotDirty | REN_DontCreateRedirectors | REN_NonTransactional);  // Rename the config so that the name doesn't collide with the new config map name
+		ClothSimConfig_DEPRECATED->Rename(nullptr, nullptr, REN_DoNotDirty | REN_DontCreateRedirectors | REN_NonTransactional | REN_AllowPackageLinkerMismatch);  // Rename the config so that the name doesn't collide with the new config map name
 	}
 	if (ChaosClothSimConfig_DEPRECATED)
 	{
 		ChaosClothSimConfig_DEPRECATED->ConditionalPostLoad();  // PostLoad old configs before replacing them
-		ChaosClothSimConfig_DEPRECATED->Rename(nullptr, nullptr, REN_DoNotDirty | REN_DontCreateRedirectors | REN_NonTransactional);  // Rename the config so that the name doesn't collide with the new config map name
+		ChaosClothSimConfig_DEPRECATED->Rename(nullptr, nullptr, REN_DoNotDirty | REN_DontCreateRedirectors | REN_NonTransactional | REN_AllowPackageLinkerMismatch);  // Rename the config so that the name doesn't collide with the new config map name
 	}
 	if (ClothSharedSimConfig_DEPRECATED)
 	{
 		ClothSharedSimConfig_DEPRECATED->ConditionalPostLoad();  // PostLoad old configs before replacing them
-		ClothSharedSimConfig_DEPRECATED->Rename(nullptr, nullptr, REN_DoNotDirty | REN_DontCreateRedirectors | REN_NonTransactional);  // Rename the config so that the name doesn't collide with the new config map name
+		ClothSharedSimConfig_DEPRECATED->Rename(nullptr, nullptr, REN_DoNotDirty | REN_DontCreateRedirectors | REN_NonTransactional | REN_AllowPackageLinkerMismatch);  // Rename the config so that the name doesn't collide with the new config map name
 	}
 
 	if (AddClothConfigs())
@@ -1243,9 +1347,11 @@ void UClothingAssetCommon::PostLoad()
 		ClothingCachedDataFlags |= EClothingCachedDataFlagsCommon::Tethers;
 
 		// ReferenceBoneIndex is only required when rebinding the cloth.
-		USkeletalMesh* const OwnerMesh = CastChecked<USkeletalMesh>(GetOuter());
-		RefreshBoneMapping(OwnerMesh);
-		CalculateReferenceBoneIndex();
+		if (USkeletalMesh* const OwnerMesh = Cast<USkeletalMesh>(GetOuter()))
+		{
+			RefreshBoneMapping(OwnerMesh);
+			CalculateReferenceBoneIndex();
+		}
 	}
 
 	// After fixing the content, we are ready to call functions that rely on it
@@ -1436,7 +1542,7 @@ void UClothingAssetCommon::PropagateSharedConfigs(bool bMigrateSharedConfigToCon
 				// Fix the shared config outer if it is still a UClothingAssetCommon (the config must belong to the skeletal mesh, as it is shared between assets)
 				if (Cast<UClothingAssetCommon>(ClothSharedConfig->GetOuter()))
 				{
-					ClothSharedConfig->Rename(nullptr, SkeletalMesh, REN_DontCreateRedirectors | REN_NonTransactional);
+					ClothSharedConfig->Rename(nullptr, SkeletalMesh, REN_DontCreateRedirectors | REN_NonTransactional | REN_AllowPackageLinkerMismatch);
 				}
 
 				// Fix the shared config ownership, asset might have been copied and the shared config could still point to a different skeletal mesh
@@ -1554,6 +1660,33 @@ void UClothingAssetCommon::InvalidateFlaggedCachedData(EClothingCachedDataFlagsC
 int32 UClothingAssetCommon::AddNewLod()
 {
 	return LodData.AddDefaulted();
+}
+
+void UClothingAssetCommon::RemoveLastLod()
+{
+	const int32 LodIndex = LodData.Num() - 1;
+	if (LodIndex > 0)  // Can't remove LOD0
+	{
+		TOptional<FScopedSkeletalMeshPostEditChange> SkeletalMeshPostEditChange;
+		USkeletalMesh* const SkeletalMesh = Cast<USkeletalMesh>(GetOuter());
+		if (SkeletalMesh)
+		{
+			SkeletalMeshPostEditChange.Emplace(SkeletalMesh);
+		}
+
+		int32 MeshLodIndex;
+		while (LodMap.Find(LodIndex, MeshLodIndex))
+		{
+			LodMap[MeshLodIndex] = INDEX_NONE;  // Note: This must be done prior calling UnbindFromSkeletalMesh(), so that the info is correct when rebuilding the mesh
+
+			if (SkeletalMesh)
+			{
+				// Unbind from the Skeletal Mesh
+				ClothingAssetUtils::UnbindFromSkeletalMesh(*this, *SkeletalMesh, MeshLodIndex, INDEX_NONE);
+			}
+		}
+		LodData.RemoveAt(LodIndex, EAllowShrinking::Yes);
+	}
 }
 
 void UClothingAssetCommon::PostEditChangeChainProperty(FPropertyChangedChainEvent& ChainEvent)

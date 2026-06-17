@@ -309,7 +309,7 @@ TEST_CASE_NAMED(FTVariantEmplaceTest, "System::Core::Misc::TVariant::Emplace", "
 
 	Var.Emplace<FString>(TEXT("FOO"));
 	check(Var.IsType<FString>());
-	check(Var.Get<FString>() == FString{ TEXT("FOO") });
+	check(Var.Get<FString>() == FString{ "FOO" });
 
 }
 
@@ -527,7 +527,7 @@ TEST_CASE_NAMED(FTVariantSerializationTest, "System::Core::Misc::TVariant::Seria
 
 	Reader << VarData;
 	check(VarData.IsType<FString>());
-	check(VarData.Get<FString>() == FString(TEXT("Foo")));
+	check(VarData.Get<FString>() == FString("Foo"));
 
 }
 

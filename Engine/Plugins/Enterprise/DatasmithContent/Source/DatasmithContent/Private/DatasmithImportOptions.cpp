@@ -5,7 +5,6 @@
 #include "UObject/UnrealType.h"
 
 #include "HAL/FileManager.h"
-#include "Interfaces/IMainFrameModule.h"
 
 #include "Dom/JsonValue.h"
 #include "Dom/JsonObject.h"

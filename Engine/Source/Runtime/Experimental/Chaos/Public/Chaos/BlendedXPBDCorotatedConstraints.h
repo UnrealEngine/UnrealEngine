@@ -11,11 +11,10 @@
 
 namespace Chaos::Softs
 {
-	template <typename T, typename ParticleType>
-	class FBlendedXPBDCorotatedConstraints : public FXPBDCorotatedConstraints <T, ParticleType>
+	class FBlendedXPBDCorotatedTetrahedralConstraints : public FXPBDCorotatedTetrahedralConstraints
 	{
 
-		typedef FXPBDCorotatedConstraints<T, ParticleType> Base;
+		typedef FXPBDCorotatedTetrahedralConstraints Base;
 		using Base::MeshConstraints;
 		using Base::LambdaArray;
 		using Base::Measure;
@@ -25,66 +24,65 @@ namespace Chaos::Softs
 
 	public:
 		//this one only accepts tetmesh input and mesh
-		FBlendedXPBDCorotatedConstraints(
-			const ParticleType& InParticles,
+		FBlendedXPBDCorotatedTetrahedralConstraints(
+			const FSolverParticles& InParticles,
 			const TArray<TVector<int32, 4>>& InMesh,
 			const bool bRecordMetricIn = true,
-			const T& EMesh = (T)10.0,
-			const T& NuMesh = (T).3,
-			const T& InZeta = (T)1.
+			const FSolverReal& EMesh = (FSolverReal)10.0,
+			const FSolverReal& NuMesh = (FSolverReal).3,
+			const FSolverReal& InZeta = (FSolverReal)1.
 		)
 			: Base(InParticles, InMesh, bRecordMetricIn, EMesh, NuMesh), Zeta(InZeta)
 		{
-			if (Zeta < (T)0.) 
+			if (Zeta < (FSolverReal)0.) 
 			{
-				Zeta = (T)0.;
+				Zeta = (FSolverReal)0.;
 			}
-			if (Zeta > (T)1.) 
+			if (Zeta > (FSolverReal)1.) 
 			{
-				Zeta = (T)1.;
+				Zeta = (FSolverReal)1.;
 			}
 
-			C1Contribution.Init(TVec4<TVector<T, 3>>(TVector<T, 3>((T)0.)), InMesh.Num());
-			C2Contribution.Init(TVec4<TVector<T, 3>>(TVector<T, 3>((T)0.)), InMesh.Num());
+			C1Contribution.Init(TVec4<TVector<FSolverReal, 3>>(TVector<FSolverReal, 3>((FSolverReal)0.)), InMesh.Num());
+			C2Contribution.Init(TVec4<TVector<FSolverReal, 3>>(TVector<FSolverReal, 3>((FSolverReal)0.)), InMesh.Num());
 		}
 
 		//this one only accepts tetmesh input and mesh
-		FBlendedXPBDCorotatedConstraints(
-			const ParticleType& InParticles,
+		FBlendedXPBDCorotatedTetrahedralConstraints(
+			const FSolverParticles& InParticles,
 			const TArray<TVector<int32, 4>>& InMesh,
-			const TArray<T>& EMeshArray,
-			const T& NuMesh = (T).3,
+			const TArray<FSolverReal>& EMeshArray,
+			const FSolverReal& NuMesh = (FSolverReal).3,
 			const bool bRecordMetricIn = false,
-			const T& InZeta = (T)1.
+			const FSolverReal& InZeta = (FSolverReal)1.
 		)
 			: Base(InParticles, InMesh, EMeshArray, NuMesh, bRecordMetricIn), Zeta(InZeta)
 		{
-			if (Zeta < (T)0.)
+			if (Zeta < (FSolverReal)0.)
 			{
-				Zeta = (T)0.;
+				Zeta = (FSolverReal)0.;
 			}
-			if (Zeta > (T)1.)
+			if (Zeta > (FSolverReal)1.)
 			{
-				Zeta = (T)1.;
+				Zeta = (FSolverReal)1.;
 			}
 
-			C1Contribution.Init(TVec4<TVector<T, 3>>(TVector<T, 3>((T)0.)), InMesh.Num());
-			C2Contribution.Init(TVec4<TVector<T, 3>>(TVector<T, 3>((T)0.)), InMesh.Num());
+			C1Contribution.Init(TVec4<TVector<FSolverReal, 3>>(TVector<FSolverReal, 3>((FSolverReal)0.)), InMesh.Num());
+			C2Contribution.Init(TVec4<TVector<FSolverReal, 3>>(TVector<FSolverReal, 3>((FSolverReal)0.)), InMesh.Num());
 		}
 
-		virtual ~FBlendedXPBDCorotatedConstraints() {}
+		virtual ~FBlendedXPBDCorotatedTetrahedralConstraints() = default;
 
-
-		virtual void ApplyInSerial(ParticleType& Particles, const T Dt, const int32 ElementIndex) const override
+		virtual void ApplyInSerial(FSolverParticlesRange& Particles, const FSolverReal Dt, const int32 ElementIndex) const override
 		{
-			TVec4<TVector<T, 3>> PolarDelta = GetPolarDelta(Particles, Dt, ElementIndex);
+			TVec4<TVector<FSolverReal, 3>> PolarDelta = GetPolarDelta(Particles, Dt, ElementIndex);
 
 			for (int i = 0; i < 4; i++)
 			{
 				Particles.P(MeshConstraints[ElementIndex][i]) += PolarDelta[i];
 			}
 
-			TVec4<TVector<T, 3>> DetDelta = GetDeterminantDelta(Particles, Dt, ElementIndex);
+			TVec4<TVector<FSolverReal, 3>> DetDelta = GetDeterminantDelta(Particles, Dt, ElementIndex);
 
 			for (int i = 0; i < 4; i++)
 			{
@@ -94,33 +92,32 @@ namespace Chaos::Softs
 
 		virtual void Init() const override
 		{
-			for (T& Lambdas : LambdaArray) { Lambdas = (T)0.; }
-			C1Contribution.Init(TVec4<TVector<T, 3>>(TVector<T, 3>((T)0.)), MeshConstraints.Num());
-			C2Contribution.Init(TVec4<TVector<T, 3>>(TVector<T, 3>((T)0.)), MeshConstraints.Num());
+			for (FSolverReal& Lambdas : LambdaArray) { Lambdas = (FSolverReal)0.; }
+			C1Contribution.Init(TVec4<TVector<FSolverReal, 3>>(TVector<FSolverReal, 3>((FSolverReal)0.)), MeshConstraints.Num());
+			C2Contribution.Init(TVec4<TVector<FSolverReal, 3>>(TVector<FSolverReal, 3>((FSolverReal)0.)), MeshConstraints.Num());
 		}
 
 	protected:
-
-		virtual TVec4<TVector<T, 3>> GetDeterminantDelta(const ParticleType& Particles, const T Dt, const int32 ElementIndex, const T Tol = (T)1e-3) const override
+		virtual TVec4<TVector<FSolverReal, 3>> GetDeterminantDelta(const FSolverParticlesRange& Particles, const FSolverReal Dt, const int32 ElementIndex, const FSolverReal Tol = (FSolverReal)1e-3) const override
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(STAT_ChaosBlendedXPBDCorotatedApplyDet);
 
-			const PMatrix<T, 3, 3> Fe = Base::F(ElementIndex, Particles);
-			PMatrix<T, 3, 3> DmInvT = Base::ElementDmInv(ElementIndex).GetTransposed();
+			const PMatrix<FSolverReal, 3, 3> Fe = Base::F(ElementIndex, Particles);
+			PMatrix<FSolverReal, 3, 3> DmInvT = Base::ElementDmInv(ElementIndex).GetTransposed();
 
-			T J = Fe.Determinant();
-			if (J - (T)1. < Tol)
+			FSolverReal J = Fe.Determinant();
+			if (J - (FSolverReal)1. < Tol)
 			{
-				return TVec4<TVector<T, 3>>(TVector<T, 3>((T)0.));
+				return TVec4<TVector<FSolverReal, 3>>(TVector<FSolverReal, 3>((FSolverReal)0.));
 			}
 
-			TVec4<TVector<T, 3>> dC2 = Base::GetDeterminantGradient(Fe, DmInvT);
+			TVec4<TVector<FSolverReal, 3>> dC2 = Base::GetDeterminantGradient(Fe, DmInvT);
 
-			T AlphaTilde = (T)2. / (Dt * Dt * Base::Lambda * Measure[ElementIndex]);
+			FSolverReal AlphaTilde = (FSolverReal)2. / (Dt * Dt * Base::Lambda * Measure[ElementIndex]);
 
-			T DLambda = (1 - J) - AlphaTilde * LambdaArray[2 * ElementIndex + 1];
+			FSolverReal DLambda = (1 - J) - AlphaTilde * LambdaArray[2 * ElementIndex + 1];
 
-			T Denom = AlphaTilde;
+			FSolverReal Denom = AlphaTilde;
 			for (int i = 0; i < 4; i++)
 			{
 				for (int j = 0; j < 3; j++)
@@ -130,7 +127,7 @@ namespace Chaos::Softs
 			}
 			DLambda /= Denom;
 			LambdaArray[2 * ElementIndex + 1] += DLambda;
-			TVec4<TVector<T, 3>> Delta2(TVector<T, 3>((T)0.));
+			TVec4<TVector<FSolverReal, 3>> Delta2(TVector<FSolverReal, 3>((FSolverReal)0.));
 			for (int i = 0; i < 4; i++)
 			{
 				for (int j = 0; j < 3; j++)
@@ -138,7 +135,7 @@ namespace Chaos::Softs
 					Delta2[i][j] = Particles.InvM(MeshConstraints[ElementIndex][i]) * dC2[i][j] * DLambda;
 				}
 			}
-			TVec4<TVector<T, 3>> Delta1(TVector<T, 3>((T)0.));
+			TVec4<TVector<FSolverReal, 3>> Delta1(TVector<FSolverReal, 3>((FSolverReal)0.));
 			for (int i = 0; i < 4; i++)
 			{
 				for (int j = 0; j < 3; j++)
@@ -147,10 +144,10 @@ namespace Chaos::Softs
 						* dC2[i][j] * LambdaArray[2 * ElementIndex + 1] - C2Contribution[ElementIndex][i][j];
 				}
 			}
-			TVec4<TVector<T, 3>> Delta(TVector<T, 3>((T)0.));
+			TVec4<TVector<FSolverReal, 3>> Delta(TVector<FSolverReal, 3>((FSolverReal)0.));
 			for (int i = 0; i < 4; i++)
 			{
-				Delta[i] = Zeta * Delta1[i] + ((T)1. - Zeta) * Delta2[i];
+				Delta[i] = Zeta * Delta1[i] + ((FSolverReal)1. - Zeta) * Delta2[i];
 			}
 
 			for (int i = 0; i < 4; i++)
@@ -161,19 +158,17 @@ namespace Chaos::Softs
 			return Delta;
 		}
 
-
-
-		virtual TVec4<TVector<T, 3>> GetPolarDelta(const ParticleType& Particles, const T Dt, const int32 ElementIndex, const T Tol = (T)1e-3) const override
+		virtual TVec4<TVector<FSolverReal, 3>> GetPolarDelta(const FSolverParticlesRange& Particles, const FSolverReal Dt, const int32 ElementIndex, const FSolverReal Tol = (FSolverReal)1e-3) const override
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(STAT_ChaosBlendedXPBDCorotatedApplyPolar);
 			SCOPE_CYCLE_COUNTER(STAT_ChaosXPBDCorotatedPolar);
-			const PMatrix<T, 3, 3> Fe = Base::F(ElementIndex, Particles);
+			const PMatrix<FSolverReal, 3, 3> Fe = Base::F(ElementIndex, Particles);
 
-			PMatrix<T, 3, 3> Re((T)0.), Se((T)0.);
+			PMatrix<FSolverReal, 3, 3> Re((FSolverReal)0.), Se((FSolverReal)0.);
 
 			Chaos::PolarDecomposition(Fe, Re, Se);
 
-			T C1 = (T)0.;
+			FSolverReal C1 = (FSolverReal)0.;
 			for (int i = 0; i < 3; i++)
 			{
 				for (int j = 0; j < 3; j++)
@@ -185,18 +180,18 @@ namespace Chaos::Softs
 
 			if (C1 < Tol)
 			{
-				return TVec4<TVector<T, 3>>(TVector<T, 3>((T)0.));
+				return TVec4<TVector<FSolverReal, 3>>(TVector<FSolverReal, 3>((FSolverReal)0.));
 			}
 
-			PMatrix<T, 3, 3> DmInvT = Base::ElementDmInv(ElementIndex).GetTransposed();
+			PMatrix<FSolverReal, 3, 3> DmInvT = Base::ElementDmInv(ElementIndex).GetTransposed();
 
-			TVec4<TVector<T, 3>> dC1 = Base::GetPolarGradient(Fe, Re, DmInvT, C1);
+			TVec4<TVector<FSolverReal, 3>> dC1 = Base::GetPolarGradient(Fe, Re, DmInvT, C1);
 
-			T AlphaTilde = (T)1. / (Dt * Dt * Base::Mu * Measure[ElementIndex]);
+			FSolverReal AlphaTilde = (FSolverReal)1. / (Dt * Dt * Base::Mu * Measure[ElementIndex]);
 
-			T DLambda = -C1 - AlphaTilde * LambdaArray[2 * ElementIndex + 0];
+			FSolverReal DLambda = -C1 - AlphaTilde * LambdaArray[2 * ElementIndex + 0];
 
-			T Denom = AlphaTilde;
+			FSolverReal Denom = AlphaTilde;
 			for (int i = 0; i < 4; i++)
 			{
 				for (int j = 0; j < 3; j++)
@@ -207,7 +202,7 @@ namespace Chaos::Softs
 			DLambda /= Denom;
 			LambdaArray[2 * ElementIndex + 0] += DLambda;
 
-			TVec4<TVector<T, 3>> Delta2(TVector<T, 3>((T)0.));
+			TVec4<TVector<FSolverReal, 3>> Delta2(TVector<FSolverReal, 3>((FSolverReal)0.));
 			for (int i = 0; i < 4; i++)
 			{
 				for (int j = 0; j < 3; j++)
@@ -215,7 +210,7 @@ namespace Chaos::Softs
 					Delta2[i][j] = Particles.InvM(MeshConstraints[ElementIndex][i]) * dC1[i][j] * DLambda;
 				}
 			}
-			TVec4<TVector<T, 3>> Delta1(TVector<T, 3>((T)0.));
+			TVec4<TVector<FSolverReal, 3>> Delta1(TVector<FSolverReal, 3>((FSolverReal)0.));
 			for (int i = 0; i < 4; i++)
 			{
 				for (int j = 0; j < 3; j++)
@@ -224,10 +219,10 @@ namespace Chaos::Softs
 						* dC1[i][j] * LambdaArray[2 * ElementIndex + 0] - C1Contribution[ElementIndex][i][j];
 				}
 			}
-			TVec4<TVector<T, 3>> Delta(TVector<T, 3>((T)0.));
+			TVec4<TVector<FSolverReal, 3>> Delta(TVector<FSolverReal, 3>((FSolverReal)0.));
 			for (int i = 0; i < 4; i++)
 			{
-				Delta[i] = Zeta * Delta1[i] + ((T)1. - Zeta) * Delta2[i];
+				Delta[i] = Zeta * Delta1[i] + ((FSolverReal)1. - Zeta) * Delta2[i];
 			}
 
 			for (int i = 0; i < 4; i++)
@@ -242,10 +237,13 @@ namespace Chaos::Softs
 
 	private:
 
-		T Zeta;
-		mutable TArray<TVec4<TVector<T, 3>>> C1Contribution;
-		mutable TArray<TVec4<TVector<T, 3>>> C2Contribution;
+		FSolverReal Zeta;
+		mutable TArray<TVec4<TVector<FSolverReal, 3>>> C1Contribution;
+		mutable TArray<TVec4<TVector<FSolverReal, 3>>> C2Contribution;
 	};
+
+	template <typename T, typename ParticleType>
+	using FBlendedXPBDCorotatedConstraints UE_DEPRECATED(5.8, "Deprecated. this class is to be deleted, use FBlendedXPBDCorotatedTetrahedralConstraints instead") = FBlendedXPBDCorotatedTetrahedralConstraints;
 
 }  // End namespace Chaos::Softs
 

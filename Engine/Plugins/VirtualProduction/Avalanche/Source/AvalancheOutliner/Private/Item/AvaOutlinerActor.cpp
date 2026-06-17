@@ -119,10 +119,8 @@ void FAvaOutlinerActor::OnChildrenAdded(TConstArrayView<FAvaOutlinerItemPtr> InA
 			}
 
 			FAvaOutliner& OutlinerPrivate = static_cast<FAvaOutliner&>(Outliner);
-			if (UAvaOutlinerSubsystem* const OutlinerSubsystem = OutlinerPrivate.GetOutlinerSubsystem())
-			{
-				OutlinerSubsystem->BroadcastActorHierarchyChanged(ChildActor, ParentActor, ChangeType);
-			}
+			OutlinerPrivate.QueueActorHierarchyChange(ChildActor, ParentActor, ChangeType);
+
 		}
 	}
 }
@@ -151,11 +149,7 @@ bool FAvaOutlinerActor::RemoveChild(const FAvaOutlinerRemoveItemParams& InRemove
 						ChildRoot->DetachFromComponent(InRemoveItemParams.DetachmentTransformRules.Get(FDetachmentTransformRules::KeepWorldTransform));
 
 						FAvaOutliner& OutlinerPrivate = static_cast<FAvaOutliner&>(Outliner);
-						if (UAvaOutlinerSubsystem* const OutlinerSubsystem = OutlinerPrivate.GetOutlinerSubsystem())
-						{
-							OutlinerSubsystem->BroadcastActorHierarchyChanged(ChildActor, ParentActor
-								, EAvaOutlinerHierarchyChangeType::Detached);
-						}
+						OutlinerPrivate.QueueActorHierarchyChange(ChildActor, ParentActor, EAvaOutlinerHierarchyChangeType::Detached);
 					}
 				}
 			}

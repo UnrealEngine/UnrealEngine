@@ -15,6 +15,17 @@
 
 #define UE_API ADVANCEDPREVIEWSCENE_API
 
+UENUM()
+enum class EProfileConfigVersion : uint8
+{
+	PreVersioning = 0,
+	/** New Material M_Grid applied on shared engine profiles */
+	ApplyNewGridMaterial,
+	VersionPlusOne,
+	LatestVersion = VersionPlusOne - 1
+};
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS // For bShowGrid
 /**
 * Preview scene profile settings structure.
 */
@@ -41,11 +52,21 @@ struct FPreviewSceneProfile
 		// Set up default cube map texture from editor/engine textures
 		EnvironmentCubeMap = nullptr;
 		EnvironmentCubeMapPath = TEXT("/Engine/EditorMaterials/AssetViewer/EpicQuadPanorama_CC+EV1.EpicQuadPanorama_CC+EV1");
+		EnvironmentFloorMesh = nullptr;
+		EnvironmentFloorMeshPath = TEXT("/Engine/EditorMeshes/AssetViewer/Floor_Mesh.Floor_Mesh");
+		EnvironmentFloorMaterial = nullptr;
+		EnvironmentFloorMaterialPath = TEXT("/Engine/EngineMaterials/M_Grid.M_Grid");
+		EnvironmentFloorScale = FVector(4.0f, 4.0f, 1.0f);
+		EnvironmentFloorRotation = FRotator();
 		bPostProcessingEnabled = true;
 		DirectionalLightRotation = FRotator(-40.f, -67.5f, 0.f);
 		bEnableToneMapping = true;
 		bShowMeshEdges = false;
-		bShowGrid = false;
+		// This will stop scene from becoming bright due to exposure
+		PostProcessingSettings.bOverride_AutoExposureMinBrightness = true;
+		PostProcessingSettings.AutoExposureMinBrightness = -1;
+		PostProcessingSettings.bOverride_AutoExposureMaxBrightness = true;
+		PostProcessingSettings.AutoExposureMaxBrightness = 1;
 	}
 
 	/** Name to identify the profile */
@@ -85,12 +106,13 @@ struct FPreviewSceneProfile
 	bool bShowEnvironment;
 
 	/** Toggle visibility of the floor mesh */
-	UPROPERTY(EditAnywhere, config, Category = Environment)
+	UPROPERTY(EditAnywhere, config, Category = Environment, meta=(DisplayAfter="EnvironmentCubeMap"))
 	bool bShowFloor;
 
 	/** Toggle visibility of floor grid on/off */
-	UPROPERTY(EditAnywhere, config, Category = Environment)
-	bool bShowGrid;
+	UE_DEPRECATED(5.8, "Removed from preview scene profile since it's not relevant to every viewport")
+	UPROPERTY(config)
+	bool bShowGrid = false;
 
 	/** The environment color, used if Show Environment is false. */
 	UPROPERTY(EditAnywhere, config, Category = Environment, meta=(EditCondition="!bShowEnvironment"))
@@ -101,12 +123,36 @@ struct FPreviewSceneProfile
 	float EnvironmentIntensity;
 
 	/** Sets environment cube map used for sky lighting and reflections */
-	UPROPERTY(EditAnywhere, transient, Category = Environment)
+	UPROPERTY(EditAnywhere, transient, Category = Environment, meta=(EditCondition="bShowEnvironment", AssetViewInitialViewType=1, AssetViewInitialThumbnailSize=4, AssetViewSettingsName="", ForceShowPluginContent, ForceShowEngineContent))
 	TSoftObjectPtr<UTextureCube> EnvironmentCubeMap;
 
 	/** Storing path to environment cube to prevent it from getting cooked */
 	UPROPERTY(config)
 	FString EnvironmentCubeMapPath;
+
+	/** Sets the environment floor mesh */
+	UPROPERTY(EditAnywhere, transient, Category = Environment, meta=(EditCondition="bShowFloor", AssetViewInitialViewType=1, AssetViewInitialThumbnailSize=4, AssetViewSettingsName="", ForceShowPluginContent, ForceShowEngineContent))
+	TSoftObjectPtr<UStaticMesh> EnvironmentFloorMesh;
+
+	/** Storing path to the environment floor mesh to prevent it from getting cooked */
+	UPROPERTY(config)
+	FString EnvironmentFloorMeshPath;
+
+	/** Sets the rotation of the floor mesh */
+	UPROPERTY(EditAnywhere, config, Category = Environment, meta=(EditCondition="bShowFloor"))
+	FRotator EnvironmentFloorRotation;
+
+	/** Sets the scale of the floor mesh */
+	UPROPERTY(EditAnywhere, config, Category = Environment, meta=(EditCondition="bShowFloor"))
+	FVector EnvironmentFloorScale;
+
+	/** Sets the environment floor material */
+	UPROPERTY(EditAnywhere, transient, Category = Environment, meta=(EditCondition="bShowFloor", AssetViewInitialViewType=1, AssetViewInitialThumbnailSize=4, AssetViewSettingsName="", ForceShowPluginContent, ForceShowEngineContent))
+	TSoftObjectPtr<UMaterialInterface> EnvironmentFloorMaterial;
+
+	/** Storing path to the environment floor material to prevent it from getting cooked */
+	UPROPERTY(config)
+	FString EnvironmentFloorMaterialPath;
 
 	/** Whether or not the Post Processing should influence the scene */
 	UPROPERTY(EditAnywhere, config, Category = PostProcessing, AdvancedDisplay)
@@ -173,10 +219,38 @@ struct FPreviewSceneProfile
 		}
 
 		ShowFlags.SetTonemapper(bEnableToneMapping);
-		ShowFlags.SetGrid(bShowGrid);
 		ShowFlags.SetMeshEdges(bShowMeshEdges);
 	}
+	
+	/** Loads and returns the environment floor mesh */
+	UE_API UStaticMesh* GetEnvironmentFloorMesh() const;
+	
+	/** Loads and returns the environment floor material */
+	UE_API UMaterialInterface* GetEnvironmentFloorMaterial() const;
+	
+	/** Loads required objects for this profile */
+	UE_API void LoadProfileObjects();
+	
+	/** Called when a profile property has been changed */
+	void PostEditChangeProperty(FPropertyChangedEvent& InEvent);
+	
+	bool operator==(const FPreviewSceneProfile& InOther) const
+	{
+		return ProfileName.Equals(InOther.ProfileName);
+	}
+
+	bool operator!=(const FPreviewSceneProfile& InOther) const
+	{
+		return !(*this == InOther);
+	}
+
+	friend uint32 GetTypeHash(const FPreviewSceneProfile& InItem)
+	{
+		return GetTypeHash(InItem.ProfileName);
+	}
 };
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS // For bShowGrid
 
 UCLASS(MinimalAPI)
 class UDefaultEditorProfiles : public UObject
@@ -198,7 +272,6 @@ public:
 		EditingProfile.bSharedProfile = true;
 		EditingProfile.bShowEnvironment = false;
 		EditingProfile.bShowFloor = false;
-		EditingProfile.bShowGrid = true;
 		EditingProfile.EnvironmentColor = FLinearColor::MakeFromHSV8(0,0,10);
 		EditingProfile.bUseSkyLighting = true;
 		EditingProfile.bPostProcessingEnabled = false;
@@ -212,7 +285,6 @@ public:
 		GreyAmbientProfile.bSharedProfile = true;
 		GreyAmbientProfile.bShowEnvironment = true;
 		GreyAmbientProfile.bShowFloor = true;
-		GreyAmbientProfile.bShowGrid = true;
 		GreyAmbientProfile.bUseSkyLighting = true;
 		GreyAmbientProfile.bPostProcessingEnabled = false;
 		GreyAmbientProfile.bShowMeshEdges = false;
@@ -249,9 +321,17 @@ class USharedProfiles : public UObject
 {
 	GENERATED_BODY()
 public:
+	EProfileConfigVersion GetVersion() const;
+	void SetVersionToLatest();
+
 	/** Collection of shared scene profiles */
 	UPROPERTY(config)
 	TArray<FPreviewSceneProfile> Profiles;
+
+private:
+	/** Used for auto migrations when new changes are introduced */
+	UPROPERTY(Config)
+	EProfileConfigVersion Version = EProfileConfigVersion::PreVersioning;
 };
 
 /**
@@ -263,7 +343,7 @@ class UAssetViewerSettings : public UObject, public FEditorUndoClient
 	GENERATED_BODY()
 public:
 	UE_API UAssetViewerSettings();
-	UE_API virtual ~UAssetViewerSettings();
+	UE_API virtual ~UAssetViewerSettings() override;
 
 	static UE_API UAssetViewerSettings* Get();
 
@@ -285,7 +365,8 @@ public:
 	FOnAssetViewerSettingsPostUndo& OnAssetViewerSettingsPostUndo() { return OnAssetViewerSettingsPostUndoEvent; }
 
 	/** Begin UObject */
-	UE_API virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(struct FPropertyChangedEvent& InPropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeChainProperty(struct FPropertyChangedChainEvent& InPropertyChangedEvent) override;
 	UE_API virtual void PostInitProperties() override;
 	/** End UObject */
 

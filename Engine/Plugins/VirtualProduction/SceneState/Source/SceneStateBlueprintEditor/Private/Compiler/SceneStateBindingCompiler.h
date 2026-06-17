@@ -38,10 +38,10 @@ public:
 	void Compile();
 
 private:
-	void AddDataView(const FSceneStateBindingDataHandle& InDataHandle, FPropertyBindingDataView InDataView);
-	void AddBindingDesc(FSceneStateBindingDesc&& InBindingDesc);
+	void AddBindingDesc(FSceneStateBindingDesc&& InBindingDesc, FPropertyBindingDataView InDataView);
 
 	void AddRootBindingDesc();
+	void AddStateBindingDescs();
 	void AddStateMachineBindingDescs();
 	void AddTransitionBindingDescs();
 	void AddTaskBindingDescs();

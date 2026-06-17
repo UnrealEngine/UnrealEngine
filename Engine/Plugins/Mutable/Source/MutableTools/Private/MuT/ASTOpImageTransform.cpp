@@ -4,7 +4,7 @@
 
 #include "Containers/Map.h"
 #include "HAL/PlatformMath.h"
-#include "MuR/ModelPrivate.h"
+#include "MuR/Model.h"
 #include "MuR/RefCounted.h"
 #include "MuR/Types.h"
 
@@ -57,22 +57,24 @@ namespace UE::Mutable::Private
 
 
 	//-------------------------------------------------------------------------------------------------
-	uint64 ASTOpImageTransform::Hash() const
+	uint32 ASTOpImageTransform::Hash() const
 	{
-		uint64 Res = std::hash<EOpType>()(EOpType::IM_TRANSFORM);
-		hash_combine(Res, Base.child().get());
-		hash_combine(Res, OffsetX.child().get());
-		hash_combine(Res, OffsetY.child().get());
-		hash_combine(Res, ScaleX.child().get());
-		hash_combine(Res, ScaleY.child().get());
-		hash_combine(Res, Rotation.child().get());
-		hash_combine(Res, std::hash<uint32>()(static_cast<uint32>(AddressMode)));
-		hash_combine(Res, SizeX);
-		hash_combine(Res, SizeY);
-		hash_combine(Res, SourceSizeX);
-		hash_combine(Res, SourceSizeY);
-		hash_combine(Res, bKeepAspectRatio);
-		return Res;
+		uint32 Result = GetTypeHash(GetOpType());
+		
+		Result = HashCombineFast(Result, GetTypeHash(Base));
+		Result = HashCombineFast(Result, GetTypeHash(OffsetX));
+		Result = HashCombineFast(Result, GetTypeHash(OffsetY));
+		Result = HashCombineFast(Result, GetTypeHash(ScaleX));
+		Result = HashCombineFast(Result, GetTypeHash(ScaleY));
+		Result = HashCombineFast(Result, GetTypeHash(Rotation));
+		Result = HashCombineFast(Result, GetTypeHash(AddressMode));
+		Result = HashCombineFast(Result, GetTypeHash(SizeX));
+		Result = HashCombineFast(Result, GetTypeHash(SizeY));
+		Result = HashCombineFast(Result, GetTypeHash(SourceSizeX));
+		Result = HashCombineFast(Result, GetTypeHash(SourceSizeY));
+		Result = HashCombineFast(Result, GetTypeHash(bKeepAspectRatio));
+			
+		return Result;
 	}
 
 
@@ -112,17 +114,17 @@ namespace UE::Mutable::Private
 	void ASTOpImageTransform::Link(FProgram& Program, FLinkerOptions*)
 	{
 		// Already linked?
-		if (!linkedAddress)
+		if (!LinkedAddress)
 		{
-			OP::ImageTransformArgs Args;
+			FOperation::ImageTransformArgs Args;
 			FMemory::Memzero(Args);
 
-			Args.Base     = Base     ? Base->linkedAddress     : 0;
-			Args.OffsetX  = OffsetX  ? OffsetX->linkedAddress  : 0;
-			Args.OffsetY  = OffsetY  ? OffsetY->linkedAddress  : 0;
-			Args.ScaleX   = ScaleX   ? ScaleX->linkedAddress   : 0;
-			Args.ScaleY   = ScaleY   ? ScaleY->linkedAddress   : 0;
-			Args.Rotation = Rotation ? Rotation->linkedAddress : 0;
+			Args.Base     = Base     ? Base->LinkedAddress     : 0;
+			Args.OffsetX  = OffsetX  ? OffsetX->LinkedAddress  : 0;
+			Args.OffsetY  = OffsetY  ? OffsetY->LinkedAddress  : 0;
+			Args.ScaleX   = ScaleX   ? ScaleX->LinkedAddress   : 0;
+			Args.ScaleY   = ScaleY   ? ScaleY->LinkedAddress   : 0;
+			Args.Rotation = Rotation ? Rotation->LinkedAddress : 0;
 			Args.AddressMode = static_cast<uint32>(AddressMode);
 			Args.bKeepAspectRatio = bKeepAspectRatio;
 			Args.SizeX = SizeX;
@@ -130,9 +132,10 @@ namespace UE::Mutable::Private
 			Args.SourceSizeX = SourceSizeX;
 			Args.SourceSizeY = SourceSizeY;
 
-			linkedAddress = (OP::ADDRESS)Program.OpAddress.Num();
-			Program.OpAddress.Add((uint32_t)Program.ByteCode.Num());
-			AppendCode(Program.ByteCode, EOpType::IM_TRANSFORM);
+			++Program.NumOps;
+			LinkedAddress = MakeProgramAddress(GetOpType(), Program.ByteCode.Num());
+			
+			AppendCode(Program.ByteCode, GetOpType());
 			AppendCode(Program.ByteCode, Args);
 		}
 	}
@@ -165,6 +168,7 @@ namespace UE::Mutable::Private
 			Result = Base->GetImageDesc(bReturnBestOption, Context);
 			
 			Result.m_format = GetUncompressedFormat(Result.m_format); 
+			Result.FormatIfAlpha = GetUncompressedFormat(Result.FormatIfAlpha); 
 			Result.m_lods = 1;
 			
 			if (!(SizeX == 0 && SizeY == 0))
@@ -173,12 +177,11 @@ namespace UE::Mutable::Private
 			}
 		}
 
+		// Format overriden by current op.
+		Context->bIsFormatFromImageParameter = false;
 
 		// Cache the result
-		if (Context)
-		{
-			Context->m_results.Add(this, Result);
-		}
+		Context->m_results.Add(this, Result);
 
 		return Result;
 	}

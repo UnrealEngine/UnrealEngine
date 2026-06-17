@@ -32,7 +32,6 @@ class ULevel;
 class UWorld;
 class UPrimitiveComponent;
 struct FSimpleMemberReference;
-struct FAsyncRegisterLevelContext;
 class IPrimitiveComponent;
 class UEngineReplicationBridge;
 
@@ -48,13 +47,22 @@ class FRegisterComponentContext
 public:
 	using FPrimitiveBatch = TArray<UPrimitiveComponent*, FConcurrentLinearArrayAllocator>;
 
-	FRegisterComponentContext(UWorld* InWorld);
-	~FRegisterComponentContext();
+	ENGINE_API FRegisterComponentContext(UWorld* InWorld);
+	ENGINE_API ~FRegisterComponentContext();
+
+	bool IsInitialized() const
+	{
+		return World != nullptr;
+	}
+	void Initialize(UWorld* InWorld)
+	{
+		checkf(!IsInitialized(), TEXT("Context is already initialized"));
+		World = InWorld;
+	}
 
 	FRegisterComponentContext& SetIncrementalUpdateTimeout(const UE::FTimeout& InTimeout);
 	FRegisterComponentContext& SetIncrementalUpdateAddPrimitiveBatchSize(int32 Value);
 	FRegisterComponentContext& SetIncrementalUpdateNumComponentsToUpdate(int32 Value);
-	FRegisterComponentContext& SetAsyncRegisterLevelContext(FAsyncRegisterLevelContext* Value);
 
 	const UE::FTimeout& GetIncrementalUpdateTimeout() const { return Timeout; }
 	int32 GetIncrementalUpdateAddPrimitiveBatchSize() const { return IncrementalUpdateAddPrimitiveBatchSize; }
@@ -68,17 +76,18 @@ public:
 	UE_DEPRECATED(5.5, "This function is not used anymore")
 	int32 Count() const { return AddPrimitiveBatches.Num(); }
 
-	void Process();
+	UE_DEPRECATED(5.8, "AsyncRegisterLevelContext has been removed.")
+	FRegisterComponentContext& SetAsyncRegisterLevelContext(struct FAsyncRegisterLevelContext* Value);
+
+	ENGINE_API void Process();
 
 private:
 	bool OnIncrementalRegisterComponentsDone();
 
-	UWorld* World;
+	UWorld* World = nullptr;
 	UE::FTimeout Timeout;
 	int32	IncrementalUpdateAddPrimitiveBatchSize;
 	int32	IncrementalUpdateNumComponentsToUpdate;
-	FAsyncRegisterLevelContext* AsyncRegisterLevelContext;
-	
 	FPrimitiveBatch AddPrimitiveBatches;
 	FPrimitiveBatch SendRenderDynamicDataPrimitives;
 
@@ -390,7 +399,11 @@ private:
 	/** Tracks whether the component has been added to the world's pre end of frame sync list */
 	uint8 bMarkedForPreEndOfFrameSync : 1;
 
-	/** Whether to use use the async physics tick with this component. */
+	/**
+	* Whether this component will receive a call to AsyncPhysicsTickComponent (in code) and ReceiveAsyncPhysicsTick (a Blueprint implementable event).
+    * These functions will execute on the game thread and are allowed to read and write both Physics Thread (PT) and Game Thread (GT) Data .
+	* Performance Warning: This will cause both threads to halt and force a full sync of data between PT and GT. The PT will block until the GT is done executing all AsyncPhysicsTick functions.
+	*/
 	uint8 bAsyncPhysicsTickEnabled : 1;
 
 	enum struct EPhysicsStateAsyncCreationState : uint8
@@ -405,6 +418,10 @@ private:
 
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 	uint8 bComponentTickEnabled : 1 = false;
+
+	// When set to true the component will remove itself from Iris in EndPlay(). If set to false it's
+	// assumed that the component will be responsible for removing itself from Iris.
+	uint8 bCallStopReplicationInEndPlay : 1 = true;
 #endif
 
 public:
@@ -762,16 +779,13 @@ public:
 
 	/** Called when we want to start replicating this component, should not be called explicitly.*/
 	UE_DEPRECATED(5.7, "This is being deprecated as part of iris beta. Override OnReplicationStartedForIris instead.")
-	ENGINE_API virtual void BeginReplication();
+	virtual void BeginReplication() {}
 
 	/** Tell component to end replication, should not be called explicitly. */
 	UE_DEPRECATED(5.7, "This is being deprecated as part of iris beta. Override OnStopReplicationForIris instead.")
-	ENGINE_API virtual void EndReplication();
+	virtual void EndReplication() {}
 
 private:
-
-	//ENGINE_API static void StartReplicatingForIris(UActorComponent* ActorComponent);
-	//ENGINE_API static void StopReplicatingForIris(UActorComponent* ActorComponent);
 
 	/** If WorldPrivate isn't set this will determine the world from outers */
 	ENGINE_API UWorld* GetWorld_Uncached() const;
@@ -894,7 +908,7 @@ public:
 	ENGINE_API virtual bool OnAsyncCreatePhysicsState(const UE::FTimeout& Timeout) override;
 	ENGINE_API virtual void OnAsyncCreatePhysicsStateEnd_GameThread() override;
 	virtual bool OnAsyncDestroyPhysicsState(const UE::FTimeout& Timeout) override { return true; }
-	ENGINE_API virtual void OnAsyncDestroyPhysicsStateBegin_GameThread() override;
+	ENGINE_API virtual void OnAsyncDestroyPhysicsStateBegin_GameThread(TSet<UObject*>& OutRootedObjects) override;
 	ENGINE_API virtual void OnAsyncDestroyPhysicsStateEnd_GameThread() override;
 	//~ End IAsyncPhysicsStateProcessor
 	/**
@@ -1180,6 +1194,9 @@ public:
 	/** Returns the rendering scene associated with this component */
 	ENGINE_API class FSceneInterface* GetScene() const;
 
+	/** Returns the physics scene associated with this component */
+	ENGINE_API FPhysScene* GetPhysicsScene() const;
+
 	/** Return the ULevel that this Component is part of. */
 	ENGINE_API ULevel* GetComponentLevel() const;
 
@@ -1410,7 +1427,11 @@ protected:
 	 *		already been registered. Setting bForceUpdate to true overrides that check */
 	ENGINE_API void HandleCanEverAffectNavigationChange(bool bForceUpdate = false);
 
-	/** Sets bAsyncPhysicsTickEnabled which determines whether to use use the async physics tick with this component. */
+	/**
+	* Sets bAsyncPhysicsTickEnabled which determines whether this component will receive a call to AsyncPhysicsTickComponent (in code) and ReceiveAsyncPhysicsTick (a Blueprint implementable event).
+	* These functions will execute on the game thread and are allowed to read and write both Physics Thread (PT) and Game Thread (GT) Data .
+	* Performance Warning: This will cause both threads to halt and force a full sync of data between PT and GT. The PT will block until the GT is done executing all AsyncPhysicsTick functions.
+	*/
 	ENGINE_API void SetAsyncPhysicsTickEnabled(bool bEnabled);
 
 	/** Defers the call to SetAsyncPhysicsTickEnabled(false) to the next async tick. This allows you to remove the
@@ -1433,7 +1454,6 @@ private:
 	friend class FComponentReregisterContextBase;
 	friend class FComponentRecreateRenderStateContext;
 	friend struct FActorComponentTickFunction;
-	friend struct UE::Net::FReplicationSystemUtil;
 #if WITH_EDITOR
 	friend struct SkeletalMeshUCSModifiedDataCleanupHelper;
 #endif

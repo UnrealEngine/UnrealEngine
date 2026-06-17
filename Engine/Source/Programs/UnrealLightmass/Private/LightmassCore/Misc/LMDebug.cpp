@@ -175,7 +175,7 @@ void appHandleCriticalError()
 				}
 				else
 				{
-					UE_LOG(LogLightmass, Error, TEXT("Couldn't start up the Auto Reporting process!"));
+					UE_LOGF(LogLightmass, Error, "Couldn't start up the Auto Reporting process!");
 				}
 			}
 		}

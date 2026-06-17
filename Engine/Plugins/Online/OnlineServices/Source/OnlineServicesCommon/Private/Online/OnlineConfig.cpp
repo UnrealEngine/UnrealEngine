@@ -39,7 +39,7 @@ const TCHAR* ParseField(const TCHAR* InStr, TMap<FString, FString>& OutMap)
 			do { Str++; } while (*Str && *Str != TCHAR('\"'));
 			if (*Str != TCHAR('\"'))
 			{
-				UE_LOG(LogOnlineServicesConfig, Warning, TEXT("Unmatched quoted string: %s"), InStr);
+				UE_LOGF(LogOnlineServicesConfig, Warning, "Unmatched quoted string: %ls", InStr);
 				return nullptr;
 			}
 
@@ -62,7 +62,7 @@ const TCHAR* ParseField(const TCHAR* InStr, TMap<FString, FString>& OutMap)
 					do { Str++; } while (*Str && *Str != TCHAR('\"'));
 					if (*Str != TCHAR('\"'))
 					{
-						UE_LOG(LogOnlineServicesConfig, Warning, TEXT("Unmatched quoted string: %s"), InStr);
+						UE_LOGF(LogOnlineServicesConfig, Warning, "Unmatched quoted string: %ls", InStr);
 						return nullptr;
 					}
 				}
@@ -75,7 +75,7 @@ const TCHAR* ParseField(const TCHAR* InStr, TMap<FString, FString>& OutMap)
 					SubCount--;
 					if (SubCount < 0)
 					{
-						UE_LOG(LogOnlineServicesConfig, Warning, TEXT("Too many closing parenthesis in: %s"), InStr);
+						UE_LOGF(LogOnlineServicesConfig, Warning, "Too many closing parenthesis in: %ls", InStr);
 						return nullptr;
 					}
 				}
@@ -143,7 +143,7 @@ TArray<IOnlineConfigStructPtr> FOnlineConfigStructGConfig::CreateStructArray(con
 			}
 			if (Str && *Str != TCHAR(')'))
 			{
-				UE_LOG(LogOnlineServicesConfig, Warning, TEXT("Unmatched opening parenthesis: %s"), Str);
+				UE_LOGF(LogOnlineServicesConfig, Warning, "Unmatched opening parenthesis: %ls", Str);
 			}
 		}
 	}
@@ -168,7 +168,7 @@ const TCHAR* FOnlineConfigStructGConfig::ParseStruct(const TCHAR* InStr, IOnline
 		}
 		if (*Str != TCHAR(')'))
 		{
-			UE_LOG(LogOnlineServicesConfig, Warning, TEXT("Unmatched opening parenthesis: %s"), Str);
+			UE_LOGF(LogOnlineServicesConfig, Warning, "Unmatched opening parenthesis: %ls", Str);
 			return nullptr;
 		}
 		Str++;
@@ -183,7 +183,7 @@ const TCHAR* FOnlineConfigStructGConfig::ParseStruct(const TCHAR* InStr, IOnline
 	}
 	else
 	{
-		UE_LOG(LogOnlineServicesConfig, Warning, TEXT("Failed to parse struct: %s"), Str);
+		UE_LOGF(LogOnlineServicesConfig, Warning, "Failed to parse struct: %ls", Str);
 		return nullptr;
 	}
 
@@ -212,7 +212,7 @@ TArray<FString> FOnlineConfigStructGConfig::CreateValueArray(const FString& InCo
 					do { Str++; } while (*Str && *Str != TCHAR('\"'));
 					if (*Str != TCHAR('\"'))
 					{
-						UE_LOG(LogOnlineServicesConfig, Warning, TEXT("Unmatched quoted string: %s"), Str);
+						UE_LOGF(LogOnlineServicesConfig, Warning, "Unmatched quoted string: %ls", Str);
 						return Result;
 					}
 
@@ -240,7 +240,7 @@ TArray<FString> FOnlineConfigStructGConfig::CreateValueArray(const FString& InCo
 			}
 			if (*Str != TCHAR(')'))
 			{
-				UE_LOG(LogOnlineServicesConfig, Warning, TEXT("Unmatched opening parenthesis: %s"), Str);
+				UE_LOGF(LogOnlineServicesConfig, Warning, "Unmatched opening parenthesis: %ls", Str);
 			}
 		}
 	}

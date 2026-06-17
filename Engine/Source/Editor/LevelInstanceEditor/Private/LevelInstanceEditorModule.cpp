@@ -53,6 +53,7 @@
 #include "SceneOutlinerModule.h"
 #include "SceneOutlinerFwd.h"
 #include "Subsystems/BrowseToAssetOverrideSubsystem.h"
+#include "SceneOutlinerPublicTypes.h"
 
 IMPLEMENT_MODULE( FLevelInstanceEditorModule, LevelInstanceEditor );
 
@@ -136,6 +137,7 @@ struct FLevelInstanceMenuUtils
 		FText EntryLabel = bSingleEntry ? LOCTEXT("OverrideLevelInstances", "Override") : FText::FromString(LevelInstance->GetWorldAsset().GetAssetName());
 		if (bCanEdit)
 		{
+			// EntryDesc contains the reason the menu cannot be enabled, when CanEnterEditPropertyOverrides would return false. It returned true, so the item will be enabled, and we set another tooltip
 			FText EntryActionDesc = LOCTEXT("EditLevelInstancesPropertyOverridesTooltip", "Edit only this level instance, without changing the level asset or any other level instances.");
 			EntryDesc = FText::Format(LOCTEXT("OverrideLevelInstanceName", "{0}\n\nActor name: {1}\nAsset path: {2}"), EntryActionDesc, FText::FromString(LevelInstanceActor->GetActorLabel()), FText::FromString(LevelInstance->GetWorldAssetPackage()));
 		}
@@ -188,11 +190,6 @@ struct FLevelInstanceMenuUtils
 
 	static void CreateEditPropertyOverridesMenu(UToolMenu* Menu, AActor* ContextActor)
 	{
-		if (!ULevelInstanceSettings::Get()->IsPropertyOverrideEnabled())
-		{
-			return;
-		}
-
 		if (ULevelInstanceSubsystem* LevelInstanceSubsystem = ContextActor->GetWorld()->GetSubsystem<ULevelInstanceSubsystem>())
 		{
 			TArray<ILevelInstanceInterface*> LevelInstanceHierarchy;
@@ -793,7 +790,7 @@ struct FLevelInstanceMenuUtils
 				{
 					if (PackageToSave->IsDirty())
 					{
-						UE_LOG(LogLevelInstanceEditor, Error, TEXT("Package '%s' failed to save"), *PackageToSave->GetName());
+						UE_LOGF(LogLevelInstanceEditor, Error, "Package '%ls' failed to save", *PackageToSave->GetName());
 						bSuccess = false;
 						break;
 					}
@@ -902,6 +899,18 @@ void FLevelInstanceEditorModule::OnLevelEditorCreated(TSharedPtr<ILevelEditor> I
 	RegisterToFirstLevelEditor();
 }
 
+void FLevelInstanceEditorModule::OnCreateActorBrowserColumns(FSceneOutlinerInitializationOptions& InitOptions, UWorld* World)
+{
+	if (GetDefault<ULevelInstanceSettings>()->IsPropertyOverrideEnabled())
+	{
+		FSceneOutlinerColumnInfo ColumnInfo(ESceneOutlinerColumnVisibility::Invisible, 8,
+			FCreateSceneOutlinerColumn::CreateRaw(this, &FLevelInstanceEditorModule::CreateLevelInstanceColumn),
+			true, TOptional<float>(), LOCTEXT("LevelInstanceColumnName", "Level Instance Overrides"));
+
+		InitOptions.ColumnMap.Add(FLevelInstanceSceneOutlinerColumn::GetID(), ColumnInfo);
+	}
+}
+
 void FLevelInstanceEditorModule::RegisterToFirstLevelEditor()
 {
 	FLevelEditorModule& LevelEditorModule = FModuleManager::GetModuleChecked<FLevelEditorModule>("LevelEditor");
@@ -917,8 +926,6 @@ void FLevelInstanceEditorModule::RegisterToFirstLevelEditor()
 		DefaultBehaviorSource = ULevelInstanceEditorMode::CreateDefaultModeBehaviorSource(LevelEditorModeManager.GetInteractiveToolsContext());
 		LevelEditorModeManager.GetInteractiveToolsContext()->InputRouter->RegisterSource(DefaultBehaviorSource.GetInterface());
 		
-		RegisterLevelInstanceColumn();
-
 		// Make sure to unregister because changing the layout will callback on this again.
 		// 
 		// This works because we aren't actually hooking ourselves to the ILevelEditor but on managers that are shared by the different instances
@@ -928,11 +935,11 @@ void FLevelInstanceEditorModule::RegisterToFirstLevelEditor()
 	}
 }
 
-FName FLevelInstanceEditorModule::GetBrowseToLevelInstanceAsset(const UObject* Object) const
+FTopLevelAssetPath FLevelInstanceEditorModule::GetBrowseToLevelInstanceAsset(const UObject* Object) const
 {
 	// Level instances browse to both the level instance asset and the current level asset by default, while we only want to browse to the former
 	const ILevelInstanceInterface* LevelInstanceInterface = CastChecked<ILevelInstanceInterface>(Object);
-	return FName(LevelInstanceInterface->GetWorldAssetPackage());
+	return LevelInstanceInterface->GetWorldAsset().GetUniqueID().GetAssetPath();
 }
 
 void FLevelInstanceEditorModule::StartupModule()
@@ -946,6 +953,9 @@ void FLevelInstanceEditorModule::StartupModule()
 	{
 		LevelEditorModule.OnLevelEditorCreated().AddRaw(this, &FLevelInstanceEditorModule::OnLevelEditorCreated);
 	}
+
+	FSceneOutlinerModule& SceneOutlinerModule = FModuleManager::LoadModuleChecked<FSceneOutlinerModule>("SceneOutliner");
+	SceneOutlinerModule.OnCreateActorBrowserColumns().AddRaw(this, &FLevelInstanceEditorModule::OnCreateActorBrowserColumns);
 			
 	ExtendContextMenu();
 
@@ -1004,7 +1014,7 @@ void FLevelInstanceEditorModule::StartupModule()
 	if (UBrowseToAssetOverrideSubsystem* BrowseToAssetOverrideSubsystem = UBrowseToAssetOverrideSubsystem::Get())
 	{
 		BrowseToAssetOverrideSubsystem->RegisterBrowseToAssetOverrideForInterface<ILevelInstanceInterface>(
-			FBrowseToAssetOverrideDelegate::CreateRaw(this, &FLevelInstanceEditorModule::GetBrowseToLevelInstanceAsset));
+			FGetBrowseToAssetOverrideDelegate::CreateRaw(this, &FLevelInstanceEditorModule::GetBrowseToLevelInstanceAsset));
 	}
 }
 
@@ -1032,8 +1042,11 @@ void FLevelInstanceEditorModule::ShutdownModule()
 		}
 
 		DefaultBehaviorSource = nullptr;
-		
-		UnregisterLevelInstanceColumn();
+	}
+
+	if (FSceneOutlinerModule* SceneOutlinerModule = FModuleManager::GetModulePtr<FSceneOutlinerModule>("SceneOutliner"))
+	{
+		SceneOutlinerModule->OnCreateActorBrowserColumns().RemoveAll(this);
 	}
 
 	if (GEditor)
@@ -1047,28 +1060,6 @@ void FLevelInstanceEditorModule::ShutdownModule()
 TSharedRef<ISceneOutlinerColumn> FLevelInstanceEditorModule::CreateLevelInstanceColumn(ISceneOutliner& SceneOutliner) const
 {
 	return MakeShareable(new FLevelInstanceSceneOutlinerColumn(SceneOutliner));
-}
-
-void FLevelInstanceEditorModule::RegisterLevelInstanceColumn()
-{
-	if (GetDefault<ULevelInstanceSettings>()->IsPropertyOverrideEnabled())
-	{
-		FSceneOutlinerModule& SceneOutlinerModule = FModuleManager::LoadModuleChecked<FSceneOutlinerModule>("SceneOutliner");
-
-		FSceneOutlinerColumnInfo ColumnInfo(ESceneOutlinerColumnVisibility::Invisible, 8,
-			FCreateSceneOutlinerColumn::CreateRaw(this, &FLevelInstanceEditorModule::CreateLevelInstanceColumn),
-			true, TOptional<float>(), LOCTEXT("LevelInstanceColumnName", "Level Instance Overrides"));
-
-		SceneOutlinerModule.RegisterDefaultColumnType<FLevelInstanceSceneOutlinerColumn>(ColumnInfo);
-	}
-}
-
-void FLevelInstanceEditorModule::UnregisterLevelInstanceColumn()
-{
-	if (FSceneOutlinerModule* SceneOutlinerModulePtr = FModuleManager::GetModulePtr<FSceneOutlinerModule>("SceneOutliner"))
-	{
-		SceneOutlinerModulePtr->UnRegisterColumnType<FLevelInstanceSceneOutlinerColumn>();
-	}
 }
 
 void FLevelInstanceEditorModule::OnEditorModeIDChanged(const FEditorModeID& InModeID, bool bIsEnteringMode)
@@ -1218,7 +1209,12 @@ void FLevelInstanceEditorModule::ExtendContextMenu()
 	{
 		ToolMenu->AddDynamicSection("LevelInstanceEditorModuleDynamicSection", FNewToolMenuDelegate::CreateLambda(AddDynamicSection));
 	}
-		
+
+	if (UToolMenu* ToolMenu = UToolMenus::Get()->ExtendMenu("LevelEditor.TedsOutliner.ContextMenu.LevelSubMenu"))
+	{
+		ToolMenu->AddDynamicSection("LevelInstanceEditorModuleDynamicSection", FNewToolMenuDelegate::CreateLambda(AddDynamicSection));
+	}
+
 	if (UToolMenu* WorldAssetMenu = UToolMenus::Get()->ExtendMenu("ContentBrowser.AssetContextMenu.World"))
 	{
 		FToolMenuSection& Section = WorldAssetMenu->AddDynamicSection("ActorLevelInstance", FNewToolMenuDelegate::CreateLambda([this](UToolMenu* ToolMenu)

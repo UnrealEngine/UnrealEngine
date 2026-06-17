@@ -5,6 +5,8 @@
 #include "MetasoundFrontendDocument.h"
 #include "Templates/SharedPointer.h"
 
+#include "MetasoundFrontendDocumentModifyDelegates.generated.h"
+
 #define UE_API METASOUNDFRONTEND_API
 
 
@@ -21,6 +23,22 @@ DECLARE_MULTICAST_DELEGATE_TwoParams(FOnMetaSoundFrontendDocumentRenameVertex, F
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnMetaSoundFrontendDocumentMutateMember, FGuid /* Member ID*/);
 #endif // WITH_EDITOR
 
+UENUM(BlueprintType)
+enum class EMetaSoundLiteralChangeType : uint8
+{
+	// Initial, unset type
+	Invalid = 0,
+		
+	// Default is set 
+	Set,
+		
+	// Default is removed for this page
+	Remove,
+		
+	// Default is reset to default value 
+	Reset
+};
+
 namespace Metasound::Frontend
 {
 	struct FDocumentMutatePageArgs
@@ -28,10 +46,50 @@ namespace Metasound::Frontend
 		FGuid PageID;
 	};
 
-	struct FDocumentPresetStateChangedArgs
+	enum class EDocumentTemplateChangeType : uint8
 	{
+		// Initial, unset value.
+		Invalid = 0,
+
+		// Config property or properties were changed
+		Property,
+
+		// Config struct has been completely replaced
+		// (Could now be unset/cleared)
+		Struct,
+
+		// Transaction has been re-applied (redo) or rolled back (undo)
+		UndoRedo,
+	};
+	
+	struct FDocumentArrayPagedInputArgs
+	{
+		int32 Index = INDEX_NONE;
+		FGuid PageID;
+		EMetaSoundLiteralChangeType ChangeType = EMetaSoundLiteralChangeType::Invalid;
+	};
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnMetaSoundFrontendDocumentMutateInput, const FDocumentArrayPagedInputArgs& /* Args */);
+
+	struct FDocumentTemplateChangedArgs
+	{
+		EDocumentTemplateChangeType Type = EDocumentTemplateChangeType::Invalid;
 	};
 
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnDocumentTemplateChanged, const FDocumentTemplateChangedArgs& /* Args */);
+
+	UE_DEPRECATED(5.8, "Use FOnDocumentTemplateChanged instead")
+	typedef FOnDocumentTemplateChanged FOnDocumentConfigurationChanged;
+
+	UE_DEPRECATED(5.8, "Use EDocumentTemplateChangeType instead")
+	typedef EDocumentTemplateChangeType EDocumentConfigChangeType;
+
+	UE_DEPRECATED(5.8, "Use FDocumentTemplateChangedArgs instead")
+	typedef FDocumentTemplateChangedArgs FDocumentConfigChangedArgs;
+
+	// Soft deprecated in 5.8 in favor of FOnDocumentTemplateChanged.  Once delegate is removed, it can be officially deprecated.
+	struct FDocumentPresetStateChangedArgs {};
+
+	// Soft deprecated in 5.8 as usage is no longer valid (migrated to OnDocumentTemplateChanged)
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnDocumentPresetStateChanged, const FDocumentPresetStateChangedArgs& /* Args */);
 
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnDocumentPageAdded, const FDocumentMutatePageArgs& /* Args */);
@@ -54,7 +112,7 @@ namespace Metasound::Frontend
 		FOnMetaSoundFrontendDocumentMutateArray OnRemovingInput;
 		FOnMetaSoundFrontendDocumentRenameVertex OnInputNameChanged;
 		FOnMetaSoundFrontendDocumentMutateArray OnInputDataTypeChanged;
-		FOnMetaSoundFrontendDocumentMutateArray OnInputDefaultChanged;
+		FOnMetaSoundFrontendDocumentMutateInput OnInputDefaultChanged;
 		FOnMetaSoundFrontendDocumentMutateArray OnInputIsConstructorPinChanged;
 		FOnMetaSoundFrontendDocumentMutateArray OnInputInheritsDefaultChanged;
 
@@ -108,14 +166,19 @@ namespace Metasound::Frontend
 		UE_API FDocumentModifyDelegates();
 		UE_API FDocumentModifyDelegates(const FMetasoundFrontendDocument& Document);
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		~FDocumentModifyDelegates() = default;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		FOnMetaSoundFrontendDocumentMutateMetadata OnDocumentMetadataChanged;
 		FOnMetaSoundFrontendDocumentMutateArray OnDependencyAdded;
 		FOnMetaSoundFrontendDocumentRemoveSwappingArray OnRemoveSwappingDependency;
 		FOnMetaSoundFrontendDocumentRenameClass OnRenamingDependencyClass;
 
+		// Soft deprecated in 5.8: "Use OnDocumentTemplateChanged instead"
 		FOnDocumentPresetStateChanged OnPresetStateChanged;
+
+		FOnDocumentTemplateChanged OnDocumentTemplateChanged;
 
 		FPageModifyDelegates PageDelegates;
 		FInterfaceModifyDelegates InterfaceDelegates;

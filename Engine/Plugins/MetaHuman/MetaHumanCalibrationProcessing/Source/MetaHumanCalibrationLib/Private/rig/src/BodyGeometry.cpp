@@ -13,6 +13,25 @@
 
 CARBON_NAMESPACE_BEGIN(TITAN_NAMESPACE)
 
+namespace {
+
+template <class T>
+DiffDataMatrix<T, 3, -1> CreateDiffDataMatrix(const Eigen::Matrix<T, 3, -1>& matrix,
+                                              const std::shared_ptr<Eigen::Matrix<T, -1, -1, Eigen::RowMajor>>& denseJacobian,
+                                              int colOffset)
+{
+    if (denseJacobian && (denseJacobian->size() > 0))
+    {
+        return DiffDataMatrix<T, 3, -1>(matrix, std::make_shared<DenseJacobian<T>>(denseJacobian, colOffset));
+    }
+    else
+    {
+        return DiffDataMatrix<T, 3, -1>(matrix);
+    }
+}
+
+} // anonymous namespace
+
 template <class T>
 BodyGeometry<T>::BodyGeometry(const std::shared_ptr<TaskThreadPool>& taskThreadPool)
     : taskThreadPool(taskThreadPool)
@@ -783,20 +802,6 @@ void BodyGeometry<T>::EvaluateIndexedBlendshapes(const int lod, const DiffData<T
     }
 }
 
-template <class T>
-DiffDataMatrix<T, 3, -1> CreateDiffDataMatrix(const Eigen::Matrix<T, 3, -1>& matrix,
-                                              const std::shared_ptr<Eigen::Matrix<T, -1, -1, Eigen::RowMajor>>& denseJacobian,
-                                              int colOffset)
-{
-    if (denseJacobian && (denseJacobian->size() > 0))
-    {
-        return DiffDataMatrix<T, 3, -1>(matrix, std::make_shared<DenseJacobian<T>>(denseJacobian, colOffset));
-    }
-    else
-    {
-        return DiffDataMatrix<T, 3, -1>(matrix);
-    }
-}
 
 template <class T>
 typename BodyGeometry<T>::State& BodyGeometry<T>::EvaluateBodyGeometry(const int lod, const DiffData<T>& diffJoints, const DiffData<T>& diffPsd,
@@ -873,16 +878,30 @@ typename BodyGeometry<T>::State& BodyGeometry<T>::EvaluateIndexedBodyGeometry(co
 
 template <class T>
 typename BodyGeometry<T>::State& BodyGeometry<T>::EvaluateBodyGeometryWithOffset(const int lod,
-                                                                                 const Eigen::Matrix3X<T>& offset,
+                                                                                 const DiffDataMatrix<T, 3, -1>& offset,
                                                                                  const DiffData<T>& diffJoints,
                                                                                  const DiffData<T>& diffPsd,
                                                                                  State& state) const
 {
-    const bool requiresJacobians = diffJoints.HasJacobian() || diffPsd.HasJacobian();
+    const bool requiresJacobians = diffJoints.HasJacobian() || diffPsd.HasJacobian() || offset.HasJacobian();
 
     EvaluateBlendshapes(lod, diffPsd, state);
 
-    state.blendshapeVertices += offset;
+    state.blendshapeVertices += offset.Matrix();
+
+    // Store offset Jacobian as dense matrix for propagation through skinning
+    if (offset.HasJacobian())
+    {
+        state.offsetJacobianColOffset = offset.Jacobian().StartCol();
+        const int numActiveCols = offset.Jacobian().Cols() - offset.Jacobian().StartCol();
+        state.offsetJacobianRM->resize(offset.Jacobian().Rows(), numActiveCols);
+        offset.Jacobian().CopyToDenseMatrix(*state.offsetJacobianRM);
+    }
+    else
+    {
+        state.offsetJacobianColOffset = -1;
+        state.offsetJacobianRM->resize(0, 0);
+    }
 
     if (NumJoints() > 0)
     {
@@ -949,6 +968,12 @@ void BodyGeometry<T>::EvaluateSkinningWithJacobians(const int lod, State& state)
         maxCols = std::max<int>(int(state.blendshapeJacobianRM->cols()) + state.blendshapeJacobianColOffset, maxCols);
         startCol = std::min<int>(state.blendshapeJacobianColOffset, startCol);
     }
+
+    if (state.offsetJacobianColOffset >= 0 && state.offsetJacobianRM->size() > 0)
+    {
+        maxCols = std::max<int>(int(state.offsetJacobianRM->cols()) + state.offsetJacobianColOffset, maxCols);
+        startCol = std::min<int>(state.offsetJacobianColOffset, startCol);
+    }
     startCol = std::max<int>(0, startCol);
 
     Eigen::Matrix<T, -1, -1, Eigen::RowMajor>& denseJacobian = *(state.finalJacobianRM);
@@ -993,6 +1018,18 @@ void BodyGeometry<T>::EvaluateSkinningWithJacobians(const int lod, State& state)
                                                               0,
                                                               3,
                                                               state.blendshapeJacobianRM->cols());
+                    }
+
+                    // Propagate offset Jacobian through skinning: d(skinned_v)/d(offset) = skinning_linear * d(offset)/d(params)
+                    if (state.offsetJacobianColOffset >= 0 && state.offsetJacobianRM->size() > 0)
+                    {
+                        const int colOffset = state.offsetJacobianColOffset - startCol;
+                        denseJacobian.block(3 * vID, colOffset, 3,
+                                            state.offsetJacobianRM->cols()) += (weight * state.skinningMatrices[jointIndex].linear()) *
+                            state.offsetJacobianRM->block(3 * vID,
+                                                          0,
+                                                          3,
+                                                          state.offsetJacobianRM->cols());
                     }
                 }
                 deformedVertices.col(vID) = result;
@@ -1047,7 +1084,7 @@ const Eigen::Matrix3X<T> BodyGeometry<T>::EvaluateInverseSkinning(const int lod,
         {
             t += it.value() * state.skinningMatrices[it.col()].matrix();
         }
-        t = t.inverse();
+        t = t.inverse().eval();
         result.col(vID) = t.template topLeftCorner<3, 3>() * vertices.col(vID) + t.template topRightCorner<3, 1>();
     }
 

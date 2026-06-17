@@ -12,7 +12,7 @@ enum class ENetworkPredictionSortPriority : uint8
 	PreKinematicMovers = 50,
 	KinematicMovers = 75,
 	PostKinematicMovers = 100,
-	Physics = 125,	// Note this not where physics itself *ticks*! Just a priority value for physics having definitions to be sorted in the various services.
+
 	Last = 250
 };
 
@@ -35,13 +35,9 @@ struct FNetworkPredictionModelDef
 
 	// Object class that can take output from prediction system. E.g AActor, AMyPawn.
 	// See notes in NetworkPredictionDriver.h
-	// Requires: StateTypes || PhysicsState
+	// Requires: StateTypes
 	// Enables: Finalize, Cues
 	using Driver = void;
-
-	// Physics state. Void = no physics, FNetworkPredictionPhysicsState is the default physics state that synchronizes X,R,V,W.
-	// Enables: Reconcile, Finalize
-	using PhysicsState = void;
 
 	static const TCHAR* GetName() { return nullptr; }
 
@@ -73,7 +69,6 @@ struct TNetworkPredictionModelInfo
 {
 	using SimulationType = typename ModelDef::Simulation;
 	using DriverType = typename ModelDef::Driver;
-	using PhysicsState = typename ModelDef::PhysicsState;
 
 	FConditionalSimulationPtr<ModelDef> Simulation;			// Object that ticks this instance
 	DriverType* Driver = nullptr;							// Object that handles input/out

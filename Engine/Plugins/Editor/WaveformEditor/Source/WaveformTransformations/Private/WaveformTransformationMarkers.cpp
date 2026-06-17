@@ -2,6 +2,7 @@
 
 #include "WaveformTransformationMarkers.h"
 
+#include "AudioCompressionSettingsUtils.h"
 #include "Editor.h"
 #include "Sound/SoundWave.h"
 #include "WaveformTransformationLog.h"
@@ -42,10 +43,10 @@ namespace
 
 			FSoundWaveCuePoint FilteredMarker = Marker;
 
-			// If loop region is cut, resize it to maintain proper relative loop end point
 			if (FilteredMarker.IsLoopRegion())
 			{
-				if (FilteredMarker.FrameLength + NewPosition > 0)
+				// If loop region is cut, resize it to maintain proper relative loop end point
+				if (NewPosition < 0 && FilteredMarker.FrameLength + NewPosition > 0)
 				{
 					FilteredMarker.FrameLength += NewPosition;
 				}
@@ -74,13 +75,14 @@ void FWaveTransformationMarkers::ProcessAudio(Audio::FWaveformTransformationWave
 	// If InputAudio is smaller than the size of a frame, do not process the audio.
 	check(InOutWaveInfo.NumChannels > 0);
 
-	int64 InputAudioNum = static_cast<int64>(InputAudio.Num());
-	const int64 ExtraSamples = InputAudioNum % InOutWaveInfo.NumChannels;
+	// Note FAlignedFloatBuffer max number of samples is INT32_MAX
+	int32 InputAudioNum = InputAudio.Num();
+	const int32 ExtraSamples = InputAudioNum % InOutWaveInfo.NumChannels;
 	if (ExtraSamples > 0)
 	{
 		InputAudioNum -= ExtraSamples; // trim out samples beyond last full frame
 
-		UE_LOG(LogWaveformTransformation, Log, TEXT("Invalid number of Samples, number of samples not divisible by the channel count."));
+		UE_LOGF(LogWaveformTransformation, Log, "Invalid number of Samples, number of samples not divisible by the channel count.");
 	}
 
 	if (InputAudioNum < InOutWaveInfo.NumChannels)
@@ -91,16 +93,16 @@ void FWaveTransformationMarkers::ProcessAudio(Audio::FWaveformTransformationWave
 	check(StartLoopTime >= 0);
 	check(InOutWaveInfo.NumChannels > 0);
 
-	const int64 LastInputAudioIndex = static_cast<int64>(InputAudioNum - 1);
-	const int64 NumChannelsMinusOne = static_cast<int64>(InOutWaveInfo.NumChannels - 1); // Used to step backwards from the end sample to a valid frame
-	const int64 FirstSampleOfLastFrame = LastInputAudioIndex - NumChannelsMinusOne; // The last sample that begins a frame
-	int64 StartSample = FMath::Min(FMath::FloorToInt64(StartLoopTime * InOutWaveInfo.SampleRate) * InOutWaveInfo.NumChannels, FirstSampleOfLastFrame);
-	int64 EndSample = LastInputAudioIndex;
+	const int32 LastInputAudioIndex = InputAudioNum - 1;
+	const int32 NumChannelsMinusOne = InOutWaveInfo.NumChannels - 1; // Used to step backwards from the end sample to a valid frame
+	const int32 FirstSampleOfLastFrame = LastInputAudioIndex - NumChannelsMinusOne; // The last sample that begins a frame
+	int32 StartSample = FMath::Min(FMath::FloorToInt32(StartLoopTime * InOutWaveInfo.SampleRate) * InOutWaveInfo.NumChannels, FirstSampleOfLastFrame);
+	int32 EndSample = LastInputAudioIndex;
 	check(StartSample <= LastInputAudioIndex);
 
 	if (EndLoopTime > 0.f)
 	{
-		const int64 EndFrame = FMath::RoundToInt64(EndLoopTime * InOutWaveInfo.SampleRate);
+		const int32 EndFrame = FMath::RoundToInt32(EndLoopTime * InOutWaveInfo.SampleRate);
 		EndSample = EndFrame * InOutWaveInfo.NumChannels + NumChannelsMinusOne;
 
 		// EndLoopTime can be beyond the length of the file if there is a Trim
@@ -115,8 +117,11 @@ void FWaveTransformationMarkers::ProcessAudio(Audio::FWaveformTransformationWave
 	const int32 FinalSize = (EndSample - StartSample) + 1;
 	check(StartSample + FinalSize <= InputAudioNum);
 	check(FinalSize % InOutWaveInfo.NumChannels == 0);
+	check(StartSample >= 0);
+	// Asserted here because it is validated on load
+	ensure(StartSample % InOutWaveInfo.NumChannels == 0);
 
-	InOutWaveInfo.StartFrameOffset = StartSample - (StartSample % InOutWaveInfo.NumChannels);
+	InOutWaveInfo.StartSampleOffset = StartSample;
 	InOutWaveInfo.NumEditedSamples = FinalSize;
 
 	// Audio needs no trimming
@@ -212,7 +217,7 @@ void UWaveformTransformationMarkers::UpdateConfiguration(FWaveTransformUObjectCo
 			{
 				bHasLoggedCutByLoop = true;
 
-				UE_LOG(LogWaveformTransformation, Log, TEXT("Cutting a loop point with a trim!"));
+				UE_LOGF(LogWaveformTransformation, Log, "Cutting a loop point with a trim!");
 			}
 		}
 	}
@@ -278,6 +283,8 @@ void UWaveformTransformationMarkers::ModifyMarkerLoopRegion(ELoopModificationCon
 	}
 
 	Markers->Modify();
+	const int64 MaxTotalFrames = static_cast<int64>(NumAvailableSamples) / static_cast<int64>(NumChannels);
+	check(MaxTotalFrames > 0);
 
 	switch (Modification)
 	{
@@ -323,10 +330,10 @@ void UWaveformTransformationMarkers::ModifyMarkerLoopRegion(ELoopModificationCon
 	break;
 	case ELoopModificationControls::LeftHandleNextZeroCrossing:
 	{
-		const int64 StartSample = (LoopRegion->FramePosition) * NumChannels;
-		const int64 EndSample = 0;
+		const int64 StartFrame = (LoopRegion->FramePosition);
+		const int64 EndFrame = 0;
 
-		const int64 FramesToMove = GetFramesToNextZeroCrossing(StartSample, EndSample, PCMArray, false, NoiseThreshold);
+		const int64 FramesToMove = GetFramesToNextZeroCrossing(StartFrame, EndFrame, PCMArray, false, NoiseThreshold, NumChannels);
 
 		LoopRegion->FramePosition -= FramesToMove;
 		LoopRegion->FrameLength += FramesToMove;
@@ -334,10 +341,11 @@ void UWaveformTransformationMarkers::ModifyMarkerLoopRegion(ELoopModificationCon
 	break;
 	case ELoopModificationControls::LeftHandlePreviousZeroCrossing:
 	{
-		const int64 StartSample = (LoopRegion->FramePosition) * NumChannels;
-		const int64 EndSample = (LoopRegion->FramePosition + LoopRegion->FrameLength) * NumChannels;
+		const int64 StartFrame = (LoopRegion->FramePosition);
+		// Clamp end frame to max total frames
+		const int64 EndFrame = FMath::Min((LoopRegion->FramePosition + LoopRegion->FrameLength), MaxTotalFrames-1);
 
-		const int64 FramesToMove = GetFramesToNextZeroCrossing(StartSample, EndSample, PCMArray, true, NoiseThreshold);
+		const int64 FramesToMove = GetFramesToNextZeroCrossing(StartFrame, EndFrame, PCMArray, true, NoiseThreshold, NumChannels);
 
 		LoopRegion->FramePosition += FramesToMove;
 		LoopRegion->FrameLength -= FramesToMove;
@@ -345,25 +353,24 @@ void UWaveformTransformationMarkers::ModifyMarkerLoopRegion(ELoopModificationCon
 	break;
 	case ELoopModificationControls::RightHandleNextZeroCrossing:
 	{
-		const int64 StartSample = (LoopRegion->FramePosition + LoopRegion->FrameLength) * NumChannels;
-		const int64 EndSample = NumAvailableSamples;
+		// Clamp end frame to max total frames
+		const int64 StartFrame = FMath::Min((LoopRegion->FramePosition + LoopRegion->FrameLength), MaxTotalFrames - 1);
+		const int64 EndFrame = MaxTotalFrames - 1;
 
-		LoopRegion->FrameLength += GetFramesToNextZeroCrossing(StartSample, EndSample, PCMArray, true, NoiseThreshold);
+		LoopRegion->FrameLength += GetFramesToNextZeroCrossing(StartFrame, EndFrame, PCMArray, true, NoiseThreshold, NumChannels);
 	}
 	break;
 	case ELoopModificationControls::RightHandlePreviousZeroCrossing:
 	{
-		const int64 StartSample = (LoopRegion->FramePosition + LoopRegion->FrameLength) * NumChannels;
-		const int64 EndSample = LoopRegion->FramePosition * NumChannels;
+		const int64 StartFrame = FMath::Min((LoopRegion->FramePosition + LoopRegion->FrameLength), MaxTotalFrames - 1);
+		const int64 EndFrame = LoopRegion->FramePosition;
 
-		LoopRegion->FrameLength -= GetFramesToNextZeroCrossing(StartSample, EndSample, PCMArray, false, NoiseThreshold);
+		LoopRegion->FrameLength -= GetFramesToNextZeroCrossing(StartFrame, EndFrame, PCMArray, false, NoiseThreshold, NumChannels);
 	}
 	default:
 		break;
 	}
 
-	const int64 MaxTotalFrames = static_cast<int64>(NumAvailableSamples) / static_cast<int64>(NumChannels);
-	check(MaxTotalFrames > 0);
 	// Prevent the frame position from exceeding the wave length
 	LoopRegion->FramePosition = FMath::Clamp(LoopRegion->FramePosition, 0, MaxTotalFrames - 1);
 	// FrameLength can exceed MaxFrames because the loop will be cut by ProcessAudio
@@ -444,49 +451,63 @@ void UWaveformTransformationMarkers::CycleMarkerLoopRegion(ELoopModificationCont
 	OnTransformationChanged.ExecuteIfBound(false);
 }
 
-int64 UWaveformTransformationMarkers::GetFramesToNextZeroCrossing(int64 StartSample, int64 EndSample, const TArray<float>& PCMArray, bool bCheckIncrementing, float NoiseThreshold) const
+int64 UWaveformTransformationMarkers::GetFramesToNextZeroCrossing(int64 StartFrame, int64 EndFrame, const TArray<float>& PCMArray, bool bCheckIncrementing, float NoiseThreshold, int ChannelCount)
 {
-	check(NumChannels > 0);
+	check(ChannelCount > 0);
+	check(PCMArray.Num() > 0);
+
+	check(StartFrame >= 0);
+	check(StartFrame <= (PCMArray.Num() / ChannelCount) - 1);
+	check(EndFrame >= 0);
+	check(EndFrame <= (PCMArray.Num() / ChannelCount) - 1);
+
 	int64 FramesMoved = 0;
 
-	bool bAllFramesPositiveLastFrame = false;
-	bool bAllFramesNegativeLastFrame = false;
-	bool bAllFramesLowNoiseLastFrame = false;
+	bool bAllSamplesPositiveLastHighNoise = false;
+	bool bAllSamplesNegativeLastHighNoise = false;
+
+	// Check for clamping within array bounds
+	StartFrame = FMath::Clamp(StartFrame, 0, (PCMArray.Num() / ChannelCount) - 1);
+	EndFrame = FMath::Clamp(EndFrame, 0, (PCMArray.Num() / ChannelCount) - 1);
 
 	if (bCheckIncrementing)
 	{
-		for (int64 i = StartSample; i < EndSample; i += NumChannels)
+		check(EndFrame >= StartFrame);
+
+		for (int64 i = StartFrame; i < EndFrame; i++)
 		{
-			if (CheckZeroCrossingFrame(i, PCMArray, bAllFramesPositiveLastFrame, bAllFramesNegativeLastFrame, bAllFramesLowNoiseLastFrame, NoiseThreshold))
+			if (CheckZeroCrossingFrame(i * ChannelCount, PCMArray, bAllSamplesPositiveLastHighNoise, bAllSamplesNegativeLastHighNoise, NoiseThreshold, ChannelCount))
 			{
 				return FramesMoved;
 			}
 
-			++FramesMoved;
+			FramesMoved++;
 		}
 	}
 	else
 	{
-		for (int64 i = StartSample; i >= EndSample; i -= NumChannels)
+		check(StartFrame >= EndFrame);
+
+		for (int64 i = StartFrame; i >= EndFrame; i--)
 		{
-			if (CheckZeroCrossingFrame(i, PCMArray, bAllFramesPositiveLastFrame, bAllFramesNegativeLastFrame, bAllFramesLowNoiseLastFrame, NoiseThreshold))
+			if (CheckZeroCrossingFrame(i * ChannelCount, PCMArray, bAllSamplesPositiveLastHighNoise, bAllSamplesNegativeLastHighNoise, NoiseThreshold, ChannelCount))
 			{
 				return FramesMoved;
 			}
 
-			++FramesMoved;
+			FramesMoved++;
 		}
 	}
 
 	return 0;
 }
 
-int64 UWaveformTransformationMarkers::CheckZeroCrossingFrame(int64 CurrentFrame, const TArray<float>& PCMArray, bool& bAllFramesPositiveLastFrame, bool& bAllFramesNegativeLastFrame, bool& bAllFramesLowNoiseLastFrame, float NoiseThreshold) const
+int64 UWaveformTransformationMarkers::CheckZeroCrossingFrame(int64 CurrentSample, const TArray<float>& PCMArray, bool& bAllSamplesPositiveLastHighNoise, bool& bAllSamplesNegativeLastHighNoise, float NoiseThreshold, int ChannelCount)
 {
-	check(NumChannels > 0);
-	check(CurrentFrame % NumChannels == 0); // Check for frame alignment
+	check(ChannelCount > 0);
+	check(CurrentSample % ChannelCount == 0); // Check for frame alignment 
 
-	if (CurrentFrame + NumChannels > PCMArray.Num())
+	if (CurrentSample + ChannelCount > PCMArray.Num())
 	{
 		return 0;
 	}
@@ -496,9 +517,9 @@ int64 UWaveformTransformationMarkers::CheckZeroCrossingFrame(int64 CurrentFrame,
 	int32 LowNoiseSampleCount = 0;
 
 	// check if all channels have a zero crossing
-	for (int32 ChannelNum = 0; ChannelNum < NumChannels; ChannelNum++)
+	for (int32 ChannelNum = 0; ChannelNum < ChannelCount; ChannelNum++)
 	{
-		const float FrameValue = PCMArray[CurrentFrame + ChannelNum];
+		const float FrameValue = PCMArray[CurrentSample + ChannelNum];
 
 		// Treat values within the noise threshold as valid for both negative and positive
 		if (FrameValue >= -NoiseThreshold && FrameValue <= NoiseThreshold)
@@ -517,16 +538,19 @@ int64 UWaveformTransformationMarkers::CheckZeroCrossingFrame(int64 CurrentFrame,
 		}
 	}
 
-	bool bAllSamplesPositive = PositiveSampleCount == NumChannels;
-	bool bAllSamplesNegative = NegativeSampleCount == NumChannels;
-	bool bAllSamplesLowNoise = LowNoiseSampleCount == NumChannels;
+	bool bAllSamplesPositive = PositiveSampleCount == ChannelCount;
+	bool bAllSamplesNegative = NegativeSampleCount == ChannelCount;
+	bool bAllSamplesLowNoise = LowNoiseSampleCount == ChannelCount;
 
 	// Check if we have crossed the zero crossing on all channels between last frame and this frame
 	// If we are in a low noise frame then we ignore it for zero crossing
-	bool bZeroCrossingOccurred = (bAllSamplesPositive && bAllFramesNegativeLastFrame && !bAllSamplesLowNoise) || (bAllSamplesNegative && bAllFramesPositiveLastFrame && !bAllSamplesLowNoise);
-	bAllFramesPositiveLastFrame = bAllSamplesPositive;
-	bAllFramesNegativeLastFrame = bAllSamplesNegative;
-	bAllFramesLowNoiseLastFrame = bAllSamplesLowNoise;
+	bool bZeroCrossingOccurred = (bAllSamplesPositive && bAllSamplesNegativeLastHighNoise && !bAllSamplesLowNoise) || (bAllSamplesNegative && bAllSamplesPositiveLastHighNoise && !bAllSamplesLowNoise);
+
+	if (!bAllSamplesLowNoise)
+	{
+		bAllSamplesPositiveLastHighNoise = bAllSamplesPositive;
+		bAllSamplesNegativeLastHighNoise = bAllSamplesNegative;
+	}
 
 	return bZeroCrossingOccurred;
 }
@@ -608,15 +632,6 @@ void UWaveformTransformationMarkers::SetLoopPreviewing()
 	{
 		bTransformationChanged = ResetLoopPreviewing();
 	}
-
-	if (bTransformationChanged)
-	{
-		OnTransformationChanged.ExecuteIfBound(true);
-	}
-	else if (bTransformationChangedWithoutMarkingDirty)
-	{
-		OnTransformationChanged.ExecuteIfBound(false);
-	}
 }
 
 bool UWaveformTransformationMarkers::ResetLoopPreviewing()
@@ -697,6 +712,25 @@ void UWaveformTransformationMarkers::GetTransformationInfo(FWaveformTransformati
 
 	constexpr bool bRemoveTrimmed = true;
 	InOutTransformationInfo.AllCuePointsRelativeToStartTime.Append(GetAdjustedCuePoints(Markers->CuesAndLoops, StartFrameOffset, bRemoveTrimmed));
+}
+
+FString UWaveformTransformationMarkers::GetTransformationHash() const
+{
+	check(Markers);
+
+	using FPCU = FPlatformCompressionUtilities;
+	FString Hash;
+	
+	for (const FSoundWaveCuePoint& CuePoint : Markers->CuesAndLoops)
+	{
+		FPCU::AppendHash(Hash, TEXT("CPID"), CuePoint.CuePointID);
+		FPCU::AppendHash(Hash, TEXT("CPFP"), CuePoint.FramePosition);
+		FPCU::AppendHash(Hash, TEXT("CPFL"), CuePoint.FrameLength);
+		FPCU::AppendHash(Hash, TEXT("CPILR"), CuePoint.IsLoopRegion());
+		FPCU::AppendHash(Hash, TEXT("CPL"), CuePoint.Label);
+	}
+
+	return Hash;
 }
 
 FSoundWaveCuePoint* UWaveformTransformationMarkers::GetSelectedMarker() const

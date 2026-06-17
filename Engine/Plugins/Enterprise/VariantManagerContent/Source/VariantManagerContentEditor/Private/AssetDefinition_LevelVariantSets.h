@@ -11,6 +11,7 @@
 UCLASS()
 class UAssetDefinition_LevelVariantSets : public UAssetDefinitionDefault
 {
+private:
 	GENERATED_BODY()
 
 public:
@@ -23,5 +24,6 @@ public:
 	virtual bool CanImport() const override { return false; }
 	virtual FAssetSupportResponse CanLocalize(const FAssetData& InAsset) const override;
 	virtual FAssetOpenSupport GetAssetOpenSupport(const FAssetOpenSupportArgs& OpenSupportArgs) const override;
+	virtual const FSlateBrush* GetThumbnailBrush(const FAssetData& InAssetData, const FName InClassName) const override;
 	// UAssetDefinition End
 };

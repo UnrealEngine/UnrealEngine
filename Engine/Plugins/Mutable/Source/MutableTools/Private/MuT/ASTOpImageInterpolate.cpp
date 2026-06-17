@@ -7,7 +7,7 @@
 #include "Math/UnrealMathSSE.h"
 #include "Misc/AssertionMacros.h"
 #include "MuR/ImagePrivate.h"
-#include "MuR/ModelPrivate.h"
+#include "MuR/Model.h"
 #include "MuR/MutableMath.h"
 #include "MuR/RefCounted.h"
 #include "MuR/Types.h"
@@ -57,16 +57,19 @@ namespace UE::Mutable::Private
 	}
 
 
-	uint64 ASTOpImageInterpolate::Hash() const
+	uint32 ASTOpImageInterpolate::Hash() const
 	{
-		uint64 res = std::hash<void*>()(Targets[0].child().get());
-		hash_combine(res, std::hash<void*>()(Targets[1].child().get()));
-		hash_combine(res, std::hash<void*>()(Targets[2].child().get()));
-		hash_combine(res, std::hash<void*>()(Targets[3].child().get()));
-		hash_combine(res, std::hash<void*>()(Targets[4].child().get()));
-		hash_combine(res, std::hash<void*>()(Targets[5].child().get()));
-		hash_combine(res, std::hash<void*>()(Factor.child().get()));
-		return res;
+		uint32 Result = GetTypeHash(GetOpType());
+		
+		Result = HashCombineFast(Result, GetTypeHash(Targets[0]));
+		Result = HashCombineFast(Result, GetTypeHash(Targets[1]));
+		Result = HashCombineFast(Result, GetTypeHash(Targets[2]));
+		Result = HashCombineFast(Result, GetTypeHash(Targets[3]));
+		Result = HashCombineFast(Result, GetTypeHash(Targets[4]));
+		Result = HashCombineFast(Result, GetTypeHash(Targets[5]));
+		Result = HashCombineFast(Result, GetTypeHash(Factor));
+
+		return Result;
 	}
 
 
@@ -93,27 +96,32 @@ namespace UE::Mutable::Private
 	}
 
 
-	void ASTOpImageInterpolate::Link(FProgram& program, FLinkerOptions*)
+	void ASTOpImageInterpolate::Link(FProgram& Program, FLinkerOptions*)
 	{
 		// Already linked?
-		if (!linkedAddress)
+		if (!LinkedAddress)
 		{
-			OP::ImageInterpolateArgs Args;
+			FOperation::ImageInterpolateArgs Args;
 			FMemory::Memzero(Args);
 
 			if (Factor)
 			{
-				Args.Factor = Factor->linkedAddress;
+				Args.Factor = Factor->LinkedAddress;
 			}
+
 			for (int32 i = 0; i < MUTABLE_OP_MAX_INTERPOLATE_COUNT; ++i)
 			{
-				if (Targets[i]) Args.Targets[i] = Targets[i]->linkedAddress;
+				if (Targets[i]) 
+				{
+					Args.Targets[i] = Targets[i]->LinkedAddress;
+				}
 			}			
 
-			linkedAddress = (OP::ADDRESS)program.OpAddress.Num();
-			program.OpAddress.Add((uint32)program.ByteCode.Num());
-			AppendCode(program.ByteCode, GetOpType());
-			AppendCode(program.ByteCode, Args);
+			++Program.NumOps;
+			LinkedAddress = MakeProgramAddress(GetOpType(), Program.ByteCode.Num());
+
+			AppendCode(Program.ByteCode, GetOpType());
+			AppendCode(Program.ByteCode, Args);
 		}
 	}
 

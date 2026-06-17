@@ -46,7 +46,7 @@ struct FDirectoryWatcherTestPayload
 		{
 			FString RelativeFilename = *FPaths::ConvertRelativePathToFull(Change.Filename) + FPaths::ConvertRelativePathToFull(WorkingDir).Len();
 
-			UE_LOG(LogDirectoryWatcherTests, Log, TEXT("File '%s'. Code: %d."), *Change.Filename, (uint8)Change.Action);
+			UE_LOGF(LogDirectoryWatcherTests, Log, "File '%ls'. Code: %d.", *Change.Filename, (uint8)Change.Action);
 
 			FFileChangeData::EFileChangeAction* Existing = ReportedChanges.Find(RelativeFilename);
 			if (Existing)
@@ -110,7 +110,7 @@ bool FDirectoryWatcherSimpleCreateTest::RunTest(const FString& Parameters)
 
 			if (!Action || *Action != FFileChangeData::FCA_Added)
 			{
-				UE_LOG(LogDirectoryWatcherTests, Error, TEXT("New file '%s' was not correctly reported as being added."), Filename);
+				UE_LOGF(LogDirectoryWatcherTests, Error, "New file '%ls' was not correctly reported as being added.", Filename);
 			}
 
 		}, TestTickDelay));
@@ -146,7 +146,7 @@ bool FDirectoryWatcherSimpleModifyTest::RunTest(const FString& Parameters)
 
 				if (!Action || *Action != FFileChangeData::FCA_Modified)
 				{
-					UE_LOG(LogDirectoryWatcherTests, Error, TEXT("File '%s' was not correctly reported as being modified."), Filename);
+					UE_LOGF(LogDirectoryWatcherTests, Error, "File '%ls' was not correctly reported as being modified.", Filename);
 				}
 
 			}, TestTickDelay));
@@ -183,7 +183,7 @@ bool FDirectoryWatcherSimpleDeleteTest::RunTest(const FString& Parameters)
 
 			if (!Action || *Action != FFileChangeData::FCA_Removed)
 			{
-				UE_LOG(LogDirectoryWatcherTests, Error, TEXT("File '%s' was not correctly reported as being deleted."), Filename);
+				UE_LOGF(LogDirectoryWatcherTests, Error, "File '%ls' was not correctly reported as being deleted.", Filename);
 			}
 
 		}, TestTickDelay));
@@ -228,19 +228,19 @@ bool FDirectoryWatcherSubFolderTest::RunTest(const FString& Parameters)
 				FFileChangeData::EFileChangeAction* Action = Test->ReportedChanges.Find(CreatedFilename);
 				if (!Action || *Action != FFileChangeData::FCA_Added)
 				{
-					UE_LOG(LogDirectoryWatcherTests, Error, TEXT("File '%s' was not correctly reported as being added."), CreatedFilename);
+					UE_LOGF(LogDirectoryWatcherTests, Error, "File '%ls' was not correctly reported as being added.", CreatedFilename);
 				}
 
 				Action = Test->ReportedChanges.Find(ModifiedFilename);
 				if (!Action || *Action != FFileChangeData::FCA_Modified)
 				{
-					UE_LOG(LogDirectoryWatcherTests, Error, TEXT("File '%s' was not correctly reported as being modified."), ModifiedFilename);
+					UE_LOGF(LogDirectoryWatcherTests, Error, "File '%ls' was not correctly reported as being modified.", ModifiedFilename);
 				}
 
 				Action = Test->ReportedChanges.Find(RemovedFilename);
 				if (!Action || *Action != FFileChangeData::FCA_Removed)
 				{
-					UE_LOG(LogDirectoryWatcherTests, Error, TEXT("File '%s' was not correctly reported as being deleted."), RemovedFilename);
+					UE_LOGF(LogDirectoryWatcherTests, Error, "File '%ls' was not correctly reported as being deleted.", RemovedFilename);
 				}
 
 			}, TestTickDelay));
@@ -281,13 +281,13 @@ bool FDirectoryWatcherNewFolderTest::RunTest(const FString& Parameters)
 				FFileChangeData::EFileChangeAction* Action = Test->ReportedChanges.Find(CreatedDirectory);
 				if (!Action || *Action != FFileChangeData::FCA_Added)
 				{
-					UE_LOG(LogDirectoryWatcherTests, Error, TEXT("Folder '%s' was not correctly reported as being added."), CreatedDirectory);
+					UE_LOGF(LogDirectoryWatcherTests, Error, "Folder '%ls' was not correctly reported as being added.", CreatedDirectory);
 				}
 
 				Action = Test->ReportedChanges.Find(RemovedDirectory);
 				if (!Action || *Action != FFileChangeData::FCA_Removed)
 				{
-					UE_LOG(LogDirectoryWatcherTests, Error, TEXT("Folder '%s' was not correctly reported as being removed."), RemovedDirectory);
+					UE_LOGF(LogDirectoryWatcherTests, Error, "Folder '%ls' was not correctly reported as being removed.", RemovedDirectory);
 				}
 
 			}, TestTickDelay));
@@ -326,13 +326,13 @@ bool FDirectoryWatcherIgnoreSubtreeTest::RunTest(const FString& Parameters)
 				FFileChangeData::EFileChangeAction* Action = Test->ReportedChanges.Find(ChildDirectory);
 				if (!Action || *Action != FFileChangeData::FCA_Added)
 				{
-					UE_LOG(LogDirectoryWatcherTests, Error, TEXT("Folder '%s' was not correctly reported as being added."), ChildDirectory);
+					UE_LOGF(LogDirectoryWatcherTests, Error, "Folder '%ls' was not correctly reported as being added.", ChildDirectory);
 				}
 
 				Action = Test->ReportedChanges.Find(GrandchildDirectory);
 				if (Action)
 				{
-					UE_LOG(LogDirectoryWatcherTests, Error, TEXT("Changes to folder '%s' (creation of subfolder '%s') was reported in spite of us setting the mode 'ignore changes in subtree'."),
+					UE_LOGF(LogDirectoryWatcherTests, Error, "Changes to folder '%ls' (creation of subfolder '%ls') was reported in spite of us setting the mode 'ignore changes in subtree'.",
 						ChildDirectory, GrandchildDirectory);
 				}
 
@@ -373,14 +373,14 @@ bool FDirectoryWatcherCreateDualWatchersTest::RunTest(const FString& Parameters)
 
 			if (!Action || *Action != FFileChangeData::FCA_Added)
 			{
-				UE_LOG(LogDirectoryWatcherTests, Error, TEXT("New file '%s' was not correctly reported as being added by relative path watcher."), Filename);
+				UE_LOGF(LogDirectoryWatcherTests, Error, "New file '%ls' was not correctly reported as being added by relative path watcher.", Filename);
 			}
 
 			Action = WatchFullPath->ReportedChanges.Find(Filename);
 
 			if (!Action || *Action != FFileChangeData::FCA_Added)
 			{
-				UE_LOG(LogDirectoryWatcherTests, Error, TEXT("New file '%s' was not correctly reported as being added by full path watcher."), Filename);
+				UE_LOGF(LogDirectoryWatcherTests, Error, "New file '%ls' was not correctly reported as being added by full path watcher.", Filename);
 			}
 
 			}, TestTickDelay));

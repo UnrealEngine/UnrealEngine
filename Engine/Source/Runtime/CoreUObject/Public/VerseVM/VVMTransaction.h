@@ -15,6 +15,10 @@
 #include "VVMVerse.h"
 #include "VVMWriteBarrier.h"
 
+#ifndef ENABLE_VVM_TRANSACTION_ID_VALIDATION
+#define ENABLE_VVM_TRANSACTION_ID_VALIDATION ((UE_BUILD_SHIPPING == 0) && (UE_BUILD_TEST == 0))
+#endif
+
 namespace Verse
 {
 template <typename T>
@@ -208,17 +212,32 @@ private:
 
 struct FTrailLogEntry
 {
+	enum class EType : uint8
+	{
+		Mode, // VPlaceholder::Mode
+		Value,
+		EmergentType
+	};
+
 	explicit FTrailLogEntry(VPlaceholder::EMode& Mode)
 		: Ptr{&Mode}
 		, Value{static_cast<uint64>(Mode)}
-		, bMode{true}
+		, Type{EType::Mode}
 	{
 	}
 
 	explicit FTrailLogEntry(TWriteBarrier<VValue>& InValue)
 		: Ptr{&InValue}
 		, Value{InValue.Get().GetEncodedBits()}
-		, bMode{false}
+		, Type{EType::Value}
+	{
+	}
+
+	// InValue == Cell who's EmergentType we want to log
+	explicit FTrailLogEntry(VCell* InValue)
+		: Ptr{InValue}
+		, Value{InValue->EmergentTypeOffset}
+		, Type{EType::EmergentType}
 	{
 	}
 
@@ -229,13 +248,21 @@ struct FTrailLogEntry
 
 	void Backtrack(FAccessContext Context)
 	{
-		if (bMode)
+		if (Type == EType::Mode)
 		{
 			*static_cast<EMode*>(Ptr) = static_cast<EMode>(Value);
 		}
-		else
+		else if (Type == EType::Value)
 		{
 			static_cast<TWriteBarrier<VValue>*>(Ptr)->Set(Context, VValue::Decode(Value));
+		}
+		else if (Type == EType::EmergentType)
+		{
+			static_cast<VCell*>(Ptr)->SetEmergentType(Context, static_cast<uint32>(Value));
+		}
+		else
+		{
+			V_DIE("Unknown FTrailLogEntry::EType encountered!");
 		}
 	}
 
@@ -244,7 +271,7 @@ private:
 
 	void* Ptr; // VPlaceholder::Mode() is byte-aligned, leaving no bits for TPtrVariant.
 	uint64 Value;
-	bool bMode;
+	EType Type;
 };
 
 struct FTrailLog : FWriteLog<FTrailLogEntry>
@@ -258,53 +285,32 @@ struct FTrailLog : FWriteLog<FTrailLogEntry>
 	{
 		AddImpl(Context, FTrailLogEntry{Value});
 	}
+
+	void Add(FAllocationContext Context, VCell* Value)
+	{
+		AddImpl(Context, FTrailLogEntry{Value});
+	}
 };
 
 struct FTrail
 {
+	FTrail(FTrail* Parent)
+		: Parent(Parent)
+	{
+	}
+
 	FTrail* GetParent() const
 	{
 		return Parent;
 	}
 
-	void Enter(FAllocationContext Context)
-	{
-		FTrail* CurrentTrail = Context.CurrentTrail();
-		V_DIE_IF(CurrentTrail == this);
-		V_DIE_IF(Parent);
-		Parent = CurrentTrail;
-		Context.SetCurrentTrail(this);
-	}
-
 	void Exit(FAllocationContext Context)
 	{
-		FTrail* CurrentTrail = Context.CurrentTrail();
-		V_DIE_UNLESS(CurrentTrail == this);
-		Context.SetCurrentTrail(Parent);
 		if (Parent)
 		{
 			Parent->Log.Append(Context, Log);
 		}
 		Log.Empty();
-		Parent = nullptr;
-	}
-
-	void Abort(FAllocationContext Context)
-	{
-		FTrail* Next;
-		for (FTrail* I = Context.CurrentTrail();; I = Next)
-		{
-			V_DIE_UNLESS(I);
-			I->Log.Backtrack(Context);
-			I->Log.Empty();
-			Next = I->Parent;
-			I->Parent = nullptr;
-			if (I == this)
-			{
-				break;
-			}
-		}
-		Context.SetCurrentTrail(Next);
 	}
 
 	void LogBeforeWrite(FAllocationContext Context, VPlaceholder::EMode& Mode)
@@ -317,7 +323,11 @@ struct FTrail
 		Log.Add(Context, Value);
 	}
 
-private:
+	void LogEmergentTypeBeforeWrite(FAllocationContext Context, VCell* Value)
+	{
+		Log.Add(Context, Value);
+	}
+
 	FTrailLog Log;
 	FTrail* Parent{nullptr};
 };
@@ -373,117 +383,150 @@ struct FTransactionLogEntry
 	}
 };
 
-struct FTransactionLog : FWriteLog<FTransactionLogEntry>
+struct AUTORTFM_DISABLE FTransaction
 {
-	template <typename T>
-	void Add(FAllocationContext Context, TWriteBarrier<T>& Slot)
+	enum class EState
 	{
-		AddImpl(Context, FTransactionLogEntry{Slot, Slot.Get()});
-	}
-};
+		// Initial constructed state.
+		Constructed,
+		// The transaction has begun, and is on transaction stack.
+		// Active can only transition from the Constructed state, and can
+		// only transition to the Committed or Aborted state.
+		Active,
+		// The transaction has completed without failure.
+		// Committed can only transition from the Active state, and is a
+		// terminal state.
+		Committed,
+		// The transaction has completed with failure.
+		// Aborted can only transition from the Active state, and is a terminal
+		// state.
+		Aborted,
+	};
 
-#if UE_BUILD_DEBUG
-#define VERSE_TRANSACTION_HAS_AUTORTFM_ID 1
-#else
-#define VERSE_TRANSACTION_HAS_AUTORTFM_ID 0
-#endif
+	// Convenience function for returning true iff State is Active.
+	inline bool IsActive() const { return State == EState::Active; }
 
-struct FTransaction
-{
-	FTransactionLog Log;
+	// The outer transaction. The outer VM transaction will have a null parent.
 	FTransaction* Parent{nullptr};
-	bool bHasStarted{false};
-	bool bHasCommitted{false};
-	bool bHasAborted{false};
-	bool bHasRolledBackAutoRTFMTransaction{false};
 
-#if VERSE_TRANSACTION_HAS_AUTORTFM_ID
+	// The current VM transaction state.
+	EState State = EState::Constructed;
+
+#if ENABLE_VVM_TRANSACTION_ID_VALIDATION
+	// The identifier of the AutoRTFM transaction created with Start()
 	AutoRTFM::TransactionID AutoRTFMTransactionID{0};
 #endif
 
-	// Note: We can Abort before we Start because of how leniency works. For example, we can't
-	// Start the transaction until the effect token is concrete, but the effect token may become
-	// concrete after failure occurs.
+	// Begins the transaction.
+	// Creates and pushes a new AutoRTFM transaction, and sets this FTransaction
+	// as the current transaction with Context.
+	// Must be in EState::Constructed to call.
 	void Start(FRunningContext Context)
 	{
-		AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
-
-		V_DIE_IF(bHasCommitted);
-		V_DIE_IF(bHasStarted);
-		V_DIE_IF(Parent);
-		bHasStarted = true;
-
-		if (!bHasAborted)
-		{
-			AutoRTFM::ForTheRuntime::StartTransaction();
-			Parent = Context.CurrentTransaction();
-			Context.SetCurrentTransaction(this);
-#if VERSE_TRANSACTION_HAS_AUTORTFM_ID
-			AutoRTFMTransactionID = AutoRTFM::CurrentTransactionID();
-#endif
-		}
+		V_DIE_UNLESS(State == EState::Constructed);
+		DieUnlessTransactionIDIsZero();
+		AutoRTFM::StartTransaction();
+		Parent = Context.CurrentTransaction();
+		Context.SetCurrentTransaction(this);
+		SnapshotTransactionID();
+		State = EState::Active;
 	}
 
-	// We can't call Commit before we Start because we serialize Start then Commit via the effect token.
+	// Commits the transaction.
+	// Sets the parent transaction (which may be null) as the current
+	// transaction with Context.
+	// Commits the AutoRTFM transaction which will call on-commit handlers, and
+	// pop the AutoRTFM transaction created with Start() from the AutoRTFM
+	// transaction stack.
+	// Must be in EState::Active to call.
 	void Commit(FRunningContext Context)
 	{
-		AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
-
-		V_DIE_UNLESS(bHasStarted);
-		V_DIE_IF(bHasAborted);
-		V_DIE_IF(bHasCommitted);
-		bHasCommitted = true;
-#if VERSE_TRANSACTION_HAS_AUTORTFM_ID
-		V_DIE_UNLESS(AutoRTFMTransactionID == AutoRTFM::CurrentTransactionID());
-		AutoRTFMTransactionID = 0;
-#endif
-		AutoRTFM::ForTheRuntime::CommitTransaction();
-		if (Parent)
-		{
-			Parent->Log.Append(Context, Log);
-		}
+		V_DIE_UNLESS(State == EState::Active);
+		DieUnlessTransactionIDsMatch();
+		AutoRTFM::CommitTransaction();
 		Context.SetCurrentTransaction(Parent);
+		State = EState::Committed;
 	}
 
-	// See above comment as to why we might Abort before we start.
-	void Abort(FRunningContext Context)
+	// Controls the behaviour of FTransaction::Abort()
+	enum class EAbortMode
 	{
-		AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
+		// Abort() will rollback and pop the current AutoRTFM transaction.
+		Default,
+		// Abort() will not rollback and pop the current AutoRTFM transaction,
+		// as the AutoRTFM transaction was already aborted before calling.
+		AutoRTFMTransactionAlreadyAborted,
+	};
 
-		V_DIE_IF(bHasCommitted);
-		V_DIE_IF(bHasAborted);
-		bHasAborted = true;
-		if (bHasStarted)
+	// Aborts the transaction.
+	// Sets the parent transaction (which may be null) as the current
+	// transaction with Context.
+	// If AbortMode is Default, then aborts the AutoRTFM transaction created
+	// with Start(), which will revert any memory writes, call on-abort handlers
+	// and pop the AutoRTFM transaction from the AutoRTFM transaction stack.
+	// Must be in EState::Active to call.
+	template <EAbortMode AbortMode = EAbortMode::Default>
+	void Abort(FAccessContext Context)
+	{
+		V_DIE_UNLESS(State == EState::Active);
+		State = EState::Aborted;
+		Context.SetCurrentTransaction(Parent);
+		if constexpr (AbortMode == EAbortMode::Default)
 		{
-			V_DIE_UNLESS(Context.CurrentTransaction() == this);
-
-			if (!bHasRolledBackAutoRTFMTransaction)
-			{
-#if VERSE_TRANSACTION_HAS_AUTORTFM_ID
-				V_DIE_UNLESS(AutoRTFMTransactionID == AutoRTFM::CurrentTransactionID());
-				AutoRTFMTransactionID = 0;
-#endif
-				// Rollback the transaction.
-				AutoRTFM::ForTheRuntime::RollbackTransaction();
-				// Clear the transaction status so the parent transaction(s)
-				// can continue to behave normally.
-				AutoRTFM::ForTheRuntime::ClearTransactionStatus();
-				bHasRolledBackAutoRTFMTransaction = true;
-			}
-
-			Log.Backtrack(Context);
-			Context.SetCurrentTransaction(Parent);
+			DieUnlessTransactionIDsMatch();
+			AutoRTFM::AbortTransaction();
 		}
 		else
 		{
-			V_DIE_IF(Parent);
+			// Identifier should not match, as the transaction should be aborted.
+			DieIfTransactionIDsMatch();
 		}
+		ClearTransactionID();
 	}
 
-	template <typename T>
-	void LogBeforeWrite(FAllocationContext Context, TWriteBarrier<T>& Slot)
+	// Stores the current AutoRTFM transaction ID to AutoRTFMTransactionID
+	// No-op if !ENABLE_VVM_TRANSACTION_ID_VALIDATION
+	inline void SnapshotTransactionID()
 	{
-		Log.Add(Context, Slot);
+#if ENABLE_VVM_TRANSACTION_ID_VALIDATION
+		AutoRTFMTransactionID = AutoRTFM::CurrentTransactionID();
+#endif
+	}
+
+	// Resets the current AutoRTFM transaction ID to 0
+	// No-op if !ENABLE_VVM_TRANSACTION_ID_VALIDATION
+	inline void ClearTransactionID()
+	{
+#if ENABLE_VVM_TRANSACTION_ID_VALIDATION
+		AutoRTFMTransactionID = 0;
+#endif
+	}
+
+	// Dies if AutoRTFMTransactionID is not 0
+	// No-op if !ENABLE_VVM_TRANSACTION_ID_VALIDATION
+	inline void DieUnlessTransactionIDIsZero() const
+	{
+#if ENABLE_VVM_TRANSACTION_ID_VALIDATION
+		V_DIE_UNLESS(AutoRTFMTransactionID == 0)
+#endif
+	}
+
+	// Dies if AutoRTFMTransactionID is not equal to the current AutoRTFM transaction ID
+	// No-op if !ENABLE_VVM_TRANSACTION_ID_VALIDATION
+	inline void DieUnlessTransactionIDsMatch() const
+	{
+#if ENABLE_VVM_TRANSACTION_ID_VALIDATION
+		V_DIE_UNLESS(AutoRTFMTransactionID == AutoRTFM::CurrentTransactionID())
+#endif
+	}
+
+	// Dies if AutoRTFMTransactionID is equal to the current AutoRTFM transaction ID
+	// No-op if !ENABLE_VVM_TRANSACTION_ID_VALIDATION
+	inline void DieIfTransactionIDsMatch() const
+	{
+#if ENABLE_VVM_TRANSACTION_ID_VALIDATION
+		V_DIE_IF(AutoRTFMTransactionID == AutoRTFM::CurrentTransactionID());
+#endif
 	}
 };
 

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "BlendWeightsTrack.h"
+#include "Common/ProviderLock.h"
 #include "SCurveTimelineView.h"
 #include "IRewindDebugger.h"
 #include "GameplayProvider.h"
@@ -64,30 +65,38 @@ bool FBlendWeightsTrack::UpdateInternal()
 	double EndTime = TraceTimeRange.GetUpperBoundValue();
 	
 	// count number of unique animations in the current time range
-	const FGameplayProvider* GameplayProvider = AnalysisSession->ReadProvider<FGameplayProvider>(FGameplayProvider::ProviderName);
 	const FAnimationProvider* AnimationProvider = AnalysisSession->ReadProvider<FAnimationProvider>(FAnimationProvider::ProviderName);
 
 	int AnimationCount = 0;
 
-	if(GameplayProvider && AnimationProvider)
+	if (AnimationProvider)
 	{
-		TraceServices::FAnalysisSessionReadScope SessionReadScope(*AnalysisSession);
 		UniqueTrackIds.SetNum(0, EAllowShrinking::No);
 
-		AnimationProvider->ReadTickRecordTimeline(ObjectId, [&UniqueTrackIds,&GameplayProvider, StartTime, EndTime](const FAnimationProvider::TickRecordTimeline& InTimeline)
 		{
-			// this isn't very efficient, and it gets called every frame.  will need optimizing
-			InTimeline.EnumerateEvents(StartTime, EndTime, [&UniqueTrackIds, StartTime, EndTime](double InStartTime, double InEndTime, uint32 InDepth, const FTickRecordMessage& InMessage)
+			TraceServices::FProviderReadScopeLock AnimationProviderReadScope(*AnimationProvider);
+			AnimationProvider->ReadTickRecordTimeline(ObjectId, [&UniqueTrackIds, StartTime, EndTime](const FAnimationProvider::TickRecordTimeline& InTimeline)
 			{
-				if (InEndTime > StartTime && InStartTime < EndTime)
+				// this isn't very efficient, and it gets called every frame.  will need optimizing
+				InTimeline.EnumerateEvents(StartTime, EndTime, [&UniqueTrackIds, StartTime, EndTime](double InStartTime, double InEndTime, uint32 InDepth, const FTickRecordMessage& InMessage)
 				{
-					UniqueTrackIds.AddUnique(TrackId(InMessage.AssetId, InMessage.NodeId));
-				}
-				return TraceServices::EEventEnumerate::Continue;
+					if (InEndTime > StartTime && InStartTime < EndTime)
+					{
+						UniqueTrackIds.AddUnique(TrackId(InMessage.AssetId, InMessage.NodeId));
+					}
+					return TraceServices::EEventEnumerate::Continue;
+				});
 			});
-		});
+		}
 
-		UniqueTrackIds.StableSort([](const TrackId &A, const TrackId &B)  { return A.NodeId > B.NodeId; });
+		UniqueTrackIds.StableSort([](const TrackId &A, const TrackId &B)
+			{
+				if (A.NodeId == B.NodeId)
+				{
+					return A.AssetId > B.AssetId;
+				}
+				return A.NodeId > B.NodeId;
+			});
 		
 		AnimationCount = UniqueTrackIds.Num();
 
@@ -162,14 +171,13 @@ bool FBlendWeightTrack::UpdateInternal()
 
 	int AnimationCount = 0;
 
-	if(CurvesUpdateRequested > 10 && GameplayProvider && AnimationProvider)
+	if (CurvesUpdateRequested > 10 && GameplayProvider && AnimationProvider)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FBlendWeightTrack::UpdateCurvePointsInternal);
 		auto& CurvePoints = CurveData->Points;
 		CurvePoints.SetNum(0,EAllowShrinking::No);
-		
-		TraceServices::FAnalysisSessionReadScope SessionReadScope(*AnalysisSession);
-		
+
+		TraceServices::FProviderReadScopeLock AnimationProviderReadScope(*AnimationProvider);
 		AnimationProvider->ReadTickRecordTimeline(ObjectId, [AnalysisSession, StartTime, EndTime, &CurvePoints, this](const FAnimationProvider::TickRecordTimeline& InTimeline)
 		{
 			InTimeline.EnumerateEvents(StartTime, EndTime, [&CurvePoints, AnalysisSession, this](double InStartTime, double InEndTime, uint32 InDepth, const FTickRecordMessage& InMessage)
@@ -208,17 +216,18 @@ bool FBlendWeightTrack::UpdateInternal()
 		// Blend Weight track gets name/icon of animation
 		if (CurveName.IsEmpty() && GameplayProvider)
 		{
+			TraceServices::FProviderReadScopeLock GameplayProviderReadScope(*GameplayProvider);
 			if (const FObjectInfo* ObjectInfo = GameplayProvider->FindObjectInfo(AssetId))
 			{
 				CurveName = FText::FromString(ObjectInfo->Name);
 				bChanged = true;
 				bool bIsBlendSpace = false;
 
-				if (const UClass* FoundClass = GameplayProvider->FindClass(ObjectInfo->ClassId))
+				if (const UStruct* FoundType = GameplayProvider->FindType(ObjectInfo->ClassId))
 				{
-					Icon = FSlateIconFinder::FindIconForClass(FoundClass);
+					Icon = FSlateIconFinder::FindIconForClass(FoundType);
 #if WITH_EDITOR
-					if (FoundClass->IsChildOf(UBlendSpace::StaticClass()))
+					if (FoundType->IsChildOf(UBlendSpace::StaticClass()))
 					{
 						bIsBlendSpace = true;	
 					}
@@ -333,28 +342,42 @@ bool FBlendWeightTrack::HandleDoubleClickInternal()
 	IRewindDebugger* RewindDebugger = IRewindDebugger::Instance();
 	if (const TraceServices::IAnalysisSession* AnalysisSession = RewindDebugger->GetAnalysisSession())
 	{
-		TraceServices::FAnalysisSessionReadScope SessionReadScope(*AnalysisSession);
-
 		const FGameplayProvider* GameplayProvider = AnalysisSession->ReadProvider<FGameplayProvider>(FGameplayProvider::ProviderName);
+		const FAnimationProvider* AnimationProvider = AnalysisSession->ReadProvider<FAnimationProvider>(FAnimationProvider::ProviderName);
 
-		const FObjectInfo& AssetInfo = GameplayProvider->GetObjectInfo(GetAssetId());
-		
-		UObject* Asset = nullptr;
+		if (!GameplayProvider || !AnimationProvider)
+		{
+			return false;
+		}
+
 		bool bMessageFound = false;
 		float PlaybackTime = 0;
 		float BlendSpaceX = 0;
 		float BlendSpaceY = 0;
 
-		float CurrentTraceTime = IRewindDebugger::Instance()->CurrentTraceTime();
-		
-		const FAnimationProvider* AnimationProvider = AnalysisSession->ReadProvider<FAnimationProvider>(FAnimationProvider::ProviderName);
-		const TraceServices::IFrameProvider& FrameProvider = TraceServices::ReadFrameProvider(*AnalysisSession);
-		TraceServices::FFrame Frame;
-		if (FrameProvider.GetFrameFromTime(ETraceFrameType::TraceFrameType_Game, CurrentTraceTime, Frame))
+		FString AssetPathName;
 		{
-			AnimationProvider->ReadTickRecordTimeline(ObjectId, [this, &bMessageFound, &PlaybackTime, &BlendSpaceX, &BlendSpaceY, &GameplayProvider, &Frame](const FAnimationProvider::TickRecordTimeline& InTimeline)
+			TraceServices::FProviderReadScopeLock GameplayProviderReadScope(*GameplayProvider);
+			const FObjectInfo& AssetInfo = GameplayProvider->GetObjectInfo(GetAssetId());
+			AssetPathName = AssetInfo.PathName;
+		}
+
+		const float CurrentTraceTime = IRewindDebugger::Instance()->CurrentTraceTime();
+
+		bool bFrameFound;
+		TraceServices::FFrame Frame;
+		{
+			TraceServices::FAnalysisSessionReadScope SessionReadScope(*AnalysisSession);
+			const TraceServices::IFrameProvider& FrameProvider = TraceServices::ReadFrameProvider(*AnalysisSession);
+			bFrameFound = FrameProvider.GetFrameFromTime(TraceFrameType_Game, CurrentTraceTime, Frame);
+		}
+
+		if (bFrameFound)
+		{
+			TraceServices::FProviderReadScopeLock AnimationProviderReadScope(*AnimationProvider);
+			AnimationProvider->ReadTickRecordTimeline(ObjectId, [this, &bMessageFound, &PlaybackTime, &BlendSpaceX, &BlendSpaceY, &Frame](const FAnimationProvider::TickRecordTimeline& InTimeline)
 			{
-				InTimeline.EnumerateEvents(Frame.StartTime, Frame.EndTime, [this, &bMessageFound, &PlaybackTime, &BlendSpaceX, &BlendSpaceY, &GameplayProvider, &Frame](double InStartTime, double InEndTime, uint32 InDepth, const FTickRecordMessage& InMessage)
+				InTimeline.EnumerateEvents(Frame.StartTime, Frame.EndTime, [this, &bMessageFound, &PlaybackTime, &BlendSpaceX, &BlendSpaceY, &Frame](double InStartTime, double InEndTime, uint32 InDepth, const FTickRecordMessage& InMessage)
 				{
 					if(InStartTime >= Frame.StartTime && InEndTime <= Frame.EndTime)
 					{
@@ -371,21 +394,22 @@ bool FBlendWeightTrack::HandleDoubleClickInternal()
 				});
 			});
 		}
-		
-		FString PackagePathString = FPackageName::ObjectPathToPackageName(FString(AssetInfo.PathName));
+
+		UObject* Asset = nullptr;
+		FString PackagePathString = FPackageName::ObjectPathToPackageName(AssetPathName);
 
 		UPackage* Package = LoadPackage(NULL, ToCStr(PackagePathString), LOAD_NoRedirects);
 		if (Package)
 		{
 			Package->FullyLoad();
                 
-			FString AssetName = FPaths::GetBaseFilename(AssetInfo.PathName);
+			FString AssetName = FPaths::GetBaseFilename(AssetPathName);
 			Asset = FindObject<UObject>(Package, *AssetName);
 		}
 		else
 		{
 			// fallback for unsaved assets
-			Asset = FindObject<UObject>(nullptr, AssetInfo.PathName);
+			Asset = FindObject<UObject>(nullptr, *AssetPathName);
 		}
                     	
 		if (Asset != nullptr)
@@ -418,10 +442,10 @@ bool FBlendWeightTrack::HandleDoubleClickInternal()
 	return false;
 }
 
+#if WITH_ENGINE
 FName FBlendWeightsTrackCreator::GetTargetTypeNameInternal() const
 {
-	static const FName TargetTypeName = "AnimInstance";
-	return TargetTypeName;
+	return UAnimInstance::StaticClass()->GetFName();
 }
 	
 static const FName BlendWeightsName("BlendWeights");
@@ -445,10 +469,10 @@ bool FBlendWeightsTrackCreator::HasDebugInfoInternal(const FObjectId& InObjectId
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FBlendWeightsTrack::HasDebugInfoInternal);
 	const TraceServices::IAnalysisSession* AnalysisSession = IRewindDebugger::Instance()->GetAnalysisSession();
-	TraceServices::FAnalysisSessionReadScope SessionReadScope(*AnalysisSession);
 	bool bHasData = false;
 	if (const FAnimationProvider* AnimationProvider = AnalysisSession->ReadProvider<FAnimationProvider>(FAnimationProvider::ProviderName))
 	{
+		TraceServices::FProviderReadScopeLock ProviderReadScope(*AnimationProvider);
 		AnimationProvider->ReadTickRecordTimeline(InObjectId.GetMainId(), [&bHasData](const FAnimationProvider::TickRecordTimeline& InGraphTimeline)
 		{
 			bHasData = true;
@@ -457,6 +481,7 @@ bool FBlendWeightsTrackCreator::HasDebugInfoInternal(const FObjectId& InObjectId
 	
 	return bHasData;
 }
+#endif // #if WITH_ENGINE
 
 }
 #undef LOCTEXT_NAMESPACE

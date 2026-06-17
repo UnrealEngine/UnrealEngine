@@ -15,7 +15,7 @@
 #include "MuCOE/Nodes/CustomizableObjectNodeTable.h"
 #include "MuCOE/SCustomizableObjectLayoutEditor.h"
 #include "MuCOE/UnrealEditorPortabilityHelpers.h"
-#include "SSearchableComboBox.h"
+#include "Widgets/Input/SSearchableComboBox.h"
 #include "Styling/SlateColor.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SCheckBox.h"
@@ -39,7 +39,6 @@ void FCustomizableObjectNodeTableDetails::CustomizeDetails(const TSharedPtr<IDet
 	IDetailCustomization::CustomizeDetails(DetailBuilder);
 
 	Node = 0;
-	DetailBuilderPtr = DetailBuilder;
 
 	TSharedPtr<const IDetailsView> DetailsView = DetailBuilder->GetDetailsViewSharedPtr();
 
@@ -341,10 +340,7 @@ void FCustomizableObjectNodeTableDetails::GenerateMeshSectionOptions(TArray<FLay
 
 void FCustomizableObjectNodeTableDetails::OnNodePinValueChanged()
 {
-	if (IDetailLayoutBuilder* DetailBuilder = DetailBuilderPtr.Pin().Get()) // Raw because we don't want to keep alive the details builder when calling the force refresh details
-	{
-		DetailBuilder->ForceRefreshDetails();
-	}
+	RefreshDetails();
 }
 
 

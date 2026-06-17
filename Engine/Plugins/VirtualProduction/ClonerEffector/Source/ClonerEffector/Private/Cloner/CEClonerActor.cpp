@@ -68,11 +68,19 @@ ACEClonerActor::ACEClonerActor()
 		{
 			GEditor->GetSelectedActors()->SelectionChangedEvent.AddUObject(this, &ACEClonerActor::OnEditorSelectionChanged);
 		}
-
-		UCEClonerComponent::OnClonerMeshUpdated().AddUObject(this, &ACEClonerActor::SpawnDefaultActorAttached);
 #endif
 	}
 }
+
+#if WITH_EDITOR
+void ACEClonerActor::SpawnDefaultActorAttached()
+{
+	if (GIsEditor && ClonerComponent && ClonerComponent->GetAttachmentCount() == 0)
+	{
+		ClonerComponent->CreateDefaultActorAttached();
+	}
+}
+#endif
 
 void ACEClonerActor::Serialize(FArchive& InArchive)
 {
@@ -102,15 +110,6 @@ void ACEClonerActor::PostLoad()
 	MigrateDeprecatedProperties();
 }
 
-void ACEClonerActor::PostActorCreated()
-{
-	Super::PostActorCreated();
-
-#if WITH_EDITOR
-	bSpawnDefaultActorAttached = true;
-#endif
-}
-
 void ACEClonerActor::MigrateDeprecatedProperties()
 {
 	if (MigrateToVersion == INDEX_NONE)
@@ -118,7 +117,7 @@ void ACEClonerActor::MigrateDeprecatedProperties()
 		return;
 	}
 
-	UE_LOG(LogCECloner, Warning, TEXT("%s : Cloner migrating from version %i to latest %i, please re-save this asset"), *GetActorNameOrLabel(), MigrateToVersion, FCEClonerActorVersion::LatestVersion);
+	UE_LOGF(LogCECloner, Warning, "%ls : Cloner migrating from version %i to latest %i, please re-save this asset", *GetActorNameOrLabel(), MigrateToVersion, FCEClonerActorVersion::LatestVersion);
 
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 
@@ -358,21 +357,6 @@ void ACEClonerActor::MigrateDeprecatedProperties()
 }
 
 #if WITH_EDITOR
-void ACEClonerActor::SpawnDefaultActorAttached(UCEClonerComponent* InComponent)
-{
-	if (InComponent
-		&& InComponent == ClonerComponent
-		&& bSpawnDefaultActorAttached)
-	{
-		bSpawnDefaultActorAttached = false;
-
-		if (InComponent->GetAttachmentCount() == 0)
-		{
-			ClonerComponent->CreateDefaultActorAttached();
-		}
-	}
-}
-
 void ACEClonerActor::OnEditorSelectionChanged(UObject* InSelection)
 {
 	if (const USelection* ActorSelection = Cast<USelection>(InSelection))

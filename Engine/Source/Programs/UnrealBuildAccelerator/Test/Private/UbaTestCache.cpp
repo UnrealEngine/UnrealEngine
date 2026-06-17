@@ -3,13 +3,13 @@
 #include "UbaCacheClient.h"
 #include "UbaCacheBucket.h"
 #include "UbaCacheServer.h"
-#include "UbaConfig.h"
 #include "UbaCompactTables.h"
 #include "UbaFileAccessor.h"
 #include "UbaHashMap.h"
 #include "UbaNetworkBackendTcp.h"
 #include "UbaNetworkClient.h"
 #include "UbaNetworkServer.h"
+#include "UbaProcessStartInfo.h"
 #include "UbaRootPaths.h"
 #include "UbaSessionServer.h"
 #include "UbaStorageServer.h"
@@ -17,6 +17,9 @@
 
 namespace uba
 {
+	template<typename Key, typename Value, typename Hash = std::hash<Key>, typename EqualTo = std::equal_to<Key>>
+	using GrowingNoLockUnorderedMap = UnorderedMap<Key, Value, Hash, EqualTo, GrowingAllocatorNoLock<std::pair<const Key, Value>>>;
+
 	struct TestRecord
 	{
 		Set<u32> offsets;
@@ -24,14 +27,13 @@ namespace uba
 		u32 expectedExtraCount;
 	};
 
-	bool CheckCacheEntry(CacheEntries& entries, CacheEntry& entry, const TestRecord* rec, bool checkOffsets, bool checkExpectedCounts)
+	bool CheckCacheEntry(Logger& logger, CacheEntries& entries, CacheEntry& entry, const TestRecord* rec, bool checkOffsets, bool checkExpectedCounts)
 	{
 		Set<u32> sharedOffsets;
 		{
 			BinaryReader sharedReader(entries.sharedInputCasKeyOffsets);
 			while (sharedReader.GetLeft())
-				if (!sharedOffsets.insert(u32(sharedReader.Read7BitEncoded())).second)
-					return false;
+				CHECK_TRUE(sharedOffsets.insert(u32(sharedReader.Read7BitEncoded())).second);
 		}
 
 		Set<u32> entryOffsets;
@@ -47,10 +49,8 @@ namespace uba
 			while (sharedReader.GetLeft())
 			{
 				u64 offset;
-				if (!sharedReader.TryRead7BitEncoded(offset))
-					return false;
-				if (!entryOffsets.insert(u32(offset)).second)
-					return false;
+				CHECK_TRUE(sharedReader.TryRead7BitEncoded(offset));
+				CHECK_TRUE(entryOffsets.insert(u32(offset)).second);
 			}
 		}
 
@@ -60,31 +60,25 @@ namespace uba
 		{
 			++extraCount;
 			u32 offset = u32(extraReader.Read7BitEncoded());
-			if (sharedOffsets.find(offset) != sharedOffsets.end())
-				return false;
-			if (!entryOffsets.insert(offset).second)
-				return false;
+			CHECK_TRUE(sharedOffsets.find(offset) == sharedOffsets.end());
+			CHECK_TRUE(entryOffsets.insert(offset).second);
 		}
 
 		if (rec)
 		{
 			if (checkExpectedCounts)
 			{
-				if (rangeCount != rec->expectedRangeCount)
-					return false;
-				if (extraCount != rec->expectedExtraCount)
-					return false;
+				CHECK_TRUE(rangeCount == rec->expectedRangeCount);
+				CHECK_TRUE(extraCount == rec->expectedExtraCount);
 			}
 
 			if (checkOffsets)
 			{
-				if (rec->offsets != entryOffsets)
-					return false;
+				CHECK_TRUE(rec->offsets == entryOffsets);
 			}
 			else
 			{
-				if (rec->offsets.size() != entryOffsets.size())
-					return false;
+				CHECK_TRUE(rec->offsets.size() == entryOffsets.size());
 			}
 		}
 		return true;
@@ -93,7 +87,7 @@ namespace uba
 	void UpdateCacheEntries(LoggerWithWriter& logger, CacheEntries& entries, u32 multiplier)
 	{
 		HashMap2<u32, u32> oldToNewCasKeyOffset;
-		MemoryBlock memory(64*1024);
+		MemoryBlock memory(TC("UpdateCacheEntries"), 64*1024);
 		oldToNewCasKeyOffset.Init(memory, 100);
 		if (multiplier)
 			for (u32 i=0; i!=200; ++i)
@@ -109,7 +103,7 @@ namespace uba
 		CacheEntries entries;
 
 		using Record = TestRecord;
-		auto CheckEntry = [&](CacheEntry& entry, const Record* rec, bool checkOffsets, bool checkExpectedCounts) { return CheckCacheEntry(entries, entry, rec, checkOffsets, checkExpectedCounts); };
+		auto CheckEntry = [&](CacheEntry& entry, const Record* rec, bool checkOffsets, bool checkExpectedCounts) { return CheckCacheEntry(logger, entries, entry, rec, checkOffsets, checkExpectedCounts); };
 
 		auto AddEntry = [&](const Record& rec, bool checkExpectedCount)
 			{
@@ -289,7 +283,6 @@ namespace uba
 	}
 
 	void GetTestAppPath(LoggerWithWriter& logger, StringBufferBase& out);
-	StringKey GetKeyAndFixedName(StringBuffer<>& fixedFilePath, const tchar* filePath);
 	void InvalidateCachedInfo(StorageImpl& storage, StringBufferBase& fileName)
 	{
 		StringBuffer<> fixedFilePath;
@@ -337,10 +330,8 @@ namespace uba
 				u32 offsets2 = table2.AddNoLock(context, offsets[i]);
 
 				StringBuffer<> temp;
-				if (!table2.GetString(temp, offsets2))
-					return logger.Error(TC("Error getting offset %u from table2"), offsets2);
-				if (!temp.Equals(paths[i].data))
-					return logger.Error(TC("Error adding %s to table2. Found %s"), paths[i].data, temp.data);
+				CHECK_TRUEF(table2.GetString(temp, offsets2), TC("Error getting offset %u from table2"), offsets2);
+				CHECK_TRUEF(temp.Equals(paths[i].data), TC("Error adding %s to table2. Found %s"), paths[i].data, temp.data);
 			}
 		}
 
@@ -359,19 +350,15 @@ namespace uba
 					return str.Equals(str2.data);
 				};
 
-			if (!testStr(str.Append("foo")))
-				return false;
-			if (!testStr(str.Clear().Append("foo").EnsureEndsWithSlash().Append("bar.h")))
-				return false;
-			if (!testStr(str.Clear().Append(PathSeparator).Append("foo").Append(PathSeparator).Append("bar.h")))
-				return false;
+			CHECK_TRUE(testStr(str.Append("foo")));
+			CHECK_TRUE(testStr(str.Clear().Append("foo").EnsureEndsWithSlash().Append("bar.h")));
+			CHECK_TRUE(testStr(str.Clear().Append(PathSeparator).Append("foo").Append(PathSeparator).Append("bar.h")));
 
 			CompactPathTable table2(CaseInsensitiveFs, 0, 0, version);
 			BinaryReader reader(table.GetMemory(), 0, table.GetSize());
 			table2.ReadMem(reader, true);
 			u32 offset2 = table2.Add(str.data, str.count);
-			if (offset != offset2)
-				return false;
+			CHECK_TRUE(offset == offset2);
 		}
 		return true;
 	}
@@ -386,12 +373,9 @@ namespace uba
 		CompactCasKeyTable table2;
 		BinaryReader reader(table.GetMemory(), 0, table.GetSize());
 		table2.ReadMem(reader, true);
-		if (table2.AddNoLock(CasKeyZero, 0) != offset0)
-			return false;
-		if (table2.AddNoLock(CasKeyZero, 1) != offset1)
-			return false;
-		if (table2.AddNoLock(CasKeyZero, 2) != offset2)
-			return false;
+		CHECK_TRUE(table2.AddNoLock(CasKeyZero, 0) == offset0);
+		CHECK_TRUE(table2.AddNoLock(CasKeyZero, 1) == offset1);
+		CHECK_TRUE(table2.AddNoLock(CasKeyZero, 2) == offset2);
 
 		for (u32 i=0;i!=32;++i)
 		{
@@ -405,42 +389,34 @@ namespace uba
 	bool TestHashTable(LoggerWithWriter& logger, const StringBufferBase& rootDir)
 	{
 		{
-			MemoryBlock memoryBlock(1024*1024);
+			MemoryBlock memoryBlock(TC("TestHashTable"), 1024*1024);
 			HashMap<u32, u32> casMap;
 			casMap.Init(memoryBlock, 3);
-			if (casMap.Find(1))
-				return false;
+			CHECK_TRUE(!casMap.Find(1));
 			casMap.Insert(1) = 2;
-			if (*casMap.Find(1) != 2)
-				return false;
+			CHECK_TRUE(*casMap.Find(1) == 2);
 			casMap.Insert(1) = 3;
-			if (*casMap.Find(1) != 3)
-				return false;
+			CHECK_TRUE(*casMap.Find(1) == 3);
 
 			HashMap<u32, u32, true> casMap2;
 			casMap2.Init(4);
 			for (u32 i=0;i!=4; ++i)
 			{
 				casMap2.Insert(i) = i;
-				if (*casMap2.Find(i) != i)
-					return false;
+				CHECK_TRUE(*casMap2.Find(i) == i);
 			}
 			for (u32 i=0;i!=4; ++i)
-				if (*casMap2.Find(i) != i)
-					return false;
+				CHECK_TRUE(*casMap2.Find(i) == i);
 
 			casMap2.Insert(4) = 4;
 			for (u32 i=0;i!=5; ++i)
-				if (*casMap2.Find(i) != i)
-					return false;
+				CHECK_TRUE(*casMap2.Find(i) == i);
 
 			for (u32 i=5;i!=1000; ++i)
 			{
-				if (casMap2.Find(i))
-					return false;
+				CHECK_TRUE(!casMap2.Find(i));
 				casMap2.Insert(i) = i;
-				if (*casMap2.Find(i) != i)
-					return false;
+				CHECK_TRUE(*casMap2.Find(i) == i);
 			}
 		}
 
@@ -580,6 +556,7 @@ namespace uba
 				NetworkClient client(ctorSuccess, { logWriter });
 				CacheClientCreateInfo ccci(logWriter, storageServer, client, session);
 				ccci.useRoots = false;
+				ccci.useMappingForCreatedCas = false; // Needed since cacheclient and server shares same cas and we don't want cas to be evicted
 				CacheClient cacheClient(ccci);
 
 				CHECK_TRUE(client.Connect(tcpBackend, TC("127.0.0.1"), port));
@@ -589,7 +566,8 @@ namespace uba
 
 				{
 					CacheResult result;
-					CHECK_TRUE(!cacheClient.FetchFromCache(result, RootPaths(), 0, psi) && !result.hit);
+					CHECK_TRUE(!cacheClient.FetchFromCache(result, RootPaths(), 0, psi));
+					CHECK_TRUE(!result.hit);
 					CHECK_TRUE(cacheClient.WriteToCache(RootPaths(), 0, psi, inputs.GetData(), inputs.GetPosition(), outputs.GetData(), outputs.GetPosition(), logLines.GetData(), logLines.GetPosition()));
 					CHECK_TRUE(DeleteFileW(outputFile.data));
 					CHECK_TRUE(!FileExists(logger, outputFile.data));
@@ -605,7 +583,8 @@ namespace uba
 					InvalidateCachedInfo(storageServer, inputFile);
 
 					CacheResult result;
-					CHECK_TRUE(!cacheClient.FetchFromCache(result, RootPaths(), 0, psi) && !result.hit);
+					CHECK_TRUE(!cacheClient.FetchFromCache(result, RootPaths(), 0, psi));
+					CHECK_TRUE(!result.hit);
 
 					CHECK_TRUE(cacheClient.WriteToCache(RootPaths(), 0, psi, inputs.GetData(), inputs.GetPosition(), outputs.GetData(), outputs.GetPosition(), logLines.GetData(), logLines.GetPosition()));
 
@@ -681,16 +660,14 @@ namespace uba
 		#endif
 
 		FileAccessor bucketFile(logger, fileName);
-		if (!bucketFile.OpenMemoryRead())
-			return false;
+		CHECK_TRUE(bucketFile.OpenMemoryRead());
 		BinaryReader reader(bucketFile.GetData(), 0, bucketFile.GetSize());
 		u32 bucketVersion = reader.ReadU32();
 		CacheBucket::LoadStats stats;
 		StorageServer* storage = nullptr;
 
 		CacheBucket bucket(0, 0);
-		if (!bucket.Load(logger, reader, bucketVersion, stats, *storage))
-			return false;
+		CHECK_TRUE(bucket.Load(logger, reader, bucketVersion, stats, *storage));
 		bucketFile.Close();
 
 		LoggerWithWriter lg(g_consoleLogWriter);

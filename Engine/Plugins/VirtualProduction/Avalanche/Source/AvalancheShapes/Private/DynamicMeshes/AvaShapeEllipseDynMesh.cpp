@@ -136,3 +136,8 @@ bool UAvaShapeEllipseDynamicMesh::CreateMesh(FAvaShapeMesh& InMesh)
 
 	return Super::CreateMesh(InMesh);
 }
+
+bool UAvaShapeEllipseDynamicMesh::CanUpdateMeshInAnyThread() const
+{
+	return GetClass() == UAvaShapeEllipseDynamicMesh::StaticClass();
+}

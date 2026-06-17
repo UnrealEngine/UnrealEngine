@@ -5,6 +5,7 @@
 #include "AssetThumbnail.h"
 #include "DetailsDisplayManager.h"
 #include "DetailTreeNode.h"
+#include "DetailsViewArgs.h"
 #include "IDetailsView.h"
 #include "PropertyNode.h"
 
@@ -68,6 +69,20 @@ public:
 	 * @return true if the node should be expanded, false otherwise
 	 */
 	virtual bool GetCustomSavedExpansionState(const FString& NodePath) const = 0;
+
+	/**
+	 * Gets the View Identifier for this details view. If any.
+	 *
+	 * @return Text set for view identifier for this details view on creation
+	 */
+	virtual FName GetViewIdentifier() const = 0;
+
+	/**
+	 * Gets expansion persistence method for this details view. See FDetailsViewArgs.
+	 *
+	 * @return Text set for view identifier for this details view on creation
+	 */
+	virtual FDetailsViewArgs::EExpansionPersistenceMethod GetExpansionPersistenceMethod() const = 0;
 
 	/**
 	 * @return True if the property is visible

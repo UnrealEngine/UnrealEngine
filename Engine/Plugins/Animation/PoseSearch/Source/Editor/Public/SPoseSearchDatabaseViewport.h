@@ -36,7 +36,7 @@ namespace UE::PoseSearch
 		SLATE_END_ARGS();
 
 		void Construct(const FArguments& InArgs, const FDatabasePreviewRequiredArgs& InRequiredArgs);
-		virtual ~SDatabaseViewport() {}
+		virtual ~SDatabaseViewport() = default;
 
 		// ~ICommonEditorViewportToolbarInfoProvider interface
 		virtual TSharedRef<class SEditorViewport> GetViewportWidget() override;

@@ -14,7 +14,7 @@ struct FDeserializedMoverStates
 {
 	TSharedPtr<FMoverSyncState> SyncState;
 	TSharedPtr<FMoverInputCmdContext> InputCommand;
-	TSharedPtr<FMoverDataCollection> LocalSimData;
+	TArray<TPair<FName, TSharedPtr<FMoverDataCollection>>> LocalSimDataSections;
 };
 
 /** Component holding Mover data for the current visualized frame */
@@ -31,7 +31,7 @@ public:
 	virtual void UpdateFromSolverFrameData(const FChaosVDSolverFrameData& InSolverFrameData) override;
 
 	virtual void ClearData() override;
-	
+
 	TConstArrayView<TSharedPtr<FMoverCVDSimDataWrapper>> GetFrameSimDataArray() const
 	{
 		return FrameSimDataArray;
@@ -42,7 +42,7 @@ public:
 		TSharedPtr<FMoverCVDSimDataWrapper>& OutSimDataWrapper,
 		TSharedPtr<FMoverSyncState>& OutSyncState,
 		TSharedPtr<FMoverInputCmdContext>& OutInputCmd,
-		TSharedPtr<FMoverDataCollection>& OutLocalSimData);
+		TArray<TPair<FName, TSharedPtr<FMoverDataCollection>>>& OutLocalSimDataSections);
 
 private:
 	// This is the array of FMoverCVDSimDataWrapper for the current frame (as it is updated in UpdateFromNewGameFrameData)

@@ -16,6 +16,8 @@
 
 #define UE_API STORAGESERVERWIDGETS_API
 
+class SBuildActivityTableRow;
+
 class SBuildActivity : public SCompoundWidget
 {
 	SLATE_BEGIN_ARGS(SBuildActivity)
@@ -47,22 +49,24 @@ class SBuildActivity : public SCompoundWidget
 	}
 
 private:
-	UE_API TSharedRef<ITableRow> GenerateBuildActivityRow(TSharedPtr<FBuildActivity> InItem, const TSharedRef<STableViewBase>& InOwningTable);
-	UE_API TSharedRef<SWidget> GetGridPanel();
-	void OnItemDoubleClicked(TSharedPtr<FBuildActivity, ESPMode::ThreadSafe> Item);
-	UE_API TSharedPtr<SWidget> OnGetBuildActivityContextMenuContent();
+	friend class SBuildActivityTableRow;
 
-	UE_API bool CanCancelBuildActivity() const;
-	UE_API void CancelBuildActivity() const;
-	UE_API bool CanRetryBuildActivity() const;
-	UE_API void RetryBuildActivity();
-	UE_API void OpenDestinationForBuildActivity();
-	UE_API void OpenDestinationForBuildActivity(TSharedPtr<FBuildActivity> Item);
-	UE_API bool CanClearBuildActivity() const;
-	UE_API void ClearBuildActivity();
-	UE_API bool CanViewLogForBuildActivity() const;
-	UE_API void ViewLogForBuildActivity() const;
-	UE_API void ClearAllCompleted();
+	TSharedRef<ITableRow> GenerateBuildActivityRow(TSharedPtr<FBuildActivity> InItem, const TSharedRef<STableViewBase>& InOwningTable);
+	TSharedRef<SWidget> GetGridPanel();
+	void OnItemDoubleClicked(TSharedPtr<FBuildActivity, ESPMode::ThreadSafe> Item);
+	TSharedPtr<SWidget> OnGetBuildActivityContextMenuContent();
+
+	bool CanCancelBuildActivity() const;
+	void CancelBuildActivity() const;
+	bool CanRetryBuildActivity() const;
+	void RetryBuildActivity();
+	void OpenDestinationForBuildActivity();
+	static void OpenDestinationForBuildActivity(TSharedPtr<UE::Zen::Build::FBuildServiceInstance> ServiceInstance, TSharedPtr<FBuildActivity> Item);
+	bool CanClearBuildActivity() const;
+	void ClearBuildActivity();
+	bool CanViewLogForBuildActivity() const;
+	void ViewLogForBuildActivity() const;
+	void ClearAllCompleted();
 
 	TSharedPtr<SListView<TSharedPtr<SBuildActivity::FBuildActivity, ESPMode::ThreadSafe>>> BuildActivityListView;
 	TArray<TSharedPtr<SBuildActivity::FBuildActivity, ESPMode::ThreadSafe>> BuildActivities;

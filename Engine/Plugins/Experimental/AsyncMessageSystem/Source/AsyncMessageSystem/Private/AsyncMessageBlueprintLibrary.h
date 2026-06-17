@@ -3,7 +3,6 @@
 #pragma once
 
 #include "AsyncMessageId.h"
-#include "InstancedStruct.h"
 #include "Kismet/BlueprintFunctionLibrary.h"
 #include "AsyncMessageBindingComponent.h"
 

@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Widgets/SRigVMSwapFunctionsWidget.h"
+
+#include "IAssetTools.h"
 #include "Widgets/SRigVMBulkEditDialog.h"
 
 #include "RigVMBlueprintLegacy.h"
@@ -172,7 +174,15 @@ TArray<TSharedRef<FRigVMTreeNode>> FRigVMTreeFunctionRefAssetNode::GetChildrenIm
 		const TSoftObjectPtr<UObject> SoftObject(SoftObjectPath);
 		if(const UObject* AssetObject = SoftObject.Get())
 		{
-			if(const IRigVMClientHost* ClientHost = Cast<IRigVMClientHost>(AssetObject))
+			const IRigVMClientHost* ClientHost = Cast<IRigVMClientHost>(AssetObject);
+			if (!ClientHost)
+			{
+				if (TScriptInterface<const IRigVMRuntimeAssetInterface> RuntimeAsset = AssetObject)
+				{
+					ClientHost = Cast<IRigVMClientHost>(RuntimeAsset->GetEditorOnlyData());
+				}
+			}
+			if(ClientHost)
 			{
 				if(const FRigVMClient* Client = ClientHost->GetRigVMClient())
 				{
@@ -218,7 +228,7 @@ TArray<TSharedRef<FRigVMTreeNode>> FRigVMTreeFunctionRefAssetNode::GetChildrenIm
 								}
 							}
 						}
-					}						
+					}
 				}
 				
 				for(const FRigVMReferenceNodeData& ReferenceNodeData : ReferenceNodeDatas)
@@ -260,7 +270,7 @@ const FSlateBrush* FRigVMTreeFunctionIdentifierNode::GetIconAndTint(FLinearColor
 
 const TArray<FRigVMTag>& FRigVMTreeFunctionIdentifierNode::GetTags() const
 {
-	const FRigVMGraphFunctionHeader Header = FRigVMGraphFunctionHeader::FindGraphFunctionHeader(Identifier);
+	const FRigVMGraphFunctionHeader Header = URigVMBuildData::Get()->FindFunctionHeader(Identifier);
 	if(Header.IsValid())
 	{
 		Tags = Header.Variant.Tags;
@@ -364,9 +374,12 @@ bool FRigVMTreeFunctionVariantFilter::Filters(TSharedRef<FRigVMTreeNode>& InNode
 		{
 			if(IsFunctionVariant(FunctionSwapContext->GetSourceIdentifier()))
 			{
-				return !IsFunctionVariantOf(
+				if (!IsFunctionVariantOf(
 					FunctionIdentifierNode->GetIdentifier(),
-					FunctionSwapContext->GetSourceIdentifier());
+					FunctionSwapContext->GetSourceIdentifier()))
+				{
+					return true;
+				}
 			}
 		}
 	}
@@ -418,11 +431,11 @@ bool FRigVMSwapFunctionTask::Execute(const TSharedRef<FRigVMTreePhase>& InPhase)
 	{
 		if(WeakRefNode.IsValid())
 		{
-			if(UBlueprint* Blueprint = WeakRefNode.Get()->GetTypedOuter<UBlueprint>())
+			if (FRigVMEditorAssetInterfacePtr EditorAsset = IRigVMEditorAssetInterface::GetInterfaceOuter(WeakRefNode.Get()))
 			{
-				GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(Blueprint);
+				GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(EditorAsset->GetAssetObjectForEditor());
 				
-				if(IAssetEditorInstance* Editor = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->FindEditorForAsset(Blueprint, true))
+				if(IAssetEditorInstance* Editor = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->FindEditorForAsset(EditorAsset.GetObject(), true))
 				{
 					if (FRigVMEditorBase* RigVMEditor = FRigVMEditorBase::GetFromAssetEditorInstance(Editor))
 					{
@@ -463,14 +476,14 @@ URigVMFunctionReferenceNode* FRigVMSwapFunctionTask::GetReferenceNode(const TSha
 	return ReferenceNode;
 }
 
-FRigVMAssetInterfacePtr FRigVMSwapFunctionTask::GetRigVMAsset(const TSharedRef<FRigVMTreePhase>& InPhase) const
+FRigVMEditorAssetInterfacePtr FRigVMSwapFunctionTask::GetRigVMAsset(const TSharedRef<FRigVMTreePhase>& InPhase) const
 {
 	URigVMFunctionReferenceNode* ReferenceNode = GetReferenceNode(InPhase);
 	if(ReferenceNode == nullptr)
 	{
 		return nullptr;
 	}
-	return IRigVMAssetInterface::GetInterfaceOuter(ReferenceNode);
+	return IRigVMEditorAssetInterface::GetInterfaceOuter(ReferenceNode);
 }
 
 void SRigVMSwapFunctionsWidget::Construct(const FArguments& InArgs)
@@ -700,14 +713,46 @@ TArray<TSharedRef<FRigVMTreeNode>> SRigVMSwapFunctionsWidget::GetFunctionIdentif
 	TArray<TSharedRef<FRigVMTreeNode>> Nodes;
 	TMap<FString, TSharedRef<FRigVMTreeFunctionIdentifierAssetNode>> VisitedAssets;
 	
-	const TArray<FRigVMGraphFunctionIdentifier> Identifiers = URigVMBuildData::Get()->GetAllFunctionIdentifiers(false);
+	URigVMBuildData::Get()->InitializeIfNeeded();
+	TArray<FRigVMGraphFunctionIdentifier> Identifiers = URigVMBuildData::Get()->GetAllFunctionIdentifiers();
+	
+	// Add private functions from the given assets
+	for (const FAssetData& AssetData : InArgs._Assets)
+	{
+		if (AssetData.IsAssetLoaded())
+		{
+			UObject* AssetObj = AssetData.FastGetAsset();
+			TScriptInterface<IRigVMGraphFunctionHost> FunctionHost = AssetObj;
+			if (!FunctionHost)
+			{
+				if (TScriptInterface<IRigVMClientHost> ClientHost = AssetObj)
+				{
+					FunctionHost = ClientHost->GetRigVMGraphFunctionHost();
+				}
+			}
+			
+			if (FunctionHost)
+			{
+				for (const FRigVMGraphFunctionData& FuncData : FunctionHost->GetRigVMGraphFunctionStore()->PrivateFunctions)
+				{
+					Identifiers.Add(FuncData.Header.LibraryPointer);
+				}
+			}
+		}
+	}
+	
 	for(const FRigVMGraphFunctionIdentifier& Identifier : Identifiers)
 	{
-		const FString PackagePath = Identifier.HostObject.GetLongPackageName();
+		FString PackagePath = Identifier.HostObject.GetLongPackageName();
 		TSharedPtr<FRigVMTreeFunctionIdentifierAssetNode> PackageCategory;
 		if(!VisitedAssets.Contains(PackagePath))
 		{
-			const FAssetData AssetData = FRigVMTreeContext::FindAssetFromAnyPath(PackagePath, false);
+			FAssetData AssetData = FRigVMTreeContext::FindAssetFromAnyPath(PackagePath, false);
+			if (!AssetData.IsValid())
+			{
+				AssetData = FRigVMTreeContext::FindAssetFromAnyPath( Identifier.HostObject.GetAssetPath().ToString(), false);
+			}
+			
 			if(AssetData.IsValid())
 			{
 				PackageCategory = FRigVMTreeFunctionIdentifierAssetNode::Create(AssetData);
@@ -828,11 +873,17 @@ FReply SRigVMSwapFunctionsWidget::OnNodeDoubleClicked(TSharedRef<FRigVMTreeNode>
 			// force load
 			if(UObject* TopLevelObject = AssetData.GetSoftObjectPath().GetWithoutSubPath().TryLoad())
 			{
-				if(TopLevelObject->GetClass()->ImplementsInterface(URigVMAssetInterface::StaticClass()))
+				if(TopLevelObject->GetClass()->ImplementsInterface(URigVMEditorAssetInterface::StaticClass()) || 
+					TopLevelObject->GetClass()->ImplementsInterface(URigVMRuntimeAssetInterface::StaticClass()))
 				{
 					if(const UObject* ObjectReference = StaticLoadObject(UObject::StaticClass(), nullptr, *Node->GetPath(), nullptr))
 					{
-						GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(TopLevelObject);
+						UObject* EditorObject = TopLevelObject;
+						if (TScriptInterface<IRigVMRuntimeAssetInterface> RuntimeAsset = TopLevelObject)
+						{
+							EditorObject = RuntimeAsset->GetEditorOnlyData();
+						}
+						GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(EditorObject);
 						if(IAssetEditorInstance* Editor = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->FindEditorForAsset(TopLevelObject, true))
 						{
 							if (FRigVMEditorBase* RigVMEditor = FRigVMEditorBase::GetFromAssetEditorInstance(Editor))

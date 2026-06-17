@@ -54,6 +54,13 @@ public:
 	virtual IDetailPropertyRow& AddPropertyRow(TSharedRef<IPropertyHandle> PropertyHandle) = 0;
 
 	/**
+	 * Adds a new row for an external struct property
+	 *
+	 * @return an interface for customizing the appearance of the property row
+	 */
+	virtual IDetailPropertyRow& AddExternalStructureProperty(TSharedPtr<IStructureDataProvider> StructDataProvider, FName PropertyName, EPropertyLocation::Type Location, const FAddPropertyParams& Params) = 0;
+
+	/**
 	 * Adds a new row for an external property
 	 *
 	 * @return an interface for customizing the appearance of the property row
@@ -110,6 +117,11 @@ public:
 	* Return the name associated with this group
 	*/
 	virtual FName GetGroupName() const = 0;
+
+	/**
+	 * Returns the number of child rows under this group
+	 */
+	virtual int32 GetNumChildren() const = 0;
 
 	/**
 	* Return the property row associated with the specified property handle

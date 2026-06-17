@@ -1409,8 +1409,8 @@ void FDatasmithMaxCoronaPhysicalMaterialToUEPbr::Convert(TSharedRef<IDatasmithSc
 
 			IDatasmithMaterialExpression& RefractionAmountExpression = RefractionAmountMapExpression ? *RefractionAmountMapExpression : Scalar(MaterialProperties.RefractionAmount);
 
-			IDatasmithMaterialExpression& Multiply09 = Multiply(Scalar(0.9), RefractionAmountExpression);
-			IDatasmithMaterialExpression& FresnelOpacity = OneMinus(CalcIORComplex(Ior, 0, Multiply(Scalar(0.5), RefractionAmountExpression), Multiply09));
+			IDatasmithMaterialExpression& Multiply09 = Multiply(Scalar(0.9f), RefractionAmountExpression);
+			IDatasmithMaterialExpression& FresnelOpacity = OneMinus(CalcIORComplex(Ior, 0, Multiply(Scalar(0.5f), RefractionAmountExpression), Multiply09));
 
 			Connect(PbrMaterialElement->GetOpacity(), Desaturate(Multiply(FresnelOpacity, OpacityExpression)));
 
@@ -1419,7 +1419,7 @@ void FDatasmithMaxCoronaPhysicalMaterialToUEPbr::Convert(TSharedRef<IDatasmithSc
 			Connect(PbrMaterialElement->GetRefraction(), PathTracingQualitySwitch(Lerp(Scalar(1.0f), BaseIorExpression, Fresnel()), BaseIorExpression));
 			Connect(PbrMaterialElement->GetSpecular(), OpacityColorExpression ? Multiply(SpecularExpression, *OpacityColorExpression) : SpecularExpression);
 
-			BaseColorExpression = &Multiply(Scalar(0.6), Power(Multiply09, Scalar(5.0)));
+			BaseColorExpression = &Multiply(Scalar(0.6f), Power(Multiply09, Scalar(5.0f)));
 			if (OpacityColorExpression)
 			{
 				BaseColorExpression = &Lerp(*BaseColorExpression, DiffuseColorExpression, *OpacityColorExpression);
@@ -1474,8 +1474,8 @@ void FDatasmithMaxCoronaPhysicalMaterialToUEPbr::Convert(TSharedRef<IDatasmithSc
 		if (ClearCoatExpression)
 		{
 			IDatasmithMaterialExpression& ClearCoatAmountByFresnelExpression = MaterialProperties.ClearcoatIorTexmap.IsMapPresentAndEnabled()
-				? CalcIORComplex(*TextureOrScalar(TEXT("Clear Coat Ior"), MaterialProperties.ClearcoatIorTexmap, MaterialProperties.ClearcoatIor), Scalar(0), *ClearCoatExpression, Multiply(*ClearCoatExpression, Scalar(0.1)))
-				: CalcIORComplex(MaterialProperties.ClearcoatIor, 0, *ClearCoatExpression, Multiply(*ClearCoatExpression, Scalar(0.1)));
+				? CalcIORComplex(*TextureOrScalar(TEXT("Clear Coat Ior"), MaterialProperties.ClearcoatIorTexmap, MaterialProperties.ClearcoatIor), Scalar(0.f), *ClearCoatExpression, Multiply(*ClearCoatExpression, Scalar(0.1f)))
+				: CalcIORComplex(MaterialProperties.ClearcoatIor, 0, *ClearCoatExpression, Multiply(*ClearCoatExpression, Scalar(0.1f)));
 
 			// Don't use Ior in Path Tracer(doesn't work well). May implement when Path Tracer implements CLear Coat Ior input
 			Connect(PbrMaterialElement->GetClearCoat(), PathTracingQualitySwitch(ClearCoatAmountByFresnelExpression, *ClearCoatExpression));

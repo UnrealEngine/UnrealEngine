@@ -50,7 +50,7 @@ public:
 		, bCore(false)
 	{}
 
-	virtual ~FVulkanExtensionBase() {}
+	virtual ~FVulkanExtensionBase() = default;
 
 	inline void SetSupported() { bSupported = true; }
 	inline void SetActivated() { bActivated = true; }
@@ -127,7 +127,7 @@ public:
 	virtual void PreCreateDevice(VkDeviceCreateInfo& DeviceInfo) {}
 
 	// Holds extensions requested externally (eg plugins)
-	static TArray<const ANSICHAR*> ExternalExtensions;
+	static TArray<TSharedRef<class FVulkanRHIExternalDeviceExtensionBase>> ExternalExtensions;
 
 protected:
 	struct FOptionalVulkanDeviceExtensionProperties& GetDeviceExtensionProperties();

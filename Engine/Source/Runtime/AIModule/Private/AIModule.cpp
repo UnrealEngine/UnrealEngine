@@ -66,7 +66,7 @@ void FAIModule::StartupModule()
 		IAssetTools& AssetTools = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools").Get();
 
 		// register AI category so that AI assets can register to it
-		AIAssetCategoryBit = AssetTools.RegisterAdvancedAssetCategory(FName(TEXT("Artificial Intelligence")), LOCTEXT("AIAssetCategory", "Artificial Intelligence"));
+		AIAssetCategoryBit = AssetTools.RegisterAdvancedAssetCategory(FName("Artificial Intelligence"), LOCTEXT("AIAssetCategory", "Artificial Intelligence"));
 	}
 #endif // WITH_EDITOR 
 
@@ -112,7 +112,7 @@ void FAIModule::ShutdownModule()
 
 UAISystemBase* FAIModule::CreateAISystemInstance(UWorld* World)
 {
-	UE_LOG(LogAIModule, Verbose, TEXT("Creating AISystem for world %s"), *GetNameSafe(World));
+	UE_LOGF(LogAIModule, Verbose, "Creating AISystem for world %ls", *GetNameSafe(World));
 	
 	FSoftClassPath AISystemClassName = UAISystemBase::GetAISystemClassName();
 
@@ -133,7 +133,7 @@ UAISystemBase* FAIModule::CreateAISystemInstance(UWorld* World)
 		AISystemInstance = AISystemClass ? NewObject<UAISystemBase>(World, AISystemClass) : nullptr;
 		if (AISystemInstance == nullptr)
 		{
-			UE_LOG(LogAIModule, Error, TEXT("Failed to create AISystem instance of class %s!"), *AISystemClassName.ToString());
+			UE_LOGF(LogAIModule, Error, "Failed to create AISystem instance of class %ls!", *AISystemClassName.ToString());
 		}
 	}
 

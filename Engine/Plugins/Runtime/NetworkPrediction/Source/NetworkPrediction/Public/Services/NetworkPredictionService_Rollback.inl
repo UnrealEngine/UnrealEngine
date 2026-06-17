@@ -85,6 +85,8 @@ public:
 			const int32 LocalFrame = ClientRecvData.ServerFrame - Offset;
 			typename TInstanceFrameState<ModelDef>::FFrame& LocalFrameData = Frames.Buffer[LocalFrame];
 
+			TInstanceData<ModelDef>& InstanceData = DataStore->Instances.GetByIndexChecked(ClientRecvData.InstanceIdx);
+
 			bool bDoRollback = false;
 
 			if (NetworkPredictionCVars::ForceReconcile() > 0)
@@ -95,50 +97,25 @@ public:
 
 				if (NetworkPredictionCVars::PrintReconciles())
 				{				
-					UE_LOG(LogNetworkPrediction, Warning, TEXT("Reconcile activated due to ForceReconcile (to RollbackFrame=%i, including %i extra rollback frames)"), RollbackFrame, -(RollbackFrame-LocalFrame));
+					UE_LOGF(LogNetworkPrediction, Warning, "Reconcile activated due to ForceReconcile (to RollbackFrame=%i, including %i extra rollback frames)", RollbackFrame, -(RollbackFrame-LocalFrame));
 				}
 
 				NetworkPredictionCVars::SetForceReconcile(0); // reset
 			}
-			else if (FNetworkPredictionDriver<ModelDef>::ShouldReconcile( SyncAuxType(LocalFrameData.SyncState, LocalFrameData.AuxState), SyncAuxType(ClientRecvData.SyncState, ClientRecvData.AuxState) ))
+			else if (FNetworkPredictionDriver<ModelDef>::ShouldReconcile(InstanceData.Info.Driver, SyncAuxType(LocalFrameData.SyncState, LocalFrameData.AuxState), SyncAuxType(ClientRecvData.SyncState, ClientRecvData.AuxState)))
 			{
 				UE_NP_TRACE_SHOULD_RECONCILE(ClientRecvData.TraceID);
 				bDoRollback = true;
 				
 				if (NetworkPredictionCVars::PrintReconciles())
 				{
-					UE_LOG(LogNetworkPrediction, Warning, TEXT("Reconcile required due to Sync/Aux mismatch. LocalFrame: %d. Recv Frame: %d. Offset: %d. Idx: %d"), LocalFrame, ClientRecvData.ServerFrame, Offset, LocalFrame % Frames.Buffer.Capacity());
+					UE_LOGF(LogNetworkPrediction, Warning, "Reconcile required due to Sync/Aux mismatch. LocalFrame: %d. Recv Frame: %d. Offset: %d. Idx: %d", LocalFrame, ClientRecvData.ServerFrame, Offset, LocalFrame % Frames.Buffer.Capacity());
 
-					UE_LOG(LogNetworkPrediction, Warning, TEXT("Received:"));
+					UE_LOGF(LogNetworkPrediction, Warning, "Received:");
 					FNetworkPredictionDriver<ModelDef>::LogUserStates({ClientRecvData.InputCmd, ClientRecvData.SyncState, ClientRecvData.AuxState });
 
-					UE_LOG(LogNetworkPrediction, Warning, TEXT("Local:"));
+					UE_LOGF(LogNetworkPrediction, Warning, "Local:");
 					FNetworkPredictionDriver<ModelDef>::LogUserStates({LocalFrameData.InputCmd, LocalFrameData.SyncState, LocalFrameData.AuxState });
-				}
-			}
-			else if (FNetworkPredictionDriver<ModelDef>::HasPhysics())
-			{
-				// LocalFrame = PhysicsFrame - Offset;
-				const int32 PhysicsFrame = LocalFrame + TickState->PhysicsOffset;
-
-				// Maybe consider putting a copy of PhysicsActor on TClientRecvData if this lookup ever shows up in profiler
-				TInstanceData<ModelDef>& InstanceData = DataStore->Instances.GetByIndexChecked(ClientRecvData.InstanceIdx);
-
-				if (FNetworkPredictionDriver<ModelDef>::ShouldReconcilePhysics(PhysicsFrame, TickState->PhysicsRewindData, InstanceData.Info.Driver, ClientRecvData.Physics))
-				{
-					UE_NP_TRACE_SHOULD_RECONCILE(ClientRecvData.TraceID);
-					bDoRollback = true;
-
-					if (NetworkPredictionCVars::PrintReconciles())
-					{
-						UE_LOG(LogNetworkPrediction, Warning, TEXT("Reconcile required due to Physics mismatch. LocalFrame: %d. Recv Frame: %d. Offset: %d. Idx: %d"), LocalFrame, ClientRecvData.ServerFrame, Offset, LocalFrame % Frames.Buffer.Capacity());
-
-						UE_LOG(LogNetworkPrediction, Warning, TEXT("Received:"));
-						FNetworkPredictionDriver<ModelDef>::LogPhysicsState(ClientRecvData.Physics);
-
-						UE_LOG(LogNetworkPrediction, Warning, TEXT("Local:"));
-						FNetworkPredictionDriver<ModelDef>::LogPhysicsState(PhysicsFrame, TickState->PhysicsRewindData, InstanceData.Info.Driver);
-					}
 				}
 			}
 
@@ -233,11 +210,6 @@ private:
 
 				TInstanceData<ModelDef>& InstanceData = DataStore->Instances.GetByIndexChecked(ClientRecvData.InstanceIdx);
 
-				if (FNetworkPredictionDriver<ModelDef>::HasPhysics())
-				{
-					FNetworkPredictionDriver<ModelDef>::PerformPhysicsRollback(InstanceData.Info.Driver, ClientRecvData.Physics);
-				}
-
 				// Copy input cmd if SP
 				if (ClientRecvData.NetRole == ROLE_SimulatedProxy)
 				{
@@ -315,24 +287,24 @@ public:
 			const int32 LocalFrame = ClientRecvData.ServerFrame;
 			typename TInstanceFrameState<ModelDef>::FFrame& LocalFrameData = Frames.Buffer[LocalFrame];
 
-			if (FNetworkPredictionDriver<ModelDef>::ShouldReconcile( SyncAuxType(LocalFrameData.SyncState, LocalFrameData.AuxState), SyncAuxType(ClientRecvData.SyncState, ClientRecvData.AuxState) ))
+			TInstanceData<ModelDef>& Instance = DataStore->Instances.GetByIndexChecked(ClientRecvData.InstanceIdx);
+
+			if (FNetworkPredictionDriver<ModelDef>::ShouldReconcile( Instance.Info.Driver, SyncAuxType(LocalFrameData.SyncState, LocalFrameData.AuxState), SyncAuxType(ClientRecvData.SyncState, ClientRecvData.AuxState) ))
 			{
 				UE_NP_TRACE_SHOULD_RECONCILE(ClientRecvData.TraceID);
 				if (NetworkPredictionCVars::PrintReconciles())
 				{
-					UE_LOG(LogNetworkPrediction, Warning, TEXT("ShouldReconcile. Frame: %d."), LocalFrame);
+					UE_LOGF(LogNetworkPrediction, Warning, "ShouldReconcile. Frame: %d.", LocalFrame);
 
-					UE_LOG(LogNetworkPrediction, Warning, TEXT("Received:"));
+					UE_LOGF(LogNetworkPrediction, Warning, "Received:");
 					FNetworkPredictionDriver<ModelDef>::LogUserStates({ClientRecvData.InputCmd, ClientRecvData.SyncState, ClientRecvData.AuxState });
 
-					UE_LOG(LogNetworkPrediction, Warning, TEXT("Local:"));
+					UE_LOGF(LogNetworkPrediction, Warning, "Local:");
 					FNetworkPredictionDriver<ModelDef>::LogUserStates({LocalFrameData.InputCmd, LocalFrameData.SyncState, LocalFrameData.AuxState });
 				}
 
 				LocalFrameData.SyncState = ClientRecvData.SyncState;
 				LocalFrameData.AuxState = ClientRecvData.AuxState;
-
-				TInstanceData<ModelDef>& Instance = DataStore->Instances.GetByIndexChecked(ClientRecvData.InstanceIdx);
 
 				FNetworkPredictionDriver<ModelDef>::RestoreFrame(Instance.Info.Driver, LocalFrameData.SyncState.Get(), LocalFrameData.AuxState.Get());
 

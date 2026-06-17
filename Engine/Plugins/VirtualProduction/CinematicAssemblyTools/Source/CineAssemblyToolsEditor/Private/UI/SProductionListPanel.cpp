@@ -281,9 +281,10 @@ FReply SProductionListPanel::ImportProduction()
 		{
 			TSharedPtr<FCinematicProduction> ImportedProduction = MakeShared<FCinematicProduction>();
 
-			// We enforce strict mode to ensure that every field in the UStruct is present in the imported json.
+			// We enforce strict mode to ensure that every persisted field in the UStruct is present in the imported json.
+			// Skip Deprecated/Transient to match UStructToJsonObject's implicit defaults on export.
 			constexpr int64 CheckFlags = 0;
-			constexpr int64 SkipFlags = 0;
+			constexpr int64 SkipFlags = CPF_Deprecated | CPF_Transient;
 			constexpr bool bStrictMode = true;
 			FText ErrorReason;
 			const bool bSuccessfulImport = FJsonObjectConverter::JsonObjectToUStruct<FCinematicProduction>(JsonObject.ToSharedRef(), ImportedProduction.Get(), CheckFlags, SkipFlags, bStrictMode, &ErrorReason);

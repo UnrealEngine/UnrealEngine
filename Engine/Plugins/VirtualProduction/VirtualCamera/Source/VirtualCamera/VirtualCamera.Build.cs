@@ -6,7 +6,7 @@ public class VirtualCamera : ModuleRules
 {
 	public VirtualCamera(ReadOnlyTargetRules Target) : base(Target)
 	{
-		DefaultBuildSettings = BuildSettingsVersion.V2;
+		DefaultBuildSettings = BuildSettingsVersion.Latest;
 
 		PublicDependencyModuleNames.AddRange(
 			new string[]
@@ -36,6 +36,8 @@ public class VirtualCamera : ModuleRules
 				"Slate",
 				"AdvancedWidgets",
 				"MovieSceneTracks",
+				"AnimationCore",  // FTransformFilter, FFilterOptionPerAxis - ClearVCamConstraintBakeTracks
+				"Constraints",    // UTickableParentConstraint, FConstraintAndActiveChannel
 			}
 		);
 		

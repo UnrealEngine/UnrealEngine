@@ -306,40 +306,46 @@ void FInterchangePipelineBaseDetailsCustomization::AddConflictSection()
 		CategoryBuilder.AddCustomRow(ConflictsText).WholeRowContent()
 			[
 				SNew(SHorizontalBox)
-					+ SHorizontalBox::Slot()
-					.VAlign(VAlign_Center)
-					.HAlign(HAlign_Center)
-					.AutoWidth()
-					.Padding(2.0f, 2.0f, 5.0f, 2.0f)
+				+ SHorizontalBox::Slot()
+				.VAlign(VAlign_Center)
+				.HAlign(HAlign_Center)
+				.AutoWidth()
+				.Padding(2.0f, 2.0f, 5.0f, 2.0f)
+				[
+					SNew(SImage)
+					.ToolTipText(Conflict_IconTooltip)
+					.Image(ConflictBrush)
+					.ColorAndOpacity(FStyleColors::Warning)
+				]
+				+ SHorizontalBox::Slot()
+				.FillWidth(1.0f)
+				.VAlign(VAlign_Center)
+				[
+					SNew(STextBlock)
+					.Text(Conflict_NameContent)
+					.Font(IDetailLayoutBuilder::GetDetailFont())
+					.ColorAndOpacity(FStyleColors::Warning)
+				]
+				+ SHorizontalBox::Slot()
+				.VAlign(VAlign_Fill)
+				.AutoWidth()
+				[
+					SNew(SButton)
+					.ToolTipText(Conflict_ButtonTooltip)
+					.OnClicked(this, &FInterchangePipelineBaseDetailsCustomization::ShowConflictDialog, ConflictInfo)
+					.Content()
 					[
-						SNew(SImage)
-							.ToolTipText(Conflict_IconTooltip)
-							.Image(ConflictBrush)
-							.ColorAndOpacity(FStyleColors::Warning)
-					]
-					+ SHorizontalBox::Slot()
-					.FillWidth(1.0f)
-					.VAlign(VAlign_Center)
-					[
-						SNew(STextBlock)
-							.Text(Conflict_NameContent)
+						SNew(SVerticalBox)
+						+ SVerticalBox::Slot()
+						.FillHeight(1.0f)
+						.VAlign(VAlign_Center)
+						[
+							SNew(STextBlock)
+							.Text(Conflict_ButtonText)
 							.Font(IDetailLayoutBuilder::GetDetailFont())
-							.ColorAndOpacity(FStyleColors::Warning)
+						]
 					]
-					+ SHorizontalBox::Slot()
-					.AutoWidth()
-					[
-						SNew(SButton)
-							.ToolTipText(Conflict_ButtonTooltip)
-							.OnClicked(this, &FInterchangePipelineBaseDetailsCustomization::ShowConflictDialog, ConflictInfo)
-							.Content()
-							[
-								SNew(STextBlock)
-									.Text(Conflict_ButtonText)
-									.Font(IDetailLayoutBuilder::GetDetailFont())
-							]
-					]
-
+				]
 			];
 	}
 }
@@ -918,24 +924,56 @@ void FInterchangeBaseNodeDetailsCustomization::CustomizeDetails( IDetailLayoutBu
 		const FText NodeInformationCategoryText = LOCTEXT("NodeInformationCategoryName", "Node Information");
 		const FName NodeInformationCategoryName = FName(TEXT("Node Information"));
 		IDetailCategoryBuilder& AttributeCategoryBuilder = DetailBuilder.EditCategory(NodeInformationCategoryName, NodeInformationCategoryText);
-		FText NodeInformationText = FText::GetEmpty();
+		
+		FText NodeTypeValueText = FText::GetEmpty();
+		FText NodeClassValueText = FText::GetEmpty();
+		FText ObjectClassNameValueText = FText::GetEmpty();
+
+		NodeClassValueText = FText::FromString(InterchangeBaseNode->GetClass()->GetName());
+
 		if (UInterchangeFactoryBaseNode* FactoryNode = Cast<UInterchangeFactoryBaseNode>(InterchangeBaseNode))
 		{
-			const FString ClassName = FactoryNode->GetObjectClass() ? FactoryNode->GetObjectClass()->GetName() : InterchangeBaseNode->GetClass()->GetName();
-			NodeInformationText = FText::Format(LOCTEXT("NodeFactoryInformationText_FactoryBaseNode", "Factory Node ({0})"), FText::FromString(ClassName));
+			const FString ClassName = FactoryNode->GetObjectClass() 
+										? FactoryNode->GetObjectClass()->GetName() 
+										: "None - Unprocessed";
+
+			NodeTypeValueText = LOCTEXT("NodeFactoryInformation_FactoryNodeValueText", "Factory Node");
+			ObjectClassNameValueText = FText::FromString(ClassName);
 		}
 		else
 		{
-			NodeInformationText = FText::Format(LOCTEXT("NodeFactoryInformationText_BaseNode", "Translated Node ({0})"), FText::FromString(InterchangeBaseNode->GetClass()->GetName()));
+			NodeTypeValueText = LOCTEXT("NodeFactoryInformation_TranslatedNodeValueText", "Translated Node");
 		}
 
-		FDetailWidgetRow& CustomRow = AttributeCategoryBuilder.AddCustomRow(NodeInformationCategoryText)
-		.NameContent()
-		[
-			SNew(STextBlock)
-				.Text(NodeInformationText)
-				.Font(IDetailLayoutBuilder::GetDetailFont())
-		];
+		auto AddNodeInformationRow = [&AttributeCategoryBuilder, &NodeInformationCategoryText](const FText& Name, const FText& Value)
+			{
+				AttributeCategoryBuilder.AddCustomRow(NodeInformationCategoryText)
+					.FilterString(Name)
+					.NameContent()
+					[
+						SNew(STextBlock)
+							.Text(Name)
+							.Font(IDetailLayoutBuilder::GetDetailFont())
+					]
+					.ValueContent()
+					[
+						SNew(STextBlock)
+							.Text(Value)
+							.Font(IDetailLayoutBuilder::GetDetailFont())
+					];
+			};
+
+		const FText NodeTypeNameText = LOCTEXT("NodeFactoryInformationNodeTypeNameText", "Node Type");
+		AddNodeInformationRow(NodeTypeNameText, NodeTypeValueText);
+
+		const FText NodeClassNameText = LOCTEXT("NodeFactoryInformationNodeClassNameText", "Node Class");
+		AddNodeInformationRow(NodeClassNameText, NodeClassValueText);
+
+		if (!ObjectClassNameValueText.IsEmpty())
+		{
+			const FText ObjectClassNameNameText = LOCTEXT("NodeFactoryInformationObjectClassNameNameText", "Object Class Name");
+			AddNodeInformationRow(ObjectClassNameNameText, ObjectClassNameValueText);
+		}
 	}
 
 	TArray< UE::Interchange::FAttributeKey> AttributeKeys;
@@ -1104,6 +1142,18 @@ void FInterchangeBaseNodeDetailsCustomization::AddAttributeRow(UE::Interchange::
 		case UE::Interchange::EAttributeTypes::LinearColor:
 		{
 			BuildLinearColorValueContent(AttributeCategory, AttributeKey);
+		}
+		break;
+
+		case UE::Interchange::EAttributeTypes::InterchangeLODMeshData:
+		{
+			BuildStringInterchangeMeshLODDataValueContent(AttributeCategory, AttributeKey);
+		}
+		break;
+
+		case UE::Interchange::EAttributeTypes::InterchangeLODMeshDataArray:
+		{
+			BuildStringInterchangeMeshLODDataArrayValueContent(AttributeCategory, AttributeKey);
 		}
 		break;
 
@@ -1420,6 +1470,508 @@ void FInterchangeBaseNodeDetailsCustomization::BuildTransformValueContent(IDetai
     [
         CreateVectorWidget<VectorType, NumericType>(GetScale3DValue, SetScale3DValue, AttributeKey)
     ];
+}
+
+void FInterchangeBaseNodeDetailsCustomization::BuildStringInterchangeMeshLODDataArrayValueContent(IDetailCategoryBuilder& AttributeCategory, UE::Interchange::FAttributeKey& AttributeKey)
+{
+	UE::Interchange::EAttributeTypes AttributeType = InterchangeBaseNode->GetAttributeType(AttributeKey);
+
+	const UE::Interchange::FAttributeStorage::TAttributeHandle<TArray<FInterchangeLODMeshData>> AttributeHandle = InterchangeBaseNode->GetAttributeHandle<TArray<FInterchangeLODMeshData>>(AttributeKey);
+	if (!AttributeHandle.IsValid())
+	{
+		CreateInvalidHandleRow(AttributeCategory, AttributeKey);
+		return;
+	}
+	TArray<FInterchangeLODMeshData> LODMeshDataArrayValue;
+	if (AttributeHandle.IsValid())
+	{
+		AttributeHandle.Get(LODMeshDataArrayValue);
+	}
+
+	const FString KeyDisplayName = InterchangeBaseNode->GetKeyDisplayName(AttributeKey);
+
+	for (int32 LODMeshCounter = 0; LODMeshCounter < LODMeshDataArrayValue.Num(); LODMeshCounter++)
+	{
+		const FText AttributeNameMeshUid = FText::FromString(KeyDisplayName + TEXT("[") + FString::FromInt(LODMeshCounter) + TEXT("]") + TEXT(".MeshUid"));
+		const FText AttributeTooltipMeshUid = FText::FromString(TEXT("Attribute Type: ") + UE::Interchange::AttributeTypeToString(AttributeType) + TEXT(" (MeshUid)"));
+
+		const FText AttributeNameTransform = FText::FromString(KeyDisplayName + TEXT("[") + FString::FromInt(LODMeshCounter) + TEXT("]") + TEXT(".Transform"));
+		const FText AttributeTooltipTransform = FText::FromString(TEXT("Attribute Type: ") + UE::Interchange::AttributeTypeToString(AttributeType) + TEXT(" (Transform)"));
+
+		//MeshUid
+		{
+			FDetailWidgetRow& CustomRow = AttributeCategory.AddCustomRow(AttributeNameMeshUid)
+				.NameContent()
+				[
+					SNew(STextBlock)
+						.Text(AttributeNameMeshUid)
+						.Font(IDetailLayoutBuilder::GetDetailFont())
+						.ToolTipText(AttributeTooltipMeshUid)
+				]
+				.ValueContent()
+				[
+					SNew(SHorizontalBox)
+						+ SHorizontalBox::Slot()
+						.AutoWidth()
+						.HAlign(HAlign_Left)
+						.VAlign(VAlign_Center)
+						[
+							SNew(STextBlock)
+								.Text(FText::FromString(LODMeshDataArrayValue[LODMeshCounter].MeshUid))
+						]
+				];
+		}
+
+		//Transform
+		{
+			auto AddNumericWidget = [](double X, double Y, double Z, double W = 0, bool bUseW = false) -> TSharedRef<SHorizontalBox>
+				{
+					TSharedRef<SHorizontalBox> HorizontalBox = SNew(SHorizontalBox)
+						+ SHorizontalBox::Slot()
+						.AutoWidth()
+						[
+							SNew(SNumericEntryBox<double>)
+								.IsEnabled(false)
+								.EditableTextBoxStyle(&FCoreStyle::Get().GetWidgetStyle<FEditableTextBoxStyle>("NormalEditableTextBox"))
+								.Value(X)
+								.Font(IDetailLayoutBuilder::GetDetailFont())
+								.AllowSpin(false)
+						]
+						+ SHorizontalBox::Slot()
+						.AutoWidth()
+						[
+							SNew(SNumericEntryBox<double>)
+								.IsEnabled(false)
+								.EditableTextBoxStyle(&FCoreStyle::Get().GetWidgetStyle<FEditableTextBoxStyle>("NormalEditableTextBox"))
+								.Value(Y)
+								.Font(IDetailLayoutBuilder::GetDetailFont())
+								.AllowSpin(false)
+						]
+						+ SHorizontalBox::Slot()
+						.AutoWidth()
+						[
+							SNew(SNumericEntryBox<double>)
+								.IsEnabled(false)
+								.EditableTextBoxStyle(&FCoreStyle::Get().GetWidgetStyle<FEditableTextBoxStyle>("NormalEditableTextBox"))
+								.Value(Z)
+								.Font(IDetailLayoutBuilder::GetDetailFont())
+								.AllowSpin(false)
+						];
+
+						if (bUseW)
+						{
+							HorizontalBox->AddSlot()
+								.AutoWidth()
+								[
+									SNew(SNumericEntryBox<double>)
+										.IsEnabled(false)
+										.EditableTextBoxStyle(&FCoreStyle::Get().GetWidgetStyle<FEditableTextBoxStyle>("NormalEditableTextBox"))
+										.Value(W)
+										.Font(IDetailLayoutBuilder::GetDetailFont())
+										.AllowSpin(false)
+								];
+						}
+
+					return HorizontalBox;
+				};
+
+
+			const bool bAdvancedProperty = false;
+			IDetailGroup& Group = AttributeCategory.AddGroup(FName(*AttributeNameTransform.ToString()), AttributeNameTransform, bAdvancedProperty);
+			FDetailWidgetRow& GroupHeaderRow = Group.HeaderRow();
+			GroupHeaderRow.NameContent().Widget = SNew(SBox)
+				[
+					SNew(STextBlock)
+						.Text(AttributeNameTransform)
+						.Font(IDetailLayoutBuilder::GetDetailFont())
+						.ToolTipText(AttributeTooltipTransform)
+				];
+
+			FQuat4d Rotation = LODMeshDataArrayValue[LODMeshCounter].Transform.GetRotation();
+			FVector3d Translation = LODMeshDataArrayValue[LODMeshCounter].Transform.GetTranslation();
+			FVector3d Scale3D = LODMeshDataArrayValue[LODMeshCounter].Transform.GetScale3D();
+
+			const FString TranslationName = TEXT("Translation");
+			Group.AddWidgetRow()
+				.NameContent()
+				[
+					CreateSimpleNameWidget(TranslationName)
+				]
+				.ValueContent()
+				[
+					AddNumericWidget(Translation.X, Translation.Y, Translation.Z)
+				];
+
+			const FString RotationName = TEXT("Rotation");
+			Group.AddWidgetRow()
+				.NameContent()
+				[
+					CreateSimpleNameWidget(RotationName)
+				]
+				.ValueContent()
+				[
+					AddNumericWidget(Rotation.X, Rotation.Y, Rotation.Z, Rotation.W, true)
+				];
+
+			const FString Scale3DName = TEXT("Scale3D");
+			Group.AddWidgetRow()
+				.NameContent()
+				[
+					CreateSimpleNameWidget(Scale3DName)
+				]
+				.ValueContent()
+				[
+					AddNumericWidget(Scale3D.X, Scale3D.Y, Scale3D.Z)
+				];
+		}
+	}
+}
+
+void FInterchangeBaseNodeDetailsCustomization::BuildStringInterchangeMeshLODDataValueContent(IDetailCategoryBuilder& AttributeCategory, UE::Interchange::FAttributeKey& AttributeKey)
+{
+	UE::Interchange::EAttributeTypes AttributeType = InterchangeBaseNode->GetAttributeType(AttributeKey);
+
+	{
+		const UE::Interchange::FAttributeStorage::TAttributeHandle<FInterchangeLODMeshData> AttributeHandle = InterchangeBaseNode->GetAttributeHandle<FInterchangeLODMeshData>(AttributeKey);
+		if (!AttributeHandle.IsValid())
+		{
+			CreateInvalidHandleRow(AttributeCategory, AttributeKey);
+			return;
+		}
+	}
+
+	const FString KeyDisplayName = InterchangeBaseNode->GetKeyDisplayName(AttributeKey);
+
+	const FText AttributeNameMeshUid = FText::FromString(KeyDisplayName + (TEXT(".MeshUid")));
+	const FText AttributeNameSceneNodeName = FText::FromString(KeyDisplayName + (TEXT(".SceneNodeName")));
+	const FText AttributeNameTransform = FText::FromString(KeyDisplayName + (TEXT(".Transform")));
+	const FText AttributeNameGeometricTransform = FText::FromString(KeyDisplayName + (TEXT(".GeometricTransform")));
+
+	const FString AttributeTooltipStringMeshUid = TEXT("Attribute Type: ") + UE::Interchange::AttributeTypeToString(AttributeType) + TEXT(" (MeshUid)");
+	const FString AttributeTooltipStringSceneNodeName = TEXT("Attribute Type: ") + UE::Interchange::AttributeTypeToString(AttributeType) + TEXT(" (SceneNodeName)");
+	const FString AttributeTooltipStringTransform = TEXT("Attribute Type: ") + UE::Interchange::AttributeTypeToString(AttributeType) + TEXT(" (Transform)");
+	const FString AttributeTooltipStringGeometricTransform = TEXT("Attribute Type: ") + UE::Interchange::AttributeTypeToString(AttributeType) + TEXT(" (GeometricTransform)");
+
+	const FText AttributeTooltipMeshUid = FText::FromString(AttributeTooltipStringMeshUid);
+	const FText AttributeTooltipSceneNodeName = FText::FromString(AttributeTooltipStringSceneNodeName);
+	const FText AttributeTooltipTransform = FText::FromString(AttributeTooltipStringTransform);
+	const FText AttributeTooltipGeometricTransform = FText::FromString(AttributeTooltipStringGeometricTransform);
+
+	//MeshUid
+	{
+		const FText AttributeName = FText::FromString(TEXT("MeshUid"));
+		FDetailWidgetRow& CustomRow = AttributeCategory.AddCustomRow(AttributeName)
+			.NameContent()
+			[
+				SNew(STextBlock)
+					.Text(AttributeNameMeshUid)
+					.Font(IDetailLayoutBuilder::GetDetailFont())
+					.ToolTipText(AttributeTooltipMeshUid)
+			]
+			.ValueContent()
+			[
+				SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot()
+					.AutoWidth()
+					.HAlign(HAlign_Left)
+					.VAlign(VAlign_Center)
+					[
+						SNew(STextBlock)
+							.Text_Lambda([this, AttributeKey]()->FText
+								{
+									UE::Interchange::EAttributeTypes AttributeType = InterchangeBaseNode->GetAttributeType(AttributeKey);
+									FText ReturnText;
+									if (AttributeType == UE::Interchange::EAttributeTypes::InterchangeLODMeshData)
+									{
+										UE::Interchange::FAttributeStorage::TAttributeHandle<FInterchangeLODMeshData> AttributeHandle = InterchangeBaseNode->GetAttributeHandle<FInterchangeLODMeshData>(AttributeKey);
+										FInterchangeLODMeshData Value;
+										if (AttributeHandle.IsValid())
+										{
+											AttributeHandle.Get(Value);
+										}
+										ReturnText = FText::FromString(Value.MeshUid);
+									}
+									return ReturnText;
+								})
+							.Font(IDetailLayoutBuilder::GetDetailFont())
+					]
+			];
+	}
+
+	//SceneNodeName
+	{
+		const FText AttributeName = FText::FromString(TEXT("SceneNodeName"));
+		FDetailWidgetRow& CustomRow = AttributeCategory.AddCustomRow(AttributeName)
+			.NameContent()
+			[
+				SNew(STextBlock)
+					.Text(AttributeNameSceneNodeName)
+					.Font(IDetailLayoutBuilder::GetDetailFont())
+					.ToolTipText(AttributeTooltipSceneNodeName)
+			]
+			.ValueContent()
+			[
+				SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot()
+					.AutoWidth()
+					.HAlign(HAlign_Left)
+					.VAlign(VAlign_Center)
+					[
+						SNew(STextBlock)
+							.Text_Lambda([this, AttributeKey]()->FText
+								{
+									UE::Interchange::EAttributeTypes AttributeType = InterchangeBaseNode->GetAttributeType(AttributeKey);
+									FText ReturnText;
+									if (AttributeType == UE::Interchange::EAttributeTypes::InterchangeLODMeshData)
+									{
+										UE::Interchange::FAttributeStorage::TAttributeHandle<FInterchangeLODMeshData> AttributeHandle = InterchangeBaseNode->GetAttributeHandle<FInterchangeLODMeshData>(AttributeKey);
+										FInterchangeLODMeshData Value;
+										if (AttributeHandle.IsValid())
+										{
+											AttributeHandle.Get(Value);
+										}
+										ReturnText = FText::FromString(Value.SceneNodeName);
+									}
+									return ReturnText;
+								})
+							.Font(IDetailLayoutBuilder::GetDetailFont())
+					]
+			];
+	}
+	
+	//Transform
+	{
+		const bool bAdvancedProperty = false;
+		const FString GroupName = InterchangeBaseNode->GetKeyDisplayName(AttributeKey) + TEXT(".Transform");
+		IDetailGroup& Group = AttributeCategory.AddGroup(FName(*GroupName), FText::FromString(GroupName), bAdvancedProperty);
+		FDetailWidgetRow& GroupHeaderRow = Group.HeaderRow();
+		GroupHeaderRow.NameContent().Widget = SNew(SBox)
+			[
+				SNew(STextBlock)
+					.Text(AttributeNameTransform)
+					.Font(IDetailLayoutBuilder::GetDetailFont())
+					.ToolTipText(AttributeTooltipTransform)
+			];
+
+		auto GetRotationValue = [](UInterchangeBaseNode* BaseNode, UE::Interchange::FAttributeKey& Key)->FQuat4d
+			{
+				FInterchangeLODMeshData NodeUidTransformsPair;
+				const UE::Interchange::FAttributeStorage::TAttributeHandle<FInterchangeLODMeshData> AttributeHandle = BaseNode->GetAttributeHandle<FInterchangeLODMeshData>(Key);
+				if (AttributeHandle.IsValid())
+				{
+					AttributeHandle.Get(NodeUidTransformsPair);
+				}
+				return NodeUidTransformsPair.Transform.GetRotation();
+			};
+
+		auto SetRotationValue = [](UInterchangeBaseNode* BaseNode, UE::Interchange::FAttributeKey& Key, const FQuat4d& Value)
+			{
+				FInterchangeLODMeshData NodeUidTransformsPair;
+				UE::Interchange::FAttributeStorage::TAttributeHandle<FInterchangeLODMeshData> AttributeHandle = BaseNode->GetAttributeHandle<FInterchangeLODMeshData>(Key);
+				if (AttributeHandle.IsValid())
+				{
+					AttributeHandle.Get(NodeUidTransformsPair);
+					NodeUidTransformsPair.Transform.SetRotation(Value);
+					AttributeHandle.Set(NodeUidTransformsPair);
+				}
+			};
+
+		auto GetTranslationValue = [](UInterchangeBaseNode* BaseNode, UE::Interchange::FAttributeKey& Key)->FVector3d
+			{
+				FInterchangeLODMeshData NodeUidTransformsPair;
+				const UE::Interchange::FAttributeStorage::TAttributeHandle<FInterchangeLODMeshData> AttributeHandle = BaseNode->GetAttributeHandle<FInterchangeLODMeshData>(Key);
+				if (AttributeHandle.IsValid())
+				{
+					AttributeHandle.Get(NodeUidTransformsPair);
+				}
+				return NodeUidTransformsPair.Transform.GetTranslation();
+			};
+
+		auto SetTranslationValue = [](UInterchangeBaseNode* BaseNode, UE::Interchange::FAttributeKey& Key, const FVector3d& Value)
+			{
+				FInterchangeLODMeshData NodeUidTransformsPair;
+				UE::Interchange::FAttributeStorage::TAttributeHandle<FInterchangeLODMeshData> AttributeHandle = BaseNode->GetAttributeHandle<FInterchangeLODMeshData>(Key);
+				if (AttributeHandle.IsValid())
+				{
+					AttributeHandle.Get(NodeUidTransformsPair);
+					NodeUidTransformsPair.Transform.SetTranslation(Value);
+					AttributeHandle.Set(NodeUidTransformsPair);
+				}
+			};
+
+		auto GetScale3DValue = [](UInterchangeBaseNode* BaseNode, UE::Interchange::FAttributeKey& Key)->FVector3d
+			{
+				FInterchangeLODMeshData NodeUidTransformsPair;
+				const UE::Interchange::FAttributeStorage::TAttributeHandle<FInterchangeLODMeshData> AttributeHandle = BaseNode->GetAttributeHandle<FInterchangeLODMeshData>(Key);
+				if (AttributeHandle.IsValid())
+				{
+					AttributeHandle.Get(NodeUidTransformsPair);
+				}
+				return NodeUidTransformsPair.Transform.GetScale3D();
+			};
+
+		auto SetScale3DValue = [](UInterchangeBaseNode* BaseNode, UE::Interchange::FAttributeKey& Key, const FVector3d& Value)
+			{
+				FInterchangeLODMeshData NodeUidTransformsPair;
+				UE::Interchange::FAttributeStorage::TAttributeHandle<FInterchangeLODMeshData> AttributeHandle = BaseNode->GetAttributeHandle<FInterchangeLODMeshData>(Key);
+				if (AttributeHandle.IsValid())
+				{
+					AttributeHandle.Get(NodeUidTransformsPair);
+					NodeUidTransformsPair.Transform.SetScale3D(Value);
+					AttributeHandle.Set(NodeUidTransformsPair);
+				}
+			};
+
+		const FString TranslationName = TEXT("Translation");
+		Group.AddWidgetRow()
+			.NameContent()
+			[
+				CreateSimpleNameWidget(TranslationName)
+			]
+			.ValueContent()
+			[
+				CreateVectorWidget<FVector3d, double>(GetTranslationValue, SetTranslationValue, AttributeKey)
+			];
+
+		const FString RotationName = TEXT("Rotation");
+		Group.AddWidgetRow()
+			.NameContent()
+			[
+				CreateSimpleNameWidget(RotationName)
+			]
+			.ValueContent()
+			[
+				CreateQuaternionWidget<FQuat4d, double>(GetRotationValue, SetRotationValue, AttributeKey)
+			];
+
+		const FString Scale3DName = TEXT("Scale3D");
+		Group.AddWidgetRow()
+			.NameContent()
+			[
+				CreateSimpleNameWidget(Scale3DName)
+			]
+			.ValueContent()
+			[
+				CreateVectorWidget<FVector3d, double>(GetScale3DValue, SetScale3DValue, AttributeKey)
+			];
+	}
+
+	//GeometricTransform
+	{
+		const bool bAdvancedProperty = false;
+		const FString GroupName = InterchangeBaseNode->GetKeyDisplayName(AttributeKey) + TEXT(".GeometricTransform");
+		IDetailGroup& Group = AttributeCategory.AddGroup(FName(*GroupName), FText::FromString(GroupName), bAdvancedProperty);
+		FDetailWidgetRow& GroupHeaderRow = Group.HeaderRow();
+		GroupHeaderRow.NameContent().Widget = SNew(SBox)
+			[
+				SNew(STextBlock)
+					.Text(AttributeNameGeometricTransform)
+					.Font(IDetailLayoutBuilder::GetDetailFont())
+					.ToolTipText(AttributeTooltipGeometricTransform)
+			];
+
+		auto GetRotationValue = [](UInterchangeBaseNode* BaseNode, UE::Interchange::FAttributeKey& Key)->FQuat4d
+			{
+				FInterchangeLODMeshData LODMeshData;
+				const UE::Interchange::FAttributeStorage::TAttributeHandle<FInterchangeLODMeshData> AttributeHandle = BaseNode->GetAttributeHandle<FInterchangeLODMeshData>(Key);
+				if (AttributeHandle.IsValid())
+				{
+					AttributeHandle.Get(LODMeshData);
+				}
+				return LODMeshData.GeometricTransform.GetRotation();
+			};
+
+		auto SetRotationValue = [](UInterchangeBaseNode* BaseNode, UE::Interchange::FAttributeKey& Key, const FQuat4d& Value)
+			{
+				FInterchangeLODMeshData LODMeshData;
+				UE::Interchange::FAttributeStorage::TAttributeHandle<FInterchangeLODMeshData> AttributeHandle = BaseNode->GetAttributeHandle<FInterchangeLODMeshData>(Key);
+				if (AttributeHandle.IsValid())
+				{
+					AttributeHandle.Get(LODMeshData);
+					LODMeshData.GeometricTransform.SetRotation(Value);
+					AttributeHandle.Set(LODMeshData);
+				}
+			};
+
+		auto GetTranslationValue = [](UInterchangeBaseNode* BaseNode, UE::Interchange::FAttributeKey& Key)->FVector3d
+			{
+				FInterchangeLODMeshData LODMeshData;
+				const UE::Interchange::FAttributeStorage::TAttributeHandle<FInterchangeLODMeshData> AttributeHandle = BaseNode->GetAttributeHandle<FInterchangeLODMeshData>(Key);
+				if (AttributeHandle.IsValid())
+				{
+					AttributeHandle.Get(LODMeshData);
+				}
+				return LODMeshData.GeometricTransform.GetTranslation();
+			};
+
+		auto SetTranslationValue = [](UInterchangeBaseNode* BaseNode, UE::Interchange::FAttributeKey& Key, const FVector3d& Value)
+			{
+				FInterchangeLODMeshData LODMeshData;
+				UE::Interchange::FAttributeStorage::TAttributeHandle<FInterchangeLODMeshData> AttributeHandle = BaseNode->GetAttributeHandle<FInterchangeLODMeshData>(Key);
+				if (AttributeHandle.IsValid())
+				{
+					AttributeHandle.Get(LODMeshData);
+					LODMeshData.GeometricTransform.SetTranslation(Value);
+					AttributeHandle.Set(LODMeshData);
+				}
+			};
+
+		auto GetScale3DValue = [](UInterchangeBaseNode* BaseNode, UE::Interchange::FAttributeKey& Key)->FVector3d
+			{
+				FInterchangeLODMeshData LODMeshData;
+				const UE::Interchange::FAttributeStorage::TAttributeHandle<FInterchangeLODMeshData> AttributeHandle = BaseNode->GetAttributeHandle<FInterchangeLODMeshData>(Key);
+				if (AttributeHandle.IsValid())
+				{
+					AttributeHandle.Get(LODMeshData);
+				}
+				return LODMeshData.GeometricTransform.GetScale3D();
+			};
+
+		auto SetScale3DValue = [](UInterchangeBaseNode* BaseNode, UE::Interchange::FAttributeKey& Key, const FVector3d& Value)
+			{
+				FInterchangeLODMeshData LODMeshData;
+				UE::Interchange::FAttributeStorage::TAttributeHandle<FInterchangeLODMeshData> AttributeHandle = BaseNode->GetAttributeHandle<FInterchangeLODMeshData>(Key);
+				if (AttributeHandle.IsValid())
+				{
+					AttributeHandle.Get(LODMeshData);
+					LODMeshData.GeometricTransform.SetScale3D(Value);
+					AttributeHandle.Set(LODMeshData);
+				}
+			};
+
+		const FString TranslationName = TEXT("Translation");
+		Group.AddWidgetRow()
+			.NameContent()
+			[
+				CreateSimpleNameWidget(TranslationName)
+			]
+			.ValueContent()
+			[
+				CreateVectorWidget<FVector3d, double>(GetTranslationValue, SetTranslationValue, AttributeKey)
+			];
+
+		const FString RotationName = TEXT("Rotation");
+		Group.AddWidgetRow()
+			.NameContent()
+			[
+				CreateSimpleNameWidget(RotationName)
+			]
+			.ValueContent()
+			[
+				CreateQuaternionWidget<FQuat4d, double>(GetRotationValue, SetRotationValue, AttributeKey)
+			];
+
+		const FString Scale3DName = TEXT("Scale3D");
+		Group.AddWidgetRow()
+			.NameContent()
+			[
+				CreateSimpleNameWidget(Scale3DName)
+			]
+			.ValueContent()
+			[
+				CreateVectorWidget<FVector3d, double>(GetScale3DValue, SetScale3DValue, AttributeKey)
+			];
+	}
 }
 
 void FInterchangeBaseNodeDetailsCustomization::BuildColorValueContent(IDetailCategoryBuilder& AttributeCategory, UE::Interchange::FAttributeKey& AttributeKey)

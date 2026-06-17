@@ -42,6 +42,7 @@
 #include "ControlRigHierarchyCommands.h"
 #include "ControlRigModularRigCommands.h"
 #include "Editor/ModularRigEventQueueCommands.h"
+#include "ExtensionLibraries/MovieSceneSectionExtensions.h"
 #include "RigDependencyGraph/RigDependencyGraphCommands.h"
 #include "Animation/AnimSequence.h"
 #include "Editor/ControlRigEditorEditMode.h"
@@ -76,10 +77,10 @@
 #include "LevelSequenceAnimSequenceLink.h"
 #include "Rigs/FKControlRig.h"
 #include "SBakeToControlRigDialog.h"
+#include "SModifyLevelSequenceLinkDialog.h"
 #include "Units/Execution/RigUnit_InverseExecution.h"
 #include "Units/Execution/RigUnit_DynamicHierarchy.h"
 #include "Widgets/SRigVMGraphPinVariableBinding.h"
-#include "ControlRigPythonLogDetails.h"
 #include "Dialog/SCustomDialog.h"
 #include "Sequencer/MovieSceneControlRigSpaceChannel.h"
 #include "SequencerChannelInterface.h"
@@ -102,13 +103,20 @@
 #include "Async/TaskGraphInterfaces.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "SequencerUtilities.h"
+#include "Sequencer/Scripting/MovieSceneScriptingSpace.h"
+#include "Sequencer/Scripting/MovieSceneScriptingConstraint.h"
 #include "Bindings/MovieSceneSpawnableActorBinding.h"
 #if WITH_RIGVMLEGACYEDITOR
 #include "Editor/ControlRigLegacyEditor.h"
 #endif
+#include "ControlRigAssetActions.h"
+#include "ControlRigEditorAssetActions.h"
+#include "ControlRigRuntimeAsset.h"
+#include "ControlRigAssetReferenceDetails.h"
 #include "Editor/ControlRigNewEditor.h"
 #include "Graph/ControlRigGraphSchema.h"
 #include "Misc/LevelSequencePlaybackContext.h"
+#include "Sequencer/SequencerSimpleViewExtension.h"
 
 #if WITH_RIGVMLEGACYEDITOR
 #include "SKismetInspector.h"
@@ -119,6 +127,7 @@
 #define LOCTEXT_NAMESPACE "ControlRigEditorModule"
 
 DEFINE_LOG_CATEGORY(LogControlRigEditor);
+
 
 void FControlRigEditorModule::StartupModule()
 {
@@ -150,8 +159,6 @@ void FControlRigEditorModule::StartupModule()
 	ClassesToUnregisterOnShutdown.Add(UControlRig::StaticClass()->GetFName());
 	PropertyEditorModule.RegisterCustomClassLayout(ClassesToUnregisterOnShutdown.Last(), FOnGetDetailCustomizationInstance::CreateStatic(&FRigModuleInstanceDetails::MakeInstance));
 
-	ClassesToUnregisterOnShutdown.Add(UControlRig::StaticClass()->GetFName());
-
 	const FName PropertyEditorModuleName("PropertyEditor");
 	FPropertyEditorModule& PropertyModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>(PropertyEditorModuleName);
 
@@ -159,9 +166,6 @@ void FControlRigEditorModule::StartupModule()
 	PropertiesToUnregisterOnShutdown.Reset();
 	PropertiesToUnregisterOnShutdown.Add(FRigVMCompileSettings::StaticStruct()->GetFName());
 	PropertyEditorModule.RegisterCustomPropertyTypeLayout(PropertiesToUnregisterOnShutdown.Last(), FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FRigVMCompileSettingsDetails::MakeInstance));
-
-	PropertiesToUnregisterOnShutdown.Add(FRigVMPythonSettings::StaticStruct()->GetFName());
-	PropertyEditorModule.RegisterCustomPropertyTypeLayout(PropertiesToUnregisterOnShutdown.Last(), FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FControlRigPythonLogDetails::MakeInstance));
 
 	PropertiesToUnregisterOnShutdown.Add(FRigVMDrawContainer::StaticStruct()->GetFName());
 	PropertyEditorModule.RegisterCustomPropertyTypeLayout(PropertiesToUnregisterOnShutdown.Last(), FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FControlRigDrawContainerDetails::MakeInstance));
@@ -192,18 +196,26 @@ void FControlRigEditorModule::StartupModule()
 	PropertiesToUnregisterOnShutdown.Add(FRigUnit_HierarchyAddControl_ShapeSettings::StaticStruct()->GetFName());
 	PropertyEditorModule.RegisterCustomPropertyTypeLayout(PropertiesToUnregisterOnShutdown.Last(), FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FControlRigShapeSettingsDetails::MakeInstance));
 	
+	PropertiesToUnregisterOnShutdown.Add(FControlRigAssetSoftReference::StaticStruct()->GetFName());
+	PropertyEditorModule.RegisterCustomPropertyTypeLayout(PropertiesToUnregisterOnShutdown.Last(), FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FControlRigAssetReferenceDetails::MakeInstance));
+	
+	PropertiesToUnregisterOnShutdown.Add(FControlRigAssetStrongReference::StaticStruct()->GetFName());
+	PropertyEditorModule.RegisterCustomPropertyTypeLayout(PropertiesToUnregisterOnShutdown.Last(), FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FControlRigAssetReferenceDetails::MakeInstance));
+
 
 	// Register asset tools
 	auto RegisterAssetTypeAction = [this](const TSharedRef<IAssetTypeActions>& InAssetTypeAction)
-	{
-		IAssetTools& AssetTools = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools").Get();
-		RegisteredAssetTypeActions.Add(InAssetTypeAction);
-		AssetTools.RegisterAssetTypeActions(InAssetTypeAction);
-	};
+		{
+			IAssetTools& AssetTools = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools").Get();
+			RegisteredAssetTypeActions.Add(InAssetTypeAction);
+			AssetTools.RegisterAssetTypeActions(InAssetTypeAction);
+		};
 
 	RegisterAssetTypeAction(MakeShareable(new FControlRigBlueprintActions()));
+	RegisterAssetTypeAction(MakeShareable(new FControlRigAssetActions()));
+	RegisterAssetTypeAction(MakeShareable(new FControlRigEditorAssetActions()));
 	RegisterAssetTypeAction(MakeShareable(new FControlRigShapeLibraryActions()));
-	
+
 	// Register sequencer track editor
 	ISequencerModule& SequencerModule = FModuleManager::Get().LoadModuleChecked<ISequencerModule>("Sequencer");
 	SequencerModule.RegisterChannelInterface<FMovieSceneControlRigSpaceChannel>();
@@ -212,7 +224,7 @@ void FControlRigEditorModule::StartupModule()
 	// register UTransformableControlHandle animatable interface
 	FConstraintChannelInterfaceRegistry& ConstraintChannelInterfaceRegistry = FConstraintChannelInterfaceRegistry::Get();
 	ConstraintChannelInterfaceRegistry.RegisterConstraintChannelInterface<UTransformableControlHandle>(MakeUnique<FControlConstraintChannelInterface>());
-	
+
 	AddControlRigExtenderToToolMenu("AssetEditor.AnimationEditor.ToolBar");
 
 	FEditorModeRegistry::Get().RegisterMode<FControlRigEditMode>(
@@ -245,6 +257,7 @@ void FControlRigEditorModule::StartupModule()
 	));
 
 	FControlRigBlueprintActions::ExtendSketalMeshToolMenu();
+	FControlRigAssetActions::ExtendSketalMeshToolMenu();
 	ExtendAnimSequenceMenu();
 
 	UActorFactorySkeletalMesh::RegisterDelegatesForAssetClass(
@@ -252,8 +265,15 @@ void FControlRigEditorModule::StartupModule()
 		FGetSkeletalMeshFromAssetDelegate::CreateStatic(&FControlRigBlueprintActions::GetSkeletalMeshFromControlRigBlueprint),
 		FPostSkeletalMeshActorSpawnedDelegate::CreateStatic(&FControlRigBlueprintActions::PostSpawningSkeletalMeshActor)
 	);
+	
+	UActorFactorySkeletalMesh::RegisterDelegatesForAssetClass(
+		UControlRigRuntimeAsset::StaticClass(),
+		FGetSkeletalMeshFromAssetDelegate::CreateStatic(&FControlRigAssetActions::GetSkeletalMeshFromControlRigAsset),
+		FPostSkeletalMeshActorSpawnedDelegate::CreateStatic(&FControlRigAssetActions::PostSpawningSkeletalMeshActor)
+	);
 
 	UThumbnailManager::Get().RegisterCustomRenderer(UControlRigBlueprint::StaticClass(), UControlRigThumbnailRenderer::StaticClass());
+	UThumbnailManager::Get().RegisterCustomRenderer(UControlRigRuntimeAsset::StaticClass(), UControlRigThumbnailRenderer::StaticClass());
 	//UThumbnailManager::Get().RegisterCustomRenderer(UControlRigPoseAsset::StaticClass(), UControlRigPoseThumbnailRenderer::StaticClass());
 
 	bFilterAssetBySkeleton = true;
@@ -267,10 +287,91 @@ void FControlRigEditorModule::StartupModule()
 
 	RigDependencyGraphPanelNodeFactory = MakeShareable(new FRigDependencyGraphPanelNodeFactory());
 	FEdGraphUtilities::RegisterVisualNodeFactory(RigDependencyGraphPanelNodeFactory);
+
+	auto RegisterSpaceChannel = [](UMovieSceneSection* Section, TSubclassOf<UMovieSceneScriptingChannel> ChannelType, TArray<UMovieSceneScriptingChannel*>& OutChannels) -> bool
+		{
+			if (ChannelType == UMovieSceneScriptingChannel::StaticClass() ||
+				ChannelType == UMovieSceneScriptingSpaceChannel::StaticClass())
+			{
+				FMovieSceneChannelProxy& ChannelProxy = Section->GetChannelProxy();
+				TWeakObjectPtr<UMovieSceneSequence> Sequence = Section->GetTypedOuter<UMovieSceneSequence>();
+				GetScriptingChannelsForChannel<FMovieSceneControlRigSpaceChannel, UMovieSceneScriptingSpaceChannel>(ChannelProxy, Sequence, Section, OutChannels);
+				return true;
+			}
+			return false;
+		};
+	auto RegisterConstraintChannel = [](UMovieSceneSection* Section, TSubclassOf<UMovieSceneScriptingChannel> ChannelType, TArray<UMovieSceneScriptingChannel*>& OutChannels)-> bool
+		{
+			if (ChannelType == UMovieSceneScriptingChannel::StaticClass() ||
+				ChannelType == UMovieSceneScriptingConstraintChannel::StaticClass())
+			{
+				FMovieSceneChannelProxy& ChannelProxy = Section->GetChannelProxy();
+				TWeakObjectPtr<UMovieSceneSequence> Sequence = Section->GetTypedOuter<UMovieSceneSequence>();
+				GetScriptingChannelsForChannel<FMovieSceneConstraintChannel, UMovieSceneScriptingConstraintChannel>(ChannelProxy, Sequence, Section, OutChannels);
+				return true;
+			}
+			return false;
+		};
+
+	SpaceCustomChannelGuid = UMovieSceneSectionExtensions::SetGetCustomChannelsFunction(RegisterSpaceChannel);
+	ConstraintCustomChannelGuid = UMovieSceneSectionExtensions::SetGetCustomChannelsFunction(RegisterConstraintChannel);
+	
+	if (UToolMenu* Menu = UToolMenus::Get()->ExtendMenu("ContentBrowser.AssetContextMenu"))
+	{
+		if (FToolMenuSection* Section = Menu->FindSection("CommonAssetActions"))
+		{
+			Section->AddDynamicEntry("CreateControlRigAsset", FNewToolMenuSectionDelegate::CreateLambda([](FToolMenuSection& InSection)
+			{
+				if (!CVarRigVMBlueprintIndependentAssets->GetBool())
+				{
+					return;
+				}
+				
+				UContentBrowserAssetContextMenuContext* Context = InSection.FindContext<UContentBrowserAssetContextMenuContext>();
+				if (Context)
+				{
+					TArray<FAssetData> SelectedAssets = Context->SelectedAssets;
+					if (SelectedAssets.Num() != 1)
+					{
+						// We only expect a single asset
+						return;
+					}
+
+					const FAssetData& SelectedAssetData = SelectedAssets[0];
+					if (SelectedAssetData.GetClass() != UControlRigBlueprint::StaticClass())
+					{
+						// We aren't dealing with a URigVMExampleBlueprint 
+						return;
+					}
+
+					
+					FSoftObjectPath SoftObjectPath = SelectedAssetData.GetSoftObjectPath();
+					InSection.AddMenuEntry("CreateAsset", LOCTEXT("CreateAsset", "Create Control Rig asset"), LOCTEXT("CreateAsset_ToolTip", "Create a Control Rig blueprint-independent asset from this blueprint"), FSlateIcon(FRigVMEditorStyle::Get().GetStyleSetName(), "RigVM", "RigVM.Unit"), FExecuteAction::CreateLambda([SoftObjectPath]()
+						{
+							// Perform the load from within our lambda since this can be expensive, and should not be done speculatively
+							UObject* SelectedObject = SoftObjectPath.TryLoad();
+							if (!SelectedObject)
+							{
+								return;
+							}
+
+							if (UControlRigBlueprint* Blueprint = Cast<UControlRigBlueprint>(SelectedObject))
+							{
+								FControlRigAssetActions::CreateNewControlRigAsset(Blueprint);
+							}
+						}));
+				}
+			}));
+		}
+	}
+
+	UE::ControlRig::SimpleView::FSequencerSimpleViewExtension::Register();
 }
 
 void FControlRigEditorModule::ShutdownModule()
 {
+	UE::ControlRig::SimpleView::FSequencerSimpleViewExtension::Unregister();
+
 	if (ICurveEditorModule* CurveEditorModule = FModuleManager::GetModulePtr<ICurveEditorModule>("CurveEditor"))
 	{
 		CurveEditorModule->UnregisterView(FControlRigSpaceChannelCurveModel::ViewID);
@@ -335,10 +436,16 @@ void FControlRigEditorModule::ShutdownModule()
 		FEdGraphUtilities::UnregisterVisualNodeFactory(RigDependencyGraphPanelNodeFactory);
 		RigDependencyGraphPanelNodeFactory.Reset();
 	}
+	UMovieSceneSectionExtensions::RemoveGetCustomChannelsFunction(SpaceCustomChannelGuid);
+	UMovieSceneSectionExtensions::RemoveGetCustomChannelsFunction(ConstraintCustomChannelGuid);
 }
 
 UClass* FControlRigEditorModule::GetRigVMAssetClass() const
 {
+	if (CVarRigVMBlueprintIndependentAssets->GetBool())
+	{
+		return UControlRigRuntimeAsset::StaticClass();
+	}
 	return UControlRigBlueprint::StaticClass();
 }
 
@@ -775,6 +882,11 @@ bool FControlRigEditorModule::AssetsPublicFunctionsAllowed(const FAssetData& InA
 	return IControlRigEditorModule::AssetsPublicFunctionsAllowed(InAssetData);
 }
 
+UClass* FControlRigEditorModule::GetRigVMLegacyBlueprintClass() const
+{
+	return UControlRigBlueprint::StaticClass();
+}
+
 void FControlRigEditorModule::GetDirectManipulationMenuActions(IRigVMClientHost* RigVMClientHost, URigVMNode* InNode, URigVMPin* ModelPin, UToolMenu* Menu) const
 {
     // Add direct manipulation context menu entries
@@ -903,10 +1015,13 @@ void FControlRigEditorModule::GetDirectManipulationMenuActions(IRigVMClientHost*
 							FSlateIcon(),
 							FUIAction(FExecuteAction::CreateLambda([ControlRigBlueprint, UnitNode, Target]() {
 
-								// disable literal folding for the moment
-								if(ControlRigBlueprint->VMCompileSettings.ASTSettings.bFoldLiterals)
+								// Mark this node as interactive so the compiler gives it its own literal
+								// registers rather than sharing them with other nodes that have the same
+								// default values. Only recompile if the node is not already in the set.
+								auto& ASTSettings = ControlRigBlueprint->VMCompileSettings.ASTSettings;
+								if(!ASTSettings.InteractiveNodes.Contains(FObjectKey(UnitNode)))
 								{
-									ControlRigBlueprint->VMCompileSettings.ASTSettings.bFoldLiterals = false;
+									ASTSettings.InteractiveNodes.Add(FObjectKey(UnitNode));
 									ControlRigBlueprint->RecompileVM();
 								}
 
@@ -1003,6 +1118,30 @@ TSharedRef< SWidget > FControlRigEditorModule::GenerateAnimationMenu(TWeakPtr<IA
 
 			);
 
+			FUIAction ModifyLinkSettingsAction(
+				FExecuteAction::CreateStatic(&FControlRigEditorModule::ModifyLevelSequenceLinkSettings, AnimSequence),
+				FCanExecuteAction::CreateLambda([AnimSequence]()
+					{
+						if (AnimSequence)
+						{
+							if (IInterface_AssetUserData* AnimAssetUserData = Cast< IInterface_AssetUserData >(AnimSequence))
+							{
+								UAnimSequenceLevelSequenceLink* AnimLevelLink = AnimAssetUserData->GetAssetUserData< UAnimSequenceLevelSequenceLink >();
+								if (AnimLevelLink)
+								{
+									ULevelSequence* LevelSequence = AnimLevelLink->ResolveLevelSequence();
+									if (LevelSequence)
+									{
+										return true;
+									}
+								}
+							}
+						}
+						return false;
+					}
+				)
+			);
+
 			FUIAction ToggleFilterAssetBySkeleton(
 				FExecuteAction::CreateLambda([this]()
 					{
@@ -1061,6 +1200,9 @@ TSharedRef< SWidget > FControlRigEditorModule::GenerateAnimationMenu(TWeakPtr<IA
 			MenuBuilder.AddMenuEntry(LOCTEXT("UnlinkLevelSequence", "Unlink Level Sequence"),
 				FText(), FSlateIcon(), UnLinkIt, NAME_None, EUserInterfaceActionType::Button);
 
+			MenuBuilder.AddMenuEntry(LOCTEXT("ModifyExistingLinkSettings", "Modify Existing Link Settings"),
+				FText(), FSlateIcon(), ModifyLinkSettingsAction, NAME_None, EUserInterfaceActionType::Button);
+
 		}
 	}
 	return MenuBuilder.MakeWidget();
@@ -1102,7 +1244,7 @@ void LogBakeToControlRigError(const FString& InError)
 		"BakeToControlRig: invalid baking context: {0}. Aborting baking."), FText::FromString(InError));
 	
 	// output log notification
-	UE_LOG(LogControlRigEditor, Error, TEXT("%s"), *Notification.ToString());
+	UE_LOGF(LogControlRigEditor, Error, "%ls", *Notification.ToString());
 
 	// editor notification
 	FNotificationInfo Info(Notification);
@@ -1315,11 +1457,14 @@ void FControlRigEditorModule::BakeToControlRig(UClass* ControlRigClass, UAnimSeq
 							FLevelSequenceAnimSequenceLinkItem LevelAnimLinkItem;
 							LevelAnimLinkItem.SkelTrackGuid = ActorTrackGuid;
 							LevelAnimLinkItem.PathToAnimSequence = FSoftObjectPath(AnimSequence);
+							LevelAnimLinkItem.bSetRetargetSourceAsset = false;
 							LevelAnimLinkItem.bExportMorphTargets = true;
 							LevelAnimLinkItem.bExportAttributeCurves = true;
 							LevelAnimLinkItem.Interpolation = EAnimInterpolationType::Linear;
 							LevelAnimLinkItem.CurveInterpolation = ERichCurveInterpMode::RCIM_Linear;
 							LevelAnimLinkItem.bExportMaterialCurves = true;
+							LevelAnimLinkItem.bSkipCurvesWithZeroValue = true;
+							LevelAnimLinkItem.bRemoveExcludedCurves = false;
 							LevelAnimLinkItem.bExportTransforms = true;
 							LevelAnimLinkItem.bRecordInWorldSpace = false;
 							LevelAnimLinkItem.bEvaluateAllSkeletalMeshComponents = true;
@@ -1399,7 +1544,79 @@ void FControlRigEditorModule::UnLinkLevelSequence(UAnimSequence* AnimSequence)
 	}
 }
 
-void FControlRigEditorModule::OpenLevelSequence(UAnimSequence* AnimSequence) 
+void FControlRigEditorModule::ModifyLevelSequenceLinkSettings(UAnimSequence* AnimSequence)
+{
+	if (IInterface_AssetUserData* AnimAssetUserData = Cast<IInterface_AssetUserData>(AnimSequence))
+	{
+		UAnimSequenceLevelSequenceLink* AnimLevelLink = AnimAssetUserData->GetAssetUserData<UAnimSequenceLevelSequenceLink>();
+		if (!AnimLevelLink)
+		{
+			return;
+		}
+		ULevelSequence* LevelSequence = AnimLevelLink->ResolveLevelSequence();
+		if (!LevelSequence)
+		{
+			return;
+		}
+		IInterface_AssetUserData* LSUserData = Cast<IInterface_AssetUserData>(LevelSequence);
+		if (!LSUserData)
+		{
+			return;
+		}
+		ULevelSequenceAnimSequenceLink* LevelAnimLink = LSUserData->GetAssetUserData<ULevelSequenceAnimSequenceLink>();
+		if (!LevelAnimLink)
+		{
+			return;
+		}
+
+		FLevelSequenceAnimSequenceLinkItem* FoundItem = nullptr;
+		for (FLevelSequenceAnimSequenceLinkItem& Item : LevelAnimLink->AnimSequenceLinks)
+		{
+			if (Item.ResolveAnimSequence() == AnimSequence)
+			{
+				FoundItem = &Item;
+				break;
+			}
+		}
+		if (!FoundItem)
+		{
+			return;
+		}
+
+		TWeakObjectPtr<UAnimSequence> WeakAnimSeq = AnimSequence;
+		TWeakObjectPtr<ULevelSequence> WeakLevelSeq = LevelSequence;
+		TWeakObjectPtr<ULevelSequenceAnimSequenceLink> WeakLevelAnimLink = LevelAnimLink;
+
+		FModifyLevelSequenceLinkDelegate Delegate;
+		Delegate.BindLambda([WeakAnimSeq, WeakLevelSeq, WeakLevelAnimLink](const FLevelSequenceAnimSequenceLinkItem& EditedItem)
+		{
+			if (!WeakAnimSeq.IsValid() || !WeakLevelSeq.IsValid() || !WeakLevelAnimLink.IsValid())
+			{
+				return;
+			}
+			const FScopedTransaction Transaction(LOCTEXT("ModifyLevelSequenceLinkSettings", "Modify Level Sequence Link Settings"));
+			WeakLevelSeq->Modify();
+			for (FLevelSequenceAnimSequenceLinkItem& Item : WeakLevelAnimLink->AnimSequenceLinks)
+			{
+				if (Item.ResolveAnimSequence() == WeakAnimSeq.Get())
+				{
+					const FGuid SavedGuid = Item.SkelTrackGuid;
+					const FSoftObjectPath SavedPath = Item.PathToAnimSequence;
+					Item = EditedItem;
+					Item.SkelTrackGuid = SavedGuid;
+					Item.PathToAnimSequence = SavedPath;
+					break;
+				}
+			}
+			WeakLevelSeq->MarkPackageDirty();
+		});
+
+		FSlateApplication::Get().DismissAllMenus();
+		ModifyLevelSequenceLinkDialog::ShowDialog(*FoundItem, MoveTemp(Delegate));
+	}
+}
+
+void FControlRigEditorModule::OpenLevelSequence(UAnimSequence* AnimSequence)
 {
 	if (IInterface_AssetUserData* AnimAssetUserData = Cast< IInterface_AssetUserData >(AnimSequence))
 	{
@@ -1521,17 +1738,6 @@ TSharedRef<IControlRigEditor> FControlRigEditorModule::CreateControlRigEditor(co
 {
 
 #if WITH_RIGVMLEGACYEDITOR
-	if (CVarRigVMUseDualEditor.GetValueOnAnyThread())
-	{
-		TSharedRef< FControlRigLegacyEditor > LegacyRigVMExampleEditor(new FControlRigLegacyEditor());
-		LegacyRigVMExampleEditor->InitRigVMEditor(Mode, InitToolkitHost, InBlueprint);
-
-		TSharedRef< FControlRigEditor > NewControlRigEditor(new FControlRigEditor());
-		NewControlRigEditor->InitRigVMEditor(Mode, InitToolkitHost, InBlueprint);
-
-		return NewControlRigEditor;
-	}
-	
 	if(CVarRigVMUseNewEditor.GetValueOnAnyThread())
 	{
 		TSharedRef< FControlRigEditor > NewControlRigEditor(new FControlRigEditor());
@@ -1552,11 +1758,18 @@ TSharedRef<IControlRigEditor> FControlRigEditorModule::CreateControlRigEditor(co
 	
 }
 
+TSharedRef<IControlRigEditor> FControlRigEditorModule::CreateControlRigEditor(const EToolkitMode::Type Mode, const TSharedPtr<IToolkitHost>& InitToolkitHost, UControlRigRuntimeAsset* InAsset)
+{
+	TSharedRef< FControlRigEditor > NewControlRigEditor(new FControlRigEditor());
+	NewControlRigEditor->InitRigVMEditor(Mode, InitToolkitHost, InAsset->GetEditorOnlyData());
+	return NewControlRigEditor;
+}
+
 FControlRigClassFilter::FControlRigClassFilter(bool bInCheckSkeleton, bool bInCheckAnimatable, bool bInCheckInversion, USkeleton* InSkeleton) :	bFilterAssetBySkeleton(bInCheckSkeleton),
-	bFilterExposesAnimatableControls(bInCheckAnimatable),
-	bFilterInversion(bInCheckInversion),
-	Skeleton(InSkeleton),
-	AssetRegistry(FModuleManager::GetModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get())
+                                                                                                                                              bFilterExposesAnimatableControls(bInCheckAnimatable),
+                                                                                                                                              bFilterInversion(bInCheckInversion),
+                                                                                                                                              Skeleton(InSkeleton),
+                                                                                                                                              AssetRegistry(FModuleManager::GetModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get())
 {
 }
 

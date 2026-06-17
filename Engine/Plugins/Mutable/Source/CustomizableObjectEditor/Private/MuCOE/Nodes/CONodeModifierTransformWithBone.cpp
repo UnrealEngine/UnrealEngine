@@ -8,50 +8,27 @@
 
 #define LOCTEXT_NAMESPACE "CustomizableObjectEditor"
 
+
 FText UCONodeModifierTransformWithBone::GetNodeTitle(ENodeTitleType::Type TitleType) const
 {
-	return LOCTEXT("Transform_Mesh_In_Bone_Hierarchy", "Transform Mesh In Bone Hierarchy");
+	return LOCTEXT("Transform_Mesh_In_Bone_Hierarchy_Modifier", "Mesh Transform In Bone Hierarchy");
 }
+
 
 FText UCONodeModifierTransformWithBone::GetTooltipText() const
 {
-	return LOCTEXT("Transform_Mesh_In_Bone_Hierarchy_Tooltip", "Applies a transform to the vertices of a mesh that is skinned to the target bone or its child bones");
+	return LOCTEXT("Transform_Mesh_In_Bone_Hierarchy_Modifier_Tooltip", "Applies a transform to the vertices of a mesh that are skinned to the target bone or its child bones");
 }
+
 
 void UCONodeModifierTransformWithBone::AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins)
 {
-	const UEdGraphSchema_CustomizableObject* Schema = GetDefault<UEdGraphSchema_CustomizableObject>();
+	TransformPin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_Transform);
 
-	UEdGraphPin* NewTransformPin = CustomCreatePin(EGPD_Input, Schema->PC_Transform, FName("Transform"));
-	NewTransformPin->bDefaultValueIsIgnored = true;
-	TransformPin = NewTransformPin;
-
-	UEdGraphPin* OutPin = CustomCreatePin(EGPD_Output, Schema->PC_Modifier, FName("Modifier"));
-	OutPin->bDefaultValueIsIgnored = true;
-	OutputPin = OutPin;
+	OutputPin = CustomCreatePin(EGPD_Output, UEdGraphSchema_CustomizableObject::PC_Modifier);
 
 	//Create Node Modifier Common Pins
 	Super::AllocateDefaultPins(RemapPins);
-}
-
-
-void UCONodeModifierTransformWithBone::PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent)
-{
-	Super::PostEditChangeProperty(PropertyChangedEvent);
-
-	if (PropertyChangedEvent.Property == nullptr)
-	{
-		return;
-	}
-	
-	if (PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(UCONodeModifierTransformWithBone, BoundingMeshTransform)
-		|| PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(UCONodeModifierTransformWithBone, BoneName))
-	{
-		if (TransformChangedDelegate.IsBound())
-		{
-			TransformChangedDelegate.Broadcast(BoundingMeshTransform);
-		}
-	}
 }
 
 
@@ -60,10 +37,5 @@ UEdGraphPin* UCONodeModifierTransformWithBone::GetOutputPin() const
 	return OutputPin.Get();
 }
 
-
-UEdGraphPin* UCONodeModifierTransformWithBone::GetTransformPin() const
-{
-	return TransformPin.Get();
-}
 
 #undef LOCTEXT_NAMESPACE

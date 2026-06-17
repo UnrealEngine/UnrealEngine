@@ -10,6 +10,9 @@ class FDatasmithReferenceMaterialSelector;
 class DATASMITHTRANSLATOR_API FDatasmithReferenceMaterialManager
 {
 public:
+	FDatasmithReferenceMaterialManager() = default;
+	~FDatasmithReferenceMaterialManager();
+
 	static void Create();
 	static void Destroy();
 	static FDatasmithReferenceMaterialManager& Get();

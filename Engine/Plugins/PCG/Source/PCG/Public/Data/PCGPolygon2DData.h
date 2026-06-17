@@ -76,6 +76,7 @@ public:
 
 	// ~Begin UObject interface
 	PCG_API virtual void Serialize(FArchive& InArchive) override;
+	PCG_API virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) override;
 	// ~End UObject interface
 
 	// ~Begin UPCGData interface
@@ -86,8 +87,12 @@ public:
 	virtual TArray<FPCGMetadataDomainID> GetAllSupportedMetadataDomainIDs() const override { return { PCGMetadataDomainID::Data, PCGMetadataDomainID::Elements }; }
 	PCG_API virtual FPCGMetadataDomainID GetMetadataDomainIDFromSelector(const FPCGAttributePropertySelector& InSelector) const override;
 	PCG_API virtual bool SetDomainFromDomainID(const FPCGMetadataDomainID& InDomainID, FPCGAttributePropertySelector& InOutSelector) const;
+
+protected:
+	virtual bool SupportsFullDataCrc() const override { return true; }
 	// ~End UPCGData interface
 
+public:
 	// ~Begin UPCGSpatialData interface
 	virtual int GetDimension() const override { return 2; }
 	PCG_API virtual FBox GetBounds() const override;
@@ -132,6 +137,17 @@ public:
 
 	// Get the functions to the accessor factory
 	static PCG_API FPCGAttributeAccessorMethods GetPolygon2DAccessorMethods();
+
+	/**
+	 * Utility function to be able to modify a vertex in place. Will assert if out of bounds.
+	 * @param Vertex       Vertex value to update
+	 * @param HoleIndex    Hole Index, -1 if targeting Outer
+	 * @param VertexIndex Index of the vertex to update in the Hole/Outer polygon.
+	 */
+	void UpdateVertexInPlace(const FVector2d& Vertex, int32 HoleIndex, int32 VertexIndex)
+	{
+		Polygon.UpdateVertexInPlace(Vertex, HoleIndex, VertexIndex);
+	}
 
 public:
 	const UE::Geometry::FGeneralPolygon2d& GetPolygon() const { return Polygon; }

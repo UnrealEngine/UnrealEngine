@@ -18,7 +18,7 @@ class FPoseWatchManagerColumnColor : public IPoseWatchManagerColumn
 {
 public:
 	FPoseWatchManagerColumnColor() {};
-	virtual ~FPoseWatchManagerColumnColor() {}
+	virtual ~FPoseWatchManagerColumnColor() = default;
 
 	static FName GetID() { return FPoseWatchManagerBuiltInColumnTypes::Color(); }
 

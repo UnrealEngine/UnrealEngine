@@ -34,28 +34,22 @@ struct FSuspensionTargetPoint
 {
 	FSuspensionTargetPoint() {}
 
-	FSuspensionTargetPoint(const FVector& InTargetPosition, const FVector& InImpactNormal, const float InHitDistance, const bool bInWheelInContact, const TEnumAsByte<EPhysicalSurface> InSurfaceType)
+	FSuspensionTargetPoint(const FVector& InTargetPosition, const FVector& InImpactNormal, const float InHitDistance, const bool bInWheelInContact, const TEnumAsByte<EPhysicalSurface> InSurfaceType, IPhysicsProxyBase* InHitProxy)
 		: TargetPosition(InTargetPosition)
 		, ImpactNormal(InImpactNormal)
 		, HitDistance(InHitDistance)
 		, bWheelInContact(bInWheelInContact)
 		, SurfaceType(InSurfaceType)
+		, HitProxy(InHitProxy)
 	{}
 
-	void Serialize(FArchive& Ar)
-	{
-		Ar << TargetPosition;
-		Ar << ImpactNormal;
-		Ar << HitDistance;
-		Ar << bWheelInContact;
-		Ar << SurfaceType;
-	}
 
 	FVector TargetPosition = FVector::ZeroVector;
 	FVector ImpactNormal = FVector::ZeroVector;
 	float HitDistance = 0.0f;
 	bool bWheelInContact = false;
 	TEnumAsByte<EPhysicalSurface> SurfaceType = EPhysicalSurface::SurfaceType_Default;
+	IPhysicsProxyBase* HitProxy = nullptr;
 };
 
 class FSuspensionBaseInterface 
@@ -67,7 +61,7 @@ public:
 	DEFINE_CHAOSSIMTYPENAME(FSuspensionBaseInterface);
 	FSuspensionBaseInterface() {}
 
-	virtual ~FSuspensionBaseInterface() {}
+	virtual ~FSuspensionBaseInterface() = default;
 
 	UE_API virtual bool IsBehaviourType(eSimModuleTypeFlags InType) const override;
 
@@ -75,9 +69,7 @@ public:
 	
 	virtual float GetSpringLength() const = 0;
 	virtual void SetSpringLength(float InLength, float WheelRadius) = 0;
-	
-	virtual void GetWorldRaycastLocation(const FTransform& BodyTransform, float WheelRadius, FSpringTrace& OutTrace) = 0;
-
+	UE_API virtual void GetWorldTraceEndpoints(float DeltaSeconds, const FTransform& BodyTransform, const FVector& Velocity, float WheelRadius, FSpringTrace& OutTrace) const = 0;
 	UE_API void SetTargetPoint(const FSuspensionTargetPoint& InTargetPoint);
 	const FSuspensionTargetPoint& GetTargetPoint() const { return TargetPoint; }
 	bool IsWheelInContact() const { return TargetPoint.bWheelInContact; }
@@ -95,6 +87,10 @@ public:
 
 	void SetTargetPosition(const FVector& NewValue) { TargetPoint.TargetPosition = NewValue; }
 	const FVector& GetTargetPosition() const { return TargetPoint.TargetPosition; }
+
+	void SetHitProxy(IPhysicsProxyBase* NewValue) { TargetPoint.HitProxy = NewValue; }
+	const IPhysicsProxyBase* GetHitProxy() const { return TargetPoint.HitProxy; }
+	IPhysicsProxyBase* GetHitProxy() { return TargetPoint.HitProxy; }
 
 protected:
 

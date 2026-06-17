@@ -52,12 +52,14 @@ void FTransformBinding::Save(FMemberBuilder& Dst, const FTransform& Src, const F
 {
 	static_assert(std::is_same_v<decltype(FTransform().GetTranslation().X), double>);
 	
-	static const struct
+	// Lazily cache declarations on first save, then hoist them to the stack
+	if (!VectorDeclaration)
 	{
-		FStructDeclarationPtr Vector;
-		FStructDeclarationPtr Quat;
+		VectorDeclaration = &Ctx.Schemas.GetDeclaration(VectorId);
+		QuatDeclaration = &Ctx.Schemas.GetDeclaration(QuatId);
 	}
-	Decls = { &Ctx.Schemas.GetDeclaration(VectorId), &Ctx.Schemas.GetDeclaration(QuatId) };
+	const FStructDeclaration& VectorDecl = *VectorDeclaration;
+	const FStructDeclaration& QuatDecl = *QuatDeclaration;
 
 	FDenseMemberBuilder Inner = { Ctx.Scratch, Ctx.Schemas.GetDebug() };
 
@@ -69,47 +71,47 @@ void FTransformBinding::Save(FMemberBuilder& Dst, const FTransform& Src, const F
 	{
 		if (T != Default->GetTranslation())
 		{
-			Dst.AddStruct(MemberIds[(uint8)EMember::Translate], VectorId, Inner.BuildHomogeneous(*Decls.Vector, T.X, T.Y, T.Z));
+			Dst.AddStruct(MemberIds[(uint8)EMember::Translate], VectorId, Inner.BuildHomogeneous(VectorDecl, T.X, T.Y, T.Z));
 		}
 
 		if (R != Default->GetRotation())
 		{
-			Dst.AddStruct(MemberIds[(uint8)EMember::Rotate], QuatId, Inner.BuildHomogeneous(*Decls.Quat, R.X, R.Y, R.Z, R.W));
+			Dst.AddStruct(MemberIds[(uint8)EMember::Rotate], QuatId, Inner.BuildHomogeneous(QuatDecl, R.X, R.Y, R.Z, R.W));
 		}
 
 		if (S != Default->GetScale3D())
 		{
-			Dst.AddStruct(MemberIds[(uint8)EMember::Scale], VectorId, Inner.BuildHomogeneous(*Decls.Vector, S.X, S.Y, S.Z));
+			Dst.AddStruct(MemberIds[(uint8)EMember::Scale], VectorId, Inner.BuildHomogeneous(VectorDecl, S.X, S.Y, S.Z));
 		}
 	}
 	else
 	{	
-		Dst.AddStruct(MemberIds[(uint8)EMember::Translate], VectorId, Inner.BuildHomogeneous(*Decls.Vector, T.X, T.Y, T.Z));		
-		Dst.AddStruct(MemberIds[(uint8)EMember::Rotate], QuatId, Inner.BuildHomogeneous(*Decls.Quat, R.X, R.Y, R.Z, R.W));
-		Dst.AddStruct(MemberIds[(uint8)EMember::Scale], VectorId, Inner.BuildHomogeneous(*Decls.Vector, S.X, S.Y, S.Z));
+		Dst.AddStruct(MemberIds[(uint8)EMember::Translate], VectorId, Inner.BuildHomogeneous(VectorDecl, T.X, T.Y, T.Z));		
+		Dst.AddStruct(MemberIds[(uint8)EMember::Rotate], QuatId, Inner.BuildHomogeneous(QuatDecl, R.X, R.Y, R.Z, R.W));
+		Dst.AddStruct(MemberIds[(uint8)EMember::Scale], VectorId, Inner.BuildHomogeneous(VectorDecl, S.X, S.Y, S.Z));
 	}
 }
 
-inline FDiffNode MakeStructDiff(const void* A, const void* B, FMemberId Name, FBindId Id)
+inline FDiffNode MakeStructDiff(const void* A, const void* B, FMemberId Name, FBindId Id, FDiffContext& Ctx)
 {
-	return { DefaultStructBindType, Name, {.Struct = Id}, A, B };
+	return { DefaultStructBindType, Name, {.Struct = Id}, A, B, Ctx.LastSibling };
 }
 
 bool FTransformBinding::Diff(const FTransform& A, const FTransform& B, FDiffContext& Ctx) const
 {
 	if (!A.TranslationEquals(B, 0.0))
 	{
-		Ctx.Out.Emplace(MakeStructDiff(&A, &B, MemberIds[(uint8)EMember::Translate], VectorId));
+		Ctx.AddDiff(MakeStructDiff(&A, &B, MemberIds[(uint8)EMember::Translate], VectorId, Ctx));
 		return true;
 	}
-	else if (!A.RotationEquals(B, 0.0))
+	if (!A.RotationEquals(B, 0.0))
 	{
-		Ctx.Out.Emplace(MakeStructDiff(&A, &B, MemberIds[(uint8)EMember::Rotate], QuatId));
+		Ctx.AddDiff(MakeStructDiff(&A, &B, MemberIds[(uint8)EMember::Rotate], QuatId, Ctx));
 		return true;
 	}
-	else if (!A.Scale3DEquals(B, 0.0))
+	if (!A.Scale3DEquals(B, 0.0))
 	{
-		Ctx.Out.Emplace(MakeStructDiff(&A, &B, MemberIds[(uint8)EMember::Scale], VectorId));
+		Ctx.AddDiff(MakeStructDiff(&A, &B, MemberIds[(uint8)EMember::Scale], VectorId, Ctx));
 		return true;
 	}
 
@@ -175,12 +177,11 @@ void FGuidBinding::Save(FMemberBuilder& Dst, const FGuid& Src, const FGuid*, con
 	Dst.AddHex(MemberIds[1], Src.B);
 	Dst.AddHex(MemberIds[2], Src.C);
 	Dst.AddHex(MemberIds[3], Src.D);
-}
 
-void FGuidBinding::Load(FGuid& Dst, FStructLoadView Src, ECustomLoadMethod Method) const
-{
-	Src.Values.CheckSize(sizeof(FGuid));
-	FMemory::Memcpy(&Dst, Src.Values.Peek(), sizeof(FGuid));
+	static_assert(offsetof(FGuid, A) == 0);
+	static_assert(offsetof(FGuid, B) == 4);
+	static_assert(offsetof(FGuid, C) == 8);
+	static_assert(offsetof(FGuid, D) == 12);
 }
 
 //////////////////////////////////////////////////////////////////////////
@@ -191,16 +192,11 @@ void FColorBinding::Save(FMemberBuilder& Dst, const FColor& Src, const FColor*, 
 	Dst.Add(MemberIds[1], Src.G);
 	Dst.Add(MemberIds[2], Src.R);
 	Dst.Add(MemberIds[3], Src.A);
-}
 
-void FColorBinding::Load(FColor& Dst, FStructLoadView Src, ECustomLoadMethod Method) const
-{
 	static_assert(offsetof(FColor, B) == 0);
 	static_assert(offsetof(FColor, G) == 1);
 	static_assert(offsetof(FColor, R) == 2);
 	static_assert(offsetof(FColor, A) == 3);
-	Src.Values.CheckSize(sizeof(FColor));
-	FMemory::Memcpy(&Dst, Src.Values.Peek(), sizeof(FColor));
 }
 
 //////////////////////////////////////////////////////////////////////////
@@ -211,16 +207,11 @@ void FLinearColorBinding::Save(FMemberBuilder& Dst, const FLinearColor& Src, con
 	Dst.Add(MemberIds[1], Src.G);
 	Dst.Add(MemberIds[2], Src.B);
 	Dst.Add(MemberIds[3], Src.A);
-}
 
-void FLinearColorBinding::Load(FLinearColor& Dst, FStructLoadView Src, ECustomLoadMethod Method) const
-{
 	static_assert(offsetof(FLinearColor, R) == 0);
 	static_assert(offsetof(FLinearColor, G) == 4);
 	static_assert(offsetof(FLinearColor, B) == 8);
 	static_assert(offsetof(FLinearColor, A) == 12);
-	Src.Values.CheckSize(sizeof(FLinearColor));
-	FMemory::Memcpy(&Dst, Src.Values.Peek(), sizeof(FLinearColor));
 }
 
 } // namespace PlainProps::UE

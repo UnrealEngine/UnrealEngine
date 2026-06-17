@@ -48,7 +48,7 @@ struct FSceneStateDataLinkRequestTaskInstance : public FSceneStateTaskInstance
 };
 
 /** Runs a Data Link Graph and writes the result to the Output Target */
-USTRUCT(DisplayName="Run Data Link", Category="Data Link")
+USTRUCT(DisplayName="Run Data Link", Category="Data Link", meta=(UtilityTask))
 struct FSceneStateRunDataLinkTask : public FSceneStateTask
 {
 	GENERATED_BODY()

@@ -105,9 +105,9 @@ protected:
 // Note: You need to call FStatsHierarhical::BeginMeasurements && FStatsHierarhical::EndMeasurements
 // for this to have an effect.
 #define DECLARE_SCOPE_HIERARCHICAL_COUNTER(CounterName) \
-	FStatsHierarchical::FScope PREPROCESSOR_JOIN(StatsHierarchicalScope, __LINE__)(#CounterName);
+	FStatsHierarchical::FScope UE_JOIN(StatsHierarchicalScope, __LINE__)(#CounterName);
 #define DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC() \
-	FStatsHierarchical::FScope PREPROCESSOR_JOIN(StatsHierarchicalScope, __LINE__)(__FUNCTION__);
+	FStatsHierarchical::FScope UE_JOIN(StatsHierarchicalScope, __LINE__)(__FUNCTION__);
 
 #else
 

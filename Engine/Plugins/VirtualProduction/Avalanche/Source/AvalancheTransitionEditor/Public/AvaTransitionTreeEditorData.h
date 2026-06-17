@@ -10,7 +10,8 @@
 #include "StateTreeEditorData.h"
 #include "AvaTransitionTreeEditorData.generated.h"
 
-class UAvaTransitionTreeEditorData;
+#define UE_API AVALANCHETRANSITIONEDITOR_API
+
 class UStateTreeState;
 
 namespace UE::AvaTransitionEditor
@@ -28,22 +29,19 @@ class UAvaTransitionTreeEditorData : public UStateTreeEditorData
 public:
 	UAvaTransitionTreeEditorData();
 
-	AVALANCHETRANSITIONEDITOR_API UStateTreeState& CreateState(const UStateTreeState& InSiblingState, bool bInAfter);
+	UE_API UStateTreeState& CreateState(const UStateTreeState& InSiblingState, bool bInAfter);
 
-	FAvaTagHandle GetTransitionLayer() const
-	{
-		return TransitionLayer;
-	}
+	/** Returns true if this has the same data as the given editor data */
+	UE_API bool Compare(const UAvaTransitionTreeEditorData* InEditorData) const;
 
-	void SetTransitionLayer(const FAvaTagHandle& InTransitionLayer)
-	{
-		TransitionLayer = InTransitionLayer;
-	}
+	UE_DEPRECATED(5.8, "GetTransitionLayer is deprecated. Use IAvaTransitionBehavior::GetTransitionLayer instead")
+	UE_API FAvaTagHandle GetTransitionLayer() const;
 
-	static FName GetTransitionLayerPropertyName()
-	{
-		return GET_MEMBER_NAME_CHECKED(UAvaTransitionTreeEditorData, TransitionLayer);
-	}
+	UE_DEPRECATED(5.8, "SetTransitionLayer is deprecated. Use IAvaTransitionBehavior::SetTransitionLayer instead")
+	UE_API void SetTransitionLayer(const FAvaTagHandle& InTransitionLayer);
+
+	UE_DEPRECATED(5.8, "Editor data TransitionLayer is deprecated. Use IAvaTransitionBehavior instead")
+	UE_API static FName GetTransitionLayerPropertyName();
 
 	const FAvaTransitionStateMetadata* FindStateMetadata(const FGuid& InStateId) const
 	{
@@ -61,9 +59,9 @@ public:
 	}
 
 private:
-	/** The Layer this Transition Logic Tree deals with */
-	UPROPERTY(EditAnywhere, Category="Transition Logic")
-	FAvaTagHandle TransitionLayer;
+	UE_DEPRECATED(5.8, "TransitionLayer is deprecated. Use IAvaTransitionBehavior Set/Get TransitionLayer instead")
+	UPROPERTY()
+	FAvaTagHandle TransitionLayer_DEPRECATED;
 
 	/** Map of a state's id to its metadata */
 	UPROPERTY()
@@ -71,3 +69,5 @@ private:
 
 	FSimpleMulticastDelegate OnTreeRequestRefresh;
 };
+
+#undef UE_API

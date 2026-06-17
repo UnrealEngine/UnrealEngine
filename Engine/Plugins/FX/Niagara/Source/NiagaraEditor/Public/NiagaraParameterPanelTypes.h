@@ -23,7 +23,8 @@ public:
 	)
 		: ScriptVariable(InScriptVariable)
 		, NamespaceMetaData(InNamespaceMetaData)
-	{};
+	{
+	}
 
 	/* Equality operator to support AddUnique when gathering via parameter panel view models. */
 	bool operator== (const FNiagaraParameterPanelItemBase & Other) const { return GetVariable() == Other.GetVariable(); };
@@ -39,14 +40,21 @@ public:
 
 struct FNiagaraParameterReferencePath
 {
-	TWeakObjectPtr<const UNiagaraGraph> SourceGraph;
+	FNiagaraParameterReferencePath() = default;
+	FNiagaraParameterReferencePath(const UObject* InSourceObject, FName InModuleName)
+		: SourceObject(InSourceObject)
+		, ModuleName(InModuleName)
+	{
+	}
+
+	TWeakObjectPtr<const UObject> SourceObject;
 	FName ModuleName = NAME_None;
 	bool bRead = false;
 	bool bWrite = false;
 
 	bool operator==(const FNiagaraParameterReferencePath& Other) const
 	{
-		return Other.SourceGraph == SourceGraph && Other.ModuleName == ModuleName;
+		return Other.SourceObject == SourceObject && Other.ModuleName == ModuleName;
 	};
 };
 
@@ -63,9 +71,21 @@ public:
 	FOnRequestRename& GetOnRequestRename() const { return OnRequestRenameDelegate; };
 	FOnRequestRenameNamespaceModifier& GetOnRequestRenameNamespaceModifier() const { return OnRequestRenameNamespaceModifierDelegate; };
 
-	void RequestRename() const { check(OnRequestRenameDelegate.IsBound()); OnRequestRenameDelegate.ExecuteIfBound(); };
+	void RequestRename() const
+	{
+		if ( ensure(OnRequestRenameDelegate.IsBound()) )
+		{
+			OnRequestRenameDelegate.Execute();
+		}
+	}
 
-	void RequestRenameNamespaceModifier() const { check(OnRequestRenameNamespaceModifierDelegate.IsBound()); OnRequestRenameNamespaceModifierDelegate.ExecuteIfBound(); };
+	void RequestRenameNamespaceModifier() const
+	{
+		if ( ensure(OnRequestRenameNamespaceModifierDelegate.IsBound()) )
+		{
+			OnRequestRenameNamespaceModifierDelegate.Execute();
+		}
+	}
 
 	void AddToReadCount(const FNiagaraParameterReferencePath& SourcePath)
 	{

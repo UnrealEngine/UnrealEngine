@@ -362,6 +362,9 @@ public:
 	UE_API virtual int32 GetReservedPacketBits() const override;
 	UE_API virtual void NotifyAnalyticsProvider() override;
 
+	// Whether or not this HandlerComponent supports running its Outgoing logic on multiple separate connections simultaneously.
+	virtual bool SupportsParallelConnectionOutgoing() const override;
+
 
 protected:
 	/** Whether or not Oodle, and its additions to the packet protocol, are enabled */

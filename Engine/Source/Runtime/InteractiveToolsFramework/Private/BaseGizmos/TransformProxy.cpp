@@ -262,13 +262,30 @@ TUniquePtr<FToolCommandChange> FTransformProxyChangeSource::EndChange()
 		{
 			// One way this error could occur is if the Proxy call forced a re-entrant call to EndChange() by destroying
 			// the gizmo which in turn will ForceTerminateSource() and end an ActiveChange.
-			UE_LOG(LogInteractiveToolsTransformProxy, Error, TEXT("FTransformProxyChangeSource: Re-entrant EndChange invalidated ActiveChange. Did you delete a gizmo on EndPivotEditSequence/EndTransformEditSequence?"));
+			UE_LOGF(LogInteractiveToolsTransformProxy, Error, "FTransformProxyChangeSource: Re-entrant EndChange invalidated ActiveChange. Did you delete a gizmo on EndPivotEditSequence/EndTransformEditSequence?");
 			return TUniquePtr<FToolCommandChange>();
 		}
 		ActiveChange->To = Proxy->GetTransform();
 		return MoveTemp(ActiveChange);
 	}
 	return TUniquePtr<FToolCommandChange>();
+}
+
+void FTransformProxyChangeSource::CancelChange()
+{
+	if (Proxy.IsValid() && ensureMsgf(ActiveChange, TEXT("FTransformProxyChangeSource: CancelChange called without a pending change.")))
+	{
+		if (ActiveChange->bSetPivotMode)
+		{
+			Proxy->EndPivotEditSequence();
+		}
+		else
+		{
+			Proxy->EndTransformEditSequence();
+		}
+		
+		ActiveChange.Reset();
+	}
 }
 
 UObject* FTransformProxyChangeSource::GetChangeTarget()

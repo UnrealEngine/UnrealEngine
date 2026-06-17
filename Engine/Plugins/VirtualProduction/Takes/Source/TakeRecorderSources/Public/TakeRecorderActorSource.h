@@ -4,6 +4,7 @@
 
 #include "TakeRecorderSource.h"
 #include "TakeRecorderSourceProperty.h"
+#include "Containers/Ticker.h"
 #include "UObject/SoftObjectPtr.h"
 #include "TrackRecorders/IMovieSceneTrackRecorderHost.h"
 #include "Serializers/MovieSceneActorSerialization.h"
@@ -16,10 +17,16 @@ class UMovieSceneFolder;
 class UMovieScene;
 class UMovieSceneTrackRecorderSettings;
 class UMovieSceneAnimationTrackRecorderEditorSettings;
+class IMovieSceneTrackRecorderFactory;
 
 #define UE_API TAKERECORDERSOURCES_API
 
 DECLARE_LOG_CATEGORY_EXTERN(ActorSerialization, Verbose, All);
+
+namespace UE::TakesCore
+{
+class FActorSequenceInformation;
+} // namespace UE::TakesCore
 
 UENUM(BlueprintType)
 enum class ETakeRecorderActorRecordType : uint8
@@ -51,14 +58,25 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Actor Source")
 	ETakeRecorderActorRecordType RecordType;
 
-	/** 
-	 * Whether to ensure that the parent hierarchy is also recorded. If recording to possessable and the parent is not recorded, 
-	 * the recorded transforms will be in local space since the child will still be attached to the parent in the level after 
-	 * recording.  If recording to spawnable and the parent is not recorded, the recorded transforms will be in global space 
-	 * since the child will not be attached to the parent in the level.
+	/**
+	 * Should recording this actor as a spawnable overwrite existing spawnables or not.
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Actor Source")
+	ETakeRecorderSpawnableOverwriteBehavior SpawnableOverwriteBehavior;
+	
+	UE_DEPRECATED(5.8, "bRecordParentHierarchy has been deprecated. Please use AttachRecordBehaviour instead.")
+	UPROPERTY(BlueprintReadWrite, BlueprintGetter = GetRecordParentHierarchy, BlueprintSetter = SetRecordParentHierarchy, Category = "Actor Source", 
+		meta = (DeprecatedProperty = "Note", DeprecationMessage = "Please use AttachRecordBehaviour instead."))
 	bool bRecordParentHierarchy;
+
+	/**
+	 * Control how attachments and hierarchies are recorded. If recording to possessable and the parent is not recorded or controlled by a sequence,
+	 * the recorded transforms will be in local space since the child will still be attached to the parent in the level after
+	 * recording.  If recording to spawnable and the parent is not recorded or controlled by a sequence, the recorded transforms will be in global space
+	 * since the child will not be attached to the parent in the level.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, BlueprintGetter = GetAttachRecordBehaviour, BlueprintSetter = SetAttachRecordBehaviour, Category = "Actor Source")
+	ETakeRecorderAttachRecordBehaviour AttachRecordBehaviour;
 
 	/** Whether to perform key-reduction algorithms as part of the recording */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Actor Source")
@@ -142,8 +160,10 @@ public:
 	UE_API UTakeRecorderActorSource(const FObjectInitializer& ObjInit);
 	
 	// UTakeRecorderSource Interface
+	UE_API virtual void Initialize() override;
 	UE_API virtual bool IsValid() const override;
 	UE_API virtual TArray<UTakeRecorderSource*> PreRecording(ULevelSequence* InSequence, FMovieSceneSequenceID InSequenceID, ULevelSequence* InRootSequence, FManifestSerializer* InManifestSerializer) override;
+	UE_API virtual void OnAllSourcesPreRecordingFinished() override;
 	UE_API virtual void StartRecording(const FTimecode& InSectionStartTimecode, const FFrameNumber& InSectionFirstFrame, class ULevelSequence* InSequence) override;
 	UE_API virtual void TickRecording(const FQualifiedFrameTime& CurrentSequenceTime) override;
 	UE_API virtual void StopRecording(class ULevelSequence* InSequence) override;
@@ -153,16 +173,37 @@ public:
 	UE_API virtual FString GetSubsceneTrackName(ULevelSequence* InSequence) const override;
 	UE_API virtual FString GetSubsceneAssetName(ULevelSequence* InSequence) const override;
 	UE_API virtual void AddContentsToFolder(class UMovieSceneFolder* InFolder) override;
+	UE_API virtual bool ShouldCreateFolderForContents() const override;
 	virtual FMovieSceneSequenceID GetSequenceID() const override { return TargetSequenceID; }
-
+	UE_API virtual const IMovieSceneTrackRecorderHost* AsTrackRecorderHost() const override;
+	UE_API virtual bool IsActorSourceForActor(const AActor* Actor) const override;
+	UE_API virtual bool OverwriteExistingTrackData() const override;
+	UE_API virtual void PreRemove() override;
 	// ~UTakeRecorderSource Interface
 
 	/** Set the Target actor that we are going to record. Will reset the Recorded Property Map to defaults. */
 	UFUNCTION(BlueprintCallable, Category = "Take Recorder Actor Source")
 	UE_API void SetSourceActor(TSoftObjectPtr<AActor> InTarget);
 
+	/** Get the target source actor. */
 	UFUNCTION(BlueprintPure, Category = "Take Recorder Actor Source")
 	TSoftObjectPtr<AActor> GetSourceActor() const { return Target; }
+
+	/** Get the resolved attach record behaviour. This will resolve from Project Settings if needed. */
+	UFUNCTION(BlueprintGetter)
+	ETakeRecorderAttachRecordBehaviour GetAttachRecordBehaviour() const { return ResolveAttachRecordBehaviour(); }
+
+	/** Set the current attach record behaviour. */
+	UFUNCTION(BlueprintSetter)
+	UE_API void SetAttachRecordBehaviour(ETakeRecorderAttachRecordBehaviour InAttachRecordBehaviour);
+
+	/** Get if we are recording the parent hierarchy. True if the resolved attach behaviour is equal to ETakeRecorderAttachRecordBehaviour::Hierarchy. */
+	UFUNCTION(BlueprintGetter, meta = (DeprecatedFunction = "Note", DeprecationMessage = "Use AttachRecordBehaviour instead."))
+	bool GetRecordParentHierarchy() const { return ResolveAttachRecordBehaviour() == ETakeRecorderAttachRecordBehaviour::Hierarchy; }
+
+	/** Set if the parent hierarchy should be recorded or not. Sets AttachRecordBehaviour. */
+	UFUNCTION(BlueprintSetter, meta = (DeprecatedFunction = "Note", DeprecationMessage = "Use AttachRecordBehaviour instead."))
+	UE_API void SetRecordParentHierarchy(bool bValue);
 
 	/** Get the Guid of the Object Binding that this Actor Source created in the resulting Level Sequence. */
 	FGuid GetObjectBindingGuid() const
@@ -173,6 +214,9 @@ public:
 	/** Get the record type. If set to project default, gets the type from the project settings */
 	UE_API bool GetRecordToPossessable() const;
 
+	/** If this source should be cleaned up later. */
+	void SetIsTemporarySource(bool bValue);
+	
 protected:
 
 	/**
@@ -197,7 +241,8 @@ protected:
 
 	/**
 	* This is called when recording starts to generate the Section Recorders for the actor and all components that it currently has,
-	* as well as again during runtime for any newly added components.
+	* as well as again during runtime for any newly added components. This instantiates the TrackRecorders needed, but CreateTrack will
+	* not be called until DoCreatePendingTrackRecorders() is called.
 	*/
 	void CreateSectionRecordersRecursive(UObject* ObjectToRecord, UActorRecorderPropertyMap* PropertyMap, TArray<UObject*>& TraversedObjects);
 
@@ -254,20 +299,25 @@ protected:
 	*/
 	void CreateNewActorSourceForReferencedActors();
 	
+	UE_DEPRECATED(5.8, "Use the EnsureParentHierarchyIsReferenced that takes a ULevelSequence as an argument instead.")
+	void EnsureParentHierarchyIsReferenced();
+
 	/**
-	* Walks the hierarchy of the given Target actor to ensure all parents have been added to the NewReferencedActors set.
+	* Walks the hierarchy of the Target actor and the given sequence to ensure all parents have been added to the NewReferencedActors set.
 	* This allows us to ensure that we can record transforms in local space as all parents will be recorded and we can rebuild
 	* the hierarchy through Attach Tracks in Sequencer.
 	*/
-	void EnsureParentHierarchyIsReferenced();
+	void EnsureParentHierarchyIsReferenced(ULevelSequence* InLevelSequence);
 
 	// IMovieSceneTrackRecorderHost Interface
 	/** Returns true if the other actor is also being recorded by the owning UTakeRecorderSources. Useful for checking if we're recording something we own is attached to. */
 	UE_API bool IsOtherActorBeingRecorded(AActor* OtherActor) const override;
 	/** Returns a valid guid if the other actor is also being recorded by the owning UTakeRecorderSources. Useful for knowing the guid of that Actor without knowing if it's a Possessable or a Spawnable. */
 	UE_API FGuid GetRecordedActorGuid(class AActor* OtherActor) const override;
-	/** Returns id of the active level sequence for the given Actor*/
-	UE_API FMovieSceneSequenceID GetLevelSequenceID(class AActor* OtherActor) override;
+	/** Returns active level sequence for the given Actor */
+	UE_API virtual ULevelSequence* GetLevelSequence(const AActor* OtherActor) override;
+	/** Returns id of the active level sequence for the given Actor */
+	UE_API virtual FMovieSceneSequenceID GetLevelSequenceID(class AActor* OtherActor) override;
 	/** Returns generic track recorder settings */
 	UE_API FTrackRecorderSettings GetTrackRecorderSettings() const override;
 	/** Returns offset that may get set when recording a skeletal mesh animation. Needed to correctly transform attached children*/
@@ -285,15 +335,38 @@ protected:
 	UE_API virtual void PostProcessCreatedObjectTemplateImpl(AActor* ObjectTemplate);
 	virtual void CleanExistingDataFromSequenceImpl(const FGuid& ForGuid, ULevelSequence& InSequence) {}
 	virtual void PostProcessTrackRecordersImpl() {}
-	
-	
+
 public:
 	// UObject Interface
+#if WITH_EDITOR
 	UE_API virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
-	UE_API virtual void PostDuplicate(bool bDuplicateForPIE) override;
 	UE_API virtual void PostEditUndo() override;
+#endif // WITH_EDITOR
+
+	UE_API virtual void PostLoad() override;
+	UE_API virtual void PostDuplicate(bool bDuplicateForPIE) override;
+	UE_API virtual void PostInitProperties() override;
+	UE_API virtual void BeginDestroy() override;
 	// ~UObject Interface
 private:
+
+	/** Cleanup any attached delegates this source is connected to. */
+	void CleanupAttachedDelegates();
+
+#if WITH_EDITOR
+	/** Weak pointer to the current attach parent. */
+	TWeakObjectPtr<AActor> WeakAttachParent;
+
+	/** Functions for handling when actors are attached or detatched in the level. */
+	void HandleActorAttached(AActor* InChild, const AActor* InParent);
+	void HandleActorDetached(AActor* InChild, const AActor* InParent);
+#endif // WITH_EDITOR
+
+	ETakeRecorderAttachRecordBehaviour ResolveAttachRecordBehaviour() const;
+	ETakeRecorderSpawnableOverwriteBehavior ResolveSpawnableOverwriteBehaviour() const;
+	ETakeRecorderActorRecordType ResolveRecordType() const;
+
+	bool CheckIfBindingCanBeReused(const UE::TakesCore::FActorSequenceInformation& SequenceInfo) const;
 
 	UE_API virtual const FSlateBrush* GetDisplayIconImpl() const override;
 	UE_API virtual FText GetCategoryTextImpl() const;
@@ -305,21 +378,33 @@ private:
 
 	/** Return either instance or global animation track recorder editor settings. */
 	UMovieSceneAnimationTrackRecorderEditorSettings* GetBestTrackRecorderEditorSettings() const;
+	
+	/** Create all pending TrackRecorders. */
+	void DoCreatePendingTrackRecorders();
+	
+	/** Attempt to recover the target actor with most current actor. Generally used to repair sequencer spawnable targets. */
+	void TryRecoverTarget(const ULevelSequence* InSequenceToSkip = nullptr, const ULevelSequence* InRootSequenceToSkip = nullptr);
+
+	/** Ticker callback: calls TryRecoverTarget while Target is invalid and CachedActorLabel is set. */
+	bool TickRecovery(float DeltaTime);
+
+	/** Ticker handle for the editor-only per-tick recovery check. Active while this source is alive. */
+	FTSTicker::FDelegateHandle RecoveryTickerHandle;
 
 private:
 	/** Object Binding guid that is created in the Level Sequence when recording starts.*/
 	FGuid CachedObjectBindingGuid;
 
 	/** Array of actors that have some sort of referenced link to our actor (such as an object attached to our hierarchy) that need Actor Source recorders initialized for them. List is emptied after sources are created. */
-	TSet<class AActor*> NewReferencedActors;
+	TSet<AActor*> NewReferencedActors;
 	/** Array of Actor Sources that we ended up creating that we need to clean up when we stop recording. */
-	TArray<class UTakeRecorderSource*> AddedActorSources;
+	TArray<UTakeRecorderSource*> AddedActorSources;
 
 	/** 
 	* A pointer to the Object Template instance that was created inside the Target Level Sequence at the start of recording.
 	* Can be null (if recording to a possessable) or when we are not recording. 
 	*/
-	TWeakObjectPtr<class AActor> CachedObjectTemplate;
+	TWeakObjectPtr<AActor> CachedObjectTemplate;
 	/**
 	* A set of components that we're currently recording. We compare the components from one frame to the next to see if any
 	* components have been added or removed so we can appropriately update their Spawn tracked. Empty unless a recording is
@@ -336,7 +421,50 @@ private:
 	*  Serializer
 	*/
 	FActorSerializer ActorSerializer;
+	
+	/** Args for calling CreateTrack on TrackRecorders. */
+	struct FCreateTrackArgs
+	{
+		TWeakObjectPtr<UMovieSceneTrackRecorder> TrackRecorder;
+		TWeakObjectPtr<UObject> ObjectToRecord;
+		TWeakObjectPtr<UMovieSceneTrackRecorderSettings> FactorySettings;
+		FGuid ObjectGuid;
+	};
+	
+	/** TrackRecorders we need to create after PreRecord has completed for all sources. */
+	TArray<FCreateTrackArgs> PendingTrackRecorders;
+	
+	/** If this actor source should be considered temporary, and removed later. */
+	bool bIsTemporarySource = false;
+	
+	/**
+	 * True when this source's target is a Sequencer-managed actor (spawnable or possessable
+	 * with the SequencerActor tag). Set in SetSourceActor and PreRecording. Serialized so
+	 * recording copies and sources loaded from a take retain the flag.
+	 */
+	UPROPERTY()
+	bool bTargetIsSequencerActor = false;
 
+	/**
+	 * True when we removed the spawn track from a Take Recorder-created spawnable to prevent a
+	 * duplicate actor during recording. The track is re-added in FinalizeRecording.
+	 */
+	bool bRemovedSpawnTrack = false;
+	
+	/**
+	 * Cached actor label from when Target was last set. Used to recover the target when the soft pointer
+	 * becomes invalid. Primarily for when the actor was a Sequencer spawnable instance that was replaced by a new
+	 * instance after the recording sequence was opened. Actor label matching is a known fragile approach;
+	 * this is planned to be replaced with a more robust solution in a future pass.
+	 */
+	UPROPERTY()
+	FString CachedActorLabel;
+	
+	/** 
+	 * Weak pointer to the original (pre-recording) source object. Recording operates on a DuplicateObject
+	 * copy of each source; this lets FinalizeRecording update the original's Target after recording ends.
+	 */
+	TWeakObjectPtr<UTakeRecorderActorSource> WeakOriginalSource;
 };
 
 #undef UE_API

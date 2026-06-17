@@ -7,7 +7,7 @@
 class IGroomTranslator
 {
 public:
-	virtual ~IGroomTranslator() {}
+	virtual ~IGroomTranslator() = default;
 
 	/** Translate a given file into a HairDescription; return true if successful */
 	virtual bool Translate(const FString& FilePath, FHairDescription& OutHairDescription, const struct FGroomConversionSettings& ConversionSettings) = 0;

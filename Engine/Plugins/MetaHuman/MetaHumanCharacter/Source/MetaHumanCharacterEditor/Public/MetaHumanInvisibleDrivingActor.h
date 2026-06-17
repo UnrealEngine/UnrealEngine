@@ -47,10 +47,10 @@ public:
 
 private:
 	UPROPERTY()
-	TSubclassOf<class UAnimInstance> PreviewAnimInstanceClass;
+	TSoftClassPtr<class UAnimInstance> PreviewAnimInstanceClass;
 
 	UPROPERTY()
-	TSubclassOf<class UAnimInstance> LiveLinkAnimInstanceClass;
+	TSoftClassPtr<class UAnimInstance> LiveLinkAnimInstanceClass;
 
 	UPROPERTY()
 	FName LiveLinkSubjectName;

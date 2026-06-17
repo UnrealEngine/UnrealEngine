@@ -24,10 +24,14 @@
 #include "IEditableSkeleton.h"
 #include "ISkeletonTreeItem.h"
 #include "Algo/Transform.h"
+#include "EditorModeManager.h"
+#include "EditorViewportClient.h"
+#include "IPersonaViewport.h"
 #include "PersonaToolMenuContext.h"
 #include "ToolMenus.h"
 #include "ToolMenuMisc.h"
 #include "SkeletonToolMenuContext.h"
+#include "Tools/EdModeInteractiveToolsContext.h"
 
 const FName SkeletonEditorAppIdentifier = FName(TEXT("SkeletonEditorApp"));
 
@@ -107,6 +111,24 @@ void FSkeletonEditor::InitSkeletonEditor(const EToolkitMode::Type Mode, const TS
 	SkeletonTreeArgs.OnSelectionChanged = FOnSkeletonTreeSelectionChanged::CreateSP(this, &FSkeletonEditor::HandleSelectionChanged);
 	SkeletonTreeArgs.PreviewScene = PersonaToolkit->GetPreviewScene();
 	SkeletonTreeArgs.ContextName = GetToolkitFName();
+
+	// Extend the skeleton tree's right-click menu with Skeleton-Editor-specific asset-level actions.
+	// Other hosts (Skeletal Mesh Editor, AnimBP editor, Animation Editor) create their own SSkeletonTree
+	// without this extender, so the entries below are scoped to the Skeleton Editor only.
+	SkeletonTreeArgs.Extenders = MakeShared<FExtender>();
+	SkeletonTreeArgs.Extenders->AddMenuExtension(
+		TEXT("SkeletonTreeContextMenu"),
+		EExtensionHook::After,
+		GetToolkitCommands(),
+		FMenuExtensionDelegate::CreateLambda([](FMenuBuilder& InMenuBuilder)
+		{
+			InMenuBuilder.BeginSection(TEXT("Asset"), LOCTEXT("AssetSection", "Asset"));
+			{
+				InMenuBuilder.AddMenuEntry(FSkeletonEditorCommands::Get().RemoveUnusedBones);
+				InMenuBuilder.AddMenuEntry(FSkeletonEditorCommands::Get().UpdateSkeletonRefPose);
+			}
+			InMenuBuilder.EndSection();
+		}));
 
 	ISkeletonEditorModule& SkeletonEditorModule = FModuleManager::GetModuleChecked<ISkeletonEditorModule>("SkeletonEditor");
 	SkeletonTree = SkeletonEditorModule.CreateSkeletonTree(PersonaToolkit->GetSkeleton(), SkeletonTreeArgs);
@@ -325,6 +347,8 @@ void FSkeletonEditor::HandleObjectSelected(UObject* InObject)
 
 void FSkeletonEditor::HandleSelectionChanged(const TArrayView<TSharedPtr<ISkeletonTreeItem>>& InSelectedItems, ESelectInfo::Type InSelectInfo)
 {
+	RouteTreeSelectionToModeManager(InSelectedItems);
+
 	if (DetailsView.IsValid())
 	{
 		TArray<UObject*> Objects;
@@ -407,6 +431,30 @@ void FSkeletonEditor::HandleDetailsCreated(const TSharedRef<IDetailsView>& InDet
 void FSkeletonEditor::HandleAnimationSequenceBrowserCreated(const TSharedRef<IAnimationSequenceBrowser>& InSequenceBrowser)
 {
 	SequenceBrowser = InSequenceBrowser;
+}
+
+void FSkeletonEditor::HandleViewportCreated(const TSharedRef<IPersonaViewport>& InViewport)
+{
+	Viewport = InViewport;
+
+	// we need the viewport client to start out focused, or else it won't get ticked until we click inside it.
+	InViewport->GetViewportClient().ReceivedFocus(InViewport->GetViewportClient().Viewport);
+}
+
+void FSkeletonEditor::AddViewportOverlayWidget(TSharedRef<SWidget> InOverlaidWidget, int32 ZOrder)
+{
+	if (Viewport.IsValid())
+	{
+		Viewport->AddOverlayWidget(InOverlaidWidget, ZOrder);
+	}
+}
+
+void FSkeletonEditor::RemoveViewportOverlayWidget(TSharedRef<SWidget> InOverlaidWidget)
+{
+	if (Viewport.IsValid())
+	{
+		Viewport->RemoveOverlayWidget(InOverlaidWidget);
+	}
 }
 
 IAnimationSequenceBrowser* FSkeletonEditor::GetAssetBrowser() const

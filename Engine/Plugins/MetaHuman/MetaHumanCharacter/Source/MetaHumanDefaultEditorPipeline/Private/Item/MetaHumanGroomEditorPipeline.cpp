@@ -14,8 +14,11 @@
 #include "AssetCompilingManager.h"
 #include "Logging/StructuredLog.h"
 #include "Interfaces/ITargetPlatform.h"
+#include "Interfaces/ITargetPlatformManagerModule.h"
 #include "Engine/Texture2D.h"
 #include "Engine/StaticMesh.h"
+#include "Misc/CoreMisc.h"
+#include "Rendering/SkeletalMeshRenderData.h"
 
 
 namespace UE::MetaHuman
@@ -75,7 +78,11 @@ namespace UE::MetaHuman
 		{
 			FHairGroupsInterpolation& HairGroupInterpolation = GroomAsset->GetHairGroupsInterpolation()[GroupIndex];
 			FHairGroupsLOD& HairGroupLOD = GroomAsset->GetHairGroupsLOD()[GroupIndex];
-			check(!HairGroupLOD.LODs.IsEmpty());
+
+			if (!HairGroupLOD.LODs.IsValidIndex(1))
+			{
+				continue;
+			}
 
 			FHairLODSettings& LOD1GroupSettings = HairGroupLOD.LODs[1];
 
@@ -138,7 +145,7 @@ namespace UE::MetaHuman
 	// TODO: behavior should be determined by FMetaHumanGroomPipelineBuildInput properties
 	static void DownsizeGroomTextures(
 		TNotNull<UGroomAsset*> GroomAsset, 
-		TNotNull<ITargetPlatform*> TargetPlatform, 
+		TNotNull<const ITargetPlatform*> TargetPlatform, 
 		TNotNull<UObject*> OuterForGeneratedObjects, 
 		FMetaHumanPipelineBuiltData& BuiltData)
 	{
@@ -166,8 +173,8 @@ namespace UE::MetaHuman
 						BuiltData.Metadata.Emplace(DownsizeTexture, TEXT("Grooms/Textures"), DownsizeTexture->GetName());
 						FMetaHumanCharacterEditorBuild::DownsizeTexture(DownsizeTexture, TargetSize, TargetPlatform);
 
-						Texture = DownsizeTexture;
 						ResizedTextures.Add(Texture, DownsizeTexture);
+						Texture = DownsizeTexture;
 					}
 				}
 			};
@@ -214,7 +221,7 @@ static void ProcessSkeletalMeshes(
 	const UGroomBindingAsset* GroomBinding,
 	const FMetaHumanGroomPipelineBuildInput& GroomBuildInput,
 	EMetaHumanCharacterPaletteBuildQuality Quality,
-	ITargetPlatform* TargetPlatform,
+	const ITargetPlatform* TargetPlatform,
 	TNotNull<UObject*> OuterForGeneratedObjects,
 	FMetaHumanPipelineBuiltData& GroomBuiltData)
 {
@@ -230,7 +237,7 @@ static void ProcessSkeletalMeshes(
 			if (Mesh)
 			{
 				UGroomBindingAsset* CharacterBinding = DuplicateObject<UGroomBindingAsset>(GroomBinding, OuterForGeneratedObjects);
-				CharacterBinding->ClearFlags(RF_Public | RF_Standalone);
+				CharacterBinding->ClearFlags(RF_Standalone);
 				GroomBuiltData.Metadata.Emplace(CharacterBinding, TEXT("Grooms"), GroomBinding->GetName());
 
 				FMetaHumanGroomPipelineBuildOutput& GroomBuildOutput = GroomBuiltData.BuildOutput.GetMutable<FMetaHumanGroomPipelineBuildOutput>();
@@ -361,13 +368,52 @@ static void ProcessSkeletalMeshes(
 			if (Mesh)
 			{
 				UGroomBindingAsset* CharacterBinding = DuplicateObject<UGroomBindingAsset>(GroomBinding, OuterForGeneratedObjects);
-				CharacterBinding->ClearFlags(RF_Public | RF_Standalone);
+				CharacterBinding->ClearFlags(RF_Standalone);
 				GroomBuiltData.Metadata.Emplace(CharacterBinding, TEXT("Grooms"), GroomBinding->GetName());
 
 				FMetaHumanGroomPipelineBuildOutput& GroomBuildOutput = GroomBuiltData.BuildOutput.GetMutable<FMetaHumanGroomPipelineBuildOutput>();
 				GroomBuildOutput.Bindings.Add(CharacterBinding);
 
 				CharacterBinding->SetTargetSkeletalMesh(Mesh);
+
+				// Reset MatchingSection to 0 for preview builds if the target mesh doesn't have the requested material section at all LODs.
+				// This is only applicable to Eyelashes which are bound to section 8 (eyes) while all other grooms are bound to secition 0 (face).
+				// This avoids spurious LogHairStrands warnings during the binding build.
+				// The builder already falls back to section 0, so the visual result is not changed at all.
+				if (const int32 MatchingSection = CharacterBinding->GetMatchingSection();
+					MatchingSection > 0 && Mesh->GetLODNum() > 0)
+				{
+					const FSkeletalMeshRenderData* RenderData = Mesh->GetResourceForRendering();
+					if (RenderData)
+					{
+						bool bSectionMissingInSomeLOD = false;
+						for (int32 LODIndex = 0; LODIndex < RenderData->LODRenderData.Num(); ++LODIndex)
+						{
+							const FSkeletalMeshLODRenderData& LODData = RenderData->LODRenderData[LODIndex];
+							bool bFound = false;
+							for (const FSkelMeshRenderSection& Section : LODData.RenderSections)
+							{
+								if (Section.MaterialIndex == static_cast<uint16>(MatchingSection))
+								{
+									bFound = true;
+									break;
+								}
+							}
+							if (!bFound)
+							{
+								bSectionMissingInSomeLOD = true;
+								break;
+							}
+						}
+
+						if (bSectionMissingInSomeLOD)
+						{
+							// Set the default section to avoid warning.
+							// This only affects the transient duplicated binding used for preview. The original shipped binding asset is untouched.
+							CharacterBinding->SetMatchingSection(0);
+						}
+					}
+				}
 
 				// Kick off the async binding build for preview builds
 				// 
@@ -389,55 +435,50 @@ UMetaHumanGroomEditorPipeline::UMetaHumanGroomEditorPipeline()
 	Specification->BuildInputStruct = FMetaHumanGroomPipelineBuildInput::StaticStruct();
 }
 
-void UMetaHumanGroomEditorPipeline::BuildItem(
-	const FMetaHumanPaletteItemPath& ItemPath,
-	TNotNull<const UMetaHumanWardrobeItem*> WardrobeItem,
-	const FInstancedStruct& BuildInput,
-	TArrayView<const FMetaHumanPinnedSlotSelection> SortedPinnedSlotSelections,
-	TArrayView<const FMetaHumanPaletteItemPath> SortedItemsToExclude,
-	FMetaHumanPaletteBuildCacheEntry& BuildCache,
-	EMetaHumanCharacterPaletteBuildQuality Quality,
-	ITargetPlatform* TargetPlatform,
-	TNotNull<UObject*> OuterForGeneratedObjects,
-	const FOnBuildComplete& OnComplete) const
+UE::Tasks::TTask<FMetaHumanPaletteBuiltData> UMetaHumanGroomEditorPipeline::BuildItem(const FBuildItemParams& Params) const
 {
-	if (!BuildInput.GetPtr<FMetaHumanGroomPipelineBuildInput>())
+	const UMetaHumanGroomPipeline* RuntimePipeline = Cast<UMetaHumanGroomPipeline>(GetRuntimePipeline());
+	if (!RuntimePipeline)
+	{
+		UE_LOGFMT(LogMetaHumanDefaultEditorPipeline, Error, "Runtime pipeline for item {ItemPath} must be a UMetaHumanGroomPipeline", Params.ItemPath.ToDebugString());
+		
+		return UE::Tasks::MakeCompletedTask<FMetaHumanPaletteBuiltData>();
+	}
+
+	if (!Params.BuildInput.GetPtr<FMetaHumanGroomPipelineBuildInput>())
 	{
 		UE_LOGFMT(LogMetaHumanDefaultEditorPipeline, Error, "Build input not provided to Groom pipeline during build");
 		
-		OnComplete.ExecuteIfBound(FMetaHumanPaletteBuiltData());
-		return;
+		return UE::Tasks::MakeCompletedTask<FMetaHumanPaletteBuiltData>();
 	}
 
-	const UObject* LoadedAsset = WardrobeItem->PrincipalAsset.LoadSynchronous();
+	const UObject* LoadedAsset = Params.WardrobeItem->PrincipalAsset.LoadSynchronous();
 	const UGroomBindingAsset* GroomBinding = Cast<UGroomBindingAsset>(LoadedAsset);
 	if (!GroomBinding)
 	{
-		UE_LOGFMT(LogMetaHumanDefaultEditorPipeline, Error, "Groom pipeline failed to load groom binding {Binding} during build", WardrobeItem->PrincipalAsset.ToString());
+		UE_LOGFMT(LogMetaHumanDefaultEditorPipeline, Error, "Groom pipeline failed to load groom binding {Binding} during build", Params.WardrobeItem->PrincipalAsset.ToString());
 		
-		OnComplete.ExecuteIfBound(FMetaHumanPaletteBuiltData());
-		return;
+		return UE::Tasks::MakeCompletedTask<FMetaHumanPaletteBuiltData>();
 	}
 
 	if (!GroomBinding->GetGroom())
 	{
-		UE_LOGFMT(LogMetaHumanDefaultEditorPipeline, Error, "No Groom asset assigned to binding {Binding} for item {ItemPath}", GroomBinding->GetName(), ItemPath.ToDebugString());
+		UE_LOGFMT(LogMetaHumanDefaultEditorPipeline, Error, "No Groom asset assigned to binding {Binding} for item {ItemPath}", GroomBinding->GetName(), Params.ItemPath.ToDebugString());
 		
-		OnComplete.ExecuteIfBound(FMetaHumanPaletteBuiltData());
-		return;
+		return UE::Tasks::MakeCompletedTask<FMetaHumanPaletteBuiltData>();
 	}
 
-	const FMetaHumanGroomPipelineBuildInput& GroomBuildInput = BuildInput.Get<FMetaHumanGroomPipelineBuildInput>();
+	const FMetaHumanGroomPipelineBuildInput& GroomBuildInput = Params.BuildInput.Get<FMetaHumanGroomPipelineBuildInput>();
 
 	FMetaHumanPaletteBuiltData BuiltDataResult;
-	FMetaHumanPipelineBuiltData& GroomBuiltData = BuiltDataResult.ItemBuiltData.Add(ItemPath);
+	FMetaHumanPipelineBuiltData& GroomBuiltData = BuiltDataResult.ItemBuiltData.Edit().Add(Params.ItemPath);
 	FMetaHumanGroomPipelineBuildOutput& GroomBuildOutput = GroomBuiltData.BuildOutput.InitializeAs<FMetaHumanGroomPipelineBuildOutput>();
 
 	// For production we may skip this binding if the referenced Groom has no active LODs in the 
 	// range of the the face LODs. 
 	//
 	// Note that this groom may still need to be baked to the face material.
-	if (Quality == EMetaHumanCharacterPaletteBuildQuality::Production &&
+	if (Params.Quality == EMetaHumanCharacterPaletteBuildQuality::Production &&
 		!GroomBuildInput.FaceLODs.IsEmpty())	// Consider empty face LODs as full LODs
 	{
 		const int32 MaxVisibleLOD = UE::MetaHuman::GetMaxVisibleLOD(GroomBinding->GetGroom());
@@ -446,19 +487,33 @@ void UMetaHumanGroomEditorPipeline::BuildItem(
 		{
 			// Return a valid build result with no groom bindings
 			GroomBuildOutput.bRequiresBinding = false;
-			OnComplete.ExecuteIfBound(MoveTemp(BuiltDataResult));
-			return;
+			return UE::Tasks::MakeCompletedTask<FMetaHumanPaletteBuiltData>(MoveTemp(BuiltDataResult));
 		}
 	}
 
+	const ITargetPlatform* TargetPlatform = GetTargetPlatformManager()->GetRunningTargetPlatform();
+
 	UE::MetaHuman::ProcessSkeletalMeshes(GroomBinding,
 										GroomBuildInput,
-										Quality,
+										Params.Quality,
 										TargetPlatform,
-										OuterForGeneratedObjects,
+										Params.OuterForGeneratedObjects,
 										GroomBuiltData);
 
-	OnComplete.ExecuteIfBound(MoveTemp(BuiltDataResult));
+	// Generate Assembly Parameters
+	{
+		const TArray<FHairGroupsMaterial>& HairGroupMaterials = GroomBinding->GetGroom()->GetHairGroupsMaterials();
+
+		UE::MetaHuman::MaterialUtils::GenerateAssemblyParameters(
+			RuntimePipeline->OverrideMaterials,
+			RuntimePipeline->RuntimeMaterialParameters,
+			HairGroupMaterials.Num(),
+			UMetaHumanGroomPipeline::MakeFetchSlotNameDelegate(HairGroupMaterials),
+			UMetaHumanGroomPipeline::MakeFetchSlotMaterialDelegate(HairGroupMaterials),
+			GroomBuiltData.AssemblyParameters);
+	}
+
+	return UE::Tasks::MakeCompletedTask<FMetaHumanPaletteBuiltData>(MoveTemp(BuiltDataResult));
 }
 
 TNotNull<const UMetaHumanCharacterEditorPipelineSpecification*> UMetaHumanGroomEditorPipeline::GetSpecification() const

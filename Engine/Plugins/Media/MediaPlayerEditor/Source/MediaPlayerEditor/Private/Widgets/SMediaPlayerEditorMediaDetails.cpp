@@ -15,10 +15,14 @@
  *****************************************************************************/
 
 void SMediaPlayerEditorMediaDetails::Construct(const FArguments& InArgs,
-	UMediaPlayer* InMediaPlayer, UMediaTexture* InMediaTexture)
+	UMediaPlayer* InMediaPlayer, UMediaTexture* InMediaTexture, FName InTextStyleName)
 {
-	MediaPlayer = InMediaPlayer;
-	MediaTexture = InMediaTexture;
+	// Remark: these can be null.
+	MediaPlayerWeak = InMediaPlayer;
+	MediaTextureWeak = InMediaTexture;
+
+	const ISlateStyle& SlateStyle = FAppStyle::Get();
+	const FName StyleName = InTextStyleName.IsNone() ? TEXT("NormalText") : InTextStyleName;
 
 	ChildSlot
 		[
@@ -41,6 +45,7 @@ void SMediaPlayerEditorMediaDetails::Construct(const FArguments& InArgs,
 								.Padding(4.0f)
 								[
 									SAssignNew(MediaPlayerName, STextBlock)
+									.TextStyle(SlateStyle, StyleName)
 								]
 
 							// Resolution.
@@ -50,6 +55,7 @@ void SMediaPlayerEditorMediaDetails::Construct(const FArguments& InArgs,
 								.Padding(4.0f)
 								[
 									SAssignNew(ResolutionText, STextBlock)
+									.TextStyle(SlateStyle, StyleName)
 								]
 
 							// Frame rate.
@@ -59,6 +65,7 @@ void SMediaPlayerEditorMediaDetails::Construct(const FArguments& InArgs,
 								.Padding(4.0f)
 								[
 									SAssignNew(FrameRateText, STextBlock)
+									.TextStyle(SlateStyle, StyleName)
 								]
 
 							// Resource size.
@@ -68,6 +75,7 @@ void SMediaPlayerEditorMediaDetails::Construct(const FArguments& InArgs,
 								.Padding(4.0f)
 								[
 									SAssignNew(ResourceSizeText, STextBlock)
+									.TextStyle(SlateStyle, StyleName)
 								]
 
 							// Method.
@@ -77,6 +85,7 @@ void SMediaPlayerEditorMediaDetails::Construct(const FArguments& InArgs,
 								.Padding(4.0f)
 								[
 									SAssignNew(MethodText, STextBlock)
+									.TextStyle(SlateStyle, StyleName)
 								]
 						]
 
@@ -85,15 +94,6 @@ void SMediaPlayerEditorMediaDetails::Construct(const FArguments& InArgs,
 						[
 							SNew(SVerticalBox)
 
-							// Format.
-							+ SVerticalBox::Slot()
-								.AutoHeight()
-								.VAlign(VAlign_Center)
-								.Padding(4.0f)
-								[
-									SAssignNew(FormatText, STextBlock)
-								]
-
 							// LOD bias.
 							+ SVerticalBox::Slot()
 								.AutoHeight()
@@ -101,6 +101,7 @@ void SMediaPlayerEditorMediaDetails::Construct(const FArguments& InArgs,
 								.Padding(4.0f)
 								[
 									SAssignNew(LODBiasText, STextBlock)
+									.TextStyle(SlateStyle, StyleName)
 								]
 
 							// Num mips.
@@ -110,6 +111,7 @@ void SMediaPlayerEditorMediaDetails::Construct(const FArguments& InArgs,
 								.Padding(4.0f)
 								[
 									SAssignNew(NumMipsText, STextBlock)
+									.TextStyle(SlateStyle, StyleName)
 								]
 
 							// Num tiles.
@@ -119,7 +121,19 @@ void SMediaPlayerEditorMediaDetails::Construct(const FArguments& InArgs,
 								.Padding(4.0f)
 								[
 									SAssignNew(NumTilesText, STextBlock)
+									.TextStyle(SlateStyle, StyleName)
 								]
+
+							// Format.
+							+ SVerticalBox::Slot()
+								.AutoHeight()
+								.VAlign(VAlign_Center)
+								.Padding(4.0f)
+								[
+									SAssignNew(FormatText, STextBlock)
+									.TextStyle(SlateStyle, StyleName)
+								]
+
 							// Start Timecode.
 							+ SVerticalBox::Slot()
 								.AutoHeight()
@@ -127,7 +141,9 @@ void SMediaPlayerEditorMediaDetails::Construct(const FArguments& InArgs,
 								.Padding(4.0f)
 								[
 									SAssignNew(StartTimecodeText, STextBlock)
+									.TextStyle(SlateStyle, StyleName)
 								]
+
 							// Seek Performance
 							+ SVerticalBox::Slot()
 								.AutoHeight()
@@ -135,6 +151,27 @@ void SMediaPlayerEditorMediaDetails::Construct(const FArguments& InArgs,
 								.Padding(4.0f)
 								[
 									SAssignNew(SeekPerformance, STextBlock)
+									.TextStyle(SlateStyle, StyleName)
+								]
+
+							// Video decoder provider
+							+ SVerticalBox::Slot()
+								.AutoHeight()
+								.VAlign(VAlign_Center)
+								.Padding(4.0f)
+								[
+									SAssignNew(VideoDecoderProvider, STextBlock)
+									.TextStyle(SlateStyle, StyleName)
+								]
+
+							// Audio decoder provider
+							+ SVerticalBox::Slot()
+								.AutoHeight()
+								.VAlign(VAlign_Center)
+								.Padding(4.0f)
+								[
+									SAssignNew(AudioDecoderProvider, STextBlock)
+									.TextStyle(SlateStyle, StyleName)
 								]
 						]
 				]
@@ -153,6 +190,16 @@ void SMediaPlayerEditorMediaDetails::Tick(const FGeometry& AllottedGeometry, con
 	UpdateDetails();
 }
 
+UMediaPlayer* SMediaPlayerEditorMediaDetails::GetMediaPlayer() const
+{
+	return MediaPlayerWeak.Get();
+}
+
+UMediaTexture* SMediaPlayerEditorMediaDetails::GetMediaTexture() const
+{
+	return MediaTextureWeak.Get();
+}
+
 void SMediaPlayerEditorMediaDetails::UpdateDetails()
 {
 	FName PlayerName;
@@ -167,7 +214,12 @@ void SMediaPlayerEditorMediaDetails::UpdateDetails()
 	int32 SurfaceHeight = 0;
 	FString StartTimecode;
 	int32 KeyframeInterval = -1;
+	FString VideoDecoderImpl;
+	FString AudioDecoderImpl;
 
+	const UMediaPlayer* MediaPlayer = GetMediaPlayer();
+	UMediaTexture* MediaTexture = GetMediaTexture();
+	
 	// Get player info.
 	if (MediaPlayer != nullptr)
 	{
@@ -179,6 +231,8 @@ void SMediaPlayerEditorMediaDetails::UpdateDetails()
 		NumTotalTiles = NumTiles.X * NumTiles.Y;
 		MediaPlayer->GetMediaInfo<FString>(StartTimecode, UMediaPlayer::MediaInfoNameStartTimecodeValue.Resolve());
 		MediaPlayer->GetMediaInfo<int32>(KeyframeInterval, UMediaPlayer::MediaInfoNameKeyframeInterval.Resolve());
+		MediaPlayer->GetMediaInfo<FString>(VideoDecoderImpl, UMediaPlayer::MediaInfoNameVideoDecoderProvider.Resolve());
+		MediaPlayer->GetMediaInfo<FString>(AudioDecoderImpl, UMediaPlayer::MediaInfoNameAudioDecoderProvider.Resolve());
 	}
 
 	// Get texture info,
@@ -235,6 +289,25 @@ void SMediaPlayerEditorMediaDetails::UpdateDetails()
 	else
 	{
 		SeekPerformance->SetVisibility(EVisibility::Collapsed);
+	}
+
+	if (!VideoDecoderImpl.IsEmpty())
+	{
+		VideoDecoderProvider->SetText(FText::Format(LOCTEXT("VideoDecoderProvider", "Video decoder: {0}"), FText::FromString(VideoDecoderImpl)));
+		VideoDecoderProvider->SetVisibility(EVisibility::Visible);
+	}
+	else
+	{
+		VideoDecoderProvider->SetVisibility(EVisibility::Collapsed);
+	}
+	if (!AudioDecoderImpl.IsEmpty())
+	{
+		AudioDecoderProvider->SetText(FText::Format(LOCTEXT("AudioDecoderProvider", "Audio decoder: {0}"), FText::FromString(AudioDecoderImpl)));
+		AudioDecoderProvider->SetVisibility(EVisibility::Visible);
+	}
+	else
+	{
+		AudioDecoderProvider->SetVisibility(EVisibility::Collapsed);
 	}
 }
 

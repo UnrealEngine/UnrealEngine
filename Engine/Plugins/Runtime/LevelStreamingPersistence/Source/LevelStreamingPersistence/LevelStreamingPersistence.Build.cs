@@ -18,7 +18,8 @@ namespace UnrealBuildTool.Rules
 
 			PrivateDependencyModuleNames.AddRange(
 				new string[] {
-					"PropertyPath"
+					"PropertyPath",
+					"DeveloperSettings"
 				}
 			);
 		}

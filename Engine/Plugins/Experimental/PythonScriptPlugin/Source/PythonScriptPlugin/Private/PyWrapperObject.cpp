@@ -1185,7 +1185,10 @@ void FPyWrapperObjectMetaData::AddInstanceReferencedObjects(FPyWrapperBase* Inst
 		PyTypeObject* NewPyType = FPyWrapperTypeRegistry::Get().GetWrappedClassType(Self->ObjectInstance->GetClass());
 		if (PyType_IsSubtype(NewPyType, &PyWrapperObjectType) && NewPyType->tp_basicsize == Py_TYPE(Self)->tp_basicsize)
 		{
-			Py_SET_TYPE(Self, NewPyType); // todo: is this safe?
+			PyTypeObject* OldPyType = Py_TYPE(Self);
+			Py_INCREF(NewPyType);   // balance the future Py_DECREF in subtype_dealloc
+			Py_SET_TYPE(Self, NewPyType);
+			Py_DECREF(OldPyType);   // balance the Py_INCREF from tp_alloc
 		}
 		else
 		{
@@ -1409,6 +1412,13 @@ public:
 		if (!RegisterDescriptors())
 		{
 			return nullptr;
+		}
+
+		// Generate ToolTip using the Python doc string
+		if (PyType->tp_doc)
+		{
+			static const FName ToolTipKey = "ToolTip";
+			NewClass->SetMetaData(ToolTipKey, UTF8_TO_TCHAR(PyType->tp_doc));
 		}
 
 		// Let Python know that we've changed its type
@@ -1700,9 +1710,9 @@ public:
 			if (InPyFuncDef->FuncRetType && InPyFuncDef->FuncRetType != Py_None)
 			{
 				// If we have a tuple, then we actually want to return a bool but add every type within the tuple as output parameters
-				const bool bOptionalReturn = static_cast<bool>(PyTuple_Check(InPyFuncDef->FuncRetType));
+				const bool bIsPackedReturn = PyTuple_Check(InPyFuncDef->FuncRetType) && !PyUtil::IsOptionalPropertyDef(InPyFuncDef->FuncRetType);
 
-				PyObject* RetType = bOptionalReturn ? (PyObject*)&PyBool_Type : InPyFuncDef->FuncRetType;
+				PyObject* RetType = bIsPackedReturn ? (PyObject*)&PyBool_Type : InPyFuncDef->FuncRetType;
 				FProperty* RetProp = PyUtil::CreateProperty(RetType, 1, Func, TEXT("ReturnValue"));
 				if (!RetProp)
 				{
@@ -1712,10 +1722,11 @@ public:
 				RetProp->PropertyFlags |= (CPF_Parm | CPF_OutParm | CPF_ReturnParm);
 				Func->AddCppProperty(RetProp);
 
-				if (bOptionalReturn)
+				if (bIsPackedReturn)
 				{
+					// Adding properties to a function inserts them into a linked list, so we loop backwards to get the order right
 					const int32 NumOutArgs = PyTuple_Size(InPyFuncDef->FuncRetType);
-					for (int32 ArgIndex = 0; ArgIndex < NumOutArgs; ++ArgIndex)
+					for (int32 ArgIndex = NumOutArgs - 1; ArgIndex >= 0; --ArgIndex)
 					{
 						PyObject* ArgTypeObj = PySequence_GetItem(InPyFuncDef->FuncRetType, ArgIndex);
 						FProperty* ArgProp = PyUtil::CreateProperty(ArgTypeObj, 1, Func, *FString::Printf(TEXT("OutValue%d"), ArgIndex));
@@ -1732,21 +1743,17 @@ public:
 			}
 
 			// Adding properties to a function inserts them into a linked list, so we loop backwards to get the order right
+			for (int32 ArgIndex = FuncArgNames.Num() - 1; ArgIndex >= 0; --ArgIndex)
 			{
-				int32 ArgIndex = FuncArgNames.Num() - 1;
-				while (ArgIndex >= 0)
+				PyObject* ArgTypeObj = PySequence_GetItem(InPyFuncDef->FuncParamTypes, ArgIndex);
+				FProperty* ArgProp = PyUtil::CreateProperty(ArgTypeObj, 1, Func, *FuncArgNames[ArgIndex]);
+				if (!ArgProp)
 				{
-					PyObject* ArgTypeObj = PySequence_GetItem(InPyFuncDef->FuncParamTypes, ArgIndex);
-					FProperty* ArgProp = PyUtil::CreateProperty(ArgTypeObj, 1, Func, *FuncArgNames[ArgIndex]);
-					if (!ArgProp)
-					{
-						PyUtil::SetPythonError(PyExc_Exception, PyType, *FString::Printf(TEXT("Failed to create property (%s) for function '%s' argument '%s'"), *PyUtil::GetFriendlyTypename(ArgTypeObj), *InFieldName, *FuncArgNames[ArgIndex]));
-						return false;
-					}
-					ArgProp->PropertyFlags |= CPF_Parm;
-					Func->AddCppProperty(ArgProp);
-					ArgIndex--;
+					PyUtil::SetPythonError(PyExc_Exception, PyType, *FString::Printf(TEXT("Failed to create property (%s) for function '%s' argument '%s'"), *PyUtil::GetFriendlyTypename(ArgTypeObj), *InFieldName, *FuncArgNames[ArgIndex]));
+					return false;
 				}
+				ArgProp->PropertyFlags |= CPF_Parm;
+				Func->AddCppProperty(ArgProp);
 			}
 		}
 		// Apply the defaults to the function arguments and build the Python method params
@@ -2056,6 +2063,7 @@ void UPythonGeneratedClass::ReleasePythonResources()
 	{
 		FPyScopedGIL GIL;
 		UnregisterGeneratedType();
+		FPyWrapperObjectMetaData::SetMetaData(PyType.Get(), nullptr);
 		PyType.Reset();
 		PyPostInitFunction.Reset();
 		for (const TSharedPtr<PyGenUtil::FFunctionDef>& FunctionDef : FunctionDefs)
@@ -2227,7 +2235,7 @@ DEFINE_FUNCTION(UPythonGeneratedClass::CallPythonFunction)
 
 		if (!FuncDef.IsValid())
 		{
-			UE_LOG(LogPython, Error, TEXT("Failed to find Python function for '%s' on '%s'"), *Func->GetName(), *This->GetName());
+			UE_LOGF(LogPython, Error, "Failed to find Python function for '%ls' on '%ls'", *Func->GetName(), *This->GetName());
 		}
 	}
 
@@ -2240,7 +2248,7 @@ DEFINE_FUNCTION(UPythonGeneratedClass::CallPythonFunction)
 		PySelf = FPyObjectPtr::StealReference((PyObject*)FPyWrapperObjectFactory::Get().CreateInstance(P_THIS_OBJECT));
 		if (!PySelf)
 		{
-			UE_LOG(LogPython, Error, TEXT("Failed to create a Python wrapper for '%s'"), *P_THIS_OBJECT->GetName());
+			UE_LOGF(LogPython, Error, "Failed to create a Python wrapper for '%ls'", *P_THIS_OBJECT->GetName());
 			bSelfError = true;
 		}
 	}

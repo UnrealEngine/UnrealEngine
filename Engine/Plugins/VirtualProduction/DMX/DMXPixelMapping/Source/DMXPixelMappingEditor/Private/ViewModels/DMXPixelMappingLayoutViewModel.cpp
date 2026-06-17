@@ -330,7 +330,7 @@ void UDMXPixelMappingLayoutViewModel::ApplyLayoutTokens(const TArray<FDMXPixelMa
 			FVector2D Size(LayoutToken.SizeX, LayoutToken.SizeY);
 			if (LayoutToken.SizeX <= 0.f || LayoutToken.SizeY <= 0.f)
 			{
-				UE_LOG(LogDMXPixelMappingEditor, Warning, TEXT("Trying to apply layout script. But layout defines a component size <= 0. This is not supported. Setting a small size instead."));
+				UE_LOGF(LogDMXPixelMappingEditor, Warning, "Trying to apply layout script. But layout defines a component size <= 0. This is not supported. Setting a small size instead.");
 				Size.X = FMath::Max(UE_SMALL_NUMBER, LayoutToken.SizeX);
 				Size.Y = FMath::Max(UE_SMALL_NUMBER, LayoutToken.SizeY);
 			}

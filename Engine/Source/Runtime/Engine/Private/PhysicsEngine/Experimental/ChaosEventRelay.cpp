@@ -40,3 +40,11 @@ void UChaosEventRelay::DispatchPhysicsCrumblingEvents(const TArray<FChaosCrumbli
 		OnCrumblingEvent.Broadcast(CrumblingEvents);
 	}
 }
+
+void UChaosEventRelay::DispatchPhysicsTrailingEvents(const TArray<FChaosTrailingEvent>& TrailingEvents)
+{
+	if (OnTrailingEvent.IsBound())
+	{
+		OnTrailingEvent.Broadcast(TrailingEvents);
+	}
+}

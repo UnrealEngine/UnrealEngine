@@ -1,22 +1,25 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "NiagaraNode.h"
+#include "NiagaraConstants.h"
 #include "NiagaraCompileHashVisitor.h"
+#include "NiagaraEditorUtilities.h"
 #include "NiagaraGraph.h"
-#include "EdGraphSchema_Niagara.h"
 #include "NiagaraHlslTranslator.h"
+#include "NiagaraScriptSource.h"
+
+#include "EdGraphSchema_Niagara.h"
 #include "GraphEditAction.h"
 #include "Widgets/SNiagaraGraphNode.h"
 #include "Misc/SecureHash.h"
 #include "ToolMenuSection.h"
 #include "ToolMenu.h"
 #include "GraphEditorActions.h"
-#include "NiagaraConstants.h"
 #include "Serialization/PropertyLocalizationDataGathering.h"
-#include "NiagaraEditorUtilities.h"
 #include "ScopedTransaction.h"
 #include "Misc/Guid.h"
 #include "UObject/TextProperty.h"
+
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraNode)
 
@@ -48,7 +51,7 @@ void UNiagaraNode::PostLoad()
 			UNiagaraGraph* OwningGraph = GetNiagaraGraph();
 			FString AssetPath = OwningGraph ? OwningGraph->GetPathName() : "Undetermined";
 			FString NodeName = GetNodeTitle(ENodeTitleType::FullTitle).ToString();
-			UE_LOG(LogNiagaraEditor, Log, TEXT("Pin of node %s in asset %s is nullptr!"), *NodeName, *AssetPath);
+			UE_LOGF(LogNiagaraEditor, Log, "Pin of node %ls in asset %ls is nullptr!", *NodeName, *AssetPath);
 			continue;
 		}
 		if(Pin->LinkedTo.Num() > 0)
@@ -58,10 +61,46 @@ void UNiagaraNode::PostLoad()
 				if(LinkedPin == nullptr)
 				{
 					UNiagaraGraph* OwningGraph = GetNiagaraGraph();
-					FString AssetPath = OwningGraph ? OwningGraph->GetPathName() : "Undetermined";
+
+					FString ScriptUsageName = TEXT("Unknown Usage");
+					FString AssetPath = "Undetermined";
 					FString PinName = Pin->PinName.ToString();
-					FString NodeName = Pin->GetOwningNode() ? Pin->GetOwningNode()->GetNodeTitle(ENodeTitleType::FullTitle).ToString() : "Undetermined";
-					UE_LOG(LogNiagaraEditor, Log, TEXT("Connected pin of Pin %s of node %s in asset %s is nullptr!"), *PinName, *NodeName, *AssetPath);
+					FString NodeName = "Undetermined";
+
+					if (UNiagaraScriptSource* ScriptSource = GetSource())
+					{
+						if (UNiagaraScript* Script = ScriptSource->GetTypedOuter<UNiagaraScript>())
+						{
+							const UEnum* UsageEnum = StaticEnum<ENiagaraScriptUsage>();
+							ScriptUsageName = UsageEnum->GetDisplayNameTextByValue(int64(Script->GetUsage())).ToString();
+						}
+					}
+
+					if ( OwningGraph )
+					{
+						AssetPath = OwningGraph->GetPathName();
+					}
+
+					FString OwningNodeDetailed;
+					if (UEdGraphNode* OwningNode = Pin->GetOwningNode())
+					{
+						NodeName = FString::Printf(TEXT("%s:%s"), *GetNameSafe(OwningNode->GetClass()), *OwningNode->GetNodeTitle(ENodeTitleType::FullTitle).ToString());
+
+						OwningNodeDetailed.Appendf(TEXT("\nOwningNodePath - %s"), *GetFullNameSafe(OwningNode));
+						for (int32 i=0; i < OwningNode->Pins.Num(); ++i)
+						{
+							if (UEdGraphPin* OwningNodePin = OwningNode->Pins[i])
+							{
+								OwningNodeDetailed.Appendf(TEXT("\nPin[%d] - %s | %s"), i, *OwningNodePin->GetDisplayName().ToString(), *OwningNodePin->GetFName().ToString());
+							}
+							else
+							{
+								OwningNodeDetailed.Appendf(TEXT("\nPin[%d] - nullptr"), i);
+							}
+						}
+					}
+
+					UE_LOGF(LogNiagaraEditor, Warning, "Connected pin of Pin '%ls' in '%ls' of node '%ls' in asset '%ls' is nullptr!%ls", *PinName, *ScriptUsageName, *NodeName, *AssetPath, *OwningNodeDetailed);
 				}
 			}
 		}
@@ -153,7 +192,7 @@ bool UNiagaraNode::PinAppendCompileHash(const UEdGraphPin* InPin, FNiagaraCompil
 		InVisitor->UpdatePOD(TEXT("\tDefaultObject"), bDefaultObj);
 		if (InPin->DefaultObject)
 		{
-			UE_LOG(LogNiagaraEditor, Warning, TEXT("AppendCompileHash can't handle default objects properly, please investigate!"));
+			UE_LOGF(LogNiagaraEditor, Warning, "AppendCompileHash can't handle default objects properly, please investigate!");
 		}
 	}
 
@@ -200,7 +239,7 @@ bool UNiagaraNode::NiagaraNodeAppendCompileHash(FNiagaraCompileHashVisitor* InVi
 
 bool UNiagaraNode::SetPinDefaultToTypeDefaultIfUnset(UEdGraphPin* InPin)
 {
-	//UE_LOG(LogNiagaraEditor, Warning, TEXT("SetPinDefaultToTypeDefaultIfUnset"));
+	//UE_LOGF(LogNiagaraEditor, Warning, "SetPinDefaultToTypeDefaultIfUnset");
 
 	if (InPin->DefaultValue.Len() != 0)
 		return true;
@@ -312,7 +351,7 @@ bool UNiagaraNode::ReallocatePins(bool bMarkNeedsResynchronizeOnChange)
 			if (OldPin->bOrphanedPin)
 			{
 				OldPin->bOrphanedPin = false;
-				UE_LOG(LogNiagaraEditor, Log, TEXT("Pin \"%s\" in node \"%s\" was orphaned, but is now matched. De-orphaning."), *OldPin->GetName(), *GetFullName());
+				UE_LOGF(LogNiagaraEditor, Log, "Pin \"%ls\" in node \"%ls\" was orphaned, but is now matched. De-orphaning.", *OldPin->GetName(), *GetFullName());
 			}
 
 			// The prior call would have clobbered our default values, which causes a crash down the line when we attempt to compile.
@@ -472,7 +511,10 @@ void UNiagaraNode::AutowireNewNode(UEdGraphPin* FromPin)
 
 		if (FirstPinOfSameType && GetSchema()->TryCreateConnection(FromPin, FirstPinOfSameType))
 		{
-			FromPin->GetOwningNode()->NodeConnectionListChanged();
+			if (UEdGraphNode* FromPinNode = FromPin->GetOwningNodeUnchecked())
+			{
+				FromPinNode->NodeConnectionListChanged();
+			}
 		}
 	}
 }
@@ -617,7 +659,7 @@ void UNiagaraNode::MarkNodeRequiresSynchronization(FString Reason, bool bRaiseGr
 {
 	Modify();
 	ChangeId = FGuid::NewGuid();
-	//UE_LOG(LogNiagaraEditor, Verbose, TEXT("Node %s was marked requires synchronization.  Reason: %s"), *GetPathName(), *Reason);
+	//UE_LOGF(LogNiagaraEditor, Verbose, "Node %ls was marked requires synchronization.  Reason: %ls", *GetPathName(), *Reason);
 
 	if (bRaiseGraphNeedsRecompile)
 	{

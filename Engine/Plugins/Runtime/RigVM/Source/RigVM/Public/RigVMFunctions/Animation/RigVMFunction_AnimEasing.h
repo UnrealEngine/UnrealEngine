@@ -22,6 +22,7 @@ struct FRigVMFunction_AnimEasingType : public FRigVMFunction_AnimBase
 	RIGVM_METHOD()
 	RIGVM_API virtual void Execute() override;
 
+	// The pass through constant easing type
 	UPROPERTY(meta = (Input, Output))
 	ERigVMAnimEasingType Type;
 };
@@ -45,24 +46,31 @@ struct FRigVMFunction_AnimEasing : public FRigVMFunction_AnimBase
 	RIGVM_METHOD()
 	RIGVM_API virtual void Execute() override;
 
+	// The value to ease using the easing functions
 	UPROPERTY(meta=(Input))
 	float Value;
 
+	// The type of easing to apply
 	UPROPERTY(meta=(Input))
 	ERigVMAnimEasingType Type;
 
+	// The minimum value of the input
 	UPROPERTY(meta=(Input))
 	float SourceMinimum;
 
+	// The maximum value of the input
 	UPROPERTY(meta=(Input))
 	float SourceMaximum;
 
+	// The minimum value of the output
 	UPROPERTY(meta=(Input))
 	float TargetMinimum;
 
+	// The maximum value of the output
 	UPROPERTY(meta=(Input))
 	float TargetMaximum;
 
+	// The resulting eased output value
 	UPROPERTY(meta=(Output))
 	float Result;
 };

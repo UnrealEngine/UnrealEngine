@@ -6,6 +6,8 @@ namespace UnrealBuildTool.Rules
 	{
 		public AvfMediaCapture(ReadOnlyTargetRules Target) : base(Target)
 		{
+			bRequiresPlatformSDK = true;
+
 			DynamicallyLoadedModuleNames.AddRange(
 				new string[] {
 					"Media",
@@ -19,7 +21,8 @@ namespace UnrealBuildTool.Rules
 					"MediaUtils",
 					"RenderCore",
 					"RHI",
-					"MetalRHI"
+					"MetalRHI",
+					"AvfMedia"
 				});
 
 			AddEngineThirdPartyPrivateStaticDependencies(Target, "MetalCPP");
@@ -29,10 +32,6 @@ namespace UnrealBuildTool.Rules
 					"Media",
 				});
 
-			PublicIncludePathModuleNames.AddRange(
-				new string[] {
-					"AvfMedia",
-				});
 
 			PublicFrameworks.AddRange(
 				new string[] {

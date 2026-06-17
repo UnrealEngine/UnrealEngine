@@ -20,7 +20,7 @@ TSharedRef<IDetailCustomization> FCustomizableObjectNodeSkeletalMeshParameterDet
 
 void FCustomizableObjectNodeSkeletalMeshParameterDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuilder)
 {
-	FCustomizableObjectNodeDetails::CustomizeDetails(DetailBuilder);
+	FCustomizableObjectNodeParameterDetails::CustomizeDetails(DetailBuilder);
 
 	TSharedPtr<const IDetailsView> DetailsView = DetailBuilder.GetDetailsViewSharedPtr();
 

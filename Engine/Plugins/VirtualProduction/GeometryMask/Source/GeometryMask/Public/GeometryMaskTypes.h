@@ -4,12 +4,14 @@
 
 #include "Components/ActorComponent.h"
 #include "CoreTypes.h"
+#include "IGeometryMaskClient.h"
 #include "UObject/ObjectKey.h"
 
 #include "GeometryMaskTypes.generated.h"
 
 class UCanvasRenderTarget2D;
 class UGeometryMaskCanvas;
+class UTextureRenderTarget2DArray;
 
 UENUM(BlueprintType)
 enum class EGeometryMaskColorChannel : uint8
@@ -26,7 +28,9 @@ ENUM_CLASS_FLAGS(EGeometryMaskColorChannel)
 
 namespace UE::GeometryMask
 {
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	/** Use to convert between a multiplied vector and an EGeometryMaskColorChannel enum value. */
+	UE_DEPRECATED(5.8, "Color channel management has been deprecated as it's no longer needed")
 	static TMap<FLinearColor, EGeometryMaskColorChannel> VectorToMaskChannelEnum =
 	{
 		{ {1, 0, 0, 0}, EGeometryMaskColorChannel::Red },
@@ -34,8 +38,9 @@ namespace UE::GeometryMask
 		{ {0, 0, 1, 0}, EGeometryMaskColorChannel::Blue },
 		{ {0, 0, 0, 1}, EGeometryMaskColorChannel::Alpha }
 	};
-	
+
 	/** Use to convert between a EGeometryMaskColorChannel enum value and a multiplied vector. */
+	UE_DEPRECATED(5.8, "Color channel management has been deprecated as it's no longer needed")
 	static TMap<EGeometryMaskColorChannel, FLinearColor> MaskChannelEnumToVector =
 	{
 		{ EGeometryMaskColorChannel::Red, {1, 0, 0, 0} },
@@ -45,6 +50,7 @@ namespace UE::GeometryMask
 	};
 
 	/** Use to convert between a EGeometryMaskColorChannel enum value and an FColor. */
+	UE_DEPRECATED(5.8, "Color channel management has been deprecated as it's no longer needed")
 	static TMap<EGeometryMaskColorChannel, FColor> MaskChannelEnumToColor =
 	{
 		{ EGeometryMaskColorChannel::Red, {255, 0, 0, 0} },
@@ -52,6 +58,7 @@ namespace UE::GeometryMask
 		{ EGeometryMaskColorChannel::Blue, {0, 0, 255, 0} },
 		{ EGeometryMaskColorChannel::Alpha, {0, 0, 0, 255} }
 	};	
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	/** Use to convert between a EGeometryMaskColorChannel and it's value name (as string). */
 	static TMap<EGeometryMaskColorChannel, FString> MaskChannelEnumToString =
@@ -64,9 +71,11 @@ namespace UE::GeometryMask
 		{ EGeometryMaskColorChannel::Num, TEXT("Num/Max") }
 	};
 
+	UE_DEPRECATED(5.8, "Color channel management has been deprecated as it's no longer needed")
 	GEOMETRYMASK_API EGeometryMaskColorChannel VectorToMaskChannel(const FLinearColor& InVector);
 
 	/** Returns a valid ColorChannel (R,G,B or A). */
+	UE_DEPRECATED(5.8, "Color channel management has been deprecated as it's no longer needed")
 	GEOMETRYMASK_API EGeometryMaskColorChannel GetValidMaskChannel(EGeometryMaskColorChannel InColorChannel, bool bInIncludeAlpha = false);
 
 	GEOMETRYMASK_API FStringView ChannelToString(EGeometryMaskColorChannel InColorChannel);
@@ -192,13 +201,21 @@ struct FGeometryMaskWriteParameters
 {
 	GENERATED_BODY()
 
-public:
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	FGeometryMaskWriteParameters() = default;
+	FGeometryMaskWriteParameters(const FGeometryMaskWriteParameters&) = default;
+	FGeometryMaskWriteParameters(FGeometryMaskWriteParameters&&) = default;
+	FGeometryMaskWriteParameters& operator=(const FGeometryMaskWriteParameters&) = default;
+	FGeometryMaskWriteParameters& operator=(FGeometryMaskWriteParameters&&) = default;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 	/** Specifies the GeometryMaskCanvas to reference. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Canvas")
 	FName CanvasName;
-	
-	UPROPERTY(EditAnywhere, Category = "Write")
-	EGeometryMaskColorChannel ColorChannel = EGeometryMaskColorChannel::Red;
+
+	UE_DEPRECATED(5.8, "Color channel management has been deprecated as it's no longer needed")
+	UPROPERTY()
+	EGeometryMaskColorChannel ColorChannel_DEPRECATED = EGeometryMaskColorChannel::Red;
 
 	UPROPERTY(EditAnywhere, Category = "Write")
 	EGeometryMaskCompositeOperation OperationType = EGeometryMaskCompositeOperation::Add;
@@ -220,8 +237,7 @@ public:
 };
 
 UCLASS(Abstract)
-class GEOMETRYMASK_API UGeometryMaskCanvasReferenceComponentBase
-	: public UActorComponent
+class GEOMETRYMASK_API UGeometryMaskCanvasReferenceComponentBase : public UActorComponent, public IGeometryMaskClient
 {
 	GENERATED_BODY()
 
@@ -232,9 +248,13 @@ public:
 	UFUNCTION(BlueprintImplementableEvent, CallInEditor, Category = "Canvas", meta = (DisplayName = "Canvas Changed"))
 	void ReceiveSetCanvas(const UGeometryMaskCanvas* InCanvas);
 
-	/** Returns the Canvas Texture. */
-	UFUNCTION(BlueprintCallable, Category="Rendering")
-	UCanvasRenderTarget2D* GetTexture();
+	UE_DEPRECATED(5.8, "GetTexture (CanvasRenderTarget2D) has been deprecated. Use GetRenderTarget (TextureRenderTarget2DArray) and pass it into Mask_Textures parameter instead")
+	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Rendering", meta=(DeprecatedFunction, DeprecationMessage="GetTexture (CanvasRenderTarget2D) has been deprecated. Use GetRenderTarget (TextureRenderTarget2DArray) and pass it into Mask_Textures parameter instead"))
+	UCanvasRenderTarget2D* GetTexture() const;
+
+	/** Returns the render target 2D array that the canvas draws to */
+	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Rendering")
+	UTextureRenderTarget2DArray* GetRenderTarget() const;
 
 protected:
 	virtual void BeginPlay() override;
@@ -247,11 +267,44 @@ protected:
 	bool TryResolveNamedCanvas(FName InCanvasName);
 
 	[[maybe_unused]] virtual bool Cleanup();
-	
-protected:
+
+	//~ Begin IGeometryMaskClient
+	virtual bool ForEachUsedCanvasName(TFunctionRef<bool(FName)> InFunc) const override;
+	//~ End IGeometryMaskClient
+
 	FOnGeometryMaskSetCanvasNativeDelegate OnSetCanvasDelegate;
 
 	/** Reference to the Canvas used, identified by CanvasName. */
 	UPROPERTY(Transient, DuplicateTransient, TextExportTransient)
 	TWeakObjectPtr<UGeometryMaskCanvas> CanvasWeak;
+};
+
+/** Mesh data for a single mesh, in local space. */
+USTRUCT()
+struct FGeometryMaskBatchElementData
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	TArray<FVector3f> Vertices;
+
+	UPROPERTY()
+	TArray<uint32> Indices;
+
+	UPROPERTY()
+	int32 NumTriangles = 0;
+
+	/** Used to check cached state. */
+	UPROPERTY()
+	uint64 ChangeStamp = 0;
+
+	void Reserve(
+		const int32 InNumVertices,
+		const int32 InNumIndices,
+		const int32 InNumTriangles)
+	{
+		Vertices.Reserve(InNumVertices);
+		Indices.Reserve(InNumIndices);
+		NumTriangles = InNumTriangles;
+	}
 };

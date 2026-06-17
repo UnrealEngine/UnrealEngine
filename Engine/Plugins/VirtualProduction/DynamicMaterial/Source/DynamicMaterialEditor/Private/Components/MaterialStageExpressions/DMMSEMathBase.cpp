@@ -138,40 +138,37 @@ bool UDMMaterialStageExpressionMathBase::CanInputAcceptType(int32 InInputIndex, 
 
 						if (StageInputOutputs.IsValidIndex(Channel.OutputIndex))
 						{
-							if (StageInputOutputs.IsValidIndex(Channel.OutputIndex))
+							if (Channel.OutputChannel == FDMMaterialStageConnectorChannel::WHOLE_CHANNEL)
 							{
-								if (Channel.OutputChannel == FDMMaterialStageConnectorChannel::WHOLE_CHANNEL)
+								InputType = StageInputOutputs[Channel.OutputIndex].Type;
+								goto FoundInputType;
+							}
+							else
+							{
+								switch (InputType)
 								{
-									InputType = StageInputOutputs[Channel.OutputIndex].Type;
-									goto FoundInputType;
-								}
-								else
-								{
-									switch (InputType)
-									{
-										case EDMValueType::VT_None:
-											InputType = EDMValueType::VT_Float1;
-											break;
+									case EDMValueType::VT_None:
+										InputType = EDMValueType::VT_Float1;
+										break;
 
-										case EDMValueType::VT_Float1:
-											InputType = EDMValueType::VT_Float2;
-											break;
+									case EDMValueType::VT_Float1:
+										InputType = EDMValueType::VT_Float2;
+										break;
 
-										case EDMValueType::VT_Float2:
-											InputType = EDMValueType::VT_Float3_XYZ;
-											break;
+									case EDMValueType::VT_Float2:
+										InputType = EDMValueType::VT_Float3_XYZ;
+										break;
 
-										case EDMValueType::VT_Float3_RGB:
-										case EDMValueType::VT_Float3_RPY:
-										case EDMValueType::VT_Float3_XYZ:
-											InputType = EDMValueType::VT_Float4_RGBA;
-											break;
+									case EDMValueType::VT_Float3_RGB:
+									case EDMValueType::VT_Float3_RPY:
+									case EDMValueType::VT_Float3_XYZ:
+										InputType = EDMValueType::VT_Float4_RGBA;
+										break;
 
-										// Not valid
-										default:
-										case EDMValueType::VT_Float4_RGBA:
-											return false;
-									}
+									// Not valid
+									default:
+									case EDMValueType::VT_Float4_RGBA:
+										return false;
 								}
 							}
 						}

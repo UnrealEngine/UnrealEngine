@@ -13,7 +13,9 @@
 #include "UObject/UObjectThreadContext.h"
 #include "PhysicsEngine/PhysicsObjectExternalInterface.h"
 #include "PhysicsProxy/SingleParticlePhysicsProxy.h"
+#include "PhysicalMaterials/PhysicalMaterial.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Materials/MaterialInterface.h"
 #include "Engine/SkeletalMeshSocket.h"
 
 //////////////// PRIMITIVECOMPONENT ///////////////
@@ -397,16 +399,16 @@ void UPrimitiveComponent::SetPhysicsLinearVelocity(FVector NewVel, bool bAddToCu
 				return !Interface->AreAllDisabled({ &Object, 1 });
 			}
 		);
-		Interface->SetLinearImpulseVelocity(PhysicsObjects, NewVel, bAddToCurrent);
+		Interface->SetLinearVelocity(PhysicsObjects, NewVel, bAddToCurrent);
 	}
 	else if (Chaos::FPhysicsObject* Object = GetPhysicsObjectByName(BoneName))
 	{
 		FLockedWritePhysicsObjectExternalInterface Interface = FPhysicsObjectExternalInterface::LockWrite({ &Object, 1 });
-		Interface->SetLinearImpulseVelocity({ &Object, 1 }, NewVel, bAddToCurrent);
+		Interface->SetLinearVelocity({ &Object, 1 }, NewVel, bAddToCurrent);
 	}
 }
 
-FVector UPrimitiveComponent::GetPhysicsLinearVelocity(FName BoneName)
+FVector UPrimitiveComponent::GetPhysicsLinearVelocity(FName BoneName) const
 {
 	if (FBodyInstance* BI = GetBodyInstance(BoneName))
 	{
@@ -420,7 +422,7 @@ FVector UPrimitiveComponent::GetPhysicsLinearVelocity(FName BoneName)
 	return FVector(0,0,0);
 }
 
-FVector UPrimitiveComponent::GetPhysicsLinearVelocityAtPoint(FVector Point, FName BoneName)
+FVector UPrimitiveComponent::GetPhysicsLinearVelocityAtPoint(FVector Point, FName BoneName) const
 {
 	if (FBodyInstance* BI = GetBodyInstance(BoneName))
 	{
@@ -916,7 +918,7 @@ void UPrimitiveComponent::SyncComponentToRBPhysics()
 {
 	if(!IsRegistered())
 	{
-		UE_LOG(LogPhysics, Log, TEXT("SyncComponentToRBPhysics : Component not registered (%s)"), *GetPathName());
+		UE_LOGF(LogPhysics, Log, "SyncComponentToRBPhysics : Component not registered (%ls)", *GetPathName());
 		return;
 	}
 
@@ -924,7 +926,7 @@ void UPrimitiveComponent::SyncComponentToRBPhysics()
 	FBodyInstance* UseBI = GetBodyInstance();
 	if(UseBI == NULL || !UseBI->IsValidBodyInstance())
 	{
-		UE_LOG(LogPhysics, Log, TEXT("SyncComponentToRBPhysics : Missing or invalid BodyInstance (%s)"), *GetPathName());
+		UE_LOGF(LogPhysics, Log, "SyncComponentToRBPhysics : Missing or invalid BodyInstance (%ls)", *GetPathName());
 		return;
 	}
 
@@ -1237,11 +1239,14 @@ void UPrimitiveComponent::UnWeldFromParent()
 
 void UPrimitiveComponent::UnWeldChildren()
 {
-	for (USceneComponent* ChildComponent : GetAttachChildren())
+	for (TObjectPtr<USceneComponent> ChildComponent : GetAttachChildren())
 	{
-		if (UPrimitiveComponent* PrimComp = Cast<UPrimitiveComponent>(ChildComponent))
+		if (ChildComponent.GetResidence() == EResidence::Local)
 		{
-			PrimComp->UnWeldFromParent();
+			if (UPrimitiveComponent* PrimComp = Cast<UPrimitiveComponent>(ChildComponent))
+			{
+				PrimComp->UnWeldFromParent();
+			}
 		}
 	}
 }
@@ -1614,6 +1619,69 @@ TArray<Chaos::FPhysicsObject*> UPrimitiveComponent::GetAllPhysicsObjects() const
 Chaos::FPhysicsObjectId UPrimitiveComponent::GetIdFromGTParticle(Chaos::FGeometryParticle* Particle) const
 {
 	return 0;
+}
+
+IPhysicsBodyInstanceOwner* UPrimitiveComponent::ResolvePhysicsBodyInstanceOwner(Chaos::FConstPhysicsObjectHandle PhysicsObject)
+{
+	return this;
+}
+
+UObject* UPrimitiveComponent::GetSourceObjectOwner() const
+{
+	return GetOwner();
+}
+
+UPhysicalMaterial* UPrimitiveComponent::GetPhysicsMaterialOverride() const
+{
+	return BodyInstance.GetPhysMaterialOverride();
+}
+
+UMaterialInterface* UPrimitiveComponent::GetPhysicsMaterialBase() const
+{
+	return IsA<UMeshComponent>() ? GetMaterial(0) : nullptr;
+}
+
+bool UPrimitiveComponent::IsPhysicsOwnerMovable() const
+{
+	return Mobility == EComponentMobility::Movable;
+}
+
+bool UPrimitiveComponent::IsPhysicsOwnerSimulatingPhysics() const
+{
+	bool bBaseIsSimulatingPhysics = false;
+	const USceneComponent* AttachParentComponent = this;
+	while (!bBaseIsSimulatingPhysics && AttachParentComponent)
+	{
+		bBaseIsSimulatingPhysics = AttachParentComponent->IsSimulatingPhysics();
+		AttachParentComponent = AttachParentComponent->GetAttachParent();
+	}
+	
+	return bBaseIsSimulatingPhysics;
+}
+
+FVector UPrimitiveComponent::GetPhysicsOwnerVelocity() const
+{
+	return GetComponentVelocity();
+}
+
+UObject* UPrimitiveComponent::GetPhysicsOwnerAttachmentRoot() const
+{
+	return GetAttachmentRoot();
+}
+
+bool UPrimitiveComponent::IsPhysicsObjectWorldGeometry() const
+{
+	return IsWorldGeometry();
+}
+
+FTransform UPrimitiveComponent::GetPhysicsOwnerSocketTransform(FName InSocketName) const
+{
+	return GetSocketTransform(InSocketName);
+}
+
+bool UPrimitiveComponent::DoesSocketExistOnPhysicsOwner(FName InSocketName) const
+{
+	return DoesSocketExist(InSocketName);
 }
 
 #undef LOCTEXT_NAMESPACE

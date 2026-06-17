@@ -184,7 +184,7 @@ void FScene::GatherImportanceVolumes()
 		{
 			// The scene isn't too big, so we'll use the scene's bounds as a synthetic importance volume
 			// NOTE: We don't want to pop up a message log for this common case when creating a new level, so we just spray a log message.  It's not very important to a user.
-			UE_LOG(LogGPULightmass, Warning, TEXT("No importance volume found, so the scene bounding box was used.  You can optimize your scene's quality and lighting build times by adding importance volumes."));
+			UE_LOGF(LogGPULightmass, Warning, "No importance volume found, so the scene bounding box was used.  You can optimize your scene's quality and lighting build times by adding importance volumes.");
 
 			float AutomaticImportanceVolumeExpandBy = 0.0f;
 			verify(GConfig->GetFloat(TEXT("DevOptions.StaticLightingSceneConstants"), TEXT("AutomaticImportanceVolumeExpandBy"), AutomaticImportanceVolumeExpandBy, GLightmassIni));
@@ -381,7 +381,7 @@ void FScene::AddLight(LightComponentType* LightComponent)
 	{
 		if (LightComponent->PreviewShadowMapChannel == INDEX_NONE)
 		{
-			UE_LOG(LogGPULightmass, Log, TEXT("Ignoring light with ShadowMapChannel == -1 (probably in the middle of SpawnActor)"));
+			UE_LOGF(LogGPULightmass, Log, "Ignoring light with ShadowMapChannel == -1 (probably in the middle of SpawnActor)");
 			return;
 		}
 	}
@@ -599,13 +599,13 @@ void FScene::AddLight(USkyLightComponent* SkyLight)
 
 	if (!SkyLight->GetProcessedSkyTexture())
 	{
-		UE_LOG(LogGPULightmass, Log, TEXT("Skipping skylight with empty cubemap"));
+		UE_LOGF(LogGPULightmass, Log, "Skipping skylight with empty cubemap");
 		return;
 	}
 
 	if (LightScene.SkyLight.IsSet())
 	{
-		UE_LOG(LogGPULightmass, Log, TEXT("Warning: trying to add more than one skylight - removing the old one"));
+		UE_LOGF(LogGPULightmass, Log, "Warning: trying to add more than one skylight - removing the old one");
 		RemoveLight(LightScene.SkyLight->ComponentUObject);
 	}
 
@@ -1018,7 +1018,10 @@ void FScene::AddGeometryInstanceFromComponent(UInstancedStaticMeshComponent* InC
 	InstanceRenderState.ComponentUObject = Instance->ComponentUObject;
 	InstanceRenderState.RenderData = Instance->ComponentUObject->GetStaticMesh()->GetRenderData();
 	FInstancedStaticMeshSceneProxyDesc ProxyDesc(Instance->ComponentUObject);
-	InstanceRenderState.InstancedRenderData = MakeUnique<FInstancedStaticMeshRenderData>(&ProxyDesc, FeatureLevel);
+	if (DoesPlatformUseInstancedStaticMeshVertexFactory(GMaxRHIShaderPlatform))
+	{
+		InstanceRenderState.InstancedRenderData = MakeUnique<FInstancedStaticMeshRenderData>(&ProxyDesc, FeatureLevel);
+	}
 	InstanceRenderState.InstanceDataSceneProxy = ProxyDesc.InstanceDataSceneProxy;
 	InstanceRenderState.LocalToWorld = InComponent->GetRenderMatrix();
 	InstanceRenderState.WorldBounds = InComponent->Bounds;
@@ -1048,7 +1051,11 @@ void FScene::AddGeometryInstanceFromComponent(UInstancedStaticMeshComponent* InC
 			RelevantRectLightsToAddOnRenderThread
 		](FRHICommandListImmediate& RHICmdList) mutable
 	{
-		InstanceRenderState.InstancedRenderData->BindBuffersToVertexFactories(RHICmdList, nullptr);
+		if (InstanceRenderState.InstancedRenderData)
+		{
+			InstanceRenderState.InstancedRenderData->BindBuffersToVertexFactories(RHICmdList, nullptr);
+		}
+
 		if (FInstanceDataUpdateTaskInfo *TaskInfo = InstanceRenderState.InstanceDataSceneProxy->GetUpdateTaskInfo())
 		{
 			TaskInfo->WaitForUpdateCompletion();
@@ -1128,8 +1135,10 @@ void FScene::RemoveGeometryInstanceFromComponent(UInstancedStaticMeshComponent* 
 	ENQUEUE_RENDER_COMMAND(RenderThreadRemove)(
 		[ElementId, &RenderState = RenderState](FRHICommandListImmediate&) mutable
 	{
-		RenderState.InstanceGroupRenderStates.Elements[ElementId].InstancedRenderData->ReleaseResources(nullptr, nullptr);
-
+		if (RenderState.InstanceGroupRenderStates.Elements[ElementId].InstancedRenderData)
+		{
+			RenderState.InstanceGroupRenderStates.Elements[ElementId].InstancedRenderData->ReleaseResources(nullptr, nullptr);
+		}
 		for (FLightmapRenderStateRef& Lightmap : RenderState.InstanceGroupRenderStates.Elements[ElementId].LODLightmapRenderStates)
 		{
 			if (Lightmap.IsValid())
@@ -1552,9 +1561,11 @@ void FScene::BackgroundTick()
 
 				float TargetDetailCellSize = Settings->VolumetricLightmapDetailCellSize;
 				
-				ENQUEUE_RENDER_COMMAND(BackgroundTickRenderThread)([&RenderState = RenderState, TargetDetailCellSize](FRHICommandListImmediate&) mutable {
+				ENQUEUE_RENDER_COMMAND(BackgroundTickRenderThread)(
+					[&RenderState = RenderState, TargetDetailCellSize](FRHICommandListImmediate& RHICmdList) mutable
+				{
 					RenderState.VolumetricLightmapRenderer->TargetDetailCellSize = TargetDetailCellSize;
-					RenderState.VolumetricLightmapRenderer->VoxelizeScene();
+					RenderState.VolumetricLightmapRenderer->VoxelizeScene(RHICmdList);
 					RenderState.VolumetricLightmapRenderer->FrameNumber = 0;
 					RenderState.VolumetricLightmapRenderer->SamplesTaken = 0;
 				});
@@ -1563,7 +1574,7 @@ void FScene::BackgroundTick()
 			}
 
 			ENQUEUE_RENDER_COMMAND(BackgroundTickRenderThread)(
-			[&RenderState = RenderState](FRHICommandListImmediate& RHICmdList) mutable
+				[&RenderState = RenderState](FRHICommandListImmediate& RHICmdList) mutable
 			{
 				RenderState.BackgroundTick(RHICmdList);
 			});
@@ -1581,7 +1592,7 @@ void FScene::BackgroundTick()
 	}
 }
 
-void FSceneRenderState::BackgroundTick(FRHICommandList& RHICmdList)
+void FSceneRenderState::BackgroundTick(FRHICommandListImmediate& RHICmdList)
 {
 	if (IrradianceCache->CurrentRevision != LightmapRenderer->GetCurrentRevision())
 	{
@@ -1671,13 +1682,13 @@ void FSceneRenderState::BackgroundTick(FRHICommandList& RHICmdList)
 		FPlatformAtomics::InterlockedExchange(&Percentage, IntPercentage);
 	}
 
-	LightmapRenderer->BackgroundTick();
+	LightmapRenderer->BackgroundTick(RHICmdList);
 
 	// If we're in background baking mode, schedule VLM work to be after surface lightmaps
 	const bool bIsViewportNonRealtime = !FGPULightmassModule::IsRealtimeOn();
 	if (!bIsViewportNonRealtime || (bIsViewportNonRealtime && bHaveFinishedSurfaceLightmaps))
 	{
-		VolumetricLightmapRenderer->BackgroundTick();
+		VolumetricLightmapRenderer->BackgroundTick(RHICmdList);
 	}
 }
 

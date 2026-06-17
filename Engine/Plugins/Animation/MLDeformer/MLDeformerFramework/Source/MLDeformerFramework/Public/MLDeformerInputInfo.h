@@ -28,8 +28,6 @@ public:
 
 	// UObject overrides.
 	UE_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
-	UE_DEPRECATED(5.4, "Implement the version that takes FAssetRegistryTagsContext instead.")
-	UE_API virtual void GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const override;
 	// ~END UObject overrides.
 
 	/**
@@ -86,14 +84,6 @@ public:
 
 	/**
 	 * Calculate how many inputs this input info generates for the neural network.
-	 * A single bone on default takes 6 inputs.
-	 * @return THe number of input float values to the neural network.
-	 */
-	UE_DEPRECATED(5.2, "Please use the CalcNumNeuralNetInputs that takes parameters instead.")
-	UE_API virtual int32 CalcNumNeuralNetInputs() const;
-
-	/**
-	 * Calculate how many inputs this input info generates for the neural network.
 	 * @param NumFloatsPerBone The number of floats used per bone.
 	 * @param NumFloatsPerCurve The number of floats per curve. This can be used when padding is used on curve values.
 	 * @return THe number of input float values to the neural network.
@@ -146,29 +136,7 @@ public:
 	 */
 	UE_API FName GetCurveName(int32 Index) const;
 
-#if WITH_EDITORONLY_DATA
-	UE_DEPRECATED(5.2, "Please use GetBoneNames instead.")
-	TArray<FString>& GetBoneNameStrings()						{ return BoneNameStrings_DEPRECATED; }
-
-	UE_DEPRECATED(5.2, "Please use GetCurveNames instead.")
-	TArray<FString>& GetCurveNameStrings()						{ return CurveNameStrings_DEPRECATED; }
-
-	UE_DEPRECATED(5.2, "Please use GetBoneName instead.")
-	const FString& GetBoneNameString(int32 Index) const			{ return BoneNameStrings_DEPRECATED[Index]; }
-
-	UE_DEPRECATED(5.2, "Please use GetCurveName instead.")
-	const FString& GetCurveNameString(int32 Index) const		{ return CurveNameStrings_DEPRECATED[Index]; }
-#endif
-
-	/** 
-	 * Extract the curve values for all curves we're interested in. Assume one float per curve.
-	 * @param SkelMeshComponent The skeletal mesh component to sample from.
-	 * @param OutValues The array to write the values to. This array will be reset/resized by this method.
-	 */
-	UE_DEPRECATED(5.2, "Please use the ExtractCurveValues method that takes the NumFloatsPerCurve parameter.")
-	UE_API virtual void ExtractCurveValues(USkeletalMeshComponent* SkelMeshComponent, TArray<float>& OutValues) const;
-
-	/** 
+	/**
 	 * Extract the curve values for all curves we're interested in.
 	 * @param SkelMeshComponent The skeletal mesh component to sample from.
 	 * @param OutValues The array to write the values to. This array will be reset/resized by this method.
@@ -237,12 +205,6 @@ public:
 	 * @param InSkeletalMesh A pointer to the skeletal mesh.
 	 */
 	UE_API void SetSkeletalMesh(USkeletalMesh* InSkeletalMesh);
-
-	UE_DEPRECATED(5.2, "This method will be removed soon. Please only use the BoneNames and CurveNames and not their string versions.")
-	UE_API void UpdateNameStrings();
-
-	UE_DEPRECATED(5.2, "This method will be removed soon. It shouldn't be needed anymore.")
-	UE_API void UpdateFNames();
 
 	/**
 	 * Builds a list of available curves on the Skeletal Mesh provided, including its skeleton.

@@ -1,41 +1,49 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PropertyEditorModule.h"
+
 #include "AssetToolsModule.h"
 #include "DetailRowMenuContextPrivate.h"
+#include "DetailsViewStyle.h"
+#include "Engine/UserDefinedEnum.h"
+#include "Framework/Application/SlateApplication.h"
 #include "IAssetTools.h"
 #include "IDetailsView.h"
+#include "Interfaces/IMainFrameModule.h"
 #include "IPropertyChangeListener.h"
 #include "IPropertyTable.h"
 #include "IPropertyTableCellPresenter.h"
 #include "IPropertyTableWidgetHandle.h"
-#include "PropertyChangeListener.h"
-#include "PropertyEditorToolkit.h"
-#include "PropertyRowGenerator.h"
-#include "SDetailsView.h"
-#include "SPropertyTreeViewImpl.h"
-#include "SSingleProperty.h"
-#include "SStructureDetailsView.h"
-
-#include "Engine/UserDefinedEnum.h"
-#include "StructUtils/UserDefinedStruct.h"
-#include "Framework/Application/SlateApplication.h"
-#include "Interfaces/IMainFrameModule.h"
+#include "IStructureDataProvider.h"
 #include "Modules/ModuleManager.h"
 #include "Presentation/PropertyEditor/PropertyEditor.h"
 #include "Presentation/PropertyTable/PropertyTable.h"
+#include "PropertyChangeListener.h"
+#include "PropertyEditorCommands.h"
+#include "PropertyEditorToolkit.h"
+#include "PropertyRowGenerator.h"
+#include "SDetailsView.h"
+#include "SDetailsViewBase.h"
+#include "SPropertyTreeViewImpl.h"
+#include "SSingleProperty.h"
+#include "SStructureDetailsView.h"
+#include "StructUtils/UserDefinedStruct.h"
 #include "Toolkits/AssetEditorToolkit.h"
+#include "ToolMenus.h"
 #include "UObject/UnrealType.h"
 #include "UserInterface/PropertyTable/PropertyTableWidgetHandle.h"
 #include "UserInterface/PropertyTable/SPropertyTable.h"
 #include "UserInterface/PropertyTable/TextPropertyTableCellPresenter.h"
 #include "Widgets/Colors/SColorPicker.h"
 #include "Widgets/Layout/SBorder.h"
-#include "DetailsViewStyle.h"
-#include "ToolMenus.h"
-#include "IStructureDataProvider.h"
 
-IMPLEMENT_MODULE( FPropertyEditorModule, PropertyEditor );
+IMPLEMENT_MODULE(FPropertyEditorModule, PropertyEditor);
+
+TAutoConsoleVariable<bool> FPropertyEditorModule::CVarAllowPropertyMatrixForNonActors = TAutoConsoleVariable<bool>(
+	TEXT("PropertyEditor.AllowPropertyMatrixForNonActors"),
+	false,
+	TEXT("Specifies whether the property matrix can be launched when selected items are not actors or actor components.")
+);
 
 TSharedRef<IPropertyTypeCustomization> FPropertyTypeLayoutCallback::GetCustomizationInstance() const
 {
@@ -97,12 +105,16 @@ void FPropertyEditorModule::StartupModule()
 	FDetailsViewStyle::InitializeDetailsViewStyles();
 
 	UToolMenus::RegisterStartupCallback(FSimpleMulticastDelegate::FDelegate::CreateRaw(this, &FPropertyEditorModule::RegisterMenus));
+
+	FCoreDelegates::GetOnPostEngineInit().Add(FSimpleMulticastDelegate::FDelegate::CreateStatic(SDetailsViewBase::ResetTransientPerViewDetailExpansion));
 }
 
 void FPropertyEditorModule::ShutdownModule()
 {
 	UToolMenus::UnRegisterStartupCallback(this);
 	UToolMenus::UnregisterOwner(this);
+
+	FPropertyEditorCommands::Unregister();
 	
 	// No need to remove this object from root since the final GC pass doesn't care about root flags
 	StructOnScopePropertyOwner = nullptr;
@@ -131,6 +143,21 @@ void FPropertyEditorModule::NotifyCustomizationModuleChanged()
 				TSharedPtr<SDetailsView> DetailViewPin = AllDetailViews[ViewIndex].Pin();
 
 				DetailViewPin->ForceRefresh();
+			}
+		}
+	}
+}
+
+void FPropertyEditorModule::RequestRefreshOfAllDetailsPanels()
+{
+	if (FSlateApplication::IsInitialized())
+	{
+		for (int32 ViewIndex = 0; ViewIndex < AllDetailViews.Num(); ++ViewIndex)
+		{
+			if (AllDetailViews[ViewIndex].IsValid())
+			{
+				TSharedPtr<SDetailsView> DetailViewPin = AllDetailViews[ViewIndex].Pin();
+				DetailViewPin->RequestForceRefresh();
 			}
 		}
 	}
@@ -254,7 +281,7 @@ TSharedPtr<FAssetThumbnailPool> FPropertyEditorModule::GetThumbnailPool()
 	if (!GlobalThumbnailPool.IsValid())
 	{
 		// Create a thumbnail pool for the view if it doesn't exist.  This does not use resources of no thumbnails are used
-		GlobalThumbnailPool = MakeShareable(new FAssetThumbnailPool(50, true));
+		GlobalThumbnailPool = MakeShareable(new FAssetThumbnailPool(50));
 	}
 
 	return GlobalThumbnailPool;
@@ -422,7 +449,7 @@ FStructProperty* FPropertyEditorModule::RegisterStructProperty(const UStruct* St
 			StructOnScopePropertyOwner->AddToRoot();
 		}
 		UScriptStruct* InnerStruct = CastChecked<UScriptStruct>(const_cast<UStruct*>(StructClass));
-		StructProperty = new FStructProperty(StructOnScopePropertyOwner, *MakeUniqueObjectName(StructOnScopePropertyOwner, UField::StaticClass(), InnerStruct->GetFName()).ToString(), RF_Transient);
+		StructProperty = new FStructProperty(StructOnScopePropertyOwner, *MakeUniqueObjectName(StructOnScopePropertyOwner, UField::StaticClass(), InnerStruct->GetFName()).ToString());
 		StructProperty->Struct = InnerStruct;
 		StructProperty->SetElementSize(StructClass->GetStructureSize());
 		StructOnScopePropertyOwner->AddCppProperty(StructProperty);

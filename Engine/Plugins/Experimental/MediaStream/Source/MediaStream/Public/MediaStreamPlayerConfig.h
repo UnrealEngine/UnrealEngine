@@ -40,7 +40,7 @@ struct FMediaStreamPlayerConfig
 
 	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category = "Media Stream|Player", 
 		meta = (Units = "s", UIMin = 0.1, ClampMin = 0.01, UIMax = 5, ClampMax = 60))
-	float CacheAhead = 0.1f;
+	float CacheAhead = 0.2f;
 
 	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category = "Media Stream|Player",
 		meta = (Units = "s", UIMin = 0.1, ClampMin = 0.01, UIMax = 5, ClampMax = 60))
@@ -49,6 +49,13 @@ struct FMediaStreamPlayerConfig
 	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category = "Media Stream|Player",
 		meta = (Units = "s", UIMin = 0.1, ClampMin = 0.01, UIMax = 5, ClampMax = 60))
 	float CacheBehindGame = 0.1f;
+
+	/**
+	 * Enables a per-player local sample cache override instead of the default global cache settings.
+	 * Currently maps to the ImgMediaPlayer smart cache, with CacheAhead reused as the look-ahead time.
+	 */
+	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category = "Media Stream|Player")
+	bool bUseLocalCache = false;
 
 	MEDIASTREAM_API bool operator==(const FMediaStreamPlayerConfig& InOther) const;
 

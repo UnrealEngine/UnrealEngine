@@ -21,12 +21,12 @@ void UCustomizableObjectNodeMeshMorphStackApplication::AllocateDefaultPins(UCust
 {
 	// Input pins
 	
-	CustomCreatePinSimple(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_Mesh);
-	CustomCreatePinSimple(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_Stack);
+	CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_Mesh);
+	CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_Stack);
 	
 	// Output pins
 	
-	CustomCreatePinSimple(EGPD_Output, UEdGraphSchema_CustomizableObject::PC_Mesh);
+	CustomCreatePin(EGPD_Output, UEdGraphSchema_CustomizableObject::PC_Mesh);
 }
 
 
@@ -51,6 +51,17 @@ void UCustomizableObjectNodeMeshMorphStackApplication::BackwardsCompatibleFixup(
 		{
 			OutMeshPin->PinName = TEXT("Mesh");
 			OutMeshPin->PinFriendlyName = LOCTEXT("Mesh_Pin_Category", "Mesh");
+		}
+	}
+	
+	else if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::MorphStackCategoryName)
+	{
+		for (UEdGraphPin* Pin : Pins)
+		{
+			if (Pin->PinName == TEXT("Stack"))
+			{
+				Pin->PinName = UEdGraphSchema_CustomizableObject::GetPinCategoryName(UEdGraphSchema_CustomizableObject::PC_Stack);
+			}
 		}
 	}
 }

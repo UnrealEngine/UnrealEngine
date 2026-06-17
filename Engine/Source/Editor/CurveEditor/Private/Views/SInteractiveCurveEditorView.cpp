@@ -57,6 +57,7 @@
 #include "Misc/AssertionMacros.h"
 #include "Misc/FrameRate.h"
 #include "Misc/FrameTime.h"
+#include "Misc/InputState.h"
 #include "Rendering/DrawElements.h"
 #include "Rendering/SlateLayoutTransform.h"
 #include "Rendering/SlateRenderer.h"
@@ -1032,7 +1033,8 @@ void SInteractiveCurveEditorView::UpdatedKeysWithValueIndicatorLines(const FCurv
 				continue;
 			}
 			
-			FKeyHandle Min, Max = FKeyHandle::Invalid();
+			FKeyHandle Min = FKeyHandle::Invalid();
+			FKeyHandle Max = FKeyHandle::Invalid();
 			if (PickPointsToPlaceValueIndicatorLinesOn(*CurveModel, Pair.Value, Min, Max))
 			{
 				ValueIndicatorLineDrawData.Emplace(CurveId, Min, Max);
@@ -1185,13 +1187,25 @@ bool SInteractiveCurveEditorView::GetCurveWithinWidgetRange(const FSlateRect& Wi
 
 void SInteractiveCurveEditorView::UpdateCurveProximities(FVector2D MousePixel)
 {
+	TOptional<FCurveModelID> PreviouslyHovered = GetHoveredCurve();
+
+	if (UE::CurveEditor::InputState::IsScrubTimeCommandPressed(FCurveEditorCommands::Get().ScrubTime))
+	{
+		CurveProximities.Reset();
+		CachedToolTipData.Reset();
+
+		if (PreviouslyHovered.IsSet())
+		{
+			RefreshRetainer();
+		}
+		return;
+	}
+
 	if (DragOperation.IsSet())
 	{
 		// Don't update while dragging, assume the mouse remains over the hovered curve.
 		return;
 	}
-
-	TOptional<FCurveModelID> PreviouslyHovered = GetHoveredCurve();
 
 	CurveProximities.Reset();
 	CachedToolTipData.Reset();
@@ -1565,7 +1579,7 @@ void SInteractiveCurveEditorView::HandleDirectKeySelectionByMouse(TSharedPtr<FCu
 				}
 				CurveEditor->GetSelection().Add(MouseDownPoint.GetValue());
 			}
-			else if (MouseDownPoint->PointType == ECurvePointType::Key)
+			else if (MouseDownPoint->PointType == ECurvePointType::Key && !bKeySelected)
 			{
 				TArray<FCurvePointHandle> CurvePointHandles;
 				for (const TTuple<FCurveModelID, FKeyHandleSet>& Pair : CurveEditor->GetSelection().GetAll())
@@ -1631,7 +1645,7 @@ FReply SInteractiveCurveEditorView::OnMouseButtonDown(const FGeometry& MyGeometr
 			const bool bKeyAlreadyExists = HitPoint(MousePixel).IsSet();
 
 			FCurveModel* CurveToAddTo = CurveEditor->FindCurve(HoveredCurve.GetValue());
-			if (CurveToAddTo && !CurveToAddTo->IsReadOnly() && !bDraggingKeys && !bKeyAlreadyExists)
+			if (CurveToAddTo && !CurveToAddTo->IsReadOnly() && !bDraggingKeys && !bKeyAlreadyExists && CurveEditor->GetSettings()->GetMiddleMouseButtonAddsKey())
 			{
 				// Selection and key change should be part of same undo / redo op.
 				RootTransaction = MakeUnique<FScopedTransaction>(LOCTEXT("InsertAndMove", "Insert and Move Key"));
@@ -1721,9 +1735,15 @@ FReply SInteractiveCurveEditorView::OnMouseButtonDown(const FGeometry& MyGeometr
 
 		return FReply::Handled().PreventThrottling();
 	}
+	// Alt RMB always Zoom Timeline
+	else if (MouseEvent.IsAltDown() && MouseEvent.IsMouseButtonDown(EKeys::RightMouseButton))
+	{
+		DragOperation = FCurveEditorDelayedDrag(MousePixel, MouseEvent.GetEffectingButton());
+		DragOperation->DragImpl = MakeUnique<FCurveEditorDragOperation_Zoom>(CurveEditor.Get(), SharedThis(this));
+		return FReply::Handled();
+	}
 	else if (CurveEditor->GetSettings()->AllowMousePan(MouseEvent))
 	{
-		// Pan Timeline if we have flexible output bounds
 		if (!bFixedOutputBounds)
 		{
 			DragOperation = FCurveEditorDelayedDrag(MousePixel, MouseEvent.GetEffectingButton());
@@ -1756,16 +1776,6 @@ FReply SInteractiveCurveEditorView::OnMouseButtonDown(const FGeometry& MyGeometr
 					// ... and finally, ~FScopedSelectionChange appends its command to the currently open transaction.
 				}
 			}
-		}
-	}
-	else if (MouseEvent.GetEffectingButton() == EKeys::RightMouseButton)
-	{
-		// Zoom Timeline
-		if (MouseEvent.IsAltDown())
-		{
-			DragOperation = FCurveEditorDelayedDrag(MousePixel, MouseEvent.GetEffectingButton());
-			DragOperation->DragImpl = MakeUnique<FCurveEditorDragOperation_Zoom>(CurveEditor.Get(), SharedThis(this));
-			return FReply::Handled();
 		}
 	}
 
@@ -1820,28 +1830,54 @@ FReply SInteractiveCurveEditorView::OnMouseButtonUp(const FGeometry& MyGeometry,
 		TOptional<FCurveModelID> HitCurve = GetHoveredCurve();
 		if (!HitPoint(MousePosition).IsSet() && HitCurve.IsSet())
 		{
-			const UE::CurveEditor::FScopedSelectionChange Transaction(WeakCurveEditor, LOCTEXT("ClickCurve", "Click Curve"));
 			FCurveModel* CurveModel = CurveEditor->FindCurve(HitCurve.GetValue());
-
 			const TArray<FKeyHandle> KeyHandles = CurveModel->GetAllKeys();
 
-			// Add or remove all keys from the curve.
+			// Only open a transaction if this click would actually change the selection.
+			const FCurveEditorSelection& CurrentSelection = CurveEditor->GetSelection();
+			const FKeyHandleSet* CurveKeys = CurrentSelection.FindForCurve(HitCurve.GetValue());
+			const int32 NumCurveKeysSelected = CurveKeys ? CurveKeys->Num() : 0;
+
+			bool bWouldChangeSelection;
 			if (bIsShiftDown)
 			{
-				CurveEditor->GetSelection().Add(HitCurve.GetValue(), ECurvePointType::Key, KeyHandles);
+				bWouldChangeSelection = NumCurveKeysSelected < KeyHandles.Num();
 			}
 			else if (bIsAltDown)
 			{
-				CurveEditor->GetSelection().Remove(HitCurve.GetValue(), ECurvePointType::Key, KeyHandles);
+				bWouldChangeSelection = NumCurveKeysSelected > 0;
 			}
 			else if (bIsControlDown)
 			{
-				CurveEditor->GetSelection().Toggle(HitCurve.GetValue(), ECurvePointType::Key, KeyHandles);
+				bWouldChangeSelection = KeyHandles.Num() > 0;
 			}
 			else
 			{
-				CurveEditor->GetSelection().Clear();
-				CurveEditor->GetSelection().Add(HitCurve.GetValue(), ECurvePointType::Key, KeyHandles);
+				bWouldChangeSelection = CurrentSelection.Count() != KeyHandles.Num() || NumCurveKeysSelected != KeyHandles.Num();
+			}
+
+			if (bWouldChangeSelection)
+			{
+				const UE::CurveEditor::FScopedSelectionChange Transaction(WeakCurveEditor, LOCTEXT("ClickCurve", "Click Curve"));
+
+				// Add or remove all keys from the curve.
+				if (bIsShiftDown)
+				{
+					CurveEditor->GetSelection().Add(HitCurve.GetValue(), ECurvePointType::Key, KeyHandles);
+				}
+				else if (bIsAltDown)
+				{
+					CurveEditor->GetSelection().Remove(HitCurve.GetValue(), ECurvePointType::Key, KeyHandles);
+				}
+				else if (bIsControlDown)
+				{
+					CurveEditor->GetSelection().Toggle(HitCurve.GetValue(), ECurvePointType::Key, KeyHandles);
+				}
+				else
+				{
+					CurveEditor->GetSelection().Clear();
+					CurveEditor->GetSelection().Add(HitCurve.GetValue(), ECurvePointType::Key, KeyHandles);
+				}
 			}
 
 			return FReply::Handled();
@@ -1991,7 +2027,8 @@ void SInteractiveCurveEditorView::RebindContextualActions(FVector2D InMousePosit
 	CommandList->UnmapAction(FCurveEditorCommands::Get().AddKeyHovered);
 	CommandList->UnmapAction(FCurveEditorCommands::Get().PasteKeysHovered);
 	CommandList->UnmapAction(FCurveEditorCommands::Get().AddKeyToAllCurves);
-
+	CommandList->UnmapAction(FCurveEditorCommands::Get().AddKeyToSelectedCurves);
+	CommandList->UnmapAction(FCurveEditorCommands::Get().ResetKeysToDefaultValues);
 	CommandList->UnmapAction(FCurveEditorCommands::Get().BufferVisibleCurves);
 	CommandList->UnmapAction(FCurveEditorCommands::Get().SwapBufferedCurves);
 	CommandList->UnmapAction(FCurveEditorCommands::Get().ApplyBufferedCurves);
@@ -2007,7 +2044,16 @@ void SInteractiveCurveEditorView::RebindContextualActions(FVector2D InMousePosit
 		CommandList->MapAction(FCurveEditorCommands::Get().PasteKeysHovered, FExecuteAction::CreateSP(this, &SInteractiveCurveEditorView::PasteKeys, HoveredCurveSet));
 	}
 
-	CommandList->MapAction(FCurveEditorCommands::Get().AddKeyToAllCurves, FExecuteAction::CreateSP(this, &SInteractiveCurveEditorView::AddKeyAtScrubTime, TSet<FCurveModelID>()));
+	CommandList->MapAction(FCurveEditorCommands::Get().AddKeyToAllCurves, FExecuteAction::CreateSP(this, &SInteractiveCurveEditorView::AddKeyAtScrubTime, false));
+
+	CommandList->MapAction(
+		FCurveEditorCommands::Get().AddKeyToSelectedCurves,
+		FExecuteAction::CreateSP(this, &SInteractiveCurveEditorView::AddKeyAtScrubTime, true /*use selection*/));
+
+	CommandList->MapAction(
+		FCurveEditorCommands::Get().ResetKeysToDefaultValues,
+		FExecuteAction::CreateSP(this, &SInteractiveCurveEditorView::ResetKeysToDefaultValues, true /*use selection*/));
+		
 
 	// Buffer Curves. Can only act on buffered curves if curves are selected in the tree or the curve has selected keys.
 	CommandList->MapAction(FCurveEditorCommands::Get().BufferVisibleCurves, FExecuteAction::CreateSP(this, &SInteractiveCurveEditorView::BufferCurves), FCanExecuteAction::CreateSP(this, &SInteractiveCurveEditorView::CanBufferedCurves));
@@ -2066,18 +2112,88 @@ FKeyAttributes SInteractiveCurveEditorView::GetDefaultKeyAttributesForCurveTime(
 	FKeyAttributes KeyAttributes = CurveEditor.GetDefaultKeyAttribute().Get();
 
 	// Give the model a chance to override the default interpolation modes
-    const TPair<ERichCurveInterpMode, ERichCurveTangentMode> Modes = CurveModel.GetInterpolationMode(
+    TPair<ERichCurveInterpMode, ERichCurveTangentMode> Modes = CurveModel.GetInterpolationMode(
     	EvalTime,
     	KeyAttributes.HasInterpMode() ? KeyAttributes.GetInterpMode() : RCIM_Linear,
     	KeyAttributes.HasTangentMode() ? KeyAttributes.GetTangentMode() : RCTM_Auto
     	);
+
+	if (const UCurveEditorSettings* Settings = GetDefault<UCurveEditorSettings>())
+	{
+		if (Settings->GetCubicAddKeyPrefersUserTangent())
+		{
+			if (Modes.Key == RCIM_Cubic)
+			{
+				Modes.Value = RCTM_User;
+			}
+		}
+	}
     KeyAttributes.SetInterpMode(Modes.Key);
     KeyAttributes.SetTangentMode(Modes.Value);
 	
     return KeyAttributes;
 }
 
-void SInteractiveCurveEditorView::AddKeyAtScrubTime(TSet<FCurveModelID> ForCurves)
+void SInteractiveCurveEditorView::ResetKeysToDefaultValues(bool bUseSelection)
+{
+	using namespace UE::CurveEditor;
+
+	TSharedPtr<FCurveEditor> CurveEditor = WeakCurveEditor.Pin();
+	if (!CurveEditor.IsValid())
+	{
+		return;
+	}
+
+	TSet<FCurveModelID> CurvesToReset;
+	if (bUseSelection == false)
+	{
+		CurvesToReset = CurveEditor->GetEditedCurves();
+	}
+	else
+	{
+		for (const auto& Pair : CurveEditor->GetSelection().GetAll())
+		{
+			CurvesToReset.Add(Pair.Key);
+		}
+	}
+
+	FScopedTransaction Transaction(LOCTEXT("ResetKeysToDefaultValues", "Set Default Value")); 
+	FScopedSelectionChange SelectionChange(WeakCurveEditor);
+	FScopedCurveChange KeyChange(
+		FCurvesSnapshotBuilder(WeakCurveEditor, CurvesToReset, ECurveChangeFlags::MoveKeys)
+	);
+
+	FCurveEditorSelection& Selection = CurveEditor->GetSelection();
+	TArray<FKeyHandle> KeyHandles;
+	TArray<FKeyPosition> SelectedKeyPositions;
+	for (FCurveModelID CurveID : CurvesToReset)
+	{
+		if (FCurveModel* CurveModel = CurveEditor->FindCurve(CurveID))
+		{
+			if (CurveModel->HasDefaultValue())
+			{
+				double DefaultValue = CurveModel->GetDefaultValue();
+				if (const FKeyHandleSet* SelectionSet = Selection.FindForCurve(CurveID))
+				{
+					if (SelectionSet->Num() > 0)
+					{
+						KeyHandles = SelectionSet->AsArray();
+						SelectedKeyPositions.SetNum(KeyHandles.Num());
+						CurveModel->GetKeyPositions(KeyHandles, SelectedKeyPositions);
+						for (FKeyPosition &Key : SelectedKeyPositions)
+						{
+							Key.OutputValue = DefaultValue;
+						}
+						CurveModel->SetKeyPositions(KeyHandles, SelectedKeyPositions);
+					}
+				}
+			}
+		}
+	}
+}
+
+
+void SInteractiveCurveEditorView::AddKeyAtScrubTime(bool bUseSelection)
 {
 	TSharedPtr<FCurveEditor> CurveEditor = WeakCurveEditor.Pin();
 	if (!CurveEditor.IsValid())
@@ -2086,13 +2202,16 @@ void SInteractiveCurveEditorView::AddKeyAtScrubTime(TSet<FCurveModelID> ForCurve
 	}
 
 	TSet<FCurveModelID> CurvesToAddTo;
-	if (ForCurves.Num() == 0)
+	if (bUseSelection == false)
 	{
 		CurvesToAddTo = CurveEditor->GetEditedCurves();
 	}
 	else
 	{
-		CurvesToAddTo = ForCurves;
+		for (const auto& Pair : CurveEditor->GetSelection().GetAll())
+		{
+			CurvesToAddTo.Add(Pair.Key);
+		}
 	}
 
 	// If they don't have a time slider controller then we fall back to using mouse position.

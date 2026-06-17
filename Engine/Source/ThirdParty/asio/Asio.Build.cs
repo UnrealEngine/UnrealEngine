@@ -9,14 +9,28 @@ public class Asio : ModuleRules
 
 	public Asio(ReadOnlyTargetRules Target) : base(Target)
 	{
-		Type = ModuleType.External;
-
 		string AsioPath = Path.Combine(Target.UEThirdPartySourceDirectory, "asio", Version);
+		string AsioMoudulePath = Path.Combine(Target.UEThirdPartySourceDirectory, "asio/Public");
 
 		PublicSystemIncludePaths.Add(AsioPath);
+		PublicSystemIncludePaths.Add(AsioMoudulePath);
+		
+		PrivateDependencyModuleNames.Add("Core");
+
+		if (Target.bCompileAsioSSLSupport)
+		{
+			PublicDependencyModuleNames.Add("OpenSSL");
+			PublicDefinitions.Add("WITH_ASIO_SSL_SUPPORT=1");
+		}
+		else
+		{
+			PublicDefinitions.Add("WITH_ASIO_SSL_SUPPORT=0");
+		}
 
 		PublicDefinitions.AddRange([
 			"ASIO_SEPARATE_COMPILATION",
+			"ASIO_SOURCE",
+			"ASIO_DYN_LINK",
 			"ASIO_STANDALONE",
 			"ASIO_NO_EXCEPTIONS",
 			"ASIO_NO_TYPEID",
@@ -34,6 +48,7 @@ public class Asio : ModuleRules
 			//"ASIO_HAS_STD_THREAD",
 			"ASIO_HAS_STD_TYPE_TRAITS",
 		]);
+
 	}
 }
 

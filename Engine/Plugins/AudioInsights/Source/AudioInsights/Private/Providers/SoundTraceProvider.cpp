@@ -8,10 +8,6 @@
 #include "Trace/Analyzer.h"
 #include "TraceServices/Model/AnalysisSession.h"
 
-#if !WITH_EDITOR
-#include "Common/PagedArray.h"
-#endif // !WITH_EDITOR
-
 #define LOCTEXT_NAMESPACE "AudioInsights"
 
 namespace UE::Audio::Insights
@@ -89,48 +85,6 @@ namespace UE::Audio::Insights
 			OutDataRange.Push({ Msg.Timestamp, DataPoint });
 		}
 
-#if !WITH_EDITOR
-		template<typename T>
-		void CacheStandaloneParameterEntry(const T& Msg, TraceServices::TPagedArray<T>& OutCachedMessages)
-		{
-			// When loading in trace files, we very occasionally can get parameter messages out of order
-			// In these situations we drop the one message that was sent out of sync
-			if (OutCachedMessages.Num() == 0 || Msg.Timestamp >= OutCachedMessages.Last().Timestamp)
-			{
-				OutCachedMessages.EmplaceBack(Msg);
-			}
-		}
-
-		struct PlayOrderPair
-		{
-			uint32 ActiveSoundPlayOrderID = static_cast<uint32>(INDEX_NONE);
-			uint32 WaveInstancePlayOrderID = static_cast<uint32>(INDEX_NONE);
-		};
-
-		void CollectPlayOrderPairsRecursive(const TSharedPtr<IDashboardDataTreeViewEntry>& Entry, TArray<PlayOrderPair>& OutPlayOrderArray)
-		{
-			using namespace FSoundTraceProviderPrivate;
-
-			if (!Entry.IsValid())
-			{
-				return;
-			}
-
-			const FSoundDashboardEntry& SoundEntry = CastEntry(*Entry);
-			const PlayOrderPair PlayOrderPair { SoundEntry.ActiveSoundPlayOrder, SoundEntry.WaveInstancePlayOrder };
-
-			if (PlayOrderPair.WaveInstancePlayOrderID != INDEX_NONE || PlayOrderPair.ActiveSoundPlayOrderID != INDEX_NONE)
-			{
-				OutPlayOrderArray.Add(PlayOrderPair);
-			}
-
-			for (const TSharedPtr<IDashboardDataTreeViewEntry>& Child : SoundEntry.Children)
-			{
-				CollectPlayOrderPairsRecursive(Child, OutPlayOrderArray);
-			}
-		}
-#endif // !WITH_EDITOR
-
 		//////////////////////////////////////////////////////////////////////////////////////////////////////////////
 		// Finds an Active Sound entry inside a Category entry
 		void FindActiveSoundEntryInCategory(const TSharedPtr<FSoundDashboardEntry>* CategoryEntry, const uint32 ActiveSoundPlayOrder, TSharedPtr<FSoundDashboardEntry>& OutActiveSoundEntry)
@@ -185,34 +139,6 @@ namespace UE::Audio::Insights
 
 			return nullptr;
 		}
-
-#if !WITH_EDITOR
-		template<typename T>
-		void IterateOverRange(const TraceServices::TPagedArray<T>& InCachedMessages, const double Start, const double End, TFunctionRef<void(const T& Message)> OnMessageFunc)
-		{
-			if (InCachedMessages.Num() == 0)
-			{
-				return;
-			}
-
-			const int32 ClosestMessageToTimeStampIndex = TraceServices::PagedArrayAlgo::BinarySearchClosestBy(InCachedMessages, Start, [](const T& Msg) { return Msg.Timestamp; });
-			
-			for (auto It = InCachedMessages.GetIteratorFromItem(ClosestMessageToTimeStampIndex); It != InCachedMessages.end(); ++It)
-			{
-				if (It->Timestamp > End)
-				{
-					break;
-				}
-
-				if (It->Timestamp < Start)
-				{
-					continue;
-				}
-
-				OnMessageFunc(*It);
-			}
-		}
-#endif // !WITH_EDITOR
 	}
 
 	FSoundTraceProvider::FSoundTraceProvider()
@@ -281,134 +207,80 @@ namespace UE::Audio::Insights
 				{
 					case RouteId_ActiveSoundStart:
 					{
-#if WITH_EDITOR
 						CacheMessage<FSoundStartMessage>(Context, Messages.ActiveSoundStartMessages);
-#else
-						Messages.ActiveSoundStartMessages.Enqueue(FSoundStartMessage{ Context });
-#endif // WITH_EDITOR
 						break;
 					}
 
 					case RouteId_SoundWaveStart:
 					{
-#if WITH_EDITOR
 						CacheMessage<FSoundWaveStartMessage>(Context, Messages.SoundWaveStartMessages);
-#else
-						Messages.SoundWaveStartMessages.Enqueue(FSoundWaveStartMessage(Context));
-#endif // WITH_EDITOR
 						break;
 					}
 
 					case RouteId_SoundIsAlivePing:
 					{
-#if WITH_EDITOR
 						CacheMessage<FSoundIsAlivePingMessage>(Context, Messages.ActiveSoundIsAlivePingMessages);
-#else
-						Messages.ActiveSoundIsAlivePingMessages.Enqueue(FSoundIsAlivePingMessage(Context));
-#endif // WITH_EDITOR
 						break;
 					}
 
 					case RouteId_SoundWaveIsAlivePing:
 					{
-#if WITH_EDITOR
 						CacheMessage<FSoundWaveIsAlivePingMessage>(Context, Messages.SoundWaveIsAlivePingMessages);
-#else
-						Messages.SoundWaveIsAlivePingMessages.Enqueue(FSoundWaveIsAlivePingMessage(Context));
-#endif // WITH_EDITOR
 						break;
 					}
 
 					case RouteId_Stop:
 					{
-#if WITH_EDITOR
 						CacheMessage<FSoundStopMessage>(Context, Messages.StopMessages);
-#else
-						Messages.StopMessages.Enqueue(FSoundStopMessage{ Context });
-#endif // WITH_EDITOR
 						break;
 					}
 
 					case RouteId_Priority:
 					{
-#if WITH_EDITOR
 						CacheMessage<FSoundPriorityMessage>(Context, Messages.PriorityMessages);
-#else
-						Messages.PriorityMessages.Enqueue(FSoundPriorityMessage{ Context });
-#endif // WITH_EDITOR
 						break;
 					}
 
 					case RouteId_Distance:
 					{
-#if WITH_EDITOR
 						CacheMessage<FSoundDistanceMessage>(Context, Messages.DistanceMessages);
-#else
-						Messages.DistanceMessages.Enqueue(FSoundDistanceMessage{ Context });
-#endif // WITH_EDITOR
 						break;
 					}
 
 					case RouteId_DistanceAttenuation:
 					{
-#if WITH_EDITOR
 						CacheMessage<FSoundDistanceAttenuationMessage>(Context, Messages.DistanceAttenuationMessages);
-#else
-						Messages.DistanceAttenuationMessages.Enqueue(FSoundDistanceAttenuationMessage{ Context });
-#endif // WITH_EDITOR
 						break;
 					}
 
 					case RouteId_Filters:
 					{
-#if WITH_EDITOR
 						CacheMessage<FSoundLPFFreqMessage>(Context, Messages.LPFFreqMessages);
 						CacheMessage<FSoundHPFFreqMessage>(Context, Messages.HPFFreqMessages);
-#else
-						Messages.LPFFreqMessages.Enqueue(FSoundLPFFreqMessage{ Context });
-						Messages.HPFFreqMessages.Enqueue(FSoundHPFFreqMessage{ Context });
-#endif // WITH_EDITOR
-
 						break;
 					}
 
 					case RouteId_Amplitude:
 					{
-#if WITH_EDITOR
 						CacheMessage<FSoundEnvelopeMessage>(Context, Messages.AmplitudeMessages);
-#else
-						Messages.AmplitudeMessages.Enqueue(FSoundEnvelopeMessage{ Context });
-#endif // WITH_EDITOR
 						break;
 					}
 
 					case RouteId_Volume:
 					{
-#if WITH_EDITOR
 						CacheMessage<FSoundVolumeMessage>(Context, Messages.VolumeMessages);
-#else
-						Messages.VolumeMessages.Enqueue(FSoundVolumeMessage{ Context });
-#endif // WITH_EDITOR
 						break;
 					}
 
 					case RouteId_Pitch:
 					{
-#if WITH_EDITOR
 						CacheMessage<FSoundPitchMessage>(Context, Messages.PitchMessages);
-#else
-						Messages.PitchMessages.Enqueue(FSoundPitchMessage{ Context });
-#endif // WITH_EDITOR
 						break;
 					}
 
 					case RouteId_RelativeRenderCost:
 					{
-#if WITH_EDITOR
 						CacheMessage<FSoundRelativeRenderCostMessage>(Context, Messages.RelativeRenderCostMessages);
-#else
-						Messages.RelativeRenderCostMessages.Enqueue(FSoundRelativeRenderCostMessage{ Context });
-#endif // WITH_EDITOR
 						break;
 					}
 
@@ -453,16 +325,11 @@ namespace UE::Audio::Insights
 		EntriesTimingOut.Empty();
 		SoundsStoppedBeforeStart.Empty();
 		PlottingSoundEntries.Empty();
+		PlottingEntryColors.Empty();
+		PinnedSoundEntries.Empty();
 
 		return new FSoundTraceAnalyzer(AsShared(), InSession);
 	}
-
-#if !WITH_EDITOR
-	void FSoundTraceProvider::InitSessionCachedMessages(TraceServices::IAnalysisSession& InSession)
-	{
-		SessionCachedMessages = MakeUnique<FSoundSessionCachedMessages>(InSession);
-	}
-#endif // !WITH_EDITOR
 
 	bool FSoundTraceProvider::ProcessMessages()
 	{
@@ -533,7 +400,10 @@ namespace UE::Audio::Insights
 				ActiveSoundEntryRef.bIsPlotActive = true;
 			}
 
+			RestoreCachedStateForEntry(ActiveSoundEntryRef);
+
 			ActiveSoundEntryRef.ActorLabel = FText::FromString(*Msg.ActorLabel);
+			ActiveSoundEntryRef.AudioComponentName = FText::FromString(*Msg.AudioComponentName);
 		};
 
 
@@ -565,11 +435,14 @@ namespace UE::Audio::Insights
 			SoundWaveEntry->CategoryName = FText::FromString(FSoundTraceProviderPrivate::GetEntryTypeDisplayName(Msg.EntryType));
 			SoundWaveEntry->PinnedEntryType = (*OutActiveSoundEntry)->PinnedEntryType;
 			SoundWaveEntry->ActorLabel = FText::FromString(*Msg.ActorLabel);
+			SoundWaveEntry->AudioComponentName = FText::FromString(*Msg.AudioComponentName);
 
 			if (PlottingSoundEntries.Contains(SoundWaveEntry->GetEntryID()))
 			{
 				SoundWaveEntry->bIsPlotActive = true;
 			}
+
+			RestoreCachedStateForEntry(*SoundWaveEntry);
 
 			(*OutActiveSoundEntry)->Children.Add(SoundWaveEntry);
 		};
@@ -579,52 +452,24 @@ namespace UE::Audio::Insights
 		[this, &ProcessStartMessage](const FSoundStartMessage& Msg, const TSharedPtr<FSoundDashboardEntry>* OutActiveSoundEntry)
 		{
 			ProcessStartMessage(Msg, OutActiveSoundEntry);
-
-#if !WITH_EDITOR
-			if (SessionCachedMessages.IsValid())
-			{
-				SessionCachedMessages->StartCachedMessages.EmplaceBack(Msg);
-			}
-#endif // !WITH_EDITOR
 		});
 
 		ProcessMessageQueue<FSoundWaveStartMessage>(TraceMessages.SoundWaveStartMessages, GetActiveSoundEntryFromSoundWaveStartMessage,
 		[this, &ProcessSoundWaveStartMessage](const FSoundWaveStartMessage& Msg, const TSharedPtr<FSoundDashboardEntry>* OutActiveSoundEntry)
 		{
 			ProcessSoundWaveStartMessage(Msg, OutActiveSoundEntry);
-
-#if !WITH_EDITOR
-			if (SessionCachedMessages.IsValid())
-			{
-				SessionCachedMessages->SoundWaveStartCachedMessages.EmplaceBack(Msg);
-			}
-#endif // !WITH_EDITOR
 		});
 
 		ProcessMessageQueue<FSoundIsAlivePingMessage>(TraceMessages.ActiveSoundIsAlivePingMessages, CreateAndGetActiveSoundEntryFromPingIfNotFound,
 		[this, &ProcessStartMessage](const FSoundIsAlivePingMessage& Msg, const TSharedPtr<FSoundDashboardEntry>* OutActiveSoundEntry)
 		{
 			ProcessStartMessage(Msg, OutActiveSoundEntry);
-
-#if !WITH_EDITOR
-			if (SessionCachedMessages.IsValid())
-			{
-				SessionCachedMessages->SoundIsAlivePingCachedMessages.EmplaceBack(Msg);
-			}
-#endif // !WITH_EDITOR
 		});
 
 		ProcessMessageQueue<FSoundWaveIsAlivePingMessage>(TraceMessages.SoundWaveIsAlivePingMessages, GetActiveSoundEntryFromSoundWaveStartMessage,
 		[this, &ProcessSoundWaveStartMessage](const FSoundWaveIsAlivePingMessage& Msg, const TSharedPtr<FSoundDashboardEntry>* OutActiveSoundEntry)
 		{
 			ProcessSoundWaveStartMessage(Msg, OutActiveSoundEntry);
-			
-#if !WITH_EDITOR
-			if (SessionCachedMessages.IsValid())
-			{
-				SessionCachedMessages->SoundWaveIsAlivePingCachedMessages.EmplaceBack(Msg);
-			}
-#endif //! WITH_EDITOR
 		});
 
 		TArray<int32, TInlineAllocator<64>> EntriesWithPoppedDataPoints;
@@ -637,13 +482,6 @@ namespace UE::Audio::Insights
 			{
 				return;
 			}
-
-#if !WITH_EDITOR
-			if (SessionCachedMessages.IsValid())
-			{
-				CacheStandaloneParameterEntry(Msg, SessionCachedMessages->PriorityCachedMessages);
-			}
-#endif // !WITH_EDITOR
 
 			FSoundTraceProviderPrivate::UpdateParameterEntry(Msg, Msg.Priority, SoundEntry->PriorityDataPoint, SoundEntry->PriorityDataRange, EntriesWithPoppedDataPoints);
 		});
@@ -658,13 +496,6 @@ namespace UE::Audio::Insights
 				return;
 			}
 
-#if !WITH_EDITOR
-			if (SessionCachedMessages.IsValid())
-			{
-				CacheStandaloneParameterEntry(Msg, SessionCachedMessages->DistanceCachedMessages);
-			}
-#endif // !WITH_EDITOR
-
 			FSoundTraceProviderPrivate::UpdateParameterEntry(Msg, Msg.Distance, SoundEntry->DistanceDataPoint, SoundEntry->DistanceDataRange, EntriesWithPoppedDataPoints);
 		});
 		EntriesWithPoppedDataPoints.Reset();
@@ -677,13 +508,6 @@ namespace UE::Audio::Insights
 			{
 				return;
 			}
-
-#if !WITH_EDITOR
-			if (SessionCachedMessages.IsValid())
-			{
-				CacheStandaloneParameterEntry(Msg, SessionCachedMessages->DistanceAttenuationCachedMessages);
-			}
-#endif // !WITH_EDITOR
 
 			FSoundTraceProviderPrivate::UpdateParameterEntry(Msg, Msg.DistanceAttenuation, SoundEntry->DistanceAttenuationDataPoint, SoundEntry->DistanceAttenuationDataRange, EntriesWithPoppedDataPoints);
 		});
@@ -698,13 +522,6 @@ namespace UE::Audio::Insights
 				return;
 			}
 
-#if !WITH_EDITOR
-			if (SessionCachedMessages.IsValid())
-			{
-				CacheStandaloneParameterEntry(Msg, SessionCachedMessages->LPFFreqCachedMessages);
-			}
-#endif // !WITH_EDITOR
-
 			FSoundTraceProviderPrivate::UpdateParameterEntry(Msg, Msg.LPFFrequency, SoundEntry->LPFFreqDataPoint, SoundEntry->LPFFreqDataRange, EntriesWithPoppedDataPoints);
 		});
 		EntriesWithPoppedDataPoints.Reset();
@@ -717,13 +534,6 @@ namespace UE::Audio::Insights
 			{
 				return;
 			}
-
-#if !WITH_EDITOR
-			if (SessionCachedMessages.IsValid())
-			{
-				CacheStandaloneParameterEntry(Msg, SessionCachedMessages->HPFFreqCachedMessages);
-			}
-#endif // !WITH_EDITOR
 
 			FSoundTraceProviderPrivate::UpdateParameterEntry(Msg, Msg.HPFFrequency, SoundEntry->HPFFreqDataPoint, SoundEntry->HPFFreqDataRange, EntriesWithPoppedDataPoints);
 		});
@@ -738,13 +548,6 @@ namespace UE::Audio::Insights
 				return;
 			}
 
-#if !WITH_EDITOR
-			if (SessionCachedMessages.IsValid())
-			{
-				CacheStandaloneParameterEntry(Msg, SessionCachedMessages->AmplitudeCachedMessages);
-			}
-#endif // !WITH_EDITOR
-
 			FSoundTraceProviderPrivate::UpdateParameterEntry(Msg, Msg.Envelope, SoundEntry->AmplitudeDataPoint, SoundEntry->AmplitudeDataRange, EntriesWithPoppedDataPoints);
 		});
 		EntriesWithPoppedDataPoints.Reset();
@@ -757,13 +560,6 @@ namespace UE::Audio::Insights
 			{
 				return;
 			}
-
-#if !WITH_EDITOR
-			if (SessionCachedMessages.IsValid())
-			{
-				CacheStandaloneParameterEntry(Msg, SessionCachedMessages->VolumeCachedMessages);
-			}
-#endif // !WITH_EDITOR
 
 			FSoundTraceProviderPrivate::UpdateParameterEntry(Msg, Msg.Volume, SoundEntry->VolumeDataPoint, SoundEntry->VolumeDataRange, EntriesWithPoppedDataPoints);
 		});
@@ -778,13 +574,6 @@ namespace UE::Audio::Insights
 				return;
 			}
 
-#if !WITH_EDITOR
-			if (SessionCachedMessages.IsValid())
-			{
-				CacheStandaloneParameterEntry(Msg, SessionCachedMessages->PitchCachedMessages);
-			}
-#endif // !WITH_EDITOR
-
 			FSoundTraceProviderPrivate::UpdateParameterEntry(Msg, Msg.Pitch, SoundEntry->PitchDataPoint, SoundEntry->PitchDataRange, EntriesWithPoppedDataPoints);
 		});
 		EntriesWithPoppedDataPoints.Reset();
@@ -798,13 +587,6 @@ namespace UE::Audio::Insights
 				return;
 			}
 
-#if !WITH_EDITOR
-			if (SessionCachedMessages.IsValid())
-			{
-				CacheStandaloneParameterEntry(Msg, SessionCachedMessages->RelativeRenderCostCachedMessages);
-			}
-#endif // !WITH_EDITOR
-
 			FSoundTraceProviderPrivate::UpdateParameterEntry(Msg, Msg.RelativeRenderCost, SoundEntry->RelativeRenderCostDataPoint, SoundEntry->RelativeRenderCostDataRange, EntriesWithPoppedDataPoints);
 		});
 		EntriesWithPoppedDataPoints.Reset();
@@ -812,13 +594,6 @@ namespace UE::Audio::Insights
 		ProcessMessageQueue<FSoundStopMessage>(TraceMessages.StopMessages, GetSoundEntryFromStopMessage,
 		[this](const FSoundStopMessage& Msg, const TSharedPtr<FSoundDashboardEntry>* OutActiveSoundEntry)
 		{
-#if !WITH_EDITOR
-			if (SessionCachedMessages.IsValid())
-			{
-				SessionCachedMessages->StopCachedMessages.EmplaceBack(Msg);
-			}
-#endif // !WITH_EDITOR
-
 			if (OutActiveSoundEntry && OutActiveSoundEntry->IsValid())
 			{
 				if ((*OutActiveSoundEntry)->Timestamp < Msg.Timestamp)
@@ -1179,24 +954,20 @@ namespace UE::Audio::Insights
 	{
 		using namespace FSoundTraceProviderPrivate;
 
-#if !WITH_EDITOR
-		if (!SessionCachedMessages.IsValid())
-		{
-			return;
-		}
-#endif // !WITH_EDITOR
-
 		auto InitActiveSoundEntry = [this](const FSoundStartMessage& Msg, FSoundDashboardEntry& OutActiveSoundEntry)
 		{
 			OutActiveSoundEntry.SetName(*Msg.Name);
 			OutActiveSoundEntry.EntryType = Msg.EntryType;
 			OutActiveSoundEntry.bForceKeepEntryAlive = false;
 			OutActiveSoundEntry.ActorLabel = FText::FromString(*Msg.ActorLabel);
+			OutActiveSoundEntry.AudioComponentName = FText::FromString(*Msg.AudioComponentName);
 
 			if (!OutActiveSoundEntry.bIsPlotActive)
 			{
 				OutActiveSoundEntry.bIsPlotActive = PlottingSoundEntries.Contains(OutActiveSoundEntry.GetEntryID());
 			}
+
+			RestoreCachedStateForEntry(OutActiveSoundEntry);
 		};
 
 		auto CreateChildEntry = [this](const FSoundWaveStartMessage& Msg, const TSharedPtr<FSoundDashboardEntry>& OutParentSoundEntry)
@@ -1208,6 +979,7 @@ namespace UE::Audio::Insights
 			ChildEntry->Timestamp = Msg.Timestamp;
 			ChildEntry->SetName(*Msg.Name);
 			ChildEntry->ActorLabel = FText::FromString(*Msg.ActorLabel);
+			ChildEntry->AudioComponentName = FText::FromString(*Msg.AudioComponentName);
 			ChildEntry->EntryType = Msg.EntryType;
 			ChildEntry->bForceKeepEntryAlive = false;
 
@@ -1215,6 +987,8 @@ namespace UE::Audio::Insights
 			{
 				ChildEntry->bIsPlotActive = PlottingSoundEntries.Contains(ChildEntry->GetEntryID());
 			}
+
+			RestoreCachedStateForEntry(*ChildEntry);
 
 			OutParentSoundEntry->Children.Add(ChildEntry);
 		};
@@ -1224,11 +998,17 @@ namespace UE::Audio::Insights
 			for (const auto& [EntryType, SoundDashboardEntry] : DeviceData)
 			{
 				CacheIsPlottingFlagRecursive(SoundDashboardEntry);
+				CachePinnedFlagRecursive(SoundDashboardEntry);
 			}
 		}
 
 		TSet<uint32> AliveActiveSoundIDs;
 		TSet<uint32> AliveWaveInstanceIDs;
+
+		// IsAlive pings are sent every second - therefore we should only need to check for alive nodes from the last second
+		// Double this to 2s to ensure we do catch all alive sounds
+		constexpr double MaxLookbackTime = 2.0;
+		const double RangeCheckStart = FMath::Max(TimeMarker - MaxLookbackTime, 0.0);
 
 		// Collect all the start messages registered until this point in time
 		auto ProcessStartMessage = [this, &AliveActiveSoundIDs, &InitActiveSoundEntry](const FSoundStartMessage& StartCachedMessage)
@@ -1245,25 +1025,12 @@ namespace UE::Audio::Insights
 			InitActiveSoundEntry(StartCachedMessage, *ActiveSoundEntry);
 		};
 
-#if WITH_EDITOR
 		const FAudioInsightsCacheManager& CacheManager = FAudioInsightsModule::GetChecked().GetCacheManager();
-		CacheManager.IterateTo<FSoundStartMessage>(SoundMessageNames::SoundStart, TimeMarker, [&ProcessStartMessage](const FSoundStartMessage& StartCachedMessage)
+		CacheManager.IterateOverRange<FSoundStartMessage>(SoundMessageNames::SoundStart, RangeCheckStart, TimeMarker, [&ProcessStartMessage](const FSoundStartMessage& StartCachedMessage)
 		{
 			ProcessStartMessage(StartCachedMessage);
 		});
-#else
-		for (const FSoundStartMessage& StartCachedMessage : SessionCachedMessages->StartCachedMessages)
-		{
-			if (StartCachedMessage.Timestamp > TimeMarker)
-			{
-				break;
-			}
-
-			ProcessStartMessage(StartCachedMessage);
-		}
-#endif // WITH_EDITOR
 			
-
 		// Collect all the is alive ping messages registered until this point in time
 		auto ProcessSoundIsAlivePingMessage = [this, &AliveActiveSoundIDs, &InitActiveSoundEntry](const FSoundIsAlivePingMessage& IsAlivePingCachedMessage)
 		{
@@ -1280,22 +1047,10 @@ namespace UE::Audio::Insights
 			InitActiveSoundEntry(IsAlivePingCachedMessage, *ActiveSoundEntry);
 		};
 
-#if WITH_EDITOR
-		CacheManager.IterateTo<FSoundIsAlivePingMessage>(SoundMessageNames::SoundIsAlivePing, TimeMarker, [&ProcessSoundIsAlivePingMessage](const FSoundIsAlivePingMessage& IsAlivePingCachedMessage)
+		CacheManager.IterateOverRange<FSoundIsAlivePingMessage>(SoundMessageNames::SoundIsAlivePing, RangeCheckStart, TimeMarker, [&ProcessSoundIsAlivePingMessage](const FSoundIsAlivePingMessage& IsAlivePingCachedMessage)
 		{
 			ProcessSoundIsAlivePingMessage(IsAlivePingCachedMessage);
 		});
-#else
-		for (const FSoundIsAlivePingMessage& IsAlivePingCachedMessage : SessionCachedMessages->SoundIsAlivePingCachedMessages)
-		{
-			if (IsAlivePingCachedMessage.Timestamp > TimeMarker)
-			{
-				break;
-			}
-
-			ProcessSoundIsAlivePingMessage(IsAlivePingCachedMessage);
-		}
-#endif // WITH_EDITOR
 
 		////////////////////////////////////////
 		// Add all soundwave start messages registered until this point in time 
@@ -1325,22 +1080,10 @@ namespace UE::Audio::Insights
 			CreateChildEntry(SoundWaveStartCachedMessage, ParentSoundEntryReturn);
 		};
 
-#if WITH_EDITOR
-		CacheManager.IterateTo<FSoundWaveStartMessage>(SoundMessageNames::SoundWaveStart, TimeMarker, [&ProcessSoundWaveStartMessage](const FSoundWaveStartMessage& SoundWaveStartCachedMessage)
+		CacheManager.IterateOverRange<FSoundWaveStartMessage>(SoundMessageNames::SoundWaveStart, RangeCheckStart, TimeMarker, [&ProcessSoundWaveStartMessage](const FSoundWaveStartMessage& SoundWaveStartCachedMessage)
 		{
 			ProcessSoundWaveStartMessage(SoundWaveStartCachedMessage);
 		});
-#else
-		for (const FSoundWaveStartMessage& SoundWaveStartCachedMessage : SessionCachedMessages->SoundWaveStartCachedMessages)
-		{
-			if (SoundWaveStartCachedMessage.Timestamp > TimeMarker)
-			{
-				break;
-			}
-
-			ProcessSoundWaveStartMessage(SoundWaveStartCachedMessage);
-		}
-#endif // WITH_EDITOR
 
 		////////////////////////////////////////
 		// Add all soundwave ping messages registered until this point in time 
@@ -1371,22 +1114,10 @@ namespace UE::Audio::Insights
 			CreateChildEntry(SoundWaveIsAlivePingCachedMessage, ParentSoundIsAlivePingEntryReturn);
 		};
 
-#if WITH_EDITOR
-		CacheManager.IterateTo<FSoundWaveIsAlivePingMessage>(SoundMessageNames::SoundWaveIsAlivePing, TimeMarker, [&ProcessSoundWaveIsAlivePingMessage](const FSoundWaveIsAlivePingMessage& SoundWaveIsAlivePingCachedMessage)
+		CacheManager.IterateOverRange<FSoundWaveIsAlivePingMessage>(SoundMessageNames::SoundWaveIsAlivePing, RangeCheckStart, TimeMarker, [&ProcessSoundWaveIsAlivePingMessage](const FSoundWaveIsAlivePingMessage& SoundWaveIsAlivePingCachedMessage)
 		{
 			ProcessSoundWaveIsAlivePingMessage(SoundWaveIsAlivePingCachedMessage);
 		});
-#else
-		for (const FSoundWaveIsAlivePingMessage& SoundWaveIsAlivePingCachedMessage : SessionCachedMessages->SoundWaveIsAlivePingCachedMessages)
-		{
-			if (SoundWaveIsAlivePingCachedMessage.Timestamp > TimeMarker)
-			{
-				break;
-			}
-
-			ProcessSoundWaveIsAlivePingMessage(SoundWaveIsAlivePingCachedMessage);
-		}
-#endif // WITH_EDITOR
 
 		// Selectively remove start messages collected in the step above by knowing which sounds were stopped.
 		// With this we will know what are the active sounds at this point in time.
@@ -1438,22 +1169,11 @@ namespace UE::Audio::Insights
 				}
 			}
 		};
-#if WITH_EDITOR
-		CacheManager.IterateTo<FSoundStopMessage>(SoundMessageNames::SoundStop, TimeMarker, [&ProcessSoundStopMessageMessage](const FSoundStopMessage& StopCachedMessage)
+
+		CacheManager.IterateOverRange<FSoundStopMessage>(SoundMessageNames::SoundStop, RangeCheckStart, TimeMarker, [&ProcessSoundStopMessageMessage](const FSoundStopMessage& StopCachedMessage)
 		{
 			ProcessSoundStopMessageMessage(StopCachedMessage);
 		});
-#else
-		for (const FSoundStopMessage& StopCachedMessage : SessionCachedMessages->StopCachedMessages)
-		{
-			if (StopCachedMessage.Timestamp > TimeMarker)
-			{
-				break;
-			}
-
-			ProcessSoundStopMessageMessage(StopCachedMessage);
-		}
-#endif // WITH_EDITOR
 
 		TArray<uint32> ActiveSoundPlayOrderArray;
 		ActiveSoundToEntryKeysMap.GetKeys(ActiveSoundPlayOrderArray);
@@ -1500,11 +1220,7 @@ namespace UE::Audio::Insights
 			}
 		}
 
-#if WITH_EDITOR
 		CollectParamsForTimestamp(CacheManager, TimeMarker);
-#else
-		CollectParamsForTimestamp(TimeMarker);
-#endif // WITH_EDITOR
 
 		// Call parent method to update LastMessageId
 		FTraceProviderBase::OnTimingViewTimeMarkerChanged(TimeMarker);
@@ -1517,17 +1233,14 @@ namespace UE::Audio::Insights
 			for (const auto& [EntryType, SoundDashboardEntry] : DeviceData)
 			{
 				CacheIsPlottingFlagRecursive(SoundDashboardEntry);
+				CachePinnedFlagRecursive(SoundDashboardEntry);
 			}
 		}
 
 		Reset();
 	}
 
-#if WITH_EDITOR
 	void FSoundTraceProvider::CollectParamsForTimestamp(const FAudioInsightsCacheManager& CacheManager, const double TimeMarker)
-#else
-	void FSoundTraceProvider::CollectParamsForTimestamp(const double TimeMarker)
-#endif // WITH_EDITOR
 	{
 		using namespace FSoundTraceProviderPrivate;
 
@@ -1565,21 +1278,12 @@ namespace UE::Audio::Insights
 		const double EndTime = FMath::Max(0.0f, PlottingRange.GetUpperBoundValue() + FAudioInsightsTimingViewExtender::PlottingMarginSeconds);
 
 		// Using ParallelFor to speed-up the cached messages retrieval, using a traditional for loop is unacceptably slower, specially in large traces.
-		ParallelFor(NumMessageTypesToProcess,
-#if WITH_EDITOR
-		[&CacheManager, TimeMarker, StartTime, EndTime, this](const int32 Index)
-#else
-		[TimeMarker, StartTime, EndTime, this](const int32 Index)
-#endif // WITH_EDITOR
+		ParallelFor(NumMessageTypesToProcess, [&CacheManager, TimeMarker, StartTime, EndTime, this](const int32 Index)
 		{
 			switch (static_cast<ESoundParamMessageType>(Index))
 			{
 			case ESoundParamMessageType::Priority:
-#if WITH_EDITOR
 				CacheManager.IterateOverRange<FSoundPriorityMessage>(SoundMessageNames::PriorityParam, StartTime, EndTime, [this, TimeMarker](const FSoundPriorityMessage& Message)
-#else
-				IterateOverRange<FSoundPriorityMessage>(SessionCachedMessages->PriorityCachedMessages, StartTime, EndTime, [this, TimeMarker](const FSoundPriorityMessage& Message)
-#endif // WITH_EDITOR
 				{
 					TSharedPtr<FSoundDashboardEntry> ActiveSoundEntry;
 					GetActiveSoundEntryFromIDs(Message.ActiveSoundPlayOrder, ActiveSoundEntry);
@@ -1601,11 +1305,7 @@ namespace UE::Audio::Insights
 				break;
 
 			case ESoundParamMessageType::Distance:
-#if WITH_EDITOR
 				CacheManager.IterateOverRange<FSoundDistanceMessage>(SoundMessageNames::DistanceParam, StartTime, EndTime, [this, TimeMarker](const FSoundDistanceMessage& Message)
-#else
-				IterateOverRange<FSoundDistanceMessage>(SessionCachedMessages->DistanceCachedMessages, StartTime, EndTime, [this, TimeMarker](const FSoundDistanceMessage& Message)
-#endif // WITH_EDITOR
 				{
 					TSharedPtr<FSoundDashboardEntry> ActiveSoundEntry;
 					GetActiveSoundEntryFromIDs(Message.ActiveSoundPlayOrder, ActiveSoundEntry);
@@ -1627,11 +1327,7 @@ namespace UE::Audio::Insights
 				break;
 
 			case ESoundParamMessageType::DistanceAttenuation:
-#if WITH_EDITOR
 				CacheManager.IterateOverRange<FSoundDistanceAttenuationMessage>(SoundMessageNames::DistanceAttenuationParam, StartTime, EndTime, [this, TimeMarker](const FSoundDistanceAttenuationMessage& Message)
-#else
-				IterateOverRange<FSoundDistanceAttenuationMessage>(SessionCachedMessages->DistanceAttenuationCachedMessages, StartTime, EndTime, [this, TimeMarker](const FSoundDistanceAttenuationMessage& Message)
-#endif // WITH_EDITOR
 				{
 					TSharedPtr<FSoundDashboardEntry> ActiveSoundEntry;
 					GetActiveSoundEntryFromIDs(Message.ActiveSoundPlayOrder, ActiveSoundEntry);
@@ -1653,11 +1349,7 @@ namespace UE::Audio::Insights
 				break;
 
 			case ESoundParamMessageType::LPFFreq:
-#if WITH_EDITOR
 				CacheManager.IterateOverRange<FSoundLPFFreqMessage>(SoundMessageNames::LPFFreqParam, StartTime, EndTime, [this, TimeMarker](const FSoundLPFFreqMessage& Message)
-#else
-				IterateOverRange<FSoundLPFFreqMessage>(SessionCachedMessages->LPFFreqCachedMessages, StartTime, EndTime, [this, TimeMarker](const FSoundLPFFreqMessage& Message)
-#endif // WITH_EDITOR
 				{
 					TSharedPtr<FSoundDashboardEntry> ActiveSoundEntry;
 					GetActiveSoundEntryFromIDs(Message.ActiveSoundPlayOrder, ActiveSoundEntry);
@@ -1679,11 +1371,7 @@ namespace UE::Audio::Insights
 				break;
 
 			case ESoundParamMessageType::HPFFreq:
-#if WITH_EDITOR
 				CacheManager.IterateOverRange<FSoundHPFFreqMessage>(SoundMessageNames::HPFFreqParam, StartTime, EndTime, [this, TimeMarker](const FSoundHPFFreqMessage& Message)
-#else
-				IterateOverRange<FSoundHPFFreqMessage>(SessionCachedMessages->HPFFreqCachedMessages, StartTime, EndTime, [this, TimeMarker](const FSoundHPFFreqMessage& Message)
-#endif // WITH_EDITOR
 				{
 					TSharedPtr<FSoundDashboardEntry> ActiveSoundEntry;
 					GetActiveSoundEntryFromIDs(Message.ActiveSoundPlayOrder, ActiveSoundEntry);
@@ -1705,11 +1393,7 @@ namespace UE::Audio::Insights
 				break;
 
 			case ESoundParamMessageType::Envelope:
-#if WITH_EDITOR
 				CacheManager.IterateOverRange<FSoundEnvelopeMessage>(SoundMessageNames::EnvelopeParam, StartTime, EndTime, [this, TimeMarker](const FSoundEnvelopeMessage& Message)
-#else
-				IterateOverRange<FSoundEnvelopeMessage>(SessionCachedMessages->AmplitudeCachedMessages, StartTime, EndTime, [this, TimeMarker](const FSoundEnvelopeMessage& Message)
-#endif // WITH_EDITOR
 				{
 					TSharedPtr<FSoundDashboardEntry> ActiveSoundEntry;
 					GetActiveSoundEntryFromIDs(Message.ActiveSoundPlayOrder, ActiveSoundEntry);
@@ -1731,11 +1415,7 @@ namespace UE::Audio::Insights
 				break;
 
 			case ESoundParamMessageType::Volume:
-#if WITH_EDITOR
 				CacheManager.IterateOverRange<FSoundVolumeMessage>(SoundMessageNames::VolumeParam, StartTime, EndTime, [this, TimeMarker](const FSoundVolumeMessage& Message)
-#else
-				IterateOverRange<FSoundVolumeMessage>(SessionCachedMessages->VolumeCachedMessages, StartTime, EndTime, [this, TimeMarker](const FSoundVolumeMessage& Message)
-#endif // WITH_EDITOR
 				{
 					TSharedPtr<FSoundDashboardEntry> ActiveSoundEntry;
 					GetActiveSoundEntryFromIDs(Message.ActiveSoundPlayOrder, ActiveSoundEntry);
@@ -1757,11 +1437,7 @@ namespace UE::Audio::Insights
 				break;
 
 			case ESoundParamMessageType::Pitch:
-#if WITH_EDITOR
 				CacheManager.IterateOverRange<FSoundPitchMessage>(SoundMessageNames::PitchParam, StartTime, EndTime, [this, TimeMarker](const FSoundPitchMessage& Message)
-#else
-				IterateOverRange<FSoundPitchMessage>(SessionCachedMessages->PitchCachedMessages, StartTime, EndTime, [this, TimeMarker](const FSoundPitchMessage& Message)
-#endif // WITH_EDITOR
 				{
 					TSharedPtr<FSoundDashboardEntry> ActiveSoundEntry;
 					GetActiveSoundEntryFromIDs(Message.ActiveSoundPlayOrder, ActiveSoundEntry);
@@ -1783,11 +1459,7 @@ namespace UE::Audio::Insights
 				break;
 
 			case ESoundParamMessageType::RelativeRenderCost:
-#if WITH_EDITOR
 				CacheManager.IterateOverRange<FSoundRelativeRenderCostMessage>(SoundMessageNames::RelativeRenderCostParam, StartTime, EndTime, [this, TimeMarker](const FSoundRelativeRenderCostMessage& Message)
-#else
-				IterateOverRange<FSoundRelativeRenderCostMessage>(SessionCachedMessages->RelativeRenderCostCachedMessages, StartTime, EndTime, [this, TimeMarker](const FSoundRelativeRenderCostMessage& Message)
-#endif // WITH_EDITOR
 				{
 					TSharedPtr<FSoundDashboardEntry> ActiveSoundEntry;
 					GetActiveSoundEntryFromIDs(Message.ActiveSoundPlayOrder, ActiveSoundEntry);
@@ -1829,19 +1501,48 @@ namespace UE::Audio::Insights
 
 		FSoundDashboardEntry& SoundEntry = CastEntry(*Entry);
 
-		// Cache the bIsPlotActive flag in case this sound returns in future
+		// Cache the bIsPlotActive flag and the entry color in case this sound returns in future
 		if (SoundEntry.bIsPlotActive)
 		{
 			PlottingSoundEntries.FindOrAdd(SoundEntry.GetEntryID());
+			PlottingEntryColors.Emplace(SoundEntry.GetEntryID(), SoundEntry.GetEntryColor());
 		}
 		else if (PlottingSoundEntries.Contains(SoundEntry.GetEntryID()))
 		{
 			PlottingSoundEntries.Remove(SoundEntry.GetEntryID());
+			PlottingEntryColors.Remove(SoundEntry.GetEntryID());
 		}
 
 		for (const TSharedPtr<IDashboardDataTreeViewEntry>& Child : SoundEntry.Children)
 		{
 			CacheIsPlottingFlagRecursive(Child);
+		}
+	}
+
+	void FSoundTraceProvider::CachePinnedFlagRecursive(const TSharedPtr<IDashboardDataTreeViewEntry>& Entry)
+	{
+		using namespace FSoundTraceProviderPrivate;
+
+		if (!Entry.IsValid())
+		{
+			return;
+		}
+
+		FSoundDashboardEntry& SoundEntry = CastEntry(*Entry);
+
+		// Cache the PinnedEntryType=HiddenOriginalEntry flag in case this sound returns in future
+		if (SoundEntry.PinnedEntryType == FSoundDashboardEntry::EPinnedEntryType::HiddenOriginalEntry)
+		{
+			PinnedSoundEntries.FindOrAdd(SoundEntry.GetEntryID());
+		}
+		else if (PinnedSoundEntries.Contains(SoundEntry.GetEntryID()))
+		{
+			PinnedSoundEntries.Remove(SoundEntry.GetEntryID());
+		}
+
+		for (const TSharedPtr<IDashboardDataTreeViewEntry>& Child : SoundEntry.Children)
+		{
+			CachePinnedFlagRecursive(Child);
 		}
 	}
 
@@ -1865,5 +1566,19 @@ namespace UE::Audio::Insights
 		}
 	}
 
+	void FSoundTraceProvider::RestoreCachedStateForEntry(FSoundDashboardEntry& OutEntry)
+	{
+		const uint64 EntryID = OutEntry.GetEntryID();
+
+		if (const FLinearColor* const CachedColor = PlottingEntryColors.Find(EntryID))
+		{
+			OutEntry.SetEntryColor(*CachedColor);
+		}
+
+		if (OutEntry.PinnedEntryType == FSoundDashboardEntry::EPinnedEntryType::None && PinnedSoundEntries.Contains(EntryID))
+		{
+			OutEntry.PinnedEntryType = FSoundDashboardEntry::EPinnedEntryType::HiddenOriginalEntry;
+		}
+	}
 } // namespace UE::Audio::Insights
 #undef LOCTEXT_NAMESPACE

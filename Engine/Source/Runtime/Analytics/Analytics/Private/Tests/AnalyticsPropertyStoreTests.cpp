@@ -15,16 +15,16 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAnalyticsPropertyStoreAutomationTest, "System.
 
 bool FAnalyticsPropertyStoreAutomationTest::RunTest(const FString& Parameters)
 {
-	static const FString I32Key  = TEXT("MyInt32");
-	static const FString U32Key  = TEXT("MyUInt32");
-	static const FString I64Key  = TEXT("MyIint64");
-	static const FString U64Key  = TEXT("MyUint64");
-	static const FString FltKey  = TEXT("MyFloat");
-	static const FString DblKey  = TEXT("MyDouble");
-	static const FString BoolKey = TEXT("MyBool");
-	static const FString Str1Key = TEXT("MyStr1");
-	static const FString Str2Key = TEXT("MyStr2");
-	static const FString DateKey = TEXT("MyDate");
+	static const FString I32Key  = "MyInt32";
+	static const FString U32Key  = "MyUInt32";
+	static const FString I64Key  = "MyIint64";
+	static const FString U64Key  = "MyUint64";
+	static const FString FltKey  = "MyFloat";
+	static const FString DblKey  = "MyDouble";
+	static const FString BoolKey = "MyBool";
+	static const FString Str1Key = "MyStr1";
+	static const FString Str2Key = "MyStr2";
+	static const FString DateKey = "MyDate";
 
 	int32 Expected_I32 = 10;
 	uint32 Expected_U32 = 20;

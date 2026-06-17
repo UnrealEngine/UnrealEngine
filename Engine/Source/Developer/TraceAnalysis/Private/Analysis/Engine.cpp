@@ -369,14 +369,6 @@ double IAnalyzer::FEventTime::GetBaseDateTimestamp() const
 ////////////////////////////////////////////////////////////////////////////////
 struct FDispatch
 {
-	enum
-	{
-		Flag_Important		= 1 << 0,
-		Flag_MaybeHasAux	= 1 << 1,
-		Flag_NoSync			= 1 << 2,
-		Flag_Definition		= 1 << 3,
-	};
-
 	struct FField
 	{
 		uint32		Hash;
@@ -393,11 +385,17 @@ struct FDispatch
 	uint32			Hash				= 0;
 	uint16			Uid					= 0;
 	uint8			FieldCount			= 0;
-	uint8			Flags				= 0;
+	uint8			Flags				= 0;	// IAnalyzer::EEventFlags
 	uint16			EventSize			= 0;
 	uint16			LoggerNameOffset	= 0;	// From FDispatch ptr
 	uint16			EventNameOffset		= 0;	// From FDispatch ptr
 	FField			Fields[];
+
+	inline bool IsImportant() const  { return (Flags & (uint8)IAnalyzer::EEventFlags::Important) != 0; }
+	inline bool IsNoSync() const     { return (Flags & (uint8)IAnalyzer::EEventFlags::NoSync) != 0; }
+	inline bool IsSync() const       { return (Flags & (uint8)IAnalyzer::EEventFlags::NoSync) == 0; }
+	inline bool IsDefinition() const { return (Flags & (uint8)IAnalyzer::EEventFlags::Definition) != 0; }
+	inline bool MaybeHasAux() const  { return (Flags & (uint8)IAnalyzer::EEventFlags::MaybeHasAux) != 0; }
 };
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -429,10 +427,7 @@ public:
 	void				SetUid(uint16 Uid);
 	void				SetLoggerName(const ANSICHAR* Name, int32 NameSize=-1);
 	void				SetEventName(const ANSICHAR* Name, int32 NameSize=-1);
-	void				SetImportant();
-	void				SetMaybeHasAux();
-	void				SetNoSync();
-	void				SetDefinition();
+	void				SetFlags(IAnalyzer::EEventFlags Flags);
 	FDispatch::FField&	AddField(const ANSICHAR* Name, int32 NameSize, uint16 Size);
 	FDispatch*			Finalize();
 
@@ -503,31 +498,10 @@ void FDispatchBuilder::SetEventName(const ANSICHAR* Name, int32 NameSize)
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-void FDispatchBuilder::SetImportant()
+void FDispatchBuilder::SetFlags(IAnalyzer::EEventFlags Flags)
 {
 	auto* Dispatch = (FDispatch*)(Buffer.GetData());
-	Dispatch->Flags |= FDispatch::Flag_Important;
-}
-
-////////////////////////////////////////////////////////////////////////////////
-void FDispatchBuilder::SetMaybeHasAux()
-{
-	auto* Dispatch = (FDispatch*)(Buffer.GetData());
-	Dispatch->Flags |= FDispatch::Flag_MaybeHasAux;
-}
-
-////////////////////////////////////////////////////////////////////////////////
-void FDispatchBuilder::SetNoSync()
-{
-	auto* Dispatch = (FDispatch*)(Buffer.GetData());
-	Dispatch->Flags |= FDispatch::Flag_NoSync;
-}
-
-////////////////////////////////////////////////////////////////////////////////
-void FDispatchBuilder::SetDefinition()
-{
-	auto* Dispatch = (FDispatch*)(Buffer.GetData());
-	Dispatch->Flags |= FDispatch::Flag_Definition;
+	Dispatch->Flags = (uint8)Flags;
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -577,13 +551,11 @@ uint32 IAnalyzer::FEventTypeInfo::GetId() const
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-#if UE_TRACE_ANALYSIS_DEBUG_API
-uint8 IAnalyzer::FEventTypeInfo::GetFlags() const
+IAnalyzer::EEventFlags IAnalyzer::FEventTypeInfo::GetFlags() const
 {
 	const auto* Inner = (const FDispatch*)this;
-	return Inner->Flags;
+	return static_cast<IAnalyzer::EEventFlags>(Inner->Flags);
 }
-#endif // UE_TRACE_ANALYSIS_DEBUG_API
 
 ////////////////////////////////////////////////////////////////////////////////
 const ANSICHAR* IAnalyzer::FEventTypeInfo::GetName() const
@@ -678,7 +650,7 @@ IAnalyzer::FEventFieldInfo::EType IAnalyzer::FEventFieldInfo::GetType() const
 
 	if (Inner->RefUid != 0)
 	{
-		switch(Inner->Size)
+		switch (Inner->Size)
 		{
 			case sizeof(uint8): return EType::Reference8;
 			case sizeof(uint16): return EType::Reference16;
@@ -704,6 +676,34 @@ IAnalyzer::FEventFieldInfo::EType IAnalyzer::FEventFieldInfo::GetType() const
 	}
 
 	return EType::None;
+}
+
+////////////////////////////////////////////////////////////////////////////////
+uint8 IAnalyzer::FEventFieldInfo::GetTypeSize() const
+{
+	const auto* Inner = (const FDispatch::FField*)this;
+
+	if (Inner->RefUid != 0)
+	{
+		return uint8(Inner->Size);
+	}
+
+	if (Inner->Class == UE::Trace::Protocol0::Field_String)
+	{
+		return 0;
+	}
+
+	if (Inner->SizeAndType > 0)
+	{
+		return uint8(Inner->SizeAndType);
+	}
+
+	if (Inner->SizeAndType < 0)
+	{
+		return uint8(-Inner->SizeAndType);
+	}
+
+	return 0;
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -734,6 +734,13 @@ uint8 IAnalyzer::FEventFieldInfo::GetSize() const
 {
 	const auto* Inner = (const FDispatch::FField*)this;
 	return uint8(Inner->Size);
+}
+
+////////////////////////////////////////////////////////////////////////////////
+uint32 IAnalyzer::FEventFieldInfo::GetRefUid() const
+{
+	const auto* Inner = (const FDispatch::FField*)this;
+	return Inner->RefUid;
 }
 
 
@@ -786,9 +793,9 @@ const void* IAnalyzer::FArrayReader::GetImpl(uint32 Index, int8& SizeAndType) co
 	{
 		return nullptr;
 	}
-
-	SizeAndType = (SizeAndType < 0) ? static_cast<int8>(-SizeAndType) : SizeAndType;
-	return Inner->Data + (Index * SizeAndType);
+	return (SizeAndType < 0) ?
+		Inner->Data + (Index * (-SizeAndType)) :
+		Inner->Data + (Index * SizeAndType);
 }
 
 
@@ -1048,11 +1055,7 @@ uint32 IAnalyzer::FEventData::GetAuxSize() const
 {
 	const auto* Info = (const FEventDataInfo*)this;
 
-	if ((Info->Dispatch.Flags & UE::Trace::FDispatch::Flag_MaybeHasAux) == 0)
-	{
-		return 0;
-	}
-	else
+	if (Info->Dispatch.MaybeHasAux())
 	{
 		uint32 Size = 0;
 		if (Info->AuxCollector)
@@ -1065,6 +1068,10 @@ uint32 IAnalyzer::FEventData::GetAuxSize() const
 		}
 		++Size; // aux terminator
 		return Size;
+	}
+	else
+	{
+		return 0;
 	}
 }
 #endif // UE_TRACE_ANALYSIS_DEBUG_API
@@ -1112,11 +1119,11 @@ uint32 IAnalyzer::FEventData::GetTotalSize(IAnalyzer::EStyle Style, const IAnaly
 	{
 		Size += 1; // uid
 	}
-	else if ((Info->Dispatch.Flags & UE::Trace::FDispatch::Flag_Important) != 0)
+	else if (Info->Dispatch.IsImportant())
 	{
 		Size += 4; // sizeof(UE::Trace::Protocol5::FImportantEventHeader);
 	}
-	else if (Info->Dispatch.Flags & UE::Trace::FDispatch::Flag_NoSync)
+	else if (Info->Dispatch.IsNoSync())
 	{
 		if (ProtocolVersion < 5)
 		{
@@ -1154,7 +1161,7 @@ bool IAnalyzer::FEventData::IsDefinitionImpl(uint32& OutTypeId) const
 {
 	const auto* Info = (const FEventDataInfo*)this;
 	OutTypeId = Info->Dispatch.Uid;
-	return (Info->Dispatch.Flags & FDispatch::Flag_Definition) != 0;
+	return Info->Dispatch.IsDefinition();
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -1287,20 +1294,12 @@ const FTypeRegistry::FTypeInfo* FTypeRegistry::AddVersion4(const void* TraceData
 		NameCursor += Field.NameSize;
 	}
 
-	if (NewEvent.Flags & uint32(Protocol4::EEventFlags::Important))
-	{
-		Builder.SetImportant();
-	}
-
-	if (NewEvent.Flags & uint32(Protocol4::EEventFlags::MaybeHasAux))
-	{
-		Builder.SetMaybeHasAux();
-	}
-
-	if (NewEvent.Flags & uint32(Protocol4::EEventFlags::NoSync))
-	{
-		Builder.SetNoSync();
-	}
+	// NewEvent.Flags contains Protocol1::EEventFlags,
+	// so it can be used in place for IAnalyzer::EEventFlags.
+	static_assert((uint8)UE::Trace::Protocol1::EEventFlags::Important == (uint8)IAnalyzer::EEventFlags::Important, "");
+	static_assert((uint8)UE::Trace::Protocol1::EEventFlags::MaybeHasAux == (uint8)IAnalyzer::EEventFlags::MaybeHasAux, "");
+	static_assert((uint8)UE::Trace::Protocol1::EEventFlags::NoSync == (uint8)IAnalyzer::EEventFlags::NoSync, "");
+	Builder.SetFlags(static_cast<IAnalyzer::EEventFlags>(NewEvent.Flags));
 
 	FTypeInfo* TypeInfo = Builder.Finalize();
 	Add(TypeInfo);
@@ -1380,25 +1379,14 @@ const FTypeRegistry::FTypeInfo* FTypeRegistry::AddVersion6(const void* TraceData
 		}
 	}
 
-	if (NewEvent.Flags & uint32(EEventFlags::Important))
-	{
-		Builder.SetImportant();
-	}
-
-	if (NewEvent.Flags & uint32(EEventFlags::MaybeHasAux))
-	{
-		Builder.SetMaybeHasAux();
-	}
-
-	if (NewEvent.Flags & uint32(EEventFlags::NoSync))
-	{
-		Builder.SetNoSync();
-	}
-
-	if (NewEvent.Flags & uint32(EEventFlags::Definition))
-	{
-		Builder.SetDefinition();
-	}
+	// NewEvent.Flags contains Protocol6::EEventFlags,
+	// so it can be used in place for IAnalyzer::EEventFlags.
+	static_assert((uint8)UE::Trace::Protocol6::EEventFlags::None == (uint8)IAnalyzer::EEventFlags::None, "");
+	static_assert((uint8)UE::Trace::Protocol6::EEventFlags::Important == (uint8)IAnalyzer::EEventFlags::Important, "");
+	static_assert((uint8)UE::Trace::Protocol6::EEventFlags::MaybeHasAux == (uint8)IAnalyzer::EEventFlags::MaybeHasAux, "");
+	static_assert((uint8)UE::Trace::Protocol6::EEventFlags::NoSync == (uint8)IAnalyzer::EEventFlags::NoSync, "");
+	static_assert((uint8)UE::Trace::Protocol6::EEventFlags::Definition == (uint8)IAnalyzer::EEventFlags::Definition, "");
+	Builder.SetFlags(static_cast<IAnalyzer::EEventFlags>(NewEvent.Flags));
 
 	FTypeInfo* TypeInfo = Builder.Finalize();
 	Add(TypeInfo);
@@ -1451,9 +1439,7 @@ public:
 	void				OnNewType(const FTypeRegistry::FTypeInfo* TypeInfo);
 	void				OnEvent(const FTypeRegistry::FTypeInfo& TypeInfo, IAnalyzer::EStyle Style, const IAnalyzer::FOnEventContext& Context);
 	void				OnThreadInfo(const FThreads::FInfo& ThreadInfo);
-#if UE_TRACE_ANALYSIS_DEBUG_API
 	void				OnVersion(uint32 TransportVersion, uint32 ProtocolVersion);
-#endif // UE_TRACE_ANALYSIS_DEBUG_API
 
 private:
 	void				BuildRoutes();
@@ -1592,18 +1578,12 @@ void FAnalyzerHub::OnNewType(const FTypeRegistry::FTypeInfo* TypeInfo)
 
 #if UE_TRACE_ANALYSIS_DEBUG
 	const IAnalyzer::FEventTypeInfo& EventTypeInfo = *(IAnalyzer::FEventTypeInfo*)TypeInfo;
-#if UE_TRACE_ANALYSIS_DEBUG_API
-	const uint8 EventTypeFlags = EventTypeInfo.GetFlags();
 	UE_TRACE_ANALYSIS_DEBUG_LOG("NewEvent: Uid=%u (%s.%s) Flags=%s%s%s%s",
 		EventTypeInfo.GetId(), EventTypeInfo.GetLoggerName(), EventTypeInfo.GetName(),
-		(EventTypeFlags & FDispatch::Flag_Definition) ? "Definition|" : "",
-		(EventTypeFlags & FDispatch::Flag_Important) ? "Important|" : "",
-		(EventTypeFlags & FDispatch::Flag_MaybeHasAux) ? "MaybeHasAux|" : "",
-		(EventTypeFlags & FDispatch::Flag_NoSync) ? "NoSync" : "Sync");
-#else // UE_TRACE_ANALYSIS_DEBUG_API
-	UE_TRACE_ANALYSIS_DEBUG_LOG("NewEvent: Uid=%u (%s.%s)",
-		EventTypeInfo.GetId(), EventTypeInfo.GetLoggerName(), EventTypeInfo.GetName());
-#endif // UE_TRACE_ANALYSIS_DEBUG_API
+		EventTypeInfo.IsDefinition() ? "Definition|" : "",
+		EventTypeInfo.IsImportant() ? "Important|" : "",
+		EventTypeInfo.MaybeHasAux() ? "MaybeHasAux|" : "",
+		EventTypeInfo.IsNoSync() ? "NoSync" : "Sync");
 #endif // UE_TRACE_ANALYSIS_DEBUG
 
 	// Inform routes that a new event has been declared.
@@ -1655,7 +1635,6 @@ void FAnalyzerHub::OnThreadInfo(const FThreads::FInfo& ThreadInfo)
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-#if UE_TRACE_ANALYSIS_DEBUG_API
 void FAnalyzerHub::OnVersion(uint32 TransportVersion, uint32 ProtocolVersion)
 {
 	for (IAnalyzer* Analyzer : Analyzers)
@@ -1666,7 +1645,6 @@ void FAnalyzerHub::OnVersion(uint32 TransportVersion, uint32 ProtocolVersion)
 		}
 	}
 }
-#endif // UE_TRACE_ANALYSIS_DEBUG_API
 
 ////////////////////////////////////////////////////////////////////////////////
 void FAnalyzerHub::BuildRoutes()
@@ -2085,10 +2063,9 @@ public:
 	void				LeaveScope(uint64 RelativeTimestamp);
 	void				LeaveScopeA(uint64 AbsoluteTimestamp);
 	void				LeaveScopeB(uint64 BaseRelativeTimestamp);
-#if UE_TRACE_ANALYSIS_DEBUG_API
 	void				OnVersion(uint32 TransportVersion, uint32 ProtocolVersion) { AnalyzerHub.OnVersion(TransportVersion, ProtocolVersion); }
-#endif // UE_TRACE_ANALYSIS_DEBUG_API
 #if UE_TRACE_ANALYSIS_DEBUG
+	bool				ShouldWriteDebugLog();
 	void				DebugLogEvent(const FTypeRegistry::FTypeInfo* TypeInfo, uint32 FixedSize, uint32 AuxSize, uint32 Serial);
 	void				DebugLogNewEvent(uint32 Uid, const FTypeRegistry::FTypeInfo* TypeInfo, uint32 EventSize);
 	void				DebugLogEnterScopeEvent(uint32 Uid, uint32 EventSize);
@@ -2099,7 +2076,7 @@ public:
 	void				DebugLogLeaveScopeEvent(uint32 Uid, uint64 RelativeTimestamp, uint32 EventSize);
 	void				DebugLogLeaveScopeAEvent(uint32 Uid, uint64 AbsoluteTimestamp, uint32 EventSize);
 	void				DebugLogLeaveScopeBEvent(uint32 Uid, uint64 BaseRelativeTimestamp, uint32 EventSize);
-#endif // UE_TRACE_ANALYSIS_DEBUG_API
+#endif // UE_TRACE_ANALYSIS_DEBUG
 
 private:
 	void				DispatchLeaveScope();
@@ -2298,48 +2275,62 @@ void FAnalysisBridge::DispatchLeaveScope()
 
 #if UE_TRACE_ANALYSIS_DEBUG
 ////////////////////////////////////////////////////////////////////////////////
+bool FAnalysisBridge::ShouldWriteDebugLog()
+{
+	// Example for limiting debug logs to first 100K events...
+	//return (State.TotalEventCount < 100000);
+	return UE::Trace::Analysis::GDebugLevel >= 2;
+}
+
+////////////////////////////////////////////////////////////////////////////////
 void FAnalysisBridge::DebugLogEvent(const FTypeRegistry::FTypeInfo* TypeInfo, uint32 FixedSize, uint32 AuxSize, uint32 Serial)
 {
 	++State.TotalEventCount;
 	uint32 EventSize = FixedSize + AuxSize;
 	State.TotalEventSize += EventSize;
 
-#if UE_TRACE_ANALYSIS_DEBUG_LEVEL >= 2
-	UE_TRACE_ANALYSIS_DEBUG_BeginStringBuilder();
-	UE_TRACE_ANALYSIS_DEBUG_Appendf("[EVENT %llu]", State.TotalEventCount);
-
-	if (GetActiveThreadId() != ~0u)
+	const bool bDebugLog = ShouldWriteDebugLog();
+	if (bDebugLog)
 	{
-		UE_TRACE_ANALYSIS_DEBUG_Appendf(" Tid=%u", GetActiveThreadId());
+		UE_TRACE_ANALYSIS_DEBUG_BeginStringBuilder();
+		UE_TRACE_ANALYSIS_DEBUG_Appendf("[EVENT %llu]", State.TotalEventCount);
+
+		if (GetActiveThreadId() != ~0u)
+		{
+			UE_TRACE_ANALYSIS_DEBUG_Appendf(" Tid=%u", GetActiveThreadId());
+		}
+
+		UE_TRACE_ANALYSIS_DEBUG_Appendf(" Uid=%u", uint32(TypeInfo->Uid));
+
+		const IAnalyzer::FEventTypeInfo& EventTypeInfo = *(IAnalyzer::FEventTypeInfo*)TypeInfo;
+		UE_TRACE_ANALYSIS_DEBUG_Appendf(" (%s.%s)", EventTypeInfo.GetLoggerName(), EventTypeInfo.GetName());
+
+		UE_TRACE_ANALYSIS_DEBUG_Appendf(" Size=%u", EventSize);
+		if (AuxSize != 0)
+		{
+			UE_TRACE_ANALYSIS_DEBUG_Appendf(" (%u + %u)", FixedSize, AuxSize);
+		}
 	}
 
-	UE_TRACE_ANALYSIS_DEBUG_Appendf(" Uid=%u", uint32(TypeInfo->Uid));
-
-	const IAnalyzer::FEventTypeInfo& EventTypeInfo = *(IAnalyzer::FEventTypeInfo*)TypeInfo;
-	UE_TRACE_ANALYSIS_DEBUG_Appendf(" (%s.%s)", EventTypeInfo.GetLoggerName(), EventTypeInfo.GetName());
-
-	UE_TRACE_ANALYSIS_DEBUG_Appendf(" Size=%u", EventSize);
-	if (AuxSize != 0)
-	{
-		UE_TRACE_ANALYSIS_DEBUG_Appendf(" (%u + %u)", FixedSize, AuxSize);
-	}
-#endif // UE_TRACE_ANALYSIS_DEBUG_LEVEL
-
-	if ((TypeInfo->Flags & FTypeRegistry::FTypeInfo::Flag_NoSync) == 0)
+	if (TypeInfo->IsSync())
 	{
 		++State.SyncEventCount;
 		State.SyncEventSize += EventSize;
-#if UE_TRACE_ANALYSIS_DEBUG_LEVEL >= 2
-		UE_TRACE_ANALYSIS_DEBUG_Appendf(" Sync=%u", Serial);
-#endif // UE_TRACE_ANALYSIS_DEBUG_LEVEL
+
+		if (bDebugLog)
+		{
+			UE_TRACE_ANALYSIS_DEBUG_Appendf(" Sync=%u", Serial);
+		}
 	}
-	else if ((TypeInfo->Flags & FTypeRegistry::FTypeInfo::Flag_Important) != 0)
+	else if (TypeInfo->IsImportant())
 	{
 		++State.ImportantNoSyncEventCount;
 		State.ImportantNoSyncEventSize += EventSize;
-#if UE_TRACE_ANALYSIS_DEBUG_LEVEL >= 2
-		UE_TRACE_ANALYSIS_DEBUG_Append(" Important");
-#endif // UE_TRACE_ANALYSIS_DEBUG_LEVEL
+
+		if (bDebugLog)
+		{
+			UE_TRACE_ANALYSIS_DEBUG_Append(" Important");
+		}
 	}
 	else
 	{
@@ -2347,9 +2338,10 @@ void FAnalysisBridge::DebugLogEvent(const FTypeRegistry::FTypeInfo* TypeInfo, ui
 		State.OtherNoSyncEventSize += EventSize;
 	}
 
-#if UE_TRACE_ANALYSIS_DEBUG_LEVEL >= 2
-	UE_TRACE_ANALYSIS_DEBUG_EndStringBuilder();
-#endif // UE_TRACE_ANALYSIS_DEBUG_LEVEL
+	if (bDebugLog)
+	{
+		UE_TRACE_ANALYSIS_DEBUG_EndStringBuilder();
+	}
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -2359,10 +2351,13 @@ void FAnalysisBridge::DebugLogNewEvent(uint32 Uid, const FTypeRegistry::FTypeInf
 	++State.NewEventCount;
 	State.TotalEventSize += EventSize;
 	State.NewEventSize += EventSize;
-#if UE_TRACE_ANALYSIS_DEBUG_LEVEL >= 2
-	const uint32 Tid = ETransportTid::Importants; // GetActiveThreadId()
-	UE_TRACE_ANALYSIS_DEBUG_LOG("[EVENT %llu] Tid=%u Uid=%u (NewEvent) Size=%u", State.TotalEventCount, Tid, Uid, EventSize);
-#endif // UE_TRACE_ANALYSIS_DEBUG_LEVEL
+
+	const bool bDebugLog = ShouldWriteDebugLog();
+	if (bDebugLog)
+	{
+		const uint32 Tid = ETransportTid::Importants; // GetActiveThreadId()
+		UE_TRACE_ANALYSIS_DEBUG_LOG("[EVENT %llu] Tid=%u Uid=%u (NewEvent) Size=%u", State.TotalEventCount, Tid, Uid, EventSize);
+	}
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -2372,10 +2367,13 @@ void FAnalysisBridge::DebugLogEnterScopeEvent(uint32 Uid, uint32 EventSize)
 	++State.EnterScopeEventCount;
 	State.TotalEventSize += EventSize;
 	State.EnterScopeEventSize += EventSize;
-#if UE_TRACE_ANALYSIS_DEBUG_LEVEL >= 2
-	UE_TRACE_ANALYSIS_DEBUG_LOG("[EVENT %llu] Tid=%u Uid=%u (EnterScope) Size=%u",
-		State.TotalEventCount, GetActiveThreadId(), Uid, EventSize);
-#endif // UE_TRACE_ANALYSIS_DEBUG_LEVEL
+
+	const bool bDebugLog = ShouldWriteDebugLog();
+	if (bDebugLog)
+	{
+		UE_TRACE_ANALYSIS_DEBUG_LOG("[EVENT %llu] Tid=%u Uid=%u (EnterScope) Size=%u",
+			State.TotalEventCount, GetActiveThreadId(), Uid, EventSize);
+	}
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -2385,13 +2383,16 @@ void FAnalysisBridge::DebugLogEnterScopeEvent(uint32 Uid, uint64 RelativeTimesta
 	++State.EnterScopeTEventCount;
 	State.TotalEventSize += EventSize;
 	State.EnterScopeTEventSize += EventSize;
-#if UE_TRACE_ANALYSIS_DEBUG_LEVEL >= 2
-	check(ThreadInfo);
-	UE_TRACE_ANALYSIS_DEBUG_LOG("[EVENT %llu] Tid=%u Uid=%u (EnterScope_T) Timestamp=(+%llu)=%llu Size=%u",
-		State.TotalEventCount, GetActiveThreadId(), Uid,
-		RelativeTimestamp, State.Timing.BaseTimestamp + ThreadInfo->PrevTimestamp + RelativeTimestamp,
-		EventSize);
-#endif // UE_TRACE_ANALYSIS_DEBUG_LEVEL
+
+	const bool bDebugLog = ShouldWriteDebugLog();
+	if (bDebugLog)
+	{
+		check(ThreadInfo);
+		UE_TRACE_ANALYSIS_DEBUG_LOG("[EVENT %llu] Tid=%u Uid=%u (EnterScope_T) Timestamp=(+%llu)=%llu Size=%u",
+			State.TotalEventCount, GetActiveThreadId(), Uid,
+			RelativeTimestamp, State.Timing.BaseTimestamp + ThreadInfo->PrevTimestamp + RelativeTimestamp,
+			EventSize);
+	}
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -2401,12 +2402,15 @@ void FAnalysisBridge::DebugLogEnterScopeAEvent(uint32 Uid, uint64 AbsoluteTimest
 	++State.EnterScopeTEventCount;
 	State.TotalEventSize += EventSize;
 	State.EnterScopeTEventSize += EventSize;
-#if UE_TRACE_ANALYSIS_DEBUG_LEVEL >= 2
-	UE_TRACE_ANALYSIS_DEBUG_LOG("[EVENT %llu] Tid=%u Uid=%u (EnterScope_TA) Timestamp=%llu Size=%u",
-		State.TotalEventCount, GetActiveThreadId(), Uid,
-		AbsoluteTimestamp,
-		EventSize);
-#endif // UE_TRACE_ANALYSIS_DEBUG_LEVEL
+
+	const bool bDebugLog = ShouldWriteDebugLog();
+	if (bDebugLog)
+	{
+		UE_TRACE_ANALYSIS_DEBUG_LOG("[EVENT %llu] Tid=%u Uid=%u (EnterScope_TA) Timestamp=%llu Size=%u",
+			State.TotalEventCount, GetActiveThreadId(), Uid,
+			AbsoluteTimestamp,
+			EventSize);
+	}
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -2416,12 +2420,15 @@ void FAnalysisBridge::DebugLogEnterScopeBEvent(uint32 Uid, uint64 BaseAbsoluteTi
 	++State.EnterScopeTEventCount;
 	State.TotalEventSize += EventSize;
 	State.EnterScopeTEventSize += EventSize;
-#if UE_TRACE_ANALYSIS_DEBUG_LEVEL >= 2
-	UE_TRACE_ANALYSIS_DEBUG_LOG("[EVENT %llu] Tid=%u Uid=%u (EnterScope_TB) Timestamp=(+%llu)=%llu Size=%u",
-		State.TotalEventCount, GetActiveThreadId(), Uid,
-		BaseAbsoluteTimestamp, State.Timing.BaseTimestamp + BaseAbsoluteTimestamp,
-		EventSize);
-#endif // UE_TRACE_ANALYSIS_DEBUG_LEVEL
+
+	const bool bDebugLog = ShouldWriteDebugLog();
+	if (bDebugLog)
+	{
+		UE_TRACE_ANALYSIS_DEBUG_LOG("[EVENT %llu] Tid=%u Uid=%u (EnterScope_TB) Timestamp=(+%llu)=%llu Size=%u",
+			State.TotalEventCount, GetActiveThreadId(), Uid,
+			BaseAbsoluteTimestamp, State.Timing.BaseTimestamp + BaseAbsoluteTimestamp,
+			EventSize);
+	}
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -2431,10 +2438,13 @@ void FAnalysisBridge::DebugLogLeaveScopeEvent(uint32 Uid, uint32 EventSize)
 	++State.LeaveScopeEventCount;
 	State.TotalEventSize += EventSize;
 	State.LeaveScopeEventSize += EventSize;
-#if UE_TRACE_ANALYSIS_DEBUG_LEVEL >= 2
-	UE_TRACE_ANALYSIS_DEBUG_LOG("[EVENT %llu] Tid=%u Uid=%u (LeaveScope) Size=%u",
-		State.TotalEventCount, GetActiveThreadId(), Uid, EventSize);
-#endif // UE_TRACE_ANALYSIS_DEBUG_LEVEL
+
+	const bool bDebugLog = ShouldWriteDebugLog();
+	if (bDebugLog)
+	{
+		UE_TRACE_ANALYSIS_DEBUG_LOG("[EVENT %llu] Tid=%u Uid=%u (LeaveScope) Size=%u",
+			State.TotalEventCount, GetActiveThreadId(), Uid, EventSize);
+	}
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -2444,13 +2454,16 @@ void FAnalysisBridge::DebugLogLeaveScopeEvent(uint32 Uid, uint64 RelativeTimesta
 	++State.LeaveScopeTEventCount;
 	State.TotalEventSize += EventSize;
 	State.LeaveScopeTEventSize += EventSize;
-#if UE_TRACE_ANALYSIS_DEBUG_LEVEL >= 2
-	check(ThreadInfo);
-	UE_TRACE_ANALYSIS_DEBUG_LOG("[EVENT %llu] Tid=%u Uid=%u (LeaveScope_T) Timestamp=(+%llu)=%llu Size=%u",
-		State.TotalEventCount, GetActiveThreadId(), Uid,
-		RelativeTimestamp, State.Timing.BaseTimestamp + ThreadInfo->PrevTimestamp + RelativeTimestamp,
-		EventSize);
-#endif // UE_TRACE_ANALYSIS_DEBUG_LEVEL
+
+	const bool bDebugLog = ShouldWriteDebugLog();
+	if (bDebugLog)
+	{
+		check(ThreadInfo);
+		UE_TRACE_ANALYSIS_DEBUG_LOG("[EVENT %llu] Tid=%u Uid=%u (LeaveScope_T) Timestamp=(+%llu)=%llu Size=%u",
+			State.TotalEventCount, GetActiveThreadId(), Uid,
+			RelativeTimestamp, State.Timing.BaseTimestamp + ThreadInfo->PrevTimestamp + RelativeTimestamp,
+			EventSize);
+	}
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -2460,12 +2473,15 @@ void FAnalysisBridge::DebugLogLeaveScopeAEvent(uint32 Uid, uint64 AbsoluteTimest
 	++State.LeaveScopeTEventCount;
 	State.TotalEventSize += EventSize;
 	State.LeaveScopeTEventSize += EventSize;
-#if UE_TRACE_ANALYSIS_DEBUG_LEVEL >= 2
-	UE_TRACE_ANALYSIS_DEBUG_LOG("[EVENT %llu] Tid=%u Uid=%u (LeaveScope_TA) Timestamp=%llu Size=%u",
-		State.TotalEventCount, GetActiveThreadId(), Uid,
-		AbsoluteTimestamp,
-		EventSize);
-#endif // UE_TRACE_ANALYSIS_DEBUG_LEVEL
+
+	const bool bDebugLog = ShouldWriteDebugLog();
+	if (bDebugLog)
+	{
+		UE_TRACE_ANALYSIS_DEBUG_LOG("[EVENT %llu] Tid=%u Uid=%u (LeaveScope_TA) Timestamp=%llu Size=%u",
+			State.TotalEventCount, GetActiveThreadId(), Uid,
+			AbsoluteTimestamp,
+			EventSize);
+	}
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -2475,12 +2491,15 @@ void FAnalysisBridge::DebugLogLeaveScopeBEvent(uint32 Uid, uint64 BaseAbsoluteTi
 	++State.LeaveScopeTEventCount;
 	State.TotalEventSize += EventSize;
 	State.LeaveScopeTEventSize += EventSize;
-#if UE_TRACE_ANALYSIS_DEBUG_LEVEL >= 2
-	UE_TRACE_ANALYSIS_DEBUG_LOG("[EVENT %llu] Tid=%u Uid=%u (LeaveScope_TB) Timestamp=(+%llu)=%llu Size=%u",
-		State.TotalEventCount, GetActiveThreadId(), Uid,
-		BaseAbsoluteTimestamp, State.Timing.BaseTimestamp + BaseAbsoluteTimestamp,
-		EventSize);
-#endif // UE_TRACE_ANALYSIS_DEBUG_LEVEL
+
+	const bool bDebugLog = ShouldWriteDebugLog();
+	if (bDebugLog)
+	{
+		UE_TRACE_ANALYSIS_DEBUG_LOG("[EVENT %llu] Tid=%u Uid=%u (LeaveScope_TB) Timestamp=(+%llu)=%llu Size=%u",
+			State.TotalEventCount, GetActiveThreadId(), Uid,
+			BaseAbsoluteTimestamp, State.Timing.BaseTimestamp + BaseAbsoluteTimestamp,
+			EventSize);
+	}
 }
 #endif // UE_TRACE_ANALYSIS_DEBUG
 
@@ -2783,7 +2802,7 @@ FProtocol2Stage::FProtocol2Stage(uint32 Version, FTransport* InTransport)
 			Dispatch.SetUid(uint16(Protocol3::EKnownEventUids::NewEvent));
 			Dispatch.SetLoggerName("$Trace");
 			Dispatch.SetEventName("NewEvent");
-			Dispatch.SetNoSync();
+			Dispatch.SetFlags(IAnalyzer::EEventFlags::NoSync);
 			TypeRegistry.Add(Dispatch.Finalize());
 		}
 		break;
@@ -3039,7 +3058,7 @@ int32 FProtocol2Stage::OnData(FStreamReader& Reader, FAnalysisBridge& Bridge)
 		uint32 BlockSize = Header->Size;
 
 		// Make sure we consume events in the correct order
-		if ((TypeInfo->Flags & FTypeRegistry::FTypeInfo::Flag_NoSync) == 0)
+		if (TypeInfo->IsSync())
 		{
 			switch (ProtocolVersion)
 			{
@@ -3048,9 +3067,7 @@ int32 FProtocol2Stage::OnData(FStreamReader& Reader, FAnalysisBridge& Bridge)
 					const auto* HeaderV1 = (Protocol1::FEventHeader*)Header;
 					if (HeaderV1->Serial != (Serial.Value & Serial.Mask))
 					{
-#if UE_TRACE_ANALYSIS_DEBUG && UE_TRACE_ANALYSIS_DEBUG_LEVEL >= 2
-						UE_TRACE_ANALYSIS_DEBUG_LOG("Tid=%u --> EventSerial=%u", Bridge.GetActiveThreadId(), HeaderV1->Serial);
-#endif
+						UE_TRACE_ANALYSIS_DEBUG_LOG_EX(2, "Tid=%u --> EventSerial=%u", Bridge.GetActiveThreadId(), HeaderV1->Serial);
 						return HeaderV1->Serial;
 					}
 					BlockSize += sizeof(*HeaderV1);
@@ -3064,9 +3081,7 @@ int32 FProtocol2Stage::OnData(FStreamReader& Reader, FAnalysisBridge& Bridge)
 					uint32 EventSerial = HeaderSync->SerialLow|(uint32(HeaderSync->SerialHigh) << 16);
 					if (EventSerial != (Serial.Value & Serial.Mask))
 					{
-#if UE_TRACE_ANALYSIS_DEBUG && UE_TRACE_ANALYSIS_DEBUG_LEVEL >= 2
-						UE_TRACE_ANALYSIS_DEBUG_LOG("Tid=%u --> EventSerial=%u", Bridge.GetActiveThreadId(), EventSerial);
-#endif
+						UE_TRACE_ANALYSIS_DEBUG_LOG_EX(2, "Tid=%u --> EventSerial=%u", Bridge.GetActiveThreadId(), EventSerial);
 						return EventSerial;
 					}
 					BlockSize += sizeof(*HeaderSync);
@@ -3090,7 +3105,7 @@ int32 FProtocol2Stage::OnData(FStreamReader& Reader, FAnalysisBridge& Bridge)
 		uint32 AuxSize = 0;
 #endif
 		FAuxDataCollector AuxCollector;
-		if (TypeInfo->Flags & FTypeRegistry::FTypeInfo::Flag_MaybeHasAux)
+		if (TypeInfo->MaybeHasAux())
 		{
 #if UE_TRACE_ANALYSIS_DEBUG
 			auto AuxMark = Reader.SaveMark();
@@ -3108,7 +3123,7 @@ int32 FProtocol2Stage::OnData(FStreamReader& Reader, FAnalysisBridge& Bridge)
 #endif
 		}
 
-		if ((TypeInfo->Flags & FTypeRegistry::FTypeInfo::Flag_NoSync) == 0)
+		if (TypeInfo->IsSync())
 		{
 			Serial.Value += 1;
 			Serial.Value &= 0x3fffffff; // Don't set MSBs. They have other uses
@@ -3293,7 +3308,7 @@ int32 FProtocol4Stage::OnDataImpl(FStreamReader& Reader, FAnalysisBridge& Bridge
 	uint32 BlockSize = Header->Size;
 
 	// Make sure we consume events in the correct order
-	if ((TypeInfo->Flags & FTypeRegistry::FTypeInfo::Flag_NoSync) == 0)
+	if (TypeInfo->IsSync())
 	{
 		if (Reader.GetPointer<Protocol4::FEventHeaderSync>() == nullptr)
 		{
@@ -3304,9 +3319,7 @@ int32 FProtocol4Stage::OnDataImpl(FStreamReader& Reader, FAnalysisBridge& Bridge
 		uint32 EventSerial = HeaderSync->SerialLow|(uint32(HeaderSync->SerialHigh) << 16);
 		if (EventSerial != (Serial.Value & Serial.Mask))
 		{
-#if UE_TRACE_ANALYSIS_DEBUG && UE_TRACE_ANALYSIS_DEBUG_LEVEL >= 2
-			UE_TRACE_ANALYSIS_DEBUG_LOG("Tid=%u --> EventSerial=%u", Bridge.GetActiveThreadId(), EventSerial);
-#endif
+			UE_TRACE_ANALYSIS_DEBUG_LOG_EX(2, "Tid=%u --> EventSerial=%u", Bridge.GetActiveThreadId(), EventSerial);
 			return ~EventSerial;
 		}
 		BlockSize += sizeof(*HeaderSync);
@@ -3330,11 +3343,11 @@ int32 FProtocol4Stage::OnDataImpl(FStreamReader& Reader, FAnalysisBridge& Bridge
 
 	// Collect auxiliary data
 	FAuxDataCollector AuxCollector;
-	if (TypeInfo->Flags & FTypeRegistry::FTypeInfo::Flag_MaybeHasAux)
+	if (TypeInfo->MaybeHasAux())
 	{
 		// Important events' size may include their array data so we need to backtrack
 		auto NextMark = Reader.SaveMark();
-		if (TypeInfo->Flags & FTypeRegistry::FTypeInfo::Flag_Important)
+		if (TypeInfo->IsImportant())
 		{
 			Reader.RestoreMark(Mark);
 			Reader.Advance(sizeof(Protocol4::FEventHeader) + TypeInfo->EventSize);
@@ -3358,7 +3371,7 @@ int32 FProtocol4Stage::OnDataImpl(FStreamReader& Reader, FAnalysisBridge& Bridge
 		// User error could have resulted in less space being used that was
 		// allocated for important events. So we can't assume that aux data
 		// reading has read all the way up to the next event. So we use marks
-		if (TypeInfo->Flags & FTypeRegistry::FTypeInfo::Flag_Important)
+		if (TypeInfo->IsImportant())
 		{
 			Reader.RestoreMark(NextMark);
 		}
@@ -3370,7 +3383,7 @@ int32 FProtocol4Stage::OnDataImpl(FStreamReader& Reader, FAnalysisBridge& Bridge
 #endif
 
 	// Maintain sync
-	if ((TypeInfo->Flags & FTypeRegistry::FTypeInfo::Flag_NoSync) == 0)
+	if (TypeInfo->IsSync())
 	{
 		Serial.Value += 1;
 		Serial.Value &= 0x7fffffff; // don't set msb. that has other uses
@@ -3568,6 +3581,7 @@ protected:
 	virtual EStatus			OnData(FStreamReader& Reader, const FMachineContext& Context) override;
 	EStatus					OnDataNewEvents(const FMachineContext& Context);
 	EStatus					OnDataImportant(const FMachineContext& Context);
+	EStatus					OnDataPseudoImportant(const FMachineContext& Context);
 	EStatus					OnDataNormal(const FMachineContext& Context);
 	int32					ParseImportantEvents(FStreamReader& Reader, EventDescArray& OutEventDescs, const FMachineContext& Context);
 	int32					ParseEvents(FStreamReader& Reader, EventDescArray& OutEventDescs, const FMachineContext& Context);
@@ -3663,6 +3677,15 @@ FProtocol5Stage::EStatus FProtocol5Stage::OnData(
 		}
 		bool bNotEnoughData = (Ret == EStatus::NotEnoughData);
 
+		// Pseudo Important events, events that should be treated
+		// as important but written like regular event (e.g. during OnConnect).
+		Ret = OnDataPseudoImportant(Context);
+		if (Ret == EStatus::Error)
+		{
+			return Ret;
+		}
+		bNotEnoughData |= (Ret == EStatus::NotEnoughData);
+
 		// Normal events
 		Ret = OnDataNormal(Context);
 		if (Ret == EStatus::Error)
@@ -3691,7 +3714,7 @@ FProtocol5Stage::EStatus FProtocol5Stage::OnDataNewEvents(const FMachineContext&
 {
 	EventDescs.Reset();
 
-	FStreamReader* ThreadReader = Transport.GetThreadStream(ETransportTid::Events);
+	FStreamReader* ThreadReader = Transport.GetKnownStream(FTidPacketTransport::EThreadStreamIndex::Events);
 	if (ThreadReader->IsEmpty())
 	{
 		return EStatus::EndOfStream;
@@ -3722,7 +3745,7 @@ FProtocol5Stage::EStatus FProtocol5Stage::OnDataImportant(const FMachineContext&
 
 	EventDescs.Reset();
 
-	FStreamReader* ThreadReader = Transport.GetThreadStream(ETransportTid::Importants);
+	FStreamReader* ThreadReader = Transport.GetKnownStream(FTidPacketTransport::EThreadStreamIndex::Importants);
 	if (ThreadReader->IsEmpty())
 	{
 		return EStatus::EndOfStream;
@@ -3750,6 +3773,61 @@ FProtocol5Stage::EStatus FProtocol5Stage::OnDataImportant(const FMachineContext&
 	if (DispatchEvents(Context, EventDescs.GetData(), EventDescs.Num() - 1) < 0)
 	{
 		UE_TRACE_ANALYSIS_DEBUG_LOG("Error: Failed to dispatch important events");
+		return EStatus::Error;
+	}
+
+	return bNotEnoughData ? EStatus::NotEnoughData : EStatus::EndOfStream;
+}
+
+////////////////////////////////////////////////////////////////////////////////
+FProtocol5Stage::EStatus FProtocol5Stage::OnDataPseudoImportant(const FMachineContext& Context)
+{
+	EventDescs.Reset();
+
+	FStreamReader* ThreadReader = Transport.GetKnownStream(FTidPacketTransport::EThreadStreamIndex::PseudoImportants);
+	if (ThreadReader->IsEmpty())
+	{
+		return EStatus::EndOfStream;
+	}
+
+	if (ParseEvents(*ThreadReader, EventDescs, Context) < 0)
+	{
+		UE_TRACE_ANALYSIS_DEBUG_LOG("Error: Failed to parse on connect events");
+		return EStatus::Error;
+	}
+
+	bool bNotEnoughData = !ThreadReader->IsEmpty();
+
+	if (EventDescs.Num() <= 0)
+	{
+		return bNotEnoughData ? EStatus::NotEnoughData : EStatus::EndOfStream;
+	}
+	
+	// Make sure serial events on the OnConnect thread is processed as 
+	// no-sync events.
+	for (auto& Event : EventDescs)
+	{
+		if (Event.Serial != ESerial::Ignored)
+		{
+			// TraceLog emits serial events on the OnConnect thread
+			// with serial value '0'.
+			if (Event.Serial != 0)
+			{
+				UE_TRACE_ANALYSIS_DEBUG_LOG("Warning: An event in PseudoImportant thread contained a non-zero serial.");
+			}
+			Event.Serial = ESerial::Ignored;
+		}
+	}
+
+	// Dispatch looks ahead to the next desc looking for runs of aux blobs. As
+	// such we should add a terminal desc for it to read. Note the "- 1" too.
+	FEventDesc& EventDesc = EventDescs.Emplace_GetRef();
+	EventDesc.Serial = ESerial::Terminal;
+
+	Context.Bridge.SetActiveThread(ETransportTid::PseudoImportants);
+	if (DispatchEvents(Context, EventDescs.GetData(), EventDescs.Num() - 1) < 0)
+	{
+		UE_TRACE_ANALYSIS_DEBUG_LOG("Error: Failed to dispatch pseudo important events");
 		return EStatus::Error;
 	}
 
@@ -3805,14 +3883,14 @@ int32 FProtocol5Stage::ParseImportantEvents(FStreamReader& Reader, EventDescArra
 		EventDesc.EventSize = sizeof(*Header) + TypeInfo->EventSize;
 #endif
 
-		if (TypeInfo->Flags & FTypeRegistry::FTypeInfo::Flag_MaybeHasAux)
+		if (TypeInfo->MaybeHasAux())
 		{
 			EventDesc.bHasAux = 1;
 		}
 
 		OutEventDescs.Add(EventDesc);
 
-		if (TypeInfo->Flags & FTypeRegistry::FTypeInfo::Flag_MaybeHasAux)
+		if (TypeInfo->MaybeHasAux())
 		{
 			const uint8* Cursor = Header->Data + TypeInfo->EventSize;
 			const uint8* End = Header->Data + Header->Size;
@@ -3823,6 +3901,7 @@ int32 FProtocol5Stage::ParseImportantEvents(FStreamReader& Reader, EventDescArra
 					break;
 				}
 
+				check(Cursor[0] == uint8(EKnownUids::AuxData));
 				const auto* AuxHeader = (FAuxHeader*)Cursor;
 
 				FEventDesc& AuxDesc = OutEventDescs.Emplace_GetRef();
@@ -3863,13 +3942,11 @@ FProtocol5Stage::EStatus FProtocol5Stage::OnDataNormal(const FMachineContext& Co
 
 	bSkipSerial = false;
 
-	for (uint32 i = ETransportTid::Bias, n = Transport.GetThreadCount(); i < n; ++i)
+	for (uint32 i = (uint32)FTidPacketTransport::EThreadStreamIndex::RealThreadsStart, n = Transport.GetThreadCount(); i < n; ++i)
 	{
 		uint32 NumEventDescs = EventDescs.Num();
 
-#if UE_TRACE_ANALYSIS_DEBUG && UE_TRACE_ANALYSIS_DEBUG_LEVEL >= 3
-		UE_TRACE_ANALYSIS_DEBUG_LOG("Thread:%u Id:%u", i, Transport.GetThreadId(i));
-#endif
+		UE_TRACE_ANALYSIS_DEBUG_LOG_EX(3, "Thread:%u Id:%u", i, Transport.GetThreadId(i));
 
 		// Extract all the events in the stream for this thread
 		FStreamReader* ThreadReader = Transport.GetThreadStream(i);
@@ -3916,9 +3993,7 @@ FProtocol5Stage::EStatus FProtocol5Stage::OnDataNormal(const FMachineContext& Co
 			EventDescHeap.Add(Out);
 		}
 
-#if UE_TRACE_ANALYSIS_DEBUG && UE_TRACE_ANALYSIS_DEBUG_LEVEL >= 3
-		UE_TRACE_ANALYSIS_DEBUG_LOG("Thread:%u bNotEnoughData:%d", i, bNotEnoughData);
-#endif
+		UE_TRACE_ANALYSIS_DEBUG_LOG_EX(3, "Thread:%u bNotEnoughData:%d", i, bNotEnoughData);
 	}
 
 	// Now EventDescs is stable we can convert the indices into pointers
@@ -3947,9 +4022,7 @@ FProtocol5Stage::EStatus FProtocol5Stage::OnDataNormal(const FMachineContext& Co
 			return EStatus::Error;
 		}
 		NumAvailableEvents += SerialGaps.Num(); // serial gaps are detected during DispatchNormalEvents
-#if UE_TRACE_ANALYSIS_DEBUG && UE_TRACE_ANALYSIS_DEBUG_LEVEL >= 2
-		UE_TRACE_ANALYSIS_DEBUG_LOG("Dispatched %d normal events (%d --> %d)", NumDispatchedEvents, NumAvailableEvents, NumAvailableEvents - NumDispatchedEvents);
-#endif
+		UE_TRACE_ANALYSIS_DEBUG_LOG_EX(2, "Dispatched %d normal events (%d --> %d)", NumDispatchedEvents, NumAvailableEvents, NumAvailableEvents - NumDispatchedEvents);
 		NumAvailableEvents -= NumDispatchedEvents;
 		check(NumAvailableEvents >= 0);
 
@@ -3983,20 +4056,23 @@ FProtocol5Stage::EStatus FProtocol5Stage::OnDataNormal(const FMachineContext& Co
 		if (!bSkipSerialError)
 		{
 			bSkipSerialError = true;
-#if UE_TRACE_ANALYSIS_DEBUG && UE_TRACE_ANALYSIS_DEBUG_LEVEL >= 2
-			for (const auto& Stream : EventDescHeap)
+#if UE_TRACE_ANALYSIS_DEBUG
+			if (UE::Trace::Analysis::GDebugLevel >= 2)
 			{
-				const FEventDesc* EventDesc = Stream.EventDescs;
-				while (EventDesc->Serial != ESerial::Terminal)
+				for (const auto& Stream : EventDescHeap)
 				{
-					if (EventDesc->Serial == NextSerial)
+					const FEventDesc* EventDesc = Stream.EventDescs;
+					while (EventDesc->Serial != ESerial::Terminal)
 					{
-						UE_TRACE_ANALYSIS_DEBUG_LOG("Found next serial on thread %u (event %d)", Stream.ThreadId, (int32)(EventDesc - Stream.EventDescs));
+						if (EventDesc->Serial == NextSerial)
+						{
+							UE_TRACE_ANALYSIS_DEBUG_LOG("Found next serial on thread %u (event %d)", Stream.ThreadId, (int32)(EventDesc - Stream.EventDescs));
+						}
+						++EventDesc;
 					}
-					++EventDesc;
 				}
 			}
-#endif
+#endif // UE_TRACE_ANALYSIS_DEBUG
 			Context.EmitMessagef(
 				EAnalysisMessageSeverity::Error,
 				TEXT("Trace analysis accumulated too much data (%d parsed events) and will start to skip the missing serial sync events!"), NumAvailableEvents);
@@ -4016,9 +4092,7 @@ FProtocol5Stage::EStatus FProtocol5Stage::OnDataNormal(const FMachineContext& Co
 			{
 				return EStatus::Error;
 			}
-#if UE_TRACE_ANALYSIS_DEBUG && UE_TRACE_ANALYSIS_DEBUG_LEVEL >= 2
-			UE_TRACE_ANALYSIS_DEBUG_LOG("Skipped serials and dispatched %d normal events (%d --> %d)", NumDispatchedEvents, NumAvailableEvents, NumAvailableEvents - NumDispatchedEvents);
-#endif
+			UE_TRACE_ANALYSIS_DEBUG_LOG_EX(2, "Skipped serials and dispatched %d normal events (%d --> %d)", NumDispatchedEvents, NumAvailableEvents, NumAvailableEvents - NumDispatchedEvents);
 			NumAvailableEvents -= NumDispatchedEvents;
 			check(NumAvailableEvents >= 0);
 		}
@@ -4044,9 +4118,7 @@ FProtocol5Stage::EStatus FProtocol5Stage::OnDataNormal(const FMachineContext& Co
 			{
 				return EStatus::Error;
 			}
-#if UE_TRACE_ANALYSIS_DEBUG && UE_TRACE_ANALYSIS_DEBUG_LEVEL >= 2
-			UE_TRACE_ANALYSIS_DEBUG_LOG("Skipped serials and dispatched %d normal events (%d --> %d)", NumDispatchedEvents, NumAvailableEvents, NumAvailableEvents - NumDispatchedEvents);
-#endif
+			UE_TRACE_ANALYSIS_DEBUG_LOG_EX(2, "Skipped serials and dispatched %d normal events (%d --> %d)", NumDispatchedEvents, NumAvailableEvents, NumAvailableEvents - NumDispatchedEvents);
 			NumAvailableEvents -= NumDispatchedEvents;
 			check(NumAvailableEvents >= 0);
 
@@ -4091,9 +4163,7 @@ FProtocol5Stage::EStatus FProtocol5Stage::OnDataNormal(const FMachineContext& Co
 ////////////////////////////////////////////////////////////////////////////////
 int32 FProtocol5Stage::DispatchNormalEvents(const FMachineContext& Context, TArray<FEventDescStream>& EventDescHeap)
 {
-#if UE_TRACE_ANALYSIS_DEBUG && UE_TRACE_ANALYSIS_DEBUG_LEVEL >= 2
-	UE_TRACE_ANALYSIS_DEBUG_LOG("Queued event descs: %d", EventDescs.Num());
-#endif
+	UE_TRACE_ANALYSIS_DEBUG_LOG_EX(2, "Queued event descs: %d", EventDescs.Num());
 
 	// Process leading unsynchronized events so that each stream starts with a synchronized event.
 	int32 NumDispatchedUnsyncEvents = 0;
@@ -4139,7 +4209,8 @@ int32 FProtocol5Stage::DispatchNormalEvents(const FMachineContext& Context, TArr
 	// A min-heap is used to peel off groups of events by lowest serial
 	EventDescHeap.Heapify(FSerialDistancePredicate{NextSerial});
 
-#if UE_TRACE_ANALYSIS_DEBUG && UE_TRACE_ANALYSIS_DEBUG_LEVEL >= 2
+#if UE_TRACE_ANALYSIS_DEBUG
+	if (UE::Trace::Analysis::GDebugLevel >= 2)
 	{
 		const FEventDescStream& TopStream = EventDescHeap.HeapTop();
 		UE_TRACE_ANALYSIS_DEBUG_LOG("NextSerial=%u LowestSerial=%d (Tid=%u)", NextSerial, TopStream.EventDescs[0].Serial, TopStream.ThreadId);
@@ -4272,44 +4343,44 @@ int32 FProtocol5Stage::DispatchEvents(const FMachineContext& Context, TArray<FEv
 			}
 			else
 			{
-#if UE_TRACE_ANALYSIS_DEBUG_LEVEL >= 2
-				UE_TRACE_ANALYSIS_DEBUG_LOG("Lowest serial %d (Tid=%u Uid=%u) is not low enough (NextSerial=%u; %d event descs)", EndDesc->Serial, Stream.ThreadId, uint32(EndDesc->Uid), NextSerial, EventDescs.Num());
-#endif
+				UE_TRACE_ANALYSIS_DEBUG_LOG_EX(2, "Lowest serial %d (Tid=%u Uid=%u) is not low enough (NextSerial=%u; %d event descs)", EndDesc->Serial, Stream.ThreadId, uint32(EndDesc->Uid), NextSerial, EventDescs.Num());
 			}
-#if UE_TRACE_ANALYSIS_DEBUG_LEVEL >= 2
-			UE_TRACE_ANALYSIS_DEBUG_LOG("Available streams (SerialWrappedCount=%u):", State.SerialWrappedCount);
-			for (const FEventDescStream& EventDescStream : EventDescHeap)
+
+			if (UE::Trace::Analysis::GDebugLevel >= 2)
 			{
-				uint32 BufferSize = 0;
-				uint32 DataSize = 0; // parsed data size + remaining data size
-				uint32 RemainingSize = 0;
-				for (uint32 i = 0, n = Transport.GetThreadCount(); i < n; ++i)
+				UE_TRACE_ANALYSIS_DEBUG_LOG("Available streams (SerialWrappedCount=%u):", State.SerialWrappedCount);
+				for (const FEventDescStream& EventDescStream : EventDescHeap)
 				{
-					FStreamBuffer* ThreadReader = (FStreamBuffer*)Transport.GetThreadStream(i);
-					uint32 ThreadId = Transport.GetThreadId(i);
-					if (ThreadId == EventDescStream.ThreadId)
+					uint32 BufferSize = 0;
+					uint32 DataSize = 0; // parsed data size + remaining data size
+					uint32 RemainingSize = 0;
+					for (uint32 i = 0, n = Transport.GetThreadCount(); i < n; ++i)
 					{
-						BufferSize = ThreadReader->GetBufferSize();
-						const FEventDesc& EventDesc = EventDescStream.EventDescs[0];
-						uint32 HeaderSize = 1 + EventDesc.bTwoByteUid + (ESerial::Bits / 8);
-						DataSize = ThreadReader->GetBacktrackSize(EventDesc.Data - HeaderSize);
-						RemainingSize = ThreadReader->GetRemaining();
-						break;
+						FStreamBuffer* ThreadReader = (FStreamBuffer*)Transport.GetThreadStream(i);
+						uint32 ThreadId = Transport.GetThreadId(i);
+						if (ThreadId == EventDescStream.ThreadId)
+						{
+							BufferSize = ThreadReader->GetBufferSize();
+							const FEventDesc& EventDesc = EventDescStream.EventDescs[0];
+							uint32 HeaderSize = 1 + EventDesc.bTwoByteUid + (ESerial::Bits / 8);
+							DataSize = ThreadReader->GetBacktrackSize(EventDesc.Data - HeaderSize);
+							RemainingSize = ThreadReader->GetRemaining();
+							break;
+						}
 					}
+					UE_TRACE_ANALYSIS_DEBUG_BeginStringBuilder();
+					UE_TRACE_ANALYSIS_DEBUG_Appendf("  Tid=%u : Serial=%u BufferSize=%u DataSize=%u", EventDescStream.ThreadId, EventDescStream.EventDescs->Serial, BufferSize, DataSize);
+					if (RemainingSize != 0)
+					{
+						UE_TRACE_ANALYSIS_DEBUG_Appendf(" (%u + %u)", DataSize - RemainingSize, RemainingSize);
+					}
+					if (EventDescStream.EventDescs->Serial == NextSerial)
+					{
+						UE_TRACE_ANALYSIS_DEBUG_Append(" (next)");
+					}
+					UE_TRACE_ANALYSIS_DEBUG_EndStringBuilder();
 				}
-				UE_TRACE_ANALYSIS_DEBUG_BeginStringBuilder();
-				UE_TRACE_ANALYSIS_DEBUG_Appendf("  Tid=%u : Serial=%u BufferSize=%u DataSize=%u", EventDescStream.ThreadId, EventDescStream.EventDescs->Serial, BufferSize, DataSize);
-				if (RemainingSize != 0)
-				{
-					UE_TRACE_ANALYSIS_DEBUG_Appendf(" (%u + %u)", DataSize - RemainingSize, RemainingSize);
-				}
-				if (EventDescStream.EventDescs->Serial == NextSerial)
-				{
-					UE_TRACE_ANALYSIS_DEBUG_Append(" (next)");
-				}
-				UE_TRACE_ANALYSIS_DEBUG_EndStringBuilder();
 			}
-#endif // UE_TRACE_ANALYSIS_DEBUG_LEVEL
 #endif // UE_TRACE_ANALYSIS_DEBUG
 
 #if 0
@@ -4391,8 +4462,11 @@ int32 FProtocol5Stage::ParseEvents(FStreamReader& Reader, EventDescArray& OutEve
 			return Size;
 		}
 
-#if UE_TRACE_ANALYSIS_DEBUG && UE_TRACE_ANALYSIS_DEBUG_LEVEL >= 3
-		PrintParsedEvent(OutEventDescs.Num(), EventDesc, Size);
+#if UE_TRACE_ANALYSIS_DEBUG
+		if (UE::Trace::Analysis::GDebugLevel >= 3)
+		{
+			PrintParsedEvent(OutEventDescs.Num(), EventDesc, Size);
+		}
 #endif // UE_TRACE_ANALYSIS_DEBUG
 
 		OutEventDescs.Add(EventDesc);
@@ -4412,9 +4486,7 @@ int32 FProtocol5Stage::ParseEvents(FStreamReader& Reader, EventDescArray& OutEve
 
 			if (Ok == 0)
 			{
-#if UE_TRACE_ANALYSIS_DEBUG && UE_TRACE_ANALYSIS_DEBUG_LEVEL >= 2
-				UE_TRACE_ANALYSIS_DEBUG_LOG("Warning: Incomplete aux stack (Uid=%u)! Rewind %d parsed events.", EventDesc.Uid, OutEventDescs.Num() - RewindDescsNum);
-#endif
+				UE_TRACE_ANALYSIS_DEBUG_LOG_EX(2, "Warning: Incomplete aux stack (Uid=%u)! Rewind %d parsed events.", EventDesc.Uid, OutEventDescs.Num() - RewindDescsNum);
 				OutEventDescs.SetNum(RewindDescsNum, EAllowShrinking::No);
 				Reader.RestoreMark(RewindMark);
 				break;
@@ -4456,8 +4528,11 @@ int32 FProtocol5Stage::ParseEventsWithAux(FStreamReader& Reader, EventDescArray&
 			return Size;
 		}
 
-#if UE_TRACE_ANALYSIS_DEBUG && UE_TRACE_ANALYSIS_DEBUG_LEVEL >= 3
-		PrintParsedEvent(OutEventDescs.Num(), EventDesc, Size);
+#if UE_TRACE_ANALYSIS_DEBUG
+		if (UE::Trace::Analysis::GDebugLevel >= 3)
+		{
+			PrintParsedEvent(OutEventDescs.Num(), EventDesc, Size);
+		}
 #endif // UE_TRACE_ANALYSIS_DEBUG
 
 		Reader.Advance(Size);
@@ -4527,9 +4602,7 @@ int32 FProtocol5Stage::ParseEventsWithAux(FStreamReader& Reader, EventDescArray&
 	if (bUnsorted)
 	{
 		uint32 NumDescs = OutEventDescs.Num() - FirstDescIndex;
-#if UE_TRACE_ANALYSIS_DEBUG && UE_TRACE_ANALYSIS_DEBUG_LEVEL >= 3
-		UE_TRACE_ANALYSIS_DEBUG_LOG("Sorting %u event descs", NumDescs);
-#endif
+		UE_TRACE_ANALYSIS_DEBUG_LOG_EX(3, "Sorting %u event descs", NumDescs);
 		TArrayView<FEventDesc> DescsView(OutEventDescs.GetData() + FirstDescIndex, NumDescs);
 		Algo::StableSort(
 			DescsView,
@@ -4604,9 +4677,9 @@ int32 FProtocol5Stage::ParseEvent(FStreamReader& Reader, FEventDesc& EventDesc, 
 		}
 
 		EventSize = TypeInfo->EventSize;
-		EventDesc.bHasAux = !!(TypeInfo->Flags & FTypeRegistry::FTypeInfo::Flag_MaybeHasAux);
+		EventDesc.bHasAux = TypeInfo->MaybeHasAux();
 
-		if ((TypeInfo->Flags & FDispatch::Flag_NoSync) == 0)
+		if (TypeInfo->IsSync())
 		{
 			memcpy(&Serial, Cursor, sizeof(int32));
 			Serial &= ESerial::Mask;
@@ -4709,7 +4782,7 @@ void FProtocol5Stage::DetectSerialGaps(TArray<FEventDescStream>& EventDescHeap)
 
 	SyncCount = Transport.GetSyncCount();
 	UE_TRACE_ANALYSIS_DEBUG_LOG("SyncCount: %d (%d previous serial gaps)", SyncCount, SerialGaps.Num());
-	
+
 	// We expect 3 syncpoints before we consider the stream complete. Once the second
 	// sync is parsed we can collect the gaps in serials
 	if (SyncCount == 2)
@@ -4762,17 +4835,20 @@ void FProtocol5Stage::DetectSerialGaps(TArray<FEventDescStream>& EventDescHeap)
 
 		UE_TRACE_ANALYSIS_DEBUG_LOG("Serial gaps: %d", GapCount);
 
-		if (GapCount == 0) //-V547
+		if (GapCount == 0)
 		{
 			SerialGaps.Empty();
 			return;
 		}
 
-#if UE_TRACE_ANALYSIS_DEBUG && UE_TRACE_ANALYSIS_DEBUG_LEVEL >= 2
-		for (uint32 GapIndex = 0; GapIndex < GapCount; ++GapIndex)
+#if UE_TRACE_ANALYSIS_DEBUG
+		if (UE::Trace::Analysis::GDebugLevel >= 2)
 		{
-			const FEventDesc& SerialGap = SerialGaps[GapIndex];
-			UE_TRACE_ANALYSIS_DEBUG_LOG("  gap %u +%u", SerialGap.Serial, SerialGap.GapLength);
+			for (uint32 GapIndex = 0; GapIndex < GapCount; ++GapIndex)
+			{
+				const FEventDesc& SerialGap = SerialGaps[GapIndex];
+				UE_TRACE_ANALYSIS_DEBUG_LOG("  gap %u +%u", SerialGap.Serial, SerialGap.GapLength);
+			}
 		}
 #endif
 
@@ -4861,13 +4937,13 @@ int32 FProtocol5Stage::DispatchEvents(const FMachineContext& Context, const FEve
 
 	FAuxDataCollector AuxCollector;
 
-#if UE_TRACE_ANALYSIS_DEBUG && UE_TRACE_ANALYSIS_DEBUG_LEVEL >= 3
-	UE_TRACE_ANALYSIS_DEBUG_LOG("Dispatch run of %u consecutive events (Tid=%u)", Count, Context.Bridge.GetActiveThreadId());
-#endif
+	UE_TRACE_ANALYSIS_DEBUG_LOG_EX(3, "Dispatch run of %u consecutive events (Tid=%u)", Count, Context.Bridge.GetActiveThreadId());
 
 	for (const FEventDesc* Cursor = EventDesc, *End = EventDesc + Count; Cursor < End; ++Cursor)
 	{
 		uint32 Uid = uint32(Cursor->Uid);
+
+		UE_TRACE_ANALYSIS_DEBUG_LOG_EX(4, "Dispatch event (Uid=%u)...", Uid);
 
 		if (DispatchKnownEvent(Context, Uid, Cursor))
 		{
@@ -4878,22 +4954,26 @@ int32 FProtocol5Stage::DispatchEvents(const FMachineContext& Context, const FEve
 		{
 			UE_TRACE_ANALYSIS_DEBUG_LOG("Warning: Unexpected event with UID %u (0x%X)", Uid, Uid);
 			Context.EmitMessagef(EAnalysisMessageSeverity::Warning, TEXT("An unknown event UID (%u) was encountered."), Uid);
-#if UE_TRACE_ANALYSIS_DEBUG && UE_TRACE_ANALYSIS_DEBUG_LEVEL >= 3
-			UE_TRACE_ANALYSIS_DEBUG_BeginStringBuilder();
-			const uint8* StartCursor = Cursor->Data;
-			for (uint32 i = 0; i < 32 && i < Cursor->EventSize; ++i)
+
+#if UE_TRACE_ANALYSIS_DEBUG
+			if (UE::Trace::Analysis::GDebugLevel >= 3)
 			{
-				UE_TRACE_ANALYSIS_DEBUG_Appendf("%02X ", StartCursor[i]);
+				UE_TRACE_ANALYSIS_DEBUG_BeginStringBuilder();
+				const uint8* StartCursor = Cursor->Data;
+				for (uint32 i = 0; i < 32 && i < Cursor->EventSize; ++i)
+				{
+					UE_TRACE_ANALYSIS_DEBUG_Appendf("%02X ", StartCursor[i]);
+				}
+				UE_TRACE_ANALYSIS_DEBUG_EndStringBuilder();
+				UE_TRACE_ANALYSIS_DEBUG_ResetStringBuilder();
+				UE_TRACE_ANALYSIS_DEBUG_Append("[[[");
+				for (uint32 i = 0; i < 128 && i < Cursor->EventSize; ++i)
+				{
+					UE_TRACE_ANALYSIS_DEBUG_AppendChar((char)StartCursor[i]);
+				}
+				UE_TRACE_ANALYSIS_DEBUG_Append("]]]");
+				UE_TRACE_ANALYSIS_DEBUG_EndStringBuilder();
 			}
-			UE_TRACE_ANALYSIS_DEBUG_EndStringBuilder();
-			UE_TRACE_ANALYSIS_DEBUG_ResetStringBuilder();
-			UE_TRACE_ANALYSIS_DEBUG_Append("[[[");
-			for (uint32 i = 0; i < 128 && i < Cursor->EventSize; ++i)
-			{
-				UE_TRACE_ANALYSIS_DEBUG_AppendChar((char)StartCursor[i]);
-			}
-			UE_TRACE_ANALYSIS_DEBUG_Append("]]]");
-			UE_TRACE_ANALYSIS_DEBUG_EndStringBuilder();
 #endif // UE_TRACE_ANALYSIS_DEBUG
 
 			return -1;
@@ -5232,9 +5312,7 @@ FEstablishTransportStage::EStatus FEstablishTransportStage::OnData(
 
 	Reader.Advance(sizeof(*Header));
 
-#if UE_TRACE_ANALYSIS_DEBUG_API
 	Context.Bridge.OnVersion(TransportVersion, ProtocolVersion);
-#endif // UE_TRACE_ANALYSIS_DEBUG_API
 
 	return EStatus::Continue;
 }

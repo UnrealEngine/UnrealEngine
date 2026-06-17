@@ -279,7 +279,7 @@ public:
 
 
 	UE_API bool RenameParameterName(const FName& OldParameterName, const FName& NewParameterName, TOptional<ERigControlType> ControlType);
-	/** Copy existing internal vector paramter of Position/Rotator/Scale type to a transform parameter type*/
+	/** Copy existing internal vector parameter of Position/Rotator/Scale type to a transform parameter type*/
 	UE_API bool  CopyVectorParameterCurvesToTransform(const FName& InControlName, ERigControlType InType);
 
 #if WITH_EDITOR
@@ -287,6 +287,12 @@ public:
 #endif
 
 private:
+
+#if WITH_EDITOR
+	FDelegateHandle OnControlRigEditorSettingChangedHandle;
+	void BindEditorDelegates();
+	void UnbindEditorDelegates();
+#endif
 
 	FSpaceChannelAddedEvent OnSpaceChannelAdded;
 	/** Control Rig that controls us*/
@@ -296,8 +302,12 @@ private:
 public:
 
 	/** The class of control rig to instantiate */
-	UPROPERTY(EditAnywhere, Category = "Animation")
-	TSubclassOf<UControlRig> ControlRigClass;
+	UPROPERTY(meta = (DeprecatedProperty))
+	TSubclassOf<UControlRig> ControlRigClass_DEPRECATED;
+	
+	/** The type of control rig to instantiate (defined by its class or ControlRigRuntimeAsset) */
+	UPROPERTY(EditAnywhere, Category = "Animation", meta = (DisallowCreateNew))
+	FControlRigAssetStrongReference ControlRigAssetReference;
 
 	/** Deprecrated, use ControlNameMask*/
 	UPROPERTY()
@@ -343,6 +353,9 @@ protected:
 	bool bSuspendOverrideAssetSync = false;
 #endif
 
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Animation|Playback")
+	FMovieSceneTimeWarpVariant PlayRate;
+
 public:
 
 	UE_API UMovieSceneControlRigParameterSection();
@@ -351,6 +364,9 @@ public:
 	UE_API virtual void SetBlendType(EMovieSceneBlendType InBlendType) override;
 	UE_API virtual UObject* GetImplicitObjectOwner() override;
 	UE_API virtual EMovieSceneChannelProxyType CacheChannelProxy() override;
+	UE_API virtual FMovieSceneTimeWarpVariant* GetTimeWarp() override;
+	UE_API bool HasTimeWarp() const;
+
 
 	// IMovieSceneConstrainedSection overrides
 	/*
@@ -374,9 +390,14 @@ public:
 	UE_API virtual void RemoveConstraintChannel(const UTickableConstraint* InConstraint) override;
 
 	/*
-	*  Get The channels
+	*  Get a reference to the channels
 	*/
 	UE_API virtual TArray<FConstraintAndActiveChannel>& GetConstraintsChannels()  override;
+
+	/*
+	*  Get a const reference to the channels
+	*/
+	UE_API virtual const TArray<FConstraintAndActiveChannel>& GetConstraintsChannels() const override;
 
 	/*
 	*  Replace the constraint with the specified name with the new one
@@ -387,9 +408,6 @@ public:
 	*  What to do if the constraint object has been changed, for example by an undo or redo.
 	*/
 	UE_API virtual void OnConstraintsChanged() override;
-
-	//not override but needed
-	UE_API const TArray<FConstraintAndActiveChannel>& GetConstraintsChannels() const;
 
 #if WITH_EDITOR
 	//Function to save control rig key when recording.
@@ -402,9 +420,11 @@ public:
 		// key reduction tolerance
 		float Tolerance = 0.5;
 		//Whether to rest to default control states
-		bool bResetControls = true;
+		bool bResetControls = false;
 		//onto selected controls only
 		bool bOntoSelectedControls = false;
+		// retarget or not 
+		bool bShouldRetarget = true;
 		//Frame to Insert at
 		FFrameNumber StartFrame;
 		//If set only load the animation from the specified range
@@ -412,76 +432,17 @@ public:
 	};
 	
 	//Function to load an Anim Sequence into this section. It will automatically resize to the section size.
-	//Will return false if fails or is canceled	
+	//Will return false if fails or is canceled
 	UE_API virtual bool LoadAnimSequenceIntoThisSection(UAnimSequence* Sequence, const FFrameNumber& SequenceStart, UMovieScene* MovieScene, UObject* BoundObject, const FLoadAnimSequenceData& LoadData, EMovieSceneKeyInterpolation Interpolation);
-	
-	UE_DEPRECATED(5.6, "LoadAnimSequenceIntoThisSection without taking FLoadAnimSequenceData data is deprecated")
-	UE_API virtual bool LoadAnimSequenceIntoThisSection(UAnimSequence* Sequence, const FFrameNumber& SequenceStart, UMovieScene* MovieScene, UObject* BoundObject, bool bKeyReduce, float Tolerance, bool bResetControls, const FFrameNumber& InStartFrame, EMovieSceneKeyInterpolation InInterpolation);
-
-	UE_DEPRECATED(5.5, "LoadAnimSequenceIntoThisSection without taking FLoadAnimSequenceData data is deprecated")
-	UE_API virtual bool LoadAnimSequenceIntoThisSection(UAnimSequence* Sequence, UMovieScene* MovieScene, UObject* BoundObject, bool bKeyReduce, float Tolerance, bool bResetControls, FFrameNumber InStartFrame , EMovieSceneKeyInterpolation InInterpolation);
 #endif
 	
 	UE_API void FillControlNameMask(bool bValue);
 
-	UE_API void SetControlNameMask(const FName& Name, bool bValue);
+	UE_API void SetControlNameMask(const FName& Name, bool bValue, bool bReconstructChannel);
 
 	UE_API bool GetControlNameMask(const FName& Name) const;
 
-	UE_DEPRECATED(5.5, "Use GetControlNameMask")
-	const TArray<bool>& GetControlsMask() const
-	{
-		return ControlsMask;
-	}
-	
-	UE_DEPRECATED(5.5, "Use GetControlNameMask")
-	const TArray<bool>& GetControlsMask() 
-	{
-		if (ChannelProxy.IsValid() == false)
-		{
-			CacheChannelProxy();
-		}
-		return ControlsMask;
-	}
 
-	UE_DEPRECATED(5.5, "Use GetControlNameMask")
-	bool GetControlsMask(int32 Index)  
-	{
-		if (ChannelProxy.IsValid() == false)
-		{
-			CacheChannelProxy();
-		}
-		if (Index >= 0 && Index < ControlsMask.Num())
-		{
-			return ControlsMask[Index];
-		}
-		return false;
-	}
-
-	UE_DEPRECATED(5.5, "Use SetControlNameMask")
-	void SetControlsMask(const TArray<bool>& InMask)
-	{
-		ControlsMask = InMask;
-		ReconstructChannelProxy();
-	}
-
-	UE_DEPRECATED(5.5, "Use SetControlNameMask")
-	void SetControlsMask(int32 Index, bool Val)
-	{
-		if (Index >= 0 && Index < ControlsMask.Num())
-		{
-			ControlsMask[Index] = Val;
-		}
-		ReconstructChannelProxy();
-	}
-
-	UE_DEPRECATED(5.5, "Use FillControlNameMask")
-	void FillControlsMask(bool Val)
-	{
-		ControlsMask.Init(Val, ControlsMask.Num());
-		ReconstructChannelProxy();
-	}
-	
 	/**
 	* This function returns the active category index of the control, based upon what controls are active/masked or not
 	* If itself is masked it returns INDEX_NONE
@@ -504,6 +465,8 @@ public:
 		ReconstructChannelProxy();
 	}
 
+	UE_API void DeleteTimeWarp();
+
 public:
 
 	/** Recreate with this Control Rig*/
@@ -511,8 +474,12 @@ public:
 
 	/* Set the control rig for this section */
 	UE_API void SetControlRig(UControlRig* InControlRig);
+
 	/* Get the control rig for this section, by default in non-game world */
-	UE_API UControlRig* GetControlRig(UWorld* InGameWorld = nullptr) const;
+	UE_API UControlRig* GetControlRig() const;
+
+	/* Get the control rig for this section - given a gameworld and an optional bound object (pass nullptr to auto-determine) */
+	UE_API UControlRig* GetControlRig(UWorld* InGameWorld, UObject* InBoundObject) const;
 
 	/** Whether or not to key currently, maybe evaluating so don't*/
 	void  SetDoNotKey(bool bIn) const { bDoNotKey = bIn; }
@@ -619,6 +586,9 @@ public:
 	/** Whether or not create a space channel for a particular control */
 	UE_API bool CanCreateSpaceChannel(FName InControlName) const;
 
+	/** Perform any time warping or anything else to remap current time*/
+	UE_API FFrameTime RemapTime(const FFrameTime& InFrameTime) const;
+
 public:
 	/**
 	* Access the interrogation key for control rig data 
@@ -646,6 +616,7 @@ protected:
 	UE_API void MaskOutIfThereAreMaskedControls(const FName& InControlName);
 
 	//~ UMovieSceneSection interface
+	UE_API virtual void BeginDestroy() override;
 	UE_API virtual void Serialize(FArchive& Ar) override;
 	UE_API virtual void PostEditImport() override;
 	UE_API virtual void PostLoad() override;
@@ -668,6 +639,8 @@ protected:
 
 	FDelegateHandle OnOverrideAssetsChangedHandle;
 
+	void PostLoadConstraintChannels();
+
 	// When true we do not set a key on the section, since it will be set because we changed the value
 	// We need this because control rig notifications are set on every change even when just changing sequencer time
 	// which forces a sequencer eval, not like the editor where changes are only set on UI changes(changing time doesn't send change delegate)
@@ -680,14 +653,21 @@ public:
 
 
 public:
-	//Test Controls really are new
+	// Returns true if NewControls differs from the last controls used to reconstruct (hash comparison).
 	UE_API bool IsDifferentThanLastControlsUsedToReconstruct(const TArray<FRigControlElement*>& NewControls) const;
+
+	// Returns the cached hash of the last controls used to reconstruct. Used by ECS to detect
+	// when the section has been reconstructed since entities were imported (stale channel pointers).
+	uint32 GetLastControlsHash() const { return LastControlsHash; }
 
 private:
 	UE_API void StoreLastControlsUsedToReconstruct(const TArray<FRigControlElement*>& NewControls);
-	//Last set of Controls used to reconstruct the channel proxies, used to make sure controls really changed if we want to reconstruct
-	//only care to check name and type
-	TArray<TPair<FName, ERigControlType>> LastControlsUsedToReconstruct;
+
+	// Computes a hash from an array of control elements (name + type).
+	static uint32 ComputeControlsHash(const TArray<FRigControlElement*>& Controls);
+
+	// Cached hash of the last controls used to reconstruct, updated by StoreLastControlsUsedToReconstruct.
+	uint32 LastControlsHash = 0;
 
 private:
 

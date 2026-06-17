@@ -8,6 +8,8 @@
 #include "uLang/Common/Text/UTF8String.h"
 #include "uLang/Common/Templates/TypeTraits.h"
 
+#include <type_traits>
+
 namespace uLang
 {
 
@@ -23,17 +25,18 @@ public:
     CArchive& operator=(const CArchive& ArchiveToCopy) = delete;
 
     // Whether this archive is for loading data
-    ULANG_FORCEINLINE bool IsLoading() const { return _bIsLoading; }
+    bool IsLoading() const { return _bIsLoading; }
 
     // The core serialization function - called for serialization of anything
     virtual void Serialize(void* Data, int64_t NumBytes) = 0;
 
     // Convenience operator for serializing integers and floats
     template<class T>
-    ULANG_FORCEINLINE friend typename TEnableIf<TIsArithmetic<T>::Value, CArchive&>::Type operator<<(CArchive& Ar, T& Value) { Ar.Serialize(&Value, sizeof(Value)); return Ar; }
+    requires (std::is_arithmetic_v<T>)
+    friend CArchive& operator<<(CArchive& Ar, T& Value) { Ar.Serialize(&Value, sizeof(Value)); return Ar; }
 
     // Convenience operator for serializing a string
-    ULANG_FORCEINLINE friend CArchive& operator<<(CArchive& Ar, CUTF8String& Value)
+    friend CArchive& operator<<(CArchive& Ar, CUTF8String& Value)
     {
         int32_t ByteLength = Value.ByteLen();
         Ar << ByteLength;
@@ -50,7 +53,7 @@ public:
 
     // Convenience operator for serializing an optional
     template<class T>
-    ULANG_FORCEINLINE friend CArchive& operator<<(CArchive& Ar, TOptional<T>& Value)
+    friend CArchive& operator<<(CArchive& Ar, TOptional<T>& Value)
     {
         EResult Result = Value.GetResult();
         Ar << (int8_t&)Result;
@@ -67,7 +70,7 @@ public:
 
     // Convenience operator for serializing an array
     template<class ElementType>
-    ULANG_FORCEINLINE friend CArchive& operator<<(CArchive& Ar, TArray<ElementType>& Value)
+    friend CArchive& operator<<(CArchive& Ar, TArray<ElementType>& Value)
     {
         int32_t NumElements = Value.Num();
         Ar << NumElements;

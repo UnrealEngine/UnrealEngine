@@ -5,24 +5,15 @@
 #include "SceneStateEnums.h"
 #include "SceneStateTaskInstance.generated.h"
 
-struct FPropertyBindingDataView;
-
 /** Represents the Instance Data of a Task */
 USTRUCT()
 struct FSceneStateTaskInstance
 {
 	GENERATED_BODY()
 
-	/** Sets the execution status of the Task */
-	void SetStatus(UE::SceneState::EExecutionStatus InStatus);
-
-	/** Gets the execution status of the task */
+	UE_DEPRECATED(5.8, "Status has been moved outside of task instance and now managed by the execution context ")
 	UE::SceneState::EExecutionStatus GetStatus() const
 	{
-		return Status;
+		return UE::SceneState::EExecutionStatus::NotStarted;
 	}
-
-private:
-	/** Current status of the Task */
-	UE::SceneState::EExecutionStatus Status = UE::SceneState::EExecutionStatus::NotStarted;
 };

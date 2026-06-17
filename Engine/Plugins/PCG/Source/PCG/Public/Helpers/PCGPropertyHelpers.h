@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "PCGParamData.h"
 #include "Metadata/PCGAttributePropertySelector.h"
 #include "Metadata/PCGMetadataAttributeTpl.h"
 #include "Metadata/Accessors/IPCGAttributeAccessor.h"
@@ -11,12 +12,38 @@
 #include "StructUtils/PropertyBag.h"
 #include "UObject/UnrealType.h" // IWYU pragma: keep
 
+#include "PCGPropertyHelpers.generated.h"
+
 enum class EPCGMetadataTypes : uint8;
 
 struct FPCGContext;
 class UPCGData;
 class UPCGParamData;
 class UUserDefinedStruct;
+
+UENUM()
+enum class EPCGObjectExtractorBehavior
+{
+	NoExtract UMETA(ToolTip="Do not extract object members, single soft object/class path attribute"),
+	Extract UMETA(ToolTip="Extract object members at the first level (first struct property), nested objects will be a soft object/class path attribute"),
+};
+	
+UENUM()
+enum class EPCGStructExtractorBehavior
+{
+	ExtractRootOnly UMETA(ToolTip="Legacy behavior that was extracting the first level if the top was a struct. Nested structs were discarded."),
+	NoExtract UMETA(ToolTip="Do not extract struct members, single attribute of the struct type."),
+	Extract UMETA(ToolTip="Extract struct members at the first level (first struct property), nested structs will be an attribute of the struct type."),
+};
+	
+UENUM()
+enum class EPCGContainerExtractorBehavior
+{
+	FlattenLastAndDiscardNested UMETA(ToolTip="Do not extract containers that are nested in structs, but flatten all encountered containers in the property path, including the last array property."),
+	NoFlattenLast UMETA(ToolTip="If the property to extract is an array, do not flatten it, make it a single attribute value. All encountered containers in the path will be flatten though."),
+	FlattenLast UMETA(ToolTip="If the property to extract is an array, flatten it, make it a multi entry attribute value. All encountered containers in the path will be flatten though."),
+};
+
 
 namespace PCGPropertyHelpers
 {
@@ -54,7 +81,15 @@ namespace PCGPropertyHelpers
 	 * @returns The property bag property type.
 	 */
 	PCG_API FPropertyBagPropertyDesc CreatePropertyBagDescWithMetadataType(FName InPropertyName, EPCGMetadataTypes Type);
-
+	
+	/**
+	 * Conversion between StructUtils' PropertyBag types and PCG Attribute Desc.
+	 * @param InPropertyName - The name of the property.
+	 * @param AttributeDesc - The PCG metadata attribute descriptor.
+	 * @returns The property bag property type.
+	 */
+	PCG_API FPropertyBagPropertyDesc CreatePropertyBagDescWithMetadataType(FName InPropertyName, const FPCGMetadataAttributeDesc& AttributeDesc);
+	
 	struct FExtractorParameters
 	{
 		// Disable deprecation warning on the rule of 5 because of the PropertySelector member.
@@ -66,9 +101,9 @@ namespace PCGPropertyHelpers
 		FExtractorParameters& operator=(FExtractorParameters&&) = default;
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-		FExtractorParameters(const void* InContainer, const UStruct* InClass, const FPCGAttributePropertySelector& InPropertySelector, FName InOutputAttributeName, bool bInShouldExtract, bool bInPropertyNeedsToBeVisible);
-		FExtractorParameters(const void* InContainer, const UStruct* InClass, const TArray<FPCGAttributePropertySelector>& InPropertySelectors, FName InOutputAttributeName, bool bInShouldExtract, bool bInPropertyNeedsToBeVisible);
-		FExtractorParameters(const void* InContainer, const UStruct* InClass, const FString& InPropertySelectorString, FName InOutputAttributeName, bool bInShouldExtract, bool bInPropertyNeedsToBeVisible);
+		FExtractorParameters(const void* InContainer, const UStruct* InClass, const FPCGAttributePropertySelector& InPropertySelector, FName InOutputAttributeName, bool bInPropertyNeedsToBeVisible);
+		FExtractorParameters(const void* InContainer, const UStruct* InClass, const TArray<FPCGAttributePropertySelector>& InPropertySelectors, FName InOutputAttributeName, bool bInPropertyNeedsToBeVisible);
+		FExtractorParameters(const void* InContainer, const UStruct* InClass, const FString& InPropertySelectorString, FName InOutputAttributeName, bool bInPropertyNeedsToBeVisible);
 		
 		// Pointer to the container containing the data we want to extract
 		const void* Container = nullptr;
@@ -76,20 +111,18 @@ namespace PCGPropertyHelpers
 		// Class or ScriptStruct of the object/struct we want to extract the property from.
 		const UStruct* Class = nullptr;
 
-		// Selector of the property we want to extract
-		UE_DEPRECATED(5.5, "Use the selector array (PropertySelectors) instead.")
-		FPCGAttributePropertySelector PropertySelector;
-
+		// Selector of the properties we want to extract
 		TArray<FPCGAttributePropertySelector> PropertySelectors;
 
 		// Optional name of the attribute that will receive the extracted property. If @Source or @SourceName, will take the property name. 
 		// Also not used for Structs/Object extraction, as we will create multiple attributes, and they will be the name of all the extracted members.
 		FName OutputAttributeName = NAME_None;
-
+		
 		// If the property we want to extract is an object/struct, give the possibility to extract all their member in one go.
 		// Only work if their members are not structs or containers (like array).
+		UE_DEPRECATED(5.8, "Should set the enum EPCGStructExtractorBehavior/EPCGObjectExtractorBehavior")
 		bool bShouldExtract = false;
-
+		
 		// Extra flag if the property needs to be visible to be extractable.
 		bool bPropertyNeedsToBeVisible = false;
 
@@ -97,6 +130,15 @@ namespace PCGPropertyHelpers
 		// This is a stricter option and if the name is not following the object name rule (pretty much only alphanumerical and "_"), it will be sanitized.
 		// Necessary if we have cases with spaces, which doesn't play nicely with PCG attributes.
 		bool bStrictSanitizeOutputAttributeNames = false;
+		
+		// How we should extract the structs. (cf. enum tooltips)
+		EPCGStructExtractorBehavior StructExtractorBehavior = EPCGStructExtractorBehavior::ExtractRootOnly;
+		
+		// How we should extract the objects. (cf. enum tooltips)
+		EPCGObjectExtractorBehavior ObjectExtractorBehavior = EPCGObjectExtractorBehavior::NoExtract;
+		
+		// How we should extract the containers. (cf. enum tooltips)
+		EPCGContainerExtractorBehavior ContainerExtractorBehavior = EPCGContainerExtractorBehavior::FlattenLastAndDiscardNested;
 	};
 
 	/**
@@ -113,14 +155,40 @@ namespace PCGPropertyHelpers
 	* @param OptionalNameMapping - Optional mapping for the name in the structure and the name in the attribute set. Can also say if this property is required, or not and should be defaulted. By default all are defaulted if not found.
 	* @param OptionalContext - Optional context if the extraction is done in a PCG Node, so errors are using the context to log.
 	*/
-	template <typename T>
+	template <typename T> requires TModels_V<CStaticStructProvider, T>
 	TArray<T> ExtractAttributeSetAsArrayOfStructs(const UPCGParamData* InParamData, const TMap<FName, TTuple<FName, bool>>* OptionalNameMapping = nullptr, FPCGContext* OptionalContext = nullptr);
+	
+	/**
+	* Extract an attribute set in a array of structures. Also, it must only contain supported types (so no arrays nor other structures)
+	* @param InParamData - Attribute set that contains the data.
+	* @param InStruct - Structure to extract the param to.
+	* @param OptionalNameMapping - Optional mapping for the name in the structure and the name in the attribute set. Can also say if this property is required, or not and should be defaulted. By default all are defaulted if not found.
+	* @param OptionalContext - Optional context if the extraction is done in a PCG Node, so errors are using the context to log.
+	*/
+	PCG_API TArray<FInstancedStruct> ExtractAttributeSetAsArrayOfStructs(const UPCGParamData* InParamData, const UScriptStruct* InStruct, const TMap<FName, TTuple<FName, bool>>* OptionalNameMapping = nullptr, FPCGContext* OptionalContext = nullptr);
+	
+	/**
+	* Extract an attribute set in a array of structures. Also, it must only contain supported types (so no arrays nor other structures)
+	* @param InParamData - Attribute set that contains the data.
+	* @param InStruct - Structure to extract the param to.
+	* @param InContainers - Containers of the given structs. The number MUST match the number of entries in the ParamData.
+	* @param OptionalNameMapping - Optional mapping for the name in the structure and the name in the attribute set. Can also say if this property is required, or not and should be defaulted. By default all are defaulted if not found.
+	* @param OptionalContext - Optional context if the extraction is done in a PCG Node, so errors are using the context to log.
+	*/
+	PCG_API bool ExtractAttributeSetToContainers(const UPCGParamData* InParamData, const UStruct* InStruct, TArrayView<void*> InContainers, const TMap<FName, TTuple<FName, bool>>* OptionalNameMapping = nullptr, FPCGContext* OptionalContext = nullptr);
 
 	/**
-	* More permissive search for a property name in a UserDefinedStruct.
+	* More permissive search for a property name if the InStruct is a UserDefinedStruct.
 	* Since the names in editor and at runtime can be different for the properties defined in a UserDefinedStruct, the search will also look for sanitized version of the name if it is not a valid name.
+	* Otherwise just return FindFProperty
 	*/
-	const FProperty* FindPropertyInUserDefinedStruct(const UUserDefinedStruct* InStruct, const FName InName);
+	PCG_API const FProperty* FindPropertyByName(const UStruct* InStruct, const FName InName);
+
+	/**
+	* More permissive search for a property name in a UserDefinedStruct/UVerseClass.
+	* Since the names in editor and at runtime can be different for the properties defined in a UserDefinedStruct/VerseClass, the search will also look for sanitized version of the name if it is not a valid name.
+	*/
+	const FProperty* FindPropertyByNameEx(const UStruct* InStruct, const FName InName);
 
 	namespace Constants
 	{
@@ -213,90 +281,29 @@ inline bool PCGPropertyHelpers::SetPropertyValueFromCallback(ObjectType* InObjec
 	return PCGMetadataAttribute::CallbackWithRightType(PropertyAccessor->GetUnderlyingType(), Setter);
 }
 
-template <typename T>
+template <typename T> requires TModels_V<CStaticStructProvider, T>
 TArray<T> PCGPropertyHelpers::ExtractAttributeSetAsArrayOfStructs(const UPCGParamData* InParamData, const TMap<FName, TTuple<FName, bool>>* OptionalNameMapping, FPCGContext* OptionalContext)
 {
 	if (!ensure(InParamData))
 	{
 		return {};
 	}
-
-	TArray<T> OutResult;
-	for (TFieldIterator<const FProperty> PropIt(T::StaticStruct(), EFieldIterationFlags::IncludeSuper); PropIt; ++PropIt)
+	
+	const int32 NumElements = InParamData->ConstMetadata()->GetItemCountForChild();
+	
+	if (NumElements == 0)
 	{
-		if (!PCGAttributeAccessorHelpers::IsPropertyAccessorSupported(*PropIt))
-		{
-			continue;
-		}
-
-		FName PropertyName = *T::StaticStruct()->GetAuthoredNameForField(*PropIt);
-		bool bCanBeDefaulted = true;
-		const TTuple<FName, bool>* It = OptionalNameMapping ? OptionalNameMapping->Find(PropertyName) : nullptr;
-		if (It)
-		{
-			PropertyName = It->Get<0>();
-			bCanBeDefaulted = It->Get<1>();
-		}
-
-		FPCGAttributePropertySelector Selector = FPCGAttributePropertySelector::CreateAttributeSelector(PropertyName);
-		const TUniquePtr<const IPCGAttributeAccessor> Accessor = PCGAttributeAccessorHelpers::CreateConstAccessor(CastChecked<UPCGData>(InParamData), Selector);
-		const TUniquePtr<const IPCGAttributeAccessorKeys> Keys = PCGAttributeAccessorHelpers::CreateConstKeys(CastChecked<UPCGData>(InParamData), Selector);
-
-		if (!Accessor || !Keys)
-		{
-			if (!bCanBeDefaulted)
-			{
-				PCGLog::Metadata::LogFailToCreateAccessorError(Selector, OptionalContext);
-				return {};
-			}
-			else
-			{
-				continue;
-			}
-		}
-
-		const int32 NumElements = Keys->GetNum();
-
-		if (OutResult.IsEmpty())
-		{
-			OutResult.SetNum(NumElements);
-		}
-
-		if (NumElements == 0 || NumElements != OutResult.Num())
-		{
-			return {};
-		}
-
-		TUniquePtr<IPCGAttributeAccessor> StructAccessor = PCGAttributeAccessorHelpers::CreatePropertyAccessor(*PropIt);
-		TArrayView<T> StructData(OutResult.GetData(), OutResult.Num());
-		FPCGAttributeAccessorKeysGeneric<T> StructKeys(StructData);
-
-		auto GetSetRange = [OptionalContext, &Keys, &Accessor, &StructAccessor, &StructKeys, NumElements, PropertyName]<typename PropertyType>(PropertyType Dummy) -> bool
-		{
-			TArray<PropertyType> Temp;
-			if constexpr (std::is_trivially_copyable_v<PropertyType>)
-			{
-				Temp.SetNumUninitialized(NumElements);
-			}
-			else
-			{
-				Temp.SetNum(NumElements);
-			}
-
-			if (!Accessor->GetRange<PropertyType>(Temp, 0, *Keys, EPCGAttributeAccessorFlags::AllowBroadcastAndConstructible))
-			{
-				PCGLog::Metadata::LogFailToGetAttributeError<PropertyType>(FText::FromName(PropertyName), Accessor.Get(), OptionalContext);
-				return false;
-			}
-
-			return StructAccessor->SetRange<PropertyType>(Temp, 0, StructKeys);
-		};
-
-		if (!PCGMetadataAttribute::CallbackWithRightType(StructAccessor->GetUnderlyingType(), GetSetRange))
-		{
-			return {};
-		}
+		return {};
 	}
-
-	return OutResult;
+	
+	TArray<T> Result;
+	TArray<void*> ResultContainers;
+	Result.SetNum(NumElements);
+	ResultContainers.Reserve(NumElements);
+	for (int32 i = 0; i < NumElements; i++)
+	{
+		ResultContainers.Add(&Result[i]);
+	}
+	
+	return ExtractAttributeSetToContainers(InParamData, T::StaticStruct(), ResultContainers, OptionalNameMapping, OptionalContext) ? Result : TArray<T>{};
 }

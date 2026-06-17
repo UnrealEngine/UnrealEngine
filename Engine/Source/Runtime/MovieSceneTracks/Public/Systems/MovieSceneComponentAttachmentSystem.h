@@ -3,7 +3,9 @@
 #pragma once
 
 #include "EntitySystem/MovieSceneEntityInstantiatorSystem.h"
+
 #include "MovieSceneTracksComponentTypes.h"
+#include "EntitySystem/BuiltInComponentTypes.h"
 #include "EntitySystem/MovieScenePreAnimatedStateSystem.h"
 #include "EntitySystem/MovieSceneOverlappingEntityTracker.h"
 
@@ -71,6 +73,8 @@ private:
 	UE::MovieScene::TOverlappingEntityTracker<UE::MovieScene::FPreAnimAttachment, FObjectKey> AttachmentTracker;
 
 	TArray<TTuple<USceneComponent*, UE::MovieScene::FPreAnimAttachment>> PendingAttachmentsToRestore;
+
+	UE::MovieScene::FEntityGroupingPolicyKey GroupingKey;
 };
 
 

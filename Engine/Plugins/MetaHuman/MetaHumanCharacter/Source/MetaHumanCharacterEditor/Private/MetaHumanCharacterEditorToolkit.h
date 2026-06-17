@@ -4,6 +4,7 @@
 
 #include "Tools/BaseAssetToolkit.h"
 
+class SMetaHumanCharacterEditorRenderingQualityView;
 enum class EMetaHumanCharacterEnvironment : uint8;
 enum class EMetaHumanQualityLevel : uint8;
 enum class ERequestTextureResolution : int32;
@@ -73,20 +74,27 @@ private:
 	/** Function which triggers removal of the face rig */
 	void RemoveFaceRig();
 
-	/** Check if editor can create combined skel mesh for the given character */
-	bool CanExportCombinedSkelMesh() const;
-	
-	/** Entry point for creating combined skel mesh */
-	void ExportCombinedSkelMesh();
+	/** Generic function for loading a level as streaming, optionally at a specific transform */
+	class ULevelStreaming* LoadLevelInWorld(const FSoftObjectPath& LevelPath, const FTransform& LevelTransform = FTransform::Identity);
 
-	/** Generic function for loading a level*/
-	class ULevelStreaming* LoadLevelInWorld(const FSoftObjectPath& LevelPath);
+	/** Recursively stream LevelInstance sublevels found in the streamed level */
+	void LoadLevelInstanceSubLevelsInWorldRecursive(const TNotNull<ULevel*> InLoadedLevel);
+	void LoadLevelInstanceSubLevelsInWorldRecursive(const TNotNull<ULevel*> InLoadedLevel, const FTransform& InParentTransform, TArray<AActor*>& OutActorsToDestroy);
 
 	/**This function is called on PostInitEditor when we need to load all of the lighting scenarios that we use in viewport*/
 	void LoadLightingScenariosInWorld(const TArray<FSoftObjectPath>& LevelPaths);
 
 	/**This function is called on PostInitEditor when we need to load all of the PostProcess scenarios that we use in viewport*/
-	void LoadPostProcessScenariosInWorld(const FSoftObjectPath& BaseLevelPath, const FSoftObjectPath& TonemapperLevelPath);
+	void LoadPostProcessScenariosInWorld(const FSoftObjectPath& BaseLevelPath);
+
+	void LoadCustomLightingEnvironment(const FSoftObjectPath& EnvironmentPath);
+
+	void UnloadCustomLightingEnvironment();
+
+	/** Ensures that a valid lighting environment is selected if selected CustomLightPreset is updated or became invalid
+	 * @return True if environment needs update, else false
+	 */
+	bool EnsureValidLightingEnvIsSelected() const;
 
 	/**Changes lighting environment by streaming lighting scenario in the world*/
 	UE_DEPRECATED(5.7, "Deprecated! Please use OnEnvironmentChanged.")
@@ -99,11 +107,22 @@ private:
 	/**Changes lighting environment by streaming lighting scenario in the world*/
 	void OnEnvironmentChanged();
 
+	/** Applies a rotation to the current light rig's parent actor, if one exists. */
+	void SetLightRigParentRotation(const FRotator& InRotation);
+
 	/** Called when the light rotation changes so the world can be updated */
 	void OnLightRotationChanged(float InRotation);
 
+	/** Scans the preview world for actors implementing IMetaHumanCharacterEnvironmentLightRig and IMetaHumanCharacterEnvironmentBackground, pushes the results into the viewport client, and emits Message Log warnings for each missing capability. */
+	void RefreshEnvironmentCapabilityState();
+
+	/** Logs a Message Log warning if the loaded custom environment world uses World Partition. */
+	void WarnIfWorldPartitionEnvironment(const FSoftObjectPath& InEnvironmentPath, const class UWorld* InLoadedWorld) const;
+
 	/** Called when the background color changes */
 	void OnBackgroundColorChanged(const FLinearColor& InBackgroundColor);
+
+	void OnRenderingQualityProfileUpdate(const int32 InActiveProfileIndex);
 
 	/** Re-runs the preview build pipeline to regenerate the content used by the preview actor */
 	void RefreshPreview();
@@ -119,21 +138,14 @@ private:
 private:
 	// Functions to assist debugging
 
-	bool CanExportPreviewSkelMeshes() const;	// Returns true if the character can export a skeletal mesh asset of the face or body
 	bool CanSaveStates() const;					// Returns true if the character has body or face state
-	bool CanSaveFaceDNA() const;				// Returns true if the character has face DNA
-	bool CanSaveBodyDNA() const;				// Returns true if the character has body DNA
 	bool CanSaveTextures() const;				// Returns true if the character has synthesized textures
 	bool CanSaveEyePreset() const;
 
-	void ExportFaceSkelMesh();		// Exports a skeletal mesh of the edited face in the user project
-	void ExportBodySkelMesh();		// Exports a skeletal mesh of the edited body in the user project
 	void SaveFaceState();			// Save the identity state of the face to a file
 	void SaveFaceStateToDNA();		// Save the face state as part of a DNA, uses either the MH asset DNA or the preview one
 	void DumpFaceStateDataForAR();	// Save the face state debug data to a folder
 	void SaveBodyState();			// Save the identity state of the body to a file
-	void SaveFaceDNA();				// Save the DNA for the face to a file
-	void SaveBodyDNA();				// Save the DNA for the body to a file
 	void SaveFaceTextures();		// Save all synthesized textures of the edited character as images files
 	void SaveEyePreset();			// Save the current eye as a preset
 	void TakeHighResScreenshot();	// Take a high resolution screenshot of the asset editor
@@ -159,14 +171,23 @@ private:
 	/** Base and Tonemapper post process levels*/
 	TArray<class ULevelStreaming*> PostProcessLevels;
 
+	/** Rotation of the light rig's parent actor, captured before an environment swap so it can be restored on the new level's rig. */
+	TOptional<FRotator> CurrentLightRigParentRotation;
+
 	// The preview settings widget where different options for preview can be adjusted and the tab where it's docked
 	TSharedPtr<SWidget> PreviewSettingsWidget;
-	
+
+	TSharedPtr<SMetaHumanCharacterEditorRenderingQualityView> RenderingQualityWidget;
+
 	TSharedRef<SDockTab> SpawnTab_AnimationBar(const FSpawnTabArgs& Args);
 
 	TSharedRef<SDockTab> SpawnTab_PreviewSceneDetails(const FSpawnTabArgs& Args);
 
 	void InitPreviewSceneDetails();
-	
+
 	class UMetaHumanCharacterEditorPreviewSceneDescription* GetPreviewSceneDescription();
+
+	/** Protected levels that should never be unloaded during unloading of custom lighting environment */
+	TSet<FSoftObjectPath> ResidentLevelPaths;
+	TArray<TWeakObjectPtr<ULevelStreaming>> SelectedCustomLightingEnvStreamingLevels;
 };

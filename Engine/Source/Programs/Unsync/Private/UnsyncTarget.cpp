@@ -212,6 +212,9 @@ BuildTarget(FIOWriter& Output, FIOReader& Source, FIOReader& Base, const FNeedLi
 	{
 		std::atomic<uint64> WrittenBytesFromSource = {};
 		std::atomic<uint64> WrittenBytesFromBase   = {};
+		// Bytes reused on disk via block cloning (if available).
+		// Subset of WrittenBytesFromBase.
+		std::atomic<uint64> BytesUsedInSitu		   = {};
 	};
 	FStats Stats;
 
@@ -241,6 +244,7 @@ BuildTarget(FIOWriter& Output, FIOReader& Source, FIOReader& Base, const FNeedLi
 
 		// Treat scavenged data the same as base for stats purposes
 		Stats.WrittenBytesFromBase += ScavengeResult.ScavengedBytes;
+		Stats.BytesUsedInSitu += ScavengeResult.InSituBytes;
 
 		FilteredSourceNeedList = NeedList.Source;
 		auto FilterResult	   = std::remove_if(FilteredSourceNeedList.begin(),
@@ -350,15 +354,31 @@ BuildTarget(FIOWriter& Output, FIOReader& Source, FIOReader& Base, const FNeedLi
 
 			uint64 ReadBytes = 0;
 
-			auto ReadCallback = [&ReadBytes, &Output, &WriteTasks, &Error, &Stats, Block, ListType](FIOBuffer CmdBuffer,
-																									uint64	  CmdOffset,
-																									uint64	  CmdReadSize,
-																									uint64	  CmdUserData)
+			auto ReadCallback = [&DataProvider, &ReadBytes, &Output, &WriteTasks, &Error, &Stats, Block, ListType](FIOBuffer CmdBuffer,
+																												   uint64	  CmdOffset,
+																												   uint64	  CmdReadSize,
+																												   uint64	  CmdUserData)
 			{
+				if (CmdReadSize == uint64(-1))
+				{
+					UNSYNC_ERROR(L"Read failed: %hs", FormatSystemErrorMessage(DataProvider.GetError()).c_str());
+					Error.Set(AppError(L"Failed to read blocks"));
+					return;
+				}
+
 				WriteTasks.run(
-					[Buffer = MakeShared(std::move(CmdBuffer)), CmdReadSize, Block, &Output, &Error, &Stats, ListType]()
+					[Buffer = MakeShared(std::move(CmdBuffer)), CmdReadSize, Block, &DataProvider, &Output, &Error, &Stats, ListType]()
 					{
-						const uint64 WrittenBytes = Output.Write(Buffer->GetData(), Block.TargetOffset, CmdReadSize);
+						uint64		InSituBytes	 = 0;
+						const int64 WrittenBytes = Output.WriteFrom(DataProvider, Block, Buffer->GetBufferView(), &InSituBytes);
+						Stats.BytesUsedInSitu += InSituBytes;
+
+						if (WrittenBytes < 0 || uint64(WrittenBytes) != CmdReadSize)
+						{
+							UNSYNC_FATAL(L"Expected to write %llu bytes, but written %llu", CmdReadSize, WrittenBytes);
+							Error.Set(AppError(L"Failed to write output"));
+							return;
+						}
 
 						if (ListType == EBlockListType::Source)
 						{
@@ -371,12 +391,6 @@ BuildTarget(FIOWriter& Output, FIOReader& Source, FIOReader& Base, const FNeedLi
 						else
 						{
 							UNSYNC_FATAL(L"Unexpected block list type");
-						}
-
-						if (WrittenBytes != CmdReadSize)
-						{
-							UNSYNC_FATAL(L"Expected to write %llu bytes, but written %llu", CmdReadSize, WrittenBytes);
-							Error.Set(AppError(L"Failed to write output"));
 						}
 					});
 
@@ -722,6 +736,10 @@ BuildTarget(FIOWriter& Output, FIOReader& Source, FIOReader& Base, const FNeedLi
 
 	ElapsedTime += DurationSec(TimeBegin, TimePointNow());
 	UNSYNC_VERBOSE(L"Done in %.3f sec (%.3f MB / sec)", ElapsedTime, SizeMb(double(SizeInfo.TotalBytes) / ElapsedTime));
+	if (Stats.BytesUsedInSitu > 0)
+	{
+		UNSYNC_VERBOSE2("%.2f MB reused in situ", SizeMb(Stats.BytesUsedInSitu));
+	}
 
 	if (GLogVerbose)
 	{
@@ -731,6 +749,7 @@ BuildTarget(FIOWriter& Output, FIOReader& Source, FIOReader& Base, const FNeedLi
 	BuildResult.bSuccess	= !Error;
 	BuildResult.BaseBytes	= Stats.WrittenBytesFromBase;
 	BuildResult.SourceBytes = Stats.WrittenBytesFromSource;
+	BuildResult.InSituBytes = Stats.BytesUsedInSitu;
 
 	return BuildResult;
 }

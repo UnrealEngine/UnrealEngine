@@ -23,14 +23,13 @@
 #include "PrimitiveDrawingUtils.h"
 #include "SceneQueries/SceneSnappingManager.h"
 #include "ToolDataVisualizer.h"
+#include "TransformGizmoEditorSettings.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TransformGizmo)
 
 #define LOCTEXT_NAMESPACE "UTransformGizmo"
 
 DEFINE_LOG_CATEGORY_STATIC(LogTransformGizmo, Log, All);
-
-ENUM_RANGE_BY_COUNT(ETransformGizmoPartIdentifier, ETransformGizmoPartIdentifier::Max);
 
 namespace GizmoLocals
 {
@@ -158,6 +157,43 @@ namespace UE::EditorInteractiveToolsFramework::Private
 	}
 };
 
+FTransformGizmoStyle::FTransformGizmoStyle()
+{
+}
+
+void FTransformGizmoStyle::MakeValid()
+{
+	constexpr float AxisSizeMultiplierMin = 0.1f;
+	AxisSizeMultiplier = FMath::Max(AxisSizeMultiplierMin, AxisSizeMultiplier);
+}
+
+float FTransformGizmoStyle::GetModifiedAxisSizeMultiplier(const TOptional<TUniqueFunction<float(const float)>>& InModifierOverride) const
+{
+	if (InModifierOverride.IsSet())
+	{
+		return InModifierOverride.GetValue()(AxisSizeMultiplier);
+	}
+
+	return GetDefault<UTransformGizmoEditorSettings>()->GetTransformGizmoAxisMultiplier();
+}
+
+bool FTransformGizmoInteraction::IsCoordinateSystemEnabled(const ECoordSystem InCoordinateSystem) const
+{
+	return (AdditionalCoordinateSystems & (1 << InCoordinateSystem)) != 0;
+}
+
+void FTransformGizmoInteraction::SetCoordinateSystemEnabled(const ECoordSystem InCoordinateSystem, const bool bInIsEnabled)
+{
+	if (bInIsEnabled)
+	{
+		AdditionalCoordinateSystems |= (1 << InCoordinateSystem);
+	}
+	else
+	{
+		AdditionalCoordinateSystems &= ~(1 << InCoordinateSystem);
+	}
+}
+
 void UTransformGizmo::SetDisallowNegativeScaling(bool bDisallow)
 {
 	bDisallowNegativeScaling = bDisallow;
@@ -226,8 +262,14 @@ void UTransformGizmo::SetupIndirectBehaviors()
 	MiddleClickDragBehavior->Initialize();
 	MiddleClickDragBehavior->SetDefaultPriority(INDIRECT_GIZMO_PRIORITY);
 	MiddleClickDragBehavior->SetUseMiddleMouseButton();
-	MiddleClickDragBehavior->CanBeginClickDragFunc = [this](const FInputDeviceRay&)
+	MiddleClickDragBehavior->CanBeginClickDragFunc = [this](const FInputDeviceRay& PressPos)
 	{
+		if (OnPreCanInteractDelegate.IsBound())
+		{
+			FGizmoInteractionDescription Desc({.Ray=PressPos, .bIndirect=true});
+			OnPreCanInteractDelegate.Broadcast(Desc);
+		}
+		
 		static const FInputRayHit InvalidRayHit;
 		static const FInputRayHit ValidRayHit(TNumericLimits<double>::Max());
 		return CanInteract() ? ValidRayHit : InvalidRayHit;
@@ -235,10 +277,11 @@ void UTransformGizmo::SetupIndirectBehaviors()
 	MiddleClickDragBehavior->OnClickPressFunc = [this](const FInputDeviceRay& InPressPos)
 	{
 		bIndirectManipulation = true;
-		if (LastHitPart == ETransformGizmoPartIdentifier::Default)
+		if (LastHitPart != ETransformGizmoPartIdentifier::Default && LastHitPart != GetCurrentModeLastHitPart())
 		{
-			LastHitPart = GetCurrentModeLastHitPart();
+			UpdateInteractingState(false, LastHitPart, true);
 		}
+		LastHitPart = GetCurrentModeLastHitPart();
 		return OnClickPress(InPressPos);
 	};
 	MiddleClickDragBehavior->OnClickDragFunc = [this](const FInputDeviceRay& InDragPos)
@@ -259,7 +302,12 @@ void UTransformGizmo::SetupIndirectBehaviors()
 	// disable ctrl + mmb for that behavior?
 	MiddleClickDragBehavior->ModifierCheckFunc = [this](const FInputDeviceState& InputState)
 	{
-		return !bCtrlMiddleDoesY || !FInputDeviceState::IsCtrlKeyDown(InputState);
+		if (FInputDeviceState::IsAltKeyDown(InputState))
+		{
+			// Do not capture alt-clicks so that they can be handled by camera movements
+			return false;
+		}
+		return !bSequentialIndirectAxesButtons || !FInputDeviceState::IsCtrlKeyDown(InputState);
 	};
 	AddInputBehavior(MiddleClickDragBehavior);
 
@@ -268,14 +316,20 @@ void UTransformGizmo::SetupIndirectBehaviors()
 	MultiIndirectClickDragBehavior->Initialize();
 	MultiIndirectClickDragBehavior->SetDefaultPriority(INDIRECT_GIZMO_PRIORITY);
 	MultiIndirectClickDragBehavior->EnableButton(EKeys::LeftMouseButton);
-	if (bCtrlMiddleDoesY)
+	if (bSequentialIndirectAxesButtons)
 	{
 		MultiIndirectClickDragBehavior->EnableButton(EKeys::MiddleMouseButton);
 	}
 	MultiIndirectClickDragBehavior->EnableButton(EKeys::RightMouseButton);
 	MultiIndirectClickDragBehavior->ModifierCheckFunc = FInputDeviceState::IsCtrlKeyDown;
-	MultiIndirectClickDragBehavior->CanBeginClickDragFunc = [this](const FInputDeviceRay&)
+	MultiIndirectClickDragBehavior->CanBeginClickDragFunc = [this](const FInputDeviceRay& PressPos)
 	{
+		if (OnPreCanInteractDelegate.IsBound())
+		{
+			FGizmoInteractionDescription Desc({.Ray=PressPos, .bIndirect=true});
+			OnPreCanInteractDelegate.Broadcast(Desc);
+		}
+		
 		static const FInputRayHit InvalidRayHit;
 		static const FInputRayHit ValidRayHit(TNumericLimits<double>::Max());
 		return CanInteract() ? ValidRayHit : InvalidRayHit;
@@ -308,14 +362,14 @@ void UTransformGizmo::SetupIndirectBehaviors()
 	auto GetAxis = [this](const FInputDeviceState& InInput)
 	{
 		const bool bAddX = InInput.Mouse.Left.bDown;
-		if (bCtrlMiddleDoesY)
+		if (bSequentialIndirectAxesButtons)
 		{
 			const bool bAddY = InInput.Mouse.Middle.bDown;
 			const bool bAddZ = InInput.Mouse.Right.bDown;
 			return bAddX ? EAxis::X : bAddY ? EAxis::Y : bAddZ ? EAxis::Z : EAxis::None;
 		}
 		const bool bAddY = InInput.Mouse.Right.bDown;
-		return bAddX && bAddY ? EAxis::Z : bAddX ? EAxis::X : bAddY ? EAxis::Y : EAxis::None;
+		return InInput.Mouse.Middle.bDown || (bAddX && bAddY) ? EAxis::Z : bAddX ? EAxis::X : bAddY ? EAxis::Y : EAxis::None;
 	};
 
 	auto GetHitPart = [this](const EAxis::Type InAxis)
@@ -477,16 +531,23 @@ FTransform UTransformGizmo::GetGizmoTransform() const
 	return GizmoLocalToWorldTransform;
 }
 
+bool UTransformGizmo::CanRender(IToolsContextRenderAPI* InRenderAPI) const
+{
+	return CanInteract() && GizmoElementRoot && InRenderAPI;
+}
+
 void UTransformGizmo::Render(IToolsContextRenderAPI* RenderAPI)
 {
-	if (CanInteract() && GizmoElementRoot && RenderAPI)
+	if (CanRender(RenderAPI))
 	{
 		CurrentTransform = ActiveTarget->GetTransform();
 
 		if (IsVisible())
 		{
+			const UE::GizmoRenderingUtil::FSceneViewWrapper WrappedSceneView(*RenderAPI->GetSceneView());
+		
 			UGizmoElementBase::FRenderTraversalState RenderState;
-			RenderState.Initialize(RenderAPI->GetSceneView(), GetGizmoTransform(), RenderAPI->GetCameraState().DPIScale);
+			RenderState.Initialize(WrappedSceneView, GetGizmoTransform(), RenderAPI->GetCameraState().DPIScale);
 			GizmoElementRoot->Render(RenderAPI, RenderState);
 		}
 
@@ -645,7 +706,7 @@ bool UTransformGizmo::VerifyPartIdentifier(uint32 InPartIdentifier) const
 {
 	if (InPartIdentifier >= GetMaxPartIdentifier())
 	{
-		UE_LOG(LogTransformGizmo, Warning, TEXT("Unrecognized transform gizmo part identifier %d, valid identifiers are between 0-%d."), 
+		UE_LOGF(LogTransformGizmo, Warning, "Unrecognized transform gizmo part identifier %d, valid identifiers are between 0-%d.", 
 			InPartIdentifier, GetMaxPartIdentifier());
 		return false;
 	}
@@ -659,6 +720,20 @@ void UTransformGizmo::SetModeLastHitPart(const EGizmoTransformMode InMode, const
 	{
 		LastHitPartPerMode[static_cast<uint8>(InMode)] = InIdentifier;
 	}
+}
+
+EAxisList::Type UTransformGizmo::GetInteractionAxisList() const
+{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	return InteractionAxisList;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+}
+
+void UTransformGizmo::SetInteractionAxisList(const EAxisList::Type InAxisList)
+{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	InteractionAxisList = InAxisList;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 ETransformGizmoPartIdentifier UTransformGizmo::GetCurrentModeLastHitPart() const
@@ -1265,14 +1340,14 @@ void UTransformGizmo::HandleWidgetModeChanged(UE::Widget::EWidgetMode InWidgetMo
 
 void UTransformGizmo::OnParametersChanged(const FGizmosParameters& InParameters)
 {
-	if (InParameters.bCtrlMiddleDoesY != bCtrlMiddleDoesY)
+	if (InParameters.bSequentialIndirectAxesButtons != bSequentialIndirectAxesButtons)
 	{
-		bCtrlMiddleDoesY = InParameters.bCtrlMiddleDoesY;
+		bSequentialIndirectAxesButtons = InParameters.bSequentialIndirectAxesButtons;
 
 		// update CTRL + LMB/MMB/RMB indirect behavior
 		if (MultiIndirectClickDragBehavior)
 		{
-			if (bCtrlMiddleDoesY)
+			if (bSequentialIndirectAxesButtons)
 			{
 				MultiIndirectClickDragBehavior->EnableButton(EKeys::MiddleMouseButton);
 			}
@@ -1282,17 +1357,25 @@ void UTransformGizmo::OnParametersChanged(const FGizmosParameters& InParameters)
 			}
 		}
 	}
+	
+	bScreenSpaceIndirectOrthographicManipulation = InParameters.bScreenSpaceIndirectOrthographicManipulation;
 
 	DefaultRotateMode = InParameters.RotateMode;
+	
+	// Unlike the EditorTRSGizmo, these are fixed (used to be in the now-deleted FGizmoDevParameters)
+	constexpr float LineThicknessMultiplier = 1.0f;
+	constexpr float TranslateAxisLength = 70.0f;
+	constexpr float ScaleAxisLength = 70.0f;
+	constexpr float RotateAxisRadius = 70.0f;
 
 	// @note: The clamp values should match the property metadata (ClampMin)
 	Style.AxisSizeMultiplier = FMath::Max(0.01f, InParameters.AxisSizeMultiplier);
-	Style.LineThicknessMultiplier = 1.0f;
-	Style.TranslateAxisLength = 70.0f;
-	Style.RotateArcballSphereRadius = 70.0f;
+	Style.LineThicknessMultiplier = FMath::Max(0.01f, LineThicknessMultiplier);
+	Style.TranslateAxisLength = FMath::Max(1.0f, TranslateAxisLength);
+	Style.RotateArcballSphereRadius = FMath::Max(1.0f, RotateAxisRadius);
 	Style.RotateAxisRadius = Style.RotateArcballSphereRadius;
-	Style.RotateCircleRadius =Style. RotateArcballSphereRadius;
-	Style.ScaleAxisLength = 70.0f;
+	Style.RotateCircleRadius = Style.RotateArcballSphereRadius;
+	Style.ScaleAxisLength = FMath::Max(1.0f, ScaleAxisLength);
 
 	UpdateElements();
 }
@@ -1580,9 +1663,9 @@ UGizmoElementTorus* UTransformGizmo::MakeRotateAxis(ETransformGizmoPartIdentifie
 	RotateAxisElement->SetCenter(FVector::ZeroVector);
 	RotateAxisElement->SetNumSegments(Style.RotateAxisNumSegments);
 	RotateAxisElement->SetNumInnerSlices(Style.RotateAxisInnerSlices);
-	RotateAxisElement->SetAxis0(TorusAxis0);
-	RotateAxisElement->SetAxis1(TorusAxis1);
-	const FVector TorusNormal = RotateAxisElement->GetAxis0() ^ RotateAxisElement->GetAxis1();
+	RotateAxisElement->SetAxisBitangent(TorusAxis0);
+	RotateAxisElement->SetAxisTangent(TorusAxis1);
+	const FVector TorusNormal = RotateAxisElement->GetAxisTangent() ^ RotateAxisElement->GetAxisBitangent();
 	RotateAxisElement->SetPartialType(EGizmoElementPartialType::PartialViewDependent);
 	RotateAxisElement->SetPartialStartAngle(0.0f);
 	RotateAxisElement->SetPartialEndAngle(UE_PI);
@@ -1629,8 +1712,8 @@ UGizmoElementCircle* UTransformGizmo::MakeRotateCircleHandle(ETransformGizmoPart
 	UGizmoElementCircle* CircleElement = NewObject<UGizmoElementCircle>();
 	CircleElement->SetPartIdentifier(static_cast<uint32>(InPartId));
 	CircleElement->SetCenter(FVector::ZeroVector);
-	CircleElement->SetAxis0(FVector::UpVector);
-	CircleElement->SetAxis1(-FVector::RightVector);
+	CircleElement->SetAxisBitangent(FVector::UpVector);
+	CircleElement->SetAxisTangent(-FVector::RightVector);
 	CircleElement->SetLineColor(InColor);
 	CircleElement->SetViewAlignType(EGizmoElementViewAlignType::PointOnly);
 	CircleElement->SetViewAlignNormal(-FVector::ForwardVector);
@@ -1932,6 +2015,11 @@ bool UTransformGizmo::GetRayParamIntersectionWithInteractionPlane(const FInputDe
 
 void UTransformGizmo::UpdateHoverState(const bool bInHover, const ETransformGizmoPartIdentifier InHitPartId)
 {
+	if (!ensure(HitTarget))
+	{
+		return;
+	}
+	
 	HitTarget->UpdateHoverState(bInHover, static_cast<uint32>(InHitPartId));
 
 	switch (InHitPartId)
@@ -2003,6 +2091,11 @@ void UTransformGizmo::ResetHoverStates(const EGizmoTransformMode InMode)
 
 void UTransformGizmo::UpdateInteractingState(const bool bInInteracting, const ETransformGizmoPartIdentifier InHitPartId, const bool bIdOnly)
 {
+	if (!ensure(HitTarget))
+	{
+		return;
+	}
+	
 	HitTarget->UpdateInteractingState(bInInteracting, static_cast<uint32>(InHitPartId));
 
 	if (!bIdOnly)
@@ -2208,6 +2301,12 @@ void UTransformGizmo::OnClickRelease(const FInputDeviceRay& ReleasePos)
 	}
 
 	PendingDragFunction.Reset();
+	
+	if (OnPostInteractionDelegate.IsBound())
+	{
+		FGizmoInteractionDescription Desc({.Ray=ReleasePos, .bIndirect=bIndirectManipulation});
+		OnPostInteractionDelegate.Broadcast(Desc);
+	}
 }
 
 void UTransformGizmo::OnTerminateDragSequence()
@@ -2233,7 +2332,7 @@ void UTransformGizmo::OnClickPressTranslateXAxis(const FInputDeviceRay& PressPos
 {
 	InteractionAxisOrigin = CurrentTransform.GetLocation();
 	InteractionAxisDirection = GetWorldAxis(FVector::XAxisVector);
-	InteractionAxisList = EAxisList::X;
+	SetInteractionAxisList(EAxisList::X);
 	OnClickPressAxis(PressPos);
 }
 
@@ -2241,7 +2340,7 @@ void UTransformGizmo::OnClickPressTranslateYAxis(const FInputDeviceRay& PressPos
 {
 	InteractionAxisOrigin = CurrentTransform.GetLocation();
 	InteractionAxisDirection = GetWorldAxis(FVector::YAxisVector);
-	InteractionAxisList = EAxisList::Y;
+	SetInteractionAxisList(EAxisList::Y);
 	OnClickPressAxis(PressPos);
 }
 
@@ -2249,7 +2348,7 @@ void UTransformGizmo::OnClickPressTranslateZAxis(const FInputDeviceRay& PressPos
 {
 	InteractionAxisOrigin = CurrentTransform.GetLocation();
 	InteractionAxisDirection = GetWorldAxis(FVector::ZAxisVector);
-	InteractionAxisList = EAxisList::Z;
+	SetInteractionAxisList(EAxisList::Z);
 	OnClickPressAxis(PressPos);
 }
 
@@ -2317,22 +2416,151 @@ void UTransformGizmo::OnClickPressAxis(const FInputDeviceRay& PressPos)
 
 void UTransformGizmo::SnapTranslateDelta(FVector& InOutWorldDelta) const
 {
-	// @note: not yet implemented, so doesn't modify the value
+	UInteractiveGizmoManager* GizmoManager = GetGizmoManager();
+	if (!GizmoManager)
+	{
+		return;
+	}
+	
+	IToolsContextQueriesAPI* QueriesAPI = GizmoManager->GetContextQueriesAPI();
+	if (!QueriesAPI)
+	{
+		return;
+	}
+
+	if (const USceneSnappingManager* SnapManager = USceneSnappingManager::Find(GizmoManager))
+	{
+		FSceneSnapQueryRequest SnapRequest;
+		SnapRequest.RequestCoordinateSpace = QueriesAPI->GetCurrentCoordinateSystem();
+		SnapRequest.RequestType = ESceneSnapQueryType::Position;
+		SnapRequest.AxisList = GetInteractionAxisList();
+
+		FVector PositionToSnap = InOutWorldDelta;
+		if (SnapRequest.RequestCoordinateSpace == EToolContextCoordinateSystem::Local)
+		{
+			// Convert the delta to local space
+			const FQuat Rotation = ActiveTarget->GetTransform().GetRotation();
+			PositionToSnap = Rotation.Inverse() * InOutWorldDelta;
+		}
+
+		SnapRequest.Position = PositionToSnap;
+
+		TArray<FSceneSnapQueryResult> SnapResults;
+		if (SnapManager->ExecuteSceneSnapQuery(SnapRequest, SnapResults))
+		{
+			check(!SnapResults.IsEmpty());
+			const FSceneSnapQueryResult& SnapResult = SnapResults[0];
+
+			// Convert the delta back to the desired space
+			if (SnapResult.GetCoordinateSpace(SnapRequest) == EToolContextCoordinateSystem::Local)
+			{
+				const FQuat Rotation = ActiveTarget->GetTransform().GetRotation();
+				InOutWorldDelta = Rotation * SnapResult.Position;
+			}
+			else
+			{
+				InOutWorldDelta = SnapResult.Position;
+			}
+		}
+	}
 }
 
 void UTransformGizmo::SnapRotateDelta(FQuat& InOutWorldDelta) const
 {
-	// @note: not yet implemented, so doesn't modify the value
+	UInteractiveGizmoManager* GizmoManager = GetGizmoManager();
+	if (!GizmoManager)
+	{
+		return;
+	}
+
+	IToolsContextQueriesAPI* QueriesAPI = GizmoManager->GetContextQueriesAPI();
+	if (!QueriesAPI)
+	{
+		return;
+	}
+
+	if (const USceneSnappingManager* SnapManager = USceneSnappingManager::Find(GizmoManager))
+	{
+		FSceneSnapQueryRequest SnapRequest;
+		SnapRequest.RequestCoordinateSpace = QueriesAPI->GetCurrentCoordinateSystem();
+		SnapRequest.RequestType = ESceneSnapQueryType::Rotation;
+		SnapRequest.AxisList = GetInteractionAxisList();
+		SnapRequest.DeltaRotation = InOutWorldDelta;
+
+		TArray<FSceneSnapQueryResult> SnapResults;
+		if (SnapManager->ExecuteSceneSnapQuery(SnapRequest, SnapResults))
+		{
+			check(!SnapResults.IsEmpty());
+
+			InOutWorldDelta = SnapResults[0].DeltaRotation;
+		}
+	}
 }
 
 void UTransformGizmo::SnapRotateAngleDelta(double& InOutAngleDelta) const
 {
-	// @note: not yet implemented, so doesn't modify the value
+	UInteractiveGizmoManager* GizmoManager = GetGizmoManager();
+	if (!GizmoManager)
+	{
+		return;
+	}
+
+	IToolsContextQueriesAPI* QueriesAPI = GizmoManager->GetContextQueriesAPI();
+	if (!QueriesAPI)
+	{
+		return;
+	}
+
+	if (const USceneSnappingManager* SnapManager = USceneSnappingManager::Find(GizmoManager))
+	{
+		FSceneSnapQueryRequest SnapRequest;
+		SnapRequest.RequestCoordinateSpace = QueriesAPI->GetCurrentCoordinateSystem();
+		SnapRequest.RequestType = ESceneSnapQueryType::RotationAngle;
+		SnapRequest.AxisList = GetInteractionAxisList();
+		SnapRequest.RotationAngle = InOutAngleDelta;
+
+		TArray<FSceneSnapQueryResult> SnapResults;
+		if (SnapManager->ExecuteSceneSnapQuery(SnapRequest, SnapResults))
+		{
+			check(!SnapResults.IsEmpty());
+
+			InOutAngleDelta = SnapResults[0].RotationAngle;
+		}
+	}
 }
 
 void UTransformGizmo::SnapScaleDelta(FVector& InOutLocalScaleDelta) const
 {
-	// @note: not yet implemented, so doesn't modify the value
+	UInteractiveGizmoManager* GizmoManager = GetGizmoManager();
+	if (!GizmoManager)
+	{
+		return;
+	}
+
+	IToolsContextQueriesAPI* QueriesAPI = GizmoManager->GetContextQueriesAPI();
+	if (!QueriesAPI)
+	{
+		return;
+	}
+
+	if (const USceneSnappingManager* SnapManager = USceneSnappingManager::Find(GizmoManager))
+	{
+		FSceneSnapQueryRequest SnapRequest;
+
+		// Scale should always be in local space
+		SnapRequest.RequestCoordinateSpace = EToolContextCoordinateSystem::Local;
+		SnapRequest.RequestType = ESceneSnapQueryType::Scale;
+		SnapRequest.AxisList = GetInteractionAxisList();
+		SnapRequest.Scale = InOutLocalScaleDelta;
+
+		TArray<FSceneSnapQueryResult> SnapResults;
+		if (SnapManager->ExecuteSceneSnapQuery(SnapRequest, SnapResults))
+		{
+			check(!SnapResults.IsEmpty());
+
+			InOutLocalScaleDelta = SnapResults[0].Scale;
+		}
+	}
 }
 
 void UTransformGizmo::OnClickDragTranslateAxis(const FInputDeviceRay& DragPos)
@@ -2347,10 +2575,11 @@ void UTransformGizmo::OnClickDragTranslateAxis(const FInputDeviceRay& DragPos)
 		const FVector2D ZAxisDir = GetScreenProjectedAxis(GizmoViewContext, FVector::ZAxisVector, CurrentTransform);
 
 		const float PixelToWorldRatio = UE::GizmoRenderingUtil::CalculateLocalPixelToWorldScale(GizmoViewContext, CurrentTransform.GetLocation(), true);
-		
-		FVector Delta((InteractionAxisList == EAxisList::X) ? PixelToWorldRatio * FVector2D::DotProduct(XAxisDir, DragDir) : 0.0,
-					  (InteractionAxisList == EAxisList::Y) ? PixelToWorldRatio * FVector2D::DotProduct(YAxisDir, DragDir) : 0.0,
-					  (InteractionAxisList == EAxisList::Z) ? PixelToWorldRatio * FVector2D::DotProduct(ZAxisDir, DragDir) : 0.0);
+
+		const EAxisList::Type AxisList = GetInteractionAxisList();
+		FVector Delta((AxisList == EAxisList::X) ? PixelToWorldRatio * FVector2D::DotProduct(XAxisDir, DragDir) : 0.0,
+					  (AxisList == EAxisList::Y) ? PixelToWorldRatio * FVector2D::DotProduct(YAxisDir, DragDir) : 0.0,
+					  (AxisList == EAxisList::Z) ? PixelToWorldRatio * FVector2D::DotProduct(ZAxisDir, DragDir) : 0.0);
 		Delta = CurrentRotation * Delta;
 		
 		ApplyTranslateDelta(Delta);
@@ -2395,7 +2624,7 @@ void UTransformGizmo::OnClickPressTranslateXYPlanar(const FInputDeviceRay& Press
 	InteractionPlanarNormal = GetWorldAxis(FVector::ZAxisVector);
 	InteractionPlanarAxisX = GetWorldAxis(FVector::XAxisVector);
 	InteractionPlanarAxisY = GetWorldAxis(FVector::YAxisVector);
-	InteractionAxisList = EAxisList::XY;
+	SetInteractionAxisList(EAxisList::XY);
 	OnClickPressTranslatePlanar(PressPos);
 }
 
@@ -2405,7 +2634,7 @@ void UTransformGizmo::OnClickPressTranslateYZPlanar(const FInputDeviceRay& Press
 	InteractionPlanarNormal = GetWorldAxis(FVector::XAxisVector);
 	InteractionPlanarAxisX = GetWorldAxis(FVector::YAxisVector);
 	InteractionPlanarAxisY = GetWorldAxis(FVector::ZAxisVector);
-	InteractionAxisList = EAxisList::YZ;
+	SetInteractionAxisList(EAxisList::YZ);
 	OnClickPressTranslatePlanar(PressPos);
 }
 
@@ -2415,7 +2644,7 @@ void UTransformGizmo::OnClickPressTranslateXZPlanar(const FInputDeviceRay& Press
 	InteractionPlanarNormal = GetWorldAxis(FVector::YAxisVector);
 	InteractionPlanarAxisX = GetWorldAxis(FVector::ZAxisVector);
 	InteractionPlanarAxisY = GetWorldAxis(FVector::XAxisVector);
-	InteractionAxisList = EAxisList::XZ;
+	SetInteractionAxisList(EAxisList::XZ);
 	OnClickPressTranslatePlanar(PressPos);
 }
 
@@ -2427,7 +2656,7 @@ void UTransformGizmo::OnClickPressPlanar(const FInputDeviceRay& PressPos)
 		InteractionPlanarStartPoint = PressPos.WorldRay.Origin + PressPos.WorldRay.Direction * HitDepth;
 		InteractionPlanarCurrPoint = InteractionPlanarStartPoint;
 		bInInteraction = true;
-		
+
 		// Update Debug
 		if (GizmoLocals::bDebugDraw)
 		{
@@ -2436,7 +2665,7 @@ void UTransformGizmo::OnClickPressPlanar(const FInputDeviceRay& PressPos)
 			DebugData.InteractionCurrent.SetLocation(InteractionPlanarStartPoint);
 			DebugData.InteractionPlaneNormal = InteractionPlanarNormal;
 		}
-		
+
 		SetModeLastHitPart(EGizmoTransformMode::Translate, LastHitPart);
 	}
 }
@@ -2489,7 +2718,7 @@ void UTransformGizmo::OnClickPressScreenSpaceTranslate(const FInputDeviceRay& Pr
 	InteractionPlanarNormal = -GizmoViewContext->GetViewDirection();
 	InteractionPlanarAxisX = GizmoViewContext->GetViewUp();
 	InteractionPlanarAxisY = GizmoViewContext->GetViewRight();
-	InteractionAxisList = EAxisList::Screen;
+	SetInteractionAxisList(EAxisList::Screen);
 	OnClickPressPlanar(PressPos);
 }
 
@@ -2505,43 +2734,43 @@ void UTransformGizmo::OnClickReleaseScreenSpaceTranslate(const FInputDeviceRay& 
 
 void UTransformGizmo::OnClickPressScaleXAxis(const FInputDeviceRay& PressPos)
 {
-	InteractionAxisList = EAxisList::X;
+	SetInteractionAxisList(EAxisList::X);
 	OnClickPressScale(PressPos);
 }
 
 void UTransformGizmo::OnClickPressScaleYAxis(const FInputDeviceRay& PressPos)
 {
-	InteractionAxisList = EAxisList::Y;
+	SetInteractionAxisList(EAxisList::Y);
 	OnClickPressScale(PressPos);
 }
 
 void UTransformGizmo::OnClickPressScaleZAxis(const FInputDeviceRay& PressPos)
 {
-	InteractionAxisList = EAxisList::Z;
+	SetInteractionAxisList(EAxisList::Z);
 	OnClickPressScale(PressPos);
 }
 
 void UTransformGizmo::OnClickPressScaleXYPlanar(const FInputDeviceRay& PressPos)
 {
-	InteractionAxisList = EAxisList::XY;
+	SetInteractionAxisList(EAxisList::XY);
 	OnClickPressScale(PressPos);
 }
 
 void UTransformGizmo::OnClickPressScaleYZPlanar(const FInputDeviceRay& PressPos)
 {
-	InteractionAxisList = EAxisList::YZ;
+	SetInteractionAxisList(EAxisList::YZ);
 	OnClickPressScale(PressPos);
 }
 
 void UTransformGizmo::OnClickPressScaleXZPlanar(const FInputDeviceRay& PressPos)
 {
-	InteractionAxisList = EAxisList::XZ;
+	SetInteractionAxisList(EAxisList::XZ);
 	OnClickPressScale(PressPos);
 }
 
 void UTransformGizmo::OnClickPressScaleXYZ(const FInputDeviceRay& PressPos)
 {
-	InteractionAxisList = EAxisList::XYZ;
+	SetInteractionAxisList(EAxisList::XYZ);
 	OnClickPressScale(PressPos);
 }
 
@@ -2549,15 +2778,16 @@ void UTransformGizmo::OnClickPressScale(const FInputDeviceRay& PressPos)
 {
 	FVector2D AxisDir(0.0, 0.0);
 
-	if (InteractionAxisList & EAxisList::X)
+	const EAxisList::Type AxisList = GetInteractionAxisList();
+	if (AxisList & EAxisList::X)
 	{
 		AxisDir += GetScreenProjectedAxis(GizmoViewContext, FVector::XAxisVector, CurrentTransform);
 	}
-	if (InteractionAxisList & EAxisList::Y)
+	if (AxisList & EAxisList::Y)
 	{
 		AxisDir += GetScreenProjectedAxis(GizmoViewContext, FVector::YAxisVector, CurrentTransform);
 	}
-	if (InteractionAxisList & EAxisList::Z)
+	if (AxisList & EAxisList::Z)
 	{
 		AxisDir += GetScreenProjectedAxis(GizmoViewContext, FVector::ZAxisVector, CurrentTransform);
 	}
@@ -2667,10 +2897,11 @@ FVector UTransformGizmo::ComputeScaleDelta(const FVector2D& InStartPos, const FV
 	const FVector2D DragDir = InEndPos - InStartPos;
 	const double ScaleDelta = FVector2D::DotProduct(InteractionScreenAxisDirection, DragDir);
 
+	const EAxisList::Type AxisList = GetInteractionAxisList();
 	const FVector Scale(
-		(InteractionAxisList & EAxisList::X) ? ScaleDelta : 0.0f,
-		(InteractionAxisList & EAxisList::Y) ? ScaleDelta : 0.0f,
-		(InteractionAxisList & EAxisList::Z) ? ScaleDelta : 0.0f);
+		(AxisList & EAxisList::X) ? ScaleDelta : 0.0f,
+		(AxisList & EAxisList::Y) ? ScaleDelta : 0.0f,
+		(AxisList & EAxisList::Z) ? ScaleDelta : 0.0f);
 
 	const FVector::FReal ScaleMax = Scale.GetMax();
 	const FVector::FReal ScaleMin = Scale.GetMin();
@@ -2683,7 +2914,7 @@ FVector UTransformGizmo::ComputeScaleDelta(const FVector2D& InStartPos, const FV
 
 bool UTransformGizmo::OnClickPressRotateArc(
 	const FInputDeviceRay& InPressPos, const FVector& InPlaneNormal,
-	const FVector& InPlaneAxis1, const FVector& InPlaneAxis2)
+	const FVector& InPlaneAxis1, const FVector& InPlaneAxis2, const EAxis::Type InAxis)
 {
 	const FRay& Ray = InPressPos.WorldRay;
 
@@ -2750,7 +2981,7 @@ void UTransformGizmo::OnClickPressRotateAxis(const FInputDeviceRay& InPressPos)
 	
 	// initialize pull data
 	InteractionScreenAxisDirection = GetScreenRotateAxisDir(InPressPos);
-	InteractionAxisList = AxisList[RotateID];
+	SetInteractionAxisList(AxisList[RotateID]);
 	InteractionScreenStartPos = InteractionScreenCurrPos = InPressPos.ScreenPosition;
 	RotateMode = EAxisRotateMode::Pull;
 
@@ -2798,14 +3029,13 @@ FVector2D UTransformGizmo::GetWorldToScreenRotateAxisDir(const FInputDeviceRay& 
 	{
 		if (DebugData.bDebugRotate && GizmoLocals::bDebugDraw)
 		{
-			UE_LOG(LogTransformGizmo, Warning, TEXT("%s"), InMessage);
+			UE_LOGF(LogTransformGizmo, Warning, "%ls", InMessage);
 		}
 	};
 	
 	const FRay& Ray = InPressPos.WorldRay;
 
 	// store world origin and axis
-	static const TArray RotateAxis({FVector::XAxisVector, FVector::YAxisVector, -FVector::ZAxisVector});
 	const FVector WorldOrigin = CurrentTransform.GetLocation();
 
 	// compute axis / view direction projection: is the rotation plane nearly perpendicular to the view plane?
@@ -3006,10 +3236,18 @@ double UTransformGizmo::ComputeAxisRotateDeltaAngle(const FVector2D& InStartPos,
 
 FQuat UTransformGizmo::ComputeAxisRotateDelta(const double& InDeltaAngle)
 {
+	const EAxisList::Type AxisList = GetInteractionAxisList();
+
+	double DeltaAngle = InDeltaAngle;
+	if (AxisDisplayInfo::GetAxisDisplayCoordinateSystem() == EAxisList::LeftUpForward && AxisList == EAxisList::Left)
+	{
+		DeltaAngle *= -1;
+	}
+
 	FRotator DeltaRot(
-		InteractionAxisList == EAxisList::Y ? InDeltaAngle : 0.0,
-		InteractionAxisList == EAxisList::Z ? InDeltaAngle : 0.0,
-		InteractionAxisList == EAxisList::X ? InDeltaAngle : 0.0);
+		AxisList == EAxisList::Y || AxisList == EAxisList::Left ? DeltaAngle : 0.0,
+		AxisList == EAxisList::Z || AxisList == EAxisList::Up ? DeltaAngle : 0.0,
+		AxisList == EAxisList::X || AxisList == EAxisList::Forward ? DeltaAngle : 0.0);
 
 	auto GetCoordinateSystem = [&]()
 	{
@@ -3030,7 +3268,7 @@ FQuat UTransformGizmo::ComputeAxisRotateDelta(const double& InDeltaAngle)
 	return DeltaRot.Quaternion();
 }
 
-FQuat UTransformGizmo::ComputeGimbalRotateDelta(const FVector2D& InStartPos, const FVector2D& InEndPos)
+FQuat UTransformGizmo::ComputeGimbalRotateDelta(const FVector2D& InStartPos, const FVector2D& InEndPos, const double InAngleSign)
 {
 	FVector2D DragDir = InEndPos - InStartPos;
 
@@ -3051,10 +3289,12 @@ FQuat UTransformGizmo::ComputeGimbalRotateDelta(const FVector2D& InStartPos, con
 	DragDir -= DragDirToRemove;
 
 	const double Delta = FVector2D::DotProduct(InteractionScreenAxisDirection, DragDir) * 0.25;
+	
+	const EAxisList::Type AxisList = GetInteractionAxisList();
 	const FVector DeltaRot(
-	 	   InteractionAxisList == EAxisList::X ? Delta : 0.0,
-	 	   InteractionAxisList == EAxisList::Y ? Delta : 0.0,
-	 	   InteractionAxisList == EAxisList::Z ? Delta : 0.0);
+	 	   AxisList == EAxisList::X || AxisList == EAxisList::Forward ? Delta : 0.0,
+	 	   AxisList == EAxisList::Y || AxisList == EAxisList::Left ? Delta : 0.0,
+	 	   AxisList == EAxisList::Z || AxisList == EAxisList::Up ? Delta : 0.0);
 	
 	static constexpr bool bUseUEHandyness = true;
 	return AnimationCore::QuatFromEuler(DeltaRot, GetRotationContext().RotationOrder, bUseUEHandyness);
@@ -3088,7 +3328,7 @@ void UTransformGizmo::OnClickPressGimbalRotateAxis(const FInputDeviceRay& InPres
 	// initialize pull data
 	InteractionScreenAxisDirection = GetScreenGimbalRotateAxisDir(InPressPos);
 	InteractionAxisDirection = GetGimbalRotationAxis(RotateID);
-	InteractionAxisList = AxisList[RotateID];
+	SetInteractionAxisList(AxisList[RotateID]);
 	InteractionScreenStartPos = InteractionScreenCurrPos = InPressPos.ScreenPosition;
 	RotateMode = EAxisRotateMode::Pull;
 	
@@ -3168,10 +3408,12 @@ void UTransformGizmo::OnClickDragGimbalRotateAxis(const FInputDeviceRay& InDragP
 				HitAngle = InteractionCurrAngle + HitAngleDelta;
 
 				const double DeltaAngle = FMath::RadiansToDegrees(InteractionCurrAngle - HitAngle);
+
+				const EAxisList::Type AxisList = GetInteractionAxisList();
 				const FVector DeltaRot(
-					InteractionAxisList == EAxisList::X ? DeltaAngle : 0.0,
-					InteractionAxisList == EAxisList::Y ? DeltaAngle : 0.0,
-					InteractionAxisList == EAxisList::Z ? DeltaAngle : 0.0);
+					AxisList == EAxisList::X ? DeltaAngle : 0.0,
+					AxisList == EAxisList::Y ? DeltaAngle : 0.0,
+					AxisList == EAxisList::Z ? DeltaAngle : 0.0);
 	
 				static constexpr bool bUseUEHandyness = true;
 				const FQuat Delta = AnimationCore::QuatFromEuler(DeltaRot, GetRotationContext().RotationOrder, bUseUEHandyness);
@@ -3203,7 +3445,7 @@ void UTransformGizmo::OnClickPressScreenSpaceRotate(const FInputDeviceRay& InPre
 	InteractionPlanarNormal = -GizmoViewContext->GetViewDirection();
 	InteractionPlanarAxisX = GizmoViewContext->GetViewUp();
 	InteractionPlanarAxisY = GizmoViewContext->GetViewRight();
-	InteractionAxisList = EAxisList::Screen;
+	SetInteractionAxisList(EAxisList::Screen);
 
 	bTrySwitchingToNormalPull = false;
 	bInInteraction = false;
@@ -3394,7 +3636,7 @@ void UTransformGizmo::OnClickPressArcBallRotate(const FInputDeviceRay& PressPos)
 	InteractionPlanarNormal = -GizmoViewContext->GetViewDirection();
 	InteractionPlanarAxisX = GizmoViewContext->GetViewUp();
 	InteractionPlanarAxisY = GizmoViewContext->GetViewRight();
-	InteractionAxisList = EAxisList::XYZ;
+	SetInteractionAxisList(EAxisList::XYZ);
 
 	auto NeedsInteraction = [&]()
 	{
@@ -3549,6 +3791,16 @@ void UTransformGizmo::ApplyScaleDelta(const FVector& InScaleDelta)
 	const FVector NewScale = StartScale + InScaleDelta;
 	CurrentTransform.SetScale3D(NewScale);
 	ActiveTarget->SetTransform(CurrentTransform);
+}
+
+FOnGizmoInteraction& UTransformGizmo::OnPreCanInteract()
+{
+	return OnPreCanInteractDelegate;
+}
+	
+FOnGizmoInteraction& UTransformGizmo::OnPostInteraction()
+{
+	return OnPostInteractionDelegate;
 }
 
 #undef LOCTEXT_NAMESPACE

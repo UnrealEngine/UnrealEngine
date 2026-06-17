@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SlateIM.h"
 
@@ -88,6 +88,11 @@ namespace SlateIM
 
 	bool BeginTab(const FName& TabId, const FSlateIcon& TabIcon, const FText& TabTitle)
 	{
+		return BeginTab(TabId, {.TabIcon = TabIcon, .TabTitle = TabTitle});
+	}
+
+	bool BeginTab(const FName& TabId, const FTabParams& Params)
+	{
 		TSharedPtr<SImTabGroup> TabGroup = FSlateIMManager::Get().GetCurrentContainer<SImTabGroup>();
 		if (!ensureMsgf(TabGroup, TEXT("Cannot begin a Tab - the current container is not a Tab Group. Are your Begin and End function calls mismatched?")))
 		{
@@ -106,11 +111,18 @@ namespace SlateIM
 				ContainerWidget = SNew(SImTab)
 					.CanEverClose(false);
 				ContainerWidget->TabId = TabId;
+				ContainerWidget->SetOnTabDrawerOpened(FSimpleDelegate::CreateSP(ContainerWidget.Get(), &SImTab::OnDrawerOpened));
+				ContainerWidget->SetOnTabDrawerClosed(FSimpleDelegate::CreateSP(ContainerWidget.Get(), &SImTab::OnDrawerClosed));
 				Scope.UpdateWidget(ContainerWidget);
 
-				// TabIcon and TabTitle are not updated after construction, this could be supported in the future but is not currently part of the Tab Manager API
-				ContainerWidget->TabIcon = TabIcon;
-				ContainerWidget->TabTitle = TabTitle;
+				// Params.TabIcon and Params.TabTitle are not updated after construction, this could be supported in the future but is not currently part of the Tab Manager API
+				ContainerWidget->TabIcon = Params.TabIcon;
+				ContainerWidget->TabTitle = Params.TabTitle;
+			}
+
+			if (!FSlateIMManager::Get().GetMutableCurrentRoot().Tabs.Contains(TabId))
+			{
+				FSlateIMManager::Get().GetMutableCurrentRoot().Tabs.Add(TabId, ContainerWidget);
 			}
 		}
 
@@ -122,5 +134,13 @@ namespace SlateIM
 	void EndTab()
 	{
 		FSlateIMManager::Get().PopContainer<SImTab>();
+	}
+	
+	void ActivateTab(const FName& TabId)
+	{
+		if (ensureMsgf(FSlateIMManager::Get().HasCurrentRoot(), TEXT("ActivateTab called without a current root. Have you started a root?!")))
+		{
+			FSlateIMManager::Get().GetMutableCurrentRoot().TabsToActivate.Add(TabId);
+		}
 	}
 }

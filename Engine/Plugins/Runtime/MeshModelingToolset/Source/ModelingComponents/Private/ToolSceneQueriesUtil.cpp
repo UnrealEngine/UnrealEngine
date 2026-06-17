@@ -239,7 +239,7 @@ double ToolSceneQueriesUtil::SnapDistanceToWorldGridSize(const UInteractiveTool*
 	IToolsContextQueriesAPI* QueryAPI = Tool->GetToolManager()->GetContextQueriesAPI();
 	FToolContextSnappingConfiguration SnapConfig = QueryAPI->GetCurrentSnappingSettings();
 
-	if (QueryAPI->GetCurrentSnappingSettings().bEnablePositionGridSnapping)
+	if (SnapConfig.IsPositionGridSnappingActive())
 	{
 		double DX = SnapConfig.PositionGridDimensions.GetMax();
 		if (DX > 0.0)

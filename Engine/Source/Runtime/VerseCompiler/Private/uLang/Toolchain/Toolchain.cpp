@@ -19,7 +19,7 @@ namespace uLang
 namespace Private_ToolchainImpl
 {
     template<class InjectionType, typename... ArgsType>
-    ULANG_FORCEINLINE bool InvokeApiInjections(const TSRefArray<InjectionType>& ToolchainInjections, const TSRefArray<InjectionType>& BuildInjections, const SBuildContext& BuildContext, ArgsType&&... Args)
+    bool InvokeApiInjections(const TSRefArray<InjectionType>& ToolchainInjections, const TSRefArray<InjectionType>& BuildInjections, const SBuildContext& BuildContext, ArgsType&&... Args)
     {
         bool bHalt = false;
         for (const TSRef<InjectionType>& Injection : ToolchainInjections)
@@ -42,7 +42,7 @@ namespace Private_ToolchainImpl
     }
 
     template<class InjectionType, class PassType, typename... ArgsType>
-    ULANG_FORCEINLINE ECompilerResult RunCompilerPrePass(TOptional<TSRef<PassType>> Pass, const TSRefArray<InjectionType>& ToolchainInjections, const TSRefArray<InjectionType>& BuildInjections, const SBuildContext& BuildContext, ArgsType&&... Args)
+    ECompilerResult RunCompilerPrePass(TOptional<TSRef<PassType>> Pass, const TSRefArray<InjectionType>& ToolchainInjections, const TSRefArray<InjectionType>& BuildInjections, const SBuildContext& BuildContext, ArgsType&&... Args)
     {
         ECompilerResult Result = ECompilerResult::Compile_NoOp;
         if (InvokeApiInjections(ToolchainInjections, BuildInjections, BuildContext, uLang::ForwardArg<ArgsType>(Args)...))
@@ -57,14 +57,14 @@ namespace Private_ToolchainImpl
         return Result;
     }
 
-    // HACK_VMSWITCH - remove this once VerseVM is fully brought up
-    void HackVerseVMFilterInternal(const uLang::TSRef<Verse::Vst::Node>& Vst, const SBuildContext& BuildContext)
+    // HACK_VMSWITCH - remove this once VerseVM is fully brought up and auto qualification can handle vmodule.
+    void HackVerseVMFilterInternal(const Verse::Vst::TNodeRef<Verse::Vst::Node>& Vst, const SBuildContext& BuildContext)
     {
         using namespace Verse::Vst;
 
         for (int32_t TopLevelChildIndex = 0; TopLevelChildIndex < Vst->GetChildCount(); ++TopLevelChildIndex)
         {
-            TSRef<Node> TopLevelNode = Vst->GetChildren()[TopLevelChildIndex];
+            TNodeRef<Node> TopLevelNode = Vst->GetChildren()[TopLevelChildIndex];
 
             HackVerseVMFilterInternal(TopLevelNode, BuildContext);
 
@@ -76,54 +76,75 @@ namespace Private_ToolchainImpl
                 {
                     const CUTF8String& MacroName = MacroIdentifier->GetSourceText();
 
-                    const bool bVMExclude = (MacroName == "bp_vm_only" || MacroName == "verse_vm_todo");
-                    const bool bBPExclude = (MacroName == "verse_vm_only");
-                    if (bVMExclude || bBPExclude)
+                    const bool bBPOnly = (MacroName == "bp_vm_only" || MacroName == "verse_vm_todo");
+                    const bool bVMOnly = (MacroName == "verse_vm_only");
+                    const bool bULExclude = (MacroName == "strict_only");
+                    const bool bULOnly = (MacroName == "lenient_only");
+                    const bool bAQExclude = (MacroName == "auto_qualify_todo");
+                    if (bBPOnly || bVMOnly || bULExclude || bULOnly || bAQExclude)
                     {
-                        // Validate the macro has a single clause containing 1+ children.
                         if (MacroNode.GetChildCount() != 2)
                         {
                             BuildContext._Diagnostics->AppendGlitch(
                                 SGlitchResult(EDiagnostic::ErrSemantic_Internal,
-                                    "'bp_vm_exclude'/'verse_vm_exclude' macro must have exactly 1 clause."),
+                                    CUTF8String("'%s' macro must have exactly 1 clause.", *MacroName)),
                                 SGlitchLocus(&MacroNode));
+                            continue;
                         }
-                        else if (MacroNode.GetClause(0)->GetChildCount() == 0)
+                        if (MacroNode.GetClause(0)->GetTag<vsyntax::res_t>() != vsyntax::res_none)
                         {
                             BuildContext._Diagnostics->AppendGlitch(
                                 SGlitchResult(EDiagnostic::ErrSemantic_Internal,
-                                    "'bp_vm_exclude'/'verse_vm_exclude' macro clause must contain at least one expression."),
+                                    CUTF8String("'%s' macro clause must not be preceded by a keyword.", *MacroName)),
                                 SGlitchLocus(MacroNode.GetClause(0)));
+                            continue;
                         }
-                        else if (MacroNode.GetClause(0)->GetTag<vsyntax::res_t>() != vsyntax::res_none)
-                        {
-                            BuildContext._Diagnostics->AppendGlitch(
-                                SGlitchResult(EDiagnostic::ErrSemantic_Internal,
-                                    "'bp_vm_exclude'/'verse_vm_exclude' macro clause must not be preceded by a keyword."),
-                                SGlitchLocus(MacroNode.GetClause(0)));
-                        }
-                        else
-                        {
-                            TopLevelNode->RemoveFromParent(TopLevelChildIndex--);
 
-                            auto ShouldInclude = [&]
-                                {
-                                    if (BuildContext._Params._TargetVM == SBuildParams::EWhichVM::BPVM)
-                                    {
-                                        return !bBPExclude;
-                                    }
-                                    return !bVMExclude;
-                                };
+                        TopLevelNode->RemoveFromParent(TopLevelChildIndex--);
 
-                            if (ShouldInclude())
+                        auto ShouldInclude = [&] {
+                            if (MacroNode.GetClause(0)->GetChildCount() == 0)
                             {
-                                // Hoist remaining children of this macro up to the top level
-                                NodeArray ClauseChildren = MacroNode.GetClause(0)->TakeChildren();
-                                Vst->AccessChildren().Reserve(Vst->GetChildCount() + ClauseChildren.Num());
-                                for (const TSRef<Node>& Child : ClauseChildren)
-                                {
-                                    Vst->AppendChildAt(Child, ++TopLevelChildIndex);
-                                }
+                                return false;
+                            }
+
+                            if (bBPOnly && BuildContext._Params._TargetVM != SBuildParams::EWhichVM::BPVM)
+                            {
+                                return false;
+                            }
+                            if (bVMOnly && BuildContext._Params._TargetVM != SBuildParams::EWhichVM::VerseVM)
+                            {
+                                return false;
+                            }
+
+                            if (bULExclude && BuildContext._Params._bUObjectLeniency)
+                            {
+                                return false;
+                            }
+                            if (bULOnly && !BuildContext._Params._bUObjectLeniency)
+                            {
+                                return false;
+                            }
+
+                            if (bAQExclude && BuildContext._Params._bQualifyIdentifiers)
+                            {
+                                return false;
+                            }
+
+                            return true;
+                        };
+
+                        if (ShouldInclude())
+                        {
+                            // Hoist remaining children of this macro up to the top level
+                            NodeArray ClauseChildren = MacroNode.GetClause(0)->TakeChildren();
+                            // Need to keep any new lines before/after macro to make it possible to parse pretty printed code.
+                            ClauseChildren[0]->SetNumNewLinesBefore(ClauseChildren[0]->NumNewLinesBefore() + MacroNode.NumNewLinesBefore());
+                            ClauseChildren[ClauseChildren.Num() - 1]->SetNumNewLinesAfter(ClauseChildren[ClauseChildren.Num() - 1]->NumNewLinesAfter() + MacroNode.NumNewLinesAfter());
+                            Vst->AccessChildren().Reserve(Vst->GetChildCount() + ClauseChildren.Num());
+                            for (const TNodeRef<Node>& Child : ClauseChildren)
+                            {
+                                Vst->AppendChildAt(Child, ++TopLevelChildIndex);
                             }
                         }
                     }
@@ -133,7 +154,7 @@ namespace Private_ToolchainImpl
     }
 
     // HACK_VMSWITCH - remove this once VerseVM is fully brought up
-    void HackVerseVMFilter(const uLang::TSRef<Verse::Vst::Snippet>& Vst, const SBuildContext& BuildContext)
+    void HackVerseVMFilter(const Verse::Vst::TNodeRef<Verse::Vst::Snippet>& Vst, const SBuildContext& BuildContext)
     {
         HackVerseVMFilterInternal(Vst, BuildContext);
     }
@@ -187,23 +208,16 @@ CToolchain::CToolchain(const SToolchainParams& Params)
 {
 }
 
-SBuildResults CToolchain::BuildProject(const CSourceProject& SourceProject, const SBuildContext& BuildContext, const SProgramContext& ProgramContext)
+void CToolchain::FillInVst(Verse::Vst::Project* VstProject, SBuildResults& BuildResults, const CSourceProject& SourceProject, const SBuildContext& BuildContext, const SProgramContext& ProgramContext)
 {
     using namespace Private_ToolchainImpl;
-    CFloatStateSaveRestore FloatStateScopeGuard;
 
-    SBuildResults BuildResults;
     TSPtr<CDiagnostics> SnippetDiagnostics = TSPtr<CDiagnostics>::New();
-
-    TSRef<Verse::Vst::Project> VstProject = TSRef<Verse::Vst::Project>::New(SourceProject.GetName());
-    VstProject->_FilePath = SourceProject.GetFilePath();
-    VstProject->AccessChildren().Reserve(SourceProject._Packages.Num());
-    _ProjectVst = VstProject;
 
     // Loop over all packages and build a giant Vst
     for (const CSourceProject::SPackage& Package : SourceProject._Packages)
     {
-        TSRef<Verse::Vst::Package> VstPackage = TSRef<Verse::Vst::Package>::New(Package._Package->GetName());
+        Verse::Vst::TNodeRef<Verse::Vst::Package> VstPackage = Verse::Vst::TNodeRef<Verse::Vst::Package>::New(Package._Package->GetName());
         const CSourcePackage::SSettings& PackageSettings = Package._Package->GetSettings();
         VstPackage->_DirPath = Package._Package->GetDirPath();
         VstPackage->_FilePath = Package._Package->GetFilePath();
@@ -217,6 +231,7 @@ SBuildResults CToolchain::BuildProject(const CSourceProject& SourceProject, cons
         VstPackage->_VerseVersion = PackageSettings._VerseVersion;
         VstPackage->_bAllowExperimental = PackageSettings._bAllowExperimental;
         VstPackage->_bEnableSceneGraph = PackageSettings._bEnableSceneGraph;
+        VstPackage->_bEnableSceneGraphAnimation = PackageSettings._bEnableSceneGraphAnimation;
         if (VstPackage->_FilePath.IsFilled())
         {
             VstPackage->SetWhence(Verse::SLocus(0, 0, 0, 0)); // Set locus to beginning of package file
@@ -225,11 +240,13 @@ SBuildResults CToolchain::BuildProject(const CSourceProject& SourceProject, cons
         VstProject->AppendChild(VstPackage);
 
         // Lambda for processing a single snippet
-        auto ProcessSnippet = [this, &BuildContext, &BuildResults, &SnippetDiagnostics](const TSRef<ISourceSnippet>& SourceSnippet, const TSRef<Verse::Vst::Node>& ParentVstNode, const uint32_t VerseVersion, const uint32_t UploadedAtFNVersion)
+        auto ProcessSnippet = [this, &BuildContext, &BuildResults, &SnippetDiagnostics](const TSRef<ISourceSnippet>& SourceSnippet, const Verse::Vst::TNodeRef<Verse::Vst::Node>& ParentVstNode, const uint32_t VerseVersion, const uint32_t UploadedAtFNVersion)
         {
             // Do we have a ready-made Vst snippet?
             const uLang::CUTF8String SourceSnippetPath = SourceSnippet->GetPath();
-            TOptional<TSRef<Verse::Vst::Snippet>> VstSnippet = SourceSnippet->GetVst();
+            const uLang::CUTF8String* Source = _PathToSource ? _PathToSource->Find(SourceSnippetPath) : nullptr;
+
+            TOptional<Verse::Vst::TNodeRef<Verse::Vst::Snippet>> VstSnippet = SourceSnippet->GetVst();
             if (VstSnippet.GetResult() == EResult::Error)
             {
                 BuildContext._Diagnostics->AppendGlitch({
@@ -241,9 +258,9 @@ SBuildResults CToolchain::BuildProject(const CSourceProject& SourceProject, cons
             {
                 // If we have a valid cached VST, then we can just clone it and skip the file-parse
                 // We should still call the post-parse API injection in case someone is depending on that.
-                if (BuildContext.bCloneValidSnippetVsts && VstSnippet && SourceSnippet->IsSnippetValid(*VstSnippet->Get()))
+                if (!Source && BuildContext.bCloneValidSnippetVsts && VstSnippet && SourceSnippet->IsSnippetValid(*VstSnippet->Get()))
                 {
-                    TSRef<Verse::Vst::Snippet> ClonedSnippet = (*VstSnippet)->CloneNode().As<Verse::Vst::Snippet>();
+                    Verse::Vst::TNodeRef<Verse::Vst::Snippet> ClonedSnippet = (*VstSnippet)->CloneNode().As<Verse::Vst::Snippet>();
                     SourceSnippet->SetVst(ClonedSnippet);
                     ParentVstNode->AppendChild(ClonedSnippet);
 
@@ -267,7 +284,7 @@ SBuildResults CToolchain::BuildProject(const CSourceProject& SourceProject, cons
                 else
                 {
                     // Generate Vst from text
-                    TOptional<CUTF8String> Text = SourceSnippet->GetText();
+                    TOptional<CUTF8String> Text = Source ? TOptional<CUTF8String>(*Source) : SourceSnippet->GetText();
                     if (Text)
                     {
                         SBuildResults SnippetBuildResults;
@@ -275,7 +292,7 @@ SBuildResults CToolchain::BuildProject(const CSourceProject& SourceProject, cons
                         // Temporarily swap diagnostics so each snippet sees a clean diagnostics object
                         Swap(*BuildContext._Diagnostics, *SnippetDiagnostics);
 
-                        TSRef<Verse::Vst::Snippet> Snippet = TSRef<Verse::Vst::Snippet>::New(SourceSnippetPath);
+                        Verse::Vst::TNodeRef<Verse::Vst::Snippet> Snippet = Verse::Vst::TNodeRef<Verse::Vst::Snippet>::New(SourceSnippetPath);
                         Snippet->_SnippetVersion = SourceSnippet->GetSourceVersion();
                         VstSnippet.Emplace(Snippet);
                         SourceSnippet->SetVst(Snippet);
@@ -316,7 +333,7 @@ SBuildResults CToolchain::BuildProject(const CSourceProject& SourceProject, cons
             const bool bSortSubmodules = VerseFN::UploadedAtFNVersion::SortSourceSubmodulesLexicographically(VstPackage->_UploadedAtFNVersion);
 
             // Parse the full source of this package
-            auto ProcessModule = [&ProcessSnippet, bSortFiles, bSortSubmodules, &VstPackage](const CSourceModule& SourceModule, const TSRef<Verse::Vst::Node>& VstModule, auto& ProcessModule) -> void
+            auto ProcessModule = [&ProcessSnippet, bSortFiles, bSortSubmodules, &VstPackage](const CSourceModule& SourceModule, const Verse::Vst::TNodeRef<Verse::Vst::Node>& VstModule, auto& ProcessModule) -> void
             {
                 // Ensure a consistent order for files within the module, which are not added in any particular order.
                 // This makes the few remaining order-dependent behaviors in the compiler deterministic.
@@ -345,7 +362,7 @@ SBuildResults CToolchain::BuildProject(const CSourceProject& SourceProject, cons
                 for (const TSRef<CSourceModule>& Submodule : SortedSubmodules)
                 {
                     // Create VST node equivalent for the submodule
-                    TSRef<Verse::Vst::Module> VstSubmodule = TSRef<Verse::Vst::Module>::New(Submodule->GetName());
+                    Verse::Vst::TNodeRef<Verse::Vst::Module> VstSubmodule = Verse::Vst::TNodeRef<Verse::Vst::Module>::New(Submodule->GetName());
                     VstSubmodule->_FilePath = Submodule->GetFilePath();
                     VstModule->AppendChild(VstSubmodule);
                     // And recursively process it
@@ -356,44 +373,180 @@ SBuildResults CToolchain::BuildProject(const CSourceProject& SourceProject, cons
             ProcessModule(*Package._Package->_RootModule, VstPackage, ProcessModule);
         }
     }
+}
 
-    // Now, run semantic analysis on all Vst nodes
+SBuildResults CToolchain::BuildProject(const CSourceProject& SourceProject, const SBuildContext& BuildContext, const SProgramContext& ProgramContext)
+{
+    CFloatStateSaveRestore FloatStateScopeGuard;
+
+    SBuildResults BuildResults;
+
+    Verse::Vst::TNodeRef<Verse::Vst::Project> VstProject = Verse::Vst::TNodeRef<Verse::Vst::Project>::New(SourceProject.GetName());
+    VstProject->_FilePath = SourceProject.GetFilePath();
+    VstProject->AccessChildren().Reserve(SourceProject._Packages.Num());
+    _ProjectVst = VstProject;
+
+    BuildContext._Diagnostics->BeginPhase(EBuildPhase::Parse);
+    FillInVst(VstProject.Get(), BuildResults, SourceProject, BuildContext, ProgramContext);
+    BuildContext._Diagnostics->EndPhase(EBuildPhase::Parse);
+
     if (!BuildResults.HasFailure())
     {
-        BuildResults._CompilerResult |= CompileVst(VstProject, BuildContext, ProgramContext);
-
-        if (!IsAbortedCompile(BuildResults._CompilerResult) && !BuildContext._Params._bSemanticAnalysisOnly && BuildContext._Params._LinkType != SBuildParams::ELinkParam::Skip)
+        if (BuildContext._Params._bQualifyIdentifiers)
         {
-            BuildResults._LinkerResult = Link(BuildContext, ProgramContext);
-            BuildResults._Statistics = BuildContext._Diagnostics->GetStatistics();
-        }
-    }
+            // Not nice, but we don't need more than semanic analysis for auto qualification.
+            // TGuardedValue doesn't work for bitfields
+            bool OriginalValue = BuildContext._Params._bSemanticAnalysisOnly;
+            const_cast<SBuildContext&>(BuildContext)._Params._bSemanticAnalysisOnly = true;
+            const auto PreQualifySemanticProgram = TSRef<CSemanticProgram>::New();
+            PreQualifySemanticProgram->Initialize();
+            PreQualifySemanticProgram->PopulateCoreAPI();
+            SProgramContext PreQualifyProgramContext(PreQualifySemanticProgram);
 
-    // TODO: (rojemo) I inherited the code in this place, but should it be here?
-    if (BuildContext._Params._bQualifyIdentifiers)
-    {
-        for (TSRef<Verse::Vst::Node>& Child : VstProject->AccessChildren())
-        {
-            const TArray<TSRef<Verse::Vst::Node>> FailedIdentification = QualifyAllAnalyzedIdentifiers(BuildContext._Params._bVerbose, ProgramContext._Program, Child);
-            if (FailedIdentification.Num() != 0)
-            {           
-                for (TSRef<Verse::Vst::Node> VstNode : FailedIdentification)
+            BuildResults._CompilerResult |= CompileVst(VstProject, BuildContext, PreQualifyProgramContext);
+            const_cast<SBuildContext&>(BuildContext)._Params._bSemanticAnalysisOnly = OriginalValue;
+
+            if (!BuildResults.HasFailure())
+            {
+                // Auto qualifiy
+                for (Verse::Vst::TNodeRef<Verse::Vst::Node>& Child : VstProject->AccessChildren())
                 {
-                    Verse::Vst::CAtom* Atom = VstNode.As<Verse::Vst::CAtom>();
-                    BuildContext._Diagnostics->AppendGlitch(
-                        SGlitchResult(EDiagnostic::ErrSemantic_Internal,
-                            CUTF8String("Not qualified: %s", Atom ? Atom->GetSourceCStr() : "(unknown source)")),
-                        SGlitchLocus(VstNode));
+                    const TArray<Verse::Vst::TNodeRef<Verse::Vst::Node>> FailedIdentification = QualifyAllAnalyzedIdentifiers(BuildContext._Params._bVerbose, PreQualifyProgramContext._Program, Child);
+                    if (FailedIdentification.Num() != 0)
+                    {
+#if 1                            
+                        BuildContext._Diagnostics->AppendGlitch(
+                        SGlitchResult(EDiagnostic::WarnSemantic_StricterErrorCheck,
+                            CUTF8String("Found %d not qualified identifiers", FailedIdentification.Num())),
+                            SGlitchLocus(FailedIdentification[0]));
+#else
+
+                        for (Verse::Vst::TNodeRef<Verse::Vst::Node> VstNode : FailedIdentification)
+                        {
+                            Verse::Vst::CAtom* Atom = VstNode.As<Verse::Vst::CAtom>();
+                            BuildContext._Diagnostics->AppendGlitch(
+                                SGlitchResult(EDiagnostic::WarnSemantic_StricterErrorCheck,
+                                    CUTF8String("Not qualified: %s", Atom ? Atom->GetSourceCStr() : "(unknown source)")),
+                                SGlitchLocus(VstNode));
+                        }
+#endif
+                    }
                 }
+                // Create qualified source code
+                // Restore to original value since it might be set to local storage.  
+                TGuardValue<uLang::TMap<uLang::CUTF8String, uLang::CUTF8String>*> GuardPath(_PathToSource, _PathToSource);
+                uLang::TMap<uLang::CUTF8String, uLang::CUTF8String> PathToSource;
+                if (!_PathToSource)
+                {
+                    _PathToSource = &PathToSource;
+                }
+                for (const Verse::Vst::TNodeRef<Verse::Vst::Node>& Child : VstProject->GetChildren())
+                {
+                    if (Child->IsA<Verse::Vst::Package>())
+                    {
+                        for (const Verse::Vst::TNodeRef<Verse::Vst::Node>& Descendant : Child->GetChildren())
+                        {
+                            const uLang::CUTF8String PrettyPrintedDescendant = Verse::PrintVst(Descendant);
+
+                            CUTF8StringView Path = Descendant->IsA<Verse::Vst::Snippet>()
+                                ? Descendant->As<Verse::Vst::Snippet>().GetSnippetPath().ToStringView()
+                                : Descendant->IsA<Verse::Vst::Module>()
+                                ? Descendant->As<Verse::Vst::Module>()._FilePath.ToStringView()
+                                : CUTF8StringView("");
+
+                            // Print qualified source code
+                            if (BuildContext._Params._bPrintQualifiedCode)
+                            {
+                                // Print with line numbers, since it makes it much easier to find what went wrong.
+                                const char* str = PrettyPrintedDescendant.AsCString();
+                                CUTF8StringBuilder WithLineNumbers;
+                                int Line = 1;
+                                for (int Ix = 0; str[Ix]; ) {
+                                    int PrevIx = Ix;
+                                    while (str[Ix] && str[Ix] != '\n') { ++Ix; }
+                                    WithLineNumbers.Append(CUTF8String("%8d:", Line));
+                                    Line++;
+                                    WithLineNumbers.Append(CUTF8StringView(str + PrevIx, Ix - PrevIx));
+                                    WithLineNumbers.Append(str[Ix] == '\n' ? "\n" : "!!no eol!!\n");
+                                    if (str[Ix]) { ++Ix; }
+                                }
+
+                                if (Descendant->IsA<Verse::Vst::Snippet>())
+                                {
+                                    ULANG_LOGF(Display,
+                                        "# Qualified snippet:\n# %s\n# pretty-printed as:\n%s",
+                                        Descendant->As<Verse::Vst::Snippet>().GetSnippetPath().AsCString(),
+                                        WithLineNumbers.AsCString());
+                                }
+                                else if (Descendant->IsA<Verse::Vst::Module>())
+                                {
+                                    ULANG_LOGF(Display,
+                                        "# Qualified module: %s (%s : %s)\n# pretty-printed as:\n%s\n\n",
+                                        Descendant->As<Verse::Vst::Module>()._Name.AsCString(),
+                                        Descendant->As<Verse::Vst::Module>()._FilePath.AsCString(),
+                                        Descendant->As<Verse::Vst::Module>().GetSnippetPath().AsCString(),
+                                        WithLineNumbers.AsCString());
+                                }
+                                else
+                                {
+                                    ULANG_LOGF(Error,
+                                        "Unexpected node type in VST package generated: %s, expected a "
+                                        "snippet/module instead.",
+                                        Descendant->GetElementName());
+                                }
+                            }
+                            if (Path.IsFilled())
+                            {
+                                    (*_PathToSource)[Path] = PrettyPrintedDescendant;
+                            }
+                            else
+                            {
+                                ULANG_LOGF(Error,
+                                    "Unexpected node type in VST package generated: %s, expected a "
+                                    "module/snippet instead.",
+                                    Descendant->GetElementName());
+                            }
+                        }
+                    }
+                }
+
+                // Create new Vst.
+                VstProject = Verse::Vst::TNodeRef<Verse::Vst::Project>::New(SourceProject.GetName());
+                VstProject->_FilePath = SourceProject.GetFilePath();
+                VstProject->AccessChildren().Reserve(SourceProject._Packages.Num());
+                _ProjectVst = VstProject;
+                const_cast<SBuildContext&>(BuildContext)._Params._bQualifyIdentifiers = false;
+                BuildContext._Diagnostics->BeginPhase(EBuildPhase::Parse);
+                FillInVst(VstProject.Get(), BuildResults, SourceProject, BuildContext, PreQualifyProgramContext);
+                BuildContext._Diagnostics->EndPhase(EBuildPhase::Parse);
+                const_cast<SBuildContext&>(BuildContext)._Params._bQualifyIdentifiers = true;
             }
         }
     }
 
+    // Now, run semantic analysis on all Vst nodes
+    if (!BuildResults.HasFailure())
+    {
+        bool OriginalValue = BuildContext._Params._bQualifyIdentifiers;
+        // Not nice, but second round through the compiler should not have it set.
+        const_cast<SBuildContext&>(BuildContext)._Params._bQualifyIdentifiers = false;
+        BuildResults._CompilerResult |= CompileVst(VstProject, BuildContext, ProgramContext);
+        const_cast<SBuildContext&>(BuildContext)._Params._bQualifyIdentifiers = OriginalValue;
+
+        if (!IsAbortedCompile(BuildResults._CompilerResult) && !BuildContext._Params._bSemanticAnalysisOnly && BuildContext._Params._LinkType != SBuildParams::ELinkParam::Skip)
+        {
+            BuildContext._Diagnostics->BeginPhase(EBuildPhase::Link);
+            BuildResults._LinkerResult = Link(BuildContext, ProgramContext);
+            BuildContext._Diagnostics->EndPhase(EBuildPhase::Link);
+
+            BuildResults._Statistics = BuildContext._Diagnostics->GetStatistics();
+        }
+    }
     return BuildResults;
 }
 
-ECompilerResult CToolchain::ParseSnippet(const uLang::TSRef<Verse::Vst::Snippet>& OutVst,
-                                         const CUTF8StringView& TextSnippet,
+ECompilerResult CToolchain::ParseSnippet(const Verse::Vst::TNodeRef<Verse::Vst::Snippet>& OutVst,
+                                         const CUTF8String& TextSnippet,
                                          const SBuildContext& BuildContext,
                                          const uint32_t VerseVersion,
                                          const uint32_t UploadedAtFNVersion)
@@ -439,34 +592,43 @@ ECompilerResult CToolchain::ParseSnippet(const uLang::TSRef<Verse::Vst::Snippet>
     return Result;
 }
 
-ECompilerResult CToolchain::CompileVst(const TSRef<Verse::Vst::Project>& Vst, const SBuildContext& BuildContext, const SProgramContext& ProgramContext)
+ECompilerResult CToolchain::CompileVst(const Verse::Vst::TNodeRef<Verse::Vst::Project>& Vst, const SBuildContext& BuildContext, const SProgramContext& ProgramContext)
 {
     CFloatStateSaveRestore FloatStateScopeGuard;
     TOptional<TSRef<CSemanticProgram>> Program;
+
+    BuildContext._Diagnostics->BeginPhase(EBuildPhase::SemanticAnalysis);
     ECompilerResult Result = SemanticAnalyzeVst(Program, Vst, BuildContext, ProgramContext);
+    BuildContext._Diagnostics->EndPhase(EBuildPhase::SemanticAnalysis);
 
     if (!BuildContext._Params._bSemanticAnalysisOnly)
     {
+        BuildContext._Diagnostics->BeginPhase(EBuildPhase::Localization);
         if (!IsAbortedCompile(Result))
         {
             Result |= ExtractLocalization(*Program, BuildContext, ProgramContext);
         }
+        BuildContext._Diagnostics->EndPhase(EBuildPhase::Localization);
 
+        BuildContext._Diagnostics->BeginPhase(EBuildPhase::IrGeneration);
         if (!IsAbortedCompile(Result))
         {
             Result |= IrGenerateProgram(*Program, BuildContext, ProgramContext);
         }
+        BuildContext._Diagnostics->EndPhase(EBuildPhase::IrGeneration);
 
+        BuildContext._Diagnostics->BeginPhase(EBuildPhase::CodeGen);
         if (!IsAbortedCompile(Result))
         {
             Result |= AssembleProgram(*Program, BuildContext, ProgramContext);
         }
+        BuildContext._Diagnostics->EndPhase(EBuildPhase::CodeGen);
     }
 
     return Result;
 }
 
-ECompilerResult CToolchain::SemanticAnalyzeVst(TOptional<TSRef<CSemanticProgram>>& OutProgram, const TSRef<Verse::Vst::Project>& Vst, const SBuildContext& BuildContext, const SProgramContext& ProgramContext)
+ECompilerResult CToolchain::SemanticAnalyzeVst(TOptional<TSRef<CSemanticProgram>>& OutProgram, const Verse::Vst::TNodeRef<Verse::Vst::Project>& Vst, const SBuildContext& BuildContext, const SProgramContext& ProgramContext)
 {
     using namespace Private_ToolchainImpl;
     CFloatStateSaveRestore FloatStateScopeGuard;
@@ -532,6 +694,11 @@ TArray<FSolLocalizationInfo> CToolchain::TakeStringInfo()
     return Move(_StringInfo);
 }
 
+void CToolchain::SetPathToSource(uLang::TMap<uLang::CUTF8String, uLang::CUTF8String>* PathToSource)
+{
+    _PathToSource = PathToSource;
+}
+
 ECompilerResult CToolchain::IrGenerateProgram(const TSRef<CSemanticProgram>& Program, const SBuildContext& BuildContext, const SProgramContext& ProgramContext)
 {
     using namespace Private_ToolchainImpl;
@@ -593,6 +760,11 @@ ELinkerResult CToolchain::Link(const SBuildContext& BuildContext, const SProgram
     if (!Result)
     {
         Result = (*_Params.Assembler)->Link(BuildContext, ProgramContext);
+    }
+
+    if (!Result && Private_ToolchainImpl::InvokeApiInjections(_Params.LayerInjections._PostLinkInjections, BuildContext._AddedInjections._PostLinkInjections, BuildContext, ProgramContext))
+    {
+        Result = ELinkerResult::Link_Skipped_ByInjection;
     }
 
     return Result;

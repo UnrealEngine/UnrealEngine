@@ -4,10 +4,13 @@
 
 #if !WITH_LOW_LEVEL_TESTS
 
-#include "Containers/StringConv.h"
 #include "Containers/UnrealString.h"
+#include "Misc/StringBuilder.h"
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
 #include <sstream>
 #include <vector>
+#endif
 
 /**
 * @brief Captures expressions and their evaluated values.
@@ -19,9 +22,10 @@
 template<typename... ArgTypes>
 FString CaptureExpressionsAndValues(const FString& InExpressions, ArgTypes&&... InExpressionsValues)
 {
-	std::ostringstream Result;
 	auto Args = { InExpressionsValues... };
 	auto Iter = Args.begin();
+
+	TStringBuilder<64> Result;
 
 	FString RemainingExpressions = InExpressions;
 	FString Expression;
@@ -33,18 +37,18 @@ FString CaptureExpressionsAndValues(const FString& InExpressions, ArgTypes&&... 
 		}
 		else if (Iter != Args.begin())
 		{
-			Result << ", ";
+			Result << TEXT(", ");
 		}
-		Result << std::string(TCHAR_TO_UTF8(*Expression.TrimStartAndEnd())) << " = "  << *Iter++;
+		Result << Expression.TrimStartAndEnd() << TEXT(" = ")  << *Iter++;
 	}
 
 	if (Iter != Args.end() && !RemainingExpressions.TrimStartAndEnd().IsEmpty())
 	{
-		Result << ", " << std::string(TCHAR_TO_UTF8(*RemainingExpressions)) << " = " << *Iter;
+		Result << TEXT(", ") << RemainingExpressions << TEXT(" = ") << *Iter;
 	}
 
-	Result << std::endl;
-	return FString(Result.str().c_str());
+	Result << TEXT("\n");
+	return FString(Result.ToString());
 }
 
 
@@ -104,7 +108,7 @@ FString CaptureExpressionsAndValues(const FString& InExpressions, ArgTypes&&... 
 #define TEST_CASE_GENERATED_NAME_UNIQUE LLT_JOIN(FLLTAdaptedTest, __COUNTER__)
 #define LLT_STR(Macro) #Macro
 #define LLT_STR_EXPAND(Macro) LLT_STR(Macro)
-#define TEST_CASE_GENERATED_NAME_UNIQUE_STR LLT_STR_EXPAND(TEST_CASE_GENERATED_NAME_UNIQUE)
+#define TEST_CASE_GENERATED_NAME_UNIQUE_STR "LLTAdaptedTest_" LLT_STR_EXPAND(__FILE__) "_" LLT_STR_EXPAND(__LINE__)
 // Note: TEST_CASE uses unique names which only work when used inside unique namespace in the same compilation unit?// Use TEST_CASE_NAMED instead and provide an unique global instance name
 #define TEST_CASE(PrettyName, TFlagsOrTags) TEST_CASE_NAMED_STR(TEST_CASE_GENERATED_NAME_UNIQUE, TEST_CASE_GENERATED_NAME_UNIQUE_STR, PrettyName, TFlagsOrTags)
 #define TEST_CASE_NAMED(ClassName, PrettyName, TFlagsOrTags) TEST_CASE_NAMED_STR(ClassName, #ClassName, PrettyName, TFlagsOrTags)

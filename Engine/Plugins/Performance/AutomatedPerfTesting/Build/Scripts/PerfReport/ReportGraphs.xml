@@ -130,6 +130,10 @@
 			<statString>fmsglogf/*</statString>
 		</graph>
 
+		<graph title="File I/O" showAverages="1" hideStatPrefix="FileIO/" thickness="8" smooth="0" maxY="0" showEvents="LevelStreaming/*">
+			<statString>FileIO/EDLEventQueueDepth,FileIO/ExistingQueuedPackagesQueueDepth,FileIO/QueuedPackagesQueueDepth,IoDispatcher/PendingIoRequests,FileIO/PendingAsyncLoadingIoRequestsSizeMB,IoDispatcherFileBackend/QueuedFilesystemReadMB</statString>
+		</graph>
+
 		<graph title="Texture Streaming" showAverages="1" hideStatPrefix="texturestreaming/" mainStat="textureStreaming/streamingPool" thickness="4" smooth="0" snapToPeaks="0" maxy="0">
 			<statString>texturestreaming/*</statString>
 		</graph>

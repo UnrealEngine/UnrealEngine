@@ -16,6 +16,8 @@
 
 #if WITH_EDITOR
 UActorDescContainerInstance::FActorDescContainerInstanceInitializeDelegate UActorDescContainerInstance::OnActorDescContainerInstanceInitialized;
+UActorDescContainerInstance::FActorDescInstanceAddedToContainerEvent UActorDescContainerInstance::OnActorDescInstanceAddedToContainer;
+UActorDescContainerInstance::FActorDescInstanceRemovedFromContainerEvent UActorDescContainerInstance::OnActorDescInstanceRemovedFromContainer;
 
 FName UActorDescContainerInstance::GetContainerPackageNameFromWorld(UWorld* InWorld)
 {
@@ -38,6 +40,7 @@ void UActorDescContainerInstance::RegisterContainer(const FInitializeParams& InP
 	ContainerInitParams.ContentBundleGuid = InParams.ContentBundleGuid;
 	ContainerInitParams.ExternalDataLayerAsset = InParams.ExternalDataLayerAsset;
 	ContainerInitParams.bShouldRegisterEditorDeletages = InParams.bShouldRegisterEditorDeletages;
+	ContainerInitParams.bShouldGatherInternalActors = InParams.bShouldGatherInternalActors;
 
 	SetContainer(UActorDescContainerSubsystem::GetChecked().RegisterContainer(ContainerInitParams));
 }
@@ -144,7 +147,10 @@ void UActorDescContainerInstance::Initialize(const FInitializeParams& InParams)
 			const FString LongActorPackageName = It->GetActorPackage().ToString();
 			const FString InstancedName = ULevel::GetExternalActorPackageInstanceName(OuterWorldPackageNameStr, LongActorPackageName);
 
-			InstancingContext->AddPackageMapping(*LongActorPackageName, *InstancedName);
+			if (LongActorPackageName != OuterWorldContainerPackageName)
+			{
+				InstancingContext->AddPackageMapping(*LongActorPackageName, *InstancedName);
+			}
 			ActorDescInstance.ActorPath = It->GetActorSoftPath().ToString().Replace(*SourceWorldPath, *RemappedWorldPath);
 		}
 
@@ -198,6 +204,10 @@ void UActorDescContainerInstance::OnUnregisterChildContainerInstance(const FGuid
 
 void UActorDescContainerInstance::Uninitialize()
 {
+	// Ensure that a non-deferred context is currently being used, because otherwise the actor desc instance and container deletion resulting from this call will risk the context
+	// use deleted memory. If this check fails, a fix would be to flush the current FWorldPartitionLoadingContext::IContext through a new static method, after having forced unregistrations below.
+	check(!FWorldPartitionLoadingContext::IsDeferringRawObjects());
+
 	const UWorld* OuterWorld = GetTypedOuter<UWorld>();
 
 	bIsInitialized = false;
@@ -219,7 +229,7 @@ void UActorDescContainerInstance::Uninitialize()
 					// Force actor unregistration when destroying the container instance without the world being destroyed to avoid dangling actors
 					FWorldPartitionReference LastReference(ActorDescInstancePtr.Get());
 				}
-			}			
+			}
 
 			RemoveActorDescInstance(&ActorDescInstancePtr);
 		}
@@ -235,19 +245,20 @@ bool UActorDescContainerInstance::ShouldRegisterDelegates() const
 	// No World Partition means we are a ChildContainerInstance created for StreamingGeneration and need to listen to some events for updates
 	const UWorldPartition* WorldPartition = GetOuterWorldPartition();
 	const UWorld* OwningWorld = WorldPartition ? WorldPartition->GetWorld() : nullptr;
-
-	return !OwningWorld || !OwningWorld->IsGameWorld();
+	return (!OwningWorld || !OwningWorld->IsGameWorld()) && !IsRunningCookCommandlet();
 }
 
 void UActorDescContainerInstance::RegisterDelegates()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(UActorDescContainerInstance::RegisterDelegates);
+
 	check(Container);
 
 	// Only listen to Object replaced events on ContainerInstance that have a direct World Partition outer (Loaded Container Instances: Main World or Loaded Level Instances)
 	if (GetOuterWorldPartition())
 	{
-		FCoreUObjectDelegates::OnObjectsReplaced.AddUObject(this, &UActorDescContainerInstance::OnObjectsReplaced);
-		FEditorDelegates::OnEditorActorReplaced.AddUObject(this, &UActorDescContainerInstance::OnEditorActorReplaced);
+		Container->OnObjectsReplacedEvent.AddUObject(this, &UActorDescContainerInstance::OnObjectsReplaced);
+		Container->OnEditorActorReplacedEvent.AddUObject(this, &UActorDescContainerInstance::OnEditorActorReplaced);
 	}
 
 	// Only listen to this event if we have registered Child Container Instances
@@ -266,18 +277,21 @@ void UActorDescContainerInstance::RegisterDelegates()
 	// even in Instanced worlds (Level Instances)
 	Container->OnActorDescRemovedEvent.AddUObject(this, &UActorDescContainerInstance::OnActorDescRemoved);
 		
+	Container->OnActorDescPreUpdateEvent.AddUObject(this, &UActorDescContainerInstance::OnActorDescPreUpdate);
 	Container->OnActorDescUpdatingEvent.AddUObject(this, &UActorDescContainerInstance::OnActorDescUpdating);
 	Container->OnActorDescUpdatedEvent.AddUObject(this, &UActorDescContainerInstance::OnActorDescUpdated);
 }
 
 void UActorDescContainerInstance::UnregisterDelegates()
 {
-	FCoreUObjectDelegates::OnObjectsReplaced.RemoveAll(this);
-	FEditorDelegates::OnEditorActorReplaced.RemoveAll(this);
+	TRACE_CPUPROFILER_EVENT_SCOPE(UActorDescContainerInstance::UnregisterDelegates);
 
 	check(Container);
+	Container->OnObjectsReplacedEvent.RemoveAll(this);
+	Container->OnEditorActorReplacedEvent.RemoveAll(this);
 	Container->OnActorDescAddedEvent.RemoveAll(this);
 	Container->OnActorDescRemovedEvent.RemoveAll(this);
+	Container->OnActorDescPreUpdateEvent.RemoveAll(this);
 	Container->OnActorDescUpdatingEvent.RemoveAll(this);
 	Container->OnActorDescUpdatedEvent.RemoveAll(this);
 
@@ -439,7 +453,9 @@ FWorldPartitionActorDescInstance* UActorDescContainerInstance::AddActorDescInsta
 	check(NewActorDescInstance->IsValid());
 
 	AddActorDescriptor(NewActorDescInstance);
-				
+	
+	OnActorDescInstanceAddedToContainer.Broadcast(this, NewActorDescInstance);
+	
 	return NewActorDescInstance;
 }
 
@@ -462,12 +478,18 @@ void UActorDescContainerInstance::RemoveActorDescInstance(TUniquePtr<FWorldParti
 	check(InActorDescInstance && InActorDescInstance->IsValid());
 	
 	FWorldPartitionActorDescInstance* ActorDescInstance = InActorDescInstance->Get();
-
+	
+	OnActorDescInstanceRemovedFromContainer.Broadcast(this, ActorDescInstance);
+	
 	if (bCreateChildContainerHierarchy && ActorDescInstance->IsChildContainerInstance())
 	{
 		ActorDescInstance->UnregisterChildContainerInstance();
 		check(!ChildContainerInstances.Contains(ActorDescInstance->GetGuid()));
 	}
+
+	// This actor desc might have bIsRegisteringOrUnregistering set to true, meaning it is currently stored in the Registrations array in a FDeferred loading context.
+	// RemoveActorDescriptor would delete it without removing it from the array, leading to dangling pointer access.
+	FWorldPartitionLoadingContext::CancelOperationIfAny(ActorDescInstance);
 
 	RemoveActorDescriptor(ActorDescInstance);
 
@@ -575,38 +597,50 @@ void UActorDescContainerInstance::OnActorDescRemoved(FWorldPartitionActorDesc* I
 	RemoveActor(InActorDesc->GetGuid());
 }
 
-void UActorDescContainerInstance::OnActorDescUpdating(FWorldPartitionActorDesc* InActorDesc)
+void UActorDescContainerInstance::OnActorDescPreUpdate(FWorldPartitionActorDesc* InActorDesc)
 {
 	// It is possible for a container instance with an instancing context to listen to updates but not newly added actors
 	// so it might not find the actor if it was newly added (through the edit of a different instance of the same Level Instance)
 	// See UActorDescContainerInstance::RegisterDelegates
-	if (TUniquePtr<FWorldPartitionActorDescInstance>* ActorDescInstance = GetActorDescInstancePtr(InActorDesc->GetGuid()))
+	if (TUniquePtr<FWorldPartitionActorDescInstance>* ActorDescInstanceUniquePtr = GetActorDescInstancePtr(InActorDesc->GetGuid()))
 	{
-		check(ActorDescInstance->IsValid());
+		check(ActorDescInstanceUniquePtr->IsValid());
+		FWorldPartitionActorDescInstance* ActorDescInstance = ActorDescInstanceUniquePtr->Get();
 
-		if (bCreateChildContainerHierarchy && ActorDescInstance->Get()->IsChildContainerInstance())
+		if (bCreateChildContainerHierarchy && ActorDescInstance->IsChildContainerInstance())
 		{
-			ActorDescInstance->Get()->UnregisterChildContainerInstance();
+			ActorDescInstance->UnregisterChildContainerInstance();
 		}
 
 		if (UWorldPartition* WorldPartition = GetOuterWorldPartition())
 		{
-			WorldPartition->OnActorDescInstanceUpdating(ActorDescInstance->Get());
+			WorldPartition->OnActorDescInstanceUpdating(ActorDescInstance);
 		}
 
-		OnActorDescInstanceUpdatingEvent.Broadcast(ActorDescInstance->Get());
+		ActorDescInstance->OnPreUpdate();
+
+		OnActorDescInstanceUpdatingEvent.Broadcast(ActorDescInstance);
+	}
+}
+
+void UActorDescContainerInstance::OnActorDescUpdating(FWorldPartitionActorDesc* InActorDesc)
+{
+	// See comment in UActorDescContainerInstance::OnActorDescPreUpdate
+	if (TUniquePtr<FWorldPartitionActorDescInstance>* ActorDescInstance = GetActorDescInstancePtr(InActorDesc->GetGuid()))
+	{
+		check(ActorDescInstance->IsValid());
+
+		// Update instance desc pointer
+		ActorDescInstance->Get()->UpdateActorDesc(InActorDesc);
 	}
 }
 
 void UActorDescContainerInstance::OnActorDescUpdated(FWorldPartitionActorDesc* InActorDesc)
 {
-	// See comment in UActorDescContainerInstance::OnActorDescUpdating
+	// See comment in UActorDescContainerInstance::OnActorDescPreUpdate
 	if (TUniquePtr<FWorldPartitionActorDescInstance>* ActorDescInstance = GetActorDescInstancePtr(InActorDesc->GetGuid()))
 	{
 		check(ActorDescInstance->IsValid());
-
-		// Update instance desc
-		ActorDescInstance->Get()->UpdateActorDesc(InActorDesc);
 
 		// Re-register container
 		if (bCreateChildContainerHierarchy && ActorDescInstance->Get()->IsChildContainerInstance())

@@ -11,7 +11,9 @@ namespace UE::LiveLinkHub::Private::RecordingVersions
 	constexpr int32 DynamicFrameSizes = 2;
 	/** Timestamps serialized in bulk. */
 	constexpr int32 BulkTimestamps = 3;
+	/** Added oodle compression to serialized frame data. */
+	constexpr int32 CompressionSupport = 4;
 
 	/** The latest recording version. UPDATE IF ADDING NEW VERSIONS! */
-	constexpr int32 Latest = BulkTimestamps;
+	constexpr int32 Latest = CompressionSupport;
 }

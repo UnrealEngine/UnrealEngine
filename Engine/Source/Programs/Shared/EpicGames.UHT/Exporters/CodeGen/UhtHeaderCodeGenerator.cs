@@ -13,7 +13,6 @@ namespace EpicGames.UHT.Exporters.CodeGen
 	class UhtHeaderCodeGenerator : UhtPackageCodeGenerator
 	{
 		#region Define block macro names
-		public const string EventParamsMacroSuffix = "EVENT_PARMS";
 		public const string CallbackWrappersMacroSuffix = "CALLBACK_WRAPPERS";
 		public const string SparseDataMacroSuffix = "SPARSE_DATA";
 		public const string SparseDataPropertyAccessorsMacroSuffix = "SPARSE_DATA_PROPERTY_ACCESSORS";
@@ -33,7 +32,6 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		public const string InClassIInterfaceMacroSuffix = "INCLASS_IINTERFACE";
 		public const string InClassIInterfaceNoPureDeclsMacroSuffix = "INCLASS_IINTERFACE_NO_PURE_DECLS";
 		public const string PrologMacroSuffix = "PROLOG";
-		public const string DelegateMacroSuffix = "DELEGATE";
 		public const string AutoGettersSettersMacroSuffix = "AUTOGETTERSETTER_DECLS";
 		public const string VInterfacesMacroSuffix = "VINTERFACES";
 		#endregion
@@ -130,6 +128,11 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			else if (outer is UhtClass classObj)
 			{
 				outerName = classObj.EngineName;
+			}
+			else if (outer is UhtPartial partial)
+			{
+				// For functions in partials, use the extended class name for parameter struct naming
+				outerName = partial.OwnerClass!.EngineName;
 			}
 			else if (outer is UhtPackage packageObj)
 			{
@@ -317,7 +320,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			{
 				builder.AppendTabs(tabs).Append('{').Append(endl);
 			}
-			
+
 			if (function.Children.Count == 0)
 			{
 				return builder;
@@ -425,7 +428,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			{
 				builder.AppendTabs(tabs).Append('}').Append(endl);
 			}
-			
+
 			return builder;
 		}
 
@@ -590,7 +593,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			string[]? sparseDataTypes = classObj.MetaData.GetStringArray(UhtNames.SparseClassDataTypes);
 			if (sparseDataTypes != null)
 			{
-				HashSet<string> baseSparseDataTypes = new(classObj.SuperClass?.MetaData.GetStringArray(UhtNames.SparseClassDataTypes) ?? Array.Empty<string>(), StringComparer.OrdinalIgnoreCase);
+				HashSet<string> baseSparseDataTypes = new(classObj.SuperClass?.MetaData.GetStringArray(UhtNames.SparseClassDataTypes) ?? [], StringComparer.OrdinalIgnoreCase);
 				foreach (string sparseDataType in sparseDataTypes)
 				{
 					UhtScriptStruct? sparseScriptStruct = classObj.FindType(UhtFindOptions.EngineName | UhtFindOptions.ScriptStruct | UhtFindOptions.NoSelf, sparseDataType) as UhtScriptStruct;
@@ -601,27 +604,6 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					}
 				}
 			}
-		}
-
-		protected static string GetDelegateFunctionExportName(UhtFunction function)
-		{
-			const string DelegatePrefix = "delegate";
-
-			if (!function.FunctionFlags.HasAnyFlags(EFunctionFlags.Delegate))
-			{
-				throw new UhtIceException("Attempt to export a function that isn't a delegate as a delegate");
-			}
-			if (!function.MarshalAndCallName.StartsWith(DelegatePrefix, StringComparison.Ordinal))
-			{
-				throw new UhtIceException("Marshal and call name must begin with 'delegate'");
-			}
-			return $"F{function.MarshalAndCallName[DelegatePrefix.Length..]}_DelegateWrapper";
-		}
-
-		protected static string GetDelegateFunctionExtraParameter(UhtFunction function)
-		{
-			string returnType = function.FunctionFlags.HasAnyFlags(EFunctionFlags.MulticastDelegate) ? "FMulticastScriptDelegate" : "FScriptDelegate";
-			return $"const {returnType}& {function.SourceName[1..]}";
 		}
 		#endregion
 
@@ -676,7 +658,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		#region AutoGettersSetters support
 		protected static UhtUsedDefineScopes<UhtProperty> GetAutoGetterSetterProperties(UhtClass classObj)
 		{
-			UhtUsedDefineScopes<UhtProperty> properties =  new(classObj.Properties.Where(
+			UhtUsedDefineScopes<UhtProperty> properties = new(classObj.Properties.Where(
 				x => x.PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.GetterSpecifiedAuto | UhtPropertyExportFlags.SetterSpecifiedAuto
 				)));
 			return properties;
@@ -686,42 +668,66 @@ namespace EpicGames.UHT.Exporters.CodeGen
 
 	internal static class UhtHaederCodeGeneratorStringBuilderExtensions
 	{
-		public static StringBuilder AppendMacroName(this StringBuilder builder, string fileId, int lineNumber, string macroSuffix, UhtDefineScope defineScope = UhtDefineScope.None, bool includeSuffix = true)
+		public static int GetMacroLineNumber(this UhtType type)
+		{
+			return type switch
+			{
+				UhtClass classObj => classObj.GeneratedBodyLineNumber,
+				UhtScriptStruct scriptStruct => scriptStruct.MacroDeclaredLineNumber,
+				UhtPartial partial => partial.MacroDeclaredLineNumber,
+				UhtFunction function => function.MacroLineNumber,
+				_ => throw new UhtException(type, "Can not use given type to create a macro"),
+			};
+		}
+
+		public static string GetScopeSuffix(this UhtDefineScope definedScope)
+		{
+			return definedScope switch
+			{
+				UhtDefineScope.None => "",
+				UhtDefineScope.EditorOnlyData => "_EOD",
+				UhtDefineScope.Editor => "_EDITOR",
+				UhtDefineScope.Tests => "_TESTS",
+				UhtDefineScope.VerseVM => "_VM",
+				UhtDefineScope.VerseBPVM => "_BPVM",
+				_ => $"_{(int)definedScope}",
+			};
+		}
+
+		public static StringBuilder AppendMacroName(this StringBuilder builder, string fileId, int lineNumber, string macroSuffix)
 		{
 			builder.Append(fileId).Append('_').Append(lineNumber).Append('_').Append(macroSuffix);
-			if (includeSuffix)
-			{
-				if (defineScope.HasAnyFlags(UhtDefineScope.EditorOnlyData))
-				{
-					builder.Append("_EOD");
-				}
-			}
 			return builder;
 		}
 
-		public static StringBuilder AppendMacroName(this StringBuilder builder, UhtHeaderCodeGenerator generator, int lineNumber, string macroSuffix, UhtDefineScope defineScope = UhtDefineScope.None, bool includeSuffix = true)
+		public static StringBuilder AppendMacroName(this StringBuilder builder, UhtHeaderCodeGenerator generator, int lineNumber, string macroSuffix)
 		{
-			return builder.AppendMacroName(generator.FileId, lineNumber, macroSuffix, defineScope, includeSuffix);
+			return builder.AppendMacroName(generator.FileId, lineNumber, macroSuffix);
 		}
 
-		public static StringBuilder AppendMacroName(this StringBuilder builder, UhtHeaderCodeGenerator generator, UhtType type, string macroSuffix, UhtDefineScope defineScope = UhtDefineScope.None, bool includeSuffix = true)
+		public static StringBuilder AppendMacroName(this StringBuilder builder, UhtHeaderCodeGenerator generator, UhtType type, string macroSuffix)
 		{
-			if (type is UhtClass classObj)
+			return builder.AppendMacroName(generator, type.GetMacroLineNumber(), macroSuffix);
+		}
+
+		/// <summary>
+		/// Append the macro name including an optional suffix to uniquely identify a define scope
+		/// </summary>
+		/// <param name="builder"></param>
+		/// <param name="fileId"></param>
+		/// <param name="lineNumber"></param>
+		/// <param name="macroSuffix"></param>
+		/// <param name="defineScope"></param>
+		/// <param name="includeSuffix"></param>
+		/// <returns></returns>
+		public static StringBuilder AppendMacroName(this StringBuilder builder, string fileId, int lineNumber, string macroSuffix, UhtDefineScope defineScope, bool includeSuffix)
+		{
+			builder.AppendMacroName(fileId, lineNumber, macroSuffix);
+			if (includeSuffix && defineScope != UhtDefineScope.None)
 			{
-				return builder.AppendMacroName(generator, classObj.GeneratedBodyLineNumber, macroSuffix, defineScope, includeSuffix);
+				builder.Append(defineScope.GetScopeSuffix());
 			}
-			else if (type is UhtScriptStruct scriptStruct)
-			{
-				return builder.AppendMacroName(generator, scriptStruct.MacroDeclaredLineNumber, macroSuffix, defineScope, includeSuffix);
-			}
-			else if (type is UhtFunction function)
-			{
-				return builder.AppendMacroName(generator, function.MacroLineNumber, macroSuffix, defineScope, includeSuffix);
-			}
-			else
-			{
-				throw new UhtException(type, "Can not use given type to create a macro");
-			}
+			return builder;
 		}
 
 		/// <summary>

@@ -333,7 +333,7 @@ namespace HarmonixMidiTests::ImportExportTests
 					continue;
 				}
 
-				UE_LOG(LogMIDITest, Log, TEXT("Testing string length %d..."), i);
+				UE_LOGF(LogMIDITest, Log, "Testing string length %d...", i);
 				FutzedMidiFileBytes = StdMidiFileBytes;
 				FutzedMidiFileIn->Seek(0);
 				FutzedMidiFileOut.Seek(25);

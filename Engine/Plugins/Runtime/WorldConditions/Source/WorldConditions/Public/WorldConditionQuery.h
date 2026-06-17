@@ -186,7 +186,7 @@ struct TStructOpsTypeTraits<FWorldConditionQuerySharedDefinition> : public TStru
  * The mutable state of the world condition is stored in FWorldConditionQueryState.
  * This allows to reuse the definitions and minimize the runtime memory needed to run queries.
  */
-USTRUCT()
+USTRUCT(BlueprintType)
 struct FWorldConditionQueryDefinition
 {
 	GENERATED_BODY()
@@ -258,10 +258,8 @@ struct FWorldConditionQueryDefinition
 	}
 #endif
 
-#if WITH_EDITOR
-	/** @returs description of the query expression. */
+	/** @returns description of the query expression. */
 	UE_API FText GetDescription() const;
-#endif
 
 	FWorldConditionQuerySharedDefinition* GetSharedDefinition() const
 	{

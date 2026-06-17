@@ -20,7 +20,7 @@ struct FWindowsPlatformSplash
 	/**
 	 * Sets the progress displayed on the application icon (for startup/loading progress).
 	 *
-	 * @param InType Progress value in percent.
+	 * @param ProgressPercent Progress value in percent.
 	 */
 	static APPLICATIONCORE_API void SetProgress(int ProgressPercent);
 
@@ -32,6 +32,15 @@ struct FWindowsPlatformSplash
 	 */
 	using FGenericPlatformSplash::SetSplashText;
 	static APPLICATIONCORE_API void SetSplashText( const SplashTextType::Type InType, const FText& InText );
+
+	/** Sets the image to be assigned to the specific slot */
+	static APPLICATIONCORE_API void SetSplashImage(const SplashImageType::Type InType, const TCHAR* InFilename);
+
+	/** Registers a new licensee text. Only User types are allowed, and only before the splash screen is initialized! */
+	static APPLICATIONCORE_API void RegisterUserSplashText(const SplashTextType::Type InType, const FPlatformRect& InRect, ESplashTextSizeType InSize, ESplashTextBrightnessType InBrightness, ESplashTextFlags InFlags = ESplashTextFlags::None);
+
+	/** Registers a new licensee image. Only User types are allowed, and only before the splash screen is initialized! */
+	static APPLICATIONCORE_API void RegisterUserSplashImage(const SplashImageType::Type InType, const FIntPoint& InPos, const TCHAR* InFilename);
 
 	/**
 	 * Return whether the splash screen is being shown or not

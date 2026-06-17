@@ -295,6 +295,7 @@ FRigVMGraphFunctionHeader URigVMLibraryNode::GetFunctionHeader(IRigVMGraphFuncti
     	Arg.CPPTypeObject = Pin->GetCPPTypeObject();
     	Arg.DefaultValue = Pin->GetDefaultValue();
     	Arg.bIsConst = Pin->IsDefinedAsConstant();
+    	Arg.bIsInputVariable = Pin->IsDefinedAsInputVariable();
 
     	TArray<URigVMPin*> PinsToProcess;
     	PinsToProcess.Add(Pin);
@@ -308,7 +309,7 @@ FRigVMGraphFunctionHeader URigVMLibraryNode::GetFunctionHeader(IRigVMGraphFuncti
     		
     		PinsToProcess.Append(PinsToProcess[i]->GetSubPins());
     	}
-    	
+
     	Header.Arguments.Add(Arg);
     }
 
@@ -324,7 +325,7 @@ FRigVMGraphFunctionHeader URigVMLibraryNode::GetFunctionHeader(IRigVMGraphFuncti
 		}
 		else
 		{
-			Header.ExternalVariables = GetExternalVariables();
+			Header.ExternalVariables.Reset();
 		}
 	}
 
@@ -351,6 +352,22 @@ TArray<FRigVMVariantRef> URigVMLibraryNode::GetMatchingVariants() const
 		return Header.LibraryPointer.GetVariants(false);
 	}
 	return TArray<FRigVMVariantRef>();
+}
+
+bool URigVMLibraryNode::ContainsLocalVariable(const FName& InVariableName) const
+{
+	const URigVMGraph* ContainedGraph = GetContainedGraph();
+	if (!ContainedGraph)
+	{
+		return false;
+	}
+
+	return ContainedGraph->LocalVariables.ContainsByPredicate(
+		[InVariableName](const FRigVMGraphVariableDescription& LocalVariable) -> bool
+		{
+			return InVariableName == LocalVariable.Name;
+		}
+	);
 }
 
 

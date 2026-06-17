@@ -16,6 +16,7 @@
 #include "Interfaces/Interface_AssetUserData.h"
 #include "AnimInterpFilter.h"
 #include "AnimEnums.h"
+#include "Animation/AnimTraceDefines.h"
 #include "Interfaces/Interface_PreviewMeshProvider.h"
 #if WITH_EDITOR
 #include "IO/IoHash.h"
@@ -34,6 +35,8 @@ class UMirrorDataTable;
 class USkeletalMesh;
 class ITargetPlatform;
 struct FAnimationUpdateContext;
+struct FAnimInstanceProxy;
+
 namespace SmartName
 {
 typedef uint16 UID_Type;
@@ -190,18 +193,13 @@ struct FBlendSampleData
 		TotalWeight += Weight;
 	}
 
-	UE_DEPRECATED(5.0, "GetWeight() was renamed to GetClampedWeight()")
-	float GetWeight() const
-	{
-		return GetClampedWeight();
-	}
-
 	float GetClampedWeight() const
 	{
 		return FMath::Clamp<float>(TotalWeight, 0.f, 1.f);
 	}
 
 	static void ENGINE_API NormalizeDataWeight(TArray<FBlendSampleData>& SampleDataList);
+	static void ENGINE_API NormalizeDataWeight(const TArrayView<FBlendSampleData*>& SampleDataList);
 };
 
 USTRUCT()
@@ -231,9 +229,6 @@ struct FBlendFilter
  */
 struct FPoseCurve
 {
-	UE_DEPRECATED(5.3, "UID is no longer used.")
-	static SmartName::UID_Type	UID;
-
 	// The name of the curve
 	FName				Name;
 	// PoseIndex of pose asset it's dealing with
@@ -250,13 +245,6 @@ struct FPoseCurve
 
 	FPoseCurve(int32 InPoseIndex, FName InName, float InValue)
 		: Name(InName)
-		, PoseIndex(InPoseIndex)
-		, Value(InValue)
-	{}
-
-	UE_DEPRECATED(5.3, "Please use the constructor that takes an FName.")
-	FPoseCurve(int32 InPoseIndex, SmartName::UID_Type	InUID, float  InValue )
-		: Name(NAME_None)
 		, PoseIndex(InPoseIndex)
 		, Value(InValue)
 	{}
@@ -312,22 +300,6 @@ struct FAnimExtractContext
 	const ITargetPlatform* TargetPlatform = nullptr;
 #endif 
 	
-	UE_DEPRECATED(5.1, "FAnimExtractContext construct with float-based time value is deprecated, use other signature")
-	FAnimExtractContext(float InCurrentTime, bool InbExtractRootMotion = false, FDeltaTimeRecord InDeltaTimeRecord = {}, bool InbLooping = false)
-		: CurrentTime((double)InCurrentTime)
-		, bExtractRootMotion(InbExtractRootMotion)
-		, DeltaTimeRecord(InDeltaTimeRecord)
-		, bLooping(InbLooping)
-		, PoseCurves()
-		, BonesRequired()
-		, InterpolationOverride()
-#if WITH_EDITOR
-		, bIgnoreRootLock(false)
-		, bExtractWithRootMotionProvider(true)
-#endif 
-	{
-	}
-
 	FAnimExtractContext(double InCurrentTime = 0.0, bool InbExtractRootMotion = false, FDeltaTimeRecord InDeltaTimeRecord = {}, bool InbLooping = false)
 		: CurrentTime(InCurrentTime)
 		, bExtractRootMotion(InbExtractRootMotion)
@@ -457,7 +429,14 @@ struct FAnimTickRecord
 	FMarkerTickRecord* MarkerTickRecord = nullptr;
 	bool bCanUseMarkerSync = false;
 	float LeaderScore = 0.0f;
-
+	
+#if ANIM_TRACE_ENABLED
+	// Source proxy for deferred tracing - captures the originating anim instance proxy at tick record
+	// creation time so that linked graph tick records are correctly attributed during the deferred trace loop.
+	// Raw pointer is safe here: proxy lifetime is tied to its UAnimInstance which outlives the tick record.
+	FAnimInstanceProxy* SourceProxy = nullptr;
+#endif
+	
 	// Return the root motion weight for this tick record
 	float GetRootMotionWeight() const { return EffectiveBlendWeight * RootMotionWeightModifier; }
 
@@ -468,20 +447,12 @@ public:
 	FAnimTickRecord() = default;
 
 	// Create a tick record for an anim sequence
-	UE_DEPRECATED(5.2, "Please use the anim sequence FAnimTickRecord constructor which adds bInIsEvaluator (defaulted to false)")
-	ENGINE_API FAnimTickRecord(UAnimSequenceBase* InSequence, bool bInLooping, float InPlayRate, float InFinalBlendWeight, float& InCurrentTime, FMarkerTickRecord& InMarkerTickRecord);
-
-	// Create a tick record for an anim sequence
 	ENGINE_API FAnimTickRecord(UAnimSequenceBase* InSequence, bool bInLooping, float InPlayRate, bool bInIsEvaluator, float InFinalBlendWeight, float& InCurrentTime, FMarkerTickRecord& InMarkerTickRecord);
 
 	// Create a tick record for a blendspace
 	ENGINE_API FAnimTickRecord(
 		UBlendSpace* InBlendSpace, const FVector& InBlendInput, TArray<FBlendSampleData>& InBlendSampleDataCache, FBlendFilter& InBlendFilter, bool bInLooping, 
 		float InPlayRate, bool bShouldTeleportToTime, bool bInIsEvaluator, float InFinalBlendWeight, float& InCurrentTime, FMarkerTickRecord& InMarkerTickRecord);
-
-	// Create a tick record for a montage
-	UE_DEPRECATED(5.0, "Please use the montage FAnimTickRecord constructor which removes InPreviousPosition and InMoveDelta")
-	ENGINE_API FAnimTickRecord(UAnimMontage* InMontage, float InCurrentPosition, float InPreviousPosition, float InMoveDelta, float InWeight, TArray<FPassedMarker>& InMarkersPassedThisTick, FMarkerTickRecord& InMarkerTickRecord);
 
 	// Create a tick record for a montage
 	ENGINE_API FAnimTickRecord(UAnimMontage* InMontage, float InCurrentPosition, float InWeight, TArray<FPassedMarker>& InMarkersPassedThisTick, FMarkerTickRecord& InMarkerTickRecord);
@@ -694,9 +665,6 @@ public:
 	// Checks the last tick record in the ActivePlayers array to see if it's a better leader than the current candidate.
 	// This should be called once for each record added to ActivePlayers, after the record is setup.
 	ENGINE_API void TestTickRecordForLeadership(EAnimGroupRole::Type MembershipType);
-
-	UE_DEPRECATED(5.0, "Use TestTickRecordForLeadership, as it now internally supports montages")
-	void TestMontageTickRecordForLeadership() { TestTickRecordForLeadership(EAnimGroupRole::CanBeLeader); }
 
 	// Called after leader has been ticked and decided
 	ENGINE_API void Finalize(const FAnimGroupInstance* PreviousGroup);
@@ -1089,18 +1057,10 @@ public:
 	 */
 	virtual void TickAssetPlayer(FAnimTickRecord& Instance, struct FAnimNotifyQueue& NotifyQueue, FAnimAssetTickContext& Context) const {}
 
-	// this is used in editor only when used for transition getter
-	// this doesn't mean max time. In Sequence, this is SequenceLength,
-	// but for BlendSpace CurrentTime is normalized [0,1], so this is 1
-	UE_DEPRECATED(5.0, "Use GetPlayLength instead")
-	virtual float GetMaxCurrentTime() { return GetPlayLength(); }
-
 	UFUNCTION(BlueprintPure, Category = "Animation", meta=(BlueprintThreadSafe))
 	virtual float GetPlayLength() const { return 0.f; };
 
 	ENGINE_API void SetSkeleton(USkeleton* NewSkeleton);
-	UE_DEPRECATED(5.2, "ResetSkeleton has been deprecated, use ReplaceSkeleton or SetSkeleton instead")
-	ENGINE_API void ResetSkeleton(USkeleton* NewSkeleton);
 	ENGINE_API virtual void PostLoad() override;
 
 	/** Validate our stored data against our skeleton and update accordingly */
@@ -1193,8 +1153,6 @@ public:
 #if WITH_EDITOR
 	ENGINE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	ENGINE_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
-	UE_DEPRECATED(5.4, "Implement the version that takes FAssetRegistryTagsContext instead.")
-	ENGINE_API virtual void GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const override;
 	ENGINE_API virtual EDataValidationResult IsDataValid(class FDataValidationContext& Context) const override;
 #endif // WITH_EDITOR
 

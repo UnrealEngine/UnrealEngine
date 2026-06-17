@@ -20,6 +20,10 @@ public class SlateCore : ModuleRules
 				"TraceLog",
 			});
 
+		PrivateDependencyModuleNames.AddRange([
+			"ImageCore",
+		]);
+
 		if (Target.bCompileAgainstApplicationCore)
 		{
 			PublicDependencyModuleNames.Add("ApplicationCore");

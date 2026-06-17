@@ -41,6 +41,7 @@
     <message name="GetShaderCode">
         <field name="shaderUID" type="uint64"/>
         <field name="poolCode" type="bool"/>
+        <field name="deferred" type="bool"/>
     </message>
 
     <message name="GetShaderIL">
@@ -69,6 +70,7 @@
     <message name="ShaderCode">
         <field name="shaderUID" type="uint64"/>
         <field name="language"  type="string"/>
+        <field name="optimized" type="bool"/>
         <field name="found"     type="bool"/>
         <field name="native"    type="bool"/>
         <field name="fileCount" type="uint32"/>

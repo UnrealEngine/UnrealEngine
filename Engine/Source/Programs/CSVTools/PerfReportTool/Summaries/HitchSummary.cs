@@ -39,7 +39,7 @@ namespace PerfSummaries
 
 			if (bWriteHtml)
 			{
-				htmlSection = new HtmlSection("Hitches", bStartCollapsed);
+				htmlSection = new HtmlSection("Hitches", bStartCollapsed, MakeSectionId("Hitches"));
 				htmlSection.WriteLine("  <table border='0' style='width:800'>");
 				htmlSection.WriteLine("  <tr><td></td>");
 

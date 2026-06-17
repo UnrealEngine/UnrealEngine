@@ -11,9 +11,7 @@
 #include "MuCOE/CustomizableObjectPin.h"
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
 #include "MuCOE/GraphTraversal.h"
-#include "MuCOE/Nodes/CustomizableObjectNodeComponentMeshAddTo.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeObject.h"
-#include "MuCOE/Nodes/CustomizableObjectNodeObjectGroup.h"
 #include "MuCOE/RemapPins/CustomizableObjectNodeRemapPinsByName.h"
 #include "MuCOE/RemapPins/CustomizableObjectNodeRemapPinsByPosition.h"
 #include "Toolkits/ToolkitManager.h"
@@ -42,46 +40,26 @@ bool UCustomizableObjectNode::IsSingleOutputNode() const
 }
 
 
-UEdGraphPin* UCustomizableObjectNode::CustomCreatePinSimple(EEdGraphPinDirection Direction, const FName& Category, bool bIsArray)
+UEdGraphPin* UCustomizableObjectNode::CustomCreatePin(EEdGraphPinDirection Direction, const FName& Category, UCustomizableObjectNodePinData* PinData)
 {
 	const FName NewPinName = UEdGraphSchema_CustomizableObject::GetPinCategoryName(Category);
-	const FText NewPinFriendlyName = UEdGraphSchema_CustomizableObject::GetPinCategoryFriendlyName(Category);
+	const FText NewPinFriendlyName = UEdGraphSchema_CustomizableObject::GetPinFriendlyName(Category);
 
-	UEdGraphPin* Pin = CreatePin(Direction, Category, NewPinName);
-	check(Pin);
-	Pin->PinFriendlyName = NewPinFriendlyName;
+	return CustomCreatePin(Direction, Category, NewPinName, NewPinFriendlyName, PinData);
+}
+
+
+UEdGraphPin* UCustomizableObjectNode::CustomCreatePin(EEdGraphPinDirection Direction, const FName& Category, const FName& Name, const FText& FriendlyName, UCustomizableObjectNodePinData* PinData)
+{
+	UEdGraphPin* Pin = CreatePin(Direction, Category, Name);
 	
-	if (bIsArray)
-	{
-		Pin->PinType.ContainerType = EPinContainerType::Array;
-	}
-
-	return Pin;
-}
-
-
-UEdGraphPin* UCustomizableObjectNode::CustomCreatePin(EEdGraphPinDirection Direction, const FName& Type, const FName& Name, bool bIsArray)
-{
-	UEdGraphPin* Pin = CreatePin(Direction, Type, Name);
-
-	Pin->PinFriendlyName = FText::FromName(Name);
-	if (bIsArray)
-	{
-		Pin->PinType.ContainerType = EPinContainerType::Array;
-	}
-
-	return Pin;
-}
-
-
-UEdGraphPin* UCustomizableObjectNode::CustomCreatePin(EEdGraphPinDirection Direction, const FName& Type, const FName& Name, UCustomizableObjectNodePinData* PinData)
-{
-	UEdGraphPin* Pin = CreatePin(Direction, Type, Name);
-	if (Pin && PinData)
+	Pin->PinFriendlyName = FriendlyName;
+	
+	if (PinData)
 	{
 		AddPinData(*Pin, *PinData);		
 	}
-	
+
 	return Pin;
 }
 
@@ -95,13 +73,7 @@ bool UCustomizableObjectNode::ShouldBreakExistingConnections(const UEdGraphPin* 
 void UCustomizableObjectNode::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
-
-	FPostEditChangePropertyDelegateParameters Parameters;
-	Parameters.Node = this;
-	Parameters.FPropertyChangedEvent = &PropertyChangedEvent;
-
-	PostEditChangePropertyDelegate.Broadcast(Parameters);
-	PostEditChangePropertyRegularDelegate.Broadcast(this, PropertyChangedEvent);
+	PostEditChangePropertyDelegate.Broadcast(this, PropertyChangedEvent);
 }
 
 
@@ -134,55 +106,6 @@ bool UCustomizableObjectNode::CustomRemovePin(UEdGraphPin& Pin)
 bool UCustomizableObjectNode::ShouldAddToContextMenu(FText& OutCategory) const
 {
 	return false;
-}
-
-
-void UCustomizableObjectNode::GetInputPins(TArray<class UEdGraphPin*>& OutInputPins) const
-{
-	OutInputPins.Empty();
-
-	for (int32 PinIndex = 0; PinIndex < Pins.Num(); PinIndex++)
-	{
-		if (Pins[PinIndex]->Direction == EGPD_Input)
-		{
-			OutInputPins.Add(Pins[PinIndex]);
-		}
-	}
-}
-
-
-void UCustomizableObjectNode::GetOutputPins(TArray<class UEdGraphPin*>& OutOutputPins) const
-{
-	OutOutputPins.Empty();
-
-	for (int32 PinIndex = 0; PinIndex < Pins.Num(); PinIndex++)
-	{
-		if (Pins[PinIndex]->Direction == EGPD_Output)
-		{
-			OutOutputPins.Add(Pins[PinIndex]);
-		}
-	}
-}
-
-
-UEdGraphPin* UCustomizableObjectNode::GetOutputPin(int32 OutputIndex) const
-{
-	for (int32 PinIndex = 0, FoundOutputs = 0; PinIndex < Pins.Num(); PinIndex++)
-	{
-		if (Pins[PinIndex]->Direction == EGPD_Output)
-		{
-			if (OutputIndex == FoundOutputs)
-			{
-				return Pins[PinIndex];
-			}
-			else
-			{
-				FoundOutputs++;
-			}
-		}
-	}
-
-	return NULL;
 }
 
 
@@ -317,10 +240,11 @@ void UCustomizableObjectNode::FixupReconstructPins(UCustomizableObjectNodeRemapP
 			.BaseObject()
 			.Severity(EMessageSeverity::Warning)
 			.Context(*this)
+			.CustomizableObject(GraphTraversal::GetObject(*this))
 			.Log();
 		}
 
-		Graph->NotifyGraphChanged();
+		Graph->NotifyNodeChanged(this);
 	}
 	
 	PostReconstructNodeDelegate.Broadcast();
@@ -443,7 +367,10 @@ bool UCustomizableObjectNode::CanConnect( const UEdGraphPin* InOwnedInputPin, co
 
 	bOutArePinsCompatible = InOwnedInputPin->PinType.PinCategory == InOutputPin->PinType.PinCategory ||
 		InOwnedInputPin->PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_Wildcard ||
-		InOutputPin->PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_Wildcard;
+		InOutputPin->PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_Wildcard ||
+		(InOutputPin->PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_Texture_Object && InOwnedInputPin->PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_Texture_Passthrough) ||
+		(InOutputPin->PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_SkeletalMesh_Object && InOwnedInputPin->PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_SkeletalMesh_Passthrough);
+		
 	
 	return bOutArePinsCompatible;
 }
@@ -511,7 +438,7 @@ bool UCustomizableObjectNode::FindNodeForInternalTag(const FString& Tag, UCustom
 	UCustomizableObject* RootObject = GraphTraversal::GetRootObject(ThisNodeObject);
 
 	TSet<UCustomizableObject*> AllCustomizableObject;
-	GetAllObjectsInGraph(RootObject, AllCustomizableObject);
+	GraphTraversal::GetAllObjectsInGraph(RootObject, AllCustomizableObject);
 
 	for (UCustomizableObject* CustObject : AllCustomizableObject)
 	{
@@ -619,6 +546,18 @@ bool UCustomizableObjectNode::IsExperimental() const
 }
 
 
+bool UCustomizableObjectNode::IsDeprecated() const
+{
+	return false;
+}
+
+
+bool UCustomizableObjectNode::IsLoaded() const
+{
+	return true;
+}
+
+
 TArray<UEdGraphPin*> UCustomizableObjectNode::GetAllOrphanPins() const
 {
 	TArray<UEdGraphPin*> OrphanPins;
@@ -691,55 +630,24 @@ void UCustomizableObjectNode::PostLoad()
 }
 
 
-int32 UCustomizableObjectNode::GetLOD() const
+void UCustomizableObjectNode::SetPinHidden(UEdGraphPin& InPin, bool bHidden)
 {
-	// Search recursively all parent nodes until a UCustomizableObjectNodeObject is found.
-	// Once found, obtain the matching LOD.
-	TQueue<const UCustomizableObjectNode*> PotentialCustomizableNodeObjects;
-	PotentialCustomizableNodeObjects.Enqueue(this);
-
-	const UCustomizableObjectNode* CurrentElement;
-	while (PotentialCustomizableNodeObjects.Dequeue(CurrentElement))
-	{
-		for (const UEdGraphPin* Pin : CurrentElement->GetAllNonOrphanPins())
-		{
-			if (Pin->Direction == EGPD_Output)
-			{
-				for (UEdGraphPin* LinkedPin : FollowOutputPinArray(*Pin))
-				{
-					if (ICustomizableObjectNodeComponentMeshInterface* ComponentMesh = Cast<ICustomizableObjectNodeComponentMeshInterface>(LinkedPin->GetOwningNode()))
-					{
-						return ComponentMesh->GetLODPins().IndexOfByPredicate([&](const FEdGraphPinReference& LODPin)
-						{
-							return LinkedPin == LODPin.Get();
-						});
-					}
-					else
-					{
-						const UCustomizableObjectNode* Node = Cast<UCustomizableObjectNode>(LinkedPin->GetOwningNode());
-						check(Node); // All nodes inherit from UCustomizableObjectNode
-						PotentialCustomizableNodeObjects.Enqueue(Node);
-					}
-				}
-			}
-		}
-	}
-
-	return -1; // UCustomizableObjectNodeObject not found.
-}
-
-
-void UCustomizableObjectNode::SetPinHidden(UEdGraphPin& Pin, bool bHidden)
-{
-	Pin.SafeSetHidden(bHidden && CanPinBeHidden(Pin));
-
+	const FText TransactionName = bHidden ? (LOCTEXT("HidePinTransaction", "Hide Pin")) : LOCTEXT("ShowPinTransaction", "Show Pin");
+	FScopedTransaction Transaction(TransactionName);
+	Modify();
+	
+	InPin.SafeSetHidden(bHidden && CanPinBeHidden(InPin));
 	GetGraph()->NotifyGraphChanged();
 }
 
 
-void UCustomizableObjectNode::SetPinHidden(const TArray<UEdGraphPin*>& PinsToHide, bool bHidden)
+void UCustomizableObjectNode::SetPinHidden(const TArray<UEdGraphPin*>& InPins, bool bHidden)
 {
-	for (UEdGraphPin* Pin : PinsToHide)
+	const FText TransactionName = bHidden ? (LOCTEXT("HideAllPinsTransaction", "Hide All Pins")) : LOCTEXT("ShowAllPinsTransaction", "Show All Pins");
+	FScopedTransaction Transaction(TransactionName);
+	Modify();
+	
+	for (UEdGraphPin* Pin : InPins)
 	{
 		Pin->SafeSetHidden(bHidden && CanPinBeHidden(*Pin));
 	}
@@ -760,6 +668,18 @@ bool UCustomizableObjectNode::CanRenamePin(const UEdGraphPin& Pin) const
 }
 
 
+EEditablePinNameBoxVisibilityPolicy UCustomizableObjectNode::GetEditablePinNameVisibilityPolicy (const UEdGraphPin& Pin) const
+{
+	return EEditablePinNameBoxVisibilityPolicy::HIDE_IF_LINKED;
+}
+
+
+bool UCustomizableObjectNode::ShouldPinViewerShowPinEditableName(const UEdGraphPin& Pin) const
+{
+	return CanRenamePin(Pin);
+}
+
+
 FText UCustomizableObjectNode::GetPinEditableName(const UEdGraphPin& Pin) const
 {
 	return {};
@@ -768,6 +688,7 @@ FText UCustomizableObjectNode::GetPinEditableName(const UEdGraphPin& Pin) const
 
 void UCustomizableObjectNode::SetPinEditableName(const UEdGraphPin& Pin, const FText& Value)
 {
+	
 }
 
 
@@ -777,20 +698,26 @@ FLinearColor UCustomizableObjectNode::GetPinColor(const UEdGraphPin& Pin) const
 }
 
 
-bool UCustomizableObjectNode::IsPassthrough(const UEdGraphPin& Pin) const
-{
-	const UEdGraphSchema_CustomizableObject* Schema = GetDefault<UEdGraphSchema_CustomizableObject>();
-	return Schema->IsPassthrough(Pin.PinType.PinCategory);
-}
-
-
 bool UCustomizableObjectNode::HasPinViewer() const
 {
 	return false;
 }
 
 
-bool UCustomizableObjectNode::CanCreatePinsFromPinViewer() const
+EAddPinNodeButtonLocation UCustomizableObjectNode::GetAddPinButtonNodeSide() const
+{
+	return EAddPinNodeButtonLocation::NONE;
+}
+
+
+void UCustomizableObjectNode::AddPinFromUI()
+{
+	// You are not expected to call this method if not part of the "Add pin" in-node button operation. Use "CustomAddPin()" method instead.
+	ensure(GetAddPinButtonNodeSide() != EAddPinNodeButtonLocation::NONE);
+}
+
+
+bool UCustomizableObjectNode::CanPinBeRemoved(const UEdGraphPin& Pin) const
 {
 	return false;
 }
@@ -837,7 +764,7 @@ bool UCustomizableObjectNode::IsNodeSupportedInMacros() const
 
 bool UCustomizableObjectNode::IsInMacro() const
 {
-	if (UCustomizableObjectGraph* Graph = Cast<UCustomizableObjectGraph>(GetGraph()))
+	if (const UCustomizableObjectGraph* Graph = Cast<UCustomizableObjectGraph>(GetGraph()))
 	{
 		return Graph->IsMacro();
 	}
@@ -849,6 +776,33 @@ bool UCustomizableObjectNode::IsInMacro() const
 TArray<FName> UCustomizableObjectNode::GetAllowedPinViewerCreationTypes() const
 {
 	return UEdGraphSchema_CustomizableObject::SupportedMacroPinTypes;
+}
+
+
+TArray<FName> UCustomizableObjectNode::GetPinAllowedTypes(const UEdGraphPin& Pin) const
+{
+	return {};
+}
+
+TArray<FName> UCustomizableObjectNode::GetPinAllowedSubTypes(const UEdGraphPin& Pin) const
+{
+	return {};
+}
+
+
+bool UCustomizableObjectNode::IsCompatibleWithGraph(const UEdGraph* TargetGraph) const
+{
+	if (const UCustomizableObjectGraph* CurrentGraph = Cast<UCustomizableObjectGraph>(TargetGraph))
+	{
+		if (CurrentGraph->IsMacro())
+		{
+			return IsNodeSupportedInMacros();
+		}
+
+		return true;
+	}
+
+	return false;
 }
 
 

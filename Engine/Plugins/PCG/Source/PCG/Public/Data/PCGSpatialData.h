@@ -112,10 +112,6 @@ class UPCGSpatialData : public UPCGData
 public:
 	UE_API UPCGSpatialData(const FObjectInitializer& ObjectInitializer);
 
-	//~Begin UObject Interface
-	UE_API virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) override;
-	//~End UObject Interface
-
 	// ~Begin UPCGData interface
 	PCG_ASSIGN_DEFAULT_TYPE_INFO(FPCGDataTypeInfoSpatial)
 
@@ -302,7 +298,7 @@ struct FPCGPointDataCache
 {
 	GENERATED_BODY()
 
-	const UPCGBasePointData* ToBasePointDataInternal(FPCGContext* Context, const FBox& InBounds, bool bSupportsBoundedPointData, FCriticalSection& CacheLock, TFunctionRef<const UPCGBasePointData* (FPCGContext*, const FBox&)> CreatePointDataFunc);
+	const UPCGBasePointData* ToBasePointDataInternal(FPCGContext* Context, const FBox& InBounds, bool bSupportsBoundedPointData, PCG::FLock& CacheLock, TFunctionRef<const UPCGBasePointData* (FPCGContext*, const FBox&)> CreatePointDataFunc);
 	void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize);
 
 	UPROPERTY(Transient)
@@ -343,7 +339,7 @@ private:
 	UPROPERTY(Transient)
 	mutable FPCGPointDataCache PointArrayDataCache;
 
-	mutable FCriticalSection CacheLock;
+	mutable PCG::FLock CacheLock;
 };
 
 #undef UE_API

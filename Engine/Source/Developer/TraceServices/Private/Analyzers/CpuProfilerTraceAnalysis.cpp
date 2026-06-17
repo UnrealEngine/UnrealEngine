@@ -19,10 +19,15 @@
 #define CPUPROFILER_DEBUG_LOGF(Format, ...) //{ if (ThreadState.ThreadId == 2) FPlatformMisc::LowLevelOutputDebugStringf(Format, __VA_ARGS__); }
 #define CPUPROFILER_DEBUG_BEGIN_EVENT(Time, Event) { ++TotalScopeCount; }
 #define CPUPROFILER_DEBUG_END_EVENT(Time)
-#define CPUPROFILER_LOG_API_L1(Format, ...) UE_LOG(LogTraceServices, Log, Format, ##__VA_ARGS__)
-#define CPUPROFILER_LOG_API_L2(Format, ...) //UE_LOG(LogTraceServices, Verbose, Format, ##__VA_ARGS__)
-#define CPUPROFILER_LOG_API_L3(Format, ...) //UE_LOG(LogTraceServices, VeryVerbose, Format, ##__VA_ARGS__)
+#define CPUPROFILER_LOG_API_L1(Format, ...) UE_LOGF(LogTraceServices, Log, Format, ##__VA_ARGS__)
+#define CPUPROFILER_LOG_API_L2(Format, ...) //UE_LOGF(LogTraceServices, Verbose, Format, ##__VA_ARGS__)
+#define CPUPROFILER_LOG_API_L3(Format, ...) //UE_LOGF(LogTraceServices, VeryVerbose, Format, ##__VA_ARGS__)
+
+// debug functionality; adds detection and extra logging for timer name changes
 #define CPUPROFILER_DETECT_TIMER_NAME_CHANGE 0
+
+// debug functionality; filters the trace events by ThreadId
+#define CPUPROFILER_FILTER_BY_THREAD(ThreadId, ReturnOrBreak) //{ if (ThreadId != 2) { ReturnOrBreak; } }
 
 namespace TraceServices
 {
@@ -94,20 +99,20 @@ void FCpuProfilerAnalyzer::OnAnalysisEnd()
 		{
 			break;
 		}
-		UE_LOG(LogTraceServices, Warning, TEXT("[CpuProfiler] Timer defined %u times! (id=%d name=\"%s\")"), KV.Value.Count, KV.Value.Id, (const TCHAR*)KV.Key);
+		UE_LOGF(LogTraceServices, Warning, "[CpuProfiler] Timer defined %u times! (id=%d name=\"%ls\")", KV.Value.Count, KV.Value.Id, (const TCHAR*)KV.Key);
 		bPossibleOutputEventTypeIssue = true;
 	}
 	if (bPossibleOutputEventTypeIssue)
 	{
-		UE_LOG(LogTraceServices, Warning, TEXT("[CpuProfiler] Possible incorrect use of FCpuProfilerTrace::OutputEventType()!"));
+		UE_LOGF(LogTraceServices, Warning, "[CpuProfiler] Possible incorrect use of FCpuProfilerTrace::OutputEventType()!");
 	}
 
 	if (NumTimerWarnings > 0)
 	{
-		UE_LOG(LogTraceServices, Warning, TEXT("[CpuProfiler] Number of timer/metadata warnings: %u"), NumTimerWarnings);
+		UE_LOGF(LogTraceServices, Warning, "[CpuProfiler] Number of timer/metadata warnings: %u", NumTimerWarnings);
 	}
 
-	UE_LOG(LogTraceServices, Log, TEXT("[CpuProfiler] Analysis completed (%d threads, %d timers, %d spec ids, %llu scopes, %llu bytes, %.1f bytes/scope)."),
+	UE_LOGF(LogTraceServices, Log, "[CpuProfiler] Analysis completed (%d threads, %d timers, %d spec ids, %llu scopes, %llu bytes, %.1f bytes/scope).",
 		ThreadStatesMap.Num(),
 		ScopeNameToTimerIdMap.Num(),
 		SpecIdToTimerIdMap.Num(),
@@ -149,6 +154,7 @@ bool FCpuProfilerAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventC
 	case RouteId_EndThread:
 	{
 		const uint32 ThreadId = FTraceAnalyzerUtils::GetThreadIdField(Context);
+		CPUPROFILER_FILTER_BY_THREAD(ThreadId, break);
 		FThreadState& ThreadState = GetOrAddThreadState(ThreadId);
 
 		if (ThreadState.LastCycle == ~0ull)
@@ -183,6 +189,7 @@ bool FCpuProfilerAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventC
 	case RouteId_EventBatchV2: // backward compatibility
 	{
 		const uint32 ThreadId = Context.ThreadInfo.GetId();
+		CPUPROFILER_FILTER_BY_THREAD(ThreadId, break);
 		FThreadState& ThreadState = GetOrAddThreadState(ThreadId);
 
 		if (ThreadState.LastCycle == ~0ull)
@@ -212,6 +219,7 @@ bool FCpuProfilerAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventC
 	case RouteId_EndCapture: // backward compatibility
 	{
 		const uint32 ThreadId = FTraceAnalyzerUtils::GetThreadIdField(Context);
+		CPUPROFILER_FILTER_BY_THREAD(ThreadId, break);
 		FThreadState& ThreadState = GetOrAddThreadState(ThreadId);
 
 		if (ThreadState.LastCycle == ~0ull)
@@ -668,7 +676,7 @@ void FCpuProfilerAnalyzer::DispatchPendingEvents(
 			ThreadState.bShouldIgnorePendingEvents = true;
 			PendingCursor += RemainingPending;
 			RemainingPending = 0;
-			UE_LOG(LogTraceServices, Error, TEXT("[CpuProfiler] Detected non-monotonically increasing timestamp. Further CPU timing events with metadata are ignored on thread %u."), ThreadState.ThreadId);
+			UE_LOGF(LogTraceServices, Error, "[CpuProfiler] Detected non-monotonically increasing timestamp. Further CPU timing events with metadata are ignored on thread %u.", ThreadState.ThreadId);
 			break;
 		}
 
@@ -734,6 +742,7 @@ void FCpuProfilerAnalyzer::OnCpuScopeEnter(const FOnEventContext& Context)
 	}
 
 	uint32 ThreadId = Context.ThreadInfo.GetId();
+	CPUPROFILER_FILTER_BY_THREAD(ThreadId, return);
 	FThreadState& ThreadState = GetOrAddThreadState(ThreadId);
 
 	if (ThreadState.bShouldIgnorePendingEvents)
@@ -768,11 +777,21 @@ void FCpuProfilerAnalyzer::OnCpuScopeEnter(const FOnEventContext& Context)
 	uint64 Cycle = Context.EventTime.AsCycle64();
 	double Time = Context.EventTime.AsSeconds();
 
-	check(ThreadState.LastCycle <= Cycle);
-	check(ThreadState.LastPendingEventTime <= Time);
-	ThreadState.LastPendingEventTime = Time;
-
-	ThreadState.PendingEvents.Add({ Cycle, Time, TimerId });
+	if (ensure(Cycle >= ThreadState.LastCycle))
+	{
+		check(ThreadState.LastPendingEventTime <= Time);
+		ThreadState.LastPendingEventTime = Time;
+		ThreadState.PendingEvents.Add({ Cycle, Time, TimerId });
+	}
+	else
+	{
+		// Time needs to increase monotonically.
+		// We are not allowing pending events (with metadata) older than regular CPU timing events.
+		// When this happens we further ignore all pending events on this thread.
+		// The issue can occur in late connect trace sessions with trace protocol <= 6 (i.e. the scoped events have relative timestamps).
+		ThreadState.bShouldIgnorePendingEvents = true;
+		UE_LOGF(LogTraceServices, Error, "[CpuProfiler] Detected scope enter event non-monotonically increasing timestamp. Further CPU timing events with metadata are ignored on thread %u.", ThreadState.ThreadId);
+	}
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -785,6 +804,7 @@ void FCpuProfilerAnalyzer::OnCpuScopeLeave(const FOnEventContext& Context)
 	}
 
 	uint32 ThreadId = Context.ThreadInfo.GetId();
+	CPUPROFILER_FILTER_BY_THREAD(ThreadId, return);
 	FThreadState& ThreadState = GetOrAddThreadState(ThreadId);
 
 	if (ThreadState.bShouldIgnorePendingEvents)
@@ -795,11 +815,21 @@ void FCpuProfilerAnalyzer::OnCpuScopeLeave(const FOnEventContext& Context)
 	uint64 Cycle = Context.EventTime.AsCycle64();
 	double Time = Context.EventTime.AsSeconds();
 
-	check(ThreadState.LastCycle <= Cycle);
-	check(ThreadState.LastPendingEventTime <= Time);
-	ThreadState.LastPendingEventTime = Time;
-
-	ThreadState.PendingEvents.Add({ ~Cycle, Time, 0 });
+	if (ensure(Cycle >= ThreadState.LastCycle))
+	{
+		check(ThreadState.LastPendingEventTime <= Time);
+		ThreadState.LastPendingEventTime = Time;
+		ThreadState.PendingEvents.Add({ ~Cycle, Time, 0 });
+	}
+	else
+	{
+		// Time needs to increase monotonically.
+		// We are not allowing pending events (with metadata) older than regular CPU timing events.
+		// When this happens we further ignore all pending events on this thread.
+		// The issue can occur in late connect trace sessions with trace protocol <= 6 (i.e. the scoped events have relative timestamps).
+		ThreadState.bShouldIgnorePendingEvents = true;
+		UE_LOGF(LogTraceServices, Error, "[CpuProfiler] Detected scope leave event with non-monotonically increasing timestamp. Further CPU timing events with metadata are ignored on thread %u.", ThreadState.ThreadId);
+	}
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -850,7 +880,7 @@ void FCpuProfilerAnalyzer::OnEventSpec(const FOnEventContext& Context)
 	}
 	const TCHAR* FileName = !File.IsEmpty() ? *File : nullptr;
 
-	CPUPROFILER_LOG_API_L2(TEXT("[CpuProfiler] EventSpec Id=%u Name=\"%s\" File=\"%s\" Line=%u"),
+	CPUPROFILER_LOG_API_L2(TEXT("[CpuProfiler] EventSpec Id=%u Name=\"%ls\" File=\"%ls\" Line=%u"),
 		SpecId, TimerName, FileName ? FileName : TEXT("N/A"), Line);
 
 	const TCHAR* StoredTimerName = Session.StoreString(TimerName);
@@ -870,7 +900,7 @@ void FCpuProfilerAnalyzer::OnMetadataSpec(const FOnEventContext& Context)
 	EventData.GetString("NameFormat", NameFormat);
 	TArrayView<const uint8> FieldNames = EventData.GetArrayView<uint8>("FieldNames");
 
-	CPUPROFILER_LOG_API_L2(TEXT("[CpuProfiler] MetadataSpec Id=%u Name=\"%s\" NameFormat=\"%s\" Fields[]={%u bytes}"),
+	CPUPROFILER_LOG_API_L2(TEXT("[CpuProfiler] MetadataSpec Id=%u Name=\"%ls\" NameFormat=\"%ls\" Fields[]={%u bytes}"),
 		SpecId, *Name, *NameFormat, FieldNames.Num());
 
 	if (Name.Compare(NameFormat) == 0)
@@ -965,33 +995,25 @@ void FCpuProfilerAnalyzer::OnMetadataSpec(const FOnEventContext& Context)
 	if (Spec.FieldNames.Num() > 0 || Spec.Format != nullptr)
 	{
 		FAnalysisSessionEditScope _(Session);
+
 		uint32 MetadataSpecId = EditableTimingProfilerProvider.AddMetadataSpec(MoveTemp(Spec));
 
 		const ITimingProfilerProvider* TimingProfilerProvider = EditableTimingProfilerProvider.GetReadProvider();
 		if (TimingProfilerProvider)
 		{
-			FTimingProfilerTimer PreviousTimer;
-			TimingProfilerProvider->ReadTimers(
-				[TimerId, &PreviousTimer]
-				(const ITimingProfilerTimerReader& TimerReader)
-				{
-					const FTimingProfilerTimer* PreviousTimerPtr = TimerReader.GetTimer(TimerId);
-					if (PreviousTimerPtr)
-					{
-						PreviousTimer = *PreviousTimerPtr;
-					}
-				});
-			if (PreviousTimer.HasValidMetadataSpecId())
+			const ITimingProfilerTimerReader& TimerReader = TimingProfilerProvider->GetTimerReader();
+			const FTimingProfilerTimer* PreviousTimer = TimerReader.GetTimer(TimerId);
+			if (PreviousTimer && PreviousTimer->HasValidMetadataSpecId())
 			{
-				TimerId = AddCpuTimer(SpecId, *Name, PreviousTimer.File, PreviousTimer.Line);
+				TimerId = AddCpuTimer(SpecId, *Name, PreviousTimer->File, PreviousTimer->Line);
 
 				if (++NumTimerWarnings < NumMaxWarnings)
 				{
-					const FMetadataSpec* PreviousMetadataSpec = TimingProfilerProvider->GetMetadataSpec(PreviousTimer.MetadataSpecId);
+					const FMetadataSpec* PreviousMetadataSpec = TimingProfilerProvider->GetMetadataSpec(PreviousTimer->MetadataSpecId);
 					check(PreviousMetadataSpec);
-					UE_LOG(LogTraceServices, Warning, TEXT("[CpuProfiler] MetadataSpec -- de-duplicated timer for SpecId %u -- old: %u (%s) metadata=\"%s\" (%d fields) --> new: %u (%s) metadata=\"%s\" (%d fields) !!!"),
+					UE_LOGF(LogTraceServices, Warning, "[CpuProfiler] MetadataSpec -- de-duplicated timer for SpecId %u -- old: %u (%ls) metadata=\"%ls\" (%d fields) --> new: %u (%ls) metadata=\"%ls\" (%d fields) !!!",
 						SpecId,
-						PreviousTimer.Id, PreviousTimer.Name, PreviousMetadataSpec->Format, PreviousMetadataSpec->FieldNames.Num(),
+						PreviousTimer->Id, PreviousTimer->Name, PreviousMetadataSpec->Format, PreviousMetadataSpec->FieldNames.Num(),
 						TimerId, *Name, Spec.Format, Spec.FieldNames.Num());
 				}
 			}
@@ -1029,7 +1051,7 @@ uint32 FCpuProfilerAnalyzer::AddCpuTimer(uint32 SpecId, const TCHAR* TimerName, 
 	// Map the SpecId to the timer.
 	SpecIdToTimerIdMap.Add(SpecId, TimerId);
 
-	CPUPROFILER_LOG_API_L3(TEXT("[CpuProfiler] --> AddCpuTimer(SpecId=%u, Name=\"%s\") --> TimerId=%u"), SpecId, TimerName, TimerId);
+	CPUPROFILER_LOG_API_L3(TEXT("[CpuProfiler] --> AddCpuTimer(SpecId=%u, Name=\"%ls\") --> TimerId=%u"), SpecId, TimerName, TimerId);
 
 	return TimerId;
 }
@@ -1122,22 +1144,17 @@ uint32 FCpuProfilerAnalyzer::DefineUniqueTimer(uint32 SpecId, const TCHAR* Timer
 
 const TCHAR* FCpuProfilerAnalyzer::GetTimerName(uint32 TimerId) const
 {
-	const TCHAR* TimerName = nullptr;
 	const ITimingProfilerProvider* TimingProfilerProvider = EditableTimingProfilerProvider.GetReadProvider();
 	if (TimingProfilerProvider)
 	{
-		TimingProfilerProvider->ReadTimers(
-			[TimerId, &TimerName]
-			(const ITimingProfilerTimerReader& TimerReader)
-			{
-				const FTimingProfilerTimer* Timer = TimerReader.GetTimer(TimerId);
-				if (Timer)
-				{
-					TimerName = Timer->Name;
-				}
-			});
+		const ITimingProfilerTimerReader& TimerReader = TimingProfilerProvider->GetTimerReader();
+		const FTimingProfilerTimer* Timer = TimerReader.GetTimer(TimerId);
+		if (Timer)
+		{
+			return Timer->Name;
+		}
 	}
-	return TimerName;
+	return nullptr;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -1155,11 +1172,11 @@ void FCpuProfilerAnalyzer::SetTimerName(uint32 SpecId, uint32 TimerId, const TCH
 	const TCHAR* NewTimerName = GetTimerName(TimerId);
 	if (PrevTimerName != nullptr && PrevTimerName != NewTimerName && PrevTimerName[0] != TEXT('<'))
 	{
-		UE_LOG(LogTraceServices, Warning, TEXT("[CpuProfiler] --> SetTimerName(SpecId=%u, TimerId=%u, Name=\"%s\") : name was \"%s\" !!!"), SpecId, TimerId, TimerName, PrevTimerName);
+		UE_LOGF(LogTraceServices, Warning, "[CpuProfiler] --> SetTimerName(SpecId=%u, TimerId=%u, Name=\"%ls\") : name was \"%ls\" !!!", SpecId, TimerId, TimerName, PrevTimerName);
 	}
 	else
 	{
-		CPUPROFILER_LOG_API_L2(TEXT("[CpuProfiler] --> SetTimerName(SpecId=%u, TimerId=%u, Name=\"%s\""), SpecId, TimerId, TimerName);
+		CPUPROFILER_LOG_API_L2(TEXT("[CpuProfiler] --> SetTimerName(SpecId=%u, TimerId=%u, Name=\"%ls\""), SpecId, TimerId, TimerName);
 	}
 #endif
 }
@@ -1189,6 +1206,7 @@ FCpuProfilerAnalyzer::FThreadState& FCpuProfilerAnalyzer::GetOrAddThreadState(ui
 
 } // namespace TraceServices
 
+#undef CPUPROFILER_FILTER_BY_THREAD
 #undef CPUPROFILER_DETECT_TIMER_NAME_CHANGE
 #undef CPUPROFILER_LOG_API_L3
 #undef CPUPROFILER_LOG_API_L2

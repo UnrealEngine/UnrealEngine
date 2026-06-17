@@ -123,6 +123,9 @@ public:
 	virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
 	UE_DEPRECATED(5.4, "Implement the version that takes FAssetRegistryTagsContext instead.")
 	virtual void GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const override;
+#if WITH_EDITOR
+	virtual void GetAssetRegistryTagMetadata(TMap<FName, FAssetRegistryTagMetadata>& OutMetadata) const override;
+#endif
 	virtual FString GetDesc() override;
 	//~ End UObject Interface.
 
@@ -389,7 +392,7 @@ public:
 	virtual bool IsVirtualTexturedWithSinglePhysicalSpace() const { return false;  }
 
 	/**
-	 * Returns true if this virtual texture requires that it's physical pool is never split by the r.VT.PageTableSupportType=2 setting.
+	 * Returns true if this virtual texture requires that its physical pool is never split by the r.VT.PageTableMode=2 setting.
 	 * This is necessary if the texture is part of a system that assumes that all textures in the system are in the same physical pool.
 	 * Note that textures with this setting will necessarily be put in different physical spaces to those without the setting.
 	 */

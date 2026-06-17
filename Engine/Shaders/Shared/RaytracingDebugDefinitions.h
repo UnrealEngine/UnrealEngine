@@ -34,7 +34,7 @@
 #define RAY_TRACING_DEBUG_VIZ_TIMING_ANY_HIT					24 
 #define RAY_TRACING_DEBUG_VIZ_TIMING_MATERIAL					25 
 #define RAY_TRACING_DEBUG_VIZ_TRIANGLES							26
-#define RAY_TRACING_DEBUG_VIZ_FAR_FIELD							27
+#define RAY_TRACING_DEBUG_VIZ_CLUSTERS							27
 #define RAY_TRACING_DEBUG_VIZ_TRAVERSAL_PRIMARY_NODE			28
 #define RAY_TRACING_DEBUG_VIZ_TRAVERSAL_PRIMARY_CLUSTER			29
 #define RAY_TRACING_DEBUG_VIZ_TRAVERSAL_PRIMARY_TRIANGLE		30
@@ -74,6 +74,7 @@ INLINE_ATTR bool RequiresRayTracingDebugCHS(UINT_TYPE DebugVisualizationMode)
 {
 	return DebugVisualizationMode == RAY_TRACING_DEBUG_VIZ_INSTANCES
 		|| DebugVisualizationMode == RAY_TRACING_DEBUG_VIZ_TRIANGLES
+		|| DebugVisualizationMode == RAY_TRACING_DEBUG_VIZ_CLUSTERS
 		|| DebugVisualizationMode == RAY_TRACING_DEBUG_VIZ_DYNAMIC_INSTANCES
 		|| DebugVisualizationMode == RAY_TRACING_DEBUG_VIZ_PROXY_TYPE
 		|| DebugVisualizationMode == RAY_TRACING_DEBUG_VIZ_PICKER
@@ -105,6 +106,7 @@ INLINE_ATTR bool RayTracingDebugModeSupportsInline(UINT_TYPE DebugVisualizationM
 		&& (DebugVisualizationMode != RAY_TRACING_DEBUG_VIZ_HITCOUNT_PER_INSTANCE);
 	const bool bIsTraversalMode = IsRayTracingDebugTraversalMode(DebugVisualizationMode);
 	const bool bIsPickingMode = DebugVisualizationMode == RAY_TRACING_DEBUG_VIZ_PICKER;
+	const bool bIsHitKind = DebugVisualizationMode == RAY_TRACING_DEBUG_VIZ_HITKIND;
 
-	return bIsBarycentricsMode || bIsWorldNormalMode || bIsPickingMode || bUsesDebugCHSAndNotHitCount || bIsTraversalMode;
+	return bIsBarycentricsMode || bIsWorldNormalMode || bIsPickingMode || bUsesDebugCHSAndNotHitCount || bIsTraversalMode || bIsHitKind;
 }

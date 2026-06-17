@@ -586,8 +586,7 @@ public:
 	int32 SlotIndexBeingDragged;
 	SVerticalBox::FSlot* SlotBeingDragged;
 
-	virtual ~FDragAndDropVerticalBoxOp()
-	{}
+	virtual ~FDragAndDropVerticalBoxOp() = default;
 };
 
 /** A Vertical Box Panel. See SBoxPanel for more info. */

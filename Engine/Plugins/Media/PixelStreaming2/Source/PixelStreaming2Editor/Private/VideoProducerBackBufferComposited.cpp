@@ -8,6 +8,11 @@
 #include "MediaShaders.h"
 #include "PixelCaptureInputFrameRHI.h"
 #include "ScreenPass.h"
+#include "Slate/SlateViewportProvider.h"
+#include "SceneView.h"
+#include "RenderGraph.h"
+#include "RHI.h"
+#include "GenericPlatform/GenericPlatformTime.h"
 
 namespace UE::EditorPixelStreaming2
 {
@@ -86,8 +91,10 @@ namespace UE::EditorPixelStreaming2
 		}
 	}
 
-	void FVideoProducerBackBufferComposited::OnBackBufferReady(SWindow& SlateWindow, const FTextureRHIRef& FrameBuffer)
+	void FVideoProducerBackBufferComposited::OnBackBufferReady(SWindow& SlateWindow, ISlateViewportProvider& ViewportProvider)
 	{
+		FRHITexture* FrameBuffer = ViewportProvider.GetBackBufferResource();
+
 		/**
 		 * When we receive a texture from this delegate, the texture will undergo a two copy process.
 		 *
@@ -236,16 +243,7 @@ namespace UE::EditorPixelStreaming2
 			
 			// Final pass to extract the composited frames underlying RHI resource for passing to the rest of the pixel streaming pipeline
 			// GraphBuilder.SetTextureAccessFinal(CompositedTexture, ERHIAccess::CopySrc);
-#if PLATFORM_MAC
-			// On Mac specifically, we need to add one more pass to render to a cpu readable texture for AVCodecs
-			FRDGTextureRef StagingTexture = GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(CompositedTexture->Desc.Extent, EPixelFormat::PF_B8G8R8A8, FClearValueBinding::None, ETextureCreateFlags::CPUReadback), TEXT("VideoProducerBackBufferComposited MAC Staging"));
-			
-			AddDrawTexturePass(GraphBuilder, GetGlobalShaderMap(GMaxRHIFeatureLevel), CompositedTexture, StagingTexture, FRDGDrawTextureInfo());
-
-			GraphBuilder.QueueTextureExtraction(StagingTexture, &OutTexture);
-#else
 			GraphBuilder.QueueTextureExtraction(CompositedTexture, &OutTexture);
-#endif
 			GraphBuilder.Execute();
 		}
 

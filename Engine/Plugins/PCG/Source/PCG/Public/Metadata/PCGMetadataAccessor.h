@@ -214,6 +214,94 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "PCG|Metadata", meta = (ScriptMethod))
 	static PCG_API bool HasAttributeSet(const FPCGPoint& Point, const UPCGMetadata* Metadata, FName AttributeName);
 
+private:
+	/**
+	 * Set an arbitrary value to an attribute, using a given metadata entry key. The value needs to be the same type of the attribute or able
+	 * to convert to it.
+	 * @param Key Metadata entry key to set. The key can be modified.
+	 * @param Metadata Pointer to a mutable metadata
+	 * @param AttributeName Name of the attribute to set the value on
+	 * @param Value Wildcard pin to hold the value to set.
+	 * @return true if the set succeeded, false otherwise.
+	 */
+	UFUNCTION(BlueprintCallable, CustomThunk, Category = "PCG|Metadata", meta = (ScriptMethod, CustomStructureParam = "Value", AllowAbstract = "false"))
+	static PCG_API bool SetAttributeValueByMetadataKey(UPCGMetadata* Metadata, UPARAM(ref) int64& Key, FName AttributeName, const int32& Value);
+	DECLARE_FUNCTION(execSetAttributeValueByMetadataKey);
+	
+	/**
+	 * Set an arbitrary value to an attribute on a given point. The value needs to be the same type of the attribute or able
+	 * to convert to it.
+	 * @param Point Ref of the point to set the attribute on.
+	 * @param Metadata Pointer to a mutable metadata
+	 * @param AttributeName Name of the attribute to set the value on
+	 * @param Value Wildcard pin to hold the value to set.
+	 * @return true if the set succeeded, false otherwise.
+	 */
+	UFUNCTION(BlueprintCallable, CustomThunk, Category = "PCG|Metadata", meta = (ScriptMethod, CustomStructureParam = "Value", AllowAbstract = "false"))
+	static PCG_API bool SetAttributeValue(UPCGMetadata* Metadata, UPARAM(ref) FPCGPoint& Point, FName AttributeName, const int32& Value);
+	DECLARE_FUNCTION(execSetAttributeValue);
+	
+	/**
+	 * Get an arbitrary value from an attribute, using a given metadata entry key. The value needs to be the same type of the attribute or able
+	 * to convert from it.
+	 * @param Key Metadata entry key to get.
+	 * @param Metadata Pointer to a const metadata
+	 * @param AttributeName Name of the attribute to get the value from
+	 * @param Value Wildcard pin to retrieve the read value.
+	 * @return true if the get succeeded, false otherwise.
+	 */
+	UFUNCTION(BlueprintCallable, CustomThunk, Category = "PCG|Metadata", meta = (ScriptMethod, CustomStructureParam = "Value", AllowAbstract = "false"))
+	static PCG_API bool GetAttributeValueByMetadataKey(const UPCGMetadata* Metadata, int64 Key, FName AttributeName, UPARAM(Ref) int32& Value);
+	DECLARE_FUNCTION(execGetAttributeValueByMetadataKey);
+	
+	/**
+	 * Get an arbitrary value from an attribute on a given point. The value needs to be the same type of the attribute or able
+	 * to convert from it.
+	 * @param Point Const ref of the point to get the attribute from.
+	 * @param Metadata Pointer to a const metadata
+	 * @param AttributeName Name of the attribute to get the value from
+	 * @param Value Wildcard pin to retrieve the read value.
+	 * @return true if the get succeeded, false otherwise.
+	 */
+	UFUNCTION(BlueprintCallable, CustomThunk, Category = "PCG|Metadata", meta = (ScriptMethod, CustomStructureParam = "Value", AllowAbstract = "false"))
+	static PCG_API bool GetAttributeValue(const UPCGMetadata* Metadata, const FPCGPoint& Point, FName AttributeName, UPARAM(Ref) int32& Value);
+	DECLARE_FUNCTION(execGetAttributeValue);
+	
+	/**
+	 * Set an arbitrary value to an attribute, using a given metadata entry key. The value needs to be the same type of the attribute or able
+	 * to convert to it.
+	 * @param Key Metadata entry key to set. The key can be modified.
+	 * @param MetadataDomain Pointer to a mutable metadata domain handle
+	 * @param AttributeName Name of the attribute to set the value on
+	 * @param Value Wildcard pin to hold the value to set.
+	 * @return true if the set succeeded, false otherwise.
+	 */
+	UFUNCTION(BlueprintCallable, CustomThunk, Category = "PCG|MetadataDomain", meta = (ScriptMethod, CustomStructureParam = "Value", AllowAbstract = "false"))
+	static PCG_API bool SetAttributeValueByMetadataKeyOnDomain(FPCGMetadataDomainHandle MetadataDomain, UPARAM(ref) int64& Key, FName AttributeName, const int32& Value);
+	DECLARE_FUNCTION(execSetAttributeValueByMetadataKeyOnDomain);
+	
+	/**
+	 * Get an arbitrary value from an attribute, using a given metadata entry key. The value needs to be the same type of the attribute or able
+	 * to convert from it.
+	 * @param Key Metadata entry key to get.
+	 * @param Metadata Pointer to a const metadata domain handle
+	 * @param AttributeName Name of the attribute to get the value from
+	 * @param Value Wildcard pin to retrieve the read value.
+	 * @return true if the get succeeded, false otherwise.
+	 */
+	UFUNCTION(BlueprintCallable, CustomThunk, Category = "PCG|MetadataDomain", meta = (ScriptMethod, CustomStructureParam = "Value", AllowAbstract = "false"))
+	static PCG_API bool GetAttributeValueByMetadataKeyOnDomain(FPCGMetadataDomainHandle MetadataDomain, int64 Key, FName AttributeName, UPARAM(Ref) int32& Value);
+	DECLARE_FUNCTION(execGetAttributeValueByMetadataKeyOnDomain);
+	
+	UFUNCTION(BlueprintPure, Category = "PCG|MetadataDomain")
+	static FPCGMetadataDomainID GetElementsDomainID() { return PCGMetadataDomainID::Elements; }
+	
+	UFUNCTION(BlueprintPure, Category = "PCG|MetadataDomain")
+	static FPCGMetadataDomainID GetDataDomainID() { return PCGMetadataDomainID::Data; }
+	
+	UFUNCTION(BlueprintPure, Category = "PCG|MetadataDomain")
+	static FPCGMetadataDomainID GetDefaultDomainID() { return PCGMetadataDomainID::Default; }
+
 protected:
 	template<typename T>
 	static T GetAttribute(PCGMetadataEntryKey Key, const UPCGMetadata* Metadata, FName AttributeName);

@@ -14,7 +14,9 @@
 struct FAnimNextGraphLODPose;
 struct FRigUnit_AnimNextRunAnimationGraph_v1;
 struct FRigUnit_AnimNextRunAnimationGraph_v2;
+struct FRigUnit_UAFRunAsset;
 struct FAnimNode_AnimNextGraph;
+class UAbstractSkeletonSetBinding;
 
 namespace UE::UAF
 {
@@ -38,18 +40,35 @@ namespace UE::UAF
 		const FReferencePose& GetRefPose() const { return RefPose; }
 		int32 GetGraphLODLevel() const { return GraphLODLevel; }
 
+		// Only set if the new abstract skeleton runtime is enabled
+		UAbstractSkeletonSetBinding* GetSkeletonSetBinding() const { return SkeletonSetBinding; }
+		FName GetSkeletonSetName() const { return SkeletonSetName; }
+		USkeletalMesh* GetSkeletalMesh() const { return SkeletalMesh; }
+
 	protected:
-		const TWeakObjectPtr<const USkeletalMeshComponent>& GetBindingObject() const { return BindingObject; }
-		void SetBindingObject(const TWeakObjectPtr<const USkeletalMeshComponent>& InBindingObject) { BindingObject = InBindingObject; }
+		UE_API TWeakObjectPtr<const USkeletalMeshComponent> GetBindingObject() const;
+
+		void SetSkeletonSet(UAbstractSkeletonSetBinding* InSkeletonSetBinding, USkeletalMesh* InSkeletalMesh, FName InSkeletonSetName)
+		{
+			SkeletonSetBinding = InSkeletonSetBinding;
+			SkeletonSetName = InSkeletonSetName;
+			SkeletalMesh = InSkeletalMesh;
+		}
 
 		FAnimNextGraphInstance& GraphInstance;
-		const FReferencePose& RefPose;
-		int32 GraphLODLevel = 0;
-		TWeakObjectPtr<const USkeletalMeshComponent> BindingObject = nullptr;
 
-		friend UAFANIMGRAPH_API FEvaluationProgram EvaluateGraph(const FEvaluateGraphContext& EvaluateGraphContext, const FWeakTraitPtr& GraphRootPtr);
+		const FReferencePose& RefPose;
+
+		UAbstractSkeletonSetBinding* SkeletonSetBinding = nullptr;
+		USkeletalMesh* SkeletalMesh = nullptr;
+		FName SkeletonSetName;
+
+		int32 GraphLODLevel = 0;
+
+		friend UE_API FEvaluationProgram EvaluateGraph(const FEvaluateGraphContext& EvaluateGraphContext, const FWeakTraitPtr& GraphRootPtr);
 		friend struct ::FRigUnit_AnimNextRunAnimationGraph_v1;
 		friend struct ::FRigUnit_AnimNextRunAnimationGraph_v2;
+		friend struct ::FRigUnit_UAFRunAsset;
 		friend struct ::FAnimNode_AnimNextGraph;
 	};
 
@@ -75,7 +94,7 @@ namespace UE::UAF
 
 		FEvaluationProgram& EvaluationProgram;
 
-		friend UAFANIMGRAPH_API FEvaluationProgram EvaluateGraph(const FEvaluateGraphContext& EvaluateGraphContext, const FWeakTraitPtr& GraphRootPtr);
+		friend UE_API FEvaluationProgram EvaluateGraph(const FEvaluateGraphContext& EvaluateGraphContext, const FWeakTraitPtr& GraphRootPtr);
 	};
 
 	/**
@@ -142,7 +161,7 @@ namespace UE::UAF
 	 *
 	 * @see IEvaluate::PreEvaluate, IEvaluate::PostEvaluate, IHierarchy::GetChildren
 	 */
-	[[nodiscard]] UAFANIMGRAPH_API FEvaluationProgram EvaluateGraph(const FEvaluateGraphContext& EvaluateGraphContext);
+	[[nodiscard]] UE_API FEvaluationProgram EvaluateGraph(const FEvaluateGraphContext& EvaluateGraphContext);
 
 	/**
 	 * Evaluates a sub-graph starting at its root and produces an evaluation program.
@@ -157,12 +176,15 @@ namespace UE::UAF
 	 *
 	 * @see IEvaluate::PreEvaluate, IEvaluate::PostEvaluate, IHierarchy::GetChildren
 	 */
-	[[nodiscard]] UAFANIMGRAPH_API FEvaluationProgram EvaluateGraph(const FEvaluateGraphContext& EvaluateGraphContext, const FWeakTraitPtr& GraphRootPtr);
+	[[nodiscard]] UE_API FEvaluationProgram EvaluateGraph(const FEvaluateGraphContext& EvaluateGraphContext, const FWeakTraitPtr& GraphRootPtr);
 
 	/**
 	 * Evaluates a sub-graph starting at its root and produces an output pose
 	 */
-	UAFANIMGRAPH_API void EvaluateGraph(const FEvaluateGraphContext& EvaluateGraphContext, FAnimNextGraphLODPose& OutputPose);
+	UE_API void EvaluateGraph(const FEvaluateGraphContext& EvaluateGraphContext, FAnimNextGraphLODPose& OutputPose);
+
+	// Returns whether or not we should use the new abstract skeleton runtime
+	UE_API bool UseAbstractSkeletonRuntime();
 }
 
 #undef UE_API

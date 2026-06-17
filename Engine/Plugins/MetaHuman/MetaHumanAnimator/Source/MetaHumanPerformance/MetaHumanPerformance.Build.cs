@@ -14,7 +14,8 @@ public class MetaHumanPerformance : ModuleRules
 			"MetaHumanPipelineCore",
 			"MetaHumanPipeline",
 			"MetaHumanCoreTech",
-			"MetaHumanCoreTechLib"
+			"MetaHumanCoreTechLib",
+			"MetaHumanBodyTrackerInterface",
 		});
 
 		if (Target.bBuildEditor == true)
@@ -27,6 +28,7 @@ public class MetaHumanPerformance : ModuleRules
 			PrivateDependencyModuleNames.AddRange(new string[]
 			{
 				"UnrealEd",
+				"ToolWidgets",
 			});
 		}
 
@@ -66,6 +68,8 @@ public class MetaHumanPerformance : ModuleRules
 			"CameraCalibrationCore",
 			"LensComponent",
 			"ContentBrowserData",
+			"IKRig",
+			"PerformanceCaptureCore",
 			"MetaHumanCore",
 			"MetaHumanCoreEditor",
 			"MetaHumanImageViewer",
@@ -83,6 +87,10 @@ public class MetaHumanPerformance : ModuleRules
 			"CaptureDataUtils",
 			"AudioPlatformConfiguration",
 			"MetaHumanSpeech2Face",
+			"SpeechAnimationSolver",
+			"MetaHumanBodyTrackerInterface",
+			"EditorScriptingUtilities",
+			"OutputLog"
 		});
 	}
 }

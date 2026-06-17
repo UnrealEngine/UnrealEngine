@@ -21,6 +21,12 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Parameters")
 	float NoiseFrequency = 50.0f;
 
+	UPROPERTY(EditAnywhere, Category = "Parameters", meta = (InlineEditConditionToggle))
+	uint32 bBiasNoiseFieldEnabled : 1 = false;
+
+	UPROPERTY(EditAnywhere, Category = "Parameters", meta = (EditCondition = "bBiasNoiseFieldEnabled"))
+	FNiagaraDistributionRangeVector3 BiasNoiseField = FNiagaraDistributionRangeVector3(FVector3f::ZeroVector);
+
 	virtual void BuildEmitterData(const FNiagaraStatelessEmitterDataBuildContext& BuildContext) const override;
 
 #if WITH_EDITOR

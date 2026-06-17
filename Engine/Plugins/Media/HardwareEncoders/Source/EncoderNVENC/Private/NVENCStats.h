@@ -101,7 +101,7 @@ class FNVENCStats : FTickableGameObject
 
             if(this->bOutputToLog)
             {
-                UE_LOG(LogEncoderNVENC, Log, TEXT("%s"), *StringToEmit);
+                UE_LOGF(LogEncoderNVENC, Log, "%ls", *StringToEmit);
             }
         }
 

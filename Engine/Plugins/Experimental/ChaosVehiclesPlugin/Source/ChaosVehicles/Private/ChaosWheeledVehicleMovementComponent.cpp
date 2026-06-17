@@ -24,6 +24,7 @@
 #include "Chaos/PBDSuspensionConstraintData.h"
 #include "Chaos/DebugDrawQueue.h"
 #include "UObject/UE5MainStreamObjectVersion.h"
+#include "PhysicsEngine/PhysicsObjectExternalInterface.h"
 
 #include "PhysicsProxy/SuspensionConstraintProxy.h"
 #include "PBDRigidsSolver.h"
@@ -36,6 +37,10 @@
 
 #if VEHICLE_DEBUGGING_ENABLED
 UE_DISABLE_OPTIMIZATION
+#endif
+
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+#include "UObject/UObjectMigrationContext.h"
 #endif
 
 DECLARE_STATS_GROUP(TEXT("ChaosVehicle"), STATGROUP_ChaosVehicle, STATGROUP_Advanced);
@@ -620,7 +625,14 @@ void UChaosWheeledVehicleSimulation::ApplySuspensionForces(float DeltaTime, TArr
 
 							Chaos::FPhysicsSolver* Solver = Proxy->GetSolver<Chaos::FPhysicsSolver>();
 
-							Solver->SetSuspensionTarget(Constraint, TargetPos, HitResult.Normal, PWheel.InContact());
+							IPhysicsProxyBase* HitProxy = nullptr;
+
+							if (Chaos::FPhysicsObjectHandle PhysicsObject = HitResult.PhysicsObject)
+							{
+								HitProxy = Chaos::FPhysicsObjectInterface::GetProxy({ &PhysicsObject, 1 });
+							}
+
+							Solver->SetSuspensionTarget(Constraint, TargetPos, HitResult.Normal, PWheel.InContact(), HitProxy);
 						}
 					}
 				}
@@ -863,7 +875,14 @@ void UChaosWheeledVehicleSimulation::ProcessMechanicalSimulation(float DeltaTime
 		PEngine.Simulate(DeltaTime);
 
 		PTransmission.SetEngineRPM(PEngine.GetEngineRPM()); // needs engine RPM to decide when to change gear (automatic gearbox)
-		PTransmission.SetAllowedToChangeGear(!VehicleState.bVehicleInAir && !IsWheelSpinning());
+		if (Chaos::FPhysicsSolverBase::IsNetworkPhysicsPredictionEnabled())
+		{
+			PTransmission.SetAllowedToChangeGear(true);
+		}
+		else
+		{
+			PTransmission.SetAllowedToChangeGear(!VehicleState.bVehicleInAir && !IsWheelSpinning());
+		}
 		float GearRatio = PTransmission.GetGearRatio(PTransmission.GetCurrentGear());
 
 		PTransmission.Simulate(DeltaTime);
@@ -1032,7 +1051,7 @@ void UChaosWheeledVehicleSimulation::FillOutputState(FChaosVehicleAsyncOutput& O
 	// #Note: remember to copy/interpolate values from the physics thread output in UChaosVehicleMovementComponent::ParallelUpdate
 	const auto& VehicleWheels = PVehicle->Wheels;
 	auto& VehicleSuspension = PVehicle->Suspension;
-	if (PVehicle->HasTransmission())
+	if (PVehicle->HasTransmission() && PVehicle->HasEngine())
 	{
 		auto& Transmission = PVehicle->GetTransmission();
 		Output.VehicleSimOutput.CurrentGear = Transmission.GetCurrentGear();
@@ -1130,7 +1149,32 @@ void UChaosWheeledVehicleMovementComponent::Serialize(FArchive & Ar)
 	Super::Serialize(Ar);
 
 	Ar.UsingCustomVersion(FUE5MainStreamObjectVersion::GUID);
+
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	if (Ar.IsMigratingRemoteObjects())
+	{
+		if (Ar.IsLoading())
+		{
+			// Check and verify we do receive wheels properly. Then they should not be recreated in CreateVehicle()
+			if (WheelSetups.Num() == Wheels.Num())
+			{
+				bAreWheelsMigrated = true;
+			}
+		}
+	}
+#endif
 }
+
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+void UChaosWheeledVehicleMovementComponent::PostMigrate(const struct FUObjectMigrationContext& MigrationContext)
+{
+	Super::PostMigrate(MigrationContext);
+
+	// Set bAreWheelsMigrated back to false so it doesn't affect CreateWheels behavior. 
+	bAreWheelsMigrated = false;
+}
+#endif
+
 
 void UChaosWheeledVehicleMovementComponent::PostLoad()
 {
@@ -1258,13 +1302,13 @@ bool UChaosWheeledVehicleMovementComponent::CanCreateVehicle() const
 
 		if (WheelSetup.WheelClass == NULL)
 		{
-			UE_LOG(LogVehicle, Warning, TEXT("Can't create vehicle %s (%s). Wheel %d is not set."), *ActorName, *GetPathName(), WheelIdx);
+			UE_LOGF(LogVehicle, Warning, "Can't create vehicle %ls (%ls). Wheel %d is not set.", *ActorName, *GetPathName(), WheelIdx);
 			return false;
 		}
 
 		if (WheelSetup.BoneName == NAME_None)
 		{
-			UE_LOG(LogVehicle, Warning, TEXT("Can't create vehicle %s (%s). Bone name for wheel %d is not set."), *ActorName, *GetPathName(), WheelIdx);
+			UE_LOGF(LogVehicle, Warning, "Can't create vehicle %ls (%ls). Bone name for wheel %d is not set.", *ActorName, *GetPathName(), WheelIdx);
 			return false;
 		}
 
@@ -1363,17 +1407,25 @@ void UChaosWheeledVehicleMovementComponent::ComputeConstants()
 
 void UChaosWheeledVehicleMovementComponent::CreateWheels()
 {
-	// Wheels num is getting copied when blueprint recompiles, so we have to manually reset here
-	Wheels.Reset();
-
-	// Instantiate the wheels
-	for (int32 WheelIdx = 0; WheelIdx < WheelSetups.Num(); ++WheelIdx)
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	// If this function is called within PostMigrate for a migration, the wheels should be migrated, wheel creation is avoided. 
+	if (!bAreWheelsMigrated)
 	{
-		UChaosVehicleWheel* Wheel = NewObject<UChaosVehicleWheel>(this, WheelSetups[WheelIdx].WheelClass);
-		check(Wheel);
+#endif
+		// Wheels num is getting copied when blueprint recompiles, so we have to manually reset here
+		Wheels.Reset();
 
-		Wheels.Add(Wheel);
+		// Instantiate the wheels
+		for (int32 WheelIdx = 0; WheelIdx < WheelSetups.Num(); ++WheelIdx)
+		{
+			UChaosVehicleWheel* Wheel = NewObject<UChaosVehicleWheel>(this, WheelSetups[WheelIdx].WheelClass);
+			check(Wheel);
+
+			Wheels.Add(Wheel);
+		}
+#if UE_WITH_REMOTE_OBJECT_HANDLE
 	}
+#endif
 
 	// Initialize the wheels
 	for (int32 WheelIdx = 0; WheelIdx < Wheels.Num(); ++WheelIdx)
@@ -1491,7 +1543,7 @@ void UChaosWheeledVehicleMovementComponent::SetupVehicle(TUniquePtr<Chaos::FSimp
 		{
 			ActorName = GetOwner()->GetName();
 		}
-		UE_LOG(LogVehicle, Log, TEXT("Vehicle %s has no torque curve defined, disabling mechanical simulation."), *ActorName);
+		UE_LOGF(LogVehicle, Log, "Vehicle %ls has no torque curve defined, disabling mechanical simulation.", *ActorName);
 
 		bMechanicalSimEnabled = false;
 	}
@@ -1608,7 +1660,7 @@ void UChaosWheeledVehicleMovementComponent::SetupSuspension(TUniquePtr<Chaos::FS
 		auto& Susp = PVehicle->Suspension[SpringIdx];
 		float NaturalFrequency = FSuspensionUtility::ComputeNaturalFrequency(Susp.Setup().SpringRate, OutSprungMasses[SpringIdx]);
 		float Damping = FSuspensionUtility::ComputeDamping(Susp.Setup().SpringRate, OutSprungMasses[SpringIdx], Susp.Setup().DampingRatio);
-		UE_LOG(LogChaos, Verbose, TEXT("Spring %d: OutNaturalFrequency %.1f Hz  (@1.0) DampingRate %.1f"), SpringIdx, NaturalFrequency / (2.0f * PI), Damping);
+		UE_LOGF(LogChaos, Verbose, "Spring %d: OutNaturalFrequency %.1f Hz  (@1.0) DampingRate %.1f", SpringIdx, NaturalFrequency / (2.0f * PI), Damping);
 
 		PVehicle->Suspension[SpringIdx].AccessSetup().ReboundDamping = Damping;
 		PVehicle->Suspension[SpringIdx].AccessSetup().CompressionDamping = Damping;
@@ -2427,7 +2479,7 @@ void UChaosWheeledVehicleMovementComponent::SetMaxEngineTorque(float Torque)
 	{
 		FPhysicsCommand::ExecuteWrite(TargetInstance->GetPhysicsActor(), [&](const FPhysicsActorHandle& Chassis)
 		{
-			if (VehicleSimulationPT && VehicleSimulationPT->PVehicle)
+			if (VehicleSimulationPT && VehicleSimulationPT->PVehicle && VehicleSimulationPT->PVehicle->HasEngine())
 			{
 				VehicleSimulationPT->PVehicle->GetEngine().SetMaxTorque(Torque);
 			}
@@ -2801,18 +2853,24 @@ float UChaosWheeledVehicleMovementComponent::GetSuspensionOffset(int WheelIndex)
 			{
 				if (WheelStatus[WheelIndex].bInContact)
 				{
-					FVector LocalPos = GetWheelRestingPosition(WheelSetup);
-
-					FVector ReferencePos = (Wheel->SweepShape == ESweepShape::Spherecast)? WheelStatus[WheelIndex].HitLocation : WheelStatus[WheelIndex].ContactPoint;
-					FVector LocalHitPoint = VehicleWorldTransform.InverseTransformPosition(ReferencePos);
-					float Radius = PVehicleOutput->Wheels[WheelIndex].WheelRadius;
+					float NewOffset;
+					if (PVehicleOutput)
+					{
+						// If we have output from the async simulation, use that SuspensionOffset rather than recalculating from interpolated contact points.
+						NewOffset = PVehicleOutput->Wheels[WheelIndex].SuspensionOffset;
+					}
+					else
+					{
+						FVector LocalPos = GetWheelRestingPosition(WheelSetup);
+						FVector ReferencePos = (Wheel->SweepShape == ESweepShape::Spherecast) ? WheelStatus[WheelIndex].HitLocation : WheelStatus[WheelIndex].ContactPoint;
+						FVector LocalHitPoint = VehicleWorldTransform.InverseTransformPosition(ReferencePos);
+						NewOffset = CalcOffset(Wheel->SweepShape, LocalHitPoint, LocalPos, Wheel->WheelRadius);
+					}
 
 					if (CachedState[WheelIndex].bIsValid)
 					{
 						Offset = CachedState[WheelIndex].WheelOffset;
 
-						float NewOffset = CalcOffset(Wheel->SweepShape, LocalHitPoint, LocalPos, Radius);
-							
 						// interpolate between old and new positions or will just jump to new position if Wheel->SuspensionSmoothing == 0
 						float InterpolationMultiplier = 1.0f - (Wheel->SuspensionSmoothing / 11.0f);
 						float Delta = NewOffset - CachedState[WheelIndex].WheelOffset;
@@ -2820,7 +2878,7 @@ float UChaosWheeledVehicleMovementComponent::GetSuspensionOffset(int WheelIndex)
 					}
 					else
 					{
-						Offset = CalcOffset(Wheel->SweepShape, LocalHitPoint, LocalPos, Radius);
+						Offset = NewOffset;
 					}
 					Offset = FMath::Clamp(Offset, -Wheel->SuspensionMaxDrop, Wheel->SuspensionMaxRaise);
 				}

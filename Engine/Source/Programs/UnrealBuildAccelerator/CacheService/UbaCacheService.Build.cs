@@ -8,6 +8,8 @@ public class UbaCacheService : ModuleRules
 	public UbaCacheService(ReadOnlyTargetRules Target) : base(Target)
 	{
 		PrivatePCHHeaderFile = "../Core/Public/UbaCorePch.h";
+		
+		bRequiresPlatformSDK = true;
 
 		CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;
 		StaticAnalyzerDisabledCheckers.Clear();

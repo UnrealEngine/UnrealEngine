@@ -139,13 +139,13 @@ public:
 
 class FElectraVideoDecoderH265_Apple : public IElectraVideoDecoderH265_Apple
 {
-	// The decoder does not output frames in display order. We need to hold back a number of frames
-	// and sort them by PTS to get them in display order.
-	static constexpr int32 kNumReorderFrames = 5;
+	// The decoder may not output frames in display order depending on the presence of B-frames.
+	// We may need to hold back a number of frames and sort them by PTS to get them in display order.
+	// This value can be configured using the "max_output_buffers" additional option.
+	static constexpr int32 kDefaultNumReorderFrames = 5;
 
 public:
-	FElectraVideoDecoderH265_Apple(const TMap<FString, FVariant>& InOptions);
-
+	FElectraVideoDecoderH265_Apple(const Electra::FCodecTypeFormat& InCodecFormat, const TMap<FString, FVariant>& InAdditionalOptions);
 	virtual ~FElectraVideoDecoderH265_Apple();
 
 	IElectraDecoder::EType GetType() const override
@@ -169,7 +169,7 @@ public:
 	{
 		TMap<FString, FVariant> DecoderFeatures;
 		GetFeatures(DecoderFeatures);
-		return FElectraDecoderBitstreamProcessorH265::Create(DecoderFeatures, InitialCreationOptions);
+		return FElectraDecoderBitstreamProcessorH265::Create(DecoderFeatures, InitialCodecFormat, InitialCreationOptions);
 	}
 
 	void Suspend() override;
@@ -322,6 +322,7 @@ private:
 	};
 	EConvertResult ConvertDecoderOutput();
 
+	Electra::FCodecTypeFormat InitialCodecFormat;
 	TMap<FString, FVariant> InitialCreationOptions;
 
 	IElectraDecoder::FError LastError;
@@ -339,6 +340,8 @@ private:
 
 	EDecodeState DecodeState = EDecodeState::Decoding;
 	bool bNewDecoderRequired = false;
+
+	int32 NumReorderFrames = kDefaultNumReorderFrames;
 };
 
 
@@ -383,15 +386,18 @@ void IElectraVideoDecoderH265_Apple::GetConfigurationOptions(TMap<FString, FVari
 	OutOptions.Emplace(IElectraDecoderFeature::SupportsDroppingOutput, FVariant(true));
 }
 
-TSharedPtr<IElectraDecoder, ESPMode::ThreadSafe> IElectraVideoDecoderH265_Apple::Create(const TMap<FString, FVariant>& InOptions)
+TSharedPtr<IElectraDecoder, ESPMode::ThreadSafe> IElectraVideoDecoderH265_Apple::Create(const Electra::FCodecTypeFormat& InCodecFormat, const TMap<FString, FVariant>& InAdditionalOptions)
 {
-	TSharedPtr<FElectraVideoDecoderH265_Apple, ESPMode::ThreadSafe> New = MakeShared<FElectraVideoDecoderH265_Apple>(InOptions);
+	TSharedPtr<FElectraVideoDecoderH265_Apple, ESPMode::ThreadSafe> New = MakeShared<FElectraVideoDecoderH265_Apple>(InCodecFormat, InAdditionalOptions);
 	return New;
 }
 
-FElectraVideoDecoderH265_Apple::FElectraVideoDecoderH265_Apple(const TMap<FString, FVariant>& InOptions)
+FElectraVideoDecoderH265_Apple::FElectraVideoDecoderH265_Apple(const Electra::FCodecTypeFormat& InCodecFormat, const TMap<FString, FVariant>& InAdditionalOptions)
+	: InitialCodecFormat(InCodecFormat)
+	, InitialCreationOptions(InAdditionalOptions)
 {
-	InitialCreationOptions = InOptions;
+	const int32 MaxOutputBuffers = static_cast<int32>(ElectraDecodersUtil::GetVariantValueSafeU64(InitialCreationOptions, TEXT("max_output_buffers"), kDefaultNumReorderFrames));
+	NumReorderFrames = FMath::Max(MaxOutputBuffers, 1);
 }
 
 FElectraVideoDecoderH265_Apple::~FElectraVideoDecoderH265_Apple()
@@ -518,7 +524,7 @@ IElectraDecoder::ECSDCompatibility FElectraVideoDecoderH265_Apple::IsCompatibleW
 	CMFormatDescriptionRef NewFormatDescr = nullptr;
 	if (!CreateFormatDescriptionFromOptions(NewFormatDescr, CSDAndAdditionalOptions))
 	{
-		UE_LOG(LogElectraDecoders, Warning, TEXT("No CSD provided to IsCompatibleWith(), returning to drain and reset."));
+		UE_LOGF(LogElectraDecoders, Warning, "No CSD provided to IsCompatibleWith(), returning to drain and reset.");
 		return IElectraDecoder::ECSDCompatibility::DrainAndReset;
 	}
 
@@ -858,7 +864,7 @@ bool FElectraVideoDecoderH265_Apple::CheckForAvailableOutput()
 	}
 
 	FScopeLock lock(&ReadyImageMutex);
-	bool bHaveEnough = ReadyImages.Num() >= kNumReorderFrames || DecodeState == EDecodeState::Draining;
+	bool bHaveEnough = ReadyImages.Num() >= NumReorderFrames || DecodeState == EDecodeState::Draining;
 	return bHaveEnough;
 }
 

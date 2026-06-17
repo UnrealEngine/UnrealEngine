@@ -22,6 +22,14 @@ class SMaterialEditorUIPreviewZoomer;
 class UMaterialInterface;
 class UMeshComponent;
 
+/** Helper struct for containing data for the material slot submenu UI and where to apply the preview material */
+struct MaterialSlotPreviewInfo
+{
+	FName SlotName;
+	TObjectPtr<UMaterialInterface> OriginalMaterial;
+	mutable bool bSlotEnabled;
+};
+
 /**
  * Material Editor Preview viewport widget
  */
@@ -79,10 +87,13 @@ public:
 	TSharedRef<class FAdvancedPreviewScene> GetPreviewScene() { return AdvancedPreviewScene.ToSharedRef(); }
 
 	/** Event handlers */
-	void OnSetPreviewPrimitive(EThumbnailPrimType PrimType, bool bInitialLoad = false);
+	void OnSetPreviewPrimitive(EThumbnailPrimType PrimType);
 	bool IsPreviewPrimitiveChecked(EThumbnailPrimType PrimType) const;
 	void OnSetPreviewMeshFromSelection();
 	bool IsPreviewMeshFromSelectionChecked() const;
+	void OnSetPreviewMeshMaterialSlots();
+	bool DoesPreviewMeshContainSlots() const;
+
 	void TogglePreviewBackground();
 	bool IsTogglePreviewBackgroundChecked() const;
 
@@ -97,15 +108,37 @@ protected:
 	virtual TSharedRef<FEditorViewportClient> MakeEditorViewportClient() override;
 	virtual TSharedPtr<SWidget> BuildViewportToolbar() override;
 	virtual TSharedPtr<IPreviewProfileController> CreatePreviewProfileController() override;
+	TSharedRef<SWidget> GenerateMaterialSlotMenu();
+
 	virtual void PopulateViewportOverlays(TSharedRef<class SOverlay> Overlay) override;
 	virtual EVisibility OnGetViewportContentVisibility() const override;
 	virtual void BindCommands() override;
 	virtual void OnFocusViewportToSelection() override;
+	
+	//~ Begin SWidget
+	virtual FReply OnDrop(const FGeometry& InGeometry, const FDragDropEvent& InEvent) override;
+	//~ End SWidget
+	
 private:
 	/** If we have a MaterialEditor, it will look up the preview material from that. Otherwise it will fallback to previewing this material */
 	UMaterialInterface* GetPreviewingMaterialInterface();
 
 	void OnPropertyChanged(UObject* ObjectBeingModified, FPropertyChangedEvent& PropertyChangedEvent);
+
+	/** Helper function for applying state logic to all material slots + updates*/
+	void ApplyStateToAllSlots(bool bState);
+
+	/** Set true for usage to all material slots */
+	void OnSelectAllSlots();
+
+	/** Set false for usage to all material slots */
+	void OnSelectNoSlots();
+
+	/** Updates the scene preview mesh when a checkbox state changes */
+	void OnMaterialSlotCheckStateChanged(ECheckBoxState NewState, int32 SlotIndex);
+
+	/** Returns if a material slot is checked/should show the preview material */
+	ECheckBoxState IsMaterialSlotChecked(int32 SlotIndex) const;
 
 	/** The parent tab where this viewport resides */
 	TWeakPtr<SDockTab> ParentTab;
@@ -138,6 +171,9 @@ private:
 
 	/** Handle to the registered OnPreviewFeatureLevelChanged delegate. */
 	FDelegateHandle PreviewFeatureLevelChangedHandle;
+
+	/** Material Slot data for populating and processing the material slot selections */
+	TArray<const MaterialSlotPreviewInfo> MaterialSlots;
 };
 
 /**

@@ -72,7 +72,7 @@ bool FMutableClothingModule::UpdateClothSimulationLOD(
 
 	if (NumInvalidIndicesFound > 0)
 	{
-		UE_LOG(LogMutableClothing, Error, TEXT("Invalid clothing render data indices found."));
+		UE_LOGF(LogMutableClothing, Error, "Invalid clothing render data indices found.");
 	}
 
 	const int32 FirstRemoved = VertexRemoveMask.Find(true);

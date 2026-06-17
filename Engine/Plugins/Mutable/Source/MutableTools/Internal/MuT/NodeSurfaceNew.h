@@ -11,7 +11,7 @@
 #include "MuT/NodeImage.h"
 #include "MuT/NodeScalar.h"
 #include "MuT/NodeString.h"
-#include "MuT/NodeColour.h"
+#include "MuT/NodeColor.h"
 
 #include "Misc/Guid.h"
 
@@ -24,8 +24,7 @@ namespace UE::Mutable::Private
 	class NodeSurfaceNew : public NodeSurface
 	{
 	public:
-
-		FString Name;
+		FName Name;
 
 		/** An optional, opaque id that will be returned in the surfaces of the created
 		* instances. Can be useful to identify surfaces on the application side.
@@ -38,35 +37,6 @@ namespace UE::Mutable::Private
 		Ptr<NodeMesh> Mesh;
 
 		Ptr<NodeMaterial> Material;
-
-		struct FImageData
-		{
-			FString Name;
-			FString MaterialName;
-			FString MaterialParameterName;
-			Ptr<NodeImage> Image;
-
-			/** Index of the layout transform to apply to this image. It could be negative, to indicate no layout transform. */
-			int8 LayoutIndex = 0;
-		};
-
-		TArray<FImageData> Images;
-
-		struct FVectorData
-		{
-			FString Name;
-			Ptr<NodeColour> Vector;
-		};
-
-		TArray<FVectorData> Vectors;
-
-		struct FScalar
-		{
-			FString Name;
-			Ptr<NodeScalar> Scalar;
-		};
-
-		TArray<FScalar> Scalars;
 
 		struct FStringData
 		{
@@ -92,7 +62,7 @@ namespace UE::Mutable::Private
 	protected:
 
 		/** Forbidden. Manage with the Ptr<> template. */
-		~NodeSurfaceNew() {}
+		~NodeSurfaceNew() = default;
 
 	private:
 

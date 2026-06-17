@@ -23,7 +23,7 @@ class FVariantValue
 	class FSharedPtrHolderBase
 	{
 	public:
-		virtual ~FSharedPtrHolderBase() {}
+		virtual ~FSharedPtrHolderBase() = default;
 		virtual void SetValueOn(FSharedPtrHolderBase* Dst) const = 0;
 	};
 

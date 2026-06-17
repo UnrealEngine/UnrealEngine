@@ -15,6 +15,24 @@
 // We call these with the AutoRTFM-safe, unprefixed forms below.
 #define CATCH_CONFIG_PREFIX_ALL 1
 
+
+namespace Catch::Benchmark
+{
+    template <typename T>
+    AUTORTFM_DISABLE inline void deoptimize_value(T&& x);
+
+    template <typename Fn, typename... Args>
+    AUTORTFM_DISABLE inline auto invoke_deoptimized(Fn&& fn, Args&&... args) -> std::enable_if_t<!std::is_same<void, decltype(fn(args...))>::value>;
+
+    template <typename Fn, typename... Args>
+    AUTORTFM_DISABLE inline auto invoke_deoptimized(Fn&& fn, Args&&... args) -> std::enable_if_t<std::is_same<void, decltype(fn(args...))>::value>;
+
+    struct AUTORTFM_DISABLE Benchmark;
+    struct AUTORTFM_DISABLE Chronometer;
+
+    namespace Detail { struct AUTORTFM_DISABLE BenchmarkFunction; }
+}
+
 THIRD_PARTY_INCLUDES_START
 #include <catch_amalgamated.hpp>
 THIRD_PARTY_INCLUDES_END
@@ -39,7 +57,7 @@ THIRD_PARTY_INCLUDES_END
                 catchAssertionHandler.handleExpr( Expr ); \
                 CATCH_INTERNAL_STOP_WARNINGS_SUPPRESSION \
             } INTERNAL_CATCH_CATCH( catchAssertionHandler ) \
-            INTERNAL_CATCH_REACT( catchAssertionHandler ) \
+            catchAssertionHandler.complete(); \
         }); \
     } while( (void)0, (false) && static_cast<const bool&>( !!(__VA_ARGS__) ) )
 
@@ -54,7 +72,7 @@ THIRD_PARTY_INCLUDES_END
             INTERNAL_CATCH_TRY { \
                 catchAssertionHandler.handleExpr( Expr ); \
             } INTERNAL_CATCH_CATCH( catchAssertionHandler ) \
-            INTERNAL_CATCH_REACT( catchAssertionHandler ) \
+            catchAssertionHandler.complete(); \
         }); \
     } while(false)
 
@@ -66,10 +84,21 @@ THIRD_PARTY_INCLUDES_END
     if (auto VAR_NAME = AutoRTFMCatch2::Section( CATCH_INTERNAL_LINEINFO, __VA_ARGS__ )) \
     CATCH_INTERNAL_STOP_WARNINGS_SUPPRESSION
 
+
+#ifdef CATCH_CONFIG_EXPERIMENTAL_STATIC_ANALYSIS_SUPPORT
+    #define AUTORTFM_CATCH_TEST_CASE(TEST_NAME, ...) \
+        AUTORTFM_DISABLE static void TEST_NAME(); \
+        INTERNAL_CATCH_TESTCASE2(TEST_NAME)
+#else  // ^^ CATCH_CONFIG_EXPERIMENTAL_STATIC_ANALYSIS_SUPPORT | vv !CATCH_CONFIG_EXPERIMENTAL_STATIC_ANALYSIS_SUPPORT
+    #define AUTORTFM_CATCH_TEST_CASE(TEST_NAME, ...) \
+        AUTORTFM_DISABLE static void TEST_NAME(); \
+        INTERNAL_CATCH_TESTCASE2(Catch::DefaultGroup, TEST_NAME, __VA_ARGS__)
+#endif  // ^^ !CATCH_CONFIG_EXPERIMENTAL_STATIC_ANALYSIS_SUPPORT
+
 #define REQUIRE( ... ) AUTORTFM_CATCH2_INTERNAL_CATCH_TEST( "REQUIRE", Catch::ResultDisposition::Normal, __VA_ARGS__ )
 #define REQUIRE_THAT( arg, matcher ) AUTORTFM_CATCH2_INTERNAL_CHECK_THAT( "REQUIRE_THAT", matcher, Catch::ResultDisposition::Normal, arg )
 #define FAIL(...) AutoRTFM::Open([&] { CATCH_FAIL(__VA_ARGS__); })
-#define TEST_CASE(...) CATCH_TEST_CASE(__VA_ARGS__)
+#define TEST_CASE(...) AUTORTFM_CATCH_TEST_CASE(INTERNAL_CATCH_UNIQUE_NAME(CATCH2_INTERNAL_TEST_), __VA_ARGS__)
 #define TEMPLATE_TEST_CASE(...) CATCH_TEMPLATE_TEST_CASE(__VA_ARGS__)
 #define BENCHMARK(...) CATCH_BENCHMARK(__VA_ARGS__)
 #define BENCHMARK_ADVANCED(...) CATCH_BENCHMARK_ADVANCED(__VA_ARGS__)

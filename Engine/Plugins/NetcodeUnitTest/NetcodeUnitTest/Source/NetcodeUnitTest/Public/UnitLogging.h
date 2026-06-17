@@ -161,13 +161,13 @@ inline ELogType OptionalFlags(ELogType InFlags=ELogType::None)
 	if ((OptionalFlags(UnitLogTypeFlags) & ELogType::StatusError) == ELogType::StatusError) \
 	{ \
 		UUnitTest* UnitTestRef = UnitLogObj != nullptr ? UnitLogObj->GetUnitTest() : nullptr; \
-		UE_LOG(LogUnitTest, Error, TEXT("%s: %s"), (UnitTestRef != nullptr ? *(UnitTestRef->GetUnitTestName()) : TEXT("nullptr")), \
+		UE_LOGF(LogUnitTest, Error, "%ls: %ls", (UnitTestRef != nullptr ? *(UnitTestRef->GetUnitTestName()) : TEXT("nullptr")), \
 				*FString::Printf(Format, ##__VA_ARGS__)); \
 	} \
 	else if ((OptionalFlags(UnitLogTypeFlags) & ELogType::StatusWarning) == ELogType::StatusWarning) \
 	{ \
 		UUnitTest* UnitTestRef = UnitLogObj != nullptr ? UnitLogObj->GetUnitTest() : nullptr; \
-		UE_LOG(LogUnitTest, Warning, TEXT("%s: %s"), (UnitTestRef != nullptr ? *(UnitTestRef->GetUnitTestName()) : TEXT("nullptr")), \
+		UE_LOGF(LogUnitTest, Warning, "%ls: %ls", (UnitTestRef != nullptr ? *(UnitTestRef->GetUnitTestName()) : TEXT("nullptr")), \
 				*FString::Printf(Format, ##__VA_ARGS__)); \
 	} \
 	UNIT_LOG_VOID_END();
@@ -209,7 +209,7 @@ inline ELogType OptionalFlags(ELogType InFlags=ELogType::None)
 				{ \
 					if (SourceUnitTest != nullptr) \
 					{ \
-						UE_LOG(LogUnitTest, Error, TEXT("%s: %s"), *SourceUnitTest->GetUnitTestName(), \
+						UE_LOGF(LogUnitTest, Error, "%ls: %ls", *SourceUnitTest->GetUnitTestName(), \
 								*FString::Printf(Format, ##__VA_ARGS__)); \
 					} \
 					else \
@@ -221,7 +221,7 @@ inline ELogType OptionalFlags(ELogType InFlags=ELogType::None)
 				{ \
 					if (SourceUnitTest != nullptr) \
 					{ \
-						UE_LOG(LogUnitTest, Warning, TEXT("%s: %s"), *SourceUnitTest->GetUnitTestName(), \
+						UE_LOGF(LogUnitTest, Warning, "%ls: %ls", *SourceUnitTest->GetUnitTestName(), \
 								*FString::Printf(Format, ##__VA_ARGS__)); \
 					} \
 					else \

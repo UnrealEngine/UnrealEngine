@@ -503,7 +503,7 @@ bool FGeomTools::TriangulatePoly(TArray<FClipSMTriangle>& OutTris, const FClipSM
 			// If we couldn't find an 'ear' it indicates something is bad with this polygon - discard triangles and return.
 			if(!bFoundEar)
 			{
-				UE_LOG(LogGeomTools, Log, TEXT("Triangulation of poly failed."));
+				UE_LOGF(LogGeomTools, Log, "Triangulation of poly failed.");
 				OutTris.Empty();
 				return false;
 			}
@@ -1345,7 +1345,7 @@ bool FGeomTools2D::ArePolygonsValid(const TArray<TArray<FVector2D>>& Polygons)
 						if (S >= 0.0f && S <= 1.0f && T >= 0.0f && T <= 1.0f)
 						{
 							// Edges intersect
-							UE_LOG(LogGeomTools, Log, TEXT("Edges in polygon %d and %d intersect"), PolygonIndexA, PolygonIndexB);
+							UE_LOGF(LogGeomTools, Log, "Edges in polygon %d and %d intersect", PolygonIndexA, PolygonIndexB);
 							return false;
 						}
 					}
@@ -1380,7 +1380,7 @@ bool FGeomTools2D::ArePolygonsValid(const TArray<TArray<FVector2D>>& Polygons)
 	//				if (S >= 0.0f && S <= 1.0f && T >= 0.0f && T <= 1.0f)
 	//				{
 	//					// Edges intersect
-	//					UE_LOG(LogGeomTools, Log, TEXT("Polygon %d is self intersecting"), PolygonIndex);
+	//					UE_LOGF(LogGeomTools, Log, "Polygon %d is self intersecting", PolygonIndex);
 	//					return false;
 	//				}
 	//			}
@@ -1508,7 +1508,7 @@ bool FGeomTools2D::TriangulatePoly(TArray<FVector2D>& OutTris, const TArray<FVec
 			if (!bFoundEar)
 			{
 				// If we couldn't find an 'ear' it indicates something is bad with this polygon - discard triangles and return.
-				UE_LOG(LogGeomTools, Log, TEXT("Triangulation of poly failed."));
+				UE_LOGF(LogGeomTools, Log, "Triangulation of poly failed.");
 				OutTris.Empty();
 				return false;
 			}

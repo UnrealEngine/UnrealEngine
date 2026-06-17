@@ -28,6 +28,7 @@
 #include "NiagaraStats.h"
 #include "NiagaraSystemGpuComputeProxy.h"
 #include "NiagaraWorldManager.h"
+#include "ProfilingDebugging/RealtimeGPUProfiler.h"
 #include "PipelineStateCache.h"
 #include "RHI.h"
 #include "SceneInterface.h"
@@ -430,19 +431,19 @@ void FNiagaraGpuComputeDispatch::ProcessPendingTicksFlush(FRHICommandListImmedia
 		default:
 		case 0:
 		{
-			//UE_LOG(LogNiagara, Log, TEXT("FNiagaraGpuComputeDispatch: Queued ticks (%d) are building up, this may cause a stall when released."), Ticks_RT.Num());
+			//UE_LOGF(LogNiagara, Log, "FNiagaraGpuComputeDispatch: Queued ticks (%d) are building up, this may cause a stall when released.", Ticks_RT.Num());
 			break;
 		}
 
 		// Process all the pending ticks that have built up
 		case 1:
 		{
-			//UE_LOG(LogNiagara, Log, TEXT("FNiagaraGpuComputeDispatch: Queued ticks are being Processed due to not rendering.  This may result in undesirable simulation artifacts."));
+			//UE_LOGF(LogNiagara, Log, "FNiagaraGpuComputeDispatch: Queued ticks are being Processed due to not rendering.  This may result in undesirable simulation artifacts.");
 
 			// Early out if we have no pending ticks to process
 			if (MaxPendingTicks == 0)
 			{
-				GpuReadbackManagerPtr->Tick();
+				GpuReadbackManagerPtr->Tick(RHICmdList);
 				return;
 			}
 
@@ -528,7 +529,7 @@ void FNiagaraGpuComputeDispatch::ProcessPendingTicksFlush(FRHICommandListImmedia
 		// Kill all the pending ticks that have built up
 		case 2:
 		{
-			//UE_LOG(LogNiagara, Log, TEXT("FNiagaraGpuComputeDispatch: Queued ticks are being Destroyed due to not rendering.  This may result in undesirable simulation artifacts."));
+			//UE_LOGF(LogNiagara, Log, "FNiagaraGpuComputeDispatch: Queued ticks are being Destroyed due to not rendering.  This may result in undesirable simulation artifacts.");
 
 			FinishDispatches();
 			AsyncGpuTraceHelper->Reset();
@@ -581,7 +582,7 @@ void FNiagaraGpuComputeDispatch::DumpDebugFrame()
 	}
 
 	// Dump Frame
-	UE_LOG(LogNiagara, Warning, TEXT("====== BatcherFrame(%d)"), GFrameNumberRenderThread);
+	UE_LOGF(LogNiagara, Warning, "====== BatcherFrame(%d)", GFrameNumberRenderThread);
 
 	for (int iTickStage = 0; iTickStage < ENiagaraGpuComputeTickStage::Max; ++iTickStage)
 	{
@@ -591,7 +592,7 @@ void FNiagaraGpuComputeDispatch::DumpDebugFrame()
 		}
 
 		FNiagaraGpuDispatchList& DispatchList = DispatchListPerStage[iTickStage];
-		UE_LOG(LogNiagara, Warning, TEXT("==== TickStage(%d) TotalGroups(%d)"), iTickStage, DispatchList.DispatchGroups.Num());
+		UE_LOGF(LogNiagara, Warning, "==== TickStage(%d) TotalGroups(%d)", iTickStage, DispatchList.DispatchGroups.Num());
 
 		for ( int iDispatchGroup=0; iDispatchGroup < DispatchList.DispatchGroups.Num(); ++iDispatchGroup )
 		{
@@ -599,18 +600,18 @@ void FNiagaraGpuComputeDispatch::DumpDebugFrame()
 
 			if (DispatchGroup.TicksWithPerInstanceData.Num() > 0)
 			{
-				UE_LOG(LogNiagara, Warning, TEXT("====== TicksWithPerInstanceData(%d)"), DispatchGroup.TicksWithPerInstanceData.Num());
+				UE_LOGF(LogNiagara, Warning, "====== TicksWithPerInstanceData(%d)", DispatchGroup.TicksWithPerInstanceData.Num());
 				for (FNiagaraGPUSystemTick* Tick : DispatchGroup.TicksWithPerInstanceData)
 				{
 					for (const auto& Pair : Tick->DIInstanceData->InterfaceProxiesToOffsets)
 					{
 						FNiagaraDataInterfaceProxy* Proxy = Pair.Key;
-						UE_LOG(LogNiagara, Warning, TEXT("Proxy(%s)"), *Proxy->SourceDIName.ToString());
+						UE_LOGF(LogNiagara, Warning, "Proxy(%ls)", *Proxy->GetSourceDIName().ToString());
 					}
 				}
 			}
 
-			UE_LOG(LogNiagara, Warning, TEXT("====== DispatchGroup(%d)"), iDispatchGroup);
+			UE_LOGF(LogNiagara, Warning, "====== DispatchGroup(%d)", iDispatchGroup);
 			for ( const FNiagaraGpuDispatchInstance& DispatchInstance : DispatchGroup.DispatchInstances )
 			{
 				const FNiagaraSimStageData& SimStageData = DispatchInstance.SimStageData;
@@ -657,23 +658,23 @@ void FNiagaraGpuComputeDispatch::DumpDebugFrame()
 				}
 				Builder.Appendf(TEXT("Source(%p 0x%08x %d) "), SimStageData.Source, SimStageData.SourceCountOffset, SimStageData.SourceNumInstances);
 				Builder.Appendf(TEXT("Destination(%p 0x%08x %d) "), SimStageData.Destination, SimStageData.DestinationCountOffset, SimStageData.DestinationNumInstances);
-				Builder.Appendf(TEXT("Iteration(%d | %s) "), SimStageData.IterationIndex, SimStageData.AlternateIterationSource ? *SimStageData.AlternateIterationSource->SourceDIName.ToString() : TEXT("Particles"));
+				Builder.Appendf(TEXT("Iteration(%d | %s) "), SimStageData.IterationIndex, SimStageData.AlternateIterationSource ? *SimStageData.AlternateIterationSource->GetSourceDIName().ToString() : TEXT("Particles"));
 				Builder.Appendf(TEXT("DispatchElementCount(%d, %d, %d) "), SimStageData.DispatchArgs.ElementCount.X, SimStageData.DispatchArgs.ElementCount.Y, SimStageData.DispatchArgs.ElementCount.Z);
-				UE_LOG(LogNiagara, Warning, TEXT("%s"), Builder.ToString());
+				UE_LOGF(LogNiagara, Warning, "%ls", Builder.ToString());
 			}
 
 			if (DispatchGroup.FreeIDUpdates.Num() > 0)
 			{
-				UE_LOG(LogNiagara, Warning, TEXT("====== FreeIDUpdates"));
+				UE_LOGF(LogNiagara, Warning, "====== FreeIDUpdates");
 				for (const FNiagaraGpuFreeIDUpdate& FreeIDUpdate : DispatchGroup.FreeIDUpdates)
 				{
-					UE_LOG(LogNiagara, Warning, TEXT("ComputeContext(%p) Emitter(%s)"), FreeIDUpdate.ComputeContext, FreeIDUpdate.ComputeContext->GetDebugSimName());
+					UE_LOGF(LogNiagara, Warning, "ComputeContext(%p) Emitter(%ls)", FreeIDUpdate.ComputeContext, FreeIDUpdate.ComputeContext->GetDebugSimName());
 				}
 			}
 		}
 		if (DispatchList.CountsToRelease.Num() > 0)
 		{
-			UE_LOG(LogNiagara, Warning, TEXT("====== CountsToRelease"));
+			UE_LOGF(LogNiagara, Warning, "====== CountsToRelease");
 
 			const int NumPerLine = 16;
 
@@ -691,7 +692,7 @@ void FNiagaraGpuComputeDispatch::DumpDebugFrame()
 
 				if ( bLast )
 				{
-					UE_LOG(LogNiagara, Warning, TEXT("%s"), StringBuilder.ToString());
+					UE_LOGF(LogNiagara, Warning, "%ls", StringBuilder.ToString());
 					StringBuilder.Reset();
 				}
 			}
@@ -738,7 +739,7 @@ void FNiagaraGpuComputeDispatch::UpdateInstanceCountManager(FRHICommandListImmed
 		{
 			if (FNiagaraGpuComputeDispatchLocal::GDebugLogging)
 			{
-				UE_LOG(LogNiagara, Warning, TEXT("====== BatcherFrame(%d) Readback Complete"), GFrameNumberRenderThread);
+				UE_LOGF(LogNiagara, Warning, "====== BatcherFrame(%d) Readback Complete", GFrameNumberRenderThread);
 			}
 
 			for (int iTickStage=0; iTickStage < ENiagaraGpuComputeTickStage::Max; ++iTickStage)
@@ -753,13 +754,14 @@ void FNiagaraGpuComputeDispatch::UpdateInstanceCountManager(FRHICommandListImmed
 						}
 
 						const uint32 DeadInstanceCount = ComputeContext->EmitterInstanceReadback.CPUCount - Counts[ComputeContext->EmitterInstanceReadback.GPUCountOffset];
-						if ( DeadInstanceCount <= ComputeContext->CurrentNumInstances_RT )
+						const uint32 CurrentInstanceCount = ComputeContext->GetCurrentNumInstances();
+						if ( DeadInstanceCount <= CurrentInstanceCount)
 						{
-							ComputeContext->CurrentNumInstances_RT -= DeadInstanceCount;
+							ComputeContext->SetCurrentNumInstances(CurrentInstanceCount - DeadInstanceCount);
 						}
 						if (FNiagaraGpuComputeDispatchLocal::GDebugLogging)
 						{
-							UE_LOG(LogNiagara, Warning, TEXT("ComputeContext(%p) Emitter(%s) DeadInstances(%d) CountReleased(0x%08x)"), ComputeContext, ComputeContext->GetDebugSimName(), DeadInstanceCount, ComputeContext->EmitterInstanceReadback.GPUCountOffset);
+							UE_LOGF(LogNiagara, Warning, "ComputeContext(%p) Emitter(%ls) DeadInstances(%d) CountReleased(0x%08x)", ComputeContext, ComputeContext->GetDebugSimName(), DeadInstanceCount, ComputeContext->EmitterInstanceReadback.GPUCountOffset);
 						}
 
 						// Readback complete
@@ -827,7 +829,7 @@ void FNiagaraGpuComputeDispatch::PrepareTicksForProxy(FRHICommandListImmediate& 
 			// Instance requires a reset?
 			if (InstanceData.bResetData)
 			{
-				ComputeContext->CurrentNumInstances_RT = 0;
+				ComputeContext->SetCurrentNumInstances(0);
 				if (ComputeContext->CountOffset_RT != INDEX_NONE)
 				{
 					GpuDispatchList.CountsToRelease.Add(ComputeContext->CountOffset_RT);
@@ -873,22 +875,25 @@ void FNiagaraGpuComputeDispatch::PrepareTicksForProxy(FRHICommandListImmediate& 
 
 			// Calculate instance counts
 			const uint32 MaxBufferInstances = ComputeContext->MainDataSet->GetMaxInstanceCount();
-			const uint32 PrevNumInstances = ComputeContext->CurrentNumInstances_RT;
+			const uint32 PrevNumInstances = ComputeContext->GetCurrentNumInstances();
 
-			ComputeContext->CurrentNumInstances_RT = PrevNumInstances + InstanceData.SpawnInfo.SpawnRateInstances + InstanceData.SpawnInfo.EventSpawnTotal;
-			ComputeContext->CurrentNumInstances_RT = FMath::Min(ComputeContext->CurrentNumInstances_RT, MaxBufferInstances);
+			uint32 NewInstanceCount = PrevNumInstances;
+			NewInstanceCount = NewInstanceCount + InstanceData.SpawnInfo.SpawnRateInstances + InstanceData.SpawnInfo.EventSpawnTotal;
+			NewInstanceCount = FMath::Min(NewInstanceCount, MaxBufferInstances);
 
 			// Calculate new maximum count
-			ComputeContext->CurrentMaxInstances_RT = FMath::Max(ComputeContext->CurrentMaxInstances_RT, ComputeContext->CurrentNumInstances_RT);
+			ComputeContext->CurrentMaxInstances_RT = FMath::Max(ComputeContext->CurrentMaxInstances_RT, NewInstanceCount);
 
-			if (!GNiagaraBatcherFreeBufferEarly || (ComputeContext->CurrentMaxInstances_RT > 0))
+			if (!GNiagaraBatcherFreeBufferEarly || (NewInstanceCount > 0))
 			{
-				ComputeContext->CurrentMaxAllocateInstances_RT = FMath::Max3(ComputeContext->CurrentMaxAllocateInstances_RT, ComputeContext->CurrentMaxInstances_RT, InstanceData.SpawnInfo.MaxParticleCount);
+				ComputeContext->CurrentMaxAllocateInstances_RT = FMath::Max3(ComputeContext->CurrentMaxAllocateInstances_RT, NewInstanceCount, InstanceData.SpawnInfo.MaxParticleCount);
 			}
 			else
 			{
-				ComputeContext->CurrentMaxAllocateInstances_RT = FMath::Max(ComputeContext->CurrentMaxAllocateInstances_RT, ComputeContext->CurrentMaxInstances_RT);
+				ComputeContext->CurrentMaxAllocateInstances_RT = FMath::Max(ComputeContext->CurrentMaxAllocateInstances_RT, NewInstanceCount);
 			}
+
+			ComputeContext->SetCurrentNumInstances(NewInstanceCount);
 
 			bHasFreeIDUpdates |= ComputeContext->MainDataSet->RequiresPersistentIDs();
 
@@ -926,20 +931,20 @@ void FNiagaraGpuComputeDispatch::PrepareTicksForProxy(FRHICommandListImmediate& 
 					{
 						SimStageData.Source = SourceData;
 						SimStageData.SourceCountOffset = ComputeContext->CountOffset_RT;
-						SimStageData.SourceNumInstances = ComputeContext->CurrentNumInstances_RT;
+						SimStageData.SourceNumInstances = NewInstanceCount;
 						SimStageData.Destination = nullptr;
 						SimStageData.DestinationCountOffset = ComputeContext->CountOffset_RT;
-						SimStageData.DestinationNumInstances = ComputeContext->CurrentNumInstances_RT;
+						SimStageData.DestinationNumInstances = NewInstanceCount;
 					}
 					// This stage writes particles but will not kill any, we can use the buffer as both source and destination
 					else if (SimStageData.StageMetaData->bPartialParticleUpdate)
 					{
 						SimStageData.Source = nullptr;
 						SimStageData.SourceCountOffset = ComputeContext->CountOffset_RT;
-						SimStageData.SourceNumInstances = ComputeContext->CurrentNumInstances_RT;
+						SimStageData.SourceNumInstances = NewInstanceCount;
 						SimStageData.Destination = SourceData;
 						SimStageData.DestinationCountOffset = ComputeContext->CountOffset_RT;
-						SimStageData.DestinationNumInstances = ComputeContext->CurrentNumInstances_RT;
+						SimStageData.DestinationNumInstances = NewInstanceCount;
 					}
 					// This stage may kill particles, we need to allocate a new destination buffer
 					else
@@ -947,10 +952,10 @@ void FNiagaraGpuComputeDispatch::PrepareTicksForProxy(FRHICommandListImmediate& 
 						SimStageData.Source = SourceData;
 						SimStageData.SourceCountOffset = ComputeContext->CountOffset_RT;
 						//-TODO: This is a little odd, perhaps we need to change the preallocate
-						SimStageData.SourceNumInstances = SimStageIndex == 0 && IterationIndex == 0 ? PrevNumInstances : ComputeContext->CurrentNumInstances_RT;
+						SimStageData.SourceNumInstances = SimStageIndex == 0 && IterationIndex == 0 ? PrevNumInstances : NewInstanceCount;
 						SimStageData.Destination = ComputeContext->GetNextDataBuffer();
 						SimStageData.DestinationCountOffset = GPUInstanceCounterManager.AcquireEntry();
-						SimStageData.DestinationNumInstances = ComputeContext->CurrentNumInstances_RT;
+						SimStageData.DestinationNumInstances = NewInstanceCount;
 
 						ComputeContext->AdvanceDataBuffer();
 						ComputeContext->CountOffset_RT = SimStageData.DestinationCountOffset;
@@ -1053,7 +1058,7 @@ void FNiagaraGpuComputeDispatch::PrepareTicksForProxy(FRHICommandListImmediate& 
 		{
 			FNiagaraDataBuffer* FinalBuffer = ComputeContext->GetPrevDataBuffer();
 			FinalBuffer->SetGPUInstanceCountBufferOffset(ComputeContext->CountOffset_RT);
-			FinalBuffer->SetNumInstances(ComputeContext->CurrentNumInstances_RT);
+			FinalBuffer->SetNumInstances(ComputeContext->GetCurrentNumInstances());
 			FinalBuffer->SetGPUDataReadyStage(ComputeProxy->GetComputeTickStage());
 			ComputeContext->SetDataToRender(FinalBuffer);
 		}
@@ -1064,7 +1069,7 @@ void FNiagaraGpuComputeDispatch::PrepareTicksForProxy(FRHICommandListImmediate& 
 		{
 			FNiagaraDataBuffer* FinalBuffer = ComputeContext->GetPrevDataBuffer();
 			FinalBuffer->SetGPUInstanceCountBufferOffset(ComputeContext->CountOffset_RT);
-			FinalBuffer->SetNumInstances(ComputeContext->CurrentNumInstances_RT);
+			FinalBuffer->SetNumInstances(ComputeContext->GetCurrentNumInstances());
 			FinalBuffer->SetGPUDataReadyStage(ComputeProxy->GetComputeTickStage());
 			ComputeContext->SetTranslucentDataToRender(FinalBuffer);
 		}
@@ -1156,7 +1161,6 @@ void FNiagaraGpuComputeDispatch::ExecuteTicks(FRDGBuilder& GraphBuilder, TConstS
 	TRACE_CPUPROFILER_EVENT_SCOPE(FNiagaraGpuComputeDispatch_ExecuteTicks);
 	SCOPE_CYCLE_COUNTER(STAT_NiagaraGPUSimTick_RT);
 	RDG_RHI_EVENT_SCOPE_STAT(GraphBuilder, NiagaraGPUSimulation, NiagaraGpuComputeDispatch);	//-TODO:RDG: Show TickStage
-	RDG_GPU_STAT_SCOPE(GraphBuilder, NiagaraGPUSimulation);
 
 	// Setup Parameters that can be read from data interfaces
 	SimulationSceneViews = Views;
@@ -1170,7 +1174,16 @@ void FNiagaraGpuComputeDispatch::ExecuteTicks(FRDGBuilder& GraphBuilder, TConstS
 		MobileSceneTexturesUniformParams = UE::FXRenderingUtils::GetOrCreateMobileSceneTextureUniformBuffer(GraphBuilder, SimulationSceneViews, EMobileSceneTextureSetupMode::None);
 	}
 
-	SubstratePublicGlobalUniformParams = ::Substrate::GetPublicGlobalUniformBuffer(GraphBuilder, *GetScene());
+	SubstratePublicGlobalUniformParams = UE::FXRenderingUtils::GetSubstratePublicGlobalUniformBuffer(GraphBuilder, SimulationSceneViews);
+	
+	FNiagaraGpuComputeDataManagerTickContext Context(GraphBuilder);
+	for (auto& DataManager : GpuDataManagers)
+	{
+		if (DataManager.Value)
+		{
+			DataManager.Value->PreTick(Context, TickStage);
+		}
+	}
 
 	// Loop over dispatches
 	for ( const FNiagaraGpuDispatchGroup& DispatchGroup : DispatchList.DispatchGroups )
@@ -1419,7 +1432,6 @@ void FNiagaraGpuComputeDispatch::ExecuteTicks(FRDGBuilder& GraphBuilder, TConstS
 					// Update Free IDs
 					{
 						RHI_BREADCRUMB_EVENT_STAT(RHICmdList, NiagaraGPUComputeFreeIDs, "NiagaraGPUComputeFreeIDs");
-						SCOPED_GPU_STAT(RHICmdList, NiagaraGPUComputeFreeIDs);
 
 						RHICmdList.Transition(FRHITransitionInfo(FreeIDListSizesBuffer.UAV, ERHIAccess::UAVCompute, ERHIAccess::UAVCompute));
 
@@ -1527,7 +1539,7 @@ void FNiagaraGpuComputeDispatch::DispatchStage(FRDGBuilder& GraphBuilder, const 
 				DispatchCount = SimStageData.DispatchArgs.ElementCount;
 			
 				// Verify the number of elements isn't higher that what we can handle
-				checkf(uint64(DispatchCount.X) * uint64(DispatchCount.Y) * uint64(DispatchCount.Z) < uint64(TNumericLimits<int32>::Max()), TEXT("DispatchCount(%d, %d, %d) for IterationInterface(%s) overflows an int32 this is not allowed"), DispatchCount.X, DispatchCount.Y, DispatchCount.Z, *SimStageData.AlternateIterationSource->SourceDIName.ToString());
+				checkf(uint64(DispatchCount.X) * uint64(DispatchCount.Y) * uint64(DispatchCount.Z) < uint64(TNumericLimits<int32>::Max()), TEXT("DispatchCount(%d, %d, %d) for IterationInterface(%s) overflows an int32 this is not allowed"), DispatchCount.X, DispatchCount.Y, DispatchCount.Z, *SimStageData.AlternateIterationSource->GetSourceDIName().ToString());
 
 				// Data interfaces such as grids / render targets can choose to dispatch in either the correct dimensionality for the target (i.e. RT2D would choose 2D)
 				// or run in linear mode if performance is not beneficial due to increased waves.  It is also possible the we may choose to override on the simulation stage.
@@ -1559,7 +1571,7 @@ void FNiagaraGpuComputeDispatch::DispatchStage(FRDGBuilder& GraphBuilder, const 
 					DispatchCount = SimStageData.DispatchArgs.ElementCount;
 					break;
 				default:
-					UE_LOG(LogNiagara, Fatal, TEXT("FNiagaraGpuComputeDispatch: Unknown DispatchType(%d)"), int(DispatchType));
+					UE_LOGF(LogNiagara, Fatal, "FNiagaraGpuComputeDispatch: Unknown DispatchType(%d)", int(DispatchType));
 					break;
 			}
 
@@ -1572,7 +1584,7 @@ void FNiagaraGpuComputeDispatch::DispatchStage(FRDGBuilder& GraphBuilder, const 
 		}
 
 		default:
-			UE_LOG(LogNiagara, Fatal, TEXT("FNiagaraGpuComputeDispatch: Unknown IterationSouce(%d)"), int(SimStageData.StageMetaData->IterationSourceType));
+			UE_LOGF(LogNiagara, Fatal, "FNiagaraGpuComputeDispatch: Unknown IterationSouce(%d)", int(SimStageData.StageMetaData->IterationSourceType));
 			return;
 	}
 
@@ -1741,7 +1753,8 @@ void FNiagaraGpuComputeDispatch::DispatchStage(FRDGBuilder& GraphBuilder, const 
 			[this, ShaderParametersMetadata, DispatchParameters, ComputeShader, TickPtr=&Tick, InstanceDataPtr=&InstanceData, SimStageDataPtr=&SimStageData](FRHICommandList& RHICmdList)
 			{
 				FRHIComputeShader* RHIComputeShader = ComputeShader.GetComputeShader();
-				SetComputePipelineState(RHICmdList, RHIComputeShader);
+				FComputePipelineStateInitializer Initializer(RHIComputeShader, ComputeShader.GetSpecializationConstants());
+				SetComputePipelineState(RHICmdList, Initializer);
 
 				FRHIBatchedShaderParameters& BatchedParameters = RHICmdList.GetScratchShaderParameters();
 
@@ -1796,7 +1809,7 @@ void FNiagaraGpuComputeDispatch::DispatchStage(FRDGBuilder& GraphBuilder, const 
 			(ThreadGroupCount.Y < 0) || (ThreadGroupCount.Y > GRHIMaxDispatchThreadGroupsPerDimension.Y) ||
 			(ThreadGroupCount.Z < 0) || (ThreadGroupCount.Z > GRHIMaxDispatchThreadGroupsPerDimension.Z) )
 		{
-			UE_LOG(LogNiagara, Warning, TEXT("FNiagaraGpuComputeDispatch: Invalid ThreadGroupdCount(%d, %d, %d) for ElementCount(%d, %d, %d) Stage (%s)"),
+			UE_LOGF(LogNiagara, Warning, "FNiagaraGpuComputeDispatch: Invalid ThreadGroupdCount(%d, %d, %d) for ElementCount(%d, %d, %d) Stage (%ls)",
 				ThreadGroupCount.X, ThreadGroupCount.Y, ThreadGroupCount.Z,
 				DispatchCount.X, DispatchCount.Y, DispatchCount.Z,
 				*SimStageData.StageMetaData->SimulationStageName.ToString()
@@ -1834,7 +1847,8 @@ void FNiagaraGpuComputeDispatch::DispatchStage(FRDGBuilder& GraphBuilder, const 
 			[this, ShaderParametersMetadata, DispatchParameters, ComputeShader, ThreadGroupCount, TickPtr=&Tick, InstanceDataPtr=&InstanceData, SimStageDataPtr=&SimStageData](FRHICommandList& RHICmdList)
 			{
 				FRHIComputeShader* RHIComputeShader = ComputeShader.GetComputeShader();
-				SetComputePipelineState(RHICmdList, RHIComputeShader);
+				FComputePipelineStateInitializer Initializer(RHIComputeShader, ComputeShader.GetSpecializationConstants());
+				SetComputePipelineState(RHICmdList, Initializer);
 
 				FRHIBatchedShaderParameters& BatchedParameters = RHICmdList.GetScratchShaderParameters();
 
@@ -1955,7 +1969,7 @@ void FNiagaraGpuComputeDispatch::PreInitViews(FRDGBuilder& GraphBuilder, bool bA
 	}
 
 	EmptyUAVPoolPtr->Tick();
-	GpuReadbackManagerPtr->Tick();
+	GpuReadbackManagerPtr->Tick(GraphBuilder.RHICmdList);
 #if NIAGARA_COMPUTEDEBUG_ENABLED
 	if ( FNiagaraGpuComputeDebug* GpuComputeDebug = GpuComputeDebugPtr.Get() )
 	{
@@ -1981,7 +1995,7 @@ void FNiagaraGpuComputeDispatch::PreInitViews(FRDGBuilder& GraphBuilder, bool bA
 	{
 		--FNiagaraGpuComputeDispatchLocal::GDumpSortedSimulations;
 
-		UE_LOG(LogNiagara, Log, TEXT("Niagara SimulationsToSort:"));
+		UE_LOGF(LogNiagara, Log, "Niagara SimulationsToSort:");
 		for (const FNiagaraGPUSortInfo& SortInfo : SimulationsToSort)
 		{
 			TStringBuilder<256> EnabledFeatures;
@@ -2005,7 +2019,7 @@ void FNiagaraGpuComputeDispatch::PreInitViews(FRDGBuilder& GraphBuilder, bool bA
 					EnabledFeatures.Append(TEXT("MeshIndexEnabled "));
 				}
 			}
-			UE_LOG(LogNiagara, Log, TEXT(" - Owner(%s) ParticleCount(%d) %s"), *SortInfo.OwnerName.ToString(), SortInfo.ParticleCount, EnabledFeatures.ToString());
+			UE_LOGF(LogNiagara, Log, " - Owner(%ls) ParticleCount(%d) %ls", *SortInfo.OwnerName.ToString(), SortInfo.ParticleCount, EnabledFeatures.ToString());
 		}
 	}
 #endif
@@ -2032,6 +2046,15 @@ void FNiagaraGpuComputeDispatch::PreInitViews(FRDGBuilder& GraphBuilder, bool bA
 				{
 					NDCProxy->OnRemovedFromDispatcher(this);
 					It.RemoveCurrentSwap();
+				}
+			}
+			
+			FNiagaraGpuComputeDataManagerTickContext Context(GraphBuilder);
+			for (auto& DataManager : GpuDataManagers)
+			{
+				if (DataManager.Value)
+				{
+					DataManager.Value->BeginFrame(Context);
 				}
 			}
 
@@ -2192,7 +2215,7 @@ void FNiagaraGpuComputeDispatch::PostRenderOpaque(FRDGBuilder& GraphBuilder, TCo
 	}
 
 	GraphBuilder.AddPostExecuteCallback(
-		[this, &RHICmdList=GraphBuilder.RHICmdList, bAllowGPUParticleUpdate]
+		[this, &RHICmdList=GraphBuilder.RHICmdList, &GraphBuilder, bAllowGPUParticleUpdate]
 		{
 		#if WITH_NIAGARA_GPU_PROFILER
 			GPUProfilerPtr->EndFrame(RHICmdList);
@@ -2214,6 +2237,15 @@ void FNiagaraGpuComputeDispatch::PostRenderOpaque(FRDGBuilder& GraphBuilder, TCo
 						NDCProxy->OnRemovedFromDispatcher(this);
 						It.RemoveCurrentSwap();
 					}
+				}
+			}
+			
+			FNiagaraGpuComputeDataManagerTickContext Context(GraphBuilder);
+			for (auto& DataManager : GpuDataManagers)
+			{
+				if (DataManager.Value)
+				{
+					DataManager.Value->EndFrame(Context);
 				}
 			}
 		}
@@ -2271,7 +2303,7 @@ void FNiagaraGpuComputeDispatch::ProcessDebugReadbacks(FRHICommandList& RHICmdLi
 			MakeArrayView(ReadbackBuffers),
 			[=, DebugInfo=DebugReadback.DebugInfo](TConstArrayView<TPair<void*, uint32>> BufferData)
 			{
-				checkf(4 + (CountOffset * 4) <= BufferData[CountBufferIndex].Value, TEXT("CountOffset %d is out of bounds"), CountOffset, BufferData[CountBufferIndex].Value);
+				checkf(4 + (CountOffset * 4) <= BufferData[CountBufferIndex].Value, TEXT("CountOffset %d is out of bounds (%d)"), CountOffset, BufferData[CountBufferIndex].Value);
 				const int32 InstanceCount = reinterpret_cast<int32*>(BufferData[CountBufferIndex].Key)[CountOffset];
 				const float* FloatDataBuffer = FloatBufferIndex == INDEX_NONE ? nullptr : reinterpret_cast<float*>(BufferData[FloatBufferIndex].Key);
 				const FFloat16* HalfDataBuffer = HalfBufferIndex == INDEX_NONE ? nullptr : reinterpret_cast<FFloat16*>(BufferData[HalfBufferIndex].Key);
@@ -2449,11 +2481,12 @@ void FNiagaraGpuComputeDispatch::GenerateSortKeys(FRHICommandListImmediate& RHIC
 			}
 
 			// Choose the shader to bind
+			const int32 NumThreadGroups = FMath::DivideAndRoundUp(SortInfo.ParticleCount, NIAGARA_KEY_GEN_THREAD_COUNT);
 			FComputeShaderUtils::Dispatch(
 				RHICmdList,
 				SortInfo.bEnableCulling ? SortAndCullKeyGenCS : SortKeyGenCS,
 				Params,
-				FIntVector(FMath::DivideAndRoundUp(SortInfo.ParticleCount, NIAGARA_KEY_GEN_THREAD_COUNT), 1, 1)
+				FComputeShaderUtils::GetGroupCountWrapped(NumThreadGroups)
 			);
 		}
 	}

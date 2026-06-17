@@ -215,11 +215,6 @@ void UBlendProfile::PostLoad()
 #endif
 }
 
-int32 UBlendProfile::GetEntryIndex(const int32 InBoneIdx) const
-{
-	return GetEntryIndex(FSkeletonPoseBoneIndex(InBoneIdx));
-}
-
 int32 UBlendProfile::GetEntryIndex(const FSkeletonPoseBoneIndex InBoneIdx) const
 {
 	for(int32 Idx = 0 ; Idx < ProfileEntries.Num() ; ++Idx)
@@ -338,11 +333,6 @@ void UBlendProfile::FillBoneScalesArray(TArray<float>& OutBoneBlendProfileFactor
 	}
 }
 
-void UBlendProfile::FillSkeletonBoneDurationsArray(TCustomBoneIndexArrayView<float, FSkeletonPoseBoneIndex> OutDurationPerBone, float Duration) const
-{
-	FillSkeletonBoneDurationsArray(OutDurationPerBone, Duration, OwningSkeleton);
-}
-
 void UBlendProfile::FillSkeletonBoneDurationsArray(TCustomBoneIndexArrayView<float, FSkeletonPoseBoneIndex> OutDurationPerBone, float Duration, const USkeleton* TargetSkeleton) const
 {
 	check(OwningSkeleton != nullptr);
@@ -416,7 +406,7 @@ void UBlendProfile::FillSkeletonBoneDurationsArray(TCustomBoneIndexArrayView<flo
 
 		default:
 		{
-			checkf(false, TEXT("The selected Blend Profile Mode is not supported (Mode=%d)"), Mode);
+			checkf(false, TEXT("The selected Blend Profile Mode is not supported (Mode=%d)"), EnumToUnderlyingType(Mode));
 		}
 		break;
 	}
@@ -477,7 +467,7 @@ float UBlendProfile::CalculateBoneWeight(float BoneFactor, EBlendProfileMode Mod
 		// If you reach this point you have to add another case statement for your newly added blend profile mode.
 		default:
 		{
-			checkf(false, TEXT("The selected Blend Profile Mode is not supported (Mode=%d)"), Mode);
+			checkf(false, TEXT("The selected Blend Profile Mode is not supported (Mode=%d)"), EnumToUnderlyingType(Mode));
 			break;
 		}
 	}

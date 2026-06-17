@@ -279,7 +279,7 @@ void FUEJpegImageWrapper::Uncompress(const ERGBFormat InFormat, int32 InBitDepth
 	}
 	else
 	{
-		UE_LOG(LogImageWrapper, Error, TEXT("UEJPEG Decompress Error"));
+		UE_LOGF(LogImageWrapper, Error, "UEJPEG Decompress Error");
 		RawData.Empty();
 	}
 }

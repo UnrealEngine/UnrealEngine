@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-import { CollapseAllVisibility, ConstrainMode, DetailsHeader, DetailsList, DetailsListLayoutMode, DetailsRow, DirectionalHint, IColumn, Icon, IDetailsListProps, ProgressIndicator, SelectionMode, Stack, Text, TooltipHost } from "@fluentui/react";
+import { CollapseAllVisibility, ConstrainMode, DetailsHeader, DetailsList, DetailsListLayoutMode, DetailsRow, DirectionalHint, FontIcon, IColumn, Icon, IDetailsListProps, ProgressIndicator, SelectionMode, Stack, Text, TooltipHost } from "@fluentui/react";
 import { observer } from "mobx-react-lite";
 import React, { useEffect, useId, useState } from "react";
 import { Link, useParams } from "react-router-dom";
@@ -15,6 +15,7 @@ import { LabelsPanelV2 } from "./JobDetailLabels";
 import { JobDataView, JobDetailsV2, JobFilterBar, StateFilter } from "./JobDetailsViewCommon";
 import { getHordeTheme } from "../../styles/theme";
 import { getHordeStyling } from "../../styles/Styles";
+import { getStepMessageInfo } from "./JobDetailsUtils";
 
 const stepsSideRail: ISideRailLink = { text: "Steps", url: "rail_steps" };
 const depSideRail: ISideRailLink = { text: "Dependencies", url: "rail_dependencies" };
@@ -61,7 +62,6 @@ JobDetailsV2.registerDataView("StepsDataView", (details: JobDetailsV2) => new St
 
 const RenderDynamic: React.FC<{ jobDetails: JobDetailsV2, dataView: StepsDataView, step?: StepData, batch?: GetBatchResponse, column: string }> = observer(({ jobDetails, dataView, column, step, batch }) => {
 
-
    dataView.subscribe();
 
    if (step && !step.finishTime && !step.abortRequested && (step.state !== JobStepState.Aborted && step.state !== JobStepState.Completed && step.state !== JobStepState.Skipped)) {
@@ -83,6 +83,17 @@ const RenderDynamic: React.FC<{ jobDetails: JobDetailsV2, dataView: StepsDataVie
 
       if (retry && retry.id !== step.id) {
          return <Stack horizontal horizontalAlign={"center"} tokens={{ childrenGap: 0, padding: 0 }} style={{ fontSize: "13px" }}><Link to={`/job/${jobDetails.jobId!}?step=${retry.id}`}>{`Retried - ${getStepStatusMessage(retry)}`}</Link></Stack>;
+      }
+
+
+      // Handle step message
+      const report = step?.reports?.find(r => !!r.message);
+      const { message: stepMessage, color: stepMessageColor } = getStepMessageInfo(report);
+      if (stepMessage) {
+         return <Stack horizontal verticalFill verticalAlign="center" tokens={{ childrenGap: 6 }} horizontalAlign="center">
+            {!!stepMessageColor && <FontIcon style={{ fontSize: 13, color: stepMessageColor }} iconName="Square" />}
+            <Text variant="tiny" style={{ overflow: "hidden", textOverflow: "ellipsis", wordBreak: "normal" }}>{stepMessage}</Text>
+         </Stack>
       }
 
       return <Stack horizontal horizontalAlign={"center"} tokens={{ childrenGap: 0, padding: 0 }}><Text>{getStepStatusMessage(step)}</Text></Stack>;
@@ -263,24 +274,41 @@ const StepsPanelInner: React.FC<{ jobDetails: JobDetailsV2, depStepId?: string }
       const errorColor = failure ? (dashboard.darktheme ? "#F88070" : statusColors.get(StatusColor.Failure)) : undefined;
       const errorWeight = failure ? "600" : undefined;
 
+      // Create tooltip content from leaseOutcomeReasons
+      const leaseOutcomeReasonsTooltip = item.batch?.leaseOutcomeReasons?.length ? (
+         <Stack tokens={{ childrenGap: 4 }}>
+            <Text style={{ fontWeight: 600 }}>Cancellation reasons</Text>
+            {item.batch.leaseOutcomeReasons.map((reason, idx) => (
+               <Text key={idx}>• {reason}</Text>
+            ))}
+         </Stack>
+      ) : undefined;
+
+      // Helper to wrap element with tooltip if reasons exist
+      const wrapWithTooltip = (element: JSX.Element) => leaseOutcomeReasonsTooltip
+         ? <TooltipHost content={leaseOutcomeReasonsTooltip} id={`batch_reasons_${item.batch?.id}`} directionalHint={DirectionalHint.rightCenter}>{element}</TooltipHost>
+         : element;
+
       switch (column!.key) {
 
          case 'Name':
             if (!item.agentId) {
+               const batchTextElement = <Text styles={{ root: { color: errorColor, fontWeight: errorWeight, paddingRight: leaseOutcomeReasonsTooltip ? 4 : undefined } }} nowrap={true}>{batchText}</Text>;
                if (item.agentPool && (item.batch?.state === JobStepBatchState.Ready || item.batch?.error === JobStepBatchError.NoAgentsOnline || item.batch?.error === JobStepBatchError.NoAgentsInPool)) {
                   return <Stack horizontal disableShrink={true} horizontalAlign="start">
                      {(error || warning) && <Icon styles={{ root: { paddingTop: 3, paddingRight: 8, color: statusColors.get(StatusColor.Failure), fontWeight: errorWeight } }} iconName="Error" />}
-                     <Link to={`/pools?pool=${encodeURI(item.agentPool)}`} ><Text styles={{ root: { color: errorColor, fontWeight: errorWeight } }} nowrap={true}>{batchText}</Text></Link>
+                     <Link to={`/pools?pool=${encodeURI(item.agentPool)}`}>{wrapWithTooltip(batchTextElement)}</Link>
                   </Stack>
                }
                return <Stack horizontal disableShrink={true} horizontalAlign="start">
                   {(error || warning) && <Icon styles={{ root: { paddingTop: 3, paddingRight: 8, color: statusColors.get(StatusColor.Failure), fontWeight: errorWeight } }} iconName="Error" />}
-                  <Text styles={{ root: { color: errorColor } }} nowrap={true}>{batchText}</Text>
+                  {wrapWithTooltip(batchTextElement)}
                </Stack>;
             } else {
+               const batchTextElement = <Text styles={{ root: { cursor: 'pointer', color: errorColor, fontWeight: errorWeight, paddingRight: leaseOutcomeReasonsTooltip ? 4 : undefined } }}>{batchText}</Text>;
                return <Stack horizontal disableShrink={true}>{(error || warning) && <Icon styles={{ root: { paddingTop: 3, paddingRight: 8, color: statusColors.get(StatusColor.Failure), fontWeight: errorWeight } }} iconName="Error" />}
                   <Stack>
-                     <Link to={url} onClick={(ev) => { ev.stopPropagation(); ev.preventDefault(); setLastSelectedAgent(item.agentId); }}><Text styles={{ root: { cursor: 'pointer', color: errorColor, fontWeight: errorWeight } }} >{batchText}</Text></Link>
+                     <Link to={url} onClick={(ev) => { ev.stopPropagation(); ev.preventDefault(); setLastSelectedAgent(item.agentId); }}>{wrapWithTooltip(batchTextElement)}</Link>
                   </Stack>
                </Stack>
             }
@@ -417,7 +445,7 @@ const StepsPanelInner: React.FC<{ jobDetails: JobDetailsV2, depStepId?: string }
          if (!rstep) {
             return;
          }
-         [rstep.inputDependencies, rstep.orderDependencies].flat().forEach(id => {
+         [rstep.inputDependencies, rstep.optionalInputDependencies, rstep.orderDependencies].flat().forEach(id => {
             const s = jobDetails.stepById(id);
             if (s && !stepFilter.find(s => s.id === id)) {
                stepFilter.push(s);

@@ -60,6 +60,10 @@ namespace HordeServer.Streams
 
 			IReadOnlyList<IWorkflow> IStream.Workflows => _config.Workflows;
 
+			IReadOnlyList<IStreamAlias>? _cachedAliases;
+			IReadOnlyList<IStreamAlias> IStream.Aliases
+				=> _cachedAliases ??= _config.Aliases.Select(x => (IStreamAlias)x).ToList();
+
 			ICommitCollection IStream.Commits => _collection._commitService.GetCollection(_config);
 
 			public Stream(StreamCollection collection, StreamConfig config, StreamDoc document)

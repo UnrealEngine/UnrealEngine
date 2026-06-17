@@ -54,19 +54,19 @@ namespace Audio
 
 		if (!RenderDeviceThread.IsValid())
 		{
-			UE_LOG(LogAudioMixer, Error, TEXT("Unable to create RenderDeviceThread"));
+			UE_LOGF(LogAudioMixer, Error, "Unable to create RenderDeviceThread");
 			return false;
 		}
 
 		if (EventHandle == nullptr)
 		{
-			UE_LOG(LogAudioMixer, Error, TEXT("OpenAudioStream null EventHandle"));
+			UE_LOGF(LogAudioMixer, Error, "OpenAudioStream null EventHandle");
 			return false;
 		}
 		
 		if (!MainRenderStreamDevice->OpenAudioStream(InParams[0], EventHandle))
 		{
-			UE_LOG(LogAudioMixer, Error, TEXT("OpenAudioStream failed to open main audio device"));
+			UE_LOGF(LogAudioMixer, Error, "OpenAudioStream failed to open main audio device");
 			return false;
 		}
 
@@ -89,13 +89,13 @@ namespace Audio
 	{ 
 		if (!MainRenderStreamDevice->StartAudioStream())
 		{
-			UE_LOG(LogAudioMixer, Error, TEXT("FWasapiDefaultDeviceMgr::StartAudioStream failed to start main audio device"));
+			UE_LOGF(LogAudioMixer, Error, "FWasapiDefaultDeviceMgr::StartAudioStream failed to start main audio device");
 			return false;
 		}
 
 		if (!RenderDeviceThread->Start())
 		{
-			UE_LOG(LogAudioMixer, Error, TEXT("FWasapiDefaultDeviceMgr::StartAudioStream failed to start device thread"));
+			UE_LOGF(LogAudioMixer, Error, "FWasapiDefaultDeviceMgr::StartAudioStream failed to start device thread");
 			return false;
 		}
 		
@@ -122,6 +122,27 @@ namespace Audio
 		if (MainRenderStreamDevice.IsValid())
 		{
 			MainRenderStreamDevice->SubmitBuffer(InBuffer, InNumFrames);
+		}
+	}
+
+	bool FWasapiDefaultDeviceMgr::IsDeviceLost() const
+	{
+		return MainRenderStreamDevice.IsValid() && MainRenderStreamDevice->IsDeviceLost();
+	}
+
+	void FWasapiDefaultDeviceMgr::SetDeviceLost()
+	{
+		if (MainRenderStreamDevice.IsValid())
+		{
+			MainRenderStreamDevice->SetDeviceLost();
+		}
+	}
+
+	void FWasapiDefaultDeviceMgr::ClearDeviceLost()
+	{
+		if (MainRenderStreamDevice.IsValid())
+		{
+			MainRenderStreamDevice->ClearDeviceLost();
 		}
 	}
 }

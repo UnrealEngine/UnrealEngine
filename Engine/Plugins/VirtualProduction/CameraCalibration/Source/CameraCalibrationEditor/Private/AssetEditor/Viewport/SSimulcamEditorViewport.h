@@ -26,8 +26,6 @@ public:
 	 * @param InArgs The construction arguments.
 	 */
 	void Construct( const FArguments& InArgs, const TSharedRef<SSimulcamViewport>& InSimulcamViewport, const bool bWithZoom, const bool bWithPan);
-
-	virtual ~SSimulcamEditorViewport() override;
 	
 	/** Enable viewport rendering */
 	void EnableRendering();

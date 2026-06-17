@@ -18,6 +18,7 @@
 #include "Interfaces/IMainFrameModule.h"
 #include "JsonObjectConverter.h"
 #include "Logging/StructuredLog.h"
+#include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "RenderUtils.h"
 
@@ -77,7 +78,8 @@ UObject* UMetaHumanPackageFactory::ImportObject(UClass* InClass, UObject* InOute
 
 	if (ZipReader->TryReadFile(TEXT("ArchiveContents.json"), FileContents))
 	{
-		FString ReadData(FileContents.Num(), reinterpret_cast<ANSICHAR*>(FileContents.GetData()));
+		FString ReadData;
+		FFileHelper::BufferToString(ReadData, FileContents.GetData(), FileContents.Num());
 		FJsonObjectConverter::JsonObjectStringToUStruct(ReadData, &ArchiveContents);
 		UnProcessedFiles.Remove(TEXT("ArchiveContents.json"));
 		// The extra top-level Manifest.json included for Fab
@@ -103,6 +105,17 @@ UObject* UMetaHumanPackageFactory::ImportObject(UClass* InClass, UObject* InOute
 	bool bIsFirst = true;
 	for (const FString& FileRoot : ArchiveContents.ContainedArchives)
 	{
+		// Validate that FileRoot is a simple folder name, not a path
+		if (!FileRoot.IsEmpty() && FPaths::GetCleanFilename(FileRoot) != FileRoot)
+		{
+			TStrongObjectPtr<UMetaHumanAssetReport> Report(NewObject<UMetaHumanAssetReport>());
+			Args.Add(TEXT("FileRoot"), FText::FromString(FileRoot));
+			Report->AddError({FText::Format(LOCTEXT("InvalidArchiveSubFolder", "The archive contains an invalid subfolder name: '{FileRoot}'"), Args)});
+			ImportResults.Add({MakeShared<FImportResult>(Report, TStrongObjectPtr<UObject>(nullptr))});
+			UnProcessedFiles.Empty();
+			break;
+		}
+
 		UObject* CurrentObject = nullptr;
 		FMetaHumanAssetDescription SourceDescription;
 		TStrongObjectPtr<UMetaHumanAssetReport> Report(NewObject<UMetaHumanAssetReport>());
@@ -120,11 +133,33 @@ UObject* UMetaHumanPackageFactory::ImportObject(UClass* InClass, UObject* InOute
 		}
 
 		UnProcessedFiles.Remove(FileRoot / TEXT("Manifest.json"));
-		FString ReadData(ManifestFileContents.Num(), reinterpret_cast<ANSICHAR*>(ManifestFileContents.GetData()));
-		if (!FJsonObjectConverter::JsonObjectStringToUStruct(ReadData, &SourceDescription))
+		FString ReadData;
+		FFileHelper::BufferToString(ReadData, ManifestFileContents.GetData(), ManifestFileContents.Num());
+
+		// A compliment to EmbedVerificationReport in MetaHumanAssetManager.cpp. Required to avoid serialization errors.
+		FJsonObjectConverter::CustomImportCallback IgnoreVerificationReport = FJsonObjectConverter::CustomImportCallback::CreateLambda([](const TSharedPtr<FJsonValue>& JsonValue, FProperty* Property, void* Value) -> bool
+		{
+			if (Property->GetName() == TEXT("VerificationReport"))
+			{
+				return true;
+			}
+			return false;
+		});
+
+		if (!FJsonObjectConverter::JsonObjectStringToUStruct(ReadData, &SourceDescription,0, 0, false, nullptr, &IgnoreVerificationReport))
 		{
 			Report->AddError({FText::Format(LOCTEXT("InvalidManifest", "The manifest at {ManifestPath} can not be parsed"), Args)});
 			continue;
+		}
+
+		// Validate that the asset name is a simple name, not a path
+		const FString NameStr = SourceDescription.Name.ToString();
+		if (!NameStr.IsEmpty() && FPaths::GetCleanFilename(NameStr) != NameStr)
+		{
+			Args.Add(TEXT("AssetName"), FText::FromString(NameStr));
+			Report->AddError({FText::Format(LOCTEXT("InvalidAssetName", "The archive contains an invalid asset name: '{AssetName}'"), Args)});
+			UnProcessedFiles.Empty();
+			break;
 		}
 
 		if (bIsFirst)
@@ -184,7 +219,8 @@ UObject* UMetaHumanPackageFactory::ImportObject(UClass* InClass, UObject* InOute
 				false,
 				false,
 				ZipReader,
-				Report.Get()
+				Report.Get(),
+				SourceDescription.PackageRedirects
 			};
 
 			if (TOptional<UObject*> Result = FMetaHumanImport::Get()->ImportMetaHuman(ImportParams))
@@ -199,7 +235,8 @@ UObject* UMetaHumanPackageFactory::ImportObject(UClass* InClass, UObject* InOute
 				FPaths::GetPath(Destination->GetPathName()),
 				FPaths::GetPath(SourceDescription.DependentPackages[0].ToString()),
 				{ZipReader, FileRoot},
-				Report.Get()
+				Report.Get(),
+				SourceDescription.PackageRedirects
 			};
 
 			if (TOptional<UObject*> Result = FMetaHumanImport::Get()->ImportAssetGroup(ImportParams))
@@ -218,7 +255,8 @@ UObject* UMetaHumanPackageFactory::ImportObject(UClass* InClass, UObject* InOute
 		UnProcessedFiles.Remove(FileRoot / TEXT("FileList.json"));
 
 		FMetaHumanArchiveContents FilesList;
-		FString FileListReadData(FileListFileContents.Num(), reinterpret_cast<ANSICHAR*>(FileListFileContents.GetData()));
+		FString FileListReadData;
+		FFileHelper::BufferToString(FileListReadData, FileListFileContents.GetData(), FileListFileContents.Num());
 		if (!FJsonObjectConverter::JsonObjectStringToUStruct(FileListReadData, &FilesList))
 		{
 			Report->AddError({FText::Format(LOCTEXT("InvalidFileList", "The FileList at {FileListPath} can not be parsed"), Args)});
@@ -260,15 +298,19 @@ UObject* UMetaHumanPackageFactory::ImportObject(UClass* InClass, UObject* InOute
 		ImportResults.Add({MakeShared<FImportResult>(Report, TStrongObjectPtr<UObject>(nullptr))});
 	}
 
-	IMainFrameModule& MainFrameModule = FModuleManager::LoadModuleChecked<IMainFrameModule>(TEXT("MainFrame"));
-	TSharedRef<SImportSummary> ReportView = SNew(UE::MetaHuman::SImportSummary).ImportResults(ImportResults);
-	if (MainFrameModule.GetParentWindow().IsValid())
+	if (FSlateApplication::IsInitialized())
 	{
-		FSlateApplication::Get().AddWindowAsNativeChild(ReportView, MainFrameModule.GetParentWindow().ToSharedRef());
-	}
-	else
-	{
-		FSlateApplication::Get().AddWindow(ReportView);
+		IMainFrameModule& MainFrameModule = FModuleManager::LoadModuleChecked<IMainFrameModule>(TEXT("MainFrame"));
+		TSharedRef<SImportSummary> ReportView = SNew(UE::MetaHuman::SImportSummary).ImportResults(ImportResults);
+
+		if (MainFrameModule.GetParentWindow().IsValid())
+		{
+			FSlateApplication::Get().AddWindowAsNativeChild(ReportView, MainFrameModule.GetParentWindow().ToSharedRef());
+		}
+		else
+		{
+			FSlateApplication::Get().AddWindow(ReportView);
+		}
 	}
 
 	if (!MainObject)

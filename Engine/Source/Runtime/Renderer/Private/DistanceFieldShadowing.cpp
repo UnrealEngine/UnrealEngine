@@ -188,7 +188,7 @@ class FCullObjectsForShadowCS : public FGlobalShader
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return DoesPlatformSupportDistanceFieldShadowing(Parameters.Platform);
+		return ShouldCompileDistanceFieldShaders(Parameters.Platform);
 	}
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
@@ -218,7 +218,7 @@ class FShadowObjectCullVS : public FGlobalShader
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters) 
 	{ 
-		return DoesPlatformSupportDistanceFieldShadowing(Parameters.Platform); 
+		return ShouldCompileDistanceFieldShaders(Parameters.Platform);
 	}
 };
 
@@ -252,7 +252,7 @@ class FShadowObjectCullPS : public FGlobalShader
 			return false;
 		}
 
-		return DoesPlatformSupportDistanceFieldShadowing(Parameters.Platform);
+		return ShouldCompileDistanceFieldShaders(Parameters.Platform);
 	}
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
@@ -349,7 +349,7 @@ class FDistanceFieldShadowingCS : public FGlobalShader
 			return false;
 		}
 
-		return DoesPlatformSupportDistanceFieldShadowing(Parameters.Platform);
+		return ShouldCompileDistanceFieldShaders(Parameters.Platform);
 	}
 
 	static EShaderPermutationPrecacheRequest ShouldPrecachePermutation(const FGlobalShaderPermutationParameters& Parameters)
@@ -405,6 +405,7 @@ class FDistanceFieldShadowingUpsamplePS : public FGlobalShader
 		SHADER_PARAMETER(float, NearFadePlaneOffset)
 		SHADER_PARAMETER(float, InvNearFadePlaneLength)
 		SHADER_PARAMETER(float, OneOverDownsampleFactor)
+		SHADER_PARAMETER(float, ShadowFadeFraction)
 		SHADER_PARAMETER(float, MinDepth)
 		SHADER_PARAMETER(float, MaxDepth)
 	END_SHADER_PARAMETER_STRUCT()
@@ -414,7 +415,7 @@ class FDistanceFieldShadowingUpsamplePS : public FGlobalShader
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return DoesPlatformSupportDistanceFieldShadowing(Parameters.Platform);
+		return ShouldCompileDistanceFieldShaders(Parameters.Platform);
 	}
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
@@ -459,7 +460,7 @@ class FShadowTileVS : public FGlobalShader
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return UseShadowIndirectDraw(Parameters.Platform) && DoesPlatformSupportDistanceFieldShadowing(Parameters.Platform);
+		return UseShadowIndirectDraw(Parameters.Platform) && ShouldCompileDistanceFieldShaders(Parameters.Platform);
 	}
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
@@ -486,7 +487,7 @@ class FComputeCulledObjectStartOffsetCS : public FGlobalShader
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return DoesPlatformSupportDistanceFieldShadowing(Parameters.Platform);
+		return ShouldCompileDistanceFieldShaders(Parameters.Platform);
 	}
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
@@ -750,7 +751,7 @@ bool SupportsDistanceFieldShadows(ERHIFeatureLevel::Type FeatureLevel, EShaderPl
 {
 	return GDistanceFieldShadowing 
 		&& GetDFShadowQuality() > 0
-		&& DoesPlatformSupportDistanceFieldShadowing(ShaderPlatform);
+		&& ShouldCompileDistanceFieldShaders(ShaderPlatform);
 }
 
 bool SupportsHeightFieldShadows(ERHIFeatureLevel::Type FeatureLevel, EShaderPlatform ShaderPlatform)
@@ -758,12 +759,12 @@ bool SupportsHeightFieldShadows(ERHIFeatureLevel::Type FeatureLevel, EShaderPlat
 	return GHeightFieldShadowing
 		&& GetHFShadowQuality() > 0
 		&& FeatureLevel >= ERHIFeatureLevel::SM5
-		&& DoesPlatformSupportDistanceFieldShadowing(ShaderPlatform);
+		&& ShouldCompileDistanceFieldShaders(ShaderPlatform);
 }
 
 bool ShouldPrepareForDistanceFieldShadows(const FSceneRenderUpdateInputs& SceneUpdateInputs)
 {
-	if (!SceneUpdateInputs.HasAnyShowFlags([] (const FEngineShowFlags& EngineShowFlags) { return EngineShowFlags.DynamicShadows; }) ||
+	if (!SceneUpdateInputs.HasAnyShowFlags([] (const FEngineShowFlags& EngineShowFlags) { return EngineShowFlags.DynamicShadows && EngineShowFlags.RayTracedDistanceFieldShadows; }) ||
 		!SupportsDistanceFieldShadows(SceneUpdateInputs.FeatureLevel, SceneUpdateInputs.ShaderPlatform))
 	{
 		return false;
@@ -874,7 +875,7 @@ void RayTraceShadows(
 		PassParameters->InvOutputBufferSize = FVector2f(1.f / OutputBufferSize.X, 1.f / OutputBufferSize.Y);
 		PassParameters->ShadowFactorsTexture = PrevOutputTexture;
 		PassParameters->ShadowFactorsSampler = TStaticSamplerState<>::GetRHI();
-		PassParameters->ScreenToView = FMatrix44f(View.ViewMatrices.GetScreenToClipMatrix() * View.ViewMatrices.GetInvTranslatedViewProjectionMatrix() * View.ViewMatrices.GetOverriddenTranslatedViewMatrix());
+		PassParameters->ScreenToView = FMatrix44f(View.ViewMatrices.GetScreenToClipMatrix() * View.ViewMatrices.GetClipToTranslatedWorld() * View.ViewMatrices.GetOverriddenTranslatedViewMatrix());
 		
 
 
@@ -1123,6 +1124,7 @@ void FProjectedShadowInfo::RenderRayTracedDistanceFieldProjection(
 	const FMinimalSceneTextures& SceneTextures,
 	FRDGTextureRef ScreenShadowMaskTexture,
 	const FViewInfo& View,
+	const int32 ViewIndex,
 	FIntRect ScissorRect,
 	bool bProjectingForForwardShading,
 	bool bForceRGBModulation,
@@ -1150,6 +1152,7 @@ void FProjectedShadowInfo::RenderRayTracedDistanceFieldProjection(
 		PassParameters->PS.ScissorRectMinAndSize = FIntRect(ScissorRect.Min, ScissorRect.Size());
 		PassParameters->PS.ShadowFactorsUVBilinearMax = (RayTracedShadowsTextureViewportMax - 0.5f) * RayTracedShadowsTextureExtentInverse;
 		PassParameters->PS.OneOverDownsampleFactor = 1.0f / GetDFShadowDownsampleFactor();
+		PassParameters->PS.ShadowFadeFraction = FadeAlphas[ViewIndex];
 
 		GetDistanceFieldShadowRange(this, DFPT_SignedDistanceField, PassParameters->PS.MinDepth, PassParameters->PS.MaxDepth);
 
@@ -1236,7 +1239,7 @@ void FProjectedShadowInfo::RenderRayTracedDistanceFieldProjection(
 				//@todo - depth bounds test for local lights
 				if (bDirectionalLight)
 				{
-					SetDepthBoundsTest(RHICmdList, CascadeSettings.SplitNear - CascadeSettings.SplitNearFadeRegion, CascadeSettings.SplitFar, View.ViewMatrices.GetProjectionMatrix());
+					SetDepthBoundsTest(RHICmdList, CascadeSettings.SplitNear - CascadeSettings.SplitNearFadeRegion, CascadeSettings.SplitFar, View.ViewMatrices.GetViewToClip());
 				}
 
 				PassParameters->IndirectDrawParameter->MarkResourceAsUsed();
@@ -1278,7 +1281,7 @@ void FProjectedShadowInfo::RenderRayTracedDistanceFieldProjection(
 				//@todo - depth bounds test for local lights
 				if (bDirectionalLight)
 				{
-					SetDepthBoundsTest(RHICmdList, CascadeSettings.SplitNear - CascadeSettings.SplitNearFadeRegion, CascadeSettings.SplitFar, View.ViewMatrices.GetProjectionMatrix());
+					SetDepthBoundsTest(RHICmdList, CascadeSettings.SplitNear - CascadeSettings.SplitNearFadeRegion, CascadeSettings.SplitFar, View.ViewMatrices.GetViewToClip());
 				}
 
 				FPixelShaderUtils::DrawFullscreenTriangle(RHICmdList);

@@ -1,8 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using EpicGames.Horde.Commits;
+using EpicGames.Horde.Issues;
 using EpicGames.Horde.Jobs;
 using EpicGames.Horde.Streams;
+using EpicGames.Horde.Users;
+using HordeServer.Auditing;
 using MongoDB.Bson;
 
 namespace HordeServer.Jobs.TestData
@@ -227,6 +230,16 @@ namespace HordeServer.Jobs.TestData
 		Task<IReadOnlyList<ITestTagRef>> FindTestTagsAsync(TestTagId[]? tagIds = null, string[]? names = null, CancellationToken cancellationToken = default);
 
 		/// <summary>
+		/// Find test recipe references
+		/// </summary>
+		/// <param name="recipeIds"></param>
+		/// <param name="testIds"></param>
+		/// <param name="streamIds"></param>
+		/// <param name="cancellationToken">Cancellation token for the operation</param>
+		/// <returns></returns>
+		Task<IReadOnlyList<ITestRecipeRef>> FindTestRecipesAsync(TestRecipeId[]? recipeIds = null, TestId[]? testIds = null, StreamId[]? streamIds = null, CancellationToken cancellationToken = default);
+
+		/// <summary>
 		/// Find test phase sessions from a set of test phases
 		/// </summary>
 		/// <param name="streamIds"></param>
@@ -238,6 +251,68 @@ namespace HordeServer.Jobs.TestData
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
 		/// <returns></returns>
 		Task<IReadOnlyList<ITestPhaseSession>> FindTestPhaseSessionsAsync(StreamId[] streamIds, TestPhaseId[] phaseIds, DateTime? minCreateTime = null, DateTime? maxCreateTime = null, CommitId? minCommitId = null, CommitId? maxCommitId = null, CancellationToken cancellationToken = default);
+
+		/// <summary>
+		/// Add test audit entry
+		/// </summary>
+		/// <param name="userId"></param>
+		/// <param name="testId"></param>
+		/// <param name="options"></param>
+		/// <param name="cancellationToken">Cancellation token for the operation</param>
+		/// <returns></returns>
+		Task<ITestAudit> AddTestAuditAsync(UserId userId, TestId testId, TestAuditOptions options, CancellationToken cancellationToken = default);
+
+		/// <summary>
+		/// Find audits related to tests
+		/// </summary>
+		/// <param name="testIds"></param>
+		/// <param name="minCreateTime"></param>
+		/// <param name="cancellationToken">Cancellation token for the operation</param>
+		/// <returns></returns>
+		Task<IReadOnlyList<ITestAudit>> FindTestAuditsAsync(TestId[] testIds, DateTime? minCreateTime = null, CancellationToken cancellationToken = default);
+
+		/// <summary>
+		/// Find audits related to tests with notification workflow
+		/// </summary>
+		/// <param name="cancellationToken"></param>
+		/// <returns></returns>
+		Task<IReadOnlyList<ITestAudit>> FindTestWithAuditNotificationWorkflowAsync(CancellationToken cancellationToken = default);
+
+		/// <summary>
+		/// Get the logger for the specified test id
+		/// </summary>
+		/// <param name="testId"></param>
+		/// <returns></returns>
+		IAuditLogChannel<TestId> GetTestAuditLogger(TestId testId);
+
+		/// <summary>
+		/// Add or update test health report
+		/// </summary>
+		/// <param name="testId"></param>
+		/// <param name="streamId"></param>
+		/// <param name="testName"></param>
+		/// <param name="testHealth"></param>
+		/// <param name="cancellationToken"></param>
+		/// <returns></returns>
+		Task<ITestHealthReport> AddOrUpdateTestHealthReportAsync(TestId testId, StreamId streamId, string testName, ComputedTestHealth testHealth, CancellationToken cancellationToken = default);
+
+		/// <summary>
+		/// Find Test health reports associated with test ids and stream ids
+		/// </summary>
+		/// <param name="streamIds"></param>
+		/// <param name="testIds"></param>
+		/// <param name="cancellationToken"></param>
+		/// <returns></returns>
+		Task<IReadOnlyList<ITestHealthReport>> FindTestHealthReportsAsync(StreamId[] streamIds, TestId[]? testIds, CancellationToken cancellationToken = default);
+
+		/// <summary>
+		/// Update test health report notification date
+		/// </summary>
+		/// <param name="reportId"></param>
+		/// <param name="resetDate"></param>
+		/// <param name="cancellationToken"></param>
+		/// <returns></returns>
+		Task UpdateTestHealthReportNotificationDateAsync(ObjectId reportId, bool resetDate, CancellationToken cancellationToken = default);
 
 		/// <summary>
 		/// Prune test data from collection
@@ -253,5 +328,118 @@ namespace HordeServer.Jobs.TestData
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
 		/// <returns></returns>
 		Task<bool> UpdateAsync(int retainMonths, CancellationToken cancellationToken = default);
+	}
+
+	/// <summary>
+	/// Test notification setting options
+	/// </summary>
+	public class TestNotificationSettingsOptions
+	{
+		/// <summary>
+		/// The stream id
+		/// </summary>
+		public StreamId Stream { get; set; }
+
+		/// <summary>
+		/// The workflow id associated with the stream
+		/// </summary>
+		public WorkflowId Workflow { get; set; }
+	}
+
+	/// <summary>
+	/// The test audit options
+	/// </summary>
+	public class TestAuditOptions
+	{
+		/// <summary>
+		/// Whether or not the test schedule is enabled
+		/// </summary>
+		public bool EnableSchedule { get; set; } = true;
+
+		/// <summary>
+		/// The last audit Date
+		/// </summary>
+		public DateTime? LastAuditDate { get; set; }
+
+		/// <summary>
+		/// Whether or not the test is under audit
+		/// </summary>
+		public bool? IsUnderAudit {  get; set; }
+
+		/// <summary>
+		/// The owner of the related test
+		/// </summary>
+		public UserId? Owner { get; set; }
+
+		/// <summary>
+		/// The customers of the related test
+		/// </summary>
+		public List<UserId>? Customers { get; set; }
+
+		/// <summary>
+		/// The notifications settings options
+		/// </summary>
+		public List<TestNotificationSettingsOptions>? Notifications { get; set; }
+
+		/// <summary>
+		/// The team associated with the test
+		/// </summary>
+		public string? Team { get; set; }
+
+		/// <summary>
+		/// The harness associated with the test
+		/// </summary>
+		public string? Harness { get; set; }
+
+		/// <summary>
+		/// The intent of the test
+		/// </summary>
+		public string? Intent { get; set; }
+
+		/// <summary>
+		/// The profile associated with the test
+		/// </summary>
+		public string? Profile { get; set; }
+
+		/// <summary>
+		/// The notes associated with the test audit
+		/// </summary>
+		public string? Notes { get; set; }
+	}
+
+	/// <summary>
+	/// The computed health for a report
+	/// </summary>
+	public class ComputedTestHealth
+	{
+		/// <summary>
+		/// Whether the rates distribution is deemed healthy
+		/// </summary>
+		public bool IsHealthy { get; set; }
+
+		/// <summary>
+		/// A label that describes the health state
+		/// </summary>
+		public string State { get; set; } = String.Empty;
+
+		/// <summary>
+		/// The rate of success
+		/// </summary>
+		public int SuccessRate { get; set; }
+
+		/// <summary>
+		/// The rate of failure
+		/// </summary>
+		public int FailureRate { get; set; }
+
+		/// <summary>
+		/// The rate of catastrophic failure
+		/// </summary>
+		public int CatastrophicFailureRate { get; set; }
+
+		/// <summary>
+		/// The rate of redundant error
+		/// </summary>
+		public int RedundantErrorRate { get; set; }
 	}
 }

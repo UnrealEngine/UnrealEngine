@@ -23,7 +23,9 @@ public:
 
 	UE_API UTakeRecorderWorldSourceSettings(const FObjectInitializer& ObjInit);
 
+#if WITH_EDITOR
 	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+#endif // WITH_EDITOR
 
 	/** Record world settings */
 	UPROPERTY(config, EditAnywhere, BlueprintReadWrite, Category = "Source")
@@ -32,6 +34,14 @@ public:
 	/** Add a binding and track for all actors that aren't explicitly being recorded */
 	UPROPERTY(config, EditAnywhere, BlueprintReadWrite, Category = "Source")
 	bool bAutotrackActors;
+
+	/** When autotracking actors to add, allow recording of editor only actor objects. */
+	UPROPERTY(config, EditAnywhere, BlueprintReadWrite, Category = "Source")
+	bool bAllowEditorOnlyActors;
+
+	/** When autotracking actors to add, only record actors that have a root component and are moveable. */
+	UPROPERTY(config, EditAnywhere, BlueprintReadWrite, Category = "Source")
+	bool bOnlyRecordMoveableActors;
 };
 
 
@@ -49,7 +59,7 @@ private:
 	// UTakeRecorderSource
 	UE_API virtual TArray<UTakeRecorderSource*> PreRecording(ULevelSequence* InSequence, FMovieSceneSequenceID InSequenceID, ULevelSequence* InRootSequence, FManifestSerializer* InManifestSerializer) override;
 	UE_API virtual TArray<UTakeRecorderSource*> PostRecording(class ULevelSequence* InSequence, class ULevelSequence* InRootSequence, const bool bCancelled) override;
-	UE_API virtual bool SupportsTakeNumber() const override { return false; }
+	virtual bool SupportsTakeNumber() const override { return false; }
 	UE_API virtual FText GetDisplayTextImpl() const override;
 	UE_API virtual FText GetAddSourceDisplayTextImpl() const override;		
 	UE_API virtual bool CanAddSource(UTakeRecorderSources* InSources) const override;
@@ -59,12 +69,18 @@ private:
 
 private:
 
-	/*
+	/**
 	 * Autotrack actors in the world that aren't already being recorded
 	 */
 	void AutotrackActors(class ULevelSequence* InSequence, UWorld* InWorld);
 
+	/**
+	 * If Autotracked actors is enabled this helper will determine if the actor can be recorded.
+	 */
+	bool CanRecordActor(AActor* Actor) const;
+
 	TWeakObjectPtr<UTakeRecorderActorSource> WorldSource;
+	TSet<TWeakObjectPtr<UTakeRecorderActorSource>> AutotrackedSources;
 };
 
 #undef UE_API

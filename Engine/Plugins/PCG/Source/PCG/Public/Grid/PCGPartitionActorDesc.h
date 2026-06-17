@@ -24,7 +24,7 @@ protected:
 	virtual void Serialize(FArchive& Ar) override;
 
 private:
-	friend class FPCGActorAndComponentMapping;
+	friend class FPCGTrackingManager;
 
 	bool bUse2DGrid = true;
 	bool bRequiresUse2DGridFixup = false;

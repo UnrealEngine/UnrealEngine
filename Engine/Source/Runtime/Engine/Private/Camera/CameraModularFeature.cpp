@@ -5,6 +5,6 @@
 
 FName ICameraModularFeature::GetModularFeatureName()
 {
-	static FName FeatureName = FName(TEXT("Camera"));
+	static FName FeatureName = FName("Camera");
 	return FeatureName;
 }

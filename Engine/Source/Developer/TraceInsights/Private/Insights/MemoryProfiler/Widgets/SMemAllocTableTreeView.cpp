@@ -6,8 +6,8 @@
 #include "DesktopPlatformModule.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "GenericPlatform/GenericPlatformMisc.h"
-#include "HAL/PlatformFileManager.h"
 #include "HAL/PlatformApplicationMisc.h"
+#include "HAL/PlatformFileManager.h"
 #include "ISourceCodeAccessModule.h"
 #include "ISourceCodeAccessor.h"
 #include "Logging/MessageLog.h"
@@ -37,6 +37,8 @@
 #include "InsightsCore/Table/ViewModels/TableColumn.h"
 
 // TraceInsights
+#include "Insights/Common/Utf8FileWriter.h"
+#include "Insights/InsightsManager.h"
 #include "Insights/InsightsStyle.h"
 #include "Insights/MemoryProfiler/Common/SymbolSearchPathsHelper.h"
 #include "Insights/MemoryProfiler/MemoryProfilerManager.h"
@@ -294,13 +296,13 @@ void SMemAllocTableTreeView::RebuildTree(bool bResync)
 
 		if (QueryStatus == TraceServices::IAllocationsProvider::EQueryStatus::Done)
 		{
-			UE_LOG(LogMemoryProfiler, Log, TEXT("[MemAlloc] Rebuilding tree..."));
+			UE_LOGF(LogMemoryProfiler, Log, "[MemAlloc] Rebuilding tree...");
 			TArray<FMemoryAlloc>& Allocs = MemAllocTable->GetAllocs();
 
 			const int32 TotalAllocCount = Allocs.Num();
 			if (TotalAllocCount != TableRowNodes.Num())
 			{
-				UE_LOG(LogMemoryProfiler, Log, TEXT("[MemAlloc] Creating nodes (%d nodes --> %d allocs)..."), TableRowNodes.Num(), TotalAllocCount);
+				UE_LOGF(LogMemoryProfiler, Log, "[MemAlloc] Creating nodes (%d nodes --> %d allocs)...", TableRowNodes.Num(), TotalAllocCount);
 
 				if (TableRowNodes.Num() > TotalAllocCount)
 				{
@@ -335,11 +337,25 @@ void SMemAllocTableTreeView::RebuildTree(bool bResync)
 						}
 					}
 
+					if (!PackageFilter.IsEmpty())
+					{
+						const TCHAR* PackageString = Alloc->GetPackage();
+						if (!PackageString || !PackageFilter.Contains(PackageString))
+						{
+							continue;
+						}
+					}
+
 					FName NodeName(Alloc->bIsHeap ? BaseHeapName : (Alloc->bIsSwap ? BaseSwapName : BaseNodeName), static_cast<int32>(Alloc->GetStartEventIndex() + 1));
 					FMemAllocNodePtr NodePtr = MakeShared<FMemAllocNode>(NodeName, MemAllocTable, AllocIndex);
 					TableRowNodes.Add(NodePtr);
 				}
-				ensure(TableRowNodes.Num() == TotalAllocCount - (bIncludeHeapAllocs ? 0 : HeapAllocCount) - (bIncludeSwapAllocs ? 0 : SwapAllocCount));
+				
+				// ensure only valid when no package filter is active
+				if (PackageFilter.IsEmpty())
+				{
+					ensure(TableRowNodes.Num() == TotalAllocCount - (bIncludeHeapAllocs ? 0 : HeapAllocCount) - (bIncludeSwapAllocs ? 0 : SwapAllocCount));
+				}
 			}
 		}
 	}
@@ -378,7 +394,7 @@ void SMemAllocTableTreeView::RebuildTree(bool bResync)
 	if (TotalTime > 0.01)
 	{
 		const double SyncTime = SyncStopwatch.GetAccumulatedTime();
-		UE_LOG(LogMemoryProfiler, Log, TEXT("[MemAlloc] Tree view rebuilt in %.4fs (sync: %.4fs + update: %.4fs) --> %d nodes (%d added)"),
+		UE_LOGF(LogMemoryProfiler, Log, "[MemAlloc] Tree view rebuilt in %.4fs (sync: %.4fs + update: %.4fs) --> %d nodes (%d added)",
 			TotalTime, SyncTime, TotalTime - SyncTime, TableRowNodes.Num(), TableRowNodes.Num() - PreviousNodeCount);
 	}
 }
@@ -438,20 +454,20 @@ void SMemAllocTableTreeView::StartQuery()
 
 	if (!Rule)
 	{
-		UE_LOG(LogMemoryProfiler, Warning, TEXT("[MemAlloc] Invalid query rule!"));
+		UE_LOGF(LogMemoryProfiler, Warning, "[MemAlloc] Invalid query rule!");
 		return;
 	}
 
 	if (!Session.IsValid())
 	{
-		UE_LOG(LogMemoryProfiler, Warning, TEXT("[MemAlloc] Invalid analysis session!"));
+		UE_LOGF(LogMemoryProfiler, Warning, "[MemAlloc] Invalid analysis session!");
 		return;
 	}
 
 	const TraceServices::IAllocationsProvider* AllocationsProvider = TraceServices::ReadAllocationsProvider(*Session.Get());
 	if (!AllocationsProvider)
 	{
-		UE_LOG(LogMemoryProfiler, Warning, TEXT("[MemAlloc] Invalid allocations provider!"));
+		UE_LOGF(LogMemoryProfiler, Warning, "[MemAlloc] Invalid allocations provider!");
 		return;
 	}
 
@@ -471,7 +487,7 @@ void SMemAllocTableTreeView::StartQuery()
 
 	if (Query == 0)
 	{
-		UE_LOG(LogMemoryProfiler, Error, TEXT("[MemAlloc] Unsupported query rule (%s)!"), *Rule->GetShortName().ToString());
+		UE_LOGF(LogMemoryProfiler, Error, "[MemAlloc] Unsupported query rule (%ls)!", *Rule->GetShortName().ToString());
 	}
 	else
 	{
@@ -494,14 +510,14 @@ void SMemAllocTableTreeView::UpdateQuery(TraceServices::IAllocationsProvider::EQ
 
 	if (!Session.IsValid())
 	{
-		UE_LOG(LogMemoryProfiler, Warning, TEXT("[MemAlloc] Invalid analysis session!"));
+		UE_LOGF(LogMemoryProfiler, Warning, "[MemAlloc] Invalid analysis session!");
 		return;
 	}
 
 	const TraceServices::IAllocationsProvider* AllocationsProvider = TraceServices::ReadAllocationsProvider(*Session.Get());
 	if (!AllocationsProvider)
 	{
-		UE_LOG(LogMemoryProfiler, Warning, TEXT("[MemAlloc] Invalid allocations provider!"));
+		UE_LOGF(LogMemoryProfiler, Warning, "[MemAlloc] Invalid allocations provider!");
 		return;
 	}
 	const TraceServices::IAllocationsProvider& Provider = *AllocationsProvider;
@@ -540,7 +556,7 @@ void SMemAllocTableTreeView::UpdateQuery(TraceServices::IAllocationsProvider::EQ
 
 		if (Status.Status <= TraceServices::IAllocationsProvider::EQueryStatus::Done)
 		{
-			UE_LOG(LogMemoryProfiler, Log, TEXT("[MemAlloc] Query completed."));
+			UE_LOGF(LogMemoryProfiler, Log, "[MemAlloc] Query completed.");
 			Query = 0;
 			QueryStopwatch.Stop();
 			return;
@@ -571,7 +587,7 @@ void SMemAllocTableTreeView::UpdateQuery(TraceServices::IAllocationsProvider::EQ
 			TraceServices::IAllocationsProvider::FQueryResult Result = Status.NextResult();
 			while (Result.IsValid())
 			{
-				UE_LOG(LogMemoryProfiler, Log, TEXT("[MemAlloc] Page with %u allocs..."), Result->Num());
+				UE_LOGF(LogMemoryProfiler, Log, "[MemAlloc] Page with %u allocs...", Result->Num());
 
 				++PageCount;
 				PageStopwatch.Restart();
@@ -678,7 +694,7 @@ void SMemAllocTableTreeView::UpdateQuery(TraceServices::IAllocationsProvider::EQ
 				if (PageTime > 0.01)
 				{
 					const double Speed = (PageTime * 1000000.0) / AllocCount;
-					UE_LOG(LogMemoryProfiler, Log, TEXT("[MemAlloc] Query result for page %u (%u allocs, slack=%u) retrieved in %.3fs (speed: %.3f seconds per 1M allocs)."), PageCount, AllocCount, Allocs.GetSlack(), PageTime, Speed);
+					UE_LOGF(LogMemoryProfiler, Log, "[MemAlloc] Query result for page %u (%u allocs, slack=%u) retrieved in %.3fs (speed: %.3f seconds per 1M allocs).", PageCount, AllocCount, Allocs.GetSlack(), PageTime, Speed);
 				}
 
 				Result = Status.NextResult();
@@ -689,7 +705,7 @@ void SMemAllocTableTreeView::UpdateQuery(TraceServices::IAllocationsProvider::EQ
 			if (TotalTime > 0.01)
 			{
 				const double Speed = (TotalTime * 1000000.0) / TotalAllocCount;
-				UE_LOG(LogMemoryProfiler, Log, TEXT("[MemAlloc] Query results (%u pages, %u allocs, slack=%u) retrieved in %.3fs (speed: %.3f seconds per 1M allocs)."), PageCount, TotalAllocCount, Allocs.GetSlack(), TotalTime, Speed);
+				UE_LOGF(LogMemoryProfiler, Log, "[MemAlloc] Query results (%u pages, %u allocs, slack=%u) retrieved in %.3fs (speed: %.3f seconds per 1M allocs).", PageCount, TotalAllocCount, Allocs.GetSlack(), TotalTime, Speed);
 			}
 		}
 
@@ -712,7 +728,7 @@ void SMemAllocTableTreeView::CancelQuery()
 			if (AllocationsProvider)
 			{
 				AllocationsProvider->CancelQuery(Query);
-				UE_LOG(LogMemoryProfiler, Log, TEXT("[MemAlloc] Query canceled."));
+				UE_LOGF(LogMemoryProfiler, Log, "[MemAlloc] Query canceled.");
 			}
 		}
 
@@ -1641,58 +1657,34 @@ void SMemAllocTableTreeView::ExportMemorySnapshot() const
 		return;
 	}
 
-	const FString& Path = SaveFilenames[0];
-	const TCHAR Separator = Path.EndsWith(TEXT(".csv")) ? TEXT(',') : TEXT('\t');
+	const FString& FilePath = SaveFilenames[0];
 
-	const auto ExportFileHandle = std::unique_ptr<IFileHandle>(FPlatformFileManager::Get().GetPlatformFile().OpenWrite(*Path));
-
-	if (ExportFileHandle == nullptr)
+	// Building the CSV/TSV data
+	TUniquePtr<IFileHandle> FileHandle(FPlatformFileManager::Get().GetPlatformFile().OpenWrite(*FilePath));
+	if (!FileHandle)
 	{
 		FMessageLog ReportMessageLog((LogListingName != NAME_None) ? LogListingName : TEXT("Other"));
 		ReportMessageLog.Error(LOCTEXT("FailedToOpenFile", "Export failed. Failed to open file for write."));
 		ReportMessageLog.Notify();
 		return;
 	}
+	bool bIsCSV = FilePath.EndsWith(TEXT(".csv"));
+	FUtf8FileWriter Writer(FileHandle.Get(), bIsCSV);
 
-	UTF16CHAR BOM = UNICODE_BOM;
-	ExportFileHandle->Write((uint8*)&BOM, sizeof(UTF16CHAR));
-
-	static constexpr TCHAR LineEnd = TEXT('\n');
-	static constexpr TCHAR QuotationMarkBegin = TEXT('\"');
-	static constexpr TCHAR QuotationMarkEnd = TEXT('\"');
-
-	bool IsFirstRow = true;
-	auto WriteColumnHeader = [Separator](FStringBuilderBase& OutData, const FTableColumn& Column)
+	auto WriteColumnHeader =
+		[](FUtf8FileWriter& Writer, const FTableColumn& Column)
 		{
-			FString Value = Column.GetShortName().ToString().ReplaceCharWithEscapedChar();
-			int32 CharIndex;
-			if (Value.FindChar(Separator, CharIndex))
-			{
-				OutData += QuotationMarkBegin;
-				OutData += Value;
-				OutData += QuotationMarkEnd;
-			}
-			else
-			{
-				OutData += Value;
-			}
+			FString Value = Column.GetShortName().ToString();
+			Writer.AppendValue(Value);
 		};
-	auto WriteColumn = [Separator](FStringBuilderBase& OutData, const FTableColumn& Column, const FTableTreeNode& Node)
+	auto WriteColumn =
+		[](FUtf8FileWriter& Writer, const FTableColumn& Column, const FTableTreeNode& Node)
 		{
-			FString Value = Column.GetValue(Node)->AsString().ReplaceCharWithEscapedChar();
-			int32 CharIndex;
-			if (Value.FindChar(Separator, CharIndex))
-			{
-				OutData << QuotationMarkBegin;
-				OutData << Value;
-				OutData << QuotationMarkEnd;
-			}
-			else
-			{
-				OutData << Value;
-			}
+			FString Value = Column.GetValue(Node)->AsString();
+			Writer.AppendValue(Value);
 		};
-	auto WriteCallstackColumn = [Separator](FStringBuilderBase& OutData, const FTableTreeNode& Node, bool bIsAllocCallstack)
+	auto WriteCallstackColumn =
+		[](FUtf8FileWriter& Writer, const FTableTreeNode& Node, bool bIsAllocCallstack)
 		{
 			if (!Node.Is<FMemAllocNode>())
 			{
@@ -1706,41 +1698,37 @@ void SMemAllocTableTreeView::ExportMemorySnapshot() const
 
 				if (!Callstack)
 				{
-					OutData << QuotationMarkBegin;
-					OutData << GetCallstackNotAvailableString().ToString();
-					OutData << QuotationMarkEnd;
+					Writer.AppendValue(GetCallstackNotAvailableString().ToString());
 					return;
 				}
 
 				if (Callstack->Num() == 0)
 				{
-					OutData << QuotationMarkBegin;
 					if (Callstack->GetEmptyId() == 0)
 					{
-						OutData << GetNoCallstackString().ToString();
+						Writer.AppendValue(GetNoCallstackString().ToString());
 					}
 					else
 					{
-						OutData << GetEmptyCallstackString().ToString();
+						Writer.AppendValue(GetEmptyCallstackString().ToString());
 					}
-					OutData << QuotationMarkEnd;
 					return;
 				}
 
-				OutData << QuotationMarkBegin;
+				TStringBuilder<1024> StringBuilder;
 				const uint32 NumCallstackFrames = Callstack->Num();
 				check(NumCallstackFrames <= 256); // see Callstack->Frame(uint8)
 				for (uint32 Index = 0; Index < NumCallstackFrames; ++Index)
 				{
 					if (Index != 0)
 					{
-						OutData << TEXT("/");
+						StringBuilder.Append(TEXT("/"));
 					}
 					const TraceServices::FStackFrame* Frame = Callstack->Frame(static_cast<uint8>(Index));
 					check(Frame != nullptr);
-					FormatStackFrame(*Frame, OutData, EStackFrameFormatFlags::ModuleAndSymbol);
+					FormatStackFrame(*Frame, StringBuilder, EStackFrameFormatFlags::ModuleAndSymbol);
 				}
-				OutData << QuotationMarkEnd;
+				Writer.AppendValue(StringBuilder.ToView());
 			}
 		};
 	const FTableColumn& StartEventIndexColumn = *GetTable()->FindColumn(FMemAllocTableColumns::StartEventIndexColumnId);
@@ -1764,70 +1752,65 @@ void SMemAllocTableTreeView::ExportMemorySnapshot() const
 	const FTableColumn& FreeSourceFileColumn = *GetTable()->FindColumn(FMemAllocTableColumns::FreeSourceFileColumnId);
 
 	// 2. Iterate over TreeNodes
-	TStringBuilder<2048> Buffer;
+	bool IsFirstRow = true;
 	for (const TSharedPtr<FTableTreeNode>& Node : *FilteredNodesPtr)
 	{
 		// Export only leaves
 		if (Node->IsGroup()) continue;
-		// String buffer optimization
-		Buffer.Reset();
 
 		if (IsFirstRow)
 		{
-			WriteColumnHeader(Buffer, StartEventIndexColumn); Buffer += Separator;
-			WriteColumnHeader(Buffer, EndEventIndexColumn); Buffer += Separator;
-			WriteColumnHeader(Buffer, EventDistanceColumn); Buffer += Separator;
-			WriteColumnHeader(Buffer, StartTimeColumn); Buffer += Separator;
-			WriteColumnHeader(Buffer, EndTimeColumn); Buffer += Separator;
-			WriteColumnHeader(Buffer, DurationColumn); Buffer += Separator;
-			WriteColumnHeader(Buffer, AddressColumn); Buffer += Separator;
-			WriteColumnHeader(Buffer, MemoryPageColumn); Buffer += Separator;
-			WriteColumnHeader(Buffer, SizeColumn); Buffer += Separator;
-			WriteColumnHeader(Buffer, TagColumn); Buffer += Separator;
-			WriteColumnHeader(Buffer, AssetColumn); Buffer += Separator;
-			WriteColumnHeader(Buffer, ClassNameColumn); Buffer += Separator;
-			WriteColumnHeader(Buffer, PackageColumn); Buffer += Separator;
-			WriteColumnHeader(Buffer, AllocThreadColumn); Buffer += Separator;
-			WriteColumnHeader(Buffer, FreeThreadColumn); Buffer += Separator;
-			WriteColumnHeader(Buffer, AllocFunctionColumn); Buffer += Separator;
-			WriteColumnHeader(Buffer, FreeFunctionColumn); Buffer += Separator;
-			WriteColumnHeader(Buffer, AllocSourceFileColumn); Buffer += Separator;
-			WriteColumnHeader(Buffer, FreeSourceFileColumn); Buffer += Separator;
-			Buffer += TEXT("Alloc Callstack"); Buffer += Separator;
-			Buffer += TEXT("Free Callstack"); Buffer += LineEnd;
+			WriteColumnHeader(Writer, StartEventIndexColumn); Writer.AppendSeparator();
+			WriteColumnHeader(Writer, EndEventIndexColumn); Writer.AppendSeparator();
+			WriteColumnHeader(Writer, EventDistanceColumn); Writer.AppendSeparator();
+			WriteColumnHeader(Writer, StartTimeColumn); Writer.AppendSeparator();
+			WriteColumnHeader(Writer, EndTimeColumn); Writer.AppendSeparator();
+			WriteColumnHeader(Writer, DurationColumn); Writer.AppendSeparator();
+			WriteColumnHeader(Writer, AddressColumn); Writer.AppendSeparator();
+			WriteColumnHeader(Writer, MemoryPageColumn); Writer.AppendSeparator();
+			WriteColumnHeader(Writer, SizeColumn); Writer.AppendSeparator();
+			WriteColumnHeader(Writer, TagColumn); Writer.AppendSeparator();
+			WriteColumnHeader(Writer, AssetColumn); Writer.AppendSeparator();
+			WriteColumnHeader(Writer, ClassNameColumn); Writer.AppendSeparator();
+			WriteColumnHeader(Writer, PackageColumn); Writer.AppendSeparator();
+			WriteColumnHeader(Writer, AllocThreadColumn); Writer.AppendSeparator();
+			WriteColumnHeader(Writer, FreeThreadColumn); Writer.AppendSeparator();
+			WriteColumnHeader(Writer, AllocFunctionColumn); Writer.AppendSeparator();
+			WriteColumnHeader(Writer, FreeFunctionColumn); Writer.AppendSeparator();
+			WriteColumnHeader(Writer, AllocSourceFileColumn); Writer.AppendSeparator();
+			WriteColumnHeader(Writer, FreeSourceFileColumn); Writer.AppendSeparator();
+			Writer.Append(UTF8TEXTVIEW("Alloc Callstack")); Writer.AppendSeparator();
+			Writer.Append(UTF8TEXTVIEW("Free Callstack")); Writer.AppendLineEnd();
 
 			IsFirstRow = false;
 		}
 
 		// 3. Export these column values as is:
-		WriteColumn(Buffer, StartEventIndexColumn, *Node); Buffer += Separator;
-		WriteColumn(Buffer, EndEventIndexColumn, *Node); Buffer += Separator;
-		WriteColumn(Buffer, EventDistanceColumn, *Node); Buffer += Separator;
-		WriteColumn(Buffer, StartTimeColumn, *Node); Buffer += Separator;
-		WriteColumn(Buffer, EndTimeColumn, *Node); Buffer += Separator;
-		WriteColumn(Buffer, DurationColumn, *Node); Buffer += Separator;
-		WriteColumn(Buffer, AddressColumn, *Node); Buffer += Separator;
-		WriteColumn(Buffer, MemoryPageColumn, *Node); Buffer += Separator;
-		WriteColumn(Buffer, SizeColumn, *Node); Buffer += Separator;
-		WriteColumn(Buffer, TagColumn, *Node); Buffer += Separator;
-		WriteColumn(Buffer, AssetColumn, *Node); Buffer += Separator;
-		WriteColumn(Buffer, ClassNameColumn, *Node); Buffer += Separator;
-		WriteColumn(Buffer, PackageColumn, *Node); Buffer += Separator;
-		WriteColumn(Buffer, AllocThreadColumn, *Node); Buffer += Separator;
-		WriteColumn(Buffer, FreeThreadColumn, *Node); Buffer += Separator;
-		WriteColumn(Buffer, AllocFunctionColumn, *Node); Buffer += Separator;
-		WriteColumn(Buffer, FreeFunctionColumn, *Node); Buffer += Separator;
-		WriteColumn(Buffer, AllocSourceFileColumn, *Node); Buffer += Separator;
-		WriteColumn(Buffer, FreeSourceFileColumn, *Node); Buffer += Separator;
-		WriteCallstackColumn(Buffer, *Node, true); Buffer += Separator;
-		WriteCallstackColumn(Buffer, *Node, false); Buffer += LineEnd;
-
-		// 5. Write rows to file
-		FTCHARToUTF16 UTF16String(*Buffer, Buffer.Len());
-		ExportFileHandle->Write((const uint8*)UTF16String.Get(), UTF16String.Length() * sizeof(UTF16CHAR));
+		WriteColumn(Writer, StartEventIndexColumn, *Node); Writer.AppendSeparator();
+		WriteColumn(Writer, EndEventIndexColumn, *Node); Writer.AppendSeparator();
+		WriteColumn(Writer, EventDistanceColumn, *Node); Writer.AppendSeparator();
+		WriteColumn(Writer, StartTimeColumn, *Node); Writer.AppendSeparator();
+		WriteColumn(Writer, EndTimeColumn, *Node); Writer.AppendSeparator();
+		WriteColumn(Writer, DurationColumn, *Node); Writer.AppendSeparator();
+		WriteColumn(Writer, AddressColumn, *Node); Writer.AppendSeparator();
+		WriteColumn(Writer, MemoryPageColumn, *Node); Writer.AppendSeparator();
+		WriteColumn(Writer, SizeColumn, *Node); Writer.AppendSeparator();
+		WriteColumn(Writer, TagColumn, *Node); Writer.AppendSeparator();
+		WriteColumn(Writer, AssetColumn, *Node); Writer.AppendSeparator();
+		WriteColumn(Writer, ClassNameColumn, *Node); Writer.AppendSeparator();
+		WriteColumn(Writer, PackageColumn, *Node); Writer.AppendSeparator();
+		WriteColumn(Writer, AllocThreadColumn, *Node); Writer.AppendSeparator();
+		WriteColumn(Writer, FreeThreadColumn, *Node); Writer.AppendSeparator();
+		WriteColumn(Writer, AllocFunctionColumn, *Node); Writer.AppendSeparator();
+		WriteColumn(Writer, FreeFunctionColumn, *Node); Writer.AppendSeparator();
+		WriteColumn(Writer, AllocSourceFileColumn, *Node); Writer.AppendSeparator();
+		WriteColumn(Writer, FreeSourceFileColumn, *Node); Writer.AppendSeparator();
+		WriteCallstackColumn(Writer, *Node, true); Writer.AppendSeparator();
+		WriteCallstackColumn(Writer, *Node, false); Writer.AppendLineEnd();
 	}
 
-	ExportFileHandle->Flush();
+	Writer.Flush();
+	FileHandle->Flush();
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

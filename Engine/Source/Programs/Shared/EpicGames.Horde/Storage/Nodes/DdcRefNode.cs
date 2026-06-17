@@ -33,7 +33,7 @@ namespace EpicGames.Horde.Storage.Nodes
 		public DdcRefNode(IoHash rootHash)
 		{
 			RootHash = rootHash;
-			References = new List<IHashedBlobRef>();
+			References = [];
 		}
 
 		/// <summary>
@@ -42,13 +42,13 @@ namespace EpicGames.Horde.Storage.Nodes
 		public DdcRefNode(IoHash rootHash, IEnumerable<IHashedBlobRef> references)
 		{
 			RootHash = rootHash;
-			References = new List<IHashedBlobRef>(references);
+			References = [.. references];
 		}
 	}
 
 	class DdcRefNodeConverter : BlobConverter<DdcRefNode>
 	{
-		static readonly BlobType s_blobType = new BlobType(DdcRefNode.BlobTypeGuid, 1);
+		static readonly BlobType s_blobType = new(DdcRefNode.BlobTypeGuid, 1);
 
 		public override DdcRefNode Read(IBlobReader reader, BlobSerializerOptions options)
 		{

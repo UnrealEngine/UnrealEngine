@@ -4,13 +4,16 @@
 #include "HAL/PlatformApplicationMisc.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/ConfigCacheIni.h"
+#include "GenericPlatform/GenericApplicationMessageHandler.h"
 #include "GenericPlatform/InputDeviceMappingPolicy.h"
+#include "GenericPlatform/InputDeviceRegistry.h"
 
 ///////////////////////////////////////////////////////////////////////////
 // IPlatformInputDeviceMapper
 
 DEFINE_LOG_CATEGORY(LogInputDeviceMapper);
 
+IPlatformInputDeviceMapper::FOnInputDeviceHardwareInfoAvailable IPlatformInputDeviceMapper::OnInputDeviceHardwareInfoAvailable;
 IPlatformInputDeviceMapper::FOnUserInputDeviceConnectionChange IPlatformInputDeviceMapper::OnInputDeviceConnectionChange;
 IPlatformInputDeviceMapper::FOnUserInputDevicePairingChange IPlatformInputDeviceMapper::OnInputDevicePairingChange;
 
@@ -292,7 +295,7 @@ bool IPlatformInputDeviceMapper::Internal_SetInputDeviceConnectionState(FInputDe
 {
 	if (!DeviceId.IsValid())
 	{
-		UE_LOG(LogInputDeviceMapper, Error, TEXT("IPlatformInputDeviceMapper::Internal_SetInputDeviceConnectionState was called with an invalid DeviceId of '%d'"), DeviceId.GetId());
+		UE_LOGF(LogInputDeviceMapper, Error, "IPlatformInputDeviceMapper::Internal_SetInputDeviceConnectionState was called with an invalid DeviceId of '%d'", DeviceId.GetId());
 		return false;
 	}
 
@@ -337,7 +340,7 @@ bool IPlatformInputDeviceMapper::Internal_MapInputDeviceToUser(FInputDeviceId De
 {
 	if (!DeviceId.IsValid())
 	{
-		UE_LOG(LogInputDeviceMapper, Error, TEXT("IPlatformInputDeviceMapper::Internal_MapInputDeviceToUser was called with an invalid DeviceId of '%d'"), DeviceId.GetId());
+		UE_LOGF(LogInputDeviceMapper, Error, "IPlatformInputDeviceMapper::Internal_MapInputDeviceToUser was called with an invalid DeviceId of '%d'", DeviceId.GetId());
 		return false;
 	}
 
@@ -358,6 +361,39 @@ bool IPlatformInputDeviceMapper::Internal_MapInputDeviceToUser(FInputDeviceId De
 	FPlatformInputDeviceState& InputDeviceState = MappedInputDevices.FindOrAdd(DeviceId);
 	InputDeviceState.OwningPlatformUser = UserId;
 	InputDeviceState.ConnectionState = ConnectionState;
+
+#if 0	// todo_bh: Not sure if we actually need this here since we have updated all platforms already
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	// Forward compatibility for FInputDeviceScope with the newer FInputDeviceRegistry system. 
+	// If we have an input device scope, and there is not yet a device descriptor set for this device,
+	// then populate it with the FInputDeviceScope data if possible.
+	if (IsInGameThread())
+	{
+		if(!FInputDeviceRegistry::FindDescriptor(DeviceId).IsSet())
+		{
+			if (const FInputDeviceScope* Scope = FInputDeviceScope::GetCurrent())
+			{
+				UE_LOGF(LogInputDeviceMapper, Log, "Registering device based on the FInputDeviceScope %d", DeviceId.GetId());
+			
+				FInputDeviceRegistry::RegisterDevice(
+					FInputDeviceDescriptor
+					{
+						.HardwareDeviceHandle     = DeviceId,
+						.InputDeviceName          = Scope->InputDeviceName,
+						.HardwareDeviceIdentifier = FName(*Scope->HardwareDeviceIdentifier),
+					});
+			}
+		}	
+	}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+#endif
+
+	// If there is a valid FInputDeviceScope at the time of connection, or the device registry is aware of this device,
+	// then the hardware info is available.
+	if (FInputDeviceRegistry::FindDescriptor(DeviceId).IsSet())
+	{
+		OnInputDeviceHardwareInfoAvailable.Broadcast(ConnectionState, UserId, DeviceId);	
+	}
 	
 	// Broadcast delegates to let listeners know that the platform user has had an input device change
 	OnInputDeviceConnectionChange.Broadcast(ConnectionState, UserId, DeviceId);
@@ -369,13 +405,13 @@ bool IPlatformInputDeviceMapper::Internal_ChangeInputDeviceUserMapping(FInputDev
 {
 	if (!DeviceId.IsValid())
 	{
-		UE_LOG(LogInputDeviceMapper, Error, TEXT("IPlatformInputDeviceMapper::Internal_ChangeInputDeviceUserMapping was called with an invalid DeviceId of '%d'"), DeviceId.GetId());
+		UE_LOGF(LogInputDeviceMapper, Error, "IPlatformInputDeviceMapper::Internal_ChangeInputDeviceUserMapping was called with an invalid DeviceId of '%d'", DeviceId.GetId());
 		return false;
 	}
 
 	if (NewUserId == OldUserId)
 	{
-		UE_LOG(LogInputDeviceMapper, Log, TEXT("[%hs] DeviceId of '%d' is already mapped to platform user '%d'."), __func__, DeviceId.GetId(), OldUserId.GetInternalId());
+		UE_LOGF(LogInputDeviceMapper, Log, "[%s] DeviceId of '%d' is already mapped to platform user '%d'.", __func__, DeviceId.GetId(), OldUserId.GetInternalId());
 		return false;
 	}
 
@@ -390,7 +426,7 @@ bool IPlatformInputDeviceMapper::Internal_ChangeInputDeviceUserMapping(FInputDev
 	}
 	else
 	{
-		UE_LOG(LogInputDeviceMapper, Error, TEXT("IPlatformInputDeviceMapper::Internal_ChangeInputDeviceUserMapping: DeviceID '%d' is not mapped! Call Internal_MapInputDeviceToUser to map it to a user first!"), DeviceId.GetId());
+		UE_LOGF(LogInputDeviceMapper, Error, "IPlatformInputDeviceMapper::Internal_ChangeInputDeviceUserMapping: DeviceID '%d' is not mapped! Call Internal_MapInputDeviceToUser to map it to a user first!", DeviceId.GetId());
 		return false;
 	}
 
@@ -406,14 +442,14 @@ void IPlatformInputDeviceMapper::HandleInputDevicePolicyChanged(const EInputDevi
 {
 	if (NewPolicy == UE::Input::CachedDevicePolicy)
 	{
-		UE_LOG(LogInputDeviceMapper, Log, TEXT("[%hs] Device Mapping Policy is already set to '%s'..."),
+		UE_LOGF(LogInputDeviceMapper, Log, "[%s] Device Mapping Policy is already set to '%ls'...",
 			__func__,
 			*LexToString(UE::Input::CachedDevicePolicy));
 		
 		return;
 	}
 
-	UE_LOG(LogInputDeviceMapper, Log, TEXT("[%hs] Changing device mapping policy from '%s' to '%s'..."),
+	UE_LOGF(LogInputDeviceMapper, Log, "[%s] Changing device mapping policy from '%ls' to '%ls'...",
 		__func__,
 		*LexToString(UE::Input::CachedDevicePolicy),
 		*LexToString(NewPolicy));
@@ -740,7 +776,7 @@ FPlatformUserId FGenericPlatformInputDeviceMapper::AllocateNewUserId()
 
 	AllocatedPlatformUserIds.AddUnique(LastPlatformUserId);
 
-	UE_LOG(LogInputDeviceMapper, Log, TEXT("[%hs] Allocating a new PlatformUserId %d"), __func__, LastPlatformUserId.GetInternalId());
+	UE_LOGF(LogInputDeviceMapper, Log, "[%s] Allocating a new PlatformUserId %d", __func__, LastPlatformUserId.GetInternalId());
 
 	// We want to warn about this state happening, but not crash the application or anything. 
 	// Each platform has a specific number of platform users which can be signed on at any given time

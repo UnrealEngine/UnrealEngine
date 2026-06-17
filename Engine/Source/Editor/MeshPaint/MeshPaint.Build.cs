@@ -2,6 +2,7 @@
 
 using UnrealBuildTool;
 
+[SupportedTargetTypes(TargetType.Editor, TargetType.Program)]
 public class MeshPaint : ModuleRules
 {
     public MeshPaint(ReadOnlyTargetRules Target) : base(Target)

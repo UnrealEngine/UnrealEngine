@@ -20,7 +20,7 @@ namespace EpicGames.Horde.Issues.Handlers
 		const string ScopeName = "Scope";
 
 		readonly IssueHandlerContext _context;
-		readonly List<IssueEventGroup> _issues = new List<IssueEventGroup>();
+		readonly List<IssueEventGroup> _issues = [];
 
 		/// <inheritdoc/>
 		public override int Priority => 2;
@@ -69,7 +69,7 @@ namespace EpicGames.Horde.Issues.Handlers
 
 			if (TryGetHash(hashSource, out Md5Hash hash))
 			{
-				IssueEventGroup issue = new IssueEventGroup(fingerprintType, "{Severity} in {Meta:Node} - {Meta:Scope}", IssueChangeFilter.All);
+				IssueEventGroup issue = new(fingerprintType, "{Severity} in {Meta:Node} - {Meta:Scope}", IssueChangeFilter.All);
 				issue.Events.Add(logEvent);
 				issue.Keys.Add(IssueKey.FromHash(hash));
 				issue.Metadata.Add(NodeName, _context.NodeName);

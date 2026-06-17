@@ -37,7 +37,7 @@ class FSimpleMeshProcessingBaseOp : public FDynamicMeshOperator
 public:
 	UE_API FSimpleMeshProcessingBaseOp(const FDynamicMesh3* Mesh);
 
-	virtual ~FSimpleMeshProcessingBaseOp() {}
+	virtual ~FSimpleMeshProcessingBaseOp() = default;
 
 	// set ability on protected transform.
 	UE_API void SetTransform(const FTransformSRT3d& XForm);

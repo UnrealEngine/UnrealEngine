@@ -174,6 +174,10 @@
 #include "Subsystems/BrushEditingSubsystem.h"
 #include "EdMode.h"
 #include "LevelEditorSubsystem.h"
+#include "ActorFolders/TedsActorFolderUtils.h"
+#include "Elements/Actor/ActorElementData.h"
+#include "Elements/Component/ComponentElementData.h"
+#include "Elements/Framework/TypedElementCommonActions.h"
 
 #include "Serialization/StructuredArchive.h"
 #include "Serialization/Formatters/JsonArchiveInputFormatter.h"
@@ -218,6 +222,13 @@ namespace
 		int32 Num;
 		int32 Size;
 	};
+
+	TAutoConsoleVariable<bool> CVarCheckForWorldGCLeaksAreFatal(
+		TEXT("Editor.CheckForWorldGCLeaksAreFatal"),
+		true,
+		TEXT("If true, CheckForWorldGCLeaks() will cause a Fatal error if leaks are found. If false, it is an Error."),
+		ECVF_Default
+	);
 }
 
 /**
@@ -277,7 +288,7 @@ static int32 CleanBSPMaterials(UWorld* InWorld, bool bPreviewOnly, bool bLogBrus
 					NumRefrencesCleared++;
 					if ( bLogBrushes )
 					{
-						UE_LOG(LogEditorServer, Log, TEXT("Cleared %s:%s"), *Actor->GetPathName(), *ReferencedMaterial->GetPathName() );
+						UE_LOGF(LogEditorServer, Log, "Cleared %ls:%ls", *Actor->GetPathName(), *ReferencedMaterial->GetPathName() );
 					}
 					if ( !bPreviewOnly )
 					{
@@ -1248,7 +1259,7 @@ UTransactor* UEditorEngine::CreateTrans()
 		UndoBufferSize = 256;
 	}
 
-	UE_LOG(LogInit, Log, TEXT("Undo buffer set to %d MB"), UndoBufferSize);
+	UE_LOGF(LogInit, Log, "Undo buffer set to %d MB", UndoBufferSize);
 
 	UTransBuffer* TransBuffer = NewObject<UTransBuffer>();
 	TransBuffer->Initialize((SIZE_T)UndoBufferSize * 1024 * 1024);
@@ -1277,7 +1288,7 @@ void UEditorEngine::PostUndo(bool)
 					UClass* NewClass = OldClass->GetAuthoritativeClass();
 					if (!ensure(NewClass != OldClass))
 					{
-						UE_LOG(LogActor, Warning, TEXT("WARNING: %s is out of date and is the same as its AuthoritativeClass during PostUndo!"), *OldClass->GetName());
+						UE_LOGF(LogActor, Warning, "WARNING: %ls is out of date and is the same as its AuthoritativeClass during PostUndo!", *OldClass->GetName());
 					};
 
 					OldToNewClassMapToReinstance.Add(OldClass, NewClass);
@@ -1295,7 +1306,7 @@ void UEditorEngine::PostUndo(bool)
 bool UEditorEngine::UndoTransaction(bool bCanRedo)
 {
 	// make sure we're in a valid state to perform this
-	if (GIsSavingPackage || IsGarbageCollecting())
+	if (UE::IsSavingPackage() || IsGarbageCollecting())
 	{
 		return false;
 	}
@@ -1306,7 +1317,7 @@ bool UEditorEngine::UndoTransaction(bool bCanRedo)
 bool UEditorEngine::RedoTransaction()
 {
 	// make sure we're in a valid state to perform this
-	if (GIsSavingPackage || IsGarbageCollecting())
+	if (UE::IsSavingPackage() || IsGarbageCollecting())
 	{
 		return false;
 	}
@@ -1453,7 +1464,7 @@ bool UEditorEngine::Map_Rebuild(UWorld* InWorld, const TCHAR* Str, FOutputDevice
 	const int32 NumReferences = CleanBSPMaterials(InWorld, false, false);
 	if (NumReferences > 0)
 	{
-		UE_LOG(LogEditorServer, Log, TEXT("Cleared %d NULL BSP materials after rebuild."), NumReferences);
+		UE_LOGF(LogEditorServer, Log, "Cleared %d NULL BSP materials after rebuild.", NumReferences);
 	}
 
 	// Not all of our geometry is visible, so we need to make any that were not before hidden. If the geometry is new, it will also be made hidden.
@@ -1475,7 +1486,7 @@ void UEditorEngine::RebuildMap(UWorld* InWorld, EMapRebuildType RebuildType)
 
 	if ( InWorld->IsNavigationRebuilt() )
 	{
-		UE_LOG(LogEditorServer, Log, TEXT("Rebuildmap Clear paths rebuilt"));
+		UE_LOGF(LogEditorServer, Log, "Rebuildmap Clear paths rebuilt");
 	}
 
 	TSet<ULevel*> UpdatedLevels;
@@ -1935,12 +1946,21 @@ void UEditorEngine::CheckForWorldGCLeaks( UWorld* NewWorld, UPackage* WorldPacka
 
 	if (NumFailedToCleanup > 0)
 	{
-		UE_LOG(LogEditorServer, Fatal, TEXT("World Memory Leaks: %d leaks objects and packages. See The output above."), NumFailedToCleanup);
+		if (CVarCheckForWorldGCLeaksAreFatal.GetValueOnGameThread())
+		{
+			UE_LOGF(LogEditorServer, Fatal, "World Memory Leaks: %d leaks objects and packages. See The output above.", NumFailedToCleanup);
+		} 
+		else
+		{
+			UE_LOGF(LogEditorServer, Error, "World Memory Leaks: %d leaks objects and packages. See The output above.", NumFailedToCleanup);
+		}
 	}
 }
 
 void UEditorEngine::EditorDestroyWorld( FWorldContext & Context, const FText& CleanseText, UWorld* NewWorld )
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(UEditorEngine::EditorDestroyWorld);
+
 	if( FModuleManager::Get().IsModuleLoaded("LevelEditor") )
 	{
 		FLevelEditorModule& LevelEditor = FModuleManager::GetModuleChecked<FLevelEditorModule>("LevelEditor");
@@ -2333,7 +2353,7 @@ bool UEditorEngine::Map_Load(const TCHAR* Str, FOutputDevice& Ar)
 	{
 		UWorld* RetVal = nullptr;
 		TArray<UObject*> PotentialWorlds;
-		GetObjectsWithOuter(InOutPackage, PotentialWorlds, false);
+		GetObjectsWithOuter(InOutPackage, PotentialWorlds, EGetObjectsFlags::None);
 		for (auto ObjIt = PotentialWorlds.CreateConstIterator(); ObjIt; ++ObjIt)
 		{
 			RetVal = Cast<UWorld>(*ObjIt);
@@ -2521,7 +2541,7 @@ bool UEditorEngine::Map_Load(const TCHAR* Str, FOutputDevice& Ar)
 
 						if (NumFailedToCleanup > 0)
 						{
-							UE_LOG(LogEditorServer, Fatal, TEXT("World Memory Leaks: %d leaks objects and packages. See The output above."), NumFailedToCleanup);
+							UE_LOGF(LogEditorServer, Fatal, "World Memory Leaks: %d leaks objects and packages. See The output above.", NumFailedToCleanup);
 						}
 					}
 
@@ -2656,7 +2676,7 @@ bool UEditorEngine::Map_Load(const TCHAR* Str, FOutputDevice& Ar)
 					// We do not handle reinitializing. If the World was initialized during Load, we require that it is still fully initialized
 					// This should have been guaranteed by UWorld::KeepInitializedDuringLoadTag
 					check(World->IsInitialized());
-					World->ChangeFeatureLevel(FeatureLevel);
+					World->ShaderPlatformChanged(GShaderPlatformForFeatureLevel[FeatureLevel]);
 				}
 				else
 				{
@@ -2722,12 +2742,12 @@ bool UEditorEngine::Map_Load(const TCHAR* Str, FOutputDevice& Ar)
 						if( Actor->GetOutermost() == WorldPackage && !Context.World()->ContainsActor(Actor) && IsValidChecked(Actor)
 							&& !Actor->HasAnyFlags(RF_ArchetypeObject) )
 						{
-							UE_LOG(LogEditorServer, Log,  TEXT("Destroying orphan Actor: %s"), *Actor->GetName() );
+							UE_LOGF(LogEditorServer, Log,  "Destroying orphan Actor: %ls", *Actor->GetName() );
 							Actor->MarkAsGarbage();
 							Actor->MarkComponentsAsGarbage();
 						}
 					}
-					UE_LOG(LogEditorServer, Log,  TEXT("Finished looking for orphan Actors (%3.3lf secs)"), FPlatformTime::Seconds() - StartTime );
+					UE_LOGF(LogEditorServer, Log,  "Finished looking for orphan Actors (%3.3lf secs)", FPlatformTime::Seconds() - StartTime );
 
 					// Set Transactional flag.
 					for( FActorIterator It(Context.World()); It; ++It )
@@ -2810,7 +2830,7 @@ bool UEditorEngine::Map_Load(const TCHAR* Str, FOutputDevice& Ar)
 			}
 			else
 			{
-				UE_LOG(LogEditorServer, Warning, TEXT("%s"), *FString::Printf( TEXT("Can't find file '%s'"), *TempFname) );
+				UE_LOGF(LogEditorServer, Warning, "%ls", *FString::Printf( TEXT("Can't find file '%s'"), *TempFname) );
 			}
 		}
 		else
@@ -3684,7 +3704,15 @@ void UEditorEngine::PasteSelectedActorsFromClipboard( UWorld* InWorld, const FTe
 
 		for (FSelectionIterator It(GetSelectedActorIterator()); It; ++It)
 		{
-			if (ABrush* Brush = Cast<ABrush>(*It))
+			AActor* Actor = static_cast<AActor*>( *It );
+			
+			// If TypedElements copy paste for actors is enabled, the fixup happens in ULevelEditorCommonActions::PasteNormalizedElements
+			if (!TypedElementCommonActionsUtils::IsElementCopyAndPasteEnabled())
+			{
+				UE::Editor::DataStorage::ActorFolders::FixupActorPostDuplicate(Actor);
+			}
+			
+			if (ABrush* Brush = Cast<ABrush>(Actor))
 			{
 				if (Brush->IsStaticBrush())
 				{
@@ -3726,9 +3754,11 @@ namespace
 }
 
 
-void UEditorEngine::SetPropertyColorationTarget(UWorld* InWorld, const FString& PropertyValue, FProperty* Property, UClass* CommonBaseClass, TSharedRef<FEditPropertyChain>* PropertyChain)
+void UEditorEngine::SetPropertyColorationTarget(UWorld* InWorld, const FString& PropertyValue, FProperty* Property, UClass* CommonBaseClass, TSharedRef<FEditPropertyChain>* PropertyChain, bool bSelectActors /*=false*/)
 {
-	if ( GPropertyColorationProperty != Property ||
+
+	if (bSelectActors ||
+		GPropertyColorationProperty != Property ||
 		GPropertyColorationClass != CommonBaseClass ||
 		!!GPropertyColorationChain != !!PropertyChain ||
 		GPropertyColorationValue != PropertyValue )
@@ -3745,9 +3775,34 @@ void UEditorEngine::SetPropertyColorationTarget(UWorld* InWorld, const FString& 
 		{
 			GPropertyColorationChain = new TSharedRef<FEditPropertyChain>(*PropertyChain);
 			GbColorationClassIsActor = GPropertyColorationClass && GPropertyColorationClass->IsChildOf(AActor::StaticClass());
-			GbColorationPropertyIsObjectProperty = CastField<FObjectPropertyBase>(GPropertyColorationProperty) != NULL;
+			GbColorationPropertyIsObjectProperty = CastField<FObjectPropertyBase>(GPropertyColorationProperty) != nullptr;
 
+
+			TArray<AActor*> Actors;
+			if (bSelectActors)
+			{
+				GPropertyColorationActorCollector = &Actors;
+			}
+			
 			FActorPrimitiveColorHandler::Get().RefreshPrimitiveColorHandler(TEXT("PropertyColor"), InWorld);
+
+			if (bSelectActors)
+			{
+				GPropertyColorationActorCollector = nullptr;
+
+				const FScopedTransaction Transaction(NSLOCTEXT("PropertyColor", "SelectByPropertyColor", "Select by Property Color"));
+				USelection* SelectedActors = GetSelectedActors();
+				SelectedActors->BeginBatchSelectOperation();
+				SelectedActors->Modify();
+				SelectNone(false, true);
+				for (int32 ActorIndex = 0; ActorIndex < Actors.Num(); ++ActorIndex)
+				{
+					AActor* Actor = Actors[ActorIndex];
+					SelectActor(Actor, true, false);
+				}
+				SelectedActors->EndBatchSelectOperation();
+				NoteSelectionChange();
+			}
 		}
 
 		RedrawLevelEditingViewports();
@@ -3760,14 +3815,13 @@ bool UEditorEngine::GetPropertyColorationMatch(UObject* Object)
 	if (GPropertyColorationChain)
 	{
 		UObject* MatchingBase = NULL;
-		AActor* Owner = NULL;
+		AActor* Actor = NULL;
 		if ( Object->IsA(GPropertyColorationClass) )
 		{
 			// The querying object matches the coloration class.
 			MatchingBase = Object;
 		}
-		else
-		{
+		else {
 			// If the coloration class is an actor, check if the querying object is a component.
 			// If so, compare the class of the component's owner against the coloration class.
 			if ( GbColorationClassIsActor )
@@ -3775,10 +3829,10 @@ bool UEditorEngine::GetPropertyColorationMatch(UObject* Object)
 				UActorComponent* ActorComponent = Cast<UActorComponent>( Object );
 				if ( ActorComponent )
 				{
-					Owner = ActorComponent->GetOwner();
-					if ( Owner && Owner->IsA( GPropertyColorationClass ) )
+					Actor = ActorComponent->GetOwner();
+					if (Actor && Actor->IsA( GPropertyColorationClass ) )
 					{
-						MatchingBase = Owner;
+						MatchingBase = Actor;
 					}
 				}
 			}
@@ -3825,9 +3879,13 @@ bool UEditorEngine::GetPropertyColorationMatch(UObject* Object)
 					bResult  = true;
 
 					// Collect actor references.
-					if ( GPropertyColorationActorCollector && Owner )
+					if (Actor == NULL)
 					{
-						GPropertyColorationActorCollector->AddUnique( Owner );
+						Actor = Cast<AActor>(Object);
+					}
+					if (GPropertyColorationActorCollector && Actor)
+					{
+						GPropertyColorationActorCollector->AddUnique(Actor);
 					}
 				}
 			}
@@ -3836,29 +3894,31 @@ bool UEditorEngine::GetPropertyColorationMatch(UObject* Object)
 	return bResult;
 }
 
-
-void UEditorEngine::SelectByPropertyColoration(UWorld* InWorld)
+bool UEditorEngine::IsPropertyColorationModeActive()
 {
-	TArray<AActor*> Actors;
-	GPropertyColorationActorCollector = &Actors;
-	InWorld->UpdateWorldComponents( false, false );
-	GPropertyColorationActorCollector = NULL;
-
-	if ( Actors.Num() > 0 )
+	if (const FViewport* ActiveViewport = GetActiveViewport())
 	{
-		const FScopedTransaction Transaction( NSLOCTEXT("UnrealEd", "SelectByProperty", "Select by Property") );
-		USelection* SelectedActors = GetSelectedActors();
-		SelectedActors->BeginBatchSelectOperation();
-		SelectedActors->Modify();
-		SelectNone( false, true );
-		for ( int32 ActorIndex = 0 ; ActorIndex < Actors.Num() ; ++ActorIndex )
+		for (const TArray<FLevelEditorViewportClient*>& ViewportClients = GetLevelViewportClients(); 
+			const FLevelEditorViewportClient* ViewportClient : ViewportClients)
 		{
-			AActor* Actor = Actors[ActorIndex];
-			SelectActor( Actor, true, false );
+			if (ViewportClient == nullptr)
+			{
+				continue;
+			}
+			if (const FViewport* Viewport = ViewportClient->Viewport)
+			{
+				if (Viewport == ActiveViewport)
+				{
+					if (ViewportClient->GetViewMode() == VMI_VisualizeActorColoration)
+					{
+						return true;
+					}
+				}
+			}
 		}
-		SelectedActors->EndBatchSelectOperation();
-		NoteSelectionChange();
 	}
+	
+	return false;
 }
 
 
@@ -3915,7 +3975,7 @@ bool UEditorEngine::Map_Check( UWorld* InWorld, const TCHAR* Str, FOutputDevice&
 						// If it has any and they aren't loaded flag a warning to the user
 						if (SubLevelStreaming && SubLevelStreaming->GetLoadedLevel() == nullptr)
 						{
-							UE_LOG(LogEditorServer, Warning, TEXT("%s contains streaming level '%s' which isn't loaded."), *SubLevelWorldSettings->GetName(), *SubLevelStreaming->GetWorldAssetPackageName());
+							UE_LOGF(LogEditorServer, Warning, "%ls contains streaming level '%ls' which isn't loaded.", *SubLevelWorldSettings->GetName(), *SubLevelStreaming->GetWorldAssetPackageName());
 						}
 					}
 				}
@@ -4748,7 +4808,89 @@ void UEditorEngine::MoveViewportCamerasToActor(const TArray<AActor*> &Actors, bo
 	MoveViewportCamerasToActor( Actors, TArray<UPrimitiveComponent*>(), bActiveViewportOnly );
 }
 
-void UEditorEngine::MoveViewportCamerasToActor(const TArray<AActor*> &Actors, const TArray<UPrimitiveComponent*>& Components, bool bActiveViewportOnly)
+#if WITH_EDITORONLY_DATA
+
+namespace UE::EditorEngine::Private
+{
+	// For components with an active deformer graph the true world-space vertex positions live in a GPU buffer
+	// and are not yet reflected in PrimitiveComponent::Bounds. Request an async readback for each and defer the camera movement until all results
+	// have been computed. InInitialBox already contains the non-deformer bounds.
+	
+	void DeferDeformedMeshesFocus(
+		const TSet<USkinnedMeshComponent*>& InDeformedMeshes,
+		const FBox& InInitialBox,
+		TFunction<void(const FBox&)>&& InFocusFunction)
+	{
+		if (InDeformedMeshes.IsEmpty())
+		{
+			return;
+		}
+		
+		struct FPendingFocusState
+		{
+			FPendingFocusState(const int32 NumDeformedMeshes, const FBox& InBox)
+				: NumPendingMeshes(NumDeformedMeshes)
+				, Box(InBox)
+			{}
+			
+			int32 NumPendingMeshes = 0;			
+			FBox Box{ ForceInit };
+			FCriticalSection Mutex;
+		};
+		TSharedRef<FPendingFocusState> State = MakeShared<FPendingFocusState>(InDeformedMeshes.Num(), InInitialBox);
+
+		for (USkinnedMeshComponent* DeformedMeshComponent : InDeformedMeshes)
+		{
+			TUniquePtr<FMeshDeformerGeometryReadbackRequest> Request = MakeUnique<FMeshDeformerGeometryReadbackRequest>();
+			
+			
+			Request->VertexDataArraysCallback_AnyThread =
+				[WeakComp = TWeakObjectPtr<USkinnedMeshComponent>(DeformedMeshComponent), State, InFocusFunction]
+				(const FMeshDeformerGeometryReadbackVertexDataArrays& Data)
+					{
+						FBox ComponentBox(ForceInit);
+						if (USkinnedMeshComponent* DeformedMeshComponent = WeakComp.Get())
+						{
+							if (!Data.Positions.IsEmpty())
+							{
+								const FTransform& Transform = DeformedMeshComponent->GetComponentTransform();
+								for (const FVector3f& Pos : Data.Positions)
+								{
+									ComponentBox += Transform.TransformPosition(FVector(Pos));
+								}
+							}
+							else
+							{
+								ComponentBox = DeformedMeshComponent->Bounds.GetBox();
+							}
+						}
+
+						bool bLast = false;
+						FBox FinalBox(ForceInit);
+						{
+							FScopeLock Lock(&State->Mutex);
+							State->Box += ComponentBox;
+							bLast = (--State->NumPendingMeshes == 0);
+							FinalBox = State->Box;
+						}
+
+						if (bLast)
+						{
+							AsyncTask(ENamedThreads::GameThread, [InFocusFunction, FinalBox]()
+							{
+								InFocusFunction(FinalBox);
+							});
+						}
+					};
+
+				DeformedMeshComponent->RequestReadbackRenderGeometry(MoveTemp(Request));
+			}
+		}
+	}
+
+#endif
+
+void UEditorEngine::MoveViewportCamerasToActor(const TArray<AActor*>& Actors, const TArray<UPrimitiveComponent*>& Components, bool bActiveViewportOnly)
 {
 	if( Actors.Num() == 0 && Components.Num() == 0 )
 	{
@@ -4770,6 +4912,24 @@ void UEditorEngine::MoveViewportCamerasToActor(const TArray<AActor*> &Actors, co
 	// Create a bounding volume of all of the selected actors.
 	FBox BoundingBox(ForceInit);
 
+	// Skeletal mesh components deformed via a deformer graph report bounds derived from bone transforms only, the GPU-displaced vertex positions
+	// are not reflected in Bounds yet. Collect them separately so we can issue an async GPU readback after the loop.
+#if WITH_EDITORONLY_DATA
+	TSet<USkinnedMeshComponent*> DeformedComponents;
+	auto ShouldDeferFocus = [&DeformedComponents](UPrimitiveComponent* PrimitiveComponent)
+	{
+		USkinnedMeshComponent* SkinnedMeshComponent = Cast<USkinnedMeshComponent>(PrimitiveComponent);
+		if ( SkinnedMeshComponent && SkinnedMeshComponent->HasMeshDeformer())
+		{
+			DeformedComponents.Add(SkinnedMeshComponent);
+			return true;
+		}
+		return false;
+	};
+#else
+	auto ShouldDeferFocus = [](UPrimitiveComponent* PrimitiveComponent) { return false; }
+#endif
+
 	if( Components.Num() > 0 )
 	{
 		// First look at components
@@ -4787,9 +4947,11 @@ void UEditorEngine::MoveViewportCamerasToActor(const TArray<AActor*> &Actors, co
 
 				if(!bIgnore && PrimitiveComponent->IsRegistered())
 				{
-					BoundingBox += PrimitiveComponent->Bounds.GetBox();
+					if (!ShouldDeferFocus(PrimitiveComponent))
+					{
+						BoundingBox += PrimitiveComponent->Bounds.GetBox();
+					}
 				}
-
 			}
 		}
 	}
@@ -4838,14 +5000,17 @@ void UEditorEngine::MoveViewportCamerasToActor(const TArray<AActor*> &Actors, co
 
 								if (!bIgnore)
 								{
-									FBox LocalBox(ForceInit);
-									if (GLevelEditorModeTools().ComputeBoundingBoxForViewportFocus(AlignActor, PrimitiveComponent, LocalBox))
+									if (!ShouldDeferFocus(PrimitiveComponent))
 									{
-										BoundingBox += LocalBox;
-									}
-									else
-									{
-										BoundingBox += PrimitiveComponent->Bounds.GetBox();
+										FBox LocalBox(ForceInit);
+										if (GLevelEditorModeTools().ComputeBoundingBoxForViewportFocus(AlignActor, PrimitiveComponent, LocalBox))
+										{
+											BoundingBox += LocalBox;
+										}
+										else
+										{
+											BoundingBox += PrimitiveComponent->Bounds.GetBox();
+										}
 									}
 
 									bHasAtLeastOnePrimitiveComponent = true;
@@ -4863,8 +5028,6 @@ void UEditorEngine::MoveViewportCamerasToActor(const TArray<AActor*> &Actors, co
 			}
 		}
 	}
-
-	MoveViewportCamerasToBox(BoundingBox, bActiveViewportOnly);
 
 	// Warn the user with a suppressable dialog if they attempted to zoom to actors that are in an invisible level
 	if ( InvisLevelActors.Num() > 0 )
@@ -4884,6 +5047,19 @@ void UEditorEngine::MoveViewportCamerasToActor(const TArray<AActor*> &Actors, co
 		InvisLevelActorWarning.ShowModal();
 	}
 
+#if WITH_EDITORONLY_DATA
+	if (!DeformedComponents.IsEmpty())
+	{
+		UE::EditorEngine::Private::DeferDeformedMeshesFocus(DeformedComponents, BoundingBox, [this, bActiveViewportOnly, Actors](const FBox& FinalBox)
+		{
+			MoveViewportCamerasToBox(FinalBox, bActiveViewportOnly);
+			FEditorDelegates::OnFocusViewportOnActors.Broadcast(Actors);
+		});
+		return;
+	}
+#endif // WITH_EDITORONLY_DATA
+
+	MoveViewportCamerasToBox(BoundingBox, bActiveViewportOnly);
 	// Notify 'focus on actors' delegate
 	FEditorDelegates::OnFocusViewportOnActors.Broadcast(Actors);
 }
@@ -4927,7 +5103,8 @@ void UEditorEngine::MoveViewportCamerasToElement(const UTypedElementSelectionSet
 		return;
 	}
 
-	// Create a bounding volume of all of the selected elements.
+	// GetFocusBounds now returns false for any USkinnedMeshComponent that has an active deformer graph. BoundingBox therefore contains only the
+	// correctly-bounded non-deformer primitives.
 	FBox BoundingBox(ForceInit);
 
 	FTypedElementListConstRef ElementsToView = SelectionSet->GetNormalizedElementList(SelectionSet->GetElementList(), FTypedElementSelectionNormalizationOptions());
@@ -4953,6 +5130,48 @@ void UEditorEngine::MoveViewportCamerasToElement(const UTypedElementSelectionSet
 		}
 	}
 
+#if WITH_EDITORONLY_DATA
+	// Skeletal mesh components deformed via a deformer graph report bounds derived from bone transforms only, the GPU-displaced vertex positions
+	// are not reflected in Bounds yet. Collect them separately so we can issue an async GPU readback after the loop.
+	TSet<USkinnedMeshComponent*> DeformedComponents;
+
+	ElementsToView->ForEachElementHandle( [&DeformedComponents](const FTypedElementHandle& InHandle)
+    {
+		constexpr bool bSilent = true;
+	    if (AActor* Actor = ActorElementDataUtil::GetActorFromHandle(InHandle, bSilent))
+	    {
+		    TInlineComponentArray<USkinnedMeshComponent*> SkinnedMeshComponents(Actor);
+		    for (USkinnedMeshComponent* SkinnedMeshComponent : SkinnedMeshComponents)
+		    {
+			    if (SkinnedMeshComponent && SkinnedMeshComponent->HasMeshDeformer())
+			    {
+				    DeformedComponents.Add(SkinnedMeshComponent);
+			    }
+		    }
+	    }
+	    else if (UActorComponent* Component = ComponentElementDataUtil::GetComponentFromHandle(InHandle, bSilent))
+	    {
+		    if (USkinnedMeshComponent* SkinnedMeshComponent = Cast<USkinnedMeshComponent>(Component))
+		    {
+			    if (SkinnedMeshComponent->HasMeshDeformer())
+			    {
+				    DeformedComponents.Add(SkinnedMeshComponent);
+			    }
+		    }
+	    }
+	    return true;
+    });
+
+	if (!DeformedComponents.IsEmpty())
+	{
+		UE::EditorEngine::Private::DeferDeformedMeshesFocus(DeformedComponents, BoundingBox, [this, bActiveViewportOnly](const FBox& FinalBox)
+		{
+			MoveViewportCamerasToBox(FinalBox, bActiveViewportOnly);
+		});
+		return;
+	}
+#endif // WITH_EDITORONLY_DATA
+	
 	MoveViewportCamerasToBox(BoundingBox, bActiveViewportOnly);
 }
 
@@ -5345,10 +5564,9 @@ void UEditorEngine::BroadcastPostUndoRedo(const FTransactionContext& UndoContext
 
 	// Note that we use a copy here as clients can register/unregister with the undo system while in PostUndo()/PostRedo()
 	// which modifies UndoClients during the loop. This can cause an infinite loop where the iterator never finishes.
-	InflightUndoClients = UndoClients;
-	for (auto UndoIt = InflightUndoClients.CreateConstIterator(); UndoIt; ++UndoIt)
+	InflightUndoClients = UndoClients.Array();
+	for (FEditorUndoClient* Client : InflightUndoClients)
 	{
-		FEditorUndoClient* Client = *UndoIt;
 		if (Client && Client->MatchesContext(UndoContext, CurrentUndoRedoContext->TransactionObjects))
 		{
 			if (bWasUndo)
@@ -5372,7 +5590,7 @@ void UEditorEngine::BroadcastPostUndoRedo(const FTransactionContext& UndoContext
 bool UEditorEngine::Exec_Particle(const TCHAR* Str, FOutputDevice& Ar)
 {
 	bool bHandled = false;
-	UE_LOG(LogEditorServer, Log, TEXT("Exec Particle!"));
+	UE_LOGF(LogEditorServer, Log, "Exec Particle!");
 
 	// Store off the input string here, as it is adjusted by subsequent parsing commands...
 	const TCHAR* InputStr = Str;
@@ -5419,7 +5637,7 @@ void UEditorEngine::ExecFile( UWorld* InWorld, const TCHAR* InFilename, FOutputD
 	FString FileTextContents;
 	if( FFileHelper::LoadFileToString( FileTextContents, InFilename ) )
 	{
-		UE_LOG(LogEditorServer, Log,  TEXT( "Execing file: %s..." ), InFilename );
+		UE_LOGF(LogEditorServer, Log,  "Execing file: %ls...", InFilename );
 
 		const TCHAR* FileString = *FileTextContents;
 		FString LineString;
@@ -5456,9 +5674,9 @@ bool FixUpBadAnimNotifiers()
 				if (AnimSeq->Notifies[I].Notify && AnimSeq->Notifies[I].Notify->GetOuter()!=AnimSeq)
 				{
 					// fix animnotifiers
-					UE_LOG(LogEditorServer, Log, TEXT("Animation[%s] Notifier[%s:%d] is being fixed (Current Outer:%s)"), *AnimSeq->GetName(), *AnimSeq->Notifies[I].Notify->GetName(), I, *AnimSeq->Notifies[I].Notify->GetOuter()->GetName());
+					UE_LOGF(LogEditorServer, Log, "Animation[%ls] Notifier[%ls:%d] is being fixed (Current Outer:%ls)", *AnimSeq->GetName(), *AnimSeq->Notifies[I].Notify->GetName(), I, *AnimSeq->Notifies[I].Notify->GetOuter()->GetName());
 					AnimSeq->Notifies[I].Notify = NewObject<UAnimNotify>(AnimSeq, AnimSeq->Notifies[I].Notify->GetClass(), NAME_None, RF_NoFlags, AnimSeq->Notifies[I].Notify);
-					UE_LOG(LogEditorServer, Log, TEXT("After fixed (Current Outer:%s)"), *AnimSeq->Notifies[I].Notify->GetOuter()->GetName());
+					UE_LOGF(LogEditorServer, Log, "After fixed (Current Outer:%ls)", *AnimSeq->Notifies[I].Notify->GetOuter()->GetName());
 					AnimSeq->MarkPackageDirty();
 				}
 			}
@@ -5491,7 +5709,7 @@ void ListMapPackageDependencies(const TCHAR* InStr)
 			bResave = true;
 		}
 	}
-	UE_LOG(LogEditorServer, Warning, TEXT("Listing MAP package dependencies%s%s"),
+	UE_LOGF(LogEditorServer, Warning, "Listing MAP package dependencies%ls%ls",
 		bTexturesOnly ? TEXT(" with TEXTURES") : TEXT(""),
 		bResave ? TEXT(" RESAVE") : TEXT(""));
 
@@ -5501,7 +5719,7 @@ void ListMapPackageDependencies(const TCHAR* InStr)
 		ULevel* Level = *LevelIt;
 		UPackage* LevelPackage = Level->GetOutermost();
 		FString LevelPackageName = LevelPackage->GetName();
-		UE_LOG(LogEditorServer, Warning, TEXT("\tFound level %s - %s"), *Level->GetPathName(), *LevelPackageName);
+		UE_LOGF(LogEditorServer, Warning, "\tFound level %ls - %ls", *Level->GetPathName(), *LevelPackageName);
 
 		if (LevelPackageName.StartsWith(TEXT("/Temp/Untitled")) == false)
 		{
@@ -5514,11 +5732,11 @@ void ListMapPackageDependencies(const TCHAR* InStr)
 	{
 		UPackage* ProcessingPackage = PackagesToProcess[PkgIdx];
 		FString ProcessingPackageName = ProcessingPackage->GetName();
-		UE_LOG(LogEditorServer, Warning, TEXT("Processing package %s..."), *ProcessingPackageName);
+		UE_LOGF(LogEditorServer, Warning, "Processing package %ls...", *ProcessingPackageName);
 		if (ProcessingPackage->IsDirty() == true)
 		{
-			UE_LOG(LogEditorServer, Warning, TEXT("\tPackage is dirty so results may not contain all references!"));
-			UE_LOG(LogEditorServer, Warning, TEXT("\tResave packages and run again to ensure accurate results."));
+			UE_LOGF(LogEditorServer, Warning, "\tPackage is dirty so results may not contain all references!");
+			UE_LOGF(LogEditorServer, Warning, "\tResave packages and run again to ensure accurate results.");
 		}
 
 		auto Linker = ProcessingPackage->GetLinker();
@@ -5547,7 +5765,7 @@ void ListMapPackageDependencies(const TCHAR* InStr)
 		}
 		else
 		{
-			UE_LOG(LogEditorServer, Warning, TEXT("\t\tCouldn't get package linker. Skipping..."));
+			UE_LOGF(LogEditorServer, Warning, "\t\tCouldn't get package linker. Skipping...");
 		}
 	}
 
@@ -5572,7 +5790,7 @@ void ListMapPackageDependencies(const TCHAR* InStr)
 					FPackagePath PackagePath;
 					if (!FPackagePath::TryFromPackageName(RefdPkgName, PackagePath))
 					{
-						UE_LOG(LogEditorServer, Warning, TEXT("Invalid PackageName \"%s\""), *RefdPkgName);
+						UE_LOGF(LogEditorServer, Warning, "Invalid PackageName \"%ls\"", *RefdPkgName);
 					}
 					else
 					{
@@ -5601,12 +5819,12 @@ void ListMapPackageDependencies(const TCHAR* InStr)
 		ReferencedPackages = ReferencedPackagesWithTextures;
 	}
 
-	UE_LOG(LogEditorServer, Warning, TEXT("--------------------------------------------------------------------------------"));
-	UE_LOG(LogEditorServer, Warning, TEXT("Referenced packages%s..."),
+	UE_LOGF(LogEditorServer, Warning, "--------------------------------------------------------------------------------");
+	UE_LOGF(LogEditorServer, Warning, "Referenced packages%ls...",
 		bTexturesOnly ? TEXT(" (containing Textures)") : TEXT(""));
 	for (TMap<FString,bool>::TIterator PkgIt(ReferencedPackages); PkgIt; ++PkgIt)
 	{
-		UE_LOG(LogEditorServer, Warning, TEXT("\t%s"), *(PkgIt.Key()));
+		UE_LOGF(LogEditorServer, Warning, "\t%ls", *(PkgIt.Key()));
 	}
 }
 
@@ -5622,7 +5840,7 @@ bool UEditorEngine::Exec_Editor( UWorld* InWorld, const TCHAR* Stream, FOutputDe
 	{
 		FCString::Strcat( ErrorTemp, Stream );
 		DEFINE_LOG_CATEGORY_STATIC(Cmd, All, All);
-		UE_LOG(Cmd, Log, TEXT("%s"), Stream );
+		UE_LOGF(Cmd, Log, "%ls", Stream );
 	}
 
 	GStream = Stream;
@@ -6275,24 +6493,24 @@ bool UEditorEngine::HandleSwarmDistributionCommand( const TCHAR* Str, FOutputDev
 {
 	extern FSwarmDebugOptions GSwarmDebugOptions;
 	GSwarmDebugOptions.bDistributionEnabled = !GSwarmDebugOptions.bDistributionEnabled;
-	UE_LOG(LogEditorServer, Log, TEXT("Swarm Distribution Mode: %s"), GSwarmDebugOptions.bDistributionEnabled ? TEXT("true (Jobs will be distributed)") : TEXT("false (Jobs will be local only)"));
+	UE_LOGF(LogEditorServer, Log, "Swarm Distribution Mode: %ls", GSwarmDebugOptions.bDistributionEnabled ? TEXT("true (Jobs will be distributed)") : TEXT("false (Jobs will be local only)"));
 	return true;
 }
 
 bool UEditorEngine::HandleLightmassImmediateImportCommand( const TCHAR* Str, FOutputDevice& Ar )
 {
 	GLightmassDebugOptions.bUseImmediateImport = !GLightmassDebugOptions.bUseImmediateImport;
-	UE_LOG(LogEditorServer, Log, TEXT("Lightmass Immediate Import will be %s"), GLightmassDebugOptions.bUseImmediateImport ? TEXT("ENABLED") : TEXT("DISABLED"));
+	UE_LOGF(LogEditorServer, Log, "Lightmass Immediate Import will be %ls", GLightmassDebugOptions.bUseImmediateImport ? TEXT("ENABLED") : TEXT("DISABLED"));
 	return true;
 }
 
 bool UEditorEngine::HandleLightmassImmediateProcessCommand( const TCHAR* Str, FOutputDevice& Ar )
 {
 	GLightmassDebugOptions.bImmediateProcessMappings = !GLightmassDebugOptions.bImmediateProcessMappings;
-	UE_LOG(LogEditorServer, Log, TEXT("Lightmass Immediate Process will be %s"), GLightmassDebugOptions.bImmediateProcessMappings ? TEXT("ENABLED") : TEXT("DISABLED"));
+	UE_LOGF(LogEditorServer, Log, "Lightmass Immediate Process will be %ls", GLightmassDebugOptions.bImmediateProcessMappings ? TEXT("ENABLED") : TEXT("DISABLED"));
 	if ((GLightmassDebugOptions.bImmediateProcessMappings == true) && (GLightmassDebugOptions.bUseImmediateImport == false))
 	{
-		UE_LOG(LogEditorServer, Log, TEXT("\tLightmass Immediate Import needs to be enabled for this to matter..."));
+		UE_LOGF(LogEditorServer, Log, "\tLightmass Immediate Import needs to be enabled for this to matter...");
 	}
 	return true;
 }
@@ -6300,27 +6518,27 @@ bool UEditorEngine::HandleLightmassImmediateProcessCommand( const TCHAR* Str, FO
 bool UEditorEngine::HandleLightmassSortCommand( const TCHAR* Str, FOutputDevice& Ar )
 {
 	GLightmassDebugOptions.bSortMappings = !GLightmassDebugOptions.bSortMappings;
-	UE_LOG(LogEditorServer, Log, TEXT("Lightmass Sorting is now %s"), GLightmassDebugOptions.bSortMappings ? TEXT("ENABLED") : TEXT("DISABLED"));
+	UE_LOGF(LogEditorServer, Log, "Lightmass Sorting is now %ls", GLightmassDebugOptions.bSortMappings ? TEXT("ENABLED") : TEXT("DISABLED"));
 	return true;
 }
 bool UEditorEngine::HandleLightmassDebugMaterialCommand( const TCHAR* Str, FOutputDevice& Ar )
 {
 	GLightmassDebugOptions.bDebugMaterials = !GLightmassDebugOptions.bDebugMaterials;
-	UE_LOG(LogEditorServer, Log, TEXT("Lightmass Dump Materials is now %s"), GLightmassDebugOptions.bDebugMaterials ? TEXT("ENABLED") : TEXT("DISABLED"));
+	UE_LOGF(LogEditorServer, Log, "Lightmass Dump Materials is now %ls", GLightmassDebugOptions.bDebugMaterials ? TEXT("ENABLED") : TEXT("DISABLED"));
 	return true;
 }
 
 bool UEditorEngine::HandleLightmassPaddingCommand( const TCHAR* Str, FOutputDevice& Ar )
 {
 	GLightmassDebugOptions.bPadMappings = !GLightmassDebugOptions.bPadMappings;
-	UE_LOG(LogEditorServer, Log, TEXT("Lightmass Mapping Padding is now %s"), GLightmassDebugOptions.bPadMappings ? TEXT("ENABLED") : TEXT("DISABLED"));
+	UE_LOGF(LogEditorServer, Log, "Lightmass Mapping Padding is now %ls", GLightmassDebugOptions.bPadMappings ? TEXT("ENABLED") : TEXT("DISABLED"));
 	return true;
 }
 
 bool UEditorEngine::HandleLightmassDebugPaddingCommand( const TCHAR* Str, FOutputDevice& Ar )
 {
 	GLightmassDebugOptions.bDebugPaddings = !GLightmassDebugOptions.bDebugPaddings;
-	UE_LOG(LogEditorServer, Log, TEXT("Lightmass Mapping Debug Padding is now %s"), GLightmassDebugOptions.bDebugPaddings ? TEXT("ENABLED") : TEXT("DISABLED"));
+	UE_LOGF(LogEditorServer, Log, "Lightmass Mapping Debug Padding is now %ls", GLightmassDebugOptions.bDebugPaddings ? TEXT("ENABLED") : TEXT("DISABLED"));
 	return true;
 }
 
@@ -6328,9 +6546,9 @@ bool UEditorEngine::HandleLightmassProfileCommand( const TCHAR* Str, FOutputDevi
 {
 	GLightmassDebugOptions.bUseImmediateImport = false;
 	GLightmassDebugOptions.bImmediateProcessMappings = false;
-	UE_LOG(LogEditorServer, Log, TEXT("Lightmass Profiling mode is ENABLED"));
-	UE_LOG(LogEditorServer, Log, TEXT("\tLightmass ImmediateImport mode is DISABLED"));
-	UE_LOG(LogEditorServer, Log, TEXT("\tLightmass ImmediateProcess mode is DISABLED"));
+	UE_LOGF(LogEditorServer, Log, "Lightmass Profiling mode is ENABLED");
+	UE_LOGF(LogEditorServer, Log, "\tLightmass ImmediateImport mode is DISABLED");
+	UE_LOGF(LogEditorServer, Log, "\tLightmass ImmediateProcess mode is DISABLED");
 	return true;
 }
 
@@ -6358,7 +6576,7 @@ bool UEditorEngine::HandleDumpPublicCommand( const TCHAR* Str, FOutputDevice& Ar
 		UObject* Obj = *It;
 		if(Obj && IsInALevel(Obj) && Obj->HasAnyFlags(RF_Public))
 		{
-			UE_LOG(LogEditorServer, Log,  TEXT("--%s"), *(Obj->GetFullName()) );
+			UE_LOGF(LogEditorServer, Log,  "--%ls", *(Obj->GetFullName()) );
 		}
 	}
 	return true;
@@ -6386,7 +6604,7 @@ bool UEditorEngine::HandleBugItCommand(const TCHAR* Str, FOutputDevice& Ar)
 		FRotator ViewRotation = GCurrentLevelEditingViewportClient->GetViewRotation();
 
 		FString GoString = FString::Printf(TEXT("BugItGo %f %f %f %f %f %f"), ViewLocation.X, ViewLocation.Y, ViewLocation.Z, ViewRotation.Pitch, ViewRotation.Yaw, ViewRotation.Roll);
-		UE_LOG(LogEditorServer, Log, TEXT("%s"), *GoString);
+		UE_LOGF(LogEditorServer, Log, "%ls", *GoString);
 
 		FPlatformApplicationMisc::ClipboardCopy(*GoString);
 
@@ -6464,7 +6682,7 @@ bool UEditorEngine::HandleTagSoundsCommand( const TCHAR* Str, FOutputDevice& Ar 
 		const SIZE_T Size = Wave->GetResourceSizeBytes(EResourceSizeMode::Exclusive);
 		TotalSize += Size;
 	}
-	UE_LOG(LogEditorServer, Log,  TEXT("Marked %i sounds %10.2fMB"), NumObjects, ((float)TotalSize) /(1024.f*1024.f) );
+	UE_LOGF(LogEditorServer, Log,  "Marked %i sounds %10.2fMB", NumObjects, ((float)TotalSize) /(1024.f*1024.f) );
 	return true;
 }
 
@@ -6502,8 +6720,8 @@ bool UEditorEngine::HandlecheckSoundsCommand( const TCHAR* Str, FOutputDevice& A
 
 		// Output information.
 		int32 TotalSize = 0;
-		UE_LOG(LogEditorServer, Log,  TEXT("=================================================================================") );
-		UE_LOG(LogEditorServer, Log,  TEXT("%60s %10s"), TEXT("Wave Name"), TEXT("Size") );
+		UE_LOGF(LogEditorServer, Log,  "=================================================================================" );
+		UE_LOGF(LogEditorServer, Log,  "%60ls %10ls", TEXT("Wave Name"), TEXT("Size") );
 		for ( int32 WaveIndex = 0 ; WaveIndex < WaveList.Num() ; ++WaveIndex )
 		{
 			USoundWave* Wave = WaveList[WaveIndex];
@@ -6550,24 +6768,24 @@ bool UEditorEngine::HandlecheckSoundsCommand( const TCHAR* Str, FOutputDevice& A
 			}
 
 			// Dump bulk sound list.
-			UE_LOG(LogEditorServer, Log,  TEXT("%70s %10.2fk"), *Wave->GetPathName(), ((float)WaveSize)/1024.f );
+			UE_LOGF(LogEditorServer, Log,  "%70ls %10.2fk", *Wave->GetPathName(), ((float)WaveSize)/1024.f );
 		}
-		UE_LOG(LogEditorServer, Log,  TEXT("=================================================================================") );
-		UE_LOG(LogEditorServer, Log,  TEXT("%60s %10s %10s"), TEXT("Cluster Name"), TEXT("Num"), TEXT("Size") );
-		UE_LOG(LogEditorServer, Log,  TEXT("=================================================================================") );
+		UE_LOGF(LogEditorServer, Log,  "=================================================================================" );
+		UE_LOGF(LogEditorServer, Log,  "%60ls %10ls %10ls", TEXT("Cluster Name"), TEXT("Num"), TEXT("Size") );
+		UE_LOGF(LogEditorServer, Log,  "=================================================================================" );
 		int32 TotalClusteredSize = 0;
 		for ( int32 ClusterIndex = 0 ; ClusterIndex < Clusters.Num() ; ++ClusterIndex )
 		{
 			const FWaveCluster& Cluster = Clusters[ClusterIndex];
 			if ( ClusterIndex == NumCoreClusters )
 			{
-				UE_LOG(LogEditorServer, Log,  TEXT("---------------------------------------------------------------------------------") );
+				UE_LOGF(LogEditorServer, Log,  "---------------------------------------------------------------------------------" );
 				TotalClusteredSize += Cluster.Size;
 			}
-			UE_LOG(LogEditorServer, Log,  TEXT("%60s %10i %10.2fMB"), *Cluster.Name, Cluster.Num, ((float)Cluster.Size)/(1024.f*1024.f) );
+			UE_LOGF(LogEditorServer, Log,  "%60ls %10i %10.2fMB", *Cluster.Name, Cluster.Num, ((float)Cluster.Size)/(1024.f*1024.f) );
 		}
-		UE_LOG(LogEditorServer, Log,  TEXT("=================================================================================") );
-		UE_LOG(LogEditorServer, Log,  TEXT("Total Clusterd: %10.2fMB"), ((float)TotalClusteredSize)/(1024.f*1024.f) );
+		UE_LOGF(LogEditorServer, Log,  "=================================================================================" );
+		UE_LOGF(LogEditorServer, Log,  "Total Clusterd: %10.2fMB", ((float)TotalClusteredSize)/(1024.f*1024.f) );
 		return true;
 }
 
@@ -6673,7 +6891,7 @@ bool UEditorEngine::HandleAddSelectedCommand( const TCHAR* Str, FOutputDevice& A
 
 	if (FParse::Value(Str, TEXT("VOLUME="), VolumeName))
 	{
-		UE_LOG(LogEditorServer, Log, TEXT("Adding selected actors to %s group of PrecomputedVisibiltyOverrideVolume %s"),
+		UE_LOGF(LogEditorServer, Log, "Adding selected actors to %ls group of PrecomputedVisibiltyOverrideVolume %ls",
 			bVisible ? TEXT(" VISIBLE ") : TEXT("INVISIBLE"), *VolumeName);
 
 		APrecomputedVisibilityOverrideVolume* PrecompOverride = NULL;
@@ -6703,12 +6921,12 @@ bool UEditorEngine::HandleAddSelectedCommand( const TCHAR* Str, FOutputDevice& A
 		}
 		else
 		{
-			UE_LOG(LogEditorServer, Warning, TEXT("Unable to find PrecomputedVisibilityOverrideVolume %s"), *VolumeName);
+			UE_LOGF(LogEditorServer, Warning, "Unable to find PrecomputedVisibilityOverrideVolume %ls", *VolumeName);
 		}
 	}
 	else
 	{
-		UE_LOG(LogEditorServer, Warning, TEXT("Usage: ADDSELECTED GROUP=<VISIBLE/INVISIBLE> VOLUME=<Name of volume actor>"));
+		UE_LOGF(LogEditorServer, Warning, "Usage: ADDSELECTED GROUP=<VISIBLE/INVISIBLE> VOLUME=<Name of volume actor>");
 	}
 	return true;
 }
@@ -6716,7 +6934,7 @@ bool UEditorEngine::HandleAddSelectedCommand( const TCHAR* Str, FOutputDevice& A
 bool UEditorEngine::HandleToggleSocketGModeCommand( const TCHAR* Str, FOutputDevice& Ar )
 {
 	bDrawSocketsInGMode = !bDrawSocketsInGMode;
-	UE_LOG(LogEditorServer, Warning, TEXT("Draw sockets in 'G' mode is now %s"), bDrawSocketsInGMode ? TEXT("ENABLED") : TEXT("DISABLED"));
+	UE_LOGF(LogEditorServer, Warning, "Draw sockets in 'G' mode is now %ls", bDrawSocketsInGMode ? TEXT("ENABLED") : TEXT("DISABLED"));
 	return true;
 }
 
@@ -6734,7 +6952,7 @@ bool UEditorEngine::HandleRebuildVolumesCommand( const TCHAR* Str, FOutputDevice
 
 		if(!Volume->IsTemplate() && Volume->GetBrushComponent())
 		{
-			UE_LOG(LogEditorServer, Log, TEXT("BSBC: %s"), *Volume->GetPathName() );
+			UE_LOGF(LogEditorServer, Log, "BSBC: %ls", *Volume->GetPathName() );
 			Volume->GetBrushComponent()->BuildSimpleBrushCollision();
 		}
 	}
@@ -6844,7 +7062,13 @@ void UEditorEngine::UnregisterForUndo( FEditorUndoClient* Client)
 	if (Client)
 	{
 		UndoClients.Remove(Client);
-		InflightUndoClients.Remove(Client);
+		int32 Index = INDEX_NONE;
+		if (InflightUndoClients.Find(Client, Index))
+		{
+			// Can't remove from InflightUndoClients during iteration in UEditorEngine::BroadcastPostUndoRedo.
+			// Just null out the element.
+			InflightUndoClients[Index] = nullptr;
+		}
 	}
 }
 

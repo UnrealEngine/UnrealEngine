@@ -32,6 +32,7 @@ class AdvanceOneTimeStepTask;
 class IPhysicsReplication;
 class IPhysicsReplicationLOD;
 class FPhysicsReplicationCache;
+class FPhysicsReplicationQuantization;
 class FPhysInterface_Chaos;
 class FChaosSolversModule;
 struct FForceFieldProxy;
@@ -172,7 +173,14 @@ public:
 	void PushPendingSerializedStateForObject(UObject* InComponent, Chaos::FSerializedDataBufferPtr&& InState);
 	Chaos::FSerializedDataBufferPtr PopPendingSerializedStateForObject(UObject* InComponent);
 
+	bool IsComponentMigrated(UPrimitiveComponent* PrimComp) const;
+	void ResetComponentOwnerMigratedSet();
+	void AddToComponentOwnerMigratedSet(const FRemoteObjectId CompOwnerId);
+	void RemoveFromComponentOwnerMigratedSet(const FRemoteObjectId CompOwnerId);
+
 	ENGINE_API IPhysicsReplication* GetPhysicsReplication();
+
+	ENGINE_API const IPhysicsReplication* GetPhysicsReplication() const;
 
 	ENGINE_API IPhysicsReplication* CreatePhysicsReplication();
 
@@ -186,8 +194,8 @@ public:
 	OwnerType* GetOwningComponent(const IPhysicsProxyBase* PhysicsProxy) const
 	{ 
 		UE_CHAOS_ASYNC_INITBODY_READSCOPELOCK(PhysicsProxyComponentMapsLock);
-		auto* CompPtr = PhysicsProxyToComponentMap.Find(PhysicsProxy);
-		return CompPtr ? Cast<OwnerType>(*CompPtr) : nullptr;
+		const TWeakObjectPtr<UPrimitiveComponent>* ComponentWeak = PhysicsProxyToComponentMap.Find(PhysicsProxy);
+		return (ComponentWeak != nullptr && ComponentWeak->IsValid()) ? Cast<OwnerType>(ComponentWeak->Get()) : nullptr;
 	}
 
 	template<>
@@ -272,15 +280,20 @@ public:
 
 	ENGINE_API static bool SupportsAsyncPhysicsStateCreation();
 	ENGINE_API static bool SupportsAsyncPhysicsStateDestruction();
+	ENGINE_API FPhysScene_AsyncPhysicsStateJobQueue& GetOrCreateAsyncPhysicsStateJobQueue();
 	ENGINE_API bool PushAsyncCreatePhysicsStateJob(IAsyncPhysicsStateProcessor* Processor);
 	ENGINE_API bool PushAsyncDestroyPhysicsStateJob(IAsyncPhysicsStateProcessor* Processor);
 	ENGINE_API void RemoveAsyncPhysicsStateJobs(IAsyncPhysicsStateProcessor* Processor);
 	ENGINE_API void ProcessAsyncPhysicsStateJobs(bool bWaitForCompletion = false);
+	ENGINE_API bool HasAsyncPhysicsStateJobs() const;
 
 	UChaosEventRelay* GetChaosEventRelay() const { return ChaosEventRelay.Get(); }
 
 	/** Get cached state for replication, if no state is cached RegisterForReplicationCache() is called */
 	ENGINE_API const FRigidBodyState* GetStateFromReplicationCache(UPrimitiveComponent* RootComponent, int& ServerFrame);
+	
+	/** Get cached state for replication, if no state is cached RegisterForReplicationCache() is called */
+	ENGINE_API const FRigidBodyState* GetStateFromReplicationCache(Chaos::FPhysicsObjectHandle PhysicsObject, int& ServerFrame);
 	
 	/** Register a component for physics replication state caching, the component will deregister automatically if cache is not accessed within timelimit set by CVar: np2.ReplicationCache.LingerForNSeconds */
 	ENGINE_API void RegisterForReplicationCache(UPrimitiveComponent* RootComponent);
@@ -297,7 +310,22 @@ public:
 		return PhysicsReplicationCache.Get();
 	}
 
-	/** Create the replication cache if one doesn't exist */
+	/** Get the FPhysicsReplicationQuantization. Created on demand without forcing
+	 *  the replication cache to be created. */
+	FPhysicsReplicationQuantization* GetPhysicsReplicationQuantization()
+	{
+		CreatePhysicsReplicationQuantization();
+		return PhysicsReplicationQuantization.Get();
+	}
+
+	/** Create the quantization manager if one doesn't exist. */
+	ENGINE_API void CreatePhysicsReplicationQuantization();
+
+	/** Create the replication cache if one doesn't exist.
+	 *  @note The quantization manager is created first to keep its PostSolve sim
+	 *  callback registered ahead of the cache's. Sim callback execution order follows
+	 *  registration order. Reordering this can cause the cache to record pre snap
+	 *  state and break the rewind cache's bit equality with the wire grid. */
 	ENGINE_API void CreatePhysicsReplicationCache();
 
 	struct UE_DEPRECATED(5.5, "Deprecated, ReplicationCache has been moved to FPhysicsReplicationCache")
@@ -358,7 +386,10 @@ private:
 	
 	TMap<UObject*, Chaos::FSerializedDataBufferPtr> PendingMigratedPhysicsStateByComponent;
 
+	TSet<FRemoteObjectId> MigratedPrimitiveComponentOwnerIds;
+
 	TUniquePtr<FPhysicsReplicationCache> PhysicsReplicationCache;
+	TUniquePtr<FPhysicsReplicationQuantization> PhysicsReplicationQuantization;
 
 	TSet<UPrimitiveComponent*> CollisionEventRegistrations;
 	TSet<UPrimitiveComponent*> GlobalCollisionEventRegistrations;
@@ -398,6 +429,7 @@ private:
 	ENGINE_API void HandleBreakingEvents(const Chaos::FBreakingEventData& Event);
 	ENGINE_API void HandleRemovalEvents(const Chaos::FRemovalEventData& Event);
 	ENGINE_API void HandleCrumblingEvents(const Chaos::FCrumblingEventData& Event);
+	ENGINE_API void HandleTrailingEvents(const Chaos::FTrailingEventData& Event);
 
 	/** Physics Replication manager which updates physics particles state to replicate towards networked target states */
 	TUniquePtr<IPhysicsReplication> PhysicsReplication;
@@ -484,8 +516,9 @@ private:
 	// Temp Interface
 	TArray<FCollisionNotifyInfo> MNotifies;
 
-	// Maps PhysicsProxy to Component that created the PhysicsProxy
-	TMap<IPhysicsProxyBase*, TObjectPtr<UPrimitiveComponent>> PhysicsProxyToComponentMap;
+	// Maps PhysicsProxy to Component that created the PhysicsProxy.
+	// Keeps a weak ptr so that we can track validity of the primitive.
+	TMap<IPhysicsProxyBase*, TWeakObjectPtr<UPrimitiveComponent>> PhysicsProxyToComponentMap;
 
 	// Maps Component to PhysicsProxy that is created
 	TMap<UPrimitiveComponent*, TArray<IPhysicsProxyBase*>> ComponentToPhysicsProxyMap;
@@ -502,6 +535,7 @@ private:
 	Chaos::FReal LastBreakEventDispatchTime;
 	Chaos::FReal LastRemovalEventDispatchTime;
 	Chaos::FReal LastCrumblingEventDispatchTime;
+	Chaos::FReal LastTrailingEventDispatchTime;
 	
 	class FAsyncPhysicsTickCallback* AsyncPhysicsTickCallback = nullptr;
 

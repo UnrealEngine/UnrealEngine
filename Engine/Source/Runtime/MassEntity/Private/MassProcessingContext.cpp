@@ -4,7 +4,7 @@
 
 namespace UE::Mass
 {
-	// @todo remove the depracation disabling once CommandBuffer and EntityManager are moved to `protected` and un-deprecated (around UE5.8)
+	// @todo remove the deprecation disabling once CommandBuffer and EntityManager are moved to `protected` and un-deprecated (around UE5.8)
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	FProcessingContext::~FProcessingContext()
 	{	

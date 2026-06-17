@@ -149,8 +149,10 @@ public:
 	UPROPERTY()
 	FGuid Guid;
 
-	void BeginDestroy();
-	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent);
+	virtual void BeginDestroy() override;
+#if WITH_EDITOR
+	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
+#endif
 };
 
 namespace NeuralProfile
@@ -167,7 +169,7 @@ namespace NeuralProfile
 	class INeuralProfileManager
 	{
 	public:
-		virtual ~INeuralProfileManager() {}
+		virtual ~INeuralProfileManager() = default;
 
 		virtual void UpdateModel(int32 AllocationId, UObject* NNEModelData, FString RuntimeName) = 0;
 		virtual void RemoveModel(int32 AllocationId) = 0;

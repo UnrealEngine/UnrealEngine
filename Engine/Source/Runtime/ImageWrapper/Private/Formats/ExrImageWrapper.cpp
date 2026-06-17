@@ -308,7 +308,7 @@ bool FExrImageWrapper::SetCompressed(const void* InCompressedData, int64 InCompr
 	catch (const std::exception& Exception)
 	{
 		TStringConversion<TStringConvert<char, TCHAR>> Convertor(Exception.what());
-		UE_LOG(LogImageWrapper, Error, TEXT("Cannot parse EXR image header: %s"), Convertor.Get());
+		UE_LOGF(LogImageWrapper, Error, "Cannot parse EXR image header: %ls", Convertor.Get());
 		SetError(Convertor.Get());
 		return false;
 	}
@@ -422,7 +422,7 @@ void FExrImageWrapper::Compress(int32 Quality)
 	CompressedData.SetNum(MemFileLength);
 
 	const double DeltaTime = FPlatformTime::Seconds() - StartTime;
-	UE_LOG(LogImageWrapper, Verbose, TEXT("Compressed image in %.3f seconds"), DeltaTime);
+	UE_LOGF(LogImageWrapper, Verbose, "Compressed image in %.3f seconds", DeltaTime);
 }
 
 void FExrImageWrapper::Uncompress(const ERGBFormat InFormat, const int32 InBitDepth)
@@ -456,7 +456,7 @@ void FExrImageWrapper::Uncompress(const ERGBFormat InFormat, const int32 InBitDe
 
 	if (!ErrorMessage.IsEmpty())
 	{
-		UE_LOG(LogImageWrapper, Error, TEXT("Cannot decompress EXR image: %s."), *ErrorMessage);
+		UE_LOGF(LogImageWrapper, Error, "Cannot decompress EXR image: %ls.", *ErrorMessage);
 		SetError(*ErrorMessage);
 		return;
 	}
@@ -534,7 +534,7 @@ void FExrImageWrapper::Uncompress(const ERGBFormat InFormat, const int32 InBitDe
 			}
 		}
 				
-		UE_LOG(LogImageWrapper, Verbose, TEXT("Reading EXR with Channel Names: %s %s %s %s"), 
+		UE_LOGF(LogImageWrapper, Verbose, "Reading EXR with Channel Names: %ls %ls %ls %ls", 
 			ANSI_TO_TCHAR(ChannelNames[0]),
 			ANSI_TO_TCHAR(ChannelNames[1]),
 			ANSI_TO_TCHAR(ChannelNames[2]),
@@ -588,7 +588,7 @@ void FExrImageWrapper::Uncompress(const ERGBFormat InFormat, const int32 InBitDe
 	catch (const std::exception& Exception)
 	{
 		TStringConversion<TStringConvert<char, TCHAR>> Convertor(Exception.what());
-		UE_LOG(LogImageWrapper, Error, TEXT("Cannot decompress EXR image: %s"), Convertor.Get());
+		UE_LOGF(LogImageWrapper, Error, "Cannot decompress EXR image: %ls", Convertor.Get());
 		SetError(Convertor.Get());
 		return;
 	}
@@ -821,13 +821,13 @@ void FExrImageWrapper::Compress(int32 Quality)
 	check(CompressedData.Num() == CompressedDataReservedSize);
 
 	const double DeltaTime = FPlatformTime::Seconds() - StartTime;
-	UE_LOG(LogImageWrapper, Verbose, TEXT("written image in %.3f seconds"), DeltaTime);
+	UE_LOGF(LogImageWrapper, Verbose, "written image in %.3f seconds", DeltaTime);
 }
 
 void FExrImageWrapper::Uncompress(const ERGBFormat InFormat, const int32 InBitDepth)
 {
 	ensure(false);
-	UE_LOG(LogImageWrapper, Error, TEXT("FExrImageWrapper::Uncompress is not supported"));
+	UE_LOGF(LogImageWrapper, Error, "FExrImageWrapper::Uncompress is not supported");
 }
 
 bool FExrImageWrapper::CanSetRawFormat(const ERGBFormat InFormat, const int32 InBitDepth) const

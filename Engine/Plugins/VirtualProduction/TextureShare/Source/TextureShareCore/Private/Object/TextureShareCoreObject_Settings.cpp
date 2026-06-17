@@ -298,7 +298,7 @@ FTextureShareCoreFrameSyncSettings FTextureShareCoreObject::GetFrameSyncSettings
 			break;
 
 		default:
-			UE_LOG(LogTextureShareCoreObject, Error, TEXT("GetFrameSyncSettings: Not implemented for type '%s'"), GetTEXT(InType));
+			UE_LOGF(LogTextureShareCoreObject, Error, "GetFrameSyncSettings: Not implemented for type '%ls'", GetTEXT(InType));
 			break;
 		}
 	}

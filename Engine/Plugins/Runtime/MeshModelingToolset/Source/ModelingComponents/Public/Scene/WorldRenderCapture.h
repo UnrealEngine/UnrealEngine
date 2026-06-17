@@ -300,8 +300,8 @@ UE_API PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	UE_API void SetEnableWriteDebugImage(bool bEnable, int32 ImageCounter = -1, FString FolderName = FString());
 
 	// ~Begin FGCObject Interface
-	virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
-	virtual FString GetReferencerName() const override;
+	UE_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
+	UE_API virtual FString GetReferencerName() const override;
 	// ~End FGCObject Interface
 
 protected:
@@ -314,11 +314,10 @@ protected:
 
 	// Temporary textures used as render targets. We explicitly prevent this from being GC'd internally
 	TObjectPtr<UTextureRenderTarget2D> LinearRenderTexture = nullptr;
-	TObjectPtr<UTextureRenderTarget2D> GammaRenderTexture = nullptr;
 	TObjectPtr<UTextureRenderTarget2D> DepthRenderTexture = nullptr;
 
 	FImageDimensions RenderTextureDimensions;
-	UE_API UTextureRenderTarget2D* GetRenderTexture(bool bLinear);
+	UE_API UTextureRenderTarget2D* GetRenderTexture();
 	UE_API UTextureRenderTarget2D* GetDepthRenderTexture();
 
 	UE_DEPRECATED(5.4, "Please use GetRenderCaptureViewMatrices instead")
@@ -327,16 +326,8 @@ protected:
 	// temporary buffer used to read from texture
 	TArray<FLinearColor> ReadImageBuffer;
 
-	/** Emissive is a special case and uses different code than capture of color/property channels */
-	UE_DEPRECATED(5.4, "Please use CaptureBufferVisualizationFromPosition with VisualizationMode=PreTonemapHDRColor instead")
-	UE_API bool CaptureEmissiveFromPosition(
-		const FFrame3d& Frame,
-		double HorzFOVDegrees,
-		double NearPlaneDist,
-		FImageAdapter& ResultImageOut,
-		const FRenderCaptureConfig& Config = {});
-
 	/** Combined Metallic/Roughness/Specular uses a custom postprocess material */
+	UE_DEPRECATED(5.8, "Please use CaptureFromPosition with ERenderCaptureType::CombinedMRS instead")
 	UE_API bool CaptureMRSFromPosition(
 		const FFrame3d& Frame,
 		double HorzFOVDegrees,
@@ -366,6 +357,20 @@ protected:
 		double NearPlaneDist,
 		FImageAdapter& ResultImageOut,
 		const FRenderCaptureConfig& Config = {});
+
+	/**
+	 * Renders the given PostProcessMaterial and captures its output using BufferVisualizationPipes, which grabs the material output before
+	 * any gamma correction is applied
+	 */
+	UE_API bool CaptureUsingPostProcessMaterialPipe(
+		UMaterialInterface* PostProcessMaterial,
+		const FFrame3d& Frame,
+		double HorzFOVDegrees,
+		double NearPlaneDist,
+		FImageAdapter& ResultImageOut,
+		const FRenderCaptureConfig& Config,
+		bool bEnableLighting,
+		const TCHAR* DebugImageName);
 
 	bool bWriteDebugImage = false;
 	int32 DebugImageCounter = -1;

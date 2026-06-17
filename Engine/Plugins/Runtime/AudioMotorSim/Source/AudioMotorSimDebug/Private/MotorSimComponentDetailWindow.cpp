@@ -181,6 +181,6 @@ void FMotorSimComponentDetailWindow::EnableMotorSimComponentDetails() const
 	}
 	else
 	{
-		UE_LOG(LogInit, Log, TEXT("MotorSimComponentDetailsCVar not found. Detail window will not work"));
+		UE_LOGF(LogInit, Log, "MotorSimComponentDetailsCVar not found. Detail window will not work");
 	}
 }

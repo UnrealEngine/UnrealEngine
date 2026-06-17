@@ -11,13 +11,13 @@
 #include "XRRenderBridge.h"
 #include "XRSwapChain.h"
 #include "SceneViewExtension.h"
-#include "StereoLayerManager.h"
 #include "DefaultSpectatorScreenController.h"
 #include "IHeadMountedDisplayVulkanExtensions.h"
 #include "IOpenXRExtensionPluginDelegates.h"
 #include "IOpenXRHMD.h"
 #include "Misc/EnumClassFlags.h"
 #include "XRCopyTexture.h"
+#include "Slate/SlateViewportProvider.h"
 
 #include <openxr/openxr.h>
 
@@ -205,6 +205,7 @@ public:
 	struct FPipelinedLayerState
 	{
 		TArray<FXrCompositionLayerUnion> NativeOverlays;
+		TArray<FXrCompositionLayerUnion> NativeUnderlays; // Underlays will be rendered below the projection layers
 		TArray<XrCompositionLayerProjectionView> ProjectionLayers;
 		TArray<XrCompositionLayerDepthInfoKHR> DepthLayers;
 		TArray<XrCompositionLayerDepthTestFB> CompositionDepthTestLayers;
@@ -222,7 +223,7 @@ public:
 		FXRSwapChainPtr DepthSwapchain;
 		FXRSwapChainPtr MotionVectorSwapchain;
 		FXRSwapChainPtr MotionVectorDepthSwapchain;
-		TArray<FXRSwapChainPtr> NativeOverlaySwapchains;
+		TArray<FXRSwapChainPtr> NativeLayerSwapchains;	// This is currently only used as a reference to keep the swapchains from being destroyed
 
 		FEmulatedLayerState EmulatedLayerState;
 
@@ -355,6 +356,7 @@ protected:
 	void DrawEmulatedLayers_RenderThread(FRDGBuilder& GraphBuilder, const FSceneView& InView);
 	void DrawBackgroundCompositedEmulatedLayers_RenderThread(FRDGBuilder& GraphBuilder, const FSceneView& InView);
 	void DrawEmulatedFaceLockedLayers_RenderThread(FRDGBuilder& GraphBuilder, const FSceneView& InView);
+	void DrawAllEmulatedLayers_RenderThread(FRDGBuilder& GraphBuilder, const FSceneView& InView);
 
 	/** TStereoLayerManager<FLayerDesc> */
 	virtual void MarkTextureForUpdate(uint32 LayerId) override;
@@ -366,6 +368,8 @@ protected:
 
 	/** Populates System, SystemProperties and related fields. Can get called before OnStereoStartup. */
 	bool AcquireSystemIdAndProperties();
+	
+	[[nodiscard]] int32 GetNumHeaders() const;
 
 public:
 	/** IXRTrackingSystem interface */
@@ -422,9 +426,7 @@ public:
 	virtual void SetupViewFamily(FSceneViewFamily& InViewFamily) override;
 	virtual void SetupView(FSceneViewFamily& InViewFamily, FSceneView& InView) override;
 	virtual void BeginRenderViewFamily(FSceneViewFamily& InViewFamily) override;
-	virtual void PreRenderView_RenderThread(FRDGBuilder& GraphBuilder, FSceneView& InView) override;
 	virtual void PostRenderView_RenderThread(FRDGBuilder& GraphBuilder, FSceneView& InView) override; // for non-face locked compositing
-	virtual void PreRenderViewFamily_RenderThread(FRDGBuilder& GraphBuilder, FSceneViewFamily& InViewFamily) override;
 	virtual void PostRenderViewFamily_RenderThread(FRDGBuilder& GraphBuilder, FSceneViewFamily& InViewFamily) override;
 
 	/** FHMDSceneViewExtension interface */
@@ -433,7 +435,7 @@ public:
 	/** IStereoRenderTargetManager */
 	virtual bool ShouldUseSeparateRenderTarget() const override { return IsStereoEnabled() && RenderBridge.IsValid(); }
 	virtual void CalculateRenderTargetSize(const FViewport& Viewport, uint32& InOutSizeX, uint32& InOutSizeY) override;
-	virtual bool AllocateRenderTargetTextures(uint32 SizeX, uint32 SizeY, uint8 Format, uint32 NumLayers, ETextureCreateFlags Flags, ETextureCreateFlags TargetableTextureFlags, TArray<FTextureRHIRef>& OutTargetableTextures, TArray<FTextureRHIRef>& OutShaderResourceTextures, uint32 NumSamples = 1) override;
+	virtual bool AllocateRenderTargetTextures(FRHICommandListBase& RHICmdList, uint32 SizeX, uint32 SizeY, uint8 Format, uint32 NumLayers, ETextureCreateFlags Flags, ETextureCreateFlags TargetableTextureFlags, TArray<FTextureRHIRef>& OutTargetableTextures, TArray<FTextureRHIRef>& OutShaderResourceTextures, uint32 NumSamples = 1) override;
 	virtual int32 AcquireColorTexture() override final;
 	virtual int32 AcquireDepthTexture() override final;
 	virtual bool AllocateDepthTexture(uint32 Index, uint32 SizeX, uint32 SizeY, uint8 Format, uint32 NumMips, ETextureCreateFlags InTexFlags, ETextureCreateFlags TargetableTextureFlags, FTextureRHIRef& OutTargetableTexture, FTextureRHIRef& OutShaderResourceTexture, uint32 NumSamples = 1) override final;
@@ -443,15 +445,11 @@ public:
 	virtual bool ReconfigureForShaderPlatform(EShaderPlatform NewShaderPlatform) override;
 	virtual EPixelFormat GetActualColorSwapchainFormat() const override { return static_cast<EPixelFormat>(LastActualColorSwapchainFormat); }
 
-	/** FXRRenderTargetManager */
-	virtual FXRRenderBridge* GetActiveRenderBridge_GameThread(bool bUseSeparateRenderTarget) override;
-
 	/** IXRTrackingSystem */
 	virtual void OnBeginPlay(FWorldContext& InWorldContext) override;
 
 	/** IStereoLayers */
 	virtual TArray<FTextureRHIRef, TInlineAllocator<2>> GetDebugLayerTextures_RenderThread() override;
-	virtual void GetAllocatedTexture(uint32 LayerId, FTextureRHIRef& Texture, FTextureRHIRef& LeftTexture) override final;
 
 	/** IOpenXRExtensionPluginDelegates */
 public:
@@ -469,7 +467,8 @@ public:
 
 	void OnBeginSimulation_GameThread();
 	void OnBeginRendering_RHIThread(IRHICommandContext& RHICmdContext, const FPipelinedFrameState& InFrameState, FXRSwapChainPtr ColorSwapchain, FXRSwapChainPtr DepthSwapchain, FXRSwapChainPtr MotionVectorSwapchain, FXRSwapChainPtr MotionVectorDepthSwapchain, FXRSwapChainPtr EmulationSwapchain);
-	void OnFinishRendering_RHIThread(IRHICommandContext& RHICmdContext);
+	void OnFinishRendering(IRHICommandContext* RHICmdContext);
+	void OnBackBufferReadyToPresent(class SWindow& Window, ISlateViewportProvider& ViewportProvider);
 
 	/** IOpenXRHMD */
 	void SetInputModule(IOpenXRInputModule* InInputModule) override
@@ -510,17 +509,31 @@ public:
 	FOpenXRSwapchain* GetColorSwapchain_RenderThread();
 
 	bool RuntimeRequiresRHIContext() const { return bRuntimeRequiresRHIContext; }
+	
 private:
-
 	FDefaultStereoLayers_LayerRenderParams CalculateEmulatedLayerRenderParams(const FSceneView& InView);
-	class FEmulatedLayersPass* SetupEmulatedLayersRenderPass(FRDGBuilder& GraphBuilder, const FSceneView& InView, TArray<FDefaultStereoLayers::FStereoLayerToRender>& Layers, FRDGTextureRef RenderTarget, FDefaultStereoLayers_LayerRenderParams& OutRenderParams);
+	
+	class FEmulatedLayersPass* SetupEmulatedLayersRenderPass(
+		FRDGBuilder& GraphBuilder,
+		const FSceneView& InView,
+		TArray<FDefaultStereoLayers::FStereoLayerToRender>& Layers,
+		FRDGTextureRef RenderTarget,
+		FDefaultStereoLayers_LayerRenderParams& OutRenderParams);
+	
+	[[nodiscard]] FEmulatedLayersPass* SetupEmulatedLayerRenderPass(
+		FRDGBuilder& GraphBuilder,
+		const FSceneView& InView,
+		const FDefaultStereoLayers::FStereoLayerToRender& Layer,
+		FRDGTextureRef RenderTarget,
+		FRDGTextureRef DepthTarget,
+		FDefaultStereoLayers_LayerRenderParams& OutRenderParams);
+	
 	bool IsEmulatingStereoLayers();
 	void CopySwapchainTexture_RenderThread(FRDGBuilder& GraphBuilder, FRDGTextureRef SrcTexture, FIntRect SrcRect, const FXRSwapChainPtr& DstSwapChain, FIntRect DstRect,
 								  bool bClearBlack, EXRCopyTextureBlendModifier SrcTextureCopyModifier, FStaticFeatureLevel FeatureLevel, FStaticShaderPlatform ShaderPlatform) const;
 
 	void UpdateLayerSwapchainTexture(FOpenXRLayer& Layer, FRDGBuilder& GraphBuilder);
 	void ConfigureLayerSwapchains(const struct FLayerToUpdateSwapchain& Update, FOpenXRLayer& Layer);
-	void AddLayersToHeaders(TArray<XrCompositionLayerBaseHeader*>& Headers);
 
 	// Gets the user path corresponding to the input EControllerHand value
 	static XrPath GetUserPathForControllerHand(EControllerHand Hand);
@@ -547,6 +560,7 @@ private:
 	bool					bUseWaitCountToAvoidExtraXrBeginFrameCalls;
 	bool					bEquirectLayersSupported;
 	bool					bCylinderLayersSupported;
+	bool					bCubemapLayersSupported;
 	float					WorldToMetersScale = 100.0f;
 	float					RuntimePixelDensityMax = FHeadMountedDisplayBase::PixelDensityMax;
 	EShaderPlatform			ConfiguredShaderPlatform = EShaderPlatform::SP_NumPlatforms;
@@ -605,10 +619,9 @@ private:
 	bool					bLayerSupportOpenXRCompliant;
 	bool					bOpenXRForceStereoLayersEmulationCVarCachedValue;
 	TArray<uint32>			VisibleLayerIds;
-	UE_DEPRECATED(5.6, "This will no longer be needed once OnSetupLayers_RenderThread is removed")
-	TArray<uint32>			VisibleLayerIds_RenderThread;
 	TArray<FDefaultStereoLayers::FStereoLayerToRender> BackgroundCompositedEmulatedLayers;
 	TArray<FDefaultStereoLayers::FStereoLayerToRender> EmulatedFaceLockedLayers;
+	TArray<FDefaultStereoLayers::FStereoLayerToRender> EmulatedLayers;
 	TArray<FOpenXRLayer>	NativeLayers;
 
 	TUniquePtr<FFBFoveationImageGenerator> FBFoveationImageGenerator;

@@ -481,7 +481,7 @@ void FSkinWeightDataVertexBuffer::SetMaxBoneInfluences(uint32 InMaxBoneInfluence
 	if (MaxBoneInfluences == MAX_TOTAL_INFLUENCES && !bVariableBonesPerVertex)
 	{
 		MaxBoneInfluences = EXTRA_BONE_INFLUENCES;
-		UE_LOG(LogSkeletalMesh, Error, TEXT("Skeletal mesh of %d bone influences requires unlimited bone influence mode. Influence truncation will occur and will not render correctly."), InMaxBoneInfluences);
+		UE_LOGF(LogSkeletalMesh, Error, "Skeletal mesh of %d bone influences requires unlimited bone influence mode. Influence truncation will occur and will not render correctly.", InMaxBoneInfluences);
 	}
 }
 
@@ -622,8 +622,8 @@ FSkinWeightVertexBuffer
 
 namespace SkeletalMeshResourceNames
 {
-	static const FName DataVertexBufferName(TEXT("FSkinWeightVertexBuffer.DataVertexBuffer"));
-	static const FName LookupVertexBufferName(TEXT("FSkinWeightVertexBuffer.LookupVertexBuffer"));
+	static const FName DataVertexBufferName("FSkinWeightVertexBuffer.DataVertexBuffer");
+	static const FName LookupVertexBufferName("FSkinWeightVertexBuffer.LookupVertexBuffer");
 } // SkeletalMeshResourceNames
 
 FSkinWeightVertexBuffer::FSkinWeightVertexBuffer()

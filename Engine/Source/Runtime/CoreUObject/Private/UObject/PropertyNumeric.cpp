@@ -13,8 +13,8 @@ IMPLEMENT_FIELD(FUInt64Property)
 IMPLEMENT_FIELD(FFloatProperty)
 IMPLEMENT_FIELD(FDoubleProperty)
 
-FNumericProperty::FNumericProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags)
-	: FProperty(InOwner, InName, InObjectFlags)
+FNumericProperty::FNumericProperty(FFieldVariant InOwner, const FName& InName)
+	: FProperty(InOwner, InName)
 {
 }
 
@@ -51,7 +51,7 @@ int64 FNumericProperty::ReadEnumAsInt64(FStructuredArchive::FSlot Slot, const US
 
 	if (!Enum)
 	{
-		UE_LOG(LogClass, Warning, TEXT("Failed to find enum '%s' when converting property '%s' during property loading - setting to 0"), *EnumTypeName.ToString(), *Tag.Name.ToString());
+		UE_LOGF(LogClass, Warning, "Failed to find enum '%ls' when converting property '%ls' during property loading - setting to 0", *EnumTypeName.ToString(), *Tag.Name.ToString());
 		return 0;
 	}
 
@@ -63,10 +63,10 @@ int64 FNumericProperty::ReadEnumAsInt64(FStructuredArchive::FSlot Slot, const US
 	{
 		int64 ReplacementValue = Enum->HasAnyEnumFlags(EEnumFlags::Flags) ? 0 : Enum->GetMaxEnumValue();
 
-		UE_LOG(
+		UE_LOGF(
 			LogClass,
 			Warning,
-			TEXT("Failed to find valid enum value '%s' for enum type '%s' when converting property '%s' during property loading - setting to '%s'"),
+			"Failed to find valid enum value '%ls' for enum type '%ls' when converting property '%ls' during property loading - setting to '%ls'",
 			*EnumName.ToString(),
 			*Enum->GetName(),
 			*Tag.Name.ToString(),
@@ -77,9 +77,9 @@ int64 FNumericProperty::ReadEnumAsInt64(FStructuredArchive::FSlot Slot, const US
 	}
 
 	return Result;
-};
+}
 
-const TCHAR* FNumericProperty::ImportText_Internal( const TCHAR* Buffer, void* ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, UObject* Parent, int32 PortFlags, FOutputDevice* ErrorText ) const
+const TCHAR* FNumericProperty::ImportText_Internal(const TCHAR* Buffer, TNotNull<void*> ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, UObject* Parent, int32 PortFlags, FOutputDevice* ErrorText) const
 {
 	if ( Buffer != NULL )
 	{
@@ -161,7 +161,7 @@ const TCHAR* FNumericProperty::ImportText_Internal( const TCHAR* Buffer, void* C
 	return Buffer;
 }
 
-void FNumericProperty::ExportText_Internal( FString& ValueStr, const void* PropertyValueOrContainer, EPropertyPointerType PropertyPointerType, const void* DefaultValue, UObject* Parent, int32 PortFlags, UObject* ExportRootScope ) const
+void FNumericProperty::ExportText_Internal(FString& ValueStr, TNotNull<const void*> PropertyValueOrContainer, EPropertyPointerType PropertyPointerType, const void* DefaultValue, UObject* Parent, int32 PortFlags, UObject* ExportRootScope) const
 {
 	if (PropertyPointerType == EPropertyPointerType::Container && HasGetter())
 	{

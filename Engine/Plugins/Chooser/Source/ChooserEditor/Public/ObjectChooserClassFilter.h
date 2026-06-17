@@ -11,7 +11,7 @@ namespace UE::ChooserEditor
 	{
 	public:
 		FInterfaceClassFilter(UClass* InInterfaceType) : InterfaceType(InInterfaceType)  { };
-		virtual ~FInterfaceClassFilter() override {};
+		virtual ~FInterfaceClassFilter() override = default;
 		
 		virtual bool IsClassAllowed(const FClassViewerInitializationOptions& InInitOptions, const UClass* InClass, TSharedRef< class FClassViewerFilterFuncs > InFilterFuncs ) override
 		{

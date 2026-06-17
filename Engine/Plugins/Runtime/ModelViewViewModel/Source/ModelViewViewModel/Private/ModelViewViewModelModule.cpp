@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ModelViewViewModelModule.h"
+
+#include "Bindings/ImplicitConverters/MVVMNumericImplicitConverter.h"
 #include "HAL/IConsoleManager.h"
 #include "Modules/ModuleManager.h"
 #include "Types/MVVMExecutionMode.h"
@@ -20,9 +22,12 @@ void FModelViewViewModelModule::StartupModule()
 		HandleDefaultExecutionModeChanged(CVarDefaultExecutionMode);
 		CVarDefaultExecutionMode->OnChangedDelegate().AddRaw(this, &FModelViewViewModelModule::HandleDefaultExecutionModeChanged);
 	}
+	
+	NumericConverter = MakeShared<FMVVMNumericImplicitConverter>();
+	RegisterImplicitConverter(NumericConverter.ToSharedRef());
 
 #if WITH_EDITOR
-	FCoreDelegates::OnPostEngineInit.AddRaw(this, &FModelViewViewModelModule::OnPostEngineInit);
+	FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FModelViewViewModelModule::OnPostEngineInit);
 #endif
 }
 
@@ -63,8 +68,13 @@ void FModelViewViewModelModule::ShutdownModule()
 		}
 	}
 
+	if (NumericConverter.IsValid())
+	{
+		UnregisterImplicitConverter(NumericConverter.ToSharedRef());
+	}
+
 #if WITH_EDITOR
-	FCoreDelegates::OnPostEngineInit.RemoveAll(this);
+	FCoreDelegates::GetOnPostEngineInit().RemoveAll(this);
 	if (GEditor != nullptr)
 	{
 		if (OnBlueprintCompiledHandle.IsValid())
@@ -77,6 +87,16 @@ void FModelViewViewModelModule::ShutdownModule()
 		}
 	}
 #endif
+}
+
+void FModelViewViewModelModule::RegisterImplicitConverter(const TSharedRef<FMVVMImplicitConverter>& Converter)
+{
+	ImplicitConverters.AddUnique(Converter);
+}
+
+void FModelViewViewModelModule::UnregisterImplicitConverter(const TSharedRef<FMVVMImplicitConverter>& Converter)
+{
+	ImplicitConverters.Remove(Converter);
 }
 
 void FModelViewViewModelModule::HandleDefaultExecutionModeChanged(IConsoleVariable* Variable)

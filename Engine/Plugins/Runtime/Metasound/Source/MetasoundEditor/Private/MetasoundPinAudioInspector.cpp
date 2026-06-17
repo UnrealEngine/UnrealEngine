@@ -10,6 +10,7 @@
 #include "MetasoundEditorGraphBuilder.h"
 #include "MetasoundEditorGraphNode.h"
 #include "MetasoundEditorModule.h"
+#include "MetaSoundGraphPanelPinFactory.h"
 
 #define LOCTEXT_NAMESPACE "MetasoundEditor"
 
@@ -64,7 +65,7 @@ namespace Metasound::Editor
 		Oscilloscope->StartProcessing();
 
 		// Analyze Audio Pin
-		if (GraphPinObj && !GraphPinObj->LinkedTo.IsEmpty() && GraphPinObj->PinType.PinCategory == FGraphBuilder::PinCategoryAudio)
+		if (GraphPinObj && !GraphPinObj->LinkedTo.IsEmpty() && GraphPinObj->PinType.PinCategory == FMetaSoundGraphPanelPinFactory::PinCategoryAudio)
 		{
 			if (FGraphConnectionManager* ConnectionManager = GetConnectionManager())
 			{

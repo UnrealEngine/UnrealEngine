@@ -15,10 +15,12 @@ namespace UnrealBuildTool.Rules
 			PrivateDependencyModuleNames.AddRange(
 				new string[]
 				{
+					"ApplicationCore",
 					"AssetDefinition",
 					"AssetRegistry",
 					"AssetTools",
 					"CineAssemblyTools",
+					"CinematicCamera",
 					"ClassViewer",
 					"ContentBrowser",
 					"ContentBrowserData",
@@ -27,6 +29,7 @@ namespace UnrealBuildTool.Rules
 					"DesktopPlatform",
 					"DeveloperSettings",
 					"DirectoryPlaceholder",
+					"EditorSubsystem",
 					"EditorWidgets",
 					"Engine",
 					"InputCore",
@@ -37,9 +40,13 @@ namespace UnrealBuildTool.Rules
 					"MovieRenderPipelineCore",
 					"MovieScene",
 					"MovieSceneTools",
+					"MovieSceneTracks",
 					"NamingTokens",
+					"NamingTokensUI",
 					"Projects",
 					"PropertyEditor",
+					"Sequencer",
+					"SequencerCore",
 					"SharedSettingsWidgets",
 					"Slate",
 					"SlateCore",
@@ -49,8 +56,10 @@ namespace UnrealBuildTool.Rules
 					"TakeRecorder",
 					"TakesCore",
 					"ToolMenus",
+					"ToolWidgets",
+					"UniversalObjectLocator",
 					"UnrealEd",
-					"WorkspaceMenuStructure", 
+					"WorkspaceMenuStructure",
 				}
 			);
 		}

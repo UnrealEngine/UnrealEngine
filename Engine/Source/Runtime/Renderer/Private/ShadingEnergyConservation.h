@@ -20,11 +20,12 @@ struct FShadingEnergyConservationData
 	TRefCountPtr<IPooledRenderTarget> GGXGlassEnergyTexture = nullptr;
 	TRefCountPtr<IPooledRenderTarget> ClothEnergyTexture = nullptr;
 	TRefCountPtr<IPooledRenderTarget> DiffuseEnergyTexture = nullptr;
+	TRefCountPtr<IPooledRenderTarget> GGXMaxSpecEnergyTexture = nullptr;
 };
 
 namespace ShadingEnergyConservation
 {
-	void Init(FRDGBuilder& GraphBuilder, const FViewInfo& View);
+	void Init(FRDGBuilder& GraphBuilder, TArray<FViewInfo>& Views);
 	void Debug(FRDGBuilder& GraphBuilder, const FViewInfo& View, FSceneTextures& SceneTextures);
 	FShadingEnergyConservationData GetData(const FViewInfo& View);
 }

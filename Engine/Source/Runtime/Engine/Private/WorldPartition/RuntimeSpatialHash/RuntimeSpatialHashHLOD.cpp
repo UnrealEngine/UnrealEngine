@@ -10,6 +10,7 @@
 #include "WorldPartition/HLOD/HLODLayer.h"
 #include "WorldPartition/HLOD/HLODActor.h"
 #include "WorldPartition/HLOD/HLODActorDesc.h"
+#include "WorldPartition/HLOD/HLODCreationFilter.h"
 #include "WorldPartition/HLOD/HLODModifier.h"
 #include "WorldPartition/HLOD/IWorldPartitionHLODUtilities.h"
 #include "WorldPartition/HLOD/IWorldPartitionHLODUtilitiesModule.h"
@@ -48,7 +49,7 @@ static void SavePackage(UPackage* Package, ISourceControlHelper* SourceControlHe
 		SaveArgs.TopLevelFlags = RF_Standalone;
 		if (!UPackage::SavePackage(Package, nullptr, *PackageFileName, SaveArgs))
 		{
-			UE_LOG(LogWorldPartitionRuntimeSpatialHashHLOD, Error, TEXT("Error saving package %s."), *Package->GetName());
+			UE_LOGF(LogWorldPartitionRuntimeSpatialHashHLOD, Error, "Error saving package %ls.", *Package->GetName());
 			check(0);
 		}
 	}
@@ -119,7 +120,7 @@ static TArray<FGuid> GenerateHLODActorsForGrid(UWorldPartition* WorldPartition, 
 	IWorldPartitionHLODUtilities* WPHLODUtilities = WPHLODUtilitiesModule != nullptr ? WPHLODUtilitiesModule->GetUtilities() : nullptr;
 	if (WPHLODUtilities == nullptr)
 	{
-		UE_LOG(LogWorldPartition, Error, TEXT("%hs requires plugin 'World Partition HLOD Utilities'."), __FUNCTION__);
+		UE_LOGF(LogWorldPartition, Error, "%s requires plugin 'World Partition HLOD Utilities'.", __FUNCTION__);
 		return {};
 	}
 
@@ -152,7 +153,7 @@ static TArray<FGuid> GenerateHLODActorsForGrid(UWorldPartition* WorldPartition, 
 		}
 	});
 
-	UE_LOG(LogWorldPartitionRuntimeSpatialHashHLOD, Verbose, TEXT("%s %s..."), *LOCTEXT("BuildingHLODsForGrid", "Building HLODs for grid").ToString(), *RuntimeGrid.GridName.ToString());
+	UE_LOGF(LogWorldPartitionRuntimeSpatialHashHLOD, Verbose, "%ls %ls...", *LOCTEXT("BuildingHLODsForGrid", "Building HLODs for grid").ToString(), *RuntimeGrid.GridName.ToString());
 
 	FScopedSlowTask SlowTask(NbCellsToProcess, FText::FromString(FString::Printf(TEXT("%s %s..."), *LOCTEXT("BuildingHLODsForGrid", "Building HLODs for grid").ToString(), *RuntimeGrid.GridName.ToString())));
 	SlowTask.MakeDialog();
@@ -181,11 +182,11 @@ static TArray<FGuid> GenerateHLODActorsForGrid(UWorldPartition* WorldPartition, 
 				const FGuid CellGuid = UWorldPartitionRuntimeSpatialHash::GetCellGuid(RuntimeGrid.GridName, RuntimeGrid.CellSize, CellGlobalCoord, GridCellDataChunk.GetDataLayersID(), GridCellDataChunk.GetContentBundleID());
 				const FString CellName = UWorldPartitionRuntimeSpatialHash::GetCellNameString(OuterWorld, RuntimeGrid.GridName, CellGlobalCoord, GridCellDataChunk.GetDataLayersID(), GridCellDataChunk.GetContentBundleID());
 
-				UE_LOG(LogWorldPartitionRuntimeSpatialHashHLOD, Verbose, TEXT("%s %s -> %s..."), *CellName, *LOCTEXT("CreatingHLODCell", "Creating HLOD for cell").ToString() , *CellCoord.ToString());
+				UE_LOGF(LogWorldPartitionRuntimeSpatialHashHLOD, Verbose, "%ls %ls -> %ls...", *CellName, *LOCTEXT("CreatingHLODCell", "Creating HLOD for cell").ToString() , *CellCoord.ToString());
 
 				TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*CellCoord.ToString());
 
-				UE_LOG(LogWorldPartitionRuntimeSpatialHashHLOD, Display, TEXT("[%d / %d] %s %s..."), (int32)SlowTask.CompletedWork + 1, (int32)SlowTask.TotalAmountOfWork, *LOCTEXT("ProcessingCell", "Processing cell").ToString(), *CellName);
+				UE_LOGF(LogWorldPartitionRuntimeSpatialHashHLOD, Display, "[%d / %d] %ls %ls...", (int32)SlowTask.CompletedWork + 1, (int32)SlowTask.TotalAmountOfWork, *LOCTEXT("ProcessingCell", "Processing cell").ToString(), *CellName);
 
 				// We know the cell's 2D bound but must figure out the bounds in Z
 				FBox CellBounds = FBox(FVector(CellBounds2D.Min, MAX_dbl), FVector(CellBounds2D.Max, -MAX_dbl));
@@ -229,6 +230,7 @@ static TArray<FGuid> GenerateHLODActorsForGrid(UWorldPartition* WorldPartition, 
 				CreationParams.ContentBundleGuid = GridCellDataChunk.GetContentBundleID();
 				CreationParams.DataLayerInstances = GridCellDataChunk.GetDataLayers();
 				CreationParams.bIsStandalone = false;
+				CreationParams.Filters = Params.Filters;
 
 				TArray<AWorldPartitionHLOD*> CellHLODActors = WPHLODUtilities->CreateHLODActors(Context, CreationParams, ActorInstances);
 				if (!CellHLODActors.IsEmpty())
@@ -377,7 +379,7 @@ static TMap<FName, FSpatialHashRuntimeGrid> CreateHLODGrids(TMap<UHLODLayer*, in
 }
 
 // Actor tag used to mark ASpatialHashRuntimeGridInfo actors as being valid for the current grid setup.
-static const FName HLODGridActorInUseTag = TEXT("HLODGridActorInUse");
+static const FName HLODGridActorInUseTag = "HLODGridActorInUse";
 
 // Create/destroy HLOD grid actors
 static void UpdateHLODGridsActors(UWorld* World, const UActorDescContainerInstance* ContainerInstance, const TMap<FName, FSpatialHashRuntimeGrid>& HLODGrids, ISourceControlHelper* SourceControlHelper)
@@ -463,7 +465,7 @@ bool UWorldPartitionRuntimeSpatialHash::SetupHLODActors(const IStreamingGenerati
 
 	if (!Grids.Num())
 	{
-		UE_LOG(LogWorldPartitionRuntimeSpatialHashHLOD, Error, TEXT("Invalid partition grids setup"));
+		UE_LOGF(LogWorldPartitionRuntimeSpatialHashHLOD, Error, "Invalid partition grids setup");
 		return false;
 	}
 
@@ -510,7 +512,7 @@ bool UWorldPartitionRuntimeSpatialHash::SetupHLODActors(const IStreamingGenerati
 		if (!FoundIndex)
 		{
 			//@todo_ow should this be done upstream?
-			UE_LOG(LogWorldPartitionRuntimeSpatialHashHLOD, Log, TEXT("Invalid partition grid '%s' referenced by actor cluster"), *ActorSetInstance.RuntimeGrid.ToString());
+			UE_LOGF(LogWorldPartitionRuntimeSpatialHashHLOD, Log, "Invalid partition grid '%ls' referenced by actor cluster", *ActorSetInstance.RuntimeGrid.ToString());
 		}
 
 		int32 GridIndex = FoundIndex ? *FoundIndex : 0;
@@ -615,11 +617,31 @@ bool UWorldPartitionRuntimeSpatialHash::SetupHLODActors(const IStreamingGenerati
 	// Destroy all unreferenced HLOD actors
 	for (const auto& HLODActorPair : Context.HLODActorDescs)
 	{
-		DeletedActors.Add(HLODActorPair.Key);
+		FHLODCreationFilterContext FilterContext;
+		FilterContext.Bounds = HLODActorPair.Value->GetRuntimeBounds();
+		const bool bPassesAllFilters = UE::HLOD::CreationFilter::PassesFilters(Params.Filters, FilterContext);
 
-		if (!Params.bReportOnly)
+		if (bPassesAllFilters)
 		{
-			DeleteHLODActor(HLODActorPair.Value);
+			DeletedActors.Add(HLODActorPair.Key);
+
+			if (!Params.bReportOnly)
+			{
+				if (Params.bSaveActors)
+				{
+					DeleteHLODActor(HLODActorPair.Value);
+				}
+				else
+				{
+					FWorldPartitionReference HLODActorRef = HLODActorPair.Value.ToReference();
+					AWorldPartitionHLOD* HLODActor = CastChecked<AWorldPartitionHLOD>(HLODActorRef.GetActor());
+
+					ResetLoaders(HLODActor);
+					WorldPartition->GetWorld()->EditorDestroyActor(HLODActor, /*bShouldModifyLevel=*/false);
+					WorldPartition->OnPackageDeleted(HLODActor->GetPackage());
+					HLODActor->UObject::Rename(nullptr, GetTransientPackage(), REN_DontCreateRedirectors);
+				}
+			}
 		}
 	}
 
@@ -634,14 +656,14 @@ bool UWorldPartitionRuntimeSpatialHash::SetupHLODActors(const IStreamingGenerati
 
 	auto DumpActorsStats = [](const TCHAR* StatType, const TArray<FName>& Actors)
 	{
-		UE_LOG(LogWorldPartitionRuntimeSpatialHashHLOD, Display, TEXT("\t%s actors (%d):"), StatType, Actors.Num());
+		UE_LOGF(LogWorldPartitionRuntimeSpatialHashHLOD, Display, "\t%ls actors (%d):", StatType, Actors.Num());
 		for (FName ActorName : Actors)
 		{
-			UE_LOG(LogWorldPartitionRuntimeSpatialHashHLOD, Display, TEXT("\t\t%s:"), *ActorName.ToString());
+			UE_LOGF(LogWorldPartitionRuntimeSpatialHashHLOD, Display, "\t\t%ls:", *ActorName.ToString());
 		}
 	};
 
-	UE_LOG(LogWorldPartitionRuntimeSpatialHashHLOD, Display, TEXT("SetupHLODActors stats:"));
+	UE_LOGF(LogWorldPartitionRuntimeSpatialHashHLOD, Display, "SetupHLODActors stats:");
 
 	DumpActorsStats(TEXT("New"), NewActors);
 	DumpActorsStats(TEXT("Dirty"), DirtyActors);
@@ -680,11 +702,11 @@ void UWorldPartitionRuntimeSpatialHash::PostSetupHLODActors(const UWorldPartitio
 					bool bDeleted = InParams.SourceControlHelper->Delete(SpatialHashRuntimeGridInfo->GetPackage());
 					if (bDeleted)
 					{
-						UE_LOG(LogWorldPartitionRuntimeSpatialHashHLOD, Display, TEXT("Deleting %s..."), *PackageName);
+						UE_LOGF(LogWorldPartitionRuntimeSpatialHashHLOD, Display, "Deleting %ls...", *PackageName);
 					}
 					else
 					{
-						UE_LOG(LogWorldPartitionRuntimeSpatialHashHLOD, Error, TEXT("Failed to delete %s"), *PackageName);
+						UE_LOGF(LogWorldPartitionRuntimeSpatialHashHLOD, Error, "Failed to delete %ls", *PackageName);
 					}
 				}
 			}

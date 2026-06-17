@@ -2,6 +2,7 @@
 
 #include "Misc/ObjectThumbnail.h"
 #include "Serialization/StructuredArchive.h"
+//#include "ImageCore.h"
 
 #define USE_JPEG_FOR_THUMBNAILS 1
 
@@ -32,7 +33,6 @@ const TArray< uint8 >& FObjectThumbnail::GetUncompressedImageData() const
 	}
 	return ImageData;
 }
-
 
 void FObjectThumbnail::Serialize( FArchive& Ar )
 {
@@ -125,6 +125,11 @@ void FObjectThumbnail::DecompressImageData()
 	{
 		Compressor->DecompressImage(CompressedImageData, ImageWidth, ImageHeight, ImageData);
 	}
+}
+
+void FObjectThumbnail::EmptyUncompressedImageData()
+{
+	ImageData.Empty();
 }
 
 FThumbnailCompressionInterface* FObjectThumbnail::GetCompressor() const

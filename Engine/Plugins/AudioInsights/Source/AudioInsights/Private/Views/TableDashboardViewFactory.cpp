@@ -14,6 +14,8 @@
 #if WITH_EDITOR
 #include "AudioDeviceManager.h"
 #include "AudioInsightsDashboardAssetCommands.h"
+#include "AudioInsightsDetailsSelectionManager.h"
+#include "AudioInsightsModule.h"
 #include "Editor.h"
 #include "Editor/EditorEngine.h"
 #include "Subsystems/AssetEditorSubsystem.h"
@@ -36,6 +38,11 @@ namespace UE::Audio::Insights
 	TSharedRef<SWidget> FTraceTableDashboardViewFactory::SRowWidget::GenerateWidgetForColumn(const FName& Column)
 	{
 		return Factory->GenerateWidgetForColumn(Data->AsShared(), Column);
+	}
+
+	FTraceTableDashboardViewFactory::FTraceTableDashboardViewFactory()
+		: FTraceDashboardViewFactoryBase()
+	{
 	}
 
 	TSharedRef<SWidget> FTraceTableDashboardViewFactory::GenerateWidgetForColumn(TSharedRef<IDashboardDataViewEntry> InRowData, const FName& Column)
@@ -97,6 +104,11 @@ namespace UE::Audio::Insights
 				const FText ValueText = ColumnData.GetDisplayValue(InRowData.Get());
 
 				return ValueText;
+			})
+			.ToolTipText_Lambda([this, InRowData, Column]()
+			{
+				const FColumnData& ColumnData = GetColumns()[Column];
+				return ColumnData.GetDisplayValue.IsSet() ? ColumnData.GetDisplayValue(InRowData.Get()) : FText::GetEmpty();
 			})
 
 			: SNullWidget::NullWidget
@@ -223,7 +235,30 @@ namespace UE::Audio::Insights
 				.HAlignCell(ColumnData.Alignment)
 				.FillWidth(ColumnData.FillWidth)
 				.SortMode(this, &FTraceTableDashboardViewFactory::GetColumnSortMode, ColumnName)
-				.OnSort(this, &FTraceTableDashboardViewFactory::OnColumnSortModeChanged);
+				.OnSort(this, &FTraceTableDashboardViewFactory::OnColumnSortModeChanged)
+				.HeaderContent()
+				[
+					SNew(SHorizontalBox)
+
+					// Icon (optional)
+					+ SHorizontalBox::Slot()
+					.AutoWidth()
+					.Padding(ColumnData.HeaderRowIconName != NAME_None ? 4.0f : 0.0f, 3.0f)
+					[
+						ColumnData.HeaderRowIconName != NAME_None
+							? SNew(SImage).Image(FSlateStyle::Get().GetBrush(ColumnData.HeaderRowIconName)).ToolTipText(ColumnData.HeaderRowTooltip)
+							: SNullWidget::NullWidget
+					]
+					// Text (optional)
+					+ SHorizontalBox::Slot()
+					.AutoWidth()
+					.Padding(0.0f, 3.0f, 0.0f, 3.0f)
+					[
+						ColumnData.bShowDisplayName && !ColumnData.DisplayName.IsEmpty()
+							? SNew(STextBlock).Text(ColumnData.DisplayName).ToolTipText(ColumnData.HeaderRowTooltip)
+							: SNullWidget::NullWidget
+					]
+				];
 
 			// .HiddenColumnsList workaround:
 			// simulate what SHeaderRow::AddColumn( const FColumn::FArguments& NewColumnArgs ) does but allowing us to modify the bIsVisible property
@@ -349,57 +384,9 @@ namespace UE::Audio::Insights
 		}
 	}
 
-	const FText& FTraceTableDashboardViewFactory::GetSearchFilterText() const
-	{
-		return SearchBoxFilterText;
-	}
-
-	void FTraceTableDashboardViewFactory::Tick(float InElapsed)
-	{
-		for (TSharedPtr<FTraceProviderBase> Provider : Providers)
-		{
-			if (!Provider.IsValid())
-			{
-				continue;
-			}
-
-			if (Provider->ShouldForceUpdate())
-			{
-				Provider->ResetShouldForceUpdate();
-
-				UpdateFilterReason = EProcessReason::EntriesUpdated;
-			}
-			else if (const uint64* CurrentUpdateId = UpdateIds.Find(Provider->GetName()))
-			{
-				if (*CurrentUpdateId != Provider->GetLastUpdateId())
-				{
-					UpdateFilterReason = EProcessReason::EntriesUpdated;
-				}
-			}
-			else
-			{
-				UpdateFilterReason = EProcessReason::EntriesUpdated;
-			}
-		}
-
-		if (UpdateFilterReason != EProcessReason::None)
-		{
-			ProcessEntries(UpdateFilterReason);
-			if (UpdateFilterReason == EProcessReason::EntriesUpdated)
-			{
-				for (TSharedPtr<FTraceProviderBase> Provider : Providers)
-				{
-					const FName ProviderName = Provider->GetName();
-					const uint64 LastUpdateId = Provider->GetLastUpdateId();
-					UpdateIds.FindOrAdd(ProviderName) = LastUpdateId;
-				}
-			}
-
-			RefreshFilteredEntriesListView();
-			UpdateFilterReason = EProcessReason::None;
-		}
-
 #if WITH_EDITOR
+	void FTraceTableDashboardViewFactory::UpdateDebugDraw(const float DeltaTime)
+	{
 		if (IsDebugDrawEnabled())
 		{
 			if (FilteredEntriesListView.IsValid())
@@ -408,28 +395,19 @@ namespace UE::Audio::Insights
 
 				if (FAudioDeviceManager* AudioDeviceManager = FAudioDeviceManager::Get())
 				{
-					AudioDeviceManager->IterateOverAllDevices([this, &SelectedItems, InElapsed](::Audio::FDeviceId DeviceId, FAudioDevice* Device)
+					AudioDeviceManager->IterateOverAllDevices([this, &SelectedItems, DeltaTime](::Audio::FDeviceId DeviceId, FAudioDevice* Device)
 					{
-						DebugDraw(InElapsed, SelectedItems, DeviceId);
+						DebugDraw(DeltaTime, SelectedItems, DeviceId);
 					});
 				}
 			}
 		}
+	}
 #endif // WITH_EDITOR
-	}
 
-	FTraceTableDashboardViewFactory::FTraceTableDashboardViewFactory()
+	const FText& FTraceTableDashboardViewFactory::GetSearchFilterText() const
 	{
-		TickerHandle = FTSTicker::GetCoreTicker().AddTicker(TEXT("TraceTableDashboardViewFactory"), 0.0f, [this](float DeltaTime)
-		{
-			Tick(DeltaTime);
-			return true;
-		});
-	}
-
-	FTraceTableDashboardViewFactory::~FTraceTableDashboardViewFactory()
-	{
-		FTSTicker::RemoveTicker(TickerHandle);
+		return SearchBoxFilterText;
 	}
 
 	FText FSoundAssetDashboardEntry::GetDisplayName() const
@@ -509,6 +487,11 @@ namespace UE::Audio::Insights
 				const FText ValueText = ColumnData.GetDisplayValue(InRowData.Get());
 
 				return ValueText;
+			})
+			.ToolTipText_Lambda([this, InRowData, Column]()
+			{
+				const FColumnData& ColumnData = GetColumns()[Column];
+				return ColumnData.GetDisplayValue.IsSet() ? ColumnData.GetDisplayValue(InRowData.Get()) : FText::GetEmpty();
 			})
 			.ColorAndOpacity_Lambda([this, InRowData]()
 			{
@@ -673,6 +656,44 @@ namespace UE::Audio::Insights
 		return false;
 	}
 #endif // WITH_EDITOR
+
+	void FTraceObjectTableDashboardViewFactory::OnSelectionChanged(TSharedPtr<IDashboardDataViewEntry> SelectedItem, ESelectInfo::Type SelectInfo)
+	{
+#if WITH_EDITOR
+		// Notify the details panel that a new asset has been selected
+		FAudioInsightsDetailsSelectionManager& SelectionManager = IAudioInsightsModule::GetChecked().GetDetailsSelectionManager();
+		TObjectPtr<UObject> SelectedAssetPtr = nullptr;
+
+		const TArray<UObject*> Assets = GetSelectedEditableAssets();
+		if (Assets.Num() > 0)
+		{
+			SelectedAssetPtr = Assets[0];
+		}
+		else if (SelectedItem.IsValid())
+		{
+			// If we could not find a loaded asset for this object, try to load one using the object path
+			IObjectDashboardEntry& RowData = *StaticCastSharedPtr<IObjectDashboardEntry>(SelectedItem).Get();
+			const FString ObjectPath = RowData.GetObjectPath();
+			if (!ObjectPath.IsEmpty())
+			{
+				const TObjectPtr<UObject> LoadedObject = FSoftObjectPath(ObjectPath).TryLoad();
+				if (LoadedObject && LoadedObject->IsAsset())
+				{
+					SelectedAssetPtr = LoadedObject;
+				}
+			}
+		}
+
+		if (SelectedAssetPtr)
+		{
+			SelectionManager.SetSelectedAsset(SelectedAssetPtr);
+		}
+		else if (SelectInfo != ESelectInfo::Type::Direct)
+		{
+			SelectionManager.ClearSelection();
+		}
+#endif // WITH_EDITOR
+	}
 } // namespace UE::Audio::Insights
 
 #undef LOCTEXT_NAMESPACE

@@ -50,6 +50,10 @@ unw_init_local_common (unw_cursor_t *cursor, unw_context_t *uc, unsigned use_pre
   c->dwarf.as_arg = c;
   c->uc = uc;
   c->validate = 0;
+  /* ===== BEGIN UE MODIFICATION: reset validate-fault observation state ===== */
+  c->validate_fault = 0;
+  c->validate_fault_addr = 0;
+  /* ===== END UE MODIFICATION ===== */
 
   return common_init (c, use_prev_instr);
 }

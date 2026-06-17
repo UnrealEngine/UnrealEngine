@@ -2,8 +2,10 @@
 
 #pragma once
 
-#include <string.h>
 #include "uLang/Common/Templates/TypeTraits.h"
+
+#include <string.h>
+#include <type_traits>
 
 namespace uLang
 {
@@ -13,17 +15,9 @@ namespace Private
     template <typename DestinationElementType, typename SourceElementType>
     struct TCanBitwiseRelocate
     {
-        enum
-        {
-            Value =
-                TOr<
-                    TAreTypesEqual<DestinationElementType, SourceElementType>,
-                    TAnd<
-                        TIsBitwiseConstructible<DestinationElementType, SourceElementType>,
-                        TIsTriviallyDestructible<SourceElementType>
-                    >
-                >::Value
-        };
+        static constexpr bool Value = std::is_same_v<DestinationElementType, SourceElementType> ||
+            (TIsBitwiseConstructible<DestinationElementType, SourceElementType>::Value &&
+             std::is_trivially_destructible_v<SourceElementType>);
     };
 }
 
@@ -34,7 +28,8 @@ namespace Private
  * @param   Count       The number of elements to destruct.
  */
 template <typename ElementType>
-ULANG_FORCEINLINE typename TEnableIf<!TIsZeroConstructType<ElementType>::Value>::Type DefaultConstructElements(void* Address, int32_t Count)
+requires (!TIsZeroConstructType<ElementType>::Value)
+void DefaultConstructElements(void* Address, int32_t Count)
 {
     ElementType* Element = (ElementType*)Address;
     while (Count > 0)
@@ -47,7 +42,8 @@ ULANG_FORCEINLINE typename TEnableIf<!TIsZeroConstructType<ElementType>::Value>:
 
 
 template <typename ElementType>
-ULANG_FORCEINLINE typename TEnableIf<TIsZeroConstructType<ElementType>::Value>::Type DefaultConstructElements(void* Elements, int32_t Count)
+requires (TIsZeroConstructType<ElementType>::Value)
+void DefaultConstructElements(void* Elements, int32_t Count)
 {
     if (Count)
     {
@@ -64,7 +60,8 @@ ULANG_FORCEINLINE typename TEnableIf<TIsZeroConstructType<ElementType>::Value>::
  * @note: This function is optimized for values of T, and so will not dynamically dispatch destructor calls if T's destructor is virtual.
  */
 template <typename ElementType>
-ULANG_FORCEINLINE typename TEnableIf<!TIsTriviallyDestructible<ElementType>::Value>::Type DestructElement(ElementType* Element)
+requires (!std::is_trivially_destructible_v<ElementType>)
+void DestructElement(ElementType* Element)
 {
     // We need a typedef here because VC won't compile the destructor call below if ElementType itself has a member called ElementType
     using DestructItemsElementTypeTypedef = ElementType;
@@ -74,7 +71,8 @@ ULANG_FORCEINLINE typename TEnableIf<!TIsTriviallyDestructible<ElementType>::Val
 
 
 template <typename ElementType>
-ULANG_FORCEINLINE typename TEnableIf<TIsTriviallyDestructible<ElementType>::Value>::Type DestructElement(ElementType* Element)
+requires (std::is_trivially_destructible_v<ElementType>)
+void DestructElement(ElementType* Element)
 {
 }
 
@@ -88,7 +86,8 @@ ULANG_FORCEINLINE typename TEnableIf<TIsTriviallyDestructible<ElementType>::Valu
  * @note: This function is optimized for values of T, and so will not dynamically dispatch destructor calls if T's destructor is virtual.
  */
 template <typename ElementType>
-ULANG_FORCEINLINE typename TEnableIf<!TIsTriviallyDestructible<ElementType>::Value>::Type DestructElements(ElementType* Element, int32_t Count)
+requires (!std::is_trivially_destructible_v<ElementType>)
+void DestructElements(ElementType* Element, int32_t Count)
 {
     while (Count > 0)
     {
@@ -103,7 +102,8 @@ ULANG_FORCEINLINE typename TEnableIf<!TIsTriviallyDestructible<ElementType>::Val
 
 
 template <typename ElementType>
-ULANG_FORCEINLINE typename TEnableIf<TIsTriviallyDestructible<ElementType>::Value>::Type DestructElements(ElementType* Elements, int32_t Count)
+requires (std::is_trivially_destructible_v<ElementType>)
+void DestructElements(ElementType* Elements, int32_t Count)
 {
 }
 
@@ -116,7 +116,8 @@ ULANG_FORCEINLINE typename TEnableIf<TIsTriviallyDestructible<ElementType>::Valu
  * @param   Count       The number of elements to copy.
  */
 template <typename DestinationElementType, typename SourceElementType>
-ULANG_FORCEINLINE typename TEnableIf<!TIsBitwiseConstructible<DestinationElementType, SourceElementType>::Value>::Type ConstructElements(void* Dest, const SourceElementType* Source, int32_t Count)
+requires (!TIsBitwiseConstructible<DestinationElementType, SourceElementType>::Value)
+void ConstructElements(void* Dest, const SourceElementType* Source, int32_t Count)
 {
     while (Count > 0)
     {
@@ -129,7 +130,8 @@ ULANG_FORCEINLINE typename TEnableIf<!TIsBitwiseConstructible<DestinationElement
 
 
 template <typename DestinationElementType, typename SourceElementType>
-ULANG_FORCEINLINE typename TEnableIf<TIsBitwiseConstructible<DestinationElementType, SourceElementType>::Value>::Type ConstructElements(void* Dest, const SourceElementType* Source, int32_t Count)
+requires (TIsBitwiseConstructible<DestinationElementType, SourceElementType>::Value)
+void ConstructElements(void* Dest, const SourceElementType* Source, int32_t Count)
 {
     if (Count)
     {
@@ -147,7 +149,8 @@ ULANG_FORCEINLINE typename TEnableIf<TIsBitwiseConstructible<DestinationElementT
  * @param   Count       The number of elements to relocate.
  */
 template <typename DestinationElementType, typename SourceElementType>
-ULANG_FORCEINLINE typename TEnableIf<!Private::TCanBitwiseRelocate<DestinationElementType, SourceElementType>::Value>::Type RelocateConstructElements(void* Dest, const SourceElementType* Source, int32_t Count)
+requires (!Private::TCanBitwiseRelocate<DestinationElementType, SourceElementType>::Value)
+void RelocateConstructElements(void* Dest, const SourceElementType* Source, int32_t Count)
 {
     while (Count > 0)
     {
@@ -162,7 +165,8 @@ ULANG_FORCEINLINE typename TEnableIf<!Private::TCanBitwiseRelocate<DestinationEl
 }
 
 template <typename DestinationElementType, typename SourceElementType>
-ULANG_FORCEINLINE typename TEnableIf<Private::TCanBitwiseRelocate<DestinationElementType, SourceElementType>::Value>::Type RelocateConstructElements(void* Dest, const SourceElementType* Source, int32_t Count)
+requires (Private::TCanBitwiseRelocate<DestinationElementType, SourceElementType>::Value)
+void RelocateConstructElements(void* Dest, const SourceElementType* Source, int32_t Count)
 {
     /* All existing UE containers seem to assume trivial relocatability (i.e. memcpy'able) of their members,
      * so we're going to assume that this is safe here.  However, it's not generally possible to assume this
@@ -179,7 +183,8 @@ ULANG_FORCEINLINE typename TEnableIf<Private::TCanBitwiseRelocate<DestinationEle
 
 
 template <typename ElementType>
-ULANG_FORCEINLINE typename TEnableIf<TTypeTraits<ElementType>::IsBytewiseComparable, bool>::Type CompareElements(const ElementType* A, const ElementType* B, int32_t Count)
+requires (TTypeTraits<ElementType>::IsBytewiseComparable)
+bool CompareElements(const ElementType* A, const ElementType* B, int32_t Count)
 {
     if (Count)
     {
@@ -191,7 +196,8 @@ ULANG_FORCEINLINE typename TEnableIf<TTypeTraits<ElementType>::IsBytewiseCompara
 
 
 template <typename ElementType>
-ULANG_FORCEINLINE typename TEnableIf<!TTypeTraits<ElementType>::IsBytewiseComparable, bool>::Type CompareElements(const ElementType* A, const ElementType* B, int32_t Count)
+requires (!TTypeTraits<ElementType>::IsBytewiseComparable)
+bool CompareElements(const ElementType* A, const ElementType* B, int32_t Count)
 {
     while (Count > 0)
     {

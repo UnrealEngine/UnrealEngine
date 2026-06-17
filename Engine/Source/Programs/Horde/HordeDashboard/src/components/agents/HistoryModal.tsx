@@ -13,7 +13,7 @@ import { getNiceTime, getShortNiceTime } from "../../base/utilities/timeUtils";
 import { getHordeStyling } from "../../styles/Styles";
 import { getHordeTheme } from "../../styles/theme";
 import { BatchStatusIcon, LeaseStatusIcon, StepStatusIcon } from "./../StatusIcon";
-import { historyModalStore } from "./HistoryModalStore";
+import { historyModalStore, processLeaseData, ProcessedLease } from "./HistoryModalStore";
 import { formatBytes } from "horde/base/utilities/stringUtills";
 
 const historyStyles = mergeStyleSets({
@@ -37,7 +37,7 @@ const historyStyles = mergeStyleSets({
 
 const state = historyModalStore;
 
-const TelemetryTooltip: React.FC<{ id: "cpu" | "ram" | "disk", cpuKey?: string }> = observer(({ id, cpuKey }) => {
+const TelemetryTooltip: React.FC<{ id: "cpu" | "ram" | "workingDisk" | "systemDisk", cpuKey?: string }> = observer(({ id, cpuKey }) => {
 
    const { modeColors } = getHordeStyling();
 
@@ -59,7 +59,7 @@ const TelemetryTooltip: React.FC<{ id: "cpu" | "ram" | "disk", cpuKey?: string }
    const translateY = "-50%";
 
    const textSize = 11;
-   const titleWidth = 48;
+   const titleWidth = 58;
 
    const dataElement = (title: string, value: string, link?: string, agent?: string, linkTarget?: string) => {
 
@@ -115,11 +115,37 @@ const TelemetryTooltip: React.FC<{ id: "cpu" | "ram" | "disk", cpuKey?: string }
    }
 
    if (lease?.details?.logId) {
-      elements.push(dataElement("Log:", `Lease`, `/log/${lease.details.logId}`));
+      elements.push(dataElement("Log:", `Lease (${lease.id})`, `/log/${lease.details.logId}`));
    }
 
    if (tooltip.time) {
       elements.push(dataElement("Time:", getNiceTime(tooltip.time)));
+   }
+
+   // Calculate and display lease duration
+   if (lease) {
+      const startMs = new Date(lease.startTime).getTime();
+      const endMs = lease.finishTime ? new Date(lease.finishTime).getTime() : Date.now();
+      const durationMs = endMs - startMs;
+
+      const totalSeconds = Math.floor(durationMs / 1000);
+      const days = Math.floor(totalSeconds / 86400);
+      const hours = Math.floor((totalSeconds % 86400) / 3600);
+      const minutes = Math.floor((totalSeconds % 3600) / 60);
+      const seconds = totalSeconds % 60;
+
+      const parts: string[] = [];
+      if (days > 0) parts.push(`${days}d`);
+      if (hours > 0 || days > 0) parts.push(`${hours}h`);
+      if (minutes > 0 || hours > 0 || days > 0) parts.push(`${minutes}m`);
+      parts.push(`${seconds}s`);
+
+      let durationStr = parts.join(" ");
+      if (!lease.finishTime) {
+         durationStr += " (ongoing)";
+      }
+
+      elements.push(dataElement("Duration:", durationStr));
    }
 
    if (tooltip.sample) {
@@ -135,9 +161,13 @@ const TelemetryTooltip: React.FC<{ id: "cpu" | "ram" | "disk", cpuKey?: string }
             if (cpuKey == "system") value = `${Math.ceil(d.systemCpu)}%`;
             if (cpuKey == "combined") value = `${Math.ceil(d.userCpu + d.systemCpu)}%`;
             break;
-         case "disk":
+         case "workingDisk":
             title = "Disk"
-            value = formatBytes((d.totalDisk - d.freeDisk) * 1024 * 1024) + " Used";
+            value = formatBytes((d.workingTotalDisk - d.workingFreeDisk) * 1024 * 1024) + " Used";
+            break;
+         case "systemDisk":
+            title = "Disk"
+            value = formatBytes((d.systemTotalDisk - d.systemFreeDisk) * 1024 * 1024) + " Used";
             break;
          case "ram":
             title = "Ram"
@@ -195,6 +225,12 @@ const timeSelections: TimeSelection[] = [
       text: "Past 4 Hours", key: "time_4_hours", minutes: 60 * 4
    },
    {
+      text: "Past 8 Hours", key: "time_8_hours", minutes: 60 * 8
+   },
+   {
+      text: "Past 12 Hours", key: "time_12_hours", minutes: 60 * 12
+   },
+   {
       text: "Past 1 Day", key: "time_1_day", minutes: 60 * 24
    },
    {
@@ -223,6 +259,80 @@ const cpuSelections: IComboBoxOption[] = [
    }
 ]
 
+// 10 distinct colors for lease overlays - more transparent to not occlude graph data
+const leaseColorsDark = [
+   "rgba(100, 149, 237, 0.15)",  // Cornflower blue
+   "rgba(144, 238, 144, 0.15)",  // Light green
+   "rgba(255, 182, 108, 0.15)",  // Peach
+   "rgba(221, 160, 221, 0.15)",  // Plum
+   "rgba(64, 224, 208, 0.15)",   // Turquoise
+   "rgba(255, 218, 185, 0.15)",  // Peach puff
+   "rgba(135, 206, 235, 0.15)",  // Sky blue
+   "rgba(255, 160, 122, 0.15)",  // Light salmon
+   "rgba(152, 251, 152, 0.15)",  // Pale green
+   "rgba(216, 191, 216, 0.15)",  // Thistle
+];
+
+const leaseColorsLight = [
+   "rgba(65, 105, 225, 0.12)",   // Royal blue
+   "rgba(34, 139, 34, 0.12)",    // Forest green
+   "rgba(255, 140, 0, 0.12)",    // Dark orange
+   "rgba(148, 0, 211, 0.12)",    // Dark violet
+   "rgba(0, 139, 139, 0.12)",    // Dark cyan
+   "rgba(184, 134, 11, 0.12)",   // Dark goldenrod
+   "rgba(70, 130, 180, 0.12)",   // Steel blue
+   "rgba(205, 92, 92, 0.12)",    // Indian red
+   "rgba(60, 179, 113, 0.12)",   // Medium sea green
+   "rgba(186, 85, 211, 0.12)",   // Medium orchid
+];
+
+/**
+ * Renders colored overlay rectangles for leases on a Sparklines chart.
+ * Each lease gets a distinct color. Overlays are hidden entirely if all leases are too narrow.
+ */
+const LeaseOverlayRects: React.FC<{
+   processedLeases: ProcessedLease[];
+   sparkHeight: number;
+   sparkWidth: number;
+   chartId: string;
+}> = ({ processedLeases, sparkHeight, sparkWidth, chartId }) => {
+   const colors = dashboard.darktheme ? leaseColorsDark : leaseColorsLight;
+   const margin = 2; // Sparklines default margin
+   const minWidthThreshold = 4; // Hide all overlays if every lease is narrower than this
+
+   const sortedLeases = [...processedLeases].sort((a, b) => a.startX - b.startX);
+
+   // Check if any lease is wide enough to show overlays
+   const hasWideEnoughLease = sortedLeases.some(pl => {
+      const endX = pl.endX ?? sparkWidth - margin;
+      return (endX - pl.startX) >= minWidthThreshold;
+   });
+
+   if (!hasWideEnoughLease) {
+      return null;
+   }
+
+   const elements: JSX.Element[] = [];
+
+   sortedLeases.forEach((pl, idx) => {
+      const x = pl.startX;
+      const endX = pl.endX ?? sparkWidth - margin;
+      const width = endX - x;
+
+      if (width < 1) {
+         return;
+      }
+
+      const color = colors[processedLeases.indexOf(pl) % colors.length];
+
+      elements.push(
+         <rect key={`${chartId}-lease-${idx}`} x={x} y={0} width={width} height={sparkHeight} fill={color} />
+      );
+   });
+
+   return <>{elements}</>;
+};
+
 const TelemetryPanel: React.FC<{}> = observer(({ }) => {
 
    const [timeKey, setTimeKey] = useState("time_2_days");
@@ -245,52 +355,73 @@ const TelemetryPanel: React.FC<{}> = observer(({ }) => {
    if (state.currentData) { }
 
    const currentData = (state.currentData ?? []);
-
-   if (!currentData.length) {
-      return <Stack horizontalAlign="center">
-         <Spinner size={SpinnerSize.large} />
-      </Stack>;
-   }
+   const isLoading = !currentData.length;
 
    const statusColors = dashboard.getStatusColors();
 
    const sparkWidth = 1100;
-   const data = (currentData[0] as GetAgentTelemetrySampleResponse[]);
-   const leases = ((currentData.length > 1) ? currentData[1] : []) as GetAgentLeaseResponse[];
+   const sparkHeight = 128;
+   const data = isLoading ? [] : (currentData[0] as GetAgentTelemetrySampleResponse[]);
+   const leases = (!isLoading && currentData.length > 1) ? currentData[1] as GetAgentLeaseResponse[] : [];
 
-   if (!data.length) {
-      return null;
-   }
+   const hasData = data.length > 0;
 
-   const cpuData = data.map(d => {
+   const processedData = hasData ? processLeaseData(data, leases, sparkWidth) : null;
+   const processedLeases = processedData?.processedLeases ?? [];
+
+   const cpuData = hasData ? data.map(d => {
       if (cpuKey == "user") return d.userCpu;
       if (cpuKey == "system") return d.systemCpu;
       if (cpuKey == "combined") return d.userCpu + d.systemCpu;
       return 1;
-   })
+   }) : [];
 
-   const min = data[0].time;
-   const max = data[data.length - 1].time;
+   const min = hasData ? data[0].time : "";
+   const max = hasData ? data[data.length - 1].time : "";
 
-   const minTime = getShortNiceTime(min, true);
-   const maxTime = getShortNiceTime(max, true);
+   const minTime = hasData ? getShortNiceTime(min, true) : "";
+   const maxTime = hasData ? getShortNiceTime(max, true) : "";
 
-   const diskData = data.map(d => {
-      if (typeof (d.totalDisk) === "number" && d.totalDisk) {
-         return 1.0 - (d.freeDisk / d.totalDisk)
-      }
+   const calculateDiskUtilization = (
+      data: GetAgentTelemetrySampleResponse[], 
+      totalKey: keyof GetAgentTelemetrySampleResponse, 
+      freeKey: keyof GetAgentTelemetrySampleResponse
+   ) => 
+      data.map(d => {
+         const total = d[totalKey];
+         const free = d[freeKey];
 
-      return 0;
-   })
+         if (typeof total == "number" && typeof free == "number" && total > 0) {
+            return 1.0 - (free / total);
+         }
+   
+         return 0;
+      })
+
+   const diskData = calculateDiskUtilization(data, 'workingTotalDisk', 'workingFreeDisk');
+   const systemDiskData = calculateDiskUtilization(data, 'systemTotalDisk', 'systemFreeDisk');
 
    let cpuText = "";
    let ramText = "";
    let diskText = "";
+   let systemDiskText = "";
 
    let cpuLabel = "";
    if (cpuKey == "user") cpuLabel = "CPU - User";
    if (cpuKey == "system") cpuLabel = "CPU - System";
    if (cpuKey == "combined") cpuLabel = "CPU - Combined";
+
+   const formatDiskSize = (bytes: number, decimals = 0) => {
+      if (!+bytes) return '0 Bytes'
+
+      const k = 1024
+      const dm = decimals < 0 ? 0 : decimals
+      const sizes = ['Bytes', 'KB', 'MB', 'GB', 'TB', 'PB', 'EB', 'ZB', 'YB']
+
+      const i = Math.floor(Math.log(bytes) / Math.log(k))
+
+      return `${parseFloat((bytes / Math.pow(k, i)).toFixed(dm))} ${sizes[i]}`
+   }
 
    const devices = state.selectedAgent?.capabilities?.devices;
    if (devices?.length) {
@@ -304,23 +435,17 @@ const TelemetryPanel: React.FC<{}> = observer(({ }) => {
             ramText = `${v.replace("RAM=", "")} GB`;
          }
 
-         if (v.startsWith("DiskTotalSize=")) {
+         if (v.startsWith("WorkingDiskTotalSize=")) {
             const elements = v.split("=");
             if (elements.length === 2) {
+               diskText = formatDiskSize(parseInt(elements[1]))
+            }
+         }
 
-               function formatBytes(bytes: number, decimals = 0) {
-                  if (!+bytes) return '0 Bytes'
-
-                  const k = 1024
-                  const dm = decimals < 0 ? 0 : decimals
-                  const sizes = ['Bytes', 'KB', 'MB', 'GB', 'TB', 'PB', 'EB', 'ZB', 'YB']
-
-                  const i = Math.floor(Math.log(bytes) / Math.log(k))
-
-                  return `${parseFloat((bytes / Math.pow(k, i)).toFixed(dm))} ${sizes[i]}`
-               }
-
-               diskText = formatBytes(parseInt(elements[1]))
+         if (v.startsWith("SystemDiskTotalSize=")) {
+            const elements = v.split("=");
+            if (elements.length === 2) {
+               systemDiskText = formatDiskSize(parseInt(elements[1]))
             }
          }
 
@@ -332,18 +457,36 @@ const TelemetryPanel: React.FC<{}> = observer(({ }) => {
    })
 
 
+   // Padding value used in Sparklines style - must match for coordinate calculations
+   const sparkPadding = 8;
+   const sparkMargin = 2; // Sparklines internal margin
+
    function relativeCoords(event: any, id: string) {
 
       if (state.currentLeaseTooltip?.frozen || !data?.length) {
          return;
       }
 
-      let bounds = event.target.getBoundingClientRect();
+      // Use currentTarget to always get the event handler element, not whatever child is under the cursor
+      let bounds = event.currentTarget.getBoundingClientRect();
       let x = event.clientX - bounds.left;
       let y = event.clientY - bounds.top;
 
-      const percent = ((x) / 1130);
-      const sampleIdx = Math.ceil(data.length * percent);
+      // Adjust for padding and border to get position within the actual chart area
+      // Structure: handler div > tooltip div > styled container (border 1px, padding 8px) > inner div > SVGs
+      const chartX = x - sparkPadding - 1; // -1 for border, now in SVG coordinates (0-1100)
+
+      // Sparklines draws data from x=sparkMargin to x=(sparkWidth-sparkMargin)
+      // Must account for the margin to correctly map to sample indices
+      const drawWidth = sparkWidth - 2 * sparkMargin;
+      const dataX = chartX - sparkMargin; // Position within drawable area
+      const percent = dataX / drawWidth;
+
+      // Clamp and calculate sample index
+      // Use (data.length - 1) to match how processLeaseData calculates positions
+      const clampedPercent = Math.max(0, Math.min(1, percent));
+      const sampleIdx = Math.min(Math.round(clampedPercent * (data.length - 1)), data.length - 1);
+
       if (sampleIdx < 0 || sampleIdx >= data.length) {
          return;
       }
@@ -351,12 +494,18 @@ const TelemetryPanel: React.FC<{}> = observer(({ }) => {
       const sample = data[sampleIdx];
       const time = sample.time;
 
+      // Find lease by visual X position (using processedLeases which have padding applied)
+      // This ensures the tooltip matches what the user sees visually
+      // Sort by startX to match drawing order - leases drawn later are on top
+      // When leases overlap, use the LAST matching one (drawn on top, visually visible)
+      const sortedLeases = [...processedLeases].sort((a, b) => a.startX - b.startX);
       let lease: GetAgentLeaseResponse | undefined;
-      leases.forEach(s => {
-         if (time >= s.startTime && (!s.finishTime || time <= s.finishTime)) {
-            lease = s;
+      for (const pl of sortedLeases) {
+         const leaseEndX = pl.endX ?? sparkWidth; // ongoing leases extend to end
+         if (chartX >= pl.startX && chartX <= leaseEndX) {
+            lease = pl.lease; // Keep updating to get the last (topmost) match
          }
-      });
+      }
 
       if (lease?.details?.type === "Job") {
          const jobId = lease.details.jobId;
@@ -376,7 +525,7 @@ const TelemetryPanel: React.FC<{}> = observer(({ }) => {
 
    return <Stack tokens={{ childrenGap: 24 }} style={{ paddingBottom: 32, paddingLeft: 8 }}>
       <Stack horizontal verticalAlign="center" verticalFill>
-         <Text variant="mediumPlus">{minTime} - {maxTime}</Text>
+         <Text variant="mediumPlus">{hasData ? `${minTime} - ${maxTime}` : "Select a time range"}</Text>
          <Stack grow />
          <Stack horizontal tokens={{ childrenGap: 18 }}>
 
@@ -406,6 +555,20 @@ const TelemetryPanel: React.FC<{}> = observer(({ }) => {
             />
          </Stack>
       </Stack>
+
+      {/* Show loading spinner when data is being fetched */}
+      {isLoading && <Stack horizontalAlign="center" style={{ paddingTop: 48 }}>
+         <Spinner size={SpinnerSize.large} label="Loading telemetry data..." />
+      </Stack>}
+
+      {/* Show message when no data is available for the selected time range */}
+      {!isLoading && !hasData && <Stack horizontalAlign="center" style={{ paddingTop: 48 }}>
+         <Text variant="large">No telemetry data available for this time range.</Text>
+         <Text variant="medium" style={{ paddingTop: 8 }}>Try selecting a different time range above.</Text>
+      </Stack>}
+
+      {/* Render charts only when data is available */}
+      {hasData && <>
       <Stack verticalAlign="center" verticalFill>
          <Stack>
             <Label>{cpuLabel} Utilization {cpuText ? `- ${cpuText}` : ""}</Label>
@@ -422,14 +585,20 @@ const TelemetryPanel: React.FC<{}> = observer(({ }) => {
                <TelemetryTooltip id={"cpu"} cpuKey={cpuKey} />
             </div>
 
-            <Sparklines width={sparkWidth} height={128} data={cpuData} min={0} max={100} style={{ backgroundColor: dashboard.darktheme ? "#060709" : "#F3F2F1", padding: 8, border: "solid 1px #181A1B" }}>
-               <SparklinesLine color={dashboard.darktheme ? "lightblue" : "#1E90FF"} />
-               <SparklinesReferenceLine type="custom" value={0} style={{ stroke: statusColors.get(StatusColor.Failure) }} />
-               <SparklinesReferenceLine type="custom" value={32} style={{ stroke: statusColors.get(StatusColor.Warnings) }} />
-               <SparklinesReferenceLine type="custom" value={64} style={{ stroke: statusColors.get(StatusColor.Success) }} />
-               <SparklinesReferenceLine type="custom" value={96} style={{ stroke: statusColors.get(StatusColor.Success) }} />
-
-            </Sparklines>
+            <div style={{ backgroundColor: dashboard.darktheme ? "#060709" : "#F3F2F1", padding: 8, border: "solid 1px #181A1B" }}>
+               <div style={{ position: "relative" }}>
+                  <Sparklines width={sparkWidth} height={sparkHeight} svgWidth={sparkWidth} svgHeight={sparkHeight} data={cpuData} min={0} max={100}>
+                     <SparklinesLine color={dashboard.darktheme ? "lightblue" : "#1E90FF"} />
+                     <SparklinesReferenceLine type="custom" value={0} style={{ stroke: statusColors.get(StatusColor.Failure) }} />
+                     <SparklinesReferenceLine type="custom" value={32} style={{ stroke: statusColors.get(StatusColor.Warnings) }} />
+                     <SparklinesReferenceLine type="custom" value={64} style={{ stroke: statusColors.get(StatusColor.Success) }} />
+                     <SparklinesReferenceLine type="custom" value={96} style={{ stroke: statusColors.get(StatusColor.Success) }} />
+                  </Sparklines>
+                  <svg style={{ position: "absolute", top: 0, left: 0, pointerEvents: "none" }} width={sparkWidth} height={sparkHeight} viewBox={`0 0 ${sparkWidth} ${sparkHeight}`} preserveAspectRatio="none">
+                     <LeaseOverlayRects processedLeases={processedLeases} sparkHeight={sparkHeight} sparkWidth={sparkWidth} chartId="cpu" />
+                  </svg>
+               </div>
+            </div>
          </div>
       </Stack>
       <Stack verticalAlign="center" verticalFill>
@@ -447,22 +616,28 @@ const TelemetryPanel: React.FC<{}> = observer(({ }) => {
             <div style={{ position: "relative" }}>
                <TelemetryTooltip id="ram" />
             </div>
-            <Sparklines width={sparkWidth} height={128} data={ramData} min={0} max={1} style={{ backgroundColor: dashboard.darktheme ? "#060709" : "#F3F2F1", padding: 8, border: "solid 1px #181A1B" }}>
-               <SparklinesLine color={dashboard.darktheme ? "lightblue" : "#1E90FF"} />
-               <SparklinesReferenceLine type="custom" value={0} style={{ stroke: statusColors.get(StatusColor.Failure) }} />
-               <SparklinesReferenceLine type="custom" value={32} style={{ stroke: statusColors.get(StatusColor.Warnings) }} />
-               <SparklinesReferenceLine type="custom" value={64} style={{ stroke: statusColors.get(StatusColor.Success) }} />
-               <SparklinesReferenceLine type="custom" value={96} style={{ stroke: statusColors.get(StatusColor.Success) }} />
-
-            </Sparklines>
+            <div style={{ backgroundColor: dashboard.darktheme ? "#060709" : "#F3F2F1", padding: 8, border: "solid 1px #181A1B" }}>
+               <div style={{ position: "relative" }}>
+                  <Sparklines width={sparkWidth} height={sparkHeight} svgWidth={sparkWidth} svgHeight={sparkHeight} data={ramData} min={0} max={1}>
+                     <SparklinesLine color={dashboard.darktheme ? "lightblue" : "#1E90FF"} />
+                     <SparklinesReferenceLine type="custom" value={0} style={{ stroke: statusColors.get(StatusColor.Failure) }} />
+                     <SparklinesReferenceLine type="custom" value={32} style={{ stroke: statusColors.get(StatusColor.Warnings) }} />
+                     <SparklinesReferenceLine type="custom" value={64} style={{ stroke: statusColors.get(StatusColor.Success) }} />
+                     <SparklinesReferenceLine type="custom" value={96} style={{ stroke: statusColors.get(StatusColor.Success) }} />
+                  </Sparklines>
+                  <svg style={{ position: "absolute", top: 0, left: 0, pointerEvents: "none" }} width={sparkWidth} height={sparkHeight} viewBox={`0 0 ${sparkWidth} ${sparkHeight}`} preserveAspectRatio="none">
+                     <LeaseOverlayRects processedLeases={processedLeases} sparkHeight={sparkHeight} sparkWidth={sparkWidth} chartId="ram" />
+                  </svg>
+               </div>
+            </div>
          </div>
       </Stack>
 
       {!!diskText && <Stack verticalAlign="center" verticalFill>
          <Stack>
-            <Label>Storage Utilization - {diskText}</Label>
+            <Label>Agent Working Drive Utilization - {diskText}</Label>
          </Stack>
-         <div onMouseLeave={() => state.setLeaseTooltip(undefined)} onMouseMove={(ev) => { relativeCoords(ev, "disk") }} onClick={() => {
+         <div onMouseLeave={() => state.setLeaseTooltip(undefined)} onMouseMove={(ev) => { relativeCoords(ev, "workingDisk") }} onClick={() => {
 
             if (!state.currentLeaseTooltip?.frozen) {
                if (state.currentLeaseTooltip) {
@@ -471,17 +646,57 @@ const TelemetryPanel: React.FC<{}> = observer(({ }) => {
             }
          }}>
             <div style={{ position: "relative" }}>
-               <TelemetryTooltip id="disk" />
+               <TelemetryTooltip id="workingDisk" />
             </div>
-            <Sparklines width={sparkWidth} height={128} data={diskData} min={0} max={1} style={{ backgroundColor: dashboard.darktheme ? "#060709" : "#F3F2F1", padding: 8, border: "solid 1px #181A1B" }}>
-               <SparklinesLine color={dashboard.darktheme ? "lightblue" : "#1E90FF"} />
-               <SparklinesReferenceLine type="custom" value={0} style={{ stroke: statusColors.get(StatusColor.Failure) }} />
-               <SparklinesReferenceLine type="custom" value={32} style={{ stroke: statusColors.get(StatusColor.Warnings) }} />
-               <SparklinesReferenceLine type="custom" value={64} style={{ stroke: statusColors.get(StatusColor.Success) }} />
-               <SparklinesReferenceLine type="custom" value={96} style={{ stroke: statusColors.get(StatusColor.Success) }} />
-            </Sparklines>
+            <div style={{ backgroundColor: dashboard.darktheme ? "#060709" : "#F3F2F1", padding: 8, border: "solid 1px #181A1B" }}>
+               <div style={{ position: "relative" }}>
+                  <Sparklines width={sparkWidth} height={sparkHeight} svgWidth={sparkWidth} svgHeight={sparkHeight} data={diskData} min={0} max={1}>
+                     <SparklinesLine color={dashboard.darktheme ? "lightblue" : "#1E90FF"} />
+                     <SparklinesReferenceLine type="custom" value={0} style={{ stroke: statusColors.get(StatusColor.Failure) }} />
+                     <SparklinesReferenceLine type="custom" value={32} style={{ stroke: statusColors.get(StatusColor.Warnings) }} />
+                     <SparklinesReferenceLine type="custom" value={64} style={{ stroke: statusColors.get(StatusColor.Success) }} />
+                     <SparklinesReferenceLine type="custom" value={96} style={{ stroke: statusColors.get(StatusColor.Success) }} />
+                  </Sparklines>
+                  <svg style={{ position: "absolute", top: 0, left: 0, pointerEvents: "none" }} width={sparkWidth} height={sparkHeight} viewBox={`0 0 ${sparkWidth} ${sparkHeight}`} preserveAspectRatio="none">
+                     <LeaseOverlayRects processedLeases={processedLeases} sparkHeight={sparkHeight} sparkWidth={sparkWidth} chartId="workingDisk" />
+                  </svg>
+               </div>
+            </div>
          </div>
       </Stack>}
+
+      {!!systemDiskText && <Stack verticalAlign="center" verticalFill>
+         <Stack>
+            <Label>System Drive Utilization - {systemDiskText}</Label>
+         </Stack>
+         <div onMouseLeave={() => state.setLeaseTooltip(undefined)} onMouseMove={(ev) => { relativeCoords(ev, "systemDisk") }} onClick={() => {
+
+            if (!state.currentLeaseTooltip?.frozen) {
+               if (state.currentLeaseTooltip) {
+                  state.setLeaseTooltip({ ...state.currentLeaseTooltip, frozen: true });
+               }
+            }
+         }}>
+            <div style={{ position: "relative" }}>
+               <TelemetryTooltip id="systemDisk" />
+            </div>
+            <div style={{ backgroundColor: dashboard.darktheme ? "#060709" : "#F3F2F1", padding: 8, border: "solid 1px #181A1B" }}>
+               <div style={{ position: "relative" }}>
+                  <Sparklines width={sparkWidth} height={sparkHeight} svgWidth={sparkWidth} svgHeight={sparkHeight} data={systemDiskData} min={0} max={1}>
+                     <SparklinesLine color={dashboard.darktheme ? "lightblue" : "#1E90FF"} />
+                     <SparklinesReferenceLine type="custom" value={0} style={{ stroke: statusColors.get(StatusColor.Failure) }} />
+                     <SparklinesReferenceLine type="custom" value={32} style={{ stroke: statusColors.get(StatusColor.Warnings) }} />
+                     <SparklinesReferenceLine type="custom" value={64} style={{ stroke: statusColors.get(StatusColor.Success) }} />
+                     <SparklinesReferenceLine type="custom" value={96} style={{ stroke: statusColors.get(StatusColor.Success) }} />
+                  </Sparklines>
+                  <svg style={{ position: "absolute", top: 0, left: 0, pointerEvents: "none" }} width={sparkWidth} height={sparkHeight} viewBox={`0 0 ${sparkWidth} ${sparkHeight}`} preserveAspectRatio="none">
+                     <LeaseOverlayRects processedLeases={processedLeases} sparkHeight={sparkHeight} sparkWidth={sparkWidth} chartId="systemDisk" />
+                  </svg>
+               </div>
+            </div>
+         </div>
+      </Stack>}
+      </>}
 
    </Stack>
 })

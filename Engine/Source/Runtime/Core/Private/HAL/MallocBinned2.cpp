@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "HAL/MallocBinned2.h"
+#include "Logging/LogVerbosity.h"
+#include "Misc/AssertionMacros.h"
 #include "Templates/Function.h"
 #include "GenericPlatform/GenericPlatformProcess.h"
 #include "Stats/Stats.h"
@@ -12,7 +14,7 @@
 #include "ProfilingDebugging/CsvProfiler.h"
 #include "HAL/MallocBinnedCommonUtils.h"
 
-CSV_DEFINE_CATEGORY_MODULE(CORE_API, FMemory, true);
+CSV_DECLARE_CATEGORY_MODULE_EXTERN(CORE_API, FMemory);
 
 PRAGMA_DISABLE_UNSAFE_TYPECAST_WARNINGS
 
@@ -30,16 +32,16 @@ PRAGMA_DISABLE_UNSAFE_TYPECAST_WARNINGS
 #	define GBinned2MoveOSFreesOffTimeCriticalThreads	UE_DEFAULT_GBinned2MoveOSFreesOffTimeCriticalThreads
 #endif
 
-namespace
-{
+#if UE_MB2_DOUBLE_FREE_DETECTION
+	bool GMallocBinned2EnableSmallDoubleFreeDetection = true;
+	static FAutoConsoleVariableRef GGMallocBinned2EnableSmallDoubleFreeDetectionCVar(
+		TEXT("MallocBinned2.EnableSmallDoubleFreeDetection"),
+		GMallocBinned2EnableSmallDoubleFreeDetection,
+		TEXT("Enables the double-free detector for small allocations in FMallocBinned2"));
+#endif 
+
 #if UE_MB2_ALLOCATOR_STATS
 	int64 Binned2HashMemory = 0;
-#endif
-
-#if UE_MB2_ALLOCATOR_STATS_VALIDATION
-	int64 AllocatedSmallPoolMemoryValidation = 0;
-	UE::FPlatformRecursiveMutex ValidationCriticalSection;
-	int32 RecursionCounter = 0;
 #endif
 
 // Bin sizes are based around getting the maximum amount of allocations per pool, with as little alignment waste as possible.
@@ -93,12 +95,13 @@ constexpr uint16 SmallBinSizesInternal[] =
 
 static uint32 GMB2PageSize = 0;
 
-} //~nameless namespace
-
 uint16 FMallocBinned2::SmallBinSizes[UE_MB2_SMALL_POOL_COUNT] = { 0 };
 FMallocBinned2* FMallocBinned2::MallocBinned2 = nullptr;
 // Mapping of sizes to small table indices
 uint8 FMallocBinned2::MemSizeToPoolIndex[SIZE_TO_POOL_INDEX_NUM] = { 0 };
+
+template <>
+thread_local FMallocBinned2::FPerThreadFreeBlockLists* FMallocBinned2::FPerThreadFreeBlockLists::ThreadSingleton = nullptr;
 
 
 static FORCEINLINE bool IsSupportedSize(SIZE_T Size)
@@ -107,6 +110,46 @@ static FORCEINLINE bool IsSupportedSize(SIZE_T Size)
 	bResult = bResult && (Size >> UE_MBC_BIN_SIZE_SHIFT) <= SIZE_T(MAX_uint32);
 	return bResult;
 }
+
+#if UE_MB2_DOUBLE_FREE_DETECTION
+// Canary stored after the FFreeBlock header area in freed bins to detect double frees.
+// Placed at sizeof(FFreeBlock) so it survives both FBundleNode (TLS) and FFreeBlock (pool) overwrites.
+// XOR with pointer address makes false positives from user data ~2^-64 probability.
+FORCEINLINE void FMallocBinned2::SetAndValidateDoubleFreeCanary(void* Ptr)
+{
+	if (GMallocBinned2EnableSmallDoubleFreeDetection)
+	{
+		static constexpr uintptr_t DoubleFreeCanaryMagic = 0xFE2DF3EEDEADF3EE;
+		const uintptr_t FreedMarker = (uintptr_t)Ptr ^ DoubleFreeCanaryMagic;
+		uintptr_t* CanarySlot = (uintptr_t*)((uint8*)Ptr + sizeof(FFreeBlock));
+		if (UNLIKELY(*CanarySlot == FreedMarker))
+		{
+			ReportSmallDoubleFree(Ptr);
+		}
+		*CanarySlot = FreedMarker;
+	}
+}
+
+FORCEINLINE void FMallocBinned2::ClearDoubleFreeCanary(void* Ptr)
+{
+	if (GMallocBinned2EnableSmallDoubleFreeDetection)
+	{
+		uintptr_t* CanarySlot = (uintptr_t*)((uint8*)Ptr + sizeof(FFreeBlock));
+		*CanarySlot = 0;
+	}
+}
+
+FORCENOINLINE void FMallocBinned2::ReportSmallDoubleFree(void* Ptr)
+{
+#if DO_ENSURE
+	ensureAlwaysMsgf(false, TEXT("FMallocBinned2 Suspected double-free when freeing pointer: %p"), Ptr);
+#else
+	UE_LOGF(LogMemory, Warning, "FMallocBinned2 Suspected double-free when freeing pointer: %p", Ptr);
+	FDebug::DumpStackTraceToLog(ELogVerbosity::Warning);
+#endif
+}
+
+#endif
 
 FMallocBinned2::FPoolInfo::FPoolInfo()
 	: Taken(0)
@@ -122,7 +165,7 @@ void FMallocBinned2::FPoolInfo::CheckCanary(ECanary ShouldBe) const
 {
 	if (Canary != ShouldBe)
 	{
-		UE_LOG(LogMemory, Fatal, TEXT("MallocBinned2 Corruption Canary was 0x%x, should be 0x%x"), int32(Canary), int32(ShouldBe));
+		UE_LOGF(LogMemory, Fatal, "MallocBinned2 Corruption Canary was 0x%x, should be 0x%x", int32(Canary), int32(ShouldBe));
 	}
 }
 
@@ -132,18 +175,18 @@ void FMallocBinned2::FPoolInfo::SetCanary(ECanary ShouldBe, bool bPreexisting, b
 	{
 		if (bGuaranteedToBeNew)
 		{
-			UE_LOG(LogMemory, Fatal, TEXT("MallocBinned2 Corruption Canary was 0x%x, should be 0x%x. This block is both preexisting and guaranteed to be new; which makes no sense."), int32(Canary), int32(ShouldBe));
+			UE_LOGF(LogMemory, Fatal, "MallocBinned2 Corruption Canary was 0x%x, should be 0x%x. This block is both preexisting and guaranteed to be new; which makes no sense.", int32(Canary), int32(ShouldBe));
 		}
 		if (ShouldBe == ECanary::Unassigned)
 		{
 			if (Canary != ECanary::FirstFreeBlockIsOSAllocSize && Canary != ECanary::FirstFreeBlockIsPtr)
 			{
-				UE_LOG(LogMemory, Fatal, TEXT("MallocBinned2 Corruption Canary was 0x%x, will be 0x%x because this block should be preexisting and in use."), int32(Canary), int32(ShouldBe));
+				UE_LOGF(LogMemory, Fatal, "MallocBinned2 Corruption Canary was 0x%x, will be 0x%x because this block should be preexisting and in use.", int32(Canary), int32(ShouldBe));
 			}
 		}
 		else if (Canary != ShouldBe)
 		{
-			UE_LOG(LogMemory, Fatal, TEXT("MallocBinned2 Corruption Canary was 0x%x, should be 0x%x because this block should be preexisting."), int32(Canary), int32(ShouldBe));
+			UE_LOGF(LogMemory, Fatal, "MallocBinned2 Corruption Canary was 0x%x, should be 0x%x because this block should be preexisting.", int32(Canary), int32(ShouldBe));
 		}
 	}
 	else
@@ -152,12 +195,12 @@ void FMallocBinned2::FPoolInfo::SetCanary(ECanary ShouldBe, bool bPreexisting, b
 		{
 			if (Canary != ECanary::Unassigned)
 			{
-				UE_LOG(LogMemory, Fatal, TEXT("MallocBinned2 Corruption Canary was 0x%x, will be 0x%x. This block is guaranteed to be new yet is it already assigned."), int32(Canary), int32(ShouldBe));
+				UE_LOGF(LogMemory, Fatal, "MallocBinned2 Corruption Canary was 0x%x, will be 0x%x. This block is guaranteed to be new yet is it already assigned.", int32(Canary), int32(ShouldBe));
 			}
 		}
 		else if (Canary != ShouldBe && Canary != ECanary::Unassigned)
 		{
-			UE_LOG(LogMemory, Fatal, TEXT("MallocBinned2 Corruption Canary was 0x%x, will be 0x%x does not have an expected value."), int32(Canary), int32(ShouldBe));
+			UE_LOGF(LogMemory, Fatal, "MallocBinned2 Corruption Canary was 0x%x, will be 0x%x does not have an expected value.", int32(Canary), int32(ShouldBe));
 		}
 	}
 	Canary = ShouldBe;
@@ -169,11 +212,11 @@ bool FMallocBinned2::FPoolInfo::HasFreeBin() const
 	return FirstFreeBlock && FirstFreeBlock->GetNumFreeBins() != 0;
 }
 
-void* FMallocBinned2::FPoolInfo::AllocateBin()
+void* FMallocBinned2::FPoolInfo::AllocateBin(uint32 BinSize)
 {
 	check(HasFreeBin());
 	++Taken;
-	void* Result = FirstFreeBlock->AllocateBin();
+	void* Result = FirstFreeBlock->AllocateBin(BinSize);
 	ExhaustPoolIfNecessary();
 	return Result;
 }
@@ -224,7 +267,7 @@ void FMallocBinned2::FPoolInfo::ExhaustPoolIfNecessary()
 {
 	if (FirstFreeBlock->GetNumFreeBins() == 0)
 	{
-		FirstFreeBlock = FirstFreeBlock->NextFreeBlock;
+		FirstFreeBlock = FirstFreeBlock->GetNextFreeBlock();
 	}
 	check(!FirstFreeBlock || FirstFreeBlock->GetNumFreeBins() != 0);
 }
@@ -247,7 +290,7 @@ struct FMallocBinned2::Private
 			FPoolInfo*   NodePool = Internal::FindPoolInfo(Allocator, Node);
 			if (!NodePool)
 			{
-				UE_LOG(LogMemory, Fatal, TEXT("FMallocBinned2 Attempt to free an unrecognized small block %p"), Node);
+				UE_LOGF(LogMemory, Fatal, "FMallocBinned2 Attempt to free an unrecognized small block %p", Node);
 			}
 			NodePool->CheckCanary(FPoolInfo::ECanary::FirstFreeBlockIsPtr);
 
@@ -259,16 +302,13 @@ struct FMallocBinned2::Private
 			else
 			{
 				// If we are freeing memory in this pool it must have the current canary and not the pre-fork one. All caches should have been cleared when forking.
-				check(NodePool->FirstFreeBlock->CanaryAndForkState == EBlockCanary::Zero || NodePool->FirstFreeBlock->CanaryAndForkState == Allocator.CurrentCanary);
+				check(GetPoolHeaderFromPointer(NodePool->FirstFreeBlock)->CanaryAndForkState == EBlockCanary::Zero || GetPoolHeaderFromPointer(NodePool->FirstFreeBlock)->CanaryAndForkState == Allocator.CurrentCanary);
 			}
 
 			// Free a pooled allocation.
 			FFreeBlock* Free = (FFreeBlock*)Node;
 			Free->NumFreeBins = 1;
-			Free->NextFreeBlock = NodePool->FirstFreeBlock;
-			Free->BinSize = BinSize;
-			Free->CanaryAndForkState = Allocator.CurrentCanary;
-			Free->PoolIndex = InPoolIndex;
+			Free->SetNextFreeBlock(NodePool->FirstFreeBlock);
 			NodePool->FirstFreeBlock = Free;
 
 			UE_MBC_UPDATE_STATS(--Table.TotalUsedBins);
@@ -278,7 +318,7 @@ struct FMallocBinned2::Private
 			if (--NodePool->Taken == 0)
 			{
 				NodePool->SetCanary(FPoolInfo::ECanary::Unassigned, true, false);
-				FFreeBlock* BasePtrOfNode = GetPoolHeaderFromPointer(Node);
+				FPoolHeader* BasePtrOfNode = GetPoolHeaderFromPointer(Node);
 
 				// Free the OS memory.
 				NodePool->Unlink();
@@ -289,7 +329,7 @@ struct FMallocBinned2::Private
 
 #if UE_MB2_ALLOCATOR_STATS
 				int NumBinsInBlock = GMB2PageSize / BinSize;
-				if (NumBinsInBlock * BinSize + sizeof(FFreeBlock) > GMB2PageSize)
+				if (NumBinsInBlock * BinSize + sizeof(FPoolHeader) > GMB2PageSize)
 				{
 					NumBinsInBlock--;
 				}
@@ -311,8 +351,8 @@ struct FMallocBinned2::Private
 		{
 			UE::TUniqueLock Lock(GetFreeBlockListsRegistrationMutex());
 			TArray<FPerThreadFreeBlockLists*>& List = GetRegisteredFreeBlockLists();
-			UE_CLOG(List.Num() == 1 && List[0] != FPerThreadFreeBlockLists::Get(), LogMemory, Fatal, TEXT("There was a thread-local free list at fork time which did not belong to the main forking thread. No other threads should be alive at fork time. If threads are spawned before forking, they must be killed and FMallocBinned2::ClearAndDisableTLSCachesOnCurrentThread() must be called."));
-			UE_CLOG(List.Num() > 1, LogMemory, Fatal, TEXT("There were multiple thread-local free lists at fork time. No other threads should be alive at fork time. If threads are spawned before forking, they must be killed and FMallocBinned2::ClearAndDisableTLSCachesOnCurrentThread() must be called."));
+			UE_CLOGF(List.Num() == 1 && List[0] != FPerThreadFreeBlockLists::Get(), LogMemory, Fatal, "There was a thread-local free list at fork time which did not belong to the main forking thread. No other threads should be alive at fork time. If threads are spawned before forking, they must be killed and FMallocBinned2::ClearAndDisableTLSCachesOnCurrentThread() must be called.");
+			UE_CLOGF(List.Num() > 1, LogMemory, Fatal, "There were multiple thread-local free lists at fork time. No other threads should be alive at fork time. If threads are spawned before forking, they must be killed and FMallocBinned2::ClearAndDisableTLSCachesOnCurrentThread() must be called.");
 		}
 	}
 #endif
@@ -362,21 +402,21 @@ FMallocBinned2::FPoolInfo& FMallocBinned2::FPoolList::PushNewPoolToFront(FMalloc
 		OutOfMemory(GMB2PageSize);
 	}
 
-	FFreeBlock* Free = new (FreePtr) FFreeBlock(GMB2PageSize, Table.BinSize, InPoolIndex, Allocator.CurrentCanary);
-	check(IsAligned(Free, GMB2PageSize));
+	FPoolHeader* Header = new (FreePtr) FPoolHeader(GMB2PageSize, Table.BinSize, InPoolIndex, Allocator.CurrentCanary);
+	check(IsAligned(Header, GMB2PageSize));
 
 #if UE_MB2_ALLOCATOR_STATS
-	Table.TotalAllocatedBins += Free->NumFreeBins;
+	Table.TotalAllocatedBins += Header->NumFreeBins;
 	Table.TotalAllocatedMem += GMB2PageSize;
 	AllocatedOSSmallPoolMemory.fetch_add((int64)GMB2PageSize, std::memory_order_relaxed);
 #endif
 
 	UE::TUniqueLock Lock(Allocator.ExternalAllocMutex);
 	// Create pool
-	FPoolInfo* Result = Internal::GetOrCreatePoolInfo(Allocator, Free, FPoolInfo::ECanary::FirstFreeBlockIsPtr);
+	FPoolInfo* Result = Internal::GetOrCreatePoolInfo(Allocator, Header, FPoolInfo::ECanary::FirstFreeBlockIsPtr);
 	Result->Link(Front);
 	Result->Taken          = 0;
-	Result->FirstFreeBlock = Free;
+	Result->FirstFreeBlock = Header;
 
 	return *Result;
 }
@@ -391,6 +431,10 @@ FMallocBinned2::FMallocBinned2()
 	
 	static_assert(sizeof(FFreeBlock)  <= SmallBinSizesInternal[0], "sizeof(FFreeBlock)  must be fit in smallest allocation size handled by FMallocBinned2.");
 	static_assert(sizeof(FBundleNode) <= SmallBinSizesInternal[0], "sizeof(FBundleNode) must fit in smallest allocation size handled by FMallocBinned2.");
+	static_assert(sizeof(FFreeBlock) == 8, "FFreeBlock should fit into 8 bytes");
+#if UE_MB2_DOUBLE_FREE_DETECTION
+	static_assert(sizeof(FBundleNode) <= sizeof(FFreeBlock), "FBundleNode must fit within FFreeBlock.");
+#endif
 
 	const FGenericPlatformMemoryConstants Constants = FPlatformMemory::GetConstants();
 	GMB2PageSize = Constants.BinnedPageSize;
@@ -498,7 +542,7 @@ void FMallocBinned2::OnPostFork()
 	}
 
 	// This will be compared against the pool header of existing allocations to turn Free into a no-op for pages shared with the parent process
-	UE_CLOG(CurrentCanary != EBlockCanary::PreFork, LogMemory, Fatal, TEXT("FMallocBinned2 only supports forking once!"));
+	UE_CLOGF(CurrentCanary != EBlockCanary::PreFork, LogMemory, Fatal, "FMallocBinned2 only supports forking once!");
 
 	OldCanary = CurrentCanary;
 	CurrentCanary = EBlockCanary::PostFork;
@@ -550,6 +594,9 @@ void* FMallocBinned2::MallocExternalSmall(SIZE_T Size, uint32 Alignment)
 		{
 			if (void* Result = Lists->Malloc(PoolIndex))
 			{
+#if UE_MB2_DOUBLE_FREE_DETECTION
+				ClearDoubleFreeCanary(Result);
+#endif
 #if UE_MB2_ALLOCATOR_STATS
 				const uint32 BinSize = PoolIndexToBinSize(PoolIndex);
 				Lists->AllocatedMemory += BinSize;
@@ -576,7 +623,10 @@ void* FMallocBinned2::MallocExternalSmall(SIZE_T Size, uint32 Alignment)
 		Pool = &Table.ActivePools.PushNewPoolToFront(*this, Table, PoolIndex);
 	}
 
-	void* Result = Pool->AllocateBin();
+	void* Result = Pool->AllocateBin(Table.BinSize);
+#if UE_MB2_DOUBLE_FREE_DETECTION
+	ClearDoubleFreeCanary(Result);
+#endif
 #if UE_MB2_ALLOCATOR_STATS
 	++Table.TotalUsedBins;
 	AllocatedSmallPoolMemory.fetch_add(Table.BinSize, std::memory_order_relaxed);
@@ -597,7 +647,7 @@ void* FMallocBinned2::MallocExternalSmall(SIZE_T Size, uint32 Alignment)
 				{
 					break;
 				}
-				Result = Pool->AllocateBin();
+				Result = Pool->AllocateBin(Table.BinSize);
 				UE_MBC_UPDATE_STATS(++Table.TotalUsedBins);
 			}
 		}
@@ -608,6 +658,60 @@ void* FMallocBinned2::MallocExternalSmall(SIZE_T Size, uint32 Alignment)
 	}
 
 	return Result;
+}
+
+void* FMallocBinned2::MallocNoTLS(SIZE_T Size, uint32 Alignment)
+{
+	// Only allocate from the small pools if the size is small enough and the alignment isn't crazy large.
+	// With large alignments, we'll waste a lot of memory allocating an entire page, but such alignments are highly unlikely in practice.
+	bool bUseSmallPool = UseSmallAlloc(Size, Alignment);
+	if (!bUseSmallPool)
+	{
+		bUseSmallPool = PromoteToLargerBin(Size, Alignment, *this);
+	}
+
+	if (bUseSmallPool)
+	{
+		const uint32 PoolIndex = BoundSizeToPoolIndex(Size, MemSizeToPoolIndex);
+
+		NOALLOC_SCOPE_CYCLE_COUNTER(STAT_FMallocBinned2_MallocExternalSmall);
+
+		// Allocate from small object pool.
+		FPoolTable& Table = SmallPoolTables[PoolIndex];
+
+		UE::TUniqueLock Lock(Table.Mutex);
+
+		FPoolInfo* Pool;
+		if (!Table.ActivePools.IsEmpty())
+		{
+			Pool = &Table.ActivePools.GetFrontPool();
+		}
+		else
+		{
+			Pool = &Table.ActivePools.PushNewPoolToFront(*this, Table, PoolIndex);
+		}
+
+		void* Result = Pool->AllocateBin(Table.BinSize);
+#if UE_MB2_DOUBLE_FREE_DETECTION
+		ClearDoubleFreeCanary(Result);
+#endif
+#if UE_MB2_ALLOCATOR_STATS
+		++Table.TotalUsedBins;
+		AllocatedSmallPoolMemory.fetch_add(Table.BinSize, std::memory_order_relaxed);
+#endif
+
+#if UE_MBC_LIGHTWEIGHT_BIN_CALLSTACK_TRACKER
+		TrackBinAllocation(Table.BinSize, Table.TotalAllocatedMem);
+#endif
+
+		if (!Pool->HasFreeBin())
+		{
+			Table.ExhaustedPools.LinkToFront(Pool);
+		}
+
+		return Result;
+	}
+	return MallocExternalLarge(Size, Alignment);
 }
 
 void* FMallocBinned2::MallocExternalLarge(SIZE_T Size, uint32 Alignment)
@@ -642,7 +746,7 @@ void* FMallocBinned2::MallocExternalLarge(SIZE_T Size, uint32 Alignment)
 		Pool = Internal::GetOrCreatePoolInfo(*this, Result, FPoolInfo::ECanary::FirstFreeBlockIsOSAllocSize);
 	}
 
-	UE_CLOG(!IsAligned(Result, Alignment) ,LogMemory, Fatal, TEXT("FMallocBinned2 alignment was too large for OS. Alignment=%d   Ptr=%p"), Alignment, Result);
+	UE_CLOGF(!IsAligned(Result, Alignment) ,LogMemory, Fatal, "FMallocBinned2 alignment was too large for OS. Alignment=%d   Ptr=%p", Alignment, Result);
 	check(IsAligned(Result, GMB2PageSize) && IsOSAllocation(Result));
 
 #if UE_MB2_ALLOCATOR_STATS
@@ -671,13 +775,13 @@ void* FMallocBinned2::Realloc(void* Ptr, SIZE_T NewSize, uint32 Alignment)
 	{
 		check(Ptr); // null is 64k aligned so we should not be here
 		// Reallocate to a smaller/bigger pool if necessary
-		FFreeBlock* Free = GetPoolHeaderFromPointer(Ptr);
-		CanaryTest(Free);
-		const uint32 BinSize = Free->BinSize;
-		const uint32 PoolIndex = Free->PoolIndex;
+		FPoolHeader* Header = GetPoolHeaderFromPointer(Ptr);
+		CanaryTest(Header);
+		const uint32 BinSize = Header->BinSize;
+		const uint32 PoolIndex = Header->PoolIndex;
 #if BINNED2_FORK_SUPPORT
 		// If the canary is the pre-fork one, we should not allow this allocation to grow in-place to avoid copying a page from the parent process.
-		if (Free->CanaryAndForkState == CurrentCanary && 
+		if (Header->CanaryAndForkState == CurrentCanary &&
 #else
 		if( 
 #endif
@@ -704,7 +808,7 @@ void* FMallocBinned2::Realloc(void* Ptr, SIZE_T NewSize, uint32 Alignment)
 	// Allocated from OS.
 	ExternalAllocMutex.Lock();
 	FPoolInfo* Pool = Internal::FindPoolInfo(*this, Ptr);
-	UE_CLOG(!Pool, LogMemory, Fatal, TEXT("FMallocBinned2 Attempt to realloc an unrecognized pointer %p"), Ptr);
+	UE_CLOGF(!Pool, LogMemory, Fatal, "FMallocBinned2 Attempt to realloc an unrecognized pointer %p", Ptr);
 
 	const UPTRINT PoolOsBytes = Pool->GetOsAllocatedBytes();
 	const SIZE_T PoolOSRequestedBytes = Pool->GetOSRequestedBytes();
@@ -761,18 +865,22 @@ void FMallocBinned2::Free(void* Ptr)
 	if (!IsOSAllocation(Ptr))
 	{
 		check(Ptr); // null is 64k aligned so we should not be here
-		FFreeBlock* BasePtr = GetPoolHeaderFromPointer(Ptr);
-		CanaryTest(BasePtr);
+		FPoolHeader* Header = GetPoolHeaderFromPointer(Ptr);
+		CanaryTest(Header);
 
 #if BINNED2_FORK_SUPPORT
-		if (BasePtr->CanaryAndForkState != CurrentCanary)
+		if (Header->CanaryAndForkState != CurrentCanary)
 		{
-			// This page was allocated before we forked so we want to avoid dirtying it by writing a linked list into it 
+			// This page was allocated before we forked so we want to avoid dirtying it by writing a linked list into it
 			return;
 		}
 #endif
-		const uint32 BinSize = BasePtr->BinSize;
-		const uint32 PoolIndex = BasePtr->PoolIndex;
+		const uint32 BinSize = Header->BinSize;
+		const uint32 PoolIndex = Header->PoolIndex;
+
+#if UE_MB2_DOUBLE_FREE_DETECTION
+		SetAndValidateDoubleFreeCanary(Ptr);
+#endif
 
 		FBundleNode* BundlesToRecycle = nullptr;
 		FPerThreadFreeBlockLists* Lists = GMallocBinnedPerThreadCaches ? FPerThreadFreeBlockLists::Get() : nullptr;
@@ -807,7 +915,7 @@ void FMallocBinned2::Free(void* Ptr)
 		FPoolInfo* Pool = Internal::FindPoolInfo(*this, Ptr);
 		if (!Pool)
 		{
-			UE_LOG(LogMemory, Fatal, TEXT("FMallocBinned2 Attempt to free an unrecognized pointer %p"), Ptr);
+			UE_LOGF(LogMemory, Fatal, "FMallocBinned2 Attempt to free an unrecognized pointer %p", Ptr);
 		}
 		const UPTRINT PoolOsBytes = Pool->GetOsAllocatedBytes();
 		const SIZE_T PoolOSRequestedBytes = Pool->GetOSRequestedBytes();
@@ -824,6 +932,39 @@ void FMallocBinned2::Free(void* Ptr)
 	}
 }
 
+void FMallocBinned2::FreeNoTLS(void* Ptr)
+{
+	NOALLOC_SCOPE_CYCLE_COUNTER(STAT_FMallocBinned2_FreeExternal);
+
+	if (!IsOSAllocation(Ptr))
+	{
+		check(Ptr); // null is 64k aligned so we should not be here
+		FPoolHeader* Header = GetPoolHeaderFromPointer(Ptr);
+		CanaryTest(Header);
+
+#if BINNED2_FORK_SUPPORT
+		if (Header->CanaryAndForkState != CurrentCanary)
+		{
+			// This page was allocated before we forked so we want to avoid dirtying it by writing a linked list into it
+			return;
+		}
+#endif
+
+#if UE_MB2_DOUBLE_FREE_DETECTION
+		SetAndValidateDoubleFreeCanary(Ptr);
+#endif
+
+		FBundleNode* BundlesToRecycle = (FBundleNode*)Ptr;
+		BundlesToRecycle->SetNextNodeInCurrentBundle(nullptr);
+
+		Private::FreeBundles(*this, BundlesToRecycle, Header->PoolIndex);
+	}
+	else if (Ptr)
+	{
+		Free(Ptr);
+	}
+}
+
 void FMallocBinned2::FPoolList::ValidateActivePools() const
 {
 	for (const FPoolInfo* const* PoolPtr = &Front; *PoolPtr; PoolPtr = &(*PoolPtr)->Next)
@@ -831,7 +972,7 @@ void FMallocBinned2::FPoolList::ValidateActivePools() const
 		const FPoolInfo* Pool = *PoolPtr;
 		check(Pool->PtrToPrevNext == PoolPtr);
 		check(Pool->FirstFreeBlock);
-		for (FFreeBlock* Free = Pool->FirstFreeBlock; Free; Free = Free->NextFreeBlock)
+		for (FFreeBlock* Free = Pool->FirstFreeBlock; Free; Free = Free->GetNextFreeBlock())
 		{
 			check(Free->GetNumFreeBins() > 0);
 		}
@@ -883,7 +1024,7 @@ void FMallocBinned2::Trim(bool bTrimThreadCaches)
 		// this cache is recycled anyway, if you need to trim it based on being OOM, it's already too late.
 		CachedOSPageAllocator.FreeAll(&ExternalAllocMutex);
 #endif
-		//UE_LOG(LogTemp, Display, TEXT("Trim CachedOSPageAllocator = %6.2fms"), 1000.0f * float(FPlatformTime::Seconds() - StartTime));
+		//UE_LOGF(LogTemp, Display, "Trim CachedOSPageAllocator = %6.2fms", 1000.0f * float(FPlatformTime::Seconds() - StartTime));
 	}
 }
 
@@ -892,12 +1033,12 @@ void FMallocBinned2::FlushCurrentThreadCacheInternal(bool bNewEpochOnly)
 	FMallocBinnedCommonUtils::FlushCurrentThreadCache(*this, bNewEpochOnly);
 }
 
-void FMallocBinned2::CanaryFail(const FFreeBlock* Block) const
+void FMallocBinned2::CanaryFail(const FPoolHeader* Header) const
 {
 #if BINNED2_FORK_SUPPORT
-	UE_LOG(LogMemory, Fatal, TEXT("FMallocBinned2 Attempt to realloc an unrecognized block %p   canary == 0x%x != 0x%x or 0x%x "), (void*)Block, (int32)Block->CanaryAndForkState, CurrentCanary, OldCanary);
+	UE_LOGF(LogMemory, Fatal, "FMallocBinned2 Attempt to realloc an unrecognized block %p   canary == 0x%x != 0x%x or 0x%x ", (void*)Header, (int32)Header->CanaryAndForkState, EnumToUnderlyingType(CurrentCanary), EnumToUnderlyingType(OldCanary));
 #else
-	UE_LOG(LogMemory, Fatal, TEXT("FMallocBinned2 Attempt to realloc an unrecognized block %p   canary == 0x%x != 0x%x"), (void*)Block, (int32)Block->CanaryAndForkState, int(CurrentCanary));
+	UE_LOGF(LogMemory, Fatal, "FMallocBinned2 Attempt to realloc an unrecognized block %p   canary == 0x%x != 0x%x", (void*)Header, (int32)Header->CanaryAndForkState, int(CurrentCanary));
 #endif
 }
 
@@ -943,7 +1084,7 @@ void FMallocBinned2::DumpAllocatorStats(class FOutputDevice& Ar)
 #endif
 
 #else
-	Ar.Logf(TEXT("Allocator Stats for binned2 are not in this build set UE_MB2_ALLOCATOR_STATS 1 in MallocBinned2.cpp"));
+	Ar.Logf(TEXT("Allocator Stats for binned2 are not in this build. Define UE_MBC_ALLOCATOR_STATS for your project"));
 #endif
 }
 
@@ -953,7 +1094,7 @@ void FMallocBinned2::UpdateStats()
 	CSV_CUSTOM_STAT(FMemory, AllocatorCachedSlackMB, (int32)(CachedOSPageAllocator.GetCachedFreeTotal() / (1024 * 1024)), ECsvCustomStatOp::Set);
 	CSV_CUSTOM_STAT(FMemory, AllocatorImmediatelyFreeableCachedSlackMB, (int32)(CachedOSPageAllocator.GetCachedImmediatelyFreeable() / (1024 * 1024)), ECsvCustomStatOp::Set);
 
-	UpdateStatsCommon(*this);
+	FMallocBinnedCommonUtils::UpdateStatsCommon(*this);
 	CachedOSPageAllocator.UpdateStats();
 	FScopedVirtualMallocTimer::UpdateStats();
 }

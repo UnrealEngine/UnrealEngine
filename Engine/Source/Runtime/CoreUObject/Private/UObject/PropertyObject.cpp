@@ -20,8 +20,8 @@
 -----------------------------------------------------------------------------*/
 IMPLEMENT_FIELD(FObjectProperty)
 
-FObjectProperty::FObjectProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags)
-	: Super(InOwner, InName, InObjectFlags)
+FObjectProperty::FObjectProperty(FFieldVariant InOwner, const FName& InName)
+	: Super(InOwner, InName)
 {
 }
 
@@ -84,9 +84,9 @@ EConvertFromTypeResult FObjectProperty::ConvertFromType(const FPropertyTag& Tag,
 			{
 				if (LoaderType != ELoaderType::ZenLoader)
 				{
-					UE_LOG(LogClass, Error, TEXT("Failed to convert soft path %s to unloaded object as this is not supported during async loading with the currently active loader '%s'. Load and resave %s in the editor to fix!"), *PreviousValue.ToString(), LexToString(LoaderType), *Slot.GetUnderlyingArchive().GetArchiveName());
+					UE_LOGF(LogClass, Error, "Failed to convert soft path %ls to unloaded object as this is not supported during async loading with the currently active loader '%ls'. Load and resave %ls in the editor to fix!", *PreviousValue.ToString(), LexToString(LoaderType), *Slot.GetUnderlyingArchive().GetArchiveName());
 				}
-#if WITH_EDITOR
+#if WITH_EDITOR && UE_WITH_OBJECT_HANDLE_LATE_RESOLVE
 				// Only for the parallel loading path first so that we can do some opt-in testing
 				else if (IsInParallelLoadingThread())
 				{
@@ -96,7 +96,7 @@ EConvertFromTypeResult FObjectProperty::ConvertFromType(const FPropertyTag& Tag,
 					const FPackedObjectRef PackedObjectRef = MakePackedObjectRef(ImportRef);
 					PreviousValueObj = (UObject*)PackedObjectRef.EncodedRef;
 
-					UE_LOG(LogProperty, Log, TEXT("ConvertFromType is replacing softobjectpath %s with lazyref %p"), *SoftObjectPath.GetLongPackageFName().ToString(), PreviousValueObj);
+					UE_LOGF(LogProperty, Log, "ConvertFromType is replacing softobjectpath %ls with lazyref %p", *SoftObjectPath.GetLongPackageFName().ToString(), PreviousValueObj);
 
 					SoftObjectPath.LoadAsync(
 						FLoadSoftObjectPathAsyncDelegate(),
@@ -139,7 +139,7 @@ EConvertFromTypeResult FObjectProperty::ConvertFromType(const FPropertyTag& Tag,
 
 		if (ObjectValue && !ObjectValue->IsA(PropertyClass))
 		{
-			UE_LOG(LogClass, Warning, TEXT("Failed to convert interface property %s of %s from Interface to %s"), *this->GetName(), *Slot.GetUnderlyingArchive().GetArchiveName(), *PropertyClass->GetName());
+			UE_LOGF(LogClass, Warning, "Failed to convert interface property %ls of %ls from Interface to %ls", *this->GetName(), *Slot.GetUnderlyingArchive().GetArchiveName(), *PropertyClass->GetName());
 			return EConvertFromTypeResult::CannotConvert;
 		}
 
@@ -150,7 +150,7 @@ EConvertFromTypeResult FObjectProperty::ConvertFromType(const FPropertyTag& Tag,
 
 	return EConvertFromTypeResult::UseSerializeItem;
 }
-bool FObjectProperty::Identical(const void* A, const void* B, uint32 PortFlags) const
+bool FObjectProperty::Identical(TNotNull<const void*> A, const void* B, uint32 PortFlags) const
 {
 	// We never return Identical when duplicating for PIE because we want to be sure to serialize everything. An example is the LevelScriptActor being serialized against its CDO,
 	// which contains actor references. We want to serialize those references so they are fixed up.
@@ -160,7 +160,7 @@ bool FObjectProperty::Identical(const void* A, const void* B, uint32 PortFlags) 
 	}
 
 	const TObjectPtr<UObject> NullValue = nullptr;
-	const TObjectPtr<UObject>& ObjectA = A ? GetPropertyValue(A) : NullValue;
+	const TObjectPtr<UObject>& ObjectA = GetPropertyValue(A);
 	const TObjectPtr<UObject>& ObjectB = B ? GetPropertyValue(B) : NullValue;
 
 	if (ObjectA == ObjectB)
@@ -198,7 +198,7 @@ bool FObjectProperty::AllowCrossLevel() const
 	return HasAnyPropertyFlags(CPF_InstancedReference);
 }
 
-void FObjectProperty::SerializeItem(FStructuredArchive::FSlot Slot, void* Value, void const* Defaults) const
+void FObjectProperty::SerializeItem(FStructuredArchive::FSlot Slot, TNotNull<void*> Value, void const* Defaults) const
 {
 	FArchive& UnderlyingArchive = Slot.GetUnderlyingArchive();
 	TObjectPtr<UObject>* ObjectPtr = GetPropertyValuePtr(Value);
@@ -287,13 +287,25 @@ void FObjectProperty::SerializeItem(FStructuredArchive::FSlot Slot, void* Value,
 
 void FObjectProperty::PostSerializeObjectItem(FArchive& SerializingArchive, void* Value, UObject* CurrentValue, UObject* ObjectValue, EObjectPropertyOptions Options /*= EObjectPropertyOptions::None*/, const void* Defaults /*= nullptr*/) const
 {
+	// Query the thread context to see if we're serializing an IDO.
+	auto IsSerializingInstanceDataObject = []()
+	{
+#if WITH_EDITORONLY_DATA
+		const FUObjectSerializeContext* SerializeContext = FUObjectThreadContext::Get().GetSerializeContext();
+		return SerializeContext ? SerializeContext->bImpersonateProperties : false;
+#else
+		return false;
+#endif
+	};
+
 	// Make sure non-nullable properties don't end up with null values.
 	if (!(Options & EObjectPropertyOptions::AllowNullValuesOnNonNullableProperty) &&
 		!ObjectValue && HasAnyPropertyFlags(CPF_NonNullable) &&
 		!SerializingArchive.IsSerializingDefaults() && // null values when Serializing CDOs are allowed, they will be fixed up later
 		!SerializingArchive.IsSaving() && // Constructing new objects when saving may confuse package saving code (new import/export created after import/export collection pass)
 		!SerializingArchive.IsTransacting() && // Don't create new objects when loading from the transaction buffer
-		!SerializingArchive.IsCountingMemory())
+		!SerializingArchive.IsCountingMemory() &&
+		!IsSerializingInstanceDataObject()) // Don't create new objects when serializing IDOs, they instead mirror the instanced object's graph
 	{
 		UObject* DefaultValue = nullptr;
 
@@ -313,8 +325,8 @@ void FObjectProperty::PostSerializeObjectItem(FArchive& SerializingArchive, void
 
 		if (DefaultValue)
 		{
-			UE_LOG(LogProperty, Warning,
-				TEXT("Failed to serialize value for non-nullable property %s (previously: %s). Reference will be defaulted to %s."),
+			UE_LOGF(LogProperty, Warning,
+				"Failed to serialize value for non-nullable property %ls (previously: %ls). Reference will be defaulted to %ls.",
 				*GetFullName(),
 				*GetFullNameSafe(CurrentValue),
 				*GetFullNameSafe(DefaultValue)
@@ -322,8 +334,8 @@ void FObjectProperty::PostSerializeObjectItem(FArchive& SerializingArchive, void
 		}
 		else if (NonNullableBehavior == ENonNullableBehavior::LogWarning)
 		{
-			UE_LOG(LogProperty, Warning,
-				TEXT("Failed to serialize value for non-nullable property %s (previously: %s). Reference will be nulled%s - will cause a runtime error if accessed."),
+			UE_LOGF(LogProperty, Warning,
+				"Failed to serialize value for non-nullable property %ls (previously: %ls). Reference will be nulled%ls - will cause a runtime error if accessed.",
 				*GetFullName(),
 				*GetFullNameSafe(CurrentValue),
 				*DefaultValueFailureReason
@@ -331,8 +343,8 @@ void FObjectProperty::PostSerializeObjectItem(FArchive& SerializingArchive, void
 		}
 		else
 		{
-			UE_LOG(LogProperty, Error,
-				TEXT("Failed to serialize value for non-nullable property %s (previously: %s). Reference will be nulled%s - will cause a runtime error if accessed."),
+			UE_LOGF(LogProperty, Error,
+				"Failed to serialize value for non-nullable property %ls (previously: %ls). Reference will be nulled%ls - will cause a runtime error if accessed.",
 				*GetFullName(),
 				*GetFullNameSafe(CurrentValue),
 				*DefaultValueFailureReason
@@ -377,7 +389,7 @@ void FObjectProperty::PostSerializeObjectItem(FArchive& SerializingArchive, void
 }
 
 #if UE_WITH_REMOTE_OBJECT_HANDLE
-bool FObjectProperty::NetSerializeItem(FArchive& Ar, UPackageMap* Map, void* Data, TArray<uint8>* MetaData) const
+bool FObjectProperty::NetSerializeItem(FArchive& Ar, UPackageMap* Map, TNotNull<void*> Data, TArray<uint8>* MetaData) const
 {
 	const bool bUseRemoteObjectReference = Map && Map->IsUsingRemoteObjectReferences() && HasAnyPropertyFlags(CPF_TObjectPtr);
 	if (bUseRemoteObjectReference)
@@ -398,7 +410,7 @@ bool FObjectProperty::NetSerializeItem(FArchive& Ar, UPackageMap* Map, void* Dat
 }
 #endif // UE_WITH_REMOTE_OBJECT_HANDLE
 
-const TCHAR* FObjectProperty::ImportText_Internal(const TCHAR* Buffer, void* ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, UObject* OwnerObject, int32 PortFlags, FOutputDevice* ErrorText) const
+const TCHAR* FObjectProperty::ImportText_Internal(const TCHAR* Buffer, TNotNull<void*> ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, UObject* OwnerObject, int32 PortFlags, FOutputDevice* ErrorText) const
 {
 	const TCHAR* Result = TFObjectPropertyBase<TObjectPtr<UObject>>::ImportText_Internal(Buffer, ContainerOrPropertyPtr, PropertyPointerType, OwnerObject, PortFlags, ErrorText);
 	if (Result)

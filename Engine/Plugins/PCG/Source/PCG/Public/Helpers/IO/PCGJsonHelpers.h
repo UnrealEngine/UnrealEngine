@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "PCGData.h"
 #include "Metadata/PCGMetadataAttributeTraits.h"
 
 #include "Dom/JsonValue.h"
@@ -17,6 +18,12 @@ namespace PCG::IO::Json
 {
 	template <typename T>
 	concept CFloatingPoint = std::is_floating_point_v<std::remove_cv_t<T>>;
+
+	namespace Constants
+	{
+		static const FString Extension = TEXT(".json");
+		static const FString DefaultDataVersionKey = TEXT("data_version");
+	}
 
 	namespace Helpers
 	{
@@ -68,12 +75,21 @@ namespace PCG::IO::Json
 			}
 		}
 
-		// Append PCG Json data version header object to a Json object
+		UE_DEPRECATED(5.8, "AppendHeader is deprecated, please use AppendVersionToHeader instead.")
 		void AppendHeader(const TSharedPtr<FJsonObject>& InOutJsonObject, int32 DataVersion, int32 CustomDataVersion = -1);
 
+		// Append PCG Json data version header object to a Json object
+		void AppendVersionToHeader(const TSharedPtr<FJsonObject>& InOutJsonObject, int32 DataVersion);
+
+		// Append the selected properties/attributes to the provided Json object on an attribute-wise axis.
+		void AppendSelectionByAttribute(TSharedPtr<FJsonObject>& InOutJsonObject, const UPCGData* InData, const TArray<FPCGAttributePropertySelector>& Selectors, const FPCGContext* InOptionalContext = nullptr);
+
+		// Append the selected properties/attributes to the provided Json object on an element-wise axis.
+		void AppendSelectionByElement(TSharedPtr<FJsonObject>& InOutJsonObject, const UPCGData* InData, const TArray<FPCGAttributePropertySelector>& Selectors, const FPCGContext* InOptionalContext = nullptr);
+
 		// Helper to convert a Json object into a string
-		FString ToJsonString(const TSharedPtr<FJsonObject>& JsonObject);
+		FString ToJsonString(const TSharedPtr<FJsonObject>& JsonObject, bool bPrettyJson = false);
 
 		// @todo_pcg: Add a fast track for AppendAllAttributes
-	}
-}
+	} // namespace Helpers
+} // namespace PCG::IO::Json

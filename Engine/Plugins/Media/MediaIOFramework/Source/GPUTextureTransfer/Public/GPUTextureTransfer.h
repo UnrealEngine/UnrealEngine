@@ -19,22 +19,6 @@ namespace UE::GPUTextureTransfer
 
 	using FLoggingCallbackPtr = void(*)(const TCHAR* Format, ...);
 
-	struct FInitializeDMAArgs
-	{
-		/** Which RHI is being used. */
-		ERHI RHI = ERHI::Invalid;
-		/** The RHI device to use for gpu texture transfers. */
-		void* RHIDevice = nullptr;
-		/** The RHI device's command queue. */
-		void* RHICommandQueue = nullptr;
-
-		/** Vulkan instance (Vulkan only) */
-		void* VulkanInstance = nullptr;
-		/** Unique device identifier (Vulkan only) */
-		uint8 RHIDeviceUUID[16] = { 0 };
-		// End Vulkan Only
-	};
-
 	enum class EPixelFormat : uint8_t
 	{
 		PF_8Bit,
@@ -72,7 +56,7 @@ namespace UE::GPUTextureTransfer
 	class ITextureTransfer
 	{
 	public:
-		virtual ~ITextureTransfer() {};
+		virtual ~ITextureTransfer() = default;
 
 		/** Wait for a signal that the texture is ready to use by DVP. (Experimental) */
 		virtual void WaitForGPU(FRHITexture* InRHITexture) = 0;
@@ -123,10 +107,7 @@ namespace UE::GPUTextureTransfer
 		 */
 		virtual uint32 GetTextureStride() const = 0;
 
-		virtual bool Initialize(const FInitializeDMAArgs& Args) = 0;
+		virtual bool Initialize() = 0;
 		virtual bool Uninitialize() = 0;
 	};
-
-	GPUTEXTURETRANSFER_API ITextureTransfer* GetTextureTransfer(const FInitializeDMAArgs& Args);
-	GPUTEXTURETRANSFER_API void CleanupTextureTransfer(ITextureTransfer* TextureTransfer);
 }

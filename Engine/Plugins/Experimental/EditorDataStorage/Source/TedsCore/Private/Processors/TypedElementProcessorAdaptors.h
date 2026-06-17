@@ -66,7 +66,14 @@ struct FTypedElementQueryProcessorData
 		FMassEntityQuery& NativeQuery,
 		FMassEntityManager& EntityManager,
 		UE::Editor::DataStorage::FEnvironment& Environment,
-		UE::Editor::DataStorage::EDirectQueryExecutionFlags ExecutionFlags);
+		UE::Editor::DataStorage::ERunQueryFlags ExecutionFlags);
+	static UE::Editor::DataStorage::FQueryResult Execute(
+		const UE::Editor::DataStorage::Queries::TConstQueryFunction<void>& Callback,
+		const UE::Editor::DataStorage::FQueryDescription& Description,
+		FMassEntityQuery& NativeQuery,
+		FMassEntityManager& EntityManager,
+		UE::Editor::DataStorage::FEnvironment& Environment,
+		UE::Editor::DataStorage::ERunQueryFlags ExecutionFlags);
 	static UE::Editor::DataStorage::FQueryResult Execute(
 		UE::Editor::DataStorage::SubqueryCallbackRef& Callback,
 		UE::Editor::DataStorage::FQueryDescription& Description,

@@ -2,17 +2,20 @@
 
 #include "MovieGraphUtils.h"
 
-#include "Graph/MovieGraphConfig.h"
-#include "MovieRenderPipelineCoreModule.h"
-
 #include "AudioMixerDevice.h"
 #include "AudioThread.h"
 #include "Engine/Engine.h"
+#include "Graph/MovieGraphConfig.h"
+#include "Graph/MovieGraphPipeline.h"
+#include "Graph/MovieGraphBlueprintLibrary.h"
+#include "Graph/Nodes/MovieGraphGlobalOutputSettingNode.h"
+#include "HAL/PlatformFileManager.h"
+#include "MoviePipelineUtils.h"
+#include "MovieRenderPipelineCoreModule.h"
 
 #if WITH_EDITOR
 #include "Engine/RendererSettings.h"
 #include "Framework/Notifications/NotificationManager.h"
-#include "HAL/PlatformFileManager.h"
 #include "ISettingsEditorModule.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Modules/ModuleManager.h"
@@ -59,7 +62,7 @@ namespace UE::MovieGraph
 			if (ConnectionPath.Contains(ConnectedValuePin))
 			{
 				// Recursive connection found
-				UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Found a cycle when following the data connection on pin '%s' for node '%s'. Value will not be resolved."),
+				UE_LOGF(LogMovieRenderPipeline, Warning, "Found a cycle when following the data connection on pin '%ls' for node '%ls'. Value will not be resolved.",
 					*ConnectedValuePin->Properties.Label.ToString(), *InFromPin->Node->GetName());
 				break;
 			}
@@ -136,6 +139,62 @@ namespace UE::MovieGraph
 
 			// Otherwise, we can't support audio output
 			return false;
+		}
+	}
+
+	namespace Capture
+	{
+		FString PrepareCapturePath(
+			const UMovieGraphPipeline* InPipeline,
+			const TObjectPtr<UMovieGraphEvaluatedConfig>& InEvaluatedConfig,
+			const FString& InPathFormat, const FString& InExt, bool InForShot)
+		{
+			check(InEvaluatedConfig);
+			check(InPipeline);
+
+			constexpr bool bIncludeCDOs = true;
+			constexpr bool bExactMatch = true;
+			const UMovieGraphGlobalOutputSettingNode* OutputSetting =
+				InEvaluatedConfig->GetSettingForBranch<UMovieGraphGlobalOutputSettingNode>(UMovieGraphSettingNode::GlobalsPinName, bIncludeCDOs, bExactMatch);
+			FString FileNameFormatString = OutputSetting->OutputDirectory.Path / InPathFormat;
+
+			const bool bOverwriteExistingOutput = OutputSetting->bOverwriteExistingOutput;
+
+			// Generate a filename for this encoded file
+			TMap<FString, FString> FormatOverrides;
+			FormatOverrides.Add(TEXT("ext"), InExt);
+
+			FMovieGraphRenderDataIdentifier TempRenderDataIdentifier;
+			TempRenderDataIdentifier.RootBranchName = UMovieGraphSettingNode::GlobalsPinName;
+
+			FMovieGraphFilenameResolveParams Params = FMovieGraphFilenameResolveParams::MakeResolveParams(
+				TempRenderDataIdentifier, InPipeline, InEvaluatedConfig, InPipeline->GetCurrentTraversalContext(InForShot), FormatOverrides);
+
+			FMovieGraphResolveArgs FinalFormatArgs;
+			constexpr bool bIncludeRenderPass = false;
+			const bool bTestFrameNumber = InForShot;
+			constexpr bool bIncludeCameraName = false;
+			UE::MoviePipeline::ValidateOutputFormatString(FileNameFormatString, bIncludeRenderPass, bTestFrameNumber, bIncludeCameraName);
+			FString FinalPath = UMovieGraphBlueprintLibrary::ResolveFilenameFormatArguments(FileNameFormatString, Params, FinalFormatArgs);
+
+			if (FPaths::IsRelative(FinalPath))
+			{
+				FinalPath = FPaths::ConvertRelativePathToFull(FinalPath);
+			}
+
+			if (bOverwriteExistingOutput)
+			{
+				if (FPlatformFileManager::Get().GetPlatformFile().DirectoryExists(*FinalPath))
+				{
+					FPlatformFileManager::Get().GetPlatformFile().DeleteDirectoryRecursively(*FinalPath);
+				} 
+				else if (!UE::MoviePipeline::CanWriteToFile(*FinalPath, false)) // false otherwise it will always return true
+				{
+					FPlatformFileManager::Get().GetPlatformFile().DeleteFile(*FinalPath);
+				}
+			}
+
+			return FinalPath;
 		}
 	}
 

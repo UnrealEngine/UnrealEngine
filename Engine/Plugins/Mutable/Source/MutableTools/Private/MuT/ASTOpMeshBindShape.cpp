@@ -4,7 +4,7 @@
 
 #include "HAL/PlatformMath.h"
 #include "HAL/UnrealMemory.h"
-#include "MuR/ModelPrivate.h"
+#include "MuR/Model.h"
 #include "MuR/RefCounted.h"
 #include "MuR/Types.h"
 #include "MuT/ASTOpConditional.h"
@@ -16,8 +16,6 @@
 
 namespace UE::Mutable::Private
 {
-
-
 	ASTOpMeshBindShape::ASTOpMeshBindShape()
 		: Mesh(this)
 		, Shape(this)
@@ -48,7 +46,9 @@ namespace UE::Mutable::Private
 				bReshapeSkeleton == Other->bReshapeSkeleton	&&
 				bReshapePhysicsVolumes == Other->bReshapePhysicsVolumes &&
 				bReshapeVertices == Other->bReshapeVertices &&
-				bApplyLaplacian == Other->bApplyLaplacian;
+				bApplyLaplacian == Other->bApplyLaplacian &&
+				bReshapeSkeletonInvertSelection == Other->bReshapeSkeletonInvertSelection &&
+				bReshapePhysicsVolumesInvertSelection == Other->bReshapePhysicsVolumesInvertSelection;
 
 			return bSameFlags &&
 				Mesh == Other->Mesh &&
@@ -66,30 +66,33 @@ namespace UE::Mutable::Private
 	}
 
 
-	uint64 ASTOpMeshBindShape::Hash() const
+	uint32 ASTOpMeshBindShape::Hash() const
 	{
-		uint64 Result = std::hash<void*>()(Mesh.child().get());
-		hash_combine(Result, Shape.child().get());
-		hash_combine(Result, bool(bRecomputeNormals));
-		hash_combine(Result, bool(bReshapeSkeleton));
-		hash_combine(Result, bool(bReshapePhysicsVolumes));
-		hash_combine(Result, bool(bReshapeVertices));
-		hash_combine(Result, bool(bApplyLaplacian));
-		hash_combine(Result, bool(BindingMethod));
+		uint32 Result = GetTypeHash(GetOpType());
+		
+		Result = HashCombineFast(Result, GetTypeHash(Mesh));
+		Result = HashCombineFast(Result, GetTypeHash(Shape));
+		Result = HashCombineFast(Result, GetTypeHash(bRecomputeNormals));
+		Result = HashCombineFast(Result, GetTypeHash(bReshapeSkeleton));
+		Result = HashCombineFast(Result, GetTypeHash(bReshapePhysicsVolumes));
+		Result = HashCombineFast(Result, GetTypeHash(bReshapeVertices));
+		Result = HashCombineFast(Result, GetTypeHash(bApplyLaplacian));
+		Result = HashCombineFast(Result, GetTypeHash(bReshapeSkeletonInvertSelection));
+		Result = HashCombineFast(Result, GetTypeHash(bReshapePhysicsVolumesInvertSelection));
+		Result = HashCombineFast(Result, GetTypeHash(BindingMethod));
+		Result = HashCombineFast(Result, GetTypeHash(RChannelUsage));
+		Result = HashCombineFast(Result, GetTypeHash(GChannelUsage));
+		Result = HashCombineFast(Result, GetTypeHash(BChannelUsage));
+		Result = HashCombineFast(Result, GetTypeHash(AChannelUsage));
 
-		hash_combine(Result, static_cast<uint32>(RChannelUsage));
-		hash_combine(Result, static_cast<uint32>(GChannelUsage));
-		hash_combine(Result, static_cast<uint32>(BChannelUsage));
-		hash_combine(Result, static_cast<uint32>(AChannelUsage));
-
-		for (const FBoneName& S : BonesToDeform)
+		for (FName Bone : BonesToDeform)
 		{
-			hash_combine(Result, S.Id);
+			Result = HashCombineFast(Result, GetTypeHash(Bone));
 		}
 
-		for (const FBoneName& S : PhysicsToDeform)
+		for (FName PhysicsBone : PhysicsToDeform)
 		{
-			hash_combine(Result, S.Id);
+			Result = HashCombineFast(Result, GetTypeHash(PhysicsBone));
 		}
 
 		return Result;
@@ -106,6 +109,8 @@ namespace UE::Mutable::Private
 		NewOp->bReshapePhysicsVolumes = bReshapePhysicsVolumes;
 		NewOp->bReshapeVertices = bReshapeVertices;
 		NewOp->bApplyLaplacian = bApplyLaplacian;
+		NewOp->bReshapeSkeletonInvertSelection = bReshapeSkeletonInvertSelection;
+		NewOp->bReshapePhysicsVolumesInvertSelection = bReshapePhysicsVolumesInvertSelection;
 		NewOp->BonesToDeform = BonesToDeform;
 		NewOp->PhysicsToDeform = PhysicsToDeform;
 		NewOp->BindingMethod = BindingMethod;
@@ -126,12 +131,12 @@ namespace UE::Mutable::Private
 	}
 
 
-	void ASTOpMeshBindShape::Link(FProgram& program, FLinkerOptions*)
+	void ASTOpMeshBindShape::Link(FProgram& Program, FLinkerOptions*)
 	{
 		// Already linked?
-		if (!linkedAddress)
+		if (!LinkedAddress)
 		{
-			OP::MeshBindShapeArgs Args;
+			FOperation::MeshBindShapeArgs Args;
 			FMemory::Memzero(Args);
 
 			constexpr EMeshBindShapeFlags NoFlags = EMeshBindShapeFlags::None;
@@ -141,6 +146,8 @@ namespace UE::Mutable::Private
 			EnumAddFlags(BindFlags, bReshapePhysicsVolumes ? EMeshBindShapeFlags::ReshapePhysicsVolumes : NoFlags);
 			EnumAddFlags(BindFlags, bReshapeVertices ? EMeshBindShapeFlags::ReshapeVertices : NoFlags);
 			EnumAddFlags(BindFlags, bApplyLaplacian ? EMeshBindShapeFlags::ApplyLaplacian : NoFlags);
+			EnumAddFlags(BindFlags, bReshapeSkeletonInvertSelection ? EMeshBindShapeFlags::ReshapeSkeletonInvertSelection : NoFlags);
+			EnumAddFlags(BindFlags, bReshapePhysicsVolumesInvertSelection ? EMeshBindShapeFlags::ReshapePhysicsVolumesInvertSelection : NoFlags);
 
 			{
 				auto ConvertColorUsage = [](EVertexColorUsage Usage)
@@ -170,29 +177,30 @@ namespace UE::Mutable::Private
 
 			if (Mesh)
 			{
-				Args.mesh = Mesh->linkedAddress;
+				Args.mesh = Mesh->LinkedAddress;
 			}
 
 			if (Shape)
 			{
-				Args.shape = Shape->linkedAddress;
+				Args.shape = Shape->LinkedAddress;
 			}
 
-			linkedAddress = (OP::ADDRESS)program.OpAddress.Num();
-			program.OpAddress.Add((uint32_t)program.ByteCode.Num());
-			AppendCode(program.ByteCode, EOpType::ME_BINDSHAPE);
-			AppendCode(program.ByteCode, Args);
+			++Program.NumOps;
+			LinkedAddress = MakeProgramAddress(GetOpType(), Program.ByteCode.Num());
+			
+			AppendCode(Program.ByteCode, GetOpType());
+			AppendCode(Program.ByteCode, Args);
 
-			AppendCode(program.ByteCode, (int32)BonesToDeform.Num());
-			for (const FBoneName& S : BonesToDeform)
+			AppendCode(Program.ByteCode, (int32)BonesToDeform.Num());
+			for (FName Bone : BonesToDeform)
 			{
-				AppendCode(program.ByteCode, S);
+				AppendCode(Program.ByteCode, Program.AddConstant(Bone));
 			}
 
-			AppendCode(program.ByteCode, (int32)PhysicsToDeform.Num());
-			for (const FBoneName& S : PhysicsToDeform)
+			AppendCode(Program.ByteCode, (int32)PhysicsToDeform.Num());
+			for (FName PhysicsBone : PhysicsToDeform)
 			{
-				AppendCode(program.ByteCode, S);
+				AppendCode(Program.ByteCode, Program.AddConstant(PhysicsBone));
 			}
 		}
 	}

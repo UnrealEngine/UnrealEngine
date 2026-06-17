@@ -36,9 +36,11 @@
           "Projektanker.Icons.Avalonia.FontAwesome": "9.4.0",
           "Scriban": "6.1.0",
           "System.CommandLine": "2.0.0-beta4.22272.1",
+          "System.IO.Hashing": "10.0.0-rc.2.25502.107",
           "TextMateSharp": "1.0.56",
           "TextMateSharp.Grammars": "1.0.56",
           "UIX.Studio.Runtime": "1.0.0",
+          "GRS.Features.ResourceBounds.Backend.DotNet": "1.0.0.0",
           "GRS.Libraries.Backend.Schema.DotNet": "1.0.0.0",
           "GRS.Libraries.Bridge.DotNet": "0.0.0.0",
           "GRS.Libraries.Bridge.Schema.DotNet": "1.0.0.0",
@@ -1036,6 +1038,14 @@
           "runtime.any.System.IO": "4.3.0"
         }
       },
+      "System.IO.Hashing/10.0.0-rc.2.25502.107": {
+        "runtime": {
+          "lib/net8.0/System.IO.Hashing.dll": {
+            "assemblyVersion": "10.0.0.0",
+            "fileVersion": "10.0.25.50307"
+          }
+        }
+      },
       "System.IO.Pipelines/8.0.0": {
         "runtime": {
           "lib/net8.0/System.IO.Pipelines.dll": {
@@ -1184,7 +1194,9 @@
       "UIX.Studio.Runtime/1.0.0": {
         "dependencies": {
           "Avalonia": "11.1.1",
+          "Avalonia.AvaloniaEdit": "11.0.1",
           "Avalonia.Controls.DataGrid": "11.1.1",
+          "Avalonia.Controls.PanAndZoom": "11.1.0.1",
           "Avalonia.Controls.TreeDataGrid": "11.0.10",
           "Avalonia.ReactiveUI": "11.1.1",
           "Dock.Avalonia": "11.0.0",
@@ -1194,6 +1206,14 @@
         "runtime": {
           "UIX.Studio.Runtime.dll": {
             "fileVersion": "0.0.0.0"
+          }
+        }
+      },
+      "GRS.Features.ResourceBounds.Backend.DotNet/1.0.0.0": {
+        "runtime": {
+          "GRS.Features.ResourceBounds.Backend.DotNet.dll": {
+            "assemblyVersion": "1.0.0.0",
+            "fileVersion": "1.0.0.0"
           }
         }
       },
@@ -1968,6 +1988,13 @@
       "path": "system.io/4.3.0",
       "hashPath": "system.io.4.3.0.nupkg.sha512"
     },
+    "System.IO.Hashing/10.0.0-rc.2.25502.107": {
+      "type": "package",
+      "serviceable": true,
+      "sha512": "sha512-z2vwaDke2lPre7zYC7ONoWR0GmHjS+NKTnSn4xRqYPizxMZRKQolRrlTJM5bdT9IkJlTEcXrS4sYxXyn5WAKLA==",
+      "path": "system.io.hashing/10.0.0-rc.2.25502.107",
+      "hashPath": "system.io.hashing.10.0.0-rc.2.25502.107.nupkg.sha512"
+    },
     "System.IO.Pipelines/8.0.0": {
       "type": "package",
       "serviceable": true,
@@ -2138,6 +2165,11 @@
     },
     "UIX.Studio.Runtime/1.0.0": {
       "type": "project",
+      "serviceable": false,
+      "sha512": ""
+    },
+    "GRS.Features.ResourceBounds.Backend.DotNet/1.0.0.0": {
+      "type": "reference",
       "serviceable": false,
       "sha512": ""
     },

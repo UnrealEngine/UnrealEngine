@@ -79,6 +79,7 @@ AChaosCacheManager::AChaosCacheManager(const FObjectInitializer& ObjectInitializ
 	, bCanRecord(true)
 	, bIsSimulating(false)
 	, StartTimeAtBeginPlay(0)
+	, PreviousStartTime(0)
 {
 	// This actor will tick, just not normally. There needs to be a tick-like event both before physics simulation
 	// and after physics simulation, we bind to some physics scene events in BeginPlay to handle this.
@@ -207,9 +208,16 @@ void AChaosCacheManager::PreEditChange(class FProperty* PropertyAboutToChange)
 {
 	Super::PreEditChange(PropertyAboutToChange);
 
-	if (PropertyAboutToChange && PropertyAboutToChange->GetFName() == GET_MEMBER_NAME_CHECKED(AChaosCacheManager, ObservedComponents))
+	if (PropertyAboutToChange)
 	{
-		EnsureObservedComponentsNotifierRegistration();
+		if (PropertyAboutToChange->GetFName() == GET_MEMBER_NAME_CHECKED(AChaosCacheManager, ObservedComponents))
+		{
+			EnsureObservedComponentsNotifierRegistration();
+		}
+		else if (PropertyAboutToChange->GetFName() == GET_MEMBER_NAME_CHECKED(AChaosCacheManager, StartTime))
+		{
+			PreviousStartTime = StartTime;
+		}
 	}
 }
 
@@ -225,7 +233,11 @@ void AChaosCacheManager::PostEditChangeProperty(FPropertyChangedEvent& PropertyC
 	}
 	else if (PropertyName == GET_MEMBER_NAME_CHECKED(AChaosCacheManager, StartTime)) 
 	{
-		SetStartTime(StartTime);
+		// note : we cannot call SetStart time because it would override PreviousStartTime ( see also PreEditChange where PreviousStartTime is updated when the property changes )
+		if (!IsRecording())
+		{
+			OnStartFrameChanged(StartTime);
+		}
 	}
 	else if (PropertyName == GET_MEMBER_NAME_CHECKED(AChaosCacheManager, CacheCollection))
 	{
@@ -242,9 +254,9 @@ void AChaosCacheManager::PostEditChangeProperty(FPropertyChangedEvent& PropertyC
 
 void AChaosCacheManager::Destroyed()
 {
-	ClearObservedComponents(/*bDestroyCOmponents*/false);
-
 	Super::Destroyed();
+
+	ClearObservedComponents(/*bDestroyCOmponents*/false);
 }
 
 void AChaosCacheManager::OnObservedComponentDestroyed(const FObservedComponent& ObservedComponent)
@@ -323,6 +335,7 @@ bool AChaosCacheManager::IsRecording() const
 
 void AChaosCacheManager::SetStartTime(float InStartTime)
 {
+	PreviousStartTime = StartTime;
 	StartTime = InStartTime;
 	if (!IsRecording())
 	{
@@ -416,6 +429,7 @@ void AChaosCacheManager::Start(float InStartTime)
 	if (!IsRecording())
 	{
 		StartTime = InStartTime; // todo(ccaillaud) - is that needed in record ?
+		PreviousStartTime = InStartTime;
 		OnStartFrameChanged(InStartTime);
 	}
 	BeginEvaluate();
@@ -443,7 +457,7 @@ void AChaosCacheManager::BeginEvaluate()
 	
 	if(!CacheCollection)
 	{
-		UE_LOG(LogChaosCache, Warning, TEXT("%s has no valid cache asset. Components will revert to dynamic simulation."), *GetName());
+		UE_LOGF(LogChaosCache, Warning, "%ls has no valid cache asset. Components will revert to dynamic simulation.", *GetName());
 		
 		// without a collection the cache manager can't do anything, no reason to initialise the observed array
 		SetActorTickEnabled(false);
@@ -477,7 +491,7 @@ void AChaosCacheManager::BeginEvaluate()
 		
 		if(!Comp)
 		{
-			UE_LOG(LogChaosCache, Warning, TEXT("%s has invalid observed component reference."), *GetName());
+			UE_LOGF(LogChaosCache, Warning, "%ls has invalid observed component reference.", *GetName());
 			ActiveAdapters.Add(nullptr);
 			continue;
 		}
@@ -497,7 +511,7 @@ void AChaosCacheManager::BeginEvaluate()
 
 		if(DirectAdapters.Num() == 0 && DerivedAdapters.Num() == 0)
 		{	
-			UE_LOG(LogChaosCache, Warning, TEXT("%s observing component with no appropriate adapter."), *GetName());
+			UE_LOGF(LogChaosCache, Warning, "%ls observing component with no appropriate adapter.", *GetName());
 
 			// No actual adapter for this class type, log and push nullptr for this observed object
 			ActiveAdapters.Add(nullptr);
@@ -571,9 +585,9 @@ void AChaosCacheManager::BeginEvaluate()
 						{
 							if(Token.IsOpen())
 							{
-								UE_LOG(LogChaosCache,
+								UE_LOGF(LogChaosCache,
 										Warning,
-										TEXT("Failed playback for component %s, Selected cache adapter unable to handle the cache (the cache is incompatible)"),
+										"Failed playback for component %ls, Selected cache adapter unable to handle the cache (the cache is incompatible)",
 										*Comp->GetPathName());
 
 								// The cache session was valid so make sure to end it
@@ -581,9 +595,9 @@ void AChaosCacheManager::BeginEvaluate()
 							}
 							else    // Already open for record somewhere
 								{
-								UE_LOG(LogChaosCache,
+								UE_LOGF(LogChaosCache,
 										Warning,
-										TEXT("Failed playback for component %s using cache %s, cache already open for record"),
+										"Failed playback for component %ls using cache %ls, cache already open for record",
 										*Comp->GetName(),
 										*PlayCache->GetPathName());
 								}
@@ -593,7 +607,7 @@ void AChaosCacheManager::BeginEvaluate()
 					}
 					else
 					{
-						UE_LOG(LogChaosCache, Log, TEXT("Skipping playback for component %s, no available cache."), *Comp->GetName());
+						UE_LOGF(LogChaosCache, Log, "Skipping playback for component %ls, no available cache.", *Comp->GetName());
 					}
 				}
 				else // CacheMode == ECacheMode::Record
@@ -628,7 +642,7 @@ void AChaosCacheManager::BeginEvaluate()
 
 	if(NumFailedPlaybackEntries > 0)
 	{
-		UE_LOG(LogChaosCache, Warning, TEXT("Failed playback for %d components"), NumFailedPlaybackEntries);
+		UE_LOGF(LogChaosCache, Warning, "Failed playback for %d components", NumFailedPlaybackEntries);
 
 #if WITH_EDITOR
 		FNotificationInfo Info(FText::Format(LOCTEXT("FailedPlaybackToast", "Failed Chaos cache playback for {0} components."), FText::AsNumber(NumFailedPlaybackEntries)));
@@ -872,6 +886,14 @@ void AChaosCacheManager::OnStartFrameChanged(Chaos::FReal InTime)
 					// @todo maybe rename SetRestState to LoadCacheAtTime
 					Observed.BestFitAdapter->InitializeForLoad(Comp, Observed);
 					Observed.BestFitAdapter->SetRestState(Comp, Observed.Cache, GetTransform(), InTime);
+
+					if (bReplayEventsInStaticPoseMode && CacheMode == ECacheMode::None)
+					{
+						FPlaybackTickRecord TickRecord;
+						TickRecord.SetLastTime(InTime);
+						TickRecord.SetDt(FMath::Max(0, InTime - PreviousStartTime));
+						Observed.BestFitAdapter->EmitEvents(Comp, Observed.Cache, TickRecord);
+					}
 				}
 				if (Token.IsOpen())
 				{
@@ -933,7 +955,7 @@ void AChaosCacheManager::SetCacheCollection(UChaosCacheCollection* InCacheCollec
 	{
 		if (Observed.bTriggered)
 		{
-			UE_LOG(LogChaosCache, Warning, TEXT("Trying to change the cache collection while some observed component are already been triggered ( %s )"), *GetName());
+			UE_LOGF(LogChaosCache, Warning, "Trying to change the cache collection while some observed component are already been triggered ( %ls )", *GetName());
 			return;
 		}
 	}
@@ -979,7 +1001,7 @@ void AChaosCacheManager::CreateAndSetNewCacheAsset()
 		CacheCollection = NewCacheCollection;
 	}
 #else
-	UE_LOG(LogChaosCache, Error, TEXT("Cache Manager [%s] - Creating new asset upon recording is not supported in non-editor builds"), *GetName());
+	UE_LOGF(LogChaosCache, Error, "Cache Manager [%ls] - Creating new asset upon recording is not supported in non-editor builds", *GetName());
 #endif
 }
 

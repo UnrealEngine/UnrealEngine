@@ -27,10 +27,7 @@ UObject* UIKRetargetFactory::FactoryCreateNew(
 	UObject* Context,
 	FFeedbackContext* Warn)
 {
-	UIKRetargeter* NewRetargeter = NewObject<UIKRetargeter>(InParent, Class, Name, Flags);
-	UIKRetargeterController* Controller = UIKRetargeterController::GetController(NewRetargeter);
-	Controller->AddDefaultOps();
-	return NewRetargeter;
+	return NewObject<UIKRetargeter>(InParent, Class, Name, Flags);
 }
 
 bool UIKRetargetFactory::ShouldShowInNewMenu() const

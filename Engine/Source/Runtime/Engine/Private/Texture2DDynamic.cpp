@@ -105,8 +105,10 @@ void FTexture2DDynamicResource::WriteRawToTexture_RenderThread(TArrayView64<cons
 		return;
 	}
 
+	FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
+
 	uint32 DestStride = 0;
-	uint8* DestData = reinterpret_cast<uint8*>(RHILockTexture2D(Texture2DRHI, 0, RLM_WriteOnly, DestStride, false, false));
+	uint8* DestData = reinterpret_cast<uint8*>(RHICmdList.LockTexture2D(Texture2DRHI, 0, RLM_WriteOnly, DestStride, false, false));
 
 
 	for (uint32 y = 0; y < Height; y++)
@@ -125,7 +127,7 @@ void FTexture2DDynamicResource::WriteRawToTexture_RenderThread(TArrayView64<cons
 		}
 	}
 
-	RHIUnlockTexture2D(Texture2DRHI, 0, false, false);
+	RHICmdList.UnlockTexture2D(Texture2DRHI, 0, false, false);
 }
 
 #endif
@@ -220,7 +222,7 @@ UTexture2DDynamic* UTexture2DDynamic::Create(int32 InSizeX, int32 InSizeY, const
 	}
 	else
 	{
-		UE_LOG(LogTexture, Warning, TEXT("Invalid parameters specified for UTexture2DDynamic::Create()"));
+		UE_LOGF(LogTexture, Warning, "Invalid parameters specified for UTexture2DDynamic::Create()");
 		return NULL;
 	}
 }

@@ -40,8 +40,8 @@ bool isUVMapOverlapping(ConstArrayView<float> us,
     return true;
 }
 
-void offsetOverlappingUVMapRegion(ArrayView<float> us, ArrayView<float> vs, float uOffset, float vOffset,
-                                  float uvCompareThreshold) {
+void
+offsetOverlappingUVMapRegion(ArrayView<float> us, ArrayView<float> vs, float uOffset, float vOffset, float uvCompareThreshold) {
     assert(us.size() == vs.size());
     const std::size_t half = (us.size() / 2ul);
     for (std::size_t i = {}; i < half; ++i) {

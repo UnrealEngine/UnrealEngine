@@ -50,12 +50,12 @@ void UModifyGeometrySelectionCommand::ExecuteCommandForSelection(UGeometrySelect
 {
 	if (!ensure(Result != nullptr))
 	{
-		UE_LOG(LogGeometry, Warning, TEXT("UModifyGeometrySelectionCommand: Selection-Modify commands are no-ops unless Result is provided and used"));
+		UE_LOGF(LogGeometry, Warning, "UModifyGeometrySelectionCommand: Selection-Modify commands are no-ops unless Result is provided and used");
 		return;
 	}
 	if (!ensure(SelectionArgs->SelectionHandle.Selector != nullptr))
 	{
-		UE_LOG(LogGeometry, Warning, TEXT("UModifyGeometrySelectionCommand: Selection-Modify commands require Selector be provided in Selection Arguments"));
+		UE_LOGF(LogGeometry, Warning, "UModifyGeometrySelectionCommand: Selection-Modify commands require Selector be provided in Selection Arguments");
 		return;
 	}
 

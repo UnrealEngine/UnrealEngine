@@ -17,6 +17,7 @@ using System.Threading.Tasks;
 using EpicGames.Core;
 using EpicGames.Perforce;
 using EpicGames.ProjectStore;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
 namespace UnrealGameSync
@@ -44,7 +45,8 @@ namespace UnrealGameSync
 		UprojectSpecificSolution = 0x20000,
 		FastSync = 0x40000,
 		ImportSnapshots = 0x80000,
-		SyncLocalProjects = 0x100000
+		SyncLocalProjects = 0x100000,
+		SyncBaseContent = 0x200000
 	}
 
 	public enum WorkspaceUpdateResult
@@ -112,13 +114,38 @@ namespace UnrealGameSync
 		public List<SnapshotSettings> Snapshots {  get; } = new List<SnapshotSettings>();
 		public string SnapshotHost { get; set; } = "";
 		public string SnapshotNamespace { get; set; } = "";
+		public IServiceProvider ServiceProvider { get; init; }
+
+		public UserSettings? Usersettings { get; init; }
+
+		public UserWorkspaceSettings? UserWorkspaceSettings { get; init; }
+
+		public UserProjectSettings? UserProjectSettings { get; init; }
 
 		// May be updated during sync
+#pragma warning disable CA2227 // Collection properties should be read only
 		public ConfigFile? ProjectConfigFile { get; set; }
 		public IReadOnlyList<string>? ProjectStreamFilter { get; set; }
+		public ISet<string> BaseContentPaths { get; set; } = new HashSet<string>();
+		public ISet<string> AdditionalPathsToSync { get; set; } = new HashSet<string>();
+#pragma warning restore CA2227
 
-		public WorkspaceUpdateContext(int changeNumber, WorkspaceUpdateOptions options, BuildConfig editorConfig, string[]? syncFilter, List<ConfigObject> userBuildSteps, HashSet<Guid>? customBuildSteps)
+		public WorkspaceUpdateContext(
+			IServiceProvider serviceProvider,
+			UserSettings? usersettings,
+			UserWorkspaceSettings? userWorkspaceSettings,
+			UserProjectSettings? userProjectSettings,
+			int changeNumber, 
+			WorkspaceUpdateOptions options, 
+			BuildConfig editorConfig, 
+			string[]? syncFilter, 
+			List<ConfigObject> userBuildSteps, 
+			HashSet<Guid>? customBuildSteps)
 		{
+			ServiceProvider = serviceProvider;
+			Usersettings = usersettings;
+			UserWorkspaceSettings = userWorkspaceSettings;
+			UserProjectSettings = userProjectSettings;
 			ChangeNumber = changeNumber;
 			Options = options;
 			EditorConfig = editorConfig;
@@ -232,12 +259,14 @@ namespace UnrealGameSync
 		public bool IsEnterpriseProject { get; } // whether it's an enterprise project
 
 		// derived properties
-		public FileReference LocalFileName => new FileReference(LocalRootPath.FullName + ProjectPath);
+		public FileReference LocalFileName { get; } // local path to the project file
+			
 		public string ClientRootPath => $"//{ClientName}{BranchPath}";
 		public string ClientFileName => $"//{ClientName}{BranchPath}{ProjectPath}";
+
 		public string TelemetryProjectIdentifier => PerforceUtils.GetClientOrDepotDirectoryName(ProjectIdentifier);
 		public DirectoryReference EngineDir => DirectoryReference.Combine(LocalRootPath, "Engine");
-		public DirectoryReference? ProjectDir => ProjectPath.EndsWith(".uproject", StringComparison.OrdinalIgnoreCase) ? LocalFileName.Directory : null;
+		public DirectoryReference? ProjectDir => ProjectPath.EndsWith(".uproject", StringComparison.OrdinalIgnoreCase)|| ProjectPath.EndsWith(".uefnproject", StringComparison.OrdinalIgnoreCase) ? LocalFileName.Directory : null;
 		public DirectoryReference DataFolder => GetDataFolder(LocalRootPath);
 		public DirectoryReference CacheFolder => GetCacheFolder(LocalRootPath);
 		public bool IsUEFNProject => ProjectPath.EndsWith(".uefnproject", StringComparison.OrdinalIgnoreCase);  // whether it's a UEFN project
@@ -245,12 +274,7 @@ namespace UnrealGameSync
 		public static DirectoryReference GetDataFolder(DirectoryReference workspaceDir) => DirectoryReference.Combine(workspaceDir, ".ugs");
 		public static DirectoryReference GetCacheFolder(DirectoryReference workspaceDir) => DirectoryReference.Combine(workspaceDir, ".ugs", "cache");
 
-		public ProjectInfo(DirectoryReference localRootPath, ReadOnlyWorkspaceState state)
-			: this(localRootPath, state.ClientName, state.BranchPath, state.ProjectPath, state.StreamName, state.ProjectIdentifier, state.IsEnterpriseProject)
-		{
-		}
-
-		public ProjectInfo(DirectoryReference localRootPath, string clientName, string branchPath, string projectPath, string? streamName, string projectIdentifier, bool isEnterpriseProject)
+		public ProjectInfo(DirectoryReference localRootPath, string clientName, string branchPath, string projectPath, string localProjectPath, string? streamName, string projectIdentifier, bool isEnterpriseProject)
 		{
 			ValidateBranchPath(branchPath);
 			ValidateProjectPath(projectPath);
@@ -262,6 +286,7 @@ namespace UnrealGameSync
 			StreamName = streamName;
 			ProjectIdentifier = projectIdentifier;
 			IsEnterpriseProject = isEnterpriseProject;
+			LocalFileName = new FileReference(localProjectPath);
 		}
 
 		public static async Task<ProjectInfo> CreateAsync(IPerforceConnection perforceClient, UserWorkspaceSettings settings, CancellationToken cancellationToken)
@@ -310,7 +335,7 @@ namespace UnrealGameSync
 			if (settings.ClientProjectPath.EndsWith(".uproject", StringComparison.InvariantCultureIgnoreCase))
 			{
 				string text;
-				if (FileReference.Exists(settings.LocalProjectPath))
+				if (settings.LocalProjectPath!= null && FileReference.Exists(settings.LocalProjectPath))
 				{
 					text = await FileReference.ReadAllTextAsync(settings.LocalProjectPath, cancellationToken);
 				}
@@ -326,10 +351,10 @@ namespace UnrealGameSync
 				isEnterpriseProject = Utility.IsEnterpriseProjectFromText(text);
 			}
 
-			return new ProjectInfo(settings.RootDir, settings.ClientName, settings.BranchPath, settings.ProjectPath, streamName, newSelectedProjectIdentifier, isEnterpriseProject);
+			return new ProjectInfo(settings.RootDir, settings.ClientName, settings.BranchPath, settings.ProjectPath, settings.LocalProjectPath!.FullName, streamName, newSelectedProjectIdentifier, isEnterpriseProject);
 		}
 
-		static async Task<string?> TryGetStreamPrefixAsync(IPerforceConnection perforce, string streamName, CancellationToken cancellationToken)
+		public static async Task<string?> TryGetStreamPrefixAsync(IPerforceConnection perforce, string streamName, CancellationToken cancellationToken)
 		{
 			string? currentStreamName = streamName;
 			while (!String.IsNullOrEmpty(currentStreamName))
@@ -371,6 +396,11 @@ namespace UnrealGameSync
 			{
 				throw new ArgumentException("Project path must be to a .uproject, .uefnproject or .uprojectdirs file", nameof(projectPath));
 			}
+		}
+
+		public ProjectInfo ShallowCopy()
+		{
+			return (ProjectInfo)MemberwiseClone();
 		}
 	}
 
@@ -672,7 +702,7 @@ namespace UnrealGameSync
 					}
 
 					// Figure out which paths to sync
-					List<string> relativeSyncPaths = GetRelativeSyncPaths(project, Context.Options, Context.SyncFilter);
+					List<string> relativeSyncPaths = GetRelativeSyncPaths(project, Context.Options, Context.SyncFilter, Context.AdditionalPathsToSync, Context.BaseContentPaths);
 					List<string> syncPaths = new List<string>(relativeSyncPaths.Select(x => project.ClientRootPath + x));
 
 					// Get the user's sync filter
@@ -870,7 +900,11 @@ namespace UnrealGameSync
 
 							if (Context.Options.HasFlag(WorkspaceUpdateOptions.Sync) && Context.Options.HasFlag(WorkspaceUpdateOptions.FastSync))
 							{
-								if (state.CurrentChangeNumber > 0 && Context.ChangeNumber >= state.CurrentChangeNumber)
+								int maxChangelistDistance = 500_000;
+								bool changelistDistanceInRange = Math.Abs(Context.ChangeNumber - state.CurrentChangeNumber) < maxChangelistDistance;
+								bool targetChangelistBiggerThanCurrent = (Context.ChangeNumber >= state.CurrentChangeNumber);
+
+								if (state.CurrentChangeNumber > 0 && changelistDistanceInRange && targetChangelistBiggerThanCurrent)
 								{
 									syncFilter = $"{state.CurrentChangeNumber},{Context.ChangeNumber}";
 									logger.LogInformation("Using Fast Sync between current changelist {CurrentChangelist} and target changelist {TargetChangelist}", state.CurrentChangeNumber, Context.ChangeNumber);
@@ -881,17 +915,20 @@ namespace UnrealGameSync
 									{
 										logger.LogInformation("Fast Sync cannot be used with current changelist {CurrentChangelist} and target changelist {TargetChangelist} because there is no current change list to compare to.", state.CurrentChangeNumber, Context.ChangeNumber);
 									}
-
-									if (Context.ChangeNumber < state.CurrentChangeNumber)
+									else if (!targetChangelistBiggerThanCurrent)
 									{
 										logger.LogInformation("Fast Sync cannot be used with current changelist {CurrentChangelist} and target changelist {TargetChangelist} because workspace syncing backwards.", state.CurrentChangeNumber, Context.ChangeNumber);
+									}
+									else if (!changelistDistanceInRange)
+									{
+										logger.LogInformation("Fast Sync cannot be used with current changelist {CurrentChangelist} and target changelist {TargetChangelist} because the distance between them is > {MaxDistance}K changelists.", state.CurrentChangeNumber, Context.ChangeNumber, maxChangelistDistance / 1000);
 									}
 								}
 							}
 
 							foreach (string syncPath in syncPaths)
 							{
-								async Task<(WorkspaceUpdateResult, string)> inlineGetSyncRecords(bool firstTry)
+								async Task<(WorkspaceUpdateResult, string)> inlineGetSyncRecords(bool firstTry, RecordCounter counter)
 								{
 									List<SyncFile> syncFiles = new List<SyncFile>();
 									await foreach (PerforceResponse<SyncRecord> response in perforce.TrySyncAsync(SyncOptions.PreviewOnly, -1, 0, -1, -1, -1, -1, $"{syncPath}@{syncFilter}", cancellationToken))
@@ -909,7 +946,7 @@ namespace UnrealGameSync
 												syncTree.CanContainExcludedFiles = false;
 												logger.LogWarning("Couldn't enumerate changes matching with fast sync enabled: {SyncPath}. Disabling fast sync and retrying.", syncPath);
 
-												return await inlineGetSyncRecords(false);
+												return await inlineGetSyncRecords(false, counter);
 											}
 
 											return (WorkspaceUpdateResult.FailedToSync, $"Couldn't enumerate changes matching {syncPath}.");
@@ -990,7 +1027,7 @@ namespace UnrealGameSync
 									return (WorkspaceUpdateResult.Success, String.Empty);
 								}
 
-								(WorkspaceUpdateResult, string) ret = await inlineGetSyncRecords(true);
+								(WorkspaceUpdateResult, string) ret = await inlineGetSyncRecords(true, counter);
 								if (ret.Item1 != WorkspaceUpdateResult.Success)
 								{
 									return ret;
@@ -1019,6 +1056,11 @@ namespace UnrealGameSync
 
 					syncTree.GetOptimizedSyncCommands(project.ClientRootPath, Context.ChangeNumber, batchBuilder);
 
+					// Save the current changelist before clearing, so we can restore it if the sync
+					// transfers files successfully but fails in a post-sync step (e.g. files to resolve).
+					// This preserves the ability to use fast sync on retry instead of forcing a full sync.
+					int previousChangeNumber = state.CurrentChangeNumber;
+
 					// Clear the current sync changelist, in case we cancel
 					if (!Context.Options.HasFlag(WorkspaceUpdateOptions.SyncSingleChange))
 					{
@@ -1040,6 +1082,14 @@ namespace UnrealGameSync
 						(WorkspaceUpdateResult, string) syncResult = await SyncFileRevisions(perforce, "Syncing files...", Context, batchBuilder.Batches, remainingDepotPaths, Progress, logger, cancellationToken);
 						if (syncResult.Item1 != WorkspaceUpdateResult.Success)
 						{
+							// For retryable results (e.g. FilesToClobber), restore the previous changelist
+							// so fast sync remains usable on the next attempt instead of forcing a full sync.
+							if (syncResult.Item1 == WorkspaceUpdateResult.FilesToClobber
+								&& !Context.Options.HasFlag(WorkspaceUpdateOptions.SyncSingleChange)
+								&& previousChangeNumber > 0)
+							{
+								state = stateMgr.Modify(x => x.CurrentChangeNumber = previousChangeNumber);
+							}
 							transferStopwatch.AddData(new { SyncResult = syncResult.Item2.ToString(), CompletedFilesFiles = syncDepotPaths.Count - remainingDepotPaths.Count });
 							return syncResult;
 						}
@@ -1050,11 +1100,19 @@ namespace UnrealGameSync
 						times.Add(new Tuple<string, TimeSpan>("Sync Files Transfer", stop));
 					}
 
+					// File transfer succeeded. Restore the previous changelist so that if a post-sync
+					// step fails (e.g. files to resolve, version file update), fast sync remains usable
+					// on the next retry. The success path below will overwrite this with Context.ChangeNumber.
+					if (!Context.Options.HasFlag(WorkspaceUpdateOptions.SyncSingleChange) && previousChangeNumber > 0)
+					{
+						state = stateMgr.Modify(x => x.CurrentChangeNumber = previousChangeNumber);
+					}
+
 					int versionChangeNumber = -1;
 					if (Context.Options.HasFlag(WorkspaceUpdateOptions.Sync) && !Context.Options.HasFlag(WorkspaceUpdateOptions.UpdateFilter))
 					{
 						// Read the new config file
-						Context.ProjectConfigFile = await ReadProjectConfigFile(project.LocalRootPath, project.LocalFileName, project.ProjectIdentifier, logger);
+						Context.ProjectConfigFile = await ReadProjectConfigFile(perforce, project, Context.ServiceProvider.GetRequiredService<ILogger<WorkspaceUpdate>>());
 						Context.ProjectStreamFilter = await ReadProjectStreamFilter(perforce, Context.ProjectConfigFile, cancellationToken);
 
 						// Get the branch name
@@ -1086,81 +1144,82 @@ namespace UnrealGameSync
 
 						logger.LogInformation("");
 
-						// Get the last code change
-						int codeChangeNumber = Context.CodeChangeNumber ?? 0;
-						if (codeChangeNumber == 0)
-						{
-							using (TelemetryStopwatch findingLastCodeChangeStopwatch = new TelemetryStopwatch("Workspace_Sync_FindingLastCodeChange", project.TelemetryProjectIdentifier))
-							{
-								findingLastCodeChangeStopwatch.AddData(new
-								{
-									MachineName = System.Net.Dns.GetHostName(),
-									DomainName = Environment.UserDomainName,
-									ServerAndPort = perforce.Settings.ServerAndPort,
-									ClientName = perforce.Settings.ClientName,
-									UserName = perforce.Settings.UserName
-								});
-
-								logger.LogInformation("Finding last code change for CL {Number}...", Context.ChangeNumber);
-
-								// If we are syncing to a newer change than the last code change we found (and it is not the first sync in a workspace)
-								// go head and use the last code change we found as the minimum change in our query
-								int? minChangeNumber = null;
-								if ((Context.ChangeNumber >= state.CurrentCodeChangeNumber) && (state.CurrentCodeChangeNumber > 0))
-								{
-									minChangeNumber = state.CurrentCodeChangeNumber;
-								}
-
-								string[] codeRules = Utility.GetCodeFilter(Context.ProjectConfigFile);
-								string[] uefnRules = Utility.GetUEFNFilter(Context.ProjectConfigFile);
-								try
-								{
-									await foreach (PerforceChangeDetails details in Utility.EnumerateChangeDetails(perforce, minChangeNumber, maxChangeNumber: Context.ChangeNumber, syncPaths, codeRules, uefnRules, cancellationToken))
-									{
-										if (details.ContainsCode)
-										{
-											codeChangeNumber = details.Number;
-											break;
-										}
-									}
-								}
-								catch (EpicGames.Perforce.PerforceException)
-								{
-									logger.LogInformation("Falling back to the slow way of finding last code change for CL {Number}...", Context.ChangeNumber);
-
-									await foreach (PerforceChangeDetails details in Utility.EnumerateChangeDetails(perforce, null, maxChangeNumber: Context.ChangeNumber, syncPaths, codeRules, uefnRules, cancellationToken))
-									{
-										if (details.ContainsCode)
-										{
-											codeChangeNumber = details.Number;
-											break;
-										}
-									}
-								}
-
-								if (codeChangeNumber == 0)
-								{
-									return (WorkspaceUpdateResult.FailedToSync, $"Could not find any code changes before CL {Context.ChangeNumber}.");
-								}
-
-								logger.LogInformation("Using code CL {Number}", codeChangeNumber);
-								times.Add(new Tuple<string, TimeSpan>("Sync Finding Last Code Change", findingLastCodeChangeStopwatch.Stop("Success")));
-							}
-						}
-
-						// Set the version change
-						if (Context.ProjectConfigFile.GetValue("Options.VersionToLastCodeChange", true))
-						{
-							versionChangeNumber = codeChangeNumber;
-						}
-						else
-						{
-							versionChangeNumber = Context.ChangeNumber;
-						}
-
 						// Update the version files only when a non uefn project is selected
-						if (!project.ClientFileName.EndsWith(".uefnproject", StringComparison.OrdinalIgnoreCase))
+						if (!project.ClientFileName.EndsWith(".uefnproject", StringComparison.OrdinalIgnoreCase) 
+						  || project.ClientFileName.EndsWith(".uefnproject", StringComparison.OrdinalIgnoreCase) && Context.Options.HasFlag(WorkspaceUpdateOptions.SyncBaseContent))
 						{
+							// Get the last code change
+							int codeChangeNumber = Context.CodeChangeNumber ?? 0;
+							if (codeChangeNumber == 0)
+							{
+								using (TelemetryStopwatch findingLastCodeChangeStopwatch = new TelemetryStopwatch("Workspace_Sync_FindingLastCodeChange", project.TelemetryProjectIdentifier))
+								{
+									findingLastCodeChangeStopwatch.AddData(new
+									{
+										MachineName = System.Net.Dns.GetHostName(),
+										DomainName = Environment.UserDomainName,
+										ServerAndPort = perforce.Settings.ServerAndPort,
+										ClientName = perforce.Settings.ClientName,
+										UserName = perforce.Settings.UserName
+									});
+
+									logger.LogInformation("Finding last code change for CL {Number}...", Context.ChangeNumber);
+
+									// If we are syncing to a newer change than the last code change we found (and it is not the first sync in a workspace)
+									// go head and use the last code change we found as the minimum change in our query
+									int? minChangeNumber = null;
+									if ((Context.ChangeNumber >= state.CurrentCodeChangeNumber) && (state.CurrentCodeChangeNumber > 0))
+									{
+										minChangeNumber = state.CurrentCodeChangeNumber;
+									}
+
+									string[] codeRules = Utility.GetCodeFilter(Context.ProjectConfigFile);
+									string[] uefnRules = Utility.GetUEFNFilter(Context.ProjectConfigFile);
+									try
+									{
+										await foreach (PerforceChangeDetails details in Utility.EnumerateChangeDetails(perforce, minChangeNumber, maxChangeNumber: Context.ChangeNumber, syncPaths, codeRules, uefnRules, cancellationToken))
+										{
+											if (details.ContainsCode)
+											{
+												codeChangeNumber = details.Number;
+												break;
+											}
+										}
+									}
+									catch (EpicGames.Perforce.PerforceException)
+									{
+										logger.LogInformation("Falling back to the slow way of finding last code change for CL {Number}...", Context.ChangeNumber);
+
+										await foreach (PerforceChangeDetails details in Utility.EnumerateChangeDetails(perforce, null, maxChangeNumber: Context.ChangeNumber, syncPaths, codeRules, uefnRules, cancellationToken))
+										{
+											if (details.ContainsCode)
+											{
+												codeChangeNumber = details.Number;
+												break;
+											}
+										}
+									}
+
+									if (codeChangeNumber == 0)
+									{
+										return (WorkspaceUpdateResult.FailedToSync, $"Could not find any code changes before CL {Context.ChangeNumber}.");
+									}
+
+									logger.LogInformation("Using code CL {Number}", codeChangeNumber);
+									times.Add(new Tuple<string, TimeSpan>("Sync Finding Last Code Change", findingLastCodeChangeStopwatch.Stop("Success")));
+								}
+							}
+
+							// Set the version change
+							if (Context.ProjectConfigFile.GetValue("Options.VersionToLastCodeChange", true))
+							{
+								versionChangeNumber = codeChangeNumber;
+							}
+							else
+							{
+								versionChangeNumber = Context.ChangeNumber;
+							}
+
 							if (Context.ProjectConfigFile.GetValue("Options.UseFastModularVersioningV2", false))
 							{
 								bool isLicenseeVersion = await IsLicenseeVersion(perforce, project, cancellationToken);
@@ -1240,10 +1299,11 @@ namespace UnrealGameSync
 					// Continue processing sync-only actions
 					if (Context.Options.HasFlag(WorkspaceUpdateOptions.Sync) && !Context.Options.HasFlag(WorkspaceUpdateOptions.UpdateFilter))
 					{
-						Context.ProjectConfigFile ??= await ReadProjectConfigFile(project.LocalRootPath, project.LocalFileName, project.ProjectIdentifier, logger);
+						Context.ProjectConfigFile ??= await ConfigUtils.ReadProjectConfigFileAsync(perforce, project, Context.ServiceProvider.GetRequiredService<ILogger<WorkspaceUpdate>>(), cancellationToken);
 
 						// Execute any project specific post-sync steps
-						string[]? postSyncSteps = Context.ProjectConfigFile.GetValues("Sync.Step", null);
+						string[]? postSyncSteps = Context.ProjectConfigFile.GetValues("Sync.Step", null, project.ProjectIdentifier);
+
 						if (postSyncSteps != null)
 						{
 							using (TelemetryStopwatch postSyncStopwatch = new TelemetryStopwatch("Workspace_Sync_PostSyncSteps", project.TelemetryProjectIdentifier))
@@ -1260,33 +1320,57 @@ namespace UnrealGameSync
 								logger.LogInformation("");
 								logger.LogInformation("Executing post-sync steps...");
 
-								Dictionary<string, string> postSyncVariables = ConfigUtils.GetWorkspaceVariables(project, Context.ChangeNumber,
-									versionChangeNumber, null, Context.ProjectConfigFile, perforceSettings);
-								foreach (string postSyncStep in postSyncSteps.Select(x => x.Trim()))
+								Dictionary<string, string> postSyncVariables = ConfigUtils.GetWorkspaceVariables(
+									project, 
+									Context.ChangeNumber,
+									versionChangeNumber, 
+									null, 
+									Context.ProjectConfigFile, 
+									perforceSettings);
+
+								using (PostSyncExtension postSyncExtension = new PostSyncExtension(logger, Context, perforce, project))
 								{
-									ConfigObject postSyncStepObject = new ConfigObject(postSyncStep);
-
-									string toolFileName = Utility.ExpandVariables(postSyncStepObject.GetValue("FileName", ""), postSyncVariables);
-									if (toolFileName != null)
+									try
 									{
-										string toolArguments =
-											Utility.ExpandVariables(postSyncStepObject.GetValue("Arguments", ""), postSyncVariables);
-
-										logger.LogInformation("post-sync> Running {FileName} {Arguments}", toolFileName, toolArguments);
-
-										if (!File.Exists(toolFileName))
+										foreach (string postSyncStep in postSyncSteps.Select(x => x.Trim()))
 										{
-											return (WorkspaceUpdateResult.FailedToSync,
-												$"Unable to find {toolFileName}. You may have an incomplete sync; try cleaning your workspace.");
-										}
+											ConfigObject postSyncStepObject = new ConfigObject(postSyncStep);
 
-										int resultFromTool = await Utility.ExecuteProcessAsync(toolFileName, null, toolArguments,
-											line => ProcessOutput(line, "post-sync> ", Progress, logger), cancellationToken);
-										if (resultFromTool != 0)
-										{
-											return (WorkspaceUpdateResult.FailedToSync,
-												$"Post-sync step terminated with exit code {resultFromTool}.");
+											Dictionary<string, string> expandedPostSyncVariables = await postSyncExtension.ExpandAsync(postSyncStep, postSyncVariables, cancellationToken);
+
+											string toolFileName = Utility.ExpandVariables(postSyncStepObject.GetValue("FileName", ""), expandedPostSyncVariables);
+											if (toolFileName != null)
+											{
+												string toolArguments =
+													Utility.ExpandVariables(postSyncStepObject.GetValue("Arguments", ""), expandedPostSyncVariables);
+
+												logger.LogInformation("post-sync> Running {FileName} {Arguments}", toolFileName, toolArguments);
+
+												if (!File.Exists(toolFileName))
+												{
+													return (WorkspaceUpdateResult.FailedToSync,
+														$"Unable to find {toolFileName}. You may have an incomplete sync; try cleaning your workspace.");
+												}
+
+												int resultFromTool = await Utility.ExecuteProcessAsync(
+													toolFileName,
+													null,
+													toolArguments,
+													line => ProcessOutput(line, "post-sync> ", Progress, logger),
+													cancellationToken);
+												if (resultFromTool != 0)
+												{
+													return (WorkspaceUpdateResult.FailedToSync,
+														$"Post-sync step terminated with exit code {resultFromTool}.");
+												}
+											}
 										}
+									}
+									catch (Exception e)
+									{
+										logger.LogError(e, "Exception raised in post-sync scripts");
+										return (WorkspaceUpdateResult.FailedToSync,
+														$"Post-sync step terminated with exception {e.Message}.");
 									}
 								}
 
@@ -1319,85 +1403,88 @@ namespace UnrealGameSync
 			}
 
 			// Extract an archive from the depot path
-			if (Context.Options.HasFlag(WorkspaceUpdateOptions.SyncArchives) && !project.IsUEFNProject)
+			if (Context.Options.HasFlag(WorkspaceUpdateOptions.SyncArchives))
 			{
-				using (TelemetryStopwatch stopwatch = new TelemetryStopwatch("Workspace_SyncArchives", project.TelemetryProjectIdentifier))
+				if (!project.IsUEFNProject || Context.Options.HasFlag(WorkspaceUpdateOptions.SyncBaseContent))
 				{
-					stopwatch.AddData(new { MachineName = System.Net.Dns.GetHostName(), DomainName = Environment.UserDomainName, ServerAndPort = perforce.Settings.ServerAndPort, ClientName = perforce.Settings.ClientName, UserName = perforce.Settings.UserName });
+					using (TelemetryStopwatch stopwatch = new TelemetryStopwatch("Workspace_SyncArchives", project.TelemetryProjectIdentifier))
+					{
+						stopwatch.AddData(new { MachineName = System.Net.Dns.GetHostName(), DomainName = Environment.UserDomainName, ServerAndPort = perforce.Settings.ServerAndPort, ClientName = perforce.Settings.ClientName, UserName = perforce.Settings.UserName });
 
-					// Create the directory for extracted archive manifests
-					DirectoryReference manifestDirectoryName;
-					if (project.LocalFileName.HasExtension(".uproject"))
-					{
-						manifestDirectoryName = DirectoryReference.Combine(project.LocalFileName.Directory, "Saved", "UnrealGameSync");
-					}
-					else
-					{
-						manifestDirectoryName = DirectoryReference.Combine(project.LocalFileName.Directory, "Engine", "Saved", "UnrealGameSync");
-					}
-					DirectoryReference.CreateDirectory(manifestDirectoryName);
-
-					// Sync and extract (or just remove) the given archives
-					foreach ((string archiveType, IArchive? archive) in Context.ArchiveTypeToArchive)
-					{
-						// the archive type does not require cleaning we skip this
-						bool removeOldBinaries = true;
-						if (archive != null && archive.RemoveOldBinaries.HasValue)
+						// Create the directory for extracted archive manifests
+						DirectoryReference manifestDirectoryName;
+						if (project.LocalFileName.HasExtension(".uproject") || project.LocalFileName.HasExtension(".uefnproject"))
 						{
-							removeOldBinaries = archive.RemoveOldBinaries.Value;
+							manifestDirectoryName = DirectoryReference.Combine(project.LocalFileName.Directory, "Saved", "UnrealGameSync");
 						}
-						// Remove any existing binaries
-						FileReference manifestFileName = FileReference.Combine(manifestDirectoryName, String.Format("{0}.zipmanifest", archiveType));
-						if (removeOldBinaries && FileReference.Exists(manifestFileName))
+						else
 						{
-							bool isNotLastSyncedEditorArchive = archiveType != IArchiveChannel.EditorArchiveType || (archive != null && archive.Key != state.LastSyncEditorArchive);
-							if (isNotLastSyncedEditorArchive)
+							manifestDirectoryName = DirectoryReference.Combine(project.LocalFileName.Directory, "Engine", "Saved", "UnrealGameSync");
+						}
+						DirectoryReference.CreateDirectory(manifestDirectoryName);
+
+						// Sync and extract (or just remove) the given archives
+						foreach ((string archiveType, IArchive? archive) in Context.ArchiveTypeToArchive)
+						{
+							// the archive type does not require cleaning we skip this
+							bool removeOldBinaries = true;
+							if (archive != null && archive.RemoveOldBinaries.HasValue)
 							{
-								logger.LogInformation("Removing {ArchiveType} binaries...", archiveType);
-								Progress.Set(String.Format("Removing {0} binaries...", archiveType), 0.0f);
-								ArchiveUtils.RemoveExtractedFiles(project.LocalRootPath, manifestFileName, Progress, logger);
-								FileReference.Delete(manifestFileName);
-								logger.LogInformation("");
+								removeOldBinaries = archive.RemoveOldBinaries.Value;
 							}
-						}
-
-						// If we have a new depot path, sync it down and extract it
-						if (archive != null)
-						{
-							string archiveKey = archive.Key;
-							if (archiveType != IArchiveChannel.EditorArchiveType || archiveKey != state.LastSyncEditorArchive)
+							// Remove any existing binaries
+							FileReference manifestFileName = FileReference.Combine(manifestDirectoryName, String.Format("{0}.zipmanifest", archiveType));
+							if (removeOldBinaries && FileReference.Exists(manifestFileName))
 							{
-								logger.LogInformation("Syncing {ArchiveType} binaries...", archiveType);
-								Progress.Set(String.Format("Syncing {0} binaries...", archiveType), 0.0f);
-								if (!await archive.DownloadAsync(perforce, project.LocalRootPath, manifestFileName, logger, Progress, CancellationToken.None))
+								bool isNotLastSyncedEditorArchive = archiveType != IArchiveChannel.EditorArchiveType || (archive != null && archive.Key != state.LastSyncEditorArchive);
+								if (isNotLastSyncedEditorArchive)
 								{
-									return (WorkspaceUpdateResult.FailedToSync, $"Couldn't read {archiveKey}");
+									logger.LogInformation("Removing {ArchiveType} binaries...", archiveType);
+									Progress.Set(String.Format("Removing {0} binaries...", archiveType), 0.0f);
+									ArchiveUtils.RemoveExtractedFiles(project.LocalRootPath, manifestFileName, Progress, logger);
+									FileReference.Delete(manifestFileName);
+									logger.LogInformation("");
 								}
-								// Update last synced editor archive
-								if (archiveType == IArchiveChannel.EditorArchiveType)
+							}
+
+							// If we have a new depot path, sync it down and extract it
+							if (archive != null)
+							{
+								string archiveKey = archive.Key;
+								if (archiveType != IArchiveChannel.EditorArchiveType || archiveKey != state.LastSyncEditorArchive)
 								{
-									state = stateMgr.Modify(x =>
+									logger.LogInformation("Syncing {ArchiveType} binaries...", archiveType);
+									Progress.Set(String.Format("Syncing {0} binaries...", archiveType), 0.0f);
+									if (!await archive.DownloadAsync(perforce, project.LocalRootPath, manifestFileName, logger, Progress, CancellationToken.None))
 									{
-										x.LastSyncEditorArchive = archiveKey;
-									});
+										return (WorkspaceUpdateResult.FailedToSync, $"Couldn't read {archiveKey}");
+									}
+									// Update last synced editor archive
+									if (archiveType == IArchiveChannel.EditorArchiveType)
+									{
+										state = stateMgr.Modify(x =>
+										{
+											x.LastSyncEditorArchive = archiveKey;
+										});
+									}
+								}
+								else
+								{
+									logger.LogInformation("Skipping {ArchiveType} binaries download, already downloaded", IArchiveChannel.EditorArchiveType);
 								}
 							}
-							else
-							{
-								logger.LogInformation("Skipping {ArchiveType} binaries download, already downloaded", IArchiveChannel.EditorArchiveType);
-							}
 						}
+
+						// Update the state
+						state = stateMgr.Modify(x =>
+						{
+							x.ExpandedArchiveTypes.Clear();
+							x.ExpandedArchiveTypes.UnionWith(Context.ArchiveTypeToArchive.Where(x => x.Value != null).Select(x => x.Key));
+						});
+
+						// Add the finish time
+						times.Add(new Tuple<string, TimeSpan>("Archive", stopwatch.Stop("Success")));
 					}
-
-					// Update the state
-					state = stateMgr.Modify(x =>
-					{
-						x.ExpandedArchiveTypes.Clear();
-						x.ExpandedArchiveTypes.UnionWith(Context.ArchiveTypeToArchive.Where(x => x.Value != null).Select(x => x.Key));
-					});
-
-					// Add the finish time
-					times.Add(new Tuple<string, TimeSpan>("Archive", stopwatch.Stop("Success")));
 				}
 			}
 
@@ -1542,7 +1629,7 @@ namespace UnrealGameSync
 			// Build everything using MegaXGE
 			if (Context.Options.HasFlag(WorkspaceUpdateOptions.Build))
 			{
-				Context.ProjectConfigFile ??= await ReadProjectConfigFile(project.LocalRootPath, project.LocalFileName, project.ProjectIdentifier, logger);
+				Context.ProjectConfigFile ??= await ReadProjectConfigFile(perforce, project, Context.ServiceProvider.GetRequiredService<ILogger<WorkspaceUpdate>>());
 
 				// Figure out the new editor target
 				TargetReceipt defaultEditorReceipt = ConfigUtils.CreateDefaultEditorReceipt(project, Context.ProjectConfigFile, Context.EditorConfig);
@@ -1554,7 +1641,7 @@ namespace UnrealGameSync
 				// Get the build steps
 				bool usingPrecompiledEditor = Context.ArchiveTypeToArchive.TryGetValue(IArchiveChannel.EditorArchiveType, out IArchive? archive) && archive != null;
 				Dictionary<Guid, ConfigObject> buildStepObjects = ConfigUtils.GetDefaultBuildStepObjects(project, editorTargetName, Context.EditorConfig, Context.ProjectConfigFile, usingPrecompiledEditor);
-				BuildStep.MergeBuildStepObjects(buildStepObjects, Context.ProjectConfigFile.GetValues("Build.Step", Array.Empty<string>()).Select(x => new ConfigObject(x)));
+				BuildStep.MergeBuildStepObjects(buildStepObjects, Context.ProjectConfigFile.GetValues("Build.Step", [], project.ProjectIdentifier).Select(x => new ConfigObject(x)));
 				BuildStep.MergeBuildStepObjects(buildStepObjects, Context.UserBuildStepObjects);
 
 				// Construct build steps from them
@@ -1767,7 +1854,7 @@ namespace UnrealGameSync
 
 		static void ProcessOutput(string line, string prefix, ProgressValue progress, ILogger logger)
 		{
-			string? parsedLine = ProgressTextWriter.ParseLine(line, progress);
+			string? parsedLine = ProgressTextReader.ParseLine(line, progress);
 			if (parsedLine != null)
 			{
 				logger.LogInformation("{Prefix}{Message}", prefix, parsedLine);
@@ -1786,13 +1873,15 @@ namespace UnrealGameSync
 			return !records.Any(x => x.IsMapped);
 		}
 
-		public static List<string> GetSyncPaths(ProjectInfo project, WorkspaceUpdateOptions options, string[] syncFilter)
+		public static List<string> GetSyncPaths(ProjectInfo project, WorkspaceUpdateOptions options, string[] syncFilter, ISet<string> additionalPathsToSync, ISet<string> baseContentPaths)
 		{
-			List<string> syncPaths = GetRelativeSyncPaths(project, options, syncFilter);
+			List<string> syncPaths = GetRelativeSyncPaths(project, options, syncFilter, additionalPathsToSync, baseContentPaths);
 			return syncPaths.Select(x => project.ClientRootPath + x).ToList();
 		}
 
-		public static List<string> GetRelativeSyncPaths(ProjectInfo project, WorkspaceUpdateOptions options, IReadOnlyList<string>? syncFilter)
+#pragma warning disable IDE0060 // Remove unused parameter
+		public static List<string> GetRelativeSyncPaths(ProjectInfo project, WorkspaceUpdateOptions options, IReadOnlyList<string>? syncFilter, ISet<string> additionalPathsToSync, ISet<string> baseContentPaths)
+#pragma warning restore IDE0060 // Remove unused parameter
 		{
 			bool syncAllProjects = (options & WorkspaceUpdateOptions.SyncAllProjects) != 0;
 			bool bSyncLocalProjects = (options & WorkspaceUpdateOptions.SyncLocalProjects) != 0;
@@ -1809,13 +1898,13 @@ namespace UnrealGameSync
 			int lastSlashIdx = project.ClientFileName.LastIndexOf('/');
 			if (syncAllProjects ||
 				(!project.ClientFileName.EndsWith(".uproject", StringComparison.OrdinalIgnoreCase) &&
-				!project.ClientFileName.EndsWith(".uefnproject", StringComparison.OrdinalIgnoreCase))
+				!project.IsUEFNProject)
 				|| lastSlashIdx <= project.ClientRootPath.Length)
 			{
 				syncPaths.Add("/...");
 			}
 			// For UEFN projects we do not have any hardcoded sync paths
-			else if (!project.ClientFileName.EndsWith(".uefnproject", StringComparison.OrdinalIgnoreCase))
+			else if (!project.IsUEFNProject)
 			{
 				syncPaths.Add("/*");
 				syncPaths.Add("/Engine/...");
@@ -1876,21 +1965,17 @@ namespace UnrealGameSync
 					}
 				}
 			}
+			else if(project.IsUEFNProject && options.HasFlag(WorkspaceUpdateOptions.SyncBaseContent))
+			{
+				syncPaths.AddRange(baseContentPaths);
+			}
 
 			// Apply the sync filter to that list. We only want inclusive rules in the output list, but we can manually apply exclusions to previous entries.
 			if (syncFilter != null)
 			{
 				foreach (string syncPath in syncFilter)
 				{
-					string trimSyncPath = syncPath.Trim();
-					if (trimSyncPath.StartsWith("/", StringComparison.Ordinal))
-					{
-						syncPaths.Add(trimSyncPath);
-					}
-					else if (trimSyncPath.StartsWith("-/", StringComparison.Ordinal) && trimSyncPath.EndsWith("...", StringComparison.Ordinal))
-					{
-						syncPaths.RemoveAll(x => x.StartsWith(trimSyncPath.Substring(1, trimSyncPath.Length - 4), StringComparison.Ordinal));
-					}
+					applySyncPath(syncPaths, syncPath);
 				}
 			}
 
@@ -1943,6 +2028,19 @@ namespace UnrealGameSync
 				RemainingDepotPaths = remainingDepotPaths;
 				SyncCommandLists = syncCommandLists;
 				StatusMessage = "Succeeded.";
+			}
+		}
+
+		static void applySyncPath(List<string> syncPaths, string syncPath)
+		{
+			string trimSyncPath = syncPath.Trim();
+			if (trimSyncPath.StartsWith("/", StringComparison.Ordinal))
+			{
+				syncPaths.Add(trimSyncPath);
+			}
+			else if (trimSyncPath.StartsWith("-/", StringComparison.Ordinal) && trimSyncPath.EndsWith("...", StringComparison.Ordinal))
+			{
+				syncPaths.RemoveAll(x => x.StartsWith(trimSyncPath.Substring(1, trimSyncPath.Length - 4), StringComparison.Ordinal));
 			}
 		}
 
@@ -2169,11 +2267,11 @@ namespace UnrealGameSync
 			return (WorkspaceUpdateResult.Success, "Succeeded.", null);
 		}
 
-		public static async Task<ConfigFile> ReadProjectConfigFile(DirectoryReference localRootPath, FileReference selectedLocalFileName, string projectIdentifier, ILogger logger)
+		public static async Task<ConfigFile> ReadProjectConfigFile(IPerforceConnection perforce, ProjectInfo projectInfo, ILogger logger)
 		{
 			// Find the valid config file paths
-			DirectoryInfo engineDir = DirectoryReference.Combine(localRootPath, "Engine").ToDirectoryInfo();
-			List<FileInfo> localConfigFiles = Utility.GetLocalConfigPaths(engineDir, selectedLocalFileName.ToFileInfo());
+			DirectoryInfo engineDir = DirectoryReference.Combine(projectInfo.LocalRootPath, "Engine").ToDirectoryInfo();
+			List<FileInfo> localConfigFiles = Utility.GetLocalConfigPaths(engineDir, projectInfo.LocalFileName.ToFileInfo());
 
 			// Read them in
 			ConfigFile projectConfig = new ConfigFile();
@@ -2182,7 +2280,8 @@ namespace UnrealGameSync
 				try
 				{
 					string[] lines = await File.ReadAllLinesAsync(localConfigFile.FullName);
-					projectConfig.Parse(lines, projectIdentifier);
+					projectConfig.Parse(lines, projectInfo.ProjectIdentifier);
+
 					logger.LogDebug("Read config file from {FileName}", localConfigFile.FullName);
 				}
 				catch (Exception ex)
@@ -2190,6 +2289,17 @@ namespace UnrealGameSync
 					logger.LogWarning(ex, "Failed to read config file from {FileName}", localConfigFile.FullName);
 				}
 			}
+
+			await ConfigUtils.ExecuteConfigInjectionScriptsAsync(
+				perforce, 
+				projectInfo.BranchPath,
+				projectInfo.ClientFileName,
+				projectInfo.ProjectIdentifier, 
+				projectInfo.CacheFolder, 
+				projectConfig,
+				localConfigFiles.Select(l => new KeyValuePair<FileReference, DateTime>(new FileReference(l.FullName), l.LastWriteTimeUtc)).ToList(),
+				logger);
+
 			return projectConfig;
 		}
 

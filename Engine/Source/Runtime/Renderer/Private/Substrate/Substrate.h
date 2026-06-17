@@ -12,6 +12,7 @@
 #include "RendererUtils.h"
 #include "ShaderParameterStruct.h"
 #include "SceneView.h"
+#include "Rendering/SubstrateMaterialShared.h"
 
 // Forward declarations.
 class FScene;
@@ -23,6 +24,7 @@ struct FScreenPassTexture;
 struct FTextureRenderTargetBinding;
 class FDecalVisibilityTaskData;
 class FInstanceCullingManager;
+class FViewFamilyInfo;
 
 BEGIN_SHADER_PARAMETER_STRUCT(FSubstrateCommonParameters, )
 	SHADER_PARAMETER(uint32, MaxBytesPerPixel)
@@ -100,6 +102,9 @@ struct FSubstrateSceneData
 	uint8 UsesTileTypeMask = 0;
 	bool bUsesAnisotropy = false;
 
+	// Track if stencil needs to be written
+	bool bWriteStencil = false;
+
 	// Current max BytesPerPixel / ClosurePerPixel
 	uint32 EffectiveMaxBytesPerPixel = 0;
 	uint32 EffectiveMaxClosurePerPixel = 0;
@@ -136,6 +141,10 @@ struct FSubstrateSceneData
 
 	// Used for Luminance that should go through opaque rough refraction (when under a top layer interface)
 	FRDGTextureRef SeparatedOpaqueRoughRefractionSceneColor = nullptr;
+
+	// Used for Toon unified diffuse.
+	FRDGTextureRef SubstrateSceneToonData0 = nullptr;
+	FRDGTextureRef SubstrateSceneToonData1 = nullptr;
 
 	//Public facing minimal uniform data.
 	TRDGUniformBufferRef<FSubstratePublicGlobalUniformParameters> SubstratePublicGlobalUniformParameters{};
@@ -209,6 +218,18 @@ struct FSubstrateViewDebugData
 
 namespace Substrate
 {
+
+enum class EStencilPassStage : uint8
+{
+	None,
+	Standalone,
+	StandaloneAdaptive,
+	DuringIndirectLighting
+};
+
+// Bits for filling/clearing stencil during shadow/lighting passes. 
+// Those are designed to not conflicts with other stencil shadow bits, when generating shadow mask. 
+// Withouth these 'trailing' bits, the incr./decr. operation would change/corrupt the 'Substrate' bits.
 constexpr uint32 StencilBit_Fast			= 0x10; // In sync with SceneRenderTargets.h - GET_STENCIL_BIT_MASK(STENCIL_SUBSTRATE_FASTPATH)
 constexpr uint32 StencilBit_Single			= 0x20; // In sync with SceneRenderTargets.h - GET_STENCIL_BIT_MASK(STENCIL_SUBSTRATE_SINGLEPATH)
 constexpr uint32 StencilBit_Complex			= 0x40; // In sync with SceneRenderTargets.h - GET_STENCIL_BIT_MASK(STENCIL_SUBSTRATE_COMPLEX)
@@ -222,8 +243,9 @@ bool GetSubstrateUsesAnisotropy(const FViewInfo& View);
 bool UsesSubstrateMaterialBuffer(EShaderPlatform In);
 bool UsesStochasticLightingClassification(EShaderPlatform InPlatform);
 bool GetSubstrateUsesTileType(const FViewInfo& View, ESubstrateTileType TileType);
+EStencilPassStage GetStencilPassStage();
 
-void InitialiseSubstrateFrameSceneData(FRDGBuilder& GraphBuilder, FSceneRenderer& SceneRenderer);
+void InitialiseSubstrateFrameSceneData(FRDGBuilder& GraphBuilder, FScene& Scene, FViewFamilyInfo& ViewFamily, TConstArrayView<FViewInfo*> AllViews, EShaderPlatform ShaderPlatform);
 
 void BindSubstrateBasePassUniformParameters(FRDGBuilder& GraphBuilder, const FViewInfo& View, FSubstrateBasePassUniformParameters& OutSubstrateUniformParameters);
 void BindSubstrateForwardPasslUniformParameters(FRDGBuilder& GraphBuilder, const FViewInfo& View, FSubstrateForwardPassUniformParameters& OutSubstrateUniformParameters);
@@ -236,10 +258,10 @@ void SetBasePassRenderTargetOutputFormat(const EShaderPlatform Platform, const F
 void BindSubstratePublicGlobalUniformParameters(FRDGBuilder& GraphBuilder, const FSubstrateSceneData* SubstrateSceneData, FSubstratePublicParameters& OutSubstrateUniformParameters);
 TRDGUniformBufferRef<FSubstratePublicGlobalUniformParameters> CreatePublicGlobalUniformBuffer(FRDGBuilder& GraphBuilder, FSubstrateSceneData* SubstrateScene);
 
-void AddSubstrateMaterialClassificationPass(FRDGBuilder& GraphBuilder, const FMinimalSceneTextures& SceneTextures, const FDBufferTextures& DBufferTextures, const TArray<FViewInfo>& Views);
-void AddSubstrateDBufferPass(FRDGBuilder& GraphBuilder, const FSceneTextures& SceneTextures, const FDBufferTextures& DBufferTextures, const TArray<FViewInfo>& Views);
+void AddSubstrateMaterialClassificationPass(FRDGBuilder& GraphBuilder, const FSceneTextures& SceneTextures, const TArray<FViewInfo>& Views);
+void AddSubstrateDBufferPass(FRDGBuilder& GraphBuilder, const FSceneTextures& SceneTextures, const TArray<FViewInfo>& Views);
 
-void AddSubstrateStencilPass(FRDGBuilder& GraphBuilder, const TArray<FViewInfo>& Views, const FMinimalSceneTextures& SceneTextures);
+void AddSubstrateStencilPass(FRDGBuilder& GraphBuilder, FScene* Scene, const TArray<FViewInfo>& Views, const FMinimalSceneTextures& SceneTextures, FSubstrateSceneData& SubstrateSceneData);
 void AddSubstrateSampleMaterialPass(FRDGBuilder& GraphBuilder, const FScene* Scene, const FMinimalSceneTextures& SceneTextures, const TArray<FViewInfo>& Views);
 void AddSubstrateMaterialClassificationIndirectArgsPass(FRDGBuilder& GraphBuilder, const FViewInfo& View, ERDGPassFlags ComputePassFlags);
 
@@ -260,7 +282,8 @@ class FSubstrateTilePassVS : public FGlobalShader
 
 	class FEnableDebug : SHADER_PERMUTATION_BOOL("PERMUTATION_ENABLE_DEBUG");
 	class FEnableTexCoordScreenVector : SHADER_PERMUTATION_BOOL("PERMUTATION_ENABLE_TEXCOORD_SCREENVECTOR");
-	using FPermutationDomain = TShaderPermutationDomain<FEnableDebug, FEnableTexCoordScreenVector>;
+	class FClassificationTileSize16 : SHADER_PERMUTATION_BOOL("SUBSTRATE_CLASSIFICATION_TILE_SIZE_16");
+	using FPermutationDomain = TShaderPermutationDomain<FEnableDebug, FEnableTexCoordScreenVector, FClassificationTileSize16>;
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
@@ -296,5 +319,8 @@ void AddSubstrateDBufferBasePass(
 
 class FSubstrateTileType : SHADER_PERMUTATION_INT("SUBSTRATE_TILETYPE", 4);
 bool ShouldCompileSubstrateTileTypePermutations(const int32 SubstrateTileType, const EShaderPlatform Platform);
+
+void GetSubstrateTiledDepthStencilStateRead(ESubstrateTileType InTileType, ECompareFunction InCompareFunction, FGraphicsPipelineStateInitializer& OutGraphicsPSOInit, uint32& OutStencilRef);
+void GetSubstrateTiledDepthStencilStateWrite(ESubstrateTileType InTileType, FGraphicsPipelineStateInitializer& GraphicsPSOInit, uint32& OutStencilRef);
 
 }; // namespace Substrate

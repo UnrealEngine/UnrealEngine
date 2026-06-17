@@ -292,7 +292,7 @@ private:
 		, RadiusOfInterest(0)
 		, bEnableDebugDrawing(false)
 	{}
-	~FDebugDrawQueue() {}
+	~FDebugDrawQueue() = default;
 
 	FVector GetCenterOfInterestImpl() const
 	{

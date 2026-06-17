@@ -144,7 +144,7 @@ bool FAssetRenameManager::RenameAssets(const TArray<FAssetRenameData>& AssetsAnd
 	FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
 	if (AssetRegistryModule.Get().IsLoadingAssets())
 	{
-		UE_LOG(LogAssetTools, Warning, TEXT("Unable To Rename While Discovering Assets"));
+		UE_LOGF(LogAssetTools, Warning, "Unable To Rename While Discovering Assets");
 		return false;
 	}
 
@@ -318,7 +318,7 @@ bool FAssetRenameManager::RenameAssetsAndVariants(const TArray<FAssetRenameData>
 		if (bRevisionControlWasNeeded)
 		{
 			// Revision Control is not available. Renaming must fail.
-			UE_LOG(LogAssetTools, Warning, TEXT("%s"), *LocalizedAssetTools->GetRevisionControlIsNotAvailableWarningText().ToString());
+			UE_LOGF(LogAssetTools, Warning, "%ls", *LocalizedAssetTools->GetRevisionControlIsNotAvailableWarningText().ToString());
 			RenameInterrupted(InAssetsRenameData, LocalizedAssetTools->GetRevisionControlIsNotAvailableWarningText(), bWithDialog);
 			if (bWithDialog)
 			{
@@ -337,7 +337,7 @@ bool FAssetRenameManager::RenameAssetsAndVariants(const TArray<FAssetRenameData>
 				}
 			}
 
-			UE_LOG(LogAssetTools, Warning, TEXT("A file that needs to be renamed was detected in Revision Control but not on your disk."));
+			UE_LOGF(LogAssetTools, Warning, "A file that needs to be renamed was detected in Revision Control but not on your disk.");
 			RenameInterrupted(InAssetsRenameData, LocalizedAssetTools->GetFilesNeedToBeOnDiskWarningText(), bWithDialog);
 			if (bWithDialog)
 			{
@@ -355,7 +355,7 @@ bool FAssetRenameManager::RenameAssetsAndVariants(const TArray<FAssetRenameData>
 				if (!InAssetsRenameData.ContainsByPredicate([&AssetRenameData](const FAssetRenameData& InAssetRenameData) { return AssetRenameData.Asset == InAssetRenameData.Asset; }))
 				{
 					const FString& AssetNameStr = AssetRenameData.Asset->GetOuter()->GetName();
-					UE_LOG(LogAssetTools, Display, TEXT("Also trying to rename: %s"), *AssetNameStr);
+					UE_LOGF(LogAssetTools, Display, "Also trying to rename: %ls", *AssetNameStr);
 					NewAssetsAdded.Add(FText::AsCultureInvariant(AssetNameStr));
 				}
 			}
@@ -518,9 +518,9 @@ bool FAssetRenameManager::FixReferencesAndRename(const TArray<FAssetRenameData>&
 					}
 
 					FString AssetNames;
-					for (UPackage* PackageToSave : ReferencingPackagesToSave)
+					for (const FString& AssetName : IAssetTools::Get().GetUserFacingLongPackageNames(ReferencingPackagesToSave))
 					{
-						AssetNames += FString("\n") + PackageToSave->GetName();
+						AssetNames += FString("\n") + AssetName;
 					}
 
 					// Warn user before saving referencing packages
@@ -690,7 +690,7 @@ struct FSoftObjectPathRenameSerializer : public FArchiveUObject
 
 		if (CachedObjectPaths && Pkg && Pkg->GetFName() == PackageName)
 		{
-			UE_LOG(LogAssetTools, VeryVerbose, TEXT("Performance: Package unexpectedly modified during serialization by FSoftObjectPathRenameSerializer: %s"), *Pkg->GetFullName());
+			UE_LOGF(LogAssetTools, VeryVerbose, "Performance: Package unexpectedly modified during serialization by FSoftObjectPathRenameSerializer: %ls", *Pkg->GetFullName());
 		}
 	}
 
@@ -1220,12 +1220,12 @@ bool FAssetRenameManager::AutoCheckOut(TArray<UPackage*>& PackagesToCheckOut) co
 					FSourceControlStatePtr SourceControlState = SourceControlProvider.GetState(Package, EStateCacheUsage::Use);
 					if (SourceControlState->IsCheckedOutOther())
 					{
-						UE_LOG(LogAssetTools, Warning, TEXT("FAssetRenameManager::AutoCheckOut: package %s is already checked out by someone, will not check out"), *SourceControlState->GetFilename());
+						UE_LOGF(LogAssetTools, Warning, "FAssetRenameManager::AutoCheckOut: package %ls is already checked out by someone, will not check out", *SourceControlState->GetFilename());
 						bSomethingFailed = true;
 					}
 					else if (!SourceControlState->IsCurrent())
 					{
-						UE_LOG(LogAssetTools, Warning, TEXT("FAssetRenameManager::AutoCheckOut: package %s is not at head, will not check out"), *SourceControlState->GetFilename());
+						UE_LOGF(LogAssetTools, Warning, "FAssetRenameManager::AutoCheckOut: package %ls is not at head, will not check out", *SourceControlState->GetFilename());
 						bSomethingFailed = true;
 					}
 					else if (!SourceControlState->IsSourceControlled() || SourceControlState->CanEdit())
@@ -1239,7 +1239,7 @@ bool FAssetRenameManager::AutoCheckOut(TArray<UPackage*>& PackagesToCheckOut) co
 					bSomethingFailed = (SourceControlProvider.Execute(ISourceControlOperation::Create<FCheckOut>(), PackagesToCheckOut) != ECommandResult::Succeeded);
 					if (!bSomethingFailed)
 					{
-						UE_LOG(LogAssetTools, Warning, TEXT("FAssetRenameManager::AutoCheckOut: was not not able to auto checkout."));
+						UE_LOGF(LogAssetTools, Warning, "FAssetRenameManager::AutoCheckOut: was not not able to auto checkout.");
 						PackagesToCheckOut.Empty();
 					}
 				}
@@ -1254,7 +1254,7 @@ bool FAssetRenameManager::AutoCheckOut(TArray<UPackage*>& PackagesToCheckOut) co
 
 				if (IFileManager::Get().FileExists(*PackageFilename) && IFileManager::Get().IsReadOnly(*PackageFilename))
 				{
-					UE_LOG(LogAssetTools, Warning, TEXT("FAssetRenameManager::AutoCheckOut: package %s is read-only, will not make writable"), *PackageFilename);
+					UE_LOGF(LogAssetTools, Warning, "FAssetRenameManager::AutoCheckOut: package %ls is read-only, will not make writable", *PackageFilename);
 					bSomethingFailed = true;
 				}
 				else
@@ -1503,7 +1503,8 @@ void FAssetRenameManager::SetupPublicAssets(TArray<FAssetRenameDataWithReference
 		if (!ReferencingAssetInDifferentMountPoint.IsNone())
 		{
 			const FString OldAssetPath = RenameData.OldObjectPath.GetAssetPathString();
-			if (AssetTools.CanAssetBePublic(OldAssetPath))
+			FText DisallowedSetPublicReason;
+			if (AssetTools.CanAssetBePublic(OldAssetPath, &DisallowedSetPublicReason))
 			{
 				PackagesToMakePublic.Add(Package);
 			}
@@ -1514,15 +1515,17 @@ void FAssetRenameManager::SetupPublicAssets(TArray<FAssetRenameDataWithReference
 				if (RenameData.bCreateRedirector)
 				{
 					RenameData.FailureReason = FText::Format(
-						LOCTEXT("AssetCannotBePublicForRedirector", "Cannot move asset to {0} because it cannot be made public in order to be referenced from a different plugin by its redirector"),
-						FText::FromStringView(AssetTools.GetUserFacingPluginName(NewPackageMountPoint)));
+						LOCTEXT("AssetCannotBePublicForRedirector", "Cannot move asset to {0} because it cannot be made public in order to be referenced from a different plugin by its redirector. Additional Reason: {1}"),
+						FText::FromStringView(AssetTools.GetUserFacingPluginName(NewPackageMountPoint)),
+						DisallowedSetPublicReason);
 				}
 				else
 				{
 					RenameData.FailureReason = FText::Format(
-						LOCTEXT("AssetCannotBePublic", "Cannot move asset to {0} because it cannot be made public in order to be referenced from a different plugin by {1}"),
+						LOCTEXT("AssetCannotBePublic", "Cannot move asset to {0} because it cannot be made public in order to be referenced from a different plugin by {1}. Additional Reason: {2}"),
 						FText::FromStringView(AssetTools.GetUserFacingPluginName(NewPackageMountPoint)),
-						FText::FromString(AssetTools.GetUserFacingLongPackageName(ReferencingAssetInDifferentMountPoint)));
+						FText::FromString(AssetTools.GetUserFacingLongPackageName(ReferencingAssetInDifferentMountPoint)),
+						DisallowedSetPublicReason);
 				}
 			}
 		}
@@ -1683,6 +1686,7 @@ bool FAssetRenameManager::CheckPackageForSoftObjectReferences(UPackage* Package,
 	for (const TPair<FSoftObjectPath, FSoftObjectPath>& Pair : AssetRedirectorMap)
 	{
 		const FString& CheckSubPath = Pair.Key.GetSubPathString();
+		const FTopLevelAssetPath CheckAssetPath = Pair.Key.GetAssetPath();
 
 		// Find where we're going to start iterating
 		int32 Index = Algo::LowerBound(CachedReferences->Keys, Pair.Key, FSoftObjectPathFastLess());
@@ -1692,7 +1696,7 @@ bool FAssetRenameManager::CheckPackageForSoftObjectReferences(UPackage* Package,
 			const FString& SubPath = CachedKey.GetSubPathString();
 
 			// Stop as soon as we're not anymore in the range we're searching
-			if (Pair.Key.GetWithoutSubPath() != CachedKey.GetWithoutSubPath())
+			if (CheckAssetPath != CachedKey.GetAssetPath())
 			{
 				break;
 			}
@@ -1705,12 +1709,22 @@ bool FAssetRenameManager::CheckPackageForSoftObjectReferences(UPackage* Package,
 			//
 			if (IsSubPath(SubPath, CheckSubPath))
 			{
-				bFoundReference = true;
 				for (const FWeakObjectPtr& WeakPtr : *CachedReferences->Map.Find(CachedKey))
 				{
 					UObject* ObjectPtr = WeakPtr.Get();
 					if (ObjectPtr)
 					{
+						// Skip references from sub-objects of the redirected path:
+						// CacheKey is a reference that was found in the package that is a sub-path of the current asset we are validating against (Pair.Key)
+						// but ObjectPtr is the actual object that has that reference and if that ObjectPtr is actually a sub-object of the asset we are validating against (Pair.Key) 
+						// then that sub-object is itself getting redirected so do not report.
+						const FSoftObjectPath ObjectPath(ObjectPtr);
+						if (ObjectPath.GetAssetPath() == CheckAssetPath && IsSubPath(ObjectPath.GetSubPathString(), CheckSubPath))
+						{
+							continue;
+						}
+
+						bFoundReference = true;
 						OutReferencingObjects.FindOrAdd(CachedKey).AddUnique(ObjectPtr);
 					}
 				}
@@ -1967,8 +1981,8 @@ void FAssetRenameManager::PerformAssetRename(TArray<FAssetRenameDataWithReferenc
 					}
 				}
 			}
-			SourceControlHelpers::CheckOutFiles(LongPackageNamesToCheckout, true);
 		}
+		SourceControlHelpers::CheckOutFiles(LongPackageNamesToCheckout, true);
 	}
 	else
 	{
@@ -2102,7 +2116,7 @@ int32 FAssetRenameManager::ReportFailures(const TArray<FAssetRenameDataWithRefer
 		{
 			for (const FText& FailedRename : FailedRenames)
 			{
-				UE_LOG(LogAssetTools, Error, TEXT("%s"), *FailedRename.ToString());
+				UE_LOGF(LogAssetTools, Error, "%ls", *FailedRename.ToString());
 			}
 		}
 	}

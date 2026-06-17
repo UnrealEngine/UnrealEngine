@@ -49,8 +49,10 @@ class UActorRecorderPropertyMap : public UObject
 	GENERATED_BODY()
 
 public:
+#if WITH_EDITOR
 	UE_API virtual void PostEditUndo() override;
 	UE_API virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
+#endif // WITH_EDITOR
 
 	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category = "Property")
 	TSoftObjectPtr<UObject> RecordedObject;

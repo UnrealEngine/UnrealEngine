@@ -7,6 +7,8 @@
 #include "Internationalization/Internationalization.h"
 #include "Misc/Paths.h"
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
 #define LOCTEXT_NAMESPACE "PIEPreviewDevice"
 
 void FPIEPreviewDeviceContainer::EnumerateDeviceSpecifications(const FString& RootDir)
@@ -95,3 +97,4 @@ FText FPIEPreviewDeviceContainerCategory::GetCategoryToolTip()
 }
 
 #undef LOCTEXT_NAMESPACE
+PRAGMA_ENABLE_DEPRECATION_WARNINGS

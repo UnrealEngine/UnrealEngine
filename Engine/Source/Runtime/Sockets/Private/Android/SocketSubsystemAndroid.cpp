@@ -16,7 +16,7 @@ FSocketSubsystemAndroid* FSocketSubsystemAndroid::SocketSingleton = NULL;
 
 FName CreateSocketSubsystem( FSocketSubsystemModule& SocketSubsystemModule )
 {
-	FName SubsystemName(TEXT("ANDROID"));
+	FName SubsystemName("ANDROID");
 	// Create and register our singleton factor with the main online subsystem for easy access
 	FSocketSubsystemAndroid* SocketSubsystem = FSocketSubsystemAndroid::Create();
 	FString Error;
@@ -34,7 +34,7 @@ FName CreateSocketSubsystem( FSocketSubsystemModule& SocketSubsystemModule )
 
 void DestroySocketSubsystem( FSocketSubsystemModule& SocketSubsystemModule )
 {
-	SocketSubsystemModule.UnregisterSocketSubsystem(FName(TEXT("ANDROID")));
+	SocketSubsystemModule.UnregisterSocketSubsystem(FName("ANDROID"));
 	FSocketSubsystemAndroid::Destroy();
 }
 
@@ -109,6 +109,25 @@ bool FSocketSubsystemAndroid::HasNetworkDevice()
 const TCHAR* FSocketSubsystemAndroid::GetSocketAPIName() const
 {
 	return TEXT("BSD_Android");
+}
+
+/**
+ * Creates a socket and ensures IPv6 sockets are dual-stack capable (IPV6_V6ONLY=false).
+ * This matches the behavior of iOS, Unix, and Windows socket subsystems, allowing a
+ * single IPv6 socket to accept both IPv4 and IPv6 connections.
+ */
+FSocket* FSocketSubsystemAndroid::CreateSocket(const FName& SocketType, const FString& SocketDescription, const FName& ProtocolType)
+{
+	FSocketBSD* NewSocket = (FSocketBSD*)FSocketSubsystemBSD::CreateSocket(SocketType, SocketDescription, ProtocolType);
+	if (NewSocket != nullptr)
+	{
+		NewSocket->SetIPv6Only(false);
+	}
+	else
+	{
+		UE_LOGF(LogSockets, Warning, "Failed to create socket %ls [%ls]", *SocketType.ToString(), *SocketDescription);
+	}
+	return NewSocket;
 }
 
 /** Priority values for Android adapters. This code is copied from the iOS system as well. */
@@ -233,14 +252,14 @@ bool FSocketSubsystemAndroid::GetLocalAdapterAddresses(TArray<TSharedPtr<FIntern
 			for (const auto& SortedAddress : SortedAddresses)
 			{
 				OutAddresses.Add(SortedAddress.Address);
-				UE_LOG(LogSockets, Log, TEXT("(%s) Address %s"), GetSocketAPIName(), *SortedAddress.ToString());
+				UE_LOGF(LogSockets, Log, "(%ls) Address %ls", GetSocketAPIName(), *SortedAddress.ToString());
 			}
 			bSuccess = true;
 		}
 		else
 		{
 			int ErrNo = errno;
-			UE_LOG(LogSockets, Warning, TEXT("ioctl( ,SIOGCIFCONF, ) failed, errno=%d (%s)"), ErrNo, ANSI_TO_TCHAR(strerror(ErrNo)));
+			UE_LOGF(LogSockets, Warning, "ioctl( ,SIOGCIFCONF, ) failed, errno=%d (%ls)", ErrNo, ANSI_TO_TCHAR(strerror(ErrNo)));
 			bSuccess = false;
 		}
 

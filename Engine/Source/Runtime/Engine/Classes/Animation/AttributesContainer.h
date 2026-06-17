@@ -21,7 +21,8 @@ namespace UE
 {
 	namespace Anim
 	{
-		static FName BoneAttributeNamespace("bone");
+		extern ENGINE_API const FName BoneAttributeNamespace;
+
 		/** Runtime identifier for an attribute */
 		struct FAttributeId
 		{
@@ -31,6 +32,11 @@ namespace UE
 			bool operator==(const FAttributeId& Other) const
 			{
 				return Index == Other.Index && Name == Other.Name && Namespace == Other.Namespace;
+			}
+			
+			friend inline uint32 GetTypeHash(const FAttributeId& AttributeId)
+			{
+				return HashCombine(GetTypeHash(AttributeId.Index), GetTypeHash(AttributeId.Name), GetTypeHash(AttributeId.Namespace));
 			}
 
 			int32 GetIndex() const { return Index; }

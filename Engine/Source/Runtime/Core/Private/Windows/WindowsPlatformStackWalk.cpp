@@ -15,6 +15,7 @@
 #include "Misc/ScopeLock.h"
 #include "Misc/Paths.h"
 #include "Misc/CommandLine.h"
+#include "Templates/UnrealTemplate.h"
 #include "HAL/PlatformProcess.h"
 #include "CoreGlobals.h"
 #include "Misc/ConfigCacheIni.h"
@@ -39,6 +40,27 @@ THIRD_PARTY_INCLUDES_END
 
 //@note Global lock as a tentative fix to narrow down UE-192420
 static UE::FRecursiveWordMutex GStackWalkingLock;
+
+// Set while a stack walk is in progress on the current thread. Without this guard,
+// a failure inside the stack walker can recurse until the stack is exhausted.
+static thread_local bool GStackWalkInProgress = false;
+
+// Returns true if it is safe to start a stack walk on the current thread. Returns false
+// if one is already in progress (the caller should bail out); in that case, an optional
+// caller-supplied buffer is populated with a short marker so its output path is not
+// left with stale data.
+static bool CanProcessStackWalk(ANSICHAR* HumanReadableString = nullptr, SIZE_T HumanReadableStringSize = 0)
+{
+	if (GStackWalkInProgress)
+	{
+		if (HumanReadableString && HumanReadableStringSize > 0)
+		{
+			FCStringAnsi::Strncpy(HumanReadableString, "[stack walker re-entered; skipping]\n", HumanReadableStringSize);
+		}
+		return false;
+	}
+	return true;
+}
 
 /** Whether appInitStackWalking() has been called successfully or not. */
 static bool GStackWalkingInitialized = false;
@@ -124,6 +146,12 @@ static constexpr ULONG GMaxCallstackDepth = 128;
 
 UE_AUTORTFM_ALWAYS_OPEN void FWindowsPlatformStackWalk::StackWalkAndDump( ANSICHAR* HumanReadableString, SIZE_T HumanReadableStringSize, int32 IgnoreCount, void* Context )
 {
+	if (!CanProcessStackWalk(HumanReadableString, HumanReadableStringSize))
+	{
+		return;
+	}
+	TGuardValue<bool> ReentryGuard(GStackWalkInProgress, true);
+
 	UE::TUniqueLock GlobalLock(GStackWalkingLock);
 
 	InitStackWalking();
@@ -145,6 +173,12 @@ UE_AUTORTFM_ALWAYS_OPEN void FWindowsPlatformStackWalk::StackWalkAndDump( ANSICH
 
 UE_AUTORTFM_ALWAYS_OPEN void FWindowsPlatformStackWalk::StackWalkAndDump( ANSICHAR* HumanReadableString, SIZE_T HumanReadableStringSize, void* ProgramCounter, void* Context )
 {
+	if (!CanProcessStackWalk(HumanReadableString, HumanReadableStringSize))
+	{
+		return;
+	}
+	TGuardValue<bool> ReentryGuard(GStackWalkInProgress, true);
+
 	UE::TUniqueLock GlobalLock(GStackWalkingLock);
 
 	InitStackWalking();
@@ -153,6 +187,12 @@ UE_AUTORTFM_ALWAYS_OPEN void FWindowsPlatformStackWalk::StackWalkAndDump( ANSICH
 
 UE_AUTORTFM_ALWAYS_OPEN TArray<FProgramCounterSymbolInfo> FWindowsPlatformStackWalk::GetStack(int32 IgnoreCount, int32 MaxDepth, void* Context)
 {
+	if (!CanProcessStackWalk())
+	{
+		return TArray<FProgramCounterSymbolInfo>();
+	}
+	TGuardValue<bool> ReentryGuard(GStackWalkInProgress, true);
+
 	UE::TUniqueLock GlobalLock(GStackWalkingLock);
 
 	InitStackWalking();
@@ -167,6 +207,12 @@ UE_AUTORTFM_ALWAYS_OPEN TArray<FProgramCounterSymbolInfo> FWindowsPlatformStackW
 
 UE_AUTORTFM_ALWAYS_OPEN void FWindowsPlatformStackWalk::ThreadStackWalkAndDump(ANSICHAR* HumanReadableString, SIZE_T HumanReadableStringSize, int32 IgnoreCount, uint32 ThreadId)
 {
+	if (!CanProcessStackWalk(HumanReadableString, HumanReadableStringSize))
+	{
+		return;
+	}
+	TGuardValue<bool> ReentryGuard(GStackWalkInProgress, true);
+
 	UE::TUniqueLock GlobalLock(GStackWalkingLock);
 
 	InitStackWalking();
@@ -179,16 +225,22 @@ UE_AUTORTFM_ALWAYS_OPEN void FWindowsPlatformStackWalk::ThreadStackWalkAndDump(A
 
 		// Suspend the thread before grabbing its context (possible fix for incomplete callstacks)
 		SuspendThread(ThreadHandle);
+
 		// Give task scheduler some time to actually suspend the thread
 		FPlatformProcess::Sleep(0.01f);
+
 		FWindowsThreadContextWrapper ContextWapper;
-		ContextWapper.Context.ContextFlags = CONTEXT_CONTROL;
+		ContextWapper.Context.ContextFlags = CONTEXT_ALL;
 		ContextWapper.ThreadHandle = ThreadHandle;
+
 		if (GetThreadContext(ThreadHandle, &ContextWapper.Context))
 		{
 			FGenericPlatformStackWalk::StackWalkAndDump(HumanReadableString, HumanReadableStringSize, IgnoreCount, &ContextWapper);
 		}
+
 		ResumeThread(ThreadHandle);
+
+		CloseHandle(ThreadHandle);
 	}
 }
 
@@ -215,7 +267,6 @@ static int32 CaptureStackTraceExternalProcess(uint64* BackTrace, uint32 MaxDepth
 		StackFrame64.AddrPC.Mode         = AddrModeFlat;
 		StackFrame64.AddrStack.Mode      = AddrModeFlat;
 		StackFrame64.AddrFrame.Mode      = AddrModeFlat;
-#if PLATFORM_64BITS
 #if PLATFORM_CPU_ARM_FAMILY && !PLATFORM_WINDOWS_ARM64EC
 		StackFrame64.AddrPC.Offset       = ContextCopy.Pc;
 		StackFrame64.AddrStack.Offset    = ContextCopy.Sp;
@@ -227,11 +278,6 @@ static int32 CaptureStackTraceExternalProcess(uint64* BackTrace, uint32 MaxDepth
 		StackFrame64.AddrFrame.Offset    = ContextCopy.Rbp;
 		MachineType                      = IMAGE_FILE_MACHINE_AMD64;
 #endif
-#else	//PLATFORM_64BITS
-		StackFrame64.AddrPC.Offset       = ContextCopy.Eip;
-		StackFrame64.AddrStack.Offset    = ContextCopy.Esp;
-		StackFrame64.AddrFrame.Offset    = ContextCopy.Ebp;
-#endif	//PLATFORM_64BITS
 
 		// Walk the stack one frame at a time.
 		while( bStackWalkSucceeded && (CurrentDepth < MaxDepth) )
@@ -346,7 +392,7 @@ UE_AUTORTFM_ALWAYS_OPEN uint32 FWindowsPlatformStackWalk::CaptureThreadStackBack
 	{
 		CONTEXT ThreadContext;
 		FMemory::Memzero(ThreadContext);
-		ThreadContext.ContextFlags = CONTEXT_CONTROL;
+		ThreadContext.ContextFlags = CONTEXT_ALL;
 
 		if (::GetThreadContext(ThreadHandle, &ThreadContext))
 		{
@@ -417,8 +463,6 @@ UE_AUTORTFM_ALWAYS_OPEN uint32 FWindowsPlatformStackWalk::CaptureStackBackTrace(
 
 		FMicrosoftPlatformStackWalk::CaptureStackTraceInternal(BackTrace, MaxDepth, &HelperContext, GetCurrentThread(), &Depth);
 #else
-		static_assert(PLATFORM_64BITS, "Non-64 bit windows not supported");
-
 		// Raise an exception so CaptureStackBackTraceHelper has access to context record.
 		__try
 		{
@@ -605,7 +649,7 @@ bool FWindowsPlatformStackWalk::UploadLocalSymbols()
 	}
 	if (FParse::Param(FCommandLine::Get(), TEXT("DisableUploadSymbols")))
 	{
-		UE_LOG(LogWindows, Log, TEXT("Uploading to symbol storage disabled by command line flag"));
+		UE_LOGF(LogWindows, Log, "Uploading to symbol storage disabled by command line flag");
 		return true;
 	}
 	// Prepare string
@@ -653,25 +697,25 @@ bool FWindowsPlatformStackWalk::UploadLocalSymbols()
 			if (PathFileExistsW( DebugName ))
 			{
 				// Upload original file
-				UE_LOG( LogWindows, Log, TEXT( "Uploading to symbol storage: %s" ), ImageName );
+				UE_LOGF( LogWindows, Log, "Uploading to symbol storage: %ls", ImageName );
 				if (!SymSrvStoreFileW( ProcessHandle, *SymbolStorage, ImageName, SYMSTOREOPT_PASS_IF_EXISTS ))
 				{
 					HRESULT Result = GetLastError();
 					TCHAR ErrorBuffer[1024];
 					FPlatformMisc::GetSystemErrorMessage(ErrorBuffer, sizeof(ErrorBuffer) / sizeof(ErrorBuffer[0]), Result);
-					UE_LOG(LogWindows, Warning, TEXT("Uploading to symbol storage failed. Error Code %u: %s"), Result, ErrorBuffer);
+					UE_LOGF(LogWindows, Warning, "Uploading to symbol storage failed. Error Code %u: %ls", Result, ErrorBuffer);
 					// Calling SymSrvStoreFileW can crash if called after failing, so ditch out of the loop on error
 					break;
 				}
 
 				// Upload debug symbols
-				UE_LOG( LogWindows, Log, TEXT( "Uploading to symbol storage: %s" ), DebugName );
+				UE_LOGF( LogWindows, Log, "Uploading to symbol storage: %ls", DebugName );
 				if (!SymSrvStoreFileW( ProcessHandle, *SymbolStorage, DebugName, SYMSTOREOPT_PASS_IF_EXISTS ))
 				{
 					HRESULT Result = GetLastError();
 					TCHAR ErrorBuffer[1024];
 					FPlatformMisc::GetSystemErrorMessage(ErrorBuffer, sizeof(ErrorBuffer) / sizeof(ErrorBuffer[0]), Result);
-					UE_LOG(LogWindows, Warning, TEXT("Uploading to symbol storage failed. Error Code %u: %s"), Result, ErrorBuffer);
+					UE_LOGF(LogWindows, Warning, "Uploading to symbol storage failed. Error Code %u: %ls", Result, ErrorBuffer);
 					// Calling SymSrvStoreFileW can crash if called after failing, so ditch out of the loop on error
 					break;
 				}
@@ -690,11 +734,7 @@ UE_AUTORTFM_ALWAYS_OPEN void LoadSymbolsForModule(HMODULE ModuleHandle, const FS
 	MODULEINFO ModuleInfo = { 0 };
 	WCHAR ModuleName[FProgramCounterSymbolInfo::MAX_NAME_LENGTH] = { 0 };
 	WCHAR ImageName[FProgramCounterSymbolInfo::MAX_NAME_LENGTH] = { 0 };
-#if PLATFORM_64BITS
 	static_assert(sizeof(MODULEINFO) == 24, "Broken alignment for 64bit Windows include.");
-#else
-	static_assert(sizeof(MODULEINFO) == 12, "Broken alignment for 32bit Windows include.");
-#endif
 	FGetModuleInformation(ProcessHandle, ModuleHandle, &ModuleInfo, sizeof(ModuleInfo));
 	FGetModuleFileNameEx(ProcessHandle, ModuleHandle, ImageName, FProgramCounterSymbolInfo::MAX_NAME_LENGTH);
 	FGetModuleBaseName(ProcessHandle, ModuleHandle, ModuleName, FProgramCounterSymbolInfo::MAX_NAME_LENGTH);
@@ -724,7 +764,7 @@ UE_AUTORTFM_ALWAYS_OPEN void LoadSymbolsForModule(HMODULE ModuleHandle, const FS
 	SymSetSearchPathW(ProcessHandle, *SearchPathList);
 
 	// Load module.
-	const DWORD64 BaseAddress = SymLoadModuleExW(ProcessHandle, ModuleHandle, ImageName, ModuleName, (DWORD64)ModuleInfo.lpBaseOfDll, ModuleInfo.SizeOfImage, NULL, 0);
+	const DWORD64 BaseAddress = SymLoadModuleExW(ProcessHandle, NULL, ImageName, ModuleName, (DWORD64)ModuleInfo.lpBaseOfDll, ModuleInfo.SizeOfImage, NULL, 0);
 	if (!BaseAddress)
 	{
 		ErrorCode = GetLastError();
@@ -734,7 +774,7 @@ UE_AUTORTFM_ALWAYS_OPEN void LoadSymbolsForModule(HMODULE ModuleHandle, const FS
 		{
 			TCHAR ErrorMsgBuffer[2048];
 			const TCHAR* ErrorMsg = FWindowsPlatformMisc::GetSystemErrorMessage(ErrorMsgBuffer, UE_ARRAY_COUNT(ErrorMsgBuffer), ErrorCode);
-			UE_LOG(LogWindows, Verbose, TEXT("Failed to load module '%s' with SymLoadModuleExW. Error %d: %s"), ModuleName, ErrorCode, ErrorMsg);
+			UE_LOGF(LogWindows, Verbose, "Failed to load module '%ls' with SymLoadModuleExW. Error %d: %ls", ModuleName, ErrorCode, ErrorMsg);
 		}
 	}
 }
@@ -841,11 +881,7 @@ UE_AUTORTFM_ALWAYS_OPEN int32 FWindowsPlatformStackWalk::GetProcessModuleSignatu
 		MODULEINFO ModuleInfo = {0};
 		WCHAR ModuleName[MAX_PATH] = {0};
 		WCHAR ImageName[MAX_PATH] = {0};
-#if PLATFORM_64BITS
 		static_assert(sizeof( MODULEINFO ) == 24, "Broken alignment for 64bit Windows include.");
-#else
-		static_assert(sizeof( MODULEINFO ) == 12, "Broken alignment for 32bit Windows include.");
-#endif
 		FGetModuleInformation( ProcessHandle, ModuleHandlePointer[ModuleIndex], &ModuleInfo, sizeof( ModuleInfo ) );
 		FGetModuleFileNameEx( ProcessHandle, ModuleHandlePointer[ModuleIndex], ImageName, MAX_PATH );
 		FGetModuleBaseName( ProcessHandle, ModuleHandlePointer[ModuleIndex], ModuleName, MAX_PATH );
@@ -877,7 +913,7 @@ UE_AUTORTFM_ALWAYS_OPEN int32 FWindowsPlatformStackWalk::GetProcessModuleSignatu
 			FString BaseModuleName = FPaths::GetBaseFilename(ModuleName);
 			FCString::Strncpy(Info.ModuleName, *BaseModuleName, 32);
 
-			UE_LOG(LogWindows, Verbose, TEXT("SymGetModuleInfoW64 failed, rich module information unavailable. Error Code: %u"), GetLastError());
+			UE_LOGF(LogWindows, Verbose, "SymGetModuleInfoW64 failed, rich module information unavailable. Error Code: %u", GetLastError());
 		}
 
 		ModuleSignatures[SignatureIndex] = Info;

@@ -11,10 +11,13 @@
 #include "SlateIM.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/LocalPlayer.h"
+#include "Widgets/Docking/SDockTab.h"
+#include "Widgets/Layout/SScaleBox.h"
 #include "Widgets/SImWrapper.h"
 
 FSlateIMViewportRoot::FSlateIMViewportRoot(UGameViewportClient* InGameViewport)
 	: GameViewport(InGameViewport)
+	, RootTab(SNew(SDockTab))
 {
 	ensure(InGameViewport);
 }
@@ -22,6 +25,7 @@ FSlateIMViewportRoot::FSlateIMViewportRoot(UGameViewportClient* InGameViewport)
 FSlateIMViewportRoot::FSlateIMViewportRoot(ULocalPlayer* InLocalPlayer)
 	: GameViewport(InLocalPlayer ? InLocalPlayer->ViewportClient : nullptr)
 	, LocalPlayer(InLocalPlayer)
+	, RootTab(SNew(SDockTab))
 {
 	ensure(InLocalPlayer);
 	ensure(GameViewport.IsValid());
@@ -30,6 +34,7 @@ FSlateIMViewportRoot::FSlateIMViewportRoot(ULocalPlayer* InLocalPlayer)
 #if WITH_EDITOR
 FSlateIMViewportRoot::FSlateIMViewportRoot(TSharedPtr<IAssetViewport> InAssetViewport)
 	: AssetViewport(InAssetViewport)
+	, RootTab(SNew(SDockTab))
 {
 	ensure(InAssetViewport);
 }
@@ -74,6 +79,11 @@ FSlateIMInputState& FSlateIMViewportRoot::GetInputState()
 	return Wrapper->InputState;
 }
 
+TSharedRef<SDockTab> FSlateIMViewportRoot::GetRootTab() const
+{
+	return RootTab;
+}
+
 void FSlateIMViewportRoot::UpdateViewport(const SlateIM::FViewportRootLayout& Layout)
 {
 	if (!ViewportRoot)
@@ -86,7 +96,14 @@ void FSlateIMViewportRoot::UpdateViewport(const SlateIM::FViewportRootLayout& La
 			.Alignment(Layout.Alignment)
 			.Expose(Slot)
 			[
-				SAssignNew(Wrapper, SImWrapper)	
+				SAssignNew(ScaleBox, SScaleBox)
+				.Stretch(EStretch::UserSpecified)
+				.UserSpecifiedScale(Layout.Scale)
+				.HAlign(HAlign_Fill)
+				.VAlign(VAlign_Fill)
+				[
+					SAssignNew(Wrapper, SImWrapper)	
+				]
 			];
 		
 #if WITH_EDITOR
@@ -112,6 +129,7 @@ void FSlateIMViewportRoot::UpdateViewport(const SlateIM::FViewportRootLayout& La
 	{
 		Slot->SetAnchors(Layout.Anchors);
 		Slot->SetAlignment(Layout.Alignment);
+		ScaleBox->SetUserSpecifiedScale(Layout.Scale);
 	}
 	
 	if (Layout.Size.IsSet())

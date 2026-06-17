@@ -69,10 +69,32 @@ private:
 		TArray<TWeakObjectPtr<UActorComponent>> TemporarilyNonTransientComponents;
 
 		/** The actor that the viewport is locked to (also referred to as the pilot camera). Nullptr if no actor lock is active. */
-		TWeakObjectPtr<AActor> ViewportActorLock = nullptr;
+		TStrongObjectPtr<AActor> ViewportActorLock = nullptr;
 
-		/** If the viewport is locked to an actor (see ViewportLockActor), this is the specific camera component that it is locked to. May be nullptr if the viewport is locked to a non-camera actor (like a light). */
-		UCameraComponent* ViewportActorLockCameraComponent = nullptr;
+		/** Cached world transform of the viewport actor lock (pilot camera). */
+		FTransform ViewportActorLockWorldTransform = FTransform::Identity;
+
+		/** Whether the viewport actor lock world transform should actually be used. */
+		bool bUseViewportActorLockWorldTransform = false;
+
+		/**
+		 * If the viewport is locked to an actor (see ViewportActorLock), this is the specific camera component that it is locked to. May be
+		 * nullptr if the viewport is locked to a non-camera actor (like a light).
+		 */
+		TStrongObjectPtr<UCameraComponent> ViewportActorLockCameraComponent = nullptr;
+
+		/** Cached viewport camera properties for the non-piloted camera path. These are captured at BeginQuickRender time so the viewport
+		 *  does not need to be active/visible when the PIE world is set up later. */
+		struct FViewportCameraData
+		{
+			FVector Location = FVector::ZeroVector;
+			FRotator Rotation = FRotator::ZeroRotator;
+			float FOV = 90.f;
+			float AspectRatio = 1.78f;
+			float OrthoWidth = 0.f;
+			bool bIsPerspective = true;
+			bool bIsValid = false;
+		} ViewportCamera;
 	};
 	
 	/**
@@ -157,12 +179,6 @@ private:
 
 	/** Does any setup needed in the PIE world prior to the render starting. */
 	UE_API void PerformPreRenderSetup(UWorld* InEditorWorld);
-
-	/** Opens the rendered files that are in the given output data. */
-	UE_API void OpenPostRenderFileDisplayProcessor(const FMoviePipelineOutputData& InOutputData) const;
-
-	/** Takes care of post-render tasks, like opening the rendered files. */
-	UE_API void HandleJobFinished(const UMovieGraphQuickRenderModeSettings* InQuickRenderSettings, const FMoviePipelineOutputData& InGeneratedOutputData);
 
 	/** Determines if the given viewport look flag is currently active. */
 	UE_API bool IsViewportLookFlagActive(const EMovieGraphQuickRenderViewportLookFlags ViewportLookFlag) const;

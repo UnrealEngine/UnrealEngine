@@ -78,8 +78,8 @@ bool FOSCAddress::PushContainers(TArray<FString> NewContainers)
 	{
 		if (Container.Contains(UE::OSC::PathSeparator))
 		{
-			UE_LOG(LogOSC, Warning, TEXT("Failed to push containers on OSCAddress. "
-				"Cannot contain OSC path separator '%s'."), *UE::OSC::PathSeparator);
+			UE_LOGF(LogOSC, Warning, "Failed to push containers on OSCAddress. "
+				"Cannot contain OSC path separator '%ls'.", *UE::OSC::PathSeparator);
 			return false;
 		}
 	}
@@ -98,16 +98,14 @@ FString FOSCAddress::PopContainer()
 
 bool FOSCAddress::PopContainer(FString& OutContainer)
 {
-	OutContainer = { };
-
-	FString Popped;
 	if (Containers.IsEmpty())
 	{
+		OutContainer = { };
 		return false;
 	}
 
-	Popped = Containers.Pop(EAllowShrinking::No);
-	Hash = GetTypeHash(GetFullPath());
+	OutContainer = Containers.Pop(EAllowShrinking::No);
+	CacheAggregates();
 	return true;
 }
 
@@ -127,14 +125,12 @@ bool FOSCAddress::PopContainers(int32 NumToPop, TArray<FString>& OutContainers)
 		return false;
 	}
 
-	int32 Removed = 0;
-	for (int32 Index = Containers.Num() - 1; Index >= 0 && Removed <= NumToPop; --Index)
+	while (!Containers.IsEmpty() && OutContainers.Num() != NumToPop)
 	{
-		++Removed;
 		OutContainers.Add(Containers.Pop(EAllowShrinking::No));
 	}
 
-	Hash = GetTypeHash(GetFullPath());
+	CacheAggregates();
 	return true;
 }
 
@@ -142,9 +138,10 @@ bool FOSCAddress::RemoveContainers(int32 InIndex, int32 InCount)
 {
 	if (InIndex >= 0 && InCount > 0)
 	{
-		if (InIndex + InCount < Containers.Num())
+		if (InIndex + InCount <= Containers.Num())
 		{
 			Containers.RemoveAt(InIndex, InCount);
+			CacheAggregates();
 			return true;
 		}
 	}
@@ -218,15 +215,15 @@ bool FOSCAddress::SetMethod(FString NewMethod)
 {
 	if (NewMethod.IsEmpty())
 	{
-		UE_LOG(LogOSC, Warning, TEXT("Failed to set OSCAddress method. "
-			"'InMethod' cannot be empty string."));
+		UE_LOGF(LogOSC, Warning, "Failed to set OSCAddress method. "
+			"'InMethod' cannot be empty string.");
 		return false;
 	}
 
 	if (NewMethod.Contains(UE::OSC::PathSeparator))
 	{
-		UE_LOG(LogOSC, Warning, TEXT("Failed to set OSCAddress method. "
-			"Cannot contain OSC path separator '%s'."), *UE::OSC::PathSeparator);
+		UE_LOGF(LogOSC, Warning, "Failed to set OSCAddress method. "
+			"Cannot contain OSC path separator '%ls'.", *UE::OSC::PathSeparator);
 		return false;
 	}
 

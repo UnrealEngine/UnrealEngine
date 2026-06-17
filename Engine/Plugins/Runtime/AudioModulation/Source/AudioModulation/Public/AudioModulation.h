@@ -6,6 +6,7 @@
 #include "HAL/ThreadSafeBool.h"
 #include "IAudioExtensionPlugin.h"
 #include "IAudioModulation.h"
+#include "AudioModulationDestination.h"
 #include "Modules/ModuleInterface.h"
 #include "SoundControlBus.h"
 #include "SoundControlBusMix.h"
@@ -36,6 +37,8 @@ namespace AudioModulation
 		//~ Begin IAudioModulationManager implementation
 		UE_API virtual void Initialize(const FAudioPluginInitializationParams& InitializationParams) override;
 		UE_API virtual void OnAuditionEnd() override;
+
+		UE_API virtual void GetControlBusAssetPath(TArray<FTopLevelAssetPath>& OutClassNames) override;
 
 #if !UE_BUILD_SHIPPING
 		UE_API virtual void SetDebugBusFilter(const FString* InFilter);
@@ -71,12 +74,13 @@ namespace AudioModulation
 		UE_DEPRECATED(5.4, "Deactivation of modulators in this manner is now deprecated. Use USoundModulationDestination to safety activate and track a given modulator")
 		UE_API void ActivateGenerator(const USoundModulationGenerator& InGenerator);
 
-		UE_API USoundControlBusMix* CreateBusMixFromValue(FName Name, const TArray<USoundControlBus*>& Buses, float Value, float AttackTime = -1.0f, float ReleaseTime = -1.0f);
+		UE_API USoundControlBusMix* CreateBusMixFromValue(FName Name, const TArray<USoundControlBus*>& Buses, float Value, float AttackTime = -1.0f, float ReleaseTime = -1.0f, UObject* InOuter = nullptr);
 
 		UE_DEPRECATED(5.4, "Deactivation of modulators in this manner is now deprecated. Use USoundModulationDestination to safety activate and track a given modulator")
 		UE_API void DeactivateBus(const USoundControlBus& InBus);
 
 		UE_API void DeactivateBusMix(const USoundControlBusMix& InBusMix);
+		UE_API void DeactivateBusMixByID(const uint32 ID);
 		UE_API void DeactivateAllBusMixes();
 
 		UE_DEPRECATED(5.4, "Deactivation of modulators in this manner is now deprecated. Use USoundModulationDestination to safety activate and track a given modulator")

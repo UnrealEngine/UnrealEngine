@@ -31,8 +31,8 @@ void FMetaHumanImportWorkflow::DownloadContent()
 	const FString DownloadLocation = FFabAssetsCache::GetCacheLocation() / AssetId;
 
 	DownloadRequest = MakeShared<FFabDownloadRequest>(AssetId, DownloadUrl, DownloadLocation, EFabDownloadType::HTTP);
-	DownloadRequest->OnDownloadProgress().AddRaw(this, &FMetaHumanImportWorkflow::OnContentDownloadProgress);
-	DownloadRequest->OnDownloadComplete().AddRaw(this, &FMetaHumanImportWorkflow::OnContentDownloadComplete);
+	DownloadRequest->OnDownloadProgress().AddSP(this, &FMetaHumanImportWorkflow::OnContentDownloadProgress);
+	DownloadRequest->OnDownloadComplete().AddSP(this, &FMetaHumanImportWorkflow::OnContentDownloadComplete);
 	DownloadRequest->ExecuteRequest();
 }
 
@@ -55,13 +55,15 @@ void FMetaHumanImportWorkflow::OnContentDownloadComplete(const FFabDownloadReque
 	ImportContent(DownloadStats.DownloadedFiles);
 }
 
-void FMetaHumanImportWorkflow::CompleteWorkflow()
-{
-	FAssetUtils::SyncContentBrowserToFolder(ImportLocation, !bIsDragDropWorkflow);
-	IFabWorkflow::CompleteWorkflow();
-}
-
 void FMetaHumanImportWorkflow::ImportContent(const TArray<FString>& ImportFiles)
 {
-	IAssetTools::Get().ImportAssets(ImportFiles, "/Game/Fab/MetaHuman");
+	const TArray<UObject*> ImportedAssets = IAssetTools::Get().ImportAssets(ImportFiles, "/Game/Fab/MetaHuman");
+	if (ImportedAssets.Num())
+	{
+		CompleteWorkflow();
+	}
+	else
+	{
+		CancelWorkflow();
+	}
 }

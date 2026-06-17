@@ -16,19 +16,19 @@ namespace UE::Interchange
 {
 	const FString& FSourceNodeExtraInfoStaticData::GetApplicationVendorExtraInfoKey()
 	{
-		static FString ApplicationVendorExtraInfoKey = TEXT("Application Vendor");
+		static FString ApplicationVendorExtraInfoKey = "Application Vendor";
 		return ApplicationVendorExtraInfoKey;
 	}
 
 	const FString& FSourceNodeExtraInfoStaticData::GetApplicationNameExtraInfoKey()
 	{
-		static FString ApplicationNameExtraInfoKey = TEXT("Application Name");
+		static FString ApplicationNameExtraInfoKey = "Application Name";
 		return ApplicationNameExtraInfoKey;
 	}
 
 	const FString& FSourceNodeExtraInfoStaticData::GetApplicationVersionExtraInfoKey()
 	{
-		static FString ApplicationVersionExtraInfoKey = TEXT("Application Version");
+		static FString ApplicationVersionExtraInfoKey = "Application Version";
 		return ApplicationVersionExtraInfoKey;
 	}
 
@@ -36,13 +36,13 @@ namespace UE::Interchange
 	{
 		FString GetSourceNodeUniqueID()
 		{
-			static FString StaticUid = TEXT("__SourceNode__");
+			static FString StaticUid = "__SourceNode__";
 			return StaticUid;
 		}
 
 		const FString& GetExtraInformationKey()
 		{
-			static FString ExtraInformationKey(TEXT("__ExtraInformation__Key"));
+			static FString ExtraInformationKey("__ExtraInformation__Key");
 			return ExtraInformationKey;
 		}
 	}
@@ -60,7 +60,7 @@ void UInterchangeSourceNode::InitializeSourceNode(const FString& UniqueID, const
 
 FString UInterchangeSourceNode::GetTypeName() const
 {
-	const FString TypeName = TEXT("SourceNode");
+	const FString TypeName = "SourceNode";
 	return TypeName;
 }
 
@@ -178,15 +178,6 @@ bool UInterchangeSourceNode::SetCustomAxisConversionInverseTransform(const FTran
 	IMPLEMENT_NODE_ATTRIBUTE_SETTER_NODELEGATE(AxisConversionInverseTransform, FTransform);
 }
 
-bool UInterchangeSourceNode::GetCustomUseLegacySkeletalMeshBakeTransform(bool& AttributeValue) const
-{
-	IMPLEMENT_NODE_ATTRIBUTE_GETTER(UseLegacySkeletalMeshBakeTransform, bool);
-}
-bool UInterchangeSourceNode::SetCustomUseLegacySkeletalMeshBakeTransform(const bool& AttributeValue)
-{
-	IMPLEMENT_NODE_ATTRIBUTE_SETTER_NODELEGATE(UseLegacySkeletalMeshBakeTransform, bool);
-}
-
 bool UInterchangeSourceNode::GetCustomSubPathPrefix(FString& AttributeValue) const
 {
 	IMPLEMENT_NODE_ATTRIBUTE_GETTER(SubPathPrefix, FString);
@@ -245,3 +236,12 @@ bool UInterchangeSourceNode::SetCustomAllowSceneRootAsJoint(const bool& Attribut
 	IMPLEMENT_NODE_ATTRIBUTE_SETTER_NODELEGATE(AllowSceneRootAsJoint, bool)
 }
 
+bool UInterchangeSourceNode::GetCustomAlignSkeletalMeshInScene(bool& AttributeValue) const
+{
+	IMPLEMENT_NODE_ATTRIBUTE_GETTER(AlignSkeletalMeshInScene, bool);
+}
+
+bool UInterchangeSourceNode::SetCustomAlignSkeletalMeshInScene(const bool& AttributeValue)
+{
+	IMPLEMENT_NODE_ATTRIBUTE_SETTER_NODELEGATE(AlignSkeletalMeshInScene, bool)
+}

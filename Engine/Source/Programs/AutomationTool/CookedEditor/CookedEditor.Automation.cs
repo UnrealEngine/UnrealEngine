@@ -302,7 +302,7 @@ public class ModifyStageContext
 	{
 		// look in SC and UFSFiles
 		FileList.AddRange(SC.FilesToStage.UFSFiles.Keys.Where(x => x.Name.EndsWith(Extension, StringComparison.OrdinalIgnoreCase)).Select(y => DeploymentContext.UnmakeRelativeStagedReference(SC, y)));
-		FileList.AddRange(UFSFilesToStage.Where(x => x.FullName.EndsWith(Extension, StringComparison.InvariantCultureIgnoreCase)));
+		FileList.AddRange(UFSFilesToStage.Where(x => x.FullName.EndsWith(Extension, StringComparison.OrdinalIgnoreCase)));
 	}
 
 	private void AddUFSFilesToList(List<FileReference> FileList, string Extension, DeploymentContext SC)
@@ -310,12 +310,12 @@ public class ModifyStageContext
 		// look in SC and UFSFiles
 		foreach (var Pair in SC.FilesToStage.UFSFiles)
 		{
-			if (Pair.Key.Name.EndsWith(Extension))
+			if (Pair.Key.Name.EndsWith(Extension, StringComparison.OrdinalIgnoreCase))
 			{
 				FileList.Add(Pair.Value);
 			}
 		}
-		FileList.AddRange(UFSFilesToStage.Where(x => x.FullName.EndsWith(Extension, StringComparison.InvariantCultureIgnoreCase)));
+		FileList.AddRange(UFSFilesToStage.Where(x => x.FullName.EndsWith(Extension, StringComparison.OrdinalIgnoreCase)));
 	}
 
 	private void UncookMaps(DeploymentContext SC)
@@ -355,7 +355,7 @@ public class ModifyStageContext
 			AddUFSFilesToList(NonUFSFilesToStage, ".uplugin", SC);
 			AddUFSFilesToList(NonUFSFilesToStage, ".ini", SC);
 			AddUFSFilesToList(NonUFSFilesToStage, "SDK.json", SC);
-			NonUFSFilesToStage = NonUFSFilesToStage.Where(x => x.GetFileName() != "BinaryConfig.ini").ToList();
+			NonUFSFilesToStage = NonUFSFilesToStage.Where(x => x.GetFileName().IndexOf("BinaryConfig", StringComparison.OrdinalIgnoreCase) == -1).ToList();
 		}
 	}
 
@@ -576,31 +576,6 @@ public class MakeCookedEditor : BuildCommand
 			foreach (var OptionalFile in DirectoryReference.EnumerateFiles(ReleaseOptionalFileStageDirectory, "*"))
 			{
 				Logger.LogInformation("  '{Arg0}'", OptionalFile.FullName);
-			}
-		}
-	}
-
-	static void ReadProjectsRecursively(FileReference File, Dictionary<string, string> InitialProperties, Dictionary<FileReference, CsProjectInfo> FileToProjectInfo)
-	{
-		// Early out if we've already read this project
-		if (!FileToProjectInfo.ContainsKey(File))
-		{
-			// Try to read this project
-			CsProjectInfo ProjectInfo;
-			if (!CsProjectInfo.TryRead(File, InitialProperties, out ProjectInfo))
-			{
-				throw new AutomationException("Couldn't read project '{0}'", File.FullName);
-			}
-
-			// Add it to the project lookup, and try to read all the projects it references
-			FileToProjectInfo.Add(File, ProjectInfo);
-			foreach (FileReference ProjectReference in ProjectInfo.ProjectReferences.Keys)
-			{
-				if (!FileReference.Exists(ProjectReference))
-				{
-					throw new AutomationException("Unable to find project '{0}' referenced by '{1}'", ProjectReference, File);
-				}
-				ReadProjectsRecursively(ProjectReference, InitialProperties, FileToProjectInfo);
 			}
 		}
 	}

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SceneStateObject.h"
+#include "Debug/SceneStateDebugger.h"
 #include "PropertyBindingDataView.h"
 #include "SceneStateEvent.h"
 #include "SceneStateEventStream.h"
@@ -40,7 +41,7 @@ bool USceneStateObject::IsActive() const
 	if (const FSceneState* RootState = GetRootState())
 	{
 		const FSceneStateInstance* RootStateInstance = RootExecutionContext.FindStateInstance(*RootState);
-		return RootStateInstance && RootStateInstance->Status == UE::SceneState::EExecutionStatus::Running;
+		return RootStateInstance && RootStateInstance->GetStatus() == UE::SceneState::EExecutionStatus::Running;
 	}
 	return false;
 }
@@ -56,7 +57,7 @@ void USceneStateObject::Setup()
 
 	if (!TemplateData)
 	{
-		UE_LOG(LogSceneState, Warning, TEXT("[%s] did not find a valid template data object. Scene State will not execute in this instance."), *GetFullName());
+		UE_LOGF(LogSceneState, Warning, "[%ls] did not find a valid template data object. Scene State will not execute in this instance.", *GetFullName());
 		return;
 	}
 
@@ -101,12 +102,37 @@ void USceneStateObject::Exit()
 
 	TemplateData = nullptr;
 	RootExecutionContext.Reset();
+
+#if WITH_EDITOR
+	SetDebugger(nullptr);
+#endif
 }
 
 TSharedRef<UE::SceneState::FExecutionContextRegistry> USceneStateObject::GetContextRegistry() const
 {
 	return ContextRegistry.ToSharedRef();
 }
+
+#if WITH_EDITOR
+TSharedPtr<UE::SceneState::FDebugger> USceneStateObject::GetDebugger() const
+{
+	return DebuggerWeak.Pin();
+}
+
+void USceneStateObject::SetDebugger(const TWeakPtr<UE::SceneState::FDebugger>& InDebuggerWeak)
+{
+	if (InDebuggerWeak == DebuggerWeak)
+	{
+		return;
+	}
+
+	if (TSharedPtr<UE::SceneState::FDebugger> Debugger = GetDebugger())
+	{
+		Debugger->Detach();
+	}
+	DebuggerWeak = InDebuggerWeak;
+}
+#endif
 
 UWorld* USceneStateObject::GetWorld() const
 {

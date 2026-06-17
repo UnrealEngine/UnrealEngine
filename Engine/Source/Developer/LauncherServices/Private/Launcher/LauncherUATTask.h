@@ -17,17 +17,12 @@ class FLauncherUATTask
 {
 public:
 
-	FLauncherUATTask( const FString& InCommandLine, const FString& InName, const FString& InDesc, void* InReadPipe, void* InWritePipe, const FString& InEditorExe, FProcHandle& InProcessHandle, ILauncherWorker* InWorker, const FString& InCommandEnd, const FString& InBuildCookRunPreCommand, const FString& InBuildCookRunPostCommand)
-		: FLauncherTask(InName, InDesc)
-
-		, CommandLine(InCommandLine)
-		, ReadPipe(InReadPipe)
-		, WritePipe(InWritePipe)
-		, EditorExe(InEditorExe)
-		, ProcessHandle(InProcessHandle)
-		, CommandText(InCommandEnd)
-		, PreCommand(InBuildCookRunPreCommand)
-		, PostCommand(InBuildCookRunPostCommand)
+	FLauncherUATTask(FString InCommandLine, FString InName, FString InDesc, UE::HAL::FWriteHandle InWritePipe, UE::HAL::FProcess& InProcess, ILauncherWorker* InWorker, FString InCommandEnd)
+		: FLauncherTask{MoveTemp(InName), MoveTemp(InDesc)}
+		, CommandLine{MoveTemp(InCommandLine)}
+		, WritePipe{InWritePipe}
+		, Process{InProcess}
+		, CommandText{MoveTemp(InCommandEnd)}
 	{
 		InWorker->OnOutputReceived().AddRaw(this, &FLauncherUATTask::HandleOutputReceived);
 	}
@@ -41,11 +36,12 @@ protected:
 	 *
 	 * @return true if the task completed successfully, false otherwise.
 	 */
-	virtual bool PerformTask( FLauncherTaskChainState& ChainState ) override
+	virtual bool PerformTask(const FLauncherTaskChainState& ChainState) override
 	{
 		// spawn a UAT process to cook the data
+		// UAT executable path
+		FString ExecutablePath = FPaths::ConvertRelativePathToFull(FPaths::EngineDir() + TEXTVIEW("Build/BatchFiles"));
 		// UAT executable
-		FString ExecutablePath = FPaths::ConvertRelativePathToFull(FPaths::EngineDir() + FString(TEXT("Build")) / TEXT("BatchFiles"));
 #if PLATFORM_MAC
 		FString Executable = TEXT("RunUAT.command");
 #elif PLATFORM_LINUX
@@ -55,56 +51,36 @@ protected:
 #endif
 
 		// base UAT command arguments
-		static const FString ConfigStrings[] = { TEXT("Unknown"), TEXT("Debug"), TEXT("DebugGame"), TEXT("Development"), TEXT("Shipping"), TEXT("Test") };
 		FString UATCommandLine;
 		FString ProjectPath = *ChainState.Profile->GetProjectPath();
 		ProjectPath = FPaths::ConvertRelativePathToFull(ProjectPath);
-		UATCommandLine = FString::Printf(TEXT("-ScriptsForProject=\"%s\" %s BuildCookRun -project=\"%s\" -noP4 -clientconfig=%s -serverconfig=%s"),
-			*ProjectPath,
-			*PreCommand,
-			*ProjectPath,
-			LexToString(ChainState.Profile->GetBuildConfiguration()),
-			LexToString(ChainState.Profile->GetBuildConfiguration()));
+		UATCommandLine = FString::Printf(TEXT("-ScriptsForProject=\"%s\" -noP4"), *ProjectPath);
 
 		// we expect to pass -nocompile to UAT here as we generally expect UAT to be fully compiled. Besides, installed builds don't even have the source to compile UAT scripts.
 		// Only allow UAT to compile scripts dynamically if we pass -development or we have the IsBuildingUAT property set, the latter of which should not allow itself to be set in installed situations.
 		bool bAllowCompile = true;
 		UATCommandLine += (bAllowCompile && (FParse::Param( FCommandLine::Get(), TEXT("development") ) || ChainState.Profile->IsBuildingUAT())) ? TEXT("") : TEXT(" -nocompile");
-		// we never want to build the editor when launching from the editor or running with an installed engine (which can't rebuild itself)
-		UATCommandLine += GIsEditor || FApp::IsEngineInstalled() ? TEXT(" -nocompileeditor") : TEXT("");
-		UATCommandLine += FApp::IsEngineInstalled() ? TEXT(" -installed") : TEXT("");
-
-		// specify the path to the editor exe if necessary
-		if(EditorExe.Len() > 0)
-		{
-			UATCommandLine += FString::Printf(TEXT(" -unrealexe=\"%s\""), *EditorExe);
-		}
+		UATCommandLine += TEXT(" -utf8output");
 
 		// specialized command arguments for this particular task
+		UATCommandLine += TEXT(" ");
 		UATCommandLine += CommandLine;
 
-		// add any post command line
-		if (!PostCommand.IsEmpty())
-		{
-			UATCommandLine += TEXT(" ");
-			UATCommandLine += PostCommand;
-		}
-
-
 		// launch UAT and monitor its progress
-		ProcessHandle = FPlatformProcess::CreateProc(*(ExecutablePath / Executable), *UATCommandLine, false, true, true, NULL, 0, *ExecutablePath, WritePipe);
+		Process = UE::HAL::FProcess{{.Uri = *(ExecutablePath / Executable), .Arguments = *UATCommandLine, .WorkingDirectory = *ExecutablePath, .bHidden = true, .StdOut = WritePipe}};
 
-		while (FPlatformProcess::IsProcRunning(ProcessHandle) && !EndTextFound)
+		while (!EndTextFound.load(std::memory_order_relaxed))
 		{
+			if (!Process.IsRunning())
+			{
+				Result = *Process.GetExitCode();
+				break;
+			}
+
 			FPlatformProcess::Sleep(0.25);
 		}
 
-		if (!EndTextFound && !FPlatformProcess::GetProcReturnCode(ProcessHandle, &Result))
-		{
-			return false;
-		}
-
-		return (Result == 0);
+		return Result == 0;
 	}
 
 	void HandleOutputReceived(const FString& InMessage)
@@ -118,7 +94,7 @@ protected:
 			++WarningCounter;
 		}
 
-		EndTextFound |= InMessage.Contains(CommandText);
+		EndTextFound.store(EndTextFound.load(std::memory_order_relaxed) || InMessage.Contains(CommandText), std::memory_order_relaxed);
 	}
 
 private:
@@ -126,25 +102,15 @@ private:
 	// Command line
 	FString CommandLine;
 
-	// read and write pipe
-	void* ReadPipe = nullptr;
-	void* WritePipe = nullptr;
+	// write pipe
+	UE::HAL::FWriteHandle WritePipe;
 
-	// The editor executable that UAT should use
-	FString EditorExe;
+	// process
+	UE::HAL::FProcess& Process;
 
-	// process handle
-	FProcHandle& ProcessHandle;
-
-	// The editor executable that UAT should use
+	// The end text marker for this UAT command
 	FString CommandText;
 
-	// a UAT command to run before BuildCookRun (in the same instance as the BuildCookRun)
-	FString PreCommand;
-
-	// a UAT command to run after BuildCookRun (in the same insance as the BuildCookRun)
-	FString PostCommand;
-
-	bool EndTextFound = false;
+	std::atomic_bool EndTextFound = false;
 };
 

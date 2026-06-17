@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 #include "SFragmentTableRow.h"
@@ -11,6 +11,11 @@
 #include "InsightsCore/Table/ViewModels/Table.h"
 #include "MassInsightsUI/Widgets/Common.h"
 
+namespace TraceServices
+{
+class IAnalysisSession;
+}
+
 namespace MassInsights
 {
 	struct FEntityEventAggregateRecordHandle : public UE::Insights::FBaseTreeNode
@@ -20,9 +25,10 @@ namespace MassInsights
 	public:
 		explicit FEntityEventAggregateRecordHandle(int32 InRecordIndex);
 
+		virtual const FText GetDisplayName() const override;
 		int32 GetRecordIndex() const;
+
 	private:
-		
 		// Index used to reference event aggregation data
 		int32 RecordIndex;
 	};

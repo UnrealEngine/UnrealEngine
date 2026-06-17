@@ -11,7 +11,7 @@ using System.Net.Mime;
 using System.Threading;
 using System.Threading.Tasks;
 using EpicGames.AspNet;
-using EpicGames.Horde.Storage;
+using Jupiter.Common;
 using Jupiter.Controllers;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.DependencyInjection;
@@ -108,11 +108,6 @@ namespace Jupiter.Implementation
 		public IAsyncEnumerable<(NamespaceId, BucketId, RefId)> GetRecordsWithoutAccessTimeAsync(CancellationToken cancellationToken)
 		{
 			throw new NotImplementedException("GetRecordsWithoutAccessTimeAsync not supported on a cached reference store");
-		}
-
-		public IAsyncEnumerable<RefId> GetRecordsInBucketAsync(NamespaceId ns, BucketId bucket, CancellationToken cancellationToken)
-		{
-			throw new NotImplementedException("GetRecordsInBucketAsync not supported on a cached reference store");
 		}
 
 		public IAsyncEnumerable<NamespaceId> GetNamespacesAsync(CancellationToken cancellationToken)
@@ -261,11 +256,6 @@ namespace Jupiter.Implementation
 		public IAsyncEnumerable<(NamespaceId, BucketId, RefId)> GetRecordsWithoutAccessTimeAsync(CancellationToken cancellationToken)
 		{
 			throw new NotImplementedException("GetRecordsWithoutAccessTimeAsync is not supported on a upstream reference store");
-		}
-
-		public IAsyncEnumerable<RefId> GetRecordsInBucketAsync(NamespaceId ns, BucketId bucket, CancellationToken cancellationToken)
-		{
-			throw new NotImplementedException("GetRecordsInBucketAsync is not supported on a upstream reference store");
 		}
 
 		public IAsyncEnumerable<NamespaceId> GetNamespacesAsync(CancellationToken cancellationToken)

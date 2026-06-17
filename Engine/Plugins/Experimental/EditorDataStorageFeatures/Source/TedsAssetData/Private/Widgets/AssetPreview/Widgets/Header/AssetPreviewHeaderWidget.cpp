@@ -54,18 +54,18 @@ TSharedPtr<SWidget> FAssetPreviewHeaderWidgetConstructor::CreateWidget(UE::Edito
 
 	const FName NamePurposeTableName = TEXT("Editor_WidgetTable");
 
-	TSharedPtr<FTypedElementWidgetConstructor> OutEditModeButtonWidgetConstructorPtr;
-	TSharedPtr<FTypedElementWidgetConstructor> OutContextMenuWidgetConstructorPtr;
+	IUiProvider::FWidgetConstructorPtr OutEditModeButtonWidgetConstructorPtr;
+	IUiProvider::FWidgetConstructorPtr OutContextMenuWidgetConstructorPtr;
 
-	auto AssignEditModeButtonWidgetToColumn = [&OutEditModeButtonWidgetConstructorPtr] (TUniquePtr<FTypedElementWidgetConstructor> Constructor, TConstArrayView<TWeakObjectPtr<const UScriptStruct>>)
+	auto AssignEditModeButtonWidgetToColumn = [&OutEditModeButtonWidgetConstructorPtr] (IUiProvider::FWidgetConstructorPtr WidgetConstructor, TConstArrayView<TWeakObjectPtr<const UScriptStruct>>)
 	{
-		OutEditModeButtonWidgetConstructorPtr = TSharedPtr<FTypedElementWidgetConstructor>(Constructor.Release());
+		OutEditModeButtonWidgetConstructorPtr = MoveTemp(WidgetConstructor);;
 		return false;
 	};
 
-	auto AssignContextMenuWidgetToColumn = [&OutContextMenuWidgetConstructorPtr] (TUniquePtr<FTypedElementWidgetConstructor> Constructor, TConstArrayView<TWeakObjectPtr<const UScriptStruct>>)
+	auto AssignContextMenuWidgetToColumn = [&OutContextMenuWidgetConstructorPtr] (IUiProvider::FWidgetConstructorPtr WidgetConstructor, TConstArrayView<TWeakObjectPtr<const UScriptStruct>>)
 	{
-		OutContextMenuWidgetConstructorPtr = TSharedPtr<FTypedElementWidgetConstructor>(Constructor.Release());
+		OutContextMenuWidgetConstructorPtr = MoveTemp(WidgetConstructor);;
 		return false;
 	};
 

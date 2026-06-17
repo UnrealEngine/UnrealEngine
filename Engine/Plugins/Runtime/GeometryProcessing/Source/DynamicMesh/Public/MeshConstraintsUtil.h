@@ -189,12 +189,14 @@ s	 * EdgeROI that are seams, as well as vertices incident to edges in EdgeROI th
 	 * @param Constraints (out) constraint data to add new constraints to
 	 * @param Mesh the mesh to constrain
 	 * @param CornerAngleThreshold angle threshold (in degrees) above which adjacent edges are considered a corner
+	 * @param CurveConstraintToleranceDistance threshold distance used to limit how far edges should be allowed to deviate from their constraint curves
 	 */
 	static UE_API void SetBoundaryConstraintsWithProjection(
 		FMeshConstraints& Constraints,
 		const EBoundaryType BoundaryToConstrain,
 		const FDynamicMesh3& Mesh,
-		double CornerAngleThreshold = 45.0);
+		double CornerAngleThreshold = 45.0,
+		float CurveConstraintToleranceDistance = -1.f);
 
 private:
 	FMeshConstraintsUtil() = delete;		// this class is not constructible

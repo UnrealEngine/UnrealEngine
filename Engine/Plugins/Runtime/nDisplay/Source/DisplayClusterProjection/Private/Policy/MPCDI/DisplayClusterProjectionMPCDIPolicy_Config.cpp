@@ -31,14 +31,14 @@ bool FDisplayClusterProjectionMPCDIPolicy_ConfigParser::ReadConfig()
 	FString MPCDITypeKey;
 	if (DisplayClusterHelpers::map::template ExtractValue(ConfigParameters, DisplayClusterProjectionStrings::cfg::mpcdi::MPCDITypeKey, MPCDITypeKey))
 	{
-		UE_LOG(LogDisplayClusterProjectionMPCDI, Verbose, TEXT("Found Argument '%s'='%s'"), DisplayClusterProjectionStrings::cfg::mpcdi::MPCDITypeKey, *MPCDITypeKey);
+		UE_LOGF(LogDisplayClusterProjectionMPCDI, Verbose, "Found Argument '%ls'='%ls'", DisplayClusterProjectionStrings::cfg::mpcdi::MPCDITypeKey, *MPCDITypeKey);
 	}
 
 	if (MPCDITypeKey.IsEmpty())
 	{
 		if (!FDisplayClusterProjectionPolicyBase::IsEditorOperationMode(Viewport.Get()))
 		{
-			UE_LOG(LogDisplayClusterProjectionMPCDI, Error, TEXT("Undefined mpcdi type key '%s'='%s'"), DisplayClusterProjectionStrings::cfg::mpcdi::MPCDITypeKey, *MPCDITypeKey);
+			UE_LOGF(LogDisplayClusterProjectionMPCDI, Error, "Undefined mpcdi type key '%ls'='%ls'", DisplayClusterProjectionStrings::cfg::mpcdi::MPCDITypeKey, *MPCDITypeKey);
 		}
 
 		return false;
@@ -58,7 +58,7 @@ bool FDisplayClusterProjectionMPCDIPolicy_ConfigParser::ReadConfig()
 		return ImplGetPFMConfig();
 	}
 
-	UE_LOG(LogDisplayClusterProjectionMPCDI, Error, TEXT("Unknown mpcdi type key '%s'='%s'"), DisplayClusterProjectionStrings::cfg::mpcdi::MPCDITypeKey, *MPCDITypeKey);
+	UE_LOGF(LogDisplayClusterProjectionMPCDI, Error, "Unknown mpcdi type key '%ls'='%ls'", DisplayClusterProjectionStrings::cfg::mpcdi::MPCDITypeKey, *MPCDITypeKey);
 
 	return false;
 }
@@ -69,7 +69,7 @@ bool FDisplayClusterProjectionMPCDIPolicy_ConfigParser::ImplGetMPCDIConfig()
 	FString LocalMPCDIFileName;
 	if (DisplayClusterHelpers::map::template ExtractValue(ConfigParameters, DisplayClusterProjectionStrings::cfg::mpcdi::File, LocalMPCDIFileName))
 	{
-		UE_LOG(LogDisplayClusterProjectionMPCDI, Verbose, TEXT("Found mpcdi file name for %s:%s - %s"), *BufferId, *RegionId, *LocalMPCDIFileName);
+		UE_LOGF(LogDisplayClusterProjectionMPCDI, Verbose, "Found mpcdi file name for %ls:%ls - %ls", *BufferId, *RegionId, *LocalMPCDIFileName);
 		MPCDIFileName = DisplayClusterHelpers::filesystem::GetFullPathForConfigResource(LocalMPCDIFileName);
 	}
 
@@ -83,7 +83,7 @@ bool FDisplayClusterProjectionMPCDIPolicy_ConfigParser::ImplGetMPCDIConfig()
 	{
 		if (!FDisplayClusterProjectionPolicyBase::IsEditorOperationMode(Viewport.Get()))
 		{
-			UE_LOG(LogDisplayClusterProjectionMPCDI, Error, TEXT("Argument '%s' not found in the config file"), DisplayClusterProjectionStrings::cfg::mpcdi::Buffer);
+			UE_LOGF(LogDisplayClusterProjectionMPCDI, Error, "Argument '%ls' not found in the config file", DisplayClusterProjectionStrings::cfg::mpcdi::Buffer);
 		}
 
 		return false;
@@ -99,7 +99,7 @@ bool FDisplayClusterProjectionMPCDIPolicy_ConfigParser::ImplGetMPCDIConfig()
 	{
 		if (!FDisplayClusterProjectionPolicyBase::IsEditorOperationMode(Viewport.Get()))
 		{
-			UE_LOG(LogDisplayClusterProjectionMPCDI, Error, TEXT("Argument '%s' not found in the config file"), DisplayClusterProjectionStrings::cfg::mpcdi::Region);
+			UE_LOGF(LogDisplayClusterProjectionMPCDI, Error, "Argument '%ls' not found in the config file", DisplayClusterProjectionStrings::cfg::mpcdi::Region);
 		}
 
 		return false;
@@ -119,7 +119,7 @@ bool FDisplayClusterProjectionMPCDIPolicy_ConfigParser::ImplGetPFMConfig()
 	FString LocalPFMFile;
 	if (DisplayClusterHelpers::map::template ExtractValue(ConfigParameters, DisplayClusterProjectionStrings::cfg::mpcdi::FilePFM, LocalPFMFile))
 	{
-		UE_LOG(LogDisplayClusterProjectionMPCDI, Verbose, TEXT("Found Argument '%s'='%s'"), DisplayClusterProjectionStrings::cfg::mpcdi::FilePFM, *LocalPFMFile);
+		UE_LOGF(LogDisplayClusterProjectionMPCDI, Verbose, "Found Argument '%ls'='%ls'", DisplayClusterProjectionStrings::cfg::mpcdi::FilePFM, *LocalPFMFile);
 		PFMFile = DisplayClusterHelpers::filesystem::GetFullPathForConfigResource(LocalPFMFile);
 	}
 
@@ -132,34 +132,34 @@ bool FDisplayClusterProjectionMPCDIPolicy_ConfigParser::ImplGetPFMConfig()
 	PFMFileScale = 1;
 	if (DisplayClusterHelpers::map::template ExtractValueFromString(ConfigParameters, DisplayClusterProjectionStrings::cfg::mpcdi::WorldScale, PFMFileScale))
 	{
-		UE_LOG(LogDisplayClusterProjectionMPCDI, Verbose, TEXT("Found WorldScale value - %.f"), PFMFileScale);
+		UE_LOGF(LogDisplayClusterProjectionMPCDI, Verbose, "Found WorldScale value - %.f", PFMFileScale);
 	}
 
 	bIsUnrealGameSpace = false;
 	if (DisplayClusterHelpers::map::template ExtractValueFromString(ConfigParameters, DisplayClusterProjectionStrings::cfg::mpcdi::UseUnrealAxis, bIsUnrealGameSpace))
 	{
-		UE_LOG(LogDisplayClusterProjectionMPCDI, Verbose, TEXT("Found bIsUnrealGameSpace value - %s"), bIsUnrealGameSpace ? TEXT("true") : TEXT("false"));
+		UE_LOGF(LogDisplayClusterProjectionMPCDI, Verbose, "Found bIsUnrealGameSpace value - %ls", bIsUnrealGameSpace ? TEXT("true") : TEXT("false"));
 	}
 
 	// AlphaFile file (optional)
 	FString LocalAlphaFile;
 	if (DisplayClusterHelpers::map::template ExtractValueFromString(ConfigParameters, DisplayClusterProjectionStrings::cfg::mpcdi::FileAlpha, LocalAlphaFile))
 	{
-		UE_LOG(LogDisplayClusterProjectionMPCDI, Verbose, TEXT("Found external AlphaMap file - %s"), *LocalAlphaFile);
+		UE_LOGF(LogDisplayClusterProjectionMPCDI, Verbose, "Found external AlphaMap file - %ls", *LocalAlphaFile);
 		AlphaFile = DisplayClusterHelpers::filesystem::GetFullPathForConfigResource(LocalAlphaFile);
 	}
 
 	AlphaGamma = 1;
 	if (DisplayClusterHelpers::map::template ExtractValueFromString(ConfigParameters, DisplayClusterProjectionStrings::cfg::mpcdi::AlphaGamma, AlphaGamma))
 	{
-		UE_LOG(LogDisplayClusterProjectionMPCDI, Verbose, TEXT("Found AlphaGamma value - %.f"), AlphaGamma);
+		UE_LOGF(LogDisplayClusterProjectionMPCDI, Verbose, "Found AlphaGamma value - %.f", AlphaGamma);
 	}
 
 	// BetaFile file (optional)
 	FString LocalBetaFile;
 	if (DisplayClusterHelpers::map::template ExtractValueFromString(ConfigParameters, DisplayClusterProjectionStrings::cfg::mpcdi::FileBeta, LocalBetaFile))
 	{
-		UE_LOG(LogDisplayClusterProjectionMPCDI, Verbose, TEXT("Found external BetaMap file - %s"), *LocalBetaFile);
+		UE_LOGF(LogDisplayClusterProjectionMPCDI, Verbose, "Found external BetaMap file - %ls", *LocalBetaFile);
 		BetaFile = DisplayClusterHelpers::filesystem::GetFullPathForConfigResource(LocalBetaFile);
 	}
 
@@ -171,20 +171,20 @@ bool FDisplayClusterProjectionMPCDIPolicy_ConfigParser::ImplGetBaseConfig()
 	// Origin node (optional)
 	if (DisplayClusterHelpers::map::template ExtractValue(ConfigParameters, DisplayClusterProjectionStrings::cfg::mpcdi::Origin, OriginType))
 	{
-		UE_LOG(LogDisplayClusterProjectionMPCDI, Verbose, TEXT("Found origin node - %s"), *OriginType);
+		UE_LOGF(LogDisplayClusterProjectionMPCDI, Verbose, "Found origin node - %ls", *OriginType);
 	}
 	else
 	{
 		if (!FDisplayClusterProjectionPolicyBase::IsEditorOperationMode(Viewport.Get()))
 		{
-			UE_LOG(LogDisplayClusterProjectionMPCDI, Log, TEXT("No origin node found. VR root will be used as default."));
+			UE_LOGF(LogDisplayClusterProjectionMPCDI, Log, "No origin node found. VR root will be used as default.");
 		}
 	}
 
 	bEnablePreview = false;
 	if (DisplayClusterHelpers::map::template ExtractValueFromString(ConfigParameters, DisplayClusterProjectionStrings::cfg::mpcdi::EnablePreview, bEnablePreview))
 	{
-		UE_LOG(LogDisplayClusterProjectionMPCDI, Verbose, TEXT("Found EnablePreview value - %s"), bEnablePreview ? TEXT("true") : TEXT("false"));
+		UE_LOGF(LogDisplayClusterProjectionMPCDI, Verbose, "Found EnablePreview value - %ls", bEnablePreview ? TEXT("true") : TEXT("false"));
 	}
 
 	// Screen component
@@ -223,7 +223,7 @@ bool FDisplayClusterProjectionMPCDIPolicy_ConfigParser::ImplGetBaseConfig()
 
 		if (MPCDIAttributes.ProfileType == EDisplayClusterWarpProfileType::Invalid)
 		{
-			UE_LOG(LogDisplayClusterProjectionMPCDI, Error, TEXT("Argument '%s' has unknown value '%s'"), DisplayClusterProjectionStrings::cfg::mpcdi::MPCDIType, *MPCDITypeStr);
+			UE_LOGF(LogDisplayClusterProjectionMPCDI, Error, "Argument '%ls' has unknown value '%ls'", DisplayClusterProjectionStrings::cfg::mpcdi::MPCDIType, *MPCDITypeStr);
 			return false;
 		}
 	}
@@ -236,7 +236,7 @@ bool FDisplayClusterProjectionMPCDIPolicy_ConfigParser::ImplGetBaseConfig()
 		FIntPoint BufferRes;
 		if (DisplayClusterHelpers::map::template ExtractValueFromString(ConfigParameters, DisplayClusterProjectionStrings::cfg::mpcdi::Attributes::Buffer::Resolution, BufferRes))
 		{
-			UE_LOG(LogDisplayClusterProjectionMPCDI, Verbose, TEXT("Found buffer resolution %s"), *DisplayClusterTypesConverter::ToString(BufferRes));
+			UE_LOGF(LogDisplayClusterProjectionMPCDI, Verbose, "Found buffer resolution %ls", *DisplayClusterTypesConverter::ToString(BufferRes));
 			MPCDIAttributes.Buffer.Resolution = BufferRes;
 		}
 
@@ -244,7 +244,7 @@ bool FDisplayClusterProjectionMPCDIPolicy_ConfigParser::ImplGetBaseConfig()
 		if (DisplayClusterHelpers::map::template ExtractValueFromString(ConfigParameters, DisplayClusterProjectionStrings::cfg::mpcdi::Attributes::Region::Pos, RegionPos)
 		&& DisplayClusterHelpers::map::template ExtractValueFromString(ConfigParameters, DisplayClusterProjectionStrings::cfg::mpcdi::Attributes::Region::Size, RegionSize))
 		{
-			UE_LOG(LogDisplayClusterProjectionMPCDI, Verbose, TEXT("Found region pos (%s) and size (%s)"), *DisplayClusterTypesConverter::ToString(RegionPos), *DisplayClusterTypesConverter::ToString(RegionSize));
+			UE_LOGF(LogDisplayClusterProjectionMPCDI, Verbose, "Found region pos (%ls) and size (%ls)", *DisplayClusterTypesConverter::ToString(RegionPos), *DisplayClusterTypesConverter::ToString(RegionSize));
 
 			MPCDIAttributes.Region.Pos = RegionPos;
 			MPCDIAttributes.Region.Size= RegionSize;

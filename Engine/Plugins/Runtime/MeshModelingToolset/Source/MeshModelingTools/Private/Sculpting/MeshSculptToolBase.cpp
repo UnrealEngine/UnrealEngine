@@ -48,11 +48,11 @@ void FBrushToolRadius::InitializeWorldSizeRange(TInterval<float> Range, bool bVa
 	WorldSizeRange = Range;
 	if (WorldRadius < WorldSizeRange.Min)
 	{
-		WorldRadius = WorldSizeRange.Interpolate(0.2);
+		WorldRadius = WorldSizeRange.Interpolate(0.2f);
 	}
 	else if (WorldRadius > WorldSizeRange.Max)
 	{
-		WorldRadius = WorldSizeRange.Interpolate(0.8);
+		WorldRadius = WorldSizeRange.Interpolate(0.8f);
 	}
 }
 
@@ -107,11 +107,13 @@ void UMeshSculptToolBase::SetWorld(UWorld* World)
 void UMeshSculptToolBase::Setup()
 {
 	UMeshSurfacePointTool::Setup();
+	
+	const FString PropertyCacheId = GetPropertyCacheIdentifier();
 
 	BrushProperties = NewObject<USculptBrushProperties>(this);
 	if (SharesBrushPropertiesChanges())
 	{
-		BrushProperties->RestoreProperties(this);
+		BrushProperties->RestoreProperties(this, PropertyCacheId);
 	}
 	// Note that brush properties includes BrushRadius, which, when not used as a constant,
 	// serves as an output property based on target size and brush size, and so it would need
@@ -121,7 +123,7 @@ void UMeshSculptToolBase::Setup()
 
 	// work plane
 	GizmoProperties = NewObject<UWorkPlaneProperties>();
-	GizmoProperties->RestoreProperties(this);
+	GizmoProperties->RestoreProperties(this, PropertyCacheId);
 
 	// create proxy for plane gizmo, but not gizmo itself, as it only appears in FixedPlane brush mode
 	// listen for changes to the proxy and update the plane when that happens
@@ -143,7 +145,7 @@ void UMeshSculptToolBase::Setup()
 
 	// display
 	ViewProperties = NewObject<UMeshEditingViewProperties>();
-	ViewProperties->RestoreProperties(this);
+	ViewProperties->RestoreProperties(this, PropertyCacheId);
 
 	ViewProperties->WatchProperty(ViewProperties->bShowWireframe,
 		[this](bool bNewValue) { UpdateWireframeVisibility(bNewValue); });
@@ -246,11 +248,13 @@ void UMeshSculptToolBase::Shutdown(EToolShutdownType ShutdownType)
 
 	if (ShutdownType == EToolShutdownType::Accept && AreAllTargetsValid() == false)
 	{
-		UE_LOG(LogTemp, Error, TEXT("Tool Target has become Invalid (possibly it has been Force Deleted). Aborting Tool."));
+		UE_LOGF(LogTemp, Error, "Tool Target has become Invalid (possibly it has been Force Deleted). Aborting Tool.");
 		ShutdownType = EToolShutdownType::Cancel;
 	}
 
 	UMeshSurfacePointTool::Shutdown(ShutdownType);
+	
+	const FString PropertyCacheId = GetPropertyCacheIdentifier();
 
 	BrushIndicatorMesh->Disconnect();
 	BrushIndicatorMesh = nullptr;
@@ -261,14 +265,14 @@ void UMeshSculptToolBase::Shutdown(EToolShutdownType ShutdownType)
 
 	if (SharesBrushPropertiesChanges())
 	{
-		BrushProperties->SaveProperties(this);
+		BrushProperties->SaveProperties(this, PropertyCacheId);
 	}
 	if (GizmoProperties)
 	{
-		GizmoProperties->SaveProperties(this);
+		GizmoProperties->SaveProperties(this, PropertyCacheId);
 	}
 
-	ViewProperties->SaveProperties(this);
+	ViewProperties->SaveProperties(this, PropertyCacheId);
 
 	SaveAllBrushTypeProperties(this);
 
@@ -368,7 +372,10 @@ void UMeshSculptToolBase::Render(IToolsContextRenderAPI* RenderAPI)
 }
 
 
-
+FString UMeshSculptToolBase::GetPropertyCacheIdentifier() const
+{
+	return TEXT("UMeshSculptToolBase");
+}
 
 
 void UMeshSculptToolBase::InitializeSculptMeshComponent(UBaseDynamicMeshComponent* Component, AActor* Actor)
@@ -455,24 +462,26 @@ void UMeshSculptToolBase::RegisterSecondaryBrushType(int32 Identifier, FText Nam
 
 void UMeshSculptToolBase::SaveAllBrushTypeProperties(UInteractiveTool* SaveFromTool)
 {
+	const FString PropertyCacheId = GetPropertyCacheIdentifier();
 	for (auto Pair : BrushOpPropSets)
 	{
-		Pair.Value->SaveProperties(SaveFromTool);
+		Pair.Value->SaveProperties(SaveFromTool, PropertyCacheId);
 	}
 	for (auto Pair : SecondaryBrushOpPropSets)
 	{
-		Pair.Value->SaveProperties(SaveFromTool);
+		Pair.Value->SaveProperties(SaveFromTool, PropertyCacheId);
 	}
 }
 void UMeshSculptToolBase::RestoreAllBrushTypeProperties(UInteractiveTool* RestoreToTool)
 {
+	const FString PropertyCacheId = GetPropertyCacheIdentifier();
 	for (auto Pair : BrushOpPropSets)
 	{
-		Pair.Value->RestoreProperties(RestoreToTool);
+		Pair.Value->RestoreProperties(RestoreToTool, PropertyCacheId);
 	}
 	for (auto Pair : SecondaryBrushOpPropSets)
 	{
-		Pair.Value->RestoreProperties(RestoreToTool);
+		Pair.Value->RestoreProperties(RestoreToTool, PropertyCacheId);
 	}
 }
 
@@ -1002,7 +1011,6 @@ void UMeshSculptToolBase::UpdateStampPendingState()
 		bIsStampPending = bFlowStampPending;
 		return;
 	}
-		break;
 	case EMeshSculptStrokeType::Spacing:
 	{
 		// We do two things in this mode: we upsample any input rays that are too far apart, and we filter
@@ -1183,7 +1191,6 @@ void UMeshSculptToolBase::UpdateStampPendingState()
 		PendingStampRays.SetNum(DestIndex);
 		return;
 	}
-		break;
 
 	case EMeshSculptStrokeType::Dots:
 	{
@@ -1191,7 +1198,6 @@ void UMeshSculptToolBase::UpdateStampPendingState()
 		bIsStampPending = true;
 		return;
 	}
-		break;
 
 	default:
 		break;
@@ -1285,7 +1291,7 @@ FFrame3d UMeshSculptToolBase::ComputeStampRegionPlane(const FFrame3d& StampFrame
 
 void UMeshSculptToolBase::UpdateStrokeReferencePlaneForROI(const FFrame3d& StampFrame, const TArray<int32>& TriangleROI, bool bViewAligned)
 {
-	StrokePlane = ComputeStampRegionPlane(GetBrushFrameLocal(), TriangleROI, false, bViewAligned);
+	StrokePlane = ComputeStampRegionPlane(StampFrame, TriangleROI, false, bViewAligned);
 }
 
 void UMeshSculptToolBase::UpdateStrokeReferencePlaneFromWorkPlane()
@@ -1300,7 +1306,7 @@ void UMeshSculptToolBase::UpdateStrokeReferencePlaneFromWorkPlane()
 void UMeshSculptToolBase::InitializeBrushSizeRange(const FAxisAlignedBox3d& TargetBounds)
 {
 	double MaxDimension = TargetBounds.MaxDim();
-	BrushRelativeSizeRange = FInterval1d(MaxDimension * 0.01, MaxDimension);
+	BrushRelativeSizeRange = FInterval1d(MaxDimension * MinimumBrushAdaptiveSizeRatio, MaxDimension);
 	BrushProperties->BrushSize.InitializeWorldSizeRange(
 		TInterval<float>((float)BrushRelativeSizeRange.Min, (float)BrushRelativeSizeRange.Max));
 	CalculateBrushRadius();
@@ -1794,92 +1800,38 @@ void UMeshSculptToolBase::UpdateFixedPlaneGizmoVisibility(bool bVisible)
 
 void UMeshSculptToolBase::RegisterActions(FInteractiveToolActionSet& ActionSet)
 {
-	ActionSet.RegisterAction(this, (int32)EStandardToolActions::BaseClientDefinedActionID + 1,
-		TEXT("NextBrushMode"),
-		LOCTEXT("SculptNextBrushMode", "Next Brush Type"),
-		LOCTEXT("SculptNextBrushModeTooltip", "Cycle to next Brush Type"),
-		EModifierKey::None, EKeys::A,
-		[this]() { NextBrushModeAction(); });
-
-	ActionSet.RegisterAction(this, (int32)EStandardToolActions::BaseClientDefinedActionID + 2,
-		TEXT("PreviousBrushMode"),
-		LOCTEXT("SculptPreviousBrushMode", "Previous Brush Type"),
-		LOCTEXT("SculptPreviousBrushModeTooltip", "Cycle to previous Brush Type"),
-		EModifierKey::None, EKeys::Q,
-		[this]() { PreviousBrushModeAction(); });
-
-
-	ActionSet.RegisterAction(this, (int32)EStandardToolActions::BaseClientDefinedActionID + 60,
-		TEXT("SculptIncreaseSpeed"),
-		LOCTEXT("SculptIncreaseSpeed", "Increase Speed"),
-		LOCTEXT("SculptIncreaseSpeedTooltip", "Increase Brush Speed"),
-		EModifierKey::None, EKeys::E,
-		[this]() { IncreaseBrushSpeedAction(); });
-
-	ActionSet.RegisterAction(this, (int32)EStandardToolActions::BaseClientDefinedActionID + 61,
-		TEXT("SculptDecreaseSpeed"),
-		LOCTEXT("SculptDecreaseSpeed", "Decrease Speed"),
-		LOCTEXT("SculptDecreaseSpeedTooltip", "Decrease Brush Speed"),
-		EModifierKey::None, EKeys::W,
-		[this]() { DecreaseBrushSpeedAction(); });
-
-
-
-	ActionSet.RegisterAction(this, (int32)EStandardToolActions::BaseClientDefinedActionID + 50,
-		TEXT("SculptIncreaseSize"),
-		LOCTEXT("SculptIncreaseSize", "Increase Size"),
-		LOCTEXT("SculptIncreaseSizeTooltip", "Increase Brush Size"),
-		EModifierKey::None, EKeys::D,
-		[this]() { IncreaseBrushRadiusAction(); });
-
-	ActionSet.RegisterAction(this, (int32)EStandardToolActions::BaseClientDefinedActionID + 51,
-		TEXT("SculptDecreaseSize"),
-		LOCTEXT("SculptDecreaseSize", "Decrease Size"),
-		LOCTEXT("SculptDecreaseSizeTooltip", "Decrease Brush Size"),
-		EModifierKey::None, EKeys::S,
-		[this]() { DecreaseBrushRadiusAction(); });
-
-	ActionSet.RegisterAction(this, (int32)EStandardToolActions::BaseClientDefinedActionID + 52,
-		TEXT("SculptIncreaseSizeSmallStep"),
-		LOCTEXT("SculptIncreaseSize", "Increase Size"),
-		LOCTEXT("SculptIncreaseSizeTooltip", "Increase Brush Size"),
-		EModifierKey::Shift, EKeys::D,
-		[this]() { IncreaseBrushRadiusSmallStepAction(); });
-
-	ActionSet.RegisterAction(this, (int32)EStandardToolActions::BaseClientDefinedActionID + 53,
-		TEXT("SculptDecreaseSizeSmallStemp"),
-		LOCTEXT("SculptDecreaseSize", "Decrease Size"),
-		LOCTEXT("SculptDecreaseSizeTooltip", "Decrease Brush Size"),
-		EModifierKey::Shift, EKeys::S,
-		[this]() { DecreaseBrushRadiusSmallStepAction(); });
-
+	constexpr EToolActionKeyRepeatMode KeyRepeatOnBrushAdjust = EToolActionKeyRepeatMode::Enabled;
 	ActionSet.RegisterAction(this, (int32)EStandardToolActions::IncreaseBrushSize,
 		TEXT("SculptIncreaseRadius"),
 		LOCTEXT("SculptIncreaseRadius", "Increase Radius"),
 		LOCTEXT("SculptIncreaseRadiusTooltip", "Increase Brush Radius"),
 		EModifierKey::None, EKeys::RightBracket,
-		[this]() { IncreaseBrushRadiusAction(); });
+		[this]() { IncreaseBrushRadiusAction(); },
+		KeyRepeatOnBrushAdjust);
 
 	ActionSet.RegisterAction(this, (int32)EStandardToolActions::DecreaseBrushSize,
 		TEXT("SculptDecreaseRadius"),
 		LOCTEXT("SculptDecreaseRadius", "Decrease Radius"),
 		LOCTEXT("SculptDecreaseRadiusTooltip", "Decrease Brush Radius"),
 		EModifierKey::None, EKeys::LeftBracket,
-		[this]() { DecreaseBrushRadiusAction(); });
+		[this]() { DecreaseBrushRadiusAction(); },
+		KeyRepeatOnBrushAdjust);
 
 	ActionSet.RegisterAction(this, (int32)EStandardToolActions::BaseClientDefinedActionID + 54,
 		TEXT("SculptIncreaseRadiusSmallStep"),
 		LOCTEXT("SculptIncreaseRadius", "Increase Radius"),
 		LOCTEXT("SculptIncreaseRadiusTooltip", "Increase Brush Radius"),
 		EModifierKey::Shift, EKeys::RightBracket,
-		[this]() { IncreaseBrushRadiusSmallStepAction(); });
+		[this]() { IncreaseBrushRadiusSmallStepAction(); },
+		KeyRepeatOnBrushAdjust);
 
 	ActionSet.RegisterAction(this, (int32)EStandardToolActions::BaseClientDefinedActionID + 55,
 		TEXT("SculptDecreaseRadiusSmallStemp"),
 		LOCTEXT("SculptDecreaseRadius", "Decrease Radius"),
 		LOCTEXT("SculptDecreaseRadiusTooltip", "Decrease Brush Radius"),
 		EModifierKey::Shift, EKeys::LeftBracket,
-		[this]() { DecreaseBrushRadiusSmallStepAction(); });
+		[this]() { DecreaseBrushRadiusSmallStepAction(); },
+		KeyRepeatOnBrushAdjust);
 
 
 

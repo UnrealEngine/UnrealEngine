@@ -22,7 +22,7 @@ void FUProjectDictionary::Refresh()
 
 	// Find all the .uprojectdirs files contained in the root folder
 	TArray<FString> ProjectDirsFiles;
-	IFileManager::Get().FindFiles(ProjectDirsFiles, *(RootDir / FString(TEXT("*.uprojectdirs"))), true, false);
+	IFileManager::Get().FindFiles(ProjectDirsFiles, *(RootDir / FString("*.uprojectdirs")), true, false);
 
 	// Get the normalized path to the root directory
 	FString NormalizedRootDir = FPaths::ConvertRelativePathToFull(RootDir);
@@ -48,7 +48,7 @@ void FUProjectDictionary::Refresh()
 					}
 					else
 					{
-						UE_LOG(LogUProjectInfo, Warning, TEXT("Project search path '%s' is not under root directory, ignoring."), *Entry);
+						UE_LOGF(LogUProjectInfo, Warning, "Project search path '%ls' is not under root directory, ignoring.", *Entry);
 					}
 				}
 			}
@@ -60,7 +60,7 @@ void FUProjectDictionary::Refresh()
 	{
 		// Enumerate the subdirectories
 		TArray<FString> ProjectDirs;
-		IFileManager::Get().FindFiles(ProjectDirs, *(ProjectRootDir / FString(TEXT("*"))), false, true);
+		IFileManager::Get().FindFiles(ProjectDirs, *(ProjectRootDir / FString("*")), false, true);
 
 		// Check each one for project files
 		for(const FString& ProjectDir: ProjectDirs)
@@ -140,10 +140,10 @@ FUProjectDictionary& FUProjectDictionary::GetDefault()
 	static bool bHaveLoggedProjects = false;
 	if(!bHaveLoggedProjects)
 	{
-		UE_LOG(LogUProjectInfo, Verbose, TEXT("Found projects:"));
+		UE_LOGF(LogUProjectInfo, Verbose, "Found projects:");
 		for(TMap<FString, FString>::TConstIterator Iter(DefaultDictionary.ShortProjectNameDictionary); Iter; ++Iter)
 		{
-			UE_LOG(LogUProjectInfo, Verbose, TEXT("    %s: \"%s\""), *Iter.Key(), *Iter.Value());
+			UE_LOGF(LogUProjectInfo, Verbose, "    %ls: \"%ls\"", *Iter.Key(), *Iter.Value());
 		}
 		bHaveLoggedProjects = true;
 	}

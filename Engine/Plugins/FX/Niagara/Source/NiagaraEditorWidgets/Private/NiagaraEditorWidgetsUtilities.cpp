@@ -174,6 +174,7 @@ FText FNiagaraStackEditorWidgetsUtilities::GetIconTextForInputMode(UNiagaraStack
 	switch (InputValueMode)
 	{
 	case UNiagaraStackFunctionInput::EValueMode::Linked:
+	case UNiagaraStackFunctionInput::EValueMode::LinkedShared:
 		return FEditorFontGlyphs::Link;
 	case UNiagaraStackFunctionInput::EValueMode::Data:
 		return FEditorFontGlyphs::Database;
@@ -201,6 +202,8 @@ FText FNiagaraStackEditorWidgetsUtilities::GetIconToolTipForInputMode(UNiagaraSt
 	{
 	case UNiagaraStackFunctionInput::EValueMode::Linked:
 		return LOCTEXT("LinkInputIconToolTip", "Linked Value");
+	case UNiagaraStackFunctionInput::EValueMode::LinkedShared:
+		return LOCTEXT("LinkSharedInputIconToolTip", "Linked Shared Value");
 	case UNiagaraStackFunctionInput::EValueMode::Data:
 		return LOCTEXT("DataInterfaceInputIconToolTip", "Data Value");
 	case UNiagaraStackFunctionInput::EValueMode::ObjectAsset:
@@ -225,6 +228,7 @@ FName FNiagaraStackEditorWidgetsUtilities::GetIconColorNameForInputMode(UNiagara
 	switch (InputValueMode)
 	{
 	case UNiagaraStackFunctionInput::EValueMode::Linked:
+	case UNiagaraStackFunctionInput::EValueMode::LinkedShared:
 		return "NiagaraEditor.Stack.InputValueIconColor.Linked";
 	case UNiagaraStackFunctionInput::EValueMode::Data:
 		return "NiagaraEditor.Stack.InputValueIconColor.Data";
@@ -272,12 +276,12 @@ bool FNiagaraStackEditorWidgetsUtilities::AddStackEntryAssetContextMenuActions(F
 			MenuBuilder.AddMenuEntry(
 				LOCTEXT("OpenAndFocusAsset", "Open and Focus Asset"),
 				FText::Format(LOCTEXT("OpenAndFocusAssetTooltip", "Open {0} in separate editor"), StackEntry.GetDisplayName()),
-				FSlateIcon(),
+				FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Edit"),
 				FUIAction(FExecuteAction::CreateStatic(&OpenSourceAsset, TWeakObjectPtr<UNiagaraStackEntry>(&StackEntry))));
 			MenuBuilder.AddMenuEntry(
 				LOCTEXT("ShowAssetInContentBrowser", "Show in Content Browser"),
 				FText::Format(LOCTEXT("ShowAssetInContentBrowserToolTip", "Navigate to {0} in the Content Browser window"), StackEntry.GetDisplayName()),
-				FSlateIcon(),
+				FSlateIcon(FAppStyle::GetAppStyleSetName(), "SystemWideCommands.FindInContentBrowser.Small"),
 				FUIAction(FExecuteAction::CreateStatic(&ShowAssetInContentBrowser, TWeakObjectPtr<UNiagaraStackEntry>(&StackEntry))));
 		}
 		MenuBuilder.EndSection();
@@ -454,18 +458,23 @@ void ShowInsertModuleMenu(TWeakObjectPtr<UNiagaraStackModuleItem> StackModuleIte
 bool FNiagaraStackEditorWidgetsUtilities::AddStackModuleItemContextMenuActions(FMenuBuilder& MenuBuilder, UNiagaraStackModuleItem& StackModuleItem, TSharedRef<SWidget> TargetWidget)
 {
 	MenuBuilder.BeginSection("ModuleActions", LOCTEXT("ModuleActions", "Module Actions"));
-	{		
-		MenuBuilder.AddMenuEntry(
-			LOCTEXT("InsertModuleAbove", "Insert Above"),
-			LOCTEXT("InsertModuleAboveToolTip", "Insert a new module above this module in the stack."),
-			FSlateIcon(),
-			FUIAction(FExecuteAction::CreateStatic(&ShowInsertModuleMenu, TWeakObjectPtr<UNiagaraStackModuleItem>(&StackModuleItem), 0, TWeakPtr<SWidget>(TargetWidget))));
+	{
+		// Insert Above/Below require valid group add utilities. These are not available when the module
+		// item is displayed in the Emitter Summary context (utilities are null), so skip those entries.
+		if (StackModuleItem.GetGroupAddUtilities() != nullptr)
+		{
+			MenuBuilder.AddMenuEntry(
+				LOCTEXT("InsertModuleAbove", "Insert Above"),
+				LOCTEXT("InsertModuleAboveToolTip", "Insert a new module above this module in the stack."),
+				FSlateIcon(),
+				FUIAction(FExecuteAction::CreateStatic(&ShowInsertModuleMenu, TWeakObjectPtr<UNiagaraStackModuleItem>(&StackModuleItem), 0, TWeakPtr<SWidget>(TargetWidget))));
 
-		MenuBuilder.AddMenuEntry(
-			LOCTEXT("InsertModuleBelow", "Insert Below"),
-			LOCTEXT("InsertModuleBelowToolTip", "Insert a new module below this module in the stack."),
-			FSlateIcon(),
-			FUIAction(FExecuteAction::CreateStatic(&ShowInsertModuleMenu, TWeakObjectPtr<UNiagaraStackModuleItem>(&StackModuleItem), 1, TWeakPtr<SWidget>(TargetWidget))));
+			MenuBuilder.AddMenuEntry(
+				LOCTEXT("InsertModuleBelow", "Insert Below"),
+				LOCTEXT("InsertModuleBelowToolTip", "Insert a new module below this module in the stack."),
+				FSlateIcon(),
+				FUIAction(FExecuteAction::CreateStatic(&ShowInsertModuleMenu, TWeakObjectPtr<UNiagaraStackModuleItem>(&StackModuleItem), 1, TWeakPtr<SWidget>(TargetWidget))));
+		}
 	}
 	MenuBuilder.EndSection();
 	return true;

@@ -117,7 +117,7 @@ public:
 		FString WindowsPixDllRelativePath = FPaths::Combine(*FPaths::EngineDir(), TEXT("Binaries/ThirdParty/Windows/WinPixEventRuntime/x64"));
 		FString WindowsPixDll("WinPixEventRuntime.dll");
 #endif
-		UE_LOG(LogProfilingDebugging, Log, TEXT("Loading %s for PIX profiling (from %s)."), *WindowsPixDll, *WindowsPixDllRelativePath);
+		UE_LOGF(LogProfilingDebugging, Log, "Loading %ls for PIX profiling (from %ls).", *WindowsPixDll, *WindowsPixDllRelativePath);
 
 		WinPixEventRuntimeHandle = FPlatformProcess::GetDllHandle(*FPaths::Combine(*WindowsPixDllRelativePath, *WindowsPixDll));
 		if (WinPixEventRuntimeHandle == nullptr)
@@ -125,7 +125,7 @@ public:
 			const int32 ErrorNum = FPlatformMisc::GetLastError();
 			TCHAR ErrorMsg[1024];
 			FPlatformMisc::GetSystemErrorMessage(ErrorMsg, 1024, ErrorNum);
-			UE_LOG(LogProfilingDebugging, Error, TEXT("Failed to get %s handle: %s (%d)"), *WindowsPixDll, ErrorMsg, ErrorNum);
+			UE_LOGF(LogProfilingDebugging, Error, "Failed to get %ls handle: %ls (%d)", *WindowsPixDll, ErrorMsg, ErrorNum);
 		}
 #endif
 

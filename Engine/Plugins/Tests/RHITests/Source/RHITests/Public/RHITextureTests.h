@@ -118,7 +118,7 @@ public:
 				.SetNumMips(NumMips)
 				.SetFlags(ETextureCreateFlags::UAV | ETextureCreateFlags::ShaderResource);
 
-			FTextureRHIRef Texture = RHICreateTexture(Desc);
+			FTextureRHIRef Texture = RHICmdList.CreateTexture(Desc);
 
 			for (uint32 Mip = 0; Mip < NumMips; ++Mip)
 			{
@@ -195,7 +195,7 @@ public:
 				.SetNumMips(NumMips)
 				.SetFlags(ETextureCreateFlags::UAV | ETextureCreateFlags::ShaderResource);
 
-			FTextureRHIRef Texture = RHICreateTexture(Desc);
+			FTextureRHIRef Texture = RHICmdList.CreateTexture(Desc);
 
 			for (uint32 Mip = 0; Mip < NumMips; ++Mip)
 			{
@@ -260,7 +260,7 @@ public:
 		const uint32 Height = 32;
 
 		bool bResult = true;
-		FString TestName = FString::Printf(TEXT("Test_RHIFormat (%s, %s, %s, %d)"), GPixelFormats[ResourceFormat].Name, GPixelFormats[SRVFormat].Name, GPixelFormats[UAVFormat].Name, Flags);
+		FString TestName = FString::Printf(TEXT("Test_RHIFormat (%s, %s, %s, %lld)"), GPixelFormats[ResourceFormat].Name, GPixelFormats[SRVFormat].Name, GPixelFormats[UAVFormat].Name, EnumToUnderlyingType(Flags));
 		{
 			FRHITextureCreateDesc Desc =
 				FRHITextureCreateDesc::Create2D(*TestName, Width, Height, ResourceFormat)
@@ -271,7 +271,7 @@ public:
 				Desc.AddAliasbleFormat(SRVFormat);
 			}
 
-			FTextureRHIRef Texture = RHICreateTexture(Desc);
+			FTextureRHIRef Texture = RHICmdList.CreateTexture(Desc);
 			bResult = (Texture != nullptr);
 
 			if (Texture && SRVFormat != PF_Unknown)
@@ -295,7 +295,7 @@ public:
 
 		if (bResult)
 		{
-			UE_LOG(LogRHIUnitTestCommandlet, Display, TEXT("Test passed. \"%s\""), *TestName);
+			UE_LOGF(LogRHIUnitTestCommandlet, Display, "Test passed. \"%ls\"", *TestName);
 		}
 
 		return bResult;
@@ -316,7 +316,7 @@ public:
 		}
 		else
 		{
-			UE_LOG(LogRHIUnitTestCommandlet, Display, TEXT("Skipping test for lack of format support. \"Test_RHIFormat_RenderTargetFormat (%s)\""), GPixelFormats[Format].Name);
+			UE_LOGF(LogRHIUnitTestCommandlet, Display, "Skipping test for lack of format support. \"Test_RHIFormat_RenderTargetFormat (%ls)\"", GPixelFormats[Format].Name);
 		}
 		return bResult;
 	}
@@ -336,7 +336,7 @@ public:
 		}
 		else
 		{
-			UE_LOG(LogRHIUnitTestCommandlet, Display, TEXT("Skipping test for lack of format support. \"Test_RHIFormat_DepthFormat (%s)\""), GPixelFormats[ResourceFormat].Name);
+			UE_LOGF(LogRHIUnitTestCommandlet, Display, "Skipping test for lack of format support. \"Test_RHIFormat_DepthFormat (%ls)\"", GPixelFormats[ResourceFormat].Name);
 		}
 		return bResult;
 	}
@@ -610,7 +610,7 @@ public:
 		{
 			if (!GPixelFormats[Format].Supported)
 			{
-				UE_LOG(LogRHIUnitTestCommandlet, Display, TEXT("Test skipped (format not supported). \"%s\""), *TestName);
+				UE_LOGF(LogRHIUnitTestCommandlet, Display, "Test skipped (format not supported). \"%ls\"", *TestName);
 				return true;
 			}
 			FRHITextureCreateDesc Desc;
@@ -621,7 +621,7 @@ public:
 
 				if (!UE::PixelFormat::HasCapabilities(Format, EPixelFormatCapabilities::Texture3D))
 				{
-					UE_LOG(LogRHIUnitTestCommandlet, Display, TEXT("Test skipped (format not supported as Texture3D). \"%s\""), *TestName);
+					UE_LOGF(LogRHIUnitTestCommandlet, Display, "Test skipped (format not supported as Texture3D). \"%ls\"", *TestName);
 					return true;
 				}
 
@@ -631,7 +631,7 @@ public:
 			{
 				if (!UE::PixelFormat::HasCapabilities(Format, EPixelFormatCapabilities::Texture2D))
 				{
-					UE_LOG(LogRHIUnitTestCommandlet, Display, TEXT("Test skipped (format not supported as Texture2D). \"%s\""), *TestName);
+					UE_LOGF(LogRHIUnitTestCommandlet, Display, "Test skipped (format not supported as Texture2D). \"%ls\"", *TestName);
 					return true;
 				}
 
@@ -640,10 +640,10 @@ public:
 
 			Desc.SetFlags(ETextureCreateFlags::ShaderResource);
 
-			FTextureRHIRef Texture = RHICreateTexture(Desc);
+			FTextureRHIRef Texture = RHICmdList.CreateTexture(Desc);
 			if (Texture == nullptr)
 			{
-				UE_LOG(LogRHIUnitTestCommandlet, Display, TEXT("Test failed (couldn't create texture). \"%s\""), *TestName);
+				UE_LOGF(LogRHIUnitTestCommandlet, Display, "Test failed (couldn't create texture). \"%ls\"", *TestName);
 				return false;
 			}
 
@@ -849,7 +849,7 @@ public:
 			}
 		};
 #define RUN_TEST_ON_FORMAT(Format) RunTestOnFormat(Format);
-		FOREACH_ENUM_EPIXELFORMAT(RUN_TEST_ON_FORMAT);
+		FOREACH_ENUM_EPIXELFORMAT_CORE(RUN_TEST_ON_FORMAT);
 #undef RUN_TEST_ON_FORMAT
 
 		return bResult;
@@ -928,12 +928,8 @@ public:
 				{
 					if (Row[X] != Index)
 					{
-						UE_LOG(LogRHIUnitTestCommandlet, Error,
-							TEXT("Dumping Test Data:\n")
-							TEXT("\tCoordinates: [%d, %d]\n")
-							TEXT("\tExpected Value: %d\n")
-							TEXT("\tActual Value: %d\n")
-							TEXT("%s"),
+						UE_LOGF(LogRHIUnitTestCommandlet, Error,
+							"Dumping Test Data:\n" "\tCoordinates: [%d, %d]\n" "\tExpected Value: %d\n" "\tActual Value: %d\n" "%ls",
 							X, Y, Index, Row[X], *DumpTestData(Ptr, Stride, CheckSize, DataOffset));
 
 						return false;
@@ -959,7 +955,7 @@ public:
 					.SetFormat(PF_R32_UINT)
 					.SetInitialState(ERHIAccess::CopySrc);
 
-				FTextureRHIRef SourceTexture = RHICreateTexture(SourceDesc);
+				FTextureRHIRef SourceTexture = RHICmdList.CreateTexture(SourceDesc);
 
 				uint32 Stride = 0;
 				void* Data = RHICmdList.LockTexture2D(SourceTexture, 0, RLM_WriteOnly, Stride, false);
@@ -972,7 +968,7 @@ public:
 					.SetFormat(PF_R32_UINT)
 					.SetInitialState(ERHIAccess::CopyDest);
 
-				FTextureRHIRef DestTexture = RHICreateTexture(DestDesc);
+				FTextureRHIRef DestTexture = RHICmdList.CreateTexture(DestDesc);
 				RHICmdList.CopyTexture(SourceTexture, DestTexture, {});
 				RHICmdList.Transition(FRHITransitionInfo(DestTexture, ERHIAccess::CopyDest, ERHIAccess::CopySrc));
 
@@ -995,7 +991,7 @@ public:
 					.SetFlags(bSourceSrgb ? ETextureCreateFlags::SRGB : ETextureCreateFlags::None)
 					.SetInitialState(ERHIAccess::CopySrc);
 
-				FTextureRHIRef SourceTexture = RHICreateTexture(SourceDesc);
+				FTextureRHIRef SourceTexture = RHICmdList.CreateTexture(SourceDesc);
 
 				uint32 Stride = 0;
 				void* Data = RHICmdList.LockTexture2D(SourceTexture, 0, RLM_WriteOnly, Stride, false);
@@ -1009,7 +1005,7 @@ public:
 					.SetFlags(bDestSrgb ? ETextureCreateFlags::SRGB : ETextureCreateFlags::None)
 					.SetInitialState(ERHIAccess::CopyDest);
 
-				FTextureRHIRef DestTexture = RHICreateTexture(DestDesc);
+				FTextureRHIRef DestTexture = RHICmdList.CreateTexture(DestDesc);
 				RHICmdList.CopyTexture(SourceTexture, DestTexture, {});
 				RHICmdList.Transition(FRHITransitionInfo(DestTexture, ERHIAccess::CopyDest, ERHIAccess::CopySrc));
 
@@ -1037,7 +1033,7 @@ public:
 					.SetFormat(PF_R32_UINT)
 					.SetInitialState(ERHIAccess::CopySrc);
 
-				FTextureRHIRef SourceTexture = RHICreateTexture(SourceDesc);
+				FTextureRHIRef SourceTexture = RHICmdList.CreateTexture(SourceDesc);
 
 				for (int32 MipIndex = 0; MipIndex < NumMips; ++MipIndex)
 				{
@@ -1057,7 +1053,7 @@ public:
 						.SetFormat(PF_R32_UINT)
 						.SetInitialState(ERHIAccess::CopySrc);
 
-					FTextureRHIRef DestTexture = RHICreateTexture(DestDesc);
+					FTextureRHIRef DestTexture = RHICmdList.CreateTexture(DestDesc);
 
 					FRHICopyTextureInfo CopyInfo;
 					CopyInfo.Size = bUseExplicitSize ? FIntVector(DestDesc.Extent.X, DestDesc.Extent.Y, 1) : FIntVector::ZeroValue;
@@ -1092,7 +1088,7 @@ public:
 					.SetFormat(PF_R32_UINT)
 					.SetInitialState(ERHIAccess::CopySrc);
 
-				FTextureRHIRef SourceTexture = RHICreateTexture(SourceDesc);
+				FTextureRHIRef SourceTexture = RHICmdList.CreateTexture(SourceDesc);
 
 				uint32 Stride = 0;
 				void* Data = RHICmdList.LockTexture2D(SourceTexture, 0, RLM_WriteOnly, Stride, false);
@@ -1110,7 +1106,7 @@ public:
 				CopyInfo.SourcePosition = FIntVector(PatternOffsetSource.X, PatternOffsetSource.Y, 0);
 				CopyInfo.DestPosition   = FIntVector(PatternOffsetDest.X, PatternOffsetDest.Y, 0);
 
-				FTextureRHIRef DestTexture = RHICreateTexture(DestDesc);
+				FTextureRHIRef DestTexture = RHICmdList.CreateTexture(DestDesc);
 				RHICmdList.CopyTexture(SourceTexture, DestTexture, CopyInfo);
 				RHICmdList.Transition(FRHITransitionInfo(DestTexture, ERHIAccess::CopyDest, ERHIAccess::CopySrc));
 
@@ -1134,7 +1130,7 @@ public:
 					.SetFormat(PF_R32_UINT)
 					.SetInitialState(ERHIAccess::CopySrc);
 
-				FTextureRHIRef SourceTexture = RHICreateTexture(SourceDesc);
+				FTextureRHIRef SourceTexture = RHICmdList.CreateTexture(SourceDesc);
 
 				uint32 Stride = 0;
 				void* Data = RHICmdList.LockTexture2D(SourceTexture, 0, RLM_WriteOnly, Stride, false);
@@ -1145,18 +1141,18 @@ public:
 				FResolveRect SourceRect = FResolveRect(PatternOffset.X, PatternOffset.Y, PatternOffset.X + PatternSize.X, PatternOffset.Y + PatternSize.Y);
 
 				Readback.EnqueueCopy(RHICmdList, SourceTexture, SourceRect);
-				RHICmdList.SubmitCommandsAndFlushGPU();
+				RHICmdList.SubmitAndBlockUntilGPUIdle();
 
 				int32 Pitch;
 				void* ReadbackData = Readback.Lock(Pitch);
 				bool bReadbackOK = CheckTestData(ReadbackData, Pitch * sizeof(uint32), PatternSize, FIntPoint::ZeroValue, Extent, PatternOffset, ImageIndex);
 				if (bReadbackOK)
 				{
-					UE_LOG(LogRHIUnitTestCommandlet, Display, TEXT("Test passed. \"%s\""), TestName);
+					UE_LOGF(LogRHIUnitTestCommandlet, Display, "Test passed. \"%ls\"", TestName);
 				}
 				else
 				{
-					UE_LOG(LogRHIUnitTestCommandlet, Error, TEXT("Test failed. \"%s\""), TestName);
+					UE_LOGF(LogRHIUnitTestCommandlet, Error, "Test failed. \"%ls\"", TestName);
 				}
 				Readback.Unlock();
 
@@ -1180,7 +1176,7 @@ public:
 					.SetFormat(PF_R32_UINT)
 					.SetInitialState(ERHIAccess::CopySrc);
 
-				FTextureRHIRef SourceTexture = RHICreateTexture(SourceDesc);
+				FTextureRHIRef SourceTexture = RHICmdList.CreateTexture(SourceDesc);
 
 				int32 ImageIndex = 1;
 
@@ -1216,7 +1212,7 @@ public:
 					.SetFormat(PF_R32_UINT)
 					.SetInitialState(ERHIAccess::CopyDest);
 
-				FTextureRHIRef DestTexture = RHICreateTexture(DestDesc);
+				FTextureRHIRef DestTexture = RHICmdList.CreateTexture(DestDesc);
 
 				/*   SLICES
 				  M  13  9  5  1
@@ -1269,7 +1265,7 @@ public:
 					.SetFormat(PF_R32_UINT)
 					.SetInitialState(ERHIAccess::CopySrc);
 
-				FTextureRHIRef SourceTexture = RHICreateTexture(SourceDesc);
+				FTextureRHIRef SourceTexture = RHICmdList.CreateTexture(SourceDesc);
 
 				int32 ImageIndex = 1;
 
@@ -1298,7 +1294,7 @@ public:
 					.SetFormat(PF_R32_UINT)
 					.SetInitialState(ERHIAccess::CopyDest);
 
-				FTextureRHIRef DestTexture = RHICreateTexture(DestDesc);
+				FTextureRHIRef DestTexture = RHICmdList.CreateTexture(DestDesc);
 
 				for (int32 MipIndex = 0; MipIndex < NumMips; ++MipIndex)
 				{
@@ -1342,8 +1338,8 @@ public:
 				const FRHITextureCreateDesc DestDesc = FRHITextureCreateDesc(SourceDesc)
 					.SetInitialState(ERHIAccess::CopyDest);
 
-				FTextureRHIRef SourceTexture = RHICreateTexture(SourceDesc);
-				FTextureRHIRef DestTexture = RHICreateTexture(DestDesc);
+				FTextureRHIRef SourceTexture = RHICmdList.CreateTexture(SourceDesc);
+				FTextureRHIRef DestTexture = RHICmdList.CreateTexture(DestDesc);
 
 				// Fill the source texture with data
 				for (int32 Mip = 0, ImageIndex = 1; Mip < SourceDesc.NumMips; ++Mip, ImageIndex += SourceDesc.Depth)
@@ -1424,11 +1420,11 @@ public:
 				};
 
 				const FRHITextureCreateDesc SourceDesc =
-					FRHITextureCreateDesc::Create2D(TestName)
-					.SetExtent(Extent.X, Extent.Y)
-					.SetFormat(PF_A2B10G10R10);
+					FRHITextureCreateDesc::Create2D(TestName, Extent, PF_A2B10G10R10)
+					// Force as non-static
+					.AddFlags(ETextureCreateFlags::RenderTargetable | ETextureCreateFlags::NoFastClear);
 
-				FTextureRHIRef SourceTexture = RHICreateTexture(SourceDesc);
+				FTextureRHIRef SourceTexture = RHICmdList.CreateTexture(SourceDesc);
 
 				uint32 Stride = 0;
 				void* Data = RHICmdList.LockTexture2D(SourceTexture, 0, RLM_WriteOnly, Stride, false);
@@ -1444,7 +1440,7 @@ public:
 				}
 				RHICmdList.UnlockTexture2D(SourceTexture, 0, false);
 
-				RHICmdList.SubmitCommandsAndFlushGPU();
+				RHICmdList.SubmitAndBlockUntilGPUIdle();
 
 				TArray<FColor> OutData;
 				FReadSurfaceDataFlags Flags;
@@ -1479,18 +1475,18 @@ public:
 
 					if (InvalidSamples.Num())
 					{
-						UE_LOG(LogRHIUnitTestCommandlet, Display, TEXT("Test failed. \"%s\""), TestName);
-						UE_LOG(LogRHIUnitTestCommandlet, Display, TEXT("%s results:\n%s"), TestName, *SampleStr);
+						UE_LOGF(LogRHIUnitTestCommandlet, Display, "Test failed. \"%ls\"", TestName);
+						UE_LOGF(LogRHIUnitTestCommandlet, Display, "%ls results:\n%ls", TestName, *SampleStr);
 						for (const auto& InvalidSample : InvalidSamples)
 						{
-							UE_LOG(LogRHIUnitTestCommandlet, Display, TEXT("[%2d, %2d]: [%d, %d, %d, %d] != [%d, %d, %d, %d]"),
+							UE_LOGF(LogRHIUnitTestCommandlet, Display, "[%2d, %2d]: [%d, %d, %d, %d] != [%d, %d, %d, %d]",
 								InvalidSample.Get<0>(), InvalidSample.Get<1>(),
 								InvalidSample.Get<2>().R, InvalidSample.Get<2>().G, InvalidSample.Get<2>().B, InvalidSample.Get<2>().A,
 								InvalidSample.Get<3>().R, InvalidSample.Get<3>().G, InvalidSample.Get<3>().B, InvalidSample.Get<3>().A);
 						}
 						return false;
 					}
-					UE_LOG(LogRHIUnitTestCommandlet, Display, TEXT("Test passed. \"%s\""), TestName);
+					UE_LOGF(LogRHIUnitTestCommandlet, Display, "Test passed. \"%ls\"", TestName);
 					return true;
 				};
 
@@ -1513,8 +1509,8 @@ public:
 		const EPixelFormat Format = PF_R8G8B8A8;
 		FRHITextureCreateDesc DescArray = FRHITextureCreateDesc::Create2DArray(TEXT("Multiple Texture Slice Lock"), SliceDim, ArrayLength, Format).DetermineInititialState();
 		
-		FTextureRHIRef Texture_SingleLock = RHICreateTexture(DescArray);
-		FTextureRHIRef Texture_MultipleLock = RHICreateTexture(DescArray);
+		FTextureRHIRef Texture_SingleLock = RHICmdList.CreateTexture(DescArray);
+		FTextureRHIRef Texture_MultipleLock = RHICmdList.CreateTexture(DescArray);
 		
 		// Create Reasonable Test Data that can be seen in the GPU debugger if required
 		const auto WriteSliceTestData = [=](uint8* pDestData, uint32 DestStride, uint32 SliceIdx)
@@ -1593,8 +1589,8 @@ public:
 			.SetFlags(ETextureCreateFlags::CPUReadback)
 			.SetInitialState(ERHIAccess::CopyDest);
 
-		FTextureRHIRef SingleLockStagingTexture = RHICreateTexture(Desc);
-		FTextureRHIRef MultiLockStagingTexture = RHICreateTexture(Desc);
+		FTextureRHIRef SingleLockStagingTexture = RHICmdList.CreateTexture(Desc);
+		FTextureRHIRef MultiLockStagingTexture = RHICmdList.CreateTexture(Desc);
 
 		FRHICopyTextureInfo CopyInfo = {};
 		CopyInfo.Size = FIntVector(SliceDim.X, SliceDim.Y, 1);
@@ -1617,8 +1613,8 @@ public:
 			FGPUFenceRHIRef GPUFence = RHICreateGPUFence(TEXT("ReadbackFence"));
 			RHICmdList.WriteGPUFence(GPUFence);
 
-			RHICmdList.SubmitCommandsAndFlushGPU();
-			RHICmdList.FlushResources();
+			constexpr bool bFlushResources = true;
+			RHICmdList.SubmitAndBlockUntilGPUIdle(bFlushResources);
 
 			int32 SingleLockStagingSurfaceWidth, SingleLockStagingSurfaceHeight;
 			void* SingleLockData;
@@ -1649,7 +1645,7 @@ public:
 
 			if (!bDataMatches)
 			{
-				UE_LOG(LogRHIUnitTestCommandlet, Display, TEXT("Test failed. \"%s\""), *TestName);
+				UE_LOGF(LogRHIUnitTestCommandlet, Display, "Test failed. \"%ls\"", *TestName);
 				return false;
 			}
 
@@ -1661,7 +1657,7 @@ public:
 
 		}
 		
-		UE_LOG(LogRHIUnitTestCommandlet, Display, TEXT("Test passed. \"%s\""), *TestName);
+		UE_LOGF(LogRHIUnitTestCommandlet, Display, "Test passed. \"%ls\"", *TestName);
 		return true;
 	}
 

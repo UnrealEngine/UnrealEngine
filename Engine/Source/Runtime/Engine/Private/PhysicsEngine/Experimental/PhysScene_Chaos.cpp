@@ -13,6 +13,7 @@
 #include "PhysicsReplication.h"
 #include "PhysicsReplicationLOD.h"
 #include "Physics/PhysicsReplicationCache.h"
+#include "Physics/PhysicsReplicationQuantization.h"
 #include "PhysicsEngine/ClusterUnionComponent.h"
 #include "PhysicsEngine/ConstraintInstance.h"
 #include "PhysicsEngine/PhysicsCollisionHandler.h"
@@ -79,6 +80,10 @@ FAutoConsoleVariableRef CVar_KinematicDeferralLogInvalidBodies(TEXT("p.Kinematic
 
 bool bGClusterUnionSyncBodiesMoveNewComponents = true;
 FAutoConsoleVariableRef CVar_GClusterUnionSyncBodiesCheckDirtyFlag(TEXT("p.ClusterUnion.SyncBodiesMoveNewComponents"), bGClusterUnionSyncBodiesMoveNewComponents, TEXT("Enable a fix to ensure new components in a cluster union are moved once on add (even if the cluster is not moving)."));
+
+bool bLockSceneOnlyToUpdateAcc = false;
+FAutoConsoleVariableRef CVar_LockSceneOnlyToUpdateAcc(TEXT("p.LockSceneOnlyToUpdateAcc"), bLockSceneOnlyToUpdateAcc, TEXT("Lock scene only to update the external acceleration structure. The scene won't be lock the entire Synch Body time."));
+
 
 DECLARE_CYCLE_STAT(TEXT("Update Kinematics On Deferred SkelMeshes"), STAT_UpdateKinematicsOnDeferredSkelMeshesChaos, STATGROUP_Physics);
 
@@ -553,6 +558,7 @@ FPhysScene_Chaos::FPhysScene_Chaos(AActor* InSolverActor
 	, LastBreakEventDispatchTime(Chaos::FReal(-1))
 	, LastRemovalEventDispatchTime(Chaos::FReal(-1))
 	, LastCrumblingEventDispatchTime(Chaos::FReal(-1))
+	, LastTrailingEventDispatchTime(Chaos::FReal(-1))
 #if WITH_EDITOR
 	, SingleStepCounter(0)
 #endif
@@ -577,7 +583,7 @@ FPhysScene_Chaos::FPhysScene_Chaos(AActor* InSolverActor
 	EventManager->RegisterHandler<Chaos::FBreakingEventData>(Chaos::EEventType::Breaking, this, &FPhysScene_Chaos::HandleBreakingEvents);
 	EventManager->RegisterHandler<Chaos::FRemovalEventData>(Chaos::EEventType::Removal, this, &FPhysScene_Chaos::HandleRemovalEvents);
 	EventManager->RegisterHandler<Chaos::FCrumblingEventData>(Chaos::EEventType::Crumbling, this, &FPhysScene_Chaos::HandleCrumblingEvents);
-
+	EventManager->RegisterHandler<Chaos::FTrailingEventData>(Chaos::EEventType::Trailing, this, &FPhysScene_Chaos::HandleTrailingEvents);
 
 	//Initialize unique ptrs that are just here to allow forward declare. This should be reworked todo(ocohen)
 #if TODO_FIX_REFERENCES_TO_ADDARRAY
@@ -610,6 +616,7 @@ FPhysScene_Chaos::~FPhysScene_Chaos()
 	PhysicsReplication.Reset();
 	PhysicsReplicationLOD.Reset();
 	PhysicsReplicationCache.Reset();
+	PhysicsReplicationQuantization.Reset();
 
 	FPhysicsDelegates::OnPhysSceneTerm.Broadcast(this);
 
@@ -755,7 +762,7 @@ void FPhysScene_Chaos::RemoveObject(FSkeletalMeshPhysicsProxy* InObject)
 
 	if(NumRemoved == 0)
 	{
-		UE_LOG(LogChaos, Warning, TEXT("Attempted to remove an object that wasn't found in its solver's gamethread storage - it's likely the solver has been mistakenly changed."));
+		UE_LOGF(LogChaos, Warning, "Attempted to remove an object that wasn't found in its solver's gamethread storage - it's likely the solver has been mistakenly changed.");
 	}
 
 	RemoveFromComponentMaps(InObject);
@@ -774,7 +781,7 @@ void FPhysScene_Chaos::RemoveObject(FStaticMeshPhysicsProxy* InObject)
 
 	if(NumRemoved == 0)
 	{
-		UE_LOG(LogChaos, Warning, TEXT("Attempted to remove an object that wasn't found in its solver's gamethread storage - it's likely the solver has been mistakenly changed."));
+		UE_LOGF(LogChaos, Warning, "Attempted to remove an object that wasn't found in its solver's gamethread storage - it's likely the solver has been mistakenly changed.");
 	}
 
 	RemoveFromComponentMaps(InObject);
@@ -793,7 +800,7 @@ void FPhysScene_Chaos::RemoveObject(Chaos::FSingleParticlePhysicsProxy* InObject
 
 	if (NumRemoved == 0)
 	{
-		UE_LOG(LogChaos, Warning, TEXT("Attempted to remove an object that wasn't found in its solver's gamethread storage - it's likely the solver has been mistakenly changed."));
+		UE_LOGF(LogChaos, Warning, "Attempted to remove an object that wasn't found in its solver's gamethread storage - it's likely the solver has been mistakenly changed.");
 	}
 
 	RemoveFromComponentMaps(InObject);
@@ -863,7 +870,37 @@ Chaos::FSerializedDataBufferPtr FPhysScene_Chaos::PopPendingSerializedStateForOb
 	return MoveTemp(FoundStateRef);
 }
 
+bool FPhysScene_Chaos::IsComponentMigrated(UPrimitiveComponent* PrimComp) const
+{
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	return MigratedPrimitiveComponentOwnerIds.Contains(TObjectPtr<AActor>(PrimComp->GetOwner()).GetRemoteId());
+#else
+	return false;
+#endif
+}
+
+void FPhysScene_Chaos::ResetComponentOwnerMigratedSet()
+{
+	MigratedPrimitiveComponentOwnerIds.Reset();
+}
+
+void FPhysScene_Chaos::AddToComponentOwnerMigratedSet(const FRemoteObjectId CompOwnerId)
+{
+	MigratedPrimitiveComponentOwnerIds.Add(CompOwnerId);
+}
+
+void FPhysScene_Chaos::RemoveFromComponentOwnerMigratedSet(const FRemoteObjectId CompOwnerId)
+{
+	MigratedPrimitiveComponentOwnerIds.Remove(CompOwnerId);
+}
+
+
 IPhysicsReplication* FPhysScene_Chaos::GetPhysicsReplication()
+{
+	return PhysicsReplication.Get();
+}
+
+const IPhysicsReplication* FPhysScene_Chaos::GetPhysicsReplication() const
 {
 	return PhysicsReplication.Get();
 }
@@ -916,9 +953,13 @@ void FPhysScene_Chaos::AddReferencedObjects(FReferenceCollector& Collector)
 	Collector.AddReferencedObject(ChaosEventRelay);
 #if WITH_EDITOR
 	UE_CHAOS_ASYNC_INITBODY_READSCOPELOCK(PhysicsProxyComponentMapsLock);
-	for (auto& Pair : PhysicsProxyToComponentMap)
+	
+	for (TPair<IPhysicsProxyBase*, TWeakObjectPtr<UPrimitiveComponent>>& Pair : PhysicsProxyToComponentMap)
 	{
-		Collector.AddReferencedObject(Pair.Get<1>());
+		if (TObjectPtr<UPrimitiveComponent> Component = Pair.Get<1>().Get())
+		{
+			Collector.AddReferencedObject(Component);
+		}
 	}
 #endif
 }
@@ -927,9 +968,13 @@ template<>
 UPrimitiveComponent* FPhysScene_Chaos::GetOwningComponent(const IPhysicsProxyBase* PhysicsProxy) const
 {
 	UE_CHAOS_ASYNC_INITBODY_READSCOPELOCK(PhysicsProxyComponentMapsLock);
-	if (const TObjectPtr<UPrimitiveComponent>* FoundComp = PhysicsProxyToComponentMap.Find(PhysicsProxy))
+	if (const TWeakObjectPtr<UPrimitiveComponent>* ComponentWeak = PhysicsProxyToComponentMap.Find(PhysicsProxy))
 	{
-		return *FoundComp;
+		const TStrongObjectPtr<UPrimitiveComponent> StrongFoundComp = ComponentWeak->Pin();
+		if (ensureAlwaysMsgf(StrongFoundComp.IsValid(), TEXT("GetOwningComponent found primitive component in map which has been garbage collected")))
+		{
+			return StrongFoundComp.Get();
+		}
 	}
 	return nullptr;
 }
@@ -1333,6 +1378,37 @@ void FPhysScene_Chaos::HandleCrumblingEvents(const Chaos::FCrumblingEventData& E
 	}
 }
 
+void FPhysScene_Chaos::HandleTrailingEvents(const Chaos::FTrailingEventData& Event)
+{
+	QUICK_SCOPE_CYCLE_COUNTER(STAT_HandleGlobalTrailingEvents);
+
+	const float TrailingDataTimestamp = Event.TrailingData.TimeCreated;
+	if (Event.TrailingData.bHasGlobalEvent && TrailingDataTimestamp > LastTrailingEventDispatchTime)
+	{
+		LastTrailingEventDispatchTime = TrailingDataTimestamp;
+		TArray<FChaosTrailingEvent> PendingTrailingEvent;
+		for (const Chaos::FTrailingData& TrailingDataItem : Event.TrailingData.AllTrailingsArray)
+		{
+			if ((TrailingDataItem.EmitterFlag & Chaos::EventEmitterFlag::GlobalDispatcher) && TrailingDataItem.Proxy)
+			{
+				FChaosTrailingEvent& TrailingEvent = PendingTrailingEvent.AddZeroed_GetRef();
+				TrailingEvent.Component = GetOwningComponent<UPrimitiveComponent>(TrailingDataItem.Proxy);
+				TrailingEvent.Location = TrailingDataItem.Location;
+				TrailingEvent.Orientation = TrailingDataItem.Orientation;
+				TrailingEvent.LinearVelocity = TrailingDataItem.Velocity;
+				TrailingEvent.AngularVelocity = TrailingDataItem.AngularVelocity;
+				TrailingEvent.Mass = static_cast<float>(TrailingDataItem.Mass);
+				TrailingEvent.LocalBounds = FBox(TrailingDataItem.BoundingBox.Min(), TrailingDataItem.BoundingBox.Max());
+				TrailingEvent.Index = TrailingDataItem.TransformGroupIndex;
+			}
+		}
+		if (PendingTrailingEvent.Num() > 0)
+		{
+			ChaosEventRelay->DispatchPhysicsTrailingEvents(PendingTrailingEvent);
+		}
+	}
+}
+
 
 #if CHAOS_WITH_PAUSABLE_SOLVER
 void FPhysScene_Chaos::OnUpdateWorldPause()
@@ -1364,7 +1440,7 @@ void FPhysScene_Chaos::OnUpdateWorldPause()
 		Chaos::IDispatcher* const PhysDispatcher = ChaosModule->GetDispatcher();
 		if (PhysDispatcher)
 		{
-			UE_LOG(LogFPhysScene_ChaosSolver, Verbose, TEXT("FPhysScene_Chaos::OnUpdateWorldPause() pause status changed for actor %s, bIsPaused = %d"), Actor ? *Actor->GetName() : TEXT("None"), bIsPaused);
+			UE_LOGF(LogFPhysScene_ChaosSolver, Verbose, "FPhysScene_Chaos::OnUpdateWorldPause() pause status changed for actor %ls, bIsPaused = %d", Actor ? *Actor->GetName() : TEXT("None"), bIsPaused);
 			PhysDispatcher->EnqueueCommandImmediate(SceneSolver, [bIsPaused](Chaos::FPhysicsSolver* Solver)
 			{
 				Solver->SetPaused(bIsPaused);
@@ -1410,7 +1486,19 @@ const FRigidBodyState* FPhysScene_Chaos::GetStateFromReplicationCache(UPrimitive
 	// Create the physics replication cache if not already created
 	CreatePhysicsReplicationCache();
 
-	return PhysicsReplicationCache->GetStateFromReplicationCache(RootComponent, ServerFrame);
+	if (Chaos::FPhysicsObjectHandle PhysicsObject = RootComponent->GetPhysicsObjectByName(NAME_None))
+	{
+		return GetStateFromReplicationCache(PhysicsObject, ServerFrame);
+	}
+	ServerFrame = 0;
+	return nullptr;
+}
+
+const FRigidBodyState* FPhysScene_Chaos::GetStateFromReplicationCache(Chaos::FPhysicsObjectHandle PhysicsObject, int& ServerFrame)
+{
+	// Create the physics replication cache if not already created
+	CreatePhysicsReplicationCache();
+	return PhysicsReplicationCache->GetStateFromReplicationCache(PhysicsObject, ServerFrame);
 }
 
 void FPhysScene_Chaos::RegisterForReplicationCache(UPrimitiveComponent* RootComponent)
@@ -1421,8 +1509,20 @@ void FPhysScene_Chaos::RegisterForReplicationCache(UPrimitiveComponent* RootComp
 	PhysicsReplicationCache->RegisterForReplicationCache(RootComponent);
 }
 
+void FPhysScene_Chaos::CreatePhysicsReplicationQuantization()
+{
+	if (!PhysicsReplicationQuantization)
+	{
+		PhysicsReplicationQuantization = MakeUnique<FPhysicsReplicationQuantization>(this);
+	}
+}
+
 void FPhysScene_Chaos::CreatePhysicsReplicationCache()
 {
+	// Create the quantization manager first so its PostSolve sim callback registers
+	// before the cache's. Sim callback execution order is registration order.
+	CreatePhysicsReplicationQuantization();
+
 	if (!PhysicsReplicationCache)
 	{
 		PhysicsReplicationCache = MakeUnique<FPhysicsReplicationCache>(this);
@@ -1433,18 +1533,23 @@ void FPhysScene_Chaos::CreatePhysicsReplicationCache()
 void FPhysScene_Chaos::RemoveFromComponentMaps(IPhysicsProxyBase* InObject)
 {
 	UE_CHAOS_ASYNC_INITBODY_WRITESCOPELOCK(PhysicsProxyComponentMapsLock);
-	TObjectPtr<UPrimitiveComponent>* const Component = PhysicsProxyToComponentMap.Find(InObject);
-	if (Component)
+	const TWeakObjectPtr<UPrimitiveComponent>* ComponentWeak = PhysicsProxyToComponentMap.Find(InObject);
+	if (ComponentWeak)
 	{
-		PendingMigratedPhysicsStateByComponent.Remove(*Component);
-
-		TArray<IPhysicsProxyBase*>* ProxyArray = ComponentToPhysicsProxyMap.Find(*Component);
-		if (ProxyArray)
+		// Pin() safely resolves the weak pointer (FGCScopeGuard internally), unlike Get() which is not safe off game thread.
+		// The strong reference is not retained - ComponentKey is used as a map key only, never dereferenced.
+		if (UPrimitiveComponent* ComponentKey = Cast<UPrimitiveComponent>(ComponentWeak->Pin(true).Get()))
 		{
-			ProxyArray->RemoveSingleSwap(InObject, EAllowShrinking::No);
-			if (ProxyArray->Num() == 0)
+			PendingMigratedPhysicsStateByComponent.Remove(ComponentKey);
+
+			TArray<IPhysicsProxyBase*>* ProxyArray = ComponentToPhysicsProxyMap.Find(ComponentKey);
+			if (ProxyArray)
 			{
-				ComponentToPhysicsProxyMap.Remove(*Component);
+				ProxyArray->RemoveSingleSwap(InObject, EAllowShrinking::No);
+				if (ProxyArray->Num() == 0)
+				{
+					ComponentToPhysicsProxyMap.Remove(ComponentKey);
+				}
 			}
 		}
 	}
@@ -1829,6 +1934,17 @@ bool FPhysScene_Chaos::SupportsAsyncPhysicsStateDestruction()
 	return SupportsAsyncPhysicsStateCreation();
 }
 
+FPhysScene_AsyncPhysicsStateJobQueue& FPhysScene_Chaos::GetOrCreateAsyncPhysicsStateJobQueue()
+{
+	check(IsInGameThread());
+
+	if (!AsyncPhysicsStateJobQueue.IsValid())
+	{
+		AsyncPhysicsStateJobQueue = MakeUnique<FPhysScene_AsyncPhysicsStateJobQueue>(this);
+	}
+	return *AsyncPhysicsStateJobQueue.Get();
+}
+
 bool FPhysScene_Chaos::PushAsyncCreatePhysicsStateJob(IAsyncPhysicsStateProcessor* Processor)
 {
 	if (SupportsAsyncPhysicsStateCreation())
@@ -1837,11 +1953,7 @@ bool FPhysScene_Chaos::PushAsyncCreatePhysicsStateJob(IAsyncPhysicsStateProcesso
 		check(!Processor->IsAsyncPhysicsStateCreated());
 		check(Processor->AllowsAsyncPhysicsStateCreation());
 
-		if (!AsyncPhysicsStateJobQueue.IsValid())
-		{
-			AsyncPhysicsStateJobQueue = MakeUnique<FPhysScene_AsyncPhysicsStateJobQueue>(this);
-		}
-		AsyncPhysicsStateJobQueue->AddJob({ Processor, FPhysScene_AsyncPhysicsStateJobQueue::EJobType::CreatePhysicsState });
+		GetOrCreateAsyncPhysicsStateJobQueue().AddJob({ Processor, FPhysScene_AsyncPhysicsStateJobQueue::EJobType::CreatePhysicsState });
 		return true;
 	}
 
@@ -1856,13 +1968,10 @@ bool FPhysScene_Chaos::PushAsyncDestroyPhysicsStateJob(IAsyncPhysicsStateProcess
 		check(Processor->IsAsyncPhysicsStateCreated());
 		check(Processor->AllowsAsyncPhysicsStateDestruction());
 
-		if (!AsyncPhysicsStateJobQueue.IsValid())
-		{
-			AsyncPhysicsStateJobQueue = MakeUnique<FPhysScene_AsyncPhysicsStateJobQueue>(this);
-		}
-		AsyncPhysicsStateJobQueue->AddJob({ Processor, FPhysScene_AsyncPhysicsStateJobQueue::EJobType::DestroyPhysicsState });
+		GetOrCreateAsyncPhysicsStateJobQueue().AddJob({ Processor, FPhysScene_AsyncPhysicsStateJobQueue::EJobType::DestroyPhysicsState });
+		return true;
 	}
-	return true;
+	return false;
 }
 
 void FPhysScene_Chaos::RemoveAsyncPhysicsStateJobs(IAsyncPhysicsStateProcessor* Processor)
@@ -1882,6 +1991,12 @@ void FPhysScene_Chaos::ProcessAsyncPhysicsStateJobs(bool bWaitForCompletion)
 	{
 		AsyncPhysicsStateJobQueue->Tick(bWaitForCompletion);
 	}
+}
+
+bool FPhysScene_Chaos::HasAsyncPhysicsStateJobs() const
+{
+	check(IsInGameThread());
+	return (AsyncPhysicsStateJobQueue.IsValid() && !AsyncPhysicsStateJobQueue->IsCompleted());
 }
 
 // Collect the actors and transforms of all the bodies we have to move, and process them in bulk
@@ -1949,10 +2064,10 @@ void FPhysScene_Chaos::UpdateKinematicsOnDeferredSkelMeshes()
 					{
 						if (GKinematicDeferralLogInvalidBodies)
 						{
-							UE_LOG(LogChaos, Warning, TEXT("\n"
+							UE_LOGF(LogChaos, Warning, "\n"
 								"Invalid FBodyInstance in FPhysScene_Chaos::UpdateKinematicsOnDeferredSkelMesh - Gathering Proxies\n"
-								"SkeletalMesh: %s\n"
-								"OwningActor: %s"),
+								"SkeletalMesh: %ls\n"
+								"OwningActor: %ls",
 								*SkelComp->GetName(),
 								*(SkelComp->GetOwner() ? SkelComp->GetOwner()->GetName() : FString("None")));
 						}
@@ -1964,10 +2079,10 @@ void FPhysScene_Chaos::UpdateKinematicsOnDeferredSkelMeshes()
 					{
 						if (GKinematicDeferralLogInvalidBodies)
 						{
-							UE_LOG(LogChaos, Warning, TEXT("\n"
+							UE_LOGF(LogChaos, Warning, "\n"
 								"Invalid FPhysicsActorHandle in FPhysScene_Chaos::UpdateKinematicsOnDeferredSkelMesh - Gathering Proxies\n"
-								"SkeletalMesh: %s\n"
-								"OwningActor: %s"),
+								"SkeletalMesh: %ls\n"
+								"OwningActor: %ls",
 								*SkelComp->GetName(),
 								*(SkelComp->GetOwner() ? SkelComp->GetOwner()->GetName() : FString("None")));
 						}
@@ -2034,10 +2149,10 @@ void FPhysScene_Chaos::UpdateKinematicsOnDeferredSkelMeshes()
 					{
 						if (GKinematicDeferralLogInvalidBodies)
 						{
-							UE_LOG(LogChaos, Warning, TEXT("\n"
+							UE_LOGF(LogChaos, Warning, "\n"
 								"Invalid FBodyInstance in FPhysScene_Chaos::UpdateKinematicsOnDeferredSkelMesh - Add to Teleport Pool\n"
-								"SkeletalMesh: %s\n"
-								"OwningActor: %s"),
+								"SkeletalMesh: %ls\n"
+								"OwningActor: %ls",
 								*SkelComp->GetName(),
 								*(SkelComp->GetOwner() ? SkelComp->GetOwner()->GetName() : FString("None")));
 						}
@@ -2049,10 +2164,10 @@ void FPhysScene_Chaos::UpdateKinematicsOnDeferredSkelMeshes()
 					{
 						if (GKinematicDeferralLogInvalidBodies)
 						{
-							UE_LOG(LogChaos, Warning, TEXT("\n"
+							UE_LOGF(LogChaos, Warning, "\n"
 								"Invalid FPhysicsActorHandle in FPhysScene_Chaos::UpdateKinematicsOnDeferredSkelMesh - Add to Teleport Pool\n"
-								"SkeletalMesh: %s\n"
-								"OwningActor: %s"),
+								"SkeletalMesh: %ls\n"
+								"OwningActor: %ls",
 								*SkelComp->GetName(),
 								*(SkelComp->GetOwner() ? SkelComp->GetOwner()->GetName() : FString("None")));
 						}
@@ -2091,7 +2206,7 @@ void FPhysScene_Chaos::UpdateKinematicsOnDeferredSkelMeshes()
 							}
 							else
 							{
-								UE_LOG(LogChaos,Log,TEXT("Bone Index %d out of bounds (%d Bones)"), BoneIndex, ComponentSpaceTransforms.Num());
+								UE_LOGF(LogChaos,Log,"Bone Index %d out of bounds (%d Bones)", BoneIndex, ComponentSpaceTransforms.Num());
 							}
 						}
 					}
@@ -2377,7 +2492,16 @@ void FPhysScene_Chaos::OnSyncBodies(Chaos::FPhysicsSolverBase* Solver)
 
 						}
 
-						PhysScene->UpdateActorInAccelerationStructure(BodyInstance->GetPhysicsActor());
+						if (bLockSceneOnlyToUpdateAcc)
+						{
+							FScopedSceneLock_Chaos SceneLock(PhysScene, EPhysicsInterfaceScopedLockType::Write);
+							PhysScene->UpdateActorInAccelerationStructure(BodyInstance->GetPhysicsActor());
+						}
+						else
+						{
+							PhysScene->UpdateActorInAccelerationStructure(BodyInstance->GetPhysicsActor());
+						}
+						
 					}
 
 					if (Proxy->GetWakeEvent() != Chaos::EWakeEventEntry::None && !bPendingMove)
@@ -2432,7 +2556,15 @@ void FPhysScene_Chaos::OnSyncBodies(Chaos::FPhysicsSolverBase* Solver)
 		{
 			if (Proxy && Outer->GetSpacialAcceleration())
 			{
-				UpdateAccelerationStructureFromGeometryCollectionProxy(*Proxy, *Outer->GetSpacialAcceleration());
+				if (bLockSceneOnlyToUpdateAcc)
+				{
+					FScopedSceneLock_Chaos SceneLock(PhysScene, EPhysicsInterfaceScopedLockType::Write);
+					UpdateAccelerationStructureFromGeometryCollectionProxy(*Proxy, *Outer->GetSpacialAcceleration());
+				}
+				else
+				{
+					UpdateAccelerationStructureFromGeometryCollectionProxy(*Proxy, *Outer->GetSpacialAcceleration());
+				}
 			}
 		}
 
@@ -2500,13 +2632,28 @@ void FPhysScene_Chaos::OnSyncBodies(Chaos::FPhysicsSolverBase* Solver)
 					}
 				}
 
-				if (bShouldBeInSQ)
+				if (bLockSceneOnlyToUpdateAcc)
 				{
-					Interface->AddToSpatialAcceleration({ &Handle, 1 }, Outer->GetSpacialAcceleration());
+					FScopedSceneLock_Chaos SceneLock(PhysScene, EPhysicsInterfaceScopedLockType::Write);
+					if (bShouldBeInSQ)
+					{
+						Interface->AddToSpatialAcceleration({ &Handle, 1 }, Outer->GetSpacialAcceleration());
+					}
+					else
+					{
+						Interface->RemoveFromSpatialAcceleration({ &Handle, 1 }, Outer->GetSpacialAcceleration());
+					}
 				}
 				else
 				{
-					Interface->RemoveFromSpatialAcceleration({ &Handle, 1 }, Outer->GetSpacialAcceleration());
+					if (bShouldBeInSQ)
+					{
+						Interface->AddToSpatialAcceleration({ &Handle, 1 }, Outer->GetSpacialAcceleration());
+					}
+					else
+					{
+						Interface->RemoveFromSpatialAcceleration({ &Handle, 1 }, Outer->GetSpacialAcceleration());
+					}
 				}
 
 				DirtyParticle->ClearEvents();
@@ -2517,17 +2664,27 @@ void FPhysScene_Chaos::OnSyncBodies(Chaos::FPhysicsSolverBase* Solver)
 	FDispatcher Dispatcher;
 	auto ExecuteCallback = [this, Solver, &Dispatcher]()
 	{
-		FPhysicsCommand::ExecuteWrite(this, [this, Solver, &Dispatcher](FPhysScene* PhysScene)
+		if (bLockSceneOnlyToUpdateAcc)
 		{
 			Dispatcher.Outer = this;
-			Dispatcher.PhysScene = PhysScene;
+			Dispatcher.PhysScene = this;
 			Dispatcher.Solver = Solver;
 			Solver->PullPhysicsStateForEachDirtyProxy_External(Dispatcher);
-		});
+		}
+		else
+		{
+			FPhysicsCommand::ExecuteWrite(this, [this, Solver, &Dispatcher](FPhysScene* PhysScene)
+			{
+				Dispatcher.Outer = this;
+				Dispatcher.PhysScene = PhysScene;
+				Dispatcher.Solver = Solver;
+				Solver->PullPhysicsStateForEachDirtyProxy_External(Dispatcher);
+			});
+		}
 	};
 
-#if UE_WITH_REMOTE_OBJECT_HANDLE
-	static FName TransactionalDispatcherWorkName(TEXT("FPhysScene_Chaos::OnSyncBodies-Dispatcher"));
+#if UE_WITH_REMOTE_OBJECT_HANDLE && UE_AUTORTFM
+	static FName TransactionalDispatcherWorkName("FPhysScene_Chaos::OnSyncBodies-Dispatcher");
 	UE::RemoteExecutor::ExecuteTransactional(TransactionalDispatcherWorkName, ExecuteCallback);
 #else
 	ExecuteCallback();
@@ -2561,8 +2718,8 @@ void FPhysScene_Chaos::OnSyncBodies(Chaos::FPhysicsSolverBase* Solver)
 			}
 		};
 
-#if UE_WITH_REMOTE_OBJECT_HANDLE
-		static FName TransactionalWorkName(TEXT("FPhysScene_Chaos::OnSyncBodies"));
+#if UE_WITH_REMOTE_OBJECT_HANDLE && UE_AUTORTFM
+		static FName TransactionalWorkName("FPhysScene_Chaos::OnSyncBodies");
 		UE::RemoteExecutor::ExecuteTransactional(TransactionalWorkName, DoWorkCallback);
 #else
 		DoWorkCallback();
@@ -2649,7 +2806,7 @@ void FPhysScene_Chaos::ResimNFrames(const int32 NumFramesRequested)
 				const TArray<FDesyncedParticleInfo> DesyncedParticles = Solver->GetRewindData()->ComputeDesyncInfo();
 				if(DesyncedParticles.Num())
 				{
-					UE_LOG(LogChaos,Log,TEXT("Resim had %d desyncs"),DesyncedParticles.Num());
+					UE_LOGF(LogChaos,Log,"Resim had %d desyncs",DesyncedParticles.Num());
 					for(const FDesyncedParticleInfo& Info : DesyncedParticles)
 					{
 						const FBodyInstance* BI = ChaosInterface::GetUserData(Info.Particle);

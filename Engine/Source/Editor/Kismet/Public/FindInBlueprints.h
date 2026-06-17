@@ -145,7 +145,7 @@ class FFindInBlueprintsGraphNode : public FFindInBlueprintsResult
 {
 public:
 	FFindInBlueprintsGraphNode();
-	virtual ~FFindInBlueprintsGraphNode() {}
+	virtual ~FFindInBlueprintsGraphNode() = default;
 
 	/** FFindInBlueprintsResult Interface */
 	virtual FReply OnClick() override;
@@ -178,7 +178,7 @@ class FFindInBlueprintsPin : public FFindInBlueprintsResult
 {
 public:
 	FFindInBlueprintsPin(FString InSchemaName);
-	virtual ~FFindInBlueprintsPin() {}
+	virtual ~FFindInBlueprintsPin() = default;
 
 	/** FFindInBlueprintsResult Interface */
 	virtual TSharedRef<SWidget>	CreateIcon() const override;
@@ -203,7 +203,7 @@ class FFindInBlueprintsProperty : public FFindInBlueprintsResult
 {
 public:
 	FFindInBlueprintsProperty();
-	virtual ~FFindInBlueprintsProperty() {}
+	virtual ~FFindInBlueprintsProperty() = default;
 
 	/** FFindInBlueprintsResult Interface */
 	virtual FReply OnClick() override;
@@ -229,7 +229,7 @@ class FFindInBlueprintsGraph : public FFindInBlueprintsResult
 {
 public:
 	FFindInBlueprintsGraph(EGraphType InGraphType);
-	virtual ~FFindInBlueprintsGraph() {}
+	virtual ~FFindInBlueprintsGraph() = default;
 
 	/** FFindInBlueprintsResult Interface */
 	virtual FReply OnClick() override;

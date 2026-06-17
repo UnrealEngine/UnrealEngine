@@ -97,7 +97,7 @@ float UMotionExtractorUtilityLibrary::GetDesiredValue(
 {
 	if ((MotionType == EMotionExtractor_MotionType::Translation || MotionType == EMotionExtractor_MotionType::Rotation || MotionType == EMotionExtractor_MotionType::Scale) && Axis > EMotionExtractor_Axis::Z)
 	{
-		UE_LOG(LogAnimation, Error, TEXT("MotionExtractorUtilityLibrary failed. Reason: Only X, Y or Z axes are valid options for the selected motion type"));
+		UE_LOGF(LogAnimation, Error, "MotionExtractorUtilityLibrary failed. Reason: Only X, Y or Z axes are valid options for the selected motion type");
 		return 0.0f;
 	}
 

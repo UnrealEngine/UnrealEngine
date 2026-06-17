@@ -297,12 +297,12 @@ bool FVoiceEngineImpl::Init(int32 MaxLocalTalkers, int32 MaxRemoteTalkers)
 			}
 			else
 			{
-				UE_LOG(LogVoice, Warning, TEXT("Voice capture initialization failed!"));
+				UE_LOGF(LogVoice, Warning, "Voice capture initialization failed!");
 			}
 		}
 		else
 		{
-			UE_LOG(LogVoice, Log, TEXT("Voice module disabled by config [Voice].bEnabled"));
+			UE_LOGF(LogVoice, Log, "Voice module disabled by config [Voice].bEnabled");
 		}
 	}
 
@@ -750,7 +750,7 @@ bool FVoiceEngineImpl::Exec_Runtime(UWorld* InWorld, const TCHAR* Cmd, FOutputDe
 		{
 			if (!VoiceEncoder->SetVBR(bVBR))
 			{
-				UE_LOG(LogVoice, Warning, TEXT("Failed to set VBR %d"), bVBR);
+				UE_LOGF(LogVoice, Warning, "Failed to set VBR %d", bVBR);
 			}
 		}
 
@@ -765,7 +765,7 @@ bool FVoiceEngineImpl::Exec_Runtime(UWorld* InWorld, const TCHAR* Cmd, FOutputDe
 		{
 			if (!VoiceEncoder->SetBitrate(NewBitrate))
 			{
-				UE_LOG(LogVoice, Warning, TEXT("Failed to set bitrate %d"), NewBitrate);
+				UE_LOGF(LogVoice, Warning, "Failed to set bitrate %d", NewBitrate);
 			}
 		}
 
@@ -780,7 +780,7 @@ bool FVoiceEngineImpl::Exec_Runtime(UWorld* InWorld, const TCHAR* Cmd, FOutputDe
 		{
 			if (!VoiceEncoder->SetComplexity(NewComplexity))
 			{
-				UE_LOG(LogVoice, Warning, TEXT("Failed to set complexity %d"), NewComplexity);
+				UE_LOGF(LogVoice, Warning, "Failed to set complexity %d", NewComplexity);
 			}
 		}
 
@@ -950,7 +950,7 @@ FVoiceEndpoint::FVoiceEndpoint(const FString& InEndpointName, float InSampleRate
 
 		if (DeviceIndex == INDEX_NONE)
 		{
-			UE_LOG(LogVoice, Warning, TEXT("Failed to find device %s, using default output device."), *InEndpointName);
+			UE_LOGF(LogVoice, Warning, "Failed to find device %ls, using default output device.", *InEndpointName);
 			DeviceIndex = AUDIO_MIXER_DEFAULT_DEVICE_INDEX;
 		}
 

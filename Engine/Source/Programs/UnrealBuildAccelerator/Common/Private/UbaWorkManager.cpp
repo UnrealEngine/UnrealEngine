@@ -1,12 +1,49 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "UbaWorkManager.h"
+#include "UbaBottleneck.h"
 #include "UbaEvent.h"
 #include "UbaPlatform.h"
 #include "UbaThread.h"
 
 namespace uba
 {
+	thread_local TrackWorkScope* t_trackWorkScope;
+
+	TrackWorkScope::TrackWorkScope()
+	:	tracker(nullptr)
+	,	id(0)
+	{
+		outerScope = t_trackWorkScope;
+		t_trackWorkScope = this;
+	}
+
+	TrackWorkScope::TrackWorkScope(WorkTracker& t, StringView desc, const Color& color)
+	:	tracker(&t)
+	,	id(t.TrackWorkStart(desc, color))
+	{
+		outerScope = t_trackWorkScope;
+		t_trackWorkScope = this;
+	}
+
+	void TrackWorkScope::AddHint(StringView hint, u64 startTime)
+	{
+		if (tracker)
+			tracker->TrackWorkHint(id, hint, startTime);
+	}
+
+	TrackWorkScope::~TrackWorkScope()
+	{
+		t_trackWorkScope = outerScope;
+		if (tracker)
+			tracker->TrackWorkEnd(id);
+	}
+
+	TrackWorkScope* TrackWorkScope::GetActiveScope()
+	{
+		return t_trackWorkScope;
+	}
+
 	u32 WorkManager::TrackWorkStart(const StringView& desc, const Color& color)
 	{
 		if (auto t = m_workTracker.load())
@@ -31,12 +68,132 @@ namespace uba
 		m_workTracker = workTracker;
 	}
 
+	WorkQueue::~WorkQueue()
+	{
+		for (u32 i=0; i != sizeof_array(first); ++i)
+		{
+			Work* w = first[i];
+			while (w)
+			{
+				Work* n = w->next;
+				delete w;
+				w = n;
+			}
+		}
+	}
+
+	void WorkQueue::Enqueue(WorkFunction&& func, u32 count, const tchar* desc, const Color& color, WorkPriority priority, Bottleneck* bottleneck, bool trackWork)
+	{
+		UBA_ASSERT(*desc);
+		SCOPED_FUTEX(lock, lk);
+		u32 lastIndex = count - 1;
+		for (u32 i = 0; i != count; ++i)
+		{
+			Work* work;
+			if (free)
+			{
+				work = free;
+				free = free->next;
+			}
+			else
+				work = new Work();
+		
+			work->next = nullptr;
+
+			if (i == lastIndex)
+				work->func = std::move(func);
+			else
+				work->func = func;
+
+			work->bottleneck = bottleneck;
+			if (trackWork)
+				work->desc = desc;
+
+			Work*& l = last[priority];
+
+			if (!l)
+			{
+				l = work;
+				first[priority] = work;
+			}
+			else
+			{
+				l->next = work;
+				l = work;
+			}
+		}
+	}
+
+	Work* WorkQueue::Dequeue(BottleneckTicket& ticket)
+	{
+		SCOPED_FUTEX(lock, l);
+		for (u32 i=0; i != sizeof_array(first); ++i)
+		{
+			Work* p = nullptr;
+			Work* w = first[i];
+			while (w)
+			{
+				if (w->bottleneck && !w->bottleneck->TryEnter())
+				{
+					p = w;
+					w = w->next;
+					continue;
+				}
+
+				if (!w->next)
+				{
+					last[i] = p;
+				}
+				if (p)
+				{
+					p->next = w->next;
+				}
+				else
+				{
+					first[i] = w->next;
+				}
+
+				return w;
+			}
+		}
+		return nullptr;
+	}
+
+	void WorkQueue::Finish(Work* work, BottleneckTicket& ticket)
+	{
+		Bottleneck* bottleneck = work->bottleneck;
+		work->bottleneck = nullptr;
+		work->func = {};
+		work->desc.clear();
+
+		SCOPED_FUTEX(lock, l);
+		work->next = free;
+		free = work;
+		l.Leave();
+
+		if (bottleneck)
+			bottleneck->Leave(ticket);
+	}
+
+	bool WorkQueue::IsEmpty()
+	{
+		SCOPED_FUTEX(lock, l);
+		return IsEmptyNoLock();
+	}
+
+	bool WorkQueue::IsEmptyNoLock()
+	{
+		for (u32 i=0; i != sizeof_array(first); ++i)
+			if (first[i])
+				return false;
+		return true;
+	}
+
+
 	struct WorkManagerImpl::Worker
 	{
-		Worker(WorkManagerImpl& manager, const tchar* workerDesc) : m_workAvailable(false)
+		Worker(WorkManagerImpl& manager, const tchar* workerDesc) : m_workAvailable(EventResetType_Auto)
 		{
-			m_loop = true;
-			manager.PushWorker(this);
 			m_thread.Start([&]() { ThreadWorker(manager); return 0; }, workerDesc);
 		}
 		~Worker()
@@ -52,6 +209,9 @@ namespace uba
 
 		void ThreadWorker(WorkManagerImpl& manager)
 		{
+			BottleneckTicket ticket;
+			WorkQueue& workQueue = manager.m_workQueue;
+
 			while (true)
 			{
 				if (!m_workAvailable.IsSet())
@@ -63,24 +223,22 @@ namespace uba
 				{
 					while (true)
 					{
-						SCOPED_FUTEX(manager.m_workLock, lock);
-						if (manager.m_work.empty())
+						Work* work = workQueue.Dequeue(ticket);
+						if (!work)
 							break;
-						Work work = manager.m_work.front();
-						manager.m_work.pop_front();
-						lock.Leave();
 
 						#if UBA_TRACK_WORK
-						TrackWorkScope tws(manager, work.desc);
+						TrackWorkScope tws(manager, work->desc);
 						#else
 						TrackWorkScope tws;
 						#endif
-						work.func({tws});
+						work->func({tws, &m_thread});
+						workQueue.Finish(work, ticket);
 					}
 
 					SCOPED_FUTEX(manager.m_availableWorkersLock, lock1);
-					SCOPED_FUTEX_READ(manager.m_workLock, lock2);
-					if (!manager.m_work.empty())
+					SCOPED_FUTEX_READ(workQueue.lock, lock2);
+					if (!workQueue.IsEmptyNoLock())
 						continue;
 
 					manager.PushWorkerNoLock(this);
@@ -91,50 +249,34 @@ namespace uba
 
 		Worker* m_nextWorker = nullptr;
 		Worker* m_prevWorker = nullptr;
-		Atomic<bool> m_loop;
-		Event m_workAvailable;
+		Atomic<bool> m_loop = true;
+		EventSlim m_workAvailable;
 		Thread m_thread;
 	};
 
-	WorkManagerImpl::WorkManagerImpl(u32 workerCount, const tchar* workerDesc)
+	WorkManagerImpl::WorkManagerImpl(u32 maxWorkerCount, const tchar* workerDesc, u32 precreateWorkerCount)
+	:	m_maxWorkerCount(maxWorkerCount)
+	,	m_workerDesc(workerDesc)
 	{
-		m_workers.resize(workerCount);
-		m_activeWorkerCount = workerCount;
-		for (u32 i = 0; i != workerCount; ++i)
-			m_workers[i] = new Worker(*this, workerDesc);
+		for (u32 i = 0; i != precreateWorkerCount; ++i)
+		{
+			auto& worker = m_workers.emplace_back(*this, m_workerDesc.c_str());
+			PushWorkerNoLock(&worker);
+		}
+		m_activeWorkerCount = 0;
 	}
 
 	WorkManagerImpl::~WorkManagerImpl()
 	{
-		for (auto worker : m_workers)
-			worker->Stop();
-		for (auto worker : m_workers)
-			delete worker;
+		for (auto& worker : m_workers)
+			worker.Stop();
+		m_workers.clear();
 	}
 
 
-	void WorkManagerImpl::AddWork(const WorkFunction& work, u32 count, const tchar* desc, const Color& color, bool highPriority)
+	void WorkManagerImpl::AddWork(WorkFunction&& work, u32 count, const tchar* desc, const Color& color, WorkPriority priority, Bottleneck* bottleneck)
 	{
-		UBA_ASSERT(*desc);
-		UBA_ASSERT(!m_workers.empty());
-		SCOPED_FUTEX(m_workLock, lock);
-		bool trackWork = m_workTracker.load();
-		for (u32 i = 0; i != count; ++i)
-		{
-			if (highPriority)
-			{
-				m_work.push_front({ work });
-				if (trackWork)
-					m_work.front().desc = desc;
-			}
-			else
-			{
-				m_work.push_back({ work });
-				if (trackWork)
-					m_work.back().desc = desc;
-			}
-		}
-		lock.Leave();
+		m_workQueue.Enqueue(std::move(work), count, desc, color, priority, bottleneck, m_workTracker.load());
 
 		SCOPED_FUTEX(m_availableWorkersLock, lock2);
 		while (count--)
@@ -148,13 +290,7 @@ namespace uba
 
 	u32 WorkManagerImpl::GetWorkerCount()
 	{
-		return u32(m_workers.size());
-	}
-
-	void WorkManagerImpl::PushWorker(Worker* worker)
-	{
-		SCOPED_FUTEX(m_availableWorkersLock, lock);
-		PushWorkerNoLock(worker);
+		return m_maxWorkerCount;
 	}
 
 	void WorkManagerImpl::PushWorkerNoLock(Worker* worker)
@@ -169,21 +305,21 @@ namespace uba
 
 	void WorkManagerImpl::DoWork(u32 count)
 	{
+		BottleneckTicket ticket;
+
 		while (count--)
 		{
-			SCOPED_FUTEX(m_workLock, lock);
-			if (m_work.empty())
+			Work* work = m_workQueue.Dequeue(ticket);
+			if (!work)
 				break;
-			Work work = m_work.front();
-			m_work.pop_front();
-			lock.Leave();
-
 			#if UBA_TRACK_WORK
-			TrackWorkScope tws(*this, work.desc);
+			TrackWorkScope tws(*this, work->desc);
 			#else
 			TrackWorkScope tws;
 			#endif
-			work.func({tws});
+			work->func({tws});
+
+			m_workQueue.Finish(work, ticket);
 		}
 	}
 
@@ -194,11 +330,10 @@ namespace uba
 
 		while (true)
 		{
-			SCOPED_FUTEX_READ(m_workLock, lock);
-			bool workEmpty = m_work.empty();
-			lock.Leave();
-			if (workEmpty)
+			SCOPED_FUTEX_READ(m_workQueue.lock, lock);
+			if (m_workQueue.IsEmptyNoLock())
 				break;
+			lock.Leave();
 			if (hasTimedOut())
 				return false;
 			Sleep(5);
@@ -217,7 +352,13 @@ namespace uba
 	{
 		Worker* worker = m_firstAvailableWorker;
 		if (!worker)
-			return nullptr;
+		{
+			if (m_workers.size() == m_maxWorkerCount)
+				return nullptr;
+			Worker& newWorker = m_workers.emplace_back(*this, m_workerDesc.c_str());
+			++m_activeWorkerCount;
+			return &newWorker;
+		}
 		m_firstAvailableWorker = worker->m_nextWorker;
 		if (m_firstAvailableWorker)
 			m_firstAvailableWorker->m_prevWorker = nullptr;

@@ -20,6 +20,7 @@
 #	include <winternl.h>
 #include "Windows/HideWindowsPlatformTypes.h"
 #include "Misc/CoreDelegates.h"
+#include "Misc/ScopeExit.h"
 #include "Trace/Trace.inl"
 #include "HAL/Runnable.h"
 #include "HAL/PlatformProcess.h"
@@ -44,22 +45,21 @@ static bool GModulesAreInitialized = false;
 // stack walking. In some cases this is not suitable, and we then fall back
 // to the standard stack walking implementation.
 #if !defined(UE_CALLSTACK_TRACE_USE_UNWIND_TABLES)
-	#if defined(__clang__)
+	// Clang uses physical frame pointer for exception handling, causing
+	// many functions (e.g. FMemory::Allocate) to be marked with UWOP_SET_FPREG
+	// making callstacks unsuitable for allocation tracing.
+	#if PLATFORM_COMPILER_CLANG && !PLATFORM_EXCEPTIONS_DISABLED
 		#define UE_CALLSTACK_TRACE_USE_UNWIND_TABLES 0
 	#else
 		#define UE_CALLSTACK_TRACE_USE_UNWIND_TABLES 1
 	#endif
 #endif
 
-// stacktrace tracking using clang intrinsic __builtin_frame_address(0) doesn't work correctly on all windows platforms
-#if !defined(PLATFORM_USE_CALLSTACK_ADDRESS_POINTER)
-	#if defined(__clang__)
-		#define PLATFORM_USE_CALLSTACK_ADDRESS_POINTER 0
-	#else
-		#define PLATFORM_USE_CALLSTACK_ADDRESS_POINTER 1
-	#endif
+// ARM64 and ARM64EC must use fallback paths. Unwind tables for those architectures have not been implemented.
+#if UE_CALLSTACK_TRACE_USE_UNWIND_TABLES && PLATFORM_CPU_ARM_FAMILY
+	#undef UE_CALLSTACK_TRACE_USE_UNWIND_TABLES
+	#define UE_CALLSTACK_TRACE_USE_UNWIND_TABLES 0
 #endif
-
 
 #if UE_CALLSTACK_TRACE_USE_UNWIND_TABLES
 
@@ -148,15 +148,15 @@ public:
 	static FBacktracer*		Get();
 	void					AddModule(UPTRINT Base, const TCHAR* Name);
 	void					RemoveModule(UPTRINT Base);
-	uint32					GetBacktraceId(void* AddressOfReturnAddress);
+	uint32					GetBacktraceId(UPTRINT ProgCounter, const UPTRINT* StackPtr, uint32 FrameSkip=1);
 
 private:
 	struct FFunction
 	{
 		uint32				Id;
 		int32				RspBias;
+		uint32				End;
 #if BACKTRACE_DBGLVL >= 2
-		uint32				Size;
 		const FUnwindInfo*	UnwindInfo;
 #endif
 	};
@@ -211,6 +211,7 @@ private:
 	};
 	typedef TGrowOnlyLockFreeHash<FFunctionLookupSetEntry, uint64, int32> FFunctionLookupSet;
 
+	void					ReplaceModule(TArrayView<FModule> ModulesView, FModule& Module, void (*FreeFunc)(void*, void*), void* FreeParam);
 	const FFunction*		LookupFunction(UPTRINT Address, FLookupState& State) const;
 	static FBacktracer*		Instance;
 	mutable FCriticalSection Lock;
@@ -264,6 +265,44 @@ FBacktracer::~FBacktracer()
 FBacktracer* FBacktracer::Get()
 {
 	return Instance;
+}
+
+////////////////////////////////////////////////////////////////////////////////
+void FBacktracer::ReplaceModule(
+	TArrayView<FModule> ModulesView, FModule& Module,
+	void (*FreeFunc)(void*, void*), void* FreeParam)
+{
+	FModule& Existing = ModulesView[0];
+
+	// Is the module being added a dulplicate? It has been unloaded and reloaded
+	// again into the same region
+	if (Module.Id == Existing.Id
+		&& Module.IdSize == Existing.IdSize
+		&& Module.NumFunctions == Existing.NumFunctions)
+	{
+		FreeFunc(Module.Functions, FreeParam);
+		return;
+	}
+
+	// Otherwise the module is new and located in a region previously occupied
+	// by one or more modules that have since been unloaded.
+	FreeFunc(Existing.Functions, FreeParam);
+	Existing = Module;
+
+	uint32 IdEnd = Module.Id + Module.IdSize;
+	for (FModule& Iter : ModulesView.Mid(1))
+	{
+		if (Iter.Id >= IdEnd)
+		{
+			break;
+		}
+
+		FreeFunc(Iter.Functions, FreeParam);
+
+		Iter.Id = 0;
+		Iter.IdSize = 0;
+		Iter.Functions = nullptr;
+	}
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -342,10 +381,29 @@ void FBacktracer::AddModule(UPTRINT ModuleBase, const TCHAR* Name)
 		UPTRINT UnwindInfoAddr = ModuleBase + FunctionTable->UnwindInfoAddress;
 		const auto* UnwindInfo = (FUnwindInfo*)UnwindInfoAddr;
 
-		if (UnwindInfo->Version != 1)
+		// Unwind infos are two-byte aligned. Unaligned info addresses have been
+		// encoutered where the aligned RVA holds a redirecting runtime function
+		// and not unwind op codes.
+		if (UnwindInfoAddr & 1)
 		{
-			/* some v2s have been seen in msvc. Always seem to be assembly
-			 * routines (memset, memcpy, etc) */
+			const RUNTIME_FUNCTION* Redirect = (RUNTIME_FUNCTION*)(UnwindInfoAddr & ~1);
+			UnwindInfo = (FUnwindInfo*)(ModuleBase + Redirect->UnwindInfoAddress);
+		}
+
+		// Functions can end up split into parts and spread about code segments. In
+		// such cases there is a chain of unwind info which must be followed to find
+		// the primary info that describes the prologue.
+		while (UnwindInfo->Flags & UNW_FLAG_CHAININFO)
+		{
+			uint32 CodeStep = (UnwindInfo->NumUnwindCodes + 1) & ~1;
+			const void* OuterAddr = (FUnwindCode*)(UnwindInfo + 1) + CodeStep;
+			const RUNTIME_FUNCTION* Outer = (RUNTIME_FUNCTION*)OuterAddr;
+			UnwindInfo = (FUnwindInfo*)(ModuleBase + Outer->UnwindInfoAddress);
+		}
+
+		// Expect version 1 or 2 (2 introduced the Epilog code).
+		if (uint32 Version = UnwindInfo->Version; Version != 1 && Version != 2)
+		{
 			continue;
 		}
 
@@ -362,11 +420,15 @@ void FBacktracer::AddModule(UPTRINT ModuleBase, const TCHAR* Name)
 		while (Code < EndCode && !bEncounteredUnknownOpCode)
 		{
 #if BACKTRACE_DBGLVL >= 2
-			if (Code->PrologOffset > PrologVerify)
+			if (Code->OpCode != UWOP_EPILOG)
 			{
-				PLATFORM_BREAK();
+				// PrologOffset has a different purpose in v2 epilog ops
+				if (Code->PrologOffset > PrologVerify)
+				{
+					PLATFORM_BREAK();
+				}
+				PrologVerify = Code->PrologOffset;
 			}
-			PrologVerify = Code->PrologOffset;
 #endif
 
 			switch (Code->OpCode)
@@ -424,11 +486,17 @@ void FBacktracer::AddModule(UPTRINT ModuleBase, const TCHAR* Name)
 				Code += 1;
 				break;
 
+			case UWOP_EPILOG:
+				// The epilog op replaced an obsolete save-xmm op. Save-xmm was two codes
+				// long. Epilog retained this and is always an even code count. +2 will work
+				// even if epilog is three ops long as the opcode value is always present.
+				Code += 2;
+				break;
+
 			case UWOP_SAVE_NONVOL:		Code += 2; break; /* saves are movs instead of pushes */
 			case UWOP_SAVE_NONVOL_FAR:	Code += 3; break;
 			case UWOP_SAVE_XMM128:		Code += 2; break;
 			case UWOP_SAVE_XMM128_FAR:	Code += 3; break;
-			case UWOP_EPILOG:			Code += 2; break;
 			case UWOP_SPARE_CODE:		Code += 3; break;
 
 			default:
@@ -440,34 +508,20 @@ void FBacktracer::AddModule(UPTRINT ModuleBase, const TCHAR* Name)
 			}
 		}
 
-		// "Chained" simply means that multiple RUNTIME_FUNCTIONs pertains to a
-		// single actual function in the .text segment.
-		bool bIsChained = (UnwindInfo->Flags & UNW_FLAG_CHAININFO);
-
 		RspBias /= sizeof(void*);	// stack push/popds in units of one machine word
-		RspBias += !bIsChained;		// and one extra push for the ret address
+		RspBias += 1;				// and one extra push for the ret address
 		RspBias |= FpInfo;			// pack in details about possible frame pointer
 
-		if (bIsChained)
-		{
-			OutTableCursor[-1].RspBias += RspBias;
+		*OutTableCursor = {
+			.Id = FunctionTable->BeginAddress,
+			.RspBias = RspBias,
+			.End = FunctionTable->EndAddress,
 #if BACKTRACE_DBGLVL >= 2
-			OutTableCursor[-1].Size += (FunctionTable->EndAddress - FunctionTable->BeginAddress);
+			.UnwindInfo = UnwindInfo,
 #endif
-		}
-		else
-		{
-			*OutTableCursor = {
-				FunctionTable->BeginAddress,
-				RspBias,
-#if BACKTRACE_DBGLVL >= 2
-				FunctionTable->EndAddress - FunctionTable->BeginAddress,
-				UnwindInfo,
-#endif
-			};
+		};
 
-			++OutTableCursor;
-		}
+		++OutTableCursor;
 	}
 
 	UPTRINT ModuleSize = NtHeader->OptionalHeader.SizeOfImage;
@@ -483,19 +537,74 @@ void FBacktracer::AddModule(UPTRINT ModuleBase, const TCHAR* Name)
 		OutTable,
 	};
 
+	struct FDeferredFrees
+	{
+		enum : uint32 { Max = 8 };
+		void*	Addresses[Max];
+		uint32	Num = 0;
+		void	Defer(void* Addr) { if (Num < Max) Addresses[Num++] = Addr; }
+	};
+
+	FDeferredFrees DeferredFrees;
+	ON_SCOPE_EXIT
+	{
+		for (uint32 i = 0; i < DeferredFrees.Num; ++i)
+		{
+			Malloc->Free(DeferredFrees.Addresses[i]);
+		}
+	};
+
 	{
 		FScopeLock _(&Lock);
 
+		ON_SCOPE_EXIT
+		{
+			// For ease of early outs and logical paragraphs, we'll sort out the
+			// way out of the locked scope.
+			auto Predicate = [] (const FModule& A, const FModule& B)
+			{
+				return A.Id < B.Id;
+			};
+			Algo::Sort(TArrayView<FModule>(Modules, ModulesNum), Predicate);
+		};
+
 		TArrayView<FModule> ModulesView(Modules, ModulesNum);
-		int32 Index = Algo::UpperBound(ModulesView, Module.Id, FIdPredicate());
+		int32 Index = Algo::UpperBound(ModulesView, Module.Id, FIdPredicate()) - 1;
+		if (Index >= 0)
+		{
+			auto FreeThunk = [] (void* AddrToFree, void* Param)
+			{
+				((FDeferredFrees*)Param)->Defer(AddrToFree);
+			};
+
+			// Move the view so it starts at the first module of interest.
+			ModulesView = ModulesView.Mid(Index);
+
+			// Is the new module's starting address (Id) contained within an
+			// existing unloaded module?
+			uint32 IdEnd = ModulesView[0].Id + ModulesView[0].IdSize;
+			if (Module.Id < IdEnd)
+			{
+				ReplaceModule(ModulesView, Module, FreeThunk, &DeferredFrees);
+				return;
+			}
+
+			// Or perhaps the new module ends in the address space of the next
+			// module along (which has since been unloaded)?
+			ModulesView = ModulesView.Mid(1);
+			if (!ModulesView.IsEmpty() && (Module.Id + Module.IdSize) > ModulesView[0].Id)
+			{
+				ReplaceModule(ModulesView, Module, FreeThunk, &DeferredFrees);
+				return;
+			}
+		}
 
 		if (ModulesNum + 1 > ModulesCapacity)
 		{
-			ModulesCapacity += 8;
-			Modules = (FModule*) Malloc->Realloc(Modules, sizeof(FModule)* ModulesCapacity);
+			ModulesCapacity += 32;
+			Modules = (FModule*)Malloc->Realloc(Modules, sizeof(FModule) * ModulesCapacity);
 		}
 		Modules[ModulesNum++] = Module;
-		Algo::Sort(TArrayView<FModule>(Modules, ModulesNum), [](const FModule& A, const FModule& B) { return A.Id < B.Id; });
 	}
 
 #if BACKTRACE_DBGLVL >= 1
@@ -592,23 +701,32 @@ const FBacktracer::FFunction* FBacktracer::LookupFunction(UPTRINT Address, FLook
 	}
 
 	const FFunction* Function = Module->Functions + (Index - 1);
+	if (FuncId >= Function->End)
+	{
+		// The lookup fell outside of functions with stack frames so we will return
+		// a generic result that gives a stack frame size of 0 (+1 for return addr).
+		static FFunction NoFrameFunction = {
+			.RspBias = 1,
+		};
+		return &NoFrameFunction;
+	}
+
 #if BACKTRACE_DBGLVL >= 2
-	if ((FuncId - Function->Id) >= Function->Size)
+	if ((FuncId - Function->Id) >= Function->End - Function->Id)
 	{
 		PLATFORM_BREAK();
 		return nullptr;
 	}
 #endif
+
 	return Function;
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-uint32 FBacktracer::GetBacktraceId(void* AddressOfReturnAddress) 
+uint32 FBacktracer::GetBacktraceId(UPTRINT ProgCounter, const UPTRINT* StackPointer, uint32 FrameSkip) 
 {
 	FLookupState LookupState = {};
 	uint64 Frames[UE_CALLSTACK_TRACE_MAX_FRAMES];
-
-	UPTRINT* StackPointer = (UPTRINT*)AddressOfReturnAddress;
 
 #if BACKTRACE_DBGLVL >= 3
 	UPTRINT TruthBacktrace[1024];
@@ -625,21 +743,38 @@ uint32 FBacktracer::GetBacktraceId(void* AddressOfReturnAddress)
 	uint64 BacktraceHash = 0;
 	uint32 FrameIdx = 0;
 
+	auto AddFrame = [&] (int32 RspBias)
+	{
+		StackPointer += RspBias;
+		ProgCounter = StackPointer[-1];
+		if (ProgCounter == 0)
+		{
+			return false;
+		}
+
+		if (FrameSkip != 0)
+		{
+			--FrameSkip;
+			return true;
+		}
+
+		// This is a simple order-dependent LCG. Should be sufficient enough
+		BacktraceHash += ProgCounter;
+		BacktraceHash *= 0x30be8efa499c249dull;
+
+		Frames[FrameIdx++] = ProgCounter;
+		return FrameIdx < UE_ARRAY_COUNT(Frames);
+	};
+
 #if BACKTRACE_LOCK_FREE
 	// When running lock free, we defer the lock until a lock free function lookup fails
 	bool Locked = false;
 #else
 	FScopeLock _(&Lock);
 #endif
-	do
+	while (true)
 	{
-		UPTRINT RetAddr = *StackPointer;
-		
-		Frames[FrameIdx++] = RetAddr;
-
-		// This is a simple order-dependent LCG. Should be sufficient enough
-		BacktraceHash += RetAddr;
-		BacktraceHash *= 0x30be8efa499c249dull;
+		UPTRINT RetAddr = ProgCounter;
 
 #if BACKTRACE_LOCK_FREE
 		int32 RspBias;
@@ -651,11 +786,11 @@ uint32 FBacktracer::GetBacktraceId(void* AddressOfReturnAddress)
 			{
 				break;
 			}
-			else
+			else if (!AddFrame(RspBias))
 			{
-				StackPointer += RspBias;
-				continue;
+				break;
 			}
+			continue;
 		}
 		if (!Locked)
 		{
@@ -720,10 +855,11 @@ uint32 FBacktracer::GetBacktraceId(void* AddressOfReturnAddress)
 			break;
 		}
 
-		StackPointer += Function->RspBias;
+		if (!AddFrame(Function->RspBias))
+		{
+			break;
+		}
 	}
-	// Trunkate callstacks longer than MaxStackDepth
-	while (*StackPointer && FrameIdx < UE_ARRAY_COUNT(Frames));
 
 	// Build the backtrace entry for submission
 	FCallstackTracer::FBacktraceEntry BacktraceEntry;
@@ -762,8 +898,8 @@ public:
 	FBacktracer(FMalloc* InMalloc);
 	~FBacktracer();
 	static FBacktracer*	Get();
-	inline uint32 GetBacktraceId(void* AddressOfReturnAddress);
-	uint32 GetBacktraceId(uint64 ReturnAddress);
+	inline uint32 GetBacktraceId(const void* AddressOfReturnAddress, uint32 FrameSkip);
+	uint32 GetBacktraceId(uint64 ReturnAddress, uint32 FrameSkip);
 	void AddModule(UPTRINT Base, const TCHAR* Name) {}
 	void RemoveModule(UPTRINT Base) {}
 
@@ -796,14 +932,14 @@ FBacktracer* FBacktracer::Get()
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-uint32 FBacktracer::GetBacktraceId(void* AddressOfReturnAddress)
+uint32 FBacktracer::GetBacktraceId(const void* AddressOfReturnAddress, uint32 FrameSkip)
 {
-	const uint64 ReturnAddress = *(uint64*)AddressOfReturnAddress;
-	return GetBacktraceId(ReturnAddress);
+	const uint64 ReturnAddress = *(const uint64*)AddressOfReturnAddress;
+	return GetBacktraceId(ReturnAddress, FrameSkip);
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-uint32 FBacktracer::GetBacktraceId(uint64 ReturnAddress)
+uint32 FBacktracer::GetBacktraceId(uint64 ReturnAddress, uint32 FrameSkip)
 {
 #if !UE_BUILD_SHIPPING
 	uint64 StackFrames[UE_CALLSTACK_TRACE_MAX_FRAMES];
@@ -837,8 +973,17 @@ uint32 FBacktracer::GetBacktraceId(uint64 ReturnAddress)
 
 		// Save the collected id
 		BacktraceEntry.Hash = BacktraceId;
-		BacktraceEntry.FrameCount = FrameIdx;
-		BacktraceEntry.Frames = StackFrames;
+
+		if (FrameIdx > FrameSkip)
+		{
+			BacktraceEntry.FrameCount = FrameIdx - FrameSkip;
+			BacktraceEntry.Frames = StackFrames + FrameSkip;
+		}
+		else
+		{
+			BacktraceEntry.FrameCount = FrameIdx;
+			BacktraceEntry.Frames = StackFrames;
+		}
 
 		// Add to queue to be processed. This might block until there is room in the
 		// queue (i.e. the processing thread has caught up processing).
@@ -858,13 +1003,6 @@ void Modules_Initialize();
 ////////////////////////////////////////////////////////////////////////////////
 void CallstackTrace_CreateInternal(FMalloc* Malloc)
 {
-	// backtrace doesn't work on arm64, even with x64 emulation
-#if PLATFORM_CPU_X86_FAMILY
-	if (FPlatformMisc::GetHostArchitecture() == TEXT("arm64"))
-	{
-		return;
-	}
-#endif
 
 	if (FBacktracer::Get() != nullptr)
 	{
@@ -908,6 +1046,68 @@ bool CallstackTrace_FilterModule(FStringView ModuleName)
 #endif
 
 ////////////////////////////////////////////////////////////////////////////////
+FORCENOINLINE static const UPTRINT* CallstackTrace_GetStackFrame()
+{
+	// Returns the stack frame's address for the caller.
+
+#if defined(__clang__)
+	// Using __builtin_frame_address(0) will cause this function to get a frame
+	// pointer, which takes one push on the stack. As the function will not be
+	// inlined, there is a return address too - another push. So the bias adjust
+	// the stack frame to match the caller.
+	enum { Bias = 2 };
+	return (UPTRINT*)__builtin_frame_address(0) + Bias;
+
+#elif defined(_MSC_VER)
+	// _AddressOfReturnAddress() is already pointing at the callers frame, but it
+	// is off by one push due to the return address itself. Bias adjusts for that.
+	enum { Bias = 1 };
+	return (UPTRINT*)_AddressOfReturnAddress() + Bias;
+
+#else
+	return nullptr;
+#endif
+}
+
+////////////////////////////////////////////////////////////////////////////////
+FORCENOINLINE static uint32 CallstackTrace_GetCurrentId_Private()
+{
+	FBacktracer* Instance = FBacktracer::Get();
+	if (Instance == nullptr)
+	{
+		return 0;
+	}
+
+	// We don't need the parent function in the traced callstack which will be
+	// CallstackTrace_GetCurrentId() or possibly MemoryTrace_Alloc/Free (inlining)
+	const uint32 FrameSkip = 1;
+
+#if UE_CALLSTACK_TRACE_USE_UNWIND_TABLES
+
+	const UPTRINT* StackPtr = CallstackTrace_GetStackFrame();
+	if (StackPtr == nullptr)
+	{
+		return 0;
+	}
+	// It is expected that StackPtr == RSP at this point.
+
+	UPTRINT ProgCounter = UPTRINT(&CallstackTrace_GetCurrentId_Private);
+	return Instance->GetBacktraceId(ProgCounter, StackPtr, FrameSkip);
+
+#else
+
+	void* StackAddress = PLATFORM_RETURN_ADDRESS_FOR_CALLSTACKTRACING();
+
+#if PLATFORM_USE_CALLSTACK_ADDRESS_POINTER
+		return Instance->GetBacktraceId(StackAddress, FrameSkip);
+#else
+		return Instance->GetBacktraceId((uint64)StackAddress, FrameSkip);
+#endif
+
+#endif
+}
+
+////////////////////////////////////////////////////////////////////////////////
 uint32 CallstackTrace_GetCurrentId()
 {
 	if (!UE_TRACE_CHANNELEXPR_IS_ENABLED(CallstackChannel))
@@ -915,17 +1115,7 @@ uint32 CallstackTrace_GetCurrentId()
 		return 0;
 	}
 
-	void* StackAddress = PLATFORM_RETURN_ADDRESS_FOR_CALLSTACKTRACING();
-	if (FBacktracer* Instance = FBacktracer::Get())
-	{
-#if PLATFORM_USE_CALLSTACK_ADDRESS_POINTER
-		return Instance->GetBacktraceId(StackAddress);
-#else
-		return Instance->GetBacktraceId((uint64)StackAddress);
-#endif
-	}
-
-	return 0;
+	return CallstackTrace_GetCurrentId_Private();
 }
 
 #endif // defined(PLATFORM_SUPPORTS_TRACE_WIN32_CALLSTACK) && UE_CALLSTACK_TRACE_ENABLED

@@ -43,7 +43,7 @@ CSV_DEFINE_CATEGORY(IrisWriteExportsCount, WITH_SERVER_CODE);
 void FNetSendStats::Accumulate(const FNetSendStats& Other)
 {
 #if UE_NET_IRIS_CSV_STATS
-	FScopeLock Lock(&CS);
+	UE::TScopeLock Lock(CS);
 
 	Stats.ScheduledForReplicationRootObjectCount += Other.Stats.ScheduledForReplicationRootObjectCount;
 	Stats.ReplicatedRootObjectCount += Other.Stats.ReplicatedRootObjectCount;
@@ -63,7 +63,7 @@ void FNetSendStats::Accumulate(const FNetSendStats& Other)
 void FNetSendStats::Reset()
 {
 #if UE_NET_IRIS_CSV_STATS
-	FScopeLock Lock(&CS);
+	UE::TScopeLock Lock(CS);
 	Stats = FStats();
 #endif
 }
@@ -71,7 +71,7 @@ void FNetSendStats::Reset()
 void FNetSendStats::ReportCsvStats()
 {
 #if CSV_PROFILER_STATS
-	FScopeLock Lock(&CS);
+	UE::TScopeLock Lock(CS);
 
 	// Calculate connection averages for some stats
 	if (Stats.ReplicatingConnectionCount > 0)
@@ -136,7 +136,7 @@ void FNetTypeStats::PreUpdateSetup()
 	LowLevelTasks::FScheduler& Scheduler = LowLevelTasks::FScheduler::Get();
 	const int32 MaxParallelThreads = Scheduler.GetMaxNumWorkers() + 1;//Include GameThread as Tasks can also run there in addition to Worker Threads
 	const int32 NewChildCount = MaxParallelThreads - ChildStatsContext.Num();
-	UE_CLOG(NewChildCount > 0, LogNetStats, Log, TEXT("FNetTypeStats Creating %i CreateChildNetStatsContexts. Total: %i"), NewChildCount, MaxParallelThreads);
+	UE_CLOGF(NewChildCount > 0, LogNetStats, Log, "FNetTypeStats Creating %i CreateChildNetStatsContexts. Total: %i", NewChildCount, MaxParallelThreads);
 	for (int32 i = 0; i < NewChildCount; ++i)
 	{
 		CreateChildNetStatsContext();
@@ -195,7 +195,7 @@ FNetStatsContext* FNetTypeStats::CreateChildNetStatsContext()
 {
 	IRIS_PROFILER_SCOPE(FNetTypeStats_CreateChildNetStatsContext);
 
-	FScopeLock Lock(&ChildStatsContextCS);
+	UE::TScopeLock Lock(ChildStatsContextCS);
 
 	//Set up new StatsContext for this ThreadId
 	FNetStatsContext* NewChildStatsContext = new FNetStatsContext;
@@ -209,39 +209,33 @@ FNetStatsContext* FNetTypeStats::CreateChildNetStatsContext()
 
 FNetStatsContext* FNetTypeStats::AcquireChildNetStatsContext()
 {
-	int32 AvailableIndex = -1;
+	UE::TScopeLock Lock(ChildStatsContextCS);
 	
-	ChildStatsContextCS.Lock();
-	for (int32 SearchIndex = 0; SearchIndex < ChildStatsContext.Num() && AvailableIndex == -1; SearchIndex++)
+	for (FNetStatsContext* StatsContext : ChildStatsContext)
 	{
-		if (ChildStatsContext[SearchIndex]->CanAcquire())
+		if (StatsContext->CanAcquire())
 		{
-			AvailableIndex = SearchIndex;
-			ChildStatsContext[SearchIndex]->Acquire();
+			StatsContext->Acquire();
+			return StatsContext;
 		}
 	}
-	ChildStatsContextCS.Unlock();
 
 	//Fallback to create a new context if we've run out (PreUpdateSetup should have created enough)
-	ensureMsgf(AvailableIndex != -1, TEXT("Too many tasks accessing ChildNetStatsContext, creating a new one. This may cause unexpected memory usage. Current count: %i"), ChildStatsContext.Num());
-	if(AvailableIndex == -1)
+	ensureMsgf(false, TEXT("Too many tasks accessing ChildNetStatsContext, creating a new one. This may cause unexpected memory usage. Current count: %i"), ChildStatsContext.Num());
+	FNetStatsContext* NewContext = CreateChildNetStatsContext();
+	if (ensure(NewContext))
 	{
-		FNetStatsContext* NewContext = CreateChildNetStatsContext();
-		check(NewContext);
-		ChildStatsContextCS.Lock();
 		NewContext->Acquire();
-		ChildStatsContextCS.Unlock();
-		return NewContext;
 	}
 
-	return ChildStatsContext[AvailableIndex];
+	return NewContext;
 }
 
 void FNetTypeStats::ReleaseChildNetStatsContext(FNetStatsContext* StatsContext)
 {
 	if(ensureMsgf(StatsContext, TEXT("ReleaseChildNetStatsContext was passed a null StatsContext. Possibility of net stats data being lost.")))
 	{
-		FScopeLock Lock(&ChildStatsContextCS);
+		UE::TScopeLock Lock(ChildStatsContextCS);
 		check(!StatsContext->CanAcquire());
 		StatsContext->Release();
 	}

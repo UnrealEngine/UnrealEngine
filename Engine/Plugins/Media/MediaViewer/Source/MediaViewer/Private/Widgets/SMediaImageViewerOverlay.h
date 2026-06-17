@@ -8,6 +8,7 @@ class FUICommandList;
 class SOverlay;
 class SVerticalBox;
 enum class ECheckBoxState : uint8;
+enum class EMediaImageMirrorPlane : uint8;
 struct FMediaViewerLibraryItem;
 
 namespace UE::MediaViewer
@@ -69,6 +70,9 @@ public:
 	
 	/** Scales the image to fit the viewer. */
 	void ScaleToFit(bool bInUseTransformLock);
+
+	/** Either mirror this viewer or all viewers if transforms are locked. */
+	void Try_Mirror(EMediaImageMirrorPlane InPlane);
 
 	//~ Begin SWidget
 	virtual FCursorReply OnCursorQuery(const FGeometry& InMyGeometry, const FPointerEvent& InCursorEvent) const override;
@@ -148,6 +152,13 @@ protected:
 	void Try_MultipyScale(float InMultiple);
 	void MultiplyScale(float InMultiple);
 
+	ECheckBoxState IsAutoFilteringEnabled() const;
+	void ToggleAutoFiltering();
+
+	bool CanTogglePixelGrid() const;
+	ECheckBoxState IsPixelGridEnabled() const;
+	void TogglePixelGrid();
+
 	ECheckBoxState GetMipOverrideState() const;
 	void ToggleMipOverride();
 	void IncreaseMipLevel();
@@ -161,6 +172,10 @@ protected:
 	void Try_SetTransform(FVector InOffset, FRotator InRotation, float InScale); // Either local or 'send to all' if transform is locked
 	bool CanCopyTransform();
 	void CopyTransform();
+
+	/** Interact with the image viewer's mirror settings. */
+	ECheckBoxState GetMirroredState(EMediaImageMirrorPlane InPlane) const;
+	void Mirror(EMediaImageMirrorPlane InPlane);
 
 	/** Interact with the image viewer's mip level. */
 	uint8 GetMipLevel() const;

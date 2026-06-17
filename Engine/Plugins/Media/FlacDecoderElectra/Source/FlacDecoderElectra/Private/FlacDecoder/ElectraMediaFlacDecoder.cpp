@@ -13,7 +13,7 @@
 #include "IElectraDecoder.h"
 #include "IElectraDecoderOutputAudio.h"
 #include "ElectraDecodersUtils.h"
-#include "Utilities/UtilitiesMP4.h"		// for parsing the 'dfLa' box
+#include "MP4Utilities.h"				// for parsing the 'dfLa' box
 #include "Utilities/ElectraBitstream.h"
 #include "Utils/ElectraBitstreamProcessorDefault.h"
 
@@ -101,8 +101,7 @@ public:
 	{
 	}
 
-	FElectraFlacDecoder(const TMap<FString, FVariant>& InOptions);
-
+	FElectraFlacDecoder(const Electra::FCodecTypeFormat& InCodecFormat, const TMap<FString, FVariant>& InAdditionalOptions);
 	virtual ~FElectraFlacDecoder();
 
 	IElectraDecoder::EType GetType() const override
@@ -165,12 +164,7 @@ private:
 		}
 	};
 
-	static constexpr uint32 Make4CC(const uint8 A, const uint8 B, const uint8 C, const uint8 D)
-	{
-		return (static_cast<uint32>(A) << 24) | (static_cast<uint32>(B) << 16) | (static_cast<uint32>(C) << 8) | static_cast<uint32>(D);
-	}
-
-	bool Parse_dfLa(FdfLaConfig& OutConfig, const TArray<uint8>& IndfLaBox, bool bFailOnError);
+	bool Parse_dfLa(FdfLaConfig& OutConfig, const TArray<uint8>& IndfLaBox, bool bFailOnError, bool bFullBox);
 
 	bool PostError(int32 ApiReturnValue, FString Message, int32 Code);
 
@@ -199,7 +193,6 @@ private:
 	FLAC__StreamDecoder* DecoderHandle = nullptr;
 	FCurrentInput CurrentInput;
 
-	uint32 Codec4CC = 0;
 	TSharedPtr<FElectraAudioDecoderOutputFlac_Common, ESPMode::ThreadSafe> CurrentOutput;
 	bool bFlushPending = false;
 
@@ -216,26 +209,21 @@ private:
 /*********************************************************************************************************************/
 /*********************************************************************************************************************/
 
-class FElectraCommonAudioFlacDecoderFactory : public IElectraCodecFactory, public IElectraCodecModularFeature, public TSharedFromThis<FElectraCommonAudioFlacDecoderFactory, ESPMode::ThreadSafe>
+class FElectraCommonAudioFlacDecoderFactory : public IElectraCodecFactory, public IElectraCodecFactory::IProviderInformation, public IElectraCodecModularFeature, public TSharedFromThis<FElectraCommonAudioFlacDecoderFactory, ESPMode::ThreadSafe>
 {
 public:
 	virtual ~FElectraCommonAudioFlacDecoderFactory()
 	{ }
 
+	FElectraCommonAudioFlacDecoderFactory()
+	{
+		LibName = ANSI_TO_TCHAR(FLAC__VENDOR_STRING);
+		LibVersion = ANSI_TO_TCHAR(FLAC__VERSION_STRING);
+	}
+
 	void GetListOfFactories(TArray<TWeakPtr<IElectraCodecFactory, ESPMode::ThreadSafe>>& OutCodecFactories) override
 	{
 		OutCodecFactories.Add(AsShared());
-	}
-
-	int32 SupportsFormat(TMap<FString, FVariant>& OutFormatInfo, const FString& InCodecFormat, bool bInEncoder, const TMap<FString, FVariant>& InOptions) const override
-	{
-		// Quick check if this is an ask for an encoder or for a 4CC we do not support.
-		if (bInEncoder || !Permitted4CCs.Contains(InCodecFormat))
-		{
-			return 0;
-		}
-		OutFormatInfo.Emplace(IElectraDecoderFormatInfo::HumanReadableFormatName, FVariant(FString(TEXT("Free Lossless Audio Codec (FLAC)"))));
-		return 5;
 	}
 
 	void GetConfigurationOptions(TMap<FString, FVariant>& OutOptions) const override
@@ -243,16 +231,45 @@ public:
 		FElectraFlacDecoder::GetConfigurationOptions(OutOptions);
 	}
 
-	TSharedPtr<IElectraDecoder, ESPMode::ThreadSafe> CreateDecoderForFormat(const FString& InCodecFormat, const TMap<FString, FVariant>& InOptions) override
+	int32 SupportsDecoding(TMap<FString, FVariant>& OutFormatInfo, const Electra::FCodecTypeFormat& InCodecFormat, const TMap<FString, FVariant>& InAdditionalOptions) const override
 	{
-		return MakeShared<FElectraFlacDecoder, ESPMode::ThreadSafe>(InOptions);
+		if (InCodecFormat.Type != Electra::FCodecTypeFormat::EType::Audio || !InCodecFormat.Properties.IsType<Electra::FCodecTypeFormat::FAudio>())
+		{
+			return 0;
+		}
+		if (!InCodecFormat.RFC6381.Equals(TEXT("flac"), ESearchCase::IgnoreCase))
+		{
+			return 0;
+		}
+		if (InCodecFormat.HumanReadableFormatInfo.IsEmpty())
+		{
+			OutFormatInfo.Emplace(IElectraDecoderFormatInfo::HumanReadableFormatName, FVariant(FString(TEXT("Free Lossless Audio Codec (FLAC)"))));
+		}
+		return 5;
 	}
 
+	TSharedPtr<IElectraDecoder, ESPMode::ThreadSafe> CreateDecoder(const Electra::FCodecTypeFormat& InCodecFormat, const TMap<FString, FVariant>& InAdditionalOptions) override
+	{
+		return InCodecFormat.Properties.IsType<Electra::FCodecTypeFormat::FAudio>() ? MakeShared<FElectraFlacDecoder, ESPMode::ThreadSafe>(InCodecFormat, InAdditionalOptions) : TSharedPtr<IElectraDecoder, ESPMode::ThreadSafe>();
+	}
+
+
+	const IProviderInformation& GetProviderInformation() const override
+	{ return *this; }
+	FString GetName() const override
+	{ return FString(TEXT("libFLAC")); }
+	FString GetVersion() const override
+	{ return LibVersion; }
+	FString GetImplementation() const override
+	{ return LibName; }
+	FString GetVendor() const override
+	{ return(FString()); }
+
+	FString LibName;
+	FString LibVersion;
 	static TSharedPtr<FElectraCommonAudioFlacDecoderFactory, ESPMode::ThreadSafe> Self;
-	static TArray<FString> Permitted4CCs;
 };
 TSharedPtr<FElectraCommonAudioFlacDecoderFactory, ESPMode::ThreadSafe> FElectraCommonAudioFlacDecoderFactory::Self;
-TArray<FString> FElectraCommonAudioFlacDecoderFactory::Permitted4CCs = { TEXT("fLaC") };
 
 /*********************************************************************************************************************/
 /*********************************************************************************************************************/
@@ -268,8 +285,6 @@ void FElectraMediaFlacDecoder::Startup()
 	FElectraCommonAudioFlacDecoderFactory::Self = MakeShared<FElectraCommonAudioFlacDecoderFactory, ESPMode::ThreadSafe>();
 	// Register as modular feature.
 	IModularFeatures::Get().RegisterModularFeature(IElectraCodecFactoryModule::GetModularFeatureName(), FElectraCommonAudioFlacDecoderFactory::Self.Get());
-
-	//const char* OpusVer = opus_get_version_string();
 }
 
 void FElectraMediaFlacDecoder::Shutdown()
@@ -287,9 +302,16 @@ TSharedPtr<IElectraCodecFactory, ESPMode::ThreadSafe> FElectraMediaFlacDecoder::
 /*********************************************************************************************************************/
 /*********************************************************************************************************************/
 
-FElectraFlacDecoder::FElectraFlacDecoder(const TMap<FString, FVariant>& InOptions)
+FElectraFlacDecoder::FElectraFlacDecoder(const Electra::FCodecTypeFormat& InCodecFormat, const TMap<FString, FVariant>& InAdditionalOptions)
 {
-	Codec4CC = (uint32)ElectraDecodersUtil::GetVariantValueSafeU64(InOptions, TEXT("codec_4cc"), 0);
+	if (InCodecFormat.DCR.Num())
+	{
+		bHaveParseddfLa = Parse_dfLa(DfLaConfig, InCodecFormat.DCR, false, false);
+	}
+	if (!bHaveParseddfLa && InCodecFormat.ExtraBoxes.Contains(MP4Utilities::MakeBoxAtom('d','f','L','a')))
+	{
+		bHaveParseddfLa = Parse_dfLa(DfLaConfig, InCodecFormat.ExtraBoxes[MP4Utilities::MakeBoxAtom('d','f','L','a')], false, true);
+	}
 }
 
 FElectraFlacDecoder::~FElectraFlacDecoder()
@@ -300,7 +322,7 @@ FElectraFlacDecoder::~FElectraFlacDecoder()
 	Close();
 }
 
-bool FElectraFlacDecoder::Parse_dfLa(FdfLaConfig& OutConfig, const TArray<uint8>& IndfLaBox, bool bFailOnError)
+bool FElectraFlacDecoder::Parse_dfLa(FdfLaConfig& OutConfig, const TArray<uint8>& IndfLaBox, bool bFailOnError, bool bFullBox)
 {
 	if (IndfLaBox.Num() == 0)
 	{
@@ -311,21 +333,24 @@ bool FElectraFlacDecoder::Parse_dfLa(FdfLaConfig& OutConfig, const TArray<uint8>
 		return !bFailOnError ? false : PostError(0, TEXT("Incomplete 'dfLa' box"), ERRCODE_INTERNAL_FAILED_TO_PARSE_CSD);
 	}
 
-	Electra::UtilitiesMP4::FMP4AtomReader rd(IndfLaBox);
+	MP4Utilities::FMP4AtomReader rd(IndfLaBox);
 	uint8 Value8 = 0;
-	rd.Read(Value8);		// Version
-	if (Value8 != 0)
+	if (bFullBox)
 	{
-		return !bFailOnError ? false : PostError(0, TEXT("Unsupported 'dfLa' box version"), ERRCODE_INTERNAL_FAILED_TO_PARSE_CSD);
-	}
-	uint64 Flags = 0;
-	rd.ReadAsNumber(Flags, 3);
-	if (Flags != 0)
-	{
-		return !bFailOnError ? false : PostError(0, TEXT("Unsupported 'dfLa' box flags"), ERRCODE_INTERNAL_FAILED_TO_PARSE_CSD);
+		rd.Read(Value8);		// Version
+		if (Value8 != 0)
+		{
+			return !bFailOnError ? false : PostError(0, TEXT("Unsupported 'dfLa' box version"), ERRCODE_INTERNAL_FAILED_TO_PARSE_CSD);
+		}
+		uint64 Flags = 0;
+		rd.ReadAsNumber(Flags, 3);
+		if (Flags != 0)
+		{
+			return !bFailOnError ? false : PostError(0, TEXT("Unsupported 'dfLa' box flags"), ERRCODE_INTERNAL_FAILED_TO_PARSE_CSD);
+		}
 	}
 
-	int32 LenToGo = IndfLaBox.Num() - 4;
+	int32 LenToGo = IndfLaBox.Num() - (bFullBox ? 4 : 0);
 	while(1)
 	{
 		if (LenToGo < 4)
@@ -444,9 +469,10 @@ IElectraDecoder::ECSDCompatibility FElectraFlacDecoder::IsCompatibleWith(const T
 	{
 		return IElectraDecoder::ECSDCompatibility::Compatible;
 	}
-	TArray<uint8> SidebandData = ElectraDecodersUtil::GetVariantValueUInt8Array(CSDAndAdditionalOptions, TEXT("csd"));
+	TArray<uint8> DCR = ElectraDecodersUtil::GetVariantValueUInt8Array(CSDAndAdditionalOptions, TEXT("dcr"));
+	TArray<uint8> CSD = ElectraDecodersUtil::GetVariantValueUInt8Array(CSDAndAdditionalOptions, TEXT("csd"));
 	FdfLaConfig cfg;
-	if (!Parse_dfLa(cfg, SidebandData, false))
+	if (!Parse_dfLa(cfg, DCR.Num() ? DCR : CSD, false, false))
 	{
 		return IElectraDecoder::ECSDCompatibility::DrainAndReset;
 	}
@@ -699,11 +725,18 @@ IElectraDecoder::EDecoderError FElectraFlacDecoder::DecodeAccessUnit(const FInpu
 		// Parse the codec specific information
 		if (!bHaveParseddfLa)
 		{
-			if (!Parse_dfLa(DfLaConfig, ElectraDecodersUtil::GetVariantValueUInt8Array(InAdditionalOptions, TEXT("$dfLa_box")), true))
+			if (InAdditionalOptions.Contains(TEXT("dcr")))
+			{
+				bHaveParseddfLa = Parse_dfLa(DfLaConfig, ElectraDecodersUtil::GetVariantValueUInt8Array(InAdditionalOptions, TEXT("dcr")), true, false);
+			}
+			if (!bHaveParseddfLa && InAdditionalOptions.Contains(TEXT("dfLa")))
+			{
+				bHaveParseddfLa = Parse_dfLa(DfLaConfig, ElectraDecodersUtil::GetVariantValueUInt8Array(InAdditionalOptions, TEXT("dfLa")), true, true);
+			}
+			if (!bHaveParseddfLa)
 			{
 				return IElectraDecoder::EDecoderError::Error;
 			}
-			bHaveParseddfLa = true;
 		}
 		// Set up the channel map accordingly.
 		if (!SetupChannelMap())

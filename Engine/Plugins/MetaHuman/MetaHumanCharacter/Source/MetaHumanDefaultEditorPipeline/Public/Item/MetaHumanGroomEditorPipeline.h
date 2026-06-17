@@ -29,17 +29,7 @@ class METAHUMANDEFAULTEDITORPIPELINE_API UMetaHumanGroomEditorPipeline : public 
 public:
 	UMetaHumanGroomEditorPipeline();
 
-	virtual void BuildItem(
-		const FMetaHumanPaletteItemPath& ItemPath,
-		TNotNull<const UMetaHumanWardrobeItem*> WardrobeItem,
-		const FInstancedStruct& BuildInput,
-		TArrayView<const FMetaHumanPinnedSlotSelection> SortedPinnedSlotSelections,
-		TArrayView<const FMetaHumanPaletteItemPath> SortedItemsToExclude,
-		FMetaHumanPaletteBuildCacheEntry& BuildCache,
-		EMetaHumanCharacterPaletteBuildQuality Quality,
-		ITargetPlatform* TargetPlatform,
-		TNotNull<UObject*> OuterForGeneratedObjects,
-		const FOnBuildComplete& OnComplete) const override;
+	virtual UE::Tasks::TTask<FMetaHumanPaletteBuiltData> BuildItem(const FBuildItemParams& Params) const override;
 
 	virtual TNotNull<const UMetaHumanCharacterEditorPipelineSpecification*> GetSpecification() const override;
 

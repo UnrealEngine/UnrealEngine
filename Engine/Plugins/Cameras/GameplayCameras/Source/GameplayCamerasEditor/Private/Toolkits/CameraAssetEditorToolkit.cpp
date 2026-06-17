@@ -11,7 +11,9 @@
 #include "Core/CameraAsset.h"
 #include "Core/CameraDirector.h"
 #include "Core/CameraRigAsset.h"
+#include "Editor.h"
 #include "Editors/ObjectTreeGraphConfig.h"
+#include "Editors/SCameraAssetInterfaceParametersPanel.h"
 #include "Editors/SFindInObjectTreeGraph.h"
 #include "FileHelpers.h"
 #include "Framework/Docking/LayoutExtender.h"
@@ -47,6 +49,7 @@ namespace UE::Cameras
 
 const FName FCameraAssetEditorToolkit::SearchTabId(TEXT("CameraAssetEditor_Search"));
 const FName FCameraAssetEditorToolkit::MessagesTabId(TEXT("CameraAssetEditor_Messages"));
+const FName FCameraAssetEditorToolkit::InterfaceParametersTabId(TEXT("CameraAssetEditor_InterfaceParameters"));
 
 FCameraAssetEditorToolkit::FCameraAssetEditorToolkit(UCameraAssetEditor* InOwningAssetEditor)
 	: FAssetEditorModeManagerToolkit(InOwningAssetEditor)
@@ -59,6 +62,7 @@ FCameraAssetEditorToolkit::FCameraAssetEditorToolkit(UCameraAssetEditor* InOwnin
 
 	StandardLayout->AddBottomTab(SearchTabId);
 	StandardLayout->AddBottomTab(MessagesTabId);
+	StandardLayout->AddLeftTab(InterfaceParametersTabId, ETabState::OpenedTab);
 
 	TSharedPtr<FLayoutExtender> NewLayoutExtender = MakeShared<FLayoutExtender>();
 	{
@@ -71,12 +75,26 @@ FCameraAssetEditorToolkit::FCameraAssetEditorToolkit(UCameraAssetEditor* InOwnin
 				FStandardToolkitLayout::BottomStackExtensionId,
 				ELayoutExtensionPosition::After,
 				FTabManager::FTab(MessagesTabId, ETabState::ClosedTab));
+
+		NewLayoutExtender->ExtendStack(
+				FStandardToolkitLayout::LeftStackExtensionId,
+				ELayoutExtensionPosition::Above,
+				FTabManager::FTab(InterfaceParametersTabId, ETabState::OpenedTab));
 	}
 	LayoutExtenders.Add(NewLayoutExtender);
+
+	if (GEditor)
+	{
+		GEditor->RegisterForUndo(this);
+	}
 }
 
 FCameraAssetEditorToolkit::~FCameraAssetEditorToolkit()
 {
+	if (GEditor)
+	{
+		GEditor->UnregisterForUndo(this);
+	}
 }
 
 void FCameraAssetEditorToolkit::AddReferencedObjects(FReferenceCollector& Collector)
@@ -105,6 +123,11 @@ void FCameraAssetEditorToolkit::RegisterTabSpawners(const TSharedRef<FTabManager
 		.SetDisplayName(LOCTEXT("Messages", "Messages"))
 		.SetGroup(AssetEditorTabsCategory.ToSharedRef())
 		.SetIcon(FSlateIcon(CamerasStyleSetName, "CameraAssetEditor.Tabs.Messages"));
+
+	InTabManager->RegisterTabSpawner(InterfaceParametersTabId, FOnSpawnTab::CreateSP(this, &FCameraAssetEditorToolkit::SpawnTab_InterfaceParameters))
+		.SetDisplayName(LOCTEXT("InterfaceParameters", "Interface Parameters"))
+		.SetGroup(AssetEditorTabsCategory.ToSharedRef())
+		.SetIcon(FSlateIcon(CamerasStyleSetName, "CameraRigAssetEditor.Tabs.InterfaceParameters"));
 }
 
 TSharedRef<SDockTab> FCameraAssetEditorToolkit::SpawnTab_Search(const FSpawnTabArgs& Args)
@@ -129,6 +152,17 @@ TSharedRef<SDockTab> FCameraAssetEditorToolkit::SpawnTab_Messages(const FSpawnTa
 	return MessagesTab.ToSharedRef();
 }
 
+TSharedRef<SDockTab> FCameraAssetEditorToolkit::SpawnTab_InterfaceParameters(const FSpawnTabArgs& Args)
+{
+	TSharedPtr<SDockTab> InterfaceParametersTab = SNew(SDockTab)
+		.Label(LOCTEXT("InterfaceParametersTabTitle", "Parameters"))
+		[
+			InterfaceParametersPanel.ToSharedRef()
+		];
+
+	return InterfaceParametersTab.ToSharedRef();
+}
+
 void FCameraAssetEditorToolkit::UnregisterTabSpawners(const TSharedRef<FTabManager>& InTabManager)
 {
 	// Skip FBaseAssetToolkit here because we don't want a viewport tab.
@@ -136,6 +170,7 @@ void FCameraAssetEditorToolkit::UnregisterTabSpawners(const TSharedRef<FTabManag
 
 	InTabManager->UnregisterTabSpawner(SearchTabId);
 	InTabManager->UnregisterTabSpawner(MessagesTabId);
+	InTabManager->UnregisterTabSpawner(InterfaceParametersTabId);
 }
 
 void FCameraAssetEditorToolkit::CreateWidgets()
@@ -153,8 +188,12 @@ void FCameraAssetEditorToolkit::CreateWidgets()
 
 	// Create the search panel.
 	SearchWidget = SNew(SFindInObjectTreeGraph)
-		.OnGetRootObjectsToSearch(this, &FCameraAssetEditorToolkit::OnGetRootObjectsToSearch)
-		.OnJumpToObjectRequested(this, &FCameraAssetEditorToolkit::OnJumpToObject);
+		.OnGetGraphsToSearch(this, &FCameraAssetEditorToolkit::OnGetGraphsToSearch)
+		.OnJumpToNodeRequested(this, &FCameraAssetEditorToolkit::OnJumpToNode);
+
+	// Create the interface parameters panel.
+	InterfaceParametersPanel = SNew(SCameraAssetInterfaceParametersPanel, this);
+	InterfaceParametersPanel->OnInterfaceParameterSelected().AddSP(this, &FCameraAssetEditorToolkit::OnInterfaceParameterSelected);
 
 	// Create the message log.
 	BuildLogToolkit->Initialize("CameraAssetBuildMessages");
@@ -266,6 +305,20 @@ void FCameraAssetEditorToolkit::PostInitAssetEditor()
 
 	BuildLogToolkit->OnRequestJumpToObject().BindSP(this, &FCameraAssetEditorToolkit::OnJumpToObject);
 
+	ToolkitCommands->MapAction(
+			Commands.RenameInterfaceParameter,
+			FExecuteAction::CreateSPLambda(this, [this]()
+				{
+					InterfaceParametersPanel->RenameSelectedParameter();
+				}));
+
+	ToolkitCommands->MapAction(
+			Commands.DeleteInterfaceParameter,
+			FExecuteAction::CreateSPLambda(this, [this]()
+				{
+					InterfaceParametersPanel->DeleteSelectedParameter();
+				}));
+
 	IGameplayCamerasModule& GameplayCamerasModule = IGameplayCamerasModule::Get();
 	LiveEditManager = GameplayCamerasModule.GetLiveEditManager();
 
@@ -274,6 +327,11 @@ void FCameraAssetEditorToolkit::PostInitAssetEditor()
 	SetEditorMode(InitialModeName);
 
 	UpgradeLegacyCameraAssets();
+
+	// If the asset predates the FCameraAssetInterface, upgrade it. We don't mark it as modified in this case.
+	// We either let the user modify the asset and save it, or we'll re-upgrade it next time if needed again.
+	// This prevents prompting the user to save changes they don't know about.
+	FCameraAssetBuilder::BuildDefaultInterfaceIfNeeded(CameraAsset);
 }
 
 TSharedPtr<FAssetEditorMode> FCameraAssetEditorToolkit::CreateCameraDirectorAssetEditorMode()
@@ -353,10 +411,9 @@ void FCameraAssetEditorToolkit::OnBuild()
 		return;
 	}
 
-	FCameraDirectorRigUsageInfo UsageInfo;
-
 	FCameraBuildLog BuildLog;
-	FCameraAssetBuilder Builder(BuildLog);
+	FCameraBuildContext BuildContext(BuildLog, ECameraBuildReason::UserAction);
+	FCameraAssetBuilder Builder(BuildContext);
 	Builder.BuildCamera(CameraAsset);
 	
 	BuildLogToolkit->PopulateMessageListing(BuildLog);
@@ -366,14 +423,20 @@ void FCameraAssetEditorToolkit::OnBuild()
 		TabManager->TryInvokeTab(MessagesTabId);
 	}
 
-	for (UCameraRigAsset* CameraRigAsset : UsageInfo.CameraRigs)
-	{
-		FCameraRigPackages BuiltPackages;
-		CameraRigAsset->GatherPackages(BuiltPackages);
+	DetailsView->RequestForceRefresh();
 
-		for (const UPackage* BuiltPackage : BuiltPackages)
+	TConstArrayView<UObject*> BuiltObjects = Builder.GetBuiltReferencedAssets();
+	for (UObject* BuiltObject : BuiltObjects)
+	{
+		if (UCameraRigAsset* CameraRigAsset = Cast<UCameraRigAsset>(BuiltObject))
 		{
-			LiveEditManager->NotifyPostBuildAsset(BuiltPackage);
+			FCameraRigPackages BuiltPackages;
+			CameraRigAsset->GatherPackages(BuiltPackages);
+
+			for (const UPackage* BuiltPackage : BuiltPackages)
+			{
+				LiveEditManager->NotifyPostBuildAsset(BuiltPackage);
+			}
 		}
 	}
 
@@ -389,11 +452,20 @@ void FCameraAssetEditorToolkit::OnFindInCamera()
 	SearchWidget->FocusSearchEditBox();
 }
 
-void FCameraAssetEditorToolkit::OnGetRootObjectsToSearch(TArray<FFindInObjectTreeGraphSource>& OutSources)
+void FCameraAssetEditorToolkit::OnGetGraphsToSearch(TArray<FFindInObjectTreeGraphSource>& OutSources)
 {
 	TSharedPtr<FCameraSharedTransitionsAssetEditorMode> SharedTransitionsMode = GetTypedEditorMode<FCameraSharedTransitionsAssetEditorMode>(
 			FCameraSharedTransitionsAssetEditorMode::ModeName);
-	SharedTransitionsMode->OnGetRootObjectsToSearch(OutSources);
+	SharedTransitionsMode->OnGetGraphsToSearch(OutSources);
+}
+
+void FCameraAssetEditorToolkit::OnJumpToNode(UEdGraphNode* Node, FName PinName)
+{
+	// We only have one graph, the shared transition graph, so go there directly.
+	TSharedPtr<FCameraSharedTransitionsAssetEditorMode> SharedTransitionsMode = GetTypedEditorMode<FCameraSharedTransitionsAssetEditorMode>(
+			FCameraSharedTransitionsAssetEditorMode::ModeName);
+	SetEditorMode(FCameraSharedTransitionsAssetEditorMode::ModeName);
+	SharedTransitionsMode->JumpToNode(Node, PinName);
 }
 
 void FCameraAssetEditorToolkit::OnJumpToObject(UObject* Object)
@@ -447,6 +519,21 @@ void FCameraAssetEditorToolkit::OnJumpToObject(UObject* Object, FName PropertyNa
 	}
 }
 
+void FCameraAssetEditorToolkit::OnInterfaceParameterSelected(UCameraAssetInterfaceParameter* InterfaceParameter)
+{
+	DetailsView->SetObject(InterfaceParameter);
+}
+
+void FCameraAssetEditorToolkit::PostUndo(bool bSuccess)
+{
+	InterfaceParametersPanel->RequestListRefresh();
+}
+
+void FCameraAssetEditorToolkit::PostRedo(bool bSuccess)
+{
+	InterfaceParametersPanel->RequestListRefresh();
+}
+
 FText FCameraAssetEditorToolkit::GetBaseToolkitName() const
 {
 	return LOCTEXT("AppLabel", "Camera Asset");
@@ -465,7 +552,7 @@ FString FCameraAssetEditorToolkit::GetWorldCentricTabPrefix() const
 
 FLinearColor FCameraAssetEditorToolkit::GetWorldCentricTabColorScale() const
 {
-	return FLinearColor(0.7, 0.0f, 0.0f, 0.5f);
+	return FLinearColor(0.7f, 0.0f, 0.0f, 0.5f);
 }
 
 void FCameraAssetEditorToolkit::UpgradeLegacyCameraAssets()

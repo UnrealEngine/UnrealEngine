@@ -28,6 +28,7 @@ USTRUCT()
 struct FSyncGroupGraphInstanceComponent : public FUAFGraphInstanceComponent
 {
 	GENERATED_BODY()
+	DECLARE_UAF_ASSET_INSTANCE_COMPONENT()
 
 	// Defaulted constructors/copy-operators in cpp so fwd decls of members can work
 	FSyncGroupGraphInstanceComponent();

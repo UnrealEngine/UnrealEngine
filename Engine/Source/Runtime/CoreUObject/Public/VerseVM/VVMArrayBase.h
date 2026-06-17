@@ -4,6 +4,7 @@
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
+#include "AutoRTFM.h"
 #include "Containers/StringView.h"
 #include "Containers/Utf8String.h"
 #include "Misc/Optional.h"
@@ -32,6 +33,23 @@ enum class EArrayType : uint8
 	Char8,
 	Char32
 };
+
+inline const char* ArrayTypeToString(EArrayType ArrayType)
+{
+	switch (ArrayType)
+	{
+		case EArrayType::None:
+			return "None";
+		case EArrayType::VValue:
+			return "VValue";
+		case EArrayType::Int32:
+			return "Int32";
+		case EArrayType::Char8:
+			return "Char8";
+		case EArrayType::Char32:
+			return "Char32";
+	}
+}
 
 inline bool IsNullTerminatedString(EArrayType Type)
 {
@@ -72,7 +90,7 @@ struct VBuffer : TAux<void>
 
 	VBuffer() = default;
 
-	VBuffer(FAllocationContext Context, uint32 NumValues, uint32 Capacity, EArrayType Type)
+	AUTORTFM_DISABLE VBuffer(FAllocationContext Context, uint32 NumValues, uint32 Capacity, EArrayType Type)
 	{
 		V_DIE_IF(Type == EArrayType::None);
 		V_DIE_UNLESS(Capacity >= NumValues);
@@ -81,7 +99,7 @@ struct VBuffer : TAux<void>
 		uint32 AllocationCapacity = Capacity + (IsNullTerminatedString(Type) ? 1 : 0);
 		V_DIE_UNLESS(AllocationCapacity > 0);
 
-		Ptr = Context.AllocateAuxCell(sizeof(Header) + ByteLength(Type) * AllocationCapacity);
+		Ptr = Context.AllocateAuxCell(sizeof(Header) + ::Verse::ByteLength(Type) * AllocationCapacity);
 		new (GetHeader()) Header{NumValues, Capacity, Type};
 
 		if (IsNullTerminatedString(Type))
@@ -138,38 +156,66 @@ struct VBuffer : TAux<void>
 		return 0;
 	}
 
-	void SetNullTerminator()
+	size_t ByteLength() const
 	{
-		SetChar(Num(), static_cast<UTF8CHAR>(0));
+		return Num() * ::Verse::ByteLength(GetArrayType());
 	}
 
-	template <bool bTransactional>
-	void SetVValue(FAllocationContext Context, uint32 Index, VValue Value)
+	template <EWriteMode WriteMode = EWriteMode::Default>
+	void SetNullTerminator()
 	{
-		checkSlow(GetArrayType() == EArrayType::VValue);
-		if constexpr (bTransactional)
-		{
-			GetData<TWriteBarrier<VValue>>()[Index].SetTransactionally(Context, Value);
-		}
-		else
-		{
-			new (&GetData<TWriteBarrier<VValue>>()[Index]) TWriteBarrier<VValue>(Context, Value);
-		}
+		SetChar<WriteMode>(Num(), static_cast<UTF8CHAR>(0));
 	}
+
+	template <EWriteMode WriteMode = EWriteMode::Default>
+	void SetVValue(FAllocationContext, uint32 Index, VValue);
+
+	template <EWriteMode WriteMode = EWriteMode::Default>
 	void SetInt32(uint32 Index, int32 Value)
 	{
 		checkSlow(GetArrayType() == EArrayType::Int32);
-		GetData<int32>()[Index] = Value;
+		int32& Element = GetData<int32>()[Index];
+		if (IsTransactional<WriteMode>())
+		{
+			AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
+			AutoRTFM::Assign(Element, Value);
+		}
+		else
+		{
+			Element = Value;
+		}
 	}
+
+	template <EWriteMode WriteMode = EWriteMode::Default>
 	void SetChar(uint32 Index, UTF8CHAR Value)
 	{
 		checkSlow(GetArrayType() == EArrayType::Char8);
-		GetData<UTF8CHAR>()[Index] = Value;
+		UTF8CHAR& Element = GetData<UTF8CHAR>()[Index];
+		if (IsTransactional<WriteMode>())
+		{
+			AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
+			AutoRTFM::Assign(Element, Value);
+		}
+		else
+		{
+			Element = Value;
+		}
 	}
+
+	template <EWriteMode WriteMode>
 	void SetChar32(uint32 Index, UTF32CHAR Value)
 	{
 		checkSlow(GetArrayType() == EArrayType::Char32);
-		GetData<UTF32CHAR>()[Index] = Value;
+		UTF32CHAR& Element = GetData<UTF32CHAR>()[Index];
+		if (IsTransactional<WriteMode>())
+		{
+			AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
+			AutoRTFM::Assign(Element, Value);
+		}
+		else
+		{
+			Element = Value;
+		}
 	}
 
 	template <typename T = void>
@@ -188,23 +234,17 @@ struct VArrayBase : VHeapValue
 protected:
 	TWriteBarrier<VBuffer> Buffer;
 
-	template <bool bTransactional = false>
+	template <EWriteMode WriteMode = EWriteMode::Default>
 	void SetBufferWithoutStoreBarrier(FAllocationContext Context, VBuffer NewBuffer)
 	{
-		if constexpr (bTransactional)
-		{
-			reinterpret_cast<TWriteBarrier<TAux<void>>&>(Buffer).SetTransactionally(Context, NewBuffer);
-		}
-		else
-		{
-			Buffer.Set(Context, NewBuffer);
-		}
+		Buffer.Set<WriteMode>(Context, NewBuffer);
 	}
-	template <bool bTransactional = false>
+
+	template <EWriteMode WriteMode = EWriteMode::Default>
 	void SetBufferWithStoreBarrier(FAllocationContext Context, VBuffer NewBuffer)
 	{
 		StoreStoreFence();
-		SetBufferWithoutStoreBarrier<bTransactional>(Context, NewBuffer);
+		SetBufferWithoutStoreBarrier<WriteMode>(Context, NewBuffer);
 	}
 
 	static EArrayType DetermineArrayType(VValue Value)
@@ -253,6 +293,13 @@ protected:
 		if (ArrayType != EArrayType::None && Capacity)
 		{
 			SetBufferWithoutStoreBarrier(Context, VBuffer(Context, NumValues, Capacity, ArrayType));
+
+			if (ArrayType == EArrayType::VValue)
+			{
+				// If the caller gives up before initializing all NumValues elements, the buffer must remain legible to the GC.
+				// If this becomes a performance problem, we could allow callers to opt into handling the cleanup themselves.
+				FMemory::Memzero(GetData(), ByteLength());
+			}
 		}
 		else
 		{
@@ -328,13 +375,11 @@ protected:
 		}
 	}
 
+	template <EWriteMode WriteMode = EWriteMode::Default>
 	void SetNullTerminator()
 	{
-		Buffer.Get().SetNullTerminator();
+		Buffer.Get().SetNullTerminator<WriteMode>();
 	}
-
-	template <bool bTransactional = false>
-	void ConvertDataToVValues(FAllocationContext Context, uint32 NewCapacity);
 
 public:
 	uint32 Num() const { return Buffer.Get().Num(); }
@@ -344,29 +389,38 @@ public:
 	VValue GetValue(uint32 Index);
 	const VValue GetValue(uint32 Index) const;
 
-protected:
-	template <bool bTransactional>
-	void SetValueImpl(FAllocationContext Context, uint32 Index, VValue Value);
+	template <EWriteMode WriteMode = EWriteMode::Default>
+	AUTORTFM_DISABLE void ConvertDataToVValues(FAllocationContext Context, uint32 NewCapacity);
 
-public:
-	void SetValue(FAllocationContext Context, uint32 Index, VValue Value);
-	void SetValueTransactionally(FAllocationContext Context, uint32 Index, VValue Value);
-	template <bool bTransactional = false>
+	template <EWriteMode WriteMode = EWriteMode::Default>
+	AUTORTFM_DISABLE void ConvertDataToVValues(FAllocationContext Context)
+	{
+		ConvertDataToVValues<WriteMode>(Context, Capacity() ? Capacity() : 4);
+	}
+
+	template <EWriteMode WriteMode = EWriteMode::NonTransactional>
+	AUTORTFM_DISABLE void SetValue(FAllocationContext, uint32 Index, VValue);
+	AUTORTFM_DISABLE void SetValue(FAllocationContext Context, uint32 Index, VValue Value);
+	AUTORTFM_DISABLE void SetValueTransactionally(FAllocationContext Context, uint32 Index, VValue Value);
+	template <EWriteMode WriteMode = EWriteMode::Default>
 	void SetVValue(FAllocationContext Context, uint32 Index, VValue Value)
 	{
-		Buffer.Get().SetVValue<bTransactional>(Context, Index, Value);
+		Buffer.Get().SetVValue<WriteMode>(Context, Index, Value);
 	}
+	template <EWriteMode WriteMode = EWriteMode::Default>
 	void SetInt32(uint32 Index, int32 Value)
 	{
-		Buffer.Get().SetInt32(Index, Value);
+		Buffer.Get().SetInt32<WriteMode>(Index, Value);
 	}
+	template <EWriteMode WriteMode = EWriteMode::Default>
 	void SetChar(uint32 Index, UTF8CHAR Value)
 	{
-		Buffer.Get().SetChar(Index, Value);
+		Buffer.Get().SetChar<WriteMode>(Index, Value);
 	}
+	template <EWriteMode WriteMode = EWriteMode::Default>
 	void SetChar32(uint32 Index, UTF32CHAR Value)
 	{
-		Buffer.Get().SetChar32(Index, Value);
+		Buffer.Get().SetChar32<WriteMode>(Index, Value);
 	}
 
 	void* GetData() { return Buffer.Get().GetData(); };
@@ -379,23 +433,25 @@ public:
 
 	EArrayType GetArrayType() const { return Buffer.Get().GetArrayType(); }
 
-	size_t ByteLength() const
-	{
-		return Num() * ::Verse::ByteLength(GetArrayType());
-	}
+	size_t ByteLength() const { return Buffer.Get().ByteLength(); }
 
 	TOptional<FUtf8String> AsOptionalUtf8String() const
 	{
 		if (GetArrayType() == EArrayType::None || GetArrayType() == EArrayType::VValue)
 		{
-			FUtf8String String = FUtf8String::ConstructWithSlack(UTF8TEXT(""), Num());
-			for (uint32 Index = 0, End = Num(); Index < End; ++Index)
+			uint32 Len = Num();
+			FUtf8String String;
+			String.Reserve(Len);
+			for (uint32 Index = 0; Index < Len; ++Index)
 			{
-				if (!GetValue(Index).IsChar())
+				if (VValue Value = GetValue(Index); LIKELY(Value.IsChar()))
+				{
+					String.AppendChar(Value.AsChar());
+				}
+				else
 				{
 					return {};
 				}
-				String[Index] = GetValue(Index).AsChar();
 			}
 			return String;
 		}
@@ -415,7 +471,7 @@ public:
 		V_DIE("Couldn't convert Array to String!");
 	}
 
-	FUtf8StringView AsStringView() const
+	TOptional<FUtf8StringView> AsOptionalStringView() const
 	{
 		if (GetArrayType() == EArrayType::None)
 		{
@@ -425,7 +481,16 @@ public:
 		{
 			return FUtf8StringView(GetData<UTF8CHAR>(), Num());
 		}
-		V_DIE("Couldn't convert Array to String!");
+		return {};
+	}
+
+	FUtf8StringView AsStringView() const
+	{
+		if (TOptional<FUtf8StringView> View = AsOptionalStringView())
+		{
+			return *View;
+		}
+		V_DIE("Couldn't convert Array to StringView!");
 	}
 
 	bool Equals(const FUtf8StringView String) const
@@ -449,20 +514,22 @@ public:
 		return false;
 	}
 
-	COREUOBJECT_API ECompares EqualImpl(FAllocationContext Context, VCell* Other, const TFunction<void(::Verse::VValue, ::Verse::VValue)>& HandlePlaceholder);
+	AUTORTFM_DISABLE COREUOBJECT_API ECompares EqualImpl(FAllocationContext Context, VCell* Other, const TFunction<void(::Verse::VValue, ::Verse::VValue)>& HandlePlaceholder);
 
 	COREUOBJECT_API uint32 GetTypeHashImpl();
 
-	COREUOBJECT_API VValue MeltImpl(FAllocationContext Context);
+	AUTORTFM_DISABLE COREUOBJECT_API VValue MeltImpl(FAllocationContext Context);
 
 	void VisitMembersImpl(FAllocationContext Context, FDebuggerVisitor& Visitor);
 
-	COREUOBJECT_API void AppendToStringImpl(FAllocationContext Context, FUtf8StringBuilderBase& Builder, EValueStringFormat Format, TSet<const void*>& VisitedObjects, uint32 RecursionDepth);
-	COREUOBJECT_API TSharedPtr<FJsonValue> ToJSONImpl(FRunningContext Context, EValueJSONFormat Format, TMap<const void*, EVisitState>& VisitedObjects, const VerseVMToJsonCallback& Callback, uint32 RecursionDepth, FJsonObject* Defs);
+	AUTORTFM_DISABLE COREUOBJECT_API void AppendToStringImpl(FAllocationContext Context, FUtf8StringBuilderBase& Builder, EValueStringFormat Format, TSet<const void*>& VisitedObjects, uint32 RecursionDepth);
+	AUTORTFM_DISABLE COREUOBJECT_API TSharedPtr<FJsonValue> ToJSONImpl(FRunningContext, EValueJSONFormat, TMap<const void*, EVisitState>& VisitedObjects, FToJsonCallback, uint32 RecursionDepth, FJsonObject* Defs);
 
 	template <typename ArrayType>
-	static void SerializeLayoutImpl(FAllocationContext Context, ArrayType*& This, FStructuredArchiveVisitor& Visitor);
-	void SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor);
+	AUTORTFM_DISABLE static void SerializeLayoutImpl(FAllocationContext Context, ArrayType*& This, FStructuredArchiveVisitor& Visitor);
+	AUTORTFM_DISABLE void SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor);
+
+	static constexpr bool InstancedCell = true;
 
 	// C++ ranged-based iteration
 	class FConstIterator

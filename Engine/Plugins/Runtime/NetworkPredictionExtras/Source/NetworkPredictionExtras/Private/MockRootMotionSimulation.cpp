@@ -82,7 +82,7 @@ void FMockRootMotionSimulation::SimulationTick(const FNetSimTimeStep& TimeStep, 
 		DeltaWorldTransform = FTransform(DeltaWorldRotation, DeltaWorldTranslation);
 
 		/*
-		UE_LOG(LogRootMotion, Log,  TEXT("ConvertLocalRootMotionToWorld LocalT: %s, LocalR: %s, WorldT: %s, WorldR: %s."),
+		UE_LOGF(LogRootMotion, Log,  "ConvertLocalRootMotionToWorld LocalT: %ls, LocalR: %ls, WorldT: %ls, WorldR: %ls.",
 			*InTransform.GetTranslation().ToCompactString(), *InTransform.GetRotation().Rotator().ToCompactString(),
 			*DeltaWorldTransform.GetTranslation().ToCompactString(), *DeltaWorldTransform.GetRotation().Rotator().ToCompactString());
 			*/		

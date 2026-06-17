@@ -12,6 +12,8 @@
 
 #include "SkyAtmosphereComponent.generated.h"
 
+DECLARE_LOG_CATEGORY_EXTERN(LogSkyAtmosphereComponent, Log, All)
+
 
 class FSkyAtmosphereSceneProxy;
 

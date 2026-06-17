@@ -11,6 +11,7 @@
 #include "CollisionQueryFilterCallbackCore.h"
 #include "PhysicsInterfaceTypesCore.h"
 #include "PhysicsInterfaceUtilsCore.h"
+#include "SceneQueryCommonParams.h"
 
 #include <type_traits>
 
@@ -45,41 +46,58 @@ struct TSQVisitor : public Chaos::ISpatialVisitor<TPayload, Chaos::FReal>
 	using FAABB3 = Chaos::FAABB3;
 	using FVec3 = Chaos::FVec3;
 	TSQVisitor(const FVector& InStartPoint, const FVector& InDir, ChaosInterface::FSQHitBuffer<THitType>& InHitBuffer, EHitFlags InOutputFlags,
-		const ChaosInterface::FQueryFilterData& InQueryFilterData, ICollisionQueryFilterCallbackBase& InQueryCallback, const ChaosInterface::FQueryDebugParams& InDebugParams)
+		const ChaosInterface::FSceneQueryCommonParams& InCommonParams)
 		: StartPoint(InStartPoint)
 		, Dir(InDir)
 		, OutputFlags(InOutputFlags)
 		, bAnyHit(false)
-		, DebugParams(InDebugParams)
+		, DebugParams(InCommonParams.DebugParams)
 		, HitFaceNormal(Chaos::FVec3::ZeroVector)
 		, HitBuffer(InHitBuffer)
-		, QueryFilterData(InQueryFilterData)
-		, QueryFilterDataConcrete(C2UFilterData(QueryFilterData.data))
-		, QueryCallback(InQueryCallback)
+		, QueryFlags(InCommonParams.Flags)
+		, QueryFilterData(InCommonParams.FilterData)
+		, QueryCallback(InCommonParams.GetQueryCallback())
 		, QueryCenter(StartTM.GetLocation())
 	{
 		QueryGeomWorldBounds = FAABB3(QueryCenter, QueryCenter);
-		bAnyHit = QueryFilterData.flags & FChaosQueryFlag::eANY_HIT;
+		bAnyHit = QueryFlags & FChaosQueryFlag::eANY_HIT;
 	}
 
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	UE_DEPRECATED(5.8, "Use the overload that takes a ChaosInterface::FSceneQueryCommonParams instead")
+	TSQVisitor(const FVector& InStartPoint, const FVector& InDir, ChaosInterface::FSQHitBuffer<THitType>& InHitBuffer, EHitFlags InOutputFlags,
+		const ChaosInterface::FQueryFilterData& InQueryFilterData, ICollisionQueryFilterCallbackBase& InQueryCallback, const ChaosInterface::FQueryDebugParams& InDebugParams)
+		: TSQVisitor(InStartPoint, InDir, InHitBuffer, InOutputFlags, ChaosInterface::FSceneQueryCommonParams(InQueryCallback, InQueryFilterData, InDebugParams))
+	{
+	}
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 	TSQVisitor(const FTransform& InStartTM, const FVector& InDir, ChaosInterface::FSQHitBuffer<THitType>& InHitBuffer, EHitFlags InOutputFlags,
-		const ChaosInterface::FQueryFilterData& InQueryFilterData, ICollisionQueryFilterCallbackBase& InQueryCallback, const QueryGeometryType& InQueryGeom, const FAABB3& InQueryGeomWorldBounds, const ChaosInterface::FQueryDebugParams& InDebugParams)
+		const QueryGeometryType& InQueryGeom, const FAABB3& InQueryGeomWorldBounds, const ChaosInterface::FSceneQueryCommonParams& InCommonParams)
 		: Dir(InDir)
 		, OutputFlags(InOutputFlags)
 		, bAnyHit(false)
-		, DebugParams(InDebugParams)
+		, DebugParams(InCommonParams.DebugParams)
 		, HitFaceNormal(Chaos::FVec3::ZeroVector)
 		, HitBuffer(InHitBuffer)
-		, QueryFilterData(InQueryFilterData)
-		, QueryFilterDataConcrete(C2UFilterData(QueryFilterData.data))
+		, QueryFlags(InCommonParams.Flags)
+		, QueryFilterData(InCommonParams.FilterData)
 		, QueryGeom(&InQueryGeom)
-		, QueryCallback(InQueryCallback)
+		, QueryCallback(InCommonParams.GetQueryCallback())
 		, StartTM(InStartTM)
 		, QueryGeomWorldBounds(InQueryGeomWorldBounds)
 		, QueryCenter(InQueryGeomWorldBounds.Center())
 	{
-		bAnyHit = QueryFilterData.flags & FChaosQueryFlag::eANY_HIT;
+		bAnyHit = QueryFlags & FChaosQueryFlag::eANY_HIT;
 		//todo: check THitType is sweep
+	}
+
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	UE_DEPRECATED(5.8, "Use the overload that takes a ChaosInterface::FSceneQueryCommonParams instead")
+	TSQVisitor(const FTransform& InStartTM, const FVector& InDir, ChaosInterface::FSQHitBuffer<THitType>& InHitBuffer, EHitFlags InOutputFlags,
+		const ChaosInterface::FQueryFilterData& InQueryFilterData, ICollisionQueryFilterCallbackBase& InQueryCallback, const QueryGeometryType& InQueryGeom, const FAABB3& InQueryGeomWorldBounds, const ChaosInterface::FQueryDebugParams& InDebugParams)
+		: TSQVisitor(InStartTM, InDir, InHitBuffer, InOutputFlags, InQueryGeom, InQueryGeomWorldBounds, ChaosInterface::FSceneQueryCommonParams(InQueryCallback, InQueryFilterData, InDebugParams))
+	{
 	}
 
 	UE_DEPRECATED(5.8, "Use the overload that takes the QueryGeomWorldBounds")
@@ -88,23 +106,32 @@ struct TSQVisitor : public Chaos::ISpatialVisitor<TPayload, Chaos::FReal>
 		: TSQVisitor(InStartTM, InDir, InHitBuffer, InOutputFlags, InQueryFilterData, InQueryCallback, InQueryGeom, InQueryGeom.CalculateTransformedBounds(InStartTM), InDebugParams)
 	{
 	}
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	TSQVisitor(const FTransform& InWorldTM, ChaosInterface::FSQHitBuffer<THitType>& InHitBuffer,
-		const ChaosInterface::FQueryFilterData& InQueryFilterData, ICollisionQueryFilterCallbackBase& InQueryCallback, const QueryGeometryType& InQueryGeom, const FAABB3& InQueryGeomWorldBounds, const ChaosInterface::FQueryDebugParams& InDebugParams)
+		const QueryGeometryType& InQueryGeom, const FAABB3& InQueryGeomWorldBounds, const ChaosInterface::FSceneQueryCommonParams& InCommonParams)
 		: bAnyHit(false)
-		, DebugParams(InDebugParams)
+		, DebugParams(InCommonParams.DebugParams)
 		, HitFaceNormal(Chaos::FVec3::ZeroVector)
 		, HitBuffer(InHitBuffer)
-		, QueryFilterData(InQueryFilterData)
-		, QueryFilterDataConcrete(C2UFilterData(QueryFilterData.data))
+		, QueryFlags(InCommonParams.Flags)
+		, QueryFilterData(InCommonParams.FilterData)
 		, QueryGeom(&InQueryGeom)
-		, QueryCallback(InQueryCallback)
+		, QueryCallback(InCommonParams.GetQueryCallback())
 		, StartTM(InWorldTM)
 		, QueryGeomWorldBounds(InQueryGeomWorldBounds)
 		, QueryCenter(InQueryGeomWorldBounds.Center())
 	{
-		bAnyHit = QueryFilterData.flags & FChaosQueryFlag::eANY_HIT;
+		bAnyHit = QueryFlags & FChaosQueryFlag::eANY_HIT;
 		//todo: check THitType is overlap
+	}
+
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	UE_DEPRECATED(5.8, "Use the overload that takes a ChaosInterface::FSceneQueryCommonParams instead")
+	TSQVisitor(const FTransform& InWorldTM, ChaosInterface::FSQHitBuffer<THitType>& InHitBuffer,
+		const ChaosInterface::FQueryFilterData& InQueryFilterData, ICollisionQueryFilterCallbackBase& InQueryCallback, const QueryGeometryType& InQueryGeom, const FAABB3& InQueryGeomWorldBounds, const ChaosInterface::FQueryDebugParams& InDebugParams)
+		: TSQVisitor(InWorldTM, InHitBuffer, InQueryGeom, InQueryGeomWorldBounds, ChaosInterface::FSceneQueryCommonParams(InQueryCallback, InQueryFilterData, InDebugParams))
+	{
 	}
 
 	UE_DEPRECATED(5.8, "Use the overload that takes the QueryGeomWorldBounds")
@@ -113,8 +140,9 @@ struct TSQVisitor : public Chaos::ISpatialVisitor<TPayload, Chaos::FReal>
 		: TSQVisitor(InWorldTM, InHitBuffer, InQueryFilterData, InQueryCallback, InQueryGeom, InQueryGeom.CalculateTransformedBounds(InWorldTM), InDebugParams)
 	{
 	}
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-	virtual ~TSQVisitor() {}
+	virtual ~TSQVisitor() = default;
 
 	virtual bool Raycast(const Chaos::TSpatialVisitorData<TPayload>& Instance, Chaos::FQueryFastData& CurData) override
 	{
@@ -131,14 +159,9 @@ struct TSQVisitor : public Chaos::ISpatialVisitor<TPayload, Chaos::FReal>
 		return Visit<ESQType::Overlap>(Instance, nullptr);
 	}
 
-	virtual const void* GetQueryData() const override
+	virtual bool PrePreFilter(const TPayload& Payload) const override
 	{
-		return &QueryFilterDataConcrete;
-	}
-
-	virtual const void* GetSimData() const override
-	{
-		return nullptr;
+		return Payload.PrePreFilter(QueryFilterData);
 	}
 
 	/** Return a pointer to the payload on which we are querying the acceleration structure */
@@ -201,7 +224,7 @@ private:
 		{
 			if (!(GeometryParticle->UniqueIdx() == Payload.UniqueIdx()))
 			{
-				UE_LOG(LogChaos, Warning, TEXT("Query Dangling handle detected on game Thread. Payload Id: %d, Particle Id: %d"), Payload.UniqueIdx().Idx, GeometryParticle->UniqueIdx().Idx);
+				UE_LOGF(LogChaos, Warning, "Query Dangling handle detected on game Thread. Payload Id: %d, Particle Id: %d", Payload.UniqueIdx().Idx, GeometryParticle->UniqueIdx().Idx);
 				ensureMsgf(false, TEXT("Query dangling handle detected on game Thread. Payload Id: %d, Particle Id: %d"), Payload.UniqueIdx().Idx, GeometryParticle->UniqueIdx().Idx);
 				return true;
 			}
@@ -210,7 +233,7 @@ private:
 		{
 			if (GeometryParticle->GetHandleIdx() == INDEX_NONE || !(GeometryParticle->UniqueIdx() == Payload.UniqueIdx()))
 			{
-				UE_LOG(LogChaos, Warning, TEXT("Query Dangling handle detected on Physics Thread. Payload Id: %d, Particle Id: %d"), Payload.UniqueIdx().Idx, GeometryParticle->UniqueIdx().Idx);
+				UE_LOGF(LogChaos, Warning, "Query Dangling handle detected on Physics Thread. Payload Id: %d, Particle Id: %d", Payload.UniqueIdx().Idx, GeometryParticle->UniqueIdx().Idx);
 				ensureMsgf(false, TEXT("Query dangling handle detected on Physics Thread. Payload Id: %d, Particle Id: %d"), Payload.UniqueIdx().Idx, GeometryParticle->UniqueIdx().Idx);
 				return true;
 			}
@@ -273,7 +296,7 @@ private:
 			}
 
 			//TODO: use gt particles directly
-			ECollisionQueryHitType HitType = QueryFilterData.flags & FChaosQueryFlag::ePREFILTER ? QueryCallback.PreFilter(QueryFilterDataConcrete, *Shape, *GeometryParticle) : ECollisionQueryHitType::Block;
+			ECollisionQueryHitType HitType = QueryFlags & FChaosQueryFlag::ePREFILTER ? QueryCallback.PreFilter(QueryFilterData, *Shape, *GeometryParticle) : ECollisionQueryHitType::Block;
 
 			if (HitType != ECollisionQueryHitType::None)
 			{
@@ -392,7 +415,7 @@ private:
 							Hit.FaceNormal = HitFaceNormal;
 						}
 
-						HitType = QueryFilterData.flags & FChaosQueryFlag::ePOSTFILTER ? QueryCallback.PostFilter(QueryFilterDataConcrete, Hit) : HitType;
+						HitType = QueryFlags & FChaosQueryFlag::ePOSTFILTER ? QueryCallback.PostFilter(QueryFilterData, Hit) : HitType;
 
 						if (HitType != ECollisionQueryHitType::None)
 						{
@@ -497,10 +520,10 @@ private:
 	const ChaosInterface::FQueryDebugParams DebugParams;
 	Chaos::FVec3 HitFaceNormal;
 	ChaosInterface::FSQHitBuffer<THitType>& HitBuffer;
-	const ChaosInterface::FQueryFilterData& QueryFilterData;
-	const FCollisionFilterData QueryFilterDataConcrete;
+	const FChaosQueryFlags QueryFlags;
+	const Chaos::Filter::FQueryFilterData QueryFilterData;
 	const QueryGeometryType* QueryGeom = nullptr;
-	ICollisionQueryFilterCallbackBase& QueryCallback;
+	ICollisionQueryFilterCallback& QueryCallback;
 	const FTransform StartTM;
 	FAABB3 QueryGeomWorldBounds = FAABB3::ZeroAABB();
 	FVec3 QueryCenter = FVec3::ZeroVector;
@@ -513,21 +536,30 @@ struct TBPVisitor : public Chaos::ISpatialVisitor<TPayload, Chaos::FReal>
 	using TGeometryType = std::conditional_t<bGTData, Chaos::FGeometryParticle, Chaos::FGeometryParticleHandle>;
 
 	TBPVisitor(const FTransform& InWorldTM, ChaosInterface::FSQHitBuffer<THitType>& InHitBuffer,
-		const ChaosInterface::FQueryFilterData& InQueryFilterData, ICollisionQueryFilterCallbackBase& InQueryCallback, const QueryGeometryType& InQueryGeom, const ChaosInterface::FQueryDebugParams& InDebugParams)
+		const QueryGeometryType& InQueryGeom, const ChaosInterface::FSceneQueryCommonParams& InCommonParams)
 		: HalfExtents(InQueryGeom.BoundingBox().Extents() * 0.5)
 		, bAnyHit(false)
-		, DebugParams(InDebugParams)
+		, DebugParams(InCommonParams.DebugParams)
 		, HitBuffer(InHitBuffer)
-		, QueryFilterData(InQueryFilterData)
-		, QueryFilterDataConcrete(ToUnrealFilterData(InQueryFilterData.data))
+		, QueryFlags(InCommonParams.Flags)
+		, QueryFilterData(InCommonParams.FilterData)
 		, QueryGeom(&InQueryGeom)
-		, QueryCallback(InQueryCallback)
+		, QueryCallback(InCommonParams.GetQueryCallback())
 		, StartTM(InWorldTM)
 	{
-		bAnyHit = QueryFilterData.flags & FPhysicsQueryFlag::eANY_HIT;
+		bAnyHit = QueryFlags & FPhysicsQueryFlag::eANY_HIT;
 	}
 
-	virtual ~TBPVisitor() {}
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	UE_DEPRECATED(5.8, "Use the overload that takes a ChaosInterface::FSceneQueryCommonParams instead")
+	TBPVisitor(const FTransform& InWorldTM, ChaosInterface::FSQHitBuffer<THitType>& InHitBuffer,
+		const ChaosInterface::FQueryFilterData& InQueryFilterData, ICollisionQueryFilterCallbackBase& InQueryCallback, const QueryGeometryType& InQueryGeom, const ChaosInterface::FQueryDebugParams& InDebugParams)
+		: TBPVisitor(InWorldTM, InHitBuffer, InQueryGeom, ChaosInterface::FSceneQueryCommonParams(InQueryCallback, InQueryFilterData, InDebugParams))
+	{
+	}
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	virtual ~TBPVisitor() = default;
 
 	virtual bool Overlap(const Chaos::TSpatialVisitorData<TPayload>& Instance) override
 	{
@@ -546,14 +578,9 @@ struct TBPVisitor : public Chaos::ISpatialVisitor<TPayload, Chaos::FReal>
 		return false;
 	}
 
-	virtual const void* GetQueryData() const override
+	virtual bool PrePreFilter(const TPayload& Payload) const override
 	{
-		return &QueryFilterDataConcrete;
-	}
-
-	virtual const void* GetSimData() const override
-	{
-		return nullptr;
+		return Payload.PrePreFilter(QueryFilterData);
 	}
 
 	/** Return a pointer to the payload on which we are querying the acceleration structure */
@@ -612,7 +639,7 @@ private:
 
 			CVD_TRACE_SCOPED_SCENE_QUERY_VISIT_HELPER(EChaosVDSceneQueryVisitorType::BroadPhase, FTransform(GeometryParticle->GetR(), GeometryParticle->GetX()), Payload.UniqueIdx().Idx, ShapeIndex, CurData);
 
-			ECollisionQueryHitType HitType = QueryFilterData.flags & FPhysicsQueryFlag::ePREFILTER ? QueryCallback.PreFilter(QueryFilterDataConcrete, *Shape, *GeometryParticle) : ECollisionQueryHitType::Block;
+			ECollisionQueryHitType HitType = QueryFlags & FPhysicsQueryFlag::ePREFILTER ? QueryCallback.PreFilter(QueryFilterData, *Shape, *GeometryParticle) : ECollisionQueryHitType::Block;
 			if (HitType != ECollisionQueryHitType::None)
 			{
 				const bool bBlocker = (HitType == ECollisionQueryHitType::Block || bAnyHit || HitBuffer.WantsSingleResult());
@@ -642,16 +669,16 @@ private:
 	bool bAnyHit;
 	const ChaosInterface::FQueryDebugParams DebugParams;
 	ChaosInterface::FSQHitBuffer<THitType>& HitBuffer;
-	const ChaosInterface::FQueryFilterData& QueryFilterData;
-	const FCollisionFilterData QueryFilterDataConcrete;
+	const FChaosQueryFlags QueryFlags;
+	const Chaos::Filter::FQueryFilterData QueryFilterData;
 	const QueryGeometryType* QueryGeom;
-	ICollisionQueryFilterCallbackBase& QueryCallback;
+	ICollisionQueryFilterCallback& QueryCallback;
 	const FTransform StartTM;
 };
 
 
 template <typename QueryGeomType, typename TSweepHit, typename TPayload>
-void SweepHelper(const QueryGeomType& QueryGeom, const Chaos::ISpatialAcceleration<TPayload, Chaos::FReal, 3>& SpatialAcceleration, const FTransform& StartTM, const FVector& Dir, const float DeltaMagnitude, ChaosInterface::FSQHitBuffer<TSweepHit>& HitBuffer, EHitFlags OutputFlags, const ChaosInterface::FQueryFilterData& QueryFilterData, ICollisionQueryFilterCallbackBase& QueryCallback, const ChaosInterface::FQueryDebugParams& DebugParams)
+void SweepHelper(const QueryGeomType& QueryGeom, const Chaos::ISpatialAcceleration<TPayload, Chaos::FReal, 3>& SpatialAcceleration, const FTransform& StartTM, const FVector& Dir, const float DeltaMagnitude, ChaosInterface::FSQHitBuffer<TSweepHit>& HitBuffer, EHitFlags OutputFlags, const ChaosInterface::FSceneQueryCommonParams& InCommonParams)
 {
 	using namespace Chaos;
 	using namespace ChaosInterface;
@@ -661,7 +688,7 @@ void SweepHelper(const QueryGeomType& QueryGeom, const Chaos::ISpatialAccelerati
 	const bool bIsValid = !Bounds.Min().ContainsNaN() && !Bounds.Max().ContainsNaN();
 	if (ensure(bIsValid))
 	{
-		TSQVisitor<QueryGeomType, TPayload, TSweepHit, std::is_same<TSweepHit, FSweepHit>::value> SweepVisitor(StartTM, Dir, HitBuffer, OutputFlags, QueryFilterData, QueryCallback, QueryGeom, Bounds, DebugParams);
+		TSQVisitor<QueryGeomType, TPayload, TSweepHit, std::is_same<TSweepHit, FSweepHit>::value> SweepVisitor(StartTM, Dir, HitBuffer, OutputFlags, QueryGeom, Bounds, InCommonParams);
 
 		HitBuffer.IncFlushCount();
 
@@ -676,7 +703,7 @@ void SweepHelper(const QueryGeomType& QueryGeom, const Chaos::ISpatialAccelerati
 
 
 template <typename QueryGeomType, typename TOverlapHit, typename TPayload>
-void OverlapHelper(const QueryGeomType& QueryGeom, const Chaos::ISpatialAcceleration<TPayload, Chaos::FReal, 3>& SpatialAcceleration, const FTransform& GeomPose, ChaosInterface::FSQHitBuffer<TOverlapHit>& HitBuffer, const ChaosInterface::FQueryFilterData& QueryFilterData, ICollisionQueryFilterCallbackBase& QueryCallback, const ChaosInterface::FQueryDebugParams& DebugParams)
+void OverlapHelper(const QueryGeomType& QueryGeom, const Chaos::ISpatialAcceleration<TPayload, Chaos::FReal, 3>& SpatialAcceleration, const FTransform& GeomPose, ChaosInterface::FSQHitBuffer<TOverlapHit>& HitBuffer, const ChaosInterface::FSceneQueryCommonParams& InCommonParams)
 {
 	using namespace Chaos;
 	using namespace ChaosInterface;
@@ -688,19 +715,37 @@ void OverlapHelper(const QueryGeomType& QueryGeom, const Chaos::ISpatialAccelera
 	{
 		HitBuffer.IncFlushCount();
 
-		bool bSkipNarrowPhase = QueryFilterData.flags & FPhysicsQueryFlag::eSKIPNARROWPHASE;
+		bool bSkipNarrowPhase = InCommonParams.Flags & FPhysicsQueryFlag::eSKIPNARROWPHASE;
 
 		constexpr bool bGTData = std::is_same<TOverlapHit, FOverlapHit>::value;
 		if (bSkipNarrowPhase)
 		{
-			TBPVisitor<QueryGeomType, TPayload, TOverlapHit, bGTData> OverlapVisitor(GeomPose, HitBuffer, QueryFilterData, QueryCallback, QueryGeom, DebugParams);
+			TBPVisitor<QueryGeomType, TPayload, TOverlapHit, bGTData> OverlapVisitor(GeomPose, HitBuffer, QueryGeom, InCommonParams);
 			SpatialAcceleration.Overlap(Bounds, OverlapVisitor);
 		}
 		else
 		{
-			TSQVisitor<QueryGeomType, TPayload, TOverlapHit, bGTData> OverlapVisitor(GeomPose, HitBuffer, QueryFilterData, QueryCallback, QueryGeom, Bounds, DebugParams);
+			TSQVisitor<QueryGeomType, TPayload, TOverlapHit, bGTData> OverlapVisitor(GeomPose, HitBuffer, QueryGeom, Bounds, InCommonParams);
 			SpatialAcceleration.Overlap(Bounds, OverlapVisitor);
 		}
 		HitBuffer.DecFlushCount();
 	}
 }
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+template <typename QueryGeomType, typename TSweepHit, typename TPayload>
+UE_DEPRECATED(5.8, "Use the overload that takes ChaosInterface::FSceneQueryCommonParams instead")
+void SweepHelper(const QueryGeomType& QueryGeom, const Chaos::ISpatialAcceleration<TPayload, Chaos::FReal, 3>& SpatialAcceleration, const FTransform& StartTM, const FVector& Dir, const float DeltaMagnitude, ChaosInterface::FSQHitBuffer<TSweepHit>& HitBuffer, EHitFlags OutputFlags, const ChaosInterface::FQueryFilterData& QueryFilterData, ICollisionQueryFilterCallbackBase& QueryCallback, const ChaosInterface::FQueryDebugParams& DebugParams)
+{
+	const ChaosInterface::FSceneQueryCommonParams CommonParams(QueryCallback, QueryFilterData, DebugParams);
+	SweepHelper(QueryGeom, SpatialAcceleration, StartTM, Dir, DeltaMagnitude, HitBuffer, OutputFlags, CommonParams);
+}
+
+template <typename QueryGeomType, typename TOverlapHit, typename TPayload>
+UE_DEPRECATED(5.8, "Use the overload that takes ChaosInterface::FSceneQueryCommonParams instead")
+void OverlapHelper(const QueryGeomType& QueryGeom, const Chaos::ISpatialAcceleration<TPayload, Chaos::FReal, 3>& SpatialAcceleration, const FTransform& GeomPose, ChaosInterface::FSQHitBuffer<TOverlapHit>& HitBuffer, const ChaosInterface::FQueryFilterData& QueryFilterData, ICollisionQueryFilterCallbackBase& QueryCallback, const ChaosInterface::FQueryDebugParams& DebugParams)
+{
+	const ChaosInterface::FSceneQueryCommonParams CommonParams(QueryCallback, QueryFilterData, DebugParams);
+	OverlapHelper(QueryGeom, SpatialAcceleration, GeomPose, HitBuffer, CommonParams);
+}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS

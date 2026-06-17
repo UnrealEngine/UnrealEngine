@@ -83,19 +83,22 @@ bool UPCGSkinnedMeshSelector::SelectInstances(
 		return true;
 	}
 
-	if (!InPointData->Metadata->HasAttribute(MeshAttribute.GetAttributeName()))
+	const FPCGAttributePropertyInputSelector MeshAttributeSelector = MeshAttribute.CopyAndFixLast(InPointData);
+	const FName MeshAttributeName = MeshAttributeSelector.GetAttributeName();
+
+	if(!InPointData->Metadata->HasAttribute(MeshAttributeName))
 	{
-		PCGE_LOG_C(Error, GraphAndLog, &Context, FText::Format(LOCTEXT("MeshAttributeNotInMetadata", "Mesh Attribute '{0}' is not in the metadata."), MeshAttribute.GetDisplayText()));
+		PCGE_LOG_C(Error, GraphAndLog, &Context, FText::Format(LOCTEXT("MeshAttributeNotInMetadata", "Mesh Attribute '{0}' is not in the metadata."), FText::FromName(MeshAttributeName)));
 		return true;
 	}
 
-	const FPCGMetadataAttributeBase* MeshAttributeBase = InPointData->Metadata->GetConstAttribute(MeshAttribute.GetAttributeName());
+	const FPCGMetadataAttributeBase* MeshAttributeBase = InPointData->Metadata->GetConstAttribute(MeshAttributeName);
 	check(MeshAttributeBase);
 
 	// Validate that the "mesh" attribute is of the right type
 	if (!PCG::Private::IsOfTypes<FSoftObjectPath, FString>(MeshAttributeBase->GetTypeId()))
 	{
-		PCGE_LOG_C(Error, GraphAndLog, &Context, FText::Format(LOCTEXT("MeshAttributeInvalidType", "Mesh Attribute '{0}' is not of valid type (must be FString or FSoftObjectPath)."), MeshAttribute.GetDisplayText()));
+		PCGE_LOG_C(Error, GraphAndLog, &Context, FText::Format(LOCTEXT("MeshAttributeInvalidType", "Mesh Attribute '{0}' is not of valid type (must be FString or FSoftObjectPath)."), FText::FromName(MeshAttributeName)));
 		return true;
 	}
 

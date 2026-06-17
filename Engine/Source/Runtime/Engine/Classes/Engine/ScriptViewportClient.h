@@ -10,13 +10,19 @@
 #include "CoreMinimal.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/Object.h"
-#include "ViewportClient.h"
+#include "GameplayViewportClient.h"
 #include "ScriptViewportClient.generated.h"
 
-UCLASS(transient)
-class UScriptViewportClient : public UObject, public FCommonViewportClient
-{
-	GENERATED_UCLASS_BODY()
+#define UE_API ENGINE_API
 
+UCLASS(Transient, MinimalAPI)
+class UScriptViewportClient : public UObject, public FGameplayViewportClient
+{
+	GENERATED_BODY()
+public:
+	UE_API explicit UScriptViewportClient(const FObjectInitializer& ObjectInitializer);
+
+	UE_API virtual UWorld* GetWorld() const override;
 };
 
+#undef UE_API

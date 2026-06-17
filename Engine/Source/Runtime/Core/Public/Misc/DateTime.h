@@ -129,12 +129,6 @@ public:
 		return *this;
 	}
 
-	UE_DEPRECATED(5.1, "Adding dates doesn't make sense. Please use FDateTime + FTimespan instead")
-	FDateTime operator+(const FDateTime& Other)
-	{
-		return FDateTime(Ticks + Other.Ticks);
-	}
-
 	/**
 	 * Returns time span between this date and the given date.
 	 *

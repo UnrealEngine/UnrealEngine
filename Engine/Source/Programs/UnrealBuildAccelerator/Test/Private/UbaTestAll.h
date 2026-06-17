@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "UbaEvent.h"
 #include "UbaFile.h"
 #include "UbaStringBuffer.h"
 #include "UbaTest.h"
@@ -28,16 +29,22 @@ namespace uba
 		UBA_TEST(TestMemoryBlock) \
 		UBA_TEST(TestParseArguments) \
 		UBA_TEST(TestBinaryWriter) \
+		UBA_TEST(TestSharedMemory) \
+		UBA_TEST(TestFileMapping) \
+		UBA_TEST(TestFileMappingBuffer) \
 		UBA_TEST(TestCrypto) \
 		UBA_TEST(TestSockets) \
 		UBA_TEST(TestClientServer) \
 		UBA_TEST(TestClientServer2) \
 		UBA_TEST(TestClientServerMem) \
 		UBA_TEST(TestClientServerCrypto) \
+		UBA_TEST(TestDirectoryTable) \
 		UBA_TEST(TestStorage) \
 		UBA_TEST(TestRemoteStorageStore) \
 		UBA_TEST(TestRemoteStorageFetch) \
 		UBA_TEST(TestRemoteStorageStore2) \
+		UBA_TEST(TestSharedEvents) \
+		UBA_TEST(TestSharedEvents2) \
 		UBA_TEST(TestDetouredTestApp) \
 		UBA_TEST(TestRemoteDetouredTestApp) \
 		UBA_TEST(TestCompactPathTable) \
@@ -51,10 +58,11 @@ namespace uba
 		UBA_TEST(TestRegisterChanges) \
 		UBA_TEST(TestRegisterChangesRemote) \
 		UBA_TEST(TestDetouredClang) \
-		UBA_TEST(TestFileMappingBuffer) \
 		UBA_TEST(TestRemoteDirectoryTable) \
 		UBA_TEST(TestThreads) \
 		UBA_TEST(TestImageDigestStream) \
+		UBA_TEST(TestLocalScheduleReuse) \
+		UBA_TEST(TestRemoteScheduleReuse) \
 		UBA_TEST_EXTRA \
 
 #define UBA_POSIX_TESTS \
@@ -65,8 +73,6 @@ namespace uba
 		UBA_TEST(TestLogLines) \
 		UBA_TEST(TestLogLinesNoDetour) \
 		UBA_TEST(TestLocalSchedule) \
-		UBA_TEST(TestLocalScheduleReuse) \
-		UBA_TEST(TestRemoteScheduleReuse) \
 		UBA_TEST(TestCacheClientAndServer) \
 		UBA_TEST(TestRemoteDetouredClang) \
 
@@ -78,10 +84,16 @@ namespace uba
 		UBA_TEST(TestStdOutViaCmd) \
 		UBA_TEST(TestVolumeCache) \
 		UBA_TEST(TestDependencyCrawler) \
-		UBA_TEST(TestVirtualFile) \
-		UBA_TEST(TestRemoteVirtualFile) \
+		UBA_TEST(TestCreateVirtualFile) \
+		UBA_TEST(TestRemoteCreateVirtualFile) \
+		UBA_TEST(TestRegisterVirtualFile) \
+		UBA_TEST(TestRemoteRegisterVirtualFile) \
 		UBA_TEST(TestRemoteProcessSpecialCase1) \
+		UBA_TEST(TestOverlayAccessOrdering) \
+		UBA_TEST(TestRemoteOverlayAccessOrdering) \
 		UBA_TEST(TestSessionSpecialCopy) \
+		UBA_TEST(TestFileMapWrite) \
+		UBA_TEST(TestRemoteFileMapWrite) \
 
 
 #define UBA_LINUX_TESTS \
@@ -89,6 +101,9 @@ namespace uba
 		UBA_POSIX_TESTS \
 		UBA_TEST(TestDetouredTouch) \
 		UBA_TEST(TestDetouredPopen) \
+		UBA_TEST(TestDetouredSymlinks) \
+		UBA_TEST(TestRemoteDetouredSymlinks) \
+		UBA_TEST(TestGlibcPatcher) \
 
 
 #define UBA_MAC_TESTS \
@@ -123,7 +138,6 @@ namespace uba
 	#define UBA_TEST(x) bool x(LoggerWithWriter& logger, const StringBufferBase& testRootDir);
 	UBA_TESTS
 	#undef UBA_TEST
-
 
 	#define UBA_TEST(x) \
 		if (!filter || Contains(TC(#x), filter)) \
@@ -163,9 +177,13 @@ namespace uba
 		if (argc > 1)
 			filter = argv[1];
 
+		u32 loopCount = 1;
 		//UBA_TEST(TestStress) // This can not be submitted.. it depends on CoordinatorHorde and credentials
 		//UBA_TEST(TestStdOutRemote) // This can not be submitted.. depends on a running UbaAgent
-		UBA_TESTS
+		for (u32 i=0; i!=loopCount; ++i)
+		{
+			UBA_TESTS
+		}
 
 		logger.Info(TC("Tests finished successfully!"));
 

@@ -78,12 +78,12 @@ namespace EpicGames.Horde.Issues.Handlers
 		bool _wasErrorEventReported = false;
 
 		readonly IssueHandlerContext _context;
-		readonly List<IssueEventGroup> _issues = new List<IssueEventGroup>();
+		readonly List<IssueEventGroup> _issues = [];
 
 		/// <summary>
 		///  Known Gauntlet events
 		/// </summary>
-		static readonly Dictionary<EventId, string> s_knownGauntletEvents = new Dictionary<EventId, string>
+		static readonly Dictionary<EventId, string> s_knownGauntletEvents = new()
 		{
 			{ KnownLogEvents.Gauntlet, FrameworkPrefix},
 			{ KnownLogEvents.Gauntlet_TestEvent, TestPrefix},
@@ -96,28 +96,28 @@ namespace EpicGames.Horde.Issues.Handlers
 		/// <summary>
 		///  Known Gauntlet events associated with the highest severity
 		/// </summary>
-		static readonly HashSet<EventId> s_knownSevereGauntletEvents = new HashSet<EventId>
-		{
+		static readonly HashSet<EventId> s_knownSevereGauntletEvents =
+		[
 			KnownLogEvents.Gauntlet_BuildDropEvent,
 			KnownLogEvents.Gauntlet_FatalEvent
-		};
+		];
 
 		/// <summary>
 		///  Known Gauntlet events associated with test context
 		/// </summary>
-		static readonly HashSet<EventId> s_knownTestGauntletEvents = new HashSet<EventId>
-		{
+		static readonly HashSet<EventId> s_knownTestGauntletEvents =
+		[
 			KnownLogEvents.Gauntlet_TestEvent,
 			KnownLogEvents.Gauntlet_UnrealEngineTestEvent
-		};
+		];
 
 		/// <summary>
 		///   Gauntlet events to skip issue generation
 		/// </summary>
-		static readonly HashSet<EventId> s_skipGauntletEvents = new HashSet<EventId>
-		{
+		static readonly HashSet<EventId> s_skipGauntletEvents =
+		[
 			KnownLogEvents.Gauntlet_DeviceEvent
-		};
+		];
 
 		/// <summary>
 		///  Known summaries that are not specific enough
@@ -161,17 +161,15 @@ namespace EpicGames.Horde.Issues.Handlers
 		/// <param name="keys">Receives a set of the keys</param>
 		/// <param name="metadata">Receives a set of metadata</param>
 		/// <param name="hasCallstack">Set true if a callstack property was found</param>
-		private void GetHash(IssueEvent issueEvent, HashSet<IssueKey> keys, HashSet<IssueMetadata> metadata, out bool hasCallstack)
+		private void GetHash(IssueEvent issueEvent, HashSet<IssueKey> keys, HashSet<IssueMetadata> metadata, bool hasCallstack)
 		{
-			hasCallstack = false;
 			if (TryGetHash(issueEvent, out Md5Hash hash))
 			{
 				string key = $"hash:{hash}";
-				hasCallstack = EventHasCallstackProperty(issueEvent);
 				if (!hasCallstack)
 				{
 					// add job step salt if no Callstack property was found
-					key += $":{_context.StreamId}:{_context.NodeName}";
+					key += $":{_context.NodeName}";
 				}
 				keys.Add(key, IssueKeyType.None);
 				issueEvent.AuditLogger?.LogDebug("Fingerprint key: '{Key}' generated from event: '{Event}'", key, issueEvent.Render());
@@ -180,8 +178,8 @@ namespace EpicGames.Horde.Issues.Handlers
 			else
 			{
 				// Not enough information, make it an issue associated with only the job step
-				keys.Add($"{_context.StreamId}:{_context.NodeName}", IssueKeyType.None);
-				issueEvent.AuditLogger?.LogDebug("Fingerprint key: '{Key}' generated from event: '{Event}'", $"{_context.StreamId}:{_context.NodeName}", issueEvent.Render());
+				keys.Add($"{_context.NodeName}", IssueKeyType.None);
+				issueEvent.AuditLogger?.LogDebug("Fingerprint key: '{Key}' generated from event: '{Event}'", $"{_context.NodeName}", issueEvent.Render());
 			}
 			metadata.Add("Node", _context.NodeName);
 		}
@@ -228,10 +226,7 @@ namespace EpicGames.Horde.Issues.Handlers
 				JsonProperty? property = FindNestedPropertyOfType(logEvent, SummaryLogType);
 				if (property != null)
 				{
-					if (summary == null)
-					{
-						summary = new StringBuilder();
-					}
+					summary ??= new();
 					JsonElement value = property.Value.Value;
 					if (value.ValueKind == JsonValueKind.String
 						// handle LogValue type
@@ -259,7 +254,7 @@ namespace EpicGames.Horde.Issues.Handlers
 			{
 				foreach (JsonProperty property in properties.EnumerateObject())
 				{
-					if (property.Name.StartsWith(searchType, System.StringComparison.OrdinalIgnoreCase))
+					if (property.Name.StartsWith(searchType, StringComparison.OrdinalIgnoreCase))
 					{
 						// if name is longer, check if it is a split property pattern: {name}${index}
 						if (property.Name.Length > searchType.Length && property.Name.Substring(searchType.Length, 1) != "$")
@@ -285,6 +280,16 @@ namespace EpicGames.Horde.Issues.Handlers
 					return true;
 				}
 
+				bool hasCallstack = EventHasCallstackProperty(issueEvent);
+
+				if (issueEvent.Severity == LogLevel.Warning && !hasCallstack)
+				{
+					// Do not generate a flood of Build Health issues for smallset of known Gauntlet log event warnings
+					// If we identify cases where we want these warnings, they should be defined as new log events, and force their warning in the issue handler, here
+					// Though, we have been unable to come up with a single case in exploration					
+					return true;
+				}
+
 				bool isSevereEvent = s_knownSevereGauntletEvents.Contains(issueEvent.EventId.Value);
 				bool isTestEvent = !isSevereEvent && s_knownTestGauntletEvents.Contains(issueEvent.EventId.Value);
 				bool isErrorEvent = issueEvent.Severity >= LogLevel.Error;
@@ -295,11 +300,24 @@ namespace EpicGames.Horde.Issues.Handlers
 					return true;
 				}
 
+				bool isEnsure = false;
+				if (hasCallstack)
+				{
+					string rendered = issueEvent.Render();
+					if (issueEvent.Render().Contains("Ensure condition failed", StringComparison.OrdinalIgnoreCase))
+					{
+						isEnsure = true;
+					}
+				}
+
+				string callstack = isEnsure ? "ensure callstack" : "callstack";
+
+				string summaryTemplate = hasCallstack ? "Automation {Meta:GauntletType} " + callstack + " {Severity} in {Meta:Node}" : "Automation {Meta:GauntletType} {Severity} in {Meta:Node}";
+
 				string gauntletType = GetEventPrefix(issueEvent.EventId!.Value);
-				IssueEventGroup issue = new IssueEventGroup($"Gauntlet:{gauntletType}", "Automation {Meta:GauntletType} {Severity} in {Meta:Node}", IssueChangeFilter.All);
+				IssueEventGroup issue = new($"Gauntlet:{gauntletType}", summaryTemplate, IssueChangeFilter.All);
 				issue.Events.Add(issueEvent);
-				bool hasCallstack;
-				GetHash(issueEvent, issue.Keys, issue.Metadata, out hasCallstack);
+				GetHash(issueEvent, issue.Keys, issue.Metadata, hasCallstack);
 				issue.Metadata.Add("GauntletType", gauntletType);
 				if (hasCallstack)
 				{

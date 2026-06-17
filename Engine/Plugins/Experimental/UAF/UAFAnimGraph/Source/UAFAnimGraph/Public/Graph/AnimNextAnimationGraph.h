@@ -11,13 +11,15 @@
 #include "TraitCore/EntryPointHandle.h"
 #include "RigVMHost.h"
 #include "AnimNextGraphEvaluatorExecuteDefinition.h"
+#include "Factory/AnimNextFactoryParams.h"
+#include "Module/UAFWeakSystemReference.h"
 
 #include "AnimNextAnimationGraph.generated.h"
 
 #define UE_API UAFANIMGRAPH_API
 
 class UEdGraph;
-class UAnimNextModule;
+class UUAFSystem;
 class UAnimGraphNode_AnimNextGraph;
 struct FAnimNode_AnimNextGraph;
 struct FRigUnit_AnimNextGraphEvaluator;
@@ -70,12 +72,10 @@ namespace UE::UAF
 	// Parameters to AllocateInstance
 	struct FGraphAllocationParams
 	{
-		// The module instance to use as our outermost host. Usually non-null except in special cases (e.g. unit tests)
-		FAnimNextModuleInstance* ModuleInstance = nullptr;
-		// The current execution context we are running in, if any
-		FExecutionContext* ParentContext = nullptr;
+		// The system to use as our outermost host
+		FUAFWeakSystemReference SystemReference;
 		// The hosting/parent graph instance
-		FAnimNextGraphInstance* ParentGraphInstance = nullptr;
+		TWeakPtr<FAnimNextGraphInstance> ParentGraphInstance;
 		// The entry point to use (deprecated)
 		FName EntryPoint = NAME_None;
 		// Any variable overrides to apply to this graph
@@ -85,12 +85,12 @@ namespace UE::UAF
 
 // A user-created collection of animation logic & data
 UCLASS(MinimalAPI, BlueprintType)
-class UAnimNextAnimationGraph : public UAnimNextSharedVariables
+class UUAFAnimGraph : public UUAFSharedVariables
 {
 	GENERATED_BODY()
 
 public:
-	UE_API UAnimNextAnimationGraph(const FObjectInitializer& ObjectInitializer);
+	UE_API UUAFAnimGraph(const FObjectInitializer& ObjectInitializer);
 
 	// UObject interface
 	UE_API virtual void Serialize(FArchive& Ar) override;
@@ -101,10 +101,17 @@ public:
 	UE_API virtual void GetPreloadDependencies(TArray<UObject*>& OutDeps) override;
 #endif
 
+	// Pre-allocates an instance of the graph
+	// @param	InParams		Parameters to pre-allocate the graph with
+	// @param	InFactoryParams	Factory parameters to apply to the graph when allocated
+	// @return the pre-allocated instance.
+	UE_API TSharedPtr<FAnimNextGraphInstance> PreAllocateInstance(const UE::UAF::FGraphAllocationParams& InParams = UE::UAF::FGraphAllocationParams(), FAnimNextFactoryParams&& InFactoryParams = FAnimNextFactoryParams()) const;
+
 	// Allocates an instance of the graph according to the supplied parameters
 	// @param	InParams		Parameters to allocate the graph with
+	// @param	InFactoryParams	Factory parameters to apply to the graph when allocated
 	// @return the allocated instance. This can be invalid if the entry point was not found or the graph's root trait is invalid.
-	UE_API TSharedPtr<FAnimNextGraphInstance> AllocateInstance(const UE::UAF::FGraphAllocationParams& InParams = UE::UAF::FGraphAllocationParams()) const;
+	UE_API TSharedPtr<FAnimNextGraphInstance> AllocateInstance(const UE::UAF::FGraphAllocationParams& InParams = UE::UAF::FGraphAllocationParams(), FAnimNextFactoryParams&& InFactoryParams = FAnimNextFactoryParams()) const;
 
 private:
 	// Loads the graph data from the provided archive buffer and returns true on success, false otherwise
@@ -123,8 +130,8 @@ private:
 	UE_API void ThawGraphInstances();
 #endif
 	
-	friend class UAnimNextAnimationGraphFactory;
-	friend class UAnimNextAnimationGraph_EditorData;
+	friend class UUAFAnimGraphFactory;
+	friend class UUAFAnimGraph_EditorData;
 	friend class UAnimNextVariableEntry;
 	friend struct UE::UAF::UncookedOnly::FUtils;
 	friend class UE::UAF::Editor::FModuleEditor;

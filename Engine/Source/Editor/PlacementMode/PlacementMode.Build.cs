@@ -2,6 +2,7 @@
 
 using UnrealBuildTool;
 
+[SupportedTargetTypes(TargetType.Editor, TargetType.Program)]
 public class PlacementMode : ModuleRules
 {
     public PlacementMode(ReadOnlyTargetRules Target) : base(Target)
@@ -30,7 +31,9 @@ public class PlacementMode : ModuleRules
                 "AssetTools",
                 "EditorWidgets",
                 "ToolMenus",
-                "WidgetRegistration"
+				"TypedElementFramework",
+				"TypedElementRuntime",
+				"WidgetRegistration"
             } 
         );
     }

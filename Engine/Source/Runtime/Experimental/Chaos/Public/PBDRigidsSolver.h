@@ -41,6 +41,8 @@ class FPerSolverFieldSystem;
 
 extern int32 ChaosSolverParticlePoolNumFrameUntilShrink;
 
+DECLARE_MULTICAST_DELEGATE_TwoParams(FSolverParticleUnregisteredGT, Chaos::FSingleParticlePhysicsProxy* /*Proxy*/, Chaos::FUniqueIdx /*UniqueIdx*/);
+
 namespace ChaosTest
 {
 	template <typename TSolver>
@@ -50,6 +52,8 @@ namespace ChaosTest
 namespace Chaos::Private
 {
 	class FTaskDispatcherSolver;
+
+	UE_INTERNAL CHAOS_API bool IsUsingSingleThreadPullData();
 }
 /**
 *
@@ -143,6 +147,11 @@ namespace Chaos
 		CHAOS_API void RegisterObject(Chaos::FCharacterGroundConstraint* GTConstraint);
 		CHAOS_API void UnregisterObject(Chaos::FCharacterGroundConstraint* GTConstraint);
 
+		/** Fired on the game thread when a single particle physics proxy is unregistered.
+		    Called during UnregisterObject before the proxy is enqueued for destruction. */
+		UE_INTERNAL CHAOS_API FDelegateHandle AddParticleUnregisteredGTCallback(FSolverParticleUnregisteredGT::FDelegate InDelegate);
+		UE_INTERNAL CHAOS_API bool            RemoveParticleUnregisteredGTCallback(FDelegateHandle InHandle);
+
 		//
 		//  Simulation API
 		//
@@ -228,7 +237,7 @@ namespace Chaos
 
 		FPBDSuspensionConstraints& GetSuspensionConstraints() { return MEvolution->GetSuspensionConstraints(); }
 		const FPBDSuspensionConstraints& GetSuspensionConstraints() const { return MEvolution->GetSuspensionConstraints(); }
-		CHAOS_API void SetSuspensionTarget(Chaos::FSuspensionConstraint* GTConstraint, const FVector& TargetPos, const FVector& Normal, bool Enabled);
+		CHAOS_API void SetSuspensionTarget(Chaos::FSuspensionConstraint* GTConstraint, const FVector& TargetPos, const FVector& Normal, bool Enabled, const IPhysicsProxyBase* GroundProxy = nullptr);
 
 		FCharacterGroundConstraintContainer& GetCharacterGroundConstraints() { return MEvolution->GetCharacterGroundConstraints(); }
 		const FCharacterGroundConstraintContainer& GetCharacterGroundConstraints() const { return MEvolution->GetCharacterGroundConstraints(); }
@@ -439,12 +448,19 @@ namespace Chaos
 
 		FSolverSerializer Serializer;
 
+		FSolverParticleUnregisteredGT EventParticleUnregisteredGT;
+
 		struct FPendingDestroyInfo
 		{
 			FSingleParticlePhysicsProxy* Proxy;
 			int32 DestroyOnStep;
 			FGeometryParticleHandle* Handle;
 			FUniqueIdx UniqueIdx;
+
+			const bool operator==(const FPendingDestroyInfo Other) const
+			{
+				return Proxy == Other.Proxy;
+			}
 		};
 
 		template<typename ProxyType>
@@ -452,6 +468,11 @@ namespace Chaos
 		{
 			ProxyType* Proxy;
 			int32 DestroyOnStep;
+
+			const bool operator==(const FPendingProxyDestroyInfo Other) const
+			{
+				return Proxy == Other.Proxy;
+			}
 		};
 
 		TArray<FPendingDestroyInfo> PendingDestroyPhysicsProxy;
@@ -461,6 +482,11 @@ namespace Chaos
 		CHAOS_API void ProcessSinglePushedData_Internal(FPushPhysicsData& PushData);
 		CHAOS_API virtual void ProcessPushedData_Internal(FPushPhysicsData& PushData) override;
 		CHAOS_API void DestroyPendingProxies_Internal();
+
+		/** Process callback lifecycle (add/remove) and SimCommands from a skipped frame's PushData.
+		 *  Skips dirty proxy processing and input assignment. Used during adaptive resim coalescing.
+		 *  Caller must set MTime to the correct value for the skipped frame before calling. */
+		void ProcessSkippedFramePushData_Internal(FPushPhysicsData& PushData, int32 SkippedFrame);
 
 		CHAOS_API virtual void ConditionalApplyRewind_Internal() override;
 

@@ -18,5 +18,5 @@ public:
 	virtual void InitializeAdapterGlobals() = 0;
 	virtual void AddReferencedObjectsGlobals(FReferenceCollector& Collector) = 0;
 	virtual void CleanupGlobals() = 0;
-	virtual ~IMeshPaintComponentAdapterFactory() {}
+	virtual ~IMeshPaintComponentAdapterFactory() = default;
 };

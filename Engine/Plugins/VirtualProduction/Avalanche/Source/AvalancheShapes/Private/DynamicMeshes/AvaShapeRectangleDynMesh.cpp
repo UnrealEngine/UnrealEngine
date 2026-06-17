@@ -1260,6 +1260,11 @@ void UAvaShapeRectangleDynamicMesh::OnSizeChanged()
 	}
 }
 
+bool UAvaShapeRectangleDynamicMesh::CanUpdateMeshInAnyThread() const
+{
+	return GetClass() == UAvaShapeRectangleDynamicMesh::StaticClass();
+}
+
 bool UAvaShapeRectangleDynamicMesh::CreateMesh(FAvaShapeMesh& InMesh)
 {
 	if (InMesh.GetMeshIndex() == MESH_INDEX_PRIMARY)

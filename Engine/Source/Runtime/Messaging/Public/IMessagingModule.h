@@ -105,5 +105,5 @@ public:
 public:
 
 	/** Virtual destructor. */
-	virtual ~IMessagingModule() { }
+	virtual ~IMessagingModule() = default;
 };

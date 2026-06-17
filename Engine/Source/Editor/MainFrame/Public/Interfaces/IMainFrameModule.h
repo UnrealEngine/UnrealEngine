@@ -9,6 +9,7 @@
 #include "Widgets/SWidget.h"
 #include "Framework/Commands/UICommandList.h"
 #include "Framework/MultiBox/MultiBoxExtender.h"
+#include "Settings/HomeScreenCommon.h"
 
 class FTabManager;
 class SWindow;
@@ -27,6 +28,8 @@ struct FMainFrameDeveloperTool
 	TAttribute<FText> Value;
 };
 
+using FShowProjectBrowser = TDelegate<void(bool bAllowProjectOpening, bool bAllowProjectCreate)>;
+
 /**
  * Interface for main frame modules.
  */
@@ -34,6 +37,16 @@ class IMainFrameModule
 	: public IModuleInterface
 {
 public:
+
+	/**
+	 * Create the HomeScreen widget, will use the default settings if no settings are provided and return the newly created HomeScreen
+	 * Should only be used when using the IEditorMainFrameProvider if you wish to use a HomeScreen widget with different settings
+	 * 
+	 * @param InParentTab OwnerTab of the HomeScreen, needed when the HomeScreen is created as a Tab to avoid MAC to render the WebPage when switching tabs
+	 * @param InSettings HomeScreenSettings to use to create the current HomeScreen
+	 * @return Return the newly created HomeScreen widget
+	 */
+	virtual TSharedRef<SWidget> CreateHomeScreenWidget(const TSharedPtr<SDockTab>& InParentTab, FHomeScreenWidgetSettings InSettings = FHomeScreenWidgetSettings()) = 0;
 
 	/**
 	 * Creates the default editor main frame
@@ -51,6 +64,14 @@ public:
 	 * @param bStartPIE True to start a PIE session right away
 	 */
 	virtual void RecreateDefaultMainFrame(const bool bStartImmersive, const bool bStartPIE) = 0;
+
+	/**
+	 * Recreates the default editor main frame content without destroying the old one.
+	 *
+	 * @param bStartImmersive True to force a main frame viewport into immersive mode
+	 * @param bStartPIE True to start a PIE session right away
+	 */
+	virtual void ReconstructDefaultMainFrameContent(const bool bStartImmersive, const bool bStartPIE) = 0;
 
 	/**
 	 * Returns true if the Default Main Frame is being recreated. 
@@ -228,6 +249,30 @@ public:
 	 */
 	virtual void GetEditorSettingsDefaultSelectionOverride(FName& OutCategoryName, FName& OutSectionName) = 0;
 
+	/**
+	 * Opens the project browser in a new window.
+	 */
+	virtual void ShowProjectBrowser(bool bAllowProjectOpening, bool bAllowProjectCreate) = 0;
+
+	/**
+	 * Overrides the functionality of ShowProjectBrowser with the provided delegate.
+	 */
+	virtual FDelegateHandle RegisterShowProjectBrowserOverride(const FShowProjectBrowser& InShowProjectBrowserOverride) = 0;
+
+	/**
+	 * Removes the override of ShowProjectBrowser if it matches the handle.
+	 */
+	virtual void UnregisterShowProjectBrowserOverride(FDelegateHandle InHandle) = 0;
+
+	/**
+	 * Return the HomeScreen tab label
+	 */
+	static FText& GetHomeScreenTabLabel()
+	{
+		static FText HomeScreenTabLabel = NSLOCTEXT("MainFrameModule", "HomePanelDisplayName", "Home Panel");
+		return HomeScreenTabLabel;
+	}
+
 public:
 
 	/**
@@ -247,5 +292,5 @@ public:
 	/**
 	 * Virtual destructor.
 	 */
-	virtual ~IMainFrameModule( ) { }
+	virtual ~IMainFrameModule( ) = default;
 };

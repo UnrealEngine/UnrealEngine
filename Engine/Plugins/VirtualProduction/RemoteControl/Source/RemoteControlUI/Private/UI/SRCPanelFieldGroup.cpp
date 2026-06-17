@@ -244,7 +244,7 @@ FReply SRCPanelGroup::HandleDeleteGroup()
 
 FSlateColor SRCPanelGroup::GetGroupNameTextColor() const
 {
-	return FLinearColor(1, 1, 1, 0.7);
+	return FLinearColor(1, 1, 1, 0.7f);
 }
 
 const FSlateBrush* SRCPanelGroup::GetBorderImage() const

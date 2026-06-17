@@ -13,6 +13,18 @@
 
 #define LOCTEXT_NAMESPACE "EnhancedInputModifiers"
 
+void UInputModifier::OnModifierReinstanced(const UInputModifier* OldModifier)
+{
+	if (!OldModifier)
+	{
+		return;
+	}
+
+	check(OldModifier->GetClass() == GetClass());
+
+	ReceiveModifierReinstanced(OldModifier);
+}
+
 /*
 * Normalized Smooth Delta
 */
@@ -50,6 +62,15 @@ FInputActionValue UInputModifierSmoothDelta::ModifyRaw_Implementation(const UEnh
 	}
 
 	return Delta;
+}
+
+void UInputModifierSmoothDelta::ReceiveModifierReinstanced_Implementation(const UInputModifier* OldModifier)
+{
+	if (const UInputModifierSmoothDelta* OldSmooth = CastChecked<UInputModifierSmoothDelta>(OldModifier))
+	{
+		OldValue = OldSmooth->OldValue;
+		Delta = OldSmooth->Delta;
+	}
 }
 
 
@@ -129,10 +150,10 @@ EDataValidationResult UInputModifierDeadZone::IsDataValid(class FDataValidationC
 	EDataValidationResult Result = CombineDataValidationResults(Super::IsDataValid(Context), EDataValidationResult::Valid);
 
 	// You cannot scale a boolean value
-	if (LowerThreshold > UpperThreshold)
+	if (LowerThreshold >= UpperThreshold)
 	{
 		Result = EDataValidationResult::Invalid;
-		Context.AddError(LOCTEXT("InputModifierDeadZone", "The 'Lower Threshold' cannot be greater then the 'Upper Threshold' of a deadzone."));
+		Context.AddError(LOCTEXT("InputModifierDeadZone", "The 'Lower Threshold' cannot be greater than or equal to the 'Upper Threshold' of a deadzone."));
 	}
 
 	return Result;
@@ -149,7 +170,7 @@ void UInputModifierDeadZone::PostEditChangeProperty(FPropertyChangedEvent& Prope
 		// Clamp the lower threshold to the upper threshold value.
 		if (LowerThreshold > UpperThreshold)
 		{
-			LowerThreshold = UpperThreshold;
+			LowerThreshold = UpperThreshold - 0.001f;
 		}
 	}
 }
@@ -309,6 +330,17 @@ FInputActionValue UInputModifierSmooth::ModifyRaw_Implementation(const UEnhanced
 	//KeyState->SampleCountAccumulator = 0;
 
 	return CurrentValue;
+}
+
+void UInputModifierSmooth::ReceiveModifierReinstanced_Implementation(const UInputModifier* OldModifier)
+{
+	if (const UInputModifierSmooth* OldSmooth = CastChecked<UInputModifierSmooth>(OldModifier))
+	{
+		ZeroTime = OldSmooth->ZeroTime;
+		AverageValue = OldSmooth->AverageValue;
+		Samples = OldSmooth->Samples;
+		TotalSampleTime = OldSmooth->TotalSampleTime;
+	}
 }
 
 /*

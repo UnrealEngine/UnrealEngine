@@ -39,6 +39,9 @@ class IInterface_PostProcessVolume
 {
 	GENERATED_IINTERFACE_BODY()
 
+	// Returns true if the sphere around Point with radius SphereRadius intersects with the volume
+	// OutDistanceToPoint is set to the distance to the nearest point on the volume,
+	// or may be set to FLT_MAX if Point is outside the blending range of the volume.
 	virtual bool EncompassesPoint(FVector Point, float SphereRadius/*=0.f*/, float* OutDistanceToPoint) = 0;
 	virtual FPostProcessVolumeProperties GetProperties() const = 0;
 #if DEBUG_POST_PROCESS_VOLUME_ENABLE

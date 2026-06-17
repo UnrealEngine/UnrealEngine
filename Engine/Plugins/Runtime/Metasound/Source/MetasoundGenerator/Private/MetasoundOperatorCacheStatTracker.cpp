@@ -65,8 +65,8 @@ namespace Metasound::Engine
 			Entry->NumCacheSlots += NumInstancesToBuild;
 
 			// Show how much we're increasing the existing cache for this sound by.
-			UE_LOG(LogMetasoundGenerator, Log,
-				TEXT("Pre-cached MetaSound: %s [Graph: %s]. Added %d instances, Total: %d."),
+			UE_LOGF(LogMetasoundGenerator, Log,
+				"Pre-cached MetaSound: %ls [Graph: %ls]. Added %d instances, Total: %d.",
 				*BuildData.InitParams.AssetPath.ToString(),
 				*Entry->GraphAssetPath.ToString(),
 				NumInstancesToBuild,
@@ -83,8 +83,8 @@ namespace Metasound::Engine
 
 			if (StatEntry.GraphAssetPath == BuildData.InitParams.AssetPath)
 			{
-				UE_LOG(LogMetasoundGenerator, Log,
-					TEXT("Pre-cached MetaSound: %s. Requested: %d, Built: %d."),
+				UE_LOGF(LogMetasoundGenerator, Log,
+					"Pre-cached MetaSound: %ls. Requested: %d, Built: %d.",
 					*BuildData.InitParams.AssetPath.ToString(),
 					BuildData.NumInstances,
 					NumInstancesToBuild);
@@ -92,8 +92,8 @@ namespace Metasound::Engine
 			else
 			{
 				// Include the parent graph if preset so it's clearer which entry the build instances contribute to.
-				UE_LOG(LogMetasoundGenerator, Log,
-					TEXT("Pre-cached MetaSound: %s [Graph: %s] Requested: %d, Built: %d."),
+				UE_LOGF(LogMetasoundGenerator, Log,
+					"Pre-cached MetaSound: %ls [Graph: %ls] Requested: %d, Built: %d.",
 					*BuildData.InitParams.AssetPath.ToString(),
 					*StatEntry.GraphAssetPath.ToString(),
 					BuildData.NumInstances,
@@ -128,8 +128,8 @@ namespace Metasound::Engine
 			if (ExpectedCacheSlots > StatEntry.NumCacheSlots)
 			{
 				const int32 NumMissing = ExpectedCacheSlots - StatEntry.NumCacheSlots;
-				UE_LOG(LogMetasoundGenerator, Log,
-					TEXT("FOperatorCacheStatTracker detected a cache slot mismatch for %s. Have %d, expected %d. Updating to expected value."),
+				UE_LOGF(LogMetasoundGenerator, Log,
+					"FOperatorCacheStatTracker detected a cache slot mismatch for %ls. Have %d, expected %d. Updating to expected value.",
 					*StatEntry.GraphAssetPath.ToString(),
 					StatEntry.NumCacheSlots,
 					ExpectedCacheSlots);
@@ -195,12 +195,12 @@ namespace Metasound::Engine
 
 			if (StatEntry->NumCacheSlots == 0)
 			{
-				UE_LOG(LogMetasoundGenerator, Log, TEXT("Evicted %s from the Operator Pool."), *StatEntry->GraphAssetPath.ToString())
+				UE_LOGF(LogMetasoundGenerator, Log, "Evicted %ls from the Operator Pool.", *StatEntry->GraphAssetPath.ToString())
 			}
 			else
 			{
-				UE_LOG(LogMetasoundGenerator, Log,
-					TEXT("Trimmed 1 instance of %s from the Operator Pool. %d instances remaining."),
+				UE_LOGF(LogMetasoundGenerator, Log,
+					"Trimmed 1 instance of %ls from the Operator Pool. %d instances remaining.",
 					*StatEntry->GraphAssetPath.ToString(),
 					StatEntry->NumCacheSlots);
 			}

@@ -9,58 +9,12 @@ namespace UE::Geometry
 
 void FSparseDynamicPointOctree3::IterateRootsInRadius(FVector3d QueryPt, double InitialRadius, TFunctionRef<double(double, const FSparsePointOctreeCell&)> RootFn) const
 {
-	FAxisAlignedBox3d Bounds(QueryPt, InitialRadius);
 	double ThresholdSq = InitialRadius * InitialRadius;
+	FAxisAlignedBox3d Bounds(QueryPt, InitialRadius);
 
-	FVector3i RootMinIndex = PointToIndex(0, Bounds.Min);
-	FVector3i RootMaxIndex = PointToIndex(0, Bounds.Max);
-	
-	
-	// Clamp our iteration to only the range of allocated cells. Do it only in the appropriate
-	//  direction for the max/min (e.g. don't clamp min to be <= allocated max, to make it easier
-	//  to detect when we were entirely out of allocated bounds).
-	FAxisAlignedBox3i IndexBounds = RootCells.GetBoundsInclusive();
-	RootMinIndex = Max(RootMinIndex, IndexBounds.Min);
-	RootMaxIndex = Min(RootMaxIndex, IndexBounds.Max);
-	
-	// See if the range bounds were outside of the allocated bounds entirely. This check isn't
-	//  strictly necessary since the RangeIteration call below shouldn't do anything if Max < Min,
-	//  but we'll be explicit about this.
-	for (int i = 0; i < 3; ++i)
-	{
-		if (RootMinIndex[i] > RootMaxIndex[i])
-		{
-			return;
-		}
-	}
-	
-	// Double-check that there are enough root cells that we are likely to save time by local iteration,
-	//  since we could have a huge iteration range but only a couple cells allocated in that range.
-	// Use double for the query size here to avoid overflow.
-	FVector3d QuerySize(RootMaxIndex - RootMinIndex + FVector3i(1, 1, 1));
-	if (RootCells.GetCount() > QuerySize.X * QuerySize.Y * QuerySize.Z) // There are enough root cells that we could save time by local iteration
-	{
-		RootCells.RangeIteration(RootMinIndex, RootMaxIndex, [this, QueryPt, &ThresholdSq, &RootFn](uint32 RootCellID)
-		{
-			const FSparsePointOctreeCell* RootCell = &Cells[RootCellID];
-			if (GetCellBox(*RootCell).DistanceSquared(QueryPt) < ThresholdSq)
-			{
-				ThresholdSq = RootFn(ThresholdSq, *RootCell);
-			}
-		});
-	}
-	else
-	{
-		RootCells.AllocatedIteration([this, QueryPt, &ThresholdSq, &RootFn](const uint32* RootCellID)
-		{
-			const FSparsePointOctreeCell* RootCell = &Cells[*RootCellID];
-			if (GetCellBox(*RootCell).DistanceSquared(QueryPt) < ThresholdSq)
-			{
-				ThresholdSq = RootFn(ThresholdSq, *RootCell);
-			}
-		});
-	}
-
+	ForEachRootCellInBounds(Bounds,
+		[this, &QueryPt, &ThresholdSq](const FSparsePointOctreeCell& Cell) { return GetCellBox(Cell).DistanceSquared(QueryPt) < ThresholdSq; },
+		[&ThresholdSq, &RootFn](const FSparsePointOctreeCell& Cell) { ThresholdSq = RootFn(ThresholdSq, Cell); });
 }
 
 void FSparseDynamicPointOctree3::FindKClosestPoints(FVector3d QueryPt, double DistanceThreshold, int32 NumToFind,

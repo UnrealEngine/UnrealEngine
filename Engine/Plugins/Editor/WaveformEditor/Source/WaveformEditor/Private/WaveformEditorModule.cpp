@@ -6,22 +6,28 @@
 #include "Editor.h"
 #include "Modules/ModuleManager.h"
 #include "PropertyEditorModule.h"
+#include "AssetRegistry/IAssetRegistry.h"
+#include "UObject/AssetRegistryTagsContext.h"
 #include "Sound/SoundWave.h"
+#include "Sound/SoundWaveProcedural.h"
 #include "TransformedWaveformViewFactory.h"
 #include "WaveformAudioAnalysisFunctions.h"
 #include "WaveformEditorCommands.h"
 #include "WaveformEditorInstantiator.h"
 #include "WaveformEditorLog.h"
+#include "WaveformEditorTransformationsSettings.h"
+#include "WaveformEditorTransformationsSettingsCustomization.h"
 
 #include "UObject/PackageReload.h"
 
 DEFINE_LOG_CATEGORY(LogWaveformEditor);
 
-namespace
+namespace WaveformAnalysis
 {
-	void AnalyzeSoundWaveLoudness(UObject* Object)
+	// Analyzes loudness of a sound wave and sets LUFS/SamplePeakDB values.
+	bool AnalyzeSoundWaveLoudness(UObject* Object, bool bMarkDirty)
 	{
-		if (Object && Object->IsA<USoundWave>())
+		if (Object && Object->IsA<USoundWave>() && !Object->IsA<USoundWaveProcedural>())
 		{
 			TObjectPtr<USoundWave> SoundWave = CastChecked<USoundWave>(Object);
 
@@ -33,9 +39,9 @@ namespace
 
 			if (!SoundWave->GetImportedSoundWaveData(ImportedRawPCMData, BufferSampleRate, ImportedNumChannels) || BufferSampleRate == 0)
 			{
-				UE_LOG(LogWaveformEditor, Warning, TEXT("Soundwave loudness analyzation failed in Waveform Editor Module."));
+				UE_LOGF(LogWaveformEditor, Warning, "Soundwave loudness analyzation failed, could not import raw PCM data.");
 
-				return;
+				return false;
 			}
 
 			const int64 NumWaveformSamples = ImportedRawPCMData.Num() * sizeof(uint8) / sizeof(int16);
@@ -46,8 +52,23 @@ namespace
 			const float LUFS = WaveformAudioAnalysis::GetLUFS(AudioBuffer, BufferSampleRate, ImportedNumChannels);
 
 			SoundWave->SetLoudnessValues(LUFS, SamplePeakDB);
-			SoundWave->PostEditChange();
+
+			// Refresh the asset registry tags so the content browser tooltip displays updated metadata.
+			// This avoids PostEditChangeProperty which would trigger an unnecessary derived data rebuild.
+			IAssetRegistry::GetChecked().AssetUpdateTags(SoundWave, EAssetRegistryTagsCaller::FullUpdate);
+
+			// Optionally mark the file dirty
+			if (bMarkDirty)
+			{
+				SoundWave->MarkPackageDirty();
+			}
 		}
+		else
+		{
+			return false;
+		}
+
+		return true;
 	}
 }
 
@@ -60,7 +81,16 @@ void FWaveformEditorModule::StartupModule()
 	RegisterContentBrowserExtensions(WaveformEditorInstantiator.Get());
 	WaveformEditorInstantiator->RegisterAsSoundwaveEditor();
 
-	OnPostEngineInitHandle = FCoreDelegates::OnPostEngineInit.AddLambda([this]()
+	if (FPropertyEditorModule* PropertyEditorModule = FModuleManager::LoadModulePtr<FPropertyEditorModule>("PropertyEditor"))
+	{
+		PropertyEditorModule->RegisterCustomClassLayout(
+			UWaveformEditorTransformationsSettings::StaticClass()->GetFName(),
+			FOnGetDetailCustomizationInstance::CreateStatic(&FWaveformEditorTransformationsSettingsCustomization::MakeInstance));
+
+		PropertyEditorModule->NotifyCustomizationModuleChanged();
+	}
+
+	OnPostEngineInitHandle = FCoreDelegates::GetOnPostEngineInit().AddLambda([this]()
 		{
 			if (GEditor)
 			{
@@ -68,9 +98,23 @@ void FWaveformEditorModule::StartupModule()
 				{
 					OnAssetPostImportHandle = ImportSubsystem->OnAssetPostImport.AddLambda([&](UFactory* Factory, UObject* Object)
 						{
-							AnalyzeSoundWaveLoudness(Object);
+							WaveformAnalysis::AnalyzeSoundWaveLoudness(Object);
 						});
 				}
+
+				OnSoundBasePreviewHandle = GEditor->OnSoundBasePreview.AddLambda([](TObjectPtr<USoundBase> SoundBase)
+					{
+						if (SoundBase && SoundBase->IsA<USoundWave>())
+						{
+							TObjectPtr<USoundWave> SoundWave = CastChecked<USoundWave>(SoundBase);
+
+							if (SoundWave->LUFS == 0.f && SoundWave->SamplePeakDB == 0.f)
+							{
+								// Pass bMarkDirty=false: previewing a sound should not dirty the package.
+								WaveformAnalysis::AnalyzeSoundWaveLoudness(SoundBase, /*bMarkDirty=*/ false);
+							}
+						}
+					});
 			}
 
 			OnPackageReloadedHandle = FCoreUObjectDelegates::OnPackageReloaded.AddLambda([](EPackageReloadPhase Phase, FPackageReloadedEvent* ReloadedEvent)
@@ -87,12 +131,11 @@ void FWaveformEditorModule::StartupModule()
 						}
 
 						TArray<UObject*> ObjectsInPackage;
-						constexpr bool bIncludeNestedObjects = true;
-						GetObjectsWithOuter(ReloadedPackage, ObjectsInPackage, bIncludeNestedObjects);
+						GetObjectsWithOuter(ReloadedPackage, ObjectsInPackage, EGetObjectsFlags::IncludeNestedObjects);
 
 						for (UObject* Object : ObjectsInPackage)
 						{
-							AnalyzeSoundWaveLoudness(Object);
+							WaveformAnalysis::AnalyzeSoundWaveLoudness(Object);
 						}
 					}
 				});
@@ -103,7 +146,14 @@ void FWaveformEditorModule::ShutdownModule()
 {
 	FWaveformEditorCommands::Unregister();
 
-	FCoreDelegates::OnPostEngineInit.Remove(OnPostEngineInitHandle);
+	if (FModuleManager::Get().IsModuleLoaded("PropertyEditor"))
+	{
+		FPropertyEditorModule& PropertyEditorModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
+		PropertyEditorModule.UnregisterCustomClassLayout(UWaveformEditorTransformationsSettings::StaticClass()->GetFName());
+		PropertyEditorModule.NotifyCustomizationModuleChanged();
+	}
+
+	FCoreDelegates::GetOnPostEngineInit().Remove(OnPostEngineInitHandle);
 
 	if (GEditor)
 	{
@@ -111,6 +161,8 @@ void FWaveformEditorModule::ShutdownModule()
 		{
 			ImportSubsystem->OnAssetPostImport.Remove(OnAssetPostImportHandle);
 		}
+
+		GEditor->OnSoundBasePreview.Remove(OnSoundBasePreviewHandle);
 	}
 
 	FCoreUObjectDelegates::OnPackageReloaded.Remove(OnPackageReloadedHandle);

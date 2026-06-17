@@ -211,7 +211,7 @@ UPCGBasePointData* UPCGIntersectionData::CreateAndFilterPointData(FPCGContext* C
 
 	if (!SourcePointData)
 	{
-		UE_LOG(LogPCG, Error, TEXT("Intersection unable to get source points"));
+		UE_LOGF(LogPCG, Error, "Intersection unable to get source points");
 		return nullptr;
 	}
 	
@@ -320,7 +320,7 @@ UPCGBasePointData* UPCGIntersectionData::CreateAndFilterPointData(FPCGContext* C
 
 	FPCGSpatialDataProcessing::SampleBasedRangeProcessing<ChunkSize>(Context ? &Context->AsyncState : nullptr, ChunkSamplePoints, SourcePointData, OutputData, PropertiesToAllocate);
 
-	UE_LOG(LogPCG, Verbose, TEXT("Intersection generated %d points from %d source points"), OutputData->GetNumPoints(), SourcePointData->GetNumPoints());
+	UE_LOGF(LogPCG, Verbose, "Intersection generated %d points from %d source points", OutputData->GetNumPoints(), SourcePointData->GetNumPoints());
 
 	return OutputData;
 }

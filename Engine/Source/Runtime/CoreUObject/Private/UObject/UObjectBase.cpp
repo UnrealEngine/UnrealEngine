@@ -13,12 +13,14 @@
 #include "Logging/StructuredLog.h"
 #include "Misc/FeedbackContext.h"
 #include "Modules/ModuleManager.h"
+#include "Containers/StripedMap.h"
 #include "UObject/UObjectAllocator.h"
 #include "UObject/UObjectHash.h"
 #include "UObject/Class.h"
 #include "UObject/DeferredRegistry.h"
 #include "UObject/ObjectHandlePrivate.h"
 #include "UObject/UObjectIterator.h"
+#include "UObject/UObjectPartials.h"
 #include "UObject/UObjectStats.h"
 #include "UObject/UObjectPrivate.h"
 #include "UObject/Package.h"
@@ -30,6 +32,10 @@
 #include "Misc/CommandLine.h"
 #include "Interfaces/IPluginManager.h"
 #include "Serialization/LoadTimeTrace.h"
+
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+#include "UObject/RemoteObjectPrivate.h"
+#endif
 
 DEFINE_LOG_CATEGORY_STATIC(LogUObjectBase, Log, All);
 DEFINE_STAT(STAT_UObjectsStatGroupTester);
@@ -70,7 +76,7 @@ struct FPendingRegistrantInfo
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 	const FRemoteObjectId RemoteId;
 #endif // UE_WITH_REMOTE_OBJECT_HANDLE
-
+	FPendingRegistrantInfo() = default;
 	FPendingRegistrantInfo(class UClass* (*InStaticClassFn)(), const TCHAR* InName, const TCHAR* InPackageName
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 		, const FRemoteObjectId InRemoteId
@@ -83,9 +89,9 @@ struct FPendingRegistrantInfo
 		, RemoteId(InRemoteId)
 #endif
 	{}
-	static TMap<UObjectBase*, FPendingRegistrantInfo>& GetMap()
+	static TStripedMap<4, UObjectBase*, FPendingRegistrantInfo>& GetMap()
 	{
-		static TMap<UObjectBase*, FPendingRegistrantInfo> PendingRegistrantInfo;
+		static TStripedMap<4, UObjectBase*, FPendingRegistrantInfo> PendingRegistrantInfo;
 		return PendingRegistrantInfo;
 	}
 };
@@ -174,12 +180,13 @@ UObjectBase::UObjectBase(UClass* InClass,
 UObjectBase::~UObjectBase()
 {
 	// If not initialized, skip out.
-	if( UObjectInitialized() && ClassPrivate.GetNoResolve() && !GIsCriticalError)
+	if (UObjectInitialized() && ClassPrivate.GetNoResolve())
 	{
 		// Validate it.
 		check(IsValidLowLevelForDestruction());
-		check(GetFName() == NAME_None);
-		checkf(InternalIndex == INDEX_NONE, TEXT("Object destroyed outside of GC (InternalIndex=%d, expected %d)"), InternalIndex, INDEX_NONE);	
+		constexpr EObjectFlags DestroyedFlags = RF_BeginDestroyed | RF_FinishDestroyed;
+		checkf((GetFlags() & DestroyedFlags) == DestroyedFlags, TEXT("Object %s was not properly destroyed"), *GetFName().ToString());
+		checkf(InternalIndex == INDEX_NONE, TEXT("Object %s destroyed outside of GC (InternalIndex=%d, expected %d)"), *GetFName().ToString(), InternalIndex, INDEX_NONE);
 	}
 
 #if CSV_PROFILER_STATS && CSV_TRACK_UOBJECT_COUNT
@@ -232,7 +239,7 @@ void UObjectBase::DeferredRegister(UClass *UClassStaticClass, const TCHAR* Packa
 	// Make sure that objects disregarded for GC are part of root set.
 	check(!GUObjectArray.IsDisregardForGC(this) || GUObjectArray.IndexToObject(InternalIndex)->IsRootSet());
 
-	UE_LOG(LogUObjectBootstrap, Verbose, TEXT("UObjectBase::DeferredRegister %s %s"), PackageName, InName);
+	UE_LOGF(LogUObjectBootstrap, Verbose, "UObjectBase::DeferredRegister %ls %ls", PackageName, InName);
 }
 
 /**
@@ -278,15 +285,36 @@ void UObjectBase::LowLevelRename(FName NewName,UObject *NewOuter)
 	if (AutoRTFM::IsClosed())
 	{
 		FName OldName = GetFName();
-		UObject * OldOuter = OuterPrivate;
-		UE_AUTORTFM_ONABORT(this, NewName, NewOuter, OldName, OldOuter)
+		TObjectPtr<UObject> This = static_cast<UObject*>(this);
+		TObjectPtr<UObject> OldOuter = OuterPrivate;
+		TObjectPtr<UObject> NewOuterPtr = NewOuter;
+		UE_AUTORTFM_ONABORT(This, NewName, OldName, OldOuter, NewOuterPtr)
 		{
-			// Only rename if the new name / owner matches the current name / 
-			// owner, as the name may have been changed due to a whole-object
-			// revert.
-			if (NewName == GetFName() && NewOuter == OuterPrivate)
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+			// Prevent us from ever migrating an object since aborting is probably outside of a transactional scope (we will use old copies which we should have, see ensures below)
+			UE::RemoteObject::Private::FUnsafeToMigrateScope CannotMigrateOutsideOfTransaction;
+
+			// These can be LocalNotReady if they were migrated this transaction (and now undone). We will use their old copies for these operations to avoid migrations.
+			ensureMsgf(This.GetResidence() != EResidence::Remote, TEXT("Somehow in-use Object %s migrated during a transaction"), *This.GetRemoteId().ToString());
+			ensureMsgf(NewOuterPtr.GetResidence() != EResidence::Remote, TEXT("Somehow in-use NewOuter %s migrated during a transaction"), *NewOuterPtr.GetRemoteId().ToString());
+			ensureMsgf(OldOuter.GetResidence() != EResidence::Remote, TEXT("Somehow in-use OldOuter %s migrated during a transaction"), *OldOuter.GetRemoteId().ToString());
+#endif
+			// Due to the unsafe to migrate above, we do need to check for existence
+			if (This)
 			{
-				LowLevelRename(OldName, OldOuter);
+				// If we were constructed this transaction, then we know we aren't going to persist don't bother renaming.
+				if (This->HasAnyInternalFlags(EInternalObjectFlags::PendingConstruction))
+				{
+					return;
+				}
+
+				// Only rename if the new name / owner matches the current name / 
+				// owner, as the name may have been changed due to a whole-object
+				// revert.
+				if (NewName == This->GetFName() && NewOuterPtr == This->OuterPrivate)
+				{
+					This->LowLevelRename(OldName, OldOuter);
+				}
 			}
 		};
 		UE_AUTORTFM_OPEN
@@ -376,12 +404,12 @@ bool UObjectBase::IsValidLowLevelForDestruction() const
 	if (!IsThisNotNull(this, "UObjectBase::IsValidLowLevelForDestruction"))
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
-		UE_LOG(LogUObjectBase, Warning, TEXT("NULL object"));
+		UE_LOGF(LogUObjectBase, Warning, "NULL object");
 		return false;
 	}
 	if (!ClassPrivate.GetNoResolve())
 	{
-		UE_LOG(LogUObjectBase, Warning, TEXT("Object is not registered"));
+		UE_LOGF(LogUObjectBase, Warning, "Object is not registered");
 		return false;
 	}
 	return true;
@@ -406,17 +434,17 @@ bool UObjectBase::IsValidLowLevelFast(bool bRecursive /*= true*/) const
 	if ((!IsThisNotNull(this, "UObjectBase::IsValidLowLevelFast")) || (UPTRINT)this < 0x100)
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
-		UE_LOG(LogUObjectBase, Error, TEXT("\'this\' pointer is invalid."));
+		UE_LOGF(LogUObjectBase, Error, "\'this\' pointer is invalid.");
 		return false;
 	}
 	if ((UPTRINT)this & AlignmentCheck)
 	{
-		UE_LOG(LogUObjectBase, Error, TEXT("\'this\' pointer is misaligned."));
+		UE_LOGF(LogUObjectBase, Error, "\'this\' pointer is misaligned.");
 		return false;
 	}
 	if (*(void**)this == nullptr)
 	{
-		UE_LOG(LogUObjectBase, Error, TEXT("Virtual functions table is invalid."));
+		UE_LOGF(LogUObjectBase, Error, "Virtual functions table is invalid.");
 		return false;
 	}
 
@@ -426,7 +454,7 @@ bool UObjectBase::IsValidLowLevelFast(bool bRecursive /*= true*/) const
 	const UPTRINT CheckZero = (GetFlagsInternal() & ~RF_AllFlags) | ((UPTRINT)Class & AlignmentCheck) | ((UPTRINT)Outer & AlignmentCheck);
 	if (!!CheckZero)
 	{
-		UE_LOG(LogUObjectBase, Error, TEXT("Object flags are invalid or either Class or Outer is misaligned"));
+		UE_LOGF(LogUObjectBase, Error, "Object flags are invalid or either Class or Outer is misaligned");
     return false;
 	}
 	// These should all be non-NULL (except CDO-alignment check which should be 0)
@@ -438,20 +466,20 @@ bool UObjectBase::IsValidLowLevelFast(bool bRecursive /*= true*/) const
 		if (Class == nullptr || !Class->HasAnyClassFlags(CLASS_NewerVersionExists))
 #endif
 		{
-			UE_LOG(LogUObjectBase, Error, TEXT("Class pointer is invalid or CDO is invalid."));
+			UE_LOGF(LogUObjectBase, Error, "Class pointer is invalid or CDO is invalid.");
 			return false;
 		}
 	}
 	// Avoid infinite recursion so call IsValidLowLevelFast on the class object with bRecursive = false.
 	if (bRecursive && !Class->IsValidLowLevelFast(false))
 	{
-		UE_LOG(LogUObjectBase, Error, TEXT("Class object failed IsValidLowLevelFast test."));
+		UE_LOGF(LogUObjectBase, Error, "Class object failed IsValidLowLevelFast test.");
 		return false;
 	}
 	// Lightweight versions of index checks.
 	if (!GUObjectArray.IsValidIndex(this) || !GetFName().IsValidIndexFast())
 	{
-		UE_LOG(LogUObjectBase, Error, TEXT("Object array index or name index is invalid."));
+		UE_LOGF(LogUObjectBase, Error, "Object array index or name index is invalid.");
 		return false;
 	}
 	return true;
@@ -464,7 +492,7 @@ static void UObjectReleaseModuleRegistrants(FName Module)
 
 	FName Package = IPluginManager::Get().PackageNameFromModuleName(Module);
 
-	FName ScriptName = *(FString(TEXT("/Script/")) + Package.ToString());
+	FName ScriptName = *(FString("/Script/") + Package.ToString());
 
 	TArray<FPendingRegistrant*>* Array = PerModuleMap.Find(ScriptName);
 	if (Array)
@@ -483,12 +511,12 @@ static void UObjectReleaseModuleRegistrants(FName Module)
 			}
 			GLastPendingRegistrant = PendingRegistration;
 		}
-		UE_LOG(LogUObjectBootstrap, Verbose, TEXT("UObjectReleaseModuleRegistrants %d items in %s"), Array->Num(), *ScriptName.ToString());
+		UE_LOGF(LogUObjectBootstrap, Verbose, "UObjectReleaseModuleRegistrants %d items in %ls", Array->Num(), *ScriptName.ToString());
 		PerModuleMap.Remove(ScriptName);
 	}
 	else
 	{
-		UE_LOG(LogUObjectBootstrap, Verbose, TEXT("UObjectReleaseModuleRegistrants no items in %s"), *ScriptName.ToString());
+		UE_LOGF(LogUObjectBootstrap, Verbose, "UObjectReleaseModuleRegistrants no items in %ls", *ScriptName.ToString());
 	}
 }
 
@@ -511,7 +539,7 @@ void UObjectReleaseAllModuleRegistrants()
 			}
 			GLastPendingRegistrant = PendingRegistration;
 		}
-		UE_LOG(LogUObjectBootstrap, Verbose, TEXT("UObjectReleaseAllModuleRegistrants %d items in %s"), Pair.Value.Num(), *Pair.Key.ToString());
+		UE_LOGF(LogUObjectBootstrap, Verbose, "UObjectReleaseAllModuleRegistrants %d items in %ls", Pair.Value.Num(), *Pair.Key.ToString());
 	}
 	PerModuleMap.Empty();
 	ProcessNewlyLoadedUObjects();
@@ -522,7 +550,7 @@ static void DumpPendingUObjectModules(const TArray<FString>& Args)
 	TMap<FName, TArray<FPendingRegistrant*>>& PerModuleMap = GetPerModuleBootstrapMap();
 	for (auto& Pair : PerModuleMap)
 	{
-		UE_LOG(LogUObjectBootstrap, Display, TEXT("Not yet loaded: %d items in %s"), Pair.Value.Num(), *Pair.Key.ToString());
+		UE_LOGF(LogUObjectBootstrap, Display, "Not yet loaded: %d items in %ls", Pair.Value.Num(), *Pair.Key.ToString());
 	}
 }
 
@@ -535,22 +563,16 @@ static FAutoConsoleCommand DumpPendingUObjectModulesCmd(
 #endif
 
 #if !UE_WITH_CONSTINIT_UOBJECT
-/** Enqueue the registration for this object. */
-void UObjectBase::Register(const TCHAR* PackageName, const TCHAR* InName)
-{
-	Register(UClass::StaticClass, PackageName, InName);
-}
-
 void UObjectBase::Register(class UClass* (*StaticClassFn)(), const TCHAR* PackageName, const TCHAR* InName)
 {
 	LLM_SCOPE(ELLMTag::UObject);
 	LLM_SCOPE_BYTAG(UObject_UObjectBase);
-	TMap<UObjectBase*, FPendingRegistrantInfo>& PendingRegistrants = FPendingRegistrantInfo::GetMap();
+	TStripedMap<4, UObjectBase*, FPendingRegistrantInfo>& PendingRegistrants = FPendingRegistrantInfo::GetMap();
 
 	FPendingRegistrant* PendingRegistration = new FPendingRegistrant(this);
 	PendingRegistrants.Add(this, FPendingRegistrantInfo(StaticClassFn, InName, PackageName
 #if UE_WITH_REMOTE_OBJECT_HANDLE
-		, FRemoteObjectId::Generate(this, InName)
+		, FRemoteObjectId::Generate(this, InName, PackageName)
 #endif
 	));
 
@@ -581,9 +603,16 @@ void UObjectBase::Register(class UClass* (*StaticClassFn)(), const TCHAR* Packag
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 FRemoteObjectId UObjectBase::GetPendingRegistrantRemoteId() const
 {
-	TMap<UObjectBase*, FPendingRegistrantInfo>& PendingRegistrants = FPendingRegistrantInfo::GetMap();
-	FPendingRegistrantInfo& Info = PendingRegistrants.FindChecked(this);
-	return Info.RemoteId;
+	FRemoteObjectId RemoteId;
+	TStripedMap<4, UObjectBase*, FPendingRegistrantInfo>& PendingRegistrants = FPendingRegistrantInfo::GetMap();
+	bool bFound = PendingRegistrants.FindAndApply(this,
+		[&RemoteId](const FPendingRegistrantInfo& Info)
+		{
+			RemoteId = Info.RemoteId;
+		}
+	);
+	check(bFound);
+	return RemoteId;
 }
 #endif
 
@@ -637,24 +666,32 @@ void UObjectForceRegistration(UObjectBase* Object, bool bCheckForModuleRelease)
 {
 	LLM_SCOPE(ELLMTag::UObject);
 	LLM_SCOPE_BYTAG(UObject_UObjectBase);
-	TMap<UObjectBase*, FPendingRegistrantInfo>& PendingRegistrants = FPendingRegistrantInfo::GetMap();
+	TStripedMap<4, UObjectBase*, FPendingRegistrantInfo>& PendingRegistrants = FPendingRegistrantInfo::GetMap();
 
-	FPendingRegistrantInfo* Info = PendingRegistrants.Find(Object);
-	if (Info)
+	const TCHAR* Name;
+	const TCHAR* PackageName;
+	UClass* StaticClass;
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	FRemoteObjectId RemoteId;
+#endif
+	if (PendingRegistrants.RemoveIf(Object,
+		[&](FPendingRegistrantInfo& Info)
+		{
+			PackageName = Info.PackageName;
+			Name = Info.Name;
+			StaticClass = Info.StaticClassFn();
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+			RemoteId = Info.RemoteId;
+#endif
+			return true;
+		}))
 	{
-		const TCHAR* PackageName = Info->PackageName;
 #if USE_PER_MODULE_UOBJECT_BOOTSTRAP
 		if (bCheckForModuleRelease)
 		{
 			UObjectReleaseModuleRegistrants(FName(PackageName));
 		}
 #endif
-		const TCHAR* Name = Info->Name;
-		UClass* StaticClass = Info->StaticClassFn();
-#if UE_WITH_REMOTE_OBJECT_HANDLE
-		FRemoteObjectId RemoteId = Info->RemoteId;
-#endif
-		PendingRegistrants.Remove(Object);  // delete this first so that it doesn't try to do it twice
 		Object->DeferredRegister(StaticClass, PackageName, Name
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 			, RemoteId
@@ -665,32 +702,32 @@ void UObjectForceRegistration(UObjectBase* Object, bool bCheckForModuleRelease)
 
 // UScriptStruct deferred registration
 
-void RegisterCompiledInInfo(class UScriptStruct* (*InOuterRegister)(), const TCHAR* InPackageName, const TCHAR* InName, FStructRegistrationInfo& InInfo, const FStructReloadVersionInfo& InVersionInfo)
+void RegisterCompiledInInfo(class UScriptStruct* (*InOuterRegister)(ETypeConstructPhase), const TCHAR* InPackageName, const TCHAR* InName, FStructRegistrationInfo& InInfo, const FStructReloadVersionInfo& InVersionInfo)
 {
 	check(InOuterRegister);
-	FStructDeferredRegistry::Get().AddRegistration(InOuterRegister, nullptr, InPackageName, InName, InInfo, InVersionInfo);
-	NotifyRegistrationEvent(InPackageName, InName, ENotifyRegistrationType::NRT_Struct, ENotifyRegistrationPhase::NRP_Added, (UObject * (*)())(InOuterRegister), false);
+	FStructDeferredRegistry::Get().AddRegistration(InOuterRegister, InPackageName, InName, InInfo, InVersionInfo);
+	NotifyRegistrationEvent(InPackageName, InName, ENotifyRegistrationType::NRT_Struct, ENotifyRegistrationPhase::NRP_Added, (FTypeConstructFunc*)InOuterRegister, false);
 }
 
-class UScriptStruct *GetStaticStruct(class UScriptStruct *(*InRegister)(), UObject* StructOuter, const TCHAR* StructName)
+class UScriptStruct *GetStaticStruct(class UScriptStruct *(*InRegister)(ETypeConstructPhase), UObject* StructOuter, const TCHAR* StructName)
 {
-	UScriptStruct *Result = (*InRegister)();
+	UScriptStruct *Result = (*InRegister)(ETypeConstructPhase::Inner);
 	NotifyRegistrationEvent(*StructOuter->GetOutermost()->GetName(), StructName, ENotifyRegistrationType::NRT_Struct, ENotifyRegistrationPhase::NRP_Finished, nullptr, false, Result);
 	return Result;
 }
 
 // UEnum deferred registration
 
-void RegisterCompiledInInfo(class UEnum* (*InOuterRegister)(), const TCHAR* InPackageName, const TCHAR* InName, FEnumRegistrationInfo& InInfo, const FEnumReloadVersionInfo& InVersionInfo)
+void RegisterCompiledInInfo(class UEnum* (*InOuterRegister)(ETypeConstructPhase), const TCHAR* InPackageName, const TCHAR* InName, FEnumRegistrationInfo& InInfo, const FEnumReloadVersionInfo& InVersionInfo)
 {
 	check(InOuterRegister);
-	FEnumDeferredRegistry::Get().AddRegistration(InOuterRegister, nullptr, InPackageName, InName, InInfo, InVersionInfo);
-	NotifyRegistrationEvent(InPackageName, InName, ENotifyRegistrationType::NRT_Enum, ENotifyRegistrationPhase::NRP_Added, (UObject * (*)())(InOuterRegister), false);
+	FEnumDeferredRegistry::Get().AddRegistration(InOuterRegister, InPackageName, InName, InInfo, InVersionInfo);
+	NotifyRegistrationEvent(InPackageName, InName, ENotifyRegistrationType::NRT_Enum, ENotifyRegistrationPhase::NRP_Added, (FTypeConstructFunc*)InOuterRegister, false);
 }
 
-class UEnum *GetStaticEnum(class UEnum *(*InRegister)(), UObject* EnumOuter, const TCHAR* EnumName)
+class UEnum *GetStaticEnum(class UEnum *(*InRegister)(ETypeConstructPhase), UObject* EnumOuter, const TCHAR* EnumName)
 {
-	UEnum *Result = (*InRegister)();
+	UEnum *Result = (*InRegister)(ETypeConstructPhase::Inner);
 	NotifyRegistrationEvent(*EnumOuter->GetOutermost()->GetName(), EnumName, ENotifyRegistrationType::NRT_Enum, ENotifyRegistrationPhase::NRP_Finished, nullptr, false, Result);
 	return Result;
 }
@@ -715,35 +752,34 @@ FString UObjectBase::RemoveClassPrefix(const TCHAR* ClassName)
 }
 
 #if !UE_WITH_CONSTINIT_UOBJECT
-void RegisterCompiledInInfo(class UClass* (*InOuterRegister)(), class UClass* (*InInnerRegister)(), const TCHAR* InPackageName, const TCHAR* InName, FClassRegistrationInfo& InInfo, const FClassReloadVersionInfo& InVersionInfo)
+void RegisterCompiledInInfo(class UClass* (*InRegister)(ETypeConstructPhase), const TCHAR* InPackageName, const TCHAR* InName, FClassRegistrationInfo& InInfo, const FClassReloadVersionInfo& InVersionInfo)
 {
-	check(InOuterRegister);
-	check(InInnerRegister);
-	FClassDeferredRegistry::AddResult result = FClassDeferredRegistry::Get().AddRegistration(InOuterRegister, InInnerRegister, InPackageName, InName, InInfo, InVersionInfo);
+	check(InRegister);
+	FClassDeferredRegistry::AddResult result = FClassDeferredRegistry::Get().AddRegistration(InRegister, InPackageName, InName, InInfo, InVersionInfo);
 #if WITH_RELOAD
 	if (result == FClassDeferredRegistry::AddResult::ExistingChanged && !IsReloadActive())
 	{
 		// Class exists, this can only happen during hot-reload or live coding
-		UE_LOG(LogUObjectBase, Fatal, TEXT("Trying to recreate changed class '%s' outside of hot reload and live coding!"), InName);
+		UE_LOGF(LogUObjectBase, Fatal, "Trying to recreate changed class '%ls' outside of hot reload and live coding!", InName);
 	}
 #endif
 	FString NoPrefix(UObjectBase::RemoveClassPrefix(InName));
-	NotifyRegistrationEvent(InPackageName, *NoPrefix, ENotifyRegistrationType::NRT_Class, ENotifyRegistrationPhase::NRP_Added, (UObject * (*)())(InOuterRegister), false);
-	NotifyRegistrationEvent(InPackageName, *(FString(DEFAULT_OBJECT_PREFIX) + NoPrefix), ENotifyRegistrationType::NRT_ClassCDO, ENotifyRegistrationPhase::NRP_Added, (UObject * (*)())(InOuterRegister), false);
+	NotifyRegistrationEvent(InPackageName, *NoPrefix, ENotifyRegistrationType::NRT_Class, ENotifyRegistrationPhase::NRP_Added, (FTypeConstructFunc*)InRegister, false);
+	NotifyRegistrationEvent(InPackageName, *(FString(DEFAULT_OBJECT_PREFIX) + NoPrefix), ENotifyRegistrationType::NRT_ClassCDO, ENotifyRegistrationPhase::NRP_Added, (FTypeConstructFunc*)InRegister, false);
 }
 
 // UPackage registration
 
-void RegisterCompiledInInfo(UPackage* (*InOuterRegister)(), const TCHAR* InPackageName, FPackageRegistrationInfo& InInfo, const FPackageReloadVersionInfo& InVersionInfo)
+void RegisterCompiledInInfo(UPackage* (*InOuterRegister)(ETypeConstructPhase), const TCHAR* InPackageName, FPackageRegistrationInfo& InInfo, const FPackageReloadVersionInfo& InVersionInfo)
 {
 #if WITH_RELOAD
 	check(InOuterRegister);
-	FPackageDeferredRegistry::Get().AddRegistration(reinterpret_cast<class UPackage* (*)()>(InOuterRegister), nullptr, TEXT(""), InPackageName, InInfo, InVersionInfo);
+	FPackageDeferredRegistry::Get().AddRegistration(InOuterRegister, TEXT(""), InPackageName, InInfo, InVersionInfo);
 #endif
 }
 
 // Multiple registrations
-void RegisterCompiledInInfo(const TCHAR* PackageName, const FClassRegisterCompiledInInfo* ClassInfo, size_t NumClassInfo, const FStructRegisterCompiledInInfo* StructInfo, size_t NumStructInfo, const FEnumRegisterCompiledInInfo* EnumInfo, size_t NumEnumInfo)
+void RegisterCompiledInInfo(const TCHAR* PackageName, const FClassRegisterCompiledInInfo* ClassInfo, size_t NumClassInfo, const FStructRegisterCompiledInInfo* StructInfo, size_t NumStructInfo, const FEnumRegisterCompiledInInfo* EnumInfo, size_t NumEnumInfo, const FPartialRegisterCompiledInInfo *PartialsInfo, size_t NumPartialsInfo)
 {
 	LLM_SCOPE(ELLMTag::UObject);
 	LLM_SCOPE_BYTAG(UObject_UObjectBase);
@@ -751,7 +787,7 @@ void RegisterCompiledInInfo(const TCHAR* PackageName, const FClassRegisterCompil
 	for (size_t Index = 0; Index < NumClassInfo; ++Index)
 	{
 		const FClassRegisterCompiledInInfo& Info = ClassInfo[Index];
-		RegisterCompiledInInfo(Info.OuterRegister, Info.InnerRegister, PackageName, Info.Name, *Info.Info, Info.VersionInfo);
+		RegisterCompiledInInfo(Info.Register, PackageName, Info.Name, *Info.Info, Info.VersionInfo);
 	}
 
 	for (size_t Index = 0; Index < NumStructInfo; ++Index)
@@ -768,6 +804,12 @@ void RegisterCompiledInInfo(const TCHAR* PackageName, const FClassRegisterCompil
 	{
 		const FEnumRegisterCompiledInInfo& Info = EnumInfo[Index];
 		RegisterCompiledInInfo(Info.OuterRegister, PackageName, Info.Name, *Info.Info, Info.VersionInfo);
+	}
+
+	for (size_t Index = 0; Index < NumPartialsInfo; ++Index)
+	{
+		const FPartialRegisterCompiledInInfo& Info = PartialsInfo[Index];
+		FPartialDeferredRegistry::Get().AddRegistration(Info.OuterRegister, PackageName, Info.Name, *Info.Info, Info.VersionInfo);
 	}
 }
 
@@ -841,7 +883,7 @@ static void UObjectLoadAllCompiledInDefaultProperties(TArray<UClass*>& OutAllNew
 {
 	TRACE_LOADTIME_REQUEST_GROUP_SCOPE(TEXT("UObjectLoadAllCompiledInDefaultProperties"));
 
-	static FName LongEnginePackageName(TEXT("/Script/Engine"));
+	static FName LongEnginePackageName("/Script/Engine");
 
 	FClassDeferredRegistry& ClassRegistry = FClassDeferredRegistry::Get();
 
@@ -851,30 +893,34 @@ static void UObjectLoadAllCompiledInDefaultProperties(TArray<UClass*>& OutAllNew
 		TArray<UClass*> NewClasses;
 		TArray<UClass*> NewClassesInCoreUObject;
 		TArray<UClass*> NewClassesInEngine;
-		ClassRegistry.DoPendingOuterRegistrations(true, [&OutAllNewClasses, &NewClasses, &NewClassesInCoreUObject, &NewClassesInEngine](const TCHAR* PackageName, UClass& Class) -> void
-			{
-				UE_LOG(LogUObjectBootstrap, Verbose, TEXT("UObjectLoadAllCompiledInDefaultProperties After Registrant %s %s"), PackageName, *Class.GetName());
+		{
+			SCOPED_BOOT_TIMING("DoPendingOuterRegistrations");
+			ClassRegistry.DoPendingOuterRegistrations(true, [&OutAllNewClasses, &NewClasses, &NewClassesInCoreUObject, &NewClassesInEngine](const TCHAR* PackageName, UClass& Class) -> void
+				{
+					UE_LOGF(LogUObjectBootstrap, Verbose, "UObjectLoadAllCompiledInDefaultProperties After Registrant %ls %ls", PackageName, *Class.GetName());
 
-				if (Class.GetOutermost()->GetFName() == GLongCoreUObjectPackageName)
-				{
-					NewClassesInCoreUObject.Add(&Class);
-				}
-				else if (Class.GetOutermost()->GetFName() == LongEnginePackageName)
-				{
-					NewClassesInEngine.Add(&Class);
-				}
-				else
-				{
-					NewClasses.Add(&Class);
-				}
+					if (Class.GetOutermost()->GetFName() == GLongCoreUObjectPackageName)
+					{
+						NewClassesInCoreUObject.Add(&Class);
+					}
+					else if (Class.GetOutermost()->GetFName() == LongEnginePackageName)
+					{
+						NewClassesInEngine.Add(&Class);
+					}
+					else
+					{
+						NewClasses.Add(&Class);
+					}
 
-				OutAllNewClasses.Add(&Class);
-			}); 
+					OutAllNewClasses.Add(&Class);
+				});
+		}		
 
 		// Sort classes by depth to allow creating CDOs by parent type first. Otherwise, complex PostCDOConstruct calls 
 		// might rely on their parent having been initialized already, which might not be possible if there is a cycle in 
 		// the GetDefaultObject -> PostCDOConstruct loading graph.
 		{
+			SCOPED_BOOT_TIMING("SortClassesByDepth");
 			// Memo to avoid re-calculating depth needlessly as we sort. It's important to note that since
 			// two FindOrAdds will occur back to back that we reserve our memory upfront to avoid re-allocing
 			// in-between FindOrAdd calls which will invalidate the first reference returned.
@@ -935,36 +981,36 @@ static void UObjectLoadAllCompiledInDefaultProperties(TArray<UClass*>& OutAllNew
 			SCOPED_BOOT_TIMING("CoreUObject Classes");
 			for (UClass* Class : NewClassesInCoreUObject) // we do these first because we assume these never trigger loads
 			{
-				UE_LOG(LogUObjectBootstrap, Verbose, TEXT("GetDefaultObject Begin %s %s"), *Class->GetOutermost()->GetName(), *Class->GetName());
+				UE_LOGF(LogUObjectBootstrap, Verbose, "GetDefaultObject Begin %ls %ls", *Class->GetOutermost()->GetName(), *Class->GetName());
 				Class->GetDefaultObject();
-#if UE_WITH_REMOTE_OBJECT_HANDLE
+#if UE_WITH_IMMUTABLE_CDO
 				Class->GetImmutableDefaultObject();
 #endif
-				UE_LOG(LogUObjectBootstrap, Verbose, TEXT("GetDefaultObject End %s %s"), *Class->GetOutermost()->GetName(), *Class->GetName());
+				UE_LOGF(LogUObjectBootstrap, Verbose, "GetDefaultObject End %ls %ls", *Class->GetOutermost()->GetName(), *Class->GetName());
 			}
 		}
 		{
 			SCOPED_BOOT_TIMING("Engine Classes");
 			for (UClass* Class : NewClassesInEngine) // we do these second because we want to bring the engine up before the game
 			{
-				UE_LOG(LogUObjectBootstrap, Verbose, TEXT("GetDefaultObject Begin %s %s"), *Class->GetOutermost()->GetName(), *Class->GetName());
+				UE_LOGF(LogUObjectBootstrap, Verbose, "GetDefaultObject Begin %ls %ls", *Class->GetOutermost()->GetName(), *Class->GetName());
 				Class->GetDefaultObject();
-#if UE_WITH_REMOTE_OBJECT_HANDLE
+#if UE_WITH_IMMUTABLE_CDO
 				Class->GetImmutableDefaultObject();
 #endif
-				UE_LOG(LogUObjectBootstrap, Verbose, TEXT("GetDefaultObject End %s %s"), *Class->GetOutermost()->GetName(), *Class->GetName());
+				UE_LOGF(LogUObjectBootstrap, Verbose, "GetDefaultObject End %ls %ls", *Class->GetOutermost()->GetName(), *Class->GetName());
 			}
 		}
 		{
 			SCOPED_BOOT_TIMING("Other Classes");
 			for (UClass* Class : NewClasses)
 			{
-				UE_LOG(LogUObjectBootstrap, Verbose, TEXT("GetDefaultObject Begin %s %s"), *Class->GetOutermost()->GetName(), *Class->GetName());
+				UE_LOGF(LogUObjectBootstrap, Verbose, "GetDefaultObject Begin %ls %ls", *Class->GetOutermost()->GetName(), *Class->GetName());
 				Class->GetDefaultObject();
-#if UE_WITH_REMOTE_OBJECT_HANDLE
+#if UE_WITH_IMMUTABLE_CDO
 				Class->GetImmutableDefaultObject();
 #endif
-				UE_LOG(LogUObjectBootstrap, Verbose, TEXT("GetDefaultObject End %s %s"), *Class->GetOutermost()->GetName(), *Class->GetName());
+				UE_LOGF(LogUObjectBootstrap, Verbose, "GetDefaultObject End %ls %ls", *Class->GetOutermost()->GetName(), *Class->GetName());
 			}
 		}
 		FFeedbackContext& ErrorsFC = UClass::GetDefaultPropertiesFeedbackContext();
@@ -974,10 +1020,10 @@ static void UObjectLoadAllCompiledInDefaultProperties(TArray<UClass*>& OutAllNew
 			ErrorsFC.GetErrorsAndWarningsAndEmpty(AllErrorsAndWarnings);
 
 			FString AllInOne;
-			UE_LOG(LogUObjectBase, Warning, TEXT("-------------- Default Property warnings and errors:"));
+			UE_LOGF(LogUObjectBase, Warning, "-------------- Default Property warnings and errors:");
 			for (const FString& ErrorOrWarning : AllErrorsAndWarnings)
 			{
-				UE_LOG(LogUObjectBase, Warning, TEXT("%s"), *ErrorOrWarning);
+				UE_LOGF(LogUObjectBase, Warning, "%ls", *ErrorOrWarning);
 				AllInOne += ErrorOrWarning;
 				AllInOne += TEXT("\n");
 			}
@@ -1046,6 +1092,7 @@ void ProcessNewlyLoadedUObjects(FName InModuleName, bool bCanProcessNewlyLoadedO
 	FClassDeferredRegistry& ClassRegistry = FClassDeferredRegistry::Get();
 	FStructDeferredRegistry& StructRegistry = FStructDeferredRegistry::Get();
 	FEnumDeferredRegistry& EnumRegistry = FEnumDeferredRegistry::Get();
+	FPartialDeferredRegistry& PartialRegistry = FPartialDeferredRegistry::Get();
 
 	PackageRegistry.ProcessChangedObjects(true);
 	StructRegistry.ProcessChangedObjects();
@@ -1058,7 +1105,8 @@ void ProcessNewlyLoadedUObjects(FName InModuleName, bool bCanProcessNewlyLoadedO
 	while (GFirstPendingRegistrant ||
 		ClassRegistry.HasPendingRegistrations() ||
 		StructRegistry.HasPendingRegistrations() ||
-		EnumRegistry.HasPendingRegistrations())
+		EnumRegistry.HasPendingRegistrations() ||
+		PartialRegistry.HasPendingRegistrations())
 	{
 		if (bNewUObjects)
 		{
@@ -1070,6 +1118,16 @@ void ProcessNewlyLoadedUObjects(FName InModuleName, bool bCanProcessNewlyLoadedO
 		}
 
 		bNewUObjects = true;
+
+		// Initializing partials first since they need to be linked to class before outer construction
+		for (const FPartialDeferredRegistry::FRegistrant& Registrant : PartialRegistry.GetRegistrations())
+		{
+			UE::CoreUObject::Private::FPartialClass* Params = Registrant.RegisterFn(ETypeConstructPhase::Outer);
+			Params->LinkToClass(*Params->Class(ETypeConstructPhase::Inner));
+		}
+		PartialRegistry.EmptyRegistrations();
+
+
 		UObjectProcessRegistrants();
 		UObjectLoadAllCompiledInStructs();
 
@@ -1098,12 +1156,10 @@ void ProcessNewlyLoadedUObjects(FName InModuleName, bool bCanProcessNewlyLoadedO
 	StructRegistry.EmptyRegistrations();
 	ClassRegistry.EmptyRegistrations();
 
-	if (TMap<UObjectBase*, FPendingRegistrantInfo>& PendingRegistrants = FPendingRegistrantInfo::GetMap(); PendingRegistrants.IsEmpty())
+	TStripedMap<4, UObjectBase*, FPendingRegistrantInfo>& PendingRegistrants = FPendingRegistrantInfo::GetMap();
+	if (PendingRegistrants.Num() == 0 && PendingRegistrants.GetAllocatedSize() > 0)
 	{
-		if (PendingRegistrants.GetMaxIndex() > 0)
-		{
-			PendingRegistrants.Empty();
-		}
+		PendingRegistrants.Shrink();
 	}
 
 	if (bNewUObjects && !GIsInitialLoad)
@@ -1120,66 +1176,92 @@ void ProcessNewlyLoadedUObjects(FName InModuleName, bool bCanProcessNewlyLoadedO
 }
 #endif // !UE_WITH_CONSTINIT_UOBJECT
 
-static TArray<UPackage*> GetScriptPackagesFromModuleNames(TConstArrayView<FName> InModuleNames)
+static TArray<UPackage*> GetScriptPackagesFromModuleNames(TConstArrayView<FName> InModuleNames, TArray<FName>* OutPackageNames = nullptr)
 {
 	TArray<UPackage*> Packages;
 
-	Packages.Reserve(2 * InModuleNames.Num());
+	Packages.Reserve(3 * InModuleNames.Num());
+	if (OutPackageNames)
+	{
+		OutPackageNames->Reserve(3 * InModuleNames.Num());
+	}
 
 	for (const FName ModuleName : InModuleNames)
 	{
-		if (UPackage* Package = FindObjectFast<UPackage>(/* Outer */ nullptr, WriteToString<256>(TEXT("/Script/"), ModuleName).ToString()))
+		// Identify module script packages. The expected package name is '/Script/ModuleName'.
+		const FName ModulePackageName = WriteToString<256>(TEXT("/Script/"), ModuleName).ToString();
+		if (UPackage* Package = FindObjectFast<UPackage>(/* Outer */ nullptr, ModulePackageName))
 		{
 			Packages.Add(Package);
 		}
 
-		if (UPackage* Package = FindObjectFast<UPackage>(/* Outer */ nullptr, WriteToString<256>(TEXT("/_Verse/VNI/"), ModuleName).ToString()))
+		// Identify plugin script packages. The expected package name is '/Script/PluginName'.
+		const FName PluginName = IPluginManager::Get().PackageNameFromModuleName(ModuleName);
+		const FName PluginPackageName = WriteToString<256>(TEXT("/Script/"), PluginName).ToString();
+		if (UPackage* Package = FindObjectFast<UPackage>(/* Outer */ nullptr, PluginPackageName))
+		{
+			Packages.AddUnique(Package);
+		}
+
+		// Identify Verse packages. The expected package name is '/PluginName/_Verse/VNI/ModuleName'.
+		const FName VersePackageName = WriteToString<256>(TEXT("/"), PluginName, TEXT("/_Verse/VNI/"), ModuleName).ToString();
+		if (UPackage* Package = FindObjectFast<UPackage>(/* Outer */ nullptr, VersePackageName))
 		{
 			Packages.Add(Package);
+		}
+
+		if (OutPackageNames)
+		{
+			OutPackageNames->Add(ModulePackageName);
+			OutPackageNames->AddUnique(PluginPackageName);
+			OutPackageNames->Add(VersePackageName);
 		}
 	}
 
 	return Packages;
 }
 
-static void RemoveObjectsInModules(TConstArrayView<UPackage*> Packages)
+static void RemoveObjectsInPackages(TConstArrayView<UPackage*> Packages, TArray<FName> PackageNames)
 {
 	LLM_SCOPE(ELLMTag::UObject);
 	LLM_SCOPE_BYTAG(UObject_UObjectBase);
-	DECLARE_SCOPE_CYCLE_COUNTER(TEXT("RemoveObjectsInModules"), STAT_RemoveObjectsInModules, STATGROUP_ObjectVerbose);
+	DECLARE_SCOPE_CYCLE_COUNTER(TEXT("RemoveObjectsInPackages"), STAT_RemoveObjectsInModules, STATGROUP_ObjectVerbose);
 
-	FPermanentObjectPoolExtents PermanentPool;
+	TSet<const UObject*> ObjectsToRemove;
+	const FPermanentObjectPoolExtents PermanentPool;
 
 	for (UPackage* Package : Packages)
 	{
-		UE_LOG(LogUObjectBase, Log, TEXT("RemoveObjectsInModules: removing package %s"), *Package->GetName());
+		UE_LOGF(LogUObjectBase, Log, "RemoveObjectsInPackages: removing package %ls", *Package->GetName());
 
-		ForEachObjectWithPackage(Package, [&PermanentPool](UObject* InObject) mutable -> bool
+		ForEachObjectWithPackage(Package, [&PermanentPool, &ObjectsToRemove](UObject* InObject) mutable -> bool
 		{
 			if (!PermanentPool.Contains(InObject) && !GUObjectArray.IsDisregardForGC(InObject))
 			{
 				if (InObject->IsA<UClass>())
 				{
-					ForEachObjectOfClass(Cast<UClass>(InObject), [InObject](UObject* InClassObject) -> bool
+					ForEachObjectOfClass(Cast<UClass>(InObject), [InObject, &ObjectsToRemove](UObject* InClassObject) -> bool
 					{
-						InClassObject->ClearInternalFlags(EInternalObjectFlags::RootSet | EInternalObjectFlags::Native);
-						InClassObject->ClearFlags(RF_Standalone);
-						InClassObject->MarkAsGarbage();
-
+						ObjectsToRemove.Add(InClassObject);
 						return true;
 					}, true);
 				}
 
-				InObject->ClearInternalFlags(EInternalObjectFlags::RootSet | EInternalObjectFlags::Native);
-				InObject->ClearFlags(RF_Standalone);
-				InObject->MarkAsGarbage();
+				ObjectsToRemove.Add(InObject);
 			}
 
 			return true;
-		}, true);
+		}, EGetObjectsFlags::IncludeNestedObjects);
 
-		UScriptStruct::RemoveAllDeferredCppStructOps(*Package->GetName());
+		ObjectsToRemove.Add(Package);
 	}
+
+	for (const FName PackageName : PackageNames)
+	{
+		UScriptStruct::RemoveAllDeferredCppStructOps(PackageName);
+	}
+
+	UE::GC::Private::RemoveFromRootForUnload(ObjectsToRemove);
 }
 
 static bool CheckLiveObjectsInModules(TConstArrayView<FName> InModuleNames)
@@ -1193,36 +1275,37 @@ static bool CheckLiveObjectsInModules(TConstArrayView<FName> InModuleNames)
 	{
 		ForEachObjectWithPackage(Package, [&Package, &ObjectsToRemoveStillLive](UObject* InObject) -> bool
 		{
-			UE_LOG(LogUObjectBase, Warning, TEXT("CheckLiveObjectsInModules: object %s in %s should have been removed (0x%0lX 0x%0lX)"),
-				*InObject->GetName(), *Package->GetName(), InObject->GetFlags(), InObject->GetInternalFlags());
+			UE_LOGF(LogUObjectBase, Warning, "CheckLiveObjectsInModules: object %ls in %ls should have been removed (0x%0lX 0x%0lX)",
+				*InObject->GetName(), *Package->GetName(), uint32{EnumToUnderlyingType(InObject->GetFlags())}, uint32{EnumToUnderlyingType(InObject->GetInternalFlags())});
 
 			if (InObject->IsA<UClass>())
 			{
 				ForEachObjectOfClass(Cast<UClass>(InObject), [InObject, &Package, &ObjectsToRemoveStillLive](UObject* InClassObject) -> bool
 				{
-					UE_LOG(LogUObjectBase, Warning, TEXT("CheckLiveObjectsInModules: instance %s in %s should have been removed (0x%0lX 0x%0lX)"),
-						*InClassObject->GetName(), *Package->GetName(), InClassObject->GetFlags(), InClassObject->GetInternalFlags());
+					UE_LOGF(LogUObjectBase, Warning, "CheckLiveObjectsInModules: instance %ls in %ls should have been removed (0x%0lX 0x%0lX)",
+						*InClassObject->GetName(), *Package->GetName(), uint32{EnumToUnderlyingType(InClassObject->GetFlags())}, uint32{EnumToUnderlyingType(InClassObject->GetInternalFlags())});
 					ObjectsToRemoveStillLive.Add(InClassObject);
 
 					return true;
-				}, true);
+				}, /*bIncludeDerivedClasses*/true);
 			}
 
 			ObjectsToRemoveStillLive.Add(InObject);
 			return true;
-		}, true);
+		}, EGetObjectsFlags::IncludeNestedObjects);
 	}
 
 	if (ObjectsToRemoveStillLive.Num() > 0)
 	{
 #if !UE_BUILD_SHIPPING
 		FReferenceChainSearch::FindAndPrintStaleReferencesToObjects(ObjectsToRemoveStillLive, EPrintStaleReferencesOptions::Log);
+		UE_LOGF(LogUObjectBase, Fatal, "CheckLiveObjectsInModules: all marked objects need to be removed after GC");
 #endif // !UE_BUILD_SHIPPING
 		return true;
 	}
 	else
 	{
-		UE_LOG(LogUObjectBase, Log, TEXT("CheckLiveObjectsInModules: all objects were correctly removed"));
+		UE_LOGF(LogUObjectBase, Log, "CheckLiveObjectsInModules: all objects were correctly removed");
 		return false;
 	}
 }
@@ -1235,9 +1318,10 @@ static void RemoveCompiledInUObjects(TConstArrayView<FName> InModuleNames)
 
 	FlushAsyncLoading();
 
-	const TArray<UPackage*> Packages = GetScriptPackagesFromModuleNames(InModuleNames);
+	TArray<FName> PackageNames;
+	const TArray<UPackage*> Packages = GetScriptPackagesFromModuleNames(InModuleNames, &PackageNames);
 	FCoreUObjectDelegates::CompiledInUObjectsRemovedDelegate.Broadcast(Packages);
-	RemoveObjectsInModules(Packages);
+	RemoveObjectsInPackages(Packages, PackageNames);
 }
 
 static int32 GVarMaxObjectsNotConsideredByGC;
@@ -1256,11 +1340,13 @@ static FAutoConsoleVariableRef CMaxObjectsInEditor(
 	ECVF_Default
 	);
 
-static int32 GMaxObjectsInGame;
+static int32 GMaxObjectsInGame = 0;
 static FAutoConsoleVariableRef CMaxObjectsInGame(
 	TEXT("gc.MaxObjectsInGame"),
 	GMaxObjectsInGame,
-	TEXT("Placeholder console variable, currently not used in runtime."),
+	TEXT("Allows to override the maximum number of UObjects that can exist in cooked game\n")
+	TEXT("- 0: No override, .ini value is used (default).\n")
+	TEXT("- any other value overrides the runtime max number"),
 	ECVF_Default
 	);
 
@@ -1295,6 +1381,10 @@ void UObjectBaseInit()
 
 		// Maximum number of UObjects in cooked game
 		GConfig->GetInt(TEXT("/Script/Engine.GarbageCollectionSettings"), TEXT("gc.MaxObjectsInGame"), MaxUObjects, GEngineIni);
+		if (GMaxObjectsInGame > 0)
+		{
+			MaxUObjects = GMaxObjectsInGame;
+		}
 
 		// If true, the UObjectArray will pre-allocate all entries for UObject pointers
 		GConfig->GetBool(TEXT("/Script/Engine.GarbageCollectionSettings"), TEXT("gc.PreAllocateUObjectArray"), bPreAllocateUObjectArray, GEngineIni);
@@ -1318,7 +1408,7 @@ void UObjectBaseInit()
 	}
 
 	// Log what we're doing to track down what really happens as log in LaunchEngineLoop doesn't report those settings in pristine form.
-	UE_LOG(LogInit, Log, TEXT("%s for max %d objects, including %i objects not considered by GC."), 
+	UE_LOGF(LogInit, Log, "%ls for max %d objects, including %i objects not considered by GC.", 
 		bPreAllocateUObjectArray ? TEXT("Pre-allocating") : TEXT("Presizing"), MaxUObjects, MaxObjectsNotConsideredByGC);
 
 	GUObjectArray.AllocateObjectPool(MaxUObjects, MaxObjectsNotConsideredByGC, bPreAllocateUObjectArray);

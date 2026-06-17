@@ -44,6 +44,8 @@ private:
 
 	EAssetTypeCategories::Type InterchangeAssetCategory;
 
+	TArray<FName> ClassesToUnregisterOnShutdown;
+
 	/** Pointer to the style set to use for the UI. */
 	TSharedPtr<ISlateStyle> InterchangeEditorPipelineStyle = nullptr;
 
@@ -76,7 +78,7 @@ void FInterchangeEditorPipelinesModule::AcquireResources()
 	}
 	else
 	{
-		FCoreDelegates::OnPostEngineInit.AddLambda(RegisterItems);
+		FCoreDelegates::GetOnPostEngineInit().AddLambda(RegisterItems);
 	}
 
 	ClassesToUnregisterOnShutdown.Reset();
@@ -112,18 +114,6 @@ void FInterchangeEditorPipelinesModule::AcquireResources()
 
 	InterchangeAssetCategory = AssetTools.RegisterAdvancedAssetCategory(FName(TEXT("Interchange")), NSLOCTEXT("InterchangeEditorPipelineModule", "InterchangeAssetCategoryCategoryName", "Interchange"));
 	
-	PipelineBase_TypeActions = MakeShared<FAssetTypeActions_InterchangePipelineBase>(InterchangeAssetCategory);
-	AssetTools.RegisterAssetTypeActions(PipelineBase_TypeActions.ToSharedRef());
-
-	BlueprintPipelineBase_TypeActions = MakeShared<FAssetTypeActions_InterchangeBlueprintPipelineBase>(InterchangeAssetCategory);
-	AssetTools.RegisterAssetTypeActions(BlueprintPipelineBase_TypeActions.ToSharedRef());
-
-	BlueprintEditorPipelineBase_TypeActions = MakeShared<FAssetTypeActions_InterchangeEditorBlueprintPipelineBase>(InterchangeAssetCategory);
-	AssetTools.RegisterAssetTypeActions(BlueprintEditorPipelineBase_TypeActions.ToSharedRef());
-
-	PythonPipelineBase_TypeActions = MakeShared<FAssetTypeActions_InterchangePythonPipelineBase>(InterchangeAssetCategory);
-	AssetTools.RegisterAssetTypeActions(PythonPipelineBase_TypeActions.ToSharedRef());
-
 	FCoreDelegates::OnPreExit.AddLambda([this]()
 		{
 			//We must release the resources before the application start to unload modules
@@ -152,16 +142,6 @@ void FInterchangeEditorPipelinesModule::ReleaseResources()
 	UnregisterPropertySectionMappings();
 
 	InterchangeEditorPipelineStyle = nullptr;
-
-	FAssetToolsModule* AssetToolsModule = FModuleManager::GetModulePtr<FAssetToolsModule>("AssetTools");
-	if (AssetToolsModule)
-	{
-		IAssetTools& AssetTools = AssetToolsModule->Get();
-		AssetTools.UnregisterAssetTypeActions(BlueprintPipelineBase_TypeActions.ToSharedRef());
-		AssetTools.UnregisterAssetTypeActions(BlueprintEditorPipelineBase_TypeActions.ToSharedRef());
-		AssetTools.UnregisterAssetTypeActions(PipelineBase_TypeActions.ToSharedRef());
-		AssetTools.UnregisterAssetTypeActions(PythonPipelineBase_TypeActions.ToSharedRef());
-	}
 }
 
 TSharedRef<FPropertySection> FInterchangeEditorPipelinesModule::RegisterPropertySection(FPropertyEditorModule& PropertyModule, FName ClassName, FName SectionName, FText DisplayName)
@@ -186,17 +166,21 @@ void FInterchangeEditorPipelinesModule::RegisterPropertySectionMappings()
 		Section->AddCategory("Conflicts");
 	}
 
+	// Meshes
+	{
+		TSharedRef<FPropertySection> Section = RegisterPropertySection(PropertyModule, "InterchangeGenericAssetsPipeline", "0 Meshes", LOCTEXT("Meshes", "Meshes"));
+		Section->AddCategory("Common Meshes");
+	}
+
 	// Static Meshes
 	{
 		TSharedRef<FPropertySection> Section = RegisterPropertySection(PropertyModule, "InterchangeGenericMeshPipeline", "1 StaticMeshes", LOCTEXT("Static Meshes", "Static Meshes"));
-		Section->AddCategory("Common Meshes");
 		Section->AddCategory("Static Meshes");
 	}
 
 	// Skeletal Meshes
 	{
 		TSharedRef<FPropertySection> Section = RegisterPropertySection(PropertyModule, "InterchangeGenericMeshPipeline", "2 SkeletalMeshes", LOCTEXT("Skeletal Meshes", "Skeletal Meshes"));
-		Section->AddCategory("Common Meshes");
 		Section->AddCategory("Common Skeletal Meshes and Animations");
 		Section->AddCategory("Skeletal Meshes");
 	}
@@ -218,6 +202,7 @@ void FInterchangeEditorPipelinesModule::RegisterPropertySectionMappings()
 	{
 		TSharedRef<FPropertySection> Section = RegisterPropertySection(PropertyModule, "InterchangeGenericTexturePipeline", "5 Textures", LOCTEXT("Textures", "Textures"));
 		Section->AddCategory("Textures");
+		Section->AddCategory("Volumes");
 	}
 }
 

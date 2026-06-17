@@ -11,6 +11,7 @@
 #include "HAL/PlatformCrt.h"
 #include "Internationalization/Internationalization.h"
 #include "ScopedTransaction.h"
+#include "SoundClassEditorCommands.h"
 #include "Sound/SoundClass.h"
 #include "SoundClassEditorUtilities.h"
 #include "SoundClassGraph/SoundClassGraph.h"
@@ -19,6 +20,7 @@
 #include "Templates/SharedPointer.h"
 #include "ToolMenu.h"
 #include "ToolMenuSection.h"
+#include "Toolkits/GlobalEditorCommonCommands.h"
 #include "UObject/ObjectPtr.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SoundClassGraphSchema)
@@ -56,16 +58,13 @@ void USoundClassGraphSchema::GetGraphContextActions(FGraphContextMenuBuilder& Co
 
 void USoundClassGraphSchema::GetContextMenuActions(UToolMenu* Menu, UGraphNodeContextMenuContext* Context) const
 {
-	if (Context->Node)
-	{
-		const USoundClassGraphNode* SoundGraphNode = Cast<const USoundClassGraphNode>(Context->Node);
-
-		{
-			FToolMenuSection& Section = Menu->AddSection("SoundClassGraphSchemaNodeActions", LOCTEXT("ClassActionsMenuHeader", "SoundClass Actions"));
-			Section.AddMenuEntry(FGraphEditorCommands::Get().BreakNodeLinks);
-			Section.AddMenuEntry(FGenericCommands::Get().Delete);
-		}
-	}
+	FToolMenuSection& Section = Menu->AddSection("SoundClassGraphSchemaNodeActions", LOCTEXT("ClassActionsMenuHeader", "SoundClass Actions"));
+	Section.AddMenuEntry(FGraphEditorCommands::Get().BreakNodeLinks);
+	Section.AddMenuEntry(FGenericCommands::Get().Delete);
+	
+	FToolMenuSection& AssetSection = Menu->AddSection("AssetGraphSchemaNodeActions", LOCTEXT("AssetActionsMenuHeader", "Asset Actions"));
+	AssetSection.AddMenuEntry(FGlobalEditorCommonCommands::Get().FindInContentBrowser);
+	AssetSection.AddMenuEntry(FSoundClassEditorCommands::Get().ViewReferences);
 
 	// No Super call so Node comments option is not shown
 }
@@ -179,6 +178,31 @@ void USoundClassGraphSchema::DroppedAssetsOnGraph(const TArray<struct FAssetData
 		const FScopedTransaction Transaction( LOCTEXT("SoundClassEditorDropClasses", "Sound Class Editor: Drag and Drop Sound Class") );
 
 		SoundClassGraph->AddDroppedSoundClasses(UndisplayedClasses, GraphPosition.X, GraphPosition.Y);
+	}
+}
+
+void USoundClassGraphSchema::GetAssetsGraphHoverMessage(const TArray<FAssetData>& Assets, const UEdGraph* HoverGraph, FString& OutTooltipText, bool& OutOkIcon) const
+{
+	OutTooltipText.Reset();
+	OutOkIcon = false;
+
+	const USoundClassGraph* SoundClassGraph = CastChecked<const USoundClassGraph>(HoverGraph);
+	for (int32 AssetIdx = 0; AssetIdx < Assets.Num(); ++AssetIdx)
+	{
+		USoundClass* SoundClass = Cast<USoundClass>(Assets[AssetIdx].GetAsset());
+		if (SoundClass)
+		{
+			if (!SoundClassGraph->IsClassDisplayed(SoundClass))
+			{
+				OutTooltipText = FText::FormatOrdered(LOCTEXT("DropSoundClass", "Add {0} to Graph."), USoundClass::StaticClass()->GetDisplayNameText()).ToString();
+				OutOkIcon = true;
+				break;
+			}
+			else if (OutTooltipText.IsEmpty())
+			{
+				OutTooltipText = FText::FormatOrdered(LOCTEXT("SoundClassInGraph", "{0} already in graph."), USoundClass::StaticClass()->GetDisplayNameText()).ToString();
+			}
+		}
 	}
 }
 

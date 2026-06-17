@@ -20,9 +20,7 @@ FAvaOutlinerTabSpawner::FAvaOutlinerTabSpawner(int32 InOutlinerId, const TShared
 	: FAvaTabSpawner(InEditor, FAvaOutlinerTabSpawner::GetTabID(InOutlinerId))
 	, OutlinerViewId(InOutlinerId)
 {
-	TabLabel = (OutlinerViewId == 0)
-		? LOCTEXT("FirstTabLabel", "Motion Design Outliner")
-		: FText::Format(LOCTEXT("OtherTabLabels", "Motion Design Outliner {0}"), FText::AsNumber(OutlinerViewId + 1));
+	TabLabel = FText::Format(LOCTEXT("OtherTabLabels", "Motion Design Outliner {0}"), FText::AsNumber(OutlinerViewId + 1));
 
 	TabTooltipText = LOCTEXT("TabTooltip", "Motion Design Outliner");
 
@@ -64,28 +62,18 @@ TSharedRef<SWidget> FAvaOutlinerTabSpawner::CreateTabBody()
 
 FTabSpawnerEntry& FAvaOutlinerTabSpawner::RegisterTabSpawner(const TSharedRef<FTabManager>& InTabManager, const TSharedPtr<FWorkspaceItem>& InWorkspaceMenu)
 {
-	TSharedPtr<FWorkspaceItem> GroupItem;
+	TSharedRef<FWorkspaceItem> GroupItem = InWorkspaceMenu.ToSharedRef();
 
-	const FText OutlinerGroupName = LOCTEXT("SubMenuLabel", "Motion Design Outliner");
-
-	for (const TSharedRef<FWorkspaceItem>& Item : InWorkspaceMenu->GetChildItems())
+	if (const TSharedPtr<IAvaEditor> Editor = EditorWeak.Pin())
 	{
-		if (Item->GetDisplayName().ToString() == OutlinerGroupName.ToString())
+		if (const TSharedPtr<FWorkspaceItem>& OutlinerCategory = Editor->GetOutlinerCategory())
 		{
-			GroupItem = Item;
-			break;
+			GroupItem = OutlinerCategory.ToSharedRef();
 		}
 	}
 
-	if (!GroupItem.IsValid())
-	{
-		GroupItem = InWorkspaceMenu->AddGroup(OutlinerGroupName
-			, LOCTEXT("SubMenuTooltip", "Open a new Motion Design Outliner")
-			, FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.Tabs.Outliner"));
-	}
-
 	return FAvaTabSpawner::RegisterTabSpawner(InTabManager, nullptr)
-		.SetGroup(GroupItem.ToSharedRef());
+		.SetGroup(GroupItem);
 }
 
 #undef LOCTEXT_NAMESPACE

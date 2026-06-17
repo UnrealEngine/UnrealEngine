@@ -38,6 +38,9 @@ struct FSidebarDrawerConfig
 	/** Unique Id used to identify the drawer */
 	FName UniqueId;
 
+	/** Primary sort order of the drawer tab button. Secondary sort by ButtonText property. */
+	float SortOrder = 10.f;
+
 	/** Text to display on the drawer tab button */
 	TAttribute<FText> ButtonText;
 

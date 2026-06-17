@@ -1,14 +1,17 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "AsyncLoadingTests_Shared.h"
+#include "Tests/Loading/AsyncLoadingTests_Shared.h"
+#include "HAL/FileManager.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/PackageName.h"
+#include "Misc/RedirectCollector.h"
 #include "UObject/MetaData.h"
 #include "UObject/SavePackage.h"
 #include "AssetRegistry/AssetData.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AsyncLoadingTests_Shared)
 
+UAsyncLoadingTests_Shared::FOnConstructDelegate UAsyncLoadingTests_Shared::OnConstruct;
 UAsyncLoadingTests_Shared::FOnPostLoadDelegate UAsyncLoadingTests_Shared::OnPostLoad;
 UAsyncLoadingTests_Shared::FOnSerializeDelegate UAsyncLoadingTests_Shared::OnSerialize;
 UAsyncLoadingTests_Shared::FOnIsReadyForAsyncPostLoadDelegate UAsyncLoadingTests_Shared::OnIsReadyForAsyncPostLoad;
@@ -26,6 +29,9 @@ void FLoadingTestsScope::CreateObjects()
 	
 	Package3 = CreatePackage();
 	Object3 = NewObject<UAsyncLoadingTests_Shared>(Package3, ObjectName, RF_Public | RF_Standalone);
+
+	Package4 = CreatePackage();
+	Object4 = NewObject<UAsyncLoadingTests_Shared>(Package4, ObjectName, RF_Public | RF_Standalone);
 }
 
 void FLoadingTestsScope::DefaultMutateObjects()
@@ -117,8 +123,27 @@ void FLoadingTestsScope::LoadObjects()
 
 void FLoadingTestsScope::CleanupObjects()
 {
+	// Remove any asset path redirections that were registered for test packages
+	// (e.g., from ObjectRedirectors created by Rename operations and picked up by the asset registry).
+	// These persist in GRedirectCollector across tests and would corrupt soft object path resolution.
+#if WITH_EDITOR
+	for (const FString& PackageName : PackageNames)
+	{
+		FSoftObjectPath ObjectPath(PackageName + TEXT(".") + ObjectName);
+		GRedirectCollector.RemoveAssetPathRedirection(ObjectPath);
+	}
+#endif
+
 	GarbageCollect();
 
+	// Delete on-disk package files to avoid stale assets leaking between tests
+	for (const FString& PackageName : PackageNames)
+	{
+		FString FilePath = FPackageName::LongPackageNameToFilename(PackageName, FPackageName::GetAssetPackageExtension());
+		IFileManager::Get().Delete(*FilePath);
+	}
+
+	UAsyncLoadingTests_Shared::OnConstruct.Unbind();
 	UAsyncLoadingTests_Shared::OnPostLoad.Unbind();
 	UAsyncLoadingTests_Shared::OnSerialize.Unbind();
 	UAsyncLoadingTests_Shared::OnIsPostLoadThreadSafe.Unbind();

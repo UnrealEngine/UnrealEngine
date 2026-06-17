@@ -13,6 +13,7 @@
 
 #include "AIAssistantConfig.h"
 #include "AIAssistantLog.h"
+#include "AIAssistantTextMessage.h"
 
 using namespace UE::AIAssistant;
 
@@ -27,7 +28,10 @@ using namespace UE::AIAssistant;
 
 void SAIAssistantWebBrowser::Construct(const FArguments& InArgs, const TSharedRef<SDockTab>& InParentTab)
 {
-	Config = FAIAssistantConfig::Load();
+	verify(InArgs._CurrentConfig.IsValid());  // Configuration must be set.
+	CurrentConfig = InArgs._CurrentConfig;
+
+	auto Config = CurrentConfig->Load();
 	
 	// Web connection widget.	
 	SAssignNew(WebConnectionWidget, SAIAssistantWebConnectionWidget)
@@ -37,14 +41,21 @@ void SAIAssistantWebBrowser::Construct(const FArguments& InArgs, const TSharedRe
 			{
 				return GetConnectionState();
 			})
-		.OnReconnect_Lambda([this]() -> void
+		.OnReconnect_Lambda([this, Config]() -> void
 			{
 				if (WebBrowserWidget.IsValid())
 				{
+					UE_LOGF(LogAIAssistant, Display, "Reconnecting...");
 					// Must reload to (1) clear any error page, (2) make sure the correct page is
 					// actually loaded.
 					InitializeWebApplication();
-					LoadUrl(Config.MainUrl, EOpenBrowserMode::Embedded);
+					LoadUrl(Config->MainUrl, EOpenBrowserMode::Embedded);
+				}
+				else
+				{
+					UE_LOGF(
+						LogAIAssistant, Error,
+						"Failed to reconnect, web browser widget is not available!");
 				}
 			});
 
@@ -52,23 +63,21 @@ void SAIAssistantWebBrowser::Construct(const FArguments& InArgs, const TSharedRe
 	// We need to do this mainly to initialize CEF (Chromium Embedded Framework.)
 	// NOTE - We have not enabled the WebBrowserWidget for this plugin. If we had, then this would
 	// not be necessary, and this would have been taken care of for us.
-	TSharedPtr<IWebBrowserWindow> WebBrowserWindow;
-	if (IWebBrowserSingleton* WebBrowserSingleton = IWebBrowserModule::Get().GetSingleton();
-		WebBrowserSingleton)
+	IWebBrowserModule& WebBrowserModule = IWebBrowserModule::Get();
+	if (!IWebBrowserModule::IsAvailable() || !WebBrowserModule.IsWebModuleAvailable())
 	{
-		FCreateBrowserWindowSettings WindowSettings;
-		WindowSettings.BrowserFrameRate = 60;
-
-		WebBrowserWindow = WebBrowserSingleton->CreateBrowserWindow(WindowSettings);
-		WebBrowserWindow->SetParentDockTab(InParentTab);
+		UE_LOGF(
+			LogAIAssistant, Error,
+			"WebBrowserModule is not available! Can't create WebBrowserWindow");
+		return;
 	}
-	else
+
+	TSharedPtr<IWebBrowserWindow> WebBrowserWindow = WebBrowserModule.GetSingleton()->CreateBrowserWindow(FCreateBrowserWindowSettings());
+	if (!WebBrowserWindow.IsValid())
 	{
-		UE_LOG(
+		UE_LOGF(
 			LogAIAssistant, Error, 
-			TEXT(
-				"Could not access Web Browser Singleton from Web Browser Module, so could not create Web "
-				"Browser Window."));
+			"Could not create WebBrowserWindow from WebBrowserModule!");
 		return;
 	}
 
@@ -76,13 +85,14 @@ void SAIAssistantWebBrowser::Construct(const FArguments& InArgs, const TSharedRe
 	// Web Browser.
 	SAssignNew(WebBrowserWidget, SWebBrowser, /*passed to SWebBrowser ctr..*/ WebBrowserWindow)
 #if UE_AIA_SET_INITIAL_URL_VIA_WEB_BROWSER_SLATE_ARG
-		.InitialURL(Config.MainUrl) 
+		.InitialURL(Config->MainUrl) 
 #endif
 		.ShowControls(false)
 		.ShowErrorMessage(false) // ..suppress showing error pages
 		.Visibility(EVisibility::Visible)
 		.OnBeforeNavigation_Lambda([this](const FString& Url, const FWebNavigationRequest& Request) -> bool
 		{
+			UE_LOGF(LogAIAssistant, Display, "Navigating to %ls", *Url);
 			// 'Navigation' means an attempt to redirect the current browser window.
 			bool bBlockNavigation = false;
 			EnsureWebApplication();
@@ -96,6 +106,7 @@ void SAIAssistantWebBrowser::Construct(const FArguments& InArgs, const TSharedRe
 		})
 		.OnBeforePopup_Lambda([this](/*no const&*/FString Url, /*no const&*/FString Frame) -> bool
 		{
+			UE_LOGF(LogAIAssistant, Display, "Opening %ls in external browser", *Url);
 			// 'Popup' means an attempt to open a new browser window.
 			LoadUrl(Url, EOpenBrowserMode::System);
 			return true; // ..means block navigation in THIS browser
@@ -110,29 +121,32 @@ void SAIAssistantWebBrowser::Construct(const FArguments& InArgs, const TSharedRe
 			case EWebBrowserConsoleLogSeverity::Error:
 				// fall through.
 			case EWebBrowserConsoleLogSeverity::Fatal:
-				UE_LOG(LogAIAssistant, Display, TEXT("JavaScript Error: '%s' @ %s:%d"),
+				UE_LOGF(LogAIAssistant, Display, "JavaScript Error: '%ls' @ %ls:%d",
 					*Message, *Source, Line);
 				break;
 			case EWebBrowserConsoleLogSeverity::Warning:
-				UE_LOG(LogAIAssistant, Display, TEXT("JavaScript Warning: '%s' @ %s:%d"),
+				UE_LOGF(LogAIAssistant, Display, "JavaScript Warning: '%ls' @ %ls:%d",
 					*Message, *Source, Line);
 				break;
 			default:
-				UE_LOG(LogAIAssistant, Display, TEXT("JavaScript: '%s' @ %s:%d"),
+				UE_LOGF(LogAIAssistant, Display, "JavaScript: '%ls' @ %ls:%d",
 					*Message, *Source, Line);
 				break;
 			}
 		})
 		.OnLoadError_Lambda([this]() -> void
 		{
+			UE_LOGF(LogAIAssistant, Error, "Load failed");
 			if (WebConnectionWidget.IsValid())
 			{
+				UE_LOGF(LogAIAssistant, Display, "Disconnect web connection widget");
 				WebConnectionWidget->Disconnect();
 			}
 			EnsureWebApplication();
 			WithWebApplication(
 				[this](TSharedRef<FWebApplication> WebApplication) -> void
 				{
+					UE_LOGF(LogAIAssistant, Display, "Attempting to reset");
 					WebApplication->OnPageLoadError();
 				});
 		})
@@ -169,7 +183,7 @@ void SAIAssistantWebBrowser::Construct(const FArguments& InArgs, const TSharedRe
 	SAssignNew(WebBrowserOrWebConnectionSwitcherWidget, SWidgetSwitcher)
 		.WidgetIndex_Lambda([this, WebBrowserSharedRef, WebConnectionSharedRef]() -> int32
 			{
-				auto SelectedWidget = 
+				auto SelectedWidget =
 					WebConnectionWidget->GetConnectionState() ==
 						SAIAssistantWebConnectionWidget::EConnectionState::Connected
 					? WebBrowserSharedRef : WebConnectionSharedRef;
@@ -190,63 +204,16 @@ void SAIAssistantWebBrowser::Construct(const FArguments& InArgs, const TSharedRe
 			WebBrowserOrWebConnectionSwitcherWidget.ToSharedRef()
 		];
 
-
-	// Make the IME (Input Method Editor) work with HTML text input boxes on web pages,
-	// for non-ASCII languages, like "Chinese (Traditional, Taiwan)".
-	if (ITextInputMethodSystem* InputMethodSystem = FSlateApplication::Get().GetTextInputMethodSystem())
-    {
-		if (WebBrowserWidget.IsValid())
-		{
-			WebBrowserWidget->BindInputMethodSystem(InputMethodSystem);
-
-			// If UE is being shut down, we need to unbind the Input Method System before our
-			// destructor tries to do it. (Otherwise, during that time, Slate won't be in the
-			// correct state, and we can crash on shutdown.) 
-			TWeakPtr<SWebBrowser> WebBrowserWidgetWeak = WebBrowserWidget; 
-			InputMethodSystemSlatePreShutdownDelegateHandle = FSlateApplication::Get().OnPreShutdown().AddLambda([WebBrowserWidgetWeak]() -> void
-			{
-				// NOTE - Slate must be initialized or we can crash.
-				if (const TSharedPtr<SWebBrowser> WebBrowserWidgetLocal = WebBrowserWidgetWeak.Pin();
-					FSlateApplication::IsInitialized() && WebBrowserWidgetLocal.IsValid())
-				{
-					WebBrowserWidgetLocal->UnbindInputMethodSystem();
-				}
-			});
-		}
-    }
-    else
-    {
-		static const FText ErrorText = LOCTEXT(
-			"SAIAssistantWebBrowser_NonAsciiLanguageNotSupported",
-			"AI Assistant could not get an Input Method System. You will not be able to input "
-			"non-ASCII languages with AI Assistant.");
-        UE_LOG(LogAIAssistant, Error, TEXT("%hs() - %s"), __func__, *ErrorText.ToString());
-    }
-
 	
 #if !UE_AIA_SET_INITIAL_URL_VIA_WEB_BROWSER_SLATE_ARG
 	InitializeWebApplication();
-	LoadUrl(Config.MainUrl, EOpenBrowserMode::Embedded);
+	LoadUrl(Config->MainUrl, EOpenBrowserMode::Embedded);
 #endif
 }
 
 /*virtual*/ SAIAssistantWebBrowser::~SAIAssistantWebBrowser()
 {
 	InitializeWebApplication();
-				
-	// Unbind the Input Method Subsystem.
-	// NOTE - Slate must be initialized or we can crash.
-	if (FSlateApplication::IsInitialized() && WebBrowserWidget.IsValid())
-	{
-		WebBrowserWidget->UnbindInputMethodSystem();
-	}
-	
-	// Remove the Input Method Subsystem pre-shutdown lambda.
-	// NOTE - Slate must be initialized or we can crash.
-	if (FSlateApplication::IsInitialized() && InputMethodSystemSlatePreShutdownDelegateHandle.IsValid())
-	{
-		FSlateApplication::Get().OnPreShutdown().Remove(InputMethodSystemSlatePreShutdownDelegateHandle);
-	}
 
 	// In case the web connection widget was trying to reconnect, stop it from reconnecting.
 	if (WebConnectionWidget.IsValid())
@@ -258,8 +225,23 @@ void SAIAssistantWebBrowser::Construct(const FArguments& InArgs, const TSharedRe
 void SAIAssistantWebBrowser::InitializeWebApplication()
 {
 	UE::TUniqueLock WebApplicationLock(WebApplicationMutex);
-	MaybeWebApplication = MakeShared<FWebApplication>(
-		FWebApplication::CreateWebApiFactory(*this, *this));
+	if (!CurrentConfig->IsExiting())
+	{
+		MaybeWebApplication = CreateWebApplication(
+			*this, *this, CurrentConfig->OnPreExit());
+	}
+}
+
+/*virtual*/ TSharedPtr<FWebApplication> SAIAssistantWebBrowser::CreateWebApplication(
+	IWebJavaScriptExecutor& Executor,
+	IWebJavaScriptDelegateBinder& Binder,
+	FSimpleMulticastDelegate& OnPreExit)
+{
+	auto Config = CurrentConfig->GetOrLoad();
+	FString DevOptionsRawJson = Config.IsValid() ? Config->DevOptionsRawJson : FString();
+	return MakeShared<FWebApplication>(
+		FWebApplication::CreateWebApiFactory(Executor, Binder, OnPreExit),
+		DevOptionsRawJson);
 }
 
 void SAIAssistantWebBrowser::EnsureWebApplication()
@@ -273,13 +255,14 @@ void SAIAssistantWebBrowser::WithWebApplication(
 	bool bCheckUsingWebApplicationIsCalled) const
 {
 	UE::TUniqueLock WebApplicationLock(WebApplicationMutex);
-	if (MaybeWebApplication.IsValid())
+	bool bIsExiting = CurrentConfig->IsExiting();
+	if (!bIsExiting && MaybeWebApplication.IsValid())
 	{
 		UsingWebApplication(MaybeWebApplication.ToSharedRef());
 	}
 	else
 	{
-		check(!bCheckUsingWebApplicationIsCalled);
+		check(!bCheckUsingWebApplicationIsCalled || bIsExiting);
 	}
 }
 
@@ -293,9 +276,9 @@ void SAIAssistantWebBrowser::LoadUrl(const FString& Url, EOpenBrowserMode Mode) 
 			FPlatformProcess::LaunchURL(*Url, TEXT(""), &ErrorString);
 			if (!ErrorString.IsEmpty())
 			{
-				UE_LOG(
+				UE_LOGF(
 					LogAIAssistant, Error, 
-					TEXT("%hs() - Could not open URL '%s' - '%s'."), __func__, *Url, *ErrorString);
+					"%s() - Could not open URL '%ls' - '%ls'.", __func__, *Url, *ErrorString);
 			}
 			break;
 		}
@@ -352,7 +335,7 @@ void SAIAssistantWebBrowser::AddUserMessageToConversation(
 		[&VisiblePrompt, &HiddenContext](TSharedRef<FWebApplication> WebApplication) -> void
 		{
 			WebApplication->AddUserMessageToConversation(
-				FWebApplication::CreateUserMessage(VisiblePrompt, HiddenContext));
+				CreateUserMessage(VisiblePrompt, HiddenContext));
 		});
 }
 

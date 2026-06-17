@@ -44,5 +44,4 @@ private:
 	TSharedPtr<SVerticalBox> ContentAreaBox;
 	TSharedPtr<SBorder> DataLayerContentsSection;
 	TSharedPtr<SBorder> DataLayerContentsHeader;
-	TSharedPtr<SMultiLineEditableTextBox> DeprecatedDataLayerWarningBox;
 };

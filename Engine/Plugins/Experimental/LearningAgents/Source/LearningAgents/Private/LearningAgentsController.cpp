@@ -20,7 +20,7 @@ void ULearningAgentsController::EvaluateAgentController_Implementation(
 	const FLearningAgentsObservationObjectElement& InObservationObjectElement,
 	const int32 AgentIds)
 {
-	UE_LOG(LogLearning, Error, TEXT("%s: EvaluateAgentController function must be overridden!"), *GetName());
+	UE_LOGF(LogLearning, Error, "%ls: EvaluateAgentController function must be overridden!", *GetName());
 	OutActionObjectElement = FLearningAgentsActionObjectElement();
 }
 
@@ -35,7 +35,7 @@ void ULearningAgentsController::EvaluateAgentControllers_Implementation(
 
 	if (AgentNum != InObservationObjectElements.Num())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Not enough Observation Objects. Expected %i, Got %i."), *GetName(), AgentNum, InObservationObjectElements.Num());
+		UE_LOGF(LogLearning, Error, "%ls: Not enough Observation Objects. Expected %i, Got %i.", *GetName(), AgentNum, InObservationObjectElements.Num());
 		return;
 	}
 
@@ -56,13 +56,13 @@ ULearningAgentsController* ULearningAgentsController::MakeController(
 {
 	if (!InManager)
 	{
-		UE_LOG(LogLearning, Error, TEXT("MakeController: InManager is nullptr."));
+		UE_LOGF(LogLearning, Error, "MakeController: InManager is nullptr.");
 		return nullptr;
 	}
 
 	if (!Class)
 	{
-		UE_LOG(LogLearning, Error, TEXT("MakeController: Class is nullptr."));
+		UE_LOGF(LogLearning, Error, "MakeController: Class is nullptr.");
 		return nullptr;
 	}
 
@@ -80,25 +80,25 @@ void ULearningAgentsController::SetupController(ULearningAgentsManager*& InManag
 {
 	if (IsSetup())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Setup already run!"), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: Setup already run!", *GetName());
 		return;
 	}
 
 	if (!InManager)
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: InManager is nullptr."), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: InManager is nullptr.", *GetName());
 		return;
 	}
 
 	if (!InInteractor)
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: InInteractor is nullptr."), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: InInteractor is nullptr.", *GetName());
 		return;
 	}
 
 	if (!InInteractor->IsSetup())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: %s's Setup must be run before it can be used."), *GetName(), *InInteractor->GetName());
+		UE_LOGF(LogLearning, Error, "%ls: %ls's Setup must be run before it can be used.", *GetName(), *InInteractor->GetName());
 		return;
 	}
 
@@ -115,18 +115,18 @@ void ULearningAgentsController::EvaluateController()
 
 	if (!IsSetup())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Setup not complete."), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: Setup not complete.", *GetName());
 		return;
 	}
 
 	if (Manager->GetAgentNum() == 0)
 	{
-		UE_LOG(LogLearning, Warning, TEXT("%s: No agents added to Manager."), *GetName());
+		UE_LOGF(LogLearning, Warning, "%ls: No agents added to Manager.", *GetName());
 	}
 
 	if (Manager->GetAgentNum() != Interactor->GetObservationObjectElements().Num())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Not enough Observation Objects added by GatherAgentObservations. Expected %i, Got %i."), *GetName(), Manager->GetAgentNum(), Interactor->GetObservationObjectElements().Num());
+		UE_LOGF(LogLearning, Error, "%ls: Not enough Observation Objects added by GatherAgentObservations. Expected %i, Got %i.", *GetName(), Manager->GetAgentNum(), Interactor->GetObservationObjectElements().Num());
 		return;
 	}
 
@@ -143,7 +143,7 @@ void ULearningAgentsController::EvaluateController()
 
 	if (Manager->GetAgentNum() != Interactor->GetActionObjectElements().Num())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Not enough Action Objects added by EvaluateAgentControllers. Expected %i, Got %i."), *GetName(), Manager->GetAgentNum(), Interactor->GetActionObjectElements().Num());
+		UE_LOGF(LogLearning, Error, "%ls: Not enough Action Objects added by EvaluateAgentControllers. Expected %i, Got %i.", *GetName(), Manager->GetAgentNum(), Interactor->GetActionObjectElements().Num());
 		return;
 	}
 
@@ -173,7 +173,7 @@ ULearningAgentsInteractor* ULearningAgentsController::GetInteractor(const TSubcl
 {
 	if (!IsSetup())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Setup not complete."), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: Setup not complete.", *GetName());
 		return nullptr;
 	}
 
@@ -186,7 +186,7 @@ void ULearningAgentsController::RunController()
 
 	if (!IsSetup())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Setup not complete."), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: Setup not complete.", *GetName());
 		return;
 	}
 

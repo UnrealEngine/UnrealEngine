@@ -3,6 +3,7 @@
 #include "RewindDebuggerAnimation.h"
 #include "Animation/AnimBlueprint.h"
 #include "Animation/AnimBlueprintGeneratedClass.h"
+#include "Common/ProviderLock.h"
 #include "Editor.h"
 #include "Engine/PoseWatch.h"
 #include "IAnimationProvider.h"
@@ -207,7 +208,13 @@ FRewindDebuggerAnimation::FSpawnedMeshComponentInfo* FRewindDebuggerAnimation::S
 			MeshComponentInfo->Actor->SetActorLabel(FString(TEXT("RewindDebugger: ") + FString(ActorInfo->Name)));
 		}
 
-		MeshComponentInfo->Component = NewObject<USkeletalMeshComponent>(MeshComponentInfo->Actor.Get());
+		FName ComponentName = NAME_None;
+		if (const FObjectInfo* ObjectInfo = GameplayProvider->FindObjectInfo(ObjectId))
+		{
+			ComponentName = ObjectInfo->Name;
+		}
+		
+		MeshComponentInfo->Component = NewObject<USkeletalMeshComponent>(MeshComponentInfo->Actor.Get(), ComponentName);
 		MeshComponentInfo->Component->PrimaryComponentTick.bStartWithTickEnabled = false;
 		MeshComponentInfo->Component->PrimaryComponentTick.bCanEverTick = false;
 
@@ -277,14 +284,18 @@ void FRewindDebuggerAnimation::Update(float DeltaTime, IRewindDebugger* RewindDe
 
 	if (const TraceServices::IAnalysisSession* Session = RewindDebugger->GetAnalysisSession())
 	{
-		TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session);
-
 		const double CurrentTraceTime = RewindDebugger->CurrentTraceTime();
 		if (CurrentTraceTime != LastScrubTime)
 		{
-			const TraceServices::IFrameProvider& FrameProvider = TraceServices::ReadFrameProvider(*Session);
+			bool bFrameFound;
 			TraceServices::FFrame Frame;
-			if (FrameProvider.GetFrameFromTime(TraceFrameType_Game, CurrentTraceTime, Frame))
+			{
+				TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session);
+				const TraceServices::IFrameProvider& FrameProvider = TraceServices::ReadFrameProvider(*Session);
+				bFrameFound = FrameProvider.GetFrameFromTime(TraceFrameType_Game, CurrentTraceTime, Frame);
+			}
+
+			if (bFrameFound)
 			{
 				const IAnimationProvider* AnimationProvider = Session->ReadProvider<IAnimationProvider>("AnimationProvider");
 				const IGameplayProvider* GameplayProvider = Session->ReadProvider<IGameplayProvider>("GameplayProvider");
@@ -306,8 +317,13 @@ void FRewindDebuggerAnimation::Update(float DeltaTime, IRewindDebugger* RewindDe
 					// - apply the recorded pose for the current Frame
 					{
 						TRACE_CPUPROFILER_EVENT_SCOPE(FRewindDebugger::Tick_UpdatePoses);
+
+						const bool ResetOrSpawnMeshes = !RewindDebugger->IsPIESimulating() && RewindDebugger->GetAnalysisSession() != nullptr;
+
+						TraceServices::FProviderReadScopeLock AnimProviderReadScope(*AnimationProvider);
+						TraceServices::FProviderReadScopeLock GameProviderReadScope(*GameplayProvider);
 						AnimationProvider->EnumerateSkeletalMeshPoseTimelines(
-						[this, RewindDebugger, &Frame, AnimationProvider, GameplayProvider, &bSearchForActor, &DebuggedObjects, &bNewActor](uint64 ObjectId, const IAnimationProvider::SkeletalMeshPoseTimeline& TimelineData)
+						[this, ResetOrSpawnMeshes, RewindDebugger, &Frame, AnimationProvider, GameplayProvider, &bSearchForActor, &DebuggedObjects, &bNewActor](uint64 ObjectId, const IAnimationProvider::SkeletalMeshPoseTimeline& TimelineData)
 						{
 							if (bSearchForActor)
 							{
@@ -336,9 +352,8 @@ void FRewindDebuggerAnimation::Update(float DeltaTime, IRewindDebugger* RewindDe
 							USkeletalMeshComponent* MeshComponent = nullptr;
 							bool bQueueForReset = false;
 							bool bLoadMesh = false;
-
 #if OBJECT_TRACE_ENABLED
-							if (!RewindDebugger->IsTraceFileLoaded())
+							if (ResetOrSpawnMeshes)
 							{
 								if(UObject* ObjectInstance = FObjectTrace::GetObjectFromId(ObjectId))
 								{
@@ -366,7 +381,7 @@ void FRewindDebuggerAnimation::Update(float DeltaTime, IRewindDebugger* RewindDe
 									
 								if (MeshComponentInfo == nullptr)
 								{
-									if (RewindDebugger->IsTraceFileLoaded())
+									if (ResetOrSpawnMeshes)
 									{
 										if (const FWorldInfo* ObjectWorldInfo = GameplayProvider->FindWorldInfoFromObject(ObjectId))
 										{
@@ -400,6 +415,7 @@ void FRewindDebuggerAnimation::Update(float DeltaTime, IRewindDebugger* RewindDe
 						// mark the target position as invalid for a frame when the actor changes, so it will be treated as a teleport by the camera system
 						if (!bNewActor)
 						{
+							TraceServices::FProviderReadScopeLock AnimProviderReadScope(*AnimationProvider);
 							AnimationProvider->ReadSkeletalMeshPoseTimeline(TargetActorMeshId.GetMainId(), [this, &Frame, bNewActor](const IAnimationProvider::SkeletalMeshPoseTimeline& TimelineData, bool bHasCurves)
 							{
 								const FSkeletalMeshPoseMessage* PoseMessage = nullptr;
@@ -429,6 +445,9 @@ void FRewindDebuggerAnimation::Update(float DeltaTime, IRewindDebugger* RewindDe
 						// - enumerate over all anim graph timelines
 						// - check if their instance class still exists and is the debugging target for the Animation Blueprint Editor
 						// - if it is copy that debug data into the class debug data for the blueprint debugger
+
+						TraceServices::FProviderReadScopeLock AnimProviderReadScope(*AnimationProvider);
+						TraceServices::FProviderReadScopeLock GameProviderReadScope(*GameplayProvider);
 						AnimationProvider->EnumerateAnimGraphTimelines([this, &Frame, AnimationProvider, GameplayProvider](uint64 ObjectId, const IAnimationProvider::AnimGraphTimeline& AnimGraphTimeline)
 						{
 							UAnimInstance* AnimInstance = nullptr;

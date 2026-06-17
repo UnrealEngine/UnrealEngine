@@ -14,26 +14,27 @@ namespace PlainProps
 {
 struct FStructSpec;
 
+////////////////////////////////////////////////////////////////////////////////////////////////
+
 struct FEnumerator
 {
-	FNameId					Name;
-	uint64					Constant;
+	FNameId							Name;
+	uint64							Constant;
+
+	friend bool operator==(FEnumerator, FEnumerator) = default;
 };
 
-enum class EEnumMode { Flat, Flag };
+enum class EEnumMode : uint8 { Flat, Flag };
 
 struct FEnumDeclaration
 {
-	FType					Type;			// Could be removed
-	EEnumMode				Mode;
-	//EOptionalLeafWidth	Width;			// Possible approach to declare enums w/o any noted values
-	uint16					NumEnumerators;
-	FEnumerator				Enumerators[0];	// Constants must be unique, no aliases allowed
+	FType							Type;			// Could be removed
+	EEnumMode						Mode;
+	ELeafWidth						Width;
+	uint16							NumEnumerators;
+	FEnumerator						Enumerators[0];	// Constants must be unique, no aliases allowed
 
-	TConstArrayView<FEnumerator> GetEnumerators() const
-	{
-		return MakeArrayView(Enumerators, NumEnumerators);
-	}
+	TConstArrayView<FEnumerator>	GetEnumerators() const		{ return MakeArrayView(Enumerators, NumEnumerators);	}
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
@@ -48,7 +49,7 @@ public:
 	UE_NONCOPYABLE(FEnumDeclarations);
 	explicit FEnumDeclarations(FDebugIds In) : Debug(In) {}
 
-	PLAINPROPS_API const FEnumDeclaration&	Declare(FEnumId Id, FType Type, EEnumMode Mode, TConstArrayView<FEnumerator> Enumerators, EEnumAliases Policy);
+	PLAINPROPS_API const FEnumDeclaration&	Declare(FEnumId Id, FType Type, EEnumMode Mode, ELeafWidth Width, TConstArrayView<FEnumerator> Enumerators, EEnumAliases Policy);
 	void									Drop(FEnumId Id)				{ Check(Id); Declarations[Id.Idx].Reset(); }
 	const FEnumDeclaration&					Get(FEnumId Id) const			{ Check(Id); return *Declarations[Id.Idx].Get(); }
 	const FEnumDeclaration*					Find(FEnumId Id) const			{ return Id.Idx < (uint32)Declarations.Num() ? Declarations[Id.Idx].Get() : nullptr; }
@@ -72,7 +73,7 @@ enum class EMemberPresence : uint8 { RequireAll, AllowSparse };
 
 struct FStructDeclaration
 {
-	mutable std::atomic<int32>		RefCount;
+	mutable std::atomic<int32>		RefCount = {};
 	FDeclId							Id;				// Could be removed, might allow declaration dedup among templated types
 	FOptionalDeclId					Super;
 	uint16							Version;
@@ -104,9 +105,13 @@ PLAINPROPS_API FStructDeclarationPtr Declare(FStructSpec Spec);
 
 struct IDeclarations
 {
-	virtual FDeclId						Lower(FBindId BindId) const = 0;
-	virtual const FEnumDeclaration*		Find(FEnumId Id) const = 0;
-	virtual const FStructDeclaration*	Find(FStructId Id) const = 0;
+	virtual ~IDeclarations() {}
+	virtual FDeclId								Lower(FBindId BindId) const = 0;
+	virtual const FEnumDeclaration*				Find(FEnumId Id) const = 0;
+	virtual const FStructDeclaration*			Find(FStructId Id) const = 0;
+	
+	PLAINPROPS_API const FEnumDeclaration&		Get(FEnumId Id) const;
+	PLAINPROPS_API const FStructDeclaration&	Get(FStructId Id) const;
 };
 
 } // namespace PlainProps

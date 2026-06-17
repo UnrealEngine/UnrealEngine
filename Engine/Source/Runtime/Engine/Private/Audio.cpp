@@ -13,6 +13,7 @@
 #include "Engine/Engine.h"
 #include "EngineAnalytics.h"
 #include "IAnalyticsProviderET.h"
+#include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "Sound/AudioOutputTarget.h"
 #include "Sound/SoundCue.h"
@@ -768,7 +769,7 @@ FSpatializationParams FSoundSource::GetSpatializationParams()
 					}
 				}
 
-				//UE_LOG(LogTemp, Log, TEXT("Distance: %.2f, NonSpatializedRadiusStart: %.2f, NonSpatializedRadiusEnd: %.2f, NonSpatializedAmount: %.2f"), Params.Distance, WaveInstance->NonSpatializedRadiusStart, WaveInstance->NonSpatializedRadiusEnd, Params.NonSpatializedAmount);
+				//UE_LOGF(LogTemp, Log, "Distance: %.2f, NonSpatializedRadiusStart: %.2f, NonSpatializedRadiusEnd: %.2f, NonSpatializedAmount: %.2f", Params.Distance, WaveInstance->NonSpatializedRadiusStart, WaveInstance->NonSpatializedRadiusEnd, Params.NonSpatializedAmount);
 
 			}
 		}
@@ -1153,7 +1154,7 @@ void FWaveInstance::NotifyFinished( const bool bStopped )
 		// Can't have a source finishing that hasn't started
 		if( !bIsStarted )
 		{
-			UE_LOG(LogAudio, Warning, TEXT( "Received finished notification from waveinstance that hasn't started!" ) );
+			UE_LOGF(LogAudio, Warning, "Received finished notification from waveinstance that hasn't started!" );
 		}
 
 		// We are finished.
@@ -1533,7 +1534,7 @@ struct FRiffBroadcastAudioExtension
 	uint16 MaxTruePeakLevel;		// WORD : «Maximum True Peak Level of the file expressed as dBTP (multiplied by 100) » 
 	uint16 MaxMomentaryLoudness;	// WORD : «Highest value of the Momentary Loudness Level of the file in LUFS (multiplied by 100) » 
 	uint16 MaxShortTermLoudness;	// WORD : «Highest value of the Short-TermLoudness Level of the file in LUFS (multiplied by 100) » 
-	uint16 Reserved[180];			// 180 bytes, reserved for future use, set to “NULL” 
+	uint8 Reserved[180];			// 180 bytes, reserved for future use, set to “NULL” 
 	uint8 CodingHistory[1];			// ASCII : « History coding » (truncated here are don't care about it) 
 };
 
@@ -1895,6 +1896,22 @@ bool FWaveModInfo::ReadWaveInfo( const uint8* WaveData, int32 WaveDataSize, FStr
 			RiffChunk->ChunkLen = INTEL_ORDER32(SampleDataSize);
 		}
 
+		// Truncate any bad sample data, does not affect exported data
+		// Corrupt data remains present in the raw wave data
+		if (pBlockAlign && *pBlockAlign > 0)
+		{
+			const uint16 BlockAlign = *pBlockAlign; // NumChannels * BytesPerSample
+			const uint32 ExtraBytes = SampleDataSize % BlockAlign;
+
+			if (ExtraBytes > 0)
+			{
+				UE_LOGF(LogAudio, Warning, "Wave data chunk has %u invalid byte(s), truncating invalid block of compressed data", ExtraBytes);
+
+				SampleDataEnd = SampleDataEnd - ExtraBytes;
+				SampleDataSize = SampleDataEnd - SampleDataStart;
+			}
+		}
+
 		NewDataSize = SampleDataSize;
 
 		#if !PLATFORM_LITTLE_ENDIAN
@@ -1931,12 +1948,36 @@ bool FWaveModInfo::ReadWaveInfo( const uint8* WaveData, int32 WaveDataSize, FStr
 	{
 		FRiffCueChunk* CueChunk = (FRiffCueChunk*)((uint8*)RiffChunk);
 
-		WaveCues.Reset(CueChunk->NumCuePoints);
+		// Guard against a crafted NumCuePoints that would trigger integer overflow in TArray allocation.
+		// ChunkDataSize covers the NumCuePoints field (4 bytes) plus the cue point array entries.
+		const uint8* CuePointDataStart = (uint8*)RiffChunk + sizeof(FRiffCueChunk);
+
+		// Number of bytes for cue section reported by the wave file
+		const uint32 NumCueDataBytes = CueChunk->ChunkDataSize >= sizeof(uint32) ? CueChunk->ChunkDataSize - sizeof(uint32) : 0;
+
+		// Maximum number of cue points that could fit in the reported number of bytes.
+		const uint32 MaxCuePointsByChunk = NumCueDataBytes / sizeof(FRiffCuePointChunk);
+
+		// Maximum number of cue points that could fit before the end of the file
+		const uint32 MaxCuePointsByFile = CuePointDataStart < (const uint8*)WaveDataEnd
+			? static_cast<uint32>(((const uint8*)WaveDataEnd - CuePointDataStart) / sizeof(FRiffCuePointChunk))
+			: 0;
+
+		// Take the min of all these to make sure the reported number of cue points can't break out of the RIFF cue chunk or the file as a whole
+		const uint32 SafeNumCuePoints = FMath::Min(FMath::Min(CueChunk->NumCuePoints, MaxCuePointsByChunk), MaxCuePointsByFile);
+
+		if (SafeNumCuePoints != CueChunk->NumCuePoints)
+		{
+			UE_LOG(LogAudio, Warning, TEXT("FWaveModInfo::ReadWaveInfo: WAV cue chunk NumCuePoints (%u) exceeds available data; clamping to %u. File may be malformed."),
+				CueChunk->NumCuePoints, SafeNumCuePoints);
+		}
+
+		WaveCues.Reset(SafeNumCuePoints);
 
 		// Get to the first cue point chunk
-		FRiffCuePointChunk* CuePointChunks = (FRiffCuePointChunk*)((uint8*)RiffChunk + sizeof(FRiffCueChunk));
-		for (uint32 CuePointId = 0; CuePointId < CueChunk->NumCuePoints; ++CuePointId)
-		{		
+		FRiffCuePointChunk* CuePointChunks = (FRiffCuePointChunk*)CuePointDataStart;
+		for (uint32 CuePointId = 0; CuePointId < SafeNumCuePoints; ++CuePointId)
+		{
 			FWaveCue NewCue;
 			NewCue.CuePointID = CuePointChunks[CuePointId].CueID;
 			NewCue.Position = CuePointChunks[CuePointId].Position;
@@ -2013,14 +2054,17 @@ bool FWaveModInfo::ReadWaveInfo( const uint8* WaveData, int32 WaveDataSize, FStr
 		if(NumSamplesSinceMidnight > 0 && FmtChunk && FmtChunk->nSamplesPerSec)
 		{
 			TimecodeInfo = MakePimpl<FSoundWaveTimecodeInfo, EPimplPtrMode::DeepCopy>();
-				
+
 			TimecodeInfo->NumSamplesSinceMidnight   = NumSamplesSinceMidnight;
 			TimecodeInfo->NumSamplesPerSecond		= FmtChunk->nSamplesPerSec;
-			TimecodeInfo->Description				= StringCast<TCHAR>((ANSICHAR*)BextChunk->Description).Get();
-			TimecodeInfo->OriginatorDescription		= StringCast<TCHAR>((ANSICHAR*)BextChunk->Originator).Get();
-			TimecodeInfo->OriginatorDate			= StringCast<TCHAR>((ANSICHAR*)BextChunk->OriginationDate).Get();
-			TimecodeInfo->OriginatorReference		= StringCast<TCHAR>((ANSICHAR*)BextChunk->OriginatorReference).Get();
-			TimecodeInfo->OriginatorTime			= StringCast<TCHAR>((ANSICHAR*)BextChunk->OriginationTime).Get();
+			
+			// BextChunk char arrays have a fixed length and might not be null terminated or padded
+			// Safely retrieve either the first null termination or the safe max length of the char array
+			FFileHelper::BufferToString(TimecodeInfo->Description, BextChunk->Description, sizeof(BextChunk->Description));
+			FFileHelper::BufferToString(TimecodeInfo->OriginatorDescription, BextChunk->Originator, sizeof(BextChunk->Originator));
+			FFileHelper::BufferToString(TimecodeInfo->OriginatorDate, BextChunk->OriginationDate, sizeof(BextChunk->OriginationDate));
+			FFileHelper::BufferToString(TimecodeInfo->OriginatorReference, BextChunk->OriginatorReference, sizeof(BextChunk->OriginatorReference));
+			FFileHelper::BufferToString(TimecodeInfo->OriginatorTime, BextChunk->OriginationTime, sizeof(BextChunk->OriginationTime));
 
 			// Use the sample rate as the timecode rate for now. We'll replace
 			// it with a more accurate rate if possible below.
@@ -2042,11 +2086,11 @@ bool FWaveModInfo::ReadWaveInfo( const uint8* WaveData, int32 WaveDataSize, FStr
 		const FXmlFile RiffXml(XmlString, EConstructMethod::ConstructFromBuffer);
 		if (RiffXml.IsValid())
 		{
-			const FString SpeedTag(TEXT("SPEED"));
-			const FString TimecodeRateTag(TEXT("TIMECODE_RATE"));
-			const FString TimecodeRateDelimiter(TEXT("/"));
-			const FString TimecodeFlagTag(TEXT("TIMECODE_FLAG"));
-			const FString DropFrameFlag(TEXT("DF"));
+			const FString SpeedTag("SPEED");
+			const FString TimecodeRateTag("TIMECODE_RATE");
+			const FString TimecodeRateDelimiter("/");
+			const FString TimecodeFlagTag("TIMECODE_FLAG");
+			const FString DropFrameFlag("DF");
 
 			const FXmlNode* RootNode = RiffXml.GetRootNode();
 			const FXmlNode* SpeedNode = RootNode->FindChildNode(SpeedTag);
@@ -2265,7 +2309,7 @@ void SerializeWaveFile(TArray<uint8>& OutWaveFileData, const uint8* InPCMData, c
 	// FieldName: BlockAlign
 	// FieldSize: 2 bytes
 	// FieldValue: NumChannels * BitsPerSample/8
-	int32 BlockAlign = 2;
+	int32 BlockAlign = NumChannels * 2;
 	WriteUInt16ToByteArrayLE(OutWaveFileData, WaveDataByteIndex, BlockAlign);
 
 	// FieldName: BitsPerSample

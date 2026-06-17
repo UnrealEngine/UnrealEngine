@@ -36,7 +36,7 @@ public:
 		const FIndexBuffer*					WireframeIndexBuffer = nullptr;
 	};
 
-	virtual ~INiagaraRenderableMesh() {}
+	virtual ~INiagaraRenderableMesh() = default;
 
 	// Set the Min LOD Bias
 	virtual void SetMinLODBias(int32 MinLODBias) {}

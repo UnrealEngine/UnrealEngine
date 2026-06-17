@@ -4,6 +4,7 @@
 
 #include "OverridePassSequence.h"
 #include "PostProcess/LensDistortion.h"
+#include "SceneView.h"
 
 enum class EUpscaleMethod : uint8
 {
@@ -20,6 +21,7 @@ enum class EUpscaleMethod : uint8
 };
 
 EUpscaleMethod GetUpscaleMethod();
+EUpscaleMethod GetMobileUpscaleMethod();
 
 enum class EUpscaleStage
 {

@@ -5,6 +5,7 @@
 #include "Hash/Blake3.h"
 #include "Misc/Guid.h"
 #include "Misc/SecureHash.h"
+#include "Hash/ShaderHash.h"
 
 void FShaderKeyGenerator::Append(const FBlake3Hash& Value)
 {
@@ -41,6 +42,21 @@ void FShaderKeyGenerator::Append(const FGuid& Value)
 }
 
 void FShaderKeyGenerator::Append(const FSHAHash& Value)
+{
+	switch (OutputType)
+	{
+	case EOutputType::Text:
+		Value.AppendString(*ResultString);
+		return;
+	case EOutputType::Binary:
+		ResultFunc(&Value.Hash, sizeof(Value.Hash));
+		return;
+	default:
+		checkNoEntry();
+	}
+}
+
+void FShaderKeyGenerator::Append(const FShaderHash& Value)
 {
 	switch (OutputType)
 	{

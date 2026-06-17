@@ -62,7 +62,7 @@ namespace Chaos
 			return *this;
 		}
 
-		~FCapsule() {}
+		~FCapsule() = default;
 
 		static constexpr EImplicitObjectType StaticType() { return ImplicitObjectType::Capsule; }
 

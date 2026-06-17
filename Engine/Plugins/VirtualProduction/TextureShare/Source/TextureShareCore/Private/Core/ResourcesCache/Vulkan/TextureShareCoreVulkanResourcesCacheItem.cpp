@@ -16,10 +16,6 @@ THIRD_PARTY_INCLUDES_START
 THIRD_PARTY_INCLUDES_END
 #endif
 
-#if defined(_MSC_VER)
-__pragma(warning(push))
-__pragma(warning(disable:4191))
-#endif
 
 #define VK_USE_PLATFORM_WIN32_KHR 1
 #define VK_LIBRARY_NAME "vulkan-1"
@@ -151,9 +147,6 @@ namespace UE::TextureShareCore::VulkanResourcesCacheItem
 				MemoryGetHandleInfoKHR.memory = InVulkanResource.GetAllocationHandle();
 				MemoryGetHandleInfoKHR.handleType = bUseNTHandle ? VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_WIN32_BIT : VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_WIN32_KMT_BIT;
 
-				// While this operation is safe (and unavoidable) C4191 has been enabled and this will trigger an error with warnings as errors
-#pragma warning(push)
-#pragma warning(disable : 4191)
 				if (GetVulkanDeviceProc(GetMemoryWin32HandleKHR))
 				{
 					const VkResult Result = GetMemoryWin32HandleKHR(InDeviceVulkanContext.GetDevice(), &MemoryGetHandleInfoKHR, &OutSharedHandle);
@@ -162,7 +155,6 @@ namespace UE::TextureShareCore::VulkanResourcesCacheItem
 						return OutSharedHandle != 0 && OutSharedHandle != INVALID_HANDLE_VALUE;
 					}
 				}
-#pragma warning(pop)
 			}
 		}
 

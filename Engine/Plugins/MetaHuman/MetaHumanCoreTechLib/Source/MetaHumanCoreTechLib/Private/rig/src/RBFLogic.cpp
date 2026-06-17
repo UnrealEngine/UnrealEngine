@@ -288,10 +288,11 @@ DiffData<T> RBFLogic<T>::EvaluatePoseControlsFromJoints(const DiffData<T>& joint
     std::vector<float> solverOutputBuffer(rbfSolverCount);
 
     Vector<T> poseControls = Vector<T>::Zero(PoseControlCount());
-    auto getJointQuaternion = [&](int index) -> Eigen::Quaternion<T> {
-                return Eigen::AngleAxis<T>(joints.Value()[index * (withJointScaling ? 9 : 6) + 5u], Eigen::Vector3<T>::UnitZ()) *
-                       Eigen::AngleAxis<T>(joints.Value()[index * (withJointScaling ? 9 : 6) + 4u], Eigen::Vector3<T>::UnitY()) *
-                       Eigen::AngleAxis<T>(joints.Value()[index * (withJointScaling ? 9 : 6) + 3u], Eigen::Vector3<T>::UnitX());
+    auto getJointQuaternion = [&](int index) -> tdm::quat<T> {
+                const tdm::rad<T> x(joints.Value()[index * (withJointScaling ? 9 : 6) + 3u]);
+                const tdm::rad<T> y(joints.Value()[index * (withJointScaling ? 9 : 6) + 4u]);
+                const tdm::rad<T> z(joints.Value()[index * (withJointScaling ? 9 : 6) + 5u]);
+                return tdm::quat<T>(tdm::rad3<T> { x, y, z }, tdm::rot_seq::xyz, tdm::rot_sign{tdm::rot_dir::positive, tdm::rot_dir::positive, tdm::rot_dir::positive});
             };
 
     for (std::uint16_t si = 0u; si < m->solvers.size(); ++si)
@@ -301,11 +302,11 @@ DiffData<T> RBFLogic<T>::EvaluatePoseControlsFromJoints(const DiffData<T>& joint
         
         for(std::size_t i = 0; i < m->solverDriverJointIndices[si].size(); i+=4)
         {
-            Eigen::Quaternion<T> q = getJointQuaternion(m->solverDriverJointIndices[si][i]);
-            rbfInput[i + 0] = static_cast<float>(q.x());
-            rbfInput[i + 1] = static_cast<float>(q.y());
-            rbfInput[i + 2] = static_cast<float>(q.z());
-            rbfInput[i + 3] = static_cast<float>(q.w());
+            tdm::quat<T> q = getJointQuaternion(m->solverDriverJointIndices[si][i]);
+            rbfInput[i + 0] = static_cast<float>(q.x);
+            rbfInput[i + 1] = static_cast<float>(q.y);
+            rbfInput[i + 2] = static_cast<float>(q.z);
+            rbfInput[i + 3] = static_cast<float>(q.w);
         }
 
         solver->solve(av::ArrayView<float>{ rbfInput.data(), m->solverDriverJointIndices[si].size()*4 },

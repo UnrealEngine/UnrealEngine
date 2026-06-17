@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "Modules/ModuleInterface.h"
+#include "IModelViewViewModelEditorModule.h"
 #include "UObject/Object.h"
 
 namespace UE::MVVM
@@ -27,7 +27,7 @@ class UWidgetBlueprintGeneratedClass;
 /**
  *
  */
-class FModelViewViewModelEditorModule : public IModuleInterface
+class FModelViewViewModelEditorModule : public IModelViewViewModelEditorModule
 {
 public:
 	FModelViewViewModelEditorModule() = default;
@@ -36,6 +36,10 @@ public:
 	 virtual void StartupModule() override;
 	 virtual void ShutdownModule() override;
 	//~ End IModuleInterface interface
+
+	//~ Begin IModelViewViewModelEditorModule
+	virtual void OpenPopoutEditor(TNotNull<UObject*> InObject, bool bInReadyOnly) override;
+	//~ End IModelViewViewModelEditorModule
 
 private:
 	void HandleRegisterBlueprintEditorTab(const FWidgetBlueprintApplicationMode& ApplicationMode, FWorkflowAllowedTabSet& TabFactories);

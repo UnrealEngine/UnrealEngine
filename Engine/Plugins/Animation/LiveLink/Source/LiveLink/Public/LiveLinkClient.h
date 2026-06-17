@@ -100,6 +100,7 @@ public:
 	UE_API virtual bool IsSubjectEnabled(const FLiveLinkSubjectKey& SubjectKey, bool bForThisFrame) const override;
 	UE_API virtual bool IsSubjectEnabled(FLiveLinkSubjectName SubjectName) const override;
 	UE_API virtual void SetSubjectEnabled(const FLiveLinkSubjectKey& SubjectKey, bool bEnabled) override;
+	UE_API virtual void SetSubjectEnabled(FLiveLinkSubjectName SubjectName, bool bEnabled) override;
 	UE_API virtual bool IsSubjectTimeSynchronized(const FLiveLinkSubjectKey& SubjectKey) const override;
 	UE_API virtual bool IsSubjectTimeSynchronized(FLiveLinkSubjectName SubjectName) const override;
 	UE_API virtual bool IsVirtualSubject(const FLiveLinkSubjectKey& SubjectKey) const override;
@@ -201,6 +202,9 @@ public:
 	/** (Internal use only) Cache subject settings for a given subject. Currently no-op outside of LiveLinkHub. */
 	virtual void CacheSubjectSettings(const FLiveLinkSubjectKey& SubjectKey, ULiveLinkSubjectSettings* Settings) const {}
 
+	UE_API void SetLastSavedPreset(ULiveLinkPreset* InPreset);
+	UE_API ULiveLinkPreset* GetLastSavedPreset() const;
+
 protected:
 	/**
 	 * Add delegates that will be triggered for all subjects.
@@ -286,12 +290,21 @@ protected:
 	/** Lock to protect access on SubjectFrameToPush and SubjectStaticToPush. */
 	mutable FCriticalSection PendingFramesCriticalSection;
 
+	/** FrameId counters used when sources don't set it themselves. */
+	TMap<FLiveLinkSubjectKey, FLiveLinkFrameIdentifier> SubjectFrameCounters;
+
+	/** Lock to protect access to SubjectFrameCounters. */
+	mutable FCriticalSection SubjectFrameCountersLock;
+
 private:
 	/** Pending static info to add to a subject. */
 	TArray<FPendingSubjectStatic> SubjectStaticToPush;
 
 	/** Pending frame info to add to a subject. */
 	TArray<FPendingSubjectFrame> SubjectFrameToPush;
+
+	/** Cached subject settings from presets, used to restore preprocessors when subjects are recreated (e.g. after source reconnection). */
+	TMap<FLiveLinkSubjectName, TStrongObjectPtr<ULiveLinkSubjectSettings>> CachedPresetSubjectSettings;
 
 	/** Key funcs for looking up a set of cached keys by its layout element */
 	TMap<FLiveLinkSubjectName, FLiveLinkSubjectKey> EnabledSubjects;
@@ -337,12 +350,14 @@ private:
 	/** Whether or not parent subject support is enabled. Parent subjects allow resampling data to a different subject's rate before rebroadcasting it. */
 	bool bEnableParentSubjects = false;
 
+	/** Tracks the last preset saved or loaded by the user in this session. */
+	TWeakObjectPtr<ULiveLinkPreset> LastSavedPreset;
+
 #if WITH_EDITOR
 	/** Delegate when a subject is evaluated. */
 	FOnLiveLinkSubjectEvaluated OnLiveLinkSubjectEvaluatedDelegate;
 
 	/** Cached value of the engine timecode and frame rate*/
-	double CachedEngineTime;
 	TOptional<FQualifiedFrameTime> CachedEngineFrameTime;
 #endif
 };

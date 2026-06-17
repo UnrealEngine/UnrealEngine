@@ -16,15 +16,16 @@
 #include "Engine/Scene.h"
 #include "UniformBuffer.h"
 #include "PrimitiveUniformShaderParameters.h"
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_4
-#include "InstanceUniformShaderParameters.h"
-#endif
 #include "DrawDebugHelpers.h"
 #include "Math/CapsuleShape.h"
 #include "SceneDefinitions.h"
 #include "MeshDrawCommandStatsDefines.h"
 #include "InstanceDataTypes.h"
+#include "RaytracingVFAttributeData.h"
 #include "PSOPrecacheFwd.h"
+#include "RayTracingGeometryManagerTypes.h"
+#include "Runtime/Engine/Internal/MaterialCache/MaterialCacheDescriptor.h"
+#include "Streaming/SimpleStreamableAssetManagerHandle.h"
 
 class FLightSceneInfo;
 class FLightSceneProxy;
@@ -54,14 +55,6 @@ namespace Nanite
 {
 	using CoarseMeshStreamingHandle = int16;
 }
-
-#if RHI_RAYTRACING
-namespace RayTracing
-{
-	using FGeometryGroupHandle = int32;
-	using GeometryGroupHandle UE_DEPRECATED(5.6, "Use FGeometryGroupHandle instead.") = FGeometryGroupHandle;
-}
-#endif
 
 struct FDesiredLODLevel
 {
@@ -284,6 +277,9 @@ enum class ERayTracingProxyType : uint8
 	SkeletalMesh						= 1 << 4,
 	InstanceSkeletalMesh				= 1 << 5,
 
+	// Don't use as ERayTracingProxyType is bitpacked in 7 bits in FPrimitiveRayTracingData
+	//DO_NOT_USE						= 1 << 7,
+
 	All									= StaticMesh | HierarchicalInstancedStaticMesh | LandscapeGrass | NaniteProxy | SkeletalMesh | InstanceSkeletalMesh,
 };
 ENUM_CLASS_FLAGS(ERayTracingProxyType);
@@ -300,9 +296,12 @@ public:
 	ENGINE_API FPrimitiveSceneProxy(const UPrimitiveComponent* InComponent, FName ResourceName = NAME_None);
 	ENGINE_API FPrimitiveSceneProxy(const FPrimitiveSceneProxyDesc& InDesc, FName ResourceName = NAME_None);
 
-	/** Copy constructor. */
+	/** Remaining constructors, and assignment operators. */
+	ENGINE_API FPrimitiveSceneProxy();
 	ENGINE_API FPrimitiveSceneProxy(FPrimitiveSceneProxy const&);
-
+	ENGINE_API FPrimitiveSceneProxy(FPrimitiveSceneProxy&&);
+	ENGINE_API FPrimitiveSceneProxy& operator=(const FPrimitiveSceneProxy&);
+	ENGINE_API FPrimitiveSceneProxy& operator=(FPrimitiveSceneProxy&&);
 	/** Virtual destructor. */
 	ENGINE_API virtual ~FPrimitiveSceneProxy();
 
@@ -350,12 +349,12 @@ public:
 	/**
 	 * Force the proxy to render as though it is selected. Shows outlines and overlays.
 	 */
-	void SetSelectionOverride_GameThread(bool bForceSelection);
+	ENGINE_API void SetSelectionOverride_GameThread(bool bForceSelection);
 	
 	/**
 	 * Enqueue updated selection outline color for the render thread to use.
 	 */
-	void SetSelectionOutlineColorIndex_GameThread(uint8 ColorIndex);
+	ENGINE_API void SetSelectionOutlineColorIndex_GameThread(uint8 ColorIndex);
 
 	/**
 	 * Enqueue updated overlay color for the render thread to use.
@@ -394,10 +393,6 @@ public:
 
 	/** Returns the LOD that the primitive will render at for this view. */
 	virtual int32 GetLOD(const FSceneView* View) const { return INDEX_NONE; }
-	
-
-
-	
 
 	/** 
 	* All FPrimitiveSceneProxy derived classes can decide to fully override the HHitProxy
@@ -464,22 +459,29 @@ public:
 
 	virtual TArray<FRayTracingGeometry*> GetStaticRayTracingGeometries() const { return {}; }
 
+	ENGINE_API virtual ERayTracingPrimitiveFlags GetRayTracingPrimitiveFlags();
+	ENGINE_API virtual void GetStaticRayTracingInstances(struct FStaticRayTracingInstances& OutRayTracingInstances);
+
 	/** 
 	 * Gathers static ray tracing primitives from this proxy. 
 	 * Fields of the instances can be partially filled, depending on what is desired to be cached, which is described in the returned flags
 	 */
+	UE_DEPRECATED(5.8, "Use GetRayTracingPrimitiveFlags() and GetStaticRayTracingInstances() instead.")
 	ENGINE_API virtual ERayTracingPrimitiveFlags GetCachedRayTracingInstance(struct FRayTracingInstance& OutRayTracingInstance);
 
 	/**
 	 * If the ray tracing data is streaming then get the coarse mesh streaming handle 
 	 */
+	UE_DEPRECATED(5.8, "Coarse Mesh Streaming is deprecated. Use reference based residency instead.")
 	virtual Nanite::CoarseMeshStreamingHandle GetCoarseMeshStreamingHandle() const { return INDEX_NONE; }
 
 	/** @return The handle of the ray tracing geometry group used by this primitive */
-	virtual RayTracing::FGeometryGroupHandle GetRayTracingGeometryGroupHandle() const { return INDEX_NONE; }
+	virtual RayTracing::FGeometryGroupHandle GetRayTracingGeometryGroupHandle() const { return {}; }
 
 	/** @return The handle of the ray tracing geometry group used by this primitive */
 	ENGINE_API ERayTracingProxyType GetRayTracingProxyType() const;
+
+	virtual FRaytracingVFAttributeData GetRaytracingVFAttributeData(const FSceneView* View) { return {}; }
 #endif // RHI_RAYTRACING
 
 	virtual void GetStreamableRenderAssetInfo(const FBoxSphereBounds& PrimitiveBounds, TArray<struct FStreamingRenderAssetPrimitiveInfo>& StreamableRenderAssets) const { check(IsSupportingStreamableRenderAssetsGathering()); }
@@ -502,6 +504,8 @@ public:
 	virtual void GetDynamicMeshElements(const TArray<const FSceneView*>& Views, const FSceneViewFamily& ViewFamily, uint32 VisibilityMap, class FMeshElementCollector& Collector) const {}
 
 	virtual const class FCardRepresentationData* GetMeshCardRepresentation() const { return nullptr; }
+
+	ENGINE_API virtual FMatrix GetMeshCardsToWorld(int32 InstanceIndex) const;
 
 	/** 
 	* Gives the primitive an opportunity to override MeshBatch arguments for a specific View
@@ -561,10 +565,6 @@ public:
 		OutDistanceFieldData = nullptr;
 		SelfShadowBias = 0;
 	}
-	UE_DEPRECATED(5.4, "Use generic instance data through GetInstanceSceneDataBuffers().")
-	virtual void GetDistanceFieldInstanceData(TArray<FRenderTransform>& InstanceLocalToPrimitiveTransforms) const final
-	{
-	}
 
 	virtual bool HeightfieldHasPendingStreaming() const { return false; }
 
@@ -593,11 +593,9 @@ public:
 	virtual void DestroyRenderThreadResources() {}
 
 	/**
-	 * Called by the rendering thread to notify the proxy when a light is no longer
-	 * associated with the proxy, so that it can clean up any cached resources.
-	 * @param Light - The light to be removed.
 	 */
-	virtual void OnDetachLight(const FLightSceneInfo* Light)
+	UE_DEPRECATED(5.8, "No longer called.")
+	virtual void OnDetachLight(const FLightSceneInfo* Light) final
 	{
 	}
 
@@ -627,17 +625,23 @@ public:
 	/**
 	* @return true if the proxy can skip redundant transform updates where applicable.
 	*/
+	UE_DEPRECATED(5.8, "Will be removed as it is not generally thread safe.")
 	bool CanSkipRedundantTransformUpdates() const
 	{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		return bCanSkipRedundantTransformUpdates;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	/**
 	* Set whether the proxy can skip redundant transform updates where applicable.
 	*/
+	UE_DEPRECATED(5.8, "Will be removed as it is not generally thread safe.")
 	void SetCanSkipRedundantTransformUpdates(bool bCanSkip)
 	{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		bCanSkipRedundantTransformUpdates = bCanSkip;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	/**
@@ -792,6 +796,7 @@ public:
 	inline bool IsVisibleInReflectionCaptures() const { return bVisibleInReflectionCaptures; }
 	inline bool IsVisibleInRealTimeSkyCaptures() const { return bVisibleInRealTimeSkyCaptures; }
 	inline bool IsVisibleInRayTracing() const { return bVisibleInRayTracing; }
+	inline bool IsVisibleInReflections() const { return bVisibleInReflections; }
 	inline bool IsVisibleInLumenScene() const { return bVisibleInLumenScene; }
 	inline bool IsOpaqueOrMasked() const { return bOpaqueOrMasked; }
 	inline bool SupportsMaterialCache() const { return bSupportsMaterialCache; }
@@ -810,8 +815,6 @@ public:
 	inline bool CastsDynamicShadow() const { return bCastDynamicShadow; }
 	inline bool IsEmissiveLightSource() const { return bEmissiveLightSource; }
 	inline bool WritesVirtualTexture() const{ return bSupportsRuntimeVirtualTexture && RuntimeVirtualTextures.Num() > 0; }
-	UE_DEPRECATED(5.6, "Use GetRuntimeVirtualTextureIds() instead.")
-	inline bool WritesVirtualTexture(URuntimeVirtualTexture* VirtualTexture) const { return false; }
 	inline bool AffectsDynamicIndirectLighting() const { return bAffectDynamicIndirectLighting; }
 	inline bool AffectsDistanceFieldLighting() const { return bAffectDistanceFieldLighting; }
 	inline bool AffectsIndirectLightingWhileHidden() const { return bAffectIndirectLightingWhileHidden; }
@@ -1039,6 +1042,14 @@ public:
 		OutDistanceMinMax = FVector2f(0.0f);
 		return false;
 	}
+	
+	/**
+	 * Note: should not modify the OutInstancingFadeOutParams output unless it actually has a valid output - the default is initialized.
+	 */
+	virtual bool GetInstancingFadeOutParams(FVector2f& OutInstancingFadeOutParams) const
+	{
+		return false;
+	}
 
 	/**
 	 * Retrieves the per-instance world position offset disable distance
@@ -1050,14 +1061,6 @@ public:
 	{
 		OutWPODisableDistance = 0.0f;
 		return false;
-	}
-
-	UE_DEPRECATED(5.6, "This interface will be removed in a future release. Use Nanite::FSceneProxyBase::GetResourcePrimitiveInfo instead.")
-	virtual void GetNaniteResourceInfo(uint32& ResourceID, uint32& HierarchyOffset, uint32& ImposterIndex) const
-	{
-		ResourceID = INDEX_NONE;
-		HierarchyOffset = INDEX_NONE;
-		ImposterIndex = INDEX_NONE;
 	}
 
 	/**
@@ -1176,16 +1179,24 @@ public:
 	/** Tell us if this proxy is drawn in game.*/
 	inline bool IsDrawnInGame() const { return DrawInGame; }
 
+	UE_DEPRECATED(5.8, "Use SetIsDrawn_RenderThread instead.")
+	inline void SetDrawnInGame_RenderThread(bool bInDrawInGame) {}
+
 	/**
-	 * Set the drawn in game flag, from the render thread.
-	 * @param bInDrawInGame		The new value.
+	 * Set the DrawInGame and the DrawInEditor flags, from the render thread.
+	 * @param bIsDrawn		The new value.
  	 */
-	ENGINE_API void SetDrawnInGame_RenderThread(bool bInDrawInGame);
+	ENGINE_API void SetIsDrawn_RenderThread(bool bIsDrawn);
 
 	/** Tell us if this proxy is drawn in editor.*/
 	inline bool IsDrawnInEditor() const { return DrawInEditor; }
 
 	virtual uint8 GetCurrentFirstLODIdx_RenderThread() const { return 0; }
+
+#if !UE_BUILD_SHIPPING
+	/** Returns max(0, WantedLODs - ResidentLODs) for streaming deficit debug visualization. */
+	virtual uint8 GetStreamingLODWantedDeficit() const { return 0; }
+#endif
 
 	virtual FDesiredLODLevel GetDesiredLODLevel_RenderThread(const FSceneView* View) const { return FDesiredLODLevel::CreateFirst(0); }
 
@@ -1236,7 +1247,6 @@ public:
 
 #if UE_WITH_PSO_PRECACHING
 	ENGINE_API void BoostPrecachedPSORequestsOnDraw();
-	ENGINE_API void SetPSORequestsToBoostOnDraw(const TArray<FMaterialPSOPrecacheRequestID>& PSORequestsToBoostOnDrawIN);
 #endif
 
 protected:
@@ -1287,10 +1297,29 @@ protected:
 	 */
 	ENGINE_API void EnableGPUSceneSupportFlags();
 
-public:
-	TSharedPtr<int32, ESPMode::ThreadSafe> SimpleStreamableAssetManagerIndex = MakeShared<int32, ESPMode::ThreadSafe>(INDEX_NONE);
-	
 private:
+	/**
+	 * Internally used function that sets up the parameters that are not handled by the Scene BuildPrimitiveUniformShaderParameters_RenderThread implementations.
+     * In general, this should not be expanded on, as the data representation should be kept internal in the renderer.
+	 */
+	ENGINE_API void BuildUniformShaderParametersInternal(FPrimitiveUniformShaderParametersBuilder& Builder) const;
+
+public:
+	/** Thread-safe accessor for this proxy's SimpleStreamableAssetManager (SSAM) handle. Returns
+	 *  the default-invalid handle if the proxy was never registered (SSAM disabled, or
+	 *  ClearPrimitiveHandle already ran). */
+	FSSAMPrimitiveHandle GetSSAMPrimitiveHandle() const { return SSAMPrimitiveHandle; }
+
+private:
+	friend class FSimpleStreamableAssetManager;
+	/** SSAM handle for this proxy. Paired with UPrimitiveComponent::SSAMPrimitiveHandle when
+	 *  a matching UPrimitiveComponent exists. Mutated post-publication by Assign/Clear paths
+	 *  (GT/PGT when a UPrimitiveComponent is bound, or true worker threads for proxy-only
+	 *  callers like FastGeo's async render state creation) and by the RT FRemovePrimitiveCommand
+	 *  teardown; concurrent readers on RT/PGT call GetSSAMPrimitiveHandle(). */
+	FSSAMAtomicPrimitiveHandle SSAMPrimitiveHandle;
+
+
 #if !UE_BUILD_TEST
 	FLinearColor WireframeColor;
 	FLinearColor PrimitiveColor;
@@ -1353,6 +1382,9 @@ private:
 	/** If true, this component will be visible in ray tracing effects. Turning this off will remove it from ray traced reflections, shadows, etc. */
 	uint8 bVisibleInRayTracing : 1;
 
+	/** If true, this component will be visible in ray traced reflections. */
+	uint8 bVisibleInReflections : 1;
+
 	/** If true this primitive Renders in the depthPass */
 	uint8 bRenderInDepthPass : 1;
 
@@ -1395,6 +1427,7 @@ protected:
 	uint8 bOpaqueOrMasked : 1;
 
 	/** Whether this component can skip redundant transform updates where applicable. */
+	UE_DEPRECATED(5.8, "Will be removed as it is not generally thread safe.")
 	uint8 bCanSkipRedundantTransformUpdates : 1;
 
 	/** Whether this proxy's mesh is unlikely to be constantly changing. */
@@ -1697,7 +1730,7 @@ public:
 	TArray<class FMaterialCacheVirtualTextureRenderProxy*> MaterialCacheRenderProxies;
 
 	/** Allocated cache descriptor */
-	uint32 MaterialCacheDescriptor = UINT32_MAX;
+	FMaterialCacheDescriptor MaterialCacheDescriptor = InvalidMaterialCacheDescriptor;
 
 private:
 	/** The hierarchy of owners of this primitive. This array contains the unique id of actors.  */
@@ -1791,6 +1824,7 @@ private:
 	 */
 	ENGINE_API void SetTransform(FRHICommandListBase& RHICmdList, const FMatrix& InLocalToWorld, const FBoxSphereBounds& InBounds, const FBoxSphereBounds& InLocalBounds, FVector InActorPosition);
 
+	UE_DEPRECATED(5.8, "Will be removed as it is not generally thread safe.")
 	ENGINE_API bool WouldSetTransformBeRedundant_AnyThread(const FMatrix& InLocalToWorld, const FBoxSphereBounds& InBounds, const FBoxSphereBounds& InLocalBounds, const FVector& InActorPosition) const;
 
 	ENGINE_API void CreateUniformBuffer();
@@ -1810,10 +1844,7 @@ protected:
 	 * Called on the render thread for a proxy that has an instance data update, the buffers are updated asynchronously so it is unclear what this should do, except update legacy data if needed.
 	 * @param InBounds - Primitive world space bounds.
 	 * @param InLocalBounds - Primitive local space bounds.
-	 * @param InStaticMeshBounds - Bounds of the primitive mesh instance.
 	 */
-	UE_DEPRECATED(5.6, "StaticMeshBounds is no longer a parameter of this interface, please update the implementation.")
-	ENGINE_API virtual void UpdateInstances_RenderThread(FRHICommandListBase& RHICmdList, const FBoxSphereBounds& InBounds, const FBoxSphereBounds& InLocalBounds, const FBoxSphereBounds& InStaticMeshBounds) final;
 	ENGINE_API virtual void UpdateInstances_RenderThread(FRHICommandListBase& RHICmdList, const FBoxSphereBounds& InBounds, const FBoxSphereBounds& InLocalBounds);
 
 	/** Updates selection for the primitive proxy. This is called in the rendering thread by SetSelection_GameThread. */

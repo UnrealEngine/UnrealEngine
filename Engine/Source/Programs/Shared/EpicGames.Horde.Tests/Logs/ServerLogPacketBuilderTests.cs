@@ -30,7 +30,7 @@ namespace EpicGames.Horde.Tests
 	{
 		class JsonLoggerImpl : ILogger
 		{
-			public List<LogEvent> _lines = new List<LogEvent>();
+			public List<LogEvent> _lines = [];
 
 			public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null!;
 
@@ -46,15 +46,15 @@ namespace EpicGames.Horde.Tests
 		[TestMethod]
 		public void JsonLogEventTest()
 		{
-			JsonLoggerImpl impl = new JsonLoggerImpl();
+			JsonLoggerImpl impl = new();
 			impl.LogInformation("Hello {Text}", "world");
 			impl.LogInformation("Hello {Text}", "world");
 
-			Assert.AreEqual(impl._lines.Count, 2);
-			Assert.AreEqual(impl._lines[0].ToString(), "Hello world");
-			Assert.AreEqual(impl._lines[0].GetProperty("Text")?.ToString(), "world");
-			Assert.AreEqual(impl._lines[1].ToString(), "Hello world");
-			Assert.AreEqual(impl._lines[1].GetProperty("Text")?.ToString(), "world");
+			Assert.AreEqual(2, impl._lines.Count);
+			Assert.AreEqual("Hello world", impl._lines[0].ToString());
+			Assert.AreEqual("world", impl._lines[0].GetProperty("Text")?.ToString());
+			Assert.AreEqual("Hello world", impl._lines[1].ToString());
+			Assert.AreEqual("world", impl._lines[1].GetProperty("Text")?.ToString());
 		}
 
 		static string[] SplitMultiLineMessage(string message)
@@ -62,7 +62,7 @@ namespace EpicGames.Horde.Tests
 			JsonLogEvent jsonLogEvent;
 			Assert.IsTrue(JsonLogEvent.TryParse(Encoding.UTF8.GetBytes(message), out jsonLogEvent));
 
-			ServerLogPacketBuilder writer = new ServerLogPacketBuilder();
+			ServerLogPacketBuilder writer = new();
 			int count = writer.SanitizeAndWriteEvent(jsonLogEvent);
 
 			string[] result = Encoding.UTF8.GetString(writer.CreatePacket().Item1.Span).Split('\n', StringSplitOptions.RemoveEmptyEntries);
@@ -94,7 +94,7 @@ namespace EpicGames.Horde.Tests
 			data[idx] = 0xef;
 			data[idx + 1] = 0xbb;
 
-			ServerLogPacketBuilder writer = new ServerLogPacketBuilder();
+			ServerLogPacketBuilder writer = new();
 			int count = writer.SanitizeAndWriteEvent(JsonLogEvent.Parse(data));
 			Assert.AreEqual(1, count);
 
@@ -114,8 +114,8 @@ namespace EpicGames.Horde.Tests
 
 			string[] result = SplitMultiLineMessage(Msg);
 			Assert.AreEqual(2, result.Length);
-			Assert.AreEqual(result[0], @"{""level"":""Information"",""message"":""This is "",""line"":0,""lineCount"":2}");
-			Assert.AreEqual(result[1], @"{""level"":""Information"",""message"":""a multi-line string"",""line"":1,""lineCount"":2}");
+			Assert.AreEqual(@"{""level"":""Information"",""message"":""This is "",""line"":0,""lineCount"":2}", result[0]);
+			Assert.AreEqual(@"{""level"":""Information"",""message"":""a multi-line string"",""line"":1,""lineCount"":2}", result[1]);
 		}
 
 		[TestMethod]
@@ -125,7 +125,7 @@ namespace EpicGames.Horde.Tests
 
 			string[] result = SplitMultiLineMessage(Msg);
 			Assert.AreEqual(1, result.Length);
-			Assert.AreEqual(result[0], Msg);
+			Assert.AreEqual(Msg, result[0]);
 		}
 
 		class GrpcHelpers
@@ -191,12 +191,12 @@ namespace EpicGames.Horde.Tests
 
 		class FakeLogRpcClient : LogRpc.LogRpcClient
 		{
-			public Dictionary<LogId, BlobLocator> Logs { get; } = new Dictionary<LogId, BlobLocator>();
+			public Dictionary<LogId, BlobLocator> Logs { get; } = [];
 
 			public override AsyncUnaryCall<RpcUpdateLogResponse> UpdateLogAsync(RpcUpdateLogRequest request, CallOptions options)
 			{
 				Logs[LogId.Parse(request.LogId)] = new BlobLocator(request.TargetLocator);
-				return new AsyncUnaryCall<RpcUpdateLogResponse>(Task.FromResult(new RpcUpdateLogResponse()), Task.FromResult(new Metadata()), () => Status.DefaultSuccess, () => new Metadata(), () => { });
+				return new AsyncUnaryCall<RpcUpdateLogResponse>(Task.FromResult(new RpcUpdateLogResponse()), Task.FromResult(new Metadata()), () => Status.DefaultSuccess, () => [], () => { });
 			}
 
 			public override AsyncDuplexStreamingCall<RpcUpdateLogTailRequest, RpcUpdateLogTailResponse> UpdateLogTail(CallOptions options)
@@ -214,7 +214,7 @@ namespace EpicGames.Horde.Tests
 		class FakeHordeClient : IHordeClient, IAsyncDisposable
 		{
 			public FakeLogRpcClient LogRpc { get; } = new FakeLogRpcClient();
-			public Dictionary<string, BundleStorageNamespace> StorageNamespaces { get; } = new Dictionary<string, BundleStorageNamespace>();
+			public Dictionary<string, BundleStorageNamespace> StorageNamespaces { get; } = [];
 
 			public Uri ServerUrl => throw new NotImplementedException();
 
@@ -278,13 +278,13 @@ namespace EpicGames.Horde.Tests
 		[TestMethod]
 		public async Task StorageLoggerTestAsync()
 		{
-			await using BundleCache cache = new BundleCache();
-			await using FakeHordeClient hordeClient = new FakeHordeClient();
+			await using BundleCache cache = new();
+			await using FakeHordeClient hordeClient = new();
 
 			LogId logId = default;
 
 			const int Count = 20000;
-			await using (ServerLogger logger = new ServerLogger(hordeClient, logId, LogLevel.Information, NullLogger.Instance))
+			await using (ServerLogger logger = new(hordeClient, logId, LogLevel.Information, NullLogger.Instance))
 			{
 				for (int idx = 0; idx < Count; idx++)
 				{
@@ -297,7 +297,7 @@ namespace EpicGames.Horde.Tests
 			LogNode file = await storageNamespace.CreateBlobRef(hordeClient.LogRpc.Logs[logId]).ReadBlobAsync<LogNode>();
 
 			// Check the index text
-			List<Utf8String> extractedIndexText = new List<Utf8String>();
+			List<Utf8String> extractedIndexText = [];
 
 			LogIndexNode index = await file.IndexRef.ReadBlobAsync();
 			foreach (LogChunkRef block in index.PlainTextChunkRefs)
@@ -313,7 +313,7 @@ namespace EpicGames.Horde.Tests
 			}
 
 			// Check the body text
-			List<string> extractedBodyText = new List<string>();
+			List<string> extractedBodyText = [];
 
 			foreach (LogChunkRef blockRef in file.TextChunkRefs)
 			{
@@ -335,27 +335,27 @@ namespace EpicGames.Horde.Tests
 		[TestMethod]
 		public void LongMessageTest()
 		{
-			DateTime time = new DateTime(2023, 1, 1, 0, 0, 0, 0, DateTimeKind.Utc);
+			DateTime time = new(2023, 1, 1, 0, 0, 0, 0, DateTimeKind.Utc);
 
 			string longLineA = String.Join("\n", Enumerable.Range(0, 5).Select(x => $"A{x}"));
 			string longLineB = String.Join("\n", Enumerable.Range(0, 5).Select(x => $"B{x}"));
 			string longLineC = String.Join("\n", Enumerable.Range(0, 5).Select(x => $"C{x}"));
 
-			Dictionary<string, object?> properties = new Dictionary<string, object?>
+			Dictionary<string, object?> properties = new()
 			{
 				["LongLineA"] = longLineA,
 				["LongLineB"] = longLineB,
 				["LongLineC"] = longLineC,
 			};
 
-			LogEvent baseEvent = new LogEvent(time, LogLevel.Information, default, $"start {longLineA} x {longLineB} y\nz {longLineC} end", "start {LongLineA} x {LongLineB} y\nz {LongLineC} end", properties, null);
+			LogEvent baseEvent = new(time, LogLevel.Information, default, $"start {longLineA} x {longLineB} y\nz {longLineC} end", "start {LongLineA} x {LongLineB} y\nz {LongLineC} end", properties, null);
 
-			ServerLogPacketBuilder writer = new ServerLogPacketBuilder();
+			ServerLogPacketBuilder writer = new();
 			writer.SanitizeAndWriteEvent(new JsonLogEvent(baseEvent));
 
 			string[] output = Encoding.UTF8.GetString(writer.CreatePacket().Item1.Span).Split('\n');
 			string[] expected =
-			{
+			[
 				@"{""time"":""2023-01-01T00:00:00"",""level"":""Information"",""message"":""start A0"",""format"":""start {LongLineA$0}"",""properties"":{""LongLineA$0"":""A0""},""line"":0,""lineCount"":14}",
 				@"{""time"":""2023-01-01T00:00:00"",""level"":""Information"",""message"":""A1"",""format"":""{LongLineA$1}"",""properties"":{""LongLineA$1"":""A1""},""line"":1,""lineCount"":14}",
 				@"{""time"":""2023-01-01T00:00:00"",""level"":""Information"",""message"":""A2"",""format"":""{LongLineA$2}"",""properties"":{""LongLineA$2"":""A2""},""line"":2,""lineCount"":14}",
@@ -371,7 +371,7 @@ namespace EpicGames.Horde.Tests
 				@"{""time"":""2023-01-01T00:00:00"",""level"":""Information"",""message"":""C3"",""format"":""{LongLineC$3}"",""properties"":{""LongLineC$3"":""C3""},""line"":12,""lineCount"":14}",
 				@"{""time"":""2023-01-01T00:00:00"",""level"":""Information"",""message"":""C4 end"",""format"":""{LongLineC$4} end"",""properties"":{""LongLineC$4"":""C4""},""line"":13,""lineCount"":14}",
 				""
-			};
+			];
 
 			for (int idx = 0; idx < output.Length; idx++)
 			{
@@ -382,11 +382,11 @@ namespace EpicGames.Horde.Tests
 		[TestMethod]
 		public void MaxPacketLengthTest()
 		{
-			DateTime time = new DateTime(2023, 1, 1, 0, 0, 0, 0, DateTimeKind.Utc);
+			DateTime time = new(2023, 1, 1, 0, 0, 0, 0, DateTimeKind.Utc);
 
-			LogEvent baseEvent = new LogEvent(time, LogLevel.Information, default, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ", null, null, null);
+			LogEvent baseEvent = new(time, LogLevel.Information, default, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ", null, null, null);
 
-			ServerLogPacketBuilder writer = new ServerLogPacketBuilder(maxPacketLength: 85);
+			ServerLogPacketBuilder writer = new(maxPacketLength: 85);
 			writer.SanitizeAndWriteEvent(new JsonLogEvent(baseEvent));
 			writer.SanitizeAndWriteEvent(new JsonLogEvent(baseEvent));
 
@@ -401,19 +401,19 @@ namespace EpicGames.Horde.Tests
 		[TestMethod]
 		public void MaxLineLengthTest()
 		{
-			DateTime time = new DateTime(2023, 1, 1, 0, 0, 0, 0, DateTimeKind.Utc);
+			DateTime time = new(2023, 1, 1, 0, 0, 0, 0, DateTimeKind.Utc);
 
-			LogEvent baseEvent = new LogEvent(time, LogLevel.Information, default, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ", null, null, null);
+			LogEvent baseEvent = new(time, LogLevel.Information, default, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ", null, null, null);
 
-			ServerLogPacketBuilder writer = new ServerLogPacketBuilder(85);
+			ServerLogPacketBuilder writer = new(85);
 			writer.SanitizeAndWriteEvent(new JsonLogEvent(baseEvent));
 
 			string[] output = Encoding.UTF8.GetString(writer.CreatePacket().Item1.Span).Split('\n');
 			string[] expected =
-			{
+			[
 				@"{""time"":""2023-01-01T00:00:00"",""level"":""Information"",""message"":""abcdefghijklmnopqrstuvwxyzABCDEFGHI [...]""}",
 				""
-			};
+			];
 
 			for (int idx = 0; idx < output.Length; idx++)
 			{

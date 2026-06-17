@@ -9,7 +9,7 @@ public class WMFCodecs : ModuleRules
 	public WMFCodecs(ReadOnlyTargetRules Target) : base(Target)
 	{
 		bLegacyPublicIncludePaths = false;
-		DefaultBuildSettings = BuildSettingsVersion.V2;
+		DefaultBuildSettings = BuildSettingsVersion.Latest;
 
 		PrivateDependencyModuleNames.AddRange(new string[] {
 			"Engine",

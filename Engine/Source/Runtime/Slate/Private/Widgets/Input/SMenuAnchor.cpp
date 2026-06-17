@@ -15,6 +15,23 @@
 #include "Framework/MultiBox/ToolMenuBase.h"
 #endif
 
+namespace SMenuAnchor_CVars
+{
+	// This has been disabled since it no longer appears necessary, and it triggers widget tree traversals during destruction, causing intermittent crashes
+	static bool bExecuteOnMenuOpenChangedInDestructor = false;
+	static FAutoConsoleVariableRef CVarExecuteOnMenuOpenChangedInDestructor(
+		TEXT("SMenuAnchor.ExecuteOnMenuOpenChangedInDestructor"),
+		bExecuteOnMenuOpenChangedInDestructor,
+		TEXT("If true, we run the original code which execute OnMenuOpenChanged.")
+	);
+}
+
+SLATE_IMPLEMENT_WIDGET(SMenuAnchor)
+void SMenuAnchor::PrivateRegisterAttributes(FSlateAttributeInitializer& AttributeInitializer)
+{
+	SLATE_ADD_MEMBER_ATTRIBUTE_DEFINITION(AttributeInitializer, PlacementAttribute, EInvalidateWidgetReason::Layout);
+}
+
 static FVector2D GetMenuOffsetForPlacement(const FGeometry& AllottedGeometry, EMenuPlacement PlacementMode, FVector2D PopupSizeLocalSpace)
 {
 	switch (PlacementMode)
@@ -36,7 +53,7 @@ static FVector2D GetMenuOffsetForPlacement(const FGeometry& AllottedGeometry, EM
 		case MenuPlacement_CenteredAboveAnchor:
 			return FVector2D(-((PopupSizeLocalSpace.X / 2) - (AllottedGeometry.GetLocalSize().X / 2)), -PopupSizeLocalSpace.Y);
 		case MenuPlacement_AboveRightAnchor:
-			return FVector2D( -( PopupSizeLocalSpace.X ) - ( AllottedGeometry.GetLocalSize().X ), -PopupSizeLocalSpace.Y );
+			return FVector2D( -( PopupSizeLocalSpace.X ) + ( AllottedGeometry.GetLocalSize().X ), -PopupSizeLocalSpace.Y );
 		case MenuPlacement_MenuLeft:
 			return FVector2D(-PopupSizeLocalSpace.X, 0.0f);
 		case MenuPlacement_Center:
@@ -81,7 +98,6 @@ void SMenuAnchor::Construct( const FArguments& InArgs )
 	WrappedContent                         = InArgs._MenuContent;
 	OnGetMenuContent                       = InArgs._OnGetMenuContent;
 	OnMenuOpenChanged                      = InArgs._OnMenuOpenChanged;
-	Placement                              = InArgs._Placement;
 	bFitInWindow						   = InArgs._FitInWindow;
 	Method                                 = InArgs._Method;
 	bShouldDeferPaintingAfterWindowContent = InArgs._ShouldDeferPaintingAfterWindowContent;
@@ -89,6 +105,8 @@ void SMenuAnchor::Construct( const FArguments& InArgs )
 	bShowMenuBackground					   = InArgs._ShowMenuBackground;
 	bIsCollapsedByParent                   = InArgs._IsCollapsedByParent;
 	bApplyWidgetStyleToMenu                = InArgs._ApplyWidgetStyleToMenu;
+
+	SetMenuPlacement(InArgs._Placement);
 }
 
 FGeometry SMenuAnchor::ComputeNewWindowMenuPlacement(const FGeometry& AllottedGeometry, const FVector2D& PopupDesiredSize, EMenuPlacement PlacementMode) const
@@ -113,6 +131,33 @@ FGeometry SMenuAnchor::ComputeNewWindowMenuPlacement(const FGeometry& AllottedGe
 		FSlateLayoutTransform(TransformPoint(Inverse(AllottedGeometry.GetAccumulatedLayoutTransform()), NewPositionDesktopSpace)));
 }
 
+EVisibility SMenuAnchor::GetMenuContentVisibility(TAttribute<EVisibility> OriginalVisibilityAttribute) const
+{
+	FWidgetProxyHandle ProxyHandle = GetProxyHandle();
+	if (ProxyHandle.IsValid(this))
+	{
+		FSlateInvalidationWidgetVisibility Visibility = ProxyHandle.GetWidgetVisibility(this);
+		if (!Visibility.IsVisible())
+		{
+			return EVisibility::Collapsed;
+		}
+	}
+	else // if we don't have access to the proxy handle, we need to walk the hierarchy
+	{
+		TSharedPtr<const SWidget> Widget = AsShared();
+		while (Widget)
+		{
+			if (!Widget->GetVisibility().IsVisible())
+			{
+				return EVisibility::Collapsed;
+			}
+			Widget = Widget->GetParentWidget();
+		}
+	}
+
+	return OriginalVisibilityAttribute.Get(EVisibility::Collapsed);
+}
+
 void SMenuAnchor::Tick( const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime )
 {
 	TSharedPtr<SWindow> PopupWindow = PopupWindowPtr.Pin();
@@ -120,7 +165,7 @@ void SMenuAnchor::Tick( const FGeometry& AllottedGeometry, const double InCurren
 	{
 		// Figure out where our attached pop-up window should be placed.
 		const FVector2D PopupContentDesiredSize = PopupWindow->GetContent()->GetDesiredSize();
-		FGeometry PopupGeometry = ComputeNewWindowMenuPlacement( AllottedGeometry, PopupContentDesiredSize, Placement.Get() );
+		FGeometry PopupGeometry = ComputeNewWindowMenuPlacement( AllottedGeometry, PopupContentDesiredSize, PlacementAttribute.Get() );
 		const FVector2D NewPosition = PopupGeometry.LocalToAbsolute(FVector2D::ZeroVector);
 		// NOTE: In order to get the right size of the window, we need to take whatever the incoming scale of the menu anchor,
 		// then divide out the popup window's DPI scale.  Finally, we need to divide that remainder to the draw size.
@@ -134,7 +179,7 @@ void SMenuAnchor::Tick( const FGeometry& AllottedGeometry, const double InCurren
 		const FVector2D NewSize = PopupGeometry.GetDrawSize() / ( AllottedGeometry.GetAccumulatedLayoutTransform().GetScale() / PopupWindow->GetLocalToWindowTransform().GetScale() );
 
 		// When in a ComboBox, we want the submenu to be at minimum the size of the combo box, so we update the Popupwindow minimum size.
-		const EMenuPlacement PlacementMode = Placement.Get();
+		const EMenuPlacement PlacementMode = PlacementAttribute.Get();
 		if (PlacementMode == MenuPlacement_ComboBox)
 		{
 			// Set the new size limits
@@ -153,7 +198,7 @@ void SMenuAnchor::Tick( const FGeometry& AllottedGeometry, const double InCurren
 		// can be called in DesktopSpace or WindowSpace, and we will not know which version of the Window
 		// geometry to use. Tick() is always in DesktopSpace, so cache the position here and just use
 		// it in OnArrangeChildren().
-		const FPopupPlacement LocalPlacement(AllottedGeometry, Children[1].GetWidget()->GetDesiredSize(), Placement.Get());
+		const FPopupPlacement LocalPlacement(AllottedGeometry, Children[1].GetWidget()->GetDesiredSize(), PlacementAttribute.Get());
 
 		FVector2D FittedPlacement;
 
@@ -189,7 +234,7 @@ void SMenuAnchor::OnArrangeChildren( const FGeometry& AllottedGeometry, FArrange
 	const TSharedPtr<SWindow> PresentingWindow = PopupWindowPtr.Pin();
 	if (IsOpenAndReusingWindow() && PresentingWindow.IsValid())
 	{
-		const FPopupPlacement LocalPlacement(AllottedGeometry, Children[1].GetWidget()->GetDesiredSize(), Placement.Get());
+		const FPopupPlacement LocalPlacement(AllottedGeometry, Children[1].GetWidget()->GetDesiredSize(), PlacementAttribute.Get());
 		ArrangedChildren.AddWidget(AllottedGeometry.MakeChild(Children[1].GetWidget(), LocalPlacement.LocalPopupSize, FSlateLayoutTransform(LocalPopupPosition)));
 	}
 }
@@ -341,7 +386,7 @@ void SMenuAnchor::SetIsOpen( bool InIsOpen, const bool bFocusMenu, const int32 F
 					// Combo-boxes never size down smaller than the widget that spawned them, but all
 					// other pop-up menus are currently auto-sized
 					const FVector2D DesiredContentSize = MenuContentRef->GetDesiredSize();  // @todo slate: This is ignoring any window border size!
-					const EMenuPlacement PlacementMode = Placement.Get();
+					const EMenuPlacement PlacementMode = PlacementAttribute.Get();
 
 					const FVector2D NewPosition = FVector2D(MyGeometry.AbsolutePosition);
 					FVector2D NewWindowSize = DesiredContentSize;
@@ -380,7 +425,7 @@ void SMenuAnchor::SetIsOpen( bool InIsOpen, const bool bFocusMenu, const int32 F
 								// Reporting more information for UE-81655
 								if (!NewMenu->GetOwnedWindow().IsValid())
 								{
-									UE_LOG(LogSlate, Error, TEXT("!NewMenu->GetOwnedWindow().IsValid(), WidgetPath:\n%s"), *MyWidgetPath.ToString());
+									UE_LOGF(LogSlate, Error, "!NewMenu->GetOwnedWindow().IsValid(), WidgetPath:\n%ls", *MyWidgetPath.ToString());
 
 									static const FName SMultiBoxWidgetTypeName = "SMultiBoxWidget";
 									for (int32 WidgetIndex = MyWidgetPath.Widgets.Num() - 1; WidgetIndex >= 0; --WidgetIndex)
@@ -397,14 +442,20 @@ void SMenuAnchor::SetIsOpen( bool InIsOpen, const bool bFocusMenu, const int32 F
 												const TSharedRef< const FMultiBlock >& Block = Blocks[BlockIndex];
 												BlockText += FString::Printf(TEXT("%s (%d)%s"), *Block->GetExtensionHook().ToString(), (int32)Block->GetType(), bIsFinalBlock ? TEXT("") : TEXT(", "));
 											}
-											UE_LOG(LogSlate, Error, TEXT(" Blocks: %s"), *BlockText);
+											UE_LOGF(LogSlate, Error, " Blocks: %ls", *BlockText);
 											break;
 										}
 									}
 
-									UE_LOG(LogSlate, Error, TEXT(" MenuContentRef: %s"), *MenuContentRef->ToString());
+									UE_LOGF(LogSlate, Error, " MenuContentRef: %ls", *MenuContentRef->ToString());
 								}
 #endif
+								// We want to be sure the menu content ends up hidden if this SMenuAnchor is also hidden
+								NewMenu->GetContent()->SetVisibility(TAttribute<EVisibility>::CreateSP(this,
+									&SMenuAnchor::GetMenuContentVisibility,
+									AccessWidgetVisibilityAttribute(NewMenu->GetContent().ToSharedRef())
+								));
+
 								if (NewMenu->GetOwnedWindow().IsValid())
 								{
 									PopupMenuPtr = NewMenu;
@@ -413,7 +464,7 @@ void SMenuAnchor::SetIsOpen( bool InIsOpen, const bool bFocusMenu, const int32 F
 								}
 								else
 								{
-									UE_LOG(LogSlate, Error, TEXT(" Menu '%s' could not open '%s'"), *ToString(), *MenuContentRef->ToString());
+									UE_LOGF(LogSlate, Error, " Menu '%ls' could not open '%ls'", *ToString(), *MenuContentRef->ToString());
 									if (TSharedPtr<IMenu> Pinned = PopupMenuPtr.Pin())
 									{
 										Pinned->Dismiss();
@@ -629,11 +680,7 @@ FVector2D SMenuAnchor::GetMenuPosition() const
 
 void SMenuAnchor::SetMenuPlacement(TAttribute<EMenuPlacement> InMenuPlacement)
 {
-	if (!Placement.IsSet() || !Placement.IdenticalTo(InMenuPlacement))
-	{
-		Placement = InMenuPlacement;
-		Invalidate(EInvalidateWidget::Layout);
-	}
+	PlacementAttribute.Assign(*this, MoveTemp(InMenuPlacement));
 }
 
 void SMenuAnchor::SetFitInWindow(bool bFit)
@@ -695,6 +742,7 @@ SMenuAnchor::SMenuAnchor()
 	, MethodInUse()
 	, LocalPopupPosition( FVector2D::ZeroVector )
 	, Children(this)
+	, PlacementAttribute(*this)
 {
 }
 
@@ -708,9 +756,13 @@ SMenuAnchor::~SMenuAnchor()
 		if (!bDismissedThisTick)
 		{
 			bDismissedThisTick = true;
-			if (OnMenuOpenChanged.IsBound())
+			// This has been disabled since it no longer appears necessary, and it triggers widget tree traversals during destruction, causing intermittent crashes
+			if (SMenuAnchor_CVars::bExecuteOnMenuOpenChangedInDestructor)
 			{
-				OnMenuOpenChanged.Execute(false);
+				if (OnMenuOpenChanged.IsBound())
+				{
+					OnMenuOpenChanged.Execute(false);
+				}
 			}
 		}
 	}

@@ -87,11 +87,11 @@ public:
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (EditCondition = "Mode == PCGSpatialNoiseMode::EdgeMask2D", EditConditionHides, PCG_Overridable))
 	PCGSpatialNoiseMask2DMode EdgeMask2DMode = PCGSpatialNoiseMask2DMode::Perlin;
 
-	// this is how many times the fractal method recurses. A higher number will mean more detail
+	// How many times the fractal method recurses. A higher number will mean more detail
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (ClampMin = "1", ClampMax = "100", EditCondition = "Mode != PCGSpatialNoiseMode::Voronoi2D", EditConditionHides, PCG_Overridable))
 	int32 Iterations = 4;
 
-	// if true, will generate results that tile along the bounding box size of the 
+	// If true, will generate results that tile along the bounding box size of the PCG source.
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (PCG_Overridable))
 	bool bTiling = false;
 
@@ -113,7 +113,7 @@ public:
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (EditCondition = "Mode != PCGSpatialNoiseMode::Voronoi2D || !bTiling", EditConditionHides, PCG_Overridable))
 	FTransform Transform = FTransform::Identity;
 
-	// the less random this is, the more it returns to being a grid
+	// The less random this is, the more it returns to being a grid (at zero).
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (ClampMin = "0.0", ClampMax = "1.0", EditCondition = "Mode == PCGSpatialNoiseMode::Voronoi2D", EditConditionHides, PCG_Overridable))
 	double VoronoiCellRandomness = 1.0;
 
@@ -129,11 +129,11 @@ public:
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (EditCondition = "Mode == PCGSpatialNoiseMode::Voronoi2D && bTiling", EditConditionHides, PCG_Overridable, ClampMin = "1"))
 	int32 TiledVoronoiResolution = 8;
 
-	// how many cells around the edge will tile
+	// How many cells around the edge will tile
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (EditCondition = "Mode == PCGSpatialNoiseMode::Voronoi2D && bTiling", EditConditionHides, PCG_Overridable))
 	int32 TiledVoronoiEdgeBlendCellCount = 2;
 
-	// if > 0, we blend to a tiling edge value
+	// If > 0, we blend to a tiling edge value
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (EditCondition = "Mode == PCGSpatialNoiseMode::EdgeMask2D", EditConditionHides, PCG_Overridable))
 	float EdgeBlendDistance = 1.0;
 
@@ -141,7 +141,7 @@ public:
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (EditCondition = "Mode == PCGSpatialNoiseMode::EdgeMask2D", EditConditionHides, ClampMin = "0", PCG_Overridable))
 	float EdgeBlendCurveOffset = 1.0;
 
-	// will makes the falloff harsher or softer
+	// Will make the falloff harsher or softer
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (EditCondition = "Mode == PCGSpatialNoiseMode::EdgeMask2D", EditConditionHides, ClampMin = "0", PCG_Overridable))
 	float EdgeBlendCurveIntensity = 1.0;
 

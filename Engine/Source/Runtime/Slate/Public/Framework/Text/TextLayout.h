@@ -565,6 +565,8 @@ public:
 
 	SLATE_API FTextSelection GetWordAt(const FTextLocation& Location) const;
 
+	/** Returns true if there are any font faces that are currently loading for the text layout . Else returns false. */
+	SLATE_API bool AreAnyFontFacesLoading() const;
 protected:
 
 	SLATE_API FTextLayout();
@@ -648,6 +650,10 @@ protected:
 	 */
 	virtual TSharedRef<IRun> CreateDefaultTextRun(const TSharedRef<FString>& NewText, const FTextRange& NewRange) const = 0;
 
+	/**
+	 * Called when it is detected during a layout pass that all async loading font faces for this text layout have finished loading.
+	 */
+	virtual void HandleAllFontFacesFinishLoading() {}
 private:
 
 	SLATE_API float GetWrappingDrawWidth() const;
@@ -710,7 +716,11 @@ protected:
 		float Height;
 	};
 
-	int32 CachedLayoutGeneration = 0;
+	/** The indices for all of the line views that require justification. */
+	TSet< int32 > LineViewsToJustify;
+
+	/** Information given to use by our an external source (typically our owner widget) to help identify who owns this text layout in the case of an error */
+	TAttribute<FString> DebugSourceInfo;
 
 	/** The models for the lines of text. A LineModel represents a single string with no manual breaks. */
 	TArray< FLineModel > LineModels;
@@ -718,53 +728,17 @@ protected:
 	/** The views for the lines of text. A LineView represents a single visual line of text. Multiple LineViews can map to the same LineModel, if for example wrapping occurs. */
 	TArray< FLineView > LineViews;
 
-	/** The indices for all of the line views that require justification. */
-	TSet< int32 > LineViewsToJustify;
-
-	/** Whether parameters on the layout have changed which requires the view be updated. */
-	ETextLayoutDirtyState::Flags DirtyFlags;
-
-	/** The method used to shape the text within this layout */
-	ETextShapingMethod TextShapingMethod;
-
-	/** How should the text within this layout be flowed? */
-	ETextFlowDirection TextFlowDirection;
-
-	/** The scale to draw the text at */
-	float Scale;
-
-	/** The width that the text should be wrap at. If 0 or negative no wrapping occurs. */
-	float WrappingWidth;
-
-	/** The wrapping policy used by this text layout. */
-	ETextWrappingPolicy WrappingPolicy;
-
-	/** The transform policy used by this text layout. */
-	ETextTransformPolicy TransformPolicy;
-
-	/** The size of the margins to put about the text. This is an unscaled value. */
-	FMargin Margin;
-
-	/** How the text should be aligned with the margin. */
-	ETextJustify::Type Justification;
-
-	/** The percentage to modify a line height by. */
-	float LineHeightPercentage;
-
-	/** Whether or not line height should be applied to the last line. */
-	bool ApplyLineHeightToBottomLine;
-
-	/** The final size of the text layout on screen. */
-	FTextLayoutSize TextLayoutSize;
-
-	/** Extra height of the last line due to line height. */
-	float OverHeight;
+	/** The array of unique font faces still loading for the text. */
+	TArray<TWeakPtr<class FFreeTypeFace>> LoadingFontFaces;
 
 	/** The size of the text layout that can actually be seen from the parent widget */
 	FVector2D ViewSize;
 
 	/** The scroll offset of the text layout from the parent widget */
 	FVector2D ScrollOffset;
+
+	/** The size of the margins to put about the text. This is an unscaled value. */
+	FMargin Margin;
 
 	/** The iterator to use to detect appropriate soft-wrapping points for lines */
 	TSharedPtr<IBreakIterator> LineBreakIterator;
@@ -775,13 +749,50 @@ protected:
 	/** The iterator to use to detect word boundaries */
 	TSharedRef<IBreakIterator> WordBreakIterator;
 
+	/** The final size of the text layout on screen. */
+	FTextLayoutSize TextLayoutSize;
+
+	/** How the text should be aligned with the margin. */
+	ETextJustify::Type Justification;
+
 	/** Unicode BiDi text detection */
 	TUniquePtr<TextBiDi::ITextBiDi> TextBiDiDetection;
 
-	/** Information given to use by our an external source (typically our owner widget) to help identify who owns this text layout in the case of an error */
-	TAttribute<FString> DebugSourceInfo;
+	int32 CachedLayoutGeneration = 0;
+
+	/** The scale to draw the text at */
+	float Scale;
+
+	/** The width that the text should be wrap at. If 0 or negative no wrapping occurs. */
+	float WrappingWidth;
+
+	/** The percentage to modify a line height by. */
+	float LineHeightPercentage;
+
+	/** Extra height of the last line due to line height. */
+	float OverHeight;
 
 	/** Override for the text overflow policy. If unset, the style is used */
 	TOptional<ETextOverflowPolicy> TextOverflowPolicyOverride;
 
+	/** Whether parameters on the layout have changed which requires the view be updated. */
+	ETextLayoutDirtyState::Flags DirtyFlags;
+
+	/** The method used to shape the text within this layout */
+	ETextShapingMethod TextShapingMethod;
+
+	/** How should the text within this layout be flowed? */
+	ETextFlowDirection TextFlowDirection;
+
+	/** The wrapping policy used by this text layout. */
+	ETextWrappingPolicy WrappingPolicy;
+
+	/** The transform policy used by this text layout. */
+	ETextTransformPolicy TransformPolicy;
+
+	/** Whether or not line height should be applied to the last line. */
+	bool ApplyLineHeightToBottomLine : 1;
+
+	/** True if there were any font faces that were detected to be async loading in the previous layout pass. Else false. */
+	bool bLoadingFontFacesOnPreviousLayout : 1;
 };

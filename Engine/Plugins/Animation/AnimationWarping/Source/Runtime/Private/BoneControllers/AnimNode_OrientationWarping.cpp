@@ -159,14 +159,18 @@ void FAnimNode_OrientationWarping::EvaluateSkeletalControl_AnyThread(FComponentS
 	if (Mode == EWarpingEvaluationMode::Graph)
 	{
 		bGraphDrivenWarping = !!RootMotionProvider;
-		ensureMsgf(bGraphDrivenWarping, TEXT("Graph driven Orientation Warping expected a valid root motion delta provider interface."));
+		if (!bGraphDrivenWarping)
+		{
+			UE_LOGF(LogAnimation, Error, "FAnimNode_OrientationWarping, Graph-driven mode expected a valid root motion delta provider interface");
+			return;
+		}
 	}
 
 #if WITH_EDITORONLY_DATA
 	bFoundRootMotionAttribute = false;
 #endif
 
-#if ENABLE_ANIM_DEBUG
+#if ENABLE_ANIM_DEBUG || ANIM_TRACE_ENABLED
 	FTransform RootMotionTransformDelta = FTransform::Identity;
 	float RootMotionDeltaAngleRad = 0.0;
 	const float PreviousOrientationAngleRad = ActualOrientationAngleRad;
@@ -200,7 +204,7 @@ void FAnimNode_OrientationWarping::EvaluateSkeletalControl_AnyThread(FComponentS
 
 	if (bGraphDrivenWarping)
 	{
-#if !ENABLE_ANIM_DEBUG
+#if !ENABLE_ANIM_DEBUG && !ANIM_TRACE_ENABLED
 		FTransform RootMotionTransformDelta = FTransform::Identity;
 #endif
 
@@ -318,7 +322,7 @@ void FAnimNode_OrientationWarping::EvaluateSkeletalControl_AnyThread(FComponentS
 				// Don't compensate interpolation by the root motion angle delta if the previous direction isn't valid.
 				if (bCounterCompenstateInterpolationByRootMotion && !PreviousRootMotionDeltaDirection.IsNearlyZero(UE_SMALL_NUMBER))
 				{
-#if !ENABLE_ANIM_DEBUG
+#if !ENABLE_ANIM_DEBUG && !ANIM_TRACE_ENABLED
 					float RootMotionDeltaAngleRad;
 #endif
 					// Counter the interpolated orientation angle by the root motion direction angle delta.
@@ -346,7 +350,11 @@ void FAnimNode_OrientationWarping::EvaluateSkeletalControl_AnyThread(FComponentS
 
 			// Forward the side effects of orientation warping on the root motion contribution for this sub-graph
 			const bool bRootMotionOverridden = RootMotionProvider->OverrideRootMotion(RootMotionTransformDelta, Output.CustomAttributes);
-			ensureMsgf(bRootMotionOverridden, TEXT("Graph driven Orientation Warping expected a root motion delta to be present in the attribute stream prior to warping/overriding it."));
+			if (!bRootMotionOverridden)
+			{
+				UE_LOGF(LogAnimation, Error, "FAnimNode_OrientationWarping, Graph-driven mode expected a root motion delta to be present in the attribute stream prior to warping/overriding it");
+				return;
+			}
 		}
 		else
 		{
@@ -580,6 +588,19 @@ void FAnimNode_OrientationWarping::EvaluateSkeletalControl_AnyThread(FComponentS
 		}
 	}
 #endif
+
+	// Validate scalar inputs that could produce NaN quats downstream.
+	if (!FMath::IsFinite(ActualOrientationAngleRad))
+	{
+		UE_LOGF(LogAnimation, Error, "FAnimNode_OrientationWarping, ActualOrientationAngleRad is non-finite (%f); falling back to 0", ActualOrientationAngleRad);
+		ActualOrientationAngleRad = 0.f;
+	}
+	if (!FMath::IsFinite(DistributedBoneOrientationAlpha))
+	{
+		UE_LOGF(LogAnimation, Error, "FAnimNode_OrientationWarping, DistributedBoneOrientationAlpha is non-finite (%f); clamping to [0,1]", DistributedBoneOrientationAlpha);
+		DistributedBoneOrientationAlpha = 0.5f;
+	}
+	DistributedBoneOrientationAlpha = FMath::Clamp(DistributedBoneOrientationAlpha, 0.f, 1.f);
 
 	const float RootOffset = FMath::UnwindRadians(ActualOrientationAngleRad * DistributedBoneOrientationAlpha);
 	

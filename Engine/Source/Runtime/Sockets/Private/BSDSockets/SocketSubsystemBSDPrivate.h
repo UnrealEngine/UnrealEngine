@@ -28,6 +28,9 @@
 #if PLATFORM_HAS_BSD_SOCKET_FEATURE_POLL
 	#include <poll.h>
 #endif
+#ifndef USE_SOCKET_FEATURE_POLL
+	#define USE_SOCKET_FEATURE_POLL 1
+#endif
 	#include <netinet/in.h>
 	#include <arpa/inet.h>
 #if PLATFORM_HAS_BSD_SOCKET_FEATURE_GETHOSTNAME

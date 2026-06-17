@@ -91,7 +91,7 @@ void FGeometryCacheVertexVertexFactory::ModifyCompilationEnvironment(const FVert
 {
 	Super::ModifyCompilationEnvironment(Parameters, OutEnvironment);
 
-	const bool bUseGPUScene = UseGPUScene(Parameters.Platform, GetMaxSupportedFeatureLevel(Parameters.Platform)) && GetMaxSupportedFeatureLevel(Parameters.Platform) > ERHIFeatureLevel::ES3_1;
+	const bool bUseGPUScene = UseGPUScene(Parameters.Platform) && GetMaxSupportedFeatureLevel(Parameters.Platform) > ERHIFeatureLevel::ES3_1;
 	const bool bSupportsPrimitiveIdStream = Parameters.VertexFactoryType->SupportsPrimitiveIdStream();
 
 	OutEnvironment.SetDefine(TEXT("VF_SUPPORTS_PRIMITIVE_SCENE_DATA"), bSupportsPrimitiveIdStream && bUseGPUScene);
@@ -230,24 +230,8 @@ void FGeometryCacheVertexVertexFactory::GetVertexElements(
 
 	if (StreamComponentData.TextureCoordinates.Num())
 	{
-		const int32 BaseTexCoordAttribute = 5;
-		for (int32 CoordinateIndex = 0; CoordinateIndex < StreamComponentData.TextureCoordinates.Num(); CoordinateIndex++)
-		{
-			OutElements.Add(AccessStreamComponent(
-				StreamComponentData.TextureCoordinates[CoordinateIndex],
-				BaseTexCoordAttribute + CoordinateIndex, 
-				InOutStreams
-			));
-		}
-
-		for (int32 CoordinateIndex = StreamComponentData.TextureCoordinates.Num(); CoordinateIndex < MAX_STATIC_TEXCOORDS / 2; CoordinateIndex++)
-		{
-			OutElements.Add(AccessStreamComponent(
-				StreamComponentData.TextureCoordinates[StreamComponentData.TextureCoordinates.Num() - 1],
-				BaseTexCoordAttribute + CoordinateIndex,
-				InOutStreams
-			));
-		}
+		const int32 BaseTexCoordAttribute = 5;	
+		AddStaticMeshTextureCoordinateElements(BaseTexCoordAttribute, StreamComponentData.TextureCoordinates, OutElements, InOutStreams);
 	}
 }
 
@@ -258,46 +242,42 @@ void FGeometryCacheVertexVertexFactory::GetPSOPrecacheVertexFetchElements(EVerte
 	if (VertexInputStreamType == EVertexInputStreamType::PositionAndNormalOnly)
 	{
 		// 2-axis TangentBasis components in a single buffer, hence *2u
-		OutElements.Add(FVertexElement(1, 0, VET_PackedNormal, 1, sizeof(FPackedNormal)*2u, false));
+		OutElements.Add(FVertexElement(1, 0, VET_PackedNormal, 1, sizeof(FPackedNormal) * 2u, false));
 	}
 
-	if (UseGPUScene(GMaxRHIShaderPlatform, GMaxRHIFeatureLevel) 
-		&& !PlatformGPUSceneUsesUniformBufferView(GMaxRHIShaderPlatform))
+	switch (VertexInputStreamType)
 	{
-		switch (VertexInputStreamType)
+		case EVertexInputStreamType::Default:
 		{
-			case EVertexInputStreamType::Default:
-			{			
-				// Make sure all required elements are added because manual vertex fetch is not supported (see GetVertexElements above)
-				uint8 TangentBasisAttributes[2] = { 1, 2 };
-				for (int32 AxisIndex = 0; AxisIndex < 2; AxisIndex++)
-				{
-					OutElements.Add(FVertexElement(TangentBasisAttributes[AxisIndex], 0, VET_PackedNormal, TangentBasisAttributes[AxisIndex], sizeof(FPackedNormal), false));
-				}
-				OutElements.Add(FVertexElement(3, 0, VET_Color, 3, sizeof(FColor), false));
-				OutElements.Add(FVertexElement(4, 0, VET_Float3, 4, sizeof(FVector3f), false));
-				for (int32 CoordinateIndex = 0; CoordinateIndex < MAX_STATIC_TEXCOORDS / 2; CoordinateIndex++)
-				{
-					OutElements.Add(FVertexElement(5 + CoordinateIndex, 0, VET_Float2, 5 + CoordinateIndex, sizeof(FVector2f), false));
-				}
-
-				OutElements.Add(FVertexElement(9, 0, VET_UInt, 13, sizeof(uint32), true));
-
-				break;
-			}
-			case EVertexInputStreamType::PositionOnly:
+			// Make sure all required elements are added because manual vertex fetch is not supported (see GetVertexElements above)
+			uint8 TangentBasisAttributes[2] = { 1, 2 };
+			for (int32 AxisIndex = 0; AxisIndex < 2; AxisIndex++)
 			{
-				OutElements.Add(FVertexElement(1, 0, VET_UInt, 1, sizeof(uint32), true));
-				break;
+				OutElements.Add(FVertexElement(TangentBasisAttributes[AxisIndex], 0, VET_PackedNormal, TangentBasisAttributes[AxisIndex], sizeof(FPackedNormal), false));
 			}
-			case EVertexInputStreamType::PositionAndNormalOnly:
+			OutElements.Add(FVertexElement(3, 0, VET_Color, 3, sizeof(FColor), false));
+			OutElements.Add(FVertexElement(4, 0, VET_Float3, 4, sizeof(FVector3f), false));
+			for (int32 CoordinateIndex = 0; CoordinateIndex < MAX_STATIC_TEXCOORDS / 2; CoordinateIndex++)
 			{
-				OutElements.Add(FVertexElement(2, 0, VET_UInt, 2, sizeof(uint32), true));
-				break;
+				OutElements.Add(FVertexElement(5 + CoordinateIndex, 0, VET_Half4, 5 + CoordinateIndex, sizeof(FVector2f), false));
 			}
-			default:
-				checkNoEntry();
+
+			OutElements.Add(FVertexElement(9, 0, VET_UInt, 13, sizeof(uint32), true));
+
+			break;
 		}
+		case EVertexInputStreamType::PositionOnly:
+		{
+			OutElements.Add(FVertexElement(1, 0, VET_UInt, 1, sizeof(uint32), true));
+			break;
+		}
+		case EVertexInputStreamType::PositionAndNormalOnly:
+		{
+			OutElements.Add(FVertexElement(2, 0, VET_UInt, 2, sizeof(uint32), true));
+			break;
+		}
+		default:
+			checkNoEntry();
 	}
 }
 
@@ -308,7 +288,7 @@ void FGeometryCacheVertexVertexFactory::GetVertexElements(ERHIFeatureLevel::Type
 	int32 MotionBlurDataStreamIndex = -1;
 	GetVertexElements(FeatureLevel, InputStreamType, StreamComponentData, OutElements, VertexStreams, PositionStreamIndex, MotionBlurDataStreamIndex);
 
-	if (UseGPUScene(GMaxRHIShaderPlatform, GMaxRHIFeatureLevel) 
+	if (UseGPUScene(GMaxRHIShaderPlatform) 
 		&& !PlatformGPUSceneUsesUniformBufferView(GMaxRHIShaderPlatform))
 	{
 		OutElements.Add(FVertexElement(VertexStreams.Num(), 0, VET_UInt, 13, sizeof(uint32), true));

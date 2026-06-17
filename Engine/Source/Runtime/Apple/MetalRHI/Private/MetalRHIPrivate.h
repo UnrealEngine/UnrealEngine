@@ -41,8 +41,10 @@ const uint32 MetalBufferBytesSize = BufferOffsetAlignment * 2;
 const uint32 MetalBufferBytesSize = BufferOffsetAlignment * 32;
 #endif
 
+#ifndef METAL_USE_METAL_SHADER_CONVERTER
+#define METAL_USE_METAL_SHADER_CONVERTER 0
+#endif
 
-#define METAL_USE_METAL_SHADER_CONVERTER PLATFORM_SUPPORTS_BINDLESS_RENDERING
 #define METAL_RHI_RAYTRACING (METAL_USE_METAL_SHADER_CONVERTER)
 
 // Metal Shader Converter
@@ -50,7 +52,6 @@ const uint32 MetalBufferBytesSize = BufferOffsetAlignment * 32;
 THIRD_PARTY_INCLUDES_START
     #include "metal_irconverter.h"
     #define IR_RUNTIME_METALCPP 1
-    #define IR_PRIVATE_IMPLEMENTATION 1
     #include "metal_irconverter_runtime.h"
 THIRD_PARTY_INCLUDES_END
 
@@ -120,14 +121,8 @@ extern bool GMetalCommandBufferDebuggingEnabled;
 #ifndef ENABLE_METAL_GPUEVENTS_IN_TEST
     #define ENABLE_METAL_GPUEVENTS_IN_TEST 0
 #endif
-#define ENABLE_METAL_GPUEVENTS    (UE_BUILD_DEBUG || UE_BUILD_DEVELOPMENT || (UE_BUILD_TEST && ENABLE_METAL_GPUEVENTS_IN_TEST))
+#define ENABLE_METAL_GPUEVENTS     (UE_BUILD_DEBUG || UE_BUILD_DEVELOPMENT || (UE_BUILD_TEST && ENABLE_METAL_GPUEVENTS_IN_TEST))
 #define ENABLE_METAL_GPUPROFILE    (ENABLE_METAL_GPUEVENTS && 1)
-
-#if ENABLE_METAL_GPUPROFILE && RHI_NEW_GPU_PROFILER == 0
-    #define METAL_GPUPROFILE(Code) Code
-#else
-    #define METAL_GPUPROFILE(Code)
-#endif
 
 #define UNREAL_TO_METAL_BUFFER_INDEX(Index) ((MaxMetalStreams - 1) - Index)
 #define METAL_TO_UNREAL_BUFFER_INDEX(Index) ((MaxMetalStreams - 1) - Index)
@@ -153,7 +148,7 @@ FORCEINLINE bool IsMetalBindlessEnabled()
 // Access the underlying surface object from any kind of texture
 FMetalSurface* GetMetalSurfaceFromRHITexture(FRHITexture* Texture);
 
-#define NOT_SUPPORTED(Func) UE_LOG(LogMetal, Fatal, TEXT("'%s' is not supported"), TEXT(Func));
+#define NOT_SUPPORTED(Func) UE_LOGF(LogMetal, Fatal, "'%ls' is not supported", TEXT(Func));
 
 FORCEINLINE bool MetalIsSafeToUseRHIThreadResources()
 {
@@ -190,10 +185,7 @@ FORCEINLINE MTL::LoadAction GetMetalRTLoadAction(ERenderTargetLoadAction LoadAct
 }
 
 MTL::PrimitiveType TranslatePrimitiveType(uint32 PrimitiveType);
-
-#if PLATFORM_MAC
 MTL::PrimitiveTopologyClass TranslatePrimitiveTopology(uint32 PrimitiveType);
-#endif
 
 MTL::PixelFormat UEToMetalFormat(FMetalDevice& Device, EPixelFormat UEFormat, bool bSRGB);
 
@@ -210,9 +202,21 @@ static FORCEINLINE typename TMetalResourceTraits<TRHIType>::TConcreteType* Resou
 	return static_cast<typename TMetalResourceTraits<TRHIType>::TConcreteType*>(Resource);
 }
 
+template<typename TRHIType>
+static FORCEINLINE const typename TMetalResourceTraits<TRHIType>::TConcreteType* ResourceCast(const TRHIType* Resource)
+{
+	return static_cast<const typename TMetalResourceTraits<TRHIType>::TConcreteType*>(Resource);
+}
+
 static FORCEINLINE FMetalSurface* ResourceCast(FRHITexture* Texture)
 {
 	return GetMetalSurfaceFromRHITexture(Texture);
+}
+
+static FORCEINLINE const FMetalSurface* ResourceCast(const FRHITexture* Texture)
+{
+	unimplemented();
+	return nullptr;
 }
 
 MTL::LanguageVersion ValidateVersion(uint32 Version);

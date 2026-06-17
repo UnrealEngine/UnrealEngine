@@ -49,7 +49,7 @@ struct FGrid3DCollectionRWInstanceData_GameThread
 	FGrid3DCollectionRWInstanceData_GameThread* OtherInstanceData = nullptr;
 
 	int32 FindAttributeIndexByName(const FName& InName, int32 NumChannels);
-	bool UpdateTargetTexture(ENiagaraGpuBufferFormat BufferFormat);
+	bool UpdateTargetTexture(ENiagaraGpuBufferFormat BufferFormat, UObject* Owner);
 };
 
 struct FGrid3DCollectionRWInstanceData_RenderThread
@@ -290,6 +290,11 @@ public:
 	static NIAGARA_API const FName GetPreviousFloatValueFunctionName;
 	static NIAGARA_API const FName SamplePreviousGridFloatFunctionName;
 	static NIAGARA_API const FName CubicSamplePreviousGridFloatFunctionName;
+
+	static NIAGARA_API const FName GetOutputGridFloatValueFunctionName;
+	static NIAGARA_API const FName GetOutputGridVector2ValueFunctionName;
+	static NIAGARA_API const FName GetOutputGridVectorValueFunctionName;
+	static NIAGARA_API const FName GetOutputGridVector4ValueFunctionName;
 	static NIAGARA_API const FString AttributeIndicesBaseName;
 	static NIAGARA_API const FString PerAttributeDataName;
 	static NIAGARA_API const TCHAR* VectorComponentNames[];
@@ -326,6 +331,7 @@ protected:
 	NIAGARA_API void WriteSetHLSL(const FNiagaraDataInterfaceGPUParamInfo& ParamInfo, const FNiagaraDataInterfaceGeneratedFunction& FunctionInfo, int FunctionInstanceIndex, int32 InNumChannels, FString& OutHLSL);
 	NIAGARA_API void WriteSetAtIndexHLSL(const FNiagaraDataInterfaceGPUParamInfo& ParamInfo, const FNiagaraDataInterfaceGeneratedFunction& FunctionInfo, int32 InNumChannels, FString& OutHLSL);
 	NIAGARA_API void WriteGetHLSL(const FNiagaraDataInterfaceGPUParamInfo& ParamInfo, const FNiagaraDataInterfaceGeneratedFunction& FunctionInfo, int FunctionInstanceIndex, int32 InNumChannels, FString& OutHLSL);
+	NIAGARA_API void WriteGetOutputGridHLSL(const FNiagaraDataInterfaceGPUParamInfo& ParamInfo, const FNiagaraDataInterfaceGeneratedFunction& FunctionInfo, int FunctionInstanceIndex, int32 InNumChannels, FString& OutHLSL);
 	NIAGARA_API void WriteGetAtIndexHLSL(const FNiagaraDataInterfaceGPUParamInfo& ParamInfo, const FNiagaraDataInterfaceGeneratedFunction& FunctionInfo, int32 InNumChannels, FString& OutHLSL);
 	NIAGARA_API void WriteSampleHLSL(const FNiagaraDataInterfaceGPUParamInfo& ParamInfo, const FNiagaraDataInterfaceGeneratedFunction& FunctionInfo, int FunctionInstanceIndex, int32 InNumChannels, FString SampleFunction, FString& OutHLSL);
 	NIAGARA_API void WriteSampleAtIndexHLSL(const FNiagaraDataInterfaceGPUParamInfo& ParamInfo, const FNiagaraDataInterfaceGeneratedFunction& FunctionInfo, int32 InNumChannels, FString SampleFunction, FString& OutHLSL);
@@ -349,5 +355,5 @@ public:
 	/** Finds all attributes by locating the data interface amongst the parameter stores. */
 	NIAGARA_API void FindAttributes(TArray<FNiagaraVariableBase>& OutVariables, TArray<uint32>& OutVariableOffsets, int32& OutNumAttribChannelsFound, TArray<FText>* OutWarnings = nullptr) const;
 protected:
-	static NIAGARA_API void CollectAttributesForScript(UNiagaraScript* Script, const UNiagaraDataInterface* DataInterface, TArray<FNiagaraVariableBase>& OutVariables, TArray<uint32>& OutVariableOffsets, int32& TotalAttributes, TArray<FText>* OutWarnings = nullptr);
+	static NIAGARA_API void CollectAttributesForScript(UNiagaraScript* Script, const FNiagaraScriptRuntimeData& ScriptRuntimeData, const UNiagaraDataInterface* DataInterface, TArray<FNiagaraVariableBase>& OutVariables, TArray<uint32>& OutVariableOffsets, int32& TotalAttributes, TArray<FText>* OutWarnings = nullptr);
 };

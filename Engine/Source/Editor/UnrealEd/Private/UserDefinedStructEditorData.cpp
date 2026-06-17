@@ -11,10 +11,44 @@
 #include "Blueprint/BlueprintSupport.h"
 #include "Editor.h"
 #include "EdGraphSchema_K2.h"
+#include "Internationalization/TextPackageNamespaceUtil.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(UserDefinedStructEditorData)
 
 #define LOCTEXT_NAMESPACE "UserDefinedStructEditorData"
+
+#if USE_STABLE_LOCALIZATION_KEYS 
+
+namespace
+{
+	void LocalizationUpdateTextsPackageNamespaceCallback(UObject* Object, TextNamespaceUtil::FUpdateTextsPackageNamespace& UpdateTextsPackageNamespace)
+	{
+		// User Defined Structs need some special handling as they store their default data in a way that serialize doesn't pick up
+		if (UUserDefinedStruct* const UserDefinedStruct = Cast<UUserDefinedStruct>(Object))
+		{
+			if (UUserDefinedStructEditorData* UDSEditorData = Cast<UUserDefinedStructEditorData>(UserDefinedStruct->EditorData))
+			{
+				for (FStructVariableDescription& StructVariableDesc : UDSEditorData->VariablesDescriptions)
+				{
+					if (StructVariableDesc.Category == UEdGraphSchema_K2::PC_Text)
+					{
+						FText StructVariableValue;
+						if (FTextStringHelper::ReadFromBuffer(*StructVariableDesc.DefaultValue, StructVariableValue) && UpdateTextsPackageNamespace.UpdateSingleText(StructVariableValue))
+						{
+							FTextStringHelper::WriteToBuffer(StructVariableDesc.DefaultValue, StructVariableValue);
+						}
+					}
+				}
+			}
+		}
+
+		UpdateTextsPackageNamespace.Serialize(Object);
+	}
+
+	static const TextNamespaceUtil::FAutoRegisterLocalizationUpdateTextsPackageNamespaceCallback AutomaticRegistrationOfLocalizationUpdateTextsPackageNamespace(UUserDefinedStruct::StaticClass(), &LocalizationUpdateTextsPackageNamespaceCallback);
+}
+
+#endif // USE_STABLE_LOCALIZATION_KEYS
 
 const FName FStructVariableMetaData::ClampMin("ClampMin");
 const FName FStructVariableMetaData::ClampMax("ClampMax");
@@ -76,6 +110,15 @@ bool FStructVariableDescription::SetPinType(const FEdGraphPinType& VarType)
 FEdGraphPinType FStructVariableDescription::ToPinType() const
 {
 	return FEdGraphPinType(Category, SubCategory, SubCategoryObject.LoadSynchronous(), ContainerType, false, PinValueType);
+}
+
+bool FStructVariableDescription::HasSameType(const FStructVariableDescription& Other) const
+{
+	return Category == Other.Category
+		&& SubCategory == Other.SubCategory
+		&& SubCategoryObject == Other.SubCategoryObject
+		&& PinValueType == Other.PinValueType
+		&& ContainerType == Other.ContainerType;
 }
 
 UUserDefinedStructEditorData::UUserDefinedStructEditorData(const FObjectInitializer& ObjectInitializer)
@@ -197,6 +240,31 @@ void UUserDefinedStructEditorData::PostEditUndo(TSharedPtr<ITransactionObjectAnn
 	ConsolidatedPostEditUndo(TransactedStructureChange);
 }
 
+void UUserDefinedStructEditorData::PostLoad()
+{
+	Super::PostLoad();
+
+	if (!bMetaDataConverted && !HasAnyFlags(RF_ClassDefaultObject))
+	{
+		const UUserDefinedStruct* ScriptStruct = GetOwnerStruct();
+		if (ensure(ScriptStruct != nullptr))
+		{
+			TMap<FName, FString>* Map = GetPackage()->GetMetaData().GetMapForObject(ScriptStruct);
+			if (Map)
+			{
+				for (const TPair<FName, FString>& Data : *Map)
+				{
+					if (Data.Key != FBlueprintMetadata::MD_Tooltip)
+					{
+						MetaData.Add(Data.Key, Data.Value);
+					}
+				}
+			}
+			bMetaDataConverted = true;
+		}
+	}
+}
+
 void UUserDefinedStructEditorData::PostLoadSubobjects(FObjectInstancingGraph* OuterInstanceGraph)
 {
 	Super::PostLoadSubobjects(OuterInstanceGraph);
@@ -246,9 +314,13 @@ void UUserDefinedStructEditorData::ReinitializeDefaultInstance(FString* OutLog)
 			FProperty* Property = *It;
 			if (Property)
 			{
-				FGuid VarGuid = FStructureEditorUtils::GetGuidFromPropertyName(Property->GetFName());
-
+				const FGuid VarGuid = FStructureEditorUtils::GetGuidFromPropertyName(Property->GetFName());
 				FStructVariableDescription* VarDesc = VariablesDescriptions.FindByPredicate(FStructureEditorUtils::FFindByGuidHelper<FStructVariableDescription>(VarGuid));
+				if (VarDesc == nullptr)
+				{
+					VarDesc = VariablesDescriptions.FindByPredicate(FStructureEditorUtils::FFindByNameHelper<FStructVariableDescription>(Property->GetFName()));
+				}
+
 				if (VarDesc && !VarDesc->CurrentDefaultValue.IsEmpty())
 				{
 					if (!FBlueprintEditorUtils::PropertyValueFromString(Property, VarDesc->CurrentDefaultValue, StructData, ScriptStruct, PPF_DuplicateVerbatim))
@@ -256,7 +328,7 @@ void UUserDefinedStructEditorData::ReinitializeDefaultInstance(FString* OutLog)
 						const FString Message = FString::Printf(TEXT("Cannot parse value. Property: %s String: \"%s\" ")
 							, *Property->GetDisplayNameText().ToString()
 							, *VarDesc->CurrentDefaultValue);
-						UE_LOG(LogClass, Warning, TEXT("UUserDefinedStructEditorData::RecreateDefaultInstance %s Struct: %s "), *Message, *GetPathNameSafe(ScriptStruct));
+						UE_LOGF(LogClass, Warning, "UUserDefinedStructEditorData::RecreateDefaultInstance %ls Struct: %ls ", *Message, *GetPathNameSafe(ScriptStruct));
 						if (OutLog)
 						{
 							OutLog->Append(Message);
@@ -294,7 +366,13 @@ void UUserDefinedStructEditorData::RefreshValuesFromDefaultInstance()
 			if (const FProperty* Property = *It)
 			{
 				const FGuid VarGuid = FStructureEditorUtils::GetGuidFromPropertyName(Property->GetFName());
-				if (FStructVariableDescription* VarDesc = VariablesDescriptions.FindByPredicate(FStructureEditorUtils::FFindByGuidHelper<FStructVariableDescription>(VarGuid)))
+				FStructVariableDescription* VarDesc = VariablesDescriptions.FindByPredicate(FStructureEditorUtils::FFindByGuidHelper<FStructVariableDescription>(VarGuid));
+				if (VarDesc == nullptr)
+				{
+					VarDesc = VariablesDescriptions.FindByPredicate(FStructureEditorUtils::FFindByNameHelper<FStructVariableDescription>(Property->GetFName()));
+				}
+
+				if (VarDesc)
 				{
 					// If the default value has been changed elsewhere, don't refresh it here. This is typically the result of an edit action prior to compilation.
 					const bool bHasDefaultValueChanged = (VarDesc->DefaultValue != VarDesc->CurrentDefaultValue);

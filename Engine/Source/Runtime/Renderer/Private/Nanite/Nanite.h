@@ -20,7 +20,8 @@ void ExtractShadingDebug(
 	FRDGBuilder& GraphBuilder,
 	const FViewInfo& View,
 	const FShadeBinning& ShadeBinning,
-	uint32 NumShadingBins
+	uint32 NumShadingBins,
+	uint32 NumShadingGroups
 );
 
 void PrintStats(

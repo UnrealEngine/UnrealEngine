@@ -3,18 +3,21 @@
 
 #include "SMediaProfileMediaItemDisplay.h"
 
+#include "IMediaProfileModule.h"
 #include "LevelEditorViewport.h"
 #include "MediaFrameworkWorldSettingsAssetUserData.h"
 #include "MediaPlayer.h"
 #include "MediaTexture.h"
+#include "MediaTextureTracker.h"
 #include "ShowFlagMenuCommands.h"
+#include "SMaskedMediaImage.h"
 #include "CaptureTab/SMediaFrameworkCapture.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "Profile/MediaProfilePlaybackManager.h"
+#include "Providers/ViewportTileVisibilityProvider.h"
 #include "Slate/SceneViewport.h"
 #include "UI/MediaFrameworkUtilitiesEditorStyle.h"
 #include "ViewportToolbar/UnrealEdViewportToolbar.h"
-#include "Widgets/SMediaImage.h"
 #include "Widgets/SViewport.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Text/STextBlock.h"
@@ -59,6 +62,14 @@ void SMediaProfileMediaSourceDisplay::Construct(const FArguments& InArgs, const 
 
 void SMediaProfileMediaSourceDisplay::ConfigureMediaImage()
 {
+	// Tear down any prior registration before we potentially switch to a different source slot.
+	// Idempotent on first call (nothing registered).
+	TeardownTileVisibilityProvider();
+
+	// Forget the previous masked-image widget; it will be rebuilt below if we set up content.
+	// Without this we'd read stale geometry from a widget no longer in the tree.
+	MediaImage.Reset();
+
 	UMediaSource* MediaSource = GetMediaItem();
 	if (!MediaSource)
 	{
@@ -80,9 +91,22 @@ void SMediaProfileMediaSourceDisplay::ConfigureMediaImage()
 		MediaImageContainer->SetContent(SNullWidget::NullWidget);
 		return;
 	}
+
+	UMediaProfilePlaybackManager* PlaybackManager = MediaProfile->GetPlaybackManager();
+	UMediaTexture* MediaTexture = PlaybackManager->GetSourceMediaTextureFromIndex(MediaItemIndex);
 	
-	// Open the media source, registering the media profile editor as a consumer
-	UMediaTexture* MediaTexture = MediaProfile->GetPlaybackManager()->OpenSourceFromIndex(MediaItemIndex, MediaProfileEditor.Pin().Get());
+	// Setup the tile visibility provider before opening the media source so that first video frame has correct tile selection. 
+	if (MediaTexture)
+	{
+		SetupTileVisibilityProvider(MediaTexture);
+	}
+
+	// Only attempt to open the media source if it is closed. If it needs a full refresh (e.g. from a property change) the root media profile editor will handle it
+	if (!PlaybackManager->IsSourceOpenFromIndex(MediaItemIndex))
+	{
+		// Open the media source, registering the media profile editor as a consumer
+		PlaybackManager->OpenSourceFromIndex(MediaItemIndex, MediaProfileEditor.Pin().Get());
+	}
 
 	if (!MediaTexture)
 	{
@@ -104,8 +128,14 @@ void SMediaProfileMediaSourceDisplay::ConfigureMediaImage()
 		.MinAspectRatio(this, &SMediaProfileMediaSourceDisplay::GetSourceAspectRatio)
 		.MaxAspectRatio(this, &SMediaProfileMediaSourceDisplay::GetSourceAspectRatio)
 		[
-			SNew(SMediaImage, MediaTexture)
-			.BrushImageSize(TextureSize)
+			SAssignNew(MediaImage, SMaskedMediaImage, MediaTexture)
+			.IsAlphaPremultiplied(false)
+			.ChannelMask(this, &SMediaProfileMediaSourceDisplay::GetChannelMask)
+			.InvertAlphaChannel(this, &SMediaProfileMediaSourceDisplay::GetInvertAlphaChannelMask)
+			.DrawCheckerboard(this, &SMediaProfileMediaSourceDisplay::GetDrawAlphaBlendedCheckerboard)
+			.ImageSize(TextureSize)
+			.Rotation(this, &SMediaProfileMediaSourceDisplay::GetRotationValue, false)
+			.Scale(this, &SMediaProfileMediaSourceDisplay::GetScale)
 		]);
 }
 
@@ -136,6 +166,11 @@ FText SMediaProfileMediaSourceDisplay::GetBaseMediaTypeLabel() const
 	return LOCTEXT("MediaSourceBaseTypeLabel", "Media Source");
 }
 
+bool SMediaProfileMediaSourceDisplay::CanTransformMediaItem() const
+{
+	return GetMediaItem() != nullptr;
+}
+
 UMediaTexture* SMediaProfileMediaSourceDisplay::GetMediaTexture() const
 {
 	UMediaProfile* MediaProfile = GetMediaProfile();
@@ -159,8 +194,13 @@ FVector2D SMediaProfileMediaSourceDisplay::GetSourceImageSize() const
 
 FOptionalSize SMediaProfileMediaSourceDisplay::GetSourceAspectRatio() const
 {
+	const float Rotation = GetRotationValue();
 	const FVector2D ImageSize = GetSourceImageSize();
-	return (ImageSize.X > 0 && ImageSize.Y > 0) ? FOptionalSize(ImageSize.X / ImageSize.Y) : FOptionalSize();
+	const FVector2D RotatedImageSize = FVector2D(
+		ImageSize.X * FMath::Abs(FMath::Cos(Rotation)) + ImageSize.Y * FMath::Abs(FMath::Sin(Rotation)),
+		ImageSize.X * FMath::Abs(FMath::Sin(Rotation)) + ImageSize.Y * FMath::Abs(FMath::Cos(Rotation)));
+	
+	return (RotatedImageSize.X > 0 && RotatedImageSize.Y > 0) ? FOptionalSize(RotatedImageSize.X / RotatedImageSize.Y) : FOptionalSize();
 }
 
 FText SMediaProfileMediaSourceDisplay::GetTimeDurationText() const
@@ -200,6 +240,72 @@ FText SMediaProfileMediaSourceDisplay::GetFramerateText() const
 	}
 	
 	return FText::Format(LOCTEXT("MediaSourceFramerateFormat", "{0} fps"), MediaPlayer->GetVideoTrackFrameRate(INDEX_NONE, INDEX_NONE));
+}
+
+SMediaProfileMediaSourceDisplay::~SMediaProfileMediaSourceDisplay()
+{
+	TeardownTileVisibilityProvider();
+}
+
+void SMediaProfileMediaSourceDisplay::Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime)
+{
+	SMediaProfileMediaItemDisplayBase::Tick(AllottedGeometry, InCurrentTime, InDeltaTime);
+
+	if (TileVisibilityProvider.IsValid())
+	{
+		// Use the masked-image leaf's tick-space geometry: it reflects the aspect-ratio-constrained
+		// rendered area and tracks resizes on the same Tick. Fall back to the parent's allotted
+		// geometry on the first Tick before the child tree has been arranged.
+		FVector2D AbsSize = FVector2D(AllottedGeometry.GetAbsoluteSize());
+		if (MediaImage.IsValid())
+		{
+			const FVector2D ChildSize = FVector2D(MediaImage->GetTickSpaceGeometry().GetAbsoluteSize());
+			if (ChildSize.X > 0.0 && ChildSize.Y > 0.0)
+			{
+				AbsSize = ChildSize;
+			}
+		}
+		TileVisibilityProvider->SetDisplaySizePx(FIntPoint(
+			FMath::CeilToInt32(AbsSize.X),
+			FMath::CeilToInt32(AbsSize.Y)));
+	}
+}
+
+void SMediaProfileMediaSourceDisplay::SetupTileVisibilityProvider(UMediaTexture* InMediaTexture)
+{
+	if (!InMediaTexture)
+	{
+		return;
+	}
+
+	if (!TileVisibilityProvider.IsValid())
+	{
+		TileVisibilityProvider = MakeShared<UE::MediaPlayerEditor::FViewportTileVisibilityProvider, ESPMode::ThreadSafe>();
+	}
+
+	if (!TextureTrackerObject.IsValid())
+	{
+		TextureTrackerObject = MakeShared<FMediaTextureTrackerObject, ESPMode::ThreadSafe>();
+	}
+	TextureTrackerObject->TileVisibilityProvider = TileVisibilityProvider;
+
+	RegisteredMediaTexture = InMediaTexture;
+	FMediaTextureTracker::Get().RegisterTexture(TextureTrackerObject, InMediaTexture);
+}
+
+void SMediaProfileMediaSourceDisplay::TeardownTileVisibilityProvider()
+{
+	if (TextureTrackerObject.IsValid())
+	{
+		if (UMediaTexture* Texture = RegisteredMediaTexture.Get())
+		{
+			FMediaTextureTracker::Get().UnregisterTexture(TextureTrackerObject, Texture);
+		}
+		TextureTrackerObject->TileVisibilityProvider.Reset();
+		TextureTrackerObject.Reset();
+	}
+	RegisteredMediaTexture.Reset();
+	TileVisibilityProvider.Reset();
 }
 
 /** Base widget for rendering the output of a media capture */
@@ -257,6 +363,15 @@ public:
 		];
 	}
 	
+	/** Sets the current color channel being displayed in the viewport */
+	virtual void SetChannelMask(EColorChannelMask InChannelMask) { }
+
+	/** Sets whether the alpha color channel is inverted when displayed as the color channel mask */
+	virtual void SetAlphaInverted(bool bInAlphaInverted) { }
+
+	/** Sets whether to draw the alpha blended checkerboard background when rendering the viewport */
+	virtual void SetDrawAlphaBlendedCheckerboard(bool bInDrawAlphaBlendedCheckerboard) { }
+
 protected:
 	virtual TSharedRef<SWidget> GetContentWidget() { return SNullWidget::NullWidget; }
 	
@@ -402,6 +517,65 @@ public:
 		SMediaCaptureImageBase::Construct(BaseArgs);
 	}
 
+	virtual void SetChannelMask(EColorChannelMask InChannelMask) override
+	{
+		TWeakPtr<FSceneViewport> Viewport = GetActiveEditorViewport();
+		if (TSharedPtr<FSceneViewport> PinnedViewport = Viewport.Pin())
+		{
+			if (FEditorViewportClient* EditorViewportClient = static_cast<FEditorViewportClient*>(PinnedViewport->GetClient()))
+			{
+				EditorViewportClient->ChannelMaskParams.ColorChannelMask = InChannelMask;
+				EditorViewportClient->Invalidate();
+			}
+		}
+	}
+	
+	virtual void SetAlphaInverted(bool bInAlphaInverted) override
+	{
+		TWeakPtr<FSceneViewport> Viewport = GetActiveEditorViewport();
+		if (TSharedPtr<FSceneViewport> PinnedViewport = Viewport.Pin())
+		{
+			if (FEditorViewportClient* EditorViewportClient = static_cast<FEditorViewportClient*>(PinnedViewport->GetClient()))
+			{
+				EditorViewportClient->ChannelMaskParams.bInvertAlphaChannelMask = bInAlphaInverted;
+				
+				if (!bInAlphaInverted)
+				{
+					EditorViewportClient->ChannelMaskParams.bDrawAlphaBlendedCheckerboard = false;
+				}
+				
+				EditorViewportClient->Invalidate();
+			}
+		}
+	}
+
+	virtual void SetDrawAlphaBlendedCheckerboard(bool bInDrawAlphaBlendedCheckerboard) override
+	{
+		TWeakPtr<FSceneViewport> Viewport = GetActiveEditorViewport();
+		if (TSharedPtr<FSceneViewport> PinnedViewport = Viewport.Pin())
+		{
+			if (FEditorViewportClient* EditorViewportClient = static_cast<FEditorViewportClient*>(PinnedViewport->GetClient()))
+			{
+				EditorViewportClient->ChannelMaskParams.bDrawAlphaBlendedCheckerboard = bInDrawAlphaBlendedCheckerboard;
+				EditorViewportClient->Invalidate();
+			}
+		}
+	}
+
+	void SetMediaItemConfigSettings(FMediaProfileEditorPerMediaItemSettings* InMediaItemSettings)
+	{
+		TWeakPtr<FSceneViewport> Viewport = GetActiveEditorViewport();
+		if (TSharedPtr<FSceneViewport> PinnedViewport = Viewport.Pin())
+		{
+			if (FEditorViewportClient* EditorViewportClient = static_cast<FEditorViewportClient*>(PinnedViewport->GetClient()))
+			{
+				InMediaItemSettings->ColorChannelMask = (int32)EditorViewportClient->ChannelMaskParams.ColorChannelMask;
+				InMediaItemSettings->bInvertAlphaChannelMask = EditorViewportClient->ChannelMaskParams.bInvertAlphaChannelMask;
+				InMediaItemSettings->bDrawAlphaBlendedCheckerboard = EditorViewportClient->ChannelMaskParams.bDrawAlphaBlendedCheckerboard;
+			}
+		}
+	}
+	
 protected:
 	virtual TSharedRef<SWidget> GetContentWidget() override
 	{
@@ -477,7 +651,12 @@ public:
 		MediaProfile = InMediaProfile;
 		MediaOutputIndex = MediaProfile->FindMediaOutputIndex(OutputInfo.MediaOutput);
 
-		ViewportClient = StaticCastSharedPtr<FLevelEditorViewportClient>(InMediaProfile->GetPlaybackManager()->GetOrCreateManagedViewportFromIndex(MediaOutputIndex, OutputInfo.ViewMode, this));
+		IMediaProfileModule& MediaProfileModule = FModuleManager::GetModuleChecked<IMediaProfileModule>("MediaProfile");
+		TSharedPtr<FViewportClient> ManagedViewport = InMediaProfile->GetPlaybackManager()->GetOrCreateManagedViewportFromIndex(MediaOutputIndex, OutputInfo.ViewMode, this);
+		if (ManagedViewport.IsValid() && MediaProfileModule.CanCaptureWithLevelEditorViewportClients())
+		{
+			ViewportClient = StaticCastSharedPtr<FLevelEditorViewportClient>(ManagedViewport);
+		}
 
 		FEditorDelegates::PostPIEStarted.AddSP(this, &SMediaCaptureViewportImage::OnPostPIEStarted);
 		FEditorDelegates::PrePIEEnded.AddSP(this, &SMediaCaptureViewportImage::OnPrePIEEnded);
@@ -504,6 +683,45 @@ public:
 		}
 	}
 	
+	virtual void SetChannelMask(EColorChannelMask InChannelMask) override
+	{
+		if (!ViewportClient.IsValid())
+		{
+			return;
+		}
+		
+		ViewportClient->ChannelMaskParams.ColorChannelMask = InChannelMask;
+		ViewportClient->Invalidate();
+	}
+
+	virtual void SetAlphaInverted(bool bInAlphaInverted) override
+	{
+		if (!ViewportClient.IsValid())
+		{
+			return;
+		}
+		
+		ViewportClient->ChannelMaskParams.bInvertAlphaChannelMask = bInAlphaInverted;
+
+		if (!bInAlphaInverted)
+		{
+			ViewportClient->ChannelMaskParams.bDrawAlphaBlendedCheckerboard = false;
+		}
+		
+		ViewportClient->Invalidate();
+	}
+
+	virtual void SetDrawAlphaBlendedCheckerboard(bool bInDrawAlphaBlendedCheckerboard) override
+	{
+		if (!ViewportClient.IsValid())
+		{
+			return;
+		}
+		
+		ViewportClient->ChannelMaskParams.bDrawAlphaBlendedCheckerboard = bInDrawAlphaBlendedCheckerboard;
+		ViewportClient->Invalidate();
+	}
+
 	/** Updates the display if the capture's locked actors have been changed */
 	void Refresh(const TArray<TSoftObjectPtr<AActor>>& InLockedActors)
 	{
@@ -603,10 +821,9 @@ private:
 			return nullptr;
 		}
 
-		FViewport* Viewport = ViewportClient->Viewport;
-		if (Viewport && Viewport->GetViewportType() == TEXT("SceneViewport"))
+		if (FViewport* Viewport = ViewportClient->Viewport)
 		{
-			return static_cast<FSceneViewport*>(Viewport);
+			return Viewport->AsSceneViewport();
 		}
 		
 		return nullptr;
@@ -632,7 +849,7 @@ private:
 	int32 MediaOutputIndex = INDEX_NONE;
 
 	/** The viewport client being used by the media output for capture */
-	TSharedPtr<FLevelEditorViewportClient> ViewportClient;
+	TSharedPtr<FLevelEditorViewportClient> ViewportClient = nullptr;
 
 	/** List of actors that can function as cameras for the viewport capture */
 	TArray<TWeakObjectPtr<AActor>> LockedActors;
@@ -655,10 +872,17 @@ public:
 	SLATE_BEGIN_ARGS(SMediaCaptureRenderTargetImage) {}
 		SLATE_ATTRIBUTE(TOptional<EMediaCaptureState>, MediaCaptureState)
 		SLATE_ATTRIBUTE(FOptionalSize, AspectRatio)
+		SLATE_ATTRIBUTE(EColorChannelMask, ChannelMask)
+		SLATE_ATTRIBUTE(bool, InvertAlphaChannel)
+		SLATE_ATTRIBUTE(bool, DrawCheckerboard)
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs, UTextureRenderTarget2D* InRenderTarget)
 	{
+		ChannelMaskAttr = InArgs._ChannelMask;
+		InvertAlphaChannelAttr = InArgs._InvertAlphaChannel;
+		DrawCheckerboardAttr = InArgs._DrawCheckerboard;
+		
 		SMediaCaptureImageBase::FArguments BaseArgs;
 		BaseArgs.MediaCaptureState(InArgs._MediaCaptureState);
 		BaseArgs.AspectRatio(InArgs._AspectRatio);
@@ -681,7 +905,11 @@ public:
 		{
 			Container->SetContent
 			(
-				SNew(SMediaImage, InRenderTarget)
+				SNew(SMaskedMediaImage, InRenderTarget)
+				.IsAlphaPremultiplied(true)
+				.ChannelMask(ChannelMaskAttr)
+				.InvertAlphaChannel(InvertAlphaChannelAttr)
+				.DrawCheckerboard(DrawCheckerboardAttr)
 			);
 		}
 		else
@@ -713,8 +941,112 @@ private:
 	/** The render target being used by the capture */
 	TWeakObjectPtr<UTextureRenderTarget2D> RenderTarget;
 	
-	/** Attribute for querying if the viewport capture is currently actively being captured */
-	TAttribute<bool> IsCapturing;
+	/** Attribute for the color channel to mask to */
+	TAttribute<EColorChannelMask> ChannelMaskAttr;
+
+	/** Attribute for the invert alpha flag */
+	TAttribute<bool> InvertAlphaChannelAttr;
+
+	/** Attribute for drawing the alpha-blended checkerboard background */
+	TAttribute<bool> DrawCheckerboardAttr;
+};
+
+/** Widget to display a media texture media capture output */
+class SMediaCaptureMediaTextureImage : public SMediaCaptureImageBase
+{
+public:
+	SLATE_BEGIN_ARGS(SMediaCaptureMediaTextureImage) {}
+		SLATE_ATTRIBUTE(TOptional<EMediaCaptureState>, MediaCaptureState)
+		SLATE_ATTRIBUTE(FOptionalSize, AspectRatio)
+		SLATE_ATTRIBUTE(EColorChannelMask, ChannelMask)
+		SLATE_ATTRIBUTE(bool, InvertAlphaChannel)
+		SLATE_ATTRIBUTE(bool, DrawCheckerboard)
+		SLATE_ATTRIBUTE(float, Rotation)
+		SLATE_ATTRIBUTE(FVector2f, Scale)
+	SLATE_END_ARGS()
+
+	void Construct(const FArguments& InArgs, UMediaTexture* InMediaTexture)
+	{
+		ChannelMaskAttr = InArgs._ChannelMask;
+		InvertAlphaChannelAttr = InArgs._InvertAlphaChannel;
+		DrawCheckerboardAttr = InArgs._DrawCheckerboard;
+		RotationAttr = InArgs._Rotation;
+		ScaleAttr = InArgs._Scale;
+		
+		SMediaCaptureImageBase::FArguments BaseArgs;
+		BaseArgs.MediaCaptureState(InArgs._MediaCaptureState);
+		BaseArgs.AspectRatio(InArgs._AspectRatio);
+		
+		SMediaCaptureImageBase::Construct(BaseArgs);
+
+		Refresh(InMediaTexture);
+	}
+
+	/** Updates the display if the capture's media texture has been changed */
+	void Refresh(UMediaTexture* InMediaTexture)
+	{
+		if (MediaTexture.IsValid() && MediaTexture.Get() == InMediaTexture)
+		{
+			return;
+		}
+
+		MediaTexture = InMediaTexture;
+		if (InMediaTexture)
+		{
+			Container->SetContent
+			(
+				SNew(SMaskedMediaImage, InMediaTexture)
+				.IsAlphaPremultiplied(true)
+				.ChannelMask(ChannelMaskAttr)
+				.InvertAlphaChannel(InvertAlphaChannelAttr)
+				.DrawCheckerboard(DrawCheckerboardAttr)
+				.Rotation(RotationAttr)
+				.Scale(ScaleAttr)
+			);
+		}
+		else
+		{
+			Container->SetContent
+			(
+				SNew(SBorder)
+				.HAlign(HAlign_Center)
+				.VAlign(VAlign_Center)
+				.BorderImage(FAppStyle::GetBrush("NoBorder"))
+				[
+					SNew(STextBlock)
+					.Text(LOCTEXT("NoMediaTextureLabel", "No Media Texture set for Media Output Capture"))
+				]
+			);
+		}
+	}
+
+protected:
+	virtual TSharedRef<SWidget> GetContentWidget() override
+	{
+		return SAssignNew(Container, SBox);
+	}
+	
+private:
+	/** Widget that contains the render target output widget */
+	TSharedPtr<SBox> Container;
+
+	/** The media texture being used by the capture */
+	TWeakObjectPtr<UMediaTexture> MediaTexture;
+	
+	/** Attribute for the color channel to mask to */
+	TAttribute<EColorChannelMask> ChannelMaskAttr;
+
+	/** Attribute for the invert alpha flag */
+	TAttribute<bool> InvertAlphaChannelAttr;
+
+	/** Attribute for drawing the alpha-blended checkerboard background */
+	TAttribute<bool> DrawCheckerboardAttr;
+	
+	/** Attribute for the rotation to apply to the media texture */
+	TAttribute<float> RotationAttr;
+	
+	/** Attribute for the scale to apply to the media texture */
+	TAttribute<FVector2f> ScaleAttr;
 };
 
 void SMediaProfileMediaOutputDisplay::Construct(const FArguments& InArgs, const TSharedPtr<SMediaProfileViewport>& InOwningViewport)
@@ -744,8 +1076,8 @@ SMediaProfileMediaOutputDisplay::~SMediaProfileMediaOutputDisplay()
 void SMediaProfileMediaOutputDisplay::ConfigureMediaImage()
 {
 	ImageWidget.Reset();
-	ViewportOutputInfoIndex = INDEX_NONE;
-	RenderTargetOutputInfoIndex = INDEX_NONE;
+	CaptureType = ECaptureType::None;
+	CaptureIndex = INDEX_NONE;
 
 	// Clear out all commands that have been bound to any viewport clients from viewport captures
 	for (const FShowFlagMenuCommands::FShowFlagCommand& FlagCommand : FShowFlagMenuCommands::Get().GetCommands())
@@ -779,25 +1111,40 @@ void SMediaProfileMediaOutputDisplay::ConfigureMediaImage()
 	{
 		if (CaptureSettings->CurrentViewportMediaOutput.MediaOutput == MediaOutput)
 		{
+			CaptureType = ECaptureType::ActiveViewport;
+
+			TSharedPtr<SMediaCaptureEditorViewportImage> CurrentViewportImage;
 			MediaImageContainer->SetContent(
-				SAssignNew(ImageWidget, SMediaCaptureEditorViewportImage, MediaProfile, CaptureSettings->CurrentViewportMediaOutput)
+				SAssignNew(CurrentViewportImage, SMediaCaptureEditorViewportImage, MediaProfile, CaptureSettings->CurrentViewportMediaOutput)
 				.MediaCaptureState(this, &SMediaProfileMediaOutputDisplay::GetMediaOutputCaptureState)
 				.AspectRatio(this, &SMediaProfileMediaOutputDisplay::GetMediaOutputDesiredAspectRatio)
 			);
+
+			ImageWidget = CurrentViewportImage;
+
+			// Instead of overriding with the color channel masking settings from the config, respect the current viewport's settings,
+			// and write them to the config instead
+			if (FMediaProfileEditorPerMediaItemSettings* MediaItemSettings = GetMediaItemSettings())
+			{
+				CurrentViewportImage->SetMediaItemConfigSettings(MediaItemSettings);
+			}
+			
 			return;
 		}
 		
-		ViewportOutputInfoIndex = CaptureSettings->ViewportCaptures.IndexOfByPredicate(
+		CaptureIndex = CaptureSettings->ViewportCaptures.IndexOfByPredicate(
 		[MediaOutput](const FMediaFrameworkCaptureCameraViewportCameraOutputInfo& OutputInfo)
 			{
 				return OutputInfo.MediaOutput == MediaOutput;
 			});
 		
-		if (ViewportOutputInfoIndex != INDEX_NONE)
+		if (CaptureSettings->ViewportCaptures.IsValidIndex(CaptureIndex))
 		{
+			CaptureType = ECaptureType::Viewport;
+
 			TSharedPtr<SMediaCaptureViewportImage> ViewportImage;
 			MediaImageContainer->SetContent(
-				SAssignNew(ViewportImage, SMediaCaptureViewportImage, MediaProfile, CaptureSettings->ViewportCaptures[ViewportOutputInfoIndex])
+				SAssignNew(ViewportImage, SMediaCaptureViewportImage, MediaProfile, CaptureSettings->ViewportCaptures[CaptureIndex])
 				.MediaCaptureState(this, &SMediaProfileMediaOutputDisplay::GetMediaOutputCaptureState)
 				.AspectRatio(this, &SMediaProfileMediaOutputDisplay::GetMediaOutputDesiredAspectRatio)
 			);
@@ -811,23 +1158,63 @@ void SMediaProfileMediaOutputDisplay::ConfigureMediaImage()
 			ViewportImage->QueueViewportSizeChange(TargetSize);
 			ImageWidget = ViewportImage;
 			
-			FShowFlagMenuCommands::Get().BindCommands(*ShowFlagsCommandList.Get(), ViewportImage->GetViewportClient());
-			bDisplayShowFlags = true;
+			if (TSharedPtr<FLevelEditorViewportClient> ViewportClient = ViewportImage->GetViewportClient())
+			{
+				FShowFlagMenuCommands::Get().BindCommands(*ShowFlagsCommandList.Get(), ViewportClient);
+				bDisplayShowFlags = true;
+			}
+
+			// Sync the viewport's color channel mask settings with the saved settings in the editor config
+			if (FMediaProfileEditorPerMediaItemSettings* MediaItemSettings = GetMediaItemSettings())
+			{
+				ViewportImage->SetChannelMask((EColorChannelMask)MediaItemSettings->ColorChannelMask);
+				ViewportImage->SetAlphaInverted(MediaItemSettings->bInvertAlphaChannelMask);
+				ViewportImage->SetDrawAlphaBlendedCheckerboard(MediaItemSettings->bDrawAlphaBlendedCheckerboard);
+			}
+			
 			return;
 		}
 
-		RenderTargetOutputInfoIndex = CaptureSettings->RenderTargetCaptures.IndexOfByPredicate(
+		CaptureIndex = CaptureSettings->RenderTargetCaptures.IndexOfByPredicate(
 		[MediaOutput](const FMediaFrameworkCaptureRenderTargetCameraOutputInfo& OutputInfo)
 			{
 				return OutputInfo.MediaOutput == MediaOutput;
 			});
 
-		if (RenderTargetOutputInfoIndex != INDEX_NONE)
+		if (CaptureSettings->RenderTargetCaptures.IsValidIndex(CaptureIndex))
 		{
+			CaptureType = ECaptureType::RenderTarget;
+
 			MediaImageContainer->SetContent(
-				SAssignNew(ImageWidget, SMediaCaptureRenderTargetImage, CaptureSettings->RenderTargetCaptures[RenderTargetOutputInfoIndex].RenderTarget)
+				SAssignNew(ImageWidget, SMediaCaptureRenderTargetImage, CaptureSettings->RenderTargetCaptures[CaptureIndex].RenderTarget)
 				.MediaCaptureState(this, &SMediaProfileMediaOutputDisplay::GetMediaOutputCaptureState)
 				.AspectRatio(this, &SMediaProfileMediaOutputDisplay::GetMediaOutputDesiredAspectRatio)
+				.ChannelMask(this, &SMediaProfileMediaOutputDisplay::GetChannelMask)
+				.InvertAlphaChannel(this, &SMediaProfileMediaOutputDisplay::GetInvertAlphaChannelMask)
+				.DrawCheckerboard(this, &SMediaProfileMediaOutputDisplay::GetDrawAlphaBlendedCheckerboard)
+			);
+			return;
+		}
+
+		CaptureIndex = CaptureSettings->MediaTextureCaptures.IndexOfByPredicate(
+			[MediaOutput](const FMediaFrameworkCaptureMediaTextureOutputInfo& OutputInfo)
+			{
+				return OutputInfo.MediaOutput == MediaOutput;
+			});
+
+		if (CaptureSettings->MediaTextureCaptures.IsValidIndex(CaptureIndex))
+		{
+			CaptureType = ECaptureType::MediaTexture;
+
+			MediaImageContainer->SetContent(
+				SAssignNew(ImageWidget, SMediaCaptureMediaTextureImage, CaptureSettings->MediaTextureCaptures[CaptureIndex].MediaTexture)
+				.MediaCaptureState(this, &SMediaProfileMediaOutputDisplay::GetMediaOutputCaptureState)
+				.AspectRatio(this, &SMediaProfileMediaOutputDisplay::GetMediaOutputDesiredAspectRatio)
+				.ChannelMask(this, &SMediaProfileMediaOutputDisplay::GetChannelMask)
+				.InvertAlphaChannel(this, &SMediaProfileMediaOutputDisplay::GetInvertAlphaChannelMask)
+				.DrawCheckerboard(this, &SMediaProfileMediaOutputDisplay::GetDrawAlphaBlendedCheckerboard)
+				.Rotation(this, &SMediaProfileMediaOutputDisplay::GetRotationValue, false)
+				.Scale(this, &SMediaProfileMediaOutputDisplay::GetScale)
 			);
 			return;
 		}
@@ -870,6 +1257,302 @@ FText SMediaProfileMediaOutputDisplay::GetBaseMediaTypeLabel() const
 	return LOCTEXT("MediaOutputBaseTypeLabel", "Media Output");
 }
 
+bool SMediaProfileMediaOutputDisplay::CanTransformMediaItem() const
+{
+	if (CaptureType == ECaptureType::MediaTexture)
+	{
+		if (UMediaProfileEditorCaptureSettings* CaptureSettings = FMediaProfileEditor::GetMediaFrameworkCaptureSettings())
+		{
+			if (CaptureSettings->MediaTextureCaptures.IsValidIndex(CaptureIndex) &&
+				CaptureSettings->MediaTextureCaptures[CaptureIndex].MediaOutput == GetMediaItem())
+			{
+				return true;
+			}
+		}
+	}
+	
+	return SMediaProfileMediaItemDisplayBase<UMediaOutput>::CanTransformMediaItem();
+}
+
+EMediaImageRotation SMediaProfileMediaOutputDisplay::GetRotation()
+{
+	if (CaptureType == ECaptureType::MediaTexture)
+	{
+		if (UMediaProfileEditorCaptureSettings* CaptureSettings = FMediaProfileEditor::GetMediaFrameworkCaptureSettings())
+		{
+			if (CaptureSettings->MediaTextureCaptures.IsValidIndex(CaptureIndex) &&
+				CaptureSettings->MediaTextureCaptures[CaptureIndex].MediaOutput == GetMediaItem())
+			{
+				return (EMediaImageRotation)CaptureSettings->MediaTextureCaptures[CaptureIndex].Transform.Rotation;
+			}
+		}
+	}
+	
+	return SMediaProfileMediaItemDisplayBase<UMediaOutput>::GetRotation();
+}
+
+ECheckBoxState SMediaProfileMediaOutputDisplay::GetRotationCheckState(EMediaImageRotation InRotation)
+{
+	if (CaptureType == ECaptureType::MediaTexture)
+	{
+		if (UMediaProfileEditorCaptureSettings* CaptureSettings = FMediaProfileEditor::GetMediaFrameworkCaptureSettings())
+		{
+			if (CaptureSettings->MediaTextureCaptures.IsValidIndex(CaptureIndex) &&
+				CaptureSettings->MediaTextureCaptures[CaptureIndex].MediaOutput == GetMediaItem())
+			{
+				return (EMediaImageRotation)CaptureSettings->MediaTextureCaptures[CaptureIndex].Transform.Rotation == InRotation ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+			}
+		}
+	}
+	
+	return SMediaProfileMediaItemDisplayBase<UMediaOutput>::GetRotationCheckState(InRotation);
+}
+
+float SMediaProfileMediaOutputDisplay::GetRotationValue(bool bInDegrees) const
+{
+	if (CaptureType == ECaptureType::MediaTexture)
+	{
+		if (UMediaProfileEditorCaptureSettings* CaptureSettings = FMediaProfileEditor::GetMediaFrameworkCaptureSettings())
+		{
+			if (CaptureSettings->MediaTextureCaptures.IsValidIndex(CaptureIndex) &&
+				CaptureSettings->MediaTextureCaptures[CaptureIndex].MediaOutput == GetMediaItem())
+			{
+				return CaptureSettings->MediaTextureCaptures[CaptureIndex].Transform.GetRotationValue(bInDegrees);
+			}
+		}
+	}
+	
+	return SMediaProfileMediaItemDisplayBase<UMediaOutput>::GetRotationValue(bInDegrees);
+}
+
+void SMediaProfileMediaOutputDisplay::SetRotation(EMediaImageRotation InRotation)
+{
+	if (CaptureType == ECaptureType::MediaTexture)
+	{
+		if (UMediaProfileEditorCaptureSettings* CaptureSettings = FMediaProfileEditor::GetMediaFrameworkCaptureSettings())
+		{
+			if (CaptureSettings->MediaTextureCaptures.IsValidIndex(CaptureIndex) &&
+				CaptureSettings->MediaTextureCaptures[CaptureIndex].MediaOutput == GetMediaItem())
+			{
+				CaptureSettings->MediaTextureCaptures[CaptureIndex].Transform.Rotation = (EMediaCaptureRotation)InRotation;
+				if (CaptureSettings->MediaTextureCaptures[CaptureIndex].Transform.Rotation != EMediaCaptureRotation::None)
+				{
+					CaptureSettings->MediaTextureCaptures[CaptureIndex].CaptureOptions.ResizeMethod = EMediaCaptureResizeMethod::ResizeInRenderPass;
+				}
+				
+				if (TSharedPtr<FMediaProfileEditor> PinnedMediaProfileEditor = MediaProfileEditor.Pin())
+				{
+					PinnedMediaProfileEditor->RestartActiveMediaCaptures(GetMediaItem());
+				}
+				
+				return;
+			}
+		}
+	}
+	
+	SMediaProfileMediaItemDisplayBase<UMediaOutput>::SetRotation(InRotation);
+}
+
+void SMediaProfileMediaOutputDisplay::GetFlipState(bool& bOutFlipHorizontal, bool& bOutFlipVertical)
+{
+	if (CaptureType == ECaptureType::MediaTexture)
+	{
+		if (UMediaProfileEditorCaptureSettings* CaptureSettings = FMediaProfileEditor::GetMediaFrameworkCaptureSettings())
+		{
+			if (CaptureSettings->MediaTextureCaptures.IsValidIndex(CaptureIndex) &&
+				CaptureSettings->MediaTextureCaptures[CaptureIndex].MediaOutput == GetMediaItem())
+			{
+				bOutFlipHorizontal = CaptureSettings->MediaTextureCaptures[CaptureIndex].Transform.bFlipHorizontal;
+				bOutFlipVertical = CaptureSettings->MediaTextureCaptures[CaptureIndex].Transform.bFlipVertical;
+				return;
+			}
+		}
+	}
+	
+	SMediaProfileMediaItemDisplayBase<UMediaOutput>::GetFlipState(bOutFlipHorizontal, bOutFlipVertical);
+}
+
+ECheckBoxState SMediaProfileMediaOutputDisplay::GetFlipHorizontalCheckState()
+{
+	if (CaptureType == ECaptureType::MediaTexture)
+	{
+		if (UMediaProfileEditorCaptureSettings* CaptureSettings = FMediaProfileEditor::GetMediaFrameworkCaptureSettings())
+		{
+			if (CaptureSettings->MediaTextureCaptures.IsValidIndex(CaptureIndex) &&
+				CaptureSettings->MediaTextureCaptures[CaptureIndex].MediaOutput == GetMediaItem())
+			{
+				return CaptureSettings->MediaTextureCaptures[CaptureIndex].Transform.bFlipHorizontal ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+			}
+		}
+	}
+	
+	return SMediaProfileMediaItemDisplayBase<UMediaOutput>::GetFlipHorizontalCheckState();
+}
+
+ECheckBoxState SMediaProfileMediaOutputDisplay::GetFlipVerticalCheckState()
+{
+	if (CaptureType == ECaptureType::MediaTexture)
+	{
+		if (UMediaProfileEditorCaptureSettings* CaptureSettings = FMediaProfileEditor::GetMediaFrameworkCaptureSettings())
+		{
+			if (CaptureSettings->MediaTextureCaptures.IsValidIndex(CaptureIndex) &&
+				CaptureSettings->MediaTextureCaptures[CaptureIndex].MediaOutput == GetMediaItem())
+			{
+				return CaptureSettings->MediaTextureCaptures[CaptureIndex].Transform.bFlipVertical ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+			}
+		}
+	}
+	
+	return SMediaProfileMediaItemDisplayBase<UMediaOutput>::GetFlipVerticalCheckState();
+}
+
+void SMediaProfileMediaOutputDisplay::ToggleFlipHorizontal()
+{
+	if (CaptureType == ECaptureType::MediaTexture)
+	{
+		if (UMediaProfileEditorCaptureSettings* CaptureSettings = FMediaProfileEditor::GetMediaFrameworkCaptureSettings())
+		{
+			if (CaptureSettings->MediaTextureCaptures.IsValidIndex(CaptureIndex) &&
+				CaptureSettings->MediaTextureCaptures[CaptureIndex].MediaOutput == GetMediaItem())
+			{
+				CaptureSettings->MediaTextureCaptures[CaptureIndex].Transform.bFlipHorizontal = !CaptureSettings->MediaTextureCaptures[CaptureIndex].Transform.bFlipHorizontal;
+				
+				if (TSharedPtr<FMediaProfileEditor> PinnedMediaProfileEditor = MediaProfileEditor.Pin())
+				{
+					PinnedMediaProfileEditor->RestartActiveMediaCaptures(GetMediaItem());
+				}
+				
+				return;
+			}
+		}
+	}
+	
+	SMediaProfileMediaItemDisplayBase<UMediaOutput>::ToggleFlipHorizontal();
+}
+
+void SMediaProfileMediaOutputDisplay::ToggleFlipVertical()
+{
+	if (CaptureType == ECaptureType::MediaTexture)
+	{
+		if (UMediaProfileEditorCaptureSettings* CaptureSettings = FMediaProfileEditor::GetMediaFrameworkCaptureSettings())
+		{
+			if (CaptureSettings->MediaTextureCaptures.IsValidIndex(CaptureIndex) &&
+				CaptureSettings->MediaTextureCaptures[CaptureIndex].MediaOutput == GetMediaItem())
+			{
+				CaptureSettings->MediaTextureCaptures[CaptureIndex].Transform.bFlipVertical = !CaptureSettings->MediaTextureCaptures[CaptureIndex].Transform.bFlipVertical;
+				
+				if (TSharedPtr<FMediaProfileEditor> PinnedMediaProfileEditor = MediaProfileEditor.Pin())
+				{
+					PinnedMediaProfileEditor->RestartActiveMediaCaptures(GetMediaItem());
+				}
+				
+				return;
+			}
+		}
+	}
+	
+	SMediaProfileMediaItemDisplayBase<UMediaOutput>::ToggleFlipVertical();
+}
+
+FVector2f SMediaProfileMediaOutputDisplay::GetScale() const
+{
+	if (UMediaProfileEditorCaptureSettings* CaptureSettings = FMediaProfileEditor::GetMediaFrameworkCaptureSettings())
+	{
+		if (CaptureType == ECaptureType::MediaTexture &&
+			CaptureSettings->MediaTextureCaptures.IsValidIndex(CaptureIndex) &&
+			CaptureSettings->MediaTextureCaptures[CaptureIndex].MediaOutput == GetMediaItem())
+		{
+			return CaptureSettings->MediaTextureCaptures[CaptureIndex].Transform.GetScaleValue();
+		}
+	}
+	
+	return SMediaProfileMediaItemDisplayBase<UMediaOutput>::GetScale();
+}
+
+void SMediaProfileMediaOutputDisplay::ResetTransform()
+{
+	if (UMediaProfileEditorCaptureSettings* CaptureSettings = FMediaProfileEditor::GetMediaFrameworkCaptureSettings())
+	{
+		if (CaptureType == ECaptureType::MediaTexture &&
+			CaptureSettings->MediaTextureCaptures.IsValidIndex(CaptureIndex) &&
+			CaptureSettings->MediaTextureCaptures[CaptureIndex].MediaOutput == GetMediaItem())
+		{
+			CaptureSettings->MediaTextureCaptures[CaptureIndex].Transform.Rotation = EMediaCaptureRotation::None;
+			CaptureSettings->MediaTextureCaptures[CaptureIndex].Transform.bFlipHorizontal = false;
+			CaptureSettings->MediaTextureCaptures[CaptureIndex].Transform.bFlipVertical = false;
+			
+			if (TSharedPtr<FMediaProfileEditor> PinnedMediaProfileEditor = MediaProfileEditor.Pin())
+			{
+				PinnedMediaProfileEditor->RestartActiveMediaCaptures(GetMediaItem());
+			}
+			
+			return;
+		}
+	}
+	
+	SMediaProfileMediaItemDisplayBase<UMediaOutput>::ResetTransform();
+}
+
+bool SMediaProfileMediaOutputDisplay::CanResetTransform() const
+{
+	if (UMediaProfileEditorCaptureSettings* CaptureSettings = FMediaProfileEditor::GetMediaFrameworkCaptureSettings())
+	{
+		if (CaptureType == ECaptureType::MediaTexture &&
+			CaptureSettings->MediaTextureCaptures.IsValidIndex(CaptureIndex) &&
+			CaptureSettings->MediaTextureCaptures[CaptureIndex].MediaOutput == GetMediaItem())
+		{
+			return
+				CaptureSettings->MediaTextureCaptures[CaptureIndex].Transform.Rotation != EMediaCaptureRotation::None ||
+				CaptureSettings->MediaTextureCaptures[CaptureIndex].Transform.bFlipHorizontal ||
+				CaptureSettings->MediaTextureCaptures[CaptureIndex].Transform.bFlipVertical;
+		}
+	}
+	
+	return false;
+}
+
+void SMediaProfileMediaOutputDisplay::SetChannelMask(EColorChannelMask InChannelMask)
+{
+	SMediaProfileMediaItemDisplayBase::SetChannelMask(InChannelMask);
+	
+	if (TSharedPtr<SMediaCaptureImageBase> CaptureImageWidget = StaticCastSharedPtr<SMediaCaptureImageBase>(ImageWidget))
+    {
+    	CaptureImageWidget->SetChannelMask(InChannelMask);
+    }
+}
+
+void SMediaProfileMediaOutputDisplay::SetInvertAlphaChannelMask(bool bInInvertAlphaChannelMask)
+{
+	SMediaProfileMediaItemDisplayBase::SetInvertAlphaChannelMask(bInInvertAlphaChannelMask);
+	
+	if (TSharedPtr<SMediaCaptureImageBase> CaptureImageWidget = StaticCastSharedPtr<SMediaCaptureImageBase>(ImageWidget))
+	{
+		CaptureImageWidget->SetAlphaInverted(bInInvertAlphaChannelMask);
+	}
+}
+
+void SMediaProfileMediaOutputDisplay::SetDrawAlphaBlendedCheckerboard(bool bInDrawAlphaBlendedCheckerboard)
+{
+	SMediaProfileMediaItemDisplayBase::SetDrawAlphaBlendedCheckerboard(bInDrawAlphaBlendedCheckerboard);
+	
+	if (TSharedPtr<SMediaCaptureImageBase> CaptureImageWidget = StaticCastSharedPtr<SMediaCaptureImageBase>(ImageWidget))
+	{
+		return CaptureImageWidget->SetDrawAlphaBlendedCheckerboard(bInDrawAlphaBlendedCheckerboard);
+	}
+}
+
+bool SMediaProfileMediaOutputDisplay::IsDrawAlphaBlendedCheckerboardEnabled() const
+{
+	// UE-354997: Don't allow alpha blended checkerboards for media outputs for now as they can inadvertently be passed to the media output stream
+	return false;
+}
+
+bool SMediaProfileMediaOutputDisplay::CanShowAlphaCheckerboard() const
+{
+	// UE-354997: Don't allow alpha blended checkerboards for media outputs for now as they can inadvertently be passed to the media output stream
+	return false;
+}
+
 void SMediaProfileMediaOutputDisplay::AddToolbarEntries(FToolMenuSection& Section)
 {
 	FToolMenuEntry& ShowSubmenuEntry = Section.AddEntry(UE::UnrealEd::CreateShowSubmenu(
@@ -900,7 +1583,7 @@ void SMediaProfileMediaOutputDisplay::OnObjectPropertyChanged(UObject* InObject,
 		const FName PropertyName = InPropertyChangedEvent.GetPropertyName();
 		if (PropertyName == GET_MEMBER_NAME_CHECKED(FMediaFrameworkCaptureRenderTargetCameraOutputInfo, RenderTarget))
 		{
-			if (RenderTargetOutputInfoIndex == INDEX_NONE || !CaptureSettings->RenderTargetCaptures.IsValidIndex(RenderTargetOutputInfoIndex))
+			if (CaptureType != ECaptureType::RenderTarget || !CaptureSettings->RenderTargetCaptures.IsValidIndex(CaptureIndex))
 			{
 				return;
 			}
@@ -911,13 +1594,13 @@ void SMediaProfileMediaOutputDisplay::OnObjectPropertyChanged(UObject* InObject,
 				return;
 			}
 
-			RenderTargetImageWidget->Refresh(CaptureSettings->RenderTargetCaptures[RenderTargetOutputInfoIndex].RenderTarget);
+			RenderTargetImageWidget->Refresh(CaptureSettings->RenderTargetCaptures[CaptureIndex].RenderTarget);
 			return;
 		}
 
 		if (PropertyName == GET_MEMBER_NAME_CHECKED(FMediaFrameworkCaptureCameraViewportCameraOutputInfo, Cameras))
 		{
-			if (ViewportOutputInfoIndex == INDEX_NONE || !CaptureSettings->ViewportCaptures.IsValidIndex(ViewportOutputInfoIndex))
+			if (CaptureType != ECaptureType::Viewport || !CaptureSettings->ViewportCaptures.IsValidIndex(CaptureIndex))
 			{
 				return;
 			}
@@ -928,32 +1611,51 @@ void SMediaProfileMediaOutputDisplay::OnObjectPropertyChanged(UObject* InObject,
 				return;
 			}
 
-			ViewportImageWidget->Refresh(CaptureSettings->ViewportCaptures[ViewportOutputInfoIndex].Cameras);
+			ViewportImageWidget->Refresh(CaptureSettings->ViewportCaptures[CaptureIndex].Cameras);
 			return;
 		}
 
+		if (PropertyName == GET_MEMBER_NAME_CHECKED(FMediaFrameworkCaptureMediaTextureOutputInfo, MediaTexture))
+		{
+			if (CaptureType != ECaptureType::MediaTexture || !CaptureSettings->MediaTextureCaptures.IsValidIndex(CaptureIndex))
+			{
+				return;
+			}
+	
+			TSharedPtr<SMediaCaptureMediaTextureImage> MediaTextureImageWidget = StaticCastSharedPtr<SMediaCaptureMediaTextureImage>(ImageWidget);
+			if (!MediaTextureImageWidget.IsValid())
+			{
+				return;
+			}
+
+			MediaTextureImageWidget->Refresh(CaptureSettings->MediaTextureCaptures[CaptureIndex].MediaTexture);
+			return;
+		}
+		
 		// If a media output property in the capture settings has changed, or the viewport captures or render target captures lists have changed,
 		// check to see the media output object for this display is still linked to a valid capture. If not, refresh the widget
 		if (PropertyName == TEXT("MediaOutput") ||
 			PropertyName == GET_MEMBER_NAME_CHECKED(UMediaFrameworkWorldSettingsAssetUserData, ViewportCaptures) ||
-			PropertyName == GET_MEMBER_NAME_CHECKED(UMediaFrameworkWorldSettingsAssetUserData, RenderTargetCaptures))
+			PropertyName == GET_MEMBER_NAME_CHECKED(UMediaFrameworkWorldSettingsAssetUserData, RenderTargetCaptures) ||
+			PropertyName == GET_MEMBER_NAME_CHECKED(UMediaFrameworkWorldSettingsAssetUserData, MediaTextureCaptures))
 		{
-			const bool bIsViewportCapture = ViewportOutputInfoIndex != INDEX_NONE;
-			const bool bIsRenderTargetCapture = RenderTargetOutputInfoIndex != INDEX_NONE;
-			const bool bIsActiveEditorViewportCapture = ViewportOutputInfoIndex == INDEX_NONE && RenderTargetOutputInfoIndex == INDEX_NONE;
-
 			bool bResetMediaImage = false;
-			if (bIsViewportCapture)
+			if (CaptureType == ECaptureType::Viewport)
 			{
-				bResetMediaImage = !CaptureSettings->ViewportCaptures.IsValidIndex(ViewportOutputInfoIndex) ||
-					CaptureSettings->ViewportCaptures[ViewportOutputInfoIndex].MediaOutput != GetMediaItem();
+				bResetMediaImage = !CaptureSettings->ViewportCaptures.IsValidIndex(CaptureIndex) ||
+					CaptureSettings->ViewportCaptures[CaptureIndex].MediaOutput != GetMediaItem();
 			}
-			else if (bIsRenderTargetCapture)
+			else if (CaptureType == ECaptureType::RenderTarget)
 			{
-				bResetMediaImage = !CaptureSettings->RenderTargetCaptures.IsValidIndex(RenderTargetOutputInfoIndex) ||
-					CaptureSettings->RenderTargetCaptures[RenderTargetOutputInfoIndex].MediaOutput != GetMediaItem();
+				bResetMediaImage = !CaptureSettings->RenderTargetCaptures.IsValidIndex(CaptureIndex) ||
+					CaptureSettings->RenderTargetCaptures[CaptureIndex].MediaOutput != GetMediaItem();
 			}
-			else if (bIsActiveEditorViewportCapture)
+			else if (CaptureType == ECaptureType::MediaTexture)
+			{
+				bResetMediaImage = !CaptureSettings->MediaTextureCaptures.IsValidIndex(CaptureIndex) ||
+					CaptureSettings->MediaTextureCaptures[CaptureIndex].MediaOutput != GetMediaItem();
+			}
+			else if (CaptureType == ECaptureType::ActiveViewport)
 			{
 				bResetMediaImage = CaptureSettings->CurrentViewportMediaOutput.MediaOutput != GetMediaItem();
 			}
@@ -992,6 +1694,31 @@ FOptionalSize SMediaProfileMediaOutputDisplay::GetMediaOutputDesiredAspectRatio(
 	if (TargetSize == UMediaOutput::RequestCaptureSourceSize)
 	{
 		TargetSize = GetMutableDefault<UMediaFrameworkMediaCaptureSettings>()->DefaultViewportCaptureSize;
+	}
+	
+	if (CaptureType == ECaptureType::MediaTexture)
+	{
+		if (UMediaProfileEditorCaptureSettings* CaptureSettings = FMediaProfileEditor::GetMediaFrameworkCaptureSettings())
+		{
+			if (CaptureSettings->MediaTextureCaptures.IsValidIndex(CaptureIndex) &&
+				CaptureSettings->MediaTextureCaptures[CaptureIndex].MediaOutput == GetMediaItem() &&
+				CaptureSettings->MediaTextureCaptures[CaptureIndex].MediaTexture)
+			{
+				// For media texture, _always_ preserve aspect ratio even in situations when other capture methods would stretch (e.g. Resize in Render Pass) to ensure
+				// that the preview display of the capture matches what is displayed in the actual output
+				FIntPoint MediaTextureSize = FIntPoint(
+					CaptureSettings->MediaTextureCaptures[CaptureIndex].MediaTexture->GetWidth(),
+					CaptureSettings->MediaTextureCaptures[CaptureIndex].MediaTexture->GetHeight());
+
+				float Rotation = CaptureSettings->MediaTextureCaptures[CaptureIndex].Transform.GetRotationValue();
+
+				const FVector2D RotatedSize = FVector2D(
+					MediaTextureSize.X * FMath::Abs(FMath::Cos(Rotation)) + MediaTextureSize.Y * FMath::Abs(FMath::Sin(Rotation)),
+					MediaTextureSize.X * FMath::Abs(FMath::Sin(Rotation)) + MediaTextureSize.Y * FMath::Abs(FMath::Cos(Rotation)));
+
+				TargetSize = FIntPoint(FMath::CeilToInt(RotatedSize.X), FMath::CeilToInt(RotatedSize.Y));
+			}
+		}
 	}
 	
 	const float AspectRatio = (TargetSize.X > 0 && TargetSize.Y > 0) ? (float)TargetSize.X / (float)TargetSize.Y : 1.77777777f;

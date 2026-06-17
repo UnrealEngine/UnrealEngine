@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 import backend from "horde/backend";
+import { AuditLogEntry, AuditLogQuery, GetUserResponse } from "horde/backend/Api";
 
 /// A test data response
 export type GetTestDataResponse = {
@@ -102,8 +103,24 @@ export type GetPhaseSessionsRequest = {
     phaseIds?: string[];
 }
 
+/// Test description
+export type TestSessionDescriptionResponse = {
+
+    /// The team associated with this test
+    team?: string;
+
+    /// The harness associated with this test
+    harness?: string;
+
+    /// The result profile associated with this test
+    profile?: string;
+
+    /// The intent associated with this test
+    intent?: string;
+}
+
 /// Test name reference
-export type GetTestNameResponse = {
+export type GetTestNameResponse = TestSessionDescriptionResponse & {
 
     /// The id of the test
     id: string;
@@ -213,8 +230,21 @@ export enum TestPhaseOutcome {
     /// The test phase was skipped
     Skipped = "Skipped",
 
+    /// The test phase was successful but with warning
+    Warning = "Warning",
+
     /// The test phase outcome is unknown
     Unknown = "Unknown"
+}
+
+/// Error Fingerprint Entry
+export type GetErrorFingerprintEntry = {
+
+    /// The error fingerprint key
+    key: string;
+
+    /// The list of impacted phases
+    phases: string[];
 }
 
 /// Describes test session outcome
@@ -250,6 +280,9 @@ export type GetTestSessionResponse = {
     /// The test name reference associated with the test session
     nameRef: string;
 
+    /// The recipe associated with the test session
+    recipeId?: string;
+
     /// The outcome of the test session
     outcome: TestOutcome;
 
@@ -270,6 +303,9 @@ export type GetTestSessionResponse = {
 
     /// The step job id associated with the test session
     stepId: string;
+
+    /// The error finerprints associated with this test session
+    errorFingerprints?: GetErrorFingerprintEntry[];
 }
 
 /// Describes test phase session outcome
@@ -319,6 +355,9 @@ export type GetTestPhaseSessionResponse = {
 
     /// The error finerprint from the event stream
     errorFingerprint?: string;
+
+    /// The tag ids associated with the phase session
+    tagIds?: string[]
 }
 
 export type TestSessionSummaryResponse = {
@@ -343,6 +382,9 @@ export type TestSessionSummaryResponse = {
     
     /// The count of the phases that failed
     phasesFailedCount: number;
+
+    /// The command line used to run the session
+    commandline?: string;
 }
 
 export type PhaseSessionDetailsResponse = {
@@ -373,6 +415,9 @@ export type PhaseSessionDetailsResponse = {
     
     /// The event stream path that details the phase events
     eventStreamPath?: string;
+
+    /// The tag associated with the phase session
+    tags?: string[]
 }
 
 export type DeviceDetailsResponse = {
@@ -385,6 +430,21 @@ export type DeviceDetailsResponse = {
 
     /// The metadata associated with the device
     metadata: Record<string, string>;
+}
+
+export type TestSessionRecipeResponse = {
+
+    /// The test node class
+    nodeClass: string,
+
+    /// The version of the test
+    version: string,
+
+    /// The timeout in minutes used by this recipe
+    timeoutMinutes: number,
+
+    /// The command line parameters associated with this recipe
+    params?: Record<string, any>
 }
 
 export type TestSessionDetailsResponse = {
@@ -403,6 +463,12 @@ export type TestSessionDetailsResponse = {
 
     /// The tags associated with the test session
     tags?: string[];
+
+    /// The test description associated with the test session
+    description?: TestSessionDescriptionResponse;
+
+    /// The test recipe associated with the test session
+    recipe?: TestSessionRecipeResponse;
 }
 
 export type JobStepTestDataItem = {
@@ -418,6 +484,93 @@ export type JobStepTestDataItem = {
 
     /// The associated test ref id
     testNameRef: string
+}
+
+export type TestRecipeRequest = {
+
+    /// The recipe ids requested 
+    recipeIds?: string[],
+
+    /// The test ids associated with the recipe requested
+    testIds?: string[],
+
+    /// The stream ids associated with the recipe requested
+    streamIds?: string[]
+}
+
+export type TestRecipeResponse = TestSessionRecipeResponse & {
+
+    /// The test recipe id
+    id: string,
+
+    /// The test name reference
+    nameRef: string,
+
+    /// The stream id associated with this recipe
+    streamId: string,
+
+    /// The job template id associated with this recipe
+    jobTemplateId: string,
+
+    /// The job step node name associated with this recipe
+    jobStep: string,
+
+    /// The workflow id associated with this recipe
+    workflowId?: string,
+}
+
+export type TestAuditPost = {
+
+    /// Whether or not the test is scheduled to run
+    enableSchedule: boolean,
+
+    /// The date of the last audit (ISO formatted)
+    lastAuditDate?: string,
+
+    /// Whether or not the test is under audit
+    isUnderAudit?: boolean,
+
+    /// The owner of the test
+    owner?: string,
+
+    /// The customers of the test
+    customers?: string[],
+
+    /// The notification settings as stream/workflow pair
+    notifications?: Record<string, string>,
+
+    // The team associated with this test
+    team?: string,
+
+    /// The hardness associated with this test
+    harness?: string,
+
+    /// The intent associated with this test
+    intent?: string,
+
+    /// The profile associated with this test
+    profile?: string,
+
+    /// The notes associated with this audit post
+    notes?: string
+}
+
+export type TestAuditPostRequest = TestAuditPost & {
+
+    /// The test id associated with the audit post
+    testId: string
+}
+
+export type TestAuditResponse = TestAuditPost & {
+
+    /// The test id associated with this audit
+    testId: string,
+
+    /// The used id associated with this audit
+    userId: string,
+
+    /// The date of the audit post
+    userInputDate: string,
 }
 
 export async function getTestDataV2(id: string): Promise<TestData> {
@@ -470,6 +623,17 @@ export async function getTestTagsV2(tagIds?: string[], tagNames?: string[]): Pro
     return new Promise<GetTestTagResponse[]>((resolve, reject) => {
         backend.fetch.post(`/api/v3/testdata/tags`, request).then((value) => {
             resolve(value.data as GetTestTagResponse[]);
+        }).catch((reason) => {
+            reject(reason);
+        });
+    });
+}
+
+export async function getTestRecipesV2(recipeIds?: string[], testIds?: string[], streamIds?: string[]): Promise<TestRecipeResponse[]> {
+    const request: TestRecipeRequest = { recipeIds: recipeIds, testIds: testIds, streamIds: streamIds };
+    return new Promise<TestRecipeResponse[]>((resolve, reject) => {
+        backend.fetch.post(`/api/v3/testdata/recipes`, request).then((value) => {
+            resolve(value.data as TestRecipeResponse[]);
         }).catch((reason) => {
             reject(reason);
         });
@@ -554,4 +718,48 @@ export async function getJobStepTestDataV2(jobId: string, stepId: string): Promi
             reject(reason);
         });
     });
+}
+
+export async function postTestAuditV2(testId: string, auditPost: TestAuditPost): Promise<TestAuditResponse> {
+    const request: TestAuditPostRequest = { testId: testId, ...auditPost };
+    return new Promise<TestAuditResponse>((resolve, reject) => {
+        backend.fetch.post(`/api/v3/testdata/audit/post`, request).then((value) => {
+            resolve(value.data as TestAuditResponse);
+        }).catch((reason) => {
+            reject(reason);
+        });
+    });
+}
+
+export async function getTestAuditsV2(testIds: string[], minCreateTime?: string): Promise<TestAuditResponse[]> {
+    const query: any = {};
+    if (minCreateTime) {
+        query.minCreateTime = minCreateTime;
+    }
+    const request = { testIds: testIds };
+    return new Promise<TestAuditResponse[]>((resolve, reject) => {
+        backend.fetch.post(`/api/v3/testdata/audit/history`, request, query).then((value) => {
+            resolve(value.data as TestAuditResponse[]);
+        }).catch((reason) => {
+            reject(reason);
+        });
+    });
+}
+
+export async function getTestAuditLogHistoryV2(id: string, query: AuditLogQuery): Promise<AuditLogEntry[]> {
+    return new Promise<AuditLogEntry[]>((resolve, reject) => {
+        backend.fetch.get(`/api/v3/testdata/audit/log/${encodeURIComponent(id)}`, { params: query }).then((response) => {
+            const history = (response.data?.entries ?? []) as AuditLogEntry[];
+            resolve(history);
+        }).catch(reason => { reject(reason); });
+    });
+}
+
+export async function getUsersInfo(userIds: string[]): Promise<GetUserResponse[]> {
+    const results = await backend.getUsers({
+        ids: userIds,
+        includeAvatar: true
+    });
+
+    return results;
 }

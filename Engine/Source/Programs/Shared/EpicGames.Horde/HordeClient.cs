@@ -9,6 +9,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using EpicGames.Core;
 using EpicGames.Horde.Artifacts;
+using EpicGames.Horde.Auth;
 using EpicGames.Horde.Compute;
 using EpicGames.Horde.Compute.Clients;
 using EpicGames.Horde.Logs;
@@ -19,6 +20,7 @@ using EpicGames.Horde.Storage;
 using EpicGames.Horde.Storage.Backends;
 using EpicGames.Horde.Storage.Bundles;
 using EpicGames.Horde.Tools;
+using EpicGames.OIDC;
 using Grpc.Core;
 using Grpc.Net.Client;
 using Grpc.Net.Client.Configuration;
@@ -141,18 +143,18 @@ namespace EpicGames.Horde
 				GetPortsResponse? ports = await response.Content.ReadFromJsonAsync<GetPortsResponse>(HordeHttpClient.JsonSerializerOptions, cancellationToken);
 				if (ports is { UnencryptedHttp2: not null } && ports.UnencryptedHttp2.Value != 0)
 				{
-					UriBuilder builder = new UriBuilder(serverUri);
+					UriBuilder builder = new(serverUri);
 					builder.Port = ports.UnencryptedHttp2.Value;
 					serverUri = builder.Uri;
 				}
 			}
 
 #pragma warning disable CA2000 // Dispose objects before losing scope
-			SocketsHttpHandler httpHandler = new SocketsHttpHandler();
+			SocketsHttpHandler httpHandler = new();
 #pragma warning restore CA2000 // Dispose objects before losing scope
 
 			// Create options for the new channel
-			GrpcChannelOptions channelOptions = new GrpcChannelOptions();
+			GrpcChannelOptions channelOptions = new();
 			channelOptions.MaxReceiveMessageSize = 1024 * 1024 * 1024; // 1 GB 		// Required payloads coming from CAS service can be large
 			channelOptions.MaxSendMessageSize = 1024 * 1024 * 1024; // 1 GB
 			channelOptions.LoggerFactory = _loggerFactory;
@@ -201,7 +203,7 @@ namespace EpicGames.Horde
 
 		/// <inheritdoc/>
 		public HordeHttpClient CreateHttpClient()
-			=> new HordeHttpClient(CreateAuthenticatedHttpClient());
+			=> new(CreateAuthenticatedHttpClient());
 
 		/// <inheritdoc/>
 		ServerComputeClient CreateComputeClient()
@@ -236,7 +238,13 @@ namespace EpicGames.Horde
 				}
 			}
 
-			HttpStorageBackend httpStorageBackend = new HttpStorageBackend(basePath, CreateClient, CreateUnauthenticatedHttpClient, _loggerFactory.CreateLogger<HttpStorageBackend>());
+			// Upload redirect clients talk directly to S3 (or similar) via presigned URLs.
+			// Use a bare SocketsHttpHandler without the Polly retry/timeout policies that are
+			// designed for Horde server communication. The single outer retry policy in
+			// WriteBlobAsync provides adequate retry behavior for transient S3 errors.
+			static HttpClient CreateUploadRedirectClient() => new(HttpMessageHandlers.CreateDefaultHandler());
+
+			HttpStorageBackend httpStorageBackend = new(basePath, CreateClient, CreateUploadRedirectClient, _loggerFactory.CreateLogger<HttpStorageBackend>());
 			return new BundleStorageNamespace(httpStorageBackend, _bundleCache, _hordeOptions.Bundle, _loggerFactory.CreateLogger<BundleStorageNamespace>());
 		}
 
@@ -284,7 +292,7 @@ namespace EpicGames.Horde
 		{
 			using (HttpClient httpClient = CreateAuthenticatedHttpClient())
 			{
-				using HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Get, "api/v1/dashboard/challenge");
+				using HttpRequestMessage request = new(HttpMethod.Get, "api/v1/dashboard/challenge");
 				using HttpResponseMessage response = await httpClient.SendAsync(request, cancellationToken);
 				return response.IsSuccessStatusCode;
 			}
@@ -301,7 +309,7 @@ namespace EpicGames.Horde
 		/// <inheritdoc/>
 		protected override HttpClient CreateAuthenticatedHttpClient()
 		{
-			HttpClient httpClient = new HttpClient(_httpMessageHandler.Instance, false);
+			HttpClient httpClient = new(_httpMessageHandler.Instance, false);
 			httpClient.BaseAddress = ServerUrl;
 			if (!String.IsNullOrEmpty(_accessToken))
 			{
@@ -313,7 +321,7 @@ namespace EpicGames.Horde
 		/// <inheritdoc/>
 		protected override HttpClient CreateUnauthenticatedHttpClient()
 		{
-			HttpClient httpClient = new HttpClient(_httpMessageHandler.Instance, false);
+			HttpClient httpClient = new(_httpMessageHandler.Instance, false);
 			httpClient.BaseAddress = ServerUrl;
 			return httpClient;
 		}
@@ -324,8 +332,13 @@ namespace EpicGames.Horde
 	/// </summary>
 	class HordeClientWithDynamicCredentials : HordeClient
 	{
-		readonly HordeHttpAuthHandlerState _authHandlerState;
+		private const string AllowInteractiveLoginHeaderKey = "Horde-AllowInteractiveLogin";
+		private static readonly HttpRequestOptionsKey<bool> s_allowInteractiveLogin = new(AllowInteractiveLoginHeaderKey);
+
+		readonly OidcAuthState _authHandlerState;
 		readonly IHordeHttpMessageHandler _baseHttpMessageHandler;
+		private readonly ITokenStore _tokenStore;
+		private readonly HordeAuthConfigProvider _hordeAuthConfigProvider;
 
 		[SuppressMessage("Usage", "CA2213:Disposable fields should be disposed", Justification = "Lifetime is managed by caller")]
 		readonly HttpMessageHandler _authHttpMessageHandler;
@@ -338,8 +351,15 @@ namespace EpicGames.Horde
 		{
 			_baseHttpMessageHandler = baseHttpMessageHandler;
 
-			_authHandlerState = new HordeHttpAuthHandlerState(_baseHttpMessageHandler.Instance, serverUrl, hordeOptions, loggerFactory.CreateLogger<HordeHttpAuthHandlerState>());
-			_authHttpMessageHandler = new HordeHttpAuthHandler(_baseHttpMessageHandler.Instance, _authHandlerState, hordeOptions);
+			_tokenStore = TokenStoreFactory.CreateTokenStore(loggerFactory);
+			_hordeAuthConfigProvider =
+				new HordeAuthConfigProvider(_baseHttpMessageHandler.Instance, serverUrl, loggerFactory.CreateLogger<HordeAuthConfigProvider>());
+			IOidcTokenManager oidcTokenManager = new HordeOidcTokenManager(_hordeAuthConfigProvider, _tokenStore, loggerFactory.CreateLogger<HordeOidcTokenManager>(), loggerFactory);
+			IStaticAccessTokenProvider staticAccessTokenProvider = new HordeStaticAccessTokenProvider(hordeOptions);
+			HttpOidcAuthHandlerConfig httpOidcAuthHandlerConfig = HordeOptionsToIHttpOidcAuthHandlerConfig(hordeOptions.Value);
+			IClock clock = new DefaultClock();
+			_authHandlerState = new OidcAuthState(oidcTokenManager, staticAccessTokenProvider, clock, _hordeAuthConfigProvider, loggerFactory.CreateLogger<OidcAuthState>());
+			_authHttpMessageHandler = new HttpOidcAuthHandler(_baseHttpMessageHandler.Instance, _authHandlerState, httpOidcAuthHandlerConfig, loggerFactory.CreateLogger<HttpOidcAuthHandler>());
 
 			_authHandlerState.OnStateChanged += NotifyAuthStateChanged;
 		}
@@ -350,6 +370,8 @@ namespace EpicGames.Horde
 			_authHandlerState.OnStateChanged -= NotifyAuthStateChanged;
 
 			await _authHandlerState.DisposeAsync();
+			_hordeAuthConfigProvider.Dispose();
+			_tokenStore.Dispose();
 			await base.DisposeAsync();
 		}
 
@@ -362,8 +384,8 @@ namespace EpicGames.Horde
 			// Send a request to the server to log in automatically
 			using (HttpClient httpClient = CreateAuthenticatedHttpClient())
 			{
-				using HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Get, "api/v1/dashboard/challenge");
-				request.Options.Set(HordeHttpAuthHandler.AllowInteractiveLogin, allowLogin);
+				using HttpRequestMessage request = new(HttpMethod.Get, "api/v1/dashboard/challenge");
+				request.Options.Set(s_allowInteractiveLogin, allowLogin);
 
 				using HttpResponseMessage response = await httpClient.SendAsync(request, cancellationToken);
 				return response.IsSuccessStatusCode;
@@ -375,7 +397,7 @@ namespace EpicGames.Horde
 		{
 			try
 			{
-				return _authHandlerState.IsLoggedIn();
+				return _authHandlerState.IsLoggedIn;
 			}
 			catch
 			{
@@ -390,7 +412,7 @@ namespace EpicGames.Horde
 		/// <inheritdoc/>
 		protected override HttpClient CreateAuthenticatedHttpClient()
 		{
-			HttpClient httpClient = new HttpClient(_authHttpMessageHandler, false);
+			HttpClient httpClient = new(_authHttpMessageHandler, false);
 			httpClient.BaseAddress = ServerUrl;
 			return httpClient;
 		}
@@ -398,10 +420,13 @@ namespace EpicGames.Horde
 		/// <inheritdoc/>
 		protected override HttpClient CreateUnauthenticatedHttpClient()
 		{
-			HttpClient httpClient = new HttpClient(_baseHttpMessageHandler.Instance, false);
+			HttpClient httpClient = new(_baseHttpMessageHandler.Instance, false);
 			httpClient.BaseAddress = ServerUrl;
 			return httpClient;
 		}
+
+		private static HttpOidcAuthHandlerConfig HordeOptionsToIHttpOidcAuthHandlerConfig(HordeOptions options) =>
+			new(AllowInteractiveLoginHeaderKey, options.AllowAuthPrompt);
 	}
 
 	/// <summary>

@@ -54,6 +54,9 @@ public:
 
 	CORE_API bool FindNext();
 
+	CORE_API FString ReplaceFirst(FStringView Replacement);
+	CORE_API FString ReplaceAll(FStringView Replacement);
+
 	CORE_API int32 GetMatchBeginning();
 	CORE_API int32 GetMatchEnding();
 

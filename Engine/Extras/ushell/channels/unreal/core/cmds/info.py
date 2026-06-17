@@ -166,7 +166,7 @@ class Projects(InfoBase):
 
 #-------------------------------------------------------------------------------
 class Config(InfoBase):
-    """ Evaluates currect context's config for a particular category. The 'override'
+    """ Evaluates current context's config for a particular category. The 'override'
     option can be used to enumerate platform-specific config sets."""
     category = unrealcmd.Arg(str, "The ini category to load")
     override = unrealcmd.Opt("", "Alternative config set to enumerate (e.g. 'WinGDK')")

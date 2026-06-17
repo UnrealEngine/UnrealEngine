@@ -4,26 +4,20 @@
 
 #include "Containers/StringFwd.h"
 #include "Containers/StringView.h"
-#include "Containers/UnrealString.h"
-#include "HAL/Platform.h"
-#include "HAL/PlatformString.h"
 #include "HAL/UnrealMemory.h"
 #include "Memory/MemoryFwd.h"
 #include "Memory/MemoryView.h"
 #include "Misc/AssertionMacros.h"
-#include "Serialization/Archive.h"
 #include "String/BytesToHex.h"
 #include "String/HexToBytes.h"
 #include "Templates/TypeCompatibleBytes.h"
 
 class FArchive;
-class FCompositeBuffer;
-template <typename CharType> class TStringBuilderBase;
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 /** Stores a BLAKE3 hash. */
-struct FBlake3Hash
+struct alignas(uint32) FBlake3Hash
 {
 public:
 	using ByteArray = uint8[32];
@@ -70,11 +64,7 @@ public:
 		return FMemory::Memcmp(GetBytes(), B.GetBytes(), sizeof(decltype(GetBytes()))) < 0;
 	}
 
-	friend inline FArchive& operator<<(FArchive& Ar, FBlake3Hash& Value)
-	{
-		Ar.Serialize(Value.GetBytes(), sizeof(decltype(Value.GetBytes())));
-		return Ar;
-	}
+	friend CORE_API FArchive& operator<<(FArchive& Ar, FBlake3Hash& Value);
 
 	friend inline uint32 GetTypeHash(const FBlake3Hash& Value)
 	{
@@ -82,7 +72,7 @@ public:
 	}
 
 private:
-	alignas(uint32) ByteArray Hash{};
+	ByteArray Hash{};
 };
 
 inline const FBlake3Hash FBlake3Hash::Zero;
@@ -183,5 +173,22 @@ inline void LexFromString(FBlake3Hash& OutHash, const TCHAR* Buffer)
 	OutHash = FBlake3Hash(Buffer);
 }
 
+/** Construct a hash from a 64-character hex string. */
+template <typename CharType>
+inline bool TryLexFromString(FBlake3Hash& OutHash, TStringView<CharType> String)
+{
+	if (String.Len() == sizeof(FBlake3Hash) * 2)
+	{
+		OutHash = FBlake3Hash(String);
+		return true;
+	}
+	return false;
+}
+
 /** Convert a hash to a 64-character hex string. */
 [[nodiscard]] CORE_API FString LexToString(const FBlake3Hash& Hash);
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
+#include "Containers/UnrealString.h"
+#include "Serialization/Archive.h"
+#endif

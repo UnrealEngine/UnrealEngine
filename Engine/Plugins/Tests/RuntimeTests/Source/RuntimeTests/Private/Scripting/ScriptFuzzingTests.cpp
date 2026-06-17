@@ -16,7 +16,7 @@ UObject* CreateFuzzingHostObject(UWorld* World, UClass* DesiredClass, TArray<UOb
 		{
 			if (DesiredClass->HasAnyClassFlags(CLASS_NotPlaceable))
 			{
-				UE_LOG(LogTemp, Warning, TEXT("Cannot fuzz non-static methods in %s%s as it is marked NotPlaceable"), DesiredClass->GetPrefixCPP(), *DesiredClass->GetName());
+				UE_LOGF(LogTemp, Warning, "Cannot fuzz non-static methods in %ls%ls as it is marked NotPlaceable", DesiredClass->GetPrefixCPP(), *DesiredClass->GetName());
 			}
 			else
 			{
@@ -42,7 +42,7 @@ UObject* CreateFuzzingHostObject(UWorld* World, UClass* DesiredClass, TArray<UOb
 
 			if ((DesiredWithin != nullptr) && !Outer->GetClass()->IsChildOf(DesiredWithin))
 			{
-				UE_LOG(LogTemp, Log, TEXT("%s%s has a desired class within of %s"), DesiredClass->GetPrefixCPP(), *DesiredClass->GetName(), *DesiredWithin->GetName());
+				UE_LOGF(LogTemp, Log, "%ls%ls has a desired class within of %ls", DesiredClass->GetPrefixCPP(), *DesiredClass->GetName(), *DesiredWithin->GetName());
 				Outer = CreateFuzzingHostObject(World, DesiredWithin, /*inout*/ CreatedHosts);
 			}
 
@@ -52,13 +52,13 @@ UObject* CreateFuzzingHostObject(UWorld* World, UClass* DesiredClass, TArray<UOb
 			}
 			else
 			{
-				UE_LOG(LogTemp, Warning, TEXT("Cannot fuzz non-static methods in %s%s, was unable to create an appropriate outer to satisify a ClassWithin constraint"), DesiredClass->GetPrefixCPP(), *DesiredClass->GetName());
+				UE_LOGF(LogTemp, Warning, "Cannot fuzz non-static methods in %ls%ls, was unable to create an appropriate outer to satisify a ClassWithin constraint", DesiredClass->GetPrefixCPP(), *DesiredClass->GetName());
 			}
 		}
 	}
 	else
 	{
-		UE_LOG(LogTemp, Warning, TEXT("Cannot fuzz non-static methods in %s%s as it is marked Abstract; we might be able to in derived classes"), DesiredClass->GetPrefixCPP(), *DesiredClass->GetName());
+		UE_LOGF(LogTemp, Warning, "Cannot fuzz non-static methods in %ls%ls as it is marked Abstract; we might be able to in derived classes", DesiredClass->GetPrefixCPP(), *DesiredClass->GetName());
 	}
 
 	if (Result != nullptr)
@@ -151,7 +151,7 @@ FAutoConsoleCommandWithWorldAndArgs GScriptFuzzingCommand(
 						
 						if (TestInstance != nullptr)
 						{
-							UE_LOG(LogTemp, Log, TEXT("Fuzzing %s%s::%s() on %s"), TestClass->GetPrefixCPP(), *TestClass->GetName(), *Function->GetName(), *TestInstance->GetName());
+							UE_LOGF(LogTemp, Log, "Fuzzing %ls%ls::%ls() on %ls", TestClass->GetPrefixCPP(), *TestClass->GetName(), *Function->GetName(), *TestInstance->GetName());
 
 							// Build a permutation matrix
 							//@TODO: Do that, right now we're just testing all empty values
@@ -172,7 +172,7 @@ FAutoConsoleCommandWithWorldAndArgs GScriptFuzzingCommand(
 
 				if (NumFunctionsWeFailedToFuzzDueToNoObject > 0)
 				{
-					UE_LOG(LogTemp, Warning, TEXT("Failed to fuzz %d non-static functions on %s%s because we could not make an object to test it on"), NumFunctionsWeFailedToFuzzDueToNoObject, TestClass->GetPrefixCPP(), *TestClass->GetName());
+					UE_LOGF(LogTemp, Warning, "Failed to fuzz %d non-static functions on %ls%ls because we could not make an object to test it on", NumFunctionsWeFailedToFuzzDueToNoObject, TestClass->GetPrefixCPP(), *TestClass->GetName());
 				}
 
 				// Tear down the created instance

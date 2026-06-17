@@ -65,6 +65,16 @@ class FNullInstallBundleManager final : public IInstallBundleManager
 		return MakeValue(FInstallBundleCombinedInstallState());
 	}
 
+	virtual EInstallBundleResult GetAllMountedBundles(TArray<FName>& OutBundleNames) const override
+	{
+		return EInstallBundleResult::OK;
+	}
+
+	virtual EInstallBundleResult GetAllBundlesWithState(EInstallBundleInstallState InstallState, TArray<FName>& OutBundleNames) const override
+	{
+		return EInstallBundleResult::OK;
+	}
+
 	virtual void CancelAllGetInstallStateRequestsForTag(FName RequestTag) override
 	{
 	}
@@ -130,12 +140,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	virtual void ResumeUpdateContent(TArrayView<const FName> BundleNames) override
 	{
-
 	}
 
 	virtual void RequestPausedBundleCallback() override
 	{
-
 	}
 
 	virtual TOptional<FInstallBundleProgress> GetBundleProgress(FName BundleName) const override
@@ -147,15 +155,22 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 		return EInstallBundleRequestFlags::None;
 	}
+
 	virtual void UpdateContentRequestFlags(TArrayView<const FName> BundleNames, EInstallBundleRequestFlags AddFlags, EInstallBundleRequestFlags RemoveFlags) override
 	{
 	}
+
 	virtual void SetCellularPreference(int32 Value) override
 	{
 	}
 
+	virtual void SetLimitedDataPreference(int32 Value) override
+	{
+	}
+
 	virtual void SetCacheSize(FName CacheName, uint64 CacheSize) override
-	{}
+	{
+	}
 
 	virtual bool SupportsEarlyStartupPatching() const override
 	{

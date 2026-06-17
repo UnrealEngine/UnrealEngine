@@ -294,7 +294,7 @@ void SAvaRundownPagePreview::HandleCheckerboardActionExecute() const
 	UAvaRundownEditorSettings* RundownEditorSettings = UAvaRundownEditorSettings::GetMutable();
 	if (!RundownEditorSettings)
 	{
-		UE_LOG(LogAvaRundown, Error, TEXT("Failed to retrieve Rundown Editor Settings."));
+		UE_LOGF(LogAvaRundown, Error, "Failed to retrieve Rundown Editor Settings.");
 		return;
 	}
 	
@@ -316,7 +316,7 @@ void SAvaRundownPagePreview::HandleCheckerboardActionExecute() const
 			FSlateNotificationManager::Get().AddNotification(Info);
 
 			// Also output to logs.
-			UE_LOG(LogAvaRundown, Warning, TEXT("%s"), *NotificationText.ToString());
+			UE_LOGF(LogAvaRundown, Warning, "%ls", *NotificationText.ToString());
 		}
 	}
 }

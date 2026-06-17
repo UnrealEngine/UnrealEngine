@@ -11,6 +11,8 @@
 #include "Render/Presentation/IDisplayClusterPresentation.h"
 #include "RendererInterface.h"
 
+#include "ID3D11DynamicRHI.h"
+#include "ID3D12DynamicRHI.h"
 
 #pragma warning(push)
 #pragma warning (disable : 4005) 	// Disable macro redefinition warning for compatibility with Windows SDK 8+
@@ -47,23 +49,29 @@ FNvidiaSyncWatchdog::~FNvidiaSyncWatchdog()
 
 void FNvidiaSyncWatchdog::OnCustomPresentCreated()
 {
-	D3DDevice = static_cast<IUnknown*>(GDynamicRHI->RHIGetNativeDevice());
+	D3DDevice = nullptr;
+	switch (RHIGetInterfaceType())
+	{
+	case ERHIInterfaceType::D3D11: D3DDevice = GetID3D11DynamicRHI()->RHIGetDevice(); break;
+	case ERHIInterfaceType::D3D12: D3DDevice = GetID3D12DynamicRHI()->RHIGetDevice_NoMGPU(); break;
+	}
+
 	if (D3DDevice)
 	{
-		UE_LOG(LogDisplayClusterStageMonitoring, VeryVerbose, TEXT("Nvidia Sync watchdog active"));
+		UE_LOGF(LogDisplayClusterStageMonitoring, VeryVerbose, "Nvidia Sync watchdog active");
 		IDisplayCluster::Get().GetCallbacks().OnDisplayClusterPresentationPreSynchronization_RHIThread().AddRaw(this, &FNvidiaSyncWatchdog::OnPresentationPreSynchronization_RHIThread);
 		IDisplayCluster::Get().GetCallbacks().OnDisplayClusterPresentationPostSynchronization_RHIThread().AddRaw(this, &FNvidiaSyncWatchdog::OnPresentationPostSynchronization_RHIThread);
 	}
 }
 
-void FNvidiaSyncWatchdog::OnPresentationPreSynchronization_RHIThread()
+void FNvidiaSyncWatchdog::OnPresentationPreSynchronization_RHIThread(FRHIViewport* Viewport)
 {
 	const uint64 PreSyncCycles = FPlatformTime::Cycles64();
 	LastPreSyncDeltaCycles = PreSyncCycles - LastPreSyncCycles;
 	LastPreSyncCycles = PreSyncCycles;
 }
 
-void FNvidiaSyncWatchdog::OnPresentationPostSynchronization_RHIThread()
+void FNvidiaSyncWatchdog::OnPresentationPostSynchronization_RHIThread(FRHIViewport* Viewport)
 {
 #if WITH_NVAPI
 	const uint64 PostSyncCycles = FPlatformTime::Cycles64();
@@ -79,7 +87,7 @@ void FNvidiaSyncWatchdog::OnPresentationPostSynchronization_RHIThread()
 			const FQueryFrameCounterResult FutureResult = AsyncFrameCountFuture.Get();
 			if (FutureResult.QueryResult != NVAPI_OK)
 			{
-				UE_LOG(LogDisplayClusterStageMonitoring, Verbose, TEXT("Couldn't query frame count from nvapi, error code 0x%x"), FutureResult.QueryResult);
+				UE_LOGF(LogDisplayClusterStageMonitoring, Verbose, "Couldn't query frame count from nvapi, error code 0x%x", FutureResult.QueryResult);
 				PreviousFrameCount.Reset();
 			}
 			else
@@ -98,7 +106,7 @@ void FNvidiaSyncWatchdog::OnPresentationPostSynchronization_RHIThread()
 						const float SynchronizationTimeMS = FPlatformTime::ToMilliseconds64(PostSyncCycles - LastPreSyncCycles);
 						const int32 MissedFrames = DeltaFrame - 1;
 
-						UE_LOG(LogDisplayClusterStageMonitoring, Verbose, TEXT("Missed '%d' frames. Last frame took '%0.5f' ms and waited '%0.5f' for the hardware sync"), MissedFrames, LastFrameTimeMS, SynchronizationTimeMS);
+						UE_LOGF(LogDisplayClusterStageMonitoring, Verbose, "Missed '%d' frames. Last frame took '%0.5f' ms and waited '%0.5f' for the hardware sync", MissedFrames, LastFrameTimeMS, SynchronizationTimeMS);
 						AsyncTask(ENamedThreads::GameThread, [MissedFrames, LastFrameTimeMS, SynchronizationTimeMS]()
 						{
 							IStageDataProvider::SendMessage<FNvidiaSyncEvent>(EStageMessageFlags::Reliable, MissedFrames, LastFrameTimeMS, SynchronizationTimeMS);
@@ -111,7 +119,7 @@ void FNvidiaSyncWatchdog::OnPresentationPostSynchronization_RHIThread()
 		}
 		else
 		{
-			UE_LOG(LogDisplayClusterStageMonitoring, Warning, TEXT("Could not completed query of NvAPI frame counter inside a frame"));
+			UE_LOGF(LogDisplayClusterStageMonitoring, Warning, "Could not completed query of NvAPI frame counter inside a frame");
 		}
 	}
 
@@ -125,7 +133,7 @@ void FNvidiaSyncWatchdog::OnPresentationPostSynchronization_RHIThread()
 		const float KickTaskToCompletionMilliseconds = FPlatformTime::ToMilliseconds64(FPlatformTime::Cycles64() - PreAsyncTaskCycles);
 		if (Result.QueryResult == NVAPI_OK)
 		{
-			UE_LOG(LogDisplayClusterStageMonitoring, VeryVerbose, TEXT("New NvAPI FrameCount = '%d'. Took %0.6fms to complete"), Result.FrameCount, KickTaskToCompletionMilliseconds);
+			UE_LOGF(LogDisplayClusterStageMonitoring, VeryVerbose, "New NvAPI FrameCount = '%d'. Took %0.6fms to complete", Result.FrameCount, KickTaskToCompletionMilliseconds);
 		}
 
 		return Result;

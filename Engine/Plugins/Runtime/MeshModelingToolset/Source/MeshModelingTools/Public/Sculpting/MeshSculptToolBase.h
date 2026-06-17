@@ -204,8 +204,12 @@ public:
 	bool bPropertySetEnabled = true;
 
 	/** Toggle whether Work Plane Positioning Gizmo is visible */
-	UPROPERTY(EditAnywhere, Category = TargetPlane, meta = (HideEditConditionToggle, EditCondition = "bPropertySetEnabled == true"))
+	UPROPERTY(EditAnywhere, Category = TargetPlane, meta = (HideEditConditionToggle, EditCondition = "bPropertySetEnabled == true", ModelingQuickSettings))
 	bool bShowGizmo = true;
+
+	/** Toggle whether Work Plane is visible */
+	UPROPERTY(EditAnywhere, Category = TargetPlane)
+	bool bShowPlane = true;
 
 	UPROPERTY(EditAnywhere, Category = TargetPlane, AdvancedDisplay, meta = (HideEditConditionToggle, EditCondition = "bPropertySetEnabled == true"))
 	FVector Position = FVector::ZeroVector;
@@ -325,12 +329,15 @@ protected:
 
 	// For any subclass where this returns false, BrushProperties will not be automatically saved/restored, so the class won't use BrushProperties changes made in other tools.
 	virtual bool SharesBrushPropertiesChanges() const { return true; }
+	
+	// Should be overriden by subclasses so that settings are not shared across this tool and subclasses.
+	UE_API virtual FString GetPropertyCacheIdentifier() const;
 
 
 	/**
 	 * Subclass calls this to set up editing component
 	 */
-	UE_API void InitializeSculptMeshComponent(UBaseDynamicMeshComponent* Component, AActor* Actor);
+	UE_API virtual void InitializeSculptMeshComponent(UBaseDynamicMeshComponent* Component, AActor* Actor);
 
 
 	/**
@@ -468,6 +475,7 @@ protected:
 	FFrame3d LastBrushFrameWorld;
 	FFrame3d LastBrushFrameLocal;
 	int32 LastBrushTriangleID = IndexConstants::InvalidID;
+	double MinimumBrushAdaptiveSizeRatio = 0.01;
 
 	const FFrame3d& GetBrushFrameWorld() const { return LastBrushFrameWorld; }
 	const FFrame3d& GetBrushFrameLocal() const { return LastBrushFrameLocal; }

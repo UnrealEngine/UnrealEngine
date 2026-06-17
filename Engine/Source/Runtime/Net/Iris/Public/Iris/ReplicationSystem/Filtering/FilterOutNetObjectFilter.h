@@ -25,9 +25,9 @@ protected:
 	// UNetObjectFilter interface
 	virtual void OnInit(const FNetObjectFilterInitParams&) override {}
 	virtual void OnDeinit() override {}
-	virtual void OnMaxInternalNetRefIndexIncreased(uint32 NewMaxInternalIndex) override {}
-	virtual bool AddObject(uint32 ObjectIndex, FNetObjectFilterAddObjectParams&) override { return true; }
-	virtual void RemoveObject(uint32 ObjectIndex, const FNetObjectFilteringInfo&) override {}
+	virtual void OnMaxInternalNetRefIndexIncreased(UE::Net::FInternalNetRefIndex NewMaxInternalIndex) override {}
+	virtual bool AddObject(UE::Net::FInternalNetRefIndex ObjectIndex, FNetObjectFilterAddObjectParams&) override { return true; }
+	virtual void RemoveObject(UE::Net::FInternalNetRefIndex ObjectIndex, const FNetObjectFilteringInfo&) override {}
 
 	IRISCORE_API virtual void Filter(FNetObjectFilteringParams&) override;
 };

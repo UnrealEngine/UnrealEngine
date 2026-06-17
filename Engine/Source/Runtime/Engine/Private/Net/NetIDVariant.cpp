@@ -95,7 +95,7 @@ FArchive& operator<<(FArchive& Ar, FNetIDVariant& NetID)
 		else
 		{
 			// Invalid TypeIndex
-			UE_LOG(LogNet, Warning, TEXT("Unknown TypeIndex %u reading an FNetIDVariant."), TypeIndex);
+			UE_LOGF(LogNet, Warning, "Unknown TypeIndex %u reading an FNetIDVariant.", TypeIndex);
 			Ar.SetError();
 		}
 	}
@@ -113,7 +113,7 @@ FString FNetIDVariant::ToString() const
 	{
 		return Variant.Get<FNetRefHandle>().ToString();
 	}
-	return FString(TEXT("Invalid"));
+	return FString("Invalid");
 }
 
 }

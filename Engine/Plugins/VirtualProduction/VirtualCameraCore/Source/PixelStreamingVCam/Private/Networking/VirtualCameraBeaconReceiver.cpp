@@ -49,7 +49,7 @@ namespace UE::PixelStreamingVCam
 		FIPv4Address DiscoveryAddress;
 		if (!FIPv4Address::Parse(Settings.DiscoveryEndpoint, DiscoveryAddress))
 		{
-			UE_LOG(LogPixelStreamingVCam, Error, TEXT("Failed to parse VCAM discovery endpoint address \"%s\""), *Settings.DiscoveryEndpoint);
+			UE_LOGF(LogPixelStreamingVCam, Error, "Failed to parse VCAM discovery endpoint address \"%ls\"", *Settings.DiscoveryEndpoint);
 			return false;
 		}
 

@@ -32,7 +32,7 @@ public:
 	BACKGROUNDHTTP_API virtual void AddRequest(const FBackgroundHttpRequestPtr Request) override;
 	BACKGROUNDHTTP_API virtual void RemoveRequest(const FBackgroundHttpRequestPtr Request) override;
 
-	BACKGROUNDHTTP_API virtual void Initialize() override;
+	BACKGROUNDHTTP_API virtual void Initialize(bool bClearPreExistingRequestsAtStartup) override;
 	BACKGROUNDHTTP_API virtual void Shutdown() override;
 
 	BACKGROUNDHTTP_API virtual void DeleteAllTemporaryFiles() override;
@@ -41,10 +41,12 @@ public:
 	BACKGROUNDHTTP_API virtual void SetMaxActiveDownloads(int MaxActiveDownloads) override;
 
 	
-	BACKGROUNDHTTP_API virtual FString GetTempFileLocationForURL(const FString& URL) override;
+	BACKGROUNDHTTP_API virtual FString GetTempFileLocationForURL(const FString& URL, const FString& RequestID) override;
 	
 	BACKGROUNDHTTP_API virtual void CleanUpDataAfterCompletingRequest(const FBackgroundHttpRequestPtr Request) override;
-	virtual void SetCellularPreference(int32 Value) override {}
+
+	BACKGROUNDHTTP_API virtual void SetCellularPreference(int32 Value) override;
+	BACKGROUNDHTTP_API virtual void SetLimitedDataPreference(int32 Value) override;
 	
 	//FTSTickerObjectBase implementation
 	BACKGROUNDHTTP_API virtual bool Tick(float DeltaTime) override;
@@ -76,7 +78,10 @@ protected:
 	//Gets our FileHashHelper to compute temp file mappings
 	virtual BackgroundHttpFileHashHelperRef GetFileHashHelper(){ return FileHashHelper; }
 	virtual const BackgroundHttpFileHashHelperRef GetFileHashHelper() const { return FileHashHelper; }
-	
+
+	// Returns number of deleted files
+	BACKGROUNDHTTP_API virtual int DeleteAllTemporaryFiles(bool Recursively, const TCHAR* FileExtension);
+
 protected:
 	/** List of Background Http requests that we have called AddRequest on, but have not yet started due to platform active download limits **/
 	TArray<FBackgroundHttpRequestPtr> PendingStartRequests;
@@ -84,7 +89,7 @@ protected:
 
 	/** List of Background Http requests that are actively being processed **/
 	TArray<FBackgroundHttpRequestPtr> ActiveRequests;
-	FRWLock ActiveRequestLock;
+	mutable FRWLock ActiveRequestLock;
 
 	/** Count of how many requests we have active **/
 	volatile int NumCurrentlyActiveRequests;

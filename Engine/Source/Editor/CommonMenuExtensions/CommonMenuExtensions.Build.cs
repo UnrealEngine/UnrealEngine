@@ -2,6 +2,7 @@
 
 using UnrealBuildTool;
 
+[SupportedTargetTypes(TargetType.Editor, TargetType.Program)]
 public class CommonMenuExtensions : ModuleRules
 {
 	// TODO: Is this a minimal enough list?

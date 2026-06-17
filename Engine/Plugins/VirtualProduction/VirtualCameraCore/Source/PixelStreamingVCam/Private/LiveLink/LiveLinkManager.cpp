@@ -55,7 +55,7 @@ namespace UE::PixelStreamingVCam
 		}
 		else
 		{
-			UE_LOG(LogPixelStreamingVCam, Error, TEXT("Session %s has not registered any Live Link subject!"), *Session.GetPathName());
+			UE_LOGF(LogPixelStreamingVCam, Error, "Session %ls has not registered any Live Link subject!", *Session.GetPathName());
 		}
 	}
 
@@ -64,7 +64,7 @@ namespace UE::PixelStreamingVCam
 		IModularFeatures& ModularFeatures = IModularFeatures::Get();
 		if (!ModularFeatures.IsModularFeatureAvailable(ILiveLinkClient::ModularFeatureName))
 		{
-			UE_LOG(LogPixelStreamingVCam, Warning, TEXT("Live Link is not enabled."))
+			UE_LOGF(LogPixelStreamingVCam, Warning, "Live Link is not enabled.")
 			return nullptr;
 		}
 		ILiveLinkClient* LiveLinkClient = &ModularFeatures.GetModularFeature<ILiveLinkClient>(ILiveLinkClient::ModularFeatureName);

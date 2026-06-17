@@ -7,12 +7,26 @@
 
 class ILauncherProfileManager;
 class ILauncherProfileWizard;
+struct FCommandDesc;
 
 /** Type definition for shared pointers to instances of ILauncherProfileManager. */
 typedef TSharedPtr<class ILauncherProfileManager> ILauncherProfileManagerPtr;
 
 /** Type definition for shared references to instances of ILauncherProfileManager. */
 typedef TSharedRef<class ILauncherProfileManager> ILauncherProfileManagerRef;
+
+/** Parameters for customizing a UAT command via a callback */
+struct FUATCommandPostProcessParameters
+{
+	bool bShouldBeSkipped;
+
+	const ILauncherProfileRef Profile;
+	const ILauncherProfileUATCommandRef UATCommand;
+	FString& UATCommandLine;
+	
+	TArray<FCommandDesc>& Commands;
+	FString& CommandStart;
+};
 
 
 /**
@@ -53,9 +67,9 @@ DECLARE_MULTICAST_DELEGATE(FOnLauncherProfileManagerProjectChanged);
 /**
  * Declares a delegate to be invoked to post-process a command line before launching
  *
- * The first parameter is the profile that is being launched, the second parameter is the command line to modify.
+ * The first parameter is the profile that is being launched, the second parameter is the build target type (or 'unknown' for global arguments), and the third parameter is the command line to modify.
  */
-DECLARE_MULTICAST_DELEGATE_TwoParams(FOnLauncherProfilePostProcessCommandLine, const ILauncherProfileRef&, FString& );
+DECLARE_MULTICAST_DELEGATE_ThreeParams(FOnLauncherProfilePostProcessCommandLine, const ILauncherProfileRef&, EBuildTargetType, FString& );
 
 /**
  * Declares a delegate to be invoked to post-process a command line before launching and automated test
@@ -63,6 +77,11 @@ DECLARE_MULTICAST_DELEGATE_TwoParams(FOnLauncherProfilePostProcessCommandLine, c
  * The first parameter is the automated test, the second is the profile that is being launched, the third parameter is the command line to modify.
  */
 DECLARE_MULTICAST_DELEGATE_ThreeParams(FOnLauncherProfilePostProcessAutomatedTestCommandLine, const ILauncherProfileAutomatedTestRef&, const ILauncherProfileRef&, FString& );
+
+/**
+ * Declares a delegate to be invoked to post-process a command line before launching a UAT command
+ */
+DECLARE_MULTICAST_DELEGATE_OneParam(FOnLauncherProfilePostProcessUATCommandLine, FUATCommandPostProcessParameters& );
 
 
 /** Type definition for shared references to instances of ILauncherProfile. */
@@ -96,7 +115,7 @@ public:
 
 public:
 	/** Virtual destructor. */
-	virtual ~ILauncherProfileWizard( ) { }
+	virtual ~ILauncherProfileWizard( ) = default;
 };
 
 /**
@@ -150,7 +169,7 @@ public:
 	virtual void RemoveDeviceGroup( const ILauncherDeviceGroupRef& DeviceGroup ) = 0;
 
 	/** Saves all the device groups to a config file */
-	virtual void SaveDeviceGroups() = 0;
+	virtual void SaveDeviceGroups( bool bTrimUnused = false ) = 0;
 
 public:
 
@@ -241,6 +260,7 @@ public:
 	 * @return The loaded profile, or nullptr if loading failed.
 	 * @see AddProfile, SaveProfile
 	 */
+	UE_DEPRECATED(5.8, "Please use LoadJSONProfile")
 	virtual ILauncherProfilePtr LoadProfile( FArchive& Archive ) = 0;
 
 	/**
@@ -268,6 +288,7 @@ public:
 	 * @param Archive The archive to save to.
 	 * @see LoadProfile
 	 */
+	UE_DEPRECATED(5.8, "Please use SaveJSONProfile")
 	virtual bool SaveProfile(const ILauncherProfileRef& Profile) = 0;
 
 	/**
@@ -374,7 +395,8 @@ public:
 	 * Return a list of all build build targets for the current project that need to be specified explicitly via -target=
 	 * If a build target isn't in the list, it does not need to be specified (and BuildTarget can be an empty string)
 	 */
-	virtual const TArray<FString>& GetAllExplicitBuildTargetNames() const = 0;
+	UE_DEPRECATED(5.8, "this was only used for the legacy project launcher")
+	virtual const TArray<FString> GetAllExplicitBuildTargetNames() const = 0;
 
 public:
 
@@ -429,8 +451,15 @@ public:
 	 */
 	virtual FOnLauncherProfilePostProcessAutomatedTestCommandLine& OnPostProcessAutomatedTestCommandLine( ) = 0;
 
+	/**
+	 * Returns a delegate that is invoked to post-process the command line before a UAT command is launched
+	 * 
+	 * @return The delegate.
+	 */
+	virtual FOnLauncherProfilePostProcessUATCommandLine& OnPostProcessUATCommandLine( ) = 0;
+
 public:
 
 	/** Virtual destructor. */
-	virtual ~ILauncherProfileManager( ) { }
+	virtual ~ILauncherProfileManager( ) = default;
 };

@@ -2,12 +2,14 @@
 
 #include "Passes/CompositeCorePassFXAAProxy.h"
 
+#include "PixelShaderUtils.h"
 #include "RenderGraphBuilder.h"
 #include "RenderGraphUtils.h"
 #include "SceneView.h"
 #include "ScreenPass.h"
 #include "PostProcess/PostProcessAA.h"
 #include "PostProcess/PostProcessMaterialInputs.h"
+#include "ProfilingDebugging/RealtimeGPUProfiler.h"
 
 DECLARE_GPU_STAT_NAMED(FCompositeCoreFXAA, TEXT("CompositeCore.FXAA"));
 DECLARE_GPU_STAT_NAMED(FCompositeCoreDisplayTransform, TEXT("CompositeCore.DisplayTransform"));
@@ -18,9 +20,8 @@ class FCompositeCoreDisplayTransformShader : public FGlobalShader
 	SHADER_USE_PARAMETER_STRUCT(FCompositeCoreDisplayTransformShader, FGlobalShader);
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
-		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, InputTexture)
-		SHADER_PARAMETER_SAMPLER(SamplerState, InputSampler)
-		SHADER_PARAMETER(FIntPoint, Dimensions)
+		SHADER_PARAMETER_STRUCT(FScreenPassTextureInput, Input)
+		SHADER_PARAMETER(FScreenTransform, SvPositionToInputTextureUV)
 		SHADER_PARAMETER(uint32, bIsForward)
 		SHADER_PARAMETER(float, Gamma)
 		SHADER_PARAMETER(float, InvGamma)
@@ -38,7 +39,6 @@ namespace UE
 			FScreenPassTexture AddDisplayTransformPass(FRDGBuilder& GraphBuilder, const FScreenPassViewInfo ViewInfo, const FScreenPassTexture& Input, const FScreenPassRenderTarget& OverrideOutput, bool bIsForward, float InGamma)
 			{
 				RDG_EVENT_SCOPE_STAT(GraphBuilder, FCompositeCoreDisplayTransform, "CompositeCore.DisplayTransform");
-				RDG_GPU_STAT_SCOPE(GraphBuilder, FCompositeCoreDisplayTransform);
 
 				FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(ViewInfo.FeatureLevel);
 
@@ -48,31 +48,31 @@ namespace UE
 				{
 					FRDGTextureDesc OutputDesc = Input.Texture->Desc;
 					OutputDesc.Flags |= TexCreate_RenderTargetable;
-					OutputDesc.Format = FSceneTexturesConfig::Get().ColorFormat;
+					OutputDesc.Format = FCompositeCorePassProxy::GetSceneColorFormatChecked();
+					OutputDesc.Extent = Input.ViewRect.Size();
 
-					Output = FScreenPassRenderTarget(GraphBuilder.CreateTexture(OutputDesc, TEXT("FXAACompositePass")), ERenderTargetLoadAction::ENoAction);
+					const FIntRect ZeroBasedViewRect(FIntPoint::ZeroValue, Input.ViewRect.Size());
+					Output = FScreenPassRenderTarget(GraphBuilder.CreateTexture(OutputDesc, TEXT("FXAACompositePass")), ZeroBasedViewRect, ERenderTargetLoadAction::ENoAction);
 				}
 
-				FScreenPassTextureViewport Viewport = FScreenPassTextureViewport(Output);
-
 				FCompositeCoreDisplayTransformShader::FParameters* Parameters = GraphBuilder.AllocParameters<FCompositeCoreDisplayTransformShader::FParameters>();
-				Parameters->InputTexture = Input.Texture;
-				Parameters->InputSampler = TStaticSamplerState<>::GetRHI();
+				Parameters->Input = GetScreenPassTextureInput(Input, TStaticSamplerState<>::GetRHI());
+				Parameters->SvPositionToInputTextureUV = (
+					FScreenTransform::ChangeTextureBasisFromTo(FScreenPassTextureViewport(Output), FScreenTransform::ETextureBasis::TexelPosition, FScreenTransform::ETextureBasis::ViewportUV) *
+					FScreenTransform::ChangeTextureBasisFromTo(FScreenPassTextureViewport(Input), FScreenTransform::ETextureBasis::ViewportUV, FScreenTransform::ETextureBasis::TextureUV));
 				Parameters->bIsForward = bIsForward;
 				Parameters->Gamma = InGamma;
-				Parameters->InvGamma = 1.0f / InGamma;
-				Parameters->bIsForward = bIsForward;
+				Parameters->InvGamma = FMath::SafeDivide(1.0f, InGamma);
 				Parameters->RenderTargets[0] = Output.GetRenderTargetBinding();
 
 				TShaderMapRef<FCompositeCoreDisplayTransformShader> PixelShader(GlobalShaderMap);
-				AddDrawScreenPass(
+				FPixelShaderUtils::AddFullscreenPass(
 					GraphBuilder,
-					RDG_EVENT_NAME("Composite.DisplayTransform (%dx%d)", Viewport.Extent.X, Viewport.Extent.Y),
-					ViewInfo,
-					Viewport,
-					Viewport,
+					GlobalShaderMap,
+					RDG_EVENT_NAME("Composite.DisplayTransform (%dx%d)", Output.ViewRect.Width(), Output.ViewRect.Height()),
 					PixelShader,
-					Parameters
+					Parameters,
+					Output.ViewRect
 				);
 
 				return Output;
@@ -82,15 +82,15 @@ namespace UE
 		FPassTexture FFXAAPassProxy::Add(FRDGBuilder& GraphBuilder, const FSceneView& InView, const FPassInputArray& Inputs, const FPassContext& PassContext) const
 		{
 			RDG_EVENT_SCOPE_STAT(GraphBuilder, FCompositeCoreFXAA, "CompositeCore.FXAA");
-			RDG_GPU_STAT_SCOPE(GraphBuilder, FCompositeCoreFXAA);
 
 			check(ValidateInputs(Inputs));
 
 			FScreenPassTexture Input = Inputs[0].Texture;
 			FResourceMetadata Metadata = Inputs[0].Metadata;
 			const bool bLinearSourceColors = (Metadata.Encoding == EEncoding::Linear);
+			const bool bApplyDisplayTransform = bLinearSourceColors && bDisplayTransform;
 
-			if (bLinearSourceColors)
+			if (bApplyDisplayTransform)
 			{
 				// We tonemap & encode the result so that FXAA can operate on perceptual colors
 				constexpr bool bIsForward = true;
@@ -104,14 +104,16 @@ namespace UE
 			FFXAAInputs FXAAInputs{};
 			FXAAInputs.SceneColor = Input;
 			FXAAInputs.Quality = static_cast<EFXAAQuality>(FMath::Clamp(Quality, 0, static_cast<int32>(EFXAAQuality::MAX) - 1));
-			if (!bLinearSourceColors)
+			if (!bApplyDisplayTransform)
 			{
-				FXAAInputs.OverrideOutput = Inputs.OverrideOutput;
+				FXAAInputs.OverrideOutput = Inputs.OverrideOutput.IsValid()
+					? Inputs.OverrideOutput
+					: CreateOutputRenderTarget(GraphBuilder, InView, PassContext.OutputViewRect, Input.Texture->Desc, TEXT("CompositeCorePassFXAA"));
 			}
 
 			FScreenPassTexture Output = AddFXAAPass(GraphBuilder, InView, FXAAInputs);
 
-			if (bLinearSourceColors)
+			if (bApplyDisplayTransform)
 			{
 				// We decode and invert the tonemapping to obtain linear colors again.
 				constexpr bool bIsForward = false;
@@ -122,4 +124,3 @@ namespace UE
 		}
 	}
 }
-

@@ -4,6 +4,7 @@
 #include "UObject/UObjectGlobals.h"
 #include "UObject/Object.h"
 #include "Serialization/SerializedPropertyScope.h"
+#include "UObject/CoreRedirects.h"
 #include "UObject/ObjectRedirector.h"
 #include "UObject/UnrealType.h"
 #include "Serialization/ObjectAndNameAsStringProxyArchive.h"
@@ -78,11 +79,7 @@ FArchive& FArchiveUObject::SerializeObjectPtr(FArchive& Ar, FObjectPtr& Value)
 	// that the UObject* serialization codepath is going to overwrite it.  If for any reason it is not overwritten, the FObjectPtr
 	// will remain its initial value.  Note that the dummy value is chosen to represent an unaligned value that can't be a valid
 	// address for an object.
-	#if PLATFORM_64BITS
 	UObject* const DummyValue = (UObject* const)0xFFFF'FEFB'F123'4567;
-	#elif PLATFORM_32BITS
-	UObject* const DummyValue = (UObject* const)0xF123'4567;
-	#endif
 	UObject* Object = DummyValue;
 	if (!Ar.IsLoading())
 	{
@@ -147,7 +144,8 @@ FArchive& FArchiveUObject::SerializeWeakObjectPtr(FArchive& Ar, FWeakObjectPtr& 
 	
 		Ar << Object;
 	
-		if (Ar.IsLoading() || Ar.IsModifyingWeakAndStrongReferences())
+		// Only commit the value using the same checks that we have in map/set to align with rehashing, otherwise those containers can become inoperable and lead to crashes
+		if (Ar.IsLoading() || (Ar.IsModifyingWeakAndStrongReferences() && !Ar.IsSaving()))
 		{
 			Value = Object;
 		}
@@ -192,6 +190,32 @@ FArchive& FObjectAndNameAsStringProxyArchive::operator<<(UObject*& Obj)
 		if(!Obj && bLoadIfFindFails)
 		{
 			Obj = LoadObject<UObject>(nullptr, *LoadedString);
+		}
+
+		// Check for core redirections
+		if (!Obj && bResolveCoreRedirects)
+		{
+			const FCoreRedirectObjectName OldRedirectObjectName(LoadedString);
+
+			// We're matching the logic in FSoftObjectPath::FixupCoreRedirects
+			const bool bIsNative = FPackageName::IsScriptPackage(LoadedString);
+			const FCoreRedirectObjectName NewRedirectObjectName = FCoreRedirects::GetRedirectedName(
+				bIsNative ? ECoreRedirectFlags::Type_AllMask : ECoreRedirectFlags::Type_Object,
+				OldRedirectObjectName
+			);
+
+			if (NewRedirectObjectName != OldRedirectObjectName)
+			{
+				// look up the redirected object by fully qualified pathname
+				LoadedString = NewRedirectObjectName.ToString();
+				Obj = FindObject<UObject>(nullptr, *LoadedString, EFindObjectFlags::None);
+
+				// If we couldn't find it, and we want to load it, do that
+				if (!Obj && bLoadIfFindFails)
+				{
+					Obj = LoadObject<UObject>(nullptr, *LoadedString);
+				}
+			}
 		}
 
 		if (bResolveRedirectors && Obj && Obj->IsA(UObjectRedirector::StaticClass()))
@@ -318,6 +342,17 @@ void FArchiveReplaceObjectRefBase::SerializeObject(UObject* ObjectToSerialize)
 				Ar << InObject;
 			}
 		}
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+		virtual void HandleVCellReference(Verse::VCell* InCell, const UObject* InReferencingObject, const FProperty* InReferencingProperty) override
+		{
+			if (bAllowReferenceElimination)
+			{
+				FProperty* NewSerializedProperty = const_cast<FProperty*>(InReferencingProperty);
+				FSerializedPropertyScope SerializedPropertyScope(Ar, NewSerializedProperty ? NewSerializedProperty : Ar.GetSerializedProperty());
+				Ar << InCell;
+			}
+		}
+#endif
 	} ReplaceRefCollector(*this);
 
 	// serialization for class default objects must be deterministic (since class 
@@ -343,4 +378,14 @@ void FArchiveReplaceObjectRefBase::SerializeObject(UObject* ObjectToSerialize)
 		ObjectToSerialize->Serialize(*this);
 	}
 	ObjectClass->CallAddReferencedObjects(ObjectToSerialize, ReplaceRefCollector);
+
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+	Verse::FRunningContext Context = Verse::FRunningContextPromise{};
+	for (int32 CellIter = 0; CellIter < PendingSerializationCells.Num(); CellIter++)
+	{
+		AutoRTFM::UnreachableIfClosed("VerseVM does not support serialization in the closed");
+		PendingSerializationCells[CellIter]->Serialize(Context, *this);
+	}
+	PendingSerializationCells.Reset();
+#endif
 }

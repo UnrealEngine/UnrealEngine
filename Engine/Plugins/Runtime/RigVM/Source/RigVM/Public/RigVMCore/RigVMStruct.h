@@ -186,7 +186,7 @@ struct FRigVMStruct
 {
 	GENERATED_BODY()
 
-	virtual ~FRigVMStruct() {}
+	virtual ~FRigVMStruct() = default;
 	virtual FString ProcessPinLabelForInjection(const FString& InLabel) const { return InLabel; }
 	virtual FName GetEventName() const { return NAME_None; }
 	virtual bool CanOnlyExistOnce() const { return false; }
@@ -205,10 +205,12 @@ public:
 	virtual void Execute() {}
 
 	// control flow related
+	virtual int32 GetNumSlices() const { return 1; }
+#if WITH_EDITORONLY_DATA
 	RIGVM_API bool IsForLoop() const;
 	RIGVM_API bool IsControlFlowNode() const; 
-	virtual int32 GetNumSlices() const { return 1; }
 	RIGVM_API const TArray<FName>& GetControlFlowBlocks() const;
+#endif
 	virtual const bool IsControlFlowBlockSliced(const FName& InBlockName) const { return false; }
 
 	// node creation
@@ -259,6 +261,8 @@ public:
 	static inline const FLazyName IOMetaName = FLazyName(TEXT("IO"));
 	static inline const FLazyName HiddenMetaName = FLazyName(TEXT("Hidden"));
 	static inline const FLazyName VisibleMetaName = FLazyName(TEXT("Visible"));
+	/** Meta tag for input pins that are mutable (passed by non-const reference). Must be combined with Input. */
+	static inline const FLazyName ExternalVariableMetaName = FLazyName(TEXT("ExternalVariable"));
 	static inline const FLazyName DetailsOnlyMetaName = FLazyName(TEXT("DetailsOnly"));
 	static inline const FLazyName AbstractMetaName = FLazyName(TEXT("Abstract"));
 	static inline const FLazyName CategoryMetaName = FLazyName(TEXT("Category"));
@@ -267,6 +271,7 @@ public:
 	static inline const FLazyName ShowVariableNameInTitleMetaName = FLazyName(TEXT("ShowVariableNameInTitle"));
 	static inline const FLazyName CustomWidgetMetaName = FLazyName(TEXT("CustomWidget"));
 	static inline const FLazyName ConstantMetaName = FLazyName(TEXT("Constant"));
+	static inline const FLazyName NoOpMetaName = FLazyName(TEXT("NoOp"));
 	static inline const FLazyName TitleColorMetaName = FLazyName(TEXT("TitleColor"));
 	static inline const FLazyName NodeColorMetaName = FLazyName(TEXT("NodeColor"));
 	// icon meta name format: StyleSetName|StyleName|SmallStyleName|StatusOverlayStyleName
@@ -282,6 +287,7 @@ public:
 	static inline const FLazyName ExpandPinByDefaultMetaName = FLazyName(TEXT("ExpandByDefault"));
 	static inline const FLazyName DefaultArraySizeMetaName = FLazyName(TEXT("DefaultArraySize"));
 	static inline const FLazyName VaryingMetaName = FLazyName(TEXT("Varying"));
+	static inline const FLazyName PureMetaName = FLazyName(TEXT("Pure")); // The node will not modify the context
 	static inline const FLazyName SingletonMetaName = FLazyName(TEXT("Singleton"));
 	static inline const FLazyName SliceContextMetaName = FLazyName(TEXT("SliceContext"));
 	static inline const FLazyName ExecuteName = FLazyName(TEXT("Execute"));
@@ -297,13 +303,36 @@ public:
 	static inline const FLazyName ControlFlowCountName = FLazyName(TEXT("Count"));
 	static inline const FLazyName ControlFlowIndexName = FLazyName(TEXT("Index"));
 
+#if WITH_EDITOR
+	/**
+	 * Checks if any struct in the hierarchy has the specified metadata.
+	 * UScriptStruct metadata is not inherited automatically, so this walks
+	 * up the hierarchy to check each struct in the chain.
+	 */
+	static bool HasMetaData(const UScriptStruct* InStruct, const FName& InMetaDataKey)
+	{
+		for (const UScriptStruct* Current = InStruct; Current; Current = Cast<UScriptStruct>(Current->GetSuperStruct()))
+		{
+			if (Current->HasMetaData(InMetaDataKey))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+#endif
+
 protected:
 
 	RIGVM_API static float GetRatioFromIndex(int32 InIndex, int32 InCount);
 	RIGVM_API TMap<FName, FString> GetDefaultValues(UScriptStruct* InScriptStruct) const;
+	RIGVM_API static TMap<FName, FString> GetDefaultValues(const void* InValue, UScriptStruct* InScriptStruct);
 	RIGVM_API bool ApplyUpgradeInfo(const FRigVMStructUpgradeInfo& InUpgradeInfo);
 	virtual TArray<FRigVMUserWorkflow> GetSupportedWorkflows(const UObject* InSubject) const { return TArray<FRigVMUserWorkflow>(); }
+	
+#if WITH_EDITORONLY_DATA
 	RIGVM_API virtual const TArray<FName>& GetControlFlowBlocks_Impl() const;
+#endif
 
 #if WITH_EDITOR
 	RIGVM_API static void ValidateControlFlowBlocks(const TArray<FName>& InBlocks);
@@ -323,7 +352,7 @@ struct FRigVMStructMutable : public FRigVMStruct
 {
 	GENERATED_BODY()
 
-	virtual ~FRigVMStructMutable() {}
+	virtual ~FRigVMStructMutable() = default;
 
 public:
 

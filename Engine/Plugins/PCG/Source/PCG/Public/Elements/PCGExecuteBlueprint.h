@@ -149,10 +149,10 @@ public:
 	virtual bool ShouldComputeFullOutputDataCrc(FPCGContext* Context) const override;
 	/** Set it to true by default, if there is a performance concern, we can expose a bool in the element class. */
 	virtual bool ShouldVerifyIfOutputsAreUsedMultipleTimes(const UPCGSettings* InSettings) const override { return true; }
-	virtual bool SupportsBasePointDataInputs(FPCGContext* Context) const override;
 
 protected:
 	virtual bool ExecuteInternal(FPCGContext* Context) const override;
 	virtual void PostExecuteInternal(FPCGContext* Context) const override;
+	virtual bool SupportsBasePointDataInputs(FPCGContext* Context) const override;
 	virtual FPCGContext* Initialize(const FPCGInitializeElementParams& InParams) override;
 };

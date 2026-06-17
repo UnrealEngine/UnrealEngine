@@ -213,7 +213,7 @@ bool GetOpenVDBGridInfo(TArray64<uint8>& SourceFile, bool bCreateStrings, TArray
 	}
 	catch (const openvdb::Exception& Exception)
 	{
-		UE_LOG(LogSparseVolumeTextureOpenVDBUtility, Error, TEXT("Failed to read file due to exception: %s"), *FString(Exception.what()));
+		UE_LOGF(LogSparseVolumeTextureOpenVDBUtility, Error, "Failed to read file due to exception: %ls", *FString(Exception.what()));
 		return false;
 	}
 
@@ -315,7 +315,7 @@ public:
 
 				if (MultiCompFormat[AttributesIdx] == PF_Unknown)
 				{
-					UE_LOG(LogSparseVolumeTextureOpenVDBUtility, Warning, TEXT("SparseVolumeTexture is set to use an unsupported format: %i"), (int32)Attributes[AttributesIdx].Format);
+					UE_LOGF(LogSparseVolumeTextureOpenVDBUtility, Warning, "SparseVolumeTexture is set to use an unsupported format: %i", (int32)Attributes[AttributesIdx].Format);
 					return false;
 				}
 			}
@@ -324,7 +324,7 @@ public:
 		// All source grid indices are INDEX_NONE, so nothing was selected for import
 		if (!bAnySourceGridIndicesValid)
 		{
-			UE_LOG(LogSparseVolumeTextureOpenVDBUtility, Warning, TEXT("SparseVolumeTexture has all components set to <None>, so there is nothing to import."));
+			UE_LOGF(LogSparseVolumeTextureOpenVDBUtility, Warning, "SparseVolumeTexture has all components set to <None>, so there is nothing to import.");
 			return false;
 		}
 
@@ -338,7 +338,7 @@ public:
 		}
 		catch (const openvdb::Exception& Exception)
 		{
-			UE_LOG(LogSparseVolumeTextureOpenVDBUtility, Error, TEXT("Failed to read file due to exception: %s"), *FString(Exception.what()));
+			UE_LOGF(LogSparseVolumeTextureOpenVDBUtility, Error, "Failed to read file due to exception: %ls", *FString(Exception.what()));
 			return false;
 		}
 
@@ -352,7 +352,7 @@ public:
 				const int32 SourceGridIndex = Mapping.SourceGridIndex;
 				if (SourceGridIndex != INDEX_NONE && SourceGridIndex >= (int32)NumSourceGrids)
 				{
-					UE_LOG(LogSparseVolumeTextureOpenVDBUtility, Warning, TEXT("SparseVolumeTexture has invalid index into the array of grids in the source file: %i"), SourceGridIndex);
+					UE_LOGF(LogSparseVolumeTextureOpenVDBUtility, Warning, "SparseVolumeTexture has invalid index into the array of grids in the source file: %i", SourceGridIndex);
 					return false;
 				}
 			}
@@ -363,7 +363,7 @@ public:
 
 		FIntVector3 SmallestAABBMin = FIntVector3(INT32_MAX);
 		FIntVector3 LargestAABBMax = FIntVector3(INT32_MIN);
-		const FTransform* LastGridTransformPtr = nullptr;
+		TOptional<FTransform> PreviousGridTransform;
 
 		// Compute per source grid data of up to 4 different grids (one per component)
 		UniqueGridAdapters.SetNum((int32)NumSourceGrids);
@@ -405,11 +405,11 @@ public:
 				LargestAABBMax.Y = FMath::Max(LargestAABBMax.Y, GridInfo.VolumeActiveAABBMax.Y);
 				LargestAABBMax.Z = FMath::Max(LargestAABBMax.Z, GridInfo.VolumeActiveAABBMax.Z);
 
-				if (LastGridTransformPtr && !LastGridTransformPtr->Equals(GridInfo.Transform))
+				if (PreviousGridTransform && !PreviousGridTransform->Equals(GridInfo.Transform))
 				{
-					UE_LOG(LogSparseVolumeTextureOpenVDBUtility, Warning, TEXT("Frame has multiple grids with different transforms in the same frame! Data will likely not be imported/displayed correctly!"));
+					UE_LOGF(LogSparseVolumeTextureOpenVDBUtility, Warning, "Frame has multiple grids with different transforms in the same frame! Data will likely not be imported/displayed correctly!");
 				}
-				LastGridTransformPtr = &GridInfo.Transform;
+				PreviousGridTransform = GridInfo.Transform;
 
 				SVTCreateInfo.FallbackValues[AttributesIdx][CompIdx] = UniqueGridAdapters[SourceGridIndex]->GetBackgroundValue(SourceComponentIndex);
 
@@ -425,7 +425,7 @@ public:
 		SVTCreateInfo.VirtualVolumeAABBMin = bEmptyBounds ? FIntVector3(INT32_MAX) : (SmallestAABBMin - VolumeBoundsMin);
 		SVTCreateInfo.VirtualVolumeAABBMax = bEmptyBounds ? FIntVector3(INT32_MIN) : (LargestAABBMax - VolumeBoundsMin);
 		
-		FrameTransform = LastGridTransformPtr ? *LastGridTransformPtr : FTransform::Identity;
+		FrameTransform = PreviousGridTransform ? *PreviousGridTransform : FTransform::Identity;
 		FrameTransform.AddToTranslation(FVector(VolumeBoundsMin) * FrameTransform.GetScale3D()); // We made the volume relative to VolumeBoundsMin, so we need to undo this translation when using the frame transform
 
 		return true;

@@ -67,7 +67,7 @@ namespace Metasound
 			// Use data reference if it is passed in. 
 			if (const FAnyDataReference* Ref = InParams.InputData.FindDataReference(VertexName))
 			{
-				checkf(Ref->GetDataTypeName() == Vertex.DataTypeName, TEXT("Mismatched data type names on output node (%s). Expected (%s), received (%s)."), *VertexName.ToString(), *Vertex.DataTypeName.ToString(), *(Ref->GetDataTypeName().ToString()));
+				checkf(IsCastable(Ref->GetDataTypeName(), Vertex.DataTypeName), TEXT("Mismatched data type names on output node (%s). Expected (%s), received (%s)."), *VertexName.ToString(), *Vertex.DataTypeName.ToString(), *(Ref->GetDataTypeName().ToString()));
 				return MakeUnique<FOutputOperator>(VertexName, *Ref);
 			}
 			else 

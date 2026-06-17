@@ -36,15 +36,17 @@ void FBounds4::Set(int32 Index, const FBoxSphereBounds& InBounds, uint32 InPacke
 	LastRenderTime.Component(Index) = InLastRenderTime;
 }
 
-void FBounds4::UnpackBounds(int32 Index, const UPrimitiveComponent* Component)
+void FBounds4::UnpackBounds(int32 Index, const IPrimitiveComponent* Component)
 {
 	check(Component);
 	check(Index >= 0 && Index < 4);
 
 	if (PackedRelativeBox[Index])
 	{
+		const FBoxSphereBounds& ComponentBounds = Component->GetBounds();
+
 		FBoxSphereBounds SubBounds;
-		UnpackRelativeBox(Component->Bounds, PackedRelativeBox[Index], SubBounds);
+		UnpackRelativeBox(ComponentBounds, PackedRelativeBox[Index], SubBounds);
 
 		// Update the visibility range once we have the bounds.
 		float MinDistance2 = 0, MinRange2 = 0, MaxRange2 = FLT_MAX;
@@ -53,9 +55,9 @@ void FBounds4::UnpackBounds(int32 Index, const UPrimitiveComponent* Component)
 		OriginX.Component(Index) = SubBounds.Origin.X;
 		OriginY.Component(Index) = SubBounds.Origin.Y;
 		OriginZ.Component(Index) = SubBounds.Origin.Z;
-		RangeOriginX.Component(Index) = Component->Bounds.Origin.X;
-		RangeOriginY.Component(Index) = Component->Bounds.Origin.Y;
-		RangeOriginZ.Component(Index) = Component->Bounds.Origin.Z;
+		RangeOriginX.Component(Index) = ComponentBounds.Origin.X;
+		RangeOriginY.Component(Index) = ComponentBounds.Origin.Y;
+		RangeOriginZ.Component(Index) = ComponentBounds.Origin.Z;
 		ExtentX.Component(Index) = SubBounds.BoxExtent.X;
 		ExtentY.Component(Index) = SubBounds.BoxExtent.Y;
 		ExtentZ.Component(Index) = SubBounds.BoxExtent.Z;
@@ -131,50 +133,50 @@ void FRenderAssetInstanceView::FRenderAssetLinkConstIterator::OutputToLog(float 
 #endif
 }
 
-void FRenderAssetInstanceView::OutputToLog(const FBoxSphereBounds& Bounds, int32 BoundsIndex, const TArray<FBounds4>& Bounds4, float TexelFactor, bool bForceLoad, float MaxNormalizedSize, float MaxNormalizedSize_VisibleOnly, const TCHAR* Prefix, const UPrimitiveComponent* Component)
+void FRenderAssetInstanceView::OutputToLog(const FBoxSphereBounds& Bounds, int32 BoundsIndex, const TArray<FBounds4>& Bounds4, float TexelFactor, bool bForceLoad, float MaxNormalizedSize, float MaxNormalizedSize_VisibleOnly, const TCHAR* Prefix, const IPrimitiveComponent* Component)
 {
 #if !UE_BUILD_SHIPPING
 	// Log the component reference.
 	if (Component)
 	{
-		UE_LOG(LogContentStreaming, Log, TEXT("  %sReference= %s"), Prefix, *Component->GetFullName());
+		UE_LOGF(LogContentStreaming, Log, "  %lsReference= %ls", Prefix, *Component->GetFullName());
 	}
 	else
 	{
-		UE_LOG(LogContentStreaming, Log, TEXT("  %sReference"), Prefix);
+		UE_LOGF(LogContentStreaming, Log, "  %lsReference", Prefix);
 	}
 	
 	// Log the wanted mips.
 	if (TexelFactor == FLT_MAX || bForceLoad)
 	{
-		UE_LOG(LogContentStreaming, Log, TEXT("    Forced FullyLoad"));
+		UE_LOGF(LogContentStreaming, Log, "    Forced FullyLoad");
 	}
 	else if (TexelFactor >= 0)
 	{
 		if (GIsEditor) // In editor, visibility information is unreliable and we only consider the max.
 		{
-			UE_LOG(LogContentStreaming, Log, TEXT("    Size=%f, BoundIndex=%d"), TexelFactor * FMath::Max(MaxNormalizedSize, MaxNormalizedSize_VisibleOnly), BoundsIndex);
+			UE_LOGF(LogContentStreaming, Log, "    Size=%f, BoundIndex=%d", TexelFactor * FMath::Max(MaxNormalizedSize, MaxNormalizedSize_VisibleOnly), BoundsIndex);
 		}
 		else if (MaxNormalizedSize_VisibleOnly > 0)
 		{
-			UE_LOG(LogContentStreaming, Log, TEXT("    OnScreenSize=%f, BoundIndex=%d"), TexelFactor * MaxNormalizedSize_VisibleOnly, BoundsIndex);
+			UE_LOGF(LogContentStreaming, Log, "    OnScreenSize=%f, BoundIndex=%d", TexelFactor * MaxNormalizedSize_VisibleOnly, BoundsIndex);
 		}
 		else
 		{
 			if (Bounds4.IsValidIndex(BoundsIndex / 4))
 			{
 				float LastRenderTime = Bounds4[BoundsIndex / 4].LastRenderTime[BoundsIndex % 4];
-				UE_LOG(LogContentStreaming, Log, TEXT("    OffScreenSize=%f, LastRenderTime= %.3f, BoundIndex=%d"), TexelFactor * MaxNormalizedSize, LastRenderTime, BoundsIndex);
+				UE_LOGF(LogContentStreaming, Log, "    OffScreenSize=%f, LastRenderTime= %.3f, BoundIndex=%d", TexelFactor * MaxNormalizedSize, LastRenderTime, BoundsIndex);
 			}
 			else
 			{
-				UE_LOG(LogContentStreaming, Log, TEXT("    OffScreenSize=%f, BoundIndex=Invalid"), TexelFactor * MaxNormalizedSize);
+				UE_LOGF(LogContentStreaming, Log, "    OffScreenSize=%f, BoundIndex=Invalid", TexelFactor * MaxNormalizedSize);
 			}
 		}
 	}
 	else // Negative texel factors relate to forced specific resolution.
 	{
-		UE_LOG(LogContentStreaming, Log, TEXT("    ForcedSize=%f"), -TexelFactor);
+		UE_LOGF(LogContentStreaming, Log, "    ForcedSize=%f", -TexelFactor);
 	}
 
 	// Log the bounds
@@ -182,22 +184,22 @@ void FRenderAssetInstanceView::OutputToLog(const FBoxSphereBounds& Bounds, int32
 	{
 		if (TexelFactor >= 0 && TexelFactor < FLT_MAX)
 		{
-			UE_LOG(LogContentStreaming, Log, TEXT("    Origin=(%s), BoxExtent=(%s), TexelSize=%f"), *Bounds.Origin.ToString(), *Bounds.BoxExtent.ToString(), TexelFactor);
+			UE_LOGF(LogContentStreaming, Log, "    Origin=(%ls), BoxExtent=(%ls), TexelSize=%f", *Bounds.Origin.ToString(), *Bounds.BoxExtent.ToString(), TexelFactor);
 		}
 		else
 		{
-			UE_LOG(LogContentStreaming, Log, TEXT("    Origin=(%s), BoxExtent=(%s)"), *Bounds.Origin.ToString(), *Bounds.BoxExtent.ToString());
+			UE_LOGF(LogContentStreaming, Log, "    Origin=(%ls), BoxExtent=(%ls)", *Bounds.Origin.ToString(), *Bounds.BoxExtent.ToString());
 		}
 	}
 	else
 	{
 		if (TexelFactor >= 0 && TexelFactor < FLT_MAX)
 		{
-			UE_LOG(LogContentStreaming, Log, TEXT("    Origin=(%s), SphereRadius=%f, TexelSize=%f"),  *Bounds.Origin.ToString(), Bounds.SphereRadius, TexelFactor);
+			UE_LOGF(LogContentStreaming, Log, "    Origin=(%ls), SphereRadius=%f, TexelSize=%f",  *Bounds.Origin.ToString(), Bounds.SphereRadius, TexelFactor);
 		}
 		else
 		{
-			UE_LOG(LogContentStreaming, Log, TEXT("    Origin=(%s), SphereRadius=%f"),  *Bounds.Origin.ToString(), Bounds.SphereRadius);
+			UE_LOGF(LogContentStreaming, Log, "    Origin=(%ls), SphereRadius=%f",  *Bounds.Origin.ToString(), Bounds.SphereRadius);
 		}
 	}
 #endif // !UE_BUILD_SHIPPING
@@ -235,7 +237,7 @@ float FRenderAssetInstanceView::GetMaxDrawDistSqWithLODParent(const FVector& Ori
 	return Result * Result;
 }
 
-void FRenderAssetInstanceView::GetDistanceAndRange(const UPrimitiveComponent* Component, const FBoxSphereBounds& RenderAssetInstanceBounds, float& MinDistanceSq, float& MinRangeSq, float& MaxRangeSq)
+void FRenderAssetInstanceView::GetDistanceAndRange(const IPrimitiveComponent* Component, const FBoxSphereBounds& RenderAssetInstanceBounds, float& MinDistanceSq, float& MinRangeSq, float& MaxRangeSq)
 {
 	check(Component && Component->IsRegistered());
 
@@ -245,14 +247,14 @@ void FRenderAssetInstanceView::GetDistanceAndRange(const UPrimitiveComponent* Co
 	// The fact that the primitive will disappear is not so relevant as this will be handled by the visibility logic, normally streaming one less mip than requested.
 	// The important mater is to control the requested mip by limiting the distance, since at close up, the distance becomes very small and all mips are streamer (even after the 1 mip bias).
 
-	const UPrimitiveComponent* LODParent = Component->GetLODParentPrimitive();
+	const IPrimitiveComponent* LODParent = Component->GetLODParentPrimitive();
 
-	MinDistanceSq = FMath::Max<float>(0, Component->MinDrawDistance - (RenderAssetInstanceBounds.Origin - Component->Bounds.Origin).Size() - RenderAssetInstanceBounds.SphereRadius);
+	MinDistanceSq = FMath::Max<float>(0, Component->GetMinDrawDistance() - (RenderAssetInstanceBounds.Origin - Component->GetBounds().Origin).Size() - RenderAssetInstanceBounds.SphereRadius);
 	MinDistanceSq *= MinDistanceSq;
-	MinRangeSq = FMath::Max<float>(0, Component->MinDrawDistance);
+	MinRangeSq = FMath::Max<float>(0, Component->GetMinDrawDistance());
 	MinRangeSq *= MinRangeSq;
 	// Max distance when HLOD becomes visible.
-	MaxRangeSq = LODParent ? GetMaxDrawDistSqWithLODParent(Component->Bounds.Origin, LODParent->Bounds.Origin, LODParent->MinDrawDistance, LODParent->Bounds.SphereRadius) : FLT_MAX;
+	MaxRangeSq = LODParent ? GetMaxDrawDistSqWithLODParent(Component->GetBounds().Origin, LODParent->GetBounds().Origin, LODParent->GetMinDrawDistance(), LODParent->GetBounds().SphereRadius) : FLT_MAX;
 }
 
 void FRenderAssetInstanceView::SwapData(FRenderAssetInstanceView* Lfs, FRenderAssetInstanceView* Rhs)

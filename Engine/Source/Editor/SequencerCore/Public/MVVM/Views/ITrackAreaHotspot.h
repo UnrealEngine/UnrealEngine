@@ -30,7 +30,7 @@ struct ITrackAreaHotspot
 {
 	UE_SEQUENCER_DECLARE_CASTABLE_API(UE_API, ITrackAreaHotspot);
 
-	virtual ~ITrackAreaHotspot() { }
+	virtual ~ITrackAreaHotspot() = default;
 	virtual void UpdateOnHover(FTrackAreaViewModel& InTrackArea) const = 0;
 	virtual TOptional<FFrameNumber> GetTime() const { return TOptional<FFrameNumber>(); }
 	virtual TOptional<FFrameTime> GetOffsetTime() const { return TOptional<FFrameTime>(); }

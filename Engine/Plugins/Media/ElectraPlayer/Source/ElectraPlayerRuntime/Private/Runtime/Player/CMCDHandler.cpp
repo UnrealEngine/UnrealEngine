@@ -885,7 +885,6 @@ void FCMCDHandler::ReportReceivedMainPlaylist(const FString& InEffectiveURL) { }
 void FCMCDHandler::ReportReceivedPlaylists() { }
 void FCMCDHandler::ReportTracksChanged() { }
 void FCMCDHandler::ReportPlaylistDownload(const Metrics::FPlaylistDownloadStats& InPlaylistDownloadStats) { }
-void FCMCDHandler::ReportCleanStart() { }
 void FCMCDHandler::ReportBufferingStart(Metrics::EBufferingReason InBufferingReason)
 {
 	if (InBufferingReason == Metrics::EBufferingReason::Seeking)
@@ -927,10 +926,10 @@ void FCMCDHandler::ReportPlaybackEnded() { }
 void FCMCDHandler::ReportJumpInPlayPosition(const FTimeValue& InToNewTime, const FTimeValue& InFromTime, Metrics::ETimeJumpReason InTimejumpReason) { }
 void FCMCDHandler::ReportPlaybackStopped() { }
 void FCMCDHandler::ReportSeekCompleted() { }
-void FCMCDHandler::ReportMediaMetadataChanged(TSharedPtrTS<UtilsMP4::FMetadataParser> InMetadata) { }
+void FCMCDHandler::ReportMediaMetadataChanged(TSharedPtrTS<FMetadataParser> InMetadata) { }
 void FCMCDHandler::ReportError(const FString& InErrorReason) { }
 void FCMCDHandler::ReportLogMessage(IInfoLog::ELevel InLogLevel, const FString& InLogMessage, int64 InPlayerWallclockMilliseconds) { }
-void FCMCDHandler::ReportDroppedVideoFrame() { }
-void FCMCDHandler::ReportDroppedAudioFrame() { }
+void FCMCDHandler::ReportVideoFrameStats(const Metrics::FFrameStats& InFrameStats) { }
+void FCMCDHandler::ReportAudioFrameStats(const Metrics::FFrameStats& InFrameStats) { }
 
 } // namespace Electra

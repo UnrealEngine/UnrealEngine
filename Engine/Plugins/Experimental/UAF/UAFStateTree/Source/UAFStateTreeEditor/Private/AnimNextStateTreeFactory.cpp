@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AnimNextStateTreeFactory.h"
+
+#include "UAFCompilationScope.h"
 #include "AnimNextStateTree.h"
 #include "AnimNextStateTreeSchema.h"
 #include "AnimNextStateTree_EditorData.h"
@@ -39,11 +41,10 @@ UObject* UAnimNextStateTreeFactory::FactoryCreateNew(UClass* Class, UObject* InP
 	UStateTree* StateTree = CastChecked<UStateTree>(StateTreeFactory->FactoryCreateNew(UStateTree::StaticClass(), NewStateTree, FName(Name.ToString() + "_StateTree"), RF_Transactional, nullptr, nullptr));
 	NewStateTree->StateTree = StateTree;
 
-	EditorData->bUsesExternalPackages = false;
 	EditorData->Initialize(/*bRecompileVM*/false);
 
 	// Compile the initial skeleton
-	EditorData->RecompileVM();
+	UE::UAF::UncookedOnly::Compilation::RequestAssetCompilation(NewStateTree);
 	
 	check(!EditorData->bErrorsDuringCompilation);
 

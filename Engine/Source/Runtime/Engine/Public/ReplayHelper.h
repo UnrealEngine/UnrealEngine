@@ -309,11 +309,11 @@ private:
 				StateStr = TEXT("SerializeGuidCache");
 				break;
 			default:
-				ensureMsgf(false, TEXT("FCheckpointStepHelper: Unsupported checkpoint state: %d"), CheckpointState);
+				ensureMsgf(false, TEXT("FCheckpointStepHelper: Unsupported checkpoint state: %d"), EnumToUnderlyingType(CheckpointState));
 				break;
 			}
 
-			UE_LOG(LogDemo, Verbose, TEXT("Checkpoint. %s: %i/%i, took %.2fms (Total this frame: %.2fms)"), StateStr, *CurrentIndex, TotalCount, StepTimeInMS, TotalTimeInMS);
+			UE_LOGF(LogDemo, Verbose, "Checkpoint. %ls: %i/%i, took %.2fms (Total this frame: %.2fms)", StateStr, *CurrentIndex, TotalCount, StepTimeInMS, TotalTimeInMS);
 		}
 
 	private:
@@ -562,7 +562,7 @@ private:
 	void NotifyReplayError(UE::Net::TNetResult<EReplayResult>&& Result);
 
 	bool bRecording;
-
+public:
 	static constexpr int32 MAX_DEMO_READ_WRITE_BUFFER = 1024 * 2;
 	static constexpr int32 MAX_DEMO_STRING_SERIALIZATION_SIZE = 16 * 1024 * 1024;
 };

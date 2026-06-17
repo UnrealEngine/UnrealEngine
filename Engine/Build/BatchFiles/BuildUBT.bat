@@ -22,7 +22,11 @@ if errorlevel 1 goto Error_NoDotnetSDK
 
 rem ## Properties
 set DEPENDS_FILE=..\Intermediate\Build\UnrealBuildTool.dep.csv
-set TEMP_DEPENDS_FILE=..\Intermediate\Build\UnrealBuildTool.dep.csv.tmp
+set BAK_DEPENDS_FILE=..\Intermediate\Build\UnrealBuildTool.dep.bak.csv
+:tempRetry
+set TEMP_DEPENDS_FILE=..\Intermediate\Build\UnrealBuildTool.dep.tmp-%random%%random%.csv
+if exist "%TEMP_DEPENDS_FILE%" goto :tempRetry
+echo >"%TEMP_DEPENDS_FILE%"
 
 rem ## Command line arguments
 set MSBUILD_LOGLEVEL=%1
@@ -42,6 +46,7 @@ if errorlevel 1 goto Error_UBTDependsFailed
 if not exist ..\Binaries\DotNET\UnrealBuildTool\UnrealBuildTool.dll goto Build_UnrealBuildTool
 rem per https://ss64.com/nt/fc.html using redirection syntax rather than errorlevel, based on observed inconsistent results from this function
 fc /C "%TEMP_DEPENDS_FILE%" %DEPENDS_FILE% >nul 2>&1 && (
+	echo UnrealBuildTool is up-to-date
 	set RUNUBT_EXITCODE=0
 	goto Exit
 )
@@ -58,7 +63,8 @@ dotnet publish Programs\UnrealBuildTool\UnrealBuildTool.csproj -c Development --
 if errorlevel 1 goto Error_UBTCompileFailed
 
 rem record input files - regardless of how we got here, these are now our point of reference
-move /y "%TEMP_DEPENDS_FILE%" %DEPENDS_FILE% >nul
+copy /y "%DEPENDS_FILE%" "%BAK_DEPENDS_FILE%" >nul
+move /y "%TEMP_DEPENDS_FILE%" "%DEPENDS_FILE%" >nul
 
 goto Exit
 

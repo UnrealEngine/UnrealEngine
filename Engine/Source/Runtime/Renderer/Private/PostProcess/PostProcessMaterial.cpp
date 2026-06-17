@@ -6,7 +6,7 @@
 
 #include "PostProcess/PostProcessMaterial.h"
 #include "DataDrivenShaderPlatformInfo.h"
-#include "RendererModule.h"
+#include "LogRenderer.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInstance.h"
 #include "Materials/MaterialRenderProxy.h"
@@ -31,6 +31,7 @@
 #include "SingleLayerWaterRendering.h"
 #include "Engine/NeuralProfile.h"
 #include "PathTracing.h"
+#include "PSOPrecacheSettings.h"
 
 namespace
 {
@@ -56,13 +57,6 @@ TAutoConsoleVariable<int32> CVarPostProcessingDisableMaterials(
 	0,
 	TEXT(" Allows to disable post process materials. \n"),
 	ECVF_Scalability | ECVF_RenderThreadSafe);
-
-static int32 GPostProcessingMaterialPSOPrecache = 1;
-static FAutoConsoleVariableRef CVarGPostProcessingMaterialPSOPrecache(
-	TEXT("r.PSOPrecache.PostProcessingMaterial"), 
-	GPostProcessingMaterialPSOPrecache, 
-	TEXT("Precache all possible required PSOs for loaded PostProcessing Materials."),
-	ECVF_ReadOnly);
 
 static FName NAME_SceneColor("SceneColor");
 
@@ -90,12 +84,14 @@ static EMaterialCustomDepthPolicy GetMaterialCustomDepthPolicy(const FMaterialRe
 		// Custom stencil texture allocated and available.
 		if (GetCustomDepthMode() != ECustomDepthMode::EnabledWithStencil)
 		{
-			UE_LOG(LogRenderer, Warning, TEXT("PostProcessMaterial uses stencil test, but stencil not allocated. Set r.CustomDepth to 3 to allocate custom stencil."));
+			FString AssetNameString = Material->GetAssetName();
+			UE_LOGF(LogRenderer, Warning, "PostProcessMaterial %ls uses stencil test, but stencil not allocated. Set r.CustomDepth to 3 to allocate custom stencil.", *AssetNameString);
 		}
 		else if (MaterialRenderProxy->GetBlendableLocation(Material) == BL_SceneColorAfterTonemapping)
 		{
 			// We can't support custom stencil after tonemapping due to target size differences
-			UE_LOG(LogRenderer, Warning, TEXT("PostProcessMaterial uses stencil test, but is set to blend After Tonemapping. This is not supported."));
+			FString AssetNameString = Material->GetAssetName();
+			UE_LOGF(LogRenderer, Warning, "PostProcessMaterial %ls uses stencil test, but is set to blend After Tonemapping. This is not supported.", *AssetNameString);
 		}
 		else
 		{
@@ -265,10 +261,6 @@ public:
 
 		EBlendableLocation Location = EBlendableLocation(Parameters.MaterialParameters.BlendableLocation);
 		OutEnvironment.SetDefine(TEXT("POST_PROCESS_MATERIAL_BEFORE_TONEMAP"), (Location == BL_SceneColorAfterTonemapping || Location == BL_ReplacingTonemapper) ? 0 : 1);
-		// Post process SSR is always rendered at native resolution as if it was after tone mapping, so we need to account for the fact that it is independent from DRS.
-		// SSR input should not be affected by exposure so it should be specified separately from POST_PROCESS_MATERIAL_BEFORE_TONEMAP 
-		// in order to be able to make DRS independent CameraVector and WorldPosition nodes.
-		OutEnvironment.SetDefine(TEXT("POST_PROCESS_MATERIAL_SSRINPUT"), (Location == BL_SSRInput) ? 1 : 0);
 		OutEnvironment.SetDefine(TEXT("POST_PROCESS_DISABLE_PRE_EXPOSURE_SCALE"), Parameters.MaterialParameters.bDisablePreExposureScale ? 1 : 0);
 
 		if (IsMobilePlatform(Parameters.Platform))
@@ -542,22 +534,27 @@ FPostProcessMaterialParameters* GetPostProcessMaterialParameters(
 		PostProcessMaterialParameters->PathTracingPostProcessInput[InputIndex] = GetScreenPassTextureInput(Input, PointClampSampler);
 	}
 
-	PostProcessMaterialParameters->Substrate = Substrate::BindSubstrateGlobalUniformParameters(View);
+	// Substrate requires the full rendering pipeline to be initialized.
+	// Skip for standalone passes running outside the normal post-process pipeline.
+	if (!Inputs.bStandalonePass)
+	{
+		PostProcessMaterialParameters->Substrate = Substrate::BindSubstrateGlobalUniformParameters(View);
+	}
 
 	// SceneDepthWithoutWater
 	const bool bHasValidSceneDepthWithoutWater = Inputs.SceneWithoutWaterTextures && Inputs.SceneWithoutWaterTextures->DepthTexture;
 	const bool bShouldUseBilinearSamplerForDepth = bHasValidSceneDepthWithoutWater && ShouldUseBilinearSamplerForDepthWithoutSingleLayerWater(Inputs.SceneWithoutWaterTextures->DepthTexture->Desc.Format);
 	PostProcessMaterialParameters->bSceneDepthWithoutWaterTextureAvailable = bHasValidSceneDepthWithoutWater;
 	PostProcessMaterialParameters->SceneDepthWithoutSingleLayerWaterSampler = bShouldUseBilinearSamplerForDepth ? TStaticSamplerState<SF_Bilinear>::GetRHI() : TStaticSamplerState<SF_Point>::GetRHI();
-	PostProcessMaterialParameters->SceneDepthWithoutSingleLayerWaterTexture = FRDGSystemTextures::Get(GraphBuilder).Black;
+	PostProcessMaterialParameters->SceneDepthWithoutSingleLayerWaterTexture = GSystemTextures.GetBlackDummy(GraphBuilder);
 	PostProcessMaterialParameters->SceneWithoutSingleLayerWaterMinMaxUV = FVector4f(0.0f, 0.0f, 1.0f, 1.0f);
 	PostProcessMaterialParameters->SceneWithoutSingleLayerWaterTextureSize = FVector2f(0.0f, 0.0f);
 	PostProcessMaterialParameters->SceneWithoutSingleLayerWaterInvTextureSize = FVector2f(0.0f, 0.0f);
 	if (bHasValidSceneDepthWithoutWater)
 	{
-		const bool bIsInstancedStereoSideBySide = View.bIsInstancedStereoEnabled && !View.bIsMobileMultiViewEnabled && IStereoRendering::IsStereoEyeView(View);
+		const bool bIsInstancedStereo = View.IsInstancedStereo();
 		int32 WaterViewIndex = INDEX_NONE;
-		if (bIsInstancedStereoSideBySide)
+		if (bIsInstancedStereo)
 		{
 			WaterViewIndex = View.PrimaryViewIndex; // The instanced view does not have MinMaxUV initialized, instead the primary view MinMaxUV covers both eyes
 		}
@@ -999,6 +996,13 @@ FScreenPassTexture AddPostProcessMaterialPass(
 
 static bool IsPostProcessMaterialsEnabledForView(const FViewInfo& View)
 {
+	// Runtime reflection captures have a special case to support a singleton post processing material, even though
+	// post processing isn't enabled in the show flags.
+	if (View.IsRuntimeReflectionCapture())
+	{
+		return CVarPostProcessingDisableMaterials.GetValueOnRenderThread() == 0;
+	}
+
 	if (!View.Family->EngineShowFlags.PostProcessing ||
 		!View.Family->EngineShowFlags.PostProcessMaterial ||
 		View.Family->EngineShowFlags.VisualizeShadingModels ||
@@ -1034,17 +1038,6 @@ FPostProcessMaterialChain GetPostProcessMaterialChain(const FViewInfo& View, EBl
 
 	TArray<FPostProcessMaterialNode, TInlineAllocator<10>> Nodes;
 	FBlendableEntry* Iterator = nullptr;
-
-	if (ViewFamily.EngineShowFlags.VisualizeBuffer)
-	{
-		UMaterialInterface* VisMaterial = GetBufferVisualizationData().GetMaterial(View.CurrentBufferVisualizationMode);
-		UMaterial* Material = VisMaterial ? VisMaterial->GetMaterial() : nullptr;
-
-		if (Material && (Material->BlendableLocation == Location || Location == EBlendableLocation::BL_MAX))
-		{
-			Nodes.Add(FPostProcessMaterialNode(VisMaterial, VisMaterial->GetBlendableLocation(Material), VisMaterial->GetBlendablePriority(Material), Material->bIsBlendable));
-		}
-	}
 
 	while (FPostProcessMaterialNode* Data = IteratePostProcessMaterialNodes(View.FinalPostProcessSettings, Location, Iterator))
 	{
@@ -1132,7 +1125,7 @@ FScreenPassTexture AddPostProcessMaterialChain(
 	EPostProcessMaterialInput MaterialInput)
 {
 	FScreenPassTextureSlice CurrentInput = InputsTemplate.GetInput(MaterialInput);
-	FScreenPassTexture Outputs;
+	FScreenPassTexture Outputs {};
 
 	// Get last material that writes to the output (ignoring materials that write to UserSceneTextures)
 	const UMaterialInterface* LastOutputWrite = nullptr;
@@ -1558,7 +1551,7 @@ void FPostProcessMaterialPSOCollector::CollectPSOInitializers(
 	TArray<FPSOPrecacheData>& PSOInitializers
 )
 {
-	if (!Material.IsPostProcessMaterial() || GPostProcessingMaterialPSOPrecache == 0)
+	if (!Material.IsPostProcessMaterial() || !UPSOPrecacheSettingsManager::GetSettings().bPostProcessingMaterial)
 	{
 		return;
 	}
@@ -1588,9 +1581,15 @@ void FPostProcessMaterialPSOCollector::CollectPSOInitializers(
 		GraphicsPSOInit.BlendState = BlendState;
 		GraphicsPSOInit.RasterizerState = TStaticRasterizerState<FM_Solid, CM_None>::GetRHI();
 		GraphicsPSOInit.DepthStencilState = DepthStencilState;
+		FRHIVertexShader* VertexShaderRHI = VertexShader.GetVertexShader(false);
+		FRHIPixelShader* PixelShaderRHI = PixelShader.GetPixelShader(false);
+		if (!VertexShaderRHI || !PixelShaderRHI)
+		{
+			return;
+		}
 		GraphicsPSOInit.BoundShaderState.VertexDeclarationRHI = GFilterVertexDeclaration.VertexDeclarationRHI;
-		GraphicsPSOInit.BoundShaderState.VertexShaderRHI = VertexShader.GetVertexShader();
-		GraphicsPSOInit.BoundShaderState.PixelShaderRHI = PixelShader.GetPixelShader();
+		GraphicsPSOInit.BoundShaderState.VertexShaderRHI = VertexShaderRHI;
+		GraphicsPSOInit.BoundShaderState.PixelShaderRHI = PixelShaderRHI;
 		GraphicsPSOInit.PrimitiveType = PT_TriangleList;
 			
 		// What render target formats to support?
@@ -1606,6 +1605,7 @@ void FPostProcessMaterialPSOCollector::CollectPSOInitializers(
 		PSOPrecacheData.Type = FPSOPrecacheData::EType::Graphics;
 		PSOPrecacheData.GraphicsPSOInitializer = GraphicsPSOInit;
 #if PSO_PRECACHING_VALIDATE
+		PSOPrecacheData.ResourceName = Material.GetAssetName();
 		PSOPrecacheData.PSOCollectorIndex = PSOCollectorIndex;
 		PSOPrecacheData.VertexFactoryType = nullptr;
 #endif // PSO_PRECACHING_VALIDATE

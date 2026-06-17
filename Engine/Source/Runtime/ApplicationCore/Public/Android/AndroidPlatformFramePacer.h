@@ -15,8 +15,8 @@
 struct IAndroidFramePacer
 {
 	virtual void Init() = 0;
-	virtual ~IAndroidFramePacer() {}
-	virtual bool SwapBuffers(bool bLockToVsync) { return true; }
+	virtual ~IAndroidFramePacer() = default;
+	virtual bool SwapBuffers(struct FPlatformOpenGLSurfaceContext* SurfaceContext, bool bLockToVsync) { return true; }
 	virtual bool SupportsFramePace(int32 QueryFramePace) = 0;
 };
 
@@ -24,7 +24,7 @@ struct FAndroidOpenGLFramePacer : public IAndroidFramePacer
 {
 	virtual void Init() override;
 	virtual ~FAndroidOpenGLFramePacer();
-	virtual bool SwapBuffers(bool bLockToVsync) override;
+	virtual bool SwapBuffers(struct FPlatformOpenGLSurfaceContext* SurfaceContext, bool bLockToVsync) override;
 	virtual bool SupportsFramePace(int32 QueryFramePace) override;
 
 private:
@@ -51,7 +51,7 @@ private:
 struct FAndroidVulkanFramePacer : public IAndroidFramePacer
 {
 	virtual void Init() override;
-	virtual ~FAndroidVulkanFramePacer() {}
+	virtual ~FAndroidVulkanFramePacer() = default;
 	virtual bool SupportsFramePace(int32 QueryFramePace) override;
 private:
 	bool SupportsFramePaceInternal(int32 QueryFramePace, int32& OutRefreshRate, int32& OutSyncInterval);
@@ -70,7 +70,7 @@ struct FAndroidPlatformRHIFramePacer : public FGenericPlatformRHIFramePacer
 	// FAndroidPlatformRHIFramePacer interface
 	static void Init(IAndroidFramePacer* InFramePacer);
 	static int32 GetLegacySyncInterval();
-	static void SwapBuffers(bool bLockToVsync) { if (ensure(FramePacer)) { FramePacer->SwapBuffers(bLockToVsync); } }
+	static void SwapBuffers(struct FPlatformOpenGLSurfaceContext* SurfaceContext, bool bLockToVsync) { if (ensure(FramePacer)) { FramePacer->SwapBuffers(SurfaceContext, bLockToVsync); } }
 
 	static TAutoConsoleVariable<int32> CVarUseSwappyForFramePacing;
 	static TAutoConsoleVariable<int32> CVarSwappyGPUFrameTimeFence;

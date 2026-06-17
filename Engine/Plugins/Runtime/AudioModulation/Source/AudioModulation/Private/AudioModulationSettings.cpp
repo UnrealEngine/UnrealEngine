@@ -16,7 +16,7 @@ void UAudioModulationSettings::PostEditChangeChainProperty(FPropertyChangedChain
 
 		if (PropertyName == GET_MEMBER_NAME_CHECKED(UAudioModulationSettings, Parameters))
 		{
-			UE_LOG(LogAudioModulation, Display, TEXT("Reloading Parameters From Modulation Developer Settings..."));
+			UE_LOGF(LogAudioModulation, Display, "Reloading Parameters From Modulation Developer Settings...");
 			RegisterParameters();
 		}
 	}
@@ -33,12 +33,12 @@ void UAudioModulationSettings::RegisterParameters() const
 		{
 			Audio::FModulationParameter NewParam = Param->CreateParameter();
 			Audio::RegisterModulationParameter(NewParam.ParameterName, MoveTemp(NewParam));
-			UE_LOG(LogAudioModulation, Display, TEXT("Initialized Audio Modulation Parameter '%s'"), *NewParam.ParameterName.ToString());
+			UE_LOGF(LogAudioModulation, Display, "Initialized Audio Modulation Parameter '%ls'", *NewParam.ParameterName.ToString());
 		}
 		else
 		{
 			const FString& ParamName = Path.GetAssetName();
-			UE_LOG(LogAudioModulation, Error, TEXT("Failed to load parameter at '%s': Missing asset or invalid type."), *ParamName);
+			UE_LOGF(LogAudioModulation, Error, "Failed to load parameter at '%ls': Missing asset or invalid type.", *ParamName);
 
 			// Create a parameter procedurally instead. These parameters are all required by Audio Mixer Sources.
 			if (ParamName == "HPFCutoffFrequency")
@@ -46,14 +46,14 @@ void UAudioModulationSettings::RegisterParameters() const
 				Audio::FModulationParameter NewParam = USoundModulationParameterHPFFrequency::CreateDefaultParameter();
 				NewParam.ParameterName = "HPFCutoffFrequency";
 				Audio::RegisterModulationParameter(NewParam.ParameterName, MoveTemp(NewParam));
-				UE_LOG(LogAudioModulation, Error, TEXT("Created temporary HPFCutoffFrequency parameter to use instead."));
+				UE_LOGF(LogAudioModulation, Error, "Created temporary HPFCutoffFrequency parameter to use instead.");
 			}
 			else if (ParamName == "LPFCutoffFrequency")
 			{
 				Audio::FModulationParameter NewParam = USoundModulationParameterLPFFrequency::CreateDefaultParameter();
 				NewParam.ParameterName = "LPFCutoffFrequency";
 				Audio::RegisterModulationParameter(NewParam.ParameterName, MoveTemp(NewParam));
-				UE_LOG(LogAudioModulation, Error, TEXT("Created temporary LPFCutoffFrequency parameter to use instead."));
+				UE_LOGF(LogAudioModulation, Error, "Created temporary LPFCutoffFrequency parameter to use instead.");
 			}
 			else if (ParamName == "Pitch")
 			{
@@ -61,7 +61,7 @@ void UAudioModulationSettings::RegisterParameters() const
 				Audio::FModulationParameter NewParam = USoundModulationParameterBipolar::CreateDefaultParameter(24.0f);
 				NewParam.ParameterName = "Pitch";
 				Audio::RegisterModulationParameter(NewParam.ParameterName, MoveTemp(NewParam));
-				UE_LOG(LogAudioModulation, Error, TEXT("Created temporary Pitch parameter to use instead."));
+				UE_LOGF(LogAudioModulation, Error, "Created temporary Pitch parameter to use instead.");
 			}
 			else if (ParamName == "Volume")
 			{
@@ -69,7 +69,7 @@ void UAudioModulationSettings::RegisterParameters() const
 				Audio::FModulationParameter NewParam = USoundModulationParameterVolume::CreateDefaultParameter(-60.0f);
 				NewParam.ParameterName = "Volume";
 				Audio::RegisterModulationParameter(NewParam.ParameterName, MoveTemp(NewParam));
-				UE_LOG(LogAudioModulation, Error, TEXT("Created temporary Volume parameter to use instead."));
+				UE_LOGF(LogAudioModulation, Error, "Created temporary Volume parameter to use instead.");
 			}
 		}
 	}

@@ -14,7 +14,10 @@ public class MetaHumanCharacterEditor : ModuleRules
 			"MetaHumanCoreTechLib",
 			"RigLogicModule",
 			"MetaHumanSDKEditor",
-			"MetaHumanCoreTech"
+			"MetaHumanCoreTech",
+			"MetaHumanCharacter",
+			"ScriptableToolsFramework",
+			"InteractiveToolsFramework"
 		});
 
 
@@ -32,12 +35,13 @@ public class MetaHumanCharacterEditor : ModuleRules
 			"Projects",
 			"AppFramework",
 			"AssetDefinition",
+			"AssetTools",
+			"AssetRegistry",
 			"AnimGraph",
 			"AnimGraphRuntime",
 			"DataflowEngine",
 			"BlueprintGraph",
 			"EditorFramework",
-			"InteractiveToolsFramework",
 			"EditorInteractiveToolsFramework",
 			"ToolMenus",
 			"ToolWidgets",
@@ -85,7 +89,8 @@ public class MetaHumanCharacterEditor : ModuleRules
 			"MetaHumanConfig",
 			"MetaHumanCore",
 			"MetaHumanPipeline",
-			"MetaHumanCharacter",
+			"MetaHumanPipelineCore",
+			"MetaHumanFaceContourTracker",
 			"MetaHumanCharacterPalette",
 			"MetaHumanCharacterPaletteEditor",
 			"MetaHumanDefaultPipeline",
@@ -99,6 +104,9 @@ public class MetaHumanCharacterEditor : ModuleRules
 			"GeometryScriptingCore",
 			"GeometryScriptingEditor",
 			"RenderCore",
+			"TargetPlatform",
+			"RHI",
+			"CommonMenuExtensions",
 			"ControlRigDeveloper",
 			"LauncherPlatform",
 			"TextureGraph",
@@ -108,7 +116,10 @@ public class MetaHumanCharacterEditor : ModuleRules
 			"MeshConversion",
 			"LevelSequence",
 			"LevelSequenceEditor",
-			"StructUtilsEditor"
+			"StructUtilsEditor",
+			"MetaHumanImageViewerEditor",
+			"MetaHumanImageViewer",
+			"SourceControl"
 		});
 	}
 }

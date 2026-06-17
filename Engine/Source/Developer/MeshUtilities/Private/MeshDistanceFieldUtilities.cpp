@@ -630,7 +630,7 @@ void FMeshUtilities::GenerateSignedDistanceFieldVolumeData(
 		{
 			const FInt32Vector Mip0IndirectionDimensions = OutData.Mips[0].IndirectionDimensions;
 
-			UE_LOG(LogMeshUtilities, Log, TEXT("Finished distance field build in %.1fs - %ux%ux%u sparse distance field, %.1fMb total, %.1fMb always loaded, %u%% occupied, %u triangles, %s"),
+			UE_LOGF(LogMeshUtilities, Log, "Finished distance field build in %.1fs - %ux%ux%u sparse distance field, %.1fMb total, %.1fMb always loaded, %u%% occupied, %u triangles, %ls",
 				BuildTime,
 				Mip0IndirectionDimensions.X * DistanceField::UniqueDataBrickSize,
 				Mip0IndirectionDimensions.Y * DistanceField::UniqueDataBrickSize,
@@ -655,7 +655,7 @@ void FMeshUtilities::GenerateSignedDistanceFieldVolumeData(
 {
 	if (DistanceFieldResolutionScale > 0)
 	{
-		UE_LOG(LogMeshUtilities, Warning, TEXT("Couldn't generate distance field for mesh, platform is missing Embree support."));
+		UE_LOGF(LogMeshUtilities, Warning, "Couldn't generate distance field for mesh, platform is missing Embree support.");
 	}
 }
 

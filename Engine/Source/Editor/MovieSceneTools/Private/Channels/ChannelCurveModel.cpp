@@ -136,8 +136,18 @@ void FChannelCurveModel<ChannelType, ChannelValue, KeyType>::DrawCurve(const FCu
 		const FFrameNumber StartFrame = (StartTimeSeconds * TickResolution).FloorToFrame();
 		const FFrameNumber EndFrame = (EndTimeSeconds * TickResolution).CeilToFrame();
 
-		const int32 StartingIndex = Algo::UpperBound(Times, StartFrame);
-		const int32 EndingIndex = Algo::LowerBound(Times, EndFrame);
+		const int32 StartingIndex = [&Times, &StartFrame]()
+			{
+				const int32 StartingFrameIndex = Algo::LowerBound(Times, StartFrame);
+				if (Times.IsValidIndex(StartingFrameIndex - 1))
+				{
+					return StartingFrameIndex - 1;
+				}
+				
+				return StartingFrameIndex;
+			}();
+
+		const int32 EndingIndex = Algo::UpperBound(Times, EndFrame);
 
 		// Add the lower bound of the visible space
 		const bool bValidRange = StartingIndex < EndingIndex;
@@ -509,6 +519,7 @@ bool FChannelCurveModel<ChannelType, ChannelValue, KeyType>::Evaluate(double Tim
 template <class ChannelType, class ChannelValue, class KeyType>
 void FChannelCurveModel<ChannelType, ChannelValue, KeyType>::AddKeys(TArrayView<const FKeyPosition> InKeyPositions, TArrayView<const FKeyAttributes> InKeyAttributes, TArrayView<TOptional<FKeyHandle>>* OutKeyHandles)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FChannelCurveModel::AddKeys)
 	check(InKeyPositions.Num() == InKeyAttributes.Num() && (!OutKeyHandles || OutKeyHandles->Num() == InKeyPositions.Num()));
 
 	ChannelType* Channel = ChannelHandle.Get();
@@ -534,8 +545,12 @@ void FChannelCurveModel<ChannelType, ChannelValue, KeyType>::AddKeys(TArrayView<
 			MaxFrame = FMath::Max(MaxFrame, Time);
 
 			ChannelValue Value = (ChannelValue)(Position.OutputValue);
-
-			FKeyHandle NewHandle = ChannelData.UpdateOrAddKey(Time, Value);
+			const FKeyHandle NewHandle = [&]
+			{
+				TRACE_CPUPROFILER_EVENT_SCOPE(FChannelCurveModel::SetKeyAttributes);
+				return ChannelData.UpdateOrAddKey(Time, Value);
+			}();
+			
 			if (NewHandle != FKeyHandle::Invalid())
 			{
 				NewKeyHandles[Index] = NewHandle;
@@ -564,6 +579,8 @@ void FChannelCurveModel<ChannelType, ChannelValue, KeyType>::AddKeys(TArrayView<
 template <class ChannelType, class ChannelValue, class KeyType>
 void FChannelCurveModel<ChannelType, ChannelValue, KeyType>::RemoveKeys(TArrayView<const FKeyHandle> InKeys, double InCurrentTime)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FChannelCurveModel::RemoveKeys)
+	
 	ChannelType* Channel = ChannelHandle.Get();
 	UMovieSceneSection* Section = WeakSection.Get();
 	if (Channel && Section && !IsReadOnly())
@@ -572,11 +589,16 @@ void FChannelCurveModel<ChannelType, ChannelValue, KeyType>::RemoveKeys(TArrayVi
 		double CurrentValue = 0.0;
 		Evaluate(InCurrentTime, CurrentValue);
 
-		for (FKeyHandle Handle : InKeys)
+		// Iterate in reverse so RemoveAt always operates at or after the current index, avoiding O(n²) index shifting.
+		// TMovieSceneChannelData stores keys sorted by time, so back-to-front removal keeps earlier indices stable.
+		// InKeys is usually passed in pre-sorted by ascending time, which we abuse here for performance gains.
+		for (int32 Index = InKeys.Num() - 1; Index >= 0; --Index)
 		{
-			int32 KeyIndex = ChannelData.GetIndex(Handle);
+			const FKeyHandle Handle = InKeys[Index];
+			const int32 KeyIndex = ChannelData.GetIndex(Handle);
 			if (KeyIndex != INDEX_NONE)
 			{
+				TRACE_CPUPROFILER_EVENT_SCOPE(FChannelCurveModel::RemoveKey)
 				ChannelData.RemoveKey(KeyIndex);
 			}
 		}
@@ -596,6 +618,7 @@ void FChannelCurveModel<ChannelType, ChannelValue, KeyType>::ReplaceKeyHandles(
 	TConstArrayView<FKeyHandle> InCurrentHandles, TConstArrayView<FKeyHandle> InNewHandles
 	)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FChannelCurveModel::ReplaceKeyHandles)
 	if (!ensure(InCurrentHandles.Num() == InNewHandles.Num()))
 	{
 		return;
@@ -620,8 +643,9 @@ void FChannelCurveModel<ChannelType, ChannelValue, KeyType>::ReplaceKeyHandles(
 			}
 
 			ChannelData.ReplaceKeyHandle(KeyIndex, InNewHandles[Index]);
-			PostProcessChanges(Channel, Section);
 		}
+		
+		PostProcessChanges(Channel, Section);
 	}
 }
 
@@ -685,6 +709,7 @@ void FChannelCurveModel<ChannelType, ChannelValue, KeyType>::GetCurveColorObject
 template <class ChannelType, class ChannelValue, class KeyType>
 void FChannelCurveModel<ChannelType, ChannelValue, KeyType>::PostProcessChanges(TNotNull<ChannelType*> Channel, TNotNull<UMovieSceneSection*> Section)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FChannelCurveModel::PostProcessChanges)
 	LastSignature.Invalidate();
 	
 	// Allow channel to make any follow up changes to the keys before executing any other delegates
@@ -707,7 +732,7 @@ void FChannelCurveModel<ChannelType, ChannelValue, KeyType>::InvokePostChannelCh
 {
 	// FScopeCurveChange starts a change scope and closes it again after it has appended its change commands.
 	// We need to avoid Modify() calls made to the section because it causes subtle ordering issues (@see FScopeCurveChange).
-	// OnChannelChanged may cause Modify() calls.
+	// OnChannelChangedWithTime may cause Modify() calls.
 	const bool bIsDeferringCallbacks = IsInChangeScope();
 	if (bIsDeferringCallbacks)
 	{
@@ -717,7 +742,8 @@ void FChannelCurveModel<ChannelType, ChannelValue, KeyType>::InvokePostChannelCh
 	if (WeakSequencer.IsValid())
 	{
 		const FMovieSceneChannelMetaData* MetaData = ChannelHandle.GetMetaData();
-		WeakSequencer.Pin()->OnChannelChanged().Broadcast(MetaData, Section);
+		TArray<FFrameNumber> Frames;
+		WeakSequencer.Pin()->OnChannelChangedWithTime().Broadcast(Frames, MetaData, Section);
 	}
 
 	CurveModifiedDelegate.Broadcast();

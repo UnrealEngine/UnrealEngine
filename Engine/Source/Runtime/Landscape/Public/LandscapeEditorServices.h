@@ -7,7 +7,7 @@
 class ILandscapeEditorServices
 {
 public:
-	virtual ~ILandscapeEditorServices() {}
+	virtual ~ILandscapeEditorServices() = default;
 
 	/**
 	 * Attempts to find an edit layer named InEditLayerName in InTargetLandscape.

@@ -12,8 +12,10 @@
 #include "Framework/Notifications/NotificationManager.h"
 #include "HAL/PlatformFileManager.h"
 #include "ISettingsEditorModule.h"
+#include "ISourceControlModule.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Modules/ModuleManager.h"
+#include "SourceControlHelpers.h"
 #include "Widgets/Notifications/SNotificationList.h"
 #endif
 
@@ -26,20 +28,37 @@ namespace
 #if WITH_EDITOR
 	void UpdateDependentPropertyInConfigFile(URendererSettings* RendererSettings, FProperty* RendererProperty)
 	{
-		FString RelativePath = RendererSettings->GetDefaultConfigFilename();
-		FString FullPath = FPaths::ConvertRelativePathToFull(RelativePath);
+		const FString RelativePath = RendererSettings->GetDefaultConfigFilename();
+		const FString FullPath = FPaths::ConvertRelativePathToFull(RelativePath);
 
-		const bool bIsWriteable = !FPlatformFileManager::Get().GetPlatformFile().IsReadOnly(*FullPath);
+		const bool bIsReadOnly = FPlatformFileManager::Get().GetPlatformFile().IsReadOnly(*FullPath);
+		bool bCheckedOutFromSourceControl = false;
 
-		if (!bIsWriteable)
+		if (bIsReadOnly)
 		{
-			FPlatformFileManager::Get().GetPlatformFile().SetReadOnly(*FullPath, false);
+			// Prefer to check out via the editor's source-control provider so the user sees the file
+			// appear in their pending changelist. Falls through to a raw read-only toggle on failure
+			// (provider disabled, not connected, or file untracked).
+			if (ISourceControlModule::Get().IsEnabled())
+			{
+				bCheckedOutFromSourceControl = USourceControlHelpers::CheckOutOrAddFile(FullPath);
+				if (!bCheckedOutFromSourceControl)
+				{
+					UE_LOGF(LogCompositeCore, Warning, "Could not check out '%ls' via source control: %ls", *FullPath, *USourceControlHelpers::LastErrorMsg().ToString());
+				}
+			}
+
+			if (!bCheckedOutFromSourceControl)
+			{
+				FPlatformFileManager::Get().GetPlatformFile().SetReadOnly(*FullPath, false);
+			}
 		}
 
 		RendererSettings->UpdateSinglePropertyInConfigFile(RendererProperty, RendererSettings->GetDefaultConfigFilename());
 
-		// Restore original state for source control
-		if (!bIsWriteable)
+		// If we only made the file writable on the file system (no source-control checkout),
+		// restore the read-only bit so a future sync from source control isn't blocked.
+		if (bIsReadOnly && !bCheckedOutFromSourceControl)
 		{
 			FPlatformFileManager::Get().GetPlatformFile().SetReadOnly(*FullPath, true);
 		}
@@ -75,35 +94,35 @@ void UCompositeCoreSubsystem::Tick(float DeltaTime)
 	Super::Tick(DeltaTime);
 }
 
-void UCompositeCoreSubsystem::RegisterPrimitive(UPrimitiveComponent* InPrimitiveComponent)
+void UCompositeCoreSubsystem::RegisterPrimitive(UPrimitiveComponent* InPrimitiveComponent, ECompositeCoreHoldoutManagement HoldoutManagement)
 {
 	TArray<UPrimitiveComponent*> PrimitiveComponents = { InPrimitiveComponent };
 
-	RegisterPrimitives(PrimitiveComponents);
+	RegisterPrimitives(PrimitiveComponents, HoldoutManagement);
 }
 
-void UCompositeCoreSubsystem::RegisterPrimitives(const TArray<UPrimitiveComponent*>& InPrimitiveComponents)
+void UCompositeCoreSubsystem::RegisterPrimitives(const TArray<UPrimitiveComponent*>& InPrimitiveComponents, ECompositeCoreHoldoutManagement HoldoutManagement)
 {
 	const bool bValidSettings = ValidateProjectSettings();
 
 	if (bValidSettings && CompositeCoreViewExtension.IsValid())
 	{
-		CompositeCoreViewExtension->RegisterPrimitives_GameThread(InPrimitiveComponents);
+		CompositeCoreViewExtension->RegisterPrimitives_GameThread(InPrimitiveComponents, HoldoutManagement);
 	}
 }
 
-void UCompositeCoreSubsystem::UnregisterPrimitive(UPrimitiveComponent* InPrimitiveComponent)
+void UCompositeCoreSubsystem::UnregisterPrimitive(UPrimitiveComponent* InPrimitiveComponent, ECompositeCoreHoldoutManagement HoldoutManagement)
 {
 	TArray<UPrimitiveComponent*> PrimitiveComponents = { InPrimitiveComponent };
 
-	UnregisterPrimitives(PrimitiveComponents);
+	UnregisterPrimitives(PrimitiveComponents, HoldoutManagement);
 }
 
-void UCompositeCoreSubsystem::UnregisterPrimitives(const TArray<UPrimitiveComponent*>& InPrimitiveComponents)
+void UCompositeCoreSubsystem::UnregisterPrimitives(const TArray<UPrimitiveComponent*>& InPrimitiveComponents, ECompositeCoreHoldoutManagement HoldoutManagement)
 {
 	if (CompositeCoreViewExtension.IsValid())
 	{
-		CompositeCoreViewExtension->UnregisterPrimitives_GameThread(InPrimitiveComponents);
+		CompositeCoreViewExtension->UnregisterPrimitives_GameThread(InPrimitiveComponents, HoldoutManagement);
 	}
 }
 
@@ -160,7 +179,7 @@ bool UCompositeCoreSubsystem::ValidateProjectSettings()
 		// We inform the user and offer them the option to activate project settings.
 		UE_CALL_ONCE([&]{ PrimitiveHoldoutSettingsNotification(); });
 #else
-		UE_CALL_ONCE([&]{ UE_LOG(LogCompositeCore, Warning, TEXT("Both \"Alpha Output\" and \"Support Primitive Alpha Holdout\" project settings must be enabled for holdout composite.")); });
+		UE_CALL_ONCE([&]{ UE_LOGF(LogCompositeCore, Warning, "Both \"Alpha Output\" and \"Support Primitive Alpha Holdout\" project settings must be enabled for holdout composite."); });
 #endif
 	}
 
@@ -178,7 +197,7 @@ void UCompositeCoreSubsystem::PrimitiveHoldoutSettingsNotification()
 
 	if (!bAlphaOutputMissing && !bPrimitiveHoldoutMissing)
 	{
-		UE_LOG(LogCompositeCore, Warning, TEXT("\"Alpha Output\" and \"Support Primitive Alpha Holdout\" project settings are valid, but one or more console variables have been disabled."));
+		UE_LOGF(LogCompositeCore, Warning, "\"Alpha Output\" and \"Support Primitive Alpha Holdout\" project settings are valid, but one or more console variables have been disabled.");
 		return;
 	}
 

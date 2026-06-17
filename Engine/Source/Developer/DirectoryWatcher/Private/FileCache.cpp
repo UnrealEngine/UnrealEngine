@@ -292,6 +292,11 @@ FAsyncDirectoryReader::EProgressResult FAsyncDirectoryReader::Tick(const FTimeLi
 			PendingDirectories.RemoveAt(0, Index + 1, EAllowShrinking::No);
 			return EProgressResult::Pending;
 		}
+		if (IsEngineExitRequested())
+		{
+			UE_LOGF(LogFileCache, Log, "Skipping file cache scan due to exit.");
+			return EProgressResult::Finished;
+		}
 	}
 	PendingDirectories.Empty();
 
@@ -329,12 +334,17 @@ FAsyncDirectoryReader::EProgressResult FAsyncDirectoryReader::Tick(const FTimeLi
 			PendingFiles.RemoveAt(0, Index + 1, EAllowShrinking::No);
 			return EProgressResult::Pending;
 		}
+		if (IsEngineExitRequested())
+		{
+			UE_LOGF(LogFileCache, Log, "Skipping file cache scan due to exit.");
+			return EProgressResult::Finished;
+		}
 	}
 	PendingFiles.Empty();
 
 	bIsComplete = true;
 
-	UE_LOG(LogFileCache, Log, TEXT("Scanning file cache for directory '%s' took %.2fs"), *RootPath, GetAge());
+	UE_LOGF(LogFileCache, Log, "Scanning file cache for directory '%ls' took %.2fs", *RootPath, GetAge());
 	return EProgressResult::Finished;
 }
 
@@ -436,7 +446,7 @@ FFileCache::FFileCache(const FFileCacheConfig& InConfig)
 		auto Callback = IDirectoryWatcher::FDirectoryChanged::CreateRaw(this, &FFileCache::OnDirectoryChanged);
 		if (!DirectoryWatcher->RegisterDirectoryChangedCallback_Handle(Config.Directory, Callback, WatcherDelegate))
 		{
-			UE_LOG(LogFileCache, Display, TEXT("Failed registering directory watcher for folder '%s'"), *Config.Directory);
+			UE_LOGF(LogFileCache, Display, "Failed registering directory watcher for folder '%ls'", *Config.Directory);
 		}
 	}
 }
@@ -634,7 +644,10 @@ void FFileCache::DiffDirtyFiles(TMap<FImmutableString, FFileData>& InDirtyFiles,
 		
 		const auto* CachedState = CachedDirectoryState.Files.Find(File);
 
-		const bool bFileExists = InFileSystemState ? InFileSystemState->Files.Find(File) != nullptr : PlatformFile.FileExists(*AbsoluteFilename);
+		//Retrieve the timestamp directly instead of checking the existence of the file beforehand to save time
+		//If the file doesn't exist the function will return FDateTime::MinValue to indicate this
+		const FDateTime TimeStamp = InFileSystemState ? FDateTime::MinValue() : FileManager.GetTimeStamp(*AbsoluteFilename);
+		const bool bFileExists = InFileSystemState ? InFileSystemState->Files.Find(File) != nullptr : TimeStamp != FDateTime::MinValue();
 		if (bFileExists)
 		{
 			FFileData FileData;
@@ -645,7 +658,7 @@ void FFileCache::DiffDirtyFiles(TMap<FImmutableString, FFileData>& InDirtyFiles,
 			else
 			{
 				// The dirty file timestamp is the time that the file was dirtied, not necessarily its modification time
-				FileData = FFileData(FileManager.GetTimeStamp(*AbsoluteFilename), Pair.Value.FileHash);
+				FileData = FFileData(TimeStamp, Pair.Value.FileHash);
 			}
 
 			if (Config.bRequireFileHashes && !FileData.FileHash.IsValid())
@@ -1018,7 +1031,7 @@ void FFileCache::Tick()
 
 			if (AsyncFileHasher->IsComplete())
 			{
-				UE_LOG(LogFileCache, Log, TEXT("Retrieving MD5 hashes for directory '%s' took %.2fs"), *Config.Directory, AsyncFileHasher->GetAge());
+				UE_LOGF(LogFileCache, Log, "Retrieving MD5 hashes for directory '%ls' took %.2fs", *Config.Directory, AsyncFileHasher->GetAge());
 				AsyncFileHasher = nullptr;
 			}
 		}

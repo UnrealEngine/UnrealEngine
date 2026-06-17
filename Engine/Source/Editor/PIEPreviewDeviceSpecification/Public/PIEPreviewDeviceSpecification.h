@@ -5,12 +5,13 @@
 #include "Containers/Array.h"
 #include "Containers/UnrealString.h"
 #include "CoreMinimal.h"
-#include "HAL/Platform.h"
-#include "UObject/Object.h"
-#include "UObject/ObjectMacros.h"
-#include "UObject/UObjectGlobals.h"
 
 #include "PIEPreviewDeviceSpecification.generated.h"
+
+// If you modify the logic or structure of the FPIEPreviewDeviceSpecifications
+// Please bump the version for the platform affected and add backwards compatibility to the MakeOutdatedDeviceSpecCompatible function of the platform's Preview Device Profile Selector.
+#define IOS_DEVICE_PROPERTIES_VERSION 1
+#define ANDROID_DEVICE_PROPERTIES_VERSION 1
 
 UENUM()
 enum class EPIEPreviewDeviceType : uint8
@@ -24,7 +25,7 @@ enum class EPIEPreviewDeviceType : uint8
 };
 
 UCLASS(MinimalAPI)
-class UPIEPreviewDeviceSpecification : public UObject
+class UE_DEPRECATED(5.8, "PIEPreviewDeviceProfileSelector is deprecated and will be removed. Please use the new Preview Json System to preview Devices") UPIEPreviewDeviceSpecification : public UObject
 {
 	GENERATED_UCLASS_BODY()
 public:
@@ -54,7 +55,7 @@ public:
 };
 
 USTRUCT()
-struct FPIERHIOverrideState
+struct UE_DEPRECATED(5.8, "PIEPreviewDeviceProfileSelector is deprecated and will be removed. Please use the new Preview Json System to preview Devices") FPIERHIOverrideState
 {
 public:
 	GENERATED_USTRUCT_BODY()
@@ -79,7 +80,8 @@ struct FPIEAndroidDeviceProperties
 {
 public:
 	GENERATED_USTRUCT_BODY()
-
+	UPROPERTY()
+	int32 Version = 0;
 	UPROPERTY()
 	FString GPUFamily;
 	UPROPERTY()
@@ -108,11 +110,7 @@ public:
 	FString HMDSystemName;
 
 	UPROPERTY()
-	FPIERHIOverrideState GLES31RHIState;
-	UPROPERTY()
 	bool SM5Available = false;
-// 	UPROPERTY()
-// 	FPIERHIOverrideState VulkanRHIState;
 };
 
 USTRUCT()
@@ -120,15 +118,15 @@ struct FPIEIOSDeviceProperties
 {
 public:
 	GENERATED_USTRUCT_BODY()
+	
+	UPROPERTY()
+	int32 Version = 0;
 
 	UPROPERTY()
 	FString DeviceModel;
 
 	UPROPERTY()
 	float NativeScaleFactor = 0.0f;
-
-	UPROPERTY()
-	FPIERHIOverrideState MetalRHIState;
 };
 
 USTRUCT()
@@ -143,7 +141,7 @@ public:
 
 
 USTRUCT()
-struct FPIEPreviewDeviceBezelViewportRect
+struct UE_DEPRECATED(5.8, "PIEPreviewDeviceProfileSelector is deprecated and will be removed. Please use the new Preview Json System to preview Devices") FPIEPreviewDeviceBezelViewportRect
 {
 public:
 	GENERATED_USTRUCT_BODY()
@@ -159,14 +157,17 @@ public:
 }; 
 
 USTRUCT()
-struct FPIEBezelProperties
+struct UE_DEPRECATED(5.8, "PIEPreviewDeviceProfileSelector is deprecated and will be removed. Please use the new Preview Json System to preview Devices") FPIEBezelProperties
 {
 	GENERATED_USTRUCT_BODY()
 
 	UPROPERTY()
 	FString DeviceBezelFile;
-	UPROPERTY()
+
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	UPROPERTY(meta = (DeprecatedProperty))
 	FPIEPreviewDeviceBezelViewportRect BezelViewportRect;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 };
 
 USTRUCT()
@@ -200,9 +201,11 @@ struct FPIEPreviewDeviceSpecifications
 
 	UPROPERTY()
 	TArray<float> ScaleFactors;
-	
-	UPROPERTY()
+
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	UPROPERTY(meta = (DeprecatedProperty))
 	FPIEBezelProperties BezelProperties;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	UPROPERTY()
 	FPIEAndroidDeviceProperties AndroidProperties;

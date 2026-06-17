@@ -32,12 +32,6 @@ public:
 
 	static CORE_API void TearDown();
 
-	UE_DEPRECATED(5.5, "FInternationalization::ForUseOnlyByLocMacroAndGraphNodeTextLiterals_CreateText is deprecated in favor of FText::AsLocalizable_Advanced (NOTE: FText::AsLocalizable_Advanced takes its arguments in a different order!).")
-	static UE_FORCEINLINE_HINT FText ForUseOnlyByLocMacroAndGraphNodeTextLiterals_CreateText(const TCHAR* InTextLiteral, const TCHAR* InNamespace, const TCHAR* InKey)
-	{
-		return FText::AsLocalizable_Advanced(InNamespace, InKey, InTextLiteral);
-	}
-
 	/**
 	 * Struct that can be used to capture a snapshot of the active culture state in a way that can be re-applied losslessly.
 	 * Mostly used during automation testing.
@@ -199,14 +193,6 @@ public:
 
 	CORE_API TArray<FString> GetPrioritizedCultureNames(const FString& Name);
 
-	/**
-	 * Given some paths to look at, populate a list of cultures that we have available localization information for. If bIncludeDerivedCultures, include cultures that are derived from those we have localization data for.
-	 * @note This function was deprecated as it only provides cultures that use localization resources.
-	 *		 FTextLocalizationManager::GetLocalizedCultureNames provides a more complete list when using alternate sources, and FInternationalization::GetAvailableCultures can be used to build a culture array from that list.
-	 */
-	UE_DEPRECATED(4.20, "FInternationalization::GetCulturesWithAvailableLocalization is deprecated in favor of calling FTextLocalizationManager::GetLocalizedCultureNames, potentially followed by FInternationalization::GetAvailableCultures")
-	CORE_API void GetCulturesWithAvailableLocalization(const TArray<FString>& InLocalizationPaths, TArray<FCultureRef>& OutAvailableCultures, const bool bIncludeDerivedCultures);
-
 	/** Given some culture names, populate a list of cultures that are available to be used. If bIncludeDerivedCultures, include cultures that are derived from those we passed. */
 	CORE_API TArray<FCultureRef> GetAvailableCultures(const TArray<FString>& InCultureNames, const bool bIncludeDerivedCultures);
 
@@ -299,6 +285,23 @@ namespace UE::Private::LocGen
  */
 #define NSLOCTEXT(InNamespace, InKey, InTextLiteral) FText::AsLocalizable_Advanced_LocText(TEXT(InNamespace), TEXT(InKey), TEXT(InTextLiteral))
 
+#if WITH_EDITORONLY_DATA
+/**
+ * Creates an FText with developer notes to provide context to translators. All parameters must be string literals. All literals will be passed through the localization system.
+ * The global LOCTEXT_NAMESPACE macro must be first set to a string literal to specify this localization key's namespace.
+ * Developer notes are stripped out of non-editor builds
+ */
+#define NOTELOCTEXT(InKey, InTextLiteral, InDevNotes) FText::AsLocalizable_Advanced_LocText(TEXT(LOCTEXT_NAMESPACE), TEXT(InKey), TEXT(InTextLiteral), TEXTVIEW(InDevNotes))
+
+/**
+ * Creates an FText with developer notes to provide context to translators. All parameters must be string literals. All literals will be passed through the localization system.
+ * Developer notes are stripped out of non-editor builds
+ */
+#define NSNOTELOCTEXT(InNamespace, InKey, InTextLiteral, InDevNotes) FText::AsLocalizable_Advanced_LocText(TEXT(InNamespace), TEXT(InKey), TEXT(InTextLiteral), TEXTVIEW(InDevNotes))
+#else
+#define NOTELOCTEXT(InKey, InTextLiteral, InDevNotes) FText::AsLocalizable_Advanced_LocText(TEXT(LOCTEXT_NAMESPACE), TEXT(InKey), TEXT(InTextLiteral))
+#define NSNOTELOCTEXT(InNamespace, InKey, InTextLiteral, InDevNotes) FText::AsLocalizable_Advanced_LocText(TEXT(InNamespace), TEXT(InKey), TEXT(InTextLiteral))
+#endif
 /**
  * Creates a culture invariant FText from the given string literal.
  */

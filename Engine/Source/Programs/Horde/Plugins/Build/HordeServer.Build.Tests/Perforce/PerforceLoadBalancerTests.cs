@@ -31,6 +31,15 @@ public class FakeHealthMonitor<T> : IHealthMonitor<T>
 	}
 }
 
+internal class HttpMessageHandlerStub(HttpStatusCode statusCode, string content) : HttpMessageHandler
+{
+	public string Content { get; set; } = content;
+	protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+	{
+		return Task.FromResult(new HttpResponseMessage(statusCode) { Content = new StringContent(Content) });
+	}
+}
+
 [TestClass]
 public class PerforceLoadBalancerTests : BuildTestSetup
 {
@@ -105,7 +114,7 @@ public class PerforceLoadBalancerTests : BuildTestSetup
 		Assert.AreEqual(Server2, servers[0].ServerAndPort);
 	}
 
-	private static GlobalConfig GetConfig(params string[] perforceHosts)
+	internal static GlobalConfig GetConfig(params string[] perforceHosts)
 	{
 		PerforceCluster perforceCluster = CreateCluster(perforceHosts);
 		GlobalConfig gc = new();
@@ -147,18 +156,9 @@ public class PerforceLoadBalancerTests : BuildTestSetup
 	private PerforceLoadBalancer Create(GlobalConfig gc, string httpCheckResponse)
 	{
 #pragma warning disable CA2000 // Dispose objects before losing scope
-		HttpClient httpClient = new(new StubMessageHandler(HttpStatusCode.OK, httpCheckResponse));
+		HttpClient httpClient = new(new HttpMessageHandlerStub(HttpStatusCode.OK, httpCheckResponse));
 		return new(MongoService, GetRedisServiceSingleton(), LeaseCollection, Clock, httpClient, new TestOptionsMonitor<BuildConfig>(gc.Plugins.GetBuildConfig()), new FakeHealthMonitor<PerforceLoadBalancer>(), Tracer, _logger);
 #pragma warning restore CA2000 // Dispose objects before losing scope		
-	}
-
-	private class StubMessageHandler(HttpStatusCode statusCode, string content) : HttpMessageHandler
-	{
-		public string Content { get; set; } = content;
-		protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
-		{
-			return Task.FromResult(new HttpResponseMessage(statusCode) { Content = new StringContent(Content) });
-		}
 	}
 }
 

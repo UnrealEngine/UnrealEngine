@@ -7,22 +7,21 @@
 #include "Components/CompositeSceneCapture2DComponent.h"
 #include "CompositeRenderTargetPool.h"
 #include "Engine/TextureRenderTarget2D.h"
+#include "Misc/TransactionObjectEvent.h"
 #include "UObject/Package.h"
 
 UCompositeLayerSceneCapture::UCompositeLayerSceneCapture(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
-	, bVisibleInSceneCaptureOnly{true} // By default, registered meshes will no longer be visible in the main render
-	, bCustomRenderPass{false}
+	, RenderTargetResolution{ FCompositeRenderTargetPool::DefaultSize }
+	, bVisibleInSceneCaptureOnly{ true } // By default, registered meshes will no longer be visible in the main render
+	, bCustomRenderPass{ false }
 {
 	Operation = ECompositeCoreMergeOp::Over;
 
 	if (!HasAnyFlags(RF_ClassDefaultObject))
 	{
-		// 5.7 hotfix: We must use delegates since adding virtual function overrides is not permitted
-		FWorldDelegates::OnWorldPreSendAllEndOfFrameUpdates.AddUObject(this, &UCompositeLayerSceneCapture::OnEndOfFrameUpdate);
-#if WITH_EDITOR
-		FCoreUObjectDelegates::OnPreObjectPropertyChanged.AddUObject(this, &UCompositeLayerSceneCapture::OnObjectPreEditChange);
-#endif
+		constexpr bool bEnabled = true;
+		RegisterEndOfFrameUpdate(bEnabled);
 	}
 }
 
@@ -30,13 +29,12 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 UCompositeLayerSceneCapture::~UCompositeLayerSceneCapture() = default;
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-void UCompositeLayerSceneCapture::OnRemoved(const UWorld* World)
+void UCompositeLayerSceneCapture::OnRemoved(ACompositeActor* LastOwner)
 {
-	ACompositeActor* CompositeActor = GetTypedOuter<ACompositeActor>();
 	// Note: We don't use IsValid(..) since destruction should proceed even if the actor is pending kill.
-	if (CompositeActor != nullptr)
+	if (LastOwner != nullptr)
 	{
-		CompositeActor->DestroySceneCaptures(this);
+		LastOwner->DestroySceneCaptures(this);
 	}
 
 	RestorePrimitiveVisibilityState();
@@ -46,15 +44,28 @@ void UCompositeLayerSceneCapture::BeginDestroy()
 {
 	Super::BeginDestroy();
 
-	OnRemoved(GetWorld()); // Redundant remove call for safety
-
-	FWorldDelegates::OnWorldPreSendAllEndOfFrameUpdates.RemoveAll(this);
-#if WITH_EDITOR
-	FCoreUObjectDelegates::OnPreObjectPropertyChanged.RemoveAll(this);
-#endif
+	OnRemoved(GetTypedOuter<ACompositeActor>()); // Redundant remove call for safety
 }
 
 #if WITH_EDITOR
+void UCompositeLayerSceneCapture::PreEditChange(FProperty* PropertyAboutToChange)
+{
+	Super::PreEditChange(PropertyAboutToChange);
+
+	if (!PropertyAboutToChange)
+	{
+		return;
+	}
+
+	const FName PropertyName = PropertyAboutToChange->GetFName();
+
+	if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, Actors))
+	{
+		RestorePrimitiveVisibilityState();
+		SpawnableBindings.CachePreEditState(Actors);
+	}
+}
+
 void UCompositeLayerSceneCapture::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
@@ -63,7 +74,8 @@ void UCompositeLayerSceneCapture::PostEditChangeProperty(FPropertyChangedEvent& 
 	
 	if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, Actors))
 	{
-		SetActors(MoveTemp(Actors));
+		SetActorsInternal(MoveTemp(Actors));
+		SpawnableBindings.SyncOnPropertyChange(Actors, GetWorld());
 	}
 	else if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, bCustomRenderPass))
 	{
@@ -72,6 +84,10 @@ void UCompositeLayerSceneCapture::PostEditChangeProperty(FPropertyChangedEvent& 
 	else if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, bVisibleInSceneCaptureOnly))
 	{
 		SetVisibleInSceneCaptureOnly(bVisibleInSceneCaptureOnly);
+	}
+	else if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, RenderTargetResolution))
+	{
+		SetRenderTargetResolution(RenderTargetResolution);
 	}
 }
 
@@ -86,33 +102,73 @@ void UCompositeLayerSceneCapture::PostEditUndo()
 {
 	Super::PostEditUndo();
 
-	SetActors(MoveTemp(Actors));
+	// Actors and SpawnableBindings.Bindings are both UPROPERTY on this object, so the transaction
+	// system restores them atomically — the parallel-array invariant is preserved without an
+	// explicit SyncOnPropertyChange. SetActorsInternal is re-run to refresh non-transactional
+	// state (primitive visibility, scene capture component setup) that the transaction does not capture.
+	SetActorsInternal(MoveTemp(Actors));
 
 	SetCustomRenderPass(bCustomRenderPass);
 }
+
+void UCompositeLayerSceneCapture::PostTransacted(const FTransactionObjectEvent& TransactionEvent)
+{
+	Super::PostTransacted(TransactionEvent);
+
+	if (TransactionEvent.GetEventType() == ETransactionObjectEventType::UndoRedo &&
+		TransactionEvent.GetChangedProperties().Contains(GET_MEMBER_NAME_CHECKED(ThisClass, RenderTargetResolution)))
+	{
+		/**
+		* When a resolution change is undone, the previous render targets are deserialized & replaced.
+		* This leaves previous assignments invalid so we make sure to return them to the pool.
+		*/
+		if (UCompositeSceneCapture2DComponent* CaptureComponent = GetSceneCaptureComponent())
+		{
+			FCompositeRenderTargetPool::Get().ReleaseAssigneeTargets(CaptureComponent);
+		}
+	}
+}
 #endif
 
-bool UCompositeLayerSceneCapture::GetProxy(FTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator, FCompositeCorePassProxy*& OutProxy) const
+void UCompositeLayerSceneCapture::OnEndOfFrameUpdate(UWorld* InWorld)
+{
+	if (SpawnableBindings.TickResolveStale(Actors, InWorld, GetUniqueID()))
+	{
+		UpdatePrimitiveVisibilityState(bVisibleInSceneCaptureOnly);
+	}
+
+	/**
+	* In order to retain the ability to reference actors in sublevels, we prefer using weak pointer components on scene captures. However,
+	* primitive components may often be recreated (see RerunConstructionScripts(), FStaticMeshComponentRecreateRenderStateContext, dynamic
+	* text primitives, etc). To prevent issues with destroyed primitives disappearing in our scene captures, we re-register them every frame.
+	*/
+	USceneCaptureComponent2D* SceneCaptureComponent = GetSceneCaptureComponent();
+	if (IsValid(SceneCaptureComponent))
+	{
+		UpdateSceneCaptureComponents(*SceneCaptureComponent, Actors);
+	}
+}
+
+bool UCompositeLayerSceneCapture::GetIsActive() const
+{
+	return Super::GetIsActive()
+		&& IsValid(GetTypedOuter<ACompositeActor>())
+		&& IsValid(GetSceneCaptureComponent())
+		&& !Actors.IsEmpty();
+}
+
+FCompositeCorePassProxy* UCompositeLayerSceneCapture::GetProxy(const UE::CompositeCore::FPassInputDecl& /*InputDecl*/, FCompositeTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator) const
 {
 	using namespace UE::CompositeCore;
 
-	ACompositeActor* CompositeActor = GetTypedOuter<ACompositeActor>();
-	if (!IsValid(CompositeActor))
-	{
-		return false;
-	}
-
 	USceneCaptureComponent2D* CaptureComponent = GetSceneCaptureComponent();
-	if (!IsValid(CaptureComponent))
-	{
-		return false;
-	}
 
-	FCompositeRenderTargetPool::Get().ConditionalAcquireTarget(CaptureComponent, CaptureComponent->TextureTarget, GetRenderResolution());
+	FCompositeRenderTargetPool::Get().ConditionalAcquireTarget(CaptureComponent, CaptureComponent->TextureTarget, RenderTargetResolution);
 
 	FResourceMetadata Metadata = {};
 	Metadata.bInvertedAlpha = true;
 	Metadata.bDistorted = CaptureComponent->ShowFlags.LensDistortion;
+	Metadata.DebugName = TEXT("CompositeSceneCaptureTex");
 
 	const ResourceId TexId = InContext.FindOrCreateExternalTexture(CaptureComponent->TextureTarget, Metadata);
 
@@ -124,10 +180,9 @@ bool UCompositeLayerSceneCapture::GetProxy(FTraversalContext& InContext, FSceneR
 	FPassInputDeclArray Inputs;
 	Inputs.SetNum(FixedNumLayerInputs);
 	Inputs[0] = PassInput;
-	Inputs[1] = GetDefaultSecondInput(InContext);
+	Inputs[1] = GetDefaultSecondInput(InContext);	
 
-	OutProxy = InFrameAllocator.Create<FMergePassProxy>(MoveTemp(Inputs), GetMergeOperation(InContext), TEXT("SceneCapture"), ELensDistortionHandling::Disabled);
-	return true;
+	return InFrameAllocator.Create<FMergePassProxy>(MoveTemp(Inputs), GetMergeOperation(InContext), TEXT("SceneCapture"), ELensDistortionHandling::Disabled);
 }
 
 const TArray<TSoftObjectPtr<AActor>> UCompositeLayerSceneCapture::GetActors() const
@@ -137,19 +192,26 @@ const TArray<TSoftObjectPtr<AActor>> UCompositeLayerSceneCapture::GetActors() co
 
 void UCompositeLayerSceneCapture::SetActors(TArray<TSoftObjectPtr<AActor>> InActors)
 {
+	SpawnableBindings.CachePreEditState(Actors);
+	SetActorsInternal(MoveTemp(InActors));
+	SpawnableBindings.SyncOnPropertyChange(Actors, GetWorld());
+}
+
+void UCompositeLayerSceneCapture::SetActorsInternal(TArray<TSoftObjectPtr<AActor>> InActors)
+{
 	RestorePrimitiveVisibilityState();
 
 	Actors = MoveTemp(InActors);
 
-	UpdatePrimitiveVisibilityState();
+	UpdatePrimitiveVisibilityState(bVisibleInSceneCaptureOnly);
 
 	USceneCaptureComponent2D* SceneCaptureComponent = GetSceneCaptureComponent();
 	if (IsValid(SceneCaptureComponent))
 	{
 		// First, we empty show-only actors since our previous logic used them
 		SceneCaptureComponent->ShowOnlyActors.Empty();
-		
-		UpdateSceneCaptureComponents(*SceneCaptureComponent);
+
+		UpdateSceneCaptureComponents(*SceneCaptureComponent, Actors);
 	}
 }
 
@@ -187,7 +249,13 @@ void UCompositeLayerSceneCapture::SetVisibleInSceneCaptureOnly(bool bInVisible)
 {
 	bVisibleInSceneCaptureOnly = bInVisible;
 
-	UpdatePrimitiveVisibilityState();
+	UpdatePrimitiveVisibilityState(bVisibleInSceneCaptureOnly);
+}
+
+void UCompositeLayerSceneCapture::SetRenderTargetResolution(FIntPoint InRenderTargetResolution)
+{
+	RenderTargetResolution.X = FMath::Max(InRenderTargetResolution.X, 1);
+	RenderTargetResolution.Y = FMath::Max(InRenderTargetResolution.Y, 1);
 }
 
 UCompositeSceneCapture2DComponent* UCompositeLayerSceneCapture::GetSceneCaptureComponent() const
@@ -201,49 +269,8 @@ UCompositeSceneCapture2DComponent* UCompositeLayerSceneCapture::GetSceneCaptureC
 	return nullptr;
 }
 
-void UCompositeLayerSceneCapture::UpdatePrimitiveVisibilityState()
+void UCompositeLayerSceneCapture::UpdatePrimitiveVisibilityState(bool bInVisibleInSceneCaptureOnly) const
 {
-	for (TSoftObjectPtr<AActor>& SoftActor : Actors)
-	{
-		if (AActor* Actor = SoftActor.Get())
-		{
-			for (UActorComponent* Component : Actor->GetComponents())
-			{
-				if (UPrimitiveComponent* PrimitiveComponent = Cast<UPrimitiveComponent>(Component))
-				{
-					PrimitiveComponent->Modify();
-					PrimitiveComponent->SetVisibleInSceneCaptureOnly(bVisibleInSceneCaptureOnly);
-				}
-			}
-		}
-	}
-}
-
-void UCompositeLayerSceneCapture::RestorePrimitiveVisibilityState()
-{
-	// First, we restore current actors to class default, in case they have been deleted.
-	UPrimitiveComponent* CDO = UPrimitiveComponent::StaticClass()->GetDefaultObject<UPrimitiveComponent>();
-
-	for (TSoftObjectPtr<AActor>& SoftActor : Actors)
-	{
-		if (AActor* Actor = SoftActor.Get())
-		{
-			for (UActorComponent* Component : Actor->GetComponents())
-			{
-				if (UPrimitiveComponent* PrimitiveComponent = Cast<UPrimitiveComponent>(Component))
-				{
-					PrimitiveComponent->Modify();
-					PrimitiveComponent->SetVisibleInSceneCaptureOnly(CDO->bVisibleInSceneCaptureOnly);
-				}
-			}
-		}
-	}
-}
-
-void UCompositeLayerSceneCapture::UpdateSceneCaptureComponents(USceneCaptureComponent2D& SceneCaptureComponent) const
-{
-	SceneCaptureComponent.ShowOnlyComponents.Reset(Actors.Num());
-
 	for (const TSoftObjectPtr<AActor>& SoftActor : Actors)
 	{
 		if (const AActor* Actor = SoftActor.Get())
@@ -252,54 +279,22 @@ void UCompositeLayerSceneCapture::UpdateSceneCaptureComponents(USceneCaptureComp
 			{
 				if (UPrimitiveComponent* PrimitiveComponent = Cast<UPrimitiveComponent>(Component))
 				{
-					SceneCaptureComponent.ShowOnlyComponents.Add(PrimitiveComponent);
+					if (PrimitiveComponent->bVisibleInSceneCaptureOnly != bInVisibleInSceneCaptureOnly)
+					{
+						PrimitiveComponent->Modify();
+						PrimitiveComponent->SetVisibleInSceneCaptureOnly(bInVisibleInSceneCaptureOnly);
+					}
 				}
 			}
 		}
 	}
 }
 
-void UCompositeLayerSceneCapture::OnEndOfFrameUpdate(UWorld* InWorld)
+void UCompositeLayerSceneCapture::RestorePrimitiveVisibilityState() const
 {
-	/**
-	* In order to retain the ability to reference actors in sublevels, we prefer using weak pointer components on scene captures. However,
-	* primitive components may often be recreated (see RerunConstructionScripts(), FStaticMeshComponentRecreateRenderStateContext, dynamic
-	* text primitives, etc). To prevent issues with destroyed primitives disappearing in our scene captures, we re-register them every frame.
-	*/
-	if (IsEnabled())
-	{
-		ACompositeActor* CompositeActor = GetTypedOuter<ACompositeActor>();
+	// First, we restore current actors to class default, in case they have been deleted.
+	UPrimitiveComponent* CDO = UPrimitiveComponent::StaticClass()->GetDefaultObject<UPrimitiveComponent>();
 
-		if (IsValid(CompositeActor) && CompositeActor->GetCompositeLayers().Contains(this))
-		{
-			USceneCaptureComponent2D* SceneCaptureComponent = GetSceneCaptureComponent();
-
-			if (IsValid(SceneCaptureComponent))
-			{
-				UpdateSceneCaptureComponents(*SceneCaptureComponent);
-			}
-		}
-	}
+	UpdatePrimitiveVisibilityState(CDO->bVisibleInSceneCaptureOnly);
 }
-
-#if WITH_EDITOR
-void UCompositeLayerSceneCapture::OnObjectPreEditChange(UObject* Object, const FEditPropertyChain& EditPropertyChain)
-{
-	if (Object == this)
-	{
-		if (EditPropertyChain.GetActiveMemberNode())
-		{
-			const FProperty* Property = EditPropertyChain.GetActiveMemberNode()->GetValue();
-			
-			if (Property)
-			{
-				if (Property->GetName() == GET_MEMBER_NAME_CHECKED(UCompositeLayerSceneCapture, Actors))
-				{
-					RestorePrimitiveVisibilityState();
-				}
-			}
-		}
-	}
-}
-#endif
 

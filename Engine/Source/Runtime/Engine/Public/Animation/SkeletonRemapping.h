@@ -163,6 +163,17 @@ struct FSkeletonRemapping
 		return SourceSkeleton.IsValid() && TargetSkeleton.IsValid();
 	}
 
+	/**
+	 * Get the retargeting quaternion pair for a target skeleton bone
+	 *
+	 * @param   TargetSkeletonBoneIndex     Skeleton bone index on the target skeleton
+	 * @return                              Tuple of (Q0, Q1) where RetargetedRotation = Q0 * SourceRotation * Q1
+	 */
+	const TTuple<FQuat, FQuat>& GetRetargetingQuaternions(int32 TargetSkeletonBoneIndex) const
+	{
+		return RetargetingTable[TargetSkeletonBoneIndex];
+	}
+
 private:
 	/** Internal helper function - performs mapping generation */
 	ENGINE_API void GenerateMapping();

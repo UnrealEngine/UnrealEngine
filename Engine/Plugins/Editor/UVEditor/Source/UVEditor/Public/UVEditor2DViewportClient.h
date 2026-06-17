@@ -24,13 +24,15 @@ public:
 	UE_API FUVEditor2DViewportClient(FEditorModeTools* InModeTools, FPreviewScene* InPreviewScene,
 		const TWeakPtr<SEditorViewport>& InEditorViewportWidget, UUVToolViewportButtonsAPI* ViewportButtonsAPI, UUVTool2DViewportAPI* UVTool2DViewportAPI);
 
-	virtual ~FUVEditor2DViewportClient() {}
+	virtual ~FUVEditor2DViewportClient() = default;
 
 	UE_API bool AreSelectionButtonsEnabled() const;
 	UE_API void SetSelectionMode(UUVToolViewportButtonsAPI::ESelectionMode NewMode);
 	UE_API UUVToolViewportButtonsAPI::ESelectionMode GetSelectionMode() const;
 	UE_API bool AreWidgetButtonsEnabled() const;
 
+	UE_API void SetSnappingActive(bool bActive);
+	UE_API bool IsSnappingActive();
 	UE_API void SetLocationGridSnapEnabled(bool bEnabled);
 	UE_API bool GetLocationGridSnapEnabled();
 	UE_API void SetLocationGridSnapValue(float SnapValue);

@@ -92,6 +92,11 @@ struct FMVVMVCompiledFieldPath
 	{
 		return Num >= 0;
 	}
+	
+	int16 GetStartIndex() const
+	{
+		return StartIndex;
+	}
 
 private:
 	using IndexType = int16;

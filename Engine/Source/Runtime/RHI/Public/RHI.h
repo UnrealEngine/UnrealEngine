@@ -27,19 +27,6 @@ class FResourceBulkDataInterface;
 class FRHICommandList;
 
 /**
- * RHI configuration settings.
- */
-
-#if (RHI_NEW_GPU_PROFILER == 0)
-namespace RHIConfig
-{
-	RHI_API bool ShouldSaveScreenshotAfterProfilingGPU();
-	RHI_API bool ShouldShowProfilerAfterProfilingGPU();
-	RHI_API float GetGPUHitchThreshold();
-}
-#endif
-
-/**
  * RHI capabilities.
  */
 
@@ -57,6 +44,8 @@ RHI_API bool IsRHIDeviceQualcomm();
 
 // to trigger GPU specific optimizations and fallbacks
 RHI_API bool IsRHIDeviceApple();
+
+RHI_API EGpuVendorId GetRHIDeviceVendorId();
 
 namespace UE::RHI
 {
@@ -77,6 +66,7 @@ RHI_API uint32 RHIGetMetalShaderLanguageVersion(const FStaticShaderPlatform Plat
 RHI_API bool RHIGetPreviewFeatureLevel(ERHIFeatureLevel::Type& PreviewFeatureLevelOUT);
 
 // helper to check if preferred EPixelFormat is supported, return one if it is not
+UE_DEPRECATED(5.8, "RHIPreferredPixelFormatHint is deprecated. Viewports should be created or resized with an explicit pixel format, not with PF_Unknown.")
 RHI_API EPixelFormat RHIPreferredPixelFormatHint(EPixelFormat PreferredPixelFormat);
 
 // helper to check which resource type should be used for clear (UAV) replacement shaders.
@@ -614,21 +604,41 @@ inline uint32 GetExpectedFeatureLevelMaxTextureSamplers(const FStaticFeatureLeve
 	return 16;
 }
 
-RHI_API bool RHIGetShaderPlatformConfigurationInt(int32& OutSetting, FConfigCacheIni* Config, EShaderPlatform Platform, const TCHAR* SettingName);
-RHI_API bool RHIGetShaderPlatformConfigurationString(FString& OutSetting, FConfigCacheIni* Config, EShaderPlatform Platform, const TCHAR* SettingName);
-
+// Get the bindless configuration specified via the command line
 RHI_API TOptional<ERHIBindlessConfiguration> RHIGetForcedBindlessConfiguration();
-RHI_API ERHIBindlessConfiguration RHIParseBindlessConfiguration(EShaderPlatform Platform, const FString& ConfigSetting, const FString& CvarSetting);
-RHI_API ERHIBindlessConfiguration RHIGetRuntimeBindlessConfiguration(EShaderPlatform Platform);
 
-UE_DEPRECATED(5.7, "RHIGetRuntimeBindlessConfiguration should be used")
-inline ERHIBindlessConfiguration RHIGetRuntimeBindlessResourcesConfiguration(EShaderPlatform Platform)
+UE_DEPRECATED(5.8, "RHIGetShaderPlatformConfigurationInt is no longer implemented.")
+inline bool RHIGetShaderPlatformConfigurationInt(int32& OutSetting, FConfigCacheIni* Config, EShaderPlatform Platform, const TCHAR* SettingName)
 {
-	return RHIGetRuntimeBindlessConfiguration(Platform);
+	return false;
 }
 
-UE_DEPRECATED(5.7, "RHIGetRuntimeBindlessConfiguration should be used")
+UE_DEPRECATED(5.8, "RHIGetShaderPlatformConfigurationInt is no longer implemented.")
+inline bool RHIGetShaderPlatformConfigurationString(FString& OutSetting, FConfigCacheIni* Config, EShaderPlatform Platform, const TCHAR* SettingName)
+{
+	return false;
+}
+
+UE_DEPRECATED(5.8, "RHIParseBindlessConfiguration is no longer implemented. Please use FShaderPlatformConfig::GetBindlessConfiguration")
+inline ERHIBindlessConfiguration RHIParseBindlessConfiguration(EShaderPlatform Platform, const FString& ConfigSetting, const FString& CvarSetting)
+{
+	return ERHIBindlessConfiguration::Disabled;
+}
+
+UE_DEPRECATED(5.8, "RHIGetRuntimeBindlessConfiguration is no longer implemented. Please use FShaderPlatformConfig::GetBindlessConfiguration")
+inline ERHIBindlessConfiguration RHIGetRuntimeBindlessConfiguration(EShaderPlatform Platform)
+{
+	return ERHIBindlessConfiguration::Disabled;
+}
+
+UE_DEPRECATED(5.7, "RHIGetRuntimeBindlessResourcesConfiguration is no longer implemented. Please use FShaderPlatformConfig::GetBindlessConfiguration")
+inline ERHIBindlessConfiguration RHIGetRuntimeBindlessResourcesConfiguration(EShaderPlatform Platform)
+{
+	return ERHIBindlessConfiguration::Disabled;
+}
+
+UE_DEPRECATED(5.7, "RHIGetRuntimeBindlessSamplersConfiguration is no longer implemented. Please use FShaderPlatformConfig::GetBindlessConfiguration")
 inline ERHIBindlessConfiguration RHIGetRuntimeBindlessSamplersConfiguration(EShaderPlatform Platform)
 {
-	return RHIGetRuntimeBindlessConfiguration(Platform);
+	return ERHIBindlessConfiguration::Disabled;
 }

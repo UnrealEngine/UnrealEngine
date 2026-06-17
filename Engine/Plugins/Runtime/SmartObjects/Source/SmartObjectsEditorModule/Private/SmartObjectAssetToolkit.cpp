@@ -296,6 +296,12 @@ TSharedRef<SDockTab> FSmartObjectAssetToolkit::SpawnTab_SceneViewport(const FSpa
 		.AssetEditorToolkit(StaticCastSharedRef<FSmartObjectAssetToolkit>(AsShared()))
 		.PreviewScene(AdvancedPreviewScene.Get());
 
+	if (FEditorModeTools* const ModeTools = ViewportClient->GetModeTools())
+	{
+		// Opt out of new ITF gizmos and viewport inputs for now
+		ModeTools->SetSupportsViewportITF(false);
+	}
+
 	TSharedRef<SDockTab> SpawnedTab = SNew(SDockTab).Label(LOCTEXT("ViewportTab_Title", "Viewport"));
 	SpawnedTab->SetContent(ViewportWidget);
 

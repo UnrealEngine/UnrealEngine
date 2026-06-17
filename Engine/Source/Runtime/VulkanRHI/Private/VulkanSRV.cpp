@@ -20,9 +20,40 @@ static VkImageViewType GetVkImageViewTypeForDimensionSRV(FRHIViewDesc::EDimensio
 	return VK_IMAGE_VIEW_TYPE_MAX_ENUM;
 }
 
+inline ERHIDescriptorType GetSRVDescriptorType(const FRHIViewDesc& ViewDesc)
+{
+	if (ViewDesc.IsTexture())
+	{
+		// Sampled images aren't supported in R64, shadercompiler patches them to storage image
+		if (ViewDesc.Texture.SRV.Format == PF_R64_UINT)
+		{
+			return ERHIDescriptorType::TextureUAV;
+		}
+
+		return ERHIDescriptorType::TextureSRV;
+	}
+
+	switch (ViewDesc.Buffer.SRV.BufferType)
+	{
+	case FRHIViewDesc::EBufferType::Raw:
+	case FRHIViewDesc::EBufferType::Structured:
+		return ERHIDescriptorType::BufferUAV;
+
+	case FRHIViewDesc::EBufferType::Typed:
+		return ERHIDescriptorType::TypedBufferSRV;
+
+	case FRHIViewDesc::EBufferType::AccelerationStructure:
+		return ERHIDescriptorType::AccelerationStructure;
+
+	default:
+		checkNoEntry();
+		return ERHIDescriptorType::Invalid;
+	}
+}
+
 FVulkanShaderResourceView::FVulkanShaderResourceView(FRHICommandListBase& RHICmdList, FVulkanDevice& InDevice, FRHIViewableResource* InResource, FRHIViewDesc const& InViewDesc)
 	: FRHIShaderResourceView(InResource, InViewDesc)
-	, FVulkanLinkedView(InDevice, GetVkDescriptorTypeForViewDesc(InViewDesc))
+	, FVulkanLinkedView(InDevice, GetSRVDescriptorType(InViewDesc))
 {
 	RHICmdList.EnqueueLambda([this](FRHICommandListBase&)
 	{

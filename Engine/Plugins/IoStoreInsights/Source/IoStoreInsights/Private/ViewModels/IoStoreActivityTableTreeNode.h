@@ -30,15 +30,13 @@ namespace UE::IoStoreInsights
 		INSIGHTS_DECLARE_RTTI(FIoStoreActivityNode, UE::Insights::FTableTreeNode)
 
 	public:
-		explicit FIoStoreActivityNode(const FName InName, TWeakPtr<FIoStoreActivityTable> InParentTable, int32 InRowIndex)
-			: UE::Insights::FTableTreeNode(InName, InParentTable, InRowIndex)
+		explicit FIoStoreActivityNode(TWeakPtr<FIoStoreActivityTable> InParentTable, int32 InRowIndex, uint32 InRequestIndex)
+			: UE::Insights::FTableTreeNode(InParentTable, InRowIndex)
+			, RequestIndex(InRequestIndex)
 		{
 		}
 
-		explicit FIoStoreActivityNode(const FName InGroupName, TWeakPtr<FIoStoreActivityTable> InParentTable)
-			: UE::Insights::FTableTreeNode(InGroupName, InParentTable)
-		{
-		}
+		virtual const FText GetDisplayName() const override;
 
 		FIoStoreActivityTable& GetActivityTableChecked() const
 		{
@@ -50,7 +48,9 @@ namespace UE::IoStoreInsights
 		bool IsValidActivity() const { return GetActivityTableChecked().IsValidRowIndex(GetRowIndex()); }
 		const FIoStoreActivity* GetActivity() const { return GetActivityTableChecked().GetActivity(GetRowIndex()); }
 		const FIoStoreActivity* GetActivityChecked() const { return GetActivityTableChecked().GetActivityChecked(GetRowIndex()); }
-	};
 
+	private:
+		uint32 RequestIndex;
+	};
 
 } //UE::IoStoreInsights

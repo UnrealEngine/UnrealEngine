@@ -164,7 +164,7 @@ UGroomAsset* FHairStrandsImporter::ImportHair(const FHairImportContext& ImportCo
 		OutHairAsset = NewObject<UGroomAsset>(ImportContext.Parent, ImportContext.Class, ImportContext.Name, ImportContext.Flags);
 		if (!OutHairAsset)
 		{
-			UE_LOG(LogHairImporter, Warning, TEXT("Failed to import hair: Could not allocate memory to create asset."));
+			UE_LOGF(LogHairImporter, Warning, "Failed to import hair: Could not allocate memory to create asset.");
 			return nullptr;
 		}
 	}

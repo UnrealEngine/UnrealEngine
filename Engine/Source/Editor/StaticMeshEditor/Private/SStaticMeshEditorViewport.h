@@ -21,6 +21,20 @@ class SVerticalBox;
 class UStaticMesh;
 class UStaticMeshComponent;
 class SRichTextBlock;
+class SStaticMeshLODVisualizerWidget;
+
+enum class EStaticMeshEditorAspectRatio : int32
+{
+	EFree = 0,
+	EPlatform = 1,
+
+	E6_13 = 100,
+	E13_6,
+	E1_1,
+	E4_3,
+	E16_10,
+	E16_9,
+};
 
 /**
  * StaticMesh Editor Preview viewport widget
@@ -78,6 +92,10 @@ public:
 	// ~IPreviewLODController
 
 	void OnLODModelChanged();
+
+	void SetCurrentScreenPercentage(float ScreenPercentage);
+	float GetScreenPercentageForLOD(int LODIndex);
+	int32 GetCurrentMinimumLOD() const;
 
 	/** Retrieves the static mesh component. */
 	UStaticMeshComponent* GetStaticMeshComponent() const;
@@ -204,6 +222,10 @@ private:
 
 	void SetFloorAndEnvironmentVisibility(bool bVisible);
 
+	void SetAspectRatioState(EStaticMeshEditorAspectRatio TestAspectRatio);
+
+	bool IsAspectRatio(EStaticMeshEditorAspectRatio TestAspectRatio) const;
+
 private:
 	
 	/** The parent tab where this viewport resides */
@@ -227,9 +249,18 @@ private:
 	/** Pointer to the box into which the overlay text items are added */
 	TSharedPtr<SRichTextBlock> OverlayText;
 
+	/** Pointer to a LOD visualizer widget to display in the viewport */
+	TSharedPtr<SStaticMeshLODVisualizerWidget> LODVisualizer;
+
+	/** The current screen percentage occupied by the asset in the viewport */
+	float CurrentScreenPercentage = 0.f;
+
 	/** Current LOD Selection where 0 is Auto */
 	int32 LODSelection;
 
 	/** Handle to the registered OnPreviewFeatureLevelChanged delegate. */
 	FDelegateHandle PreviewFeatureLevelChangedHandle;
+
+	/** Current aspect ratio the viewport is set to.*/
+	EStaticMeshEditorAspectRatio CurrentAspectRatioMode = EStaticMeshEditorAspectRatio::EPlatform;
 };

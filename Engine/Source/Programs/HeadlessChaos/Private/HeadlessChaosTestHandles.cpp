@@ -5,7 +5,7 @@
 #include "Chaos/ChaosArchive.h"
 #include "Serialization/MemoryWriter.h"
 #include "Serialization/MemoryReader.h"
-#include "Chaos/Framework/Handles.h"
+#include "Chaos/HandleArray.h"
 
 namespace ChaosTest
 {

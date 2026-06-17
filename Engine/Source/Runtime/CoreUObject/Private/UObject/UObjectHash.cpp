@@ -5,6 +5,7 @@
 =============================================================================*/
 
 #include "UObject/UObjectHash.h"
+#include "Containers/CompactSet.h"
 #include "HAL/LowLevelMemTracker.h"
 #include "Misc/AssertionMacros.h"
 #include "Misc/TransactionallySafeCriticalSection.h"
@@ -52,23 +53,28 @@ DECLARE_CYCLE_STAT( TEXT( "GetObjectsOfClass" ), STAT_Hash_GetObjectsOfClass, ST
 LLM_DEFINE_TAG(UObjectHash, TEXT("UObject hashtables"));
 
 // Global UObject array instance
-FUObjectArray GUObjectArray;
+alignas(PLATFORM_CACHE_LINE_SIZE) FUObjectArray GUObjectArray;
 
-// Common EInternalObjectFlags used in this file to filter out objects.
-static constexpr EInternalObjectFlags DefaultInternalExclusionFlags =
-	EInternalObjectFlags::Unreachable | EInternalObjectFlags::AutoRTFMConstructionAborted;
+static EInternalObjectFlags GetMandatoryInternalExclusionFlags()
+{
+	// Common EInternalObjectFlags used in this file to filter out objects.
+	static constexpr EInternalObjectFlags MandatoryInternalExclusionFlags =
+		EInternalObjectFlags::Unreachable | EInternalObjectFlags::AutoRTFMConstructionAborted;
+
+	return MandatoryInternalExclusionFlags | UE::GetAsyncLoadingInternalFlagsExclusion();
+}
 
 static FORCENOINLINE void OnHashFailure(UObjectBaseUtility* Object, const TCHAR* HashName, const TCHAR* FailureKind)
 {
-	UE_LOG(LogUObjectHash, Error, TEXT("UObject %s consistency failure (%s). Checking for memory corruption"), HashName, FailureKind);
-	UE_CLOG(!Object->IsValidLowLevelFast(false), LogUObjectHash, Fatal, TEXT("IsValidLowLevelFast failure"));
-	UE_CLOG(!Object->IsValidLowLevel(), LogUObjectHash, Fatal, TEXT("IsValid failure"));
+	UE_LOGF(LogUObjectHash, Error, "UObject %ls consistency failure (%ls). Checking for memory corruption", HashName, FailureKind);
+	UE_CLOGF(!Object->IsValidLowLevelFast(false), LogUObjectHash, Fatal, "IsValidLowLevelFast failure");
+	UE_CLOGF(!Object->IsValidLowLevel(), LogUObjectHash, Fatal, "IsValid failure");
 	UObjectBaseUtility* Outer = Object->GetOuter();
-	UE_CLOG(Outer && !Outer->IsValidLowLevelFast(false), LogUObjectHash, Fatal, TEXT("Outer IsValidLowLevelFast failure"));
+	UE_CLOGF(Outer && !Outer->IsValidLowLevelFast(false), LogUObjectHash, Fatal, "Outer IsValidLowLevelFast failure");
 	UObjectBaseUtility* Class = Object->GetClass();
-	UE_CLOG(Class && !Class->IsValidLowLevelFast(false), LogUObjectHash, Fatal, TEXT("Class IsvalidLowLevelFast failure"));
+	UE_CLOGF(Class && !Class->IsValidLowLevelFast(false), LogUObjectHash, Fatal, "Class IsvalidLowLevelFast failure");
 	
-	UE_LOG(LogUObjectHash, Fatal, TEXT("Unidentified failure for object %s, hash itself may be corrupted or buggy."), *Object->GetFullName());
+	UE_LOGF(LogUObjectHash, Fatal, "Unidentified failure for object %ls, hash itself may be corrupted or buggy.", *Object->GetFullName());
 }
 
 /**
@@ -86,33 +92,33 @@ struct THashBucketIterator;
  */
 struct FSetHashBucket
 {
-	typedef TSet<UObjectBase*>::TIterator TIterator;
+	typedef TCompactSet<UObjectBase*>::TIterator TIterator;
 
-	/** This always empty set is used to get an iterator if the bucket doesn't use a TSet (has only 1 element) */
-	static TSet<UObjectBase*> EmptyBucket;
+	/** This always empty set is used to get an iterator if the bucket doesn't use a TCompactSet (has only 1 element) */
+	static TCompactSet<UObjectBase*> EmptyBucket;
 
 	/*
-	* Acts like an alias for either 1-2 elements or a pointer to a TSet
+	* Acts like an alias for either 1-2 elements or a pointer to a TCompactSet
 	* If these are both null, this bucket is empty
-	* If the first one is null, but the second one is non-null, then the second one is a TSet pointer
+	* If the first one is null, but the second one is non-null, then the second one is a TCompactSet pointer
 	* If the first one is not null, then it is a uobject ptr, and the second ptr is either null or a second element
 	*/
 	void* Elements[2];
 
-	FORCEINLINE TSet<UObjectBase*>* GetItems()
+	FORCEINLINE TCompactSet<UObjectBase*>* GetItems()
 	{
 		if (Elements[1] && !Elements[0])
 		{
-			return (TSet<UObjectBase*>*)Elements[1];
+			return (TCompactSet<UObjectBase*>*)Elements[1];
 		}
 		return nullptr;
 	}
 
-	FORCEINLINE const TSet<UObjectBase*>* GetItems() const
+	FORCEINLINE const TCompactSet<UObjectBase*>* GetItems() const
 	{
 		if (Elements[1] && !Elements[0])
 		{
-			return (TSet<UObjectBase*>*)Elements[1];
+			return (TCompactSet<UObjectBase*>*)Elements[1];
 		}
 		return nullptr;
 	}
@@ -132,14 +138,14 @@ struct FSetHashBucket
 	/** Adds an Object to the bucket */
 	FORCEINLINE void Add(UObjectBase* Object)
 	{
-		TSet<UObjectBase*>* Items = GetItems();
+		TCompactSet<UObjectBase*>* Items = GetItems();
 		if (Items)
 		{
 			Items->Add(Object);
 		}
 		else if (Elements[0] && Elements[1])
 		{
-			Items = new TSet<UObjectBase*>();
+			Items = new TCompactSet<UObjectBase*>();
 			Items->Add((UObjectBase*)Elements[0]);
 			Items->Add((UObjectBase*)Elements[1]);
 			Items->Add(Object);
@@ -161,13 +167,13 @@ struct FSetHashBucket
 	FORCEINLINE int32 Remove(UObjectBase* Object)
 	{
 		int32 Result = 0;
-		TSet<UObjectBase*>* Items = GetItems();
+		TCompactSet<UObjectBase*>* Items = GetItems();
 		if (Items)
 		{
 			Result = Items->Remove(Object);
 			if (Items->Num() <= 2)
 			{
-				auto It = TSet<UObjectBase*>::TIterator(*Items);
+				auto It = TCompactSet<UObjectBase*>::TIterator(*Items);
 				Elements[0] = *It;
 				checkSlow((bool)It);
 				++It;
@@ -192,7 +198,7 @@ struct FSetHashBucket
 	/** Checks if an Object exists in this bucket */
 	FORCEINLINE bool Contains(UObjectBase* Object) const
 	{
-		const TSet<UObjectBase*>* Items = GetItems();
+		const TCompactSet<UObjectBase*>* Items = GetItems();
 		if (Items)
 		{
 			return Items->Contains(Object);
@@ -203,7 +209,7 @@ struct FSetHashBucket
 	/** Returns the number of Objects in this bucket */
 	FORCEINLINE int32 Num() const
 	{
-		const TSet<UObjectBase*>* Items = GetItems();
+		const TCompactSet<UObjectBase*>* Items = GetItems();
 		if (Items)
 		{
 			return Items->Num();
@@ -211,10 +217,10 @@ struct FSetHashBucket
 		return !!Elements[0] + !!Elements[1];
 	}
 
-	/** Returns the amount of memory allocated for and by Items TSet */
+	/** Returns the amount of memory allocated for and by Items TCompactSet */
 	FORCEINLINE SIZE_T GetAllocatedSize() const
 	{
-		const TSet<UObjectBase*>* Items = GetItems();
+		const TCompactSet<UObjectBase*>* Items = GetItems();
 		if (Items)
 		{
 			return sizeof(*Items) + Items->GetAllocatedSize();
@@ -224,7 +230,7 @@ struct FSetHashBucket
 
 	void Shrink()
 	{
-		TSet<UObjectBase*>* Items = GetItems();
+		TCompactSet<UObjectBase*>* Items = GetItems();
 		if (Items)
 		{
 			Items->Compact();
@@ -233,15 +239,15 @@ struct FSetHashBucket
 
 	FORCEINLINE struct THashBucketIterator<FSetHashBucket> CreateIterator();
 
-	/** Gets an iterator for the TSet in this bucket or for the EmptyBucker if Items is null */
-	FORCEINLINE TSet<UObjectBase*>::TIterator GetIterator()
+	/** Gets an iterator for the TCompactSet in this bucket or for the EmptyBucker if Items is null */
+	FORCEINLINE TCompactSet<UObjectBase*>::TIterator GetIterator()
 	{
-		TSet<UObjectBase*>* Items = GetItems();
+		TCompactSet<UObjectBase*>* Items = GetItems();
 		return Items ? Items->CreateIterator() : EmptyBucket.CreateIterator();
 	}
 };
 
-TSet<UObjectBase*> FSetHashBucket::EmptyBucket;
+TCompactSet<UObjectBase*> FSetHashBucket::EmptyBucket;
 
 
 /*
@@ -609,7 +615,7 @@ public:
 	FORCEINLINE void Compact()
 	{
 #if !UE_BUILD_SHIPPING
-		UE_CLOG(ReadOnlyLock != 0, LogObj, Fatal, TEXT("Trying to modify UObject map (Compact) that is currently being iterated. Please make sure you're not creating new UObjects or Garbage Collecting while iterating UObject hash tables."));
+		UE_CLOGF(ReadOnlyLock != 0, LogObj, Fatal, "Trying to modify UObject map (Compact) that is currently being iterated. Please make sure you're not creating new UObjects or Garbage Collecting while iterating UObject hash tables.");
 #endif
 		Super::Compact();
 	}
@@ -617,7 +623,7 @@ public:
 	FORCEINLINE void Add(const T& Key)
 	{
 #if !UE_BUILD_SHIPPING
-		UE_CLOG(ReadOnlyLock != 0, LogObj, Fatal, TEXT("Trying to modify UObject map (Add) that is currently being iterated. Please make sure you're not creating new UObjects or Garbage Collecting while iterating UObject hash tables."));
+		UE_CLOGF(ReadOnlyLock != 0, LogObj, Fatal, "Trying to modify UObject map (Add) that is currently being iterated. Please make sure you're not creating new UObjects or Garbage Collecting while iterating UObject hash tables.");
 #endif
 		Super::Add(Key);
 	}
@@ -625,7 +631,7 @@ public:
 	FORCEINLINE void Remove(const T& Key)
 	{
 #if !UE_BUILD_SHIPPING
-		UE_CLOG(ReadOnlyLock != 0, LogObj, Fatal, TEXT("Trying to modify UObject map (Remove) that is currently being iterated. Please make sure you're not creating new UObjects or Garbage Collecting while iterating UObject hash tables."));
+		UE_CLOGF(ReadOnlyLock != 0, LogObj, Fatal, "Trying to modify UObject map (Remove) that is currently being iterated. Please make sure you're not creating new UObjects or Garbage Collecting while iterating UObject hash tables.");
 #endif
 		Super::Remove(Key);
 	}
@@ -633,7 +639,7 @@ public:
 	FORCEINLINE K& FindOrAdd(const T& Key)
 	{
 #if !UE_BUILD_SHIPPING
-		UE_CLOG(ReadOnlyLock != 0, LogObj, Fatal, TEXT("Trying to modify UObject map (FindOrAdd) that is currently being iterated. Please make sure you're not creating new UObjects or Garbage Collecting while iterating UObject hash tables."));
+		UE_CLOGF(ReadOnlyLock != 0, LogObj, Fatal, "Trying to modify UObject map (FindOrAdd) that is currently being iterated. Please make sure you're not creating new UObjects or Garbage Collecting while iterating UObject hash tables.");
 #endif
 		return Super::FindOrAdd(Key);
 	}
@@ -641,7 +647,7 @@ public:
 	FORCEINLINE K& FindOrAdd(T&& Key)
 	{
 #if !UE_BUILD_SHIPPING
-		UE_CLOG(ReadOnlyLock != 0, LogObj, Fatal, TEXT("Trying to modify UObject map (FindOrAdd) that is currently being iterated. Please make sure you're not creating new UObjects or Garbage Collecting while iterating UObject hash tables."));
+		UE_CLOGF(ReadOnlyLock != 0, LogObj, Fatal, "Trying to modify UObject map (FindOrAdd) that is currently being iterated. Please make sure you're not creating new UObjects or Garbage Collecting while iterating UObject hash tables.");
 #endif
 		return Super::FindOrAdd(Key);
 	}
@@ -761,7 +767,7 @@ public:
 #endif
 			}
 		}, BaseFlags | EParallelForFlags::Unbalanced);
-		UE_LOG(LogUObjectHash, Log, TEXT("Compacting FUObjectHashTables data took %6.2fms"), 1000.0f * float(FPlatformTime::Seconds() - StartTime));
+		UE_LOGF(LogUObjectHash, Log, "Compacting FUObjectHashTables data took %6.2fms", 1000.0f * float(FPlatformTime::Seconds() - StartTime));
 	}
 
 	/** Checks if the Hash/Object pair exists in the FName hash table */
@@ -873,7 +879,7 @@ static int32 GetObjectOuterHash(FName ObjName, PTRINT Outer)
 
 UObject* StaticFindObjectFastExplicitThreadSafe(FUObjectHashTables& ThreadHash, const UClass* ObjectClass, FName ObjectName, const FString& ObjectPathName, EFindObjectFlags Flags, EObjectFlags ExcludeFlags/*=0*/)
 {
-	const EInternalObjectFlags ExclusiveInternalFlags = DefaultInternalExclusionFlags;
+	const EInternalObjectFlags ExclusiveInternalFlags = GetMandatoryInternalExclusionFlags();
 
 	// Find an object with the specified name and (optional) class, in any package; if bAnyPackage is false, only matches top-level packages
 	int32 Hash = GetObjectHash(ObjectName);
@@ -1004,7 +1010,7 @@ struct FObjectSearchPath
 
 UObject* StaticFindObjectInPackageInternal(FUObjectHashTables& ThreadHash, const UClass* ObjectClass, const UPackage* ObjectPackage, FName ObjectName, EFindObjectFlags Flags, EObjectFlags ExcludeFlags, EInternalObjectFlags ExclusiveInternalFlags)
 {
-	ExclusiveInternalFlags |= DefaultInternalExclusionFlags;
+	ExclusiveInternalFlags |= GetMandatoryInternalExclusionFlags();
 	UObject* Result = nullptr;
 	if (FHashBucket* Inners = ThreadHash.PackageToObjectListMap.Find(ObjectPackage))
 	{
@@ -1037,21 +1043,21 @@ UObject* StaticFindObjectInPackageInternal(FUObjectHashTables& ThreadHash, const
 	return Result;
 }
 
-UObject* StaticFindObjectFastInternalThreadSafe(FUObjectHashTables& ThreadHash, const UClass* ObjectClass, const UObject* ObjectPackage, FName ObjectName, EFindObjectFlags Flags, EObjectFlags ExcludeFlags, EInternalObjectFlags ExclusiveInternalFlags)
+UObject* StaticFindObjectFastInternalThreadSafe(FUObjectHashTables& ThreadHash, const UClass* ObjectClass, const UObject* ObjectOuter, FName ObjectName, EFindObjectFlags Flags, EObjectFlags ExcludeFlags, EInternalObjectFlags ExclusiveInternalFlags)
 {
-	ExclusiveInternalFlags |= DefaultInternalExclusionFlags;
+	ExclusiveInternalFlags |= GetMandatoryInternalExclusionFlags();
 
 	// If they specified an outer use that during the hashing
 	UObject* Result = nullptr;
-	if (ObjectPackage != nullptr)
+	if (ObjectOuter != nullptr)
 	{
-		int32 Hash = GetObjectOuterHash(ObjectName, (PTRINT)ObjectPackage);
+		int32 Hash = GetObjectOuterHash(ObjectName, (PTRINT)ObjectOuter);
 		FHashTableLock HashLock(ThreadHash);
 		bool bExactClass = !!(Flags & EFindObjectFlags::ExactClass);
 		for (TMultiMap<int32, uint32>::TConstKeyIterator HashIt(ThreadHash.HashOuter, Hash); HashIt; ++HashIt)
 		{
-			uint32 InternalIndex = HashIt.Value();
-			UObject* Object = static_cast<UObject*>(GUObjectArray.IndexToObject(InternalIndex)->GetObject());
+			FUObjectItem* ObjectEntry = GUObjectArray.IndexToObject(HashIt.Value());
+			UObject* Object = static_cast<UObject*>(ObjectEntry->GetObject());
 			if
 				/* check that the name matches the name we're searching for */
 				((Object->GetFName() == ObjectName)
@@ -1060,18 +1066,18 @@ UObject* StaticFindObjectFastInternalThreadSafe(FUObjectHashTables& ThreadHash, 
 				&& !Object->HasAnyFlags(ExcludeFlags)
 
 				/* check that the object has the correct Outer */
-				&& Object->GetOuter() == ObjectPackage
+				&& Object->GetOuter() == ObjectOuter
 
 				/** If a class was specified, check that the object is of the correct class */
 				&& (ObjectClass == nullptr || (bExactClass ? Object->GetClass() == ObjectClass : Object->IsA(ObjectClass)))
 				
 				/** Include (or not) pending kill objects */
-				&& !Object->HasAnyInternalFlags(ExclusiveInternalFlags))
+				&& !ObjectEntry->HasAnyFlags(ExclusiveInternalFlags))
 			{
-				checkf(!Object->IsUnreachable(), TEXT("%s"), *Object->GetFullName());
+				checkf(!ObjectEntry->IsUnreachable(), TEXT("%s"), *Object->GetFullName());
 				if (Result)
 				{
-					UE_LOG(LogUObjectHash, Warning, TEXT("Ambiguous search, could be %s or %s"), *GetFullNameSafe(Result), *GetFullNameSafe(Object));
+					UE_LOGF(LogUObjectHash, Warning, "Ambiguous search, could be %ls or %ls", *GetFullNameSafe(Result), *GetFullNameSafe(Object));
 				}
 				else
 				{
@@ -1084,10 +1090,13 @@ UObject* StaticFindObjectFastInternalThreadSafe(FUObjectHashTables& ThreadHash, 
 		}
 
 #if WITH_EDITOR
-		// if the search fail and the OuterPackage is a UPackage, lookup potential external package
-		if (Result == nullptr && ObjectPackage->IsA(UPackage::StaticClass()))
+		// if the search fail and the ObjectOuter is a UPackage, lookup potential external package
+		if (Result == nullptr)
 		{
-			Result = StaticFindObjectInPackageInternal(ThreadHash, ObjectClass, static_cast<const UPackage*>(ObjectPackage), ObjectName, Flags, ExcludeFlags, ExclusiveInternalFlags);
+			if (const UPackage* ObjectPackage = Cast<UPackage>(ObjectOuter))
+			{
+				Result = StaticFindObjectInPackageInternal(ThreadHash, ObjectClass, ObjectPackage, ObjectName, Flags, ExcludeFlags, ExclusiveInternalFlags);
+			}
 		}
 #endif
 	}
@@ -1129,7 +1138,7 @@ UObject* StaticFindObjectFastInternalThreadSafe(FUObjectHashTables& ThreadHash, 
 					checkf(!Object->IsUnreachable(), TEXT("%s"), *Object->GetFullName());
 					if (Result)
 					{
-						UE_LOG(LogUObjectHash, Warning, TEXT("Ambiguous path search, could be %s or %s"), *GetFullNameSafe(Result), *GetFullNameSafe(Object));
+						UE_LOGF(LogUObjectHash, Warning, "Ambiguous path search, could be %ls or %ls", *GetFullNameSafe(Result), *GetFullNameSafe(Object));
 					}
 					else
 					{
@@ -1182,7 +1191,7 @@ bool StaticFindAllObjectsFastInternal(TArray<UObject*>& OutFoundObjects, const U
 {
 	INC_DWORD_STAT(STAT_FindObjectFast);
 
-	ExclusiveInternalFlags |= DefaultInternalExclusionFlags;
+	ExclusiveInternalFlags |= GetMandatoryInternalExclusionFlags();
 
 	FObjectSearchPath SearchPath(ObjectName);
 	const int32 Hash = GetObjectHash(SearchPath.Inner);
@@ -1227,7 +1236,7 @@ UObject* StaticFindFirstObjectFastInternal(const UClass* ObjectClass, FName Obje
 {
 	INC_DWORD_STAT(STAT_FindObjectFast);
 
-	ExclusiveInternalFlags |= DefaultInternalExclusionFlags;
+	ExclusiveInternalFlags |= GetMandatoryInternalExclusionFlags();
 
 	UObject* Result = nullptr;
 	FObjectSearchPath SearchPath(ObjectName);
@@ -1272,7 +1281,7 @@ UObject* StaticFindFirstObjectFastInternal(const UClass* ObjectClass, FName Obje
 UObject* StaticFindObjectFastInternalThreadSafe(FUObjectHashTables& ThreadHash, FRemoteObjectId RemoteId, EObjectFlags InExclusiveFlags, EInternalObjectFlags InExlusiveInternalFlags)
 {
 #if UE_WITH_REMOTE_OBJECT_HANDLE
-	const EInternalObjectFlags ExclusiveInternalFlags = DefaultInternalExclusionFlags | InExlusiveInternalFlags;
+	const EInternalObjectFlags ExclusiveInternalFlags = GetMandatoryInternalExclusionFlags() | InExlusiveInternalFlags;
 	RemoteId = UE::RemoteObject::Private::FRemoteIdLocalizationHelper::GetLocalized(RemoteId);
 	uint32 Hash = GetTypeHash(RemoteId);
 
@@ -1299,7 +1308,7 @@ UObject* StaticFindObjectFastInternalThreadSafe(FUObjectHashTables& ThreadHash, 
 		}
 	}
 #else
-	UE_LOG(LogUObjectHash, Fatal, TEXT("StaticFindObjectFastInternal override that takes FRemoteObjectId can only be used with remote object handles enabled"));
+	UE_LOGF(LogUObjectHash, Fatal, "StaticFindObjectFastInternal override that takes FRemoteObjectId can only be used with remote object handles enabled");
 #endif // UE_WITH_REMOTE_OBJECT_HANDLE
 
 	return nullptr;
@@ -1384,8 +1393,17 @@ FORCEINLINE static UPackage* AssignExternalPackageToObject(FUObjectHashTables& T
 // Assumes that ThreadHash's critical is already locked
 FORCEINLINE static void AddToRemoteIdMap(FUObjectHashTables& ThreadHash, UObjectBase* Object)
 {
-	FHashBucket& Bucket = ThreadHash.HashId.FindOrAdd(GetTypeHash(FRemoteObjectId(Object)));
-	checkSlow(!Bucket.Contains(Object)); // if it already exists, something is wrong with the external code
+	FRemoteObjectId RemoteId(Object);
+	FHashBucket& Bucket = ThreadHash.HashId.FindOrAdd(GetTypeHash(RemoteId));
+#if DO_CHECK
+	for (FHashBucketIterator It(Bucket); It; ++It)
+	{
+		UObject* ExistingObject = (UObject*)*It;
+		checkf(ExistingObject != Object, TEXT("%s (%s) is being added to the remote id map for the second time"), *GetPathNameSafe(ExistingObject), *RemoteId.ToString());
+		FRemoteObjectId ExistingId(ExistingObject);
+		checkf(ExistingId != RemoteId || ExistingObject->IsUnreachable(), TEXT("Trying to add %s to the remote id map but it has the same remote id (%s) as %s"), *GetPathNameSafe((UObject*)Object), *RemoteId.ToString(), *GetPathNameSafe(ExistingObject));
+	}
+#endif
 	Bucket.Add(Object);
 }
 #endif // UE_WITH_REMOTE_OBJECT_HANDLE
@@ -1514,10 +1532,8 @@ FORCEINLINE static void RemoveFromRemoteIdMap(FUObjectHashTables& ThreadHash, UO
 void ShrinkUObjectHashTables()
 {
 	LLM_SCOPE_BYTAG(UObjectHash);
-#if LLM_ALLOW_ASSETS_TAGS
 	LLM_TAGSET_SCOPE_CLEAR(ELLMTagSet::Assets);
 	LLM_TAGSET_SCOPE_CLEAR(ELLMTagSet::AssetClasses);
-#endif // LLM_ALLOW_ASSETS_TAGS
 	UE_TRACE_METADATA_CLEAR_SCOPE();
 	TRACE_CPUPROFILER_EVENT_SCOPE(ShrinkUObjectHashTables);
 	FUObjectHashTables& ThreadHash = FUObjectHashTables::Get();
@@ -1548,21 +1564,42 @@ static FAutoConsoleCommand ShrinkUObjectHashTablesCmd(
 	FConsoleCommandWithArgsDelegate::CreateStatic(&ShrinkUObjectHashTablesDel)
 );
 
-void GetObjectsWithOuter(const class UObjectBase* Outer, TArray<UObject *>& Results, bool bIncludeNestedObjects, EObjectFlags ExclusionFlags, EInternalObjectFlags ExclusionInternalFlags)
+bool GAllowGetObjectsReturnUnreachableObjects = false;
+
+static inline void AddMandatoryInternalExclusionFlags(EInternalObjectFlags& InOutExclusionFlags)
+{
+	InOutExclusionFlags |= GetMandatoryInternalExclusionFlags();
+}
+static inline void ConditionallyRemoveUnreachableFlag(EInternalObjectFlags& InOutExclusionFlags, EGetObjectsFlags Flags)
+{
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	if (EnumHasAnyFlags(Flags, EGetObjectsFlags::EvenIfUnreachable))
+	{
+		checkf(GAllowGetObjectsReturnUnreachableObjects, TEXT("EGetObjectsFlags::EvenIfUnreachable specified but it's not allowed in the current context"));
+		InOutExclusionFlags &= ~(EInternalObjectFlags::Unreachable);
+	}
+#endif
+}
+
+void GetObjectsWithOuter(const class UObjectBase* Outer, TArray<UObject *>& Results, EGetObjectsFlags Flags, EObjectFlags ExclusionFlags, EInternalObjectFlags ExclusionInternalFlags)
 {
 	checkf(Outer != nullptr, TEXT("Getting objects with a null outer is no longer supported. If you want to get all packages you might consider using GetObjectsOfClass instead."));
 
 #if WITH_EDITOR
-	// uncomment ensure to more easily find place where GetObjectsWithOuter should be replaced with GetObjectsWithPackage
-	if (!/*ensure*/(!Outer->GetClass()->IsChildOf(UPackage::StaticClass())))
+	if (const UPackage* OuterPackage = Cast<UPackage>(Outer))
 	{
-		GetObjectsWithPackage((UPackage*)Outer, Results, bIncludeNestedObjects, ExclusionFlags, ExclusionInternalFlags);
+		// uncomment ensure to more easily find place where GetObjectsWithOuter should be replaced with GetObjectsWithPackage
+		// ensure(!OuterPackage);
+
+		GetObjectsWithPackage(OuterPackage, Results, Flags, ExclusionFlags, ExclusionInternalFlags);
 		return;
 	}
 #endif
 
 	// We don't want to return any objects that are currently being background loaded unless we're using the object iterator during async loading.
-	ExclusionInternalFlags |= DefaultInternalExclusionFlags | UE::GetAsyncLoadingInternalFlagsExclusion();
+	AddMandatoryInternalExclusionFlags(ExclusionInternalFlags);
+	ConditionallyRemoveUnreachableFlag(ExclusionInternalFlags, Flags);
+	const bool bIncludeNestedObjects = EnumHasAnyFlags(Flags, EGetObjectsFlags::IncludeNestedObjects);
 
 	int32 StartNum = Results.Num();
 	FUObjectHashTables& ThreadHash = FUObjectHashTables::Get();
@@ -1612,21 +1649,25 @@ void GetObjectsWithOuter(const class UObjectBase* Outer, TArray<UObject *>& Resu
 	}
 }
 
-void ForEachObjectWithOuterBreakable(const class UObjectBase* Outer, TFunctionRef<bool(UObject*)> Operation, bool bIncludeNestedObjects, EObjectFlags ExclusionFlags, EInternalObjectFlags ExclusionInternalFlags)
+void ForEachObjectWithOuterBreakable(const class UObjectBase* Outer, TFunctionRef<bool(UObject*)> Operation, EGetObjectsFlags Flags, EObjectFlags ExclusionFlags, EInternalObjectFlags ExclusionInternalFlags)
 {
 	checkf(Outer != nullptr, TEXT("Getting objects with a null outer is no longer supported. If you want to get all packages you might consider using GetObjectsOfClass instead."));
 	
 #if WITH_EDITOR
-	// uncomment ensure to more easily find place where ForEachObjectWithOuter should be replaced with ForEachObjectWithPackage
-	if (!/*ensure*/(!Outer->GetClass()->IsChildOf(UPackage::StaticClass())))
+	if (const UPackage* OuterPackage = Cast<UPackage>(Outer))
 	{
-		ForEachObjectWithPackage((UPackage*)Outer, [Operation](UObject* InObject) { Operation(InObject); return true; }, bIncludeNestedObjects, ExclusionFlags, ExclusionInternalFlags);
+		// uncomment ensure to more easily find place where GetObjectsWithOuter should be replaced with GetObjectsWithPackage
+		// ensure(!OuterPackage)
+
+		ForEachObjectWithPackage(OuterPackage, [Operation](UObject* InObject) { Operation(InObject); return true; }, Flags, ExclusionFlags, ExclusionInternalFlags);
 		return;
 	}
 #endif
 
 	// We don't want to return any objects that are currently being background loaded unless we're using the object iterator during async loading.
-	ExclusionInternalFlags |= DefaultInternalExclusionFlags | UE::GetAsyncLoadingInternalFlagsExclusion();
+	AddMandatoryInternalExclusionFlags(ExclusionInternalFlags);
+	ConditionallyRemoveUnreachableFlag(ExclusionInternalFlags, Flags);
+	const bool bIncludeNestedObjects = EnumHasAnyFlags(Flags, EGetObjectsFlags::IncludeNestedObjects);
 
 	FUObjectHashTables& ThreadHash = FUObjectHashTables::Get();
 	FHashTableLock HashLock(ThreadHash);
@@ -1670,15 +1711,17 @@ UObjectBase* FindObjectWithOuter(const class UObjectBase* Outer, const class UCl
 {
 	UObject* Result = nullptr;
 	check( Outer );
-	// We don't want to return any objects that are currently being background loaded unless we're using the object iterator during async loading.
-	EInternalObjectFlags ExclusionInternalFlags = DefaultInternalExclusionFlags | UE::GetAsyncLoadingInternalFlagsExclusion();
-
-	if( NameToLookFor != NAME_None )
+	
+	if(!NameToLookFor.IsNone())
 	{
-		Result = StaticFindObjectFastInternal(ClassToLookFor, static_cast<const UObject*>(Outer), NameToLookFor, EFindObjectFlags::None, RF_NoFlags, ExclusionInternalFlags);
+		// Don't calculate mandatory exclusion flags here as they are handled inside
+		Result = StaticFindObjectFastInternal(ClassToLookFor, static_cast<const UObject*>(Outer), NameToLookFor);
 	}
 	else
 	{
+		// We don't want to return any objects that are currently being background loaded unless we're using the object iterator during async loading.
+		EInternalObjectFlags ExclusionInternalFlags = GetMandatoryInternalExclusionFlags();
+
 		FUObjectHashTables& ThreadHash = FUObjectHashTables::Get();
 		FHashTableLock HashLock(ThreadHash);
 		FHashBucket* Inners = ThreadHash.ObjectOuterMap.Find(Outer);
@@ -1707,21 +1750,23 @@ UObjectBase* FindObjectWithOuter(const class UObjectBase* Outer, const class UCl
 	return Result;
 }
 
-void GetObjectsWithPackage(const class UPackage* Package, TArray<UObject *>& Results, bool bIncludeNestedObjects, EObjectFlags ExclusionFlags, EInternalObjectFlags ExclusionInternalFlags)
+void GetObjectsWithPackage(const class UPackage* Package, TArray<UObject *>& Results, EGetObjectsFlags Flags, EObjectFlags ExclusionFlags, EInternalObjectFlags ExclusionInternalFlags)
 {
 	ForEachObjectWithPackage(Package, [&Results](UObject* Object)
 	{
 		Results.Add(Object);
 		return true;
-	}, bIncludeNestedObjects, ExclusionFlags, ExclusionInternalFlags);
+	}, Flags, ExclusionFlags, ExclusionInternalFlags);
 }
 
-void ForEachObjectWithPackage(const class UPackage* Package, TFunctionRef<bool(UObject*)> Operation, bool bIncludeNestedObjects, EObjectFlags ExclusionFlags, EInternalObjectFlags ExclusionInternalFlags)
+void ForEachObjectWithPackage(const class UPackage* Package, TFunctionRef<bool(UObject*)> Operation, EGetObjectsFlags Flags, EObjectFlags ExclusionFlags, EInternalObjectFlags ExclusionInternalFlags)
 {
 	check(Package != nullptr);
 
 	// We don't want to return any objects that are currently being background loaded unless we're using the object iterator during async loading.
-	ExclusionInternalFlags |= DefaultInternalExclusionFlags | UE::GetAsyncLoadingInternalFlagsExclusion();
+	AddMandatoryInternalExclusionFlags(ExclusionInternalFlags);
+	ConditionallyRemoveUnreachableFlag(ExclusionInternalFlags, Flags);
+	const bool bIncludeNestedObjects = EnumHasAnyFlags(Flags, EGetObjectsFlags::IncludeNestedObjects);
 
 	FUObjectHashTables& ThreadHash = FUObjectHashTables::Get();
 	FHashTableLock HashLock(ThreadHash);
@@ -1777,7 +1822,7 @@ void ForEachObjectWithPackage(const class UPackage* Package, TFunctionRef<bool(U
 
 /** Helper function that returns all the children of the specified class recursively */
 template<typename ClassType, typename ArrayAllocator>
-static void RecursivelyPopulateDerivedClasses(FUObjectHashTables& ThreadHash, const UClass* ParentClass, TArray<ClassType, ArrayAllocator>& OutAllDerivedClass)
+static void RecursivelyPopulateDerivedClasses(FUObjectHashTables& ThreadHash, const UClass* ParentClass, TArray<ClassType, ArrayAllocator>& OutAllDerivedClass, const EInternalObjectFlags ExclusionFlags)
 {
 	// Start search with the parent class at virtual index Num-1, then continue searching from index Num as things are added
 	int32 SearchIndex = OutAllDerivedClass.Num() - 1;
@@ -1791,7 +1836,10 @@ static void RecursivelyPopulateDerivedClasses(FUObjectHashTables& ThreadHash, co
 			OutAllDerivedClass.Reserve(OutAllDerivedClass.Num() + ChildSet->Num());
 			for (UClass* ChildClass : *ChildSet)
 			{
-				OutAllDerivedClass.Add(ChildClass);
+				if (ExclusionFlags == EInternalObjectFlags::None || !ChildClass->HasAnyInternalFlags(ExclusionFlags))
+				{
+					OutAllDerivedClass.Add(ChildClass);
+				}
 			}
 		}
 
@@ -1800,7 +1848,7 @@ static void RecursivelyPopulateDerivedClasses(FUObjectHashTables& ThreadHash, co
 
 		if (SearchIndex < OutAllDerivedClass.Num())
 		{
-			SearchClass = OutAllDerivedClass[SearchIndex];			
+			SearchClass = OutAllDerivedClass[SearchIndex];
 		}
 		else
 		{
@@ -1828,7 +1876,7 @@ FORCEINLINE void ForEachObjectOfClasses_Implementation(FUObjectHashTables& Threa
 	TRACE_CPUPROFILER_EVENT_SCOPE(ForEachObjectOfClasses_Implementation);
 
 	// We don't want to return any objects that are currently being background loaded unless we're using the object iterator during async loading.
-	ExclusionInternalFlags |= DefaultInternalExclusionFlags | UE::GetAsyncLoadingInternalFlagsExclusion();
+	ExclusionInternalFlags |= GetMandatoryInternalExclusionFlags();
 
 	TBucketMapLock ClassToObjectListMapLock(ThreadHash.ClassToObjectListMap);
 
@@ -1866,7 +1914,8 @@ void ForEachObjectOfClass(const UClass* ClassToLookFor, TFunctionRef<void(UObjec
 
 	if (bIncludeDerivedClasses)
 	{
-		RecursivelyPopulateDerivedClasses(ThreadHash, ClassToLookFor, ClassesToSearch);
+		// RecursivelyPopulate expects the full exclusion flags, while the implementation function adds them
+		RecursivelyPopulateDerivedClasses(ThreadHash, ClassToLookFor, ClassesToSearch, ExclusionInternalFlags | GetMandatoryInternalExclusionFlags());
 	}
 
 	ForEachObjectOfClasses_Implementation(ThreadHash, ClassesToSearch, Operation, ExclusionFlags, ExclusionInternalFlags);
@@ -1885,9 +1934,10 @@ void GetDerivedClasses(const UClass* ClassToLookFor, TArray<UClass*>& Results, b
 	FUObjectHashTables& ThreadHash = FUObjectHashTables::Get();
 	FHashTableLock HashLock(ThreadHash);
 
+	const EInternalObjectFlags ExclusionFlags = GetMandatoryInternalExclusionFlags();
 	if (bRecursive)
 	{
-		RecursivelyPopulateDerivedClasses(ThreadHash, ClassToLookFor, Results);
+		RecursivelyPopulateDerivedClasses(ThreadHash, ClassToLookFor, Results, ExclusionFlags);
 	}
 	else
 	{
@@ -1897,7 +1947,10 @@ void GetDerivedClasses(const UClass* ClassToLookFor, TArray<UClass*>& Results, b
 			Results.Reserve(Results.Num() + DerivedClasses->Num());
 			for (UClass* DerivedClass : *DerivedClasses)
 			{
-				Results.Add(DerivedClass);
+				if (!DerivedClass->HasAnyInternalFlags(ExclusionFlags))
+				{
+					Results.Add(DerivedClass);
+				}
 			}
 		}
 	}
@@ -1905,9 +1958,44 @@ void GetDerivedClasses(const UClass* ClassToLookFor, TArray<UClass*>& Results, b
 
 TMap<UClass*, TSet<UClass*>> GetAllDerivedClasses()
 {
-	FUObjectHashTables& ThreadHash = FUObjectHashTables::Get();
-	FHashTableLock HashLock(ThreadHash);
-	return ThreadHash.ClassToChildListMap;
+	TRACE_CPUPROFILER_EVENT_SCOPE(GetAllDerivedClasses);
+
+	TMap<UClass*, TSet<UClass*>> Classes;
+	bool bIsAsyncLoading = false;
+	{
+		FUObjectHashTables& ThreadHash = FUObjectHashTables::Get();
+		FHashTableLock HashLock(ThreadHash);
+		Classes = ThreadHash.ClassToChildListMap;
+		bIsAsyncLoading = IsAsyncLoading();
+	}
+
+	// We don't need any filtering if the loader is currently idle
+	if (bIsAsyncLoading)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(GetAllDerivedClasses_AsyncLoadingFilter);
+
+		const EInternalObjectFlags ExclusionFlags = GetMandatoryInternalExclusionFlags();
+		for (auto It = Classes.CreateIterator(); It; ++It)
+		{
+			if (It->Key->HasAnyInternalFlags(ExclusionFlags))
+			{
+				It.RemoveCurrent();
+			}
+			else
+			{
+				for (auto InnerIt = It->Value.CreateIterator(); InnerIt; ++InnerIt)
+				{
+					UClass* Class = *InnerIt;
+					if (Class->HasAnyInternalFlags(ExclusionFlags))
+					{
+						InnerIt.RemoveCurrent();
+					}
+				}
+			}
+		}
+	}
+
+	return Classes;
 }
 
 bool ClassHasInstancesAsyncLoading(const UClass* ClassToLookFor)
@@ -1918,7 +2006,8 @@ bool ClassHasInstancesAsyncLoading(const UClass* ClassToLookFor)
 	FUObjectHashTables& ThreadHash = FUObjectHashTables::Get();
 	FHashTableLock HashLock(ThreadHash);
 
-	RecursivelyPopulateDerivedClasses(ThreadHash, ClassToLookFor, ClassesToSearch);
+	// No exclusion flags since the goal of this function is to test those flags presence
+	RecursivelyPopulateDerivedClasses(ThreadHash, ClassToLookFor, ClassesToSearch, EInternalObjectFlags::None);
 
 	for (const UClass* SearchClass : ClassesToSearch)
 	{
@@ -1949,13 +2038,11 @@ UE_AUTORTFM_NOAUTORTFM  // This is not safe to be called from a closed transacti
 void HashObject(UObjectBase* Object)
 {
 	FName Name = Object->GetFName();
-	if (Name != NAME_None)
+	if (!Name.IsNone())
 	{
 		LLM_SCOPE_BYTAG(UObjectHash);
-#if LLM_ALLOW_ASSETS_TAGS
 		LLM_TAGSET_SCOPE_CLEAR(ELLMTagSet::Assets);
 		LLM_TAGSET_SCOPE_CLEAR(ELLMTagSet::AssetClasses);
-#endif // LLM_ALLOW_ASSETS_TAGS
 		UE_TRACE_METADATA_CLEAR_SCOPE();
 #if !UE_BUILD_TEST && !UE_BUILD_SHIPPING
 		SCOPE_CYCLE_COUNTER(STAT_Hash_HashObject);
@@ -2006,13 +2093,11 @@ UE_AUTORTFM_NOAUTORTFM  // This is not safe to be called from a closed transacti
 void UnhashObject(UObjectBase* Object)
 {
 	FName Name = Object->GetFName();
-	if (Name != NAME_None)
+	if (!Name.IsNone())
 	{
 		LLM_SCOPE_BYTAG(UObjectHash);
-#if LLM_ALLOW_ASSETS_TAGS
 		LLM_TAGSET_SCOPE_CLEAR(ELLMTagSet::Assets);
 		LLM_TAGSET_SCOPE_CLEAR(ELLMTagSet::AssetClasses);
-#endif // LLM_ALLOW_ASSETS_TAGS
 		UE_TRACE_METADATA_CLEAR_SCOPE();
 #if !UE_BUILD_TEST && !UE_BUILD_SHIPPING
 		SCOPE_CYCLE_COUNTER(STAT_Hash_UnhashObject);
@@ -2055,10 +2140,8 @@ void UnhashObject(UObjectBase* Object)
 void HashObjectExternalPackage(UObjectBase* Object, UPackage* Package)
 {
 	LLM_SCOPE_BYTAG(UObjectHash);
-#if LLM_ALLOW_ASSETS_TAGS
 	LLM_TAGSET_SCOPE_CLEAR(ELLMTagSet::Assets);
 	LLM_TAGSET_SCOPE_CLEAR(ELLMTagSet::AssetClasses);
-#endif // LLM_ALLOW_ASSETS_TAGS
 	UE_TRACE_METADATA_CLEAR_SCOPE();
 	if (Package)
 	{
@@ -2084,10 +2167,8 @@ void HashObjectExternalPackage(UObjectBase* Object, UPackage* Package)
 void UnhashObjectExternalPackage(class UObjectBase* Object)
 {
 	LLM_SCOPE_BYTAG(UObjectHash);
-#if LLM_ALLOW_ASSETS_TAGS
 	LLM_TAGSET_SCOPE_CLEAR(ELLMTagSet::Assets);
 	LLM_TAGSET_SCOPE_CLEAR(ELLMTagSet::AssetClasses);
-#endif // LLM_ALLOW_ASSETS_TAGS
 	UE_TRACE_METADATA_CLEAR_SCOPE();
 	FUObjectHashTables& ThreadHash = FUObjectHashTables::Get();
 	FHashTableLock LockHash(ThreadHash);
@@ -2103,7 +2184,7 @@ UPackage* GetObjectExternalPackageThreadSafe(const UObjectBase* Object)
 	FUObjectHashTables& ThreadHash = FUObjectHashTables::Get();
 	FHashTableLock LockHash(ThreadHash);
 	UPackage* ExternalPackage = ThreadHash.ObjectToPackageMap.FindRef(Object);
-	UE_CLOG(!ExternalPackage && ((Object->GetFlags() & RF_HasExternalPackage) != 0), LogUObjectHash, Warning, TEXT("Object %s ExternalPackage is invalid: RF_HasExternalPackage is set, but ExternalPackage is nullptr."), *static_cast<const UObjectBaseUtility*>(Object)->GetPathName());
+	UE_CLOGF(!ExternalPackage && ((Object->GetFlags() & RF_HasExternalPackage) != 0), LogUObjectHash, Warning, "Object %ls ExternalPackage is invalid: RF_HasExternalPackage is set, but ExternalPackage is nullptr.", *static_cast<const UObjectBaseUtility*>(Object)->GetPathName());
 	return ExternalPackage;
 }
 

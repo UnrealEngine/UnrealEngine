@@ -35,7 +35,7 @@ UWorld* FContentBundleContainer::GetInjectedWorld() const
 void FContentBundleContainer::Initialize()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FContentBundleContainer::Initialize);
-	UE_LOG(LogContentBundle, Verbose, TEXT("%s Creating new container."), *ContentBundle::Log::MakeDebugInfoString(*this));
+	UE_LOGF(LogContentBundle, Verbose, "%ls Creating new container.", *ContentBundle::Log::MakeDebugInfoString(*this));
 
 #if WITH_EDITOR
 	if (UseEditorContentBundle())
@@ -68,7 +68,7 @@ void FContentBundleContainer::Deinitialize()
 
 	if (GetInjectedWorld())
 	{
-		UE_LOG(LogContentBundle, Verbose, TEXT("%s Deleting container."), *ContentBundle::Log::MakeDebugInfoString(*this));
+		UE_LOGF(LogContentBundle, Verbose, "%ls Deleting container.", *ContentBundle::Log::MakeDebugInfoString(*this));
 
 #if WITH_EDITOR
 		if (UseEditorContentBundle())
@@ -235,7 +235,7 @@ FContentBundleBase& FContentBundleContainer::InitializeContentBundle(TSharedPtr<
 
 	FContentBundleBase* ContentBundle = nullptr;
 
-	UE_LOG(LogContentBundle, Verbose, TEXT("%s Creating new content bundle from client %s with client state %s."), 
+	UE_LOGF(LogContentBundle, Verbose, "%ls Creating new content bundle from client %ls with client state %ls.", 
 		*ContentBundle::Log::MakeDebugInfoString(*ContentBundleClient , GetInjectedWorld()), *ContentBundleClient->GetDisplayName(), *UEnum::GetDisplayValueAsText(ContentBundleClient->GetState()).ToString());
 
 #if WITH_EDITOR
@@ -243,7 +243,7 @@ FContentBundleBase& FContentBundleContainer::InitializeContentBundle(TSharedPtr<
 	{
 		if (TSharedPtr<FContentBundleEditor> CBE = GetEditorContentBundle(ContentBundleClient->GetDescriptor()->GetGuid()))
 		{
-			UE_LOG(LogContentBundle, Error, TEXT("Found duplicate content bundle GUIDs: %s for content bundles %s AND %s"), *ContentBundleClient->GetDescriptor()->GetGuid().ToString(), *CBE->GetDescriptor()->GetPackage()->GetPathName(), *ContentBundleClient->GetDescriptor()->GetPackage()->GetPathName());
+			UE_LOGF(LogContentBundle, Error, "Found duplicate content bundle GUIDs: %ls for content bundles %ls AND %ls", *ContentBundleClient->GetDescriptor()->GetGuid().ToString(), *CBE->GetDescriptor()->GetPackage()->GetPathName(), *ContentBundleClient->GetDescriptor()->GetPackage()->GetPathName());
 		}
 
 		ContentBundle = GetEditorContentBundles().Emplace_GetRef(MakeShared<FContentBundleEditor>(ContentBundleClient, GetInjectedWorld())).Get();
@@ -285,7 +285,7 @@ bool FContentBundleContainer::InjectContentBundle(FContentBundleClient& ContentB
 		return InjectContentBundle(*ContentBundle);
 	}
 
-	UE_LOG(LogContentBundle, Log, TEXT("%s Failed to inject content bundle from client %s. It was not found in world."),
+	UE_LOGF(LogContentBundle, Log, "%ls Failed to inject content bundle from client %ls. It was not found in world.",
 		*ContentBundle::Log::MakeDebugInfoString(ContentBundleClient, InjectedWorld), *ContentBundleClient.GetDisplayName());
 	return false;
 }
@@ -312,7 +312,7 @@ bool FContentBundleContainer::RemoveContentBundle(FContentBundleClient& ContentB
 		return RemoveContentBundle(*ContentBundle);
 	}
 
-	UE_LOG(LogContentBundle, Log, TEXT("%s Failed to remove content bundle from client %s. It was not found in world."),
+	UE_LOGF(LogContentBundle, Log, "%ls Failed to remove content bundle from client %ls. It was not found in world.",
 		*ContentBundle::Log::MakeDebugInfoString(ContentBundleClient, InjectedWorld), *ContentBundleClient.GetDisplayName());
 	return false;
 }
@@ -329,7 +329,7 @@ bool FContentBundleContainer::RemoveContentBundle(FContentBundleBase& ContentBun
 		}
 		else
 		{
-			UE_LOG(LogContentBundle, Log, TEXT("%s Client %s determined content bundle will not be removed from world."),
+			UE_LOGF(LogContentBundle, Log, "%ls Client %ls determined content bundle will not be removed from world.",
 				*ContentBundle::Log::MakeDebugInfoString(ContentBundle), *ContentBundleClient->GetDisplayName());
 		}
 	}
@@ -386,14 +386,14 @@ void FContentBundleContainer::InitializeContentBundlesForegisteredClients()
 
 	if (!ContentBundleClients.IsEmpty())
 	{
-		UE_LOG(LogContentBundle, Verbose, TEXT("%s Begin initializing ContentBundles from %u registered clients."), *ContentBundle::Log::MakeDebugInfoString(*this), ContentBundleClients.Num());
+		UE_LOGF(LogContentBundle, Verbose, "%ls Begin initializing ContentBundles from %u registered clients.", *ContentBundle::Log::MakeDebugInfoString(*this), ContentBundleClients.Num());
 
 		for (TSharedPtr<FContentBundleClient>& ContentBundleClient : ContentBundleClients)
 		{
 			OnContentBundleClientRegistered(ContentBundleClient);
 		}
 
-		UE_LOG(LogContentBundle, Verbose, TEXT("%s End initializing ContentBundles."), *ContentBundle::Log::MakeDebugInfoString(*this));
+		UE_LOGF(LogContentBundle, Verbose, "%ls End initializing ContentBundles.", *ContentBundle::Log::MakeDebugInfoString(*this));
 	}
 }
 
@@ -416,7 +416,7 @@ void FContentBundleContainer::DeinitializeContentBundles()
 
 void FContentBundleContainer::OnPreGenerateStreaming(TArray<FString>* OutPackageToGenerate)
 {
-	UE_LOG(LogContentBundle, Log, TEXT("%s Generating Streaming for %u Content Bundles."), *ContentBundle::Log::MakeDebugInfoString(*this), GetEditorContentBundles().Num());
+	UE_LOGF(LogContentBundle, Log, "%ls Generating Streaming for %u Content Bundles.", *ContentBundle::Log::MakeDebugInfoString(*this), GetEditorContentBundles().Num());
 
 	if (IsRunningCookCommandlet())
 	{

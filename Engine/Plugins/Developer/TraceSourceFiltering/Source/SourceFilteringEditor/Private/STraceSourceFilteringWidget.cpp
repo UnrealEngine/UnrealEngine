@@ -348,7 +348,7 @@ void STraceSourceFilteringWidget::AddExpandableArea(const FText& AreaName, TShar
 		.HeaderPadding(FMargin(2.0f))
 		.Padding(FMargin(10.f))
 		.BorderImage(FSourceFilterStyle::Get().GetBrush("ExpandableAreaBrush"))
-		.BorderBackgroundColor(FLinearColor(.6, .6, .6, 1.0f))
+		.BorderBackgroundColor(FLinearColor(.6f, .6f, .6f, 1.0f))
 		.BodyBorderBackgroundColor(FLinearColor::Transparent)
 		.BodyContent()
 		[

@@ -171,7 +171,6 @@ void UText3DCharacterBase::OnCharacterDataChanged(EText3DRendererFlags InFlags) 
 {
 	if (UText3DComponent* Component = GetTypedOuter<UText3DComponent>())
 	{
-		constexpr bool bImmediate = true;
-		Component->RequestUpdate(InFlags, bImmediate);
+		Component->RequestUpdate(InFlags);
 	}
 }

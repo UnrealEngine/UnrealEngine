@@ -17,7 +17,7 @@ class FDetailCustomBuilderRow : public IDetailLayoutRow, public TSharedFromThis<
 {
 public:
 	FDetailCustomBuilderRow( TSharedRef<IDetailCustomNodeBuilder> CustomBuilder );
-	virtual ~FDetailCustomBuilderRow() {}
+	virtual ~FDetailCustomBuilderRow() = default;
 
 	/** IDetailLayoutRow interface */
 	virtual FName GetRowName() const override { return GetCustomBuilderName(); }

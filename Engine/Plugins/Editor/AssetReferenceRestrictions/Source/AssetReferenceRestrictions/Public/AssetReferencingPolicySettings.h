@@ -182,6 +182,10 @@ class UAssetReferencingPolicySettings : public UDeveloperSettings
 	GENERATED_BODY()
 
 public:
+	// High level switch to enable or disable all AssetReferenceRestrictions
+	UPROPERTY(config, EditAnywhere, Category = Settings)
+	bool bUseAssetReferenceRestrictions = true;
+
 	// Settings/rules for engine plugins
 	UPROPERTY(config, EditAnywhere, Category="Engine Plugins")
 	FARPDomainSettingsForPlugins EnginePlugins;

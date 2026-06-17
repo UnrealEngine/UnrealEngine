@@ -1,8 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-using EpicGames.Core;
-using Microsoft.CodeAnalysis;
-using Microsoft.Extensions.Logging;
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
@@ -11,11 +8,13 @@ using System.IO;
 using System.Linq;
 using System.Security;
 using System.Text;
-using System.Text.RegularExpressions;
-using System.Threading.Tasks;
 using System.Xml;
 using System.Xml.Linq;
+using EpicGames.Core;
+using Microsoft.CodeAnalysis;
+using Microsoft.Extensions.Logging;
 using UnrealBuildBase;
+using UnrealBuildTool.ProjectFiles.VisualStudio;
 using static UnrealBuildTool.PlatformProjectGenerator;
 
 namespace UnrealBuildTool
@@ -77,16 +76,16 @@ namespace UnrealBuildTool
 	abstract class MSBuildProjectFile : ProjectFile
 	{
 		/// The project file version string
-		public static readonly string VCProjectFileVersionString = "10.0.30319.1";
+		public const string VCProjectFileVersionString = "10.0.30319.1";
 
 		/// The build configuration name to use for stub project configurations.  These are projects whose purpose
 		/// is to make it easier for developers to find source files and to provide IntelliSense data for the module
 		/// to Visual Studio
-		public static readonly string StubProjectConfigurationName = "BuiltWithUnrealBuildTool";
+		public const string StubProjectConfigurationName = "BuiltWithUnrealBuildTool";
 
 		/// The name of the Visual C++ platform to use for stub project configurations
 		/// NOTE: We always use Win32 for the stub project's platform, since that is guaranteed to be supported by Visual Studio
-		public static readonly string StubProjectPlatformName = "Win64";
+		public const string StubProjectPlatformName = "Win64";
 
 		/// <summary>
 		/// The Guid representing the project type e.g. C# or C++
@@ -100,7 +99,8 @@ namespace UnrealBuildTool
 		/// </summary>
 		/// <param name="InitFilePath">The path to the project file on disk</param>
 		/// <param name="BaseDir">The base directory for files within this project</param>
-		public MSBuildProjectFile(FileReference InitFilePath, DirectoryReference BaseDir)
+		/// <param name="TryReadProjectGuid">Try read the project guid from already existsing file</param>
+		public MSBuildProjectFile(FileReference InitFilePath, DirectoryReference BaseDir, bool TryReadProjectGuid)
 			: base(InitFilePath, BaseDir)
 		{
 			// Each project gets its own GUID.  This is stored in the project file and referenced in the solution file.
@@ -110,7 +110,7 @@ namespace UnrealBuildTool
 				Guid projectGuid = Guid.Empty;
 				// First, check to see if we have an existing file on disk.  If we do, then we'll try to preserve the
 				// GUID by loading it from the existing file.
-				if (FileReference.Exists(ProjectFilePath))
+				if (TryReadProjectGuid && FileReference.Exists(ProjectFilePath))
 				{
 					try
 					{
@@ -175,14 +175,14 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Get the project context for the given solution context
 		/// </summary>
-		/// <param name="SolutionTarget">The solution target type</param>
-		/// <param name="SolutionConfiguration">The solution configuration</param>
-		/// <param name="SolutionPlatform">The solution platform</param>
+		/// <param name="SolutionProjectParams">The solution project params to get a context for</param>
 		/// <param name="PlatformProjectGenerators">Set of platform project generators</param>
-		/// <param name="Architecture">The target architecture</param>
 		/// <param name="Logger">Logger for output</param>
 		/// <returns>Project context matching the given solution context</returns>
-		public abstract MSBuildProjectContext? GetMatchingProjectContext(TargetType SolutionTarget, UnrealTargetConfiguration SolutionConfiguration, UnrealTargetPlatform SolutionPlatform, PlatformProjectGeneratorCollection PlatformProjectGenerators, UnrealArch? Architecture, ILogger Logger);
+		public abstract MSBuildProjectContext? GetMatchingProjectContext(
+			VisualStudioPrimarySolutionProjectParams SolutionProjectParams,
+			PlatformProjectGeneratorCollection PlatformProjectGenerators,
+			ILogger Logger);
 
 		/// <summary>
 		/// Checks to see if the specified solution platform and configuration is able to map to this project
@@ -190,9 +190,8 @@ namespace UnrealBuildTool
 		/// <param name="ProjectTarget">The target that we're checking for a valid platform/config combination</param>
 		/// <param name="Platform">Platform</param>
 		/// <param name="Configuration">Configuration</param>
-		/// <param name="Logger">Logger for output</param>
 		/// <returns>True if this is a valid combination for this project, otherwise false</returns>
-		public static bool IsValidProjectPlatformAndConfiguration(Project ProjectTarget, UnrealTargetPlatform Platform, UnrealTargetConfiguration Configuration, ILogger Logger)
+		public static bool IsValidProjectPlatformAndConfiguration(Project ProjectTarget, UnrealTargetPlatform Platform, UnrealTargetConfiguration Configuration)
 		{
 			if (!ProjectFileGenerator.bIncludeTestAndShippingConfigs)
 			{
@@ -285,18 +284,18 @@ namespace UnrealBuildTool
 		/// </summary>
 		public Guid ProjectGUID => _projectGuid.Value;
 
-		Lazy<Guid> _projectGuid;
+		readonly Lazy<Guid> _projectGuid;
 	}
 
 	class VCProjectFile : MSBuildProjectFile
 	{
-		VCProjectFileFormat ProjectFileFormat;
-		bool bUsePrecompiled;
-		bool bMakeProjectPerTarget;
-		string? BuildToolOverride;
-		Dictionary<DirectoryReference, string> ModuleDirToForceIncludePaths = new Dictionary<DirectoryReference, string>();
-		Dictionary<DirectoryReference, string> ModuleDirToPchHeaderFile = new Dictionary<DirectoryReference, string>();
-		VCProjectFileSettings Settings;
+		readonly VCProjectFileFormat ProjectFileFormat;
+		readonly bool bUsePrecompiled;
+		readonly bool bMakeProjectPerTarget;
+		readonly string? BuildToolOverride;
+		readonly Dictionary<DirectoryReference, string> ModuleDirToForceIncludePaths = new Dictionary<DirectoryReference, string>();
+		readonly Dictionary<DirectoryReference, string> ModuleDirToPchHeaderFile = new Dictionary<DirectoryReference, string>();
+		readonly VCProjectFileSettings Settings;
 
 		/// This is the platform name that Visual Studio is always guaranteed to support.  We'll use this as
 		/// a platform for any project configurations where our actual platform is not supported by the
@@ -316,8 +315,9 @@ namespace UnrealBuildTool
 		/// <param name="bMakeProjectPerTarget">Whether to add roll the target type into the config (ie "Development Editor")</param>
 		/// <param name="BuildToolOverride">Optional arguments to pass to UBT when building</param>
 		/// <param name="Settings">Other settings</param>
-		public VCProjectFile(FileReference FilePath, DirectoryReference BaseDir, VCProjectFileFormat ProjectFileFormat, bool bUsePrecompiled, bool bMakeProjectPerTarget, string? BuildToolOverride, VCProjectFileSettings Settings)
-			: base(FilePath, BaseDir)
+		/// <param name="TryReadProjectGuid">Try read the project guid from already existsing file</param>
+		public VCProjectFile(FileReference FilePath, DirectoryReference BaseDir, VCProjectFileFormat ProjectFileFormat, bool bUsePrecompiled, bool bMakeProjectPerTarget, string? BuildToolOverride, VCProjectFileSettings Settings, bool TryReadProjectGuid)
+			: base(FilePath, BaseDir, TryReadProjectGuid)
 		{
 			this.ProjectFileFormat = ProjectFileFormat;
 			this.bUsePrecompiled = bUsePrecompiled;
@@ -327,7 +327,10 @@ namespace UnrealBuildTool
 		}
 
 		/// <inheritdoc/>
-		public override MSBuildProjectContext? GetMatchingProjectContext(TargetType SolutionTarget, UnrealTargetConfiguration SolutionConfiguration, UnrealTargetPlatform SolutionPlatform, PlatformProjectGeneratorCollection PlatformProjectGenerators, UnrealArch? Architecture, ILogger Logger)
+		public override MSBuildProjectContext? GetMatchingProjectContext(
+			VisualStudioPrimarySolutionProjectParams ProjectParams,
+			PlatformProjectGeneratorCollection PlatformProjectGenerators,
+			ILogger Logger)
 		{
 			// Stub projects always build in the same configuration
 			if (IsStubProject)
@@ -351,12 +354,12 @@ namespace UnrealBuildTool
 			bool IsProgramProject = ProjectTargets.Any() && ProjectTargets[0].TargetRules != null && ProjectTargets[0].TargetRules!.Type == TargetType.Program;
 			{
 				// Get the target type we expect to find for this project
-				TargetType TargetConfigurationName = SolutionTarget;
+				TargetType TargetConfigurationName = ProjectParams.ProjectTargetType;
 				if (IsProgramProject)
 				{
 					TargetConfigurationName = TargetType.Program;
 				}
-				else if (SolutionTarget == TargetType.Program)
+				else if (ProjectParams.ProjectTargetType == TargetType.Program)
 				{
 					TargetConfigurationName = TargetType.Game;
 				}
@@ -366,7 +369,7 @@ namespace UnrealBuildTool
 				List<Project> MatchingProjectTargets = new List<Project>();
 				foreach (Project ProjectTarget in ProjectTargets)
 				{
-					if (VCProjectFile.IsValidProjectPlatformAndConfiguration(ProjectTarget, SolutionPlatform, SolutionConfiguration, Logger))
+					if (VCProjectFile.IsValidProjectPlatformAndConfiguration(ProjectTarget, ProjectParams.ProjectPlatform, ProjectParams.ProjectConfiguration))
 					{
 						if (ProjectTarget.TargetRules != null)
 						{
@@ -386,7 +389,7 @@ namespace UnrealBuildTool
 				}
 
 				// Always allow SCW and UnrealLighmass to build in editor configurations
-				if (MatchingProjectTargets.Count == 0 && SolutionTarget == TargetType.Editor && SolutionPlatform == UnrealTargetPlatform.Win64)
+				if (MatchingProjectTargets.Count == 0 && ProjectParams.ProjectTargetType == TargetType.Editor && ProjectParams.ProjectPlatform == UnrealTargetPlatform.Win64)
 				{
 					foreach (Project ProjectTarget in ProjectTargets)
 					{
@@ -402,7 +405,12 @@ namespace UnrealBuildTool
 				// Make sure there's only one matching project target
 				if (MatchingProjectTargets.Count > 1)
 				{
-					throw new BuildException("Not expecting more than one target for project {0} to match solution configuration {1} {2} {3}", ProjectFilePath, SolutionTarget, SolutionConfiguration, SolutionPlatform);
+					throw new BuildException(
+						"Not expecting more than one target for project {0} to match solution configuration {1} {2} {3}",
+						ProjectFilePath,
+						ProjectParams.ProjectTargetType,
+						ProjectParams.ProjectConfiguration,
+						ProjectParams.ProjectPlatform);
 				}
 
 				// If we found a matching project, get matching configuration
@@ -412,14 +420,14 @@ namespace UnrealBuildTool
 					Project MatchingProjectTarget = MatchingProjectTargets[0];
 
 					// If the project wants to always build in "Development", regardless of what the solution configuration is set to, then we'll do that here.
-					UnrealTargetConfiguration ProjectConfiguration = SolutionConfiguration;
-					if (MatchingProjectTarget.ForceDevelopmentConfiguration && SolutionTarget != TargetType.Game)
+					UnrealTargetConfiguration ProjectConfiguration = ProjectParams.ProjectConfiguration;
+					if (MatchingProjectTarget.ForceDevelopmentConfiguration && ProjectParams.ProjectTargetType != TargetType.Game)
 					{
 						ProjectConfiguration = UnrealTargetConfiguration.Development;
 					}
 
 					// Get the matching project configuration
-					UnrealTargetPlatform ProjectPlatform = SolutionPlatform;
+					UnrealTargetPlatform ProjectPlatform = ProjectParams.ProjectPlatform;
 					if (IsStubProject)
 					{
 						if (ProjectConfiguration != UnrealTargetConfiguration.Unknown)
@@ -437,7 +445,7 @@ namespace UnrealBuildTool
 						}
 
 						ProjectConfigAndTargetCombination? Combination = ProjectConfigAndTargetCombinations.FirstOrDefault(
-							ProjectPlatform == UnrealTargetPlatform.Android && Architecture == null ?
+							ProjectPlatform == UnrealTargetPlatform.Android && ProjectParams.ProjectArchitecture == null ?
 								// Match first preferred Architecture if none is provided
 								Combination =>
 									Combination.Platform == ProjectPlatform &&
@@ -447,7 +455,7 @@ namespace UnrealBuildTool
 									Combination.Platform == ProjectPlatform &&
 									Combination.Configuration == ProjectConfiguration &&
 									Combination.ProjectTarget == MatchingProjectTarget &&
-									Combination.Architecture == Architecture);
+									Combination.Architecture == ProjectParams.ProjectArchitecture);
 
 						if (Combination == null)
 						{
@@ -473,13 +481,13 @@ namespace UnrealBuildTool
 							SupportedPlatforms = new List<UnrealTargetPlatform>();
 							SupportedPlatforms.AddRange(MatchingProjectTarget.SupportedPlatforms);
 						}
-						if (SupportedPlatforms == null || SupportedPlatforms.Contains(SolutionPlatform))
+						if (SupportedPlatforms == null || SupportedPlatforms.Contains(ProjectParams.ProjectPlatform))
 						{
 							bBuildByDefault = true;
 
-							PlatformProjectGenerator? ProjGen = PlatformProjectGenerators.GetPlatformProjectGenerator(SolutionPlatform, true);
+							PlatformProjectGenerator? ProjGen = PlatformProjectGenerators.GetPlatformProjectGenerator(ProjectParams.ProjectPlatform, true);
 							if (MatchingProjectTarget.ProjectDeploys ||
-								((ProjGen != null) && (ProjGen.GetVisualStudioDeploymentEnabled(new VSSettings(ProjectPlatform, ProjectConfiguration, ProjectFileFormat, Architecture)) == true)))
+								((ProjGen != null) && (ProjGen.GetVisualStudioDeploymentEnabled(new VSSettings(ProjectPlatform, ProjectConfiguration, ProjectFileFormat, ProjectParams.ProjectArchitecture)) == true)))
 							{
 								bDeployByDefault = true;
 							}
@@ -493,12 +501,12 @@ namespace UnrealBuildTool
 
 		class ProjectConfigAndTargetCombination
 		{
-			readonly public UnrealTargetPlatform? Platform;
-			readonly public UnrealTargetConfiguration Configuration;
-			readonly public string ProjectPlatformName;
-			readonly public string ProjectConfigurationName;
-			readonly public ProjectTarget? ProjectTarget;
-			readonly public UnrealArch? Architecture;
+			public readonly UnrealTargetPlatform? Platform;
+			public readonly UnrealTargetConfiguration Configuration;
+			public readonly string ProjectPlatformName;
+			public readonly string ProjectConfigurationName;
+			public readonly ProjectTarget? ProjectTarget;
+			public readonly UnrealArch? Architecture;
 
 			public ProjectConfigAndTargetCombination(UnrealTargetPlatform? InPlatform, UnrealTargetConfiguration InConfiguration, string InProjectPlatformName, string InProjectConfigurationName, ProjectTarget? InProjectTarget, UnrealArch? InArchitecture)
 			{
@@ -514,7 +522,7 @@ namespace UnrealBuildTool
 
 			public override string ToString()
 			{
-				return String.Format("{0} {1} {2}", ProjectTarget, Platform, Configuration, Architecture != null ? " " + Architecture : String.Empty);
+				return $"{ProjectTarget} {Platform} {Configuration} {Architecture}".Trim();
 			}
 		}
 
@@ -525,7 +533,7 @@ namespace UnrealBuildTool
 
 			if (Settings.bUsePerFileIntellisense)
 			{
-				foreach (DirectoryReference ModuleDirectory in Module.ModuleDirectories)
+				foreach (DirectoryItem ModuleDirectory in Module.ModuleDirectories)
 				{
 					List<string> ForceIncludePaths = new List<string>(CompileEnvironment.ForceIncludeFiles.Select(x => InsertPathVariables(x.Location)));
 					if (CompileEnvironment.PrecompiledHeaderIncludeFilename != null)
@@ -591,7 +599,7 @@ namespace UnrealBuildTool
 			}
 		}
 
-		private string GetConformanceCompileArguments(TargetRules Target)
+		private static string GetConformanceCompileArguments(TargetRules Target)
 		{
 			if (Target.Platform.IsInGroup(UnrealPlatformGroup.Microsoft))
 			{
@@ -622,7 +630,7 @@ namespace UnrealBuildTool
 					Arguments.Add("/Zc:inline");
 				}
 
-				if (Target.WindowsPlatform.bStrictPreprocessorConformance && Target.WindowsPlatform.Compiler.IsMSVC())
+				if (Target.WindowsPlatform.Compiler.IsMSVC())
 				{
 					Arguments.Add("/Zc:preprocessor");
 				}
@@ -662,7 +670,7 @@ namespace UnrealBuildTool
 		HashSet<string>? InvalidConfigPlatformNames;
 		List<ProjectConfigAndTargetCombination>? ProjectConfigAndTargetCombinations;
 
-		private void BuildProjectConfigAndTargetCombinations(List<UnrealTargetPlatform> InPlatforms, List<UnrealTargetConfiguration> InConfigurations, PlatformProjectGeneratorCollection PlatformProjectGenerators, ILogger Logger)
+		private void BuildProjectConfigAndTargetCombinations(List<UnrealTargetPlatform> InPlatforms, List<UnrealTargetConfiguration> InConfigurations, PlatformProjectGeneratorCollection PlatformProjectGenerators)
 		{
 			//no need to do this more than once
 			if (ProjectConfigAndTargetCombinations == null)
@@ -699,7 +707,7 @@ namespace UnrealBuildTool
 							{
 								foreach (ProjectTarget ProjectTarget in ProjectTargets.OfType<ProjectTarget>())
 								{
-									if (!IsValidProjectPlatformAndConfiguration(ProjectTarget, Platform, Configuration, Logger))
+									if (!IsValidProjectPlatformAndConfiguration(ProjectTarget, Platform, Configuration))
 									{
 										continue;
 									}
@@ -803,7 +811,7 @@ namespace UnrealBuildTool
 			List<UnrealTargetPlatform> ProjectPlatforms = new List<UnrealTargetPlatform>();
 			List<Tuple<ProjectFile, string>> ProjectFiles = new List<Tuple<ProjectFile, string>>();
 
-			BuildProjectConfigAndTargetCombinations(InPlatforms, InConfigurations, PlatformProjectGenerators, Logger);
+			BuildProjectConfigAndTargetCombinations(InPlatforms, InConfigurations, PlatformProjectGenerators);
 
 			foreach (ProjectConfigAndTargetCombination Combination in ProjectConfigAndTargetCombinations!)
 			{
@@ -856,15 +864,19 @@ namespace UnrealBuildTool
 				FilteredList = CleanPaths.ToArray();
 			}
 
-			// The user might have specified Foo, \Foo, Foo\, or \Foo\ as excludes.
-			// Directory paths don't contain a trailing slash so add one to the string
-			// we'll compare to our list so we can Contains and EndsWith to catch:
-			// <Path>\Foo\Dir
-			// <Path>\Foo
-			string PathWithSeparator = InPath.FullName + Path.DirectorySeparatorChar;
-
 			if (FilteredList.Length > 0)
 			{
+				// The user might have specified Foo, \Foo, Foo\, or \Foo\ as excludes.
+				// Directory paths don't contain a trailing slash so add one to the string
+				// we'll compare to our list so we can Contains and EndsWith to catch:
+				// <Path>\Foo\Dir
+				// <Path>\Foo
+				Span<char> initial = stackalloc char[512];
+				using StackStringBuilder sb = new(initial);
+				sb.Append(InPath.FullName);
+				sb.Append(Path.DirectorySeparatorChar);
+				ReadOnlySpan<char> PathWithSeparator = sb.AsSpan();
+
 				foreach (string Entry in FilteredList)
 				{
 					if (PathWithSeparator.Contains(Entry, StringComparison.OrdinalIgnoreCase)
@@ -910,13 +922,13 @@ namespace UnrealBuildTool
 		/// <param name="Builder">String builder for the property value</param>
 		/// <param name="Collection">Collection of include paths</param>
 		/// <param name="IgnorePaths">Set of paths to ignore</param>
-		void AppendIncludePaths(StringBuilder Builder, IncludePathsCollection Collection, HashSet<DirectoryReference> IgnorePaths)
+		void AppendIncludePaths(ref StackStringBuilder Builder, IncludePathsCollection Collection, HashSet<DirectoryReference> IgnorePaths)
 		{
 			foreach (DirectoryReference IncludePath in Collection.AbsolutePaths)
 			{
 				if (!IgnorePaths.Contains(IncludePath) && !IncludePathIsFilteredOut(IncludePath))
 				{
-					Builder.Append(NormalizeProjectPath(IncludePath.FullName));
+					NormalizeProjectPath(ref Builder, IncludePath);
 					Builder.Append(';');
 				}
 			}
@@ -943,14 +955,14 @@ namespace UnrealBuildTool
 			VCProjectFileContent.AppendLine("<?xml version=\"1.0\" encoding=\"utf-8\"?>");
 			VCProjectFileContent.AppendLine("<Project DefaultTargets=\"Build\" ToolsVersion=\"{0}\" xmlns=\"http://schemas.microsoft.com/developer/msbuild/2003\">", VCProjectFileGenerator.GetProjectFileToolVersionString(ProjectFileFormat));
 
-			bool bGenerateUserFileContent = PlatformProjectGenerators.PlatformRequiresVSUserFileGeneration(InPlatforms, InConfigurations);
+			bool bGenerateUserFileContent = PlatformProjectGenerators.PlatformRequiresVSUserFileGeneration(InPlatforms);
 			if (bGenerateUserFileContent)
 			{
 				VCUserFileContent.AppendLine("<?xml version=\"1.0\" encoding=\"utf-8\"?>");
 				VCUserFileContent.AppendLine("<Project ToolsVersion=\"{0}\" xmlns=\"http://schemas.microsoft.com/developer/msbuild/2003\">", VCProjectFileGenerator.GetProjectFileToolVersionString(ProjectFileFormat));
 			}
 
-			BuildProjectConfigAndTargetCombinations(InPlatforms, InConfigurations, PlatformProjectGenerators, Logger);
+			BuildProjectConfigAndTargetCombinations(InPlatforms, InConfigurations, PlatformProjectGenerators);
 
 			VCProjectFileContent.AppendLine("  <ItemGroup Label=\"ProjectConfigurations\">");
 
@@ -966,7 +978,7 @@ namespace UnrealBuildTool
 				{
 					continue;
 				}
-				if (Combination.ProjectTarget != null && !IsValidProjectPlatformAndConfiguration(Combination.ProjectTarget, (UnrealTargetPlatform)Combination.Platform, Combination.Configuration, Logger))
+				if (Combination.ProjectTarget != null && !IsValidProjectPlatformAndConfiguration(Combination.ProjectTarget, (UnrealTargetPlatform)Combination.Platform, Combination.Configuration))
 				{
 					continue;
 				}
@@ -1231,13 +1243,31 @@ namespace UnrealBuildTool
 			}
 
 			// Gather source folder and file info
-			List<AliasedFile> LocalAliasedFiles = new(AliasedFiles);
+			ConcurrentBag<AliasedFile> LocalAliasedFiles = new(AliasedFiles);
 			ConcurrentDictionary<DirectoryReference, string?> DirectoryToPchFile = new();
 			ConcurrentDictionary<DirectoryReference, string> DirectoryToForceIncludePaths = new();
 			ConcurrentDictionary<DirectoryReference, string> DirectoryToIncludeSearchPaths = new();
 			{
-				foreach (SourceFile CurFile in SourceFiles)
+				Parallel2.ForEach(SourceFiles, CurFile =>
 				{
+					// get the filetype as represented to Visual Studio
+					VCFileType FileType = GetVCFileType(CurFile.Reference.FullName);
+
+					DirectoryReference FileSystemPathDir = CurFile.Reference.Directory;
+
+					// if the filetype is an include and its path is filtered out, skip it entirely (should we do this for any type of
+					// file? Possibly, but not today due to potential fallout)
+					if (CanVCFileTypeBeIncluded(FileType) && IncludePathIsFilteredOut(FileSystemPathDir))
+					{
+						return;
+					}
+
+					// Allow filtering of any type of file
+					if (FilePathIsFilteredOut(FileSystemPathDir))
+					{
+						return;
+					}
+
 					// We want all source file and directory paths in the project files to be relative to the project file's
 					// location on the disk.  Convert the path to be relative to the project file directory
 					string ProjectRelativeSourceFile = CurFile.Reference.MakeRelativeTo(ProjectFilePath.Directory);
@@ -1266,32 +1296,8 @@ namespace UnrealBuildTool
 						FilterRelativeSourceDirectory = FilterRelativeSourceDirectory.Substring(0, LastSeparatorIdx);
 					}
 
-					LocalAliasedFiles.Add(new AliasedFile(CurFile.Reference, ProjectRelativeSourceFile, FilterRelativeSourceDirectory));
-				}
-
-				LocalAliasedFiles.Sort((a, b) =>
-				{
-					return a.Location.CompareTo(b.Location);
-				});
-
-				Parallel2.ForEach(LocalAliasedFiles, LocalAliasedFile =>
-				{
-					// get the filetype as represented to Visual Studio
-					VCFileType FileType = GetVCFileType(LocalAliasedFile.FileSystemPath);
-					DirectoryReference FileSystemPathDir = new DirectoryReference(LocalAliasedFile.FileSystemPath);
-
-					// if the filetype is an include and its path is filtered out, skip it entirely (should we do this for any type of
-					// file? Possibly, but not today due to potential fallout)
-					if (CanVCFileTypeBeIncluded(FileType) && IncludePathIsFilteredOut(FileSystemPathDir))
-					{
-						return;
-					}
-
-					// Allow filtering of any type of file
-					if (FilePathIsFilteredOut(FileSystemPathDir))
-					{
-						return;
-					}
+					AliasedFile LocalAliasedFile = new(CurFile.Reference, ProjectRelativeSourceFile, FilterRelativeSourceDirectory);
+					LocalAliasedFiles.Add(LocalAliasedFile);
 
 					if (!CanVCFileTypeBeCompiled(FileType))
 					{
@@ -1343,10 +1349,13 @@ namespace UnrealBuildTool
 					{
 						DirectoryToIncludeSearchPaths.GetOrAdd(Directory, _ =>
 						{
-							StringBuilder Builder = new StringBuilder();
-							AppendIncludePaths(Builder, BuildEnvironment.UserIncludePaths, SharedIncludeSearchPathsSet);
-							AppendIncludePaths(Builder, BuildEnvironment.SystemIncludePaths, SharedIncludeSearchPathsSet);
-							return Builder.ToString();
+							Span<char> initial = stackalloc char[32*1024];
+							StackStringBuilder Builder = new(initial);
+							AppendIncludePaths(ref Builder, BuildEnvironment.UserIncludePaths, SharedIncludeSearchPathsSet);
+							AppendIncludePaths(ref Builder, BuildEnvironment.SystemIncludePaths, SharedIncludeSearchPathsSet);
+							string res = Builder.ToString();
+							Builder.Dispose();
+							return res;
 						});
 					}
 				});
@@ -1356,7 +1365,7 @@ namespace UnrealBuildTool
 			string CommonForcedIncludes = String.Empty;
 			string CommonAdditionalOptions = String.Empty;
 			{
-				if (DirectoryToForceIncludePaths.Any())
+				if (!DirectoryToForceIncludePaths.IsEmpty)
 				{
 					string ForceIncludePathToCheck = DirectoryToForceIncludePaths.Values.First();
 					if (DirectoryToForceIncludePaths.Values.All(x => x == ForceIncludePathToCheck))
@@ -1366,7 +1375,7 @@ namespace UnrealBuildTool
 					}
 				}
 
-				if (DirectoryToPchFile.Any())
+				if (!DirectoryToPchFile.IsEmpty)
 				{
 					string? PchFileToCheck = DirectoryToPchFile.Values.FirstOrDefault();
 					if (DirectoryToPchFile.Values.All(x => x == PchFileToCheck))
@@ -1471,37 +1480,45 @@ namespace UnrealBuildTool
 				{
 					StringBuilder CommonProjectFileContent = new StringBuilder();
 
-					Action<IDictionary<DirectoryReference, string>, string, string, string> AddProperties = (IDictionary<DirectoryReference, string> DirectoryToStringDict, string CommonPropertyPrefix, string PropertyNamePrefix, string PropertyValuePrefix) =>
+					void AddProperties(IDictionary<DirectoryReference, string> DirectoryToStringDict, string CommonPropertyPrefix, string PropertyNamePrefix, string PropertyValuePrefix)
 					{
-						Dictionary<string, string> UpdatedValues = new();
+						Dictionary<string, string> UpdatedValues = new(StringComparer.Ordinal);
 						List<KeyValuePair<DirectoryReference, string>> KVPList = DirectoryToStringDict.ToList();
 						KVPList.SortBy(kvp => kvp.Key);
 
 						// Map each directory to a property
 						{
 							int PropertyIndex = 0;
+
+							StringBuilder PropertyNameBuilder = new(PropertyNamePrefix);
+							int PropertyNameBuilderLength = PropertyNameBuilder.Length;
+							string NextPropertyName = PropertyNameBuilder.ToString();
+
 							foreach (KeyValuePair<DirectoryReference, string> DirectoryKVP in KVPList)
 							{
 								string? Value = DirectoryKVP.Value;
-								if (!String.IsNullOrEmpty(Value))
+								if (String.IsNullOrEmpty(Value))
 								{
-									if (!UpdatedValues.ContainsKey(Value))
-									{
-										string PropertyName = PropertyNamePrefix;
-										if (PropertyIndex > 0)
-										{
-											PropertyName += "_" + PropertyIndex;
-										}
-										PropertyIndex++;
-										UpdatedValues.Add(Value, PropertyName);
-									}
+									continue;
+								}
+
+								if (UpdatedValues.TryAdd(Value, NextPropertyName))
+								{
+									string PropertyName = NextPropertyName;
+									PropertyNameBuilder.Append('_').Append(++PropertyIndex);
+									NextPropertyName = PropertyNameBuilder.ToString();
+									PropertyNameBuilder.Length = PropertyNameBuilderLength;
+									DirectoryToStringDict[DirectoryKVP.Key] = PropertyName;
+								}
+								else
+								{
 									DirectoryToStringDict[DirectoryKVP.Key] = UpdatedValues[Value];
 								}
 							}
 						}
 
 						// Find the common property values
-						Dictionary<string, string> ValueToCommonPropertyDict = new();
+						Dictionary<string, string> ValueToCommonPropertyDict = new(StringComparer.Ordinal);
 						{
 							Dictionary<string, int> ValueAndCount = new();
 							foreach (string PropertyValue in UpdatedValues.Keys)
@@ -1524,7 +1541,7 @@ namespace UnrealBuildTool
 							}
 
 							List<string> CommonProperties = ValueAndCount.Where(kvp => kvp.Value > 1).Select(kvp => kvp.Key).ToList();
-							CommonProperties.Sort();
+							CommonProperties.Sort(StringComparer.Ordinal);
 
 							// Write out the common property values
 							int CommonPropertyValueIndex = 0;
@@ -1552,16 +1569,19 @@ namespace UnrealBuildTool
 									PathArray[Index] = PropertyValue;
 								}
 							}
+							Array.Sort(PathArray, String.CompareOrdinal);
 							string NewValue = String.Join(";", PathArray);
 							CommonProjectFileContent.AppendLine($"    <{kvp.Value}>{PropertyValuePrefix}{NewValue}</{kvp.Value}>");
 						}
-					};
+					}
+
+					// Use short names on these because there are _a ton_ of them in the big projects. the vcxproj of our biggest project went from 70mb to 31mb
 
 					//AdditionalIncludeDirectories
-					AddProperties(DirectoryToIncludeSearchPaths, "ProjectAdditionalIncludeDirectories", "ClCompile_AdditionalIncludeDirectories", "$(NMakeIncludeSearchPath);");
+					AddProperties(DirectoryToIncludeSearchPaths, "AID", "ClCompile_AdditionalIncludeDirectories", "$(NMakeIncludeSearchPath);");
 
 					//ForcedIncludeFiles
-					AddProperties(DirectoryToForceIncludePaths, "ProjectForcedIncludeFiles", "ClCompile_ForcedIncludeFiles", String.Empty);
+					AddProperties(DirectoryToForceIncludePaths, "FIF", "ClCompile_ForcedIncludeFiles", String.Empty);
 
 					// AdditionalOptions
 					{
@@ -1569,22 +1589,30 @@ namespace UnrealBuildTool
 						Dictionary<string, string> UpdatedValues = new();
 						List<KeyValuePair<DirectoryReference, string?>> KVPList = DirectoryToPchFile.ToList();
 						KVPList.SortBy(kvp => kvp.Key);
+
+						StringBuilder PropertyNameBuilder = new("ClCompile_AdditionalOptions");
+						int PropertyNameBuilderLength = PropertyNameBuilder.Length;
+						string NextPropertyName = PropertyNameBuilder.ToString();
+
 						foreach (KeyValuePair<DirectoryReference, string?> DirectoryKVP in KVPList)
 						{
 							string? Value = DirectoryKVP.Value;
-							if (!String.IsNullOrEmpty(Value))
+							if (String.IsNullOrEmpty(Value))
 							{
-								if (!UpdatedValues.ContainsKey(Value))
-								{
-									string PropertyName = "ClCompile_AdditionalOptions";
-									if (ValueIndex > 0)
-									{
-										PropertyName += "_" + ValueIndex;
-									}
-									ValueIndex++;
-									UpdatedValues.Add(Value, PropertyName);
-									CommonProjectFileContent.AppendLine($"    <{PropertyName}>$(AdditionalOptions) /Yu\"{Value}\"</{PropertyName}>");
-								}
+								continue;
+							}
+							if (UpdatedValues.TryAdd(Value, NextPropertyName))
+							{
+								string PropertyName = NextPropertyName;
+								PropertyNameBuilder.Append('_').Append(++ValueIndex);
+								NextPropertyName = PropertyNameBuilder.ToString();
+								PropertyNameBuilder.Length = PropertyNameBuilderLength;
+
+								CommonProjectFileContent.AppendLine($"    <{PropertyName}>$(AdditionalOptions) /Yu\"{Value}\"</{PropertyName}>");
+								DirectoryToPchFile[DirectoryKVP.Key] = PropertyName;
+							}
+							else
+							{
 								DirectoryToPchFile[DirectoryKVP.Key] = UpdatedValues[Value];
 							}
 						}
@@ -1605,7 +1633,10 @@ namespace UnrealBuildTool
 				// Add all file directories to the filters file as solution filters
 				HashSet<string> FilterDirectories = new HashSet<string>();
 
-				foreach (AliasedFile AliasedFile in LocalAliasedFiles)
+				AliasedFile[] LocalAliasedFilesArray = LocalAliasedFiles.ToArray();
+				Array.Sort(LocalAliasedFilesArray);
+
+				foreach (AliasedFile AliasedFile in LocalAliasedFilesArray)
 				{
 					// No need to add the root directory relative to the project (it would just be an empty string!)
 					if (!String.IsNullOrWhiteSpace(AliasedFile.ProjectPath))
@@ -1613,23 +1644,8 @@ namespace UnrealBuildTool
 						FiltersFileIsNeeded = EnsureFilterPathExists(AliasedFile.ProjectPath, VCFiltersFileContent, FilterDirectories);
 					}
 
-					// get the filetype as represented to Visual Studio
+					// Get the filetype as represented to Visual Studio
 					VCFileType FileType = GetVCFileType(AliasedFile.FileSystemPath);
-					DirectoryReference FileSystemPathDir = new DirectoryReference(AliasedFile.FileSystemPath);
-
-					// if the filetype is an include and its path is filtered out, skip it entirely (should we do this for any type of
-					// file? Possibly, but not today due to potential fallout)
-					if (CanVCFileTypeBeIncluded(FileType) && IncludePathIsFilteredOut(FileSystemPathDir))
-					{
-						continue;
-					}
-
-					// Allow filtering of any type of file
-					if (FilePathIsFilteredOut(FileSystemPathDir))
-					{
-						continue;
-					}
-
 					string VCFileType = GetVCFileTypeString(FileType);
 
 					if (!CanVCFileTypeBeCompiled(FileType))
@@ -1654,7 +1670,7 @@ namespace UnrealBuildTool
 								ClCompileInfo.AppendLine($"      <ForcedIncludeFiles>$({DirectoryToForceIncludePathValue})</ForcedIncludeFiles>");
 							}
 
-							if (DirectoryToPchFile.Any())
+							if (!DirectoryToPchFile.IsEmpty)
 							{
 								string? PchHeaderFile = DirectoryToPchFile[Directory];
 								if (PchHeaderFile != null && ProjectFileFormat >= VCProjectFileFormat.VisualStudio2022)
@@ -1670,7 +1686,7 @@ namespace UnrealBuildTool
 							else
 							{
 								VCProjectFileContent.AppendLine("    <{0} Include=\"{1}\">", VCFileType, EscapeFileName(AliasedFile.FileSystemPath));
-								VCProjectFileContent.Append(ClCompileInfo.ToString());
+								VCProjectFileContent.Append(ClCompileInfo);
 								VCProjectFileContent.AppendLine("    </{0}>", VCFileType);
 							}
 						}
@@ -1790,7 +1806,7 @@ namespace UnrealBuildTool
 			VCProjectFileContent.AppendLine("  <ImportGroup Label=\"ExtensionTargets\">");
 			VCProjectFileContent.AppendLine("  </ImportGroup>");
 
-			WriteTargets(ProjectPlatforms, PlatformProjectGenerators, VCProjectFileContent, Logger);
+			WriteTargets(ProjectPlatforms, PlatformProjectGenerators, VCProjectFileContent);
 
 			VCProjectFileContent.AppendLine("</Project>");
 
@@ -1851,7 +1867,7 @@ namespace UnrealBuildTool
 			return bSuccess;
 		}
 
-		private bool PatchVCUserFile(string FileName, string NewFileContents, VisualStudioUserFileSettings UserFileSettings, ILogger Logger)
+		private static bool PatchVCUserFile(string FileName, string NewFileContents, VisualStudioUserFileSettings UserFileSettings, ILogger Logger)
 		{
 			// Before we start, see if any relevant property is present in the new contents.
 			if (UserFileSettings.PropertiesToPatch.Any(NewFileContents.Contains) == false)
@@ -1997,8 +2013,8 @@ namespace UnrealBuildTool
 			public override string ConfigurationName => Combination.ProjectConfigurationName;
 			public override string BuildCommand => $"{EscapePath(NormalizeProjectPath(CommandBuilder.BuildScript))} {CommandBuilder.GetBuildArguments()}";
 
-			private ProjectConfigAndTargetCombination Combination;
-			private BuildCommandBuilder CommandBuilder;
+			private readonly ProjectConfigAndTargetCombination Combination;
+			private readonly BuildCommandBuilder CommandBuilder;
 
 			public ProjectConfigurationForGenerator(ProjectConfigAndTargetCombination InCombination, BuildCommandBuilder InCommandBuilder)
 			{
@@ -2013,8 +2029,7 @@ namespace UnrealBuildTool
 		/// <param name="ProjectPlatforms"></param>
 		/// <param name="PlatformProjectGenerators"></param>
 		/// <param name="VCProjectFileContent"></param>
-		/// <param name="Logger"></param>
-		private void WriteTargets(List<UnrealTargetPlatform> ProjectPlatforms, PlatformProjectGeneratorCollection PlatformProjectGenerators, StringBuilder VCProjectFileContent, ILogger Logger)
+		private void WriteTargets(List<UnrealTargetPlatform> ProjectPlatforms, PlatformProjectGeneratorCollection PlatformProjectGenerators, StringBuilder VCProjectFileContent)
 		{
 			foreach (UnrealTargetPlatform Platform in ProjectPlatforms)
 			{
@@ -2059,7 +2074,7 @@ namespace UnrealBuildTool
 				{
 					if (PathRemaining.Length > 0)
 					{
-						int SlashIndex = PathRemaining.IndexOf(Path.DirectorySeparatorChar);
+						int SlashIndex = PathRemaining.IndexOf(Path.DirectorySeparatorChar, StringComparison.Ordinal);
 						string SplitDirectory;
 						if (SlashIndex != -1)
 						{
@@ -2141,7 +2156,7 @@ namespace UnrealBuildTool
 			}
 		}
 
-		private bool CanVCFileTypeBeIncluded(VCFileType FileType)
+		private static bool CanVCFileTypeBeIncluded(VCFileType FileType)
 		{
 			return FileType == VCFileType.Header || FileType == VCFileType.Inline;
 		}
@@ -2156,7 +2171,7 @@ namespace UnrealBuildTool
 		/// </summary>
 		/// <param name="Path">The path of the file to return type for.</param>
 		/// <returns>VCFileType enum value for this file.</returns>
-		private VCFileType GetVCFileType(string Path)
+		private static VCFileType GetVCFileType(string Path)
 		{
 			// What type of file is this?
 			if (Path.EndsWith(".h", StringComparison.InvariantCultureIgnoreCase))
@@ -2220,7 +2235,7 @@ namespace UnrealBuildTool
 				CleanScript = FileReference.Combine(BatchFilesDirectory, "Clean.bat");
 			}
 
-			public string GetBuildArguments()
+			public string GetBuildArguments(bool bAllowExtraTargets = true)
 			{
 				TargetRules TargetRulesObject = ProjectTarget.TargetRules!;
 				string TargetName = ProjectTarget.TargetFilePath.GetFileNameWithoutAnyExtensions();
@@ -2234,7 +2249,7 @@ namespace UnrealBuildTool
 				}
 
 				List<string> ExtraTargets = new List<string>();
-				if (!bUsePrecompiled)
+				if (!bUsePrecompiled && bAllowExtraTargets)
 				{
 					if (TargetRulesObject.Type == TargetType.Editor && bEditorDependsOnShaderCompileWorker && !Unreal.IsEngineInstalled())
 					{
@@ -2314,7 +2329,6 @@ namespace UnrealBuildTool
 			return Builder;
 		}
 
-		// Anonymous function that writes project configuration data
 		private void WriteConfiguration(string ProjectName, ProjectConfigAndTargetCombination Combination, StringBuilder VCProjectFileContent, PlatformProjectGeneratorCollection PlatformProjectGenerators, StringBuilder? VCUserFileContent, VisualStudioUserFileSettings? VCUserFileSettings)
 		{
 			UnrealTargetConfiguration Configuration = Combination.Configuration;
@@ -2404,7 +2418,6 @@ namespace UnrealBuildTool
 						TargetRulesObject = Combination.ProjectTarget!.TargetRules!;
 					}
 					FileReference TargetFilePath = Combination.ProjectTarget.TargetFilePath;
-					string TargetName = TargetFilePath.GetFileNameWithoutAnyExtensions();
 					string UBTPlatformName = Platform.ToString();
 					string UBTConfigurationName = Configuration.ToString();
 					VSSettings VSSettings = new(Platform, Configuration, ProjectFileFormat, null);
@@ -2433,44 +2446,46 @@ namespace UnrealBuildTool
 						RootOutputDirectory = UEBuildTarget.GetOutputDirectoryForExecutable(Unreal.EngineDirectory, TargetRulesObject.File!);
 					}
 
-					// Get the output directory
-					DirectoryReference OutputDirectory = DirectoryReference.Combine(RootOutputDirectory, "Binaries", UBTPlatformName);
-
-					if (!String.IsNullOrEmpty(TargetRulesObject.ExeBinariesSubFolder))
-					{
-						OutputDirectory = DirectoryReference.Combine(OutputDirectory, TargetRulesObject.ExeBinariesSubFolder);
-					}
-
-					// Get the executable name (minus any platform or config suffixes)
-					string BaseExeName = TargetName;
-					if (!bShouldCompileMonolithic && TargetRulesObject.Type != TargetType.Program && TargetRulesObject.BuildEnvironment != TargetBuildEnvironment.Unique)
-					{
-						BaseExeName = "Unreal" + TargetRulesObject.Type.ToString();
-					}
-
-					// Make the output file path
-					NMakePath = FileReference.Combine(OutputDirectory, BaseExeName);
-					if (Configuration != TargetRulesObject.UndecoratedConfiguration)
-					{
-						NMakePath += TargetRulesObject.DecoratedSeparator + UBTPlatformName + TargetRulesObject.DecoratedSeparator + UBTConfigurationName;
-					}
-					if (UnrealArchitectureConfig.ForPlatform(Platform).RequiresArchitectureFilenames(TargetRulesObject.Architectures))
-					{
-						NMakePath += TargetRulesObject.Architecture.ToString();
-					}
-					else if (Combination.Architecture != null) // support the case where the project/platform combination explicitly sets an architecture(e.g. Win64)
-					{
-						UnrealArch Architecture = (UnrealArch)Combination.Architecture;
-						if (UnrealArchitectureConfig.ForPlatform(Platform).RequiresArchitectureFilenames(new UnrealArchitectures(Architecture)))
-						{
-							NMakePath += Architecture.ToString();
-						}
-					}
-					NMakePath += BuildPlatform.GetBinaryExtension(UEBuildBinaryType.Executable);
-
 					if (TargetRulesObject.OutputFile != null)
 					{
 						NMakePath = FileReference.Combine(RootOutputDirectory, TargetRulesObject.OutputFile);
+					}
+					else
+					{
+						// Get the output directory
+						DirectoryReference OutputDirectory = DirectoryReference.Combine(RootOutputDirectory, "Binaries", UBTPlatformName);
+
+						if (!String.IsNullOrEmpty(TargetRulesObject.ExeBinariesSubFolder))
+						{
+							OutputDirectory = DirectoryReference.Combine(OutputDirectory, TargetRulesObject.ExeBinariesSubFolder);
+						}
+
+						// Get the executable name (minus any platform or config suffixes)
+						string BaseExeName = TargetRulesObject.Name;
+						if (!bShouldCompileMonolithic && TargetRulesObject.Type != TargetType.Program && TargetRulesObject.BuildEnvironment != TargetBuildEnvironment.Unique)
+						{
+							BaseExeName = "Unreal" + TargetRulesObject.Type.ToString();
+						}
+
+						// Make the output file path
+						NMakePath = FileReference.Combine(OutputDirectory, BaseExeName);
+						if (Configuration != TargetRulesObject.UndecoratedConfiguration)
+						{
+							NMakePath += TargetRulesObject.DecoratedSeparator + UBTPlatformName + TargetRulesObject.DecoratedSeparator + UBTConfigurationName;
+						}
+						if (UnrealArchitectureConfig.ForPlatform(Platform).RequiresArchitectureFilenames(TargetRulesObject.Architectures))
+						{
+							NMakePath += TargetRulesObject.Architecture.ToString();
+						}
+						else if (Combination.Architecture != null) // support the case where the project/platform combination explicitly sets an architecture(e.g. Win64)
+						{
+							UnrealArch Architecture = (UnrealArch)Combination.Architecture;
+							if (UnrealArchitectureConfig.ForPlatform(Platform).RequiresArchitectureFilenames(new UnrealArchitectures(Architecture)))
+							{
+								NMakePath += Architecture.ToString();
+							}
+						}
+						NMakePath += BuildPlatform.GetBinaryExtension(UEBuildBinaryType.Executable);
 					}
 
 					VCProjectFileContent.AppendLine("  <PropertyGroup {0}>", ConditionString);
@@ -2479,7 +2494,7 @@ namespace UnrealBuildTool
 					{
 						StringBuilder PathsStringBuilder = new StringBuilder();
 						ProjGenerator.GetVisualStudioPathsEntries(VSSettings, TargetRulesObject.Type, TargetFilePath, ProjectFilePath, NMakePath, PathsStringBuilder);
-						VCProjectFileContent.Append(PathsStringBuilder.ToString());
+						VCProjectFileContent.Append(PathsStringBuilder);
 					}
 
 					// This is the standard UE based project NMake build line:
@@ -2508,7 +2523,7 @@ namespace UnrealBuildTool
 					} 
 					else 
 					{
-						VCProjectFileContent.AppendLine("    <NMakeOutput>{0}</NMakeOutput>", NormalizeProjectPath(NMakePath.FullName));
+						VCProjectFileContent.AppendLine("    <NMakeOutput>{0}</NMakeOutput>", NormalizeProjectPath(NMakePath));
 					}
 					if (ProjectFileGenerator.bVisualStudioLinux)
 					{
@@ -2541,9 +2556,10 @@ namespace UnrealBuildTool
 						VCProjectFileContent.Append(ProjGenerator.GetVisualStudioLayoutDirSection(VSSettings, ConditionString, Combination.ProjectTarget.TargetRules!.Type, Combination.ProjectTarget.TargetFilePath, ProjectFilePath, NMakePath));
 					}
 
+					string BuildArgumentsForFileCompiles = Builder.GetBuildArguments(bAllowExtraTargets: false);
 					VCProjectFileContent.AppendLine("  <ItemDefinitionGroup {0}>", ConditionString);
 					VCProjectFileContent.AppendLine("    <NMakeCompile>");
-					VCProjectFileContent.AppendLine("      <NMakeCompileFileCommandLine>$(BuildBatchScript) {0} -WorkingDir=$(MSBuildProjectDirectory) -Files=$(SelectedFiles)</NMakeCompileFileCommandLine>", BuildArguments);
+					VCProjectFileContent.AppendLine($"      <NMakeCompileFileCommandLine>$(BuildBatchScript) {BuildArgumentsForFileCompiles} -WorkingDir=$(MSBuildProjectDirectory) -Files=$(SelectedFiles)</NMakeCompileFileCommandLine>");
 					VCProjectFileContent.AppendLine("    </NMakeCompile>");
 					if (TargetRulesObject.bIsBuildingConsoleApplication)
 					{
@@ -2576,229 +2592,5 @@ namespace UnrealBuildTool
 				}
 			}
 		}
-	}
-
-	/// <summary>
-	/// A Visual C# project.
-	/// </summary>
-	class VCSharpProjectFile : MSBuildProjectFile
-	{
-		/// <summary>
-		/// This is the GUID that Visual Studio uses to identify a C# project file in the solution
-		/// </summary>
-		public override string ProjectTypeGUID => "{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}";
-
-		/// <summary>
-		/// Platforms that this project supports
-		/// </summary>
-		public HashSet<string> Platforms = new HashSet<string>();
-
-		/// <summary>
-		/// Configurations that this project supports
-		/// </summary>
-		public HashSet<string> Configurations = new HashSet<string>();
-
-		/// <summary>
-		/// Constructs a new project file object
-		/// </summary>
-		/// <param name="InitFilePath">The path to the project file on disk</param>
-		/// <param name="Logger">Logger for output</param>
-		/// <param name="BaseDir">The base directory for files within this project - if not specified, InitFilePath.Directory will be used</param>
-		public VCSharpProjectFile(FileReference InitFilePath, ILogger Logger, DirectoryReference? BaseDir = null)
-			: base(InitFilePath, BaseDir ?? InitFilePath.Directory)
-		{
-			try
-			{
-				XmlDocument Document = new XmlDocument();
-				Document.Load(InitFilePath.FullName);
-
-				// Check the root element is the right type
-				if (Document.DocumentElement?.Name != "Project")
-				{
-					throw new BuildException("Unexpected root element '{0}' in project file", Document.DocumentElement?.Name);
-				}
-
-				// Parse all the configurations and platforms
-				// Parse the basic structure of the document, updating properties and recursing into other referenced projects as we go
-				if (!IsDotNETCoreProject())
-				{
-					foreach (XmlElement Element in Document.DocumentElement.ChildNodes.OfType<XmlElement>())
-					{
-						if (Element.Name == "PropertyGroup")
-						{
-							string Condition = Element.GetAttribute("Condition");
-							if (!String.IsNullOrEmpty(Condition))
-							{
-								Match Match = Regex.Match(Condition, "^\\s*'\\$\\(Configuration\\)\\|\\$\\(Platform\\)'\\s*==\\s*'(.+)\\|(.+)'\\s*$");
-								if (Match.Success && Match.Groups.Count == 3)
-								{
-									Configurations.Add(Match.Groups[1].Value);
-									Platforms.Add(Match.Groups[2].Value);
-								}
-								else
-								{
-									Logger.LogWarning("Unable to parse configuration/platform from condition '{InitFilePath}': {Condition}", InitFilePath, Condition);
-								}
-							}
-						}
-					}
-				}
-				else
-				{
-					foreach (string c in GetProjectProperty("Configurations").Split(';'))
-					{
-						Configurations.Add(c);
-					}
-					bool ConfigurationsFound = Configurations.Any();
-
-					if (!ConfigurationsFound)
-					{
-						foreach (XmlElement PropertyGroup in Document.DocumentElement.ChildNodes.OfType<XmlElement>()
-							.Where(element => element.Name == "PropertyGroup"))
-						{
-							XmlNodeList ConfigNodeList = PropertyGroup.GetElementsByTagName("Configurations");
-							// if this property group does not set configurations we do not care about it
-							if (ConfigNodeList.Count == 0)
-							{
-								continue;
-							}
-
-							if (PropertyGroup.HasAttribute("Condition"))
-							{
-								string Condition = PropertyGroup.GetAttribute("Condition");
-								Logger.LogWarning("Unable to parse configuration from property group with condition '{InitFilePath}': {Condition}. UBT Requires you to set the configuration without conditionals.", InitFilePath, Condition);
-								continue;
-							}
-							string[]? ParsedConfigurations = ConfigNodeList[0]?.FirstChild?.Value?.Split(';');
-							if (ParsedConfigurations != null)
-							{
-								foreach (string c in ParsedConfigurations)
-								{
-									Configurations.Add(c);
-								}
-							}
-
-							// platforms change meaning quite a bit in .net core but typically you do not specify this and its derived from the build instead
-							// for most intents it is just Any CPU from .net framework
-							Platforms.Add("AnyCPU");
-
-							ConfigurationsFound = true;
-							break;
-						}
-					}
-
-					// dotnet does not require you to specify configurations or platforms, if you do not debug and release are the defaults
-					if (!ConfigurationsFound)
-					{
-						Configurations.Add("Debug");
-						Configurations.Add("Release");
-						Platforms.Add("AnyCPU");
-					}
-				}
-			}
-			catch (Exception Ex)
-			{
-				Logger.LogWarning("Unable to parse {Path}: {Ex}", InitFilePath, Ex.ToString());
-			}
-		}
-
-		/// <summary>
-		/// Extract information from the csproj file based on the supplied configuration
-		/// </summary>
-		public CsProjectInfo? GetProjectInfo(UnrealTargetConfiguration InConfiguration)
-		{
-			if (CachedProjectInfo.ContainsKey(InConfiguration))
-			{
-				return CachedProjectInfo[InConfiguration];
-			}
-
-			CsProjectInfo? Info;
-
-			Dictionary<string, string> Properties = new Dictionary<string, string>();
-			Properties.Add("Platform", "AnyCPU");
-			Properties.Add("Configuration", InConfiguration.ToString());
-			Properties.Add("EngineDirectory", Unreal.EngineDirectory.FullName);
-			if (CsProjectInfo.TryRead(ProjectFilePath, Properties, out Info))
-			{
-				CachedProjectInfo.Add(InConfiguration, Info);
-			}
-
-			return Info;
-		}
-
-		/// <summary>
-		/// Determine if this project is a .NET Core project
-		/// </summary>
-		public bool IsDotNETCoreProject()
-		{
-			CsProjectInfo Info = GetProjectInfo(UnrealTargetConfiguration.Debug)!;
-			return Info.IsDotNETCoreProject();
-		}
-
-		/// <summary>
-		/// Gets a property from the project
-		/// </summary>
-		public string GetProjectProperty(string property)
-		{
-			CsProjectInfo Info = GetProjectInfo(UnrealTargetConfiguration.Debug)!;
-			Info.Properties.TryGetValue(property, out string? value);
-			return value ?? String.Empty;
-		}
-
-		/// <inheritdoc/>
-		public override MSBuildProjectContext? GetMatchingProjectContext(TargetType SolutionTarget, UnrealTargetConfiguration SolutionConfiguration, UnrealTargetPlatform SolutionPlatform, PlatformProjectGeneratorCollection PlatformProjectGenerators, UnrealArch? Architecture, ILogger Logger)
-		{
-			// Find the matching platform name
-			string ProjectPlatformName;
-			if (Platforms.Contains("x64"))
-			{
-				ProjectPlatformName = "x64";
-			}
-			else
-			{
-				ProjectPlatformName = "Any CPU";
-			}
-
-			// Find the matching configuration
-			string ProjectConfigurationName;
-			if (Configurations.Contains(SolutionConfiguration.ToString()))
-			{
-				ProjectConfigurationName = SolutionConfiguration.ToString();
-			}
-			else if (Configurations.Contains("Development"))
-			{
-				ProjectConfigurationName = "Development";
-			}
-			else
-			{
-				ProjectConfigurationName = "Release";
-			}
-
-			// Figure out whether to build it by default
-			bool bBuildByDefault = ShouldBuildByDefaultForSolutionTargets;
-			if (SolutionTarget == TargetType.Game || SolutionTarget == TargetType.Editor)
-			{
-				bBuildByDefault = true;
-			}
-
-			// Create the context
-			return new MSBuildProjectContext(ProjectConfigurationName, ProjectPlatformName) { bBuildByDefault = bBuildByDefault };
-		}
-
-		/// <summary>
-		/// Basic csproj file support. Generates C# library project with one build config.
-		/// </summary>
-		/// <param name="InPlatforms">Not used.</param>
-		/// <param name="InConfigurations">Not Used.</param>
-		/// <param name="PlatformProjectGenerators">Set of platform project generators</param>
-		/// <param name="Logger"></param>
-		/// <returns>true if the opration was successful, false otherwise</returns>
-		public override bool WriteProjectFile(List<UnrealTargetPlatform> InPlatforms, List<UnrealTargetConfiguration> InConfigurations, PlatformProjectGeneratorCollection PlatformProjectGenerators, ILogger Logger)
-		{
-			throw new BuildException("Support for writing C# projects from UnrealBuildTool has been removed.");
-		}
-
-		/// Cache of parsed info about this project
-		protected readonly Dictionary<UnrealTargetConfiguration, CsProjectInfo> CachedProjectInfo = new Dictionary<UnrealTargetConfiguration, CsProjectInfo>();
 	}
 }

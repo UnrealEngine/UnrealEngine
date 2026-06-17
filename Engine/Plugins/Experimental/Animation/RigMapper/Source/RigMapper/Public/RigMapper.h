@@ -9,7 +9,9 @@
 struct FRigMapperMultiplyFeature;
 struct FRigMapperWsFeature;
 struct FRigMapperSdkFeature;
+struct FRigMapperMathFeature;
 class URigMapperDefinition;
+enum class ERigMapperMathOperation : uint8;
 
 namespace FacialRigMapping
 {
@@ -19,6 +21,7 @@ namespace FacialRigMapping
 	class FEvalNodeWeightedSum;
 	class FEvalNodePiecewiseLinear;
 	class FEvalNodeMultiply;
+	class FEvalNodeMathOp;
 
 	struct FNodeCollection
 	{
@@ -26,6 +29,7 @@ namespace FacialRigMapping
 		TArray<FEvalNodeWeightedSum> WeightedSumNodes;
 		TArray<FEvalNodePiecewiseLinear> PiecewiseLinearNodes;
 		TArray<FEvalNodeMultiply> MultiplyNodes;
+		TArray<FEvalNodeMathOp> MathOpNodes;
 	};
 
 	enum class ENodeType : uint8
@@ -34,7 +38,8 @@ namespace FacialRigMapping
 		Input,
 		WeightedSum,
 		PiecewiseLinear,
-		Multiply
+		Multiply,
+		MathOp
 	};
 
 	/**
@@ -214,6 +219,23 @@ namespace FacialRigMapping
 
 	private:
 		TArray<FNodePtr, TInlineAllocator<2>> LinkedInputs;
+	};
+
+	class FEvalNodeMathOp : public TEvalNode<FEvalNodeMathOp>
+	{
+	public:
+		void Initialize(const FRigMapperMathFeature& FeatureDefinition, const TMap<FName, FNodePtr>& Nodes);
+		bool Evaluate(const FNodeCollection& NodeCollection, double& OutValue) const;
+
+	private:
+		struct FMathInput
+		{
+			FNodePtr Node;                // valid if connected to another node
+			double ConstantValue = 0.0;   // used if Node name is empty, meaning constant value is set
+		};
+
+		ERigMapperMathOperation Operation;
+		TArray<FMathInput, TInlineAllocator<3>> LinkedInputs;
 	};
 }
 

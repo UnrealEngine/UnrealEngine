@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PoseSearch/KDTree.h"
+#include "HAL/IConsoleManager.h"
 #include "Stats/Stats.h"
 
 #ifndef UE_POSE_SEARCH_USE_NANOFLANN
@@ -19,7 +20,16 @@ namespace UE::PoseSearch
 {
 
 #if UE_POSE_SEARCH_USE_NANOFLANN
-using FKDTreeImplementationBase = nanoflann::KDTreeSingleIndexAdaptor<nanoflann::L2_Simple_Adaptor<float, FKDTree::FDataSource>, FKDTree::FDataSource, -1, AccessorType>;
+
+#if UE_POSE_SEARCH_ENABLE_ITERATIVE_KDTREE_CONSTRUCTION_VALIDATION
+static bool GVarMotionMatchTestIterativeKDTreeConstruction = false;
+static FAutoConsoleVariableRef CVarMotionMatchTestIterativeKDTreeConstruction(TEXT("a.MotionMatch.Test.IterativeKDTreeConstruction"), GVarMotionMatchTestIterativeKDTreeConstruction, TEXT("Test new iterative PoseSearchDatabase kdtree construction against the previous recursive method"));
+#endif // UE_POSE_SEARCH_ENABLE_ITERATIVE_KDTREE_CONSTRUCTION_VALIDATION
+
+using FKDTreeL2SimpleAdaptor = nanoflann::L2_Simple_Adaptor<float, FKDTree::FDataSource>;
+using FKDTreeImplementationBase = nanoflann::KDTreeSingleIndexAdaptor<FKDTreeL2SimpleAdaptor, FKDTree::FDataSource, -1, AccessorType>;
+using FKDTreeKDTreeBaseClass = nanoflann::KDTreeBaseClass<FKDTreeImplementationBase, FKDTreeL2SimpleAdaptor, FKDTree::FDataSource, -1, AccessorType>;
+
 struct FKDTreeImplementation : FKDTreeImplementationBase
 {
 	using FKDTreeImplementationBase::FKDTreeImplementationBase;
@@ -80,14 +90,14 @@ private:
 	static bool CompareNodes(const NodePtr& NodeA, const NodePtr& NodeB)
 	{
 		const bool bAnyNodeAChild1 = NodeA->child1 != nullptr;
-		const bool bAnyNodeBChild1 = NodeA->child1 != nullptr;
+		const bool bAnyNodeBChild1 = NodeB->child1 != nullptr;
 		if (bAnyNodeAChild1 != bAnyNodeBChild1)
 		{
 			return false;
 		}
 
 		const bool bAnyNodeAChild2 = NodeA->child2 != nullptr;
-		const bool bAnyNodeBChild2 = NodeA->child2 != nullptr;
+		const bool bAnyNodeBChild2 = NodeB->child2 != nullptr;
 		if (bAnyNodeAChild2 != bAnyNodeBChild2)
 		{
 			return false;
@@ -145,13 +155,21 @@ private:
 };
 #endif
 
-FKDTree::FKDTree(AccessorType Count, AccessorType Dim, const float* Data, AccessorType MaxLeafSize)
+FKDTree::FKDTree(AccessorType Count, AccessorType Dim, const float* Data, AccessorType MaxLeafSize
+#if UE_POSE_SEARCH_ENABLE_ITERATIVE_KDTREE_CONSTRUCTION_VALIDATION
+		, bool bUseRecursiveDivideTree
+#endif // UE_POSE_SEARCH_ENABLE_ITERATIVE_KDTREE_CONSTRUCTION_VALIDATION
+	)
 	: DataSource(Count, Dim, Data)
 	, KDTreeImplementation(nullptr)
 {
 #if UE_POSE_SEARCH_USE_NANOFLANN
 	if (Count > 0 && Dim > 0 && Data)
 	{
+#if UE_POSE_SEARCH_ENABLE_ITERATIVE_KDTREE_CONSTRUCTION_VALIDATION
+		DataSource.bUseRecursiveDivideTree = bUseRecursiveDivideTree;
+#endif // UE_POSE_SEARCH_ENABLE_ITERATIVE_KDTREE_CONSTRUCTION_VALIDATION
+
 		KDTreeImplementation = new FKDTreeImplementation(Dim, DataSource, nanoflann::KDTreeSingleIndexAdaptorParams(MaxLeafSize));
 	}
 #endif // UE_POSE_SEARCH_USE_NANOFLANN
@@ -355,6 +373,14 @@ void FKDTree::Construct(AccessorType Count, AccessorType Dim, const float* Data,
 {
 	this->~FKDTree();
 	new(this) FKDTree(Count, Dim, Data, MaxLeafSize);
+
+#if UE_POSE_SEARCH_ENABLE_ITERATIVE_KDTREE_CONSTRUCTION_VALIDATION
+	if (GVarMotionMatchTestIterativeKDTreeConstruction)
+	{
+		const FKDTree ConstructedRecursively(Count, Dim, Data, MaxLeafSize, true);
+		ensure(*this == ConstructedRecursively);
+	}
+#endif // UE_POSE_SEARCH_ENABLE_ITERATIVE_KDTREE_CONSTRUCTION_VALIDATION
 }
 
 template <typename RESULTSET>
@@ -557,3 +583,237 @@ FArchive& Serialize(FArchive& Ar, FKDTree& KDTree, const float* KDTreeData)
 }
 
 } // namespace UE::PoseSearch
+
+#if UE_POSE_SEARCH_USE_NANOFLANN
+
+#include <deque>
+
+namespace nanoflann
+{
+
+// Fully resolved explicit specialization of KDTreeBaseClass::divideTree.
+// The generic implementation is recursive and can overflow the stack when many
+// duplicate data points force a degenerate tree of depth O(N).  This iterative
+// replacement simulates the same post-order traversal on an explicit heap stack.
+//
+// Implementation notes
+// --------------------
+// The recursion has post-order work: after both children return, the parent reads
+// their updated bbox values to compute divlow/divhigh and its own bbox.  We model
+// this with two frame kinds pushed onto a std::deque used as a LIFO stack:
+//
+//   Build  - enter a sub-range; make a leaf or split and enqueue children.
+//   Merge  - post-order finalization; runs after both children have written
+//            their actual bboxes into this frame's left_bbox / right_bbox fields.
+//
+// std::deque is chosen over std::vector because deque::push_back does NOT
+// invalidate references to existing elements.  Child Build frames store raw
+// BoundingBox* pointers into their ancestor Merge frame; those pointers must
+// remain valid across all subsequent push_backs that enqueue grandchildren.
+template <>
+UE::PoseSearch::FKDTreeKDTreeBaseClass::NodePtr
+UE::PoseSearch::FKDTreeKDTreeBaseClass::divideTree(
+	UE::PoseSearch::FKDTreeImplementationBase& obj,
+	const Offset left,
+	const Offset right,
+	BoundingBox& bbox)
+{
+#if UE_POSE_SEARCH_ENABLE_ITERATIVE_KDTREE_CONSTRUCTION_VALIDATION
+	if (obj.dataset.bUseRecursiveDivideTree)
+	{
+		NodePtr node = obj.pool.template allocate<Node>();
+
+		// DIM is -1 for this specialization, so obj.dim is always used
+		if ((right - left) <= static_cast<Offset>(obj.m_leaf_max_size))
+		{
+			node->child1 = node->child2 = nullptr;
+			node->node_type.lr.left = left;
+			node->node_type.lr.right = right;
+
+			for (Dimension i = 0; i < obj.dim; ++i)
+			{
+				bbox[i].low = dataset_get(obj, obj.vAcc[left], i);
+				bbox[i].high = dataset_get(obj, obj.vAcc[left], i);
+			}
+			for (Offset k = left + 1; k < right; ++k)
+			{
+				for (Dimension i = 0; i < obj.dim; ++i)
+				{
+					if (bbox[i].low > dataset_get(obj, obj.vAcc[k], i)) bbox[i].low = dataset_get(obj, obj.vAcc[k], i);
+					if (bbox[i].high < dataset_get(obj, obj.vAcc[k], i)) bbox[i].high = dataset_get(obj, obj.vAcc[k], i);
+				}
+			}
+		}
+		else
+		{
+			Offset       idx;
+			Dimension    cutfeat;
+			DistanceType cutval;
+			middleSplit_(obj, left, right - left, idx, cutfeat, cutval, bbox);
+
+			node->node_type.sub.divfeat = cutfeat;
+
+			BoundingBox left_bbox(bbox);
+			left_bbox[cutfeat].high = cutval;
+			node->child1 = divideTree(obj, left, left + idx, left_bbox);
+
+			BoundingBox right_bbox(bbox);
+			right_bbox[cutfeat].low = cutval;
+			node->child2 = divideTree(obj, left + idx, right, right_bbox);
+
+			node->node_type.sub.divlow = left_bbox[cutfeat].high;
+			node->node_type.sub.divhigh = right_bbox[cutfeat].low;
+
+			for (Dimension i = 0; i < obj.dim; ++i)
+			{
+				bbox[i].low = std::min(left_bbox[i].low, right_bbox[i].low);
+				bbox[i].high = std::max(left_bbox[i].high, right_bbox[i].high);
+			}
+		}
+
+		return node;
+	}
+#endif // UE_POSE_SEARCH_ENABLE_ITERATIVE_KDTREE_CONSTRUCTION_VALIDATION
+
+	struct Frame
+	{
+		enum class Kind : uint8_t { Build, Merge } kind;
+
+		// ---- Build fields ----
+		Offset       left    = 0;
+		Offset       right   = 0;
+		NodePtr*     result  = nullptr;  // write the NodePtr for this subtree here
+		BoundingBox  in_bbox;            // working/input bbox consumed by middleSplit_
+		BoundingBox* out_bbox = nullptr; // write the actual subtree bbox here when done
+
+		// ---- Merge fields ----
+		NodePtr      node      = nullptr;
+		Dimension    cutfeat   = 0;
+		BoundingBox  left_bbox;   // left  child writes its actual bbox here
+		BoundingBox  right_bbox;  // right child writes its actual bbox here
+		BoundingBox* merge_out = nullptr; // propagate merged bbox to grandparent
+	};
+
+	NodePtr root_result = nullptr;
+	std::deque<Frame> stack;
+
+	// Seed the stack with the root Build frame.
+	{
+		Frame f;
+		f.kind     = Frame::Kind::Build;
+		f.left     = left;
+		f.right    = right;
+		f.result   = &root_result;
+		f.in_bbox  = bbox;   // copy: middleSplit_ may mutate it
+		f.out_bbox = &bbox;  // the function's bbox& parameter receives the root result
+		stack.push_back(std::move(f));
+	}
+
+	while (!stack.empty())
+	{
+		// Move the top frame out; pop_back then destroys the now-empty deque slot.
+		Frame frame = std::move(stack.back());
+		stack.pop_back();
+
+		if (frame.kind == Frame::Kind::Build)
+		{
+			NodePtr node = obj.pool.template allocate<Node>();
+
+			if ((frame.right - frame.left) <= static_cast<Offset>(obj.m_leaf_max_size))
+			{
+				// ---- Leaf ----
+				node->child1 = node->child2 = nullptr;
+				node->node_type.lr.left  = frame.left;
+				node->node_type.lr.right = frame.right;
+
+				// DIM == -1 for this specialization, so obj.dim is always used.
+				for (Dimension i = 0; i < obj.dim; ++i)
+				{
+					frame.in_bbox[i].low  = dataset_get(obj, obj.vAcc[frame.left], i);
+					frame.in_bbox[i].high = dataset_get(obj, obj.vAcc[frame.left], i);
+				}
+				for (Offset k = frame.left + 1; k < frame.right; ++k)
+				{
+					for (Dimension i = 0; i < obj.dim; ++i)
+					{
+						const ElementType val = dataset_get(obj, obj.vAcc[k], i);
+						if (frame.in_bbox[i].low  > val) frame.in_bbox[i].low  = val;
+						if (frame.in_bbox[i].high < val) frame.in_bbox[i].high = val;
+					}
+				}
+
+				*frame.result  = node;
+				*frame.out_bbox = frame.in_bbox;
+			}
+			else
+			{
+				// ---- Non-leaf: split, then push Merge + two child Build frames ----
+				Offset       idx;
+				Dimension    cutfeat;
+				DistanceType cutval;
+				middleSplit_(obj, frame.left, frame.right - frame.left, idx, cutfeat, cutval, frame.in_bbox);
+
+				node->node_type.sub.divfeat = cutfeat;
+				*frame.result = node;
+
+				// Push the Merge frame first so it sits BELOW the child Build frames
+				// and is therefore processed AFTER both children have completed.
+				{
+					Frame mf;
+					mf.kind       = Frame::Kind::Merge;
+					mf.node       = node;
+					mf.cutfeat    = cutfeat;
+					mf.left_bbox  = frame.in_bbox; mf.left_bbox[cutfeat].high  = cutval;
+					mf.right_bbox = frame.in_bbox; mf.right_bbox[cutfeat].low  = cutval;
+					mf.merge_out  = frame.out_bbox;
+					stack.push_back(std::move(mf));
+				}
+
+				// deque::push_back does not invalidate references to existing elements,
+				// so mf_ref remains valid through the two push_backs that follow.
+				Frame& mf_ref = stack.back();
+
+				// Push right Build frame (processed second).
+				{
+					Frame rf;
+					rf.kind     = Frame::Kind::Build;
+					rf.left     = frame.left + idx;
+					rf.right    = frame.right;
+					rf.result   = &node->child2;
+					rf.in_bbox  = mf_ref.right_bbox;   // independent copy for middleSplit_
+					rf.out_bbox = &mf_ref.right_bbox;  // child writes actual bbox back here
+					stack.push_back(std::move(rf));
+				}
+
+				// Push left Build frame last — on top of the stack, processed first.
+				{
+					Frame lf;
+					lf.kind     = Frame::Kind::Build;
+					lf.left     = frame.left;
+					lf.right    = frame.left + idx;
+					lf.result   = &node->child1;
+					lf.in_bbox  = mf_ref.left_bbox;    // independent copy for middleSplit_
+					lf.out_bbox = &mf_ref.left_bbox;   // child writes actual bbox back here
+					stack.push_back(std::move(lf));
+				}
+			}
+		}
+		else // Merge: both children have written their actual bboxes back
+		{
+			frame.node->node_type.sub.divlow  = frame.left_bbox[frame.cutfeat].high;
+			frame.node->node_type.sub.divhigh = frame.right_bbox[frame.cutfeat].low;
+
+			for (Dimension i = 0; i < obj.dim; ++i)
+			{
+				(*frame.merge_out)[i].low  = std::min(frame.left_bbox[i].low,  frame.right_bbox[i].low);
+				(*frame.merge_out)[i].high = std::max(frame.left_bbox[i].high, frame.right_bbox[i].high);
+			}
+		}
+	}
+
+	return root_result;
+}
+
+} // namespace nanoflann
+
+#endif // UE_POSE_SEARCH_USE_NANOFLANN

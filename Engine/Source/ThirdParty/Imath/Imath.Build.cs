@@ -11,11 +11,11 @@ public class Imath : ModuleRules
 
 		bool bDebug = (Target.Configuration == UnrealTargetConfiguration.Debug && Target.bDebugBuildsActuallyUseDebugCRT);
 
-		string DeploymentDirectory = Path.Combine(ModuleDirectory, "Deploy", "Imath-3.1.12");
+		string DeploymentDirectory = Path.Combine(ModuleDirectory, "Deploy", "Imath-3.2.2");
 
 		PublicSystemIncludePaths.Add(Path.Combine(DeploymentDirectory, "include"));
 
-		// XXX: OpenEXR and Alembic include some Imath headers without the
+		// XXX: OpenEXR includes some Imath headers without the
 		// leading "Imath/..."
 		PublicSystemIncludePaths.Add(Path.Combine(DeploymentDirectory, "include", "Imath"));
 
@@ -29,7 +29,7 @@ public class Imath : ModuleRules
 				Target.Architecture.WindowsLibDir,
 				"lib");
 
-			string StaticLibName = "Imath-3_1" + LibPostfix + ".lib";
+			string StaticLibName = "Imath-3_2" + LibPostfix + ".lib";
 
 			PublicAdditionalLibraries.Add(
 				Path.Combine(LibDirectory, StaticLibName));
@@ -41,7 +41,7 @@ public class Imath : ModuleRules
 				"Mac",
 				"lib");
 
-			string StaticLibName = "libImath-3_1" + LibPostfix + ".a";
+			string StaticLibName = "libImath-3_2" + LibPostfix + ".a";
 
 			PublicAdditionalLibraries.Add(
 				Path.Combine(LibDirectory, StaticLibName));
@@ -54,7 +54,7 @@ public class Imath : ModuleRules
 				Target.Architecture.LinuxName,
 				"lib");
 
-			string StaticLibName = "libImath-3_1" + LibPostfix + ".a";
+			string StaticLibName = "libImath-3_2" + LibPostfix + ".a";
 
 			PublicAdditionalLibraries.Add(
 				Path.Combine(LibDirectory, StaticLibName));

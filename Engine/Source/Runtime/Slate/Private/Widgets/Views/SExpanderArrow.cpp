@@ -74,7 +74,7 @@ int32 SExpanderArrow::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedG
 	//   
 	//
 
-	static const FName NAME_VerticalBarBrush = TEXT("WhiteBrush");
+	static const FName NAME_VerticalBarBrush = "WhiteBrush";
 	const float Indent = IndentAmountAttribute.Get();
 	const FSlateBrush* VerticalBarBrush = (StyleSet == nullptr) ? nullptr : StyleSet->GetBrush(NAME_VerticalBarBrush);
 

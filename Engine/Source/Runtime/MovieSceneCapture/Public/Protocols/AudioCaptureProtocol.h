@@ -68,7 +68,7 @@ public:
 		}
 		else
 		{
-			UE_LOG(LogTemp, Warning, TEXT("Audio Recording Resumed"));
+			UE_LOGF(LogTemp, Warning, "Audio Recording Resumed");
 			UAudioMixerBlueprintLibrary::ResumeRecordingOutput(GetWorld());
 		}
 
@@ -95,7 +95,7 @@ public:
 		TotalGameRecordingTime += GetWorld()->TimeSeconds - GameRecordingStartTime;
 		TotalPlatformRecordingTime += FPlatformTime::Seconds() - PlatformRecordingStartTime;
 
-		UE_LOG(LogTemp, Warning, TEXT("Audio Recording Paused. Adding: %f seconds to GameRecording. Adding: %f seconds to Platform Recording."),
+		UE_LOGF(LogTemp, Warning, "Audio Recording Paused. Adding: %f seconds to GameRecording. Adding: %f seconds to Platform Recording.",
 			GetWorld()->TimeSeconds - GameRecordingStartTime, FPlatformTime::Seconds() - PlatformRecordingStartTime);
 
 		GameRecordingStartTime = -1.0;
@@ -120,7 +120,7 @@ public:
 		if(!FMath::IsNearlyZero(Difference, 0.05))
 		{
 			// @todo-sequencer: This doesn't seem to correctly calculate the difference between UWorld time and platform time. It will report only a ~0.1s offset, but the wav file is ~28 seconds longer (platform time).
-			UE_LOG(LogMovieSceneCapture, Warning, TEXT("Game Time is out of sync with Platform Time during audio recording. This is usually an indication that the sequence could not play back at full speed, and audio will most likely be desynchronized. Platform Time took %f seconds longer than Game Time."), Difference);
+			UE_LOGF(LogMovieSceneCapture, Warning, "Game Time is out of sync with Platform Time during audio recording. This is usually an indication that the sequence could not play back at full speed, and audio will most likely be desynchronized. Platform Time took %f seconds longer than Game Time.", Difference);
 		}
 	}
 	/**~ End UMovieSceneCaptureProtocolBase Implementation */

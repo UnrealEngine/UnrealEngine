@@ -97,7 +97,7 @@ static bool DeserializeResponseToStruct(void* OutStruct, UStruct& TypeInfo, FHtt
 
 	if (!bResult)
 	{
-		UE_LOG(LogLocalizationService, Warning, TEXT("%s"), *(ErrorText.ToString()));
+		UE_LOGF(LogLocalizationService, Warning, "%ls", *(ErrorText.ToString()));
 	}
 
 	return bResult;
@@ -823,7 +823,7 @@ void FOneSkyTranslationExportWorker::Query_HttpRequestComplete(FHttpRequestPtr H
 
 		if (!bResult)
 		{
-			UE_LOG(LogLocalizationService, Warning, TEXT("%s"), *(ErrorText.ToString()));
+			UE_LOGF(LogLocalizationService, Warning, "%ls", *(ErrorText.ToString()));
 			if (Command != nullptr)
 			{
 				Command->ErrorMessages.Add(ErrorText);
@@ -1134,7 +1134,7 @@ bool FOneSkyShowImportTaskWorker::Execute(class FOneSkyLocalizationServiceComman
 	while (!IsEngineExitRequested() && (ElapsedTimeInSeconds <= InExecutionDelayInSeconds))
 	{
 		ElapsedTimeInSeconds = (FDateTime::UtcNow() - InCreationTimeStamp).GetTotalSeconds();
-		FPlatformProcess::Sleep(0.05);
+		FPlatformProcess::Sleep(0.05f);
 	}
 
 	FString Url = "https://platform.api.onesky.io/1/projects/" + FString::FromInt(InProjectId) / "import-tasks/" + FString::FromInt(InImportId);

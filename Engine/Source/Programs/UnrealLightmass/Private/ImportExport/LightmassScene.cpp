@@ -1935,7 +1935,7 @@ void FSkyLight::Import( FLightmassImporter& Importer )
 		ComputePrefilteredVariance();
 
 		const double EndTime = FPlatformTime::Seconds();
-		UE_LOG(LogLightmass, Log, TEXT("Skylight import processing %.3fs with CubemapSize %u"), (float)(EndTime - StartTime), CubemapSize);
+		UE_LOGF(LogLightmass, Log, "Skylight import processing %.3fs with CubemapSize %u", (float)(EndTime - StartTime), CubemapSize);
 	}
 }
 

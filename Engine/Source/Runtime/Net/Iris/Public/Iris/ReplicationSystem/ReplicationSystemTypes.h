@@ -47,6 +47,8 @@ enum class EDependentObjectSchedulingHint : uint8
 
 using FForwardNetRPCCallDelegate = TDelegate<void(UObject* RootObject,UObject* SubObject, UFunction* Function, void* Params)>;
 using FForwardNetRPCCallMulticastDelegate = TMulticastDelegate<typename FForwardNetRPCCallDelegate::TFuncType>;
+using FObjectToNetRefHandleSerial = TDelegate<uint64(const TObjectPtr<const UObject>& Object)>;
+using FNetRefHandleSerialToObject = TDelegate<TObjectPtr<UObject>(const uint64 Id)>;
 
 enum class ENetObjectAttachmentSendPolicyFlags : uint32
 {

@@ -433,7 +433,7 @@ namespace EpicGames.UHT.Types
 		/// Return read only memory of all the function parameters
 		/// </summary>
 		[JsonIgnore]
-		public ReadOnlyMemory<UhtType> ParameterProperties => new(Children.ToArray(), 0, HasReturnProperty ? Children.Count - 1 : Children.Count);
+		public ReadOnlyMemory<UhtType> ParameterProperties => new([.. Children], 0, HasReturnProperty ? Children.Count - 1 : Children.Count);
 
 		/// <summary>
 		/// True if the function has any outputs including a return value
@@ -466,6 +466,52 @@ namespace EpicGames.UHT.Types
 		/// <param name="lineNumber">The line number where the function is defined</param>
 		public UhtFunction(UhtHeaderFile headerFile, UhtNamespace namespaceObj, UhtType outer, int lineNumber) : base(headerFile, namespaceObj, outer, lineNumber)
 		{
+		}
+
+		/// <summary>
+		/// Construct a type from the cache
+		/// </summary>
+		/// <param name="reader">Reader</param>
+		/// <param name="outer">Outer type</param>
+		public UhtFunction(UhtInputCacheReader reader, UhtType outer) : base(reader, outer)
+		{
+			_strippedFunctionName = reader.ReadOptionalString();
+			FunctionFlags = (EFunctionFlags)reader.ReadUInt64();
+			FunctionExportFlags = (UhtFunctionExportFlags)reader.ReadUInt64();
+			FunctionType = (UhtFunctionType)reader.ReadUInt64();
+			MacroLineNumber = reader.ReadInt32();
+			SparseOwningClassName = reader.ReadOptionalString();
+			SparseDelegateName = reader.ReadOptionalString();
+			RPCId = reader.ReadUInt16();
+			RPCResponseId = reader.ReadUInt16();
+			CppImplName = reader.ReadString();
+			CppValidationImplName = reader.ReadString();
+			MarshalAndCallName = reader.ReadString();
+			UnMarshalAndCallName = reader.ReadString();
+			EndpointName = reader.ReadString();
+		}
+
+		/// <summary>
+		/// Write the output type
+		/// </summary>
+		/// <param name="writer"></param>
+		public override void Write(UhtInputCacheWriter writer)
+		{
+			base.Write(writer);
+			writer.WriteOptionalString(_strippedFunctionName);
+			writer.WriteUInt64((ulong)FunctionFlags);
+			writer.WriteUInt64((ulong)FunctionExportFlags);
+			writer.WriteUInt64((ulong)FunctionType);
+			writer.WriteInt32(MacroLineNumber);
+			writer.WriteOptionalString(SparseOwningClassName);
+			writer.WriteOptionalString(SparseDelegateName);
+			writer.WriteUInt16(RPCId);
+			writer.WriteUInt16(RPCResponseId);
+			writer.WriteString(CppImplName);
+			writer.WriteString(CppValidationImplName);
+			writer.WriteString(MarshalAndCallName);
+			writer.WriteString(UnMarshalAndCallName);
+			writer.WriteString(EndpointName);
 		}
 
 		/// <inheritdoc/>
@@ -568,7 +614,8 @@ namespace EpicGames.UHT.Types
 			bool results = base.ResolveSelf(phase);
 
 			// If true, we need to echo the default values into the meta data
-			bool storeCppDefaultValueInMetaData = FunctionFlags.HasAnyFlags(EFunctionFlags.BlueprintCallable | EFunctionFlags.Exec);
+			bool storeCppDefaultValueInMetaData = 
+				FunctionFlags.HasAnyFlags(EFunctionFlags.BlueprintCallable | EFunctionFlags.Exec) || MetaData.ContainsKey("AICallable");
 
 			switch (phase)
 			{
@@ -673,7 +720,7 @@ namespace EpicGames.UHT.Types
 						{
 							continue;
 						}
-						
+
 						if (property.PropertyFlags.HasExactFlags(EPropertyFlags.OutParm | EPropertyFlags.ReturnParm, EPropertyFlags.OutParm))
 						{
 							FunctionFlags |= EFunctionFlags.HasOutParms;
@@ -702,7 +749,7 @@ namespace EpicGames.UHT.Types
 
 			ValidateSpecifierFlags();
 
-			if (DefineScope.HasAnyFlags(UhtDefineScope.Tests) && !Outer!.DefineScope.HasAnyFlags(UhtDefineScope.Tests))
+			if (DefineScope.HasAnyFlags(UhtDefineScope.Tests) && Outer is UhtClass && !Outer.DefineScope.HasAnyFlags(UhtDefineScope.Tests))
 			{
 				this.LogError($"Functions are not supported within a {UhtNames.WithTests} scope.");
 			}
@@ -714,7 +761,13 @@ namespace EpicGames.UHT.Types
 			switch (FunctionType)
 			{
 				case UhtFunctionType.Function:
-					UhtClass? outerClass = (UhtClass?)Outer;
+
+					// Get the outer class - either directly or from partial's Owner class
+					UhtClass? outerClass = Outer as UhtClass;
+					if (outerClass == null && Outer is UhtPartial partial)
+					{
+						outerClass = partial.OwnerClass;
+					}
 
 					if (FunctionFlags.HasAnyFlags(EFunctionFlags.BlueprintPure) && outerClass != null &&
 						outerClass.ClassFlags.HasAnyFlags(EClassFlags.Interface) &&
@@ -921,7 +974,7 @@ namespace EpicGames.UHT.Types
 							if (returnProperty == null || returnProperty is not UhtOptionalProperty)
 							{
 								this.LogError($"Verse function '{SourceName}' marked as 'decides' must have a 'TOptional<...>' return value");
-							}							
+							}
 						}
 
 						if (Outer is UhtClass parent && !parent.IsVerseField)
@@ -1148,7 +1201,12 @@ namespace EpicGames.UHT.Types
 				return;
 			}
 
-			UhtClass? outerClass = (UhtClass?)Outer;
+			// Get the outer class - either directly or from partial's Owner class
+			UhtClass? outerClass = Outer as UhtClass;
+			if (outerClass == null && Outer is UhtPartial partial)
+			{
+				outerClass = partial.OwnerClass;
+			}
 
 			if (policy.FunctionToolTipsRequired)
 			{
@@ -1301,8 +1359,8 @@ namespace EpicGames.UHT.Types
 				collector.AddExportType(this);
 				collector.AddSingleton(this);
 				collector.AddDeclaration(this, UhtSingletonType.Registered);
-				collector.AddCrossModuleReference(this, UhtSingletonType.Registered);
-				collector.AddCrossModuleReference(Package, UhtSingletonType.Registered);
+				collector.AddObjectReference(this, UhtSingletonType.Registered);
+				collector.AddObjectReference(Package, UhtSingletonType.Registered);
 			}
 			foreach (UhtType child in Children)
 			{
@@ -1312,15 +1370,15 @@ namespace EpicGames.UHT.Types
 			switch (FunctionType)
 			{
 				case UhtFunctionType.Function:
-					collector.AddCrossModuleReference(Session.UFunction, UhtSingletonType.ConstInit);
-					collector.AddCrossModuleReference(this, UhtSingletonType.ConstInit);
-					collector.AddCrossModuleReference(Package, UhtSingletonType.ConstInit);
+					collector.AddObjectReference(Session.UFunction, UhtSingletonType.ConstInit);
+					collector.AddObjectReference(this, UhtSingletonType.ConstInit);
+					collector.AddObjectReference(Package, UhtSingletonType.ConstInit);
 					break;
 				case UhtFunctionType.Delegate:
-					collector.AddCrossModuleReference(Session.UDelegateFunction, UhtSingletonType.ConstInit);
+					collector.AddObjectReference(Session.UDelegateFunction, UhtSingletonType.ConstInit);
 					break;
 				case UhtFunctionType.SparseDelegate:
-					collector.AddCrossModuleReference(Session.USparseDelegateFunction, UhtSingletonType.ConstInit);
+					collector.AddObjectReference(Session.USparseDelegateFunction, UhtSingletonType.ConstInit);
 					break;
 				default:
 					break;

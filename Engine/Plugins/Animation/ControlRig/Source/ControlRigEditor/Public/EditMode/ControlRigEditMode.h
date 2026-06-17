@@ -29,6 +29,7 @@
 
 class UAnimDetailsProxyManager;
 class UTickableConstraint;
+class FDelegateHandle;
 class FEditorViewportClient;
 class FRigVMEditorBase;
 class FViewport;
@@ -59,7 +60,7 @@ class UMovieSceneSection;
 class UControlRigEditModeSettings;
 class UEditorTransformGizmoContextObject;
 struct FRotationContext;
-namespace UE::ControlRigEditor { class FFloatingSpacePickerManager; }
+namespace UE::ControlRigEditor { class FRigFloatingSpacePickerManager; }
 
 DECLARE_DELEGATE_RetVal_ThreeParams(FTransform, FOnGetRigElementTransform, const FRigElementKey& /*RigElementKey*/, bool /*bLocal*/, bool /*bOnDebugInstance*/);
 DECLARE_DELEGATE_ThreeParams(FOnSetRigElementTransform, const FRigElementKey& /*RigElementKey*/, const FTransform& /*Transform*/, bool /*bLocal*/);
@@ -117,7 +118,7 @@ struct FDetailKeyFrameCacheAndHandler: public IDetailKeyframeHandler
 	/** Delegates Resetting Cached Data */
 	void OnGlobalTimeChanged();
 	void OnMovieSceneDataChanged(EMovieSceneDataChangeType);
-	void OnChannelChanged(const FMovieSceneChannelMetaData*, UMovieSceneSection*);
+	void OnChannelChangedWithTime(const TArray<FFrameNumber>&, const FMovieSceneChannelMetaData*, UMovieSceneSection*);
 
 	void SetDelegates(TWeakPtr<ISequencer>& InWeakSequencer, FControlRigEditMode* InEditMode);
 	void UnsetDelegates();
@@ -183,7 +184,6 @@ public:
 	UE_API virtual void Tick(FEditorViewportClient* ViewportClient, float DeltaTime) override;
 	UE_API virtual void Render(const FSceneView* View, FViewport* Viewport, FPrimitiveDrawInterface* PDI) override;
 	UE_API virtual void DrawHUD(FEditorViewportClient* ViewportClient, FViewport* Viewport, const FSceneView* View, FCanvas* Canvas) override;
-	UE_API virtual bool InputKey(FEditorViewportClient* InViewportClient, FViewport* InViewport, FKey InKey, EInputEvent InEvent) override;
 	UE_API virtual bool EndTracking(FEditorViewportClient* InViewportClient, FViewport* InViewport) override;
 	UE_API virtual bool StartTracking(FEditorViewportClient* InViewportClient, FViewport* InViewport) override;
 	UE_API virtual bool BeginTransform(const FGizmoState& InState) override;
@@ -201,10 +201,12 @@ public:
 	UE_API virtual bool GetCustomInputCoordinateSystem(FMatrix& OutMatrix, void* InData) override;
 	UE_API virtual bool ShouldDrawWidget() const override;
 	UE_API virtual bool IsCompatibleWith(FEditorModeID OtherModeID) const override;
+	UE_API virtual bool GetCursor(EMouseCursor::Type& OutCursor) const override;
 	UE_API virtual bool MouseMove(FEditorViewportClient* ViewportClient, FViewport* Viewport, int32 x, int32 y) override;
 	UE_API virtual bool MouseEnter( FEditorViewportClient* ViewportClient,FViewport* Viewport,int32 x, int32 y ) override;
 	UE_API virtual bool MouseLeave(FEditorViewportClient* ViewportClient, FViewport* Viewport) override;
 	UE_API virtual void PostUndo() override;
+	virtual EEditAction::Type GetActionDragDuplicate() override;
 
 	/* IPersonaEditMode interface */
 	virtual bool GetCameraTarget(FSphere& OutTarget) const override { return false; }
@@ -318,13 +320,32 @@ protected:
 	UE_API virtual bool HandleEndTransform(FEditorViewportClient* InViewportClient);
 
 public:
+	UE_API virtual bool IsDisplayControlsEnabled() const;
+	UE_API virtual void ToggleDisplayControlsEnabled();
 
-	/** Toggle controls as overlay*/
-	UE_API void ToggleControlsAsOverlay();
+	UE_API virtual bool IsControlsAsOverlayEnabled() const;
+	UE_API virtual void ToggleControlsAsOverlay();
+
+	UE_API virtual bool IsDisplayNullsEnabled() const;
+	UE_API virtual void ToggleDisplayNulls();
+
+	UE_API virtual bool IsDisplaySocketsEnabled() const;
+	UE_API virtual void ToggleDisplaySockets();
+
+	UE_API virtual bool IsDisplayAxesOnSelectionEnabled() const;
+	UE_API virtual void ToggleDisplayAxesOnSelection();
+
+	UE_API virtual float GetAxesOnSelectionScale() const;
 
 	/** Toggles visibility of acive control rig shapes inside the selected module in the viewport */
 	UE_API void ToggleModuleManipulators();
-	
+
+	/** Opens the Control Rig Pose Library panel */
+	UE_API void OpenPoseLibraryTab();
+
+	/** Closes the Control Rig Pose Library panel */
+	UE_API void ClosePoseLibraryTab();
+
 	/** Clear Selection*/
 	UE_API void ClearSelection();
 
@@ -336,6 +357,9 @@ public:
 
 	/** Sets Passthrough Key on selected anim layers */
 	UE_API void SetAnimLayerPassthroughKey();
+
+	/** Select weight channel on selected anim layers */
+	UE_API void SelectAnimLayerWeightChannel();
 
 	/** Select Mirrored Controls on Current Selection*/
 	UE_API void SelectMirroredControls();
@@ -366,10 +390,10 @@ public:
 	/** Opens up the space picker widget */
 	UE_API void OpenSpacePickerWidget();
 
-	/** Reset Transforms */
-	UE_API void ZeroTransforms(bool bSelectionOnly, bool bIncludeChannels = true);
+	/** Reset Transforms to Default(which may not be zero if initial values are present*/
+	UE_API void ZeroTransforms(bool bSelectionOnly, bool bIncludeChannels = true, UControlRig* InControlRig = nullptr);
 
-	/** Invert Input Pose */
+	/** Invert Input Pose, this will set layered controls rigs to default pose, for non-layered same as ZeroTransforms*/
 	UE_API void InvertInputPose(bool bSelectionOnly, bool bIncludeChannels = true);
 
 	/** Reset Transforms for this Control Rig Controls based upon selection and channel states*/
@@ -384,19 +408,16 @@ public:
 	/** Toggle Pivot Mode*/
 	UE_API void TogglePivotMode();
 
+	/** Isolate or un-isolate linked anim tracks for every binding in the current Sequencer */
+	UE_API void IsolateLinkedAnimTracksForAllBindings(bool bIsolate);
+
 private:
-	
+
+	/** Opens the space picker or a contextual menu with the picker and utility actions if any. */
+	void OpenTabMenu();
+
 	/** Whether or not we should Frame Selection or not*/
 	UE_API bool CanFrameSelection();
-
-	/** Increase Shape Size */
-	UE_API void IncreaseShapeSize();
-
-	/** Decrease Shape Size */
-	UE_API void DecreaseShapeSize();
-
-	/** Reset Shape Size */
-	UE_API void ResetControlShapeSize();
 
 	/** Pending focus handler */
 	FPendingWidgetFocus PendingFocus;
@@ -439,13 +460,11 @@ protected:
 	TWeakPtr<ISequencer> WeakSequencer;
 	FGuid LastMovieSceneSig;
 
-	/**
-	 * Handles spawning the floating space picker. Ensures only one can be created at the time. Removes the widget when destroyed.
-	 * 
-	 * We create this lazily because it's only used in OpenSpacePickerWidget.
-	 * If in the future this is needed in more locations, we should consider creating it when this mode is created.
-	 */
-	TPimplPtr<UE::ControlRigEditor::FFloatingSpacePickerManager> FloatingSpacePickerManager;
+	/**  Handles spawning the floating space picker. Ensures only one can be created at the time. Removes the widget when destroyed.  */
+	TPimplPtr<UE::ControlRigEditor::FRigFloatingSpacePickerManager> FloatingSpacePickerManager;
+	
+	/** Lazy creation of the picker manager. */
+	UE::ControlRigEditor::FRigFloatingSpacePickerManager& GetSpacePickerManager();
 
 	/** The scope for the interaction, one per manipulated Control rig */
 	TMap<UControlRig*, TUniquePtr<FControlRigInteractionScope>> InteractionScopes;
@@ -534,6 +553,7 @@ protected:
 	UE_API void OpenContextMenu(FEditorViewportClient* InViewportClient);
 
 	/** previous Gizmo(Widget) scale before we enter this mode, used to set it back*/
+	UE_DEPRECATED(5.8, "The ControlRigEditMode-Specific gizmo scale feature has been removed.")
 	float PreviousGizmoScale = 1.0f;
 
 	/** Per ControlRig dependencies between the selected controls during interaction. */
@@ -578,6 +598,12 @@ public:
 	UE_API void RequestTransformWidgetMode(UE::Widget::EWidgetMode InWidgetMode);
 	
 private:
+	/** Adapts hovered viewport hit proxies to the controls-only selectability policy used for cursor feedback. */
+	UE_API bool IsViewportHitProxySelectable(HHitProxy* const InHitProxy) const;
+
+	/** Returns whether an object is selectable under the current Control Rig viewport policy, including controls-only mode. */
+	UE_API bool IsViewportObjectSelectable(UObject* const InObject) const;
+
 	/** Set a RigElement's selection state. */
 	UE_API void SetRigElementSelectionInternal(UControlRig* ControlRig, ERigElementType Type, const FName& InRigElementName, bool bSelected);
 
@@ -593,6 +619,8 @@ private:
 	FEditorViewportClient* CurrentViewportClient;
 	TArray<UE::Widget::EWidgetMode> RequestedWidgetModes;
 
+	FDelegateHandle ViewportSelectabilityDelegateHandle;
+
 /* store coordinate system per widget mode*/
 private:
 	UE_API void OnWidgetModeChanged(UE::Widget::EWidgetMode InWidgetMode);
@@ -603,6 +631,7 @@ private:
 	UE_API bool CanChangeControlShapeTransform();
 
 	UE_API void OnSettingsChanged(const UControlRigEditModeSettings* InSettings);
+	UE_API void OnSettingsPropertyChanged(UObject* InObject, FPropertyChangedEvent& PropertyChangedEvent);
 	
 public:
 	//Toolbar functions
@@ -689,7 +718,7 @@ private:
 	struct FMarqueeDragTool
     {
     	FMarqueeDragTool();
-    	~FMarqueeDragTool() {};
+    	~FMarqueeDragTool() = default;
     
     	bool StartTracking(FEditorViewportClient* InViewportClient, FViewport* InViewport);
     	bool EndTracking(FEditorViewportClient* InViewportClient, FViewport* InViewport);
@@ -718,6 +747,10 @@ private:
 
 protected:
 	TArray<TWeakObjectPtr<UControlRig>> RuntimeControlRigs;
+	bool bShowControlsAsOverlay;
+
+	//if selection flag is set, get control rigs with selected controls, if not get all control rigs if there are none selected
+	TArray<UControlRig*> GetControlRigsBasedOnSelection(bool bSelectionOnly) const;
 
 private:
 	TMap<UControlRig*,TStrongObjectPtr<UControlRigEditModeDelegateHelper>> DelegateHelpers;
@@ -727,7 +760,6 @@ private:
 	/** Computes the current interaction types based on the widget mode */
 	static UE_API uint8 GetInteractionType(const FEditorViewportClient* InViewportClient);
 	uint8 InteractionType;
-	bool bShowControlsAsOverlay;
 
 	bool bPivotsNeedUpdate = true;
 
@@ -792,7 +824,38 @@ private:
 	bool bUpdateNonInteractingRigs = false;
 	void CacheNonInteractingRigsToUpdate();
 	TArray<TWeakObjectPtr<UControlRig>> NonInteractingRigs;
-
+	
+	FDelegateHandle BuildViewportInteractionsDelegate;
+	
+	// direct control system for viewport click-and-drag interactions
+	UE::AnimationEditMode::FDirectControl DirectControl;
+	
+	// binds the direct control system to the gizmo
+	void BindDirectControl();
+	
+	// This structure is used to cache the last mouse screen position and last viewport in FControlRigEditMode::MouseMove
+	// to prevent synthesized mouse movements from triggering useless hover updates. 
+	struct FMouseMoveCache
+	{
+		bool Update(const FViewport* InViewport, const int32 InX, const int32 InY)
+		{
+			const bool bUpdated = InViewport != Viewport || InX != X || InY != Y;
+			if (bUpdated)
+			{
+				Viewport = InViewport;
+				X = InX;
+				Y = InY;
+			}
+			return bUpdated;
+		}
+    
+	private:
+		const FViewport* Viewport = nullptr;
+		int32 X = 0;
+		int32 Y = 0;
+	};
+	FMouseMoveCache MouseMoveCache;
+	
 	friend class FControlRigEditorModule;
 	friend class FControlRigBaseEditor;
 #if WITH_RIGVMLEGACYEDITOR

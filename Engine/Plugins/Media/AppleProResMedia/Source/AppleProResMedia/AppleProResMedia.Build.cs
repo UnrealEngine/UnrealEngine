@@ -6,6 +6,8 @@ namespace UnrealBuildTool.Rules
 	{
 		public AppleProResMedia(ReadOnlyTargetRules Target) : base(Target)
 		{
+			bRequiresPlatformSDK = true;
+			
             PublicDependencyModuleNames.AddRange(
 				new string[] {
                     "ProResLib",

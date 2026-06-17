@@ -5,6 +5,7 @@
 #include "Styling/SlateStyle.h"
 #include "ILauncherTask.h"
 #include "Misc/DataDrivenPlatformInfoRegistry.h"
+#include "SSegmentedProgressBar.h"
 
 namespace PlatformInfo
 {
@@ -26,7 +27,14 @@ public:
 
 	static const FSlateBrush* GetBrushForTask(ILauncherTaskPtr Task);
 	static const FSlateBrush* GetProfileBrushForPlatform(const PlatformInfo::FTargetPlatformInfo* PlatformInfo, EPlatformIconSize IconSize);
+	static const FSlateBrush* GetProfileBrushForPlatforms(TArray<const PlatformInfo::FTargetPlatformInfo*> PlatformInfos, EPlatformIconSize IconSize);
+
+	static const FSegmentedProgressBarStyle& GetProgressBarStyle()
+	{
+		return ProgressBarStyle;
+	}
 
 private:
 	static TSharedPtr<FSlateStyleSet> StyleSet;	
+	static FSegmentedProgressBarStyle ProgressBarStyle;
 };

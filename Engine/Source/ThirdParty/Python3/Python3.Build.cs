@@ -178,7 +178,7 @@ public class Python3 : ModuleRules
 		// Copy python dll alongside the target in monolithic builds. We statically link a python stub that triggers the dll
 		// load at global startup, before the paths are configured to find this dll in its native location. By copying it alongside
 		// the executable we can guarantee it will be found and loaded
-		if (Target.Platform == UnrealTargetPlatform.Win64 && Target.LinkType == TargetLinkType.Monolithic && IsEnginePython)
+		if (Target.Platform == UnrealTargetPlatform.Win64 && IsEnginePython && (Target.LinkType == TargetLinkType.Monolithic || Target.bMergeModules))
 		{
 			if (Target.Architecture == UnrealArch.Arm64)
 			{

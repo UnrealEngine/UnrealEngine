@@ -717,6 +717,12 @@ void UPreviewMesh::NotifyRegionDeferredEditCompleted(const TSet<int32>& Triangle
 	NotifyWorldPathTracedOutputInvalidated();
 }
 
+void UPreviewMesh::NotifyVertexRegionDeferredEditCompleted(const TArray<int32>& Vertices, EMeshRenderAttributeFlags ModifiedAttribs)
+{
+	DynamicMeshComponent->FastNotifyVerticesUpdated(Vertices, ModifiedAttribs);
+	NotifyWorldPathTracedOutputInvalidated();
+}
+
 
 void UPreviewMesh::NotifyWorldPathTracedOutputInvalidated()
 {

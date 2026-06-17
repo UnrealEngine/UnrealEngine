@@ -3,10 +3,14 @@ cmake_minimum_required(VERSION 3.6)
 
 # CMake script build HarfBuzz for using our pre-built third-party libraries
 
-set(FREETYPE2_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../../../FreeType2/FreeType2-2.10.0")
-set(ICU_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../../../ICU/icu4c-64_1")
+set(FREETYPE2_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../../../FreeType2/FreeType2-2.14.1")
+set(ICU_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../../../ICU/icu4c-78_1")
 
 project(harfbuzz)
+
+# ICU 78 headers require C++17 (nested namespaces, string_view, inline variables).
+# Compiling against C++20 to test rewritten-candidate behavior.
+set(CMAKE_CXX_STANDARD 20)
 
 # Some platforms need to define these in order to build
 option(USE_INTEL_ATOMIC_PRIMITIVES "Platform needs to define HAVE_INTEL_ATOMIC_PRIMITIVES" FALSE)

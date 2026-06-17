@@ -147,7 +147,7 @@ FOpenXRHandTracking::FOpenXRHandTracking(const TSharedRef<FGenericApplicationMes
 	// initialized at this point.
 	if (!IOpenXRHMDModule::Get().IsAvailable())
 	{
-		UE_LOG(LogOpenXRHandTracking, Error, TEXT("Error - OpenXRHMDPlugin isn't available"));
+		UE_LOGF(LogOpenXRHandTracking, Error, "Error - OpenXRHMDPlugin isn't available");
 	}
 }
 

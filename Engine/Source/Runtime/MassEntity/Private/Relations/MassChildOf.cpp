@@ -39,7 +39,7 @@ namespace UE::Mass
 				ChildOfRelation.RoleTraits[static_cast<int32>(ERelationRole::Subject)].Element = FMassChildOfFragment::StaticStruct();
 
 				ChildOfRelation.bHierarchical = true;
-				ChildOfRelation.RelationName = "ChildOf";
+				ChildOfRelation.RelationName = TEXT("ChildOf");
 				
 				ChildOfRelation.RegisteredGroupType = InOutTypeManager.GetEntityManager().FindOrAddArchetypeGroupType(ChildOfRelation.RelationName);
 
@@ -55,11 +55,11 @@ namespace UE::Mass
 		{
 			static FChildOfRelationTypeInitializer BuildInRelationHandlesInitializer;
 		}
-	}
-}
+	} // namespace Relations
+} // namespace UE::Mass
 
 //-----------------------------------------------------------------------------
-// UMassRelationEntityCreation
+// UMassChildOfRelationEntityCreation
 //-----------------------------------------------------------------------------
 void UMassChildOfRelationEntityCreation::Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context)
 {
@@ -71,7 +71,7 @@ void UMassChildOfRelationEntityCreation::Execute(FMassEntityManager& EntityManag
 	};
 
 	TArray<FRelationInstanceRegistration> RelationInstances;
-	EntityQuery.ForEachEntityChunk(Context, [&RelationInstances, ObservedType = ObservedType](FMassExecutionContext& ExecutionContext)
+	EntityQuery.ForEachEntityChunk(Context, [&RelationInstances, ObservedType = GetSingleObservedTypeChecked()](FMassExecutionContext& ExecutionContext)
 	{
 		TConstArrayView<FMassRelationFragment> RelationFragments = ExecutionContext.GetFragmentView<FMassRelationFragment>(ObservedType);
 		for (FMassExecutionContext::FEntityIterator EntityIt = ExecutionContext.CreateEntityIterator(); EntityIt; ++EntityIt)

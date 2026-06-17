@@ -214,10 +214,18 @@ public:
 	}
 
 	/**
-	* Set the output parameters to add an interaction profile to OpenXR Input
+	* Fill the array with optional extensions blocked by this plugin.
+	* This can be used to disable optional extension usage by the UE OpenXR core and by other ExtensionPlugins.
+	* Required extensions either from UE OpenXR core or from ExtensionPlugins are NOT blocked.  In the latter case disabling plugins may have the
+	* same effect.  Otherwise code changes will be needed.
+	* In general blocking optional extensions used by UE's OpenXR core should be ok because it is designed to run correctly without those extensions
+	* and it seems likely the blocking plugin is replacing that functionality somehow.
+	* Blocking optional extensions added by plugins is potentially more complicated and ExtensionPlugins that do this may make themselves harder to use
+	* along with other ExtensionPlugins.  They are optional, so it should work, but feature use may become complex.
+	* Plugin settings to explicitly disable extension use or splitting plugins up so that features can be individually enabled/disable should be considered.
+	* If false is returned the returned extension list will be ignored.
 	*/
-	UE_DEPRECATED(5.5, "Deprecated in favor of the same-name function which allows the addition of multiple interaction profiles.")
-	virtual bool GetInteractionProfile(XrInstance InInstance, FString& OutKeyPrefix, XrPath& OutPath, bool& OutHasHaptics)
+	virtual bool GetBlockedOptionalExtensions(TArray<const ANSICHAR*>& OutExtensions)
 	{
 		return false;
 	}
@@ -370,50 +378,33 @@ public:
 		return InNext;
 	}
 
-	// OpenXRHMD::OnBeginRendering_GameThread
-	UE_DEPRECATED(5.6, "Use the FSceneViewFamily overload instead")
-	virtual void OnBeginRendering_GameThread(XrSession InSession) final
-	{
-	}
-
 	virtual void OnBeginRendering_GameThread(XrSession InSession, FSceneViewFamily& InViewFamily, TArrayView<const uint32> VisibleLayers)
 	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		OnBeginRendering_GameThread(InSession);
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 	
 	virtual void OnBeginRendering_RenderThread_PreDeviceLocationUpdate(XrSession InSession, FRDGBuilder& GraphBuilder)
 	{
 	}
 
-	// OpenXRHMD::OnBeginRendering_RenderThread
-	UE_DEPRECATED(5.6, "Use the FRDGBuilder overload instead")
-	virtual void OnBeginRendering_RenderThread(XrSession InSession) final
-	{
-	}
-
 	virtual void OnBeginRendering_RenderThread(XrSession InSession, FRDGBuilder& GraphBuilder)
 	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		OnBeginRendering_RenderThread(InSession);
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	virtual void PostBeginFrame_RHIThread(XrTime PredictedDisplayTime)
 	{
 	}
 
-	// OpenXRHMD::OnBeginRendering_RHIThread
-	virtual const void* OnBeginFrame_RHIThread(XrSession InSession, XrTime DisplayTime, const void* InNext)	
+	/**
+	 * Called during AllocateRenderTargetTextures (render thread) to allow the plugin to override the color swapchain pixel format.
+	 * Return PF_Unknown (0) to indicate no preference and use the engine's default format selection.
+	 */
+	virtual const uint8 GetPreferredSwapchainFormat(uint8 RequestedFormat)
 	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		return OnBeginFrame(InSession, DisplayTime, InNext);
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		return PF_Unknown;
 	}
 
-	UE_DEPRECATED(5.5, "Please replace with OnBeginFrame_RHIThread.")
-	virtual const void* OnBeginFrame(XrSession InSession, XrTime DisplayTime, const void* InNext) final
+	// OpenXRHMD::OnBeginRendering_RHIThread
+	virtual const void* OnBeginFrame_RHIThread(XrSession InSession, XrTime DisplayTime, const void* InNext)	
 	{
 		return InNext;
 	}
@@ -443,44 +434,14 @@ public:
 	{
 	}
 
-	// FOpenXRHMD::OnBeginRendering_RenderThread
-	UE_DEPRECATED(5.6, "Use the layer IDs passed into OnBeginRendering_GameThread instead, or use OnBeginRendering_RenderThread for a callback at this time.")
-	virtual void OnSetupLayers_RenderThread(XrSession InSession, const TArray<uint32>& LayerIds) final
-	{
-	}
-
-	UE_DEPRECATED(5.5, "Please replace with the version that takes an array of non-const XrCompositionLayerBaseHeader*, which allows chain structs to be added via the next pointer.")
-	virtual void UpdateCompositionLayers(XrSession InSession, TArray<const XrCompositionLayerBaseHeader*>& Headers) final
-	{
-	}
-	
-	// FOpenXRHMD::OnFinishRendering_RHIThread
-	UE_DEPRECATED(5.6, "Please replace with UpdateCompositionLayers_RHIThread.")
-	virtual void UpdateCompositionLayers(XrSession InSession, TArray<XrCompositionLayerBaseHeader*>& Headers) final
-	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		UpdateCompositionLayers(InSession, reinterpret_cast<TArray<const XrCompositionLayerBaseHeader*>&>(Headers));
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
 	virtual void UpdateCompositionLayers_RHIThread(XrSession InSession, TArray<XrCompositionLayerBaseHeader*>& Headers)
 	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		UpdateCompositionLayers(InSession, Headers);
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
-
-	UE_DEPRECATED(5.6, "Please replace with OnEndProjectionLayer_RHIThread.")
-	virtual const void* OnEndProjectionLayer(XrSession InSession, int32 InLayerIndex, const void* InNext, XrCompositionLayerFlags& OutFlags) final
-	{
-		return InNext;
 	}
 
 	// FOpenXRHMD::OnFinishRendering_RHIThread
 	virtual const void* OnEndProjectionLayer_RHIThread(XrSession InSession, int32 InLayerIndex, const void* InNext, XrCompositionLayerFlags& OutFlags)
 	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		return OnEndProjectionLayer(InSession, InLayerIndex, InNext, OutFlags);
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		return InNext;
 	}
 
 	// FOpenXRInputPlugin::FOpenXRInput::BuildActions

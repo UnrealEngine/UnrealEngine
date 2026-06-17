@@ -19,17 +19,9 @@ void* FTencentDll::Load(const FString& DllPath, const FString& DllFile)
 	FString TencentSdkDllPath = DllPath;
 
 #if PLATFORM_WINDOWS
-	#if PLATFORM_32BITS
-		TencentSdkDllPath = FPaths::Combine(*TencentSdkDllPath, TEXT("Win32"));
-	#elif PLATFORM_64BITS
-		TencentSdkDllPath = FPaths::Combine(*TencentSdkDllPath, TEXT("Win64"));
-	#endif
+	TencentSdkDllPath = FPaths::Combine(*TencentSdkDllPath, TEXT("Win64"));
 #elif PLATFORM_LINUX
-	#if PLATFORM_32BITS
-		TencentSdkDllPath = FPaths::Combine(*TencentSdkDllPath, TEXT("linux32"));
-	#elif PLATFORM_64BITS
-		TencentSdkDllPath = FPaths::Combine(*TencentSdkDllPath, TEXT("linux64"));
-	#endif
+	TencentSdkDllPath = FPaths::Combine(*TencentSdkDllPath, TEXT("linux64"));
 #endif
 
 	DllHandle = FPlatformProcess::GetDllHandle(*FPaths::Combine(*TencentSdkDllPath, *DllFile));

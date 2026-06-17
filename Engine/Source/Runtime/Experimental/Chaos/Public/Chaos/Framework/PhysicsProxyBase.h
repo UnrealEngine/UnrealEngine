@@ -43,6 +43,7 @@ namespace RenderInterpolationCVars
 	extern float RenderInterpExponentialDecayAngularHalfLife;
 	extern float RenderInterpMinimumLinearThreshold;
 	extern float RenderInterpMinimumAngularThreshold;
+	extern bool bSnapToLatest;
 }
 
 enum class EProxyInterpolationType : uint32
@@ -223,7 +224,7 @@ struct FErrorInterpolationSettings
 		, MinimumLinearThreshold(0.1f)
 		, MinimumAngularThreshold(0.001f)
 	{}
-	~FErrorInterpolationSettings() { }
+	~FErrorInterpolationSettings() = default;
 
 	/** How long in seconds to apply error correction over */
 	float ErrorCorrectionDuration;
@@ -260,7 +261,7 @@ struct FProxyInterpolationBase
 		: PullDataInterpIdx_External(PullDataInterpIdx)
 		, InterpChannel_External(InterpChannel)
 	{}
-	virtual ~FProxyInterpolationBase() { }
+	virtual ~FProxyInterpolationBase() = default;
 
 	int32 GetPullDataInterpIdx_External() const { return PullDataInterpIdx_External; }
 	void SetPullDataInterpIdx_External(const int32 Idx) { PullDataInterpIdx_External = Idx; }
@@ -291,7 +292,7 @@ public:
 	virtual const FQuat GetErrorR(const Chaos::FRealSingle Alpha) const { return FQuat::Identity; }
 
 	/** Add X and R error onto current error to correct through interpolation */
-	virtual void AccumlateErrorXR(const Chaos::FVec3 X, const FQuat R, const int32 CurrentSimTick, const int32 ErrorSmoothDuration) { }
+	virtual void AccumulateErrorXR(const Chaos::FVec3 X, const FQuat R, const int32 CurrentSimTick, const int32 ErrorSmoothDuration) { }
 
 	/** Tick current error data and decay error */
 	virtual const bool UpdateError(const int32 CurrentSimTick, const Chaos::FReal AsyncFixedTimeStep) { return false; }
@@ -318,6 +319,12 @@ public:
 
 	/** Get FErrorInterpolationSettings which stores custom settings for render interpolation error corrections, returns nullptr if there are no custom settings */
 	virtual FErrorInterpolationSettings* GetErrorInterpolationSettings() { return nullptr; }
+
+	/** Get FErrorInterpolationSettings which stores custom settings for render interpolation error corrections, returns nullptr if there are no custom settings */
+	virtual const FErrorInterpolationSettings* GetErrorInterpolationSettings() const { return nullptr; }
+
+	/** Reset FErrorInterpolationSettings */
+	virtual void ResetErrorInterpolationSettings() { }
 };
 
 // Render interpolation that can correct errors from resimulation / repositions through a linear decay over N simulation tick.
@@ -327,7 +334,7 @@ struct FProxyInterpolationError : FProxyInterpolationBase
 
 	FProxyInterpolationError(const int32 PullDataInterpIdx = INDEX_NONE, const int32 InterpChannel = 0) : Super(PullDataInterpIdx, InterpChannel)
 	{}
-	virtual ~FProxyInterpolationError() { }
+	virtual ~FProxyInterpolationError() = default;
 
 	static const EProxyInterpolationType InterpolationType = EProxyInterpolationType::ErrorLinear;
 	virtual const EProxyInterpolationType GetInterpolationType() const override { return FProxyInterpolationError::InterpolationType; }
@@ -338,7 +345,7 @@ struct FProxyInterpolationError : FProxyInterpolationBase
 
 	virtual const FQuat GetErrorR(const Chaos::FRealSingle Alpha) const override { return FQuat::Slerp(ErrorRPrev, ErrorR, Alpha); }
 
-	CHAOS_API virtual void AccumlateErrorXR(const Chaos::FVec3 X, const FQuat R, const int32 CurrentSimTick, const int32 ErrorSmoothDuration) override;
+	CHAOS_API virtual void AccumulateErrorXR(const Chaos::FVec3 X, const FQuat R, const int32 CurrentSimTick, const int32 ErrorSmoothDuration) override;
 
 	CHAOS_API virtual const bool UpdateError(const int32 CurrentSimTick, const Chaos::FReal AsyncFixedTimeStep) override;
 
@@ -374,6 +381,16 @@ public:
 	{
 		return ErrorInterpolationSettings.Get();
 	}
+	
+	virtual const FErrorInterpolationSettings* GetErrorInterpolationSettings() const override
+    {
+		return ErrorInterpolationSettings.Get();
+	}
+
+	virtual void ResetErrorInterpolationSettings() override
+	{
+		ErrorInterpolationSettings.Reset();
+	}	
 
 protected:
 	int32 LastSimTick = 0;
@@ -396,7 +413,7 @@ struct FProxyInterpolationErrorVelocity : FProxyInterpolationError
 
 	FProxyInterpolationErrorVelocity(const int32 PullDataInterpIdx = INDEX_NONE, const int32 InterpChannel = 0) : Super(PullDataInterpIdx, InterpChannel)
 	{}
-	virtual ~FProxyInterpolationErrorVelocity() { }
+	virtual ~FProxyInterpolationErrorVelocity() = default;
 
 	static const EProxyInterpolationType InterpolationType = EProxyInterpolationType::ErrorVelocity;
 	virtual const EProxyInterpolationType GetInterpolationType() const override { return FProxyInterpolationErrorVelocity::InterpolationType; }

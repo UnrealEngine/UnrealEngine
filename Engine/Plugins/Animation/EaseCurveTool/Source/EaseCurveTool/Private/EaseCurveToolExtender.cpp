@@ -137,7 +137,7 @@ void FEaseCurveToolExtender::OnSequencerClosed(const TSharedRef<ISequencer> InSe
 
 FName FEaseCurveToolExtender::GetModularFeatureName()
 {
-	static FName FeatureName = TEXT("NavigationTool");
+	static FName FeatureName = TEXT("EaseCurveTool");
 	return FeatureName;
 }
 

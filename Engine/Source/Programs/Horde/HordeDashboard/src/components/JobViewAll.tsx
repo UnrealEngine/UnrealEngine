@@ -7,6 +7,7 @@ import React, { useEffect } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useBackend } from "../backend";
 import { GetLabelStateResponse, GetStepResponse, JobData, JobState, JobStepOutcome, LabelOutcome, LabelState, StepData, StreamData } from "../backend/Api";
+import { CommitCache } from "../backend/CommitCache";
 import dashboard from "../backend/Dashboard";
 import { JobHandler } from "../backend/JobHandler";
 import { filterJob, JobFilterSimple } from "../base/utilities/filter";
@@ -14,6 +15,7 @@ import { displayTimeZone } from '../base/utilities/timeUtils';
 import { getJobStateColor, getLabelColor } from "../styles/colors";
 import { getHordeStyling } from "../styles/Styles";
 import { ChangeButton } from "./ChangeButton";
+import { LabelHoverCard } from './labels/LabelHoverCard';
 import { jobFilter, JobFilterBar } from "./JobFilterBar";
 import { JobOperationsContextMenu } from "./JobOperationsContextMenu";
 import { StepStatusIcon } from "./StatusIcon";
@@ -55,7 +57,8 @@ const customStyles = mergeStyleSets({
 });
 
 
-const jobHandler = new JobHandler(true, 300);
+const commitCache = new CommitCache();
+const jobHandler = new JobHandler(true, 300, commitCache);
 
 const JobFilterPanel: React.FC = () => {
 
@@ -85,6 +88,7 @@ const JobViewAllInner: React.FC<{ filter: JobFilterSimple }> = observer(({ filte
    // subscribe
    if (jobHandler.updated) { }
    if (jobFilter.updated) { }
+   if (commitCache.updated) { }
 
    const stream = projectStore.streamById(streamId);
 
@@ -291,8 +295,8 @@ const JobViewAllInner: React.FC<{ filter: JobFilterSimple }> = observer(({ filte
       }
 
       if (column!.name === "Change") {
-
-         return <ChangeButton job={job} />;
+         const commit = streamId ? commitCache.getCommit(streamId, job.change!) : undefined;
+         return <ChangeButton job={job} commit={commit} />;
 
       }
 
@@ -390,24 +394,39 @@ const JobViewAllInner: React.FC<{ filter: JobFilterSimple }> = observer(({ filte
 
       const target = `label_${item.job.id}_${label.dashboardName}_${label.dashboardCategory}`.replace(/ /g, "");
 
+      const badge = <Link to={url}><Stack className={hordeClasses.badgeNoIcon}>
+                  <DefaultButton key={label.dashboardName} style={{ backgroundColor: color.primaryColor, fontSize: 9 }} text={label.dashboardName}>
+                     {!!color.secondaryColor && <div style={{
+                        borderLeft: "10px solid transparent",
+                        borderRight: `10px solid ${color.secondaryColor}`,
+                        borderBottom: "10px solid transparent",
+                        height: 0,
+                        width: 0,
+                        position: "absolute",
+                        right: 0,
+                        top: 0,
+                        zIndex: 1
+                     }} />}
+                  </DefaultButton>
+               </Stack>
+               </Link>;
+
       return <Stack>
          <div id={target}>
-            <Link to={url}><Stack className={hordeClasses.badgeNoIcon}>
-               <DefaultButton key={label.dashboardName} style={{ backgroundColor: color.primaryColor, fontSize: 9 }} text={label.dashboardName}>
-                  {!!color.secondaryColor && <div style={{
-                     borderLeft: "10px solid transparent",
-                     borderRight: `10px solid ${color.secondaryColor}`,
-                     borderBottom: "10px solid transparent",
-                     height: 0,
-                     width: 0,
-                     position: "absolute",
-                     right: 0,
-                     top: 0,
-                     zIndex: 1
-                  }} />}
-               </DefaultButton>
-            </Stack>
-            </Link>
+            {labelIdx >= 0 ? <LabelHoverCard
+               jobId={item.job.id}
+               labelIndex={labelIdx}
+               streamId={streamId!}
+               templateId={item.job.templateId!}
+               templateName={item.job.name}
+               dashboardName={label.dashboardName}
+               dashboardCategory={label.dashboardCategory}
+               state={state}
+               outcome={outcome}
+               change={item.job.change}
+            >
+               {badge}
+            </LabelHoverCard> : badge}
          </div>
       </Stack>;
    };

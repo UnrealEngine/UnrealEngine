@@ -285,7 +285,7 @@ void UConversationParticipantComponent::ClientUpdateConversation_Implementation(
 	++MessageIndex;
 	LastMessage = Message;
 
-	UE_LOG(LogCommonConversationRuntime, Log, TEXT("ClientUpdateConversation: %s"), *Message.ToString());
+	UE_LOGF(LogCommonConversationRuntime, Log, "ClientUpdateConversation: %ls", *Message.ToString());
 
 	OnConversationUpdated(LastMessage);
 
@@ -298,7 +298,7 @@ void UConversationParticipantComponent::ClientUpdateConversation_Implementation(
 
 void UConversationParticipantComponent::ClientUpdateConversationTaskChoiceData_Implementation(FConversationNodeHandle Handle, const FClientConversationOptionEntry& OptionEntry)
 {
-	UE_LOG(LogCommonConversationRuntime, Log, TEXT("ClientUpdateConversationTaskChoiceData :%s"), *Handle.ToString());
+	UE_LOGF(LogCommonConversationRuntime, Log, "ClientUpdateConversationTaskChoiceData :%ls", *Handle.ToString());
 
 	for (FClientConversationOptionEntry& ExistingOption : LastMessage.Options)
 	{
@@ -387,7 +387,7 @@ void UConversationParticipantComponent::OnRep_ConversationsActive(int32 OldConve
 
 void UConversationParticipantComponent::OnEnterConversationState()
 {
-	UE_LOG(LogCommonConversationRuntime, Verbose, TEXT("[%s]: %s has entered the conversation state."), ANSI_TO_TCHAR(__FUNCTION__), *GetNameSafe(GetOwner()));
+	UE_LOGF(LogCommonConversationRuntime, Verbose, "[%ls]: %ls has entered the conversation state.", ANSI_TO_TCHAR(__FUNCTION__), *GetNameSafe(GetOwner()));
 }
 
 #if WITH_SERVER_CODE
@@ -406,7 +406,7 @@ void UConversationParticipantComponent::OnServerConversationEnded(UConversationI
 
 void UConversationParticipantComponent::OnLeaveConversationState()
 {
-	UE_LOG(LogCommonConversationRuntime, Verbose, TEXT("[%s]: %s has exited the conversation state."), ANSI_TO_TCHAR(__FUNCTION__), *GetNameSafe(GetOwner()));
+	UE_LOGF(LogCommonConversationRuntime, Verbose, "[%ls]: %ls has exited the conversation state.", ANSI_TO_TCHAR(__FUNCTION__), *GetNameSafe(GetOwner()));
 }
 
 void UConversationParticipantComponent::OnConversationUpdated(const FClientConversationMessagePayload& Message)

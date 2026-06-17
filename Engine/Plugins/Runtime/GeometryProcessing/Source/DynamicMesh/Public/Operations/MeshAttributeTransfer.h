@@ -50,7 +50,7 @@ public:
 public:
 	UE_API FMeshAttributeTransfer(const FDynamicMesh3* SourceMeshIn, FDynamicMesh3* TargetMeshIn);
 
-	virtual ~FMeshAttributeTransfer() {}
+	virtual ~FMeshAttributeTransfer() = default;
 
 	/**
 	 * Run the operation and modify .Mesh

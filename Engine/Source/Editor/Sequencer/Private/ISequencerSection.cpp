@@ -9,6 +9,7 @@
 #include "Containers/ContainerAllocationPolicies.h"
 #include "Containers/Map.h"
 #include "Containers/UnrealString.h"
+#include "Decorations/IMovieSceneChannelDecoration.h"
 #include "HAL/PlatformCrt.h"
 #include "IKeyArea.h"
 #include "ISectionLayoutBuilder.h"
@@ -96,6 +97,15 @@ void ISequencerSection::GenerateSectionLayout( ISectionLayoutBuilder& LayoutBuil
 			const FMovieSceneChannelMetaData& MetaData = AllMetaData[Index];
 			if (MetaData.bEnabled)
 			{
+				// Skip channels owned by decorations - they're handled by FDecorationOutlinerModel
+				if (UObject* OwningObject = MetaData.WeakOwningObject.Get())
+				{
+					if (OwningObject->Implements<UMovieSceneChannelDecoration>())
+					{
+						continue;
+					}
+				}
+
 				FName GroupName = *MetaData.Group.ToString();
 
 				FGroupData* ExistingGroup = GroupToChannelsMap.Find(GroupName);

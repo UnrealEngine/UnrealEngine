@@ -6,6 +6,7 @@
 
 #include "Widgets/SWindow.h"
 #include "RendererInterface.h"
+#include "Slate/SlateViewportProvider.h"
 #include "Delegates/IDelegateInstance.h"
 
 #define UE_API PIXELSTREAMING2EDITOR_API
@@ -25,7 +26,11 @@ namespace UE::EditorPixelStreaming2
 
 		UE_API virtual FString ToString() override;
 
+#if PLATFORM_APPLE
+		virtual EVideoProducerCapabilities GetCapabilities() { return EVideoProducerCapabilities::Default; }
+#else
 		virtual EVideoProducerCapabilities GetCapabilities() { return EVideoProducerCapabilities::ProducesPreprocessedFrames; }
+#endif
 
 		DECLARE_MULTICAST_DELEGATE_OneParam(FOnFrameSizeChanged, TWeakPtr<FIntRect>);
 		FOnFrameSizeChanged OnFrameSizeChanged;
@@ -62,7 +67,7 @@ namespace UE::EditorPixelStreaming2
 		UE_API FVideoProducerBackBufferComposited();
 		UE_API void CompositeWindows(TSharedPtr<FVideoProducerUserData> UserData);
 
-		UE_API void OnBackBufferReady(SWindow& SlateWindow, const FTextureRHIRef& FrameBuffer);
+		UE_API void OnBackBufferReady(SWindow& SlateWindow, ISlateViewportProvider& ViewportProvider);
 		UE_API void OnPreTick(float DeltaTime);
 
 		FDelegateHandle OnBackBufferReadyToPresentHandle;

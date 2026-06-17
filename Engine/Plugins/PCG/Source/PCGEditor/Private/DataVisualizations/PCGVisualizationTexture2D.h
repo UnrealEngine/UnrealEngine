@@ -4,12 +4,25 @@
 
 #include "Engine/Texture.h"
 
+#include "RHIFwd.h"
+
 #include "PCGVisualizationTexture2D.generated.h"
 
-class UPCGBaseTextureData;
+namespace PCGTextureVisualizationConstants
+{
+	static const FSoftObjectPath PlaneMeshPath(TEXT("/Engine/BasicShapes/Plane.Plane"));
+	static const FSoftObjectPath DebugMaterialPath(TEXT("Material'/PCG/DebugObjects/PCG_DebugMaterialTexture.PCG_DebugMaterialTexture'"));
+}
+
+struct FPCGVisualizationTexture2DParams
+{
+	FTextureRHIRef TextureRHI = nullptr;
+	FIntPoint Resolution = FIntPoint::ZeroValue;
+	uint16 SliceIndex = 0;
+};
 
 /**
- * UTexture implementation for visualizing UPCGBaseTextureData in the data viewport.
+ * UTexture implementation for visualizing PCG texture data in the data viewport.
  * This is necessary because some texture data do not have their own UTexture, so one needs
  * to be created in order to override the texture parameter for the debug vis material.
  */
@@ -29,12 +42,16 @@ public:
 	virtual uint32 GetSurfaceArraySize() const override { return 0; }
 	//~ End UTexture Interface.
 	
-	void Init(TWeakObjectPtr<const UPCGBaseTextureData> InTextureData);
-	const UPCGBaseTextureData* GetTextureData() const { return TextureData.Get(); }
+	void Init(const FPCGVisualizationTexture2DParams& InParams);
 
 	/** Creates and initializes a new UPCGVisualizationTexture2D from the texture data. */
-	static UPCGVisualizationTexture2D* Create(TWeakObjectPtr<const UPCGBaseTextureData> InTextureData);
+	static UPCGVisualizationTexture2D* Create(const FPCGVisualizationTexture2DParams& InParams);
+
+	FTextureRHIRef GetTextureRHI() const;
+	uint16 GetSliceIndex() const;
 
 protected:
-	TWeakObjectPtr<const UPCGBaseTextureData> TextureData;
+	FTextureRHIRef TextureRHI = nullptr;
+	FIntPoint Resolution = FIntPoint::ZeroValue;
+	uint16 SliceIndex;
 };

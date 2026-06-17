@@ -7,6 +7,8 @@
 #include "Algo/Reverse.h"
 #include "Containers/ContainerElementTypeCompatibility.h"
 #include "Containers/Set.h"
+#include "Containers/SparseSet.h"
+#include "Containers/CompactSet.h"
 #include "Containers/UnrealString.h"
 #include "Misc/AssertionMacros.h"
 #include "Misc/StructBuilder.h"
@@ -119,10 +121,21 @@ struct TDefaultMapHashableKeyFuncs : TDefaultMapKeyFuncs<KeyType, ValueType, bIn
 template <typename AllocatorType, typename InDerivedType = void>
 class TScriptMap;
 
-	/**
-* Traits class which determines whether or not a type is a TMAP.
-	 */
-template <typename T> struct TIsTMap { enum { Value = false }; };
+/**
+ * Traits which determine whether or not a type is a TMap.
+ */
+template <typename T>
+inline constexpr bool TIsTMap_V = false;
+
+template <typename T> inline constexpr bool TIsTMap_V<const          T> = TIsTMap_V<T>;
+template <typename T> inline constexpr bool TIsTMap_V<      volatile T> = TIsTMap_V<T>;
+template <typename T> inline constexpr bool TIsTMap_V<const volatile T> = TIsTMap_V<T>;
+
+template <typename T>
+struct TIsTMap
+{
+	static inline constexpr bool Value = TIsTMap_V<T>;
+};
 
 #define UE_TMAP_PREFIX T
 #include "Map.h.inl"

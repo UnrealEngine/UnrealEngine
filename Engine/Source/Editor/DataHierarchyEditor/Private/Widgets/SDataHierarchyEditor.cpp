@@ -24,9 +24,13 @@
 #include "ToolMenus.h"
 #include "DataHierarchyEditorStyle.h"
 #include "SPositiveActionButton.h"
+#include "Algo/AnyOf.h"
 #include "Styling/SlateIconFinder.h"
 #include "Widgets/Input/SSearchBox.h"
 #include "Widgets/Layout/SSpacer.h"
+#include "Framework/Notifications/NotificationManager.h"
+#include "Widgets/Notifications/SNotificationList.h"
+#include "Widgets/SToolTip.h"
 
 #define LOCTEXT_NAMESPACE "DataHierarchyEditor"
 
@@ -49,6 +53,8 @@ void SHierarchyElement::Construct(const FArguments& InArgs, TSharedPtr<struct FH
 	ElementViewModelWeak = InViewModel;
 	
 	InViewModel->GetOnRequestRename().BindSP(this, &SHierarchyElement::EnterEditingMode);
+	
+	SetToolTipText(TAttribute<FText>::CreateSP(this, &SHierarchyElement::GetTooltipText));
 	
 	ChildSlot
 	[
@@ -106,6 +112,19 @@ void SHierarchyElement::OnRenameElement(const FText& NewText, ETextCommit::Type)
 		
 		ElementViewModelWeak.Pin()->Rename(FName(NewText.ToString()));
 	}
+}
+
+FText SHierarchyElement::GetTooltipText() const
+{
+	if (ElementViewModelWeak.IsValid())
+	{
+		if (const UHierarchyCategory* Category = Cast<UHierarchyCategory>(ElementViewModelWeak.Pin()->GetData()))
+		{
+			return Category->GetTooltip();
+		}
+	}
+	
+	return FText::GetEmpty();
 }
 
 void SHierarchySection::Construct(const FArguments& InArgs, TSharedPtr<FHierarchySectionViewModel> InSection)
@@ -227,9 +246,17 @@ bool SHierarchySection::OnCanAcceptDrop(TSharedPtr<FDragDropOperation> DragDropO
 	if(DragDropOperation->IsOfType<FHierarchyDragDropOp>() && SectionViewModelWeak.IsValid())
 	{
 		TSharedPtr<FHierarchyDragDropOp> HierarchyDragDropOp = StaticCastSharedPtr<FHierarchyDragDropOp>(DragDropOperation);
-		TSharedPtr<FHierarchyElementViewModel> DraggedItem = HierarchyDragDropOp->GetDraggedElement().Pin();
-		
-		return SectionViewModelWeak.Pin()->CanDropOn(DraggedItem, InItemDropZone).bResult;
+		TArray<FDraggedElementEntry> TopLevelEntries = HierarchyDragDropOp->GetDragContext().GetTopLevelEntries();
+
+		// Accept if at least one entry can be dropped. Partial multi-select is still allowed.
+		for(const FDraggedElementEntry& Entry : TopLevelEntries)
+		{
+			TSharedPtr<FHierarchyElementViewModel> DraggedItem = Entry.Element.Pin();
+			if (DraggedItem.IsValid() && SectionViewModelWeak.Pin()->CanDropOn(DraggedItem, InItemDropZone).bResult)
+			{
+				return true;
+			}
+		}
 	}
 
 	return false;
@@ -242,9 +269,19 @@ FReply SHierarchySection::OnDroppedOn(const FGeometry&, const FDragDropEvent& Dr
 
 	if(TSharedPtr<FHierarchyDragDropOp> HierarchyDragDropOp = DragDropEvent.GetOperationAs<FHierarchyDragDropOp>())
 	{
-		TSharedPtr<FHierarchyElementViewModel> DraggedItem = HierarchyDragDropOp->GetDraggedElement().Pin();
-		
-		SectionViewModelWeak.Pin()->OnDroppedOn(DraggedItem, DropZone);
+		TArray<FDraggedElementEntry> TopLevelEntries = HierarchyDragDropOp->GetDragContext().GetTopLevelEntries();
+
+		FScopedTransaction Transaction(LOCTEXT("Transaction_MultiDropOnSection", "Dropped items on section"));
+
+		for(const FDraggedElementEntry& Entry : TopLevelEntries)
+		{
+			TSharedPtr<FHierarchyElementViewModel> DraggedItem = Entry.Element.Pin();
+			if (DraggedItem.IsValid() && SectionViewModelWeak.Pin()->CanDropOn(DraggedItem, DropZone).bResult)
+			{
+				SectionViewModelWeak.Pin()->OnDroppedOn(DraggedItem, DropZone);
+			}
+		}
+
 		return FReply::Handled();
 	}
 
@@ -342,22 +379,77 @@ FReply SHierarchySection::OnDragOver(const FGeometry& MyGeometry, const FDragDro
 
 	if(TSharedPtr<FHierarchyDragDropOp> HierarchyDragDropOp = DragDropEvent.GetOperationAs<FHierarchyDragDropOp>())
 	{
-		TSharedPtr<FHierarchyElementViewModel> DraggedItem = HierarchyDragDropOp->GetDraggedElement().Pin();
-		FHierarchyElementViewModel::FResultWithUserFeedback Results = SectionViewModelWeak.Pin()->CanDropOn(DraggedItem, ItemHoverZone);
-		HierarchyDragDropOp->SetDescription(Results.UserFeedback.Get(FText::GetEmpty()));
-
-		if(Results.bResult)
+		TArray<FDraggedElementEntry> TopLevelEntries = HierarchyDragDropOp->GetDragContext().GetTopLevelEntries();
+		TopLevelEntries.RemoveAll([](FDraggedElementEntry& Entry)
 		{
-			CurrentItemDropZone = ItemHoverZone;
-		}
-		else
+			return !Entry.Element.IsValid();
+		});
+
+		const TSharedPtr<FHierarchySectionViewModel> SectionViewModel = SectionViewModelWeak.Pin();
+
+		// Single-drop.
+		if (TopLevelEntries.Num() == 1)
 		{
-			CurrentItemDropZone.Reset();
+			const TSharedPtr<FHierarchyElementViewModel> DraggedItem = TopLevelEntries[0].Element.Pin();
+			const FHierarchyElementViewModel::FResultWithUserFeedback Result = SectionViewModel->CanDropOn(DraggedItem, ItemHoverZone);
+			if (Result.bResult)
+			{
+				CurrentItemDropZone = ItemHoverZone;
+			}
+			else
+			{
+				CurrentItemDropZone.Reset();
+			}
+			HierarchyDragDropOp->SetDescription(Result.UserFeedback.Get(FText::GetEmpty()));
+			return FReply::Handled();
 		}
 
+		// Multi-drop.
+		if (TopLevelEntries.Num() > 1)
+		{
+			int32 ValidCount = 0;
+			FText RejectionMessage;
+			for (const FDraggedElementEntry& Entry : TopLevelEntries)
+			{
+				const TSharedPtr<FHierarchyElementViewModel> DraggedItem = Entry.Element.Pin();
+				FHierarchyElementViewModel::FResultWithUserFeedback Result = SectionViewModel->CanDropOn(DraggedItem, ItemHoverZone);
+				if (Result.bResult)
+				{
+					++ValidCount;
+				}
+				else if (RejectionMessage.IsEmpty())
+				{
+					RejectionMessage = Result.UserFeedback.Get(FText::GetEmpty());
+				}
+			}
+
+			const int32 TotalCount = TopLevelEntries.Num();
+			if (ValidCount == 0)
+			{
+				CurrentItemDropZone.Reset();
+				HierarchyDragDropOp->SetDescription(RejectionMessage);
+			}
+			else
+			{
+				CurrentItemDropZone = ItemHoverZone;
+				if (ValidCount == TotalCount)
+				{
+					HierarchyDragDropOp->SetDescription(FText::Format(LOCTEXT("MultiDropOnSection", "Move {0} items to section {1}"), TotalCount, SectionViewModel->GetSectionNameAsText()));
+				}
+				else
+				{
+					HierarchyDragDropOp->SetDescription(FText::Format(LOCTEXT("MultiDropOnSectionPartial", "Move {0} of {1} items to section {2}"), ValidCount, TotalCount, SectionViewModel->GetSectionNameAsText()));
+				}
+			}
+			return FReply::Handled();
+		}
+
+		// No valid entries to evaluate
+		CurrentItemDropZone.Reset();
+		HierarchyDragDropOp->SetDescription(FText::GetEmpty());
 		return FReply::Handled();
 	}
-	
+
 	return FReply::Unhandled();
 }
 
@@ -507,6 +599,19 @@ EItemDropZone SHierarchySection::ZoneFromPointerPosition(UE::Slate::FDeprecateVe
 
 void SDataHierarchyEditor::Construct(const FArguments& InArgs, TObjectPtr<UDataHierarchyViewModelBase> InHierarchyViewModel)
 {
+	// A UDataHierarchyViewModelBase accepts at most one SDataHierarchyEditor consumer at a time via single-cast delegates.
+	// A view model can legitimately exist with no widget bound to it -- that is fine. What is not fine is two widgets
+	// competing for the same view model. If one of our delegates is already bound when we arrive, a prior widget is
+	// still alive: its destructor hasn't run, so its bindings haven't been torn down. Constructing a second widget
+	// against the same view model here would silently overwrite the first widget's bindings and leave it orphaned.
+	// The caller should reuse the already-summoned widget (e.g. just bring its window to front) instead,
+	// or ensure they don't keep the widget alive unnecessarily.
+	ensureMsgf(!InHierarchyViewModel->OnRefreshHierarchyView().IsBound(),
+		TEXT("SDataHierarchyEditor::Construct: a widget is already bound to this UDataHierarchyViewModelBase. "
+			 "Only one widget can consume a given view model at a time; the prior widget must be destroyed before "
+			 "a second is constructed. Summoning code should detect the live widget and reuse it rather than "
+			 "constructing a second SDataHierarchyEditor for the same view model."));
+
 	HierarchyViewModel = InHierarchyViewModel;
 
 	// If the user hasn't called initialize themselves, we do it here, but ideally the user should do it themselves where appropriate
@@ -525,7 +630,7 @@ void SDataHierarchyEditor::Construct(const FArguments& InArgs, TObjectPtr<UDataH
 		SourceRootViewModel->OnSyncPropagated().BindSP(this, &SDataHierarchyEditor::RequestRefreshSourceViewNextFrame, false);
 		SourceRootViewModel->OnSectionsChanged().BindSP(this, &SDataHierarchyEditor::RefreshSectionsView);
 
-		AllSourceSection.Reset(NewObject<UHierarchySection>(HierarchyViewModel.Get(), UDataHierarchyViewModelBase::AllSectionSourceObjectName));
+		AllSourceSection.Reset(NewObject<UHierarchySection>(HierarchyViewModel.Get(), HierarchyViewModel->GetSectionDataClass(), UDataHierarchyViewModelBase::AllSectionSourceObjectName));
 		DefaultSourceSectionViewModel = MakeShared<FHierarchySectionViewModel>(AllSourceSection.Get(), SourceRootViewModel.ToSharedRef(), HierarchyViewModel);
 		DefaultSourceSectionViewModel->SetSectionName("All");
 	}
@@ -539,7 +644,6 @@ void SDataHierarchyEditor::Construct(const FArguments& InArgs, TObjectPtr<UDataH
 	HierarchyViewModel->OnRefreshHierarchyView().BindSP(this, &SDataHierarchyEditor::RefreshHierarchyView);
 	HierarchyViewModel->OnRefreshSectionsView().BindSP(this, &SDataHierarchyEditor::RefreshSectionsView);
 	HierarchyViewModel->OnHierarchySectionActivated().BindSP(this, &SDataHierarchyEditor::OnHierarchySectionActivated);
-	HierarchyViewModel->OnHierarchyElementChanged().BindSP(this, &SDataHierarchyEditor::OnHierarchyElementChanged);
 
 	BindToHierarchyRootViewModel();
 	
@@ -727,6 +831,7 @@ void SDataHierarchyEditor::Construct(const FArguments& InArgs, TObjectPtr<UDataH
 					.Padding(1.f, 0.f)
 					[
 						SAssignNew(HierarchyTreeView, STreeView<TSharedPtr<FHierarchyElementViewModel>>)
+						.SelectionMode(InHierarchyViewModel->GetHierarchySelectionMode())
 						.TreeItemsSource(&InHierarchyViewModel->GetHierarchyItems())
 						.OnSelectionChanged(this, &SDataHierarchyEditor::OnSelectionChanged)
 						.OnGenerateRow(this, &SDataHierarchyEditor::GenerateHierarchyItemRow)
@@ -768,6 +873,7 @@ void SDataHierarchyEditor::Construct(const FArguments& InArgs, TObjectPtr<UDataH
 		.Padding(1.f, 2.f)
 		[
 			SAssignNew(SourceTreeView, STreeView<TSharedPtr<FHierarchyElementViewModel>>)
+			.SelectionMode(ESelectionMode::Multi)
 			.TreeItemsSource(&GetSourceItems())
 			.OnSelectionChanged(this, &SDataHierarchyEditor::OnSelectionChanged)
 			.OnGenerateRow(this, &SDataHierarchyEditor::GenerateSourceItemRow)
@@ -855,7 +961,6 @@ SDataHierarchyEditor::~SDataHierarchyEditor()
 		HierarchyViewModel->OnRefreshHierarchyView().Unbind();
 		HierarchyViewModel->OnRefreshSectionsView().Unbind();
 		HierarchyViewModel->OnHierarchySectionActivated().Unbind();
-		HierarchyViewModel->OnHierarchyElementChanged().Unbind();
 
 		UnbindFromHierarchyRootViewModel();
 
@@ -923,6 +1028,153 @@ FReply SDataHierarchyEditor::OnMouseButtonUp(const FGeometry& MyGeometry, const 
 	return FReply::Handled().SetUserFocus(AsShared(), EFocusCause::Mouse, true);
 }
 
+/** Sorts items to match their display order in the tree by doing a depth-first walk of the root's filtered children. */
+static void SortByTreeDisplayOrder(TArray<TSharedPtr<FHierarchyElementViewModel>>& Items, TSharedPtr<FHierarchyRootViewModel> Root)
+{
+	if(Items.Num() <= 1 || !Root.IsValid())
+	{
+		return;
+	}
+
+	TSet<TSharedPtr<FHierarchyElementViewModel>> ItemSet(Items);
+	TArray<TSharedPtr<FHierarchyElementViewModel>> Sorted;
+	Sorted.Reserve(Items.Num());
+
+	// Depth-first traversal; collect items in display order
+	TArray<TSharedPtr<FHierarchyElementViewModel>> Stack;
+	const TArray<TSharedPtr<FHierarchyElementViewModel>>& RootChildren = Root->GetFilteredChildren();
+	for(int32 i = RootChildren.Num() - 1; i >= 0; --i)
+	{
+		Stack.Add(RootChildren[i]);
+	}
+
+	while(Stack.Num() > 0)
+	{
+		TSharedPtr<FHierarchyElementViewModel> Current = Stack.Pop();
+		if(ItemSet.Contains(Current))
+		{
+			Sorted.Add(Current);
+			if(Sorted.Num() == Items.Num())
+			{
+				break;
+			}
+		}
+
+		const TArray<TSharedPtr<FHierarchyElementViewModel>>& Children = Current->GetFilteredChildren();
+		for(int32 i = Children.Num() - 1; i >= 0; --i)
+		{
+			Stack.Add(Children[i]);
+		}
+	}
+
+	Items = MoveTemp(Sorted);
+}
+
+FReply SDataHierarchyEditor::OnHierarchyRowDragDetected(TSharedRef<FHierarchyElementViewModel> DraggedRow, const FGeometry& Geometry, const FPointerEvent& PointerEvent)
+{
+	TArray<TSharedPtr<FHierarchyElementViewModel>> SelectedItems = HierarchyTreeView->GetSelectedItems();
+
+	// If the dragged row is not in the selection, treat as a single-item drag
+	if(!SelectedItems.Contains(DraggedRow))
+	{
+		SelectedItems = {DraggedRow};
+	}
+
+	SortByTreeDisplayOrder(SelectedItems, HierarchyViewModel->GetHierarchyRootViewModel());
+	return HandleMultiDragDetected(SelectedItems, false);
+}
+
+FReply SDataHierarchyEditor::OnSourceRowDragDetected(TSharedRef<FHierarchyElementViewModel> DraggedRow, const FGeometry& Geometry, const FPointerEvent& PointerEvent)
+{
+	TArray<TSharedPtr<FHierarchyElementViewModel>> SelectedItems = SourceTreeView->GetSelectedItems();
+
+	// If the dragged row is not in the selection, treat as a single-item drag
+	if(!SelectedItems.Contains(DraggedRow))
+	{
+		SelectedItems = {DraggedRow};
+	}
+
+	SortByTreeDisplayOrder(SelectedItems, SourceRootViewModel);
+	return HandleMultiDragDetected(SelectedItems, true);
+}
+
+FReply SDataHierarchyEditor::HandleMultiDragDetected(const TArray<TSharedPtr<FHierarchyElementViewModel>>& ItemsToDrag, bool bIsSource)
+{
+	if(ItemsToDrag.IsEmpty())
+	{
+		return FReply::Unhandled();
+	}
+
+	// Validate all items can be dragged (all-or-nothing)
+	for(const TSharedPtr<FHierarchyElementViewModel>& Item : ItemsToDrag)
+	{
+		FHierarchyElementViewModel::FResultWithUserFeedback CanDragResult = Item->CanDrag();
+		if(CanDragResult == false)
+		{
+			if(CanDragResult.UserFeedback.IsSet())
+			{
+				FNotificationInfo CantDragInfo(CanDragResult.UserFeedback.GetValue());
+				FSlateNotificationManager::Get().AddNotification(CantDragInfo);
+			}
+			return FReply::Unhandled();
+		}
+	}
+
+	// For source items, validate none already exist in the hierarchy
+	if(bIsSource)
+	{
+		for(const TSharedPtr<FHierarchyElementViewModel>& Item : ItemsToDrag)
+		{
+			if(HierarchyViewModel->GetHierarchyRootViewModel()->FindViewModelForChild(Item->GetData()->GetPersistentIdentity(), true) != nullptr)
+			{
+				FNotificationInfo Info(LOCTEXT("MultiDragAlreadyInHierarchy", "One or more selected items already exist in the hierarchy."));
+				FSlateNotificationManager::Get().AddNotification(Info);
+				return FReply::Unhandled();
+			}
+
+			// Also check children of each item
+			TArray<TSharedPtr<FHierarchyElementViewModel>> AllChildren;
+			Item->GetChildrenViewModelsForType<UHierarchyElement, FHierarchyElementViewModel>(AllChildren, true);
+			for(const TSharedPtr<FHierarchyElementViewModel>& ChildViewModel : AllChildren)
+			{
+				if(HierarchyViewModel->GetHierarchyRootViewModel()->FindViewModelForChild(ChildViewModel->GetData()->GetPersistentIdentity(), true) != nullptr)
+				{
+					FNotificationInfo Info(LOCTEXT("MultiDragChildAlreadyInHierarchy", "One or more selected items contain children that already exist in the hierarchy."));
+					FSlateNotificationManager::Get().AddNotification(Info);
+					return FReply::Unhandled();
+				}
+			}
+		}
+	}
+
+	// Compute hierarchy containment flags
+	TArray<FDraggedElementEntry> DraggedEntries;
+	DraggedEntries.Reserve(ItemsToDrag.Num());
+	for(const TSharedPtr<FHierarchyElementViewModel>& Item : ItemsToDrag)
+	{
+		FDraggedElementEntry Entry;
+		Entry.Element = Item;
+		Entry.bIsContainedInAnotherDraggedElement = false;
+
+		for(const TSharedPtr<FHierarchyElementViewModel>& OtherItem : ItemsToDrag)
+		{
+			if(Item != OtherItem && Item->HasParent(OtherItem, true))
+			{
+				Entry.bIsContainedInAnotherDraggedElement = true;
+				break;
+			}
+		}
+
+		DraggedEntries.Add(Entry);
+	}
+
+	FDataHierarchyDragDropContext DragContext(MoveTemp(DraggedEntries));
+	TSharedRef<FHierarchyDragDropOp> DragDropOp = HierarchyViewModel->CreateDragDropOp(DragContext);
+	DragDropOp->SetFromSourceList(bIsSource);
+
+	return FReply::Handled().BeginDragDrop(DragDropOp);
+}
+
 FReply SDataHierarchyEditor::OnAddCategoryClicked() const
 {
 	TArray<TSharedPtr<FHierarchyElementViewModel>> SelectedItems;
@@ -964,6 +1216,20 @@ TSharedPtr<SWidget> SDataHierarchyEditor::SummonContextMenuForSelectedRows(bool 
 		return nullptr;
 	}
 	
+	// In the hierarchy view, if there is no source view, items will no have anything in their context menu.
+	const bool bOneViewModelIsItem = Algo::AnyOf(ViewModels, [](const TSharedPtr<FHierarchyElementViewModel>& ElementView) -> bool
+	{
+		if (const UHierarchyElement* HierachyElementData = ElementView && ElementView.IsValid() ? ElementView->GetData() : nullptr)
+		{
+			return HierachyElementData->IsA<UHierarchyItem>();
+		}
+		return false;
+	});
+	if (bFromHierarchy && !SourceTreeView && bOneViewModelIsItem)
+	{
+		return nullptr;
+	}
+
 	return SummonContextMenu(ViewModels);
 }
 
@@ -1007,6 +1273,9 @@ void SDataHierarchyEditor::RequestRefreshSourceViewNextFrame(bool bFullRefresh)
 
 void SDataHierarchyEditor::RefreshHierarchyView(bool bFullRefresh) const
 {
+	// Save expansion state before refreshing so we can restore it after
+	SaveExpansionState(HierarchyTreeView);
+
 	// the top layer objects might have changed due to filtering. We need to refresh these too.
 	HierarchyTreeView->SetTreeItemsSource(&HierarchyViewModel->GetHierarchyItems());
 	if(bFullRefresh)
@@ -1017,8 +1286,8 @@ void SDataHierarchyEditor::RefreshHierarchyView(bool bFullRefresh) const
 	{
 		HierarchyTreeView->RequestTreeRefresh();
 	}
-	
-	ExpandEntriesByDefault(HierarchyTreeView);
+
+	RestoreExpansionState(HierarchyTreeView);
 }
 
 void SDataHierarchyEditor::RequestRefreshHierarchyViewNextFrame(bool bFullRefresh)
@@ -1168,7 +1437,7 @@ TSharedRef<ITableRow> SDataHierarchyEditor::GenerateSourceItemRow(TSharedPtr<FHi
 {
 	return SNew(STableRow<TSharedPtr<FHierarchyElementViewModel>>, TableViewBase)
 	.Style(HierarchyItem->GetRowStyle() ? HierarchyItem->GetRowStyle() : &FCoreStyle::Get().GetWidgetStyle<FTableRowStyle>("TableView.Row"))
-	.OnDragDetected(HierarchyItem.ToSharedRef(), &FHierarchyElementViewModel::OnDragDetected, true)
+	.OnDragDetected_Lambda([this, HierarchyItem](const FGeometry& Geometry, const FPointerEvent& PointerEvent) { return OnSourceRowDragDetected(HierarchyItem.ToSharedRef(), Geometry, PointerEvent); })
 	.Padding(FMargin(2))
 	[
 		SNew(SHorizontalBox)
@@ -1221,7 +1490,7 @@ TSharedRef<ITableRow> SDataHierarchyEditor::GenerateHierarchyItemRow(TSharedPtr<
 	.Style(HierarchyItem->GetRowStyle() ? HierarchyItem->GetRowStyle() : &FCoreStyle::Get().GetWidgetStyle<FTableRowStyle>("TableView.Row"))
 	.OnAcceptDrop(HierarchyItem.ToSharedRef(), &FHierarchyElementViewModel::OnDroppedOnRow)
 	.OnCanAcceptDrop(HierarchyItem.ToSharedRef(), &FHierarchyElementViewModel::OnCanRowAcceptDrop)
-	.OnDragDetected(HierarchyItem.ToSharedRef(), &FHierarchyElementViewModel::OnDragDetected, false)
+	.OnDragDetected_Lambda([this, HierarchyItem](const FGeometry& Geometry, const FPointerEvent& PointerEvent) { return OnHierarchyRowDragDetected(HierarchyItem.ToSharedRef(), Geometry, PointerEvent); })
 	.OnDragLeave(HierarchyItem.ToSharedRef(), &FHierarchyElementViewModel::OnRowDragLeave)
 	.Padding(FMargin(2))
 	[
@@ -1313,7 +1582,14 @@ const TArray<TSharedPtr<FHierarchyElementViewModel>>& SDataHierarchyEditor::GetS
 
 bool SDataHierarchyEditor::IsDetailsPanelEditingAllowed() const
 {
-	return SelectedDetailsPanelItemViewModel.IsValid() && SelectedDetailsPanelItemViewModel.Pin()->IsEditableByUser().bResult;
+	for(const TWeakPtr<FHierarchyElementViewModel>& WeakVM : SelectedDetailsPanelItemViewModels)
+	{
+		if(WeakVM.IsValid() && WeakVM.Pin()->IsEditableByUser().bResult)
+		{
+			return true;
+		}
+	}
+	return false;
 }
 
 void SDataHierarchyEditor::RequestRenameSelectedItem()
@@ -1462,54 +1738,6 @@ bool SDataHierarchyEditor::CanNavigateToMatchingHierarchyElementFromSelectedSour
 	return false;
 }
 
-void SDataHierarchyEditor::OnHierarchyElementChanged(TInstancedStruct<FHierarchyElementChangedPayload> Payload)
-{
-	if(Payload.IsValid())
-	{
-		if(Payload.GetScriptStruct() == FHierarchyElementChangedPayload_AddedElement::StaticStruct())
-		{
-			TSharedPtr<FHierarchyElementViewModel> AddedElementViewModel = Payload.GetMutablePtr<FHierarchyElementChangedPayload_AddedElement>()->AddedElementViewModel.Pin();
-			
-			// when a new item is created (opposed to dragged & dropped from source view, i.e. only categories so far)
-			// we make sure to request a tree refresh, select the row, and request a pending rename since the widget will created a frame later
-			if(AddedElementViewModel->GetData()->IsA<UHierarchyItem>() || AddedElementViewModel->GetData()->IsA<UHierarchyCategory>())
-			{
-				HierarchyTreeView->RequestTreeRefresh();
-				NavigateToHierarchyElement(AddedElementViewModel);
-			}
-			else if(AddedElementViewModel->GetData()->IsA<UHierarchySection>())
-			{
-				RefreshSectionsView();
-				HierarchyViewModel->SetActiveHierarchySection(StaticCastSharedPtr<FHierarchySectionViewModel>(AddedElementViewModel));
-			}
-
-			AddedElementViewModel->RequestRenamePending();
-		}
-
-		if(Payload.GetScriptStruct() == FHierarchyElementChangedPayload_DeletedElement::StaticStruct())
-		{
-			TSharedPtr<FHierarchyElementViewModel> DeletedElementViewModel = Payload.GetMutablePtr<FHierarchyElementChangedPayload_DeletedElement>()->DeletedElementViewModel.Pin();
-			
-			// when a new item is created (opposed to dragged & dropped from source view, i.e. only categories so far)
-			// we make sure to request a tree refresh, select the row, and request a pending rename since the widget will created a frame later
-			if(DeletedElementViewModel->GetData()->IsA<UHierarchyItem>() || DeletedElementViewModel->GetData()->IsA<UHierarchyCategory>())
-			{
-				HierarchyTreeView->RequestTreeRefresh();
-				NavigateToHierarchyElement(DeletedElementViewModel);
-			}
-			else if(DeletedElementViewModel->GetData()->IsA<UHierarchySection>())
-			{
-				RefreshSectionsView();
-
-				if(HierarchyViewModel->GetActiveHierarchySectionViewModel() == DeletedElementViewModel)
-				{
-					HierarchyViewModel->SetActiveHierarchySection(HierarchyViewModel->GetDefaultHierarchySectionViewModel());
-				}
-			}
-		}
-	}
-}
-
 void SDataHierarchyEditor::OnHierarchySectionActivated(TSharedPtr<FHierarchySectionViewModel> Section)
 {
 	// We forward nullptr in case this is the 'All' default section. We determine this by checking its data for validity.
@@ -1578,15 +1806,7 @@ TSharedRef<SWidget> SDataHierarchyEditor::OnGetCustomAddContent()
 
 					if(ParentViewModel->CanContain(Type).bResult)
 					{
-						TSharedPtr<FHierarchyElementViewModel> NewElementViewModel = ParentViewModel->AddChild(Type);
-
-						if(const UHierarchySection* Section = DataHierarchyEditor->HierarchyViewModel->GetActiveHierarchySectionData())
-						{
-							FDataHierarchyElementMetaData_SectionAssociation* SectionAssociation = NewElementViewModel->GetDataMutable()->FindOrAddMetaDataOfType<FDataHierarchyElementMetaData_SectionAssociation>();
-							SectionAssociation->Section = Section;
-						}
-
-						NewElementViewModel->SyncViewModelsToData();
+						ParentViewModel->AddChild(Type);
 					}
 				});
 				UIAction.CanExecuteAction = FToolMenuCanExecuteAction::CreateLambda([ContextObject, Type](const FToolMenuContext& Context)
@@ -1672,66 +1892,112 @@ UHierarchySection* SDataHierarchyEditor::GetActiveSourceSectionData() const
 
 void SDataHierarchyEditor::OnSelectionChanged(TSharedPtr<FHierarchyElementViewModel> SelectedHierarchyElement, ESelectInfo::Type Type) const
 {
-	SelectedDetailsPanelItemViewModel.Reset();
-	if(DetailsPanel.IsValid())
+	// Guard against re-entrant calls: ClearSelection on the other tree view triggers OnSelectionChanged again,
+	// and rebuilding the name area widget while a previous one is still being attached causes a crash.
+	if(bIsUpdatingSelection)
 	{
-		TSharedPtr<FHierarchyElementViewModel> ElementToDisplay = SelectedHierarchyElement;
+		return;
+	}
+	TGuardValue<bool> SelectionGuard(bIsUpdatingSelection, true);
 
-		// If the selected element is invalid and we want to select the root instead of nothing, we do so
-		if((ElementToDisplay.IsValid() == false || ElementToDisplay->AllowEditingInDetailsPanel() == false))
+	SelectedDetailsPanelItemViewModels.Reset();
+	if(!DetailsPanel.IsValid())
+	{
+		return;
+	}
+
+	// Gather the full selection from the appropriate tree view
+	TArray<TSharedPtr<FHierarchyElementViewModel>> AllSelected;
+	bool bIsFromHierarchy = true;
+
+	if(SelectedHierarchyElement.IsValid())
+	{
+		// Section activation
+		if(SelectedHierarchyElement->GetData()->IsA<UHierarchySection>())
 		{
-			if(HierarchyViewModel->SelectRootInsteadOfNone())
-			{
-				ElementToDisplay = HierarchyViewModel->GetHierarchyRootViewModel();
-			}
-			else
-			{
-				ElementToDisplay = nullptr;
-			}
+			HierarchyTreeView->ClearSelection();
+			AllSelected = {SelectedHierarchyElement};
 		}
-		
-		if(ElementToDisplay.IsValid())
+		else if(SelectedHierarchyElement->IsForHierarchy())
 		{
-			// when se select a section, and the previous item selection is no longer available due to it, we would get a selection refresh next tick
-			// to wipe out the current selection. We want to avoid that, so we manually clear the selected items in that case.
-			if(ElementToDisplay->GetData()->IsA<UHierarchySection>())
+			AllSelected = HierarchyTreeView->GetSelectedItems();
+			if(HierarchyViewModel->SupportsSourcePanel())
 			{
-				HierarchyTreeView->ClearSelection();
+				SourceTreeView->ClearSelection();
 			}
-
-			// we clear the selection of the other tree view to avoid 
-			if(ElementToDisplay->IsForHierarchy())
-			{
-				if(HierarchyViewModel->SupportsSourcePanel())
-				{
-					SourceTreeView->ClearSelection();
-				}
-			}
-			else
-			{
-				HierarchyTreeView->ClearSelection();
-			}
-			
-			UObject* ObjectForEditing = ElementToDisplay->GetObjectForEditing();
-			if(ObjectForEditing)
-			{
-				ObjectForEditing->SetFlags(RF_Transactional);
-			}
-
-			// we make sure the object we are editing is transactional
-			DetailsPanel->SetObject(ObjectForEditing);
-			SelectedDetailsPanelItemViewModel = ElementToDisplay;
 		}
 		else
 		{
-			SelectedDetailsPanelItemViewModel.Reset();
-			DetailsPanel->SetObject(nullptr);
+			bIsFromHierarchy = false;
+			AllSelected = HierarchyViewModel->SupportsSourcePanel() ? SourceTreeView->GetSelectedItems() : TArray<TSharedPtr<FHierarchyElementViewModel>>();
+			HierarchyTreeView->ClearSelection();
 		}
 	}
-	
-	if(DetailsPanel.IsValid() && OnGenerateCustomDetailsPanelNameWidget.IsBound() && SelectedDetailsPanelItemViewModel.IsValid())
+
+	// When multi-edit is disabled, only show the last selected element (original behavior)
+	if(!HierarchyViewModel->SupportsMultiEditInDetailsPanel() && AllSelected.Num() > 1)
 	{
-		TSharedRef<SWidget> NameWidget = SNew(SHorizontalBox)
+		AllSelected = {SelectedHierarchyElement};
+	}
+
+	// Filter to editable elements
+	TArray<TSharedPtr<FHierarchyElementViewModel>> EditableElements;
+	TArray<UObject*> ObjectsForEditing;
+	for(const TSharedPtr<FHierarchyElementViewModel>& Element : AllSelected)
+	{
+		if(Element.IsValid() && Element->AllowEditingInDetailsPanel())
+		{
+			UObject* Obj = Element->GetObjectForEditing();
+			if(Obj)
+			{
+				Obj->SetFlags(RF_Transactional);
+				ObjectsForEditing.Add(Obj);
+				EditableElements.Add(Element);
+			}
+		}
+	}
+
+	// Fallback to root if nothing is selected
+	if(EditableElements.IsEmpty() && HierarchyViewModel->SelectRootInsteadOfNone())
+	{
+		TSharedPtr<FHierarchyRootViewModel> RootVM = HierarchyViewModel->GetHierarchyRootViewModel();
+		UObject* RootObj = RootVM->GetObjectForEditing();
+		if(RootObj)
+		{
+			RootObj->SetFlags(RF_Transactional);
+			ObjectsForEditing.Add(RootObj);
+			EditableElements.Add(RootVM);
+		}
+	}
+
+	if(ObjectsForEditing.Num() > 0)
+	{
+		if(ObjectsForEditing.Num() == 1)
+		{
+			DetailsPanel->SetObject(ObjectsForEditing[0]);
+		}
+		else
+		{
+			DetailsPanel->SetObjects(ObjectsForEditing);
+		}
+
+		for(const TSharedPtr<FHierarchyElementViewModel>& Element : EditableElements)
+		{
+			SelectedDetailsPanelItemViewModels.Add(Element);
+		}
+	}
+	else
+	{
+		DetailsPanel->SetObject(nullptr);
+	}
+
+	// Update name area widget -- only when the delegate is bound and we have a valid selection, matching original behavior.
+	// Calling SetNameAreaCustomContent more broadly causes widget double-ownership crashes.
+	if(DetailsPanel.IsValid() && OnGenerateCustomDetailsPanelNameWidget.IsBound() && EditableElements.Num() > 0)
+	{
+		TSharedPtr<FHierarchyElementViewModel> PrimaryElement = EditableElements[0];
+
+		TSharedRef<SHorizontalBox> NameWidget = SNew(SHorizontalBox)
 		+ SHorizontalBox::Slot()
 		.AutoWidth()
 		.Padding(2.f)
@@ -1740,17 +2006,51 @@ void SDataHierarchyEditor::OnSelectionChanged(TSharedPtr<FHierarchyElementViewMo
 		[
 			SNew(SImage)
 			.Image(FAppStyle::GetBrush("Icons.Lock"))
-			.Visibility(SelectedDetailsPanelItemViewModel.Pin()->IsEditableByUser().bResult ? EVisibility::Collapsed : EVisibility::Visible)
-			.ToolTipText(SelectedDetailsPanelItemViewModel.Pin()->IsEditableByUser().UserFeedback.Get(FText::GetEmpty()))
+			.Visibility(PrimaryElement->IsEditableByUser().bResult ? EVisibility::Collapsed : EVisibility::Visible)
+			.ToolTipText(PrimaryElement->IsEditableByUser().UserFeedback.Get(FText::GetEmpty()))
 		]
 		+ SHorizontalBox::Slot()
 		.AutoWidth()
 		.Padding(2.f)
+		.VAlign(VAlign_Center)
 		[
-			OnGenerateCustomDetailsPanelNameWidget.Execute(SelectedDetailsPanelItemViewModel.Pin())
+			OnGenerateCustomDetailsPanelNameWidget.Execute(PrimaryElement)
 		];
-		
-		DetailsPanel->SetNameAreaCustomContent(NameWidget);
+
+		// (+N) badge for multi-selection with tooltip showing all selected elements
+		if(EditableElements.Num() > 1)
+		{
+			TSharedRef<SVerticalBox> TooltipContent = SNew(SVerticalBox);
+			for(const TSharedPtr<FHierarchyElementViewModel>& Element : EditableElements)
+			{
+				TooltipContent->AddSlot()
+				.AutoHeight()
+				.Padding(1.f)
+				[
+					OnGenerateCustomDetailsPanelNameWidget.Execute(Element)
+				];
+			}
+
+			TSharedRef<SToolTip> BadgeTooltip = SNew(SToolTip)
+			[
+				TooltipContent
+			];
+
+			NameWidget->AddSlot()
+			.AutoWidth()
+			.Padding(4.f, 0.f, 2.f, 0.f)
+			.VAlign(VAlign_Center)
+			[
+				SNew(STextBlock)
+				.Text(FText::Format(NSLOCTEXT("DataHierarchyEditor", "MultiSelectBadge", "(+{0})"), EditableElements.Num() - 1))
+				.TextStyle(&FAppStyle::GetWidgetStyle<FTextBlockStyle>("SmallText"))
+				.ColorAndOpacity(FSlateColor::UseSubduedForeground())
+				.ToolTip(BadgeTooltip)
+			];
+		}
+
+		TSharedRef<SWidget> NameWidgetAsWidget = NameWidget;
+		DetailsPanel->SetNameAreaCustomContent(NameWidgetAsWidget);
 	}
 }
 
@@ -1948,11 +2248,84 @@ void SDataHierarchyEditor::ExpandEntriesByDefault(TSharedPtr<STreeView<TSharedPt
 	}
 }
 
+void SDataHierarchyEditor::SaveExpansionState(TSharedPtr<STreeView<TSharedPtr<FHierarchyElementViewModel>>> TreeView) const
+{
+	SavedExpansionByIdentity.Reset();
+	SavedExpansionByObjectKey.Reset();
+
+	TArray<TSharedPtr<FHierarchyElementViewModel>> EntriesToProcess(TreeView->GetRootItems());
+	while (EntriesToProcess.Num() > 0)
+	{
+		TSharedPtr<FHierarchyElementViewModel> Entry = EntriesToProcess[0];
+		EntriesToProcess.RemoveAtSwap(0);
+
+		const bool bIsExpanded = TreeView->IsItemExpanded(Entry);
+		const FHierarchyElementIdentity Identity = Entry->GetData()->GetPersistentIdentity();
+		if (Identity.IsValid())
+		{
+			SavedExpansionByIdentity.Add(Identity, bIsExpanded);
+		}
+		else
+		{
+			SavedExpansionByObjectKey.Add(TObjectKey<const UHierarchyElement>(Entry->GetData()), bIsExpanded);
+		}
+
+		EntriesToProcess.Append(Entry->GetFilteredChildren());
+	}
+}
+
+void SDataHierarchyEditor::RestoreExpansionState(TSharedPtr<STreeView<TSharedPtr<FHierarchyElementViewModel>>> TreeView) const
+{
+	TArray<TSharedPtr<FHierarchyElementViewModel>> EntriesToProcess(TreeView->GetRootItems());
+	while (EntriesToProcess.Num() > 0)
+	{
+		TSharedPtr<FHierarchyElementViewModel> Entry = EntriesToProcess[0];
+		EntriesToProcess.RemoveAtSwap(0);
+
+		bool bShouldExpand = Entry->IsExpandedByDefault();
+
+		const FHierarchyElementIdentity Identity = Entry->GetData()->GetPersistentIdentity();
+		if (Identity.IsValid())
+		{
+			if (const bool* SavedState = SavedExpansionByIdentity.Find(Identity))
+			{
+				bShouldExpand = *SavedState;
+			}
+		}
+		else
+		{
+			if (const bool* SavedState = SavedExpansionByObjectKey.Find(TObjectKey<const UHierarchyElement>(Entry->GetData())))
+			{
+				bShouldExpand = *SavedState;
+			}
+		}
+
+		TreeView->SetItemExpansion(Entry, bShouldExpand);
+
+		if (TreeView->IsItemExpanded(Entry))
+		{
+			EntriesToProcess.Append(Entry->GetFilteredChildren());
+		}
+	}
+}
+
 FReply SDataHierarchyEditor::HandleHierarchyRootDrop(const FGeometry& Geometry, const FDragDropEvent& DragDropEvent) const
 {
 	if(TSharedPtr<FHierarchyDragDropOp> DragDropOp = DragDropEvent.GetOperationAs<FHierarchyDragDropOp>())
 	{
-		HierarchyViewModel->GetHierarchyRootViewModel()->OnDroppedOn(DragDropOp->GetDraggedElement().Pin(), EItemDropZone::OntoItem);
+		TArray<FDraggedElementEntry> TopLevelEntries = DragDropOp->GetDragContext().GetTopLevelEntries();
+
+		FScopedTransaction Transaction(LOCTEXT("Transaction_MultiDropOnRoot", "Dropped items on root"));
+
+		for(const FDraggedElementEntry& Entry : TopLevelEntries)
+		{
+			TSharedPtr<FHierarchyElementViewModel> DroppedElement = Entry.Element.Pin();
+			if(DroppedElement.IsValid())
+			{
+				HierarchyViewModel->GetHierarchyRootViewModel()->OnDroppedOn(DroppedElement, EItemDropZone::OntoItem);
+			}
+		}
+
 		return FReply::Handled();
 	}
 
@@ -1969,10 +2342,18 @@ bool SDataHierarchyEditor::OnCanDropOnRoot(TSharedPtr<FDragDropOperation> DragDr
 	if(DragDropOperation->IsOfType<FHierarchyDragDropOp>())
 	{
 		TSharedPtr<FHierarchyDragDropOp> HierarchyDragDropOp = StaticCastSharedPtr<FHierarchyDragDropOp>(DragDropOperation);
-		TSharedPtr<FHierarchyElementViewModel> DraggedItem = HierarchyDragDropOp->GetDraggedElement().Pin();
-		return CanDropOnRoot(DraggedItem).bResult;
+		TArray<FDraggedElementEntry> TopLevelEntries = HierarchyDragDropOp->GetDragContext().GetTopLevelEntries();
+		for(const FDraggedElementEntry& Entry : TopLevelEntries)
+		{
+			TSharedPtr<FHierarchyElementViewModel> DraggedItem = Entry.Element.Pin();
+			if(!DraggedItem.IsValid() || !CanDropOnRoot(DraggedItem).bResult)
+			{
+				return false;
+			}
+		}
+		return TopLevelEntries.Num() > 0;
 	}
-	
+
 	return false;
 }
 
@@ -1980,8 +2361,16 @@ void SDataHierarchyEditor::OnRootDragEnter(const FDragDropEvent& DragDropEvent) 
 {
 	if(TSharedPtr<FHierarchyDragDropOp> HierarchyDragDropOp = DragDropEvent.GetOperationAs<FHierarchyDragDropOp>())
 	{
-		FHierarchyElementViewModel::FResultWithUserFeedback CanPerformActionResults = CanDropOnRoot(HierarchyDragDropOp->GetDraggedElement().Pin());
-		HierarchyDragDropOp->SetDescription(CanPerformActionResults.UserFeedback.Get(FText::GetEmpty()));
+		TArray<FDraggedElementEntry> TopLevelEntries = HierarchyDragDropOp->GetDragContext().GetTopLevelEntries();
+		if(TopLevelEntries.Num() == 1)
+		{
+			FHierarchyElementViewModel::FResultWithUserFeedback CanPerformActionResults = CanDropOnRoot(TopLevelEntries[0].Element.Pin());
+			HierarchyDragDropOp->SetDescription(CanPerformActionResults.UserFeedback.Get(FText::GetEmpty()));
+		}
+		else if(TopLevelEntries.Num() > 1)
+		{
+			HierarchyDragDropOp->SetDescription(FText::Format(NSLOCTEXT("DataHierarchyEditor", "MultiDropOnRoot", "Add {0} items to root"), TopLevelEntries.Num()));
+		}
 	}
 }
 
@@ -2000,7 +2389,17 @@ FSlateColor SDataHierarchyEditor::GetRootIconColor() const
 		if(FSlateApplication::Get().GetDragDroppingContent()->IsOfType<FHierarchyDragDropOp>())
 		{
 			TSharedPtr<FHierarchyDragDropOp> HierarchyDragDropOp = StaticCastSharedPtr<FHierarchyDragDropOp>(FSlateApplication::Get().GetDragDroppingContent());
-			if(CanDropOnRoot(HierarchyDragDropOp->GetDraggedElement().Pin()).bResult)
+			TArray<FDraggedElementEntry> TopLevelEntries = HierarchyDragDropOp->GetDragContext().GetTopLevelEntries();
+			bool bAllCanDrop = TopLevelEntries.Num() > 0;
+			for(const FDraggedElementEntry& Entry : TopLevelEntries)
+			{
+				if(!Entry.Element.IsValid() || !CanDropOnRoot(Entry.Element.Pin()).bResult)
+				{
+					bAllCanDrop = false;
+					break;
+				}
+			}
+			if(bAllCanDrop)
 			{
 				return FLinearColor(0.8f, 0.8f, 0.8f, 0.8f);
 			}
@@ -2014,8 +2413,8 @@ void SDataHierarchyEditor::NotifyPostChange(const FPropertyChangedEvent& Propert
 {
 	const UObject* EditedObject = PropertyChangedEvent.GetObjectBeingEdited(0);
 
+	TSharedPtr<FHierarchyElementViewModel> MatchingViewModel;
 	// We look for the view model corresponding to the edited object.
-	// The object doesn't have to be a hierarchy element, since view models can provide external elements for editing. 
 	if(EditedObject->IsA<UHierarchySection>())
 	{
 		if(SourceRootViewModel.IsValid())
@@ -2027,7 +2426,7 @@ void SDataHierarchyEditor::NotifyPostChange(const FPropertyChangedEvent& Propert
 			
 			if(FoundSourceSectionViewModel)
 			{
-				(*FoundSourceSectionViewModel)->PostEditChange(PropertyChangedEvent, PropertyThatChanged);
+				MatchingViewModel = *FoundSourceSectionViewModel;
 			}
 		}
 
@@ -2038,26 +2437,37 @@ void SDataHierarchyEditor::NotifyPostChange(const FPropertyChangedEvent& Propert
 
 		if(FoundHierarchySectionViewModel)
 		{
-			(*FoundHierarchySectionViewModel)->PostEditChange(PropertyChangedEvent, PropertyThatChanged);
+			MatchingViewModel = *FoundHierarchySectionViewModel;
 		}
 	}
-	else if(EditedObject->IsA<UHierarchyElement>())
+	// The object doesn't have to be a hierarchy element, since view models can provide external elements for editing.
+	else
 	{
 		if(SourceRootViewModel.IsValid())
 		{
-			if(TSharedPtr<FHierarchyElementViewModel> FoundSourceViewModel = SourceRootViewModel->FindViewModelForChild(Cast<UHierarchyElement>(PropertyChangedEvent.GetObjectBeingEdited(0)), true))
+			if(TSharedPtr<FHierarchyElementViewModel> FoundSourceViewModel = SourceRootViewModel->FindViewModelForObject(PropertyChangedEvent.GetObjectBeingEdited(0), true))
 			{
-				FoundSourceViewModel->PostEditChange(PropertyChangedEvent, PropertyThatChanged);
+				MatchingViewModel = FoundSourceViewModel;
 			}
 		}
 		
-		if(TSharedPtr<FHierarchyElementViewModel> FoundHierarchyViewModel = HierarchyViewModel->GetHierarchyRootViewModel()->FindViewModelForChild(Cast<UHierarchyElement>(PropertyChangedEvent.GetObjectBeingEdited(0)), true))
+		if(TSharedPtr<FHierarchyElementViewModel> FoundHierarchyViewModel = HierarchyViewModel->GetHierarchyRootViewModel()->FindViewModelForObject(PropertyChangedEvent.GetObjectBeingEdited(0), true))
 		{
-			FoundHierarchyViewModel->PostEditChange(PropertyChangedEvent, PropertyThatChanged);
+			MatchingViewModel = FoundHierarchyViewModel;
 		}
 	}
 	
-	HierarchyViewModel->OnHierarchyPropertiesChanged().Broadcast();
+	if (MatchingViewModel.IsValid())
+	{
+		MatchingViewModel->PostEditChange(PropertyChangedEvent, PropertyThatChanged);
+		
+		TInstancedStruct<FHierarchyChangedPayload_ElementPropertyChanged> Payload = TInstancedStruct<FHierarchyChangedPayload_ElementPropertyChanged>::Make();
+		Payload.GetMutable<FHierarchyChangedPayload_ElementPropertyChanged>().ElementViewModel = MatchingViewModel;
+		Payload.GetMutable<FHierarchyChangedPayload_ElementPropertyChanged>().PropertyChangedEvent = &PropertyChangedEvent;
+		Payload.GetMutable<FHierarchyChangedPayload_ElementPropertyChanged>().PropertyThatChanged = PropertyThatChanged;
+
+		HierarchyViewModel->OnHierarchyChanged(Payload);
+	}
 }
 
 #undef LOCTEXT_NAMESPACE

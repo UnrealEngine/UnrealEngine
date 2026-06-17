@@ -2,9 +2,7 @@
 
 #include "RigLogicDNAReader.h"
 
-#include <tdm/TDM.h>
-
-RigLogicDNAReader::RigLogicDNAReader(const dna::Reader* DNAReader) : Reader{DNAReader}, Values{}, Key{CachedDataKey::None}, Id{}
+RigLogicDNAReader::RigLogicDNAReader(const dna::Reader* DNAReader) : Reader{DNAReader}
 {
 }
 
@@ -175,59 +173,35 @@ dna::ConstArrayView<std::uint16_t> RigLogicDNAReader::getMeshBlendShapeChannelMa
 }
 dna::Vector3 RigLogicDNAReader::getNeutralJointTranslation(std::uint16_t index) const
 {
-	const auto Xs = getNeutralJointTranslationXs();
-	const auto Ys = getNeutralJointTranslationYs();
-	const auto Zs = getNeutralJointTranslationZs();
-	return dna::Vector3{Xs[index], Ys[index], Zs[index]};
+	return Reader->getNeutralJointTranslation(index);
 }
 dna::ConstArrayView<float> RigLogicDNAReader::getNeutralJointTranslationXs() const
 {
-	CacheNeutralJointTranslations();
-	ensureMsgf(Values.Num() % 3 == 0, TEXT("Invalid neutral joint translations in DNA reader cache."));
-	const auto Count = Values.Num() / 3u;
-	return {Values.GetData() + 0 * Count, Count};
+	return Reader->getNeutralJointTranslationXs();
 }
 dna::ConstArrayView<float> RigLogicDNAReader::getNeutralJointTranslationYs() const
 {
-	CacheNeutralJointTranslations();
-	ensureMsgf(Values.Num() % 3 == 0, TEXT("Invalid neutral joint translations in DNA reader cache."));
-	const auto Count = Values.Num() / 3u;
-	return {Values.GetData() + 1 * Count, Count};
+	return Reader->getNeutralJointTranslationYs();
 }
 dna::ConstArrayView<float> RigLogicDNAReader::getNeutralJointTranslationZs() const
 {
-	CacheNeutralJointTranslations();
-	ensureMsgf(Values.Num() % 3 == 0, TEXT("Invalid neutral joint translations in DNA reader cache."));
-	const auto Count = Values.Num() / 3u;
-	return {Values.GetData() + 2 * Count, Count};
+	return Reader->getNeutralJointTranslationZs();
 }
 dna::Vector3 RigLogicDNAReader::getNeutralJointRotation(std::uint16_t index) const
 {
-	const auto Xs = getNeutralJointRotationXs();
-	const auto Ys = getNeutralJointRotationYs();
-	const auto Zs = getNeutralJointRotationZs();
-	return dna::Vector3{Xs[index], Ys[index], Zs[index]};
+	return Reader->getNeutralJointRotation(index);
 }
 dna::ConstArrayView<float> RigLogicDNAReader::getNeutralJointRotationXs() const
 {
-	CacheNeutralJointRotations();
-	ensureMsgf(Values.Num() % 3 == 0, TEXT("Invalid neutral joint rotations in DNA reader cache."));
-	const auto Count = Values.Num() / 3u;
-	return {Values.GetData() + 0 * Count, Count};
+	return Reader->getNeutralJointRotationXs();
 }
 dna::ConstArrayView<float> RigLogicDNAReader::getNeutralJointRotationYs() const
 {
-	CacheNeutralJointRotations();
-	ensureMsgf(Values.Num() % 3 == 0, TEXT("Invalid neutral joint rotations in DNA reader cache."));
-	const auto Count = Values.Num() / 3u;
-	return { Values.GetData() + 1 * Count, Count };
+	return Reader->getNeutralJointRotationYs();
 }
 dna::ConstArrayView<float> RigLogicDNAReader::getNeutralJointRotationZs() const
 {
-	CacheNeutralJointRotations();
-	ensureMsgf(Values.Num() % 3 == 0, TEXT("Invalid neutral joint rotations in DNA reader cache."));
-	const auto Count = Values.Num() / 3u;
-	return { Values.GetData() + 2 * Count, Count };
+	return Reader->getNeutralJointRotationZs();
 }
 
 // Behavior
@@ -301,8 +275,7 @@ dna::ConstArrayView<std::uint16_t> RigLogicDNAReader::getJointGroupOutputIndices
 }
 dna::ConstArrayView<float> RigLogicDNAReader::getJointGroupValues(std::uint16_t jointGroupIndex) const
 {
-	CacheJointGroup(jointGroupIndex);
-	return {Values.GetData(), static_cast<std::size_t>(Values.Num())};
+	return Reader->getJointGroupValues(jointGroupIndex);
 }
 dna::ConstArrayView<std::uint16_t> RigLogicDNAReader::getJointGroupJointIndices(std::uint16_t jointGroupIndex) const
 {
@@ -568,8 +541,7 @@ dna::ConstArrayView<std::uint16_t> RigLogicDNAReader::getRBFPoseAnimatedMapOutpu
 }
 dna::ConstArrayView<float> RigLogicDNAReader::getRBFPoseJointOutputValues(std::uint16_t poseIndex) const
 {
-	CacheRBFPoseJointOutputValues(poseIndex);
-	return {RBFValues.GetData(), static_cast<std::size_t>(RBFValues.Num())};
+	return Reader->getRBFPoseJointOutputValues(poseIndex);
 }
 float RigLogicDNAReader::getRBFPoseScale(std::uint16_t poseIndex) const
 {
@@ -621,8 +593,7 @@ dna::ConstArrayView<std::uint16_t> RigLogicDNAReader::getRBFSolverPoseIndices(st
 }
 dna::ConstArrayView<float> RigLogicDNAReader::getRBFSolverRawControlValues(std::uint16_t solverIndex) const
 {
-	CacheRBFSolverRawControlValues(solverIndex);
-	return {Values.GetData(), static_cast<std::size_t>(Values.Num())};
+	return Reader->getRBFSolverRawControlValues(solverIndex);
 }
 dna::RBFSolverType RigLogicDNAReader::getRBFSolverType(std::uint16_t solverIndex) const
 {
@@ -713,158 +684,76 @@ dna::ConstArrayView<float> RigLogicDNAReader::getSwingBlendWeights(std::uint16_t
 	return Reader->getSwingBlendWeights(swingIndex);
 }
 
+// MachineLearnedBehaviorExtReader methods
+uint16 RigLogicDNAReader::getMLTypeCount() const
+{
+	return Reader->getMLTypeCount();
+}
+
+uint16 RigLogicDNAReader::getMLOperationSetCount(uint16 mlTypeIndex) const
+{
+	return Reader->getMLOperationSetCount(mlTypeIndex);
+}
+
+uint16 RigLogicDNAReader::getMLOperationCount(uint16 mlTypeIndex, uint16 mlOperationSetIndex) const
+{
+	return Reader->getMLOperationCount(mlTypeIndex, mlOperationSetIndex);
+}
+
+dna::MachineLearnedBehaviorOperationType RigLogicDNAReader::getMLOperationType(uint16 mlTypeIndex, uint16 mlOperationSetIndex, uint16 mlOperationIndex) const
+{
+	return Reader->getMLOperationType(mlTypeIndex, mlOperationSetIndex, mlOperationIndex);
+}
+
+dna::ConstArrayView<uint32> RigLogicDNAReader::getMLOperationParameters(uint16 mlTypeIndex, uint16 mlOperationSetIndex, uint16 mlOperationIndex) const
+{
+	return Reader->getMLOperationParameters(mlTypeIndex, mlOperationSetIndex, mlOperationIndex);
+}
+
+dna::ConstArrayView<uint16> RigLogicDNAReader::getMLOperationDependencyOperationSetIndices(uint16 mlTypeIndex, uint16 mlOperationSetIndex, uint16 mlOperationIndex) const
+{
+	return Reader->getMLOperationDependencyOperationSetIndices(mlTypeIndex, mlOperationSetIndex, mlOperationIndex);
+}
+
+dna::ConstArrayView<uint16> RigLogicDNAReader::getMLOperationDependencyOperationIndices(uint16 mlTypeIndex, uint16 mlOperationSetIndex, uint16 mlOperationIndex) const
+{
+	return Reader->getMLOperationDependencyOperationIndices(mlTypeIndex, mlOperationSetIndex, mlOperationIndex);
+}
+
+uint16 RigLogicDNAReader::getMLOperationIndexListCount(uint16 mlTypeIndex, uint16 mlOperationSetIndex) const
+{
+	return Reader->getMLOperationIndexListCount(mlTypeIndex, mlOperationSetIndex);
+}
+
+dna::ConstArrayView<uint16> RigLogicDNAReader::getMLOperationIndicesForLOD(uint16 mlTypeIndex, uint16 mlOperationSetIndex, uint16 lod) const
+{
+	return Reader->getMLOperationIndicesForLOD(mlTypeIndex, mlOperationSetIndex, lod);
+}
+
+dna::ConstArrayView<uint16> RigLogicDNAReader::getMLJointsInputIndices() const
+{
+	return Reader->getMLJointsInputIndices();
+}
+
+dna::ConstArrayView<uint16> RigLogicDNAReader::getMLJointsOutputIndices() const
+{
+	return Reader->getMLJointsOutputIndices();
+}
+
+dna::ConstArrayView<uint16> RigLogicDNAReader::getMLJointsParameterKeys() const
+{
+	return Reader->getMLJointsParameterKeys();
+}
+
+dna::ConstArrayView<uint16> RigLogicDNAReader::getMLJointsParameterValues() const
+{
+	return Reader->getMLJointsParameterValues();
+}
+
 // Reader
 void RigLogicDNAReader::unload(dna::DataLayer Layer)
 {
 	ensureMsgf(false, TEXT("Assets are not unloadable"));
-}
-
-void RigLogicDNAReader::CacheNeutralJointTranslations() const
-{
-	if (Key == CachedDataKey::NeutralJointTranslations)
-	{
-		// Already cached
-		return;
-	}
-
-	const auto Xs = Reader->getNeutralJointTranslationXs();
-	const auto Ys = Reader->getNeutralJointTranslationYs();
-	const auto Zs = Reader->getNeutralJointTranslationZs();
-	Values.Reset(Xs.size() + Ys.size() + Zs.size());
-	Values.Append(Xs.data(), Xs.size());
-	Values.Append(Ys.data(), Ys.size());
-	Values.Append(Zs.data(), Zs.size());
-	for (std::size_t YIndex = Xs.size(); YIndex < (Xs.size() + Ys.size()); ++YIndex)
-	{
-		Values[YIndex] = -Values[YIndex];
-	}
-	Key = CachedDataKey::NeutralJointTranslations;
-}
-
-void RigLogicDNAReader::CacheNeutralJointRotations() const
-{
-	if (Key == CachedDataKey::NeutralJointRotations)
-	{
-		// Already cached
-		return;
-	}
-
-	const auto Xs = Reader->getNeutralJointRotationXs();
-	const auto Ys = Reader->getNeutralJointRotationYs();
-	const auto Zs = Reader->getNeutralJointRotationZs();
-	Values.Reset(Xs.size() + Ys.size() + Zs.size());
-	Values.Append(Xs.data(), Xs.size());
-	Values.Append(Ys.data(), Ys.size());
-	Values.Append(Zs.data(), Zs.size());
-	for (std::size_t XIndex = 0; XIndex < Xs.size(); ++XIndex)
-	{
-		Values[XIndex] = -Values[XIndex];
-	}
-	for (std::size_t ZIndex = (Xs.size() + Ys.size()); ZIndex < (Xs.size() + Ys.size() + Zs.size()); ++ZIndex)
-	{
-		Values[ZIndex] = -Values[ZIndex];
-	}
-	Key = CachedDataKey::NeutralJointRotations;
-}
-
-void RigLogicDNAReader::CacheJointGroup(std::uint16_t JointGroupIndex) const
-{
-	if ((Key == CachedDataKey::JointGroup) && (Id == JointGroupIndex))
-	{
-		// Already cached
-		return;
-	}
-
-	const auto InputIndices = Reader->getJointGroupInputIndices(JointGroupIndex);
-	const auto OutputIndices = Reader->getJointGroupOutputIndices(JointGroupIndex);
-	const auto ColCount = InputIndices.size();
-	const auto RowCount = OutputIndices.size();
-	const auto OriginalValues = Reader->getJointGroupValues(JointGroupIndex);
-
-	Values.Reset(OriginalValues.size());
-	Values.Append(OriginalValues.data(), OriginalValues.size());
-	for (std::size_t Row = 0; Row < RowCount; ++Row)
-	{
-		static constexpr auto JointAttrCount = 9;
-		const auto RelAttrIndex = OutputIndices[Row] % JointAttrCount;
-		// Translation Ys, Rotation Xs and Rotation Zs only need to be flipped
-		if ((RelAttrIndex == 1) || (RelAttrIndex == 3) || (RelAttrIndex == 5))
-		{
-			for (std::size_t Col = 0; Col < ColCount; ++Col)
-			{
-				Values[Row * ColCount + Col] = -Values[Row * ColCount + Col];
-			}
-		}
-	}
-
-	Key = CachedDataKey::JointGroup;
-	Id = JointGroupIndex;
-}
-
-void RigLogicDNAReader::CacheRBFPoseJointOutputValues(std::uint16_t PoseIndex) const
-{
-	if ((Key == CachedDataKey::RBFPoseJointOutputValues) && (Id == PoseIndex))
-	{
-		// Already cached
-		return;
-	}
-
-	const auto OutputIndices = Reader->getRBFPoseJointOutputIndices(PoseIndex);
-	const auto OriginalValues = Reader->getRBFPoseJointOutputValues(PoseIndex);
-	const auto RowCount = OutputIndices.size();
-	const auto ColCount = (RowCount == 0) ? 0 : OriginalValues.size() / RowCount;
-
-	RBFValues.Reset(OriginalValues.size());
-	RBFValues.Append(OriginalValues.data(), OriginalValues.size());
-	for (std::size_t Row = 0; Row < RowCount; ++Row)
-	{
-		static constexpr auto JointAttrCount = 9;
-		const auto RelAttrIndex = OutputIndices[Row] % JointAttrCount;
-		// Translation Ys, Rotation Xs and Rotation Zs only need to be flipped
-		if ((RelAttrIndex == 1) || (RelAttrIndex == 3) || (RelAttrIndex == 5))
-		{
-			for (std::size_t Col = 0; Col < ColCount; ++Col)
-			{
-				RBFValues[Row * ColCount + Col] = -RBFValues[Row * ColCount + Col];
-			}
-		}
-	}
-
-	Key = CachedDataKey::RBFPoseJointOutputValues;
-	Id = PoseIndex;
-}
-
-void RigLogicDNAReader::CacheRBFSolverRawControlValues(std::uint16_t SolverIndex) const
-{
-	if ((Key == CachedDataKey::RBFSolverRawControlValues) && (Id == SolverIndex))
-	{
-		// Already cached
-		return;
-	}
-
-	const auto SolverDistanceMethod = Reader->getRBFSolverDistanceMethod(SolverIndex);
-	const auto RawControlValues = Reader->getRBFSolverRawControlValues(SolverIndex);
-
-	Values.Reset(RawControlValues.size());
-	Values.Append(RawControlValues.data(), RawControlValues.size());
-	if (Values.Num() % 4 == 0)
-	{
-		for (std::size_t Offset = 0; Offset < Values.Num(); Offset += 4)
-		{
-			const tdm::fquat PoseRotationInDNASpace{Values[Offset + 0], Values[Offset + 1], Values[Offset + 2], Values[Offset + 3]};
-			const tdm::frad3 PoseRotationInDNASpaceEuler = PoseRotationInDNASpace.euler<tdm::rot_seq::zyx>();
-			// Flip sign on X and Z axes
-			const tdm::frad3 PoseRotationInUESpaceEuler{-PoseRotationInDNASpaceEuler[0], PoseRotationInDNASpaceEuler[1], -PoseRotationInDNASpaceEuler[2]};
-			const tdm::fquat PoseRotationInUESpace{PoseRotationInUESpaceEuler, tdm::rot_seq::zyx};
-			Values[Offset + 0] = PoseRotationInUESpace.x;
-			Values[Offset + 1] = PoseRotationInUESpace.y;
-			Values[Offset + 2] = PoseRotationInUESpace.z;
-			Values[Offset + 3] = PoseRotationInUESpace.w;
-		}
-	}
-
-	Key = CachedDataKey::RBFSolverRawControlValues;
-	Id = SolverIndex;
 }
 
 void RigLogicDNAReader::destroy(dna::Reader* Pointer)

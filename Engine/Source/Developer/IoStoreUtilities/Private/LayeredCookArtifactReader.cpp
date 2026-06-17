@@ -5,12 +5,12 @@
 #include "HAL/CriticalSection.h"
 #include "Misc/ScopeRWLock.h"
 
-void FLayeredCookArtifactReader::AddLayer(TSharedRef<ICookArtifactReader> InLayer)
+void FLayeredCookArtifactReader::AddLayer(TSharedRef<UE::Cook::ICookArtifactReader> InLayer)
 {
 	Layers.AddUnique(InLayer);
 }
 
-bool FLayeredCookArtifactReader::RemoveLayer(TSharedRef<ICookArtifactReader> InLayer)
+bool FLayeredCookArtifactReader::RemoveLayer(TSharedRef<UE::Cook::ICookArtifactReader> InLayer)
 {
 	return Layers.Remove(InLayer) > 0;
 }
@@ -22,7 +22,7 @@ void FLayeredCookArtifactReader::EmptyLayers()
 
 bool FLayeredCookArtifactReader::FileExists(const TCHAR* Filename)
 {
-	for (const TSharedRef<ICookArtifactReader>& Layer : Layers)
+	for (const TSharedRef<UE::Cook::ICookArtifactReader>& Layer : Layers)
 	{
 		if (Layer->FileExists(Filename))
 		{
@@ -34,7 +34,7 @@ bool FLayeredCookArtifactReader::FileExists(const TCHAR* Filename)
 
 int64 FLayeredCookArtifactReader::FileSize(const TCHAR* Filename)
 {
-	for (const TSharedRef<ICookArtifactReader>& Layer : Layers)
+	for (const TSharedRef<UE::Cook::ICookArtifactReader>& Layer : Layers)
 	{
 		int64 Size = Layer->FileSize(Filename);
 		if (Size >= 0)
@@ -48,7 +48,7 @@ int64 FLayeredCookArtifactReader::FileSize(const TCHAR* Filename)
 
 IFileHandle* FLayeredCookArtifactReader::OpenRead(const TCHAR* Filename)
 {
-	for (const TSharedRef<ICookArtifactReader>& Layer : Layers)
+	for (const TSharedRef<UE::Cook::ICookArtifactReader>& Layer : Layers)
 	{
 		if (IFileHandle* File = Layer->OpenRead(Filename))
 		{
@@ -90,7 +90,7 @@ bool FLayeredCookArtifactReader::IterateDirectory(const TCHAR* Directory, IPlatf
 	FMergingVisitor MergingVisitor(Entries);
 	bool bRetVal = false;
 
-	for (const TSharedRef<ICookArtifactReader>& Layer : Layers)
+	for (const TSharedRef<UE::Cook::ICookArtifactReader>& Layer : Layers)
 	{
 		bRetVal |= Layer->IterateDirectory(Directory, MergingVisitor);
 	}

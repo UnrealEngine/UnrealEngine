@@ -37,6 +37,47 @@ void SPropertyMenuAssetPicker::Construct( const FArguments& InArgs )
 	OnSet = InArgs._OnSet;
 	OnClose = InArgs._OnClose;
 
+	// Get initial view type
+	EAssetViewType::Type AssetViewType = EAssetViewType::List;
+	static const FName AssetViewTypeMetadata = TEXT("AssetViewInitialViewType");
+	if (PropertyHandle && PropertyHandle->HasMetaData(AssetViewTypeMetadata))
+	{
+		const int32 Value = PropertyHandle->GetIntMetaData(AssetViewTypeMetadata);
+		if (Value >= 0 && Value <= (EAssetViewType::Type::MAX - 1))
+		{
+			AssetViewType = static_cast<EAssetViewType::Type>(Value);
+		}
+	}
+
+	// Get initial thumbnail size
+	EThumbnailSize AssetThumbnailSize = EThumbnailSize::Medium;
+	static const FName AssetThumbnailSizeMetadata = TEXT("AssetViewInitialThumbnailSize");
+	if (PropertyHandle && PropertyHandle->HasMetaData(AssetThumbnailSizeMetadata))
+	{
+		const int32 Value = PropertyHandle->GetIntMetaData(AssetThumbnailSizeMetadata);
+		if (Value >= 0 && Value <= (static_cast<int32>(EThumbnailSize::MAX) - 1))
+		{
+			AssetThumbnailSize = static_cast<EThumbnailSize>(Value);
+		}
+	}
+
+	// Get initial thumbnail scale
+	TOptional<float> AssetThumbnailScale;
+	static const FName AssetThumbnailScaleMetadata = TEXT("AssetViewInitialThumbnailScale");
+	if (PropertyHandle && PropertyHandle->HasMetaData(AssetThumbnailScaleMetadata))
+	{
+		const int32 Value = PropertyHandle->GetFloatMetaData(AssetThumbnailScaleMetadata);
+		if (Value >= 0 && Value <= 1)
+		{
+			AssetThumbnailScale = Value;
+		}
+	}
+
+	// Get settings to load/save, use empty string to not use any settings
+	static const FName AssetViewSettingsNameMetadata = TEXT("AssetViewSettingsName");
+	const FString SaveSettingsName = PropertyHandle && PropertyHandle->HasMetaData(AssetViewSettingsNameMetadata) ? PropertyHandle->GetMetaData(AssetViewSettingsNameMetadata) : TEXT("AssetPropertyPicker");
+
+	// Get show flags
 	const bool bForceShowEngineContent = PropertyHandle ? PropertyHandle->HasMetaData(TEXT("ForceShowEngineContent")) : false;
 	const bool bForceShowPluginContent = PropertyHandle ? PropertyHandle->HasMetaData(TEXT("ForceShowPluginContent")) : false;
 
@@ -140,12 +181,17 @@ void SPropertyMenuAssetPicker::Construct( const FArguments& InArgs )
 		// Set a delegate for setting the asset from the picker via the keyboard
 		AssetPickerConfig.OnAssetEnterPressed = FOnAssetEnterPressed::CreateSP(this, &SPropertyMenuAssetPicker::OnAssetEnterPressed);
 		// Use the list view by default
-		AssetPickerConfig.InitialAssetViewType = EAssetViewType::List;
+		AssetPickerConfig.InitialAssetViewType = AssetViewType;
 		// TODO: Remove "PropertyEditorHelpers.h" include when IsNewStyleEnabled will be removed
 		if (UE::Editor::ContentBrowser::IsNewStyleEnabled())
 		{
 			// Use the medium size by default if the new style is enabled
-			AssetPickerConfig.InitialThumbnailSize = EThumbnailSize::Medium;
+			AssetPickerConfig.InitialThumbnailSize = AssetThumbnailSize;
+		}
+		// Set scale for thumbnail
+		if (AssetThumbnailScale.IsSet())
+		{
+			AssetPickerConfig.ThumbnailScale = AssetThumbnailScale.GetValue();
 		}
 		// The initial selection should be the current value
 		AssetPickerConfig.InitialAssetSelection = CurrentObject;
@@ -158,7 +204,7 @@ void SPropertyMenuAssetPicker::Construct( const FArguments& InArgs )
 		// Don't allow dragging
 		AssetPickerConfig.bAllowDragging = false;
 		// Save the settings into a special section for asset pickers for properties
-		AssetPickerConfig.SaveSettingsName = TEXT("AssetPropertyPicker");
+		AssetPickerConfig.SaveSettingsName = SaveSettingsName;
 		// Populate the referencing assets via property handle
 		AssetPickerConfig.PropertyHandle = PropertyHandle;
 		// Populate the additional referencing assets with the Owner asset data

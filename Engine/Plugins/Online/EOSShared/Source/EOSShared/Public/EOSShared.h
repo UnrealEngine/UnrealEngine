@@ -19,12 +19,12 @@
  */
 #if UE_WITH_EOS_SDK_APIVERSION_WARNINGS
 #define UE_EOS_CHECK_API_MISMATCH(Actual, Expected) \
-	struct PREPROCESSOR_JOIN(FEosApiMismatchMsg_, __LINE__) { \
-		[[deprecated(#Actual " updated from " #Expected " to " PREPROCESSOR_TO_STRING(Actual) ", behaviour/params may have changed")]] \
+	struct UE_JOIN(FEosApiMismatchMsg_, __LINE__) { \
+		[[deprecated(#Actual " updated from " #Expected " to " UE_STRINGIZE(Actual) ", behaviour/params may have changed")]] \
 		static constexpr int condition(TStaticDeprecateExpression<true>) { return 1; } \
 		static constexpr int condition(TStaticDeprecateExpression<false>) { return 1; } \
 	}; \
-	enum class PREPROCESSOR_JOIN(EEosApiMismatchMsg_, __LINE__) { Value = PREPROCESSOR_JOIN(FEosApiMismatchMsg_, __LINE__)::condition(TStaticDeprecateExpression<Actual != Expected>()) }
+	enum class UE_JOIN(EEosApiMismatchMsg_, __LINE__) { Value = UE_JOIN(FEosApiMismatchMsg_, __LINE__)::condition(TStaticDeprecateExpression<Actual != Expected>()) }
 #else
 #define UE_EOS_CHECK_API_MISMATCH(Actual, Expected)
 #endif
@@ -44,6 +44,10 @@
 #define WITH_EOS_RTC WITH_EOS_SDK && (EOS_MAJOR_VERSION >= 1 && EOS_MINOR_VERSION >= 13)
 #endif
 
+#ifndef WITH_EOS_P2P
+#define WITH_EOS_P2P WITH_EOS_SDK
+#endif
+
 #define EOS_ENUM_FORWARD_DECL(name) enum class name : int32_t;
 EOS_ENUM_FORWARD_DECL(EOS_EApplicationStatus);
 EOS_ENUM_FORWARD_DECL(EOS_EAuthScopeFlags);
@@ -59,6 +63,7 @@ EOS_ENUM_FORWARD_DECL(EOS_UI_EInputStateButtonFlags);
 #undef EOS_ENUM_FORWARD_DECL
 
 #define EOS_STRUCT_FORWARD_DECL(name) extern "C" typedef struct _tag ## name name;
+EOS_STRUCT_FORWARD_DECL(EOS_UserInfo);
 EOS_STRUCT_FORWARD_DECL(EOS_UserInfo_BestDisplayName);
 EOS_STRUCT_FORWARD_DECL(EOS_RTC_Option);
 #undef EOS_STRUCT_FORWARD_DECL
@@ -107,6 +112,8 @@ EOSSHARED_API EOS_OnlinePlatformType EOSOnlinePlatformTypeFromString(const FStri
 
 /** Extracts the display name FString from a EOS_UserInfo_BestDisplayName using the following logic: Nickname > DisplayNameSanitized > DisplayName */
 EOSSHARED_API FString GetBestDisplayNameStr(const EOS_UserInfo_BestDisplayName& BestDisplayName);
+/** Extracts the display name FString from a EOS_UserInfo using the following logic: Nickname > DisplayNameSanitized > DisplayName */
+EOSSHARED_API FString GetUserInfoDisplayNameStr(const EOS_UserInfo& UserInfo);
 
 EOSSHARED_API FString LexToString(const EOS_RTC_Option& Option);
 

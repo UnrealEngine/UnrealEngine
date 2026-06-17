@@ -138,7 +138,7 @@ public:
 			if (CompressedLength < 0)
 			{
 				const char* ErrorStr = opus_strerror(CompressedLength);
-				UE_LOG(LogAudio, Warning, TEXT("Failed to encode: [%d] %s"), CompressedLength, ANSI_TO_TCHAR(ErrorStr));
+				UE_LOGF(LogAudio, Warning, "Failed to encode: [%d] %ls", CompressedLength, ANSI_TO_TCHAR(ErrorStr));
 
 				Destroy(Encoder);
 
@@ -319,7 +319,7 @@ public:
 			if (CompressedLength < 0)
 			{
 				const char* ErrorStr = opus_strerror(CompressedLength);
-				UE_LOG(LogAudio, Warning, TEXT("Failed to encode: [%d] %s"), CompressedLength, ANSI_TO_TCHAR(ErrorStr));
+				UE_LOGF(LogAudio, Warning, "Failed to encode: [%d] %ls", CompressedLength, ANSI_TO_TCHAR(ErrorStr));
 
 				Destroy(Encoder);
 

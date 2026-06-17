@@ -7,7 +7,6 @@
 #include "Services/NetworkPredictionService_Finalize.inl"
 #include "Services/NetworkPredictionService_Input.inl"
 #include "Services/NetworkPredictionService_Interpolate.inl"
-#include "Services/NetworkPredictionService_Physics.inl"
 #include "Services/NetworkPredictionService_Rollback.inl"
 #include "Services/NetworkPredictionService_ServerRPC.inl"
 
@@ -36,7 +35,7 @@ static int32 FixStep = 0;
 static FAutoConsoleVariableRef CVarFixStepMS(TEXT("parametricmover.FixStep"),
 	DrawDebugDefaultLifeTime, TEXT("If > 0, will use fix step"), ECVF_Default);
 
-static float ErrorTolerance = 0.1;
+static float ErrorTolerance = 0.1f;
 static FAutoConsoleVariableRef CVarErrorTolerance(TEXT("parametricmover.ErrorTolerance"),
 	ErrorTolerance, TEXT("Error tolerance for reconcile"), ECVF_Default);
 
@@ -121,7 +120,7 @@ void FParametricMovementSimulation::SimulationTick(const FNetSimTimeStep& TimeSt
 	{
 		FTransform ActualTransform = GetUpdateComponentTransform();
 		FVector ActualDelta = NewTransform.GetLocation() - ActualTransform.GetLocation();
-		UE_LOG(LogParametricMovement, Warning, TEXT("Blocking hit occurred when trying to move parametric mover. ActualDelta: %s"), *ActualDelta.ToString());
+		UE_LOGF(LogParametricMovement, Warning, "Blocking hit occurred when trying to move parametric mover. ActualDelta: %ls", *ActualDelta.ToString());
 	}
 }
 

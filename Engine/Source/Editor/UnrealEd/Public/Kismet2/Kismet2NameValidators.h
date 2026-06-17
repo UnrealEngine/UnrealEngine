@@ -46,7 +46,7 @@ enum class EValidatorResult
 class INameValidatorInterface
 {
 public:
-	virtual ~INameValidatorInterface() {}
+	virtual ~INameValidatorInterface() = default;
 
 	/** @return true if FName is valid, false otherwise */
 	virtual EValidatorResult IsValid (const FName& Name, bool bOriginal = false) = 0;
@@ -84,7 +84,7 @@ class FKismetNameValidator : public INameValidatorInterface
 {
 public:
 	UNREALED_API FKismetNameValidator(const class UBlueprint* Blueprint, FName InExistingName = NAME_None, const UStruct* InScope = nullptr);
-	~FKismetNameValidator() {}
+	~FKismetNameValidator() = default;
 
 	/** Return the name validator maximum string length */
 	static UNREALED_API int32 GetMaximumNameLength();

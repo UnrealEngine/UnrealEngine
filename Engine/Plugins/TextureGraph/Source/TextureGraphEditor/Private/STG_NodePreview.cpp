@@ -4,6 +4,7 @@
 
 #include "CanvasItem.h"
 #include "CanvasTypes.h"
+#include "EditorModeManager.h"
 #include "SImageViewport.h"
 #include "Texture2DPreview.h"
 #include "TextureResource.h"
@@ -232,17 +233,17 @@ UTexture* FNodeViewer::GetTextureFromBuffer(const DeviceBufferPtr& Buffer) const
 			}
 			else
 			{
-				UE_LOG(LogTemp, Warning, TEXT("Texture is not a UTexture2D | UTextureRenderTarget2D."));
+				UE_LOGF(LogTemp, Warning, "Texture is not a UTexture2D | UTextureRenderTarget2D.");
 			}
 		}
 		else
 		{
-			UE_LOG(LogTemp, Warning, TEXT("Buffer is not an FXBuffer."));
+			UE_LOGF(LogTemp, Warning, "Buffer is not an FXBuffer.");
 		}
 	}
 	else
 	{
-		UE_LOG(LogTemp, Warning, TEXT("BlobTexture failed to find the buffer."));
+		UE_LOGF(LogTemp, Warning, "BlobTexture failed to find the buffer.");
 	}
 
 	return OutTexture;
@@ -327,6 +328,17 @@ void STG_NodePreviewWidget::Construct(const FArguments& InArgs)
 		UE::ImageWidgets::SImageViewport::FStatusBarExtender>();
 	StatusBarExtender->AddExtension("StatusBarLeft", EExtensionHook::After, CommandList,
 	                                UE::ImageWidgets::SImageViewport::FStatusBarExtender::FDelegate::CreateSP(this, &STG_NodePreviewWidget::AddFormatLabel));
+
+	if (Viewport)
+	{
+		if (const TSharedPtr<FEditorViewportClient>& ViewportClient = Viewport->GetViewportClient())
+		{
+			if (FEditorModeTools* const ModeTools = ViewportClient->GetModeTools())
+			{
+				ModeTools->SetSupportsViewportITF(false);
+			}
+		}
+	}
 
 	ChildSlot
 		.VAlign(VAlign_Fill)

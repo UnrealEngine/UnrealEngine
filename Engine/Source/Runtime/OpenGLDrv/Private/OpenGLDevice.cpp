@@ -27,9 +27,13 @@
 #include "HardwareInfo.h"
 #include "OpenGLProgramBinaryFileCache.h"
 
+#if PLATFORM_WINDOWS
+#include "HAL/Platform.h"
+#endif
+
 #if PLATFORM_ANDROID
 #include "Android/AndroidJniBitmapRendererLegacy.h"
-extern bool AndroidThunkCpp_IsOculusMobileApplication();
+extern bool AndroidThunkCpp_IsXRImmersiveHMDApplication();
 #endif
 
 #ifndef GL_STEREO
@@ -92,12 +96,7 @@ extern void BeginFrame_VertexBufferCleanup();
 
 void FOpenGLDynamicRHI::RHIEndFrame(const FRHIEndFrameArgs& Args)
 {
-#if RHI_NEW_GPU_PROFILER
 	Profiler.EndFrame(Args);
-#else
-	GPUProfilingData->EndFrame();
-#endif
-
 	KickHint.Reset();
 
 #if PLATFORM_ANDROID //adding #if since not sure if this is required for any other platform.
@@ -106,10 +105,6 @@ void FOpenGLDynamicRHI::RHIEndFrame(const FRHIEndFrameArgs& Args)
 
 	BeginFrame_UniformBufferPoolCleanup();
 	BeginFrame_VertexBufferCleanup();
-
-#if (RHI_NEW_GPU_PROFILER == 0)
-	GPUProfilingData->BeginFrame();
-#endif
 }
 
 #if PLATFORM_ANDROID
@@ -602,11 +597,11 @@ void InitDebugContext()
 
 	if (!bDebugOutputInitialized)
 	{
-		UE_LOG(LogRHI,Warning,TEXT("OpenGL debug output extension not supported!"));
+		UE_LOGF(LogRHI,Warning,"OpenGL debug output extension not supported!");
 	}
 	else
 	{
-		UE_LOG(LogRHI, Log, TEXT("OpenGL debug output extension enabled!"));
+		UE_LOGF(LogRHI, Log, "OpenGL debug output extension enabled!");
 	}
 
 	// this is to suppress feeding back of the debug markers and groups to the log, since those originate in the app anyways...
@@ -619,7 +614,7 @@ void InitDebugContext()
 #ifdef GL_KHR_debug
 		glDebugMessageControlARB(GL_DEBUG_SOURCE_API_ARB, GL_DEBUG_TYPE_OTHER_ARB, GL_DEBUG_SEVERITY_NOTIFICATION, 0, NULL, GL_FALSE);
 #endif
-		UE_LOG(LogRHI,Verbose,TEXT("disabling reporting back of debug groups and markers to the OpenGL debug output callback"));
+		UE_LOGF(LogRHI,Verbose,"disabling reporting back of debug groups and markers to the OpenGL debug output callback");
 	}
 #elif ENABLE_OPENGL_DEBUG_GROUPS && !defined(GL_ARB_debug_output) && defined(GL_KHR_debug) && GL_KHR_debug
 	if(glDebugMessageControlKHR)
@@ -647,7 +642,7 @@ void InitDebugContext()
 			glDebugMessageControlKHR(GL_DONT_CARE, GL_DEBUG_TYPE_PERFORMANCE_KHR, GL_DONT_CARE, 0, NULL, GL_FALSE);
 		}
 		
-		UE_LOG(LogRHI,Verbose,TEXT("disabling reporting back of debug groups and markers to the OpenGL debug output callback"));
+		UE_LOGF(LogRHI,Verbose,"disabling reporting back of debug groups and markers to the OpenGL debug output callback");
 	}
 #endif
 }
@@ -677,7 +672,7 @@ void ApplyExtensionsOverrides(FString& ExtensionsString)
 			ExtName.TrimStartAndEndInline();
 			if (ExtensionsString.ReplaceInline(*ExtName, TEXT("")) > 0)
 			{
-				UE_LOG(LogRHI, Log, TEXT("Stripped extension: %s"), *ExtName);
+				UE_LOGF(LogRHI, Log, "Stripped extension: %ls", *ExtName);
 			}
 		}
 	}
@@ -695,7 +690,7 @@ void ApplyExtensionsOverrides(FString& ExtensionsString)
 			{
 				ExtensionsString.Append(TEXT(" ")); // extensions delimiter
 				ExtensionsString.Append(ExtName);
-				UE_LOG(LogRHI, Log, TEXT("Added extension: %s"), *ExtName);
+				UE_LOGF(LogRHI, Log, "Added extension: %ls", *ExtName);
 			}
 		}
 	}
@@ -721,7 +716,7 @@ static void InitRHICapabilitiesForGL()
 #else
 	#define LOG_GL_STRING(StringEnum) UE_LOG(LogRHI, Log, TEXT("  " #StringEnum ": %s"), ANSI_TO_TCHAR((const ANSICHAR*)glGetString(StringEnum)))
 #endif
-	UE_LOG(LogRHI, Log, TEXT("Initializing OpenGL RHI"));
+	UE_LOGF(LogRHI, Log, "Initializing OpenGL RHI");
 	LOG_GL_STRING(GL_VENDOR);
 	LOG_GL_STRING(GL_RENDERER);
 	LOG_GL_STRING(GL_VERSION);
@@ -755,12 +750,12 @@ static void InitRHICapabilitiesForGL()
 #endif
 
 		// Log supported GL extensions
-		UE_LOG(LogRHI, Log, TEXT("OpenGL Extensions:"));
+		UE_LOGF(LogRHI, Log, "OpenGL Extensions:");
 		TArray<FString> GLExtensionArray;
 		ExtensionsString.ParseIntoArray(GLExtensionArray, TEXT(" "), true);
 		for (int ExtIndex = 0; ExtIndex < GLExtensionArray.Num(); ExtIndex++)
 		{
-			UE_LOG(LogRHI, Log, TEXT("  %s"), *GLExtensionArray[ExtIndex]);
+			UE_LOGF(LogRHI, Log, "  %ls", *GLExtensionArray[ExtIndex]);
 		}
 
 		ApplyExtensionsOverrides(ExtensionsString);
@@ -769,8 +764,7 @@ static void InitRHICapabilitiesForGL()
 	}
 
 #if PLATFORM_WINDOWS
-	#pragma warning(push)
-	#pragma warning(disable:4191)
+	PRAGMA_DISABLE_CAST_FUNCTION_TYPE_MISMATCH_WARNINGS
 	if (!bWindowsSwapControlExtensionPresent)
 	{
 		// Disable warning C4191: 'type cast' : unsafe conversion from 'PROC' to 'XXX' while getting GL entry points.
@@ -787,7 +781,7 @@ static void InitRHICapabilitiesForGL()
 	{
 		wglSwapIntervalEXT_ProcAddress = (PFNWGLSWAPINTERVALEXTPROC) wglGetProcAddress("wglSwapIntervalEXT");
 	}
-	#pragma warning(pop)
+	PRAGMA_ENABLE_CAST_FUNCTION_TYPE_MISMATCH_WARNINGS
 #endif
 
 	// Set debug flag if context was setup with debugging
@@ -867,7 +861,7 @@ static void InitRHICapabilitiesForGL()
 	// Check compressed texture formats.
 	bool bSupportsCompressedTextures = true;
 	{
-		FString CompressedFormatsString = TEXT("  GL_COMPRESSED_TEXTURE_FORMATS:");
+		FString CompressedFormatsString = "  GL_COMPRESSED_TEXTURE_FORMATS:";
 		TArray<GLint> CompressedFormats;
 		GLint NumCompressedFormats = 0;
 		glGetIntegerv(GL_NUM_COMPRESSED_TEXTURE_FORMATS, &NumCompressedFormats);
@@ -913,9 +907,9 @@ static void InitRHICapabilitiesForGL()
 	GetFeatureLevelName(GMaxRHIFeatureLevel, FeatureLevelName);
 	FString ShaderPlatformName = LegacyShaderPlatformToShaderFormat(GMaxRHIShaderPlatform).ToString();
 
-	UE_LOG(LogRHI, Log, TEXT("OpenGL MajorVersion = %d, MinorVersion = %d, ShaderPlatform = %s, FeatureLevel = %s"), MajorVersion, MinorVersion, *ShaderPlatformName, *FeatureLevelName);
+	UE_LOGF(LogRHI, Log, "OpenGL MajorVersion = %d, MinorVersion = %d, ShaderPlatform = %ls, FeatureLevel = %ls", MajorVersion, MinorVersion, *ShaderPlatformName, *FeatureLevelName);
 #if PLATFORM_ANDROID
-	UE_LOG(LogRHI, Log, TEXT("PLATFORM_ANDROID"));
+	UE_LOGF(LogRHI, Log, "PLATFORM_ANDROID");
 #endif
 
 	GMaxTextureSamplers = Value_GL_MAX_TEXTURE_IMAGE_UNITS;
@@ -1208,7 +1202,7 @@ FOpenGLDynamicRHI::FOpenGLDynamicRHI()
 		if (CVar)
 		{
 #if PLATFORM_ANDROID
-			if(!AndroidThunkCpp_IsOculusMobileApplication())
+			if(!AndroidThunkCpp_IsXRImmersiveHMDApplication())
 #endif
 			{
 				CVar->Set(false);
@@ -1235,7 +1229,7 @@ FOpenGLDynamicRHI::FOpenGLDynamicRHI()
 			if (DriverVersion < 415)
 			{
 				CVar->Set(false);
-				UE_LOG(LogRHI, Log, TEXT("GPU particles are disabled on this device because the driver version %d is less than 415"), DriverVersion);
+				UE_LOGF(LogRHI, Log, "GPU particles are disabled on this device because the driver version %d is less than 415", DriverVersion);
 			}
 		}
 	}
@@ -1252,10 +1246,6 @@ FOpenGLDynamicRHI::FOpenGLDynamicRHI()
 
 	PrivateOpenGLDevicePtr = this;
 	GlobalUniformBuffers.AddZeroed(FUniformBufferStaticSlotRegistry::Get().GetSlotCount());
-
-#if RHI_NEW_GPU_PROFILER == 0
-	GPUProfilingData.Emplace();
-#endif
 }
 
 extern void DestroyShadersAndPrograms();
@@ -1273,7 +1263,7 @@ static bool VerifyCompiledShader(GLuint Shader, const ANSICHAR* GlslCode, bool I
 #if DEBUG_GL_SHADERS
 		if (GlslCode)
 		{
-			UE_LOG(LogRHI, Warning, TEXT("Shader:\n%s"), ANSI_TO_TCHAR(GlslCode));
+			UE_LOGF(LogRHI, Warning, "Shader:\n%ls", ANSI_TO_TCHAR(GlslCode));
 
 			const ANSICHAR *Temp = GlslCode;
 
@@ -1282,12 +1272,12 @@ static bool VerifyCompiledShader(GLuint Shader, const ANSICHAR* GlslCode, bool I
 				FString Converted = ANSI_TO_TCHAR(Temp);
 				Converted = Converted.LeftChop(256);
 
-				UE_LOG(LogRHI, Display, TEXT("%s"), *Converted);
+				UE_LOGF(LogRHI, Display, "%ls", *Converted);
 				Temp += Converted.Len();
 			}
 		}
 #endif
-		UE_LOG(LogRHI, Warning, TEXT("Failed to compile shader."));
+		UE_LOGF(LogRHI, Warning, "Failed to compile shader.");
 
 		return false;
 	}
@@ -1327,7 +1317,7 @@ void FOpenGLDynamicRHI::Init()
 			// Truncate GTexturePoolSize to MB (but still counted in bytes)
 			GTexturePoolSize = int64(FGenericPlatformMath::TruncToInt(PoolSize / 1024.0f / 1024.0f)) * 1024 * 1024;
 
-			UE_LOG(LogRHI, Log, TEXT("Texture pool is %llu MB (%d%% of %llu MB)"),
+			UE_LOGF(LogRHI, Log, "Texture pool is %llu MB (%d%% of %llu MB)",
 				GTexturePoolSize / 1024 / 1024,
 				GPoolSizeVRAMPercentage,
 				GOpenGLTotalGraphicsMemory / 1024 / 1024);
@@ -1339,7 +1329,7 @@ void FOpenGLDynamicRHI::Init()
 	static const auto CVarStreamingTexturePoolSize = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.Streaming.PoolSize"));
 	GTexturePoolSize = (int64)CVarStreamingTexturePoolSize->GetValueOnAnyThread() * 1024 * 1024;
 
-	UE_LOG(LogRHI,Log,TEXT("Texture pool is %llu MB (of %llu MB total graphics mem)"),
+	UE_LOGF(LogRHI,Log,"Texture pool is %llu MB (of %llu MB total graphics mem)",
 			GTexturePoolSize / 1024 / 1024,
 			FOpenGL::GetVideoMemorySize());
 
@@ -1348,9 +1338,7 @@ void FOpenGLDynamicRHI::Init()
 	// Flush here since we might be switching to a different context/thread for rendering
 	FOpenGL::Flush();
 
-#if RHI_NEW_GPU_PROFILER
 	Profiler.Setup();
-#endif
 
 	FHardwareInfo::RegisterHardwareInfo( NAME_RHI, TEXT( "OpenGL" ) );
 
@@ -1362,9 +1350,7 @@ void FOpenGLDynamicRHI::Shutdown()
 {
 	check(IsInGameThread() && IsInRenderingThread()); // require that the render thread has been shut down
 
-#if RHI_NEW_GPU_PROFILER
 	Profiler.Shutdown();
-#endif
 	Cleanup();
 
 	FOpenGLRenderQuery::Cleanup();
@@ -1383,10 +1369,6 @@ void FOpenGLDynamicRHI::Cleanup()
 
 		// Reset the RHI initialized flag.
 		GIsRHIInitialized = false;
-
-#if (RHI_NEW_GPU_PROFILER == 0)
-		GPUProfilingData->Cleanup();
-#endif
 
 		// Ask all initialized FRenderResources to release their RHI resources.
 		FRenderResource::ReleaseRHIForAllResources();
@@ -1415,11 +1397,6 @@ void FOpenGLDynamicRHI::Cleanup()
 	ContextState.CleanupResources();
 }
 
-void FOpenGLDynamicRHI::RHIFlushResources()
-{
-	PlatformFlushIfNeeded();
-}
-
 void FOpenGLDynamicRHI::RHIAcquireThreadOwnership()
 {
 	PlatformRenderingContextSetup(PlatformDevice);
@@ -1435,11 +1412,6 @@ void FOpenGLDynamicRHI::RHIReleaseThreadOwnership()
 void* FOpenGLDynamicRHI::RHIGetNativeDevice()
 {
 	return PlatformDevice;
-}
-
-void* FOpenGLDynamicRHI::RHIGetNativeInstance()
-{
-	return nullptr;
 }
 
 void FOpenGLDynamicRHI::SetCustomPresent(FRHICustomPresent* InCustomPresent)
@@ -1458,8 +1430,6 @@ bool FOpenGLDynamicRHIModule::IsSupported()
 {
 	return true;
 }
-
-#if RHI_NEW_GPU_PROFILER
 
 FOpenGLRenderQuery* FOpenGLProfiler::GetQuery()
 {
@@ -1503,7 +1473,7 @@ void FOpenGLProfiler::Setup()
 
 	if (!FOpenGL::SupportsDisjointTimeQueries())
 	{
-		UE_LOG(LogOpenGL, Warning, TEXT("OpenGL RHI profiler not supported."));
+		UE_LOGF(LogOpenGL, Warning, "OpenGL RHI profiler not supported.");
 	}
 	else
 	{
@@ -1542,11 +1512,11 @@ void FOpenGLProfiler::Setup()
 
 		if (bEnabled)
 		{
-			UE_LOG(LogOpenGL, Display, TEXT("OpenGL RHI profiler detected reliable timestamps. GPU profiler is enabled. GPU clock: 0x%llx, CPU Clock: 0x%llx"), GPU, CPU);
+			UE_LOGF(LogOpenGL, Display, "OpenGL RHI profiler detected reliable timestamps. GPU profiler is enabled. GPU clock: 0x%llx, CPU Clock: 0x%llx", GPU, CPU);
 		}
 		else
 		{
-			UE_LOG(LogOpenGL, Warning, TEXT("OpenGL RHI profiler detected unreliable timestamps. GPU profiler is disabled. GPU clock: 0x%llx, CPU Clock: 0x%llx"), GPU, CPU);
+			UE_LOGF(LogOpenGL, Warning, "OpenGL RHI profiler detected unreliable timestamps. GPU profiler is disabled. GPU clock: 0x%llx, CPU Clock: 0x%llx", GPU, CPU);
 		}
 	}
 
@@ -1574,7 +1544,7 @@ void FOpenGLProfiler::Shutdown()
 	FOpenGLRenderQuery::PollQueryResults();
 }
 
-void FOpenGLProfiler::EndFrame(FDynamicRHI::FRHIEndFrameArgs const& Args)
+void FOpenGLProfiler::EndFrame(FRHIEndFrameArgs const& Args)
 {
 	if (bEnabled)
 	{
@@ -1594,13 +1564,10 @@ void FOpenGLProfiler::EndFrame(FDynamicRHI::FRHIEndFrameArgs const& Args)
 	TUniquePtr<FFrame> NewFrame = MakeUnique<FFrame>(*this);
 
 	// Insert frame boundary
-	Current->FrameBoundaryEvent = &EmplaceEvent<UE::RHI::GPUProfiler::FEvent::FFrameBoundary>(NewFrame->Calibration.CPUTimestamp, Args.FrameNumber
-#if WITH_RHI_BREADCRUMBS
-		, Args.GPUBreadcrumbs[ERHIPipeline::Graphics]
-#endif
-#if STATS
-		, Args.StatsFrame
-#endif
+	Current->FrameBoundaryEvent = &EmplaceEvent<UE::RHI::GPUProfiler::FEvent::FFrameBoundary>(
+		ERHIPipeline::Graphics,
+		Args,
+		NewFrame->Calibration.CPUTimestamp
 	);
 
 	Pending.Enqueue(MoveTemp(Current));
@@ -1666,5 +1633,3 @@ uint64 FOpenGLProfiler::ResolveQuery(uint64 Value, uint64* Target, bool bDisjoin
 		return CPUDelta + Frame->Calibration.CPUTimestamp;
 	}
 }
-
-#endif // RHI_NEW_GPU_PROFILER

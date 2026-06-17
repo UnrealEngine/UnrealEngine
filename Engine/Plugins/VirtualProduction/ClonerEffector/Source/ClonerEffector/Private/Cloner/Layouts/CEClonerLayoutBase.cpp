@@ -7,16 +7,30 @@
 #include "Cloner/CEClonerComponent.h"
 #include "Cloner/Extensions/CEClonerExtensionBase.h"
 #include "Cloner/Logs/CEClonerLogs.h"
+#include "DataInterface/NiagaraDataInterfaceArrayMesh.h"
 #include "Engine/Level.h"
 #include "Engine/World.h"
 #include "Misc/Guid.h"
 #include "Misc/PackageName.h"
 #include "NiagaraEmitter.h"
+#include "NiagaraFunctionLibrary.h"
 #include "NiagaraMeshRendererProperties.h"
 #include "NiagaraSystem.h"
 #include "Subsystems/CEClonerSubsystem.h"
 #include "UObject/Package.h"
 #include "UObject/UObjectGlobals.h"
+
+namespace UE::ClonerEffector::Private
+{
+#if WITH_EDITOR
+	TAutoConsoleVariable<bool> CVarUpdateSystemAfterLoad(
+		TEXT("ClonerEffector.UpdateSystemAfterLoad"),
+		false,
+		TEXT("Calls UpdateSystemAfterLoad() on a Cloner Layout's PostLoad, so that this is done in loading time instead of activation time.\n")
+		TEXT("Only relevant for -game instances (in editor builds).\n")
+		TEXT("Non-editor builds do not require this as they already call this in the system PostLoad."));
+#endif
+}
 
 bool UCEClonerLayoutBase::IsLayoutValid() const
 {
@@ -25,15 +39,18 @@ bool UCEClonerLayoutBase::IsLayoutValid() const
 		return false;
 	}
 
-	// Get the template niagara asset
-	const UNiagaraSystem* TemplateNiagaraSystem = LoadObject<UNiagaraSystem>(nullptr, *LayoutAssetPath);
+	UCEClonerSubsystem* const ClonerSubsystem = UCEClonerSubsystem::Get();
+	if (!ClonerSubsystem)
+	{
+		return false;
+	}
 
-	// Get the base niagara asset
-	const UNiagaraSystem* BaseNiagaraSystem = LoadObject<UNiagaraSystem>(nullptr, LayoutBaseAssetPath);
+	const UNiagaraSystem* const TemplateNiagaraSystem = ClonerSubsystem->FindOrLoadTemplateNiagaraSystem(this);
+	const UNiagaraSystem* const BaseNiagaraSystem = ClonerSubsystem->FindOrLoadBaseNiagaraSystem();
 
 	if (!TemplateNiagaraSystem || !BaseNiagaraSystem)
 	{
-		UE_LOG(LogCECloner, Warning, TEXT("Cloner layout %s : Template system (%s) or base system (%s) is invalid"), *LayoutName.ToString(), *LayoutAssetPath, LayoutBaseAssetPath);
+		UE_LOGF(LogCECloner, Warning, "Cloner layout %ls : Template system (%ls) or base system (%ls) is invalid", *LayoutName.ToString(), *LayoutAssetPath, LayoutBaseAssetPath);
 		return false;
 	}
 
@@ -52,7 +69,7 @@ bool UCEClonerLayoutBase::IsLayoutValid() const
 			if (!TemplateSystemParameters.Contains(SystemParameter))
 			{
 				bIsSystemBasedOnBaseAsset = false;
-				UE_LOG(LogCECloner, Warning, TEXT("Cloner layout %s : Template system (%s) missing parameter (%s) from base system (%s)"), *LayoutName.ToString(), *LayoutAssetPath, *SystemParameter.ToString(), LayoutBaseAssetPath);
+				UE_LOGF(LogCECloner, Warning, "Cloner layout %ls : Template system (%ls) missing parameter (%ls) from base system (%ls)", *LayoutName.ToString(), *LayoutAssetPath, *SystemParameter.ToString(), LayoutBaseAssetPath);
 				break;
 			}
 		}
@@ -60,7 +77,7 @@ bool UCEClonerLayoutBase::IsLayoutValid() const
 
 	if (!bIsSystemBasedOnBaseAsset)
 	{
-		UE_LOG(LogCECloner, Warning, TEXT("Cloner layout %s : Template system (%s) is not based off base system (%s)"), *LayoutName.ToString(), *LayoutAssetPath, LayoutBaseAssetPath);
+		UE_LOGF(LogCECloner, Warning, "Cloner layout %ls : Template system (%ls) is not based off base system (%ls)", *LayoutName.ToString(), *LayoutAssetPath, LayoutBaseAssetPath);
 	}
 #if WITH_EDITOR
 	else
@@ -69,11 +86,11 @@ bool UCEClonerLayoutBase::IsLayoutValid() const
 
 		if (LayoutSystemHash.IsEmpty())
 		{
-			UE_LOG(LogCECloner, Warning, TEXT("Cloner layout %s : Template system (%s) hash could not be calculated"), *LayoutName.ToString(), *LayoutAssetPath);
+			UE_LOGF(LogCECloner, Warning, "Cloner layout %ls : Template system (%ls) hash could not be calculated", *LayoutName.ToString(), *LayoutAssetPath);
 			return false;
 		}
 
-		UE_LOG(LogCECloner, Verbose, TEXT("Cloner layout %s : Template system (%s) hash is %s"), *LayoutName.ToString(), *LayoutAssetPath, *LayoutSystemHash);
+		UE_LOGF(LogCECloner, Verbose, "Cloner layout %ls : Template system (%ls) hash is %ls", *LayoutName.ToString(), *LayoutAssetPath, *LayoutSystemHash);
 	}
 #endif
 
@@ -103,7 +120,7 @@ void UCEClonerLayoutBase::LoadLayout()
 	{
 		if (IsSystemHashMatching())
 		{
-			UE_LOG(LogCECloner, Verbose, TEXT("%s : Cloner layout %s using cached system %s"), *GetClonerActor()->GetActorNameOrLabel(), *LayoutName.ToString(), *CachedSystemHash)
+			UE_LOGF(LogCECloner, Verbose, "%ls : Cloner layout %ls using cached system %ls", *GetClonerActor()->GetActorNameOrLabel(), *LayoutName.ToString(), *CachedSystemHash)
 
 			CacheMeshRenderer();
 			OnSystemLoaded();
@@ -115,7 +132,7 @@ void UCEClonerLayoutBase::LoadLayout()
 		LayoutHash = GetLayoutHash();
 #endif
 
-		UE_LOG(LogCECloner, Warning, TEXT("%s : Cloner layout %s skipping cached system %s due to hash mismatch %s"), *GetClonerActor()->GetActorNameOrLabel(), *LayoutName.ToString(), *CachedSystemHash, *LayoutHash)
+		UE_LOGF(LogCECloner, Warning, "%ls : Cloner layout %ls skipping cached system %ls due to hash mismatch %ls", *GetClonerActor()->GetActorNameOrLabel(), *LayoutName.ToString(), *CachedSystemHash, *LayoutHash)
 
 		NiagaraSystem->MarkAsGarbage();
 		NiagaraSystem = nullptr;
@@ -161,7 +178,7 @@ void UCEClonerLayoutBase::LoadLayout()
 	FPackagePath::TryFromPackageName(TEXT("/Game/Temp/") + GetLayoutName().ToString() + TEXT("_") + FGuid::NewGuid().ToString(), CustomPackagePath);
 	CustomPackagePath.SetHeaderExtension(EPackageExtension::Asset);
 
-	UE_LOG(LogCECloner, Verbose, TEXT("%s : Cloner layout load requested %s - Template system %s - Package %s"), *GetClonerActor()->GetActorNameOrLabel(), *LayoutName.ToString(), *LayoutAssetPath, *CustomPackagePath.GetPackageFName().ToString())
+	UE_LOGF(LogCECloner, Verbose, "%ls : Cloner layout load requested %ls - Template system %ls - Package %ls", *GetClonerActor()->GetActorNameOrLabel(), *LayoutName.ToString(), *LayoutAssetPath, *CustomPackagePath.GetPackageFName().ToString())
 
 	FLoadPackageAsyncOptionalParams Params;
 	Params.PackagePriority = INT32_MAX;
@@ -187,17 +204,26 @@ bool UCEClonerLayoutBase::UnloadLayout()
 		return false;
 	}
 
+	if (UCEClonerComponent* const ClonerComponent = GetClonerComponent())
+	{
+		const UNiagaraDataInterfaceArrayMesh* const MeshArrayDI = UE::ClonerEffector::FindMeshArrayDataInterface(ClonerComponent);
+		// Avoid redundant operation if MeshData is already empty.
+		if (MeshArrayDI && !MeshArrayDI->MeshData.IsEmpty())
+		{
+			UNiagaraDataInterfaceArrayMesh::SetNiagaraArrayMesh(ClonerComponent, UE::ClonerEffector::MeshArrayName, {});
+		}
+	}
+
+	// Clear the meshes as the mesh array DI is going to be used. This should be always empty for new systems, but old systems could have lingering meshes here.
 	MeshRenderer->Meshes.Empty();
 #if WITH_EDITOR
-	MeshRenderer->OnMeshChanged();
-	MeshRenderer->OnChanged().Broadcast();
 	NiagaraSystem->KillAllActiveCompilations();
 #endif
 	NiagaraSystem->RemoveFromRoot();
 
 	MeshRenderer = nullptr;
 
-	UE_LOG(LogCECloner, Verbose, TEXT("%s : Cloner layout unloaded %s"), *GetClonerActor()->GetActorNameOrLabel(), *LayoutName.ToString())
+	UE_LOGF(LogCECloner, Verbose, "%ls : Cloner layout unloaded %ls", *GetClonerActor()->GetActorNameOrLabel(), *LayoutName.ToString())
 
 	OnLayoutUnloaded();
 
@@ -238,7 +264,7 @@ bool UCEClonerLayoutBase::ActivateLayout()
 
 	ClonerComponent->SetAsset(NiagaraSystem);
 
-	UE_LOG(LogCECloner, Verbose, TEXT("%s : Cloner layout activated %s"), *GetClonerActor()->GetActorNameOrLabel(), *LayoutName.ToString())
+	UE_LOGF(LogCECloner, Verbose, "%ls : Cloner layout activated %ls", *GetClonerActor()->GetActorNameOrLabel(), *LayoutName.ToString())
 
 	OnLayoutActive();
 
@@ -266,7 +292,7 @@ bool UCEClonerLayoutBase::DeactivateLayout()
 	NiagaraSystem->KillAllActiveCompilations();
 #endif
 
-	UE_LOG(LogCECloner, Verbose, TEXT("%s : Cloner layout deactivated %s"), *GetClonerActor()->GetActorNameOrLabel(), *LayoutName.ToString())
+	UE_LOGF(LogCECloner, Verbose, "%ls : Cloner layout deactivated %ls", *GetClonerActor()->GetActorNameOrLabel(), *LayoutName.ToString())
 
 	OnLayoutInactive();
 
@@ -333,6 +359,15 @@ void UCEClonerLayoutBase::PostLoad()
 		// so look for it in outer chain otherwise it will trigger a world GC leak when switching level
 		CleanOwnedSystem();
 	}
+
+#if WITH_EDITOR
+	if (NiagaraSystem && !GIsEditor && UE::ClonerEffector::Private::CVarUpdateSystemAfterLoad.GetValueOnAnyThread())
+	{
+		// This is done in loading time to not pay this cost in activation time
+		// This is already called in UNiagaraSystem::PostLoad in non-editor builds.
+		NiagaraSystem->UpdateSystemAfterLoad();
+	}
+#endif
 }
 
 #if WITH_EDITOR
@@ -360,7 +395,7 @@ void UCEClonerLayoutBase::OnSystemPackageLoaded(const FName& InName, UPackage* I
 		NiagaraSystem->RemoveFromRoot();
 		NiagaraSystem->ClearFlags(RF_Standalone | RF_Public | RF_Transient | RF_Transactional);
 
-		constexpr ERenameFlags RenameFlags = REN_NonTransactional | REN_DontCreateRedirectors;
+		constexpr ERenameFlags RenameFlags = REN_NonTransactional | REN_DontCreateRedirectors | REN_AllowPackageLinkerMismatch;
 		if (NiagaraSystem->Rename(nullptr, this, RenameFlags))
 		{
 #if WITH_EDITOR
@@ -381,13 +416,13 @@ void UCEClonerLayoutBase::OnSystemLoaded()
 
 	if (bLayoutLoaded)
 	{
-		UE_LOG(LogCECloner, Verbose, TEXT("%s : Cloner layout loaded %s - Template system %s"), *GetClonerActor()->GetActorNameOrLabel(), *LayoutName.ToString(), *LayoutAssetPath)
+		UE_LOGF(LogCECloner, Verbose, "%ls : Cloner layout loaded %ls - Template system %ls", *GetClonerActor()->GetActorNameOrLabel(), *LayoutName.ToString(), *LayoutAssetPath)
 
 		OnLayoutLoaded();
 	}
 	else
 	{
-		UE_LOG(LogCECloner, Warning, TEXT("%s : Cloner layout load failed %s - Template system %s"), *GetClonerActor()->GetActorNameOrLabel(), *LayoutName.ToString(), *LayoutAssetPath)
+		UE_LOGF(LogCECloner, Warning, "%ls : Cloner layout load failed %ls - Template system %ls", *GetClonerActor()->GetActorNameOrLabel(), *LayoutName.ToString(), *LayoutAssetPath)
 	}
 
 	OnClonerLayoutLoadedDelegate.Broadcast(this, bLayoutLoaded);
@@ -409,13 +444,7 @@ void UCEClonerLayoutBase::CacheMeshRenderer()
 			{
 				if (UNiagaraMeshRendererProperties* EmitterMeshRenderer = Cast<UNiagaraMeshRendererProperties>(EmitterRenderer))
 				{
-					EmitterMeshRenderer->Meshes.Empty();
-#if WITH_EDITOR
-					EmitterMeshRenderer->OnMeshChanged();
-#endif
-
 					MeshRenderer = EmitterMeshRenderer;
-
 					return;
 				}
 			}
@@ -464,7 +493,7 @@ void UCEClonerLayoutBase::OnLevelCleanup()
 {
 	if (IsLayoutLoaded())
 	{
-		UE_LOG(LogCECloner, Log, TEXT("%s : Cloner layout cleanup %s"), *GetClonerActor()->GetActorNameOrLabel(), *LayoutName.ToString())
+		UE_LOGF(LogCECloner, Verbose, "%ls : Cloner layout cleanup %ls", *GetClonerActor()->GetActorNameOrLabel(), *LayoutName.ToString())
 
 		DeactivateLayout();
 
@@ -477,13 +506,13 @@ void UCEClonerLayoutBase::OnLevelCleanup()
 void UCEClonerLayoutBase::CleanOwnedSystem() const
 {
 	TArray<UObject*> OwnedObjects;
-	GetObjectsWithOuter(this, OwnedObjects, false);
+	GetObjectsWithOuter(this, OwnedObjects, EGetObjectsFlags::None);
 
 	for (UObject* OwnedObject : OwnedObjects)
 	{
 		if (OwnedObject && OwnedObject->IsA<UNiagaraSystem>())
 		{
-			UE_LOG(LogCECloner, Warning, TEXT("%s : Cloner layout %s cleaning owned system %s"), *GetClonerActor()->GetActorNameOrLabel(), *LayoutName.ToString(), *OwnedObject->GetName())
+			UE_LOGF(LogCECloner, Warning, "%ls : Cloner layout %ls cleaning owned system %ls", *GetClonerActor()->GetActorNameOrLabel(), *LayoutName.ToString(), *OwnedObject->GetName())
 			OwnedObject->MarkAsGarbage();
 		}
 	}
@@ -493,15 +522,18 @@ void UCEClonerLayoutBase::CleanOwnedSystem() const
 FString UCEClonerLayoutBase::GetLayoutHash() const
 {
 	FString LayoutHash;
-	
-	if (const UNiagaraSystem* TemplateNiagaraSystem = LoadObject<UNiagaraSystem>(nullptr, *LayoutAssetPath))
+
+	if (UCEClonerSubsystem* const ClonerSubsystem = UCEClonerSubsystem::Get())
 	{
-		if (UPackage* Package = TemplateNiagaraSystem->GetPackage())
-		{ 
-			BytesToHex(Package->GetSavedHash().GetBytes(), sizeof(FIoHash::ByteArray), LayoutHash);
+		if (const UNiagaraSystem* const TemplateNiagaraSystem = ClonerSubsystem->FindOrLoadTemplateNiagaraSystem(this))
+		{
+			if (UPackage* Package = TemplateNiagaraSystem->GetPackage())
+			{ 
+				BytesToHex(Package->GetSavedHash().GetBytes(), sizeof(FIoHash::ByteArray), LayoutHash);
+			}
 		}
 	}
-	
+
 	return LayoutHash;
 }
 #endif

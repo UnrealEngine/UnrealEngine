@@ -176,17 +176,20 @@ static dtReal getHeightFromDMesh(const dtMeshTile* tile, int polyIdx, dtReal* po
 	for (int j = 0; j < pd->triCount; ++j)
 	{
 		const unsigned char* t = &tile->detailTris[(pd->triBase+j)*4];
+		dtReal vBuf[3][3]; //@UE
 		const dtReal* v[3];
 		for (int k = 0; k < 3; ++k)
 		{
 			if (t[k] < poly->vertCount)
-				v[k] = &tile->verts[poly->verts[t[k]]*3];
+				tile->verts[poly->verts[t[k]]].toWorld(tile->header->bmin, vBuf[k]); //@UE
 			else
-				v[k] = &tile->detailVerts[(pd->vertBase+(t[k]-poly->vertCount))*3];
+				tile->detailVerts[pd->vertBase+(t[k]-poly->vertCount)].toWorld(tile->header->bmin, vBuf[k]); //@UE
+
+			v[k] = vBuf[k]; //@UE
 		}
 		dtReal h;
 		if (dtClosestHeightPointTriangle(pos, v[0], v[1], v[2], h))
-		{			
+		{
 			return h;
 		}
 	}
@@ -205,15 +208,14 @@ inline int computeTileHash(int x, int y, const int mask)
 //@UE BEGIN
 enum ELinkAllocationType
 {
-	// allocated in linksFreeList from dtMeshTile (detour)
+	// allocated in linksFreeList from dtMeshTile (detour) first, then to dynamic array
 	CREATE_LINK_PREALLOCATED,
-	// offmesh links will be added in dynamic array (unreal specific)
+	// offmesh links are added in a dynamic array (sharing the space with extra reallocated links) 
 	CREATE_LINK_DYNAMIC_OFFMESH,
 #if WITH_NAVMESH_CLUSTER_LINKS
 	CREATE_LINK_DYNAMIC_CLUSTER,
-#endif // WITH_NAVMESH_SEGMENT_LINKS
+#endif // WITH_NAVMESH_CLUSTER_LINKS
 };
-//@UE END
 
 inline unsigned int allocLink(dtMeshTile* tile, char LinkAllocMode)
 {
@@ -221,29 +223,53 @@ inline unsigned int allocLink(dtMeshTile* tile, char LinkAllocMode)
 
 	if (LinkAllocMode == CREATE_LINK_PREALLOCATED)
 	{
+		// Preallocated links: prefer base pool, fall back to dynamic if exhausted
 		if (tile->linksFreeList != DT_NULL_LINK)
 		{
 			newLink = tile->linksFreeList;
 			tile->linksFreeList = tile->links[newLink].next;
 		}
+		else
+		{
+			// Base pool exhausted - fall back to secondary storage
+			if (tile->dynamicFreeList == DT_NULL_LINK)
+			{
+				// No free secondary links, grow the array
+				dtLink emptyLink;
+				memset(&emptyLink, 0, sizeof(dtLink));
+				emptyLink.next = DT_NULL_LINK;
+
+				tile->dynamicFreeList = tile->dynamicLinks.size();
+				tile->dynamicLinks.push(emptyLink);
+			}
+
+			newLink = tile->dynamicFreeList;
+			tile->dynamicFreeList = tile->dynamicLinks[newLink].next;
+
+			// Offset into secondary range
+			newLink += tile->header->maxLinkCount;
+		}
 	}
-//@UE BEGIN: offmesh links will be added in dynamic array. 
-	// Both Point to Point (stock detour) and Segment to Segment (unreal)
+	// Off-mesh links use secondary storage to preserve base pool for internal/external links
 	else if (LinkAllocMode == CREATE_LINK_DYNAMIC_OFFMESH)
 	{
-		if (tile->dynamicFreeListO == DT_NULL_LINK)
+		// Allocate from secondary storage only (never consume base pool)
+		// This ensures internal/external links (PREALLOCATED) get base pool priority
+		if (tile->dynamicFreeList == DT_NULL_LINK)
 		{
+			// No free secondary links, grow the array
 			dtLink emptyLink;
 			memset(&emptyLink, 0, sizeof(dtLink));
 			emptyLink.next = DT_NULL_LINK;
 
-			tile->dynamicFreeListO = tile->dynamicLinksO.size();
-			tile->dynamicLinksO.push(emptyLink);		
+			tile->dynamicFreeList = tile->dynamicLinks.size();
+			tile->dynamicLinks.push(emptyLink);
 		}
 
-		newLink = tile->dynamicFreeListO;
-		tile->dynamicFreeListO = tile->dynamicLinksO[newLink].next;
+		newLink = tile->dynamicFreeList;
+		tile->dynamicFreeList = tile->dynamicLinks[newLink].next;
 
+		// Offset into secondary range
 		newLink += tile->header->maxLinkCount;
 	}
 #if WITH_NAVMESH_CLUSTER_LINKS
@@ -287,8 +313,8 @@ inline void freeLink(dtMeshTile* tile, unsigned int link)
 	else if (link < firstClusterLinkIdx)
 	{
 		const unsigned int linkIdx = link - tile->header->maxLinkCount;
-		tile->dynamicLinksO[linkIdx].next = tile->dynamicFreeListO;
-		tile->dynamicFreeListO = linkIdx;
+		tile->dynamicLinks[linkIdx].next = tile->dynamicFreeList;	//@UE
+		tile->dynamicFreeList = linkIdx;							//@UE
 	}
 #if WITH_NAVMESH_CLUSTER_LINKS
 	else
@@ -322,7 +348,7 @@ void dtFreeNavMesh(dtNavMesh* navmesh)
 //@UE BEGIN
 void dtFreeNavMeshTileRuntimeData(dtMeshTile* tile)
 {
-	tile->dynamicLinksO.~dtChunkArray();
+	tile->dynamicLinks.~dtChunkArray();	//@UE
 #if WITH_NAVMESH_CLUSTER_LINKS
 	tile->dynamicLinksC.~dtChunkArray();
 #endif // WITH_NAVMESH_CLUSTER_LINKS
@@ -391,17 +417,32 @@ static bool isPolyIntersectingSegment(const dtMeshTile* tile, int polyIdx,
 	const dtReal* spos, const dtReal* epos, dtReal& tmin, dtReal& tmax)
 {
 	dtPoly* poly = &tile->polys[polyIdx];
+
+	// Convert segment to local space instead of converting all vertices to world.
+	dtReal sposLocal[3], eposLocal[3]; //@UE
+	sposLocal[0] = spos[0] - tile->header->bmin[0]; //@UE
+	sposLocal[1] = spos[1] - tile->header->bmin[1]; //@UE
+	sposLocal[2] = spos[2] - tile->header->bmin[2]; //@UE
+	eposLocal[0] = epos[0] - tile->header->bmin[0]; //@UE
+	eposLocal[1] = epos[1] - tile->header->bmin[1]; //@UE
+	eposLocal[2] = epos[2] - tile->header->bmin[2]; //@UE
+
 	dtReal verts[DT_VERTS_PER_POLYGON*3];
 	for (int i = 0; i < poly->vertCount; i++)
-		dtVcopy(&verts[i*3], &tile->verts[poly->verts[i]*3]);
+	{
+		const dtTileVert& v = tile->verts[poly->verts[i]]; //@UE
+		verts[i*3 + 0] = (dtReal)v.x; //@UE
+		verts[i*3 + 1] = (dtReal)v.y; //@UE
+		verts[i*3 + 2] = (dtReal)v.z; //@UE
+	}
 
 	int smin, smax;
-	return dtIntersectSegmentPoly2D(spos, epos, verts, poly->vertCount, tmin, tmax, smin, smax);
+	return dtIntersectSegmentPoly2D(sposLocal, eposLocal, verts, poly->vertCount, tmin, tmax, smin, smax); //@UE
 }
 
 static void addSegmentIntersections(const dtOffMeshSegmentIntersection* isec, dtOffMeshSegmentIntersection* list, int& nlist)
 {
-	UE_LOG(LogSegmentLink, Log, TEXT("         %hs"), __FUNCTION__);
+	UE_LOGF(LogSegmentLink, Log, "         %s", __FUNCTION__);
 	
 	int minIdx = -1;
 	int maxIdx = -1;
@@ -417,21 +458,21 @@ static void addSegmentIntersections(const dtOffMeshSegmentIntersection* isec, dt
 	// min = overwrite if exists or add new one
 	if (minIdx < 0)
 	{
-		UE_LOG(LogSegmentLink, Log, TEXT("            %hs minIdx=%i, add seg intersection, tile (%i,%i,%i), poly %i, %f"),
+		UE_LOGF(LogSegmentLink, Log, "            %s minIdx=%i, add seg intersection, tile (%i,%i,%i), poly %i, %f",
 			__FUNCTION__, minIdx, isec[0].tile->header->x, isec[0].tile->header->y, isec[0].tile->header->layer, isec[0].poly, isec[0].t);
 		list[nlist] = isec[0];
 		nlist++;
 	}
 	else
 	{
-		UE_LOG(LogSegmentLink, Log, TEXT("            %hs override"), __FUNCTION__);
+		UE_LOGF(LogSegmentLink, Log, "            %s override", __FUNCTION__);
 		list[minIdx] = isec[0];
 	}
 
 	// max = skip if exists or add new one
 	if (maxIdx < 0 && nlist < DT_MAX_OFFMESH_SEGMENT_POINTS)
 	{
-		UE_LOG(LogSegmentLink, Log, TEXT("            %hs maxIdx=%i, add seg intersection, tile (%i,%i,%i), poly %i, %f"),
+		UE_LOGF(LogSegmentLink, Log, "            %s maxIdx=%i, add seg intersection, tile (%i,%i,%i), poly %i, %f",
 			__FUNCTION__, maxIdx, isec[1].tile->header->x, isec[1].tile->header->y, isec[1].tile->header->layer, isec[1].poly, isec[1].t);
 		list[nlist] = isec[1];
 		nlist++;
@@ -452,7 +493,7 @@ static void gatherSegmentIntersections(dtMeshTile* tile,
 {
 	// get all polys intersecting with segment
 	
-	UE_LOG(LogSegmentLink, Log, TEXT("      %hs for (%i,%i,%i) segment: start (%0.2f, %0.2f, %0.2f) end (%0.2f, %0.2f, %0.2f)"),
+	UE_LOGF(LogSegmentLink, Log, "      %s for (%i,%i,%i) segment: start (%0.2f, %0.2f, %0.2f) end (%0.2f, %0.2f, %0.2f)",
 		__FUNCTION__, tile->header->x, tile->header->y, tile->header->layer,
 		spos[0], spos[1], spos[2], epos[0], epos[1], epos[2]);
 
@@ -476,13 +517,19 @@ static void gatherSegmentIntersections(dtMeshTile* tile,
 	for (int i = 0; i < tile->header->offMeshBase; i++)
 	{
 		dtPoly* poly = &tile->polys[i];
-		dtVcopy(bmin, &tile->verts[poly->verts[0]*3]);
-		dtVcopy(bmax, &tile->verts[poly->verts[0]*3]);
+
+		//@UE BEGIN
+		dtReal vtmp[3];
+		tile->verts[poly->verts[0]].toWorld(tile->header->bmin, vtmp);
+		dtVcopy(bmin, vtmp);
+		dtVcopy(bmax, vtmp);
 		for (int j = 1; j < poly->vertCount; j++)
 		{
-			dtVmin(bmin, &tile->verts[poly->verts[j]*3]);
-			dtVmax(bmax, &tile->verts[poly->verts[j]*3]);
+			tile->verts[poly->verts[j]].toWorld(tile->header->bmin, vtmp);
+			dtVmin(bmin, vtmp);
+			dtVmax(bmax, vtmp);
 		}
+		//@UE END
 
 		// use simple AABB overlap test first
 		if (dtOverlapBounds(segBoundsMin, segBoundsMax, bmin, bmax))
@@ -511,7 +558,7 @@ static dtOffMeshSegmentData* initSegmentIntersection(const dtNavMesh& navMesh, d
 	if (segs == nullptr)
 		return nullptr;
 
-	UE_LOG(LogSegmentLink, Log, TEXT("   %hs for tile (%i,%i,%i)"), __FUNCTION__, tile->header->x, tile->header->y, tile->header->layer);
+	UE_LOGF(LogSegmentLink, Log, "   %s for tile (%i,%i,%i)", __FUNCTION__, tile->header->x, tile->header->y, tile->header->layer);
 	
 	memset(segs, 0, sizeof(dtOffMeshSegmentData)*segCount);
 	for (int i = 0; i < segCount; i++)
@@ -711,7 +758,7 @@ static void createSegmentParts(const dtMeshTile* tile, const dtOffMeshSegmentDat
 	if (segData.listA.npoints <= 0 && segData.listB.npoints <= 0)
 		return;
 
-	UE_LOG(LogSegmentLink, Log, TEXT("   %hs (%i,%i,%i)"), __FUNCTION__, tile->header->x, tile->header->y, tile->header->layer);
+	UE_LOGF(LogSegmentLink, Log, "   %s (%i,%i,%i)", __FUNCTION__, tile->header->x, tile->header->y, tile->header->layer);
 	
 	// Create dtOffMeshSegmentIntersectionLinkPair list.
 	const int maxLinkPairs = DT_MAX_OFFMESH_SEGMENT_POINTS - 1;
@@ -726,7 +773,7 @@ static void createSegmentParts(const dtMeshTile* tile, const dtOffMeshSegmentDat
 		return;
 	}
 
-	UE_LOG(LogSegmentLink, Log, TEXT("   %hs %i nlinkPairs"), __FUNCTION__, nlinkPairs);
+	UE_LOGF(LogSegmentLink, Log, "   %s %i nlinkPairs", __FUNCTION__, nlinkPairs);
 
 	qsort(linkPairs, nlinkPairs, sizeof(dtOffMeshSegmentIntersectionLinkPair), segmentIntersectionLinkPairSorter);
 
@@ -755,7 +802,7 @@ static void createSegmentParts(const dtMeshTile* tile, const dtOffMeshSegmentDat
 
 			nparts++;
 			
-			UE_LOG(LogSegmentLink, Log, TEXT("   %hs seg part %i created tA: %f, %f, tb: %f, %f, tileA (%i,%i,%i), tileB (%i,%i,%i), tile=%p, tileA=%p, tileB=%p"),
+			UE_LOGF(LogSegmentLink, Log, "   %s seg part %i created tA: %f, %f, tb: %f, %f, tileA (%i,%i,%i), tileB (%i,%i,%i), tile=%p, tileA=%p, tileB=%p",
 				__FUNCTION__, nparts,
 				part.tA0, part.tA1,
 				part.tB0, part.tB1,
@@ -795,7 +842,7 @@ static void createSegmentParts(const dtMeshTile* tile, const dtOffMeshSegmentDat
 
 	nverts = (nPos + nPosB) * 2;
 	
-	UE_LOG(LogSegmentLink, Log, TEXT("   %hs %i nparts created"), __FUNCTION__, nparts);
+	UE_LOGF(LogSegmentLink, Log, "   %s %i nparts created", __FUNCTION__, nparts);
 }
 
 static void createSegmentPolys(dtNavMesh* nav, dtMeshTile* tile, dtOffMeshSegmentConnection* con,
@@ -814,11 +861,22 @@ static void createSegmentPolys(dtNavMesh* nav, dtMeshTile* tile, dtOffMeshSegmen
 	{
 		dtOffMeshSegmentPart* it = &parts[i];
 
+		//@UE BEGIN
 		// add verts
-		dtVmad(&tile->verts[(vertBase+it->vA0)*3], con->startA, lenA, it->tA0);
-		dtVmad(&tile->verts[(vertBase+it->vA1)*3], con->startA, lenA, it->tA1);
-		dtVmad(&tile->verts[(vertBase+it->vB0)*3], con->startB, lenB, it->tB0);
-		dtVmad(&tile->verts[(vertBase+it->vB1)*3], con->startB, lenB, it->tB1);
+		dtReal wp[3];
+
+		dtVmad(wp, con->startA, lenA, it->tA0);
+		tile->verts[vertBase+it->vA0].setFromWorld(tile->header->bmin, wp);
+
+		dtVmad(wp, con->startA, lenA, it->tA1);
+		tile->verts[vertBase+it->vA1].setFromWorld(tile->header->bmin, wp);
+
+		dtVmad(wp, con->startB, lenB, it->tB0);
+		tile->verts[vertBase+it->vB0].setFromWorld(tile->header->bmin, wp);
+
+		dtVmad(wp, con->startB, lenB, it->tB1);
+		tile->verts[vertBase+it->vB1].setFromWorld(tile->header->bmin, wp);
+		//@UE END
 
 		// add poly
 		dtPoly* poly = &tile->polys[polyBase + i];
@@ -844,7 +902,7 @@ static void createSegmentLinks(dtNavMesh* nav, dtOffMeshSegmentData* seg, dtMesh
 	if (seg == nullptr)
 		return;
 
-	UE_LOG(LogSegmentLink, Log, TEXT("%hs (%i,%i,%i)"), __FUNCTION__, tile->header->x, tile->header->y, tile->header->layer);
+	UE_LOGF(LogSegmentLink, Log, "%s (%i,%i,%i)", __FUNCTION__, tile->header->x, tile->header->y, tile->header->layer);
 
 	unsigned short vertBase = tile->header->offMeshSegVertBase;
 	int polyBase = tile->header->offMeshSegPolyBase;
@@ -921,6 +979,7 @@ dtNavMesh::dtNavMesh() :
 {
 	memset(&m_params, 0, sizeof(dtNavMeshParams));
 	memset(m_areaCostOrder, 0, sizeof(m_areaCostOrder));
+	m_bDeferOffMeshLinking = false;
 	m_orig[0] = 0;
 	m_orig[1] = 0;
 	m_orig[2] = 0;
@@ -1071,14 +1130,16 @@ int dtNavMesh::findConnectingPolys(const dtReal* va, const dtReal* vb,
 			// Skip edges which do not point to the right side.
 			if (poly->neis[j] != m) continue;
 
-			const dtReal* vc = &tile->verts[poly->verts[j] * 3];
+			dtReal vc[3]; //@UE
+			tile->verts[poly->verts[j]].toWorld(tile->header->bmin, vc); //@UE
 			const dtReal bpos = getSlabCoord(vc, side);
 
 			// Segments are not close enough.
 			if (dtAbs(apos - bpos) > 0.01f)
 				continue;
 
-			const dtReal* vd = &tile->verts[poly->verts[(j + 1) % nv] * 3];
+			dtReal vd[3]; //@UE
+			tile->verts[poly->verts[(j + 1) % nv]].toWorld(tile->header->bmin, vd); //@UE
 
 			// Check if the segments touch.
 			calcSlabEndPoints(vc, vd, bmin, bmax, side);
@@ -1176,8 +1237,6 @@ void dtNavMesh::connectExtLinks(dtMeshTile* tile, dtMeshTile* target, int side, 
 		dtPoly* poly = &tile->polys[i];
 
 		// Create new links.
-//		unsigned short m = DT_EXT_LINK | (unsigned short)side;
-		
 		const int nv = poly->vertCount;
 		for (int j = 0; j < nv; ++j)
 		{
@@ -1190,8 +1249,9 @@ void dtNavMesh::connectExtLinks(dtMeshTile* tile, dtMeshTile* target, int side, 
 				continue;
 			
 			// Create new links
-			const dtReal* va = &tile->verts[poly->verts[j]*3];
-			const dtReal* vb = &tile->verts[poly->verts[(j+1) % nv]*3];
+			dtReal va[3], vb[3]; //@UE
+			tile->verts[poly->verts[j]].toWorld(tile->header->bmin, va); //@UE
+			tile->verts[poly->verts[(j+1) % nv]].toWorld(tile->header->bmin, vb); //@UE
 
 			// reset array before using
 			cons.resize(0);
@@ -1203,12 +1263,12 @@ void dtNavMesh::connectExtLinks(dtMeshTile* tile, dtMeshTile* target, int side, 
 				unsigned int idx = allocLink(tile, CREATE_LINK_PREALLOCATED);
 				if (idx != DT_NULL_LINK)
 				{
-					dtLink* link = &tile->links[idx];
-					link->ref = NeiData.ref;
-					link->edge = (unsigned char)j;
-					link->side = (unsigned char)dir;
-					
-					link->next = poly->firstLink;
+					dtLink& link = getLink(tile, idx);	//@UE
+					link.ref = NeiData.ref;				//@UE
+					link.edge = (unsigned char)j;		//@UE
+					link.side = (unsigned char)dir;		//@UE
+
+					link.next = poly->firstLink;		//@UE
 					poly->firstLink = idx;
 
 					// Compress portal limits to a byte value.
@@ -1218,8 +1278,8 @@ void dtNavMesh::connectExtLinks(dtMeshTile* tile, dtMeshTile* target, int side, 
 						dtReal tmax = (NeiData.max-va[2]) / (vb[2]-va[2]);
 						if (tmin > tmax)
 							dtSwap(tmin,tmax);
-						link->bmin = (unsigned char)(dtClamp(tmin, 0.0f, 1.0f)*255.0f);
-						link->bmax = (unsigned char)(dtClamp(tmax, 0.0f, 1.0f)*255.0f);
+						link.bmin = (unsigned char)(dtClamp(tmin, 0.0f, 1.0f)*255.0f);	//@UE
+						link.bmax = (unsigned char)(dtClamp(tmax, 0.0f, 1.0f)*255.0f);	//@UE
 					}
 					else if (dir == 2 || dir == 6)
 					{
@@ -1227,8 +1287,8 @@ void dtNavMesh::connectExtLinks(dtMeshTile* tile, dtMeshTile* target, int side, 
 						dtReal tmax = (NeiData.max-va[0]) / (vb[0]-va[0]);
 						if (tmin > tmax)
 							dtSwap(tmin,tmax);
-						link->bmin = (unsigned char)(dtClamp(tmin, 0.0f, 1.0f)*255.0f);
-						link->bmax = (unsigned char)(dtClamp(tmax, 0.0f, 1.0f)*255.0f);
+						link.bmin = (unsigned char)(dtClamp(tmin, 0.0f, 1.0f)*255.0f);	//@UE
+						link.bmax = (unsigned char)(dtClamp(tmax, 0.0f, 1.0f)*255.0f);	//@UE
 					}
 				}
 
@@ -1323,35 +1383,43 @@ void dtNavMesh::connectExtOffMeshLinks(dtMeshTile* tile, dtMeshTile* target, int
 		// Avoid linking back into the same ground poly
 		if (!ref || (targetLandPoly == ref))
 			continue;
-		// Make sure the location is on current mesh.
-		dtReal* v = &target->verts[targetPoly->verts[1]*3];
-		dtVcopy(v, nearestPt);
-		
-		unsigned char linkSide = oppositeSide | DT_LINK_FLAG_OFFMESH_CON | biDirFlag;
+
+		// For reversed links, the landing vertex is verts[0] instead of verts[1].
+		const bool bReversed = targetCon->getIsReversed();
+		const int landingVertIdx = bReversed ? 0 : 1;
+		target->verts[targetPoly->verts[landingVertIdx]].setFromWorld(target->header->bmin, nearestPt); //@UE
+
+		// Link off-mesh connection to landing poly.
+		// For reversed links, this is the backtracker direction.
+		unsigned char fwdLinkSide = oppositeSide | DT_LINK_FLAG_OFFMESH_CON | biDirFlag;
 		if (tile != target)
 		{
-			linkSide &= ~DT_CONNECTION_INTERNAL;
+			fwdLinkSide &= ~DT_CONNECTION_INTERNAL;
+		}
+		if (bReversed && biDirFlag == 0)
+		{
+			fwdLinkSide |= DT_LINK_FLAG_OFFMESH_CON_BACKTRACKER;
 		}
 
 		// Link off-mesh connection to target poly.
 		const unsigned int landPolyIdx = decodePolyIdPoly(ref);
-		linkOffMeshHelper(target, targetCon->poly, tile, landPolyIdx, linkSide, 1);
+		const unsigned char landingEdge = bReversed ? 0 : 1;
 
-		// Link target poly to off-mesh connection.
-		linkSide = (unsigned char)(side == -1 ? DT_CONNECTION_INTERNAL : side) | DT_LINK_FLAG_OFFMESH_CON | biDirFlag;
+		linkOffMeshHelper(target, targetCon->poly, tile, landPolyIdx, fwdLinkSide, landingEdge);
+
+		// Link landing poly back to off-mesh connection.
+		// For non-reversed unidirectional links, this is the backtracker direction.
+		unsigned char bckLinkSide = (unsigned char)(side == -1 ? DT_CONNECTION_INTERNAL : side) | DT_LINK_FLAG_OFFMESH_CON | biDirFlag;
 		if (tile != target)
 		{
-			linkSide &= ~DT_CONNECTION_INTERNAL;
+			bckLinkSide &= ~DT_CONNECTION_INTERNAL;
 		}
-
-		if (biDirFlag == 0)
+		if (!bReversed && biDirFlag == 0)
 		{
-			// if it's not a bi-directional link put it in anyway
-			// just annotate it accordingly
-			linkSide |= DT_LINK_FLAG_OFFMESH_CON_BACKTRACKER;
+			bckLinkSide |= DT_LINK_FLAG_OFFMESH_CON_BACKTRACKER;
 		}
 
-		linkOffMeshHelper(tile, landPolyIdx, target, targetCon->poly, linkSide, 0xff);
+		linkOffMeshHelper(tile, landPolyIdx, target, targetCon->poly, bckLinkSide, 0xff);
 
 #if WITH_NAVMESH_CLUSTER_LINKS
 		if (updateCLinks)
@@ -1366,10 +1434,12 @@ void dtNavMesh::connectExtOffMeshLinks(dtMeshTile* tile, dtMeshTile* target, int
 				unsigned int thisClusterIdx = tile->polyClusters[thisPolyIdx];
 				const bool bUniqueCheck = true;
 
-				const unsigned char flagsFwd = DT_CLINK_VALID_FWD | (biDirFlag ? DT_CLINK_VALID_BCK : 0);
-				const unsigned char flagsBck = DT_CLINK_VALID_BCK | (biDirFlag ? DT_CLINK_VALID_FWD : 0);
+				const unsigned char baseFwd = bReversed ? DT_CLINK_VALID_BCK : DT_CLINK_VALID_FWD;
+				const unsigned char baseBck = bReversed ? DT_CLINK_VALID_FWD : DT_CLINK_VALID_BCK;
+				const unsigned char flagsFwd = baseFwd | (biDirFlag ? baseBck : 0);
+				const unsigned char flagsBck = baseBck | (biDirFlag ? baseFwd : 0);
 
-				connectClusterLink(target, targetClusterIdx, tile, thisClusterIdx, flagsFwd, bUniqueCheck);				
+				connectClusterLink(target, targetClusterIdx, tile, thisClusterIdx, flagsFwd, bUniqueCheck);
 				connectClusterLink(tile, thisClusterIdx, target, targetClusterIdx, flagsBck, bUniqueCheck);
 			}
 		}
@@ -1402,18 +1472,18 @@ void dtNavMesh::connectIntLinks(dtMeshTile* tile)
 			unsigned int idx = allocLink(tile, CREATE_LINK_PREALLOCATED);
 			if (idx != DT_NULL_LINK)
 			{
-				dtLink* link = &tile->links[idx];
-				link->ref = base | (dtPolyRef)(poly->neis[j]-1);
-				link->edge = (unsigned char)j;
-//@UE BEGIN 
-				link->side = DT_CONNECTION_INTERNAL;
-//@UE END
-				link->bmin = link->bmax = 0;
+				dtLink& link = getLink(tile, idx);				//@UE
+				link.ref = base | (dtPolyRef)(poly->neis[j]-1); //@UE
+				link.edge = (unsigned char)j;					//@UE
+
+				link.side = DT_CONNECTION_INTERNAL;				//@UE
+
+				link.bmin = link.bmax = 0;						//@UE
 				// Add to linked list.
-				link->next = poly->firstLink;
+				link.next = poly->firstLink;					//@UE
 				poly->firstLink = idx;
 			}
-		}			
+		}
 	}
 }
 
@@ -1457,17 +1527,24 @@ void dtNavMesh::baseOffMeshLinks(dtMeshTile* tile)
 		if (!ref) continue;
 
 		// Make sure the location is on current mesh.
-		dtReal* v = &tile->verts[poly->verts[0]*3];
-		dtVcopy(v, nearestPt);
+		const bool bReversed = con->getIsReversed();
+		const int baseVertIdx = bReversed ? 1 : 0;
+		tile->verts[poly->verts[baseVertIdx]].setFromWorld(tile->header->bmin, nearestPt); //@UE
 
 		unsigned char sideFwd = DT_CONNECTION_INTERNAL | DT_LINK_FLAG_OFFMESH_CON | (con->getBiDirectional() ? DT_LINK_FLAG_OFFMESH_CON_BIDIR : 0);
 		unsigned char sideBck = sideFwd | DT_LINK_FLAG_OFFMESH_CON_BACKTRACKER;
 
-		// Link off-mesh connection to target poly.
-		linkOffMeshHelper(tile, con->poly, tile, decodePolyIdPoly(ref), sideBck, 0);
+		// For reversed links, swap forward/backward so that the normal traversal
+		// direction goes from pos[3] to pos[0] (i.e. B0 to A0).
+		const unsigned char sideToLocal = bReversed ? sideFwd : sideBck;
+		const unsigned char sideFromLocal = bReversed ? sideBck : sideFwd;
+		const int baseEdge = bReversed ? 1 : 0;
 
-		// Start end-point is always connect back to off-mesh connection.
-		linkOffMeshHelper(tile, decodePolyIdPoly(ref), tile, con->poly, sideFwd, 0xff);
+		// Link off-mesh connection to local ground poly.
+		linkOffMeshHelper(tile, con->poly, tile, decodePolyIdPoly(ref), sideToLocal, baseEdge);
+
+		// Link local ground poly back to off-mesh connection.
+		linkOffMeshHelper(tile, decodePolyIdPoly(ref), tile, con->poly, sideFromLocal, 0xff);
 	}
 }
 
@@ -1564,11 +1641,21 @@ void dtNavMesh::closestPointOnPolyInTile(const dtMeshTile* tile, unsigned int ip
 	// Off-mesh connections don't have detail polygons.
 	if (poly->getType() == DT_POLYTYPE_OFFMESH_POINT)
 	{
-		const dtReal* v0 = &tile->verts[poly->verts[0]*3];
-		const dtReal* v1 = &tile->verts[poly->verts[1]*3];
+		//@UE BEGIN
+		dtReal v0[3], v1[3];
+		tile->verts[poly->verts[0]].toWorld(tile->header->bmin, v0);
+		tile->verts[poly->verts[1]].toWorld(tile->header->bmin, v1);
 		const dtReal d0 = dtVdist(pos, v0);
 		const dtReal d1 = dtVdist(pos, v1);
-		const dtReal u = d0 / (d0+d1);
+
+		dtReal u;
+		const dtReal sum = d0 + d1;
+		if (sum != 0)
+			u = d0 / sum;
+		else
+			u = 0;
+		//@UE END
+
 		dtVlerp(closest, v0, v1, u);
 		return;
 	}
@@ -1579,7 +1666,9 @@ void dtNavMesh::closestPointOnPolyInTile(const dtMeshTile* tile, unsigned int ip
 	dtReal edget[DT_VERTS_PER_POLYGON];
 	const int nv = poly->vertCount;
 	for (int i = 0; i < nv; ++i)
-		dtVcopy(&verts[i*3], &tile->verts[poly->verts[i]*3]);
+	{ //@UE
+		tile->verts[poly->verts[i]].toWorld(tile->header->bmin, &verts[i*3]); //@UE
+	} //@UE
 	
 	dtVcopy(closest, pos);
 	if (nv == 0)
@@ -1611,21 +1700,20 @@ void dtNavMesh::closestPointOnPolyInTile(const dtMeshTile* tile, unsigned int ip
 	{
 		const dtPolyDetail* pd = &tile->detailMeshes[ip];
 
+		//@UE BEGIN
 		for (int j = 0; j < pd->triCount; ++j)
 		{
 			const unsigned char* t = &tile->detailTris[(pd->triBase+j)*4];
+			dtReal vBuf[3][3];
 			const dtReal* v[3];
 			for (int k = 0; k < 3; ++k)
 			{
+				CA_SUPPRESS(6385);
 				if (t[k] < poly->vertCount)
-				{
-					CA_SUPPRESS(6385);
-					v[k] = &tile->verts[poly->verts[t[k]]*3];
-				}
+					tile->verts[poly->verts[t[k]]].toWorld(tile->header->bmin, vBuf[k]);
 				else
-				{
-					v[k] = &tile->detailVerts[(pd->vertBase+(t[k]-poly->vertCount))*3];
-				}
+					tile->detailVerts[pd->vertBase+(t[k]-poly->vertCount)].toWorld(tile->header->bmin, vBuf[k]);
+				v[k] = vBuf[k];
 			}
 			dtReal h;
 			if (dtClosestHeightPointTriangle(closest, v[0], v[1], v[2], h))
@@ -1634,6 +1722,7 @@ void dtNavMesh::closestPointOnPolyInTile(const dtMeshTile* tile, unsigned int ip
 				break;
 			}
 		}
+		//@UE END
 	}
 	else
 	{
@@ -1768,7 +1857,7 @@ int dtNavMesh::queryPolygonsInTile(const dtMeshTile* tile, const dtReal* qmin, c
 
 		// Quantize
 		const dtReal bvQuantFactor = m_params.resolutionParams[tile->header->resolution].bvQuantFactor; 	//@UE
-		UE_CLOG(bvQuantFactor == 0.f, LogDetour, Warning, TEXT("dtNavMesh::queryPolygonsInTile bounding volume quantization factor is zero! The query might not return the right result"));
+		UE_CLOGF(bvQuantFactor == 0.f, LogDetour, Warning, "dtNavMesh::queryPolygonsInTile bounding volume quantization factor is zero! The query might not return the right result");
 		bmin[0] = (unsigned short)(bvQuantFactor * minx) & 0xfffe;
 		bmin[1] = (unsigned short)(bvQuantFactor * miny) & 0xfffe;
 		bmin[2] = (unsigned short)(bvQuantFactor * minz) & 0xfffe;
@@ -1821,12 +1910,13 @@ int dtNavMesh::queryPolygonsInTile(const dtMeshTile* tile, const dtReal* qmin, c
 				continue;
 
 			// Calc polygon bounds.
-			const dtReal* v = &tile->verts[p->verts[0]*3];
+			dtReal v[3]; //@UE
+			tile->verts[p->verts[0]].toWorld(tile->header->bmin, v); //@UE
 			dtVcopy(bmin, v);
 			dtVcopy(bmax, v);
 			for (int j = 1; j < p->vertCount; ++j)
 			{
-				v = &tile->verts[p->verts[j]*3];
+				tile->verts[p->verts[j]].toWorld(tile->header->bmin, v); //@UE
 				dtVmin(bmin, v);
 				dtVmax(bmax, v);
 			}
@@ -1914,11 +2004,11 @@ dtStatus dtNavMesh::addTile(unsigned char* data, int dataSize, int flags,
 	
 	// Patch header pointers.
 	const int headerSize = dtAlign(sizeof(dtMeshHeader));
-	const int vertsSize = dtAlign(sizeof(dtReal)*3*header->vertCount);
+	const int vertsSize = dtAlign(sizeof(dtTileVert)*header->vertCount); //@UE
 	const int polysSize = dtAlign(sizeof(dtPoly)*header->polyCount);
 	const int linksSize = dtAlign(sizeof(dtLink)*(header->maxLinkCount));
 	const int detailMeshesSize = dtAlign(sizeof(dtPolyDetail)*header->detailMeshCount);
-	const int detailVertsSize = dtAlign(sizeof(dtReal)*3*header->detailVertCount);
+	const int detailVertsSize = dtAlign(sizeof(dtTileVert)*header->detailVertCount); //@UE
 	const int detailTrisSize = dtAlign(sizeof(unsigned char)*4*header->detailTriCount);
 	const int bvtreeSize = dtAlign(sizeof(dtBVNode)*header->bvNodeCount);
 	const int offMeshLinksSize = dtAlign(sizeof(dtOffMeshConnection)*header->offMeshConCount);
@@ -1933,11 +2023,11 @@ dtStatus dtNavMesh::addTile(unsigned char* data, int dataSize, int flags,
 #endif // WITH_NAVMESH_CLUSTER_LINKS
 
 	const unsigned char* d = data + headerSize;
-	tile->verts = (dtReal*)d; d += vertsSize;
+	tile->verts = (dtTileVert*)d; d += vertsSize; //@UE
 	tile->polys = (dtPoly*)d; d += polysSize;
 	tile->links = (dtLink*)d; d += linksSize;
 	tile->detailMeshes = (dtPolyDetail*)d; d += detailMeshesSize;
-	tile->detailVerts = (dtReal*)d; d += detailVertsSize;
+	tile->detailVerts = (dtTileVert*)d; d += detailVertsSize; //@UE
 	tile->detailTris = (unsigned char*)d; d += detailTrisSize;
 	tile->bvTree = (dtBVNode*)d; d += bvtreeSize;
 	tile->offMeshCons = (dtOffMeshConnection*)d; d += offMeshLinksSize;
@@ -1978,8 +2068,8 @@ dtStatus dtNavMesh::addTile(unsigned char* data, int dataSize, int flags,
 		tile->links[i].next = i+1;
 
 	// Initialize dynamic links array
-	tile->dynamicFreeListO = DT_NULL_LINK;
-	tile->dynamicLinksO.resize(0);
+	tile->dynamicFreeList = DT_NULL_LINK;	//@UE
+	tile->dynamicLinks.resize(0);			//@UE
 
 #if WITH_NAVMESH_CLUSTER_LINKS
 	tile->dynamicFreeListC = DT_NULL_LINK;
@@ -1993,7 +2083,10 @@ dtStatus dtNavMesh::addTile(unsigned char* data, int dataSize, int flags,
 	tile->flags = flags;
 
 	connectIntLinks(tile);
-	baseOffMeshLinks(tile);
+	if (!m_bDeferOffMeshLinking)
+	{
+		baseOffMeshLinks(tile);
+	}
 
 	// Create connections with neighbour tiles.
 	ReadTilesHelper TileArray;
@@ -2015,9 +2108,15 @@ dtStatus dtNavMesh::addTile(unsigned char* data, int dataSize, int flags,
 		{
 			connectExtLinks(tile, neis[j], -1, bHasClusters);
 			connectExtLinks(neis[j], tile, -1, bHasClusters);
-			connectExtOffMeshLinks(tile, neis[j], -1, bHasClusters);
+			if (!m_bDeferOffMeshLinking)
+			{
+				connectExtOffMeshLinks(tile, neis[j], -1, bHasClusters);
+			}
 		}
-		connectExtOffMeshLinks(neis[j], tile, -1, bHasClusters);
+		if (!m_bDeferOffMeshLinking)
+		{
+			connectExtOffMeshLinks(neis[j], tile, -1, bHasClusters);
+		}
 	}
 	
 	// Connect with neighbour tiles.
@@ -2042,8 +2141,11 @@ dtStatus dtNavMesh::addTile(unsigned char* data, int dataSize, int flags,
 				connectExtLinks(neis[j], tile, dtOppositeTile(i), bHasClusters);
 			}
 
-			connectExtOffMeshLinks(tile, neis[j], i, bHasClusters);
-			connectExtOffMeshLinks(neis[j], tile, dtOppositeTile(i), bHasClusters);
+			if (!m_bDeferOffMeshLinking)
+			{
+				connectExtOffMeshLinks(tile, neis[j], i, bHasClusters);
+				connectExtOffMeshLinks(neis[j], tile, dtOppositeTile(i), bHasClusters);
+			}
 		}
 	}
 	
@@ -2053,6 +2155,72 @@ dtStatus dtNavMesh::addTile(unsigned char* data, int dataSize, int flags,
 	dtStatsPostAddTile(*tile);
 	
 	return DT_SUCCESS;
+}
+
+void dtNavMesh::connectDeferredOffMeshLinks()
+{
+	if (!m_bDeferOffMeshLinking)
+		return;
+
+	// Called from OnAreaCostChanged after applyAreaCostOrder has set m_areaCostOrder.
+	// Must not be called before area costs are applied, or bSnapToCheapestArea links
+	// will snap by distance instead of cost.
+
+	m_bDeferOffMeshLinking = false;
+
+	ReadTilesHelper TileArray;
+
+	// Pass 1: Initialize all tiles' off-mesh connections first.
+	// baseOffMeshLinks() sets poly->firstLink on each tile's off-mesh polys.
+	// connectExtOffMeshLinks() guards on firstLink != DT_NULL_LINK, so all tiles
+	// must be initialized before any cross-tile connections are attempted.
+	for (int i = 0; i < m_maxTiles; ++i)
+	{
+		dtMeshTile* tile = &m_tiles[i];
+		if (!tile->header) continue;
+		baseOffMeshLinks(tile);
+	}
+
+	// Pass 2: Connect external links now that firstLink is valid on all tiles.
+	for (int i = 0; i < m_maxTiles; ++i)
+	{
+		dtMeshTile* tile = &m_tiles[i];
+		if (!tile->header) continue;
+
+		const int tx = tile->header->x;
+		const int ty = tile->header->y;
+
+#if WITH_NAVMESH_CLUSTER_LINKS
+		const bool bHasClusters = tile->header->clusterCount > 0;
+#else
+		const bool bHasClusters = false;
+#endif // WITH_NAVMESH_CLUSTER_LINKS
+
+		// Connect layers in same column — landing on this tile
+		int nneis = getTileCountAt(tx, ty);
+		dtMeshTile** neis = TileArray.PrepareArray(nneis);
+		if (!neis) continue;
+		getTilesAt(tx, ty, neis, nneis);
+		for (int j = 0; j < nneis; ++j)
+		{
+			// neis[j]'s connections landing on tile (includes self case)
+			connectExtOffMeshLinks(tile, neis[j], -1, bHasClusters);
+		}
+
+		// Connect neighbour tiles across edges — landing on this tile
+		for (int side = 0; side < 8; ++side)
+		{
+			nneis = getNeighbourTilesCountAt(tx, ty, side);
+			neis = TileArray.PrepareArray(nneis);
+			if (!neis) continue;
+			getNeighbourTilesAt(tx, ty, side, neis, nneis);
+			for (int j = 0; j < nneis; ++j)
+			{
+				// neis[j]'s connections landing on tile
+				connectExtOffMeshLinks(tile, neis[j], side, bHasClusters);
+			}
+		}
+	}
 }
 //@UE END
 
@@ -2070,7 +2238,7 @@ void dtNavMesh::processSegmentLinksForTile(dtTileRef tileRef, unsigned int maxSk
 	const int tileY = tile->header->y;
 	const unsigned short tileL = tile->header->layer;
 	
-	UE_LOG(LogSegmentLink, Log, TEXT("%hs (%i,%i,%i)"), __FUNCTION__, tile->header->x, tile->header->y, tile->header->layer);
+	UE_LOGF(LogSegmentLink, Log, "%s (%i,%i,%i)", __FUNCTION__, tile->header->x, tile->header->y, tile->header->layer);
 	
 	// Find list of intersections with tile polys.
 	dtOffMeshSegmentData* segList = initSegmentIntersection(*this, tile);
@@ -2086,9 +2254,17 @@ void dtNavMesh::processSegmentLinksForTile(dtTileRef tileRef, unsigned int maxSk
 	ReadTilesHelper TileArray;
 
 	// Connect with layers in current tile.
-	UE_LOG(LogSegmentLink, Log, TEXT("   %hs Connect with layers in current tile."), __FUNCTION__);
+	UE_LOGF(LogSegmentLink, Log, "   %s Connect with layers in current tile.", __FUNCTION__);
+
 	int nneis = getTileCountAt(tileX, tileY);
 	dtMeshTile** neis = TileArray.PrepareArray(nneis);
+	if (neis == nullptr)
+	{
+		UE_LOGF(LogSegmentLink, Error, "   %s Out of memory.", __FUNCTION__);
+		dtFree(segList, DT_ALLOC_TEMP);
+		return;
+	}
+	
 	getTilesAt(tileX, tileY, neis, nneis);
 	for (int j = 0; j < nneis; ++j)
 	{
@@ -2113,11 +2289,18 @@ void dtNavMesh::processSegmentLinksForTile(dtTileRef tileRef, unsigned int maxSk
 	}
 
 	// Connect with neighbour tiles.
-	UE_LOG(LogSegmentLink, Log, TEXT("   %hs Connect with neighbour tiles."), __FUNCTION__);
+	UE_LOGF(LogSegmentLink, Log, "   %s Connect with neighbour tiles.", __FUNCTION__);
 	for (int i = 0; i < 8; ++i)
 	{
 		nneis = getNeighbourTilesCountAt(tileX, tileY, i);
 		neis = TileArray.PrepareArray(nneis);
+		if (neis == nullptr)
+		{
+			UE_LOGF(LogSegmentLink, Error, "   %s Out of memory.", __FUNCTION__);
+			dtFree(segList, DT_ALLOC_TEMP);
+			return;
+		}
+		
 		getNeighbourTilesAt(tileX, tileY, i, neis, nneis);
 
 		for (int j = 0; j < nneis; ++j)
@@ -2708,8 +2891,8 @@ dtStatus dtNavMesh::getOffMeshConnectionPolyEndPoints(dtPolyRef prevRef, dtPolyR
 		const int idx3 = (idx1 == 1) ? 3 : 1;
 
 		dtReal start0[3], start1[3];
-		dtVcopy(start0, &tile->verts[poly->verts[idx0]*3]);
-		dtVcopy(start1, &tile->verts[poly->verts[idx1]*3]);
+		tile->verts[poly->verts[idx0]].toWorld(tile->header->bmin, start0); //@UE
+		tile->verts[poly->verts[idx1]].toWorld(tile->header->bmin, start1); //@UE
 		dtReal t = 0;
 		
 		// Find the point on the segment link edge that is closest to the agent's current position.
@@ -2728,8 +2911,8 @@ dtStatus dtNavMesh::getOffMeshConnectionPolyEndPoints(dtPolyRef prevRef, dtPolyR
 		// We want to use the shortest path to cross the segment link as this is generally the most sensible thing to do.
 		// This change also matches the change to the string pulling algorithm used by traditional path following.
 		dtReal end0[3], end1[3];
-		dtVcopy(end0, &tile->verts[poly->verts[idx2] * 3]);
-		dtVcopy(end1, &tile->verts[poly->verts[idx3] * 3]);
+		tile->verts[poly->verts[idx2]].toWorld(tile->header->bmin, end0); //@UE
+		tile->verts[poly->verts[idx3]].toWorld(tile->header->bmin, end1); //@UE
 		dtDistancePtSegSqr2D(startPos, end0, end1, t);
 		dtVlerp(endPos, end0, end1, t);
 	}
@@ -2737,8 +2920,8 @@ dtStatus dtNavMesh::getOffMeshConnectionPolyEndPoints(dtPolyRef prevRef, dtPolyR
 #endif // WITH_NAVMESH_SEGMENT_LINKS
 	//@UE END
 	{
-		dtVcopy(startPos, &tile->verts[poly->verts[idx0]*3]);
-		dtVcopy(endPos, &tile->verts[poly->verts[idx1]*3]);
+		tile->verts[poly->verts[idx0]].toWorld(tile->header->bmin, startPos); //@UE
+		tile->verts[poly->verts[idx1]].toWorld(tile->header->bmin, endPos); //@UE
 	}
 
 	return DT_SUCCESS;
@@ -2923,18 +3106,8 @@ void dtNavMesh::applyWorldOffset(const dtReal* offset)
 			// Shift tile bounds
 			dtVadd(tile.header->bmin, tile.header->bmin, offset);
 			dtVadd(tile.header->bmax, tile.header->bmax, offset);
-			
-			//Shift tile vertices
-			for (int j = 0; j < tile.header->vertCount; ++j)
-			{
-				dtVadd(&(tile.verts[j*3]), &(tile.verts[j*3]), offset);
-			}
-			
-			//Shift tile details vertices
-			for (int j = 0; j < tile.header->detailVertCount; ++j)
-			{
-				dtVadd(&(tile.detailVerts[j*3]), &(tile.detailVerts[j*3]), offset);
-			}
+
+			// Tile vertices are stored as local offsets from bmin; shifting bmin above is sufficient.
 
 			//Shift off-mesh connections
 			for (int j = 0; j < tile.header->offMeshConCount; ++j)

@@ -119,8 +119,6 @@ void SCostTimelineView::UpdateInternal(uint64 ObjectId)
 	check(AnalysisSession);
 	if (const FTraceProvider* PoseSearchProvider = AnalysisSession->ReadProvider<FTraceProvider>(FTraceProvider::ProviderName))
 	{
-		TraceServices::FAnalysisSessionReadScope SessionReadScope(*AnalysisSession);
-
 		BestCostView->CurveData->Points.Reset();
 		BruteForceCostView->CurveData->Points.Reset();
 		BestPosePosView->CurveData->Points.Reset();
@@ -130,6 +128,7 @@ void SCostTimelineView::UpdateInternal(uint64 ObjectId)
 		double StartTime = TraceTimeRange.GetLowerBoundValue();
 		double EndTime = TraceTimeRange.GetUpperBoundValue();
 
+		TraceServices::FProviderReadScopeLock ProviderReadScope(*PoseSearchProvider);
 		PoseSearchProvider->EnumerateMotionMatchingStateTimelines(ObjectId, [StartTime, EndTime, this](const FTraceProvider::FMotionMatchingStateTimeline& InTimeline)
 		{
 			// this isn't very efficient, and it gets called every frame.  will need optimizing
@@ -264,7 +263,7 @@ FReply SCostTimelineView::OnMouseMove(const FGeometry& MyGeometry, const FPointe
 					ToolTipTime = FText::Format(LOCTEXT("CostTimelineViewToolTip_TimeFormat", "Search Time: {0}"), FText::AsNumber(Time, &FormattingOptions));
 					ToolTipCost = FText::Format(LOCTEXT("CostTimelineViewToolTip_CostFormat", "Search Cost: {0}"), FText::AsNumber(BestCost, &FormattingOptions));
 
-					if (!FPoseSearchCost::IsCostValid(BruteForceCost) || FMath::IsNearlyEqual(BestCost, BruteForceCost))
+					if (!FPoseSearchCost::IsCostValid(BruteForceCost))
 					{
 						ToolTipCostBruteForce = FText::GetEmpty();
 					}
@@ -327,14 +326,19 @@ FReply SCostTimelineView::OnMouseMove(const FGeometry& MyGeometry, const FPointe
 FDebugger* FDebugger::Debugger;
 void FDebugger::Initialize()
 {
+	check(Debugger == nullptr);
 	Debugger = new FDebugger;
 	IModularFeatures::Get().RegisterModularFeature(IRewindDebuggerExtension::ModularFeatureName, Debugger);
 }
 
 void FDebugger::Shutdown()
 {
-	IModularFeatures::Get().UnregisterModularFeature(IRewindDebuggerExtension::ModularFeatureName, Debugger);
-	delete Debugger;
+	if (Debugger != nullptr)
+	{
+		IModularFeatures::Get().UnregisterModularFeature(IRewindDebuggerExtension::ModularFeatureName, Debugger);
+		delete Debugger;
+		Debugger = nullptr;
+	}
 }
 
 bool FDebugger::IsPIESimulating()
@@ -474,8 +478,6 @@ bool FDebuggerTrack::UpdateInternal()
 	check(AnalysisSession);
 	if (const FTraceProvider* PoseSearchProvider = AnalysisSession->ReadProvider<FTraceProvider>(FTraceProvider::ProviderName))
 	{
-		TraceServices::FAnalysisSessionReadScope SessionReadScope(*AnalysisSession);
-
 		// convert time range to from rewind debugger times to profiler times
 		TRange<double> TraceTimeRange = RewindDebugger->GetCurrentTraceRange();
 		double StartTime = TraceTimeRange.GetLowerBoundValue();
@@ -490,6 +492,8 @@ bool FDebuggerTrack::UpdateInternal()
 		TMap<int32, FText, TInlineSetAllocator<64>> SearchIdNames;
 		const IGameplayProvider* GameplayProvider = AnalysisSession->ReadProvider<IGameplayProvider>("GameplayProvider");
 
+		TraceServices::FProviderReadScopeLock GameplayProviderReadScope(*GameplayProvider);
+		TraceServices::FProviderReadScopeLock PoseSearchProviderReadScope(*PoseSearchProvider);
 		PoseSearchProvider->EnumerateMotionMatchingStateTimelines(ObjectId, [StartTime, EndTime, &SearchIdNames, GameplayProvider](const FTraceProvider::FMotionMatchingStateTimeline& InTimeline)
 			{
 				// this isn't very efficient, and it gets called every frame.  will need optimizing
@@ -554,44 +558,6 @@ TSharedPtr<SWidget> FDebuggerTrack::GetDetailsViewInternal()
 TConstArrayView<TSharedPtr<RewindDebugger::FRewindDebuggerTrack>> FDebuggerTrack::GetChildrenInternal(TArray<TSharedPtr<FRewindDebuggerTrack>>& OutTracks) const
 {
 	return MakeConstArrayView<TSharedPtr<FRewindDebuggerTrack>>(reinterpret_cast<const TSharedPtr<FRewindDebuggerTrack>*>(SearchTracks.GetData()), SearchTracks.Num());
-}
-
-// FDebuggerTrackCreator
-///////////////////////////////////////////////////
-
-void FDebuggerTrackCreator::GetTrackTypesInternal(TArray<RewindDebugger::FRewindDebuggerTrackType>& Types) const
-{
-	Types.Add({ GetNameInternal(), LOCTEXT("Pose Search", "Pose Search") });
-}
-
-TSharedPtr<RewindDebugger::FRewindDebuggerTrack> FDebuggerTrackCreator::CreateTrackInternal(const RewindDebugger::FObjectId& InObjectId) const
-{
-	return MakeShared<FDebuggerTrack>(InObjectId.GetMainId());
-}
-
-bool FDebuggerTrackCreator::HasDebugInfoInternal(const RewindDebugger::FObjectId& InObjectId) const
-{
-	TRACE_CPUPROFILER_EVENT_SCOPE(PoseSearchDebugger::HasDebugInfoInternal);
-	// Get provider and validate
-	const TraceServices::IAnalysisSession* Session = IRewindDebugger::Instance()->GetAnalysisSession();
-	TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session);
-
-	const FTraceProvider* PoseSearchProvider = Session->ReadProvider<FTraceProvider>(FTraceProvider::ProviderName);
-	const IAnimationProvider* AnimationProvider = Session->ReadProvider<IAnimationProvider>("AnimationProvider");
-	const IGameplayProvider* GameplayProvider = Session->ReadProvider<IGameplayProvider>("GameplayProvider");
-	if (!(PoseSearchProvider && AnimationProvider && GameplayProvider))
-	{
-		return false;
-	}
-
-	bool bHasData = false;
-
-	PoseSearchProvider->EnumerateMotionMatchingStateTimelines(InObjectId.GetMainId(), [&bHasData](const FTraceProvider::FMotionMatchingStateTimeline& InTimeline)
-	{
-		bHasData = true;
-	});
-
-	return bHasData;
 }
 
 } // namespace UE::PoseSearch

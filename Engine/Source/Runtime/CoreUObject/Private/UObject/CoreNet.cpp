@@ -77,7 +77,7 @@ uint32 FClassNetCacheMgr::GetPropertyChecksum( const FProperty* Property, uint32
 {
 	if ( bDebugChecksum )
 	{
-		UE_LOG( LogCoreNet, Warning, TEXT( "%s%s [%s] [%u] [%u]" ), FCString::Spc( 2 * DebugChecksumIndent ), *Property->GetName().ToLower(), *Property->GetClass()->GetName().ToLower(), Property->ArrayDim, Checksum );
+		UE_LOGF( LogCoreNet, Warning, "%ls%ls [%ls] [%u] [%u]", FCString::Spc( 2 * DebugChecksumIndent ), *Property->GetName().ToLower(), *Property->GetClass()->GetName().ToLower(), Property->ArrayDim, Checksum );
 	}
 
 	Checksum = FCrc::StrCrc32( *Property->GetName().ToLower(), Checksum );							// Evolve checksum on name
@@ -101,7 +101,7 @@ uint32 FClassNetCacheMgr::GetPropertyChecksum( const FProperty* Property, uint32
 		{
 			if ( bDebugChecksum )
 			{
-				UE_LOG( LogCoreNet, Warning, TEXT( "%s [%s] [%u]" ), FCString::Spc( 2 * DebugChecksumIndent ), *StructProperty->Struct->GetName().ToLower(), Checksum );
+				UE_LOGF( LogCoreNet, Warning, "%ls [%ls] [%u]", FCString::Spc( 2 * DebugChecksumIndent ), *StructProperty->Struct->GetName().ToLower(), Checksum );
 			}
 
 			// Evolve checksum on struct name
@@ -160,7 +160,7 @@ uint32 FClassNetCacheMgr::GetFieldChecksum( const UField* Field, uint32 Checksum
 		return GetFunctionChecksum( (UFunction*)Field, Checksum );
 	}
 
-	UE_LOG( LogCoreNet, Warning, TEXT( "GetFieldChecksum: Unknown field: %s" ), *Field->GetName() );
+	UE_LOGF( LogCoreNet, Warning, "GetFieldChecksum: Unknown field: %ls", *Field->GetName() );
 
 	return Checksum;
 }
@@ -234,7 +234,7 @@ const FClassNetCache* FClassNetCacheMgr::GetClassNetCache( UClass* Class )
 
 			if ( Result->FieldChecksumMap.Contains( It->FieldChecksum ) )
 			{
-				UE_LOG( LogCoreNet, Error, TEXT ( "Duplicate checksum: %s, %u" ), *It->Field.GetFullName(), It->FieldChecksum );
+				UE_LOGF( LogCoreNet, Error, "Duplicate checksum: %ls, %u", *It->Field.GetFullName(), It->FieldChecksum );
 			}
 
 			Result->FieldChecksumMap.Add( It->FieldChecksum, &*It );
@@ -386,7 +386,7 @@ void SerializeChecksum(FArchive &Ar, uint32 x, bool ErrorOK)
 		Ar << Magic;
 		if((!ErrorOK || !Ar.IsError()) && !ensure(Magic==x))
 		{
-			UE_LOG(LogCoreNet, Warning, TEXT("%d == %d"), Magic, x );
+			UE_LOGF(LogCoreNet, Warning, "%d == %d", Magic, x );
 		}
 		
 	}
@@ -444,7 +444,7 @@ FArchive& FNetBitWriter::operator<<(class FName& N)
 FArchive& FNetBitWriter::operator<<(UObject*& Object)
 {
 #if UE_WITH_REMOTE_OBJECT_HANDLE
-	UE_CLOG(PackageMap->IsUsingRemoteObjectReferences(), LogCoreNet, Warning, TEXT("Sending raw object reference when NetDriver expects remote references (%s)"), *GetFullNameSafe(Object));
+	UE_CLOGF(PackageMap->IsUsingRemoteObjectReferences(), LogCoreNet, Warning, "Sending raw object reference when NetDriver expects remote references (%ls)", *GetFullNameSafe(Object));
 #endif
 
 	PackageMap->SerializeObject(*this, UObject::StaticClass(), Object);
@@ -549,7 +549,7 @@ FNetBitReader::~FNetBitReader() = default;
 FArchive& FNetBitReader::operator<<(UObject*& Object)
 {
 #if UE_WITH_REMOTE_OBJECT_HANDLE
-	UE_CLOG(PackageMap->IsUsingRemoteObjectReferences(), LogCoreNet, Warning, TEXT("Received raw object reference when NetDriver expects remote references (%s)"), *GetFullNameSafe(Object));
+	UE_CLOGF(PackageMap->IsUsingRemoteObjectReferences(), LogCoreNet, Warning, "Received raw object reference when NetDriver expects remote references (%ls)", *GetFullNameSafe(Object));
 #endif
 
 	PackageMap->SerializeObject(*this, UObject::StaticClass(), Object);

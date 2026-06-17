@@ -23,27 +23,27 @@ public:
 	// Represents an error encountered during material processing.
 	struct FError
 	{
-		// The expression that caused the error.
+		// The material expression from which this error originates.
 		UMaterialExpression* Expression;
 
-		// Description of the error.
+		// A textual description of the error.
 		FString Message;
 	};
 
 	// Stores information about the resources used by the translated material.
 	struct FStatistics
 	{
-		// Tracks external inputs used per frequency.
-		TBitArray<> ExternalInputUsedMask[MIR::NumStages]; 
+		// Mask to identify which TexCoord indices are actually used in the pixel/compute stages.
+		int32 InterpolatedTexCoordsMask{};
 
-		// Number of vertex texture coordinates used.
-		int32 NumVertexTexCoords;
-
-		// Number of pixel texture coordinates used.
-		int32 NumPixelTexCoords;
+		// Number of texture coordinates used by the material in the pixel/compute stages.
+		int32 NumInterpolatedTexCoords{};
+		
+		// Total number of user vertex-interpolator float registers used by the material.
+		int32 NumUsedVertexInterpolatorFloatRegisters{};
 
 		// Dynamic particle parameter indices used by this material.
-		uint32 DynamicParticleParameterMask;
+		uint32 DynamicParticleParameterMask{};
 	};
 
 	// An entry point is a sequence of instructions that evaluates a set of "output" instructions.
@@ -62,7 +62,30 @@ public:
 		MIR::FBlock RootBlock;
 
 		// An array of terminal values this entry point evaluates.
-		TArrayView<MIR::FValue*> Outputs;
+		TArray<MIR::FInstruction*> Outputs;
+	};
+
+	// Models a group of custom outputs contained in the module.
+	// Custom outputs are user-created and supplement the base outputs in the material (Normal, BaseColor, etc)
+	struct FCustomOutputGroup
+	{
+		// Name of the custom output group, e.g. "TangentOutput".
+		FStringView Name;
+		
+		// The number of outputs in this group.
+		int32 NumOutputs;
+
+		// The index in FMaterialIRModule::GetCustomOutputs() of the first output instruction in this group.
+		// E.g. the index of "TangentOutput0"
+		int32 CustomOutputInstructionsBegin;
+	};
+
+	// Specific Substrate data that needs to be handled in a specific way today when emitting back shader code from IR.
+	struct FSubstrateData
+	{
+		FString PixelMembersDeclarationHLSL;
+		FString PixelInputInitializerValuesHLSL;
+		FString TreeHLSL;
 	};
 
 public:
@@ -89,9 +112,10 @@ public:
 
 	// Retrieves the material compilation output.
 	const FMaterialCompilationOutput& GetCompilationOutput() const { return CompilationOutput; }
+	FMaterialCompilationOutput& GetCompilationOutput() { return CompilationOutput; }
 
-	// Adds a new entry point with specified name, stage and expected number of evaluated output values.
-	int32 AddEntryPoint(FStringView Name, MIR::EStage Stage, int32 NumOutputs);
+	// Adds a new entry point with specified name, stage and optionally the expected number of evaluated output values hint.
+	int32 AddEntryPoint(FStringView Name, MIR::EStage Stage, int32 NumOutputsHint = 0);
 
 	// Returns the number of procedures inthe module.
 	int32 GetNumEntryPoints() const { return EntryPoints.Num(); }
@@ -100,14 +124,38 @@ public:
 	FEntryPoint& GetEntryPoint(int32 Index) { return EntryPoints[Index]; }
 	const FEntryPoint& GetEntryPoint(int32 Index) const { return EntryPoints[Index]; }
 
+	// ADds a value to the module's list of all values.
+	void AddValue(MIR::FValue* Value) { Values.Add(Value); }
+
 	// Sets the value of a material property for future reference.
-	void SetPropertyValue(EMaterialProperty Property, MIR::FValue* Value) { PropertyValues[Property] = Value; }
+	void SetPropertyValue(EMaterialProperty Property, MIR::FValue* Value) { check(Property < MP_MaterialAttributes); PropertyValues[Property] = Value; }
 	
+	// Records a custom output instruction.
+	void AddCustomOutput(const MIR::FSetMaterialOutput* Instr) { CustomOutputs.Push(Instr); }
+
+	// Returns the array custom output instructions.
+	TConstArrayView<const MIR::FSetMaterialOutput*> GetCustomOutputs() const { return CustomOutputs; }
+
+	//
+	void BeginCustomOutputGroup(FStringView Name, int32 NumOutputs);
+
+	// Returns the array custom output groups.
+	TConstArrayView<FCustomOutputGroup> GetCustomOutputGroups() const { return CustomOutputGroups; }
+
 	// Retrieves the value a meterial property is assigned to.
 	const MIR::FValue* GetPropertyValue(EMaterialProperty Property) const { return PropertyValues[Property]; }
 
-	// Returns a list of all environment define names this module requires to be enabled for shader compilation.
+	// Returns a list of all environment define names this module requires to be enabled for shader compilation. @massimo.tristano refactor this
 	const TSet<FName>& GetEnvironmentDefines() const { return EnvironmentDefines; }
+
+	// Adds an environment define.
+	void AddEnvironmentDefine(FName Name) { EnvironmentDefines.Add(Name); }
+
+	// Temporary. @massimo.tristano refactor this
+	TConstArrayView<TPair<FName, int32>> GetIntegerEnvironmentDefines() const { return IntegerEnvironmentDefines; }
+
+	// Temporary. @massimo.tristano refactor this
+	void AddIntegerEnvironmentDefine(FName Name, int32 Value) { IntegerEnvironmentDefines.Emplace(Name, Value); }
 
 	// Provides access to the translated material statistics.
 	const FStatistics& GetStatistics() const { return Statistics; }
@@ -126,6 +174,9 @@ public:
 
 	// Returns the list of material parameter collections used by this material.
 	TConstArrayView<UMaterialParameterCollection*> GetParameterCollections() const { return ParameterCollections; }
+
+	// Adds an HLSL function in the module.
+	void AddFunctionHLSL(const MIR::FFunctionHLSL* Function);
 
 	// Returns the array of HLSL-defined user-functions in the module.
 	TConstArrayView<const MIR::FFunctionHLSL*> GetFunctionHLSLs() const { return FunctionHLSLs; };
@@ -149,7 +200,7 @@ public:
 	TArrayView<const FError> GetErrors() const { return Errors; }
 
 	// Reports a translation error.
-	void AddError(UMaterialExpression* Expression, FString Message);
+	void AddError(UMaterialExpression* Source, FString Message);
 	
 	// Allocates a chunk of memory using the module's internal memory block, to be used
 	// by the user as they see fit.
@@ -164,6 +215,11 @@ public:
 	{
 		static_assert(TIsTriviallyCopyAssignable<T>::Value);
 		return { (T*)Allocate(sizeof(T) * Count, alignof(T)), Count };
+	}
+
+	const FSubstrateData& GetSubstrateData() const
+	{
+		return SubstrateData;
 	}
 
 private:
@@ -188,14 +244,20 @@ private:
 	// Compilation output data.
 	FMaterialCompilationOutput CompilationOutput;
 
-	// List of all the IR values contained in this module.
+	// Array of all the IR values contained in this module.
 	TArray<MIR::FValue*> Values;
 
 	// Array of entry points in this module.
 	TArray<FEntryPoint> EntryPoints;
 
-	// The final value assigned to each material property.
-	MIR::FValue* PropertyValues[MP_MAX];
+	// The final value assigned to each concrete material property.
+	MIR::FValue* PropertyValues[MP_MaterialAttributes];
+
+	// Array of user-generated custom outputs in this module. 
+	TArray<const MIR::FSetMaterialOutput*> CustomOutputs;
+
+	// Array of custom output groups in this module.
+	TArray<FCustomOutputGroup> CustomOutputGroups;
 
 	// Compilation statistics.
 	FStatistics Statistics;
@@ -206,24 +268,31 @@ private:
 	// Parameter metadata.
 	TArray<TPair<FMaterialParameterInfo, FMaterialParameterMetadata>> ParameterIdToData;
 
-	// Stores user-defined strings.	
-	TArray<FString> UserStrings;
+	// Stores the set of user generated interned strings in this module.
+	TSet<FStringView> InternedStrings;
 
-	// Environment define names for shader compilation.
+	// Environment define names for shader compilation in this module.
+	// @massimo.tristano refactor this into a better way to carry output flags from the builder to the backend.
 	TSet<FName> EnvironmentDefines;
+	TArray<TPair<FName, int32>> IntegerEnvironmentDefines;
 
-	// Parameter collections used by this material.
+	// Parameter collections referenced by this module.
 	TArray<UMaterialParameterCollection*> ParameterCollections;
 
 	// Array of HLSL-defined user-functions in the module.
 	TArray<const MIR::FFunctionHLSL*> FunctionHLSLs;
 
-	/** Shading models used by this material. */
+	// Shading models used by this material.
 	FMaterialShadingModelField ShadingModelsFromCompilation;
+
+	// Substrate compiled data.
+	FSubstrateData SubstrateData;
 
 	// List of compilation errors.
 	TArray<FError> Errors;
 
+	// @massimo.tristano remove these friends and instead add the necessary public facing
+	// non-const accessors
 	friend MIR::FEmitter;
 	friend FMaterialIRModuleBuilder;
 	friend FMaterialIRModuleBuilderImpl;

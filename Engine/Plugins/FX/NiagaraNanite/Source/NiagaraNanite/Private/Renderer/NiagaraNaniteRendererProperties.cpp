@@ -239,6 +239,17 @@ void UNiagaraNaniteRendererProperties::GetUsedMaterials(const FNiagaraEmitterIns
 	}
 }
 
+void UNiagaraNaniteRendererProperties::GetUsedMeshes(const FNiagaraEmitterInstance* InEmitter, TArray<UObject*>& OutMeshes) const
+{
+	for (const FNiagaraNaniteMeshRendererMeshProperties& Mesh : Meshes)
+	{
+		if (UStaticMesh* ResolvedMesh = Mesh.GetResolvedMesh(InEmitter))
+		{
+			OutMeshes.AddUnique(ResolvedMesh);
+		}
+	}
+}
+
 void UNiagaraNaniteRendererProperties::CacheFromCompiledData(const FNiagaraDataSetCompiledData* CompiledData)
 {
 	UpdateSourceModeDerivates(SourceMode);
@@ -443,6 +454,25 @@ TArray<FNiagaraVariable> UNiagaraNaniteRendererProperties::GetBoundAttributes() 
 		if (ComponentBinding.ResolvedParameter.IsValid())
 		{
 			BoundAttributes.AddUnique(ComponentBinding.ResolvedParameter);
+		}
+	}
+
+	for (const FNiagaraNaniteMeshRendererMeshProperties& Mesh : Meshes)
+	{
+		if (Mesh.MeshParameterBinding.IsSetToDefault() == false)
+		{
+			BoundAttributes.AddUnique(Mesh.MeshParameterBinding.AliasedParameter);
+		}
+	}
+
+	if (bOverrideMaterials)
+	{
+		for (const FNiagaraNaniteMaterialOverride& MaterialOverride : OverrideMaterials)
+		{
+			if (MaterialOverride.UserParamBinding.Parameter.IsValid())
+			{
+				BoundAttributes.AddUnique(MaterialOverride.UserParamBinding.Parameter);
+			}
 		}
 	}
 

@@ -14,6 +14,7 @@ class FPrimitiveSceneProxy;
 class FRDGBuilder;
 class FSimpleElementCollector;
 class FMeshProjectionPassParameters;
+class FCanvas;
 struct FEngineShowFlags;
 
 /** Indicates which kind of projection is used by the renderer */

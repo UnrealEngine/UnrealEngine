@@ -139,6 +139,11 @@ TArray<FString> UKismetInternationalizationLibrary::GetLocalizedCultures(const E
 	return FTextLocalizationManager::Get().GetLocalizedCultureNames(LoadFlags);
 }
 
+FString UKismetInternationalizationLibrary::GetLocalizedLanguage()
+{
+	return FTextLocalizationManager::Get().GetLocalizedLanguageName();
+}
+
 FString UKismetInternationalizationLibrary::GetSuitableCulture(const TArray<FString>& AvailableCultures, const FString& CultureToMatch, const FString& FallbackCulture)
 {
 	const TArray<FString> PrioritizedCulturesToMatch = FInternationalization::Get().GetPrioritizedCultureNames(CultureToMatch);

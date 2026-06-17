@@ -11,6 +11,7 @@
 #include "Misc/OutputDeviceRedirector.h"
 #include "CoreGlobals.h"
 #include <cxxabi.h>
+#import <Foundation/Foundation.h>
 
 FIOSErrorOutputDevice::FIOSErrorOutputDevice()
 :	ErrorPos(0)
@@ -38,7 +39,7 @@ void FIOSErrorOutputDevice::HandleError()
 	int32 NewCallCount = FPlatformAtomics::InterlockedIncrement(&CallCount);
 	if (NewCallCount != 1)
 	{
-		UE_LOG(LogIOS, Error, TEXT("HandleError re-entered.") );
+		UE_LOGF(LogIOS, Error, "HandleError re-entered." );
 		return;
 	}
 

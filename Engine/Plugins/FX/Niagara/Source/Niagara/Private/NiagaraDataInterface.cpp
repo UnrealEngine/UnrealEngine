@@ -13,28 +13,53 @@
 #include "ShaderCompilerCore.h"
 #include "NiagaraDataInterfaceUtilities.h"
 #include "NiagaraSystemInstance.h"
+#include "NiagaraScriptRuntimeData.h"
 
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraDataInterface)
 
 #define LOCTEXT_NAMESPACE "NiagaraDataInterface"
 
-void FNDIStageTickHandler::Init(UNiagaraScript* Script, FNiagaraSystemInstance* Instance)
+void FNiagaraDataInterfaceProxy::SetSourceDIName(FName InName)
 {
-	check(Script);
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	if (SourceDIName == InName)
+	{
+		return;
+	}
+	SourceDIName = InName;
+
+	ENQUEUE_RENDER_COMMAND(SetProxySourceDIName)
+	(
+		[this, InName](FRHICommandListImmediate& RHICmdList) mutable
+		{
+			SourceDIName_RT = InName;
+		}
+	);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+}
+
+void FNDIStageTickHandler::Init(ENiagaraScriptUsage ScriptUsage, const FNiagaraScriptRuntimeData* ScriptRuntimeData, FNiagaraSystemInstance* Instance)
+{
+	check(ScriptRuntimeData);
 	check(Instance);
-	Usage = Script->GetUsage();
+	Usage = ScriptUsage;
 	PreStageTickList.Empty();
 	PostStageTickList.Empty();
-	for (auto& ResolvedDIInfo : Script->GetResolvedDataInterfaces())
+
+	// Resolved interfaces can point to duplicate instances so we need to make sure that we're only adding
+	// each data interface instance to the tick lists once.
+	TSet<UNiagaraDataInterface*> SeenDataInterfaces;
+	for (const FNiagaraScriptResolvedDataInterfaceInfo& ResolvedDIData : ScriptRuntimeData->GetResolvedDataInterfaces())
 	{
-		if (ResolvedDIInfo.ResolvedDataInterface)
+		if (ResolvedDIData.ResolvedDataInterface && SeenDataInterfaces.Contains(ResolvedDIData.ResolvedDataInterface) == false)
 		{
-			bool bPreStage = ResolvedDIInfo.ResolvedDataInterface->HasPreStageTick(Usage);
-			bool bPostStage = ResolvedDIInfo.ResolvedDataInterface->HasPostStageTick(Usage);
+			SeenDataInterfaces.Add(ResolvedDIData.ResolvedDataInterface);
+			bool bPreStage = ResolvedDIData.ResolvedDataInterface->HasPreStageTick(Usage);
+			bool bPostStage = ResolvedDIData.ResolvedDataInterface->HasPostStageTick(Usage);
 			if (bPreStage || bPostStage)
 			{
-				int32 InstDataIdx = Instance->FindDataInterfaceInstanceDataIndex(ResolvedDIInfo.ResolvedDataInterface);
+				int32 InstDataIdx = Instance->FindDataInterfaceInstanceDataIndex(ResolvedDIData.ResolvedDataInterface);
 				if (InstDataIdx != INDEX_NONE)
 				{
 					if (bPreStage)
@@ -543,7 +568,7 @@ uint16 FNiagaraDataInterfaceSetShaderParametersContext::GetParameterIncludedStru
 		}
 	}
 
-	UE_LOG(LogNiagara, Fatal, TEXT("Failed to find Included Parameter Struct '%s' in parameters"), StructMetadata->GetStructTypeName());
+	UE_LOGF(LogNiagara, Fatal, "Failed to find Included Parameter Struct '%ls' in parameters", StructMetadata->GetStructTypeName());
 	return 0;
 }
 

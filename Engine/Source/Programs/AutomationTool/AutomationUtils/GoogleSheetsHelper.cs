@@ -11,6 +11,7 @@ using Google.Apis.Sheets.v4.Data;
 using System.Threading;
 using Google.Apis.Util.Store;
 using Google.Apis.Services;
+using System.Threading.Tasks;
 
 
 namespace SheetsHelper
@@ -25,6 +26,12 @@ namespace SheetsHelper
 	{
 		RAW,
 		USER_ENTERED
+	}
+
+	public enum EAuthTokenType 
+	{ 
+		UserToken,
+		ServiceAccountToken
 	}
 
 	public class SheetsUtils
@@ -91,51 +98,76 @@ namespace SheetsHelper
         protected BatchUpdateSpreadsheetRequest UpdateSpreadsheetBatchRequest;
         protected BatchUpdateValuesRequest UpdateValuesBatchRequest;
 		
-        public SpreadSheetWrapper(string AppTitle, string SecretKeyPath, string CredentialPath, string InSpreadsheetID)
+        public SpreadSheetWrapper(string AppTitle, string SecretKeyPath, string CredentialPath, string InSpreadsheetID, EAuthTokenType TokenType = EAuthTokenType.UserToken)
 		{
 			string[] Scopes = { SheetsService.Scope.Spreadsheets };
+
+			if (!File.Exists(SecretKeyPath))
+			{
+				throw new FileNotFoundException($"Google auth credential file not found: {SecretKeyPath}");
+			}
 
 			// Catch any exceptions to report both outer and inner as the Google stuff has a dependency on old Newtonsoft
 			// JSON that has been addressed via a rebinding, but has a habit of coming back and is tricky to solve.
 			try
 			{
-				UserCredential credential;
+				Console.Write("Using Google Auth Type: '{0}'\n", TokenType);
 
-				using (var stream =
-					new FileStream(SecretKeyPath, FileMode.Open, FileAccess.Read))
+				switch (TokenType)
 				{
-					string credPath = System.Environment.GetFolderPath(
-						System.Environment.SpecialFolder.Personal);
-					credPath = Path.Combine(Environment.CurrentDirectory, "Engine/Restricted/NotForLicensees/Source/Programs/AutomationTool/Gauntlet/Sheets");
+					case EAuthTokenType.ServiceAccountToken:
+						GoogleCredential ServiceAccount = GoogleCredential.FromFile(SecretKeyPath).CreateScoped(SheetsService.Scope.SpreadsheetsReadonly);
+						// Create Google Sheets API service, using a Service Account token
+						Service = new SheetsService(new BaseClientService.Initializer()
+						{
+							HttpClientInitializer = ServiceAccount,
+							ApplicationName = AppTitle,
+						});
 
-					credential = GoogleWebAuthorizationBroker.AuthorizeAsync(
-						GoogleClientSecrets.Load(stream).Secrets,
-						Scopes,
-						"user",
-						CancellationToken.None,
-						new FileDataStore(CredentialPath, true)).Result;
+						break;
+					case EAuthTokenType.UserToken:
+						UserCredential UserAccount = null;
+						using (var stream = new FileStream(SecretKeyPath, FileMode.Open, FileAccess.Read))
+						{
+							Task<UserCredential> Tsk = GoogleWebAuthorizationBroker.AuthorizeAsync(
+								GoogleClientSecrets.Load(stream).Secrets,
+								Scopes,
+								"user",
+								CancellationToken.None,
+								new FileDataStore(CredentialPath, true));
+
+							if (!Tsk.Wait(TimeSpan.FromMinutes(1)))
+							{
+								throw new TimeoutException("Google Sheets authorization timed out after 1 minute");
+							}
+
+							UserAccount = Tsk.Result;
+
+							// Create Google Sheets API service, using a User token
+							Service = new SheetsService(new BaseClientService.Initializer()
+							{
+								HttpClientInitializer = UserAccount,
+								ApplicationName = AppTitle,
+							});
+						}
+						break;
+					default:
+						throw new NotImplementedException($"Google Sheets authorization method {TokenType.ToString()} does not have an implementation.");
 				}
-
-				// Create Google Sheets API service.
-				Service = new SheetsService(new BaseClientService.Initializer()
-				{
-					HttpClientInitializer = credential,
-					ApplicationName = AppTitle,
-				});
 			}
 			catch (System.Exception ex)
 			{
 				Console.Write("Error: Failed to create Sheet.\r\n\r\nException={0}\r\n\r\nInnerException={1}", ex, ex.InnerException);
-				throw ex.InnerException;				
+				throw ex.InnerException;
 			}
-			
-            // Define request parameters.
+
+			// Define request parameters.
 			SpreadsheetID = InSpreadsheetID;
 
 			Refresh();
 
 			UpdateSpreadsheetBatchRequest = new BatchUpdateSpreadsheetRequest();
-            UpdateValuesBatchRequest = new BatchUpdateValuesRequest();
+			UpdateValuesBatchRequest = new BatchUpdateValuesRequest();
 		}
 
 		public void Refresh()
@@ -162,7 +194,7 @@ namespace SheetsHelper
 		{
 			Refresh();
 
-			var Sheet = SourceSpreadsheet.Sheets.FirstOrDefault(S => S.Properties.Title == Title);
+			Sheet Sheet = SourceSpreadsheet.Sheets.FirstOrDefault(S => S.Properties.Title == Title);
 
 			if (Sheet == null)
 			{
@@ -177,7 +209,7 @@ namespace SheetsHelper
 		{
 			Refresh();
 
-			var Sheet = SourceSpreadsheet.Sheets.FirstOrDefault(S => S.Properties.Title == Title);
+			Sheet Sheet = SourceSpreadsheet.Sheets.FirstOrDefault(S => S.Properties.Title == Title);
 			return Sheet != null;
 		}
 
@@ -190,10 +222,10 @@ namespace SheetsHelper
 
 			if (Sheet != null)
 			{
-				var Request = new Request();
+				Request Request = new Request();
 				Request.DeleteSheet = new DeleteSheetRequest();
 				Request.DeleteSheet.SheetId = Sheet.Properties.SheetId;
-				var BatchRequest = new BatchUpdateSpreadsheetRequest();
+				BatchUpdateSpreadsheetRequest BatchRequest = new BatchUpdateSpreadsheetRequest();
 
 				BatchRequest.Requests = new List<Request> { Request };
 
@@ -205,13 +237,13 @@ namespace SheetsHelper
 
 		public SheetWrapper AddSheet(string Title, int Index = 0)
 		{
-			var Request = new Request();
+			Request Request = new Request();
 			Request.AddSheet = new AddSheetRequest();
 			Request.AddSheet.Properties = new SheetProperties();
 			Request.AddSheet.Properties.Title = Title;
 			Request.AddSheet.Properties.Index = Index;
 
-			var BatchRequest = new BatchUpdateSpreadsheetRequest();
+			BatchUpdateSpreadsheetRequest BatchRequest = new BatchUpdateSpreadsheetRequest();
 
 			BatchRequest.Requests = new List<Request> { Request };
 
@@ -244,7 +276,7 @@ namespace SheetsHelper
 		/// </summary>
 		public void BatchAddSheet(string Title, int index = 0)
         {
-            var Request = new Request();
+			Request Request = new Request();
             Request.AddSheet = new AddSheetRequest();
             Request.AddSheet.Properties = new SheetProperties();
             Request.AddSheet.Properties.Title = Title;
@@ -262,7 +294,7 @@ namespace SheetsHelper
 		/// </summary>
 		public void BatchAppendDimension(SheetWrapper Sheet, int RowsOrColumnsToAppend = 1, ESheetsDimension Dimension = ESheetsDimension.ROWS)
         {
-            var Request = new Request();
+			Request Request = new Request();
             Request.AppendDimension = new AppendDimensionRequest();
             Request.AppendDimension.SheetId = Sheet.SheetID;
             Request.AppendDimension.Length = RowsOrColumnsToAppend;
@@ -289,14 +321,14 @@ namespace SheetsHelper
 		/// </summary>
 		public void BatchInsertDimension(SheetWrapper Sheet, int RowsOrColumnsToAppend = 1, int StartIndex = 0, ESheetsDimension Dimension = ESheetsDimension.ROWS, bool? bInheritFromBefore = null)
         {
-            var Range = new DimensionRange();
+			DimensionRange Range = new DimensionRange();
             Range.SheetId = Sheet.SheetID;
             Range.StartIndex = StartIndex;
             Range.EndIndex = StartIndex + RowsOrColumnsToAppend;
             Range.Dimension = Enum.GetName(typeof(ESheetsDimension), Dimension);
 
-            // create a request to insert the dimension
-            var Request = new Request();
+			// create a request to insert the dimension
+			Request Request = new Request();
             Request.InsertDimension = new InsertDimensionRequest();
             Request.InsertDimension.Range = Range;
             Request.InsertDimension.InheritFromBefore = bInheritFromBefore;
@@ -435,7 +467,7 @@ namespace SheetsHelper
 		public void Refresh()
 		{
 			SheetsUtils.TryCheckQuotaSync();
-			var Response = Service.Spreadsheets.Get(SpreadsheetID).Execute();
+			Spreadsheet Response = Service.Spreadsheets.Get(SpreadsheetID).Execute();
 			SourceSheet = Response.Sheets.FirstOrDefault(S => S.Properties.SheetId == SheetID);
 		}
 
@@ -461,20 +493,20 @@ namespace SheetsHelper
 			 */
 
 			// define the range
-			var Range = new DimensionRange();
+			DimensionRange Range = new DimensionRange();
 			Range.SheetId = SheetID;
 			Range.StartIndex = RowIndex;
 			Range.EndIndex = RowIndex + RowCount;
 			Range.Dimension = "ROWS";
 
 			// create a request to insert the dimension
-			var Request = new Request();
+			Request Request = new Request();
 			Request.InsertDimension = new InsertDimensionRequest();
 			Request.InsertDimension.Range = Range;
 			Request.InsertDimension.InheritFromBefore = false;
 
 			// Request to update the spreadsheet
-			var BatchRequest = new BatchUpdateSpreadsheetRequest();
+			BatchUpdateSpreadsheetRequest BatchRequest = new BatchUpdateSpreadsheetRequest();
 			BatchRequest.Requests = new List<Request> { Request };
 
 			SheetsUtils.TryCheckQuotaSync();
@@ -485,18 +517,18 @@ namespace SheetsHelper
 
         public void AppendColumns(int ColumnCount)
         {
-            /*
+			/*
 			 * https://developers.google.com/sheets/samples/rowcolumn
 			 */
 
-            // create a request to insert the dimension
-            var Request = new Request();
+			// create a request to insert the dimension
+			Request Request = new Request();
             Request.AppendDimension = new AppendDimensionRequest();
             Request.AppendDimension.Length = ColumnCount;
             Request.AppendDimension.Dimension = "Columns";
 
-            // Request to update the spreadsheet
-            var BatchRequest = new BatchUpdateSpreadsheetRequest();
+			// Request to update the spreadsheet
+			BatchUpdateSpreadsheetRequest BatchRequest = new BatchUpdateSpreadsheetRequest();
             BatchRequest.Requests = new List<Request> { Request };
 
 			SheetsUtils.TryCheckQuotaSync();
@@ -512,13 +544,13 @@ namespace SheetsHelper
 			 */
 
 			// create a request to insert the dimension
-			var Request = new Request();
+			Request Request = new Request();
 			Request.AppendDimension = new AppendDimensionRequest();
 			Request.AppendDimension.Length = RowCount;
 			Request.AppendDimension.Dimension = "Rows";
 
 			// Request to update the spreadsheet
-			var BatchRequest = new BatchUpdateSpreadsheetRequest();
+			BatchUpdateSpreadsheetRequest BatchRequest = new BatchUpdateSpreadsheetRequest();
 			BatchRequest.Requests = new List<Request> { Request };
 
 			SheetsUtils.TryCheckQuotaSync();

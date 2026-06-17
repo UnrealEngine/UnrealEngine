@@ -5,6 +5,7 @@
 #include "Engine/Engine.h"
 #include "FastGeoContainer.h"
 #include "FastGeoLog.h"
+#include "FastGeoWeakElement.h"
 #include "AI/Navigation/NavCollisionBase.h"
 #include "AI/Navigation/NavigationRelevantData.h"
 #include "Materials/MaterialRelevance.h"
@@ -13,15 +14,17 @@
 #include "StaticMeshComponentHelper.h"
 #include "Rendering/NaniteResourcesHelper.h"
 #include "PhysicalMaterials/PhysicalMaterial.h"
+#include "PhysicsEngine/BodySetup.h"
 #include "NaniteVertexFactory.h"
 #include "StaticMeshSceneProxy.h"
+#include "VT/MeshPaintVirtualTexture.h"
 
 #if WITH_EDITOR
 #include "ObjectCacheEventSink.h"
 #include "WorldPartition/HLOD/HLODActor.h"
 #endif
 
-const FFastGeoElementType FFastGeoStaticMeshComponentBase::Type(&FFastGeoPrimitiveComponent::Type);
+const FFastGeoElementType FFastGeoStaticMeshComponentBase::Type(&FFastGeoMeshComponent::Type);
 
 FFastGeoStaticMeshComponentBase::FFastGeoStaticMeshComponentBase(int32 InComponentIndex, FFastGeoElementType InType)
 	: Super(InComponentIndex, InType)
@@ -35,6 +38,7 @@ void FFastGeoStaticMeshComponentBase::Serialize(FArchive& Ar)
 	// Serialize persistent data from FStaticMeshSceneProxyDesc
 	FStaticMeshSceneProxyDesc& SceneProxyDesc = GetStaticMeshSceneProxyDesc();
 	Ar << SceneProxyDesc.StaticMesh;
+	Ar << SceneProxyDesc.MeshPaintTexture;
 	Ar << SceneProxyDesc.OverlayMaterial;
 	Ar << SceneProxyDesc.MaterialSlotsOverlayMaterial;
 	Ar << SceneProxyDesc.OverlayMaterialMaxDrawDistance;
@@ -45,6 +49,7 @@ void FFastGeoStaticMeshComponentBase::Serialize(FArchive& Ar)
 	Ar << SceneProxyDesc.DistanceFieldSelfShadowBias;
 	Ar << SceneProxyDesc.DistanceFieldIndirectShadowMinVisibility;
 	Ar << SceneProxyDesc.StaticLightMapResolution;
+	Ar << SceneProxyDesc.MeshPaintTextureCoordinateIndex;
 	FArchive_Serialize_BitfieldBool(Ar, SceneProxyDesc.bReverseCulling);
 	FArchive_Serialize_BitfieldBool(Ar, SceneProxyDesc.bEvaluateWorldPositionOffset);
 	FArchive_Serialize_BitfieldBool(Ar, SceneProxyDesc.bOverrideMinLOD);
@@ -71,6 +76,58 @@ void FFastGeoStaticMeshComponentBase::InitializeDynamicProperties()
 	}
 #endif
 
+#if WITH_EDITOR
+	check(GetWorld());
+	if (GetWorld()->IsGameWorld())
+#endif
+	{
+		FStaticMeshSceneProxyDesc& SceneProxyDesc = GetStaticMeshSceneProxyDesc();
+		if (UMeshPaintVirtualTexture* MeshPaintTexture = Cast<UMeshPaintVirtualTexture>(SceneProxyDesc.MeshPaintTexture))
+		{
+			// Cache the resource GT-side so the async render-state worker skips UTexture::GetResource.
+			// May be null if texture PostLoad has not run yet; OnResourceUpdated below refreshes it.
+			SceneProxyDesc.CachedMeshPaintTextureResource = MeshPaintTexture->GetResource();
+
+			FWeakFastGeoComponent WeakComponent(this);
+			MeshPaintTexture->GetOnResourceUpdated().Remove(OnResourceUpdated);
+			OnResourceUpdated = MeshPaintTexture->GetOnResourceUpdated().AddLambda([WeakComponent]()
+			{
+				if (FFastGeoStaticMeshComponentBase* Component = WeakComponent.Get<FFastGeoStaticMeshComponentBase>())
+				{
+					FStaticMeshSceneProxyDesc& Desc = Component->GetStaticMeshSceneProxyDesc();
+					if (UMeshPaintVirtualTexture* Texture = Cast<UMeshPaintVirtualTexture>(Desc.MeshPaintTexture))
+					{
+						Desc.CachedMeshPaintTextureResource = Texture->GetResource();
+					}
+					Component->MarkRenderStateDirty();
+				}
+			});
+
+			// Attach to container unregistration
+			UFastGeoContainer* Container = GetOwnerContainer();
+			Container->GetOnUnregistered().Remove(OnContainerUnregistered);
+			OnContainerUnregistered = Container->GetOnUnregistered().AddLambda([WeakComponent]()
+			{
+				if (FFastGeoStaticMeshComponentBase* Component = WeakComponent.Get<FFastGeoStaticMeshComponentBase>())
+				{
+					if (Component->OnResourceUpdated.IsValid())
+					{
+						UMeshPaintVirtualTexture* MeshPaintTexture = Cast<UMeshPaintVirtualTexture>(Component->GetStaticMeshSceneProxyDesc().MeshPaintTexture);
+						if (ensure(MeshPaintTexture))
+						{
+							MeshPaintTexture->GetOnResourceUpdated().Remove(Component->OnResourceUpdated);
+						}
+						Component->OnResourceUpdated.Reset();
+					}
+
+					// Remove the component from the container unregistration event
+					Component->GetOwnerContainer()->GetOnUnregistered().Remove(Component->OnContainerUnregistered);
+					Component->OnContainerUnregistered.Reset();
+				}
+			});
+		}
+	}
+
 	Super::InitializeDynamicProperties();
 }
 
@@ -85,8 +142,22 @@ const Nanite::FResources* FFastGeoStaticMeshComponentBase::GetNaniteResources() 
 
 UBodySetup* FFastGeoStaticMeshComponentBase::GetBodySetup() const
 {
+	if (const FBodyInstancePhysicsCreationInputs* Cached = BodyInstance.GetAsyncPhysicsCreationInputs())
+	{
+		return Cached->ResolvedBodySetup;
+	}
+
 	return GetStaticMesh() ? GetStaticMesh()->GetBodySetup() : nullptr;
 }
+
+#if WITH_EDITOR
+void FFastGeoStaticMeshComponentBase::NotifyRenderStateChanged()
+{
+	Super::NotifyRenderStateChanged();
+
+	FObjectCacheEventSink::NotifyStaticMeshChanged_Concurrent(this);
+}
+#endif
 
 bool FFastGeoStaticMeshComponentBase::IsNavigationRelevant() const
 {
@@ -128,6 +199,57 @@ UMaterialInterface* FFastGeoStaticMeshComponentBase::GetNaniteAuditMaterial(int3
 	return GetMaterial(MaterialIndex, true);
 }
 
+void FFastGeoStaticMeshComponentBase::ForEachMaterial(TFunctionRef<void(UMaterialInterface*, bool bIsNaniteOverride)> Func) const
+{
+	auto AddMaterial = [&Func](UMaterialInterface* Mat)
+	{
+		Func(Mat, false);
+		if (UMaterialInterface* NaniteOverride = Mat->GetNaniteOverride())
+		{
+			Func(NaniteOverride, true);
+		}
+	};
+
+	for (const TObjectPtr<UMaterialInterface>& Mat : OverrideMaterials)
+	{
+		if (Mat)
+		{
+			AddMaterial(Mat);
+		}
+	}
+
+	if (UStaticMesh* Mesh = GetStaticMesh())
+	{
+		for (const FStaticMaterial& SlotMat : Mesh->GetStaticMaterials())
+		{
+			if (SlotMat.MaterialInterface)
+			{
+				AddMaterial(SlotMat.MaterialInterface);
+			}
+			if (SlotMat.OverlayMaterialInterface)
+			{
+				AddMaterial(SlotMat.OverlayMaterialInterface);
+			}
+		}
+	}
+
+	// Component overlay material
+	const FStaticMeshSceneProxyDesc& Desc = GetStaticMeshSceneProxyDesc();
+	if (Desc.OverlayMaterial)
+	{
+		AddMaterial(Desc.OverlayMaterial);
+	}
+
+	// Component per-slot overlay materials
+	for (const TObjectPtr<UMaterialInterface>& Mat : Desc.MaterialSlotsOverlayMaterial)
+	{
+		if (Mat)
+		{
+			AddMaterial(Mat);
+		}
+	}
+}
+
 bool FFastGeoStaticMeshComponentBase::UseNaniteOverrideMaterials(bool bDoingMaterialAudit) const
 {
 	return Nanite::FNaniteResourcesHelper::UseNaniteOverrideMaterials(*this, bDoingMaterialAudit);
@@ -159,6 +281,22 @@ void FFastGeoStaticMeshComponentBase::InitializeSceneProxyDescFromComponent(UAct
 	UStaticMeshComponent* StaticMeshComponent = CastChecked<UStaticMeshComponent>(Component);
 	FStaticMeshSceneProxyDesc& SceneProxyDesc = GetStaticMeshSceneProxyDesc();
 	SceneProxyDesc.InitializeFromStaticMeshComponent(StaticMeshComponent);
+
+	SceneProxyDesc.MeshPaintTexture = nullptr;
+	SceneProxyDesc.MeshPaintTextureCoordinateIndex = 0;
+	if (UTexture* Texture = StaticMeshComponent->GetMeshPaintTexture())
+	{
+		FImage Image;
+		if (Texture->Source.GetMipImage(Image, 0))
+		{
+			UMeshPaintVirtualTexture* NewTexture = NewObject<UMeshPaintVirtualTexture>(GetOwnerContainer());
+			NewTexture->Source.Init(Image);
+			NewTexture->UpdateResource();
+
+			SceneProxyDesc.MeshPaintTexture = NewTexture;
+			SceneProxyDesc.MeshPaintTextureCoordinateIndex = StaticMeshComponent->GetMeshPaintTextureCoordinateIndex();
+		}
+	}
 }
 
 void FFastGeoStaticMeshComponentBase::InitializeFromComponent(UActorComponent* Component)
@@ -171,11 +309,6 @@ void FFastGeoStaticMeshComponentBase::InitializeFromComponent(UActorComponent* C
 	WorldBounds = LocalBounds.TransformBy(WorldTransform);
 }
 
-UClass* FFastGeoStaticMeshComponentBase::GetEditorProxyClass() const
-{
-	return UFastGeoStaticMeshComponentEditorProxy::StaticClass();
-}
-
 void FFastGeoStaticMeshComponentBase::ResetSceneProxyDescUnsupportedProperties()
 {
 	Super::ResetSceneProxyDescUnsupportedProperties();
@@ -184,8 +317,6 @@ void FFastGeoStaticMeshComponentBase::ResetSceneProxyDescUnsupportedProperties()
 	FStaticMeshSceneProxyDesc& SceneProxyDesc = GetStaticMeshSceneProxyDesc();
 	SceneProxyDesc.LODData = TArrayView<struct FStaticMeshComponentLODInfo>();
 	SceneProxyDesc.LODParentPrimitive = nullptr;
-	SceneProxyDesc.MeshPaintTexture = nullptr;
-	SceneProxyDesc.MeshPaintTextureCoordinateIndex = 0;
 #if STATICMESH_ENABLE_DEBUG_RENDERING
 	SceneProxyDesc.bDrawMeshCollisionIfComplex = false;
 	SceneProxyDesc.bDrawMeshCollisionIfSimple = false;
@@ -229,7 +360,6 @@ void FFastGeoStaticMeshComponentBase::InitializeSceneProxyDescDynamicProperties(
 
 	// Add LODData support
 	// Add LODParentPrimitive support
-	// Add MeshPaintTexture/MeshPaintTextureCoordinateIndex support
 }
 
 FPrimitiveSceneProxy* FFastGeoStaticMeshComponentBase::CreateSceneProxy(ESceneProxyCreationError* OutError)
@@ -241,6 +371,11 @@ FPrimitiveSceneProxy* FFastGeoStaticMeshComponentBase::CreateSceneProxy(EScenePr
 	check(StaticMesh);
 	check(StaticMesh->GetRenderData());
 	check(StaticMesh->GetRenderData()->IsInitialized());
+	// IsCompiling() reads UStaticMesh state mutated on GT during async compile workflows. This
+	// read is safe by configuration gating: cooked builds compile-out async compile entirely
+	// (!WITH_EDITOR), and Editor builds disable IsAsyncRenderWorkAllowed so workers run under
+	// FTaskTagScope(EParallelGameThread) with GT blocked. Flipping either gate would re-open
+	// a race here.
 	check(!StaticMesh->IsCompiling());
 
 	if (OutError)
@@ -323,6 +458,11 @@ UStaticMesh* FFastGeoStaticMeshComponentBase::GetStaticMesh() const
 	return GetStaticMeshSceneProxyDesc().StaticMesh;
 }
 
+IPrimitiveComponent* FFastGeoStaticMeshComponentBase::GetPrimitiveComponentInterface()
+{
+	return this;
+}
+
 UObject const* FFastGeoStaticMeshComponentBase::AdditionalStatObject() const
 {
 	return GetStaticMesh();
@@ -373,75 +513,27 @@ bool FFastGeoStaticMeshComponentBase::GetForceNaniteForMasked() const
 	return GetStaticMeshSceneProxyDesc().bForceNaniteForMasked;
 }
 
+int32 FFastGeoStaticMeshComponentBase::GetWorldPositionOffsetDisableDistance() const
+{
+	return GetStaticMeshSceneProxyDesc().GetWorldPositionOffsetDisableDistance();
+}
+
+float FFastGeoStaticMeshComponentBase::GetNanitePixelProgrammableDistance() const
+{
+	return GetStaticMeshSceneProxyDesc().GetNanitePixelProgrammableDistance();
+}
+
+bool FFastGeoStaticMeshComponentBase::EvaluateWorldPositionOffsetInRayTracing() const
+{
+	return GetStaticMeshSceneProxyDesc().EvaluateWorldPositionOffsetInRayTracing();
+}
+
 #if WITH_EDITORONLY_DATA
 bool FFastGeoStaticMeshComponentBase::IsDisplayNaniteFallbackMesh() const
 {
 	return GetStaticMeshSceneProxyDesc().IsDisplayNaniteFallbackMesh();
 }
 #endif
-
-//~ Begin IPhysicsBodyInstanceOwner interface
-UPhysicalMaterial* FFastGeoStaticMeshComponentBase::GetPhysicalMaterial() const
-{
-	if (UMaterialInterface* Material = GetMaterial(0))
-	{
-		return Material->GetPhysicalMaterial();
-	}
-	return nullptr;
-}
-
-void FFastGeoStaticMeshComponentBase::GetComplexPhysicalMaterials(TArray<UPhysicalMaterial*>& OutPhysMaterials, TArray<FPhysicalMaterialMaskParams>* OutPhysMaterialMasks) const
-{
-	if (BodyInstance.GetPhysMaterialOverride() != nullptr)
-	{
-		OutPhysMaterials.SetNum(1);
-		OutPhysMaterials[0] = BodyInstance.GetPhysMaterialOverride();
-		check(!OutPhysMaterials[0] || OutPhysMaterials[0]->IsValidLowLevel());
-	}
-	else
-	{
-		// See if the Material has a PhysicalMaterial
-		const int32 NumMaterials = GetNumMaterials();
-		OutPhysMaterials.SetNum(NumMaterials);
-
-		if (OutPhysMaterialMasks)
-		{
-			OutPhysMaterialMasks->SetNum(NumMaterials);
-		}
-
-		for (int32 MatIdx = 0; MatIdx < NumMaterials; MatIdx++)
-		{
-			UPhysicalMaterial* PhysMat = GEngine->DefaultPhysMaterial;
-			UMaterialInterface* Material = GetMaterial(MatIdx);
-			if (Material)
-			{
-				PhysMat = Material->GetPhysicalMaterial();
-			}
-
-			OutPhysMaterials[MatIdx] = PhysMat;
-
-			if (OutPhysMaterialMasks)
-			{
-				UPhysicalMaterialMask* PhysMatMask = nullptr;
-				UMaterialInterface* PhysMatMap = nullptr;
-
-				if (Material)
-				{
-					PhysMatMask = Material->GetPhysicalMaterialMask();
-					if (PhysMatMask)
-					{
-						PhysMatMap = Material;
-					}
-				}
-
-				(*OutPhysMaterialMasks)[MatIdx].PhysicalMaterialMask = PhysMatMask;
-				(*OutPhysMaterialMasks)[MatIdx].PhysicalMaterialMap = PhysMatMap;
-			}
-		}
-	}
-}
-//~ End IPhysicsBodyInstanceOwner interface
-
 
 #if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
 void FFastGeoStaticMeshComponentBase::CollectPSOPrecacheData(const FPSOPrecacheParams& BasePrecachePSOParams, FMaterialInterfacePSOPrecacheParamsList& OutParams)
@@ -450,39 +542,14 @@ void FFastGeoStaticMeshComponentBase::CollectPSOPrecacheData(const FPSOPrecacheP
 }
 #endif
 
-#if WITH_EDITOR
-
-void UFastGeoStaticMeshComponentEditorProxy::NotifyRenderStateChanged()
-{
-	Super::NotifyRenderStateChanged();
-
-	FObjectCacheEventSink::NotifyStaticMeshChanged_Concurrent(this);
-}
-
-//~ Begin IStaticMeshComponent interface
-void UFastGeoStaticMeshComponentEditorProxy::OnMeshRebuild(bool bRenderDataChanged)
-{
-}
-
-void UFastGeoStaticMeshComponentEditorProxy::PreStaticMeshCompilation()
-{
-}
-
-void UFastGeoStaticMeshComponentEditorProxy::PostStaticMeshCompilation()
-{
-}
-
-UStaticMesh* UFastGeoStaticMeshComponentEditorProxy::GetStaticMesh() const
-{
-	return GetComponent<ComponentType>().GetStaticMesh();
-}
-//~ End IStaticMeshComponent interface
-
-#endif
-
 const FFastGeoElementType FFastGeoStaticMeshComponent::Type(&FFastGeoStaticMeshComponentBase::Type);
 
 FFastGeoStaticMeshComponent::FFastGeoStaticMeshComponent(int32 InComponentIndex, FFastGeoElementType InType)
 	: Super(InComponentIndex, InType)
 {
+}
+
+void FFastGeoStaticMeshComponent::GetBodyInstances(TArray<FBodyInstance*>& OutBodyInstances)
+{
+	OutBodyInstances.Add(&BodyInstance);
 }

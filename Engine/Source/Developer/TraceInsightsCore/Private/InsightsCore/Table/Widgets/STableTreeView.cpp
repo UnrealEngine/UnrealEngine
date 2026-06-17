@@ -130,16 +130,13 @@ public:
 // STableTreeView
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-const FName STableTreeView::RootNodeName(TEXT("Root"));
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
 STableTreeView::STableTreeView()
-	: Root(MakeShared<FTableTreeNode>(RootNodeName, Table))
+	: Root(MakeShared<FCustomTableTreeNode>(Table, LOCTEXT("GroupName_Root", "Root")))
 	, FilteredNodesPtr(&TableRowNodes)
 	, ColumnBeingSorted(GetDefaultColumnBeingSorted())
 	, ColumnSortMode(GetDefaultColumnSortMode())
 {
+	check(Root->IsGroup());
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -148,7 +145,7 @@ STableTreeView::~STableTreeView()
 {
 	if (bRunInAsyncMode && !bIsCloseScheduled)
 	{
-		UE_LOG(LogInsights, Log, TEXT("TableTreeView running in async mode was closed but OnClose() was not called. Call OnClose() from the owner tab/window."));
+		UE_LOGF(LogInsights, Log, "TableTreeView running in async mode was closed but OnClose() was not called. Call OnClose() from the owner tab/window.");
 	}
 
 	// Backup call to OnClose() in case it was not called from the owner.
@@ -1046,13 +1043,17 @@ void STableTreeView::OnNodeFilteringChanged()
 		ApplySorting();
 		ApplyHierarchyFiltering();
 	}
-	else if (!bIsUpdateRunning)
-	{
-		ScheduleNodeFilteringAsyncOperation();
-	}
 	else
 	{
-		CancelCurrentAsyncOp();
+		AddPendingAsyncOperation(EAsyncOperationType::NodeFiltering);
+		if (!bIsUpdateRunning)
+		{
+			ScheduleNodeFilteringAsyncOperation();
+		}
+		else
+		{
+			CancelCurrentAsyncOp();
+		}
 	}
 }
 
@@ -1060,7 +1061,8 @@ void STableTreeView::OnNodeFilteringChanged()
 
 bool STableTreeView::ScheduleNodeFilteringAsyncOperationIfNeeded()
 {
-	if (HasInProgressAsyncOperation(EAsyncOperationType::NodeFiltering) ||
+	if (HasPendingAsyncOperation(EAsyncOperationType::NodeFiltering) ||
+		HasInProgressAsyncOperation(EAsyncOperationType::NodeFiltering) ||
 		(FilterConfigurator.IsValid() &&
 		 CurrentAsyncOpFilterConfigurator &&
 		 *FilterConfigurator != *CurrentAsyncOpFilterConfigurator))
@@ -1077,6 +1079,8 @@ bool STableTreeView::ScheduleNodeFilteringAsyncOperationIfNeeded()
 void STableTreeView::ScheduleNodeFilteringAsyncOperation()
 {
 	OnPreAsyncUpdate();
+
+	ClearPendingAsyncOperation(EAsyncOperationType::NodeFiltering);
 
 	FGraphEventRef CompletedEvent = StartNodeFilteringTask();
 	CompletedEvent = StartGroupingTask(CompletedEvent);
@@ -1155,7 +1159,7 @@ void STableTreeView::ApplyNodeFiltering()
 	const double FilteringTime = Stopwatch.GetAccumulatedTime();
 	if (FilteringTime > 0.1)
 	{
-		UE_LOG(LogInsights, Log, TEXT("[Tree - %s] Node filtering completed in %.3fs."), *Table->GetDisplayName().ToString(), FilteringTime);
+		UE_LOGF(LogInsights, Log, "[Tree - %ls] Node filtering completed in %.3fs.", *Table->GetDisplayName().ToString(), FilteringTime);
 	}
 }
 
@@ -1351,13 +1355,17 @@ void STableTreeView::OnHierarchyFilteringChanged()
 	{
 		ApplyHierarchyFiltering();
 	}
-	else if (!bIsUpdateRunning)
-	{
-		ScheduleHierarchyFilteringAsyncOperation();
-	}
 	else
 	{
-		CancelCurrentAsyncOp();
+		AddPendingAsyncOperation(EAsyncOperationType::HierarchyFiltering);
+		if (!bIsUpdateRunning)
+		{
+			ScheduleHierarchyFilteringAsyncOperation();
+		}
+		else
+		{
+			CancelCurrentAsyncOp();
+		}
 	}
 }
 
@@ -1365,7 +1373,8 @@ void STableTreeView::OnHierarchyFilteringChanged()
 
 bool STableTreeView::ScheduleHierarchyFilteringAsyncOperationIfNeeded()
 {
-	if (HasInProgressAsyncOperation(EAsyncOperationType::HierarchyFiltering) ||
+	if (HasPendingAsyncOperation(EAsyncOperationType::HierarchyFiltering) ||
+		HasInProgressAsyncOperation(EAsyncOperationType::HierarchyFiltering) ||
 		TextFilter->GetRawFilterText().CompareTo(CurrentAsyncOpTextFilter->GetRawFilterText()) != 0)
 	{
 		ScheduleHierarchyFilteringAsyncOperation();
@@ -1380,6 +1389,8 @@ bool STableTreeView::ScheduleHierarchyFilteringAsyncOperationIfNeeded()
 void STableTreeView::ScheduleHierarchyFilteringAsyncOperation()
 {
 	OnPreAsyncUpdate();
+
+	ClearPendingAsyncOperation(EAsyncOperationType::HierarchyFiltering);
 
 	InProgressAsyncOperationEvent = StartHierarchyFilteringTask();
 }
@@ -1449,7 +1460,7 @@ void STableTreeView::ApplyHierarchyFiltering()
 	const double FilteringTime = Stopwatch.GetAccumulatedTime();
 	if (FilteringTime > 0.1)
 	{
-		UE_LOG(LogInsights, Log, TEXT("[Tree - %s] Hierarchy filtering completed in %.3fs."), *Table->GetDisplayName().ToString(), FilteringTime);
+		UE_LOGF(LogInsights, Log, "[Tree - %ls] Hierarchy filtering completed in %.3fs.", *Table->GetDisplayName().ToString(), FilteringTime);
 	}
 }
 
@@ -1706,7 +1717,6 @@ TSharedRef<ITableRow> STableTreeView::TreeView_OnGenerateRow(FTableTreeNodePtr N
 		.OnSetHoveredCell(this, &STableTreeView::TableRow_SetHoveredCell)
 		.OnGetColumnOutlineHAlignmentDelegate(this, &STableTreeView::TableRow_GetColumnOutlineHAlignment)
 		.HighlightText(this, &STableTreeView::TableRow_GetHighlightText)
-		.HighlightedNodeName(this, &STableTreeView::TableRow_GetHighlightedNodeName)
 		.TablePtr(Table)
 		.TableTreeNodePtr(NodePtr);
 
@@ -1737,15 +1747,15 @@ void STableTreeView::TableRow_SetHoveredCell(TSharedPtr<FTable> InTablePtr, TSha
 EHorizontalAlignment STableTreeView::TableRow_GetColumnOutlineHAlignment(const FName ColumnId) const
 {
 	const TIndirectArray<SHeaderRow::FColumn>& Columns = TreeViewHeaderRow->GetColumns();
-	const int32 LastColumnIdx = Columns.Num() - 1;
 
 	// First column
-	if (Columns[0].ColumnId == ColumnId)
+	if (Columns.Num() == 0 ||
+		Columns[0].ColumnId == ColumnId)
 	{
 		return HAlign_Left;
 	}
 	// Last column
-	else if (Columns[LastColumnIdx].ColumnId == ColumnId)
+	else if (Columns[Columns.Num() - 1].ColumnId == ColumnId)
 	{
 		return HAlign_Right;
 	}
@@ -1763,13 +1773,6 @@ FText STableTreeView::TableRow_GetHighlightText() const
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
-
-FName STableTreeView::TableRow_GetHighlightedNodeName() const
-{
-	return HighlightedNodeName;
-}
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
 // Grouping
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -1781,13 +1784,17 @@ void STableTreeView::OnGroupingChanged()
 		ApplySorting();
 		ApplyHierarchyFiltering();
 	}
-	else if (!bIsUpdateRunning)
-	{
-		ScheduleGroupingAsyncOperation();
-	}
 	else
 	{
-		CancelCurrentAsyncOp();
+		AddPendingAsyncOperation(EAsyncOperationType::Grouping);
+		if (!bIsUpdateRunning)
+		{
+			ScheduleGroupingAsyncOperation();
+		}
+		else
+		{
+			CancelCurrentAsyncOp();
+		}
 	}
 }
 
@@ -1795,27 +1802,29 @@ void STableTreeView::OnGroupingChanged()
 
 bool STableTreeView::ScheduleGroupingAsyncOperationIfNeeded()
 {
-	bool bGroupingHasChanged = HasInProgressAsyncOperation(EAsyncOperationType::Grouping);
+	bool bIsGroupingNeeded =
+		HasPendingAsyncOperation(EAsyncOperationType::Grouping) ||
+		HasInProgressAsyncOperation(EAsyncOperationType::Grouping);
 
-	if (!bGroupingHasChanged &&
+	if (!bIsGroupingNeeded &&
 		CurrentGroupings.Num() != CurrentAsyncOpGroupings.Num())
 	{
-		bGroupingHasChanged = true;
+		bIsGroupingNeeded = true;
 	}
 
-	if (!bGroupingHasChanged)
+	if (!bIsGroupingNeeded)
 	{
 		for (int32 Index = 0; Index < CurrentGroupings.Num(); ++Index)
 		{
 			if (CurrentGroupings[Index] != CurrentAsyncOpGroupings[Index])
 			{
-				bGroupingHasChanged = true;
+				bIsGroupingNeeded = true;
 				break;
 			}
 		}
 	}
 
-	if (bGroupingHasChanged)
+	if (bIsGroupingNeeded)
 	{
 		ScheduleGroupingAsyncOperation();
 		return true;
@@ -1829,6 +1838,8 @@ bool STableTreeView::ScheduleGroupingAsyncOperationIfNeeded()
 void STableTreeView::ScheduleGroupingAsyncOperation()
 {
 	OnPreAsyncUpdate();
+
+	ClearPendingAsyncOperation(EAsyncOperationType::Grouping);
 
 	FGraphEventRef CompletedEvent = StartGroupingTask();
 	CompletedEvent = StartSortingTask(CompletedEvent);
@@ -1886,7 +1897,7 @@ void STableTreeView::CreateGroups(const TArray<TSharedPtr<FTreeNodeGrouping>>& G
 	const double GroupingTime = Stopwatch.GetAccumulatedTime();
 	if (GroupingTime > 0.1)
 	{
-		UE_LOG(LogInsights, Log, TEXT("[Tree - %s] Grouping completed in %.3fs."), *Table->GetDisplayName().ToString(), GroupingTime);
+		UE_LOGF(LogInsights, Log, "[Tree - %ls] Grouping completed in %.3fs.", *Table->GetDisplayName().ToString(), GroupingTime);
 	}
 
 	UpdateAggregatedValuesRec(*Root);
@@ -1911,11 +1922,11 @@ void STableTreeView::GroupNodesRec(const TArray<FTableTreeNodePtr>& Nodes, FTabl
 	// Apply current grouping recursively to the (old) group nodes.
 	for (FBaseTreeNodePtr NodePtr : Nodes)
 	{
-		if (NodePtr->IsGroup())
+		if (NodePtr->IsGroup() && NodePtr->Is<FTableTreeNode>())
 		{
 			OldGroupNodes.Add(NodePtr.Get());
 
-			FTableTreeNode& Group = static_cast<FTableTreeNode&>(*NodePtr);
+			FTableTreeNode& Group = NodePtr->As<FTableTreeNode>();
 
 			// Extract child nodes.
 			TArray<FTableTreeNodePtr> ChildNodes;
@@ -1941,16 +1952,18 @@ void STableTreeView::GroupNodesRec(const TArray<FTableTreeNodePtr>& Nodes, FTabl
 		// Apply the next grouping recursively to the new group nodes.
 		for (FBaseTreeNodePtr GroupPtr : ParentGroup.GetChildren())
 		{
-			ensure(GroupPtr->IsGroup());
-			if (!OldGroupNodes.Contains(GroupPtr.Get()))
+			if (GroupPtr->IsGroup() && GroupPtr->Is<FTableTreeNode>())
 			{
-				FTableTreeNode& Group = static_cast<FTableTreeNode&>(*GroupPtr);
+				if (!OldGroupNodes.Contains(GroupPtr.Get()))
+				{
+					FTableTreeNode& Group = GroupPtr->As<FTableTreeNode>();
 
-				// Extract child nodes.
-				TArray<FTableTreeNodePtr> ChildNodes;
-				Group.SwapChildrenFast(reinterpret_cast<TArray<FBaseTreeNodePtr>&>(ChildNodes));
+					// Extract child nodes.
+					TArray<FTableTreeNodePtr> ChildNodes;
+					Group.SwapChildrenFast(reinterpret_cast<TArray<FBaseTreeNodePtr>&>(ChildNodes));
 
-				GroupNodesRec(ChildNodes, Group, GroupingDepth + 1, Groupings);
+					GroupNodesRec(ChildNodes, Group, GroupingDepth + 1, Groupings);
+				}
 			}
 		}
 	}
@@ -1960,9 +1973,11 @@ void STableTreeView::GroupNodesRec(const TArray<FTableTreeNodePtr>& Nodes, FTabl
 		// Expand group nodes.
 		for (FBaseTreeNodePtr GroupPtr : ParentGroup.GetChildren())
 		{
-			ensure(GroupPtr->IsGroup());
-			FTableTreeNodePtr TableTreeGroupPtr = StaticCastSharedPtr<FTableTreeNode>(GroupPtr);
-			TreeView->SetItemExpansion(TableTreeGroupPtr, TableTreeGroupPtr->IsExpanded());
+			if (GroupPtr->IsGroup() && GroupPtr->Is<FTableTreeNode>())
+			{
+				FTableTreeNodePtr TableTreeGroupPtr = StaticCastSharedPtr<FTableTreeNode>(GroupPtr);
+				TreeView->SetItemExpansion(TableTreeGroupPtr, TableTreeGroupPtr->IsExpanded());
+			}
 		}
 	}
 }
@@ -2821,7 +2836,7 @@ void STableTreeView::UpdateAggregatedValues(TSharedPtr<FTable> InTable, FTableTr
 	const double AggregationTime = Stopwatch.GetAccumulatedTime();
 	if (AggregationTime > 0.1)
 	{
-		UE_LOG(LogInsights, Log, TEXT("[Tree - %s] Aggregation completed in %.3fs."), *InTable->GetDisplayName().ToString(), AggregationTime);
+		UE_LOGF(LogInsights, Log, "[Tree - %ls] Aggregation completed in %.3fs.", *InTable->GetDisplayName().ToString(), AggregationTime);
 	}
 }
 
@@ -2900,13 +2915,17 @@ void STableTreeView::OnSortingChanged()
 		ApplySorting();
 		ApplyHierarchyFiltering();
 	}
-	else if (!bIsUpdateRunning)
-	{
-		ScheduleSortingAsyncOperation();
-	}
 	else
 	{
-		CancelCurrentAsyncOp();
+		AddPendingAsyncOperation(EAsyncOperationType::Sorting);
+		if (!bIsUpdateRunning)
+		{
+			ScheduleSortingAsyncOperation();
+		}
+		else
+		{
+			CancelCurrentAsyncOp();
+		}
 	}
 }
 
@@ -2914,22 +2933,24 @@ void STableTreeView::OnSortingChanged()
 
 bool STableTreeView::ScheduleSortingAsyncOperationIfNeeded()
 {
-	bool bSortingHasChanged = HasInProgressAsyncOperation(EAsyncOperationType::Sorting);
+	bool bIsSortingNeeded =
+		HasPendingAsyncOperation(EAsyncOperationType::Sorting) ||
+		HasInProgressAsyncOperation(EAsyncOperationType::Sorting);
 
-	if (!bSortingHasChanged &&
+	if (!bIsSortingNeeded &&
 		CurrentSorter.Get() != CurrentAsyncOpSorter)
 	{
-		bSortingHasChanged = true;
+		bIsSortingNeeded = true;
 	}
 
-	if (!bSortingHasChanged &&
+	if (!bIsSortingNeeded &&
 		CurrentSorter.IsValid() &&
 		ColumnSortMode != CurrentAsyncOpColumnSortMode)
 	{
-		bSortingHasChanged = true;
+		bIsSortingNeeded = true;
 	}
 
-	if (bSortingHasChanged)
+	if (bIsSortingNeeded)
 	{
 		ScheduleSortingAsyncOperation();
 		return true;
@@ -2943,6 +2964,8 @@ bool STableTreeView::ScheduleSortingAsyncOperationIfNeeded()
 void STableTreeView::ScheduleSortingAsyncOperation()
 {
 	OnPreAsyncUpdate();
+
+	ClearPendingAsyncOperation(EAsyncOperationType::Sorting);
 
 	FGraphEventRef CompletedEvent = StartSortingTask();
 	InProgressAsyncOperationEvent = StartHierarchyFilteringTask(CompletedEvent);
@@ -3013,7 +3036,7 @@ void STableTreeView::SortTreeNodes(ITableCellValueSorter* InSorter, EColumnSortM
 	const double TotalTime = Stopwatch.GetAccumulatedTime();
 	if (TotalTime > 0.1)
 	{
-		UE_LOG(LogInsights, Log, TEXT("[Tree - %s] Sorting completed in %.3fs."), *Table->GetDisplayName().ToString(), TotalTime);
+		UE_LOGF(LogInsights, Log, "[Tree - %ls] Sorting completed in %.3fs.", *Table->GetDisplayName().ToString(), TotalTime);
 	}
 }
 
@@ -3943,7 +3966,7 @@ void STableTreeView::ContextMenu_ExportToFile_Execute(bool bInExportCollapsed, b
 
 	Stopwatch.Stop();
 	const double TotalTime = Stopwatch.GetAccumulatedTime();
-	UE_LOG(LogInsights, Log, TEXT("Exported table to file in %.3fs."), TotalTime);
+	UE_LOGF(LogInsights, Log, "Exported table to file in %.3fs.", TotalTime);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -4002,7 +4025,7 @@ void STableTreeView::UpdateBannerText()
 
 TSharedPtr<ITableTreeViewPreset> STableTreeView::GetSelectedViewPreset() const
 {
-	return PresetComboBox->GetSelectedItem();
+	return SelectedViewPreset;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

@@ -22,7 +22,7 @@ void FDynamicRayTracingMeshCommandContext::FinalizeCommand(FRayTracingMeshComman
 		{
 			const bool bHidden = RayTracingMeshCommand.bDecal;
 			const uint32 RecordIndex = SBTAllocation->GetRecordIndex(ERayTracingShaderBindingLayer::Base, RayTracingMeshCommand.GeometrySegmentIndex);
-			FRayTracingShaderBindingData ShaderBinding(&RayTracingMeshCommand, RayTracingGeometry, RecordIndex, ERayTracingLocalShaderBindingType::Transient, bHidden);
+			FRayTracingShaderBindingData ShaderBinding(&RayTracingMeshCommand, RayTracingGeometry, bDynamicRayTracingGeometry, RecordIndex, ERayTracingLocalShaderBindingType::Transient, bHidden);
 			ShaderBindings.Add(ShaderBinding);
 		}
 
@@ -30,7 +30,7 @@ void FDynamicRayTracingMeshCommandContext::FinalizeCommand(FRayTracingMeshComman
 		{
 			const bool bHidden = !RayTracingMeshCommand.bDecal;
 			const uint32 RecordIndex = SBTAllocation->GetRecordIndex(ERayTracingShaderBindingLayer::Decals, RayTracingMeshCommand.GeometrySegmentIndex);
-			FRayTracingShaderBindingData ShaderBinding(&RayTracingMeshCommand, RayTracingGeometry, RecordIndex, ERayTracingLocalShaderBindingType::Transient, bHidden);
+			FRayTracingShaderBindingData ShaderBinding(&RayTracingMeshCommand, RayTracingGeometry, bDynamicRayTracingGeometry, RecordIndex, ERayTracingLocalShaderBindingType::Transient, bHidden);
 			ShaderBindings.Add(ShaderBinding);
 		}
 	}

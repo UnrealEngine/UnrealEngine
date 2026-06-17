@@ -340,7 +340,7 @@ inline void ConvertRawDepthStencil64DataToFColor(uint32 Width, uint32 Height, ui
 			*DestPtr = FLinearColor(LinearValue, LinearValue, LinearValue, 0).ToFColor(bLinearToGamma);
 			SrcPtr += 1; // todo: copies only depth, need to check how this format is read
 			++DestPtr;
-			UE_LOG(LogRHI, Warning, TEXT("CPU read of R32G8X24 is not tested and may not function."));
+			UE_LOGF(LogRHI, Warning, "CPU read of R32G8X24 is not tested and may not function.");
 		}
 	}
 }
@@ -911,7 +911,7 @@ bool ConvertRAWSurfaceDataToFLinearColor(EPixelFormat Format, uint32 Width, uint
 	else
 	{
 		// not supported yet
-		check(0);
+		checkf(0, TEXT("Surface data to linear color conversion not supported for format %s"), GetPixelFormatString(Format));
 		return false;
 	}
 }
@@ -970,10 +970,20 @@ bool ConvertRAWSurfaceDataToFColor(EPixelFormat Format, uint32 Width, uint32 Hei
 		ConvertRawR16G16DataToFColor(Width, Height, In, SrcPitch, Out);
 		return true;
 	}
+	else if (Format == PF_G8)
+	{
+		ConvertRawR8DataToFColor(Width, Height, In, SrcPitch, Out);
+		return true;
+	}
+	else if (Format == PF_R8G8)
+	{
+		ConvertRawR8G8DataToFColor(Width, Height, In, SrcPitch, Out);
+		return true;
+	}
 	else
 	{
 		// not supported yet
-		check(0);
+		checkf(0, TEXT("Surface data to color conversion not supported for format %s"), GetPixelFormatString(Format));
 		return false;
 	}
 }

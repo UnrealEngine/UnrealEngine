@@ -694,7 +694,7 @@ class FFileHandleWindows : public IFileHandle
 			// we render the file handle unusable if this condition occurs
 			FileSize = -1;
 
-			UE_LOG(LogTemp, Warning, TEXT("GetFileSizeEx: Failed to get file size for handle!"));
+			UE_LOGF(LogTemp, Warning, "GetFileSizeEx: Failed to get file size for handle!");
 		}
 	}
 
@@ -1038,9 +1038,9 @@ public:
 	{
 		// can't delete the file before you delete all outstanding regions
 #if UE_BUILD_SHIPPING
-		UE_CLOG(NumOutstandingRegions.load(std::memory_order_relaxed), LogHAL, Error, TEXT("Cleaning mapped file with alive mapped regions: %s"), *DebugFilename);
+		UE_CLOGF(NumOutstandingRegions.load(std::memory_order_relaxed), LogHAL, Error, "Cleaning mapped file with alive mapped regions: %ls", *DebugFilename);
 #else
-		UE_CLOG(NumOutstandingRegions.load(std::memory_order_relaxed), LogHAL, Fatal, TEXT("Cleaning mapped file with alive mapped regions: %s"), *DebugFilename);
+		UE_CLOGF(NumOutstandingRegions.load(std::memory_order_relaxed), LogHAL, Fatal, "Cleaning mapped file with alive mapped regions: %ls", *DebugFilename);
 #endif
 
 		CloseHandle(MappingHandle);
@@ -1281,34 +1281,41 @@ FDateTime FWindowsPlatformFile::GetAccessTimeStamp(const TCHAR* Filename)
 
 FString FWindowsPlatformFile::GetFilenameOnDisk(const TCHAR* Filename)
 {
-	FString NormalizedFileName = *FNormalizedFilename(Filename);
+	auto ConvertToUnrealPathInline = [](FString& Path)
+	{
+		// Remove the Windows device path prefix.
+		if (Path.StartsWith(TEXT("\\\\?\\UNC\\"), ESearchCase::CaseSensitive))
+		{
+			Path.RemoveAt(2, 6); // remove ?\UNC\ to convert \\?\UNC\Path\... to \\Path\...
+		}
+		else
+		{
+			Path.RemoveFromStart(TEXT("\\\\?\\"), ESearchCase::CaseSensitive);
+		}
+
+		// Convert the result back into an UnrealPath (\\ -> /)
+		Path.ReplaceCharInline(TEXT('\\'), TEXT('/'), ESearchCase::CaseSensitive);
+	};
+
+	FString Result = *FNormalizedFilename(Filename);
+	FString NormalizedInputPath = Result;
+	ConvertToUnrealPathInline(NormalizedInputPath);
+
 	TRACE_PLATFORMFILE_BEGIN_OPEN(Filename);
-	HANDLE hFile = CreateFile(*NormalizedFileName,
+	HANDLE hFile = CreateFile(*Result,
 		FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
 		NULL, OPEN_EXISTING,
 		FILE_FLAG_BACKUP_SEMANTICS, // Required for opening a directory, which Filename might be
 		NULL);
 	// If the file exists on disk, read the capitalization from the path on disk, otherwise just return the (normalized) input filename
-	if (hFile != INVALID_HANDLE_VALUE)
+	if (hFile == INVALID_HANDLE_VALUE)
 	{
-		TRACE_PLATFORMFILE_END_OPEN(hFile);
-		for (uint32 Length = NormalizedFileName.Len() + 10;;)
-		{
-			TArray<TCHAR, FString::AllocatorType>& CharArray = NormalizedFileName.GetCharArray();
-			CharArray.SetNum(Length);
-
-			Length = GetFinalPathNameByHandle(hFile, CharArray.GetData(), CharArray.Num(), FILE_NAME_NORMALIZED);
-			if (Length == 0)
-			{
-				NormalizedFileName = *FNormalizedFilename(Filename);
-				break;
-			}
-			if (Length < (uint32)CharArray.Num())
-			{
-				CharArray.SetNum(Length + 1);
-				break;
-			}
-		}
+		TRACE_PLATFORMFILE_FAIL_OPEN(Filename);
+		return NormalizedInputPath;
+	}
+	TRACE_PLATFORMFILE_END_OPEN(hFile);
+	ON_SCOPE_EXIT
+	{
 		TRACE_PLATFORMFILE_BEGIN_CLOSE(hFile);
 #if PLATFORMFILETRACE_ENABLED
 		// MSVC static analysis has a rule that reports the argument to CloseHandle as uninitialized memory after the call to CloseHandle, so we have to save it ahead of time
@@ -1327,26 +1334,105 @@ FString FWindowsPlatformFile::GetFilenameOnDisk(const TCHAR* Filename)
 #else
 		(void)CloseResult;
 #endif
-	}
-	else
+	};
+
+	for (uint32 Length = Result.Len() + 10;;)
 	{
-		TRACE_PLATFORMFILE_FAIL_OPEN(Filename);
+		TArray<TCHAR, FString::AllocatorType>& CharArray = Result.GetCharArray();
+		CharArray.SetNum(Length);
+
+		Length = GetFinalPathNameByHandle(hFile, CharArray.GetData(), CharArray.Num(), FILE_NAME_NORMALIZED);
+		if (Length == 0)
+		{
+			// Error - return normalized filename.
+			return NormalizedInputPath;
+		}
+		if (Length < (uint32)CharArray.Num())
+		{
+			CharArray.SetNum(Length + 1);
+			break;
+		}
 	}
 
-	// Remove the Windows device path prefix.
-	if (NormalizedFileName.StartsWith(TEXT("\\\\?\\UNC\\"), ESearchCase::CaseSensitive))
+	ConvertToUnrealPathInline(Result);
+
+	// Check that the result only differs by case for the full path - otherwise do a slower approach which builds the path up by component.
+	// This is to ensure symbolic links aren't followed.
+	if (!Result.Equals(NormalizedInputPath, ESearchCase::IgnoreCase))
 	{
-		NormalizedFileName.RemoveAt(2, 6); // remove ?\UNC\ to convert \\?\UNC\Path\... to \\Path\...
-	}
-	else
-	{
-		NormalizedFileName.RemoveFromStart(TEXT("\\\\?\\"), ESearchCase::CaseSensitive);
+		Result.Reset();
+
+		FString AccumulatedFilename;
+		AccumulatedFilename.Reserve(Result.Len());
+
+		TArray<uint8> FileNameInfoTempBuffer;
+		FileNameInfoTempBuffer.AddUninitialized(sizeof(FILE_NAME_INFO) + NormalizedInputPath.Len() * sizeof(TCHAR));
+		FPathViews::IterateComponents(
+			NormalizedInputPath,
+			[&AccumulatedFilename, &FileNameInfoTempBuffer, &Result](FStringView Component)
+			{
+				AccumulatedFilename /= Component;
+
+				if (Result.IsEmpty())
+				{
+					Result = Component;
+					if (Component.EndsWith(':'))
+					{
+						Result.ToUpperInline();
+					}
+					return;
+				}
+
+				HANDLE hFile = CreateFile(
+					*AccumulatedFilename,
+					FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+					NULL,
+					OPEN_EXISTING,
+					FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS, // FILE_FLAG_OPEN_REPARSE_POINT prevents symlinks from being followed. FILE_FLAG_BACKUP_SEMANTICS is required for opening a directory, which AccumulatedFilename might be.
+					NULL
+				);
+				if (hFile == INVALID_HANDLE_VALUE)
+				{
+					// File is probably missing - leave Component unchanged
+					Result /= Component;
+					return;
+				}
+				ON_SCOPE_EXIT
+				{
+					CloseHandle(hFile);
+				};
+
+				for (;;)
+				{
+					FILE_NAME_INFO* BufferPtr = (FILE_NAME_INFO*)FileNameInfoTempBuffer.GetData();
+					BOOL bResult = GetFileInformationByHandleEx(hFile, FileNameInfo, BufferPtr, (DWORD)FileNameInfoTempBuffer.Num());
+					if (bResult)
+					{
+						Result /= FPathViews::GetPathLeaf(MakeStringView(BufferPtr->FileName, BufferPtr->FileNameLength / sizeof(*BufferPtr->FileName)));
+						return;
+					}
+
+					// If the error wasn't due to a too-small buffer - leave Component unchanged
+					if (GetLastError() != ERROR_MORE_DATA)
+					{
+						Result /= Component;
+						return;
+					}
+
+					// Increase buffer size and try again
+					FileNameInfoTempBuffer.SetNumUninitialized(sizeof(FILE_NAME_INFO) + BufferPtr->FileNameLength);
+				}
+			}
+		);
+
+		// If it's still not a case variant, just return the normalized input.
+		if (!Result.Equals(NormalizedInputPath, ESearchCase::IgnoreCase))
+		{
+			return NormalizedInputPath;
+		}
 	}
 
-	// Convert the result back into an UnrealPath (\\ -> /)
-	NormalizedFileName.ReplaceCharInline(TEXT('\\'), TEXT('/'), ESearchCase::CaseSensitive);
-
-	return NormalizedFileName;
+	return Result;
 }
 
 ESymlinkResult FWindowsPlatformFile::IsSymlink(const TCHAR* Filename)
@@ -1589,25 +1675,69 @@ IFileHandle* FWindowsPlatformFile::OpenWrite(const TCHAR* Filename, bool bAppend
 
 FOpenMappedResult FWindowsPlatformFile::OpenMappedEx(const TCHAR* Filename, EOpenReadFlags OpenOptions, int64 MaximumSize)
 {
-	int64 Size = FileSize(Filename);
+	EOpenMappedFlags ActualOpenOptions = EOpenMappedFlags::None;
+	if (EnumHasAnyFlags(OpenOptions, EOpenReadFlags::AllowWrite))
+	{
+		ActualOpenOptions |= EOpenMappedFlags::OpenForWrite;
+		ActualOpenOptions |= EOpenMappedFlags::AllowRead;
+	}
+	if (EnumHasAnyFlags(OpenOptions, EOpenReadFlags::AllowDelete))
+	{
+		ActualOpenOptions |= EOpenMappedFlags::AllowDelete;
+	}
+
+	return OpenMappedEx2(Filename, ActualOpenOptions, MaximumSize);
+}
+
+FOpenMappedResult FWindowsPlatformFile::OpenMappedEx2(const TCHAR* Filename, EOpenMappedFlags OpenOptions, int64 MaximumSize)
+{
 	uint32  Access = GENERIC_READ;
-	uint32  WinFlags = FILE_SHARE_READ | GetFileShareDeleteFlagIfEnabled();
+	uint32  WinFlags = FILE_SHARE_READ |
+		(EnumHasAnyFlags(OpenOptions, EOpenMappedFlags::AllowWrite) ? FILE_SHARE_WRITE : 0) |
+		(EnumHasAnyFlags(OpenOptions, EOpenMappedFlags::AllowDelete) ? FILE_SHARE_DELETE : 0) |
+		GetFileShareDeleteFlagIfEnabled();
 	uint32  Create = OPEN_EXISTING;
 	DWORD	Protect = PAGE_READONLY;
 
-	if (EnumHasAnyFlags(OpenOptions, EOpenReadFlags::AllowWrite))
+	if (EnumHasAnyFlags(OpenOptions, EOpenMappedFlags::OpenForWrite))
 	{
 		Access = GENERIC_READ | GENERIC_WRITE;
-		WinFlags = FILE_SHARE_READ | FILE_SHARE_WRITE | GetFileShareDeleteFlagIfEnabled();
-		Create = CREATE_ALWAYS;
+		WinFlags = 
+			(EnumHasAnyFlags(OpenOptions, EOpenMappedFlags::AllowRead) ? FILE_SHARE_READ : 0) |
+			(EnumHasAnyFlags(OpenOptions, EOpenMappedFlags::AllowDelete) ? FILE_SHARE_DELETE : 0) |
+			GetFileShareDeleteFlagIfEnabled();
+		Create = EnumHasAnyFlags(OpenOptions, EOpenMappedFlags::OpenExisting) ? OPEN_EXISTING : CREATE_ALWAYS;
 		Protect = PAGE_READWRITE;
-		Size = MaximumSize;
+
+		if (MaximumSize < 1)
+		{
+			if (EnumHasAnyFlags(OpenOptions, EOpenMappedFlags::OpenExisting))
+			{
+				const int64 Size = FileSize(Filename);
+				if (Size < 1)
+				{
+					return MakeError(TEXT("File size is 0 or the file does not exist and no maximum size provided."));
+				}
+
+				MaximumSize = Size;
+			}
+			else
+			{
+				return MakeError(TEXT("No maximum size provided."));
+			}
+		}
 	}
 	else
 	{
+		const int64 Size = FileSize(Filename);
 		if (Size < 1)
 		{
-			return MakeError(TEXT("File size is 0"));
+			return MakeError(TEXT("File size is 0 or the file does not exist"));
+		}
+
+		if (MaximumSize < 1 || MaximumSize > Size)
+		{
+			MaximumSize = Size;
 		}
 	}
 
@@ -1624,10 +1754,7 @@ FOpenMappedResult FWindowsPlatformFile::OpenMappedEx(const TCHAR* Filename, EOpe
 		TRACE_PLATFORMFILE_FAIL_OPEN(Filename);
 		return MakeError(FString::Printf(TEXT("Failed to open file '%s'"), *NormalizedFilename));
 	}
-	if (MaximumSize == 0)
-	{
-		MaximumSize = Size;
-	}
+
 	HANDLE MappingHandle = CreateFileMapping(Handle, NULL, Protect, (DWORD)(MaximumSize >> 32), (DWORD)(MaximumSize), NULL);
 	if (MappingHandle == NULL)
 	{
@@ -1651,7 +1778,7 @@ FOpenMappedResult FWindowsPlatformFile::OpenMappedEx(const TCHAR* Filename, EOpe
 #endif
 		return MakeError(FString::Printf(TEXT("Failed to create file mapping for a file'%s'"), *NormalizedFilename));
 	}
-	return MakeValue(new FMappedFileHandleWindows(Handle, MappingHandle, Size, Filename));
+	return MakeValue(new FMappedFileHandleWindows(Handle, MappingHandle, MaximumSize, Filename));
 }
 
 bool FWindowsPlatformFile::DirectoryExists(const TCHAR* Directory)
@@ -1766,11 +1893,11 @@ bool FWindowsPlatformFile::IterateDirectoryCommon(const TCHAR* Directory, const 
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FWindowsPlatformFile_IterateDirectoryCommon_WithCallback);
 
-	bool bResult = true;
 	WIN32_FIND_DATAW Data;
 	HANDLE Handle = FindFirstFileWithWildcard(Directory, /* Out */ Data);
 	if (Handle != INVALID_HANDLE_VALUE)
 	{
+		bool bResult = true;
 		do
 		{
 			if (FCString::Strcmp(Data.cFileName, TEXT(".")) && FCString::Strcmp(Data.cFileName, TEXT("..")))
@@ -1779,8 +1906,26 @@ bool FWindowsPlatformFile::IterateDirectoryCommon(const TCHAR* Directory, const 
 			}
 		} while (bResult && FindNextFileW(Handle, &Data));
 		FindClose(Handle);
+		return bResult;
 	}
-	return bResult;
+	else
+	{
+		// FindFirstFileWithWildcard can return an invalid handle even for directories that exist on disk, due to flags
+		// on the directory that instruct the operating system to hide them from various listings. e.g.
+		//     FILE_ATTRIBUTE_HIDDEN: The file or directory is hidden. It is not included in an ordinary directory listing.
+		//     FILE_ATTRIBUTE_REPARSE_POINT: A file or directory that has an associated reparse point, or a file that is a symbolic link.
+		//     FILE_ATTRIBUTE_SYSTEM: A file or directory that the operating system uses a part of, or uses exclusively.
+		// 
+		// But unfortunately, FindNextFileW on the parent directory will still report those hidden directories, and we
+		// therefore report them to our caller. IPlatformFile::IterateDirectoryRecursively on the parent
+		// directory reasonably expects that for these directories we report, calling IterateDirectory on them does
+		// not return false (unless the Visitor returns false).
+		//
+		// To workaround this issue, we return true for these hidden directories.
+		// But we still need to return false if the directory does not exist.
+		// DirectoryExists uses the function GetFileAttributes to decide whether the directory exists.
+		return DirectoryExists(Directory);
+	}
 }
 
 IPlatformFile& IPlatformFile::GetPlatformPhysical()

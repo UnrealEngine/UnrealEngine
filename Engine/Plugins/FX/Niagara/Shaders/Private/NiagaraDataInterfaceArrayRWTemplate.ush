@@ -117,7 +117,7 @@ void AtomicMin_{ParameterName}_UEImpureCall(bool bSkip, int Index, int Value, ou
 	if ( !bSkip && bIsValidIndex )
 	{
 		InterlockedMin({ParameterName}_ArrayRWBuffer[Index], Value, PrevValue);
-		CurrValue = PrevValue + Value;
+		CurrValue = min(PrevValue, Value);
 	}
 	else
 	{
@@ -133,7 +133,7 @@ void AtomicMax_{ParameterName}_UEImpureCall(bool bSkip, int Index, int Value, ou
 	if ( !bSkip && bIsValidIndex )
 	{
 		InterlockedMax({ParameterName}_ArrayRWBuffer[Index], Value, PrevValue);
-		CurrValue = PrevValue + Value;
+		CurrValue = max(PrevValue, Value);
 	}
 	else
 	{

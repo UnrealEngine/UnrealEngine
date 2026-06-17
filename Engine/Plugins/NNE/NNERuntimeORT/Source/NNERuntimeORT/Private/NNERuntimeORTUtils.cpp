@@ -37,14 +37,14 @@ Microsoft::WRL::ComPtr<ID3D12Device1> CreateD3D12Device(IUnknown* AdapterPtr, D3
 	void* D3D12Module = FPlatformProcess::GetDllHandle(TEXT("d3d12.dll"));
 	if (!D3D12Module)
 	{
-		UE_LOG(LogNNERuntimeORT, Log, TEXT("Failed to load module 'd3d12.dll'"));
+		UE_LOGF(LogNNERuntimeORT, Log, "Failed to load module 'd3d12.dll'");
 		return {};
 	}
 
 	decltype(&D3D12CreateDevice) D3D12CreateDeviceFun = reinterpret_cast<decltype(&D3D12CreateDevice)>(FPlatformProcess::GetDllExport(D3D12Module, TEXT("D3D12CreateDevice")));
 	if (!D3D12CreateDeviceFun)
 	{
-		UE_LOG(LogNNERuntimeORT, Log, TEXT("Failed to get export 'D3D12CreateDevice' from module 'd3d12.dll'"));
+		UE_LOGF(LogNNERuntimeORT, Log, "Failed to get export 'D3D12CreateDevice' from module 'd3d12.dll'");
 		return {};
 	}
 
@@ -52,7 +52,7 @@ Microsoft::WRL::ComPtr<ID3D12Device1> CreateD3D12Device(IUnknown* AdapterPtr, D3
 	HRESULT Hr = D3D12CreateDeviceFun(AdapterPtr, FeatureLevel, IID_PPV_ARGS(&D3D12Device));
 	if (FAILED(Hr))
 	{
-		UE_LOG(LogNNERuntimeORT, Log, TEXT("Failed to create D3D12 device, D3D12CreateDevice error code :%x"), Hr);
+		UE_LOGF(LogNNERuntimeORT, Log, "Failed to create D3D12 device, D3D12CreateDevice error code :%x", Hr);
 		return {};
 	}
 
@@ -111,7 +111,7 @@ bool IsD3D12Available()
 	const uint32 AdapterCount = AdapterList->GetAdapterCount();
 	if (AdapterCount <= DeviceIndex)
 	{
-		UE_LOG(LogNNERuntimeORT, Warning, TEXT("Invalid device index %d. Number of available devices is %d."), DeviceIndex, AdapterCount);
+		UE_LOGF(LogNNERuntimeORT, Warning, "Invalid device index %d. Number of available devices is %d.", DeviceIndex, AdapterCount);
 		return false;
 	}
 
@@ -124,233 +124,6 @@ bool IsD3D12Available()
 
 	ComPtr<ID3D12Device> Device = CreateD3D12Device(Adapter.Get(), D3D_FEATURE_LEVEL_1_0_CORE);
 	if (!Device)
-	{
-		return false;
-	}
-
-	return true;
-#else
-	return false;
-#endif // PLATFORM_WINDOWS
-}
-
-#if PLATFORM_WINDOWS
-Microsoft::WRL::ComPtr<IUnknown> GetAdapterNpu(bool bVerbose, D3D_FEATURE_LEVEL& OutFeatureLevel)
-{
-	using Microsoft::WRL::ComPtr;
-
-	OutFeatureLevel = D3D_FEATURE_LEVEL_1_0_CORE;
-
-	const bool bForceComputeOnlyDevice = true;
-
-	auto GetAdapterName = [](IDXCoreAdapter* Adapter) -> FString
-		{
-			DXCoreAdapterProperty DriverDescProperty = DXCoreAdapterProperty::DriverDescription;
-
-			if (!Adapter->IsPropertySupported(DriverDescProperty))
-			{
-				return TEXT("Unknown device");
-			}
-
-			size_t PropertySize = 0;
-			HRESULT Hr = Adapter->GetPropertySize(DriverDescProperty, &PropertySize);
-			if (FAILED(Hr))
-			{
-				return TEXT("Unknown device");
-			}
-
-			TArray<char> Buffer;
-			Buffer.Init(0, (int32)PropertySize);
-
-			Hr = Adapter->GetProperty(DriverDescProperty, PropertySize, Buffer.GetData());
-			if (FAILED(Hr))
-			{
-				return TEXT("Unknown device");
-			}
-			
-			return FString(ANSI_TO_TCHAR(Buffer.GetData()));
-		};
-
-	void* DxCoreModule = FPlatformProcess::GetDllHandle(TEXT("DXCore.dll"));
-	if (!DxCoreModule)
-	{
-		UE_LOG(LogNNERuntimeORT, Log, TEXT("Failed to load module 'DXCore.dll'"));
-		return {};
-	}
-
-	using DXCoreCreateAdapterFactoryFunType = HRESULT __stdcall(REFIID, void**);
-
-	DXCoreCreateAdapterFactoryFunType* DxCoreCreateAdapterFactoryFun = reinterpret_cast<DXCoreCreateAdapterFactoryFunType*>(FPlatformProcess::GetDllExport(DxCoreModule, TEXT("DXCoreCreateAdapterFactory")));
-	if (!DxCoreCreateAdapterFactoryFun)
-	{
-		UE_LOG(LogNNERuntimeORT, Log, TEXT("Failed to get export 'DXCoreCreateAdapterFactory' from module 'DXCore.dll'"));
-		return {};
-	}
-
-	ComPtr<IDXCoreAdapterFactory> Factory;
-	HRESULT Hr = DxCoreCreateAdapterFactoryFun(IID_PPV_ARGS(&Factory));
-	if (FAILED(Hr))
-	{
-		UE_LOG(LogNNERuntimeORT, Log, TEXT("Failed to create DXCore Adapter Factory, DxCoreCreateAdapterFactory error code :%x"), Hr);
-		return {};
-	}
-
-	// New path from Windows 11, version 24H2 on
-	{
-#ifdef ORT_USE_NEW_DXCORE_FEATURES
-		const GUID GUID_LIST_GENERIC_ML[] = { DXCORE_ADAPTER_ATTRIBUTE_D3D12_GENERIC_ML };
-#else
-		const GUID GUID_LIST_GENERIC_ML[] = { { 0xb71b0d41, 0x1088, 0x422f, { 0xa2, 0x7c, 0x2, 0x50, 0xb7, 0xd3, 0xa9, 0x88 } } }; // Value of DXCORE_ADAPTER_ATTRIBUTE_D3D12_GENERIC_ML
-#endif
-		const GUID GUID_LIST_CORE_COMPUTE[] = { DXCORE_ADAPTER_ATTRIBUTE_D3D12_CORE_COMPUTE };
-
-		auto GetNonGraphicsAdapter = [] (IDXCoreAdapterList* AdapterList, IDXCoreAdapter** OutAdapter)
-		{
-			for (uint32_t i = 0, AdapterCount = AdapterList->GetAdapterCount(); i < AdapterCount; i++)
-			{
-				ComPtr<IDXCoreAdapter> Adapter;
-				HRESULT Hr = AdapterList->GetAdapter(i, IID_PPV_ARGS(&Adapter));
-				if (FAILED(Hr))
-				{
-					UE_LOG(LogNNERuntimeORT, Warning, TEXT("%d: Failed to get adapter, IDXCoreAdapterList::GetAdapter error code: %x"), i, Hr);
-					continue;
-				}
-
-				if (!Adapter->IsAttributeSupported(DXCORE_ADAPTER_ATTRIBUTE_D3D12_GRAPHICS))
-				{
-					*OutAdapter = Adapter.Detach();
-					return;
-				}
-			}
-			*OutAdapter = nullptr;
-		};
-
-		ComPtr<IDXCoreAdapter> Adapter;
-		ComPtr<IDXCoreAdapterList> AdapterList;
-		D3D_FEATURE_LEVEL FeatureLevel = D3D_FEATURE_LEVEL_1_0_GENERIC;
-
-		Hr = Factory->CreateAdapterList(ARRAYSIZE(GUID_LIST_GENERIC_ML), GUID_LIST_GENERIC_ML, IID_PPV_ARGS(&AdapterList));
-		if (FAILED(Hr))
-		{
-			UE_LOG(LogNNERuntimeORT, Log, TEXT("Failed to create DXCore Adapter List, IDXCoreAdapterFactory::CreateAdapterList error code :%x"), Hr);
-			return {};
-		}
-
-		if (AdapterList->GetAdapterCount() > 0)
-		{
-			GetNonGraphicsAdapter(AdapterList.Get(), Adapter.GetAddressOf());
-		}
-
-		if (!Adapter)
-		{
-			FeatureLevel = D3D_FEATURE_LEVEL_1_0_CORE;
-
-			Hr = Factory->CreateAdapterList(ARRAYSIZE(GUID_LIST_CORE_COMPUTE), GUID_LIST_CORE_COMPUTE, IID_PPV_ARGS(&AdapterList));
-			if (FAILED(Hr))
-			{
-				UE_LOG(LogNNERuntimeORT, Log, TEXT("Failed to create DXCore Adapter List, IDXCoreAdapterFactory::CreateAdapterList error code :%x"), Hr);
-				return {};
-			}
-
-			GetNonGraphicsAdapter(AdapterList.Get(), Adapter.GetAddressOf());
-		}
-
-		if (!Adapter)
-		{
-			UE_LOG(LogNNERuntimeORT, Log, TEXT("No NPU adapter found with attributes (!GRAPHICS && (GENERIC_ML || CORE_COMPUTE)) (Windows 11 Version 24H2 or newer)!"));
-		}
-		else
-		{
-			if (bVerbose)
-			{
-				UE_LOG(LogNNERuntimeORT, Log, TEXT("Selecting NPU adapter: %s"), *(GetAdapterName(Adapter.Get())));
-			}
-
-			OutFeatureLevel = FeatureLevel;
-
-			return Adapter;
-		}
-	}
-
-	const GUID DxGUIDs[] = { DXCORE_ADAPTER_ATTRIBUTE_D3D12_CORE_COMPUTE };
-
-	ComPtr<IDXCoreAdapterList> AdapterList;
-	Hr = Factory->CreateAdapterList(ARRAYSIZE(DxGUIDs), DxGUIDs, IID_PPV_ARGS(&AdapterList));
-	if (FAILED(Hr))
-	{
-		UE_LOG(LogNNERuntimeORT, Log, TEXT("Failed to create DXCore Adapter List, IDXCoreAdapterFactory::CreateAdapterList error code :%x"), Hr);
-		return {};
-	}
-
-	if (bVerbose)
-	{
-		UE_LOG(LogNNERuntimeORT, Log, TEXT("Available graphics and compute adapters:"));
-	}
-
-	ComPtr<IDXCoreAdapter> Adapter;
-	for (uint32_t i = 0, AdapterCount = AdapterList->GetAdapterCount(); i < AdapterCount; i++)
-	{
-		ComPtr<IDXCoreAdapter> CurrentAdapter;
-		Hr = AdapterList->GetAdapter(static_cast<uint32_t>(i), IID_PPV_ARGS(&CurrentAdapter));
-		if (FAILED(Hr))
-		{
-			UE_LOG(LogNNERuntimeORT, Warning, TEXT("%d: Failed to get adapter, IDXCoreAdapterList::GetAdapter error code: %x"), i, Hr);
-			continue;
-		}
-
-		const bool bIsGraphicsAdapter = CurrentAdapter->IsAttributeSupported(DXCORE_ADAPTER_ATTRIBUTE_D3D12_GRAPHICS);
-
-		if (bVerbose)
-		{
-			TArray<FString> SupportedAttributesStringList;
-			SupportedAttributesStringList.Add("Compute");
-			if (bIsGraphicsAdapter)
-			{
-				SupportedAttributesStringList.Add("Graphics");
-			}
-
-			FString SupportedAttributesString = FString::Join(SupportedAttributesStringList, TEXT(", "));
-
-			UE_LOG(LogNNERuntimeORT, Log, TEXT("%d: %s (%s)"), i, *(GetAdapterName(CurrentAdapter.Get())), *SupportedAttributesString);
-		}
-
-		if (!Adapter && (!bForceComputeOnlyDevice || !bIsGraphicsAdapter))
-		{
-			Adapter = std::move(CurrentAdapter);
-		}
-	}
-
-	if (!Adapter)
-	{
-		UE_LOG(LogNNERuntimeORT, Log, TEXT("No NPU adapter found!"));
-
-		return {};
-	}
-
-	if (bVerbose)
-	{
-		UE_LOG(LogNNERuntimeORT, Log, TEXT("Selecting NPU adapter: %s"), *(GetAdapterName(Adapter.Get())));
-	}
-
-	return Adapter;
-}
-#endif // PLATFORM_WINDOWS
-
-bool IsD3D12DeviceNPUAvailable()
-{
-#if PLATFORM_WINDOWS
-	using Microsoft::WRL::ComPtr;
-
-	D3D_FEATURE_LEVEL FeatureLevel = D3D_FEATURE_LEVEL_1_0_CORE;
-
-	ComPtr<IUnknown> AdapterNpu = GetAdapterNpu(true, FeatureLevel);
-	if (!AdapterNpu)
-	{
-		return false;
-	}
-
-	ComPtr<ID3D12Device1> D3D12Device = CreateD3D12Device(AdapterNpu.Get(), FeatureLevel);
-	if (!D3D12Device)
 	{
 		return false;
 	}
@@ -508,14 +281,14 @@ TUniquePtr<Ort::SessionOptions> CreateSessionOptionsForDirectML(const TSharedRef
 		Ort::ThrowOnError(Ort::GetApi().GetExecutionProviderApi("DML", ORT_API_VERSION, reinterpret_cast<const void**>(&DmlApi)));
 		if (!DmlApi)
 		{
-			UE_LOG(LogNNERuntimeORT, Error, TEXT("Ort DirectML Api not available!"));
+			UE_LOGF(LogNNERuntimeORT, Error, "Ort DirectML Api not available!");
 			return {};
 		}
 
 		OrtStatusPtr Status = DmlApi->SessionOptionsAppendExecutionProvider_DML(*SessionOptions.Get(), DeviceIndex);
 		if (Status)
 		{
-			UE_LOG(LogNNERuntimeORT, Error, TEXT("Failed to add DirectML execution provider to OnnxRuntime session options: %s"), ANSI_TO_TCHAR(Ort::GetApi().GetErrorMessage(Status)));
+			UE_LOGF(LogNNERuntimeORT, Error, "Failed to add DirectML execution provider to OnnxRuntime session options: %ls", ANSI_TO_TCHAR(Ort::GetApi().GetErrorMessage(Status)));
 			return {};
 		}
 
@@ -524,7 +297,7 @@ TUniquePtr<Ort::SessionOptions> CreateSessionOptionsForDirectML(const TSharedRef
 
 	if (!GDynamicRHI)
 	{
-		UE_LOG(LogNNERuntimeORT, Error, TEXT("No RHI found, could not initialize"));
+		UE_LOGF(LogNNERuntimeORT, Error, "No RHI found, could not initialize");
 		return {};
 	}
 
@@ -538,12 +311,12 @@ TUniquePtr<Ort::SessionOptions> CreateSessionOptionsForDirectML(const TSharedRef
 	{
 		if (GDynamicRHI)
 		{
-			UE_LOG(LogNNERuntimeORT, Error, TEXT("%s RHI is not supported by DirectML, please use D3D12."), GDynamicRHI->GetName());
+			UE_LOGF(LogNNERuntimeORT, Error, "%ls RHI is not supported by DirectML, please use D3D12.", GDynamicRHI->GetName());
 			return {};
 		}
 		else
 		{
-			UE_LOG(LogNNERuntimeORT, Error, TEXT("No RHI found"));
+			UE_LOGF(LogNNERuntimeORT, Error, "No RHI found");
 			return {};
 		}
 	}
@@ -555,7 +328,7 @@ TUniquePtr<Ort::SessionOptions> CreateSessionOptionsForDirectML(const TSharedRef
 	ID3D12Device* D3D12Device = RHI->RHIGetDevice(DeviceIndex);
 	if (!D3D12Device)
 	{
-		UE_LOG(LogNNERuntimeORT, Error, TEXT("Failed to get D3D12 Device from RHI for device index %d"), DeviceIndex);
+		UE_LOGF(LogNNERuntimeORT, Error, "Failed to get D3D12 Device from RHI for device index %d", DeviceIndex);
 		return {};
 	}
 
@@ -571,7 +344,7 @@ TUniquePtr<Ort::SessionOptions> CreateSessionOptionsForDirectML(const TSharedRef
 	HRESULT Hr = DMLCreateDevice(D3D12Device, DmlCreateFlags, IID_PPV_ARGS(&DmlDevice));
 	if (FAILED(Hr))
 	{
-		UE_LOG(LogNNERuntimeORT, Error, TEXT("Failed to create DirectML device, DMLCreateDevice error code :%x"), Hr);
+		UE_LOGF(LogNNERuntimeORT, Error, "Failed to create DirectML device, DMLCreateDevice error code :%x", Hr);
 		return {};
 	}
 
@@ -579,93 +352,14 @@ TUniquePtr<Ort::SessionOptions> CreateSessionOptionsForDirectML(const TSharedRef
 	Ort::ThrowOnError(Ort::GetApi().GetExecutionProviderApi("DML", ORT_API_VERSION, reinterpret_cast<const void**>(&DmlApi)));
 	if (!DmlApi)
 	{
-		UE_LOG(LogNNERuntimeORT, Error, TEXT("Ort DirectML Api not available!"));
+		UE_LOGF(LogNNERuntimeORT, Error, "Ort DirectML Api not available!");
 		return {};
 	}
 
 	OrtStatusPtr Status = DmlApi->SessionOptionsAppendExecutionProvider_DML1(*SessionOptions, DmlDevice.Get(), RHI->RHIGetCommandQueue());
 	if (Status)
 	{
-		UE_LOG(LogNNERuntimeORT, Error, TEXT("Failed to add DirectML execution provider to OnnxRuntime session options: %s"), ANSI_TO_TCHAR(Ort::GetApi().GetErrorMessage(Status)));
-		return {};
-	}
-
-	return SessionOptions;
-#else
-	return {};
-#endif // PLATFORM_WINDOWS
-}
-
-TUniquePtr<Ort::SessionOptions> CreateSessionOptionsForDirectMLNpu(const TSharedRef<FEnvironment>& Environment)
-{
-#if PLATFORM_WINDOWS
-	using Microsoft::WRL::ComPtr;
-
-	TUniquePtr<Ort::SessionOptions> SessionOptions = CreateSessionOptionsDefault(Environment);
-	if (!SessionOptions.IsValid())
-	{
-		return {};
-	}
-
-	// Configure for DirectML
-	SessionOptions->SetExecutionMode(ExecutionMode::ORT_SEQUENTIAL);
-	SessionOptions->DisableMemPattern();
-
-	D3D_FEATURE_LEVEL FeatureLevel = D3D_FEATURE_LEVEL_1_0_CORE;
-
-	ComPtr<IUnknown> AdapterNpu = GetAdapterNpu(false, FeatureLevel);
-	if (!AdapterNpu)
-	{
-		UE_LOG(LogNNERuntimeORT, Error, TEXT("Failed to get NPU adapter."));
-		return {};
-	}
-
-	ComPtr<ID3D12Device1> D3D12DeviceNpu = CreateD3D12Device(AdapterNpu.Get(), FeatureLevel);
-	if (!D3D12DeviceNpu)
-	{
-		UE_LOG(LogNNERuntimeORT, Error, TEXT("Failed to create NPU device."));
-		return {};
-	}
-
-	DML_CREATE_DEVICE_FLAGS DmlCreateFlags = DML_CREATE_DEVICE_FLAG_NONE;
-
-	// Set debugging flags
-	if (GRHIGlobals.IsDebugLayerEnabled)
-	{
-		DmlCreateFlags |= DML_CREATE_DEVICE_FLAG_DEBUG;
-	}
-
-	ComPtr<IDMLDevice> DmlDeviceNpu;
-	HRESULT Hr = DMLCreateDevice(D3D12DeviceNpu.Get(), DmlCreateFlags, IID_PPV_ARGS(DmlDeviceNpu.GetAddressOf()));
-	if (FAILED(Hr))
-	{
-		UE_LOG(LogNNERuntimeORT, Error, TEXT("Failed to create DirectML device, DMLCreateDevice error code :%x"), Hr);
-		return {};
-	}
-
-	D3D12_COMMAND_QUEUE_DESC CommandQueueDesc{};
-	CommandQueueDesc.Type = D3D12_COMMAND_LIST_TYPE::D3D12_COMMAND_LIST_TYPE_COMPUTE;
-
-	ComPtr<ID3D12CommandQueue> CommandQueue;
-	Hr = D3D12DeviceNpu->CreateCommandQueue(&CommandQueueDesc, IID_PPV_ARGS(CommandQueue.GetAddressOf()));
-	if (FAILED(Hr))
-	{
-		UE_LOG(LogNNERuntimeORT, Error, TEXT("Failed to create DirectML Command Queue, CreateCommandQueue error code :%x"), Hr);
-		return {};
-	}
-
-	const OrtDmlApi* DmlApi = nullptr;
-	Ort::ThrowOnError(Ort::GetApi().GetExecutionProviderApi("DML", ORT_API_VERSION, reinterpret_cast<const void**>(&DmlApi)));
-	if (!DmlApi)
-	{
-		UE_LOG(LogNNERuntimeORT, Error, TEXT("Ort DirectML Api not available!"));
-		return {};
-	}
-
-	OrtStatusPtr Status = DmlApi->SessionOptionsAppendExecutionProvider_DML1(*SessionOptions, DmlDeviceNpu.Get(), CommandQueue.Get());
-	if (Status)
-	{
-		UE_LOG(LogNNERuntimeORT, Error, TEXT("Failed to add DirectML execution provider to OnnxRuntime session options: %s"), ANSI_TO_TCHAR(Ort::GetApi().GetErrorMessage(Status)));
+		UE_LOGF(LogNNERuntimeORT, Error, "Failed to add DirectML execution provider to OnnxRuntime session options: %ls", ANSI_TO_TCHAR(Ort::GetApi().GetErrorMessage(Status)));
 		return {};
 	}
 
@@ -693,7 +387,7 @@ bool OptimizeModel(const TSharedRef<FEnvironment> &Environment, Ort::SessionOpti
 		TUniquePtr<Ort::Session> Session = CreateOrtSessionFromArray(Environment.Get(), InputModel, SessionOptions);
 		if (!Session)
 		{
-			UE_LOG(LogNNERuntimeORT, Error, TEXT("Failed to create ONNX Runtime session"));
+			UE_LOGF(LogNNERuntimeORT, Error, "Failed to create ONNX Runtime session");
 			
 			IFileManager::Get().Delete(*ModelOptimizedPath);
 			
@@ -822,7 +516,7 @@ bool OrtApiCallWithStatus(FunctionType &&Function, ArgTypes &&... Args)
 	{
 		OrtErrorCode Code = Ort::GetApi().GetErrorCode(StatusPtr);
 		const char* Message = Ort::GetApi().GetErrorMessage(StatusPtr);
-		UE_LOG(LogNNERuntimeORT, Error, TEXT("ONNX Runtime error %d: %hs"), (int32)Code, Message)
+		UE_LOGF(LogNNERuntimeORT, Error, "ONNX Runtime error %d: %s", (int32)Code, Message)
 		return false;
 	}
 	return true;
@@ -844,7 +538,7 @@ bool GuardedOrtApiCallWithStatus(FunctionType &&Function, ArgTypes &&... Args)
 		}
 		__except(EXCEPTION_EXECUTE_HANDLER)
 		{
-			UE_LOG(LogNNERuntimeORT, Error, TEXT("ONNX Runtime unknown exception (SEH)!"));
+			UE_LOGF(LogNNERuntimeORT, Error, "ONNX Runtime unknown exception (SEH)!");
 			return false;
 		}
 	}

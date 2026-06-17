@@ -18,7 +18,7 @@ FWebAuthModule* FWebAuthModule::Singleton = nullptr;
 
 void FWebAuthModule::StartupModule()
 {
-	UE_LOG(LogWebAuth, Display, TEXT("FWebAuthModule::StartupModule: Starting WebAuth Module"));
+	UE_LOGF(LogWebAuth, Display, "FWebAuthModule::StartupModule: Starting WebAuth Module");
 	Singleton = this;
 
 	// This can return null is the module is not available on this platform, check IsAvailable() before use
@@ -26,13 +26,13 @@ void FWebAuthModule::StartupModule()
 	if (WebAuth == nullptr)
 	{
 		// platform does not provide web auth
-		UE_LOG(LogWebAuth, Display, TEXT("FWebAuthModule::StartupModule: WebAuth Module not implemented on this platform"));
+		UE_LOGF(LogWebAuth, Display, "FWebAuthModule::StartupModule: WebAuth Module not implemented on this platform");
 	}
 }
 
 void FWebAuthModule::ShutdownModule()
 {
-	UE_LOG(LogWebAuth, Display, TEXT("FWebAuthModule::ShutdownModule:"));
+	UE_LOGF(LogWebAuth, Display, "FWebAuthModule::ShutdownModule:");
 	delete WebAuth;	// can be passed NULLs
 
 	WebAuth = nullptr;
@@ -49,24 +49,24 @@ bool FWebAuthModule::HandleWebAuthCommand(const TCHAR* Cmd, FOutputDevice& Ar)
 		FString AppScheme = FParse::Token(Cmd, false);
 		if (Url.IsEmpty() || AppScheme.IsEmpty())
 		{
-			UE_LOG(LogWebAuth, Warning, TEXT("usage: WebAuth Session <url> <app scheme>"));
+			UE_LOGF(LogWebAuth, Warning, "usage: WebAuth Session <url> <app scheme>");
 		}
 		else
 		{
 			if (IsAvailable())
 			{
-				UE_LOG(LogWebAuth, Display, TEXT("Starting auth session"));
+				UE_LOGF(LogWebAuth, Display, "Starting auth session");
 
 				GetWebAuth().AuthSessionWithURL(
 					Url,
 					AppScheme, 
 					FWebAuthSessionCompleteDelegate::CreateLambda([this](const FString &RedirectURL, bool bHasResponse) {
-					UE_LOG(LogWebAuth, Display, TEXT("WebAuth Session RedirectURL=[%s], bHasResponse=[%d]"), *RedirectURL, bHasResponse);
+					UE_LOGF(LogWebAuth, Display, "WebAuth Session RedirectURL=[%ls], bHasResponse=[%d]", *RedirectURL, bHasResponse);
 				}));
 			}
 			else
 			{
-				UE_LOG(LogWebAuth, Warning, TEXT("WebAuth not available"));
+				UE_LOGF(LogWebAuth, Warning, "WebAuth not available");
 			}
 		}
 	}
@@ -87,7 +87,7 @@ bool FWebAuthModule::Exec_Dev(UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& 
 
 FWebAuthModule& FWebAuthModule::Get()
 {
-	UE_LOG(LogWebAuth, Display, TEXT("FWebAuthModule::Get:"));
+	UE_LOGF(LogWebAuth, Display, "FWebAuthModule::Get:");
 
 	if (Singleton == nullptr)
 	{

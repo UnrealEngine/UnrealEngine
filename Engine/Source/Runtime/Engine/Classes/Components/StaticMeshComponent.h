@@ -16,6 +16,7 @@
 #include "Templates/UniquePtr.h"
 #include "Runtime/Launch/Resources/Version.h"
 #include "UObject/RenderingObjectVersion.h"
+#include "Runtime/Engine/Internal/MaterialCache/MaterialCacheVirtualTexture.h"
 #include "SceneTypes.h"
 #include "DrawDebugHelpers.h"
 #include "StateStream/StaticMeshStateStreamHandle.h"
@@ -29,7 +30,9 @@ class FStaticMeshStaticLightingMesh;
 class FVertexFactoryType;
 class ULightComponent;
 class UStaticMesh;
+class UStaticMeshSocket;
 class UStaticMeshComponent;
+class UMaterialCacheVirtualTexture;
 class UNavCollisionBase;
 class UWorld;
 struct FConvexVolume;
@@ -102,7 +105,9 @@ UCLASS(Blueprintable, ClassGroup=(Rendering, Common), hidecategories=(Object,Act
 class UStaticMeshComponent : public UMeshComponent
 {
 	GENERATED_UCLASS_BODY()
+	UE_DECLARE_COMPONENT_ACTOR_INTERFACE(StaticMeshComponent)
 
+public:
 	/** If 0, auto-select LOD level. if >0, force to (ForcedLodModel-1). */
 	UPROPERTY(EditAnywhere, AdvancedDisplay, BlueprintReadOnly, Category=LOD)
 	int32 ForcedLodModel;
@@ -125,13 +130,13 @@ class UStaticMeshComponent : public UMeshComponent
 private:
 	/** The static mesh that this component uses to render */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=StaticMesh, ReplicatedUsing=OnRep_StaticMesh, meta=(AllowPrivateAccess="true"))
-	TObjectPtr<class UStaticMesh> StaticMesh;
+	TObjectPtr<UStaticMesh> StaticMesh;
 
 	ENGINE_API void SetStaticMeshInternal(UStaticMesh* StaticMesh);
 
 #if WITH_EDITOR
 	/** Used to track down when StaticMesh has been modified for notification purpose */
-	class UStaticMesh* KnownStaticMesh = nullptr;
+	UStaticMesh* KnownStaticMesh = nullptr;
 #endif
 	ENGINE_API void NotifyIfStaticMeshChanged();
 
@@ -144,7 +149,7 @@ public:
 	static const FName GetMemberNameChecked_StaticMesh() { return GET_MEMBER_NAME_CHECKED(UStaticMeshComponent, StaticMesh); }
 
 	UFUNCTION()
-	ENGINE_API void OnRep_StaticMesh(class UStaticMesh *OldStaticMesh);
+	ENGINE_API void OnRep_StaticMesh(UStaticMesh *OldStaticMesh);
 
 	/**
 	* Distance at which to disable World Position Offset for an entire instance (0 = Never disable WPO).
@@ -194,9 +199,6 @@ protected:
 
 	/** Whether mesh painting is supported. This is can be set by derived component types that don't support mesh painting. */
 	uint8 bSupportMeshPainting : 1;
-
-	/** Whether PrecachedPSOs was called. */
-	uint8 bPrecachedPSOs : 1;
 
 public:
 
@@ -332,6 +334,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Mesh Painting")
 	uint8 bEnableTextureColorMeshPainting : 1;
 
+	/** If true, allows writing to the material cache. */
+	UPROPERTY(Experimental, EditAnywhere, BlueprintReadWrite, Category = "Material Cache")
+	uint8 bWritesToMaterialCache : 1;
+
 	/** Whether to override the MeshPaintTextureCoordinateIndex set on the static mesh. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Mesh Painting", meta=(InlineEditConditionToggle))
 	uint8 bOverrideMeshPaintTextureCoordinateIndex : 1;
@@ -369,10 +375,18 @@ public:
 	/** Number of tiles allocated to the material cache textures, may be modified by tag properties */
 	UPROPERTY(EditAnywhere, Experimental, BlueprintReadWrite, Category = "Material Cache")
 	FIntPoint MaterialCacheTileCount = FIntPoint(8, 8);
+	
+	/** Effective UV range in the material cache textures */
+	UPROPERTY(EditAnywhere, Experimental, BlueprintReadWrite, Category = "Material Cache")
+	FBox2f MaterialCacheUVRegion = FBox2f(FVector2f::Zero(), FVector2f::One());
+	
+	/** UV coordinate to unwrap with for the material cache textures */
+	UPROPERTY(EditAnywhere, Experimental, BlueprintReadWrite, Category = "Material Cache")
+	int32 MaterialCacheUVCoordinateIndex = 0;
 
 	/** All allocated material cache textures */
-	UPROPERTY(Transient, Experimental)
-	TArray<TObjectPtr<class UMaterialCacheVirtualTexture>> MaterialCacheTextures;
+	UPROPERTY(Experimental)
+	TArray<TObjectPtr<UMaterialCacheVirtualTexture>> MaterialCacheTextures;
 
 	/** 
 	 * Controls how dark the dynamic indirect shadow can be.
@@ -396,6 +410,11 @@ public:
 	/** Used to forcefully disable pixel programmable rasterization of Nanite when the mesh is further than a given distance from the camera. */
 	UPROPERTY(EditAnywhere, AdvancedDisplay, BlueprintReadOnly, Category=Rendering)
 	float NanitePixelProgrammableDistance;
+
+	float GetNanitePixelProgrammableDistance() const
+	{
+		return NanitePixelProgrammableDistance;
+	}
 
 #if WITH_EDITORONLY_DATA
 	UPROPERTY()
@@ -428,7 +447,7 @@ public:
 
 	/** Change the StaticMesh used by this instance. */
 	UFUNCTION(BlueprintCallable, Category="Components|StaticMesh")
-	ENGINE_API virtual bool SetStaticMesh(class UStaticMesh* NewMesh);
+	ENGINE_API virtual bool SetStaticMesh(UStaticMesh* NewMesh);
 
 	/** Get the StaticMesh used by this instance. */
 	TObjectPtr<UStaticMesh> GetStaticMesh() const 
@@ -468,6 +487,16 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "Rendering|LOD")
 	ENGINE_API void SetWorldPositionOffsetDisableDistance(int32 NewValue);
+
+	int32 GetWorldPositionOffsetDisableDistance() const
+	{
+		return WorldPositionOffsetDisableDistance;
+	}
+
+	bool EvaluateWorldPositionOffsetInRayTracing() const
+	{
+		return bEvaluateWorldPositionOffsetInRayTracing;
+	}
 
 	/** Get the initial value of bEvaluateWorldPositionOffset. This is the value when BeginPlay() was last called, or if UpdateInitialEvaluateWorldPositionOffset is called. */
 	UFUNCTION(BlueprintCallable, Category = "Rendering|LOD")
@@ -511,6 +540,7 @@ public:
 	ENGINE_API virtual void PostEditUndo() override;
 	ENGINE_API virtual void PreEditUndo() override;
 	ENGINE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	ENGINE_API virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent) override;
 	ENGINE_API virtual bool CanEditChange(const FProperty* InProperty) const override;
 	ENGINE_API virtual void BeginCacheForCookedPlatformData(const ITargetPlatform* TargetPlatform) override;
 	ENGINE_API virtual bool IsCachedCookedPlatformDataLoaded(const ITargetPlatform* TargetPlatform) override;
@@ -548,8 +578,6 @@ public:
 	ENGINE_API virtual bool ShouldRenderSelected() const override;
 #endif
 	//~ End USceneComponent Interface
-
-	UE_DECLARE_COMPONENT_ACTOR_INTERFACE(StaticMeshComponent)	
 
 	//~ Begin UActorComponent Interface.
 protected: 
@@ -613,6 +641,7 @@ public:
 	ENGINE_API virtual bool GetMaterialStreamingData(int32 MaterialIndex, FPrimitiveMaterialInfo& MaterialData) const override;
 	/** Build the data to compute accuracte StreaminTexture data. */
 	ENGINE_API virtual bool BuildTextureStreamingDataImpl(ETextureStreamingBuildType BuildType, EMaterialQualityLevel::Type QualityLevel, ERHIFeatureLevel::Type FeatureLevel, TSet<FGuid>& DependentResources, bool& bOutSupportsBuildTextureStreamingData) override;
+	ENGINE_API virtual UStreamableRenderAsset* GetStreamableNaniteAsset() const override;
 	/** Get the StreaminTexture data. */
 	ENGINE_API virtual void GetStreamingRenderAssetInfo(FStreamingTextureLevelContext& LevelContext, TArray<FStreamingRenderAssetPrimitiveInfo>& OutStreamingRenderAssets) const override;
 	ENGINE_API virtual void GetUsedTextures(TArray<UTexture*>& OutTextures, EMaterialQualityLevel::Type QualityLevel) override;
@@ -889,7 +918,7 @@ public:
 	 *
 	 * @return UStaticMeshSocket of named socket on the static mesh component. None if not found.
 	 */
-	ENGINE_API class UStaticMeshSocket const* GetSocketByName( FName InSocketName ) const;
+	ENGINE_API UStaticMeshSocket const* GetSocketByName( FName InSocketName ) const;
 
 	/** Returns the wireframe color to use for this component. */
 	ENGINE_API FColor GetWireframeColor() const;
@@ -923,6 +952,7 @@ private:
 #endif
 	FOnGetNaniteResources OnGetNaniteResourcesEvent;
 
+	friend class FStaticMeshComponentDetails;
 	friend class FStaticMeshComponentRecreateRenderStateContext;
 	friend class FStaticMeshComponentHelper;
 	friend class FInstancedStaticMeshComponentHelper;
@@ -976,7 +1006,7 @@ public:
 
 	/** Mesh being used by component */
 	UPROPERTY()
-	TObjectPtr<class UStaticMesh> StaticMesh = nullptr;
+	TObjectPtr<UStaticMesh> StaticMesh = nullptr;
 
 	/** Array of cached vertex colors for each LOD */
 	UPROPERTY()

@@ -19,7 +19,7 @@ namespace SlateMaterialResource
 			bool bIsValidLowLevel = InMaterialResource.IsValidLowLevelFast(false);
 			if (!bIsValidLowLevel || !IsValid(&InMaterialResource) || InMaterialResource.GetClass() == UMaterialInterface::StaticClass())
 			{
-				UE_LOG(LogSlate, Error, TEXT("Material '%s' is not valid. PendingKill:'%d'. ValidLowLevelFast:'%d'. InvalidClass:'%d'")
+				UE_LOGF(LogSlate, Error, "Material '%ls' is not valid. PendingKill:'%d'. ValidLowLevelFast:'%d'. InvalidClass:'%d'"
 					, *InDebugName.ToString()
 					, (bIsValidLowLevel ? !IsValid(&InMaterialResource) : false)
 					, bIsValidLowLevel
@@ -28,7 +28,7 @@ namespace SlateMaterialResource
 				const TCHAR* Message = TEXT("We detected an invalid resource in FSlateMaterialResource. Check the log for more detail.");
 				if (GSlateCheckUObjectRenderResourcesShouldLogFatal)
 				{
-					UE_LOG(LogSlate, Fatal, TEXT("%s"), Message);
+					UE_LOGF(LogSlate, Fatal, "%ls", Message);
 				}
 				else
 				{
@@ -44,7 +44,7 @@ namespace SlateMaterialResource
 		{
 			if (MaterialProxy == nullptr || MaterialProxy->IsDeleted() || MaterialProxy->IsMarkedForGarbageCollection())
 			{
-				UE_LOG(LogSlate, Error, TEXT("Material '%s' Render Proxy is: nullptr:'%d'. Deleted:'%d'. Marked for GC:'%d'")
+				UE_LOGF(LogSlate, Error, "Material '%ls' Render Proxy is: nullptr:'%d'. Deleted:'%d'. Marked for GC:'%d'"
 					, *InDebugName.ToString()
 					, (MaterialProxy == nullptr)
 					, (MaterialProxy ? MaterialProxy->IsDeleted() : false)
@@ -53,7 +53,7 @@ namespace SlateMaterialResource
 				const TCHAR* Message = TEXT("We detected an invalid resource render proxy in FSlateMaterialResource. Check the log for more detail.");
 				if (GSlateCheckUObjectRenderResourcesShouldLogFatal)
 				{
-					UE_LOG(LogSlate, Fatal, TEXT("%s"), Message);
+					UE_LOGF(LogSlate, Fatal, "%ls", Message);
 				}
 				else
 				{

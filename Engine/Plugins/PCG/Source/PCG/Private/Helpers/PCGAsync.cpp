@@ -588,6 +588,8 @@ namespace FPCGAsync
 				SynchroStruct.ChunkProcessedIndexAndNumElementsWrittenQueue.Enqueue(CurrentChunkToProcess, NumElementsWritten);
 			};
 
+			FPCGContext* CurrentContext = FPCGContext::GetContextForThread();
+
 			// Starting all the tasks, only if the associated task has still some work to do.
 			for (int32 TaskIndex = 0; TaskIndex < NumFutures; ++TaskIndex)
 			{
@@ -599,9 +601,11 @@ namespace FPCGAsync
 					continue;
 				}
 
-				AsyncTasks.Emplace(UE::Tasks::Launch(UE_SOURCE_LOCATION, [&JobTask, &SynchroStruct, &StartEnd = AsyncState.TasksChunksStartEnd[TaskIndex]]() -> void
+				AsyncTasks.Emplace(UE::Tasks::Launch(UE_SOURCE_LOCATION, [&JobTask, &SynchroStruct, &StartEnd = AsyncState.TasksChunksStartEnd[TaskIndex], CurrentContext]() -> void
 				{
 					LLM_SCOPE_BYTAG(PCG);
+
+					FPCGContextScope ContextScope(CurrentContext);
 
 					// Do at least one run, as we could fall into an infinite loop if we always have to stop before doing anything.
 					// Quit if we have no more work to do or we were told to stop.

@@ -18,7 +18,7 @@
 namespace UE::Mutable::Private
 {
 
-	float ComputeTangentBasisDeterminantSign(const FVector3f& N, const FVector3f& T, const FVector3f& B)
+	inline float ComputeTangentBasisDeterminantSign(const FVector3f& N, const FVector3f& T, const FVector3f& B)
 	{
 		const float BaseTangentBasisDeterminant =  
 				B.X*T.Y*N.Z + B.Z*T.X*N.Y + B.Y*T.Z*N.Y -
@@ -27,7 +27,7 @@ namespace UE::Mutable::Private
 		return BaseTangentBasisDeterminant < 0.0f ? -1.0f : 1.0f;
 	}
 
-	void OrthogonalizeTangentSpace(
+	inline void OrthogonalizeTangentSpace(
 			const FVector3f* NormalPtr, FVector3f* TangentPtr, FVector3f* BiNormalPtr, 
 			float TangentBasisDeterminantSign)	
 	{
@@ -44,7 +44,7 @@ namespace UE::Mutable::Private
 		}
 	}
 
-	void ComputeMeshNormals(FMesh& DestMesh)
+	inline void ComputeMeshNormals(FMesh& DestMesh)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(ComputeMeshNormals);
 

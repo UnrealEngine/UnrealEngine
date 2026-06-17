@@ -8,6 +8,7 @@
 #include "LaunchEngineLoop.h"
 #include "IMessagingModule.h"
 #include "IOS/IOSAppDelegate.h"
+#include "IOS/IOSApplication.h"
 #include "IOS/IOSView.h"
 #include "IOS/IOSCommandLineHelper.h"
 #include "GameLaunchDaemonMessageHandler.h"
@@ -30,7 +31,12 @@
 #include "Misc/EmbeddedCommunication.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/FeedbackContext.h"
+#include "Stats/ThermalStats.h"
 #include "IOS/IOSPlatformCrashContext.h"
+#include "ProfilingDebugging/CsvProfiler.h"
+
+#import <Foundation/Foundation.h>
+#import <UserNotifications/UNUserNotificationCenter.h>
 
 #if PLATFORM_VISIONOS && UE_USE_SWIFT_UI_MAIN
 #include "../Apple/SwiftMainBridge.h"
@@ -151,6 +157,14 @@ void FAppEntry::Suspend(bool bIsInterrupt)
             // Increment
             IncrementAudioSuspendCounters();
 		}
+	}
+	
+	if (FTaskGraphInterface::IsRunning())
+	{
+		FGraphEventRef FlushRenderThreadTask = FFunctionGraphTask::CreateAndDispatchWhenReady([]()
+		{
+			FlushRenderingCommands();
+		}, TStatId(), NULL, ENamedThreads::GameThread);
 	}
 }
 
@@ -308,6 +322,10 @@ void FAppEntry::PreInit(IOSAppDelegate* AppDelegate, UIApplication* Application)
 	// make a controller object
 	IOSViewController* IOSController = [[IOSViewController alloc] init];
 	
+	// IOSViewController is a GCViewController so we can have proper GC Controller support
+	// But default we want all inputs to be forwaded to UI Kit. This will only change when we have physical keyborad or mouse connected
+	IOSController.controllerUserInteractionEnabled = true;
+	
 #if PLATFORM_TVOS
 	// @todo tvos: This may need to be exposed to the game so that when you click Menu it will background the app
 	// this is basically the same way Android handles the Back button (maybe we should pass Menu button as back... maybe)
@@ -324,7 +342,17 @@ void FAppEntry::PreInit(IOSAppDelegate* AppDelegate, UIApplication* Application)
 	// Deprecated iOS17 - suppress warning if deployment target	> iOS17
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"
-	Application.applicationIconBadgeNumber = 0;
+	UNUserNotificationCenter* currentNotificationCenter = [UNUserNotificationCenter currentNotificationCenter];
+	if([currentNotificationCenter respondsToSelector:@selector(setBadgeCount:withCompletionHandler:)])
+	{
+		[currentNotificationCenter setBadgeCount:0 withCompletionHandler:nil];
+	}
+	else
+	{
+		// Setting applicationIconBadgeNumber to 0 also deletes all pending notifications from the Notification Center. Setting it to -1 
+		// clears the badge count but doesn't delete pending notifications. This is an unofficial workaround and behaviour isn't documented.
+		Application.applicationIconBadgeNumber = -1;
+	}
 #pragma clang diagnostic pop
 #endif
 	
@@ -333,6 +361,8 @@ void FAppEntry::PreInit(IOSAppDelegate* AppDelegate, UIApplication* Application)
 
 static void MainThreadInit()
 {
+	FTaskTagScope::SetTagNone();
+	
 	// SwiftUI apps handle this differently
 #if !UE_USE_SWIFT_UI_MAIN
 	IOSAppDelegate* AppDelegate = [IOSAppDelegate GetDelegate];
@@ -343,8 +373,37 @@ static void MainThreadInit()
 	// Size the view appropriately for any potentially dynamically attached displays,
 	// prior to creating any framebuffers
 	CGRect MainFrame = [[UIScreen mainScreen] bounds];
-#endif
+
+#if UE_IOS_SCENE_LIFECYCLE && !PLATFORM_TVOS
+	// In scene-based apps, +[UIScreen mainScreen].bounds is unreliable - it can keep
+	// reporting portrait dimensions even when the scene is landscape. The scene's own
+	// coordinateSpace.bounds is documented to always reflect the current orientation, so
+	// query it directly. 
+	if (UIWindowScene* WindowScene = AppDelegate.Window.windowScene)
+	{
+		AppDelegate.InterfaceOrientation = [WindowScene interfaceOrientation];
+		AppDelegate.bDeviceInPortraitMode = UIInterfaceOrientationIsPortrait(AppDelegate.InterfaceOrientation);
+
+		const CGRect SceneBounds = WindowScene.coordinateSpace.bounds;
+		if (SceneBounds.size.width > 0 && SceneBounds.size.height > 0)
+		{
+			MainFrame = SceneBounds;
+		}
+	}
 	
+	// Seed FIOSApplication::CachedOrientation so the upcoming RebuildDisplayMetrics call
+	// in FAppEntry::PlatformInit (which runs before the post-init didRotate: dispatch on
+	// the main queue) doesn't transpose GetScreenRect into portrait. Without this, the
+	// system resolution change request is fired at portrait dims, the MetalViewport is
+	// created portrait, and the Metal drawable is locked to portrait until the user
+	// triggers an orientation change.
+	if (AppDelegate.InterfaceOrientation != UIInterfaceOrientationUnknown)
+	{
+		FIOSApplication::CachedOrientation = AppDelegate.InterfaceOrientation;
+	}
+#endif
+#endif
+
 	// @todo: use code similar for presizing for secondary screens
 // 	CGRect FullResolutionRect =
 // 		CGRectMake(
@@ -370,6 +429,8 @@ static void MainThreadInit()
 #else
 	AppDelegate.IOSView = [[FIOSView alloc] initWithFrame:FullResolutionRect];
 	AppDelegate.IOSView.clearsContextBeforeDrawing = NO;
+	
+	
 #if !PLATFORM_TVOS
 	AppDelegate.IOSView.multipleTouchEnabled = YES;
 #endif
@@ -469,6 +530,19 @@ static void ApplyIOSCompatConfigRules()
 	}
 }
 
+static bool ShouldUseLoggingThread()
+{
+	bool bAllowLoggingThread = false;
+	GConfig->GetBool(FPlatformProperties::GetRuntimeSettingsClassName(), TEXT("bAllowLoggingThread"), bAllowLoggingThread, GEngineIni);
+
+	const FString* ConfigRulesOverride = FPlatformMisc::GetConfigRulesVariable(TEXT("AllowLoggingThread"));
+	if (ConfigRulesOverride)
+	{
+		bAllowLoggingThread = ConfigRulesOverride->Equals("true", ESearchCase::IgnoreCase);
+	}
+
+	return bAllowLoggingThread;
+}
 
 void FAppEntry::Init()
 {
@@ -486,8 +560,15 @@ void FAppEntry::Init()
 	NSLog(@"%s", "Initializing ULD Communications in game mode\n");
 	GCommandSystem.Init();
 
-	GLog->SetCurrentThreadAsPrimaryThread();
-	
+    // Detect low power mode 
+    bool bLowPower = [[NSProcessInfo processInfo] isLowPowerModeEnabled];
+	NSLog(@"Low power mode: %s", bLowPower ? "ENABLED" : "DISABLED");
+
+	if (!ShouldUseLoggingThread())
+	{
+		GLog->SetCurrentThreadAsPrimaryThread();
+	}
+
 	// Send the launch local notification to the local notification service now that the engine module system has been initialized
 	if(gAppLaunchedWithLocalNotification)
 	{
@@ -516,6 +597,15 @@ void FAppEntry::Init()
 
 	// start up the engine
 	GEngineLoop.Init();
+
+#if CSV_PROFILER
+    // Add CSV metadata indicating if we're in low power mode at the end of each CSV capture
+	FCsvProfiler::Get()->OnCSVProfileEndRequested().AddStatic([]() { 
+		bool bLowPower = [[NSProcessInfo processInfo]isLowPowerModeEnabled]; 
+		CSV_METADATA(TEXT("IOS/LowPowerMode"), bLowPower ? TEXT("1") : TEXT("0"));
+	});
+#endif
+
 #if !UE_BUILD_SHIPPING
 	FIPv4Endpoint ConsoleTCP(FIPv4Address::InternalLoopback, 8888); //TODO: read this from an .ini
 	if (ConsoleListener == nullptr)
@@ -554,6 +644,7 @@ void FAppEntry::Tick()
 #if BUILD_EMBEDDED_APP
 	GWasTickSuspended = false;
 #endif
+	UE::ThermalStats::GetAndPushStats();
     
 	if (AudioContextResumeTime != 0)
 	{
@@ -674,7 +765,7 @@ int main(int argc, char *argv[])
 #endif
 
 
-#include "Apple/LaunchCppToSwift.h"
+#include "Apple/LaunchCPPToSwift.h"
 
 #if PLATFORM_VISIONOS
 

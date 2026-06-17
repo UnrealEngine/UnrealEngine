@@ -24,7 +24,7 @@ public:
 	{ }
 
 	/** Virtual destructor. */
-	virtual ~FWmfMediaBinarySample() { }
+	virtual ~FWmfMediaBinarySample() = default;
 
 public:
 

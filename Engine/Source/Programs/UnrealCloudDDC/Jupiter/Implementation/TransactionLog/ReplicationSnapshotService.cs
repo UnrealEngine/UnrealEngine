@@ -3,7 +3,6 @@
 using System;
 using System.Threading;
 using System.Threading.Tasks;
-using EpicGames.Horde.Storage;
 using Jupiter.Common;
 using Jupiter.Implementation.TransactionLog;
 using Microsoft.Extensions.DependencyInjection;

@@ -319,6 +319,7 @@ public:
 class ICommerce
 {
 public:
+	virtual ~ICommerce() = default;
 
 	/* Query the list of all offers for the target user */
 	virtual TOnlineAsyncOpHandle<FCommerceQueryOffers> QueryOffers(FCommerceQueryOffers::Params&& Params) = 0;

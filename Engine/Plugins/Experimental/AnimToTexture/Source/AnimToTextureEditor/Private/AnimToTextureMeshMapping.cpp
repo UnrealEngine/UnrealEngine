@@ -113,7 +113,7 @@ void FSourceMeshToDriverMesh::Update(const UStaticMesh* StaticMesh, const int32 
 		SourceVerticesData[SourceVertexIndex].Update(SourceVertices[SourceVertexIndex], 
 			DriverVertices, DriverTriangles, DriverSkinWeights, NumDrivers, Sigma);
 
-		// UE_LOG(LogTemp, Warning, TEXT("Vertex: %i NumTriangles: %i."), SourceVertexIndex, SourceVerticesData[SourceVertexIndex].DriverTriangleData.Num());
+		// UE_LOGF(LogTemp, Warning, "Vertex: %i NumTriangles: %i.", SourceVertexIndex, SourceVerticesData[SourceVertexIndex].DriverTriangleData.Num());
 
 	});	// end ParallelFor
 }

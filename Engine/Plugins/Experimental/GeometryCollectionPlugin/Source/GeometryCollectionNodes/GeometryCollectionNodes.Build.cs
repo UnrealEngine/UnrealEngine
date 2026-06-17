@@ -25,7 +25,8 @@ namespace UnrealBuildTool.Rules
 					"MeshDescription",
 					"StaticMeshDescription",
 					"PlanarCut",
-					"Engine"
+					"Engine",
+					"DataflowMedialSkeleton"
 				}
 			);
 
@@ -35,7 +36,9 @@ namespace UnrealBuildTool.Rules
 					"DynamicMesh",
 					"MeshConversion",
 					"MeshConversionEngineTypes",
-					"FractureEngine"
+					"FractureEngine",
+					"GeometryAlgorithms",
+					"SkeletalMeshDescription"
 				}
 			);
 
@@ -46,6 +49,8 @@ namespace UnrealBuildTool.Rules
 					{
 						"DataflowEditor",
 						"UnrealEd",
+						"SkeletalMeshUtilitiesCommon", // for skeletal mesh conversion
+						"ModelingComponentsEditorOnly", // for FSubdividePoly (OpenSubdiv)
 					}
 					);
 			}

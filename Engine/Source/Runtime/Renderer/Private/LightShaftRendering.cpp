@@ -9,9 +9,11 @@
 #include "PostProcess/TemporalAA.h"
 #include "TranslucentRendering.h"
 #include "SceneTextureParameters.h"
-#include "ScenePrivate.h"
 #include "DeferredShadingRenderer.h"
 #include "RenderCore.h"
+#include "SceneViewState.h"
+#include "LightSceneInfo.h"
+#include "ScenePrivate.h"
 
 int32 GLightShafts = 1;
 static FAutoConsoleVariableRef CVarLightShaftQuality(
@@ -435,9 +437,9 @@ FRDGTextureRef FDeferredShadingSceneRenderer::RenderLightShaftOcclusion(
 	{
 		RDG_EVENT_SCOPE(GraphBuilder, "LightShafts (Occlusion)");
 
-		for (auto LightIt = Scene->Lights.CreateConstIterator(); LightIt; ++LightIt)
+		for (const FLightSceneInfoCompact& LightSceneInfoCompact : Scene->Lights)
 		{
-			const FLightSceneInfo& LightSceneInfo = *LightIt->LightSceneInfo;
+			const FLightSceneInfo& LightSceneInfo = *LightSceneInfoCompact.LightSceneInfo;
 			const FLightSceneProxy& LightSceneProxy = *LightSceneInfo.Proxy;
 			const ELightComponentType LightComponentType = static_cast<ELightComponentType>(LightSceneProxy.GetLightType());
 
@@ -542,9 +544,9 @@ void FDeferredShadingSceneRenderer::RenderLightShaftBloom(
 
 		TBitArray<TInlineAllocator<1, SceneRenderingBitArrayAllocator>> ViewsToRender(false, Views.Num());
 
-		for (auto LightIt = Scene->Lights.CreateConstIterator(); LightIt; ++LightIt)
+		for (const FLightSceneInfoCompact& LightSceneInfoCompact : Scene->Lights)
 		{
-			const FLightSceneInfo& LightSceneInfo = *LightIt->LightSceneInfo;
+			const FLightSceneInfo& LightSceneInfo = *LightSceneInfoCompact.LightSceneInfo;
 			const FLightSceneProxy& LightSceneProxy = *LightSceneInfo.Proxy;
 			const ELightComponentType LightComponentType = static_cast<ELightComponentType>(LightSceneProxy.GetLightType());
 
@@ -612,11 +614,11 @@ void FDeferredShadingSceneRenderer::RenderLightShaftBloom(
 							if (View.State)
 							{
 								FSceneViewState* ViewState = static_cast<FSceneViewState*>(View.State);
-								TUniquePtr<FTemporalAAHistory>* Entry = ViewState->LightShaftBloomHistoryRTs.Find(LightSceneProxy.GetLightComponent());
+								TUniquePtr<FTemporalAAHistory>* Entry = ViewState->LightShaftBloomHistoryRTs.Find(LightSceneProxy.GetLightComponentId());
 								if (Entry == nullptr)
 								{
 									TemporalHistory = new FTemporalAAHistory;
-									ViewState->LightShaftBloomHistoryRTs.Emplace(LightSceneProxy.GetLightComponent(), TemporalHistory);
+									ViewState->LightShaftBloomHistoryRTs.Emplace(LightSceneProxy.GetLightComponentId(), TemporalHistory);
 								}
 								else
 								{
@@ -666,15 +668,15 @@ void FDeferredShadingSceneRenderer::RenderLightShaftBloom(
 // InScene is passed in, as the Scene pointer in the class itself may be null, if it was allocated without a scene.
 void FSceneViewState::TrimHistoryRenderTargets(const FScene* InScene)
 {
-	for (TMap<const ULightComponent*, TUniquePtr<FTemporalAAHistory>>::TIterator It(LightShaftBloomHistoryRTs); It; ++It)
+	for (TMap<FLightComponentId, TUniquePtr<FTemporalAAHistory>>::TIterator It(LightShaftBloomHistoryRTs); It; ++It)
 	{
 		bool bLightIsUsed = false;
 
-		for (auto LightIt = InScene->Lights.CreateConstIterator(); LightIt; ++LightIt)
+		for (const FLightSceneInfoCompact& LightSceneInfoCompact : InScene->Lights)
 		{
-			const FLightSceneInfo* const LightSceneInfo = LightIt->LightSceneInfo;
+			const FLightSceneInfo* const LightSceneInfo = LightSceneInfoCompact.LightSceneInfo;
 
-			if (LightSceneInfo->Proxy->GetLightComponent() == It.Key())
+			if (LightSceneInfo->Proxy->GetLightComponentId() == It.Key())
 			{
 				bLightIsUsed = true;
 				break;

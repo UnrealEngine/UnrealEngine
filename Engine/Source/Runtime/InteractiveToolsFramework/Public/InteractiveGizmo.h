@@ -81,6 +81,12 @@ public:
 	INTERACTIVETOOLSFRAMEWORK_API virtual void AddInputBehavior(UInputBehavior* Behavior);
 
 	/**
+	 * Remove an input behavior from this Gizmo
+	 * @param Behavior behavior to add
+	 */
+	INTERACTIVETOOLSFRAMEWORK_API virtual void RemoveInputBehavior(UInputBehavior* Behavior);
+
+	/**
 	 * @return Current input behavior set.
 	 */
 	INTERACTIVETOOLSFRAMEWORK_API virtual const UInputBehaviorSet* GetInputBehaviors() const;

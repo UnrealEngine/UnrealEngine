@@ -297,6 +297,9 @@ private:
 	 */
 	bool CanExchangePackageDataAsByteArray(int64 PackageDataSize) const;
 
+	/** Returns true if the file sharing service is enabled. */
+	bool IsFileSharingEnabled() const;
+		
 	/**
 	 * Write all package event fields from the event and decide if the package data should be directly embedded in the event or linked to a shared file.
 	 */
@@ -347,7 +350,7 @@ private:
 	TSet<FGuid> IgnoredActivityClients;
 
 	/** Optional side channel to exchange large blobs (package data) with the client in a scalable way (ex. the request/response transport layer is not designed and doesn't support exchanging 3GB packages). */
-	TSharedPtr<IConcertFileSharingService> FileSharingService;
+	TUniquePtr<IConcertFileSharingService> FileSharingService;
 
 	/** Manages replication data for the database. */
 	UE::ConcertSyncServer::FReplicationWorkspace ReplicationWorkspace;

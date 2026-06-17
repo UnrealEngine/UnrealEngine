@@ -111,14 +111,14 @@ namespace Audio
 		
 		if (!Success)
 		{
-			UE_LOG(LogAudioMixerAudioUnit, Display, TEXT("Error setting sample rate."));
+			UE_LOGF(LogAudioMixerAudioUnit, Display, "Error setting sample rate.");
 		}
 		
 #if PLATFORM_VISIONOS
 		Success = [AudioSession setIntendedSpatialExperience:AVAudioSessionSpatialExperienceBypassed options:nil error:&error];
 		if (!Success)
 		{
-			UE_LOG(LogAudioMixerAudioUnit, Display, TEXT("Error while setting spatial experience to bypass for VisionOS."));
+			UE_LOGF(LogAudioMixerAudioUnit, Display, "Error while setting spatial experience to bypass for VisionOS.");
 		}
 #endif
 
@@ -132,17 +132,17 @@ namespace Audio
 		BytesPerSubmittedBuffer = FinalBufferSize * NumChannels * sizeof(float);
 		check(BytesPerSubmittedBuffer != 0);
 		
-		UE_LOG(LogAudioMixerAudioUnit, Display, TEXT("Device Sample Rate: %f"), GraphSampleRate);
+		UE_LOGF(LogAudioMixerAudioUnit, Display, "Device Sample Rate: %f", GraphSampleRate);
 		check(GraphSampleRate != 0);
 		
 		Success = [AudioSession setActive:true error:&error];
 		
 		if (!Success)
 		{
-			UE_LOG(LogAudioMixerAudioUnit, Display, TEXT("Error starting audio session."));
+			UE_LOGF(LogAudioMixerAudioUnit, Display, "Error starting audio session.");
 		}
 		
-		UE_LOG(LogAudioMixerAudioUnit, Display, TEXT("Bytes per submitted buffer: %d"), BytesPerSubmittedBuffer);
+		UE_LOGF(LogAudioMixerAudioUnit, Display, "Bytes per submitted buffer: %d", BytesPerSubmittedBuffer);
 		
 		// Linear PCM stream format
 		OutputFormat.mFormatID         = kAudioFormatLinearPCM;
@@ -214,7 +214,7 @@ namespace Audio
 											 OutputNode,
 											 0,
 											 &InputCallback);
-		UE_CLOG(Status != noErr, LogAudioMixerAudioUnit, Error, TEXT("Failed to set input callback for audio output node"));
+		UE_CLOGF(Status != noErr, LogAudioMixerAudioUnit, Error, "Failed to set input callback for audio output node");
 		
 		AudioStreamInfo.StreamState = EAudioOutputStreamState::Closed;
 		
@@ -488,7 +488,7 @@ namespace Audio
                 AudioOutputUnitStart(OutputUnit);
             }
 			
-			UE_LOG(LogAudioMixerAudioUnit, Display, TEXT("Resuming Audio"));
+			UE_LOGF(LogAudioMixerAudioUnit, Display, "Resuming Audio");
 			bSuspended = false;
 		}
 	}
@@ -515,14 +515,14 @@ namespace Audio
                 AudioOutputUnitStop(OutputUnit);
             }
 			
-			UE_LOG(LogAudioMixerAudioUnit, Display, TEXT("Suspending Audio"));
+			UE_LOGF(LogAudioMixerAudioUnit, Display, "Suspending Audio");
 			bSuspended = true;
 		}
 	}
 	
 	void FMixerPlatformAudioUnit::HandleError(const TCHAR* InLogOutput, bool bTeardown)
 	{
-		UE_LOG(LogAudioMixerAudioUnit, Log, TEXT("%s"), InLogOutput);
+		UE_LOGF(LogAudioMixerAudioUnit, Log, "%ls", InLogOutput);
 		if (bTeardown)
 		{
 			TeardownHardware();
@@ -537,7 +537,7 @@ namespace Audio
 		{
 			// SetCapacity also zeros-out data
 			CircularOutputBuffer.SetCapacity(MaxCircularBufferCapacity);
-			UE_LOG(LogAudioMixerAudioUnit, Display, TEXT("Growing iOS circular buffer to %i bytes."), MaxCircularBufferCapacity);
+			UE_LOGF(LogAudioMixerAudioUnit, Display, "Growing iOS circular buffer to %i bytes.", MaxCircularBufferCapacity);
 		}
 	}
 	

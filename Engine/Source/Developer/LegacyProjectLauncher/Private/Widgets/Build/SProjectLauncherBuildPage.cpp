@@ -234,6 +234,8 @@ bool SProjectLauncherBuildPage::GenerateDSYMForProject(const FString& ProjectNam
 /* SProjectLauncherBuildPage callbacks
  *****************************************************************************/
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
 FText SProjectLauncherBuildPage::HandleBuildModeComboButtonContentText() const
 {
 	ILauncherProfilePtr SelectedProfile = Model->GetSelectedProfile();
@@ -433,5 +435,7 @@ FText SProjectLauncherBuildPage::GetCommandLineText() const
 
 	return FText::FromString(CommandLine);
 }
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 #undef LOCTEXT_NAMESPACE

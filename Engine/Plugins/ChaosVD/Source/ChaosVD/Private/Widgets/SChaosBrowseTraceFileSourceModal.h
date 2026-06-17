@@ -19,10 +19,10 @@ enum class EChaosVDBrowseFileModalResponse
 {
 	/** Opens the file picker at the last opened folder */
 	LastOpened,
-	/** Opens the file picker at this project profiling folder (Saved/Profiling) */
-	Profiling,
+	/** Opens the file picker at the currently configure save folder. The documents folder is the default */
+	CurrentSaveFolder,
 	/** Opens the file picker at local trace store folder (This is where live recordings are located) */
-	TraceStore,
+	LocalTraceStore,
 	Cancel UMETA(Hidden)
 };
 

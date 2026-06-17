@@ -37,7 +37,7 @@ public:
 		: Track(InTrack), Series(InSeries), SeriesEvent(InSeriesEvent)
 	{}
 
-	virtual ~FGraphTrackEvent() {}
+	virtual ~FGraphTrackEvent() = default;
 
 	//////////////////////////////////////////////////
 	// ITimingEvent interface

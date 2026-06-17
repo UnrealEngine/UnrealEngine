@@ -4,18 +4,29 @@
 
 #include "MetasoundFrontendController.h"
 #include "MetasoundFrontendDocument.h"
+#include "Templates/SharedPointer.h"
 #include "UObject/NoExportTypes.h"
+
 
 #define UE_API METASOUNDFRONTEND_API
 
 namespace Metasound::Frontend
 {
+	// Forward Declarations
+	class IBuilderVersionTransform;
+
+	// Interface keys are actively being deprecated: Frontend Version is now directly used as hashable interface identifier")
 	using FInterfaceRegistryKey = FString;
 	using FRegistryTransactionID = int32;
 
-	METASOUNDFRONTEND_API bool IsValidInterfaceRegistryKey(const FInterfaceRegistryKey& InKey);
-	METASOUNDFRONTEND_API FInterfaceRegistryKey GetInterfaceRegistryKey(const FMetasoundFrontendVersion& InInterfaceVersion);
-	METASOUNDFRONTEND_API FInterfaceRegistryKey GetInterfaceRegistryKey(const FMetasoundFrontendInterface& InInterface);
+	UE_DEPRECATED(5.8, "Interface keys are deprecated: Frontend Version is now directly used as hashable interface identifier")
+	UE_API bool IsValidInterfaceRegistryKey(const FInterfaceRegistryKey& InKey);
+
+	UE_DEPRECATED(5.8, "Interface keys are deprecated: Frontend Version is now directly used as hashable interface identifier")
+	UE_API FInterfaceRegistryKey GetInterfaceRegistryKey(const FMetasoundFrontendVersion& InInterfaceVersion);
+
+	UE_DEPRECATED(5.8, "Interface keys are deprecated: Frontend Version is now directly used as hashable interface identifier")
+	UE_API FInterfaceRegistryKey GetInterfaceRegistryKey(const FMetasoundFrontendInterface& InInterface);
 
 	class IInterfaceRegistryEntry
 	{
@@ -31,11 +42,15 @@ namespace Metasound::Frontend
 		// Name of routing system used to update interface inputs (ex. ParameterInterface or DataReference).
 		virtual FName GetRouterName() const = 0;
 
-		// How to update a given document if versioning is required to this interface from a deprecated version.
-		UE_DEPRECATED(5.7, "Please implement UpdateRootGraphInterface(FMetaSoundFrontendDocumentBuilder& InDocumentBuilder) instead")
+		UE_DEPRECATED(5.7, "Transform accessor must be thread safe, and thus a shared pointer is passed via 'GetUpdateTransform'")
 		virtual bool UpdateRootGraphInterface(FDocumentHandle InDocument) const { return false; };
 
-		virtual bool UpdateRootGraphInterface(FMetaSoundFrontendDocumentBuilder& InDocumentBuilder) const = 0;
+		UE_DEPRECATED(5.8, "Transform accessor must be thread safe, and thus a shared pointer is passed via 'GetUpdateTransform'")
+		virtual bool UpdateRootGraphInterface(FMetaSoundFrontendDocumentBuilder& InDocumentBuilder) const { return false; }
+
+		// Returns transform indicating how to update a given document if versioning is required to this interface from a deprecated version.
+		// If not specified, update simply adds the given interface as a new interface to the given builder's document.
+		virtual TSharedRef<IBuilderVersionTransform> GetUpdateTransform() const = 0;
 	};
 
 	class FInterfaceRegistryTransaction
@@ -51,17 +66,21 @@ namespace Metasound::Frontend
 			Invalid
 		};
 
+		UE_DEPRECATED(5.8, "Interface keys are deprecated: Frontend Version is now directly used as hashable interface identifier")
 		UE_API FInterfaceRegistryTransaction(ETransactionType InType, const FInterfaceRegistryKey& InKey, const FMetasoundFrontendVersion& InInterfaceVersion, FTimeType InTimestamp);
+
+		UE_API FInterfaceRegistryTransaction(ETransactionType InType, const FMetasoundFrontendVersion& InInterfaceVersion, FTimeType InTimestamp);
 
 		UE_API ETransactionType GetTransactionType() const;
 		UE_API const FMetasoundFrontendVersion& GetInterfaceVersion() const;
+
+		UE_DEPRECATED(5.8, "Interface keys are deprecated: Frontend Version is now directly used as hashable interface identifier")
 		UE_API const FInterfaceRegistryKey& GetInterfaceRegistryKey() const;
+
 		UE_API FTimeType GetTimestamp() const;
 
 	private:
-
 		ETransactionType Type;
-		FInterfaceRegistryKey Key;
 		FMetasoundFrontendVersion InterfaceVersion;
 		FTimeType Timestamp;
 	};
@@ -76,11 +95,26 @@ namespace Metasound::Frontend
 		// Register an interface
 		virtual bool RegisterInterface(TUniquePtr<IInterfaceRegistryEntry>&& InEntry) = 0;
 
-		// Find an interface entry with the given key. Returns null if entry not found with given key.
-		virtual const IInterfaceRegistryEntry* FindInterfaceRegistryEntry(const FInterfaceRegistryKey& InKey) const = 0;
+		virtual bool ContainsInput(const FMetasoundFrontendVersion& InVersion, const FMetasoundFrontendVertex& InInput) const = 0;
 
-		// Find an interface with the given key. Returns true if interface is found, false if not.
-		virtual bool FindInterface(const FInterfaceRegistryKey& InKey, FMetasoundFrontendInterface& OutInterface) const = 0;
+		virtual bool ContainsInterface(const FMetasoundFrontendVersion& InVersion) const = 0;
+
+		virtual bool ContainsOutput(const FMetasoundFrontendVersion& InVersion, const FMetasoundFrontendVertex& InOutput) const = 0;
+
+		UE_DEPRECATED(5.8, "Interface keys are deprecated: Frontend Version is now directly used as hashable interface identifier. In addition, direct access to entry is not thread safe, use FindInterface call instead.")
+		virtual const IInterfaceRegistryEntry* FindInterfaceRegistryEntry(const FInterfaceRegistryKey& InKey) const { return nullptr; }
+
+		UE_DEPRECATED(5.8, "Interface keys are deprecated: Frontend Version is now directly used as hashable interface identifier")
+		virtual bool FindInterface(const FInterfaceRegistryKey& InKey, FMetasoundFrontendInterface& OutInterface) const { return false; }
+
+		// Find an interface with the given version. Returns true if interface is found, false if not.
+		virtual bool FindInterface(const FMetasoundFrontendVersion& InVersion, FMetasoundFrontendInterface& OutInterface) const = 0;
+
+		// Returns the name of the router for the given interface.
+		virtual bool FindInterfaceRouter(const FMetasoundFrontendVersion& InVersion, FName& OutRouter) const = 0;
+
+		// Find the interface update transform associated with the given version if found.
+		virtual TSharedPtr<IBuilderVersionTransform> FindInterfaceUpdateTransform(const FMetasoundFrontendVersion& InVersion) const = 0;
 	};
 } // namespace Metasound::Frontend
 

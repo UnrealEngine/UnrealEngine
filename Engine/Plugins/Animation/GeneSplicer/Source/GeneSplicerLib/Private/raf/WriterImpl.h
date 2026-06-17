@@ -39,51 +39,47 @@ ensureHasSize(TContainer& target, std::size_t size) {
 }
 
 template<class TContainer, typename U>
-typename std::enable_if<std::is_integral<U>::value, typename TContainer::value_type&>::type
-getAt(TContainer& target, U index) {
+typename std::enable_if<std::is_integral<U>::value, typename TContainer::value_type&>::type getAt(TContainer& target, U index) {
     ensureHasSize(target, index + 1ul);
     return target[index];
 }
 
 template<class TContainer, typename TSize, typename TValue>
-typename std::enable_if<std::is_integral<TSize>::value>::type
-setAt(TContainer& target, TSize index, const TValue& value) {
+typename std::enable_if<std::is_integral<TSize>::value>::type setAt(TContainer& target, TSize index, const TValue& value) {
     getAt(target, index) = value;
 }
 
 template<class TWriterBase>
 class WriterImpl : public TWriterBase, public virtual BaseImpl {
-    public:
-        using WriterInterface = TWriterBase;
+public:
+    using WriterInterface = TWriterBase;
 
-    public:
-        explicit WriterImpl(MemoryResource* memRes_);
+public:
+    explicit WriterImpl(MemoryResource* memRes_);
 
-        // JointRegionAffiliationWriter methods
-        void setJointRegionIndices(std::uint16_t jointIndex, const std::uint16_t* regionIndices, std::uint16_t count) override;
-        void setJointRegionAffiliation(std::uint16_t jointIndex, const float*  regionAffiliationValues,
-                                       std::uint16_t count) override;
-        void clearJointAffiliations() override;
-        void deleteJointAffiliation(std::uint16_t jointIndex) override;
+    // JointRegionAffiliationWriter methods
+    void setJointRegionIndices(std::uint16_t jointIndex, const std::uint16_t* regionIndices, std::uint16_t count) override;
+    void setJointRegionAffiliation(std::uint16_t jointIndex, const float* regionAffiliationValues, std::uint16_t count) override;
+    void clearJointAffiliations() override;
+    void deleteJointAffiliation(std::uint16_t jointIndex) override;
 
-        // VertexRegionAffiliationWriter methods
-        void setVertexRegionIndices(std::uint16_t meshIndex,
+    // VertexRegionAffiliationWriter methods
+    void setVertexRegionIndices(std::uint16_t meshIndex,
+                                std::uint32_t vertexIndex,
+                                const std::uint16_t* regionIndices,
+                                std::uint16_t count) override;
+    void setVertexRegionAffiliation(std::uint16_t meshIndex,
                                     std::uint32_t vertexIndex,
-                                    const std::uint16_t* regionIndices,
+                                    const float* regionAffiliationValues,
                                     std::uint16_t count) override;
-        void setVertexRegionAffiliation(std::uint16_t meshIndex,
-                                        std::uint32_t vertexIndex,
-                                        const float*  regionAffiliationValues,
-                                        std::uint16_t count) override;
-        void clearVertexAffiliations() override;
-        void clearVertexAffiliations(std::uint16_t meshIndex) override;
-        void deleteVertexAffiliation(std::uint16_t meshIndex, std::uint32_t vertexIndex) override;
+    void clearVertexAffiliations() override;
+    void clearVertexAffiliations(std::uint16_t meshIndex) override;
+    void deleteVertexAffiliation(std::uint16_t meshIndex, std::uint32_t vertexIndex) override;
 
-        // RegionAffiliationWriter methods
-        void clearRegionNames() override;
-        void setRegionName(std::uint16_t regionIndex, const char* regionName) override;
-        void setFrom(const RegionAffiliationReader* source) override;
-
+    // RegionAffiliationWriter methods
+    void clearRegionNames() override;
+    void setRegionName(std::uint16_t regionIndex, const char* regionName) override;
+    void setFrom(const RegionAffiliationReader* source) override;
 };
 
 #ifdef _MSC_VER
@@ -91,7 +87,8 @@ class WriterImpl : public TWriterBase, public virtual BaseImpl {
     #pragma warning(disable : 4589)
 #endif
 template<class TWriterBase>
-WriterImpl<TWriterBase>::WriterImpl(MemoryResource* memRes_) : BaseImpl{memRes_} {
+WriterImpl<TWriterBase>::WriterImpl(MemoryResource* memRes_) :
+    BaseImpl{memRes_} {
 }
 
 #ifdef _MSC_VER
@@ -112,7 +109,7 @@ inline void WriterImpl<TWriterBase>::setJointRegionIndices(std::uint16_t jointIn
 
 template<class TWriterBase>
 inline void WriterImpl<TWriterBase>::setJointRegionAffiliation(std::uint16_t jointIndex,
-                                                               const float*  regionAffiliationValues,
+                                                               const float* regionAffiliationValues,
                                                                std::uint16_t count) {
     auto& jointRegion = getAt(regionAffiliation.jointRegions, jointIndex);
     jointRegion.values.assign(regionAffiliationValues, regionAffiliationValues + count);
@@ -144,7 +141,7 @@ inline void WriterImpl<TWriterBase>::setVertexRegionIndices(std::uint16_t meshIn
 template<class TWriterBase>
 inline void WriterImpl<TWriterBase>::setVertexRegionAffiliation(std::uint16_t meshIndex,
                                                                 std::uint32_t vertexIndex,
-                                                                const float*  regionAffiliationValues,
+                                                                const float* regionAffiliationValues,
                                                                 std::uint16_t count) {
     auto& mesh = getAt(regionAffiliation.vertexRegions, meshIndex);
     auto& vertex = getAt(mesh, vertexIndex);
@@ -209,7 +206,6 @@ inline void WriterImpl<TWriterBase>::setFrom(const RegionAffiliationReader* sour
             setVertexRegionIndices(mi, vi, indices.data(), static_cast<std::uint16_t>(indices.size()));
         }
     }
-
 }
 
 #ifdef _MSC_VER

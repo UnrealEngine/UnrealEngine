@@ -91,10 +91,22 @@ namespace HordeServer.Projects
 		public JobOptions JobOptions { get; set; } = new JobOptions();
 
 		/// <summary>
+		/// Default storage retention options for all streams in this project
+		/// </summary>
+		public RetentionOptions RetentionOptions { get; set; } = new RetentionOptions();
+
+		/// <summary>
 		/// Default workspace types for streams
 		/// These are added to the list of each stream's workspace types.
 		/// </summary>
 		public Dictionary<string, WorkspaceConfig> WorkspaceTypes { get; set; } = [];
+
+		/// <summary>
+		/// Additional ignore pattern files applied to all streams in this project.
+		/// Streams can append additional files via their own IgnorePatternFiles property.
+		/// Paths are relative to workspace root.
+		/// </summary>
+		public List<string>? IgnorePatternFiles { get; set; }
 
 		/// <summary>
 		/// Telemetry store for Horde data for this project

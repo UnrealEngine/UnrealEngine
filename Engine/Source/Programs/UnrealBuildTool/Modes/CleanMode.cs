@@ -10,6 +10,7 @@ using Microsoft.Extensions.Logging;
 using OpenTracing;
 using OpenTracing.Util;
 using UnrealBuildBase;
+using static UnrealBuildTool.DataDrivenPlatformInfo;
 
 namespace UnrealBuildTool
 {
@@ -17,14 +18,18 @@ namespace UnrealBuildTool
 	/// Cleans build products and intermediates for the target. This deletes files which are named consistently with the target being built
 	/// (e.g. UnrealEditor-Foo-Win64-Debug.dll) rather than an actual record of previous build products.
 	/// </summary>
-	[ToolMode("Clean", ToolModeOptions.XmlConfig | ToolModeOptions.BuildPlatforms | ToolModeOptions.SingleInstance)]
-	class CleanMode : ToolMode
+	internal sealed class CleanMode : IToolMode<CleanMode>
 	{
+		public static string Name => "Clean";
+		public static ToolModeOptions Options => ToolModeOptions.XmlConfig | ToolModeOptions.BuildPlatforms | ToolModeOptions.SingleInstance;
+
+#pragma warning disable IDE0044 // Make field readonly - these private static fields are set by command-line parsing.
 		/// <summary>
 		/// Whether to avoid cleaning targets
 		/// </summary>
 		[CommandLine("-SkipRulesCompile")]
 		bool bSkipRulesCompile = false;
+#pragma warning restore IDE0044
 
 		/// <summary>
 		/// Skip pre build targets; just do the main target.
@@ -33,12 +38,18 @@ namespace UnrealBuildTool
 		public bool bSkipPreBuildTargets = false;
 
 		/// <summary>
+		/// If true, lists entries to be cleaned but does not clean them.
+		/// </summary>
+		[CommandLine("-DryRun")]
+		public bool bDryRun { get; set; } = false;
+
+		/// <summary>
 		/// Main entry point
 		/// </summary>
 		/// <param name="Arguments">Command-line arguments</param>
 		/// <returns>One of the values of ECompilationResult</returns>
 		/// <param name="Logger"></param>
-		public override Task<int> ExecuteAsync(CommandLineArguments Arguments, ILogger Logger)
+		public Task<int> ExecuteAsync(CommandLineArguments Arguments, ILogger Logger)
 		{
 			Arguments.ApplyTo(this);
 
@@ -59,6 +70,8 @@ namespace UnrealBuildTool
 		{
 			using ScopedTimer CleanTimer = new ScopedTimer("CleanMode.Clean()", Logger);
 			using IScope Scope = GlobalTracer.Instance.BuildSpan("CleanMode.Clean()").StartActive();
+
+			using ITimelineEvent _ = Timeline.ScopeEvent("Cleaning");
 
 			if (TargetDescriptors.Count == 0)
 			{
@@ -108,20 +121,41 @@ namespace UnrealBuildTool
 						}
 					}
 
+					RestrictedFolder[] RestrictedFolders =
+					[
+						RestrictedFolder.EpicInternal,
+						RestrictedFolder.CarefullyRedist,
+						RestrictedFolder.LimitedAccess,
+						RestrictedFolder.NotForLicensees,
+						RestrictedFolder.NoRedist,
+					];
+
 					// Find the base folders that can contain binaries
-					List<DirectoryReference> BaseDirs = new List<DirectoryReference>();
-					BaseDirs.Add(Unreal.EngineDirectory);
+					HashSet<DirectoryReference> BaseDirs = [Unreal.EngineDirectory];
+
+					foreach (RestrictedFolder Folder in RestrictedFolders)
+					{
+						BaseDirs.Add(DirectoryReference.Combine(Unreal.EngineDirectory, "Restricted", Folder.ToString()));
+					}
+
+					foreach (string Platform in GetAllPlatformInfos().Keys)
+					{
+						BaseDirs.Add(DirectoryReference.Combine(Unreal.EngineDirectory, "Platforms", Platform));
+					}
+
 					foreach (FileReference Plugin in PluginsBase.EnumeratePlugins(Target.ProjectFile))
 					{
 						BaseDirs.Add(Plugin.Directory);
 					}
+
 					if (Target.ProjectFile != null)
 					{
 						BaseDirs.Add(Target.ProjectFile.Directory);
 					}
 
 					// If we're running a precompiled build, remove anything under the engine folder
-					BaseDirs.RemoveAll(x => RulesAssembly.IsReadOnly(x));
+					List<DirectoryReference> ReadOnlyDirectories = BaseDirs.Where(x => RulesAssembly.IsReadOnly(x)).ToList();
+					BaseDirs.ExceptWith(ReadOnlyDirectories);
 
 					// Get all the names which can prefix build products
 					List<string> NamePrefixes = new List<string>();
@@ -232,6 +266,8 @@ namespace UnrealBuildTool
 				});
 			}
 
+			LogLevel DeleteLogLevel = bDryRun ? LogLevel.Information : LogLevel.Debug;
+
 			Task DeleteDirectories = Task.Run(() =>
 			{
 				using ScopedTimer Timer = new ScopedTimer($"Delete {DirectoriesToDelete.Count} directories", Logger);
@@ -241,7 +277,12 @@ namespace UnrealBuildTool
 
 					if (DirectoryReference.Exists(DirectoryToDelete))
 					{
-						Logger.LogDebug("    Deleting {DirectoryToDelete}...", $"{DirectoryToDelete}{Path.DirectorySeparatorChar}");
+						Logger.Log(DeleteLogLevel, "    Deleting {DirectoryToDelete}...", $"{DirectoryToDelete}{Path.DirectorySeparatorChar}");
+
+						if (bDryRun)
+						{
+							return;
+						}
 
 						try
 						{
@@ -262,7 +303,12 @@ namespace UnrealBuildTool
 				{
 					if (FileReference.Exists(FileToDelete))
 					{
-						Logger.LogDebug("    Deleting {FileToDelete}...", FileToDelete);
+						Logger.Log(DeleteLogLevel, "    Deleting {FileToDelete}...", FileToDelete);
+
+						if (bDryRun)
+						{
+							return;
+						}
 
 						try
 						{
@@ -278,6 +324,11 @@ namespace UnrealBuildTool
 
 			DeleteDirectories.Wait();
 			DeleteFiles.Wait();
+
+			if (bDryRun)
+			{
+				return;
+			}
 
 			// Also clean all the remote targets
 			for (int Idx = 0; Idx < TargetDescriptors.Count; Idx++)

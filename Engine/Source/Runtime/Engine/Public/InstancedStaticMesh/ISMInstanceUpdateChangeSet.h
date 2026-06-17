@@ -18,7 +18,7 @@ public:
 	FInstanceAttributeTracker::FDeltaRange<FInstanceAttributeTracker::EFlag::CustomDataChanged> GetCustomDataDelta() const 
 	{ 
 		// Force empty range if no custom data
-		return GetDelta<FInstanceAttributeTracker::EFlag::CustomDataChanged>(NumCustomDataFloats == 0 || !Flags.bHasPerInstanceCustomData);
+		return GetDelta<FInstanceAttributeTracker::EFlag::CustomDataChanged>(NumCustomDataFloats == 0 || !Flags.bHasPerInstanceCustomData, ForceFullFlags.bHasPerInstanceCustomData);
 	}
 
 	FIdentityDeltaRange GetInstanceLightShadowUVBiasDelta() const

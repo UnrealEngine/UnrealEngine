@@ -69,6 +69,23 @@ public:
 	UE_DEPRECATED(5.4, "AddSortedGPUSimulation requires an RHI command list")
 	virtual bool AddSortedGPUSimulation(struct FNiagaraGPUSortInfo& SortInfo) final { return false; }
 
+	template<typename TManager>
+	const TManager* GetDataManager()const
+	{
+		check(IsInParallelRenderingThread());
+
+		UE::TScopeLock ScopeLock(ComputeManagerGuard);
+		const FName ManagerName = TManager::GetManagerName();
+		for (auto& DataManager : GpuDataManagers)
+		{
+			if (DataManager.Key == ManagerName)
+			{
+				return static_cast<const TManager*>(DataManager.Value.Get());
+			}
+		}
+		return nullptr;
+	}
+
 	/** Get or create the a data manager, must be done on the rendering thread only. */
 	template<typename TManager>
 	TManager& GetOrCreateDataManager()
@@ -232,5 +249,5 @@ protected:
 	FOnPostPreRenderEvent					OnPreRenderEvent;
 	FOnPostPreRenderEvent					OnPostRenderEvent;
 
-	UE::FMutex								ComputeManagerGuard;
+	mutable UE::FMutex						ComputeManagerGuard;
 };

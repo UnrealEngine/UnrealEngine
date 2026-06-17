@@ -3,10 +3,10 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "Containers/StringView.h"
 #include "Delegates/Delegate.h"
 #include "Interfaces/ITargetDevice.h"
 #include "Modules/ModuleInterface.h"
+#include "Modules/ModuleManager.h"
 
 class ITargetPlatform;
 class ITargetPlatformControls;
@@ -21,6 +21,16 @@ class ITargetPlatformManagerModule
 	: public IModuleInterface
 {
 public:
+
+	static FORCEINLINE ITargetPlatformManagerModule* Get()
+	{
+		ITargetPlatformManagerModule* Module = FModuleManager::LoadModulePtr<ITargetPlatformManagerModule>("TargetPlatform");
+		if (Module)
+		{
+			Module->Initialize();
+		}
+		return Module;
+	}
 
 	/**
 	 * Finds an audio format with the specified name.
@@ -191,7 +201,13 @@ public:
 	/**
 	 * Allows changes to environment for a given platform
 	 */
-	virtual bool UpdatePlatformEnvironment(const FString& PlatformName, TArray<FString> &Keys, TArray<FString> &Values) = 0;
+	UE_DEPRECATED(5.8, "Deprecated, please use SetupEnvironmentVariables instead")
+	virtual bool UpdatePlatformEnvironment(const FString& PlatformName, TArray<FString> &Keys, TArray<FString> &Values) final { return false;};
+
+	/**
+	 * Allows changes to the environment
+	 */
+	virtual void SetupEnvironmentVariables(TArray<FString>& EnvVarNames, const TArray<FString>& EnvVarValues) = 0;
 
 	/** A callback that holders of ITargetPlatform* must subscribe to to be notified of when the ITargetPlatform* has been invalidated and should be requeried from e.g. FindTargetPlatform */
 	virtual FOnTargetPlatformsInvalidated& GetOnTargetPlatformsInvalidatedDelegate() = 0;
@@ -200,8 +216,16 @@ public:
 	 */
 	virtual bool UpdateAfterSDKInstall(FName TargetPlatformName) = 0;
 
-public:
 
 	/** Virtual destructor. */
-	~ITargetPlatformManagerModule() { }
+	~ITargetPlatformManagerModule() = default;
+
+private:
+	/**
+	 * Performs all module setup (SDK validation, platform discovery, format loading), called after the module is 
+	 * loaded and before any other methods are used.
+	 * Separating this from construction allows the async UBT process (kicked off via FDelayedAutoRegisterHelper)
+	 * more time to finish before we block waiting for it.
+	 */
+	virtual void Initialize() = 0;
 };

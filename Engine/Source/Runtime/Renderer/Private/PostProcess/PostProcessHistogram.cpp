@@ -51,11 +51,6 @@ public:
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		if (!IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM5))
-		{
-			return false;
-		}
-
 		const FPermutationDomain PermutationVector(Parameters.PermutationId);
 		const AutoExposurePermutation::FCommonDomain& AEPermutationCommon = PermutationVector.Get<AutoExposurePermutation::FCommonDomain>();
 
@@ -493,6 +488,12 @@ FRDGTextureRef AddLocalExposurePass(
 	FScreenPassTextureSlice SceneColor)
 {
 	check(SceneColor.IsValid());
+
+	// Bilateral grid requires PF_G32R32F UAV. If the format doesn't support it, skip.
+	if (!UE::PixelFormat::HasCapabilities(PF_G32R32F, EPixelFormatCapabilities::UAV))
+	{
+		return nullptr;
+	}
 
 	const FIntPoint ThreadGroupSize = FHistogramCS::GetThreadGroupSize(true);
 	const FIntPoint ThreadGroupCount = FHistogramCS::GetThreadGroupCount(SceneColor.ViewRect.Size(), true);

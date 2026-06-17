@@ -20,18 +20,7 @@ FAvaTransitionBehaviorInstance& FAvaTransitionBehaviorInstance::SetBehavior(IAva
 bool FAvaTransitionBehaviorInstance::IsEnabled() const
 {
 	const IAvaTransitionBehavior* TransitionBehavior = GetBehavior();
-	if (!TransitionBehavior)
-	{
-		return false;
-	}
-
-	const UAvaTransitionTree* TransitionTree = TransitionBehavior->GetTransitionTree();
-	if (!TransitionTree)
-	{
-		return false;
-	}
-
-	return TransitionTree->IsEnabled();
+	return TransitionBehavior && TransitionBehavior->IsEnabled();
 }
 
 IAvaTransitionBehavior* FAvaTransitionBehaviorInstance::GetBehavior() const
@@ -192,8 +181,8 @@ bool FAvaTransitionBehaviorInstance::ValidateTransitionScene()
 	if (!TransitionSceneOwner.IsValid())
 	{
 		//todo: support having a behavior instance run without a Transition Scene instanced
-		UE_LOG(LogAvaTransition, Error
-			, TEXT("SetContextRequirements failed for '%s'. Transition Scene Owner is invalid!")
+		UE_LOGF(LogAvaTransition, Error
+			, "SetContextRequirements failed for '%ls'. Transition Scene Owner is invalid!"
 			, *LogContext);
 		return false;
 	}
@@ -201,8 +190,8 @@ bool FAvaTransitionBehaviorInstance::ValidateTransitionScene()
 	FAvaTransitionScene* TransitionScene = TransitionContext.GetTransitionScene();
 	if (!TransitionScene)
 	{
-		UE_LOG(LogAvaTransition, Error
-			, TEXT("SetContextRequirements failed for '%s'. Transition Scene is null")
+		UE_LOGF(LogAvaTransition, Error
+			, "SetContextRequirements failed for '%ls'. Transition Scene is null"
 			, *LogContext);
 		return false;
 	}
@@ -213,16 +202,7 @@ bool FAvaTransitionBehaviorInstance::ValidateTransitionScene()
 void FAvaTransitionBehaviorInstance::UpdateTransitionLayers(const IAvaTransitionBehavior* InBehavior)
 {
 	FAvaTransitionScene& TransitionScene = *TransitionContext.GetTransitionScene();
-
-	const UAvaTransitionTree* TransitionTree = InBehavior ? InBehavior->GetTransitionTree() : nullptr;
-	if (TransitionTree)
-	{
-		TransitionContext.TransitionLayer = TransitionTree->GetTransitionLayer();
-	}
-	else
-	{
-		TransitionContext.TransitionLayer = FAvaTagHandle();
-	}
+	TransitionContext.TransitionLayer = InBehavior ? InBehavior->GetTransitionLayer() : FAvaTagHandle();
 
 	// Give opportunity for the Scene to override the layer (if not already overriden)
 	if (!OverrideLayer.IsSet())
@@ -255,13 +235,20 @@ bool FAvaTransitionBehaviorInstance::MakeContext(IAvaTransitionBehavior* InBehav
 
 	if (!IsValid(World))
 	{
-		UE_LOG(LogAvaTransition, Error
-			, TEXT("SetContextRequirements failed for '%s'. World is invalid")
+		UE_LOGF(LogAvaTransition, Error
+			, "SetContextRequirements failed for '%ls'. World is invalid"
 			, *LogContext);
 		return false;
 	}
 
 	const FStateTreeReference& StateTreeReference = InBehavior->GetStateTreeReference();
+	if (!StateTreeReference.GetStateTree())
+	{
+		UE_LOGF(LogAvaTransition, Error
+			, "SetContextRequirements failed for '%ls'. StateTree is invalid"
+			, *LogContext);
+		return false;
+	}
 
 	FAvaTransitionExecutionContext& Context = OutContext.Emplace(*this, InBehavior->AsUObject(), *StateTreeReference.GetStateTree(), InstanceData);
 	if (!Context.IsValid())
@@ -299,8 +286,8 @@ bool FAvaTransitionBehaviorInstance::MakeContext(IAvaTransitionBehavior* InBehav
 
 	if (!Context.AreContextDataViewsValid())
 	{
-		UE_LOG(LogAvaTransition, Error
-			, TEXT("SetContextRequirements failed for '%s'. Missing external data requirements. StateTree will not update.")
+		UE_LOGF(LogAvaTransition, Error
+			, "SetContextRequirements failed for '%ls'. Missing external data requirements. StateTree will not update."
 			, *LogContext);
 
 		return false;

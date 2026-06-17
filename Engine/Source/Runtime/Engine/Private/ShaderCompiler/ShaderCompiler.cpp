@@ -21,7 +21,9 @@
 #include "Interfaces/ITargetPlatform.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"
 #include "Internationalization/LocKeyFuncs.h"
+#include "IOS/IOSPlatformProperties.h"
 #include "Logging/StructuredLog.h"
+#include "Mac/MacPlatformProperties.h"
 #include "MaterialShared.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInstance.h"
@@ -44,6 +46,7 @@
 #include "Serialization/MemoryReader.h"
 #include "Serialization/NameAsStringProxyArchive.h"
 #include "ShaderCodeLibrary.h"
+#include "ShaderPlatformConfig.h"
 #include "ShaderSerialization.h"
 #include "ShaderDiagnostics.h"
 #include "ShaderPlatformCachedIniValue.h"
@@ -58,6 +61,7 @@
 
 #include "SceneTexturesConfig.h"
 #include "PSOPrecacheMaterial.h"
+#include "PSOPrecacheSettings.h"
 
 #if WITH_EDITOR
 #include "Serialization/ArchiveSavePackageDataBuffer.h"
@@ -185,6 +189,19 @@ static TAutoConsoleVariable<int> CVarShaderCompilerLogSlowJobThreshold(
 );
 
 
+bool GUseMaterialVSUniformBuffer = true;
+static FAutoConsoleVariableRef CVarUseMaterialVSUniformBuffer(
+	TEXT("r.ShaderCompiler.UseMaterialVSUniformBuffer"),
+	GUseMaterialVSUniformBuffer,
+	TEXT("If true, translate/compile vertex shaders with a dedicated uniform buffer"),
+	ECVF_ReadOnly
+);
+
+bool UseMaterialVSUniformBuffer()
+{
+	return GUseMaterialVSUniformBuffer;
+}
+
 bool AreShaderErrorsFatal()
 {
 	return CVarAreShaderErrorsFatal.GetValueOnAnyThread();
@@ -303,7 +320,7 @@ constexpr auto& CastEnumToUnderlyingTypeReference(EnumType& Type)
 // For example if there are a lot of content shader compile errors you want to skip over without relaunching
 bool GRetryShaderCompilation = true;
 
-static FShaderCompilingManager::EDumpShaderDebugInfo GDumpShaderDebugInfo = FShaderCompilingManager::EDumpShaderDebugInfo::Never;
+static FShaderCompilingManager::EDumpShaderDebugInfo GDumpShaderDebugInfo = FShaderCompilingManager::EDumpShaderDebugInfo::OnError;
 static FAutoConsoleVariableRef CVarDumpShaderDebugInfo(
 	TEXT("r.DumpShaderDebugInfo"),
 	CastEnumToUnderlyingTypeReference(GDumpShaderDebugInfo),
@@ -735,6 +752,8 @@ FShaderCompilingManager::FShaderCompilingManager() :
 	bAllowForIncompleteShaderMaps(false),
 	Notification(MakeUnique<FAsyncCompilationNotification>(GetAssetNameFormat()))
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FShaderCompilingManager::FShaderCompilingManager);
+
 	// don't perform any initialization if compiling is not allowed
 	if (!AllowShaderCompiling())
 	{
@@ -783,7 +802,7 @@ FShaderCompilingManager::FShaderCompilingManager() :
 		}
 		else
 		{
-			UE_LOG(LogShaderCompilers, Warning, TEXT("Using bUseShaderCompilerFromLaunchDir but could not find shader compile worker in LaunchDir - '%s'."), *FPaths::LaunchDir());
+			UE_LOGF(LogShaderCompilers, Warning, "Using bUseShaderCompilerFromLaunchDir but could not find shader compile worker in LaunchDir - '%ls'.", *FPaths::LaunchDir());
 		}
 	}
 
@@ -836,16 +855,16 @@ FShaderCompilingManager::FShaderCompilingManager() :
 		Guid = FGuid::NewGuid();
 		FString LegacyShaderWorkingDirectory = FPaths::ProjectIntermediateDir() / TEXT("Shaders/WorkingDirectory/")  / FString::FromInt(ProcessId) + TEXT("/");
 		ShaderBaseWorkingDirectory = FPaths::ShaderWorkingDir() / *Guid.ToString(EGuidFormats::Digits) + TEXT("/");
-		UE_LOG(LogShaderCompilers, Log, TEXT("Guid format shader working directory is %d characters bigger than the processId version (%s)."), ShaderBaseWorkingDirectory.Len() - LegacyShaderWorkingDirectory.Len(), *LegacyShaderWorkingDirectory );
+		UE_LOGF(LogShaderCompilers, Log, "Guid format shader working directory is %d characters bigger than the processId version (%ls).", ShaderBaseWorkingDirectory.Len() - LegacyShaderWorkingDirectory.Len(), *LegacyShaderWorkingDirectory );
 	}
 
 	if (!IFileManager::Get().DeleteDirectory(*ShaderBaseWorkingDirectory, false, true))
 	{
-		UE_LOG(LogShaderCompilers, Fatal, TEXT("Could not delete the shader compiler working directory '%s'."), *ShaderBaseWorkingDirectory);
+		UE_LOGF(LogShaderCompilers, Fatal, "Could not delete the shader compiler working directory '%ls'.", *ShaderBaseWorkingDirectory);
 	}
 	else
 	{
-		UE_LOG(LogShaderCompilers, Log, TEXT("Cleaned the shader compiler working directory '%s'."), *ShaderBaseWorkingDirectory);
+		UE_LOGF(LogShaderCompilers, Log, "Cleaned the shader compiler working directory '%ls'.", *ShaderBaseWorkingDirectory);
 	}
 	FString AbsoluteBaseDirectory = IFileManager::Get().ConvertToAbsolutePathForExternalAppForWrite(*ShaderBaseWorkingDirectory);
 	FPaths::NormalizeDirectoryName(AbsoluteBaseDirectory);
@@ -897,7 +916,7 @@ FShaderCompilingManager::FShaderCompilingManager() :
 			if (!IFileManager::Get().MakeDirectory(*WorkerCrashLogBaseDirectory, true))
 			{
 				const uint32 ErrorCode = FPlatformMisc::GetLastError();
-				UE_LOG(LogShaderCompilers, Warning, TEXT("Failed to create directory for ShaderCompileWorker crash logs '%s' (Error Code: %u)"), *WorkerCrashLogBaseDirectory, ErrorCode);
+				UE_LOGF(LogShaderCompilers, Warning, "Failed to create directory for ShaderCompileWorker crash logs '%ls' (Error Code: %u)", *WorkerCrashLogBaseDirectory, ErrorCode);
 			}
 		}
 	}
@@ -910,7 +929,7 @@ FShaderCompilingManager::FShaderCompilingManager() :
 		{
 			// Handle if we are watching a directory for changes.
 			{
-				UE_LOG(LogShaderCompilers, Display, TEXT("Register directory watchers for shader files."));
+				UE_LOGF(LogShaderCompilers, Display, "Register directory watchers for shader files.");
 
 				const TMap<FString, FString>& ShaderSourceDirectoryMappings = AllShaderSourceDirectoryMappings();
 
@@ -942,7 +961,7 @@ FShaderCompilingManager::FShaderCompilingManager() :
 							{
 								if (It.Filename.EndsWith(TEXT(".usf")) || It.Filename.EndsWith(TEXT(".ush")) || It.Filename.EndsWith(TEXT(".h")))
 								{
-									UE_LOG(LogShaderCompilers, Display, TEXT("Detected change on %s"), *It.Filename);
+									UE_LOGF(LogShaderCompilers, Display, "Detected change on %ls", *It.Filename);
 
 									ChangedShaderFiles.AddUnique(It.Filename);
 								}
@@ -970,18 +989,18 @@ FShaderCompilingManager::FShaderCompilingManager() :
 								// Issue a `recompileshaders /Engine/Shaders/Private/PostProcessGBufferHints.usf` command, which will just compile that shader source file.
 								RecompileShaders(*RemappedShaderFileName, *GLog);
 
-								UE_LOG(LogShaderCompilers, Display, TEXT("Ready for new shader file changes"));
+								UE_LOGF(LogShaderCompilers, Display, "Ready for new shader file changes");
 							}
 						}),
 						DirectoryWatcherHandle);
 
 					if (DirectoryWatcherHandle.IsValid())
 					{
-						UE_LOG(LogShaderCompilers, Display, TEXT("Watching %s -> %s"), *It.Key, *DirectoryToWatch);
+						UE_LOGF(LogShaderCompilers, Display, "Watching %ls -> %ls", *It.Key, *DirectoryToWatch);
 					}
 					else
 					{
-						UE_LOG(LogShaderCompilers, Error, TEXT("Failed to set up directory watcher %s -> %s"), *It.Key, *DirectoryToWatch);
+						UE_LOGF(LogShaderCompilers, Error, "Failed to set up directory watcher %ls -> %ls", *It.Key, *DirectoryToWatch);
 					}
 				}
 			}
@@ -992,36 +1011,13 @@ FShaderCompilingManager::FShaderCompilingManager() :
 
 FShaderCompileThreadRunnableBase* FShaderCompilingManager::LaunchShaderCompilingThread(TUniquePtr<FShaderCompileThreadRunnableBase>&& NewShaderCompilingThread, bool bDelayThreadExecution)
 {
-	if (!bDelayThreadExecution)
-	{
-		NewShaderCompilingThread->StartThread();
-	}
-
 	// Take ownership of new shader compiling thread
 	FShaderCompileThreadRunnableBase* ThreadRef = NewShaderCompilingThread.Get();
 	Threads.Add(MoveTemp(NewShaderCompilingThread));
 
-	// If there is more than one thread for shader compilation, re-arrange distribution of job priorities, to avoid all threads picking up the same type of jobs
-	if (Threads.Num() >= 2)
+	if (!bDelayThreadExecution)
 	{
-		// Only force-local jobs are guaranteed to stay on the local machine. Going wide with High priority jobs is important for the startup times,
-		// since special materials use High priority. Possibly the partition by priority is too rigid in general.
-		for (const auto& Thread : Threads)
-		{
-			FShaderCompileThreadRunnableBase* CompileThread = Thread.Get();
-			switch (Thread->GetWorkerType())
-			{
-			case EShaderCompilerWorkerType::None:
-				checkNoEntry();
-				break;
-			case EShaderCompilerWorkerType::LocalThread:
-				CompileThread->SetPriorityRange(EShaderCompileJobPriority::Normal, EShaderCompileJobPriority::ForceLocal);
-				break;
-			case EShaderCompilerWorkerType::Distributed:
-				CompileThread->SetPriorityRange(EShaderCompileJobPriority::Low, EShaderCompileJobPriority::ExtraHigh);
-				break;
-			}
-		}
+		ThreadRef->StartThread();
 	}
 
 	return ThreadRef;
@@ -1045,7 +1041,7 @@ FShaderCompileThreadRunnableBase* FShaderCompilingManager::LaunchRemoteShaderCom
 		BuildDistributionController->SetMaxLocalWorkers(GetNumLocalWorkers());
 
 		// Allocate distributed shader compiling thread
-		UE_LOG(LogShaderCompilers, Display, TEXT("Using %s for shader compilation"), *BuildDistributionController->GetName());
+		UE_LOGF(LogShaderCompilers, Display, "Using %ls for shader compilation", *BuildDistributionController->GetName());
 		TUniquePtr<FShaderCompileThreadRunnableBase> RemoteCompileThread = MakeUnique<FShaderCompileDistributedThreadRunnable_Interface>(this, *BuildDistributionController);
 
 		const bool bExclusiveRemoteShaderCompiling = FParse::Param(FCommandLine::Get(), TEXT("ExclusiveRemoteShaderCompiling"));
@@ -1058,15 +1054,15 @@ FShaderCompileThreadRunnableBase* FShaderCompilingManager::LaunchRemoteShaderCom
 	// Print information why no distributed shader compiler controller was launched, since local compilation is usually only the fallback
 	if (bCanUseRemoteCompiling)
 	{
-		UE_LOG(LogShaderCompilers, Display, TEXT("No distributed shader compiler controller found"));
+		UE_LOGF(LogShaderCompilers, Display, "No distributed shader compiler controller found");
 	}
 	else if (!AllTargetPlatformSupportsRemoteShaderCompiling())
 	{
-		UE_LOG(LogShaderCompilers, Display, TEXT("Distributed shader compilation is not supported for all target platforms"));
+		UE_LOGF(LogShaderCompilers, Display, "Distributed shader compilation is not supported for all target platforms");
 	}
 	else
 	{
-		UE_LOG(LogShaderCompilers, Display, TEXT("Distributed shader compilation is disabled"));
+		UE_LOGF(LogShaderCompilers, Display, "Distributed shader compilation is disabled");
 	}
 
 	return nullptr;
@@ -1081,7 +1077,7 @@ FShaderCompileThreadRunnableBase* FShaderCompilingManager::LaunchLocalShaderComp
 	}
 
 	// Allocate local shader compiling thread
-	UE_LOG(LogShaderCompilers, Display, TEXT("Using %d local workers for shader compilation"), NumShaderCompilingThreads);
+	UE_LOGF(LogShaderCompilers, Display, "Using %d local workers for shader compilation", NumShaderCompilingThreads);
 	TUniquePtr<FShaderCompileThreadRunnableBase> LocalThread = MakeUnique<FShaderCompileThreadRunnable>(this);
 
 	if (GIsBuildMachine)
@@ -1090,11 +1086,17 @@ FShaderCompileThreadRunnableBase* FShaderCompilingManager::LaunchLocalShaderComp
 		GConfig->GetInt(TEXT("DevOptions.Shaders"), TEXT("MinSCWsToSpawnBeforeWarning"), MinSCWsToSpawnBeforeWarning, GEngineIni);
 		if (NumShaderCompilingThreads < static_cast<uint32>(MinSCWsToSpawnBeforeWarning))
 		{
-			UE_LOG(LogShaderCompilers, Warning, TEXT("Only %d SCWs will be spawned, which will result in longer shader compile times."), NumShaderCompilingThreads);
+			UE_LOGF(LogShaderCompilers, Warning, "Only %d SCWs will be spawned, which will result in longer shader compile times.", NumShaderCompilingThreads);
 		}
 	}
 
-	return LaunchShaderCompilingThread(MoveTemp(LocalThread), bDelayThreadExecution);
+	if (FShaderCompileThreadRunnableBase* Thread = LaunchShaderCompilingThread(MoveTemp(LocalThread), bDelayThreadExecution))
+	{
+		bUseOnlyDistributedCompilationThread = false;
+		return Thread;
+	}
+
+	return nullptr;
 }
 
 FShaderCompileThreadRunnableBase* FShaderCompilingManager::FindShaderCompilingThread(EShaderCompilerWorkerType InWorkerType)
@@ -1109,8 +1111,81 @@ FShaderCompileThreadRunnableBase* FShaderCompilingManager::FindShaderCompilingTh
 	return nullptr;
 }
 
+void FShaderCompilingManager::OnShaderCompilingThreadStarted(FShaderCompileThreadRunnableBase* /*Thread*/)
+{
+	// Update assigned priority ranges for all threads
+	AssignShaderCompilingThreadJobPriorities();
+}
+
+void FShaderCompilingManager::OnShaderCompilingThreadStopped(FShaderCompileThreadRunnableBase* Thread)
+{
+	// If the manager is shutting down, ignore this notification
+	if (bIsManagerShuttingDown)
+	{
+		return;
+	}
+
+	// Remove shader compiling thread from list of active threads
+	for (auto Iter = Threads.CreateIterator(); Iter; ++Iter)
+	{
+		if (Iter->Get() == Thread)
+		{
+			// Move thread ownership to shutdown task. Its memory needs to be kept alive until the thread has finished.
+			// Let the task system handle this deferred deletion, since this notification callback is called within the shader compiling threads and waiting for its compiltion in this function would deadlock.
+			checkf((*Iter)->bForceFinish, TEXT("%s is signaled to have stopped but is not put into the right state"), (*Iter)->GetThreadName());
+
+			const FString TaskName = FString::Printf(TEXT("ShutdownTask-%s"), Thread->GetThreadName());
+			UE::Tasks::Launch(
+				*TaskName,
+				[Thread = MoveTemp(*Iter)](){
+					Thread->WaitForCompletion();
+				}
+			);
+
+			Iter.RemoveCurrent();
+			break;
+		}
+	}
+
+	// Update assigned priority ranges for the remaining threads
+	AssignShaderCompilingThreadJobPriorities();
+}
+
+void FShaderCompilingManager::AssignShaderCompilingThreadJobPriorities()
+{
+	// If there is more than one thread for shader compilation, re-arrange distribution of job priorities, to avoid all threads picking up the same type of jobs
+	if (Threads.Num() >= 2)
+	{
+		// Only force-local jobs are guaranteed to stay on the local machine. Going wide with High priority jobs is important for the startup times,
+		// since special materials use High priority. Possibly the partition by priority is too rigid in general.
+		for (const auto& Thread : Threads)
+		{
+			FShaderCompileThreadRunnableBase* CompileThread = Thread.Get();
+			switch (Thread->GetWorkerType())
+			{
+			case EShaderCompilerWorkerType::None:
+				checkNoEntry();
+				break;
+			case EShaderCompilerWorkerType::LocalThread:
+				CompileThread->SetPriorityRange(EShaderCompileJobPriority::Normal, EShaderCompileJobPriority::ForceLocal);
+				break;
+			case EShaderCompilerWorkerType::Distributed:
+				CompileThread->SetPriorityRange(EShaderCompileJobPriority::Low, EShaderCompileJobPriority::ExtraHigh);
+				break;
+			}
+		}
+	}
+	else if (Threads.Num() == 1)
+	{
+		// A single shader compiling thread must take care of all job priorities
+		Threads[0]->SetPriorityRange(EShaderCompileJobPriority::Low, EShaderCompileJobPriority::ForceLocal);
+	}
+}
+
 FShaderCompilingManager::~FShaderCompilingManager()
 {
+	bIsManagerShuttingDown = true;
+
 	// we never initialized, so nothing to do
 	if (!AllowShaderCompiling())
 	{
@@ -1213,12 +1288,12 @@ void FShaderCompilingManager::CalculateNumberOfCompilingThreads(int32 NumberOfCo
 				}
 				else
 				{
-					UE_LOG(LogShaderCompilers, Warning, TEXT("Machine has %d GBs of RAM, cooker might take %f GBs, but not enough memory left for the OS! (Requested %f GBs for the OS)"), PhysicalGBRam, CookerMemoryUsedInGB, MemoryToLeaveForTheOSInGB);
+					UE_LOGF(LogShaderCompilers, Display, "Machine has %d GBs of RAM, cooker might take %f GBs, but not enough memory left for the OS! (Requested %f GBs for the OS)", PhysicalGBRam, CookerMemoryUsedInGB, MemoryToLeaveForTheOSInGB);
 				}
 			}
 			else
 			{
-				UE_LOG(LogShaderCompilers, Warning, TEXT("Machine has %d GBs of RAM, but cooker might take %f GBs!"), PhysicalGBRam, CookerMemoryUsedInGB);
+				UE_LOGF(LogShaderCompilers, Display, "Machine has %d GBs of RAM, but cooker might take %f GBs!", PhysicalGBRam, CookerMemoryUsedInGB);
 			}
 			if (MemoryUsedPerSCWProcessInGB > 0.0f)
 			{
@@ -1234,7 +1309,7 @@ void FShaderCompilingManager::CalculateNumberOfCompilingThreads(int32 NumberOfCo
 		}
 		else if (bForceUseSCWMemoryPressureLimits)
 		{
-			UE_LOG(LogShaderCompilers, Warning, TEXT("bForceUseSCWMemoryPressureLimits was set but missing one or more prerequisite setting(s): CookerMemoryUsedInGB, MemoryToLeaveForTheOSInGB, MemoryUsedPerSCWProcessInGB.  Ignoring bForceUseSCWMemoryPressureLimits"));
+			UE_LOGF(LogShaderCompilers, Warning, "bForceUseSCWMemoryPressureLimits was set but missing one or more prerequisite setting(s): CookerMemoryUsedInGB, MemoryToLeaveForTheOSInGB, MemoryUsedPerSCWProcessInGB.  Ignoring bForceUseSCWMemoryPressureLimits");
 		}
 
 		if (GIsBuildMachine)
@@ -1419,7 +1494,7 @@ bool FShaderCompilingManager::ShouldRecompileToDumpShaderDebugInfo(const FShader
 		{
 			return bShouldDump && (bErrors);
 		}
-		else if (DumpShaderDebugInfo == EDumpShaderDebugInfo::OnErrorOrWarning)
+		else if (DumpShaderDebugInfo == EDumpShaderDebugInfo::OnErrorOrWarning || Output.bForceDumpDebugInfo)
 		{
 			return bShouldDump && (bErrors || bWarnings);
 		}
@@ -1437,7 +1512,7 @@ void FShaderCompilingManager::ReleaseJob(FShaderCommonCompileJobPtr& Job)
 void FShaderCompilingManager::ReleaseJob(FShaderCommonCompileJob* Job)
 {
 	Job->PendingShaderMap.SafeRelease();
-	Job->bReleased = true;
+	Job->UpdateStatus(EShaderCompileJobStatus::Released);
 	AllJobs.RemoveJob(Job);
 }
 
@@ -1494,6 +1569,18 @@ void FShaderCompilingManager::SubmitJobs(TArray<FShaderCommonCompileJobPtr>& New
 	}
 
 	UpdateNumRemainingAssets();
+}
+
+void FShaderCompilingManager::TransferJobsToLocalWorker(TArray<FShaderCommonCompileJobPtr>& JobsToTransfer)
+{
+	// Make sure we have a local shader compiling thread
+	if (FindShaderCompilingThread(EShaderCompilerWorkerType::LocalThread) == nullptr)
+	{
+		LaunchLocalShaderCompilingThread();
+	}
+
+	FScopeLock Lock(&CompileQueueSection);
+	AllJobs.TransferJobsToLocalWorker(JobsToTransfer);
 }
 
 bool FShaderCompilingManager::IsCompilingShaderMap(uint32 Id)
@@ -1573,7 +1660,7 @@ void FShaderCompilingManager::ProcessFinishedJob(FShaderCommonCompileJob* Finish
 					JobName << SingleJob.Key.ShaderType->GetName();
 					JobName.Appendf(TEXT("(permutation %d, format %s)"), SingleJob.Key.PermutationId, *SingleJob.Input.ShaderFormat.ToString());
 				}
-				UE_LOG(LogShaderCompilers, Display, TEXT("Job %s compile time exceeded threshold (%.3fs)"), JobName.ToString(), SingleJob.Output.CompileTime);
+				UE_LOGF(LogShaderCompilers, Display, "Job %ls compile time exceeded threshold (%.3fs)", JobName.ToString(), SingleJob.Output.CompileTime);
 			}
 		});
 
@@ -1596,68 +1683,63 @@ FProcHandle FShaderCompilingManager::LaunchWorker(const FString& WorkingDirector
 	// Use IFileManager to do path conversion to properly handle sandbox paths (outside of standard paths in particular).
 	FString WorkerAbsoluteDirectory = IFileManager::Get().ConvertToAbsolutePathForExternalAppForWrite(*WorkingDirectory);
 	FPaths::NormalizeDirectoryName(WorkerAbsoluteDirectory);
-	FString WorkerParameters = FString(TEXT("\"")) + WorkerAbsoluteDirectory + TEXT("/\" ") + FString::FromInt(InParentProcessId) + TEXT(" ") + FString::FromInt(ThreadId) + TEXT(" ") + WorkerInputFile + TEXT(" ") + WorkerOutputFile;
-	WorkerParameters += FString(TEXT(" -communicatethroughfile "));
-	if ( GIsBuildMachine )
+	TStringBuilder<1024> WorkerParameters;
+	WorkerParameters << TEXT("\"") << WorkerAbsoluteDirectory << TEXT("/\" ") << InParentProcessId << TEXT(" ") << ThreadId << " " << WorkerInputFile << " " << WorkerOutputFile << TEXT(" -communicatethroughfile ");
+
+	if (GIsBuildMachine)
 	{
-		WorkerParameters += FString::Printf(TEXT(" -TimeToLive=%f -buildmachine"), GBuildWorkerTimeToLive);
+		WorkerParameters.Appendf(TEXT(" -TimeToLive=%f -buildmachine"), GBuildWorkerTimeToLive);
 	}
 	else
 	{
-		WorkerParameters += FString::Printf(TEXT(" -TimeToLive=%f"), GRegularWorkerTimeToLive);
+		WorkerParameters.Appendf(TEXT(" -TimeToLive=%f"), GRegularWorkerTimeToLive);
 	}
-	if (PLATFORM_LINUX) //-V560
+	if (PLATFORM_LINUX)
 	{
 		// suppress log generation as much as possible
-		WorkerParameters += FString(TEXT(" -logcmds=\"Global None\" "));
+		WorkerParameters << TEXT(" -logcmds=\"Global None\"");
 
 		if (UE_BUILD_DEBUG)
 		{
 			// when running a debug build under Linux, make SCW crash with core for easier debugging
-			WorkerParameters += FString(TEXT(" -core "));
+			WorkerParameters << TEXT(" -core");
 		}
 	}
-	TStringBuilder<64> SubprocessCommandLine;
-	FCommandLine::BuildSubprocessCommandLine(ECommandLineArgumentFlags::ProgramContext, false /*bOnlyInherited*/, SubprocessCommandLine);
-	WorkerParameters += SubprocessCommandLine;
+	FCommandLine::BuildSubprocessCommandLine(ECommandLineArgumentFlags::ProgramContext, false /*bOnlyInherited*/, WorkerParameters);
 
 #if USE_SHADER_COMPILER_WORKER_TRACE
 	// When doing utrace functionality we can't run with -nothreading, since it won't create the utrace thread to send events.
-	WorkerParameters += FString(TEXT(" -trace=default "));
+	WorkerParameters << TEXT(" -trace=default");
 #else
-	WorkerParameters += FString(TEXT(" -nothreading "));
+	WorkerParameters << TEXT(" -nothreading");
 #endif // USE_SHADER_COMPILER_WORKER_TRACE
 
 	if (GDebugDumpWorkerCrashLog)
 	{
-		WorkerParameters += TEXT(" -LogToMemory -DumpLogOnExitCrashOnly ");
+		WorkerParameters << TEXT(" -LogToMemory -DumpLogOnExitCrashOnly");
 
 		const FString WorkerLogFilename = FString::Printf(TEXT("ShaderCompileWorker-%d.log"), ThreadId);
 		if (!WorkerCrashLogBaseDirectory.IsEmpty())
 		{
-			WorkerParameters += FString::Printf(TEXT("-AbsLog=%s"), *FPaths::Combine(WorkerCrashLogBaseDirectory, WorkerLogFilename));
+			WorkerParameters.Appendf(TEXT(" -AbsLog=\"%s\""), *FPaths::Combine(WorkerCrashLogBaseDirectory, WorkerLogFilename));
 		}
 		else
 		{
-			WorkerParameters += FString::Printf(TEXT("-Log=%s"), *WorkerLogFilename);
+			WorkerParameters.Appendf(TEXT(" -Log=%s"), *WorkerLogFilename);
 		}
 	}
-
-	// Launch the worker process
-	int32 PriorityModifier = -1; // below normal
-	GConfig->GetInt(TEXT("DevOptions.Shaders"), TEXT("WorkerProcessPriority"), PriorityModifier, GEngineIni);
 
 	//Inherit the base directory from the engine process
 	FString BaseDirOverride;
 	if (FParse::Value(FCommandLine::Get(), TEXT("basedir="), BaseDirOverride))
 	{
-		WorkerParameters += FString::Printf(TEXT("-basedir=%s"), *BaseDirOverride);
+		WorkerParameters.Appendf(TEXT(" -basedir=\"%s\""), *BaseDirOverride);
 	}
 
 	FString BaseFromWorkingDirOverride;
 	if (FParse::Value(FCommandLine::Get(), TEXT("BaseFromWorkingDir="), BaseFromWorkingDirOverride))
 	{
-		WorkerParameters += FString::Printf(TEXT("-BaseFromWorkingDir=%s"), *BaseFromWorkingDirOverride);
+		WorkerParameters.Appendf(TEXT(" -BaseFromWorkingDir=\"%s\""), *BaseFromWorkingDirOverride);
 	}
 
 	if (DEBUG_SHADERCOMPILEWORKER)
@@ -1673,6 +1755,11 @@ FProcHandle FShaderCompilingManager::LaunchWorker(const FString& WorkingDirector
 #if UE_BUILD_DEBUG && PLATFORM_LINUX
 		FPlatformMisc::LowLevelOutputDebugStringf(TEXT("Launching shader compile worker:\n\t%s\n"), *WorkerParameters);
 #endif
+
+		// Launch the worker process
+		int32 PriorityModifier = -1; // below normal
+		GConfig->GetInt(TEXT("DevOptions.Shaders"), TEXT("WorkerProcessPriority"), PriorityModifier, GEngineIni);
+
 		// Disambiguate between SCW.exe missing vs other errors.
 		static bool bFirstLaunch = true;
 		uint32 WorkerId = 0;
@@ -1701,14 +1788,14 @@ FProcHandle FShaderCompilingManager::LaunchWorker(const FString& WorkingDirector
 					FPlatformMisc::MessageBoxExt(EAppMsgType::Ok, *ErrorMessage.ToString(),
 												 *LOCTEXT("LaunchingShaderCompileWorkerFailedTitle", "Unable to launch ShaderCompileWorker.").ToString());
 				}
-				UE_LOG(LogShaderCompilers, Error, TEXT("Couldn't launch %s! Make sure you build ShaderCompileWorker."), *ShaderCompileWorkerName);
+				UE_LOGF(LogShaderCompilers, Error, "Couldn't launch %ls! Make sure you build ShaderCompileWorker.", *ShaderCompileWorkerName);
 				// duplicate to printf() since threaded logs may not be always flushed
 				FPlatformMisc::LowLevelOutputDebugStringf(TEXT("Couldn't launch %s! Make sure you build ShaderCompileWorker.\n"), *ShaderCompileWorkerName);
 				FPlatformMisc::RequestExitWithStatus(true, 1);
 			}
 			else
 			{
-				UE_LOG(LogShaderCompilers, Fatal, TEXT("Couldn't launch %s!"), *ShaderCompileWorkerName);
+				UE_LOGF(LogShaderCompilers, Fatal, "Couldn't launch %ls!", *ShaderCompileWorkerName);
 			}
 		}
 
@@ -2161,12 +2248,29 @@ void FShaderCompilingManager::ProcessCompiledShaderMaps(
 
 					if (ErrorInfo.UniqueWarnings.Num() > 0)
 					{
-						UE_LOG(LogShaderCompilers, Warning, TEXT("Warnings while compiling Material %s for platform %s:"),
-							*Material->GetDebugName(),
-							*LegacyShaderPlatformToShaderFormat(CompilingShaderMap->GetShaderPlatform()).ToString());
+						const FName ShaderPlatformName = LegacyShaderPlatformToShaderFormat(CompilingShaderMap->GetShaderPlatform());
+						if (ShouldShowShaderWarnings())
+						{
+							UE_LOGF(LogShaderCompilers, Warning, "Warnings while compiling Material %ls for platform %ls:",
+								*Material->GetDebugName(), *ShaderPlatformName.ToString());
+						}
+						else
+						{
+							UE_LOGF(LogShaderCompilers, Display, "Diagnostic messages while compiling Material %ls for platform %ls:",
+								*Material->GetDebugName(), *ShaderPlatformName.ToString());
+						}
+
 						for (const FString& UniqueWarning : ErrorInfo.UniqueWarnings)
 						{
-							UE_LOG(LogShaders, Warning, TEXT("  %s"), *UniqueWarning);
+							// Use structured logs to avoid build machine string matching heuristic that will cause a cook to fail
+							if (ShouldShowShaderWarnings())
+							{
+								UE_LOGFMT(LogShaderCompilers, Warning, "  {DiagnosticMessage}", UniqueWarning);
+							}
+							else
+							{
+								UE_LOGFMT(LogShaderCompilers, Display, "  {DiagnosticMessage}", UniqueWarning);
+							}
 						}
 					}
 				}
@@ -2191,11 +2295,11 @@ void FShaderCompilingManager::ProcessCompiledShaderMaps(
 						if (AreShaderErrorsFatal())
 						{
 							// Assert if a default material could not be compiled, since there will be nothing for other failed materials to fall back on.
-							UE_LOG(LogShaderCompilers, Fatal, TEXT("\n%s"), *ErrorString);
+							UE_LOGF(LogShaderCompilers, Fatal, "\n%ls", *ErrorString);
 						}
 						else
 						{
-							UE_LOG(LogShaderCompilers, Error, TEXT("\n%s"), *ErrorString);
+							UE_LOGF(LogShaderCompilers, Error, "\n%ls", *ErrorString);
 						}
 					}
 					
@@ -2204,13 +2308,11 @@ void FShaderCompilingManager::ProcessCompiledShaderMaps(
 
 					for (const FString& UniqueError : ErrorInfo.UniqueErrors)
 					{
-						FString ErrorMessage = UniqueError;
-						// Work around build machine string matching heuristics that will cause a cook to fail
-						ErrorMessage.ReplaceInline(TEXT("error "), TEXT("err0r "), ESearchCase::CaseSensitive);
-						ErrorString += FString::Printf(TEXT("%s\n"), *ErrorMessage);
+						ErrorString += FString::Printf(TEXT("%s\n"), *UniqueError);
 					}
 
-					UE_LOG(LogShaderCompilers, Warning, TEXT("%s"), *ErrorString);
+					// Use structured logs to avoid build machine string matching heuristic that will cause a cook to fail
+					UE_LOGFMT(LogShaderCompilers, Warning, "{DiagnosticMessage}", ErrorString);
 				}
 
 				if (bReleaseCompilingId)
@@ -2245,7 +2347,7 @@ void FShaderCompilingManager::ProcessCompiledShaderMaps(
 					ShaderMapToUseForRendering->bCompilationFinalized = true;
 					if (ShaderMapToUseForRendering->bIsPersistent)
 					{
-						ShaderMapToUseForRendering->SaveToDerivedDataCache(FMaterialShaderParameters(SingleMaterial));
+						ShaderMapToUseForRendering->SaveToDerivedDataCache(FConservativeShaderParameters(SingleMaterial));
 					}
 				}
 
@@ -2403,7 +2505,7 @@ static void BuildErrorStringAndReport(const FShaderDiagnosticInfo& DiagInfo, FSt
 		}
 		else
 		{
-			UE_LOG(LogShaderCompilers, Warning, TEXT("%s"), *UniqueErrorString);
+			UE_LOGF(LogShaderCompilers, Warning, "%ls", *UniqueErrorString);
 		}
 
 		ErrorString += UniqueErrorString;
@@ -2472,7 +2574,7 @@ bool FShaderCompilingManager::HandlePotentialRetry(TMap<int32, FShaderMapFinaliz
 
 				const TCHAR* MaterialName = ShaderMap ? ShaderMap->GetFriendlyName() : TEXT("global shaders");
 				FString ErrorString = FString::Printf(TEXT("%i Shader compiler errors compiling %s for platform %s:"), ShaderDiagInfo.UniqueErrors.Num(), MaterialName, *ShaderDiagInfo.TargetShaderPlatformString);
-				UE_LOG(LogShaderCompilers, Warning, TEXT("%s"), *ErrorString);
+				UE_LOGF(LogShaderCompilers, Warning, "%ls", *ErrorString);
 				ErrorString += TEXT("\n\n");
 
 				bool bAnyErrorLikelyToBeCodeError = false;
@@ -2559,7 +2661,6 @@ bool FShaderCompilingManager::HandlePotentialRetry(TMap<int32, FShaderMapFinaliz
 					SingleJob.Output = FShaderCompilerOutput();
 					SingleJob.PreprocessOutput = FShaderPreprocessOutput();
 					SingleJob.JobStatusPtr->Reset();
-					SingleJob.bFinalized = false;
 				}
 			);
 			
@@ -2567,14 +2668,13 @@ bool FShaderCompilingManager::HandlePotentialRetry(TMap<int32, FShaderMapFinaliz
 			CurrentJob->RequestOwner.Reset();
 			CurrentJob->JobStatusPtr->Reset();
 			CurrentJob->bInputHashSet = false;
-			CurrentJob->bFinalized = false;
 			// Need to force reissued jobs to skip the cache queries otherwise jobs with warnings will just be cache hits and not actually recompile
 			// (since debug info being enabled for a job intentionally does not affect the cached key/cached results)
 			CurrentJob->bBypassCache = true;
 		}
 
 		// Submit all the jobs which we want to recompile
-		SubmitJobs(ReissueJobs, FString(""), FString(""));
+		SubmitJobs(ReissueJobs, FString(), FString());
 
 		// Block until the shader maps with reissued jobs have been compiled again (this may include new jobs since submission could
 		// be occurring in parallel on other threads)
@@ -2595,7 +2695,7 @@ void FShaderMapCompileResults::CheckIfHung()
 		{
 			bIsHung = true;
 			// always produce an error message first, even if going to crash, as the automation controller does not seem to be picking up Fatal messages
-			UE_LOG(LogShaderCompilers, Error, TEXT("Hung shadermap detected, time spent compiling: %f seconds, NumPendingJobs: %d, FinishedJobs: %d"),
+			UE_LOGF(LogShaderCompilers, Error, "Hung shadermap detected, time spent compiling: %f seconds, NumPendingJobs: %d, FinishedJobs: %d",
 				DurationSoFar,
 				NumPendingJobs.GetValue(),
 				FinishedJobs.Num()
@@ -2609,14 +2709,14 @@ void FShaderMapCompileResults::CheckIfHung()
 					{
 						Job->ForEachSingleShaderJob([](FShaderCompileJob& SingleJob) -> void {
 							const double JobDuration = FPlatformTime::Seconds() - SingleJob.TimeAssignedToExecution;
-							UE_LOG(LogShaderCompilers, Log, TEXT("Job [%s] pending for %.1f seconds"), *SingleJob.Input.GenerateShaderName(), JobDuration);
+							UE_LOGF(LogShaderCompilers, Log, "Job [%ls] pending for %.1f seconds", *SingleJob.Input.GenerateShaderName(), JobDuration);
 						});
 						return true;
 					}
 					return false;
 				});
 
-				UE_LOG(LogShaderCompilers, Fatal, TEXT("Crashing on a hung shadermap, time spent compiling: %f seconds, NumPendingJobs: %d, FinishedJobs: %d"),
+				UE_LOGF(LogShaderCompilers, Fatal, "Crashing on a hung shadermap, time spent compiling: %f seconds, NumPendingJobs: %d, FinishedJobs: %d",
 					DurationSoFar,
 					NumPendingJobs.GetValue(),
 					FinishedJobs.Num()
@@ -2671,7 +2771,7 @@ void FShaderCompilingManager::CancelCompilation(const TCHAR* MaterialName, const
 
 	if (TotalNumJobsRemoved > 0)
 	{
-		UE_LOG(LogShaders, Display, TEXT("CancelCompilation %s, Removed %d jobs"), MaterialName ? MaterialName : TEXT(""), TotalNumJobsRemoved);
+		UE_LOGF(LogShaders, Display, "CancelCompilation %ls, Removed %d jobs", MaterialName ? MaterialName : TEXT(""), TotalNumJobsRemoved);
 	}
 }
 
@@ -2721,11 +2821,15 @@ void FShaderCompilingManager::FinishCompilation(const TCHAR* MaterialName, const
 
 	const double EndTime = FPlatformTime::Seconds();
 
-	UE_LOG(LogShaders, Verbose, TEXT("FinishCompilation %s %.3fs"), MaterialName ? MaterialName : TEXT(""), (float)(EndTime - StartTime));
+	UE_LOGF(LogShaders, Verbose, "FinishCompilation %ls %.3fs", MaterialName ? MaterialName : TEXT(""), (float)(EndTime - StartTime));
 }
 
 void FShaderCompilingManager::FinishAllCompilation()
 {
+	// No-op if nothing changed since last call, but required at the beginning for LastNumRemainingAssets to
+	// be updated so that the subsequent call can notice that where was something to compile and the amount is back to 0.
+	UpdateNumRemainingAssets();
+
 #if WITH_EDITOR
 	// This is here for backward compatibility since textures are most probably expected to be ready too.
 	FTextureCompilingManager::Get().FinishAllCompilation();
@@ -2753,7 +2857,9 @@ void FShaderCompilingManager::FinishAllCompilation()
 
 	const double EndTime = FPlatformTime::Seconds();
 
-	UE_LOG(LogShaders, Verbose, TEXT("FinishAllCompilation %.3fs"), (float)(EndTime - StartTime));
+	UpdateNumRemainingAssets();
+
+	UE_LOGF(LogShaders, Verbose, "FinishAllCompilation %.3fs", (float)(EndTime - StartTime));
 }
 
 void FShaderCompilingManager::ProcessAsyncResults(bool bLimitExecutionTime, bool bBlockOnGlobalShaderCompletion)
@@ -2790,6 +2896,10 @@ void FShaderCompilingManager::ProcessAsyncResults(float TimeSlice, bool bBlockOn
 	check(IsInGameThread());
 
 	const double StartTime = FPlatformTime::Seconds();
+
+	// No-op if nothing changed since last call, but required at the beginning for LastNumRemainingAssets to
+	// be updated so that the subsequent call can notice that where was something to compile and the amount is back to 0.
+	UpdateNumRemainingAssets();
 
 	// Some controllers need to be manually ticked if the engine loop is not initialized or blocked
 	// to do things like tick the HTTPModule.
@@ -2868,7 +2978,7 @@ void FShaderCompilingManager::ProcessAsyncResults(float TimeSlice, bool bBlockOn
 
 		if (NumPendingShaderMaps - PendingFinalizeShaderMaps.Num() > 0)
 		{
-			UE_LOG(LogShaders, Warning, TEXT("Blocking ProcessAsyncResults for %.1fs, processed %u shader maps, %u being compiled"), 
+			UE_LOGF(LogShaders, Warning, "Blocking ProcessAsyncResults for %.1fs, processed %u shader maps, %u being compiled", 
 				(float)(FPlatformTime::Seconds() - StartTime),
 				NumPendingShaderMaps - PendingFinalizeShaderMaps.Num(), 
 				NumCompilingShaderMaps);
@@ -2876,7 +2986,7 @@ void FShaderCompilingManager::ProcessAsyncResults(float TimeSlice, bool bBlockOn
 	}
 	else if (NumPendingShaderMaps - PendingFinalizeShaderMaps.Num() > 0)
 	{
-		UE_LOG(LogShaders, Verbose, TEXT("Completed %u async shader maps, %u more pending, %u being compiled"),
+		UE_LOGF(LogShaders, Verbose, "Completed %u async shader maps, %u more pending, %u being compiled",
 			NumPendingShaderMaps - PendingFinalizeShaderMaps.Num(), 
 			PendingFinalizeShaderMaps.Num(),
 			NumCompilingShaderMaps);
@@ -2939,12 +3049,12 @@ void GenerateInstancedStereoCode(FString& Result, EShaderPlatform ShaderPlatform
 
 	for (TLinkedList<FShaderParametersMetadata*>::TIterator StructIt(FShaderParametersMetadata::GetStructList()); StructIt; StructIt.Next())
 	{
-		if (StructIt->GetShaderVariableName() == FString(TEXT("View")))
+		if (StructIt->GetShaderVariableName() == FString("View"))
 		{
 			View = *StructIt;
 		}
 
-		if (StructIt->GetShaderVariableName() == FString(TEXT("InstancedView")))
+		if (StructIt->GetShaderVariableName() == FString("InstancedView"))
 		{
 			InstancedView = *StructIt;
 		}
@@ -3023,7 +3133,7 @@ void GenerateInstancedStereoCode(FString& Result, EShaderPlatform ShaderPlatform
 	Result += "}\n";
 
 	// GetInstancedView definition
-	Result += "#if (INSTANCED_STEREO || MOBILE_MULTI_VIEW)\n";
+	Result += "#if INSTANCED_STEREO || MOBILE_MULTI_VIEW\n";
 	Result += "ViewState GetInstancedView(uint ViewIndex)\n";
 	Result += "{\n";
 	Result += "\tViewState Result;\n";
@@ -3043,30 +3153,46 @@ void GenerateInstancedStereoCode(FString& Result, EShaderPlatform ShaderPlatform
 			checkf((InstancedViewMember.GetNumElements() % ViewMember.GetNumElements()) == 0, TEXT("Per-view arrays are expected to be stored in an array that is an exact multiple of the original array."));
 			for (uint32 ElementIndex = 0; ElementIndex < ViewMember.GetNumElements(); ElementIndex++)
 			{
-				Result += FString::Printf(TEXT("\tResult.%s[%u] = (%s) InstancedView.%s[ViewIndex * %u + %u];\n"),
-					ViewMember.GetName(), ElementIndex, *ViewMemberTypeName, InstancedViewMember.GetName(), ViewMember.GetNumElements(), ElementIndex);
+				Result += FString::Printf(
+					TEXT("\tResult.%s[%u] = (%s) InstancedView.%s[ViewIndex * %u + %u];\n"),
+					ViewMember.GetName(),
+					ElementIndex,
+					*ViewMemberTypeName,
+					InstancedViewMember.GetName(), 
+					ViewMember.GetNumElements(), 
+					ElementIndex);
 			}
 		}
 		else if (InstancedViewMember.GetNumElements() > 1 && ViewMember.GetNumElements() == 0)
 		{
 			// if View has a scalar field for this index, and InstancedView has an array with >1 elements -> per-view scalar
 			// 	Result.TranslatedWorldToClip = (float4x4) InstancedView_TranslatedWorldToClip[ViewIndex];
-			Result += FString::Printf(TEXT("\tResult.%s = (%s) InstancedView.%s[ViewIndex];\n"),
-				ViewMember.GetName(), *ViewMemberTypeName, InstancedViewMember.GetName());
+			Result += FString::Printf(
+				TEXT("\tResult.%s = (%s) InstancedView.%s[ViewIndex];\n"),
+				ViewMember.GetName(), 
+				*ViewMemberTypeName, 
+				InstancedViewMember.GetName());
 		}
 		else if (InstancedViewMember.GetNumElements() == ViewMember.GetNumElements())
 		{
 			// if View has the same number of elements for this index as InstancedView, it's backed by a view-dependent array, assume a view-independent field
 			// 	Result.TemporalAAParams = InstancedView_TemporalAAParams;
-			Result += FString::Printf(TEXT("\tResult.%s = InstancedView.%s;\n"),
-				ViewMember.GetName(), InstancedViewMember.GetName());
+			Result += FString::Printf(
+				TEXT("\tResult.%s = InstancedView.%s;\n"),
+				ViewMember.GetName(), 
+				InstancedViewMember.GetName());
 		}
 		else
 		{
 			// something unexpected, better crash now rather than generate wrong shader code and poison DDC 
-			UE_LOG(LogShaderCompilers, Fatal, TEXT("Don't know how to copy View buffers' field %s (NumElements=%d) from InstancedView field %s (NumElements=%d)"),
-				ViewMember.GetName(), ViewMember.GetNumElements(), InstancedViewMember.GetName(), InstancedViewMember.GetNumElements()
-				);
+			UE_LOGF(
+				LogShaderCompilers, 
+				Fatal,
+				"Don't know how to copy View buffers' field %ls (NumElements=%d) from InstancedView field %ls (NumElements=%d)",
+				ViewMember.GetName(), 
+				ViewMember.GetNumElements(), 
+				InstancedViewMember.GetName(), 
+				InstancedViewMember.GetNumElements());
 		}
 	}
 	Result += "\tFinalizeViewState(Result);\n";
@@ -3197,18 +3323,30 @@ void GlobalBeginCompileShader(
 	Input.bIncludeUsedOutputs = false;
 	Input.bBindlessEnabled = UE::ShaderCompiler::ShouldCompileWithBindlessEnabled(ShaderPlatform, Input);
 
+	if (UseMaterialVSUniformBuffer())
+	{
+		Input.VSDisallowedUniformBufferNames.Add(TEXT("Material"));
+		Input.NonVSDisallowedUniformBufferNames.Add(TEXT("MaterialVS"));
+	}
+	else
+	{
+		// Make sure we don't try to include the MaterialVS by mistake
+		Input.VSDisallowedUniformBufferNames.Add(TEXT("MaterialVS"));
+		Input.NonVSDisallowedUniformBufferNames.Add(TEXT("MaterialVS"));
+	}
+
 	if (GDumpShaderDebugInfoBindless)
 	{
-		FStringBuilderBase Builder;
+		TStringBuilder<32> Builder;
 		Builder.Append("Bindless");
 
-		switch (UE::ShaderCompiler::GetBindlessConfiguration(ShaderPlatform))
+		switch (FShaderPlatformConfig::GetBindlessConfiguration(ShaderPlatform))
 		{
 		default:
-		case ERHIBindlessConfiguration::Disabled:   Builder.Append(TEXT("Off"));
-		case ERHIBindlessConfiguration::RayTracing: Builder.Append(TEXT("RT"));
-		case ERHIBindlessConfiguration::Minimal:    Builder.Append(TEXT("Min"));
-		case ERHIBindlessConfiguration::All:        Builder.Append(TEXT("All"));
+		case ERHIBindlessConfiguration::Disabled:   Builder.Append(TEXT("Off")); break;
+		case ERHIBindlessConfiguration::RayTracing: Builder.Append(TEXT("RT")); break;
+		case ERHIBindlessConfiguration::Minimal:    Builder.Append(TEXT("Min")); break;
+		case ERHIBindlessConfiguration::All:        Builder.Append(TEXT("All")); break;
 		}
 
 		Input.DebugGroupName = Builder.ToString() / Input.DebugGroupName;
@@ -3309,9 +3447,7 @@ void GlobalBeginCompileShader(
 			Input.DebugGroupName.ReplaceInline(TEXT("PROPAGATE_AO"), TEXT("AO"));
 			Input.DebugGroupName.ReplaceInline(TEXT("PROPAGATE_SECONDARY_OCCLUSION"), TEXT("SEC_OCC"));
 			Input.DebugGroupName.ReplaceInline(TEXT("PROPAGATE_MULTIPLE_BOUNCES"), TEXT("MULT_BOUNC"));
-			Input.DebugGroupName.ReplaceInline(TEXT("LOCAL_LIGHTS_DISABLED"), TEXT("NoLL"));
-			Input.DebugGroupName.ReplaceInline(TEXT("LOCAL_LIGHTS_ENABLED"), TEXT("LL"));
-			Input.DebugGroupName.ReplaceInline(TEXT("LOCAL_LIGHTS_PREPASS_ENABLED"), TEXT("LLPP"));
+			Input.DebugGroupName.ReplaceInline(TEXT("LocalLights"), TEXT("LL"));
 			Input.DebugGroupName.ReplaceInline(TEXT("PostProcess"), TEXT("Post"));
 			Input.DebugGroupName.ReplaceInline(TEXT("AntiAliasing"), TEXT("AA"));
 			Input.DebugGroupName.ReplaceInline(TEXT("Mobile"), TEXT("Mob"));
@@ -3346,6 +3482,8 @@ void GlobalBeginCompileShader(
 	}
 
 	SET_SHADER_DEFINE(Input.Environment, FORWARD_SHADING_FORCES_SKYLIGHT_CUBEMAPS_BLENDING, ForwardShadingForcesSkyLightCubemapBlending(ShaderPlatform) ? 1 : 0);
+
+	SET_SHADER_DEFINE(Input.Environment, SUPPORTS_SKYLIGHTCAPTURE_AFFECTS_HEIGHTFOGINSCATTERING, SupportsSkyLightCaptureAffectsHeightFogInScattering(ShaderPlatform) ? 1 : 0);
 
 	// Enables HLSL 2021
 	uint32 EnablesHLSL2021ByDefault = FDataDrivenShaderPlatformInfo::GetEnablesHLSL2021ByDefault(EShaderPlatform(Target.Platform));
@@ -3382,8 +3520,7 @@ void GlobalBeginCompileShader(
 		{
 			const bool bGLESDeferredShading = (Target.Platform == SP_OPENGL_ES3_1_ANDROID && bAllowFramebufferFetch);
 			SET_SHADER_DEFINE_AND_COMPILE_ARGUMENT(Input.Environment, USE_GLES_FBF_DEFERRED, bGLESDeferredShading);
-			SET_SHADER_DEFINE(Input.Environment, MOBILE_EXTENDED_GBUFFER, MobileUsesExtenedGBuffer((EShaderPlatform)Target.Platform) ? 1 : 0);
-			SET_SHADER_DEFINE(Input.Environment, MOBILE_SUPPORTS_SM5_MATERIAL_NODES, MobileSupportsSM5MaterialNodes((EShaderPlatform)Target.Platform) ? 1 : 0);
+			SET_SHADER_DEFINE(Input.Environment, MOBILE_EXTENDED_GBUFFER, MobileUsesExtendedGBuffer((EShaderPlatform)Target.Platform) ? 1 : 0);
 		}
 		else
 		{
@@ -3432,9 +3569,7 @@ void GlobalBeginCompileShader(
 	const bool bViewHasTileOffsetData = CVarViewHasTileOffsetData->GetValueOnAnyThread() != 0;
 	SET_SHADER_DEFINE_AND_COMPILE_ARGUMENT(Input.Environment, VIEW_HAS_TILEOFFSET_DATA, bViewHasTileOffsetData);
 
-	static const auto CVarPrimitiveHasTileOffsetData = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.PrimitiveHasTileOffsetData"));
-	const bool bPrimitiveHasTileOffsetData = CVarPrimitiveHasTileOffsetData->GetValueOnAnyThread() != 0;
-	SET_SHADER_DEFINE_AND_COMPILE_ARGUMENT(Input.Environment, PRIMITIVE_HAS_TILEOFFSET_DATA, bPrimitiveHasTileOffsetData);
+	SET_SHADER_DEFINE_AND_COMPILE_ARGUMENT(Input.Environment, PRIMITIVE_HAS_TILEOFFSET_DATA, GPrimitiveHasTileOffsetData);
 
 	// Set VR definitions
 	if (ShaderFrequencyNeedsInstancedStereoMods(ShaderType))
@@ -3442,7 +3577,6 @@ void GlobalBeginCompileShader(
 		const UE::StereoRenderUtils::FStereoShaderAspects Aspects(ShaderPlatform);
 
 		SET_SHADER_DEFINE_AND_COMPILE_ARGUMENT(Input.Environment, INSTANCED_STEREO, Aspects.IsInstancedStereoEnabled());
-		SET_SHADER_DEFINE_AND_COMPILE_ARGUMENT(Input.Environment, MULTI_VIEW, Aspects.IsInstancedMultiViewportEnabled());
 		SET_SHADER_DEFINE_AND_COMPILE_ARGUMENT(Input.Environment, MOBILE_MULTI_VIEW, Aspects.IsMobileMultiViewEnabled());
 
 		// Throw a warning if we are silently disabling ISR due to missing platform support (but don't have MMV enabled).
@@ -3454,13 +3588,13 @@ void GlobalBeginCompileShader(
 		// warn if ISR was enabled in settings, but aspects show that it's not enabled AND we don't use Mobile MultiView as an alternative
 		if (bIsInstancedStereoEnabledInSettings && !Aspects.IsInstancedStereoEnabled() && !(bIsMultiviewEnabledInSettings && Aspects.IsMobileMultiViewEnabled()) && !GShaderCompilingManager->AreWarningsSuppressed(ShaderPlatform))
 		{
-			UE_LOG(LogShaderCompilers, Warning, TEXT("Instanced stereo rendering is not supported for %s shader platform."), *ShaderFormatName.ToString());
+			UE_LOGF(LogShaderCompilers, Warning, "Instanced stereo rendering is not supported for %ls shader platform.", *ShaderFormatName.ToString());
 			bWarningIssued = true;
 		}
 		// Warn if MMV was enabled in settings, but aspects show that it's not enabled AND we don't use Instanced Stereo as an alternative
 		if (bIsMultiviewEnabledInSettings && !Aspects.IsMobileMultiViewEnabled() && !(bIsInstancedStereoEnabledInSettings && Aspects.IsInstancedStereoEnabled()) && !GShaderCompilingManager->AreWarningsSuppressed(ShaderPlatform))
 		{
-			UE_LOG(LogShaderCompilers, Warning, TEXT("Multiview rendering is not supported for %s shader platform."), *ShaderFormatName.ToString());
+			UE_LOGF(LogShaderCompilers, Warning, "Multiview rendering is not supported for %ls shader platform.", *ShaderFormatName.ToString());
 			bWarningIssued = true;
 		}
 		if (bWarningIssued)
@@ -3471,7 +3605,6 @@ void GlobalBeginCompileShader(
 	else
 	{
 		SET_SHADER_DEFINE_AND_COMPILE_ARGUMENT(Input.Environment, INSTANCED_STEREO, false);
-		SET_SHADER_DEFINE_AND_COMPILE_ARGUMENT(Input.Environment, MULTI_VIEW, 0);
 		SET_SHADER_DEFINE_AND_COMPILE_ARGUMENT(Input.Environment, MOBILE_MULTI_VIEW, false);
 	}
 
@@ -3545,7 +3678,8 @@ void GlobalBeginCompileShader(
 		Input.Environment.CompilerFlags.Add(CFLAG_NoFastMath);
 	}
     
-	if (bUsingMobileRenderer)
+	// At this point only apply the cvar r.Mobile.FloatPrecisionMode value to global shaders
+	if (bUsingMobileRenderer && (ShaderType == nullptr || ShaderType->GetGlobalShaderType() != nullptr))
     {
         static IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Mobile.FloatPrecisionMode"));
         Input.Environment.FullPrecisionInPS |= CVar ? (CVar->GetInt() == EMobileFloatPrecisionMode::Full) : false;
@@ -3624,20 +3758,11 @@ void GlobalBeginCompileShader(
 		{
 			Input.Environment.CompilerFlags.Add(CFLAG_BoundsChecking);
 		}
-		
-		// Check whether we can compile metal shaders to bytecode - avoids poisoning the DDC
-		static ITargetPlatformManagerModule& TPM = GetTargetPlatformManagerRef();
-		const IShaderFormat* Compiler = TPM.FindShaderFormat(ShaderFormatName);
-		static const bool bCanCompileOfflineMetalShaders = Compiler && Compiler->CanCompileBinaryShaders();
-		if (!bCanCompileOfflineMetalShaders)
-		{
-			Input.Environment.CompilerFlags.Add(CFLAG_Debug);
-		}
-		
-		// Shaders built for archiving - for Metal that requires compiling the code in a different way so that we can strip it later
+
+		// Decide wether to use Metal Native Shader Library or not
 		bool bArchive = false;
 		GConfig->GetBool(TEXT("/Script/UnrealEd.ProjectPackagingSettings"), TEXT("bSharedMaterialNativeLibraries"), bArchive, GGameIni);
-		if (bCanCompileOfflineMetalShaders && bArchive)
+		if (bArchive)
 		{
 			Input.Environment.CompilerFlags.Add(CFLAG_Archive);
 		}
@@ -3649,26 +3774,27 @@ void GlobalBeginCompileShader(
 			bool bAllowFastIntrinsics = false;
 			bool bForceFloats = false;
 			bool bEnableMathOptimisations = true;
-            bool bSupportAppleA8 = false;
 			bool bMetalOptimizeForSize = false;
+			bool bAllowsRuntimeShaderCompiling = false;
+			bool bStripIndividualMetalLibs = false;
+			
+			const bool bIsMac = IsPCPlatform(EShaderPlatform(Target.Platform));
+			const TCHAR* RuntimeSettingsClassName = bIsMac ? FMacPlatformProperties<false, false, false>::GetRuntimeSettingsClassName() : FIOSPlatformProperties::GetRuntimeSettingsClassName();
 
-			if (IsPCPlatform(EShaderPlatform(Target.Platform)))
+			GConfig->GetBool(RuntimeSettingsClassName, TEXT("UseFastIntrinsics"), bAllowFastIntrinsics, GEngineIni);
+			GConfig->GetBool(RuntimeSettingsClassName, TEXT("EnableMathOptimisations"), bEnableMathOptimisations, GEngineIni);
+			GConfig->GetBool(RuntimeSettingsClassName, TEXT("ForceFloats"), bForceFloats, GEngineIni);
+			GConfig->GetBool(RuntimeSettingsClassName, TEXT("MetalOptimizeForSize"), bMetalOptimizeForSize, GEngineIni);
+			GConfig->GetBool(RuntimeSettingsClassName, TEXT("AllowsRuntimeShaderCompiling"), bAllowsRuntimeShaderCompiling, GEngineIni);
+			GConfig->GetBool(RuntimeSettingsClassName, TEXT("StripIndividualMetalLibs"), bStripIndividualMetalLibs, GEngineIni);
+			
+			if (bIsMac)
 			{
-				GConfig->GetBool(TEXT("/Script/MacTargetPlatform.MacTargetSettings"), TEXT("UseFastIntrinsics"), bAllowFastIntrinsics, GEngineIni);
-				GConfig->GetBool(TEXT("/Script/MacTargetPlatform.MacTargetSettings"), TEXT("EnableMathOptimisations"), bEnableMathOptimisations, GEngineIni);
-				GConfig->GetBool(TEXT("/Script/MacTargetPlatform.MacTargetSettings"), TEXT("MetalOptimizeForSize"), bMetalOptimizeForSize, GEngineIni);
-                
-                // No half precision support on MacOS at the moment
-                bForceFloats = true;
+				// No half precision support on MacOS at the moment
+				bForceFloats = true;
 			}
 			else
 			{
-				GConfig->GetBool(TEXT("/Script/IOSRuntimeSettings.IOSRuntimeSettings"), TEXT("UseFastIntrinsics"), bAllowFastIntrinsics, GEngineIni);
-				GConfig->GetBool(TEXT("/Script/IOSRuntimeSettings.IOSRuntimeSettings"), TEXT("EnableMathOptimisations"), bEnableMathOptimisations, GEngineIni);
-				GConfig->GetBool(TEXT("/Script/IOSRuntimeSettings.IOSRuntimeSettings"), TEXT("ForceFloats"), bForceFloats, GEngineIni);
-                GConfig->GetBool(TEXT("/Script/IOSRuntimeSettings.IOSRuntimeSettings"), TEXT("bSupportAppleA8"), bSupportAppleA8, GEngineIni);
-				GConfig->GetBool(TEXT("/Script/IOSRuntimeSettings.IOSRuntimeSettings"), TEXT("MetalOptimizeForSize"), bMetalOptimizeForSize, GEngineIni);
-                
 				// Force no development shaders on iOS
 				bAllowDevelopmentShaderCompile = false;
 			}
@@ -3676,8 +3802,27 @@ void GlobalBeginCompileShader(
             Input.Environment.FullPrecisionInPS |= bForceFloats;
             
 			Input.Environment.SetCompileArgument(TEXT("METAL_USE_FAST_INTRINSICS"), bAllowFastIntrinsics);
-            Input.Environment.SetCompileArgument(TEXT("SUPPORT_APPLE_A8"), bSupportAppleA8);
             Input.Environment.SetCompileArgument(TEXT("METAL_OPTIMIZE_FOR_SIZE"), bMetalOptimizeForSize);
+			
+			static const auto CVarSymbols = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Shaders.Symbols"));
+			static const auto CVarExtraData = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Shaders.ExtraData"));
+			
+			if (CVarSymbols && CVarExtraData)
+			{
+				bStripIndividualMetalLibs = bStripIndividualMetalLibs && CVarSymbols->GetInt() == 0 && CVarExtraData->GetInt() == 0;
+			}
+			Input.Environment.SetCompileArgument(TEXT("METAL_STRIP_INDIVIDUAL_METALLIBS"), bStripIndividualMetalLibs);
+			
+			
+			// Check whether we can compile metal shaders to bytecode - avoids poisoning the DDC
+			static ITargetPlatformManagerModule& TPM = GetTargetPlatformManagerRef();
+			const IShaderFormat* Compiler = TPM.FindShaderFormat(ShaderFormatName);
+			const bool bCanCompileOfflineMetalShaders = Compiler && Compiler->CanCompileBinaryShaders();
+			if (!bCanCompileOfflineMetalShaders)
+			{
+				Input.Environment.CompilerFlags.Add(CFLAG_Debug);
+			}
+			Input.Environment.SetCompileArgument(TEXT("METAL_ALLOW_RUNTIME_SHADER_COMPILING"), !bCanCompileOfflineMetalShaders || bAllowsRuntimeShaderCompiling);
 			
 			// Same as console-variable above, but that's global and this is per-platform, per-project
 			if (!bEnableMathOptimisations)
@@ -3718,8 +3863,6 @@ void GlobalBeginCompileShader(
 		}
 	}
 
-	SET_SHADER_DEFINE(Input.Environment, HAS_INVERTED_Z_BUFFER, (bool)ERHIZBuffer::IsInverted);
-
 	if (Input.Environment.CompilerFlags.Contains(CFLAG_HLSL2021))
 	{
 		SET_SHADER_DEFINE(Input.Environment, COMPILER_SUPPORTS_HLSL2021, 1);
@@ -3727,7 +3870,7 @@ void GlobalBeginCompileShader(
 
 	{
 		static const auto CVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.ClearCoatNormal"));
-		bool bCCBN = CVar && CVar->GetValueOnAnyThread() != 0 && (!bIsMobilePlatform || MobileSupportsSM5MaterialNodes((EShaderPlatform)Target.Platform));
+		bool bCCBN = CVar && CVar->GetValueOnAnyThread() != 0 && (!bIsMobilePlatform || !IsMobileDeferredShadingEnabled((EShaderPlatform)Target.Platform) || MobileUsesExtendedGBuffer((EShaderPlatform)Target.Platform));
 		SET_SHADER_DEFINE(Input.Environment, CLEAR_COAT_BOTTOM_NORMAL, bCCBN ? 1 : 0);
 	}
 
@@ -3957,9 +4100,6 @@ void GlobalBeginCompileShader(
 			const bool bLowQuality = SubstrateShadingQuality == 0;
 			SET_SHADER_DEFINE(Input.Environment, USE_ACHROMATIC_BXDF_ENERGY, bLowQuality ? 1u : 0u);
 
-			const uint32 SubstrateSheenQuality = FMath::Clamp(Substrate::GetSheenQuality(Target.GetPlatform()), 0u, 1u);
-			Input.Environment.SetDefine(TEXT("SUBSTRATE_SHEEN_QUALITY"), bLowQuality ? 0 : SubstrateSheenQuality);
-
 			const uint32 SubstrateNormalQuality = Substrate::GetNormalQuality();
 			SET_SHADER_DEFINE(Input.Environment, SUBSTRATE_NORMAL_QUALITY, SubstrateNormalQuality);
 			if (SubstrateNormalQuality == 0)
@@ -3974,7 +4114,16 @@ void GlobalBeginCompileShader(
 			const uint32 SubstrateUintPerPixel = Substrate::GetBytePerPixel(Target.GetPlatform()) / 4u;
 			SET_SHADER_DEFINE(Input.Environment, SUBSTRATE_MATERIAL_NUM_UINTS, SubstrateUintPerPixel);
 
-			const uint32 SubstrateClosurePerPixel = Substrate::GetClosurePerPixel(Target.GetPlatform());
+			// Get the highest closure count accounting for all material quality levels for SUBSTRATE_MATERIAL_CLOSURE_COUNT.
+			// This is because it needs to account for the maximum value for all the global shaders being compiled only once. (no permutation per material quality level).
+			uint32 SubstrateClosurePerPixel = 1;
+			if (!Substrate::IsSubstrateBlendableGBufferEnabled(Target.GetPlatform()))
+			{
+				for (int8 MaterialQualityLevel = EMaterialQualityLevel::Low; MaterialQualityLevel < EMaterialQualityLevel::Num; ++MaterialQualityLevel)
+				{
+					SubstrateClosurePerPixel = FMath::Max(SubstrateClosurePerPixel, Substrate::GetClosurePerPixel(Target.GetPlatform(), MaterialQualityLevel));
+				}
+			}
 			SET_SHADER_DEFINE(Input.Environment, SUBSTRATE_MATERIAL_CLOSURE_COUNT, SubstrateClosurePerPixel);
 
 			const bool bSubstrateDBufferPass = Substrate::IsDBufferPassEnabled(Target.GetPlatform());
@@ -4001,6 +4150,18 @@ void GlobalBeginCompileShader(
 
 		const bool IsStochasticLightingEnabled = bSubstrate && Substrate::IsStochasticLightingEnabled(Target.GetPlatform());
 		SET_SHADER_DEFINE(Input.Environment, SUBSTRATE_STOCHASTIC_LIGHTING_ENABLED, IsStochasticLightingEnabled ? 1 : 0);
+
+		{
+			static IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Substrate.Experimental.ToonReflectionQuantizationEnabled"));
+			const bool bExperimentalToonReflectionQuantizationEnabled = bSubstrate && CVar && CVar->GetInt() > 0 ? 1 : 0;
+			SET_SHADER_DEFINE(Input.Environment, SUBSTRATE_EXPERIMENTAL_TOON_REFLECTION_QUANTIZATION, bExperimentalToonReflectionQuantizationEnabled ? 1 : 0);
+		}
+
+		{
+			static IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Substrate.Experimental.ToonUnifiedDiffuse"));
+			const bool bExperimentalToonUnifiedDiffuseEnabled = bSubstrate && CVar && CVar->GetInt() > 0 ? 1 : 0;
+			SET_SHADER_DEFINE(Input.Environment, SUBSTRATE_EXPERIMENTAL_TOON_UNIFIED_DIFFUSE, bExperimentalToonUnifiedDiffuseEnabled ? 1 : 0);
+		}
 	}
 
 	{
@@ -4013,6 +4174,11 @@ void GlobalBeginCompileShader(
 	{
 		const bool bLumenSupported = DoesProjectSupportLumenGI((EShaderPlatform)Target.Platform);
 		SET_SHADER_DEFINE(Input.Environment, PROJECT_SUPPORTS_LUMEN, bLumenSupported ? 1 : 0);
+	}
+
+	{
+		const bool bMegaLightsSupported = ShouldCompileMegaLightsShaders((EShaderPlatform)Target.Platform);
+		SET_SHADER_DEFINE(Input.Environment, PROJECT_SUPPORTS_MEGALIGHTS, bMegaLightsSupported ? 1 : 0);
 	}
 
 	{
@@ -4068,6 +4234,13 @@ void GlobalBeginCompileShader(
 	SET_SHADER_DEFINE(Input.Environment, COMPILER_SUPPORTS_BARYCENTRIC_INTRINSICS, FDataDrivenShaderPlatformInfo::GetSupportsBarycentricsIntrinsics(EShaderPlatform(Target.Platform)));
 	SET_SHADER_DEFINE(Input.Environment, PLATFORM_SUPPORTS_BARYCENTRICS_SEMANTIC, FDataDrivenShaderPlatformInfo::GetSupportsBarycentricsSemantic(EShaderPlatform(Target.Platform)) != ERHIFeatureSupport::Unsupported);
 	SET_SHADER_DEFINE(Input.Environment, PLATFORM_SUPPORTS_BINDLESS, FDataDrivenShaderPlatformInfo::GetSupportsBindless(ShaderPlatform));
+	SET_SHADER_DEFINE(Input.Environment, PLATFORM_SUPPORTS_DESCRIPTOR_RANGE, FDataDrivenShaderPlatformInfo::GetSupportsDescriptorRange(ShaderPlatform));
+	SET_SHADER_DEFINE(Input.Environment, PLATFORM_SUPPORTS_RAYTRACING_CLUSTER_OPS, FDataDrivenShaderPlatformInfo::GetSupportsRayTracingClusterOps(ShaderPlatform));
+
+	// Differentiate between specialization constants being supported by the platform vs being enabled for a shader.
+	SET_SHADER_DEFINE(Input.Environment, PLATFORM_SUPPORTS_SPECIALIZATION_CONSTANTS, FDataDrivenShaderPlatformInfo::GetSupportsSpecializationConstants(ShaderPlatform));
+	const bool bEnableSpecializationConstants = Input.Environment.SpecializationConstantValues.Num() > 0;
+	SET_SHADER_DEFINE(Input.Environment, ENABLE_SPECIALIZATION_CONSTANTS, bEnableSpecializationConstants ? 1 : 0);
 
 	SET_SHADER_DEFINE(Input.Environment, UE_BINDLESS_ENABLED, Input.bBindlessEnabled);
 
@@ -4158,6 +4331,9 @@ void GlobalBeginCompileShader(
 		const bool bNanitePlatform = DoesRuntimeSupportNanite(ShaderPlatform, false, true);
 		SET_SHADER_DEFINE(Input.Environment, NANITE_ASSEMBLY_DATA, bNanitePlatform && NaniteAssembliesSupported());
 		SET_SHADER_DEFINE(Input.Environment, NANITE_VOXEL_DATA, bNanitePlatform && NaniteVoxelsSupported());
+
+		// Set Nanite Curve definitions
+		SET_SHADER_DEFINE(Input.Environment, NANITE_CURVE_DATA, bNanitePlatform && NaniteCurvesSupported());
 	}
 
 	// Add required symbols from the shader binding layout if set
@@ -4212,7 +4388,7 @@ static bool ParseShaderCompilerFlags(const TCHAR* InFlagsString, FShaderCompiler
 
 	if (UnknownFlagNameList.Len() > 0)
 	{
-		UE_LOG(LogShaderCompilers, Warning, TEXT("Unknown shader compiler flags: %s"), *UnknownFlagNameList);
+		UE_LOGF(LogShaderCompilers, Warning, "Unknown shader compiler flags: %ls", *UnknownFlagNameList);
 		return false;
 	}
 
@@ -4246,7 +4422,7 @@ public:
 			TimeElapsed = EndTime-StartTime;
 			if (DisplayLog)
 			{
-				UE_LOG(LogShaderCompilers, Warning, TEXT("		[%s] took [%.4f] s"),*InfoStr,TimeElapsed);
+				UE_LOGF(LogShaderCompilers, Warning, "		[%ls] took [%.4f] s",*InfoStr,TimeElapsed);
 			}
 		}
 	}
@@ -4267,16 +4443,16 @@ namespace
 {
 	void ListAllShaderTypes()
 	{
-		UE_LOG(LogShaderCompilers, Display, TEXT("ShaderTypeName, Filename"));
+		UE_LOGF(LogShaderCompilers, Display, "ShaderTypeName, Filename, PermutationCount");
 		for (TLinkedList<FShaderType*>::TIterator It(FShaderType::GetTypeList()); It; It.Next())
 		{
-			UE_LOG(LogShaderCompilers, Display, TEXT("%s, %s "), (*It)->GetName(), (*It)->GetShaderFilename());
+			UE_LOGF(LogShaderCompilers, Display, "%ls, %ls, %d", (*It)->GetName(), (*It)->GetShaderFilename(), (*It)->GetPermutationCount());
 		}
 
-		UE_LOG(LogShaderCompilers, Display, TEXT("VertexFactoryTypeName, Filename"));
+		UE_LOGF(LogShaderCompilers, Display, "VertexFactoryTypeName, Filename");
 		for (TLinkedList<FVertexFactoryType*>::TIterator It(FVertexFactoryType::GetTypeList()); It; It.Next())
 		{
-			UE_LOG(LogShaderCompilers, Display, TEXT("%s, %s"), (*It)->GetName(), (*It)->GetShaderFilename());
+			UE_LOGF(LogShaderCompilers, Display, "%ls, %ls", (*It)->GetName(), (*It)->GetShaderFilename());
 		}
 	}
 
@@ -4499,15 +4675,15 @@ void GetOutdatedShaderTypes(TArray<const FShaderType*>& OutdatedShaderTypes, TAr
 
 	for (int32 TypeIndex = 0; TypeIndex < OutdatedShaderTypes.Num(); TypeIndex++)
 	{
-		UE_LOG(LogShaders, Warning, TEXT("		Recompiling %s"), OutdatedShaderTypes[TypeIndex]->GetName());
+		UE_LOGF(LogShaders, Warning, "		Recompiling %ls", OutdatedShaderTypes[TypeIndex]->GetName());
 	}
 	for (int32 TypeIndex = 0; TypeIndex < OutdatedShaderPipelineTypes.Num(); TypeIndex++)
 	{
-		UE_LOG(LogShaders, Warning, TEXT("		Recompiling %s"), OutdatedShaderPipelineTypes[TypeIndex]->GetName());
+		UE_LOGF(LogShaders, Warning, "		Recompiling %ls", OutdatedShaderPipelineTypes[TypeIndex]->GetName());
 	}
 	for (int32 TypeIndex = 0; TypeIndex < OutdatedFactoryTypes.Num(); TypeIndex++)
 	{
-		UE_LOG(LogShaders, Warning, TEXT("		Recompiling %s"), OutdatedFactoryTypes[TypeIndex]->GetName());
+		UE_LOGF(LogShaders, Warning, "		Recompiling %ls", OutdatedFactoryTypes[TypeIndex]->GetName());
 	}
 #endif // WITH_EDITOR
 }
@@ -4526,7 +4702,14 @@ bool RecompileShaders(const TCHAR* Cmd, FOutputDevice& Ar)
 
 		ERHIFeatureLevel::Type TargetFeatureLevel = GetMaxSupportedFeatureLevel(GMaxRHIShaderPlatform);
 		const EMaterialQualityLevel::Type ActiveQualityLevel = GetCachedScalabilityCVars().MaterialQualityLevel;
-		GODSCManager->AddThreadedRequest(MaterialsToLoad, ShaderTypesToLoad, GMaxRHIShaderPlatform, TargetFeatureLevel, ActiveQualityLevel, CommandType, RequestedMaterialName, ExtraCompilerFlags);
+		if (FODSCManager::IsODSCActive())
+		{
+			GODSCManager->AddThreadedRequest(MaterialsToLoad, ShaderTypesToLoad, GMaxRHIShaderPlatform, TargetFeatureLevel, ActiveQualityLevel, CommandType, RequestedMaterialName, ExtraCompilerFlags);
+		}
+		else
+		{
+			UE_LOGF(LogShaders, Error, "Tried to use recompileshaders but ODSC is not active");
+		}
 #endif
 		return true;
 	}
@@ -4576,7 +4759,7 @@ bool RecompileShaders(const TCHAR* Cmd, FOutputDevice& Ar)
 			}
 			else
 			{
-				UE_LOG(LogShaderCompilers, Warning, TEXT("No Shader changes found."));
+				UE_LOGF(LogShaderCompilers, Warning, "No Shader changes found.");
 			}
 		}
 		else if (FCString::Stricmp(*FlagStr, TEXT("Global")) == 0)
@@ -4630,7 +4813,7 @@ bool RecompileShaders(const TCHAR* Cmd, FOutputDevice& Ar)
 			if (!bMaterialFound)
 			{
 				TestTimer.Stop(false);
-				UE_LOG(LogShaderCompilers, Warning, TEXT("Couldn't find Material %s!"), *RequestedMaterialName);
+				UE_LOGF(LogShaderCompilers, Warning, "Couldn't find Material %ls!", *RequestedMaterialName);
 			}
 		}
 		else if (FCString::Stricmp(*FlagStr, TEXT("All")) == 0)
@@ -4644,7 +4827,7 @@ bool RecompileShaders(const TCHAR* Cmd, FOutputDevice& Ar)
 				UMaterial* Material = *It;
 				if( Material )
 				{
-					UE_LOG(LogShaderCompilers, Log, TEXT("recompiling [%s]"),*Material->GetFullName());
+					UE_LOGF(LogShaderCompilers, Log, "recompiling [%ls]",*Material->GetFullName());
 					UpdateContext.AddMaterial(Material);
 
 					// <Pre/Post>EditChange will force a re-creation of the resource,
@@ -4688,15 +4871,14 @@ bool RecompileShaders(const TCHAR* Cmd, FOutputDevice& Ar)
 		return true;
 	}
 
-	UE_LOG(LogShaderCompilers, Warning, TEXT("Invalid parameter. \n"
+	UE_LOGF(LogShaderCompilers, Warning, "Invalid parameter. \n"
 											 "Options are: \n"
 											 "    'Changed'             Recompile just the shaders that have source file changes.\n"
 											 "    'Global'              Recompile just the global shaders.\n"
 											 "    'Material [name]'     Recompile all the shaders for a single material.\n"
 											 "    'Listtypes'           List all the shader type and vertex factory type class names and their source file path.  Can be used to find shader file names to be used with `recompileshaders [shaderfilename]`.\n"
 											 "    'All'                 Recompile all materials.\n"
-											 "    [filename] [flags]    Compile all shaders associated with a specific filename or regular expression (including '*' for any characters). Optionally add CFLAG entries concatenated with '+'.\n"
-											 ));
+											 "    [filename] [flags]    Compile all shaders associated with a specific filename or regular expression (including '*' for any characters). Optionally add CFLAG entries concatenated with '+'.\n");
 #endif // WITH_EDITOR
 
 	return true;
@@ -4728,14 +4910,14 @@ void VerifyGlobalShaders(EShaderPlatform Platform, const ITargetPlatform* Target
 	check(!FPlatformProperties::IsServerOnly());
 	check(GGlobalShaderMap[Platform]);
 
-	UE_LOG(LogMaterial, Verbose, TEXT("Verifying Global Shaders for %s (%s)"), *LegacyShaderPlatformToShaderFormat(Platform).ToString(), *ShaderCompiler::GetTargetPlatformName(TargetPlatform));
+	UE_LOGF(LogMaterial, Verbose, "Verifying Global Shaders for %ls (%ls)", *LegacyShaderPlatformToShaderFormat(Platform).ToString(), *ShaderCompiler::GetTargetPlatformName(TargetPlatform));
 
 	// Ensure that the global shader map contains all global shader types.
 	FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(Platform);
 	const bool bEmptyMap = GlobalShaderMap->IsEmpty();
 	if (bEmptyMap)
 	{
-		UE_LOG(LogShaders, Log, TEXT("	Empty global shader map, recompiling all global shaders"));
+		UE_LOGF(LogShaders, Log, "	Empty global shader map, recompiling all global shaders");
 	}
 
 	FPlatformTypeLayoutParameters LayoutParams;
@@ -4773,12 +4955,11 @@ void VerifyGlobalShaders(EShaderPlatform Platform, const ITargetPlatform* Target
 			continue;
 		}
 
+		const bool bOutdated = OutdatedShaderTypes && OutdatedShaderTypes->Contains(GlobalShaderType);
+
 		int32 PermutationCountToCompile = 0;
-		for (int32 PermutationId = 0; PermutationId < GlobalShaderType->GetPermutationCount(); PermutationId++)
+		GlobalShaderType->ForEachCompiledPermutation(Platform, PermutationFlags, [&](int32 PermutationId)
 		{
-			if (GlobalShaderType->ShouldCompilePermutation(Platform, PermutationId, PermutationFlags))
-			{
-				bool bOutdated = OutdatedShaderTypes && OutdatedShaderTypes->Contains(GlobalShaderType);
 				TShaderRef<FShader> GlobalShader = GlobalShaderMap->GetShader(GlobalShaderType, PermutationId);
 				if (bOutdated || !GlobalShader.IsValid())
 				{
@@ -4789,7 +4970,7 @@ void VerifyGlobalShaders(EShaderPlatform Platform, const ITargetPlatform* Target
                             check(IsInGameThread());
                             FMessageDialog::Open(EAppMsgType::Ok, LOCTEXT("NoGlobalShader_Error", "Missing shader permutation. Please make sure cooking was successful and refer to Engine log for details."));
                         }
-                            UE_LOG(LogShaders, Fatal, TEXT("Missing global shader %s's permutation %i, Please make sure cooking was successful."),
+                            UE_LOGF(LogShaders, Fatal, "Missing global shader %ls's permutation %i, Please make sure cooking was successful.",
                                 GlobalShaderType->GetName(), PermutationId);
                     }
 					else
@@ -4810,8 +4991,8 @@ void VerifyGlobalShaders(EShaderPlatform Platform, const ITargetPlatform* Target
 #endif // WITH_EDITOR
 					}
 				}
-			}
-		}
+			return true;
+		});
 
 		int32 PermutationCountLimit = 832;	// Nanite culling as of today (2022-01-11) can go up to 832 permutations
 		if (Substrate::IsSubstrateEnabled())
@@ -4825,7 +5006,7 @@ void VerifyGlobalShaders(EShaderPlatform Platform, const ITargetPlatform* Target
 
 		if (!bEmptyMap && PermutationCountToCompile > 0)
 		{
-			UE_LOG(LogShaders, Log, TEXT("	%s (%i out of %i)"),
+			UE_LOGF(LogShaders, Log, "	%ls (%i out of %i)",
 				GlobalShaderType->GetName(), PermutationCountToCompile, GlobalShaderType->GetPermutationCount());
 		}
 	}
@@ -4847,14 +5028,14 @@ void VerifyGlobalShaders(EShaderPlatform Platform, const ITargetPlatform* Target
 
 				if (bErrorOnMissing)
 				{
-					UE_LOG(LogShaders, Fatal, TEXT("Missing global shader pipeline %s, Please make sure cooking was successful."), Pipeline->GetName());
+					UE_LOGF(LogShaders, Fatal, "Missing global shader pipeline %ls, Please make sure cooking was successful.", Pipeline->GetName());
 				}
 				else
 				{
 #if WITH_EDITOR
 					if (!bEmptyMap)
 					{
-						UE_LOG(LogShaders, Log, TEXT("	%s"), Pipeline->GetName());
+						UE_LOGF(LogShaders, Log, "	%ls", Pipeline->GetName());
 					}
 
 					if (Pipeline->ShouldOptimizeUnusedOutputs(Platform))
@@ -4929,10 +5110,15 @@ void VerifyGlobalShaders(EShaderPlatform Platform, bool bLoadedFromCacheFile, co
 	VerifyGlobalShaders(Platform, nullptr, bLoadedFromCacheFile, OutdatedShaderTypes, OutdatedShaderPipelineTypes);
 }
 
+// Declare dummy global PSO collector which doesn't do anything during collection but list to compile is setup below
+// in optimized tasks so shaders can be created in parallel to offload the game thread during startup (5+ shaders)
+static const TCHAR* GlobalComputePSOCollectorName = TEXT("GlobalComputePSOCollector");
+FRegisterGlobalPSOCollectorFunction RegisterGlobalComputePSOCollector(nullptr, GlobalComputePSOCollectorName);
+
 void PrecacheComputePipelineStatesForGlobalShaders(ERHIFeatureLevel::Type FeatureLevel, const ITargetPlatform* TargetPlatform)
 {
-	static IConsoleVariable* PrecacheGlobalShadersCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.PSOPrecache.GlobalShaders"));
-	if (PrecacheGlobalShadersCVar == nullptr || PrecacheGlobalShadersCVar->GetInt() == 0)
+	const FPSOPrecacheSettings& PSOPrecacheSettings = UPSOPrecacheSettingsManager::GetSettings();
+	if (PSOPrecacheSettings.GlobalShaderMode == 0)
 	{
 		return;
 	}
@@ -4951,14 +5137,12 @@ void PrecacheComputePipelineStatesForGlobalShaders(ERHIFeatureLevel::Type Featur
 	EShaderPlatform ShaderPlatform = GetFeatureLevelShaderPlatform(FeatureLevel);
 	FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(ShaderPlatform);
 	
-	int32 PrecacheGlobalShaders = PrecacheGlobalShadersCVar->GetInt();
-
 	// some RHIs (OpenGL) can only create shaders on the Render thread. Queue the creation instead of doing it here.
 	TArray<TShaderRef<FShader>> ComputeShadersToPrecache;
 	for (TLinkedList<FShaderType*>::TIterator ShaderTypeIt(FShaderType::GetTypeList()); ShaderTypeIt; ShaderTypeIt.Next())
 	{
 		FGlobalShaderType* GlobalShaderType = ShaderTypeIt->GetGlobalShaderType();
-		if (!GlobalShaderType || (GlobalShaderType->GetFrequency() != SF_Compute && PrecacheGlobalShaders == 1))
+		if (!GlobalShaderType || (GlobalShaderType->GetFrequency() != SF_Compute && PSOPrecacheSettings.GlobalShaderMode == 1))
 		{
 			continue;
 		}
@@ -4991,7 +5175,46 @@ void PrecacheComputePipelineStatesForGlobalShaders(ERHIFeatureLevel::Type Featur
 	{
 		if (PipelineStateCache::IsPSOPrecachingEnabled())
 		{
-			UE_LOG(LogShaders, Display, TEXT("Precaching %d global compute shaders"), ComputeShadersToPrecache.Num());
+			UE_LOGF(LogShaders, Display, "Precaching %d global compute shaders", ComputeShadersToPrecache.Num());
+
+			struct FGlobalComputePSOPrecacheData
+			{
+				FGlobalComputePSOPrecacheData(int Count)
+				{
+					PSOInitializers.Reserve(Count);
+				}
+
+				FPSOPrecacheDataArray PSOInitializers;
+				FCriticalSection PSOInitializersCS;
+			};
+			FGlobalComputePSOPrecacheData* GlobalComputePSOPrecacheData = new FGlobalComputePSOPrecacheData(ComputeShadersToPrecache.Num());			
+
+			auto PrecacheComputePipelineState = [GlobalComputePSOPrecacheData, PSOPrecacheSettings](TShaderRef<FShader>& GlobalShader)
+			{
+				// PSO precache shaders are not required to all load correctly
+				constexpr bool bRequired = false;
+				FRHIComputeShader* RHIComputeShader = static_cast<FRHIComputeShader*>(GlobalShader.GetRHIShaderBase(SF_Compute, bRequired));
+				if (RHIComputeShader)
+				{							
+					static const int32 GlobalComputePSOCollectorIndex = FGlobalPSOCollectorManager::GetIndex(GlobalComputePSOCollectorName);
+
+					check(!RHIComputeShader->HasSpecializationConstants() || !GlobalShader.GetSpecializationConstants().IsEmpty());
+					FComputePipelineStateInitializer ComputeInitializer(RHIComputeShader, GlobalShader.GetSpecializationConstants());
+								
+					FPSOPrecacheData PSOPrecacheData;
+					PSOPrecacheData.Type = FPSOPrecacheData::EType::Compute;
+					PSOPrecacheData.ComputeInitializer = ComputeInitializer;
+					PSOPrecacheData.InMemoryMode = (PSOPrecacheSettings.bKeepGlobalComputePSOsInMemory && KeepPrecachedPSOsInMemoryForActiveMaterials()) ? EPSOPrecacheInMemoryMode::Cached : EPSOPrecacheInMemoryMode::Uncached;
+					#if PSO_PRECACHING_VALIDATE
+					PSOPrecacheData.ResourceName = GlobalShader.GetType()->GetName();
+					PSOPrecacheData.PSOCollectorIndex = GlobalComputePSOCollectorIndex;
+					PSOPrecacheData.VertexFactoryType = nullptr;
+					#endif // PSO_PRECACHING_VALIDATE
+
+					FScopeLock ScopeLock(&GlobalComputePSOPrecacheData->PSOInitializersCS);
+					GlobalComputePSOPrecacheData->PSOInitializers.Add(MoveTemp(PSOPrecacheData));
+				}
+			};
 
 			if (GRHIGlobals.SupportsMultithreadedShaderCreation)
 			{
@@ -4999,42 +5222,33 @@ void PrecacheComputePipelineStatesForGlobalShaders(ERHIFeatureLevel::Type Featur
 				for (TShaderRef<FShader>& GlobalShader : ComputeShadersToPrecache)
 				{
 					Tasks.Emplace(UE::Tasks::Launch(TEXT("PrecachePSOsForGlobalShaders"),
-						[&GlobalShader]()
+						[&GlobalShader, PrecacheComputePipelineState]()
 						{
-							// PSO precache shaders are not required to all load correctly
-							constexpr bool bRequired = false;
-
-							FRHIComputeShader* RHIComputeShader = static_cast<FRHIComputeShader*>(GlobalShader.GetRHIShaderBase(SF_Compute, bRequired));
-							if (RHIComputeShader)
-							{
-								const TCHAR* TypeName = GlobalShader.GetType()->GetName();
-								PipelineStateCache::PrecacheComputePipelineState(RHIComputeShader, TypeName);
-							}
+							PrecacheComputePipelineState(GlobalShader);
 						}
 					));
 				}
 				ENQUEUE_RENDER_COMMAND(WaitOnPSOPrecacheTasks)(
-					[ComputeShadersToPrecache = MoveTemp(ComputeShadersToPrecache), Tasks = MoveTemp(Tasks)](FRHICommandListImmediate& RHICmdList)
+					[ComputeShadersToPrecache = MoveTemp(ComputeShadersToPrecache), Tasks = MoveTemp(Tasks), GlobalComputePSOPrecacheData](FRHICommandListImmediate& RHICmdList)
 					{
 						UE::Tasks::Wait(Tasks);
+
+						RequestPrecachePSOs(EPSOPrecacheType::Global, GlobalComputePSOPrecacheData->PSOInitializers);
+						delete GlobalComputePSOPrecacheData;
 					});
 			}
 			else
 			{
 				ENQUEUE_RENDER_COMMAND(PrecachePSOsForGlobalShaders)(
-					[ComputeShadersToPrecache = MoveTemp(ComputeShadersToPrecache)](FRHICommandListImmediate& RHICmdList)
+					[ComputeShadersToPrecache = MoveTemp(ComputeShadersToPrecache), GlobalComputePSOPrecacheData, PrecacheComputePipelineState](FRHICommandListImmediate& RHICmdList)
 					{
 						for (TShaderRef<FShader> GlobalShader : ComputeShadersToPrecache)
 						{
-							// PSO precache shaders are not required to all load correctly
-							bool bRequired = false;
-							FRHIComputeShader* RHIComputeShader = static_cast<FRHIComputeShader*>(GlobalShader.GetRHIShaderBase(SF_Compute, bRequired));
-							if (RHIComputeShader)
-							{
-								const TCHAR* TypeName = GlobalShader.GetType()->GetName();
-								PipelineStateCache::PrecacheComputePipelineState(RHIComputeShader, TypeName);
-							}
+							PrecacheComputePipelineState(GlobalShader);
 						}
+						
+						RequestPrecachePSOs(EPSOPrecacheType::Global, GlobalComputePSOPrecacheData->PSOInitializers);
+						delete GlobalComputePSOPrecacheData;
 					});
 			}
 		}
@@ -5068,12 +5282,18 @@ void PrecacheComputePipelineStatesForGlobalShaders(ERHIFeatureLevel::Type Featur
 		}
 	}
 
+	// Set if the global graphics PSOs need to be kept in memory or not
+	for (FPSOPrecacheData& PrecacheData : GlobalPSOInitializers)
+	{
+		PrecacheData.InMemoryMode = (PSOPrecacheSettings.bKeepGlobalGraphicPSOsInMemory && KeepPrecachedPSOsInMemoryForActiveMaterials()) ? EPSOPrecacheInMemoryMode::Cached : EPSOPrecacheInMemoryMode::Uncached;
+	}
+
 	RequestPrecachePSOs(EPSOPrecacheType::Global, GlobalPSOInitializers);
 }
 
 #include "Misc/PreLoadFile.h"
 #include "Serialization/LargeMemoryReader.h"
-static FPreLoadFile GGlobalShaderPreLoadFile(*(FString(TEXT("../../../Engine")) / TEXT("GlobalShaderCache-SP_") + FPlatformProperties::IniPlatformName() + TEXT(".bin")));
+static FPreLoadFile GGlobalShaderPreLoadFile(*(FString("../../../Engine") / TEXT("GlobalShaderCache-SP_") + FPlatformProperties::IniPlatformName() + TEXT(".bin")));
 
 const ITargetPlatform* GGlobalShaderTargetPlatform[SP_NumPlatforms] = { nullptr };
 
@@ -5093,7 +5313,7 @@ static FString GetGlobalShaderCacheOverrideFilename(EShaderPlatform Platform)
 
 static FString GetGlobalShaderCacheFilename(EShaderPlatform Platform)
 {
-	return FString(TEXT("Engine")) / TEXT("GlobalShaderCache-") + FDataDrivenShaderPlatformInfo::GetName(Platform).ToString() + TEXT(".bin");
+	return FString("Engine") / TEXT("GlobalShaderCache-") + FDataDrivenShaderPlatformInfo::GetName(Platform).ToString() + TEXT(".bin");
 }
 
 /** Saves the global shader map as a file for the target platform. */
@@ -5129,7 +5349,7 @@ FString SaveGlobalShaderFile(EShaderPlatform Platform, FString SavePath, class I
 	FString FullPath = SavePath / GetGlobalShaderCacheFilename(Platform);
 	if (!FFileHelper::SaveArrayToFile(GlobalShaderData, *FullPath))
 	{
-		UE_LOG(LogShaders, Fatal, TEXT("Could not save global shader file to '%s'"), *FullPath);
+		UE_LOGF(LogShaders, Fatal, "Could not save global shader file to '%ls'", *FullPath);
 	}
 
 #if WITH_EDITOR
@@ -5176,7 +5396,7 @@ bool IsGlobalShaderMapComplete(const TCHAR* TypeNameSubstring, FGlobalShaderMap*
 					{
 						if (FailureReason)
 						{
-							FString GlobalShaderTypeName = GlobalShaderType ? GlobalShaderType->GetFName().ToString() : FString(TEXT("Unknown shader type"));
+							FString GlobalShaderTypeName = GlobalShaderType ? GlobalShaderType->GetFName().ToString() : FString("Unknown shader type");
 							*FailureReason = FString::Printf(TEXT("Failed to find global shader \"%s\", permutation %d"), *GlobalShaderTypeName, PermutationId);
 						}
 
@@ -5262,7 +5482,7 @@ static bool TryLoadCookedGlobalShaderMap(EShaderPlatform Platform, FScopedSlowTa
 
 		if (!bFileExist)
 		{
-			UE_LOG(LogShaders, Display, TEXT("%s doesn't exists"), *OverrideGlobalShaderCacheFilename);
+			UE_LOGF(LogShaders, Display, "%ls doesn't exists", *OverrideGlobalShaderCacheFilename);
 		}
 		else
 		{
@@ -5270,11 +5490,11 @@ static bool TryLoadCookedGlobalShaderMap(EShaderPlatform Platform, FScopedSlowTa
 
 			if (bLoadedFromCacheFile)
 			{
-				UE_LOG(LogShaders, Display, TEXT("%s has been loaded successfully"), *OverrideGlobalShaderCacheFilename);
+				UE_LOGF(LogShaders, Display, "%ls has been loaded successfully", *OverrideGlobalShaderCacheFilename);
 			}
 			else
 			{
-				UE_LOG(LogShaders, Error, TEXT("%s failed to load"), *OverrideGlobalShaderCacheFilename);
+				UE_LOGF(LogShaders, Error, "%ls failed to load", *OverrideGlobalShaderCacheFilename);
 			}
 		}
 	}
@@ -5343,9 +5563,9 @@ void CompileGlobalShaderMap(EShaderPlatform Platform, const ITargetPlatform* Tar
 	// First try to load the global shader map with ODSC if it's connected. TryLoadGlobalShaders will set GGlobalShaderMap[Platform]
 	if (!GGlobalShaderMap[Platform] && FODSCManager::IsODSCActive())
 	{
-		UE_LOG(LogShaders, Display, TEXT("Trying to load global shaders from ODSC ..."));
+		UE_LOGF(LogShaders, Display, "Trying to load global shaders from ODSC ...");
 		GODSCManager->TryLoadGlobalShaders(Platform);
-		UE_LOG(LogShaders, Display, TEXT("Global shaders from ODSC: %s"), (GGlobalShaderMap[Platform] != nullptr) ? TEXT("success") : TEXT("failed"));
+		UE_LOGF(LogShaders, Display, "Global shaders from ODSC: %ls", (GGlobalShaderMap[Platform] != nullptr) ? TEXT("success") : TEXT("failed"));
 	}
 #endif
 
@@ -5379,6 +5599,8 @@ void CompileGlobalShaderMap(EShaderPlatform Platform, const ITargetPlatform* Tar
 #if WITH_EDITOR
 		if (!bLoadedFromCacheFile && bAllowShaderCompiling)
 		{
+			PrimeGlobalShaderSourceHashCache(Platform, TargetPlatform);
+			
 			// Ensure we've generated AutogenShaderHeaders.ush
 			FShaderCompileUtilities::GenerateBrdfHeaders(Platform);
 
@@ -5450,7 +5672,10 @@ void CompileGlobalShaderMap(EShaderPlatform Platform, const ITargetPlatform* Tar
 							GlobalShaderMapLoads[int32(Response.UserData)].ReadFromRecord(Response.Record);
 						}
 					});
-					BlockingOwner.Wait();
+					{
+						TRACE_CPUPROFILER_EVENT_SCOPE(WaitForDDC);
+						BlockingOwner.Wait();
+					}
 				}
 
 				BufferIndex = 0;
@@ -5489,14 +5714,14 @@ void CompileGlobalShaderMap(EShaderPlatform Platform, const ITargetPlatform* Tar
 			const FText Message = FText::Format(NSLOCTEXT("Engine", "GlobalShaderCacheFileMissing", "The global shader cache file '{0}' is missing.\n\nYour application is built to load COOKED content. No COOKED content was found; This usually means you did not cook content for this build.\nIt also may indicate missing cooked data for a shader platform(e.g., OpenGL under Windows): Make sure your platform's packaging settings include this Targeted RHI.\n\nAlternatively build and run the UNCOOKED version instead."), FText::FromString(SandboxPath));
 			if (FPlatformProperties::SupportsWindowedMode())
 			{
-				UE_LOG(LogShaders, Error, TEXT("%s"), *Message.ToString());
+				UE_LOGF(LogShaders, Error, "%ls", *Message.ToString());
 				FMessageDialog::Open(EAppMsgType::Ok, Message);
 				FPlatformMisc::RequestExit(false, TEXT("CompileGlobalShaderMap"));
 				return;
 			}
 			else
 			{
-				UE_LOG(LogShaders, Fatal, TEXT("%s"), *Message.ToString());
+				UE_LOGF(LogShaders, Fatal, "%ls", *Message.ToString());
 			}
 		}
 
@@ -5557,7 +5782,7 @@ void ShutdownGlobalShaderMap()
 
 void ReloadGlobalShaders()
 {
-	UE_LOG(LogShaders, Display, TEXT("Reloading global shaders..."));
+	UE_LOGF(LogShaders, Display, "Reloading global shaders...");
 
 	// Flush pending accesses to the existing global shaders.
 	FlushRenderingCommands();
@@ -5591,12 +5816,12 @@ void SetGlobalShaderCacheOverrideDirectory(const TArray<FString>& Args)
 {
 	if (Args.Num() == 0)
 	{
-		UE_LOG(LogShaders, Error, TEXT("Failed to set GGlobalShaderCacheOverrideDirectory without any arguments"));
+		UE_LOGF(LogShaders, Error, "Failed to set GGlobalShaderCacheOverrideDirectory without any arguments");
 		return; 
 	}
 	
 	GGlobalShaderCacheOverrideDirectory = Args[0];
-	UE_LOG(LogShaders, Log, TEXT("GGlobalShaderCacheOverrideDirectory = %s"), *GGlobalShaderCacheOverrideDirectory);
+	UE_LOGF(LogShaders, Log, "GGlobalShaderCacheOverrideDirectory = %ls", *GGlobalShaderCacheOverrideDirectory);
 }
 
 static FAutoConsoleCommand CCmdSetGlobalShaderCacheOverrideDirectory = FAutoConsoleCommand(
@@ -5611,7 +5836,7 @@ bool RecompileChangedShadersForPlatform(const FString& PlatformName)
 	ITargetPlatform* TargetPlatform = TPM->FindTargetPlatform(PlatformName);
 	if (TargetPlatform == nullptr)
 	{
-		UE_LOG(LogShaders, Display, TEXT("Failed to find target platform module for %s"), *PlatformName);
+		UE_LOGF(LogShaders, Display, "Failed to find target platform module for %ls", *PlatformName);
 		return false;
 	}
 
@@ -5627,7 +5852,7 @@ bool RecompileChangedShadersForPlatform(const FString& PlatformName)
 	FlushShaderFileCache();
 
 	GetOutdatedShaderTypes(OutdatedShaderTypes, OutdatedShaderPipelineTypes, OutdatedFactoryTypes);
-	UE_LOG(LogShaders, Display, TEXT("We found %d out of date shader types, %d outdated pipeline types, and %d out of date VF types!"), OutdatedShaderTypes.Num(), OutdatedShaderPipelineTypes.Num(), OutdatedFactoryTypes.Num());
+	UE_LOGF(LogShaders, Display, "We found %d out of date shader types, %d outdated pipeline types, and %d out of date VF types!", OutdatedShaderTypes.Num(), OutdatedShaderPipelineTypes.Num(), OutdatedFactoryTypes.Num());
 
 #if WITH_EDITOR
 	UpdateReferencedUniformBufferNames(OutdatedShaderTypes, OutdatedFactoryTypes, OutdatedShaderPipelineTypes);
@@ -5753,7 +5978,7 @@ void LoadGlobalShadersForRemoteRecompile(FArchive& Ar, EShaderPlatform ShaderPla
 				FString ErrorMessage = FString::Printf(TEXT("New global shader map is incomplete and will not be used. Reason:\n%s\n"
 													        "Please check the ODSC server log & that client/editor are compiled"), *FailureReason);
 
-				UE_LOG(LogShaderCompilers, Error, TEXT("%s"), *ErrorMessage);
+				UE_LOGF(LogShaderCompilers, Error, "%ls", *ErrorMessage);
 #if WITH_ODSC
 				FODSCManager::ReportODSCError(ErrorMessage);
 #endif

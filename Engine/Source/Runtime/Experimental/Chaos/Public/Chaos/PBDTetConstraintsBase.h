@@ -26,7 +26,7 @@ public:
 			Volumes.Add(FSolverVec3::DotProduct(FSolverVec3::CrossProduct(P2 - P1, P3 - P1), P4 - P1) / (FSolverReal)6.);
 		}
 	}
-	virtual ~FPBDTetConstraintsBase() {}
+	virtual ~FPBDTetConstraintsBase() = default;
 
 	TVec4<FSolverVec3> GetGradients(const FSolverParticles& InParticles, const int32 i) const
 	{

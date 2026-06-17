@@ -1,10 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PVMaterialSettings.h"
+
+#include "ProceduralVegetationModule.h"
 #include "Algo/MaxElement.h"
 #include "Facades/PVBranchFacade.h"
+#include "Facades/PVPlantFacade.h"
 #include "Facades/PVPointFacade.h"
 #include "Facades/PVTreeFacade.h"
+#include "Helpers/PVAttributesHelper.h"
 
 struct FBranchUVData
 {
@@ -25,16 +29,21 @@ void FPVMaterialSettings::ApplyMaterialSettings(FManagedArrayCollection& Collect
 	TArray<FBranchUVData> BranchUVData;
 	SetBranchUVMaterial(Collection, UsedMaterials, BranchUVData);
 	SetUVOffsetAndScale(Collection, BranchUVData);
+
 	TArray<FPointUVData> PointUVData;
 	SetBaseUVs(Collection, PointUVData);
-	FitUVs01(Collection, PointUVData, UsedMaterials, BranchUVData);
-	SetOutputUVs(Collection, PointUVData, BranchUVData);
+
+	if (!PointUVData.IsEmpty())
+	{
+		FitUVs01(Collection, PointUVData, UsedMaterials, BranchUVData);
+		SetOutputUVs(Collection, PointUVData, BranchUVData);
+	}
 }
 
-void FPVMaterialSettings::SetMaterial(FString TrunkMaterial, FVector2f UMinMax, int32 Index)
+void FPVMaterialSettings::SetMaterial(UMaterialInterface* Material, FVector2f UMinMax, int32 Index)
 {
 	FTrunkGenerationMaterialSetup MaterialSetup;
-	MaterialSetup.Material = LoadObject<UMaterialInterface>(nullptr, TrunkMaterial);
+	MaterialSetup.Material = Material;
 	MaterialSetup.URange = FFloatRange(UMinMax.X, UMinMax.Y);
 
 	if (!MaterialSetups.IsValidIndex(Index))
@@ -48,10 +57,21 @@ void FPVMaterialSettings::SetMaterial(FString TrunkMaterial, FVector2f UMinMax, 
 	}
 }
 
+void FPVMaterialSettings::SetMaterial(FString TrunkMaterial, FVector2f UMinMax, int32 Index)
+{
+	UMaterialInterface* Material = LoadObject<UMaterialInterface>(nullptr, TrunkMaterial, {}, LOAD_NoWarn | LOAD_Quiet);
+	SetMaterial(Material, UMinMax, Index);
+}
+
 void FPVMaterialSettings::SetBranchUVMaterial(FManagedArrayCollection& Collection, TArray<int32>& UsedMaterials, TArray<FBranchUVData>& BranchUVData) const
 {
 	PV::Facades::FPointFacade PointFacade = PV::Facades::FPointFacade(Collection);
 	PV::Facades::FBranchFacade BranchFacade = PV::Facades::FBranchFacade(Collection);
+
+	const auto PointScaleAttribute = PV::FPointScaleAttribute::GetAttribute(Collection);
+	const auto BranchPointsAttribute = PV::FBranchPointsAttribute::GetAttribute(Collection);
+	const auto BranchParentNumberAttribute = PV::FBranchParentNumberAttribute::GetAttribute(Collection);
+	const auto BudDevelopmentAttribute = PV::FBudDevelopmentAttribute::GetAttribute(Collection);
 
 	BranchUVData.Init(FBranchUVData(), BranchFacade.GetElementCount());
 	
@@ -67,44 +87,44 @@ void FPVMaterialSettings::SetBranchUVMaterial(FManagedArrayCollection& Collectio
 	for (int32 PointIndex = 0; PointIndex < PointFacade.GetElementCount(); PointIndex++)
 	{
 		TArray<int> BudDevelopment = PointFacade.GetBudDevelopment(PointIndex);
+		const PV::FBudDevelopmentView BudDevelopmentView(BudDevelopment);
+		
 		float PScale = PointFacade.GetPointScale(PointIndex);
 
-		check(BudDevelopment.Num() > 2);
-		MinAge = FMath::Min(MinAge, BudDevelopment[2]);
+		MinAge = FMath::Min(MinAge, BudDevelopmentView.BranchAge);
 		MinPScale = FMath::Min(MinPScale, PScale);
 
-		MaxAge = FMath::Max(MaxAge, BudDevelopment[2]);
+		MaxAge = FMath::Max(MaxAge, BudDevelopmentView.BranchAge);
 		MaxPScale = FMath::Max(MaxPScale, PScale);
 	}
 	
 	for (int32 BranchIndex = 0; BranchIndex < BranchFacade.GetElementCount(); BranchIndex++)
 	{
-		const int32 GenerationNumber = PV::Facades::FTreeFacade::GetGenerationNumberFromSourceBud(Collection, BranchIndex);
+		const int32 GenerationNumber = PV::Facades::FTreeFacade::GetBranchGenerationNumber(Collection, BranchIndex);
 		MinGeneration = FMath::Min(MinGeneration, GenerationNumber);
 		MaxGeneration = FMath::Max(MaxGeneration, GenerationNumber);
 	}
 
 	for (int32 BranchIndex = 0; BranchIndex < BranchFacade.GetElementCount(); BranchIndex++)
 	{
-		const auto& BranchPoints = BranchFacade.GetPoints(BranchIndex);
-		check(BranchPoints.Num() > 0);
-		int32 BranchRootPoint = BranchPoints[0];
-
 		float BranchMaterialVal = 0;
 
-		const int32 GenerationNumber = PV::Facades::FTreeFacade::GetGenerationNumberFromSourceBud(Collection, BranchIndex);
-	
-		TArray<int> BudDevelopment = PointFacade.GetBudDevelopment(BranchRootPoint);
-		float PScale = PointFacade.GetPointScale(BranchRootPoint);
-		check(BudDevelopment.Num() > 2);
+		const int32 GenerationNumber = PV::Facades::FTreeFacade::GetBranchGenerationNumber(Collection, BranchIndex);
+
+		TArray<int32> BudDevelopment = PV::AttributesHelper::GetBudDevelopment(
+			BudDevelopmentAttribute, BranchPointsAttribute, BranchParentNumberAttribute, BranchIndex, 0);
 		
+		const PV::FBudDevelopmentView BudDevelopmentView(BudDevelopment);
+
+		float PScale = PV::AttributesHelper::GetBranchPointScale(PointScaleAttribute, BranchPointsAttribute, BranchParentNumberAttribute, BranchIndex, 0);
+
 		if (MaterialMode == EUVMaterialMode::Generation)
 		{
 			BranchMaterialVal = GetMaterialValue(GenerationNumber, MinGeneration, MaxGeneration, MinGeneration, MaxGeneration);
 		}
 		else if (MaterialMode == EUVMaterialMode::Age)
 		{
-			BranchMaterialVal = GetMaterialValue(BudDevelopment[2], MinAge, MaxAge, MaxGeneration, MinGeneration);
+			BranchMaterialVal = GetMaterialValue(BudDevelopmentView.BranchAge, MinAge, MaxAge, MaxGeneration, MinGeneration);
 		}
 		else if (MaterialMode == EUVMaterialMode::Radius)
 		{
@@ -188,7 +208,20 @@ void FPVMaterialSettings::SetBaseUVs(FManagedArrayCollection& Collection, TArray
 	PV::Facades::FBranchFacade BranchFacade = PV::Facades::FBranchFacade(Collection);
 
 	const TManagedArray<float>& PointScales = PointFacade.GetPointScales();
+
+	if(PointScales.Num() == 0)
+	{
+		UE_LOGF(LogProceduralVegetation, Warning, "PointScales Array is empty when setting Base UVs.");
+		return;
+	}
+	
 	const float MaxPointScale = *Algo::MaxElement(PointScales);
+
+	if(MaxPointScale <= 0.0)
+	{
+		UE_LOGF(LogProceduralVegetation, Warning, "MaxPointScale is zero when setting Base UVs.");
+		return;
+	}
 
 	PointUVData.Init(FPointUVData(), PointScales.Num());
 	
@@ -222,8 +255,8 @@ void FPVMaterialSettings::SetBaseUVs(FManagedArrayCollection& Collection, TArray
 TArray<float> FPVMaterialSettings::MakeSegmentArray(const PV::Facades::FPointFacade& PointFacade,const TArray<int32>& Points,const float MaxPointScale, const int Mode) const
 {
 	TArray<float> SegmentArray;
-	
-	check(MaxPointScale > 0);
+
+	check(MaxPointScale > 0.0);
 	float MaxPointScaleRatio = 1.0f /(MaxPointScale * UE_TWO_PI);
 
 	for (int PointIndex = 0; PointIndex < Points.Num() - 1; PointIndex++)
@@ -298,6 +331,7 @@ void FPVMaterialSettings::SetOutputUVs(FManagedArrayCollection& Collection, TArr
 {
 	PV::Facades::FBranchFacade BranchFacade = PV::Facades::FBranchFacade(Collection);
 	PV::Facades::FPointFacade PointFacade = PV::Facades::FPointFacade(Collection);
+	PV::Facades::FPlantFacade PlantFacade = PV::Facades::FPlantFacade(Collection);
 	
 	for (int BranchIndex = 0; BranchIndex < BranchFacade.GetElementCount(); BranchIndex++ )
 	{
@@ -323,8 +357,11 @@ void FPVMaterialSettings::SetOutputUVs(FManagedArrayCollection& Collection, TArr
 		UVXTextureOffset = BranchUVData[BranchIndex].XOffset;
 		
 		auto& BranchPoints = BranchFacade.GetPoints(BranchIndex);
-	
-		for (int j=0; j < BranchPoints.Num(); j++)
+
+		const bool IsTrunk = PlantFacade.IsTrunkIndex(BranchIndex);
+		const int StartingIndex = IsTrunk ? 0 : 1;
+		
+		for (int j= StartingIndex; j < BranchPoints.Num(); j++)
 		{
 			FVector2f& UV = PointUVData[BranchPoints[j]].BaseUVs;
 			UV.Y *= -1;
@@ -333,7 +370,7 @@ void FPVMaterialSettings::SetOutputUVs(FManagedArrayCollection& Collection, TArr
 			UV.Y *= UVRatio;
 			UV.Y *= UVYTextureScale;
 
-			PointFacade.SeTextureCoordV(BranchPoints[j], UV.Y);
+			PointFacade.SetTextureCoordV(BranchPoints[j], UV.Y);
 			PointFacade.SetTextureCoordUOffset(BranchPoints[j], UV.X);
 			PointFacade.SetURange( BranchPoints[j], FVector2f(URange.GetLowerBound().GetValue(), URange.GetUpperBound().GetValue()));
 		}

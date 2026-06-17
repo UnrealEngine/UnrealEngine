@@ -3,31 +3,49 @@
 #pragma once
 
 
-#include "MassEntityHandle.h"
+#include "Mass/EntityHandle.h"
 #include "MassEntityTypes.h"
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
-#include "MassExternalSubsystemTraits.h"
+#include "Mass/ExternalSubsystemTraits.h"
 #endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "MassEntityQuery.h"
 #include "MassArchetypeTypes.h"
 #include "MassSubsystemAccess.h"
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
 #include "MassProcessor.h"
+#endif
+#include "MassEntityCollection.h"
+#include "MassEntityView.h"
 
+#if WITH_MASSENTITY_DEBUG
+#include "MassProcessor.h"  // full definition needed for TWeakObjectPtr<UMassProcessor> debug member
+#endif
 
-#define CHECK_IF_VALID(View, Type) \
+#define MASS_CHECK_IF_VALID(View, Type) \
 	checkf(View \
 		, TEXT("Requested fragment type not bound, type %s. Make sure it has been listed as required."), *GetNameSafe(Type))
 
-#define CHECK_IF_READWRITE(View) \
+#define MASS_CHECK_IF_READWRITE(View) \
 	checkf(View == nullptr || View->Requirement.AccessMode == EMassFragmentAccess::ReadWrite \
 		, TEXT("Requested fragment type not bound for writing, type %s. Make sure it has been listed as required in ReadWrite mode.") \
 		, View ? *GetNameSafe(View->Requirement.StructType) : TEXT("[Not found]"))
 
+#define MASS_CHECK_IF_SPARSE_REQUIREMENT(ElementType) \
+	checkf(RequestedSparseElementsAccess.Contains(ElementType) \
+			, TEXT("%hs: %s not requested as requirement by the query"), __FUNCTION__, *ElementType->GetName())
+
+class UWorld;
+class UMassProcessor;
 struct FMassEntityQuery;
+struct FMassEntityLinkFragment;
+struct FMassArchetypeChunk;
+struct FMassArchetypeData;
 
 struct FMassExecutionContext
 {
+	struct FSparseEntityIterator;
 private:
+	friend FMassArchetypeData;
 
 	template< typename ViewType >
 	struct TFragmentView 
@@ -35,10 +53,18 @@ private:
 		FMassFragmentRequirementDescription Requirement;
 		ViewType FragmentView;
 
-		TFragmentView() {}
-		explicit TFragmentView(const FMassFragmentRequirementDescription& InRequirement) : Requirement(InRequirement) {}
+		TFragmentView()
+		{
+		}
+		explicit TFragmentView(const FMassFragmentRequirementDescription& InRequirement)
+			: Requirement(InRequirement)
+		{
+		}
 
-		bool operator==(const UScriptStruct* FragmentType) const { return Requirement.StructType == FragmentType; }
+		bool operator==(const UScriptStruct* FragmentType) const
+		{
+			return Requirement.StructType == FragmentType;
+		}
 	};
 	using FFragmentView = TFragmentView<TArrayView<FMassFragment>>;
 	TArray<FFragmentView, TInlineAllocator<8>> FragmentViews;
@@ -52,9 +78,19 @@ private:
 	using FSharedFragmentView = TFragmentView<FStructView>;
 	TArray<FSharedFragmentView, TInlineAllocator<4>> SharedFragmentViews;
 
-	FMassSubsystemAccess SubsystemAccess;
-	
-	// mz@todo make this shared ptr thread-safe and never auto-flush in MT environment. 
+	FMassElementBitSet RequestedSparseElementsAccess;
+	// @todo could add a construct similar to TFragmentView that would cache direct access to FSparseElementStorage::FTypePool
+	// for requested sparse element types. That would be a perf optimization
+
+	/** linked entity to allow access to fragments on an entity not in the query, must be bound before access */
+	FMassEntityView LinkedEntityView;
+
+	/** Used for indirect fragment access */
+	FMassEntityView CachedIndirectEntityView;
+
+	TUniquePtr<FMassSubsystemAccess> SubsystemAccessPtr;
+
+	// mz@todo make this shared ptr thread-safe and never auto-flush in MT environment.
 	TSharedPtr<FMassCommandBuffer> DeferredCommandBuffer;
 	TArrayView<FMassEntityHandle> EntityListView;
 	
@@ -65,8 +101,7 @@ private:
 	/** @todo rename to "payload" */
 	FInstancedStruct AuxData;
 	float DeltaTimeSeconds = 0.0f;
-	int32 ChunkSerialModificationNumber = -1;
-	FMassArchetypeCompositionDescriptor CurrentArchetypeCompositionDescriptor;
+	FMassElementBitSet CurrentArchetypeCompositionBitSet;
 #if WITH_MASSENTITY_DEBUG
 	FColor DebugColor;
 #endif // WITH_MASSENTITY_DEBUG
@@ -78,6 +113,10 @@ private:
 		TNotNull<FMassEntityQuery*> Query;
 		FMassExternalSubsystemBitSet ConstSubsystemsBitSet;
 		FMassExternalSubsystemBitSet MutableSubsystemsBitSet;
+
+		/** used to restore creation requirements on query pop, storing the previous value to easily restore processor creation requirements */
+		const FMassEntityCreationRequirements* PreviousEntityCreationRequirements = nullptr;
+
 #if WITH_MASSENTITY_DEBUG
 		/** MaxBreakFragmentCount needs to be bigger than the greatest number of fragments a query has a write requirement for to that can have a breakpoint set */
 		static constexpr uint32 MaxFragmentBreakpointCount = 8;
@@ -87,7 +126,7 @@ private:
 		int32 BreakFragmentsCount = 0;
 #endif // WITH_MASSENTITY_DEBUG
 
-		/** Serial number to ensure iterator consistency (subsequent calls to CreateEntityIterator should not pass equivelncy test) */
+		/** Serial number to ensure iterator consistency (subsequent calls to CreateEntityIterator should not pass equivalency test) */
 		uint32 IteratorSerialNumber = 0;
 
 		/** Helper function to create an empty instance with a valid Query ptr */
@@ -100,6 +139,19 @@ private:
 	/** Track the serial number for FEntityIterator creation */
 	uint32 IteratorSerialNumberGenerator = 0;
 
+	EMassExecutionContextType ExecutionType = EMassExecutionContextType::Local;
+
+	/** Used to control when the context is allowed to flush commands collected in DeferredCommandBuffer. This mechanism 
+	 * is mainly utilized to avoid numerous small flushes in favor of fewer larger ones. */
+	bool bFlushDeferredCommands = true;
+
+	/** cached value of current query's HasSparseRequirements() */
+	bool bHasSparseRequirements = false;
+
+	/** Extremely transient, needs to be kept private. Used for direct access to sparse elements API  */
+	FMassArchetypeData* ArchetypeDataPtr = nullptr;
+	FMassEntityInChunkDataHandle ChunkEntityIndex;
+
 #if WITH_MASSENTITY_DEBUG
 	FString DebugExecutionDescription;
 
@@ -107,39 +159,49 @@ private:
 	// js@todo make this more generic
 	TWeakObjectPtr<UMassProcessor> DebugProcessor;
 #endif // WITH_MASSENTITY_DEBUG
-	
-	/** Used to control when the context is allowed to flush commands collected in DeferredCommandBuffer. This mechanism 
-	 * is mainly utilized to avoid numerous small flushes in favor of fewer larger ones. */
-	bool bFlushDeferredCommands = true;
 
-	TArrayView<FFragmentView> GetMutableRequirements() { return FragmentViews; }
-	TArrayView<FChunkFragmentView> GetMutableChunkRequirements() { return ChunkFragmentViews; }
-	TArrayView<FConstSharedFragmentView> GetMutableConstSharedRequirements() { return ConstSharedFragmentViews; }
-	TArrayView<FSharedFragmentView> GetMutableSharedRequirements() { return SharedFragmentViews; }
+	/** Active permissions for archetype creation (processor-level when no query is active; query-level otherwise) */
+	const FMassEntityCreationRequirements* ActiveEntityCreationRequirements = nullptr;
+
+	TArrayView<FFragmentView> GetMutableRequirements()
+	{
+		return FragmentViews;
+	}
+	TArrayView<FChunkFragmentView> GetMutableChunkRequirements()
+	{
+		return ChunkFragmentViews;
+	}
+	TArrayView<FConstSharedFragmentView> GetMutableConstSharedRequirements()
+	{
+		return ConstSharedFragmentViews;
+	}
+	TArrayView<FSharedFragmentView> GetMutableSharedRequirements()
+	{
+		return SharedFragmentViews;
+	}
 
 	void GetSubsystemRequirementBits(FMassExternalSubsystemBitSet& OutConstSubsystemsBitSet, FMassExternalSubsystemBitSet& OutMutableSubsystemsBitSet)
 	{
-		SubsystemAccess.GetSubsystemRequirementBits(OutConstSubsystemsBitSet, OutMutableSubsystemsBitSet);
+		SubsystemAccessPtr->GetSubsystemRequirementBits(OutConstSubsystemsBitSet, OutMutableSubsystemsBitSet);
 	}
 
 	void SetSubsystemRequirementBits(const FMassExternalSubsystemBitSet& InConstSubsystemsBitSet, const FMassExternalSubsystemBitSet& InMutableSubsystemsBitSet)
 	{
-		SubsystemAccess.SetSubsystemRequirementBits(InConstSubsystemsBitSet, InMutableSubsystemsBitSet);
+		SubsystemAccessPtr->SetSubsystemRequirementBits(InConstSubsystemsBitSet, InMutableSubsystemsBitSet);
 	}
 
-	EMassExecutionContextType ExecutionType = EMassExecutionContextType::Local;
-
-	friend FMassArchetypeData;
+	MASSENTITY_API FStructView GetSparseElementInternal(TNotNull<const UScriptStruct*> ElementType, const FMassEntityHandle EntityHandle) const;
 
 	/**
-	 * Note that this operator is private on purpose, used to simplify the implementation of constructors.
-	 * The context itself does not support assignment.
+	 * Explicit assignment used by copy ctor and internal helpers. Intentionally does NOT copy
+	 * QueriesStack (callers manage it explicitly) or processing callbacks (set by FProcessorWorker
+	 * on the copy after construction).
 	 */
-	FMassExecutionContext& operator=(const FMassExecutionContext& Other) = default;
+	MASSENTITY_API FMassExecutionContext& operator=(const FMassExecutionContext& Other);
 
 public:
 	MASSENTITY_API explicit FMassExecutionContext(FMassEntityManager& InEntityManager, const float InDeltaTimeSeconds = 0.f, const bool bInFlushDeferredCommands = true);
-	FMassExecutionContext(FMassExecutionContext&& Other) = default;
+	MASSENTITY_API FMassExecutionContext(FMassExecutionContext&& Other);
 	MASSENTITY_API FMassExecutionContext(const FMassExecutionContext& Other);
 	MASSENTITY_API FMassExecutionContext(const FMassExecutionContext& Other, FMassEntityQuery& Query, const TSharedPtr<FMassCommandBuffer>& InCommandBuffer = {});
 	MASSENTITY_API ~FMassExecutionContext();
@@ -151,12 +213,27 @@ public:
 	const TSharedRef<FMassEntityManager>& GetSharedEntityManager();
 
 #if WITH_MASSENTITY_DEBUG
-	const FString& DebugGetExecutionDesc() const { return DebugExecutionDescription; }
-	void DebugSetExecutionDesc(const FString& Description) { DebugExecutionDescription = Description; }
-	void DebugSetExecutionDesc(FString&& Description) { DebugExecutionDescription = MoveTemp(Description); }
+	const FString& DebugGetExecutionDesc() const
+	{
+		return DebugExecutionDescription;
+	}
+	void DebugSetExecutionDesc(const FString& Description)
+	{
+		DebugExecutionDescription = Description;
+	}
+	void DebugSetExecutionDesc(FString&& Description)
+	{
+		DebugExecutionDescription = MoveTemp(Description);
+	}
 
-	UMassProcessor* DebugGetProcessor() const { return DebugProcessor.Get(); }
-	void DebugSetProcessor(UMassProcessor* Processor) { DebugProcessor = Processor; }
+	UMassProcessor* DebugGetProcessor() const
+	{
+		return DebugProcessor.Get();
+	}
+	void DebugSetProcessor(UMassProcessor* Processor)
+	{
+		DebugProcessor = Processor;
+	}
 #endif
 
 	void PushQuery(FMassEntityQuery& InQuery);
@@ -165,6 +242,12 @@ public:
 	bool IsCurrentQuery(const FMassEntityQuery& Query) const;
 	void ApplyFragmentRequirements(const FMassEntityQuery& RequestingQuery);
 	void ClearFragmentViews(const FMassEntityQuery& RequestingQuery);
+
+	/**
+	 * @return whether the entity indicated via FSparseEntityIterator meets the sparse element requirements.
+	 *		Will always return true if there are no sparse requirements
+	 */
+	bool ExecuteSparseElementsFilter(const FSparseEntityIterator& EntityIt) const;
 
 	/**
 	 * Iterator to easily loop through entities in the current chunk.
@@ -238,7 +321,12 @@ public:
 		 */
 		FEntityIterator(const FEntityIterator&) = delete;
 
-	private:
+		FMassEntityHandle GetEntityHandle() const
+		{
+			return bool(*this) ? ExecutionContext.GetEntities()[EntityIndex] : FMassEntityHandle();
+		}
+
+	protected:
 		friend FMassExecutionContext;
 		FEntityIterator(FMassExecutionContext& InExecutionContext);
 		FEntityIterator(FMassExecutionContext& InExecutionContext, FQueryTransientRuntime& InQueryRuntime);
@@ -260,6 +348,67 @@ public:
 	 */
 	MASSENTITY_API FEntityIterator CreateEntityIterator();
 
+	/**
+	 * A flavor of FEntityIterator that skips all the entities that don't match current query's sparse element requirements.
+	 * This means that if there are no sparse requirements then FSparseEntityIterator will behave like a regular FEntityIterator
+	 * but less efficiently so.
+	 */
+	struct FSparseEntityIterator : FEntityIterator
+	{
+		/** Note that the default constructor results in an "invalid" (i.e. useless) iterator. */
+		FSparseEntityIterator() = default;
+
+		explicit FSparseEntityIterator(FEntityIterator&& Source)
+			: FEntityIterator(MoveTemp(Source))
+		{
+			if (EntityIndex < NumEntities && ExecutionContext.ExecuteSparseElementsFilter(*this) == false)
+			{
+				++(*this);
+			}
+		}
+
+		FSparseEntityIterator& operator++()
+		{
+			do
+			{
+				++EntityIndex;
+			} while (EntityIndex < NumEntities && ExecutionContext.ExecuteSparseElementsFilter(*this) == false);
+
+#if WITH_MASSENTITY_DEBUG
+			if (UNLIKELY(QueryRuntime.bCheckProcessorBreaks || QueryRuntime.BreakFragmentsCount != 0) 
+				&& EntityIndex < NumEntities)
+			{
+				TestBreakpoints();
+			}
+#endif //WITH_MASSENTITY_DEBUG
+			return *this;
+		}
+
+		void operator++(int)
+		{
+			++(*this);
+		}
+
+		FSparseEntityIterator&& begin()
+		{
+			return MoveTemp(*this);
+		}
+
+		FSparseEntityIterator end() const
+		{
+			FSparseEntityIterator End;
+			End.EntityIndex = NumEntities;
+			return End;
+		}
+	};
+
+	/**
+	 * Creates an entity iterator for the current chunk that's configured to skip entities that are not matching
+	 * the current query's sparse element requirements.
+	 */
+	MASSENTITY_API FSparseEntityIterator CreateSparseEntityIterator();
+	// @todo we need AnySparseElementsBitSet and NoneSparseElementsBitSet
+
 	/** Sets bFlushDeferredCommands. Note that setting to True while the system is being executed doesn't result in
 	 *  immediate commands flushing */
 	void SetFlushDeferredCommands(const bool bNewFlushDeferredCommands);
@@ -272,15 +421,33 @@ public:
 	void SetExecutionType(EMassExecutionContextType InExecutionType);
 	EMassExecutionContextType GetExecutionType() const;
 
+	/** Binds a linked entity with a specific link type, use this if you already have the link fragment you wish to bind */
+	MASSENTITY_API void BindLinkedEntity(const FMassEntityLinkFragment& EntityLinkFragment);
+	/** Binds a linked entity with the link type specified in the current query */
+	MASSENTITY_API void BindLinkedEntity();
+
 	float GetDeltaTimeSeconds() const;
 
-	MASSENTITY_API UWorld* GetWorld();
+	MASSENTITY_API UWorld* GetWorld() const;
 
-	TSharedPtr<FMassCommandBuffer> GetSharedDeferredCommandBuffer() const { return DeferredCommandBuffer; }
-	FMassCommandBuffer& Defer() const { checkSlow(DeferredCommandBuffer.IsValid()); return *DeferredCommandBuffer.Get(); }
+	TSharedPtr<FMassCommandBuffer> GetSharedDeferredCommandBuffer() const
+	{
+		return DeferredCommandBuffer;
+	}
+	FMassCommandBuffer& Defer() const
+	{
+		checkSlow(DeferredCommandBuffer.IsValid());
+		return *DeferredCommandBuffer.Get();
+	}
 
-	TConstArrayView<FMassEntityHandle> GetEntities() const { return EntityListView; }
-	int32 GetNumEntities() const { return EntityListView.Num(); }
+	TConstArrayView<FMassEntityHandle> GetEntities() const
+	{
+		return EntityListView;
+	}
+	int32 GetNumEntities() const
+	{
+		return EntityListView.Num();
+	}
 
 	FMassEntityHandle GetEntity(const int32 Index) const
 	{
@@ -295,28 +462,55 @@ public:
 		}
 	}
 
-	bool DoesArchetypeHaveFragment(const UScriptStruct& FragmentType) const
+	bool DoesArchetypeHaveElement(TNotNull<const UScriptStruct*> ElementType) const
 	{
-		return CurrentArchetypeCompositionDescriptor.GetFragments().Contains(FragmentType);
+		return CurrentArchetypeCompositionBitSet.Contains(ElementType);
 	}
 
-	template<typename T>
+	UE_DEPRECATED(5.8, "Use overload taking TNotNull")
+	bool DoesArchetypeHaveElement(const UScriptStruct& ElementType) const
+	{
+		return DoesArchetypeHaveElement(&ElementType);
+	}
+
+	template<UE::Mass::CElement T>
+	bool DoesArchetypeHaveElement() const
+	{
+		return CurrentArchetypeCompositionBitSet.Contains<T>();
+	}
+
+	bool DoesArchetypeHaveFragment(TNotNull<const UScriptStruct*> FragmentType) const
+	{
+		return CurrentArchetypeCompositionBitSet.Contains(FragmentType);
+	}
+
+	UE_DEPRECATED(5.8, "Use overload taking TNotNull")
+	bool DoesArchetypeHaveFragment(const UScriptStruct& ElementType) const
+	{
+		return DoesArchetypeHaveFragment(&ElementType);
+	}
+
+	template<UE::Mass::CFragment T>
 	bool DoesArchetypeHaveFragment() const
 	{
-		static_assert(UE::Mass::CFragment<T>, MASS_INVALID_FRAGMENT_MSG);
-		return CurrentArchetypeCompositionDescriptor.GetFragments().Contains<T>();
+		return CurrentArchetypeCompositionBitSet.Contains<T>();
 	}
 
-	bool DoesArchetypeHaveTag(const UScriptStruct& TagType) const
+	bool DoesArchetypeHaveTag(TNotNull<const UScriptStruct*> TagType) const
 	{
-		return CurrentArchetypeCompositionDescriptor.GetTags().Contains(TagType);
+		return CurrentArchetypeCompositionBitSet.Contains(TagType);
 	}
 
-	template<typename T>
+	UE_DEPRECATED(5.8, "Use overload taking TNotNull")
+	bool DoesArchetypeHaveTag(const UScriptStruct& ElementType) const
+	{
+		return DoesArchetypeHaveTag(&ElementType);
+	}
+
+	template<UE::Mass::CTag T>
 	bool DoesArchetypeHaveTag() const
 	{
-		static_assert(UE::Mass::CTag<T>, "Given struct is not of a valid tag type.");
-		return CurrentArchetypeCompositionDescriptor.GetTags().Contains<T>();
+		return CurrentArchetypeCompositionBitSet.Contains<T>();
 	}
 
 #if WITH_MASSENTITY_DEBUG
@@ -326,9 +520,14 @@ public:
 	}
 #endif // WITH_MASSENTITY_DEBUG
 
-	/** Chunk related operations */
-	void SetCurrentChunkSerialModificationNumber(const int32 SerialModificationNumber) { ChunkSerialModificationNumber = SerialModificationNumber; }
-	int32 GetChunkSerialModificationNumber() const { return ChunkSerialModificationNumber; }
+	//-----------------------------------------------------------------------------
+	// Chunk related operations
+	//-----------------------------------------------------------------------------
+
+	/** @return whether the given chunk is fine to be processed, i.e. `false` indicates the chunk should be skipped */
+	bool SetCurrentChunk(int32 ChunkIndex, const FMassArchetypeChunk& Chunk);
+
+	int32 GetChunkSerialModificationNumber() const;
 
 	template<typename T>
 	T* GetMutableChunkFragmentPtr()
@@ -337,7 +536,7 @@ public:
 
 		const UScriptStruct* Type = T::StaticStruct();
 		FChunkFragmentView* FoundChunkFragmentData = ChunkFragmentViews.FindByPredicate([Type](const FChunkFragmentView& Element) { return Element.Requirement.StructType == Type; } );
-		CHECK_IF_READWRITE(FoundChunkFragmentData);
+		MASS_CHECK_IF_READWRITE(FoundChunkFragmentData);
 		return FoundChunkFragmentData ? FoundChunkFragmentData->FragmentView.GetPtr<T>() : static_cast<T*>(nullptr);
 	}
 	
@@ -345,7 +544,7 @@ public:
 	T& GetMutableChunkFragment()
 	{
 		T* ChunkFragment = GetMutableChunkFragmentPtr<T>();
-		CHECK_IF_VALID(ChunkFragment, T::StaticStruct());
+		MASS_CHECK_IF_VALID(ChunkFragment, T::StaticStruct());
 		return *ChunkFragment;
 	}
 
@@ -363,7 +562,7 @@ public:
 	const T& GetChunkFragment() const
 	{
 		const T* ChunkFragment = GetChunkFragmentPtr<T>();
-		CHECK_IF_VALID(ChunkFragment, T::StaticStruct());
+		MASS_CHECK_IF_VALID(ChunkFragment, T::StaticStruct());
 		return *ChunkFragment;
 	}
 
@@ -387,7 +586,7 @@ public:
 	const T& GetConstSharedFragment() const
 	{
 		const T* SharedFragment = GetConstSharedFragmentPtr<const T>();
-		CHECK_IF_VALID(SharedFragment, T::StaticStruct());
+		MASS_CHECK_IF_VALID(SharedFragment, T::StaticStruct());
 		return *SharedFragment;
 	}
 
@@ -397,7 +596,7 @@ public:
 		static_assert(UE::Mass::CSharedFragment<T>, "Given struct doesn't represent a valid shared fragment type. Make sure to inherit from FMassSharedFragment or one of its child-types.");
 
 		FSharedFragmentView* FoundSharedFragmentData = SharedFragmentViews.FindByPredicate([](const FSharedFragmentView& Element) { return Element.Requirement.StructType == T::StaticStruct(); });
-		CHECK_IF_READWRITE(FoundSharedFragmentData);
+		MASS_CHECK_IF_READWRITE(FoundSharedFragmentData);
 		return FoundSharedFragmentData ? FoundSharedFragmentData->FragmentView.GetPtr<T>() : static_cast<T*>(nullptr);
 	}
 
@@ -414,7 +613,7 @@ public:
 	T& GetMutableSharedFragment()
 	{
 		T* SharedFragment = GetMutableSharedFragmentPtr<T>();
-		CHECK_IF_VALID(SharedFragment, T::StaticStruct());
+		MASS_CHECK_IF_VALID(SharedFragment, T::StaticStruct());
 		return *SharedFragment;
 	}
 
@@ -422,7 +621,7 @@ public:
 	const T& GetSharedFragment() const
 	{
 		const T* SharedFragment = GetSharedFragmentPtr<T>();
-		CHECK_IF_VALID(SharedFragment, T::StaticStruct());
+		MASS_CHECK_IF_VALID(SharedFragment, T::StaticStruct());
 		return *SharedFragment;
 	}
 
@@ -432,9 +631,9 @@ public:
 	{
 		const UScriptStruct* FragmentType = TFragment::StaticStruct();
 		const FFragmentView* View = FragmentViews.FindByPredicate([FragmentType](const FFragmentView& Element) { return Element.Requirement.StructType == FragmentType; });
-		CHECK_IF_VALID(View, FragmentType);
-		CHECK_IF_READWRITE(View);
-		return MakeArrayView<TFragment>((TFragment*)View->FragmentView.GetData(), View->FragmentView.Num());
+		MASS_CHECK_IF_VALID(View, FragmentType);
+		MASS_CHECK_IF_READWRITE(View);
+		return MakeArrayView<TFragment>(static_cast<TFragment*>(View->FragmentView.GetData()), View->FragmentView.Num());
 	}
 
 	template<typename TFragment>
@@ -442,22 +641,22 @@ public:
 	{
 		const UScriptStruct* FragmentType = TFragment::StaticStruct();
 		const FFragmentView* View = FragmentViews.FindByPredicate([FragmentType](const FFragmentView& Element) { return Element.Requirement.StructType == FragmentType; });
-		CHECK_IF_VALID(View, TFragment::StaticStruct());
-		return TConstArrayView<TFragment>((const TFragment*)View->FragmentView.GetData(), View->FragmentView.Num());
+		MASS_CHECK_IF_VALID(View, TFragment::StaticStruct());
+		return TConstArrayView<TFragment>(static_cast<const TFragment*>(View->FragmentView.GetData()), View->FragmentView.Num());
 	}
 
 	TConstArrayView<FMassFragment> GetFragmentView(const UScriptStruct* FragmentType) const
 	{
 		const FFragmentView* View = FragmentViews.FindByPredicate([FragmentType](const FFragmentView& Element) { return Element.Requirement.StructType == FragmentType; });
-		CHECK_IF_VALID(View, FragmentType);
-		return TConstArrayView<FMassFragment>((const FMassFragment*)View->FragmentView.GetData(), View->FragmentView.Num());;
+		MASS_CHECK_IF_VALID(View, FragmentType);
+		return TConstArrayView<FMassFragment>(static_cast<const FMassFragment*>(View->FragmentView.GetData()), View->FragmentView.Num());
 	}
 
 	TArrayView<FMassFragment> GetMutableFragmentView(const UScriptStruct* FragmentType) 
 	{
 		const FFragmentView* View = FragmentViews.FindByPredicate([FragmentType](const FFragmentView& Element) { return Element.Requirement.StructType == FragmentType; });
-		CHECK_IF_VALID(View, FragmentType);
-		CHECK_IF_READWRITE(View);
+		MASS_CHECK_IF_VALID(View, FragmentType);
+		MASS_CHECK_IF_READWRITE(View);
 		return View->FragmentView;
 	}
 
@@ -474,62 +673,191 @@ public:
 	{
 		check(FragmentType->IsChildOf(TFragmentBase::StaticStruct()));
 		TArrayView<FMassFragment> View = GetMutableFragmentView(FragmentType);
-		return TArrayView<TFragmentBase>(reinterpret_cast<TFragmentBase*>(View.GetData()), View.Num());;
+		return TArrayView<TFragmentBase>(reinterpret_cast<TFragmentBase*>(View.GetData()), View.Num());
+	}
+
+	template<typename T>
+	T* GetLinkedEntityFragmentPtr()
+	{
+		checkf(QueriesStack.Num(), TEXT("There must be an active query to access fragments on the linked entity"));
+		checkf(LinkedEntityView.IsValid(), TEXT("No entity has been linked. Add a FMassEntityLinkFragment to entities in this query to access fragments on a linked entity that isn't in this query."));
+		checkfSlow(QueriesStack.Last().Query->HasMutableIndirectEntityRequirement<T>()
+			, TEXT("Attempting to access a fragment from a linked entity without first adding the LinkedEntityFragment requirement to the query"));
+
+		return LinkedEntityView.GetFragmentDataPtr<T>();
+	}
+
+	template<typename T>
+	const T* GetLinkedEntityConstFragmentPtr()
+	{
+		checkf(QueriesStack.Num(), TEXT("There must be an active query to access fragments on the linked entity"));
+		checkf(LinkedEntityView.IsValid(), TEXT("No entity has been linked. Add a FMassEntityLinkFragment to entities in this query to access fragments on a linked entity that isn't in this query."));
+		checkfSlow(QueriesStack.Last().Query->HasConstIndirectEntityRequirement<T>()
+			, TEXT("Attempting to access a fragment from a linked entity without first adding the LinkedEntityFragment requirement to the query"));
+
+		return LinkedEntityView.GetFragmentDataPtr<T>();
+	}
+
+	template<typename T>
+	T* GetIndirectFragmentPtr(const FMassEntityHandle& FragmentOwner)
+	{
+		checkf(QueriesStack.Num(), TEXT("There must be an active query to access indirect fragments, otherwise just use direct access with a query"));
+		checkfSlow(QueriesStack.Last().Query->HasMutableIndirectEntityRequirement<T>()
+			, TEXT("Attempting indirect fragment access without first adding and IndirectFragment requirement to the query"));
+
+		if (CachedIndirectEntityView.GetEntity() != FragmentOwner)
+		{
+			CachedIndirectEntityView = FMassEntityView(EntityManager.Get(), FragmentOwner);
+		}
+
+		return CachedIndirectEntityView.GetFragmentDataPtr<T>();
+	}
+
+	template<typename T>
+	const T* GetIndirectConstFragmentPtr(const FMassEntityHandle& FragmentOwner)
+	{
+		checkf(QueriesStack.Num(), TEXT("There must be an active query to access indirect fragments, otherwise just use direct access with a query"));
+		checkfSlow(QueriesStack.Last().Query->HasConstIndirectEntityRequirement<T>()
+			, TEXT("Attempting indirect fragment access without first adding and IndirectFragment requirement to the query"));
+
+		if (CachedIndirectEntityView.GetEntity() != FragmentOwner)
+		{
+			CachedIndirectEntityView = FMassEntityView(EntityManager.Get(), FragmentOwner);
+		}
+
+		return CachedIndirectEntityView.GetFragmentDataPtr<T>();
 	}
 
 	template<typename T, typename = typename TEnableIf<TIsDerivedFrom<T, USubsystem>::IsDerived>::Type>
 	T* GetMutableSubsystem()
 	{
-		return SubsystemAccess.GetMutableSubsystem<T>();
+		return SubsystemAccessPtr->GetMutableSubsystem<T>();
 	}
 
 	template<typename T, typename = typename TEnableIf<TIsDerivedFrom<T, USubsystem>::IsDerived>::Type>
 	T& GetMutableSubsystemChecked()
 	{
-		return SubsystemAccess.GetMutableSubsystemChecked<T>();
+		return SubsystemAccessPtr->GetMutableSubsystemChecked<T>();
 	}
 
 	template<typename T, typename = typename TEnableIf<TIsDerivedFrom<T, USubsystem>::IsDerived>::Type>
 	const T* GetSubsystem()
 	{
-		return SubsystemAccess.GetSubsystem<T>();
+		return SubsystemAccessPtr->GetSubsystem<T>();
 	}
 
 	template<typename T, typename = typename TEnableIf<TIsDerivedFrom<T, USubsystem>::IsDerived>::Type>
 	const T& GetSubsystemChecked()
 	{
-		return SubsystemAccess.GetSubsystemChecked<T>();
+		return SubsystemAccessPtr->GetSubsystemChecked<T>();
 	}
 
 	template<typename T, typename = typename TEnableIf<TIsDerivedFrom<T, USubsystem>::IsDerived>::Type>
 	T* GetMutableSubsystem(const TSubclassOf<USubsystem> SubsystemClass)
 	{
-		return SubsystemAccess.GetMutableSubsystem<T>(SubsystemClass);
+		return SubsystemAccessPtr->GetMutableSubsystem<T>(SubsystemClass);
 	}
 
 	template<typename T, typename = typename TEnableIf<TIsDerivedFrom<T, USubsystem>::IsDerived>::Type>
 	T& GetMutableSubsystemChecked(const TSubclassOf<USubsystem> SubsystemClass)
 	{
-		return SubsystemAccess.GetMutableSubsystemChecked<T>(SubsystemClass);
+		return SubsystemAccessPtr->GetMutableSubsystemChecked<T>(SubsystemClass);
 	}
 
 	template<typename T, typename = typename TEnableIf<TIsDerivedFrom<T, USubsystem>::IsDerived>::Type>
 	const T* GetSubsystem(const TSubclassOf<USubsystem> SubsystemClass)
 	{
-		return SubsystemAccess.GetSubsystem<T>(SubsystemClass);
+		return SubsystemAccessPtr->GetSubsystem<T>(SubsystemClass);
 	}
 
 	template<typename T, typename = typename TEnableIf<TIsDerivedFrom<T, USubsystem>::IsDerived>::Type>
 	const T& GetSubsystemChecked(const TSubclassOf<USubsystem> SubsystemClass)
 	{
-		return SubsystemAccess.GetSubsystemChecked<T>(SubsystemClass);
+		return SubsystemAccessPtr->GetSubsystemChecked<T>(SubsystemClass);
 	}
 
-	/** Sparse chunk related operation */
-	const FMassArchetypeEntityCollection& GetEntityCollection() const { return EntityCollection; }
+	//-----------------------------------------------------------------------------
+	// Sparse elements querying
+	//-----------------------------------------------------------------------------
+	template<UE::Mass::CSparse TFragment>
+	requires UE::Mass::CFragment<TFragment>
+	TFragment* GetMutableSparseElement(const FEntityIterator& EntityIterator) const
+	{
+		MASS_CHECK_IF_SPARSE_REQUIREMENT(TFragment::StaticStruct());
 
-	const FInstancedStruct& GetAuxData() const { return AuxData; }
-	FInstancedStruct& GetMutableAuxData() { return AuxData; }
+		FStructView SparseElementView = GetMutableSparseElement(TFragment::StaticStruct(), EntityIterator);
+		return SparseElementView.GetPtr<TFragment>();
+	}
+
+	template<UE::Mass::CSparse TFragmentBase>
+	requires UE::Mass::CFragment<TFragmentBase>
+	TFragmentBase* GetMutableSparseElement(TNotNull<const UScriptStruct*> ElementType, const FEntityIterator& EntityIterator) const
+	{
+		checkf(ElementType->IsChildOf(TFragmentBase::StaticStruct()), TEXT("%s is not derived from %s")
+			, *ElementType->GetName(), *TFragmentBase::StaticStruct()->GetName());
+		MASS_CHECK_IF_SPARSE_REQUIREMENT(ElementType);
+
+		FStructView SparseElementView = GetSparseElementInternal(ElementType, EntityIterator.GetEntityHandle());
+		return SparseElementView.GetPtr<TFragmentBase>();
+	}	
+
+	FStructView GetMutableSparseElement(TNotNull<const UScriptStruct*> ElementType, const FEntityIterator& EntityIterator) const
+	{
+		checkf(UE::Mass::IsSparse(ElementType), TEXT("%s doesn't represent a sparse element type"), *ElementType->GetName());
+		MASS_CHECK_IF_SPARSE_REQUIREMENT(ElementType);
+
+		return UE::Mass::IsA<FMassFragment>(ElementType)
+			? GetSparseElementInternal(ElementType, EntityIterator.GetEntityHandle())
+			: FStructView();
+	}
+
+	template<UE::Mass::CSparse TFragment>
+	requires UE::Mass::CFragment<TFragment>
+	const TFragment* GetSparseElement(const FEntityIterator& EntityIterator) const
+	{
+		MASS_CHECK_IF_SPARSE_REQUIREMENT(TFragment::StaticStruct());
+		FConstStructView SparseElementView = GetSparseElement(TFragment::StaticStruct(), EntityIterator);
+		return SparseElementView.GetPtr<const TFragment>();
+	}
+
+	template<UE::Mass::CSparse TFragmentBase>
+	requires UE::Mass::CFragment<TFragmentBase>
+	const TFragmentBase* GetSparseElement(TNotNull<const UScriptStruct*> ElementType, const FEntityIterator& EntityIterator) const
+	{
+		checkf(ElementType->IsChildOf(TFragmentBase::StaticStruct()), TEXT("%s is not derived from %s")
+			, *ElementType->GetName(), *TFragmentBase::StaticStruct()->GetName());
+		MASS_CHECK_IF_SPARSE_REQUIREMENT(ElementType);
+
+		FConstStructView SparseElementView = GetSparseElementInternal(ElementType, EntityIterator.GetEntityHandle());
+		return SparseElementView.GetPtr<const TFragmentBase>();
+	}
+
+	FConstStructView GetSparseElement(TNotNull<const UScriptStruct*> ElementType, const FEntityIterator& EntityIterator) const
+	{
+		checkf(UE::Mass::IsSparse(ElementType), TEXT("%s doesn't represent a sparse element type"), *ElementType->GetName());
+		MASS_CHECK_IF_SPARSE_REQUIREMENT(ElementType);
+
+		return UE::Mass::IsA<FMassFragment>(ElementType)
+			? GetSparseElementInternal(ElementType, EntityIterator.GetEntityHandle())
+			: FConstStructView();
+	}
+
+	MASSENTITY_API bool HasSparseElement(TNotNull<const UScriptStruct*> ElementType, const FEntityIterator& EntityIterator) const;
+
+	/** Sparse chunk related operation */
+	const FMassArchetypeEntityCollection& GetEntityCollection() const
+	{
+		return EntityCollection;
+	}
+
+	const FInstancedStruct& GetAuxData() const
+	{
+		return AuxData;
+	}
+	FInstancedStruct& GetMutableAuxData()
+	{
+		return AuxData;
+	}
 	
 	template<typename TFragment>
 	bool ValidateAuxDataType() const
@@ -541,9 +869,37 @@ public:
 	MASSENTITY_API void FlushDeferred();
 
 	void ClearExecutionData();
+
+	void SetCurrentArchetype(FMassArchetypeData& Archetype);
+
 	void SetCurrentArchetypeCompositionDescriptor(const FMassArchetypeCompositionDescriptor& Descriptor)
 	{
-		CurrentArchetypeCompositionDescriptor = Descriptor;
+		CurrentArchetypeCompositionBitSet = Descriptor.GetElementsBitSet();
+	}
+	void StoreCurrentArchetypeComposition(const FMassElementBitSet& CompositionBitSet)
+	{
+		CurrentArchetypeCompositionBitSet = CompositionBitSet;
+	}
+
+	/**
+	* Validates creation request by the active FMassEntityCreationRequirements and creates an entity
+	* of the declared archetype. Will assert on validation failure. 
+	*/
+	MASSENTITY_API FMassEntityHandle CreateEntity(const FMassArchetypeHandle& ArchetypeHandle, const FMassArchetypeSharedFragmentValues& SharedFragmentValues = {});
+	MASSENTITY_API void BuildEntity(const FMassArchetypeHandle& ArchetypeHandle, const FMassEntityHandle& EntityHandle, const FMassArchetypeSharedFragmentValues& SharedFragmentValues = {});
+
+	MASSENTITY_API void BatchCreateEntities(const FMassArchetypeHandle& ArchetypeHandle,
+		const FMassArchetypeSharedFragmentValues& SharedFragmentValues, const int32 Count, TArray<FMassEntityHandle>& InOutEntities);
+	void BatchCreateEntities(const FMassArchetypeHandle& ArchetypeHandle, const int32 Count, TArray<FMassEntityHandle>& InOutEntities)
+	{
+		BatchCreateEntities(ArchetypeHandle, FMassArchetypeSharedFragmentValues(), Count, InOutEntities);
+
+	}
+
+	/** Set/restore by processor and query push/pop */
+	void SetActiveArchetypeRequirements(const FMassEntityCreationRequirements* InRequirements)
+	{
+		ActiveEntityCreationRequirements = InRequirements;
 	}
 
 #if WITH_MASSENTITY_DEBUG
@@ -567,7 +923,7 @@ public:
 protected:
 	void SetSubsystemRequirements(const FMassSubsystemRequirements& SubsystemRequirements)
 	{
-		SubsystemAccess.SetSubsystemRequirements(SubsystemRequirements);
+		SubsystemAccessPtr->SetSubsystemRequirements(SubsystemRequirements);
 	}
 
 	void SetFragmentRequirements(const FMassFragmentRequirements& FragmentRequirements);
@@ -589,6 +945,59 @@ protected:
 		for (FSharedFragmentView& View : SharedFragmentViews)
 		{
 			View.FragmentView.Reset();
+		}
+	}
+
+	MASSENTITY_API bool ExecuteSparseElementsFilterImpl(const FSparseEntityIterator& EntityIt) const;
+	bool ExecuteSparseChunkFilterImpl(const FMassArchetypeChunk& Chunk) const;
+
+protected:
+	TFunction<void(const FMassEntityQuery*)> PreQueryCallbackFunc;
+	TFunction<void(const FMassEntityQuery*)> PostQueryCallbackFunc;
+
+	FMassQueueChunkFunction ChunkQueueFunc;
+
+public:
+	void SetPreQueryCallback(TFunction<void(const FMassEntityQuery*)> Function)
+	{
+		PreQueryCallbackFunc = Function;
+	}
+
+	void PreQueryCallback(const FMassEntityQuery* SourceQuery)
+	{
+		if (PreQueryCallbackFunc)
+		{
+			PreQueryCallbackFunc(SourceQuery);
+		}
+	}
+
+	void SetPostQueryCallback(TFunction<void(const FMassEntityQuery*)> Function)
+	{
+		PostQueryCallbackFunc = Function;
+	}
+
+	bool HasChunkQueueFunc() const
+	{
+		return ChunkQueueFunc.IsSet();
+	}
+
+	void QueueChunkChecked(FMassChunkProcessingQueueParams&& Params)
+	{
+		check(ChunkQueueFunc.IsSet());
+		Params.SourceContext = this;
+		ChunkQueueFunc(MoveTemp(Params));
+	}
+
+	void SetChunkQueueFunc(FMassQueueChunkFunction&& InChunkQueueFunc)
+	{
+		ChunkQueueFunc = MoveTemp(InChunkQueueFunc);
+	}
+
+	void PostQueryCallback(const FMassEntityQuery* SourceQuery)
+	{
+		if (PostQueryCallbackFunc)
+		{
+			PostQueryCallbackFunc(SourceQuery);
 		}
 	}
 };
@@ -665,5 +1074,18 @@ inline void FMassExecutionContext::ClearFragmentViews(const FMassEntityQuery& Re
 	ClearFragmentViews();
 }
 
-#undef CHECK_IF_VALID
-#undef CHECK_IF_READWRITE
+inline bool FMassExecutionContext::ExecuteSparseElementsFilter(const FSparseEntityIterator& EntityIt) const
+{
+	return (bHasSparseRequirements == false) || ExecuteSparseElementsFilterImpl(EntityIt);
+}
+
+inline int32 FMassExecutionContext::GetChunkSerialModificationNumber() const
+{
+	return ChunkEntityIndex.ChunkSerialNumber;
+}
+
+using FMassSparseEntityIterator = FMassExecutionContext::FSparseEntityIterator;
+
+#undef MASS_CHECK_IF_VALID
+#undef MASS_CHECK_IF_READWRITE
+#undef MASS_CHECK_IF_SPARSE_REQUIREMENT

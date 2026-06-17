@@ -20,7 +20,7 @@ TSharedPtr<IDisplayClusterWarpPolicy, ESPMode::ThreadSafe> FDisplayClusterWarpIn
 
 	if (Result.IsValid())
 	{
-		UE_LOG(LogDisplayClusterWarpInFrustumFitPolicy, Verbose, TEXT("Instantiating warp policy <%s> id='%s'"), *InWarpPolicyType, *InWarpPolicyName);
+		UE_LOGF(LogDisplayClusterWarpInFrustumFitPolicy, Verbose, "Instantiating warp policy <%ls> id='%ls'", *InWarpPolicyType, *InWarpPolicyName);
 	}
 
 	return  Result;

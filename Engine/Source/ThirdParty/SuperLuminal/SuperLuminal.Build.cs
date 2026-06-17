@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 using EpicGames.Core;
+using UnrealBuildBase;
 using UnrealBuildTool;
 using System;
 using System.IO;
@@ -10,7 +11,7 @@ public class SuperLuminal : ModuleRules
 	{
 		Type = ModuleType.External;
 
-		string SuperLuminalFolder = "Null";
+		string GetLibPath(string CrtFolder) => Path.Combine(ModuleDirectory, "Lib", Target.Architecture.WindowsLibDir, CrtFolder, "SuperLuminal.lib");
 
 		if (Target.Platform.IsInGroup(UnrealPlatformGroup.Windows) && Target.Configuration != UnrealTargetConfiguration.Shipping)
 		{
@@ -26,27 +27,36 @@ public class SuperLuminal : ModuleRules
 			if (Target.Configuration != UnrealTargetConfiguration.Shipping &&
 				File.Exists(Path.Combine(SuperluminalApiDir, "include/Superluminal/PerformanceAPI_capi.h")))
 			{
-				ExtraRootPath = ("SuperLuminal", SuperluminalApiDir);
-
+				string PerformanceLib;
+				string Crt;
 				if (Target.bDebugBuildsActuallyUseDebugCRT == true && Target.Configuration == UnrealTargetConfiguration.Debug)
 				{
-					PublicAdditionalLibraries.Add(Path.Combine(SuperluminalLibDir, "PerformanceAPI_MDd.lib"));
-					SuperLuminalFolder = "MDd";
+					PerformanceLib = "PerformanceAPI_MDd.lib";
+					Crt = "MDd";
 				}
 				else
 				{
-					PublicAdditionalLibraries.Add(Path.Combine(SuperluminalLibDir, "PerformanceAPI_MD.lib"));
-					SuperLuminalFolder = "MD";
+					PerformanceLib = "PerformanceAPI_MD.lib";
+					Crt = "MD";
 				}
-				PrivateDefinitions.Add("WITH_SUPERLUMINAL_PROFILER=1");
-				PrivateIncludePaths.Add(Path.Combine(SuperluminalApiDir, "include/"));
+
+				string LibPath = GetLibPath(Crt);
+
+				if (FileItem.GetItemByPath(LibPath).Exists)
+				{
+					ExtraRootPath = ("SuperLuminal", SuperluminalApiDir);
+					PrivateDefinitions.Add("WITH_SUPERLUMINAL_PROFILER=1");
+					PrivateIncludePaths.Add(Path.Combine(SuperluminalApiDir, "include/"));
+					PublicAdditionalLibraries.Add(Path.Combine(SuperluminalLibDir, PerformanceLib));
+					PublicAdditionalLibraries.Add(LibPath);
+
+					return;
+				}
 			}
-			else
-			{
-				PrivateDefinitions.Add("WITH_SUPERLUMINAL_PROFILER=0");
-			}
+
+			PrivateDefinitions.Add("WITH_SUPERLUMINAL_PROFILER=0");
 		}
 
-		PublicAdditionalLibraries.Add(Path.Combine(ModuleDirectory, "Lib", Target.Architecture.WindowsLibDir, SuperLuminalFolder, "SuperLuminal.lib"));
+		PublicAdditionalLibraries.Add(GetLibPath("Null"));
 	}
 }

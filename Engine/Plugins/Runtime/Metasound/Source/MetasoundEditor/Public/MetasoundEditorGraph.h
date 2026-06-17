@@ -107,15 +107,15 @@ public:
 		return Value;
 	}
 
-	UE_API virtual void ForceRefresh() override;
+	UE_API virtual void ForceRefresh();
 	UE_API virtual FName GetDataType() const;
-	UE_API virtual EMetasoundFrontendLiteralType GetLiteralType() const override;
+	UE_API virtual EMetasoundFrontendLiteralType GetLiteralType() const;
 	UE_API virtual void InitDefault(const FGuid& InPageID = Metasound::Frontend::DefaultPageID);
 	virtual void Initialize() { };
 	UE_API virtual void IterateDefaults(TFunctionRef<void(const FGuid&, FMetasoundFrontendLiteral)> Iter) const;
 	UE_API virtual bool RemoveDefault(const FGuid& InPageID);
 	UE_API virtual void ResetDefaults();
-	UE_API virtual void SetFromLiteral(const FMetasoundFrontendLiteral& InLiteral, const FGuid& InPageID = Metasound::Frontend::DefaultPageID) override;
+	UE_API virtual void SetFromLiteral(const FMetasoundFrontendLiteral& InLiteral, const FGuid& InPageID = Metasound::Frontend::DefaultPageID);
 	UE_API virtual bool TryFindDefault(FMetasoundFrontendLiteral& OutLiteral, const FGuid* InPageID = nullptr) const;
 
 	virtual void UpdatePreviewInstance(const Metasound::FVertexName& InParameterName, TScriptInterface<IAudioParameterControllerInterface>& InParameterInterface) const
@@ -202,7 +202,7 @@ public:
 	/** Update the frontend with the given member's default UObject value.
 	 * @param bPostTransaction - Post as editor transaction if true
 	 */
-	virtual void UpdateFrontendDefaultLiteral(bool bPostTransaction, const FGuid* InPageID = nullptr) PURE_VIRTUAL(UMetasoundEditorGraphMember::UpdateFrontendDefaultLiteral, );
+	virtual void UpdateFrontendDefaultLiteral(bool bPostTransaction, const FGuid* InPageID = nullptr, EMetaSoundLiteralChangeType InChangeType = EMetaSoundLiteralChangeType::Set) PURE_VIRTUAL(UMetasoundEditorGraphMember::UpdateFrontendDefaultLiteral, );
 
 	// Synchronizes cached data with the frontend representation on the represented document.
 	UE_API virtual bool Synchronize();
@@ -371,7 +371,7 @@ public:
 	UE_API virtual void SetVertexAccessType(EMetasoundFrontendVertexAccessType InNewAccessType, bool bPostTransaction) override;
 	UE_API virtual bool Synchronize() override;
 	UE_API virtual void CacheBreadcrumb() override;
-	UE_API virtual void UpdateFrontendDefaultLiteral(bool bPostTransaction, const FGuid* InPageID = nullptr) override;
+	UE_API virtual void UpdateFrontendDefaultLiteral(bool bPostTransaction, const FGuid* InPageID = nullptr, EMetaSoundLiteralChangeType InChangeType = EMetaSoundLiteralChangeType::Set) override;
 	UE_API virtual EMetasoundFrontendVertexAccessType GetVertexAccessType() const override;
 
 protected:
@@ -400,7 +400,7 @@ public:
 	UE_API virtual void SetDisplayName(const FText& InNewName, bool bPostTransaction) override;
 	UE_API virtual void SetVertexAccessType(EMetasoundFrontendVertexAccessType InNewAccessType, bool bPostTransaction) override;
 	UE_API virtual bool Synchronize() override;
-	UE_API virtual void UpdateFrontendDefaultLiteral(bool bPostTransaction, const FGuid* InPageID = nullptr) override;
+	UE_API virtual void UpdateFrontendDefaultLiteral(bool bPostTransaction, const FGuid* InPageID = nullptr, EMetaSoundLiteralChangeType InChangeType = EMetaSoundLiteralChangeType::Set) override;
 	UE_API virtual EMetasoundFrontendVertexAccessType GetVertexAccessType() const override;
 
 protected:
@@ -439,7 +439,7 @@ public:
 	UE_API virtual void ResetToClassDefault() override;
 	UE_API virtual bool Synchronize() override;
 	UE_API virtual void CacheBreadcrumb() override;
-	UE_API virtual void UpdateFrontendDefaultLiteral(bool bPostTransaction, const FGuid* InPageID = nullptr) override;
+	UE_API virtual void UpdateFrontendDefaultLiteral(bool bPostTransaction, const FGuid* InPageID = nullptr, EMetaSoundLiteralChangeType InChangeType = EMetaSoundLiteralChangeType::Set) override;
 
 	UE_API virtual TArray<UMetasoundEditorGraphMemberNode*> GetNodes() const override;
 

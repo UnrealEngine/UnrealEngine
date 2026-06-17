@@ -116,10 +116,10 @@ namespace uLang
     };
     ULANG_ENUM_BIT_FLAGS(ECompilerResult, inline);
 
-    ULANG_FORCEINLINE bool IsCompileFailure(ECompilerResult E)    { return Enum_HasAnyFlags(E, ECompilerResult::CompileMask_Failure); }
-    ULANG_FORCEINLINE bool IsAbortedCompile(ECompilerResult E)    { return Enum_HasAnyFlags(E, ECompilerResult::CompileMask_Aborted); }
-    ULANG_FORCEINLINE bool IsCompileIncomplete(ECompilerResult E) { return !E || IsAbortedCompile(E); }
-    ULANG_FORCEINLINE bool IsCompileComplete(ECompilerResult E)   { return !IsCompileIncomplete(E); }
+    inline bool IsCompileFailure(ECompilerResult E)    { return Enum_HasAnyFlags(E, ECompilerResult::CompileMask_Failure); }
+    inline bool IsAbortedCompile(ECompilerResult E)    { return Enum_HasAnyFlags(E, ECompilerResult::CompileMask_Aborted); }
+    inline bool IsCompileIncomplete(ECompilerResult E) { return !E || IsAbortedCompile(E); }
+    inline bool IsCompileComplete(ECompilerResult E)   { return !IsCompileIncomplete(E); }
 
     struct SBuildResults
     {
@@ -162,8 +162,8 @@ namespace uLang
          * 3. Post Vst filters
          * 4. Post parse injections (from both toolchain and build context)
          */
-        UE_API ECompilerResult ParseSnippet(const uLang::TSRef<Verse::Vst::Snippet>& OutVst,
-                                     const CUTF8StringView& TextSnippet,
+        UE_API ECompilerResult ParseSnippet(const Verse::Vst::TNodeRef<Verse::Vst::Snippet>& OutVst,
+                                     const CUTF8String& TextSnippet,
                                      const SBuildContext& BuildContext,
                                      const uint32_t VerseVersion = Verse::Version::Default,
                                      const uint32_t UploadedAtFNVersion = VerseFN::UploadedAtFNVersion::Latest);
@@ -171,7 +171,7 @@ namespace uLang
         /**
          * Run SemanticAnalyzeVst and AssembleProgram on an Vst.
          */
-        UE_API ECompilerResult CompileVst(const TSRef<Verse::Vst::Project>& Vst, const SBuildContext& BuildContext, const SProgramContext& ProgramContext);
+        UE_API ECompilerResult CompileVst(const Verse::Vst::TNodeRef<Verse::Vst::Project>& Vst, const SBuildContext& BuildContext, const SProgramContext& ProgramContext);
 
         /**
          * Run semantic analysis on a given Vst snippet
@@ -181,7 +181,7 @@ namespace uLang
          * 3. Post expression filters
          * 4. Post semantic analysis injections (from both toolchain and build context)
          */
-        UE_API ECompilerResult SemanticAnalyzeVst(TOptional<TSRef<CSemanticProgram>>& OutProgram, const TSRef<Verse::Vst::Project>& Vst, const SBuildContext& BuildContext, const SProgramContext& ProgramContext);
+        UE_API ECompilerResult SemanticAnalyzeVst(TOptional<TSRef<CSemanticProgram>>& OutProgram, const Verse::Vst::TNodeRef<Verse::Vst::Project>& Vst, const SBuildContext& BuildContext, const SProgramContext& ProgramContext);
 
         /**
         * Extract localization information.
@@ -220,7 +220,7 @@ namespace uLang
         const TSRefArray<IPostSemanticAnalysisFilter>&  GetPostSemanticAnalysisFilters() const { return _Params.PostSemanticAnalysisFilters; }
         const TSRefArray<IPostIrFilter>&                GetPostIrFilters() const { return _Params.PostIrFilters; }
         const TOptional<TSRef<IAssemblerPass>>&         GetAssembler() const { return _Params.Assembler; }
-        const TSPtr<Verse::Vst::Project>&               GetProjectVst() const { return _ProjectVst; }
+        const Verse::Vst::TNodePtr<Verse::Vst::Project>&               GetProjectVst() const { return _ProjectVst; }
 
         /**
          * Directly sets the cached VST project to the new project specified.
@@ -232,7 +232,7 @@ namespace uLang
          *
          * @param NewProject    The new project to store.
          */
-        void SetProjectVst(const TSRef<Verse::Vst::Project>& NewProject)
+        void SetProjectVst(const Verse::Vst::TNodeRef<Verse::Vst::Project>& NewProject)
         {
             this->_ProjectVst = NewProject;
         }
@@ -243,10 +243,19 @@ namespace uLang
         // Take string information, i.e, it removes it from this object.
         UE_API TArray<FSolLocalizationInfo> TakeStringInfo();
 
+        // Add a storage for modified source code, e.g., auto qualified code.
+        // If set then the modified source will be added to the map, keyed by path.
+        // No need to set unless the modified source is needed after compiling, 
+        // e.g., by the assert_roundtrip macro in VerseTestScriptCmd.
+        UE_API void SetPathToSource(uLang::TMap<uLang::CUTF8String, uLang::CUTF8String>* PathToSource);
+
     private:
         friend VERSECOMPILER_API TSRef<CToolchain> CreateToolchain(const SToolchainParams& Params);
         friend TSRef<CToolchain>;
         UE_API CToolchain(const SToolchainParams& Params); // use CreateToolchain() to construct
+
+        // Extend VstProject with the vst created from SourceProject.
+        void FillInVst(Verse::Vst::Project* VstProject, SBuildResults& BuildResults, const CSourceProject& SourceProject, const SBuildContext& BuildContext, const SProgramContext& ProgramContext);
 
         struct SOrderedPackage
         {
@@ -260,11 +269,15 @@ namespace uLang
 
         SToolchainParams _Params;
 
-        TSPtr<Verse::Vst::Project> _ProjectVst; 
+        Verse::Vst::TNodePtr<Verse::Vst::Project> _ProjectVst; 
 
-        // Localization and string information stored here.
+        // Localization and string information stored here, see SetPathToSource for usage.
         TArray<FSolLocalizationInfo> _LocalizationInfo;
         TArray<FSolLocalizationInfo> _StringInfo;
+
+        // Storage for modified source, keyed by path.
+        // The source stored here takes precedence over the one in SourceSnippet. 
+        uLang::TMap<uLang::CUTF8String, uLang::CUTF8String>* _PathToSource{ nullptr };
     };
 }
 

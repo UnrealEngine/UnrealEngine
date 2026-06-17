@@ -209,8 +209,9 @@ int getSdkVersion() {
         }
     }
     return sCachedSdkVersion;
-#endif
+#else
     return -1;
+#endif
 }
 
 }// namespace oboe

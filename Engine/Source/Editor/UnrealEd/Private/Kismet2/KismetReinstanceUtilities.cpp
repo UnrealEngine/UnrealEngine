@@ -34,6 +34,9 @@
 
 #include "UObject/UObjectHash.h"
 #include "UObject/UObjectIterator.h"
+#include "UObject/VerseValueProperty.h"
+#include "UObject/InstanceDataObjectUtils.h"
+#include "VerseVM/VBPVMDynamicProperty.h"
 #include "Serialization/FindObjectReferencers.h"
 #include "Serialization/ArchiveReplaceObjectAndStructPropertyRef.h"
 #include "Serialization/ObjectReader.h"
@@ -51,6 +54,7 @@
 #include "UObject/PropertyBagRepository.h"
 #include "UObject/UObjectArchetypeHelper.h"
 #include "ProfilingDebugging/LoadTimeTracker.h"
+#include "Reinstancing/ReinstancingInternal.h"
 
 DECLARE_CYCLE_STAT(TEXT("Replace Instances"), EKismetReinstancerStats_ReplaceInstancesOfClass, STATGROUP_KismetReinstancer );
 DECLARE_CYCLE_STAT(TEXT("Find Referencers"), EKismetReinstancerStats_FindReferencers, STATGROUP_KismetReinstancer );
@@ -75,10 +79,12 @@ static FAutoConsoleVariableRef CVarUseLegacyRootComponentPreservation(
 	TEXT("Use the legacy re-instancing behavior to preserve root components, ignoring data in previous instances")
 );
 
-namespace UE::ReinstanceUtils
-{
-	const EObjectFlags FlagMask = RF_Public | RF_ArchetypeObject | RF_Transactional | RF_Transient | RF_TextExportTransient | RF_InheritableComponentTemplate | RF_Standalone; //TODO: what about RF_RootSet?
-}
+bool GUseReinstancingGraphCache = true;
+static FAutoConsoleVariableRef CVarUseReinstancingGraphCache(
+	TEXT("bp.UseReinstancingGraphCache"),
+	GUseReinstancingGraphCache,
+	TEXT("Use a subobject graph cache to improve performance of reinstancing")
+);
 
 namespace UE::Private
 {
@@ -190,8 +196,7 @@ struct FReplaceReferenceHelper
 	static void IncludeDSOs(UObject* OldOuter, UObject* NewOuter, TMap<UObject*, UObject*>& OldToNewInstanceMap, TArray<UObject*>& SourceObjects)
 	{
 		TArray<UObject*> OldSubObjArray;
-		constexpr bool bIncludeNestedObjects = false;
-		GetObjectsWithOuter(OldOuter, OldSubObjArray, bIncludeNestedObjects);
+		GetObjectsWithOuter(OldOuter, OldSubObjArray, EGetObjectsFlags::None);
 		for (UObject* OldSubObj : OldSubObjArray)
 		{
 			if (UObject* NewSubObj = NewOuter->GetDefaultSubobjectByName(OldSubObj->GetFName()))
@@ -303,7 +308,7 @@ struct FReplaceReferenceHelper
 	}
 	
 	// Others may want this simple iteration function, but hiding it here for now:
-	static void ForEachSubObject(const FProperty* TargetProp, const UObject* Outer, const UObject* Root, const void* ContainerAddress, TFunctionRef<void(const UObject*)> ObjRefFunc)
+	static void ForEachSubObject(const FProperty* TargetProp, const UObject* Outer, const void* ContainerAddress, TFunctionRef<void(const UObject*)> ObjRefFunc)
 	{
 		check(ContainerAddress && Outer);
 		if (TargetProp->HasAnyPropertyFlags(CPF_Transient))
@@ -318,7 +323,7 @@ struct FReplaceReferenceHelper
 			{
 				const void* ValueAddress = ArrayHelper.GetRawPtr(ElementIndex);
 
-				ForEachSubObject(ArrayProperty->Inner, Outer, Root, ValueAddress, ObjRefFunc);
+				ForEachSubObject(ArrayProperty->Inner, Outer, ValueAddress, ObjRefFunc);
 			}
 		}
 		else if (const FMapProperty* MapProperty = CastField<const FMapProperty>(TargetProp))
@@ -334,8 +339,8 @@ struct FReplaceReferenceHelper
 					const void* ValueAddress = MapHelper.GetValuePtr(ElementIndex);
 
 					// Note: Keep these as the logical (Nth) index in case the map changes internally after we construct the path or in case we resolve using a different object.
-					ForEachSubObject(MapProperty->KeyProp, Outer, Root, KeyAddress, ObjRefFunc);
-					ForEachSubObject(MapProperty->ValueProp, Outer, Root, ValueAddress, ObjRefFunc);
+					ForEachSubObject(MapProperty->KeyProp, Outer, KeyAddress, ObjRefFunc);
+					ForEachSubObject(MapProperty->ValueProp, Outer, ValueAddress, ObjRefFunc);
 
 					++LogicalIndex;
 				}
@@ -352,7 +357,7 @@ struct FReplaceReferenceHelper
 					const void* ValueAddress = SetHelper.GetElementPtr(ElementIndex);
 
 					// Note: Keep this as the logical (Nth) index in case the set changes internally after we construct the path or in case we resolve using a different object.
-					ForEachSubObject(SetProperty->ElementProp, Outer, Root, ValueAddress, ObjRefFunc);
+					ForEachSubObject(SetProperty->ElementProp, Outer, ValueAddress, ObjRefFunc);
 
 					++LogicalIndex;
 				}
@@ -362,7 +367,7 @@ struct FReplaceReferenceHelper
 		{
 			if (const void* ValueAddress = static_cast<const void*>(OptionalProperty->GetValuePointerForReadOrReplaceIfSet(ContainerAddress)))
 			{
-				ForEachSubObject(OptionalProperty->GetValueProperty(), Outer, Root, ValueAddress, ObjRefFunc);
+				ForEachSubObject(OptionalProperty->GetValueProperty(), Outer, ValueAddress, ObjRefFunc);
 			}
 		}
 		else if (const FStructProperty* StructProperty = CastField<const FStructProperty>(TargetProp))
@@ -373,7 +378,7 @@ struct FReplaceReferenceHelper
 				{
 					const void* ValueAddress = StructProp->ContainerPtrToValuePtr<uint8>(ContainerAddress, ArrayIdx);
 
-					ForEachSubObject(StructProp, Outer, Root, ValueAddress, ObjRefFunc);
+					ForEachSubObject(StructProp, Outer, ValueAddress, ObjRefFunc);
 				}
 			}
 		}
@@ -381,13 +386,24 @@ struct FReplaceReferenceHelper
 		{
 			if (UObject* ObjectValue = ObjectProperty->GetObjectPropertyValue(ContainerAddress))
 			{
-				if (ObjectValue->IsIn(Root))
-				{
-					// don't need to push to PropertyPath, since this property is already at its head
-					ObjRefFunc(ObjectValue);
-				}
+				// don't need to push to PropertyPath, since this property is already at its head
+				ObjRefFunc(ObjectValue);
 			}
 		}
+		else if (const FVerseDynamicProperty* DynamicProperty = CastField<const FVerseDynamicProperty>(TargetProp))
+		{
+			if (const UE::FDynamicallyTypedValue* DynamicValue = DynamicProperty->GetPropertyValuePtr(ContainerAddress))
+			{
+				DynamicValue->ForEachSubobject(ObjRefFunc);
+			}
+		}
+#if WITH_VERSE_VM
+		else if (const FVRestValueProperty* RestValueProperty = CastField<const FVRestValueProperty>(TargetProp))
+		{
+			// TODO: deal with reinstancing in the new VM.
+			ensureMsgf(false && "NotImplemented", TEXT("NotImplemented"));
+		}
+#endif
 	}
 
 	static void GetOwnedSubobjectsRecursive(const UObject* Container, TSet<UObject*>& OutObjects, const UObject* Root = nullptr)
@@ -397,15 +413,21 @@ struct FReplaceReferenceHelper
 			Root = Container;
 		}
 
+		// loose subobjects need to be reinstanced too so iterate the IDO instead if it exists so we can include loose subobjects references
+		if (UObject* FoundIdo = UE::FPropertyBagRepository::Get().FindInstanceDataObject(Container))
+		{
+			Container = FoundIdo;
+		}
+
 		const UClass* ContainerClass = Container->GetClass();
 		for (FProperty* Prop = ContainerClass->RefLink; Prop; Prop = Prop->NextRef)
 		{
 			for (int32 ArrayIdx = 0; ArrayIdx < Prop->ArrayDim; ++ArrayIdx)
 			{
 				const uint8* ValuePtr = Prop->ContainerPtrToValuePtr<uint8>(Container, ArrayIdx);
-				ForEachSubObject(Prop, Container, Root, ValuePtr, [&OutObjects, Root](const UObject* Ref)
+				ForEachSubObject(Prop, Container, ValuePtr, [&OutObjects, Root](const UObject* Ref)
 					{
-						if (!OutObjects.Contains(Ref))
+						if (Ref && !OutObjects.Contains(Ref) && Ref->IsIn(Root))
 						{
 							OutObjects.Add(const_cast<UObject*>(Ref)); // consumer is not const correct
 							GetOwnedSubobjectsRecursive(Ref, OutObjects, Root);
@@ -486,7 +508,8 @@ UClass* FBlueprintCompileReinstancer::HotReloadedOldClass = nullptr;
 UClass* FBlueprintCompileReinstancer::HotReloadedNewClass = nullptr;
 
 FBlueprintCompileReinstancer::FBlueprintCompileReinstancer(UClass* InClassToReinstance, EBlueprintCompileReinstancerFlags Flags)
-	: ClassToReinstance(InClassToReinstance)
+	: FGCObject(EFlags::RegisterLater) 
+	, ClassToReinstance(InClassToReinstance)
 	, DuplicatedClass(nullptr)
 	, OriginalCDO(nullptr)
 	, OriginalSCD(nullptr)
@@ -497,6 +520,16 @@ FBlueprintCompileReinstancer::FBlueprintCompileReinstancer(UClass* InClassToRein
 	, bIsRootReinstancer(false)
 	, bAllowResaveAtTheEndIfRequested(false)
 {
+	// This is not needed during async loading since GC cannot run and we don't want
+	// to expose any objects we're currently working on to other threads if they try to use
+	// the GC interface to collect objects.
+	if (!IsInActualLoadingThread() && !IsInParallelLoadingThread())
+	{
+		// Call this in the most derived class to avoid pure calls when registering from the base class
+		// and the vtbl isn't yet ready.
+		RegisterGCObject();
+	}
+
 	if( InClassToReinstance != nullptr && InClassToReinstance->GetDefaultObject(false) )
 	{
 		bool bAutoInferSaveOnCompile = !!(Flags & EBlueprintCompileReinstancerFlags::AutoInferSaveOnCompile);
@@ -727,6 +760,8 @@ FBlueprintCompileReinstancer::~FBlueprintCompileReinstancer()
 			CompiledBlueprintsToSave.Empty();		
 		}
 	}
+
+	UnregisterGCObject();
 }
 
 class FReinstanceFinalizer : public TSharedFromThis<FReinstanceFinalizer>
@@ -837,7 +872,7 @@ public:
 
 TSharedPtr<FReinstanceFinalizer> FBlueprintCompileReinstancer::ReinstanceFast()
 {
-	UE_LOG(LogBlueprint, Log, TEXT("BlueprintCompileReinstancer: Doing a fast path refresh on class '%s'."), *GetPathNameSafe(ClassToReinstance));
+	UE_LOGF(LogBlueprint, Log, "BlueprintCompileReinstancer: Doing a fast path refresh on class '%ls'.", *GetPathNameSafe(ClassToReinstance));
 
 	TSharedPtr<FReinstanceFinalizer> Finalizer = MakeShareable(new FReinstanceFinalizer(ClassToReinstance));
 	Finalizer->Reinstancer = SharedThis(this);
@@ -848,7 +883,7 @@ TSharedPtr<FReinstanceFinalizer> FBlueprintCompileReinstancer::ReinstanceFast()
 	const bool bIsComponent = ClassToReinstance->IsChildOf<UActorComponent>();
 	for (UObject* Obj : Finalizer->ObjectsToReplace)
 	{
-		UE_LOG(LogBlueprint, Log, TEXT("  Fast path is refreshing (not replacing) %s"), *Obj->GetFullName());
+		UE_LOGF(LogBlueprint, Log, "  Fast path is refreshing (not replacing) %ls", *Obj->GetFullName());
 
 		const bool bIsChildActorTemplate = (bIsActor ? CastChecked<AActor>(Obj)->GetOuter()->IsA<UChildActorComponent>() : false);
 		if ((!Obj->IsTemplate() || bIsComponent || bIsChildActorTemplate) && IsValid(Obj))
@@ -947,7 +982,7 @@ TSharedPtr<FReinstanceFinalizer> FBlueprintCompileReinstancer::ReinstanceInner(b
 
 		if (bShouldReinstance)
 		{
-			UE_LOG(LogBlueprint, Log, TEXT("BlueprintCompileReinstancer: Doing a full reinstance on class '%s'"), *GetPathNameSafe(ClassToReinstance));
+			UE_LOGF(LogBlueprint, Log, "BlueprintCompileReinstancer: Doing a full reinstance on class '%ls'", *GetPathNameSafe(ClassToReinstance));
 
 			FReplaceInstancesOfClassParameters Params;
 			Params.OriginalCDO = OriginalCDO;
@@ -1118,7 +1153,7 @@ public:
 				if (Obj == SearchObject)
 				{
 					FString ObjName = Obj->GetPathName();
-					UE_LOG(LogSerialization, Log, TEXT("FArchiveReplaceObjectRef: Obj == SearchObject : '%s'"), *ObjName);
+					UE_LOGF(LogSerialization, Log, "FArchiveReplaceObjectRef: Obj == SearchObject : '%ls'", *ObjName);
 				}
 #endif
 				bool bAlreadyAdded = false;
@@ -1324,7 +1359,7 @@ void FBlueprintCompileReinstancer::PropagateSparseClassDataToNewClass(UClass* Ne
 
 	if (SparseClassDataStruct == OriginalSCDStruct && SparseClassDataStruct->GetOuter() == DuplicatedClass)
 	{
-		SparseClassDataStruct->Rename(nullptr, NewClass, REN_DoNotDirty | REN_DontCreateRedirectors | REN_NonTransactional);
+		SparseClassDataStruct->Rename(nullptr, NewClass, REN_DoNotDirty | REN_DontCreateRedirectors | REN_NonTransactional | REN_AllowPackageLinkerMismatch);
 	}
 	NewClass->SparseClassDataStruct = SparseClassDataStruct;
 	NewClass->CreateSparseClassData();
@@ -1355,8 +1390,8 @@ void FBlueprintCompileReinstancer::FinishUpdateBytecodeReferences(
 
 		if (ReplaceInBPAr.GetCount())
 		{
-			UE_LOG(LogBlueprint, Log, 
-				TEXT("UpdateBytecodeReferences: %d references were replaced in BP %s"), 
+			UE_LOGF(LogBlueprint, Log, 
+				"UpdateBytecodeReferences: %lld references were replaced in BP %ls", 
 				ReplaceInBPAr.GetCount(), *GetPathNameSafe(DependentBP));
 		}
 	}
@@ -1430,7 +1465,7 @@ FActorAttachmentData::FActorAttachmentData(AActor* OldActor)
 			// Root component should never be attached to another component in the same actor!
 			if (TargetAttachParent == OldActor)
 			{
-				UE_LOG(LogBlueprint, Warning, TEXT("ReplaceInstancesOfClass: RootComponent (%s) attached to another component in this Actor (%s)."), *OldRootComponent->GetPathName(), *TargetAttachParent->GetPathName());
+				UE_LOGF(LogBlueprint, Warning, "ReplaceInstancesOfClass: RootComponent (%ls) attached to another component in this Actor (%ls).", *OldRootComponent->GetPathName(), *TargetAttachParent->GetPathName());
 				TargetAttachParent = nullptr;
 			}
 
@@ -2037,6 +2072,12 @@ void FBlueprintCompileReinstancer::MoveDependentSkelToReinst(UClass* const Owner
 		ReinstClass->Bind();
 		ReinstClass->StaticLink(true);
 
+		// Mark this class as being an internal class to ease filtering when enumerating all BP classes. 
+		if (UBlueprintGeneratedClass* BPReinstClass = Cast<UBlueprintGeneratedClass>(ReinstClass))
+		{
+			BPReinstClass->bIsInternalClass = true;
+		}
+		
 		if (!ReinstClass->GetSparseClassDataStruct())
 		{
 			if (UScriptStruct* SparseClassDataStructArchetype = ReinstClass->GetSparseClassDataArchetypeStruct())
@@ -2052,7 +2093,7 @@ void FBlueprintCompileReinstancer::MoveDependentSkelToReinst(UClass* const Owner
 		if (OldCDO)
 		{
 			CurClass->SetDefaultObject(nullptr);
-			OldCDO->Rename(nullptr, ReinstClass->GetOuter(), REN_DoNotDirty | REN_DontCreateRedirectors | REN_NonTransactional);
+			OldCDO->Rename(nullptr, ReinstClass->GetOuter(), REN_DoNotDirty | REN_DontCreateRedirectors | REN_NonTransactional | REN_AllowPackageLinkerMismatch);
 			ReinstClass->SetDefaultObject(OldCDO);
 			OldCDO->SetClass(ReinstClass);
 		}
@@ -2078,7 +2119,7 @@ UClass* FBlueprintCompileReinstancer::MoveCDOToNewClass(UClass* OwnerClass, cons
 	// they will be considered sub objects and they will be duplicated. There is no reason to duplicate
 	// these archetypes here, so we move them aside and restore them after the uclass has been duplicated:
 	TArray<UObject*> OwnedObjects;
-	GetObjectsWithOuter(OwnerClass, OwnedObjects, false);
+	GetObjectsWithOuter(OwnerClass, OwnedObjects, EGetObjectsFlags::None);
 	// record original names:
 	TArray<FName> OriginalNames;
 	for(UObject* OwnedObject : OwnedObjects)
@@ -2089,6 +2130,7 @@ UClass* FBlueprintCompileReinstancer::MoveCDOToNewClass(UClass* OwnerClass, cons
 			OwnedObject->Rename(nullptr, GetTransientPackage(), REN_DoNotDirty | REN_DontCreateRedirectors | REN_AllowPackageLinkerMismatch | REN_NonTransactional);
 		}
 	}
+	const int32 PrevStructSize = OwnerClass->GetStructureSize();
 
 	UObject* OldCDO = OwnerClass->GetDefaultObject(false);
 	const FName ReinstanceName = MakeUniqueObjectName(GetTransientPackage(), OwnerClass->GetClass(), *(FString(TEXT("REINST_")) + *OwnerClass->GetName()));
@@ -2132,13 +2174,22 @@ UClass* FBlueprintCompileReinstancer::MoveCDOToNewClass(UClass* OwnerClass, cons
 		UObject* OwnedArchetype = OwnedObjects[I];
 		if(OwnedArchetype->HasAnyFlags(RF_ArchetypeObject))
 		{
-			OwnedArchetype->Rename(*OriginalNames[I].ToString(), OwnerClass, REN_DoNotDirty | REN_DontCreateRedirectors | REN_AllowPackageLinkerMismatch | REN_NonTransactional);
+			OwnedArchetype->Rename(*OriginalNames[I].ToString(), OwnerClass, REN_DoNotDirty | REN_DontCreateRedirectors | REN_NonTransactional | REN_AllowPackageLinkerMismatch);
 		}
 	}
 
 	CopyOfOwnerClass->Bind();
 	CopyOfOwnerClass->StaticLink(true);
+	
+	const int32 NewStructSize = CopyOfOwnerClass->GetStructureSize();
+	ensure(PrevStructSize == NewStructSize);
 
+	// Mark this class as being an internal class to ease filtering when enumerating all BP classes. 
+	if (BPGDuplicatedClass)
+	{
+		BPGDuplicatedClass->bIsInternalClass = true;
+	}
+	
 	// make sure we've bound to our native sparse data - this should have been done in
 	// link but don't want to destabilize early adopters:
 	if (!CopyOfOwnerClass->GetSparseClassDataStruct())
@@ -2169,25 +2220,25 @@ bool FBlueprintCompileReinstancer::IsReinstClass(const UClass* Class)
 	return Class && Class->GetFName().ToString().StartsWith(ReinstPrefix);
 }
 
-void FBlueprintCompileReinstancer::ReplaceObjectHelper(UObject*& OldObject, UClass* OldClass, UObject*& NewUObject, UClass* NewClass, TMap<UObject*, UObject*>& OldToNewInstanceMap, const TMap<UClass*, UClass*>& OldToNewClassMap, TMap<UObject*, FName>& OldToNewNameMap, int32 OldObjIndex, TArray<UObject*>& ObjectsToReplace, TArray<UObject*>& PotentialEditorsForRefreshing, TSet<AActor*>& OwnersToRerunConstructionScript, TFunctionRef<TArray<TObjectPtr<USceneComponent>>&(USceneComponent*)> GetAttachChildrenArray, bool bIsComponent, bool bArchetypesAreUpToDate)
+void FBlueprintCompileReinstancer::ReplaceObjectHelper(const FReinstancingState& State, UObject*& OldObject, UClass* OldClass, UObject*& NewUObject, UClass* NewClass, int32 OldObjIndex, TArray<UObject*>& ObjectsToReplace, TFunctionRef<TArray<TObjectPtr<USceneComponent>>& (USceneComponent*)> GetAttachChildrenArray, bool bIsComponent, bool bArchetypesAreUpToDate, const TSet<UObject*>* InstancesThatShouldUseOldClass)
 {
 	SCOPED_LOADTIMER_ASSET_TEXT(*WriteToString<256>(TEXT("ReplaceObjectHelper "), *GetPathNameSafe(OldObject)));
 	// If the old object was spawned from an archetype (i.e. not the CDO), we must use the new version of that archetype as the template object when constructing the new instance.
 	UObject* NewArchetype = nullptr;
 	if(bArchetypesAreUpToDate)
 	{
-		FName NewName = OldToNewNameMap.FindRef(OldObject);
+		FName NewName = State.OldToNewNameMap.FindRef(OldObject);
 		if (NewName == NAME_None)
 		{
 			// Otherwise, just use the old object's current name.
 			NewName = OldObject->GetFName();
 		}
-		NewArchetype = UObject::GetArchetypeFromRequiredInfo(NewClass, OldObject->GetOuter(), NewName, OldObject->GetFlags() & UE::ReinstanceUtils::FlagMask);
+		NewArchetype = UObject::GetArchetypeFromRequiredInfo(NewClass, OldObject->GetOuter(), NewName, OldObject->GetFlags() & RF_Reinst);
 	}
 	else
 	{
 		UObject* OldArchetype = OldObject->GetArchetype();
-		NewArchetype = OldToNewInstanceMap.FindRef(OldArchetype);
+		NewArchetype = State.OldToNewInstanceMap.FindRef(OldArchetype);
 
 		bool bArchetypeReinstanced = (OldArchetype == OldClass->GetDefaultObject()) || (NewArchetype != nullptr);
 		// if we don't have a updated archetype to spawn from, we need to update/reinstance it
@@ -2206,7 +2257,7 @@ void FBlueprintCompileReinstancer::ReplaceObjectHelper(UObject*& OldObject, UCla
 					check(OldObject == OldArchetype);
 
 					OldArchetype = OldObject->GetArchetype();
-					NewArchetype = OldToNewInstanceMap.FindRef(OldArchetype);
+					NewArchetype = State.OldToNewInstanceMap.FindRef(OldArchetype);
 					bArchetypeReinstanced = (OldArchetype == OldClass->GetDefaultObject()) || (NewArchetype != nullptr);
 				}
 				else
@@ -2223,13 +2274,31 @@ void FBlueprintCompileReinstancer::ReplaceObjectHelper(UObject*& OldObject, UCla
 		ensureMsgf(bArchetypeReinstanced, TEXT("Reinstancing non-actor (%s); failed to resolve archetype object - property values may be lost."), *OldObject->GetPathName());
 	}
 
+	// Prepares OldObject for cleanup and adds an entry for NewUObject to the replacement map.
+	auto ReplaceObjectHelper_Finalize = [&State](UObject* OldObject, UObject* NewUObject)
+	{
+		OldObject->ClearFlags(RF_Standalone);
+		OldObject->RemoveFromRoot();
+		OldObject->MarkAsGarbage();
+		ForEachObjectWithOuter(OldObject,
+			[](UObject* ObjectInOuter)
+			{
+				ObjectInOuter->ClearFlags(RF_Standalone);
+				ObjectInOuter->RemoveFromRoot();
+				ObjectInOuter->MarkAsGarbage();
+			}
+		, EGetObjectsFlags::IncludeNestedObjects, RF_NoFlags, EInternalObjectFlags::Garbage);
+
+		State.OldToNewInstanceMap.Add(OldObject, NewUObject);
+	};
+
 	EObjectFlags OldFlags = OldObject->GetFlags();
 	UPackage* OldExternalPackage = OldObject->GetExternalPackage();
 
 	FName OldName(OldObject->GetFName());
 
 	// If the old object is in this table, we've already renamed it away in a previous iteration. Don't rename it again!
-	if (!OldToNewNameMap.Contains(OldObject))
+	if (!State.OldToNewNameMap.Contains(OldObject))
 	{
 		// If we're reinstancing a component template, we also need to rename any inherited templates that are found to be based on it, in order to preserve archetype paths.
 		if (bIsComponent && OldObject->HasAllFlags(RF_ArchetypeObject) && OldObject->GetOuter()->IsA<UBlueprintGeneratedClass>())
@@ -2243,8 +2312,8 @@ void FBlueprintCompileReinstancer::ReplaceObjectHelper(UObject*& OldObject, UCla
 
 			for (UObject* OldArchetypeObject : OldArchetypeObjects)
 			{
-				OldToNewNameMap.Add(OldArchetypeObject, OldName);
-				OldArchetypeObject->Rename(*OldArchetypeName, OldArchetypeObject->GetOuter(), REN_DoNotDirty | REN_DontCreateRedirectors);
+				State.OldToNewNameMap.Add(OldArchetypeObject, OldName);
+				OldArchetypeObject->Rename(*OldArchetypeName, OldArchetypeObject->GetOuter(), REN_DoNotDirty | REN_DontCreateRedirectors | REN_AllowPackageLinkerMismatch);
 			}
 		}
 		else
@@ -2255,7 +2324,7 @@ void FBlueprintCompileReinstancer::ReplaceObjectHelper(UObject*& OldObject, UCla
 						
 	{
 		// We may have already renamed this object to temp space if it was an inherited archetype in a previous iteration; check for that here.
-		FName NewName = OldToNewNameMap.FindRef(OldObject);
+		FName NewName = State.OldToNewNameMap.FindRef(OldObject);
 		if (NewName == NAME_None)
 		{
 			// Otherwise, just use the old object's current name.
@@ -2264,10 +2333,29 @@ void FBlueprintCompileReinstancer::ReplaceObjectHelper(UObject*& OldObject, UCla
 
 		UObject* DestinationOuter = OldObject->GetOuter();
 		// Check to make sure our original outer hasn't already been reinstanced:
-		if (UObject* const* ReinstancedOuter = OldToNewInstanceMap.Find(DestinationOuter))
+		if (UObject* const* ReinstancedOuter = State.OldToNewInstanceMap.Find(DestinationOuter))
 		{
-			// Our outer has been replaced, use the newer object:
-			DestinationOuter = *ReinstancedOuter;
+			if (*ReinstancedOuter != nullptr)
+			{
+				// Our outer has been replaced, use the newer object:
+				DestinationOuter = *ReinstancedOuter;
+			}
+			else
+			{	
+				// Our outer has been replaced with NULL, which implies that it was not reinstanced, but we may have added it to the map to ensure that references to it get replaced with NULL (see ReplaceInstancesOfClass_Inner).
+				if (UNLIKELY(IsValid(DestinationOuter)))
+				{
+					// The outer is still valid, so we'll reuse it as the scope for reinstancing the old object below. This would generally not be expected, so emit a warning, but allow it to pass just in case, to avoid losing data.
+					UE_LOGF(LogBlueprint, Warning, "ReplaceObjectHelper(): OldObject (%ls) has an outer that was replaced with NULL, but is still valid for instancing.", *GetFullNameSafe(OldObject));
+				}
+				else
+				{
+					// The outer is either missing or pending garbage collection, so there is no need to replace inner objects at this scope. But we do need to update the replacement map so any references to it are replaced with NULL.
+					UE_LOGF(LogBlueprint, Log, "ReplaceObjectHelper(): OldObject (%ls) will not be replaced because its outer is no longer valid and was not reinstanced.", *GetFullNameSafe(OldObject));
+					ReplaceObjectHelper_Finalize(OldObject, nullptr);
+					return;
+				}
+			}
 
 			// since we're changing the destination outer, make sure that there's no chance of collision with
 			// another object:
@@ -2283,8 +2371,11 @@ void FBlueprintCompileReinstancer::ReplaceObjectHelper(UObject*& OldObject, UCla
 			}
 		}
 
+		// Expected to be non-NULL at this point.
+		checkf(DestinationOuter != nullptr, TEXT("Attempting to reinstance OldObject (%s) with a NULL DestinationOuter."), *GetFullNameSafe(OldObject));
+
 		FObjectInstancingGraph PrePopulatedInstancingGraph;
-		const bool bUsePrePopulatedInstancingGraph = PrePopulateInstancingGraphForArchetype(PrePopulatedInstancingGraph, OldObject, NewArchetype, &OldToNewInstanceMap);
+		const bool bUsePrePopulatedInstancingGraph = PrePopulateInstancingGraphForArchetype(State.GraphCache, PrePopulatedInstancingGraph, OldObject, NewArchetype, &State.OldToNewInstanceMap);
 		
 		FMakeClassSpawnableOnScope TemporarilySpawnable(NewClass);
 		NewUObject = NewObject<UObject>(DestinationOuter, NewClass, NewName, RF_NoFlags, NewArchetype, false, bUsePrePopulatedInstancingGraph ? &PrePopulatedInstancingGraph : nullptr, OldExternalPackage);
@@ -2292,23 +2383,23 @@ void FBlueprintCompileReinstancer::ReplaceObjectHelper(UObject*& OldObject, UCla
 
 	check(NewUObject != nullptr);
 
-	NewUObject->SetFlags(OldFlags & UE::ReinstanceUtils::FlagMask);
+	NewUObject->SetFlags(OldFlags & RF_Reinst);
 
 	TMap<UObject*, UObject*> CreatedInstanceMap;
 	TArray< TTuple<UObject*, UObject*>> OrderedListOfObjectToCopy;
-	PreCreateSubObjectsForReinstantiation(OldToNewClassMap, OldObject, NewUObject, CreatedInstanceMap, &OldToNewInstanceMap, &OrderedListOfObjectToCopy);
-	OldToNewInstanceMap.Append(CreatedInstanceMap);
+	PreCreateSubObjectsForReinstantiation(State.InOldToNewClassMap, OldObject, NewUObject, CreatedInstanceMap, &State.OldToNewInstanceMap, &OrderedListOfObjectToCopy, InstancesThatShouldUseOldClass);
+	State.OldToNewInstanceMap.Append(CreatedInstanceMap);
 
 	// Copy property values
 	UEngine::FCopyPropertiesForUnrelatedObjectsParams Options;
 	Options.bNotifyObjectReplacement = true;
 	Options.bSkipCompilerGeneratedDefaults = true;
 	Options.bOnlyHandleDirectSubObjects = true;
-	Options.OptionalReplacementMappings = &OldToNewInstanceMap;
+	Options.OptionalReplacementMappings = &State.OldToNewInstanceMap;
 	if (FOverridableManager::Get().IsEnabled(OldObject))
 	{
 		Options.bReplaceInternalReferenceUponRead = true;
-		Options.OptionalOldToNewClassMappings = &OldToNewClassMap;
+		Options.OptionalOldToNewClassMappings = &State.InOldToNewClassMap;
 	}
 	// this currently happens because of some misguided logic in UBlueprintGeneratedClass::FindArchetype that
 	// points us to a mismatched archetype, in which case delta serialization becomes unsafe.. without
@@ -2321,8 +2412,8 @@ void FBlueprintCompileReinstancer::ReplaceObjectHelper(UObject*& OldObject, UCla
 	for (const auto& Pair : OrderedListOfObjectToCopy)	
 	{
 		UEditorEngine::CopyPropertiesForUnrelatedObjects(Pair.Key, Pair.Value, Options);
+		FOverridableManager::Get().RestoreOverrideState(Pair.Key, Pair.Value);
 	}
-	FOverridableManager::Get().RestoreOverrideState(OldObject, NewUObject);
 
 	UWorld* RegisteredWorld = nullptr;
 	bool bWasRegistered = false;
@@ -2337,19 +2428,7 @@ void FBlueprintCompileReinstancer::ReplaceObjectHelper(UObject*& OldObject, UCla
 		}
 	}
 
-	OldObject->ClearFlags(RF_Standalone);
-	OldObject->RemoveFromRoot();
-	OldObject->MarkAsGarbage();
-	ForEachObjectWithOuter(OldObject, 
-		[](UObject* ObjectInOuter)
-		{
-			ObjectInOuter->ClearFlags(RF_Standalone);
-			ObjectInOuter->RemoveFromRoot();
-			ObjectInOuter->MarkAsGarbage();
-		}
-		, true, RF_NoFlags, EInternalObjectFlags::Garbage);
-
-	OldToNewInstanceMap.Add(OldObject, NewUObject);
+	ReplaceObjectHelper_Finalize(OldObject, NewUObject);
 
 	if (bIsComponent)
 	{
@@ -2362,13 +2441,13 @@ void FBlueprintCompileReinstancer::ReplaceObjectHelper(UObject*& OldObject, UCla
 			// Check to see if they have an editor that potentially needs to be refreshed
 			if (OwningActor->GetClass()->ClassGeneratedBy)
 			{
-				PotentialEditorsForRefreshing.AddUnique(OwningActor->GetClass()->ClassGeneratedBy);
+				State.PotentialEditorsForRefreshing.AddUnique(OwningActor->GetClass()->ClassGeneratedBy);
 			}
 
 			// we need to keep track of actor instances that need 
 			// their construction scripts re-ran (since we've just 
 			// replaced a component they own)
-			OwnersToRerunConstructionScript.Add(OwningActor);
+			State.OwnersToRerunConstructionScript.Add(OwningActor);
 		}
 
 		if (bWasRegistered)
@@ -2439,7 +2518,7 @@ static void ReplaceActorHelper(AActor* OldActor, UClass* OldClass, UObject*& New
 	SpawnInfo.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 	SpawnInfo.bDeferConstruction = true;
 	SpawnInfo.Name = OldActor->GetFName();
-	SpawnInfo.ObjectFlags |= OldActor->GetFlags() & UE::ReinstanceUtils::FlagMask;
+	SpawnInfo.ObjectFlags |= OldActor->GetFlags() & RF_Reinst;
 
 	if (!OldActor->IsListedInSceneOutliner())
 	{
@@ -2455,7 +2534,7 @@ static void ReplaceActorHelper(AActor* OldActor, UClass* OldClass, UObject*& New
 	// Don't go through AActor::Rename here because we aren't changing outers (the actor's level) and we also don't want to reset loaders
 	// if the actor is using an external package. We really just want to rename that actor out of the way so we can spawn the new one in
 	// the exact same package, keeping the package name intact.
-	OldActor->UObject::Rename(nullptr, OldActor->GetOuter(), REN_DoNotDirty | REN_DontCreateRedirectors);
+	OldActor->UObject::Rename(nullptr, OldActor->GetOuter(), REN_DoNotDirty | REN_DontCreateRedirectors | REN_AllowPackageLinkerMismatch);
 
 	const bool bPackageNewlyCreated = OldActor->GetExternalPackage() && OldActor->GetExternalPackage()->HasAnyPackageFlags(PKG_NewlyCreated);
 
@@ -2590,6 +2669,8 @@ void FBlueprintCompileReinstancer::ReplaceInstancesOfClass_Inner(const TMap<UCla
 
 	TMap<FSoftObjectPath, UObject*> ReinstancedObjectsWeakReferenceMap;
 
+	TMap<UObject*, FObjectInstancingGraph> GraphCache;
+
 	// actors being replace
 	TArray<FActorReplacementHelper> ReplacementActors;
 
@@ -2669,33 +2750,44 @@ void FBlueprintCompileReinstancer::ReplaceInstancesOfClass_Inner(const TMap<UCla
 			}
 		}) : FDelegateHandle();
 
+		FReinstancingState ReinstancingState
+		{
+			.ObjectsToReplaceScratch = ObjectsToReplace,
+			.CachedArchetypeObjects = CachedArchetypeObjects,
+			.OldToNewInstanceMap = OldToNewInstanceMap,
+			.InOldToNewClassMap = InOldToNewClassMap,
+			.OldToNewNameMap = OldToNewNameMap,
+			.OldToNewTemplates = Params.OldToNewTemplates,
+			.PotentialEditorsForRefreshing = PotentialEditorsForRefreshing,
+			.OwnersToRerunConstructionScript = OwnersToRerunConstructionScript,
+			.ReplacementActors = ReplacementActors,
+			.ReinstancedObjectsWeakReferenceMap = ReinstancedObjectsWeakReferenceMap,
+			.GraphCache = GraphCache,
+			.ConstructionVersioningData = Params.ConstructionVersioningData,
+			.ObjectsReplaced = ObjectsReplaced,
+			.CleanPackageList = CleanPackageList,
+			.bSelectionChanged = bSelectionChanged,
+			.bFixupSCS = bFixupSCS
+		};
+
 		if(Params.ConstructionVersioningData)
 		{
 			check(bArchetypesAreUpToDate); // not supported, can't be
 			check(Params.InstancesThatShouldUseOldClass == nullptr); // not supported, could be.. but why?
 
-			ReinstanceWithVersioningData(
-				{
-					.ObjectsToReplaceScratch = ObjectsToReplace,
-					.CachedArchetypeObjects = CachedArchetypeObjects,
-					.OldToNewInstanceMap = OldToNewInstanceMap,
-					.InOldToNewClassMap = InOldToNewClassMap,
-					.OldToNewNameMap = OldToNewNameMap,
-					.OldToNewTemplates = Params.OldToNewTemplates,
-					.PotentialEditorsForRefreshing = PotentialEditorsForRefreshing,
-					.OwnersToRerunConstructionScript = OwnersToRerunConstructionScript,
-					.ReplacementActors = ReplacementActors,
-					.ReinstancedObjectsWeakReferenceMap = ReinstancedObjectsWeakReferenceMap,
-					.ConstructionVersioningData = *Params.ConstructionVersioningData,
-					.ObjectsReplaced = ObjectsReplaced,
-					.CleanPackageList = CleanPackageList,
-					.bSelectionChanged = bSelectionChanged,
-					.bFixupSCS = bFixupSCS
-				}
-			);
+			ReinstanceWithVersioningData(ReinstancingState, InstancesThatShouldUseOldClass);
 		}
 		else
 		{
+			// Pre gather all the replacement map so that while doing reintanciation, we have all the information needed
+			for (TPair<UClass*, UClass*> OldToNewClass : InOldToNewClassMap)
+			{
+				if (TMap<UObject*, UObject*>* ReplaceTemplateMapping = Params.OldToNewTemplates ? Params.OldToNewTemplates->Find(OldToNewClass.Key) : nullptr)
+				{
+					OldToNewInstanceMap.Append(*ReplaceTemplateMapping);
+				}
+			}
+
 		// WARNING: for (TPair<UClass*, UClass*> OldToNewClass : InOldToNewClassMap) duplicated below 
 		// to handle reconstructing actors which need to be reinstanced after their owned components 
 		// have been updated:
@@ -2712,11 +2804,6 @@ void FBlueprintCompileReinstancer::ReplaceInstancesOfClass_Inner(const TMap<UCla
 				if (bIsComponent && !bFixupSCS)
 				{
 					bFixupSCS = (NewClass->IsChildOf<USceneComponent>() != OldClass->IsChildOf<USceneComponent>());
-				}
-
-				if (TMap<UObject*, UObject*>* ReplaceTemplateMapping = Params.OldToNewTemplates ? Params.OldToNewTemplates->Find(OldClass) : nullptr)
-				{
-					OldToNewInstanceMap.Append(*ReplaceTemplateMapping);
 				}
 
 				const bool bIncludeDerivedClasses = false;
@@ -2763,6 +2850,21 @@ void FBlueprintCompileReinstancer::ReplaceInstancesOfClass_Inner(const TMap<UCla
 						continue;
 					}
 
+					// with IDOs, it's possible for a loose subobject to become non-loose again which the above condition would've missed.
+					// that object will be part of the new archetype however so we want to skip reinstancing it here because the outer will handle that.
+					if (UE::IsInstanceDataObjectSupportEnabled(OldObject))
+					{
+						if (UClass*const* NewOuterClass = InOldToNewClassMap.Find(OldObject->GetOuter()->GetClass()))
+						{
+							// if this subobject is in the outer's CDO, we can assume that it will be handled when the outer is reinstanced
+							UObject* NewOuterCDO = (*NewOuterClass)->GetDefaultObject();
+							if (StaticFindObjectFast(UObject::StaticClass(), NewOuterCDO, OldObject->GetFName()))
+							{
+								continue;
+							}
+						}
+					}
+
 					AActor* OldActor = Cast<AActor>(OldObject);
 					bool bIsValid = IsValid(OldObject);
 
@@ -2794,13 +2896,13 @@ void FBlueprintCompileReinstancer::ReplaceInstancesOfClass_Inner(const TMap<UCla
 						CheckAndSaveOuterPackageToCleanList(CleanPackageList, OldObject);
 
 						UObject* NewUObject = nullptr;
-						ReplaceObjectHelper(OldObject, OldClass, NewUObject, NewClass, OldToNewInstanceMap, InOldToNewClassMap, OldToNewNameMap, OldObjIndex, ObjectsToReplace, PotentialEditorsForRefreshing, OwnersToRerunConstructionScript, &FDirectAttachChildrenAccessor::Get, bIsComponent, bArchetypesAreUpToDate);
+						ReplaceObjectHelper(ReinstancingState, OldObject, OldClass, NewUObject, NewClass, OldObjIndex, ObjectsToReplace, &FDirectAttachChildrenAccessor::Get, bIsComponent, bArchetypesAreUpToDate, InstancesThatShouldUseOldClass);
 						UpdateObjectBeingDebugged(OldObject, NewUObject);
 						ObjectsReplaced.Add(OldObject);
 
 						if (bLogConversions)
 						{
-							UE_LOG(LogBlueprint, Log, TEXT("Converted instance '%s' to '%s'"), *GetPathNameSafe(OldObject), *GetPathNameSafe(NewUObject));
+							UE_LOGF(LogBlueprint, Log, "Converted instance '%ls' to '%ls'", *GetPathNameSafe(OldObject), *GetPathNameSafe(NewUObject));
 						}
 					}
 				}
@@ -2874,14 +2976,14 @@ void FBlueprintCompileReinstancer::ReplaceInstancesOfClass_Inner(const TMap<UCla
 						else
 						{
 							// Actors that are not in a level cannot be reconstructed, sequencer team decided to reinstance these as normal objects:
-							ReplaceObjectHelper(OldObject, OldClass, NewUObject, NewClass, OldToNewInstanceMap, InOldToNewClassMap, OldToNewNameMap, OldObjIndex, ObjectsToReplace, PotentialEditorsForRefreshing, OwnersToRerunConstructionScript, &FDirectAttachChildrenAccessor::Get, false, bArchetypesAreUpToDate);
+							ReplaceObjectHelper(ReinstancingState, OldObject, OldClass, NewUObject, NewClass, OldObjIndex, ObjectsToReplace, &FDirectAttachChildrenAccessor::Get, false, bArchetypesAreUpToDate, InstancesThatShouldUseOldClass);
 						}
 						UpdateObjectBeingDebugged(OldObject, NewUObject);
 						ObjectsReplaced.Add(OldObject);
 
 						if (bLogConversions)
 						{
-							UE_LOG(LogBlueprint, Log, TEXT("Converted instance '%s' to '%s'"), *GetPathNameSafe(OldObject), *GetPathNameSafe(NewUObject));
+							UE_LOGF(LogBlueprint, Log, "Converted instance '%ls' to '%ls'", *GetPathNameSafe(OldObject), *GetPathNameSafe(NewUObject));
 						}
 					}
 				}
@@ -2929,6 +3031,7 @@ void FBlueprintCompileReinstancer::ReplaceInstancesOfClass_Inner(const TMap<UCla
 		// Always map old to new instances of CDOs along with any owned subobject(s). This allows delegates to be
 		// notified that these instances have been replaced. However, we don't proactively find and replace those
 		// references ourselves unless input parameters have explicitly configured this path to do so (see below).
+		OldCDOSourceObjects.Reset();
 		UE::Private::FReplaceReferenceHelper::IncludeCDO(OldClass, NewClass, OldToNewInstanceMap, OldCDOSourceObjects, InOriginalCDO, Params.OldToNewTemplates);
 		if (bReplaceReferencesToOldCDOs)
 		{
@@ -3269,7 +3372,8 @@ void FBlueprintCompileReinstancer::PreCreateSubObjectsForReinstantiation(
 	UObject* OldObject, UObject* NewUObject, 
 	TMap<UObject*, UObject*>& CreatedInstanceMap, 
 	const TMap<UObject*, UObject*>* OldToNewInstanceMap/* = nullptr*/, 
-	TArray< TTuple<UObject*, UObject*>>* OrderedListOfObjectToCopy /*= nullptr*/)
+	TArray< TTuple<UObject*, UObject*>>* OrderedListOfObjectToCopy /*= nullptr*/,
+	const TSet<UObject*>* InstancesThatShouldUseOldClass)
 {
 	// When handling only referenced owned subobjects, we absolutely need to have done the postload so that we are pointing 
 	// to all the correct loaded subobjects, otherwise we are skip important objects. Ex: Added subobjects in containers during the load.
@@ -3284,7 +3388,7 @@ void FBlueprintCompileReinstancer::PreCreateSubObjectsForReinstantiation(
 
 	// Add the mapping from the old to the new object exists...
 	CreatedInstanceMap.Add(OldObject, NewUObject);
-	PreCreateSubObjectsForReinstantiation_Inner(OldInstancedSubObjectsPtr, OldToNewClassMap, OldObject, NewUObject, CreatedInstanceMap, OldToNewInstanceMap, OrderedListOfObjectToCopy);
+	PreCreateSubObjectsForReinstantiation_Inner(OldInstancedSubObjectsPtr, OldToNewClassMap, OldObject, NewUObject, CreatedInstanceMap, OldToNewInstanceMap, OrderedListOfObjectToCopy, InstancesThatShouldUseOldClass);
 	if (OrderedListOfObjectToCopy)
 	{
 		// Post add for deep first order
@@ -3292,15 +3396,9 @@ void FBlueprintCompileReinstancer::PreCreateSubObjectsForReinstantiation(
 	}
 }
 
-bool FBlueprintCompileReinstancer::PrePopulateInstancingGraphForArchetype(FObjectInstancingGraph& InstancingGraph, TNotNull<UObject*> OldInstance, UObject* InArchetype, TMap<UObject*, UObject*>* OldToNewInstanceMap)
+bool FBlueprintCompileReinstancer::PrePopulateInstancingGraphForArchetype(TMap<UObject*, FObjectInstancingGraph>& GraphCache, FObjectInstancingGraph& InstancingGraph, TNotNull<UObject*> OldInstance, UObject* InArchetype, TMap<UObject*, UObject*>* OldToNewInstanceMap)
 {
 	checkf(!InstancingGraph.HasDestinationRoot(), TEXT("Can only pre-populate an empty InstancingGraph"));
-
-	// Check if we are re-instancing from an archetype, otherwise nothing to do
-	if (!InArchetype || InArchetype->HasAnyFlags(RF_ClassDefaultObject))
-	{
-		return false;
-	}
 
 	// Only needed for objects that are using OS for now
 	if (!FOverridableManager::Get().IsEnabled(OldInstance))
@@ -3320,53 +3418,115 @@ bool FBlueprintCompileReinstancer::PrePopulateInstancingGraphForArchetype(FObjec
 	} while (InstancingGraphRoot && !InstancingGraphRoot->GetArchetype()->HasAnyFlags(RF_ClassDefaultObject));
 
 	// Sanitization of the found instancing root
-	if (!InstancingGraphRoot || InstancingGraphRoot->IsA<UPackage>())
+	if (!InstancingGraphRoot || Cast<UPackage>(InstancingGraphRoot) != nullptr)
 	{
-		UE_LOG(LogClass, Warning, TEXT("Object %s was created from an archetype we could not find the root of the instancing graph."), *GetPathNameSafe(OldInstance));
+		UE_LOGF(LogClass, Warning, "Object %ls was created from an archetype we could not find the root of the instancing graph.", *GetPathNameSafe(OldInstance));
 		return false;
 	}
 
-	auto GatherMatchingSubObjects = [&InstancingGraph, OldInstance, OldToNewInstanceMap](UObject* Instance, UObject* Template, auto GatherMatchingSubObjectsRecurse) -> void
+	if (GUseReinstancingGraphCache)
 	{
-		InstancingGraph.AddNewObject(Instance, Template);
+		// Look for an existing graph
+		FObjectInstancingGraph* SourceGraph = GraphCache.Find(InstancingGraphRoot);
 
-		ForEachObjectWithOuter(Instance, [OldInstance, Template, GatherMatchingSubObjectsRecurse, OldToNewInstanceMap](UObject* SubObject)
+		if (!SourceGraph)
 		{
-			// Skip the object that is about to be re-instantiated
-			if (SubObject == OldInstance)
+			SourceGraph = &GraphCache.Add(InstancingGraphRoot);
+		
+			// Compute the graph for a specific top level object
+			auto GatherMatchingSubObjects = [SourceGraph, InstancingGraphRoot, OldToNewInstanceMap](UObject* Instance, UObject* Template, auto GatherMatchingSubObjectsRecurse) -> void
 			{
-				return;
-			}
+				SourceGraph->PrepopulateWithInstance(Instance, Template);
 
-			// Just handle subobject that are created from archetype, skip the others
-			UObject* SubObjectArchetype = SubObject->GetArchetype();
-			if (SubObjectArchetype->HasAnyFlags(RF_ClassDefaultObject))
-			{
-				return;
-			}
+				ForEachObjectWithOuter(Instance, [Template, InstancingGraphRoot, GatherMatchingSubObjectsRecurse, OldToNewInstanceMap](UObject* SubObject)
+				{
+					// Just handle subobjects that are created from archetype, skip the others
+					UObject* SubObjectArchetype = SubObject->GetArchetype();
+					if (SubObjectArchetype->HasAnyFlags(RF_ClassDefaultObject))
+					{
+						return;
+					}
 
-			// Sanitization of the archetype
-			if (SubObjectArchetype->GetOuter() != Template)
+					// Sanitization of the archetype
+					if (SubObjectArchetype->GetOuter() != Template)
+					{
+						// Handle the fact that subobject will be re-instantiated later by pointing its archetype to the new one.
+						if (UObject** NewSubObjectArchetype = OldToNewInstanceMap ? OldToNewInstanceMap->Find(SubObjectArchetype) : nullptr)
+						{
+							SubObjectArchetype = *NewSubObjectArchetype;
+						}
+						else
+						{
+							UE_LOGF(LogClass, Warning, "Missmatched while trying to rebuild instancing graph for '%ls', expecting the outer of archetype %ls to be %ls but was %ls", 
+								*GetPathNameSafe(InstancingGraphRoot), *GetPathNameSafe(SubObjectArchetype), *GetPathNameSafe(Template), *GetPathNameSafe(SubObjectArchetype->GetOuter()));
+							return;
+						}
+					}
+
+					GatherMatchingSubObjectsRecurse(SubObject, SubObjectArchetype, GatherMatchingSubObjectsRecurse);
+
+				}, EGetObjectsFlags::None);
+			};
+
+			GatherMatchingSubObjects(InstancingGraphRoot, InstancingGraphRoot->GetArchetype(), GatherMatchingSubObjects);
+		}
+
+		// Copy from existing graph
+		InstancingGraph = *SourceGraph;
+
+		// Remove this instance and subobjects from graph to make sure they get properly reinstanced
+		InstancingGraph.RemoveInstanceFromPrepopulate(OldInstance);
+
+		ForEachObjectWithOuter(OldInstance, [&InstancingGraph](UObject* SubObject)
+		{
+			InstancingGraph.RemoveInstanceFromPrepopulate(SubObject);
+		}, EGetObjectsFlags::IncludeNestedObjects);
+	}
+	else
+	{
+		// Old path without caching between calls, remove after verification
+		auto GatherMatchingSubObjects = [&InstancingGraph, OldInstance, OldToNewInstanceMap](UObject* Instance, UObject* Template, auto GatherMatchingSubObjectsRecurse) -> void
+		{
+			InstancingGraph.PrepopulateWithInstance(Instance, Template);
+
+			ForEachObjectWithOuter(Instance, [OldInstance, Template, GatherMatchingSubObjectsRecurse, OldToNewInstanceMap](UObject* SubObject)
 			{
-				// Handle the fact that subobject will be re-instantiated later by pointing its archetype to the new one.
-				if (UObject** NewSubObjectArchetype = OldToNewInstanceMap ? OldToNewInstanceMap->Find(SubObjectArchetype) : nullptr)
+				// Skip the object that is about to be re-instantiated
+				if (SubObject == OldInstance)
 				{
-					SubObjectArchetype = *NewSubObjectArchetype;
-				}
-				else
-				{
-					UE_LOG(LogClass, VeryVerbose, TEXT("Missmatched while trying to rebuild instancing graph for '%s', expecting the outer of archetype %s to be %s but was %s"), 
-						*GetPathNameSafe(OldInstance), *GetPathNameSafe(SubObjectArchetype), *GetPathNameSafe(Template), *GetPathNameSafe(SubObjectArchetype->GetOuter()));
 					return;
 				}
-			}
 
-			GatherMatchingSubObjectsRecurse(SubObject, SubObjectArchetype, GatherMatchingSubObjectsRecurse);
+				// Just handle subobject that are created from archetype, skip the others
+				UObject* SubObjectArchetype = SubObject->GetArchetype();
+				if (SubObjectArchetype->HasAnyFlags(RF_ClassDefaultObject))
+				{
+					return;
+				}
 
-		}, /*bIncludeNestedObjects*/false);
-	};
+				// Sanitization of the archetype
+				if (SubObjectArchetype->GetOuter() != Template)
+				{
+					// Handle the fact that subobject will be re-instantiated later by pointing its archetype to the new one.
+					if (UObject** NewSubObjectArchetype = OldToNewInstanceMap ? OldToNewInstanceMap->Find(SubObjectArchetype) : nullptr)
+					{
+						SubObjectArchetype = *NewSubObjectArchetype;
+					}
+					else
+					{
+						UE_LOGF(LogClass, VeryVerbose, "Missmatched while trying to rebuild instancing graph for '%ls', expecting the outer of archetype %ls to be %ls but was %ls", 
+							*GetPathNameSafe(OldInstance), *GetPathNameSafe(SubObjectArchetype), *GetPathNameSafe(Template), *GetPathNameSafe(SubObjectArchetype->GetOuter()));
+						return;
+					}
+				}
 
-	GatherMatchingSubObjects(InstancingGraphRoot, InstancingGraphRoot->GetArchetype(), GatherMatchingSubObjects );
+				GatherMatchingSubObjectsRecurse(SubObject, SubObjectArchetype, GatherMatchingSubObjectsRecurse);
+
+			}, EGetObjectsFlags::None);
+		};
+
+		GatherMatchingSubObjects(InstancingGraphRoot, InstancingGraphRoot->GetArchetype(), GatherMatchingSubObjects );
+	}
 
 	return true;
 }
@@ -3377,18 +3537,18 @@ void FBlueprintCompileReinstancer::PreCreateSubObjectsForReinstantiation_Inner(
 	UObject* OldObject, UObject* NewUObject, 
 	TMap<UObject*, UObject*>& CreatedInstanceMap, 
 	const TMap<UObject*, UObject*>* OldToNewInstanceMap,
-	TArray< TTuple<UObject*, UObject*>>* OrderedListOfObjectToCopy)
+	TArray< TTuple<UObject*, UObject*>>* OrderedListOfObjectToCopy,
+	const TSet<UObject*>* InstancesThatShouldUseOldClass)
 {
 	// Gather subobjects on old object and pre-create them if needed
 	TArray<UObject*> ContainedOldSubObjects;
-	GetObjectsWithOuter(OldObject, ContainedOldSubObjects, /*bIncludeNestedObjects*/false);
+	GetObjectsWithOuter(OldObject, ContainedOldSubObjects, EGetObjectsFlags::None);
 
 	// Gather subobjects on old object and pre-create them if needed
 	TArray<UObject*> ContainedNewSubObjects;
-	GetObjectsWithOuter(NewUObject, ContainedNewSubObjects, /*bIncludeNestedObjects*/false);
+	GetObjectsWithOuter(NewUObject, ContainedNewSubObjects, EGetObjectsFlags::None);
 
 	// Pre-create all non default subobjects to prevent re-instancing them as an old classes 
-	TMap<UObject*, UObject*> ReferenceReplacementMap;
 	for (int32 i = 0; i < ContainedOldSubObjects.Num(); ++i)
 	{
 		UObject* OldSubObject = ContainedOldSubObjects[i];
@@ -3402,7 +3562,8 @@ void FBlueprintCompileReinstancer::PreCreateSubObjectsForReinstantiation_Inner(
 		UClass* OldSubObjectClass = OldSubObject->GetClass();
 		UObject* OldSubObjectOuter = OldSubObject->GetOuter();
 		FName SubObjectName = OldSubObject->GetFName();
-		EObjectFlags SubObjectFlags = OldSubObject->GetFlags() & UE::ReinstanceUtils::FlagMask;
+		EObjectFlags SubObjectFlags = OldSubObject->GetFlags() & RF_Reinst;
+		UPackage* OldExternalPackage = OldSubObject->GetExternalPackage();
 
 		// Only re-create objects that are created from a default object,
 		// skip any default subobjects are they will be created by their parent object CDO.
@@ -3413,14 +3574,24 @@ void FBlueprintCompileReinstancer::PreCreateSubObjectsForReinstantiation_Inner(
 			if (UObject* const* AlreadyCreatedSubObject = OldToNewInstanceMap ? OldToNewInstanceMap->Find(OldSubObject) : nullptr)
 			{
 				int32 AlreadyCreatedSubObjectIndex = ContainedOldSubObjects.Find(*AlreadyCreatedSubObject);
-				checkf(AlreadyCreatedSubObjectIndex > i, TEXT("Expecting the already created subobject to be in the old subobject list after this sub object"));
-				ContainedOldSubObjects.RemoveAt(AlreadyCreatedSubObjectIndex);
-				(*AlreadyCreatedSubObject)->Rename(nullptr, NewUObject, REN_DoNotDirty | REN_DontCreateRedirectors | REN_NonTransactional);
+				if (AlreadyCreatedSubObjectIndex > i)
+				{
+					ContainedOldSubObjects.RemoveAt(AlreadyCreatedSubObjectIndex);
+				}
+				else
+				{
+					// This happens on object that were reinstantiated and were not yet outered to the right object because it was not yet created
+					checkf(OldInstancedSubObjects && !OldInstancedSubObjects->Contains(*AlreadyCreatedSubObject), TEXT("The object must have already been created but should have been skipped by the fact that the old object was not referencing it"));
+				}
+				(*AlreadyCreatedSubObject)->Rename(nullptr, NewUObject, REN_DoNotDirty | REN_DontCreateRedirectors | REN_NonTransactional | REN_AllowPackageLinkerMismatch);
+			}
+			// Could still be already re-instantiated but be also replaced
+			else if (UObject*const* AlreadyReplacedSubObject = OldToNewInstanceMap && OldToNewInstanceMap->FindKey(OldSubObject) ? &OldSubObject : nullptr)
+			{
+				(*AlreadyReplacedSubObject)->Rename(nullptr, NewUObject, REN_DoNotDirty | REN_DontCreateRedirectors | REN_NonTransactional | REN_AllowPackageLinkerMismatch);
 			}
 			else
 			{
-				checkf( !OldToNewInstanceMap || !OldToNewInstanceMap->FindKey(OldSubObject), TEXT("For performance reason, let's assume the any old sub object will be before its replacement in the contained subobject list"));
-
 				// No need to handled invalid objects from this point on
 				if (!IsValid(OldSubObject))
 				{
@@ -3428,7 +3599,7 @@ void FBlueprintCompileReinstancer::PreCreateSubObjectsForReinstantiation_Inner(
 				}
 
 				UClass* SubObjectClass = OldSubObjectClass;
-				if (UClass* const* NewSubObjectClass = OldToNewClassMap.Find(OldSubObjectClass))
+				if (UClass* const* NewSubObjectClass = (!InstancesThatShouldUseOldClass || !InstancesThatShouldUseOldClass->Contains(OldSubObject)) ? OldToNewClassMap.Find(OldSubObjectClass) : nullptr)
 				{
 					SubObjectClass = *NewSubObjectClass;
 				}
@@ -3459,10 +3630,25 @@ void FBlueprintCompileReinstancer::PreCreateSubObjectsForReinstantiation_Inner(
 					}
 					else
 					{
-						NewSubObject = NewObject<UObject>(NewUObject, SubObjectClass, SubObjectName, SubObjectFlags);
+						// Making sure the template we are about to use had all its references patched up
+						UObject* Template = SubObjectClass->GetDefaultObject();
+						if (OldToNewInstanceMap)
+						{
+							FArchiveReplaceObjectRef<UObject> ReplaceInCDOAr(Template, *OldToNewInstanceMap);
+						}
+
+						NewSubObject = NewObject<UObject>(NewUObject, SubObjectClass, SubObjectName, SubObjectFlags, Template);
 					}
+
+					// Transfer external package state if necessary 
+					if (OldExternalPackage)
+					{
+						NewSubObject->SetExternalPackage(OldExternalPackage); // place new subobject in the pre-existing external package 
+						OldSubObject->SetExternalPackage(nullptr); // move old subobject outside of external package (it'll be in the transient package) so that it's doesn't cause the package to stick around
+					}
+
 					CreatedInstanceMap.Add(OldSubObject, NewSubObject);
-					PreCreateSubObjectsForReinstantiation_Inner(OldInstancedSubObjects, OldToNewClassMap, OldSubObject, NewSubObject, CreatedInstanceMap, OldToNewInstanceMap, OrderedListOfObjectToCopy);
+					PreCreateSubObjectsForReinstantiation_Inner(OldInstancedSubObjects, OldToNewClassMap, OldSubObject, NewSubObject, CreatedInstanceMap, OldToNewInstanceMap, OrderedListOfObjectToCopy, InstancesThatShouldUseOldClass);
 					if (OrderedListOfObjectToCopy)
 					{
 						// Post add for deep first order
@@ -3474,7 +3660,14 @@ void FBlueprintCompileReinstancer::PreCreateSubObjectsForReinstantiation_Inner(
 		// There might be new subobjects attached to the sub object that are particular to this instance, let's traverse it to find them out.
 		else if (UObject** NewSubObject = ContainedNewSubObjects.FindByPredicate([SubObjectName](UObject* SubObject) { return SubObject && SubObject->GetFName() == SubObjectName; }))
 		{
-			PreCreateSubObjectsForReinstantiation_Inner(OldInstancedSubObjects, OldToNewClassMap, OldSubObject, *NewSubObject, CreatedInstanceMap, OldToNewInstanceMap, OrderedListOfObjectToCopy);
+			// Transfer external package state if necessary 
+			if (OldExternalPackage)
+			{
+				(*NewSubObject)->SetExternalPackage(OldExternalPackage); // place new suboject in the pre-existing external package 
+				OldSubObject->SetExternalPackage(nullptr); // move old subobject outside of external package (it'll be in the transient package) so that it's doesn't cause the package to stick around
+			}
+
+			PreCreateSubObjectsForReinstantiation_Inner(OldInstancedSubObjects, OldToNewClassMap, OldSubObject, *NewSubObject, CreatedInstanceMap, OldToNewInstanceMap, OrderedListOfObjectToCopy, InstancesThatShouldUseOldClass);
 		}
 	}
 }
@@ -3526,8 +3719,7 @@ FBlake3Hash FBlueprintCompileReinstancer::CalculateConstructionHash(const UClass
 	// after compile they will so if we include them in the class version we'll always have to reinstance. 
 	// This can be impactful as we're frequently 'noop' reinstnacing level script actors.
 	TArray<UObject*> Objects;
-	constexpr bool bIncludeNestedObjects = false;
-	GetObjectsWithOuter(ForClass, Objects, bIncludeNestedObjects, RF_Transient, EInternalObjectFlags::Garbage );
+	GetObjectsWithOuter(ForClass, Objects, EGetObjectsFlags::None, RF_Transient, EInternalObjectFlags::Garbage );
 	Objects.SetNum(Algo::RemoveIf(Objects, [](const UObject* Obj)
 	{
 		return Obj->IsA<UFunction>();
@@ -3544,7 +3736,7 @@ FBlake3Hash FBlueprintCompileReinstancer::CalculateConstructionHash(const UClass
 	return Hash.Finalize();
 }
 
-void FBlueprintCompileReinstancer::ReinstanceWithVersioningData(const FReinstancingState& ReinstancingState)
+void FBlueprintCompileReinstancer::ReinstanceWithVersioningData(const FReinstancingState& ReinstancingState, const TSet<UObject*>* InstancesThatShouldUseOldClass)
 {
 	// if an OldToNewTemplates map has been provided, include all the instances in the replacement map
 	// this is used to make reinstancing during PIE more robust:
@@ -3573,8 +3765,8 @@ void FBlueprintCompileReinstancer::ReinstanceWithVersioningData(const FReinstanc
 		ActorReinstancingClasses, 
 		ReinstancingState);
 	RestoreClass(UnchangedClasses, ReinstancingState);
-	ReinstanceNormalObjects(NormalReinstancingClasses, ReinstancingState);
-	ReinstanceActors(ActorReinstancingClasses, ReinstancingState);
+	ReinstanceNormalObjects(NormalReinstancingClasses, ReinstancingState, InstancesThatShouldUseOldClass);
+	ReinstanceActors(ActorReinstancingClasses, ReinstancingState, InstancesThatShouldUseOldClass);
 }
 
 void FBlueprintCompileReinstancer::CategorizeClassesAndInstances(
@@ -3609,7 +3801,7 @@ void FBlueprintCompileReinstancer::CategorizeClassesAndInstances(
 		bool bUseActorReinstancing = false;
 		// if we have a script constructor we would have to check it for equivalence here
 		// but there are many obstacles to script constructors:
-		const FBlake3Hash* ConstructionVersion = ReinstancingState.ConstructionVersioningData.Find(NewClass);
+		const FBlake3Hash* ConstructionVersion = ReinstancingState.ConstructionVersioningData ? ReinstancingState.ConstructionVersioningData->Find(NewClass) : nullptr;
 		// anim blueprints have uncontrolled backpointers to CDO data and therefore instances must
 		// be reconstructed after compilation:
 		if( ConstructionVersion && 
@@ -3703,7 +3895,8 @@ void FBlueprintCompileReinstancer::RestoreClass(
 
 void FBlueprintCompileReinstancer::ReinstanceNormalObjects(
 	TMap<UClass*, UClass*>& OldToNewClassMap,
-	const FBlueprintCompileReinstancer::FReinstancingState& ReinstancingState)
+	const FBlueprintCompileReinstancer::FReinstancingState& ReinstancingState,
+	const TSet<UObject*>* InstancesThatShouldUseOldClass)
 {
 	FEditorCacheArchetypeManager& CacheManager = FEditorCacheArchetypeManager::Get();
 	TArray<UObject*> EmptyList;
@@ -3733,20 +3926,17 @@ void FBlueprintCompileReinstancer::ReinstanceNormalObjects(
 			CheckAndSaveOuterPackageToCleanList(ReinstancingState.CleanPackageList, OldObject);
 			UObject* NewUObject = nullptr;
 			ReplaceObjectHelper(
+				ReinstancingState,
 				OldObject, 
 				OldClass, 
 				NewUObject, 
 				NewClass, 
-				ReinstancingState.OldToNewInstanceMap, 
-				ReinstancingState.InOldToNewClassMap, 
-				ReinstancingState.OldToNewNameMap, 
 				OldObjIndex, 
 				EmptyList, 
-				ReinstancingState.PotentialEditorsForRefreshing, 
-				ReinstancingState.OwnersToRerunConstructionScript, 
 				&FDirectAttachChildrenAccessor::Get, 
 				bIsComponent, 
-				bArchetypesAreUpToDate);
+				bArchetypesAreUpToDate,
+				InstancesThatShouldUseOldClass);
 			UpdateObjectBeingDebugged(OldObject, NewUObject);
 			ReinstancingState.ObjectsReplaced.Add(OldObject);
 		}
@@ -3755,7 +3945,8 @@ void FBlueprintCompileReinstancer::ReinstanceNormalObjects(
 
 void FBlueprintCompileReinstancer::ReinstanceActors(
 	TMap<UClass*, UClass*>& OldToNewClassMap, 
-	const FBlueprintCompileReinstancer::FReinstancingState& ReinstancingState)
+	const FBlueprintCompileReinstancer::FReinstancingState& ReinstancingState,
+	const TSet<UObject*>* InstancesThatShouldUseOldClass)
 {
 	TArray<UObject*> EmptyList;
 	const int32 OldObjIndex = INDEX_NONE; // not needed as archetypes are up to date in this codepath
@@ -3813,20 +4004,17 @@ void FBlueprintCompileReinstancer::ReinstanceActors(
 			{
 				// Actors that are not in a level cannot be reconstructed, reinstance them as normal objects:
 				ReplaceObjectHelper(
+					ReinstancingState,
 					OldObject, 
 					OldClass,
 					NewUObject,
 					NewClass,
-					ReinstancingState.OldToNewInstanceMap,
-					ReinstancingState.InOldToNewClassMap,
-					ReinstancingState.OldToNewNameMap,
 					OldObjIndex,
 					EmptyList,
-					ReinstancingState.PotentialEditorsForRefreshing,
-					ReinstancingState.OwnersToRerunConstructionScript,
 					&FDirectAttachChildrenAccessor::Get,
 					bIsComponent,
-					bArchetypesAreUpToDate);
+					bArchetypesAreUpToDate,
+					InstancesThatShouldUseOldClass);
 			}
 			UpdateObjectBeingDebugged(OldObject, NewUObject);
 			ReinstancingState.ObjectsReplaced.Add(OldObject);
@@ -3843,11 +4031,16 @@ void FBlueprintCompileReinstancer::GetObjectsToReinstance(const UClass* OldClass
 
 void FBlueprintCompileReinstancer::UpdateObjectBeingDebugged(UObject* InOldObject, UObject* InNewObject)
 {
+	if (InOldObject == nullptr)
+	{
+		return;
+	}
+
 	if (UBlueprint* OldObjBlueprint = Cast<UBlueprint>(InOldObject->GetClass()->ClassGeneratedBy))
 	{
 		// For now, don't update the object if the outer BP assets don't match (e.g. after a reload). Otherwise, it will
 		// trigger an ensure() in SetObjectBeginDebugged(). This will be replaced with a better solution in a future release.
-		if (OldObjBlueprint == Cast<UBlueprint>(InNewObject->GetClass()->ClassGeneratedBy))
+		if (InNewObject == nullptr || OldObjBlueprint == Cast<UBlueprint>(InNewObject->GetClass()->ClassGeneratedBy))
 		{
 			// The old object may already be PendingKill, but we still want to check the current
 			// ptr value for a match. Otherwise, the selection will get cleared after every compile.

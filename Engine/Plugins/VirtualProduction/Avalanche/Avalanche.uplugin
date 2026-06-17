@@ -242,6 +242,17 @@
 			"Name": "AvalancheSceneRigEditor",
 			"Type": "Editor",
 			"LoadingPhase": "Default"
+		},
+		{
+			"Name": "AvalancheMaterial",
+			"Type": "Runtime",
+			"LoadingPhase": "Default"
+		},
+		{
+			"Name": "AvalancheFunctionalTest",
+			"Type": "DeveloperTool",
+			"LoadingPhase": "Default",
+			"TargetDenyList": [ "Server" ]
 		}
 	],
 	"Plugins": [

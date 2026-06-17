@@ -4,4 +4,4 @@
 
 #include "Logging/LogMacros.h"
 
-DECLARE_LOG_CATEGORY_EXTERN(LogNNERuntimeIREE, Log, All);
+NNERUNTIMEIREE_API DECLARE_LOG_CATEGORY_EXTERN(LogNNERuntimeIREE, Log, All);

@@ -34,7 +34,7 @@ bool FDNAUtilities::CheckCompatibility(IDNAReader* InDnaReaderA, IDNAReader* InD
 		}
 
 		bool bJointsOk = true;
-		FStringBuilderBase ResultMsg;
+		TStringBuilder<0> ResultMsg;
 
 		for (uint16 JointIndex = 0; JointIndex < JointCountA; JointIndex++)
 		{
@@ -61,7 +61,7 @@ bool FDNAUtilities::CheckCompatibility(IDNAReader* InDnaReaderA, IDNAReader* InD
 
 		if (!bJointsOk)
 		{
-			OutCompatibilityMsg = ResultMsg.ToString();
+			OutCompatibilityMsg = ResultMsg;
 			return false;
 		}
 	}
@@ -92,7 +92,7 @@ bool FDNAUtilities::CheckCompatibility(IDNAReader* InDnaReaderA, IDNAReader* InD
 			return false;
 		}
 
-		FStringBuilderBase ResultMsg;
+		TStringBuilder<0> ResultMsg;
 
 		for (uint16 MeshIndex = 0; MeshIndex < MeshCountA; MeshIndex++)
 		{
@@ -110,7 +110,7 @@ bool FDNAUtilities::CheckCompatibility(IDNAReader* InDnaReaderA, IDNAReader* InD
 
 		if (!bMeshesOk)
 		{
-			OutCompatibilityMsg = ResultMsg.ToString();
+			OutCompatibilityMsg = ResultMsg;
 			return false;
 		}
 	}

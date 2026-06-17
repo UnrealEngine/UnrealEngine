@@ -9,6 +9,8 @@
 #include "InstanceDataSceneProxy.h"
 #include "InstanceData/InstanceDataManager.h"
 #include "InstancedSkinnedMeshSceneProxyDesc.h"
+#include "Matrix3x4.h"
+#include "SkinningSceneExtensionProxy.h"
 #include "InstancedSkinnedMeshComponent.generated.h"
 
 class FPrimitiveSceneProxy;
@@ -18,6 +20,8 @@ class UTexture;
 class UAnimBank;
 struct FAnimBankRecordHandle;
 struct FPrimitiveSceneDesc;
+struct FBoneAttachmentSocket;
+class FInstancedMeshComponentBodies;
 
 USTRUCT()
 struct FSkinnedMeshInstanceData
@@ -50,8 +54,7 @@ struct FSkinnedMeshInstanceData
 	}
 };
 
-UCLASS(ClassGroup=Rendering, hidecategories=(Object,Activation,Collision,"Components|Activation",Physics), editinlinenew, meta=(BlueprintSpawnableComponent), Blueprintable, MinimalAPI)
-UE_EXPERIMENTAL(5.6, "This class is currently extremely experimental and should not be used at this time.")
+UCLASS(ClassGroup=Rendering, hidecategories=(Object,Activation,"Components|Activation"), ShowCategories=(Mobility), editinlinenew, meta=(BlueprintSpawnableComponent), Blueprintable, MinimalAPI)
 class UInstancedSkinnedMeshComponent : public USkinnedMeshComponent
 {
 	GENERATED_UCLASS_BODY()
@@ -74,6 +77,10 @@ protected:
 	*/
 	UPROPERTY(EditAnywhere, EditFixedSize, SkipSerialization, DisplayName="Custom Data", Category=Instances, AdvancedDisplay, meta=(EditFixedOrder))
 	TArray<float> InstanceCustomData;
+
+	/** Array of previous transforms. Must match the length of InstanceData. */
+	UPROPERTY(Transient)
+	TArray<FTransform3f> PerInstancePrevTransform;
 
 	/** Screen space footprint (in primary view) cutoff which dictates the far distance the instance will play back animation. 
 	 *  Using 0.0 (the default) falls back to a global threshold, a negative value disables the cutoff.
@@ -102,6 +109,21 @@ protected:
 
 	UPROPERTY()
 	bool bIsInstanceDataGPUOnly = false;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Instances)
+	bool bHasPreviousTransforms = false;
+
+	/** Forces all socket bones to be animated on the GPU so that they are always available for attachment, regardless
+     *  of whether the mesh vertices are influenced by them. When false, only bones that are actively influencing vertices
+     *  are included in the transform set and can be attached to.
+     */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Animation)
+	bool bForceAnimateSockets = false;
+
+	/** If true, this component will use GPU LOD selection. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Culling)
+	uint8 bUseGpuLodSelection : 1;
+
 
 	UPROPERTY()
 	int32 NumInstancesGPUOnly = 0;
@@ -143,6 +165,28 @@ public:
 	virtual void OnUpdateTransform(EUpdateTransformFlags UpdateTransformFlags, ETeleportType Teleport) override;
 	//~ End USceneComponent Interface
 
+	//~ Begin UPrimitiveComponent Interface
+	ENGINE_API virtual UBodySetup* GetBodySetup() override;
+	ENGINE_API virtual bool ShouldCreatePhysicsState() const override;
+	ENGINE_API virtual FBodyInstance* GetBodyInstance(FName BoneName = NAME_None, bool bGetWelded = true, int32 Index = INDEX_NONE) const override;
+	ENGINE_API virtual void RecreateInstanceBody(int32 InstanceBodyIndex) override;
+	ENGINE_API virtual bool CanEditSimulatePhysics() override;
+	ENGINE_API virtual bool LineTraceComponent(FHitResult& OutHit, const FVector Start, const FVector End, const FCollisionQueryParams& Params) override;
+	ENGINE_API virtual bool SweepComponent(FHitResult& OutHit, const FVector Start, const FVector End, const FQuat& ShapeWorldRotation, const FCollisionShape& CollisionShape, bool bTraceComplex) override;
+	ENGINE_API virtual bool OverlapComponent(const FVector& Pos, const FQuat& Rot, const FCollisionShape& CollisionShape) const override;
+	ENGINE_API virtual bool ComponentOverlapComponentImpl(UPrimitiveComponent* PrimComp, const FVector Pos, const FQuat& Quat, const FCollisionQueryParams& Params) override;
+	ENGINE_API virtual bool ComponentOverlapMultiImpl(TArray<FOverlapResult>& OutOverlaps, const UWorld* InWorld, const FVector& Pos, const FQuat& Rot, ECollisionChannel TestChannel, const FComponentQueryParams& Params, const FCollisionObjectQueryParams& ObjectQueryParams) const override;
+	ENGINE_API virtual void OnActorEnableCollisionChanged() override;
+	ENGINE_API virtual Chaos::FPhysicsObject* GetPhysicsObjectById(Chaos::FPhysicsObjectId Id) const override;
+	ENGINE_API virtual TArray<Chaos::FPhysicsObject*> GetAllPhysicsObjects() const override;
+protected:
+	ENGINE_API virtual void OnCreatePhysicsState() override;
+	ENGINE_API virtual void OnDestroyPhysicsState() override;
+	ENGINE_API virtual void OnAsyncDestroyPhysicsStateBegin_GameThread(TSet<UObject*>& OutRootedObjects) override;
+	ENGINE_API virtual bool OnAsyncDestroyPhysicsState(const UE::FTimeout& Timeout) override;
+	//~ End UPrimitiveComponent Interface
+
+public:
 	//~ Begin USkinnedMeshComponent Interface
 	virtual const Nanite::FResources* GetNaniteResources() const;
 	virtual void RefreshBoneTransforms(FActorComponentTickFunction* TickFunction = nullptr) override;
@@ -150,6 +194,7 @@ public:
 	/**
 	 * Called by the asset compilers (FAnimBankCompilingManager / FSkinnedAssetCompilingManager) when done to allow render state to be created.
 	 */
+	virtual void PreAssetCompilation();
 	virtual void PostAssetCompilation();
 
 #endif
@@ -175,8 +220,20 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Components|InstancedSkinnedMesh")
 	ENGINE_API bool SetCustomDataValue(FPrimitiveInstanceId InstanceId, int32 CustomDataIndex, float CustomDataValue);
 
+	UFUNCTION(BlueprintCallable, Category = "Components|InstancedSkinnedMesh")
+	inline bool SetCustomData(FPrimitiveInstanceId InstanceId, const TArray<float>& CustomDataFloats)
+	{
+		return SetCustomData(InstanceId, TConstArrayView<float>(CustomDataFloats));
+	}
+
 	/** Update all custom data values for specific instance, the size of the array view must match the NumCustomDataFloats. Returns True on success. */
-	ENGINE_API bool SetCustomData(FPrimitiveInstanceId InstanceId, TArrayView<const float> CustomDataFloats);
+	ENGINE_API bool SetCustomData(FPrimitiveInstanceId InstanceId, TConstArrayView<float> CustomDataFloats);
+
+	UFUNCTION(BlueprintCallable, Category = "Components|InstancedSkinnedMesh")
+	inline bool GetCustomData(FPrimitiveInstanceId InstanceId, TArray<float>& CustomDataFloats) const
+	{
+		return GetCustomData(InstanceId, TArrayView<float>(CustomDataFloats));
+	}
 
 	/** Get all custom data values for specific instance, the size of the array view must match the NumCustomDataFloats. Returns True on success. */
 	ENGINE_API bool GetCustomData(FPrimitiveInstanceId InstanceId, TArrayView<float> CustomDataFloats) const;
@@ -188,9 +245,38 @@ public:
 	/** Get the transform for the instance specified. Instance is returned in local space of this component unless bWorldSpace is set. Returns True on success. */
 	UFUNCTION(BlueprintCallable, Category = "Components|InstancedSkinnedMesh")
 	ENGINE_API bool GetInstanceTransform(FPrimitiveInstanceId InstanceId, FTransform& OutInstanceTransform, bool bWorldSpace = false) const;
+	
+	/** Get the previous transform for the instance specified. Instance is returned in local space of this component unless bWorldSpace is set. Returns True on success. */
+	UFUNCTION(BlueprintCallable, Category = "Components|InstancedSkinnedMesh")
+	ENGINE_API bool GetInstancePrevTransform(FPrimitiveInstanceId InstanceId, FTransform& OutInstanceTransform, bool bWorldSpace = false) const;
+
+	/** Update the transform for the instance specified. */
+	UFUNCTION(BlueprintCallable, Category = "Components|InstancedStaticMesh")
+	ENGINE_API bool SetInstanceTransform(FPrimitiveInstanceId InstanceId, const FTransform& InstanceTransform, bool bWorldSpace=false);
+
+	/** Update the previous transform for the instance specified. */
+	UFUNCTION(BlueprintCallable, Category = "Components|InstancedStaticMesh")
+	ENGINE_API bool SetInstancePrevTransform(FPrimitiveInstanceId InstanceId, const FTransform& InstanceTransform, bool bWorldSpace=false);
+	
+	/** Update both the current and previous transforms for the instance specified. */
+	UFUNCTION(BlueprintCallable, Category = "Components|InstancedStaticMesh")
+	ENGINE_API bool SetInstanceTransforms(FPrimitiveInstanceId InstanceId, const FTransform& InstanceTransform, const FTransform& InstancePrevTransform, bool bWorldSpace=false);
+
+	/** Enables or disables per-instance previous transforms for motion blur. Use SetInstancePrevTransform or SetInstanceTransforms to provide previous transforms. */
+	UFUNCTION(BlueprintCallable, Category = "Components|InstancedSkinnedMesh")
+	ENGINE_API void SetHasPerInstancePrevTransforms(bool bInHasPreviousTransforms);
 
 	/** Get the animation index for the instance specified. Returns True on success. */
+	UFUNCTION(BlueprintCallable, Category = "Components|InstancedSkinnedMesh")
 	ENGINE_API bool GetInstanceAnimationIndex(FPrimitiveInstanceId InstanceId, int32& OutAnimationIndex) const;
+
+	/** Set the animation index for the instance specified. Returns True on success. */
+	UFUNCTION(BlueprintCallable, Category = "Components|InstancedSkinnedMesh")
+	ENGINE_API bool SetInstanceAnimationIndex(FPrimitiveInstanceId InstanceId, int32 OutAnimationIndex);
+
+	/** Updates an instance on this component. Transform is given in local space of this component unless bWorldSpace is set. */
+	UFUNCTION(BlueprintCallable, Category = "Components|InstancedSkinnedMesh")
+	ENGINE_API bool UpdateInstance(FPrimitiveInstanceId InstanceId, const FTransform& InstanceTransform, int32 AnimationIndex, bool bWorldSpace = false);
 
 	/** Remove the instance specified. Returns True on success. */
 	UFUNCTION(BlueprintCallable, Category = "Components|InstancedSkinnedMesh")
@@ -219,11 +305,40 @@ public:
 	ENGINE_API void OptimizeInstanceData(bool bShouldRetainIdMap = false);
 
 	ENGINE_API bool IsEnabled() const;
+
+	/** Attach an instance to a parent instance's bone at a socket or bone. */
+	UFUNCTION(BlueprintCallable, Category = "Components|InstancedSkinnedMesh")
+	ENGINE_API void SetInstanceBoneAttachment(
+		FPrimitiveInstanceId InstanceId,
+		FPrimitiveInstanceId ParentInstanceId,
+		UInstancedSkinnedMeshComponent* Parent,
+		FName SocketName);
+
+	/** Detach an instance from bone attachment. */
+	UFUNCTION(BlueprintCallable, Category = "Components|InstancedSkinnedMesh")
+	ENGINE_API void ClearInstanceBoneAttachment(FPrimitiveInstanceId InstanceId);
+
+	/** Returns true if this component has any bone attachment sockets. */
+	UFUNCTION(BlueprintCallable, Category = "Components|InstancedSkinnedMesh")
+	bool HasBoneAttachmentParents() const { return BoneAttachmentSockets.Num() > 0; }
+
+	UFUNCTION(BlueprintCallable, Category = "Components|InstancedSkinnedMesh")
 	ENGINE_API int32 GetInstanceCount() const;
+
+	UFUNCTION(BlueprintCallable, Category = "Components|InstancedSkinnedMesh")
+	ENGINE_API FPrimitiveInstanceId GetInstanceId(int32 InstanceIndex) const;
+
+	UFUNCTION(BlueprintCallable, Category = "Components|InstancedSkinnedMesh")
+	ENGINE_API void SetAnimationMinScreenSize(float InAnimationMinScreenSize);
 
 	int32 GetNumCustomDataFloats() const { return NumCustomDataFloats; }
 	const TArray<float>& GetInstanceCustomData() const { return InstanceCustomData; }
 	const TArray<FSkinnedMeshInstanceData>& GetInstanceData() const { return InstanceData; }
+
+	TConstArrayView<FTransform3f> GetInstancePrevTransforms() const
+	{
+		return PerInstancePrevTransform;
+	}
 
 	int32 GetInstanceCountGPUOnly() const { return NumInstancesGPUOnly; }
 
@@ -244,6 +359,13 @@ protected:
 	/** One bit per instance if the instance is selected. */
 	TBitArray<> SelectedInstances;
 #endif
+
+	/** Don't create any collision when this bool is set */
+	UPROPERTY()
+	uint8 bDisableCollision : 1;
+
+	/** Per-instance physics bodies manager. */
+	TUniquePtr<FInstancedMeshComponentBodies> InstancePhysicsBodies;
 
 	bool bIsInstanceDataApplyCompleted = true;
 
@@ -267,6 +389,20 @@ private:
 	/** Sets up new instance data to sensible defaults, creates physics counterparts if possible. */
 	void SetupNewInstanceData(FSkinnedMeshInstanceData& InOutNewInstanceData, int32 InInstanceIndex, const FTransform3f& InInstanceTransform, int32 AnimationIndex);
 
+	/** Create all physics body instances for all instances. */
+	void CreateAllInstanceBodies();
+	/** Destroy all physics body instances. */
+	void ClearAllInstanceBodies();
+	/** Update a single instance's physics body transform. */
+	void UpdateInstanceBodyTransform(int32 InstanceIndex, const FTransform& WorldSpaceInstanceTransform, bool bTeleport);
+
+	/** Build a merged UBodySetup that aggregates collision from all bones in the physics asset. */
+	void BuildMergedBodySetup();
+
+	/** Cached merged body setup combining collision from all physics asset bones. */
+	UPROPERTY(Transient)
+	TObjectPtr<UBodySetup> MergedBodySetup;
+
 	static ENGINE_API bool ShouldForceRefPose();
 	static ENGINE_API bool ShouldUseAnimationBounds();
 
@@ -280,6 +416,36 @@ private:
 	TSharedPtr<FInstanceDataSceneProxy, ESPMode::ThreadSafe> CreateInstanceDataProxyGPUOnly() const;
 
 	FInstanceDataManager InstanceDataManager;
+
+	struct FBoneAttachmentSocketRef
+	{
+		TWeakObjectPtr<UInstancedSkinnedMeshComponent> Parent;
+		FName SocketName;
+		int32 RefCount = 0;
+		bool bNeedsResolve = false;
+
+		/** Resolved socket data, populated at acquire time or lazily on first flush. */
+		FBoneAttachmentSocket Resolved;
+	};
+
+	TSparseArray<FBoneAttachmentSocketRef> BoneAttachmentSockets;
+	TArray<FBoneAttachmentBinding> BoneAttachmentBindings;
+	TBitArray<> DirtyBoneAttachmentBindings;
+	int32 NumDirtyBoneAttachmentBindings = 0;
+
+	void FlushBoneAttachmentSockets();
+
+	int32 AcquireBoneAttachmentSocket(UInstancedSkinnedMeshComponent* Parent, FName SocketName, bool bDeferResolve = false);
+	bool ResolveBoneAttachmentSocket(FBoneAttachmentSocketRef& Socket);
+	void ReleaseBoneAttachmentSocket(int32 SocketIndex);
+
+	void MarkBoneAttachmentBindingDirty(int32 InstanceIndex);
+	void ResetBoneAttachmentDirtyState();
+
+	void SaveBoneAttachments(FArchive& Ar);
+	void LoadBoneAttachments(FArchive& Ar);
+
+	TArray<FBoneAttachmentSocket> GetBoneAttachmentSockets();
 
 	friend class FInstancedSkinnedMeshSceneProxy;
 	friend class FInstancedSkinnedMeshComponentHelper;

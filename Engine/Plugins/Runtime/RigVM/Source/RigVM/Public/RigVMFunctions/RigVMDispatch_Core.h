@@ -12,7 +12,7 @@ struct FRigVMDispatch_CoreBase : public FRigVMDispatchFactory
 };
 
 /*
- * Compares any two values and return true if they are identical
+ * Compares any two values and returns true if they are identical
  */
 USTRUCT(meta=(DisplayName = "Equals", Keywords = "Same,=="))
 struct FRigVMDispatch_CoreEquals : public FRigVMDispatch_CoreBase
@@ -29,6 +29,10 @@ public:
 	RIGVM_API virtual FName GetArgumentNameForOperandIndex(int32 InOperandIndex, int32 InTotalOperands, FRigVMRegistryHandle& InRegistry) const override;
 	RIGVM_API virtual const TArray<FRigVMTemplateArgumentInfo>& GetArgumentInfos(FRigVMRegistryHandle& InRegistry) const override;
 	RIGVM_API virtual FRigVMTemplateTypeMap OnNewArgumentType(const FName& InArgumentName, TRigVMTypeIndex InTypeIndex, FRigVMRegistryHandle& InRegistry) const override;
+
+#if WITH_EDITOR
+	RIGVM_API virtual FText GetArgumentTooltip(const FName& InArgumentName, TRigVMTypeIndex InTypeIndex) const override;
+#endif
 
 protected:
 
@@ -88,7 +92,7 @@ protected:
 };
 
 /*
- * Compares any two values and return true if they are identical
+ * Compares any two values and returns true if they are not identical
  */
 USTRUCT(meta=(DisplayName = "Not Equals", Keywords = "Different,!=,Xor"))
 struct FRigVMDispatch_CoreNotEquals : public FRigVMDispatch_CoreEquals

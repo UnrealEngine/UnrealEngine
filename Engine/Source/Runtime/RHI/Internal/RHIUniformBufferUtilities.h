@@ -7,6 +7,7 @@
 #include "Misc/App.h"
 #include "RHIDefinitions.h"
 #include "RHIResources.h"
+#include "RHIResourceCollection.h"
 
 namespace UE::RHI::Private
 {
@@ -51,6 +52,42 @@ inline void EnumerateUniformBufferResources(const FRHIUniformBuffer* RESTRICT Bu
 	}
 }
 
+#if PLATFORM_SUPPORTS_BINDLESS_RENDERING
+// Helper to call the respective setters for each FRHIResource contained inside the provided uniform buffer.
+template<typename TBinder>
+void SetAllUniformBufferResourcesForBindless(TBinder&& Binder, const FRHIUniformBuffer* Buffer)
+{
+	double CurrentTimeForTextureTimes = FAppTime::GetApproximateCurrentTime();
+
+	for (const TRefCountPtr<FRHIResource>& Resource : Buffer->GetResourceTable())
+	{
+		if (Resource)
+		{
+			const ERHIResourceType ResourceType = Resource->GetType();
+			switch (ResourceType)
+			{
+			case RRT_Texture:
+				static_cast<FRHITexture*>(Resource.GetReference())->SetLastRenderTime(CurrentTimeForTextureTimes);
+				Binder.SetTexture(static_cast<FRHITexture*>(Resource.GetReference()), 0);
+				break;
+			case RRT_ShaderResourceView:
+				Binder.SetSRV(static_cast<FRHIShaderResourceView*>(Resource.GetReference()), 0);
+				break;
+			case RRT_UnorderedAccessView:
+				Binder.SetUAV(static_cast<FRHIUnorderedAccessView*>(Resource.GetReference()), 0);
+				break;
+			case RRT_ResourceCollection:
+				Binder.SetResourceCollection(static_cast<FRHIResourceCollection*>(Resource.GetReference()), 0);
+				break;
+			case RRT_SamplerState:
+				Binder.SetSampler(static_cast<FRHISamplerState*>(Resource.GetReference()), 0);
+				break;
+			}
+		}
+	}
+}
+#endif
+
 template<typename TBinder, typename TUniformBufferArrayType, typename TBitMaskType, bool bFullyBindless = false>
 void SetUniformBufferResourcesFromTables(TBinder && Binder, FRHIShader const& Shader, TBitMaskType& DirtyUniformBuffers, TUniformBufferArrayType const& BoundUniformBuffers
                                          #if ENABLE_RHI_VALIDATION
@@ -58,7 +95,7 @@ void SetUniformBufferResourcesFromTables(TBinder && Binder, FRHIShader const& Sh
                                          #endif
                                          )
 {
-	float CurrentTimeForTextureTimes = FApp::GetCurrentTime();
+	double CurrentTimeForTextureTimes = FAppTime::GetApproximateCurrentTime();
 	FShaderResourceTable const& SRT = Shader.GetShaderResourceTable();
 
 	// Mask the dirty bits by those buffers from which the shader has bound resources.
@@ -102,7 +139,7 @@ void SetUniformBufferResourcesFromTables(TBinder && Binder, FRHIShader const& Sh
 
 		if (!Buffer)
 		{
-			UE_LOG(LogRHI, Fatal, TEXT("Shader expected a uniform buffer at slot %u but got null instead (Shader='%s' UB='%s'). Rendering code needs to set a valid uniform buffer for this slot.")
+			UE_LOGF(LogRHI, Fatal, "Shader expected a uniform buffer at slot %u but got null instead (Shader='%ls' UB='%ls'). Rendering code needs to set a valid uniform buffer for this slot."
 			       , BufferIndex
 			       , Shader.GetShaderName()
 			       , *Shader.GetUniformBufferName(BufferIndex)
@@ -122,14 +159,8 @@ void SetUniformBufferResourcesFromTables(TBinder && Binder, FRHIShader const& Sh
 			}
 
 			// This might mean you are accessing a data you haven't bound e.g. GBuffer
-			UE_LOG(LogRHI, Fatal,
-			       TEXT("Uniform buffer bound to slot %u is not what the shader expected:\n")
-			       TEXT("\tBound                : Uniform Buffer[%s] with Hash[0x%08x]\n")
-			       TEXT("\tExpected             : Uniform Buffer[%s] with Hash[0x%08x]\n")
-			       TEXT("\tShader Name          : %s\n")
-			       TEXT("\tLayout CB Size       : %d\n")
-			       TEXT("\tLayout Num Resources : %d\n")
-			       TEXT("\tResource Types       : %s\n")
+			UE_LOGF(LogRHI, Fatal,
+			       "Uniform buffer bound to slot %u is not what the shader expected:\n" "\tBound                : Uniform Buffer[%ls] with Hash[0x%08x]\n" "\tExpected             : Uniform Buffer[%ls] with Hash[0x%08x]\n" "\tShader Name          : %ls\n" "\tLayout CB Size       : %d\n" "\tLayout Num Resources : %d\n" "\tResource Types       : %ls\n"
 			       , BufferIndex
 			       , *BufferLayout.GetDebugName(), BufferLayout.GetHash()
 			       , *Shader.GetUniformBufferName(BufferIndex), SRT.ResourceTableLayoutHashes[BufferIndex]

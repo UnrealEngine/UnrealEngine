@@ -6,6 +6,8 @@ public class MetaHumanCore : ModuleRules
 {
 	public MetaHumanCore(ReadOnlyTargetRules Target) : base(Target)
 	{
+		bRequiresPlatformSDK = true;
+		
 		PublicDependencyModuleNames.AddRange(new string[]
 		{
 			"Core",

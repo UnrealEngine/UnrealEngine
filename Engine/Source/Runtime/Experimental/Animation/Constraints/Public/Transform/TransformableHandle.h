@@ -121,7 +121,10 @@ public:
 
 	/** Check for direct dependencies with InOther. */
 	virtual bool HasDirectDependencyWith(const UTransformableHandle& InOther) const PURE_VIRTUAL(HasDirectDependencyWith, return false;);
-
+	
+	/** Check for indirect dependencies with InOther. (returns false by default, override in child classes if needed) */
+	virtual bool HasIndirectDependencyWith(const UTransformableHandle& InOther) const {return false;}
+	
 	/** Look for a possible tick function that can be used as a prerequisite. */
 	virtual FTickPrerequisite GetPrimaryPrerequisite(const bool bAllowThis = true) const PURE_VIRTUAL(GetPrimaryPrerequisite, return FTickPrerequisite(););
 	

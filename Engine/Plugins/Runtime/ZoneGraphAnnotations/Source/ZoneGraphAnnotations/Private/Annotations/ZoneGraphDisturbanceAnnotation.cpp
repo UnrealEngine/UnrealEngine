@@ -164,7 +164,7 @@ void UZoneGraphDisturbanceAnnotation::CalculateEscapeGraph(FZoneGraphDataEscapeG
 	const FZoneGraphStorage* ZoneStorage = ZoneGraphSubsystem->GetZoneGraphStorage(EscapeGraph.DataHandle);
 	if (!ZoneStorage)
 	{
-		UE_LOG(LogZoneGraphAnnotations, Error, TEXT("%s: %s Could not find ZoneStorage."), ANSI_TO_TCHAR(__FUNCTION__), *GetNameSafe(this));
+		UE_LOGF(LogZoneGraphAnnotations, Error, "%ls: %ls Could not find ZoneStorage.", ANSI_TO_TCHAR(__FUNCTION__), *GetNameSafe(this));
 		return;
 	}
 

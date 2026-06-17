@@ -217,7 +217,7 @@ namespace UnrealGameSync
 				TreeNode childNode = BuildTreeViewStructure(subFolder, folderPath + subFolder.Name.ToLowerInvariant() + "/", selectFolder, depth + 1);
 				folderNode.Nodes.Add(childNode);
 
-				TreeNodeData childNodeData = (TreeNodeData)childNode.Tag;
+				TreeNodeData childNodeData = childNode.Tag as TreeNodeData ?? throw new InvalidOperationException("Missing node data");
 				folderNodeData._numFiles += childNodeData._numFiles;
 				folderNodeData._numSelectedFiles += childNodeData._numSelectedFiles;
 				folderNodeData._numEmptySelectedFiles += childNodeData._numEmptySelectedFiles;
@@ -317,23 +317,26 @@ namespace UnrealGameSync
 
 		private void TreeView_NodeMouseClick(object sender, TreeNodeMouseClickEventArgs e)
 		{
-			TreeNode node = e.Node;
+			if (e.Node is not TreeNode node)
+			{
+				return;
+			}
 			if (e.Button == System.Windows.Forms.MouseButtons.Right)
 			{
-				TreeView.SelectedNode = e.Node;
-				FolderContextMenu.Tag = e.Node;
+				TreeView.SelectedNode = node;
+				FolderContextMenu.Tag = node;
 				FolderContextMenu.Show(TreeView.PointToScreen(e.Location));
 			}
-			else if (e.X >= e.Node.Bounds.Left - 32 && e.X < e.Node.Bounds.Left - 16)
+			else if (e.X >= node.Bounds.Left - 32 && e.X < node.Bounds.Left - 16)
 			{
-				TreeNodeData nodeData = (TreeNodeData)node.Tag;
+				TreeNodeData nodeData = node.Tag as TreeNodeData ?? throw new InvalidOperationException("Missing node data");
 				SetSelected(node, (nodeData._numSelectedFiles == 0) ? SelectionType.All : SelectionType.None);
 			}
 		}
 
 		private static void SetSelected(TreeNode parentNode, SelectionType type)
 		{
-			TreeNodeData parentNodeData = (TreeNodeData)parentNode.Tag;
+			TreeNodeData parentNodeData = parentNode.Tag as TreeNodeData ?? throw new InvalidOperationException("Missing node data");
 
 			int prevNumSelectedFiles = parentNodeData._numSelectedFiles;
 			SetSelectedOnChildren(parentNode, type);
@@ -341,9 +344,9 @@ namespace UnrealGameSync
 			int deltaNumSelectedFiles = parentNodeData._numSelectedFiles - prevNumSelectedFiles;
 			if (deltaNumSelectedFiles != 0)
 			{
-				for (TreeNode nextParentNode = parentNode.Parent; nextParentNode != null; nextParentNode = nextParentNode.Parent)
+				for (TreeNode? nextParentNode = parentNode.Parent; nextParentNode != null; nextParentNode = nextParentNode.Parent)
 				{
-					TreeNodeData nextParentNodeData = (TreeNodeData)nextParentNode.Tag;
+					TreeNodeData nextParentNodeData = nextParentNode.Tag as TreeNodeData ?? throw new InvalidOperationException("Missing node data");
 					nextParentNodeData._numSelectedFiles += deltaNumSelectedFiles;
 					UpdateImage(nextParentNode);
 				}
@@ -352,7 +355,7 @@ namespace UnrealGameSync
 
 		private static void SetSelectedOnChildren(TreeNode parentNode, SelectionType type)
 		{
-			TreeNodeData parentNodeData = (TreeNodeData)parentNode.Tag;
+			TreeNodeData parentNodeData = parentNode.Tag as TreeNodeData ?? throw new InvalidOperationException("Missing node data");
 
 			int newNumSelectedFiles = 0;
 			switch (type)
@@ -390,7 +393,7 @@ namespace UnrealGameSync
 
 		private static void UpdateImage(TreeNode node)
 		{
-			TreeNodeData nodeData = (TreeNodeData)node.Tag;
+			TreeNodeData nodeData = node.Tag as TreeNodeData ?? throw new InvalidOperationException("Missing node data");
 			int imageIndex = (nodeData._folder != null) ? 0 : 3;
 			imageIndex += (nodeData._numSelectedFiles == 0) ? 0 : (nodeData._numSelectedFiles < nodeData._numFiles || (nodeData._folder != null && !nodeData._folder._emptyAfterClean)) ? 1 : 2;
 			node.ImageIndex = imageIndex;
@@ -423,7 +426,7 @@ namespace UnrealGameSync
 
 		private static void FindSelection(TreeNode node, List<FileInfo> filesToSync, List<FileInfo> filesToDelete, List<DirectoryInfo> directoriesToDelete)
 		{
-			TreeNodeData nodeData = (TreeNodeData)node.Tag;
+			TreeNodeData nodeData = node.Tag as TreeNodeData ?? throw new InvalidOperationException("Missing node data");
 			if (nodeData._file != null)
 			{
 				if (nodeData._numSelectedFiles > 0)
@@ -503,13 +506,13 @@ namespace UnrealGameSync
 		private void FolderContextMenu_OpenWithExplorer_Click(object sender, EventArgs e)
 		{
 			TreeNode node = (TreeNode)FolderContextMenu.Tag!;
-			TreeNodeData nodeData = (TreeNodeData)node.Tag;
+			TreeNodeData? nodeData = node.Tag as TreeNodeData;
 
-			if (nodeData._folder != null)
+			if (nodeData?._folder != null)
 			{
 				Process.Start("explorer.exe", String.Format("\"{0}\"", nodeData._folder._directory.FullName));
 			}
-			else if (nodeData._file != null)
+			else if (nodeData?._file != null)
 			{
 				Process.Start("explorer.exe", String.Format("\"{0}\"", nodeData._file.Directory!.FullName));
 			}

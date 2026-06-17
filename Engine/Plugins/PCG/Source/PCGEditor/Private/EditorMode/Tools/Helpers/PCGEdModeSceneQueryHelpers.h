@@ -103,6 +103,8 @@ namespace UE::PCG::EditorMode::Scene
 		const TArray<const UPrimitiveComponent*>* ComponentsToIgnore = nullptr;
 		const TArray<const UPrimitiveComponent*>* AllowedInvisibleComponents = nullptr;
 		const FPCGRaycastFilterRuleCollection* FilterRuleCollection = nullptr;
+		const FViewCameraState* CameraState = nullptr;
+		bool* bHitGroundPlanes = nullptr;
 	};
 
 	/** The resulting data from a UI ray cast hit. */
@@ -138,7 +140,8 @@ namespace UE::PCG::EditorMode::Scene
 	TOptional<FViewHitResult> ViewportRay(const FInputDeviceRay& Ray, const FViewRayParams& Params);
 
 	/** Cast a ray from the view to a plane in space. If a hit is recorded, return a condensed view-related hit result. */
-	TOptional<FViewHitResult> ViewportRayAgainstPlane(const FInputDeviceRay& Ray, const FViewRayParams& Params, const FPlane& Plane);
+	TOptional<FViewHitResult> ViewportRayAgainstPlane(const FRay& Ray, const FViewRayParams& Params, const FPlane& Plane, bool bTestAgainstWorld = true);
+	TOptional<FViewHitResult> ViewportRayAgainstPlane(const FInputDeviceRay& Ray, const FViewRayParams& Params, const FPlane& Plane, bool bTestAgainstWorld = true);
 
 	/** Cast a ray from the view to a plane parallel to the user view. If a hit is recorded, return a condensed view-related hit result. */
 	TOptional<FViewHitResult> ViewportRayAgainstCameraPlane(const FInputDeviceRay& Ray, const FViewRayParams& Params, const FViewCameraState& CameraState);

@@ -9,11 +9,7 @@
 
 #include "GeometryCollectionStaticMeshToCollectionNode.generated.h"
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_5
-namespace Dataflow = UE::Dataflow;
-#else
 namespace UE_DEPRECATED(5.5, "Use UE::Dataflow instead.") Dataflow {}
-#endif
 
 class UGeometryCollection;
 class UStaticMesh;
@@ -34,7 +30,7 @@ private:
 	TObjectPtr<UStaticMesh> StaticMesh;
 
 	/** Transform to apply to the mesh before converting it to a collection */
-	UPROPERTY(EditAnywhere, Category = "Asset", meta = (DataflowInput));
+	UPROPERTY(EditAnywhere, Category = "Asset", meta = (DataflowInput, GizmoType = "Transform"));
 	FTransform MeshTransform = FTransform::Identity;
 
 	/** Geometry collection newly created */
@@ -83,7 +79,7 @@ public:
 	TObjectPtr<UStaticMesh> StaticMesh;
 
 	/** Transform to apply to the mesh before converting it to a collection */
-	UPROPERTY(EditAnywhere, Category = "Asset", meta = (DataflowInput));
+	UPROPERTY(EditAnywhere, Category = "Asset", meta = (DataflowInput, GizmoType = "Transform"));
 	FTransform MeshTransform = FTransform::Identity;
 
 	/** Set the internal faces from material index */

@@ -208,7 +208,7 @@ void MutableToImageCore(const UE::Mutable::Private::FImage* InMutable, FImage& C
 {
 	MUTABLE_CPUPROFILER_SCOPE(MutableToImageCore);
 
-	TSharedPtr<UE::Mutable::Private::FImage> TempMutable;
+	UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FImage> TempMutable;
 
 	ERawImageFormat::Type CoreImageFormat;
 	switch (InMutable->GetFormat())
@@ -260,10 +260,10 @@ bool ImageCoreToMutable(const FCompressedImage2D& Compressed, UE::Mutable::Priva
 
 	if (Compressed.RawData.Num() != MutableView.Num())
 	{
-		UE_LOG(LogMutableCore, Error, TEXT("Buffer size mismatch when trying to convert image LOD %d, mutable size is %d and ue size is %d. Mutable is %d x %d format %d and UE is %d x %d format %d."), 
+		UE_LOGF(LogMutableCore, Error, "Buffer size mismatch when trying to convert image LOD %d, mutable size is %d and ue size is %lld. Mutable is %d x %d format %d and UE is %d x %d format %d.", 
 			LOD, MutableView.Num(), Compressed.RawData.Num(), 
-			Mutable->GetSizeX(), Mutable->GetSizeY(), Mutable->GetFormat(),
-			Compressed.SizeX, Compressed.SizeY, Compressed.PixelFormat
+			Mutable->GetSizeX(), Mutable->GetSizeY(), EnumToUnderlyingType(Mutable->GetFormat()),
+			Compressed.SizeX, Compressed.SizeY, EnumToUnderlyingType(Compressed.PixelFormat)
 			);
 
 		return false;

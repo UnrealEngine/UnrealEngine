@@ -10,13 +10,29 @@ using EpicGames.Horde.Jobs.Templates;
 namespace EpicGames.Horde.Commits
 {
 	/// <summary>
+	/// Sort order for commit queries
+	/// </summary>
+	public enum CommitSortOrder
+	{
+		/// <summary>
+		/// Newest commits first (default)
+		/// </summary>
+		Descending,
+
+		/// <summary>
+		/// Oldest commits first
+		/// </summary>
+		Ascending
+	}
+
+	/// <summary>
 	/// Represents errors that occur during commit collection operations.
 	/// This exception is thrown when operations on a <see cref="ICommitCollection"/> fail.
 	///
 	/// Serves as a wrapper for underlying VCS-specific exceptions, providing consistent errors for each VCS implementation
 	/// </summary>
 	public class CommitCollectionException(string? message, Exception? innerException) : Exception(message, innerException);
-	
+
 	/// <summary>
 	/// VCS abstraction. Provides information about commits to a particular stream.
 	/// </summary>
@@ -48,7 +64,7 @@ namespace EpicGames.Horde.Commits
 		ValueTask<CommitIdWithOrder> GetOrderedAsync(CommitId commitId, CancellationToken cancellationToken = default);
 
 		/// <summary>
-		/// Finds changes submitted to a stream, in reverse order.
+		/// Finds changes submitted to a stream.
 		/// </summary>
 		/// <param name="minCommitId">The minimum changelist number</param>
 		/// <param name="includeMinCommit">Whether to include the minimum changelist in the range of enumerated responses</param>
@@ -56,9 +72,10 @@ namespace EpicGames.Horde.Commits
 		/// <param name="includeMaxCommit">Whether to include the maximum changelist in the range of enumerated responses</param>
 		/// <param name="maxResults">Maximum number of results to return</param>
 		/// <param name="tags">Tags for the commits to return</param>
+		/// <param name="sortOrder">Sort order for results (Descending = newest first, Ascending = oldest first)</param>
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
 		/// <returns>Changelist information</returns>
-		IAsyncEnumerable<ICommit> FindAsync(CommitId? minCommitId = null, bool includeMinCommit = true, CommitId? maxCommitId = null, bool includeMaxCommit = true, int? maxResults = null, IReadOnlyList<CommitTag>? tags = null, CancellationToken cancellationToken = default);
+		IAsyncEnumerable<ICommit> FindAsync(CommitId? minCommitId = null, bool includeMinCommit = true, CommitId? maxCommitId = null, bool includeMaxCommit = true, int? maxResults = null, IReadOnlyList<CommitTag>? tags = null, CommitSortOrder sortOrder = CommitSortOrder.Descending, CancellationToken cancellationToken = default);
 
 		/// <summary>
 		/// Subscribes to changes from this commit source
@@ -110,7 +127,7 @@ namespace EpicGames.Horde.Commits
 		/// <returns>The last code change</returns>
 		public static async ValueTask<ICommit?> GetLastCodeChangeAsync(this ICommitCollection commitCollection, CommitId? maxCommitId, CancellationToken cancellationToken = default)
 		{
-			return await commitCollection.FindAsync(minCommitId: null, maxCommitId: maxCommitId, maxResults: 1, tags: new[] { CommitTag.Code }, cancellationToken: cancellationToken).FirstOrDefaultAsync(cancellationToken);
+			return await commitCollection.FindAsync(minCommitId: null, maxCommitId: maxCommitId, maxResults: 1, tags: [CommitTag.Code], cancellationToken: cancellationToken).FirstOrDefaultAsync(cancellationToken);
 		}
 
 		/// <summary>

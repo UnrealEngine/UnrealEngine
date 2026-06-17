@@ -30,31 +30,50 @@ static FAutoConsoleVariableRef CVar_IasHttpErrorHighWater(
 
 struct FBitWindow
 {
-	void Reset()
+	FBitWindow()
 	{
-		Reset(Bits.Num());
+		Init(GIasHttpErrorSampleCount);
 	}
 
-	void Reset(uint32 Count)
+	~FBitWindow() = default;
+
+	void Reset()
 	{
-		Count = FMath::RoundUpToPowerOfTwo(Count);
-		Bits.Init(false, Count);
-		Counter = 0;
-		Mask = Count - 1;
+		Init(Bits.Num());
 	}
 
 	void Add(bool bValue)
 	{
-		const uint32 Idx = Counter++ & Mask;
-		Bits[Idx] = bValue;
+		if (!Bits.IsEmpty())
+		{
+			const uint32 Idx = Counter++ & Mask;
+			Bits[Idx] = bValue;
+		}
 	}
 
 	float AvgSetBits() const
 	{
+		if (Bits.IsEmpty())
+		{
+			return 0.0f;
+		}
+
 		return float(Bits.CountSetBits()) / float(Bits.Num());
 	}
 
 private:
+
+	void Init(uint32 Count)
+	{
+		if (Count > 0)
+		{
+			Count = FMath::RoundUpToPowerOfTwo(Count);
+			Bits.Init(false, Count);
+			Counter = 0;
+			Mask = Count - 1;
+		}
+	}
+
 	TBitArray<> Bits;
 	uint32 Counter = 0;
 	uint32 Mask = 0;
@@ -78,7 +97,7 @@ struct FIASHostGroup::FImpl
 	void Reset(FOnDemandHostGroup&& InHostGroup)
 	{
 		HostGroup = MoveTemp(InHostGroup);
-		HttpErrorHistory.Reset(GIasHttpErrorSampleCount);
+		HttpErrorHistory.Reset();
 		bHttpEnabled = true;
 	}
 
@@ -99,7 +118,7 @@ TIoStatusOr<FIASHostGroup> FIASHostGroup::Create(FName Name, TConstArrayView<FAn
 	}
 
 	FIASHostGroup HostGroup(Name, Result.ConsumeValueOrDie());
-	HostGroup.Impl->HttpErrorHistory.Reset(GIasHttpErrorSampleCount);
+	HostGroup.Impl->HttpErrorHistory.Reset();
 
 	return HostGroup;
 }
@@ -114,7 +133,7 @@ TIoStatusOr<FIASHostGroup> FIASHostGroup::Create(FName Name, TConstArrayView<FSt
 	}
 
 	FIASHostGroup HostGroup(Name, Result.ConsumeValueOrDie());
-	HostGroup.Impl->HttpErrorHistory.Reset(GIasHttpErrorSampleCount);
+	HostGroup.Impl->HttpErrorHistory.Reset();
 
 	return HostGroup;
 }
@@ -206,20 +225,35 @@ void FIASHostGroup::Connect(int32 HostIndex)
 	SetPrimaryHost(HostIndex);
 }
 
-void FIASHostGroup::Disconnect()
+bool FIASHostGroup::Disconnect()
 {
+	// Never disconnect when the registered test URL is empty
+	if (Impl->TestPath.IsEmpty())
+	{
+		Impl->HttpErrorHistory.Reset();
+		return false;
+	}
+
 	Impl->bHttpEnabled = false;
 	Impl->HttpErrorHistory.Reset();
 
 	SetPrimaryHost(INDEX_NONE);
 
 	FHostGroupManager::Get().OnHostGroupDisconncted().Broadcast();
+
+	return true;
 }
 
-FIASHostGroup::EReconnectionResult FIASHostGroup::AttemptReconnection(uint32 TimeoutMs, std::atomic_bool& CancellationToken)
+FIASHostGroup::EReconnectionResult FIASHostGroup::AttemptReconnection(bool bForce, uint32 TimeoutMs, std::atomic_bool& CancellationToken)
 {
-	if (!IsConnected())
+	if (!IsConnected() || bForce)
 	{
+		if (Impl->TestPath.IsEmpty())
+		{
+			Connect(0);
+			return EReconnectionResult::Reconnected;
+		}
+
 		UE_LOGFMT(LogIas, Log, "[{HostName}] Trying to reconnect to any available endpoint...", GetName());
 
 		if (const int32 Idx = ConnectionTest(GetHostUrls(), Impl->TestPath, TimeoutMs, CancellationToken); Idx != INDEX_NONE)
@@ -263,16 +297,17 @@ bool FIASHostGroup::OnFailedResponse()
 	const float Average = Impl->HttpErrorHistory.AvgSetBits();
 	const bool bAboveHighWaterMark = Average > GIasHttpErrorHighWater;
 
-	UE_LOG(LogIas, Verbose, TEXT("[%s] %.2f%% the last %d HTTP requests failed"), *Impl->Name.ToString(),  Average * 100.0f, GIasHttpErrorSampleCount);
+	UE_LOGF(LogIas, Verbose, "[%ls] %.2f%% the last %d HTTP requests failed", *Impl->Name.ToString(),  Average * 100.0f, GIasHttpErrorSampleCount);
 
 	if (bAboveHighWaterMark && IsConnected())
 	{
-		Disconnect();
+		if (Disconnect())
+		{
+			UE_LOGF(LogIas, Warning, "[%ls] Host group disabled due to high water mark of %.2f of the last %d requests reached",
+				*Impl->Name.ToString(), GIasHttpErrorHighWater * 100.0f, GIasHttpErrorSampleCount);
 
-		UE_LOG(LogIas, Warning, TEXT("[%s] Host group disabled due to high water mark of %.2f of the last %d requests reached"),
-			*Impl->Name.ToString(), GIasHttpErrorHighWater * 100.0f, GIasHttpErrorSampleCount);
-
-		return true;
+			return true;
+		}
 	}
 
 	return false;
@@ -286,6 +321,14 @@ const FOnDemandHostGroup& FIASHostGroup::GetUnderlyingHostGroup() const
 void FIASHostGroup::SetPrimaryHost(int32 Index) const
 {
 	Impl->HostGroup.SetPrimaryHost(Index);
+}
+
+void FIASHostGroup::TrySetTestPath(FAnsiStringView TestPath)
+{
+	if (Impl->TestPath.IsEmpty())
+	{
+		Impl->TestPath = TestPath;
+	}
 }
 
 FAnsiStringView FIASHostGroup::GetPrimaryHostUrl() const
@@ -353,6 +396,42 @@ FIASHostGroup FHostGroupManager::Find(FName Name)
 	}
 }
 
+void FHostGroupManager::TrySetTestPath(FName Name, FAnsiStringView TestPath)
+{
+	UE::TWriteScopeLock _(Mutex);
+
+	FIASHostGroup* Found = HostGroups.FindByPredicate([Name](const FIASHostGroup& Hg)
+	{
+		return Hg.GetName() == Name;
+	});
+
+	if (Found != nullptr)
+	{
+		Found->TrySetTestPath(TestPath);
+	}
+}
+
+bool FHostGroupManager::ResolveInitialConnection(uint32 TimeoutMs, std::atomic_bool& CancellationToken)
+{
+	UE::TReadScopeLock _(Mutex);
+	if (!HostGroups.IsEmpty())
+	{
+		for (FIASHostGroup& HostGroup : HostGroups)
+		{
+			if (HostGroup.AttemptReconnection(true, TimeoutMs, CancellationToken) == FIASHostGroup::EReconnectionResult::Reconnected)
+			{
+				FOnDemandIoBackendStats::Get()->OnHttpConnected();
+			}
+		}
+
+		return true;
+	}
+	else
+	{
+		return false;
+	}
+}
+
 void FHostGroupManager::ForEachHostGroup(TFunctionRef<void(const FIASHostGroup&)> Callback) const
 {
 	UE::TReadScopeLock _(Mutex);
@@ -371,7 +450,7 @@ void FHostGroupManager::Tick(uint32 TimeoutMs, std::atomic_bool& CancellationTok
 
 	for (FIASHostGroup& HostGroup : HostGroups)
 	{
-		if (HostGroup.AttemptReconnection(TimeoutMs, CancellationToken) == FIASHostGroup::EReconnectionResult::Reconnected)
+		if (HostGroup.AttemptReconnection(false, TimeoutMs, CancellationToken) == FIASHostGroup::EReconnectionResult::Reconnected)
 		{
 			FOnDemandIoBackendStats::Get()->OnHttpConnected(); // TODO: Try to avoid singleton access somehow
 		}

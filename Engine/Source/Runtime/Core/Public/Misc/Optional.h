@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "AutoRTFM/ReturnFromOpenMode.h"
 #include "CoreTypes.h"
 #include "Misc/AssertionMacros.h"
 #include "Misc/IntrusiveUnsetOptionalState.h"
@@ -36,87 +37,6 @@ namespace UE::Core::Private
 			}
 		}
 	};
-
-#if !PLATFORM_COMPILER_SUPPORTS_CONSTRAINED_DESTRUCTORS
-	// These base types are necessary for trivial destruction on compilers that don't yet support use of
-	// constraints to select an explicitly defaulted trivial destructor.
-	// Once such compilers are no longer supported, all (!PLATFORM_COMPILER_SUPPORTS_CONSTRAINED_DESTRUCTORS)
-	// code in this file can be deleted.
-	template <typename OptionalType, bool bIsTriviallyDestructible = std::is_trivially_destructible_v<OptionalType>>
-	struct TOptionalBase 
-	{
-		union
-		{
-			OptionalType TypedValue;
-		};
-		// Set flag takes up no space if bIsUsingIntrusiveUnsetState
-		static constexpr bool bUsingIntrusiveUnsetState = HasIntrusiveUnsetOptionalState<OptionalType>();
-		UE_NO_UNIQUE_ADDRESS std::conditional_t<bUsingIntrusiveUnsetState, FEmpty, bool> bIsSet = {};
-	
-		constexpr TOptionalBase()
-		{
-		}
-
-		template<typename... ArgTypes>
-		constexpr TOptionalBase(EInPlace, ArgTypes&&... InArgs)
-			: TypedValue(Forward<ArgTypes>(InArgs)...)
-		{
-		}
-
-		// Explicitly constexpr destructor for trivially destructible OptionalType
-		constexpr ~TOptionalBase() = default;
-
-		[[nodiscard]] constexpr bool IsSet() const
-		{
-			return FOptional::IsSet(this);
-		}
-
-		UE_FORCEINLINE_HINT constexpr void DestroyValue()
-		{
-			// Type is known to be trivially destructible
-		}
-	};
-
-	template <typename OptionalType>
-	struct TOptionalBase<OptionalType, false> 
-	{
-		union
-		{
-			OptionalType TypedValue;
-		};
-		// Set flag takes up no space if bIsUsingIntrusiveUnsetState
-		static constexpr bool bUsingIntrusiveUnsetState = HasIntrusiveUnsetOptionalState<OptionalType>();
-		UE_NO_UNIQUE_ADDRESS std::conditional_t<bUsingIntrusiveUnsetState, FEmpty, bool> bIsSet = {};
-
-		constexpr TOptionalBase()
-		{
-		}
-
-		template<typename... ArgTypes>
-		constexpr TOptionalBase(EInPlace, ArgTypes&&... InArgs)
-			: TypedValue(Forward<ArgTypes>(InArgs)...)
-		{
-		}
-
-		constexpr ~TOptionalBase()
-		{
-			if (IsSet())
-			{
-				DestroyValue();
-			}
-		}
-
-		[[nodiscard]] constexpr bool IsSet() const
-		{
-			return FOptional::IsSet(this);
-		}
-
-		UE_FORCEINLINE_HINT constexpr void DestroyValue()
-		{
-			DestructItem(std::addressof(this->TypedValue));
-		}
-	};
-#endif
 }
 
 /**
@@ -125,21 +45,22 @@ namespace UE::Core::Private
  */
 template<typename OptionalType>
 struct TOptional
-#if !PLATFORM_COMPILER_SUPPORTS_CONSTRAINED_DESTRUCTORS
-    : private UE::Core::Private::TOptionalBase<OptionalType>
-#endif
 {
 private:
-#if !PLATFORM_COMPILER_SUPPORTS_CONSTRAINED_DESTRUCTORS
-    using Super = UE::Core::Private::TOptionalBase<OptionalType>;
-#endif
-
 	using FOptional = UE::Core::Private::FOptional;
 	friend FOptional;
 	static constexpr bool bUsingIntrusiveUnsetState = HasIntrusiveUnsetOptionalState<OptionalType>();
 
 public:
 	using ElementType = OptionalType;
+
+#if UE_AUTORTFM
+	// TOptional can be returned from AutoRTFM::Open() via a copy-construction in the closed,
+	// so long as the inner type also supports copy-construction in the closed.
+	static constexpr AutoRTFM::EReturnFromOpenMode AutoRTFMReturnFromOpenMode =
+		(AutoRTFM::ReturnFromOpenModeFor<OptionalType> == AutoRTFM::EReturnFromOpenMode::CopyConstructInClosed) ?
+		AutoRTFM::EReturnFromOpenMode::CopyConstructInClosed : AutoRTFM::EReturnFromOpenMode::Unsupported;
+#endif
 
 	/** Construct an OptionalType with a valid value. */
 	[[nodiscard]] constexpr TOptional(const OptionalType& InValue)
@@ -151,12 +72,9 @@ public:
 	{
 	}
 	template <typename... ArgTypes>
+		requires (std::is_constructible_v<OptionalType, ArgTypes...>)
 	[[nodiscard]] explicit constexpr TOptional(EInPlace, ArgTypes&&... Args)
-#if PLATFORM_COMPILER_SUPPORTS_CONSTRAINED_DESTRUCTORS
 		: TypedValue(Forward<ArgTypes>(Args)...)
-#else
-		: Super(InPlace, Forward<ArgTypes>(Args)...)
-#endif
 	{
 		// If this fails to compile when trying to call TOptional(EInPlace, ...) with a non-public constructor,
 		// do not make TOptional a friend.
@@ -198,20 +116,16 @@ public:
 
 	/** Construct an OptionalType intrusively with no value; i.e. unset */
 	[[nodiscard]] constexpr TOptional() requires bUsingIntrusiveUnsetState
-#if PLATFORM_COMPILER_SUPPORTS_CONSTRAINED_DESTRUCTORS
 		: TypedValue(FIntrusiveUnsetOptionalState{})
-#else
-		: Super(InPlace, FIntrusiveUnsetOptionalState{})
-#endif
 	{
 	}
 
 	/** Construct an OptionalType with no value; i.e. unset */
 	[[nodiscard]] constexpr TOptional() requires (!bUsingIntrusiveUnsetState)
+		: UnsetValue()
 	{
 	}
 
-#if PLATFORM_COMPILER_SUPPORTS_CONSTRAINED_DESTRUCTORS
 	constexpr ~TOptional() requires std::is_trivially_destructible_v<OptionalType> = default;
 	constexpr ~TOptional() requires (!std::is_trivially_destructible_v<OptionalType>)
 	{
@@ -221,12 +135,10 @@ public:
 			DestroyValue();
 		}
 	}
-#else
-	constexpr ~TOptional() = default; // Defer to base type to handle trivial/non-trivial destructor
-#endif
 
 	/** Copy/Move construction */
 	[[nodiscard]] TOptional(const TOptional& Other)
+		requires (std::is_copy_constructible_v<OptionalType> && !std::is_trivially_copy_constructible_v<OptionalType>)
 		: TOptional()
 	{
 		bool bLocalIsSet = Other.IsSet();
@@ -240,7 +152,11 @@ public:
 		}
 		// Default constructor initialized unset intrusive optional if necessary
 	}
+	[[nodiscard]] TOptional(const TOptional& Other) requires (std::is_copy_constructible_v<OptionalType> && std::is_trivially_copy_constructible_v<OptionalType>) = default;
+	[[nodiscard]] TOptional(const TOptional& Other) requires (!std::is_copy_constructible_v<OptionalType>) = delete;
+
 	[[nodiscard]] TOptional(TOptional&& Other)
+		requires (std::is_move_constructible_v<OptionalType> && !std::is_trivially_move_constructible_v<OptionalType>)
 		: TOptional()
 	{
 		bool bLocalIsSet = Other.IsSet();
@@ -254,8 +170,13 @@ public:
 		}
 		// Default constructor initialized unset intrusive optional if necessary
 	}
+	[[nodiscard]] TOptional(TOptional&& Other) requires (std::is_move_constructible_v<OptionalType> && std::is_trivially_move_constructible_v<OptionalType>) = default;
+	[[nodiscard]] TOptional(TOptional&& Other) requires (!std::is_move_constructible_v<OptionalType>) = delete;
 
 	TOptional& operator=(const TOptional& Other)
+		// Use is_constructible traits instead of is_assignable, because it uses Emplace, which always uses construction.
+		// If trivially copy constructible but not trivially copy assignable, handle this here too, so we don't accidentally copy assign.
+		requires (std::is_copy_constructible_v<OptionalType> && (!std::is_trivially_copy_constructible_v<OptionalType> || !std::is_trivially_copy_assignable_v<OptionalType>))
 	{
 		if (&Other != this)
 		{
@@ -270,7 +191,13 @@ public:
 		}
 		return *this;
 	}
+	TOptional& operator=(const TOptional& Other) requires (std::is_copy_assignable_v<OptionalType> && std::is_trivially_copy_constructible_v<OptionalType> && std::is_trivially_copy_assignable_v<OptionalType>) = default;
+	TOptional& operator=(const TOptional& Other) requires (!std::is_copy_constructible_v<OptionalType>) = delete;
+
 	TOptional& operator=(TOptional&& Other)
+		// Use is_constructible traits instead of is_assignable, because it uses Emplace, which always uses construction.
+		// If trivially move constructible but not trivially move assignable, handle this here too, so we don't accidentally move assign.
+		requires (std::is_move_constructible_v<OptionalType> && (!std::is_trivially_move_constructible_v<OptionalType> || !std::is_trivially_move_assignable_v<OptionalType>))
 	{
 		if (&Other != this)
 		{
@@ -285,6 +212,8 @@ public:
 		}
 		return *this;
 	}
+	TOptional& operator=(TOptional&& Other) requires (std::is_move_assignable_v<OptionalType> && std::is_trivially_move_constructible_v<OptionalType> && std::is_trivially_move_assignable_v<OptionalType>) = default;
+	TOptional& operator=(TOptional&& Other) requires (!std::is_move_constructible_v<OptionalType>) = delete;
 
 	TOptional& operator=(const OptionalType& InValue)
 	{
@@ -314,12 +243,14 @@ public:
 			}
 			else
 			{
+				this->UnsetValue = {};
 				this->bIsSet = false;
 			}
 		}
 	}
 
 	template <typename... ArgsType>
+		requires (std::is_constructible_v<OptionalType, ArgsType...>)
 	OptionalType& Emplace(ArgsType&&... Args)
 	{
 		// Destroy the member in-place before replacing it - a bit nasty, but it'll work since we don't support exceptions
@@ -425,14 +356,10 @@ public:
 	}
 
 	/** @return true when the value is meaningful; false if calling GetValue() is undefined. */
-#if PLATFORM_COMPILER_SUPPORTS_CONSTRAINED_DESTRUCTORS
 	[[nodiscard]] constexpr bool IsSet() const
 	{
 		return FOptional::IsSet(this);
 	}
-#else
-	using Super::IsSet;
-#endif
 
 	[[nodiscard]] UE_FORCEINLINE_HINT explicit constexpr operator bool() const
 	{
@@ -440,14 +367,18 @@ public:
 	}
 
 	/** @return The optional value; undefined when IsSet() returns false. */
-	[[nodiscard]] constexpr OptionalType& GetValue()
+	[[nodiscard]] constexpr OptionalType& GetValue() &
 	{
 		checkf(IsSet(), TEXT("It is an error to call GetValue() on an unset TOptional. Please either check IsSet() or use Get(DefaultValue) instead."));
 		return this->TypedValue;
 	}
-	[[nodiscard]] UE_FORCEINLINE_HINT constexpr const OptionalType& GetValue() const
+	[[nodiscard]] UE_FORCEINLINE_HINT constexpr const OptionalType& GetValue() const&
 	{
 		return const_cast<TOptional*>(this)->GetValue();
+	}
+	[[nodiscard]] UE_FORCEINLINE_HINT constexpr OptionalType&& GetValue() &&
+	{
+		return MoveTempIfPossible(GetValue());
 	}
 
 	[[nodiscard]] constexpr OptionalType* operator->()
@@ -459,13 +390,17 @@ public:
 		return const_cast<TOptional*>(this)->operator->();
 	}
 
-	[[nodiscard]] constexpr OptionalType& operator*()
+	[[nodiscard]] constexpr OptionalType& operator*() &
 	{
 		return GetValue();
 	}
-	[[nodiscard]] UE_FORCEINLINE_HINT constexpr const OptionalType& operator*() const
+	[[nodiscard]] UE_FORCEINLINE_HINT constexpr const OptionalType& operator*() const&
 	{
 		return const_cast<TOptional*>(this)->operator*();
+	}
+	[[nodiscard]] UE_FORCEINLINE_HINT constexpr OptionalType&& operator*() &&
+	{
+		return MoveTempIfPossible(operator*());
 	}
 
 	/** @return The optional value when set; DefaultValue otherwise. */
@@ -488,24 +423,29 @@ private:
 	/** 
 	 * Destroys the value, must only be called if the value is set, and callers must then mark the value unset or construct a new value in place. 
 	 */
-#if PLATFORM_COMPILER_SUPPORTS_CONSTRAINED_DESTRUCTORS
 	UE_FORCEINLINE_HINT constexpr void DestroyValue()
 	{
 		DestructItem(std::addressof(this->TypedValue));
 	}
-#else
-	using Super::DestroyValue;
-#endif
+
+	// This dummy type exists to prevent the OptionalType from being constructed when
+	// the union needs to be constructed, when in constexpr contexts, the union needs
+	// to be constructed to something.
+	struct FUnsetType
+	{
+		[[nodiscard]] UE_REWRITE constexpr FUnsetType()
+		{
+		}
+	};
 
 	// If we can have an explicitly conditional trivial destructor, we can declare our members inline and avoid the base class
-#if PLATFORM_COMPILER_SUPPORTS_CONSTRAINED_DESTRUCTORS
 	union
 	{
+		FUnsetType UnsetValue;
 		OptionalType TypedValue;
 	};
 	// Set flag takes up no space if bIsUsingIntrusiveUnsetState, otherwise is zero-initialized to false
 	UE_NO_UNIQUE_ADDRESS std::conditional_t<bUsingIntrusiveUnsetState, UE::Core::Private::FEmpty, bool> bIsSet = {};
-#endif
 };
 
 template<typename OptionalType>

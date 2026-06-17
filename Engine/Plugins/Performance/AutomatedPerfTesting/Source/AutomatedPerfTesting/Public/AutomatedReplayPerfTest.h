@@ -33,9 +33,6 @@ public:
 	UPROPERTY(Config, EditAnywhere, BlueprintReadWrite, Category = "Replay Perf Test", meta = (FilePathFilter = "replay", RelativeToGameDir))
 	TArray<FFilePath>				ReplaysToTest;
 
-	UPROPERTY(Config, EditAnywhere, BlueprintReadWrite, Category = "Replay Perf Test")
-	EAutomatedPerfTestCSVOutputMode CSVOutputMode;
-
 	/* Get replay path from given replay name */
 	UFUNCTION(BlueprintCallable, Category = "Replay Perf Test")
 	UE_API bool GetReplayPathFromName(FName TestName, FString& FoundReplay) const;
@@ -51,13 +48,12 @@ class UAutomatedReplayPerfTest : public UAutomatedPerfTestControllerBase
 
 public:
 	// ~Begin UAutomatedPerfTestControllerBase Interface
-	UE_API virtual FString GetTestID() override;
+	UE_API virtual FString GetPerfTestTypeID() const override;
 	UE_API virtual void SetupTest() override;
 
 	UFUNCTION()
 	UE_API virtual void RunTest() override;
 	UE_API virtual void TeardownTest(bool bExitAfterTeardown = true) override;
-	UE_API virtual void Exit() override;
 
 protected:
 	UE_API virtual void OnInit() override;

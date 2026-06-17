@@ -1,7 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Graph/Nodes/MovieGraphDeferredPanoramicPassNode.h"
+
+#include "Graph/DeferredLayerWarmUpHelpers.h"
+#include "Graph/MovieGraphDataTypes.h"
 #include "Graph/Renderers/MovieGraphDeferredPanoramicPass.h"
+#include "Graph/Renderers/MovieGraphImagePassBase.h"
 #include "MoviePipelineTelemetry.h"
 #include "MoviePipelineUtils.h"
 
@@ -22,6 +26,71 @@ UMovieGraphDeferredPanoramicNode::UMovieGraphDeferredPanoramicNode()
 	, ViewModeIndex(VMI_Lit)
 {
 	RendererName = TEXT("DeferredPanoramic");
+}
+
+// Out-of-line so the TMap<..., TUniquePtr<FLumenCvarCache>> destructor can see the complete type.
+UMovieGraphDeferredPanoramicNode::~UMovieGraphDeferredPanoramicNode() = default;
+
+void UMovieGraphDeferredPanoramicNode::RenderImpl(
+	const FMovieGraphTraversalContext& InFrameTraversalContext,
+	const FMovieGraphTimeStepData& InTimeData)
+{
+	// Shared across every PreLayerRender call in this loop so RenderedFrameNumber accumulates
+	// monotonically across all layers' warm-up renders.
+	CurrentWarmUpTimeStepData = InTimeData;
+	CurrentWarmUpTimeStepData.bDiscardOutput = true;
+	CurrentWarmUpTimeStepData.bRequiresAccumulator = false;
+
+	Super::RenderImpl(InFrameTraversalContext, InTimeData);
+}
+
+void UMovieGraphDeferredPanoramicNode::PreLayerRender(
+	const TUniquePtr<UE::MovieGraph::Rendering::FMovieGraphImagePassBase>& InInstance,
+	const FMovieGraphTraversalContext& InFrameTraversalContext,
+	const FMovieGraphTimeStepData& InTimeData)
+{
+	// Shot warm-up frames shouldn't run layer warm-ups (it's unnecessary).
+	const bool bIsShotWarmUpFrame = InTimeData.ShotOutputFrameNumber < 0;
+	if (bIsShotWarmUpFrame)
+	{
+		return;
+	}
+
+	const int32 EffectiveLayerWarmUpFrames = UE::MovieGraph::Private::ResolveEffectiveLayerWarmUpFrames(
+		InFrameTraversalContext.Time.EvaluatedConfig, InInstance->GetBranchName());
+
+	TUniquePtr<UE::MovieGraph::Private::FLumenCvarCache> LumenCvarCache = MakeUnique<UE::MovieGraph::Private::FLumenCvarCache>();
+
+	if (EffectiveLayerWarmUpFrames > 0)
+	{
+		// The cvars must remain active through both the warm-up frames AND the actual render frame
+		// so Lumen's converged state is what the final render captures. PostLayerRender restores them.
+		LumenCvarCache->StoreAndOverride();
+
+		// CurrentWarmUpTimeStepData is a member accumulated across every PreLayerRender call within
+		// this RenderImpl invocation. See RenderImpl for why the monotonic RenderedFrameNumber matters.
+		UE::MovieGraph::Private::PerformLayerWarmUps(
+			InInstance->GetRenderer()->GetWorld(),
+			EffectiveLayerWarmUpFrames,
+			CurrentWarmUpTimeStepData,
+			InFrameTraversalContext,
+			*InInstance,
+			*LumenCvarCache);
+	}
+
+	ActiveLayerCaches.Add(InInstance.Get(), MoveTemp(LumenCvarCache));
+}
+
+void UMovieGraphDeferredPanoramicNode::PostLayerRender(
+	const TUniquePtr<UE::MovieGraph::Rendering::FMovieGraphImagePassBase>& InInstance,
+	const FMovieGraphTraversalContext& /*InFrameTraversalContext*/,
+	const FMovieGraphTimeStepData& /*InTimeData*/)
+{
+	if (TUniquePtr<UE::MovieGraph::Private::FLumenCvarCache>* Cache = ActiveLayerCaches.Find(InInstance.Get()))
+	{
+		(*Cache)->Restore();
+		ActiveLayerCaches.Remove(InInstance.Get());
+	}
 }
 
 void UMovieGraphDeferredPanoramicNode::GetFormatResolveArgs(FMovieGraphResolveArgs& OutMergedFormatArgs, const FMovieGraphRenderDataIdentifier& InRenderDataIdentifier) const
@@ -78,7 +147,10 @@ FSlateIcon UMovieGraphDeferredPanoramicNode::GetIconAndTint(FLinearColor& OutCol
 
 void UMovieGraphDeferredPanoramicNode::UpdateTelemetry(FMoviePipelineShotRenderTelemetry* InTelemetry) const
 {
+	Super::UpdateTelemetry(InTelemetry);
+
 	InTelemetry->bUsesPanoramic = true;
+	InTelemetry->AntiAliasingType = UEnum::GetValueAsString(UE::MovieRenderPipeline::GetEffectiveAntiAliasingMethod(bOverride_AntiAliasingMethod, AntiAliasingMethod));
 }
 
 TUniquePtr<UE::MovieGraph::Rendering::FMovieGraphImagePassBase> UMovieGraphDeferredPanoramicNode::CreateInstance() const

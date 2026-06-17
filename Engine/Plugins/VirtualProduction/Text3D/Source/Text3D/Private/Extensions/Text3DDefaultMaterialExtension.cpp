@@ -297,7 +297,7 @@ EText3DExtensionResult UText3DDefaultMaterialExtension::PreRendererUpdate(const 
 
 		if (!DynFrontMaterial || !DynBackMaterial || !DynExtrudeMaterial || !DynBevelMaterial)
 		{
-			UE_LOG(LogText3D, Error, TEXT("Failed to retrieve dynamic material in Text3D material extension"))
+			UE_LOGF(LogText3D, Error, "Failed to retrieve dynamic material in Text3D material extension")
 			return EText3DExtensionResult::Failed;
 		}
 
@@ -375,7 +375,7 @@ EText3DExtensionResult UText3DDefaultMaterialExtension::PreRendererUpdate(const 
 
 		if (!StyleExtension)
 		{
-			UE_LOG(LogText3D, Warning, TEXT("Invalid style extension retrieved in material extension, cannot proceed."))
+			UE_LOGF(LogText3D, Warning, "Invalid style extension retrieved in material extension, cannot proceed.")
 			return EText3DExtensionResult::Failed;
 		}
 
@@ -479,16 +479,12 @@ UMaterialInterface* UText3DDefaultMaterialExtension::GetMaterial(const UE::Text3
 	{
 	case EText3DGroupType::Front:
 		return FrontMaterial;
-		break;
 	case EText3DGroupType::Bevel:
 		return BevelMaterial;
-		break;
 	case EText3DGroupType::Extrude:
 		return ExtrudeMaterial;
-		break;
 	case EText3DGroupType::Back:
 		return BackMaterial;
-		break;
 	default:
 		return nullptr;
 	}
@@ -521,14 +517,17 @@ UMaterialInstanceDynamic* UText3DDefaultMaterialExtension::FindOrAdd(EText3DGrou
 	const FText3DMaterialKey MaterialKey(BlendMode, bIsUnlit);
 	UMaterial* ParentMaterial = Text3DSettings->GetBaseMaterial(MaterialKey);
 
-	FMaterialParameters Parameters;
-	Parameters.Group = InGroup;
-	Parameters.Tag = InTag;
-	if (UMaterialInstanceDynamic* DynMat = Cast<UMaterialInstanceDynamic>(GetMaterial(Parameters)))
+	if (Style != EText3DMaterialStyle::Solid)
 	{
-		if (DynMat->GetBaseMaterial() == ParentMaterial)
+		FMaterialParameters Parameters;
+		Parameters.Group = InGroup;
+		Parameters.Tag = InTag;
+		if (UMaterialInstanceDynamic* DynMat = Cast<UMaterialInstanceDynamic>(GetMaterial(Parameters)))
 		{
-			return DynMat;
+			if (DynMat->GetBaseMaterial() == ParentMaterial)
+			{
+				return DynMat;
+			}
 		}
 	}
 
@@ -611,6 +610,35 @@ void UText3DDefaultMaterialExtension::OnCustomMaterialChanged()
 	}
 
 	OnMaterialOptionsChanged();
+}
+
+void UText3DDefaultMaterialExtension::ClearParameterValues()
+{
+	auto ClearParamValues = [](UMaterialInterface* InMaterial)
+		{
+			if (UMaterialInstanceDynamic* MID = Cast<UMaterialInstanceDynamic>(InMaterial))
+			{
+				MID->ClearParameterValues();
+			}
+		};
+
+	ClearParamValues(FrontMaterial);
+	ClearParamValues(BackMaterial);
+	ClearParamValues(BevelMaterial);
+	ClearParamValues(ExtrudeMaterial);
+
+	for (const FText3DMaterialOverride& Override : MaterialOverrides)
+	{
+		for (UMaterialInterface* Material : Override.Materials)
+		{
+			ClearParamValues(Material);
+		}
+	}
+
+	for (const TPair<FText3DMaterialGroupKey, TObjectPtr<UMaterialInstanceDynamic>>& Pair : GroupDynamicMaterials)
+	{
+		ClearParamValues(Pair.Value);
+	}
 }
 
 void UText3DDefaultMaterialExtension::RegisterMaterialOverride(FName InTag)
@@ -726,7 +754,22 @@ void UText3DDefaultMaterialExtension::PostInitProperties()
 	Super::PostInitProperties();
 
 	GroupDynamicMaterials.Empty();
-	PreCacheMaterials();
+	if (!IsInAsyncLoadingThread())
+	{
+		// This needs to be called on the game thread. In the case of loading it will get called in PostLoad()
+		PreCacheMaterials();
+	}
+}
+
+void UText3DDefaultMaterialExtension::PostDuplicate(bool bInDuplicateForPIE)
+{
+	Super::PostDuplicate(bInDuplicateForPIE);
+
+	if (bInDuplicateForPIE)
+	{
+		// Clear MID parameters as these get duplicated but not updated correctly for PIE.
+		ClearParameterValues();
+	}
 }
 
 #if WITH_EDITOR

@@ -9,6 +9,7 @@
 #include "Metadata/PCGMetadataAttribute.h"
 
 #include "Serialization/ArchiveCrc32.h"
+#include "String/ParseTokens.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGAttributePropertySelector)
 
@@ -365,7 +366,7 @@ bool FPCGAttributePropertySelector::ResetExtraNames()
 	}
 }
 
-bool FPCGAttributePropertySelector::Update(const FString& NewValue)
+bool FPCGAttributePropertySelector::Update(const FStringView NewValue)
 {
 	if (NewValue.IsEmpty())
 	{
@@ -373,7 +374,12 @@ bool FPCGAttributePropertySelector::Update(const FString& NewValue)
 	}
 	
 	TArray<FString> NewValues;
-	NewValue.ParseIntoArray(NewValues, PCGAttributePropertySelectorConstants::ExtraSeparator, /*InCullEmpty=*/ false);
+	UE::String::ParseTokens(
+		NewValue,
+		FStringView(PCGAttributePropertySelectorConstants::ExtraSeparator),
+		[&NewValues](FStringView Token) { NewValues.Emplace(Token); },
+		UE::String::EParseTokensOptions::IgnoreCase
+	);
 
 	check(!NewValues.IsEmpty())
 
@@ -421,6 +427,12 @@ bool FPCGAttributePropertySelector::Update(const FString& NewValue)
 	{
 		return SetAttributeName(*NewValues[PropertyIndex], /*bResetExtraNames=*/ false) || bHasChanged;
 	}
+}
+
+bool FPCGAttributePropertySelector::Update(const char* NewValue)
+{
+	FString Temp(NewValue);
+	return Update(MakeStringView(Temp));
 }
 
 void FPCGAttributePropertySelector::AddToCrc(FArchiveCrc32& Ar) const

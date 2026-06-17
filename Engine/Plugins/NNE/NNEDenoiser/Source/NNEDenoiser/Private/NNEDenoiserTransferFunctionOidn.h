@@ -11,7 +11,7 @@ class FTransferFunction : public ITransferFunction
 {
 public:
 	FTransferFunction();
-	virtual ~FTransferFunction() { }
+	virtual ~FTransferFunction() = default;
 
 	virtual void Forward(TConstArrayView<FLinearColor> InputImage, float InputScale, TArray<FLinearColor>& OutputImage) const override;
 	virtual void Inverse(TConstArrayView<FLinearColor> InputImage, float InvInputScale, TArray<FLinearColor>& OutputImage) const override;

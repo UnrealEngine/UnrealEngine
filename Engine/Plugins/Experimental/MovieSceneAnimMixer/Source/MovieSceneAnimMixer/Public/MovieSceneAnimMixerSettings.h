@@ -6,7 +6,7 @@
 
 #include "MovieSceneAnimMixerSettings.generated.h"
 
-class UAnimNextModule;
+class UUAFSystem;
 
 UCLASS(config = Engine, defaultconfig, meta=(DisplayName="Anim Mixer"), MinimalAPI)
 class UMovieSceneAnimMixerSettings : public UDeveloperSettings
@@ -20,7 +20,7 @@ public:
 
 	// The default UAF module to use when a mixer is animating a mesh with an AnimNext component
 	UPROPERTY(Config, EditAnywhere, Category="Module")
-	TSoftObjectPtr<UAnimNextModule> DefaultUAFModule = nullptr;
+	TSoftObjectPtr<UUAFSystem> DefaultUAFModule = nullptr;
 
 	MOVIESCENEANIMMIXER_API virtual FName GetCategoryName() const override;
 

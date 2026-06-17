@@ -111,12 +111,12 @@ namespace
 			}
 			if (!bSoftAssign)
 			{
+#if WITH_EDITOR
+				PrimitiveComponent->Modify();
+#endif
 				PrimitiveComponent->SetRenderCustomDepth(true);
 				PrimitiveComponent->CustomDepthStencilValue = static_cast<int32>(StencilData->AssignedStencil);
 				PrimitiveComponent->MarkRenderStateDirty();
-#if WITH_EDITOR
-				ActorToAssignStencilTo->Modify();
-#endif
 			}
 			else
 			{
@@ -163,12 +163,12 @@ namespace
 
 				for (UPrimitiveComponent* PrimitiveComponent : PrimitiveComponentsToDirty)
 				{
-					PrimitiveComponent->SetRenderCustomDepth(false);
-					PrimitiveComponent->CustomDepthStencilValue = 0;
-					PrimitiveComponent->MarkRenderStateDirty();
 #if WITH_EDITOR
 					PrimitiveComponent->Modify();
 #endif
+					PrimitiveComponent->SetRenderCustomDepth(false);
+					PrimitiveComponent->CustomDepthStencilValue = 0;
+					PrimitiveComponent->MarkRenderStateDirty();
 				}
 			}
 		}
@@ -293,7 +293,7 @@ void FColorCorrectRegionsStencilManager::AssignStencilNumberToActorForSelectedRe
 		}
 		if (NextAvailableStencilId > StencilIdMax)
 		{
-			UE_LOG(ColorCorrectRegions, Error, TEXT("Run out of Custom Depth Stencil ID values to be used. The maximum stencil ID is assigned. This may yeild unexpected results. "));
+			UE_LOGF(ColorCorrectRegions, Error, "Run out of Custom Depth Stencil ID values to be used. The maximum stencil ID is assigned. This may yeild unexpected results. ");
 			NextAvailableStencilId = StencilIdMax;
 		}
 		StencilDataToUse->AssignedStencil = NextAvailableStencilId;

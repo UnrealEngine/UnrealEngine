@@ -398,7 +398,7 @@ public:
 	int32 ErrorType;
 	
 	/** Error/Warning description */
-	UPROPERTY()
+	UPROPERTY(BlueprintReadOnly, Category="EdGraphNode")
 	FString ErrorMsg;
 	
 	/** GUID to uniquely identify this node, to facilitate diffing versions of this graph */

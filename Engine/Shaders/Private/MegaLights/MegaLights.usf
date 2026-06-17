@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 // When loading SSS checkerboard pixel, do not adjust DiffuseColor/SpecularColor to preserve specular and diffuse lighting values for each pixel
-#define ALLOW_SSS_MATERIAL_OVERRIDE 0
+#define ALLOW_SSS_MATERIAL_CHECKERBOARD_OVERRIDE 0
 
 #include "../Common.ush"
 #include "MegaLights.ush"
@@ -20,6 +20,7 @@ uint2 ViewMinInTiles;
 uint2 DownsampledViewMinInTiles;
 uint2 DownsampledViewSizeInTiles;
 uint OutputTileDataStride;
+uint UseTexturedRectLights;
 
 uint BuildTileMode(uint TileBitmask, uint InShading, uint InShadingRect, uint InShadingRectTextured)
 {
@@ -27,7 +28,7 @@ uint BuildTileMode(uint TileBitmask, uint InShading, uint InShadingRect, uint In
 	Out = InShading;
 	if (TileBitmask & MEGALIGHTS_TILE_BITMASK_RECT_LIGHT)
 	{
-		if (TileBitmask & MEGALIGHTS_TILE_BITMASK_TEXTURED_RECT_LIGHT)
+		if ((TileBitmask & MEGALIGHTS_TILE_BITMASK_TEXTURED_RECT_LIGHT) && (UseTexturedRectLights != 0))
 		{
 			Out = InShadingRectTextured;
 		}
@@ -63,87 +64,155 @@ uint GetTileModeFromBitmask(uint TileBitmask)
 	return TileMode;
 }
 
+#define SHARED_TILE_MODE_BORDER (FAST_CLEAR ? 1 : 0)
+#define SHARED_TILE_MODE_SIZE (THREADGROUP_SIZE + SHARED_TILE_MODE_BORDER * 2)
+
+groupshared uint SharedGroupSum[MAX_USED_TILE_MODE];
+groupshared uint SharedGlobalTileOffset[MAX_USED_TILE_MODE];
+groupshared uint SharedTileMode[SHARED_TILE_MODE_SIZE][SHARED_TILE_MODE_SIZE];
+
 /**
  * Output tile lists for future processing based on the tile bitmask
  */
-[numthreads(THREADGROUP_SIZE * THREADGROUP_SIZE, 1, 1)] 
+[numthreads(THREADGROUP_SIZE, THREADGROUP_SIZE, 1)] 
 void MegaLightsTileClassificationBuildListsCS(
 	uint2 GroupId : SV_GroupID,
-	uint GroupThreadId : SV_GroupThreadID)
+	uint2 GroupThreadId : SV_GroupThreadID)
 {
-	const uint2 ThreadOffset = ZOrder2D(GroupThreadId, log2(TILE_SIZE));
-	uint2 LocalTileCoord = GroupId * TILE_SIZE + ThreadOffset;
-
-	uint TileMode = 0xFF;
-
-#if DOWNSAMPLE_FACTOR_X != 1
-	if (all(LocalTileCoord < DownsampledViewSizeInTiles))
+	const uint LinearThreadIndex = GroupThreadId.x + GroupThreadId.y * THREADGROUP_SIZE;
+	if (LinearThreadIndex < MAX_USED_TILE_MODE)
 	{
-		uint MergedTileBitmask = 0;
+		SharedGroupSum[LinearThreadIndex] = 0;
+		SharedGlobalTileOffset[LinearThreadIndex] = 0;
+	}
 
-		for (uint Y = 0; Y < DOWNSAMPLE_FACTOR_Y; ++Y)
+	// Load tile mode into groupshared
+	for (uint SharedTileModeY = GroupThreadId.y; SharedTileModeY < SHARED_TILE_MODE_SIZE; SharedTileModeY += THREADGROUP_SIZE)
+	{
+		for (uint SharedTileModeX = GroupThreadId.x; SharedTileModeX < SHARED_TILE_MODE_SIZE; SharedTileModeX += THREADGROUP_SIZE)
 		{
-			for (uint X = 0; X < DOWNSAMPLE_FACTOR_X; ++X)
+			SharedTileMode[SharedTileModeY][SharedTileModeX] = 0xFF;
+
+			int2 ViewTileCoord = GroupId * THREADGROUP_SIZE + int2(SharedTileModeX, SharedTileModeY) - SHARED_TILE_MODE_BORDER;
+
+			#if DOWNSAMPLE_FACTOR_X != 1
+			if (all(ViewTileCoord >= 0) && all(ViewTileCoord < DownsampledViewSizeInTiles))
 			{
-				uint2 GatherTileCoord = LocalTileCoord * uint2(DOWNSAMPLE_FACTOR_X, DOWNSAMPLE_FACTOR_Y) + uint2(X, Y) + ViewMinInTiles;
-				if (all(GatherTileCoord.xy < ViewMinInTiles + ViewSizeInTiles))
+				uint MergedTileBitmask = 0;
+
+				for (uint Y = 0; Y < DOWNSAMPLE_FACTOR_Y; ++Y)
 				{
-					MergedTileBitmask |= MegaLightsTileBitmask[GatherTileCoord];
+					for (uint X = 0; X < DOWNSAMPLE_FACTOR_X; ++X)
+					{
+						uint2 GatherTileCoord = ViewTileCoord * uint2(DOWNSAMPLE_FACTOR_X, DOWNSAMPLE_FACTOR_Y) + uint2(X, Y) + ViewMinInTiles;
+						if (all(GatherTileCoord.xy < ViewMinInTiles + ViewSizeInTiles))
+						{
+							MergedTileBitmask |= MegaLightsTileBitmask[GatherTileCoord];
+						}
+					}
+				}
+
+				SharedTileMode[SharedTileModeY][SharedTileModeX] = GetTileModeFromBitmask(MergedTileBitmask);
+			}	
+			#else
+			if (all(ViewTileCoord >= 0) && all(ViewTileCoord < ViewSizeInTiles))
+			{
+				SharedTileMode[SharedTileModeY][SharedTileModeX] = GetTileModeFromBitmask(MegaLightsTileBitmask[ViewTileCoord + ViewMinInTiles]);
+			}
+			#endif
+		}
+	}
+	
+	GroupMemoryBarrierWithGroupSync();
+
+	uint2 LocalTileCoord = ZOrder2D(LinearThreadIndex, log2(THREADGROUP_SIZE));
+	uint TileMode = SharedTileMode[LocalTileCoord.y + SHARED_TILE_MODE_BORDER][LocalTileCoord.x + SHARED_TILE_MODE_BORDER];
+
+#if FAST_CLEAR
+	// Clear only empty tiles which are near a valid tile
+	if (TileMode == TILE_MODE_EMPTY)
+	{
+		bool bBorderTile = false;
+		for (int OffsetX = -SHARED_TILE_MODE_BORDER; OffsetX <= SHARED_TILE_MODE_BORDER; ++OffsetX)
+		{
+			for (int OffsetY = -SHARED_TILE_MODE_BORDER; OffsetY <= SHARED_TILE_MODE_BORDER; ++OffsetY)
+			{
+				uint NeighborTileMode = SharedTileMode[LocalTileCoord.y + SHARED_TILE_MODE_BORDER + OffsetY][LocalTileCoord.x + SHARED_TILE_MODE_BORDER + OffsetX];
+				if (NeighborTileMode != 0xFF && NeighborTileMode != TILE_MODE_EMPTY)
+				{
+					bBorderTile = true;
 				}
 			}
 		}
 
-		TileMode = GetTileModeFromBitmask(MergedTileBitmask);
-	}	
-#else
-	if (all(LocalTileCoord < ViewSizeInTiles))
-	{
-		TileMode = GetTileModeFromBitmask(MegaLightsTileBitmask[LocalTileCoord + ViewMinInTiles]);
+		if (!bBorderTile)
+		{
+			TileMode = 0xFF;
+		}
 	}
 #endif
 
-	if (TileMode != 0xFF)
+	// Output tile lists
 	{
+		uint GroupTileOffset[MAX_USED_TILE_MODE];
+
 		for (uint TileTypeIndex = 0; TileTypeIndex < MAX_USED_TILE_MODE; ++TileTypeIndex)
 		{
 			uint NumTilesInWave = WaveActiveCountBits(TileTypeIndex == TileMode);
-			uint GlobalTileOffset = 0;
+
+			uint TileOffset = 0;
 			if (WaveIsFirstLane() && NumTilesInWave > 0)
 			{
-				InterlockedAdd(RWTileAllocator[TileTypeIndex], NumTilesInWave, GlobalTileOffset);
+				InterlockedAdd(SharedGroupSum[TileTypeIndex], NumTilesInWave, TileOffset);
 			}
 
-			GlobalTileOffset = WaveReadLaneFirst(GlobalTileOffset);
+			GroupTileOffset[TileTypeIndex] = WaveReadLaneFirst(TileOffset);
+		}
 
+		GroupMemoryBarrierWithGroupSync();
+
+		if (LinearThreadIndex < MAX_USED_TILE_MODE)
+		{
+			InterlockedAdd(RWTileAllocator[LinearThreadIndex], SharedGroupSum[LinearThreadIndex], SharedGlobalTileOffset[LinearThreadIndex]);
+		}
+
+		GroupMemoryBarrierWithGroupSync();
+
+		uint2 ViewTileCoord = GroupId * THREADGROUP_SIZE + LocalTileCoord;
+
+		for (uint TileTypeIndex = 0; TileTypeIndex < MAX_USED_TILE_MODE; ++TileTypeIndex)
+		{
 			if (TileTypeIndex == TileMode)
 			{
-				RWTileData[OutputTileDataStride * TileTypeIndex + GlobalTileOffset + WavePrefixCountBits(true)] = PackTile(LocalTileCoord);
+				RWTileData[OutputTileDataStride * TileTypeIndex + SharedGlobalTileOffset[TileTypeIndex] + GroupTileOffset[TileTypeIndex] + WavePrefixCountBits(true)] = PackTile(ViewTileCoord);
 			}
 		}
 	}
 }
 
-#endif
+#endif // MegaLightsTileClassificationBuildListsCS
+
+
+#ifdef InitTileIndirectArgsCS
 
 RWBuffer<uint> RWTileIndirectArgs;
 RWBuffer<uint> RWDownsampledTileIndirectArgs;
 StructuredBuffer<uint> TileAllocator;
 StructuredBuffer<uint> DownsampledTileAllocator;
 
-#ifdef InitTileIndirectArgsCS
-
 [numthreads(THREADGROUP_SIZE, 1, 1)]
 void InitTileIndirectArgsCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 {
 	uint TileMode = DispatchThreadId.x;
-	if (TileMode < TILE_MODE_MAX)
+	if (TileMode < MAX_USED_TILE_MODE)
 	{
 		WriteDispatchIndirectArgs(RWTileIndirectArgs, TileMode, TileAllocator[TileMode], 1, 1);
 		WriteDispatchIndirectArgs(RWDownsampledTileIndirectArgs, TileMode, DownsampledTileAllocator[TileMode], 1, 1);
 	}
 }
 
-#endif
+#endif // InitTileIndirectArgsCS
+
 
 #ifdef HairTransmittanceCS
 
@@ -167,6 +236,8 @@ uint bUseScreenTrace;
 uint2 NumSamplesPerPixel;
 int2 SampleViewMin;
 int2 SampleViewSize;
+
+Texture2D<uint> MegaLightsTileBitmask;
 Texture2D<uint> LightSamples;
 Texture2D<uint> LightSampleRays;
 RWTexture2D<uint> RWTransmittanceMaskTexture;
@@ -195,10 +266,18 @@ void HairTransmittanceCS(
 	const uint2 ScreenCoord = DownsampledScreenCoordToScreenCoord(DownsampledScreenCoord);
 	const float2 ScreenUV = DownsampledScreenCoordToScreenUV(DownsampledScreenCoord);
 
+#if FAST_CLEAR
+	uint TileBitmask = MegaLightsTileBitmask[ScreenCoord / TILE_SIZE];
+	if (IsFastClearTile(TileBitmask))
+	{
+		return;
+	}
+#endif
+
 	if (all(SampleCoord < SampleViewMin + SampleViewSize))
 	{
 		const FMegaLightsMaterial Material = LoadMaterial(ScreenUV, ScreenCoord);	
-		if (Material.bIsValid)
+		if (Material.IsValid())
 		{
 			const uint2 PixelCoord		= ScreenCoord;
 			const float2 UV				= (PixelCoord.xy + float2(0.5f, 0.5f)) / float2(View.BufferSizeAndInvSize.xy);
@@ -211,7 +290,7 @@ void HairTransmittanceCS(
 			const FLightSampleTrace LightSampleTrace = GetLightSampleTrace(TranslatedWorldPosition, LightSample.LocalLightIndex, LightSampleRay.UV);
 
 			// Early out when the ray is already occluded
-			if (LightSampleRay.bCompleted)
+			if (LightSampleRay.bCompleted && LightSampleRay.RayDistance < LIGHT_SAMPLE_RAY_MAX_DISTANCE)
 			{
 				RWTransmittanceMaskTexture[SampleCoord] = 0;					
 				return;
@@ -267,4 +346,4 @@ void HairTransmittanceCS(
 	}
 }
 
-#endif
+#endif // HairTransmittanceCS

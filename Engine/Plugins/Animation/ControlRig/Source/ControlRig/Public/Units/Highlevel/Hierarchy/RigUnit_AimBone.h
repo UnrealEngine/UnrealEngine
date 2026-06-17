@@ -280,9 +280,8 @@ struct FRigUnit_AimBone : public FRigUnit_HighlevelBaseMutable
 	RIGVM_METHOD()
 	UE_API virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
 };
-
 /**
- * Aligns the rotation of a primary and secondary axis of a bone to a global target.
+ * Aligns the rotation of a primary and secondary axis of an item to a global target.
  * Note: This node operates in global space!
  */
 USTRUCT(meta=(DisplayName="Aim", Category="Hierarchy", Keywords="Lookat"))
@@ -473,13 +472,16 @@ struct FRigUnit_AimConstraintLocalSpaceOffset: public FRigUnit_HighlevelBaseMuta
 	 */
 	UPROPERTY(meta = (Input, ExpandByDefault))
 	FRigUnit_AimConstraint_WorldUp WorldUp;
-	
+
+	// The array of parents to constraint this aim to
 	UPROPERTY(meta = (Input, ExpandByDefault, DefaultArraySize = 1))
 	TArray<FConstraintParent> Parents;
 
+	// The advanced settings to use for the constraint
 	UPROPERTY(meta = (Input))
 	FRigUnit_AimConstraint_AdvancedSettings AdvancedSettings;
-	
+
+	// The weight to use when applying the resulting transform to the child
 	UPROPERTY(meta = (Input))
 	float Weight;
 	

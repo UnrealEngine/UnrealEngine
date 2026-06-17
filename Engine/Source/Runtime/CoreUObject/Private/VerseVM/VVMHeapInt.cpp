@@ -220,15 +220,15 @@ void VHeapInt::AppendToStringImpl(FAllocationContext Context, FUtf8StringBuilder
 	}
 }
 
-TSharedPtr<FJsonValue> VHeapInt::ToJSONImpl(FRunningContext Context, EValueJSONFormat Format, TMap<const void*, EVisitState>& VisitedObjects, const VerseVMToJsonCallback& Callback, uint32 RecursionDepth, FJsonObject* Defs)
+TSharedPtr<FJsonValue> VHeapInt::ToJSONImpl(FRunningContext Context, EValueJSONFormat Format, TMap<const void*, EVisitState>& VisitedObjects, FToJsonCallback Callback, uint32 RecursionDepth, FJsonObject* Defs)
 {
 	if (IsInt32())
 	{
 		return Int64ToJson(AsInt32());
 	}
-	FUtf8StringBuilderBase Builder;
+	TUtf8StringBuilder<256> Builder;
 	AppendDecimalToString(Builder, Context);
-	return MakeShared<FJsonValueNumberString>(Builder.ToString());
+	return MakeShared<FJsonValueNumberString>(FString(Builder));
 }
 
 bool VHeapInt::IsInt32() const
@@ -498,7 +498,7 @@ VHeapInt* VHeapInt::CreateFrom(FAllocationContext Context, int64 Value)
 	return CreateFromImpl(Context, UnsignedValue, Sign);
 }
 
-static VHeapInt* Zero(FAllocationContext Context)
+AUTORTFM_DISABLE static VHeapInt* Zero(FAllocationContext Context)
 {
 	return VHeapInt::CreateZero(Context);
 }

@@ -8,7 +8,7 @@ public class CustomizableObject : ModuleRules
 	{
 		ShortName = "MuCO";
 
-		DefaultBuildSettings = BuildSettingsVersion.V2;
+		DefaultBuildSettings = BuildSettingsVersion.Latest;
 
 		//bUseUnity = false;
 

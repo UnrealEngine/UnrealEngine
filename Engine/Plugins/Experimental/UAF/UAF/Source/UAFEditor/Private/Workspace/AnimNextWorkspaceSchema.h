@@ -20,4 +20,7 @@ class UAnimNextWorkspaceSchema : public UWorkspaceSchema
 	virtual void OnLoadWorkspaceState(TSharedRef<UE::Workspace::IWorkspaceEditor> InWorkspaceEditor, const FInstancedStruct& InWorkspaceState) const override;
 	virtual bool SupportsViewport() const { return true; };
 	virtual TObjectPtr<UWorkspaceViewportSceneDescription> CreateSceneDescription() const { return NewObject<UUAFViewportSceneDescription>(); }
+	virtual bool SupportsMultipleAssets() const { return false; }
+	virtual bool HasPersistentRootAsset() const { return true; }
+	virtual bool CanSaveWorkspace() const { return false; }
 };

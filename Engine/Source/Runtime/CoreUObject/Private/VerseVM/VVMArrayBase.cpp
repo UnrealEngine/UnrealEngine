@@ -172,7 +172,7 @@ void VArrayBase::AppendToStringImpl(FAllocationContext Context, FUtf8StringBuild
 	Builder << Terminator;
 }
 
-TSharedPtr<FJsonValue> VArrayBase::ToJSONImpl(FRunningContext Context, EValueJSONFormat Format, TMap<const void*, EVisitState>& VisitedObjects, const VerseVMToJsonCallback& Callback, uint32 RecursionDepth, FJsonObject* Defs)
+TSharedPtr<FJsonValue> VArrayBase::ToJSONImpl(FRunningContext Context, EValueJSONFormat Format, TMap<const void*, EVisitState>& VisitedObjects, FToJsonCallback Callback, uint32 RecursionDepth, FJsonObject* Defs)
 {
 	if (Num() == 0)
 	{
@@ -192,7 +192,7 @@ TSharedPtr<FJsonValue> VArrayBase::ToJSONImpl(FRunningContext Context, EValueJSO
 		case EArrayType::VValue:
 		{
 			bool bAllChar = Num() != 0;
-			FUtf8StringBuilderBase Builder;
+			TUtf8StringBuilder<256> Builder;
 			for (auto I = GetData<VValue>(), Last = I + Num(); I != Last; ++I)
 			{
 				if (I->IsChar())
@@ -215,7 +215,7 @@ TSharedPtr<FJsonValue> VArrayBase::ToJSONImpl(FRunningContext Context, EValueJSO
 			}
 			if (bAllChar)
 			{
-				return MakeShared<FJsonValueString>(Builder.ToString());
+				return MakeShared<FJsonValueString>(FString(Builder));
 			}
 			break;
 		}
@@ -250,18 +250,26 @@ void VArrayBase::SerializeImpl(FAllocationContext Context, FStructuredArchiveVis
 	}
 	Visitor.Visit(ArrayType, TEXT("ArrayType"));
 
+	auto VisitElements = [](VBuffer Buffer, FStructuredArchiveVisitor& Visitor) {
+		if (Buffer.GetArrayType() != EArrayType::VValue)
+		{
+			Visitor.VisitBulkData(Buffer.GetData(), Buffer.ByteLength(), TEXT("Elements"));
+		}
+		else
+		{
+			Visitor.Visit(Buffer.GetData<TWriteBarrier<VValue>>(), Buffer.Num(), TEXT("Elements"));
+		}
+	};
+
 	if (Visitor.IsLoading() && NumValues)
 	{
-		SetBufferWithStoreBarrier(Context, VBuffer(Context, NumValues, NumValues, EArrayType{ArrayType}));
-	}
-
-	if (GetArrayType() != EArrayType::VValue)
-	{
-		Visitor.VisitBulkData(GetData(), ByteLength(), TEXT("Elements"));
+		VBuffer NewBuffer = VBuffer(Context, NumValues, EArrayType{ArrayType});
+		VisitElements(NewBuffer, Visitor);
+		SetBufferWithStoreBarrier(Context, NewBuffer);
 	}
 	else
 	{
-		Visitor.Visit(GetData<TWriteBarrier<VValue>>(), Num(), TEXT("Elements"));
+		VisitElements(Buffer.Get(), Visitor);
 	}
 }
 

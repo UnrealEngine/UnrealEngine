@@ -14,6 +14,7 @@
 #define UE_API MOVIERENDERPIPELINEEDITOR_API
 
 // Forward Declare
+class UMovieGraphConfig;
 class UMoviePipelinePrimaryConfig;
 class UMoviePipelineExecutorJob;
 class ULevelSequence;
@@ -47,17 +48,53 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Movie Render Pipeline")
 	static UE_API UMoviePipelineExecutorJob* CreateJobFromSequence(UMoviePipelineQueue* InPipelineQueue, const ULevelSequence* InSequence);
 
-	/** Ensure the job has the settings specified by the project settings added. If they're already added we don't modify the object so that we don't make it confused about whether or not you've modified the preset. */
+	/** Applies the user's default configuration type to the given job. */
 	UFUNCTION(BlueprintCallable, Category = "Movie Render Pipeline")
-	static UE_API void EnsureJobHasDefaultSettings(UMoviePipelineExecutorJob* InJob);
+	static UE_API void ApplyDefaultConfigurationTypeToJob(UMoviePipelineExecutorJob* InJob);
+
+	/** Assigns the project's default graph configuration to the given job, and switches it to graph configuration mode. */
+	UFUNCTION(BlueprintCallable, Category = "Movie Render Pipeline", meta = (AdvancedDisplay="bCreateTransaction"))
+	static UE_API void AssignDefaultGraphPresetToJob(UMoviePipelineExecutorJob* InJob, const bool bCreateTransaction = true);
+
+	/**
+	 * Ensure the job has the settings specified by the project settings added. Idempotent per-job:
+	 * once defaults have been applied, subsequent calls are no-ops so that settings the user has
+	 * deliberately removed won't be resurrected. Pass bForce=true to re-apply after an explicit
+	 * configuration reset (e.g. SetConfiguration to a fresh empty config).
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Movie Render Pipeline")
+	static UE_API void EnsureJobHasDefaultSettings(UMoviePipelineExecutorJob* InJob, bool bForce = false);
 
 	/** Returns display string for output directory for this job. Does not resolve the full path from tokens. */
 	UFUNCTION(BlueprintCallable, Category = "Movie Render Pipeline")
 	static UE_API bool GetDisplayOutputPathFromJob(UMoviePipelineExecutorJob* InJob, FString& OutOutputPath);
 
-	/** Resolves as much of the output directory for this job into a usable directory path as possible. Cannot resolve anything that relies on shot name, frame numbers, etc. */
+	/**
+	 * Resolves as much of the output directory for this job into a usable directory path as possible. Cannot
+	 * resolve anything that relies on shot name, frame numbers, etc. Returns an empty string upon failure.
+	 * @see TryResolveOutputDirectoryFromJob() for the same function which also provides the failure reason
+	 */
 	UFUNCTION(BlueprintCallable, Category = "Movie Render Pipeline")
 	static UE_API FString ResolveOutputDirectoryFromJob(UMoviePipelineExecutorJob* InJob);
+
+	/**
+	 * The same as ResolveOutputDirectoryFromJob: returns the resolved output directory, but reports an error string via
+	 * OutError if resolution failed (e.g. graph traversal could not be completed). Returns an empty string on failure.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Movie Render Pipeline")
+	static UE_API FString TryResolveOutputDirectoryFromJob(UMoviePipelineExecutorJob* InJob, FText& OutError);
+
+	/**
+	 * Generates a UMovieGraphConfig from the job's Basic config.
+	 * Prompts the user to choose a save location via a Save Asset dialog, saves the asset to disk, then switches the
+	 * job to Graph configuration mode using the newly saved asset.
+	 *
+	 * @param InJob  The job to convert. Must be using Basic configuration mode.
+	 * @return true if the graph was saved and the job was switched; false if the job is not in Basic mode,
+	 *         graph generation or asset creation failed, the user canceled, or the save failed.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Movie Render Pipeline")
+	static UE_API bool SaveBasicConfigAsGraphConfig(UMoviePipelineExecutorJob* InJob);
 };
 
 #undef UE_API

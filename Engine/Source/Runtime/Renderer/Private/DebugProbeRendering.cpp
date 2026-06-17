@@ -139,7 +139,6 @@ void StampDeferredDebugProbeDepthPS(
 	}
 
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, StampDeferredDebugProbe, "StampDeferredDebugProbeDepth");
-	RDG_GPU_STAT_SCOPE(GraphBuilder, StampDeferredDebugProbe);
 
 	const bool bVisualizeLightingOnProbes = CVarVisualizeLightingOnProbes.GetValueOnRenderThread() > 0;
 	for (const FViewInfo& View : Views)
@@ -174,7 +173,6 @@ void StampDeferredDebugProbeMaterialPS(
 	}
 
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, StampDeferredDebugProbe, "StampDeferredDebugProbeMaterial");
-	RDG_GPU_STAT_SCOPE(GraphBuilder, StampDeferredDebugProbe);
 
 	const bool bVisualizeLightingOnProbes = CVarVisualizeLightingOnProbes.GetValueOnRenderThread() > 0;
 	for (const FViewInfo& View : Views)
@@ -240,7 +238,6 @@ void StampDeferredDebugProbeVelocityPS(
 	}
 
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, StampDeferredDebugProbe, "StampDeferredDebugProbeVelocity");
-	RDG_GPU_STAT_SCOPE(GraphBuilder, StampDeferredDebugProbe);
 
 	const bool bVisualizeLightingOnProbes = CVarVisualizeLightingOnProbes.GetValueOnRenderThread() > 0;
 	for (const FViewInfo& View : Views)

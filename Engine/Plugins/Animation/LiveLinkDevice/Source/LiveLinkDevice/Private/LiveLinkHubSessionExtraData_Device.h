@@ -2,14 +2,14 @@
 
 #pragma once
 
-#include "LiveLinkHubSessionExtraData.h"
+#include "LiveLinkHub/LiveLinkHubSessionExtraData.h"
 #include "Templates/SubclassOf.h"
 #include "LiveLinkHubSessionExtraData_Device.generated.h"
 
 
 class ULiveLinkDevice;
 class ULiveLinkDeviceSettings;
-
+class ULiveLinkDeviceCapability;
 
 USTRUCT()
 struct FLiveLinkDevicePreset
@@ -24,6 +24,9 @@ struct FLiveLinkDevicePreset
 
 	UPROPERTY(Instanced)
 	TObjectPtr<ULiveLinkDeviceSettings> DeviceSettings;
+
+	UPROPERTY(Instanced)
+	TMap<TSubclassOf<ULiveLinkDeviceCapability>, TObjectPtr<UObject>> DeviceCapabilityData;
 };
 
 

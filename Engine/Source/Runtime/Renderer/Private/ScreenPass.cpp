@@ -5,11 +5,11 @@
 #include "DataDrivenShaderPlatformInfo.h"
 #include "EngineGlobals.h"
 #include "PostProcess/SceneFilterRendering.h"
-#include "RendererModule.h"
+
 #include "RenderGraphUtils.h"
-#include "ScenePrivate.h"
 #include "SystemTextures.h"
 #include "UnrealClient.h"
+#include "SceneRendering.h"
 
 IMPLEMENT_GLOBAL_SHADER(FScreenPassVS, "/Engine/Private/ScreenPass.usf", "ScreenPassVS", SF_Vertex);
 
@@ -59,7 +59,7 @@ FRDGTextureRef TryCreateViewFamilyDepthTexture(FRDGBuilder& GraphBuilder, const 
 }
 
 // static
-FScreenPassTexture FScreenPassTexture::CopyFromSlice(FRDGBuilder& GraphBuilder, const FScreenPassTextureSlice& ScreenTextureSlice, FScreenPassTexture OverrideOutput)
+FScreenPassTexture FScreenPassTexture::CopyFromSlice(FRDGBuilder& GraphBuilder, const FScreenPassTextureSlice& ScreenTextureSlice, FScreenPassTexture OverrideOutput, uint32 MultiViewCount /*= 0*/)
 {
 	FRDGTextureSRV* InputTextureSRV = ScreenTextureSlice.TextureSRV;
 
@@ -83,9 +83,20 @@ FScreenPassTexture FScreenPassTexture::CopyFromSlice(FRDGBuilder& GraphBuilder, 
 	if (!OutputTexture)
 	{
 		FRDGTextureDesc Desc = InputTexture->Desc;
-		Desc.Dimension = ETextureDimension::Texture2D;
-		Desc.ArraySize = 1;
 
+		if (MultiViewCount > 0)
+		{
+			check(Desc.Dimension == ETextureDimension::Texture2DArray);
+			check(Desc.ArraySize >= MultiViewCount);
+
+			Desc.ArraySize = MultiViewCount;
+		}
+		else
+		{
+			Desc.Dimension = ETextureDimension::Texture2D;
+			Desc.ArraySize = 1;
+		}
+		
 		// If a pass uses blending to write to this post process texture, it needs to support being a render target, so make sure this flag is included.
 		// Most post processing uses SceneColor or its FRDGTextureDesc, and SceneColor already has the RenderTargetable flag set, but TSR (the input to
 		// the "Before Bloom" stage) writes to texture slices using compute, and its output doesn't have this flag.
@@ -102,6 +113,11 @@ FScreenPassTexture FScreenPassTexture::CopyFromSlice(FRDGBuilder& GraphBuilder, 
 	CopyInfo.SourcePosition = CopyInfo.DestPosition = FIntVector(ScreenTextureSlice.ViewRect.Min.X, ScreenTextureSlice.ViewRect.Min.Y, 0);
 	CopyInfo.Size = FIntVector(ViewSize.X, ViewSize.Y, 1);
 
+	if (MultiViewCount > 0)
+	{
+		CopyInfo.NumSlices = MultiViewCount;
+	}
+	
 	AddCopyTexturePass(
 		GraphBuilder,
 		InputTexture,
@@ -165,7 +181,7 @@ FScreenPassRenderTarget FScreenPassRenderTarget::CreateViewFamilyOutput(FRDGText
 
 	ERenderTargetLoadAction LoadAction = ERenderTargetLoadAction::ENoAction;
 
-	if (!View.IsFirstInFamily() || View.Family->bAdditionalViewFamily)
+	if (!View.IsFirstInFamily() || View.Family->bAdditionalViewFamily || View.IsRuntimeReflectionCapture())
 	{
 		LoadAction = ERenderTargetLoadAction::ELoad;
 	}
@@ -255,6 +271,22 @@ void SetScreenPassPipelineState(FRHICommandList& RHICmdList, const FScreenPassPi
 	SetGraphicsPipelineState(RHICmdList, GraphicsPSOInit, ScreenPassDraw.StencilRef);
 }
 
+FScreenPassViewInfo::FScreenPassViewInfo(const FSceneView& View)
+	: FeatureLevel(View.FeatureLevel)
+	, StereoViewIndex(View.StereoViewIndex)
+	, InstanceCount(View.GetStereoPassInstanceFactor())
+	, bHMDHiddenAreaMaskActive(View.bHMDHiddenAreaMaskActive)
+{
+}
+
+FScreenPassViewInfo::FScreenPassViewInfo(const FSceneView& View, const uint32 OverrideInstanceCount)
+	: FeatureLevel(View.FeatureLevel)
+	, StereoViewIndex(View.StereoViewIndex)
+	, InstanceCount(OverrideInstanceCount)
+	, bHMDHiddenAreaMaskActive(View.bHMDHiddenAreaMaskActive)
+{
+}
+
 void DrawScreenPass_PostSetup(
 	FRHICommandList& RHICmdList,
 	const FScreenPassViewInfo& ViewInfo,
@@ -295,7 +327,8 @@ void AddDrawTexturePass(
 	FIntPoint InputPosition,
 	FIntPoint InputSize,
 	FIntPoint OutputPosition,
-	FIntPoint OutputSize)
+	FIntPoint OutputSize,
+	FRHISamplerState* Sampler)
 {
 	const FRDGTextureDesc& InputDesc = InputTexture->Desc;
 	const FRDGTextureDesc& OutputDesc = OutputTexture->Desc;
@@ -324,7 +357,7 @@ void AddDrawTexturePass(
 
 	FCopyRectPS::FParameters* Parameters = GraphBuilder.AllocParameters<FCopyRectPS::FParameters>();
 	Parameters->InputTexture = InputTexture;
-	Parameters->InputSampler = TStaticSamplerState<>::GetRHI();
+	Parameters->InputSampler = Sampler ? Sampler : TStaticSamplerState<>::GetRHI();
 	Parameters->RenderTargets[0] = FRenderTargetBinding(OutputTexture, LoadAction);
 
 	AddDrawScreenPass(GraphBuilder, RDG_EVENT_NAME("DrawTexture"), ViewInfo, OutputViewport, InputViewport, PixelShader, Parameters);
@@ -337,7 +370,8 @@ void AddDrawTexturePass(
 	FRDGTextureRef OutputTexture,
 	FIntPoint InputPosition,
 	FIntPoint OutputPosition,
-	FIntPoint Size)
+	FIntPoint Size,
+	FRHISamplerState* Sampler)
 {
 	AddDrawTexturePass(
 		GraphBuilder,
@@ -347,7 +381,8 @@ void AddDrawTexturePass(
 		InputPosition,
 		Size,
 		OutputPosition,
-		Size);
+		Size,
+		Sampler);
 }
 
 void AddDrawTexturePass(
@@ -497,4 +532,12 @@ void AddDownsampleDepthPass(
 		VertexShader, PixelShader,
 		DepthStencilState,
 		PassParameters);
+}
+
+FCanvas& CreateCanvasForRenderTarget(FRDGBuilder& GraphBuilder, const FSceneView& View, const FScreenPassRenderTarget& RenderTarget)
+{
+	const FSceneViewFamily& ViewFamily = *View.Family;
+	FCanvas& Canvas = *FCanvas::Create(GraphBuilder, RenderTarget.Texture, nullptr, ViewFamily.Time, View.GetFeatureLevel(), ViewFamily.DebugDPIScale);
+	Canvas.SetRenderTargetRect(RenderTarget.ViewRect);
+	return Canvas;
 }

@@ -22,10 +22,11 @@ import { IPC, Message } from './ipc';
 import { NodeBot } from './nodebot';
 import { roboAnalytics, setGlobalAnalytics } from './roboanalytics';
 import { RoboServer } from './roboserver';
-import { notificationsInit } from './notifications'
+import { SlackSocket } from './slack-socket';
+import { notificationsInit, postToRobomergeAlerts } from './notifications'
+import { setProcessAlertCallback } from '../common/helper'
 import { RoboArgs } from './roboargs'
 import { settingsInit } from './settings'
-import { Vault } from './vault'
 import { doDBPersistedMessagesHousekeeping } from './persistedmessages';
 
 /*************************
@@ -119,6 +120,13 @@ const COMMAND_LINE_ARGS: {[param: string]: Arg<any>} = {
 		dflt: false
 	},
 
+	behindLoadBalancer: {
+		match: /^(-behindLoadBalancer)$/,
+		parse: str => str === "false" ? false : true,
+		env: 'ROBO_BEHIND_LOADBALANCER',
+		dflt: false
+	},
+
 	useSlackInDev: {
 		match: /^(-useSlackInDev)$/,
 		parse: _str => true,
@@ -153,6 +161,24 @@ const COMMAND_LINE_ARGS: {[param: string]: Arg<any>} = {
 			return parseInt(str)
 		},
 		dflt: 100
+	},
+
+	maxStompFileCount: {
+		match: /^-maxStompFileCount=([0-9]+)$/,
+		env: 'ROBO_MAX_STOMP_FILE_COUNT',
+		parse: (str: string) => {
+			return parseInt(str)
+		},
+		dflt: 20000
+	},
+
+	maxReconsiderFiles: {
+		match: /^-maxReconsiderFiles=([0-9]+)$/,
+		env: 'ROBO_MAX_RECONSIDER_FILES',
+		parse: (str: string) => {
+			return parseInt(str)
+		},
+		dflt: 50000
 	},
 
 	runningFunctionalTests: {
@@ -203,10 +229,21 @@ const COMMAND_LINE_ARGS: {[param: string]: Arg<any>} = {
 		env: 'ROBO_SLACK_DOMAIN',
 		dflt: 'https://slack.com'
 	},
+	slackAlertChannel: {
+		match: /^-slackAlertChannel=(.+)$/,
+		env: 'ROBO_SLACK_ALERT_CHANNEL',
+		dflt: 'C044ZUSS71S' // #dt-robomerge-alert-ext
+	},
 	mongoDB_URI: {
 		match: /^-mongoDB_URI=(.+)$/,
 		env: 'ROBO_MONGODB_URI',
 		dflt: ''
+	},
+	alwaysPersistToFile: {
+		match: /^(-alwaysPersistToFile)$/,
+		parse: str => str === "false" ? false : true,
+		env: 'ROBO_ALWAYS_PERSIST_TO_FILE',
+		dflt: false
 	},
 	persistenceDir: {
 		match: /^-persistenceDir=(.+)$/,
@@ -230,6 +267,15 @@ const COMMAND_LINE_ARGS: {[param: string]: Arg<any>} = {
 			return parseInt(str)
 		},
 		dflt: 60
+	},
+	webserverPort: {
+		match: /^-webServerPort=(\d+)$/,
+		env: 'ROBO_WEB_SERVER_PORT',
+		parse: (str: string) => {
+			const val = parseInt(str)
+			return isNaN(val) ? -1 : val
+		},
+		dflt: -1
 	}
 };
 
@@ -240,19 +286,23 @@ if (!maybeNullArgs) {
 const args = maybeNullArgs!
 RoboArgs.Init(args)
 
-const vault = new Vault(args.vault)
-notificationsInit(args, vault)
-settingsInit(args)
+notificationsInit()
+settingsInit()
+
+setProcessAlertCallback((msg) => postToRobomergeAlerts(msg))
 
 /**
  * Connect to MongoDB.
  */
-if (RoboArgs.useMongo()) {
+if (RoboArgs.useMongo) {
 	var mongoose = require('mongoose')
 	mongoose.connect(args.mongoDB_URI)
-	mongoose.connection.on('connected', () => doDBPersistedMessagesHousekeeping())
+	mongoose.connection.on('connected', () => {
+		roboStartupLogger.info(`MongoDB Connected`)
+		doDBPersistedMessagesHousekeeping()
+	})
 	mongoose.connection.on('error', (err: any) => {
-		console.log(`MongoDB Connection Error: ${err}`)
+		roboStartupLogger.error(`MongoDB Connection Error: ${err}`)
 		process.exit(1);
 	})
 }
@@ -403,11 +453,14 @@ async function init(logger: ContextualLogger) {
 			devMode: args.devMode
 		}
 
-		// Ensure we have a workspace for branch specs
-		const workspace: Object[] = await p4.find_workspace_by_name(args.branchSpecsWorkspace)
-		if (workspace.length === 0) {
-			logger.info(`Cannot find workspace ${args.branchSpecsWorkspace}, creating a new one.`)
-
+		// Ensure we have a workspace for branch specs and that it points to the correct root path
+		const workspace = await p4.find_workspace_by_name(args.branchSpecsWorkspace, {includeUnloaded: true})
+		if (workspace.length === 1) {
+			if (!args.devMode) {
+				await p4.deleteWorkspace(args.branchSpecsWorkspace)
+			}
+		}
+		if (!args.devMode || workspace.length === 0) {
 			if ((await lookupStream(args.branchSpecsRootPath)).length > 0) {
 				await p4.newBranchSpecWorkspace(autoUpdaterConfig.workspace, args.branchSpecsRootPath)
 			}
@@ -428,7 +481,7 @@ async function init(logger: ContextualLogger) {
 	}
 
 	if (args.persistenceBackupFrequency > 0 && !args.previewOnly) {
-		const workspace: Object[] = await p4.find_workspace_by_name(args.persistenceBackupWorkspace)
+		const workspace = await p4.find_workspace_by_name(args.persistenceBackupWorkspace, {includeUnloaded: true})
 		if (workspace.length === 0) {
 			logger.info(`Cannot find workspace ${args.persistenceBackupWorkspace}, creating a new one.`)
 
@@ -445,6 +498,9 @@ async function init(logger: ContextualLogger) {
 				}		
 				await p4.newWorkspace(args.persistenceBackupWorkspace, params)
 			}
+		}
+		else if (workspace[0].IsUnloaded) {
+			await p4.reloadWorkspace(args.persistenceBackupWorkspace)
 		}
 	} else {
 		logger.warn('Persistence backup not configured!')
@@ -521,13 +577,19 @@ if (!args.noIPC) {
 	})
 }
 else {
-	const sendMessage = (name: string, args?: any[]) => ipc.handle({name:name, args:args}).catch(err => console.log(`IPC error! ${err.toString()}\n${err.stack}`));
+	const sendMessage = (name: string, args?: any[]) => ipc.handle({name:name, args:args}).catch(err => roboStartupLogger.error(`IPC error! ${err.toString()}\n${err.stack}`));
 
 	const ws = new RoboServer(args.externalUrl, sendMessage, () => roboStartupLogger.getLogTail(),
 		() => roboStartupLogger.info('Received: getLastCrash'),
 		() => roboStartupLogger.info('Received: stopBot'),
-		() => roboStartupLogger.info('Received: startBot'));
+		() => roboStartupLogger.info('Received: startBot'),
+		args.behindLoadBalancer);
 
+	if (args.noTLS) {
+		roboStartupLogger.info(`Server will start in self-non-secure mode...`)
+	} else {
+		roboStartupLogger.info(`Server will start in self-secure mode...`)
+	}
 
 	// TODO: Please make this better
 	const certFiles = {
@@ -536,7 +598,7 @@ else {
 	}
 
 	const protocol = args.noTLS ? 'http' : 'https'
-	const port = args.noTLS ? 8877 : 4433
+	const port = args.webserverPort != -1 ? args.webserverPort : args.noTLS ? 8877 : 4433
 	ws.open(port, protocol, certFiles as CertFiles).then(() =>
 		roboStartupLogger.info(`Running in-process web server (${protocol}) on port ${port}`)
 	);
@@ -595,7 +657,7 @@ async function _initGraphBots(logger: ContextualLogger) {
 async function main(logger: ContextualLogger) {
 	while (true) {
 		try {
-			await initializePerforce(logger, vault, args.devMode);
+			await initializePerforce(logger, RoboArgs.vault, args.devMode);
 			break;
 		}
 		catch (err) {
@@ -614,6 +676,21 @@ async function main(logger: ContextualLogger) {
 	await init(logger);
 
 	startBots(logger);
+
+	const sendMessage = (name: string, args?: any[]) => ipc.handle({name, args}).catch((err: any) => logger.error(`IPC error! ${err.toString()}\n${err.stack}`))
+	if (RoboArgs.hasSocketMode) {
+		logger.info(`Starting Slack Socket Mode (externalUrl='${args.externalUrl}', botToken=${RoboArgs.vault.slackTokens?.bot ? 'present' : 'MISSING'})`)
+		const socket = new SlackSocket(RoboArgs.vault.slackAppToken!, args.externalUrl, {
+			sendMessage,
+			botToken: RoboArgs.vault.slackTokens?.bot,
+			slackDomain: args.slackDomain,
+			logger
+		})
+		socket.start()
+	}
+	else {
+		logger.info('Slack Socket Mode disabled (slackAppToken not present in vault)')
+	}
 }
 
 let robo: RoboMerge

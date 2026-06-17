@@ -138,6 +138,7 @@
 #include "Selection/StaticMeshSelector.h"
 #include "ModelingSelectionInteraction.h"
 #include "DynamicMeshActor.h"
+#include "MeshAttributePaintToolV2.h"
 #include "ModelingToolsEditorModeStyle.h"
 #include "Components/BrushComponent.h"
 #include "Engine/StaticMeshActor.h"
@@ -145,6 +146,10 @@
 #include "ViewportToolbar/UnrealEdViewportToolbar.h"
 #include "ToolMenus.h"
 #include "Framework/Docking/LayoutExtender.h"
+#include "Widgets/Input/SSpinBox.h"
+#include "Widgets/Input/SComboButton.h"
+#include "Widgets/Text/STextBlock.h"
+#include "Framework/MultiBox/MultiBoxBuilder.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ModelingToolsEditorMode)
 
@@ -178,7 +183,15 @@ static FAutoConsoleVariableRef CVarAllowNonEditableComponents(
 	TEXT("ModelingTools.AllowNonEditableTargets"),
 	bAllowNonEditableTargets,
 	TEXT("Determines whether Modeling Mode allows tools to be run on internal components that do not show up in the component outliner."));
+
+	
+bool bUseExperimentalMeshAttributePaintTool = true;
+static FAutoConsoleVariableRef CVarUseExperimentalMeshAttributePaintTool(
+	TEXT("ModelingTools.UseExperimentalMeshAttributePaintTool"),
+	bUseExperimentalMeshAttributePaintTool,
+	TEXT("Determines whether to use the new experimental mesh attribute paint tool."));
 }
+
 
 UModelingToolsEditorMode::UModelingToolsEditorMode()
 {
@@ -736,8 +749,15 @@ void UModelingToolsEditorMode::Enter()
 
 	auto EditMeshMaterialsToolBuilder = NewObject<UEditMeshMaterialsToolBuilder>();
 	RegisterTool(ToolManagerCommands.BeginEditMeshMaterialsTool, TEXT("BeginEditMeshMaterialsTool"), EditMeshMaterialsToolBuilder);
-	
-	RegisterTool(ToolManagerCommands.BeginMeshAttributePaintTool, TEXT("BeginMeshAttributePaintTool"), NewObject<UMeshAttributePaintToolBuilder>());
+
+	if (bUseExperimentalMeshAttributePaintTool)
+	{
+		RegisterTool(ToolManagerCommands.BeginMeshAttributePaintTool, TEXT("BeginMeshAttributePaintTool"), NewObject<UMeshAttributePaintToolV2Builder>());
+	}
+	else
+	{
+		RegisterTool(ToolManagerCommands.BeginMeshAttributePaintTool, TEXT("BeginMeshAttributePaintTool"), NewObject<UMeshAttributePaintToolBuilder>());
+	}
 
 	auto BakeMeshAttributeMapsToolBuilder = NewObject<UBakeMeshAttributeMapsToolBuilder>();
 	RegisterTool(ToolManagerCommands.BeginBakeMeshAttributeMapsTool, TEXT("BeginBakeMeshAttributeMapsTool"), BakeMeshAttributeMapsToolBuilder);
@@ -948,7 +968,7 @@ void UModelingToolsEditorMode::Enter()
 		ToggleFromGeometryAction( EModelingSelectionInteraction_LocalFrameMode::FromObject));
 
 	// Colors initialized here any time Modeling mode is entered
-	SelectionManager->SetSelectionColors(ModelingEditorSettings->UnselectedColor, ModelingEditorSettings->HoverOverSelectedColor, ModelingEditorSettings->HoverOverUnselectedColor, ModelingEditorSettings->GeometrySelectedColor);
+	SelectionManager->SetSelectionColors(ModelingEditorSettings->UnselectedColor, ModelingEditorSettings->HoverOverSelectedColor, ModelingEditorSettings->HoverOverUnselectedColor, ModelingEditorSettings->GeometrySelectedColor, ModelingEditorSettings->GeometrySoftSelectedColor);
 
 	// this function registers and tracks an active UGeometrySelectionEditCommand and it's associated UICommand
 	auto RegisterSelectionCommand = [this, &CommandList](UGeometrySelectionEditCommand* Command, TSharedPtr<FUICommandInfo> UICommand, bool bAlwaysVisible)
@@ -1010,6 +1030,20 @@ void UModelingToolsEditorMode::Enter()
 		}));
 	CommandList->MapAction(ToolManagerCommands.SelectionHitBackFaces, ToggleHitBackFacesAction);
 
+	// Register Soft Selection Toggle
+	FUIAction ToggleSoftSelectionAction = FUIAction(
+		FExecuteAction::CreateLambda([this]
+		{
+			bool bIsSoftSelectionEnabled = SelectionManager->IsSoftSelectionEnabled();
+			SelectionManager->SetSoftSelectionEnabled(!bIsSoftSelectionEnabled);
+		}),
+		FCanExecuteAction(),
+		FIsActionChecked::CreateLambda([this]()
+		{
+			return SelectionManager->IsSoftSelectionEnabled();
+		}));
+	CommandList->MapAction(ToolManagerCommands.SelectionEnableSoftSelection, ToggleSoftSelectionAction);
+	
 	// register extensions
 	TArray<IModelingModeToolExtension*> Extensions = IModularFeatures::Get().GetModularFeatureImplementations<IModelingModeToolExtension>(
 		IModelingModeToolExtension::GetModularFeatureName());
@@ -1020,7 +1054,7 @@ void UModelingToolsEditorMode::Enter()
 		ExtensionQueryInfo.AssetAPI = nullptr;
 		ExtensionQueryInfo.StylusAPI = StylusAPI;
 
-		UE_LOG(LogTemp, Log, TEXT("ModelingMode: Found %d Tool Extension Modules"), Extensions.Num());
+		UE_LOGF(LogTemp, Log, "ModelingMode: Found %d Tool Extension Modules", Extensions.Num());
 		for (int32 k = 0; k < Extensions.Num(); ++k)
 		{
 			// TODO: extension name
@@ -1031,7 +1065,7 @@ void UModelingToolsEditorMode::Enter()
 			Extensions[k]->GetExtensionTools(ExtensionQueryInfo, ToolSet);
 			for (const FExtensionToolDescription& ToolInfo : ToolSet)
 			{
-				UE_LOG(LogTemp, Log, TEXT("%s - Registering Tool [%s]"), *ExtensionPrefix, *ToolInfo.ToolName.ToString());
+				UE_LOGF(LogTemp, Log, "%ls - Registering Tool [%ls]", *ExtensionPrefix, *ToolInfo.ToolName.ToString());
 
 				RegisterTool(ToolInfo.ToolCommand, ToolInfo.ToolName.ToString(), ToolInfo.ToolBuilder);
 				ExtensionToolToInfo.Add(ToolInfo.ToolName.ToString(), ToolInfo);
@@ -1208,6 +1242,14 @@ void UModelingToolsEditorMode::Enter()
 		{
 			SelectionInteraction->Shutdown();
 		}
+			
+		// Ensures selections are cleaned up to avoid crashing with editing level instances
+		if (SelectionManager)
+		{
+			SelectionManager->DisconnectPreviewGeometry();
+			SelectionManager->ClearSelection();
+			SelectionManager->ClearActiveTargets();
+		}
 
 		// Since we're doing this hand-cleanup above, we could actually register to OnCurrentLevelChanged and
 		// reinstate the temporary actors to stay in the mode. That seems a bit brittle, though, and there
@@ -1305,7 +1347,6 @@ void UModelingToolsEditorMode::Exit()
 	if (SelectionInteraction != nullptr)
 	{
 		SelectionInteraction->Shutdown();
-		GetInteractiveToolsContext()->InputRouter->ForceTerminateSource(SelectionInteraction);
 		GetInteractiveToolsContext()->InputRouter->DeregisterSource(SelectionInteraction);
 		SelectionInteraction = nullptr;
 	}
@@ -1445,14 +1486,15 @@ void UModelingToolsEditorMode::OnBlueprintPreCompile(UBlueprint* Blueprint)
 
 	FToolMenuOwnerScoped ScopeOwner(ModelingModeOwnerName);
 	UToolMenu* const Menu = UToolMenus::Get()->ExtendMenu(InMenuName);
-	
+
+	TWeakObjectPtr<UModelingToolsEditorMode> WeakThis(this);
 	
 	FToolMenuSection& MeshElementSelectionMenu = Menu->FindOrAddSection("Left");
 	FToolMenuEntry Entry = FToolMenuEntry::InitSubMenu(
 		"Mesh Element Selection",
 		LOCTEXT("MeshElementSelectionSubmenuLabel", "Mesh Element Selection"),
 		LOCTEXT("MeshElementSelectionSubmenuTooltip", "Mesh Element Selection settings in the viewport"),
-		FNewToolMenuDelegate::CreateLambda([ WeakCommandList = InCommandList.ToWeakPtr()](UToolMenu* Submenu) -> void
+		FNewToolMenuDelegate::CreateLambda([WeakThis, WeakCommandList = InCommandList.ToWeakPtr()](UToolMenu* Submenu) -> void
 		{
 			FToolMenuSection& MeshElementSelectionOptionsSection =
 			Submenu->FindOrAddSection("Element Selection", LOCTEXT("ElementSelectionLabel", "Element Selection"));
@@ -1544,6 +1586,121 @@ void UModelingToolsEditorMode::OnBlueprintPreCompile(UBlueprint* Blueprint)
 					SelectionFilterSection.AddEntry(
 							FToolMenuEntry::InitMenuEntryWithCommandList(
 								FModelingToolsManagerCommands::Get().SelectionHitBackFaces, CommandList));
+				}
+
+				// Section for SoftSelection
+				{
+					FToolMenuSection& SoftSelectionSection =
+						Submenu->FindOrAddSection("Soft Selection", LOCTEXT("SoftSelectionLabel", "Soft Selection"));
+					SoftSelectionSection.AddEntry(
+							FToolMenuEntry::InitMenuEntryWithCommandList(
+								FModelingToolsManagerCommands::Get().SelectionEnableSoftSelection, CommandList));
+
+
+					
+					TSharedRef<SWidget> SoftSelectionRadiusWidget =
+						SNew(SHorizontalBox)
+						+ SHorizontalBox::Slot()
+						.FillWidth(0.9f)
+						[
+							SNew(SSpinBox<double>)
+								.MinValue(0.0f)
+								.Value_Lambda(
+									[WeakThis]() -> double 
+									{
+										if (!WeakThis.IsValid() || !WeakThis->SelectionManager)
+										{
+											return 0;
+										}
+										return WeakThis->SelectionManager->GetSoftSelectionRadius();
+									}
+								)
+								.OnValueChanged_Lambda(
+									[WeakThis](double InValue)
+									{
+										if (WeakThis.IsValid() && WeakThis->SelectionManager)
+										{
+											WeakThis->SelectionManager->SetSoftSelectionRadius(InValue);
+										}
+									}
+								)
+						]
+						+ SHorizontalBox::Slot()
+						.FillWidth(0.1f);
+
+						SoftSelectionSection.AddEntry(FToolMenuEntry::InitWidget(
+							"SoftSelectionRadius", SoftSelectionRadiusWidget, LOCTEXT("SoftSelectionRadiusLabel", "Radius")));
+
+					PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+					auto GetSoftSelectionDistanceModeText = [](IGeometrySelector::ESoftSelectionDistanceMode InMode) -> FText
+						{
+							switch (InMode)
+							{
+							case IGeometrySelector::ESoftSelectionDistanceMode::Volume:
+								return LOCTEXT("SoftSelectionDistanceModeVolume", "Volume");
+							case IGeometrySelector::ESoftSelectionDistanceMode::Surface:
+							default:
+								return LOCTEXT("SoftSelectionDistanceModeSurface", "Surface");
+							}
+						};
+					PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+
+					TSharedRef<SWidget> SoftSelectionDistanceModeWidget =
+						SNew(SHorizontalBox)
+						+ SHorizontalBox::Slot()
+						.FillWidth(0.9f)
+						[
+							SNew(SComboButton)
+							.OnGetMenuContent_Lambda( [WeakThis, GetSoftSelectionDistanceModeText]() -> TSharedRef<SWidget>
+							{
+								FMenuBuilder MenuBuilder(true, nullptr);
+
+								PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+								auto AddModeEntry = [&MenuBuilder, WeakThis, GetSoftSelectionDistanceModeText](
+									IGeometrySelector::ESoftSelectionDistanceMode InMode)
+									{
+										MenuBuilder.AddMenuEntry(
+											GetSoftSelectionDistanceModeText(InMode),
+											FText::GetEmpty(),
+											FSlateIcon(),
+											FUIAction(FExecuteAction::CreateLambda([WeakThis, InMode]()
+												{
+													if (WeakThis.IsValid() && WeakThis->SelectionManager)
+													{
+														WeakThis->SelectionManager->SetSoftSelectionDistanceMode(InMode);
+													}
+												})),
+											NAME_None,
+											EUserInterfaceActionType::None);
+									};
+
+								AddModeEntry(IGeometrySelector::ESoftSelectionDistanceMode::Surface);
+								AddModeEntry(IGeometrySelector::ESoftSelectionDistanceMode::Volume);
+								PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+
+								return MenuBuilder.MakeWidget();
+							})
+							.ButtonContent()
+							[
+								SNew(STextBlock)
+								.Text_Lambda([WeakThis, GetSoftSelectionDistanceModeText]() -> FText
+								{
+									PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+									if (!WeakThis.IsValid() || !WeakThis->SelectionManager)
+									{
+										return GetSoftSelectionDistanceModeText(
+											IGeometrySelector::ESoftSelectionDistanceMode::Surface);
+									}
+									return GetSoftSelectionDistanceModeText(WeakThis->SelectionManager->GetSoftSelectionDistanceMode());
+									PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+								})
+							]
+						]
+						+ SHorizontalBox::Slot()
+						.FillWidth(0.1f);
+
+					SoftSelectionSection.AddEntry(FToolMenuEntry::InitWidget(
+						"SoftSelectionDistanceMode", SoftSelectionDistanceModeWidget, LOCTEXT("SoftSelectionDistanceModeLabel", "Mode")));
 				}
 
 				// Section for locking/unlocking target

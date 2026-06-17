@@ -48,7 +48,7 @@ namespace BlackmagicPlatform
 
 		if (!DeckLinkIterator)
 		{
-			UE_LOG(LogBlackmagicCore, Error,TEXT("A DeckLink iterator could not be created. The DeckLink drivers may not be installed."));
+			UE_LOGF(LogBlackmagicCore, Error,"A DeckLink iterator could not be created. The DeckLink drivers may not be installed.");
 		}
 
 		return DeckLinkIterator;
@@ -68,7 +68,7 @@ namespace BlackmagicPlatform
 
 		if (!DeckLinkVideoConversion)
 		{
-			UE_LOG(LogBlackmagicCore, Error,TEXT("A DeckLink video conversion could not be created. The DeckLink drivers may not be installed."));
+			UE_LOGF(LogBlackmagicCore, Error,"A DeckLink video conversion could not be created. The DeckLink drivers may not be installed.");
 		}
 
 		return DeckLinkVideoConversion;

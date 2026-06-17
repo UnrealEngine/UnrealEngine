@@ -59,6 +59,17 @@ struct FCustomDefine
 	FString DefineValue;
 };
 
+UENUM()
+enum ECustomMaterialClipInstruction : int
+{
+	/** Search the Code string for clip() or discard at compile time to determine whether pixel discarding is possible. */
+	CMCI_Search	UMETA(DisplayName="Search"),
+	/** Assume this expression may discard pixels, regardless of what the Code contains. */
+	CMCI_Yes	UMETA(DisplayName="Yes"),
+	/** Assume this expression never discards pixels, regardless of what the Code contains. */
+	CMCI_No		UMETA(DisplayName="No"),
+};
+
 UCLASS(collapsecategories, hidecategories=Object, MinimalAPI)
 class UMaterialExpressionCustom : public UMaterialExpression
 {
@@ -85,6 +96,10 @@ class UMaterialExpressionCustom : public UMaterialExpression
 	UPROPERTY(EditAnywhere, Category=MaterialExpressionCustom)
 	TArray<FString> IncludeFilePaths;
 
+	/** Controls whether this expression is considered to contain a clip() or discard instruction that may conditionally discard pixels. */
+	UPROPERTY(EditAnywhere, Category=MaterialExpressionCustom)
+	TEnumAsByte<enum ECustomMaterialClipInstruction> ContainsClipInstruction = ECustomMaterialClipInstruction::CMCI_Search;
+
 	UPROPERTY(VisibleAnywhere, Category=MaterialExpressionCustom)
 	bool ShowCode;
 
@@ -96,8 +111,8 @@ class UMaterialExpressionCustom : public UMaterialExpression
 	virtual void Serialize(FStructuredArchive::FRecord Record) override;
 	//~ End UObject Interface.
 	
-	//~ Begin UMaterialExpression Interface
 #if WITH_EDITOR
+	//~ Begin UMaterialExpression Interface
 	virtual void Build(MIR::FEmitter& Emitter) override;
 	virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex) override;
 	virtual void GetCaption(TArray<FString>& OutCaptions) const override;
@@ -109,8 +124,14 @@ class UMaterialExpressionCustom : public UMaterialExpression
 	virtual EMaterialValueType GetOutputValueType(int32 OutputIndex) override;
 	virtual bool IsResultMaterialAttributes(int32 OutputIndex) override;
 	virtual void GetIncludeFilePaths(TSet<FString>& OutIncludeFilePaths) const override;
-#endif // WITH_EDITOR
 	//~ End UMaterialExpression Interface
+
+	/** 
+	 * Returns true if this expression may conditionally discard pixels using clip() or discard.
+	 * The string search is conservative so ContainsClipInstruction lets the material author override if necessary.
+	 */
+	ENGINE_API bool HasPixelDiscard() const;
+#endif // WITH_EDITOR
 };
 
 

@@ -2,6 +2,7 @@
 
 using UnrealBuildTool;
 
+[SupportedTargetTypes(TargetType.Editor, TargetType.Program)]
 public class DeviceProfileEditor : ModuleRules
 {
 	public DeviceProfileEditor(ReadOnlyTargetRules Target) : base(Target)

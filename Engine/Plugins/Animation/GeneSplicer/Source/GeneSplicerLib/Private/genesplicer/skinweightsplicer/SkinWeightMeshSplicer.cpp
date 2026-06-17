@@ -53,18 +53,16 @@ SkinWeightMeshSplicer<CT>::GenePoolDetails::GenePoolDetails(const PoolSplicePara
 template<CalculationType CT>
 Vector<RawVertexSkinWeights> SkinWeightMeshSplicer<CT>::spliceMesh(const Vector<RawVertexSkinWeights>& baseArchSkinWeights,
                                                                    MemoryResource* outputMemRes) const {
-    Vector<RawVertexSkinWeights> outputSkinWeights{baseArchSkinWeights.begin(),
-                        baseArchSkinWeights.end(),
-                        outputMemRes};
+    Vector<RawVertexSkinWeights> outputSkinWeights{baseArchSkinWeights.begin(), baseArchSkinWeights.end(), outputMemRes};
     const std::size_t blockCount = getBlockCount(skinWeightCount);
     constexpr std::uint16_t blockCapacity = 16u;
     if (blockCount > 0) {
         std::uint32_t blockIndex = 0u;
         for (; blockIndex < blockCount - 1u; ++blockIndex) {
-            spliceBlock(blockIndex, {outputSkinWeights.data() + blockIndex* blockCapacity, blockCapacity});
+            spliceBlock(blockIndex, {outputSkinWeights.data() + blockIndex * blockCapacity, blockCapacity});
         }
         const auto blockSize = skinWeightCount - blockIndex * blockCapacity;
-        spliceBlock(blockIndex, {outputSkinWeights.data() + blockIndex* blockCapacity, blockSize});
+        spliceBlock(blockIndex, {outputSkinWeights.data() + blockIndex * blockCapacity, blockSize});
     }
     return outputSkinWeights;
 }
@@ -86,7 +84,7 @@ void SkinWeightMeshSplicer<CT>::spliceBlock(std::uint32_t blockIndex, ArrayView<
         vtxRes.jointIndices.assign(vtxJointIndices.begin(), vtxJointIndices.end());
         vtxRes.weights.resize(vtxRes.jointIndices.size());
 
-        for (std::uint16_t jntPos = 0; jntPos <  vtxRes.jointIndices.size(); jntPos++) {
+        for (std::uint16_t jntPos = 0; jntPos < vtxRes.jointIndices.size(); jntPos++) {
             vtxRes.weights[jntPos] = weights[jntPos][vtxOffset];
         }
         if (vtxRes.jointIndices.size() > maximumInfluences) {
@@ -146,8 +144,7 @@ VBlock<16u> SkinWeightMeshSplicer<CT>::spliceAndNormalize(std::uint32_t blockInd
 
 template<>
 VBlock<16u> SkinWeightMeshSplicer<CalculationType::SSE>::spliceAndNormalize(std::uint32_t blockIndex,
-                                                                            AlignedVBlock16Vector& blockResult)
-const {
+                                                                            AlignedVBlock16Vector& blockResult) const {
     using TF128 = typename GetTF128<CalculationType::SSE>::type;
     alignas(64) VBlock<16> totalSumBlock{};
     TF128 totalSum0{};

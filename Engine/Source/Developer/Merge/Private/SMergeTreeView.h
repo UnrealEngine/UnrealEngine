@@ -12,7 +12,7 @@ class FSCSDiff;
 class SMergeTreeView	: public SCompoundWidget
 {
 public:
-	virtual ~SMergeTreeView() {}
+	virtual ~SMergeTreeView() = default;
 
 	SLATE_BEGIN_ARGS(SMergeTreeView)
 	{}

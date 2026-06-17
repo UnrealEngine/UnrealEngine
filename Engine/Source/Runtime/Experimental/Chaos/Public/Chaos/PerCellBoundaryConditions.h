@@ -14,7 +14,7 @@ class TPerCellBoundaryConditions
   public:
 	TPerCellBoundaryConditions(const TKinematicGeometryParticles<T, d>& CollisionParticles, const TKinematicGeometryParticles<T, d>& SourceParticles)
 	    : MParticles(CollisionParticles), MSources(SourceParticles) {}
-	~TPerCellBoundaryConditions() {}
+	~TPerCellBoundaryConditions() = default;
 
 	void ApplyNeumann(const TUniformGrid<T, d>& Grid, TArrayFaceND<bool, d>& BoundaryConditions, TArrayFaceND<T, d>& Velocity, const T Dt, const Pair<int32, TVector<int32, d>>& Index)
 	{

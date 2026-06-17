@@ -8,7 +8,7 @@
 #endif
 
 #include "DNAUtils.h"
-#include "DNAAsset.h"
+#include "DNA.h"
 #include "Engine/SkeletalMesh.h"
 #include "Interfaces/IPluginManager.h"
 #include "Misc/FileHelper.h"
@@ -69,7 +69,7 @@ static void UpgradeEditorBulkData(const UE::Serialization::FEditorBulkData& InEd
 
 		if (PayloadFuture.Get().GetSize() > TNumericLimits<int32>::Max()) // Blocking call. Max that can be stored in a TArray
 		{
-			UE_LOG(LogMetaHumanConfig, Fatal, TEXT("Payload size too large"));
+			UE_LOGF(LogMetaHumanConfig, Fatal, "Payload size too large");
 			return;
 		}
 
@@ -132,7 +132,7 @@ bool FMetaHumanConfig::GetInfo(UCaptureData* InCaptureData, const FString& InCom
 				break;
 			case EFootageDeviceClass::Unspecified:
 			default:
-				UE_LOG(LogMetaHumanConfig, Warning, TEXT("Unspecified device class, assuming iPhone 13"));
+				UE_LOGF(LogMetaHumanConfig, Warning, "Unspecified device class, assuming iPhone 13");
 				ConfigAsset = TEXT("iphone13");
 				break;
 			};
@@ -198,9 +198,9 @@ static FString FindVersion(const TArray<FString>& InVersionLines, const FString&
 }
 
 bool UMetaHumanConfig::VerifySolverConfig(const FString& InSolverTemplateDataJson, const FString& InSolverConfigDataJson, const FString& InSolverDefinitionsDataJson,
-	const FString& InSolverHierarchicalDefinitionsDataJson, const FString& InSolverPCAFromDNADataJson, FString& OutErrorString) const
+	const FString& InSolverHierarchicalDefinitionsDataJson, const FString& InSolverHierarchicalDefinitionsPlusChinCompressDataJson, const FString& InSolverPCAFromDNADataJson, FString& OutErrorString) const
 {
-	if (IModularFeatures::Get().IsModularFeatureAvailable(IFaceTrackerNodeImplFactory::GetModularFeatureName()))
+	if (!IModularFeatures::Get().IsModularFeatureAvailable(IFaceTrackerNodeImplFactory::GetModularFeatureName()))
 	{
 		OutErrorString = TEXT("Please make sure Depth Processing plugin is enabled");
 		return false;
@@ -225,7 +225,7 @@ bool UMetaHumanConfig::VerifySolverConfig(const FString& InSolverTemplateDataJso
 	}
 
 	const FString PathToDNA = FMetaHumanCommonDataUtils::GetFaceDNAFilesystemPath();
-	TObjectPtr<UDNAAsset> ArchetypeDnaAsset = GetDNAAssetFromFile(PathToDNA, GetTransientPackage());
+	TObjectPtr<UDNA> ArchetypeDnaAsset = ReadDNAAssetFromFile(PathToDNA, GetTransientPackage());
 	
 	if (!ArchetypeDnaAsset)
 	{
@@ -235,7 +235,7 @@ bool UMetaHumanConfig::VerifySolverConfig(const FString& InSolverTemplateDataJso
 
 #if WITH_EDITOR
 	// check the PCA from DNA data; note this functionality is only available with editor
-	if (!UE::Wrappers::FMetaHumanConformer::CheckPcaModelFromDnaRigConfig(InSolverPCAFromDNADataJson, ArchetypeDnaAsset))
+	if (!UE::Wrappers::FMetaHumanConformer::CheckPcaModelFromDnaRigConfig(InSolverPCAFromDNADataJson, ArchetypeDnaAsset->GetDNAReader()))
 	{
 		OutErrorString = TEXT("PCA model from DNA rig config contains invalid data.");
 		return false;
@@ -252,18 +252,27 @@ bool UMetaHumanConfig::VerifySolverConfig(const FString& InSolverTemplateDataJso
 
 #if WITH_EDITOR
 	// check the solver definitions; note this functionality is only available with editor
-	if (!FaceTrackerPostProcessing->LoadDNA(ArchetypeDnaAsset, InSolverDefinitionsDataJson))
+	if (!FaceTrackerPostProcessing->LoadDNA(ArchetypeDnaAsset->GetDNAReader(), InSolverDefinitionsDataJson))
 	{
 		OutErrorString = TEXT("face tracking solver definitions contains invalid data.");
 		return false;
 	}
 
 	// check the solver definitions; note this functionality is only available with editor
-	if (!FaceTrackerPostProcessing->LoadDNA(ArchetypeDnaAsset, InSolverHierarchicalDefinitionsDataJson))
+	if (!FaceTrackerPostProcessing->LoadDNA(ArchetypeDnaAsset->GetDNAReader(), InSolverHierarchicalDefinitionsDataJson))
 	{
 		OutErrorString = TEXT("face tracking hierarchical solver definitions contains invalid data.");
 		return false;
 	}
+
+	// check the solver definitions; note this functionality is only available with editor
+	// only check this config if it is not empty
+	if (InSolverHierarchicalDefinitionsPlusChinCompressDataJson.Len() > 0 && !FaceTrackerPostProcessing->LoadDNA(ArchetypeDnaAsset->GetDNAReader(), InSolverHierarchicalDefinitionsPlusChinCompressDataJson))
+	{
+		OutErrorString = TEXT("face tracking hierarchical solver plus chin compress definitions contains invalid data.");
+		return false;
+	}
+
 #endif
 
 	return true;
@@ -277,6 +286,7 @@ bool UMetaHumanConfig::ReadFromDirectory(const FString& InPath)
 	FString SolverConfigDataFile = InPath + TEXT("/configuration.json");
 	FString SolverDefinitionsDataFile = InPath + TEXT("/solver_definitions.json");
 	FString SolverHierarchicalDefinitionsDataFile = InPath + TEXT("/hierarchical_solver_definitions.json");
+	FString SolverHierarchicalDefinitionsPlusChinCompressDataFile = InPath + TEXT("/hierarchical_solver_plus_chin_compress_definitions.json");
 	FString SolverPCAFromDNADataFile = InPath + TEXT("/pca_from_dna_configuration.json");
 	FString FittingTemplateDataFile = InPath + TEXT("/template_description.json");
 	FString FittingConfigDataFile = InPath + TEXT("/configuration_autorig.json");
@@ -323,7 +333,7 @@ bool UMetaHumanConfig::ReadFromDirectory(const FString& InPath)
 		return false;
 	}
 
-	FString SolverTemplateDataJson, SolverConfigDataJson, SolverDefinitionsDataJson, SolverHierarchicalDefinitionsDataJson, SolverPCAFromDNADataJson;
+	FString SolverTemplateDataJson, SolverConfigDataJson, SolverDefinitionsDataJson, SolverHierarchicalDefinitionsDataJson, SolverHierarchicalDefinitionsPlusChinCompressDataJson, SolverPCAFromDNADataJson;
 	FString FittingTemplateDataJson, FittingConfigDataJson, FittingConfigTeethDataJson, FittingIdentityModelDataJson, FittingControlsDataJson;
 	TArray<uint8> GlobalTeethPredictiveSolverTrainingDataMemoryBuffer, PredictiveSolversTrainingDataMemoryBuffer;
 	FString ParentDirectoryName;
@@ -331,36 +341,52 @@ bool UMetaHumanConfig::ReadFromDirectory(const FString& InPath)
 
 	IFaceTrackerNodeImplFactory& FaceTrackerImplFactory = IModularFeatures::Get().GetModularFeature<IFaceTrackerNodeImplFactory>(IFaceTrackerNodeImplFactory::GetModularFeatureName());
 	TSharedPtr<IMetaHumanFaceTrackerInterface> FaceTracker = FaceTrackerImplFactory.CreateFaceTrackerImplementor();
+	bool bV2Config = false;
 	
 	if (ConfigType == EMetaHumanConfigType::Solver)
 	{
-		if (FaceTracker->CreateFlattenedJsonStringWrapper(SolverTemplateDataFile, SolverTemplateDataJson))
+		if (!FaceTracker->CreateFlattenedJsonStringWrapper(SolverTemplateDataFile, SolverTemplateDataJson))
 		{
-			UE_LOG(LogMetaHumanConfig, Fatal, TEXT("Failed to load file %s"), *SolverTemplateDataFile);
+			UE_LOGF(LogMetaHumanConfig, Fatal, "Failed to load file %ls", *SolverTemplateDataFile);
 			return false;
 		}
 
-		if (FaceTracker->CreateFlattenedJsonStringWrapper(SolverConfigDataFile, SolverConfigDataJson))
+		if (!FaceTracker->CreateFlattenedJsonStringWrapper(SolverConfigDataFile, SolverConfigDataJson))
 		{
-			UE_LOG(LogMetaHumanConfig, Fatal, TEXT("Failed to load file %s"), *SolverConfigDataFile);
+			UE_LOGF(LogMetaHumanConfig, Fatal, "Failed to load file %ls", *SolverConfigDataFile);
 			return false;
 		}
 
-		if (FaceTracker->CreateFlattenedJsonStringWrapper(SolverDefinitionsDataFile, SolverDefinitionsDataJson))
+		if (!FaceTracker->CreateFlattenedJsonStringWrapper(SolverDefinitionsDataFile, SolverDefinitionsDataJson))
 		{
-			UE_LOG(LogMetaHumanConfig, Fatal, TEXT("Failed to load file %s"), *SolverDefinitionsDataFile);
+			UE_LOGF(LogMetaHumanConfig, Fatal, "Failed to load file %ls", *SolverDefinitionsDataFile);
 			return false;
 		}
 
-		if (FaceTracker->CreateFlattenedJsonStringWrapper(SolverHierarchicalDefinitionsDataFile, SolverHierarchicalDefinitionsDataJson))
+		if (!FaceTracker->CreateFlattenedJsonStringWrapper(SolverHierarchicalDefinitionsDataFile, SolverHierarchicalDefinitionsDataJson))
 		{
-			UE_LOG(LogMetaHumanConfig, Fatal, TEXT("Failed to load file %s"), *SolverHierarchicalDefinitionsDataFile);
+			UE_LOGF(LogMetaHumanConfig, Fatal, "Failed to load file %ls", *SolverHierarchicalDefinitionsDataFile);
 			return false;
 		}
 
-		if (FaceTracker->CreateFlattenedJsonStringWrapper(SolverPCAFromDNADataFile, SolverPCAFromDNADataJson))
+		if (FPaths::FileExists(SolverHierarchicalDefinitionsPlusChinCompressDataFile))
 		{
-			UE_LOG(LogMetaHumanConfig, Fatal, TEXT("Failed to load file %s"), *SolverPCAFromDNADataFile);
+			if (!FaceTracker->CreateFlattenedJsonStringWrapper(SolverHierarchicalDefinitionsPlusChinCompressDataFile, SolverHierarchicalDefinitionsPlusChinCompressDataJson))
+			{
+				UE_LOGF(LogMetaHumanConfig, Fatal, "Failed to load file %ls", *SolverHierarchicalDefinitionsPlusChinCompressDataFile);
+				return false;
+			}
+		}
+		else
+		{
+			SolverHierarchicalDefinitionsPlusChinCompressDataJson = {};
+			UE_LOGF(LogMetaHumanConfig, Warning, "Hierarchical solver definitions plus chinCompress file %ls does not exist; this is a legacy config file", *SolverHierarchicalDefinitionsPlusChinCompressDataFile);
+			bV2Config = true;
+		}
+
+		if (!FaceTracker->CreateFlattenedJsonStringWrapper(SolverPCAFromDNADataFile, SolverPCAFromDNADataJson))
+		{
+			UE_LOGF(LogMetaHumanConfig, Fatal, "Failed to load file %ls", *SolverPCAFromDNADataFile);
 			return false;
 		}
 
@@ -368,41 +394,41 @@ bool UMetaHumanConfig::ReadFromDirectory(const FString& InPath)
 		VersionFilename = InPath + TEXT("/../../../config_versions.txt");
 
 		FString ErrorString;
-		if (!VerifySolverConfig(SolverTemplateDataJson, SolverConfigDataJson, SolverDefinitionsDataJson, SolverHierarchicalDefinitionsDataJson, SolverPCAFromDNADataJson, ErrorString))
+		if (!VerifySolverConfig(SolverTemplateDataJson, SolverConfigDataJson, SolverDefinitionsDataJson, SolverHierarchicalDefinitionsDataJson, SolverHierarchicalDefinitionsPlusChinCompressDataJson, SolverPCAFromDNADataJson, ErrorString))
 		{
-			UE_LOG(LogMetaHumanConfig, Fatal, TEXT("Solving Config validation error: %s"), *ErrorString);
+			UE_LOGF(LogMetaHumanConfig, Fatal, "Solving Config validation error: %ls", *ErrorString);
 			return false;
 		}
 	}
 	else if (ConfigType == EMetaHumanConfigType::Fitting)
 	{
-		if (FaceTracker->CreateFlattenedJsonStringWrapper(FittingTemplateDataFile, FittingTemplateDataJson))
+		if (!FaceTracker->CreateFlattenedJsonStringWrapper(FittingTemplateDataFile, FittingTemplateDataJson))
 		{
-			UE_LOG(LogMetaHumanConfig, Fatal, TEXT("Failed to load file %s"), *FittingTemplateDataFile);
+			UE_LOGF(LogMetaHumanConfig, Fatal, "Failed to load file %ls", *FittingTemplateDataFile);
 			return false;
 		}
 
-		if (FaceTracker->CreateFlattenedJsonStringWrapper(FittingConfigDataFile, FittingConfigDataJson))
+		if (!FaceTracker->CreateFlattenedJsonStringWrapper(FittingConfigDataFile, FittingConfigDataJson))
 		{
-			UE_LOG(LogMetaHumanConfig, Fatal, TEXT("Failed to load file %s"), *FittingConfigDataFile);
+			UE_LOGF(LogMetaHumanConfig, Fatal, "Failed to load file %ls", *FittingConfigDataFile);
 			return false;
 		}
 
-		if (FaceTracker->CreateFlattenedJsonStringWrapper(FittingConfigTeethDataFile, FittingConfigTeethDataJson))
+		if (!FaceTracker->CreateFlattenedJsonStringWrapper(FittingConfigTeethDataFile, FittingConfigTeethDataJson))
 		{
-			UE_LOG(LogMetaHumanConfig, Fatal, TEXT("Failed to load file %s"), *FittingConfigTeethDataFile);
+			UE_LOGF(LogMetaHumanConfig, Fatal, "Failed to load file %ls", *FittingConfigTeethDataFile);
 			return false;
 		}
 
-		if (FaceTracker->CreateFlattenedJsonStringWrapper(FittingIdentityModelDataFile, FittingIdentityModelDataJson))
+		if (!FaceTracker->CreateFlattenedJsonStringWrapper(FittingIdentityModelDataFile, FittingIdentityModelDataJson))
 		{
-			UE_LOG(LogMetaHumanConfig, Fatal, TEXT("Failed to load file %s"), *FittingIdentityModelDataFile);
+			UE_LOGF(LogMetaHumanConfig, Fatal, "Failed to load file %ls", *FittingIdentityModelDataFile);
 			return false;
 		}
 
-		if (FaceTracker->CreateFlattenedJsonStringWrapper(FittingControlsDataFile, FittingControlsDataJson))
+		if (!FaceTracker->CreateFlattenedJsonStringWrapper(FittingControlsDataFile, FittingControlsDataJson))
 		{
-			UE_LOG(LogMetaHumanConfig, Fatal, TEXT("Failed to load file %s"), *FittingControlsDataFile);
+			UE_LOGF(LogMetaHumanConfig, Fatal, "Failed to load file %ls", *FittingControlsDataFile);
 			return false;
 		}
 
@@ -412,7 +438,7 @@ bool UMetaHumanConfig::ReadFromDirectory(const FString& InPath)
 		FString ErrorString;
 		if (!VerifyFittingConfig(FittingTemplateDataJson, FittingConfigDataJson, FittingConfigTeethDataJson, FittingIdentityModelDataJson, FittingControlsDataJson, ErrorString))
 		{
-			UE_LOG(LogMetaHumanConfig, Fatal, TEXT("Fitting Config validation error: %s"), *ErrorString);
+			UE_LOGF(LogMetaHumanConfig, Fatal, "Fitting Config validation error: %ls", *ErrorString);
 			return false;
 		}
 	}
@@ -427,7 +453,7 @@ bool UMetaHumanConfig::ReadFromDirectory(const FString& InPath)
 		if (!FaceTracker->LoadPredictiveSolverTrainingDataWrapper(PredictiveJawDataFile, PredictiveSolverDataFiles,
 			GlobalTeethPredictiveSolverTrainingDataMemoryBuffer, PredictiveSolversTrainingDataMemoryBuffer))
 		{
-			UE_LOG(LogMetaHumanConfig, Fatal, TEXT("Failed to load predictive solver files"));
+			UE_LOGF(LogMetaHumanConfig, Fatal, "Failed to load predictive solver files");
 			return false;
 		}
 
@@ -441,11 +467,11 @@ bool UMetaHumanConfig::ReadFromDirectory(const FString& InPath)
 
 	if (ParentDirectoryName != TEXT("iphone12") &&
 		ParentDirectoryName != TEXT("iphone13") &&
-		ParentDirectoryName != TEXT("stereo_hmc") &&
+		ParentDirectoryName != TEXT("stereo_hmc") && // note that this is intentionally stereo_hmc and not hmc, as the configs are in a folder stereo_hmc and NOT hmc
 		ParentDirectoryName != TEXT("predictivesolvers") &&
 		ParentDirectoryName != TEXT("Mesh2MetaHuman"))
 	{
-		UE_LOG(LogMetaHumanConfig, Warning, TEXT("Unknown directory name %s"), *ParentDirectoryName);
+		UE_LOGF(LogMetaHumanConfig, Warning, "Unknown directory name %ls", *ParentDirectoryName);
 	}
 
 	TArray<FString> VersionLines;
@@ -454,13 +480,13 @@ bool UMetaHumanConfig::ReadFromDirectory(const FString& InPath)
 	{
 		if (!FFileHelper::LoadANSITextFileToStrings(*VersionFilename, nullptr, VersionLines))
 		{
-			UE_LOG(LogMetaHumanConfig, Fatal, TEXT("Failed to read versions file %s"), *VersionFilename);
+			UE_LOGF(LogMetaHumanConfig, Fatal, "Failed to read versions file %ls", *VersionFilename);
 			return false;
 		}
 	}
 	else
 	{
-		UE_LOG(LogMetaHumanConfig, Warning, TEXT("Missing version file %s"), *VersionFilename);
+		UE_LOGF(LogMetaHumanConfig, Warning, "Missing version file %ls", *VersionFilename);
 	}
 
 	Type = ConfigType;
@@ -469,9 +495,19 @@ bool UMetaHumanConfig::ReadFromDirectory(const FString& InPath)
 	// OR'd with a bit which represents if the data is stored in FEditorBulkData or FBulkData.
 	// 1 = no compression, editor bulk data
 	// 2 = compressed, editor bulk data
+	// 3 = compressed, editor bulk data + new chin compress solver definitions
 	// 1 | BulkDataMask = 65 = no compression, bulk data
 	// 2 | BulkDataMask = 66 = compressed, bulk data
-	InternalVersion = (2 | BulkDataMask);
+	// 3 | BulkDataMask = 67 = compressed, bulk data + new chin compress solver definitions
+
+	if (bV2Config)
+	{
+		InternalVersion = (2 | BulkDataMask); // old config with no chin compress solver definitions
+	}
+	else
+	{
+		InternalVersion = (3 | BulkDataMask);
+	}
 
 	if (ParentDirectoryName == TEXT("iphone12"))
 	{
@@ -508,6 +544,7 @@ bool UMetaHumanConfig::ReadFromDirectory(const FString& InPath)
 	ResetBulkData(SolverConfigDataCipherText);
 	ResetBulkData(SolverDefinitionsCipherText);
 	ResetBulkData(SolverHierarchicalDefinitionsCipherText);
+	ResetBulkData(SolverHierarchicalDefinitionsPlusChinCompressCipherText);
 	ResetBulkData(SolverPCAFromDNACipherText);
 	ResetBulkData(FittingTemplateDataCipherText);
 	ResetBulkData(FittingConfigDataCipherText);
@@ -543,6 +580,11 @@ bool UMetaHumanConfig::ReadFromDirectory(const FString& InPath)
 				if (SolverHierarchicalDefinitionsDataFile == BaseConfig->GetSolverHierarchicalDefinitionsData())
 				{
 					SolverHierarchicalDefinitionsDataFile = USE_BASE_CONFIG_DATA;
+				}
+
+				if (SolverHierarchicalDefinitionsPlusChinCompressDataFile == BaseConfig->GetSolverHierarchicalDefinitionsPlusChinCompressData())
+				{
+					SolverHierarchicalDefinitionsPlusChinCompressDataFile = USE_BASE_CONFIG_DATA;
 				}
 
 				if (SolverPCAFromDNADataFile == BaseConfig->GetSolverPCAFromDNAData())
@@ -584,6 +626,15 @@ bool UMetaHumanConfig::ReadFromDirectory(const FString& InPath)
 	Encrypt(SolverConfigDataJson, SolverConfigDataCipherText);
 	Encrypt(SolverDefinitionsDataJson, SolverDefinitionsCipherText);
 	Encrypt(SolverHierarchicalDefinitionsDataJson, SolverHierarchicalDefinitionsCipherText);
+	// back-compatibility with old configs
+	if (bV2Config)
+	{
+		SolverHierarchicalDefinitionsPlusChinCompressCipherText = {};
+	}
+	else
+	{
+		Encrypt(SolverHierarchicalDefinitionsPlusChinCompressDataJson, SolverHierarchicalDefinitionsPlusChinCompressCipherText);
+	}
 	Encrypt(SolverPCAFromDNADataJson, SolverPCAFromDNACipherText);
 	Encrypt(FittingTemplateDataJson, FittingTemplateDataCipherText);
 	Encrypt(FittingConfigDataJson, FittingConfigDataCipherText);
@@ -675,6 +726,18 @@ FString UMetaHumanConfig::GetSolverHierarchicalDefinitionsData() const
 	return Data;
 }
 
+FString UMetaHumanConfig::GetSolverHierarchicalDefinitionsPlusChinCompressData() const
+{
+	FString Data = DecryptToString(SolverHierarchicalDefinitionsPlusChinCompressCipherText);
+
+	if (Data == USE_BASE_CONFIG_DATA)
+	{
+		Data = GetBaseConfig()->GetSolverHierarchicalDefinitionsPlusChinCompressData();
+	}
+
+	return Data;
+}
+
 FString UMetaHumanConfig::GetSolverPCAFromDNAData() const
 {
 	FString Data = DecryptToString(SolverPCAFromDNACipherText);
@@ -755,7 +818,7 @@ TArray<uint8> UMetaHumanConfig::GetPredictiveGlobalTeethTrainingData() const
 	{
 		if (PredictiveGlobalTeethTrainingData.GetElementCount() > TNumericLimits<int32>::Max())
 		{
-			UE_LOG(LogMetaHumanConfig, Fatal, TEXT("Payload size too large"));
+			UE_LOGF(LogMetaHumanConfig, Fatal, "Payload size too large");
 			return Data;
 		}
 
@@ -763,7 +826,7 @@ TArray<uint8> UMetaHumanConfig::GetPredictiveGlobalTeethTrainingData() const
 	}
 	else
 	{
-		UE_LOG(LogMetaHumanConfig, Fatal, TEXT("Failed to get PredictiveGlobalTeethTraining payload"));
+		UE_LOGF(LogMetaHumanConfig, Fatal, "Failed to get PredictiveGlobalTeethTraining payload");
 	}
 
 	return Data;
@@ -777,7 +840,7 @@ TArray<uint8> UMetaHumanConfig::GetPredictiveTrainingData() const
 	{
 		if (PredictiveTrainingData.GetElementCount() > TNumericLimits<int32>::Max())
 		{
-			UE_LOG(LogMetaHumanConfig, Fatal, TEXT("Payload size too large"));
+			UE_LOGF(LogMetaHumanConfig, Fatal, "Payload size too large");
 			return Data;
 		}
 
@@ -785,7 +848,7 @@ TArray<uint8> UMetaHumanConfig::GetPredictiveTrainingData() const
 	}
 	else
 	{
-		UE_LOG(LogMetaHumanConfig, Fatal, TEXT("Failed to get PredictiveTrainingData payload"));
+		UE_LOGF(LogMetaHumanConfig, Fatal, "Failed to get PredictiveTrainingData payload");
 	}
 
 	return Data;
@@ -836,9 +899,19 @@ void UMetaHumanConfig::Serialize(FArchive& Ar)
 		UpgradeEditorBulkData(PredictiveGlobalTeethTrainingData_DEPRECATED, PredictiveGlobalTeethTrainingData);
 		UpgradeEditorBulkData(PredictiveTrainingData_DEPRECATED, PredictiveTrainingData);
 
-		InternalVersion = (InternalVersion | BulkDataMask);
+        if (Ar.IsLoading())
+        {
+            // Older assets do not contain this; default to empty.
+            SolverHierarchicalDefinitionsPlusChinCompressCipherText = {};
+        }
+
+		// GUARD: don't mutate InternalVersion during harvesting  
+		if (Ar.IsSaving() && !Ar.IsObjectReferenceCollector())
+		{
+			InternalVersion = (InternalVersion | BulkDataMask);
+		}
 	}
-	else
+	else if ((InternalVersion & ~BulkDataMask) == 1 || (InternalVersion & ~BulkDataMask) == 2)
 	{
 		SolverTemplateDataCipherText.Serialize(Ar, this);
 		SolverConfigDataCipherText.Serialize(Ar, this);
@@ -852,6 +925,32 @@ void UMetaHumanConfig::Serialize(FArchive& Ar)
 		FittingControlsDataCipherText.Serialize(Ar, this);
 		PredictiveGlobalTeethTrainingData.Serialize(Ar, this);
 		PredictiveTrainingData.Serialize(Ar, this);
+
+        if (Ar.IsLoading())
+        {
+            // Older assets do not contain this; default to empty.
+            SolverHierarchicalDefinitionsPlusChinCompressCipherText = {};
+        }
+    }
+	else if ((InternalVersion & ~BulkDataMask) == 3) // version 3, add in the chin compress data
+	{
+		SolverTemplateDataCipherText.Serialize(Ar, this);
+		SolverConfigDataCipherText.Serialize(Ar, this);
+		SolverDefinitionsCipherText.Serialize(Ar, this);
+		SolverHierarchicalDefinitionsCipherText.Serialize(Ar, this);
+		SolverHierarchicalDefinitionsPlusChinCompressCipherText.Serialize(Ar, this);
+		SolverPCAFromDNACipherText.Serialize(Ar, this);
+		FittingTemplateDataCipherText.Serialize(Ar, this);
+		FittingConfigDataCipherText.Serialize(Ar, this);
+		FittingConfigTeethDataCipherText.Serialize(Ar, this);
+		FittingIdentityModelDataCipherText.Serialize(Ar, this);
+		FittingControlsDataCipherText.Serialize(Ar, this);
+		PredictiveGlobalTeethTrainingData.Serialize(Ar, this);
+		PredictiveTrainingData.Serialize(Ar, this);
+	}
+	else
+	{
+		UE_LOGF(LogMetaHumanConfig, Fatal, "Unknown config version");
 	}
 }
 
@@ -915,12 +1014,12 @@ bool UMetaHumanConfig::Encrypt(const FString& InPlainText, FByteBulkData& OutCip
 		}
 		else
 		{
-			UE_LOG(LogMetaHumanConfig, Fatal, TEXT("Failed to finalize config encrypt"));
+			UE_LOGF(LogMetaHumanConfig, Fatal, "Failed to finalize config encrypt");
 		}
 	}
 	else
 	{
-		UE_LOG(LogMetaHumanConfig, Fatal, TEXT("Failed to update config encrypt"));
+		UE_LOGF(LogMetaHumanConfig, Fatal, "Failed to update config encrypt");
 	}
 
 	return false;
@@ -941,7 +1040,7 @@ bool UMetaHumanConfig::Decrypt(const FByteBulkData& InCipherText, FString& OutPl
 	{
 		if (InCipherText.GetElementCount() > MaxDataSize)
 		{
-			UE_LOG(LogMetaHumanConfig, Fatal, TEXT("Payload size too large"));
+			UE_LOGF(LogMetaHumanConfig, Fatal, "Payload size too large");
 			return false;
 		}
 
@@ -949,7 +1048,9 @@ bool UMetaHumanConfig::Decrypt(const FByteBulkData& InCipherText, FString& OutPl
 	}
 	else
 	{
-		UE_LOG(LogMetaHumanConfig, Fatal, TEXT("Failed to get payload"));
+		UE_LOGF(LogMetaHumanConfig, Warning, "Failed to get payload");
+		OutPlainText = FString();
+		return true;
 	}
 
 	FModuleManager::LoadModuleChecked<IPlatformCrypto>("PlatformCrypto");
@@ -974,7 +1075,7 @@ bool UMetaHumanConfig::Decrypt(const FByteBulkData& InCipherText, FString& OutPl
 	{
 		if (PartialPlainTextSize > MaxDataSize || PlainText.Num() + PartialPlainTextSize > MaxDataSize)
 		{
-			UE_LOG(LogMetaHumanConfig, Fatal, TEXT("PartialPlainTextSize too large"));
+			UE_LOGF(LogMetaHumanConfig, Fatal, "PartialPlainTextSize too large");
 			return false;
 		}
 
@@ -987,18 +1088,18 @@ bool UMetaHumanConfig::Decrypt(const FByteBulkData& InCipherText, FString& OutPl
 		{
 			if (PartialPlainTextSize > MaxDataSize || PlainText.Num() + PartialPlainTextSize > MaxDataSize)
 			{
-				UE_LOG(LogMetaHumanConfig, Fatal, TEXT("PartialPlainTextSize too large"));
+				UE_LOGF(LogMetaHumanConfig, Fatal, "PartialPlainTextSize too large");
 				return false;
 			}
 
 			PartialPlainText.SetNum(PartialPlainTextSize);
 			PlainText += PartialPlainText;
 
-			if ((InternalVersion & ~BulkDataMask) == 2)
+			if ((InternalVersion & ~BulkDataMask) >= 2)
 			{
 				if (PlainText.Num() < 5) // 4 for size header plus at least 1 for data
 				{
-					UE_LOG(LogMetaHumanConfig, Fatal, TEXT("PlainText too small"));
+					UE_LOGF(LogMetaHumanConfig, Fatal, "PlainText too small");
 					return false;
 				}
 
@@ -1011,7 +1112,7 @@ bool UMetaHumanConfig::Decrypt(const FByteBulkData& InCipherText, FString& OutPl
 
 				if (UncompressedPlainTextSize < 0 || UncompressedPlainTextSize > MaxDataSize)
 				{
-					UE_LOG(LogMetaHumanConfig, Fatal, TEXT("UncompressedPlainTextSize bad size"));
+					UE_LOGF(LogMetaHumanConfig, Fatal, "UncompressedPlainTextSize bad size");
 					return false;
 				}
 
@@ -1022,7 +1123,7 @@ bool UMetaHumanConfig::Decrypt(const FByteBulkData& InCipherText, FString& OutPl
 
 				if (!Compression.UncompressMemory(CompressionFormatName, UncompressedPlainText.GetData(), UncompressedPlainTextSize, &PlainText.GetData()[4], PlainText.Num() - 4))
 				{
-					UE_LOG(LogMetaHumanConfig, Fatal, TEXT("Failed to decompress config"));
+					UE_LOGF(LogMetaHumanConfig, Fatal, "Failed to decompress config");
 					return false;
 				}
 
@@ -1037,12 +1138,12 @@ bool UMetaHumanConfig::Decrypt(const FByteBulkData& InCipherText, FString& OutPl
 		}
 		else
 		{
-			UE_LOG(LogMetaHumanConfig, Fatal, TEXT("Failed to finalize config decrypt"));
+			UE_LOGF(LogMetaHumanConfig, Fatal, "Failed to finalize config decrypt");
 		}
 	}
 	else
 	{
-		UE_LOG(LogMetaHumanConfig, Fatal, TEXT("Failed to update config decrypt"));
+		UE_LOGF(LogMetaHumanConfig, Fatal, "Failed to update config decrypt");
 	}
 
 	return false;
@@ -1086,7 +1187,7 @@ UMetaHumanConfig* UMetaHumanConfig::GetBaseConfig() const
 
 		if (!BaseConfig)
 		{
-			UE_LOG(LogMetaHumanConfig, Fatal, TEXT("Failed load base config"));
+			UE_LOGF(LogMetaHumanConfig, Fatal, "Failed load base config");
 		}
 
 		return BaseConfig;

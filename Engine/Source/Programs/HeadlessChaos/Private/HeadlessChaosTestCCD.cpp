@@ -113,7 +113,7 @@ namespace ChaosTest
 
 		Evolution.SetPhysicsMaterial(Dynamic, MakeSerializable(PhysicsMaterial));
 
-		const FReal Mass = 100000.0f;;
+		const FRealSingle Mass = 100000.0f;
 		Dynamic->I() = TVec3<FRealSingle>(Mass, Mass, Mass);
 		Dynamic->InvI() = TVec3<FRealSingle>(1.0f / Mass, 1.0f / Mass, 1.0f / Mass);
 
@@ -179,7 +179,7 @@ namespace ChaosTest
 
 		Evolution.SetPhysicsMaterial(Dynamic, MakeSerializable(PhysicsMaterial));
 
-		const FReal Mass = 100000.0f;;
+		const FRealSingle Mass = 100000.0f;
 		Dynamic->I() = TVec3<FRealSingle>(Mass);
 		Dynamic->InvI() = TVec3<FRealSingle>(1.0f / Mass);
 
@@ -264,7 +264,7 @@ namespace ChaosTest
 
 		Evolution.SetPhysicsMaterial(Dynamic, MakeSerializable(PhysicsMaterial));
 
-		const FReal Mass = 100000.0f;
+		const FRealSingle Mass = 100000.0f;
 		Dynamic->I() = TVec3<FRealSingle>(Mass);
 		Dynamic->InvI() = TVec3<FRealSingle>(1.0f / Mass);
 
@@ -321,7 +321,7 @@ namespace ChaosTest
 		}
 		/////////////////////////////////////////////
 		// Test2: Now launch to cube to a corner
-		Dynamic->SetVf(FVec3f(-ContainerBoxHalfSize * Fps * 10));
+		Dynamic->SetVf(FVec3f(static_cast<FRealSingle>(-ContainerBoxHalfSize * Fps * 10)));
 		Dynamic->SetWf(FVec3f(0));
 		Dynamic->SetX(FVec3(0));
 		Dynamic->SetP(FVec3(0));

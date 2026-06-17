@@ -9,8 +9,8 @@
 
 #define UE_API UAFANIMGRAPH_API
 
-class IBlendProfileInterface;
 class UCurveFloat;
+class UUAFBlendProfile;
 
 namespace UE::UAF
 {
@@ -24,7 +24,7 @@ namespace UE::UAF
 		DECLARE_ANIM_TRAIT_INTERFACE(ISmoothBlendPerBone)
 
 		// Returns the desired blend profile for the specified child
-		UE_API virtual TSharedPtr<const IBlendProfileInterface> GetBlendProfile(FExecutionContext& Context, const TTraitBinding<ISmoothBlendPerBone>& Binding, int32 ChildIndex) const;
+		UE_API virtual const UUAFBlendProfile* GetBlendProfile(FExecutionContext& Context, const TTraitBinding<ISmoothBlendPerBone>& Binding, int32 ChildIndex) const;
 
 #if WITH_EDITOR
 		UE_API virtual const FText& GetDisplayName() const override;
@@ -39,7 +39,7 @@ namespace UE::UAF
 	struct TTraitBinding<ISmoothBlendPerBone> : FTraitBinding
 	{
 		// @see ISmoothBlendPerBone::GetBlendProfile
-		const TSharedPtr<const IBlendProfileInterface> GetBlendProfile(FExecutionContext& Context, int32 ChildIndex) const
+		const UUAFBlendProfile* GetBlendProfile(FExecutionContext& Context, int32 ChildIndex) const
 		{
 			return GetInterface()->GetBlendProfile(Context, *this, ChildIndex);
 		}

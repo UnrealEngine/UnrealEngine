@@ -7,10 +7,13 @@
 #include "DrawDebugHelpers.h"
 #include "Engine/Font.h"
 #include "Engine/GameViewportClient.h"
+#include "Sound/AudioSettings.h"
 #include "Sound/ReverbEffect.h"
 #include "Sound/SoundCue.h"
 #include "Sound/SoundNodeWavePlayer.h"
+#include "Sound/SoundSubmix.h"
 #include "Stats/StatsTrace.h"
+#include "UObject/UObjectIterator.h"
 #include "UnrealEngine.h"
 
 #if WITH_EDITOR
@@ -103,7 +106,7 @@ FAutoConsoleVariableRef CVarAudioDebugSoundShowPath(
 	TEXT("0: Not Enabled, 1: Enabled"),
 	ECVF_Default);
 
-static FString AudioDebugSoundSortCVarCVar = TEXT("Name");
+static FString AudioDebugSoundSortCVarCVar = "Name";
 FAutoConsoleVariableRef CVarAudioDebugSoundSortCVar(
 	TEXT("au.Debug.Sounds.Sort"),
 	AudioDebugSoundSortCVarCVar,
@@ -111,7 +114,7 @@ FAutoConsoleVariableRef CVarAudioDebugSoundSortCVar(
 	TEXT("Class, Distance, Name (Default), Priority (Highest of wave instances per sound), Time, Waves, Volume"),
 	ECVF_Default);
 
-static FString AudioDebugStatSoundTextColorCVar = TEXT("White");
+static FString AudioDebugStatSoundTextColorCVar = "White";
 FAutoConsoleVariableRef CVarAudioDebugStatSoundColor(
 	TEXT("au.Debug.Sounds.TextColor"),
 	AudioDebugStatSoundTextColorCVar,
@@ -653,6 +656,20 @@ namespace Audio
 
 		return true;
 	}
+
+	TObjectPtr<USoundSubmix> FindSubmixByName(const FName InSubmixName)
+	{
+		for (TObjectIterator<USoundSubmix> It; It; ++It)
+		{
+			const TObjectPtr<USoundSubmix> Submix = *It;
+			if (Submix && Submix->GetFName() == InSubmixName)
+			{
+				return Submix;
+			}
+		}
+
+		return nullptr;
+	}
 } // namespace Audio
 
 // Console Commands
@@ -902,6 +919,11 @@ namespace Audio
 	void FAudioDebugger::QuerySoloMuteSoundCue(const FString& Name, bool& bOutIsSoloed, bool& bOutIsMuted, FString& OutReason) const
 	{
 		GetDebugSoloMuteStateX(Name, DebugNames.SoloSoundCue, DebugNames.MuteSoundCue, bOutIsSoloed, bOutIsMuted, OutReason);
+	}
+
+	void FAudioDebugger::QuerySoloMuteSubmix(const FString& Name, bool& bOutIsSoloed, bool& bOutIsMuted, FString& OutReason) const
+	{
+		GetDebugSoloMuteStateX(Name, DebugNames.SoloSubmix, DebugNames.MuteSubmix, bOutIsSoloed, bOutIsMuted, OutReason);
 	}
 
 	void FAudioDebugger::SetNameArray(FName InName, TArray<FName>& InNameArray, bool bOnOff)
@@ -1409,14 +1431,14 @@ namespace Audio
 		}
 
 		const TArray<FActiveSound*>& ActiveSounds = AudioDevice->GetActiveSounds();
-		UE_LOG(LogAudio, Display, TEXT("Active Sound Count: %d"), ActiveSounds.Num());
-		UE_LOG(LogAudio, Display, TEXT("------------------------"), ActiveSounds.Num());
+		UE_LOGF(LogAudio, Display, "Active Sound Count: %d", ActiveSounds.Num());
+		UE_LOGF(LogAudio, Display, "------------------------");
 
 		for (const FActiveSound* ActiveSound : ActiveSounds)
 		{
 			if (ActiveSound)
 			{
-				UE_LOG(LogAudio, Display, TEXT("%s (%.3g) - %s"), *ActiveSound->GetSound()->GetName(), ActiveSound->GetSound()->GetDuration(), *ActiveSound->GetAudioComponentName());
+				UE_LOGF(LogAudio, Display, "%ls (%.3g) - %ls", *ActiveSound->GetSound()->GetName(), ActiveSound->GetSound()->GetDuration(), *ActiveSound->GetAudioComponentName());
 
 				for (const TPair<UPTRINT, FWaveInstance*>& WaveInstancePair : ActiveSound->GetWaveInstances())
 				{
@@ -1881,7 +1903,7 @@ namespace Audio
 		static int32 NameHeaderPad = static_cast<int32>(FieldLength * 1.25f);
 		if (AudioStats.DisplaySort == FAudioStats::EDisplaySort::Name || AudioStats.DisplaySort == FAudioStats::EDisplaySort::Distance)
 		{
-			const FString FieldName = FString(TEXT("Distance")).RightPad(NameHeaderPad).Left(NameHeaderPad);
+			const FString FieldName = FString("Distance").RightPad(NameHeaderPad).Left(NameHeaderPad);
 			Canvas->DrawShadowedString(X, Y, *FString::Printf(TEXT("Index %s Name"), *FieldName), GetStatsFont(), GetBodyColor());
 		}
 		else
@@ -2396,14 +2418,14 @@ namespace Audio
 				if (const int32* SoundInfoIndex = ActiveSoundToInfoIndex.Find(ActiveSound))
 				{
 					const USoundClass* SoundClass = ActiveSound->GetSoundClass();
-					if (const USoundClass* WaveSoundClass = WaveInstance->SoundClass) //-V1051
+					if (const USoundClass* WaveSoundClass = WaveInstance->SoundClass)
 					{
 						SoundClass = WaveSoundClass;
 					}
 
 					FAudioStats::FStatWaveInstanceInfo WaveInstanceInfo;
 					FSoundSource* Source = WaveInstanceSourceMap.FindRef(WaveInstance);
-					WaveInstanceInfo.Description = Source ? Source->Describe(RequestedStats.Contains(DebugStatNames::LongSoundNames)) : FString(TEXT("No source"));
+					WaveInstanceInfo.Description = Source ? Source->Describe(RequestedStats.Contains(DebugStatNames::LongSoundNames)) : FString("No source");
 					WaveInstanceInfo.Volume = WaveInstance->GetVolumeWithDistanceAndOcclusionAttenuation() * WaveInstance->GetDynamicVolume();
 					WaveInstanceInfo.InstanceIndex = InstanceIndex;
 					WaveInstanceInfo.WaveInstanceName = *WaveInstance->GetName();
@@ -2471,12 +2493,20 @@ namespace Audio
 
 	void FAudioDebugger::ClearMutesAndSolos()
 	{
-		DebugNames.MuteSoundClass.Empty();
-		DebugNames.MuteSoundCue.Empty();
-		DebugNames.MuteSoundWave.Empty();
-		DebugNames.SoloSoundClass.Empty();
-		DebugNames.SoloSoundCue.Empty();
-		DebugNames.SoloSoundWave.Empty();
+		ExplicitlySoloedSubmixes.Reset();
+		ExplicitlyMutedSubmixes.Reset();
+
+		ExecuteCmdOnAudioThread([this]
+		{
+			DebugNames.MuteSoundClass.Empty();
+			DebugNames.MuteSoundCue.Empty();
+			DebugNames.MuteSoundWave.Empty();
+			DebugNames.MuteSubmix.Empty();
+			DebugNames.SoloSoundClass.Empty();
+			DebugNames.SoloSoundCue.Empty();
+			DebugNames.SoloSoundWave.Empty();
+			DebugNames.SoloSubmix.Empty();
+		});
 	}
 
 	bool FAudioDebugger::IsMuteOrSoloActive() const
@@ -2484,9 +2514,299 @@ namespace Audio
 		return !DebugNames.MuteSoundClass.IsEmpty()
 			|| !DebugNames.MuteSoundCue.IsEmpty()
 			|| !DebugNames.MuteSoundWave.IsEmpty()
+			|| !DebugNames.MuteSubmix.IsEmpty()
 			|| !DebugNames.SoloSoundClass.IsEmpty()
 			|| !DebugNames.SoloSoundCue.IsEmpty()
-			|| !DebugNames.SoloSoundWave.IsEmpty();
+			|| !DebugNames.SoloSoundWave.IsEmpty()
+			|| !DebugNames.SoloSubmix.IsEmpty();
+	}
+
+	bool FAudioDebugger::IsSubmixMuteOrSoloActive() const
+	{
+		return !DebugNames.SoloSubmix.IsEmpty()
+			|| !DebugNames.MuteSubmix.IsEmpty();
+	}
+
+	void FAudioDebugger::ToggleSoloSubmixChain(const FName InSubmixName)
+	{
+		ensure(IsInGameThread());
+
+		SetSoloSubmixChain(InSubmixName, !IsSubmixExplicitlySoloed(InSubmixName));
+	}
+
+	void FAudioDebugger::SetSoloSubmixChain(const FName InSubmixName, const bool bInSolo)
+	{
+		ensure(IsInGameThread());
+
+		if (bInSolo)
+		{
+			ExplicitlySoloedSubmixes.Add(InSubmixName);
+		}
+		else
+		{
+			ExplicitlySoloedSubmixes.Remove(InSubmixName);
+		}
+
+		RefreshComputedSubmixMuteSoloChain();
+	}
+
+	void FAudioDebugger::ToggleMuteSubmix(const FName InSubmixName)
+	{
+		ensure(IsInGameThread());
+
+		SetMuteSubmix(InSubmixName, !IsSubmixExplicitlyMuted(InSubmixName));
+	}
+
+	void FAudioDebugger::SetMuteSubmix(const FName InSubmixName, const bool bInMute)
+	{
+		ensure(IsInGameThread());
+
+		if (bInMute)
+		{
+			ExplicitlyMutedSubmixes.Add(InSubmixName);
+		}
+		else
+		{
+			ExplicitlyMutedSubmixes.Remove(InSubmixName);
+		}
+
+		RefreshComputedSubmixMuteSoloChain();
+	}
+
+	void FAudioDebugger::ClearSubmixMuteSoloState()
+	{
+		ensure(IsInGameThread());
+
+		ExplicitlySoloedSubmixes.Reset();
+		ExplicitlyMutedSubmixes.Reset();
+
+		ExecuteCmdOnAudioThread([this]
+		{
+			DebugNames.SoloSubmix.Empty();
+			DebugNames.MuteSubmix.Empty();
+		});
+	}
+
+	bool FAudioDebugger::IsSubmixExplicitlySoloed(const FName InSubmixName) const
+	{
+		ensure(IsInGameThread());
+
+		return ExplicitlySoloedSubmixes.Contains(InSubmixName);
+	}
+
+	bool FAudioDebugger::IsSubmixExplicitlyMuted(const FName InSubmixName) const
+	{
+		ensure(IsInGameThread());
+
+		return ExplicitlyMutedSubmixes.Contains(InSubmixName);
+	}
+
+	void FAudioDebugger::CollectSubmixHierarchyNames(const TObjectPtr<USoundSubmix>& InSubmix,
+													 const TObjectPtr<USoundSubmix>& InMainSubmix,
+													 const TObjectPtr<USoundSubmix>& InBaseDefaultSubmix,
+													 TSet<FName>& OutNames) const
+	{
+		if (InSubmix == nullptr)
+		{
+			return;
+		}
+
+		// Walk up via ParentSubmix to collect ancestors.
+		// When an orphan submix (nullptr parent, non-dynamic) is encountered,
+		// continue to BaseDefault (or Main if no BaseDefault) to mirror
+		// the implicit routing the mixer applies at runtime.
+		TObjectPtr<USoundSubmixBase> Ancestor = InSubmix;
+		while (Ancestor)
+		{
+			const FName AncestorName = Ancestor->GetFName();
+
+			bool bAlreadyInSet = false;
+			OutNames.Add(AncestorName, &bAlreadyInSet);
+
+			if (bAlreadyInSet)
+			{
+				break;
+			}
+
+			const TObjectPtr<USoundSubmixWithParentBase> Parented = Cast<USoundSubmixWithParentBase>(Ancestor);
+			if (Parented == nullptr)
+			{
+				break;
+			}
+
+			// Move to the parent submix if one is defined explicitly
+			if (Parented->ParentSubmix)
+			{
+				Ancestor = Parented->ParentSubmix;
+			}
+			// If no parent is defined explicitly, audio mixer will implicitly route the
+			// submix to the base default submix (if defined) or the main submix
+			// 
+			// Early out for dynamic submixes - the mixer explicitly skips auto-connecting these
+			// as they only connect via DynamicConnect() - if no parent is supplied they are considered
+			// intentionally disconnected
+			else if (Parented->IsDynamic(true))
+			{
+				break;
+			}
+			// Base default submix takes priority over main submix if project defines one
+			else if (InBaseDefaultSubmix && Ancestor != InBaseDefaultSubmix)
+			{
+				Ancestor = InBaseDefaultSubmix;
+			}
+			else if (InMainSubmix && Ancestor != InMainSubmix)
+			{
+				Ancestor = InMainSubmix;
+			}
+			// No parent - end of chain
+			else
+			{
+				break;
+			}
+		}
+
+		// Walk down via ChildSubmixes (DFS) to collect descendants
+		TArray<TObjectPtr<USoundSubmixBase>> Stack;
+		Stack.Add(InSubmix);
+
+		while (Stack.Num() > 0)
+		{
+			const TObjectPtr<USoundSubmixBase> Node = Stack.Pop();
+			for (const TObjectPtr<USoundSubmixBase>& Child : Node->ChildSubmixes)
+			{
+				if (Child == nullptr)
+				{
+					continue;
+				}
+
+				bool bAlreadyInSet = false;
+				OutNames.Add(Child->GetFName(), &bAlreadyInSet);
+
+				if (!bAlreadyInSet)
+				{
+					Stack.Add(Child);
+				}
+			}
+		}
+	}
+
+	void FAudioDebugger::RefreshComputedSubmixMuteSoloChain()
+	{
+		// Grab the main submix and base default submix (if defined)
+		const UAudioSettings* AudioSettings = GetDefault<UAudioSettings>();
+
+		TObjectPtr<USoundSubmix> MainSubmix = nullptr;
+		TObjectPtr<USoundSubmix> BaseDefaultSubmix = nullptr;
+
+		if (AudioSettings != nullptr)
+		{
+			MainSubmix = Cast<USoundSubmix>(AudioSettings->MasterSubmix.TryLoad());
+
+			if (AudioSettings->BaseDefaultSubmix.IsValid())
+			{
+				BaseDefaultSubmix = Cast<USoundSubmix>(AudioSettings->BaseDefaultSubmix.TryLoad());
+			}
+		}
+
+		TSet<FName> ComputedSoloNames;
+		ProcessExplicitlySoloedSubmixChains(MainSubmix, BaseDefaultSubmix, ComputedSoloNames);
+		ProcessExplicitlySoloedMainSubmixChains(MainSubmix, BaseDefaultSubmix, ComputedSoloNames);
+
+		TSet<FName> ComputedMuteNames = ExplicitlyMutedSubmixes.Difference(ExplicitlySoloedSubmixes);
+
+		ExecuteCmdOnAudioThread([this, ComputedSoloNames = MoveTemp(ComputedSoloNames), ComputedMuteNames = MoveTemp(ComputedMuteNames)]
+		{
+			DebugNames.SoloSubmix = ComputedSoloNames.Array();
+			DebugNames.MuteSubmix = ComputedMuteNames.Array();
+		});
+	}
+
+	void FAudioDebugger::ProcessExplicitlySoloedSubmixChains(const TObjectPtr<USoundSubmix>& InMainSubmix, const TObjectPtr<USoundSubmix>& InBaseDefaultSubmix, TSet<FName>& OutComputedSoloNames)
+	{
+		// Iterate through the submixes that have been explicitly soloed.
+		// For each one - collect the names of submixes in their hierarchy
+		// chain and add them to ComputedSoloNames.
+		for (const FName& SoloedName : ExplicitlySoloedSubmixes)
+		{
+			const TObjectPtr<USoundSubmix> Submix = FindSubmixByName(SoloedName);
+			if (Submix == nullptr)
+			{
+				continue;
+			}
+
+			// Submixes that have been explicitly soloed are always soloed
+			OutComputedSoloNames.Add(SoloedName);
+
+			AddImplicitSolosFromHierarchy(Submix, InMainSubmix, InBaseDefaultSubmix, OutComputedSoloNames);
+		}
+	}
+
+	void FAudioDebugger::ProcessExplicitlySoloedMainSubmixChains(const TObjectPtr<USoundSubmix>& InMainSubmix, const TObjectPtr<USoundSubmix>& InBaseDefaultSubmix, TSet<FName>& OutComputedSoloNames)
+	{
+		// When Main or BaseDefault is directly soloed, also collect orphan submixes
+		// (no explicit parent, non-dynamic) that implicitly route there at runtime,
+		// and walk their full descendant chains.
+
+		const FName MainSubmixName = InMainSubmix ? InMainSubmix->GetFName() : NAME_None;
+		const FName BaseDefaultSubmixName = InBaseDefaultSubmix ? InBaseDefaultSubmix->GetFName() : NAME_None;
+
+		const bool bExplicitlySoloedMainOrBaseDefault = ExplicitlySoloedSubmixes.Contains(MainSubmixName)
+														|| ExplicitlySoloedSubmixes.Contains(BaseDefaultSubmixName);
+
+		if (!bExplicitlySoloedMainOrBaseDefault)
+		{
+			return;
+		}
+
+		// At least one of the main submixes is explicitly soloed
+		// Find all submixes with no linked parent and implicitly link them (mirroring audio mixer behaviour)
+		for (TObjectIterator<USoundSubmix> It; It; ++It)
+		{
+			const TObjectPtr<USoundSubmix> Submix = *It;
+			if (Submix == nullptr || OutComputedSoloNames.Contains(Submix->GetFName()))
+			{
+				continue;
+			}
+
+			// If the submix is dynamic or has an explicit parent defined, skip
+			if (Submix->ParentSubmix != nullptr || Submix->IsDynamic(true))
+			{
+				continue;
+			}
+
+			const FName SubmixName = Submix->GetFName();
+
+			// If the base default submix is defined, and this is not the base default submix, this submix will route to the base default
+			const bool bRoutesToBaseDefault = BaseDefaultSubmixName != NAME_None && SubmixName != BaseDefaultSubmixName;
+			const FName ImplicitParentName = bRoutesToBaseDefault ? BaseDefaultSubmixName : MainSubmixName;
+
+			// If the implicit submix we are linked to (base or main) is not soloed, skip
+			if (!OutComputedSoloNames.Contains(ImplicitParentName))
+			{
+				continue;
+			}
+
+			AddImplicitSolosFromHierarchy(Submix, InMainSubmix, InBaseDefaultSubmix, OutComputedSoloNames);
+		}
+	}
+
+	void FAudioDebugger::AddImplicitSolosFromHierarchy(const TObjectPtr<USoundSubmix>& InSubmix, const TObjectPtr<USoundSubmix>& InMainSubmix, const TObjectPtr<USoundSubmix>& InBaseDefaultSubmix, TSet<FName>& OutComputedSoloNames)
+	{
+		// Grab the submix chain connected to this submix
+		// The additional submixes in this chain will be
+		// implicitly soloed
+		TSet<FName> HierarchyNames;
+		CollectSubmixHierarchyNames(InSubmix, InMainSubmix, InBaseDefaultSubmix, HierarchyNames);
+
+		for (const FName& Name : HierarchyNames)
+		{
+			// Explicit mute of a submix takes priority over implicit solo
+			// Explicit solo takes priority over explicit mute
+			if (!ExplicitlyMutedSubmixes.Contains(Name) || ExplicitlySoloedSubmixes.Contains(Name))
+			{
+				OutComputedSoloNames.Add(Name);
+			}
+		}
 	}
 
 	void FAudioDebugger::LogSubtitle(const TCHAR* InCmd, USoundWave& InSoundWave)
@@ -2510,11 +2830,11 @@ namespace Audio
 				Subtitle = "<NO SUBTITLE>";
 			}
 
-			UE_LOG(LogAudio, Display, TEXT("Subtitle:  %s"), *Subtitle);
+			UE_LOGF(LogAudio, Display, "Subtitle:  %ls", *Subtitle);
 #if WITH_EDITORONLY_DATA
-			UE_LOG(LogAudio, Display, TEXT("Comment:   %s"), *InSoundWave.Comment);
+			UE_LOGF(LogAudio, Display, "Comment:   %ls", *InSoundWave.Comment);
 #endif // WITH_EDITORONLY_DATA
-			UE_LOG(LogAudio, Display, TEXT("Mature:    %s"), InSoundWave.bMature ? TEXT("Yes") : TEXT("No"));
+			UE_LOGF(LogAudio, Display, "Mature:    %ls", InSoundWave.bMature ? TEXT("Yes") : TEXT("No"));
 		}
 	}
 } // namespace Audio

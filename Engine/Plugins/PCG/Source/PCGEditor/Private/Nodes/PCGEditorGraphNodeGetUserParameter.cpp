@@ -69,7 +69,7 @@ void UPCGEditorGraphGetUserParameter::OnRenameNode(const FString& NewName)
 				bConfirmClicked = true;
 			};
 
-			PCGEditorUtils::OpenConfirmationDialog(DialogMessage, OnConfirm, /*OnCancel=*/[] {}, DisableNotificationWidget);
+			PCGEditorUtils::OpenConfirmationDialog(MoveTemp(DialogMessage), OnConfirm, /*OnCancel=*/[] {}, DisableNotificationWidget);
 
 			if (!bConfirmClicked)
 			{

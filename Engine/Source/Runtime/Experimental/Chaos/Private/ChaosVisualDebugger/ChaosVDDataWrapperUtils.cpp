@@ -370,8 +370,14 @@ FChaosVDJointConstraint FChaosVDDataWrapperUtils::BuildJointDataWrapper(const Ch
 	{
 		WrappedJointData.ConstraintIndex = ConstaintHanlde->GetConstraintIndex();
 
-		WrappedJointData.ParticleParIndexes[0] = ConstaintHanlde->GetConstrainedParticles()[0]->UniqueIdx().Idx;
-		WrappedJointData.ParticleParIndexes[1] = ConstaintHanlde->GetConstrainedParticles()[1]->UniqueIdx().Idx;
+		if (Chaos::FGeometryParticleHandle* Particle0 = ConstaintHanlde->GetConstrainedParticles()[0])
+		{
+			WrappedJointData.ParticleParIndexes[0] = Particle0->UniqueIdx().Idx;
+		}
+		if (Chaos::FGeometryParticleHandle* Particle1 = ConstaintHanlde->GetConstrainedParticles()[1])
+		{
+			WrappedJointData.ParticleParIndexes[1] = Particle1->UniqueIdx().Idx;
+		}
 
 		WrappedJointData.PhysicsThreadJointState.bBroken = ConstaintHanlde->IsConstraintBroken();
 		WrappedJointData.PhysicsThreadJointState.bBreaking = ConstaintHanlde->IsConstraintBreaking();
@@ -665,20 +671,15 @@ void FChaosVDDataWrapperUtils::CopyShapeDataToWrapper(const Chaos::FShapeInstanc
 	OutCopyTo.bSimCollision = CollisionData.bSimCollision;
 	OutCopyTo.CollisionTraceType = static_cast<EChaosVDCollisionTraceFlag>(CollisionData.CollisionTraceType);
 
-	// TODO @ JoshD: Update
-	const Chaos::Filter::FCombinedShapeFilterData CombinedShapeFilter = CollisionData.GetCombinedShapeFilterData();
-	FCollisionFilterData QueryData, SimData;
-	Chaos::Filter::FShapeFilterBuilder::GetLegacyShapeFilter(CombinedShapeFilter, QueryData, SimData);
+	const Chaos::Filter::FInstanceData InstanceData = CollisionData.GetFilterInstanceData();
+	const Chaos::Filter::FShapeFilterData ShapeFilter = CollisionData.GetShapeFilterData();
 
-	OutCopyTo.SimData.Word0 = SimData.Word0;
-	OutCopyTo.SimData.Word1 = SimData.Word1;
-	OutCopyTo.SimData.Word2 = SimData.Word2;
-	OutCopyTo.SimData.Word3 = SimData.Word3;
-
-	OutCopyTo.QueryData.Word0 = QueryData.Word0;
-	OutCopyTo.QueryData.Word1 = QueryData.Word1;
-	OutCopyTo.QueryData.Word2 = QueryData.Word2;
-	OutCopyTo.QueryData.Word3 = QueryData.Word3;
+	OutCopyTo.FilterData.OwnerId = InstanceData.GetOwnerId();
+	OutCopyTo.FilterData.ComponentId = InstanceData.GetComponentId();
+	OutCopyTo.FilterData.OverlapMask = ShapeFilter.GetOverlapChannels();
+	OutCopyTo.FilterData.BlockMask = ShapeFilter.GetBlockChannels();
+	OutCopyTo.FilterData.CollisionChannelMask = ShapeFilter.GetCollisionChannelMask();
+	OutCopyTo.FilterData.SetMaskFilterAndFlags(ShapeFilter.GetMaskFilter(), (uint32)ShapeFilter.GetFlags());
 }
 
 void FChaosVDDataWrapperUtils::BuildDataWrapperFromAABBStructure(const Chaos::ISpatialAccelerationCollection<Chaos::FAccelerationStructureHandle, Chaos::FReal, 3>* SceneAccelerationStructures, int32 OwnerSolverID, TArray<FChaosVDAABBTreeDataWrapper>& OutAABBTrees)
@@ -705,11 +706,27 @@ void FChaosVDDataWrapperUtils::BuildDataWrapperFromAABBStructure(const Chaos::IS
 		{
 			BuildDataWrapperFromAABBStructure(*AABBTree, AABBTreDataWrapper);
 			OutAABBTrees.Emplace(AABBTreDataWrapper);
+
+			if (AABBTree->DirtyElementTree)
+			{
+				FChaosVDAABBTreeDataWrapper DirtyTreeWrapper;
+				DirtyTreeWrapper.SolverId = OwnerSolverID;
+				BuildDataWrapperFromAABBStructure(*AABBTree->DirtyElementTree, DirtyTreeWrapper);
+				OutAABBTrees.Emplace(DirtyTreeWrapper);
+			}
 		}
 		else if (const TAABBTree<FAccelerationStructureHandle, TBoundingVolume<FAccelerationStructureHandle>>* AABBTreeBV = AccelerationStructure->template As<TAABBTree<FAccelerationStructureHandle, TBoundingVolume<FAccelerationStructureHandle>>>())
 		{
 			BuildDataWrapperFromAABBStructure(*AABBTreeBV, AABBTreDataWrapper);
 			OutAABBTrees.Emplace(AABBTreDataWrapper);
+
+			if (AABBTreeBV->DirtyElementTree)
+			{
+				FChaosVDAABBTreeDataWrapper DirtyTreeWrapper;
+				DirtyTreeWrapper.SolverId = OwnerSolverID;
+				BuildDataWrapperFromAABBStructure(*AABBTreeBV->DirtyElementTree, DirtyTreeWrapper);
+				OutAABBTrees.Emplace(DirtyTreeWrapper);
+			}
 		}
 	}
 }

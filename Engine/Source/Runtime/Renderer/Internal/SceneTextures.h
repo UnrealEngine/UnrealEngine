@@ -9,7 +9,9 @@
 #include "GBufferInfo.h"
 #include "ScreenPass.h"
 
+struct FDBufferTextures;
 struct FSceneTextures;
+struct FSubstrateSceneData;
 class FViewInfo;
 class FViewFamilyInfo;
 
@@ -136,15 +138,14 @@ struct FSceneTextures : public FMinimalSceneTextures
 	FRDGTextureRef GBufferF{};
 	FRDGTextureRef GBufferSGGX{};
 
+	// Texture containing dithered downsampled half res depth for occlusion.
+	FRDGTextureRef DitheredHalfResDepth{};
+
 	// Additional Buffer texture used by mobile
 	FRDGTextureMSAA DepthAux{};
 
 	// Texture containing dynamic motion vectors. Can be bound by the base pass or its own velocity pass.
 	FRDGTextureRef Velocity{};
-	
-	// (Mobile Local Light Prepass) Textures containing LocalLight Direction and Color
-	FRDGTextureRef MobileLocalLightTextureA {};
-	FRDGTextureRef MobileLocalLightTextureB {};
 
 	// Texture containing the screen space ambient occlusion result.
 	FRDGTextureRef ScreenSpaceAO{};
@@ -157,11 +158,21 @@ struct FSceneTextures : public FMinimalSceneTextures
 	FRDGTextureRef StereoMotionVectors{};
 	FRDGTextureRef StereoMotionVectorDepth{};
 
+	// Textures containing the accumulated diffuse luminance from SceneColor for efficient SSS.
+	FRDGTextureRef SeparatedSubsurfaceDiffuse{};
+
 	// Textures used to composite editor primitives. Also used by the base pass when in wireframe mode.
 #if WITH_EDITOR
 	FRDGTextureRef EditorPrimitiveColor{};
 	FRDGTextureRef EditorPrimitiveDepth{};
 #endif
+
+	// The following private structures are allocated in FSceneTextures::InitializeViewFamily.
+	// Decal related textures.
+	TPimplPtr<FDBufferTextures, EPimplPtrMode::DeepCopy> DBufferTextures;
+
+	// Substrate data shared between all views.  Contains Substrate specific GBuffer textures, corresponding to those in FSceneTextures, in addition to general settings.
+	TPimplPtr<FSubstrateSceneData, EPimplPtrMode::DeepCopy> SubstrateSceneData;
 };
 
 /** Extracts scene textures into the global extraction instance. */

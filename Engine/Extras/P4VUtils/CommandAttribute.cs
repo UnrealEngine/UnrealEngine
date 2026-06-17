@@ -4,6 +4,7 @@ using System;
 
 namespace P4VUtils
 {
+	/// <summary>Category used to organize commands in the UI</summary>
 	public enum CommandCategory
 	{
 		/// <summary>
@@ -62,6 +63,10 @@ namespace P4VUtils
 		/// </summary>
 		public int Order { get; internal set; }
 
+		/// <summary>Initializes a new instance of <see cref="CommandAttribute"/></summary>
+		/// <param name="commandName">CLI name of the command</param>
+		/// <param name="category">Category the command belongs to</param>
+		/// <param name="order">Sort order within the category</param>
 		public CommandAttribute(string commandName, CommandCategory category, int order = int.MaxValue)
 		{
 			CommandName = commandName;

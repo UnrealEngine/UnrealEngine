@@ -38,7 +38,10 @@ public:
 		if (GUnrealEd)
 		{
 			GUnrealEd->UnregisterComponentVisualizer(CineSplineComponentName);
-			UnregisterCustomizations();
+			if (UObjectInitialized() && !IsEngineExitRequested())
+			{
+				UnregisterCustomizations();
+			}
 		}
 	}
 

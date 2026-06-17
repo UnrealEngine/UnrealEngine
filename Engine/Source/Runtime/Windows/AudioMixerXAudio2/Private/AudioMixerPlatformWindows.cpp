@@ -101,7 +101,7 @@ namespace Audio
 		
 		if (InAudioDeviceRole == EAudioDeviceRole::Console)
 		{
-			UE_LOG(LogAudioMixer, Display, TEXT("FMixerPlatformXAudio2: Changing default audio render device to new device: Role=%s, DeviceName=%s, InstanceID=%d"), 
+			UE_LOGF(LogAudioMixer, Display, "FMixerPlatformXAudio2: Changing default audio render device to new device: Role=%ls, DeviceName=%ls, InstanceID=%d", 
 				Audio::ToString(InAudioDeviceRole), *WindowsNotificationClient->GetFriendlyName(DeviceId), InstanceID);
 
 			// Ignore if not listening for events. This means the user has specified a specific device
@@ -131,7 +131,7 @@ namespace Audio
 		const FString AudioDeviceId = GetOriginalAudioDeviceId();
 		if (AudioStreamInfo.DeviceInfo.DeviceId != AudioDeviceId && DeviceId == AudioDeviceId)
 		{
-			UE_LOG(LogAudioMixer, Display, TEXT("FMixerPlatformXAudio2: Original audio device re-added. Moving audio back to original audio device: DeviceName=%s, bRenderDevice=%d, InstanceID=%d"), 
+			UE_LOGF(LogAudioMixer, Display, "FMixerPlatformXAudio2: Original audio device re-added. Moving audio back to original audio device: DeviceName=%ls, bRenderDevice=%d, InstanceID=%d", 
 				*WindowsNotificationClient->GetFriendlyName(*AudioDeviceId), (int32)bIsRenderDevice, InstanceID);
 
 			// Ignore if not listening for events. This means the user has specified a specific device
@@ -159,7 +159,7 @@ namespace Audio
 		// If the device we're currently using was removed... then switch to the new default audio device.
 		if (AudioStreamInfo.DeviceInfo.DeviceId == DeviceId)
 		{
-			UE_LOG(LogAudioMixer, Display, TEXT("FMixerPlatformXAudio2: Audio device removed [%s], falling back to other windows default device. bIsRenderDevice=%d, InstanceID=%d"), 
+			UE_LOGF(LogAudioMixer, Display, "FMixerPlatformXAudio2: Audio device removed [%ls], falling back to other windows default device. bIsRenderDevice=%d, InstanceID=%d", 
 				*WindowsNotificationClient->GetFriendlyName(DeviceId), (int32)bIsRenderDevice, InstanceID);
 
 			// Ignore if not listening for events. This means the user has specified a specific device
@@ -189,7 +189,7 @@ namespace Audio
 		if (AudioStreamInfo.DeviceInfo.DeviceId == DeviceId && !AudioStreamInfo.DeviceInfo.bIsSystemDefault &&
 			(InState == EAudioDeviceState::Disabled || InState == EAudioDeviceState::NotPresent || InState == EAudioDeviceState::Unplugged))
 		{
-			UE_LOG(LogAudioMixer, Display, TEXT("FMixerPlatformXAudio2: Audio device not available [%s], falling back to other windows default device. InState=%d, bIsRenderDevice=%d, InstanceID=%d"), 
+			UE_LOGF(LogAudioMixer, Display, "FMixerPlatformXAudio2: Audio device not available [%ls], falling back to other windows default device. InState=%d, bIsRenderDevice=%d, InstanceID=%d", 
 				*WindowsNotificationClient->GetFriendlyName(DeviceId), (int32)InState, (int32)bIsRenderDevice, InstanceID);
 
 			// Ignore if not listening for events. This means the user has specified a specific device

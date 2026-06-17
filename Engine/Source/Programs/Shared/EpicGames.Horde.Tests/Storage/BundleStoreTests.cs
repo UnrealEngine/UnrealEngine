@@ -60,11 +60,11 @@ namespace EpicGames.Horde.Tests.Storage
 
 		static async Task<byte[]> CreateBundleNormalAsync()
 		{
-			MemoryStorageBackend memoryStore = new MemoryStorageBackend();
-			BundleStorageNamespace store = new BundleStorageNamespace(memoryStore, BundleCache.None, new BundleOptions { MaxVersion = BundleVersion.ImportHashes, CompressionFormat = BundleCompressionFormat.None }, NullLogger.Instance);
+			MemoryStorageBackend memoryStore = new();
+			BundleStorageNamespace store = new(memoryStore, BundleCache.None, new BundleOptions { MaxVersion = BundleVersion.ImportHashes, CompressionFormat = BundleCompressionFormat.None }, NullLogger.Instance);
 			await using IBlobWriter writer = store.CreateBlobWriter();
 
-			TextNode node = new TextNode("Hello world");
+			TextNode node = new("Hello world");
 			IHashedBlobRef<TextNode> handle = await writer.WriteBlobAsync(node);
 			await writer.FlushAsync();
 
@@ -74,22 +74,19 @@ namespace EpicGames.Horde.Tests.Storage
 
 		static byte[] CreateBundleManually()
 		{
-			ArrayMemoryWriter payloadWriter = new ArrayMemoryWriter(200);
+			ArrayMemoryWriter payloadWriter = new(200);
 			payloadWriter.WriteString("Hello world");
 			byte[] payload = payloadWriter.WrittenMemory.ToArray();
 
-			List<BlobType> types = new List<BlobType>();
-			types.Add(new BlobType("{F63606D4-4061-5DBB-446F-55A69E22654F}", 1));
+			List<BlobType> types = [new BlobType("{F63606D4-4061-5DBB-446F-55A69E22654F}", 1)];
 
-			List<BundleExport> exports = new List<BundleExport>();
-			exports.Add(new BundleExport(0, 0, 0, payload.Length, Array.Empty<BundleExportRef>()));
+			List<BundleExport> exports = [new BundleExport(0, 0, 0, payload.Length, [])];
 
-			List<BundlePacket> packets = new List<BundlePacket>();
-			packets.Add(new BundlePacket(BundleCompressionFormat.None, 0, payload.Length, payload.Length));
+			List<BundlePacket> packets = [new BundlePacket(BundleCompressionFormat.None, 0, payload.Length, payload.Length)];
 
-			BundleHeader header = new BundleHeader(types.ToArray(), Array.Empty<BlobLocator>(), exports.ToArray(), packets.ToArray());
+			BundleHeader header = new([.. types], [], [.. exports], [.. packets]);
 
-			ReadOnlySequenceBuilder<byte> builder = new ReadOnlySequenceBuilder<byte>();
+			ReadOnlySequenceBuilder<byte> builder = new();
 			header.AppendTo(builder);
 			builder.Append(payload);
 			return builder.Construct().ToArray();
@@ -98,10 +95,10 @@ namespace EpicGames.Horde.Tests.Storage
 		[TestMethod]
 		public async Task TestTreeAsync()
 		{
-			MemoryStorageBackend blobStore = new MemoryStorageBackend();
+			MemoryStorageBackend blobStore = new();
 
-			BundleOptions bundleOptions = new BundleOptions { MaxBlobSize = 1024 * 1024 };
-			BundleStorageNamespace bundleStore = new BundleStorageNamespace(blobStore, BundleCache.None, bundleOptions, NullLogger.Instance);
+			BundleOptions bundleOptions = new() { MaxBlobSize = 1024 * 1024 };
+			BundleStorageNamespace bundleStore = new(blobStore, BundleCache.None, bundleOptions, NullLogger.Instance);
 
 			await TestTreeAsync(bundleStore);
 
@@ -112,10 +109,10 @@ namespace EpicGames.Horde.Tests.Storage
 		[TestMethod]
 		public async Task TestTreeSeparateBlobsAsync()
 		{
-			MemoryStorageBackend blobStore = new MemoryStorageBackend();
+			MemoryStorageBackend blobStore = new();
 
-			BundleOptions bundleOptions = new BundleOptions { MaxBlobSize = 1 };
-			BundleStorageNamespace bundleStore = new BundleStorageNamespace(blobStore, BundleCache.None, bundleOptions, NullLogger.Instance);
+			BundleOptions bundleOptions = new() { MaxBlobSize = 1 };
+			BundleStorageNamespace bundleStore = new(blobStore, BundleCache.None, bundleOptions, NullLogger.Instance);
 
 			await TestTreeAsync(bundleStore);
 
@@ -161,18 +158,18 @@ namespace EpicGames.Horde.Tests.Storage
 			{
 				await using IBlobWriter writer = store.CreateBlobWriter("test");
 
-				SimpleNode node1 = new SimpleNode(new ReadOnlySequence<byte>(new byte[] { 1 }), Array.Empty<IHashedBlobRef<SimpleNode>>());
-				SimpleNode node2 = new SimpleNode(new ReadOnlySequence<byte>(new byte[] { 2 }), new[] { await writer.WriteBlobAsync(node1) });
-				SimpleNode node3 = new SimpleNode(new ReadOnlySequence<byte>(new byte[] { 3 }), new[] { await writer.WriteBlobAsync(node2) });
-				SimpleNode node4 = new SimpleNode(new ReadOnlySequence<byte>(new byte[] { 4 }), Array.Empty<IHashedBlobRef<SimpleNode>>());
+				SimpleNode node1 = new(new ReadOnlySequence<byte>([1]), []);
+				SimpleNode node2 = new(new ReadOnlySequence<byte>([2]), [await writer.WriteBlobAsync(node1)]);
+				SimpleNode node3 = new(new ReadOnlySequence<byte>([3]), [await writer.WriteBlobAsync(node2)]);
+				SimpleNode node4 = new(new ReadOnlySequence<byte>([4]), []);
 
-				SimpleNode root = new SimpleNode(new ReadOnlySequence<byte>(new byte[] { 5 }), new[] { await writer.WriteBlobAsync(node4), await writer.WriteBlobAsync(node3) });
+				SimpleNode root = new(new ReadOnlySequence<byte>([5]), [await writer.WriteBlobAsync(node4), await writer.WriteBlobAsync(node3)]);
 				IHashedBlobRef<SimpleNode> rootRef = await writer.WriteBlobAsync(root);
 				await writer.FlushAsync();
 
 				await store.AddRefAsync(new RefName("test"), rootRef);
 
-				BundleReader reader = new BundleReader(store, BundleCache.None, NullLogger.Instance);
+				BundleReader reader = new(store, BundleCache.None, NullLogger.Instance);
 				await CheckTreeAsync(root);
 			}
 
@@ -221,12 +218,12 @@ namespace EpicGames.Horde.Tests.Storage
 		{
 			KeyValueStorageNamespace store = KeyValueStorageNamespace.CreateInMemory();
 
-			RefName refName = new RefName("test");
+			RefName refName = new("test");
 
 			IHashedBlobRef<SimpleNode> inputRef;
 			await using (IBlobWriter writer = store.CreateBlobWriter(refName))
 			{
-				inputRef = await writer.WriteBlobAsync(new SimpleNode(new ReadOnlySequence<byte>(new byte[] { (byte)123 }), Array.Empty<IHashedBlobRef<SimpleNode>>()));
+				inputRef = await writer.WriteBlobAsync(new SimpleNode(new ReadOnlySequence<byte>([(byte)123]), []));
 			}
 			await store.AddRefAsync(refName, inputRef);
 
@@ -244,14 +241,14 @@ namespace EpicGames.Horde.Tests.Storage
 			{
 				await using (IBlobWriter writer = store.CreateBlobWriter(new RefName("test")))
 				{
-					DirectoryNode world = new DirectoryNode();
+					DirectoryNode world = new();
 					IHashedBlobRef<DirectoryNode> worldRef = await writer.WriteBlobAsync(world);
 
-					DirectoryNode hello = new DirectoryNode();
+					DirectoryNode hello = new();
 					hello.AddDirectory(new DirectoryEntry("world", 0, worldRef));
 					IHashedBlobRef<DirectoryNode> helloRef = await writer.WriteBlobAsync(hello);
 
-					DirectoryNode root = new DirectoryNode(DirectoryFlags.None);
+					DirectoryNode root = new(DirectoryFlags.None);
 					root.AddDirectory(new DirectoryEntry("hello", 0, helloRef));
 					IHashedBlobRef<DirectoryNode> rootRef = await writer.WriteBlobAsync(root);
 
@@ -286,19 +283,18 @@ namespace EpicGames.Horde.Tests.Storage
 		{
 			using IMemoryCache cache = new MemoryCache(new MemoryCacheOptions());
 			BundleStorageNamespace store = BundleStorageNamespace.CreateInMemory(NullLogger.Instance);
-			BundleReader reader = new BundleReader(store, BundleCache.None, NullLogger.Instance);
+			BundleReader reader = new(store, BundleCache.None, NullLogger.Instance);
 
 			// Generate a tree
 			{
 				await using IBlobWriter writer = store.CreateBlobWriter();
 
-				using ChunkedDataWriter fileWriter = new ChunkedDataWriter(writer, new ChunkingOptions());
+				using ChunkedDataWriter fileWriter = new(writer, new ChunkingOptions());
 				ChunkedData fileHandle = await fileWriter.CreateAsync(Encoding.UTF8.GetBytes("world"), CancellationToken.None);
 
-				List<FileUpdate> fileUpdates = new List<FileUpdate>();
-				fileUpdates.Add(new FileUpdate("hello/world", FileEntryFlags.None, fileWriter.Length, fileHandle));
+				List<FileUpdate> fileUpdates = [new FileUpdate("hello/world", FileEntryFlags.None, fileWriter.Length, fileHandle)];
 
-				DirectoryNode root = new DirectoryNode();
+				DirectoryNode root = new();
 				await root.UpdateAsync(fileUpdates, writer);
 
 				IHashedBlobRef<DirectoryNode> rootRef = await writer.WriteBlobAsync(root);
@@ -333,7 +329,7 @@ namespace EpicGames.Horde.Tests.Storage
 		[TestMethod]
 		public async Task StreamTestAsync()
 		{
-			BundleOptions bundleOptions = new BundleOptions { MaxBlobSize = 1024 };
+			BundleOptions bundleOptions = new() { MaxBlobSize = 1024 };
 			BundleStorageNamespace store = BundleStorageNamespace.CreateInMemory(bundleOptions, NullLogger.Instance);
 
 			const int Length = 4096;
@@ -346,10 +342,10 @@ namespace EpicGames.Horde.Tests.Storage
 			{
 				await using IBlobWriter writer = store.CreateBlobWriter();
 
-				ChunkingOptions options = new ChunkingOptions();
+				ChunkingOptions options = new();
 				options.LeafOptions = new LeafChunkedDataNodeOptions(128, 256, 64 * 1024);
 
-				using ChunkedDataWriter fileWriter = new ChunkedDataWriter(writer, options);
+				using ChunkedDataWriter fileWriter = new(writer, options);
 				for (int idx = 0; idx < chunk.Length / 16; idx++)
 				{
 					await fileWriter.AppendAsync(chunk.AsMemory(idx * 16, 16), CancellationToken.None);
@@ -362,7 +358,7 @@ namespace EpicGames.Horde.Tests.Storage
 			{
 				ChunkedDataNode newRoot = await nodeRef.ReadBlobAsync();
 
-				using MemoryStream stream = new MemoryStream();
+				using MemoryStream stream = new();
 				await newRoot.CopyToStreamAsync(stream);
 
 				byte[] output = stream.ToArray();
@@ -373,7 +369,7 @@ namespace EpicGames.Horde.Tests.Storage
 		[TestMethod]
 		public async Task LargeFileTestAsync()
 		{
-			BundleOptions bundleOptions = new BundleOptions { MaxBlobSize = 1024 };
+			BundleOptions bundleOptions = new() { MaxBlobSize = 1024 };
 			BundleStorageNamespace store = BundleStorageNamespace.CreateInMemory(bundleOptions, NullLogger.Instance);
 
 			const int Length = 1024;
@@ -391,12 +387,12 @@ namespace EpicGames.Horde.Tests.Storage
 			// Generate a tree
 			DirectoryNode root;
 			{
-				await using DedupeBlobWriter writer = new DedupeBlobWriter(store.CreateBlobWriter());
+				await using DedupeBlobWriter writer = new(store.CreateBlobWriter());
 
-				ChunkingOptions options = new ChunkingOptions();
+				ChunkingOptions options = new();
 				options.LeafOptions = new LeafChunkedDataNodeOptions(128, 256, 64 * 1024);
 
-				using ChunkedDataWriter fileWriter = new ChunkedDataWriter(writer, options);
+				using ChunkedDataWriter fileWriter = new(writer, options);
 				ChunkedData chunkedData = await fileWriter.CreateAsync(data, CancellationToken.None);
 
 				root = new DirectoryNode(DirectoryFlags.None);
@@ -404,9 +400,10 @@ namespace EpicGames.Horde.Tests.Storage
 
 				IHashedBlobRef<DirectoryNode> rootRef = await writer.WriteBlobAsync(root);
 				await store.AddRefAsync(new RefName("test"), rootRef);
-
-				await CheckLargeFileTreeAsync(root, data);
 			}
+
+			// Verify the data after writer is flushed/disposed
+			await CheckLargeFileTreeAsync(root, data);
 
 			// Check we can read it back in
 			{
@@ -416,7 +413,7 @@ namespace EpicGames.Horde.Tests.Storage
 
 				FileEntry file = root.GetFileEntry("test");
 
-				Dictionary<BlobLocator, long> locatorToSize = new Dictionary<BlobLocator, long>();
+				Dictionary<BlobLocator, long> locatorToSize = [];
 				await GetUniqueBlobsAsync(file.Target, locatorToSize);
 
 				long uniqueSize = locatorToSize.Sum(x => x.Value);
@@ -512,7 +509,7 @@ namespace EpicGames.Horde.Tests.Storage
 
 		static async Task<byte[]> GetFileDataAsync(ChunkedDataNode fileNode)
 		{
-			using (MemoryStream stream = new MemoryStream())
+			using (MemoryStream stream = new())
 			{
 				await fileNode.CopyToStreamAsync(stream);
 				return stream.ToArray();

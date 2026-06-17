@@ -60,7 +60,7 @@ UMediaCapture* UAvaBroadcastRenderTargetMediaOutput::CreateMediaCaptureImpl()
 	UMediaCapture* Result = NewObject<UAvaBroadcastRenderTargetMediaCapture>();
 	if (Result)
 	{
-		UE_LOG(LogAvaBroadcastRenderTargetMedia, Log, TEXT("Created Motion Design Render Target Media Capture"));
+		UE_LOGF(LogAvaBroadcastRenderTargetMedia, Log, "Created Motion Design Render Target Media Capture");
 		Result->SetMediaOutput(this);
 	}
 	return Result;

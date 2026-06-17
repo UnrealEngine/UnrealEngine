@@ -42,7 +42,7 @@ void HashMaterialStaticClassDependenciesForCook(FAppendToClassSchemaContext& Con
 struct FRecordedMaterialResourceForCooking
 {
 	FMaterialShaderMapId ShaderMapId;
-	FMaterialShaderParameters ShaderParameters;
+	FConservativeShaderParameters ShaderParameters;
 	EShaderPlatform ShaderPlatform;
 	/**
 	 * We have to handle ExpressionIncludes separately rather than using ShaderMapId.ExpressionIncludesHash,

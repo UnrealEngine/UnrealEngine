@@ -4,12 +4,31 @@
 
 #include "CoreTypes.h"
 #include "RenderGraphFwd.h"
-#include "Lumen/LumenFrontLayerTranslucency.h"
+#include "RenderGraphDefinitions.h"
+#include "ShaderParameterMacros.h"
+#include "Math/MathFwd.h"
+#include "DeferredShadingRendererTypes.h"
+#include "LumenDefinitions.h"
 
 class FViewInfo;
 class FSceneViewState;
+class FFrontLayerTranslucencyGBufferParameters;
 struct FMinimalSceneTextures;
 enum class EReflectionsMethod;
+
+class FLumenSharedRT
+{
+public:
+	FRDGTextureRef CreateSharedRT(FRDGBuilder& Builder, const FRDGTextureDesc& Desc, FIntPoint VisibleExtent, const TCHAR* Name, ERDGTextureFlags Flags = ERDGTextureFlags::None);
+
+	FRDGTextureRef GetRenderTarget() const
+	{
+		return RenderTarget;
+	}
+
+private:
+	FRDGTextureRef RenderTarget = nullptr;
+};
 
 namespace StochasticLighting
 {
@@ -31,7 +50,7 @@ namespace StochasticLighting
 	};
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FHistoryScreenParameters, )
-		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, EncodedHistoryScreenCoordTexture)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint2>, EncodedHistoryScreenCoordTexture)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, PackedPixelDataTexture)
 		SHADER_PARAMETER(FVector4f, HistoryScreenPositionScaleBias)
 		SHADER_PARAMETER(FVector4f, HistoryUVMinMax)
@@ -47,9 +66,41 @@ namespace StochasticLighting
 
 	void InitDefaultHistoryScreenParameters(FHistoryScreenParameters& OutHistoryScreenParameters);
 
+	// Only non-resource parameters are populated
+	FHistoryScreenParameters GetHistoryScreenParameters(const FViewInfo& View);
+
+	// Temporaries valid only in a single frame
+	struct FFrameTemporaries
+	{
+		FLumenSharedRT DepthHistory;
+		FLumenSharedRT NormalHistory;
+		FLumenSharedRT ClosureHistory;
+
+		FLumenSharedRT DownsampledSceneDepth2x1;
+		FLumenSharedRT DownsampledWorldNormal2x1;
+		FLumenSharedRT DownsampledSceneDepth2x2;
+		FLumenSharedRT DownsampledWorldNormal2x2;
+
+		FLumenSharedRT LumenTileBitmask;
+		FLumenSharedRT MegaLightsTileBitmask;
+
+		FLumenSharedRT EncodedHistoryScreenCoord;
+		FLumenSharedRT LumenPackedPixelData;
+		FLumenSharedRT MegaLightsPackedPixelData;
+	};
+
+	// Optional compact tile list buffers used for indirect dispatch
+	struct FTileDispatchParameters
+	{
+		FRDGBufferRef TileData = nullptr;
+		FRDGBufferRef TileIndirectArgs = nullptr;
+	};
+
 	struct FRunConfig
 	{
+		const FViewInfo& View;
 		ERDGPassFlags ComputePassFlags = ERDGPassFlags::Compute;
+		EReflectionsMethod ReflectionsMethod = EReflectionsMethod::Disabled;
 		int32 StateFrameIndexOverride = -1;
 		bool bSubstrateOverflow = false;
 		bool bCopyDepthAndNormal = false;
@@ -60,16 +111,24 @@ namespace StochasticLighting
 		bool bTileClassifySubstrate = false;
 		bool bReprojectLumen = false;
 		bool bReprojectMegaLights = false;
+		bool bOutputDownsampledDepthAndNormal = true;
+		FTileDispatchParameters TileDispatchParams;
+
+		FRunConfig(const FViewInfo& InView)
+			: View(InView)
+		{
+		}
 	};
 
 	struct FContext
 	{
 		FRDGBuilder& GraphBuilder;
 		const FMinimalSceneTextures& SceneTextures;
-		const FLumenFrontLayerTranslucencyGBufferParameters& FrontLayerTranslucencyGBuffer;
-		StochasticLighting::EMaterialSource MaterialSource;
+		const FFrontLayerTranslucencyGBufferParameters& FrontLayerTranslucencyGBuffer;
+		EMaterialSource MaterialSource;
 		FRDGTextureUAVRef DepthHistoryUAV = nullptr;
 		FRDGTextureUAVRef NormalHistoryUAV = nullptr;
+		FRDGTextureUAVRef ClosureHistoryUAV = nullptr;
 		FRDGTextureUAVRef DownsampledSceneDepth2x1UAV = nullptr;
 		FRDGTextureUAVRef DownsampledWorldNormal2x1UAV = nullptr;
 		FRDGTextureUAVRef DownsampledSceneDepth2x2UAV = nullptr;
@@ -79,17 +138,23 @@ namespace StochasticLighting
 		FRDGTextureUAVRef EncodedHistoryScreenCoordUAV = nullptr;
 		FRDGTextureUAVRef LumenPackedPixelDataUAV = nullptr;
 		FRDGTextureUAVRef MegaLightsPackedPixelDataUAV = nullptr;
-		// Only non-resource parameters will be populated
-		FHistoryScreenParameters* OutHistoryScreenParameters = nullptr;
 
 		FContext(
 			FRDGBuilder& InGraphBuilder,
 			const FMinimalSceneTextures& InSceneTextures,
-			const FLumenFrontLayerTranslucencyGBufferParameters& InFrontLayerTranslucencyGBuffer,
-			StochasticLighting::EMaterialSource InMaterialSource);
+			const FFrontLayerTranslucencyGBufferParameters& InFrontLayerTranslucencyGBuffer,
+			EMaterialSource InMaterialSource);
 
 		void Validate(const FRunConfig& RunConfig) const;
 
-		void Run(const FViewInfo& View, EReflectionsMethod ViewReflectionsMethod, const FRunConfig& RunConfig);
+		void Run(const FRunConfig& RunConfig);
 	};
+
+	FFrameTemporaries TileClassificationMark(
+		FRDGBuilder& GraphBuilder,
+		TConstArrayView<FViewInfo> Views,
+		const FMinimalSceneTextures& SceneTextures,
+		const FFrontLayerTranslucencyGBufferParameters& FrontLayerTranslucencyGBuffer,
+		TConstArrayView<FRunConfig> RunConfigs,
+		EMaterialSource MaterialSource);
 }

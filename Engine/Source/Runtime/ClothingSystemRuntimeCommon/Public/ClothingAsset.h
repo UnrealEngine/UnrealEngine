@@ -32,19 +32,15 @@ namespace ClothingAssetUtils
 
 #if WITH_EDITOR
 	/**
-	 * Unbind this clothing asset from the provided skeletal mesh, will remove all LODs.
+	 * Unbind Clothing Data from the specified Skeletal Mesh LOD sections.
+	 * If MeshLodIndex is INDEX_NONE, the Clothing Data will get unbound from all LODs and all sections (ignoring SectionIndex in this case).
+	 * If SectionIndex is INDEX_NONE, the Clothing Data will get unbound from all sections of the specified LOD.
 	 * @param Asset The clothing data to unbind.
-	 * @param SkeletalMesh skeletal mesh to remove from.
+	 * @param SkeletalMesh The Skeletal Mesh to unbind the Clothing Data from.
+	 * @param MeshLodIndex Mesh LOD to remove this asset from (could still be bound to other LODs), or INDEX_NONE to unbind all LODs.
+	 * @param SectionIndex The Skeletal Mesh section to unbind, or INDEX_NONE to unbind all sections.
 	 */
-	UE_API void UnbindFromSkeletalMesh(const UClothingAssetBase& Asset, USkeletalMesh& SkeletalMesh);
-
-	/**
-	 * Unbind this clothing asset from the provided skeletal mesh.
-	 * @param Asset The clothing data to unbind.
-	 * @param SkeletalMesh The Skeletal mesh to remove from.
-	 * @param MeshLodIndex Mesh LOD to remove this asset from (could still be bound to other LODs).
-	 */
-	UE_API void UnbindFromSkeletalMesh(const UClothingAssetBase& Asset, USkeletalMesh& SkeletalMesh, const int32 MeshLodIndex);
+	UE_API void UnbindFromSkeletalMesh(const UClothingAssetBase& Asset, USkeletalMesh& SkeletalMesh, const int32 MeshLodIndex = INDEX_NONE, const int32 SectionIndex = INDEX_NONE);
 
 	/**
 	 * Return whether there are any cloth bindings whithin the skeletal mesh model.
@@ -80,12 +76,31 @@ namespace ClothingAssetUtils
 		int32 LodIndex);
 
 	/**
-	 * Clear all defomer section that relies on the specified cloth sim data bound to a LOD section.
+	 * Clear all deformer section that relies on the specified cloth sim data bound to a LOD section.
 	 * @param SkeletalMesh The skeletal mesh to clear.
 	 * @param UpdatedLodIndex The recently updated Skeletal Mesh LOD index from which the bias mapping needs to be cleared.
 	 * @param SectionIndex The section to clear.
 	 */
 	UE_API void ClearLODBiasMappings(USkeletalMesh& SkeletalMesh, const int32 UpdatedLodIndex, const int32 SectionIndex);
+
+	/**
+	 * Add extra cloth deformer mappings to cope with a different raytracing LOD than the one currently rendered.
+	 * @param Asset The Clothing Asset to use to generate the mapping of the section for all LODs above the updated LOD up to the max LOD.
+	 * @param SkeletalMesh The Skeletal Mesh for which to calculate the render deformer mapping
+	 * @param UpdatedLODIndex The Skeletal Mesh LOD that has just been updated. Only LOD from above this one will receive new bias mapping if they exist.
+	 * @param SectionIndex The Skeletal Mesh section index to update.
+	 * @param bSmoothTransition Whether to create a smooth transition area between skinned render vertices and deformed render vertices using the vertex mapping blend weight.
+	 * @param bUseMultipleInfluences Whether to use multiple simulation mesh triangles to set the deformer influences of the render vertices. 
+	 * @param SkinningKernelRadius The radius from which to search for the closest simulation mesh triangles.
+	 */
+	UE_API void UpdateLODBiasMappings(
+		const UClothingAssetBase& Asset,
+		const USkeletalMesh* SkeletalMesh,
+		const int32 UpdatedLODIndex,
+		const int32 SectionIndex, 
+		const bool bSmoothTransition = true,
+		const bool bUseMultipleInfluences = false,
+		const float SkinningKernelRadius = 20.f);
 
 	UE_DEPRECATED(5.7, "Unused low level function, will be removed or re-added as a member to FSkelMeshSection.")
 	UE_API void ClearSectionClothingData(FSkelMeshSection& Section);
@@ -141,17 +156,41 @@ public:
 	UE_API virtual bool BindToSkeletalMesh(USkeletalMesh* InSkelMesh, const int32 InMeshLodIndex, const int32 InSectionIndex, const int32 InAssetLodIndex) override;
 
 	/**
-	 * Helper that invokes \c UnbindFromSkeletalMesh() for each avilable entry in 
-	 * \p InSkelMesh->GetImportedModel()'s LODModel.
+	 * Unbind Clothing Data from the specified Skeletal Mesh LOD sections.
+	 * If MeshLodIndex is INDEX_NONE, the Clothing Data will get unbound from all LODs and all sections (ignoring SectionIndex in this case).
+	 * If SectionIndex is INDEX_NONE, the Clothing Data will get unbound from all sections of the specified LOD.
+	 * @param InSkelMesh The Skeletal Mesh to unbind the Clothing Data from.
+	 * @param InMeshLodIndex Mesh LOD to remove this asset from (could still be bound to other LODs), or INDEX_NONE to unbind all LODs.
+	 * @param InSectionIndex The Skeletal Mesh section to unbind, or INDEX_NONE to unbind all sections.
 	 */
-	UE_API virtual void UnbindFromSkeletalMesh(USkeletalMesh* InSkelMesh) override;
-	UE_API virtual void UnbindFromSkeletalMesh(USkeletalMesh* InSkelMesh, const int32 InMeshLodIndex) override;
+	UE_API virtual void UnbindFromSkeletalMesh(USkeletalMesh* InSkelMesh, const int32 InMeshLodIndex, const int32 InSectionIndex) override;
+	
+	UE_DEPRECATED(5.8, "Use UnbindFromSkeletalMesh(USkeletalMesh* InSkelMesh, const int32 InMeshLodIndex, const int32 InSectionIndex) instead.")
+	virtual void UnbindFromSkeletalMesh(USkeletalMesh* InSkelMesh) override
+	{
+		UnbindFromSkeletalMesh(InSkelMesh, INDEX_NONE, INDEX_NONE);
+	}
+
+	UE_DEPRECATED(5.8, "Use UnbindFromSkeletalMesh(USkeletalMesh* InSkelMesh, const int32 InMeshLodIndex, const int32 InSectionIndex) instead.")
+	virtual void UnbindFromSkeletalMesh(USkeletalMesh* InSkelMesh, const int32 InMeshLodIndex) override
+	{
+		UnbindFromSkeletalMesh(InSkelMesh, InMeshLodIndex, INDEX_NONE);
+	}
 
 	/**
 	 * Update all extra LOD deformer mappings.
 	 * This should be called whenever the raytracing LOD bias has changed.
 	 */
 	UE_API virtual void UpdateAllLODBiasMappings(USkeletalMesh* SkeletalMesh) override;
+
+	/**
+	 * Return the simulation mesh.
+	 * Used to calculate the LOD bias deformer mappings.
+	 * @param OutPositions The simulation mesh positions.
+	 * @param OutIndices The simulation mesh triangle indices.
+	 * @param OutMaxDistances The simulation mesh max distance attributes (0 for kinematic, >0 for dynamic). must match the number of positions.
+	 */
+	UE_API virtual void GetSimulationMesh(const int32 InMeshLodIndex, TArray<FVector3f>& OutPositions, TArray<uint32>& OutIndices, TArray<float>& OutMaxDistances) const override;
 
 	/** 
 	 * Callback envoked after weights have been edited.
@@ -210,8 +249,11 @@ public:
 #endif // WITH_EDITORONLY_DATA
 
 #if WITH_EDITOR
-	/** * Add a new LOD class instance. */
+	/** Add a new LOD class instance. */
 	UE_API virtual int32 AddNewLod() override;
+
+	/** Remove the last clothing LOD (and unbind it). */
+	UE_API void RemoveLastLod();
 
 	/* Called after changes in any of the asset properties. */
 	UE_API virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& ChainEvent) override;
@@ -340,8 +382,8 @@ private:
 	}
 
 #if WITH_EDITOR
-	// Add extra cloth deformer mappings to cope with a different raytracing LOD than the one currently rendered.
-	void UpdateLODBiasMappings(const USkeletalMesh* SkeletalMesh, int32 UpdatedLODIndex, int32 SectionIndex);
+	// Return all LODs' stats.
+	virtual TArray<TPair<FText, FText>> GetStats() const override;
 
 	// Helper functions used in PostPropertyChangeCb
 	void ReregisterComponentsUsingClothing();

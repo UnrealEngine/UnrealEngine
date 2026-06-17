@@ -22,15 +22,18 @@ namespace UE::Editor::DataStorage::QueryStack
 		return Revision;
 	}
 
-	void FRowCopyNode::Update()
+	void FRowCopyNode::Update(FTimespan AllottedTime)
 	{
-		Parent->Update();
-
 		if (Parent->GetRevision() != ParentRevision)
 		{
 			Reset();
 			ParentRevision = Parent->GetRevision();
 		}
+	}
+
+	void FRowCopyNode::VisitParents(ParentListCallback Callback)
+	{
+		Callback(Parent);
 	}
 
 	FRowHandleArrayView FRowCopyNode::GetRows() const

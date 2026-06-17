@@ -27,7 +27,7 @@ class IImageWriteQueue
 {
 public:
 
-	virtual ~IImageWriteQueue(){}
+	virtual ~IImageWriteQueue()= default;
 
 	/**
 	 * (thread-safe) Enqueue a new asynchronous image write task.

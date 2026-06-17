@@ -10,6 +10,7 @@
 #include "AI/Navigation/NavigationTypes.h"
 #include "Components/PrimitiveComponent.h"
 #include "Serialization/BulkData.h"
+#include "HAL/CriticalSection.h"
 
 #include "LandscapeHeightfieldCollisionComponent.generated.h"
 
@@ -85,8 +86,10 @@ class ULandscapeHeightfieldCollisionComponent : public UPrimitiveComponent
 
 #if WITH_EDITORONLY_DATA
 	/** Reference to render component */
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	UPROPERTY()
 	TLazyObjectPtr<ULandscapeComponent> RenderComponent_DEPRECATED;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #endif // !WITH_EDITORONLY_DATA
 
 private:
@@ -94,12 +97,15 @@ private:
 	UPROPERTY()
 	TObjectPtr<ULandscapeComponent> RenderComponentRef;
 
+	UPROPERTY(Transient, DuplicateTransient, TextExportTransient, NonTransactional)
+	TArray<FBox> DeferredSnapFoliageInstanceBoxes;
+
 public:
 	/** Returns associated landscape component */
 	UFUNCTION(BlueprintCallable, Category = "Landscape")
 	LANDSCAPE_API ULandscapeComponent* GetRenderComponent() const;
 
-	struct FHeightfieldGeometryRef : public FThreadSafeRefCountedObject
+	struct FHeightfieldGeometryRef : public UE::Private::FQueryableRefCountedObject
 	{
 		FGuid Guid;
 
@@ -175,6 +181,8 @@ public:
 	/** Cached PxHeightFieldSamples values for navmesh generation. Note that it's being used only if navigation octree is set up for lazy geometry exporting */
 	int32 HeightfieldRowsCount;
 	int32 HeightfieldColumnsCount;
+
+	mutable FRWLock CachedHeightFieldSamplesLock;
 	FNavHeightfieldSamples CachedHeightFieldSamples;
 
 	enum ECollisionQuadFlags : uint8
@@ -250,6 +258,8 @@ public:
 
 	/** Computes a hash of all the data that will impact final collision */
 	virtual uint32 ComputeCollisionHash() const;
+
+	LANDSCAPE_API void MarkAreaForSnapFoliageInstances(const FBox& InBox);
 #endif
 
 	struct FCollisionSampleInfo
@@ -290,10 +300,10 @@ public:
 	/** Gets the landscape info object for this landscape */
 	ULandscapeInfo* GetLandscapeInfo() const;
 
-#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST) && WITH_EDITORONLY_DATA
+#if UE_ENABLE_DEBUG_DRAWING
 	// The scene proxy is only for debug purposes :
 	virtual FPrimitiveSceneProxy* CreateSceneProxy() override;
-#endif // !(UE_BUILD_SHIPPING || UE_BUILD_TEST) && WITH_EDITORONLY_DATA
+#endif // UE_ENABLE_DEBUG_DRAWING
 
 	/** Creates collision object from a cooked collision data */
 	virtual void CreateCollisionObject();
@@ -323,10 +333,21 @@ private:
 public:
 
 #if WITH_EDITORONLY_DATA
-	// Called from editor code to manage foliage instances on landscape.
+	// Foliage snapping functions : called from editor code to manage foliage instances on landscape.
+	UE_DEPRECATED(5.8, "Use the method taking a ESnapFoliageInstancesFlags parameter")
+	LANDSCAPE_API void SnapFoliageInstances();
+
+	enum class ESnapFoliageInstancesFlags
+	{
+		ForceAll = 1 << 0, // Force-snap foliage instances across the entire component
+		MarkedAreasOnly = 1 << 1, // Only update the areas that have already been marked for snapping via MarkAreaForSnapFoliageInstances
+	};
+	FRIEND_ENUM_CLASS_FLAGS(ESnapFoliageInstancesFlags);
+	/** Snap foliage instances overlapping with the component */
+	LANDSCAPE_API void SnapFoliageInstances(ESnapFoliageInstancesFlags InFlags);
+	/** Snap foliage instances overlapping with the specified area only */
 	LANDSCAPE_API void SnapFoliageInstances(const FBox& InInstanceBox);
 
-	LANDSCAPE_API void SnapFoliageInstances();
 #endif
 
 	void SetRenderComponent(ULandscapeComponent* InRenderComponent) { RenderComponentRef = InRenderComponent; }

@@ -69,7 +69,7 @@ namespace Chaos::Softs
 		{
 		}
 
-		~FPBDAnimDriveConstraint() {}
+		~FPBDAnimDriveConstraint() = default;
 
 		// Return the stiffness input values used by the constraint
 		FSolverVec2 GetStiffness() const { return Stiffness.GetWeightedValue(); }

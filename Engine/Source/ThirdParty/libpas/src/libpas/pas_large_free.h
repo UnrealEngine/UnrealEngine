@@ -41,8 +41,8 @@ typedef struct pas_large_free pas_large_free;
 typedef struct pas_large_split pas_large_split;
 
 struct pas_large_free {
-    uintptr_t begin : sizeof(void*) == 8 ? 48 : 32;
-    uintptr_t end : sizeof(void*) == 8 ? 48 : 32;
+    uintptr_t begin;
+    uintptr_t end;
 
     /* This is the offset of `begin` inside the type of this heap. This arises because we sometimes
        have to allocate a type of size T with the overall allocation size aligned to granule size G.
@@ -53,7 +53,7 @@ struct pas_large_free {
        
        So, if we allocate 1 * T out of a free array of 2 * T, we create a smidgen of free memory on
        the right that straddles type boundaries. This tells us by how much. */
-    uintptr_t offset_in_type : sizeof(void*) == 8 ? 48 : 32;
+    uintptr_t offset_in_type;
     pas_zero_mode zero_mode : 8;
 };
 

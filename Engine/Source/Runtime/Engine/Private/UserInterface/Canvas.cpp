@@ -31,6 +31,7 @@
 #include "RenderGraphUtils.h"
 #include "TextureResource.h"
 #include "DataDrivenShaderPlatformInfo.h"
+#include "ProfilingDebugging/RealtimeGPUProfiler.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(Canvas)
 
@@ -441,28 +442,14 @@ FMatrix FCanvas::CalcProjectionMatrix(uint32 ViewSizeX, uint32 ViewSizeY, float 
 	// convert FOV to randians
 	float FOVRad = fFOV * (float)UE_PI / 360.0f;
 	// project based on the FOV and near plane given
-	if ((bool)ERHIZBuffer::IsInverted)
-	{
-		return AdjustProjectionMatrixForRHI(
-			FReversedZPerspectiveMatrix(
-				FOVRad,
-				ViewSizeX,
-				ViewSizeY,
-				NearPlane
-				)
-			);
-	}
-	else
-	{
-		return AdjustProjectionMatrixForRHI(
-			FPerspectiveMatrix(
-				FOVRad,
-				ViewSizeX,
-				ViewSizeY,
-				NearPlane
-				)
-			);
-	}
+	return AdjustProjectionMatrixForRHI(
+		FReversedZPerspectiveMatrix(
+			FOVRad,
+			ViewSizeX,
+			ViewSizeY,
+			NearPlane
+			)
+		);
 }
 
 bool FCanvasBatchedElementRenderItem::Render_RenderThread(FCanvasRenderContext& RenderContext, FMeshPassProcessorRenderState& DrawRenderState, const FCanvas* Canvas)
@@ -576,11 +563,12 @@ bool FCanvasBatchedElementRenderItem::Render_GameThread(const FCanvas* Canvas, F
 	return bDirty;
 }
 
-FCanvasRenderContext::FCanvasRenderContext(FRDGBuilder& InGraphBuilder, const FRenderTarget* InRenderTarget, FIntRect InViewportRect, FIntRect InScissorRect, bool bScaledToRenderTarget)
+FCanvasRenderContext::FCanvasRenderContext(FRDGBuilder& InGraphBuilder, const FRenderTarget* InRenderTarget, FIntRect InViewportRect, FIntRect InScissorRect, bool bScaledToRenderTarget, int16 InSliceIndex)
 	: GraphBuilder(InGraphBuilder)
 	, RenderTarget(InRenderTarget->GetRenderTargetTexture(InGraphBuilder))
 	, ViewportRect(InViewportRect)
 	, ScissorRect(InScissorRect)
+	, SliceIndex(InSliceIndex)
 {
 	if (ViewportRect.Area() <= 0 || bScaledToRenderTarget)
 	{
@@ -599,11 +587,11 @@ FCanvasRenderThreadScope::~FCanvasRenderThreadScope()
 	RenderCommandFunctionArray* RenderCommandArray = RenderCommands;
 
 	ENQUEUE_RENDER_COMMAND(DispatchCanvasRenderCommands)(
-		[RenderCommandArray, RenderTarget = Canvas.RenderTarget, ViewRect = Canvas.ViewRect, ScissorRect = Canvas.ScissorRect, bScaledToRenderTarget = Canvas.bScaledToRenderTarget](FRHICommandListImmediate& RHICmdList) mutable
+		[RenderCommandArray, RenderTarget = Canvas.RenderTarget, ViewRect = Canvas.ViewRect, ScissorRect = Canvas.ScissorRect, bScaledToRenderTarget = Canvas.bScaledToRenderTarget, SliceIndex = Canvas.SliceIndex](FRHICommandListImmediate& RHICmdList) mutable
 	{
 		GetRendererModule().InitializeSystemTextures(RHICmdList);
 		FRDGBuilder GraphBuilder(RHICmdList, RDG_EVENT_NAME("CanvasRenderThreadScope"));
-		FCanvasRenderContext RenderContext(GraphBuilder, RenderTarget, ViewRect, ScissorRect, bScaledToRenderTarget);
+		FCanvasRenderContext RenderContext(GraphBuilder, RenderTarget, ViewRect, ScissorRect, bScaledToRenderTarget, SliceIndex);
 
 		for (uint32 Index = 0, Count = RenderCommandArray->Num(); Index < Count; ++Index)
 		{
@@ -618,7 +606,9 @@ FCanvasRenderThreadScope::~FCanvasRenderThreadScope()
 			PassParameters->RenderTargets[0] = FRenderTargetBinding(
 				RenderTarget->GetRenderTargetTexture(GraphBuilder),
 				ResolveTexture,
-				ERenderTargetLoadAction::ELoad
+				ERenderTargetLoadAction::ELoad,
+				/*MipIndex*/0,
+				SliceIndex
 			);
 
 			GraphBuilder.AddPass(RDG_EVENT_NAME("MSAAResolveCanvas"), PassParameters, ERDGPassFlags::Raster, [](FRDGAsyncTask, FRHICommandList&) {});
@@ -819,12 +809,18 @@ void FCanvas::Flush_RenderThread(FRDGBuilder& GraphBuilder, bool bForce)
 
 	GetRendererModule().InitializeSystemTextures(GraphBuilder.RHICmdList);
 
-	FCanvasRenderContext RenderContext(GraphBuilder, RenderTarget, ViewRect, ScissorRect, bScaledToRenderTarget);
+	FCanvasRenderContext RenderContext(GraphBuilder, RenderTarget, ViewRect, ScissorRect, bScaledToRenderTarget, SliceIndex);
 
 	// Set the RHI render target.
 	if (IsUsingInternalTexture())
 	{
-		AddClearRenderTargetPass(GraphBuilder, RenderContext.GetRenderTarget());
+		FRDGTextureClearInfo ClearInfo;
+		if (RenderContext.GetSliceIndex() != -1)
+		{
+			ClearInfo.FirstSliceIndex = RenderContext.GetSliceIndex();
+			ClearInfo.NumSlices = 1;
+		}
+		AddClearRenderTargetPass(GraphBuilder, RenderContext.GetRenderTarget(), ClearInfo);
 	}
 
 	// Disable depth test & writes
@@ -1067,7 +1063,7 @@ void FCanvas::Clear(const FLinearColor& ClearColor)
 {
 	FRenderTarget* CanvasRenderTarget = GetRenderTarget();
 	ENQUEUE_RENDER_COMMAND(ClearCommand)(
-		[ClearColor, CanvasRenderTarget](FRHICommandList& RHICmdList)
+		[ClearColor, CanvasRenderTarget, SliceIndex=SliceIndex](FRHICommandList& RHICmdList)
 		{
 			SCOPED_DRAW_EVENT(RHICmdList, CanvasClear);
 			if (CanvasRenderTarget)
@@ -1076,14 +1072,14 @@ void FCanvas::Clear(const FLinearColor& ClearColor)
 				if (CanvasRenderTarget->GetRenderTargetTexture() && CanvasRenderTarget->GetRenderTargetTexture()->GetClearBinding() == FClearValueBinding(ClearColor))
 				{
 					// do fast clear
-					FRHIRenderPassInfo RPInfo(CanvasRenderTarget->GetRenderTargetTexture(), ERenderTargetActions::Clear_Store);
+					FRHIRenderPassInfo RPInfo(CanvasRenderTarget->GetRenderTargetTexture(), ERenderTargetActions::Clear_Store, nullptr, /*MipIndex*/0, SliceIndex);
 					RHICmdList.Transition(FRHITransitionInfo(CanvasRenderTarget->GetRenderTargetTexture(), ERHIAccess::Unknown, ERHIAccess::RTV));
 					RHICmdList.BeginRenderPass(RPInfo, TEXT("ClearCanvas"));
 					RHICmdList.EndRenderPass();					
 				}
 				else if(CanvasRenderTarget->GetRenderTargetTexture())
 				{
-					FRHIRenderPassInfo RPInfo(CanvasRenderTarget->GetRenderTargetTexture(), ERenderTargetActions::DontLoad_Store);
+					FRHIRenderPassInfo RPInfo(CanvasRenderTarget->GetRenderTargetTexture(), ERenderTargetActions::DontLoad_Store, nullptr, /*MipIndex*/0, SliceIndex);
 					RHICmdList.Transition(FRHITransitionInfo(CanvasRenderTarget->GetRenderTargetTexture(), ERHIAccess::Unknown, ERHIAccess::RTV));
 					RHICmdList.BeginRenderPass(RPInfo, TEXT("ClearCanvas"));
 					RHICmdList.SetViewport(0, 0, 0.0f, CanvasRenderTarget->GetSizeXY().X, CanvasRenderTarget->GetSizeXY().Y, 1.0f);
@@ -1187,25 +1183,6 @@ ENGINE_API void StringSize(const UFont* Font,int32& XL,int32& YL, FStringView Te
 	YL = FMath::TruncToInt(Parameters.DrawYL);
 }
 
-/**
- * Calculates the width and height of a typical character in the specified font.
- *
- * @param	DrawFont			the font to use for calculating the character size
- * @param	DefaultCharWidth	[out] will be set to the width of the typical character
- * @param	DefaultCharHeight	[out] will be set to the height of the typical character
- * @param	pDefaultChar		if specified, pointer to a single character to use for calculating the default character size
- */
-static void GetDefaultCharSize( const UFont* DrawFont, float& DefaultCharWidth, float& DefaultCharHeight, const TCHAR* pDefaultChar=NULL )
-{
-	TCHAR DefaultChar = pDefaultChar != NULL ? *pDefaultChar : TEXT('0');
-	DrawFont->GetCharSize(DefaultChar, DefaultCharWidth, DefaultCharHeight);
-	if ( DefaultCharWidth == 0 )
-	{
-		// this font doesn't contain '0', try 'A'
-		DrawFont->GetCharSize(TEXT('A'), DefaultCharWidth, DefaultCharHeight);
-	}
-}
-
 void UCanvas::MeasureStringInternal(FTextSizingParameters& Parameters, FStringView Text, const int32 StopAfterHorizontalOffset, const ELastCharacterIndexFormat CharIndexFormat, int32& OutLastCharacterIndex)
 {
 	// initialize output so it always makes some sense
@@ -1216,51 +1193,53 @@ void UCanvas::MeasureStringInternal(FTextSizingParameters& Parameters, FStringVi
 
 	if (Parameters.DrawFont)
 	{
-		// get a default character width and height to be used for non-renderable characters
-		float DefaultCharWidth, DefaultCharHeight;
-		GetDefaultCharSize( Parameters.DrawFont, DefaultCharWidth, DefaultCharHeight );
-
 		// we'll need to use scaling in multiple places, so create a variable to hold it so that if we modify
 		// how the scale is calculated we only have to update these two lines
 		const float ScaleX = Parameters.Scaling.X;
 		const float ScaleY = Parameters.Scaling.Y;
 
-		const float DefaultCharIncrement = Parameters.SpacingAdjust.X * ScaleX;
+		const float UserCharSpacingX = Parameters.SpacingAdjust.X * ScaleX;
+		const float UserCharSpacingY = Parameters.SpacingAdjust.Y * ScaleY;
+
+		const float MaxCharHeight = Parameters.DrawFont->GetMaxCharHeight() * ScaleY;
+		// Advance by max height for consistent line spacing (plus any additional user-specified spacing adjustment).
+		const float AdvanceHeight = MaxCharHeight + UserCharSpacingY;
+
+		FVector2f MaxSize(ForceInitToZero);
+		FVector2f CurrentSize(ForceInitToZero);
+
 		const TCHAR* const BeginPos = Text.GetData();
-		const TCHAR* const EndPos = Text.GetData() + Text.Len();
-		const TCHAR* CurrentPos;
+		const TCHAR* const EndPos = BeginPos + Text.Len();
+		const TCHAR* CurrentPos = BeginPos;
 		const TCHAR* PrevPos = nullptr;
-		for (CurrentPos = BeginPos; CurrentPos < EndPos && *CurrentPos; ++CurrentPos)
+		for (; CurrentPos < EndPos && *CurrentPos; ++CurrentPos)
 		{
-			float CharWidth, CharHeight;
-
 			const TCHAR Ch = *CurrentPos;
+
+			if (FChar::IsLinebreak(Ch))
+			{
+				CurrentSize.X = 0.f;
+				CurrentSize.Y += AdvanceHeight;
+				PrevPos = nullptr;
+				continue;
+			}
+
+			float CharWidth, CharHeight;
 			Parameters.DrawFont->GetCharSize(Ch, CharWidth, CharHeight);
-			if (CharHeight == 0 && Ch == TEXT('\n'))
-			{
-				CharHeight = DefaultCharHeight;
-			}
-
-			float CharSpacing = DefaultCharIncrement;
-			if (PrevPos)
-			{
-				CharSpacing += Parameters.DrawFont->GetCharKerning(*PrevPos, Ch) * ScaleX;
-			}
-
 			CharWidth *= ScaleX;
 			CharHeight *= ScaleY;
 
-			// If we have another character that isn't whitespace, append the character spacing
-			const TCHAR* const NextPos = CurrentPos + 1;
-			if (NextPos < EndPos && *NextPos && !FChar::IsWhitespace(*NextPos))
+			float CharKerning = 0.f;
+			if (PrevPos)
 			{
-				CharWidth += CharSpacing;
+				CharKerning = Parameters.DrawFont->GetCharKerning(*PrevPos, Ch) * ScaleX;
 			}
 
-			const float ScaledVertSpacing = Parameters.SpacingAdjust.Y * ScaleY;
+			const float AdvanceWidth = CharWidth + CharKerning + UserCharSpacingX;
 
-			Parameters.DrawXL += CharWidth;
-			Parameters.DrawYL = FMath::Max<float>(Parameters.DrawYL, CharHeight + ScaledVertSpacing );
+			CurrentSize.X += AdvanceWidth;
+			MaxSize.X = FMath::Max(MaxSize.X, CurrentSize.X);
+			MaxSize.Y = FMath::Max(MaxSize.Y, CurrentSize.Y + CharHeight + UserCharSpacingY);
 
 			// Were we asked to stop measuring after the specified horizontal offset in pixels?
 			if (StopAfterHorizontalOffset != INDEX_NONE)
@@ -1268,8 +1247,9 @@ void UCanvas::MeasureStringInternal(FTextSizingParameters& Parameters, FStringVi
 				if (CharIndexFormat == ELastCharacterIndexFormat::CharacterAtOffset)
 				{
 					// Round our test toward the character's center position
-					const float TotalCharWidth = CharWidth + Parameters.DrawFont->GetCharHorizontalOffset(Ch);
-					if (StopAfterHorizontalOffset < Parameters.DrawXL - TotalCharWidth / 2)
+					const float CharHorizontalOffset = Parameters.DrawFont->GetCharHorizontalOffset(Ch) * ScaleX;
+					const float TotalCharWidth = AdvanceWidth + CharHorizontalOffset;
+					if (StopAfterHorizontalOffset < CurrentSize.X - TotalCharWidth / 2)
 					{
 						// We've reached the stopping point, so bail
 						break;
@@ -1277,7 +1257,7 @@ void UCanvas::MeasureStringInternal(FTextSizingParameters& Parameters, FStringVi
 				}
 				else if (CharIndexFormat == ELastCharacterIndexFormat::LastWholeCharacterBeforeOffset)
 				{
-					if (StopAfterHorizontalOffset < Parameters.DrawXL - CharWidth)
+					if (StopAfterHorizontalOffset < CurrentSize.X)
 					{
 						--CurrentPos;
 						// We've reached the stopping point, so bail
@@ -1289,7 +1269,23 @@ void UCanvas::MeasureStringInternal(FTextSizingParameters& Parameters, FStringVi
 			PrevPos = CurrentPos;
 		}
 
-		OutLastCharacterIndex = CurrentPos - Text.GetData();
+		Parameters.DrawXL = MaxSize.X;
+		Parameters.DrawYL = MaxSize.Y;
+
+		if (CharIndexFormat == ELastCharacterIndexFormat::LastWholeCharacterBeforeOffset)
+		{
+			// LastWholeCharacterBeforeOffset is an inclusive index
+			if (CurrentPos < BeginPos)
+			{
+				CurrentPos = BeginPos;
+			}
+			else if (CurrentPos >= EndPos)
+			{
+				CurrentPos = EndPos - 1;
+			}
+		}
+
+		OutLastCharacterIndex = CurrentPos - BeginPos;
 	}
 }
 
@@ -1312,7 +1308,7 @@ void UCanvas::WrapString( FCanvasWordWrapper& Wrapper, FTextSizingParameters& Pa
 	}
 	else
 	{
-		UE_LOG(LogCanvas, Warning, TEXT("UCanvas::WrapString() called with a NULL Font!"));
+		UE_LOGF(LogCanvas, Warning, "UCanvas::WrapString() called with a NULL Font!");
 	}
 }
 
@@ -1717,7 +1713,7 @@ int32 UCanvas::WrappedPrint(bool Draw, float X, float Y, int32& out_XL, int32& o
 	}
 	if (Font == NULL)
 	{
-		UE_LOG(LogCanvas, Warning, TEXT("UCanvas::WrappedPrint() called with a NULL Font!"));
+		UE_LOGF(LogCanvas, Warning, "UCanvas::WrappedPrint() called with a NULL Font!");
 		return 0;
 	}
 
@@ -1808,7 +1804,7 @@ void UCanvas::StrLen(const UFont* InFont, FStringView InText, float& XL, float& 
 {
 	if (InFont == NULL)
 	{
-		UE_LOG(LogScript, Warning, TEXT("No Font"));
+		UE_LOGF(LogScript, Warning, "No Font");
 	}
 	else
 	{
@@ -1859,7 +1855,7 @@ void UCanvas::TextSize(const UFont* InFont, FStringView InText, float& XL, float
 
 	if (!InFont)
 	{
-		UE_LOG(LogCanvas, Log,  TEXT("TextSize: No font") ); 
+		UE_LOGF(LogCanvas, Log,  "TextSize: No font" ); 
 		return;
 	}
 
@@ -2121,6 +2117,11 @@ EShaderPlatform FCanvas::GetShaderPlatform() const
 	return GShaderPlatformForFeatureLevel[FeatureLevel];
 }
 
+void FCanvas::SetSliceIndex(int16 InSliceIndex)
+{
+	SliceIndex = InSliceIndex;
+}
+
 void FScreenMessageWriter::DrawLine(const FText& Message, int32 X, const FLinearColor& Color)
 {
 	Canvas.DrawShadowedText((float)X, (float)Y, Message, GetStatsFont(), Color);
@@ -2134,11 +2135,13 @@ void UCanvas::SetView(FSceneView* InView)
 	{
 		if (GEngine->StereoRenderingDevice.IsValid() && IStereoRendering::IsStereoEyeView(*InView))
 		{
-			GEngine->StereoRenderingDevice->InitCanvasFromView(InView, this);
+			// @todo - this function no longer exists as its effects are handled elsewhere. Keeping this here to document what changed.
+			// Maybe the positive side of this 'if' should be removed and we always call ViewmMatrices.GetWorldToClip()?
+			//GEngine->StereoRenderingDevice->InitCanvasFromView(InView, this);
 		}
 		else
 		{
-			ViewProjectionMatrix = InView->ViewMatrices.GetViewProjectionMatrix();
+			ViewProjectionMatrix = InView->ViewMatrices.GetWorldToClip();
 		}
 	}
 	else

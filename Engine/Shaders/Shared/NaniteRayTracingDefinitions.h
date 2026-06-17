@@ -10,6 +10,16 @@
 #define UINT64_TYPE uint64_t
 #endif
 
+// --- Stats ---------------------------------------------------------------------------------------------------------
+
+#define NANITERT_STAT_BLAS_BUILD_COUNT		0
+#define NANITERT_STAT_BLAS_UNUSED_COUNT		1
+#define NANITERT_STAT_BLAS_CACHED_COUNT		2
+#define NANITERT_STAT_BLAS_CACHED_SIZE		3
+#define NANITERT_STAT_BLAS_STAGING_SIZE		4
+#define NANITERT_STAT_CLAS_BUILD_COUNT		5
+#define NANITERT_STAT_NUM					6
+
 // --- Cluster Operations API Structures -----------------------------------------------------------------------------
 
 typedef UINT64_TYPE GPU_VIRTUAL_ADDRESS;
@@ -93,3 +103,73 @@ struct RAYTRACING_CLUSTER_OPS_BUILD_BLAS_DESC // NVAPI_D3D12_RAYTRACING_ACCELERA
 	UINT32_TYPE Reserved;
 	GPU_VIRTUAL_ADDRESS ClusterVAs; // Array of CLAS addresses
 }; // 16 bytes
+
+// --- Nanite Ray Tracing Structures -----------------------------------------------------------------------------
+
+struct FNaniteRayTracingPageData
+{
+	UINT32_TYPE BaseCLASDataIndex;
+	UINT32_TYPE NumClusters;
+	UINT32_TYPE NumAllocatedBlocks;
+};
+
+struct FNaniteRayTracingASData
+{
+	GPU_VIRTUAL_ADDRESS Address;
+	UINT32_TYPE Size;
+	UINT32_TYPE AllocationIndex;
+};
+
+struct FClusterStreamOutRequest
+{
+	UINT32_TYPE GPUPageIndex;
+	UINT32_TYPE ClusterIndex;
+	UINT32_TYPE VertexBufferOffset;
+	UINT32_TYPE IndexBufferOffset;
+	UINT32_TYPE GeometryIndexAndFlagsBufferOffset;
+	UINT32_TYPE SegmentMappingOffset;
+};
+
+struct FGeometryClusterCutRequest
+{
+	UINT32_TYPE HierarchyOffset;
+	UINT32_TYPE BaseAddressIndex;
+	UINT32_TYPE RuntimeResourceID;
+};
+
+struct FAllocateClustersRequest
+{
+	UINT32_TYPE BaseCLASIndex;
+	UINT32_TYPE NumClusters;
+	UINT32_TYPE GPUPageIndex;
+};
+
+struct FFreeClustersRequest
+{
+	UINT32_TYPE GPUPageIndex;
+};
+
+struct FStreamingTraversalRequest
+{
+	UINT32_TYPE HierarchyOffset;
+	UINT32_TYPE RuntimeResourceID;
+};
+
+struct FNaniteRayTracingASCacheRequest
+{
+	UINT32_TYPE Size;
+};
+
+struct FNaniteRayTracingASCacheEntry
+{
+	UINT32_TYPE ByteSize;            // (0 = empty slot)
+	UINT32_TYPE ByteOffset;
+	UINT32_TYPE UpdateSequenceId; 	 // Incremented by CPU to force invalidation
+};
+
+struct FNaniteRayTracingASCacheMetadata
+{
+	UINT32_TYPE Key;
+	UINT32_TYPE UpdateSequenceId;
+};
+

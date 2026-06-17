@@ -33,7 +33,7 @@ struct FCameraFilmbackSettings
 	float SensorVerticalOffset;
 	
 	/** Read-only. Computed from Sensor dimensions. */
-	UPROPERTY(Interp, VisibleAnywhere, BlueprintReadOnly, Category = "Filmback")
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Filmback")
 	float SensorAspectRatio;
 
 	bool operator==(const FCameraFilmbackSettings& Other) const

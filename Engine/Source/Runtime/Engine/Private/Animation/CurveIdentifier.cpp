@@ -15,7 +15,9 @@ void FAnimationCurveIdentifier::PostSerialize(const FArchive& Ar)
 	{
 		if(Ar.CustomVer(FUE5MainStreamObjectVersion::GUID) < FUE5MainStreamObjectVersion::AnimationRemoveSmartNames)
 		{
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			CurveName = InternalName_DEPRECATED.DisplayName;
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 	}
 #endif

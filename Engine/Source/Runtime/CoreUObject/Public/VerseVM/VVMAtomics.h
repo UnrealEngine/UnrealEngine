@@ -4,7 +4,7 @@
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
-#include "HAL/Platform.h"
+#include "HAL/PlatformMisc.h"
 #include <atomic>
 
 namespace Verse
@@ -72,11 +72,8 @@ inline void X86Ortop()
 {
 #if PLATFORM_WINDOWS
 	FGenericPlatformMisc::MemoryBarrier();
-#elif PLATFORM_64BITS
-	asm volatile("lock; orl $0, (%%rsp)" ::
-					 : "memory");
 #else
-	asm volatile("lock; orl $0, (%%esp)" ::
+	asm volatile("lock; orl $0, (%%rsp)" ::
 					 : "memory");
 #endif
 }

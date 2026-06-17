@@ -49,4 +49,3 @@ private:
 	static TOptional<FFieldSystemEditorStyle> Singleton;
 };
 
-TOptional<FFieldSystemEditorStyle> FFieldSystemEditorStyle::Singleton;

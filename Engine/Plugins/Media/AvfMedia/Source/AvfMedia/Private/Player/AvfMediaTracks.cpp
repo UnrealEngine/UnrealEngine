@@ -1,6 +1,16 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AvfMediaTracks.h"
+
+#if PLATFORM_MAC
+#include "Apple/ScopeAutoreleasePool.h"
+#include "Mac/MacSystemIncludes.h"
+#elif PLATFORM_IOS
+#include "Apple/ScopeAutoreleasePool.h"
+#include "IOS/IOSSystemIncludes.h"
+#endif
+#include "Misc/AssertionMacros.h"
+
 #include "AvfMediaPrivate.h"
 
 #include "Containers/ResourceArray.h"
@@ -20,12 +30,15 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-static int32 AVFMediaForceDecodeBGRA = 0;
+static int32 AVFMediaForceDecodeBGRA = 1;
 FAutoConsoleVariableRef CVarAVFMediaForceDecodeBGRA(
 	TEXT("m.avf.ForceDecodeBGRA"),
 	AVFMediaForceDecodeBGRA,
-	TEXT("Change between YUV decode and convert to BGRA in UE Shader (Keeps everything on the GPU) or always force Apple framework to perform the decode to BRGA (potential performance penalty).\n")
-	TEXT("0: Auto Detect YUV (Default) and decode to BGRA in UE Shader, 1: Force AV Framework to decode to BGRA"),
+	TEXT("Selects how H.264 file playback is decoded on Apple platforms. Other codecs and live capture\n")
+	TEXT("always decode to BGRA regardless of this setting.\n")
+	TEXT("1: Decode directly to BGRA via AVFoundation (Default). Produces a CPU-readable buffer.\n")
+	TEXT("0: Decode to NV12 and convert to BGRA in a UE shader. Saves a small amount of memory bandwidth\n")
+	TEXT("   at the cost of an extra GPU pass."),
 	ECVF_ReadOnly);
 
 /* FAVPlayerItemLegibleOutputPushDelegate
@@ -872,12 +885,12 @@ bool FAvfMediaTracks::SelectTrack(EMediaTrackType TrackType, int32 TrackIndex)
 	case EMediaTrackType::Audio:
 		if (TrackIndex != SelectedAudioTrack)
 		{
-			UE_LOG(LogAvfMedia, Verbose, TEXT("Selecting audio track %i instead of %i (%i tracks)."), TrackIndex, SelectedAudioTrack, AudioTracks.Num());
+			UE_LOGF(LogAvfMedia, Verbose, "Selecting audio track %i instead of %i (%i tracks).", TrackIndex, SelectedAudioTrack, AudioTracks.Num());
 
 			// disable current track
 			if (SelectedAudioTrack != INDEX_NONE)
 			{
-				UE_LOG(LogAvfMedia, VeryVerbose, TEXT("Disabling audio track %i"), SelectedAudioTrack);
+				UE_LOGF(LogAvfMedia, VeryVerbose, "Disabling audio track %i", SelectedAudioTrack);
 				
 				AVPlayerItemTrack* PlayerTrack = (AVPlayerItemTrack*)AudioTracks[SelectedAudioTrack].Output;
 				check(PlayerTrack);
@@ -898,7 +911,7 @@ bool FAvfMediaTracks::SelectTrack(EMediaTrackType TrackType, int32 TrackIndex)
 					return false;
 				}
 
-				UE_LOG(LogAvfMedia, VeryVerbose, TEXT("Enabling audio track %i"), TrackIndex);
+				UE_LOGF(LogAvfMedia, VeryVerbose, "Enabling audio track %i", TrackIndex);
 			}
 
 			SelectedAudioTrack = TrackIndex;
@@ -937,12 +950,12 @@ bool FAvfMediaTracks::SelectTrack(EMediaTrackType TrackType, int32 TrackIndex)
 	case EMediaTrackType::Caption:
 		if (TrackIndex != SelectedCaptionTrack)
 		{
-			UE_LOG(LogAvfMedia, Verbose, TEXT("Selecting caption track %i instead of %i (%i tracks)."), TrackIndex, SelectedCaptionTrack, CaptionTracks.Num());
+			UE_LOGF(LogAvfMedia, Verbose, "Selecting caption track %i instead of %i (%i tracks).", TrackIndex, SelectedCaptionTrack, CaptionTracks.Num());
 
 			// disable current track
 			if (SelectedCaptionTrack != INDEX_NONE)
 			{
-				UE_LOG(LogAvfMedia, VeryVerbose, TEXT("Disabling caption track %i"), SelectedCaptionTrack);
+				UE_LOGF(LogAvfMedia, VeryVerbose, "Disabling caption track %i", SelectedCaptionTrack);
 
 				const FTrack& Track = CaptionTracks[SelectedCaptionTrack];
 
@@ -960,7 +973,7 @@ bool FAvfMediaTracks::SelectTrack(EMediaTrackType TrackType, int32 TrackIndex)
 					return false;
 				}
 
-				UE_LOG(LogAvfMedia, VeryVerbose, TEXT("Enabling caption track %i"), TrackIndex);
+				UE_LOGF(LogAvfMedia, VeryVerbose, "Enabling caption track %i", TrackIndex);
 
 				const FTrack& SelectedTrack = CaptionTracks[TrackIndex];
 				PlayerItem.tracks[SelectedTrack.StreamIndex].enabled = YES;
@@ -979,12 +992,12 @@ bool FAvfMediaTracks::SelectTrack(EMediaTrackType TrackType, int32 TrackIndex)
 	case EMediaTrackType::Video:
 		if (TrackIndex != SelectedVideoTrack)
 		{
-			UE_LOG(LogAvfMedia, Verbose, TEXT("Selecting video track %i instead of %i (%i tracks)"), TrackIndex, SelectedVideoTrack, VideoTracks.Num());
+			UE_LOGF(LogAvfMedia, Verbose, "Selecting video track %i instead of %i (%i tracks)", TrackIndex, SelectedVideoTrack, VideoTracks.Num());
 
 			// disable current track
 			if (SelectedVideoTrack != INDEX_NONE)
 			{
-				UE_LOG(LogAvfMedia, VeryVerbose, TEXT("Disabling video track %i"), SelectedVideoTrack);
+				UE_LOGF(LogAvfMedia, VeryVerbose, "Disabling video track %i", SelectedVideoTrack);
 
 				const FTrack& Track = VideoTracks[SelectedVideoTrack];
 
@@ -1002,7 +1015,7 @@ bool FAvfMediaTracks::SelectTrack(EMediaTrackType TrackType, int32 TrackIndex)
 					return false;
 				}
 
-				UE_LOG(LogAvfMedia, VeryVerbose, TEXT("Enabling video track %i"), TrackIndex);
+				UE_LOGF(LogAvfMedia, VeryVerbose, "Enabling video track %i", TrackIndex);
 
 				const FTrack& SelectedTrack = VideoTracks[TrackIndex];
 				PlayerItem.tracks[SelectedTrack.StreamIndex].enabled = YES;

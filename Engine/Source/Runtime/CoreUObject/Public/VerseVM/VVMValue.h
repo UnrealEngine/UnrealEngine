@@ -4,12 +4,16 @@
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
+#include "AutoRTFM/Defines.h"
+#include "AutoRTFM/ReturnFromOpenMode.h"
 #include "Containers/StringFwd.h"
 #include "CoreTypes.h"
 #include "Misc/AssertionMacros.h"
 #include "Templates/TypeCompatibleBytes.h"
 #include "VVMMarkStack.h"
 #include "VerseVM/VVMFloat.h"
+#include "VerseVM/VVMFromJsonCallback.h"
+#include "VerseVM/VVMToJsonCallback.h"
 
 #include <cinttypes>
 
@@ -36,17 +40,20 @@ struct VPlaceholder;
 struct VSuspension;
 struct VTask;
 struct VRef;
-using VerseVMToJsonCallback = TFunction<TSharedPtr<FJsonValue>(FRunningContext Context, VValue Value, EValueJSONFormat Format, TMap<const void*, EVisitState>& VisitedObjects, uint32 RecursionDepth, FJsonObject* Defs)>;
 
 enum class ECompares : uint8
 {
 	Neq,
 	Eq,
+	Undecidable,
 	RuntimeError,
 };
 
 struct VValue
 {
+	// VValue can be returned from AutoRTFM::Open() via a copy-construction in the closed.
+	static constexpr AutoRTFM::EReturnFromOpenMode AutoRTFMReturnFromOpenMode = AutoRTFM::EReturnFromOpenMode::CopyConstructInClosed;
+
 	// Default constructor: initializes to an uninitialized sentry value.
 	constexpr VValue()
 		: EncodedBits(UninitializedValue)
@@ -89,11 +96,6 @@ struct VValue
 		return FromInt32(static_cast<int32>(0xc2ea7e));
 	}
 
-	static VValue ConstructedMarker()
-	{
-		return FromInt32(static_cast<int32>(0x5e7));
-	}
-
 	// Copy constructor/assignment operator
 	constexpr VValue(const VValue& Copyee)
 		: EncodedBits(Copyee.EncodedBits)
@@ -113,11 +115,11 @@ struct VValue
 	// Note: This is what you want if you want a deep equality check.
 	// This will return true if left and/or right are placeholders.
 	template <typename HandlePlaceholderFunction>
-	AUTORTFM_INFER static ECompares Equal(FAllocationContext Context, VValue Left, VValue Right, HandlePlaceholderFunction HandlePlaceholder);
+	AUTORTFM_DISABLE static ECompares Equal(FAllocationContext Context, VValue Left, VValue Right, HandlePlaceholderFunction HandlePlaceholder);
 
 	// This may return a placeholder which is suspended upon as a FOpResult::Block result would be.
-	static VValue Melt(FAllocationContext Context, VValue Value);
-	static FOpResult Freeze(FAllocationContext Context, VValue Value, VTask*, FOp* AwaitPC);
+	AUTORTFM_DISABLE static VValue Melt(FAllocationContext Context, VValue Value);
+	AUTORTFM_DISABLE static FOpResult Freeze(FAllocationContext Context, VValue Value, VTask* Task);
 
 	static constexpr VValue Decode(uint64 EncodedBits)
 	{
@@ -183,7 +185,7 @@ struct VValue
 		return *Cell;
 	}
 
-	VCell* ExtractCell()
+	VCell* ExtractCell() const
 	{
 		if (IsCell())
 		{
@@ -192,6 +194,10 @@ struct VValue
 		if (IsPlaceholder())
 		{
 			return reinterpret_cast<VCell*>(&AsPlaceholder());
+		}
+		if (VRef* Ref = ExtractTransparentRef())
+		{
+			return reinterpret_cast<VCell*>(Ref);
 		}
 		return nullptr;
 	}
@@ -250,10 +256,10 @@ struct VValue
 
 	void EnqueueSuspension(FAccessContext Context, VSuspension& Suspension);
 
-	COREUOBJECT_API void AppendToString(FAllocationContext Context, FUtf8StringBuilderBase& Builder, EValueStringFormat Format, TSet<const void*>& VisitedObjects, uint32 RecursionDepth = 0) const;
+	AUTORTFM_DISABLE COREUOBJECT_API void AppendToString(FAllocationContext Context, FUtf8StringBuilderBase& Builder, EValueStringFormat Format, TSet<const void*>& VisitedObjects, uint32 RecursionDepth = 0) const;
 	COREUOBJECT_API FUtf8String ToString(FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth = 0) const;
-	COREUOBJECT_API TSharedPtr<FJsonValue> ToJSON(FRunningContext Context, EValueJSONFormat Format, TMap<const void*, EVisitState>& VisitedObjects, const VerseVMToJsonCallback& Callback, uint32 RecursionDepth = 0, FJsonObject* Defs = nullptr);
-	COREUOBJECT_API VValue FromJSON(FRunningContext Context, const FJsonValue& JsonValue, EValueJSONFormat Format);
+	AUTORTFM_DISABLE COREUOBJECT_API TSharedPtr<FJsonValue> ToJSON(FRunningContext, EValueJSONFormat, TMap<const void*, EVisitState>& VisitedObjects, FToJsonCallback, uint32 RecursionDepth = 0, FJsonObject* Defs = nullptr);
+	AUTORTFM_DISABLE COREUOBJECT_API VValue FromJSON(FRunningContext, const FJsonValue&, EValueJSONFormat, FFromJsonCallback);
 
 	static VValue Char(uint8 V)
 	{
@@ -280,11 +286,6 @@ struct VValue
 	{
 		checkSlow(IsChar32());
 		return static_cast<UTF32CHAR>(EncodedBits >> NumLowerEncodingBits);
-	}
-
-	static void AutoRTFMAssignFromOpenToClosed(VValue& Closed, const VValue& Open)
-	{
-		Closed = Open;
 	}
 
 private:

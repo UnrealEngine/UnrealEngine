@@ -54,7 +54,18 @@ public:
 
 	virtual IAvaSequencePlaybackObject* GetPlaybackObject() const = 0;
 
+	/** Retrieve the remote control preset, or create one if there's no preset present */
+	virtual URemoteControlPreset* GetOrCreateRemoteControlPreset(bool bInCallModify=true) = 0;
+
+	/** Gets the remote control preset of the scene */
 	virtual URemoteControlPreset* GetRemoteControlPreset() const = 0;
+
+	/** Destroys the remote control preset of the scene */
+	UE_EXPERIMENTAL(5.8, "Destroying the Remote Control Preset in Motion Design Scenes is experimental.")
+	virtual void DestroyRemoteControlPreset(bool bInCallModify=true) = 0;
+
+	/** Whether the remote control preset is expected to be present in this scene */
+	virtual bool IsRemoteControlPresetExpectedToBePresent() const = 0;
 
 #if WITH_EDITOR
 	virtual FNavigationToolSaveState& GetNavigationToolSaveState() = 0;

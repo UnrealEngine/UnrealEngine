@@ -35,7 +35,7 @@ DECLARE_DELEGATE_RetVal(TSharedRef<FEdMode>, FEditorModeFactoryCallback);
 struct IEditorModeFactory : public TSharedFromThis<IEditorModeFactory>
 {
 	/** Virtual destructor */
-	virtual ~IEditorModeFactory() {}
+	virtual ~IEditorModeFactory() = default;
 
 	/**
 	 * Allows mode factories to handle selection change events, and potentially activate/deactivate modes

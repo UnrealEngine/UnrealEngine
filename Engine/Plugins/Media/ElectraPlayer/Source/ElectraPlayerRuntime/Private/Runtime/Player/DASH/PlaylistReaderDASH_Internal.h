@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
+#include "CoreTypes.h"
 #include "PlayerCore.h"
 
 #include "MPDElementsDASH.h"
@@ -12,6 +12,7 @@
 #include "Player/StreamSegmentReaderCommon.h"
 #include "Player/ContentSteeringHandler.h"
 #include "Utilities/URLParser.h"
+#include "MP4Boxes.h"
 
 
 namespace Electra
@@ -128,7 +129,7 @@ namespace DASHUrlHelpers
 	bool GetAllCandidateBaseURLs(TArray<FDASHMediaURL>& OutCandidateURLs, TSharedPtrTS<const IDashMPDElement> StartingAt, const FDASHMediaURL& InMPDUrl, bool bIsDVBDash);
 
 	bool IsAbsoluteURL(const FString& URL);
-	void GetAllHierarchyBaseURLs(IPlayerSessionServices* InPlayerSessionServices, TArray<TSharedPtrTS<const FDashMPD_BaseURLType>>& OutBaseURLs, TSharedPtrTS<const IDashMPDElement> StartingAt, const TCHAR* PreferredServiceLocation);
+	void GetAllHierarchyBaseURLs(IPlayerSessionServices* InPlayerSessionServices, TArray<TSharedPtrTS<const FDashMPD_BaseURLType>>& OutBaseURLs, TSharedPtrTS<const IDashMPDElement> StartingAt);
 	enum class EUrlQueryRequestType
 	{
 		Segment,
@@ -274,7 +275,7 @@ public:
 		bool bWarnedAboutInconsistentAvailabilityTimeComplete = false;
 		//
 		bool bNeedsSegmentIndex = true;
-		TSharedPtrTS<const IParserISO14496_12> SegmentIndexMP4;
+		TSharedPtr<MP4Boxes::FMP4BoxSIDX, ESPMode::ThreadSafe> SIDXBox;
 		TSharedPtrTS<const IParserMKV> SegmentMKV;
 		int64 SegmentIndexRangeStart = 0;
 		int64 SegmentIndexRangeSize = 0;

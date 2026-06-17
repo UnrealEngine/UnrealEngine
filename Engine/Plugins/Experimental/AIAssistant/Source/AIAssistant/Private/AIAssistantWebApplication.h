@@ -2,10 +2,13 @@
 
 #pragma once
 
+#include <atomic>
+
 #include "Async/Mutex.h"
 #include "Async/RecursiveMutex.h"
+#include "Containers/Set.h"
 #include "Containers/UnrealString.h"
-#include "Delegates/IDelegateInstance.h"
+#include "Delegates/Delegate.h"
 #include "IWebBrowserWindow.h"
 #include "Misc/Optional.h"
 #include "Templates/Function.h"
@@ -14,12 +17,14 @@
 #include "Templates/ValueOrError.h"
 
 #include "AIAssistantConsole.h"
-#include "AIAssistantLog.h"
 #include "AIAssistantConversationReadyExecutor.h"
+#include "AIAssistantLog.h"
 #include "AIAssistantWebApi.h"
 #include "AIAssistantWebJavaScriptDelegateBinder.h"
 #include "AIAssistantWebJavaScriptExecutor.h"
+#include "ToolsetRegistry/ToolsetRegistry.h"
 
+class UTransBuffer;
 
 namespace UE::AIAssistant
 {
@@ -38,9 +43,10 @@ namespace UE::AIAssistant
 	public:
 		// This *must* be constructed using MakeShared.
 		explicit FWebApplication(
-			TFunction<TSharedPtr<FWebApi>()>&& WebApiFactory);
+			TFunction<TSharedPtr<FWebApi>()>&& WebApiFactory,
+			const FString& DevOptionsRawJson = FString());
 
-		~FWebApplication();
+		virtual ~FWebApplication() = default;
 
 		// Disable move and delete.
 		FWebApplication(const FWebApplication&) = delete;
@@ -52,8 +58,11 @@ namespace UE::AIAssistant
 		void CreateConversation();
 
 		// Add a user message to the existing conversation.
-		void AddUserMessageToConversation(
+		virtual void AddUserMessageToConversation(
 			FAddMessageToConversationOptions&& Options);
+
+		// Add pending files modified by tool calls to the conversation.
+		void UpdatePendingFileList(FUpdatePendingFileListOptions&& Options);
 
 		// Should be called before navigation to a new webpage occurs.
 		void OnBeforeNavigation(const FString& Url, const FWebNavigationRequest& Request);
@@ -69,12 +78,17 @@ namespace UE::AIAssistant
 		// created to use the application.
 		ELoadState GetLoadState() const;
 
+		// Get the current agent environment.
+		TUniquePtr<FAgentEnvironment> GetAgentEnvironment(bool bUseUefnMode);
+
+		friend class FSequentialToolCallProcessor;
+
 	private:
 		// Handle language / culture changed notification.
 		void OnCultureChanged();
 
 		// Update the agent environment exposed to the assistant.
-		void TryUpdateAgentEnvironment(bool bUseUefnMode);
+		void TryUpdateAgentEnvironment(bool bUseUefnMode, bool bForce = false);
 
 		// Check a result for an error, logging the error if one is present, setting the load state
 		// to error and returning true. Returns false if the result does not have an error.
@@ -85,9 +99,9 @@ namespace UE::AIAssistant
 		{
 			if (Result.HasError())
 			{
-				UE_LOG(
+				UE_LOGF(
 					LogAIAssistant, Error,
-					TEXT("JavaScript Execution Failed %s: '%s'"),
+					"JavaScript Execution Failed %ls: '%ls'",
 					*HandlerContext, *Result.GetError());
 				ResetState(ELoadState::Error);
 				return true;
@@ -97,6 +111,9 @@ namespace UE::AIAssistant
 
 		// Ensure state that needs to lazily initialized is initialized.
 		void EnsureInitialized();
+
+		// Register for conversation updates. Called when IsLoaded() becomes true.
+		void RegisterForConversationUpdates();
 
 		// Get / create the web API.
 		TSharedPtr<FWebApi> EnsureWebApi();
@@ -116,22 +133,75 @@ namespace UE::AIAssistant
 		void WithWebApiWhenConversationReady(
 			TFunction<void(FWebApi&)>&& UsingWebApi);
 
-		// Reset the application state.
-		void ResetState(const TOptional<ELoadState>&& NewLoadState = TOptional<ELoadState>());
+		// Reset the conversation state.
+		void ResetConversationState();
+
+		// Resets load/conversation state without tearing down the WebApi.
+		void ResetPageState();
 
 		// Whether the assistant application has been loaded.
 		bool IsLoaded() const;
+
+	protected:
+		// Reset the application state.
+		void ResetState(const TOptional<ELoadState>&& NewLoadState = TOptional<ELoadState>());
+
+		// Get the toolset registry. This is virtual to allow overriding in tests.
+		virtual UE::ToolsetRegistry::FToolsetRegistry& GetToolsetRegistry();
+
+		// Handle updates to the conversation.
+		TFuture<TValueOrError<void, FString>> OnConversationUpdate(const FConversationId& ConversationId);
+
+		// Handle pending file decision (accept/reject) from the user.
+		void OnPendingFileDecision(const FOnPendingFileDecisionOptions& Options);
+
+		// Handle stop generating notification from the frontend.
+		void OnStopGenerating(const FConversationId& ConversationId);
+
+		// Check whether a conversation has been cancelled by the user.
+		bool IsConversationCancelled(const FString& ConversationId) const;
+
+		// Process a message from the conversation.
+		virtual bool ProcessMessage(const FMessage& Message, const FString& ConversationId);
+
+		// Extract all tool call IDs from their responses in a set of messages and store
+		// them in ProcessedToolCallIds.
+		void TrackToolResponses(const TArray<FMessage>& Messages);
+
+		// Process a tool call message.
+		virtual TFuture<TValueOrError<void, FString>> ProcessToolCallContent(
+			const FToolCallContent& ToolCall, const FString& ConversationId);
+
+		// Build pending file list options from a set of filenames.
+		FUpdatePendingFileListOptions BuildPendingFileListOptions(
+			const FString& ConversationId, const UTransBuffer* TransactionBuffer);
 
 	private:
 		// Handles deferring adding messages until a conversation is ready.
 		FConversationReadyExecutor ConversationReadyExecutor;
 		// Used to construct the web API.
 		const TFunction<TSharedPtr<FWebApi>()> CreateWebApi;
+		// Raw JSON string for dev options passed to the agent environment.
+		FString DevOptionsRawJson;
+		// Whether tool calls should be wrapped in undo transactions (from dev_options).
+		bool bEnableUndoBuffer = false;
 		UE::FMutex InitializationMutex;
 		// Subscription to a cvar that controls the mode of the assistant.
 		TOptional<FUefnModeSubscription> UefnModeSubscription;
 		// Reference to a culture change notification delegate.
-		FDelegateHandle CultureChangeDelegateHandle;
+		UE::ToolsetRegistry::FDelegateHandleRaii CultureChangeDelegateHandle;
+
+		// Handle for conversation update registration.
+		TOptional<FWebApi::FEventCallbackHandle> OnConversationUpdateHandle;
+		// Handle for pending file decision registration.
+		TOptional<FWebApi::FEventCallbackHandle> OnPendingFileDecisionHandle;
+		// The set of message IDs that have been processed previously.
+		TSet<FMessageId> ProcessedMessageIds;
+		// Set of tool call IDs that have been processed.
+		TSet<FString> ProcessedToolCallIds;
+		// Set of conversation IDs that the user has cancelled via "Stop Generating".
+		// Guarded by StateMutex.
+		TSet<FString> CancelledConversationIds;
 
 		// Guards:
 		// * MaybeWebApi
@@ -140,6 +210,7 @@ namespace UE::AIAssistant
 		// * bPageLoaded
 		// * bApplicationAvailable
 		// * LoadState
+		// * CancelledConversationIds
 		mutable UE::FRecursiveMutex StateMutex;
 
 		// Interface for the assistant web application.
@@ -157,17 +228,17 @@ namespace UE::AIAssistant
 		// State of the application.
 		ELoadState LoadState = ELoadState::NotLoaded;
 
+		UE::ToolsetRegistry::FDelegateHandleRaii OnToolsetRegisteredCallbackHandle;
+
+		// Generation counter for environment updates. Incremented each time an update starts;
+		// only the latest generation's completion unblocks EDA responses.
+		std::atomic<uint32> AgentEnvironmentUpdateGeneration = 0;
+
 	public:
 		// Create a factory for web API instances.
 		static TFunction<TSharedPtr<FWebApi>()> CreateWebApiFactory(
 			IWebJavaScriptExecutor& JavaScriptExecutor,
-			IWebJavaScriptDelegateBinder& JavaScriptDelegateBinder);
-
-		// Get the current agent environment.
-		static TUniquePtr<FAgentEnvironment> GetAgentEnvironment(bool bUseUefnMode);
-
-		// Create a user message from visible and hidden prompt.
-		static FAddMessageToConversationOptions CreateUserMessage(
-			const FString& VisiblePrompt, const FString& HiddenContext);
+			IWebJavaScriptDelegateBinder& JavaScriptDelegateBinder,
+			FSimpleMulticastDelegate& UnbindDelegate);
 	};
 }

@@ -454,7 +454,7 @@ OutputNodeType* GetEmitterOutputNodeForStackNodeInternal(InputNodeType& StackNod
 		{
 			for (UEdGraphPin* LinkedPin : OutputPin->LinkedTo)
 			{
-				InputNodeType* LinkedNiagaraNode = Cast<UNiagaraNode>(LinkedPin->GetOwningNode());
+				InputNodeType* LinkedNiagaraNode = LinkedPin ? Cast<UNiagaraNode>(LinkedPin->GetOwningNodeUnchecked()) : nullptr;
 				if (LinkedNiagaraNode != nullptr && NodesSeen.Contains(LinkedNiagaraNode) == false)
 				{
 					NodesSeen.Add(LinkedNiagaraNode);
@@ -828,7 +828,7 @@ void GetGroupNodesRecursive(const TArray<UNiagaraNode*>& CurrentStartNodes, UNia
 					{
 						for (UEdGraphPin* InputLinkedPin : InputPin->LinkedTo)
 						{
-							UNiagaraNode* LinkedNode = Cast<UNiagaraNode>(InputLinkedPin->GetOwningNode());
+							UNiagaraNode* LinkedNode = Cast<UNiagaraNode>(InputLinkedPin->GetOwningNodeUnchecked());
 							if (LinkedNode != nullptr)
 							{
 								OutAllNodes.AddUnique(LinkedNode);
@@ -848,7 +848,7 @@ void GetGroupNodesRecursive(const TArray<UNiagaraNode*>& CurrentStartNodes, UNia
 				{
 					for (UEdGraphPin* LinkedPin : OutputPin->LinkedTo)
 					{
-						UNiagaraNode* LinkedNode = Cast<UNiagaraNode>(LinkedPin->GetOwningNode());
+						UNiagaraNode* LinkedNode = Cast<UNiagaraNode>(LinkedPin->GetOwningNodeUnchecked());
 						if (LinkedNode != nullptr)
 						{
 							LinkedNodes.Add(LinkedNode);
@@ -883,21 +883,59 @@ void FNiagaraStackGraphUtilities::GetStackNodeGroups(UNiagaraNode& StackNode, TA
 			GetOrderedModuleNodes(*OutputNode, ModuleNodes);
 			for (UNiagaraNodeFunctionCall* ModuleNode : ModuleNodes)
 			{
+				UNiagaraNode& LastEndNode = *OutStackNodeGroups.Last().EndNode;
+				UEdGraphPin* PreviousOutputPin = GetParameterMapOutputPin(LastEndNode);
+				if (!ensureMsgf(PreviousOutputPin, TEXT("Could not find a valid parameter map output pin for %s"), *LastEndNode.GetPathName()))
+				{
+					OutStackNodeGroups.Empty();
+					return; // unrecoverable, sorry.
+				}
 				FStackNodeGroup ModuleGroup;
-				UEdGraphPin* PreviousOutputPin = GetParameterMapOutputPin(*OutStackNodeGroups.Last().EndNode);
 				for (UEdGraphPin* PreviousOutputPinLinkedPin : PreviousOutputPin->LinkedTo)
 				{
-					ModuleGroup.StartNodes.Add(CastChecked<UNiagaraNode>(PreviousOutputPinLinkedPin->GetOwningNode()));
+					if (PreviousOutputPinLinkedPin)
+					{
+						ModuleGroup.StartNodes.Add(CastChecked<UNiagaraNode>(PreviousOutputPinLinkedPin->GetOwningNode()));
+					}
+					else
+					{
+						UE_LOGF(LogNiagaraEditor, Log, "Invalid PreviousOutputPinLinkedPin in %ls", *ModuleNode->GetPathName());
+					}
+				}
+				// previous tests could make this malformed.
+				if (!ensureMsgf(!ModuleGroup.StartNodes.IsEmpty(), TEXT("ModuleGroup for %s has no StartNodes"), *ModuleNode->GetPathName()))
+				{
+					OutStackNodeGroups.Empty();
+					return;
 				}
 				ModuleGroup.EndNode = ModuleNode;
 				OutStackNodeGroups.Add(ModuleGroup);
 			}
 
+			UNiagaraNode& LastEndNode = *OutStackNodeGroups.Last().EndNode;
+			UEdGraphPin* PreviousOutputPin = GetParameterMapOutputPin(LastEndNode);
+			if (!ensureMsgf(PreviousOutputPin, TEXT("Could not find a valid parameter map output pin for %s"), *LastEndNode.GetPathName()))
+			{
+				OutStackNodeGroups.Empty();
+				return; // unrecoverable, sorry.
+			}
 			FStackNodeGroup OutputGroup;
-			UEdGraphPin* PreviousOutputPin = GetParameterMapOutputPin(*OutStackNodeGroups.Last().EndNode);
 			for (UEdGraphPin* PreviousOutputPinLinkedPin : PreviousOutputPin->LinkedTo)
 			{
-				OutputGroup.StartNodes.Add(CastChecked<UNiagaraNode>(PreviousOutputPinLinkedPin->GetOwningNode()));
+				if (PreviousOutputPinLinkedPin)
+				{
+					OutputGroup.StartNodes.Add(CastChecked<UNiagaraNode>(PreviousOutputPinLinkedPin->GetOwningNode()));
+				}
+				else
+				{
+					UE_LOGF(LogNiagaraEditor, Log, "Invalid PreviousOutputPinLinkedPin in %ls", *StackNode.GetPathName());
+				}
+			}
+			// previous tests could make this malformed.
+			if (!ensureMsgf(!OutputGroup.StartNodes.IsEmpty(), TEXT("OutputGroup for %s has no StartNodes"), *StackNode.GetPathName()))
+			{
+				OutStackNodeGroups.Empty();
+				return;
 			}
 			OutputGroup.EndNode = OutputNode;
 			OutStackNodeGroups.Add(OutputGroup);
@@ -995,7 +1033,7 @@ FString FNiagaraStackGraphUtilities::StackKeys::GenerateStackRendererEditorDataK
 	return FString::Printf(TEXT("Renderer-%s"), *Renderer.GetName());
 }
 
-void ExtractInputPinsFromHistory(FNiagaraParameterMapHistory& History, UEdGraph* FunctionGraph, FNiagaraStackGraphUtilities::ENiagaraGetStackFunctionInputPinsOptions Options, TArray<const UEdGraphPin*>& OutPins)
+void FNiagaraStackGraphUtilities::ExtractInputPinsFromHistory(FNiagaraParameterMapHistory& History, UEdGraph* FunctionGraph, FNiagaraStackGraphUtilities::ENiagaraGetStackFunctionInputPinsOptions Options, TArray<const UEdGraphPin*>& OutPins)
 {
 	const int32 ModuleNamespaceLength = FNiagaraConstants::ModuleNamespaceString.Len();
 
@@ -1454,14 +1492,17 @@ UNiagaraNodeFunctionCall* FNiagaraStackGraphUtilities::FindFunctionCallNode(FGui
 {
 	TSharedRef<FNiagaraScriptGraphViewModel> GraphViewModel = EmitterViewModel->GetSharedScriptViewModel()->GetGraphViewModel();
 
-	TArray<UNiagaraNodeFunctionCall*> FunctionCalls;
-	GraphViewModel->GetGraph()->GetNodesOfClass<UNiagaraNodeFunctionCall>(FunctionCalls);
-
-	for(UNiagaraNodeFunctionCall* FunctionCall : FunctionCalls)
+	if (UNiagaraGraph* Graph = GraphViewModel->GetGraph())
 	{
-		if(FunctionCall->NodeGuid == FunctionCallGuid)
+		TArray<UNiagaraNodeFunctionCall*> FunctionCalls;
+		Graph->GetNodesOfClass<UNiagaraNodeFunctionCall>(FunctionCalls);
+
+		for(UNiagaraNodeFunctionCall* FunctionCall : FunctionCalls)
 		{
-			return FunctionCall;
+			if(FunctionCall->NodeGuid == FunctionCallGuid)
+			{
+				return FunctionCall;
+			}
 		}
 	}
 
@@ -1795,7 +1836,7 @@ void FNiagaraStackGraphUtilities::GetStackFunctionOutputVariables(UNiagaraNodeFu
 	}
 	else
 	{
-		UE_LOG(LogNiagaraEditor, Log, TEXT("Invalid Stack Graph - Function call node has invalid history count!"));
+		UE_LOGF(LogNiagaraEditor, Log, "Invalid Stack Graph - Function call node has invalid history count!");
 	}
 }
 
@@ -2279,42 +2320,48 @@ void FNiagaraStackGraphUtilities::SetCustomExpressionForFunctionInput(UEdGraphPi
 {
 	checkf(OverridePin.LinkedTo.Num() == 0, TEXT("Can't set a data value when the override pin already has a value."));
 
-	UNiagaraNodeParameterMapSet* OverrideNode = CastChecked<UNiagaraNodeParameterMapSet>(OverridePin.GetOwningNode());
-	UEdGraph* Graph = OverrideNode->GetGraph();
-	const UEdGraphSchema_Niagara* Schema = CastChecked<UEdGraphSchema_Niagara>(OverrideNode->GetSchema());
-
-	Graph->Modify();
-	FGraphNodeCreator<UNiagaraNodeCustomHlsl> FunctionCallNodeCreator(*Graph);
-	UNiagaraNodeCustomHlsl* FunctionCallNode = FunctionCallNodeCreator.CreateNode();
-	FunctionCallNode->InitAsCustomHlslDynamicInput(Schema->PinToTypeDefinition(&OverridePin));
-	FunctionCallNodeCreator.Finalize();
-	FunctionCallNode->SetEnabledState(OverrideNode->GetDesiredEnabledState(), OverrideNode->HasUserSetTheEnabledState());
-
-	UEdGraphPin* FunctionCallInputPin = FNiagaraStackGraphUtilities::GetParameterMapInputPin(*FunctionCallNode);
-	FPinCollectorArray FunctionCallOutputPins;
-	FunctionCallNode->GetOutputPins(FunctionCallOutputPins);
-
-	const UEdGraphSchema_Niagara* NiagaraSchema = GetDefault<UEdGraphSchema_Niagara>();
-
-	FNiagaraTypeDefinition InputType = NiagaraSchema->PinToTypeDefinition(&OverridePin);
-	checkf(FunctionCallInputPin != nullptr, TEXT("Dynamic Input function call did not have a parameter map input pin."));
-	checkf(FunctionCallOutputPins.Num() == 2 && NiagaraSchema->PinToTypeDefinition(FunctionCallOutputPins[0]) == InputType, TEXT("Invalid Stack Graph - Dynamic Input function did not have the correct typed output pin"));
-
-	UEdGraphPin* OverrideNodeInputPin = FNiagaraStackGraphUtilities::GetParameterMapInputPin(*OverrideNode);
-	UEdGraphPin* PreviousStackNodeOutputPin = OverrideNodeInputPin->LinkedTo[0];
-	checkf(PreviousStackNodeOutputPin != nullptr, TEXT("Invalid Stack Graph - No previous stack node."));
-
-	MakeLinkTo(FunctionCallInputPin, PreviousStackNodeOutputPin);
-	MakeLinkTo(FunctionCallOutputPins[0], &OverridePin);
-
-	OutDynamicInputFunctionCall = FunctionCallNode;
-
-	if (NewNodePersistentId.IsValid())
+	if(UNiagaraNodeParameterMapSet* OverrideNode = Cast<UNiagaraNodeParameterMapSet>(OverridePin.GetOwningNode()))
 	{
-		FunctionCallNode->NodeGuid = NewNodePersistentId;
-	}
+		UEdGraph* Graph = OverrideNode->GetGraph();
+		const UEdGraphSchema_Niagara* Schema = CastChecked<UEdGraphSchema_Niagara>(OverrideNode->GetSchema());
 
-	FunctionCallNode->SetCustomHlsl(CustomExpression);
+		Graph->Modify();
+		FGraphNodeCreator<UNiagaraNodeCustomHlsl> FunctionCallNodeCreator(*Graph);
+		UNiagaraNodeCustomHlsl* FunctionCallNode = FunctionCallNodeCreator.CreateNode();
+		FunctionCallNode->InitAsCustomHlslDynamicInput(Schema->PinToTypeDefinition(&OverridePin));
+		FunctionCallNodeCreator.Finalize();
+		FunctionCallNode->SetEnabledState(OverrideNode->GetDesiredEnabledState(), OverrideNode->HasUserSetTheEnabledState());
+
+		UEdGraphPin* FunctionCallInputPin = FNiagaraStackGraphUtilities::GetParameterMapInputPin(*FunctionCallNode);
+		FPinCollectorArray FunctionCallOutputPins;
+		FunctionCallNode->GetOutputPins(FunctionCallOutputPins);
+
+		const UEdGraphSchema_Niagara* NiagaraSchema = GetDefault<UEdGraphSchema_Niagara>();
+
+		FNiagaraTypeDefinition InputType = NiagaraSchema->PinToTypeDefinition(&OverridePin);
+		checkf(FunctionCallInputPin != nullptr, TEXT("Dynamic Input function call did not have a parameter map input pin."));
+		checkf(FunctionCallOutputPins.Num() == 2 && NiagaraSchema->PinToTypeDefinition(FunctionCallOutputPins[0]) == InputType, TEXT("Invalid Stack Graph - Dynamic Input function did not have the correct typed output pin"));
+
+		UEdGraphPin* OverrideNodeInputPin = FNiagaraStackGraphUtilities::GetParameterMapInputPin(*OverrideNode);
+		UEdGraphPin* PreviousStackNodeOutputPin = OverrideNodeInputPin->LinkedTo[0];
+		checkf(PreviousStackNodeOutputPin != nullptr, TEXT("Invalid Stack Graph - No previous stack node."));
+
+		MakeLinkTo(FunctionCallInputPin, PreviousStackNodeOutputPin);
+		MakeLinkTo(FunctionCallOutputPins[0], &OverridePin);
+
+		OutDynamicInputFunctionCall = FunctionCallNode;
+
+		if (NewNodePersistentId.IsValid())
+		{
+			FunctionCallNode->NodeGuid = NewNodePersistentId;
+		}
+
+		FunctionCallNode->SetCustomHlsl(CustomExpression);
+	}
+	else
+	{
+		OutDynamicInputFunctionCall = nullptr;
+	}
 }
 
 bool FNiagaraStackGraphUtilities::RemoveModuleFromStack(UNiagaraSystem& OwningSystem, FGuid OwningEmitterId, UNiagaraNodeFunctionCall& ModuleNode)
@@ -2409,7 +2456,7 @@ void ConnectModuleNode(UNiagaraNodeFunctionCall& ModuleNode, UNiagaraNodeOutput&
 	FNiagaraStackGraphUtilities::ConnectStackNodeGroup(ModuleGroup, TargetInsertPreviousGroup, TargetInsertGroup);
 }
 
-bool FNiagaraStackGraphUtilities::FindScriptModulesInStack(FAssetData ModuleScriptAsset, UNiagaraNodeOutput& TargetOutputNode, TArray<UNiagaraNodeFunctionCall*> OutFunctionCalls)
+bool FNiagaraStackGraphUtilities::FindScriptModulesInStack(FAssetData ModuleScriptAsset, UNiagaraNodeOutput& TargetOutputNode, TArray<UNiagaraNodeFunctionCall*>& OutFunctionCalls)
 {
 	UNiagaraGraph* Graph = TargetOutputNode.GetNiagaraGraph();
 	TArray<UNiagaraNode*> Nodes;
@@ -3039,7 +3086,7 @@ bool FNiagaraStackGraphUtilities::GetStackIssuesRecursively(const UNiagaraStackE
 
 void FNiagaraStackGraphUtilities::MoveModule(UNiagaraScript& SourceScript, UNiagaraNodeFunctionCall& ModuleToMove, UNiagaraSystem& TargetSystem, FGuid TargetEmitterHandleId, ENiagaraScriptUsage TargetUsage, FGuid TargetUsageId, int32 TargetModuleIndex, bool bForceCopy, UNiagaraNodeFunctionCall*& OutMovedModule)
 {
-	UE_LOG(LogNiagaraEditor, Log, TEXT("Move module %s"), *ModuleToMove.GetPathName());
+	UE_LOGF(LogNiagaraEditor, Log, "Move module %ls", *ModuleToMove.GetPathName());
 
 	UNiagaraScript* TargetScript = FNiagaraEditorUtilities::GetScriptFromSystem(TargetSystem, TargetEmitterHandleId, TargetUsage, TargetUsageId);
 	checkf(TargetScript != nullptr, TEXT("Target script not found"));
@@ -3267,7 +3314,7 @@ void FNiagaraStackGraphUtilities::MoveModule(UNiagaraScript& SourceScript, UNiag
 	OutMovedModule = Cast<UNiagaraNodeFunctionCall>(TargetGroup.EndNode);
 
 
-	UE_LOG(LogNiagaraEditor, Log, TEXT("Finished moving!"));
+	UE_LOGF(LogNiagaraEditor, Log, "Finished moving!");
 }
 
 bool FNiagaraStackGraphUtilities::ParameterAllowedInExecutionCategory(const FName InParameterName, const FName ExecutionCategory)

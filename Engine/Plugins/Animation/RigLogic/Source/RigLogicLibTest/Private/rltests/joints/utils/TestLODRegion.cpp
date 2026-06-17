@@ -17,8 +17,7 @@ struct LODTestSetup {
     std::uint32_t lodEndRowPaddedToSecondLastFullBlock;
 };
 
-class LODRegionTest : public ::testing::TestWithParam<LODTestSetup> {
-};
+class LODRegionTest : public ::testing::TestWithParam<LODTestSetup> {};
 
 }  // namespace
 
@@ -50,27 +49,27 @@ INSTANTIATE_TEST_SUITE_P(
         // so the rowcount must be an integral multiple of 4
         // {{rows, cols}, lodEndRow, lodEndRowAlignedToLastFullBlock, lodEndRowAlignedToSecondLastFullBlock}
         // SSE test cases
-        LODTestSetup{4, 2, 8, 4, 0, 0},  // Mask-off last 2 rows from 1st block-4 (handles block-4 loop)
-        LODTestSetup{4, 4, 8, 4, 0, 0},  // No mask-off (handles block-4 loop)
-        LODTestSetup{8, 2, 8, 4, 8, 0},  // Mask-off last 6 rows from 1st block-8 (handles block-8 loop)
-        LODTestSetup{8, 4, 8, 4, 8, 0},  // Mask-off last 4 rows from 1st block-8 (handles block-8 loop)
-        LODTestSetup{8, 6, 8, 4, 8, 0},  // Mask-off last 2 rows from 1st block-8 (handles block-8 loop)
-        LODTestSetup{8, 8, 8, 4, 8, 8},  // No mask-off (handles block-8 loop without mask-off logic)
-        LODTestSetup{12, 2, 8, 4, 8, 0},  // Mask-off last 6 rows from 1st block-8 (handles block-8 loop)
-        LODTestSetup{12, 4, 8, 4, 8, 0},  // Mask-off last 4 rows from 1st block-8 (handles block-8 loop)
-        LODTestSetup{12, 6, 8, 4, 8, 0},  // Mask-off last 2 rows from 1st block-8 (handles block-8 loop)
-        LODTestSetup{12, 8, 8, 4, 8, 8},  // No mask-off (handles block-8 loop without mask-off logic)
-        LODTestSetup{12, 10, 8, 4, 8, 8},  // Mask-off last 2 rows from block-4 (handles block-8 without mask-off, then block-4
-                                           // loop)
-        LODTestSetup{12, 12, 8, 4, 8, 8},  // No mask-off (handles block-8 without mask-off, then block-4 loop)
-        LODTestSetup{32, 2, 8, 4, 8, 0},  // Mask-off last 6 rows from 1st block-8 (handles block-8 loop)
-        LODTestSetup{32, 4, 8, 4, 8, 0},  // Mask-off last 4 rows from 1st block-8 (handles block-8 loop)
-        LODTestSetup{32, 6, 8, 4, 8, 0},  // Mask-off last 2 rows from 1st block-8 (handles block-8 loop)
-        LODTestSetup{32, 8, 8, 4, 8, 8},  // No mask-off (handles block-8 loop without mask-off logic)
-        LODTestSetup{32, 9, 8, 4, 16, 8},  // Mask-off last 7 rows from 2nd block-8 (handles block-8 loop without mask-off, then
-                                           // block-8 loop)
-        LODTestSetup{32, 12, 8, 4, 16, 8},  // Mask-off last 4 rows from 2nd block-8 (handles block-8 loop without mask-off, then
-                                            // block-8 loop)
+        LODTestSetup{4, 2, 8, 4, 0, 0},      // Mask-off last 2 rows from 1st block-4 (handles block-4 loop)
+        LODTestSetup{4, 4, 8, 4, 0, 0},      // No mask-off (handles block-4 loop)
+        LODTestSetup{8, 2, 8, 4, 8, 0},      // Mask-off last 6 rows from 1st block-8 (handles block-8 loop)
+        LODTestSetup{8, 4, 8, 4, 8, 0},      // Mask-off last 4 rows from 1st block-8 (handles block-8 loop)
+        LODTestSetup{8, 6, 8, 4, 8, 0},      // Mask-off last 2 rows from 1st block-8 (handles block-8 loop)
+        LODTestSetup{8, 8, 8, 4, 8, 8},      // No mask-off (handles block-8 loop without mask-off logic)
+        LODTestSetup{12, 2, 8, 4, 8, 0},     // Mask-off last 6 rows from 1st block-8 (handles block-8 loop)
+        LODTestSetup{12, 4, 8, 4, 8, 0},     // Mask-off last 4 rows from 1st block-8 (handles block-8 loop)
+        LODTestSetup{12, 6, 8, 4, 8, 0},     // Mask-off last 2 rows from 1st block-8 (handles block-8 loop)
+        LODTestSetup{12, 8, 8, 4, 8, 8},     // No mask-off (handles block-8 loop without mask-off logic)
+        LODTestSetup{12, 10, 8, 4, 8, 8},    // Mask-off last 2 rows from block-4 (handles block-8 without mask-off, then block-4
+                                             // loop)
+        LODTestSetup{12, 12, 8, 4, 8, 8},    // No mask-off (handles block-8 without mask-off, then block-4 loop)
+        LODTestSetup{32, 2, 8, 4, 8, 0},     // Mask-off last 6 rows from 1st block-8 (handles block-8 loop)
+        LODTestSetup{32, 4, 8, 4, 8, 0},     // Mask-off last 4 rows from 1st block-8 (handles block-8 loop)
+        LODTestSetup{32, 6, 8, 4, 8, 0},     // Mask-off last 2 rows from 1st block-8 (handles block-8 loop)
+        LODTestSetup{32, 8, 8, 4, 8, 8},     // No mask-off (handles block-8 loop without mask-off logic)
+        LODTestSetup{32, 9, 8, 4, 16, 8},    // Mask-off last 7 rows from 2nd block-8 (handles block-8 loop without mask-off, then
+                                             // block-8 loop)
+        LODTestSetup{32, 12, 8, 4, 16, 8},   // Mask-off last 4 rows from 2nd block-8 (handles block-8 loop without mask-off, then
+                                             // block-8 loop)
         LODTestSetup{32, 16, 8, 4, 16, 16},  // No mask-off (handles block-8 loop without mask-off logic)
         // AVX test cases (pads to 8 so (rowCount % 4 == 0) is not possible)
         LODTestSetup{8, 2, 16, 8, 0, 0},
@@ -112,5 +111,4 @@ INSTANTIATE_TEST_SUITE_P(
         LODTestSetup{32, 26, 16, 8, 32, 16},
         LODTestSetup{32, 28, 16, 8, 32, 16},
         LODTestSetup{32, 30, 16, 8, 32, 16},
-        LODTestSetup{32, 32, 16, 8, 32, 32}
-        ));
+        LODTestSetup{32, 32, 16, 8, 32, 32}));

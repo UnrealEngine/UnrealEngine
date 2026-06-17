@@ -110,7 +110,7 @@ protected:
 	TObjectPtr<UNavMoverComponent> NavMoverComponent;
 	
 private:
-	FVector LastAffirmativeMoveInput = FVector::ZeroVector;	// Movement input (intent or velocity) the last time we had one that wasn't zero
+	FVector LastAffirmativeOrientationIntent = FVector::ZeroVector;	// Orientation direction at the last time we had one that wasn't zero
 
 	FVector CachedMoveInputIntent = FVector::ZeroVector;
 	FVector CachedMoveInputVelocity = FVector::ZeroVector;

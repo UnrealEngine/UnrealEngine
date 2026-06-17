@@ -20,11 +20,12 @@ using HordeServer.Devices;
 using HordeServer.Experimental.Notifications;
 using HordeServer.Issues;
 using HordeServer.Jobs;
+using HordeServer.Jobs.TestData;
 using HordeServer.Logs;
 using HordeServer.Notifications;
+using HordeServer.Notifications.Sinks;
 using HordeServer.Projects;
 using HordeServer.Server;
-using HordeServer.Notifications.Sinks;
 using HordeServer.Streams;
 using HordeServer.Tests;
 using HordeServer.Users;
@@ -125,8 +126,12 @@ namespace HordeServer.Experimental.Tests.Notifications
 		public Task NotifyConfigUpdateFailureAsync(string errorMessage, string fileName, int? change = null, IUser? author = null, string? description = null, CancellationToken cancellationToken = default) { throw new NotImplementedException(); }
 		public Task NotifyDeviceServiceAsync(string message, IDevice? device = null, IDevicePool? pool = null, StreamConfig? stream = null, IJob? job = null, IJobStep? step = null, INode? node = null, IUser? user = null, CancellationToken cancellationToken = default) { throw new NotImplementedException(); }
 		public Task SendAgentReportAsync(AgentReport report, CancellationToken cancellationToken) => throw new NotImplementedException();
+		public Task SendSessionConflictReportAsync(IReadOnlyList<(AgentId Id, int Count)> conflicts, CancellationToken cancellationToken) => Task.CompletedTask;
 		public Task SendIssueReportAsync(IssueReportGroup report, CancellationToken cancellationToken) => throw new NotImplementedException();
 		public Task SendDeviceIssueReportAsync(DeviceIssueReport report, CancellationToken cancellationToken) => throw new NotImplementedException();
+		public Task NotifyTestHealthReportAsync(ITestHealthReport report, string recipient, string[]? carbonCopies, CancellationToken cancellationToken) => throw new NotImplementedException();
+		public Task<string?> GetDirectMessageLinkAsync(IReadOnlyList<UserId> userIds, CancellationToken cancellationToken = default) => throw new NotImplementedException();
+		public Task<string?> GetChannelLinkAsync(string channel, CancellationToken cancellationToken = default) => throw new NotImplementedException();
 		public void Dispose()
 		{
 			Dispose(true);

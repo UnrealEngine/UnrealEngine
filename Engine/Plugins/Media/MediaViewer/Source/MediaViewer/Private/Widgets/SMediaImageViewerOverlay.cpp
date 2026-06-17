@@ -462,6 +462,20 @@ void SMediaImageViewerOverlay::BindCommands()
 	CommandList->MapAction(Commands.ScaleDown, FExecuteAction::CreateSP(this, &SMediaImageViewerOverlay::ScaleDown));
 
 	CommandList->MapAction(
+		Commands.ToggleAutoFiltering,
+		FExecuteAction::CreateSP(this, &SMediaImageViewerOverlay::ToggleAutoFiltering),
+		FCanExecuteAction(),
+		FGetActionCheckState::CreateSP(this, &SMediaImageViewerOverlay::IsAutoFilteringEnabled)
+	);
+
+	CommandList->MapAction(
+		Commands.TogglePixelGrid,
+		FExecuteAction::CreateSP(this, &SMediaImageViewerOverlay::TogglePixelGrid),
+		FCanExecuteAction::CreateSP(this, &SMediaImageViewerOverlay::CanTogglePixelGrid),
+		FGetActionCheckState::CreateSP(this, &SMediaImageViewerOverlay::IsPixelGridEnabled)
+	);
+
+	CommandList->MapAction(
 		Commands.ToggleMipOverride,
 		FExecuteAction::CreateSP(this, &SMediaImageViewerOverlay::ToggleMipOverride),
 		FCanExecuteAction(),
@@ -482,7 +496,8 @@ void SMediaImageViewerOverlay::BindCommands()
 	CommandList->MapAction(Commands.Scale100, FExecuteAction::CreateSP(this, &SMediaImageViewerOverlay::Try_SetScale, 1.0f));
 	CommandList->MapAction(Commands.Scale200, FExecuteAction::CreateSP(this, &SMediaImageViewerOverlay::Try_SetScale, 2.0f));
 	CommandList->MapAction(Commands.Scale400, FExecuteAction::CreateSP(this, &SMediaImageViewerOverlay::Try_SetScale, 4.0f));
-	CommandList->MapAction(Commands.Scale800, FExecuteAction::CreateSP(this, &SMediaImageViewerOverlay::Try_SetScale, 8.0f));
+	CommandList->MapAction(Commands.Scale800,  FExecuteAction::CreateSP(this, &SMediaImageViewerOverlay::Try_SetScale,  8.0f));
+	CommandList->MapAction(Commands.Scale1000, FExecuteAction::CreateSP(this, &SMediaImageViewerOverlay::Try_SetScale, 10.0f));
 
 	CommandList->MapAction(
 		Commands.ResetTransform, 
@@ -503,6 +518,27 @@ void SMediaImageViewerOverlay::BindCommands()
 		FCanExecuteAction(),
 		FGetActionCheckState(),
 		FIsActionButtonVisible::CreateSP(this, &SMediaImageViewerOverlay::CanCopyTransform)
+	);
+
+	CommandList->MapAction(
+		Commands.MirrorHorizonal,
+		FExecuteAction::CreateSP(this, &SMediaImageViewerOverlay::Try_Mirror, EMediaImageMirrorPlane::Horizontal),
+		FCanExecuteAction(),
+		FGetActionCheckState::CreateSP(this, &SMediaImageViewerOverlay::GetMirroredState, EMediaImageMirrorPlane::Horizontal)
+	);
+
+	CommandList->MapAction(
+		Commands.MirrorVertical,
+		FExecuteAction::CreateSP(this, &SMediaImageViewerOverlay::Try_Mirror, EMediaImageMirrorPlane::Vertical),
+		FCanExecuteAction(),
+		FGetActionCheckState::CreateSP(this, &SMediaImageViewerOverlay::GetMirroredState, EMediaImageMirrorPlane::Vertical)
+	);
+
+	CommandList->MapAction(
+		Commands.MirrorDepth,
+		FExecuteAction::CreateSP(this, &SMediaImageViewerOverlay::Try_Mirror, EMediaImageMirrorPlane::Depth),
+		FCanExecuteAction(),
+		FGetActionCheckState::CreateSP(this, &SMediaImageViewerOverlay::GetMirroredState, EMediaImageMirrorPlane::Depth)
 	);
 
 	CommandList->MapAction(Commands.CopyColor, FExecuteAction::CreateSP(this, &SMediaImageViewerOverlay::CopyColor));
@@ -832,15 +868,11 @@ float SMediaImageViewerOverlay::GetScaleModifier()
 
 void SMediaImageViewerOverlay::ScaleUp()
 {
-	const float ModifierScale = GetScaleModifier();
-
 	Try_MultipyScale(GetScaleModifier());
 }
 
 void SMediaImageViewerOverlay::ScaleDown()
 {
-	const float ModifierScale = GetScaleModifier();
-
 	Try_MultipyScale(1.f / GetScaleModifier());
 }
 
@@ -869,6 +901,8 @@ void SMediaImageViewerOverlay::ScaleToFit(bool bInUseTransformLock)
 	{
 		return;
 	}
+
+	SetOffset(FVector::ZeroVector);
 
 	const FVector2D LocalSize = Delegates->GetViewerSize.Execute();
 
@@ -903,6 +937,56 @@ void SMediaImageViewerOverlay::ScaleToFit(bool bInUseTransformLock)
 		{
 			SetScale(ScaleY);
 		}
+	}
+}
+
+ECheckBoxState SMediaImageViewerOverlay::IsAutoFilteringEnabled() const
+{
+	if (TSharedPtr<FMediaImageViewer> ImageViewer = Delegates->GetImageViewer.Execute(Position))
+	{
+		return ImageViewer->GetPaintSettings().bAutoFilteringEnabled
+			? ECheckBoxState::Checked
+			: ECheckBoxState::Unchecked;
+	}
+
+	return ECheckBoxState::Undetermined;
+}
+
+void SMediaImageViewerOverlay::ToggleAutoFiltering()
+{
+	if (TSharedPtr<FMediaImageViewer> ImageViewer = Delegates->GetImageViewer.Execute(Position))
+	{
+		ImageViewer->GetPaintSettings().bAutoFilteringEnabled = !ImageViewer->GetPaintSettings().bAutoFilteringEnabled;
+	}
+}
+
+bool SMediaImageViewerOverlay::CanTogglePixelGrid() const
+{
+	if (TSharedPtr<FMediaImageViewer> ImageViewer = Delegates->GetImageViewer.Execute(Position))
+	{
+		return ImageViewer->GetPaintSettings().bAutoFilteringEnabled;
+	}
+
+	return false;
+}
+
+ECheckBoxState SMediaImageViewerOverlay::IsPixelGridEnabled() const
+{
+	if (TSharedPtr<FMediaImageViewer> ImageViewer = Delegates->GetImageViewer.Execute(Position))
+	{
+		return ImageViewer->GetPaintSettings().bPixelGridEnabled
+			? ECheckBoxState::Checked
+			: ECheckBoxState::Unchecked;
+	}
+
+	return ECheckBoxState::Undetermined;
+}
+
+void SMediaImageViewerOverlay::TogglePixelGrid()
+{
+	if (TSharedPtr<FMediaImageViewer> ImageViewer = Delegates->GetImageViewer.Execute(Position))
+	{
+		ImageViewer->GetPaintSettings().bPixelGridEnabled = !ImageViewer->GetPaintSettings().bPixelGridEnabled;
 	}
 }
 
@@ -982,6 +1066,41 @@ bool SMediaImageViewerOverlay::CanCopyTransform()
 void SMediaImageViewerOverlay::CopyTransform()
 {
 	Delegates->SetTransformToAll.Execute(GetOffset(), GetRotation(), GetScale());
+}
+
+void SMediaImageViewerOverlay::Try_Mirror(EMediaImageMirrorPlane InPlane)
+{
+	if (TSharedPtr<FMediaImageViewer> ImageViewer = Delegates->GetImageViewer.Execute(Position))
+	{
+		if (Delegates->AreTransformsLocked.Execute())
+		{
+			Delegates->MirrorAll.Execute(InPlane, !ImageViewer->IsMirrored(InPlane));
+		}
+		else
+		{
+			Mirror(InPlane);
+		}
+	}
+}
+
+ECheckBoxState SMediaImageViewerOverlay::GetMirroredState(EMediaImageMirrorPlane InPlane) const
+{
+	if (TSharedPtr<FMediaImageViewer> ImageViewer = Delegates->GetImageViewer.Execute(Position))
+	{
+		return ImageViewer->IsMirrored(InPlane)
+			? ECheckBoxState::Checked
+			: ECheckBoxState::Unchecked;
+	}
+
+	return ECheckBoxState::Undetermined;
+}
+
+void SMediaImageViewerOverlay::Mirror(EMediaImageMirrorPlane InPlane)
+{
+	if (TSharedPtr<FMediaImageViewer> ImageViewer = Delegates->GetImageViewer.Execute(Position))
+	{
+		ImageViewer->SetMirrored(InPlane, !ImageViewer->IsMirrored(InPlane));
+	}
 }
 
 uint8 SMediaImageViewerOverlay::GetMipLevel() const
@@ -1090,17 +1209,28 @@ TSharedRef<SWidget> SMediaImageViewerOverlay::CreateMenu()
 
 	FMenuBuilder MenuBuilder(true, CommandList, nullptr, false, &FAppStyle::Get(), false);
 
-	MenuBuilder.BeginSection(TEXT("Image"), LOCTEXT("Image", "Image"));
+	if (GetImageViewer() != FNullImageViewer::GetNullImageViewer())
 	{
-		MenuBuilder.AddMenuEntry(Commands.ResetTransform);
-		MenuBuilder.AddMenuEntry(Commands.CopyTransform);
-		MenuBuilder.AddMenuEntry(Commands.AddToLibrary);
-		MenuBuilder.AddSeparator();
-		MenuBuilder.AddMenuEntry(Commands.ToggleMipOverride);
-		MenuBuilder.AddMenuEntry(Commands.IncreaseMipLevel);
-		MenuBuilder.AddMenuEntry(Commands.DecreaseMipLevel);
+		MenuBuilder.BeginSection(TEXT("Image"), LOCTEXT("Image", "Image"));
+		{
+			MenuBuilder.AddMenuEntry(Commands.ResetTransform);
+			MenuBuilder.AddMenuEntry(Commands.CopyTransform);
+			MenuBuilder.AddMenuEntry(Commands.AddToLibrary);
+			MenuBuilder.AddSeparator();
+			MenuBuilder.AddMenuEntry(Commands.ToggleAutoFiltering);
+			MenuBuilder.AddMenuEntry(Commands.TogglePixelGrid);
+			MenuBuilder.AddSeparator();
+			MenuBuilder.AddMenuEntry(Commands.ToggleMipOverride);
+			MenuBuilder.AddMenuEntry(Commands.IncreaseMipLevel);
+			MenuBuilder.AddMenuEntry(Commands.DecreaseMipLevel);
+			MenuBuilder.AddSeparator();
+			MenuBuilder.AddMenuEntry(Commands.MirrorHorizonal);
+			MenuBuilder.AddMenuEntry(Commands.MirrorVertical);
+			// This is disabled until 3D image viewers are added.
+			//MenuBuilder.AddMenuEntry(Commands.MirrorDepth);
+		}
+		MenuBuilder.EndSection();
 	}
-	MenuBuilder.EndSection();
 
 	MenuBuilder.BeginSection(TEXT("Media Viewer"), LOCTEXT("MediaViewer", "Media Viewer"));
 	{

@@ -10,6 +10,7 @@
 #include "Delegates/Delegate.h"
 #include "Logging/LogMacros.h"
 #include "Containers/UnrealString.h"
+#include "IOS/IOSPlatformMisc.h"
 #endif
 
 #if PLATFORM_VISIONOS
@@ -26,6 +27,10 @@
 extern bool GIOSDelayRotationUntilPresent;
 #endif
 
+#ifndef WITH_IOS_UNIVERSAL_LINKS
+#define WITH_IOS_UNIVERSAL_LINKS 0
+#endif
+
 enum class EAudioFeature : uint8
 {
 	Playback, // Audio Not affected by the ringer switch
@@ -40,6 +45,8 @@ enum class EAudioFeature : uint8
 	BluetoothMicrophone, // enable the use of Bluetooth HFP headsets when Record is enabled
 
 	BackgroundAudio, // continue to play audio in the background. Requires an appropriate background mode to be set in Info.plist
+
+	AllowHapticsAndSystemSoundsDuringRecording, // allow haptic feedback and system sounds when Record or PlayAndRecord category is active
 
 	NumFeatures,
 };
@@ -282,6 +289,10 @@ APPLICATIONCORE_API
 - (void)ToggleAudioSession:(bool)bActive;
 - (bool)IsBackgroundAudioPlaying;
 - (bool)HasRecordPermission;
+#ifndef SWIFT_IMPORT
+- (void)RequestRecordPermission:(TFunction<void(bool)>)OnComplete;
+- (FIOSPlatformMisc::EIOSAuthMicrophonePermissionStatus)GetMicrophonePermissionStatus;
+#endif //SWIFT_IMPORT
 - (void)EnableVoiceChat:(bool)bEnable;
 - (void)EnableHighQualityVoiceChat:(bool)bEnable;
 - (bool)IsVoiceChatEnabled;
@@ -301,6 +312,18 @@ APPLICATIONCORE_API
 - (void)ToggleSuspend:(bool)bSuspend;
 
 - (void)ForceExit;
+
+// Shared lifecycle handlers. UIApplicationDelegate (legacy) and UIWindowSceneDelegate (TN3187)
+// both forward into these so the engine sees identical Suspend/Resume/Foreground/Background flow
+// regardless of which lifecycle is selected at compile time.
+- (void)handleWillResignActive;
+- (void)handleDidEnterBackground;
+- (void)handleWillEnterForeground;
+- (void)handleDidBecomeActive;
+- (BOOL)handleOpenURL:(NSURL *)url sourceApplication:(NSString *)sourceApplication annotation:(id)annotation;
+#if WITH_IOS_UNIVERSAL_LINKS
+- (BOOL)handleContinueUserActivity:(NSUserActivity *)userActivity;
+#endif
 
 static void interruptionListener(void* ClientData, UInt32 Interruption);
 

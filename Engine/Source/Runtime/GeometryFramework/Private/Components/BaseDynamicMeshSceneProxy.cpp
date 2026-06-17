@@ -748,7 +748,7 @@ void FBaseDynamicMeshSceneProxy::GetDynamicRayTracingInstances(FRayTracingInstan
 		if (BufferSet->IndexBuffer.Indices.Num() > 0
 			&& BufferSet->PrimaryRayTracingGeometry.IsValid())
 		{
-			ensure(BufferSet->PrimaryRayTracingGeometry.Initializer.IndexBuffer.IsValid());
+			ensure(BufferSet->PrimaryRayTracingGeometry.GetInitializer().IndexBuffer.IsValid());
 			DrawRayTracingBatch(Collector, *BufferSet, BufferSet->IndexBuffer, BufferSet->PrimaryRayTracingGeometry, MaterialProxy, DepthPriority, DynamicPrimitiveUniformBuffer);
 		}
 
@@ -759,7 +759,7 @@ void FBaseDynamicMeshSceneProxy::GetDynamicRayTracingInstances(FRayTracingInstan
 			&& UseSecondaryMaterialProxy != nullptr
 			&& BufferSet->SecondaryRayTracingGeometry.IsValid())
 		{
-			ensure(BufferSet->SecondaryRayTracingGeometry.Initializer.IndexBuffer.IsValid());
+			ensure(BufferSet->SecondaryRayTracingGeometry.GetInitializer().IndexBuffer.IsValid());
 			DrawRayTracingBatch(Collector, *BufferSet, BufferSet->SecondaryIndexBuffer, BufferSet->SecondaryRayTracingGeometry, UseSecondaryMaterialProxy, DepthPriority, DynamicPrimitiveUniformBuffer);
 		}
 	}
@@ -767,7 +767,7 @@ void FBaseDynamicMeshSceneProxy::GetDynamicRayTracingInstances(FRayTracingInstan
 
 void FBaseDynamicMeshSceneProxy::DrawRayTracingBatch(FRayTracingInstanceCollector& Collector, const FMeshRenderBufferSet& RenderBuffers, const FDynamicMeshIndexBuffer32& IndexBuffer, FRayTracingGeometry& RayTracingGeometry, FMaterialRenderProxy* UseMaterialProxy, ESceneDepthPriorityGroup DepthPriority, FDynamicPrimitiveUniformBuffer& DynamicPrimitiveUniformBuffer) const
 {
-	ensure(RayTracingGeometry.Initializer.IndexBuffer.IsValid());
+	ensure(RayTracingGeometry.GetInitializer().IndexBuffer.IsValid());
 
 	TConstArrayView<const FSceneView*> Views = Collector.GetViews();
 	const uint32 VisibilityMap = Collector.GetVisibilityMap();

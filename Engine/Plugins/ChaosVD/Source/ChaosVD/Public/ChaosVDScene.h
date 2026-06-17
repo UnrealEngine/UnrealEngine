@@ -49,6 +49,18 @@ DECLARE_MULTICAST_DELEGATE_OneParam(FChaosVDSolverInfoActorCreatedDelegate, ACha
 
 DECLARE_MULTICAST_DELEGATE_TwoParams(FChaosVDSolverVisibilityChangedDelegate, int32 SolverID, bool bNewVisibility)
 
+class IDetailLayoutBuilder;
+
+/** Fired by FChaosVDSceneParticleCustomization when building details for a selected particle.
+ *  Subscribers (e.g. UChaosVDParticleExtraDataComponent) can append additional categories and
+ *  struct entries to the details panel via the provided IDetailLayoutBuilder. */
+DECLARE_MULTICAST_DELEGATE_ThreeParams(FChaosVDParticleDetailsExtraDataDelegate, int32 /*SolverID*/, int32 /*ParticleID*/, IDetailLayoutBuilder& /*DetailBuilder*/)
+
+/** Lightweight delegate broadcast on every frame change for an already-selected particle.
+ *  Subscribers update their cached struct scope memory in-place; they set bOutNeedsFullRebuild=true
+ *  if the data layout has changed and a full IDetailLayoutBuilder refresh is required. */
+DECLARE_MULTICAST_DELEGATE_ThreeParams(FChaosVDParticleDetailsExtraDataRefreshDelegate, int32 /*SolverID*/, int32 /*ParticleID*/, bool& /*bOutNeedsFullRebuild*/)
+
 UENUM()
 enum class EChaosVDSceneCleanUpOptions
 {
@@ -80,6 +92,20 @@ public:
 	FChaosVDSceneUpdatedDelegate& OnSceneUpdated()
 	{
 		return SceneUpdatedDelegate;
+	}
+
+	/** Fired when the particle details panel is being built for a selected particle.
+	 *  Subscribers can append additional categories/structs to the panel via IDetailLayoutBuilder. */
+	FChaosVDParticleDetailsExtraDataDelegate& OnParticleDetailsExtraDataRequested()
+	{
+		return ParticleDetailsExtraDataDelegate;
+	}
+
+	/** Fired on every frame change while a particle remains selected.
+	 *  Subscribers should update their cached struct scope memory in-place (no layout rebuild). */
+	FChaosVDParticleDetailsExtraDataRefreshDelegate& OnParticleDetailsExtraDataRefreshRequested()
+	{
+		return ParticleDetailsExtraDataRefreshDelegate;
 	}
 
 	/** Updates, Adds and Remove actors to match the provided Solver Stage Data */
@@ -130,10 +156,13 @@ public:
 	 * @param GeometryID ID of the geometry
 	 */
 	CHAOSVD_API Chaos::FConstImplicitObjectPtr GetUpdatedGeometry(int32 GeometryID) const;
+
+	CHAOSVD_API const Chaos::FImplicitObject* UnpackGeometry(const Chaos::FImplicitObject* InImplicitObject, Chaos::FRigidTransform3& InOutTransform) const;
+	CHAOSVD_API bool DoesGeometryNeedUnpacking(const Chaos::FImplicitObject* InImplicitObject) const;
 	
 	/** Adds an object to the selection set if it was not selected already, making it selected in practice */
 	void SetSelectedObject(UObject* SelectedObject);
-	void SetSelected(const FTypedElementHandle& InElementHandle);
+	CHAOSVD_API void SetSelected(const FTypedElementHandle& InElementHandle);
 
 	/** Evaluates an object and returns true if it is selected */
 	bool IsObjectSelected(const UObject* Object);
@@ -172,7 +201,7 @@ public:
 	 * @param SolverID ID of the solver owning the Particle
 	 * @param ParticleID ID of the particle
 	 */
-	TSharedPtr<FChaosVDSceneParticle> GetParticleInstance(int32 SolverID, int32 ParticleID);
+	CHAOSVD_API TSharedPtr<FChaosVDSceneParticle> GetParticleInstance(int32 SolverID, int32 ParticleID);
 
 	/** Returns a const reference for all Solver Data info actor currently available */
 	const FChaosVDSolverInfoByIDMap& GetSolverInfoActorsMap()
@@ -183,7 +212,7 @@ public:
 	/** Returns a ptr of a Solver info actor instance for the provided solver ID, if exists
 	 * @param SolverID ID of the solver
 	 */
-	AChaosVDSolverInfoActor* GetSolverInfoActor(int32 SolverID);
+	CHAOSVD_API AChaosVDSolverInfoActor* GetSolverInfoActor(int32 SolverID);
 
 	/** Event called when a solver info actor is created */
 	FChaosVDSolverInfoActorCreatedDelegate& OnSolverInfoActorCreated()
@@ -297,6 +326,8 @@ private:
 	TObjectPtr<UWorld> PhysicsVDWorld = nullptr;
 
 	FChaosVDSceneUpdatedDelegate SceneUpdatedDelegate;
+	FChaosVDParticleDetailsExtraDataDelegate ParticleDetailsExtraDataDelegate;
+	FChaosVDParticleDetailsExtraDataRefreshDelegate ParticleDetailsExtraDataRefreshDelegate;
 
 	TSharedPtr<FChaosVDGeometryBuilder> GeometryGenerator;
 

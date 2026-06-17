@@ -19,9 +19,11 @@
 #include "Misc/OutputDeviceHelper.h"
 #include "Misc/App.h"
 #include "ProfilingDebugging/CookStats.h"
+#include "Serialization/CompactBinaryWriter.h"
 #include "Serialization/LargeMemoryWriter.h"
 #include "Serialization/JsonWriter.h"
 #include "Serialization/CompactBinarySerialization.h"
+#include "Templates/GuardValueAccessors.h"
 #include "Templates/UniquePtr.h"
 #include "Templates/UnrealTemplate.h"
 #include "UObject/LinkerSave.h"
@@ -49,7 +51,7 @@ public:
 				UE::GetMultiprocessId(), *FPaths::GetExtension(InFilename));
 			JsonFilename = FPaths::Combine( FPaths::GetPath(InFilename), JsonUniqueFilename);
 		}
-		UE_LOG(LogDiff, Display, TEXT("Using Json details file %s"), *JsonFilename);
+		UE_LOGF(LogDiff, Display, "Using Json details file %ls", *JsonFilename);
 
 		JsonFile.Reset(IFileManager::Get().CreateFileWriter(*JsonFilename));
 		JsonWriter = TJsonWriterFactory<ANSICHAR>::Create(JsonFile.Get());
@@ -404,7 +406,7 @@ void FDiffPackageWriterMPCollector::ServerReceiveMessage(UE::Cook::FMPCollectorS
 	}
 	else
 	{
-		UE_LOG(LogCook, Error, TEXT("Failed to read diff status from MP collector"));
+		UE_LOGF(LogCook, Error, "Failed to read diff status from MP collector");
 	}
 }
 
@@ -623,7 +625,7 @@ void FDiffPackageWriter::WritePackageData(const FPackageInfo& Info, FLargeMemory
 	{
 		// Avoid an assert when calling StaticFindObject during save, which we do to list the "exports" from a package.
 		// We are not writing the discovered objects into the saved package, so the call to StaticFindObject is legal.
-		TGuardValue<bool> GIsSavingPackageGuard(GIsSavingPackage, false);
+		TGuardValueAccessors<bool> IsSavingPackageGuard([]() { return UE::IsSavingPackage(); }, UE::SetIsSavingPackage, false);
 
 		Accumulator.OnSecondSaveComplete(LocalInfo.HeaderSize);
 
@@ -682,8 +684,8 @@ void FDiffPackageWriter::LogAssetClassDiffSummary() const
 	const TMap<FName, FDiffPackageWriter::FPackageDiffAssetClassSummary> AllSummaries = GetAssetClassDifferenceSummaries();
 	if (AllSummaries.Num() > 0)
 	{
-		UE_LOG(LogDiff, Display, TEXT("Differences detected per asset class:"));
-		UE_LOG(LogDiff, Display, TEXT("\tAsset Class | Changed Packages | Avg. Differences per Package"));
+		UE_LOGF(LogDiff, Display, "Differences detected per asset class:");
+		UE_LOGF(LogDiff, Display, "\tAsset Class | Changed Packages | Avg. Differences per Package");
 	}
 	for (const TPair<FName, FPackageDiffAssetClassSummary>& AssetClassDifferences : AllSummaries)
 	{
@@ -691,7 +693,7 @@ void FDiffPackageWriter::LogAssetClassDiffSummary() const
 		if (Stats.TotalPackagesWithDifferences > 0)
 		{
 			const float AverageDifferenceCount = Stats.TotalDifferenceCount / static_cast<float>(Stats.TotalPackagesWithDifferences);
-			UE_LOG(LogDiff, Display, TEXT("\t%s | %lld of %lld | %.1f"),
+			UE_LOGF(LogDiff, Display, "\t%ls | %lld of %lld | %.1f",
 				*AssetClassDifferences.Key.ToString(), Stats.TotalPackagesWithDifferences, Stats.TotalPackageCount, AverageDifferenceCount);
 		}
 	}
@@ -914,7 +916,7 @@ void FDiffPackageWriter::ConditionallyDumpObjects()
 
 			for (const FString& Obj : AllObjects)
 			{
-				UE_LOG(LogCook, Display, TEXT("%s"), *Obj);
+				UE_LOGF(LogCook, Display, "%ls", *Obj);
 			}
 		}
 	}

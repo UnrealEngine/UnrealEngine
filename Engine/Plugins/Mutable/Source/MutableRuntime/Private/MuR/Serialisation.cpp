@@ -3,13 +3,14 @@
 
 #include "MuR/Serialisation.h"
 
+#include "SkeletalMeshTypes.h"
 #include "Containers/Array.h"
 #include "HAL/PlatformCrt.h"
 #include "HAL/PlatformMath.h"
 #include "Misc/AssertionMacros.h"
 #include "Hash/CityHash.h"
 #include "MuR/Image.h"
-#include "MuR/SerialisationPrivate.h"
+#include "MuR/Serialisation.h"
 
 
 namespace UE::Mutable::Private
@@ -79,9 +80,35 @@ namespace UE::Mutable::Private
 	    arch >> Temp;
 	    v = FName(Temp);
     }
-	
-	
-	void operator<<(FOutputArchive& Arch, const bool& T)
+
+
+    void operator<<(FOutputArchive& Ar, const FMeshToMeshVertData& Value)
+    {
+    	Ar << Value.PositionBaryCoordsAndDist; 
+    	Ar << Value.NormalBaryCoordsAndDist;
+    	Ar << Value.TangentBaryCoordsAndDist;
+    	Ar << Value.SourceMeshVertIndices[0];
+    	Ar << Value.SourceMeshVertIndices[1];
+    	Ar << Value.SourceMeshVertIndices[2];
+    	Ar << Value.SourceMeshVertIndices[3];
+    	Ar << Value.Weight;
+    }
+
+
+    void operator>>(FInputArchive& Ar, FMeshToMeshVertData& Value)
+    {
+    	Ar >> Value.PositionBaryCoordsAndDist; 
+    	Ar >> Value.NormalBaryCoordsAndDist;
+    	Ar >> Value.TangentBaryCoordsAndDist;
+    	Ar >> Value.SourceMeshVertIndices[0];
+    	Ar >> Value.SourceMeshVertIndices[1];
+    	Ar >> Value.SourceMeshVertIndices[2];
+    	Ar >> Value.SourceMeshVertIndices[3];
+    	Ar >> Value.Weight;
+    }
+
+
+    void operator<<(FOutputArchive& Arch, const bool& T)
     {
     	uint8 S = T ? 1 : 0;
     	Arch.Stream->Write(&S, sizeof(uint8));
@@ -95,7 +122,19 @@ namespace UE::Mutable::Private
     	T = S != 0;
     }
 
-	
+
+	void operator<<(FOutputArchive& Arch, const TManagedPtr<const FInstancedStruct>& V)
+	{
+		// Do Nothing. UStructs values are saved in the CO.	
+	}
+
+
+	void operator>>(FInputArchive& Arch, TManagedPtr<const FInstancedStruct>& V)
+	{
+		// Do Nothing. UStructs values are saved in the CO.	
+	}
+
+
 	FInputMemoryStream::FInputMemoryStream( const void* InBuffer, uint64 InSize )
     {
         Buffer = InBuffer;
@@ -189,12 +228,6 @@ namespace UE::Mutable::Private
 	{
 		Stream = InStream;
 	}
-
-
-    Ptr<TResourceProxy<FImage>> FInputArchive::NewImageProxy()
-    {
-        return nullptr;
-    }
 
 
 	FOutputArchive::FOutputArchive( FOutputStream* InStream )

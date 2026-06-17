@@ -19,7 +19,7 @@ class UChaosFallingMode : public UChaosCharacterMovementMode
 public:
 	UE_API UChaosFallingMode(const FObjectInitializer& ObjectInitializer);
 
-	UE_API virtual void GenerateMove_Implementation(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const override;
+	UE_API virtual void GenerateMove_Implementation(const FMoverSimContext& SimContext, const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const override;
 	UE_API virtual void SimulationTick_Implementation(const FSimulationTickParams& Params, FMoverTickEndData& OutputState) override;
 
 	/**
@@ -53,6 +53,14 @@ public:
 	float FallingLateralFriction;
 
 	/**
+	 * Friction to apply to rotational air movement.
+	 * Angular velocity is scaled each tick by a factor (1-Friction * TimeStep) so friction
+	 * values greater than 1/TimeStep will result in all angular velocity being removed.
+	 */
+	UPROPERTY(Category = Mover, EditAnywhere, BlueprintReadWrite, meta = (ClampMin = "0"))
+	float FallingAngularFriction;
+
+	/**
 	 * Deceleration to apply to air movement when falling faster than terminal velocity
 	 * Note: This is NOT applied to vertical velocity, only movement plane velocity
 	 */
@@ -80,6 +88,25 @@ public:
 	 */
 	UPROPERTY(Category = Mover, EditAnywhere, BlueprintReadWrite, meta = (ClampMin = "0", ForceUnits = "cm/s"))
 	float TerminalVerticalSpeed;
+
+	/**
+	 * If true and input requests a velocity, whether to always clamp that velocity to max speed, regardless of input's bForceMaxSpeed flag
+	 */
+	UPROPERTY(Category = Mover, EditAnywhere, BlueprintReadWrite)
+	bool bAlwaysClampRequestedVelocityToMaxSpeed = false;
+
+	/**
+	 * Whether the character can apply angular velocity to respond to stick input
+	 */
+	UPROPERTY(Category = Mover, EditAnywhere, BlueprintReadWrite)
+	bool bShouldApplyAngularVelocityToTarget = true;
+
+protected:
+
+	/*
+	* To allow other modes disable gravity
+	*/
+	uint8 bIgnoreGravity = 0;
 };
 
 #undef UE_API

@@ -22,15 +22,15 @@ public:
     virtual CUTF8String GetPath() const override { return _Path; }
     virtual void SetPath(const CUTF8String& Path) override { _Path = Path; }
     virtual TOptional<CUTF8String> GetText() const override { return _Text; }
-    virtual TOptional<TSRef<Verse::Vst::Snippet>> GetVst() const override { return _Vst; }
-    virtual void SetVst(TSRef<Verse::Vst::Snippet> Snippet) override { _Vst = Snippet; }
+    virtual TOptional<Verse::Vst::TNodeRef<Verse::Vst::Snippet>> GetVst() const override { return _Vst; }
+    virtual void SetVst(Verse::Vst::TNodeRef<Verse::Vst::Snippet> Snippet) override { _Vst = Snippet; }
     //~ End ISourceSnippet interface
 
 private:
     CUTF8String  _Path; // Original path of this snippet (usually on disk)
     CUTF8String  _Text; // UTF8 encoded content of this snippet
 
-    TOptional<TSRef<Verse::Vst::Snippet>> _Vst;
+    TOptional<Verse::Vst::TNodeRef<Verse::Vst::Snippet>> _Vst;
 };
 
 /**

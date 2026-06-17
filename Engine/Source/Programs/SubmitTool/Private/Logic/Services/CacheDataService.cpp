@@ -31,14 +31,17 @@ const FDateTime FCacheDataService::GetLastValidationDate(const FString& InCLId, 
 	return Data.GetLastValidationDate(InFilePath, InValidatorId, InValidatorConfig);
 }
 
-void FCacheDataService::UpdateLastValidationForFiles(const FString& InCLId, const FName& InValidatorId, const FString& InValidatorConfig, const TArray<FSourceControlStateRef>& InFiles, const FDateTime& InNewTimestamp)
+void FCacheDataService::UpdateLastValidationForFiles(const FString& InCLId, const FName& InValidatorId, const FString& InValidatorConfig, const TArray<FSCFileRef>& InFiles, const FDateTime& InNewTimestamp)
 {
 	FChangelistCacheData& Data = CacheData->CLCacheData.FindOrAdd(InCLId);
 	Data.LastAccessed = FDateTime::UtcNow();
 
-	for(const FSourceControlStateRef& File : InFiles)
+	for(const FSCFileRef& File : InFiles)
 	{
-		FValidationRecord& ValidationRecord = Data.LastFileValidations.FindOrAdd(File->GetFilename()).LastValidationDateTimes.FindOrAdd(InValidatorId);
+		FString Filename = File->GetFilename();
+		FPaths::NormalizeFilename(Filename);
+
+		FValidationRecord& ValidationRecord = Data.LastFileValidations.FindOrAdd(Filename).LastValidationDateTimes.FindOrAdd(InValidatorId);
 		ValidationRecord.ValidatorConfig = InValidatorConfig;
 		ValidationRecord.LastValidationSuccess = InNewTimestamp;
 	}
@@ -55,7 +58,6 @@ void FCacheDataService::SetIntegrationFieldValue(const FString& InCLId, const FS
 {
 	FChangelistCacheData& Data = CacheData->CLCacheData.FindOrAdd(InCLId);
 	Data.LastAccessed = FDateTime::UtcNow();
-
 	Data.IntegrationFields.FindOrAdd(InIntegrationFieldId) = InValue;
 }
 
@@ -65,6 +67,19 @@ void FCacheDataService::SaveCacheToDisk()
 	SaveToFile(FConfiguration::SubstituteAndNormalizeFilename(Parameters.CacheFile));
 }
 
+FDateTime FCacheDataService::GetLastKnownShelfUpToDate(const FString& InCLId) const
+{
+	FChangelistCacheData& Data = CacheData->CLCacheData.FindOrAdd(InCLId);
+	Data.LastAccessed = FDateTime::UtcNow();
+	return Data.LastShelfIsUpToDate;
+}
+
+void FCacheDataService::SetLastShelfKnownUpToDate(const FString& InCLId, const FDateTime& InDateTime)
+{
+	FChangelistCacheData& Data = CacheData->CLCacheData.FindOrAdd(InCLId);
+	Data.LastAccessed = FDateTime::UtcNow();
+	Data.LastShelfIsUpToDate = InDateTime;
+}
 
 void FCacheDataService::LoadFromFile(const FString& InFilePath)
 {
@@ -73,6 +88,12 @@ void FCacheDataService::LoadFromFile(const FString& InFilePath)
 	{
 		FString InText;
 		FArchive* File = IFileManager::Get().CreateFileReader(*InFilePath, EFileRead::FILEREAD_None);
+		if (File == nullptr)
+		{
+			UE_LOGF(LogSubmitTool, Log, "Error opening cache data file %ls", *InFilePath);
+			return;
+		}
+
 		*File << InText;
 		File->Close();
 		delete File;
@@ -83,16 +104,16 @@ void FCacheDataService::LoadFromFile(const FString& InFilePath)
 
 		if(!FJsonObjectConverter::JsonObjectStringToUStruct(InText, CacheData.Get(), 0, 0, false, &Errors))
 		{
-			UE_LOG(LogSubmitTool, Log, TEXT("Error loading cache data file %s"), *Errors.ToString());
+			UE_LOGF(LogSubmitTool, Log, "Error loading cache data file %ls", *Errors.ToString());
 		}
 		else
 		{
-			UE_LOG(LogSubmitToolDebug, Verbose, TEXT("Loaded Cache Data from %s:\n%s"), *InFilePath, *InText);
+			UE_LOGF(LogSubmitToolDebug, Verbose, "Loaded Cache Data from %ls:\n%ls", *InFilePath, *InText);
 		}
 	}
 	else
 	{
-		UE_LOG(LogSubmitToolDebug, Log, TEXT("No cache data available %s."), *InFilePath);
+		UE_LOGF(LogSubmitToolDebug, Log, "No cache data available %ls.", *InFilePath);
 	}
 }
 
@@ -102,11 +123,17 @@ void FCacheDataService::SaveToFile(const FString& InFilePath) const
 	FJsonObjectConverter::UStructToJsonObjectString(*CacheData, OutputText);
 
 	FArchive* File = IFileManager::Get().CreateFileWriter(*InFilePath, EFileWrite::FILEWRITE_EvenIfReadOnly);
+	if (File == nullptr)
+	{
+		UE_LOGF(LogSubmitTool, Log, "Error opening cache data file for writing %ls", *InFilePath);
+		return;
+	}
+
 	*File << OutputText;
 	File->Close();
 	delete File;
 	File = nullptr;
-	UE_LOG(LogSubmitToolDebug, Verbose, TEXT("Saved Cache Data to %s:\n%s"), *InFilePath, *OutputText);
+	UE_LOGF(LogSubmitToolDebug, Verbose, "Saved Cache Data to %ls:\n%ls", *InFilePath, *OutputText);
 }
 
 void FCacheDataService::CleanOldData()

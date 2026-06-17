@@ -62,44 +62,52 @@ void FGenerateCardsGeometryNode::Evaluate(UE::Dataflow::FContext& Context, const
 				{
 					if(FHairCardGeneratorUtils::LoadGenerationSettings(GenerationSettings))
 					{
-						TArray<TArray<FVector3f>> ClumpsGeometry;
-						
+						TArray<FIntVector3> ClumpsFaces;
+						TArray<FVector3f> ClumpsVertices;
+						TArray<int32> CardIndices;
+						int32 GlobalVertexOffset = 0;
+						int32 GlobalCardIndex = 0;
+
 						bool bHasGeometry = FHairCardGeneratorUtils::RunCardsGeneration(GenerationSettings, LODSettings.PipelineFlags,
-                        	[&ClumpsGeometry](const TObjectPtr<const UHairCardGeneratorPluginSettings>& GenerationSettings, const int32 FilterIndex, const uint8 GenFlags)
+							[&ClumpsFaces, &ClumpsVertices, &CardIndices, &GlobalVertexOffset, &GlobalCardIndex]
+							(const TObjectPtr<const UHairCardGeneratorPluginSettings>& GenerationSettings, const int32 FilterIndex, const uint8 GenFlags)
 						{
-                        	TArray<TArray<FVector3f>> FilterGeometry;
-                        	if(FHairCardGeneratorUtils::GenerateCardsGeometry(GenerationSettings, FilterIndex, GenFlags, FilterGeometry))
-                        	{
-								ClumpsGeometry.Append(FilterGeometry);
-                        		return true;
-                        	}
-							return false;
+							FHairCardGeomData GeomData;
+							FHairCardMeshData MeshData;
+							int32 CardCount = 0;
+							if(!FHairCardGeneratorUtils::GenerateCardsGeometry(GenerationSettings, FilterIndex, GenFlags, GeomData, MeshData, CardCount))
+								return false;
+
+							for (int32 c = 0; c < CardCount; ++c)
+							{
+								const int32 v0 = MeshData.CardVertOffsets[c];
+								const int32 vc = MeshData.CardVertCounts[c];
+								const int32 f0 = MeshData.CardFaceOffsets[c];
+								const int32 fc = MeshData.CardFaceCounts[c];
+
+								for (int32 j = 0; j < vc; ++j)
+								{
+									const int32 Base = (v0 + j) * 3;
+									ClumpsVertices.Add(FVector3f(MeshData.Verts[Base], MeshData.Verts[Base+1], MeshData.Verts[Base+2]));
+									CardIndices.Add(GlobalCardIndex);
+								}
+								// Face indices are card-local (0..vc-1); add GlobalVertexOffset for collection indices
+								for (int32 j = 0; j < fc; ++j)
+								{
+									const int32 Base = (f0 + j) * 3;
+									ClumpsFaces.Add(FIntVector3(
+										MeshData.Faces[Base]     + GlobalVertexOffset,
+										MeshData.Faces[Base + 1] + GlobalVertexOffset,
+										MeshData.Faces[Base + 2] + GlobalVertexOffset));
+								}
+								GlobalVertexOffset += vc;
+								++GlobalCardIndex;
+							}
+							return true;
 						}, false);
-   
+
 						if(bHasGeometry)
 						{
-							TArray<FIntVector3> ClumpsFaces;
-							TArray<FVector3f> ClumpsVertices;
-							TArray<int32> CardIndices;
-							int32 VertexOffset = 0;
-   
-							int32 CardIndex = 0;
-							for(TArray<FVector3f>& GeometryVertices : ClumpsGeometry)
-							{
-								for(int32 CurveVertex = 0, NumVertices = GeometryVertices.Num()/2; CurveVertex < (NumVertices-1); ++CurveVertex)
-								{
-									const int32 VertexIndex = CurveVertex * 2 + VertexOffset;
-									ClumpsFaces.Add(FIntVector3(VertexIndex, VertexIndex + 2, VertexIndex + 3));
-									ClumpsFaces.Add(FIntVector3(VertexIndex + 3, VertexIndex + 1, VertexIndex));
-								}
-								for(FVector3f& VertexPosition : GeometryVertices)
-                                {
-									ClumpsVertices.Add(VertexPosition);
-									CardIndices.Add(CardIndex);
-								}
-								VertexOffset = ClumpsVertices.Num();
-								++CardIndex;
-							}
 							
 							FString CardsVerticesLODGroup = CardsVerticesGroup.ToString();
 							CardsVerticesLODGroup.AppendInt(GenerationSettings->GetLODIndex());

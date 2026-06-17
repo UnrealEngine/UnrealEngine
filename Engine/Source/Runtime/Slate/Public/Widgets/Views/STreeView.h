@@ -16,6 +16,7 @@
 #include "Widgets/Views/SListView.h"
 #include "Algo/Reverse.h"
 #include "Math/NumericLimits.h"
+#include "Widgets/SWidget.h"
 
 /** Info needed by a (relatively) small fraction of the tree items; some of them may not be visible. */
 struct FSparseItemInfo
@@ -75,6 +76,15 @@ struct FItemInfo
 };
 
 
+template <typename ItemType>
+class STreeView;
+
+template <typename ItemType>
+struct TWidgetTypeTraits<STreeView<ItemType>>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /**
  * This assumes you are familiar with SListView; see SListView.
  *
@@ -88,6 +98,8 @@ struct FItemInfo
 template<typename ItemType>
 class STreeView : public SListView< ItemType >
 {
+	SLATE_DECLARE_WIDGET(STreeView, SListView<ItemType>)
+	static inline SLATE_IMPLEMENT_WIDGET(STreeView)
 public:
 
 	using NullableItemType  = typename TListTypeTraits< ItemType >::NullableType;
@@ -166,6 +178,12 @@ public:
 		SLATE_EVENT( FOnTableViewScrolled, OnTreeViewScrolled )
 
 		SLATE_EVENT( FOnFinishedScrolling, OnFinishedScrolling )
+
+		SLATE_EVENT( FOnTouchStart, OnTouchStart )
+
+		SLATE_EVENT( FOnTouchMove, OnTouchMove )
+
+		SLATE_EVENT( FOnTouchEnd, OnTouchEnd )
 
 		SLATE_EVENT( FOnItemScrolledIntoView, OnItemScrolledIntoView )
 
@@ -272,7 +290,7 @@ public:
 		this->OnSelectionChanged = InArgs._OnSelectionChanged;
 		this->OnExpansionChanged = InArgs._OnExpansionChanged;
 		this->OnIsSelectableOrNavigable = InArgs._OnIsSelectableOrNavigable;
-		this->SelectionMode = InArgs._SelectionMode;
+		this->SetSelectionMode(InArgs._SelectionMode);
 
 		this->bClearSelectionOnClick = InArgs._ClearSelectionOnClick;
 		this->ConsumeMouseWheel = InArgs._ConsumeMouseWheel;
@@ -295,14 +313,14 @@ public:
 
 		this->bReturnFocusToSelection = InArgs._ReturnFocusToSelection;
 
-		this->bShouldStackHierarchyHeaders = InArgs._ShouldStackHierarchyHeaders;
+		this->bShouldStackHierarchyHeaders.Assign(*this, InArgs._ShouldStackHierarchyHeaders);
 
 		this->SetStyle(InArgs._TreeViewStyle);
 
 		this->SetShadowBoxStyle(InArgs._ShadowBoxStyle);
 		this->bShouldUseShadowBoxStyle = InArgs._bEnableShadowBoxStyle;
 
-		this->MaxPinnedItems = InArgs._MaxPinnedItems;
+		this->SetMaxPinnedItems(InArgs._MaxPinnedItems);
 		this->DefaultMaxPinnedItems = InArgs._MaxPinnedItems;
 
 		// Check for any parameters that the coder forgot to specify.
@@ -351,6 +369,7 @@ public:
 	STreeView()
 		: SListView< ItemType >( ETableViewMode::Tree )
 		, bTreeItemsAreDirty( true )
+		, bShouldStackHierarchyHeaders( *this, false )
 	{
 		SListView<ItemType>::SetItemsSource(&LinearizedItems);
 	}
@@ -382,7 +401,13 @@ public:
 					ItemType RangeSelectionEndItem = TListTypeTraits<ItemType>::NullableItemTypeConvertToItemType( this->SelectorItem );
 					int32 SelectionIndex = this->LinearizedItems.Find( RangeSelectionEndItem );
 
-					if ( Private_DoesItemHaveChildren(SelectionIndex) && Private_IsItemExpanded( RangeSelectionEndItem ) )
+					const bool bDoesItemHaveChildren = Private_DoesItemHaveChildren(SelectionIndex);
+					if( bDoesItemHaveChildren && InKeyEvent.GetModifierKeys().IsShiftDown() )
+					{
+						// Collapse the selected item and all of it's children
+						Private_OnExpanderArrowShiftClicked(RangeSelectionEndItem, false);
+					}
+					else if ( bDoesItemHaveChildren && Private_IsItemExpanded( RangeSelectionEndItem ) )
 					{
 						// Collapse the selected item
 						Private_SetItemExpansion(RangeSelectionEndItem, false);
@@ -415,7 +440,12 @@ public:
 					// Right only applies to items with children
 					if ( Private_DoesItemHaveChildren(SelectionIndex) )
 					{
-						if ( !Private_IsItemExpanded(RangeSelectionEndItem) )
+						if( InKeyEvent.GetModifierKeys().IsShiftDown() )
+						{
+							// Expand the selected item and all of it's children
+							Private_OnExpanderArrowShiftClicked(RangeSelectionEndItem, true);
+						}
+						else if ( !Private_IsItemExpanded(RangeSelectionEndItem) )
 						{
 							// Expand the selected item
 							Private_SetItemExpansion(RangeSelectionEndItem, true);
@@ -779,7 +809,7 @@ public:
 		if (Results.bGeneratedPastLastItem && Results.NewScrollOffset > 0)
 		{
 			int32 LastItem = InItemsSource.Num() - 1;
-			int32 CurrentMaxPinnedItems = this->MaxPinnedItems.Get();
+			int32 CurrentMaxPinnedItems = this->GetMaxPinnedItems();
 
 			// Could be different than reported by STableViewBase if some items are collapsed
 			int32 NumPinnedItems = (this->GetNumPinnedItems() < CurrentMaxPinnedItems) ? this->GetNumPinnedItems() : CurrentMaxPinnedItems;
@@ -885,12 +915,6 @@ public:
 	{
 		LinearizedItems.Empty();
 		SListView<ItemType>::RebuildList();
-	}
-
-	void SetStyle(const FTableViewStyle* InStyle)
-	{
-		Style = InStyle;
-		STableViewBase::SetBackgroundBrush( Style != nullptr ? &Style->BackgroundBrush : FStyleDefaults::GetNoBrush() );
 	}
 
 	/**
@@ -1099,9 +1123,6 @@ protected:
 	/** The delegate that is invoked whenever an item in the tree is expanded or collapsed. */
 	FOnExpansionChanged OnExpansionChanged;
 
-	/** Style resource for the tree */
-	const FTableViewStyle* Style;
-
 private:		
 	/** Pointer to the source data that we are observing */
 	TUniquePtr<UE::Slate::ItemsSource::IItemsSource<ItemType>> TreeViewSource;
@@ -1116,5 +1137,19 @@ private:
 	bool bHighlightParentNodesForSelection = false;
 
 	/** true if we want to show the hierarchy of items pinned at the top */
-	TAttribute<bool> bShouldStackHierarchyHeaders = false;
+	SWidget::TSlateAttribute<bool> bShouldStackHierarchyHeaders;
 };
+
+template<typename ItemType>
+inline void STreeView<ItemType>::PrivateRegisterAttributes(FSlateAttributeInitializer& AttributeInitializer)
+{
+	struct FInvalidation
+	{
+		static void RequestLayoutRefresh(SWidget& OwningWidget)
+		{
+			static_cast<STreeView<ItemType>&>(OwningWidget).RequestLayoutRefresh();
+		}
+	};
+	SLATE_ADD_MEMBER_ATTRIBUTE_DEFINITION(AttributeInitializer, bShouldStackHierarchyHeaders, EInvalidateWidgetReason::Layout)
+		.OnValueChanged(FSlateAttributeDescriptor::FAttributeValueChangedDelegate::CreateStatic(FInvalidation::RequestLayoutRefresh));
+}

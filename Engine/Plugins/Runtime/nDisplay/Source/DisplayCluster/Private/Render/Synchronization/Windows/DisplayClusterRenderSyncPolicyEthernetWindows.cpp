@@ -32,38 +32,8 @@ static TAutoConsoleVariable<int32> CVarLogDwmStats(
 
 void PrintDwmStats(uint32 FrameNum);
 
-// Common objects
-namespace DisplayClusterRenderSyncPolicyEthernet_Data_Windows
+bool FDisplayClusterRenderSyncPolicyEthernet::SynchronizeClusterRendering(FRHIViewport* ViewportRHI, int32& InOutSyncInterval)
 {
-	FRHIViewport*   Viewport  = nullptr;
-	IDXGISwapChain* SwapChain = nullptr;
-}
-
-
-bool FDisplayClusterRenderSyncPolicyEthernet::SynchronizeClusterRendering(int32& InOutSyncInterval)
-{
-	using namespace DisplayClusterRenderSyncPolicyEthernet_Data_Windows;
-
-	if(!(GEngine && GEngine->GameViewport && GEngine->GameViewport->Viewport))
-	{
-		UE_LOG(LogDisplayClusterRenderSync, Error, TEXT("nDisplay SYNC: nullptr found"));
-		return true;
-	}
-
-	Viewport = GEngine->GameViewport->Viewport->GetViewportRHI().GetReference();
-	if (!Viewport)
-	{
-		UE_LOG(LogDisplayClusterRenderSync, Error, TEXT("nDisplay SYNC: Couldn't get FRHIViewport."));
-		return true;
-	}
-
-	SwapChain = static_cast<IDXGISwapChain*>(Viewport->GetNativeSwapChain());
-	if (!SwapChain)
-	{
-		UE_LOG(LogDisplayClusterRenderSync, Error, TEXT("nDisplay SYNC: Couldn't get IDXGISwapChain"));
-		return true;
-	}
-
 	bool bNeedEnginePresent = false;
 
 	{
@@ -72,7 +42,7 @@ bool FDisplayClusterRenderSyncPolicyEthernet::SynchronizeClusterRendering(int32&
 		if (bSimpleSync)
 		{
 			// Wait unless the frame is rendered
-			WaitForFrameCompletion();
+			WaitForFrameCompletion(ViewportRHI);
 			// Barrier sync only
 			SyncOnBarrier();
 			// Let the engine present this frame
@@ -81,7 +51,7 @@ bool FDisplayClusterRenderSyncPolicyEthernet::SynchronizeClusterRendering(int32&
 		else
 		{
 			// Run advanced synchronization procedure
-			Procedure_SynchronizePresent();
+			Procedure_SynchronizePresent(ViewportRHI);
 			// No need to present frame, we already did that
 			bNeedEnginePresent = false;
 		}
@@ -98,13 +68,13 @@ bool FDisplayClusterRenderSyncPolicyEthernet::SynchronizeClusterRendering(int32&
 	return bNeedEnginePresent;
 }
 
-void FDisplayClusterRenderSyncPolicyEthernet::Procedure_SynchronizePresent()
+void FDisplayClusterRenderSyncPolicyEthernet::Procedure_SynchronizePresent(FRHIViewport* ViewportRHI)
 {
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(nDisplay SYNC: Init);
 
 		// Initialize some internals before start sync procedure for current frame
-		Step_InitializeFrameSynchronization();
+		Step_InitializeFrameSynchronization(ViewportRHI);
 	}
 
 	{
@@ -113,7 +83,7 @@ void FDisplayClusterRenderSyncPolicyEthernet::Procedure_SynchronizePresent()
 		// Wait for all render commands to be completed. We don't want the Present() function
 		// to be queued with an undefined waiting time. When a frame is rendered already,
 		// the behavior of Present() depends on the frame latency and back buffers amount only.
-		Step_WaitForFrameCompletion();
+		Step_WaitForFrameCompletion(ViewportRHI);
 	}
 
 	{
@@ -132,7 +102,7 @@ void FDisplayClusterRenderSyncPolicyEthernet::Procedure_SynchronizePresent()
 		// the following:
 		// 1. With TCP protocol used for cluster barriers, it's not possible to free the nodes with
 		//    a broadcast packet. Because of serial networking, the cluster nodes leave the barrier
-		//    ony by one in serial manner. The duration between first nad last nodes left can be up
+		//    ony by one in serial manner. The duration between first and last nodes left can be up
 		//    to several hundred microseconds. More nodes in a cluster, the bigger duration would be.
 		// 2. The duration between the moments [a socket got a message to leave cluster barrier] and
 		//    [the barrier awaiting thread got CPU resource from OS task scheduler and has started
@@ -181,7 +151,7 @@ void FDisplayClusterRenderSyncPolicyEthernet::Procedure_SynchronizePresent()
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(nDisplay SYNC: sync present);
 		// Regardless of where we are, it's safe to present a frame now.
-		Step_Present();
+		Step_Present(ViewportRHI);
 	}
 
 	{
@@ -191,36 +161,36 @@ void FDisplayClusterRenderSyncPolicyEthernet::Procedure_SynchronizePresent()
 	}
 }
 
-void FDisplayClusterRenderSyncPolicyEthernet::Step_InitializeFrameSynchronization()
+void FDisplayClusterRenderSyncPolicyEthernet::Step_InitializeFrameSynchronization(FRHIViewport* ViewportRHI)
 {
 	// Reset to default
 	SyncIntervalToUse = 1;
 
 	if (!bInternalsInitialized)
 	{
-		VBlankBasis = GetVBlankTimestamp();
+		VBlankBasis = GetVBlankTimestamp(ViewportRHI);
 		RefreshPeriod = GetRefreshPeriod();
 
-		UE_LOG(LogDisplayClusterRenderSync, Log, TEXT("nDisplay SYNC: Refresh period:      %lf (custom=%d)"), RefreshPeriod, bUseCustomRefreshRate ? 1 : 0);
-		UE_LOG(LogDisplayClusterRenderSync, Log, TEXT("nDisplay SYNC: VBlank basis:        %lf"), VBlankBasis);
-		UE_LOG(LogDisplayClusterRenderSync, Log, TEXT("nDisplay SYNC: VBlank FE threshold: %lf"), VBlankFrontEdgeThreshold);
-		UE_LOG(LogDisplayClusterRenderSync, Log, TEXT("nDisplay SYNC: VBlank BE threshold: %lf"), VBlankBackEdgeThreshold);
-		UE_LOG(LogDisplayClusterRenderSync, Log, TEXT("nDisplay SYNC: VBlank sleep mult:   %lf"), VBlankThresholdSleepMultiplier);
-		UE_LOG(LogDisplayClusterRenderSync, Log, TEXT("nDisplay SYNC: VBlank sleep:        %lf"), VBlankFrontEdgeThreshold * VBlankThresholdSleepMultiplier);
+		UE_LOGF(LogDisplayClusterRenderSync, Log, "nDisplay SYNC: Refresh period:      %lf (custom=%d)", RefreshPeriod, bUseCustomRefreshRate ? 1 : 0);
+		UE_LOGF(LogDisplayClusterRenderSync, Log, "nDisplay SYNC: VBlank basis:        %lf", VBlankBasis);
+		UE_LOGF(LogDisplayClusterRenderSync, Log, "nDisplay SYNC: VBlank FE threshold: %lf", VBlankFrontEdgeThreshold);
+		UE_LOGF(LogDisplayClusterRenderSync, Log, "nDisplay SYNC: VBlank BE threshold: %lf", VBlankBackEdgeThreshold);
+		UE_LOGF(LogDisplayClusterRenderSync, Log, "nDisplay SYNC: VBlank sleep mult:   %lf", VBlankThresholdSleepMultiplier);
+		UE_LOGF(LogDisplayClusterRenderSync, Log, "nDisplay SYNC: VBlank sleep:        %lf", VBlankFrontEdgeThreshold * VBlankThresholdSleepMultiplier);
 
 		const int32 SamplesNum = 10;
 		double Samples[SamplesNum] = { 0.f };
 
 		for (int32 SampleIdx = 0; SampleIdx < SamplesNum; ++SampleIdx)
 		{
-			Samples[SampleIdx] = GetVBlankTimestamp();
-			UE_LOG(LogDisplayClusterRenderSync, Log, TEXT("nDisplay SYNC: VBlank Sample #%2d: %lf"), SampleIdx, Samples[SampleIdx]);
+			Samples[SampleIdx] = GetVBlankTimestamp(ViewportRHI);
+			UE_LOGF(LogDisplayClusterRenderSync, Log, "nDisplay SYNC: VBlank Sample #%2d: %lf", SampleIdx, Samples[SampleIdx]);
 		}
 
 		for (int32 SampleIdx = 1; SampleIdx < SamplesNum; ++SampleIdx)
 		{
 			double Diff = Samples[SampleIdx] - Samples[SampleIdx - 1];
-			UE_LOG(LogDisplayClusterRenderSync, Log, TEXT("nDisplay SYNC: Frame time #%2d: %lfsec == %lffps"), SampleIdx, Diff, 1 / Diff);
+			UE_LOGF(LogDisplayClusterRenderSync, Log, "nDisplay SYNC: Frame time #%2d: %lfsec == %lffps", SampleIdx, Diff, 1 / Diff);
 		}
 
 		// Rise the thread priority if requested
@@ -233,9 +203,9 @@ void FDisplayClusterRenderSyncPolicyEthernet::Step_InitializeFrameSynchronizatio
 	}
 }
 
-void FDisplayClusterRenderSyncPolicyEthernet::Step_WaitForFrameCompletion()
+void FDisplayClusterRenderSyncPolicyEthernet::Step_WaitForFrameCompletion(FRHIViewport* ViewportRHI)
 {
-	WaitForFrameCompletion();
+	WaitForFrameCompletion(ViewportRHI);
 }
 
 void FDisplayClusterRenderSyncPolicyEthernet::Step_WaitForEthernetBarrierSignal_1()
@@ -262,7 +232,7 @@ void FDisplayClusterRenderSyncPolicyEthernet::Step_SkipPresentationOnClosestVBla
 	if (TimeLeftToVBlank < VBlankFrontEdgeThreshold || TimePassedAfterVBlank < VBlankBackEdgeThreshold)
 	{
 		const double SleepTime = VBlankFrontEdgeThreshold * VBlankThresholdSleepMultiplier;
-		UE_LOG(LogDisplayClusterRenderSync, Verbose, TEXT("nDisplay SYNC: Skipping VBlank, sleeping for %f seconds"), SleepTime);
+		UE_LOGF(LogDisplayClusterRenderSync, Verbose, "nDisplay SYNC: Skipping VBlank, sleeping for %f seconds", SleepTime);
 		FPlatformProcess::Sleep(SleepTime);
 	}
 	SA = FPlatformTime::Seconds();
@@ -275,19 +245,19 @@ void FDisplayClusterRenderSyncPolicyEthernet::Step_WaitForEthernetBarrierSignal_
 	B2A = FPlatformTime::Seconds();
 }
 
-void FDisplayClusterRenderSyncPolicyEthernet::Step_Present()
+void FDisplayClusterRenderSyncPolicyEthernet::Step_Present(FRHIViewport* ViewportRHI)
 {
-	using namespace DisplayClusterRenderSyncPolicyEthernet_Data_Windows;
-
 	// If we need to update the VBlank basis, we have to wait for a VBlank and store the time. We don't want
 	// to miss a frame presentation so we present it with swap interval 0 right after VBlank signal.
 	SyncIntervalToUse = 1;
 	if (VBlankBasisUpdate && (B2A - VBlankBasis) > VBlankBasisUpdatePeriod)
 	{
-		VBlankBasis = GetVBlankTimestamp();
-		UE_LOG(LogDisplayClusterRenderSync, Log, TEXT("nDisplay SYNC: - VBlank basis update. New timestamp: %lf"), VBlankBasis);
+		VBlankBasis = GetVBlankTimestamp(ViewportRHI);
+		UE_LOGF(LogDisplayClusterRenderSync, Log, "nDisplay SYNC: - VBlank basis update. New timestamp: %lf", VBlankBasis);
 		SyncIntervalToUse = 0;
 	}
+
+	IDXGISwapChain* SwapChain = static_cast<IDXGISwapChain*>(ViewportRHI->GetNativeSwapChain());
 
 	PB = FPlatformTime::Seconds();
 	SwapChain->Present(SyncIntervalToUse, 0);
@@ -296,7 +266,7 @@ void FDisplayClusterRenderSyncPolicyEthernet::Step_Present()
 
 void FDisplayClusterRenderSyncPolicyEthernet::Step_FinalizeFrameSynchronization()
 {
-	UE_LOG(LogDisplayClusterRenderSync, Verbose, TEXT("nDisplay SYNC: - %d:%lf:%lf:%lf:%lf:%lf:%lf:%lf:%lf:%lf"), FrameCounter, B1B, B1A, TToB, SB, SA, B2B, B2A, PB, PA);
+	UE_LOGF(LogDisplayClusterRenderSync, Verbose, "nDisplay SYNC: - %d:%lf:%lf:%lf:%lf:%lf:%lf:%lf:%lf:%lf", FrameCounter, B1B, B1A, TToB, SB, SA, B2B, B2A, PB, PA);
 
 	const bool LogDwmStats = (CVarLogDwmStats.GetValueOnRenderThread() != 0);
 	if (LogDwmStats)
@@ -305,9 +275,9 @@ void FDisplayClusterRenderSyncPolicyEthernet::Step_FinalizeFrameSynchronization(
 	}
 }
 
-double FDisplayClusterRenderSyncPolicyEthernet::GetVBlankTimestamp()
+double FDisplayClusterRenderSyncPolicyEthernet::GetVBlankTimestamp(FRHIViewport* ViewportRHI)
 {
-	WaitForVBlank();
+	WaitForVBlank(ViewportRHI);
 
 	return FPlatformTime::Seconds();
 }
@@ -339,27 +309,27 @@ void PrintDwmStats(uint32 FrameNum)
 	TimingInfo.cbSize = sizeof(DWM_TIMING_INFO);
 	::DwmGetCompositionTimingInfo(nullptr, &TimingInfo);
 
-	UE_LOG(LogDisplayClusterRenderSync, Log, TEXT("nDisplay SYNC: DWM(%d) ----------------------- DWM START"), FrameNum);
-	UE_LOG(LogDisplayClusterRenderSync, Log, TEXT("nDisplay SYNC: DWM(%d) cRefresh:               %llu"), FrameNum, TimingInfo.cRefresh);
-	UE_LOG(LogDisplayClusterRenderSync, Log, TEXT("nDisplay SYNC: DWM(%d) cDXRefresh:             %u"), FrameNum, TimingInfo.cDXRefresh);
-	UE_LOG(LogDisplayClusterRenderSync, Log, TEXT("nDisplay SYNC: DWM(%d) qpcRefreshPeriod:       %lf"), FrameNum, FPlatformTime::ToSeconds(TimingInfo.qpcRefreshPeriod));
-	UE_LOG(LogDisplayClusterRenderSync, Log, TEXT("nDisplay SYNC: DWM(%d) qpcVBlank:              %lf"), FrameNum, FPlatformTime::ToSeconds(TimingInfo.qpcVBlank));
-	UE_LOG(LogDisplayClusterRenderSync, Log, TEXT("nDisplay SYNC: DWM(%d) cFrame:                 %llu"), FrameNum, TimingInfo.cFrame);
-	UE_LOG(LogDisplayClusterRenderSync, Log, TEXT("nDisplay SYNC: DWM(%d) cDXPresent:             %u"), FrameNum, TimingInfo.cDXPresent);
-	UE_LOG(LogDisplayClusterRenderSync, Log, TEXT("nDisplay SYNC: DWM(%d) cRefreshFrame:          %llu"), FrameNum, TimingInfo.cRefreshFrame);
-	UE_LOG(LogDisplayClusterRenderSync, Log, TEXT("nDisplay SYNC: DWM(%d) cDXRefreshConfirmed:    %llu"), FrameNum, TimingInfo.cDXRefreshConfirmed);
-	UE_LOG(LogDisplayClusterRenderSync, Log, TEXT("nDisplay SYNC: DWM(%d) cFramesLate:            %llu"), FrameNum, TimingInfo.cFramesLate);
-	UE_LOG(LogDisplayClusterRenderSync, Log, TEXT("nDisplay SYNC: DWM(%d) cFramesOutstanding:     %u"), FrameNum, TimingInfo.cFramesOutstanding);
-	UE_LOG(LogDisplayClusterRenderSync, Log, TEXT("nDisplay SYNC: DWM(%d) cFrameDisplayed:        %llu"), FrameNum, TimingInfo.cFrameDisplayed);
-	UE_LOG(LogDisplayClusterRenderSync, Log, TEXT("nDisplay SYNC: DWM(%d) cRefreshFrameDisplayed: %llu"), FrameNum, TimingInfo.cRefreshFrameDisplayed);
-	UE_LOG(LogDisplayClusterRenderSync, Log, TEXT("nDisplay SYNC: DWM(%d) cFrameComplete:         %llu"), FrameNum, TimingInfo.cFrameComplete);
-	UE_LOG(LogDisplayClusterRenderSync, Log, TEXT("nDisplay SYNC: DWM(%d) qpcFrameComplete:       %lf"), FrameNum, FPlatformTime::ToSeconds(TimingInfo.qpcFrameComplete));
-	UE_LOG(LogDisplayClusterRenderSync, Log, TEXT("nDisplay SYNC: DWM(%d) cFramePending:          %llu"), FrameNum, TimingInfo.cFramePending);
-	UE_LOG(LogDisplayClusterRenderSync, Log, TEXT("nDisplay SYNC: DWM(%d) qpcFramePending:        %lf"), FrameNum, FPlatformTime::ToSeconds(TimingInfo.qpcFramePending));
-	UE_LOG(LogDisplayClusterRenderSync, Log, TEXT("nDisplay SYNC: DWM(%d) cFramesDisplayed:       %llu"), FrameNum, TimingInfo.cFramesDisplayed);
-	UE_LOG(LogDisplayClusterRenderSync, Log, TEXT("nDisplay SYNC: DWM(%d) cFramesComplete:        %llu"), FrameNum, TimingInfo.cFramesComplete);
-	UE_LOG(LogDisplayClusterRenderSync, Log, TEXT("nDisplay SYNC: DWM(%d) cFramesPending:         %llu"), FrameNum, TimingInfo.cFramesPending);
-	UE_LOG(LogDisplayClusterRenderSync, Log, TEXT("nDisplay SYNC: DWM(%d) cFramesDropped:         %llu"), FrameNum, TimingInfo.cFramesDropped);
-	UE_LOG(LogDisplayClusterRenderSync, Log, TEXT("nDisplay SYNC: DWM(%d) cFramesMissed:          %llu"), FrameNum, TimingInfo.cFramesMissed);
-	UE_LOG(LogDisplayClusterRenderSync, Log, TEXT("nDisplay SYNC: DWM(%d) ----------------------- DWM END"), FrameNum);
+	UE_LOGF(LogDisplayClusterRenderSync, Log, "nDisplay SYNC: DWM(%d) ----------------------- DWM START", FrameNum);
+	UE_LOGF(LogDisplayClusterRenderSync, Log, "nDisplay SYNC: DWM(%d) cRefresh:               %llu", FrameNum, TimingInfo.cRefresh);
+	UE_LOGF(LogDisplayClusterRenderSync, Log, "nDisplay SYNC: DWM(%d) cDXRefresh:             %u", FrameNum, TimingInfo.cDXRefresh);
+	UE_LOGF(LogDisplayClusterRenderSync, Log, "nDisplay SYNC: DWM(%d) qpcRefreshPeriod:       %lf", FrameNum, FPlatformTime::ToSeconds(TimingInfo.qpcRefreshPeriod));
+	UE_LOGF(LogDisplayClusterRenderSync, Log, "nDisplay SYNC: DWM(%d) qpcVBlank:              %lf", FrameNum, FPlatformTime::ToSeconds(TimingInfo.qpcVBlank));
+	UE_LOGF(LogDisplayClusterRenderSync, Log, "nDisplay SYNC: DWM(%d) cFrame:                 %llu", FrameNum, TimingInfo.cFrame);
+	UE_LOGF(LogDisplayClusterRenderSync, Log, "nDisplay SYNC: DWM(%d) cDXPresent:             %u", FrameNum, TimingInfo.cDXPresent);
+	UE_LOGF(LogDisplayClusterRenderSync, Log, "nDisplay SYNC: DWM(%d) cRefreshFrame:          %llu", FrameNum, TimingInfo.cRefreshFrame);
+	UE_LOGF(LogDisplayClusterRenderSync, Log, "nDisplay SYNC: DWM(%d) cDXRefreshConfirmed:    %u", FrameNum, TimingInfo.cDXRefreshConfirmed);
+	UE_LOGF(LogDisplayClusterRenderSync, Log, "nDisplay SYNC: DWM(%d) cFramesLate:            %llu", FrameNum, TimingInfo.cFramesLate);
+	UE_LOGF(LogDisplayClusterRenderSync, Log, "nDisplay SYNC: DWM(%d) cFramesOutstanding:     %u", FrameNum, TimingInfo.cFramesOutstanding);
+	UE_LOGF(LogDisplayClusterRenderSync, Log, "nDisplay SYNC: DWM(%d) cFrameDisplayed:        %llu", FrameNum, TimingInfo.cFrameDisplayed);
+	UE_LOGF(LogDisplayClusterRenderSync, Log, "nDisplay SYNC: DWM(%d) cRefreshFrameDisplayed: %llu", FrameNum, TimingInfo.cRefreshFrameDisplayed);
+	UE_LOGF(LogDisplayClusterRenderSync, Log, "nDisplay SYNC: DWM(%d) cFrameComplete:         %llu", FrameNum, TimingInfo.cFrameComplete);
+	UE_LOGF(LogDisplayClusterRenderSync, Log, "nDisplay SYNC: DWM(%d) qpcFrameComplete:       %lf", FrameNum, FPlatformTime::ToSeconds(TimingInfo.qpcFrameComplete));
+	UE_LOGF(LogDisplayClusterRenderSync, Log, "nDisplay SYNC: DWM(%d) cFramePending:          %llu", FrameNum, TimingInfo.cFramePending);
+	UE_LOGF(LogDisplayClusterRenderSync, Log, "nDisplay SYNC: DWM(%d) qpcFramePending:        %lf", FrameNum, FPlatformTime::ToSeconds(TimingInfo.qpcFramePending));
+	UE_LOGF(LogDisplayClusterRenderSync, Log, "nDisplay SYNC: DWM(%d) cFramesDisplayed:       %llu", FrameNum, TimingInfo.cFramesDisplayed);
+	UE_LOGF(LogDisplayClusterRenderSync, Log, "nDisplay SYNC: DWM(%d) cFramesComplete:        %llu", FrameNum, TimingInfo.cFramesComplete);
+	UE_LOGF(LogDisplayClusterRenderSync, Log, "nDisplay SYNC: DWM(%d) cFramesPending:         %llu", FrameNum, TimingInfo.cFramesPending);
+	UE_LOGF(LogDisplayClusterRenderSync, Log, "nDisplay SYNC: DWM(%d) cFramesDropped:         %llu", FrameNum, TimingInfo.cFramesDropped);
+	UE_LOGF(LogDisplayClusterRenderSync, Log, "nDisplay SYNC: DWM(%d) cFramesMissed:          %llu", FrameNum, TimingInfo.cFramesMissed);
+	UE_LOGF(LogDisplayClusterRenderSync, Log, "nDisplay SYNC: DWM(%d) ----------------------- DWM END", FrameNum);
 }

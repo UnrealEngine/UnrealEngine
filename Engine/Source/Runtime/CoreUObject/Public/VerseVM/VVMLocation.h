@@ -13,6 +13,7 @@ namespace Verse
 struct FAllocationContext;
 struct VUniqueString;
 
+/** The line number associated with a Verse VM opcode. Line numbers start at one. */
 struct FLocation
 {
 	FLocation() = default;

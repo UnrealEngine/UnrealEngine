@@ -227,9 +227,8 @@ FSamplerStateRHIRef FD3D12DynamicRHI::RHICreateSamplerState(const FSamplerStateI
 
 static void LogSamplerStateWarning(const FSamplerStateInitializerRHI& Initializer)
 {
-	UE_LOG(LogD3D12RHI, Warning,
-		TEXT("New SamplerState would exceed cache limit: FSamplerStateInitializerRHI(Filter: %d, AddressU: %d, AddressV: %d, AddressW: %d, MipBias: %f, MinMipLevel: %f, MaxMipLevel: %f, MaxAnisotropy: %d, BorderColor: %d, SamplerComparisonFunction: %d).")
-		TEXT("An unreferenced SamplerState will be replaced. Try reducing r.ViewTextureMipBias.Quantization and reloading your project to reduce the number of unique samplers when Dynamic Resoluton is active."),
+	UE_LOGF(LogD3D12RHI, Warning,
+		"New SamplerState would exceed cache limit: FSamplerStateInitializerRHI(Filter: %d, AddressU: %d, AddressV: %d, AddressW: %d, MipBias: %f, MinMipLevel: %f, MaxMipLevel: %f, MaxAnisotropy: %d, BorderColor: %d, SamplerComparisonFunction: %d)." "An unreferenced SamplerState will be replaced. Try reducing r.ViewTextureMipBias.Quantization and reloading your project to reduce the number of unique samplers when Dynamic Resoluton is active.",
 		Initializer.Filter.GetIntValue(),
 		Initializer.AddressU.GetIntValue(),
 		Initializer.AddressV.GetIntValue(),
@@ -653,8 +652,7 @@ uint64 FD3D12DynamicRHI::RHIComputePrecachePSOHash(const FGraphicsPipelineStateI
 bool FD3D12DynamicRHI::RHIMatchPrecachePSOInitializers(const FGraphicsPipelineStateInitializer& LHS, const FGraphicsPipelineStateInitializer& RHS)
 {
 	// first check non pointer objects
-	if (LHS.ImmutableSamplerState != RHS.ImmutableSamplerState ||
-		LHS.PrimitiveType != RHS.PrimitiveType ||
+	if (LHS.PrimitiveType != RHS.PrimitiveType ||
 		LHS.bDepthBounds != RHS.bDepthBounds ||
 		LHS.MultiViewCount != RHS.MultiViewCount ||
 		LHS.ShadingRate != RHS.ShadingRate ||
@@ -729,7 +727,7 @@ FGraphicsPipelineStateRHIRef FD3D12DynamicRHI::RHICreateGraphicsPipelineState(co
 
 	if (!RootSignature || !RootSignature->GetRootSignature())
 	{
-		UE_LOG(LogD3D12RHI, Error, TEXT("Unexpected null root signature at graphics pipeline creation time"));
+		UE_LOGF(LogD3D12RHI, Error, "Unexpected null root signature at graphics pipeline creation time");
 		return nullptr;
 	}
 
@@ -776,7 +774,7 @@ TRefCountPtr<FRHIComputePipelineState> FD3D12DynamicRHI::RHICreateComputePipelin
 
 	if (!RootSignature || !RootSignature->GetRootSignature())
 	{
-		UE_LOG(LogD3D12RHI, Error, TEXT("Unexpected null root signature at compute pipeline creation time (shader hash %s)"), *ComputeShader->GetHash().ToString());
+		UE_LOGF(LogD3D12RHI, Error, "Unexpected null root signature at compute pipeline creation time (shader hash %ls)", *ComputeShader->GetHash().ToString());
 		return nullptr;
 	}
 

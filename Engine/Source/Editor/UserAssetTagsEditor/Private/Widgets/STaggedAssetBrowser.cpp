@@ -2,6 +2,7 @@
 
 #include "Widgets/STaggedAssetBrowser.h"
 
+#include "SAssetPicker.h"
 #include "UserAssetTagEditorUtilities.h"
 #include "UserAssetTagsEditorModule.h"
 #include "ContentBrowserMenuContexts.h"
@@ -45,6 +46,9 @@ void STaggedAssetBrowser::Construct(const FArguments& InArgs, const UTaggedAsset
 	OnAssetsActivatedDelegate = InArgs._OnAssetsActivated;
 	OnGetExtraFrontendFiltersDelegate = InArgs._OnGetExtraFrontendFilters;
 	OnExtendAddFilterMenuDelegate = InArgs._OnExtendAddFilterMenu;
+	OnOverrideAssetPickerConfigDelegate = InArgs._OnOverrideAssetPickerConfig;
+	OnActiveSectionChangedDelegate = InArgs._OnActiveSectionChanged;
+	OnPrimaryFilterSelectionChangedDelegate = InArgs._OnPrimaryFilterSelectionChanged;
 	InterfaceOverrideProfiles = InArgs._InterfaceOverrideProfiles;
 	OnGenerateAssetTooltipWidgetDelegate = InArgs._OnGenerateAssetTooltipWidget;
 	OnIsAssetValidForCustomToolTipDelegate = InArgs._OnIsAssetValidForCustomToolTip;
@@ -54,7 +58,7 @@ void STaggedAssetBrowser::Construct(const FArguments& InArgs, const UTaggedAsset
 	CheckValidSetup();
 	
 	InitializeValues();
-	
+
 	ChildSlot
 	[
 		SNew(SBorder)
@@ -68,21 +72,7 @@ void STaggedAssetBrowser::Construct(const FArguments& InArgs, const UTaggedAsset
 				SNew(SHorizontalBox)
 				+ SHorizontalBox::Slot().Expose(SectionsSlot)
 				.AutoWidth()
-				+ SHorizontalBox::Slot()
-				[
-					SNew(SSplitter)
-					.Orientation(Orient_Horizontal)
-					.PhysicalSplitterHandleSize(2.f)
-					+ SSplitter::Slot().Expose(PrimaryFiltersSlot)
-						.Value(this, &STaggedAssetBrowser::OnGetPrimaryFiltersSlotSizeValue)
-						.MinSize(this, &STaggedAssetBrowser::OnGetPrimaryFiltersSlotMinSize)
-						.OnSlotResized(this, &STaggedAssetBrowser::OnPrimaryFiltersSlotResized)
-					+ SSplitter::Slot().Expose(AssetBrowserContentSlot)
-						.Value(0.6f)
-					+ SSplitter::Slot().Expose(CustomTabsSlot)
-						.Value(0.25f)
-						.MinSize(100.f)
-				]
+				+ SHorizontalBox::Slot().Expose(AssetBrowserAreaSplitterSlot)
 			]
 			+ SVerticalBox::Slot()
 			.AutoHeight()
@@ -98,10 +88,15 @@ void STaggedAssetBrowser::Construct(const FArguments& InArgs, const UTaggedAsset
 	];
 
 	bSuppressSaveAndLoad = true;
+	PopulateAssetBrowserSplitterSlot();
 	PopulateAssetBrowserContentSlot();
 	PopulateSectionsSlot();
 	PopulatePrimaryFiltersSlot();
-	PopulateCustomTabsSlot();
+
+	if (NeedsCustomTabArea())
+	{
+		PopulateCustomTabsSlot();
+	}
 
 	if(InArgs._AdditionalBottomWidget.IsValid())
 	{
@@ -123,7 +118,10 @@ STaggedAssetBrowser::STaggedAssetBrowser()
 STaggedAssetBrowser::~STaggedAssetBrowser()
 {
 	SaveSettings();
-	UTaggedAssetBrowserConfig::Get()->OnPropertyChanged().RemoveAll(this);
+	if (UTaggedAssetBrowserConfig::HasInstance())
+	{
+		UTaggedAssetBrowserConfig::Get()->OnPropertyChanged().RemoveAll(this);
+	}
 }
 
 TArray<UClass*> STaggedAssetBrowser::GetDisplayedAssetTypes() const
@@ -134,6 +132,11 @@ TArray<UClass*> STaggedAssetBrowser::GetDisplayedAssetTypes() const
 TAttribute<const FMainMRUFavoritesList*> STaggedAssetBrowser::GetFavoritesListAttribute() const
 {
 	return RecentAndFavoritesList;
+}
+
+TSharedPtr<SAssetPicker> STaggedAssetBrowser::GetAssetPicker() const
+{
+	return AssetBrowserContent.IsValid() ? AssetBrowserContent->GetAssetPicker() : nullptr;
 }
 
 void STaggedAssetBrowser::InitializeValues()
@@ -192,28 +195,117 @@ void STaggedAssetBrowser::ApplyFilterExtensions()
 {
 	if(TaggedBrowserProfileName.IsSet() && TaggedBrowserProfileName->IsValid())
 	{
-		TMap<FName, UHierarchySection*> NewSectionMap;
+		TMap<FName, const UHierarchySection*> MergeAllowedSectionMap;
+		TMap<FName, const UHierarchySection*> MergeDisabledSectionMap;
+
+		// Build a map of sections already present in the base config so we can merge into them
+		TStrongObjectPtr<const UTaggedAssetBrowserConfiguration> Config = Configuration.Pin();
+		bool bMergeExtensions = Config && Config->StandaloneData.bMergeExtensionsPerSection;
+		if (bMergeExtensions)
+		{
+			for (const UHierarchySection* ExistingSection : FilterHierarchyRoot->GetSectionData())
+			{
+				const UTaggedAssetBrowserSection* TaggedAssetBrowserSection = Cast<UTaggedAssetBrowserSection>(ExistingSection);
+				if (TaggedAssetBrowserSection && TaggedAssetBrowserSection->bAllowSectionMerge)
+				{
+					MergeAllowedSectionMap.Add(ExistingSection->GetSectionName(), ExistingSection);
+				}
+				else
+				{
+					MergeDisabledSectionMap.Add(ExistingSection->GetSectionName(), ExistingSection);
+				}
+			}
+		}
+
 		for(const UTaggedAssetBrowserConfiguration* ExtensionConfigurationAsset : GetExtensionAssets())
 		{
 			for(const UHierarchySection* Section : ExtensionConfigurationAsset->FilterRoot->GetSectionData())
 			{
-				UHierarchySection* CopiedSection = Cast<UHierarchySection>(StaticDuplicateObject(Section, FilterHierarchyRoot.Get()));
-				FilterHierarchyRoot->GetSectionDataMutable().Add(CopiedSection);
-				NewSectionMap.Add(CopiedSection->GetSectionName(), CopiedSection);
+				const FName SectionName = Section->GetSectionName();
+				if(!MergeAllowedSectionMap.Contains(SectionName) || !bMergeExtensions)
+				{
+					// No matching section in the base config — add a new one
+					UHierarchySection* CopiedSection = Cast<UHierarchySection>(StaticDuplicateObject(Section, FilterHierarchyRoot.Get()));
+					FilterHierarchyRoot->GetSectionDataMutable().Add(CopiedSection);
+
+					const UTaggedAssetBrowserSection* TaggedAssetBrowserSection = Cast<UTaggedAssetBrowserSection>(CopiedSection);
+					if (TaggedAssetBrowserSection && TaggedAssetBrowserSection->bAllowSectionMerge)
+					{
+						MergeAllowedSectionMap.Add(CopiedSection->GetSectionName(), CopiedSection);
+					}
+					else
+					{
+						MergeDisabledSectionMap.Add(CopiedSection->GetSectionName(), CopiedSection);
+					}
+				}
+				else
+				{
+					// Do nothing. If the section already exists, we will add the elements to it below
+				}
 			}
-			
+
 			// We copy over the children and append them to the root
 			for(const UHierarchyElement* Element : ExtensionConfigurationAsset->FilterRoot->GetChildren())
 			{
-				UHierarchyElement* CopiedItem = FilterHierarchyRoot->CopyAndAddItemAsChild(*Element);
+				// Manually insert into appropriate location 
+				UHierarchyElement* NewChild = Cast<UHierarchyElement>(StaticDuplicateObject(Element, FilterHierarchyRoot.Get()));
+				if (NewChild->GetPersistentIdentity() != Element->GetPersistentIdentity())
+				{
+					check(false);
+				}
+
+				bool bFilterInserted = false;
+				if (const UTaggedAssetBrowserFilterBase* Filter = Cast<UTaggedAssetBrowserFilterBase>(Element))
+				{
+					auto IsInsertTargetFilter = [FilterName = Filter->ExtensionData.InsertFilterName](const UHierarchyElement* ExistingElement)
+					{
+						if (const UTaggedAssetBrowserFilterBase* ExistingFilter = Cast<UTaggedAssetBrowserFilterBase>(ExistingElement))
+						{
+							return ExistingFilter->ToString() == FilterName.ToString();
+						}
+
+						return false;
+					};
+
+					if (bMergeExtensions 
+						&& Filter->ExtensionData.MergeBehavior == ETaggedAssetBrowserFilterMergeBehavior::Insert
+						&& !Filter->ExtensionData.InsertFilterName.IsNone())
+					{
+						int32 InsertIndex = FilterHierarchyRoot->GetChildrenMutable().IndexOfByPredicate(IsInsertTargetFilter);
+
+						if (InsertIndex != INDEX_NONE)
+						{
+							if (Filter->ExtensionData.InsertBehavior == ETaggedAssetBrowserFilterInsertBehavior::After)
+							{
+								InsertIndex++;
+							}
+						}
+						else
+						{
+							InsertIndex = FilterHierarchyRoot->GetChildrenMutable().Num();
+						}
+
+						FilterHierarchyRoot->GetChildrenMutable().Insert(NewChild, InsertIndex);
+						bFilterInserted = true;
+					}
+				}
+
+				if (!bFilterInserted)
+				{
+					FilterHierarchyRoot->GetChildrenMutable().Add(NewChild);
+				}
 
 				// We also need to fix up section associations
-				FDataHierarchyElementMetaData_SectionAssociation* SectionAssociation = CopiedItem->FindMetaDataOfType<FDataHierarchyElementMetaData_SectionAssociation>();
+				FDataHierarchyElementMetaData_SectionAssociation* SectionAssociation = NewChild->FindMetaDataOfType<FDataHierarchyElementMetaData_SectionAssociation>();
 				if(SectionAssociation && SectionAssociation->Section.IsValid())
 				{
-					if(NewSectionMap.Contains(SectionAssociation->Section->GetSectionName()))
+					if(MergeAllowedSectionMap.Contains(SectionAssociation->Section->GetSectionName()))
 					{
-						SectionAssociation->Section = NewSectionMap[SectionAssociation->Section->GetSectionName()];
+						SectionAssociation->Section = MergeAllowedSectionMap[SectionAssociation->Section->GetSectionName()];
+					}
+					else if (MergeDisabledSectionMap.Contains(SectionAssociation->Section->GetSectionName()))
+					{
+						SectionAssociation->Section = MergeDisabledSectionMap[SectionAssociation->Section->GetSectionName()];
 					}
 					else
 					{
@@ -282,8 +374,6 @@ void STaggedAssetBrowser::InitAssetContextMenu()
 
 void STaggedAssetBrowser::CheckValidSetup() const
 {
-	ensureMsgf(AvailableClasses.Num() >= 1, TEXT("The Tagged Asset Browser has to be supplied at least one available class."));
-
 	if(OnIsAssetValidForCustomToolTipDelegate.IsBound())
 	{
 		ensureMsgf(OnGenerateAssetTooltipWidgetDelegate.IsBound(), TEXT("If IsAssetValidForCustomToolTip is bound, you also have to bind OnGenerateAssetTooltipWidget."));
@@ -403,6 +493,11 @@ bool STaggedAssetBrowser::ShouldFilterAsset(const FAssetData& AssetData) const
 	return false;
 }
 
+bool STaggedAssetBrowser::NeedsCustomTabArea() const
+{
+	return DefaultDetailsTabConfiguration.bUseDefaultDetailsTab || !CustomTabInfos.IsEmpty();
+}
+
 void STaggedAssetBrowser::RefreshBackendFilter() const
 {
 	AssetBrowserContent->SetARFilter(CreateCurrentBackendFilter());
@@ -485,6 +580,40 @@ void STaggedAssetBrowser::PopulatePrimaryFiltersSlot()
 	PrimaryFiltersSlot->AttachWidget(PrimaryFiltersSlotWidget.ToSharedRef());
 }
 
+void STaggedAssetBrowser::PopulateAssetBrowserSplitterSlot()
+{
+	// @TODO: The splitter logic here is duplicated since SSplitter currently doesn't support 
+	// after creation slot modification like horizontal / vertical box do.
+
+	if (NeedsCustomTabArea())
+	{
+		AssetBrowserAreaSplitterSlot->AttachWidget(SNew(SSplitter)
+			.Orientation(Orient_Horizontal)
+			.PhysicalSplitterHandleSize(2.f)
+			+ SSplitter::Slot().Expose(PrimaryFiltersSlot)
+			.Value(this, &STaggedAssetBrowser::OnGetPrimaryFiltersSlotSizeValue)
+			.MinSize(this, &STaggedAssetBrowser::OnGetPrimaryFiltersSlotMinSize)
+			.OnSlotResized(this, &STaggedAssetBrowser::OnPrimaryFiltersSlotResized)
+			+ SSplitter::Slot().Expose(AssetBrowserContentSlot)
+			.Value(0.6f)
+			+ SSplitter::Slot().Expose(CustomTabsSlot)
+			.Value(0.25f)
+			.MinSize(100.f));
+	}
+	else
+	{
+		AssetBrowserAreaSplitterSlot->AttachWidget(SNew(SSplitter)
+			.Orientation(Orient_Horizontal)
+			.PhysicalSplitterHandleSize(2.f)
+			+ SSplitter::Slot().Expose(PrimaryFiltersSlot)
+			.Value(this, &STaggedAssetBrowser::OnGetPrimaryFiltersSlotSizeValue)
+			.MinSize(this, &STaggedAssetBrowser::OnGetPrimaryFiltersSlotMinSize)
+			.OnSlotResized(this, &STaggedAssetBrowser::OnPrimaryFiltersSlotResized)
+			+ SSplitter::Slot().Expose(AssetBrowserContentSlot)
+			.Value(0.85f));
+	}
+}
+
 void STaggedAssetBrowser::PopulateAssetBrowserContentSlot()
 {
 	FAssetPickerConfig Config;
@@ -516,7 +645,9 @@ void STaggedAssetBrowser::PopulateAssetBrowserContentSlot()
 	}
 
 	Config.FilterBarSaveSettingsNameOverride = InterfaceOverrideProfiles.FilterBarSaveName.IsSet() ? InterfaceOverrideProfiles.FilterBarSaveName.GetValue().ToString() : TOptional<FString>();
-	
+
+	OnOverrideAssetPickerConfigDelegate.ExecuteIfBound(Config);
+
 	SAssignNew(AssetBrowserContent, STaggedAssetBrowserContent)
 	.InitialConfig(Config);
 	
@@ -624,7 +755,10 @@ void STaggedAssetBrowser::PopulateCustomTabsSlot()
 			TabSwitcher
 		];
 	
-	CustomTabsSlot->AttachWidget(Widget);
+	if (!CustomTabInfos.IsEmpty())
+	{
+		CustomTabsSlot->AttachWidget(Widget);
+	}
 }
 
 void STaggedAssetBrowser::OnPrimaryFiltersSlotResized(float InSize)
@@ -659,7 +793,7 @@ void STaggedAssetBrowser::InitializeFilters()
 	FTaggedAssetBrowserContext FilterContext;
 	FilterContext.TaggedAssetBrowser = SharedThis(this);
 	FilterContext.OnGetActiveSectionDelegate = FTaggedAssetBrowserContext::FOnGetActiveSection::CreateSP(this, &STaggedAssetBrowser::GetActiveSection);
-	FilterContext.OnGetSelectedFilters = FTaggedAssetBrowserContext::FOnGetSelectedFilters::CreateSP(this, &STaggedAssetBrowser::GetSelectedFilters);
+	FilterContext.OnGetSelectedFilters = FTaggedAssetBrowserContext::FOnGetSelectedFilters::CreateSP(this, &STaggedAssetBrowser::GetSelectedPrimaryFilters);
 	
 	TArray<UTaggedAssetBrowserFilterBase*> AllFilters;
 	FilterHierarchyRoot->GetChildrenOfType(AllFilters, true);
@@ -681,14 +815,6 @@ void STaggedAssetBrowser::InitializeFilters()
 			}
 		}
 	}
-}
-
-TArray<UTaggedAssetBrowserFilterBase*> STaggedAssetBrowser::GetAllFilters() const
-{
-	TArray<UTaggedAssetBrowserFilterBase*> AllFilters;
-	FilterHierarchyRoot->GetChildrenOfType(AllFilters, true);
-
-	return AllFilters;
 }
 
 void STaggedAssetBrowser::OnFilterChanged() const
@@ -777,6 +903,7 @@ void STaggedAssetBrowser::OnSectionSelected(const UTaggedAssetBrowserSection* In
 	
 	RefreshPrimaryFilterRootItems(true);
 	RefreshBackendFilter();
+	OnActiveSectionChangedDelegate.ExecuteIfBound(InTaggedAssetBrowserSection);
 }
 
 const UTaggedAssetBrowserSection* STaggedAssetBrowser::GetActiveSection() const
@@ -787,6 +914,41 @@ const UTaggedAssetBrowserSection* STaggedAssetBrowser::GetActiveSection() const
 	}
 
 	return nullptr;
+}
+
+TArray<const UTaggedAssetBrowserFilterBase*> STaggedAssetBrowser::GetSelectedPrimaryFilters() const
+{
+	TArray<const UTaggedAssetBrowserFilterBase*> Result;
+	
+	if(PrimaryFilterSelector.IsValid())
+	{
+		TArray<UHierarchyElement*> SelectedItems = PrimaryFilterSelector->GetSelectedItems();
+		Algo::TransformIf(SelectedItems, Result, [](const UHierarchyElement* Element) -> bool
+		{
+			return Element->IsA<UTaggedAssetBrowserFilterBase>();
+		},
+	[](const UHierarchyElement* Element) -> const UTaggedAssetBrowserFilterBase*
+		{
+			return CastChecked<UTaggedAssetBrowserFilterBase>(Element);
+		});		
+	}
+
+	return Result;
+}
+
+TArray<const UTaggedAssetBrowserFilterBase*> STaggedAssetBrowser::GetAllPrimaryFilters() const
+{
+	TArray<UTaggedAssetBrowserFilterBase*> AllFilters;
+	FilterHierarchyRoot->GetChildrenOfType(AllFilters, true);
+
+	// Second array for const
+	TArray<const UTaggedAssetBrowserFilterBase*> Result;
+	Result.Reserve(AllFilters.Num());
+	for (UTaggedAssetBrowserFilterBase* Filter : AllFilters)
+	{
+		Result.Add(Filter);
+	}
+	return Result;
 }
 
 void STaggedAssetBrowser::GenerateSearchItems(TWeakObjectPtr<UHierarchyElement> Root, TArray<TWeakObjectPtr<UHierarchyElement>> ParentChain, TArray<FFilterPath>& OutSearchItems) const
@@ -1011,28 +1173,9 @@ void STaggedAssetBrowser::OnPrimaryFilterSelected(TObjectPtr<UHierarchyElement> 
 	{
 		LastSelectedPrimaryFilterIdentifierFallback = Cast<UTaggedAssetBrowserFilterBase>(Filter)->GetIdentifier();
 	}
-	
+
 	SaveSettings();
-}
-
-TArray<const UTaggedAssetBrowserFilterBase*> STaggedAssetBrowser::GetSelectedFilters() const
-{
-	TArray<const UTaggedAssetBrowserFilterBase*> Result;
-	
-	if(PrimaryFilterSelector.IsValid())
-	{
-		TArray<UHierarchyElement*> SelectedItems = PrimaryFilterSelector->GetSelectedItems();
-		Algo::TransformIf(SelectedItems, Result, [](const UHierarchyElement* Element) -> bool
-		{
-			return Element->IsA<UTaggedAssetBrowserFilterBase>();
-		},
-	[](const UHierarchyElement* Element) -> const UTaggedAssetBrowserFilterBase*
-		{
-			return CastChecked<UTaggedAssetBrowserFilterBase>(Element);
-		});		
-	}
-
-	return Result;
+	OnPrimaryFilterSelectionChangedDelegate.ExecuteIfBound();
 }
 
 TArray<TSharedRef<FFrontendFilter>> STaggedAssetBrowser::OnGetExtraFrontendFilters() const
@@ -1177,9 +1320,7 @@ EVisibility STaggedAssetBrowser::FDefaultDetailsTabMembers::OnGetThumbnailVisibi
 }
 
 void STaggedAssetBrowserWindow::Construct(const FArguments& InArgs, const UTaggedAssetBrowserConfiguration& Configuration)
-{
-	OnAssetsActivatedDelegate = InArgs._AssetBrowserArgs._OnAssetsActivated;
-	
+{	
 	SWindow::Construct(InArgs._WindowArgs);
 
 	SAssignNew(AssetBrowser, STaggedAssetBrowser, Configuration)
@@ -1193,7 +1334,7 @@ void STaggedAssetBrowserWindow::Construct(const FArguments& InArgs, const UTagge
 		.OnAdditionalShouldFilterAsset(InArgs._AssetBrowserArgs._OnAdditionalShouldFilterAsset)
 		.AssetSelectionMode(InArgs._AssetBrowserArgs._AssetSelectionMode)
 		.OnAssetSelected(InArgs._AssetBrowserArgs._OnAssetSelected)
-		.OnAssetsActivated(this, &STaggedAssetBrowserWindow::OnAssetsActivated)
+		.OnAssetsActivated(InArgs._AssetBrowserArgs._OnAssetsActivated)
 		.OnGenerateAssetTooltipWidget(InArgs._AssetBrowserArgs._OnGenerateAssetTooltipWidget)
 		.OnIsAssetValidForCustomToolTip(InArgs._AssetBrowserArgs._OnIsAssetValidForCustomToolTip)
 		.AdditionalBottomWidget(InArgs._AssetBrowserArgs._AdditionalBottomWidget)
@@ -1201,14 +1342,6 @@ void STaggedAssetBrowserWindow::Construct(const FArguments& InArgs, const UTagge
 		.AdditionalReferencingAssets(InArgs._AssetBrowserArgs._AdditionalReferencingAssets);
 	
 	SetContent(AssetBrowser.ToSharedRef());
-}
-
-STaggedAssetBrowserWindow::STaggedAssetBrowserWindow()
-{
-}
-
-STaggedAssetBrowserWindow::~STaggedAssetBrowserWindow()
-{
 }
 
 bool STaggedAssetBrowserWindow::HasSelectedAssets() const
@@ -1219,19 +1352,6 @@ bool STaggedAssetBrowserWindow::HasSelectedAssets() const
 TArray<FAssetData> STaggedAssetBrowserWindow::GetSelectedAssets() const
 {
 	return AssetBrowser->GetSelectedAssets();
-}
-
-void STaggedAssetBrowserWindow::OnAssetsActivated(const TArray<FAssetData>& AssetData, EAssetTypeActivationMethod::Type ActivationType)
-{
-	if(OnAssetsActivatedDelegate.ExecuteIfBound(AssetData, ActivationType))
-	{
-		RequestDestroyWindow();
-	}
-}
-
-void STaggedAssetBrowserWindow::OnFocusLost(const FFocusEvent& InFocusEvent)
-{
-	SWindow::OnFocusLost(InFocusEvent);
 }
 
 FReply STaggedAssetBrowserWindow::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)

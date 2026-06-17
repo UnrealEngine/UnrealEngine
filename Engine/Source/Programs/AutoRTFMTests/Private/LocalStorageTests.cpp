@@ -2,7 +2,7 @@
 
 #include "Catch2Includes.h"
 #include "AutoRTFM.h"
-#include "AutoRTFMTesting.h"
+#include "AutoRTFM/Testing.h"
 
 #if PLATFORM_WINDOWS
 

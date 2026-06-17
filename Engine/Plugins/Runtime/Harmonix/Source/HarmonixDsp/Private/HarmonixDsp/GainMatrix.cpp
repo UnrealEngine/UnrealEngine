@@ -198,7 +198,7 @@ void FGainMatrix::Set(float InGain, const FPannerDetails& InPannerDetails, const
 		Set(InGain, InPannerDetails.Detail.ChannelAssignment, InGainTable);
 		break;
 	default:
-		UE_LOG(LogGainMatrix, Warning, TEXT("Unrecogized Pan mode!"));
+		UE_LOGF(LogGainMatrix, Warning, "Unrecogized Pan mode!");
 		SetFromMinusOneToOneSurroundPan(InGain, 0.0f, InGainTable);
 		break;
 	}
@@ -236,7 +236,7 @@ bool FGainMatrix::SpeakerChannelAssignmentMapsToOneSpeaker(ESpeakerChannelAssign
 	case EAudioBufferChannelLayout::Num:
 	case EAudioBufferChannelLayout::UnsupportedFormat:
 	default:
-		UE_LOG(LogGainMatrix, Warning, TEXT("Unrecognized speaker channel enum value! returning true!"));
+		UE_LOGF(LogGainMatrix, Warning, "Unrecognized speaker channel enum value! returning true!");
 		return true;
 	}
 }
@@ -268,7 +268,7 @@ int32 FGainMatrix::SpeakerChannelAssignmentToChannelIndex(ESpeakerChannelAssignm
 	case EAudioBufferChannelLayout::Num:
 	case EAudioBufferChannelLayout::UnsupportedFormat:
 	default:
-		UE_LOG(LogGainMatrix, Warning, TEXT("Unrecognized speaker channel enum value! returning index 0!"));
+		UE_LOGF(LogGainMatrix, Warning, "Unrecognized speaker channel enum value! returning index 0!");
 		return 0;
 	}
 }
@@ -302,7 +302,7 @@ int32 FGainMatrix::SpeakerToStereo(ESpeakerChannelAssignment InChannelAssignment
 	case ESpeakerChannelAssignment::Num:
 	case ESpeakerChannelAssignment::Invalid:
 		// const FString ChannelName = StaticEnum<ESpeakerChannelAssignment>()->GetNameStringByValue((int64)InChannelAssignment);
-		UE_LOG(LogGainMatrix, Error, TEXT("Invalid channel assignment!"));
+		UE_LOGF(LogGainMatrix, Error, "Invalid channel assignment!");
 		checkNoEntry();
 	}
 	return -1;
@@ -339,7 +339,7 @@ int32 FGainMatrix::SpeakerToStereoPointOne(ESpeakerChannelAssignment InChannelAs
 	case ESpeakerChannelAssignment::Num:
 	case ESpeakerChannelAssignment::Invalid:
 		// const FString ChannelName = StaticEnum<ESpeakerChannelAssignment>()->GetNameStringByValue((int64)InChannelAssignment);
-		UE_LOG(LogGainMatrix, Error, TEXT("Invalid channel assignment!"));
+		UE_LOGF(LogGainMatrix, Error, "Invalid channel assignment!");
 		checkNoEntry();
 	}
 	return -1;
@@ -378,7 +378,7 @@ int32 FGainMatrix::SpeakerToQuad(ESpeakerChannelAssignment InChannelAssignment)
 	case ESpeakerChannelAssignment::Num:
 	case ESpeakerChannelAssignment::Invalid:
 		// const FString ChannelName = StaticEnum<ESpeakerChannelAssignment>()->GetNameStringByValue((int64)InChannelAssignment);
-		UE_LOG(LogGainMatrix, Error, TEXT("Invalid channel assignment!"));
+		UE_LOGF(LogGainMatrix, Error, "Invalid channel assignment!");
 		checkNoEntry();
 	}
 	return -1;
@@ -419,7 +419,7 @@ int32 FGainMatrix::SpeakerToQuadPointOne(ESpeakerChannelAssignment InChannelAssi
 	case ESpeakerChannelAssignment::Num:
 	case ESpeakerChannelAssignment::Invalid:
 		// const FString ChannelName = StaticEnum<ESpeakerChannelAssignment>()->GetNameStringByValue((int64)InChannelAssignment);
-		UE_LOG(LogGainMatrix, Error, TEXT("Invalid channel assignment!"));
+		UE_LOGF(LogGainMatrix, Error, "Invalid channel assignment!");
 		checkNoEntry();
 	}
 	return -1;
@@ -460,7 +460,7 @@ int32 FGainMatrix::SpeakerToFive(ESpeakerChannelAssignment InChannelAssignment)
 	case ESpeakerChannelAssignment::Num:
 	case ESpeakerChannelAssignment::Invalid:
 		//const FString ChannelName = StaticEnum<ESpeakerChannelAssignment>()->GetNameStringByValue((int64)InChannelAssignment);
-		UE_LOG(LogGainMatrix, Error, TEXT("Invalid channel assignment!"));
+		UE_LOGF(LogGainMatrix, Error, "Invalid channel assignment!");
 		checkNoEntry();
 	}
 	return -1;
@@ -503,7 +503,7 @@ int32 FGainMatrix::SpeakerToFivePointOne(ESpeakerChannelAssignment InChannelAssi
 	case ESpeakerChannelAssignment::Num:
 	case ESpeakerChannelAssignment::Invalid:
 		//const FString ChannelName = StaticEnum<ESpeakerChannelAssignment>()->GetNameStringByValue((int64)InChannelAssignment);
-		UE_LOG(LogGainMatrix, Error, TEXT("Invalid channel assignment!"));
+		UE_LOGF(LogGainMatrix, Error, "Invalid channel assignment!");
 		checkNoEntry();
 	}
 	return -1;
@@ -550,7 +550,7 @@ int32 FGainMatrix::SpeakerToSevenPointOne(ESpeakerChannelAssignment InChannelAss
 	case ESpeakerChannelAssignment::Num:
 	case ESpeakerChannelAssignment::Invalid:
 		//const FString ChannelName = StaticEnum<ESpeakerChannelAssignment>()->GetNameStringByValue((int64)InChannelAssignment);
-		UE_LOG(LogGainMatrix, Error, TEXT("Invalid channel assignment!"));
+		UE_LOGF(LogGainMatrix, Error, "Invalid channel assignment!");
 		checkNoEntry();
 	}
 	return -1;

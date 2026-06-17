@@ -71,10 +71,10 @@ ECookMetadataFiles FindAndLoadMetadataFiles(
 
 	if (PossibleAssetRegistryFiles.Num() > 1)
 	{
-		UE_LOG(LogIoStore, Warning, TEXT("Found multiple possible development asset registries:"));
+		UE_LOGF(LogIoStore, Warning, "Found multiple possible development asset registries:");
 		for (FString& Filename : PossibleAssetRegistryFiles)
 		{
-			UE_LOG(LogIoStore, Warning, TEXT("    %s"), *Filename);
+			UE_LOGF(LogIoStore, Warning, "    %ls", *Filename);
 		}
 	}
 
@@ -107,18 +107,18 @@ ECookMetadataFiles FindAndLoadMetadataFiles(
 	{
 		if (EnumHasAnyFlags(InRequiredFiles, ECookMetadataFiles::AssetRegistry))
 		{
-			UE_LOG(LogIoStore, Error, TEXT("No development asset registry file found!"));
+			UE_LOGF(LogIoStore, Error, "No development asset registry file found!");
 		}
 		else
 		{
-			UE_LOG(LogIoStore, Display, TEXT("No development asset registry file found!"));
+			UE_LOGF(LogIoStore, Display, "No development asset registry file found!");
 		}
 		return ECookMetadataFiles::None;
 	}
 
 	FPaths::NormalizeFilename(PossibleAssetRegistryFiles[0]);
 
-	UE_LOG(LogIoStore, Display, TEXT("Using input asset registry: %s"), *PossibleAssetRegistryFiles[0]);
+	UE_LOGF(LogIoStore, Display, "Using input asset registry: %ls", *PossibleAssetRegistryFiles[0]);
 	uint64 LoadedDevArHash = LoadAssetRegistry(InPackageStore, PossibleAssetRegistryFiles[0], AssetRegistryChunkId, OutAssetRegistry);
 
 	if (LoadedDevArHash == 0)
@@ -142,15 +142,15 @@ ECookMetadataFiles FindAndLoadMetadataFiles(
 			{
 				if (EnumHasAnyFlags(InRequiredFiles, ECookMetadataFiles::CookMetadata))
 				{
-					UE_LOG(LogIoStore, Error,
-						TEXT("Cook metadata file mismatch: Hash of associated development asset registry does not match. [%s] %llx vs %llx (%llx post writeback)"),
+					UE_LOGF(LogIoStore, Error,
+						"Cook metadata file mismatch: Hash of associated development asset registry does not match. [%ls] %llx vs %llx (%llx post writeback)",
 						*CookMetadataFileName, LoadedDevArHash, OutCookMetadata->GetAssociatedDevelopmentAssetRegistryHash(), OutCookMetadata->GetAssociatedDevelopmentAssetRegistryHashPostWriteback());
 					return false;
 				}
 				else
 				{
-					UE_LOG(LogIoStore, Display,
-						TEXT("Cook metadata file mismatch: Hash of associated development asset registry does not match. [%s] %llx vs %llx (%llx post writeback)"),
+					UE_LOGF(LogIoStore, Display,
+						"Cook metadata file mismatch: Hash of associated development asset registry does not match. [%ls] %llx vs %llx (%llx post writeback)",
 						*CookMetadataFileName, LoadedDevArHash, OutCookMetadata->GetAssociatedDevelopmentAssetRegistryHash(), OutCookMetadata->GetAssociatedDevelopmentAssetRegistryHashPostWriteback());
 					OutCookMetadata->Reset();
 				}
@@ -171,7 +171,7 @@ ECookMetadataFiles FindAndLoadMetadataFiles(
 			FIoChunkId CookMetadataChunkId = InPackageStore->GetChunkIdFromFileName(CookMetadataFileName);
 			if (!CookMetadataChunkId.IsValid())
 			{
-				UE_LOG(LogIoStore, Error, TEXT("Failed to find cook metadata file - chunk missing from package store. [%s]"), *CookMetadataFileName);
+				UE_LOGF(LogIoStore, Error, "Failed to find cook metadata file - chunk missing from package store. [%ls]", *CookMetadataFileName);
 				if (EnumHasAnyFlags(InRequiredFiles, ECookMetadataFiles::CookMetadata))
 				{
 					return ECookMetadataFiles::None;
@@ -184,7 +184,7 @@ ECookMetadataFiles FindAndLoadMetadataFiles(
 			FLargeMemoryReader MemoryReader(Buffer.GetData(), Buffer.GetSize());
 			if (!OutCookMetadata->Serialize(MemoryReader))
 			{
-				UE_LOG(LogIoStore, Error, TEXT("Failed to deserialize cook metadata from package store (%s)"), *CookMetadataFileName);
+				UE_LOGF(LogIoStore, Error, "Failed to deserialize cook metadata from package store (%ls)", *CookMetadataFileName);
 				if (EnumHasAnyFlags(InRequiredFiles, ECookMetadataFiles::CookMetadata))
 				{
 					return ECookMetadataFiles::None;
@@ -199,7 +199,7 @@ ECookMetadataFiles FindAndLoadMetadataFiles(
 		{
 			if (!OutCookMetadata->ReadFromFile(CookMetadataFileName))
 			{
-				UE_LOG(LogIoStore, Error, TEXT("Failed to deserialize cook metadata file - invalid data. [%s]"), *CookMetadataFileName);
+				UE_LOGF(LogIoStore, Error, "Failed to deserialize cook metadata file - invalid data. [%ls]", *CookMetadataFileName);
 				if (EnumHasAnyFlags(InRequiredFiles, ECookMetadataFiles::CookMetadata))
 				{
 					return ECookMetadataFiles::None;
@@ -214,11 +214,11 @@ ECookMetadataFiles FindAndLoadMetadataFiles(
 		{
 			if (EnumHasAnyFlags(InRequiredFiles, ECookMetadataFiles::CookMetadata))
 			{
-				UE_LOG(LogIoStore, Error, TEXT("Failed to open and read cook metadata file %s"), *CookMetadataFileName);
+				UE_LOGF(LogIoStore, Error, "Failed to open and read cook metadata file %ls", *CookMetadataFileName);
 				return ECookMetadataFiles::None;
 			}
 
-			UE_LOG(LogIoStore, Display, TEXT("No cook metadata file found, checked %s"), *CookMetadataFileName);
+			UE_LOGF(LogIoStore, Display, "No cook metadata file found, checked %ls", *CookMetadataFileName);
 			if (OutCookMetadataFileName)
 			{
 				*OutCookMetadataFileName = FString("");

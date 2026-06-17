@@ -2,6 +2,8 @@
 
 #include "SceneStateBlueprintCompilerContext.h"
 #include "Kismet2/KismetReinstanceUtilities.h"
+#include "Nodes/SceneStateMachineStateNode.h"
+#include "Nodes/SceneStateMachineTaskNode.h"
 #include "SceneStateBindingCompiler.h"
 #include "SceneStateBlueprint.h"
 #include "SceneStateGeneratedClass.h"
@@ -73,11 +75,11 @@ const UClass* FBlueprintCompilerContext::GetGeneratedClass() const
 void FBlueprintCompilerContext::SpawnNewClass(const FString& InNewClassName)
 {
 	check(Blueprint);
-	NewGeneratedClass = FindObject<USceneStateGeneratedClass>(Blueprint->GetOutermost(), *InNewClassName);
+	NewGeneratedClass = FindObject<USceneStateGeneratedClass>(Blueprint->GetPackage(), *InNewClassName);
 
 	if (!NewGeneratedClass)
 	{
-		NewGeneratedClass = NewObject<USceneStateGeneratedClass>(Blueprint->GetOutermost(), *InNewClassName, RF_Public | RF_Transactional);
+		NewGeneratedClass = NewObject<USceneStateGeneratedClass>(Blueprint->GetPackage(), *InNewClassName, RF_Public | RF_Transactional);
 	}
 	else
 	{
@@ -185,7 +187,16 @@ void FBlueprintCompilerContext::MergeUbergraphPagesIn(UEdGraph* InUbergraph)
 	NewGeneratedClass->TemplateData->StateMachineGraphToIndex.Append(MoveTemp(StateMachineGraphToIndex));
 
 	UpdateTaskIndices();
-	CompileBindings();
+	SetCompiledIndices();
+}
+
+void FBlueprintCompilerContext::FinishCompilingClass(UClass* InClass)
+{
+	FKismetCompilerContext::FinishCompilingClass(InClass);
+	if (NewGeneratedClass->IsFullClass())
+	{
+		CompileBindings();
+	}
 }
 
 void FBlueprintCompilerContext::OnPostCDOCompiled(const UObject::FPostCDOCompiledContext& InContext)
@@ -249,6 +260,29 @@ void FBlueprintCompilerContext::UpdateTaskIndices()
 			Task.TaskIndex = TaskIndex;
 			Task.ParentStateIndex = StateIndex;
 		}
+	}
+}
+
+void FBlueprintCompilerContext::SetCompiledIndices()
+{
+	check(NewGeneratedClass->TemplateData);
+
+	for (TPair<FObjectKey, uint16>& Pair : NewGeneratedClass->TemplateData->StateNodeToIndex)
+	{
+		USceneStateMachineStateNode* const StateNode = CastChecked<USceneStateMachineStateNode>(Pair.Key.ResolveObjectPtr());
+		StateNode->SetCompiledIndex(Pair.Value);
+	}
+
+	for (TPair<FObjectKey, uint16>& Pair : NewGeneratedClass->TemplateData->StateMachineGraphToIndex)
+	{
+		USceneStateMachineGraph* const StateMachineGraph = CastChecked<USceneStateMachineGraph>(Pair.Key.ResolveObjectPtr());
+		StateMachineGraph->SetCompiledIndex(Pair.Value);
+	}
+
+	for (TPair<FObjectKey, uint16>& Pair : NewGeneratedClass->TemplateData->TaskNodeToIndex)
+	{
+		USceneStateMachineTaskNode* const TaskNode = CastChecked<USceneStateMachineTaskNode>(Pair.Key.ResolveObjectPtr());
+		TaskNode->SetCompiledIndex(Pair.Value);
 	}
 }
 

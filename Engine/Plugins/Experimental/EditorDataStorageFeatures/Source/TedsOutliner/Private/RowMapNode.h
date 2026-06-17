@@ -19,12 +19,13 @@ namespace UE::Editor::Outliner
 		virtual DataStorage::FRowHandleArrayView GetRows() const override;
 		virtual DataStorage::FRowHandleArray& GetMutableRows() override;
 		virtual RevisionId GetRevision() const override;
-		virtual void Update() override;
+		virtual void VisitParents(ParentListCallback Callback) override;
 
 		// Look up the index of the given row in the parent node. INDEX_NONE if not found
 		int32 GetRowIndex(DataStorage::RowHandle Row) const;
 		
 	protected:
+		virtual void Update(FTimespan AllottedTime) override;
 		void RefreshMap();
 		
 	protected:

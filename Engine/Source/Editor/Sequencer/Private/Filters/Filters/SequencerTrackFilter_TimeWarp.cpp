@@ -52,9 +52,9 @@ FString FSequencerTrackFilter_TimeWarp::GetName() const
 
 bool FSequencerTrackFilter_TimeWarp::PassesFilter(FSequencerTrackFilterType InItem) const
 {
-	if (const TViewModelPtr<ITrackExtension> TrackModel = InItem->FindAncestorOfType<ITrackExtension>(true))
+	if (const TViewModelPtr<ISectionOwnerExtension> SectionOwner = InItem->FindAncestorOfType<ISectionOwnerExtension>(true))
 	{
-		for (const TViewModelPtr<FSectionModel>& SectionModel : TrackModel->GetSectionModels().IterateSubList<FSectionModel>())
+		for (const TViewModelPtr<FSectionModel>& SectionModel : SectionOwner->GetSectionModels().IterateSubList<FSectionModel>())
 		{
 			UMovieSceneSection* Section = SectionModel->GetSection();
 			if (!Section)

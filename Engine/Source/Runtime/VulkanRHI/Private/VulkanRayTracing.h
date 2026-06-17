@@ -60,6 +60,7 @@ struct FVkRtBLASBuildData
 	}
 
 	TArray<VkAccelerationStructureGeometryKHR, TInlineAllocator<1>> Segments;
+	TArray<VkAccelerationStructureGeometryLinearSweptSpheresDataNV, TInlineAllocator<1>> LSSSegments;
 	TArray<VkAccelerationStructureBuildRangeInfoKHR, TInlineAllocator<1>> Ranges;
 	VkAccelerationStructureBuildGeometryInfoKHR GeometryInfo;
 	VkAccelerationStructureBuildSizesInfoKHR SizesInfo;
@@ -187,7 +188,11 @@ public:
 	FVulkanRayTracingGeometry(FRHICommandListBase& RHICmdList, const FRayTracingGeometryInitializer& Initializer, FVulkanDevice* InDevice);
 	~FVulkanRayTracingGeometry();
 
-	virtual FRayTracingAccelerationStructureAddress GetAccelerationStructureAddress(uint64 GPUIndex) const final override { return Address; }
+	virtual VkDeviceAddress GetDeviceAddress() const { return Address; }
+
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	virtual FRayTracingAccelerationStructureAddress GetAccelerationStructureAddress(uint64 GPUIndex) const final override { return GetDeviceAddress(); }
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	void Swap(FVulkanRayTracingGeometry& Other);
 
@@ -236,14 +241,13 @@ public:
 	}
 
 	using FRHIRayTracingAccelerationStructure::SizeInfo;
+	using FRHIRayTracingScene::ReferencedGeometries;
+	using FRHIRayTracingScene::ReferencedBuffers;
+	using FRHIRayTracingScene::SetReferencedResources;
 
 	FVulkanDevice& Device;
 
 	const FRayTracingSceneInitializer Initializer;
-
-	// Unique list of geometries referenced by all instances in this scene.
-	// Any referenced geometry is kept alive while the scene is alive.
-	TArray<TRefCountPtr<FRHIRayTracingGeometry>> ReferencedGeometries;
 
 	// Native TLAS handles are owned by SRV objects in Vulkan RHI.
 	// D3D12 and other RHIs allow creating TLAS SRVs from any GPU address at any point
@@ -323,7 +327,7 @@ public:
 
 	void EndBatch(FVulkanCommandListContext& CommandContext);
 	bool TryGetResults(uint32 NumResults);
-	void Reset(FVulkanCommandBuffer& InCmdBuffer);
+	void Reset();
 
 	TArray<uint64> QueryOutput;
 	FVulkanSyncPointRef SyncPoint;

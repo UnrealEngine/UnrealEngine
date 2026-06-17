@@ -4,6 +4,7 @@
 #include "Misc/CoreDelegates.h"
 #include "NNEDenoiserLog.h"
 #include "NNEDenoiserViewExtension.h"
+#include "RenderUtils.h"
 
 DEFINE_LOG_CATEGORY(LogNNEDenoiser);
 
@@ -16,7 +17,7 @@ void FNNEDenoiserModule::StartupModule()
 		return;
 	}
 
-	FCoreDelegates::OnPostEngineInit.AddLambda([this] ()
+	FCoreDelegates::GetOnPostEngineInit().AddLambda([this] ()
 	{
 		// Only register View Extension if Ray Tracing is available.
 		if (IsRayTracingAllowed())
@@ -25,7 +26,7 @@ void FNNEDenoiserModule::StartupModule()
 		}
 		else
 		{
-			UE_LOG(LogNNEDenoiser, Log, TEXT("Ray Tracing is not enabled, therefore NNEDenoiser is not registered!"));
+			UE_LOGF(LogNNEDenoiser, Log, "Ray Tracing is not enabled, therefore NNEDenoiser is not registered!");
 		}
 	});
 #endif // RHI_RAYTRACING

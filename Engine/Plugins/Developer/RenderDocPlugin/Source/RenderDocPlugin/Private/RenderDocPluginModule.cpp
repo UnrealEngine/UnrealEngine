@@ -3,9 +3,11 @@
 #include "RenderDocPluginModule.h"
 #include "Framework/Application/SlateApplication.h"
 #include "UnrealClient.h"
+#include "IVulkanDynamicRHI.h"
 
 #if PLATFORM_WINDOWS
-#include "Windows/AllowWindowsPlatformTypes.h"
+#include "ID3D11DynamicRHI.h"
+#include "ID3D12DynamicRHI.h"
 #endif
 
 #include "Engine/Engine.h"
@@ -27,8 +29,6 @@
 #include "ISettingsSection.h"
 #include "LevelEditor.h"
 #include "SRenderDocPluginEditorExtension.h"
-#include "UnrealClient.h"
-extern UNREALED_API UEditorEngine* GEditor;
 #endif // WITH_EDITOR
 
 DEFINE_LOG_CATEGORY(RenderDocPlugin);
@@ -100,19 +100,25 @@ class FRenderDocFrameCapturer
 public:
 	static RENDERDOC_DevicePointer GetRenderdocDevicePointer()
 	{
-		RENDERDOC_DevicePointer Device;
-		if (RHIGetInterfaceType() == ERHIInterfaceType::Vulkan)
-		{
-			Device = GDynamicRHI->RHIGetNativeInstance();
 #ifndef RENDERDOC_DEVICEPOINTER_FROM_VKINSTANCE
 #define RENDERDOC_DEVICEPOINTER_FROM_VKINSTANCE(inst) (*((void **)(inst)))
 #endif
-			Device = RENDERDOC_DEVICEPOINTER_FROM_VKINSTANCE(Device);
-		}
-		else
+
+		RENDERDOC_DevicePointer Device {};
+
+		switch (RHIGetInterfaceType())
 		{
-			Device = GDynamicRHI->RHIGetNativeDevice();
+	#if PLATFORM_WINDOWS
+		case ERHIInterfaceType::D3D12: Device = GetID3D12DynamicRHI()->RHIGetDevice_NoMGPU(); break;
+		case ERHIInterfaceType::D3D11: Device = GetID3D11DynamicRHI()->RHIGetDevice(); break;
+	#endif
+
+		case ERHIInterfaceType::Vulkan:
+			Device = GetIVulkanDynamicRHI()->RHIGetVkInstance();
+			Device = RENDERDOC_DEVICEPOINTER_FROM_VKINSTANCE(Device);
+			break;
 		}
+
 		return Device;
 
 	}
@@ -124,9 +130,10 @@ public:
 		RenderDocAPI->StartFrameCapture(GetRenderdocDevicePointer(), WindowHandle);
 	}
 
-	static uint32 EndFrameCapture(HWND WindowHandle, FRenderDocPluginLoader::RENDERDOC_API_CONTEXT* RenderDocAPI)
+	static uint32 EndFrameCapture(FRHICommandListImmediate& RHICmdList, HWND WindowHandle, FRenderDocPluginLoader::RENDERDOC_API_CONTEXT* RenderDocAPI)
 	{
-		FRHICommandListExecutor::GetImmediateCommandList().SubmitCommandsAndFlushGPU();
+		RHICmdList.SubmitAndBlockUntilGPUIdle();
+
 		uint32 Result = RenderDocAPI->EndFrameCapture(GetRenderdocDevicePointer(), WindowHandle);
 		SetEmitDrawEvents(UE_GEmitDrawEvents_BeforeCapture);
 		return Result;
@@ -156,7 +163,7 @@ public:
 			IPlatformFile& PlatformFileSystem = IPlatformFile::GetPlatformPhysical();
 
 			FString NewestCapturePath = Plugin->GetNewestCapture();
-			UE_LOG(RenderDocPlugin, Log, TEXT("Copying: %s to %s"), *NewestCapturePath, *DestPath);
+			UE_LOGF(RenderDocPlugin, Log, "Copying: %ls to %ls", *NewestCapturePath, *DestPath);
 
 			if (PlatformFileSystem.FileExists(*DestPath))
 			{
@@ -174,7 +181,7 @@ public:
 					uint32 WriteErrorCode = FPlatformMisc::GetLastError();
 					TCHAR WriteErrorBuffer[2048];
 					FPlatformMisc::GetSystemErrorMessage(WriteErrorBuffer, 2048, WriteErrorCode);
-					UE_LOG(RenderDocPlugin, Warning, TEXT("Failed to move: %s to %s. WriteError: %u (%s)"), *NewestCapturePath, *DestPath, WriteErrorCode, WriteErrorBuffer);
+					UE_LOGF(RenderDocPlugin, Warning, "Failed to move: %ls to %ls. WriteError: %u (%ls)", *NewestCapturePath, *DestPath, WriteErrorCode, WriteErrorBuffer);
 				}
 			}
 			else
@@ -182,7 +189,7 @@ public:
 				uint32 WriteErrorCode = FPlatformMisc::GetLastError();
 				TCHAR WriteErrorBuffer[2048];
 				FPlatformMisc::GetSystemErrorMessage(WriteErrorBuffer, 2048, WriteErrorCode);
-				UE_LOG(RenderDocPlugin, Warning, TEXT("Failed to create directory tree for: %s. WriteError: %u (%s)"), *DestPath, WriteErrorCode, WriteErrorBuffer);
+				UE_LOGF(RenderDocPlugin, Warning, "Failed to create directory tree for: %ls. WriteError: %u (%ls)", *DestPath, WriteErrorCode, WriteErrorBuffer);
 			}
 		}
 
@@ -237,7 +244,7 @@ private:
 
 TSharedPtr<class IInputDevice> FRenderDocPluginModule::CreateInputDevice(const TSharedRef<FGenericApplicationMessageHandler>& InMessageHandler)
 {
-	UE_LOG(RenderDocPlugin, Log, TEXT("Creating dummy input device (for intercepting engine ticks)"));
+	UE_LOGF(RenderDocPlugin, Log, "Creating dummy input device (for intercepting engine ticks)");
 	FRenderDocDummyInputDevice* InputDev = new FRenderDocDummyInputDevice(this);
 	return MakeShareable((IInputDevice*)InputDev);
 }
@@ -261,7 +268,7 @@ void FRenderDocPluginModule::StartupModule()
 	// the Toolbar initialization code.
 	if (GUsingNullRHI)
 	{
-		UE_LOG(RenderDocPlugin, Display, TEXT("RenderDoc Plugin will not be loaded because a Null RHI (Cook Server, perhaps) is being used."));
+		UE_LOGF(RenderDocPlugin, Display, "RenderDoc Plugin will not be loaded because a Null RHI (Cook Server, perhaps) is being used.");
 		return;
 	}
 
@@ -320,9 +327,9 @@ void FRenderDocPluginModule::StartupModule()
 	);
 #endif // WITH_EDITOR
 
-	FCoreDelegates::OnPostEngineInit.AddRaw(this, &FRenderDocPluginModule::OnPostEngineInit);
+	FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FRenderDocPluginModule::OnPostEngineInit);
 
-	UE_LOG(RenderDocPlugin, Log, TEXT("RenderDoc plugin is ready!"));
+	UE_LOGF(RenderDocPlugin, Log, "RenderDoc plugin is ready!");
 #endif // !UE_BUILD_SHIPPING
 }
 
@@ -354,7 +361,7 @@ void FRenderDocPluginModule::OnMainFrameCreationFinished(TSharedPtr<SWindow> Par
 
 void FRenderDocPluginModule::BeginFrameCapture()
 {
-	UE_LOG(RenderDocPlugin, Log, TEXT("Capture frame and launch renderdoc!"));
+	UE_LOGF(RenderDocPlugin, Log, "Capture frame and launch renderdoc!");
 	ShowNotification(LOCTEXT("RenderDocBeginCaptureNotification", "RenderDoc capture started"), true);
 
 	pRENDERDOC_SetCaptureOptionU32 SetOptions = Loader.RenderDocAPI->SetCaptureOptionU32;
@@ -405,7 +412,7 @@ void FRenderDocPluginModule::EndFrameCapture(void* HWnd, uint32 Flags, const FSt
 	ENQUEUE_RENDER_COMMAND(EndRenderDocCapture)(
 		[WindowHandle, RenderDocAPILocal, Plugin, Flags, DestFileName](FRHICommandListImmediate& RHICmdList)
 		{
-			FRenderDocFrameCapturer::EndFrameCapture(WindowHandle, RenderDocAPILocal);
+			FRenderDocFrameCapturer::EndFrameCapture(RHICmdList, WindowHandle, RenderDocAPILocal);
 			FRenderDocFrameCapturer::SaveAndLaunch(Plugin, Flags, DestFileName);
 		});
 
@@ -439,7 +446,7 @@ void FRenderDocPluginModule::CaptureFrame(FViewport* InViewport, uint32 InFlags,
 	{
 		if (InViewport || !InDestFileName.IsEmpty() || (InFlags & ECaptureFlags_Launch))
 		{
-			UE_LOG(RenderDocPlugin, Warning, TEXT("Deferred captures only support default params. Passed in params will be ignored."));
+			UE_LOGF(RenderDocPlugin, Warning, "Deferred captures only support default params. Passed in params will be ignored.");
 		}
 
 		// store all CVars at beginning of capture in case they change while the capture is occurring : 
@@ -476,14 +483,14 @@ void FRenderDocPluginModule::CapturePIE(const TArray<FString>& Args)
 {
 	if (Args.Num() < 1)
 	{
-		UE_LOG(LogTemp, Error, TEXT("Usage: renderdoc.CapturePIE NumFrames"));
+		UE_LOGF(LogTemp, Error, "Usage: renderdoc.CapturePIE NumFrames");
 		return;
 	}
 
 	int32 NumFrames = FCString::Atoi(*Args[0]);
 	if (NumFrames < 1)
 	{
-		UE_LOG(LogTemp, Error, TEXT("NumFrames must be greater than 0."));
+		UE_LOGF(LogTemp, Error, "NumFrames must be greater than 0.");
 		return;
 	}
 
@@ -629,7 +636,7 @@ void FRenderDocPluginModule::StartRenderDoc(FString LaunchPath)
 
 			if (0 == PID)
 			{
-				UE_LOG(LogTemp, Error, TEXT("Could not launch RenderDoc!!"));
+				UE_LOGF(LogTemp, Error, "Could not launch RenderDoc!!");
 				ShowNotification(LOCTEXT("RenderDocLaunchRenderDocNotificationFailure", "Failed to launch RenderDoc GUI"), true);
 			}
 		}
@@ -694,7 +701,7 @@ void FRenderDocPluginModule::EndCapture(FRHICommandListImmediate* InRHICommandLi
 void FRenderDocPluginModule::BeginCapture_RenderThread(FRHICommandListImmediate* InRHICommandList)
 {
 	RENDERDOC_DevicePointer Device = FRenderDocFrameCapturer::GetRenderdocDevicePointer();
-	InRHICommandList->SubmitCommandsAndFlushGPU();
+	InRHICommandList->SubmitAndBlockUntilGPUIdle();
 	InRHICommandList->EnqueueLambda([this, Device](FRHICommandListImmediate& RHICommandList)
 	{
 		RenderDocAPI->StartFrameCapture(Device, MainWindowHandle);
@@ -704,7 +711,7 @@ void FRenderDocPluginModule::BeginCapture_RenderThread(FRHICommandListImmediate*
 void FRenderDocPluginModule::EndCapture_RenderThread(FRHICommandListImmediate* InRHICommandList, uint32 InFlags, FString const& InDestFileName)
 {
 	RENDERDOC_DevicePointer Device = FRenderDocFrameCapturer::GetRenderdocDevicePointer();
-	InRHICommandList->SubmitCommandsAndFlushGPU();
+	InRHICommandList->SubmitAndBlockUntilGPUIdle();
 	InRHICommandList->EnqueueLambda([this, Device, InFlags, DestFileName = InDestFileName](FRHICommandListImmediate& RHICommandList)
 	{
 		uint32 Result = RenderDocAPI->EndFrameCapture(Device, MainWindowHandle);
@@ -716,9 +723,5 @@ void FRenderDocPluginModule::EndCapture_RenderThread(FRHICommandListImmediate* I
 }
 
 #undef LOCTEXT_NAMESPACE
-
-#if PLATFORM_WINDOWS
-#include "Windows/HideWindowsPlatformTypes.h"
-#endif
 
 IMPLEMENT_MODULE(FRenderDocPluginModule, RenderDocPlugin)

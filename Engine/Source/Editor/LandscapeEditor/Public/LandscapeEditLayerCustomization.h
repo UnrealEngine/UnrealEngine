@@ -23,7 +23,7 @@ using FEditLayerCategoryToEntryMap = TMap<FName, FEditLayerMenuBlock>;
 class IEditLayerCustomization : public TSharedFromThis<IEditLayerCustomization>
 {
 public:
-	virtual ~IEditLayerCustomization() {}
+	virtual ~IEditLayerCustomization() = default;
 
 	/** Called when building edit layer context menus */
 	virtual void CustomizeContextMenu(ULandscapeEditLayerBase* InEditLayer, FEditLayerCategoryToEntryMap& OutContextMenuEntryMap) = 0;

@@ -53,9 +53,7 @@ void RegionAffiliationJSONStreamReaderImpl::read() {
     }
 
     if (!regionAffiliation.version.supported()) {
-        status.set(VersionMismatchError,
-                   regionAffiliation.version.generation,
-                   regionAffiliation.version.version);
+        status.set(VersionMismatchError, regionAffiliation.version.generation, regionAffiliation.version.version);
         return;
     }
 }

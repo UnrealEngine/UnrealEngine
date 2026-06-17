@@ -8,7 +8,14 @@
 #include "ControlRigBlueprintLegacy.h"
 #include "ControlRigGizmoActor.h"
 #include "Preferences/PersonaOptions.h"
+#include "Settings/ControlRigSettings.h"
+#include "EditMode/ControlRigEditModeSettings.h"
 #include "SkeletalDebugRendering.h"
+
+FControlRigEditorEditMode::FControlRigEditorEditMode()
+{
+	bShowControlsAsOverlay = IsControlsAsOverlayEnabled();
+}
 
 void FControlRigEditorEditMode::Render(const FSceneView* View, FViewport* Viewport, FPrimitiveDrawInterface* PDI)
 {
@@ -43,12 +50,9 @@ void FControlRigEditorEditMode::Render(const FSceneView* View, FViewport* Viewpo
 	URigHierarchy* Hierarchy = ControlRig->GetHierarchy();
 	URigHierarchy* HierarchyForSelection = Hierarchy;
 	
-	if (const UClass* ControlRigClass = ControlRig->GetClass())
+	if (FControlRigAssetInterfacePtr EditorAsset = ControlRig->GetAssetReference().GetEditorAsset())
 	{
-		if (const UControlRigBlueprint* RigBlueprint = Cast<UControlRigBlueprint>(ControlRigClass->ClassGeneratedBy))
-		{
-			HierarchyForSelection = RigBlueprint->Hierarchy;
-		}
+		HierarchyForSelection = EditorAsset->GetHierarchy();
 	}
 
 	// maintain 3 masks for drawing bones depending on viewport settings, selected and affected states
@@ -71,7 +75,14 @@ void FControlRigEditorEditMode::Render(const FSceneView* View, FViewport* Viewpo
 		{
 			continue;
 		}
-		
+
+		// Only draw procedurally generated bones, other bones are painted by persona
+		const bool bPaintedByPersona = !Hierarchy->IsProcedural(BoneElement);
+		if (bPaintedByPersona)
+		{
+			continue;
+		}
+
 		const int32 BoneIndex = BoneElement->GetIndex();
 
 		// optionally draw ALL bones
@@ -283,4 +294,70 @@ bool FControlRigEditorEditMode::HandleBeginTransform(const FEditorViewportClient
 	}
 	
 	return bResult;
+}
+
+bool FControlRigEditorEditMode::IsDisplayControlsEnabled() const
+{
+	return !GetDefault<UControlRigEditorSettings>()->bHideControlShapes;
+}
+
+void FControlRigEditorEditMode::ToggleDisplayControlsEnabled()
+{
+	UControlRigEditorSettings* Settings = GetMutableDefault<UControlRigEditorSettings>();
+	Settings->bHideControlShapes = !Settings->bHideControlShapes;
+	Settings->SaveConfig();
+}
+
+bool FControlRigEditorEditMode::IsControlsAsOverlayEnabled() const
+{
+	return GetDefault<UControlRigEditorSettings>()->bShowControlsAsOverlay;
+}
+
+void FControlRigEditorEditMode::ToggleControlsAsOverlay()
+{
+	UControlRigEditorSettings* Settings = GetMutableDefault<UControlRigEditorSettings>();
+	Settings->bShowControlsAsOverlay = !Settings->bShowControlsAsOverlay;
+	Settings->SaveConfig();
+	UControlRigEditModeSettings::OnSettingsChange.Broadcast(GetDefault<UControlRigEditModeSettings>());
+}
+
+bool FControlRigEditorEditMode::IsDisplayNullsEnabled() const
+{
+	return GetDefault<UControlRigEditorSettings>()->bDisplayNulls;
+}
+
+void FControlRigEditorEditMode::ToggleDisplayNulls()
+{
+	UControlRigEditorSettings* Settings = GetMutableDefault<UControlRigEditorSettings>();
+	Settings->bDisplayNulls = !Settings->bDisplayNulls;
+	Settings->SaveConfig();
+}
+
+bool FControlRigEditorEditMode::IsDisplaySocketsEnabled() const
+{
+	return GetDefault<UControlRigEditorSettings>()->bDisplaySockets;
+}
+
+void FControlRigEditorEditMode::ToggleDisplaySockets()
+{
+	UControlRigEditorSettings* Settings = GetMutableDefault<UControlRigEditorSettings>();
+	Settings->bDisplaySockets = !Settings->bDisplaySockets;
+	Settings->SaveConfig();
+}
+
+bool FControlRigEditorEditMode::IsDisplayAxesOnSelectionEnabled() const
+{
+	return GetDefault<UControlRigEditorSettings>()->bDisplayAxesOnSelection;
+}
+
+void FControlRigEditorEditMode::ToggleDisplayAxesOnSelection()
+{
+	UControlRigEditorSettings* Settings = GetMutableDefault<UControlRigEditorSettings>();
+	Settings->bDisplayAxesOnSelection = !Settings->bDisplayAxesOnSelection;
+	Settings->SaveConfig();
+}
+
+float FControlRigEditorEditMode::GetAxesOnSelectionScale() const
+{
+	return GetDefault<UControlRigEditorSettings>()->AxisScale;
 }

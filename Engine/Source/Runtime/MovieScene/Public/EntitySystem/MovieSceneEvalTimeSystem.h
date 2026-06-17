@@ -21,6 +21,7 @@ namespace UE::MovieScene
 	{
 		FFrameTime FrameTime;
 		double Seconds;
+		FFrameRate FrameRate;
 	};
 }
 

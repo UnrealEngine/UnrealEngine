@@ -54,7 +54,7 @@ struct INDIArrayProxyBase : public FNiagaraDataInterfaceProxyRW
 		SHADER_PARAMETER_UAV(RWBuffer,	ArrayRWBuffer)
 	END_SHADER_PARAMETER_STRUCT()
 
-	virtual ~INDIArrayProxyBase() {}
+	virtual ~INDIArrayProxyBase() = default;
 	virtual void GetVMExternalFunction(const FVMExternalFunctionBindingInfo& BindingInfo, void* InstanceData, FVMExternalFunction &OutFunc) = 0;
 #if WITH_EDITORONLY_DATA
 	virtual void GetFunctions(TArray<FNiagaraFunctionSignature>& OutFunctions) const = 0;

@@ -151,7 +151,7 @@ FDisplayClusterProjectionVIOSOPolicyViewData::FDisplayClusterProjectionVIOSOPoli
 	}
 	else
 	{
-		UE_LOG(LogDisplayClusterProjectionVIOSO, Error, TEXT("VIOSO warp projection not supported by '%s' rhi"), GDynamicRHI->GetName());
+		UE_LOGF(LogDisplayClusterProjectionVIOSO, Error, "VIOSO warp projection not supported by '%ls' rhi", GDynamicRHI->GetName());
 	}
 }
 
@@ -237,8 +237,6 @@ bool FDisplayClusterProjectionVIOSOPolicyViewData::RenderVIOSO_RenderThread(FRHI
 			RHICmdList.Transition(FRHITransitionInfo(RenderTargetTexture, ERHIAccess::RTV, ERHIAccess::Present));
 
 			return true;
-
-			break;
 		}
 #endif // VIOSO_USE_GRAPHICS_API_D3D12
 
@@ -277,7 +275,7 @@ bool FDisplayClusterProjectionVIOSOPolicyViewData::InitializeVIOSO_RenderThread(
 	{
 		if (ID3D11DynamicRHI* D3D11DynamicRHI = GetID3D11DynamicRHI())
 		{
-			if (ID3D11Device* D3D11Device = static_cast<ID3D11Device*>(D3D11DynamicRHI->RHIGetNativeDevice()))
+			if (ID3D11Device* D3D11Device = D3D11DynamicRHI->RHIGetDevice())
 			{
 				FD3D11ContextHelper D3D11ContextHelper;
 				if (D3D11ContextHelper.AssignD3D11RenderTarget(RenderTargetTexture) && WarperInterface->Initialize(D3D11Device, ClippingPlanes))
@@ -312,11 +310,11 @@ bool FDisplayClusterProjectionVIOSOPolicyViewData::InitializeVIOSO_RenderThread(
 #endif // VIOSO_USE_GRAPHICS_API_D3D12
 
 	default:
-		UE_LOG(LogDisplayClusterProjectionVIOSO, Error, TEXT("Unsupported render device for VIOSO"));
+		UE_LOGF(LogDisplayClusterProjectionVIOSO, Error, "Unsupported render device for VIOSO");
 		break;
 	}
 
-	UE_LOG(LogDisplayClusterProjectionVIOSO, Error, TEXT("Couldn't initialize VIOSO internals"));
+	UE_LOGF(LogDisplayClusterProjectionVIOSO, Error, "Couldn't initialize VIOSO internals");
 #endif 
 
 	return false;

@@ -94,6 +94,21 @@ FMassInstancedStaticMeshInfoArrayView UMassRepresentationSubsystem::GetMutableIn
 	return MoveTemp(EmptyView);
 }
 
+FMassInstancedSkinnedMeshInfoArrayView UMassRepresentationSubsystem::GetMutableInstancedSkinnedMeshInfos()
+{
+	if (LIKELY(VisualizationComponent))
+	{
+		FMassInstancedSkinnedMeshInfoArrayView View = VisualizationComponent->GetMutableInstanceVisualInfos();
+		return MoveTemp(View);
+	}
+
+	// This can happen if the visualizer actor is destroyed prematurely.
+	// It can also happen during world teardown if this is called after actors are destroyed.
+	// This is not hit during normal execution, but we still need a default return value.
+	FMassInstancedSkinnedMeshInfoArrayView EmptyView = MAKE_MASS_INSTANCED_SKINNED_MESH_INFO_ARRAY_VIEW(MakeArrayView<FMassInstancedSkinnedMeshInfo>(nullptr, 0), InstancedSkinnedMeshInfosDetector);
+	return MoveTemp(EmptyView);
+}
+
 void UMassRepresentationSubsystem::DirtyStaticMeshInstances()
 {
 	if (LIKELY(VisualizationComponent))
@@ -121,14 +136,14 @@ int16 UMassRepresentationSubsystem::FindOrAddTemplateActor(const TSubclassOf<AAc
 	return (int16)VisualIndex;
 }
 
-AActor* UMassRepresentationSubsystem::GetOrSpawnActorFromTemplate(const FMassEntityHandle MassAgent, const FTransform& Transform
+AActor* UMassRepresentationSubsystem::GetOrRequestSpawnActorFromTemplate(const FMassEntityHandle MassAgent, const FTransform& Transform
 	, const int16 TemplateActorIndex, FMassActorSpawnRequestHandle& InOutSpawnRequestHandle, float Priority
 	, FMassActorPreSpawnDelegate ActorPreSpawnDelegate, FMassActorPostSpawnDelegate ActorPostSpawnDelegate)
 {
 	UE_MT_SCOPED_READ_ACCESS(TemplateActorsMTAccessDetector);
 	if (!TemplateActors.IsValidIndex(TemplateActorIndex))
 	{
-		UE_LOG(LogMassRepresentation, Error, TEXT("Template actor type %i is not referring to a valid type"), TemplateActorIndex);
+		UE_LOGF(LogMassRepresentation, Error, "Template actor type %i is not referring to a valid type", TemplateActorIndex);
 		return nullptr;
 	}
 
@@ -211,7 +226,7 @@ TSubclassOf<AActor> UMassRepresentationSubsystem::GetTemplateActorClass(const in
 	UE_MT_SCOPED_READ_ACCESS(TemplateActorsMTAccessDetector);
 	if (!TemplateActors.IsValidIndex(TemplateActorIndex))
 	{
-		UE_LOG(LogMassRepresentation, Error, TEXT("Template actor type %i is not referring to a valid type"), TemplateActorIndex);
+		UE_LOGF(LogMassRepresentation, Error, "Template actor type %i is not referring to a valid type", TemplateActorIndex);
 		return nullptr;
 	}
 
@@ -337,7 +352,7 @@ bool UMassRepresentationSubsystem::ReleaseTemplateActorInternal(const int16 Temp
 	UE_MT_SCOPED_READ_ACCESS(TemplateActorsMTAccessDetector);
 	if (!TemplateActors.IsValidIndex(TemplateActorIndex))
 	{
-		UE_LOG(LogMassRepresentation, Error, TEXT("Template actor type %i is not referring a valid type"), TemplateActorIndex);
+		UE_LOGF(LogMassRepresentation, Error, "Template actor type %i is not referring a valid type", TemplateActorIndex);
 		return false;
 	}
 	const TSubclassOf<AActor> TemplateToRelease = TemplateActors[TemplateActorIndex].Actor;
@@ -356,18 +371,26 @@ bool UMassRepresentationSubsystem::CancelSpawningInternal(const int16 TemplateAc
 	UE_MT_SCOPED_READ_ACCESS(TemplateActorsMTAccessDetector);
 	if (!TemplateActors.IsValidIndex(TemplateActorIndex))
 	{
-		UE_LOG(LogMassRepresentation, Error, TEXT("Template actor type %i is not referring a valid type"), TemplateActorIndex);
+		UE_LOGF(LogMassRepresentation, Error, "Template actor type %i is not referring a valid type", TemplateActorIndex);
 		return false;
 	}
 	const TSubclassOf<AActor> TemplateToRelease = TemplateActors[TemplateActorIndex].Actor;
 
 	// Check if there is something to cancel
-	if (!SpawnRequestHandle.IsValid())
+	if (SpawnRequestHandle.IsValid() == false)
 	{
 		return false;
 	}
 
 	check(ActorSpawnerSubsystem);
+	if (ActorSpawnerSubsystem->IsSpawnRequestHandleValid(SpawnRequestHandle) == false)
+	{
+		UE_VLOG_UELOG(this, LogMassRepresentation, Error
+			, TEXT("Attempting to cancel spawning using a NO LONGER VALID spawn request handle [i: %d, s/n: %d]")
+			, SpawnRequestHandle.GetIndex(), SpawnRequestHandle.GetSerialNumber());
+		return false;
+	}
+
 	const FMassActorSpawnRequest& SpawnRequest = ActorSpawnerSubsystem->GetMutableSpawnRequest<FMassActorSpawnRequest>(SpawnRequestHandle);
 	// Check if the spawning request matches the template actor
 	if (SpawnRequest.Template != TemplateToRelease)
@@ -392,7 +415,7 @@ bool UMassRepresentationSubsystem::DoesActorMatchTemplate(const AActor& Actor, c
 	UE_MT_SCOPED_READ_ACCESS(TemplateActorsMTAccessDetector);
 	if (!TemplateActors.IsValidIndex(TemplateActorIndex))
 	{
-		UE_LOG(LogMassRepresentation, Error, TEXT("Template actor type %i is not referring to a valid type"), TemplateActorIndex);
+		UE_LOGF(LogMassRepresentation, Error, "Template actor type %i is not referring to a valid type", TemplateActorIndex);
 		return false;
 	}
 
@@ -428,8 +451,10 @@ void UMassRepresentationSubsystem::Initialize(FSubsystemCollectionBase& Collecti
 		AgentSystem->GetOnMassAgentComponentEntityDetaching().AddUObject(this, &UMassRepresentationSubsystem::OnMassAgentComponentEntityDetaching);
 	}
 
-	RetryMovedDistanceSq = FMath::Square(GET_MASSSIMULATION_CONFIG_VALUE(DesiredActorFailedSpawningRetryMoveDistance));
-	RetryTimeInterval = GET_MASSSIMULATION_CONFIG_VALUE(DesiredActorFailedSpawningRetryTimeInterval);
+	const UMassSimulationSettings* SimSettings = GetDefault<UMassSimulationSettings>();
+	check(SimSettings);
+	RetryMovedDistanceSq = FMath::Square(SimSettings->DesiredActorFailedSpawningRetryMoveDistance);
+	RetryTimeInterval = SimSettings->DesiredActorFailedSpawningRetryTimeInterval;
 }
 
 void UMassRepresentationSubsystem::Deinitialize()
@@ -562,4 +587,14 @@ void UMassRepresentationSubsystem::AddReferencedObjects(UObject* InThis, FRefere
 	{
 		Collector.AddStableReference(&TemplateActorData.Actor.GetGCPtr());
 	}
+}
+
+FSkinnedMeshInstanceVisualizationDescHandle UMassRepresentationSubsystem::FindOrAddSkinnedMeshVisualizationDesc(const FSkinnedMeshInstanceVisualizationDesc& Desc)
+{
+	if (LIKELY(VisualizationComponent))
+	{
+		return VisualizationComponent->FindOrAddSkinnedMeshInstanceVisualDesc(Desc);
+	}
+
+	return FSkinnedMeshInstanceVisualizationDescHandle();
 }

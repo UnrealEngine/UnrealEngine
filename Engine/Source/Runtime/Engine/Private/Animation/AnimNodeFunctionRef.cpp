@@ -45,7 +45,7 @@ void FAnimNodeFunctionRef::Initialize(const UClass* InClass)
 		}
 		else
 		{
-			UE_LOG(LogAnimation, Warning, TEXT("Could not find function class %s"), *ClassName.ToString());
+			UE_LOGF(LogAnimation, Warning, "Could not find function class %ls", *ClassName.ToString());
 		}
 	}
 	

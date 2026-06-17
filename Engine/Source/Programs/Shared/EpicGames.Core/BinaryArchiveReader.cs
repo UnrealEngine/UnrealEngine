@@ -60,7 +60,7 @@ namespace EpicGames.Core
 		public BinaryArchiveReader(Stream stream)
 		{
 			_buffer = new byte[stream.Length];
-			stream.Read(_buffer, 0, _buffer.Length);
+			stream.ReadExactly(_buffer, 0, _buffer.Length);
 		}
 
 		/// <summary>
@@ -68,11 +68,8 @@ namespace EpicGames.Core
 		/// </summary>
 		public void Dispose()
 		{
-			if (_stream != null)
-			{
-				_stream.Dispose();
-				_stream = null;
-			}
+			_stream?.Dispose();
+			_stream = null;
 
 			_buffer = null;
 		}
@@ -198,6 +195,15 @@ namespace EpicGames.Core
 		}
 
 		/// <summary>
+		/// Reads a LogEvent from the stream
+		/// </summary>
+		/// <returns>The value that was read</returns>
+		public LogEvent ReadLogEvent()
+		{
+			return LogEvent.Read(ReadByteArray());
+		}
+
+		/// <summary>
 		/// Reads a byte array from the stream
 		/// </summary>
 		/// <returns>The data that was read</returns>
@@ -294,7 +300,7 @@ namespace EpicGames.Core
 		/// <param name="size">Size of data to read</param>
 		private void ReadBulkData(Array data, int size)
 		{
-			System.Buffer.BlockCopy(_buffer!, _bufferPos, data, 0, size);
+			Buffer.BlockCopy(_buffer!, _bufferPos, data, 0, size);
 			_bufferPos += size;
 		}
 
@@ -335,7 +341,7 @@ namespace EpicGames.Core
 			}
 			else
 			{
-				List<T> result = new List<T>(count);
+				List<T> result = new(count);
 				for (int idx = 0; idx < count; idx++)
 				{
 					result.Add(readElement());
@@ -384,7 +390,7 @@ namespace EpicGames.Core
 			}
 			else
 			{
-				HashSet<T> result = new HashSet<T>(comparer);
+				HashSet<T> result = new(comparer);
 				for (int idx = 0; idx < count; idx++)
 				{
 					result.Add(readElement());
@@ -433,7 +439,7 @@ namespace EpicGames.Core
 			}
 			else
 			{
-				SortedSet<T> result = new SortedSet<T>(comparer);
+				SortedSet<T> result = new(comparer);
 				for (int idx = 0; idx < count; idx++)
 				{
 					result.Add(readElement());
@@ -459,7 +465,7 @@ namespace EpicGames.Core
 			}
 			else
 			{
-				Dictionary<TK, TV> result = new Dictionary<TK, TV>(count);
+				Dictionary<TK, TV> result = new(count);
 				for (int idx = 0; idx < count; idx++)
 				{
 					result.Add(readKey(), readValue());
@@ -486,7 +492,7 @@ namespace EpicGames.Core
 			}
 			else
 			{
-				Dictionary<TK, TV> result = new Dictionary<TK, TV>(count, comparer);
+				Dictionary<TK, TV> result = new(count, comparer);
 				for (int idx = 0; idx < count; idx++)
 				{
 					result.Add(readKey(), readValue());

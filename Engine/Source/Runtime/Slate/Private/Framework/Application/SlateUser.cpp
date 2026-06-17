@@ -1,6 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Framework/Application/SlateUser.h"
+
+#if PLATFORM_MAC || PLATFORM_IOS
+#include "Apple/AppleTagRect.h"
+#endif
+
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Application/NavigationConfig.h"
 #include "Misc/App.h"
@@ -74,6 +79,14 @@ FAutoConsoleVariableRef CVarAllowTooltipsWhileMouseDown(
 	bAllowTooltipsWhileMouseDown,
 	TEXT(""));
 
+#if WITH_SLATE_DEBUGGING
+static bool bEnableTooltipForceFieldDraw = false;
+FAutoConsoleVariableRef CVarEnableTooltipForceFieldDraw(
+	TEXT("Slate.EnableTooltipForceFieldDraw"),
+	bEnableTooltipForceFieldDraw,
+	TEXT("If turned on, the rectangles of effective tooltip force fields will be visualized."));
+#endif
+
 //////////////////////////////////////////////////////////////////////////
 // FSlateVirtualUserHandle
 //////////////////////////////////////////////////////////////////////////
@@ -133,7 +146,7 @@ FSlateUser::FSlateUser(int32 InUserIndex, TSharedPtr<ICursor> InCursor)
 	, Cursor(InCursor)
 {
 	PlatformUser = FPlatformMisc::GetPlatformUserForUserIndex(InUserIndex);
-	UE_LOG(LogSlate, Log, TEXT("New Slate User Created. Platform User Id %d, User Index %d, Is Virtual User: %d"), PlatformUser.GetInternalId(), UserIndex, IsVirtualUser());
+	UE_LOGF(LogSlate, Log, "New Slate User Created. Platform User Id %d, User Index %d, Is Virtual User: %d", PlatformUser.GetInternalId(), UserIndex, IsVirtualUser());
 
 	PointerPositionsByIndex.Add(FSlateApplication::CursorPointerIndex, FVector2f::ZeroVector);
 	PreviousPointerPositionsByIndex.Add(FSlateApplication::CursorPointerIndex, FVector2f::ZeroVector);
@@ -146,7 +159,7 @@ FSlateUser::FSlateUser(FPlatformUserId InPlatformUser, TSharedPtr<ICursor> InCur
 	// TODO: Remove this part, its backwards compatible for now
 	UserIndex = InPlatformUser.GetInternalId();
 	
-	UE_LOG(LogSlate, Log, TEXT("New Slate User Created.  Platform User Id %d,  Old User Index: %d  , Is Virtual User: %d"), PlatformUser.GetInternalId(), UserIndex, IsVirtualUser());
+	UE_LOGF(LogSlate, Log, "New Slate User Created.  Platform User Id %d,  Old User Index: %d  , Is Virtual User: %d", PlatformUser.GetInternalId(), UserIndex, IsVirtualUser());
 	
 	PointerPositionsByIndex.Add(FSlateApplication::CursorPointerIndex, FVector2f::ZeroVector);
 	PreviousPointerPositionsByIndex.Add(FSlateApplication::CursorPointerIndex, FVector2f::ZeroVector);
@@ -154,7 +167,11 @@ FSlateUser::FSlateUser(FPlatformUserId InPlatformUser, TSharedPtr<ICursor> InCur
 
 FSlateUser::~FSlateUser()
 {
-	UE_LOG(LogSlate, Log, TEXT("Slate User Destroyed.  User Index %d, Is Virtual User: %d"), UserIndex, IsVirtualUser());
+#if WITH_SLATE_DEBUGGING
+	ClearForceFieldDebug();
+#endif
+
+	UE_LOGF(LogSlate, Log, "Slate User Destroyed.  User Index %d, Is Virtual User: %d", UserIndex, IsVirtualUser());
 }
 
 TSharedPtr<SWidget> FSlateUser::GetFocusedWidget() const
@@ -284,17 +301,21 @@ void FSlateUser::ReleaseCapture(uint32 PointerIndex)
 	if (const FWeakWidgetPath* CaptorPath = PointerCaptorPathsByIndex.Find(PointerIndex))
 	{
 		WidgetsUnderPointerLastEventByIndex.Add(PointerIndex, *CaptorPath);
+		
+		TSharedPtr<SWidget> CaptorWidget = CaptorPath->GetLastWidget().Pin();
+		CaptorPath = nullptr;
 
-		if (TSharedPtr<SWidget> CaptorWidget = CaptorPath->GetLastWidget().Pin())
+		// Make sure we don't recursively come back here, in case OnMouseCaptureLost causes
+		// release capture again.
+		PointerCaptorPathsByIndex.Remove(PointerIndex);
+		
+		if (CaptorWidget.IsValid())
 		{
 			CaptorWidget->OnMouseCaptureLost(FCaptureLostEvent(UserIndex, PointerIndex));
 #if WITH_SLATE_DEBUGGING
 			FSlateDebugging::BroadcastMouseCaptureLost(UserIndex, PointerIndex, CaptorWidget);
 #endif
 		}
-
-		CaptorPath = nullptr;
-		PointerCaptorPathsByIndex.Remove(PointerIndex);
 
 		if (PointerIndex == FSlateApplication::CursorPointerIndex)
 		{
@@ -417,7 +438,7 @@ void FSlateUser::SetPointerPosition(uint32 PointerIndex, int32 PosX, int32 PosY)
 {
 	if (Cursor && PointerIndex == FSlateApplication::CursorPointerIndex)
 	{
-		UE_LOG(LogSlate, Verbose, TEXT("SlateUser [%d] moving cursor @ (%d, %d)"), UserIndex, PosX, PosY );
+		UE_LOGF(LogSlate, Verbose, "SlateUser [%d] moving cursor @ (%d, %d)", UserIndex, PosX, PosY );
 
 		Cursor->SetPosition(PosX, PosY);
 	}
@@ -554,14 +575,15 @@ void FSlateUser::CancelDragDrop()
 	}
 }
 
-void FSlateUser::ShowTooltip(const TSharedRef<IToolTip>& InTooltip, const UE::Slate::FDeprecateVector2DParameter& InLocation)
+void FSlateUser::ShowTooltip(const TSharedRef<IToolTip>& InTooltip, const UE::Slate::FDeprecateVector2DParameter& InLocation, TSharedPtr<SWindow> OwnerWindow)
 {
 	CloseTooltip();
 
 	ActiveTooltipInfo.Tooltip = InTooltip;
 
-	// Establish the tooltip content in the window
-	TSharedRef<SWindow> TooltipWindow = GetOrCreateTooltipWindow();	
+	// Establish the tooltip content in the window (per-owner for correct Wayland parenting)
+	TSharedRef<SWindow> TooltipWindow = GetOrCreateTooltipWindow(OwnerWindow);
+	TooltipWindowPtr = TooltipWindow;	
 	TooltipWindow->SetContent(
 		SNew(SWeakWidget)
 		.PossiblyNullContent(InTooltip->AsWidget()));
@@ -584,7 +606,7 @@ void FSlateUser::CloseTooltip()
 {
 	ActiveTooltipInfo.Reset();
 
-	// Hide the tooltip window as well (don't destroy it - we'll reuse it)
+	// Hide the tooltip window (don't destroy it - we'll reuse it for that owner)
 	TSharedPtr<SWindow> TooltipWindow = TooltipWindowPtr.Pin();
 	if (TooltipWindow && TooltipWindow->IsVisible())
 	{
@@ -618,6 +640,16 @@ void FSlateUser::SetUserNavigationConfig(TSharedPtr<FNavigationConfig> InNavigat
 #if WITH_SLATE_DEBUGGING
 	FSlateApplication::Get().TryDumpNavigationConfig(UserNavigationConfig);
 #endif // WITH_SLATE_DEBUGGING
+}
+
+bool FSlateUser::HasValidFocusPath() const 
+{
+	return WeakFocusPath.IsValid();
+}
+
+const FWeakWidgetPath& FSlateUser::GetWeakFocusPath() const
+{
+	return WeakFocusPath;
 }
 
 bool FSlateUser::IsTouchPointerActive(int32 TouchPointerIndex) const
@@ -906,6 +938,7 @@ void FSlateUser::UpdateCursor()
 		return;
 	}
 
+	Cursor->Tick();
 	if (LockingWidgetPath.IsValid())
 	{
 		const FWidgetPath PathToWidget = LockingWidgetPath.ToWidgetPath(FWeakWidgetPath::EInterruptedPathHandling::ReturnInvalid);
@@ -979,65 +1012,129 @@ void FSlateUser::LockCursorInternal(const FWidgetPath& WidgetPath)
 
 	// Do not attempt to lock the cursor to the window if its not in the foreground.  It would cause annoying side effects
 	TSharedPtr<const FGenericWindow> NativeWindow = WidgetPath.GetWindow()->GetNativeWindow();
-	if (NativeWindow && NativeWindow->IsForegroundWindow())
+	if (NativeWindow && (NativeWindow->IsForegroundWindow() || NativeWindow->SupportsDynamicCursorLock()))
 	{
 		// The last widget in the path should be the widget we are locking the cursor to
 		FSlateRect SlateClipRect = WidgetPath.Widgets.Last().Geometry.GetLayoutBoundingRect();
 		LastComputedLockBounds = SlateClipRect;
 		LockingWidgetPath = WidgetPath;
 
-		// Generate a screen space clip rect based on the widget's geometry
-#if PLATFORM_DESKTOP
-		const bool bIsBorderlessGameWindow = NativeWindow->IsDefinitionValid() && NativeWindow->GetDefinition().Type == EWindowType::GameWindow && !NativeWindow->GetDefinition().HasOSWindowBorder;
-		const int32 ClipRectAdjustment = bIsBorderlessGameWindow ? 0 : 1;
-#else
-		const int32 ClipRectAdjustment = 0;
-#endif
 		// Screen space mapping scales everything. When viewport resolution doesn't match platform resolution, 
 		// this causes offset cursor hit-tests in fullscreen. Correct when capturing mouse as viewport widget may be smaller than screen in pixels.
 		if (FSlateApplication::Get().GetTransformFullscreenMouseInput() && !GIsEditor && NativeWindow->GetWindowMode() == EWindowMode::Fullscreen)
 		{
-			FDisplayMetrics CachedDisplayMetrics;
-			FSlateApplication::Get().GetCachedDisplayMetrics(CachedDisplayMetrics);
-			FVector2f DisplaySize = { (float)CachedDisplayMetrics.PrimaryDisplayWidth, (float)CachedDisplayMetrics.PrimaryDisplayHeight };
-			FVector2f DisplayDistortion = SlateClipRect.GetSize() / DisplaySize;
+			const FDisplayMetrics& CachedDisplayMetrics = FSlateApplication::Get().GetCachedDisplayMetricsByRef();
+			const FVector2f DisplaySize = CachedDisplayMetrics.MonitorInfo.IsEmpty()
+				? FVector2f(CachedDisplayMetrics.PrimaryDisplayWidth, CachedDisplayMetrics.PrimaryDisplayHeight)
+				: WidgetPath.GetWindow()->GetFullScreenInfo().GetSize2f();
+			FVector2f DisplayDistortion = DisplaySize / SlateClipRect.GetSize();
 
-			SlateClipRect.Left /= DisplayDistortion.X;
-			SlateClipRect.Top /= DisplayDistortion.Y;
-			SlateClipRect.Right /= DisplayDistortion.X;
-			SlateClipRect.Bottom /= DisplayDistortion.Y;
+			SlateClipRect.Right = ((SlateClipRect.Right - SlateClipRect.Left) * DisplayDistortion.X) + SlateClipRect.Left;
+			SlateClipRect.Bottom = ((SlateClipRect.Bottom - SlateClipRect.Top) * DisplayDistortion.Y) + SlateClipRect.Top;
 		}
 
-		// Note: We round the upper left coordinate of the clip rect so we guarantee the rect is inside the geometry of the widget.  If we truncated when there is a half pixel we would cause the clip
-		// rect to be half a pixel larger than the geometry and cause the mouse to go outside of the geometry.
+		// Note: Slate uses floating point bounds, but the cursor needs integers. Round the clip rect inwardly, to guarantee it remains inside the
+		// widget.  Truncating the left and/or top would cause the clip rect to fall outside the geometry in cases where the widget's left/top
+		// coordinates are fractional.
 		RECT ClipRect;
-		ClipRect.left = FMath::RoundToInt(SlateClipRect.Left + ClipRectAdjustment);
-		ClipRect.top = FMath::RoundToInt(SlateClipRect.Top + ClipRectAdjustment);
-		ClipRect.right = FMath::TruncToInt(SlateClipRect.Right - ClipRectAdjustment);
-		ClipRect.bottom = FMath::TruncToInt(SlateClipRect.Bottom - ClipRectAdjustment);
+		ClipRect.left = FMath::RoundToPositiveInfinity(SlateClipRect.Left);
+		ClipRect.top = FMath::RoundToPositiveInfinity(SlateClipRect.Top);
+		ClipRect.right = FMath::RoundToNegativeInfinity(SlateClipRect.Right);
+		ClipRect.bottom = FMath::RoundToNegativeInfinity(SlateClipRect.Bottom);
 
 		// Lock the cursor to the widget
 		Cursor->Lock(&ClipRect);
 	}
 }
 
-TSharedRef<SWindow> FSlateUser::GetOrCreateTooltipWindow()
+TSharedRef<SWindow> FSlateUser::GetOrCreateTooltipWindow(TSharedPtr<SWindow> OwnerWindow)
 {
-	if (TooltipWindowPtr.IsValid())
+	// Platforms without per-toplevel parent constraints share one tooltip window across
+	// owners -- avoids spawning a Vulkan viewport per owner.
+	if (!FSlateApplication::Get().GetPlatformApplication()->RequiresPerWindowTooltips())
 	{
-		return TooltipWindowPtr.Pin().ToSharedRef();
+		OwnerWindow.Reset();
 	}
 
-	// If we don't have a window already, make a new one and add it (but don't show it until we've put stuff in)
+	// Look up existing tooltip window for this owner
+	if (OwnerWindow)
+	{
+		TWeakPtr<SWindow>* FoundTooltip = TooltipWindowsByOwner.Find(OwnerWindow);
+		if (FoundTooltip && FoundTooltip->IsValid())
+		{
+			return FoundTooltip->Pin().ToSharedRef();
+		}
+	}
+	else
+	{
+		// No owner -- check for a previously created ownerless tooltip
+		TWeakPtr<SWindow> NullKey;
+		TWeakPtr<SWindow>* FoundTooltip = TooltipWindowsByOwner.Find(NullKey);
+		if (FoundTooltip && FoundTooltip->IsValid())
+		{
+			return FoundTooltip->Pin().ToSharedRef();
+		}
+	}
+
+	// Create a new tooltip window for this owner
 	TSharedRef<SWindow> NewTooltipWindow = SWindow::MakeToolTipWindow();
-	TooltipWindowPtr = NewTooltipWindow;
-	FSlateApplication::Get().AddWindow(NewTooltipWindow, /*bShowImmediately =*/false);
+	if (OwnerWindow)
+	{
+		TooltipWindowsByOwner.Add(OwnerWindow, NewTooltipWindow);
+	}
+	else
+	{
+		TooltipWindowsByOwner.Add(nullptr, NewTooltipWindow);
+	}
+
+	// Plumb OwnerWindow through to the native layer when per-toplevel parents are required.
+	// Otherwise the platform falls back to SDL_GetMouseFocus(), which can disagree with the
+	// Slate owner when the cursor briefly sits over a different toplevel at creation time.
+	if (OwnerWindow.IsValid()
+		&& FSlateApplication::Get().GetPlatformApplication()->RequiresPerWindowTooltips())
+	{
+		FSlateApplication::Get().AddWindowAsNativeChild(NewTooltipWindow, OwnerWindow.ToSharedRef(), /*bShowImmediately =*/false);
+	}
+	else
+	{
+		FSlateApplication::Get().AddWindow(NewTooltipWindow, /*bShowImmediately =*/false);
+	}
 	return NewTooltipWindow;
 }
 
+#if WITH_SLATE_DEBUGGING
+void FSlateUser::ClearForceFieldDebug()
+{
+	if (!DebugForceFieldRects.IsEmpty())
+	{
+		DebugForceFieldRects.Reset();
+		FSlateDebugging::PaintDebugElements.RemoveAll(this);
+	}
+}
+
+void FSlateUser::HandlePaint(const FPaintArgs& InArgs, const FGeometry& InAllottedGeometry,
+	FSlateWindowElementList& InOutDrawElements, int32& InOutLayerId)
+{
+	for (const FSlateRect& Rect : DebugForceFieldRects)
+	{
+		FSlateDrawElement::MakeBox(
+			InOutDrawElements,
+			++InOutLayerId,
+			InAllottedGeometry.ToPaintGeometry(
+				Rect.GetSize2f(),
+				FSlateLayoutTransform(Rect.GetTopLeft2f() - InArgs.GetWindowToDesktopTransform())
+			),
+			FCoreStyle::Get().GetBrush("Debug.Border"),
+			ESlateDrawEffect::None,
+			FLinearColor::Blue
+		);
+	}
+}
+#endif
+
 void FSlateUser::NotifyTouchStarted(const FPointerEvent& TouchEvent)
 {
-	UE_CLOG(PointerPositionsByIndex.Contains(TouchEvent.GetPointerIndex()), LogSlate, Error, TEXT("SlateUser [%d] notified of a touch starting for pointer [%d] without finding out it ever ended."), TouchEvent.GetUserIndex(), TouchEvent.GetPointerIndex());
+	UE_CLOGF(PointerPositionsByIndex.Contains(TouchEvent.GetPointerIndex()), LogSlate, Error, "SlateUser [%d] notified of a touch starting for pointer [%d] without finding out it ever ended.", TouchEvent.GetUserIndex(), TouchEvent.GetPointerIndex());
 	
 	GestureDetector.OnTouchStarted(TouchEvent.GetPointerIndex(), TouchEvent.GetScreenSpacePosition());
 	PointerPositionsByIndex.FindOrAdd(TouchEvent.GetPointerIndex()) = TouchEvent.GetScreenSpacePosition();
@@ -1217,6 +1314,10 @@ void FSlateUser::ResetDragDropContent()
 
 void FSlateUser::UpdateTooltip(const FMenuStack& MenuStack, bool bCanSpawnNewTooltip)
 {
+#if WITH_SLATE_DEBUGGING
+	ClearForceFieldDebug();
+#endif
+
 	FSlateApplication& SlateApp = FSlateApplication::Get();
 	if (!SlateApp.GetAllowTooltips())
 	{
@@ -1248,9 +1349,22 @@ void FSlateUser::UpdateTooltip(const FMenuStack& MenuStack, bool bCanSpawnNewToo
 	{
 		// We're gonna check each widget under the cursor (including disabled widgets) until we find one with a tooltip to show
 		FWidgetPath WidgetsUnderCursor = SlateApp.LocateWindowUnderMouse(GetCursorPosition(), SlateApp.GetInteractiveTopLevelWindows(), /*bIgnoreEnabledStatus =*/true, UserIndex);
-		if (WidgetsUnderCursor.IsValid() && WidgetsUnderCursor.GetWindow() != TooltipWindowPtr.Pin())
+		if (WidgetsUnderCursor.IsValid())
 		{
-			WidgetsToQueryForTooltip = WidgetsUnderCursor;
+			// Don't query tooltip windows themselves for tooltips
+			bool bIsOverTooltipWindow = false;
+			for (const TPair<TWeakPtr<SWindow>, TWeakPtr<SWindow>>& Pair : TooltipWindowsByOwner)
+			{
+				if (WidgetsUnderCursor.GetWindow() == Pair.Value.Pin())
+				{
+					bIsOverTooltipWindow = true;
+					break;
+				}
+			}
+			if (!bIsOverTooltipWindow)
+			{
+				WidgetsToQueryForTooltip = WidgetsUnderCursor;
+			}
 		}
 	}
 
@@ -1276,23 +1390,46 @@ void FSlateUser::UpdateTooltip(const FMenuStack& MenuStack, bool bCanSpawnNewToo
 		// Make sure we account for all widgets in the path with a force field, even if we've already found the tooltip we'll be showing
 		if (CurWidget->HasToolTipForceField())
 		{
+			const FSlateRect WidgetRect = ArrangedWidget->Geometry.GetLayoutBoundingRect();
 			if (!ForceFieldRect.IsSet())
 			{
-				ForceFieldRect = ArrangedWidget->Geometry.GetLayoutBoundingRect();
+				ForceFieldRect = WidgetRect;
 			}
 			else
 			{
 				// Grow the rect to encompass this geometry to be super safe
 				// The parent's rect should always be inclusive of its child, so this should usually be overkill.
-				ForceFieldRect = ForceFieldRect->Expand(ArrangedWidget->Geometry.GetLayoutBoundingRect());
+				ForceFieldRect = ForceFieldRect->Expand(WidgetRect);
 			}
+			
+			// Expand based on the attribute to specify a custom zone
+			TOptional<FSlateRect> ExpansionRect = CurWidget->GetToolTipForceFieldExpansion();
+			if (ExpansionRect.IsSet())
+			{
+				ForceFieldRect = ForceFieldRect->Expand(ExpansionRect.GetValue());
+			}
+			
 			ForceFieldRect = (1.0f / DPIScaleFactor) * ForceFieldRect.GetValue();
+
+#if WITH_SLATE_DEBUGGING
+			if (bEnableTooltipForceFieldDraw)
+			{
+				DebugForceFieldRects.Add(WidgetRect);
+			}
+#endif
 		}
 	}
 
+#if WITH_SLATE_DEBUGGING
+	if (!DebugForceFieldRects.IsEmpty())
+	{
+		FSlateDebugging::PaintDebugElements.AddRaw(this, &FSlateUser::HandlePaint);
+	}
+#endif
+
 	TSharedPtr<SWidget> NewTooltipVisualizer;
 	TSharedPtr<IToolTip> ActiveTooltip = ActiveTooltipInfo.Tooltip.Pin();
-	const bool bTooltipChanged = NewTooltip != ActiveTooltip;
+	bool bTooltipChanged = NewTooltip != ActiveTooltip;
 	if (bTooltipChanged)
 	{
 		// Remove existing tooltip if there is one.
@@ -1393,6 +1530,14 @@ void FSlateUser::UpdateTooltip(const FMenuStack& MenuStack, bool bCanSpawnNewToo
 		// Make sure the tooltip needs to be offset
 		if (TooltipShift.X != 0.0f || TooltipShift.Y != 0.0f)
 		{
+			// If in the bottom right corner there's no space for the tooltip, let's try to shift it upwards instead
+			const FSlateRect WorkArea = FSlateApplication::Get().GetPreferredWorkArea();
+			if (DesiredLocation.X + TooltipShift.X + TooltipSize.X > WorkArea.Right &&
+				DesiredLocation.Y + TooltipShift.Y + TooltipSize.Y > WorkArea.Bottom)
+			{
+				TooltipShift.Y = ForceFieldRect->Top - SlateDefs::TooltipOffsetFromForceField.Y - TooltipSize.Y - DesiredLocation.Y;
+			}
+
 			// Find the best edge to move the tooltip towards
 			if (ActiveTooltipInfo.OffsetDirection == ETooltipOffsetDirection::Undetermined)
 			{
@@ -1443,6 +1588,25 @@ void FSlateUser::UpdateTooltip(const FMenuStack& MenuStack, bool bCanSpawnNewToo
 	// Update the desired location so that interactive tooltips can continue to target it in future frames even after the mouse moves away
 	ActiveTooltipInfo.DesiredLocation = DesiredLocation;
 
+	// On platforms where tooltips are parented to a specific toplevel window, detect when the
+	// source window changes (e.g. mouse moved from main window to asset browser) and recreate
+	// the tooltip so it belongs to the correct window.
+	if (SlateApp.GetPlatformApplication()->RequiresPerWindowTooltips())
+	{
+		TSharedPtr<SWindow> CurrentSourceWindow = WidgetsToQueryForTooltip.IsValid()
+			? WidgetsToQueryForTooltip.GetWindow() : TSharedPtr<SWindow>();
+		if (CurrentSourceWindow.IsValid() && ActiveTooltipInfo.SourceWindow.IsValid() &&
+			CurrentSourceWindow != ActiveTooltipInfo.SourceWindow.Pin())
+		{
+			ResetTooltipWindow();
+			bTooltipChanged = true;
+		}
+		if (CurrentSourceWindow.IsValid())
+		{
+			ActiveTooltipInfo.SourceWindow = CurrentSourceWindow;
+		}
+	}
+
 	// The tool tip changed...
 	if (bTooltipChanged)
 	{
@@ -1460,7 +1624,7 @@ void FSlateUser::UpdateTooltip(const FMenuStack& MenuStack, bool bCanSpawnNewToo
 				}
 				else
 				{
-					ShowTooltip(NewTooltip.ToSharedRef(), DesiredLocation);
+					ShowTooltip(NewTooltip.ToSharedRef(), DesiredLocation, WidgetsToQueryForTooltip.GetWindow());
 					ActiveTooltipInfo.SourceWidget = WidgetProvidingNewTooltip;
 				}
 				ActiveTooltip = NewTooltip;
@@ -1520,16 +1684,32 @@ void FSlateUser::UpdateTooltip(const FMenuStack& MenuStack, bool bCanSpawnNewToo
 
 void FSlateUser::ResetTooltipWindow()
 {
-	if (TooltipWindowPtr.IsValid())
+	// Destroy all per-owner tooltip windows
+	for (TPair<TWeakPtr<SWindow>, TWeakPtr<SWindow>>& Pair : TooltipWindowsByOwner)
 	{
-		TooltipWindowPtr.Pin()->RequestDestroyWindow();
-		TooltipWindowPtr.Reset();
+		TSharedPtr<SWindow> Window = Pair.Value.Pin();
+		if (Window)
+		{
+			Window->RequestDestroyWindow();
+		}
 	}
+	TooltipWindowsByOwner.Empty();
+	TooltipWindowPtr.Reset();
 }
 
 bool FSlateUser::IsWindowHousingInteractiveTooltip(const TSharedRef<const SWindow>& WindowToTest) const
 {
-	if (WindowToTest == TooltipWindowPtr.Pin())
+	// Check if this window is ANY of our tooltip windows
+	bool bIsTooltipWindow = false;
+	for (const TPair<TWeakPtr<SWindow>, TWeakPtr<SWindow>>& Pair : TooltipWindowsByOwner)
+	{
+		if (WindowToTest == Pair.Value.Pin())
+		{
+			bIsTooltipWindow = true;
+			break;
+		}
+	}
+	if (bIsTooltipWindow)
 	{
 		const TSharedPtr<IToolTip> ActiveTooltip = ActiveTooltipInfo.Tooltip.Pin();
 		return ActiveTooltip && ActiveTooltip->IsInteractive();

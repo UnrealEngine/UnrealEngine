@@ -47,6 +47,9 @@ private:
 	// data is placed into a special key for a loader that needs to order
 	// UObject construction (find archetypes, UClasses, UStructs, etc):
 	void WriteNativeObjectData();
+#if WITH_EDITORONLY_DATA
+	bool TryWriteInstanceDataObjectProperties(const UObject* ForObject);
+#endif // WITH_EDITORONLY_DATA
 	void WriteIndirectlyReferencedContainedObjects(const UObject* ForObject);
 	FUtf8String WriteObjectReference(const UObject* Object) const;
 	FUtf8String WriteFieldReference(const FField* Value) const;
@@ -70,9 +73,17 @@ private:
 #endif// WITH_TEXT_ARCHIVE_SUPPORT
 
 	void WritePackageSummary();
+	void WriteCustomVersions();
+	void WritePackageMetadata();
+#if UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+	// Writes __LinkerNameTable and __LinkerImportTable into the package summary.
+	// In this configuration the live object graph contains placeholder stubs for
+	// imports, so the linker tables are the only reliable source for the full set
+	// of names and external references stored in the binary.
+	void WriteLinkerTables();
+#endif
 
 	bool IsDeltaEncoding() const;
-	bool ShouldWritePackageSummary() const;
 
 	const FJsonStringifyOptions& WriteOptions;
 
@@ -108,6 +119,7 @@ private:
 	TArray<const UObject*> RootObjects;
 	TSet<const UObject*> ObjectsToExport;
 	TSet<const UObject*> ObjectsExported;
+	const UPackage* RootPackage;
 
 	TArray<FCustomVersion> Versions;
 };

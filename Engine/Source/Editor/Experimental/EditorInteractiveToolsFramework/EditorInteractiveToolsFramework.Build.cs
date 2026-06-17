@@ -2,6 +2,7 @@
 
 using UnrealBuildTool;
 
+[SupportedTargetTypes(TargetType.Editor, TargetType.Program)]
 public class EditorInteractiveToolsFramework : ModuleRules
 {
 	public EditorInteractiveToolsFramework(ReadOnlyTargetRules Target) : base(Target)
@@ -35,12 +36,17 @@ public class EditorInteractiveToolsFramework : ModuleRules
 				"EditorFramework",
                 "ContentBrowser",
                 "ApplicationCore",
+				"Json",
+				"JsonUtilities",
 				"MeshDescription",
 				"StaticMeshDescription",
                 "EditorSubsystem",
+                "PropertyEditor",
+                "ToolWidgets",
                 "TypedElementRuntime",
                 "AnimationCore",
                 "ViewportSnapping", // For ISnappingPolicy support
+                "WorkspaceMenuStructure",
                 // ... add private dependencies that you statically link with here ...
 			}
             );

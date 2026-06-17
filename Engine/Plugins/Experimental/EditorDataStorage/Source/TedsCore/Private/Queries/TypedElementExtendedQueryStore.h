@@ -21,7 +21,7 @@ namespace UE::Editor::DataStorage
 
 	struct FExtendedQuery
 	{
-		FMassEntityQuery NativeQuery; // Used if there's no processor bound.
+		mutable FMassEntityQuery NativeQuery; // Used if there's no processor bound. Mutable because NativeQuery does internal state caching.
 		FQueryDescription Description;
 		TStrongObjectPtr<UMassProcessor> Processor;
 		FMassEntityQuery* QueryReference;
@@ -98,6 +98,12 @@ namespace UE::Editor::DataStorage
 		/** Gets the original description used to create an extended query or an empty default if the provided query isn't alive. */
 		const FQueryDescription& GetQueryDescription(Handle Query) const;
 
+		/**
+		 * Calculates a hash based on the topology revision id of the tables associated with the provided query. If this value changes
+		 * it indicates that one or more tables has new rows added, had rows removed and/or rows have been reordered.
+		 */
+		uint64 CalculateQueryTablesTopologyHash(Handle Query) const;
+
 		/** Checks to see if a query is still available or has been removed. */
 		bool IsAlive(Handle Entry) const;
 
@@ -132,6 +138,12 @@ namespace UE::Editor::DataStorage
 			Handle Query,
 			ERunQueryFlags Flags,
 			const Queries::TQueryFunction<void>& Callback);
+		FQueryResult RunQuery(
+			FMassEntityManager& EntityManager,
+			FEnvironment& Environment,
+			Handle Query,
+			ERunQueryFlags Flags,
+			const Queries::TConstQueryFunction<void>& Callback) const;
 		FQueryResult RunQuery(
 			FMassEntityManager& EntityManager,
 			FEnvironment& Environment,
@@ -181,14 +193,21 @@ namespace UE::Editor::DataStorage
 			EExecutionMode ExecutionMode = EExecutionMode::Default;
 		};
 
-		template<typename CallbackReference>
+		template<typename CallbackReference, typename ExecutionFlagsType>
 		FQueryResult RunQueryCallbackCommon(
 			FMassEntityManager& EntityManager,
 			FEnvironment& Environment,
 			FMassExecutionContext* ParentContext,
 			Handle Query,
-			EDirectQueryExecutionFlags ExecutionFlags,
+			ExecutionFlagsType ExecutionFlags,
 			CallbackReference Callback);
+		FQueryResult RunQueryCallbackCommon(
+			FMassEntityManager& EntityManager,
+			FEnvironment& Environment,
+			FMassExecutionContext* ParentContext,
+			Handle Query,
+			ERunQueryFlags ExecutionFlags,
+			const Queries::TConstQueryFunction<void>& Callback) const;
 
 		FMassEntityQuery& SetupNativeQuery(FQueryDescription& Query, FExtendedQuery& StoredQuery, FEnvironment& Environment);
 		bool SetupDynamicColumns(FQueryDescription& Query, FEnvironment& Environment);
@@ -216,6 +235,7 @@ namespace UE::Editor::DataStorage
 		void UnregisterQueryData(Handle Query, FExtendedQuery& QueryData, FMassEntityManager& EntityManager, FMassProcessingPhaseManager& PhaseManager);
 
 		bool CheckCompatibility(const FQueryDescription& QueryDescription, const Queries::TQueryFunction<void> QueryCallback) const;
+		bool CheckCompatibility(const FQueryDescription& QueryDescription, const Queries::TConstQueryFunction<void> QueryCallback) const;
 
 		static const FQueryDescription EmptyDescription;
 

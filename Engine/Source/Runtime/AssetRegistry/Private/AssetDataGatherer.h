@@ -184,7 +184,23 @@ public:
 	void UpdateCacheForSaving();
 	void OnInitialSearchCompleted();
 	void OnAdditionalMountSearchCompleted();
+	/** Requests a save of the cache as soon as possible. */
 	void RequestAsyncCacheSave();
+	/** Requests a delayed save of the cache. If a delayed save has already been requested, the delayed save timer is not reset. */
+	void RequestDelayedAsyncCacheSave();
+	/** Removes any existing request to save the cache. */
+	void ClearRequestAsyncCacheSave();
+	/** 
+	* Returns true if an immediate or delayed save has been requested. 
+	* Sets OutSaveRequestTime to the time the save was requested (value may 
+	* be negative to indicate a save should occur immediately), zero otherwise.
+	*/
+	bool IsCacheSaveRequested(double* OutSaveRequestTime = nullptr) const;
+	/**
+	* Returns true when a save has been requested and is ready to be handled. Delayed save requests are ready once
+	* FGatherSettings::MinSecondsToElapseBeforeCacheWrite seconds have elapsed since the time of the save request. 
+	*/
+	bool IsCacheSaveReady() const;
 
 	// Controlling Async behavior
 
@@ -218,8 +234,9 @@ public:
 	 */
 	void WaitOnPath(FStringView LocalPath);
 	/**
-	 * Empty the cache read from disk and the cache used to write to disk. Disable further caching.
-	 * Used to save memory when cooking after the scan is complete.
+	 * Saves the current cache state to disk, then empties the caches holding data read from disk and new data to be 
+	 * written to disk. Disables further caching. Used to save memory when cooking after the scan is complete.
+	 * Saving is best-effort and may fail if the cache files are open for read on the system.
 	*/
 	void ClearCache();
 
@@ -336,12 +353,12 @@ private:
 	 * Helper function to run the tick in a loop-within-a-loop to minimize critical section entry, and to move expensive
 	 * operations out of the critical section
 	 */
-	ETickResult InnerTickLoop(bool bInSynchronousTick, bool bContributeToCacheSave, double EndTimeSeconds);
+	ETickResult InnerTickLoop(bool bInSynchronousTick, bool bContributeToCacheSave, double EndTimeSeconds, bool* bShouldRequestAssetRegistryTick = nullptr);
 	/**
 	 * Tick function to pump scanning and push results into the search results structure. May be called from devoted
 	 * thread or inline from synchronous functions on other threads.
 	 */
-	ETickResult TickInternal(double& TickStartTime, bool bPollDiscovery);
+	ETickResult TickInternal(double& TickStartTime, bool bPollDiscovery, bool* bShouldRequestAssetRegistryTick = nullptr);
 	/**
 	* Conditionally Ticks the AssetRegistry from the background thread returning the result of gathering. Return the new status of the
 	* AssetRegistry's gather. If the background thread should not currently perfom ticking, EGatherStatus::Complete is returned.
@@ -396,8 +413,12 @@ private:
 	 * should be saved, for later saving outside of the critical section.
 	 */
 	void TryReserveSaveCache(bool& bOutShouldSave, TArray<TPair<FName,FDiskCachedAssetData*>>& AssetsToSave);
-	/** Save cache file for the assetdatas read from package headers, possibly sharded into multiple files. */
-	void SaveCacheFile(const TArray<TPair<FName,FDiskCachedAssetData*>>& AssetsToSave);
+	/** 
+	* Tries to save the cache file for the assetdatas read from package headers, possibly sharded into multiple files. 
+	* If the save fails, bRequestSaveOnFailure specifies whether a save will be requested again to be handled in a future gatherer tick.
+	* Returns whether the save was successful or not.
+	*/
+	bool TrySaveCacheFile(const TArray<TPair<FName,FDiskCachedAssetData*>>& AssetsToSave, bool bRequestSaveOnFailure = false);
 	/**
 	 * If the CacheFilename/AssetsToSave are non empty, save the cache file. 
 	 * This function reads the read-only-after-creation data from each FDiskCachedAssetData*, but otherwise does not use
@@ -406,12 +427,6 @@ private:
 	 */
 	int64 SaveCacheFileInternal(const FString& CacheFilename,
 		const TArray<TPair<FName,FDiskCachedAssetData*>>& AssetsToSave);
-	/**
-	 * Get the list of FDiskCachedAssetData* that have been loaded in the gatherer, for saving into a cachefile.
-	 * Filters the list of assets by child paths of the elements in SaveCacheLongPackageNameDirs, if it is non-empty.
-	 */
-	void GetAssetsToSave(TArrayView<const FString> SaveCacheLongPackageNameDirs,
-		TArray<TPair<FName,FDiskCachedAssetData*>>& OutAssetsToSave);
 	/**
 	 * Get the list of FDiskCachedAssetData* for saving into the cache.
 	 * Includes both assets that were loaded in the gatherer and assets which were loaded from the cache and have not been pruned.
@@ -498,8 +513,12 @@ private:
 	 * Pointer is constant during threading. Object pointed to internally provides threadsafety.
 	 */
 	TUniquePtr<UE::AssetDataGather::Private::FAssetDataDiscovery> Discovery;
-	/** True when TickInternal requests periodic or final save of the async cache. */
-	std::atomic<bool> bSaveAsyncCacheTriggered;
+	/** 
+	* Start time a delayed request to save the async cache was made. 
+	* A save will be triggered after FGatherSettings::MinSecondsToElapseBeforeCacheWrite have elapsed. 
+	* When an immediate save request is made this time will be negative.
+	*/
+	std::atomic<double> DelayedSaveAsyncCacheStartTime;
 	/** True if the current process allows reading of AssetDataGatherer cache files. */
 	std::atomic<bool> bCacheReadEnabled;
 	/** True if the current process allows writing of AssetDataGatherer cache files. */
@@ -554,8 +573,6 @@ private:
 	bool bDiscoveryIsComplete;
 	/** Track whether this Gather has gone idle and a caller has read all search data from it. */
 	bool bIsComplete;
-	/** Track whether the Gatherers background thread should interrupt reading from disk to tick the AssetRegistry. */
-	bool bRequestAssetRegistryTick;
 	/** Track whether this Gatherer has gone idle, either it has no more work or it's blocked on external events. */
 	bool bIsIdle;
 	/** Track the first tick after idle to set up e.g. timing data. */
@@ -586,16 +603,14 @@ private:
 	/** How many uncached asset files had been discovered at the last async cache save */
 	int32 LastCacheSaveNumUncachedAssetFiles;
 	/**
-	 * Incremented when a thread is in the middle of saving any cache and therefore the cache cannot be deleted,
-	 * decremented when the thread is done. Only incremented when bCacheEnabled has been recently confirmed to be true.
-	 */
-	int32 CacheInUseCount;
-	/**
 	 * True if the current TickInternal is synchronous, which may be because !IsSynchronous or because the game thread has
 	 * taken over the tick for a synchronous function.
 	 */
 	bool bSynchronousTick;
-	/** True when a thread is saving an async cache and so another save of the cache should not be triggered. */
+	/** 
+	* True when a thread is saving an async cache and therefore the cache cannot be deleted.
+	* This value resets after the save attempt has completed regardless of whether it was successful or not. 
+	*/
 	bool bIsSavingAsyncCache;
 	/** Packages can be marked for retry up until bInitialPluginsLoaded is set. After it is set, we retry them once. */
 	bool bFlushedRetryFiles;
@@ -610,9 +625,32 @@ private:
 // Inline implementations
 ///////////////////////////////////////////////////////
 
+inline bool FAssetDataGatherer::IsCacheSaveRequested(double* OutSaveRequestTime) const
+{
+	double LocalSaveAsyncCacheStartTime = DelayedSaveAsyncCacheStartTime.load(std::memory_order_relaxed);
+	if (OutSaveRequestTime)
+	{
+		*OutSaveRequestTime = LocalSaveAsyncCacheStartTime;
+	}
+	return LocalSaveAsyncCacheStartTime != 0.0;
+}
+
 inline void FAssetDataGatherer::RequestAsyncCacheSave()
 {
-	bSaveAsyncCacheTriggered = true;
+	DelayedSaveAsyncCacheStartTime.store(-UE_DOUBLE_BIG_NUMBER, std::memory_order_relaxed);
+}
+
+inline void FAssetDataGatherer::RequestDelayedAsyncCacheSave()
+{
+	if (DelayedSaveAsyncCacheStartTime.load(std::memory_order_relaxed) == 0.0)
+	{
+		DelayedSaveAsyncCacheStartTime.store(FPlatformTime::Seconds(), std::memory_order_relaxed);
+	}
+}
+
+inline void FAssetDataGatherer::ClearRequestAsyncCacheSave()
+{
+	DelayedSaveAsyncCacheStartTime.store(0.0, std::memory_order_relaxed);
 }
 
 inline FGatheredResultsEvent& FAssetDataGatherer::GetGatheredResultsEvent()

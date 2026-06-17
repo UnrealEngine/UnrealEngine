@@ -9,7 +9,7 @@ using EpicGames.UHT.Utils;
 
 namespace EpicGames.UHT.Exporters.CodeGen
 {
-	internal class UhtPackageCodeGeneratorHFile : UhtPackageCodeGenerator
+	internal sealed class UhtPackageCodeGeneratorHFile : UhtPackageCodeGenerator
 	{
 		/// <summary>
 		/// Construct an instance of this generator object
@@ -48,7 +48,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					}
 				}
 
-				List<UhtHeaderFile> sortedHeaderFiles = new(headerFiles.Distinct());
+				List<UhtHeaderFile> sortedHeaderFiles = [.. headerFiles.Distinct()];
 				sortedHeaderFiles.Sort((x, y) => StringComparerUE.OrdinalIgnoreCase.Compare(x.FilePath, y.FilePath));
 
 				foreach (UhtHeaderFile headerFile in sortedHeaderFiles)

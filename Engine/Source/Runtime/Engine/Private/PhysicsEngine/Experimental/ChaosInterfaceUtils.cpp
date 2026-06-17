@@ -103,8 +103,10 @@ namespace ChaosInterface
 		auto NewShapeHelper = [&InParams, &CollisionTraceType](const Chaos::FImplicitObjectPtr& InGeom, int32 ShapeIdx, void* UserData, ECollisionEnabled::Type ShapeCollisionEnabled, bool bComplexShape = false)
 		{
 			TUniquePtr<Chaos::FPerShapeData> NewShape = Chaos::FShapeInstanceProxy::Make(ShapeIdx, InGeom);
-			NewShape->SetQueryData(bComplexShape ? InParams.CollisionData.CollisionFilterData.QueryComplexFilter : InParams.CollisionData.CollisionFilterData.QuerySimpleFilter);
-			NewShape->SetSimData(InParams.CollisionData.CollisionFilterData.SimFilter);
+			const FBodyCollisionFilterData& CollisionFilterData = InParams.CollisionData.CollisionFilterData;
+			const Chaos::Filter::FShapeFilterData& ShapeFilterData = bComplexShape ? CollisionFilterData.ComplexShapeFilterData : CollisionFilterData.SimpleShapeFilterData;
+			NewShape->SetShapeFilterData(ShapeFilterData);
+			NewShape->SetFilterInstanceData(CollisionFilterData.FilterInstanceData);
 			NewShape->SetCollisionTraceType(ConvertCollisionTraceFlag(CollisionTraceType));
 			NewShape->UpdateShapeBounds(InParams.WorldTransform);
 			NewShape->SetUserData(UserData);

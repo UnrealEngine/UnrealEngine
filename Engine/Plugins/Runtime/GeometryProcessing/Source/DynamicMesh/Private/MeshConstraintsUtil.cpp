@@ -306,7 +306,8 @@ void FMeshConstraintsUtil::SetBoundaryConstraintsWithProjection(
 	FMeshConstraints& Constraints,
 	const EBoundaryType BoundaryToConstrain,
 	const FDynamicMesh3& Mesh,
-	double CornerAngleThreshold)
+	double CornerAngleThreshold,
+	float CurveConstraintToleranceDistance)
 {
 	TSet<int32> GroupCorners;
 
@@ -336,6 +337,25 @@ void FMeshConstraintsUtil::SetBoundaryConstraintsWithProjection(
 	const int32 NewNumCurves = OldNumCurves + NumEdges;
 
 	Constraints.ProjectionData.ProjectionCurves.SetNum(NewNumCurves);
+
+
+	float EdgeToleranceDistSq = CurveConstraintToleranceDistance > 0 ? CurveConstraintToleranceDistance * CurveConstraintToleranceDistance : -1.f;
+	// helper to update edge tolerance distances
+	auto MergeEdgeToleranceDistSq = [](float A, float B) -> float
+	{
+		if (A <= 0) // if A is invalid, return B
+		{
+			return B;
+		}
+		else if (B <= 0) // if B is invalid, return A
+		{
+			return A;
+		}
+		else // if both valid, return the smallest tolerance
+		{
+			return FMath::Min(A, B);
+		}
+	};
 
 	for (int32 TopologyEdgeIndex = 0; TopologyEdgeIndex < NumEdges; ++TopologyEdgeIndex)
 	{
@@ -408,11 +428,13 @@ void FMeshConstraintsUtil::SetBoundaryConstraintsWithProjection(
 			if (Constraints.GetEdgeConstraint(EdgeID, FoundEdgeConstraint))
 			{
 				FoundEdgeConstraint.Target = Curve.Get();
+				FoundEdgeConstraint.DistanceToleranceSq = MergeEdgeToleranceDistSq(EdgeToleranceDistSq, FoundEdgeConstraint.DistanceToleranceSq);
 				Constraints.SetOrUpdateEdgeConstraint(EdgeID, FoundEdgeConstraint);
 			}
 			else
 			{
 				FEdgeConstraint GroupEdgeConstraint(EEdgeRefineFlags::NoConstraint, Curve.Get());
+				GroupEdgeConstraint.DistanceToleranceSq = EdgeToleranceDistSq;
 				Constraints.SetOrUpdateEdgeConstraint(EdgeID, GroupEdgeConstraint);
 			}
 		}

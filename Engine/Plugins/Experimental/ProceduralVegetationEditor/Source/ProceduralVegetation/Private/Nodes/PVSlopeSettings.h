@@ -16,7 +16,8 @@ public:
 	virtual FName GetDefaultNodeName() const override { return FName(TEXT("ProceduralVegetationSlope")); }
 	virtual FText GetDefaultNodeTitle() const override;
 	virtual FText GetNodeTooltipText() const override;
-	virtual FLinearColor GetNodeTitleColor() const override { return FLinearColor::Yellow; }
+	virtual FLinearColor GetNodeTitleColor() const override;
+	virtual FText GetCategoryOverride() const override;
 
 	virtual TArray<EPVRenderType> GetDefaultRenderType() const override { return TArray{ EPVRenderType::PointData }; }
 #endif
@@ -28,7 +29,7 @@ protected:
 	virtual FPCGElementPtr CreateElement() const override;
 
 public:
-	UPROPERTY(EditAnywhere, Category = "Slope", meta = (ShowOnlyInnerProperties))
+	UPROPERTY(EditAnywhere, Category = "Slope", meta = (ShowOnlyInnerProperties, PCG_Overridable))
 	FPVSlopeParams SlopeParams;
 };
 

@@ -48,10 +48,21 @@ FLinearColor UMovieGraphMP4EncoderNode::GetNodeTitleColor() const
 
 FSlateIcon UMovieGraphMP4EncoderNode::GetIconAndTint(FLinearColor& OutColor) const
 {
-	static const FSlateIcon Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.Tabs.Cinematics");
+	static const FSlateIcon Icon = FSlateIcon(FName("MovieRenderPipelineStyle"), "MovieRenderPipeline.Graph.Icon.RenderMovieFile");
 
 	OutColor = FLinearColor::White;
 	return Icon;
+}
+
+FText UMovieGraphMP4EncoderNode::GetBasicConfigShortDisplayName() const
+{
+#if PLATFORM_WINDOWS
+	return NSLOCTEXT("MovieGraphNodes", "BasicConfigShortName_MP4", "MP4");
+#else
+	// The MP4 encoder is only implemented on Windows (Media Foundation); the GenericPlatform
+	// stub used on Linux/Mac fails at Initialize(). Hide the Basic config on these platforms for now.
+	return FText::GetEmpty();
+#endif
 }
 #endif // WITH_EDITOR
 
@@ -110,7 +121,7 @@ bool UMovieGraphMP4EncoderNode::Initialize_EncodeThread(MovieRenderGraph::IVideo
 	const FMP4CodecWriter* CodecWriter = static_cast<FMP4CodecWriter*>(InWriter);
 	if(!CodecWriter->Writer->Initialize())
 	{
-		UE_LOG(LogMovieRenderPipeline, Error, TEXT("Failed to initialize Movie Pipeline MP4 writer. An encoder that supports the render resolution and requested MP4 encode options was not found. Try again with a different resolution and/or encoder settings."));
+		UE_LOGF(LogMovieRenderPipeline, Error, "Failed to initialize Movie Pipeline MP4 writer. An encoder that supports the render resolution and requested MP4 encode options was not found. Try again with a different resolution and/or encoder settings.");
 		return false;
 	}
 	
@@ -209,33 +220,14 @@ void UMovieGraphMP4EncoderNode::BeginFinalize_EncodeThread(MovieRenderGraph::IVi
 
 	const MoviePipeline::FAudioState& AudioData = CachedPipeline->GetAudioRendererInstance()->GetAudioState();
 
-	for (const TPair<int32, MovieRenderGraph::IVideoCodecWriter::FLightweightSourceData>& SourceData : CodecWriter->LightweightSourceData)
-	{
-		if (!AudioData.FinishedSegments.IsValidIndex(SourceData.Key))
+	MovieRenderGraph::Audio::WriteShotAudioSamples(
+		AudioData,
+		CodecWriter->LightweightSourceData,
+		CodecWriter->Writer->GetOptions().FrameRate,
+		[&](TArrayView<int16> InSamples)
 		{
-			UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Invalid shot index was requested for audio data, skipping audio writes."));
-			continue;
-		}
-
-		// Look up the audio segment for this shot
-		const MoviePipeline::FAudioState::FAudioSegment& AudioSegment = AudioData.FinishedSegments[SourceData.Key];
-
-		// Audio data isn't very sample accurate at this point, so we may have generated slightly more (or less) audio than we expect for
-		// the number of frames, so we're actually going to trim down the view of data we provide to match the number of frames rendered,
-		// to avoid any excess audio after the end of the video.
-		const int32 NumFrames = SourceData.Value.SubmittedFrameCount;
-
-		// ToDo: This is possibly dropping fractions of a sample (ie: 1/48,000th) if the audio sample rate can't be evenly divisible by
-		// the frame rate.
-		const int32 SamplesPerFrame = AudioSegment.SampleRate * CodecWriter->Writer->GetOptions().FrameRate.AsInterval();
-		int32 ExpectedSampleCount = NumFrames * SamplesPerFrame * AudioSegment.NumChannels;
-
-		ExpectedSampleCount = FMath::Min(ExpectedSampleCount, AudioSegment.SegmentData.Num());
-		Audio::TSampleBuffer<int16> SampleBuffer = Audio::TSampleBuffer<int16>(AudioSegment.SegmentData.GetData(), ExpectedSampleCount, AudioSegment.NumChannels, AudioSegment.SampleRate);
-
-		const TArrayView<int16> SampleData = SampleBuffer.GetArrayView();
-		CodecWriter->Writer->WriteAudioSample(SampleData);
-	}
+			CodecWriter->Writer->WriteAudioSample(InSamples);
+		});
 }
 
 void UMovieGraphMP4EncoderNode::Finalize_EncodeThread(MovieRenderGraph::IVideoCodecWriter* InWriter)
@@ -262,6 +254,7 @@ bool UMovieGraphMP4EncoderNode::IsAudioSupported() const
 void UMovieGraphMP4EncoderNode::UpdateTelemetry(FMoviePipelineShotRenderTelemetry* InTelemetry) const
 {
 	InTelemetry->bUsesMP4 = true;
+	InTelemetry->bMovieEncodesAudio |= bIncludeAudio;
 }
 
 void UMovieGraphMP4EncoderNode::InjectNodesPostEvaluation(const FName& InBranchName, UMovieGraphEvaluatedConfig* InEvaluatedConfig, TArray<UMovieGraphSettingNode*>& OutInjectedNodes)

@@ -2,10 +2,6 @@
 #pragma once
 
 #include "SCSDiff.h"
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_5
-#include "CoreMinimal.h"
-#include "Algo/Transform.h"
-#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_5
 #include "DetailsDiff.h"
 #include "DiffResults.h"
 #include "IAssetTypeActions.h"
@@ -28,7 +24,7 @@ class FAsyncDetailViewDiff;
 class IDiffControl
 {
 public:
-	virtual ~IDiffControl() {}
+	virtual ~IDiffControl() = default;
 
 	virtual void Tick() {};
 	

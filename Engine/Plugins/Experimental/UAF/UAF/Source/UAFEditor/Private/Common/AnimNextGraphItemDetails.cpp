@@ -65,7 +65,7 @@ bool FAnimNextGraphItemDetails::CanDelete(const FWorkspaceOutlinerItemExport& Ex
 
 void FAnimNextGraphItemDetails::Delete(TConstArrayView<FWorkspaceOutlinerItemExport> Exports) const
 {
-	TMap<UAnimNextRigVMAssetEditorData*, TArray<UAnimNextRigVMAssetEntry*>> EntriesToDelete;
+	TMap<UUAFRigVMAssetEditorData*, TArray<UUAFRigVMAssetEntry*>> EntriesToDelete;
 	for(const FWorkspaceOutlinerItemExport& Export : Exports)
 	{
 		const TInstancedStruct<FWorkspaceOutlinerItemData>& Data = Export.GetData();
@@ -73,17 +73,17 @@ void FAnimNextGraphItemDetails::Delete(TConstArrayView<FWorkspaceOutlinerItemExp
 		{
 			const FAnimNextGraphOutlinerData& GraphData = Export.GetData().Get<FAnimNextGraphOutlinerData>();
 
-			UAnimNextRigVMAssetEditorData* EditorData = GraphData.GetEntry()->GetTypedOuter<UAnimNextRigVMAssetEditorData>();
+			UUAFRigVMAssetEditorData* EditorData = GraphData.GetEntry()->GetTypedOuter<UUAFRigVMAssetEditorData>();
 			if(EditorData == nullptr)
 			{
 				continue;
 			}
-			UAnimNextRigVMAssetEntry* Entry = GraphData.GetEntry();
+			UUAFRigVMAssetEntry* Entry = GraphData.GetEntry();
 			if(Entry == nullptr)
 			{
 				continue;
 			}
-			TArray<UAnimNextRigVMAssetEntry*>& Entries = EntriesToDelete.FindOrAdd(EditorData);
+			TArray<UUAFRigVMAssetEntry*>& Entries = EntriesToDelete.FindOrAdd(EditorData);
 			Entries.Add(Entry);
 		}
 	}
@@ -91,7 +91,7 @@ void FAnimNextGraphItemDetails::Delete(TConstArrayView<FWorkspaceOutlinerItemExp
 	if(EntriesToDelete.Num() > 0)
 	{
 		FScopedTransaction Transaction(LOCTEXT("DeleteEntries", "Delete Entries"));
-		for(TPair<UAnimNextRigVMAssetEditorData*, TArray<UAnimNextRigVMAssetEntry*>> EntryToDeletePair : EntriesToDelete)
+		for(TPair<UUAFRigVMAssetEditorData*, TArray<UUAFRigVMAssetEntry*>> EntryToDeletePair : EntriesToDelete)
 		{
 			EntryToDeletePair.Key->RemoveEntries(EntryToDeletePair.Value);
 		}
@@ -114,9 +114,9 @@ void FAnimNextGraphItemDetails::Rename(const FWorkspaceOutlinerItemExport& Expor
 	if (Data.IsValid() && Data.GetScriptStruct() == FAnimNextGraphOutlinerData::StaticStruct())
 	{
 		const FAnimNextGraphOutlinerData& GraphData = Export.GetData().Get<FAnimNextGraphOutlinerData>();
-		UAnimNextRigVMAssetEditorData* EditorData = GraphData.GetEntry()->GetTypedOuter<UAnimNextRigVMAssetEditorData>();
+		UUAFRigVMAssetEditorData* EditorData = GraphData.GetEntry()->GetTypedOuter<UUAFRigVMAssetEditorData>();
 		FName NewName = FName(*InName.ToString());
-		UAnimNextRigVMAssetEntry* ExistingEntry = EditorData->FindEntry(NewName);
+		UUAFRigVMAssetEntry* ExistingEntry = EditorData->FindEntry(NewName);
 		if (ExistingEntry == nullptr && GraphData.GetEntry()->GetEntryName() != NewName)
 		{
 			FScopedTransaction Transaction(LOCTEXT("SetName", "Set Name"));
@@ -131,8 +131,8 @@ bool FAnimNextGraphItemDetails::ValidateName(const FWorkspaceOutlinerItemExport&
 	if (Data.IsValid() && Data.GetScriptStruct() == FAnimNextGraphOutlinerData::StaticStruct())
 	{
 		const FAnimNextGraphOutlinerData& GraphData = Export.GetData().Get<FAnimNextGraphOutlinerData>();
-		UAnimNextRigVMAssetEditorData* EditorData = GraphData.GetEntry()->GetTypedOuter<UAnimNextRigVMAssetEditorData>();
-		UAnimNextRigVMAssetEntry* ExistingEntry = EditorData->FindEntry(FName(*InName.ToString()));
+		UUAFRigVMAssetEditorData* EditorData = GraphData.GetEntry()->GetTypedOuter<UUAFRigVMAssetEditorData>();
+		UUAFRigVMAssetEntry* ExistingEntry = EditorData->FindEntry(FName(*InName.ToString()));
 		if(ExistingEntry && GraphData.GetEntry() != ExistingEntry)
 		{
 			OutErrorMessage = LOCTEXT("NameAlreadyExistsError", "Name already exists in this system");

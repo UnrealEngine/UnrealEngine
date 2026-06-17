@@ -596,9 +596,7 @@ protected:
 	{
 	}
 
-	virtual ~FSwarmInterface( void )
-	{
-	}
+	virtual ~FSwarmInterface( void ) = default;
 
 private:
 	static FSwarmInterface* GInstance;

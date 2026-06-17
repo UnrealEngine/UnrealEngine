@@ -28,7 +28,7 @@ public:
 	, ParentGraphIndex(INDEX_NONE)
 	{}
 
-	virtual ~FVisualGraphSubGraph() override {}
+	virtual ~FVisualGraphSubGraph() override = default;
 
 	int32 GetParentGraphIndex() const { return ParentGraphIndex; }
 	const TArray<int32>& GetNodes() const { return Nodes; }
@@ -51,7 +51,7 @@ public:
 	: FVisualGraphElement()
 	{}
 
-	virtual ~FVisualGraph() override {}
+	virtual ~FVisualGraph() override = default;
 
 	UE_API FVisualGraph(const FName& InName, const FName& InDisplayName = NAME_None);
 

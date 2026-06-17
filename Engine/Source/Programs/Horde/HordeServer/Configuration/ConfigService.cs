@@ -269,10 +269,7 @@ namespace HordeServer.Configuration
 			return context;
 		}
 
-		/// <summary>
-		/// Validate a new set of config files. Parses and runs PostLoad methods on them.
-		/// </summary>
-		public async Task<string?> ValidateAsync(Dictionary<Uri, byte[]> files, CancellationToken cancellationToken)
+		(Dictionary<Uri, OverrideConfigFile> OverrideFiles, ConfigContext Context) CreateOverrideContext(Dictionary<Uri, byte[]> files)
 		{
 			Dictionary<Uri, OverrideConfigFile> overrideFiles = new Dictionary<Uri, OverrideConfigFile>();
 			foreach ((Uri uri, byte[] data) in files)
@@ -287,38 +284,83 @@ namespace HordeServer.Configuration
 			}
 
 			ConfigContext context = CreateConfigContext(overrideSources, NullLogger.Instance);
+			return (overrideFiles, context);
+		}
+
+		async Task<GlobalConfig> ReadAndPostLoadOverridesAsync(ConfigContext context, CancellationToken cancellationToken)
+		{
+			GlobalConfig globalConfig = await ReadGlobalConfigAsync(context, cancellationToken);
+			globalConfig.PostLoad(_serverSettings, _pluginCollection.LoadedPlugins, _defaultAclModifiers, _logger);
+			await ResolveConfigSecretsAsync(globalConfig, cancellationToken);
+			return globalConfig;
+		}
+
+		string FormatConfigException(Exception ex, ConfigContext context, string logMessage)
+		{
+			StringBuilder message = new StringBuilder(ex.Message);
+			message.Append("\n\nLocation:\n");
+			foreach (IConfigFile include in context.IncludeStack)
+			{
+				string path = include.GetUserFormattedPath();
+				message.Append($"  {path}\n");
+			}
+			if (ex is not ConfigException && ex is not JsonException)
+			{
+				message.Append($"\n\nTrace:\n{ex.StackTrace}");
+				_logger.LogWarning(ex, "{Message}: {ExMessage}", logMessage, ex.Message);
+			}
+			return message.ToString();
+		}
+
+		/// <summary>
+		/// Validate a new set of config files. Parses and runs PostLoad methods on them.
+		/// </summary>
+		public async Task<ConfigValidationResult> ValidateAsync(Dictionary<Uri, byte[]> files, CancellationToken cancellationToken)
+		{
+			(Dictionary<Uri, OverrideConfigFile> overrideFiles, ConfigContext context) = CreateOverrideContext(files);
 			try
 			{
-				GlobalConfig globalConfig = await ReadGlobalConfigAsync(context, cancellationToken);
-				globalConfig.PostLoad(_serverSettings, _pluginCollection.LoadedPlugins, _defaultAclModifiers, _logger);
-
-				await ResolveConfigSecretsAsync(globalConfig, cancellationToken);
+				await ReadAndPostLoadOverridesAsync(context, cancellationToken);
 
 				foreach (OverrideConfigFile file in overrideFiles.Values)
 				{
 					if (!file.WasRead)
 					{
-						return $"File {file.Uri} was not read by server";
+						return new ConfigValidationResult { Error = $"File {file.Uri} was not read by server", Warnings = context.Warnings };
 					}
 				}
 
-				return null;
+				return new ConfigValidationResult { Warnings = context.Warnings };
 			}
 			catch (Exception ex)
 			{
-				StringBuilder message = new StringBuilder(ex.Message);
-				message.Append("\n\nLocation:\n");
-				foreach (IConfigFile include in context.IncludeStack)
+				return new ConfigValidationResult { Error = FormatConfigException(ex, context, "Unhandled exception while validating config files"), Warnings = context.Warnings };
+			}
+		}
+
+		/// <inheritdoc/>
+		public async Task<ConfigResolveResult> ResolveWithOverridesAsync(Dictionary<Uri, byte[]> files, CancellationToken cancellationToken)
+		{
+			(Dictionary<Uri, OverrideConfigFile> overrideFiles, ConfigContext context) = CreateOverrideContext(files);
+			try
+			{
+				GlobalConfig globalConfig = await ReadAndPostLoadOverridesAsync(context, cancellationToken);
+
+				// Collect unread files as warnings (not errors)
+				List<Uri> unreadFiles = new List<Uri>();
+				foreach (OverrideConfigFile file in overrideFiles.Values)
 				{
-					string path = include.GetUserFormattedPath();
-					message.Append($"  {path}\n");
+					if (!file.WasRead)
+					{
+						unreadFiles.Add(file.Uri);
+					}
 				}
-				if (ex is not ConfigException && ex is not JsonException)
-				{
-					message.Append($"\n\nTrace:\n{ex.StackTrace}");
-					_logger.LogWarning(ex, "Unhandled exception while validating config files: {Message}", ex.Message);
-				}
-				return message.ToString();
+
+				return new ConfigResolveResult { Config = globalConfig, Plugins = globalConfig.Plugins, UnreadFiles = unreadFiles, Warnings = context.Warnings };
+			}
+			catch (Exception ex)
+			{
+				return new ConfigResolveResult { Error = FormatConfigException(ex, context, "Unhandled exception while resolving config overrides"), Warnings = context.Warnings };
 			}
 		}
 
@@ -598,7 +640,7 @@ namespace HordeServer.Configuration
 					message.Add("");
 					if (globalConfig.VersionEnum < ConfigVersion.PoolsInConfigFiles)
 					{
-						message.Add($"- v{(int)ConfigVersion.PoolsInConfigFiles}: Pools should now be configured through the globals.json file rather than REST API or database. The /api/v1/server/migrate/pool-config endpoint will transcribe your configured pools into JSON.");
+						message.Add($"- v{(int)ConfigVersion.PoolsInConfigFiles}: Pools should now be configured through the globals.json file rather than REST API or database.");
 					}
 					message.Add("");
 					message.Add($"Please migrate your installation and update the 'Version' property in globals.json to {(int)ConfigVersion.Latest}");

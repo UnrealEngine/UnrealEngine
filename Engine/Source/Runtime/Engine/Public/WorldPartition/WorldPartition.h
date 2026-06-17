@@ -55,6 +55,7 @@ class UExternalDataLayerManager;
 class IWorldPartitionCookPackageObject;
 
 struct IWorldPartitionStreamingSourceProvider;
+struct IHLODCreationFilter;
 
 enum class EWorldPartitionRuntimeCellState : uint8;
 enum class EWorldPartitionStreamingPerformance : uint8;
@@ -110,8 +111,11 @@ public:
 	virtual bool Checkout(UPackage* Package) const =0;
 	virtual bool Add(UPackage* Package) const =0;
 	virtual bool Delete(const FString& PackageName) const =0;
+	virtual bool Delete(const TArray<FString>& PackageNames) const =0;
 	virtual bool Delete(UPackage* Package) const =0;
+	virtual bool Delete(const TArray<UPackage*>& Packages) const =0;
 	virtual bool Save(UPackage* Package) const =0;
+	virtual bool Save(const TArray<UPackage*>& Packages) const =0;
 	virtual bool Copy(const FString& SrcFilePath, const FString& DstFilePath) const =0;
 };
 #endif
@@ -123,9 +127,12 @@ struct FRuntimeCellTransformerInstance
 	GENERATED_USTRUCT_BODY()
 
 #if WITH_EDITORONLY_DATA
-	inline void PreTransform(ULevel* InLevel) const { if (Instance && Instance->IsEnabled()) { Instance->PreTransform(InLevel); } }
-	inline void Transform(ULevel* InLevel) const { if (Instance && Instance->IsEnabled()) { Instance->Transform(InLevel); } }
-	inline void PostTransform(ULevel* InLevel) const { if (Instance && Instance->IsEnabled()) { Instance->PostTransform(InLevel); } }
+	inline void PreTransform(ULevel* InLevel) const { if (CanTransform(InLevel)) { Instance->PreTransform(InLevel); } }
+	inline void Transform(ULevel* InLevel) const { if (CanTransform(InLevel)) { Instance->Transform(InLevel); } }
+	inline void PostTransform(ULevel* InLevel) const { if (CanTransform(InLevel)) { Instance->PostTransform(InLevel); } }
+
+	inline bool ShouldStripRuntimeCell(const UWorldPartitionRuntimeCell* InCell) const { if (CanTransform(InCell)) { return Instance->ShouldStripRuntimeCell(InCell); } return false; }
+	inline void TransformRuntimeCell(UWorldPartitionRuntimeCell* InCell) const { if (CanTransform(InCell)) { Instance->TransformRuntimeCell(InCell); } }
 
 	/** Runtime cell transformer class */
 	UPROPERTY(EditAnywhere, Category = WorldPartitionSetup, AdvancedDisplay)
@@ -134,6 +141,10 @@ struct FRuntimeCellTransformerInstance
 	/** Transformer object instance */
 	UPROPERTY(VisibleAnywhere, Category = WorldPartitionSetup, Instanced, Meta = (EditCondition = "Class != nullptr", HideEditConditionToggle, NoResetToDefault))
 	TObjectPtr<UWorldPartitionRuntimeCellTransformer> Instance;
+
+private:
+	inline bool CanTransform(ULevel* InLevel) const { return Instance && Instance->IsEnabled() && Instance->IsLevelTransformable(InLevel); }
+	inline bool CanTransform(const UWorldPartitionRuntimeCell* InCell) const { return Instance && Instance->IsEnabled() && Instance->IsCellTransformable(InCell); }
 #endif
 };
 
@@ -163,15 +174,15 @@ public:
 public:
 	ENGINE_API void SetEnableStreaming(bool bInEnableStreaming);
 
-	UE_DEPRECATED(5.3, "CanBeUsedByLevelInstance is deprecated.")
-	bool CanBeUsedByLevelInstance() const { return true; }
-	UE_DEPRECATED(5.3, "SetCanBeUsedByLevelInstance is deprecated.")
-	void SetCanBeUsedByLevelInstance(bool bInCanBeUsedByLevelInstance) {}
-
 	ENGINE_API void OnEnableStreamingChanged();
 	ENGINE_API void OnEnableLoadingInEditorChanged();
 
 	ENGINE_API bool IsStreamingEnabledInEditor() const;
+
+	DECLARE_MULTICAST_DELEGATE_OneParam(FWorldPartitionEditorGameWorldEvent, UWorldPartition*);
+	static ENGINE_API FWorldPartitionEditorGameWorldEvent OnPrepareEditorGameWorldForPIE;
+	static ENGINE_API FWorldPartitionEditorGameWorldEvent OnShutdownEditorGameWorldForPIE;
+
 private:
 	ENGINE_API void SavePerUserSettings();
 		
@@ -215,6 +226,7 @@ public:
 	ENGINE_API virtual void PreSave(FObjectPreSaveContext SaveContext) override;
 #endif //WITH_EDITOR
 	ENGINE_API virtual void Serialize(FArchive& Ar) override;
+	ENGINE_API virtual void PostLoad() override;
 	ENGINE_API virtual UWorld* GetWorld() const override;
 	ENGINE_API virtual bool ResolveSubobject(const TCHAR* SubObjectPath, UObject*& OutObject, bool bLoadIfExists) override;
 	ENGINE_API virtual void BeginDestroy() override;
@@ -233,13 +245,6 @@ public:
 	// Streaming generation
 	bool CanGenerateStreaming() const { return !StreamingPolicy; }
 
-	UE_DEPRECATED(5.3, "GenerateStreaming is deprecated, use GenerateStreaming with a param struct instead")
-	bool GenerateStreaming(TArray<FString>* OutPackagesToGenerate = nullptr) { return false; }
-
-	UE_DEPRECATED(5.3, "GenerateContainerStreaming is deprecated, use GenerateContainerStreaming with a param struct instead")
-	bool GenerateContainerStreaming(const UActorDescContainer* ActorDescContainer, TArray<FString>* OutPackagesToGenerate = nullptr) { return false; }
-
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	struct FGenerateStreamingParams
 	{
 		FGenerateStreamingParams() 
@@ -256,12 +261,6 @@ public:
 		FGenerateStreamingParams& SetErrorHandler(IStreamingGenerationErrorHandler* InErrorHandler) { ErrorHandler = InErrorHandler; return *this; }
 		FGenerateStreamingParams& SetOutputLogType(const FString& InOutputLogType) { OutputLogType = InOutputLogType; return *this; }
 		FGenerateStreamingParams& SetFilteredClasses(const TArray<TSubclassOf<AActor>>& InFilteredClasses) { FilteredClasses = InFilteredClasses; return *this; }
-
-		UE_DEPRECATED(5.4, "Use constructor receiving a ContainerInstanceCollection instead")
-		FGenerateStreamingParams& SetActorDescContainer(const UActorDescContainer* InActorDescContainer) { return *this; }
-
-		UE_DEPRECATED(5.4, "Use ContainerInstanceCollection instead")
-		FStreamingGenerationActorDescCollection ActorDescCollection;
 		
 	private:
 
@@ -272,7 +271,6 @@ public:
 
 		friend class UWorldPartition;
 	};
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	struct FGenerateStreamingContext
 	{
@@ -287,8 +285,6 @@ public:
 
 		 TOptional<FString> OutputLogFilename;
 
-		UE_DEPRECATED(5.4, "SetPackagesToGenerate is deprecated, use SetLevelPackagesToGenerate")
-		FGenerateStreamingContext& SetPackagesToGenerate(TArray<FString>* InPackagesToGenerate) { return SetLevelPackagesToGenerate(InPackagesToGenerate); }
 		FGenerateStreamingContext& SetLevelPackagesToGenerate(TArray<FString>* InLevelPackagesToGenerate) { PackagesToGenerate = InLevelPackagesToGenerate; return *this; }
 		FGenerateStreamingContext& SetGeneratedExternalStreamingObjects(TArray<URuntimeHashExternalStreamingObjectBase*>* InGeneratedExternalStreamingObjects) { GeneratedExternalStreamingObjects = InGeneratedExternalStreamingObjects; return *this; }
 	};
@@ -299,9 +295,6 @@ public:
 
 	ENGINE_API void FlushStreaming();
 	ENGINE_API URuntimeHashExternalStreamingObjectBase* FlushStreamingToExternalStreamingObject();
-
-	UE_DEPRECATED(5.5, "FlushStreamingToExternalStreamingObject(const FString& ) is deprecated, use FlushStreamingToExternalStreamingObject() instead")
-	URuntimeHashExternalStreamingObjectBase* FlushStreamingToExternalStreamingObject(const FString& ExternalStreamingObjectName) { return FlushStreamingToExternalStreamingObject(); }
 
 	// Event when world partition was enabled/disabled in the world
 	DECLARE_MULTICAST_DELEGATE_OneParam(FWorldPartitionChangedEvent, UWorld*);
@@ -340,6 +333,9 @@ public:
 	ENGINE_API FBox GetEditorWorldBounds() const;
 	ENGINE_API FBox GetRuntimeWorldBounds() const;
 
+	inline TConstArrayView<FRuntimeCellTransformerInstance> GetRuntimeCellsTransformerStack() const { return RuntimeCellsTransformerStack; }
+	ENGINE_API bool ShouldStripRuntimeCellByTransformerStack(const UWorldPartitionRuntimeCell* InCell) const;
+	ENGINE_API void ApplyRuntimeCellsTransformerStack(UWorldPartitionRuntimeCell* InCell);
 	ENGINE_API void ApplyRuntimeCellsTransformerStack(ULevel* InLevel);
 	ENGINE_API bool HasRuntimeCellTransformerOfType(const UClass* InCellTransformerClass);
 	ENGINE_API void AddRuntimeCellTransformerOfType(TSubclassOf<UWorldPartitionRuntimeCellTransformer> InCellTransformerClass, int32 PositionToInsert = -1);
@@ -353,14 +349,22 @@ public:
 		FSetupHLODActorsParams()
 			: SourceControlHelper(nullptr)
 			, bReportOnly(false)
+			, bConsiderUnsavedHLODActors(false)
+			, bSaveActors(true)
 		{}
 
 		ISourceControlHelper* SourceControlHelper;
 		bool bReportOnly;
+		bool bConsiderUnsavedHLODActors;
+		bool bSaveActors;
 		mutable TArray<TObjectPtr<UWorldPartition>> OutAdditionalWorldPartitionsForStandaloneHLOD;
+		TArray<TSharedPtr<IHLODCreationFilter> > Filters;
 
 		FSetupHLODActorsParams& SetSourceControlHelper(ISourceControlHelper* InSourceControlHelper) { SourceControlHelper = InSourceControlHelper; return *this; }
 		FSetupHLODActorsParams& SetReportOnly(bool bInReportOnly) { bReportOnly = bInReportOnly; return *this; }
+		FSetupHLODActorsParams& SetConsiderUnsavedHLODActors(bool bInConsiderUnsavedHLODActors) { bConsiderUnsavedHLODActors = bInConsiderUnsavedHLODActors; return *this; }
+		FSetupHLODActorsParams& SetSaveActors(bool bInSaveActors) { bSaveActors = bInSaveActors; return *this; }
+		FSetupHLODActorsParams& SetFilters(const TArray<TSharedPtr<IHLODCreationFilter> >& InFilters) { Filters = InFilters; return *this; }
 	};
 
 	ENGINE_API void SetupHLODActors(const FSetupHLODActorsParams& Params);
@@ -372,7 +376,6 @@ public:
 	ENGINE_API void CheckForErrors(IStreamingGenerationErrorHandler* ErrorHandler) const;
 
 	/* Struct of optional parameters passed to check for errors function. */
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	struct FCheckForErrorsParams
 	{
 		ENGINE_API FCheckForErrorsParams();
@@ -388,22 +391,7 @@ public:
 		FCheckForErrorsParams& SetActorDescContainerInstanceCollection(const FActorDescContainerInstanceCollection* InActorDescContainerInstanceCollection) { ActorDescContainerInstanceCollection = InActorDescContainerInstanceCollection; return *this; }
 		FCheckForErrorsParams& SetEnableStreaming(bool bInEnableStreaming) { bEnableStreaming = bInEnableStreaming; return *this; }
 		FCheckForErrorsParams& SetActorGuidsToContainerInstanceMap(const TMap<FGuid, const UActorDescContainerInstance*>& InActorGuidsToContainerInstanceMap) { ActorGuidsToContainerInstanceMap = InActorGuidsToContainerInstanceMap; return *this; }
-
-		UE_DEPRECATED(5.4, "Use ActorDescContainerInstanceCollection instead")
-		const FActorDescContainerCollection* ActorDescContainerCollection = nullptr;
-				
-		UE_DEPRECATED(5.4, "Use ActorGuidsToContainerInstanceMap instead")
-		TMap<FGuid, const UActorDescContainer*> ActorGuidsToContainerMap;
-
-		UE_DEPRECATED(5.4, "Use SetActorDescContainerInstanceCollection instead")
-		FCheckForErrorsParams& SetActorDescContainerCollection(const FActorDescContainerCollection* InActorDescContainerCollection) { return *this; }
-		UE_DEPRECATED(5.4, "Use SetActorGuidsToContainerInstanceMap instead")
-		FCheckForErrorsParams& SetActorGuidsToContainerMap(const TMap<FGuid, const UActorDescContainer*>& InActorGuidsToContainerMap) { return *this; }
 	};
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
-	UE_DEPRECATED(5.2, "CheckForErrors is deprecated, CheckForErrors with FCheckForErrorsParams should be used instead.")
-	static void CheckForErrors(IStreamingGenerationErrorHandler* ErrorHandler, const UActorDescContainer* ActorDescContainer, bool bEnableStreaming, bool bIsChangelistValidation) {}
 
 	static ENGINE_API void CheckForErrors(const FCheckForErrorsParams& Params);
 
@@ -411,8 +399,6 @@ public:
 	ENGINE_API static TOptional<FStreamingGenerationErrorHandlerOverride> StreamingGenerationErrorHandlerOverride;
 
 	ENGINE_API void AppendAssetRegistryTags(FAssetRegistryTagsContext Context) const;
-	UE_DEPRECATED(5.4, "Implement the version that takes FAssetRegistryTagsContext instead.")
-	ENGINE_API void AppendAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const;
 
 	struct FContainerRegistrationParams
 	{
@@ -431,23 +417,9 @@ public:
 	DECLARE_DELEGATE_TwoParams(FActorDescContainerInstancePreInitializeDelegate, UActorDescContainerInstance::FInitializeParams&, UActorDescContainerInstance*);
 	FActorDescContainerInstancePreInitializeDelegate OnActorDescContainerInstancePreInitialize;
 
-	UE_DEPRECATED(5.4, "Use RegisterActorDescContainerInstance")
-	UActorDescContainer* RegisterActorDescContainer(const FContainerRegistrationParams& InRegistrationParameters) { return nullptr; }
-
-	UE_DEPRECATED(5.4, "Use UnregisterActorDescContainerInstance")
-	bool UnregisterActorDescContainer(UActorDescContainer* Container) { return false; }
-
 	ENGINE_API void UninitializeActorDescContainers();
 
 	DECLARE_MULTICAST_DELEGATE_OneParam(FActorDescContainerRegistrationDelegate, UActorDescContainer*);
-
-	UE_DEPRECATED(5.4, "Use OnActorDescContainerInstanceRegistered")
-	FActorDescContainerRegistrationDelegate OnActorDescContainerRegistered;
-	UE_DEPRECATED(5.4, "Use OnActorDescContainerInstanceUnregistered")
-	FActorDescContainerRegistrationDelegate OnActorDescContainerUnregistered;
-
-	UE_DEPRECATED(5.3, "Use RegisterActorDescContainer with FContainerRegistrationParams instead.")
-	UActorDescContainer* RegisterActorDescContainer(const FName& ContainerPackage) { return nullptr; }
 		
 	ENGINE_API UActorDescContainerInstance* RegisterActorDescContainerInstance(const UActorDescContainerInstance::FInitializeParams& InInitializationParams);
 	ENGINE_API bool UnregisterActorDescContainerInstance(UActorDescContainerInstance* InContainerInstance);
@@ -483,6 +455,7 @@ public:
 
 	bool HasStandaloneHLOD() const { return bHasStandaloneHLOD; }
 	bool IsStandaloneHLODWorld() const { return bIsStandaloneHLODWorld; }
+	bool ShouldExternalizeHLODAssets() const { return bExternalizeHLODAssets; }
 
 public:
 	static ENGINE_API bool IsSimulating(bool bIncludeTestEnableSimulationStreamingSource = true);
@@ -491,8 +464,6 @@ public:
 	ENGINE_API bool CanInitialize(UWorld* InWorld) const;
 	ENGINE_API void Initialize(UWorld* World, const FTransform& InTransform);
 	ENGINE_API bool IsInitialized() const;
-	UE_DEPRECATED(5.4, "UWorldPartition::Update is deprecated.")
-	ENGINE_API void Update();
 	ENGINE_API void Uninitialize();
 
 	ENGINE_API bool SupportsStreaming() const;
@@ -504,6 +475,7 @@ public:
 	ENGINE_API bool IsServerStreamingOutEnabled() const;
 	ENGINE_API bool UseMakingVisibleTransactionRequests() const;
 	ENGINE_API bool UseMakingInvisibleTransactionRequests() const;
+	ENGINE_API void InvalidateVisiblityTransactionRequestCachedVariables();
 
 	ENGINE_API bool IsMainWorldPartition() const;
 
@@ -538,11 +510,6 @@ public:
 
 	inline EWorldPartitionDataLayersLogicOperator GetDataLayersLogicOperator() const { return DataLayersLogicOperator; }
 
-	UE_DEPRECATED(5.3, "UpdateStreamingState is deprecated, use UWorldPartitionSubsystem::UpdateStreamingState instead.")
-	void UpdateStreamingState() {}
-	UE_DEPRECATED(5.3, "CanAddLoadedLevelToWorld is deprecated, use CanAddCellToWorld instead.")
-	bool CanAddLoadedLevelToWorld(ULevel* InLevel) const { return true; }
-
 #if WITH_EDITORONLY_DATA
 	UPROPERTY(DuplicateTransient)
 	TObjectPtr<UWorldPartitionEditorHash> EditorHash;
@@ -575,9 +542,6 @@ private:
 	void OnCleanupLevel();
 
 public:
-	UE_DEPRECATED(5.4, "Use GetActorDescContainerInstance")
-	UActorDescContainer* GetActorDescContainer() const { return nullptr; }
-
 #if WITH_EDITOR
 	UActorDescContainerInstance* GetActorDescContainerInstance() const { return ActorDescContainerInstance; }
 
@@ -586,15 +550,6 @@ public:
 		check(!IsInitialized());
 		ContainerInstanceClass = InContainerInstanceClass;
 	}
-
-	UE_DEPRECATED(5.4, "Use ForEachActorDescContainerInstanceBreakable.")
-	void ForEachActorDescContainerBreakable(TFunctionRef<bool(UActorDescContainer*)> Func) {}
-	UE_DEPRECATED(5.4, "Use ForEachActorDescContainerInstanceBreakable.")
-	void ForEachActorDescContainerBreakable(TFunctionRef<bool(UActorDescContainer*)> Func) const {}
-	UE_DEPRECATED(5.4, "Use ForEachActorDescContainerInstance.")
-	void ForEachActorDescContainer(TFunctionRef<void(UActorDescContainer*)> Func) {}
-	UE_DEPRECATED(5.4, "Use ForEachActorDescContainerInstance.")
-	void ForEachActorDescContainer(TFunctionRef<void(UActorDescContainer*)> Func) const {}
 #endif			
 
 	UPROPERTY()
@@ -622,6 +577,9 @@ private:
 
 	UPROPERTY(EditAnywhere, Category = WorldPartitionSetup, meta = (DisplayName = "Build Standalone HLOD", EditConditionHides, EditCondition = "IsStandaloneHLODAllowed()", HideEditConditionToggle))
 	uint8 bHasStandaloneHLOD : 1;
+
+	UPROPERTY(EditAnywhere, Category = WorldPartitionSetup, meta = (EditConditionHides, EditCondition = "bHasStandaloneHLOD", HideEditConditionToggle))
+	uint8 bExternalizeHLODAssets : 1;
 
 	UPROPERTY()
 	uint8 bIsStandaloneHLODWorld : 1;

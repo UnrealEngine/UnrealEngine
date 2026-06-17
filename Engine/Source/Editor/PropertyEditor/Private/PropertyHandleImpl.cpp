@@ -243,7 +243,7 @@ void LogAmbiguousArrayIndexWarning(const FPropertyNode* PropertyNode, const FStr
 		}
 	}
 	LogMessage += TEXT("This causes ambiguity in the property change notifications!");
-	UE_LOG(LogPropertyNode, Warning, TEXT("%s"), *LogMessage);
+	UE_LOGF(LogPropertyNode, Warning, "%ls", *LogMessage);
 }
 
 
@@ -902,12 +902,12 @@ static int32 GetArrayPropertyLastValidIndex( FObjectPropertyNode* InObjectNode, 
 		}
 		else
 		{
-			UE_LOG(LogPropertyNode, Warning, TEXT("The property (%s) passed for array clamping use is not an array.  Clamp will only ensure greater than zero."), *InArrayName);
+			UE_LOGF(LogPropertyNode, Warning, "The property (%ls) passed for array clamping use is not an array.  Clamp will only ensure greater than zero.", *InArrayName);
 		}
 	}
 	else
 	{
-		UE_LOG(LogPropertyNode, Warning, TEXT("The property (%s) passed for array clamping was not found.  Clamp will only ensure greater than zero."), *InArrayName);
+		UE_LOGF(LogPropertyNode, Warning, "The property (%ls) passed for array clamping was not found.  Clamp will only ensure greater than zero.", *InArrayName);
 	}
 
 	return ClampMax;
@@ -1095,7 +1095,7 @@ static Type ClampIntegerValueFromMetaData(Type InValue, FPropertyHandleBase& InP
 		}
 		else
 		{
-			UE_LOG(LogPropertyNode, Warning, TEXT("Array Clamping isn't supported in multi-select (Param Name: %s)"), *InPropertyHandle.GetProperty()->GetName());
+			UE_LOGF(LogPropertyNode, Warning, "Array Clamping isn't supported in multi-select (Param Name: %ls)", *InPropertyHandle.GetProperty()->GetName());
 		}
 	}
 
@@ -1159,6 +1159,16 @@ void FPropertyValueImpl::ResetToDefault()
 	TSharedPtr<FPropertyNode> PropertyNodePin = PropertyNode.Pin();
 	if( PropertyNodePin.IsValid() && !PropertyNodePin->IsEditConst() && PropertyNodePin->GetDiffersFromDefault() )
 	{
+		EPropertyValueSetFlags::Type PropertyValueSetFlags = EPropertyValueSetFlags::ResetToDefault;
+	
+		// Ensure that we only instance the default value when required.
+		const FProperty* Property = PropertyNodePin->GetProperty();
+		if ((Property && Property->HasAnyPropertyFlags(CPF_InstancedReference))
+			|| (PropertyNodePin->HasNodeFlags(EPropertyNodeFlags::EditInlineNew)))
+		{
+			PropertyValueSetFlags |= EPropertyValueSetFlags::InstanceObjects;
+		}
+
 		const bool bUseDisplayName = false;
 		FScopedTransaction Transaction( NSLOCTEXT("UnrealEd", "PropertyWindowResetToDefault", "Reset to Default") );
 		TSharedPtr<FPropertyNode>& KeyNode = PropertyNodePin->GetPropertyKeyNode();
@@ -1166,9 +1176,9 @@ void FPropertyValueImpl::ResetToDefault()
 		if(KeyNode.IsValid())
 		{
 			FPropertyValueImpl(KeyNode, NotifyHook, PropertyUtilities.Pin())
-				.ImportText(KeyNode->GetDefaultValueAsString(bUseDisplayName), EPropertyValueSetFlags::InstanceObjects | EPropertyValueSetFlags::ResetToDefault);
+				.ImportText(KeyNode->GetDefaultValueAsString(bUseDisplayName), PropertyValueSetFlags);
 		}
-		ImportText(PropertyNodePin->GetDefaultValueAsString(bUseDisplayName), EPropertyValueSetFlags::InstanceObjects | EPropertyValueSetFlags::ResetToDefault);
+		ImportText(PropertyNodePin->GetDefaultValueAsString(bUseDisplayName), PropertyValueSetFlags);
 
 		PropertyNodePin->BroadcastPropertyResetToDefault();
 	}
@@ -2307,6 +2317,8 @@ void FPropertyValueImpl::MoveElementTo(int32 OriginalIndex, int32 NewIndex)
 			}
 		}
 	}
+
+	GetPropertyNode()->RebuildChildren();
 }
 
 void FPropertyValueImpl::DuplicateChild( int32 Index )
@@ -2540,7 +2552,7 @@ void FPropertyHandleBase::ClearResetToDefaultCustomized()
 {
 	if (TSharedPtr<FPropertyNode> PropertyNode = Implementation->GetPropertyNode(); PropertyNode.IsValid())
 	{
-		PropertyNode->SetNodeFlags(EPropertyNodeFlags::HasCustomResetToDefault, true);
+		PropertyNode->SetNodeFlags(EPropertyNodeFlags::HasCustomResetToDefault, false);
 	}
 }
 
@@ -3870,7 +3882,7 @@ bool FPropertyHandleInt::Supports( TSharedRef<FPropertyNode> PropertyNode )
 		return false;
 	}
 
-	const bool bIsInteger = 
+	bool bIsSupported = 
 			Property->IsA<FInt8Property>()
 		||	Property->IsA<FInt16Property>()
 		||  Property->IsA<FIntProperty>()
@@ -3879,15 +3891,50 @@ bool FPropertyHandleInt::Supports( TSharedRef<FPropertyNode> PropertyNode )
 		||  Property->IsA<FUInt32Property>()
 		||  Property->IsA<FUInt64Property>();
 
-	// The value is an integer
-	return bIsInteger;
+	if (!bIsSupported)
+	{
+		if (const FEnumProperty* EnumProperty = CastField<FEnumProperty>(Property))
+		{
+			// We only support an enum if it's underlying type is NOT uint8, which is instead handled by FPropertyHandleByte
+			const FProperty* UnderlyingProperty = EnumProperty->GetUnderlyingProperty();
+			bIsSupported = UnderlyingProperty && !UnderlyingProperty->IsA<FByteProperty>();
+		}
+	}
+
+	// The value is an integer (or enum that isn't uint8-based)
+	return bIsSupported;
 }
 
 template <typename PropertyClass, typename ValueType>
-ValueType GetIntegerValue(void* PropValue, FPropertyValueImpl& Implementation )
+ValueType GetIntegerValue(void* PropValue, FPropertyValueImpl& Implementation)
 {
-	check( Implementation.IsPropertyTypeOf( PropertyClass::StaticClass() ) );
-	return Implementation.GetPropertyValue<PropertyClass>(PropValue);
+	if (Implementation.IsPropertyTypeOf(PropertyClass::StaticClass()))
+	{
+		return Implementation.GetPropertyValue<PropertyClass>(PropValue);
+	}
+
+	const FNumericProperty* NumericProperty = nullptr;
+	if (Implementation.IsPropertyTypeOf(FEnumProperty::StaticClass()))
+	{
+		const FEnumProperty* EnumProperty = CastFieldChecked<FEnumProperty>(Implementation.GetPropertyNode()->GetProperty());
+		NumericProperty = EnumProperty->GetUnderlyingProperty();
+	}
+	else if (Implementation.IsPropertyTypeOf(FNumericProperty::StaticClass()))
+	{
+		NumericProperty = CastFieldChecked<const FNumericProperty>(Implementation.GetPropertyNode()->GetProperty());
+	}
+
+	if (NumericProperty)
+	{
+		const bool bIsSignedInteger = NumericProperty->CanHoldValue(-1);
+		if (bIsSignedInteger)
+		{
+			return static_cast<ValueType>(NumericProperty->GetSignedIntPropertyValue(PropValue));
+		}
+		return static_cast<ValueType>(NumericProperty->GetUnsignedIntPropertyValue(PropValue));
+	}
+
+	return 0;
 }
 
 FPropertyAccess::Result FPropertyHandleInt::GetValue(int8& OutValue) const
@@ -3941,6 +3988,19 @@ FPropertyAccess::Result FPropertyHandleInt::GetValue( int64& OutValue ) const
 	return Res;
 }
 
+FPropertyAccess::Result FPropertyHandleInt::GetValue(uint8& OutValue) const
+{
+	void* PropValue = nullptr;
+	FPropertyAccess::Result Res = Implementation->GetValueData(PropValue);
+
+	if (Res == FPropertyAccess::Success)
+	{
+		OutValue = GetIntegerValue<FByteProperty, uint8>(PropValue, *Implementation);
+	}
+
+	return Res;
+}
+
 FPropertyAccess::Result FPropertyHandleInt::GetValue(uint16& OutValue) const
 {
 	void* PropValue = nullptr;
@@ -3986,7 +4046,15 @@ FPropertyAccess::Result FPropertyHandleInt::SetValue(const int8& NewValue, EProp
 	// Clamp the value from any meta data ranges stored on the property value
 	int8 FinalValue = ClampIntegerValueFromMetaData<int8>( NewValue, *this, *Implementation->GetPropertyNode());
 
-	const FString ValueStr = LexToString(FinalValue);
+	FString ValueStr;
+	if (const FEnumProperty* EnumProp = CastField<FEnumProperty>(GetProperty()))
+	{
+		ValueStr = EnumProp->GetEnum()->GetNameStringByValue(FinalValue);
+	}
+	else
+	{
+		ValueStr = LexToString(FinalValue);
+	}
 	Res = Implementation->ImportText(ValueStr, Flags);
 
 	return Res;
@@ -3999,7 +4067,15 @@ FPropertyAccess::Result FPropertyHandleInt::SetValue(const int16& NewValue, EPro
 	// Clamp the value from any meta data ranges stored on the property value
 	int16 FinalValue = ClampIntegerValueFromMetaData<int16>(NewValue, *this, *Implementation->GetPropertyNode());
 
-	const FString ValueStr = LexToString(FinalValue);
+	FString ValueStr;
+	if (const FEnumProperty* EnumProperty = CastField<FEnumProperty>(GetProperty()))
+	{
+		ValueStr = EnumProperty->GetEnum()->GetNameStringByValue(FinalValue);
+	}
+	else
+	{
+		ValueStr = LexToString(FinalValue);
+	}
 	Res = Implementation->ImportText(ValueStr, Flags);
 
 	return Res;
@@ -4012,7 +4088,15 @@ FPropertyAccess::Result FPropertyHandleInt::SetValue( const int32& NewValue, EPr
 	// Clamp the value from any meta data ranges stored on the property value
 	int32 FinalValue = ClampIntegerValueFromMetaData<int32>( NewValue, *this, *Implementation->GetPropertyNode());
 
-	const FString ValueStr = LexToString(FinalValue);
+	FString ValueStr;
+	if (const FEnumProperty* EnumProperty = CastField<FEnumProperty>(GetProperty()))
+	{
+		ValueStr = EnumProperty->GetEnum()->GetNameStringByValue(FinalValue);
+	}
+	else
+	{
+		ValueStr = LexToString(FinalValue);
+	}
 	Res = Implementation->ImportText( ValueStr, Flags );
 
 	return Res;
@@ -4025,8 +4109,36 @@ FPropertyAccess::Result FPropertyHandleInt::SetValue(const int64& NewValue, EPro
 	// Clamp the value from any meta data ranges stored on the property value
 	int64 FinalValue = ClampIntegerValueFromMetaData<int64>(NewValue, *this, *Implementation->GetPropertyNode());
 
-	const FString ValueStr = LexToString(FinalValue);
+	FString ValueStr;
+	if (const FEnumProperty* EnumProperty = CastField<FEnumProperty>(GetProperty()))
+	{
+		ValueStr = EnumProperty->GetEnum()->GetNameStringByValue(FinalValue);
+	}
+	else
+	{
+		ValueStr = LexToString(FinalValue);
+	}
 	Res = Implementation->ImportText(ValueStr, Flags);
+	return Res;
+}
+
+FPropertyAccess::Result FPropertyHandleInt::SetValue(const uint8& NewValue, EPropertyValueSetFlags::Type Flags)
+{
+	FPropertyAccess::Result Res;
+	// Clamp the value from any meta data ranges stored on the property value
+	uint8 FinalValue = ClampIntegerValueFromMetaData<uint8>(NewValue, *this, *Implementation->GetPropertyNode());
+
+	FString ValueStr;
+	if (const FEnumProperty* EnumProperty = CastField<FEnumProperty>(GetProperty()))
+	{
+		ValueStr = EnumProperty->GetEnum()->GetNameStringByValue(FinalValue);
+	}
+	else
+	{
+		ValueStr = LexToString(FinalValue);
+	}
+	Res = Implementation->ImportText(ValueStr, Flags);
+
 	return Res;
 }
 
@@ -4036,7 +4148,15 @@ FPropertyAccess::Result FPropertyHandleInt::SetValue(const uint16& NewValue, EPr
 	// Clamp the value from any meta data ranges stored on the property value
 	uint16 FinalValue = ClampIntegerValueFromMetaData<uint16>(NewValue, *this, *Implementation->GetPropertyNode());
 
-	const FString ValueStr = LexToString(FinalValue);
+	FString ValueStr;
+	if (const FEnumProperty* EnumProperty = CastField<FEnumProperty>(GetProperty()))
+	{
+		ValueStr = EnumProperty->GetEnum()->GetNameStringByValue(FinalValue);
+	}
+	else
+	{
+		ValueStr = LexToString(FinalValue);
+	}
 	Res = Implementation->ImportText(ValueStr, Flags);
 
 	return Res;
@@ -4049,7 +4169,15 @@ FPropertyAccess::Result FPropertyHandleInt::SetValue(const uint32& NewValue, EPr
 	// Clamp the value from any meta data ranges stored on the property value
 	uint32 FinalValue = ClampIntegerValueFromMetaData<uint32>(NewValue, *this, *Implementation->GetPropertyNode());
 
-	const FString ValueStr = LexToString(FinalValue);
+	FString ValueStr;
+	if (const FEnumProperty* EnumProp = CastField<FEnumProperty>(GetProperty()))
+	{
+		ValueStr = EnumProp->GetEnum()->GetNameStringByValue(FinalValue);
+	}
+	else
+	{
+		ValueStr = LexToString(FinalValue);
+	}
 	Res = Implementation->ImportText(ValueStr, Flags);
 
 	return Res;
@@ -4061,7 +4189,15 @@ FPropertyAccess::Result FPropertyHandleInt::SetValue(const uint64& NewValue, EPr
 	// Clamp the value from any meta data ranges stored on the property value
 	uint64 FinalValue = ClampIntegerValueFromMetaData<uint64>(NewValue, *this, *Implementation->GetPropertyNode());
 
-	const FString ValueStr = LexToString(FinalValue);
+	FString ValueStr;
+	if (const FEnumProperty* EnumProperty = CastField<FEnumProperty>(GetProperty()))
+	{
+		ValueStr = EnumProperty->GetEnum()->GetNameStringByValue(FinalValue);
+	}
+	else
+	{
+		ValueStr = LexToString(FinalValue);
+	}
 	Res = Implementation->ImportText(ValueStr, Flags);
 	return Res;
 }
@@ -5703,7 +5839,7 @@ FPropertyAccess::Result FPropertyHandleOptional::SetOptionalValue(FProperty* New
 	for (int i = 0; i < ReadAddresses.Num(); i++)
 	{
 		void* Addr = ReadAddresses.GetAddress(i);
-		OptionalProperty->MarkSetAndGetInitializedValuePointerToReplace(Addr);
+		void* ValuePtr = OptionalProperty->MarkSetAndGetInitializedValuePointerToReplace(Addr);
 
 		if (NewProperty)
 		{
@@ -5712,13 +5848,21 @@ FPropertyAccess::Result FPropertyHandleOptional::SetOptionalValue(FProperty* New
 
 		// TODO: This should be re-worked to leverage using 'import_text' instead of directly setting new values as we are duplicating logic somewhat here (non-trivial task)
 		FProperty* ValueProperty = OptionalProperty->GetValueProperty();
+
+		static const FName DefaultSomeMetaDataName = "DefaultSome";
+		const FString* DefaultSomeString = OptionalProperty->FindMetaData(DefaultSomeMetaDataName);
+		if (ValueProperty && DefaultSomeString)
+		{
+			ValueProperty->ImportText_Direct(**DefaultSomeString, ValuePtr, nullptr, 0);
+		}
+
 		if (ValueProperty && NewObjectClass)
 		{
 			if (ValueProperty->IsA(FClassProperty::StaticClass()) || ValueProperty->IsA(FSoftClassProperty::StaticClass()))
 			{
 				if (FObjectPropertyBase* ClassProperty = CastField<FObjectPropertyBase>(ValueProperty))
 				{
-					void* ClassPropertyValuePtr = ClassProperty->ContainerPtrToValuePtr<void>(Addr);
+					void* ClassPropertyValuePtr = ClassProperty->ContainerPtrToValuePtr<void>(ValuePtr);
 					ClassProperty->SetObjectPropertyValue(ClassPropertyValuePtr, const_cast<UClass*>(NewObjectClass));
 				}
 			}

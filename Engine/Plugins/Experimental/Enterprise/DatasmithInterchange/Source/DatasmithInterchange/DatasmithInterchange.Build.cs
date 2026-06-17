@@ -10,7 +10,6 @@ namespace UnrealBuildTool.Rules
 			PrivateDependencyModuleNames.AddRange(
 				new string[]
 				{
-					"CADTools",
 					"DatasmithContent",
 					"DatasmithCore",
 					"DatasmithTranslator",
@@ -23,7 +22,6 @@ namespace UnrealBuildTool.Rules
 					"InterchangeImport",
 					"InterchangePipelines",
 					"MeshDescription",
-					"ParametricSurface",
 					"StaticMeshDescription"
 				}
 			);
@@ -45,16 +43,23 @@ namespace UnrealBuildTool.Rules
 					}
 				);
 			}
+			
+			if(Target.LinkType != TargetLinkType.Monolithic)
+			{
+				PrivateDefinitions.Add("NO_MONOLITHIC_BUILD");
+				PrivateDependencyModuleNames.Add("CADTools");
+				PrivateDependencyModuleNames.Add("ParametricSurface");
+			}
 
 			PublicDependencyModuleNames.AddRange(
-				new string[]
-				{
+					new string[]
+					{
 					"Core",
 					"CoreUObject",
 					"InterchangeCore",
 					"InterchangeImport",
-				}
-			);
+					}
+				);
 		}
 	}
 }

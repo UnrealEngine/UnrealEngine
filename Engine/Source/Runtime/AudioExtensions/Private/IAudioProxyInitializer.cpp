@@ -29,7 +29,7 @@ TSharedPtr<Audio::IProxyData> IAudioProxyDataFactory::CreateProxyData(const Audi
 		if (!LoggedProxyWarnings.Contains(ProxyTypeName))
 		{
 			LoggedProxyWarnings.Add(ProxyTypeName);
-			UE_LOG(LogAudioExtensions, Warning, TEXT("Use of deprecated 'TUniquePtr<Audio::IProxyData> CreateNewProxyData(...)' for proxy type \"%s\". Please override 'TSharedPtr<Audio::IProxyData> CreateProxyData(...)'"), *ProxyTypeName.ToString());
+			UE_LOGF(LogAudioExtensions, Warning, "Use of deprecated 'TUniquePtr<Audio::IProxyData> CreateNewProxyData(...)' for proxy type \"%ls\". Please override 'TSharedPtr<Audio::IProxyData> CreateProxyData(...)'", *ProxyTypeName.ToString());
 		}
 	}
 

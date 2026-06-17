@@ -39,6 +39,9 @@ struct FMassClaimSmartObjectTaskInstanceData
 
 	UPROPERTY(VisibleAnywhere, Category = Output)
 	FSmartObjectClaimHandle ClaimedSlot;
+
+	UPROPERTY(VisibleAnywhere, Category = Output)
+	FTransform ClaimedSlotTransform;
 };
 
 USTRUCT(meta = (DisplayName = "Claim SmartObject"))

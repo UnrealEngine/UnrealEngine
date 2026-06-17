@@ -146,7 +146,7 @@ public:
 #if ELECTRA_MEDIAGPUBUFFER_DX12
 		if (InBufferIndex == 0)
 		{
-			SyncObject = { GPUBuffer.Fence.GetReference(), GPUBuffer.FenceValue, nullptr, GPUBuffer_TaskSync };
+			SyncObject = { GPUBuffer.Fence.GetReference(), GPUBuffer.FenceValue, nullptr };
 			return true;
 		}
 #endif
@@ -201,7 +201,6 @@ public:
 	EElectraTextureSamplePixelEncoding BufferEncoding = EElectraTextureSamplePixelEncoding::Native;
 #if ELECTRA_MEDIAGPUBUFFER_DX12
 	FElectraMediaDecoderOutputBufferPool_DX12::FOutputData GPUBuffer;
-	TSharedPtr<FElectraDecodersPlatformResources::FAsyncConsecutiveTaskSync, ESPMode::ThreadSafe> GPUBuffer_TaskSync;
 #endif
 };
 
@@ -216,8 +215,7 @@ public:
 		OutOptions.Emplace(IElectraDecoderFeature::IsAdaptive, FVariant(true));
 	}
 
-	FVideoDecoderAvidDNxHDElectra(const TMap<FString, FVariant>& InOptions);
-
+	FVideoDecoderAvidDNxHDElectra(const Electra::FCodecTypeFormat& InCodecFormat, const TMap<FString, FVariant>& InAdditionalOptions);
 	virtual ~FVideoDecoderAvidDNxHDElectra();
 
 	IElectraDecoder::EType GetType() const override
@@ -256,7 +254,6 @@ private:
 	int32 DecodedHeight = 0;
 	int32 AspectW = 0;
 	int32 AspectH = 0;
-	uint32 Codec4CC = 0;
 
 	struct FDecoderHandle
 	{
@@ -280,13 +277,15 @@ private:
 
 	IElectraDecoder::FError LastError;
 
+	Electra::FCodecTypeFormat InitialCodecFormat;
+	TMap<FString, FVariant> InitialCreationOptions;
+
 	TSharedPtr<FVideoDecoderOutputAvidDNxHDElectra, ESPMode::ThreadSafe> CurrentOutput;
 	bool bFlushPending = false;
 
 	uint32 MaxOutputBuffers;
 #if ELECTRA_MEDIAGPUBUFFER_DX12
 	mutable TSharedPtr<FElectraMediaDecoderOutputBufferPool_DX12, ESPMode::ThreadSafe> D3D12ResourcePool;
-	mutable TSharedPtr<FElectraDecodersPlatformResources::FAsyncConsecutiveTaskSync, ESPMode::ThreadSafe> TaskSync;
 #endif
 };
 
@@ -295,7 +294,7 @@ private:
 /*********************************************************************************************************************/
 /*********************************************************************************************************************/
 
-class FAvidDNxHDVideoDecoderElectraFactory : public IElectraCodecFactory, public IElectraCodecModularFeature, public TSharedFromThis<FAvidDNxHDVideoDecoderElectraFactory, ESPMode::ThreadSafe>
+class FAvidDNxHDVideoDecoderElectraFactory : public IElectraCodecFactory, public IElectraCodecFactory::IProviderInformation, public IElectraCodecModularFeature, public TSharedFromThis<FAvidDNxHDVideoDecoderElectraFactory, ESPMode::ThreadSafe>
 {
 public:
 	static constexpr uint32 Make4CC(const uint8 A, const uint8 B, const uint8 C, const uint8 D)
@@ -311,43 +310,60 @@ public:
 		OutCodecFactories.Add(AsShared());
 	}
 
-	int32 SupportsFormat(TMap<FString, FVariant>& OutFormatInfo, const FString& InCodecFormat, bool bInEncoder, const TMap<FString, FVariant>& InOptions) const override
+	void GetConfigurationOptions(TMap<FString, FVariant>& OutOptions) const override
 	{
-		if (bInEncoder || !Permitted4CCs.Contains(InCodecFormat))
+		FVideoDecoderAvidDNxHDElectra::GetConfigurationOptions(OutOptions);
+	}
+
+	int32 SupportsDecoding(TMap<FString, FVariant>& OutFormatInfo, const Electra::FCodecTypeFormat& InCodecFormat, const TMap<FString, FVariant>& InAdditionalOptions) const override
+	{
+		if (InCodecFormat.Type != Electra::FCodecTypeFormat::EType::Video || !InCodecFormat.Properties.IsType<Electra::FCodecTypeFormat::FVideo>())
 		{
 			return 0;
 		}
-		switch((uint32)ElectraDecodersUtil::GetVariantValueSafeU64(InOptions, TEXT("codec_4cc"), 0))
+		switch(InCodecFormat.FourCC)
 		{
 			case Make4CC('A','V','d','h'):
 			{
-				OutFormatInfo.Emplace(IElectraDecoderFormatInfo::HumanReadableFormatName, FVariant(FString(TEXT("Avid DNxHD"))));
-				break;
+				if (InCodecFormat.HumanReadableFormatInfo.IsEmpty())
+				{
+					OutFormatInfo.Emplace(IElectraDecoderFormatInfo::HumanReadableFormatName, FVariant(FString(TEXT("Avid DNxHD"))));
+				}
+				else
+				{
+					OutFormatInfo.Emplace(IElectraDecoderFormatInfo::HumanReadableFormatName, InCodecFormat.HumanReadableFormatInfo);
+				}
+				OutFormatInfo.Emplace(IElectraDecoderFormatInfo::IsEveryFrameKeyframe, FVariant(true));
+				return 1;
 			}
 			default:
 			{
 				break;
 			}
 		}
-		OutFormatInfo.Emplace(IElectraDecoderFormatInfo::IsEveryFrameKeyframe, FVariant(true));
-		return 1;
+		return 0;
 	}
 
-	void GetConfigurationOptions(TMap<FString, FVariant>& OutOptions) const override
+	TSharedPtr<IElectraDecoder, ESPMode::ThreadSafe> CreateDecoder(const Electra::FCodecTypeFormat& InCodecFormat, const TMap<FString, FVariant>& InAdditionalOptions) override
 	{
-		FVideoDecoderAvidDNxHDElectra::GetConfigurationOptions(OutOptions);
+		return InCodecFormat.Properties.IsType<Electra::FCodecTypeFormat::FVideo>() ? MakeShared<FVideoDecoderAvidDNxHDElectra, ESPMode::ThreadSafe>(InCodecFormat, InAdditionalOptions) : TSharedPtr<IElectraDecoder, ESPMode::ThreadSafe>();
 	}
 
-	TSharedPtr<IElectraDecoder, ESPMode::ThreadSafe> CreateDecoderForFormat(const FString& InCodecFormat, const TMap<FString, FVariant>& InOptions) override
-	{
-		return MakeShared<FVideoDecoderAvidDNxHDElectra, ESPMode::ThreadSafe>(InOptions);
-	}
+
+	const IProviderInformation& GetProviderInformation() const override
+	{ return *this; }
+	FString GetName() const override
+	{ return FString(TEXT("DNxHR")); }
+	FString GetVersion() const override
+	{ return(FString()); }
+	FString GetImplementation() const override
+	{ return(FString()); }
+	FString GetVendor() const override
+	{ return(FString(TEXT("Avid"))); }
 
 	static TSharedPtr<FAvidDNxHDVideoDecoderElectraFactory, ESPMode::ThreadSafe> Self;
-	static TArray<FString> Permitted4CCs;
 };
 TSharedPtr<FAvidDNxHDVideoDecoderElectraFactory, ESPMode::ThreadSafe> FAvidDNxHDVideoDecoderElectraFactory::Self;
-TArray<FString> FAvidDNxHDVideoDecoderElectraFactory::Permitted4CCs = { TEXT("AVdh") };
 
 /*********************************************************************************************************************/
 /*********************************************************************************************************************/
@@ -369,21 +385,21 @@ void FElectraMediaAvidDNxHDDecoder::Startup()
 	FElectraMediaAvidDNxHDDecoder_Windows::LibHandleDNx = FPlatformProcess::GetDllHandle(TEXT("DNxHR.dll"));
 	if (!FElectraMediaAvidDNxHDDecoder_Windows::LibHandleDNx)
 	{
-		UE_LOG(LogAvidDNxHDElectraDecoder, Error, TEXT("Failed to load required library. Plug-in will not be functional."));
+		UE_LOGF(LogAvidDNxHDElectraDecoder, Error, "Failed to load required library. Plug-in will not be functional.");
 		return;
 	}
 /*
 	FElectraMediaAvidDNxHDDecoder_Windows::LibHandleDNxUncompressed = FPlatformProcess::GetDllHandle(TEXT("DNxUncompressedSDK.dll"));
 	if (!FElectraMediaAvidDNxHDDecoder_Windows::LibHandleDNxUncompressed)
 	{
-		UE_LOG(LogAvidDNxHDElectraDecoder, Error, TEXT("Failed to load required library. Plug-in will not be functional."));
+		UE_LOGF(LogAvidDNxHDElectraDecoder, Error, "Failed to load required library. Plug-in will not be functional.");
 		return;
 	}
 */
 	int Result = DNX_Initialize();
 	if (Result != DNX_NO_ERROR)
 	{
-		UE_LOG(LogAvidDNxHDElectraDecoder, Error, TEXT("DNX_Initialize() returned error %d. Plug-in will not be functional."), Result);
+		UE_LOGF(LogAvidDNxHDElectraDecoder, Error, "DNX_Initialize() returned error %d. Plug-in will not be functional.", Result);
 		return;
 	}
 
@@ -421,21 +437,23 @@ void FElectraMediaAvidDNxHDDecoder::Shutdown()
 /*********************************************************************************************************************/
 /*********************************************************************************************************************/
 
-FVideoDecoderAvidDNxHDElectra::FVideoDecoderAvidDNxHDElectra(const TMap<FString, FVariant>& InOptions)
+FVideoDecoderAvidDNxHDElectra::FVideoDecoderAvidDNxHDElectra(const Electra::FCodecTypeFormat& InCodecFormat, const TMap<FString, FVariant>& InAdditionalOptions)
+	: InitialCodecFormat(InCodecFormat)
+	, InitialCreationOptions(InAdditionalOptions)
 {
-	DisplayWidth = (int32)ElectraDecodersUtil::GetVariantValueSafeI64(InOptions, TEXT("width"), 0);
-	DisplayHeight = (int32)ElectraDecodersUtil::GetVariantValueSafeI64(InOptions, TEXT("height"), 0);
+	const Electra::FCodecTypeFormat::FVideo& vid(InitialCodecFormat.Properties.Get<Electra::FCodecTypeFormat::FVideo>());
+	AspectW = (int32) vid.AspectRatioW;
+	AspectH = (int32) vid.AspectRatioH;
 
+	DisplayWidth = (int32) vid.Width;
+	DisplayHeight = (int32) vid.Height;
 	DecodedWidth = DisplayWidth;
 	DecodedHeight = DisplayHeight;
-	AspectW = (int32)ElectraDecodersUtil::GetVariantValueSafeI64(InOptions, TEXT("aspect_w"), 0);
-	AspectH = (int32)ElectraDecodersUtil::GetVariantValueSafeI64(InOptions, TEXT("aspect_h"), 0);
-	Codec4CC = (uint32)ElectraDecodersUtil::GetVariantValueSafeU64(InOptions, TEXT("codec_4cc"), 0);
 
 	// FIXME: How many exactly?
 	DesiredNumberOfDecoderThreads = 8;
 
-	MaxOutputBuffers = (uint32)ElectraDecodersUtil::GetVariantValueSafeU64(InOptions, TEXT("max_output_buffers"), 5);
+	MaxOutputBuffers = (uint32)ElectraDecodersUtil::GetVariantValueSafeU64(InitialCreationOptions, TEXT("max_output_buffers"), 5);
 	MaxOutputBuffers += kElectraDecoderPipelineExtraFrames;
 }
 
@@ -562,7 +580,7 @@ IElectraDecoder::EDecoderError FVideoDecoderAvidDNxHDElectra::DecodeAccessUnit(c
 			NewOutput->AspectW = AspectW;
 			NewOutput->AspectH = AspectH;
 		}
-		NewOutput->Codec4CC = Codec4CC;
+		NewOutput->Codec4CC = InitialCodecFormat.FourCC;
 		NewOutput->NumBits = Decoder.GetNumOutputBits();
 
 		NewOutput->ImageWidth = DecodedWidth - NewOutput->Crop.Left - NewOutput->Crop.Right;
@@ -695,7 +713,7 @@ IElectraDecoder::EDecoderError FVideoDecoderAvidDNxHDElectra::DecodeAccessUnit(c
 		}
 
 		NewOutput->ExtraValues.Emplace(TEXT("codec"), FVariant(TEXT("avid")));
-		NewOutput->ExtraValues.Emplace(TEXT("codec_4cc"), FVariant(Codec4CC));
+		NewOutput->ExtraValues.Emplace(TEXT("codec_4cc"), FVariant(InitialCodecFormat.FourCC));
 
 		NewOutput->ExtraValues.Emplace(TEXT("avid_color_volume"), FVariant((int32) Decoder.CurrentUncompressedParams.colorVolume));
 
@@ -720,12 +738,6 @@ IElectraDecoder::EDecoderError FVideoDecoderAvidDNxHDElectra::DecodeAccessUnit(c
 			{
 				// Note: if we reconfigure the pool, we will end up with >1 heaps until all older users are destroyed - so streams with lots of changes will be quite resource hungry
 				D3D12ResourcePool = MakeShared<FElectraMediaDecoderOutputBufferPool_DX12, ESPMode::ThreadSafe>(D3D12Device, MaxOutputBuffers, NewOutput->Width, AllocHeight, BPP);
-			}
-
-			// Create a tasksync instance so we can have our own async jobs run in consecutive order
-			if (!TaskSync.IsValid())
-			{
-				TaskSync = FElectraDecodersPlatformResources::CreateAsyncConsecutiveTaskSync();
 			}
 
 			// Request resource and fence...
@@ -784,20 +796,8 @@ IElectraDecoder::EDecoderError FVideoDecoderAvidDNxHDElectra::DecodeAccessUnit(c
 				// If we have a temp buffer, we need to copy the data first...
 				if (!TempBuffer.IsEmpty())
 				{
-					if (FElectraDecodersPlatformResources::RunCodeAsync([BufferResource = NewOutput->GPUBuffer.Resource, Width = NewOutput->Width, Height = NewOutput->Height, ResourcePitch, BPP, TempBuffer, BufferFence = NewOutput->GPUBuffer.Fence, BufferFenceValue = NewOutput->GPUBuffer.FenceValue]()
-						{
-							CopyData(BufferResource, ResourcePitch, TempBuffer.GetData(), Width * BPP, Height);
-							BufferFence->Signal(BufferFenceValue);
-						}, TaskSync))
-					{
-						NewOutput->GPUBuffer_TaskSync = TaskSync;
-					}
-					else
-					{
-						// Async copy failed, do it synchronously...
-						CopyData(NewOutput->GPUBuffer.Resource, ResourcePitch, TempBuffer.GetData(), NewOutput->Width * BPP, NewOutput->Height);
-						NewOutput->GPUBuffer.Fence->Signal(NewOutput->GPUBuffer.FenceValue);
-					}
+					CopyData(NewOutput->GPUBuffer.Resource, ResourcePitch, TempBuffer.GetData(), NewOutput->Width * BPP, NewOutput->Height);
+					NewOutput->GPUBuffer.Fence->Signal(NewOutput->GPUBuffer.FenceValue);
 				}
 				else
 				{
@@ -887,7 +887,7 @@ int32 FVideoDecoderAvidDNxHDElectra::FDecoderHandle::PrepareForDecoding(const vo
 	int Result = DNX_GetInfoFromCompressedFrame(InInput, InInputSize, &CompressedParams, &SignalStandard);
 	if (Result != DNX_NO_ERROR)
 	{
-		UE_LOG(LogAvidDNxHDElectraDecoder, Log, TEXT("DNX_GetInfoFromCompressedFrame() failed with %d"), Result);
+		UE_LOGF(LogAvidDNxHDElectraDecoder, Log, "DNX_GetInfoFromCompressedFrame() failed with %d", Result);
 		return Result;
 	}
 	// If we have a decoder see if the format changed and reconfigure the decoder if so.
@@ -939,7 +939,7 @@ int32 FVideoDecoderAvidDNxHDElectra::FDecoderHandle::PrepareForDecoding(const vo
 		Result = DNX_CreateDecoder(&CurrentCompressedParams, &CurrentUncompressedParams, &DecodeOperationParams, &Handle);
 		if (Result != DNX_NO_ERROR)
 		{
-			UE_LOG(LogAvidDNxHDElectraDecoder, Log, TEXT("DNX_CreateDecoder() failed with %d"), Result);
+			UE_LOGF(LogAvidDNxHDElectraDecoder, Log, "DNX_CreateDecoder() failed with %d", Result);
 			return Result;
 		}
 
@@ -968,7 +968,7 @@ bool FVideoDecoderAvidDNxHDElectra::FDecoderHandle::SetupDecompressStruct()
 				// FIXME: What output format would the alpha channel require us to use?
 				if (DecodeOperationParams.decodeAlpha)
 				{
-					UE_LOG(LogAvidDNxHDElectraDecoder, Log, TEXT("Compressed alpha with YCbYCr is not currently handled"));
+					UE_LOGF(LogAvidDNxHDElectraDecoder, Log, "Compressed alpha with YCbYCr is not currently handled");
 					return false;
 				}
 				CurrentUncompressedParams.compOrder = DecodeOperationParams.decodeAlpha ? DNX_ColorComponentOrder_t::DNX_CCO_CbYCrY_A : DNX_ColorComponentOrder_t::DNX_CCO_YCbYCr_NoA;
@@ -980,7 +980,7 @@ bool FVideoDecoderAvidDNxHDElectra::FDecoderHandle::SetupDecompressStruct()
 				// FIXME: What output format would the alpha channel require us to use?
 				if (DecodeOperationParams.decodeAlpha)
 				{
-					UE_LOG(LogAvidDNxHDElectraDecoder, Log, TEXT("Compressed alpha with YCbYCr is not currently handled"));
+					UE_LOGF(LogAvidDNxHDElectraDecoder, Log, "Compressed alpha with YCbYCr is not currently handled");
 					return false;
 				}
 				CurrentUncompressedParams.compOrder = DecodeOperationParams.decodeAlpha ? DNX_ColorComponentOrder_t::DNX_CCO_CbYCrY_A : DNX_ColorComponentOrder_t::DNX_CCO_YCbYCr_NoA;
@@ -988,14 +988,14 @@ bool FVideoDecoderAvidDNxHDElectra::FDecoderHandle::SetupDecompressStruct()
 			}
 			default:
 			{
-				UE_LOG(LogAvidDNxHDElectraDecoder, Log, TEXT("Compressed %d bit depth is not currently handled"), CurrentCompressedParams.depth);
+				UE_LOGF(LogAvidDNxHDElectraDecoder, Log, "Compressed %d bit depth is not currently handled", CurrentCompressedParams.depth);
 				return false;
 			}
 		}
 	}
 	else
 	{
-		UE_LOG(LogAvidDNxHDElectraDecoder, Log, TEXT("Compressed RGB format is not currently handled"));
+		UE_LOGF(LogAvidDNxHDElectraDecoder, Log, "Compressed RGB format is not currently handled");
 		return false;
 	}
 

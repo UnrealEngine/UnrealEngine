@@ -42,6 +42,9 @@ bool FPCGTextureDataOffsetTilingRotation::RunTest(const FString& Parameters)
 	FTransform Transform;
 	while (!TextureData->Initialize(Texture2D, /*TextureIndex=*/0, Transform)) {}
 
+	// CPU readback is deferred; poll until ColorData is populated before sampling.
+	while (!TextureData->RequestCPUReadback()) {}
+
 	bTestPassed &= TestTrue("Texture data successfully initialized", TextureData->IsSuccessfullyInitialized());
 
 	if (TextureData->IsSuccessfullyInitialized())

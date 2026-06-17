@@ -250,20 +250,8 @@ public:
 	{
 	}
 	
-	// beware this is duplicated between TargetPlatformBase and TargetPlatformControlsBase
 	virtual void GetTextureFormatModuleHints(TArray<FName>& OutModuleNames) const override
 	{
-		// these are the default texture format modules, since many platforms 
-		OutModuleNames.Add(TEXT("TextureFormatUncompressed"));
-		OutModuleNames.Add(TEXT("TextureFormatDXT"));
-		OutModuleNames.Add(TEXT("TextureFormatIntelISPCTexComp"));
-
-		// there is a possible optional format module name in the ini (alternate texture compressor)
-		FString TextureCompressionFormat;
-		if (GetConfigSystem()->GetString(TEXT("AlternateTextureCompression"), TEXT("TextureCompressionFormat"), TextureCompressionFormat, GEngineIni))
-		{
-			OutModuleNames.Add(*TextureCompressionFormat);
-		}
 	}
 	
 	// beware this is duplicated between TargetPlatformBase and TargetPlatformControlsBase
@@ -422,6 +410,11 @@ public:
 	virtual bool RequiresOriginalReleaseVersionForPatch() const override
 	{
 		return TPlatformProperties::RequiresOriginalReleaseVersionForPatch();
+	}
+
+	virtual bool HasNonTrivialPatchGeneration() const override
+	{
+		return TPlatformProperties::HasNonTrivialPatchGeneration();
 	}
 
 	virtual bool HasSecurePackageFormat() const override
@@ -615,7 +608,6 @@ public:
 	virtual bool IsRunningPlatform() const override
 	{
 		// IsRunningPlatform is only for editor platforms
-
 		return false;
 	}
 
@@ -734,7 +726,7 @@ public:
 	}
 	virtual bool IsRunningPlatform() const override 
 	{
-		return TargetPlatformControls->IsRunningPlatform();
+		return TargetPlatformSettings->IsRunningPlatform();
 	}
 	virtual bool IsServerOnly() const override 
 	{
@@ -763,6 +755,10 @@ public:
 	virtual bool RequiresOriginalReleaseVersionForPatch() const override 
 	{
 		return TargetPlatformControls->RequiresOriginalReleaseVersionForPatch();
+	}
+	virtual bool HasNonTrivialPatchGeneration() const override 
+	{
+		return TargetPlatformControls->HasNonTrivialPatchGeneration();
 	}
 	virtual bool HasSecurePackageFormat() const override 
 	{
@@ -909,10 +905,6 @@ public:
 	{
 		TargetPlatformControls->GetTextureFormats(Texture, OutFormats);
 	}
-	virtual void GetAllTextureFormats(TArray<FName>& OutFormats) const override 
-	{
-		TargetPlatformControls->GetAllTextureFormats(OutFormats);
-	}
 	
 	virtual void GetTextureSizeLimits(uint64 & OutMaximumSurfaceBytes, uint64 & OutMaximumPackageBytes) const override
 	{
@@ -1020,7 +1012,7 @@ public:
 public:
 
 	/** Virtual destructor. */
-	virtual ~FTargetPlatformMerged() {}
+	virtual ~FTargetPlatformMerged() = default;
 
 private:
 	ITargetPlatformSettings* TargetPlatformSettings;

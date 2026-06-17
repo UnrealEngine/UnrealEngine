@@ -9,7 +9,7 @@ struct FSlateSound;
 class FSlateSoundDevice : public ISlateSoundDevice
 {
 public:
-	virtual ~FSlateSoundDevice(){}
+	virtual ~FSlateSoundDevice()= default;
 
 private:
 	virtual void PlaySound(const FSlateSound& Sound, int32 UserIndex = 0) const override;	

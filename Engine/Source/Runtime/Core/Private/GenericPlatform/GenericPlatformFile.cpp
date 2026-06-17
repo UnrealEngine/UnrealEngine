@@ -537,20 +537,38 @@ IAsyncReadFileHandle* IPlatformFile::OpenAsyncRead(const TCHAR* Filename, bool b
 	return new FGenericAsyncReadFileHandle(this, Filename, bAllowWrite);
 }
 
-IMappedFileHandle* IPlatformFile::OpenMapped(const TCHAR* Filename)
-{
-	FOpenMappedResult Result = OpenMappedEx(Filename);
-	if (Result.HasError())
-	{
-		return nullptr;
-	}
-
-	return Result.StealValue().Release();
-}
-
 FOpenMappedResult IPlatformFile::OpenMappedEx(const TCHAR* Filename, EOpenReadFlags OpenOptions, int64 MaximumSize)
 {
+	// Note: cannot forward to OpenMappedEx2 here. OpenMappedEx has inconsistent behavior on different platforms,
+	// so the call must be forwarded in the platform implementation
+
 	return MakeError(TEXT("OpenMappedEx is not implemented on this platform"));
+}
+
+FOpenMappedResult IPlatformFile::OpenMappedEx2(const TCHAR* Filename, EOpenMappedFlags OpenOptions, int64 MaximumSize)
+{
+	return MakeError(TEXT("OpenMappedEx2 is not implemented on this platform"));
+}
+
+IFileHandle* IPlatformFile::OpenWrite(const TCHAR* Filename, bool bAppend, bool bAllowRead)
+{
+	EOpenWriteFlags Flags = EOpenWriteFlags::None;
+	if (bAppend)
+	{
+		Flags |= EOpenWriteFlags::Append;
+	}
+	if (bAllowRead)
+	{
+		Flags |= EOpenWriteFlags::AllowRead;
+	}
+
+	FFileOpenResult Result = OpenWrite(Filename, Flags);
+	if (Result.HasValue())
+	{
+		return Result.GetValue().Release();
+	}
+
+	return nullptr;
 }
 
 FFileOpenResult IPlatformFile::OpenWrite(const TCHAR* Filename, EOpenWriteFlags Flags)
@@ -879,7 +897,19 @@ bool IPlatformFile::CopyFile(const TCHAR* To, const TCHAR* From, EPlatformFileRe
 	TUniquePtr<IFileHandle> ToFile(OpenWrite(To, false, (WriteFlags & EPlatformFileWrite::AllowRead) != EPlatformFileWrite::None));
 	if (!ToFile)
 	{
-		return false;
+		bool bFailed = true;
+		if ((WriteFlags & EPlatformFileWrite::AttemptDeleteAndCreate) != EPlatformFileWrite::None)
+		{
+			if (DeleteFile(To))
+			{
+				ToFile = TUniquePtr<IFileHandle>(OpenWrite(To, false, (WriteFlags & EPlatformFileWrite::AllowRead) != EPlatformFileWrite::None));
+				bFailed = (!ToFile);
+			}
+		}
+		if (bFailed)
+		{
+			return false;
+		}
 	}
 	int64 Size = FromFile->Size();
 	if (Size < 1)

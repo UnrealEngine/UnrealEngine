@@ -18,7 +18,7 @@ void GetTAAJitter_{ParameterName}(out float2 Out_CurrentJitter, out float2 Out_P
 	Out_PreviousJitter = View.TemporalAAJitter.zw;
 }
 
-void GetCameraPropertiesCPUASC47GPU_{ParameterName}(out float3 Out_CameraPositionWorld, out float3 Out_ViewForwardVector, out float3 Out_ViewUpVector, out float3 Out_ViewRightVector)
+void GetCameraPropertiesCPUASC47GPU_{ParameterName}(out float3 Out_CameraPositionWorld, out float3 Out_ViewForwardVector, out float3 Out_ViewUpVector, out float3 Out_ViewRightVector, out float2 Out_ViewportSize, out float Out_NearClipPlane)
 {
 	FLWCVector3 CameraPos = PrimaryView.TileOffset.WorldCameraOrigin;
 	LWCSetTile(CameraPos, LWCGetTile(CameraPos) - GetEngineOwnerLWCTile()); // convert to simulation space
@@ -26,6 +26,8 @@ void GetCameraPropertiesCPUASC47GPU_{ParameterName}(out float3 Out_CameraPositio
 	Out_ViewForwardVector = View.ViewForward;
 	Out_ViewUpVector = View.ViewUp;
 	Out_ViewRightVector = View.ViewRight;
+	Out_ViewportSize = View.ViewSizeAndInvSize.xy;
+	Out_NearClipPlane = View.NearPlane;
 }
 
 void GetViewPropertiesGPU_{ParameterName}(out float3 Out_ViewPositionWorld, out float3 Out_ViewForwardVector, out float3 Out_ViewUpVector, out float3 Out_ViewRightVector, out float4 Out_ViewSizeAndInverseSize,

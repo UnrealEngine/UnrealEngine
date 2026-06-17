@@ -61,7 +61,7 @@ namespace Chaos
 		// Whether we can reuse manifolds between frames if contacts have not moved far
 		bool bAllowManifoldReuse;
 
-		// Whether CCD is allowed (disabled for RBAN)
+		// Whether CCD is allowed (disabled by default for RBAN)
 		bool bAllowCCD;
 
 		// Whether MACD is allowed (disabled for RBAN)

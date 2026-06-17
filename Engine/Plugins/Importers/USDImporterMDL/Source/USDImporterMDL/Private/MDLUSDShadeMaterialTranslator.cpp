@@ -35,10 +35,6 @@
 
 #define LOCTEXT_NAMESPACE "MDLUSDShadeMaterialTranslator"
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-FName FMdlUsdShadeMaterialTranslator::MdlRenderContext = TEXT("mdl");
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 namespace UE::MDLShadeTranslator::Private
 {
 	void NotifyIfMaterialNeedsVirtualTextures(UMaterialInterface* MaterialInterface)
@@ -83,10 +79,10 @@ void FMdlUsdShadeMaterialTranslator::CreateAssets()
 	{
 		if (!Context->UsdInfoCache->IsMaterialUsed(PrimPath))
 		{
-			UE_LOG(
+			UE_LOGF(
 				LogUsdMdl,
 				Verbose,
-				TEXT("Skipping creating assets for material prim '%s' as it is not currently bound by any prim."),
+				"Skipping creating assets for material prim '%ls' as it is not currently bound by any prim.",
 				*PrimPath.GetString()
 			);
 			return;
@@ -192,13 +188,13 @@ void FMdlUsdShadeMaterialTranslator::CreateAssets()
 				{
 					FString FullPath = FPaths::Combine(MdlSearchPath, MdlOrigAssetPath);
 					FPaths::NormalizeFilename(FullPath);
-					UE_LOG(LogUsdMdl, Warning, TEXT("Failed to load MDL material from file '%s'. Does the file exist?"), *FullPath);
+					UE_LOGF(LogUsdMdl, Warning, "Failed to load MDL material from file '%ls'. Does the file exist?", *FullPath);
 					return nullptr;
 				}
 
 				// Rename the UMaterialInterface into the target UPackage the asset cache created for us.
 				// SanitizedName will already match it.
-				const bool bRenamed = ReferenceMaterial->Rename(*SanitizedName.ToString(), Outer, REN_NonTransactional | REN_DontCreateRedirectors);
+				const bool bRenamed = ReferenceMaterial->Rename(*SanitizedName.ToString(), Outer, REN_NonTransactional | REN_DontCreateRedirectors | REN_AllowPackageLinkerMismatch);
 				ensure(bRenamed);
 
 				// Let's not trust the flags the MDLImporter used and just use our own instead
@@ -305,7 +301,7 @@ void FMdlUsdShadeMaterialTranslator::CreateAssets()
 					{
 						// Rename the asset into the target UPackage the asset cache created for us.
 						// SanitizedName will already match it.
-						const bool bRenamed = Texture->Rename(*SanitizedName.ToString(), Outer, REN_NonTransactional | REN_DontCreateRedirectors);
+						const bool bRenamed = Texture->Rename(*SanitizedName.ToString(), Outer, REN_NonTransactional | REN_DontCreateRedirectors | REN_AllowPackageLinkerMismatch);
 						ensure(bRenamed);
 
 						// Let's not trust the flags the MDLImporter used and just use our own instead

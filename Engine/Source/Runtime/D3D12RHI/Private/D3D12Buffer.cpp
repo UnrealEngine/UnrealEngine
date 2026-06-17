@@ -64,6 +64,7 @@ void FD3D12Buffer::UploadResourceData(
 	}
 
 	CommandContext.UpdateResidency(SourceResourceLocation.GetResource());
+	CommandContext.UpdateResidency(Destination);
 
 	CommandContext.ConditionalSplitCommandList();
 
@@ -151,6 +152,7 @@ FD3D12SyncPointRef FD3D12Buffer::UploadResourceDataViaCopyQueue(FD3D12CommandCon
 
 		// Residency update needed since it's just been created?
 		CopyScope.Context.UpdateResidency(ResourceLocation.GetResource());
+		CopyScope.Context.UpdateResidency(SrcResourceLoc.GetResource());
 	}
 
 	// Buffer is now written and ready, so unlock the block
@@ -181,9 +183,9 @@ void FD3D12Adapter::AllocateBuffer(FD3D12Device* Device,
 	// Explicitly check that the size is nonzero before allowing CreateBuffer to opaquely fail.
 	if (Size == 0)
 	{
-		UE_LOG(
+		UE_LOGF(
 			LogD3D12RHI, Fatal,
-			TEXT("Attempt to create zero-sized buffer '%s', owner '%s', usage 0x%x"),
+			"Attempt to create zero-sized buffer '%ls', owner '%ls', usage 0x%x",
 			InDebugName ? InDebugName : TEXT("(null)"), *OwnerName.ToString(), static_cast<uint32>(InUsage)
 		);
 	}
@@ -990,9 +992,8 @@ void FD3D12CommandContext::RHICopyBufferRegion(FRHIBuffer* DestBufferRHI, uint64
 		NumBytes
 	);
 
-	ConditionalSplitCommandList();
+	UpdateResidency(pSourceResource);
+	UpdateResidency(pDestResource);
 
-#if (RHI_NEW_GPU_PROFILER == 0)
-	BufferDevice->RegisterGPUWork(1);
-#endif
+	ConditionalSplitCommandList();
 }

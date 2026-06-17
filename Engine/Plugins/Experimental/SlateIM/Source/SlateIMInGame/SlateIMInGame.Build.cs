@@ -15,6 +15,7 @@ public class SlateIMInGame : ModuleRules
 				"CoreUObject",
 				"Engine",
 				"Slate",
+				"SlateCore",
 				"SlateIM",
 			}
 		);

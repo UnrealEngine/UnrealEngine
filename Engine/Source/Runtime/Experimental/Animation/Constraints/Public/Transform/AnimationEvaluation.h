@@ -63,6 +63,10 @@ private:
 
 	FAnimationEvaluator() = default;
 
+	/** Bind/Unbind this to the SkeletalMeshComponent's OnBoneTransformsFinalizedMC delegate. */
+	void BindDelegates();
+	void UnbindDelegates();
+	
 	/** Prepares the animation context for evaluation. */
 	void UpdateContext();
 	
@@ -107,6 +111,12 @@ public:
 	 * Note that calling this function will actually evaluate the animation and the post-evaluation tasks if the evaluator has been previously dirtied.
 	 */
 	const FAnimationEvaluator& GetEvaluator(USkeletalMeshComponent* InSkeletalMeshComponent, const FAnimationEvaluationTask& InTask);
+	
+	/**
+	 * Returns the evaluator related to InSkeletalMeshComponent if any or an invalid one otherwise.
+	 * Note that calling this function won't update the evaluator so make sure to use FAnimationEvaluator::IsValid after calling that function.  
+	 */
+	const FAnimationEvaluator& FindEvaluator(const USkeletalMeshComponent* InSkeletalMeshComponent) const;
 
 private:
 	FAnimationEvaluationCache() = default;
@@ -118,7 +128,7 @@ private:
 	void UnregisterNotifications();
 
 	/** List of connected skeletal mesh components and animation evaluators. */
-	TMap<USkeletalMeshComponent*, FAnimationEvaluator> PerSkeletalMeshEvaluator;
+	TMap<USkeletalMeshComponent*, TUniquePtr<FAnimationEvaluator>> PerSkeletalMeshEvaluator;
 
 	FDelegateHandle ConstraintsNotificationHandle;
 };

@@ -36,25 +36,10 @@ namespace UE::Landscape
 
 	/** Dirties and saves the landscapes in the editor world that have been automatically modified and are in need of being saved (see LandscapeDirtyingMode) */
 	void LANDSCAPE_API SaveModifiedLandscapes(EBuildFlags InBuildFlags);
-
-	UE_DEPRECATED(5.6, "Use the function with the EBuildFlags param")
-	void LANDSCAPE_API MarkModifiedLandscapesAsDirty();
 	void LANDSCAPE_API MarkModifiedLandscapesAsDirty(EBuildFlags InBuildFlags);
-
-	UE_DEPRECATED(5.6, "Use the function with the EBuildFlags param")
-	void LANDSCAPE_API BuildGrassMaps();
 	void LANDSCAPE_API BuildGrassMaps(EBuildFlags InBuildFlags);
-
-	UE_DEPRECATED(5.6, "Use the function with the EBuildFlags param")
-	void LANDSCAPE_API BuildPhysicalMaterial();
 	void LANDSCAPE_API BuildPhysicalMaterial(EBuildFlags InBuildFlags);
-
-	UE_DEPRECATED(5.6, "Use the function with the EBuildFlags param")
-	void LANDSCAPE_API BuildNanite();
 	void LANDSCAPE_API BuildNanite(EBuildFlags InBuildFlags);
-
-	UE_DEPRECATED(5.6, "Use the function with the EBuildFlags param")
-	void LANDSCAPE_API BuildAll();
 	void LANDSCAPE_API BuildAll(EBuildFlags InBuildFlags);
 #endif // WITH_EDITOR
 
@@ -143,26 +128,22 @@ public:
 
 	void OnLevelRemovedFromWorld(ULevel* InLevel, UWorld* InWorld);
 
+#if UE_ENABLE_DEBUG_DRAWING
+	bool AnyViewShowCollisions() const { return bAnyViewShowCollisions; }  //! Returns true if any view has view collisions enabled.
+#endif // UE_ENABLE_DEBUG_DRAWING
+
 #if WITH_EDITOR
-	UE_DEPRECATED(5.6, "Use the function with the EBuildFlags param")
-	LANDSCAPE_API void BuildAll();
 	LANDSCAPE_API void BuildAll(UE::Landscape::EBuildFlags InBuildFlags);
 
 	// Synchronously build grass maps for all components
-	UE_DEPRECATED(5.6, "Use the function with the EBuildFlags param")
-	LANDSCAPE_API void BuildGrassMaps();
 	LANDSCAPE_API void BuildGrassMaps(UE::Landscape::EBuildFlags InBuildFlags);
 
-	UE_DEPRECATED(5.6, "Use the function with the EBuildFlags param")
-	LANDSCAPE_API void BuildPhysicalMaterial();
 	LANDSCAPE_API void BuildPhysicalMaterial(UE::Landscape::EBuildFlags InBuildFlags);
 
-	UE_DEPRECATED(5.6, "Use the function with the EBuildFlags param")
-	LANDSCAPE_API void BuildNanite(TArrayView<ALandscapeProxy*> InProxiesToBuild = TArrayView<ALandscapeProxy*>(), bool bForceRebuild = false);
 	/**
 	 * Updates the Nanite mesh on all landscape actors whose mesh is not up to date.
 	 * @param InProxiesToBuild - If specified, only the Nanite meshes of the specified landscape actors (recursively for all streaming proxies, in the case of a 1 ALandscape / N ALandscapeStreamingProxy setup) will be built
-	 * @param bForceRebuild - If true, forces the Nanite meshes to be rebuilt, no matter if they're up to date or not
+	 * @param InBuildFlags - Various flags for driving the build
 	 */
 	LANDSCAPE_API void BuildNanite(UE::Landscape::EBuildFlags InBuildFlags, TArrayView<ALandscapeProxy*> InProxiesToBuild = TArrayView<ALandscapeProxy*>());
 	
@@ -173,11 +154,7 @@ public:
 	LANDSCAPE_API ALandscapeProxy* FindOrAddLandscapeProxy(ULandscapeInfo* LandscapeInfo, const FIntPoint& SectionBase);
 
 	LANDSCAPE_API bool GetActionableMessage(FActionableMessage& OutActionableMessage);
-	UE_DEPRECATED(5.6, "Use the function with the EBuildFlags param")
-	LANDSCAPE_API void MarkModifiedLandscapesAsDirty();
 	LANDSCAPE_API void MarkModifiedLandscapesAsDirty(UE::Landscape::EBuildFlags InBuildFlags);
-	UE_DEPRECATED(5.6, "Use the function with the EBuildFlags param")
-	LANDSCAPE_API void SaveModifiedLandscapes();
 	/** Dirties and saves the landscapes in the editor world that have been automatically modified and are in need of being saved (see LandscapeDirtyingMode) */
 	LANDSCAPE_API void SaveModifiedLandscapes(UE::Landscape::EBuildFlags InBuildFlags);
 	/** Returns true if there are some landscapes in the editor world that have been automatically modified and are in need of being saved (see LandscapeDirtyingMode) */
@@ -187,12 +164,6 @@ public:
 	FLandscapeNotificationManager* GetNotificationManager() 
 	{ 
 		return NotificationManager; 
-	}
-
-	UE_DEPRECATED(5.6, "Use OnHeightmapStreamed()")
-	FOnHeightmapStreamedDelegate& GetOnHeightmapStreamedDelegate() 
-	{ 
-		return OnHeightmapStreamedDelegate;
 	}
 
 	FOnHeightmapStreamedDelegate::RegistrationType& OnHeightmapStreamed()
@@ -210,11 +181,7 @@ public:
 		return OnLandscapeProxyMaterialChangedDelegate;
 	}
 
-	bool AnyViewShowCollisions() const { return bAnyViewShowCollisions; }  //! Returns true if any view has view collisions enabled.
 	FDateTime GetAppCurrentDateTime();
-
-	UE_DEPRECATED(5.6, "AddAsyncEvent is now deprecated")
-	LANDSCAPE_API void AddAsyncEvent(FGraphEventRef GraphEventRef);
 
 	TSharedRef<UE::Landscape::Nanite::FAsyncBuildData> CreateTrackedNaniteBuildState(ALandscapeProxy* LandscapeProxy, int32 InLODToExport, const TArray<ULandscapeComponent*>& InComponentsToExport);
 
@@ -262,7 +229,7 @@ public:
 	// runs per-tick edge fixup on ALL landscape groups in the subsystem
 	void TickEdgeFixup();
 
-	FLandscapeGroup* GetLandscapeGroupForProxy(ALandscapeProxy* Proxy);
+	FLandscapeGroup* GetLandscapeGroupForProxy(TObjectPtr<ALandscapeProxy> Proxy);
 	FLandscapeGroup* GetLandscapeGroupForComponent(ULandscapeComponent* Component);
 
 	LANDSCAPE_API void ForEachLandscapeInfo(TFunctionRef<bool(ULandscapeInfo*)> ForEachLandscapeInfoFunc) const;
@@ -311,6 +278,8 @@ private:
 	FLandscapeTextureStreamingManager* TextureStreamingManager = nullptr;
 	FLandscapeGrassMapsBuilder* GrassMapsBuilder = nullptr;
 
+	int32 LastVisualTickFrameNumber = -1;
+
 #if WITH_EDITORONLY_DATA
 	mutable FOnHeightmapStreamedDelegate OnHeightmapStreamedDelegate;
 	mutable FOnLandscapeProxyComponentDataChanged OnLandscapeProxyComponentDataChangedDelegate;
@@ -318,9 +287,7 @@ private:
 
 	class FLandscapePhysicalMaterialBuilder* PhysicalMaterialBuilder = nullptr;
 	FLandscapeNotificationManager* NotificationManager = nullptr;
-	bool bAnyViewShowCollisions = false;
 	FDateTime AppCurrentDateTime; // Represents FDateTime::Now(), at the beginning of the frame (useful to get a human-readable date/time that is fixed during the frame)
-	int32 LastTickFrameNumber = -1;
 
 	// A list of graph events that track the status of 
 	TArray<FGraphEventRef> NaniteFinalizeBuildEvents;
@@ -332,5 +299,9 @@ private:
 
 #endif // WITH_EDITORONLY_DATA
 	
+#if UE_ENABLE_DEBUG_DRAWING
+	bool bAnyViewShowCollisions = false;
+#endif // UE_ENABLE_DEBUG_DRAWING
+
 	FDelegateHandle OnScalabilityChangedHandle;
 };

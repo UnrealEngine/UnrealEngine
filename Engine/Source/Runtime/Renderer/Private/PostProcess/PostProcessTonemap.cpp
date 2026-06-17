@@ -7,8 +7,6 @@
 #include "PostProcess/PostProcessTonemap.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "EngineGlobals.h"
-#include "ScenePrivate.h"
-#include "RendererModule.h"
 #include "PostProcess/PostProcessing.h"
 #include "PostProcess/SceneFilterRendering.h"
 #include "PostProcess/PostProcessCombineLUTs.h"
@@ -24,7 +22,7 @@
 #include "VariableRateShadingImageManager.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "CommonRenderResources.h"
-
+#include "SceneViewState.h"
 
 bool SupportsFilmGrain(EShaderPlatform Platform)
 {
@@ -72,6 +70,13 @@ static TAutoConsoleVariable<int32> CVarBackbufferQuantizationDitheringOverride(
 	TEXT("Disabled by default. Instead is automatically found out by FSceneViewFamily::RenderTarget's pixel format of the backbuffer."),
 	ECVF_RenderThreadSafe);
 
+TAutoConsoleVariable<int32> CVarLUTShaper(
+	TEXT("r.LUT.Shaper"), 0,
+	TEXT("Which shaper to use for addressing the LUT\n")
+	TEXT(" 0: Log2 (fast)\n")
+	TEXT(" 1: PQ"),
+	ECVF_Scalability | ECVF_RenderThreadSafe);
+
 const int32 GTonemapComputeTileSizeX = 8;
 const int32 GTonemapComputeTileSizeY = 8;
 
@@ -83,19 +88,22 @@ struct FOutputLuminance
 namespace TonemapperPermutation
 {
 // Shared permutation dimensions between deferred and mobile renderer.
-class FTonemapperGammaOnlyDim      : SHADER_PERMUTATION_BOOL("USE_GAMMA_ONLY");
-class FTonemapperLocalExposureDim  : SHADER_PERMUTATION_INT("LOCAL_EXPOSURE_MODE", 3);
-class FTonemapperSharpenDim        : SHADER_PERMUTATION_BOOL("USE_SHARPEN");
-class FTonemapperFilmGrainDim      : SHADER_PERMUTATION_BOOL("USE_FILM_GRAIN");
-class FTonemapperMsaaDim           : SHADER_PERMUTATION_BOOL("METAL_MSAA_HDR_DECODE");
-class FTonemapperAlphaChannelDim   : SHADER_PERMUTATION_BOOL("DIM_ALPHA_CHANNEL");
+class FTonemapperGammaOnlyDim      		: SHADER_PERMUTATION_BOOL("USE_GAMMA_ONLY");
+class FTonemapperLocalExposureDim  		: SHADER_PERMUTATION_INT("LOCAL_EXPOSURE_MODE", 3);
+class FTonemapperSharpenDim        		: SHADER_PERMUTATION_BOOL("USE_SHARPEN");
+class FTonemapperFilmGrainDim      		: SHADER_PERMUTATION_BOOL("USE_FILM_GRAIN");
+class FTonemapperAdvancedVignetteDim	: SHADER_PERMUTATION_BOOL("USE_ADVANCED_VIGNETTE");
+class FTonemapperVignetteTextureDim		: SHADER_PERMUTATION_BOOL("USE_VIGNETTE_TEXTURE");
+class FTonemapperMsaaDim           		: SHADER_PERMUTATION_BOOL("METAL_MSAA_HDR_DECODE");
+
 using FCommonDomain = TShaderPermutationDomain<
 	FTonemapperGammaOnlyDim,
 	FTonemapperLocalExposureDim,
 	FTonemapperSharpenDim,
 	FTonemapperFilmGrainDim,
-	FTonemapperMsaaDim,
-	FTonemapperAlphaChannelDim>;
+	FTonemapperAdvancedVignetteDim,
+	FTonemapperVignetteTextureDim,
+	FTonemapperMsaaDim>;
 
 bool ShouldCompileCommonPermutation(const FGlobalShaderPermutationParameters& Parameters, const FCommonDomain& PermutationVector)
 {
@@ -111,8 +119,11 @@ bool ShouldCompileCommonPermutation(const FGlobalShaderPermutationParameters& Pa
 		return !PermutationVector.Get<FTonemapperLocalExposureDim>() &&
 			!PermutationVector.Get<FTonemapperSharpenDim>() &&
 			!PermutationVector.Get<FTonemapperFilmGrainDim>() &&
+			!PermutationVector.Get<FTonemapperAdvancedVignetteDim>() &&
+			!PermutationVector.Get<FTonemapperVignetteTextureDim>() &&
 			!PermutationVector.Get<FTonemapperMsaaDim>();
 	}
+
 	return true;
 }
 
@@ -129,7 +140,6 @@ FCommonDomain BuildCommonPermutationDomain(const FViewInfo& View, bool bGammaOnl
 	const FSceneViewFamily* Family = View.Family;
 
 	FCommonDomain PermutationVector;
-	PermutationVector.Set<FTonemapperAlphaChannelDim>(IsPostProcessingWithAlphaChannelSupported());
 
 	// Gamma
 	if (bGammaOnly ||
@@ -144,6 +154,8 @@ FCommonDomain BuildCommonPermutationDomain(const FViewInfo& View, bool bGammaOnl
 	PermutationVector.Set<FTonemapperFilmGrainDim>(View.FinalPostProcessSettings.FilmGrainIntensity > 0.0f && View.FilmGrainTexture != nullptr);
 	PermutationVector.Set<FTonemapperSharpenDim>(GetSharpenSetting(Settings) > 0.0f);
 	PermutationVector.Set<FTonemapperMsaaDim>(bMetalMSAAHDRDecode);
+	PermutationVector.Set<FTonemapperAdvancedVignetteDim>(View.FinalPostProcessSettings.VignetteType != EVignetteType::CosineFourthLaw);
+	PermutationVector.Set<FTonemapperVignetteTextureDim>(View.FinalPostProcessSettings.VignetteType == EVignetteType::Texture);
 
 	if (bLocalExposure)
 	{
@@ -178,13 +190,20 @@ FDesktopDomain RemapPermutation(FDesktopDomain PermutationVector, ERHIFeatureLev
 		return PermutationVector;
 	}
 
-	bool bFallbackToSlowest = CommonPermutationVector.Get<FTonemapperFilmGrainDim>();
+	bool bFallbackToSlowest = CommonPermutationVector.Get<FTonemapperFilmGrainDim>() || CommonPermutationVector.Get<FTonemapperVignetteTextureDim>();
 	if (bFallbackToSlowest)
 	{
 		CommonPermutationVector.Set<FTonemapperFilmGrainDim>(true);
+		CommonPermutationVector.Set<FTonemapperVignetteTextureDim>(true);
+		CommonPermutationVector.Set<FTonemapperAdvancedVignetteDim>(true);
 		CommonPermutationVector.Set<FTonemapperSharpenDim>(true);
 
 		PermutationVector.Set<FTonemapperColorFringeDim>(true);
+	}
+
+	if (FeatureLevel <= ERHIFeatureLevel::SM5)
+	{
+		CommonPermutationVector.Set<FTonemapperVignetteTextureDim>(false);
 	}
 
 	if (FeatureLevel < ERHIFeatureLevel::SM5)
@@ -226,9 +245,8 @@ RDG_REGISTER_BLACKBOARD_STRUCT(FOutputLuminance);
 
 FTonemapperOutputDeviceParameters GetTonemapperOutputDeviceParameters(const FSceneViewFamily& Family)
 {
-	static TConsoleVariableData<float>* CVarOutputGamma = IConsoleManager::Get().FindTConsoleVariableDataFloat(TEXT("r.TonemapperGamma"));
-
 	EDisplayOutputFormat OutputDeviceValue;
+	bool bIsHDR = false;
 
 	if (Family.SceneCaptureSource == SCS_FinalColorHDR)
 	{
@@ -241,9 +259,10 @@ FTonemapperOutputDeviceParameters GetTonemapperOutputDeviceParameters(const FSce
 	else
 	{
 		OutputDeviceValue = Family.RenderTarget->GetDisplayOutputFormat();
+		bIsHDR = Family.RenderTarget->GetSceneHDREnabled();
 	}
 
-	float Gamma = CVarOutputGamma->GetValueOnRenderThread();
+	float Gamma = CVarTonemapperGamma.GetValueOnRenderThread();
 
 	// In case gamma is unspecified, fall back to 2.2 which is the most common case
 	if ((PLATFORM_APPLE || OutputDeviceValue == EDisplayOutputFormat::SDR_ExplicitGammaMapping) && Gamma == 0.0f)
@@ -259,14 +278,18 @@ FTonemapperOutputDeviceParameters GetTonemapperOutputDeviceParameters(const FSce
 
 	FVector3f InvDisplayGammaValue;
 	InvDisplayGammaValue.X = 1.0f / Family.RenderTarget->GetDisplayGamma();
-	InvDisplayGammaValue.Y = 2.2f / Family.RenderTarget->GetDisplayGamma();
+	InvDisplayGammaValue.Y = (OutputDeviceValue == EDisplayOutputFormat::HDR_LinearWithToneCurve) ? 1.f : (2.2f / Family.RenderTarget->GetDisplayGamma());
 	InvDisplayGammaValue.Z = 1.0f / FMath::Max(Gamma, 1.0f);
 
 	FTonemapperOutputDeviceParameters Parameters;
 	Parameters.InverseGamma = InvDisplayGammaValue;
 	Parameters.OutputDevice = static_cast<uint32>(OutputDeviceValue);
 	Parameters.OutputGamut = static_cast<uint32>(Family.RenderTarget->GetDisplayColorGamut());
-	Parameters.OutputMaxLuminance = HDRGetDisplayMaximumLuminance();
+	static const IConsoleVariable* const CVarHDRDisplayOverrideOSMaxLuminance = IConsoleManager::Get().FindConsoleVariable(TEXT("r.HDR.Display.OverrideOSMaxLuminance"));
+	Parameters.OutputMaxLuminance = CVarHDRDisplayOverrideOSMaxLuminance->GetBool() ?
+		(bIsHDR ? HDRGetDisplayMaximumLuminance() : 100.f) :
+		Family.RenderTarget->GetMaximumLuminanceInNits();
+	Parameters.LUTShaper = CVarLUTShaper.GetValueOnRenderThread();
 	return Parameters;
 }
 
@@ -321,23 +344,32 @@ BEGIN_SHADER_PARAMETER_STRUCT(FTonemapParameters, )
 	SHADER_PARAMETER(float, FilmWhiteClip)
 
 	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<float4>, EyeAdaptationBuffer)
-	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, ColorGradingLUT)
-	SHADER_PARAMETER_TEXTURE(Texture2D, BloomDirtMaskTexture)
+	SHADER_PARAMETER_RDG_TEXTURE(Texture3D, ColorGradingLUT)
+	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, BloomDirtMaskTexture)
 	SHADER_PARAMETER_SAMPLER(SamplerState, ColorSampler)
 	SHADER_PARAMETER_SAMPLER(SamplerState, ColorGradingLUTSampler)
 	SHADER_PARAMETER_SAMPLER(SamplerState, BloomDirtMaskSampler)
 	SHADER_PARAMETER(FVector4f, ColorScale0)
 	SHADER_PARAMETER(FVector4f, BloomDirtMaskTint)
 	SHADER_PARAMETER(FVector4f, ChromaticAberrationParams)
-	SHADER_PARAMETER(FVector4f, TonemapperParams)
 	SHADER_PARAMETER(FVector4f, LensPrincipalPointOffsetScale)
 	SHADER_PARAMETER(FVector4f, LensPrincipalPointOffsetScaleInverse)
+	SHADER_PARAMETER(uint32, Flags)
+	SHADER_PARAMETER(float, SharpenDiv6)
+	SHADER_PARAMETER(float, LUTMax)
 	SHADER_PARAMETER(float, LUTSize)
 	SHADER_PARAMETER(float, InvLUTSize)
 	SHADER_PARAMETER(float, LUTScale)
 	SHADER_PARAMETER(float, LUTOffset)
 	SHADER_PARAMETER(float, EditorNITLevel)
 	SHADER_PARAMETER(float, BackbufferQuantizationDithering)
+
+	SHADER_PARAMETER(FVector4f, VignetteParams0)
+	SHADER_PARAMETER(FVector4f, VignetteParams1)
+	SHADER_PARAMETER(float, VignetteParams2)
+	SHADER_PARAMETER(uint32, VignetteType)
+	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, VignetteTexture)
+	SHADER_PARAMETER_SAMPLER(SamplerState, VignetteTextureSampler)
 END_SHADER_PARAMETER_STRUCT()
 
 class FFilmGrainReduceCS : public FGlobalShader
@@ -376,6 +408,18 @@ public:
 	}
 };
 
+enum class ETonemapperFlags : uint32
+{
+	AlphaChannel = 1 << 0
+};
+
+static void ModifyTonemapCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+{
+	OutEnvironment.SetDefine(TEXT("SUPPORTS_SCENE_COLOR_APPLY_PARAMETERS"), FTonemapInputs::SupportsSceneColorApplyParametersBuffer(Parameters.Platform) ? 1 : 0);
+	OutEnvironment.SetDefine(TEXT("SUPPORTS_FILM_GRAIN"), SupportsFilmGrain(Parameters.Platform) ? 1 : 0);
+	OutEnvironment.SetDefine(TEXT("FLAG_ALPHA_CHANNEL"), static_cast<uint32>(ETonemapperFlags::AlphaChannel));
+}
+
 class FTonemapVS : public FGlobalShader
 {
 public:
@@ -389,6 +433,11 @@ public:
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
 		return true;
+	}
+
+	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+	{
+		ModifyTonemapCompilationEnvironment(Parameters, OutEnvironment);
 	}
 };
 
@@ -416,11 +465,7 @@ public:
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
-		const int UseVolumeLut = PipelineVolumeTextureLUTSupportGuaranteedAtRuntime(Parameters.Platform) ? 1 : 0;
-		OutEnvironment.SetDefine(TEXT("USE_VOLUME_LUT"), UseVolumeLut);
-
-		OutEnvironment.SetDefine(TEXT("SUPPORTS_SCENE_COLOR_APPLY_PARAMETERS"), FTonemapInputs::SupportsSceneColorApplyParametersBuffer(Parameters.Platform) ? 1 : 0);
-		OutEnvironment.SetDefine(TEXT("SUPPORTS_FILM_GRAIN"), SupportsFilmGrain(Parameters.Platform) ? 1 : 0);
+		ModifyTonemapCompilationEnvironment(Parameters, OutEnvironment);
 	}
 };
 
@@ -455,11 +500,7 @@ public:
 		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZEX"), GTonemapComputeTileSizeX);
 		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZEY"), GTonemapComputeTileSizeY);
 
-		const int UseVolumeLut = PipelineVolumeTextureLUTSupportGuaranteedAtRuntime(Parameters.Platform) ? 1 : 0;
-		OutEnvironment.SetDefine(TEXT("USE_VOLUME_LUT"), UseVolumeLut);
-
-		OutEnvironment.SetDefine(TEXT("SUPPORTS_SCENE_COLOR_APPLY_PARAMETERS"), FTonemapInputs::SupportsSceneColorApplyParametersBuffer(Parameters.Platform) ? 1 : 0);
-		OutEnvironment.SetDefine(TEXT("SUPPORTS_FILM_GRAIN"), SupportsFilmGrain(Parameters.Platform) ? 1 : 0);
+		ModifyTonemapCompilationEnvironment(Parameters, OutEnvironment);
 	}
 };
 
@@ -541,31 +582,32 @@ bool ShouldWriteAlphaChannel(const FViewInfo& View, const FTonemapInputs& Inputs
 	// @todo: Remove this once Oculus fix the bug in their runtime that requires alpha here.
 	const bool bIsStereo = IStereoRendering::IsStereoEyeView(View);
 	const bool bFormatNeedsAlphaWrite = Format == PF_R9G9B9EXP5;
-	return (Inputs.bWriteAlphaChannel || bIsStereo || bFormatNeedsAlphaWrite);
+	const bool bAlphaIsOnlyTwoBitsSoAvoidClear = Format == PF_A2B10G10R10;
+	return (Inputs.bWriteAlphaChannel || bIsStereo || bFormatNeedsAlphaWrite || bAlphaIsOnlyTwoBitsSoAvoidClear);
 }
 
-bool ShouldOverrideOutputLoadActionToFastClear(const FScreenPassRenderTarget& Output, bool bShouldWriteAlphaChannel)
+bool ShouldOverrideOutputLoadActionToClear(const FScreenPassRenderTarget& Output, bool bShouldWriteAlphaChannel)
 {
 	bool bShouldOverride = false;
-	
-	EPixelFormatChannelFlags OutputFlags = GetPixelFormatValidChannels(Output.Texture->Desc.Format);
-	// If we do not write through alpha channel but the output texture has alpha channel
-	// need to override to fast clear load action ERenderTargetLoadAction::Clear, otherwise,
-	// the alpha channel can be garbage data in terms of different driver implementation.
-	if ( (!bShouldWriteAlphaChannel) && EnumHasAnyFlags(OutputFlags, EPixelFormatChannelFlags::A))
-	{
-		bShouldOverride = true;
-	}
 
 	// If the load action is already load, there should be content in the texture. Disable clear overriding.
-	if (Output.LoadAction == ERenderTargetLoadAction::ELoad)
+	if (Output.LoadAction == ERenderTargetLoadAction::ENoAction)
 	{
-		bShouldOverride = false;
+		EPixelFormatChannelFlags OutputFlags = GetPixelFormatValidChannels(Output.Texture->Desc.Format);
+		// If we do not write through alpha channel but the output texture has alpha channel
+		// need to override to fast clear load action ERenderTargetLoadAction::EClear, otherwise,
+		// the alpha channel can be garbage data in terms of different driver implementation.
+		if ((!bShouldWriteAlphaChannel) && EnumHasAnyFlags(OutputFlags, EPixelFormatChannelFlags::A))
+		{
+			bShouldOverride = true;
+		}
 	}
 
 	return bShouldOverride;
 }
 
+extern ETonemappingMethod GetTonemappingMethod(const FPostProcessSettings& Settings);
+extern float GetTonemappingMax(const FTonemapperOutputDeviceParameters& Parameters, ETonemappingMethod TonemappingMethod);
 FScreenPassTexture AddTonemapPass(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FTonemapInputs& Inputs)
 {
 	if (!Inputs.bGammaOnly)
@@ -594,11 +636,13 @@ FScreenPassTexture AddTonemapPass(FRDGBuilder& GraphBuilder, const FViewInfo& Vi
 
 	if (!Output.IsValid())
 	{
-		FRDGTextureDesc OutputDesc = FRDGTextureDesc::Create2D(
-			SceneColorViewport.Extent,
-			Inputs.SceneColor.TextureSRV->Desc.Texture->Desc.Format,
-			FClearValueBinding(FLinearColor(0, 0, 0, 0)),
-			GFastVRamConfig.Tonemap | TexCreate_ShaderResource | TexCreate_RenderTargetable | (View.bUseComputePasses ? TexCreate_UAV : TexCreate_None));;
+		const bool bUseTextureArrays = View.UsesMobileMultiViewShaders() && !View.bUseComputePasses; // MMV not currently supported for compute passes
+		const EPixelFormat OutputFormat = Inputs.SceneColor.TextureSRV->Desc.Texture->Desc.Format;
+		const ETextureCreateFlags OutputFlags = GFastVRamConfig.Tonemap | TexCreate_ShaderResource | TexCreate_RenderTargetable | (View.bUseComputePasses ? TexCreate_UAV : TexCreate_None);
+
+		FRDGTextureDesc OutputDesc = bUseTextureArrays ?
+			FRDGTextureDesc::Create2DArray(SceneColorViewport.Extent, OutputFormat, FClearValueBinding(FLinearColor(0, 0, 0, 0)), OutputFlags, 2) :
+			FRDGTextureDesc::Create2D(SceneColorViewport.Extent, OutputFormat, FClearValueBinding(FLinearColor(0, 0, 0, 0)), OutputFlags);
 
 		const FTonemapperOutputDeviceParameters OutputDeviceParameters = GetTonemapperOutputDeviceParameters(*View.Family);
 		const EDisplayOutputFormat OutputDevice = static_cast<EDisplayOutputFormat>(OutputDeviceParameters.OutputDevice);
@@ -647,7 +691,7 @@ FScreenPassTexture AddTonemapPass(FRDGBuilder& GraphBuilder, const FViewInfo& Vi
 	}
 
 	const bool bShouldWriteAlphaChannel = ShouldWriteAlphaChannel(View, Inputs, Output.Texture->Desc.Format);
-	if (ShouldOverrideOutputLoadActionToFastClear(Output, bShouldWriteAlphaChannel))
+	if (ShouldOverrideOutputLoadActionToClear(Output, bShouldWriteAlphaChannel))
 	{
 		Output.LoadAction = ERenderTargetLoadAction::EClear;
 	}
@@ -656,6 +700,9 @@ FScreenPassTexture AddTonemapPass(FRDGBuilder& GraphBuilder, const FViewInfo& Vi
 
 	FRHISamplerState* BilinearClampSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
 	FRHISamplerState* PointClampSampler = TStaticSamplerState<SF_Point, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
+
+	uint32 Flags = 0;
+	Flags |= IsPostProcessingWithAlphaChannelSupported() ? static_cast<uint32>(ETonemapperFlags::AlphaChannel) : 0;
 
 	const float SharpenDiv6 = TonemapperPermutation::GetSharpenSetting(View.FinalPostProcessSettings) / 6.0f;
 
@@ -747,8 +794,8 @@ FScreenPassTexture AddTonemapPass(FRDGBuilder& GraphBuilder, const FViewInfo& Vi
 		CommonParameters.FilmGrain.FilmGrainSampler = TStaticSamplerState<SF_Bilinear, AM_Wrap, AM_Wrap>::GetRHI();
 
 		// Grain should be temporally stable when accumulating multiple samples per output frame, so we use OutputFrameIndex instead of FrameIndex.
-		int32 RandomSequenceLength = CVarFilmGrainSequenceLength.GetValueOnRenderThread();
-		int32 RandomSequenceIndex = (View.ViewState ? View.ViewState->GetOutputFrameIndex() : 0) % RandomSequenceLength;
+		const int32 RandomSequenceLength = FMath::Max(1, CVarFilmGrainSequenceLength.GetValueOnRenderThread());
+		const int32 RandomSequenceIndex = (View.ViewState ? View.ViewState->GetOutputFrameIndex() : 0) % RandomSequenceLength;
 
 		FVector2f RandomGrainTextureUVOffset;
 		RandomGrainTextureUVOffset.X = Halton(RandomSequenceIndex + 1, 2);
@@ -757,9 +804,14 @@ FScreenPassTexture AddTonemapPass(FRDGBuilder& GraphBuilder, const FViewInfo& Vi
 		FVector2f TextureSize(View.FilmGrainTexture->GetSizeX(), View.FilmGrainTexture->GetSizeY());
 		FVector2f OutputSizeF(1920.0f, 1920.0f * float(OutputViewport.Rect.Height()) / float(OutputViewport.Rect.Width()));
 
+		FVector2f FilmGrainScale
+		{
+			FMath::Max(View.FinalPostProcessSettings.FilmGrainScale.X, 0.001f),
+			FMath::Max(View.FinalPostProcessSettings.FilmGrainScale.Y, 0.001f)
+		};
 		CommonParameters.FilmGrain.ScreenPosToFilmGrainTextureUV = 
 			FScreenTransform::ScreenPosToViewportUV *
-			((OutputSizeF / TextureSize) * (1.0f / View.FinalPostProcessSettings.FilmGrainTexelSize)) + RandomGrainTextureUVOffset;
+			((OutputSizeF / TextureSize) * (FVector2f(1.0f, 1.0f) / FilmGrainScale)) + RandomGrainTextureUVOffset;
 
 		CommonParameters.FilmGrain.FilmGrainTextureConstants = GraphBuilder.CreateSRV(FilmGrainConstantsBuffer);
 	}
@@ -830,8 +882,30 @@ FScreenPassTexture AddTonemapPass(FRDGBuilder& GraphBuilder, const FViewInfo& Vi
 	CommonParameters.ColorGradingLUTSampler = BilinearClampSampler;
 	CommonParameters.ColorScale0 = PostProcessSettings.SceneColorTint;
 	CommonParameters.ChromaticAberrationParams = ChromaticAberrationParams;
-	CommonParameters.TonemapperParams = FVector4f(PostProcessSettings.VignetteIntensity, SharpenDiv6, 0.0f, 0.0f);
+	CommonParameters.Flags = Flags;
+	CommonParameters.SharpenDiv6 = SharpenDiv6;
 	CommonParameters.EditorNITLevel = EditorNITLevel;
+
+	CommonParameters.VignetteType = (uint32)PostProcessSettings.VignetteType;
+	CommonParameters.VignetteParams0 = FVector4f(PostProcessSettings.VignetteIntensity, PostProcessSettings.VignetteColor.R, PostProcessSettings.VignetteColor.G, PostProcessSettings.VignetteColor.B);
+	CommonParameters.VignetteParams1 = FVector4f(
+		PostProcessSettings.VignetteCenter.X, 
+		PostProcessSettings.VignetteCenter.Y, 
+		1.0f / FMath::Max(0.001, PostProcessSettings.VignetteSize.X), 
+		1.0f / FMath::Max(0.001, PostProcessSettings.VignetteSize.Y));
+	CommonParameters.VignetteParams2 = PostProcessSettings.VignetteSoftness;
+	CommonParameters.VignetteTexture = GSystemTextures.GetWhiteDummy(GraphBuilder);
+	CommonParameters.VignetteTextureSampler = TStaticSamplerState<SF_Bilinear>::GetRHI();
+	if (PostProcessSettings.VignetteType == EVignetteType::Texture && PostProcessSettings.VignetteTexture)
+	{
+		FTextureResource* VignetteTextureResource = PostProcessSettings.VignetteTexture->GetResource();
+
+		if (VignetteTextureResource && VignetteTextureResource->TextureRHI)
+		{
+			FRDGTextureRef VignetteTextureRDG = RegisterExternalTexture(GraphBuilder, VignetteTextureResource->TextureRHI, TEXT("VignetteTexture"));
+			CommonParameters.VignetteTexture = VignetteTextureRDG;
+		}
+	}
 
 	CommonParameters.FilmSlope = PostProcessSettings.FilmSlope;
 	CommonParameters.FilmToe = PostProcessSettings.FilmToe;
@@ -865,6 +939,7 @@ FScreenPassTexture AddTonemapPass(FRDGBuilder& GraphBuilder, const FViewInfo& Vi
 			}
 		}
 	}
+	CommonParameters.LUTMax = GetTonemappingMax(CommonParameters.OutputDevice, GetTonemappingMethod(PostProcessSettings));
 	CommonParameters.LUTSize = LUTSize;
 	CommonParameters.InvLUTSize = 1.0f / LUTSize;
 	CommonParameters.LUTScale = (LUTSize - 1.0f) / LUTSize;
@@ -908,16 +983,24 @@ FScreenPassTexture AddTonemapPass(FRDGBuilder& GraphBuilder, const FViewInfo& Vi
 		}
 
 		// TODO: PostProcessSettings.BloomDirtMask->GetResource() is not thread safe
-		if (bUseBloom && PostProcessSettings.BloomDirtMask && PostProcessSettings.BloomDirtMask->GetResource() && PostProcessSettings.BloomDirtMaskIntensity > 0 && PostProcessSettings.BloomIntensity > 0.0)
+		const bool bUseBloomDirtMask = 
+			bUseBloom 
+			&& PostProcessSettings.BloomDirtMask 
+			&& PostProcessSettings.BloomDirtMask->GetResource() 
+			&& PostProcessSettings.BloomDirtMask->GetResource()->TextureRHI
+			&& PostProcessSettings.BloomDirtMaskIntensity > 0 
+			&& PostProcessSettings.BloomIntensity > 0.0;
+		if (bUseBloomDirtMask)
 		{
 			CommonParameters.BloomDirtMaskTint = PostProcessSettings.BloomDirtMaskTint * PostProcessSettings.BloomDirtMaskIntensity / PostProcessSettings.BloomIntensity;
-			CommonParameters.BloomDirtMaskTexture = PostProcessSettings.BloomDirtMask->GetResource()->TextureRHI;
+			FRDGTextureRef BloomDirtMaskRDG = RegisterExternalTexture(GraphBuilder, PostProcessSettings.BloomDirtMask->GetResource()->TextureRHI, TEXT("BloomDirtMask"));
+			CommonParameters.BloomDirtMaskTexture = BloomDirtMaskRDG;
 			CommonParameters.BloomDirtMaskSampler = BilinearClampSampler;
 		}
 		else
 		{
 			CommonParameters.BloomDirtMaskTint = FLinearColor::Black;
-			CommonParameters.BloomDirtMaskTexture = GBlackTexture->TextureRHI;
+			CommonParameters.BloomDirtMaskTexture = GSystemTextures.GetBlackDummy(GraphBuilder);
 			CommonParameters.BloomDirtMaskSampler = BilinearClampSampler;
 		}
 	}
@@ -945,7 +1028,7 @@ FScreenPassTexture AddTonemapPass(FRDGBuilder& GraphBuilder, const FViewInfo& Vi
 			DesktopPermutationVector.Set<TonemapperPermutation::FTonemapperColorFringeDim>(PostProcessSettings.SceneFringeIntensity > 0.01f);
 		}
 
-		DesktopPermutationVector.Set<TonemapperPermutation::FTonemapperOutputLuminance>(!View.bIsMobileMultiViewEnabled && GVRSImageManager.IsVRSEnabledForFrame() && FVariableRateShadingImageManager::IsVRSCompatibleWithView(View));
+		DesktopPermutationVector.Set<TonemapperPermutation::FTonemapperOutputLuminance>(!View.UsesMobileMultiViewShaders() && GVRSImageManager.IsVRSEnabledForFrame() && FVariableRateShadingImageManager::IsVRSCompatibleWithView(View));
 
 		const bool bOutputDeviceSRGB = (CommonParameters.OutputDevice.OutputDevice == (uint32)EDisplayOutputFormat::SDR_sRGB);
 		DesktopPermutationVector.Set<TonemapperPermutation::FTonemapperOutputDeviceSRGB>(bOutputDeviceSRGB);
@@ -1018,7 +1101,7 @@ FScreenPassTexture AddTonemapPass(FRDGBuilder& GraphBuilder, const FViewInfo& Vi
 		FTonemapPS::FParameters* PassParameters = GraphBuilder.AllocParameters<FTonemapPS::FParameters>();
 		PassParameters->Tonemap = CommonParameters;
 		PassParameters->RenderTargets[0] = Output.GetRenderTargetBinding();
-		PassParameters->RenderTargets.MultiViewCount = View.bIsMobileMultiViewEnabled ? 2 : 0;
+		PassParameters->RenderTargets.MultiViewCount = View.GetMultiViewCount();
 
 		if (OutputLuminance)
 		{
@@ -1071,12 +1154,14 @@ class FMobileCustomResolvePS : public FGlobalShader
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, ColorTexture)
 		SHADER_PARAMETER_SAMPLER(SamplerState, ColorSampler)
 		SHADER_PARAMETER(FVector4f, ColorScale0)
-		SHADER_PARAMETER_TEXTURE(Texture2D, ColorGradingLUT)
+		SHADER_PARAMETER_TEXTURE(Texture3D, ColorGradingLUT)
 		SHADER_PARAMETER_SAMPLER(SamplerState, ColorGradingLUTSampler)
+		SHADER_PARAMETER(float, LUTMax)
 		SHADER_PARAMETER(float, LUTSize)
 		SHADER_PARAMETER(float, InvLUTSize)
 		SHADER_PARAMETER(float, LUTScale)
 		SHADER_PARAMETER(float, LUTOffset)
+		SHADER_PARAMETER(uint32, LUTShaper)
 	END_SHADER_PARAMETER_STRUCT()
 
 	class FTonemapperSubpassMsaaDim : SHADER_PERMUTATION_SPARSE_INT("SUBPASS_MSAA_SAMPLES", 0, 1, 2, 4, 8);
@@ -1089,8 +1174,7 @@ class FMobileCustomResolvePS : public FGlobalShader
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
-		const int UseVolumeLut = PipelineVolumeTextureLUTSupportGuaranteedAtRuntime(Parameters.Platform) ? 1 : 0;
-		OutEnvironment.SetDefine(TEXT("USE_VOLUME_LUT"), UseVolumeLut);
+		ModifyTonemapCompilationEnvironment(Parameters, OutEnvironment);
 		OutEnvironment.SetDefine(TEXT("OUTPUT_DEVICE_SRGB"), 1);
 	}
 };
@@ -1117,12 +1201,15 @@ void RenderMobileCustomResolve(FRHICommandList& RHICmdList, const FViewInfo& Vie
 	FMobileCustomResolvePS::FParameters PSShaderParameters;
 	PSShaderParameters.View = View.GetShaderParameters();
 	PSShaderParameters.ColorScale0 = FVector4f(Settings.SceneColorTint.R, Settings.SceneColorTint.G, Settings.SceneColorTint.B, 0);
-	PSShaderParameters.ColorGradingLUT = ColorGradingLUT ? ColorGradingLUT->GetRHI() : GBlackTexture->TextureRHI.GetReference();
+	PSShaderParameters.ColorGradingLUT = ColorGradingLUT ? ColorGradingLUT->GetRHI() : GBlackVolumeTexture->TextureRHI.GetReference();
 	PSShaderParameters.ColorGradingLUTSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
+	const FTonemapperOutputDeviceParameters OutputDeviceParameters = GetTonemapperOutputDeviceParameters(*View.Family);
+	PSShaderParameters.LUTMax = GetTonemappingMax(OutputDeviceParameters, GetTonemappingMethod(Settings));
 	PSShaderParameters.LUTSize = LUTSize;
 	PSShaderParameters.InvLUTSize = 1.0f / LUTSize;
 	PSShaderParameters.LUTScale = (LUTSize - 1.0f) / LUTSize;
 	PSShaderParameters.LUTOffset = 0.5f / LUTSize;
+	PSShaderParameters.LUTShaper = CVarLUTShaper.GetValueOnRenderThread();
 	if (SubpassMSAASamples == 0u)
 	{
 		PSShaderParameters.ColorTexture = SceneTextures.Color.Resolve;
@@ -1175,7 +1262,7 @@ void AddMobileCustomResolvePass(FRDGBuilder& GraphBuilder, const FViewInfo& View
 	PassParameters->ColorGradingLUT = ColorGradingLUT;
 	PassParameters->RenderTargets[0] = FRenderTargetBinding(ViewFamilyTexture, ERenderTargetLoadAction::EClear);
 	// Need to specify multi view count for when the custom resolve pass is a separate pass and is not within the main pass.
-	PassParameters->RenderTargets.MultiViewCount = View.bIsMobileMultiViewEnabled ? 2 : 0;
+	PassParameters->RenderTargets.MultiViewCount = View.GetMultiViewCount();
 
 	GraphBuilder.AddPass(
 		RDG_EVENT_NAME("MobileCustomResolvePass"),

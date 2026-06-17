@@ -10,6 +10,7 @@
 #endif
 
 #include "ChaosDebugDraw/ChaosDDScene.h"
+#include "Chaos/Collision/CollisionContext.h"
 #include "ClothCollisionSource.h"
 #include "Engine/OverlapResult.h"
 #include "Engine/SkeletalMesh.h"
@@ -75,6 +76,8 @@ FAutoConsoleVariableRef CVarRigidBodyNodeWorldObjectExpiry(TEXT("p.RigidBodyNode
 bool bRBAN_IncludeClothColliders = true;
 FAutoConsoleVariableRef CVarRigidBodyNodeIncludeClothColliders(TEXT("p.RigidBodyNode.IncludeClothColliders"), bRBAN_IncludeClothColliders, TEXT("Include cloth colliders as kinematic bodies in the immediate physics simulation."), ECVF_Default);
 
+TAutoConsoleVariable<bool> CVarEnableRigidBodyNodePoseScalePropagation(TEXT("p.RigidBodyNode.EnablePoseScalePropagation"), false, TEXT("Runtime Enable/Disable applying bone transform scales to the output pose (after simulation)."), ECVF_Default);
+
 // FSimSpaceSettings forced overrides for testing
 bool bRBAN_SimSpace_EnableOverride = false;
 float RBAN_SimSpaceOverride_WorldAlpha = -1.0f;
@@ -120,7 +123,7 @@ FAutoConsoleVariableRef CVarRigidBodyNodeInitializeBoneReferencesRangeCheckEnabl
 
 #if ENABLE_LOW_LEVEL_MEM_TRACKER
 // This is used for memory tagging purposes
-static FName GRBANClassFName(TEXT("AnimNode_RigidBody"));
+static FName GRBANClassFName("AnimNode_RigidBody");
 #endif
 
 // Array of priorities that can be indexed into with CVars, since task priorities cannot be set from scalability .ini
@@ -201,6 +204,7 @@ FAnimNode_RigidBody::FAnimNode_RigidBody()
 	, bTransferBoneVelocities(false)
 	, bFreezeIncomingPoseOnStart(false)
 	, bClampLinearTranslationLimitToRefPose(false)
+	, bAllowPoseScalePropagation(true)
 	, WorldSpaceMinimumScale(0.01f)
 	, EvaluationResetTime(0.01f)
 	, bEnabled(false)
@@ -553,7 +557,7 @@ void FAnimNode_RigidBody::EvaluateSkeletalControl_AnyThread(FComponentSpacePoseC
 			// being off-screen or LOD changes.
 			if (WorldTimeSeconds - (LastEvalTimeSeconds + DeltaSeconds) > EvaluationResetTime)
 			{
-				UE_LOG(LogRBAN, Verbose, TEXT("%s Time-Based Reset"), *Output.AnimInstanceProxy->GetAnimInstanceName());
+				UE_LOGF(LogRBAN, Verbose, "%ls Time-Based Reset", *Output.AnimInstanceProxy->GetAnimInstanceName());
 				ResetSimulatedTeleportType = ETeleportType::ResetPhysics;
 			}
 		}
@@ -567,7 +571,12 @@ void FAnimNode_RigidBody::EvaluateSkeletalControl_AnyThread(FComponentSpacePoseC
 			return;
 		}
 
-		const FTransform BaseBoneTM = Output.Pose.GetComponentSpaceTransform(BaseBoneRef.GetCompactPoseIndex(BoneContainer));
+		bool bApplyBoneTransformScaleToOutputPose = bAllowPoseScalePropagation && CVarEnableRigidBodyNodePoseScalePropagation.GetValueOnAnyThread();
+
+		// Remove any scaling from BaseBoneTM if we are intending to apply the bone transform scale to the output pose. This prevents the bone transform scale
+		// being applied to the physics simulation which means that when the scale is applied to the output pose it has not effectivly been applied twice.
+		const FTransform& BaseBoneComponentSpaceTM = Output.Pose.GetComponentSpaceTransform(BaseBoneRef.GetCompactPoseIndex(BoneContainer));
+		const FTransform BaseBoneTM(BaseBoneComponentSpaceTM.GetRotation(), BaseBoneComponentSpaceTM.GetTranslation(), bApplyBoneTransformScaleToOutputPose ? FVector(1.0f) : BaseBoneComponentSpaceTM.GetScale3D());
 
 		// Initialize potential new bodies because of LOD change.
 		if (ResetSimulatedTeleportType == ETeleportType::None && bCheckForBodyTransformInit)
@@ -632,7 +641,7 @@ void FAnimNode_RigidBody::EvaluateSkeletalControl_AnyThread(FComponentSpacePoseC
 			{
 				case ETeleportType::TeleportPhysics:
 				{
-					UE_LOG(LogRBAN, Verbose, TEXT("%s TeleportPhysics (Scale: %f %f %f)"), *Output.AnimInstanceProxy->GetAnimInstanceName(), CompWorldSpaceTM.GetScale3D().X, CompWorldSpaceTM.GetScale3D().Y, CompWorldSpaceTM.GetScale3D().Z);
+					UE_LOGF(LogRBAN, Verbose, "%ls TeleportPhysics (Scale: %f %f %f)", *Output.AnimInstanceProxy->GetAnimInstanceName(), CompWorldSpaceTM.GetScale3D().X, CompWorldSpaceTM.GetScale3D().Y, CompWorldSpaceTM.GetScale3D().Z);
 
 					// Teleport bodies.
 					for (const FOutputBoneData& OutputData : OutputBoneData)
@@ -663,7 +672,7 @@ void FAnimNode_RigidBody::EvaluateSkeletalControl_AnyThread(FComponentSpacePoseC
 
 				case ETeleportType::ResetPhysics:
 				{
-					UE_LOG(LogRBAN, Verbose, TEXT("%s ResetPhysics (Scale: %f %f %f)"), *Output.AnimInstanceProxy->GetAnimInstanceName(), CompWorldSpaceTM.GetScale3D().X, CompWorldSpaceTM.GetScale3D().Y, CompWorldSpaceTM.GetScale3D().Z);
+					UE_LOGF(LogRBAN, Verbose, "%ls ResetPhysics (Scale: %f %f %f)", *Output.AnimInstanceProxy->GetAnimInstanceName(), CompWorldSpaceTM.GetScale3D().X, CompWorldSpaceTM.GetScale3D().Y, CompWorldSpaceTM.GetScale3D().Z);
 
 					InitSimulationSpace(CompWorldSpaceTM, BaseBoneTM);
 
@@ -767,19 +776,34 @@ void FAnimNode_RigidBody::EvaluateSkeletalControl_AnyThread(FComponentSpacePoseC
 				}
 			}
 
-			// @todo(ccaulfield): We should be interpolating kinematic targets for each sub-step below
-			for (const FOutputBoneData& OutputData : OutputBoneData)
 			{
-				const int32 BodyIndex = OutputData.BodyIndex;
-				if (!BodyAnimData[BodyIndex].bIsSimulated)
-				{
-					const FTransform& ComponentSpaceTM = Output.Pose.GetComponentSpaceTransform(OutputData.CompactPoseBoneIndex);
-					const FTransform BodyTM = ConvertCSTransformToSimSpace(SimulationSpace, ComponentSpaceTM, CompWorldSpaceTM, BaseBoneTM);
+				bool bInputPoseContainsScaledTransforms = false;
 
-					Bodies[BodyIndex]->SetKinematicTarget(BodyTM);
+				for (const FOutputBoneData& OutputData : OutputBoneData)
+				{
+					const int32 BodyIndex = OutputData.BodyIndex;
+					const bool bIsSimulated = BodyAnimData[BodyIndex].bIsSimulated;
+				
+					if (!bIsSimulated || bApplyBoneTransformScaleToOutputPose)
+					{
+						const FTransform& ComponentSpaceTM = Output.Pose.GetComponentSpaceTransform(OutputData.CompactPoseBoneIndex);
+
+						if(!bIsSimulated)
+						{
+							// @todo(ccaulfield): We should be interpolating kinematic targets for each sub-step below
+							const FTransform BodyTM = ConvertCSTransformToSimSpace(SimulationSpace, ComponentSpaceTM, CompWorldSpaceTM, BaseBoneTM);
+							Bodies[BodyIndex]->SetKinematicTarget(BodyTM);
+						}
+
+						// Check for scaling on input pose transforms.
+						bInputPoseContainsScaledTransforms |= !ComponentSpaceTM.GetScale3D().Equals(FVector(1.0f), SMALL_NUMBER);
+					}	
 				}
+
+				// Avoid unnecessary scaling of simulation results when applying them to the output pose if the scale is identity.
+				bApplyBoneTransformScaleToOutputPose &= bInputPoseContainsScaledTransforms;
 			}
-			
+
 			UpdateWorldForces(CompWorldSpaceTM, BaseBoneTM, DeltaSeconds);
 			SimSpaceGravity = WorldVectorToSpaceNoScale(SimulationSpace, WorldSpaceGravity, CompWorldSpaceTM, BaseBoneTM);
 			SimSpaceGravity *= RBAN_GravityScale;
@@ -837,6 +861,11 @@ void FAnimNode_RigidBody::EvaluateSkeletalControl_AnyThread(FComponentSpacePoseC
 				SolverSettings.ProjectionIterations,
 				SolverSettings.bUseManifolds);
 
+			Chaos::FCollisionDetectorSettings CollisionDetectorSettings = PhysicsSimulation->GetCollisionDetectorSettings();
+			CollisionDetectorSettings.BoundsVelocityInflation = BoundsVelocityMultiplier;
+			CollisionDetectorSettings.MaxVelocityBoundsExpansion = MaxVelocityBoundsExpansion;
+			CollisionDetectorSettings.bAllowCCD = bAllowCCD;
+			PhysicsSimulation->SetCollisionDetectorSettings(CollisionDetectorSettings);
 
 			if (!bUseDeferredSimulationTask)
 			{
@@ -850,6 +879,15 @@ void FAnimNode_RigidBody::EvaluateSkeletalControl_AnyThread(FComponentSpacePoseC
 			}
 		}
 		
+		TArray<FTransform> ScaledBodyTransforms;
+
+		if(bApplyBoneTransformScaleToOutputPose)
+		{
+			// Local record of body transforms after the input pose transform scale has been applied.
+			// Only used if bApplyBoneTransformScaleToOutputPose is true.
+			ScaledBodyTransforms.Init(FTransform::Identity, Bodies.Num());
+		}
+
 		//write back to animation system
 		const FTransform& SimulationWorldSpaceTM = bUseDeferredSimulationTask ? PreviousCompWorldSpaceTM : CompWorldSpaceTM;
 		for (const FOutputBoneData& OutputData : OutputBoneData)
@@ -900,6 +938,30 @@ void FAnimNode_RigidBody::EvaluateSkeletalControl_AnyThread(FComponentSpacePoseC
 								}
 							}
 						}
+					}
+
+					// Apply scale in input pose to body transforms before writing to the output pose.
+					if (bApplyBoneTransformScaleToOutputPose)
+					{
+						const int32 ParentBodyIndex = OutputData.ParentBodyIndex;
+												
+						if (ParentBodyIndex != INDEX_NONE)
+						{	
+							const FTransform ParentTransform = Bodies[ParentBodyIndex]->GetWorldTransform();
+
+							if (!BodyAnimData[ParentBodyIndex].bIsSimulated)
+							{
+								// BoneIndicesToParentBody contains all indexs up to but not including the parent bone index. The last element should be a direct child of the parent.
+								const FCompactPoseBoneIndex& CompactParentBoneIndex = Output.AnimInstanceProxy->GetRequiredBones().GetParentBoneIndex(OutputData.BoneIndicesToParentBody.Last());
+	
+								ScaledBodyTransforms[ParentBodyIndex] = ParentTransform;
+								ScaledBodyTransforms[ParentBodyIndex].SetScale3D(Output.Pose.GetComponentSpaceTransform(CompactParentBoneIndex).GetScale3D());
+							}
+
+							BodyTM = BodyTM.GetRelativeTransform(ParentTransform) * ScaledBodyTransforms[ParentBodyIndex];
+						}
+
+						ScaledBodyTransforms[BodyIndex] = BodyTM;
 					}
 
 					FTransform ComponentSpaceTM;
@@ -1146,6 +1208,8 @@ void FAnimNode_RigidBody::InitPhysics(const UAnimInstance* InAnimInstance)
 				ImmediatePhysics::FActorHandle* NewBodyHandle = PhysicsSimulation->CreateActor(ImmediatePhysics::MakeActorSetup(ActorType, BodyInstance, BodyInstance->GetUnrealWorldTransform()));
 				if (NewBodyHandle)
 				{
+					NewBodyHandle->SetCCDEnabled(BodySetup->DefaultInstance.bUseCCD);
+
 					if (bSimulated)
 					{
 						const double InvMass = NewBodyHandle->GetInverseMass();
@@ -1709,10 +1773,14 @@ void FAnimNode_RigidBody::CollectWorldObjects()
 					const bool bIsSelf = (UnsafeOwner == OverlapComp->GetOwner());
 					if (!bIsSelf)
 					{
-						// Create a kinematic actor. Not using Static as world-static objects may move in the simulation's frame of reference
-						ImmediatePhysics::FActorHandle* ActorHandle = PhysicsSimulation->CreateActor(ImmediatePhysics::MakeKinematicActorSetup(&OverlapComp->BodyInstance, OverlapComp->GetComponentTransform()));
+						// Create a kinematic actor. Not using Static as world-static objects may
+						// move in the simulation's frame of reference
+						ImmediatePhysics::FActorHandle* ActorHandle = PhysicsSimulation->CreateActor(
+								ImmediatePhysics::MakeKinematicActorSetup(
+									&OverlapComp->BodyInstance, OverlapComp->GetComponentTransform()));
 						PhysicsSimulation->AddToCollidingPairs(ActorHandle);
-						ComponentsInSim.Add(OverlapComp, FWorldObject(ActorHandle, ComponentsInSimTick));
+						ComponentsInSim.Add(
+							OverlapComp, FWorldObject(ActorHandle, ComponentsInSimTick, Overlap.Component));
 					}
 				}
 			}
@@ -1727,8 +1795,8 @@ void FAnimNode_RigidBody::ExpireWorldObjects()
 	TArray<const UPrimitiveComponent*> PrunedEntries;
 	for (auto& WorldEntry : ComponentsInSim)
 	{
-		const UPrimitiveComponent* WorldComp = WorldEntry.Key;
 		FWorldObject& WorldObject = WorldEntry.Value;
+		const UPrimitiveComponent* WorldComp = WorldObject.Component.Get();
 
 		// Do we need to expire this object?
 		const int32 ExpireTickCount = RBAN_WorldObjectExpiry;
@@ -1782,7 +1850,7 @@ void FAnimNode_RigidBody::UpdateWorldObjects(const FTransform& SpaceTransform)
 	{
 		for (TPair<const UPrimitiveComponent*, FWorldObject>& WorldEntry : ComponentsInSim)
 		{ 
-			const UPrimitiveComponent* OverlapComp = WorldEntry.Key;
+			const UPrimitiveComponent* OverlapComp = WorldEntry.Value.Component.Get();
 			if (OverlapComp != nullptr)
 			{
 				FWorldObject& WorldObject = WorldEntry.Value;
@@ -1815,11 +1883,18 @@ void FAnimNode_RigidBody::InitializeBoneReferences(const FBoneContainer& Require
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_ANIMNODE(InitializeBoneReferences)
 	/** We only need to update simulated bones and children of simulated bones*/
 	const int32 NumBodies = Bodies.Num();
+	OutputBoneData.Empty(NumBodies);
+
+	if (!RequiredBones.IsValid())
+	{
+		UE_LOGF(LogRBAN, Warning, "FAnimNode_RigidBody::InitializeBoneReferences: Required bones is invalid for Skeleton %ls / SkeletalMesh %ls.",
+			*GetNameSafe(RequiredBones.GetSkeletonAsset()), *GetNameSafe(RequiredBones.GetSkeletalMeshAsset()));
+		return;
+	}
+
+	const FReferenceSkeleton& RefSkeleton = RequiredBones.GetReferenceSkeleton();
 	const TArray<FBoneIndexType>& RequiredBoneIndices = RequiredBones.GetBoneIndicesArray();
 	const int32 NumRequiredBoneIndices = RequiredBoneIndices.Num();
-	const FReferenceSkeleton& RefSkeleton = RequiredBones.GetReferenceSkeleton();
-
-	OutputBoneData.Empty(NumBodies);
 
 	int32 NumSimulatedBodies = 0;
 	TArray<int32> SimulatedBodyIndices;
@@ -1855,7 +1930,7 @@ void FAnimNode_RigidBody::InitializeBoneReferences(const FBoneContainer& Require
 			{
 				if (!ensure(BodyAnimData.IsValidIndex(BodyIndex)))
 				{
-					UE_LOG(LogRBAN, Warning, TEXT("FAnimNode_RigidBody::InitializeBoneReferences: BodyIndex out of range. BodyIndex=%d/%d, SkeletonBoneIndex=%d/%d, CompactPoseBoneIndex=%d, RequiredBoneIndex=%d"),
+					UE_LOGF(LogRBAN, Warning, "FAnimNode_RigidBody::InitializeBoneReferences: BodyIndex out of range. BodyIndex=%d/%d, SkeletonBoneIndex=%d/%d, CompactPoseBoneIndex=%d, RequiredBoneIndex=%d",
 								 BodyIndex, BodyAnimData.Num(), SkeletonBoneIndex, SkeletonBoneIndexToBodyIndex.Num(), CompactPoseBoneIndex.GetInt(), Index);
 
 					bHasInvalidBoneReference = true;
@@ -1910,7 +1985,7 @@ void FAnimNode_RigidBody::InitializeBoneReferences(const FBoneContainer& Require
 	if (bHasInvalidBoneReference)
 	{
 		// If a bone was missing, let us know which asset it happened on, and clear our bone container to make the bad asset visible.
-		UE_LOG(LogRBAN, Warning, TEXT("FAnimNode_RigidBody::InitializeBoneReferences: The Skeleton %s, is missing bones that SkeletalMesh %s needs. Skeleton might need to be resaved."),
+		UE_LOGF(LogRBAN, Warning, "FAnimNode_RigidBody::InitializeBoneReferences: The Skeleton %ls, is missing bones that SkeletalMesh %ls needs. Skeleton might need to be resaved.",
 			*GetNameSafe(RequiredBones.GetSkeletonAsset()), *GetNameSafe(RequiredBones.GetSkeletalMeshAsset()));
 		ensure(false);
 		OutputBoneData.Empty();
@@ -1965,6 +2040,11 @@ void FAnimNode_RigidBody::PostSerialize(const FArchive& Ar)
 bool FAnimNode_RigidBody::IsValidToEvaluate(const USkeleton* Skeleton, const FBoneContainer& RequiredBones)
 {
 	return BaseBoneRef.IsValidToEvaluate(RequiredBones);
+}
+
+bool RigidBodyNodeIsPoseScalePropagationEnabledGlobally()
+{
+	return CVarEnableRigidBodyNodePoseScalePropagation.GetValueOnAnyThread();
 }
 
 #undef LOCTEXT_NAMESPACE

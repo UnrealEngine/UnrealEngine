@@ -2,6 +2,7 @@
 
 
 #include "ObjectTools.h"
+#include "Algo/RemoveIf.h"
 #include "Engine/World.h"
 #include "Engine/Level.h"
 #include "UObject/UnrealType.h"
@@ -88,6 +89,7 @@
 #include "PropertyEditorModule.h"
 #include "Kismet2/KismetEditorUtilities.h"
 #include "Kismet2/KismetReinstanceUtilities.h"
+#include "BlueprintCompilationManager.h"
 #include "PackageHelperFunctions.h"
 #include "EditorLevelUtils.h"
 #include "DesktopPlatformModule.h"
@@ -117,6 +119,7 @@
 #include "Settings/EditorStyleSettings.h"
 #include "ProfilingDebugging/AssetMetadataTrace.h"
 #include "Engine/DataTable.h"
+#include "RHIGPUReadback.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogObjectTools, Log, All);
 
@@ -446,7 +449,7 @@ namespace ObjectTools
 				bOutIsReferenced = IsReferenced(InObject, GARBAGE_COLLECTION_KEEPFLAGS, EInternalObjectFlags_GarbageCollectionKeepFlags, true, OutMemoryReferences);
 				if (!bOutIsReferenced)
 				{
-					UE_LOG(LogObjectTools, Warning, TEXT("Detected inconsistencies between reference gathering algorithms. Switching 'Editor.UseLegacyGetReferencersForDeletion' on for the remainder of this editor session."));
+					UE_LOGF(LogObjectTools, Warning, "Detected inconsistencies between reference gathering algorithms. Switching 'Editor.UseLegacyGetReferencersForDeletion' on for the remainder of this editor session.");
 					CVarUseLegacyGetReferencersForDeletion->Set(1);
 				}
 				if (Transactor)
@@ -499,7 +502,7 @@ namespace ObjectTools
 					if (BlueprintObject->GeneratedClass)
 					{
 						TArray<UObject*> ClassSubObjects;
-						GetObjectsWithOuter(BlueprintObject->GeneratedClass, ClassSubObjects, /*bIncludeNestedObjects=*/false);
+						GetObjectsWithOuter(BlueprintObject->GeneratedClass, ClassSubObjects, EGetObjectsFlags::None);
 						for (UObject* ClassSubObject : ClassSubObjects)
 						{
 							if (ClassSubObject->HasAnyFlags(RF_ArchetypeObject))
@@ -520,7 +523,7 @@ namespace ObjectTools
 				TArray<UObject*> AdditionalObjects;
 				{
 					TArray<UObject*> SubObjects;
-					GetObjectsWithOuter(InObject, SubObjects, /*bIncludeNestedObjects=*/false);
+					GetObjectsWithOuter(InObject, SubObjects, EGetObjectsFlags::None);
 					for (UObject* SubObject : SubObjects)
 					{
 						if (SubObject->HasAnyFlags(RF_ArchetypeObject)
@@ -542,7 +545,7 @@ namespace ObjectTools
 							AdditionalObjects.Remove(BlueprintObject->GeneratedClass);
 						}
 						TArray<UObject*> ClassSubObjects;
-						GetObjectsWithOuter(BlueprintObject->GeneratedClass, ClassSubObjects, /*bIncludeNestedObjects=*/false);
+						GetObjectsWithOuter(BlueprintObject->GeneratedClass, ClassSubObjects, EGetObjectsFlags::None);
 						for (UObject* ClassSubObject : ClassSubObjects)
 						{
 							if (ClassSubObject->HasAnyFlags(RF_ArchetypeObject)
@@ -983,8 +986,8 @@ namespace ObjectTools
 
 			if (NumObjectsDeleted != ObjectsToDelete.Num())
 			{
-				UE_LOG(LogObjectTools, Warning,
-					TEXT("Existing objects could not be deleted, unable to duplicate %s"),
+				UE_LOGF(LogObjectTools, Warning,
+					"Existing objects could not be deleted, unable to duplicate %ls",
 					*Object->GetFullName());
 				return NULL;
 			}
@@ -1926,7 +1929,7 @@ namespace ObjectTools
 
 				if ( Redirector->Rename(*ObjName.ToString(), NULL, REN_Test) )
 				{
-					Redirector->Rename(*ObjName.ToString(), NULL, REN_DontCreateRedirectors | REN_NonTransactional);
+					Redirector->Rename(*ObjName.ToString(), NULL, REN_DontCreateRedirectors | REN_NonTransactional | REN_AllowPackageLinkerMismatch);
 					FAssetRegistryModule::AssetCreated(Redirector);
 				}
 				else
@@ -1971,7 +1974,7 @@ namespace ObjectTools
 			}
 			else
 			{
-				UE_LOG(LogObjectTools, Warning, TEXT("Failed to consolidate assets: %s"), *Message.ToString());
+				UE_LOGF(LogObjectTools, Warning, "Failed to consolidate assets: %ls", *Message.ToString());
 			}
 		}
 
@@ -2004,7 +2007,7 @@ namespace ObjectTools
 			}
 			else
 			{
-				UE_LOG(LogObjectTools, Warning, TEXT("Failed to consolidate assets: %s"), *Message.ToString());
+				UE_LOGF(LogObjectTools, Warning, "Failed to consolidate assets: %ls", *Message.ToString());
 			}
 		}
 
@@ -2103,7 +2106,7 @@ namespace ObjectTools
 				{
 					FStringOutputDevice Ar;
 					Object->OutputReferencers(Ar, &Refs);
-					UE_LOG(LogObjectTools, Warning, TEXT("%s"), *Ar);  // also print the objects to the log so you can actually utilize the data
+					UE_LOGF(LogObjectTools, Warning, "%ls", *Ar);  // also print the objects to the log so you can actually utilize the data
 
 					// Display a dialog containing all referencers; the dialog is designed to destroy itself upon being closed, so this
 					// allocation is ok and not a memory leak
@@ -2211,7 +2214,7 @@ namespace ObjectTools
 
 					if( PackageToIgnore == NULL )
 					{// An invalid package name was provided.
-						UE_LOG(LogObjectTools, Log,  TEXT("Package to ignore \"%s\" in the list of referenced objects is NULL and should be removed from the list"), *(IgnorePackageNames[PackageNameItr]) );
+						UE_LOGF(LogObjectTools, Log,  "Package to ignore \"%ls\" in the list of referenced objects is NULL and should be removed from the list", *(IgnorePackageNames[PackageNameItr]) );
 					}
 					else
 					{
@@ -2242,7 +2245,7 @@ namespace ObjectTools
 						}
 					}
 
-					UE_LOG(LogObjectTools, Warning, TEXT("%s"), *OutString );
+					UE_LOGF(LogObjectTools, Warning, "%ls", *OutString );
 
 					// Display the object references in a copy-friendly dialog; the dialog is designed to destroy itself upon being closed, so this
 					// allocation is ok and not a memory leak
@@ -2658,7 +2661,7 @@ namespace ObjectTools
 					}
 					else
 					{
-						UE_LOG(LogObjectTools, Warning, TEXT("SCC failed to open '%s' for deletion."), *PackageFilename);
+						UE_LOGF(LogObjectTools, Warning, "SCC failed to open '%ls' for deletion.", *PackageFilename);
 					}
 				}
 				else
@@ -2710,14 +2713,22 @@ namespace ObjectTools
 		{
 			if (SCCFilesToRevert.Num() > 0)
 			{
-				SourceControlProvider.Execute(ISourceControlOperation::Create<FRevert>(), SCCFilesToRevert);
+				TSharedRef<FRevert, ESPMode::ThreadSafe> RevertOperation = ISourceControlOperation::Create<FRevert>();
+				RevertOperation->SetSoftRevert(SourceControlProvider.UsesSoftRevertOnDelete());
+
+				if (SourceControlProvider.Execute(RevertOperation, SCCFilesToRevert) == ECommandResult::Failed)
+				{
+					UE_LOG(LogObjectTools, Warning, TEXT("SCC failed to revert the selected files before deletion."));
+				}
 			}
 
 			if (SCCFilesToDelete.Num() > 0)
 			{
-				if (SourceControlProvider.Execute(ISourceControlOperation::Create<FDelete>(), SCCFilesToDelete) == ECommandResult::Failed)
+				TSharedRef<FDelete, ESPMode::ThreadSafe> DeleteOperation = ISourceControlOperation::Create<FDelete>();
+
+				if (SourceControlProvider.Execute(DeleteOperation, SCCFilesToDelete) == ECommandResult::Failed)
 				{
-					UE_LOG(LogObjectTools, Warning, TEXT("SCC failed to open the selected files for deletion."));
+					UE_LOGF(LogObjectTools, Warning, "SCC failed to open the selected files for deletion.");
 				}
 			}
 		}
@@ -2917,7 +2928,7 @@ namespace ObjectTools
 				}
 			}
 
-			UE_LOG(LogObjectTools, Error, TEXT("A file that needs to be renamed was detected in Revision Control but not on your disk."));
+			UE_LOGF(LogObjectTools, Error, "A file that needs to be renamed was detected in Revision Control but not on your disk.");
 			LocalizedAssetTools->OpenFilesInRevisionControlRequiredDialog(FilesNeeded);
 
 			if (&OutAssetsWithVariantsToDelete != &InAssetsToDelete)
@@ -2929,7 +2940,7 @@ namespace ObjectTools
 		else if (bRevisionControlWasNeeded)
 		{
 			// Revision Control is needed. Extraction must fail.
-			UE_LOG(LogObjectTools, Error, TEXT("%s"), *LocalizedAssetTools->GetRevisionControlIsNotAvailableWarningText().ToString());
+			UE_LOGF(LogObjectTools, Error, "%ls", *LocalizedAssetTools->GetRevisionControlIsNotAvailableWarningText().ToString());
 			LocalizedAssetTools->OpenRevisionControlRequiredDialog();
 
 			if (&OutAssetsWithVariantsToDelete != &InAssetsToDelete)
@@ -2945,7 +2956,7 @@ namespace ObjectTools
 			if (!PackageNames.Contains(Package))
 			{
 				FString PackageNameStr = Package.ToString();
-				UE_LOG(LogObjectTools, Display, TEXT("Added asset to extraction (while checking for localized variants): %s"), *PackageNameStr);
+				UE_LOGF(LogObjectTools, Display, "Added asset to extraction (while checking for localized variants): %ls", *PackageNameStr);
 				NewAssetsAdded.Add(FText::AsCultureInvariant(PackageNameStr));
 			}
 		}
@@ -3025,7 +3036,7 @@ namespace ObjectTools
 				});
 		};
 
-		UE_LOG(LogObjectTools, Log, TEXT("Deleting %d worlds: %s"), WorldsToDelete.Num(), *GetCombinedWorldNames(WorldsToDelete));
+		UE_LOGF(LogObjectTools, Log, "Deleting %d worlds: %ls", WorldsToDelete.Num(), *GetCombinedWorldNames(WorldsToDelete));
 
 		TArray<const UWorld*> ActiveWorlds;
 
@@ -3048,7 +3059,7 @@ namespace ObjectTools
 			}
 		}
 
-		UE_LOG(LogObjectTools, Log, TEXT("Currently %d active worlds: %s"), ActiveWorlds.Num(), *GetCombinedWorldNames(ActiveWorlds));
+		UE_LOGF(LogObjectTools, Log, "Currently %d active worlds: %ls", ActiveWorlds.Num(), *GetCombinedWorldNames(ActiveWorlds));
 
 		for (const UWorld* World : WorldsToDelete)
 		{
@@ -3063,141 +3074,197 @@ namespace ObjectTools
 
 	int32 DeleteObjects( const TArray< UObject* >& InObjectsToDelete, bool bShowConfirmation, EAllowCancelDuringDelete AllowCancelDuringDelete )
 	{
-		const FScopedBusyCursor BusyCursor;
-
-		TArray<UObject*> ObjectsToDelete = InObjectsToDelete;
-		AddExtraObjectsToDelete(ObjectsToDelete);
-
-		// Allows deleting of sounds after they have been previewed
-		GEditor->ClearPreviewComponents();
-
-		// Ensure the audio manager is not holding on to any sounds
-		FAudioDeviceManager* AudioDeviceManager = GEditor->GetAudioDeviceManager();
-		if (AudioDeviceManager != nullptr)
+		FDeleteItemsParameters Options;
+		Options.ObjectsToDelete = InObjectsToDelete;
+		Options.bShowConfirmation = bShowConfirmation;
+		Options.AllowCancelDuringDelete = AllowCancelDuringDelete;
+		return DeleteItems(Options).ObjectsDeleted;
+	}
+	
+	FDeleteItemsResult DeleteItems(const FDeleteItemsParameters& InOptions)
+	{
+		auto DeleteObjects = [&InOptions](TArray<UObject*> ObjectsToDelete, bool& bCancelled)
 		{
-			AudioDeviceManager->UpdateActiveAudioDevices(false);
+			const FScopedBusyCursor BusyCursor;
 
-			const int32 NumAudioDevices = AudioDeviceManager->GetNumActiveAudioDevices();
-			for (int32 DeviceIndex = 0; DeviceIndex < NumAudioDevices; DeviceIndex++)
+			AddExtraObjectsToDelete(ObjectsToDelete);
+
+			// Allows deleting of sounds after they have been previewed
+			GEditor->ClearPreviewComponents();
+
+			// Ensure the audio manager is not holding on to any sounds
+			FAudioDeviceManager* AudioDeviceManager = GEditor->GetAudioDeviceManager();
+			if (AudioDeviceManager != nullptr)
 			{
-				FAudioDevice* AudioDevice = AudioDeviceManager->GetAudioDeviceRaw(DeviceIndex);
-				if (AudioDevice != nullptr)
+				AudioDeviceManager->UpdateActiveAudioDevices(false);
+
+				const int32 NumAudioDevices = AudioDeviceManager->GetNumActiveAudioDevices();
+				for (int32 DeviceIndex = 0; DeviceIndex < NumAudioDevices; DeviceIndex++)
 				{
-					AudioDevice->StopAllSounds();
+					FAudioDevice* AudioDevice = AudioDeviceManager->GetAudioDeviceRaw(DeviceIndex);
+					if (AudioDevice != nullptr)
+					{
+						AudioDevice->StopAllSounds();
+					}
+				}
+			}
+
+			// Query delegate hook to validate if the delete operation is available
+			FCanDeleteAssetResult CanDeleteResult;
+			FEditorDelegates::OnAssetsCanDelete.Broadcast(ObjectsToDelete, CanDeleteResult);
+			if (!CanDeleteResult.Get())
+			{
+				FMessageDialog::Open(EAppMsgType::Ok, NSLOCTEXT("UnrealEd", "CannotDelete", "Cannot currently delete selected objects. See log for details."));
+				return 0;
+			}
+
+			// Make sure packages being saved are fully loaded.
+			if( !HandleFullyLoadingPackages( ObjectsToDelete, NSLOCTEXT("UnrealEd", "Delete", "Delete") ) )
+			{
+				return 0;
+			}
+
+			FOnPreDestructiveAssetActionArgs PreDestructiveArgs(ObjectsToDelete, EDestructiveAssetActions::AssetDelete);
+			FEditorDelegates::OnPreDestructiveAssetActionWithArgs.Broadcast(PreDestructiveArgs);
+
+			if (!PreDestructiveArgs.Result.bSuccess)
+			{
+				UE_LOGF(LogObjectTools, Warning, "%ls", *PreDestructiveArgs.Result.ErrorMessage);
+				return 0;
+			}
+
+			// Load the asset registry module
+			FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
+
+			// Don't delete anything if we're still building the asset registry, warn the user and don't delete.
+			if (AssetRegistryModule.Get().IsLoadingAssets())
+			{
+				FNotificationInfo Info( NSLOCTEXT("UnrealEd", "Warning_CantDeleteRebuildingAssetRegistry", "Unable To Delete While Discovering Assets") );
+				Info.ExpireDuration = 3.0f;
+				FSlateNotificationManager::Get().AddNotification(Info);
+				return 0;
+			}
+
+			if (ContainsWorldInUse(ObjectsToDelete))
+			{
+				FMessageDialog::Open(
+					EAppMsgType::Ok,
+					NSLOCTEXT("UnrealEd", "DeleteFailedWorldInUse", "Unable to delete level while it is open"),
+					NSLOCTEXT("UnrealEd", "DeleteFailedWorldInUseTitle", "Unable to delete level")
+				);
+
+				return 0;
+			}
+
+			// let systems clean up any unnecessary references that they may have
+			// (so that they're not flagged in the dialog)
+			FEditorDelegates::OnAssetsPreDelete.Broadcast(ObjectsToDelete);
+
+			TSharedRef<FAssetDeleteModel> DeleteModel = MakeShared<FAssetDeleteModel>(ObjectsToDelete);
+
+			if ( InOptions.bShowConfirmation )
+			{
+				const FVector2D WindowSize = FVector2D( 600, 700 );
+
+				/** Create the window to host our package dialog widget */
+				TSharedRef<SCustomDialog> DeleteAssetsWindow = SNew(SCustomDialog)
+					.Title(FText::FromString("Delete Assets"))
+					.ClientSize(WindowSize)
+					.AutoCloseOnButtonPress(false);
+
+				/** Set the content of the window to our package dialog widget */
+				TSharedRef< SDeleteAssetsDialog > DeleteDialog =
+					SNew(SDeleteAssetsDialog, DeleteModel)
+					.FoldersToDelete(InOptions.FoldersToDelete)
+					.OnDialogClosed(
+						SDeleteAssetsDialog::FOnDialogClosed::CreateLambda(
+						[&bCancelled](SDeleteAssetsDialog::EResult Result)
+							{
+								bCancelled = (Result == SDeleteAssetsDialog::EResult::Cancel);
+							})
+						)
+					.ParentWindow(DeleteAssetsWindow);
+
+				DeleteAssetsWindow->SetContent( DeleteDialog );
+				DeleteAssetsWindow->SetOnCancelHotkeyPressed(FExecuteAction::CreateSP(DeleteDialog, &SDeleteAssetsDialog::OnCancelHotkeyPressed));
+				DeleteAssetsWindow->SetOnConfirmHotkeyPressed(FExecuteAction::CreateSP(DeleteDialog, &SDeleteAssetsDialog::OnConfirmHotkeyPressed));
+				DeleteAssetsWindow->SetGetWidgetToFocusOnActivate(FGetFocusWidget::CreateSP(DeleteDialog, &SDeleteAssetsDialog::GetWidgetToFocusOnActivate));
+
+				/** Show the package dialog window as a modal window */
+				GEditor->EditorAddModalWindow( DeleteAssetsWindow );
+
+				return DeleteModel->GetDeletedObjectCount();
+			}
+
+			bool bUserCanceled = false;
+			const bool bAllowCancelDuringDelete = (InOptions.AllowCancelDuringDelete == EAllowCancelDuringDelete::AllowCancel);
+			GWarn->BeginSlowTask(NSLOCTEXT("UnrealEd", "VerifyingDelete", "Verifying Delete"), true, bAllowCancelDuringDelete);
+			while ( !bUserCanceled && DeleteModel->GetState() != FAssetDeleteModel::Finished )
+			{
+				DeleteModel->Tick(0);
+				GWarn->StatusUpdate((int32)( DeleteModel->GetProgress() * 100 ), 100, DeleteModel->GetProgressText());
+
+				if (bAllowCancelDuringDelete)
+				{
+					bUserCanceled = GWarn->ReceivedUserCancel();
+				}
+			}
+			GWarn->EndSlowTask();
+
+			if ( bUserCanceled )
+			{
+				UE_LOGF(LogUObjectGlobals, Warning, "User canceled delete operation");
+				return 0;
+			}
+
+			if ( !DeleteModel->DoDelete() )
+			{
+				UE_LOGF(LogUObjectGlobals, Warning, "Could not delete");
+
+				//@todo ndarnell explain why the delete failed?  Maybe we should show the delete UI
+				// when this fails?
+			}
+
+			return DeleteModel->GetDeletedObjectCount();
+		};
+
+		bool bCancelled = false;
+		FDeleteItemsResult Result;
+		Result.ObjectsDeleted = DeleteObjects(InOptions.ObjectsToDelete, bCancelled);
+
+		if (!bCancelled)
+		{
+			// Look for files on disk in case the folder contains things not tracked by the asset registry
+			auto DeleteEmptyFolderFromDisk = [](const FString& InPathToDelete)->bool
+				{
+					FString PathToDeleteOnDisk;
+					if (FPackageName::TryConvertLongPackageNameToFilename(InPathToDelete, PathToDeleteOnDisk))
+					{
+						TArray<FString> FileNames;
+						IFileManager::Get().FindFilesRecursive(FileNames, *PathToDeleteOnDisk, TEXT(""), /** Files */true, /** Directory */false);
+
+						if (FileNames.IsEmpty())
+						{
+							return IFileManager::Get().DeleteDirectory(*PathToDeleteOnDisk, /** RequireExists */false, /** Tree */true);
+						}
+					}
+			
+					return false;
+				};
+
+			// Remove folders specified only if they are empty (no files)
+			const FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
+			for (const FString& PathToDelete : InOptions.FoldersToDelete)
+			{
+				if (DeleteEmptyFolderFromDisk(PathToDelete))
+				{
+					AssetRegistryModule.Get().RemovePath(PathToDelete);
+					Result.FoldersDeleted++;
 				}
 			}
 		}
 
-		// Query delegate hook to validate if the delete operation is available
-		FCanDeleteAssetResult CanDeleteResult;
-		FEditorDelegates::OnAssetsCanDelete.Broadcast(ObjectsToDelete, CanDeleteResult);
-		if (!CanDeleteResult.Get())
-		{
-			FMessageDialog::Open(EAppMsgType::Ok, NSLOCTEXT("UnrealEd", "CannotDelete", "Cannot currently delete selected objects. See log for details."));
-			return 0;
-		}
-
-		// Make sure packages being saved are fully loaded.
-		if( !HandleFullyLoadingPackages( ObjectsToDelete, NSLOCTEXT("UnrealEd", "Delete", "Delete") ) )
-		{
-			return 0;
-		}
-
-		FResultMessage Result;
-		Result.bSuccess = true;
-		FEditorDelegates::OnPreDestructiveAssetAction.Broadcast(ObjectsToDelete, EDestructiveAssetActions::AssetDelete, Result);
-
-		if (!Result.bSuccess)
-		{
-			UE_LOG(LogObjectTools, Warning, TEXT("%s"), *Result.ErrorMessage);
-			return 0;
-		}
-
-		// Load the asset registry module
-		FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
-
-		// Don't delete anything if we're still building the asset registry, warn the user and don't delete.
-		if (AssetRegistryModule.Get().IsLoadingAssets())
-		{
-			FNotificationInfo Info( NSLOCTEXT("UnrealEd", "Warning_CantDeleteRebuildingAssetRegistry", "Unable To Delete While Discovering Assets") );
-			Info.ExpireDuration = 3.0f;
-			FSlateNotificationManager::Get().AddNotification(Info);
-			return 0;
-		}
-
-		if (ContainsWorldInUse(ObjectsToDelete))
-		{
-			FMessageDialog::Open(
-				EAppMsgType::Ok,
-				NSLOCTEXT("UnrealEd", "DeleteFailedWorldInUse", "Unable to delete level while it is open"),
-				NSLOCTEXT("UnrealEd", "DeleteFailedWorldInUseTitle", "Unable to delete level")
-			);
-
-			return 0;
-		}
-
-		// let systems clean up any unnecessary references that they may have
-		// (so that they're not flagged in the dialog)
-		FEditorDelegates::OnAssetsPreDelete.Broadcast(ObjectsToDelete);
-
-		TSharedRef<FAssetDeleteModel> DeleteModel = MakeShared<FAssetDeleteModel>(ObjectsToDelete);
-
-		if ( bShowConfirmation )
-		{
-			const FVector2D DEFAULT_WINDOW_SIZE = FVector2D( 600, 700 );
-
-			/** Create the window to host our package dialog widget */
-			TSharedRef<SCustomDialog> DeleteAssetsWindow = SNew(SCustomDialog)
-				.Title(FText::FromString("Delete Assets"))
-				.ClientSize(DEFAULT_WINDOW_SIZE)
-				.AutoCloseOnButtonPress(false);
-
-			/** Set the content of the window to our package dialog widget */
-			TSharedRef< SDeleteAssetsDialog > DeleteDialog =
-				SNew(SDeleteAssetsDialog, DeleteModel)
-				.ParentWindow( DeleteAssetsWindow );
-
-			DeleteAssetsWindow->SetContent( DeleteDialog );
-			DeleteAssetsWindow->SetOnCancelHotkeyPressed(FExecuteAction::CreateSP(DeleteDialog, &SDeleteAssetsDialog::OnCancelHotkeyPressed));
-			DeleteAssetsWindow->SetOnConfirmHotkeyPressed(FExecuteAction::CreateSP(DeleteDialog, &SDeleteAssetsDialog::OnConfirmHotkeyPressed));
-			DeleteAssetsWindow->SetGetWidgetToFocusOnActivate(FGetFocusWidget::CreateSP(DeleteDialog, &SDeleteAssetsDialog::GetWidgetToFocusOnActivate));
-
-			/** Show the package dialog window as a modal window */
-			GEditor->EditorAddModalWindow( DeleteAssetsWindow );
-
-			return DeleteModel->GetDeletedObjectCount();
-		}
-
-		bool bUserCanceled = false;
-		const bool bAllowCancelDuringDelete = (AllowCancelDuringDelete == EAllowCancelDuringDelete::AllowCancel);
-		GWarn->BeginSlowTask(NSLOCTEXT("UnrealEd", "VerifyingDelete", "Verifying Delete"), true, bAllowCancelDuringDelete);
-		while ( !bUserCanceled && DeleteModel->GetState() != FAssetDeleteModel::Finished )
-		{
-			DeleteModel->Tick(0);
-			GWarn->StatusUpdate((int32)( DeleteModel->GetProgress() * 100 ), 100, DeleteModel->GetProgressText());
-
-			if (bAllowCancelDuringDelete)
-			{
-				bUserCanceled = GWarn->ReceivedUserCancel();
-			}
-		}
-		GWarn->EndSlowTask();
-
-		if ( bUserCanceled )
-		{
-			UE_LOG(LogUObjectGlobals, Warning, TEXT("User canceled delete operation"));
-			return 0;
-		}
-
-		if ( !DeleteModel->DoDelete() )
-		{
-			UE_LOG(LogUObjectGlobals, Warning, TEXT("Could not delete"));
-
-			//@todo ndarnell explain why the delete failed?  Maybe we should show the delete UI
-			// when this fails?
-		}
-
-		return DeleteModel->GetDeletedObjectCount();
+		return Result;
 	}
 
 	int32 PrivatizeObjects(const TArray<UObject*>& InObjectsToPrivatize, bool bShowConfirmation, EAllowCancelDuringPrivatize AllowCancelDuringPrivatize, const EAssetAccessSpecifier InAssetAccessSpecifier)
@@ -3210,13 +3277,12 @@ namespace ObjectTools
 			return 0;
 		}
 
-		FResultMessage Result;
-		Result.bSuccess = true;
-		FEditorDelegates::OnPreDestructiveAssetAction.Broadcast(ObjectsToPrivatize, EDestructiveAssetActions::AssetPrivatize, Result);
+		FOnPreDestructiveAssetActionArgs PreDestructiveArgs(ObjectsToPrivatize, EDestructiveAssetActions::AssetPrivatize);
+		FEditorDelegates::OnPreDestructiveAssetActionWithArgs.Broadcast(PreDestructiveArgs);
 
-		if (!Result.bSuccess)
+		if (!PreDestructiveArgs.Result.bSuccess)
 		{
-			UE_LOG(LogObjectTools, Warning, TEXT("%s"), *Result.ErrorMessage);
+			UE_LOGF(LogObjectTools, Warning, "%ls", *PreDestructiveArgs.Result.ErrorMessage);
 			return 0;
 		}
 
@@ -3268,13 +3334,13 @@ namespace ObjectTools
 
 		if (bUserCanceled)
 		{
-			UE_LOG(LogUObjectGlobals, Warning, TEXT("User cancelled privatize operation"));
+			UE_LOGF(LogUObjectGlobals, Warning, "User cancelled privatize operation");
 			return 0;
 		}
 
 		if (!PrivatizeModel->DoPrivatize())
 		{
-			UE_LOG(LogUObjectGlobals, Warning, TEXT("Could not mark private"));
+			UE_LOGF(LogUObjectGlobals, Warning, "Could not mark private");
 		}
 
 		return PrivatizeModel->GetObjectsPrivatizedCount();
@@ -3612,7 +3678,7 @@ namespace ObjectTools
 				Msg.Append(FString::Printf(TEXT("\tAsset Name: %s\n"), *GetPathNameSafe(ShownObjectsToDelete[I])));
 				Msg.Append(FString::Printf(TEXT("\tAsset Type: %s"), *(ShownObjectsToDelete[I]->GetClass()->GetName())));
 			}
-			UE_LOG(LogUObjectGlobals, Log, TEXT("%s"), *Msg);
+			UE_LOGF(LogUObjectGlobals, Log, "%ls", *Msg);
 		}
 
 		GWarn->BeginSlowTask( NSLOCTEXT("UnrealEd", "Deleting", "Deleting"), true );
@@ -3857,7 +3923,9 @@ namespace ObjectTools
 				// Replacing references inside already loaded objects could cause rendering issues, so globally detach all components from their scenes for now
 				FGlobalComponentRecreateRenderStateContext ReregisterContext;
 
-				// UserDefinedStructs (probably all SctiptStructs) should be replaced with the FallbackStruct
+				// UserDefinedStructs (probably all ScriptStructs) should be replaced with the FallbackStruct - but they must be reinstanced properly
+				// this is very similar to the "Reparent any direct children".. logic above, but for UScriptStruct instead of UClass.. Likely 
+				// we also need similar logic for UEnum
 				{
 					TArray<UObject*> UDStructToReplace;
 					for (int32 Iter = 0; Iter < ObjectsToReplace.Num(); )
@@ -3865,7 +3933,9 @@ namespace ObjectTools
 						if (UUserDefinedStruct* UDStruct = Cast<UUserDefinedStruct>(ObjectsToReplace[Iter]))
 						{
 							ObjectsToReplace.RemoveAtSwap(Iter);
+							
 							UDStructToReplace.Add(UDStruct);
+							FBlueprintCompilationManager::ReinstanceStruct(UDStruct);
 						}
 						else
 						{
@@ -3891,10 +3961,20 @@ namespace ObjectTools
 			{
 				CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
 				bNeedsGarbageCollection = false;
+				// The GC above may have deleted some of the ObjectsToDelete (e.g. preview instances of blueprints) - 
+				// remove them from ObjectsToDelete:
+				ObjectsToDelete.SetNum(Algo::RemoveIf(ObjectsToDelete, [](const TWeakObjectPtr<UObject>& ObjectWeakPtr)
+				{
+					return ObjectWeakPtr.Get() == nullptr;
+				}));
 			}
 			
 			// Give systems opportunity to clean up references to the objects being deleted
-			FEditorDelegates::OnAssetsPreDelete.Broadcast(ShownObjectsToDelete);
+			{
+				TArray<UObject*> ObjectsToPreDelete;
+				Algo::Transform(ObjectsToDelete, ObjectsToPreDelete, [](const TWeakObjectPtr<UObject>& ObjectWeakPtr) { return ObjectWeakPtr.Get(); });
+				FEditorDelegates::OnAssetsPreDelete.Broadcast(ObjectsToPreDelete);
+			}
 
 			// Load the asset tools module to get access to the browser type maps
 			FAssetToolsModule& AssetToolsModule = FModuleManager::LoadModuleChecked<FAssetToolsModule>(TEXT("AssetTools"));
@@ -3921,7 +4001,7 @@ namespace ObjectTools
 				// if the delete fails at this point, it means the object won't be able to be purged and might be left in a weird state, as a last resort queue its package for reload
 				else
 				{
-					UE_LOG(LogObjectTools, Warning, TEXT("ForceDeleteObject failed to delete %s, this package is now potentially corrupt"), *CurObject->GetName());
+					UE_LOGF(LogObjectTools, Warning, "ForceDeleteObject failed to delete %ls, this package is now potentially corrupt", *CurObject->GetName());
 					PackagesFailedToDelete.AddUnique(CurObject->GetOutermost());
 					It.RemoveCurrent();
 				}
@@ -4445,7 +4525,7 @@ namespace ObjectTools
 							}
 							else
 							{
-								UE_LOG(LogObjectTools, Warning, TEXT("RenameObjectsInternal failed to return a redirector '%s' to its original location. This was because there was already an asset in the way. Deleting redirector."), *Redirector->GetName());
+								UE_LOGF(LogObjectTools, Warning, "RenameObjectsInternal failed to return a redirector '%ls' to its original location. This was because there was already an asset in the way. Deleting redirector.", *Redirector->GetName());
 								DeleteRedirector(Redirector);
 								Redirector = NULL;
 							}
@@ -4501,9 +4581,11 @@ namespace ObjectTools
 
 			if (OldPackage)
 			{
+#if USE_STABLE_LOCALIZATION_KEYS
 				// Migrate the localization ID to the new package
 				TextNamespaceUtil::ForcePackageNamespace(NewPackage, TextNamespaceUtil::GetPackageNamespace(OldPackage));
 				TextNamespaceUtil::ClearPackageNamespace(OldPackage);
+#endif
 
 				// Remove any metadata from old package pointing to moved objects
 				OldPackage->GetMetaData().RemoveMetaDataOutsidePackage(OldPackage);
@@ -4579,43 +4661,7 @@ namespace ObjectTools
 
 	bool RenameObjects( const TArray< UObject* >& SelectedObjects, bool bIncludeLocInstances, const FString& SourcePath, const FString& DestinationPath, bool bOpenDialog )
 	{
-	// seems like bug in pvs makes disabling the warning not work as expected
-	#ifndef PVS_STUDIO
-		// @todo asset: Find a proper location for localized files
-		bIncludeLocInstances = false; //-V763
-	#endif
-		if( !bIncludeLocInstances )
-		{
-			return RenameObjectsInternal( SelectedObjects, bIncludeLocInstances, NULL, SourcePath, DestinationPath, bOpenDialog );
-		}
-		else
-		{
-			bool bSucceed = true;
-			// For each object, find any localized variations and rename them as well
-			for( int32 Index = 0; Index < SelectedObjects.Num(); Index++ )
-			{
-				TArray<UObject*> LocObjects;
-				LocObjects.Empty();
-
-				UObject* Object = SelectedObjects[ Index ];
-				if( Object )
-				{
-					// NOTE: Only supported for SoundWaves right now
-					USoundWave* Wave = ExactCast<USoundWave>( Object );
-					if( Wave )
-					{
-						// A mapping of object to language extension, so we know where to move the localized sounds to if the user requests it.
-						TMap< UObject*, FString > ObjectToLanguageExtMap;
-						// Find if this is localized and add in the other languages
-						AddLanguageVariants( LocObjects, ObjectToLanguageExtMap, Wave );
-						// Prompt the user, and rename the files.
-						bSucceed &= RenameObjectsInternal( LocObjects, bIncludeLocInstances, &ObjectToLanguageExtMap, SourcePath, DestinationPath, bOpenDialog );
-					}
-				}
-			}
-
-			return bSucceed;
-		}
+		return RenameObjectsInternal( SelectedObjects, bIncludeLocInstances, NULL, SourcePath, DestinationPath, bOpenDialog );
 	}
 
 	FString SanitizeObjectName(const FString& InObjectName)
@@ -5528,13 +5574,107 @@ UE_TRACE_EVENT_END()
 
 namespace ThumbnailTools
 {
+	FAsyncObjectThumbnail::FAsyncObjectThumbnail(int32 InWidth, int32 InHeight, TSharedRef<FRHIGPUTextureReadback> InTextureReadback)
+	: ImageWidth(InWidth)
+	, ImageHeight(InHeight)
+	, TextureReadback(InTextureReadback)
+	{}
 
-	/** Renders a thumbnail for the specified object */
-	void RenderThumbnail( UObject* InObject, const uint32 InImageWidth, const uint32 InImageHeight, EThumbnailTextureFlushMode::Type InFlushMode, FTextureRenderTargetResource* InTextureRenderTargetResource, FObjectThumbnail* OutThumbnail )
+	bool FAsyncObjectThumbnail::IsTextureReadbackReady() const { return TextureReadback->IsReady() && !ObjectThumbnailFuture.IsSet(); }
+	bool FAsyncObjectThumbnail::IsObjectThumbnailReady() const { return ObjectThumbnailFuture.IsSet() && ObjectThumbnailFuture->IsReady(); }
+
+	void FAsyncObjectThumbnail::EnqueueReadbackDataCopy()
+	{
+		check(TextureReadback->IsReady());
+		{
+			ObjectThumbnailPromise = MakeShared<TPromise<FObjectThumbnail>>();
+			ObjectThumbnailFuture = ObjectThumbnailPromise->GetFuture();
+
+			ENQUEUE_RENDER_COMMAND(CopyReadbackDataToThumbnailRTCommand)(
+			[ObjectThumbnailPromise = this->ObjectThumbnailPromise, ImageWidth = this->ImageWidth, ImageHeight = this->ImageHeight, TextureReadback = this->TextureReadback]
+			(FRHICommandListImmediate& RHICmdList)
+			{
+				FObjectThumbnail ObjectThumbnail;
+				ObjectThumbnail.SetImageSize(ImageWidth, ImageHeight);
+
+				int32 ReadbackWidth = 0, ReadbackHeight = 0;
+				void* ReadbackBuffer = TextureReadback->Lock(ReadbackWidth, &ReadbackHeight);
+
+				if (ReadbackBuffer)
+				{
+					TArray<uint8>& ImageData = ObjectThumbnail.AccessImageData();
+					ImageData.Empty();
+					ImageData.AddUninitialized(ObjectThumbnail.GetImageWidth() * ObjectThumbnail.GetImageHeight() * sizeof(FColor));
+
+					check(ReadbackBuffer && ObjectThumbnail.GetImageWidth() <= ReadbackWidth && ObjectThumbnail.GetImageHeight() <= ReadbackHeight);
+
+					if (ObjectThumbnail.GetImageWidth() == ReadbackWidth && ObjectThumbnail.GetImageHeight() == ReadbackHeight)
+					{
+						FMemory::Memcpy( (void*)ImageData.GetData(), ReadbackBuffer, ObjectThumbnail.GetImageWidth() * ObjectThumbnail.GetImageHeight() * sizeof(FColor) );
+					}
+					else // Copy one line at a time
+					{
+						int32 SrcPitchElem = ReadbackWidth;
+						int32 DstPitchElem = ObjectThumbnail.GetImageWidth();
+
+						const uint8* SrcColorData = reinterpret_cast<const uint8*>(ReadbackBuffer);
+
+						for (int32 RowIndex = 0; RowIndex < ObjectThumbnail.GetImageHeight(); RowIndex++)
+						{
+							const void* SrcPtr = SrcColorData + RowIndex * SrcPitchElem * sizeof(FColor);
+							void* DstPtr = ImageData.GetData() + RowIndex * DstPitchElem * sizeof(FColor);
+							FMemory::Memcpy(DstPtr, SrcPtr, DstPitchElem * sizeof(FColor));
+						}
+					}
+				}
+
+				TextureReadback->Unlock();
+
+				ObjectThumbnailPromise->SetValue(MoveTemp(ObjectThumbnail));
+			});
+		}
+	}
+
+	void ReadbackThumbnail(FTextureRenderTargetResource* RenderTargetResource, FObjectThumbnail& OutThumbnail)
+	{
+		const FIntRect InSrcRect(0,	0, OutThumbnail.GetImageWidth(), OutThumbnail.GetImageHeight());
+
+		TArray<uint8>& OutData = OutThumbnail.AccessImageData();
+
+		OutData.Empty();
+		OutData.AddUninitialized(OutThumbnail.GetImageWidth() * OutThumbnail.GetImageHeight() * sizeof(FColor));
+
+		// Copy the contents of the remote texture to system memory
+		// prefer GetRenderTargetImage()
+		RenderTargetResource->ReadPixelsPtr((FColor*)OutData.GetData(), FReadSurfaceDataFlags(), InSrcRect);
+	}
+
+	FAsyncObjectThumbnail ReadbackThumbnailAsync(FTextureRenderTargetResource* RenderTargetResource, const int32 ImageWidth, const int32 ImageHeight)
+	{
+		TSharedRef<FRHIGPUTextureReadback> TextureReadback = MakeShared<FRHIGPUTextureReadback>("ThumbnailReadback");
+		FAsyncObjectThumbnail AsyncObjectThumbnail(ImageWidth, ImageHeight, TextureReadback);
+
+		ENQUEUE_RENDER_COMMAND(ReadbackThumbnailRTCommand)(
+		[RenderTargetResource, ImageWidth, ImageHeight, TextureReadback]
+		(FRHICommandListImmediate& RHICmdList) mutable
+		{
+			RHICmdList.Transition(FRHITransitionInfo(RenderTargetResource->GetRenderTargetTexture(), ERHIAccess::SRVMask, ERHIAccess::CopySrc));
+
+			const FResolveRect SrcRect(0, 0, ImageWidth, ImageHeight);
+			TextureReadback->EnqueueCopy(RHICmdList, RenderTargetResource->GetRenderTargetTexture(), SrcRect);
+
+			RHICmdList.Transition(FRHITransitionInfo(RenderTargetResource->GetRenderTargetTexture(), ERHIAccess::CopySrc, ERHIAccess::SRVMask));
+		});
+
+		return AsyncObjectThumbnail;
+	}
+
+	bool RenderThumbnailInternal( UObject* InObject, uint32& InOutImageWidth, uint32& InOutImageHeight, EThumbnailTextureFlushMode::Type InFlushMode,
+								  FTextureRenderTargetResource*& InOutTextureRenderTargetResource )
 	{
 		if (!FApp::CanEverRender())
 		{
-			return;
+			return {};
 		}
 		
 #if CPUPROFILERTRACE_ENABLED
@@ -5545,29 +5685,26 @@ namespace ThumbnailTools
 		// Renderer must be initialized before generating thumbnails
 		check( GIsRHIInitialized );
 
-		// Store dimensions
-		if ( OutThumbnail )
-		{
-			OutThumbnail->SetImageSize( InImageWidth, InImageHeight );
-		}
+		const bool bIsRenderingToSpecificRenderTarget = (InOutTextureRenderTargetResource != nullptr);
 
 		// Grab the actual render target resource from the texture.  Note that we're absolutely NOT ALLOWED to
 		// dereference this pointer.  We're just passing it along to other functions that will use it on the render
 		// thread.  The only thing we're allowed to do is check to see if it's NULL or not.
-		FTextureRenderTargetResource* RenderTargetResource = InTextureRenderTargetResource;
+		FTextureRenderTargetResource* RenderTargetResource = InOutTextureRenderTargetResource;
 		if ( RenderTargetResource == NULL )
 		{
 			// No render target was supplied, just use a scratch texture render target
-			const uint32 MinRenderTargetSize = FMath::Max( InImageWidth, InImageHeight );
+			const uint32 MinRenderTargetSize = FMath::Max( InOutImageWidth, InOutImageHeight );
 			UTextureRenderTarget2D* RenderTargetTexture = GEditor->GetScratchRenderTarget( MinRenderTargetSize );
 			check( RenderTargetTexture != NULL );
 
 			// Make sure the input dimensions are OK.  The requested dimensions must be less than or equal to
 			// our scratch render target size.
-			check( InImageWidth <= RenderTargetTexture->GetSurfaceWidth() );
-			check( InImageHeight <= RenderTargetTexture->GetSurfaceHeight() );
+			check( InOutImageWidth <= RenderTargetTexture->GetSurfaceWidth() );
+			check( InOutImageHeight <= RenderTargetTexture->GetSurfaceHeight() );
 
 			RenderTargetResource = RenderTargetTexture->GameThread_GetRenderTargetResource();
+			InOutTextureRenderTargetResource = RenderTargetResource;
 		}
 		check( RenderTargetResource != NULL );
 
@@ -5616,9 +5753,12 @@ namespace ThumbnailTools
 
 			const float ZoomFactor = 1.0f;
 
-			uint32 DrawWidth = InImageWidth;
-			uint32 DrawHeight = InImageHeight;
-			if ( OutThumbnail )
+			uint32 DrawWidth = InOutImageWidth;
+			uint32 DrawHeight = InOutImageHeight;
+
+			// If we're not rendering to a specific render target, then allow the thumbnail renderer to override the thumbnail size.
+			// This happens when we render the thumbnail that will be saved in the asset package.
+			if (!bIsRenderingToSpecificRenderTarget)
 			{
 				// Find how big the thumbnail WANTS to be
 				uint32 DesiredWidth = 0;
@@ -5641,21 +5781,23 @@ namespace ThumbnailTools
 				if( DesiredWidth > 0 && DesiredHeight > 0 )
 				{
 					// Scale the desired size down if it's too big, preserving aspect ratio
-					if( DesiredWidth > InImageWidth )
+					if( DesiredWidth > InOutImageWidth )
 					{
-						DesiredHeight = ( DesiredHeight * InImageWidth ) / DesiredWidth;
-						DesiredWidth = InImageWidth;
+						DesiredHeight = ( DesiredHeight * InOutImageWidth ) / DesiredWidth;
+						DesiredWidth = InOutImageWidth;
 					}
-					if( DesiredHeight > InImageHeight )
+					if( DesiredHeight > InOutImageHeight )
 					{
-						DesiredWidth = ( DesiredWidth * InImageHeight ) / DesiredHeight;
-						DesiredHeight = InImageHeight;
+						DesiredWidth = ( DesiredWidth * InOutImageHeight ) / DesiredHeight;
+						DesiredHeight = InOutImageHeight;
 					}
 
 					// Update dimensions
 					DrawWidth = FMath::Max<uint32>(1, DesiredWidth);
 					DrawHeight = FMath::Max<uint32>(1, DesiredHeight);
-					OutThumbnail->SetImageSize( DrawWidth, DrawHeight );
+
+					InOutImageWidth = DrawWidth;
+					InOutImageHeight = DrawHeight;
 				}
 			}
 
@@ -5681,31 +5823,48 @@ namespace ThumbnailTools
 			// Tell the rendering thread to draw any remaining batched elements
 			Canvas.Flush_GameThread();
 
-
-			{
-				ENQUEUE_RENDER_COMMAND(UpdateThumbnailRTCommand)(
-					[RenderTargetResource](FRHICommandListImmediate& RHICmdList)
-					{
-						TransitionAndCopyTexture(RHICmdList, RenderTargetResource->GetRenderTargetTexture(), RenderTargetResource->TextureRHI, {});
-					});
-
-				if(OutThumbnail)
+			ENQUEUE_RENDER_COMMAND(UpdateThumbnailRTCommand)(
+				[RenderTargetResource] (FRHICommandListImmediate& RHICmdList)
 				{
-					const FIntRect InSrcRect(0,	0, OutThumbnail->GetImageWidth(), OutThumbnail->GetImageHeight());
+					TransitionAndCopyTexture(RHICmdList, RenderTargetResource->GetRenderTargetTexture(), RenderTargetResource->TextureRHI, {});
+				});
+		}
 
-					TArray<uint8>& OutData = OutThumbnail->AccessImageData();
+		return true;
+	}
 
-					OutData.Empty();
-					OutData.AddUninitialized(OutThumbnail->GetImageWidth() * OutThumbnail->GetImageHeight() * sizeof(FColor));
+	/** Renders a thumbnail for the specified object */
+	void RenderThumbnail( UObject* InObject, const uint32 InImageWidth, const uint32 InImageHeight, EThumbnailTextureFlushMode::Type InFlushMode, FTextureRenderTargetResource* InTextureRenderTargetResource, FObjectThumbnail* OutThumbnail )
+	{
+		uint32 ImageWidth = InImageWidth;
+		uint32 ImageHeight = InImageHeight;
 
-					// Copy the contents of the remote texture to system memory
-					// prefer GetRenderTargetImage()
-					RenderTargetResource->ReadPixelsPtr((FColor*)OutData.GetData(), FReadSurfaceDataFlags(), InSrcRect);
-				}
-			}
+		const bool bThumbnailRendered = RenderThumbnailInternal(InObject, ImageWidth, ImageHeight, InFlushMode, InTextureRenderTargetResource);
+
+		if (OutThumbnail && bThumbnailRendered)
+		{
+			OutThumbnail->SetImageSize(ImageWidth, ImageHeight);
+			ReadbackThumbnail(InTextureRenderTargetResource, *OutThumbnail);
 		}
 	}
 
+	TOptional<FAsyncObjectThumbnail> RenderThumbnailAsync( UObject* InObject, const uint32 InImageWidth, const uint32 InImageHeight, EThumbnailTextureFlushMode::Type InFlushMode,
+															   FTextureRenderTargetResource* InTextureRenderTargetResource )
+	{
+		uint32 ImageWidth = InImageWidth;
+		uint32 ImageHeight = InImageHeight;
+
+		const bool bThumbnailRendered = RenderThumbnailInternal(InObject, ImageWidth, ImageHeight, InFlushMode, InTextureRenderTargetResource);
+
+		if (bThumbnailRendered)
+		{
+			return ReadbackThumbnailAsync(InTextureRenderTargetResource, ImageWidth, ImageHeight);
+		}
+		else
+		{
+			return {};
+		}
+	}
 
 	/** Generates a thumbnail for the specified object and caches it */
 	FObjectThumbnail* GenerateThumbnailForObjectToSaveToDisk( UObject* InObject )
@@ -5907,7 +6066,7 @@ namespace ThumbnailTools
 			{
 				if (PackageName == TEXT("None"))
 				{
-					UE_LOG(LogUObjectGlobals, Warning, TEXT("Attempted to FindCachedThumbnailInPackage named 'None' - PackageName: %s InPackageFileName: %s"), *PackageName, *InPackageFileName);
+					UE_LOGF(LogUObjectGlobals, Warning, "Attempted to FindCachedThumbnailInPackage named 'None' - PackageName: %ls InPackageFileName: %ls", *PackageName, *InPackageFileName);
 					return nullptr;
 				}
 
@@ -6078,7 +6237,7 @@ namespace ThumbnailTools
 
 				if ( FileOffset != -1 && FileOffset < LastFileOffset )
 				{
-					UE_LOG(LogObjectTools, Warning, TEXT("Loaded thumbnail '%s' out of order!: FileOffset:%i    LastFileOffset:%i"), *ObjectPath, FileOffset, LastFileOffset);
+					UE_LOGF(LogObjectTools, Warning, "Loaded thumbnail '%ls' out of order!: FileOffset:%i    LastFileOffset:%i", *ObjectPath, FileOffset, LastFileOffset);
 				}
 
 

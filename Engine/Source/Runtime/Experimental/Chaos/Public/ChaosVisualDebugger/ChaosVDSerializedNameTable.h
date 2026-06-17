@@ -23,7 +23,7 @@ namespace Chaos::VisualDebugger
 		static UE_API FStringView WrapperTypeName;
 
 		uint64 NameID = 0;
-		int32 NameNumber = NAME_NO_NUMBER;
+		int32 NameNumber = NAME_NO_NUMBER_INTERNAL;
 		FString Name;
 	};
 

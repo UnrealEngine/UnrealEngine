@@ -4,6 +4,7 @@
 
 #include "Modules/ModuleInterface.h"
 #include "Modules/ModuleManager.h"
+#include "Delegates/IDelegateInstance.h"
 
 DECLARE_LOG_CATEGORY_EXTERN(LogFirebase, Log, All);
 
@@ -11,6 +12,8 @@ static const char* FIREBASE_MODULE_NAME = "Firebase";
 
 class IFirebaseModuleInterface : public IModuleInterface
 {
+private:
+	FDelegateHandle ApplicationRegisteredForRemoteNotificationsHandle;
 
 public:
 

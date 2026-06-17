@@ -16,7 +16,7 @@
 
 #include "CEFLibCefIncludes.h"
 
-#include "CapturedCefBuffer.h"
+#include "CEFCapturedFrame.h"
 
 #endif
 
@@ -91,12 +91,13 @@ private:
 	 * @param Handler Pointer to the CEF handler for this window.
 	 * @param Url The Initial URL that will be loaded.
 	 * @param ContentsToLoad Optional string to load as a web page.
+	 * @param UserAgentProduct the product part of the user agent string for HTTP requests sent by this window.
 	 * @param bShowErrorMessage Whether to show an error message in case of loading errors.
 	 * @param bThumbMouseButtonNavigation Whether to allow forward and back navigation via the mouse thumb buttons.
 	 * @param bUseTransparency Whether to enable transparency.
 	 * @param bJSBindingToLoweringEnabled Whether we ToLower all JavaScript member names.
 	 */
-	FCEFWebBrowserWindow(CefRefPtr<CefBrowser> Browser, CefRefPtr<FCEFBrowserHandler> Handler, FString Url, TOptional<FString> ContentsToLoad, bool bShowErrorMessage, bool bThumbMouseButtonNavigation, bool bUseTransparency, bool bJSBindingToLoweringEnabled, bool bUsingAcceleratedPaint);
+	FCEFWebBrowserWindow(CefRefPtr<CefBrowser> Browser, CefRefPtr<FCEFBrowserHandler> Handler, FString Url, TOptional<FString> ContentsToLoad, FString UserAgentProduct, bool bShowErrorMessage, bool bThumbMouseButtonNavigation, bool bUseTransparency, bool bJSBindingToLoweringEnabled, bool bUsingAcceleratedPaint);
 
 	/**
 	 * Create the SWidget for this WebBrowserWindow
@@ -111,6 +112,7 @@ public:
 	bool IsThumbMouseButtonNavigationEnabled() const { return bThumbMouseButtonNavigation; }
 	bool UseTransparency() const { return bUseTransparency; }
 	bool UsingAcceleratedPaint() const { return bUsingAcceleratedPaint; }
+	FString GetUserAgentProduct() const { return UserAgentProduct; }
 	
 public:
 
@@ -142,6 +144,11 @@ public:
 	virtual FReply OnTouchGesture(const FGeometry& MyGeometry, const FPointerEvent& GestureEvent, bool bIsPopup) override;
 	virtual void OnFocus(bool SetFocus, bool bIsPopup) override;
 	virtual void OnCaptureLost() override;
+	virtual void OnDragEnter(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
+	virtual FReply OnDragOver(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
+	virtual void OnDragLeave(const FDragDropEvent& DragDropEvent) override;
+	virtual FReply OnDrop(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
+
 	virtual bool CanGoBack() const override;
 	virtual void GoBack() override;
 	virtual bool CanGoForward() const override;
@@ -218,7 +225,7 @@ public:
 		return FloatingCloseButtonPressedDelegate;
 	}
 
-	virtual FCursorReply OnCursorQuery( const FGeometry& MyGeometry, const FPointerEvent& CursorEvent ) override
+	virtual FCursorReply OnCursorQuery(const FGeometry& MyGeometry, const FPointerEvent& CursorEvent) override
 	{
 		return Cursor == EMouseCursor::Default ? FCursorReply::Unhandled() : FCursorReply::Cursor(Cursor);
 	}
@@ -374,12 +381,7 @@ private:
 	 * @param DirtyRects List of image areas that have been changed.
 	 * @param SharedHandle the handle for a D3D11 Texture2D that can be accessed via ID3D11Device using the OpenSharedResource method
 	 */
-	void OnAcceleratedPaint(CefRenderHandler::PaintElementType type, const CefRenderHandler::RectList& DirtyRects,
-#if CEF_VERSION_MAJOR < 128
-		void* SharedHandle);
-#else
-		const CefAcceleratedPaintInfo& Info);
-#endif
+	void OnAcceleratedPaint(CefRenderHandler::PaintElementType type, const CefRenderHandler::RectList& DirtyRects, const CefAcceleratedPaintInfo& Info);
 
 	/**
 	 * Called when cursor would change due to web browser interaction.
@@ -419,7 +421,7 @@ private:
 	 *
 	 * @return string content representing the content to show for the URL or an unset value to fetch the URL normally.
 	 */
-	TOptional<FString> GetResourceContent( CefRefPtr< CefFrame > Frame, CefRefPtr< CefRequest > Request);
+	TOptional<FString> GetResourceContent(CefRefPtr< CefFrame > Frame, CefRefPtr< CefRequest > Request);
 
 	/**
 	* Convenience function to translate modifier keys from Cef keyboard event
@@ -439,14 +441,7 @@ private:
 	/**
 	 * Handle showing the file select / upload dialogs
 	 */
-	bool OnFileDialog(CefDialogHandler::FileDialogMode Mode, const CefString& DialogTitle, const CefString& DefaultFilePath, const std::vector<CefString>& AcceptFilters,
-#if CEF_VERSION_MAJOR < 128
-		int SelectedAcceptFilter,
-#else
-		const std::vector<CefString>& AcceptExtensions,
-		const std::vector<CefString>& AcceptDescriptions,
-#endif
-		CefRefPtr<CefFileDialogCallback> Callback);
+	bool OnFileDialog(CefDialogHandler::FileDialogMode Mode, const CefString& DialogTitle, const CefString& DefaultFilePath, const std::vector<CefString>& AcceptFilters, const std::vector<CefString>& AcceptExtensions, const std::vector<CefString>& AcceptDescriptions, CefRefPtr<CefFileDialogCallback> Callback);
 
 	/**
 	 * Handle showing unload confirmation dialogs
@@ -487,10 +482,10 @@ private:
 	void OnBrowserClosed();
 
 	/**
-	 * Called to set the popup menu location. Note that CEF also passes a size to this method,
-	 * which is ignored as the correct size is usually not known until inside OnPaint.
+	 * Called to set the popup menu position and size. For the accelerated paint path,
+	 * the size is used to pre-create the popup texture at the correct dimensions.
 	 *
- 	 * @param PopupSize The location of the popup widget.
+ 	 * @param PopupSize The location and size of the popup widget.
 	 */
 	void SetPopupMenuPosition(CefRect PopupSize);
 
@@ -511,6 +506,17 @@ private:
 		CefRefPtr<CefBrowser> Browser,
 		const CefRange& SelectionRange,
 		const CefRenderHandler::RectList& CharacterBounds);
+
+	/**
+	 * Called when the text selection has changed for a text field in a web page, used for IME.
+	 * @param Browser The CefBrowser for this window.
+	 * @param SelectedText The selected text.
+	 * @param SelectionRange The range of characters that have been selected.
+	 */
+	void OnTextSelectionChanged(
+		CefRefPtr<CefBrowser> Browser,
+		const CefString& SelectedText,
+		const CefRange& SelectionRange);
 
 	void UpdateDragRegions(const TArray<FWebBrowserDragRegion>& Regions);
 
@@ -554,7 +560,6 @@ public:
 	 */
 	void UpdateCachedGeometry(const FGeometry& AllottedGeometry);
 
-
 	/**
 	 * Called from the WebBrowserSingleton tick event. Should test wether the widget got a tick from Slate last frame and set the state to hidden if not.
 	 */
@@ -575,32 +580,27 @@ public:
 	* Return true if this URL will support adding an Authorization header to it
 	*/
 	bool URLRequestAllowsCredentials(const FString& URL) const { return WebBrowserHandler->URLRequestAllowsCredentials(URL); }
-
-	/**
-	 * Tells us whether this has the correct CEF image buffer.
-	 */
-	WEBBROWSER_API bool HasCorrectNativeCefBuffer() const;
 	
 	/**
 	 * Whether we should use a workaround for this bug -
 	 * https://github.com/chromiumembedded/cef/issues/3826
 	 */
-	WEBBROWSER_API void SetUseCapturedCefBuffer(const bool bValue);
+	void SetCaptureCefFrames(const bool bValue);
 	
 	/**
 	 * Whether the CEF version we're using has a resize bug that sometimes requires requesting new frames after a resize.
 	 */
-	WEBBROWSER_API bool HasResizeBug() const;
+	bool HasResizeBug() const;
 	
 	/**
-	 * Gets an undistorted buffer captured from CEF. Format is PF_B8G8R8A8.
+	 * Indicates a CEF resize is needed, using heuristics to avoid too many resize requests during an active drag-resize.
 	 */
-	WEBBROWSER_API TSharedPtr<FCapturedCefBuffer> GetCapturedCefBuffer();
+	bool IsCefResizeNeeded() const;
 
 	/**
-	 * Set if a resize is needed.
+	 * Requests a resize of the CEF webview to ViewportSize
 	 */
-	WEBBROWSER_API void SetNeedsResize(const bool bInValue);
+	void RequestCefResize();
 	
 private:
 
@@ -666,14 +666,20 @@ private:
 	/** Current tool tip. */
 	FString ToolTipText;
 
+	/** The product part for the user agent string of this window. */
+	FString UserAgentProduct;
+
 	/** Current size of this window. */
 	FIntPoint ViewportSize;
 
 	/** Current position of this window. */
 	FIntPoint ViewportPos;
 
-	/** Current DPI scale factor of this window. */
+	/** Current DPI scale factor of this window (from the OS). */
 	float ViewportDPIScaleFactor;
+
+	/** Current scale factor of this window (from the game viewport). */
+	float ViewportScaleFactor;
 
 	/** Whether this window is closing. */
 	bool bIsClosing;
@@ -771,9 +777,6 @@ private:
 	/** Used to detect when the widget is hidden*/
 	bool bTickedLastFrame;
 	
-	/** Tracks whether the widget has been resized and needs to be refreshed */
-	bool bNeedsResize;
-
 	/** Tracks whether or not the user initiated a window drag by clicking on a page's drag region. */
 	bool bDraggingWindow;
 
@@ -791,7 +794,7 @@ private:
 
 	bool bSupportsMouseWheel;
 
-	FIntPoint PopupPosition;
+	FIntRect PopupRect;
 	bool bShowPopupRequested;
 
 	/** This is set to true when reloading after render process crash. */
@@ -831,8 +834,10 @@ private:
 	bool bInDirectHwndMode;
 #endif
 
-	bool bHasCorrectNativeCefBuffer = true;
-	TSharedPtr<FCapturedCefBuffer> CapturedCefBuffer;
+	bool bHasCorrectNativeCefBuffer;
+	TSharedPtr<FCEFCapturedFrame> CapturedCefFrame;
+
+	size_t NumFramesSinceViewportResize;
 };
 
 typedef FCEFWebBrowserWindow FWebBrowserWindow;

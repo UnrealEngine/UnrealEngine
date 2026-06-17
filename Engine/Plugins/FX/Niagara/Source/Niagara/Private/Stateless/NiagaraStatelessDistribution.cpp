@@ -1329,6 +1329,14 @@ bool FNiagaraDistributionRangeRotator::SerializeFromMismatchedTag(const struct F
 		return true;
 	}
 
+	if (Tag.GetType().IsStruct(NAME_Rotator))
+	{
+		FRotator Value;
+		Slot << Value;
+		*this = FNiagaraDistributionRangeRotator(FRotator3f(Value));
+		return true;
+	}
+
 	return false;
 }
 

@@ -8,10 +8,12 @@
 #include "ConcertClientSettings.h"
 #include "ConcertSyncClientLiveSession.h"
 #include "ConcertClientWorkspace.h"
+
 #include "ConcertClientSequencerManager.h"
 #include "ConcertClientPresenceManager.h"
-#include "ConcertSourceControlProxy.h"
 #include "Replication/Manager/ReplicationManager.h"
+
+#include "Misc/Paths.h"
 
 LLM_DECLARE_TAG(Concert_ConcertSyncClient);
 #define LOCTEXT_NAMESPACE "ConcertSyncClient"
@@ -25,7 +27,6 @@ FConcertSyncClient::FConcertSyncClient(
 	, Bridges(InBridges)
 #if WITH_EDITOR
 	, SequencerManager(MakeUnique<FConcertClientSequencerManager>(this))
-	, SourceControlProxy(MakeUnique<FConcertSourceControlProxy>())
 #endif
 {
 	check(Bridges.IsValid());
@@ -44,8 +45,7 @@ void FConcertSyncClient::Startup(const UConcertClientConfig* InClientConfig, con
 {
 	LLM_SCOPE_BYTAG(Concert_ConcertSyncClient);
 	SessionFlags = InSessionFlags;
-
-	// Boot the client instance
+	
 	ConcertClient->Configure(InClientConfig);
 	ConcertClient->Startup();
 	Bridges.TransactionBridge->StartBridge();
@@ -121,7 +121,7 @@ void FConcertSyncClient::PersistSpecificChanges(TArrayView<const FName> InPackag
 #if WITH_EDITOR
 	if (Workspace)
 	{
-		Workspace->PersistSessionChanges({InPackages, SourceControlProxy.Get()});
+		Workspace->PersistSessionChanges({ InPackages });
 	}
 #endif
 }
@@ -132,7 +132,7 @@ void FConcertSyncClient::PersistAllSessionChanges()
 	if (Workspace)
 	{
 		TArray<FName> SessionChanges = Workspace->GatherSessionChanges();
-		Workspace->PersistSessionChanges({SessionChanges, SourceControlProxy.Get()});
+		Workspace->PersistSessionChanges({ SessionChanges });
 	}
 #endif
 }
@@ -149,33 +149,21 @@ void FConcertSyncClient::GetSessionClientActions(const FConcertSessionClientInfo
 
 void FConcertSyncClient::SetFileSharingService(TSharedPtr<IConcertFileSharingService> InFileSharingService)
 {
-	check(!FileSharingService); // Not really meant to be set more than once.
-	FileSharingService = MoveTemp(InFileSharingService);
+	ConcertClient->SetFileSharingService(MoveTemp(InFileSharingService));
 }
 
 void FConcertSyncClient::CreateWorkspace(const TSharedRef<FConcertSyncClientLiveSession>& InLiveSession)
 {
 	DestroyWorkspace();
-	Workspace = MakeShared<FConcertClientWorkspace>(UE::ConcertSyncClient::FSessionBindArgs{ InLiveSession, Bridges } , FileSharingService, this);
+	Workspace = MakeShared<FConcertClientWorkspace>(UE::ConcertSyncClient::FSessionBindArgs{ InLiveSession, Bridges } , ConcertClient->GetFileSharingService(), this);
 	OnWorkspaceStartupDelegate.Broadcast(Workspace);
 #if WITH_EDITOR
-	if (GIsEditor && EnumHasAllFlags(SessionFlags, EConcertSyncSessionFlags::EnablePackages | EConcertSyncSessionFlags::ShouldUsePackageSandbox))
-	{
-		// TODO: Revisit this, as all it seems to be used for now is forcing redirectors to be left behind
-		SourceControlProxy->SetWorkspace(Workspace);
-	}
 	SequencerManager->SetActiveWorkspace(Workspace);
 #endif
 }
 
 void FConcertSyncClient::DestroyWorkspace()
 {
-#if WITH_EDITOR
-	if (GIsEditor)
-	{
-		SourceControlProxy->SetWorkspace(nullptr);
-	}
-#endif
 	OnWorkspaceShutdownDelegate.Broadcast(Workspace);
 	Workspace.Reset();
 }

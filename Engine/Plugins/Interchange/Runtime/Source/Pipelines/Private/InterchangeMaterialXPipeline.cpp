@@ -8,6 +8,7 @@
 #include "InterchangePipelineLog.h"
 
 #include "Materials/MaterialExpressionMaterialFunctionCall.h"
+#include "Materials/MaterialExpressionStaticBoolParameter.h"
 #include "Materials/MaterialFunction.h"
 #include "Misc/PackageName.h"
 
@@ -28,13 +29,14 @@ namespace
 	constexpr const TCHAR* OpenPBRSurfaceSubstratePath = TEXT("/Engine/Functions/Substrate/MF_Substrate_OpenPBR_Opaque.MF_Substrate_OpenPBR_Opaque");
 	constexpr const TCHAR* OpenPBRTransmissionSurfaceFunctionsPath = TEXT("/InterchangeAssets/Functions/MX_OpenPBR_Translucent.MX_OpenPBR_Translucent");
 	constexpr const TCHAR* OpenPBRTransmissionSurfaceSubstratePath = TEXT("/Engine/Functions/Substrate/MF_Substrate_OpenPBR_Translucent.MF_Substrate_OpenPBR_Translucent");
-
 	constexpr const TCHAR* StandardSurfaceFunctionsPath = TEXT("/InterchangeAssets/Functions/MX_StandardSurface.MX_StandardSurface");
 	constexpr const TCHAR* StandardSurfaceSubstratePath = TEXT("/Engine/Functions/Substrate/Substrate-StandardSurface-Opaque.Substrate-StandardSurface-Opaque");
 	constexpr const TCHAR* TransmissionSurfaceFunctionsPath = TEXT("/InterchangeAssets/Functions/MX_TransmissionSurface.MX_TransmissionSurface");
 	constexpr const TCHAR* TransmissionSurfaceSubstratePath = TEXT("/Engine/Functions/Substrate/Substrate-StandardSurface-Translucent.Substrate-StandardSurface-Translucent");
 	MATERIALX_FUNCTIONS_SUBSTRATE_PATH(SurfaceUnlit);
 	MATERIALX_FUNCTIONS_SUBSTRATE_PATH(Surface);
+	constexpr const TCHAR* GltfPBRFunctionsPath = TEXT("/InterchangeAssets/gltf/Substrate/MF_GLTFPBR.MF_GLTFPBR");
+	constexpr const TCHAR* GltfPBRSubstratePath = TEXT("/InterchangeAssets/gltf/Substrate/MF_GLTFPBR.MF_GLTFPBR");
 	constexpr const TCHAR* UsdPreviewSurfaceFunctionsPath = TEXT("/InterchangeAssets/Functions/MX_UsdPreviewSurface.MX_UsdPreviewSurface");
 	constexpr const TCHAR* UsdPreviewSurfaceSubstratePath = TEXT("/Engine/Functions/Substrate/MF_Substrate_UsdPreviewSurface.MF_Substrate_UsdPreviewSurface");
 	constexpr const TCHAR* DisplacementFunctionsPath = TEXT("/InterchangeAssets/Functions/MX_Displacement.MX_Displacement");
@@ -386,6 +388,49 @@ UMaterialXPipelineSettings::UMaterialXPipelineSettings()
 				}
 			},
 			{
+				UMaterialXPipelineSettings::ToEnumKey(EInterchangeMaterialXShaders::GltfPBR),
+				{
+					// GltfPBR Inputs
+					TSet<FName>{
+						mx::GltfPbr::Input::Alpha,
+						mx::GltfPbr::Input::AlphaCutoff,
+						mx::GltfPbr::Input::AlphaMode,
+						mx::GltfPbr::Input::AnisotropyRotation,
+						mx::GltfPbr::Input::AnisotropyStrength,
+						mx::GltfPbr::Input::AttenuationColor,
+						mx::GltfPbr::Input::AttenuationDistance,
+						mx::GltfPbr::Input::BaseColor,
+						mx::GltfPbr::Input::Clearcoat,
+						mx::GltfPbr::Input::ClearcoatNormal,
+						mx::GltfPbr::Input::ClearcoatRoughness,
+						mx::GltfPbr::Input::Dispersion,
+						mx::GltfPbr::Input::Emissive,
+						mx::GltfPbr::Input::EmissiveStrength,
+						mx::GltfPbr::Input::Ior,
+						mx::GltfPbr::Input::Iridescence,
+						mx::GltfPbr::Input::IridescenceIor,
+						mx::GltfPbr::Input::IridescenceThickness,
+						mx::GltfPbr::Input::Metallic,
+						mx::GltfPbr::Input::Normal,
+						mx::GltfPbr::Input::Occlusion,
+						mx::GltfPbr::Input::Roughness,
+						mx::GltfPbr::Input::SheenColor,
+						mx::GltfPbr::Input::SheenRoughness,
+						mx::GltfPbr::Input::Specular,
+						mx::GltfPbr::Input::SpecularColor,
+						mx::GltfPbr::Input::Tangent,
+						mx::GltfPbr::Input::Thickness,
+						mx::GltfPbr::Input::Transmission
+					},
+					// GltfPbr Outputs					
+					TSet<FName>{
+						SubstrateMaterial::Parameters::FrontMaterial,
+						Common::Parameters::Refraction,
+						Common::Parameters::Occlusion
+						}
+				}
+			},
+			{
 				UMaterialXPipelineSettings::ToEnumKey(EInterchangeMaterialXShaders::UsdPreviewSurface),
 				{
 					// UsdPreviewSurface Inputs
@@ -720,6 +765,7 @@ UInterchangeMaterialXPipeline::UInterchangeMaterialXPipeline()
 			{MATERIALX_MATERIALFUNCTION_PATH(SurfaceUnlit),				  UMaterialXPipelineSettings::ToEnumKey(EInterchangeMaterialXShaders::SurfaceUnlit)},
 			{MATERIALX_MATERIALFUNCTION_PATH(Surface),					  UMaterialXPipelineSettings::ToEnumKey(EInterchangeMaterialXShaders::Surface)},
 			{MATERIALX_MATERIALFUNCTION_PATH(Volume),					  UMaterialXPipelineSettings::ToEnumKey(EInterchangeMaterialXShaders::Volume)},
+			{MATERIALX_MATERIALFUNCTION_PATH(GltfPBR),					  UMaterialXPipelineSettings::ToEnumKey(EInterchangeMaterialXShaders::GltfPBR)},
 			{MATERIALX_MATERIALFUNCTION_PATH(UsdPreviewSurface),		  UMaterialXPipelineSettings::ToEnumKey(EInterchangeMaterialXShaders::UsdPreviewSurface)},
 			{MATERIALX_MATERIALFUNCTION_PATH(Displacement),				  UMaterialXPipelineSettings::ToEnumKey(EInterchangeMaterialXShaders::Displacement)},
 
@@ -772,7 +818,7 @@ void UInterchangeMaterialXPipeline::AdjustSettingsForContext(const FInterchangeP
 
 	if (!MaterialXSettings->AreRequiredPackagesLoaded())
 	{
-		UE_LOG(LogInterchangePipeline, Warning, TEXT("UInterchangeGenericMaterialPipeline: Some required packages are missing. Material import might be wrong"));
+		UE_LOGF(LogInterchangePipeline, Warning, "UInterchangeGenericMaterialPipeline: Some required packages are missing. Material import might be wrong");
 	}
 }
 
@@ -781,7 +827,6 @@ void UInterchangeMaterialXPipeline::ExecutePipeline(UInterchangeBaseNodeContaine
 	Super::ExecutePipeline(NodeContainer, InSourceDatas, ContentBasePath);
 
 #if WITH_EDITOR
-
 	// we only override the volume shader if it's not a data-driven path
 	if (bVolumetricMaterial)
 	{
@@ -802,32 +847,63 @@ void UInterchangeMaterialXPipeline::ExecutePipeline(UInterchangeBaseNodeContaine
 		}
 	}
 
-	auto UpdateMaterialXNodes = [this, NodeContainer](const FString& NodeUid, UInterchangeMaterialFunctionCallExpressionFactoryNode* FactorNode)
+	TArray<UInterchangeMaterialFunctionCallExpressionFactoryNode*> DisplacementNodes;
+	// only add the StaticBoolParameter if the MX_Displacement hasn't been overridden
+	const bool bRecomputeNormalsStaticBool = DisplacementFunctionsPath ==  MaterialXSettings->PredefinedSurfaceShaders.FindChecked(EInterchangeMaterialXShaders::Displacement).ToString();
+
+	auto UpdateMaterialXNodes = [this, NodeContainer, &DisplacementNodes, bRecomputeNormalsStaticBool](const FString& NodeUid, UInterchangeMaterialFunctionCallExpressionFactoryNode* FactoryNode)
 	{
 		const FString MaterialFunctionMemberName = GET_MEMBER_NAME_CHECKED(UMaterialExpressionMaterialFunctionCall, MaterialFunction).ToString();
 
-		FString FunctionShaderNodeUID = FactorNode->GetUniqueID();
+		FString FunctionShaderNodeUID = FactoryNode->GetUniqueID();
 		FunctionShaderNodeUID.RemoveFromStart(TEXT("Factory_"));
 
 		const UInterchangeFunctionCallShaderNode* FunctionCallShaderNode = Cast<UInterchangeFunctionCallShaderNode>(NodeContainer->GetNode(FunctionShaderNodeUID));
 		
 		if(int32 EnumType; FunctionCallShaderNode->GetInt32Attribute(UE::Interchange::MaterialX::Attributes::EnumType, EnumType))
 		{
-			int32 EnumValue;
-			FunctionCallShaderNode->GetInt32Attribute(UE::Interchange::MaterialX::Attributes::EnumValue, EnumValue);
-			FactorNode->AddStringAttribute(MaterialFunctionMemberName, MaterialXSettings->GetAssetPathString(MaterialXSettings->ToEnumKey(EnumType, EnumValue)));
+			if (int32 EnumValue; FunctionCallShaderNode->GetInt32Attribute(UE::Interchange::MaterialX::Attributes::EnumValue, EnumValue))
+			{
+				FactoryNode->AddStringAttribute(MaterialFunctionMemberName, MaterialXSettings->GetAssetPathString(MaterialXSettings->ToEnumKey(EnumType, EnumValue)));
+
+				if (bRecomputeNormalsStaticBool &&
+					EnumType == UE::Interchange::MaterialX::IndexSurfaceShaders &&
+					EnumValue == int32(EInterchangeMaterialXShaders::Displacement))
+				{
+					DisplacementNodes.Emplace(FactoryNode);
+				}
+			}
 		}
-		if(FString MaterialFunctionPath; FactorNode->GetStringAttribute(MaterialFunctionMemberName, MaterialFunctionPath))
+		if(FString MaterialFunctionPath; FactoryNode->GetStringAttribute(MaterialFunctionMemberName, MaterialFunctionPath))
 		{
 			if (const EInterchangeMaterialXSettings* EnumPtr = PathToEnumMapping.Find(MaterialFunctionPath))
 			{
-				FactorNode->AddStringAttribute(MaterialFunctionMemberName, MaterialXSettings->GetAssetPathString(*EnumPtr));
+				FactoryNode->AddStringAttribute(MaterialFunctionMemberName, MaterialXSettings->GetAssetPathString(*EnumPtr));
 			}
 		}
 	};
 
 	//Find all translated node we need for this pipeline
 	NodeContainer->IterateNodesOfType<UInterchangeMaterialFunctionCallExpressionFactoryNode>(UpdateMaterialXNodes);
+
+
+	// Create StaticBool expression Factory node
+	for(UInterchangeMaterialFunctionCallExpressionFactoryNode* DisplacementExpressionFactoryNode : DisplacementNodes)
+	{
+		const FString ParentUid = DisplacementExpressionFactoryNode->GetUniqueID();
+		const FString InputName = TEXT("bRecomputeNormals");
+		const FString MaterialExpressionUid = ParentUid + TEXT("\\") + InputName;
+
+		UInterchangeMaterialExpressionFactoryNode* StaticBoolExpressionFactoryNode = NewObject<UInterchangeMaterialExpressionFactoryNode>(NodeContainer);
+		StaticBoolExpressionFactoryNode->SetCustomExpressionClassName(UMaterialExpressionStaticBoolParameter::StaticClass()->GetName());
+		NodeContainer->SetupNode(StaticBoolExpressionFactoryNode, MaterialExpressionUid, InputName, EInterchangeNodeContainerType::FactoryData, ParentUid);
+
+		const FName DefaultValueMemberName = GET_MEMBER_NAME_CHECKED(UMaterialExpressionStaticBoolParameter, DefaultValue);
+		StaticBoolExpressionFactoryNode->AddBooleanAttribute(DefaultValueMemberName.ToString(), bRecomputeNormals);
+		StaticBoolExpressionFactoryNode->AddApplyAndFillDelegates<bool>(DefaultValueMemberName.ToString(), UMaterialExpressionStaticBoolParameter::StaticClass(), DefaultValueMemberName);
+
+		UInterchangeShaderPortsAPI::ConnectDefaultOuputToInput(DisplacementExpressionFactoryNode, InputName, StaticBoolExpressionFactoryNode->GetUniqueID());
+	}
 #endif
 }
 
@@ -849,7 +925,7 @@ bool UMaterialXPipelineSettings::AreRequiredPackagesLoaded()
 					UObject* Asset = ObjectPath.TryLoad();
 					if(!Asset)
 					{
-						UE_LOG(LogInterchangePipeline, Warning, TEXT("Couldn't load %s"), *PackagePath);
+						UE_LOGF(LogInterchangePipeline, Warning, "Couldn't load %ls", *PackagePath);
 						bAllLoaded = false;
 					}
 #if WITH_EDITOR
@@ -888,7 +964,7 @@ bool UMaterialXPipelineSettings::AreRequiredPackagesLoaded()
 				}
 				else
 				{
-					UE_LOG(LogInterchangePipeline, Warning, TEXT("Couldn't find %s"), *PackagePath);
+					UE_LOGF(LogInterchangePipeline, Warning, "Couldn't find %ls", *PackagePath);
 					bAllLoaded = false;
 				}
 			}
@@ -916,6 +992,7 @@ void UMaterialXPipelineSettings::InitPredefinedAssets()
 			{UMaterialXPipelineSettings::ToEnumKey(EInterchangeMaterialXShaders::StandardSurface), StandardSurfaceFunctionsPath, StandardSurfaceSubstratePath},
 			{UMaterialXPipelineSettings::ToEnumKey(EInterchangeMaterialXShaders::StandardSurfaceTransmission), TransmissionSurfaceFunctionsPath, TransmissionSurfaceSubstratePath},
 			{UMaterialXPipelineSettings::ToEnumKey(EInterchangeMaterialXShaders::SurfaceUnlit), SurfaceUnlitFunctionsPath, SurfaceUnlitSubstratePath},
+			{UMaterialXPipelineSettings::ToEnumKey(EInterchangeMaterialXShaders::GltfPBR), GltfPBRFunctionsPath, GltfPBRSubstratePath},
 			{UMaterialXPipelineSettings::ToEnumKey(EInterchangeMaterialXShaders::UsdPreviewSurface), UsdPreviewSurfaceFunctionsPath, UsdPreviewSurfaceSubstratePath},
 			{UMaterialXPipelineSettings::ToEnumKey(EInterchangeMaterialXShaders::Displacement), DisplacementFunctionsPath, DisplacementSubstratePath},
 

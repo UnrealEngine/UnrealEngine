@@ -98,7 +98,7 @@ void UEnvQueryTest_Dot::RunTest(FEnvQueryInstance& QueryInstance) const
 						break;
 
 					default:
-						UE_LOG(LogEQS, Error, TEXT("Invalid TestMode in EnvQueryTest_Dot in query %s!"), *QueryInstance.QueryName);
+						UE_LOGF(LogEQS, Error, "Invalid TestMode in EnvQueryTest_Dot in query %ls!", *QueryInstance.QueryName);
 						break;
 				}
 				

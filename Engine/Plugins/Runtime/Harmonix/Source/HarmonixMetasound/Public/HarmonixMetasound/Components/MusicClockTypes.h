@@ -29,7 +29,7 @@ struct FMusicClockSettingsBase
 		return nullptr;
 	}
 
-	virtual ~FMusicClockSettingsBase() {}
+	virtual ~FMusicClockSettingsBase() = default;
 };
 
 USTRUCT(DisplayName = "Wall Clock")

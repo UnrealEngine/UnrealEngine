@@ -58,6 +58,8 @@ public:
 
 	static ENGINE_API void LowDriveSpaceDetected();
 
+	static ENGINE_API FString CreateAnalyticsUserId(const FString& EpicAccountId);
+
 private:
 	static void AppendMachineStats(TArray<FAnalyticsEventAttribute>& EventAttributes);
 	static void SendMachineInfoForAccount(const FString& EpicAccountId);

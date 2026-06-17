@@ -20,6 +20,5 @@ private:
 	void RegisterCurveEditorExtender();
 	void UnregisterCurveEditorExtender();
 
-	FDelegateHandle ContentBrowserExtenderHandle;
 	FDelegateHandle CurveEditorExtenderHandle;
 };

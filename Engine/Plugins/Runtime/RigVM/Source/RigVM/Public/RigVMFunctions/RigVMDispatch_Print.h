@@ -8,7 +8,7 @@
 /*
  * Prints any value to the log
  */
-USTRUCT(meta=(DisplayName = "Print", NodeColor = "0.8, 0, 0.2, 1"))
+USTRUCT(meta=(DisplayName = "Print", NodeColor = "0.8, 0, 0.2, 1", Pure))
 struct FRigVMDispatch_Print : public FRigVMDispatchFactory
 {
 	GENERATED_BODY()
@@ -29,6 +29,7 @@ public:
 #if WITH_EDITOR
 	RIGVM_API virtual FString GetArgumentDefaultValue(const FName& InArgumentName, TRigVMTypeIndex InTypeIndex) const override;
 	RIGVM_API virtual FString GetArgumentMetaData(const FName& InArgumentName, const FName& InMetaDataKey) const override;
+	RIGVM_API virtual FText GetArgumentTooltip(const FName& InArgumentName, TRigVMTypeIndex InTypeIndex) const override;
 #endif
 
 protected:

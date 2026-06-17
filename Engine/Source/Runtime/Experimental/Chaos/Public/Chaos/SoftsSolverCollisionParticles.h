@@ -24,7 +24,7 @@ class FSolverCollisionParticles : public TSimpleGeometryParticles<FSolverReal, 3
 		TArrayCollection::AddArray(&MV);
 		TArrayCollection::AddArray(&MW);
 	}
-	virtual ~FSolverCollisionParticles() override {};
+	virtual ~FSolverCollisionParticles() override = default;
 	FSolverCollisionParticles& operator=(const FSolverCollisionParticles& Other) = delete;
 	FSolverCollisionParticles& operator=(FSolverCollisionParticles&& Other) = delete;
 

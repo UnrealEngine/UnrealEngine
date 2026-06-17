@@ -31,22 +31,18 @@ FString FSteamSharedModule::GetSteamModulePath() const
 	const FString STEAM_SDK_ROOT_PATH(TEXT("Binaries/ThirdParty/Steamworks"));
 #if PLATFORM_WINDOWS
 
-	#if PLATFORM_64BITS
-		return FPaths::EngineDir() / STEAM_SDK_ROOT_PATH / STEAM_SDK_VER_PATH / TEXT("Win64/");
-	#else
-		return FPaths::EngineDir() / STEAM_SDK_ROOT_PATH / STEAM_SDK_VER_PATH / TEXT("Win32/");
-	#endif	//PLATFORM_64BITS
+	return FPaths::EngineDir() / STEAM_SDK_ROOT_PATH / STEAM_SDK_VER_PATH / TEXT("Win64/");
 
 #elif PLATFORM_LINUX
 
-	#if PLATFORM_64BITS
-		return FPaths::EngineDir() / STEAM_SDK_ROOT_PATH / STEAM_SDK_VER_PATH / TEXT("x86_64-unknown-linux-gnu/");
-	#else
-		return FPaths::EngineDir() / STEAM_SDK_ROOT_PATH / STEAM_SDK_VER_PATH / TEXT("i686-unknown-linux-gnu/");
-	#endif	//PLATFORM_64BITS
+	return FPaths::EngineDir() / STEAM_SDK_ROOT_PATH / STEAM_SDK_VER_PATH / TEXT("x86_64-unknown-linux-gnu/");
 	
 #elif PLATFORM_MAC
 	return FPaths::EngineDir() / STEAM_SDK_ROOT_PATH / STEAM_SDK_VER_PATH / TEXT("Mac/");
+
+#elif PLATFORM_ANDROID
+	return FPaths::EngineDir() / STEAM_SDK_ROOT_PATH / STEAM_SDK_VER_PATH / TEXT("Android/arm64-v8a/");
+
 #else
 
 	return FString();
@@ -72,7 +68,14 @@ bool FSteamSharedModule::CanLoadClientDllsOnServer() const
 
 inline FString GetSteamAppIdFilename()
 {
-	return FString::Printf(TEXT("%s%s"), FPlatformProcess::BaseDir(), STEAMAPPIDFILENAME);
+#if PLATFORM_ANDROID
+	extern FString GExternalFilePath;
+	const FString FileBaseDir = GExternalFilePath + TEXT("/../");
+#else
+	const FString FileBaseDir = FPlatformProcess::BaseDir();
+#endif
+
+	return FString::Printf(TEXT("%s%s"), *FileBaseDir, STEAMAPPIDFILENAME);
 }
 
 /**
@@ -245,20 +248,14 @@ void FSteamSharedModule::LoadSteamModules()
 
 #if PLATFORM_WINDOWS
 
-#if PLATFORM_64BITS
-	FString Suffix("64");
-#else
-	FString Suffix;
-#endif // PLATFORM_64BITS
-
 	FString RootSteamPath = GetSteamModulePath();
 	FPlatformProcess::PushDllDirectory(*RootSteamPath);
-	SteamDLLHandle = FPlatformProcess::GetDllHandle(*(RootSteamPath + "steam_api" + Suffix + ".dll"));
+	SteamDLLHandle = FPlatformProcess::GetDllHandle(*(RootSteamPath + "steam_api64.dll"));
 	if (IsRunningDedicatedServer() && FCommandLine::IsInitialized() && FParse::Param(FCommandLine::Get(), TEXT("force_steamclient_link")))
 	{
-		FString SteamClientDLL("steamclient" + Suffix + ".dll"),
-			SteamTierDLL("tier0_s" + Suffix + ".dll"),
-			SteamVSTDDLL("vstdlib_s" + Suffix + ".dll");
+		FString SteamClientDLL("steamclient64.dll"),
+			SteamTierDLL("tier0_s64.dll"),
+			SteamVSTDDLL("vstdlib_s64.dll");
 
 		UE_LOG(LogSteamShared, Log, TEXT("Attempting to force linking the steam client dlls."));
 		bForceLoadSteamClientDll = true;
@@ -270,11 +267,12 @@ void FSteamSharedModule::LoadSteamModules()
 		}
 	}
 	FPlatformProcess::PopDllDirectory(*RootSteamPath);
-#elif PLATFORM_MAC || (PLATFORM_LINUX && LOADING_STEAM_LIBRARIES_DYNAMICALLY)
+#elif PLATFORM_MAC || (PLATFORM_LINUX && LOADING_STEAM_LIBRARIES_DYNAMICALLY) || (PLATFORM_ANDROID && LOADING_STEAM_LIBRARIES_DYNAMICALLY)
 
 #if PLATFORM_MAC
 	FString SteamModuleFileName("libsteam_api.dylib");
 #else
+	UE_LOGF(LogSteamShared, Warning, "Loading libsteam_api.so");
 	FString SteamModuleFileName("libsteam_api.so");
 #endif // PLATFORM_MAC
 
@@ -347,6 +345,7 @@ FSteamInstanceHandlerBase::FSteamInstanceHandlerBase() :
 FSteamClientInstanceHandler::FSteamClientInstanceHandler(FSteamSharedModule* SteamInitializer) :
 	FSteamInstanceHandlerBase()
 {
+#if !STEAM_UNSUPPORTED_ANDROID_PLATFORMS
 	// A module must be loaded in order for us to initialize the Steam API.
 	if (SteamInitializer != nullptr && SteamInitializer->AreSteamDllsLoaded())
 	{
@@ -356,8 +355,8 @@ FSteamClientInstanceHandler::FSteamClientInstanceHandler(FSteamSharedModule* Ste
 			UE_LOG(LogSteamShared, Warning, TEXT("Failed to create steam_appid.txt. If the file doesn't exist, SteamAPI_Init will fail."));
 		}
 #endif // !UE_BUILD_SHIPPING && !UE_BUILD_SHIPPING_WITH_EDITOR 
-
-		if (SteamAPI_Init())
+		SteamErrMsg InitServerErrorMsg;
+		if (SteamAPI_InitEx(&InitServerErrorMsg) == k_ESteamAPIInitResult_OK)
 		{
 			UE_LOG(LogSteamShared, Verbose, TEXT("SteamAPI initialized"));
 			bInitialized = true;
@@ -365,10 +364,16 @@ FSteamClientInstanceHandler::FSteamClientInstanceHandler(FSteamSharedModule* Ste
 		}
 
 		// The conditions mentioned in this print can be found at https://partner.steamgames.com/doc/sdk/api#initialization_and_shutdown
-		UE_LOG(LogSteamShared, Warning, TEXT("SteamAPI failed to initialize, conditions not met."));
+		UE_LOG(LogSteamShared, Warning, TEXT("SteamAPI failed to initialize: %s"), StringCast<TCHAR>(InitServerErrorMsg).Get());
 		return;
 	}
 	UE_LOG(LogSteamShared, Warning, TEXT("SteamAPI failed to initialize as the Dlls are not loaded."));
+#else
+	// The Steam SDK is unsupported on these platforms, but for binary builds of the engine, we may have to bail here to avoid initializing
+	UE_LOG(LogSteamShared, Warning, TEXT("SteamAPI failed to initialize.  On Android, only Arm64 platforms are supported."));
+	bInitialized = false;
+	return;
+#endif //!STEAM_UNSUPPORTED_ANDROID_PLATFORMS
 }
 
 void FSteamClientInstanceHandler::InternalShutdown()
@@ -381,6 +386,7 @@ void FSteamClientInstanceHandler::InternalShutdown()
 FSteamServerInstanceHandler::FSteamServerInstanceHandler(FSteamSharedModule* SteamInitializer) :
 	FSteamInstanceHandlerBase()
 {
+#if !STEAM_UNSUPPORTED_ANDROID_PLATFORMS
 	if (SteamInitializer == nullptr || !SteamInitializer->AreSteamDllsLoaded())
 	{
 		UE_LOG(LogSteamShared, Warning, TEXT("Steam Server API failed to initialize as the Dlls are not loaded."));
@@ -422,17 +428,32 @@ FSteamServerInstanceHandler::FSteamServerInstanceHandler(FSteamSharedModule* Ste
 
 	UE_LOG(LogSteamShared, Verbose, TEXT("Initializing Steam Game Server IP: 0x%08X Port: %d QueryPort: %d"), LocalServerIP, GamePort, QueryPort);
 
-	if (SteamGameServer_Init(LocalServerIP, GamePort, QueryPort,
+#if !UE_BUILD_SHIPPING && !UE_BUILD_SHIPPING_WITH_EDITOR
+	if (!WriteSteamAppIdToDisk())
+	{
+		UE_LOG(LogSteamShared, Warning, TEXT("Failed to create steam_appid.txt. If the file doesn't exist, SteamAPI_Init will fail."));
+	}
+#endif // !UE_BUILD_SHIPPING && !UE_BUILD_SHIPPING_WITH_EDITOR 
+	
+	SteamErrMsg InitServerErrorMsg;
+	ESteamAPIInitResult InitStatus = SteamGameServer_InitEx(LocalServerIP, GamePort, QueryPort,
 		(bVACEnabled ? eServerModeAuthenticationAndSecure : eServerModeAuthentication),
-		TCHAR_TO_UTF8(*GameVersion)))
+		TCHAR_TO_UTF8(*GameVersion), &InitServerErrorMsg);
+	if (InitStatus == k_ESteamAPIInitResult_OK)
 	{
 		UE_LOG(LogSteamShared, Verbose, TEXT("Steam Dedicated Server API initialized."));
 		bInitialized = true;
 	}
 	else
 	{
-		UE_LOG(LogSteamShared, Warning, TEXT("Steam Dedicated Server API failed to initialize."));
+		UE_LOG(LogSteamShared, Warning, TEXT("Steam Dedicated Server API failed to initialize: %s"), StringCast<TCHAR>(InitServerErrorMsg).Get());
 	}
+#else
+	// The Steam SDK is unsupported on these platforms, but for binary builds of the engine, we may have to bail here to avoid initializing
+	UE_LOG(LogSteamShared, Warning, TEXT("SteamAPI failed to initialize.  On Android, only Arm64 platforms are supported."));
+	bInitialized = false;
+	return;
+#endif //!STEAM_UNSUPPORTED_ANDROID_PLATFORMS
 }
 
 void FSteamServerInstanceHandler::InternalShutdown()
@@ -462,3 +483,62 @@ void FSteamInstanceHandlerBase::Destroy()
 	}
 }
 
+#if STEAM_UNSUPPORTED_ANDROID_PLATFORMS
+// These stubs make it safe to work with unsupported Android platforms by stubbing out these API functions that are called, so that they
+// don't try to link against an actual library where there is none.
+
+S_API bool S_CALLTYPE SteamAPI_RestartAppIfNecessary(uint32 unOwnAppID)
+{
+	return false;
+}
+
+S_API void* S_CALLTYPE SteamInternal_ContextInit(void* pContextInitData)
+{
+	return nullptr;
+}
+
+S_API void S_CALLTYPE SteamAPI_RegisterCallback(class CCallbackBase* pCallback, int iCallback)
+{
+}
+
+S_API void S_CALLTYPE SteamAPI_RunCallbacks()
+{
+}
+
+S_API void S_CALLTYPE SteamGameServer_RunCallbacks()
+{
+}
+
+S_API void S_CALLTYPE SteamAPI_UnregisterCallback(class CCallbackBase* pCallback)
+{
+}
+
+S_API HSteamUser S_CALLTYPE SteamAPI_GetHSteamUser()
+{
+	return (HSteamUser)0;
+}
+
+S_API void* S_CALLTYPE SteamInternal_FindOrCreateUserInterface(HSteamUser hSteamUser, const char* pszVersion)
+{
+	return nullptr;
+}
+
+S_API HSteamUser S_CALLTYPE SteamGameServer_GetHSteamUser()
+{
+	return (HSteamUser)0;
+}
+
+S_API void* S_CALLTYPE SteamInternal_FindOrCreateGameServerInterface(HSteamUser hSteamUser, const char* pszVersion)
+{
+	return nullptr;
+}
+
+S_API void S_CALLTYPE SteamAPI_Shutdown()
+{
+}
+
+S_API void SteamGameServer_Shutdown()
+{
+}
+
+#endif //STEAM_UNSUPPORTED_ANDROID_PLATFORMS

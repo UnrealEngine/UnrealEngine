@@ -289,7 +289,7 @@ bool UARKitGeoTrackingSupport::AddGeoAnchorAtLocation(float Longitude, float Lat
 		}
 		else
 		{
-			UE_LOG(LogAppleARKit, Warning, TEXT("Geo Anchor can only be added when the Geo tracking state is Localized!"))
+			UE_LOGF(LogAppleARKit, Warning, "Geo Anchor can only be added when the Geo tracking state is Localized!")
 		}
 	}
 #endif
@@ -323,7 +323,7 @@ bool UARKitGeoTrackingSupport::AddGeoAnchorAtLocationWithAltitude(float Longitud
 		}
 		else
 		{
-			UE_LOG(LogAppleARKit, Warning, TEXT("Geo Anchor can only be added when the Geo tracking state is Localized!"))
+			UE_LOGF(LogAppleARKit, Warning, "Geo Anchor can only be added when the Geo tracking state is Localized!")
 		}
 	}
 #endif

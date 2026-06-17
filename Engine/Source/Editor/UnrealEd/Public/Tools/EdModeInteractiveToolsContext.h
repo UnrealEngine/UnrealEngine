@@ -39,7 +39,6 @@ class ILevelEditor;
 class IToolsContextQueriesAPI;
 class IToolsContextRenderAPI;
 class IToolsContextTransactionsAPI;
-class UDragToolsBehaviorSource;
 class UEdModeInteractiveToolsContext;
 class UGizmoViewContext;
 class UInputRouter;
@@ -106,6 +105,9 @@ public:
 	UE_API virtual void Tick(FEditorViewportClient* ViewportClient, float DeltaTime);
 	UE_API virtual void Render(const FSceneView* View, FViewport* Viewport, FPrimitiveDrawInterface* PDI);
 	UE_API virtual void DrawHUD(FViewportClient* ViewportClient,FViewport* Viewport,const FSceneView* View, FCanvas* Canvas);
+
+	// Convert any pending PostInvalidation timestamp bumps into ViewportClient->Invalidate() calls
+	UE_API virtual void PropagateInvalidations(FEditorViewportClient* ViewportClient);
 
 	// These delegates can be used to hook into the Render() / DrawHUD() / Tick() calls above. In particular, non-legacy UEdMode's
 	// don't normally receive Render() and DrawHUD() calls from the mode manager, but can attach to these.
@@ -199,6 +201,17 @@ public:
 	/** @return true if tools should be deactivated when save is started */
 	bool GetDeactivateToolsOnSaveWorld() const { return bDeactivateOnSaveWorld; }
 
+	/*
+	* Configure whether tools should shutdown when the level gets changed.
+	* By default, the context will shut down any active tools on level change.
+	* Setting this to false will prevent this, but the system makes no promises about whether tools work properly across a level switch.
+	* Therefore, do not use this if you do not know for certain that it is safe to persist tools across a level change in your situation.
+	*/
+	UE_API void SetDeactivateToolsOnLevelChange(bool bDeactivateTools);
+
+	/** @return true if tools should be deactivated when level change is started */
+	bool GetDeactivateToolsOnLevelChange() const { return bDeactivateOnLevelChange; }
+
 protected:
 
 	// we hide these 
@@ -247,6 +260,9 @@ protected:
 	UE_API void OnToolEnded(UInteractiveToolManager* InToolManager, UInteractiveTool* InEndedTool);
 	UE_API void OnToolPostBuild(UInteractiveToolManager* InToolManager, EToolSide InSide, UInteractiveTool* InBuiltTool, UInteractiveToolBuilder* InToolBuilder, const FToolBuilderState& ToolState);
 
+	/** Returns a ViewInteractionState based on the input ViewportClient, and context's ModeManager. */
+	UE_API EViewInteractionState GetViewInteractionStateFromViewportClient(const FEditorViewportClient* InViewportClient) const;
+
 	TOptional<FString> PendingToolToStart = {};
 	TOptional<EToolShutdownType> PendingToolShutdownType = {};
 
@@ -263,8 +279,11 @@ private:
 
 	bool bDeactivateOnSaveWorld = true;
 	bool bIsActive = false;
+
+	bool bDeactivateOnLevelChange = true;
 };
 
+DECLARE_MULTICAST_DELEGATE_OneParam(FGetUnsupportedInteractions, TArray<FName>& /* Interactions */)
 
 /**
  * UModeManagerInteractiveToolsContext extends UEditorInteractiveToolsContext with various functions for handling 
@@ -282,8 +301,18 @@ public:
 	UE_API virtual void Tick(FEditorViewportClient* ViewportClient, float DeltaTime) override;
 	UE_API virtual void Render(const FSceneView* View, FViewport* Viewport, FPrimitiveDrawInterface* PDI) override;
 	UE_API virtual void DrawHUD(FViewportClient* ViewportClient,FViewport* Viewport,const FSceneView* View, FCanvas* Canvas) override;
+	UE_API virtual void PropagateInvalidations(FEditorViewportClient* ViewportClient) override;
 
 	UE_API virtual bool ProcessEditDelete() override;
+
+	/**
+	 * Called when a new interaction is about to be added. Argument is a TArray<FName>& list of interactions which should not be currently
+	 * supported. For example, an Ed Mode could prevent a specific interaction from being added by registering to this delegate, and adding the interaction name to the array.
+	 */
+	FGetUnsupportedInteractions& OnGetUnsupportedInteractions()
+	{
+		return GetUnsupportedInteractionsDelegate;
+	}
 
 	//
 	// Input handling, these functions forward ViewportClient events to the UInputRouter
@@ -311,6 +340,10 @@ public:
 
 	/** @return The Slate widget to use for the cursor if any. Only called if GetCursor returns Custom. */
 	UE_API TSharedPtr<SWidget> GetCursorWidget() const;
+	
+	UE_EXPERIMENTAL(5.8, "The extension of the visibility override interface into the editor context is experimental")
+	/** @return true when the out values have been set. */
+	UE_API bool GetCursorVisibilityOverride(bool& bOutHardwareCursorVisible, bool& bOutSoftwareCursorVisible) const;
 
 	/** @return Ray into 3D scene at last mouse event */
 	UE_API virtual FRay GetLastWorldRay() const override;
@@ -325,7 +358,9 @@ protected:
 	UE_API virtual void DeactivateAllActiveTools(EToolShutdownType ShutdownType) override;
 	UE_API virtual void Initialize(IToolsContextQueriesAPI* QueriesAPIIn, IToolsContextTransactionsAPI* TransactionsAPIIn) override;
 	UE_API virtual void Shutdown() override;
-
+		
+	FDeviceButtonState OnGetButtonStateFallback(const FKey& Key) const;
+	
 	/** Input event instance used to keep track of various button states, etc, that we cannot directly query on-demand */
 	FInputDeviceState CurrentMouseState;
 	// called when PIE is about to start, shuts down active tools
@@ -338,8 +373,12 @@ protected:
 	FDelegateHandle ViewportClientListChangedHandle;
 
 private:
+	void UpdateMousePosition(FEditorViewportClient* InViewportClient, FViewport* InViewport, int32 X, int32 Y);
+	void OnApplicationFocusChanged(bool bInIsFocused);
+	
 	bool bIsTrackingMouse;
 
+	FGetUnsupportedInteractions GetUnsupportedInteractionsDelegate;
 
 
 
@@ -373,46 +412,71 @@ public:
 	/**
 	 * Mark Editor Modes Tools for Drag Tools Support
 	 */
-	void SetDragToolsEnabled(bool bInEnabled)
-	{
-		bUsesDragTools = bInEnabled;
-	}
+	UE_DEPRECATED(5.8, "Drag tools have been merged with VIewport Interactions")
+	void SetDragToolsEnabled(bool bInEnabled) { SetViewportInteractionsEnabled(bInEnabled); }
 
 	/**
 	 * Enable ITF Input tools support (e.g. Viewport Interactions as camera movement and selection)
 	 */
-	void SetInputToolsEnabled(bool bInEnabled)
-	{
-		bUsesViewportInteractions = bInEnabled;
-	}
+	UE_API void SetViewportInteractionsEnabled(bool bInEnabled);
 
 	/**
 	 * Are Drag Tools supported? e.g. Marquee Select
 	 * Enable/Disable support by using SetDragToolsEnabled(...)
 	 */
-	bool UsesDragTools() const
-	{
-		return bUsesDragTools;
-	}
+	UE_DEPRECATED(5.8, "Drag tools have been merged with VIewport Interactions")
+	bool UsesDragTools() const { return UsesViewportInteractions(); } 
 
 	/**
 	 * Are Viewport Interactions supported? e.g. camera movements, commands, clicking, etc
 	 */
-	bool UsesViewportInteractions() const
-	{
-		return bUsesViewportInteractions;
-	}
+	UE_API bool UsesViewportInteractions() const;
 
 	/**
 	 * Return the current Input Tools Behavior Source - nullptr if not enabled
 	 */
 	UE_API UViewportInteractionsBehaviorSource* GetViewportInteractionsBehaviorSource();
+	
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	UE_DEPRECATED(5.8, "Use OnBuildViewportInteractions instead.")
+	DECLARE_MULTICAST_DELEGATE(FViewportInteractionsRegisterStateChanged)
+	UE_DEPRECATED(5.8, "Use OnBuildViewportInteractions instead.")
+	FViewportInteractionsRegisterStateChanged& OnRegisterViewportInteractions()
+	{
+		return OnRegisterViewportInteractionsDelegate;
+	}
+	UE_DEPRECATED(5.8, "Use OnBuildViewportInteractions instead.")
+	FViewportInteractionsRegisterStateChanged OnRegisterViewportInteractionsDelegate;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS	
+	UE_EXPERIMENTAL(5.8, "Viewport interactions are experimental")
+	DECLARE_MULTICAST_DELEGATE_OneParam(FViewportInteractionsSourceMessage, UViewportInteractionsBehaviorSource*)
+	
+	UE_EXPERIMENTAL(5.8, "Viewport interactions are experimental")
+	DECLARE_MULTICAST_DELEGATE_OneParam(FViewportInteractionsSourceConstMessage, const UViewportInteractionsBehaviorSource*)
+	
+	UE_EXPERIMENTAL(5.8, "Viewport interactions are experimental")
+	/**
+	 * Called when viewport interactions are built. Add any custom interactions to the behavior source that is passed in via the event.
+	 * Interactions are automatically removed when editor modes change.
+	 */
+	FViewportInteractionsSourceMessage& OnBuildViewportInteractions() { return OnBuildViewportInteractionsEvent; }
+
+
+	UE_EXPERIMENTAL(5.8, "Viewport interactions are experimental")
+	/**
+	 * Called after viewport interactions are built. Can be used to apply any post-processing of behaviors after all behaviors are present.
+	 */
+	FViewportInteractionsSourceConstMessage& PostBuildViewportInteractions() { return PostBuildViewportInteractionsEvent; }
+PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
 protected:
 	/**
 	 * Activating Drag Tools if current Mode Manager requires them
 	 */
-	UE_API void RegisterDragTools();
+	UE_DEPRECATED(5.8, "Drag tools have been merged with viewport interactions.")
+	void RegisterDragTools() {};
 
 	/**
 	 * Activating Viewport Interactions if current Mode Manager requires them
@@ -422,7 +486,8 @@ protected:
 	/**
 	 * Deactivating Drag Tools
 	 */
-	UE_API void UnregisterDragTools();
+	UE_DEPRECATED(5.8, "Drag tools have been merged with viewport interactions.")
+	void UnregisterDragTools() {};
 
 	/**
 	 * Deactivating Viewport Interactions
@@ -452,17 +517,23 @@ protected:
 
 	//~End ITF Alt processing Bypass
 
-	/**
-	 *
-	 */
-	UPROPERTY(Transient)
-	TObjectPtr<UDragToolsBehaviorSource> DragToolsBehaviorSource;
-
 	UPROPERTY(Transient)
 	TObjectPtr<UViewportInteractionsBehaviorSource> ViewportInteractionsBehaviorSource;
+	
+	PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+	UE_EXPERIMENTAL(5.8, "Viewport interactions are experimental")
+	FViewportInteractionsSourceMessage OnBuildViewportInteractionsEvent;
+	
+	UE_EXPERIMENTAL(5.8, "Viewport interactions are experimental")
+	FViewportInteractionsSourceConstMessage PostBuildViewportInteractionsEvent;
+	PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
-	bool bUsesDragTools = false;
+	/** Whether viewport interactions can ever be supported */
 	bool bUsesViewportInteractions = false;
+	/** Whether the currently active editor modes currently support viewport interactions */
+	bool bModesSupportViewportInteractions = false;
+	/** A flag that allows de/composing viewport interactions once per set of mode changes */
+	bool bViewportInteractionsDirty = false;
 };
 
 

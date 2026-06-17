@@ -25,6 +25,7 @@ public:
 	// Main Toolbar Commands
 	TSharedPtr<FUICommandInfo> OpenFile;
 	TSharedPtr<FUICommandInfo> BrowseLiveSessions;
+	TSharedPtr<FUICommandInfo> DisconnectFromLiveSession;
 	TSharedPtr<FUICommandInfo> CombineOpenFiles;
 	TSharedPtr<FUICommandInfo> OpenSceneQueryBrowser;
 

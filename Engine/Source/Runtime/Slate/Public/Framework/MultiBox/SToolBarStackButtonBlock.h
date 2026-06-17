@@ -86,6 +86,12 @@ protected:
 
 
 
+template <>
+struct TWidgetTypeTraits<class SToolBarStackButtonBlock>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /**
  * Tool bar button MultiBlock widget
  */

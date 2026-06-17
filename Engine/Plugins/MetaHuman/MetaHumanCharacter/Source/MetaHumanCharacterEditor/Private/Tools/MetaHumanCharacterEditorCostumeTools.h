@@ -69,6 +69,9 @@ public:
 
 	UPROPERTY(EditAnywhere, Category = "Overrides", meta = (FixedLayout, ShowOnlyInnerProperties))
 	FInstancedPropertyBag InstanceParameters;
+
+	UPROPERTY()
+	FInstancedPropertyBag DefaultValues;
 };
 
 /**
@@ -80,6 +83,9 @@ class UMetaHumanCharacterEditorCostumeToolProperties : public UInteractiveToolPr
 	GENERATED_BODY()
 
 public:
+	UPROPERTY()
+	TObjectPtr<UMetaHumanCharacter> Character;
+
 	UPROPERTY()
 	TObjectPtr<UMetaHumanCollection> Collection;
 

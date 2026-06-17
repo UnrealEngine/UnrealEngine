@@ -3,7 +3,6 @@
 #include "Traits/BlendStackTrait.h"
 
 #include "Animation/AnimSequence.h"
-#include "AnimNextAnimGraphSettings.h"
 #include "Graph/AnimNextGraphInstance.h"
 #include "GraphInterfaces/AnimNextNativeDataInterface_AnimSequencePlayer.h"
 #include <limits>
@@ -14,6 +13,7 @@
 #include "TraitInterfaces/IInertializerBlend.h"
 #include "HierarchyTableBlendProfile.h"
 #include "Factory/AnimGraphFactory.h"
+#include "Module/AnimNextModuleInstance.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(BlendStackTrait)
 
@@ -31,7 +31,6 @@ namespace UE::UAF
 		GeneratorMacro(ISmoothBlend) \
 		GeneratorMacro(ISmoothBlendPerBone) \
 		GeneratorMacro(IInertializerBlend) \
-		GeneratorMacro(IAttributeProvider) \
 		GeneratorMacro(ITimeline) \
 		GeneratorMacro(IUpdateTraversal) \
 		GeneratorMacro(IBlendStack) \
@@ -45,29 +44,22 @@ namespace UE::UAF
 		GeneratorMacro(IUpdate) \
 
 	GENERATE_ANIM_TRAIT_IMPLEMENTATION(FBlendStackTrait, TRAIT_INTERFACE_ENUMERATOR, NULL_ANIM_TRAIT_INTERFACE_ENUMERATOR, NULL_ANIM_TRAIT_EVENT_ENUMERATOR)
+	#undef TRAIT_INTERFACE_ENUMERATOR
+
+	#define TRAIT_INTERFACE_ENUMERATOR(GeneratorMacro) \
+		GeneratorMacro(IUpdate) \
+		GeneratorMacro(IGarbageCollection) \
 
 		// Trait required interfaces implementation boilerplate
-#define TRAIT_REQUIRED_INTERFACE_ENUMERATOR(GeneratorMacroRequired) \
+	#define TRAIT_REQUIRED_INTERFACE_ENUMERATOR(GeneratorMacroRequired) \
 		GeneratorMacroRequired(IBlendStack) \
 
 		GENERATE_ANIM_TRAIT_IMPLEMENTATION(FBlendStackRequesterTrait, TRAIT_INTERFACE_ENUMERATOR, TRAIT_REQUIRED_INTERFACE_ENUMERATOR, NULL_ANIM_TRAIT_EVENT_ENUMERATOR)
-#undef TRAIT_INTERFACE_ENUMERATOR
-#undef TRAIT_REQUIRED_INTERFACE_ENUMERATOR
+	#undef TRAIT_INTERFACE_ENUMERATOR
+	#undef TRAIT_REQUIRED_INTERFACE_ENUMERATOR
 
 
-
-	void FBlendStackCoreTrait::FInstanceData::Construct(const FExecutionContext& Context, const FTraitBinding& Binding)
-	{
-		FTrait::FInstanceData::Construct(Context, Binding);
-		IGarbageCollection::RegisterWithGC(Context, Binding);
-	}
-
-	void FBlendStackCoreTrait::FInstanceData::Destruct(const FExecutionContext& Context, const FTraitBinding& Binding)
-	{
-		FTrait::FInstanceData::Destruct(Context, Binding);
-		IGarbageCollection::UnregisterWithGC(Context, Binding);
-	}
-
+	
 	void FBlendStackCoreTrait::FGraphState::Initialize(IBlendStack::FGraphRequest&& GraphRequest)
 	{
 		Request = MoveTemp(GraphRequest);
@@ -129,6 +121,19 @@ namespace UE::UAF
 			// Even if the request is inactive, we queue an empty handle
 			Children.Add(ChildGraph.GetChildPtr());
 		}
+	}
+
+	FWeakTraitPtr FBlendStackCoreTrait::GetStackForwardingChild(const FExecutionContext& Context, const TTraitBinding<IHierarchy>& Binding) const
+	{
+		const FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
+
+		const int32 CurrentlyActiveGraphIndex = InstanceData->CurrentlyActiveGraphIndex;
+		if (CurrentlyActiveGraphIndex != INDEX_NONE)
+		{
+			return InstanceData->ChildGraphs[CurrentlyActiveGraphIndex].GetChildPtr();
+		}
+		
+		return FWeakTraitPtr();
 	}
 
 	void FBlendStackCoreTrait::QueueChildrenForTraversal(FUpdateTraversalContext& Context, const TTraitBinding<IUpdateTraversal>& Binding, const FTraitUpdateState& TraitState, FUpdateTraversalQueue& TraversalQueue) const
@@ -212,16 +217,19 @@ namespace UE::UAF
 					FAnimNextGraphInstance& Owner = Binding.GetTraitPtr().GetNodeInstance()->GetOwner();
 					Graph.Instance = Graph.Request.AnimationGraph->AllocateInstance(
 						{
-							.ModuleInstance = Owner.GetModuleInstance(),
-							.ParentContext = &Context,
-							.ParentGraphInstance = &Owner,
-						});
-					Graph.Request.FactoryParams.InitializeInstance(*Graph.Instance.Get());
+							.SystemReference = Owner.GetModuleInstance()->GetReference(),
+							.ParentGraphInstance = Owner.AsShared(),
+						},
+						MoveTemp(Graph.Request.FactoryParams));
+					if (Graph.Request.FactoryObject)
+					{
+						Graph.Instance->SetDebugName(Graph.Request.FactoryObject->GetFName());
+					}
 					break;
 				}
 			case EGraphRequestType::Child:
 				{
-					Graph.ChildPtr = Graph.Request.ChildPtr;
+					Graph.SetChildPtr(Graph.Request.ChildPtr);
 					break;
 				}
 			}
@@ -320,41 +328,7 @@ namespace UE::UAF
 		}
 	}
 
-	FOnExtractRootMotionAttribute FBlendStackCoreTrait::GetOnExtractRootMotionAttribute(FExecutionContext& Context, const TTraitBinding<IAttributeProvider>& Binding) const
-	{
-		TTraitBinding<IBlendStack> BlendStackTrait;
-		Binding.GetStackInterface(BlendStackTrait);
-
-		FAnimNextGraphInstance* ActiveGraphInstance = nullptr;
-		BlendStackTrait.GetActiveGraphInstance(Context, ActiveGraphInstance);
-
-		if (ActiveGraphInstance != nullptr)
-		{
-			// @TODO: Selecting the first active graph in a blend stack doesn't typically make sense, a wrapper trait is better.
-			// However this implementation is still useful for prototyping / debugging purposes. Still consider future removal.
-			const UAnimSequence* AnimSequence = nullptr;
-			ActiveGraphInstance->AccessVariablesStruct<FAnimNextNativeDataInterface_AnimSequencePlayer>([&AnimSequence](FAnimNextNativeDataInterface_AnimSequencePlayer& InAnimSequencePlayer)
-			{
-				if (InAnimSequencePlayer.AnimSequence)
-				{
-					AnimSequence = InAnimSequencePlayer.AnimSequence;
-				}
-			});
-
-			auto ExtractRootMotionAttribute = [AnimSequence](float StartTime, float DeltaTime, bool bAllowLooping)
-			{
-				// We do not check for lifetimes, assume the sequence is alive during pose list execution.
-				check(AnimSequence->IsValidLowLevel());
-				return AnimSequence->ExtractRootMotion(FAnimExtractContext(static_cast<double>(StartTime), true, FDeltaTimeRecord(DeltaTime), bAllowLooping && AnimSequence->bLoop)); 
-			};
-				
-			return FOnExtractRootMotionAttribute::CreateLambda(ExtractRootMotionAttribute);
-		}
-
-		return FOnExtractRootMotionAttribute();
-	}
-
-	FTimelineState FBlendStackCoreTrait::GetState(const FExecutionContext& Context, const TTraitBinding<ITimeline>& Binding) const
+	bool FBlendStackCoreTrait::GetState(const FExecutionContext& Context, const TTraitBinding<ITimeline>& Binding, FTimelineState& OutTimelineState) const
 	{
 		const FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
 		const int32 CurrentlyActiveGraphIndex = InstanceData->CurrentlyActiveGraphIndex;
@@ -369,15 +343,16 @@ namespace UE::UAF
 			FTraitStackBinding StackBinding;
 			if (IHierarchy::GetForwardedStackInterface<ITimeline>(Context, ChildTraitStack, StackBinding, Timeline))
 			{
-				return Timeline.GetState(Context);
+				return Timeline.GetState(Context, OutTimelineState);
 			}
 			else
 			{
-				return FTimelineState(ActiveGraph.Lifetime, std::numeric_limits<float>::infinity(), 1.0f, false);
+				OutTimelineState = FTimelineState(ActiveGraph.Lifetime, std::numeric_limits<float>::infinity(), 1.0f, false);
+				return true;
 			}
 		}
 
-		return FTimelineState();
+		return false;
 	}
 
 	void FBlendStackCoreTrait::AddReferencedObjects(const FExecutionContext& Context, const TTraitBinding<IGarbageCollection>& Binding, FReferenceCollector& Collector) const
@@ -410,20 +385,6 @@ namespace UE::UAF
 				if (GraphRequest.AnimationGraph == nullptr)
 				{
 					return INDEX_NONE;
-				}
-
-				// Check for re-entrancy and early-out if we are linking back to the current instance or one of its parents
-				const FName EntryPoint = GraphRequest.AnimationGraph->DefaultEntryPoint;
-				const FAnimNextGraphInstance* OwnerGraphInstance = &Binding.GetTraitPtr().GetNodeInstance()->GetOwner();
-				while (OwnerGraphInstance != nullptr)
-				{
-					if (OwnerGraphInstance->UsesAnimationGraph(GraphRequest.AnimationGraph) && OwnerGraphInstance->UsesEntryPoint(EntryPoint))
-					{
-						UE_LOGFMT(LogAnimation, Warning, "Ignoring PushGraph request for {0}, re-entrancy detected", GraphRequest.AnimationGraph->GetFName());
-						return INDEX_NONE;
-					}
-
-					OwnerGraphInstance = OwnerGraphInstance->GetParentGraphInstance();
 				}
 				break;
 			}
@@ -467,6 +428,21 @@ namespace UE::UAF
 		return INDEX_NONE;
 	}
 
+	int32 FBlendStackCoreTrait::GetActiveGraphInstance(FExecutionContext& Context, const TTraitBinding<IBlendStack>& Binding,
+		FAnimNextGraphInstance*& OutGraphInstance) const
+	{
+		FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
+		const int32 CurrentlyActiveGraphIndex = InstanceData->CurrentlyActiveGraphIndex;
+		if (CurrentlyActiveGraphIndex != INDEX_NONE)
+		{
+			FGraphState& GraphState = InstanceData->ChildGraphs[CurrentlyActiveGraphIndex];
+			OutGraphInstance = GraphState.Instance.Get();
+			return CurrentlyActiveGraphIndex;
+		}
+		OutGraphInstance = nullptr;
+		return INDEX_NONE;
+	}
+
 	IBlendStack::FGraphRequestPtr FBlendStackCoreTrait::GetGraph(FExecutionContext& Context, const TTraitBinding<IBlendStack>& Binding, int32 InChildIndex) const
 	{
 		FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
@@ -489,7 +465,7 @@ namespace UE::UAF
 		return InstanceData->ChildGraphs[InChildIndex].Instance.Get();
 	}
 
-	TSharedPtr<const IBlendProfileInterface> FBlendStackCoreTrait::GetBlendProfile(FExecutionContext& Context, const TTraitBinding<ISmoothBlendPerBone>& Binding, int32 ChildIndex) const
+	const UUAFBlendProfile* FBlendStackCoreTrait::GetBlendProfile(FExecutionContext& Context, const TTraitBinding<ISmoothBlendPerBone>& Binding, int32 ChildIndex) const
 	{
 		const FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
 		if (InstanceData->ChildGraphs.IsValidIndex(ChildIndex))
@@ -515,7 +491,7 @@ namespace UE::UAF
 		if (DesiredObject != nullptr)
 		{
 			FAnimNextFactoryParams FactoryParams;
-			const UAnimNextAnimationGraph* AnimationGraph = IGraphFactory::GetOrBuildGraph(Context, Binding, DesiredObject, FactoryParams);
+			const UUAFAnimGraph* AnimationGraph = IGraphFactory::GetOrBuildGraph(Context, Binding, DesiredObject, FactoryParams);
 			if (AnimationGraph != nullptr)
 			{
 				const int32 CurrentlyActiveGraphIndex = InstanceData->CurrentlyActiveGraphIndex;
@@ -548,7 +524,7 @@ namespace UE::UAF
 		if (DesiredObject != nullptr)
 		{
 			FAnimNextFactoryParams FactoryParams;
-			const UAnimNextAnimationGraph* AnimationGraph = IGraphFactory::GetOrBuildGraph(Context, Binding, DesiredObject, FactoryParams);
+			const UUAFAnimGraph* AnimationGraph = IGraphFactory::GetOrBuildGraph(Context, Binding, DesiredObject, FactoryParams);
 			if (AnimationGraph != nullptr)
 			{
 				TTraitBinding<IBlendStack> BlendStackTrait;
@@ -569,5 +545,15 @@ namespace UE::UAF
 				}
 			}
 		}
+	}
+
+	void FBlendStackRequesterTrait::AddReferencedObjects(const FExecutionContext& Context, const TTraitBinding<IGarbageCollection>& Binding, FReferenceCollector& Collector) const
+	{
+		IGarbageCollection::AddReferencedObjects(Context, Binding, Collector);
+
+		const FSharedData* SharedData = Binding.GetSharedData<FSharedData>();
+
+		TObjectPtr<const UObject> Object = SharedData->GetObject(Binding);
+		Collector.AddReferencedObject(Object);
 	}
 }

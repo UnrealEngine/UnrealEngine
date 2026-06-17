@@ -29,6 +29,16 @@ using namespace UE::Geometry;
 
 #define LOCTEXT_NAMESPACE "UMeshAttributePaintTool"
 
+namespace
+{
+	// probably should be something defined for the whole tool framework...
+#if WITH_EDITOR
+	static EAsyncExecution AttributePaintToolAsyncExecTarget = EAsyncExecution::LargeThreadPool;
+#else
+	static EAsyncExecution AttributePaintToolAsyncExecTarget = EAsyncExecution::ThreadPool;
+#endif
+}
+
 class FMeshDescriptionVertexAttributeAdapter : public IMeshVertexAttributeAdapter
 {
 public:
@@ -307,13 +317,15 @@ void UMeshAttributePaintTool::SetGeometrySelection(const UE::Geometry::FGeometry
 
 void UMeshAttributePaintTool::Setup()
 {
+	const FString PropertyCacheId = GetPropertyCacheIdentifier();
+	
 	// want this before brush size/etc
 	BrushActionProps = NewObject<UMeshAttributePaintBrushOperationProperties>(this);
-	BrushActionProps->RestoreProperties(this);
+	BrushActionProps->RestoreProperties(this, PropertyCacheId);
 	AddToolPropertySource(BrushActionProps);
 
 	ViewProperties = NewObject<UMeshAttributePaintToolVisualizationProperties>(this);
-	ViewProperties->RestoreProperties(this);
+	ViewProperties->RestoreProperties(this, PropertyCacheId);
 	AddToolPropertySource(ViewProperties);
 
 	// Bake the rotate and scale into the mesh to avoid skewed stamps.
@@ -323,13 +335,14 @@ void UMeshAttributePaintTool::Setup()
 	{
 		BrushProperties->bToolSupportsPressureSensitivity = true;
 		BrushProperties->bShowHitBackFaces = true;
+		BrushProperties->bSpecifyRadius = true;
 	}
 
 	// hide strength and falloff
-	BrushProperties->RestoreProperties(this);
+	BrushProperties->RestoreProperties(this, PropertyCacheId);
 
 	AttribProps = NewObject<UMeshAttributePaintToolProperties>(this);
-	AttribProps->RestoreProperties(this);
+	AttribProps->RestoreProperties(this, PropertyCacheId);
 	AddToolPropertySource(AttribProps);
 
 	//AttributeEditActions = NewObject<UMeshAttributePaintEditActions>(this);
@@ -352,7 +365,7 @@ void UMeshAttributePaintTool::Setup()
 		Mesh.Attributes()->DisablePrimaryColors();
 		Mesh.Attributes()->EnablePrimaryColors();
 		// Create an overlay that has no split elements, init with zero value.
-		Mesh.Attributes()->PrimaryColors()->CreatePerVertex(0.f);
+		Mesh.Attributes()->PrimaryColors()->CreatePerVertex(0.f, true);
 
 		if (GeometrySelection.IsSet())
 		{
@@ -379,6 +392,20 @@ void UMeshAttributePaintTool::Setup()
 
 	// build octree
 	VerticesOctree.Initialize(PreviewMesh->GetMesh(), true);
+
+	// assign materials
+	if (IMaterialProvider* MaterialProvider = Cast<IMaterialProvider>(Target))
+	{
+		FComponentMaterialSet MaterialSet;
+		MaterialProvider->GetMaterialSet(MaterialSet);
+		for (int k = 0; k < MaterialSet.Materials.Num(); ++k)
+		{
+			PreviewMesh->SetMaterial(k, MaterialSet.Materials[k]);
+		}
+	}
+
+	// Enable render mesh decomposition for efficient partial updates during painting
+	PreviewMesh->SetEnableRenderMeshDecomposition(true);
 
 	UpdateMaterialMode(ViewProperties->MaterialMode);
 
@@ -521,10 +548,12 @@ void UMeshAttributePaintTool::OnEndDrag(const FRay& Ray)
 	bStampPending = false;
 
 	// close change record
-	TUniquePtr<FMeshAttributePaintChange> Change = EndChange();
-	if (Change)
+	if (ActiveChangeBuilder)
 	{
-		GetToolManager()->EmitObjectChange(this, MoveTemp(Change), LOCTEXT("AttributeValuesChange", "Paint"));
+		if (TUniquePtr<FMeshAttributePaintChange> Change = EndChange())
+		{
+			GetToolManager()->EmitObjectChange(this, MoveTemp(Change), LOCTEXT("AttributeValuesChange", "Paint"));
+		}
 		LongTransactions.Close(GetToolManager());
 	}
 }
@@ -575,7 +604,7 @@ void UMeshAttributePaintTool::CalculateVertexROI(const FBrushStampData& Stamp, T
 			LocalEyePosition = (CurrentTargetTransform.InverseTransformPosition((FVector3d)StateOut.Position));
 		}
 		
-		VerticesOctree.RangeQuery(QueryBox,
+		VerticesOctree.ParallelRangeQuery(QueryBox,
 			[this, Mesh, &StampPosLocal, RadiusSqr, &LocalEyePosition](int32 VertexID)
 		{
 			const bool bIsSelectionValid = !IsFilteringTrianglesBySelection() || SelectionVids.Contains(VertexID);
@@ -597,7 +626,7 @@ void UMeshAttributePaintTool::CalculateVertexROI(const FBrushStampData& Stamp, T
 	}
 	else
 	{
-		VerticesOctree.RangeQuery(QueryBox,
+		VerticesOctree.ParallelRangeQuery(QueryBox,
 			[Mesh, &StampPosLocal, RadiusSqr](int32 VertexID) 
 		{ 
 			return DistanceSquared(Mesh->GetVertex(VertexID), StampPosLocal) < RadiusSqr; 
@@ -683,13 +712,14 @@ void UMeshAttributePaintTool::UpdateVisibleAttribute()
 		{
 			FDynamicMeshColorOverlay* ColorOverlay = Mesh.Attributes()->PrimaryColors();
 			FNonManifoldMappingSupport NonManifoldMappingSupport(Mesh);
-			for (int32 elid : ColorOverlay->ElementIndicesItr())
+			for (int32 vid : Mesh.VertexIndicesItr())
 			{
-				const int32 vid = ColorOverlay->GetParentVertex(elid);
 				const int32 srcvid = NonManifoldMappingSupport.GetOriginalNonManifoldVertexID(vid);
 				const float Value = AttribData.CurrentValues[srcvid];
 				const FVector4f Color4f = ToVector4<float>(ColorMapper->ToColor(Value));
-				ColorOverlay->SetElement(elid,  Color4f);
+				// Note: This tool specifically constructs the color overlay element IDs to exactly match vertex IDs
+				checkSlow(ColorOverlay->GetParentVertex(vid) == vid);
+				ColorOverlay->SetElement(vid,  Color4f);
 			}
 		});
 
@@ -768,9 +798,13 @@ void UMeshAttributePaintTool::ApplyStamp(const FBrushStampData& Stamp)
 
 
 	// track changes
+	TFuture<void> ChangeBuilderCompute;
 	if (ActiveChangeBuilder)
 	{
-		ActiveChangeBuilder->UpdateValues(ActionData.ROIVertices, ActionData.ROIBefore, ActionData.ROIAfter);
+		ChangeBuilderCompute = Async(AttributePaintToolAsyncExecTarget, [this, &ActionData]()
+		{
+			ActiveChangeBuilder->UpdateValues(ActionData.ROIVertices, ActionData.ROIBefore, ActionData.ROIAfter);
+		});
 	}
 
 	// update values and colors
@@ -785,16 +819,26 @@ void UMeshAttributePaintTool::ApplyStamp(const FBrushStampData& Stamp)
 			int32 vid = ActionData.ROIVertices[k];
 			int32 srcvid = NonManifoldMappingSupport.GetOriginalNonManifoldVertexID(vid);
 			AttribData.CurrentValues[srcvid] = ActionData.ROIAfter[k];
-			FVector4f NewColor( ToVector4<float>(ColorMapper->ToColor(ActionData.ROIAfter[k])) );
-			ColorOverlay->GetVertexElements(vid, ElIDs);
-			for (int elid : ElIDs)
-			{
-				ColorOverlay->SetElement(elid, NewColor);
-			}
+			FVector4f NewColor(ToVector4<float>(ColorMapper->ToColor(ActionData.ROIAfter[k])));
+			// Note: This tool specifically constructs the color overlay element IDs to exactly match vertex IDs
+			checkSlow(ColorOverlay->GetParentVertex(vid) == vid);
+			ColorOverlay->SetElement(vid, NewColor);
+			AttribData.Attribute->SetValue(vid, AttribData.CurrentValues[srcvid]);
 			ElIDs.Reset();
 		}
 	}, false);
-	PreviewMesh->NotifyDeferredEditCompleted(UPreviewMesh::ERenderUpdateMode::FastUpdate, EMeshRenderAttributeFlags::VertexColors, false);
+
+	// Updating the vertex colors is only required when the paint data is being displayed via the vertex color data
+	if (ViewProperties->MaterialMode == EMeshAttributePaintMaterialMode::Shaded
+		|| ViewProperties->MaterialMode == EMeshAttributePaintMaterialMode::ColorOnly)
+	{
+		PreviewMesh->NotifyVertexRegionDeferredEditCompleted(ActionData.ROIVertices, EMeshRenderAttributeFlags::VertexColors);
+	}
+
+	if (ActiveChangeBuilder)
+	{
+		ChangeBuilderCompute.Wait();
+	}
 }
 
 void UMeshAttributePaintTool::UpdateMaterialMode(EMeshAttributePaintMaterialMode MaterialMode)
@@ -813,6 +857,11 @@ void UMeshAttributePaintTool::UpdateMaterialMode(EMeshAttributePaintMaterialMode
 		// use the engine color-only material, which has no shading
 		ActiveOverrideMaterial = nullptr;
 		PreviewMesh->SetOverrideRenderMaterial(GEngine->VertexColorViewModeMaterial_ColorOnly);
+	}
+	else if (MaterialMode == EMeshAttributePaintMaterialMode::ExistingMaterial)
+	{
+		ActiveOverrideMaterial = nullptr;
+		PreviewMesh->ClearOverrideRenderMaterial();
 	}
 
 	if (ActiveOverrideMaterial != nullptr)
@@ -992,9 +1041,10 @@ void UMeshAttributePaintTool::UpdateSelectedAttribute(int32 NewSelectedIndex)
 
 void UMeshAttributePaintTool::OnShutdown(EToolShutdownType ShutdownType)
 {
-	BrushProperties->SaveProperties(this);
-	BrushActionProps->SaveProperties(this);
-	ViewProperties->SaveProperties(this);
+	const FString PropertyCacheId = GetPropertyCacheIdentifier();
+	BrushProperties->SaveProperties(this, PropertyCacheId);
+	BrushActionProps->SaveProperties(this, PropertyCacheId);
+	ViewProperties->SaveProperties(this, PropertyCacheId);
 
 	StoreCurrentAttribute();
 
@@ -1017,13 +1067,17 @@ void UMeshAttributePaintTool::OnShutdown(EToolShutdownType ShutdownType)
 }
 
 
-
+FString UMeshAttributePaintTool::GetPropertyCacheIdentifier() const
+{
+	return TEXT("UMeshAttributePaintTool");
+}
 
 
 void UMeshAttributePaintTool::BeginChange()
 {
 	if (CurrentAttributeIndex < 0)
 	{
+		ActiveChangeBuilder.Reset();
 		return;
 	}
 	if (! ActiveChangeBuilder)
@@ -1039,7 +1093,7 @@ void UMeshAttributePaintTool::BeginChange()
 
 TUniquePtr<FMeshAttributePaintChange> UMeshAttributePaintTool::EndChange()
 {
-	if (!ActiveChangeBuilder)
+	if (!ensure(ActiveChangeBuilder)) // should be validated before calling EndChange
 	{
 		return nullptr;
 	}
@@ -1083,17 +1137,14 @@ void UMeshAttributePaintTool::ExternalUpdateValues(int32 AttribIndex, const TArr
 	{
 		PreviewMesh->EditMesh([&](FDynamicMesh3& Mesh)
 		{
-			TArray<int> ElIDs;
 			FDynamicMeshColorOverlay* ColorOverlay = Mesh.Attributes()->PrimaryColors();
 			for (int32 vid : VertexIndices)
 			{
 				FVector4f NewColor( ToVector4<float>(ColorMapper->ToColor(AttribData.CurrentValues[vid])) );
-				ColorOverlay->GetVertexElements(vid, ElIDs);
-				for (int elid : ElIDs)
-				{
-					ColorOverlay->SetElement(elid, NewColor);
-				}
-				ElIDs.Reset();
+				// Note: This tool specifically constructs the color overlay element IDs to exactly match vertex IDs
+				checkSlow(ColorOverlay->GetParentVertex(vid) == vid);
+				ColorOverlay->SetElement(vid, NewColor);
+				AttribData.Attribute->SetValue(vid, AttribData.CurrentValues[vid]);
 			}
 		});
 	}

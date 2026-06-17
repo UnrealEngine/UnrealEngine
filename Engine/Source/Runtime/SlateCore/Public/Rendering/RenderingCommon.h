@@ -78,6 +78,8 @@ enum class ESlateShader : uint8
 	SdfFont = 8,
 	/** Multi-channel signed distance field font shader */
 	MsdfFont = 9,
+	/** Dynamic branching version of all the shader types above */
+	Dynamic = 10,
 };
 
 /**
@@ -464,13 +466,27 @@ typedef TArray<SlateIndex> FSlateIndexArray;
 
 #endif // STATS
 
+namespace UE::Slate
+{
+	/**
+	 * ISlateViewport::Paint must return this interface.  By default, it is a no-op.  If a Slate Viewport needs to establish some global state while
+	 * its host SWidget and while that SWidget's child widget(s) are painted, then it should clean up that state in the destructor of the PaintScope
+	 * that it returns.
+	 */
+	class FPaintScope
+	{
+	public:
+		virtual ~FPaintScope() = default;
+	};
+}
+
 /**
  * Viewport implementation interface that is used by SViewport when it needs to draw and processes input.                   
  */
 class ISlateViewport
 {
 public:
-	virtual ~ISlateViewport() {}
+	virtual ~ISlateViewport() = default;
 
 	/**
 	 * Called by Slate when the viewport widget is drawn
@@ -479,8 +495,18 @@ public:
 	 *
 	 * @param AllottedGeometry	The geometry of the viewport widget
 	 */
-	virtual void OnDrawViewport( const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, class FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled ) { }
-	
+	UE_DEPRECATED(5.8, "Override Paint instead; perform any teardown in the returned scope's destructor so it runs after child widgets paint.")
+	virtual void OnDrawViewport( const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, class FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled ) final { }
+
+	/**
+	 * Called by SViewport at the start of its OnPaint. The returned scope object lives until SViewport::OnPaint
+	 * returns.
+	 */
+	virtual TUniquePtr<UE::Slate::FPaintScope> Paint(const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, const int32 LayerId, const FWidgetStyle& InWidgetStyle, const bool bParentEnabled)
+	{
+		return nullptr;
+	}
+
 	/**
 	 * Returns the size of the viewport                   
 	 */
@@ -511,6 +537,15 @@ public:
 	{
 		return false;
 	}
+
+	/**
+	* Does this frame identify as a Camera Cut ?
+	*/
+	virtual bool IsCameraCut() const
+	{
+		return false;
+	}
+
 	
 	/**
 	 * Is the viewport expected to render to GetViewportRenderTargetTexture? Or to the swapchain?
@@ -902,7 +937,7 @@ public:
 class ICustomSlateElement
 {
 public:
-	virtual ~ICustomSlateElement() {}
+	virtual ~ICustomSlateElement() = default;
 
 	/** Called from the game thread during element batching. */
 	virtual void PostCustomElementAdded(FSlateElementBatcher& ElementBatcher) const {}
@@ -956,7 +991,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 class ISlateUpdatableInstanceBufferRenderProxy
 {
 protected:
-	virtual ~ISlateUpdatableInstanceBufferRenderProxy() {};
+	virtual ~ISlateUpdatableInstanceBufferRenderProxy() = default;
 
 public:
 	virtual FRHIBuffer* GetRHI() const = 0;
@@ -973,7 +1008,7 @@ typedef TArray<FVector4f> FSlateInstanceBufferData;
 class ISlateUpdatableInstanceBuffer
 {
 public:
-	virtual ~ISlateUpdatableInstanceBuffer() {};
+	virtual ~ISlateUpdatableInstanceBuffer() = default;
 	friend class FSlateInstanceBufferUpdate;
 
 	/** How many instances should we draw? */

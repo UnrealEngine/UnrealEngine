@@ -16,7 +16,8 @@
 #include "uLang/Semantics/TypeAlias.h"
 #include "uLang/Semantics/TypeScope.h"
 #include "uLang/Semantics/TypeVariable.h"
-#include "uLang/Semantics/VisitStamp.h"
+#include "uLang/Semantics/VisitSet.h"
+#include "uLang/SourceProject/UploadedAtFNVersion.h"
 
 #ifdef _MSC_VER
 // needed for alloca, with arm64
@@ -57,7 +58,7 @@ const CScope* CScope::GetScopeOfKind(EKind Kind) const
     return GetScopeOfKind(this, Kind);
 }
 
-CUTF8String CScope::GetScopePath(uLang::UTF8Char SeparatorChar, EPathMode Mode) const
+void CScope::GetScopePath(uLang::CUTF8StringBuilder& OutBuilder, uLang::UTF8Char SeparatorChar, EPathMode Mode) const
 {
     // If needed, determine scope of package
     const CScope* PackageRootScope = nullptr;
@@ -84,11 +85,8 @@ CUTF8String CScope::GetScopePath(uLang::UTF8Char SeparatorChar, EPathMode Mode) 
         }
         else
         {
-            // This can happen for the built-in Verse definitions. Just use the module as the
-            // package root.
-            ULANG_ASSERTF(IsBuiltInScope(),
-                "Did not expect null package for %s",
-                GetScopePath('/', EPathMode::PrefixSeparator).AsCString());
+            // Fall back to using using the module as the package root.
+            ULANG_ERRORF("Did not expect null package for %s", GetScopePath('/', EPathMode::PrefixSeparator).AsCString());
             PackageRootScope = GetModule();
         }
 
@@ -110,6 +108,7 @@ CUTF8String CScope::GetScopePath(uLang::UTF8Char SeparatorChar, EPathMode Mode) 
 
     // Gather symbols
     const CScope** Scopes = (const CScope**)alloca(NumSymbols * sizeof(const CScope*));
+
     int32_t Index = NumSymbols;
     for (const CScope* Scope = this;
         Scope != RelativeScope;
@@ -126,7 +125,7 @@ CUTF8String CScope::GetScopePath(uLang::UTF8Char SeparatorChar, EPathMode Mode) 
     ULANG_ASSERT(Index == 0);
 
     // Build path
-    CUTF8StringBuilder Path;
+    OutBuilder.Reset();
     for (Index = 0; Index < NumSymbols; ++Index)
     {
         const CScope* Scope = Scopes[Index];
@@ -144,14 +143,19 @@ CUTF8String CScope::GetScopePath(uLang::UTF8Char SeparatorChar, EPathMode Mode) 
             continue;
         }
 
-        if (Path.IsFilled() || Mode == EPathMode::PrefixSeparator)
+        if (OutBuilder.IsFilled() || Mode == EPathMode::PrefixSeparator)
         {
-            Path.Append(SeparatorChar);
+            OutBuilder.Append(SeparatorChar);
         }
 
-        Path.Append(ScopeName.AsStringView());
+        OutBuilder.Append(ScopeName.AsStringView());
     }
+}
 
+CUTF8String CScope::GetScopePath(uLang::UTF8Char SeparatorChar, EPathMode Mode) const
+{
+    uLang::CUTF8StringBuilder Path;
+    GetScopePath(Path, SeparatorChar, Mode);
     return Path.MoveToString();
 }
 
@@ -230,6 +234,10 @@ T* CScope::GetCaptureScope(U* This)
         {
             return static_cast<std::conditional_t<std::is_const_v<T>, const CFunction, CFunction>*>(Scope);
         }
+        if (Scope->_Kind == uLang::Cases<EKind::Class, EKind::Interface, EKind::Type>)
+        {
+            continue;
+        }
         return nullptr;
     }
     return nullptr;
@@ -289,11 +297,20 @@ uLang::CLogicalScope* CScope::GetEnclosingClassOrInterface()
     return nullptr;
 }
 
+static const CScope& RemoveModulePart(const CScope& Scope)
+{
+    if (Scope.GetKind() == CScope::EKind::ModulePart)
+    {
+        return *static_cast<const CModulePart&>(Scope).GetModule();
+    }
+    return Scope;
+}
+
 bool CScope::IsSameOrChildOf(const CScope* Other) const
 {
     for (const CScope* Scope = this; Scope; Scope = Scope->_Parent)
     {
-        if (Scope == Other)
+        if (&RemoveModulePart(*Scope) == &RemoveModulePart(*Other))
         {
             return true;
         }
@@ -452,7 +469,6 @@ void CScope::ResolvedDefnsAppendWithContext(SResolvedDefinitionArray* ResolvedDe
 SResolvedDefinitionArray CScope::ResolveDefinition(const CSymbol& Name, const SQualifier& Qualifier, const CAstPackage* ContextPackage) const
 {
     ULANG_ASSERTF(!Name.IsNull(), "Null names are reserved for anonymous variables");
-    VisitStampType VisitStamp = GenerateNewVisitStamp();
     SResolvedDefinitionArray Result;
 
     // NOTE: (yiliang.siew) For `(local:)`, we first figure out which function's scope will act as the point where we
@@ -473,25 +489,26 @@ SResolvedDefinitionArray CScope::ResolveDefinition(const CSymbol& Name, const SQ
         }
     }
 
-    // Every time you call FindInstanceMember it should use a new visit stamp, which ensures that
+    // Every time you call FindInstanceMember it should use a new visit set, which ensures that
     // it will resolve ambiguous references to instance members from different using{Instance}
     // statements to multiple definitions instead of only finding the first. To make that work
     // correctly, it needs to walk the scope hierarchy twice:
-    //   1. Generate a new visit stamp
+    //   1. Create a new visit set
     //   2. Walk up the parent chain, calling FindDefinitions on each scope and its used scopes,
-    //      passing in the visit stamp from step 1.
+    //      passing in the visit set from step 1.
     //   3. Walk up the parent chain a second time, calling FindInstanceMember on each scope's used
-    //      instances, using a new visit stamp each time (which is the default if you don't pass
+    //      instances, using a new visit set each time (which is the default if you don't pass
     //      one in).
+    CVisitSet VisitSet;
 
     // Traverse scope's parent chain to the root scope, trying to find definitions in each scope
     // and any `using` scopes.
     for (const CScope* Scope = this; Scope != LimitingScope; Scope = Scope->GetParentScope())
     {
         const CLogicalScope* LogicalScope = Scope->AsLogicalScopeNullable();
-        if (LogicalScope && LogicalScope->TryMarkVisited(VisitStamp))
+        if (LogicalScope && LogicalScope->TryMarkVisited(VisitSet))
         {
-            SmallDefinitionArray FoundDefinitions = LogicalScope->FindDefinitions(Name, EMemberOrigin::InheritedOrOriginal, Qualifier, ContextPackage, VisitStamp);
+            SmallDefinitionArray FoundDefinitions = LogicalScope->FindDefinitions(Name, EMemberOrigin::InheritedOrOriginal, Qualifier, ContextPackage, VisitSet);
             ResolvedDefnsAppend(&Result, FoundDefinitions);
         }
 
@@ -500,9 +517,9 @@ SResolvedDefinitionArray CScope::ResolveDefinition(const CSymbol& Name, const SQ
             // Check each of the using declarations
             for (const CLogicalScope* Using : Scope->GetUsingScopes())
             {
-                if (Using->TryMarkVisited(VisitStamp))
+                if (Using->TryMarkVisited(VisitSet))
                 {
-                    ResolvedDefnsAppend(&Result, Using->FindDefinitions(Name, EMemberOrigin::InheritedOrOriginal, Qualifier, ContextPackage, VisitStamp));
+                    ResolvedDefnsAppend(&Result, Using->FindDefinitions(Name, EMemberOrigin::InheritedOrOriginal, Qualifier, ContextPackage, VisitSet));
                 }
             }
         }
@@ -530,7 +547,7 @@ SResolvedDefinitionArray CScope::ResolveDefinition(const CSymbol& Name, const SQ
                     ContextNormalValueType = &ContextNormalType;
                 }
 
-                // Note that each call to `FindInstanceMember()` uses a new visit stamp and it returns
+                // Note that each call to `FindInstanceMember()` uses a new visit set and it returns
                 // an array - so if a match is not found it only appends an empty array
                 ResolvedDefnsAppendWithContext(&Result, ContextNormalValueType->FindInstanceMember(Name, EMemberOrigin::InheritedOrOriginal, Qualifier), UsingContext);
             }
@@ -557,12 +574,6 @@ TSRef<CTypeScope> CScope::CreateNestedTypeScope()
 {
     _NestedTypeScopes.AddNew(*this);
     return _NestedTypeScopes.Last();
-}
-
-VisitStampType CScope::GenerateNewVisitStamp()
-{
-    static VisitStampType CurrentStamp = 0;
-    return ++CurrentStamp;
 }
 
 namespace {
@@ -651,8 +662,6 @@ bool CheckScopedAccessLevelHelper(const CDefinition& Definition, const SAccessLe
 
 bool CScope::CanAccess(const CDefinition& Definition, const SAccessLevel& DefinitionAccessLevel) const
 {
-    const CScope& DefinitionScope = Definition._EnclosingScope;
-
     const CDefinition* EnclosingDefinition = Definition.GetEnclosingDefinition();
 
     // Recursively check that the enclosing definition is accessible from this scope. This may be redundant, as
@@ -667,20 +676,15 @@ bool CScope::CanAccess(const CDefinition& Definition, const SAccessLevel& Defini
     }
 
     auto GetScopeClassOrInterface = [](const CScope* Scope) -> const CLogicalScope*
-    {
-        const CLogicalScope* CallingScope = nullptr;
-        const CScope* QueryingScope = Scope;
-        while (QueryingScope)
+    {        
+        for (const CScope* I = Scope; I; I = I->GetParentScope())
         {
-            if (QueryingScope->GetKind() == Cases<CScope::EKind::Class, CScope::EKind::Interface>)
+            if (I->GetKind() == Cases<CScope::EKind::Class, CScope::EKind::Interface>)
             {
-                CallingScope = static_cast<const CLogicalScope*>(QueryingScope);
-                break;
+                return static_cast<const CLogicalScope*>(I);
             }
-            QueryingScope = QueryingScope->GetParentScope();
         }
-
-        return CallingScope;
+        return nullptr;
     };
 
     switch (DefinitionAccessLevel._Kind)
@@ -699,7 +703,7 @@ bool CScope::CanAccess(const CDefinition& Definition, const SAccessLevel& Defini
         {
             return false;
         }
-        const CModule* DefinitionModule = DefinitionScope.GetModule();
+        const CModule* DefinitionModule = Definition._EnclosingScope.GetModule();
         if (OrConstrained(*ReferenceSiteModule, [=](auto&& Module) { return Module.IsSameOrChildOf(DefinitionModule); }))
         {
             // ordinary internal rules are sufficient - reference is same or child of definition
@@ -710,36 +714,61 @@ bool CScope::CanAccess(const CDefinition& Definition, const SAccessLevel& Defini
     }
     case SAccessLevel::EKind::Protected:
     {
-        const CLogicalScope* ReferencingScope = GetScopeClassOrInterface(this);
-        if (ReferencingScope == nullptr)
+        const CLogicalScope* ReferencingClassOrInterface = GetScopeClassOrInterface(this);
+        if (!ReferencingClassOrInterface)
         {
             return false;
         }
-            
-        if (ReferencingScope->GetKind() == CScope::EKind::Class)
+        const CScope* DefinitionScope = Definition.DefinitionAsLogicalScopeNullable();
+        if (!DefinitionScope)
         {
-            if (DefinitionScope.GetKind() == CScope::EKind::Class)
+            DefinitionScope = &Definition._EnclosingScope;
+        }
+        const CLogicalScope* DefinitionClassOrInterface = GetScopeClassOrInterface(DefinitionScope);
+        if (!DefinitionClassOrInterface)
+        {
+            return false;
+        }
+
+        if (ReferencingClassOrInterface->GetKind() == CScope::EKind::Class)
+        {
+            if (DefinitionClassOrInterface->GetKind() == CScope::EKind::Class)
             {
-                return static_cast<const CClass*>(ReferencingScope)->IsClass(*static_cast<const CClass*>(&DefinitionScope));
+                return static_cast<const CClass*>(ReferencingClassOrInterface)->IsClass(*static_cast<const CClass*>(DefinitionClassOrInterface));
             }
-            if (DefinitionScope.GetKind() == CScope::EKind::Interface)
+            if (DefinitionClassOrInterface->GetKind() == CScope::EKind::Interface)
             {
-                return static_cast<const CClass*>(ReferencingScope)->ImplementsInterface(*static_cast<const CInterface*>(&DefinitionScope));
+                return static_cast<const CClass*>(ReferencingClassOrInterface)->ImplementsInterface(*static_cast<const CInterface*>(DefinitionClassOrInterface));
             }
         }
-        else if (ReferencingScope->GetKind() == CScope::EKind::Interface)
+        else if (ReferencingClassOrInterface->GetKind() == CScope::EKind::Interface)
         {
-            if (DefinitionScope.GetKind() == CScope::EKind::Interface)
+            if (DefinitionClassOrInterface->GetKind() == CScope::EKind::Interface)
             {
-                return static_cast<const CInterface*>(ReferencingScope)->IsInterface(*static_cast<const CInterface*>(&DefinitionScope));
+                return static_cast<const CInterface*>(ReferencingClassOrInterface)->IsInterface(*static_cast<const CInterface*>(DefinitionClassOrInterface));
             }
         }
         return false;
     }
     case SAccessLevel::EKind::Private:
     {
+        const CLogicalScope* ReferencingClassOrInterface = GetScopeClassOrInterface(this);
+        if (!ReferencingClassOrInterface)
+        {
+            return false;
+        }
+        const CScope* DefinitionScope = Definition.DefinitionAsLogicalScopeNullable();
+        if (!DefinitionScope)
+        {
+            DefinitionScope = &Definition._EnclosingScope;
+        }
+        const CLogicalScope* DefinitionClassOrInterface = GetScopeClassOrInterface(DefinitionScope);
+        if (!DefinitionClassOrInterface)
+        {
+            return false;
+        }
         // Must be in same class or interface
-        return GetScopeClassOrInterface(this) == &DefinitionScope;
+        return ReferencingClassOrInterface == DefinitionClassOrInterface;
     }
     case SAccessLevel::EKind::EpicInternal:
     {
@@ -796,11 +825,22 @@ const char* CScope::KindToCString(CScope::EKind Kind)
 // CLogicalScope
 //=======================================================================================
 
+namespace {
+    // This is to compensate for the reference from the data field in the interface to the default function.
+    unsigned int ExtraReference(const CDefinition* Definition)
+    {
+        if (const CFunction* Function = Definition->AsNullable<CFunction>()) {
+            return Function->GetTrackLinkDependecies() ? 1 : 0;
+        }
+        return 0;
+    }
+}
+
 CLogicalScope::~CLogicalScope()
 {
     for (const TSRef<CDefinition>& Definition : _Definitions)
     {
-        ULANG_ASSERTF(Definition->GetRefCount() == 1, "Unexpectedly freeing %s scope while there's an external reference to its %s definition %s",
+        ULANG_ASSERTF(Definition->GetRefCount() == 1 + ExtraReference(Definition.Get()), "Unexpectedly freeing %s scope while there's an external reference to its %s definition %s",
             CScope::KindToCString(GetKind()),
             DefinitionKindAsCString(Definition->GetKind()),
             Definition->AsNameCString());
@@ -833,32 +873,53 @@ EIterateResult CLogicalScope::IterateRecurseLogicalScopes(TFunction<EVisitResult
     return IterateRecurseLogicalScopes(Functor);
 }
 
-SmallDefinitionArray CLogicalScope::FindDefinitions(const CSymbol& Name, EMemberOrigin /*Origin*/, const SQualifier& Qualifier, const CAstPackage* ContextPackage, VisitStampType VisitStamp) const
+SmallDefinitionArray CLogicalScope::FindDefinitions(const CSymbol& Name, EMemberOrigin Origin, const SQualifier& Qualifier, const CAstPackage* ContextPackage, CVisitSet& VisitSet) const
 {
     SmallDefinitionArray Result;
 
     ULANG_ASSERTF(!Name.IsNull(), "Null names are reserved for anonymous variables");
 
-    if (const SmallDefinitionArray* DefinitionArray = _DefinitionNameMap.Find(Name))
+    if (Origin != EMemberOrigin::Inherited)
     {
-        for (CDefinition* Definition : *DefinitionArray)
+        if (const SmallDefinitionArray* DefinitionArray = _DefinitionNameMap.Find(Name))
         {
-            if (Qualifier.IsUnspecified() || Qualifier == Definition->GetBaseOverriddenDefinition().GetPrototypeDefinition()->GetImplicitQualifier())
+            for (CDefinition* Definition : *DefinitionArray)
             {
-                if (ContextPackage && !IsDefinitionAvailableAtVersion(*Definition, ContextPackage->_UploadedAtFNVersion, _Program))
+                if (Qualifier.IsUnspecified() ||
+                    Qualifier == Definition->GetBaseOverriddenDefinition().GetPrototypeDefinition()->GetImplicitQualifier())
                 {
-                    continue;
-                }
+                    if (ContextPackage && !IsDefinitionAvailableAtVersion(*Definition, ContextPackage->_UploadedAtFNVersion, _Program))
+                    {
+                        continue;
+                    }
 
-                if (Definition->TryMarkOverriddenAndConstrainedDefinitionsVisited(VisitStamp))
-                {
-                    Result.Add(Definition);
+                    if (Definition->TryMarkOverriddenAndConstrainedDefinitionsVisited(VisitSet))
+                    {
+                        Result.Add(Definition);
+                    }
                 }
             }
         }
     }
 
     return Result;
+}
+
+void CLogicalScope::ForAllDefinitions(
+    EMemberOrigin Origin,
+    const TFunction<void(const CDefinition&)>& Functor,
+    CVisitSet& VisitSet) const
+{
+    if (Origin != EMemberOrigin::Inherited)
+    {
+        for (CDefinition* Definition : _Definitions)
+        {
+            if (Definition->TryMarkOverriddenAndConstrainedDefinitionsVisited(VisitSet))
+            {
+                Functor(*Definition);
+            }
+        }
+    }
 }
 
 void CLogicalScope::SetRevision(SemanticRevision Revision)
@@ -912,6 +973,67 @@ void CLogicalScope::AddDefinitionToLogicalScope(TSRef<CDefinition>&& NewDefiniti
     _DefinitionNameMap.FindOrInsert(NewDefinition->GetName())._Value.Add(NewDefinition);
 
     _Definitions.Emplace(NewDefinition);
+}
+
+bool CLogicalScope::HasVar() const
+{
+    for (const uLang::TSRef<uLang::CDataDefinition>& DataMember : GetDefinitionsOfKind<uLang::CDataDefinition>())
+    {
+        if (DataMember->IsVar())
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+void CLogicalScope::InstantiateMembers(
+    CLogicalScope& InstantiatedPositiveScope,
+    CLogicalScope& InstantiatedNegativeScope,
+    const CNormalType& InstantiatedType,
+    const TArray<STypeVariableSubstitution>& Substitutions) const
+{
+    for (const CDefinition* Definition : GetDefinitions())
+    {
+        Definition->InstantiateDefinition(InstantiatedPositiveScope, InstantiatedNegativeScope, InstantiatedType, Substitutions);
+    }
+
+    InstantiatedPositiveScope.SetNegativeMemberTypes(InstantiatedNegativeScope);
+}
+
+void CLogicalScope::SetNegativeMemberTypes(CLogicalScope& InstantiatedNegativeScope) const
+{
+    const TArray<TSRef<CDefinition>>& PositiveDefinitions = GetDefinitions();
+    const TArray<TSRef<CDefinition>>& NegativeDefinitions = InstantiatedNegativeScope.GetDefinitions();
+    ULANG_ASSERT(PositiveDefinitions.Num() == NegativeDefinitions.Num());
+
+    for (auto I = PositiveDefinitions.begin(), J = NegativeDefinitions.begin(), Last = PositiveDefinitions.end();
+        I != Last;
+        ++I, ++J)
+    {
+        if (const CDataDefinition* PositiveDataDefinition = (*I)->AsNullable<CDataDefinition>())
+        {
+            CDataDefinition& NegativeDataDefinition = (*J)->AsChecked<CDataDefinition>();
+            NegativeDataDefinition._NegativeType = PositiveDataDefinition->GetType();
+            NegativeDataDefinition.SetType(PositiveDataDefinition->_NegativeType);
+        }
+        else if (const CFunction* PositiveFunction = (*I)->AsNullable<CFunction>())
+        {
+            CFunction& NegativeFunction = (*J)->AsChecked<CFunction>();
+            NegativeFunction._NegativeType = PositiveFunction->_Signature.GetFunctionType();
+            NegativeFunction.SetSignature(
+                SSignature(
+                    *PositiveFunction->_NegativeType,
+                    TArray<CDataDefinition*>(PositiveFunction->_Signature.GetParams())),
+                PositiveFunction->GetSignatureRevision());
+        }
+        else
+        {
+            ULANG_ERRORF("Unexpected definition kind %s while setting negative type for %s",
+                DefinitionKindAsCString((*I)->GetKind()),
+                GetQualifiedNameString(**I).AsCString());
+        }
+    }
 }
 
 } // namespace uLang

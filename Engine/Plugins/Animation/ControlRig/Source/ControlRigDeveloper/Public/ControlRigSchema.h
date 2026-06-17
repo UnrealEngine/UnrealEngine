@@ -3,6 +3,7 @@
 #pragma once
 
 #include "RigVMModel/RigVMSchema.h"
+#include "Graph/ControlRigGraphSchema.h"
 #include "ControlRigSchema.generated.h"
 
 #define UE_API CONTROLRIGDEVELOPER_API
@@ -14,9 +15,14 @@ class UControlRigSchema : public URigVMSchema
 
 public:
 
+	virtual UClass* GetEdGraphSchemaClass() const override
+	{
+		return UControlRigGraphSchema::StaticClass();
+	}
+
 	UE_API virtual bool ShouldUnfoldStruct(URigVMController* InController, const UStruct* InStruct) const override;
 
-	UE_API virtual bool SupportsUnitFunction(URigVMController* InController, const FRigVMFunction* InUnitFunction) const override;
+	UE_API virtual bool SupportsUnitFunction_NoLock(URigVMController* InController, const FRigVMFunction* InUnitFunction, FRigVMRegistryHandle& InRegistry) const override;
 };
 
 #undef UE_API

@@ -23,6 +23,12 @@ struct VersionInfo
 		, Rbld((InVersion >> 0) & 0xffff)
 	{ }
 
+	/** Set if any version number is non-zero. */
+	inline bool IsSet() const
+	{
+		return Major || Minor || Bld || Rbld;
+	}
+
 	unsigned long Major = 0;
 	unsigned long Minor = 0;
 	unsigned long Bld = 0;
@@ -31,7 +37,9 @@ struct VersionInfo
 
 // This minimum should match the version installed by
 // Engine/Extras/Redist/en-us/vc_redist.x64.exe
-inline constexpr VersionInfo MinRedistVersion = { 14, 44, 35211, 0 };
+inline constexpr VersionInfo MinRedistVersion = { 14, 50, 35719, 0 };
+
+inline constexpr VersionInfo MinGameInputRedistVersion = { 3, 1, 26100, 6879 };
 
 /** Valid if the specified version is greater or equal than the minimum version. */
 inline bool IsVersionValid(const VersionInfo& Version, const VersionInfo& MinVersion)

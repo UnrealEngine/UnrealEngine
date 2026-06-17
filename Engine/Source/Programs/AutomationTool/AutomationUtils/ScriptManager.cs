@@ -82,7 +82,12 @@ namespace AutomationTool
 
 			foreach (Assembly CompiledAssembly in AllScriptAssemblies)
 			{
-				DirectoryReference AssemblyDirectory = FileReference.FromString(CompiledAssembly.Location).Directory;
+				if (string.IsNullOrWhiteSpace(CompiledAssembly.Location))
+				{
+					continue;
+				}
+
+				DirectoryReference AssemblyDirectory = new FileReference(CompiledAssembly.Location).Directory;
 				AssemblyDirectory = DirectoryReference.FindCorrectCase(AssemblyDirectory);
 
 				if (OutputDirs.Add(AssemblyDirectory))

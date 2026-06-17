@@ -200,7 +200,7 @@ private:
  * reachability to fully support per-platform customization of the cook graph. See TODO_COOKGENERATIONHELPER for
  * code blocks where we implement the workarounds for this todo.
  */
-struct FGenerationHelper : public FThreadSafeRefCountedObject
+struct FGenerationHelper : public UE::Private::FQueryableRefCountedObject
 {
 public:
 	/** Store the provided CookPackageSplitter and prepare the packages to generate. */
@@ -522,6 +522,34 @@ public:
 	 */
 	void ForceUninitialize();
 
+	/**
+	 * Called when BeginCacheForCookedPlatformData called on a UObject, and IsCachedCookedPlatformDataLoaded does
+	 * not immediately return true, for the given Object assigned to the given PackageData (but possibly a child of
+	 * another package). The GenerationHelper will need to coordinate save fences if the object is a child
+	 * of a different generated package owned by the generator than the one it is assigned to.
+	 */
+	void OnAddPendingCookedPlatformData(UCookOnTheFlyServer& COTFS, FPackageData& AssignedPackageData, UObject* Obj);
+	/**
+	 * Adds the object to a list that is checked before any save-state action of the generator or its generated
+	 * packages. If the object still has an FPendingCookedPlatformData, the action is blocked and the package
+	 * save is deferred as it would be if there were a FPendingCookedPlatformData assigned to the package. This
+	 * is used for objects that move between generator and generated packages in edge-case flows that we
+	 * don't support efficiently but need to handle for robustness.
+	 */
+	void AddBlockingPendingCookedPlatformDataObject(UObject* Object);
+	/**
+	 * Removes completed objects from the BlockingObjects list and returns whether any remain; it may leave
+	 * some completed objects in the list if others are incomplete.
+	 */
+	bool HasBlockingPendingCookedPlatformDataObjects();
+	/**
+	 * A PendingCookedPlatformData has detected an object moved out of the given package with this generation helper.
+	 * Return whether the pendingCookedPlatformData should keep waiting on it. If not we will stop polling it and will
+	 * no longer let it block the save of its package.
+	 */
+	bool ShouldKeepWaitingOnMovedPendingCookedPlatformData(FPendingCookedPlatformData& Pending,
+		FPackageData& AssignedPackage, UObject* Object);
+
 	/** Helper function for Initialize and for TryCreateValidGenerationHelper. */
 	static void SearchForRegisteredSplitDataObject(UCookOnTheFlyServer& COTFS, FName PackageName, UPackage* Package,
 		TOptional<TConstArrayView<FCachedObjectInOuter>> CachedObjectsInOuter, UObject*& OutSplitDataObject,
@@ -612,6 +640,7 @@ private:
 	TMap<const ITargetPlatform*, FPlatformData> PlatformDatas;
 	TArray<FName> ExternalActorDependencies;
 	TArray<FWeakObjectPtr> OwnerObjectsToMove;
+	TArray<FWeakObjectPtr> BlockingPendingCookedPlatformDatas;
 	TRefCountPtr<FGenerationHelper> ReferenceFromKeepForQueueResults;
 	TRefCountPtr<FGenerationHelper> ReferenceFromKeepForAllSavedOrGC;
 	int32 MPCookNextAssignmentIndex = 0;
@@ -648,8 +677,8 @@ inline FCookGenerationInfo::FPlatformData& FCookGenerationInfo::FindCheckedPlatf
 	FPlatformData* PlatformData = PlatformDatas.Find(TargetPlatform);
 	if (!PlatformData)
 	{
-		UE_LOG(LogCook, Error,
-			TEXT("FCookGenerationInfo::FindCheckedPlatformData called for %s on %s, but doesn't already have it. This is a cook programming error."),
+		UE_LOGF(LogCook, Error,
+			"FCookGenerationInfo::FindCheckedPlatformData called for %ls on %ls, but doesn't already have it. This is a cook programming error.",
 			*TargetPlatform->PlatformName(), *GetPackageName());
 		FDebug::DumpStackTraceToLog(ELogVerbosity::Warning);
 		PlatformData = &PlatformDatas.FindOrAdd(TargetPlatform);
@@ -787,8 +816,8 @@ inline FGenerationHelper::FPlatformData& FGenerationHelper::FindCheckedPlatformD
 	FPlatformData* PlatformData = PlatformDatas.Find(TargetPlatform);
 	if (!PlatformData)
 	{
-		UE_LOG(LogCook, Error,
-			TEXT("FGenerationHelper::FindCheckedPlatformData called for %s on %s, but doesn't already have it. This is a cook programming error."),
+		UE_LOGF(LogCook, Error,
+			"FGenerationHelper::FindCheckedPlatformData called for %ls on %ls, but doesn't already have it. This is a cook programming error.",
 			*TargetPlatform->PlatformName(), *GetOwner().GetPackageName().ToString());
 		FDebug::DumpStackTraceToLog(ELogVerbosity::Warning);
 		PlatformData = &PlatformDatas.FindOrAdd(TargetPlatform);
@@ -921,7 +950,7 @@ inline void FGenerationHelper::FPlatformData::SetKeepForIncremental(FGenerationH
 {
 	if (!ReferenceFromKeepForIncremental)
 	{
-		UE_LOG(LogCookGenerationHelper, Verbose, TEXT("%s: SetKeepForIncremental for platform %s."),
+		UE_LOGF(LogCookGenerationHelper, Verbose, "%ls: SetKeepForIncremental for platform %ls.",
 			*WriteToString<256>(GenerationHelper.GetOwner().GetPackageName()), *TargetPlatform->PlatformName());
 		ReferenceFromKeepForIncremental = &GenerationHelper;
 	}
@@ -945,7 +974,7 @@ inline void FGenerationHelper::FPlatformData::ClearKeepForIncremental(FGeneratio
 {
 	if (ReferenceFromKeepForIncremental)
 	{
-		UE_LOG(LogCookGenerationHelper, Verbose, TEXT("%s: ClearKeepForIncremental for platform %s."),
+		UE_LOGF(LogCookGenerationHelper, Verbose, "%ls: ClearKeepForIncremental for platform %ls.",
 			*WriteToString<256>(GenerationHelper.GetOwner().GetPackageName()), *TargetPlatform->PlatformName());
 		ReferenceFromKeepForIncremental.SafeRelease();
 	}
@@ -968,7 +997,7 @@ inline void FGenerationHelper::SetKeepForQueueResults()
 {
 	if (!ReferenceFromKeepForQueueResults)
 	{
-		UE_LOG(LogCookGenerationHelper, Verbose, TEXT("%s: SetKeepForQueueResults."),
+		UE_LOGF(LogCookGenerationHelper, Verbose, "%ls: SetKeepForQueueResults.",
 			*WriteToString<256>(GetOwner().GetPackageName()));
 
 		ReferenceFromKeepForQueueResults = this;
@@ -979,7 +1008,7 @@ inline void FGenerationHelper::ClearKeepForQueueResults()
 {
 	if (ReferenceFromKeepForQueueResults)
 	{
-		UE_LOG(LogCookGenerationHelper, Verbose, TEXT("%s: ClearKeepForQueueResults."),
+		UE_LOGF(LogCookGenerationHelper, Verbose, "%ls: ClearKeepForQueueResults.",
 			*WriteToString<256>(GetOwner().GetPackageName()));
 
 		ReferenceFromKeepForQueueResults.SafeRelease();
@@ -996,7 +1025,7 @@ inline void FGenerationHelper::FPlatformData::SetKeepForGeneratorSave(FGeneratio
 {
 	if (!ReferenceFromKeepForGeneratorSave)
 	{
-		UE_LOG(LogCookGenerationHelper, Verbose, TEXT("%s: SetKeepForGeneratorSave for platform %s."),
+		UE_LOGF(LogCookGenerationHelper, Verbose, "%ls: SetKeepForGeneratorSave for platform %ls.",
 			*WriteToString<256>(GenerationHelper.GetOwner().GetPackageName()), *TargetPlatform->PlatformName());
 		ReferenceFromKeepForGeneratorSave = &GenerationHelper;
 	}
@@ -1020,7 +1049,7 @@ inline void FGenerationHelper::FPlatformData::ClearKeepForGeneratorSave(FGenerat
 {
 	if (ReferenceFromKeepForGeneratorSave)
 	{
-		UE_LOG(LogCookGenerationHelper, Verbose, TEXT("%s: ClearKeepForGeneratorSave for platform %s."),
+		UE_LOGF(LogCookGenerationHelper, Verbose, "%ls: ClearKeepForGeneratorSave for platform %ls.",
 			*WriteToString<256>(GenerationHelper.GetOwner().GetPackageName()), *TargetPlatform->PlatformName());
 		ReferenceFromKeepForGeneratorSave.SafeRelease();
 	}
@@ -1043,7 +1072,7 @@ inline void FGenerationHelper::SetKeepForAllSavedOrGC()
 {
 	if (!bKeepForAllSavedOrGC)
 	{
-		UE_LOG(LogCookGenerationHelper, Verbose, TEXT("%s: SetKeepForAllSavedOrGC."),
+		UE_LOGF(LogCookGenerationHelper, Verbose, "%ls: SetKeepForAllSavedOrGC.",
 			*WriteToString<256>(GetOwner().GetPackageName()));
 
 		ReferenceFromKeepForAllSavedOrGC = this;
@@ -1060,7 +1089,7 @@ inline void FGenerationHelper::ClearKeepForAllSavedOrGC()
 {
 	if (bKeepForAllSavedOrGC)
 	{
-		UE_LOG(LogCookGenerationHelper, Verbose, TEXT("%s: ClearKeepForAllSavedOrGC."),
+		UE_LOGF(LogCookGenerationHelper, Verbose, "%ls: ClearKeepForAllSavedOrGC.",
 			*WriteToString<256>(GetOwner().GetPackageName()));
 
 		bKeepForAllSavedOrGC = false;
@@ -1080,7 +1109,7 @@ inline void FGenerationHelper::SetKeepForCompletedAllSavesMessage()
 {
 	if (!bKeepForCompletedAllSavesMessage)
 	{
-		UE_LOG(LogCookGenerationHelper, Verbose, TEXT("%s: SetKeepForCompletedAllSavesMessage."),
+		UE_LOGF(LogCookGenerationHelper, Verbose, "%ls: SetKeepForCompletedAllSavesMessage.",
 			*WriteToString<256>(GetOwner().GetPackageName()));
 
 		ReferenceFromKeepForAllSavedOrGC = this;
@@ -1097,7 +1126,7 @@ inline void FGenerationHelper::ClearKeepForCompletedAllSavesMessage()
 {
 	if (bKeepForCompletedAllSavesMessage)
 	{
-		UE_LOG(LogCookGenerationHelper, Verbose, TEXT("%s: ClearKeepForCompletedAllSavesMessage."),
+		UE_LOGF(LogCookGenerationHelper, Verbose, "%ls: ClearKeepForCompletedAllSavesMessage.",
 			*WriteToString<256>(GetOwner().GetPackageName()));
 
 		bKeepForCompletedAllSavesMessage = false;

@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-import { Stack, FontIcon, IComboBoxOption, IContextualMenuItem, IContextualMenuProps, Text, Spinner, SpinnerSize, Label, DefaultButton, ITag, TagPicker, IPickerItemProps, PrimaryButton, Modal, IconButton } from "@fluentui/react";
+import { Stack, FontIcon, IComboBoxOption, IContextualMenuItem, IContextualMenuProps, Text, Spinner, SpinnerSize, Label, DefaultButton, ITag, TagPicker, IPickerItemProps, PrimaryButton, Modal, IconButton, TooltipHost, DirectionalHint, PivotItem, Pivot } from "@fluentui/react";
 import { Breadcrumbs } from "horde/components/Breadcrumbs";
 import { TopNav } from "horde/components/TopNav";
 import { getHordeStyling } from "horde/styles/Styles";
@@ -10,12 +10,14 @@ import React, { useEffect, useState, useCallback, useMemo } from "react";
 import { projectStore } from 'horde/backend/ProjectStore';
 import { TestDataHandler, TestDataVersionRegistrar, TestSessionDetails } from "./testData";
 import { TestSummary } from "./testAutomationSummary";
-import { getStreamOptions, getTestSessionStatusColor, MultiOptionChooser, SessionStatusBar } from "./testAutomationCommon";
+import { getStatusColors, getStreamOptions, getTestSessionStatusColor, MultiOptionChooser, SessionStatusBar, tagColors, testViewIcons, TestViewType } from "./testAutomationCommon";
 import { TestPhasesView } from "./testAutomationPhaseView";
 import { JobStepTestDataItem } from "./api";
 
 import { TestDataV2 } from "./testDataV2Fetcher";
-import dashboard from "horde/backend/Dashboard";
+import dashboard, { StatusColor } from "horde/backend/Dashboard";
+import { TestAutomationHealth } from "./testAutomationHealth";
+import { TestPhasesGridView } from "./testAutomationPhaseGridView";
 
 const handler = new TestDataHandler();
 
@@ -33,7 +35,7 @@ const StreamChooser: React.FC = observer(() => {
     
     return <Stack style={{ paddingTop: 12, paddingBottom: 4 }} horizontal>
             <Label style={{ paddingTop: 5, paddingRight: 5 }}>Stream</Label>
-            <DefaultButton style={{ width: 270, textAlign: "left", height: 30 }} menuProps={menuProps} text={stream ? projectStore.streamById(stream)?.fullname ?? stream : "Select"} />
+            <DefaultButton style={{ width: 270, textAlign: "left", height: 30 }} menuProps={menuProps} text={stream ? projectStore.streamById(stream)?.fullname ?? stream : "Select a stream first"} />
         </Stack>   
 });
 
@@ -45,18 +47,20 @@ const onRenderSuggestionsItem = (item: ITag) => {
 
 const onRenderItem = (props: IPickerItemProps<ITag>) => {
     const item = props.item;
+    const isTag = item.name.startsWith("#");
     return <Stack style={{ marginTop: 2, marginLeft: 3 }} key={`picker_item_${item.name}`}>
-        <PrimaryButton
-            iconProps={{ iconName: "Cancel", styles: { root: { fontSize: 12, margin: 0, padding: 0 } } }}
-            styles={{label: { textOverflow: 'ellipsis', overflow: 'hidden', whiteSpace: 'nowrap', minWidth: 0, maxWidth: 150, margin: 0, paddingLeft: 3 }}}
-            style={{ padding: 2, paddingLeft: 5, paddingRight: 5, fontSize: 12, height: "unset"}}
-            text={item.name}
-            title={item.name}
-            onClick={props.onRemoveItem} />
-    </Stack>;
+                <PrimaryButton
+                    iconProps={{ iconName: "Cancel", styles: { root: { fontSize: 12, margin: 0, padding: 0 } } }}
+                    styles={{label: { textOverflow: 'ellipsis', overflow: 'hidden', whiteSpace: 'nowrap', minWidth: 0, maxWidth: 150, margin: 0, paddingLeft: 3 }}}
+                    style={{ padding: 2, paddingLeft: 5, paddingRight: 5, fontSize: 12, height: "unset", backgroundColor: isTag ? tagColors.getTagColor(getTextFromTag(item)) : undefined }}
+                    text={item.name}
+                    title={item.name}
+                    onClick={props.onRemoveItem} />
+            </Stack>;
 }
 
 const getTextFromTag = (item: ITag) => item.name;
+const getTagNameFromTag = (item: ITag) => item.name.substring(1);
 
 const TestChooser: React.FC = observer(() => {
     
@@ -75,19 +79,16 @@ const TestChooser: React.FC = observer(() => {
         }
     }, [handler.searchUpdated]);
 
-    const testTags: ITag[] = streamTests.map(t => ({key: `@${t.toLowerCase()}`, name: `@${t}`}));
+    const testNames: ITag[] = streamTests.map(t => ({key: `@${t.toLowerCase()}`, name: `@${t}`}));
     const filterSelectedTests = useCallback((filterText: string, _: ITag[]): ITag[] => {
+        filterText = filterText.trim();
         if (filterText.length < 2) return [];
         const lowerText = filterText.toLowerCase();
-        const closestTags = testTags.values().filter((tag) => (tag.key as string).indexOf(lowerText) >= 0).take(10).toArray();
-        const isTagExist = closestTags.find((tag) => tag.key === lowerText);
-        if (!isTagExist) closestTags.splice(0, 0, {key: lowerText, name: filterText});
-        return closestTags;
+        const closestNames = testNames.values().filter((tag) => (tag.key as string).indexOf(lowerText) >= 0).take(10).toArray();
+        const isTagExist = closestNames.find((tag) => tag.key === lowerText);
+        if (!isTagExist) closestNames.splice(0, 0, {key: lowerText, name: filterText});
+        return closestNames;
     }, [handler.queryLoading, handler.searchUpdated]);
-
-    if (!streamTests.length) {
-        return null;
-    }
 
     const selectedItems: ITag[] = testsSelection.keys().toArray().map((key) => ({key: key.toLowerCase(), name: key} as ITag));
 
@@ -95,6 +96,7 @@ const TestChooser: React.FC = observer(() => {
             <Label style={{ paddingTop: 5, paddingRight: 5 }}>Tests</Label>
             <Stack tokens={{ childrenGap: 6 }} style={{ paddingLeft: 12 }} grow>
                 <TagPicker
+                    disabled={!streamTests.length}
                     styles={{ input: { height: 28, width: 40 }, itemsWrapper: { marginRight: 3, marginBottom: 2 } }}
                     onRenderItem={onRenderItem}
                     onRenderSuggestionsItem={onRenderSuggestionsItem}
@@ -118,88 +120,172 @@ const TestChooser: React.FC = observer(() => {
         </Stack>
 });
 
+const TagChooser: React.FC = observer(() => {
+    
+    handler.subscribeToFilter();
+    handler.subscribeToSearch();
+
+    const ctags: Set<string> = new Set<string>(handler.filterState.tags ?? []);
+    const streamTags = handler.allStreamTestTags;
+
+    const [tagsSelection, setTagsSelection] = useState<Set<string>>(ctags);
+
+    useEffect(() => {
+        // keep input selection in sync
+        if (tagsSelection.size !== ctags.size || tagsSelection.keys().some(s => !ctags.has(s))) {
+            setTagsSelection(ctags);
+        }
+    }, [handler.searchUpdated]);
+
+    const testTags: ITag[] = streamTags.map(t => ({key: t.toLowerCase(), name: `#${t}`}));
+    const filterSelectedTags = useCallback((filterText: string, _: ITag[]): ITag[] => {
+        filterText = filterText.trim();
+        if (filterText.startsWith("#")) filterText = filterText.substring(1);
+        if (filterText.length < 2) return [];
+        const lowerText = filterText.toLowerCase();
+        const closestTags = testTags.values().filter((tag) => (tag.key as string).indexOf(lowerText) >= 0).take(10).toArray();
+        return closestTags;
+    }, [handler.queryLoading, handler.searchUpdated]);
+
+    const selectedItems: ITag[] = tagsSelection.keys().toArray().map((key) => ({key: key.toLowerCase(), name: `#${key}`} as ITag));
+
+    return <Stack style={{ paddingTop: 12, paddingBottom: 4 }} horizontal>
+            <Label style={{ paddingTop: 5, paddingRight: 5 }}>Tags</Label>
+            <Stack tokens={{ childrenGap: 6 }} style={{ paddingLeft: 12 }} grow>
+                <TagPicker
+                    disabled={!handler.stream}
+                    styles={{ input: { height: 28, width: 40 }, itemsWrapper: { marginRight: 3, marginBottom: 2 } }}
+                    onRenderItem={onRenderItem}
+                    onRenderSuggestionsItem={onRenderSuggestionsItem}
+                    removeButtonAriaLabel="Remove"
+                    selectionAriaLabel="Selected tags"
+                    selectedItems={selectedItems}
+                    onResolveSuggestions={filterSelectedTags}
+                    getTextFromItem={getTagNameFromTag}
+                    onChange={(tags) => {
+                        if (!!tags) {
+                            const keys = tags!.map(getTagNameFromTag);
+                            keys.forEach((key) => handler.addTag(key));
+                            tagsSelection.difference(new Set(keys)).values().forEach(key => handler.removeTag(key));
+                        } else {
+                            tagsSelection.values().forEach(key => handler.removeTag(key));
+                        }
+                        setTagsSelection(new Set(handler.filterState.tags ?? []));
+                    }}
+                />                
+            </Stack>
+        </Stack>
+});
+
+enum MetaType {
+    Session = "Session",
+    Test = "Test",
+}
+
 const MetaKeyChooser: React.FC<{ onUpdateKey: (key: string) => void }> = observer(({ onUpdateKey }) => {
 
     handler.subscribeToFilter();
     handler.subscribeToSearch();
 
-   const cmetakeys: Set<string> = new Set(handler.filterState.metadata?.keys() ?? []);
-   const streamMetadataKeys = handler.allStreamMetadataKeys;
+    const cmetakeys: Set<string> = new Set(handler.filterState.metadata?.keys() ?? []);
+    const streamMetadataKeys = handler.allStreamMetadataKeys;
 
-   if (!streamMetadataKeys.length) {
-        return null;
-   }
+    const ctestmetakeys: Set<string> = new Set(handler.filterState.testmeta?.keys() ?? []);
+    const streamTestMetaKeys = handler.allStreamTestMetaKeys;
 
-   const options: IContextualMenuItem[] = [];
-   streamMetadataKeys.forEach(a => {
+    const options: IContextualMenuItem[] = [];
+    streamMetadataKeys.forEach(a => {
         if (cmetakeys.has(a)) {
             return;
         }
         options.push({
-            key: `metakey_${a}`, text: a, onClick: () => {
+            key: `metakey_${a}`, text: a, data: MetaType.Session, onClick: () => {
                 onUpdateKey(a);
             }
         });
-   });
+    });
+    streamTestMetaKeys.forEach(a => {
+        if (ctestmetakeys.has(a)) {
+            return;
+        }
+        options.push({
+            key: `tmetakey_${a}`, text: a.charAt(0).toUpperCase()+a.slice(1), data: MetaType.Test, onClick: () => {
+                onUpdateKey(a);
+            }
+        });
+    });
+    options.sort((a, b) => a.text!.localeCompare(b.text!));
 
-   const menuProps: IContextualMenuProps = {
+    const menuProps: IContextualMenuProps = {
         shouldFocusOnMount: true,
         subMenuHoverDelay: 0,
         items: options,
-   };
+    };
 
-   return <Stack style={{ paddingTop: 12, paddingBottom: 4 }} horizontal>
-            <Label style={{ paddingTop: 5, paddingRight: 5, whiteSpace: 'nowrap' }}>Filter by</Label>
-            <DefaultButton style={{width: 270, textAlign: "left", height: 30 }} menuProps={menuProps} text="Metadata" />
-        </Stack>   
+    return <Stack style={{ paddingTop: 12, paddingBottom: 4 }} horizontal horizontalAlign="end" title="add a meta filter">
+                <Stack style={{ padding: 5, fontSize: 18, cursor: "default" }} verticalAlign="center"><FontIcon iconName="AddTo" /></Stack>
+                <DefaultButton style={{width: 150, textAlign: "left", height: 30 }} menuProps={menuProps} text="More filters" disabled={!streamMetadataKeys.length}/>
+            </Stack>   
 });
 
 const MetaValueChooser: React.FC<{ metakey: string, onRemove: (key: string) => void }> = observer(({ metakey, onRemove }) => {
 
     handler.subscribeToFilter();
+    handler.subscribeToSearch();
 
-   const cmetavalues: Set<string> = new Set(handler.filterState.metadata?.get(metakey) ?? []);
-   const metavalues = handler.getAllStreamMetadataValues(metakey);
+    const metaType = handler.allStreamTestMetaKeys.includes(metakey)? MetaType.Test : MetaType.Session;
+    const state = metaType === MetaType.Test? handler.filterState.testmeta : handler.filterState.metadata;
 
-   if (!metavalues.length) {
-        return null;
-   }
+    const cmetavalues: Set<string> = new Set(state?.get(metakey) ?? []);
+    const metavalues = metaType === MetaType.Test? handler.getAllStreamTestMetaValues(metakey) : handler.getAllStreamMetadataValues(metakey);
 
-   const options: IComboBoxOption[] = metavalues.map(t => { return { key: t, text: t } });
+    const addMeta = metaType === MetaType.Test? (key: string, value: string) => handler.addTestMeta(key, value) : (key: string, value: string) => handler.addMetadata(key,value);
+    const removeMeta = metaType === MetaType.Test? (key: string, value?: string) => handler.removeTestMeta(key, value) : (key: string, value: string) => handler.removeMetadata(key, value);
 
-   return <Stack style={{ paddingTop: 12, paddingBottom: 4, }} horizontal>
-            <Label style={{ paddingTop: 5, paddingRight: 5 }}>{metakey}</Label>
-            <Stack style={{ padding: 1, width: 270 }}>
-                <MultiOptionChooser style={{height: 28}} options={options} initialSelection={cmetavalues.keys().toArray()}
-                updateKeys={(keys) => {
-                    metavalues.forEach(t => {
-                    const selected = keys.includes(t);
-                    if (!selected && cmetavalues.has(t)) {
-                        handler.removeMetadata(metakey, t);
-                    }
-                    else if (selected && !cmetavalues.has(t)) {
-                        handler.addMetadata(metakey, t);
-                    }
-                    });
-                }} />
+    let options: IComboBoxOption[] = !!metavalues.length ? metavalues.map(t => { return { key: t, text: t } }) : cmetavalues.keys().toArray().map(t => { return { key: t, text: `! ${t}` } });
+    const diffmetavalues = cmetavalues.difference(new Set(metavalues));
+    if (!!metavalues.length && diffmetavalues.size > 0) {
+        options = options.concat(diffmetavalues.keys().toArray().map(t => { return {key: t , text: `! ${t}`} })).sort((a, b) => (a.key as string).localeCompare(b.key as string));
+    }
+    const noMatch = !metavalues.length || (cmetavalues.size > 0 && diffmetavalues.size === cmetavalues.size);
+
+    return <TooltipHost
+            content={noMatch ? "meta key or value(s) missing in this stream" : undefined}
+            directionalHint={DirectionalHint.rightCenter}>
+                <Stack style={{ paddingTop: 12, paddingBottom: 4 }} horizontal>
+                <Label style={{ paddingTop: 5, paddingRight: 5 }}>{metakey.charAt(0).toUpperCase()+metakey.slice(1)}</Label>
+                <Stack style={{ width: 270, borderWidth: 1, borderStyle: "solid", borderColor: noMatch ? getStatusColors().get(StatusColor.Failure) : "transparent" }}>
+                    <MultiOptionChooser style={{height: 28}} options={options} initialSelection={cmetavalues.keys().toArray()} disabled={!metavalues.length}
+                        updateKeys={(keys) => {
+                            keys.forEach(t => {
+                                if (!cmetavalues.has(t)) addMeta(metakey, t);
+                            });
+                            cmetavalues.forEach(t => {
+                                if (!keys.includes(t)) removeMeta(metakey, t);
+                            });
+                        }} />
+                </Stack>
+                <DefaultButton style={{ minWidth: 0, fontSize: 11, padding: 5, height: 30 }} title="remove filter"
+                        onClick={() => {
+                            if (state?.keys().some((key) => key === metakey)) {
+                                removeMeta(metakey);
+                            }
+                            onRemove(metakey);
+                        }}>
+                    <FontIcon iconName="CalculatorMultiply" />
+                </DefaultButton>
             </Stack>
-            <DefaultButton style={{ minWidth: 0, fontSize: 11, padding: 5, height: 30 }} title="remove filter"
-                    onClick={() => {
-                        if (handler.filterState?.metadata?.keys().some((key) => key === metakey)) {
-                            handler.removeMetadata(metakey);
-                        }
-                        onRemove(metakey);
-                    }}>
-                <FontIcon iconName="CalculatorMultiply" />
-            </DefaultButton>
-        </Stack>
+        </TooltipHost>
 });
-
 
 const TestAutomationSidebarLeft: React.FC = observer(() => {
 
     handler.subscribeToFilter();
-    const filterMetaKeys = handler.filterState.metadata?.keys().toArray().sort((a, b) => a.localeCompare(b)) ?? [];
+    let filterMetaKeys = handler.filterState.metadata?.keys().toArray() ?? [];
+    filterMetaKeys = filterMetaKeys.concat(handler.filterState.testmeta?.keys().toArray() ?? []);
+    filterMetaKeys.sort((a, b) => a.localeCompare(b));
+
+    const view = (handler.getSearchParam("view") as string | undefined) ?? TestViewType.Summary;
 
     const [metaKeys, setMetaKeys] = useState<string[]>(filterMetaKeys);
     const { hordeClasses } = getHordeStyling();
@@ -221,29 +307,41 @@ const TestAutomationSidebarLeft: React.FC = observer(() => {
         }
     }, [handler.searchUpdated]);
 
-   return <Stack style={{ width: 300, paddingRight: 18 }}>
-            <Stack className={hordeClasses.modal}>
-                <Stack key="chooser_stream">
-                    <StreamChooser />
-                </Stack>
-                <Stack key="chooser_test">
-                    <TestChooser />
-                </Stack>
-                {!!metaKeys.length && metaKeys.map((key) => <Stack key={`chooser_meta_${key}`}><MetaValueChooser metakey={key} onRemove={updateMetaKey} /></Stack>)}
-                <Stack>
-                    <MetaKeyChooser key="chooser_meta" onUpdateKey={updateMetaKey} />
-                </Stack>
-            </Stack>
+   return <Stack style={{ width: 300, paddingRight: 18 }} className={hordeClasses.modal}>
+            <Pivot selectedKey={view} onLinkClick={(item) => {handler.setSearchParam("view", item?.props?.itemKey ?? TestViewType.Summary)}}>
+                <PivotItem headerText="Latest Status" itemKey={TestViewType.Summary} itemIcon={testViewIcons.get(TestViewType.Summary)}>
+                    <Stack key="chooser_stream">
+                        <StreamChooser />
+                    </Stack>
+                    <Stack key="chooser_test">
+                        <TestChooser />
+                    </Stack>
+                    <Stack key="chooser_tag">
+                        <TagChooser />
+                    </Stack>
+                    {!!metaKeys.length && metaKeys.map((key) => <Stack key={`chooser_meta_${key}`}><MetaValueChooser metakey={key} onRemove={updateMetaKey} /></Stack>)}
+                    <Stack>
+                        <MetaKeyChooser key="chooser_meta" onUpdateKey={updateMetaKey} />
+                    </Stack>
+                </PivotItem>
+                <PivotItem headerText="Health" itemKey={TestViewType.Health} itemIcon={testViewIcons.get(TestViewType.Health)}>
+                    <Stack key="chooser_stream">
+                        <StreamChooser />
+                    </Stack>
+                    <Stack key="chooser_test">
+                        <TestChooser />
+                    </Stack>
+                    <Stack key="chooser_tag">
+                        <TagChooser />
+                    </Stack>
+                    {!!metaKeys.length && metaKeys.map((key) => <Stack key={`chooser_meta_${key}`}><MetaValueChooser metakey={key} onRemove={updateMetaKey} /></Stack>)}
+                    <Stack>
+                        <MetaKeyChooser key="chooser_meta" onUpdateKey={updateMetaKey} />
+                    </Stack>
+                </PivotItem>
+            </Pivot>
         </Stack>
 });
-
-const TestAutomationSummary: React.FC = () => {
-
-    return <Stack tokens={{ childrenGap: 24 }}>
-                <TestSummary handler={handler} />
-                {/** Additional or alternate view could be implemented here */}
-            </Stack>
-}
 
 const TestAutomationPanel: React.FC = observer(() => {
 
@@ -261,6 +359,7 @@ const TestAutomationPanel: React.FC = observer(() => {
     }
 
     const status = handler.filteredTests;
+    const view = handler.getSearchParam("view") as string | undefined ?? "0";
 
     return <Stack grow>
                 { !status.length &&
@@ -268,8 +367,11 @@ const TestAutomationPanel: React.FC = observer(() => {
                         <Text style={{ fontSize: 24 }}>No Results</Text>
                     </Stack>
                 }
-                { !!status.length &&
-                    <TestAutomationSummary />
+                { !!status.length && view === "0" &&
+                    <TestSummary handler={handler} />
+                }
+                { !!status.length && view === "1" &&
+                    <TestAutomationHealth handler={handler} />
                 }
             </Stack>
 
@@ -352,11 +454,13 @@ const JobStepTestsSelectionModal: React.FC<{ jobId: string, stepId: string }> = 
 }
 
 export const TestAutomationView: React.FC = () => {
+   const navigate = useNavigate();
 
     const [searchParams, setSearchParams] = useSearchParams();
     const [initialized, setInitialized] = useState(false);
 
     const testDataId = searchParams.get('session');
+    const testId = searchParams.get('grid');
     const jobId = searchParams.get('job');
     const stepId = searchParams.get('step');
 
@@ -372,28 +476,54 @@ export const TestAutomationView: React.FC = () => {
         initialized && handler.syncSearchParam(searchParams.toString());
     }, [searchParams]);
 
+    useEffect(() => {
+        const allTags = handler.allStreamTestTags;
+        tagColors.setTagColors(allTags);
+    }, [handler.stream]);
+
     const { hordeClasses, modeColors } = getHordeStyling();
+
+    const testAutomationHubDocs = "/docs/Config/TestAutomationHub.md";
 
     return <Stack className={hordeClasses.horde} key="key_test_automation_hub">
                 <TopNav />
                 <Breadcrumbs items={[{ text: 'Test Automation Hub' }]} />
-                <Stack grow style={{ padding: 12, backgroundColor: modeColors.background, height: 'calc(100vh - 148px)', overflow: 'auto' } } horizontalAlign='center'>
+                <Stack grow style={{ padding: 12, backgroundColor: modeColors.background, height: 'calc(100vh - 136px)', overflow: 'auto'} } horizontalAlign='center'>
                     {initialized && !!jobId && !!stepId &&
                         <JobStepTestsSelectionModal jobId={jobId} stepId={stepId} />
                     }
                     {initialized && !!testDataId &&
-                        <TestPhasesView testDataId={testDataId!} handler={handler}
+                        <TestPhasesView testDataId={testDataId} handler={handler}
                             onDismiss={() => {
                                 handler.removeSearchParam('session');
                                 handler.removeSearchParam('phase');
                             }} />
                     }
-                    {initialized && !testDataId && !!handler.availableStreams.length &&
+                    {initialized && !!handler.stream && !!testId && !testDataId &&
+                        <TestPhasesGridView testId={testId} handler={handler}
+                            onDismiss={() => {
+                                handler.removeSearchParam('grid');
+                                handler.removeSearchParam('metagrid');
+                                handler.removeSearchParam('gridfilter');
+                            }} />
+                    }
+                    {initialized && !testDataId && !testId  && !!handler.availableStreams.length &&
                         <Stack horizontal grow>
                             <TestAutomationSidebarLeft/>
-                            <Stack style={{ minWidth: 1024 }}>
+                            <Stack style={{ width: 'calc(100vw - 350px)', height: 'calc(100vh - 162px)', overflow: 'auto' }} grow>
                                 <TestAutomationPanel/>
                             </Stack>
+                        </Stack>
+                    }
+                    {initialized && handler.loaded && !testDataId && !testId && !handler.availableStreams.length &&
+                        <Stack horizontal style={{ width: 1440, paddingTop: 30 }} tokens={{ childrenGap: 6 }} horizontalAlign="center">
+                            <Text variant="mediumPlus">No test metadata found, for more information please see</Text>
+                            <a href={testAutomationHubDocs} style={{ fontSize: "18px", "cursor": "pointer" }}
+                                onClick={(ev) => {
+                                    ev.preventDefault();
+                                    ev.stopPropagation();
+                                    navigate(testAutomationHubDocs);
+                                }}> test automation hub documentation.</a>
                         </Stack>
                     }
                 </Stack>

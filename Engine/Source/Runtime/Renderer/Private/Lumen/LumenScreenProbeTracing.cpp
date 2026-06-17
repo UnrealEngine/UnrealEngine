@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 	
 #include "LumenScreenProbeGather.h"
-#include "RendererPrivate.h"
 #include "ScenePrivate.h"
 #include "SceneUtils.h"
 #include "PipelineStateCache.h"
@@ -30,7 +29,7 @@ int32 GLumenScreenProbeGatherHierarchicalScreenTraces = 1;
 FAutoConsoleVariableRef GVarLumenScreenProbeGatherHierarchicalScreenTraces(
 	TEXT("r.Lumen.ScreenProbeGather.ScreenTraces.HZBTraversal"),
 	GLumenScreenProbeGatherHierarchicalScreenTraces,
-	TEXT("Whether to use HZB tracing for SSGI instead of fixed step count intersection.  HZB tracing is much more accurate, in particular not missing thin features, but is about ~3x slower."),
+	TEXT("Whether to use HZB tracing for SSGI instead of fixed step count intersection.  HZB tracing is much more accurate, in particular not missing thin features, but is slower."),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
@@ -50,10 +49,17 @@ FAutoConsoleVariableRef GVarLumenScreenProbeGatherHierarchicalScreenTracesSkipFo
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
-static TAutoConsoleVariable<int32> GVarLumenScreenProbeGatherHierarchicalScreenTracesSkipHairHits(
+static TAutoConsoleVariable<bool> GVarLumenScreenProbeGatherHierarchicalScreenTracesSkipHairHits(
 	TEXT("r.Lumen.ScreenProbeGather.ScreenTraces.HZBTraversal.SkipHairHits"),
-	0,
-	TEXT("Whether to allow screen traces to hit hair shading models.  Can be used to work around aliasing from high frequency hair cards geometry."),
+	false,
+	TEXT("Whether to allow screen traces to hit hair shading model.  Can be used to work around aliasing from high frequency hair cards geometry."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<bool> GVarLumenScreenProbeGatherHierarchicalScreenTracesSkipUnlitHits(
+	TEXT("r.Lumen.ScreenProbeGather.ScreenTraces.HZBTraversal.SkipUnlitHits"),
+	false,
+	TEXT("Whether to allow screen traces to hit unlit shading model. Can be used to work around strong emissives causing noise."),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
@@ -129,9 +135,12 @@ FAutoConsoleVariableRef CVarLumenScreenProbeGatherScreenTraceMinimumOccupancy(
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
-bool SupportsHairScreenTraces()
+namespace LumenScreenProbeGather
 {
-	return GVarLumenScreenProbeGatherHierarchicalScreenTracesSkipHairHits.GetValueOnRenderThread() == 0;
+	bool SupportsHairScreenTraces()
+	{
+		return !GVarLumenScreenProbeGatherHierarchicalScreenTracesSkipHairHits.GetValueOnRenderThread();
+	}
 }
 
 class FClearTracesCS : public FGlobalShader
@@ -176,6 +185,7 @@ class FScreenProbeTraceScreenTexturesCS : public FGlobalShader
 		SHADER_PARAMETER(uint32, MinimumTracingThreadOccupancy)
 		SHADER_PARAMETER(uint32, SkipFoliageHits)
 		SHADER_PARAMETER(uint32, SkipHairHits)
+		SHADER_PARAMETER(uint32, SkipUnlitHits)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FScreenProbeParameters, ScreenProbeParameters)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenIndirectTracingParameters, IndirectTracingParameters)
 		SHADER_PARAMETER_STRUCT_INCLUDE(LumenRadianceCache::FRadianceCacheInterpolationParameters, RadianceCacheParameters)
@@ -288,6 +298,18 @@ class FScreenProbeCompactTracesCS : public FGlobalShader
 		return DoesPlatformSupportLumenGI(Parameters.Platform);
 	}
 
+	static EShaderPermutationPrecacheRequest ShouldPrecachePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		FPermutationDomain PermutationVector(Parameters.PermutationId);
+		if (PermutationVector.Get<FWaveOps>() &&
+			((GRHIGlobals.MinimumWaveSize > 32) || (GRHIGlobals.MaximumWaveSize < 32)))
+		{
+			return EShaderPermutationPrecacheRequest::NotUsed;
+		}
+
+		return EShaderPermutationPrecacheRequest::Precached;
+	}
+
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
 		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
@@ -365,7 +387,7 @@ class FScreenProbeTraceMeshSDFsCS : public FGlobalShader
 			return false;
 		}
 
-		return DoesPlatformSupportLumenGI(Parameters.Platform);
+		return DoesPlatformSupportLumenGI(Parameters.Platform) && ShouldCompileDistanceFieldShaders(Parameters.Platform);
 	}
 
 	static EShaderPermutationPrecacheRequest ShouldPrecachePermutation(const FGlobalShaderPermutationParameters& Parameters)
@@ -436,6 +458,12 @@ class FScreenProbeTraceVoxelsCS : public FGlobalShader
 		FPermutationDomain PermutationVector(Parameters.PermutationId);
 
 		if (RemapPermutation(PermutationVector) != PermutationVector)
+		{
+			return false;
+		}
+
+		// Can't disable entire FScreenProbeTraceVoxelsCS as it's used for compositing radiance cache and sky in HWRT mode
+		if (PermutationVector.Get<FTraceVoxels>() && !ShouldCompileDistanceFieldShaders(Parameters.Platform))
 		{
 			return false;
 		}
@@ -697,7 +725,9 @@ void TraceScreenProbes(
 		{
 			FScreenProbeTraceScreenTexturesCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FScreenProbeTraceScreenTexturesCS::FParameters>();
 
-			PassParameters->HZBScreenTraceParameters = SetupHZBScreenTraceParameters(GraphBuilder, View, SceneTextures);
+			const bool bHZBTraversal = GLumenScreenProbeGatherHierarchicalScreenTraces != 0;
+
+			PassParameters->HZBScreenTraceParameters = SetupHZBScreenTraceParameters(GraphBuilder, View, SceneTextures, bHZBTraversal ? EHZBType::ClosestHZB : EHZBType::FurthestHZB);
 			PassParameters->TracingParameters = TracingParameters;
 			PassParameters->SceneTextures = SceneTextureParameters;
 
@@ -714,7 +744,8 @@ void TraceScreenProbes(
 			PassParameters->NumThicknessStepsToDetermineCertainty = GLumenScreenProbeGatherHierarchicalScreenTracesSkipFoliageHits ? 0 : GLumenScreenProbeGatherNumThicknessStepsToDetermineCertainty;
 			PassParameters->MinimumTracingThreadOccupancy = GLumenScreenProbeGatherScreenTracesMinimumOccupancy;
 			PassParameters->SkipFoliageHits = GLumenScreenProbeGatherHierarchicalScreenTracesSkipFoliageHits;
-			PassParameters->SkipHairHits = !SupportsHairScreenTraces();
+			PassParameters->SkipHairHits = GVarLumenScreenProbeGatherHierarchicalScreenTracesSkipHairHits.GetValueOnRenderThread() ? 1 : 0;
+			PassParameters->SkipUnlitHits = GVarLumenScreenProbeGatherHierarchicalScreenTracesSkipUnlitHits.GetValueOnRenderThread() ? 1 : 0;
 			PassParameters->BiasForTracesFromHairPixels = CVarLumenScreenProbeGatherScreenTracesHairBias.GetValueOnRenderThread();
 			PassParameters->ScreenProbeGatherStateFrameIndex = LumenScreenProbeGather::GetStateFrameIndex(View.ViewState);
 
@@ -733,8 +764,6 @@ void TraceScreenProbes(
 				&& GRHIMinimumWaveSize <= 32
 				&& GRHIMaximumWaveSize >= 32
 				&& RHISupportsWaveOperations(View.GetShaderPlatform());
-
-			const bool bHZBTraversal = GLumenScreenProbeGatherHierarchicalScreenTraces != 0;
 
 			FScreenProbeTraceScreenTexturesCS::FPermutationDomain PermutationVector;
 			PermutationVector.Set< FScreenProbeTraceScreenTexturesCS::FRadianceCache >(LumenScreenProbeGather::UseRadianceCache());
@@ -886,7 +915,7 @@ void TraceScreenProbes(
 
 		FComputeShaderUtils::AddPass(
 			GraphBuilder,
-			RDG_EVENT_NAME("%s%s", bUseHardwareRayTracing ? TEXT("RadianceCacheInterpolate") : TEXT("TraceVoxels"), bNeedTraceHairVoxel ? TEXT(" and HairStrands") : TEXT("")),
+			bNeedTraceHairVoxel ? RDG_EVENT_NAME("TraceGlobalSDFAndApplyRadianceCache and HairStrands") : RDG_EVENT_NAME("TraceGlobalSDFAndApplyRadianceCache"),
 			ComputePassFlags,
 			ComputeShader,
 			PassParameters,

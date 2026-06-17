@@ -122,7 +122,7 @@ public:
 protected:
 
 	/** Hidden destructor. */
-	virtual ~FMfMediaReadState() { }
+	virtual ~FMfMediaReadState() = default;
 
 private:
 

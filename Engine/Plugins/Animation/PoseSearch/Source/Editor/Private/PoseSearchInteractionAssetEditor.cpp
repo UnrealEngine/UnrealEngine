@@ -4,17 +4,19 @@
 #include "Animation/DebugSkelMeshComponent.h"
 #include "AnimPreviewInstance.h"
 #include "AssetEditorModeManager.h"
-#include "PoseSearch/PoseSearchInteractionAsset.h"
-#include "PoseSearchEditor.h"
 #include "Components/StaticMeshComponent.h"
-#include "Framework/Application/SlateApplication.h"
 #include "EngineUtils.h"
+#include "Framework/Application/SlateApplication.h"
 #include "GameFramework/WorldSettings.h"
 #include "Modules/ModuleManager.h"
+#include "PoseSearch/PoseSearchConstraints.h"
+#include "PoseSearch/PoseSearchInteractionAsset.h"
+#include "PoseSearch/PoseSearchInteractionLibrary.h"
+#include "PoseSearchEditor.h"
 #include "PreviewProfileController.h"
 #include "PropertyEditorModule.h"
-#include "Styling/AppStyle.h"
 #include "SSimpleTimeSlider.h"
+#include "Styling/AppStyle.h"
 #include "UnrealWidget.h"
 #include "Viewports.h"
 #include "Widgets/Docking/SDockTab.h"
@@ -85,8 +87,6 @@ bool FInteractionAssetPreviewActor::SpawnPreviewActor(UWorld* World, const UPose
 		AnimInstance->SetBlendSpacePosition(BlendParameters);
 
 		ActorPtr->SetActorTransform(ActorTransform);
-
-		UE_LOG(LogPoseSearchEditor, Log, TEXT("Spawned preview Actor: %s"), *GetNameSafe(ActorPtr.Get()));
 	}
 	return true;
 }
@@ -115,7 +115,7 @@ void FInteractionAssetPreviewActor::UpdatePreviewActor(const UPoseSearchInteract
 			if (PreviewAsset != Sampler.GetAsset() || !Origin.Equals(Sampler.GetRootTransformOrigin()))
 			{
 				// reinitializing the Sampler if the PreviewAsset or the origin transform changed
-				Sampler.Init(PreviewAsset, Origin, BlendParameters);
+				Sampler.Init(PreviewAsset, Origin, BlendParameters, FAnimationAssetSampler::DefaultRootTransformSamplingRate, true, false);
 				bSamplerReinitialized = true;
 			}
 
@@ -273,108 +273,179 @@ void FInteractionAssetViewModel::Tick(float DeltaSeconds)
 	const UPoseSearchInteractionAsset* InteractionAsset = GetInteractionAsset();
 	if (!InteractionAsset)
 	{
-		RemovePreviewActors();
-		return;
-	}
+		PreviewPause();
+		SetPlayTime(0.f, false);
 
-	PlayTime += DeltaSeconds * DeltaTimeMultiplier;
-
-	FRoleToIndex InteractionAssetRoleToIndex;
-	for (int32 RoleIndex = 0; RoleIndex < InteractionAsset->GetNumRoles(); ++RoleIndex)
-	{
-		InteractionAssetRoleToIndex.Add(InteractionAsset->GetRole(RoleIndex)) = RoleIndex;
-	}
-
-	// iterating backwards because of the possible RemoveAtSwap 
-	FRoleToIndex PreviewActorsRoleToIndex;
-	for (int32 ActorIndex = PreviewActors.Num() - 1; ActorIndex >= 0; --ActorIndex)
-	{
-		FInteractionAssetPreviewActor& PreviewActor = PreviewActors[ActorIndex];
-		if (!InteractionAssetRoleToIndex.Find(PreviewActor.GetRole()))
+		for (FInteractionAssetPreviewActor& PreviewActor : PreviewActors)
 		{
 			PreviewActor.Destroy();
-			PreviewActors.RemoveAtSwap(ActorIndex, EAllowShrinking::No);
 		}
-		else
-		{
-			PreviewActorsRoleToIndex.Add(PreviewActor.GetRole());		
-		}
-	}
 
-	if (PreviewActors.Num() != InteractionAssetRoleToIndex.Num())
+		PreviewActors.Reset();
+	}
+	else
 	{
-		for (int32 RoleIndex = 0; RoleIndex < InteractionAsset->GetNumRoles(); ++RoleIndex)
+		PlayTime += DeltaSeconds * DeltaTimeMultiplier;
+
+		const int32 NumRoles = InteractionAsset->GetNumRoles();
+		FRoleToIndex InteractionAssetRoleToIndex;
+		for (int32 RoleIndex = 0; RoleIndex < NumRoles; ++RoleIndex)
 		{
-			if (!PreviewActorsRoleToIndex.Find(InteractionAsset->GetRole(RoleIndex)))
+			InteractionAssetRoleToIndex.Add(InteractionAsset->GetRole(RoleIndex)) = RoleIndex;
+		}
+
+		// iterating backwards because of the possible RemoveAtSwap 
+		bool bAnyAddedOrRemovedActors = false;
+		FRoleToIndex PreviewActorsRoleToIndex;
+		for (int32 ActorIndex = PreviewActors.Num() - 1; ActorIndex >= 0; --ActorIndex)
+		{
+			FInteractionAssetPreviewActor& PreviewActor = PreviewActors[ActorIndex];
+			if (!InteractionAssetRoleToIndex.Find(PreviewActor.GetRole()))
 			{
-				FInteractionAssetPreviewActor PreviewActor;
-				if (PreviewActor.SpawnPreviewActor(GetWorld(), InteractionAsset, InteractionAsset->GetRole(RoleIndex)))
+				PreviewActor.Destroy();
+				PreviewActors.RemoveAtSwap(ActorIndex, EAllowShrinking::No);
+				bAnyAddedOrRemovedActors = true;
+			}
+			else
+			{
+				PreviewActorsRoleToIndex.Add(PreviewActor.GetRole());
+			}
+		}
+
+		if (PreviewActors.Num() != InteractionAssetRoleToIndex.Num())
+		{
+			for (int32 RoleIndex = 0; RoleIndex < NumRoles; ++RoleIndex)
+			{
+				if (!PreviewActorsRoleToIndex.Find(InteractionAsset->GetRole(RoleIndex)))
 				{
-					PreviewActors.Add(MoveTemp(PreviewActor));
+					FInteractionAssetPreviewActor PreviewActor;
+					if (PreviewActor.SpawnPreviewActor(GetWorld(), InteractionAsset, InteractionAsset->GetRole(RoleIndex)))
+					{
+						PreviewActors.Add(MoveTemp(PreviewActor));
+						bAnyAddedOrRemovedActors = true;
+					}
+				}
+			}
+		}
+
+		if (bAnyAddedOrRemovedActors)
+		{
+			PreviewPause();
+			SetPlayTime(0.f, false);
+		}
+
+		for (FInteractionAssetPreviewActor& PreviewActor : PreviewActors)
+		{
+			PreviewActor.UpdatePreviewActor(InteractionAsset, PlayTime);
+		}
+
+		FRoleToIndex PreviewActorRoleToIndex;
+		PreviewActorRoleToIndex.Reserve(PreviewActors.Num());
+
+		if (PreviewActors.Num() == NumRoles)
+		{
+			TArray<TObjectPtr<const UObject>, TInlineAllocator<PreallocatedRolesNum>> AnimContexts;
+			AnimContexts.SetNum(NumRoles);
+
+			TArray<FRole, TInlineAllocator<PreallocatedRolesNum>> Roles;
+			Roles.SetNum(NumRoles);
+
+			for (int32 PreviewActorIndex = 0; PreviewActorIndex < PreviewActors.Num(); ++PreviewActorIndex)
+			{
+				PreviewActorRoleToIndex.Add(PreviewActors[PreviewActorIndex].GetRole()) = PreviewActorIndex;
+
+				FInteractionAssetPreviewActor& PreviewActor = PreviewActors[PreviewActorIndex];
+				AnimContexts[PreviewActorIndex] = PreviewActor.GetAnimPreviewInstance();
+				Roles[PreviewActorIndex] = PreviewActor.GetRole();
+			}
+
+			if (PreviewActorRoleToIndex.Num() == NumRoles)
+			{
+				// testing CalculateWarpTransforms
+#if WITH_EDITORONLY_DATA
+				if (InteractionAsset->bEnableDebugWarp)
+				{
+					TArray<FTransform, TInlineAllocator<PreallocatedRolesNum>> ActorTransforms;
+					ActorTransforms.SetNum(NumRoles);
+					for (int32 InteractionAssetRoleIndex = 0; InteractionAssetRoleIndex < NumRoles; ++InteractionAssetRoleIndex)
+					{
+						const FRole& InteractionAssetRole = InteractionAsset->GetRole(InteractionAssetRoleIndex);
+						const int32 PreviewActorIndex = PreviewActorRoleToIndex[InteractionAssetRole];
+
+						FInteractionAssetPreviewActor& PreviewActor = PreviewActors[PreviewActorIndex];
+						check(PreviewActor.GetRole() == InteractionAssetRole);
+
+						ActorTransforms[InteractionAssetRoleIndex] = PreviewActor.GetDebugActorTransformFromSampler();
+					}
+
+					TArray<FTransform, TInlineAllocator<PreallocatedRolesNum>> FullAlignedActorTransforms;
+					FullAlignedActorTransforms.SetNum(NumRoles);
+					const TConstArrayView<const UMirrorDataTable*> MirrorDataTables;
+
+					InteractionAsset->CalculateWarpTransforms(PlayTime, 0.f, ActorTransforms, FullAlignedActorTransforms, MirrorDataTables, AnimContexts);
+
+#if ENABLE_ANIM_DEBUG
+					const UWorld* DebugWorld = GetWorld();
+#endif // ENABLE_ANIM_DEBUG
+
+					for (int32 InteractionAssetRoleIndex = 0; InteractionAssetRoleIndex < NumRoles; ++InteractionAssetRoleIndex)
+					{
+						const FRole& InteractionAssetRole = InteractionAsset->GetRole(InteractionAssetRoleIndex);
+						const int32 PreviewActorIndex = PreviewActorRoleToIndex[InteractionAssetRole];
+
+						FInteractionAssetPreviewActor& PreviewActor = PreviewActors[PreviewActorIndex];
+						check(PreviewActor.GetRole() == InteractionAssetRole);
+						FTransform DebugActorTransform;
+						DebugActorTransform.Blend(ActorTransforms[InteractionAssetRoleIndex], FullAlignedActorTransforms[InteractionAssetRoleIndex], InteractionAsset->DebugWarpAmount);
+
+#if ENABLE_ANIM_DEBUG
+						// FullAlignedActorTransforms drawing 
+						const FVector FullAlignedActorPosition = FullAlignedActorTransforms[InteractionAssetRoleIndex].GetTranslation();
+						const FQuat FullAlignedActorRotation = FullAlignedActorTransforms[InteractionAssetRoleIndex].GetRotation();
+						DrawDebugCircle(DebugWorld, FMatrix(FVector::ZAxisVector, FVector::XAxisVector, FVector::YAxisVector, FullAlignedActorPosition), 5.f, 16, FColorList::Yellow, false, 0.f, SDPG_Foreground, 0.f, false);
+						DrawDebugLine(DebugWorld, FullAlignedActorPosition, FullAlignedActorPosition + FullAlignedActorRotation.RotateVector(FVector::XAxisVector) * 10, FColorList::Yellow, false, 0.f, SDPG_Foreground, 0.f);
+#endif // ENABLE_ANIM_DEBUG
+
+						PreviewActor.ForceDebugActorTransform(DebugActorTransform);
+					}
+
+#if ENABLE_ANIM_DEBUG
+					if (InteractionAsset->DebugTimeOffset > UE_KINDA_SMALL_NUMBER)
+					{
+						InteractionAsset->CalculateWarpTransforms(PlayTime, InteractionAsset->DebugTimeOffset, ActorTransforms, FullAlignedActorTransforms, MirrorDataTables, AnimContexts);
+
+						for (int32 InteractionAssetRoleIndex = 0; InteractionAssetRoleIndex < NumRoles; ++InteractionAssetRoleIndex)
+						{
+							// FullAlignedActorTransforms drawing 
+							const FVector FullAlignedActorPosition = FullAlignedActorTransforms[InteractionAssetRoleIndex].GetTranslation();
+							const FQuat FullAlignedActorRotation = FullAlignedActorTransforms[InteractionAssetRoleIndex].GetRotation();
+							DrawDebugCircle(DebugWorld, FMatrix(FVector::ZAxisVector, FVector::XAxisVector, FVector::YAxisVector, FullAlignedActorPosition), 5.f, 16, FColorList::Pink, false, 0.f, SDPG_Foreground, 0.f, false);
+							DrawDebugLine(DebugWorld, FullAlignedActorPosition, FullAlignedActorPosition + FullAlignedActorRotation.RotateVector(FVector::XAxisVector) * 10, FColorList::Pink, false, 0.f, SDPG_Foreground, 0.f);
+						}
+					}
+#endif // ENABLE_ANIM_DEBUG
+				}
+#endif // WITH_EDITORONLY_DATA
+
+				// extracting and drawing Constraints
+
+				// @todo: fill up those parameters
+				const FVector BlendParameters = FVector::ZeroVector;
+				const bool bIsMirrored = false;
+
+				TArray<FPoseSearchConstraint> Constraints;
+				UPoseSearchInteractionLibrary::UpdateConstraints(Constraints, InteractionAsset, StepDeltaTime, PlayTime, bIsMirrored, BlendParameters, AnimContexts, Roles);
+
+				if (const UWorld* World = GetWorld())
+				{
+					for (const FPoseSearchConstraint& Constraint : Constraints)
+					{
+						DrawDebugLine(World, Constraint.FromSocketTransform.GetTranslation(), Constraint.ToSocketTransform.GetTranslation(), FColor::Red, false, -1.f, SDPG_Foreground);
+					}
 				}
 			}
 		}
 	}
-
-	for (FInteractionAssetPreviewActor& PreviewActor : PreviewActors)
-	{
-		PreviewActor.UpdatePreviewActor(InteractionAsset, PlayTime);
-	}
-	
-	FRoleToIndex PreviewActorRoleToIndex;
-	PreviewActorRoleToIndex.Reserve(PreviewActors.Num());
-	for (int32 PreviewActorIndex = 0; PreviewActorIndex < PreviewActors.Num(); ++PreviewActorIndex)
-	{
-		PreviewActorRoleToIndex.Add(PreviewActors[PreviewActorIndex].GetRole()) = PreviewActorIndex;
-	}
-
-	// testing CalculateWarpTransforms
-#if WITH_EDITORONLY_DATA
-	if (InteractionAsset->bEnableDebugWarp && PreviewActors.Num() == InteractionAsset->GetNumRoles())
-	{
-		TArray<FTransform, TInlineAllocator<PreallocatedRolesNum>> ActorTransforms;
-		ActorTransforms.SetNum(InteractionAsset->GetNumRoles());
-		for (int32 InteractionAssetRoleIndex = 0; InteractionAssetRoleIndex < InteractionAsset->GetNumRoles(); ++InteractionAssetRoleIndex)
-		{
-			const FRole& InteractionAssetRole = InteractionAsset->GetRole(InteractionAssetRoleIndex);
-			const int32 PreviewActorIndex = PreviewActorRoleToIndex[InteractionAssetRole];
-
-			FInteractionAssetPreviewActor& PreviewActor = PreviewActors[PreviewActorIndex];
-			check(PreviewActor.GetRole() == InteractionAssetRole);
-
-			ActorTransforms[InteractionAssetRoleIndex] = PreviewActor.GetDebugActorTransformFromSampler();
-		}
-
-		TArray<FTransform, TInlineAllocator<PreallocatedRolesNum>> FullAlignedActorTransforms;
-		FullAlignedActorTransforms.SetNum(InteractionAsset->GetNumRoles());
-		InteractionAsset->CalculateWarpTransforms(PlayTime, ActorTransforms, FullAlignedActorTransforms);
-
-		for (int32 InteractionAssetRoleIndex = 0; InteractionAssetRoleIndex < InteractionAsset->GetNumRoles(); ++InteractionAssetRoleIndex)
-		{
-			const FRole& InteractionAssetRole = InteractionAsset->GetRole(InteractionAssetRoleIndex);
-			const int32 PreviewActorIndex = PreviewActorRoleToIndex[InteractionAssetRole];
-
-			FInteractionAssetPreviewActor& PreviewActor = PreviewActors[PreviewActorIndex];
-			check(PreviewActor.GetRole() == InteractionAssetRole);
-			FTransform DebugActorTransform;
-			DebugActorTransform.Blend(ActorTransforms[InteractionAssetRoleIndex], FullAlignedActorTransforms[InteractionAssetRoleIndex], InteractionAsset->DebugWarpAmount);
-			PreviewActor.ForceDebugActorTransform(DebugActorTransform);
-		}
-	}
-#endif // WITH_EDITORONLY_DATA
-}
-
-void FInteractionAssetViewModel::RemovePreviewActors()
-{
-	PlayTime = 0.f;
-	DeltaTimeMultiplier = 1.f;
-
-	for (FInteractionAssetPreviewActor& PreviewActor : PreviewActors)
-	{
-		PreviewActor.Destroy();
-	}
-
-	PreviewActors.Reset();
 }
 
 TRange<double> FInteractionAssetViewModel::GetPreviewPlayRange() const

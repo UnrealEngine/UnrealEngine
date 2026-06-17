@@ -51,9 +51,9 @@ ERetargetSourceAssetStatus CheckRetargetSourceAssetDataImpl(const AssetType* InA
 			}
 			else // if (AssetDataStatus == UE::AssetRegistry::EExists::DoesNotExist)
 			{
-				UE_LOG(LogAnimation, Warning, TEXT("Asset [%s] references a missing Retarget Source Asset [%s]. Retarget Reference Pose has [%d] elements. Please, add a correct retarget source asset and resave.")
+				UE_LOGF(LogAnimation, Warning, "Asset [%ls] references a missing Retarget Source Asset [%ls]. Retarget Reference Pose has [%d] elements. Please, add a correct retarget source asset and resave."
 					, *InAsset->GetFullName()
-					, *(RetargetSourceAsset.GetLongPackageName() + FString(TEXT("/")) + RetargetSourceAsset.GetAssetName())
+					, *(RetargetSourceAsset.GetLongPackageName() + FString("/") + RetargetSourceAsset.GetAssetName())
 					, InAsset->RetargetSourceAssetReferencePose.Num());
 				return ERetargetSourceAssetStatus::RetargetSourceMissing;
 			}
@@ -63,9 +63,9 @@ ERetargetSourceAssetStatus CheckRetargetSourceAssetDataImpl(const AssetType* InA
 			const USkeletalMesh* SourceReferenceMesh = RetargetSourceAsset.LoadSynchronous();
 			if (SourceReferenceMesh == nullptr)
 			{
-				UE_LOG(LogAnimation, Warning, TEXT("Asset [%s] references a missing Retarget Source Asset [%s]. Retarget Reference Pose has [%d] elements. Please, add a correct retarget source asset and resave.")
+				UE_LOGF(LogAnimation, Warning, "Asset [%ls] references a missing Retarget Source Asset [%ls]. Retarget Reference Pose has [%d] elements. Please, add a correct retarget source asset and resave."
 					, *InAsset->GetFullName()
-					, *(RetargetSourceAsset.GetLongPackageName() + FString(TEXT("/")) + RetargetSourceAsset.GetAssetName())
+					, *(RetargetSourceAsset.GetLongPackageName() + FString("/") + RetargetSourceAsset.GetAssetName())
 					, InAsset->RetargetSourceAssetReferencePose.Num());
 				return ERetargetSourceAssetStatus::RetargetSourceMissing;
 			}
@@ -88,14 +88,14 @@ void CheckRetargetSourceAssetData(bool bFixAssets, bool bWantsFullScan, const TA
 	{
 		for (const FString& IncludedPath : IncludedPaths)
 		{
-			UE_LOG(LogAnimation, Log, TEXT("Check Retarget Source Assets scan folder [%s]."), *IncludedPath);
+			UE_LOGF(LogAnimation, Log, "Check Retarget Source Assets scan folder [%ls].", *IncludedPath);
 			AssetFilter.PackagePaths.AddUnique(*IncludedPath);
 		}
 		AssetFilter.bRecursivePaths = true;
 	}
 	else
 	{
-		UE_LOG(LogAnimation, Warning, TEXT("Check Retarget Source Assets will scan all folders (this might take some time and require a lot of memory)."));
+		UE_LOGF(LogAnimation, Warning, "Check Retarget Source Assets will scan all folders (this might take some time and require a lot of memory).");
 	}
 	AssetFilter.ClassPaths.Add(UAnimSequence::StaticClass()->GetClassPathName());
 	AssetFilter.ClassPaths.Add(UPoseAsset::StaticClass()->GetClassPathName());
@@ -103,7 +103,7 @@ void CheckRetargetSourceAssetData(bool bFixAssets, bool bWantsFullScan, const TA
 	IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
 	AssetRegistry.GetAssets(AssetFilter, Assets);
 
-	UE_LOG(LogAnimation, Log, TEXT("Check Retarget Source Assets found [%d] assets."), Assets.Num());
+	UE_LOGF(LogAnimation, Log, "Check Retarget Source Assets found [%d] assets.", Assets.Num());
 
 	// Run through paths and classes that should be excluded
 	if (Assets.Num() > 0 && ExcludedPaths.Num() > 0)
@@ -113,7 +113,7 @@ void CheckRetargetSourceAssetData(bool bFixAssets, bool bWantsFullScan, const TA
 		Filter.bRecursivePaths = true;
 		for (const FString& ExcludedPath : ExcludedPaths)
 		{
-			UE_LOG(LogAnimation, Log, TEXT("Check Retarget Source Assets Excluded folder : [%s]."), *ExcludedPath);
+			UE_LOGF(LogAnimation, Log, "Check Retarget Source Assets Excluded folder : [%ls].", *ExcludedPath);
 			Filter.PackagePaths.AddUnique(*ExcludedPath);
 		}
 		TArray<FAssetData> ExcludedAssetList;
@@ -121,12 +121,12 @@ void CheckRetargetSourceAssetData(bool bFixAssets, bool bWantsFullScan, const TA
 		Assets.RemoveAll([&ExcludedAssetList](const FAssetData& Asset) {return ExcludedAssetList.Contains(Asset); });
 	}
 
-	UE_LOG(LogAnimation, Log, TEXT("Check Retarget Source Assets after filtering exclusions : [%d] assets."), Assets.Num());
+	UE_LOGF(LogAnimation, Log, "Check Retarget Source Assets after filtering exclusions : [%d] assets.", Assets.Num());
 
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	const FName SearchableName = GET_MEMBER_NAME_CHECKED(UAnimSequence, RetargetSourceAsset);
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	const FString AssetNone(TEXT("None"));
+	const FString AssetNone("None");
 
 	const int32 NumAssets = Assets.Num();
 	TArray<UPackage*> PackagesToUnload;
@@ -142,7 +142,7 @@ void CheckRetargetSourceAssetData(bool bFixAssets, bool bWantsFullScan, const TA
 		Feedback.EnterProgressFrame(1, 
 			FText::Format(LOCTEXT("ScanningRetargetSourceAssetsProgress", "Assets Left [{0}] - {1}"), 
 				NumAssets - Idx,
-				FText::FromString((AssetData.PackagePath.ToString() + FString(TEXT("/")) + AssetData.AssetName.ToString()))));
+				FText::FromString((AssetData.PackagePath.ToString() + FString("/") + AssetData.AssetName.ToString()))));
 
 		// Fast scan will skip assets that does not have a retarget source asset set in the metadata
 		// With full scan we can check if an anim sequence has retarget transforms but no asset set for some reason (but it is slower)
@@ -214,8 +214,8 @@ static FAutoConsoleCommand CheckRetargetSourceAssetDataCmd(
 	TEXT("Checks if Anim Sequences and Pose Assets RetargetSourceAsset is valid. Type: 'a.CheckRetargetSourceAssetData /Game' to check assets in the Game (Content) folder.  'a.CheckRetargetSourceAssetData /Game true' to check and fix all the assets in the Game (Content) folder."),
 	FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& Args)
 		{
-			static const FString IncludedPathsSwitch = TEXT("Include=");
-			static const FString ExcludedPathsSwitch = TEXT("Exclude=");
+			static const FString IncludedPathsSwitch = "Include=";
+			static const FString ExcludedPathsSwitch = "Exclude=";
 			static const TCHAR* ParamDelims[] =
 			{
 				TEXT(";"),

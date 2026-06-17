@@ -161,7 +161,7 @@ TOptional<UE::Interchange::FImportImage> UInterchangeImageWrapperTranslator::Get
 
 	if (!FFileHelper::LoadFileToArray(SourceDataBuffer, *Filename))
 	{
-		UE_LOG(LogInterchangeImport, Error, TEXT("Failed to import Texture, cannot load file content into an array. [%s]"), *Filename);
+		UE_LOGF(LogInterchangeImport, Error, "Failed to import Texture, cannot load file content into an array. [%ls]", *Filename);
 		return TOptional<UE::Interchange::FImportImage>();
 	}
 
@@ -191,11 +191,6 @@ TOptional<UE::Interchange::FImportImage> UInterchangeImageWrapperTranslator::Get
 			FDecompressedImageOutput DecompressedImage;
 			if (ImageWrapperModule.DecompressImage(Buffer, Length, DecompressedImage))
 			{
-				if (UE::TextureUtilitiesCommon::AutoDetectAndChangeGrayScale(DecompressedImage.MipMapImage))
-				{
-					UE_LOG(LogInterchangeImport, Display, TEXT("Auto-detected grayscale, image changed to G8"));
-				}
-
 				ETextureSourceFormat TextureFormat = FImageCoreUtils::ConvertToTextureSourceFormat(DecompressedImage.MipMapImage.Format);
 				bool bSRGB = DecompressedImage.MipMapImage.GammaSpace != EGammaSpace::Linear;
 				
@@ -248,12 +243,6 @@ TOptional<UE::Interchange::FImportImage> UInterchangeImageWrapperTranslator::Get
 			FImage LoadedImage;
 			if (ImageWrapperModule.DecompressImage(Buffer, Length, LoadedImage))
 			{
-				// Todo interchange: should these payload modification be part of the pipeline, factory or stay there?
-				if (UE::TextureUtilitiesCommon::AutoDetectAndChangeGrayScale(LoadedImage))
-				{
-					UE_LOG(LogInterchangeImport, Display, TEXT("Auto-detected grayscale, image changed to G8"));
-				}
-
 				ETextureSourceFormat TextureFormat = FImageCoreUtils::ConvertToTextureSourceFormat(LoadedImage.Format);
 				bool bSRGB = LoadedImage.GammaSpace != EGammaSpace::Linear;
 

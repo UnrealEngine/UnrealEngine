@@ -9,13 +9,10 @@
 #include "MetalResources.h"
 #include "MetalViewport.h"
 #include "MetalDevice.h"
-#include "MetalCommandList.h"
 #include "MetalCommandEncoder.h"
 #include "MetalRHIRenderQuery.h"
 #include "MetalBindlessDescriptors.h"
 #include "RHICore.h"
-
-class FMetalEventNode;
 
 #if PLATFORM_VISIONOS
 namespace MetalRHIVisionOS
@@ -47,7 +44,7 @@ ENUM_CLASS_FLAGS(EMetalFlushFlags)
 class FMetalRHICommandContext : public IRHICommandContext
 {
 public:
-	FMetalRHICommandContext(FMetalDevice& Device, class FMetalProfiler* InProfiler);
+	FMetalRHICommandContext(FMetalDevice& Device);
 	virtual ~FMetalRHICommandContext();
 	
 	static inline FMetalRHICommandContext& Get(FRHICommandListBase& CmdList)
@@ -61,9 +58,6 @@ public:
 	void EndComputeEncoder();
 	void BeginBlitEncoder();
 	void EndBlitEncoder();
-	
-	/** Get the profiler pointer */
-	inline class FMetalProfiler* GetProfiler() const { return Profiler; }
 
 	virtual void RHISetComputePipelineState(FRHIComputePipelineState* ComputePipelineState) override;
 	
@@ -82,17 +76,12 @@ public:
 	
 	virtual void RHICopyTexture(FRHITexture* SourceTextureRHI, FRHITexture* DestTextureRHI, const FRHICopyTextureInfo& CopyInfo) final override;
 	virtual void RHICopyBufferRegion(FRHIBuffer* DstBufferRHI, uint64 DstOffset, FRHIBuffer* SrcBufferRHI, uint64 SrcOffset, uint64 NumBytes) final override;
-
-#if (RHI_NEW_GPU_PROFILER == 0)
-    virtual void RHICalibrateTimers(FRHITimestampCalibrationQuery* CalibrationQuery) final override;
-#endif
     
 	virtual void RHIBeginRenderQuery(FRHIRenderQuery* RenderQuery) final override;
 	virtual void RHIEndRenderQuery(FRHIRenderQuery* RenderQuery) final override;
 	
-	// This method is queued with an RHIThread, otherwise it will flush after it is queued; without an RHI thread there is no benefit to queuing this frame advance commands
-	virtual void RHIEndDrawingViewport(FRHIViewport* Viewport, bool bPresent, bool bLockToVsync) override;
-	
+	void EndDrawingViewport(FMetalViewport* Viewport, const FRHIPresentArgs& InPresentArgs);
+
 	virtual void RHISetStreamSource(uint32 StreamIndex, FRHIBuffer* VertexBuffer, uint32 Offset) final override;
 
 	// @param MinX including like Win32 RECT
@@ -128,8 +117,6 @@ public:
 	virtual void RHIDrawPrimitive(uint32 BaseVertexIndex, uint32 NumPrimitives, uint32 NumInstances) final override;
 	
 	virtual void RHIDrawPrimitiveIndirect(FRHIBuffer* ArgumentBuffer, uint32 ArgumentOffset) final override;
-	
-	virtual void RHIDrawIndexedIndirect(FRHIBuffer* IndexBufferRHI, FRHIBuffer* ArgumentsBufferRHI, int32 DrawArgumentsIndex, uint32 NumInstances) final override;
 	
 	// @param NumPrimitives need to be >0
 	virtual void RHIDrawIndexedPrimitive(FRHIBuffer* IndexBuffer, int32 BaseVertexIndex, uint32 FirstInstance, uint32 NumVertices, uint32 StartIndex, uint32 NumPrimitives, uint32 NumInstances) final override;
@@ -172,7 +159,6 @@ public:
 	virtual void RHIBindAccelerationStructureMemory(FRHIRayTracingScene* Scene, FRHIBuffer* Buffer, uint32 BufferOffset) final override;
 	virtual void RHIBuildAccelerationStructures(TConstArrayView<FRayTracingGeometryBuildParams> Params, const FRHIBufferRange& ScratchBufferRange) final override;
 	virtual void RHIBuildAccelerationStructures(TConstArrayView<FRayTracingSceneBuildParams> Params) final override;
-	virtual void RHIClearShaderBindingTable(FRHIShaderBindingTable* SBT) final override;
 	virtual void RHIRayTraceDispatch(FRHIRayTracingPipelineState* RayTracingPipelineState, FRHIRayTracingShader* RayGenShader,
 									 FRHIShaderBindingTable* SBT, const FRayTracingShaderBindings& GlobalResourceBindings,
 									 uint32 Width, uint32 Height) final override;
@@ -270,9 +256,6 @@ public:
 	// Inserts a command that blocks the GPU queue until the specified sync point is signaled.
 	void WaitSyncPoint(FMetalSyncPoint* SyncPoint);
 	
-	void StartTiming(class FMetalEventNode* EventNode);
-	void EndTiming(class FMetalEventNode* EventNode);
-	
 	void SynchronizeResource(MTL::Resource* Resource);
 	void SynchronizeTexture(MTL::Texture* Texture, uint32 Slice, uint32 Level);
 	
@@ -281,6 +264,12 @@ public:
 	
 	/** Prevent further GPU work until the event is reached. */
 	void WaitForEvent(MTLEventPtr Event, uint32_t SignalCount);
+	
+	/** Update the event to capture all GPU work so far enqueued by this encoder. */
+	void SignalSharedEvent(MTLSharedEventPtr Event, uint32_t SignalCount);
+	
+	/** Prevent further GPU work until the event is reached. */
+	void WaitForSharedEvent(MTLSharedEventPtr Event, uint32_t SignalCount);
 	
 #if PLATFORM_VISIONOS
     void BeginRenderingImmersive(const MetalRHIVisionOS::BeginRenderingImmersiveParams& Params);
@@ -298,18 +287,8 @@ public:
     
     inline const TArray<FRHIUniformBuffer*>& GetStaticUniformBuffers() const
     {
-        return GlobalUniformBuffers;
+        return StaticUniformBuffers;
     }
-	
-	inline void SetProfiler(FMetalProfiler* InProfiler)
-	{
-		Profiler = InProfiler;
-	}
-	
-	inline FMetalProfiler* GetProfiler()
-	{
-		return Profiler;
-	}
 	
 	inline TSharedRef<FMetalQueryBufferPool, ESPMode::ThreadSafe> GetQueryBufferPool()
 	{
@@ -336,12 +315,16 @@ public:
 		return bWithinRenderPass;
 	}
 	
+	const FRHIShaderBindingLayout& GetShaderBindingLayout() const
+	{
+		static const FRHIShaderBindingLayout Default;
+		return ShaderBindingLayout ? *ShaderBindingLayout : Default;
+	}
+	
 	void StartCommandBuffer();
 	void EndCommandBuffer();
 	
-#if RHI_NEW_GPU_PROFILER
 	void FlushProfilerStats();
-#endif
 	
 	void FlushCommands(EMetalFlushFlags Flags);
 	
@@ -350,10 +333,7 @@ protected:
 	
 	/** The wrapper around the device command-queue for creating & committing command buffers to */
 	FMetalCommandQueue& CommandQueue;
-	
-	/** The wrapper around command buffers for ensuring correct parallel execution order */
-	FMetalCommandList CommandList;
-	
+
 	FMetalCommandEncoder CurrentEncoder;
 	
 	/** The cache of all tracked & accessible state. */
@@ -363,9 +343,6 @@ protected:
 	TSharedPtr<FMetalQueryBufferPool, ESPMode::ThreadSafe> QueryBuffer;
 	
 	MTL::RenderPassDescriptor* RenderPassDesc = nullptr;
-	
-	/** Profiling implementation details. */
-	class FMetalProfiler* Profiler = nullptr;
 
 	TRefCountPtr<FMetalFence> CurrentEncoderFence;
 	uint64_t UploadSyncCounter = 0;
@@ -374,7 +351,7 @@ protected:
 	bool bIsParallelContext = false;
 	void ResolveTexture(UE::RHICore::FResolveTextureInfo Info);
 
-	TArray<FRHIUniformBuffer*> GlobalUniformBuffers;
+	TArray<FRHIUniformBuffer*> StaticUniformBuffers;
 	
 	// The array of recorded payloads the submission thread will process.
 	// These are returned when the context is finalized.
@@ -384,6 +361,8 @@ protected:
 	FMetalSyncPointRef ContextSyncPoint;
 	
 	FMetalParallelRenderPassInfo* ParallelRenderPassInfo;
+	
+	const FRHIShaderBindingLayout* ShaderBindingLayout = nullptr;
 	
 #if PLATFORM_SUPPORTS_BINDLESS_RENDERING
 	FMetalPendingDescriptorUpdates PendingDescriptorUpdates;
@@ -410,11 +389,7 @@ public:
 	
 private:
 	FMetalRHICommandContext* UploadContext;
-	FMetalRHICommandContext* WaitContext;
 	TArray<UploadContextFunction> UploadFunctions;
-	
-	MTLEventPtr UploadSyncEvent;
-	uint64_t UploadSyncCounter = 0;
 };
 
 struct FMetalContextArray : public TRHIPipelineArray<FMetalRHICommandContext*>

@@ -66,8 +66,9 @@ namespace Gauntlet
 		/// </summary>
 		/// <param name="Param"></param>
 		/// <param name="CommaSeparated"></param>
-		/// <returns></returns>
-		public List<string> ParseValues(string Param, bool CommaSeparated=false)
+		/// <param name="Default">List with default parameter values ​​if the required values ​​are not found in CLI.</param>
+		/// <returns>Parameter values or default values or empty list if param is not found and default list is not set</returns>
+		public List<string> ParseValues(string Param, bool CommaSeparated=false, List<string> Default = default)
 		{
 			List<string> FoundValues = new List<string>();
 
@@ -124,6 +125,11 @@ namespace Gauntlet
 						}*/
 					}
 				}
+			}
+
+			if ((FoundValues.Count == 0) && (Default != default))
+			{
+				return Default;
 			}
 
 			return FoundValues;

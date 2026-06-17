@@ -128,7 +128,7 @@ namespace UE::ConcertSyncCore::PropertyChain
 				}
 				return EBreakBehavior::Continue;
 			});
-		UE_CLOG(bLogOnFail && Result == nullptr, LogConcert, Warning, TEXT("Property chain \"%s\" resolved to no property!"), *ChainToResolve.ToString());
+		UE_CLOGF(bLogOnFail && Result == nullptr, LogConcert, Warning, "Property chain \"%ls\" resolved to no property!", *ChainToResolve.ToString());
 		return Result;
 	}
 	

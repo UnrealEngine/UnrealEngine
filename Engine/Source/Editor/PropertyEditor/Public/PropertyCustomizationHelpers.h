@@ -174,7 +174,7 @@ namespace PropertyCustomizationHelpers
 	PROPERTYEDITOR_API TSharedRef<SWidget> MakeActorPickerAnchorButton( FOnGetActorFilters OnGetActorFilters, FOnActorSelected OnActorSelectedFromPicker );
 	PROPERTYEDITOR_API TSharedRef<SWidget> MakeActorPickerWithMenu( AActor* const InitialActor, const bool AllowClear, FOnShouldFilterActor ActorFilter, FOnActorSelected OnSet, FSimpleDelegate OnClose, FSimpleDelegate OnUseSelected );
 	PROPERTYEDITOR_API TSharedRef<SWidget> MakeActorPickerWithMenu(AActor* const InitialActor, const bool AllowClear, const bool AllowPickingLevelInstanceContent, FOnShouldFilterActor ActorFilter, FOnActorSelected OnSet, FSimpleDelegate OnClose, FSimpleDelegate OnUseSelected, bool bDisplayUseSelected=true, bool bShowTransient=false);
-	PROPERTYEDITOR_API TSharedRef<SWidget> MakeComponentPickerWithMenu( UActorComponent* const InitialComponent, const bool AllowClear, FOnShouldFilterActor ActorFilter, FOnShouldFilterComponent ComponentFilter, FOnComponentSelected OnSet, FSimpleDelegate OnClose );
+	PROPERTYEDITOR_API TSharedRef<SWidget> MakeComponentPickerWithMenu( UActorComponent* const InitialComponent, const bool AllowClear, FOnShouldFilterActor ActorFilter, FOnShouldFilterComponent ComponentFilter, FOnComponentSelected OnSet, FSimpleDelegate OnClose, UWorld* PickerWorld = nullptr, bool bShowTransient = false);
 	PROPERTYEDITOR_API TSharedRef<SWidget> MakeInteractiveActorPicker(FOnGetAllowedClasses OnGetAllowedClasses, FOnShouldFilterActor OnShouldFilterActor, FOnActorSelected OnActorSelectedFromPicker);
 	PROPERTYEDITOR_API TSharedRef<SWidget> MakeSceneDepthPicker(FOnSceneDepthLocationSelected OnSceneDepthLocationSelected);
 	PROPERTYEDITOR_API TSharedRef<SWidget> MakeEditConfigHierarchyButton(FSimpleDelegate OnEditConfigClicked, TAttribute<FText> OptionalToolTipText = FText(), TAttribute<bool> IsEnabled = true);
@@ -313,6 +313,10 @@ public:
 		SLATE_ARGUMENT(bool, DisplayBrowse)
 		/** Optional delegate called when the 'Browse' button is clicked. Used to override the default editor behavior */
 		SLATE_EVENT(FSimpleDelegate, OnBrowseOverride)
+		/** Optional override for the tooltip of the 'Browse' button */
+		SLATE_ATTRIBUTE(FText, OnBrowseToolTipOverride)
+		/** Optional override for the icon of the 'Browse' button */
+		SLATE_ATTRIBUTE(const FSlateBrush*, OnBrowseIconOverride)
 		/** Whether to enable the content Picker */
 		SLATE_ARGUMENT(bool, EnableContentPicker)
 		/** Whether or not to display a smaller, compact size for the asset thumbnail */ 
@@ -321,6 +325,8 @@ public:
 		SLATE_ARGUMENT(bool, DisplayThumbnail)
 		/** A custom content slot for widgets */ 
 		SLATE_NAMED_SLOT(FArguments, CustomContentSlot)
+		/** A custom slot added to the row of buttons */
+		SLATE_NAMED_SLOT(FArguments, CustomButtonSlot)
 		SLATE_ATTRIBUTE(FIntPoint, ThumbnailSizeOverride)
 		/** Called to check if an actor is valid to use */
 		SLATE_EVENT(FOnShouldFilterActor, OnShouldFilterActor)
@@ -486,7 +492,7 @@ public:
 		SLATE_ARGUMENT( bool, DisplayResetToDefault )
 	SLATE_END_ARGS()
 
-	virtual ~SProperty(){}
+	virtual ~SProperty()= default;
 	PROPERTYEDITOR_API void Construct( const FArguments& InArgs, TSharedPtr<IPropertyHandle> InPropertyHandle );
 
 	/**
@@ -637,11 +643,15 @@ public:
 protected:
 
 	virtual void SetOnRebuildChildren( FSimpleDelegate InOnRebuildChildren  ) override { OnRebuildChildren = InOnRebuildChildren; } 
-
+	
 	void OnNumChildrenChanged()
 	{
 		OnRebuildChildren.ExecuteIfBound();
 	}
+
+	bool GetShouldGenerateHeader() const {return bGenerateHeader;}
+	bool GetShouldDisplayResetToDefault() const {return bDisplayResetToDefault;}
+	bool GetShouldDisplayElementNum() const {return bDisplayElementNum;}
 
 private:
 
@@ -749,7 +759,7 @@ struct FSectionListDelegates
 class ISectionListBuilder
 {
 public:
-	virtual ~ISectionListBuilder() {};
+	virtual ~ISectionListBuilder() = default;
 	/**
 	* Adds a new Section to the list
 	*

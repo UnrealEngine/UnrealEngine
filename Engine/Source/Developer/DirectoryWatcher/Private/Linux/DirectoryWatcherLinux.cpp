@@ -60,7 +60,7 @@ bool FDirectoryWatcherLinux::RegisterDirectoryChangedCallback_Handle(const FStri
 		// Begin reading directory changes
 		if (!Request->Init(WatchDirectory, Flags))
 		{
-			UE_LOG(LogDirectoryWatcher, Warning, TEXT("Failed to begin reading directory changes for %s."), *WatchDirectory);
+			UE_LOGF(LogDirectoryWatcher, Warning, "Failed to begin reading directory changes for %ls.", *WatchDirectory);
 			delete Request;
 			NumRequests--;
 			return false;

@@ -25,6 +25,14 @@ namespace UE
 namespace Geometry
 {
 
+/** Method used to compute edge weights during bone weight smoothing. */
+enum class ESmoothBoneWeightsEdgeWeightMethod : uint8
+{
+	/** Each neighbor contributes equally (existing behavior). */
+	Uniform = 0,
+	/** Neighbors weighted by cotangent of opposite angles on shared edge. */
+	CotanWeights = 1
+};
 
 /** 
  * Interface for getting the bone weights data. Should be subclassed and implemented if the bone weights data
@@ -97,7 +105,10 @@ public:
 	FProgressCancel* Progress = nullptr;
 
 	/** Only consider the weights above the threshold. */
-	BoneWeightType MinimumWeightThreshold = (BoneWeightType) 0.0f; 
+	BoneWeightType MinimumWeightThreshold = (BoneWeightType) 0.0f;
+
+	/** The edge weighting method used during smoothing. */
+	ESmoothBoneWeightsEdgeWeightMethod EdgeWeightMethod = ESmoothBoneWeightsEdgeWeightMethod::Uniform;
 
 protected:
 		
@@ -105,7 +116,13 @@ protected:
 	
 	/** Data source supplied by the caller. */
 	TBoneWeightsDataSource<BoneIndexType, BoneWeightType>* DataSource = nullptr;
-	
+
+	/** Pre-computed cotangent edge weights indexed by EdgeID. Populated lazily when CotanWeights is selected. */
+	TArray<double> CotangentEdgeWeights;
+
+	/** Pre-compute edge weights if needed based on EdgeWeightMethod. */
+	void ComputeEdgeWeightsIfNeeded();
+
 public:
 
 	/**
@@ -131,7 +148,21 @@ public:
 	virtual bool SmoothWeightsAtVertex(const int32 VertexID,
 									   const BoneWeightType VertexFalloff, 
 									   TMap<BoneIndexType, BoneWeightType>& OutFinalWeights);
-
+	
+	/**
+	 * Compute smoothed weights at a vertex and return the result.
+	 * 
+	 * @param VertexID		  The vertex whose weights we are smoothing.
+	 * @param VertexFalloff   The lerp value between the old and the new weight.
+	 * @param LockedBones	  The bones to exclude from the smooth op
+	 * @param OutFinalWeights The smoothed weights.
+	 * 
+	 * @return true if the algorithm succeeds, false if it failed or was canceled by the user.
+	 */
+	virtual bool SmoothWeightsAtVertex(const int32 VertexID,
+									   const BoneWeightType VertexFalloff,
+									   const TSet<BoneIndexType>& LockedBones,
+									   TMap<BoneIndexType, BoneWeightType>& OutFinalWeights);
 protected:
 	
     /** @return if true, abort the computation. */

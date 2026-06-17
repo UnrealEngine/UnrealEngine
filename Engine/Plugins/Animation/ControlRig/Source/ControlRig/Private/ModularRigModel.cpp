@@ -104,7 +104,7 @@ TArray<const FRigConnectorElement*> FRigModuleReference::FindConnectors(const UR
 
 void FRigModuleReference::PatchModelsOnLoad()
 {
-	if(const UClass* ClassPtr = Class.Get())
+	if (const UClass* ClassPtr = ControlRigAssetReference.LoadStrongReference().GetBlueprintClass())
 	{
 		if(!ConfigValues_DEPRECATED.IsEmpty())
 		{
@@ -174,6 +174,12 @@ void FModularRigModel::PatchModelsOnLoad()
 	{
 		Modules[ModuleIndex].Model = this;
 		bHasDeprecatedParentPath = bHasDeprecatedParentPath || !Modules[ModuleIndex].ParentPath_DEPRECATED.IsEmpty();
+		
+		if (Modules[ModuleIndex].Class_DEPRECATED.IsValid() || Modules[ModuleIndex].Class_DEPRECATED.IsPending())
+		{
+			Modules[ModuleIndex].ControlRigAssetReference.Set(Modules[ModuleIndex].Class_DEPRECATED);
+			Modules[ModuleIndex].Class_DEPRECATED = nullptr;
+		}
 	}
 	
 	if (Connections.IsEmpty())
@@ -272,7 +278,12 @@ UModularRigController* FModularRigModel::GetController(bool bCreateIfNeeded)
 
 void FModularRigModel::SetOuterClientHost(UObject* InOuterClientHost)
 {
-	OuterClientHost = InOuterClientHost;
+	OuterModelHost = InOuterClientHost;
+}
+
+void FModularRigModel::SetOuterModelHost(UObject* InOuterModelHost)
+{
+	OuterModelHost = InOuterModelHost;
 }
 
 void FModularRigModel::UpdateCachedChildren()
@@ -343,10 +354,10 @@ FRigModuleReference* FModularRigModel::FindModule(const FName& InModuleName)
 				{
 					if(!IsRunningCookCommandlet() && !IsRunningCookOnTheFly())
 					{
-						UE_LOG(
+						UE_LOGF(
 							LogControlRig,
 							Warning,
-							TEXT("%s: Module '%s' has been accessed using an old module path ('%s'). Please consider updating your code."),
+							"%ls: Module '%ls' has been accessed using an old module path ('%ls'). Please consider updating your code.",
 							*Outer->GetPathName(),
 							*FoundModule->GetName(),
 							*InModuleName.ToString()
@@ -434,9 +445,16 @@ bool FModularRigModel::IsModuleParentedTo(const FRigModuleReference* InChildModu
 	{
 		return false;
 	}
-	
+	TArray<const FRigModuleReference*> VisitedModules;
 	while(InChildModule)
 	{
+		if (VisitedModules.Contains(InChildModule))
+		{
+			// we have found a cycle, lets prevent an infinite loop
+			break;
+		}
+		VisitedModules.Add(InChildModule);
+		
 		if(InChildModule == InParentModule)
 		{
 			return true;
@@ -454,7 +472,7 @@ TArray<const FRigModuleReference*> FModularRigModel::FindModuleInstancesOfClass(
 	ModuleClassPath.RemoveFromEnd(TEXT("_C"));
 	ForEachModule([&Result, &ModuleClassPath](const FRigModuleReference* Module) -> bool
 	{
-		FString PackageName = Module->Class.ToSoftObjectPath().GetAssetPathString();
+		FString PackageName = Module->ControlRigAssetReference.ToSoftObjectPath().GetAssetPathString();
 		PackageName.RemoveFromEnd(TEXT("_C"));
 		if (PackageName == ModuleClassPath)
 		{
@@ -473,6 +491,25 @@ TArray<const FRigModuleReference*> FModularRigModel::FindModuleInstancesOfClass(
 TArray<const FRigModuleReference*> FModularRigModel::FindModuleInstancesOfClass(TSoftClassPtr<UControlRig> InClass) const
 {
 	return FindModuleInstancesOfClass(*InClass.ToString());
+}
+
+TArray<FName> FModularRigModel::GetSupportedEvents() const
+{
+	TArray<FName> Result;
+	ForEachModule([&Result](const FRigModuleReference* Module) -> bool
+	{
+		FControlRigAssetStrongReference AssetReference = Module->ControlRigAssetReference.LoadStrongReference();
+		if (AssetReference.IsValid())
+		{
+			TArray<FName> Events = AssetReference.GetSupportedEvents();
+			for (const FName& Event : Events)
+			{
+				Result.AddUnique(Event);
+			}
+		}
+		return true;
+	});
+	return Result;
 }
 
 void FModularRigModel::ForEachModule(TFunction<bool(const FRigModuleReference*)> PerModule, bool bDepthFirst) const

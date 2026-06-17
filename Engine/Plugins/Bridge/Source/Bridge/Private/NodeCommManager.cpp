@@ -16,6 +16,6 @@ TSharedPtr<FNodeCommManager> FNodeCommManager::Get()
 
 void FNodeCommManager::NodeDataReceived(const FString& NodeData)
 {
-	UE_LOG(LogTemp, Error, TEXT("Data received from Node process"));
+	UE_LOGF(LogTemp, Error, "Data received from Node process");
 }
 

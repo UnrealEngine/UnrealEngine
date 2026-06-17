@@ -16,5 +16,6 @@ DECLARE_LOG_CATEGORY_EXTERN(LogDirectoryWatcher, Log, All);
 #include "Linux/DirectoryWatchRequestLinux.h"
 #include "Linux/DirectoryWatcherLinux.h"
 #else
+#pragma message("FDirectoryWatcher is using DirectoryWatcherStub.h on this platform, which does nothing.")
 #include "DirectoryWatcherStub.h"
 #endif

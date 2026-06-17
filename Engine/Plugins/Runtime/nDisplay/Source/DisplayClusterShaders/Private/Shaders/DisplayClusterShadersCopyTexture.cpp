@@ -365,7 +365,7 @@ namespace UE::DisplayClusterShaders::Private
 			// Check the permutation vectors. This should prevent a crash when no shader permutation is found.
 			if (!FColorEncodingCopyRectPSPermutation::ShouldCompileCommonPSPermutation(OutPermutationVector))
 			{
-				UE_LOG(LogDisplayClusterShaders, Warning, TEXT("Invalid permutation vector %d for shader `FColorEncodingCopyRectPS`"), OutPermutationVector.ToDimensionValueId());
+				UE_LOGF(LogDisplayClusterShaders, Warning, "Invalid permutation vector %d for shader `FColorEncodingCopyRectPS`", OutPermutationVector.ToDimensionValueId());
 
 				return false;
 			}
@@ -386,6 +386,11 @@ namespace UE::DisplayClusterShaders::Private
 			{
 				return false;
 			}
+
+#if UE_BUILD_DEBUG
+			// Dest should be RTT (debug purpose)
+			check(EnumHasAnyFlags(DestTexture->GetDesc().Flags, ETextureCreateFlags::RenderTargetable));
+#endif
 
 			const FIntPoint& SrcTextureSize = SrcTexture->GetDesc().Extent;
 			const FIntPoint& DestTextureSize = DestTexture->GetDesc().Extent;

@@ -24,7 +24,7 @@ class UFieldSystem : public UObject
 public:
 
 	UFieldSystem() : UObject() {}
-	virtual ~UFieldSystem() {}
+	virtual ~UFieldSystem() = default;
 
 	void Reset() { Commands.Empty(); }
 

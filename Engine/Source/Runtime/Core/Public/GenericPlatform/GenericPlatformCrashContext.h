@@ -305,10 +305,24 @@ struct FCrashContextExtendedWriter
 
 	/** Add a named buffer containing a string to the report. */
 	virtual void AddString(const TCHAR* Identifier, const TCHAR* DataStr) = 0;
+
+	/** MoveFile a file into the report
+	* FromFilePath - the full path of the file you wish to move into the report.
+	* The base filename is used for the destination file.
+	*/
+	virtual bool MoveFile(const TCHAR* FromFilePath) = 0;
 };
 
 /** Simple Delegate for additional crash context. */
 DECLARE_MULTICAST_DELEGATE_OneParam(FAdditionalCrashContextDelegate, FCrashContextExtendedWriter&);
+
+/** Informations the callback might need to gather additional crash informations */
+struct FAdditionalCrashContextParams
+{
+	uint32 CrashedThreadId = ~(uint32)0;
+};
+
+DECLARE_MULTICAST_DELEGATE_TwoParams(FAdditionalCrashContextDelegateEx, FCrashContextExtendedWriter&, const FAdditionalCrashContextParams& Params);
 
 #endif //WITH_ADDITIONAL_CRASH_CONTEXTS
 
@@ -526,7 +540,7 @@ public:
 	/** Default constructor. Optionally pass a process handle if building a crash context for a process other then current. */
 	CORE_API FGenericCrashContext(ECrashContextType InType, const TCHAR* ErrorMessage);
 
-	virtual ~FGenericCrashContext() { }
+	virtual ~FGenericCrashContext() = default;
 
 	/** Get the file path to the temporary session context file that we create for the given process. */
 	CORE_API static FString GetTempSessionContextFilePath(uint64 ProcessID);
@@ -646,7 +660,11 @@ public:
 	CORE_API static FString DumpLog(const FString& CrashFolderAbsolute);
 
 	/** Collects additional crash context providers. See FAdditionalCrashContextStack. */
+	UE_DEPRECATED(5.8, "Use the overload with FAdditionalCrashContextParams")
 	CORE_API static void DumpAdditionalContext(const TCHAR* CrashFolderAbsolute);
+
+	/** Collects additional crash context providers. See FAdditionalCrashContextStack. */
+	CORE_API static void DumpAdditionalContext(const TCHAR* CrashFolderAbsolute, const FAdditionalCrashContextParams& Params);
 
 	/** Initializes a shared crash context from current state. Will not set all fields in Dst. */
 	CORE_API static void CopySharedCrashContext(FSharedCrashContext& Dst);
@@ -679,6 +697,12 @@ public:
 	{
 		return AdditionalCrashContextDelegate;
 	}
+
+	/** Delegate for additional crash context. */
+	static inline FAdditionalCrashContextDelegateEx& OnAdditionalCrashContextDelegateEx()
+	{
+		return AdditionalCrashContextDelegateEx;
+	}
 #endif //WITH_ADDITIONAL_CRASH_CONTEXTS
 
 	/** Sets the process id to that has crashed. On supported platforms this will analyze the given process rather than current. Default is current process. */
@@ -691,6 +715,12 @@ public:
 	void SetCrashedThreadId(uint32 InId)
 	{
 		CrashedThreadId = InId;
+	}
+
+	/** Returns the crashing thread id. */
+	uint32 GetCrashedThreadId() const
+	{
+		return CrashedThreadId;
 	}
 
 	/** Sets the number of stack frames to ignore when symbolicating from a minidump */
@@ -710,9 +740,6 @@ public:
 	 */
 	CORE_API void CaptureThreadPortableCallStack(const uint64 ThreadId, void* Context);
 
-	UE_DEPRECATED(5.0, "")
-	CORE_API void CapturePortableCallStack(int32 NumStackFramesToIgnore, void* Context);
-	
 	/** Sets the portable callstack to a specified stack */
 	CORE_API virtual void SetPortableCallStack(const uint64* StackFrames, int32 NumStackFrames);
 
@@ -728,6 +755,9 @@ public:
 	/** Adds a portable callstack for a thread */
 	CORE_API virtual void AddPortableThreadCallStacks(TConstArrayView<FThreadCallStack> Threads);
 	CORE_API virtual void AddPortableThreadCallStack(uint32 ThreadId, const TCHAR* ThreadName, const uint64* StackFrames, int32 NumStackFrames);
+
+	/** Generates files required to be created in the crashing process */
+	CORE_API static void GenerateFiles(const TCHAR* OutputDirectory);
 
 	/** Allows platform implementations to copy files to report directory. */
 	CORE_API virtual void CopyPlatformSpecificFiles(const TCHAR* OutputDirectory, void* Context);
@@ -836,6 +866,9 @@ private:
 	/** Produces a hash based on the offsets of the portable callstack and adds it to the xml */
 	void AddPortableCallStackHash() const;
 
+	/** Whether the given portable callstack frame should contribute to PCallStackHash. */
+	CORE_API virtual bool ShouldIncludeInPortableCallStackHash(const FCrashStackFrame& Frame) const;
+
 	/** Add GPU breadcrumbs information to the crash report xml */
 	void AddGPUBreadcrumbs() const;
 
@@ -875,6 +908,7 @@ private:
 #if WITH_ADDITIONAL_CRASH_CONTEXTS
 	/** Delegate for additional crash context. */
 	CORE_API static FAdditionalCrashContextDelegate AdditionalCrashContextDelegate;
+	CORE_API static FAdditionalCrashContextDelegateEx AdditionalCrashContextDelegateEx;
 #endif //WITH_ADDITIONAL_CRASH_CONTEXTS
 
 	/** The buffer used to store the crash's properties. */

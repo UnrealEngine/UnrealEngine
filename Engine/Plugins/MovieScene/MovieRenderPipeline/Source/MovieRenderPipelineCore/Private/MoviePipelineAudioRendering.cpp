@@ -4,9 +4,12 @@
 #include "HAL/IConsoleManager.h"
 #include "AudioDeviceManager.h"
 #include "MovieRenderPipelineCoreModule.h"
+#include "MoviePipelineOutputSetting.h"
 #include "Engine/Engine.h"
 #include "AudioMixerBlueprintLibrary.h"
 #include "LevelSequence.h"
+#include "LevelSequencePlayer.h"
+#include "LevelSequenceActor.h"
 #include "AudioDevice.h"
 #include "AudioMixerDevice.h"
 #include "MoviePipelinePrimaryConfig.h"
@@ -16,6 +19,10 @@
 #include "MoviePipelineAntiAliasingSetting.h"
 #include "AudioMixerPlatformNonRealtime.h"
 #include "MoviePipelineQueue.h"
+
+#if WITH_EDITOR
+#include "Settings/LevelEditorMiscSettings.h"
+#endif
 
 static FAudioDevice* GetAudioDeviceFromWorldContext(const UObject* WorldContextObject)
 {
@@ -43,6 +50,15 @@ void UMoviePipeline::SetupAudioRendering()
 	AudioState.PrevUnfocusedAudioMultiplier = FApp::GetUnfocusedVolumeMultiplier();
 	FApp::SetUnfocusedVolumeMultiplier(1.f);
 
+#if WITH_EDITOR
+	// Force background audio on so audio is captured even when the editor is in the background
+	{
+		ULevelEditorMiscSettings* MiscSettings = GetMutableDefault<ULevelEditorMiscSettings>();
+		AudioState.bPrevAllowBackgroundAudio = MiscSettings->bAllowBackgroundAudio;
+		MiscSettings->bAllowBackgroundAudio = true;
+	}
+#endif
+
 	IConsoleVariable* AudioRenderEveryTickCvar = IConsoleManager::Get().FindConsoleVariable(TEXT("au.nrt.RenderEveryTick"));
 	// Will be null if the NRT module wasn't loaded
 	if (AudioRenderEveryTickCvar)
@@ -55,8 +71,22 @@ void UMoviePipeline::SetupAudioRendering()
 
 void UMoviePipeline::TeardownAudioRendering()
 {
+	if (LevelSequenceActor && LevelSequenceActor->GetSequencePlayer())
+	{
+		TSharedRef<UE::MovieScene::FSharedPlaybackState> SharedPlaybackState = LevelSequenceActor->GetSequencePlayer()->GetSharedPlaybackState();
+		if (UE::MovieScene::FMovieSceneAudioRecordingCapability* AudioRecordingCapability = SharedPlaybackState->FindCapability<UE::MovieScene::FMovieSceneAudioRecordingCapability>())
+		{
+			AudioRecordingCapability->bIsRecordingAudio = false; // flag to notify MovieScene::FEvaluateAudio::Evaluate that MRQ is NOT active.
+		}
+	}
+
 	// Restore previous unfocused audio multiplier, to no longer force audio when unfocused
 	FApp::SetUnfocusedVolumeMultiplier(AudioState.PrevUnfocusedAudioMultiplier);
+
+#if WITH_EDITOR
+	// Restore the original bAllowBackgroundAudio setting
+	GetMutableDefault<ULevelEditorMiscSettings>()->bAllowBackgroundAudio = AudioState.bPrevAllowBackgroundAudio;
+#endif
 
 	// Restore our cached CVar value.
 	IConsoleVariable* AudioRenderEveryTickCvar = IConsoleManager::Get().FindConsoleVariable(TEXT("au.nrt.RenderEveryTick"));
@@ -71,6 +101,9 @@ void UMoviePipeline::TeardownAudioRendering()
 void UMoviePipeline::StartAudioRecording()
 {
 	AudioState.bIsRecordingAudio = true;
+	const UMoviePipelineExecutorShot* CurrentShot = ActiveShotList[CurrentShotIndex];
+	UMoviePipelineOutputSetting* OutputSettings = FindOrAddSettingForShot<UMoviePipelineOutputSetting>(CurrentShot);
+	check(OutputSettings);
 
 	Audio::FMixerDevice* MixerDevice = GetAudioMixerDeviceFromWorldContext(this);
 	if (MixerDevice)
@@ -79,6 +112,15 @@ void UMoviePipeline::StartAudioRecording()
 		if (MasterSubmix.Pin())
 		{
 			AudioState.ActiveSubmixes.Add(MasterSubmix);
+		}
+
+		for (USoundSubmix* Mix : OutputSettings->AdditionalSubmixOutputs)
+		{
+			TWeakPtr<Audio::FMixerSubmix, ESPMode::ThreadSafe> Submix = MixerDevice->GetSubmixInstance(Mix);
+			if (Submix.Pin() && Submix != MasterSubmix)
+			{
+				AudioState.ActiveSubmixes.AddUnique(Submix);
+			}
 		}
 
 		for (TWeakPtr<Audio::FMixerSubmix, ESPMode::ThreadSafe> WeakSubmix : AudioState.ActiveSubmixes)
@@ -104,6 +146,7 @@ void UMoviePipeline::StopAudioRecording()
 			// Copy the data returned by the Submix.
 			Audio::AlignedFloatBuffer& AudioRecording = Submix->OnStopRecordingOutput(NewSegment.NumChannels, NewSegment.SampleRate);
 			NewSegment.SegmentData = AudioRecording; 
+			NewSegment.SubmixName = Submix->GetName();
 		}
 	}
 
@@ -135,21 +178,24 @@ void UMoviePipeline::ProcessAudioTick()
 
 	UMoviePipelineExecutorShot* CurrentShot = ActiveShotList[CurrentShotIndex];
 
+	if (CurrentShot->ShotInfo.State == EMovieRenderShotState::WarmingUp)
+	{
+		// There can be time in the Unreal world that passes when MRQ is not yet active. When MRQ isn't active,
+		// then the NRT audio platform doesn't process anything as all the AudioComponents that would have been playing are paused.
+		// On capturing the next camera, The AudioComponents resume playback, ensuring sample-accurate continuity across camera cuts.
+		if (LevelSequenceActor && LevelSequenceActor->GetSequencePlayer())
+		{
+			TSharedRef<UE::MovieScene::FSharedPlaybackState> SharedPlaybackState = LevelSequenceActor->GetSequencePlayer()->GetSharedPlaybackState();
+			if (UE::MovieScene::FMovieSceneAudioRecordingCapability* AudioRecordingCapability = SharedPlaybackState->FindCapability<UE::MovieScene::FMovieSceneAudioRecordingCapability>())
+			{
+				AudioRecordingCapability->bIsRecordingAudio = true; // flag to notify MovieScene::FEvaluateAudio::Evaluate that MRQ is active.
+			}
+		}
+	}
 	// Start capturing any produced samples on the same frame we start submitting samples that will make it to disk.
 	// This comes before we process samples for this frame (below).
 	if (CurrentShot->ShotInfo.State == EMovieRenderShotState::Rendering && !AudioState.bIsRecordingAudio)
 	{
-		// There can be time in the Unreal world that passes when MRQ is not yet active. When MRQ isn't active,
-		// then the NRT audio platform doesn't process anything and it builds up for when we do start to actually
-		// process it for a shot. This causes our actual audio to become offset from the sequence once lined up
-		// afterwards. So for now we'll just flush out anything that needed to be processed before we start capturing
-			
-		MixerDevice->Update(true);
-		
-		// We don't have a great way of determining how much outstanding audio there is, so we're just going to 
-		// process an arbitrary amount of time.
-		NRTPlatform->RenderAudio(30.f);
-		
 		StartAudioRecording();
 	}
 

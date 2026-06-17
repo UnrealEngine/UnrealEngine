@@ -69,13 +69,13 @@ void FTcpMessageTransport::AddOutgoingConnection(const FIPv4Endpoint& Endpoint)
 	
 	if (Socket == nullptr)
 	{
-		UE_LOG(LogTcpMessaging, Error, TEXT("Failed to create outgoing socket for %s"), *Endpoint.ToString());
+		UE_LOGF(LogTcpMessaging, Error, "Failed to create outgoing socket for %ls", *Endpoint.ToString());
 		return;
 	}
 
 	if (!Socket->Connect(*Endpoint.ToInternetAddr()))
 	{
-		UE_LOG(LogTcpMessaging, Error, TEXT("Connect failed on outgoing socket for %s"), *Endpoint.ToString());
+		UE_LOGF(LogTcpMessaging, Error, "Connect failed on outgoing socket for %ls", *Endpoint.ToString());
 		ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM)->DestroySocket(Socket);
 	}
 	else
@@ -164,11 +164,11 @@ bool FTcpMessageTransport::TransportMessage(const TSharedRef<IMessageContext, ES
 
 	if (RecipientConnections.Num() == 0)
 	{
-		UE_LOG(LogTcpMessaging, Verbose, TEXT("No recipients for message %s from %s"), *Context->GetMessageTypePathName().ToString(), *Context->GetSender().ToString());
+		UE_LOGF(LogTcpMessaging, Verbose, "No recipients for message %ls from %ls", *Context->GetMessageTypePathName().ToString(), *Context->GetSender().ToString());
 		return false;
 	}
 
-	UE_LOG(LogTcpMessaging, Verbose, TEXT("Transporting message '%s' to %d connections"), *Context->GetMessageTypePathName().ToString(), RecipientConnections.Num());
+	UE_LOGF(LogTcpMessaging, Verbose, "Transporting message '%ls' to %d connections", *Context->GetMessageTypePathName().ToString(), RecipientConnections.Num());
 
 	FTcpSerializedMessageRef SerializedMessage = MakeShareable(new FTcpSerializedMessage());
 
@@ -257,7 +257,7 @@ uint32 FTcpMessageTransport::Run()
 
 				while (Connection->Receive(Message, SenderNodeId))
 				{
-					UE_LOG(LogTcpMessaging, Verbose, TEXT("Received message '%s'"), *Message->GetMessageTypePathName().ToString());
+					UE_LOGF(LogTcpMessaging, Verbose, "Received message '%ls'", *Message->GetMessageTypePathName().ToString());
 					TransportHandler->ReceiveTransportMessage(Message.ToSharedRef(), SenderNodeId);
 				}
 			}
@@ -298,11 +298,11 @@ void FTcpMessageTransport::HandleConnectionStateChanged(TSharedPtr<FTcpMessageTr
 		NodeConnectionMapUpdates.Enqueue(FNodeConnectionMapUpdate(true, NodeId, TWeakPtr<FTcpMessageTransportConnection>(Connection)));
 		TransportHandler->DiscoverTransportNode(NodeId);
 
-		UE_LOG(LogTcpMessaging, Log, TEXT("Discovered node '%s' on connection '%s'..."), *NodeId.ToString(), *RemoteEndpoint.ToString());
+		UE_LOGF(LogTcpMessaging, Log, "Discovered node '%ls' on connection '%ls'...", *NodeId.ToString(), *RemoteEndpoint.ToString());
 	}
 	else if (NodeId.IsValid())
 	{
-		UE_LOG(LogTcpMessaging, Log, TEXT("Lost node '%s' on connection '%s'..."), *NodeId.ToString(), *RemoteEndpoint.ToString());
+		UE_LOGF(LogTcpMessaging, Log, "Lost node '%ls' on connection '%ls'...", *NodeId.ToString(), *RemoteEndpoint.ToString());
 
 		NodeConnectionMapUpdates.Enqueue(FNodeConnectionMapUpdate(false, NodeId, TWeakPtr<FTcpMessageTransportConnection>(Connection)));
 		TransportHandler->ForgetTransportNode(NodeId);

@@ -61,7 +61,7 @@ struct FD3D12RayTracingShaderLibrary
 		Identifiers.Reserve(NumShaders);
 	}
 
-	int32 Find(FSHAHash Hash) const
+	int32 Find(FShaderHash Hash) const
 	{
 		for (int32 Index = 0; Index < Shaders.Num(); ++Index)
 		{
@@ -130,24 +130,35 @@ public:
 
 	FD3D12RayTracingGeometry(FRHICommandListBase& RHICmdList, FD3D12Adapter* Adapter, const FRayTracingGeometryInitializer& Initializer);
 	~FD3D12RayTracingGeometry();
-
-	virtual FRayTracingAccelerationStructureAddress GetAccelerationStructureAddress(uint64 GPUIndex) const final override
+	
+	D3D12_GPU_VIRTUAL_ADDRESS GetGPUVirtualAddress(uint64 GPUIndex) const
 	{
-		checkf(AccelerationStructureBuffers[GPUIndex], 
+		checkf(PerGPUData[GPUIndex].AccelerationStructureBuffer,
 			TEXT("Trying to get address of acceleration structure '%s' without allocated memory."), *DebugName.ToString());
-		return AccelerationStructureBuffers[GPUIndex]->ResourceLocation.GetGPUVirtualAddress();
+		return PerGPUData[GPUIndex].AccelerationStructureBuffer->ResourceLocation.GetGPUVirtualAddress();
+	}
+
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	virtual FRayTracingAccelerationStructureAddress GetAccelerationStructureAddress(uint64 GPUIndex) const final override
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	{
+		return GetGPUVirtualAddress(GPUIndex);
 	}
 
 	void SetupHitGroupSystemParameters(uint32 InGPUIndex);
 	void UpdateResidency(FD3D12CommandContext& CommandContext);
 	void CompactAccelerationStructure(FD3D12CommandContext& CommandContext, uint32 InGPUIndex, uint64 InSizeAfterCompaction);
 	void CreateAccelerationStructureBuildDesc(FD3D12CommandContext& CommandContext, EAccelerationStructureBuildMode BuildMode, D3D12_GPU_VIRTUAL_ADDRESS ScratchBufferAddress,
-											D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_DESC& OutDesc, TArrayView<D3D12_RAYTRACING_GEOMETRY_DESC>& OutGeometryDescs) const;
-	
+		D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_DESC& OutDesc, TArrayView<D3D12_RAYTRACING_GEOMETRY_DESC>& OutGeometryDescs) const;
+#if WITH_NVAPI
+	void CreateAccelerationStructureBuildDescEx(FD3D12CommandContext& CommandContext, EAccelerationStructureBuildMode BuildMode, D3D12_GPU_VIRTUAL_ADDRESS ScratchBufferAddress,
+		NVAPI_D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_DESC_EX& OutDescEx, TArrayView<NVAPI_D3D12_RAYTRACING_GEOMETRY_DESC_EX>& OutGeometryDescsEx) const;
+#endif
+
 	// Implement FD3D12ShaderResourceRenameListener interface
 	virtual void ResourceRenamed(FD3D12ContextArray const& Contexts, FD3D12BaseShaderResource* InRenamedResource, FD3D12ResourceLocation* InNewResourceLocation) override;
 
-	void AllocateBufferSRVs(uint32 InGPUIndex);
+	bool AllocateBufferSRVs(uint32 InGPUIndex);
 
 	void RegisterAsRenameListener(uint32 InGPUIndex);
 	void UnregisterAsRenameListener(uint32 InGPUIndex);
@@ -156,48 +167,44 @@ public:
 
 	void ReleaseUnderlyingResource();
 
-	bool bIsAccelerationStructureDirty[MAX_NUM_GPUS] = {};
 	void SetDirty(FRHIGPUMask GPUMask, bool bState)
 	{
 		for (uint32 GPUIndex : GPUMask)
 		{
-			bIsAccelerationStructureDirty[GPUIndex] = bState;
+			PerGPUData[GPUIndex].bIsAccelerationStructureDirty = bState;
 		}
 	}
 	bool IsDirty(uint32 GPUIndex) const
 	{
-		return bIsAccelerationStructureDirty[GPUIndex];
+		return PerGPUData[GPUIndex].bIsAccelerationStructureDirty;
 	}
 	bool BuffersValid(uint32 GPUIndex) const;
 
 	using FRHIRayTracingGeometry::Initializer;
 	using FRHIRayTracingGeometry::SizeInfo;
 
-	static constexpr uint32 IndicesPerPrimitive = 3; // Triangle geometry only
+	static constexpr uint32 IndicesPerTriangle = 3;
+	static constexpr uint32 IndicesPerLinearSweptSphere = 2;
 
-	static FBufferRHIRef NullTransformBuffer; // Null transform for hidden sections
-
-	TRefCountPtr<FD3D12Buffer> AccelerationStructureBuffers[MAX_NUM_GPUS];
-
-	bool bRegisteredAsRenameListener[MAX_NUM_GPUS];
-	bool bHasPendingCompactionRequests[MAX_NUM_GPUS];
-
-	// Hit shader parameters per geometry segment
-	TArray<FD3D12HitGroupSystemParameters> HitGroupSystemParameters[MAX_NUM_GPUS];
-
-	// RAW SRVs to index and vertex buffers when using bindless hit group paramaters
-	TSharedPtr<FD3D12ShaderResourceView> HitGroupSystemIndexBufferSRV[MAX_NUM_GPUS];
-	TArray<TSharedPtr<FD3D12ShaderResourceView>> HitGroupSystemSegmentVertexBufferSRVs[MAX_NUM_GPUS];
+	struct FPerGPUState
+	{
+		TRefCountPtr<FD3D12Buffer> AccelerationStructureBuffer;
+		bool bIsAccelerationStructureDirty = false;
+		bool bRegisteredAsRenameListener = false;
+		bool bHasPendingCompactionRequests = false;
+		TArray<FD3D12HitGroupSystemParameters> HitGroupSystemParameters;
+		TSharedPtr<FD3D12ShaderResourceView> HitGroupSystemIndexBufferSRV;
+		TArray<TSharedPtr<FD3D12ShaderResourceView>> HitGroupSystemSegmentVertexBufferSRVs;
+	};
+	TArray<FPerGPUState, TInlineAllocator<1>> PerGPUData;
 
 	FDebugName DebugName;
 	FName OwnerName;		// Store the path name of the owner object for resource tracking
 
-	// Array of geometry descriptions, one per segment (single-segment geometry is a common case).
-	// Only references CPU-accessible structures (no GPU resources).
-	// Used as a template for BuildAccelerationStructure() later.
-	TArray<D3D12_RAYTRACING_GEOMETRY_DESC, TInlineAllocator<1>> GeometryDescs;
-
 	uint64 AccelerationStructureCompactedSize = 0;
+#if ENABLE_RESIDENCY_MANAGEMENT
+	uint32 ResourceGeneration = 0;
+#endif
 		
 public:
 
@@ -249,29 +256,52 @@ public:
 	void ReleaseBuffer();
 
 	using FRHIRayTracingAccelerationStructure::SizeInfo;
+	using FRHIRayTracingScene::ReferencedGeometries;
+	using FRHIRayTracingScene::ReferencedBuffers;
+	using FRHIRayTracingScene::SetReferencedResources;
 
 	uint32 NumInstances = 0;
 
-	TRefCountPtr<FD3D12Buffer> AccelerationStructureBuffers[MAX_NUM_GPUS];
+#if ENABLE_RESIDENCY_MANAGEMENT
+	struct FGeometryResidencyInfo
+	{
+		uint32 ResourceGeneration = 0;
+		const FD3D12Resource* CachedASResource = nullptr;
+		TArray<const FD3D12Resource*, TInlineAllocator<2>> CachedDispatchResources;
+	};
+#endif
+
+	struct FPerGPUState
+	{
+		TRefCountPtr<FD3D12Buffer> AccelerationStructureBuffer;
+
+#if ENABLE_RESIDENCY_MANAGEMENT
+		// Resources that must be resident when TLAS is built or traced against (BLAS acceleration structures).
+		TArray<const FD3D12Resource*> ResourcesToMakeResident;
+		TMap<const FD3D12Resource*, int32> ResourceRefCounts;
+
+		// Resources that only need to be resident at dispatch time (VB/IB).
+		// TODO: Once TriangleObjectPositions() is supported across all IHVs,
+		// remove this logic and move VB/IB residency tracking to SBT when using hit shaders.
+		TArray<const FD3D12Resource*> DispatchResourcesToMakeResident;
+		TMap<const FD3D12Resource*, int32> DispatchResourceRefCounts;
+
+		// Incremental residency tracking
+		TMap<FRHIRayTracingGeometry*, FGeometryResidencyInfo> TrackedGeometries;
+#endif // ENABLE_RESIDENCY_MANAGEMENT
+	};
+	TArray<FPerGPUState, TInlineAllocator<1>> PerGPUData;
 	uint32 BufferOffset = 0;
 
 	const FRayTracingSceneInitializer Initializer;
 
-	// Unique list of geometries referenced by all instances in this scene.
-	// Any referenced geometry is kept alive while the scene is alive.
-	TArray<TRefCountPtr<FRHIRayTracingGeometry>> ReferencedGeometries;
+#if ENABLE_RESIDENCY_MANAGEMENT
+	void UpdateResidencyTracking(FD3D12CommandContext& CommandContext);
+#endif // ENABLE_RESIDENCY_MANAGEMENT
 
-	// Scene keeps track of child acceleration structure buffers to ensure
-	// they are resident when any ray tracing work is dispatched.
-	// Resources that share residency handles are deduplicated.
-	TArray<const FD3D12Resource*> ResourcesToMakeResident[MAX_NUM_GPUS];
-
-	void UpdateResidency(FD3D12CommandContext& CommandContext) const;
+	void UpdateResidency(FD3D12CommandContext& CommandContext, bool bIncludeDispatchResources) const;
 
 	bool bBuilt = false;
-
-private:
-	UE::FMutex Mutex;
 };
 
 // Manages all the pending BLAS compaction requests

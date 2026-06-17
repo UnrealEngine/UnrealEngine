@@ -99,7 +99,7 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 			GroupSize = FConvCS::GetBiggestCompatibleGroupSize(Weights.GetData(), Dilations, Strides);
 			if(GroupSize == EConvGroupSize::MAX)
 			{
-				UE_LOG(LogNNERuntimeRDGHlsl, Warning, TEXT("Conv: Kernel size, strides, dilations combination is not supported. Kernel tensor: %s."), *InputTensors[1]->GetName());
+				UE_LOGF(LogNNERuntimeRDGHlsl, Warning, "Conv: Kernel size, strides, dilations combination is not supported. Kernel tensor: %ls.", *InputTensors[1]->GetName());
 				return -1;
 			}
 
@@ -128,17 +128,17 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 			
 			if (Input.GetShape().Rank() < 2)
 			{
-				UE_LOG(LogNNERuntimeRDGHlsl, Warning, TEXT("Conv: First input should be at least of rank 2"));
+				UE_LOGF(LogNNERuntimeRDGHlsl, Warning, "Conv: First input should be at least of rank 2");
 				return false;
 			}
 			if (Weights.GetShape().Rank() != Input.GetShape().Rank())
 			{
-				UE_LOG(LogNNERuntimeRDGHlsl, Warning, TEXT("Conv: First and second inputs should be of same ranks"));
+				UE_LOGF(LogNNERuntimeRDGHlsl, Warning, "Conv: First and second inputs should be of same ranks");
 				return false;
 			}
 			if (Output.GetShape().Rank() != Input.GetShape().Rank())
 			{
-				UE_LOG(LogNNERuntimeRDGHlsl, Warning, TEXT("Conv: First and output should be of same ranks"));
+				UE_LOGF(LogNNERuntimeRDGHlsl, Warning, "Conv: First and output should be of same ranks");
 				return false;
 			}
 
@@ -161,7 +161,7 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 			Strides = Attributes.GetValueOrDefault<TArray<int32>>(TEXT("strides"), DilationsOrStridesDefault);
 			if (Strides.Num() != NumDimensions)
 			{
-				UE_LOG(LogNNERuntimeRDGHlsl, Warning, TEXT("Conv: Strides count doesn't match the number of spatial dimensions"));
+				UE_LOGF(LogNNERuntimeRDGHlsl, Warning, "Conv: Strides count doesn't match the number of spatial dimensions");
 				return false;
 			}
 			BufferPixelFormat = TensorDataTypeToPixelFormat(Input.GetDataType());
@@ -203,7 +203,6 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 			TShaderMapRef<FConvCS> ComputeShader(GetGlobalShaderMap(GMaxRHIFeatureLevel), PermutationVector);
 
 			RDG_EVENT_SCOPE_STAT(GraphBuilder, FNNEOperatorConvDefault, "NNE.Operator.Hlsl.Conv.Default");
-			RDG_GPU_STAT_SCOPE(GraphBuilder, FNNEOperatorConvDefault);
 
 			FComputeShaderUtils::AddPass(
 				GraphBuilder,
@@ -277,7 +276,6 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 			TShaderMapRef<FConvMatmulCS> ComputeShader(GetGlobalShaderMap(GMaxRHIFeatureLevel), PermutationVector);
 
 			RDG_EVENT_SCOPE_STAT(GraphBuilder, FNNEOperatorConvMatmul, "NNE.Operator.Hlsl.Conv.Matmul");
-			RDG_GPU_STAT_SCOPE(GraphBuilder, FNNEOperatorConvMatmul);
 
 			FComputeShaderUtils::AddPass(
 				GraphBuilder,
@@ -391,7 +389,6 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 				TShaderMapRef<FConvWinogradWeightsCS> ComputeShader(GetGlobalShaderMap(GMaxRHIFeatureLevel));
 
 				RDG_EVENT_SCOPE_STAT(GraphBuilder, FNNEOperatorConvWinogradWeights, "NNE.Operator.Hlsl.Conv.Winograd.Weights");
-				RDG_GPU_STAT_SCOPE(GraphBuilder, FNNEOperatorConvWinogradWeights);
 
 				FComputeShaderUtils::AddPass(
 					GraphBuilder,
@@ -420,7 +417,6 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 				TShaderMapRef<FConvWinogradInputCS> ComputeShader(GetGlobalShaderMap(GMaxRHIFeatureLevel));
 
 				RDG_EVENT_SCOPE_STAT(GraphBuilder, FNNEOperatorConvWinogradInput, "NNE.Operator.Hlsl.Conv.Winograd.Input");
-				RDG_GPU_STAT_SCOPE(GraphBuilder, FNNEOperatorConvWinogradInput);
 
 				FComputeShaderUtils::AddPass(
 					GraphBuilder,
@@ -457,7 +453,6 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 				TShaderMapRef<FConvWinogradMMMCS> ComputeShader(GetGlobalShaderMap(GMaxRHIFeatureLevel), PermutationVector);
 
 				RDG_EVENT_SCOPE_STAT(GraphBuilder, FNNEOperatorConvWinogradMMM, "NNE.Operator.Hlsl.Conv.Winograd.MMM");
-				RDG_GPU_STAT_SCOPE(GraphBuilder, FNNEOperatorConvWinogradMMM);
 
 				FComputeShaderUtils::AddPass(
 					GraphBuilder,
@@ -497,7 +492,6 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 				TShaderMapRef<FConvWinogradOutputCS> ComputeShader(GetGlobalShaderMap(GMaxRHIFeatureLevel), PermutationVector);
 
 				RDG_EVENT_SCOPE_STAT(GraphBuilder, FNNEOperatorConvWinogradOutput, "NNE.Operator.Hlsl.Conv.Winograd.Output");
-				RDG_GPU_STAT_SCOPE(GraphBuilder, FNNEOperatorConvWinogradOutput);
 
 				FComputeShaderUtils::AddPass(
 					GraphBuilder,
@@ -614,7 +608,7 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 		{
 			if (InputType != ENNETensorDataType::None && InputType != InputTypes[0])
 			{
-				UE_LOG(LogNNERuntimeRDGHlsl, Warning, TEXT("Conv: All input tensor data types have to match each other"));
+				UE_LOGF(LogNNERuntimeRDGHlsl, Warning, "Conv: All input tensor data types have to match each other");
 				return false;
 			}
 		}

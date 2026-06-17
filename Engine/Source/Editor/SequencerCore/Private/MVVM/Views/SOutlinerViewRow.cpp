@@ -5,9 +5,11 @@
 #include "MVVM/Views/SOutlinerView.h"
 #include "MVVM/Views/STrackLane.h"
 #include "MVVM/Extensions/ISelectableExtension.h"
+#include "MVVM/Extensions/IPinnableExtension.h"
 #include "MVVM/ViewModels/EditorViewModel.h"
 #include "MVVM/ViewModels/OutlinerViewModel.h"
 #include "MVVM/ViewModels/EditorSharedViewModelData.h"
+#include "MVVM/ViewModels/OutlinerViewModelDragDropOp.h"
 
 
 namespace UE::Sequencer
@@ -161,21 +163,62 @@ TOptional<EItemDropZone> SOutlinerViewRow::OnCanAcceptDrop(const FDragDropEvent&
 		return TOptional<EItemDropZone>();
 	}
 
-	// The model we are indirectly dropping into (either this model, or its parent)
+	// The model we are indirectly dropping into
 	FViewModelPtr DropModel = ThisModel;
-	// The model we are directly interacting with - only set when attaching before/after
+	// The model we are directly interacting with
 	FViewModelPtr TargetModel;
 
-	if (!DropModel)
+	TSharedPtr<FOutlinerViewModelDragDropOp> OutlinerDragDropOp = DragDropEvent.GetOperationAs<FOutlinerViewModelDragDropOp>();
+	if (OutlinerDragDropOp)
 	{
-		return TOptional<EItemDropZone>();
+		// Allow outliner drag operations to override drop model and target model
+		OutlinerDragDropOp->GetTargetAndDropModel(ThisModel, InItemDropZone, DropModel, TargetModel);
 	}
-
-	// When dropping above or below an item, we always forward to its parent
-	if (InItemDropZone == EItemDropZone::AboveItem || InItemDropZone == EItemDropZone::BelowItem)
+	else if (InItemDropZone == EItemDropZone::AboveItem || InItemDropZone == EItemDropZone::BelowItem)
 	{
 		TargetModel = DropModel;
 		DropModel = DropModel->CastParent<IOutlinerDropTargetOutlinerExtension>();
+	}
+
+	// Check the pinned states of the dragged items vs the dropped items. Pinned items cannot be dragged onto unpinned items, and vice versa.
+	if(OutlinerDragDropOp)
+	{
+		bool bSharedPinnedState = false;
+		
+		for (const TWeakViewModelPtr<IOutlinerExtension>& WeakDraggedModel : OutlinerDragDropOp->GetDraggedViewModels())
+		{
+			FViewModelPtr DraggedModel = WeakDraggedModel.Pin();
+			if (!DraggedModel)
+			{
+				continue;
+			}
+			if (TSharedPtr<IPinnableExtension> DraggedPinnable = DraggedModel.ImplicitCast())
+			{
+				if (TSharedPtr<IPinnableExtension> PinnableTarget = TargetModel.ImplicitCast())
+				{
+					if (DraggedPinnable->IsPinned() == PinnableTarget->IsPinned())
+					{
+						bSharedPinnedState = true;
+						break;
+					}
+				}
+				if (TSharedPtr<IPinnableExtension> PinnableDropModel = DropModel.ImplicitCast())
+				{
+					if (DraggedPinnable->IsPinned() == PinnableDropModel->IsPinned())
+					{
+						bSharedPinnedState = true;
+						break;
+					}
+				}
+			}
+			
+		}
+		
+		// If no dragged items match the pinned state of the drop target, then they cannot be dropped.
+		if (!bSharedPinnedState)
+		{
+			return TOptional<EItemDropZone>();
+		}
 	}
 
 	TViewModelPtr<IOutlinerDropTargetOutlinerExtension> DropTarget = DropModel.ImplicitCast();
@@ -202,13 +245,17 @@ FReply SOutlinerViewRow::OnAcceptDrop(const FDragDropEvent& DragDropEvent, EItem
 		return FReply::Unhandled();
 	}
 
-	// The model we are indirectly dropping into (either this model, or its parent)
+	// The model we are indirectly dropping into
 	FViewModelPtr DropModel = ThisModel;
-	// The model we are directly interacting with - only set when attaching before/after
+	// The model we are directly interacting with
 	FViewModelPtr TargetModel;
 
-	// When dropping above or below an item, we always forward to its parent
-	if (InItemDropZone == EItemDropZone::AboveItem || InItemDropZone == EItemDropZone::BelowItem)
+	if (TSharedPtr<FOutlinerViewModelDragDropOp> OutlinerDragDropOp = DragDropEvent.GetOperationAs<FOutlinerViewModelDragDropOp>())
+	{
+		// Allow outliner drag operations to override drop model and target model
+		OutlinerDragDropOp->GetTargetAndDropModel(ThisModel, InItemDropZone, DropModel, TargetModel);
+	}
+	else if (InItemDropZone == EItemDropZone::AboveItem || InItemDropZone == EItemDropZone::BelowItem)
 	{
 		TargetModel = DropModel;
 		DropModel = DropModel->CastParent<IOutlinerDropTargetOutlinerExtension>();

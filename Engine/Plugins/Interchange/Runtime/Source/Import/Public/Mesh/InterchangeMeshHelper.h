@@ -20,6 +20,7 @@ struct FKAggregateGeom;
 struct FSkeletalMaterial;
 struct FStaticMaterial;
 struct FInterchangeMeshPayLoadKey;
+enum class EInterchangeMeshCollision : uint8;
 
 namespace UE::Interchange
 {
@@ -105,6 +106,21 @@ namespace UE::Interchange::Private::MeshHelper
 	/* return the result of the global transform with the geometric and pivot transform of the scene node. */
 	INTERCHANGEIMPORT_API void AddSceneNodeGeometricAndPivotToGlobalTransform(FTransform& GlobalTransform, const UInterchangeSceneNode* SceneNode, const bool bBakeMeshes, const bool bBakePivotMeshes);
 
+	/**
+	* In case the input SceneNode is a JointNode we are going to calculate the SkeletonTransform of the given Node (for bBakeMeshes=false).
+	* RootJointParentUidAndGlobalInverseMatrixOptional - Specifically used for SkeletalMesh's transform generations.
+	* bProcessingSkeletalMesh - Changes transform generation behavior for Non Joint SceneNode transforms 
+	* 							(we always bake to RootJoint or SceneRoot for SkinnedMeshes).
+	*/
+	INTERCHANGEIMPORT_API FTransform CalculateCompleteSceneNodeTransform(
+		UInterchangeBaseNodeContainer* BaseNodeContainer, const UInterchangeSceneNode* SceneNode,
+		const bool bBakeMeshes, const bool bBakePivotMeshes,
+		const FTransform& GlobalOffsetTransform,
+		const bool bUseTimeZeroAsBindPose = false,
+		const TOptional<TPair<FString, FMatrix>>& RootJointParentUidAndGlobalInverseMatrixOptional = TOptional<TPair<FString, FMatrix>>(),
+		const bool bProcessingSkeletalMesh = false,
+		const bool bAlignSkeletalMeshInScene = false);
+
 	INTERCHANGEIMPORT_API void SkeletalMeshFactorySetupAssetMaterialArray(TArray<FSkeletalMaterial>& ExistMaterials
 		, TMap<FString, FString> ImportedSlotMaterialDependencies
 		, const UInterchangeBaseNodeContainer* NodeContainer
@@ -129,6 +145,12 @@ namespace UE::Interchange::Private::MeshHelper
 #if WITH_EDITOR
 	INTERCHANGEIMPORT_API void RemapSkeletalMeshVertexColorToMeshDescription(const USkeletalMesh* SkeletalMesh, const int32 LODIndex, FMeshDescription& MeshDescription);
 #endif
+
+	/* Checks name for UBX_, UCX_, MCDCX_, USP_, UCP_ prefixes.*/
+	INTERCHANGEIMPORT_API EInterchangeMeshCollision GetMeshCollisionFromName(const FString& Name);
+
+	/* Checks if Name has any of the prefixes mentioned in GetMeshCollisionFromName, without the '_', this primarily used for checking for typos. */
+	INTERCHANGEIMPORT_API bool HasPotentialMeshCollisionPrefix(const FString& Name);
 
 #if WITH_EDITOR
 	/** Nanite assembly builder helper for static and skeletal meshes. */

@@ -71,3 +71,6 @@ constexpr inline bool TIsCharEncodingCompatibleWith_V = TIsCharEncodingCompatibl
 
 template <typename SrcEncoding>
 using TIsCharEncodingCompatibleWithTCHAR = TIsCharEncodingCompatibleWith<SrcEncoding, TCHAR>;
+
+template <typename SrcEncoding>
+using TIsCharEncodingCompatibleWithUTF8CHAR = TIsCharEncodingCompatibleWith<SrcEncoding, UTF8CHAR>;

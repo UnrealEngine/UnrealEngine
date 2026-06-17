@@ -98,7 +98,7 @@ bool FNiagaraDataInterfaceCurveTypeEditorUtilitiesBase::TryUpdateClipboardPortab
 		{
 			CurveCollection.Curves.Add(*CurveDataItem.Curve);
 		}
-		InTargetClipboardPortableValue = FNiagaraClipboardPortableValue::CreateFromStructValue(*FNiagaraClipboardCurveCollection::StaticStruct(), (uint8*)&CurveCollection);
+		InTargetClipboardPortableValue = FNiagaraClipboardPortableValue::CreateFromStructValue(CurveCollection);
 		return true;
 	}
 	return false;
@@ -106,18 +106,16 @@ bool FNiagaraDataInterfaceCurveTypeEditorUtilitiesBase::TryUpdateClipboardPortab
 
 bool FNiagaraDataInterfaceCurveTypeEditorUtilitiesBase::CanUpdateTypedValueFromClipboardPortableValue(const FNiagaraClipboardPortableValue& InSourceClipboardPortableValue, const FNiagaraTypeDefinition& InTargetType) const
 {
-	UScriptStruct* CurveCollectionStruct = FNiagaraClipboardCurveCollection::StaticStruct();
 	FNiagaraClipboardCurveCollection CurveCollection;
-	return InSourceClipboardPortableValue.TryUpdateStructValue(*CurveCollectionStruct, (uint8*)&CurveCollection);
+	return InSourceClipboardPortableValue.TryUpdateStructValue(CurveCollection);
 }
 
 bool FNiagaraDataInterfaceCurveTypeEditorUtilitiesBase::TryUpdateTypedValueFromClipboardPortableValue(const FNiagaraClipboardPortableValue& InSourceClipboardPortableValue, const FNiagaraTypeDefinition& InTargetType, FNiagaraVariant& InTargetValue) const
 {
 	if (InTargetType.GetClass()->IsChildOf(UNiagaraDataInterfaceCurveBase::StaticClass()))
 	{
-		UScriptStruct* CurveCollectionStruct = FNiagaraClipboardCurveCollection::StaticStruct();
 		FNiagaraClipboardCurveCollection CurveCollection;
-		if (InSourceClipboardPortableValue.TryUpdateStructValue(*CurveCollectionStruct, (uint8*)&CurveCollection))
+		if (InSourceClipboardPortableValue.TryUpdateStructValue(CurveCollection))
 		{
 			UNiagaraDataInterfaceCurveBase* CurveDataInterface = NewObject<UNiagaraDataInterfaceCurveBase>(GetTransientPackage(), InTargetType.GetClass());
 			TArray<UNiagaraDataInterfaceCurveBase::FCurveData> CurveData;

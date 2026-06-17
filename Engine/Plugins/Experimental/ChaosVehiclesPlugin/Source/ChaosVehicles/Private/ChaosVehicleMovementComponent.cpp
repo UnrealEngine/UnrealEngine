@@ -41,6 +41,9 @@
 #include "PhysicsProxy/SingleParticlePhysicsProxy.h"
 #include "PBDRigidsSolver.h"
 
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+#include "UObject/UObjectMigrationContext.h"
+#endif
 
 #define LOCTEXT_NAMESPACE "UVehicleMovementComponent"
 
@@ -121,7 +124,7 @@ void FVehicleState::CaptureState(const Chaos::FRigidBodyHandle_Internal* Handle,
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 		if (Chaos::FPhysicsSolverBase::IsNetworkPhysicsPredictionEnabled() && Chaos::FPhysicsSolverBase::CanDebugNetworkPhysicsPrediction())
 		{
-			UE_LOG(LogVehicle, Log, TEXT("Vehicle state last velocity = %s | World Transform = %s | World Velocity = %s"),
+			UE_LOGF(LogVehicle, Log, "Vehicle state last velocity = %ls | World Transform = %ls | World Velocity = %ls",
 				*LastFrameVehicleLocalVelocity.ToString(), *VehicleWorldTransform.ToString(), *VehicleWorldVelocity.ToString());
 		}
 #endif
@@ -149,13 +152,13 @@ void UChaosVehicleSimulation::TickVehicle(UWorld* WorldIn, float DeltaTime, cons
 #if DEBUG_NETWORK_PHYSICS
 		if (WorldIn->IsNetMode(NM_ListenServer) || WorldIn->IsNetMode(NM_DedicatedServer))
 		{
-			UE_LOG(LogTemp, Log, TEXT("SERVER | PT | TickVehicle | Async tick vehicle with inputs at frame %d : Throttle = %f Brake = %f Roll = %f Pitch = %f Yaw = %f Steering = %f Handbrake = %f Sleeping = %d"),
+			UE_LOGF(LogTemp, Log, "SERVER | PT | TickVehicle | Async tick vehicle with inputs at frame %d : Throttle = %f Brake = %f Roll = %f Pitch = %f Yaw = %f Steering = %f Handbrake = %f Sleeping = %d",
 				InputData.PhysicsInputs.NetworkInputs.LocalFrame, VehicleInputs.ThrottleInput, VehicleInputs.BrakeInput, VehicleInputs.RollInput, VehicleInputs.PitchInput,
 				VehicleInputs.YawInput, VehicleInputs.SteeringInput, VehicleInputs.HandbrakeInput, VehicleState.bSleeping);
 		}
 		else if(WorldIn->IsNetMode(NM_Client))
 		{
-			UE_LOG(LogTemp, Log, TEXT("CLIENT | PT | TickVehicle | Async tick vehicle with inputs at frame %d : Throttle = %f Brake = %f Roll = %f Pitch = %f Yaw = %f Steering = %f Handbrake = %f Sleeping = %d"),
+			UE_LOGF(LogTemp, Log, "CLIENT | PT | TickVehicle | Async tick vehicle with inputs at frame %d : Throttle = %f Brake = %f Roll = %f Pitch = %f Yaw = %f Steering = %f Handbrake = %f Sleeping = %d",
 				InputData.PhysicsInputs.NetworkInputs.LocalFrame, VehicleInputs.ThrottleInput, VehicleInputs.BrakeInput, VehicleInputs.RollInput, VehicleInputs.PitchInput,
 				VehicleInputs.YawInput, VehicleInputs.SteeringInput, VehicleInputs.HandbrakeInput, VehicleState.bSleeping);
 		}
@@ -412,7 +415,7 @@ void UChaosVehicleSimulation::ApplyTorqueControl(float DeltaTime, const FChaosVe
 			float TargetRoll = 0.f;
 			if (TargetRotationControl.bRollVsSpeedEnabled)
 			{
-				if (PVehicle->Wheels[0].InContact()) // HACK need IsAllowedToSteer virtual method
+				if ((PVehicle->Wheels.Num() > 0) && PVehicle->Wheels[0].InContact())
 				{
 					TargetRoll = ControlInputsPT.SteeringInput * TargetRotationControl.RollControlScaling * (Speed * Speed) * DeltaTime * 60.0f;
 				}
@@ -667,7 +670,105 @@ void UChaosVehicleMovementComponent::Serialize(FArchive& Ar)
 	Super::Serialize(Ar);
 
 	// Custom serialization goes here...
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	if (Ar.IsMigratingRemoteObjects())
+	{
+		if (Ar.IsLoading())
+		{
+			bIsMigrated = true;
+		}
+		MigratePhysicsState(Ar);
+	}
+#endif
 }
+
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+void UChaosVehicleMovementComponent::MigratePhysicsState(FArchive& Ar)
+{
+	const FUObjectMigrationContext* MigrationContext = Ar.GetMigrationContext();
+	check(MigrationContext);
+
+	if (Ar.IsLoading())
+	{
+		PVehicleOutput = MakeUnique<FPhysicsVehicleOutput>();
+	}
+
+	if (PVehicleOutput.IsValid())
+	{
+		FPhysicsVehicleOutput::StaticStruct()->SerializeItem(Ar, PVehicleOutput.Get(), nullptr);
+	}
+
+	if (Ar.IsLoading())
+	{
+		bIsVehicleStatesMigrated = true;
+		MigratedVehicleStates.NetSerialize(Ar, nullptr, bIsVehicleStatesMigrated);
+	}
+	else if (Ar.IsSaving())
+	{
+		const EObjectMigrationSendType ObjMigrationSendType = MigrationContext->GetObjectMigrationSendType(this);
+
+		if (CanSendMigratedPhysicsState(MigrationContext, ObjMigrationSendType))
+		{
+			bool bOutSuccess = true;
+			if (bIsVehicleStatesMigrated)
+			{
+				UE_LOGF(LogVehicle, Verbose, "[%hs] Migrated a pending vehicle state", __func__);
+				MigratedVehicleStates.NetSerialize(Ar, nullptr, bOutSuccess);
+			}
+			else
+			{
+				FNetworkVehicleStates VehicleStates;
+				// BuildData accesses VehicleSimulationPT, which contains Physics Thread data.
+				// While FPhysicsCommand is not inherently thread-safe due to PT ownership, 
+				// this is currently safe because Dstm enforces synchronous physics execution.
+				if (FPhysScene* PhysScene = GetWorld() ? GetWorld()->GetPhysicsScene() : nullptr)
+				{
+					FPhysicsCommand::ExecuteWrite(PhysScene, [this, &VehicleStates]()
+						{
+							VehicleStates.BuildData(this);
+						});
+				}
+				else
+				{
+					UE_LOGF(LogVehicle, Warning, "[%hs] Cannot BuildData - no valid physics scene", __func__);
+				}
+				VehicleStates.NetSerialize(Ar, nullptr, bOutSuccess);
+			}
+		}
+		else
+		{
+			UE_LOGF(LogVehicle, Log, "[%hs] Migrated an empty vehicle physics state", __func__);
+			FNetworkVehicleStates VehicleStates;
+			bool bOutSuccess = true;
+			VehicleStates.NetSerialize(Ar, nullptr, bOutSuccess);
+		}
+	}
+}
+
+bool UChaosVehicleMovementComponent::CanSendMigratedPhysicsState(const FUObjectMigrationContext* MigrationContext, EObjectMigrationSendType ObjMigrationSendType) const
+{
+	if (ObjMigrationSendType == EObjectMigrationSendType::ReturnBorrowed)
+	{
+		return MigrationContext->MultiServerCommitRequestId.IsValid();
+	}
+
+	return true;
+}
+
+void UChaosVehicleMovementComponent::PostMigrate(const struct FUObjectMigrationContext& MigrationContext)
+{
+	Super::PostMigrate(MigrationContext);
+}
+
+void UChaosVehicleMovementComponent::ApplyMigratedVehicleState()
+{
+	if (bIsVehicleStatesMigrated)
+	{
+		MigratedVehicleStates.ApplyData(this);
+		bIsVehicleStatesMigrated = false;
+	}
+}
+#endif 
 
 #if WITH_EDITOR
 void UChaosVehicleMovementComponent::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
@@ -733,13 +834,13 @@ bool UChaosVehicleMovementComponent::CanCreateVehicle() const
 
 	if (UpdatedComponent == NULL)
 	{
-		UE_LOG(LogVehicle, Warning, TEXT("Can't create vehicle %s (%s). UpdatedComponent is not set."), *ActorName, *GetPathName());
+		UE_LOGF(LogVehicle, Warning, "Can't create vehicle %ls (%ls). UpdatedComponent is not set.", *ActorName, *GetPathName());
 		return false;
 	}
 
 	if (UpdatedPrimitive == NULL)
 	{
-		UE_LOG(LogVehicle, Warning, TEXT("Can't create vehicle %s (%s). UpdatedComponent is not a PrimitiveComponent."), *ActorName, *GetPathName());
+		UE_LOGF(LogVehicle, Warning, "Can't create vehicle %ls (%ls). UpdatedComponent is not a PrimitiveComponent.", *ActorName, *GetPathName());
 		return false;
 	}
 
@@ -947,19 +1048,27 @@ void UChaosVehicleMovementComponent::SetChangeDownInput(bool bNewGearDown)
 
 void UChaosVehicleMovementComponent::SetTargetGear(int32 GearNum, bool bImmediate)
 {
-	if (PVehicleOutput && GearNum != PVehicleOutput->TargetGear)
+	if (GearNum != TargetGear)
 	{
-		FBodyInstance* TargetInstance = UpdatedPrimitive->GetBodyInstance();
-
-		if (TargetInstance)
+		if (bUsingNetworkPhysicsPrediction)
 		{
-			FPhysicsCommand::ExecuteWrite(TargetInstance->GetPhysicsActor(), [&](const FPhysicsActorHandle& Chassis)
-				{
-					if (VehicleSimulationPT && VehicleSimulationPT->PVehicle && VehicleSimulationPT->PVehicle->HasTransmission())
+			// With network physics prediction, the gear is set via the input data path
+			// (Update -> ProcessInputs_Internal) to stay consistent with the input history.
+			// Direct ExecuteWrite would conflict with ApplyData during resimulation.
+		}
+		else
+		{
+			// Without network physics prediction, set the gear directly on the PT.
+			if (FBodyInstance* TargetInstance = GetBodyInstance())
+			{
+				FPhysicsCommand::ExecuteWrite(TargetInstance->GetPhysicsActor(), [&](const FPhysicsActorHandle& Chassis)
 					{
-						VehicleSimulationPT->PVehicle->GetTransmission().SetGear(GearNum, bImmediate);
-					}
-				});
+						if (VehicleSimulationPT && VehicleSimulationPT->PVehicle && VehicleSimulationPT->PVehicle->HasTransmission())
+						{
+							VehicleSimulationPT->PVehicle->GetTransmission().SetGear(GearNum, bImmediate);
+						}
+					});
+			}
 		}
 
 		TargetGear = GearNum;
@@ -1046,11 +1155,6 @@ void UChaosVehicleMovementComponent::CalcThrottleBrakeInput(float& ThrottleOut, 
 				ThrottleOut = RawBrakeInput;
 				BrakeOut = 0.0f;
 			}
-		}
-		// straight reversing
-		else if (RawBrakeInput > 0.f && GetTargetGear() < 0)
-		{
-			ThrottleOut = RawBrakeInput;
 		}
 		else
 		{
@@ -1180,19 +1284,29 @@ void UChaosVehicleMovementComponent::UpdateState(float DeltaTime)
 	// Should we remove input instead of relying on replicated state in that case?
 	if (bProcessLocally && PVehicleOutput)
 	{
+		// For automatic transmission with network physics prediction, the physics simulation
+		// (TransmissionSystem::Simulate) owns gear changes. Sync the GT's TargetGear from the
+		// physics output so FillAsyncInput doesn't send a stale value that overrides the
+		// simulation's automatic upshift/downshift decisions each frame.
+		// See UE-374761: gear stuck at N because GT kept forcing TargetGear=1 via ProcessInputs_Internal.
+		if (bUsingNetworkPhysicsPrediction && TransmissionType == Chaos::ETransmissionType::Automatic)
+		{
+			TargetGear = PVehicleOutput->TargetGear;
+		}
+
 		if (bReverseAsBrake)
 		{
-			//for reverse as state we want to automatically shift between reverse and first gear
-			// Note: Removed this condition to support wheel spinning when rolling backwards with accelerator pressed, rather than braking
-			//if (FMath::Abs(GetForwardSpeed()) < WrongDirectionThreshold)	//we only shift between reverse and first if the car is slow enough.
+			// Automatically shift between reverse and first gear based on input.
+			// Throttle takes priority when both inputs are pressed to avoid gear oscillation.
+			if (RawThrottleInput > KINDA_SMALL_NUMBER && GetTargetGear() <= 0)
 			{
-				if (RawBrakeInput > KINDA_SMALL_NUMBER && GetCurrentGear() >= 0 && GetTargetGear() >= 0)
+				SetTargetGear(1, true);
+			}
+			else if (RawBrakeInput > KINDA_SMALL_NUMBER && RawThrottleInput <= KINDA_SMALL_NUMBER && GetTargetGear() >= 0)
+			{
+				if (FMath::Abs(GetForwardSpeed()) < WrongDirectionThreshold)
 				{
 					SetTargetGear(-1, true);
-				}
-				else if (RawThrottleInput > KINDA_SMALL_NUMBER && GetCurrentGear() <= 0 && GetTargetGear() <= 0)
-				{
-					SetTargetGear(1, true);
 				}
 			}
 		}
@@ -1497,8 +1611,13 @@ void UChaosVehicleMovementComponent::SetupVehicleMass()
 	{
 		//Ensure that if mass properties ever change we set them back to our override
 		UpdatedPrimitive->GetBodyInstance()->OnRecalculatedMassProperties().AddUObject(this, &UChaosVehicleMovementComponent::UpdateMassProperties);
-
-		UpdateMassProperties(UpdatedPrimitive->GetBodyInstance());
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+		// Skip inertia scaling when vehicle is migrated since its scaled inertia is already migrated. 
+		if (!bIsMigrated)
+#endif
+		{
+			UpdateMassProperties(UpdatedPrimitive->GetBodyInstance());
+		}
 	}
 }
 
@@ -1626,7 +1745,13 @@ void UChaosVehicleMovementComponent::DrawLine2D(UCanvas* Canvas, const FVector2D
 
 TUniquePtr<Chaos::FSimpleWheeledVehicle> UChaosVehicleMovementComponent::CreatePhysicsVehicle()
 {
-	PVehicleOutput = MakeUnique<FPhysicsVehicleOutput>();	// create physics output container
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	// Don't reinitialize PVehicleOutput when migrated because its data is already migrated over. 
+	if (!bIsMigrated)
+#endif
+	{
+		PVehicleOutput = MakeUnique<FPhysicsVehicleOutput>();	// create physics output container
+	}
 	return MakeUnique<Chaos::FSimpleWheeledVehicle>();		// create physics sim
 }
 
@@ -1771,6 +1896,11 @@ void UChaosVehicleMovementComponent::Update(float DeltaTime)
 				AsyncInput->PhysicsInputs.NetworkInputs.VehicleInputs.GearDownInput = bRawGearDownInput;
 				AsyncInput->PhysicsInputs.NetworkInputs.VehicleInputs.TransmissionType = TransmissionType;
 				AsyncInput->PhysicsInputs.NetworkInputs.VehicleInputs.ParkingEnabled = bParkEnabled;
+
+				// Pass the GT's gear decision through the input data path so it flows into
+				// the network physics input history via BuildData/ApplyData consistently
+				AsyncInput->PhysicsInputs.NetworkInputs.TransmissionTargetGear = TargetGear;
+				AsyncInput->PhysicsInputs.NetworkInputs.TransmissionCurrentGear = TargetGear;
 
 				// debug feature to limit the vehicles top speed
 				if ((GVehicleDebugParams.SetMaxMPH > 0.f) && (FMath::Abs(ThrottleInput) > 0.0f) && FMath::Abs(GetForwardSpeedMPH()) >= GVehicleDebugParams.SetMaxMPH)

@@ -19,6 +19,7 @@
 #include "ScopedSuspendRerunConstructionScripts.h"
 
 #if WITH_EDITOR
+#include "Cooker/CookRand.h"
 #include "Editor.h"
 #else
 #include "Engine/World.h"
@@ -74,7 +75,7 @@ void AActor::ResetPropertiesForConstruction()
 	// Get class CDO
 	AActor* Default = GetClass()->GetDefaultObject<AActor>();
 	// RandomStream struct name to compare against
-	const FName RandomStreamName(TEXT("RandomStream"));
+	const FName RandomStreamName("RandomStream");
 
 	// We don't want to reset references to world object
 	UWorld* World = GetWorld();
@@ -207,8 +208,9 @@ void AActor::DestroyConstructedComponents()
 
 				// Rename component to avoid naming conflicts in the case where we rerun the SCS and name the new components the same way.
 				FName const NewBaseName( *(FString::Printf(TEXT("TRASH_%s"), *Component->GetClass()->GetName())) );
-				FName const NewObjectName = MakeUniqueObjectName(this, GetClass(), NewBaseName);
-				Component->Rename(*NewObjectName.ToString(), this, REN_DontCreateRedirectors|REN_NonTransactional|REN_DoNotDirty);
+				FName const NewObjectName = MakeUniqueObjectName(GetTransientOuterForRename(Component->GetClass()), GetClass(), NewBaseName);
+				Component->Rename(*NewObjectName.ToString(), GetTransientOuterForRename(Component->GetClass()), REN_DontCreateRedirectors|REN_NonTransactional|REN_DoNotDirty);
+
 
 				// Transient actors should never mark the package as dirty
 				bMarkPackageDirty = !HasAnyFlags(RF_Transient);
@@ -240,7 +242,7 @@ void AActor::DestroyConstructedComponents()
 
 bool AActor::HasNonTrivialUserConstructionScript() const
 {
-	UFunction* UCS = GetClass()->FindFunctionByName(FName(TEXT("UserConstructionScript"))/*UEdGraphSchema_K2::FN_UserConstructionScript*/);
+	UFunction* UCS = GetClass()->FindFunctionByName(FName("UserConstructionScript")/*UEdGraphSchema_K2::FN_UserConstructionScript*/);
 	if (UCS && UCS->Script.Num())
 	{
 		return true;
@@ -466,6 +468,9 @@ void AActor::RerunConstructionScripts()
 
 			if (RootComponent != nullptr)
 			{
+				// ComponentToWorld must be up-to-date for the detach below, and to get OldTransform
+				RootComponent->UpdateComponentToWorld();
+
 				// Do not need to detach if root component is not going away
 				if (RootComponent->GetAttachParent() != nullptr && RootComponent->IsCreatedByConstructionScript())
 				{
@@ -473,7 +478,7 @@ void AActor::RerunConstructionScripts()
 					// Root component should never be attached to another component in the same actor!
 					if (Parent == this)
 					{
-						UE_LOG(LogActor, Warning, TEXT("RerunConstructionScripts: RootComponent (%s) attached to another component in this Actor (%s)."), *RootComponent->GetPathName(), *Parent->GetPathName());
+						UE_LOGF(LogActor, Warning, "RerunConstructionScripts: RootComponent (%ls) attached to another component in this Actor (%ls).", *RootComponent->GetPathName(), *Parent->GetPathName());
 						Parent = nullptr;
 					}
 					AttachParentComponent = RootComponent->GetAttachParent();
@@ -482,9 +487,6 @@ void AActor::RerunConstructionScripts()
 					RootComponent->DetachFromComponent(FDetachmentTransformRules::KeepWorldTransform);
 				}
 
-				// Update component transform and remember it so it can be reapplied to any new root component which exists after construction.
-				// (Component transform may be stale if we are here following an Undo)
-				RootComponent->UpdateComponentToWorld();
 				OldTransform = RootComponent->GetComponentTransform();
 				OldTransformRotationCache = RootComponent->GetRelativeRotationCache();
 			}
@@ -648,8 +650,8 @@ void AActor::RerunConstructionScripts()
 						// if we couldn't find component by name, attach it to root and log a warning
 						if (!ChildRoot->GetAttachParent())
 						{
-							UE_LOG(LogBlueprint, Warning,
-								TEXT("Couldn't find a component named \'%s\' when reattaching. Attaching to root component instead."),
+							UE_LOGF(LogBlueprint, Warning,
+								"Couldn't find a component named \'%ls\' when reattaching. Attaching to root component instead.",
 								*Info.AttachParentName.ToString()
 							);
 							ChildRoot->AttachToComponent(RootComponent, FAttachmentTransformRules::KeepWorldTransform, Info.AttachedToSocket);
@@ -1009,6 +1011,17 @@ bool AActor::ExecuteConstruction(const FTransform& Transform, const FRotationCon
 
 void AActor::ProcessUserConstructionScript()
 {
+#if WITH_EDITOR
+	TOptional<UE::Cook::FCookRandScope> CookRandScope;
+	if (IsRunningCookCommandlet())
+	{
+		// Notify blueprint functions called by the UserConstructScript that support CookRand to return deterministic
+		// results based on our seed. Overwrite an existing CookRand if it exists so that we always get the same
+		// guids/rands even if called from other UserConstruction scripts or CookRand environments.
+		int32 Seed = UE::Cook::FCookRand::ConstructSeed(GetPathName());
+		CookRandScope.Emplace(Seed, UE::Cook::ECookRandScope::Overwrite);
+	}
+#endif
 	// Set a flag that this actor is currently running UserConstructionScript.
 	bRunningUserConstructionScript = true;
 	UserConstructionScript();
@@ -1132,7 +1145,7 @@ UActorComponent* AActor::CreateComponentFromTemplate(UActorComponent* Template, 
 #if !UE_BUILD_SHIPPING
 		if (CVarLogBlueprintComponentInstanceCalls.GetValueOnGameThread())
 		{
-			UE_LOG(LogBlueprint, Log, TEXT("%s: CreateComponentFromTemplate() - %s \'%s\' completed in %.02g ms"), *GetName(), *Template->GetClass()->GetName(), *InName.ToString(), (FPlatformTime::Seconds() - StartTime) * 1000.0);
+			UE_LOGF(LogBlueprint, Log, "%ls: CreateComponentFromTemplate() - %ls \'%ls\' completed in %.02g ms", *GetName(), *Template->GetClass()->GetName(), *InName.ToString(), (FPlatformTime::Seconds() - StartTime) * 1000.0);
 		}
 #endif
 	}
@@ -1216,7 +1229,7 @@ UActorComponent* AActor::CreateComponentFromTemplateData(const FBlueprintCookedC
 #if !UE_BUILD_SHIPPING
 		if (CVarLogBlueprintComponentInstanceCalls.GetValueOnGameThread())
 		{
-			UE_LOG(LogBlueprint, Log, TEXT("%s: CreateComponentFromTemplateData() - %s \'%s\' completed in %.02g ms"), *GetName(), *TemplateData->ComponentTemplateClass->GetName(), *InName.ToString(), (FPlatformTime::Seconds() - StartTime) * 1000.0);
+			UE_LOGF(LogBlueprint, Log, "%ls: CreateComponentFromTemplateData() - %ls \'%ls\' completed in %.02g ms", *GetName(), *TemplateData->ComponentTemplateClass->GetName(), *InName.ToString(), (FPlatformTime::Seconds() - StartTime) * 1000.0);
 		}
 #endif
 	}
@@ -1229,7 +1242,7 @@ UActorComponent* AActor::AddComponent(FName TemplateName, bool bManualAttachment
 	{
 		if (World->bIsTearingDown)
 		{
-			UE_LOG(LogActor, Warning, TEXT("AddComponent failed for actor: [%s] with param TemplateName: [%s] because we are in the process of tearing down the world")
+			UE_LOGF(LogActor, Warning, "AddComponent failed for actor: [%ls] with param TemplateName: [%ls] because we are in the process of tearing down the world"
 				, *GetName()
 				, *TemplateName.ToString());
 			return nullptr;
@@ -1237,7 +1250,7 @@ UActorComponent* AActor::AddComponent(FName TemplateName, bool bManualAttachment
 	}
 	else
 	{
-		UE_LOG(LogActor, Warning, TEXT("AddComponent failed for actor: [%s] with param TemplateName: [%s] because world == nullptr")
+		UE_LOGF(LogActor, Warning, "AddComponent failed for actor: [%ls] with param TemplateName: [%ls] because world == nullptr"
 			, *GetName()
 			, *TemplateName.ToString());
 		return nullptr;
@@ -1286,7 +1299,7 @@ UActorComponent* AActor::AddComponentByClass(TSubclassOf<UActorComponent> Class,
 	{
 		if (World->bIsTearingDown)
 		{
-			UE_LOG(LogActor, Warning, TEXT("AddComponentByClass failed for actor: [%s] with param Class: [%s] because we are in the process of tearing down the world")
+			UE_LOGF(LogActor, Warning, "AddComponentByClass failed for actor: [%ls] with param Class: [%ls] because we are in the process of tearing down the world"
 				, *GetName()
 				, *GetNameSafe(Class));
 			return nullptr;
@@ -1294,7 +1307,7 @@ UActorComponent* AActor::AddComponentByClass(TSubclassOf<UActorComponent> Class,
 	}
 	else
 	{
-		UE_LOG(LogActor, Warning, TEXT("AddComponentByClass failed for actor: [%s] with param Class: [%s] because world == nullptr")
+		UE_LOGF(LogActor, Warning, "AddComponentByClass failed for actor: [%ls] with param Class: [%ls] because world == nullptr"
 			, *GetName()
 			, *GetNameSafe(Class));
 		return nullptr;

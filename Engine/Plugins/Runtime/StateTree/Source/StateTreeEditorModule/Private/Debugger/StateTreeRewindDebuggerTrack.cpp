@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "StateTreeRewindDebuggerTrack.h"
+#include "StateTreeEditorSettings.h"
 #include "Debugger/SCompactTreeDebuggerView.h"
 #include "Debugger/SStateTreeFrameEventsView.h"
 #include "Debugger/StateTreeDebugger.h"
@@ -39,6 +40,7 @@ bool FRewindDebuggerTrackCreator::HasDebugInfoInternal(const RewindDebugger::FOb
 		{
 			if (const IStateTreeTraceProvider* StateTreeTraceProvider = Session->ReadProvider<IStateTreeTraceProvider>(FStateTreeTraceProvider::ProviderName))
 			{
+				TraceServices::FProviderReadScopeLock ProviderReadScope(*StateTreeTraceProvider);
 				if (StateTreeTraceProvider->GetInstanceDescriptor(FStateTreeInstanceDebugId(InObjectId.GetMainId())).IsValid())
 				{
 					return true;
@@ -56,8 +58,7 @@ bool FRewindDebuggerTrackCreator::IsCreatingPrimaryChildTrackInternal() const
 
 FName FRewindDebuggerTrackCreator::GetTargetTypeNameInternal() const
 {
-	static const FName AssociatedObjectName("StateTreeInstanceData");
-	return AssociatedObjectName;
+	return FStateTreeInstanceData::StaticStruct()->GetFName();
 }
 
 //----------------------------------------------------------------------//
@@ -75,6 +76,7 @@ FRewindDebuggerTrack::FRewindDebuggerTrack(const RewindDebugger::FObjectId& InOb
 		{
 			if (const IStateTreeTraceProvider* StateTreeTraceProvider = Session->ReadProvider<IStateTreeTraceProvider>(FStateTreeTraceProvider::ProviderName))
 			{
+				TraceServices::FProviderReadScopeLock ProviderReadScope(*StateTreeTraceProvider);
 				Descriptor = StateTreeTraceProvider->GetInstanceDescriptor(EventCollection.InstanceId);
 			}
 		}
@@ -85,7 +87,7 @@ FRewindDebuggerTrack::FRewindDebuggerTrack(const RewindDebugger::FObjectId& InOb
 		return;
 	}
 
-	SAssignNew(CompactTreeView, UE::StateTree::SCompactTreeDebuggerView, Descriptor->StateTree.Get())
+	SAssignNew(CompactTreeView, UE::StateTree::Editor::SCompactTreeDebuggerView, Descriptor->StateTree.Get())
 		.ActiveStates_Lambda([WeakTrackHelper = InstanceTrackHelper->AsWeak()]
 			{
 				if (const TSharedPtr<FInstanceTrackHelper> TrackHelper = WeakTrackHelper.Pin())
@@ -102,9 +104,13 @@ FText FRewindDebuggerTrack::GetDisplayNameInternal() const
 {
 	if (Descriptor.IsValid())
 	{
-		return FText::FromString(FString::Printf(TEXT("%s StateTree (%s)")
-			, *Descriptor->Name
-			, *GetNameSafe(Descriptor->StateTree.Get())));
+		if (UStateTreeEditorSettings::Get().DebuggerTrackNameVerbosity == EStateTreeDebuggerTrackNameVerbosity::Verbose)
+		{
+			return FText::FromString(FString::Printf(TEXT("%s StateTree (%s)")
+				, *Descriptor->Name
+				, *GetNameSafe(Descriptor->StateTree.Get())));
+		}
+		return FText::FromString(GetNameSafe(Descriptor->StateTree.Get()));
 	}
 
 	return LOCTEXT("StateTreeRewindDebuggerTrackName", "StateTreeInstance");
@@ -251,9 +257,10 @@ FText FRewindDebuggerTrack::GetStepCommandTooltipInternal(const RewindDebugger::
 	return {};
 }
 
-TOptional<double> FRewindDebuggerTrack::GetStepFrameTimeInternal(const RewindDebugger::EStepMode StepMode, const double CurrentScrubTime) const
+TOptional<double> FRewindDebuggerTrack::GetStepFrameTimeInternal(const RewindDebugger::EStepMode StepMode, const FScrubTimeInformation& ScrubTimeInformation) const
 {
 	FScrubState ScrubState(&EventCollection);
+	const double CurrentScrubTime = ScrubTimeInformation.ElapsedTime;
 	ScrubState.SetScrubTime(CurrentScrubTime, /*ForceRefresh*/true);
 	if (ScrubState.IsInBounds())
 	{

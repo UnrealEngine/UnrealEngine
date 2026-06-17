@@ -32,7 +32,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	else
 	{
 		PCGE_LOG_C(Error, GraphAndLog, &Context, Message);
-		return false;
+		return true;
 	}
 }
 

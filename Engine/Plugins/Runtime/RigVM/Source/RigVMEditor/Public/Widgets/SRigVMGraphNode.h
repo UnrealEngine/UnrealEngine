@@ -72,9 +72,13 @@ class SRigVMGraphNode : public SGraphNode
 public:
 	SLATE_BEGIN_ARGS(SRigVMGraphNode)
 		: _GraphNodeObj(nullptr)
+		, _Enabled(true)
+		, _PinDragDropEnabled(true)
 		{}
 
 	SLATE_ARGUMENT(URigVMEdGraphNode*, GraphNodeObj)
+	SLATE_ATTRIBUTE(bool, Enabled)
+	SLATE_ATTRIBUTE(bool, PinDragDropEnabled)
 
 	SLATE_END_ARGS()
 
@@ -130,7 +134,7 @@ protected:
 
 	UE_API virtual TOptional<FSlateColor> GetHighlightColor(const SGraphPin* InGraphPin) const override;
 	UE_API FSlateColor GetVariableLabelTextColor(TWeakObjectPtr<URigVMFunctionReferenceNode> FunctionReferenceNode, FName InVariableName) const;
-	UE_API FText GetVariableLabelTooltipText(TWeakInterfacePtr<IRigVMAssetInterface> InBlueprint, FName InVariableName) const;
+	UE_API FText GetVariableLabelTooltipText(TWeakInterfacePtr<IRigVMEditorAssetInterface> InBlueprint, FName InVariableName) const;
 
 	UE_API FReply HandleAddArrayElement(FString InModelPinPath);
 
@@ -177,7 +181,7 @@ protected:
 	/** Cache the node title so we can invalidate it */
 	TSharedPtr<SNodeTitle> NodeTitle;
 
-	TWeakInterfacePtr<IRigVMAssetInterface> Blueprint;
+	TWeakInterfacePtr<IRigVMEditorAssetInterface> Blueprint;
 
 	FVector2D LastHighDetailSize;
 
@@ -189,6 +193,7 @@ protected:
 		bool bHasChildren;
 		bool bHideInputWidget;
 		bool bIsContainer;
+		bool bIsInputVariable;
 		int32 Depth;
 		FString Identifier;
 		TSharedPtr<SGraphPin> InputPinWidget;
@@ -207,13 +212,15 @@ protected:
 	public:
 		SLATE_METADATA_TYPE(FPinInfoMetaData, ISlateMetaData)
 
-		FPinInfoMetaData(const FString& InCPPType, const FString& InBoundVariableName)
+		FPinInfoMetaData(const FString& InCPPType, const FString& InBoundVariableName, bool InIsInputVariable)
 		: CPPType(InCPPType)
 		, BoundVariableName(InBoundVariableName)
+		, bIsInputVariable(InIsInputVariable)
 		{}
 
 		FString CPPType;
 		FString BoundVariableName;
+		bool bIsInputVariable;
 	};
 	
 	TArray<FPinInfo> PinInfos;
@@ -227,6 +234,8 @@ protected:
 	// have re-generated the pin list. SRigVMGraphNode has already relinquished them
 	// but we still have a pointer to them in our pin widget.
 	TSet<UEdGraphPin *> PinsToDelete;
+
+	TAttribute<bool> PinDragDropEnabledAttribute;
 };
 
 #undef UE_API

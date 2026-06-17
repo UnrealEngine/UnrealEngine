@@ -6,6 +6,7 @@
 #include "CoreTypes.h"
 #include "Delegates/Delegate.h"
 #include "IOS/IOSInputInterface.h"
+#include "Templates/SharedPointer.h"
 #endif
 
 #import <UIKit/UIKit.h>
@@ -41,7 +42,11 @@ namespace MTL
 #ifndef SWIFT_IMPORT
 APPLICATIONCORE_API
 #endif
+#if !PLATFORM_TVOS
+@interface FIOSView : UIView  <UIKeyInput, UITextInput, UIGestureRecognizerDelegate>
+#else
 @interface FIOSView : UIView  <UIKeyInput, UITextInput>
+#endif
 {
 @public
 	// are we initialized?
@@ -107,7 +112,7 @@ APPLICATIONCORE_API
 
 //// METAL FUNCTIONALITY
 // Return a drawable object (ie a back buffer texture) for the RHI to render to
-- (id<CAMetalDrawable>)MakeDrawable;
+- (nullable id<CAMetalDrawable>)MakeDrawable;
 
 #ifndef SWIFT_IMPORT
 //// KEYBOARD FUNCTIONALITY
@@ -116,6 +121,7 @@ APPLICATIONCORE_API
 -(void)ActivateKeyboard:(bool)bInSendEscapeOnClose keyboardConfig:(FKeyboardConfig)KeyboardConfig;
 -(void)DeactivateKeyboard;
 -(bool)ShouldUseIntegratedKeyboard;
+-(TWeakPtr<FAppleKeyboardController>) GetKeyboardController;
 
 // callable from outside to fake locations
 -(void)HandleTouchAtLoc:(CGPoint)Loc PrevLoc:(CGPoint)PrevLoc TouchIndex:(int)TouchIndex Force:(float)Force Type:(TouchType)Type TouchesArray:(TArray<TouchInput>&)TouchesArray;
@@ -126,19 +132,28 @@ APPLICATIONCORE_API
 +(void)StartupEmbeddedUnreal;
 #endif
 
+#if !PLATFORM_TVOS
+// Gesture recognizer setup (called during view init)
+- (void)SetupGestureRecognizers;
+
+// Gesture callbacks
+- (void)HandlePanGesture:(nonnull UIPanGestureRecognizer*)Recognizer;
+- (void)HandlePinchGesture:(nonnull UIPinchGestureRecognizer*)Recognizer;
+- (void)HandleRotateGesture:(nonnull UIRotationGestureRecognizer*)Recognizer;
+- (void)HandleTapGesture:(nonnull UITapGestureRecognizer*)Recognizer;
+- (void)HandleLongPressGesture:(nonnull UILongPressGestureRecognizer*)Recognizer;
+#endif
+
 @end
 
 
 /**
  * A view controller subclass that handles loading our IOS view as well as autorotation
  */
-#if PLATFORM_TVOS
 #import <GameController/GameController.h>
-// if TVOS doesn't use the GCEventViewController, it will background the app when the user presses Menu/Pause
+// We use a GCEvent view controller to dynamically control how Game Controller API events flow in the responder chain, based on the presence of a physical keyboard or not
 @interface IOSViewController : GCEventViewController
-#else
-@interface IOSViewController : UIViewController
-#endif
+
 {
 }
 
@@ -148,5 +163,20 @@ APPLICATIONCORE_API
 - (UIInterfaceOrientationMask)supportedInterfaceOrientations_Internal;
 - (UIInterfaceOrientationMask)supportedInterfaceOrientations;
 #endif
+
+#ifndef SWIFT_IMPORT
+- (TWeakPtr<FAppleKeyboardController>)GetKeyboardController;
+
+- (bool)IsAnyPhysicalKeyboardConnected;
+
+- (bool)ProcessKeyPresses:(nullable NSSet<UIPress *> *)keypresses eventType:(FAppleKeyboardController::EKeyEvent)eventType;
+
+#endif
+
+- (void)pressesBegan:(nullable NSSet<UIPress *> *)presses withEvent:(nullable UIPressesEvent *)event;
+- (void)pressesChanged:(nullable NSSet<UIPress *> *)presses withEvent:(nullable UIPressesEvent *)event;
+- (void)pressesEnded:(nullable NSSet<UIPress *> *)presses withEvent:(nullable UIPressesEvent *)event;
+- (void)pressesCancelled:(nullable NSSet<UIPress *> *)presses withEvent:(nullable UIPressesEvent *)event;
+- (bool)canBecomeFirstResponder;
 
 @end

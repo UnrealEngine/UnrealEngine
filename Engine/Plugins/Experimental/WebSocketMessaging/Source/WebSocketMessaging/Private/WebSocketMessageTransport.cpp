@@ -88,18 +88,18 @@ bool FWebSocketMessageTransport::StartTransport(IMessageTransportHandler& InHand
 				if (!Server->Init(ServerPort, Callback, ServerBindAddress))
 				{
 					Server.Reset();
-					UE_LOG(LogWebSocketMessaging, Error, TEXT("Unable to start WebSocketMessaging Server on port %d"), ServerPort);
+					UE_LOGF(LogWebSocketMessaging, Error, "Unable to start WebSocketMessaging Server on port %d", ServerPort);
 				}
 				else
 				{
 					ServerTickerHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateThreadSafeSP(this, &FWebSocketMessageTransport::ServerTick));
-					UE_LOG(LogWebSocketMessaging, Log, TEXT("WebSocketMessaging Server started on port %d"), ServerPort);
+					UE_LOGF(LogWebSocketMessaging, Log, "WebSocketMessaging Server started on port %d", ServerPort);
 				}
 			}
 		}
 		else
 		{
-			UE_LOG(LogWebSocketMessaging, Log, TEXT("Unable to load WebSocketNetworking module, ensure to enable it"));
+			UE_LOGF(LogWebSocketMessaging, Log, "Unable to load WebSocketNetworking module, ensure to enable it");
 		}
 	}
 
@@ -165,7 +165,7 @@ bool FWebSocketMessageTransport::NeedsRestart() const
 
 void FWebSocketMessageTransport::OnClosed(int32 InCode, const FString& InReason, bool bInUserClose, FWebSocketMessageConnectionRef InWebSocketMessageConnection)
 {
-	UE_LOG(LogWebSocketMessaging, Log, TEXT("Connection to %s closed, Code: %d Reason: \"%s\" UserClose: %s, retrying..."), *InWebSocketMessageConnection->Url, InCode, *InReason, bInUserClose ? TEXT("true") : TEXT("false"));
+	UE_LOGF(LogWebSocketMessaging, Log, "Connection to %ls closed, Code: %d Reason: \"%ls\" UserClose: %ls, retrying...", *InWebSocketMessageConnection->Url, InCode, *InReason, bInUserClose ? TEXT("true") : TEXT("false"));
 	ForgetTransportNode(InWebSocketMessageConnection);
 	InWebSocketMessageConnection->bIsConnecting = false;
 	RetryConnection(InWebSocketMessageConnection);
@@ -175,7 +175,7 @@ void FWebSocketMessageTransport::OnConnectionError(const FString& InMessage, FWe
 {
 	if (!InWebSocketMessageConnection->bIsConnecting)
 	{
-		UE_LOG(LogWebSocketMessaging, Log, TEXT("Connection to %s error: %s, retrying..."), *InWebSocketMessageConnection->Url, *InMessage);
+		UE_LOGF(LogWebSocketMessaging, Log, "Connection to %ls error: %ls, retrying...", *InWebSocketMessageConnection->Url, *InMessage);
 	}
 	ForgetTransportNode(InWebSocketMessageConnection);
 	InWebSocketMessageConnection->bIsConnecting = false;
@@ -192,7 +192,7 @@ void FWebSocketMessageTransport::OnJsonMessage(const FString& InMessage, FWebSoc
 	}
 	else
 	{
-		UE_LOG(LogWebSocketMessaging, Log, TEXT("Invalid Json Message received on %s: %s"), *InWebSocketMessageConnection->Url, *ParseError);
+		UE_LOGF(LogWebSocketMessaging, Log, "Invalid Json Message received on %ls: %ls", *InWebSocketMessageConnection->Url, *ParseError);
 	}
 }
 
@@ -403,13 +403,13 @@ bool FWebSocketMessageTransport::TransportMessage(const TSharedRef<IMessageConte
 
 void FWebSocketMessageTransport::OnConnected(FWebSocketMessageConnectionRef InWebSocketMessageConnection)
 {
-	UE_LOG(LogWebSocketMessaging, Log, TEXT("Connected to %s"), *InWebSocketMessageConnection->Url);
+	UE_LOGF(LogWebSocketMessaging, Log, "Connected to %ls", *InWebSocketMessageConnection->Url);
 	InWebSocketMessageConnection->bIsConnecting = false;
 }
 
 void FWebSocketMessageTransport::OnServerConnectionClosed(FWebSocketMessageConnectionRef InWebSocketMessageConnection)
 {
-	UE_LOG(LogWebSocketMessaging, Log, TEXT("%s disconnected"), *InWebSocketMessageConnection->Url);
+	UE_LOGF(LogWebSocketMessaging, Log, "%ls disconnected", *InWebSocketMessageConnection->Url);
 	ForgetTransportNode(InWebSocketMessageConnection);
 	WebSocketMessageConnections.Remove(InWebSocketMessageConnection->Guid);
 }
@@ -435,7 +435,7 @@ void FWebSocketMessageTransport::RetryConnection(FWebSocketMessageConnectionRef 
 void FWebSocketMessageTransport::ClientConnected(INetworkingWebSocket* InNetworkingWebSocket)
 {
 	FString RemoteEndPoint = InNetworkingWebSocket->RemoteEndPoint(true);
-	UE_LOG(LogWebSocketMessaging, Log, TEXT("New WebSocket Server connection: %s"), *RemoteEndPoint);
+	UE_LOGF(LogWebSocketMessaging, Log, "New WebSocket Server connection: %ls", *RemoteEndPoint);
 
 	FGuid Guid = FGuid::NewGuid();
 

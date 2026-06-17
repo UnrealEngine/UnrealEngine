@@ -40,7 +40,7 @@ namespace DynamicInvalidationCVars
 {
 	void ConsoleVariableEnableDynamicInvalidationChanged(IConsoleVariable*);
 
-	static int32 DynamicInvalidationOptions = 0;
+	static int32 DynamicInvalidationOptions = 2;
 	static FAutoConsoleVariableRef CVarDynamicInvalidationOptions(
 		TEXT("Slate.DynamicInvalidation.Options"),
 		DynamicInvalidationOptions,
@@ -53,14 +53,24 @@ namespace DynamicInvalidationCVars
 	FConsoleVariableDelegate::CreateStatic(ConsoleVariableEnableDynamicInvalidationChanged)
 	);
 
+	/** Is Dynamic Invalidation and caching disabled for all Dynamic Invalidation Panels? */
+	bool IsDynamicInvalidationDisabled() { return DynamicInvalidationOptions == 0; }
+	/** Is Dynamic Invalidation reverted to regular Invalidation? */
+	bool IsDynamicInvalidationForcedStatic() { return DynamicInvalidationOptions == 1; }
+	/** Is Dynamic Invalidation enabled? */
+	bool IsDynamicInvalidationEnabled() { return DynamicInvalidationOptions == 2; }
+	/** Is Dynamic Invalidation forced on all invalidation panels? */
+	bool IsDynamicInvalidationForced() { return DynamicInvalidationOptions == 3; }
+	
 	void ConsoleVariableEnableDynamicInvalidationChanged(IConsoleVariable*)
 	{
-		DynamicInvalidationOptions = FMath::Clamp(DynamicInvalidationOptions, 0, 4);
+		DynamicInvalidationOptions = FMath::Clamp(DynamicInvalidationOptions, 0, 3);
 #if UE_SLATE_TRACE_ENABLED
-		const FString Description = DynamicInvalidationOptions == 0 ? TEXT("Disabled") :
-			DynamicInvalidationOptions == 1 ? TEXT("Disabled: forced Static") :
-			DynamicInvalidationOptions == 2 ? TEXT("Enabled") :
-			DynamicInvalidationOptions == 3 ? TEXT("Forced") : TEXT("Unknown");
+		const FString Description =
+			IsDynamicInvalidationDisabled()		? TEXT("Disabled") :
+			IsDynamicInvalidationForcedStatic()	? TEXT("Disabled: forced Static") :
+			IsDynamicInvalidationEnabled()		? TEXT("Enabled") :
+			IsDynamicInvalidationForced()		? TEXT("Forced") : TEXT("Unknown");
 
 		UE_TRACE_SLATE_BOOKMARK(TEXT("Dynamic Invalidation changed [%d]: %s"), DynamicInvalidationOptions, *Description)
 #endif // UE_SLATE_TRACE_ENABLED
@@ -161,15 +171,9 @@ void SInvalidationPanel::EnableInvalidationPanels(bool bEnable)
 bool SInvalidationPanel::GetCanCache() const
 {
 #if UE_SLATE_WITH_DYNAMIC_INVALIDATION
-	const bool bForcedDynamicInvalidation = DynamicInvalidationCVars::DynamicInvalidationOptions == 3;
-	const bool bDynamicInvalidationEnabled = bForcedDynamicInvalidation || (bUseDynamicInvalidation && DynamicInvalidationCVars::DynamicInvalidationOptions == 2);
-	if (!bDynamicInvalidationEnabled)
+	if (DynamicInvalidationCVars::IsDynamicInvalidationDisabled() & bUseDynamicInvalidation)
 	{
-		const bool bRevertToRegularInvalidation = !bUseDynamicInvalidation || DynamicInvalidationCVars::DynamicInvalidationOptions == 1;
-		if (!bRevertToRegularInvalidation)
-		{
-			return false;
-		}
+		return false;
 	}
 #endif
 	return bCanCache && !GSlateEnableGlobalInvalidation && bInvalidationPanelsEnabled;
@@ -249,10 +253,12 @@ bool SInvalidationPanel::GetUseDynamicInvalidation() const
 void SInvalidationPanel::SetUseDynamicInvalidation(bool InUseDynamicInvalidation)
 {
 	bUseDynamicInvalidation = InUseDynamicInvalidation;
-	
-	// Make sure we update the cached value
-	const bool bUseCachedValue = false;
-	SupportsInvalidationRecursive(bUseCachedValue);
+}
+
+bool SInvalidationPanel::CanUseDynamicInvalidation() const
+{
+	const bool bDynamicInvalidationEnabled = bUseDynamicInvalidation && DynamicInvalidationCVars::IsDynamicInvalidationEnabled();
+	return DynamicInvalidationCVars::IsDynamicInvalidationForced() | bDynamicInvalidationEnabled;
 }
 #endif
 
@@ -276,14 +282,38 @@ FChildren* SInvalidationPanel::Debug_GetChildrenForReflector()
 #endif
 
 #if UE_SLATE_WITH_DYNAMIC_INVALIDATION
-bool SInvalidationPanel::SupportsInvalidationRecursive(bool bUseCachedValue) const
+bool SInvalidationPanel::SupportsInvalidationRecursive(EInvalidationStrategy InInvalidationStrategy) const
 {
-	const bool bForcedDynamicInvalidation = DynamicInvalidationCVars::DynamicInvalidationOptions == 3;
-	const bool bDynamicInvalidationEnabled = bForcedDynamicInvalidation || (bUseDynamicInvalidation && DynamicInvalidationCVars::DynamicInvalidationOptions == 2);
-	// For an invalidation panel without bUseDynamicInvalidation, we force the caching of all children, so we always support invalidation
-	return !bDynamicInvalidationEnabled || SWidget::SupportsInvalidationRecursive(bUseCachedValue);
+	const bool bUseStaticInvalidation = !CanUseDynamicInvalidation();
+	if (bUseStaticInvalidation)
+	{
+		// For an invalidation panel not using dynamic invalidation, we force the caching of all children, so we always support invalidation
+		return true;
+	}
+	return SWidget::SupportsInvalidationRecursive(InInvalidationStrategy);
 }
 #endif
+
+bool SInvalidationPanel::CanCacheThisFrame() const
+{
+#if UE_SLATE_WITH_DYNAMIC_INVALIDATION
+
+	const bool bSupportsInvalidationRecursive = SupportsInvalidationRecursive(EInvalidationStrategy::UseCachedValue);
+	const bool bCanCacheValue = GetCanCache();
+	const bool bCanCacheThisFrame = bCanCacheValue & bSupportsInvalidationRecursive;
+
+#else
+	const bool bCanCacheThisFrame = GetCanCache();
+#endif
+
+	return bCanCacheThisFrame;
+}
+
+
+UE_TRACE_EVENT_BEGIN(Cpu, SInvalidationPanel_SupportsInvalidationRecursive, NoSync)
+	UE_TRACE_EVENT_FIELD(bool, DuringOnPaint)
+	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, CreatedInLocation)
+UE_TRACE_EVENT_END()
 
 int32 SInvalidationPanel::OnPaint( const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled ) const
 {
@@ -295,11 +325,20 @@ int32 SInvalidationPanel::OnPaint( const FPaintArgs& Args, const FGeometry& Allo
 	bPaintedSinceLastPrepass = true;
 	SInvalidationPanel* MutableThis = const_cast<SInvalidationPanel*>(this);
 
-#if UE_SLATE_WITH_DYNAMIC_INVALIDATION
-	const bool bCanCacheThisFrame = GetCanCache() && SupportsInvalidationRecursive();
-#else
-	const bool bCanCacheThisFrame = GetCanCache();
+	bool bCanCacheThisFrame;
+	{
+#if UE_SLATE_TRACE_ENABLED && UE_SLATE_WITH_DYNAMIC_INVALIDATION
+		UE_TRACE_LOG_SCOPED_T(Cpu, SInvalidationPanel_SupportsInvalidationRecursive, SlateChannel)
+			<< SInvalidationPanel_SupportsInvalidationRecursive.DuringOnPaint(true)
+			<< SInvalidationPanel_SupportsInvalidationRecursive.CreatedInLocation(*GetCreatedInLocation().ToString());
 #endif
+		bCanCacheThisFrame = CanCacheThisFrame();
+	}
+
+#if WITH_SLATE_DEBUGGING && UE_SLATE_WITH_DYNAMIC_INVALIDATION
+	FSlateDebugging::IncrementInvalidationPanelCount(GetCanCache(), CanUseDynamicInvalidation(), SupportsInvalidationRecursive(EInvalidationStrategy::UseCachedValue));
+#endif
+
 	if (bCanCacheThisFrame != bWasCachable)
 	{
 		MutableThis->InvalidateRootChildOrder();
@@ -376,6 +415,22 @@ bool SInvalidationPanel::CustomPrepass(float LayoutScaleMultiplier)
 		{
 			SetNeedsSlowPath(true);
 		}
+#if UE_SLATE_WITH_DYNAMIC_INVALIDATION
+		else if (!NeedsSlowPath())
+		{
+#if UE_SLATE_TRACE_ENABLED
+			UE_TRACE_LOG_SCOPED_T(Cpu, SInvalidationPanel_SupportsInvalidationRecursive, SlateChannel)
+				<< SInvalidationPanel_SupportsInvalidationRecursive.DuringOnPaint(false)
+				<< SInvalidationPanel_SupportsInvalidationRecursive.CreatedInLocation(*GetCreatedInLocation().ToString());
+#endif // UE_SLATE_TRACE_ENABLED
+
+			if (!SupportsInvalidationRecursive(EInvalidationStrategy::UseCachedValue))
+			{
+				SetNeedsSlowPath(true);
+			}
+		}
+#endif
+
 		ProcessInvalidation();
 		if (NeedsSlowPath())
 		{

@@ -14,7 +14,7 @@ class FSlateAccessibleButton
 {
 public:
 	FSlateAccessibleButton(TWeakPtr<SWidget> InWidget) : FSlateAccessibleWidget(InWidget, EAccessibleWidgetType::Button) {}
-	virtual ~FSlateAccessibleButton() {}
+	virtual ~FSlateAccessibleButton() = default;
 
 	virtual IAccessibleActivatable* AsActivatable() override { return this; }
 
@@ -32,7 +32,7 @@ class FSlateAccessibleCheckBox
 {
 public:
 	FSlateAccessibleCheckBox(TWeakPtr<SWidget> InWidget) : FSlateAccessibleWidget(InWidget, EAccessibleWidgetType::CheckBox) {}
-	virtual ~FSlateAccessibleCheckBox() {}
+	virtual ~FSlateAccessibleCheckBox() = default;
 
 	virtual IAccessibleActivatable* AsActivatable() override { return this; }
 	virtual IAccessibleProperty* AsProperty() override { return this; }

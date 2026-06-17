@@ -3,7 +3,7 @@
 import { IContextualMenuProps, DirectionalHint, PrimaryButton, Modal, Stack, Text, DefaultButton, Checkbox } from "@fluentui/react";
 import backend from "horde/backend";
 import { ArtifactBrowserItem, ArtifactBrowserType, ArtifactSelection, CreateZipRequest, DownloadFormat, GetArtifactResponse } from "horde/backend/Api";
-import dashboard from "horde/backend/Dashboard";
+import dashboard, { UserPlatform } from "horde/backend/Dashboard";
 import { copyToClipboard } from "horde/base/utilities/clipboard";
 import { formatBytes } from "horde/base/utilities/stringUtills";
 import { getHordeStyling } from "horde/styles/Styles";
@@ -82,6 +82,12 @@ export const ArtifactButton: React.FC<{ jobId?: string, stepId?: string, artifac
    function downloadUGS() {
       if (artifact?.id) {
          window.location.assign(`/api/v2/artifacts/${artifact.id}/download?format=ugs`);
+      }
+   }
+
+   function openInBuildStorageTool(zenUri: string) {
+      if (zenUri) {
+         window.location.assign(`ugs://runcustomtool?toolName=build%20storage%20tool&args=RunBuildStorageTool.bat%20-GoToBuild%20${encodeURIComponent(zenUri)}`);
       }
    }
 
@@ -206,6 +212,18 @@ export const ArtifactButton: React.FC<{ jobId?: string, stepId?: string, artifac
                   }
                }
             )
+
+            if (dashboard.platform === UserPlatform.Windows) {
+               downloadProps.items.push(
+                  {
+                     key: 'open_build_storage_tool',
+                     text: 'Open in Build Storage Tool',
+                     onClick: () => {
+                        openInBuildStorageTool(zenUri);
+                     }
+                  }
+               )
+            }
          }
       }
    }

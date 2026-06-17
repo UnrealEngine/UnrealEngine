@@ -43,6 +43,7 @@ public:
 private:
 
 	TSharedRef<SWidget> BuildValidatorsView(bool bListPreSubmitOperations = false);
+	void AddValidatorSectionToWidget(TSharedRef<SVerticalBox> InVBox, const FName& InDisplayName, bool InbListPreSubmitOperations);
 	void RefreshValidatorView(bool bListPreSubmitOperations = false);
 
 	FModelInterface* ModelInterface;

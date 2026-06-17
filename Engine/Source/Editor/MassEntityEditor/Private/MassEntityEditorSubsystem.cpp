@@ -4,6 +4,7 @@
 #include "MassEntityManager.h"
 #include "MassEntitySettings.h"
 #include "TickableEditorObject.h"
+#include "Engine/Engine.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MassEntityEditorSubsystem)
 
@@ -82,20 +83,27 @@ UMassEntityEditorSubsystem::~UMassEntityEditorSubsystem()
 {
 	if (EditorTickFunction)
 	{
-		UE_LOG(LogMass, Warning, TEXT("UMassEntityEditorSubsystem::EditorTickFunction still valid in the destructor indicating that UMassEntityEditorSubsystem::Deinitialize had not been called"));
+		UE_LOGF(LogMass, Warning, "UMassEntityEditorSubsystem::EditorTickFunction still valid in the destructor indicating that UMassEntityEditorSubsystem::Deinitialize had not been called");
 		StopAndCleanUp();
 	}
 }
 
+UMassEntityEditorSubsystem* UMassEntityEditorSubsystem::Get()
+{
+	return GEngine ? GEngine->GetEngineSubsystem<UMassEntityEditorSubsystem>() : nullptr;
+}
+
 void UMassEntityEditorSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
-	if (UMassEntitySettings::IsInitialized())
+	UMassEntitySettings* Settings = GetMutableDefault<UMassEntitySettings>();
+	check(Settings);
+	if (Settings->IsInitialized2())
 	{
 		InitializeMassInternals();
 	}
 	else
 	{
-		OnSettingsInitializedHandle = UMassEntitySettings::GetOnInitializedEvent().AddUObject(this, &UMassEntityEditorSubsystem::InitializeMassInternals);
+		OnSettingsInitializedHandle = Settings->GetOnInitialized().AddUObject(this, &UMassEntityEditorSubsystem::InitializeMassInternals);
 	}
 
 	Super::Initialize(Collection);
@@ -105,6 +113,15 @@ void UMassEntityEditorSubsystem::Deinitialize()
 {
 	StopAndCleanUp();
 	Super::Deinitialize();
+}
+
+bool UMassEntityEditorSubsystem::ShouldCreateSubsystem(UObject* Outer) const
+{
+#if WITH_EDITOR
+	return true;
+#else
+	return false;
+#endif
 }
 
 void UMassEntityEditorSubsystem::InitializeMassInternals()
@@ -125,7 +142,9 @@ void UMassEntityEditorSubsystem::InitializeMassInternals()
 	EntityManager->Initialize(InitParams);
 
 	// set up ProcessingPhasesConfig
-	TConstArrayView<FMassProcessingPhaseConfig> MainPhasesConfig = GET_MASS_CONFIG_VALUE(GetProcessingPhasesConfig());
+	UMassEntitySettings* Settings = GetMutableDefault<UMassEntitySettings>();
+	check(Settings);
+	TConstArrayView<FMassProcessingPhaseConfig> MainPhasesConfig = Settings->GetProcessingPhasesConfig();
 	for (int PhaseIndex = 0; PhaseIndex < (int)EMassProcessingPhase::MAX; ++PhaseIndex)
 	{
 		ProcessingPhasesConfig[PhaseIndex] = MainPhasesConfig[PhaseIndex];
@@ -148,7 +167,9 @@ void UMassEntityEditorSubsystem::StopAndCleanUp()
 
 	if (OnSettingsInitializedHandle.IsValid())
 	{
-		UMassEntitySettings::GetOnInitializedEvent().Remove(OnSettingsInitializedHandle);
+		UMassEntitySettings* Settings = GetMutableDefault<UMassEntitySettings>();
+		check(Settings);
+		Settings->GetOnInitialized().Remove(OnSettingsInitializedHandle);
 	}
 }
 

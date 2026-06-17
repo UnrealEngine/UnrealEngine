@@ -833,7 +833,7 @@ bool UOptimusNodeGraph::DuplicateNodes(
 		}
 		else if (SourceGraph != Node->GetOwningGraph())
 		{
-			UE_LOG(LogOptimusCore, Warning, TEXT("Nodes to duplicate have to all belong to the same graph."));
+			UE_LOGF(LogOptimusCore, Warning, "Nodes to duplicate have to all belong to the same graph.");
 			return false;
 		}
 	}
@@ -1124,21 +1124,21 @@ UOptimusNode* UOptimusNodeGraph::ConvertCustomKernelToFunction(UOptimusNode* InC
 	UOptimusNode_CustomComputeKernel* CustomKernelNode = Cast<UOptimusNode_CustomComputeKernel>(InCustomKernel);
 	if (!CustomKernelNode)
 	{
-		UE_LOG(LogOptimusCore, Error, TEXT("%s: Not a custom kernel node."), *InCustomKernel->GetName());
+		UE_LOGF(LogOptimusCore, Error, "%ls: Not a custom kernel node.", *InCustomKernel->GetName());
 		return nullptr;
 	}
 
 	// The node has to have at least one input and one output binding.
 	if (CustomKernelNode->InputBindingArray.IsEmpty() || CustomKernelNode->OutputBindingArray.IsEmpty())
 	{
-		UE_LOG(LogOptimusCore, Error, TEXT("%s: Need at least one input binding and one output binding."), *CustomKernelNode->GetName());
+		UE_LOGF(LogOptimusCore, Error, "%ls: Need at least one input binding and one output binding.", *CustomKernelNode->GetName());
 		return nullptr;
 	}
 
 	// FIXME: We need to have a "compiled" state on the node, so that we know it's been successfully compiled.
 	if (CustomKernelNode->GetDiagnosticLevel() == EOptimusDiagnosticLevel::Error)
 	{
-		UE_LOG(LogOptimusCore, Error, TEXT("%s: Node has an error on it."), *CustomKernelNode->GetName());
+		UE_LOGF(LogOptimusCore, Error, "%ls: Node has an error on it.", *CustomKernelNode->GetName());
 		return nullptr;
 	}
 	
@@ -1178,7 +1178,7 @@ UOptimusNode* UOptimusNodeGraph::ConvertFunctionToCustomKernel(UOptimusNode* InK
 	UOptimusNode_ComputeKernelFunction* KernelFunctionNode = Cast<UOptimusNode_ComputeKernelFunction>(InKernelFunction);
 	if (!KernelFunctionNode)
 	{
-		UE_LOG(LogOptimusCore, Error, TEXT("%s: Not a kernel function node."), *InKernelFunction->GetName());
+		UE_LOGF(LogOptimusCore, Error, "%ls: Not a kernel function node.", *InKernelFunction->GetName());
 		return nullptr;
 	}
 
@@ -3219,7 +3219,7 @@ UOptimusNodeGraph* UOptimusNodeGraph::CreateGraphDirect(
 {
 	if (InType != EOptimusNodeGraphType::SubGraph)
 	{
-		UE_LOG(LogOptimusCore, Warning, TEXT("Only subgraphs can be added to other graphs"));
+		UE_LOGF(LogOptimusCore, Warning, "Only subgraphs can be added to other graphs");
 		return nullptr;
 	}
 

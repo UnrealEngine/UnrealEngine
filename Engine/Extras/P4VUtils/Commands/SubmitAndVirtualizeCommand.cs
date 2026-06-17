@@ -26,14 +26,23 @@ namespace P4VUtils.Commands
 	/// </summary>
 	public class BuildVersion
 	{
+		/// <summary>Major version number</summary>
 		public int? MajorVersion { get; set; }
+		/// <summary>Minor version number</summary>
 		public int? MinorVersion { get; set; }
+		/// <summary>Patch version number</summary>
 		public int? PatchVersion { get; set; }
+		/// <summary>Perforce changelist number this build was made from</summary>
 		public int? Changelist { get; set; }
+		/// <summary>Oldest changelist this build is compatible with</summary>
 		public int? CompatibleChangelist { get; set; }
+		/// <summary>Whether this is a licensee build</summary>
 		public int? IsLicenseeVersion { get; set; }
+		/// <summary>Whether this is a promoted build</summary>
 		public int? IsPromotedBuild { get; set; }
+		/// <summary>Source control branch name</summary>
 		public string? BranchName { get; set; }
+		/// <summary>Unique identifier for this build</summary>
 		public string? BuildId { get; set; }
 	}
 
@@ -43,9 +52,11 @@ namespace P4VUtils.Commands
 	/// </summary>
 	public class TargetBuildVersion
 	{
+		/// <summary>Build version information</summary>
 		public BuildVersion? Version { get; set; }
 	}
 
+	/// <summary>Logging extension methods</summary>
 	public static class LoggingUtils
 	{
 		/// <summary>

@@ -9,7 +9,7 @@ using System.Text;
 
 namespace EpicGames.OIDC
 {
-	public sealed class MacOSTokenStore : ITokenStore
+	internal sealed class MacOSTokenStore : ITokenStore
 	{
 		public MacOSTokenStore()
 		{
@@ -29,13 +29,9 @@ namespace EpicGames.OIDC
 			return true;
 		}
 
-		public void AddRefreshToken(string providerIdentifier, string refreshToken)
+		public void AddRefreshToken(string oidcProvider, string refreshToken)
 		{
-			KeychainHelper.AddKeychainItem(refreshToken, providerIdentifier);
-		}
-
-		public void Save()
-		{
+			KeychainHelper.AddKeychainItem(refreshToken, oidcProvider);
 		}
 
 		public void Dispose()
@@ -49,7 +45,7 @@ namespace EpicGames.OIDC
 
 		private static string? RunKeychainHandler(string verb, List<string> args)
 		{
-			ProcessStartInfo startInfo = new ProcessStartInfo()
+			ProcessStartInfo startInfo = new()
 			{
 				FileName = "security",
 				RedirectStandardOutput = true,
@@ -63,7 +59,7 @@ namespace EpicGames.OIDC
 
 			using Process p = Process.Start(startInfo) ?? throw new Exception("Failed to run \"security\" to interact with keychain");
 
-			StringBuilder sb = new StringBuilder();
+			StringBuilder sb = new();
 			p.OutputDataReceived += (o, e) => { sb.Append(e.Data); };
 			p.BeginOutputReadLine();
 			p.WaitForExit();
@@ -88,7 +84,7 @@ namespace EpicGames.OIDC
 
 		public static void AddKeychainItem(string dataToEncrypt, string itemIdentifier)
 		{
-			RunKeychainHandler("add-generic-password", new List<string> {
+			RunKeychainHandler("add-generic-password", [
 				"-a",
 				itemIdentifier,
 				"-s",
@@ -96,18 +92,18 @@ namespace EpicGames.OIDC
 				"-U",
 				"-w",
 				dataToEncrypt
-			});
+			]);
 		}
 
 		public static string? GetKeychainItem(string itemIdentifier)
 		{
-			string? output = RunKeychainHandler("find-generic-password", new List<string> {
+			string? output = RunKeychainHandler("find-generic-password", [
 				"-a",
 				itemIdentifier,
 				"-s",
 				OidcTokenIdentifier,
 				"-w"
-			});
+			]);
 
 			return output;
 		}

@@ -67,9 +67,12 @@ struct FSystemDependencyGraph
 
 	void MakeRelationship(uint16 UpstreamGraphID, uint16 DownstreamGraphID)
 	{
-		ImplicitSubsequents.MakeEdge(UpstreamGraphID, DownstreamGraphID);
-		ImplicitPrerequisites.MakeEdge(DownstreamGraphID, UpstreamGraphID);
-		++SerialNumber;
+		const bool bSubsequentEdgeAdded = ImplicitSubsequents.MakeEdge(UpstreamGraphID, DownstreamGraphID);
+		const bool bPrerequisiteEdgeAdded = ImplicitPrerequisites.MakeEdge(DownstreamGraphID, UpstreamGraphID);
+		if (bSubsequentEdgeAdded || bPrerequisiteEdgeAdded)
+		{
+			++SerialNumber;
+		}
 	}
 
 	UClass* ClassFromGraphID(uint16 GraphID) const
@@ -333,8 +336,6 @@ struct FSystemDependencyGraph
 		return String;
 	}
 
-private:
-
 	void UpdateCache()
 	{
 		if (PreviousSerialNumber == SerialNumber)
@@ -370,6 +371,8 @@ private:
 
 		PreviousSerialNumber = SerialNumber;
 	}
+
+private:
 
 	void BuildFlowGraph()
 	{
@@ -523,6 +526,16 @@ UMovieSceneEntitySystem::UMovieSceneEntitySystem(const FObjectInitializer& ObjIn
 
 UMovieSceneEntitySystem::~UMovieSceneEntitySystem()
 {
+}
+
+void UMovieSceneEntitySystem::StaticInitialize()
+{
+	using namespace UE::MovieScene;
+
+	// Pre-emptively call UpdateCache() on the global dependency graph to prevent doing it at a critical time.
+	// In the event that a plugin/module that mutates this graph loads after this initialization, 
+	// the cache will be invalidated and will be updated when the first sequence is played.
+	GlobalDependencyGraph.UpdateCache();
 }
 
 void UMovieSceneEntitySystem::DefineImplicitPrerequisite(TSubclassOf<UMovieSceneEntitySystem> UpstreamSystemType, TSubclassOf<UMovieSceneEntitySystem> DownstreamSystemType)
@@ -774,7 +787,7 @@ void UMovieSceneEntitySystem::Run(FSystemTaskPrerequisites& InPrerequisites, FSy
 
 	Linker->EntityManager.IncrementSystemSerial();
 
-	UE_LOG(LogMovieSceneECS, Verbose, TEXT("Running moviescene system for phase %d: %s"), (int32)Phase, *GetName());
+	UE_LOGF(LogMovieSceneECS, Verbose, "Running moviescene system for phase %d: %ls", (int32)Phase, *GetName());
 	OnRun(InPrerequisites, Subsequents);
 }
 

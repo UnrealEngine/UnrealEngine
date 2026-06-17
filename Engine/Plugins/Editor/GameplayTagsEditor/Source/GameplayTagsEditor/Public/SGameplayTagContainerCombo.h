@@ -29,6 +29,8 @@ public:
 	DECLARE_DELEGATE(FOnTagCleared)
 	DECLARE_DELEGATE_OneParam(FOnTagContainerComboClosed, const FGameplayTagContainer& /*TagContainer*/)
 	DECLARE_DELEGATE_OneParam(FOnTagContainerChanged, const FGameplayTagContainer& /*TagContainer*/)
+	// If bound returns optional color to use for this tag text. 
+    DECLARE_DELEGATE_RetVal_OneParam(TOptional<FSlateColor>, FOnGetTagTextColor, const FGameplayTag& /*Tag*/);
 
 	SLATE_BEGIN_ARGS(SGameplayTagContainerCombo)
 		: _Filter()
@@ -72,6 +74,9 @@ public:
 
 		// Called when a tag container changes
 		SLATE_EVENT(FOnTagContainerChanged, OnTagContainerChanged)
+
+		// Called to request option tag text color
+		SLATE_EVENT(FOnGetTagTextColor, OnGetTagTextColor)
 	SLATE_END_ARGS();
 
 	GAMEPLAYTAGSEDITOR_API SGameplayTagContainerCombo();
@@ -79,6 +84,14 @@ public:
 	GAMEPLAYTAGSEDITOR_API void Construct(const FArguments& InArgs);
 
 	GAMEPLAYTAGSEDITOR_API virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
+
+	/** Returns true if the expanded edit UI is open */
+	GAMEPLAYTAGSEDITOR_API bool IsOpen() const;
+
+	/** Opens the expanded edit UI, optionally focusing on a specific tag */
+	GAMEPLAYTAGSEDITOR_API void Open(FGameplayTag TagToFocus = { });
+	
+	GAMEPLAYTAGSEDITOR_API void RefreshTagContainers();
 
 private:
 
@@ -97,7 +110,6 @@ private:
 	};
 
 	bool IsValueEnabled() const;
-	void RefreshTagContainers();
 	TSharedRef<ITableRow> MakeTagListViewRow(TSharedPtr<FEditableItem> Item, const TSharedRef<STableViewBase>& OwnerTable);
 	void OnMenuOpenChanged(const bool bOpen);
 	TSharedRef<SWidget> OnGetMenuContent();
@@ -127,6 +139,7 @@ private:
 	FOnTagCleared OnTagCleared;
 	FOnTagContainerComboClosed OnTagContainerComboClosed;
 	FOnTagContainerChanged OnTagContainerChanged;
+	FOnGetTagTextColor OnGetTagTextColor;
 	TSharedPtr<IPropertyHandle> PropertyHandle;
 	TSharedPtr<SMenuAnchor> MenuAnchor;
 	TSharedPtr<SComboButton> ComboButton;

@@ -190,6 +190,7 @@ bool SControlRigPoseView::bIsMirror = false;
 bool SControlRigPoseView::bIsAdditive = false;
 float SControlRigPoseView::bDynamicMin = 0.0;
 float SControlRigPoseView::bDynamicMax = 1.0;
+float SControlRigPoseView::SplitterSlotValues[3] = {0.33f, 0.33f, 0.33f};
 
 void SControlRigPoseView::Construct(const FArguments& InArgs)
 {
@@ -232,10 +233,11 @@ void SControlRigPoseView::Construct(const FArguments& InArgs)
 			.FillHeight(1)
 			.Padding(0, 0, 0, 4)
 			[
-			SNew(SSplitter)
+			SAssignNew(PoseSplitter, SSplitter)
+				.OnSplitterFinishedResizing(this, &SControlRigPoseView::OnSplitterFinishedResizing)
 
 				+ SSplitter::Slot()
-				.Value(0.33f)
+				.Value(SplitterSlotValues[0])
 				[
 					SNew(SBorder)
 					.BorderImage(FAppStyle::GetBrush("ToolPanel.GroupBorder"))
@@ -280,7 +282,7 @@ void SControlRigPoseView::Construct(const FArguments& InArgs)
 				]
 
 			+ SSplitter::Slot()
-				.Value(0.33f)
+				.Value(SplitterSlotValues[1])
 				[
 					SNew(SBorder)
 					.BorderImage(FAppStyle::GetBrush("ToolPanel.GroupBorder"))
@@ -450,7 +452,7 @@ void SControlRigPoseView::Construct(const FArguments& InArgs)
 					]
 				]
 			+ SSplitter::Slot()
-				.Value(0.33f)
+				.Value(SplitterSlotValues[2])
 				[
 					MirrorDetailsView.ToSharedRef()
 				]
@@ -628,7 +630,13 @@ FReply SControlRigPoseView::OnSelectControls()
 {	
 	if (PoseAsset.IsValid())
 	{
-		TArray<UControlRig*> ControlRigs = GetControlRigs();
+		bool bIsSelected = true;
+		TArray<UControlRig*> ControlRigs = GetControlRigs(bIsSelected);
+		if (ControlRigs.Num() == 0)
+		{
+			bIsSelected = false;
+			ControlRigs = GetControlRigs(bIsSelected);
+		}
 		for (UControlRig* ControlRig : ControlRigs)
 		{
 			if (ControlRig)
@@ -749,7 +757,7 @@ TSharedRef<SWidget> SControlRigPoseView::GetThumbnailWidget()
 		];
 }
 
-TArray<UControlRig*> SControlRigPoseView::GetControlRigs()
+TArray<UControlRig*> SControlRigPoseView::GetControlRigs(bool bIsSelected)
 {
 	TArray<UControlRig*> NewControlRigs;
 	if (OwningWidget.IsValid())
@@ -774,7 +782,21 @@ TArray<UControlRig*> SControlRigPoseView::GetControlRigs()
 			CurrentControlRigs = EditMode->GetControlRigs();
 		}
 	}
-	
+	if (bIsSelected)
+	{
+		TArray<UControlRig*> SelectedControlRigs;
+		for (TWeakObjectPtr<UControlRig> ControlRigPtr : CurrentControlRigs)
+		{
+			if (ControlRigPtr.IsValid() && ControlRigPtr->CurrentControlSelection().Num() > 0)
+			{
+				SelectedControlRigs.Add(ControlRigPtr.Get());
+			}
+		}
+		if (SelectedControlRigs.Num() > 0)
+		{
+			return SelectedControlRigs;
+		}
+	}
 	return NewControlRigs;
 }
 
@@ -888,6 +910,17 @@ void SControlRigPoseView::UpdateStatusBlocks()
 	if (TextStatusBlock2.IsValid())
 	{
 		TextStatusBlock2->SetText(StatusText2);
+	}
+}
+
+void SControlRigPoseView::OnSplitterFinishedResizing()
+{
+	if (PoseSplitter.IsValid())
+	{
+		for (int32 SlotIndex = 0; SlotIndex < 3; ++SlotIndex)
+		{
+			SplitterSlotValues[SlotIndex] = PoseSplitter->SlotAt(SlotIndex).GetSizeValue();
+		}
 	}
 }
 

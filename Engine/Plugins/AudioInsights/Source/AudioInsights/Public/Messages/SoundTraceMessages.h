@@ -45,6 +45,7 @@ namespace UE::Audio::Insights
 		extern const FName SoundWaveStart;
 		extern const FName SoundWaveIsAlivePing;
 		extern const FName SoundStop;
+		extern const FName SoundWaveStop;
 		
 		extern const FName PriorityParam;
 		extern const FName DistanceParam;
@@ -60,6 +61,7 @@ namespace UE::Audio::Insights
 	namespace SoundMessageUtils
 	{
 		uint64 GeneratePlayOrderUniqueID(const uint32 ActiveSoundPlayOrder, const uint32 WaveInstancePlayOrder);
+		bool IsPriorityValueSetToMax(const float PriorityValue);
 	};
 
 	// Trace messages
@@ -96,10 +98,12 @@ namespace UE::Audio::Insights
 		virtual uint32 GetSizeOf() const override;
 		virtual const FName GetMessageName() const override { return SoundMessageNames::SoundStart; }
 		virtual uint64 GetID() const override { return ActiveSoundPlayOrder; }
+		virtual FCacheWriteHandler GetCacheWriteHandler() const override;
 
 		FString Name;
 		ESoundDashboardEntryType EntryType;
 		FString ActorLabel;
+		FString AudioComponentName;
 		uint32 ActiveSoundPlayOrder = INDEX_NONE;
 	};
 
@@ -112,6 +116,7 @@ namespace UE::Audio::Insights
 		}
 
 		virtual const FName GetMessageName() const override { return SoundMessageNames::SoundIsAlivePing; }
+		virtual FCacheWriteHandler GetCacheWriteHandler() const override;
 	};
 
 	struct FSoundWaveStartMessage : public FSoundStartMessage
@@ -123,13 +128,19 @@ namespace UE::Audio::Insights
 		{
 			WaveInstancePlayOrder = InContext.EventData.GetValue<uint32>("PlayOrder");
 			ActiveSoundPlayOrder = InContext.EventData.GetValue<uint32>("ActiveSoundPlayOrder");
+			SourceBusID = InContext.EventData.GetValue<int32>("SourceBusID", INDEX_NONE);
+
+			InContext.EventData.GetString("ActorIconName", ActorIconName);
 		}
 
 		virtual uint32 GetSizeOf() const override;
 		virtual const FName GetMessageName() const override { return SoundMessageNames::SoundWaveStart; }
 		virtual uint64 GetID() const override { return SoundMessageUtils::GeneratePlayOrderUniqueID(ActiveSoundPlayOrder, WaveInstancePlayOrder); }
+		virtual FCacheWriteHandler GetCacheWriteHandler() const override;
 
 		uint32 WaveInstancePlayOrder = INDEX_NONE;
+		FString ActorIconName;
+		int32 SourceBusID = INDEX_NONE;
 	};
 
 	struct FSoundWaveIsAlivePingMessage : public FSoundWaveStartMessage
@@ -141,6 +152,7 @@ namespace UE::Audio::Insights
 		}
 
 		virtual const FName GetMessageName() const override { return SoundMessageNames::SoundWaveIsAlivePing; }
+		virtual FCacheWriteHandler GetCacheWriteHandler() const override;
 	};
 
 	struct FSoundStopMessage : public FSoundMessageBase
@@ -155,7 +167,28 @@ namespace UE::Audio::Insights
 		virtual uint32 GetSizeOf() const override;
 		virtual const FName GetMessageName() const override { return SoundMessageNames::SoundStop; }
 		virtual uint64 GetID() const override { return ActiveSoundPlayOrder; }
+		virtual FCacheWriteHandler GetCacheWriteHandler() const override;
 
+		uint32 ActiveSoundPlayOrder = INDEX_NONE;
+	};
+
+	struct FSoundWaveStopMessage : public FSoundMessageBase
+	{
+		FSoundWaveStopMessage() = default;
+
+		FSoundWaveStopMessage(const Trace::IAnalyzer::FOnEventContext& InContext)
+			: FSoundMessageBase(InContext)
+		{
+			WaveInstancePlayOrder = InContext.EventData.GetValue<uint32>("PlayOrder");
+			ActiveSoundPlayOrder = InContext.EventData.GetValue<uint32>("ActiveSoundPlayOrder");
+		}
+
+		virtual uint32 GetSizeOf() const override;
+		virtual const FName GetMessageName() const override { return SoundMessageNames::SoundWaveStop; }
+		virtual uint64 GetID() const override { return SoundMessageUtils::GeneratePlayOrderUniqueID(ActiveSoundPlayOrder, WaveInstancePlayOrder); }
+		virtual FCacheWriteHandler GetCacheWriteHandler() const override;
+
+		uint32 WaveInstancePlayOrder = INDEX_NONE;
 		uint32 ActiveSoundPlayOrder = INDEX_NONE;
 	};
 
@@ -172,6 +205,7 @@ namespace UE::Audio::Insights
 																								\
 		virtual uint32 GetSizeOf() const override { return sizeof(ClassName); }					\
 		virtual const FName GetMessageName() const override { return MessageName; }				\
+		virtual FCacheWriteHandler GetCacheWriteHandler() const override;						\
 																								\
 		Type ParamName = Default;																\
 	};
@@ -206,46 +240,6 @@ namespace UE::Audio::Insights
 		TAnalyzerMessageQueue<FSoundRelativeRenderCostMessage> RelativeRenderCostMessages;
 		TAnalyzerMessageQueue<FSoundStopMessage> StopMessages;
 	};
-
-#if !WITH_EDITOR
-	struct FSoundSessionCachedMessages
-	{
-		FSoundSessionCachedMessages(TraceServices::IAnalysisSession& InSession)
-			: StartCachedMessages(InSession.GetLinearAllocator(), 16384)
-			, SoundWaveStartCachedMessages(InSession.GetLinearAllocator(), 16384)
-			, SoundIsAlivePingCachedMessages(InSession.GetLinearAllocator(), 16384)
-			, SoundWaveIsAlivePingCachedMessages(InSession.GetLinearAllocator(), 16384)
-			, PriorityCachedMessages(InSession.GetLinearAllocator(), 16384)
-			, DistanceCachedMessages(InSession.GetLinearAllocator(), 16384)
-			, DistanceAttenuationCachedMessages(InSession.GetLinearAllocator(), 16384)
-			, HPFFreqCachedMessages(InSession.GetLinearAllocator(), 16384)
-			, LPFFreqCachedMessages(InSession.GetLinearAllocator(), 16384)
-			, AmplitudeCachedMessages(InSession.GetLinearAllocator(), 16384)
-			, VolumeCachedMessages(InSession.GetLinearAllocator(), 16384)
-			, PitchCachedMessages(InSession.GetLinearAllocator(), 16384)
-			, RelativeRenderCostCachedMessages(InSession.GetLinearAllocator(), 16384)
-			, StopCachedMessages(InSession.GetLinearAllocator(), 4096)
-		{
-
-		}
-
-		TraceServices::TPagedArray<FSoundStartMessage> StartCachedMessages;
-		TraceServices::TPagedArray<FSoundWaveStartMessage> SoundWaveStartCachedMessages;
-		TraceServices::TPagedArray<FSoundIsAlivePingMessage> SoundIsAlivePingCachedMessages;
-		TraceServices::TPagedArray<FSoundWaveIsAlivePingMessage> SoundWaveIsAlivePingCachedMessages;
-		TraceServices::TPagedArray<FSoundPriorityMessage> PriorityCachedMessages;
-		TraceServices::TPagedArray<FSoundDistanceMessage> DistanceCachedMessages;
-		TraceServices::TPagedArray<FSoundDistanceAttenuationMessage> DistanceAttenuationCachedMessages;
-		TraceServices::TPagedArray<FSoundHPFFreqMessage> HPFFreqCachedMessages;
-		TraceServices::TPagedArray<FSoundLPFFreqMessage> LPFFreqCachedMessages;
-		TraceServices::TPagedArray<FSoundEnvelopeMessage> AmplitudeCachedMessages;
-		TraceServices::TPagedArray<FSoundVolumeMessage> VolumeCachedMessages;
-		TraceServices::TPagedArray<FSoundPitchMessage> PitchCachedMessages;
-		TraceServices::TPagedArray<FSoundRelativeRenderCostMessage> RelativeRenderCostCachedMessages;
-		TraceServices::TPagedArray<FSoundStopMessage> StopCachedMessages;
-	};
-#endif // !WITH_EDITOR
-
 
 	// Dashboard entry
 	using FDataPoint = TPair<double, float>; // (Timestamp, Value)
@@ -346,6 +340,7 @@ namespace UE::Audio::Insights
 		float RelativeRenderCostDataPoint = 0.0f;
 
 		FText ActorLabel;
+		FText AudioComponentName;
 
 	private:
 		FString FullName;

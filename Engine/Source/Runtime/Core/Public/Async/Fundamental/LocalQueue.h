@@ -17,6 +17,14 @@
 	#define LOCALQUEUEREGISTRYDEFAULTS_MAX_ITEMCOUNT 1024
 #endif
 
+#if !defined(UE_ASYNC_WORK_STEALING_QUEUE_USES_RETRY_LIMIT)
+#define UE_ASYNC_WORK_STEALING_QUEUE_USES_RETRY_LIMIT 0
+#endif
+
+#if UE_ASYNC_WORK_STEALING_QUEUE_USES_RETRY_LIMIT
+extern CORE_API int32 GWorkStealingQueueRetryLimit;
+#endif
+
 namespace LowLevelTasks
 {
 namespace LocalQueue_Impl
@@ -69,6 +77,10 @@ protected:
 	//remove an item at the tail position in LIFO order (this can be done from any thread including the one that accesses the head)
 	inline bool Steal(uintptr_t& Item)
 	{
+#if UE_ASYNC_WORK_STEALING_QUEUE_USES_RETRY_LIMIT
+		int32 Retries = GWorkStealingQueueRetryLimit;
+#endif
+
 		do
 		{
 			uint32 IdxVer = Tail.load(std::memory_order_acquire);
@@ -87,18 +99,28 @@ protected:
 				}
 				return false;
 			}
-			else if (Slot != uintptr_t(ESlotState::Taken) && ItemSlots[Idx].Value.compare_exchange_weak(Slot, uintptr_t(ESlotState::Taken), std::memory_order_acq_rel))
+			else if (Slot != uintptr_t(ESlotState::Taken))
 			{
-				if(IdxVer == Tail.load(std::memory_order_acquire))
+				if (ItemSlots[Idx].Value.compare_exchange_weak(Slot, uintptr_t(ESlotState::Taken), std::memory_order_acq_rel))
 				{
-					uint32 Prev = Tail.fetch_add(1, std::memory_order_release); (void)Prev;
-					checkSlow(Prev % NumItems == Idx);
-					ItemSlots[Idx].Value.store(uintptr_t(ESlotState::Free), std::memory_order_release);
-					Item = Slot;
-					return true;
+					if(IdxVer == Tail.load(std::memory_order_acquire))
+					{
+						uint32 Prev = Tail.fetch_add(1, std::memory_order_release); (void)Prev;
+						checkSlow(Prev % NumItems == Idx);
+						ItemSlots[Idx].Value.store(uintptr_t(ESlotState::Free), std::memory_order_release);
+						Item = Slot;
+						return true;
+					}
+					ItemSlots[Idx].Value.store(Slot, std::memory_order_release);
 				}
-				ItemSlots[Idx].Value.store(Slot, std::memory_order_release);
 			}
+#if UE_ASYNC_WORK_STEALING_QUEUE_USES_RETRY_LIMIT
+			else if (Retries-- == 0)
+			{
+				FPlatformProcess::YieldThread();
+				Retries = GWorkStealingQueueRetryLimit;
+			}
+#endif
 		} while(true);
 	}
 
@@ -238,51 +260,73 @@ public:
 			}
 		}
 
-		inline FTask* StealLocal(bool GetBackGroundTasks)
+		inline FTask* StealLocal(int32 PriorityIndex)
 		{
-			const int32 MaxPriority = GetBackGroundTasks ? int32(ETaskPriority::Count) : int32(ETaskPriority::ForegroundCount);
+			FTask* Item;
+			if (LocalQueues[PriorityIndex].Steal(Item))
+			{
+				return Item;
+			}
+
+			return nullptr;
+		}
+
+		inline FTask* StealLocal(bool bPermitBackgroundTasks)
+		{
+			const int32 MaxPriority = bPermitBackgroundTasks ? int32(ETaskPriority::Count) : int32(ETaskPriority::ForegroundCount);
 
 			for (int32 PriorityIndex = 0; PriorityIndex < MaxPriority; ++PriorityIndex)
 			{
-				FTask* Item;
-				if (LocalQueues[PriorityIndex].Steal(Item))
+				if (FTask* Item = StealLocal(PriorityIndex))
 				{
 					return Item;
 				}
 			}
+			return nullptr;
+		}
+
+		// Check both the local and global queue for a specific priority
+		inline FTask* Dequeue(int32 PriorityIndex)
+		{
+			FTask* Item;
+			if (LocalQueues[PriorityIndex].Get(Item))
+			{
+				return Item;
+			}
+
+			Item = Registry->OverflowQueues[PriorityIndex].dequeue(DequeueHazards[PriorityIndex]);
+			if (Item)
+			{
+				return Item;
+			}
+			
 			return nullptr;
 		}
 
 		// Check both the local and global queue in priority order
-		inline FTask* Dequeue(bool GetBackGroundTasks)
+		inline FTask* Dequeue(bool bPermitBackgroundTasks)
 		{
-			const int32 MaxPriority = GetBackGroundTasks ? int32(ETaskPriority::Count)   : int32(ETaskPriority::ForegroundCount);
+			const int32 MaxPriority = bPermitBackgroundTasks ? int32(ETaskPriority::Count)   : int32(ETaskPriority::ForegroundCount);
 
 			for (int32 PriorityIndex = 0; PriorityIndex < MaxPriority; ++PriorityIndex)
 			{
-				FTask* Item;
-				if (LocalQueues[PriorityIndex].Get(Item))
-				{
-					return Item;
-				}
-
-				Item = Registry->OverflowQueues[PriorityIndex].dequeue(DequeueHazards[PriorityIndex]);
-				if (Item)
+				if (FTask* Item = Dequeue(PriorityIndex))
 				{
 					return Item;
 				}
 			}
+
 			return nullptr;
 		}
 
-		inline FTask* DequeueSteal(bool GetBackGroundTasks)
+		inline FTask* DequeueSteal(bool bPermitBackgroundTasks)
 		{
 			if (CachedRandomIndex == InvalidIndex)
 			{
 				CachedRandomIndex = Rand();
 			}
 
-			FTask* Result = Registry->StealItem(CachedRandomIndex, CachedPriorityIndex, GetBackGroundTasks);
+			FTask* Result = Registry->StealItem(CachedRandomIndex, CachedPriorityIndex, bPermitBackgroundTasks);
 			if (Result)
 			{
 				return Result;
@@ -310,7 +354,7 @@ private:
 	void AddLocalQueue(TLocalQueue* QueueToAdd)
 	{
 		uint32 Index = NumLocalQueues.fetch_add(1, std::memory_order_relaxed);
-		UE_CLOG(Index >= MaxLocalQueues, LowLevelTasks, Fatal, TEXT("Attempting to add more than the maximum allowed number of queues (%d)"), MaxLocalQueues);
+		UE_CLOGF(Index >= MaxLocalQueues, LowLevelTasks, Fatal, "Attempting to add more than the maximum allowed number of queues (%d)", MaxLocalQueues);
 
 		// std::memory_order_release to make sure values are all written to the TLocalQueue before publishing.
 		LocalQueues[Index].store(QueueToAdd, std::memory_order_release);

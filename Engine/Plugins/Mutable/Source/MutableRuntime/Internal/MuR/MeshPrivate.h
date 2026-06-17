@@ -6,7 +6,7 @@
 
 #include "MuR/Layout.h"
 #include "MuR/Skeleton.h"
-#include "MuR/SerialisationPrivate.h"
+#include "MuR/Serialisation.h"
 #include "MuR/ConvertData.h"
 
 #include "CoreFwd.h"

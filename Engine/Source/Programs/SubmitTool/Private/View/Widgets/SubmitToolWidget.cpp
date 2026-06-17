@@ -26,6 +26,8 @@
 #include "Widgets/Images/SThrobber.h"
 #include "Widgets/Docking/SDockTab.h"
 
+#include "Logging/SubmitToolOutputLogHistory.h"
+#include "Logging/SubmitToolOutputLog.h"
 #include "Models/ModelInterface.h"
 #include "Models/SubmitToolUserPrefs.h"
 #include "TagSectionWidget.h"
@@ -34,12 +36,13 @@
 #include "Version/AppVersion.h"
 
 #include "Async/Async.h"
+#include "HAL/FileManager.h"
 #include "Modules/ModuleManager.h"
 #include "Framework/Docking/TabManager.h"
 #include "Framework/Application/SlateApplication.h"
 
 #include "CommandLine/CmdLineParameters.h"
-#include "SubmitToolUtils.h"
+#include "SubmitToolCoreUtils.h"
 #include "Configuration/Configuration.h"
 
 #define LOCTEXT_NAMESPACE "SubmitToolWidget"
@@ -67,11 +70,12 @@ void SubmitToolWidget::HandleApplicationActivationStateChanged(bool bActive)
 	}
 	else
 	{
+		FSlateApplication::Get().ClearKeyboardFocus();
 		ModelInterface->SendDescriptionToP4();
 	}
 }
 
-void SubmitToolWidget::Construct(const FArguments& InArgs)
+void SubmitToolWidget::Construct(const FArguments& InArgs, TSharedPtr<FSubmitToolOutputLogHistory> InLogHistory)
 {
 	ParentTab = InArgs._ParentTab.Get();
 	ModelInterface = InArgs._ModelInterface;
@@ -82,7 +86,8 @@ void SubmitToolWidget::Construct(const FArguments& InArgs)
 
 	FSlateApplication::Get().OnApplicationActivationStateChanged().AddRaw(this, &SubmitToolWidget::HandleApplicationActivationStateChanged);
 	OnValidatorFinishedHandle = ModelInterface->AddSingleValidatorFinishedCallback(FOnSingleTaskFinished::FDelegate::CreateRaw(this, &SubmitToolWidget::OnSingleValidatorFinished));
-	OnValidationUpdateHandle = ModelInterface->AddValidationUpdatedCallback(FOnTaskFinished::FDelegate::CreateRaw(this, &SubmitToolWidget::OnValidationUpdated));
+	OnValidationQueueFinishedHandle = ModelInterface->AddValidationFinishedCallback(FOnTaskFinished::FDelegate::CreateRaw(this, &SubmitToolWidget::OnValidationQueueFinished));
+	OnValidationUpdateHandle = ModelInterface->AddValidationUpdatedCallback(FOnTaskRunStateChanged::FDelegate::CreateRaw(this, &SubmitToolWidget::OnValidationUpdated));
 	OnCLDescriptionUpdatedHandle = ModelInterface->GetCLDescriptionUpdatedDelegate().Add(FOnCLDescriptionUpdated::FDelegate::CreateRaw(this, &SubmitToolWidget::OnCLDescriptionUpdated));
 
 	TSharedPtr<SVerticalBox> Contents;
@@ -193,8 +198,10 @@ void SubmitToolWidget::Construct(const FArguments& InArgs)
 		.OnTextCommitted_Lambda([this](const FText& Text, ETextCommit::Type CommitType) { if(CommitType != ETextCommit::OnEnter) { ModelInterface->ValidateCLDescription(); }})
 		.AutoWrapText(true)
 		.OnIsTypedCharValid(FOnIsTypedCharValid::CreateLambda([](const TCHAR) { return true; }))
-		.IsReadOnly_Lambda([]{ return !FModelInterface::GetInputEnabled();});
-
+		.IsReadOnly_Lambda([this]{ return !FModelInterface::GetInputEnabled() || ModelInterface->IsDescriptionGenerationRunning();});
+	
+	ModelInterface->SetDescriptionBox(DescriptionBox);
+	
 	FString PerforceClientName;
 	FCmdLineParameters::Get().GetValue(FSubmitToolCmdLine::P4Client, PerforceClientName);
 
@@ -211,21 +218,12 @@ void SubmitToolWidget::Construct(const FArguments& InArgs)
 				[
 					SNew(SBorder)
 					.BorderBackgroundColor(FAppStyle::GetColor("ValidatorStateFail"))
-					.Visibility_Lambda([this]() {
-					if (FDateTime::Now().GetHour() < ModelInterface->GetParameters().GeneralParameters.EarlySubmitHour24 || FDateTime::Now().GetHour() >= ModelInterface->GetParameters().GeneralParameters.LateSubmitHour24)
-					{
-						return EVisibility::All;
-					}
-					else
-					{
-						return EVisibility::Collapsed;
-					}
-						})
+					.Visibility_Lambda([this]() { return !ModelInterface->GetTitleMessage().IsEmpty() ? EVisibility::All : EVisibility::Collapsed;})
 					[
 						SNew(STextBlock)
 							.Justification(ETextJustify::Center)
 							.TextStyle(FAppStyle::Get(), "BoldTextNormalSize")
-							.Text_Lambda([]() { return FText::FromString(FString::Printf(TEXT("**** It's %s local time, be mindful of submitting late and going away, please remain alert and available for a reasonable period of time (2-3 hours) in case your changes cause issues ****"), *FDateTime::Now().ToFormattedString(TEXT("%H:%M")))); })
+							.Text_Lambda([this]() { return FText::FromString(ModelInterface->GetTitleMessage()); })
 					]
 				]
 				+SVerticalBox::Slot()
@@ -235,12 +233,88 @@ void SubmitToolWidget::Construct(const FArguments& InArgs)
 					SNew(SHorizontalBox)
 					+ SHorizontalBox::Slot()
 					.HAlign(HAlign_Left)
+					.VAlign(VAlign_Center)
 					.AutoWidth()
 					[
 						SNew(STextBlock)
 						.Font(FAppStyle::Get().GetFontStyle("SmallFontBold"))
 						.Text(NSLOCTEXT("SourceControl.SubmitPanel", "ChangeListDesc", "Changelist Description"))
 					]
+					+ SHorizontalBox::Slot()
+					.AutoWidth()
+					[
+						SNew(SButton)
+						.Visibility_Lambda([this] { return ModelInterface->GetParameters().GeneralParameters.DescriptionGenDocumentationUrl.IsEmpty() ? EVisibility::Collapsed : EVisibility::Visible; })
+						.ButtonStyle(FAppStyle::Get(), "InvisibleButton")
+						.IsFocusable(false)
+						.ToolTipText(FText::FromString(ModelInterface->GetParameters().GeneralParameters.DescriptionGenTooltip))
+						.Cursor(EMouseCursor::Hand)
+						.OnClicked_Lambda([this]()
+							{
+								if (!ModelInterface->GetParameters().GeneralParameters.DescriptionGenDocumentationUrl.IsEmpty())
+								{
+									FPlatformProcess::LaunchURL(*ModelInterface->GetParameters().GeneralParameters.DescriptionGenDocumentationUrl, nullptr, nullptr);
+								}
+
+								return FReply::Handled();
+							})
+						[
+							SNew(SImage)
+								.Image(FSubmitToolStyle::Get().GetBrush("AppIcon.DocumentationHelp"))
+						]
+					]
+					+ SHorizontalBox::Slot()
+					.AutoWidth()
+					.Padding(5, 0, 0, 0)
+					[
+						SNew(SButton)
+						.ContentPadding(-3)
+						.Visibility_Lambda([this] { return ModelInterface->GetParameters().GeneralParameters.DescriptionGenProcess.IsEmpty() ? EVisibility::Collapsed : EVisibility::Visible; })
+						.IsEnabled_Lambda([this] { return !ModelInterface->IsDescriptionGenerationRunning(); })
+						.IsFocusable(true)
+						.ToolTipText(FText::FromString(TEXT("Generate Description")))
+						.OnClicked_Lambda([this]()
+						{
+							ModelInterface->GenerateCLDescription();
+							return FReply::Handled();
+						})
+						[
+							SNew(SHorizontalBox)
+							+SHorizontalBox::Slot()
+							.Padding(0,0,2,0)
+							.VAlign(VAlign_Center)
+							.HAlign(HAlign_Center)
+							.AutoWidth()
+							[
+								SNew(SImage)
+								.Image(FSubmitToolStyle::Get().GetBrush("AppIcon.Generate"))
+							]
+							+SHorizontalBox::Slot()
+							.VAlign(VAlign_Center)
+							.HAlign(HAlign_Center)
+							.AutoWidth()
+							[
+								SNew(STextBlock)
+								.Font(FAppStyle::Get().GetFontStyle("SmallFontBold"))
+								.Text(FText::FromString(TEXT("Generate")))
+							]
+						]
+					]
+					+ SHorizontalBox::Slot()
+					.AutoWidth()
+					.Padding(5, 0)
+					.VAlign(VAlign_Center)
+					[
+						SNew(SThrobber)
+							.NumPieces(3)
+							.Visibility_Lambda([this]()
+							{
+								return ModelInterface->IsDescriptionGenerationRunning()
+									? EVisibility::Visible
+									: EVisibility::Collapsed;
+							})
+					]
+
 					+ SHorizontalBox::Slot()
 					.FillWidth(1.f)
 					[
@@ -250,6 +324,7 @@ void SubmitToolWidget::Construct(const FArguments& InArgs)
 					// STREAM 
 					+ SHorizontalBox::Slot()
 					.HAlign(HAlign_Right)
+					.VAlign(VAlign_Center)
 					.AutoWidth()
 					[
 						SNew(STextBlock)
@@ -258,6 +333,7 @@ void SubmitToolWidget::Construct(const FArguments& InArgs)
 					]
 					+ SHorizontalBox::Slot()
 					.HAlign(HAlign_Right)
+					.VAlign(VAlign_Center)
 					.Padding(5, 0, 0, 0)
 					.AutoWidth()
 					[
@@ -269,6 +345,7 @@ void SubmitToolWidget::Construct(const FArguments& InArgs)
 					// WORKSPACE
 					+ SHorizontalBox::Slot()
 					.HAlign(HAlign_Right)
+					.VAlign(VAlign_Center)
 					.Padding(15, 0, 0, 0)
 					.AutoWidth()
 					[
@@ -278,6 +355,7 @@ void SubmitToolWidget::Construct(const FArguments& InArgs)
 					]
 					+ SHorizontalBox::Slot()
 					.HAlign(HAlign_Right)
+					.VAlign(VAlign_Center)
 					.Padding(5, 0, 0, 0)
 					.AutoWidth()
 					[
@@ -304,8 +382,9 @@ void SubmitToolWidget::Construct(const FArguments& InArgs)
 	
 	P4SectionSlot->SetSizeValue(FSubmitToolUserPrefs::Get()->P4SectionSize);
 
-	TSharedPtr<SWidget> LogSection = BuildOutputLogWidget();
+	TSharedPtr<SWidget> LogSection = BuildOutputLogWidget(InLogHistory);
 	TSharedPtr<SWidget> FilesInCLSection = BuildFilesInCLWidget();
+	InLogHistory.Reset();
 
 	// Files & Validators
 	ValidatorSectionSlot = Splitter->AddSlot()		
@@ -366,7 +445,8 @@ SubmitToolWidget::~SubmitToolWidget()
 		UserPrefs->ValidatorSectionSize = ValidatorSectionSlot->GetSizeValue();
 		UserPrefs->LogSectionSize = LogSectionSlot->GetSizeValue();
 
-		ModelInterface->RemoveValidationFinishedCallback(OnValidatorFinishedHandle);
+		ModelInterface->RemoveValidationFinishedCallback(OnValidationQueueFinishedHandle);
+		ModelInterface->RemoveSingleValidatorFinishedCallback(OnValidatorFinishedHandle);
 		ModelInterface->RemoveValidationUpdatedCallback(OnValidationUpdateHandle);
 		ModelInterface->GetCLDescriptionUpdatedDelegate().Remove(OnCLDescriptionUpdatedHandle);
 		ModelInterface = nullptr;
@@ -527,7 +607,7 @@ TSharedRef<SHorizontalBox> SubmitToolWidget::BuildButtonRow()
 		[
 			SNew(SButton)
 			.Text(FText::FromString(TEXT("Open Integration Window")))
-			.Visibility_Lambda([this] { return ModelInterface->IsIntegrationRequired() && ModelInterface->bIsUserInAllowlist ? EVisibility::Visible : EVisibility::Collapsed; })
+			.Visibility_Lambda([this] { return ModelInterface->IsIntegrationRequired() && ModelInterface->LockdownStatus.bIsAllowlisted ? EVisibility::Visible : EVisibility::Collapsed; })
 			.OnClicked_Lambda([this] { IntegrationWidget->Open(); return FReply::Handled(); })
 			.IsEnabled_Lambda([&ModelInterface = ModelInterface]
 				{
@@ -559,7 +639,7 @@ TSharedRef<SHorizontalBox> SubmitToolWidget::BuildButtonRow()
 					SNew(SButton)
 					.IsEnabled_Lambda([&ModelInterface = ModelInterface] 
 					{
-						if (ModelInterface->IsPreflightRequestInProgress())
+						if (ModelInterface->IsPreflightRequestInProgress() || ModelInterface->IsSubmissionBlocked())
 						{
 							return false;
 						}
@@ -569,7 +649,7 @@ TSharedRef<SHorizontalBox> SubmitToolWidget::BuildButtonRow()
 							return true;
 						}
 					
-						if (ModelInterface->GetState() == ESubmitToolAppState::WaitingUserInput || (ModelInterface->IsIntegrationRequired() && ModelInterface->bIsUserInAllowlist))
+						if (ModelInterface->GetState() == ESubmitToolAppState::WaitingUserInput || (ModelInterface->IsIntegrationRequired() && ModelInterface->LockdownStatus.bIsAllowlisted))
 						{
 							return ModelInterface->IsCLValid();
 						}
@@ -597,7 +677,7 @@ TSharedRef<SHorizontalBox> SubmitToolWidget::BuildButtonRow()
 		];
 }
 
-TSharedRef<SWidget> SubmitToolWidget::BuildOutputLogWidget()
+TSharedRef<SWidget> SubmitToolWidget::BuildOutputLogWidget(const TSharedPtr<FSubmitToolOutputLogHistory>& InLogHistory)
 {
 	/*** Output Log Widget ***/
 	FOutputLogModule& OutputLogModule = FModuleManager::Get().LoadModuleChecked<FOutputLogModule>("OutputLog");
@@ -648,26 +728,20 @@ TSharedRef<SWidget> SubmitToolWidget::BuildOutputLogWidget()
 	LogTabManager->SetAllowWindowMenuBar(true);
 	LogTabManager->SetMenuMultiBox(MenuBarBuilder.GetMultiBox(), MenuWidget);
 
-	const FName SummaryTabId = "SummaryLogTab";
-	const FName ValidatorLogTabId = "ValidatorLogTab";
-	const FName PresubmitLogTabId = "PresubmitLogTab";
+	// Release the Outputlog redirect to avoid races
+	InLogHistory->Release();
 
 	// ----------------------------------------------------------------------
 	// Summary Log Tab
 	// ----------------------------------------------------------------------
-	FOutputLogCreationParams SummaryLogCreationParams;
-
-	SummaryLogCreationParams.AllowAsInitialLogCategory = FAllowLogCategoryCallback::CreateLambda([](const FName LogCategory) {
-		return LogCategory == LogSubmitTool.GetCategoryName();
-		});
-
-	SummaryLogCreationParams.DefaultCategorySelection.Emplace(LogSubmitTool.GetCategoryName(), true);
-	SummaryLogCreationParams.DefaultCategorySelection.Emplace(LogValidators.GetCategoryName(), false);
-	SummaryLogCreationParams.DefaultCategorySelection.Emplace(LogValidatorsResult.GetCategoryName(), true);
-	SummaryLogCreationParams.DefaultCategorySelection.Emplace(LogPresubmitResult.GetCategoryName(), true);
-	SummaryLogCreationParams.DefaultCategorySelection.Emplace(LogOutputDevice.GetCategoryName(), true);
-	SummaryLogCreationParams.DefaultCategorySelection.Emplace(LogSubmitToolP4.GetCategoryName(), true);
-	SummaryLogCreationParams.DefaultCategorySelection.Emplace(LogPresubmit.GetCategoryName(), false);
+	FDefaultCategorySelectionMap DefaultCategorySelection;
+	DefaultCategorySelection.Emplace(LogSubmitTool.GetCategoryName(), true);
+	DefaultCategorySelection.Emplace(LogValidators.GetCategoryName(), false);
+	DefaultCategorySelection.Emplace(LogValidatorsResult.GetCategoryName(), true);
+	DefaultCategorySelection.Emplace(LogPresubmitResult.GetCategoryName(), true);
+	DefaultCategorySelection.Emplace(LogOutputDevice.GetCategoryName(), true);
+	DefaultCategorySelection.Emplace(LogSubmitToolP4.GetCategoryName(), true);
+	DefaultCategorySelection.Emplace(LogPresubmit.GetCategoryName(), false);
 
 	SummaryLogDockTab = SNew(SDockTab)
 		.CanEverClose(false)
@@ -675,7 +749,10 @@ TSharedRef<SWidget> SubmitToolWidget::BuildOutputLogWidget()
 		.Label(FText::FromString(TEXT("Summary")))
 		.OnCanCloseTab(SDockTab::FCanCloseTab::CreateLambda([] { return false; }))
 		[
-			OutputLogModule.MakeOutputLogWidget(SummaryLogCreationParams)
+			SAssignNew(SummaryLogWidget, SSubmitToolOutputLog, false)
+				.Messages(&InLogHistory->GetMessages())
+				.DefaultCategorySelection(DefaultCategorySelection)
+				.AllowInitialLogCategory(FAllowLogCategoryCallback::CreateLambda([](const FName LogCategory) { return LogCategory == LogSubmitTool.GetCategoryName(); }))
 		];
 	
 	LogTabManager->RegisterTabSpawner(SummaryTabId, FOnSpawnTab::CreateLambda([this](const FSpawnTabArgs& SpawnArgs) {	return SummaryLogDockTab.ToSharedRef(); }));
@@ -683,18 +760,14 @@ TSharedRef<SWidget> SubmitToolWidget::BuildOutputLogWidget()
 	// ----------------------------------------------------------------------
 	// Validators Log Tab
 	// ----------------------------------------------------------------------
-	FOutputLogCreationParams ValidatorLogCreationParams;
-	ValidatorLogCreationParams.AllowAsInitialLogCategory = FAllowLogCategoryCallback::CreateLambda([](const FName LogCategory) {
-		return LogCategory == LogValidators.GetCategoryName();
-		});
-
-	ValidatorLogCreationParams.DefaultCategorySelection.Emplace(LogSubmitTool.GetCategoryName(), false);
-	ValidatorLogCreationParams.DefaultCategorySelection.Emplace(LogValidators.GetCategoryName(), true);
-	ValidatorLogCreationParams.DefaultCategorySelection.Emplace(LogValidatorsResult.GetCategoryName(), false);
-	ValidatorLogCreationParams.DefaultCategorySelection.Emplace(LogPresubmitResult.GetCategoryName(), false);
-	ValidatorLogCreationParams.DefaultCategorySelection.Emplace(LogOutputDevice.GetCategoryName(), false);
-	ValidatorLogCreationParams.DefaultCategorySelection.Emplace(LogSubmitToolP4.GetCategoryName(), false);
-	ValidatorLogCreationParams.DefaultCategorySelection.Emplace(LogPresubmit.GetCategoryName(), false);
+	DefaultCategorySelection.Reset();
+	DefaultCategorySelection.Emplace(LogSubmitTool.GetCategoryName(), false);
+	DefaultCategorySelection.Emplace(LogValidators.GetCategoryName(), true);
+	DefaultCategorySelection.Emplace(LogValidatorsResult.GetCategoryName(), false);
+	DefaultCategorySelection.Emplace(LogPresubmitResult.GetCategoryName(), false);
+	DefaultCategorySelection.Emplace(LogOutputDevice.GetCategoryName(), false);
+	DefaultCategorySelection.Emplace(LogSubmitToolP4.GetCategoryName(), false);
+	DefaultCategorySelection.Emplace(LogPresubmit.GetCategoryName(), false);
 
 
 	ValidatorLogTab = SNew(SDockTab)
@@ -703,7 +776,10 @@ TSharedRef<SWidget> SubmitToolWidget::BuildOutputLogWidget()
 		.TabRole(ETabRole::PanelTab)
 		.OnCanCloseTab(SDockTab::FCanCloseTab::CreateLambda([] { return false; }))
 		[
-			OutputLogModule.MakeOutputLogWidget(ValidatorLogCreationParams)
+			SAssignNew(ValidatorLogWidget, SSubmitToolOutputLog, false)
+				.Messages(&InLogHistory->GetMessages())
+				.DefaultCategorySelection(DefaultCategorySelection)
+				.AllowInitialLogCategory(FAllowLogCategoryCallback::CreateLambda([](const FName LogCategory) {	return LogCategory == LogValidators.GetCategoryName(); }))
 		];
 
 	LogTabManager->RegisterTabSpawner(ValidatorLogTabId, FOnSpawnTab::CreateLambda([this](const FSpawnTabArgs& SpawnArgs) { return ValidatorLogTab.ToSharedRef(); }));
@@ -711,18 +787,14 @@ TSharedRef<SWidget> SubmitToolWidget::BuildOutputLogWidget()
 	// ----------------------------------------------------------------------
 	// Pre Submit Log Tab
 	// ----------------------------------------------------------------------
-	FOutputLogCreationParams PresubmitLogCreationParams;
-	PresubmitLogCreationParams.AllowAsInitialLogCategory = FAllowLogCategoryCallback::CreateLambda([](const FName LogCategory) {
-		return LogCategory == LogPresubmit.GetCategoryName();
-		});
-
-	PresubmitLogCreationParams.DefaultCategorySelection.Emplace(LogPresubmit.GetCategoryName(), true);
-	PresubmitLogCreationParams.DefaultCategorySelection.Emplace(LogSubmitTool.GetCategoryName(), false);
-	PresubmitLogCreationParams.DefaultCategorySelection.Emplace(LogValidators.GetCategoryName(), false);
-	PresubmitLogCreationParams.DefaultCategorySelection.Emplace(LogValidatorsResult.GetCategoryName(), false);
-	PresubmitLogCreationParams.DefaultCategorySelection.Emplace(LogPresubmitResult.GetCategoryName(), false);
-	PresubmitLogCreationParams.DefaultCategorySelection.Emplace(LogOutputDevice.GetCategoryName(), false);
-	PresubmitLogCreationParams.DefaultCategorySelection.Emplace(LogSubmitToolP4.GetCategoryName(), false);
+	DefaultCategorySelection.Reset();
+	DefaultCategorySelection.Emplace(LogPresubmit.GetCategoryName(), true);
+	DefaultCategorySelection.Emplace(LogSubmitTool.GetCategoryName(), false);
+	DefaultCategorySelection.Emplace(LogValidators.GetCategoryName(), false);
+	DefaultCategorySelection.Emplace(LogValidatorsResult.GetCategoryName(), false);
+	DefaultCategorySelection.Emplace(LogPresubmitResult.GetCategoryName(), false);
+	DefaultCategorySelection.Emplace(LogOutputDevice.GetCategoryName(), false);
+	DefaultCategorySelection.Emplace(LogSubmitToolP4.GetCategoryName(), false);
 
 	PresubmitLogTab = SNew(SDockTab)
 		.CanEverClose(false)
@@ -730,11 +802,13 @@ TSharedRef<SWidget> SubmitToolWidget::BuildOutputLogWidget()
 		.TabRole(ETabRole::PanelTab)
 		.OnCanCloseTab(SDockTab::FCanCloseTab::CreateLambda([] { return false; }))
 		[
-			OutputLogModule.MakeOutputLogWidget(PresubmitLogCreationParams)
+			SAssignNew(PresubmitLogWidget, SSubmitToolOutputLog, false)
+				.Messages(&InLogHistory->GetMessages())
+				.DefaultCategorySelection(DefaultCategorySelection)
+				.AllowInitialLogCategory(FAllowLogCategoryCallback::CreateLambda([](const FName LogCategory) {	return LogCategory == LogPresubmit.GetCategoryName(); }))
 		];
 
 	LogTabManager->RegisterTabSpawner(PresubmitLogTabId, FOnSpawnTab::CreateLambda([this](const FSpawnTabArgs& SpawnArgs) { return PresubmitLogTab.ToSharedRef(); }));
-
 
 	// ----------------------------------------------------------------------
 	// Logs Layout
@@ -759,14 +833,33 @@ TSharedRef<SWidget> SubmitToolWidget::BuildOutputLogWidget()
 	return LogTabManager->RestoreFrom(Layout, ParentTab.Pin()->GetParentWindow()).ToSharedRef();
 }
 
+static FSlateIcon GetIcon(ESCFileState State)
+{
+	switch (State)
+	{
+	case ESCFileState::Unknown:
+	case ESCFileState::Edit:
+		return FSlateIcon(FSubmitToolStyle::Get().GetStyleSetName(), "RevisionControl.CheckedOut");
+	case ESCFileState::Add:
+		return FSlateIcon(FSubmitToolStyle::Get().GetStyleSetName(), "RevisionControl.OpenForAdd");
+	case ESCFileState::Delete:
+		return FSlateIcon(FSubmitToolStyle::Get().GetStyleSetName(), "RevisionControl.MarkedForDelete");
+	case ESCFileState::Integrate:
+		return FSlateIcon(FSubmitToolStyle::Get().GetStyleSetName(), "RevisionControl.Branched");
+	default:
+		ensureMsgf(false, TEXT("GetLocalFileState: Unknown perforce file state: '%s'"), *StaticEnum<ESCFileState>()->GetNameStringByValue(static_cast<int64>(State)));
+		return {};
+	}
+}
+
 TSharedRef<SExpandableArea> SubmitToolWidget::BuildFilesInCLWidget()
 {
-	TSharedPtr<SListView<FSourceControlStateRef>> FileList = SNew(SListView<FSourceControlStateRef>)
+	TSharedPtr<SListView<FSCFileRef>> FileList = SNew(SListView<FSCFileRef>)
 		.SelectionMode(ESelectionMode::Single)
 		.ListItemsSource(&ModelInterface->GetFilesInCL())
-		.OnGenerateRow_Lambda([this](FSourceControlStateRef InItem, const TSharedRef<STableViewBase>& OwnerTable)
+		.OnGenerateRow_Lambda([this](FSCFileRef InItem, const TSharedRef<STableViewBase>& OwnerTable)
 			{
-				return SNew(STableRow<FSourceControlStateRef>, OwnerTable)
+				return SNew(STableRow<FSCFileRef>, OwnerTable)
 					.Padding(2.0f)
 					[
 						SNew(SHorizontalBox)
@@ -776,7 +869,7 @@ TSharedRef<SExpandableArea> SubmitToolWidget::BuildFilesInCLWidget()
 						.HAlign(HAlign_Left)
 						[
 							SNew(SImage)
-							.Image(InItem->GetIcon().GetIcon())
+							.Image(GetIcon(InItem->GetState()).GetIcon())
 						]
 
 						+ SHorizontalBox::Slot()
@@ -791,6 +884,8 @@ TSharedRef<SExpandableArea> SubmitToolWidget::BuildFilesInCLWidget()
 			});
 
 	ModelInterface->FileRefreshedCallback.AddLambda([FileList]() {FileList->RequestListRefresh(); });
+	ModelInterface->SubmitFinishedCallback.AddLambda([this](bool bSuccess) { SummaryLogDockTab->ActivateInParent(ETabActivationCause::SetDirectly); SummaryLogWidget->ScrollToEnd(); });
+	ModelInterface->PrepareSubmitCallBack.AddLambda([this]() { SummaryLogDockTab->ActivateInParent(ETabActivationCause::SetDirectly); SummaryLogWidget->ScrollToEnd(); });
 
 	return SNew(SExpandableArea)
 		.InitiallyCollapsed(!FSubmitToolUserPrefs::Get()->bExpandFilesInCL)
@@ -824,7 +919,7 @@ FReply SubmitToolWidget::SubmitClicked()
 	}
 	else
 	{
-		if (ModelInterface->IsIntegrationRequired() && !ModelInterface->bIsUserInAllowlist)
+		if (ModelInterface->IsIntegrationRequired() && !ModelInterface->LockdownStatus.bIsAllowlisted)
 		{
 			IntegrationWidget->Open();
 			return FReply::Handled();
@@ -841,6 +936,8 @@ FReply SubmitToolWidget::SubmitClicked()
 
 FReply SubmitToolWidget::ValidateClicked()
 {
+	TRACE_BOOKMARK(TEXT("ValidateClicked"));
+
 	if(ModelInterface->IsValidationRunning())
 	{
 		ModelInterface->CancelValidations();
@@ -870,7 +967,7 @@ FText SubmitToolWidget::GetMainButtonText() const
 	}
 	else
 	{
-		FinalText = ModelInterface->IsIntegrationRequired() && !ModelInterface->bIsUserInAllowlist ? NSLOCTEXT("SourceControl.SubmitPanel", "IntegrationButton", "Open Integration Window") : NSLOCTEXT("SourceControl.SubmitPanel", "SubmitButton", "Submit");
+		FinalText = ModelInterface->IsIntegrationRequired() && !ModelInterface->LockdownStatus.bIsAllowlisted ? NSLOCTEXT("SourceControl.SubmitPanel", "IntegrationButton", "Open Integration Window") : NSLOCTEXT("SourceControl.SubmitPanel", "SubmitButton", "Submit");
 	}
 
 	return FinalText;
@@ -926,6 +1023,15 @@ void SubmitToolWidget::OnSingleValidatorFinished(const FValidatorBase& InValidat
 	if(!InValidator.GetHasPassed())
 	{
 		ValidatorLogTab->FlashTab();
+		ValidatorLogWidget->ScrollToEnd();
+	}
+}
+
+void SubmitToolWidget::OnValidationQueueFinished(const bool bInSuccess)
+{
+	if (!bInSuccess)
+	{
+		SummaryLogWidget->ScrollToEnd();
 	}
 }
 
@@ -938,21 +1044,29 @@ void SubmitToolWidget::OnValidationUpdated(bool bValid)
 	else
 	{
 		ValidateBtn->SetButtonStyle(&FAppStyle::Get().GetWidgetStyle<FButtonStyle>("PrimaryButton"));
+		ValidatorLogWidget->ScrollToEnd();
 	}
 }
 
 #if PLATFORM_WINDOWS
 FReply SubmitToolWidget::CopyAllLogsClicked()
 {
+	TRACE_BOOKMARK(TEXT("CopyAllLogsClicked"));
+	TRACE_CPUPROFILER_EVENT_FLUSH();
+
 	TArray<FString> Files;
 	for (const FString& Path : ModelInterface->GetParameters().CopyLogParameters.LogsToCollect)
 	{
-		Files.Emplace(FPaths::ConvertRelativePathToFull(FConfiguration::Substitute(Path)));
+		FString FullPath = FPaths::ConvertRelativePathToFull(FConfiguration::Substitute(Path));
+		if (IFileManager::Get().FileExists(*FullPath))
+		{
+			Files.Emplace(MoveTemp(FullPath));
+		}
 	}
 
-	FSubmitToolUtils::CopyDiagnosticFilesToClipboard(Files);
+	FSubmitToolCoreUtils::CopyDiagnosticFilesToClipboard(Files);
 
-	UE_LOG(LogSubmitTool,Display, TEXT("Log files have been copied to the clipboard"));
+	UE_LOGF(LogSubmitTool,Display, "Log files have been copied to the clipboard");
 	return FReply::Handled();
 }
 #endif

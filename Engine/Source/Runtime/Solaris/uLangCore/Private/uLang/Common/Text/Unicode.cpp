@@ -309,10 +309,9 @@ SUniCodePointLength CUnicode::DecodeUTF8NonASCII(const UTF8Char * Text, size_t T
             UniCodePoint CodePoint = (((Byte1 << 12)) | ((Byte2 - 128) << 6) | ((Byte3 - 128)));
 
             // UTF-8 characters cannot be in the UTF-16 surrogates range
-            // 0xFFFE and 0xFFFF are illegal, too, so we check them at the edge.
             if ((CodePoint < UTF16HighSurrogateStartCodePoint || CodePoint > UTF16HighSurrogateEndCodePoint)
              && (CodePoint < UTF16LowSurrogateStartCodePoint || CodePoint > UTF16LowSurrogateEndCodePoint)
-             && (CodePoint >= 0x800 && CodePoint <= 0xFFFD))
+             && (CodePoint >= 0x800 && CodePoint <= 0xFFFF))
             {
                 return { CodePoint, 3 }; // Success: skip to next possible start of codepoint.
             }

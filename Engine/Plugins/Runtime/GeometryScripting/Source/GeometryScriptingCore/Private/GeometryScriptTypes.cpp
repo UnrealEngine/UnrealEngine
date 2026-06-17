@@ -29,11 +29,11 @@ FGeometryScriptDebugMessage UE::Geometry::MakeScriptError(EGeometryScriptErrorTy
 	
 	if (CurrentBPFunction.IsEmpty())
 	{
-		UE_LOG(LogGeometry, Error, TEXT("%s"), *MessageIn.ToString() );
+		UE_LOGF(LogGeometry, Error, "%ls", *MessageIn.ToString() );
 	}
 	else
 	{
-		UE_LOG(LogGeometry, Error, TEXT("%s [Called from: %s]"), *MessageIn.ToString(), *CurrentBPFunction);
+		UE_LOGF(LogGeometry, Error, "%ls [Called from: %ls]", *MessageIn.ToString(), *CurrentBPFunction);
 	}
 
 	return FGeometryScriptDebugMessage{ EGeometryScriptDebugMessageType::ErrorMessage, ErrorTypeIn, MessageIn };
@@ -45,11 +45,11 @@ FGeometryScriptDebugMessage UE::Geometry::MakeScriptWarning(EGeometryScriptError
 	
 	if (CurrentBPFunction.IsEmpty())
 	{
-		UE_LOG(LogGeometry, Warning, TEXT("%s"), *MessageIn.ToString() );
+		UE_LOGF(LogGeometry, Warning, "%ls", *MessageIn.ToString() );
 	}
 	else
 	{
-		UE_LOG(LogGeometry, Warning, TEXT("%s [Called from: %s]"), *MessageIn.ToString(), *CurrentBPFunction);
+		UE_LOGF(LogGeometry, Warning, "%ls [Called from: %ls]", *MessageIn.ToString(), *CurrentBPFunction);
 	}
 	
 	return FGeometryScriptDebugMessage{ EGeometryScriptDebugMessageType::WarningMessage, WarningTypeIn, MessageIn };

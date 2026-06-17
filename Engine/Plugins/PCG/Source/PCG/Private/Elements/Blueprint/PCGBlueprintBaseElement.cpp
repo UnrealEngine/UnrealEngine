@@ -2,13 +2,19 @@
 
 #include "Elements/Blueprint/PCGBlueprintBaseElement.h"
 
+#include "PCGModule.h"
 #include "PCGPin.h"
 #include "Elements/PCGExecuteBlueprint.h"
 
 #include "Algo/Transform.h"
 #include "Engine/World.h"
+#include "Helpers/PCGBlueprintHelpers.h"
 #include "Helpers/PCGHelpers.h"
 #include "Math/RandomStream.h"
+
+#if WITH_EDITOR
+#include "UObject/ObjectSaveContext.h"
+#endif // WITH_EDITOR
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGBlueprintBaseElement)
 
@@ -60,6 +66,26 @@ void UPCGBlueprintBaseElement::BeginDestroy()
 
 	Super::BeginDestroy();
 }
+
+#if WITH_EDITOR
+FPCGAssetCachedPins UPCGBlueprintBaseElement::BuildCachedPins() const
+{
+	FPCGAssetCachedPins Pins;
+	Pins.bHasCachedPins = true;
+	Pins.InputPins = GetInputPins();
+	Pins.OutputPins = GetOutputPins();
+
+	return Pins;
+}
+
+void UPCGBlueprintBaseElement::PreSave(FObjectPreSaveContext ObjectSaveContext)
+{
+	Super::PreSave(ObjectSaveContext);
+
+	// Cache pins for asset retrieval
+	CachedPins = BuildCachedPins();
+}
+#endif // WITH_EDITOR
 
 void UPCGBlueprintBaseElement::Execute_Implementation(const FPCGDataCollection& Input, FPCGDataCollection& Output)
 {
@@ -302,6 +328,13 @@ bool UPCGBlueprintBaseElement::GetOutputPinByLabel(FName InPinLabel, FPCGPinProp
 
 	OutFoundPin = FPCGPinProperties();
 	return false;
+}
+
+void UPCGBlueprintBaseElement::ThrowRequiresGameThreadException(FPCGContext* InContext, const FString& InFunctionName) const
+{
+	const FText FormatText = FText::Format(LOCTEXT("FunctionRequiresGameThread", "Function '{0}' requires game thread and is being called outside of game thread. Make sure to enable 'bRequiresGameThread' on your Blueprint."), FText::FromString(InFunctionName));
+	PCGE_LOG_C(Error, GraphAndLog, InContext, FormatText);
+	UPCGBlueprintHelpers::ThrowBlueprintException(FormatText);
 }
 
 #undef LOCTEXT_NAMESPACE

@@ -49,6 +49,7 @@
 #include "Dataflow/DataflowObject.h"
 #include "GeometryCollection/Facades/CollectionHierarchyFacade.h"
 #include "GeometryCollection/Facades/CollectionInstancedMeshFacade.h"
+#include "GeometryCollection/Facades/CollectionVertexBoneWeightsFacade.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(GeometryCollectionObject)
 
@@ -92,7 +93,7 @@ namespace GeometryCollectionCookStats
 }
 #endif
 
-static constexpr float DefaultMaxSizeValue = 99999.9;
+static constexpr float DefaultMaxSizeValue = 99999.9f;
 static const FName GeometryCollectionDataflowTerminalNodeName("GeometryCollectionTerminal");
 
 UGeometryCollection::UGeometryCollection(const FObjectInitializer& ObjectInitializer)
@@ -113,6 +114,7 @@ UGeometryCollection::UGeometryCollection(const FObjectInitializer& ObjectInitial
 	, bUseFullPrecisionUVs(false)
 	, bStripOnCook(false)
 	, bStripRenderDataOnCook(false)
+	, bSupportRayTracing(true)
 	, EnableNanite(false)
 	, bEnableNaniteFallback(false)
 	, NaniteMinimumResidencyInKB(0)
@@ -151,6 +153,7 @@ UGeometryCollection::UGeometryCollection(const FObjectInitializer& ObjectInitial
 #if WITH_EDITOR
 	SimulationDataGuid = StateGuid;
 	RenderDataGuid = StateGuid;
+	ValidRenderDataGuid = StateGuid;
 	bStripOnCook = GeometryCollectionAssetForceStripOnCook;
 #endif
 	PhysicsMaterial = GEngine? GEngine->DefaultPhysMaterial: nullptr;
@@ -538,7 +541,7 @@ void UGeometryCollection::GetSharedSimulationParams(FSharedSimulationParameters&
 
 		if (SelectedCollisionType == ECollisionTypeEnum::Chaos_Volumetric && SizeSpecificDefault.CollisionShapes[0].ImplicitType == EImplicitTypeEnum::Chaos_Implicit_LevelSet)
 		{
-			UE_LOG(LogGeometryCollectionInternal, Verbose, TEXT("LevelSet geometry selected but non-particle collisions selected. Forcing particle-implicit collisions for %s"), *GetPathName());
+			UE_LOGF(LogGeometryCollectionInternal, Verbose, "LevelSet geometry selected but non-particle collisions selected. Forcing particle-implicit collisions for %ls", *GetPathName());
 			SelectedCollisionType = ECollisionTypeEnum::Chaos_Surface_Volumetric;
 		}
 
@@ -1104,6 +1107,19 @@ void UGeometryCollection::Serialize(FArchive& Ar)
 		if (Ar.IsLoading() || (Ar.IsCountingMemory() && !Ar.IsFilterEditorOnly()))
 		{
 			GeometryCollection->Serialize(ChaosAr);
+
+			// Legacy clean-up: previous versions persisted FVertexBoneWeightsFacade's
+			// SkeletalMesh attribute (TManagedArray<TObjectPtr<UObject>>). It is Dataflow
+			// editor-time scratch and the DDC simulation cooker's FMemoryWriter cannot
+			// serialize FObjectPtr. Drop it before EnsureSimulationDataIsCooked runs below.
+			if (Ar.IsLoading() && GeometryCollection)
+			{
+				const FName SkelMeshAttr = GeometryCollection::Facades::FVertexBoneWeightsFacade::SkeletalMeshAttributeName;
+				if (GeometryCollection->HasAttribute(SkelMeshAttr, FGeometryCollection::GeometryGroup))
+				{
+					GeometryCollection->RemoveAttribute(SkelMeshAttr, FGeometryCollection::GeometryGroup);
+				}
+			}
 		}
 		else
 		{
@@ -1398,7 +1414,7 @@ void UGeometryCollection::FillAutoInstanceMeshesInstancesIfNeeded()
 		}
 		else
 		{
-			UE_LOG(LogGeometryCollectionInternal, Warning, TEXT("[%s] Could not find AutoInstanceMeshIndex attribute but the asset as instanced meshes assigned, you may need to regenerate this asset"), *GetPathName());
+			UE_LOGF(LogGeometryCollectionInternal, Warning, "[%ls] Could not find AutoInstanceMeshIndex attribute but the asset as instanced meshes assigned, you may need to regenerate this asset", *GetPathName());
 		}
 	}
 }
@@ -1518,6 +1534,7 @@ void UGeometryCollection::RebuildRenderData()
 
 		PropagateMarkDirtyToComponents();
 		RenderDataGuid = StateGuid;
+		ValidRenderDataGuid = StateGuid;
 	}
 }
 
@@ -1601,27 +1618,27 @@ TSharedPtr<FGeometryCollection, ESPMode::ThreadSafe> UGeometryCollection::Genera
 
 	// TODO(chaos) : for now, let's fix up the missing attributes and we should consolidate GenerateMinimalGeometryCollection and CopyCollectionAndRemoveGeometry for later releases
 	// we should also probably have a way to specify which attributes are needed in the final collection instead of hardcoding it here
-	static const FName AnchoredAttributeName(TEXT("Anchored"));
+	static const FName AnchoredAttributeName("Anchored");
 	if (GeometryCollection->HasAttribute(AnchoredAttributeName, FTransformCollection::TransformGroup))
 	{
 		DuplicateGeometryCollection->AddAttribute<bool>(AnchoredAttributeName, FTransformCollection::TransformGroup);
 	}
-	static const FName AutoInstanceMeshIndexAttributeName(TEXT("AutoInstanceMeshIndex"));
+	static const FName AutoInstanceMeshIndexAttributeName("AutoInstanceMeshIndex");
 	if (GeometryCollection->HasAttribute(AutoInstanceMeshIndexAttributeName, FTransformCollection::TransformGroup))
 	{
 		DuplicateGeometryCollection->AddAttribute<int32>(AutoInstanceMeshIndexAttributeName, FTransformCollection::TransformGroup);
 	}
-	static const FName LevelAttributeName(TEXT("Level"));
+	static const FName LevelAttributeName("Level");
 	if (GeometryCollection->HasAttribute(LevelAttributeName, FTransformCollection::TransformGroup))
 	{
 		DuplicateGeometryCollection->AddAttribute<int32>(LevelAttributeName, FTransformCollection::TransformGroup);
 	}
-	static const FName VolumeAttributeName(TEXT("Volume"));
+	static const FName VolumeAttributeName("Volume");
 	if (GeometryCollection->HasAttribute(VolumeAttributeName, FTransformCollection::TransformGroup))
 	{
 		DuplicateGeometryCollection->AddAttribute<float>(VolumeAttributeName, FTransformCollection::TransformGroup);
 	}
-	static const FName SizeAttributeName(TEXT("Size"));
+	static const FName SizeAttributeName("Size");
 	if (GeometryCollection->HasAttribute(SizeAttributeName, FTransformCollection::TransformGroup))
 	{
 		DuplicateGeometryCollection->AddAttribute<float>(SizeAttributeName, FTransformCollection::TransformGroup);
@@ -1731,6 +1748,14 @@ FGeometryCollectionRenderResourceSizeInfo UGeometryCollection::GetRenderResource
 	InfoOut.MeshResourcesSize += MeshResources.BoneMapVertexBuffer.GetAllocatedSize();
 
 	InfoOut.NaniteResourcesSize += GetNaniteResourcesSize(*RenderData->NaniteResourcesPtr);
+
+#if RHI_RAYTRACING
+	for (const FRayTracingGeometry& PartRayTracingGeometry : RenderData->RayTracingResource.PartGeometries)
+	{
+		// TODO: Have a dedicated size for ray tracing?
+		InfoOut.MeshResourcesSize += PartRayTracingGeometry.RawData.GetAllocatedSize();
+	}
+#endif
 
 	return InfoOut;
 }
@@ -1945,6 +1970,11 @@ void UGeometryCollection::PostEditChangeProperty(struct FPropertyChangedEvent& P
 			bDoInvalidateCollection = true;
 			bRebuildRenderData = true;
 		}
+		else if (PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(UGeometryCollection, bSupportRayTracing))
+		{
+			bDoInvalidateCollection = true;
+			bRebuildRenderData = true;
+		}
 		else if (PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(UGeometryCollection, bUseFullPrecisionUVs))
 		{
 			bDoInvalidateCollection = true;
@@ -2035,7 +2065,7 @@ void UGeometryCollection::AppendToClassSchema(FAppendToClassSchemaContext& Conte
 	Context.Update(RenderDataVersionString.GetData(), RenderDataVersionString.Len() * sizeof(RenderDataVersionString[0]));
 }
 
-void UGeometryCollection::EnsureDataIsCooked(bool bInitResources, bool bIsTransacting, bool bIsPersistant, bool bAllowCopyFromDDC)
+void UGeometryCollection::EnsureDataIsCooked(bool bInitResources, bool bIsTransacting, bool bIsPersistent, bool bAllowCopyFromDDC)
 {
 	EnsureSimulationDataIsCooked(bIsTransacting, bAllowCopyFromDDC);
 
@@ -2087,6 +2117,8 @@ void UGeometryCollection::EnsureRenderDataIsCooked(bool bInitResources)
 		}
 
 		LastBuiltRenderDataGuid = StateGuid;
+		RenderDataGuid = StateGuid;
+		ValidRenderDataGuid = StateGuid;
 	}
 }
 
@@ -2097,9 +2129,9 @@ void UGeometryCollection::PreSave(FObjectPreSaveContext SaveContext)
 #if WITH_EDITOR
 	constexpr bool bInitResources = false; 
 	constexpr bool bIsTransacting = false;
-	constexpr bool bIsPersistant = false; // note that this has no effect on the call below  
+	constexpr bool bIsPersistent = false; // note that this has no effect on the call below  
 	constexpr bool bAllowCopyFromDDC = false;
-	EnsureDataIsCooked(bInitResources, bIsTransacting, bIsPersistant, bAllowCopyFromDDC);
+	EnsureDataIsCooked(bInitResources, bIsTransacting, bIsPersistent, bAllowCopyFromDDC);
 #endif
 
 	Super::PreSave(SaveContext);
@@ -2108,6 +2140,8 @@ void UGeometryCollection::PreSave(FObjectPreSaveContext SaveContext)
 void UGeometryCollection::PostLoad()
 {
 	Super::PostLoad();
+
+	DataflowInstance.PostLoad();
 
 #if WITH_EDITOR
 	constexpr bool bInitResources = true;
@@ -2198,12 +2232,20 @@ bool UGeometryCollection::IsReadyForFinishDestroy()
 
 bool UGeometryCollection::HasMeshData() const
 {
-	return RenderData != nullptr && RenderData->bHasMeshData;
+	return RenderData != nullptr &&
+#if WITH_EDITOR
+		RenderDataGuid == ValidRenderDataGuid &&
+#endif
+		RenderData->bHasMeshData;
 }
 
 bool UGeometryCollection::HasNaniteData() const
 {
-	return RenderData != nullptr && RenderData->bHasNaniteData;
+	return RenderData != nullptr && 
+#if WITH_EDITOR
+		RenderDataGuid == ValidRenderDataGuid &&
+#endif
+		RenderData->bHasNaniteData;
 }
 
 uint32 UGeometryCollection::GetNaniteResourceID() const
@@ -2328,3 +2370,15 @@ bool UGeometryCollection::CanEditChange(const FProperty* InProperty) const
 	return true;
 }
 #endif
+
+void UGeometryCollection::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
+{
+	// Dataflow specific tags
+	UE::Dataflow::InstanceUtils::GetAssetRegistryTags(this, Context);
+
+	// Geometry collection specific tags
+	const int32 NumTransforms = GeometryCollection? GeometryCollection->Transform.Num(): 0;
+	Context.AddTag(FAssetRegistryTag(TEXT("NumTransforms"), FString::FromInt(NumTransforms), FAssetRegistryTag::TT_Numerical));
+
+	Super::GetAssetRegistryTags(Context);
+}

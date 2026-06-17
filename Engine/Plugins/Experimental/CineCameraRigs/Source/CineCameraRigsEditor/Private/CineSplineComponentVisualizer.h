@@ -12,6 +12,7 @@
 
 #include "Components/SplineComponent.h"
 #include "CineSplineComponent.h"
+#include "CineSplineMetadata.h"
 
 class FUICommandList;
 
@@ -42,6 +43,10 @@ protected:
 	bool IsVisualizePointRotation() const;
 	void OnSetManipulatePointRotation();
 	bool IsManipulatePointRotation() const;
+
+	void OnSetMetadataTangent(ECineSplineMetadataTangentType TangentType);
+	bool IsMetadataTangent(ECineSplineMetadataTangentType TangentType);
+	void GenerateMetadataTangentTypeSubMenu(FMenuBuilder& MenuBuilder) const;
 
 	TSharedPtr<FUICommandList> CineSplineComponentVisualizerActions;
 

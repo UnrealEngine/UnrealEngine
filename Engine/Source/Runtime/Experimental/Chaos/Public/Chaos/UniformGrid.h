@@ -91,7 +91,7 @@ class TUniformGridBase
 		MDx = TVector<T, d>(MMaxCorner - MMinCorner) / MCells;
 	}
 #endif
-	~TUniformGridBase() {}
+	~TUniformGridBase() = default;
 
   public:
 #if COMPILE_WITHOUT_UNREAL_SUPPORT
@@ -280,7 +280,7 @@ class TUniformGrid : public TUniformGridBase<T, d>
 	TUniformGrid(std::istream& Stream)
 	    : TUniformGridBase<T, d>(Stream) {}
 #endif
-	~TUniformGrid() {}
+	~TUniformGrid() = default;
 	TVector<int32, d> GetIndex(const int32 Index) const;
 	TVector<T, d> Center(const int32 Index) const
 	{
@@ -331,9 +331,9 @@ public:
 	TMPMGrid(std::istream& Stream)
 		: TUniformGridBase<T, 3>(Stream) {}
 #endif
-	~TMPMGrid() {}
+	~TMPMGrid() = default;
 
-	void BaseNodeIndex(const TVector<T, 3>& X, TVector<int32, 3>& Index, TVector<T, 3>& weights) const;
+	CHAOS_API void BaseNodeIndex(const TVector<T, 3>& X, TVector<int32, 3>& Index, TVector<T, 3>& weights) const;
 	
 	inline T Nijk(T w, int32 ii) const {
 		if (interp == linear)
@@ -395,15 +395,15 @@ public:
 		return Result;
 	}
 
-	TVector<T, 3> Node(int32 FlatIndexIn) const;
+	CHAOS_API TVector<T, 3> Node(int32 FlatIndexIn) const;
 
-	int32 FlatIndex(const TVector<int32, 3>& Index) const;
+	CHAOS_API int32 FlatIndex(const TVector<int32, 3>& Index) const;
 	TVector<int32, 3> Lin2MultiIndex(const int32 IndexIn) const;
 	const TVector<int32, 3> GetCells() const { return MCells; }
 	const TVector<T, 3> GetMinCorner() const { return MMinCorner; } 
 	const TVector<T, 3>& GetDx() const { return MDx; }
 	void SetDx(const TVector<T, 3> DxIn) { MDx = DxIn; }
-	void UpdateGridFromPositions(const Chaos::TDynamicParticles<T, 3>& InParticles);
+	CHAOS_API void UpdateGridFromPositions(const Chaos::TDynamicParticles<T, 3>& InParticles);
 	
 	enum InterpType { linear = 1, quadratic = 2 };
 	void SetInterp(InterpType InterpIn);
@@ -434,7 +434,7 @@ class TUniformGrid<T, 3> : public TUniformGridBase<T, 3>
 	TUniformGrid(std::istream& Stream)
 	    : TUniformGridBase<T, 3>(Stream) {}
 #endif
-	~TUniformGrid() {}
+	~TUniformGrid() = default;
 	CHAOS_API TVector<int32, 3> GetIndex(const int32 Index) const;
 	CHAOS_API Pair<int32, TVector<int32, 3>> GetFaceIndex(int32 Index) const;
 	int32 GetNumFaces() const
@@ -468,5 +468,4 @@ extern template class CHAOS_API Chaos::TMPMGrid<Chaos::FReal>;
 extern template class CHAOS_API Chaos::TMPMGrid<Chaos::FRealSingle>;
 extern template class CHAOS_API Chaos::TUniformGrid<Chaos::FReal, 2>;
 #endif
-
 }

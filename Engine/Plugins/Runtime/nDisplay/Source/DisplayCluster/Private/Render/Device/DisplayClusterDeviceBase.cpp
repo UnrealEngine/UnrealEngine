@@ -24,7 +24,10 @@
 #include "HAL/IConsoleManager.h"
 
 #include "RHIStaticStates.h"
+#include "RenderGraphUtils.h"
 #include "Slate/SceneViewport.h"
+#include "Slate/SlateViewportProvider.h"
+#include "Framework/Application/SlateApplication.h"
 
 #include "Render/GUILayer/DisplayClusterGuiLayerController.h"
 #include "Render/PostProcess/IDisplayClusterPostProcess.h"
@@ -34,9 +37,10 @@
 #include "Render/Synchronization/IDisplayClusterRenderSyncPolicy.h"
 
 
+#include "Render/Viewport/DisplayClusterViewport.h"
 #include "Render/Viewport/DisplayClusterViewportManager.h"
 #include "Render/Viewport/DisplayClusterViewportManagerProxy.h"
-#include "Render/Viewport/IDisplayClusterViewport.h"
+#include "Render/Viewport/DisplayClusterViewportStereoscopicPass.h"
 #include "Render/Viewport/IDisplayClusterViewportProxy.h"
 
 #include "Render/Viewport/Configuration/DisplayClusterViewportConfigurationHelpers_Postprocess.h"
@@ -71,15 +75,19 @@ static TAutoConsoleVariable<int32> CVarClearTextureEnabled(
 FDisplayClusterDeviceBase::FDisplayClusterDeviceBase(EDisplayClusterRenderFrameMode InRenderFrameMode)
 	: RenderFrameMode(InRenderFrameMode)
 {
-	UE_LOG(LogDisplayClusterRender, Log, TEXT("Created DCRenderDevice"));
+	UE_LOGF(LogDisplayClusterRender, Log, "Created DCRenderDevice");
+
+	FSlateApplication::Get().GetRenderer()->OnBackBufferReadyToPresent().AddRaw(this, &FDisplayClusterDeviceBase::OnBackBufferReadyToPresent);
 }
 
 FDisplayClusterDeviceBase::~FDisplayClusterDeviceBase()
 {
 	//@todo: delete singleton object IDisplayClusterViewportManager
+
+	FSlateApplication::Get().GetRenderer()->OnBackBufferReadyToPresent().RemoveAll(this);
 }
 
-IDisplayClusterViewportManager* FDisplayClusterDeviceBase::GetViewportManager() const
+FDisplayClusterViewportManager* FDisplayClusterDeviceBase::GetViewportManager() const
 {
 	return ViewportManagerWeakPtr.IsValid() ? ViewportManagerWeakPtr.Pin().Get() : nullptr;
 }
@@ -111,34 +119,26 @@ void FDisplayClusterDeviceBase::EndScene()
 {
 }
 
-void FDisplayClusterDeviceBase::PreTick(float DeltaSeconds)
+void FDisplayClusterDeviceBase::OnBackBufferReadyToPresent(SWindow& Window, ISlateViewportProvider& ViewportProvider)
 {
-	if (!bIsCustomPresentSet)
+	if (CustomPresentHandler)
 	{
-		// Set up our new present handler
-		if (MainViewport)
-		{
-			// Current sync policy
-			TSharedPtr<IDisplayClusterRenderSyncPolicy> SyncPolicy = GDisplayCluster->GetRenderMgr()->GetCurrentSynchronizationPolicy();
-			check(SyncPolicy.IsValid());
+		return;
+	}
 
-			// Create present handler
-			CustomPresentHandler = CreatePresentationObject(MainViewport, SyncPolicy);
-			check(CustomPresentHandler);
+	if (GEngine->GameViewport && GEngine->GameViewport->Viewport == Window.GetViewport().Get())
+	{
+		// Current sync policy
+		TSharedPtr<IDisplayClusterRenderSyncPolicy> SyncPolicy = GDisplayCluster->GetRenderMgr()->GetCurrentSynchronizationPolicy();
+		check(SyncPolicy.IsValid());
 
-			const FViewportRHIRef& MainViewportRHI = MainViewport->GetViewportRHI();
+		// Create present handler
+		CustomPresentHandler = CreatePresentationObject(GEngine->GameViewport->Viewport, SyncPolicy);
+		check(CustomPresentHandler);
 
-			if (MainViewportRHI)
-			{
-				MainViewportRHI->SetCustomPresent(CustomPresentHandler);
-				bIsCustomPresentSet = true;
-				GDisplayCluster->GetCallbacks().OnDisplayClusterCustomPresentSet().Broadcast();
-			}
-			else
-			{
-				UE_LOG(LogDisplayClusterRender, Error, TEXT("PreTick: MainViewport->GetViewportRHI() returned null reference"));
-			}
-		}
+		ViewportProvider.SetCustomPresent(CustomPresentHandler);
+
+		GDisplayCluster->GetCallbacks().OnDisplayClusterCustomPresentSet().Broadcast();
 	}
 }
 
@@ -163,30 +163,6 @@ bool FDisplayClusterDeviceBase::IsStereoEnabledOnNextFrame() const
 bool FDisplayClusterDeviceBase::EnableStereo(bool stereo /*= true*/)
 {
 	return true;
-}
-
-void FDisplayClusterDeviceBase::InitCanvasFromView(class FSceneView* InView, class UCanvas* Canvas)
-{
-	if (!bIsCustomPresentSet)
-	{
-		// Set up our new present handler
-		if (MainViewport)
-		{
-			// Current sync policy
-			TSharedPtr<IDisplayClusterRenderSyncPolicy> SyncPolicy = GDisplayCluster->GetRenderMgr()->GetCurrentSynchronizationPolicy();
-			check(SyncPolicy.IsValid());
-
-			// Create present handler
-			CustomPresentHandler = CreatePresentationObject(MainViewport, SyncPolicy);
-			check(CustomPresentHandler);
-
-			MainViewport->GetViewportRHI()->SetCustomPresent(CustomPresentHandler);
-
-			GDisplayCluster->GetCallbacks().OnDisplayClusterCustomPresentSet().Broadcast();
-		}
-
-		bIsCustomPresentSet = true;
-	}
 }
 
 EStereoscopicPass FDisplayClusterDeviceBase::GetViewPassForIndex(bool bStereoRequested, int32 ViewIndex) const
@@ -224,28 +200,26 @@ EStereoscopicPass FDisplayClusterDeviceBase::GetViewPassForIndex(bool bStereoReq
 	return EStereoscopicPass::eSSP_FULL;
 }
 
-void FDisplayClusterDeviceBase::AdjustViewRect(int32 ViewIndex, int32& X, int32& Y, uint32& SizeX, uint32& SizeY) const
+void FDisplayClusterDeviceBase::AdjustViewRect(int32 StereoViewIndex, int32& X, int32& Y, uint32& SizeX, uint32& SizeY) const
 {
 	check(IsInGameThread());
+
+	if (!FDisplayClusterViewportStereoscopicPass::IsValidStereoViewIndex(StereoViewIndex))
+	{
+		return;
+	}
 
 	IDisplayClusterViewportManager* ViewportManager = GetViewportManager();
 	if (ViewportManager == nullptr || ViewportManager->GetConfiguration().IsSceneOpened() == false)
 	{
 		return;
 	}
-	// ViewIndex == eSSE_MONOSCOPIC(-1) is a special case called for ISR culling math.
-	// Since nDisplay is not ISR compatible, we ignore this request. This won't be neccessary once
-	// we stop using nDisplay as a stereoscopic rendering device (IStereoRendering).
-	else if (ViewIndex < 0)
-	{
-		return;
-	}
 
 	uint32 ViewportContextNum = 0;
-	IDisplayClusterViewport* ViewportPtr = ViewportManager->FindViewport(ViewIndex, &ViewportContextNum);
+	IDisplayClusterViewport* ViewportPtr = ViewportManager->FindViewport(StereoViewIndex, &ViewportContextNum);
 	if (ViewportPtr == nullptr)
 	{
-		UE_LOG(LogDisplayClusterRender, Warning, TEXT("Viewport StereoViewIndex='%i' not found"), ViewIndex);
+		UE_LOGF(LogDisplayClusterRender, Warning, "Viewport StereoViewIndex='%i' not found", StereoViewIndex);
 		return;
 	}
 
@@ -257,18 +231,23 @@ void FDisplayClusterDeviceBase::AdjustViewRect(int32 ViewIndex, int32& X, int32&
 	SizeX = ViewRect.Width();
 	SizeY = ViewRect.Height();
 
-	UE_LOG(LogDisplayClusterRender, Verbose, TEXT("Adjusted view rect: Viewport='%s', ViewIndex=%d, [%d,%d - %d,%d]"), *ViewportPtr->GetId(), ViewportContextNum, ViewRect.Min.X, ViewRect.Min.Y, ViewRect.Max.X, ViewRect.Max.Y);
+	UE_LOGF(LogDisplayClusterRender, Verbose, "Adjusted view rect: Viewport='%ls', ViewIndex=%d, [%d,%d - %d,%d]", *ViewportPtr->GetId(), ViewportContextNum, ViewRect.Min.X, ViewRect.Min.Y, ViewRect.Max.X, ViewRect.Max.Y);
 }
 
-void FDisplayClusterDeviceBase::CalculateStereoViewOffset(const int32 ViewIndex, FRotator& ViewRotation, const float WorldToMeters, FVector& ViewLocation)
+void FDisplayClusterDeviceBase::CalculateStereoViewOffset(const int32 StereoViewIndex, FRotator& ViewRotation, const float WorldToMeters, FVector& ViewLocation)
 {
 	check(IsInGameThread());
 	check(WorldToMeters > 0.f);
 
+	if (!FDisplayClusterViewportStereoscopicPass::IsValidStereoViewIndex(StereoViewIndex))
+	{
+		return;
+	}
+
 	IDisplayClusterViewportManager* ViewportManager = GetViewportManager();
 
 	uint32 ViewportContextNum = 0;
-	IDisplayClusterViewport* ViewportPtr = ViewportManager ? ViewportManager->FindViewport(ViewIndex, &ViewportContextNum) : nullptr;
+	IDisplayClusterViewport* ViewportPtr = ViewportManager ? ViewportManager->FindViewport(StereoViewIndex, &ViewportContextNum) : nullptr;
 	if (ViewportPtr == nullptr)
 	{
 		return;
@@ -285,40 +264,69 @@ void FDisplayClusterDeviceBase::CalculateStereoViewOffset(const int32 ViewIndex,
 		if (!bIsEditorOperationMode)
 #endif
 		{
-			UE_LOG(LogDisplayClusterRender, Warning, TEXT("Couldn't compute view parameters for Viewport %s, ViewIdx: %d"), *ViewportPtr->GetId(), ViewportContextNum);
+			UE_LOGF(LogDisplayClusterRender, Warning, "Couldn't compute view parameters for Viewport %ls, ViewIdx: %d", *ViewportPtr->GetId(), ViewportContextNum);
 		}
 	}
 
-	UE_LOG(LogDisplayClusterRender, VeryVerbose, TEXT("ViewLoc: %s, ViewRot: %s"), *ViewLocation.ToString(), *ViewRotation.ToString());
+	UE_LOGF(LogDisplayClusterRender, VeryVerbose, "ViewLoc: %ls, ViewRot: %ls", *ViewLocation.ToString(), *ViewRotation.ToString());
 }
 
-FMatrix FDisplayClusterDeviceBase::GetStereoProjectionMatrix(const int32 ViewIndex) const
+FMatrix FDisplayClusterDeviceBase::GetStereoProjectionMatrix(const int32 StereoViewIndex) const
 {
 	check(IsInGameThread());
 
-	IDisplayClusterViewportManager* ViewportManager = GetViewportManager();
-
 	FMatrix PrjMatrix = FMatrix::Identity;
+	if (!FDisplayClusterViewportStereoscopicPass::IsValidStereoViewIndex(StereoViewIndex))
+	{
+		return PrjMatrix;
+	}
 
-	// ViewIndex == eSSE_MONOSCOPIC(-1) is a special case called for ISR culling math.
-	// Since nDisplay is not ISR compatible, we ignore this request. This won't be neccessary once
-	// we stop using nDisplay as a stereoscopic rendering device (IStereoRendering).
-	if (ViewportManager && ViewportManager->GetConfiguration().IsSceneOpened() && ViewIndex >= 0)
+	IDisplayClusterViewportManager* ViewportManager = GetViewportManager();
+	if (ViewportManager && ViewportManager->GetConfiguration().IsSceneOpened())
 	{
 		uint32 ViewportContextNum = 0;
-		IDisplayClusterViewport* ViewportPtr = ViewportManager->FindViewport(ViewIndex, &ViewportContextNum);
+		IDisplayClusterViewport* ViewportPtr = ViewportManager->FindViewport(StereoViewIndex, &ViewportContextNum);
 		if (ViewportPtr == nullptr)
 		{
-			UE_LOG(LogDisplayClusterRender, Warning, TEXT("Viewport StereoViewIndex='%i' not found"), ViewIndex);
+			UE_LOGF(LogDisplayClusterRender, Warning, "Viewport StereoViewIndex='%i' not found", StereoViewIndex);
 		}
 		else
 		if (ViewportPtr->GetProjectionMatrix(ViewportContextNum, PrjMatrix) == false)
 		{
-			UE_LOG(LogDisplayClusterRender, Warning, TEXT("Got invalid projection matrix: Viewport %s, ViewIdx: %d"), *ViewportPtr->GetId(), ViewportContextNum);
+			UE_LOGF(LogDisplayClusterRender, Warning, "Got invalid projection matrix: Viewport %ls, ViewIdx: %d", *ViewportPtr->GetId(), ViewportContextNum);
 		}
 	}
 	
 	return PrjMatrix;
+}
+
+bool FDisplayClusterDeviceBase::HasExternalViewState(const int32 StereoViewIndex) const
+{
+	check(IsInGameThread());
+
+	// true if StereoViewIndex is in nDisplay range.
+	return FDisplayClusterViewportStereoscopicPass::IsValidStereoViewIndex(StereoViewIndex);
+}
+
+FSceneViewStateInterface* FDisplayClusterDeviceBase::GetExternalViewState(const int32 StereoViewIndex)
+{
+	check(IsInGameThread());
+	check(FDisplayClusterViewportStereoscopicPass::IsValidStereoViewIndex(StereoViewIndex));
+
+	FDisplayClusterViewportManager* ViewportManager = GetViewportManager();
+	if (ViewportManager && ViewportManager->GetConfiguration().IsSceneOpened())
+	{
+		uint32 ViewportContextNum = 0;
+		if (FDisplayClusterViewport* ViewportPtr = ViewportManager->ImplFindViewport(StereoViewIndex, &ViewportContextNum))
+		{
+			TSharedPtr<FSceneViewStateReference, ESPMode::ThreadSafe> ViewState = ViewportPtr->GetOrCreateViewState(ViewportContextNum);
+			return ViewState.IsValid() ? ViewState->GetReference() : nullptr;
+		}
+
+		UE_LOGF(LogDisplayClusterRender, Warning, "Viewport StereoViewIndex='%i' not found", StereoViewIndex);
+	}
+
+	return nullptr;
 }
 
 bool FDisplayClusterDeviceBase::BeginNewFrame(FViewport* InViewport, UWorld* InWorld, FDisplayClusterRenderFrame& OutRenderFrame)
@@ -365,7 +373,7 @@ void FDisplayClusterDeviceBase::InitializeNewFrame()
 		if (IDisplayClusterViewportManager* ViewportManager = RootActor->GetOrCreateViewportManager())
 		{
 			// Begin use viewport manager for current frame
-			ViewportManagerWeakPtr = ViewportManager->ToSharedPtr();
+			ViewportManagerWeakPtr = ViewportManager->ToSharedRef();
 
 			// Initialize frame for render
 			ViewportManager->InitializeNewFrame();
@@ -408,7 +416,17 @@ void FDisplayClusterDeviceBase::RenderTexture_RenderThread(class FRDGBuilder& Gr
 	// Allow custom GUI related jobs to be done first. After that, we'll use the texture it returns (can be the same).
 	SrcTexture = FDisplayClusterGuiLayerController::Get().ProcessFinalTexture_RenderThread(GraphBuilder, SrcTexture);
 
-	AddCopyTexturePass(GraphBuilder, SrcTexture, BackBuffer, CopyInfo);
+	if (SrcTexture->Desc.Format != BackBuffer->Desc.Format)
+	{
+		// If formats differ on Vulkan this requires an explicit conversion (e.g. A2B10G10R10 src vs RGBA8 backbuffer on Vulkan)
+		FRDGDrawTextureInfo DrawInfo;
+		DrawInfo.Size = FIntPoint(CopyInfo.Size.X, CopyInfo.Size.Y);
+		AddDrawTexturePass(GraphBuilder, GetGlobalShaderMap(GMaxRHIFeatureLevel), SrcTexture, BackBuffer, DrawInfo);
+	}
+	else
+	{
+		AddCopyTexturePass(GraphBuilder, SrcTexture, BackBuffer, CopyInfo);
+	}
 
 	if (RenderFrameMode == EDisplayClusterRenderFrameMode::Stereo)
 	{
@@ -430,15 +448,6 @@ void FDisplayClusterDeviceBase::RenderTexture_RenderThread(class FRDGBuilder& Gr
 //////////////////////////////////////////////////////////////////////////////////////////////
 // IStereoRenderTargetManager
 //////////////////////////////////////////////////////////////////////////////////////////////
-void FDisplayClusterDeviceBase::UpdateViewport(bool bUseSeparateRenderTarget, const class FViewport& Viewport, class SViewport* ViewportWidget)
-{
-	// Store viewport
-	if (!MainViewport)
-	{
-		// UE viewport
-		MainViewport = (FViewport*)&Viewport;
-	}
-}
 
 void FDisplayClusterDeviceBase::CalculateRenderTargetSize(const class FViewport& Viewport, uint32& InOutSizeX, uint32& InOutSizeY)
 {
@@ -462,11 +471,11 @@ bool FDisplayClusterDeviceBase::NeedReAllocateViewportRenderTarget(const class F
 	// Here we conclude if need to re-allocate
 	const bool Result = (newSizeX != rtSize.X || newSizeY != rtSize.Y);
 
-	UE_LOG(LogDisplayClusterRender, Verbose, TEXT("Is reallocate viewport render target needed: %d"), Result ? 1 : 0);
+	UE_LOGF(LogDisplayClusterRender, Verbose, "Is reallocate viewport render target needed: %d", Result ? 1 : 0);
 
 	if (Result)
 	{
-		UE_LOG(LogDisplayClusterRender, Log, TEXT("Need to re-allocate render target: cur %d:%d, new %d:%d"), rtSize.X, rtSize.Y, newSizeX, newSizeY);
+		UE_LOGF(LogDisplayClusterRender, Log, "Need to re-allocate render target: cur %d:%d, new %d:%d", rtSize.X, rtSize.Y, newSizeX, newSizeY);
 	}
 
 	return Result;

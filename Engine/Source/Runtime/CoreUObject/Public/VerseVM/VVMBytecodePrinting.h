@@ -4,7 +4,7 @@
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
-#include "HAL/Platform.h"
+#include "AutoRTFM/Defines.h"
 
 class FString;
 
@@ -14,7 +14,7 @@ struct FOp;
 struct FAllocationContext;
 struct VProcedure;
 
-COREUOBJECT_API FString PrintProcedure(FAllocationContext, VProcedure& Function);
+AUTORTFM_DISABLE COREUOBJECT_API FString PrintProcedure(FAllocationContext, VProcedure& Function);
 
 } // namespace Verse
 #endif // WITH_VERSE_VM

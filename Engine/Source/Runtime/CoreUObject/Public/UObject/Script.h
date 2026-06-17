@@ -6,11 +6,10 @@
 
 #pragma once
 
+// IWYU pragma: begin_exports
+
 #include "Delegates/Delegate.h"
 #include "HAL/ThreadSingleton.h"
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_4
-#include "Internationalization/Text.h"
-#endif
 #include "Stats/Stats.h"
 #include "Misc/EnumClassFlags.h"
 #include "Misc/CoreMisc.h"
@@ -19,6 +18,8 @@
 struct FFrame;
 struct FBlueprintExceptionInfo;
 namespace verse { class task; }
+
+// IWYU pragma: end_exports
 
 // It's best to set only one of these, but strictly speaking you could set both.
 // The results will be confusing. Native time would be included only in a coarse 
@@ -166,7 +167,9 @@ enum EFunctionFlags : uint32
 	FUNC_Const				= 0x40000000,	// function can be called from blueprint code, and only reads state (never writes state)
 	FUNC_NetValidate		= 0x80000000,	// function must supply a _Validate implementation
 
-	FUNC_AllFlags		= 0xFFFFFFFF,
+	// !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
+	// DO NOT ADD composite flags to EFunctionFlags. Debugger visualizations have trouble displaying composite flag values as text.
+	// !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
 };
 
 UE_FORCEINLINE_HINT FArchive& operator<<(FArchive& Ar, EFunctionFlags& Flags)
@@ -182,6 +185,7 @@ ENUM_CLASS_FLAGS(EFunctionFlags)
 #define FUNC_FuncOverrideMatch ((EFunctionFlags)(FUNC_Exec | FUNC_Final | FUNC_Static | FUNC_Public | FUNC_Protected | FUNC_Private))
 #define FUNC_NetFuncFlags      ((EFunctionFlags)(FUNC_Net | FUNC_NetReliable | FUNC_NetServer | FUNC_NetClient | FUNC_NetMulticast))
 #define FUNC_AccessSpecifiers  ((EFunctionFlags)(FUNC_Public | FUNC_Private | FUNC_Protected))
+#define FUNC_AllFlags          ((EFunctionFlags)(0xFFFFFFFF))
 
 //
 // Evaluatable expression item types.
@@ -304,6 +308,7 @@ enum EExprToken : uint8
 	EX_AutoRtfmTransact     = 0x70, // AutoRTFM: run following code in a transaction
 	EX_AutoRtfmStopTransact = 0x71, // AutoRTFM: if in a transaction, abort or break, otherwise no operation
 	EX_AutoRtfmAbortIfNot   = 0x72, // AutoRTFM: evaluate bool condition, abort transaction on false
+	EX_AutoRtfmAbort        = 0x73, // AutoRTFM: abort transaction
 	EX_Max					= 0xFF,
 };
 
@@ -332,6 +337,8 @@ enum class EBlueprintTextLiteralType : uint8
 	Empty,
 	/** Text is localized. The bytecode will contain three strings - source, key, and namespace - and should be loaded via FInternationalization */
 	LocalizedText,
+	/** Text is localized. The bytecode will contain four strings - source, key, namespace, and devnotes - and should be loaded via FInternationalization */
+	LocalizedTextWithNotes,
 	/** Text is culture invariant. The bytecode will contain one string, and you should use FText::AsCultureInvariant to initialize the FText instance. */
 	InvariantText,
 	/** Text is a literal FString. The bytecode will contain one string, and you should use FText::FromString to initialize the FText instance. */
@@ -496,13 +503,6 @@ struct COREUOBJECT_API FBlueprintContextTracker : TThreadSingleton<FBlueprintCon
 	UE_FORCEINLINE_HINT int32 GetScriptEntryTag() const
 	{
 		return ScriptEntryTag;
-	}
-
-	/** Returns current script stack frame */
-	UE_DEPRECATED(5.1, "GetScriptStack() inefficiently copies the array to return and is now deprecated. Use GetCurrentScriptStack() which returns a TArrayView instead")
-	UE_FORCEINLINE_HINT TArray<const FFrame*> GetScriptStack() const
-	{
-		return TArray<const FFrame*>(GetCurrentScriptStack());
 	}
 
 	/** Returns current script stack frame */

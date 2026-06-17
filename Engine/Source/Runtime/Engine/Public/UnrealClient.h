@@ -7,7 +7,9 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Concepts/PointerConvertibleTo.h"
 #include "InputKeyEventArgs.h"
+#include "ColorManagement/ColorSpace.h"
 #include "Engine/EngineBaseTypes.h"
 #include "UObject/GCObject.h"
 #include "RenderResource.h"
@@ -16,12 +18,16 @@
 #include "Elements/Framework/TypedElementListFwd.h"
 #include "GenericPlatform/GenericWindow.h"
 #include "DynamicRenderScaling.h"
+#include "RHITypes.h"
+#include "Templates/PointerVariants.h"
 
 class FCanvas;
 class FRDGBuilder;
+class FSceneView;
 class FViewport;
 class FViewportClient;
 class UModel;
+class UWorld;
 
 /**
  * A render target.
@@ -72,6 +78,11 @@ public:
 	virtual EDisplayColorGamut GetDisplayColorGamut() const { return EDisplayColorGamut::sRGB_D65; }
 	virtual EDisplayOutputFormat GetDisplayOutputFormat() const { return EDisplayOutputFormat::SDR_sRGB; }
 	virtual bool GetSceneHDREnabled() const { return false; }
+	virtual float GetMinimumLuminanceInNits() const { return 0.f; }
+	virtual float GetMaximumLuminanceInNits() const { return 100.f; }
+	virtual float GetMaximumFullFrameLuminanceInNits() const { return 100.f; }
+	virtual float GetHDRPaperWhiteInNits() const { return 203.f; }
+	virtual const UE::Color::FColorSpace& GetLimitingColorSpace() const { return UE::Color::FColorSpace::GetSRGB(); }
 
 	/**
 	* Handles freezing/unfreezing of rendering
@@ -172,17 +183,7 @@ protected:
 	FTextureRHIRef RenderTargetTextureRHI;
 };
 
-
-/**
-* An interface to the platform-specific implementation of a UI frame for a viewport.
-*/
-class FViewportFrame
-{
-public:
-
-	virtual class FViewport* GetViewport() = 0;
-	virtual void ResizeFrame(uint32 NewSizeX,uint32 NewSizeY,EWindowMode::Type NewWindowMode) = 0;
-};
+using FViewportFrame UE_DEPRECATED(5.8, "FViewportFrame is deprecated. Use FSceneViewport instead.") = class FSceneViewport;
 
 /**
 * The maximum size that the hit proxy kernel is allowed to be set to
@@ -191,6 +192,7 @@ public:
 
 DECLARE_MULTICAST_DELEGATE(FOnScreenshotRequestProcessed);
 DECLARE_MULTICAST_DELEGATE_ThreeParams(FOnScreenshotCaptured, int32 /*Width*/, int32 /*Height*/, const TArray<FColor>& /*Colors*/);
+DECLARE_MULTICAST_DELEGATE_ThreeParams(FOnHDRScreenshotCaptured, int32 /*Width*/, int32 /*Height*/, const TArray<FLinearColor>& /*Colors*/);
 
 
 struct FScreenshotRequest
@@ -200,8 +202,9 @@ struct FScreenshotRequest
 	 * to the ViewPort's OnScreenshotCaptured delegate.
 	 *
 	 * @param bInShowUI				Whether or not to show Slate UI
+	 * @param bInRestrictToGameViewport If true then the capture will be restricted to the game viewport, so will not incldue the entire editor in PIE for example
 	 */
-	static ENGINE_API void RequestScreenshot(bool bInShowUI);
+	static ENGINE_API void RequestScreenshot(bool bInShowUI, const bool bInRestrictToGameViewport = false);
 
 	/**
 	 * Requests a new screenshot with a specific filename
@@ -211,8 +214,9 @@ struct FScreenshotRequest
 	 * @param bAddFilenameSuffix	Whether an auto-generated unique suffix should be added to the supplied filename
 	 * @param bHdrScreenshot		If true, the screenshot is saved as .exr rather than .png
 	 * @param InViewRect			If non-empty, within the viewport extent, and bInShowUI=false, only this view rect will be included in the screenshot
+	 * @param bInRestrictToGameViewport If true then the capture will be restricted to the game viewport, so will not incldue the entire editor in PIE for example
 	 */
-	static ENGINE_API void RequestScreenshot(const FString& InFilename, bool bInShowUI, bool bAddFilenameSuffix, bool bHdrScreenshot = false, const FIntRect& InViewRect = FIntRect());
+	static ENGINE_API void RequestScreenshot(const FString& InFilename, bool bInShowUI, bool bAddFilenameSuffix, bool bHdrScreenshot = false, const FIntRect& InViewRect = FIntRect(), const bool bInRestrictToGameViewport = false);
 
 	/**
 	 * Resets a screenshot request
@@ -233,6 +237,11 @@ struct FScreenshotRequest
 	 * @return True if UI should be shown in the screenshot
 	 */
 	static bool ShouldShowUI() { return bShowUI; }
+
+	/**
+	 * @return True if capture should be restricted to the game viewport
+	 */
+	static bool ShouldRestrictToGameViewport() { return bRestrictToGameViewport; }
 
 	/**
 	 * @return The view rect for the next screenshot
@@ -264,13 +273,20 @@ struct FScreenshotRequest
 		return ScreenshotCapturedDelegate;
 	}
 
+	static FOnHDRScreenshotCaptured& OnHDRScreenshotCaptured()
+	{
+		return HDRScreenshotCapturedDelegate;
+	}
+
 private:
 	static ENGINE_API FOnScreenshotRequestProcessed ScreenshotProcessedDelegate;
 	static ENGINE_API FOnScreenshotCaptured ScreenshotCapturedDelegate;
+	static ENGINE_API FOnHDRScreenshotCaptured HDRScreenshotCapturedDelegate;
 	static ENGINE_API bool bIsScreenshotRequested;
 	static ENGINE_API FString NextScreenshotName;
 	static ENGINE_API FString Filename;
 	static ENGINE_API bool bShowUI;
+	static ENGINE_API bool bRestrictToGameViewport;
 	static ENGINE_API TArray<FColor> HighresScreenshotMaskColorArray;
 	static ENGINE_API FIntPoint HighresScreenshotMaskExtents;
 	static ENGINE_API FIntRect ViewRect;
@@ -380,6 +396,14 @@ struct FStatUnitData
 	int32 DrawStat(FViewport* InViewport, FCanvas* InCanvas, int32 InX, int32 InY);
 };
 
+struct FStatThermalsData
+{
+	FStatThermalsData() = default;
+
+	/** Render function to display the stat */
+	int32 DrawStat(FViewport* InViewport, FCanvas* InCanvas, int32 InX, int32 InY);
+};
+
 /** Data needed to display perframe stat tracking when STAT HITCHES is enabled */
 struct FStatHitchesData
 {
@@ -404,6 +428,8 @@ struct FStatHitchesData
 	int32 DrawStat(FViewport* InViewport, FCanvas* InCanvas, int32 InX, int32 InY);
 };
 
+class UScriptViewportClient;
+
 /**
  * Encapsulates the I/O of a viewport.
  * The viewport display is implemented using the platform independent RHI.
@@ -417,7 +443,11 @@ public:
 	ENGINE_API static FOnViewportResized ViewportResizedEvent;
 
 	// Constructor.
-	ENGINE_API FViewport(FViewportClient* InViewportClient);
+	ENGINE_API FViewport();
+
+	UE_DEPRECATED(5.8, "Use FViewport() + SetViewportClient or static Create(TStrongPtrVariant<FViewportClient>) instead")
+	ENGINE_API FViewport(FViewportClient* const InClient);
+
 	// Destructor
 	ENGINE_API virtual ~FViewport();
 
@@ -452,10 +482,13 @@ public:
 	virtual int32 GetMouseX() const = 0;
 	virtual int32 GetMouseY() const = 0;
 	virtual void GetMousePos(FIntPoint& MousePosition, const bool bLocalPosition = true) = 0;
+	virtual void GetUnboundedMousePos(FIntPoint& OutUnboundedMousePosition, const bool bLocalPosition = true) {}
 	virtual float GetTabletPressure() { return 0.f; }
 	virtual bool IsPenActive() { return false; }
 	virtual void SetMouse(int32 x, int32 y) = 0;
 	virtual bool IsFullscreen()	const { return WindowMode == EWindowMode::Fullscreen || WindowMode == EWindowMode::WindowedFullscreen; }
+	virtual int32 GetCurrentMonitorIndex() const { return -1; }
+	virtual bool IsExclusiveFullscreenSupported() const { return true; }
 	virtual bool IsExclusiveFullscreen() const { return WindowMode == EWindowMode::Fullscreen; }
 	virtual EWindowMode::Type GetWindowMode()	const { return WindowMode; }
 	virtual void ProcessInput( float DeltaTime ) = 0;
@@ -489,6 +522,12 @@ public:
 	virtual void SetRequiresVsync(bool bShouldVsync) {}
 
 	/**
+	 * Indicate that this frame is a camera cut.
+	*/
+	virtual void SetCameraCut(bool bInCameraCut) {}
+
+
+	/**
 	 * Sets PreCapture coordinates from the current position of the slate cursor.
 	 */
 	virtual void SetPreCaptureMousePosFromSlateCursor() {}
@@ -497,25 +536,13 @@ public:
 	 * Starts a new rendering frame. Called from the game thread thread.
 	 * @param bShouldPresent Whether the frame will be presented to the screen
 	 */
-	ENGINE_API virtual void	EnqueueBeginRenderFrame(const bool bShouldPresent);
+	virtual void EnqueueBeginRenderFrame(const bool bShouldPresent) {}
 
 	/**
 	 *	Ends a rendering frame. Called from the game thread.
 	 *	@param bPresent		Whether the frame should be presented to the screen
 	 */
-	ENGINE_API virtual void EnqueueEndRenderFrame(const bool bLockToVsync, const bool bShouldPresent);
-
-	/**
-	 *	Starts a new rendering frame. Called from the rendering thread.
-	 */
-	ENGINE_API virtual void	BeginRenderFrame(FRHICommandListImmediate& RHICmdList);
-
-	/**
-	 *	Ends a rendering frame. Called from the rendering thread.
-	 *	@param bPresent		Whether the frame should be presented to the screen
-	 *	@param bLockToVsync	Whether the GPU should block until VSYNC before presenting
-	 */
-	ENGINE_API virtual void	EndRenderFrame(FRHICommandListImmediate& RHICmdList, bool bPresent, bool bLockToVsync);
+	virtual void EnqueueEndRenderFrame(const bool bLockToVsync, const bool bShouldPresent) {}
 
 	/**
 	 * Returns the GPU nodes on which to render this viewport.
@@ -614,7 +641,13 @@ public:
 	 * Retrieves the interface to the viewport's frame, if it has one.
 	 * @return The viewport's frame interface.
 	 */
-	virtual FViewportFrame* GetViewportFrame() = 0;
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	UE_DEPRECATED(5.8, "FViewport::GetViewportFrame() and FViewportFrame are deprecated. Use FSceneViewport instead.")
+	virtual FViewportFrame* GetViewportFrame()
+	{
+		return nullptr;
+	}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	/**
 	 * Calculates the view inside the viewport when the aspect ratio is locked.
@@ -637,16 +670,47 @@ public:
 	ENGINE_API static FIntRect CalculateViewExtents(float AspectRatio, float DesiredAspectRatio, const FIntRect& ViewRect, const FIntPoint& DestSize);
 
 	/**
-	 *	Sets a viewport client if one wasn't provided at construction time.
-	 *	@param InViewportClient	- The viewport client to set.
-	 **/
-	ENGINE_API virtual void SetViewportClient( FViewportClient* InViewportClient );
+	 *	Sets the client this viewport is associated with.  AddAssociation/RemoveAssociation will be called on the new/old clients.  nullptr to clear.
+	 */
+	ENGINE_API virtual void SetViewportClient(const TStrongPtrVariant<FViewportClient>& InViewportClient);
+
+	UE_REWRITE void SetViewportClient(TYPE_OF_NULLPTR InViewportClient)
+	{
+		SetViewportClient(TStrongPtrVariant<FViewportClient>(nullptr));
+	}
+
+	template<UE::CPointerConvertibleTo<FViewportClient> ClientType>
+	requires (!UE::CUObject<ClientType>)
+	UE_DEPRECATED(5.8, "Use SetViewportClient(const TStrongPtrVariant<FViewportClient>&) instead")
+	void SetViewportClient(ClientType* InViewportClient)
+	{
+		Client.Reset(); // No way to set this safely. If caller is using deprecated setter, safe to assume they're still only using raw pointer getter
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		ViewportClient = InViewportClient;
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
 
 	//~ Begin FRenderTarget Interface.
 	virtual FIntPoint GetSizeXY() const override { return FIntPoint(SizeX, SizeY); }
 	FIntPoint GetInitialPositionXY() const { return FIntPoint(InitialPositionX, InitialPositionY); }
-	// Accessors.
-	FViewportClient* GetClient() const { return ViewportClient; }
+
+	const TStrongPtrVariant<FViewportClient>& GetClientPtr() const
+	{
+		return Client;
+	}
+
+	ENGINE_API FViewportClient& GetClientChecked() const;
+
+	/** Returns a raw pointer to the client.
+	 * Use when you know the Viewport will stay alive throughout the scope in which you access the returned pointer copy.
+	 * Do not Viewport->GetClient()->... — either test the result, or use GetClientChecked() instead.
+	 */
+	FViewportClient* GetClient() const
+	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		return ViewportClient;
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
 
 	/**
 	 * Globally enables/disables rendering
@@ -673,16 +737,6 @@ public:
 	ENGINE_API virtual bool HasToggleFreezeCommand() override;
 
 	/**
-	* Accessors for RHI resources
-	*/
-	const FViewportRHIRef& GetViewportRHI() const { return ViewportRHI; }
-
-	/**
-	 * Update the render target surface RHI to the current back buffer
-	 */
-	void UpdateRenderTargetSurfaceRHIToCurrentBackBuffer();
-
-	/**
 	 * First chance for viewports to render custom stats text
 	 * @param InCanvas - Canvas for rendering
 	 * @param InX - Starting X for drawing
@@ -699,7 +753,7 @@ public:
 	 *
 	 * @param InitialSizeXY	The initial size of the viewport
 	 */
-	ENGINE_API void SetInitialSize( FIntPoint InitialSizeXY );
+	virtual void SetInitialSize( FIntPoint InitialSizeXY ) = 0;
 
 	/** Returns true if the viewport is for play in editor */
 	bool IsPlayInEditorViewport() const
@@ -736,18 +790,18 @@ public:
 	/** Returns dimensions of RenderTarget texture. Can be called on a game thread. */
 	virtual FIntPoint GetRenderTargetTextureSizeXY() const { return GetSizeXY(); }
 
-	inline FName GetViewportType() const { return ViewportType; }
+	/** Casts this instance to an FSceneViewport, or returns nullptr if this is not a scene viewport. */
+	virtual class FSceneViewport* AsSceneViewport() { return nullptr; }
+
+	TUniquePtr<FViewport> Snapshot();
 
 protected:
 
 	/** The viewport's client. */
-	FViewportClient* ViewportClient;
+	TStrongPtrVariant<FViewportClient> Client;
 
-	/**
-	 * Updates the viewport RHI with the current viewport state.
-	 * @param bDestroyed - True if the viewport has been destroyed.
-	 */
-	ENGINE_API virtual void UpdateViewportRHI(bool bDestroyed, uint32 NewSizeX, uint32 NewSizeY, EWindowMode::Type NewWindowMode, EPixelFormat PreferredPixelFormat);
+	UE_DEPRECATED(5.8, "Use Client instead")
+	FViewportClient* ViewportClient;
 
 	/**
 	 * Take a high-resolution screenshot and save to disk.
@@ -766,6 +820,9 @@ protected:
 		ENGINE_API virtual ~FHitProxyMap();
 
 		/** Initializes the hit proxy map with the given dimensions. */
+		void Init(FRHICommandListBase& RHICmdList, uint32 NewSizeX, uint32 NewSizeY);
+
+		UE_DEPRECATED(5.8, "RHI command list is now a required argument")
 		void Init(uint32 NewSizeX,uint32 NewSizeY);
 
 		/** Releases the hit proxy resources. */
@@ -807,20 +864,17 @@ protected:
 	/** Cached hit proxy data. */
 	TArray<FColor> CachedHitProxyData;
 
-	/** The RHI viewport. */
-	FViewportRHIRef ViewportRHI;
+	/** The initial position of the viewport. */
+	uint32 InitialPositionX = 0;
 
 	/** The initial position of the viewport. */
-	uint32 InitialPositionX;
-
-	/** The initial position of the viewport. */
-	uint32 InitialPositionY;
+	uint32 InitialPositionY = 0;
 
 	/** The width of the viewport. */
-	uint32 SizeX;
+	uint32 SizeX = 0;
 
 	/** The height of the viewport. */
-	uint32 SizeY;
+	uint32 SizeY = 0;
 
 	/** The size of the region to check hit proxies */
 	uint32 HitProxySize;
@@ -846,9 +900,6 @@ protected:
 	/** If true this viewport is being displayed on a HDR monitor */
 	uint32 bIsHDR : 1;
 
-	/** Used internally for testing runtime instance type before casting */
-	FName ViewportType;
-
 	/** true if we should draw game viewports (has no effect on Editor viewports) */
 	ENGINE_API static bool bIsGameRenderingEnabled;
 
@@ -871,6 +922,11 @@ extern ENGINE_API bool IsAltDown(FViewport* Viewport);
 extern ENGINE_API bool GetViewportScreenShot(FViewport* Viewport, TArray<FColor>& Bitmap, const FIntRect& ViewRect = FIntRect(), const FReadSurfaceDataFlags& ReadSurfaceFlags = FReadSurfaceDataFlags());
 extern ENGINE_API bool GetViewportScreenShotHDR(FViewport* Viewport, TArray<FLinearColor>& Bitmap, const FIntRect& ViewRect = FIntRect(), const FReadSurfaceDataFlags& ReadSurfaceFlags = FReadSurfaceDataFlags(RCM_MinMax));
 extern ENGINE_API bool GetHighResScreenShotInput(const TCHAR* Cmd, FOutputDevice& Ar, uint32& OutXRes, uint32& OutYRes, float& OutResMult, FIntRect& OutCaptureRegion, bool& OutShouldEnableMask, bool& OutDumpBufferVisualizationTargets, bool& OutCaptureHDR, FString& OutFilenameOverride, bool& OutUseDateTimeAsFileName);
+
+/** Informs a world (and the streaming manager) that a view has been rendered within it during the current frame.
+ * Must be called for asset streaming, and any other features that need to know "where is the scene being drawn from?"
+ */
+ENGINE_API void AddStreamingViewInfo(UWorld& World, const FSceneView& View);
 
 /** Tracks the viewport client that should process the stat command, can be NULL */
 extern ENGINE_API class FCommonViewportClient* GStatProcessingViewportClient;

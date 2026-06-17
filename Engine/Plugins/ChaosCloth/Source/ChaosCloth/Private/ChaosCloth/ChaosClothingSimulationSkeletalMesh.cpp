@@ -272,7 +272,7 @@ namespace Chaos
 		{
 			const FClothLODDataCommon& ClothLODData = Asset->LodData[LODIndex];
 			const FClothPhysicalMeshData& ClothPhysicalMeshData = ClothLODData.PhysicalMeshData;
-			UE_CLOG(ClothPhysicalMeshData.MaxBoneWeights > 12, LogChaosCloth, Warning, TEXT("The cloth physics mesh skinning code can't cope with more than 12 bone influences."));
+			UE_CLOGF(ClothPhysicalMeshData.MaxBoneWeights > 12, LogChaosCloth, Warning, "The cloth physics mesh skinning code can't cope with more than 12 bone influences.");
 			return ClothPhysicalMeshData.BoneData;
 		}
 		return TConstArrayView<FClothVertBoneData>();

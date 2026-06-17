@@ -145,8 +145,31 @@ void FAnimNode_OffsetRootBone::Evaluate_AnyThread(FPoseContext& Output)
 	const FCompactPoseBoneIndex TargetBoneIndex(0);
 	const FTransform InputBoneTransform = Output.Pose[TargetBoneIndex];
 
-	const FTransform LastComponentTransform = ComponentTransform;
+	FTransform LastComponentTransform = ComponentTransform;
 	ComponentTransform = AnimInstanceProxy->GetComponentTransform();
+
+	// If the difference between the previous and current component transform is above the teleport threshold
+	// then we adjust the simulated position to account for the teleport. Then we set the last transform to be 
+	// the same as the previous so that the node does not attempt to counter-animate out the component transform 
+	// this frame
+	const float TeleportDistanceThreshold = Output.AnimInstanceProxy->GetSkelMeshComponent()->GetTeleportDistanceThreshold();
+	if (FVector::Distance(LastComponentTransform.GetLocation(), ComponentTransform.GetLocation()) > TeleportDistanceThreshold)
+	{
+		if (GetResetOnTeleport())
+		{
+			SimulatedTranslation = ComponentTransform.GetTranslation();
+			SimulatedRotation = ComponentTransform.GetRotation();
+		}
+		else
+		{
+			const FTransform OffsetTransform = FTransform(SimulatedRotation, SimulatedTranslation).GetRelativeTransformReverse(LastComponentTransform);
+			const FTransform TeleportedTransform = OffsetTransform * ComponentTransform;
+			SimulatedTranslation = TeleportedTransform.GetLocation();
+			SimulatedRotation = TeleportedTransform.GetRotation();
+		}
+
+		LastComponentTransform = ComponentTransform;
+	}
 
 	const EOffsetRootBoneMode CurrentTranslationMode = GetTranslationMode();
 	const EOffsetRootBoneMode CurrentRotationMode = GetRotationMode();
@@ -594,6 +617,11 @@ float FAnimNode_OffsetRootBone::GetCollisionTestShapeRadius() const
 const FVector& FAnimNode_OffsetRootBone::GetCollisionTestShapeOffset() const
 {
 	return GET_ANIM_NODE_DATA(FVector, CollisionTestShapeOffset);
+}
+
+bool FAnimNode_OffsetRootBone::GetResetOnTeleport() const
+{
+	return GET_ANIM_NODE_DATA(bool, bResetOnTeleport);
 }
 
 void FAnimNode_OffsetRootBone::Reset(const FAnimationBaseContext& Context)

@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "AdvancedPreviewScene.h"
 #include "EditorViewportClient.h"
 
 namespace UE::Workspace
@@ -9,12 +10,15 @@ namespace UE::Workspace
 	class FWorkspaceAssetViewportClient : public FEditorViewportClient
 	{
 	public:
-		FWorkspaceAssetViewportClient(FEditorModeTools* InModeTools, FPreviewScene* InPreviewScene)
-			: FEditorViewportClient(InModeTools, InPreviewScene)
+		FWorkspaceAssetViewportClient(FEditorModeTools* InModeTools, const TSharedPtr<FAdvancedPreviewScene>& InPreviewScene)
+			: FEditorViewportClient(InModeTools, InPreviewScene.Get())
+			, AdvancedPreviewScene(InPreviewScene)
 		{
 		}
 		
 		// FEditorViewportClient interface
 		virtual void Tick(float DeltaTime) override;
+		
+		TSharedPtr<FAdvancedPreviewScene> AdvancedPreviewScene = nullptr;
 	};
 }

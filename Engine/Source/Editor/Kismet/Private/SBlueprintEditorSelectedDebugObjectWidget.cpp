@@ -39,6 +39,7 @@
 #include "UObject/UObjectHash.h"
 #include "UObject/UObjectIterator.h"
 #include "UnrealEdGlobals.h"
+#include "WidgetBlueprint.h"
 #include "Widgets/Input/STextComboBox.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SToolTip.h"
@@ -55,6 +56,19 @@ static TAutoConsoleVariable<int32> CVarUseFastDebugObjectDiscovery(TEXT("r.UseFa
 //////////////////////////////////////////////////////////////////////////
 // SBlueprintEditorSelectedDebugObjectWidget
 
+TSharedRef<FBlueprintDebugObjectInstance> SBlueprintEditorSelectedDebugObjectWidget::NoDebugInstance = MakeShared<FBlueprintDebugObjectInstance>(nullptr, GetNoDebugString());
+
+SBlueprintEditorSelectedDebugObjectWidget::~SBlueprintEditorSelectedDebugObjectWidget()
+{
+	if (UObjectInitialized() && GEditor)
+	{
+		if (UAssetEditorSubsystem* AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>())
+		{
+			AssetEditorSubsystem->GetDebugObjectDelegateForClass(UObject::StaticClass())->RemoveAll(this);
+		}
+	}
+}
+
 void SBlueprintEditorSelectedDebugObjectWidget::Construct(const FArguments& InArgs, TSharedPtr<FBlueprintEditor> InBlueprintEditor)
 {
 	BlueprintEditor = InBlueprintEditor;
@@ -63,6 +77,9 @@ void SBlueprintEditorSelectedDebugObjectWidget::Construct(const FArguments& InAr
 	GenerateDebugObjectInstances(false);
 
 	LastObjectObserved = nullptr;
+	NoDebugInstance->bPinned = true;
+
+	TSharedPtr<FBlueprintDebugObjectInstance> CurrentDebugInstance = GetDebugObjectInstance();
 
 	DebugWorldsComboBox = SNew(STextComboBox)
 		.ToolTip(IDocumentation::Get()->CreateToolTip(
@@ -84,7 +101,7 @@ void SBlueprintEditorSelectedDebugObjectWidget::Construct(const FArguments& InAr
 		TEXT("Shared/Editors/BlueprintEditor/BlueprintDebugger"),
 		TEXT("DebugObject")))
 		.OptionsSource(&DebugObjects)
-		.InitiallySelectedItem(GetDebugObjectInstance())
+		.InitiallySelectedItem(CurrentDebugInstance)
 		.OnComboBoxOpening(this, &SBlueprintEditorSelectedDebugObjectWidget::GenerateDebugObjectInstances, true)
 		.OnSelectionChanged(this, &SBlueprintEditorSelectedDebugObjectWidget::DebugObjectSelectionChanged)
 		.OnGenerateWidget(this, &SBlueprintEditorSelectedDebugObjectWidget::CreateDebugObjectItemWidget)
@@ -101,6 +118,18 @@ void SBlueprintEditorSelectedDebugObjectWidget::Construct(const FArguments& InAr
 		.UseLowDetailSlot(FMultiBoxSettings::UseSmallToolBarIcons)
 		.OnGetActiveDetailSlotContent(this, &SBlueprintEditorSelectedDebugObjectWidget::OnGetActiveDetailSlotContent)
 	];
+
+	if (UAssetEditorSubsystem* AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>())
+	{
+		AssetEditorSubsystem->GetDebugObjectDelegateForClass(UObject::StaticClass())
+			->AddSP(this, &SBlueprintEditorSelectedDebugObjectWidget::HandleOnDebugObjectAccess);
+	}
+
+	// If we construct this widget with an already debugged object, the object should be pinned as it was opened via debug object access.
+	if (CurrentDebugInstance.IsValid())
+	{
+		CurrentDebugInstance->bPinned = true;
+	}
 }
 
 void SBlueprintEditorSelectedDebugObjectWidget::Tick( const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime )
@@ -134,7 +163,7 @@ void SBlueprintEditorSelectedDebugObjectWidget::Tick( const FGeometry& AllottedG
 	}
 }
 
-const FString& SBlueprintEditorSelectedDebugObjectWidget::GetNoDebugString() const
+const FString& SBlueprintEditorSelectedDebugObjectWidget::GetNoDebugString()
 {
 	return NSLOCTEXT("BlueprintEditor", "DebugObjectNothingSelected", "No debug object selected").ToString();
 }
@@ -309,9 +338,20 @@ void SBlueprintEditorSelectedDebugObjectWidget::GenerateDebugObjectInstances(boo
 	// Cache the current selection as we may need to restore it
 	TSharedPtr<FBlueprintDebugObjectInstance> LastSelection = GetDebugObjectInstance();
 
+	TArray<TWeakObjectPtr<UObject>> LastPinnedObjects;
+	LastPinnedObjects.Reserve(DebugObjects.Num());
+
+	for (const TSharedPtr<FBlueprintDebugObjectInstance>& DebugObject : DebugObjects)
+	{
+		if (DebugObject.IsValid() && DebugObject->bPinned && DebugObject->ObjectPtr.IsValid())
+		{
+			LastPinnedObjects.Add(DebugObject->ObjectPtr);
+		}
+	}
+
 	// Empty the lists of actors and regenerate them
 	DebugObjects.Empty();
-	DebugObjects.Add(MakeShareable(new FBlueprintDebugObjectInstance(nullptr, GetNoDebugString())));
+	DebugObjects.Add(NoDebugInstance);
 
 	// Grab custom objects that should always be visible, regardless of the world
 	TArray<FCustomDebugObject> CustomDebugObjects;
@@ -468,6 +508,21 @@ void SBlueprintEditorSelectedDebugObjectWidget::GenerateDebugObjectInstances(boo
 			}
 		}
 	}
+
+	for (const TSharedPtr<FBlueprintDebugObjectInstance>& DebugObject : DebugObjects)
+	{
+		if (DebugObject == NoDebugInstance)
+		{
+			continue;
+		}
+
+		if (DebugObject.IsValid() && DebugObject->ObjectPtr.IsValid() && LastPinnedObjects.Contains(DebugObject->ObjectPtr))
+		{
+			DebugObject->bPinned = true;
+		}
+	}
+
+	SortDebugObjects();
 
 	if (DebugObjectsComboBox.IsValid())
 	{
@@ -794,9 +849,34 @@ TSharedRef<SWidget> SBlueprintEditorSelectedDebugObjectWidget::CreateDebugObject
 		ItemTooltip = InItem->ObjectPath;
 	}
 
-	return SNew(STextBlock)
-		.Text(FText::FromString(*ItemString))
-		.ToolTipText(FText::FromString(*ItemTooltip));
+	TSharedRef<SHorizontalBox> Container = SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot()
+		.FillWidth(1.f)
+		.HAlign(HAlign_Left)
+		.VAlign(VAlign_Center)
+		[
+			SNew(STextBlock)
+			.Text(FText::FromString(*ItemString))
+			.ToolTipText(FText::FromString(*ItemTooltip))
+			.Clipping(EWidgetClipping::ClipToBounds)
+		];
+		
+		
+	if (!InItem->ObjectPtr.IsExplicitlyNull())
+	{
+		Container->AddSlot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			[
+				SNew(SImage)
+				.Image(this, &SBlueprintEditorSelectedDebugObjectWidget::GetDebugObjectItemWidgetPinBrush, InItem.ToWeakPtr())
+				.Visibility(this, &SBlueprintEditorSelectedDebugObjectWidget::GetDebugObjectItemWidgetPinVisibility, InItem.ToWeakPtr(), StaticCastWeakPtr<SWidget>(Container.ToWeakPtr()))
+				.DesiredSizeOverride(FVector2D(16.f))
+				.OnMouseButtonDown(this, &SBlueprintEditorSelectedDebugObjectWidget::OnDebugObjectItemWidgetPinMouseDown, InItem.ToWeakPtr())
+			];
+	}
+
+	return Container;
 }
 
 FText SBlueprintEditorSelectedDebugObjectWidget::GetSelectedDebugObjectTextLabel() const
@@ -821,6 +901,101 @@ FText SBlueprintEditorSelectedDebugObjectWidget::GetSelectedDebugObjectTextLabel
 	}
 
 	return FText::FromString(Label);
+}
+
+void SBlueprintEditorSelectedDebugObjectWidget::HandleOnDebugObjectAccess(UObject* InDebugObject)
+{
+	for (const TSharedPtr<FBlueprintDebugObjectInstance>& DebugObject : DebugObjects)
+	{
+		if (DebugObject.IsValid() && DebugObject->ObjectPtr.Get() == InDebugObject)
+		{
+			DebugObject->bPinned = true;
+			LastObjectObserved = InDebugObject;
+			break;
+		}
+	}
+}
+
+void SBlueprintEditorSelectedDebugObjectWidget::SortDebugObjects()
+{	
+	DebugObjects.StableSort(
+		[](const TSharedPtr<FBlueprintDebugObjectInstance>& A, const TSharedPtr<FBlueprintDebugObjectInstance>& B)
+		{
+			if (A == NoDebugInstance)
+			{
+				return true;
+			}
+
+			if (B == NoDebugInstance)
+			{
+				return false;
+			}
+
+			if (!B.IsValid())
+			{
+				return false;
+			}
+			
+			if (!A.IsValid())
+			{
+				return true;
+			}
+
+			if (A->bPinned == B->bPinned)
+			{
+				return false;
+			}
+
+			return A->bPinned;
+		}
+	);
+}
+
+const FSlateBrush* SBlueprintEditorSelectedDebugObjectWidget::GetDebugObjectItemWidgetPinBrush(TWeakPtr<FBlueprintDebugObjectInstance> InInstanceWeak) const
+{
+	if (TSharedPtr<FBlueprintDebugObjectInstance> Instance = InInstanceWeak.Pin())
+	{
+		if (Instance->bPinned)
+		{
+			return FAppStyle::GetBrush("Icons.Pinned");
+		}
+	}
+
+	return FAppStyle::GetBrush("Icons.Unpinned");
+}
+
+EVisibility SBlueprintEditorSelectedDebugObjectWidget::GetDebugObjectItemWidgetPinVisibility(TWeakPtr<FBlueprintDebugObjectInstance> InInstanceWeak, TWeakPtr<SWidget> InRowWidgetWeak) const
+{
+	if (TSharedPtr<FBlueprintDebugObjectInstance> Instance = InInstanceWeak.Pin())
+	{
+		if (Instance->bPinned)
+		{
+			return EVisibility::Visible;
+		}
+
+		if (TSharedPtr<SWidget> RowWidget = InRowWidgetWeak.Pin())
+		{
+			if (RowWidget->GetParentWidget().IsValid())
+			{
+				if (RowWidget->GetParentWidget()->IsHovered())
+				{
+					return EVisibility::Visible;
+				}
+			}
+		}
+	}
+
+	return EVisibility::Hidden;
+}
+
+FReply SBlueprintEditorSelectedDebugObjectWidget::OnDebugObjectItemWidgetPinMouseDown(const FGeometry& InGeometry, const FPointerEvent& InPointerEvent, TWeakPtr<FBlueprintDebugObjectInstance> InInstanceWeak)
+{
+	if (TSharedPtr<FBlueprintDebugObjectInstance> Instance = InInstanceWeak.Pin())
+	{
+		Instance->bPinned = !Instance->bPinned;
+	}
+
+	return FReply::Handled();
 }
 
 //////////////////////////////////////////////////////////////////////////

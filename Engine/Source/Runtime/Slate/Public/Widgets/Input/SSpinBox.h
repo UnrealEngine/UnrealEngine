@@ -52,6 +52,15 @@ namespace SpinBoxPrivate
 */
 SLATE_API float SpinBoxComputeExponentSliderFraction(float FractionFilled, float StartFractionFilled, float SliderExponent);
 
+template <typename NumericType>
+class SSpinBox;
+
+template <typename NumericType>
+struct TWidgetTypeTraits<SSpinBox<NumericType>>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /**
  * A Slate SpinBox resembles traditional spin boxes in that it is a widget that provides
  * keyboard-based and mouse-based manipulation of a numeric value.
@@ -62,6 +71,8 @@ template<typename NumericType>
 class SSpinBox
 	: public SCompoundWidget
 {
+	SLATE_DECLARE_WIDGET_API(SSpinBox, SCompoundWidget, SLATE_API)
+	static inline SLATE_IMPLEMENT_WIDGET(SSpinBox)
 public:
 
 	/** Notification for numeric value change */
@@ -86,6 +97,8 @@ public:
 		, _Delta(0)
 		, _ShiftMultiplier(10.f)
 		, _CtrlMultiplier(0.1f)
+		, _ShiftAltMultiplier(100.f)
+		, _CtrlAltMultiplier(0.01f)
 		, _SupportDynamicSliderMaxValue(false)
 		, _SupportDynamicSliderMinValue(false)
 		, _SliderExponent(1.f)
@@ -100,6 +113,7 @@ public:
 		, _MinDesiredWidth(0.0f)
 		, _Justification(ETextJustify::Left)
 		, _KeyboardType(Keyboard_Default)
+		, _VirtualKeyboardDismissAction(EVirtualKeyboardDismissAction::TextChangeOnDismiss)
 		, _PreventThrottling(true)
 		, _RevertTextOnEscape(true)
 	{}
@@ -133,6 +147,10 @@ public:
 		SLATE_ATTRIBUTE(float, ShiftMultiplier)
 		/** Multiplier to use when ctrl is held down */
 		SLATE_ATTRIBUTE(float, CtrlMultiplier)
+		/** Multiplier to use when shift+alt is held down */
+		SLATE_ATTRIBUTE(float, ShiftAltMultiplier)
+		/** Multiplier to use when ctrl+alt is held down */
+		SLATE_ATTRIBUTE(float, CtrlAltMultiplier)
 		/** If we're an unbounded spinbox, what value do we divide mouse movement by before multiplying by Delta. Requires Delta to be set. */
 		SLATE_ATTRIBUTE(int32, LinearDeltaSensitivity)
 		/** Tell us if we want to support dynamically changing of the max value using alt */
@@ -179,6 +197,8 @@ public:
 		SLATE_ATTRIBUTE(ETextJustify::Type, Justification)
 		/** What keyboard to display. */
 		SLATE_ATTRIBUTE(EKeyboardType, KeyboardType)
+		/** What keyboard to display. */
+		SLATE_ATTRIBUTE(EVirtualKeyboardDismissAction, VirtualKeyboardDismissAction)
 		/** Provide custom type conversion functionality to this spin box */
 		SLATE_ATTRIBUTE(TSharedPtr< INumericTypeInterface<NumericType> >, TypeInterface)
 		/** If refresh requests for the viewport should happen for all value changes **/
@@ -263,31 +283,31 @@ public:
 	/** See the Value attribute */
 	SLATE_API NumericType GetValue() const;
 
-	SLATE_API void SetValue(const TAttribute<NumericType>& InValueAttribute, const bool bShouldCommit = false);
+	SLATE_API void SetValue(TAttribute<NumericType> InValueAttribute, const bool bShouldCommit = false);
 
 	/** See the MinValue attribute */
 	SLATE_API NumericType GetMinValue() const;
 
-	SLATE_API void SetMinValue(const TAttribute<TOptional<NumericType>>& InMinValue);
+	SLATE_API void SetMinValue(TAttribute<TOptional<NumericType>> InMinValue);
 
 	/** See the MaxValue attribute */
 	SLATE_API NumericType GetMaxValue() const;
 
-	SLATE_API void SetMaxValue(const TAttribute<TOptional<NumericType>>& InMaxValue);
+	SLATE_API void SetMaxValue(TAttribute<TOptional<NumericType>> InMaxValue);
 
 	/** See the MinSliderValue attribute */
 	SLATE_API bool IsMinSliderValueBound() const;
 
 	SLATE_API NumericType GetMinSliderValue() const;
 
-	SLATE_API void SetMinSliderValue(const TAttribute<TOptional<NumericType>>& InMinSliderValue);
+	SLATE_API void SetMinSliderValue(TAttribute<TOptional<NumericType>> InMinSliderValue);
 
 	/** See the MaxSliderValue attribute */
 	SLATE_API bool IsMaxSliderValueBound() const;
 
 	SLATE_API NumericType GetMaxSliderValue() const;
 
-	SLATE_API void SetMaxSliderValue(const TAttribute<TOptional<NumericType>>& InMaxSliderValue);
+	SLATE_API void SetMaxSliderValue(TAttribute<TOptional<NumericType>> InMaxSliderValue);
 
 	/** See the MinFractionalDigits attribute */
 	SLATE_API int32 GetMinFractionalDigits() const;
@@ -313,11 +333,11 @@ public:
 
 	/** See the SliderExponent attribute */
 	SLATE_API float GetSliderExponent() const;
-	SLATE_API void SetSliderExponent(const TAttribute<float>& InSliderExponent);
+	SLATE_API void SetSliderExponent(TAttribute<float> InSliderExponent);
 
 	/** See the MinDesiredWidth attribute */
 	SLATE_API float GetMinDesiredWidth() const;
-	SLATE_API void SetMinDesiredWidth(const TAttribute<float>& InMinDesiredWidth);
+	SLATE_API void SetMinDesiredWidth(TAttribute<float> InMinDesiredWidth);
 
 	SLATE_API const FSpinBoxStyle* GetWidgetStyle() const;
 	SLATE_API void SetWidgetStyle(const FSpinBoxStyle* InStyle);
@@ -393,7 +413,9 @@ protected:
 	SLATE_API static float Fraction(double InValue, double InMinValue, double InMaxValue);
 
 private:
-	
+	/** Returns the specific step multiplier based on the modifier keys pressed */
+	float GetInputEventMultiplier(const FInputEvent& InEvent) const;
+
 	// New value to be Committed on Tick for MouseMove events
 	// This exists to insulate high-frequency mouse move events which can fire many times during input processing
 	// from the side-effects of committing the spinbox value
@@ -409,7 +431,7 @@ private:
 	/** The default maximum fractional digits */
 	static constexpr int32 DefaultMaxFractionalDigits = 6;
 
-	TAttribute<NumericType> ValueAttribute;
+	TSlateAttribute<NumericType> ValueAttribute;
 	FOnValueChanged OnValueChanged;
 	FOnValueCommitted OnValueCommitted;
 	FSimpleDelegate OnBeginSliderMovement;
@@ -419,10 +441,6 @@ private:
 
 	/** Interface that defines conversion functionality for the templated type */
 	TAttribute<TSharedPtr< INumericTypeInterface<NumericType> >> InterfaceAttr;
-
-	/** True when no range is specified, spinner can be spun indefinitely */
-	bool bUnlimitedSpinRange;
-	void UpdateIsSpinRangeUnlimited();
 
 	const FSpinBoxStyle* Style;
 
@@ -434,16 +452,21 @@ private:
 	const FSlateBrush* InactiveFillBrush;
 
 	float DistanceDragged;
-	TAttribute<NumericType> Delta;
+	TSlateAttribute<NumericType> Delta;
+
+	// Step multipliers
 	TAttribute<float> ShiftMultiplier;
 	TAttribute<float> CtrlMultiplier;
+	TAttribute<float> ShiftAltMultiplier;
+	TAttribute<float> CtrlAltMultiplier;
+
 	TAttribute<int32> LinearDeltaSensitivity;
-	TAttribute<float> SliderExponent;
-	TAttribute<NumericType> SliderExponentNeutralValue;
-	TAttribute< TOptional<NumericType> > MinValue;
-	TAttribute< TOptional<NumericType> > MaxValue;
-	TAttribute< TOptional<NumericType> > MinSliderValue;
-	TAttribute< TOptional<NumericType> > MaxSliderValue;
+	TSlateAttribute<float> SliderExponent;
+	TSlateAttribute<NumericType> SliderExponentNeutralValue;
+	TSlateAttribute< TOptional<NumericType> > MinValue;
+	TSlateAttribute< TOptional<NumericType> > MaxValue;
+	TSlateAttribute< TOptional<NumericType> > MinSliderValue;
+	TSlateAttribute< TOptional<NumericType> > MaxSliderValue;
 	TAttribute< TOptional<int32> > MinFractionalDigits;
 	TAttribute< TOptional<int32> > MaxFractionalDigits;
 	TAttribute<bool> AlwaysUsesDeltaSnap;
@@ -497,11 +520,18 @@ private:
 	/** Used to prevent per-frame re-conversion of the cached numeric value to a string. */
 	FString CachedValueString;
 
+	/** Whether the user is dragging the slider */
+	TSlateAttribute<bool> bDragging;
+
+	/** True when the SliderExponentNeutralValue attribute is set */
+	bool bIsSliderExponentNeutralValueSet;
+
+	/** True when no range is specified, spinner can be spun indefinitely */
+	bool bUnlimitedSpinRange;
+	void UpdateIsSpinRangeUnlimited();
+
 	/** Whetever the interfaced setting changed and the CachedValueString needs to be recomputed. */
 	mutable bool bCachedValueStringDirty;
-
-	/** Whether the user is dragging the slider */
-	bool bDragging;
 
 	/** Re-entrant guard for the text changed handler */
 	bool bIsTextChanging;

@@ -11,7 +11,7 @@ namespace EpicGames.Core.Tests
 		[TestMethod]
 		public void TestGlobalAllocator()
 		{
-			GlobalHeapAllocator allocator = new GlobalHeapAllocator();
+			GlobalHeapAllocator allocator = new();
 
 			using IMemoryOwner<byte> handle = allocator.Alloc(1024, null);
 			handle.Memory.Span[0] = 123;
@@ -20,7 +20,7 @@ namespace EpicGames.Core.Tests
 		[TestMethod]
 		public void TestVirtualAllocator()
 		{
-			VirtualMemoryAllocator allocator = new VirtualMemoryAllocator();
+			VirtualMemoryAllocator allocator = new();
 
 			using IMemoryOwner<byte> handle = allocator.Alloc(1024, null);
 			handle.Memory.Span[0] = 123;

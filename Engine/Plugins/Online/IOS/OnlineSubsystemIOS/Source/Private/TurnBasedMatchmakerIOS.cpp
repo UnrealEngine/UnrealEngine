@@ -42,7 +42,7 @@ void FTurnBasedMatchmakerIOS::ShowWithMatchRequest(const FTurnBasedMatchRequest&
 
 void FTurnBasedMatchmakerIOS::OnMatchmakerCancelled()
 {
-    UE_LOG(LogTurnBasedMatchmakerIOS, Log, TEXT("Matchmaker cancelled"));
+    UE_LOGF(LogTurnBasedMatchmakerIOS, Log, "Matchmaker cancelled");
 
     if (Delegate)
     {
@@ -53,7 +53,7 @@ void FTurnBasedMatchmakerIOS::OnMatchmakerCancelled()
 
 void FTurnBasedMatchmakerIOS::OnMatchmakerFailed()
 {
-    UE_LOG(LogTurnBasedMatchmakerIOS, Log, TEXT("Matchmaker failed"));
+    UE_LOGF(LogTurnBasedMatchmakerIOS, Log, "Matchmaker failed");
 
     if (Delegate)
     {
@@ -64,7 +64,7 @@ void FTurnBasedMatchmakerIOS::OnMatchmakerFailed()
 
 void FTurnBasedMatchmakerIOS::OnMatchFound(FTurnBasedMatchRef Match)
 {
-    UE_LOG(LogTurnBasedMatchmakerIOS, Log, TEXT("Match found"));
+    UE_LOGF(LogTurnBasedMatchmakerIOS, Log, "Match found");
     //Match->SetMatchRequest(MatchRequest);
 
     if (Delegate)
@@ -79,7 +79,7 @@ void FTurnBasedMatchmakerIOS::DismissMatchmaker()
 {
     if (!MatchmakerViewController)
     {
-        UE_LOG(LogTurnBasedMatchmakerIOS, Warning, TEXT("No matchmaker was active"));
+        UE_LOGF(LogTurnBasedMatchmakerIOS, Warning, "No matchmaker was active");
         return;
     }
 

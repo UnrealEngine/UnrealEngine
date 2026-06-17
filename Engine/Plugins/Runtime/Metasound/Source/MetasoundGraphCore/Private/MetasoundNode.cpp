@@ -10,6 +10,7 @@ namespace Metasound
 	: InstanceName(InInstanceName)
 	, InstanceID(InInstanceID)
 	, Info(InInfo)
+	, VertexInterface(InInfo.DefaultInterface)
 	, OperatorData(MoveTemp(InOperatorData))
 	{
 	}
@@ -34,18 +35,18 @@ namespace Metasound
 
 	const FVertexInterface& FNode::GetVertexInterface() const
 	{
-		return Info.DefaultInterface;
+		return VertexInterface;
 	}
 
 	void FNode::SetDefaultInput(const FVertexName& InVertexName, const FLiteral& InLiteral)
 	{
-		if (FInputDataVertex* Vertex = Info.DefaultInterface.GetInputInterface().Find(InVertexName))
+		if (FInputDataVertex* Vertex = VertexInterface.GetInputInterface().Find(InVertexName))
 		{
 			Vertex->SetDefaultLiteral(InLiteral);
 		}
 		else
 		{
-			UE_LOG(LogMetaSound, Error, TEXT("Cannot set default input. Vertex %s does not exist on node %s"), *InVertexName.ToString(), *InstanceName.ToString());
+			UE_LOGF(LogMetaSound, Error, "Cannot set default input. Vertex %ls does not exist on node %ls", *InVertexName.ToString(), *InstanceName.ToString());
 		}
 	}
 

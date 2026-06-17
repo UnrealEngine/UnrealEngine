@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "CoreMinimal.h"
+#include "Apple/AppleStringUtils.h"
 #include "Interfaces/IAdvertisingProvider.h"
 #include "IOS/IOSAppDelegate.h"
 #include "Modules/ModuleInterface.h"

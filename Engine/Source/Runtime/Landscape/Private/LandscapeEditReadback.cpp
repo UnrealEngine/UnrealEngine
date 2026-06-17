@@ -263,7 +263,7 @@ public:
 				if (Task->TextureResource != nullptr)
 				{
 					// Task not completed after 100 updates. We are probably leaking tasks!
-					UE_LOG(LogLandscape, Warning, TEXT("Leaking landscape edit layer read back tasks."))
+					UE_LOGF(LogLandscape, Warning, "Leaking landscape edit layer read back tasks.")
 				}
 				else
 				{
@@ -434,7 +434,7 @@ void FLandscapeEditLayerReadback::ReleaseCompletedResults(int32 InResultNum)
 	TaskHandles.RemoveAt(0, InResultNum, EAllowShrinking::No);
 }
 
-bool FLandscapeEditLayerReadback::HasWork()
+bool FLandscapeEditLayerReadback::HasAnyGlobalWork()
 {
 	return GReadbackTaskPool.AllocCount > 0;
 }

@@ -19,13 +19,35 @@ class UPoseSearchFeatureChannel_Position;
 
 namespace UE::PoseSearch
 {
-	
-typedef TSet<const UObject*, DefaultKeyFuncs<const UObject*>, TInlineSetAllocator<8, TMemStackSetAllocator<>>> FStackAssetSet;
+
+// usually used as set of asset to consider during a search of a database 
+struct FStackAssetSet : public TSet<const UObject*, DefaultKeyFuncs<const UObject*>, TInlineSetAllocator<8, TMemStackSetAllocator<>>>
+{
+	bool ContainsAnyOf(TConstArrayView<const UObject*> Objects) const
+	{
+		for (const UObject* Object : Objects)
+		{
+			if (Contains(Object))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+};
+
+// Experimental, this feature might be removed without warning, not for production use
+// usually used as set of asset indexes to consider (per database)
+// Experimental, this feature might be removed without warning, not for production use
+typedef TSet<int32, DefaultKeyFuncs<int32>, TInlineSetAllocator<8, TMemStackSetAllocator<>>> FStackAssetIndexes;
+// usually used as container to map database to what asset indexes to consider
+typedef TMap<const UPoseSearchDatabase*, FStackAssetIndexes, TInlineSetAllocator<8, TMemStackSetAllocator<>>> FStackDatabaseToAssetIndexes;
 
 // Utils functions
-const FTransform& GetContextTransform(const UObject* AnimContext, bool bCheckIsInGameThread = true);
+const UObject* GetAnimContext(const FChooserEvaluationContext* Context);
+// Experimental, this feature might be removed without warning, not for production use
+UE_API const FTransform& GetContextTransform(const UObject* AnimContext, bool bCheckIsInGameThread = true);
 const USkeleton* GetContextSkeleton(const UObject* AnimContext, bool bCheckIsInGameThread = true);
-const USkeleton* GetContextSkeleton(FChooserEvaluationContext& AnimContext, bool bCheckIsInGameThread = true);
 const AActor* GetContextOwningActor(const UObject* AnimContext, bool bCheckIsInGameThread = true);
 FVector GetContextLocation(const UObject* AnimContext, bool bCheckIsInGameThread = true);
 
@@ -36,17 +58,6 @@ const FBoneContainer GetBoneContainer(const UObject* AnimContext, bool bCheckIsI
 
 struct FPoseIndicesHistory;
 struct IPoseHistory;
-
-enum class UE_DEPRECATED(5.6, "EDebugDrawFlags is no longer used") EDebugDrawFlags : uint32
-{
-	None = 0,
-
-	// used to differenciate channels debug drawing of the query
-	DrawQuery = 1 << 0,
-};
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-ENUM_CLASS_FLAGS(EDebugDrawFlags);
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 enum class EPoseCandidateFlags : uint32
 {
@@ -73,13 +84,13 @@ ENUM_CLASS_FLAGS(EPoseCandidateFlags);
 #if ENABLE_DRAW_DEBUG
 struct FDebugDrawParams
 {
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	UE_DEPRECATED(5.6, "Use other FDebugDrawParams signatures instead")
-	UE_API FDebugDrawParams(TArrayView<FAnimInstanceProxy*> InAnimInstanceProxies, TConstArrayView<const IPoseHistory*> InPoseHistories, const FRoleToIndex& InRoleToIndex, const UPoseSearchDatabase* InDatabase, EDebugDrawFlags InFlags = EDebugDrawFlags::None);
-	UE_DEPRECATED(5.6, "Use other FDebugDrawParams signatures instead")
-	UE_API FDebugDrawParams(TArrayView<const USkinnedMeshComponent*> InMeshes, TConstArrayView<const IPoseHistory*> InPoseHistories, const FRoleToIndex& InRoleToIndex, const UPoseSearchDatabase* InDatabase, EDebugDrawFlags InFlags = EDebugDrawFlags::None);
-	UE_API PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	FDebugDrawParams(TConstArrayView<FChooserEvaluationContext*> InAnimContexts, TConstArrayView<const IPoseHistory*> InPoseHistories, const FRoleToIndex& InRoleToIndex, const UPoseSearchDatabase* InDatabase);
+	enum EDrawContext
+	{
+		DrawQuery,
+		DrawCandidate
+	};
+
+	UE_API FDebugDrawParams(TConstArrayView<FChooserEvaluationContext*> InAnimContexts, TConstArrayView<const IPoseHistory*> InPoseHistories, const FRoleToIndex& InRoleToIndex, const UPoseSearchDatabase* InDatabase, EDrawContext InDrawContext = EDrawContext::DrawQuery);
 	FDebugDrawParams() = default;
 
 	UE_API FDebugDrawParams(const FDebugDrawParams& Other);
@@ -87,7 +98,7 @@ struct FDebugDrawParams
 	UE_API FDebugDrawParams& operator=(const FDebugDrawParams& Other);
 	UE_API FDebugDrawParams& operator=(FDebugDrawParams&& Other);
 
-	UE_API void Init(TConstArrayView<FChooserEvaluationContext*> InAnimContexts, TConstArrayView<const IPoseHistory*> InPoseHistories, const FRoleToIndex& InRoleToIndex, const UPoseSearchDatabase* InDatabase);
+	UE_API void Init(TConstArrayView<FChooserEvaluationContext*> InAnimContexts, TConstArrayView<const IPoseHistory*> InPoseHistories, const FRoleToIndex& InRoleToIndex, const UPoseSearchDatabase* InDatabase, EDrawContext InDrawContext = EDrawContext::DrawQuery);
 
 	UE_API const FSearchIndex* GetSearchIndex() const;
 	UE_API const UPoseSearchSchema* GetSchema() const;
@@ -101,7 +112,7 @@ struct FDebugDrawParams
 	UE_API void DrawPoint(const FVector& Position, const FColor& Color, float Thickness = 6.f) const;
 	UE_API void DrawCircle(const FVector& Center, const FVector& UpVector, float Radius, int32 Segments, const FColor& Color, float Thickness = 0.f) const;
 	UE_API void DrawCircle(const FMatrix& TransformMatrix, float Radius, int32 Segments, const FColor& Color, float Thickness = 0.f) const;
-	UE_API void DrawWedge(const FVector& Origin, const FVector& Direction, float InnerRadius, float OuterRadius, float Width, int32 Segments, const FColor& Color, float Thickness = 0.f) const;
+	UE_API void DrawWedge(const FVector& Origin, const FVector& Direction, float InnerRadius, float OuterRadius, float WidthInDegrees, int32 Segments, const FColor& Color, float Thickness = 0.f) const;
 	UE_API void DrawSphere(const FVector& Center, float Radius, int32 Segments, const FColor& Color, float Thickness = 0.f) const;
 	UE_API void DrawCentripetalCatmullRomSpline(TConstArrayView<FVector> Points, TConstArrayView<FColor> Colors, float Alpha, int32 NumSamplesPerSegment, float Thickness = 1.f) const;
 	
@@ -109,6 +120,8 @@ struct FDebugDrawParams
 	UE_API void DrawFeatureVector(int32 PoseIdx);
 
 	UE_API bool IsAnyWeightRelevant(const UPoseSearchFeatureChannel* Channel) const;
+
+	EDrawContext GetDrawContext() const { return DrawContext; }
 
 private:
 	bool CanDraw() const;
@@ -121,6 +134,8 @@ private:
 	FRoleToIndex RoleToIndex;
 
 	const UPoseSearchDatabase* Database = nullptr;
+	EDrawContext DrawContext = EDrawContext::DrawCandidate;
+
 	TAlignedArray<float> DynamicWeightsSqrtBuffer;
 	TConstArrayView<float> DynamicWeightsSqrt;
 };
@@ -171,10 +186,6 @@ struct FCachedChannel
 
 struct FSearchContext
 {
-	UE_DEPRECATED(5.6, "Use other signaure instead")
-	UE_API FSearchContext(float InDesiredPermutationTimeOffset = 0.f, const FPoseIndicesHistory* InPoseIndicesHistory = nullptr,
-		const FSearchResult& InCurrentResult = FSearchResult(), const FFloatInterval& InPoseJumpThresholdTime = FFloatInterval(0.f, 0.f), bool bInUseCachedChannelData = false);
-
 	UE_DEPRECATED(5.7, "Use other signaure instead")
 	UE_API FSearchContext(float InDesiredPermutationTimeOffset, const FPoseIndicesHistory* InPoseIndicesHistory,
 		const FSearchResult& InCurrentResult, const FFloatInterval& InPoseJumpThresholdTime, const FPoseSearchEvent& InEventToSearch);
@@ -256,34 +267,8 @@ struct FSearchContext
 
 	float GetDesiredPermutationTimeOffset() const { return DesiredPermutationTimeOffset; }
 	
-	UE_DEPRECATED(5.6, "Use GetContext instead")
-	UE_API const UAnimInstance* GetAnimInstance(const FRole& Role) const;
-	UE_DEPRECATED(5.6, "Use GetContext instead")
-	UE_API const UObject* GetAnimContext(const FRole& Role) const;
-
 	UE_API const FChooserEvaluationContext* GetContext(const FRole& Role) const;
 	UE_API FChooserEvaluationContext* GetContext(const FRole& Role);
-	UE_DEPRECATED(5.6, "Use GetContexts instead")
-	const TArray<const UAnimInstance*, TInlineAllocator<PreallocatedRolesNum, TMemStackAllocator<>>> GetAnimInstances() const 
-	{
-	 	TArray<const UAnimInstance*, TInlineAllocator<PreallocatedRolesNum, TMemStackAllocator<>>> AnimInstances;
-	 	for (const FChooserEvaluationContext* AnimContext : AnimContexts)
-	 	{
-	 		AnimInstances.Add(Cast<UAnimInstance>(AnimContext->GetFirstObjectParam()));
-	 	}
-	 	return AnimInstances;
-	}
-
-	UE_DEPRECATED(5.6, "Use GetContexts instead")
-	const TArray<const UAnimInstance*, TInlineAllocator<PreallocatedRolesNum, TMemStackAllocator<>>> GetAnimContexts() const 
-	{
-		TArray<const UAnimInstance*, TInlineAllocator<PreallocatedRolesNum, TMemStackAllocator<>>> AnimInstances;
-		for (const FChooserEvaluationContext* AnimContext : AnimContexts)
-		{
-			AnimInstances.Add(Cast<UAnimInstance>(AnimContext->GetFirstObjectParam()));
-		}
-		return AnimInstances;
-	}
 	
 	TArrayView<FChooserEvaluationContext*> GetContexts() { return AnimContexts; }
 
@@ -343,6 +328,16 @@ struct FSearchContext
 		return AssetsToConsider;
 	}
 
+	void SetAssetIndexesToConsiderPerDatabase(const FStackDatabaseToAssetIndexes* InAssetIndexesToConsiderPerDatabase)
+	{
+		AssetIndexesToConsiderPerDatabase = InAssetIndexesToConsiderPerDatabase;
+	}
+
+	const FStackDatabaseToAssetIndexes* GetAssetIndexesToConsiderPerDatabase() const
+	{
+		return AssetIndexesToConsiderPerDatabase;
+	}
+	
 	// Experimental, this feature might be removed without warning, not for production use
 	const FPoseSearchEvent& GetEventToSearch() const { return EventToSearch; }
 	
@@ -366,7 +361,12 @@ struct FSearchContext
 	// Experimental, this feature might be removed without warning, not for production use
 	bool IsContinuingInteraction() const { return bIsContinuingInteraction; }
 	// Experimental, this feature might be removed without warning, not for production use
-	void SetIsContinuingInteraction(bool bInIsContinuingInteraction) { bIsContinuingInteraction = bInIsContinuingInteraction; }
+	void SetContinuingInteraction(bool bInIsContinuingInteraction) { bIsContinuingInteraction = bInIsContinuingInteraction; }
+
+	// Experimental, this feature might be removed without warning, not for production use
+	bool IsContinuingContextInteraction() const { return bIsContinuingContextInteraction; }
+	// Experimental, this feature might be removed without warning, not for production use
+	void SetContinuingContextInteraction(bool bInIsContinuingContextInteraction) { bIsContinuingContextInteraction = bInIsContinuingContextInteraction; }
 
 private:
 	float GetSampleCurveValueInternal(float SampleTime, const FName& CurveName, const FRole& SampleRole);
@@ -382,6 +382,8 @@ private:
 	// if AssetsToConsider is not empty, we'll search only for poses from UObject(s) that are in the AssetsToConsider
 	const FStackAssetSet* AssetsToConsider = nullptr;
 	
+	const FStackDatabaseToAssetIndexes* AssetIndexesToConsiderPerDatabase = nullptr;
+
 	UE_DEPRECATED(5.7, "Unnecessary once deprecated GetAssetsToConsiderSet / SetAssetsToConsiderSet have been removed")
 	TArray<const UObject*> AssetsToConsider_DEPRECATED;
 	
@@ -420,9 +422,11 @@ private:
 	// mapping channel unique identifier (hash) to FCachedChannel
 	TMap<uint32, FCachedChannel, TInlineSetAllocator<PreallocatedCachedChannelDataNum, TMemStackSetAllocator<>>> CachedChannels;
 
-	// @todo: add FPoseSearchContinuingProperties here and reconstuct the continuing pose FSearchResult for the previous frame from it
 	// Experimental, this feature might be removed without warning, not for production use
 	bool bIsContinuingInteraction = false;
+
+	// Experimental, this feature might be removed without warning, not for production use
+	bool bIsContinuingContextInteraction = false;
 
 #if WITH_EDITOR
 	bool bAsyncBuildIndexInProgress = false;
@@ -483,7 +487,7 @@ public:
 	};
 	
 	UE_API void Track(const UPoseSearchDatabase* Database, int32 PoseIdx = INDEX_NONE, EPoseCandidateFlags PoseCandidateFlags = EPoseCandidateFlags::None, const FPoseSearchCost& Cost = FPoseSearchCost());
-	UE_API void Track(const UPoseSearchDatabase* Database, int32 PoseIdx, EPoseCandidateFlags PoseCandidateFlags, TConstArrayView<float> DynamicWeightsSqrt, float ContinuingPoseCostAddend, float ContinuingInteractionCostAddend);
+	UE_API void Track(const UPoseSearchDatabase* Database, int32 PoseIdx, EPoseCandidateFlags PoseCandidateFlags, TConstArrayView<float> DynamicWeightsSqrt, float ContinuingPoseCostAddend, float ContinuingInteractionCostAddend, float ContinuingContextInteractionCostAddend);
 
 	const TMap<const UPoseSearchDatabase*, FBestPoseCandidates>& GetBestPoseCandidatesMap() const
 	{

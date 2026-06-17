@@ -141,7 +141,7 @@ FOpenXRViveTracker::FOpenXRViveTracker(const TSharedRef<FGenericApplicationMessa
 	// initialized at this point.
 	if (!IOpenXRHMDModule::Get().IsAvailable())
 	{
-		UE_LOG(LogOpenXRViveTracker, Error, TEXT("Error - OpenXRHMDPlugin isn't available"));
+		UE_LOGF(LogOpenXRViveTracker, Error, "Error - OpenXRHMDPlugin isn't available");
 	}
 
 	MotionSourceToEControllerHandMap.Add(TEXT("Pad"), EControllerHand::Pad);
@@ -490,7 +490,7 @@ void FOpenXRViveTracker::AddKeys()
 XrAction FOpenXRViveTracker::GetActionForMotionSource(FName MotionSource) const
 {
 	const EControllerHand* Hand = MotionSourceToEControllerHandMap.Find(MotionSource);
-	if (Hand == nullptr)
+	if (Hand == nullptr || Trackers.IsEmpty())
 	{
 		return XR_NULL_HANDLE;
 	}
@@ -500,12 +500,20 @@ XrAction FOpenXRViveTracker::GetActionForMotionSource(FName MotionSource) const
 
 int32 FOpenXRViveTracker::GetDeviceIDForMotionSource(FName MotionSource) const
 {
+	if (Trackers.IsEmpty())
+	{
+		return -1;
+	}
 	const FViveTracker& Tracker = Trackers[MotionSourceToEControllerHandMap.FindChecked(MotionSource)];
 	return Tracker.DeviceId;
 }
 
 XrPath FOpenXRViveTracker::GetRolePathForMotionSource(FName MotionSource) const
 {
+	if (Trackers.IsEmpty())
+	{
+		return XR_NULL_PATH;
+	}
 	const FViveTracker& Tracker = Trackers[MotionSourceToEControllerHandMap.FindChecked(MotionSource)];
 	return Tracker.RolePath;
 }

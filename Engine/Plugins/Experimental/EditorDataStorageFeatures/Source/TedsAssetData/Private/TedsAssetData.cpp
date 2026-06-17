@@ -8,6 +8,7 @@
 #include "Async/ParallelFor.h"
 #include "Containers/Array.h"
 #include "Containers/ChunkedArray.h"
+#include "Containers/Queue.h"
 #include "DataStorage/Queries/Types.h"
 #include "Elements/Columns/TypedElementFolderColumns.h"
 #include "Elements/Columns/TypedElementSlateWidgetColumns.h"
@@ -188,8 +189,72 @@ void PopulatePathDataTableRow(FPopulatePathRowArgs&& InPopulatePathRowArgs, ICor
 FTedsAssetData::FTedsAssetData(UE::Editor::DataStorage::ICoreProvider& InDatabase)
 	: Database(InDatabase)
 {
+	IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
+
+	AssetRegistry.OnScanStarted().AddRaw(this, &FTedsAssetData::OnARScanStarted);
+	AssetRegistry.OnScanEnded().AddRaw(this, &FTedsAssetData::OnARScanEnded);
+
+	// Start processing immediately if Asset Registry is not gathering and has not completed its initial scan
+	// Otherwise wait for OnScanEnded
+	if (AssetRegistry.IsSearchAllAssets() && !AssetRegistry.IsGathering())
+	{
+		StartProcessing();
+	}
+}
+
+FTedsAssetData::~FTedsAssetData()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FTedsAssetData::~FTedsAssetData);
+
+#if TRACK_TEDSASSETDATA_MEMORY
+	LLM_SCOPE_BYNAME(TEXT("FTedsAssetData"))
+#endif
+
+	// Not needed on a editor shut down
+	if (!IsEngineExitRequested())
+	{
+		Database.UnregisterCooperativeUpdate(TEXT("ProcessAssetTasksCooperatively"));
+
+		Database.OnUpdate().RemoveAll(this);
+
+		if (IAssetRegistry* AssetRegistry = IAssetRegistry::Get())
+		{
+			Database.UnregisterQuery(RemoveUpdatedAssetDataTagQuery);
+			Database.UnregisterQuery(RemoveUpdatedPathTagQuery);
+
+			AssetRegistry->OnScanStarted().RemoveAll(this);
+			AssetRegistry->OnScanEnded().RemoveAll(this);
+			AssetRegistry->OnAssetsAdded().RemoveAll(this);
+			AssetRegistry->OnAssetsRemoved().RemoveAll(this);
+			AssetRegistry->OnAssetsUpdated().RemoveAll(this);
+			AssetRegistry->OnAssetsUpdatedOnDisk().RemoveAll(this);
+			AssetRegistry->OnAssetRenamed().RemoveAll(this);
+			AssetRegistry->OnPathsAdded().RemoveAll(this);
+			AssetRegistry->OnPathsRemoved().RemoveAll(this);
+	
+			AssetRegistry->EnumerateAllCachedPaths([this](FName InPath)
+				{
+					const FMapKeyView PathKey = FMapKeyView(InPath);
+					const RowHandle Row = Database.LookupMappedRow(MappingDomain, PathKey);
+					Database.RemoveRow(Row);
+					return true;
+				});
+
+			AssetRegistry->EnumerateAllAssets([this](const FAssetData& InAssetData)
+				{
+					const FMapKey AssetPathKey = FMapKey(InAssetData.GetSoftObjectPath());
+					const RowHandle Row = Database.LookupMappedRow(MappingDomain, AssetPathKey);
+					Database.RemoveRow(Row);
+					return true;
+				});
+		}
+	}
+}
+
+void FTedsAssetData::Initialize()
+{
 	using namespace UE::Editor::DataStorage::Queries;
-	TRACE_CPUPROFILER_EVENT_SCOPE(FTedsAssetData::FTedsAssetData);
+	TRACE_CPUPROFILER_EVENT_SCOPE(FTedsAssetData::Initialize);
 
 #if TRACK_TEDSASSETDATA_MEMORY
 	LLM_SCOPE_BYNAME(TEXT("FTedsAssetData"))
@@ -238,7 +303,7 @@ FTedsAssetData::FTedsAssetData(UE::Editor::DataStorage::ICoreProvider& InDatabas
 				Context.RemoveColumns<FUpdatedPathTag>(TConstArrayView<RowHandle>(Rows, Context.GetRowCount()));
 			})
 		.Where()
-			.All<FUpdatedPathTag>()
+		.All<FUpdatedPathTag>()
 		.Compile());
 
 	RemoveUpdatedAssetDataTagQuery = Database.RegisterQuery(
@@ -250,77 +315,71 @@ FTedsAssetData::FTedsAssetData(UE::Editor::DataStorage::ICoreProvider& InDatabas
 				Context.RemoveColumns<FUpdatedAssetDataTag>(TConstArrayView<RowHandle>(Rows, Context.GetRowCount()));
 			})
 		.Where()
-			.All<FUpdatedAssetDataTag>()
+		.All<FUpdatedAssetDataTag>()
 		.Compile());
 
 	// Init with the data existing at moment in asset registry
 	UE::AssetRegistry::FFiltering::InitializeShouldSkipAsset();
-	TChunkedArray<FAssetData> CachedAssets;
-	AssetRegistry.EnumerateAllAssets([&CachedAssets](const FAssetData& AssetData)
-		{
-			if (!UE::AssetRegistry::FFiltering::ShouldSkipAsset(AssetData.AssetClassPath, AssetData.PackageFlags) &&
-				ContentBrowserDataUtils::IsPrimaryAsset(AssetData))
-			{
-				CachedAssets.AddElement(AssetData);
-			}
-			return true;
-		});
-	CachedAssets.MoveToLinearArray(AddedAssets);
-
-	TChunkedArray<FName> CachedPaths;
-	AssetRegistry.EnumerateAllCachedPaths([&CachedPaths](FName Name)
-		{
-			CachedPaths.AddElement(Name);
-			return true;
-		});
-	CachedPaths.MoveToLinearArray(AddedPaths);
-}
-
-FTedsAssetData::~FTedsAssetData()
-{
-	TRACE_CPUPROFILER_EVENT_SCOPE(FTedsAssetData::~FTedsAssetData);
-
-#if TRACK_TEDSASSETDATA_MEMORY
-	LLM_SCOPE_BYNAME(TEXT("FTedsAssetData"))
-#endif
-
-	// Not needed on a editor shut down
-	if (!IsEngineExitRequested())
+	TQueue<FAssetData, EQueueMode::Mpsc> CachedAssets;
+	std::atomic<int32> CachedAssetsCount = 0;
 	{
-		Database.UnregisterCooperativeUpdate(TEXT("ProcessAssetTasksCooperatively"));
+		TRACE_CPUPROFILER_EVENT_SCOPE(FTedsAssetData::Initialize_EnumerateAllAssets);
+		AssetRegistry.EnumerateAllAssets([&CachedAssets, &CachedAssetsCount](const FAssetData& AssetData)
+			{
+				if (!UE::AssetRegistry::FFiltering::ShouldSkipAsset(AssetData.AssetClassPath, AssetData.PackageFlags) &&
+					ContentBrowserDataUtils::IsPrimaryAsset(AssetData))
+				{
+					CachedAssets.Enqueue(AssetData);
+					++CachedAssetsCount;
+				}
+				return true;
+			}, UE::AssetRegistry::EEnumerateAssetsFlags::Parallel);
+	}
 
-		Database.OnUpdate().RemoveAll(this);
 
-		if (IAssetRegistry* AssetRegistry = IAssetRegistry::Get())
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FTedsAssetData::Initialize_DrainQueue);
+		AddedAssets.Reserve(AddedAssets.Num() + CachedAssetsCount);
+		FAssetData AssetDataTemp;
+		while (CachedAssets.Dequeue(AssetDataTemp))
 		{
-			Database.UnregisterQuery(RemoveUpdatedAssetDataTagQuery);
-			Database.UnregisterQuery(RemoveUpdatedPathTagQuery);
-
-			AssetRegistry->OnAssetsAdded().RemoveAll(this);
-			AssetRegistry->OnAssetsRemoved().RemoveAll(this);
-			AssetRegistry->OnAssetsUpdated().RemoveAll(this);
-			AssetRegistry->OnAssetsUpdatedOnDisk().RemoveAll(this);
-			AssetRegistry->OnAssetRenamed().RemoveAll(this);
-			AssetRegistry->OnPathsAdded().RemoveAll(this);
-			AssetRegistry->OnPathsRemoved().RemoveAll(this);
-	
-			AssetRegistry->EnumerateAllCachedPaths([this](FName InPath)
-				{
-					const FMapKeyView PathKey = FMapKeyView(InPath);
-					const RowHandle Row = Database.LookupMappedRow(MappingDomain, PathKey);
-					Database.RemoveRow(Row);
-					return true;
-				});
-
-			AssetRegistry->EnumerateAllAssets([this](const FAssetData& InAssetData)
-				{
-					const FMapKey AssetPathKey = FMapKey(InAssetData.GetSoftObjectPath());
-					const RowHandle Row = Database.LookupMappedRow(MappingDomain, AssetPathKey);
-					Database.RemoveRow(Row);
-					return true;
-				});
+			AddedAssets.Add(MoveTemp(AssetDataTemp));
 		}
 	}
+
+
+	TChunkedArray<FName> CachedPaths;
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FTedsAssetData::Initialize_EnumerateAllCachedPaths);
+		AssetRegistry.EnumerateAllCachedPaths([&CachedPaths](FName Name)
+			{
+				CachedPaths.AddElement(Name);
+				return true;
+			});
+	}
+
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FTedsAssetData::Initialize_CachedPaths.MoveToLinearArray);
+		CachedPaths.MoveToLinearArray(AddedPaths);
+	}
+	
+
+	bIsInitialized = true;
+}
+
+void FTedsAssetData::StartProcessing()
+{
+	if (!bIsInitialized)
+	{
+		// Do initial bulk asset grab and register to Asset Registry events
+		Initialize();
+	}
+	bIsPaused = false;
+}
+
+void FTedsAssetData::PauseProcessing()
+{
+	bIsPaused = true;
 }
 
 void FTedsAssetData::ProcessAllEvents()
@@ -329,6 +388,16 @@ void FTedsAssetData::ProcessAllEvents()
 	{
 		AssetRegistry->Tick(-1.f);
 	}
+}
+
+void FTedsAssetData::OnARScanStarted()
+{
+	PauseProcessing();
+}
+
+void FTedsAssetData::OnARScanEnded()
+{
+	StartProcessing();
 }
 
 void FTedsAssetData::OnAssetsAdded(TConstArrayView<FAssetData> InAssetsAdded)
@@ -692,6 +761,12 @@ void FTedsAssetData::OnDatabaseUpdate()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FTedsAssetData::OnDatabaseUpdate);
 
+	// Asset Registry is currently gathering. Don't process batches at this time to avoid competing on the Game Thread
+	if (bIsPaused)
+	{
+		return;
+	}
+
 	UpdateAvgProcessedTime(AvgTimePerProcessedPathAdd, ProcessPathAddStartTime, ProcessPathAddEndTime, LastAddedPathBatchSize);
 	UpdateAvgProcessedTime(AvgTimePerProcessedAssetAdd, ProcessAssetAddStartTime, ProcessAssetAddEndTime, LastAddedAssetBatchSize);
 	UpdateAvgProcessedTime(AvgTimePerProcessedAssetUpdate, ProcessAssetUpdateStartTime, ProcessAssetUpdateEndTime, LastUpdatedAssetBatchSize);
@@ -791,8 +866,8 @@ void FTedsAssetData::RecordAssetDataStats()
 	TRACE_COUNTER_SET(COUNTER_TedsAssetData_AssetUpdatesRemaining, UpdatedAssets.Num());
 
 	SET_DWORD_STAT(STAT_TedsAssetData_PathAddBatchSize, LastAddedPathBatchSize);
-	SET_DWORD_STAT(STAT_TedsAssetData_PathAddBatchSize, LastAddedAssetBatchSize);
-	SET_DWORD_STAT(STAT_TedsAssetData_PathAddBatchSize, LastUpdatedAssetBatchSize);
+	SET_DWORD_STAT(STAT_TedsAssetData_AssetAddBatchSize, LastAddedAssetBatchSize);
+	SET_DWORD_STAT(STAT_TedsAssetData_AssetUpdateBatchSize, LastUpdatedAssetBatchSize);
 
 	TRACE_COUNTER_SET(COUNTER_TedsAssetData_PathAddBatchSize, LastAddedPathBatchSize);
 	TRACE_COUNTER_SET(COUNTER_TedsAssetData_AssetAddBatchSize, LastAddedAssetBatchSize);

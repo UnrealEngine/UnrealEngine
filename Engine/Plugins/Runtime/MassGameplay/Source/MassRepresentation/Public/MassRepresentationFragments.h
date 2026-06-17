@@ -9,6 +9,7 @@
 #endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "MassActorSpawnerSubsystem.h"
 #include "MassRepresentationTypes.h"
+#include "MassSkinnedMeshRepresentationTypes.h"
 #include "MassRepresentationActorManagement.h"
 #include "MassLODCalculator.h"
 #include "MassRepresentationFragments.generated.h"
@@ -50,32 +51,91 @@ struct FMassRepresentationLODFragment : public FMassFragment
 USTRUCT()
 struct FMassRepresentationFragment : public FMassFragment
 {
-	GENERATED_BODY()
+    GENERATED_BODY()
+
+	static constexpr int32 MaxActorVisualReadinessWaitFrames = static_cast<int32>(TNumericLimits<uint8>::Max());
+
+    UPROPERTY()
+    EMassRepresentationType CurrentRepresentation = EMassRepresentationType::None;
+
+    UPROPERTY()
+    EMassRepresentationType PrevRepresentation = EMassRepresentationType::None;
+
+    UPROPERTY()
+    int16 HighResTemplateActorIndex = INDEX_NONE;
+
+    UPROPERTY()
+    int16 LowResTemplateActorIndex = INDEX_NONE;
+
+    UPROPERTY()
+    FStaticMeshInstanceVisualizationDescHandle StaticMeshDescHandle;
 
 	UPROPERTY()
-	EMassRepresentationType CurrentRepresentation = EMassRepresentationType::None;
+    FSkinnedMeshInstanceVisualizationDescHandle SkinnedMeshDescHandle;
 
-	UPROPERTY()
-	EMassRepresentationType PrevRepresentation = EMassRepresentationType::None;
+    /** Value scaling from 0 to 3, 0 highest LOD we support and 3 being completely off LOD */
+    UPROPERTY()
+    float PrevLODSignificance = -1.0f;
 
-	UPROPERTY()
-	int16 HighResTemplateActorIndex = INDEX_NONE;
+    UPROPERTY()
+    uint8 bIsPendingDestruction : 1  = false;
 
+private:
+	/**
+	 * When true, the actor has been spawned (or re-used externally) but is kept disabled while the prior mesh
+	 * representation (ISM/SkinnedMesh) covers the visual gap. Cleared once
+	 * UMassRepresentationActorManagement::IsActorReadyForRepresentation reports true (or after the
+	 * bDoWaitForActorVisualReadiness 1-frame delay). May span multiple frames when an override delays readiness for
+	 * asset streaming.
+	 */
 	UPROPERTY()
-	int16 LowResTemplateActorIndex = INDEX_NONE;
+	uint8 bIsWaitingForActorVisualReadiness : 1  = false;
 
+	/**
+	 * Counts consecutive frames bIsWaitingForActorVisualReadiness has been set, used by UpdateRepresentation to detect runaway
+	 * readiness gates (e.g. an override that never returns true) and force-enable the actor after a configurable
+	 * cap. Reset to 0 whenever bIsWaitingForActorVisualReadiness transitions to false. Saturates at 255.
+	 */
 	UPROPERTY()
-	FStaticMeshInstanceVisualizationDescHandle StaticMeshDescHandle;
+	uint8 ActorVisualReadinessWaitFrames = 0;
 
-	UPROPERTY()
-	FMassActorSpawnRequestHandle ActorSpawnRequestHandle;
+public:
+    UPROPERTY()
+    FMassActorSpawnRequestHandle ActorSpawnRequestHandle;
 
-	UPROPERTY()
-	FTransform PrevTransform;
+    UPROPERTY()
+    FTransform PrevTransform;
 
-	/** Value scaling from 0 to 3, 0 highest LOD we support and 3 being completely off LOD */
-	UPROPERTY()
-	float PrevLODSignificance = -1.0f;
+	bool IsWaitingForActorVisualReadiness() const
+	{
+		return bIsWaitingForActorVisualReadiness;
+	}
+
+	/** sets bIsWaitingForActorVisualReadiness and resets ActorVisualReadinessWaitFrames */
+	void SetIsWaitingForActorVisualReadiness(const bool bNewValue)
+	{
+		bIsWaitingForActorVisualReadiness = bNewValue;
+		ActorVisualReadinessWaitFrames = 0;
+	}
+
+	void IncreaseActorVisualReadinessWaitFrames()
+	{
+		ActorVisualReadinessWaitFrames = static_cast<uint8>(FMath::Min(static_cast<int32>(ActorVisualReadinessWaitFrames + 1), MaxActorVisualReadinessWaitFrames));
+	}
+
+	bool IsActorVisualRedinessTimedOut(const int32 Limit) const
+	{
+		return static_cast<int32>(ActorVisualReadinessWaitFrames >= Limit);
+	}
+};
+
+USTRUCT()
+struct FMassRepresentationAnimationFragment : public FMassFragment
+{
+    GENERATED_BODY()
+
+	UPROPERTY(Transient)
+	FAnimSequenceTrackAutoPlayData AnimData;
 };
 
 USTRUCT()
@@ -141,6 +201,15 @@ struct FMassRepresentationParameters : public FMassConstSharedFragment
 	UPROPERTY(EditAnywhere, Category = "Mass|Representation", config)
 	uint8 bKeepActorExtraFrame : 1  = false;
 
+	/**
+	 * When switching from ISM/SkinnedMesh to Actor, keep the mesh visible while the spawned actor reports
+	 * not-ready (UMassRepresentationActorManagement::IsActorReadyForRepresentation) - typically because a
+	 * soft-pointered SkeletalMesh / StaticMesh is still streaming in, or downstream init has not run yet
+	 * on the freshly-spawned actor. Bounded by ai.massrepresentation.MaxActorVisualReadinessWaitFrames.
+	 */
+	UPROPERTY(EditAnywhere, Category = "Mass|Representation", config)
+	uint8 bWaitForActorVisualReadiness : 1  = false;
+
 	/** If true, will spread the first visualization update over the period specified in NotVisibleUpdateRate member */
 	UPROPERTY(EditAnywhere, Category = "Mass|Representation", config)
 	uint8 bSpreadFirstVisualizationUpdate : 1  = false;
@@ -174,6 +243,7 @@ struct FMassRepresentationParameters : public FMassConstSharedFragment
 			&& bForceActorRepresentationForExternalActors == InOtherValue->bForceActorRepresentationForExternalActors
 			&& bKeepLowResActors == InOtherValue->bKeepLowResActors
 			&& bKeepActorExtraFrame == InOtherValue->bKeepActorExtraFrame
+			&& bWaitForActorVisualReadiness == InOtherValue->bWaitForActorVisualReadiness
 			&& bSpreadFirstVisualizationUpdate == InOtherValue->bSpreadFirstVisualizationUpdate
 #if WITH_EDITORONLY_DATA
 			&& bCanModifyRepresentationActorManagementClass == InOtherValue->bCanModifyRepresentationActorManagementClass

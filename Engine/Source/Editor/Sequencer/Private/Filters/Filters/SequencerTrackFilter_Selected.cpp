@@ -1,30 +1,56 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Filters/Filters/SequencerTrackFilter_Selected.h"
-#include "EditorModeManager.h"
-#include "Elements/Framework/TypedElementSelectionSet.h"
+
 #include "Filters/SequencerFilterBar.h"
 #include "Filters/SequencerTrackFilterCommands.h"
+#include "Filters/SequencerTrackFilterSelectedExtension.h"
+#include "HAL/IConsoleManager.h"
+#include "ISequencer.h"
+#include "MVVM/Selection/Selection.h"
+#include "MVVM/ViewModels/SequencerEditorViewModel.h"
 #include "Selection.h"
-#include "Sequencer.h"
+#include "Filters/Utils/HierarchyFilterCache.h"
+#include "UObject/UObjectIterator.h"
+
+using namespace UE::Sequencer;
 
 #define LOCTEXT_NAMESPACE "SequencerTrackFilter_Selected"
 
-FSequencerTrackFilter_Selected::FSequencerTrackFilter_Selected(ISequencerTrackFilters& InFilterInterface, TSharedPtr<FFilterCategory> InCategory)
-	: FSequencerTrackFilter(InFilterInterface, MoveTemp(InCategory))
+namespace UE::Sequencer::SelectionDetail
 {
+static TArray<TWeakObjectPtr<USequencerTrackFilterSelectedExtension>> GetSelectionExtensions()
+{
+	TArray<TWeakObjectPtr<USequencerTrackFilterSelectedExtension>> Extensions;
+	for (TObjectIterator<USequencerTrackFilterSelectedExtension> ExtensionIt(RF_NoFlags); ExtensionIt; ++ExtensionIt)
+	{
+		USequencerTrackFilterSelectedExtension* PotentialExtension = *ExtensionIt;
+		if (PotentialExtension
+			&& PotentialExtension->HasAnyFlags(RF_ClassDefaultObject)
+			&& !PotentialExtension->GetClass()->HasAnyClassFlags(CLASS_Deprecated | CLASS_Abstract))
+		{
+			Extensions.Emplace(PotentialExtension);
+		}
+	}
+	return Extensions;
 }
+}
+
+FSequencerTrackFilter_Selected::FSequencerTrackFilter_Selected(ISequencerTrackFilters& InFilterInterface, TSharedPtr<FFilterCategory> InCategory)
+	: FSequencerTrackFilter_HierarchyBased(InFilterInterface, MoveTemp(InCategory))
+	, CachedWeakExtensions(SelectionDetail::GetSelectionExtensions())
+{}
 
 FSequencerTrackFilter_Selected::~FSequencerTrackFilter_Selected()
 {
-	UnbindSelectionChanged();
+	UnbindEvents();
 }
 
 void FSequencerTrackFilter_Selected::BindSelectionChanged()
 {
 	if (!OnSelectionChangedHandle.IsValid())
 	{
-		OnSelectionChangedHandle = USelection::SelectionChangedEvent.AddRaw(this, &FSequencerTrackFilter_Selected::OnSelectionChanged);
+		OnSelectionChangedHandle = USelection::SelectionChangedEvent.AddSP(this, &FSequencerTrackFilter_Selected::OnViewportSelectionChanged);
 	}
 }
 
@@ -35,28 +61,6 @@ void FSequencerTrackFilter_Selected::UnbindSelectionChanged()
 		USelection::SelectionChangedEvent.Remove(OnSelectionChangedHandle);
 		OnSelectionChangedHandle.Reset();
 	}
-}
-
-TSharedPtr<ILevelEditor> FSequencerTrackFilter_Selected::GetLevelEditor() const
-{
-	const FLevelEditorModule* const LevelEditorModule = FModuleManager::GetModulePtr<FLevelEditorModule>(TEXT("LevelEditor"));
-	if (!LevelEditorModule)
-	{
-		return nullptr;
-	}
-
-	return LevelEditorModule->GetLevelEditorInstance().Pin();
-}
-
-FEditorModeTools* FSequencerTrackFilter_Selected::GetEditorModeManager() const
-{
-	const TSharedPtr<ILevelEditor> LevelEditor = GetLevelEditor();
-	if (!LevelEditor.IsValid())
-	{
-		return nullptr;
-	}
-
-	return &LevelEditor->GetEditorModeManager();
 }
 
 bool FSequencerTrackFilter_Selected::ShouldUpdateOnTrackValueChanged() const
@@ -80,11 +84,11 @@ void FSequencerTrackFilter_Selected::ActiveStateChanged(const bool bInActive)
 
 	if (bInActive)
 	{
-		BindSelectionChanged();
+		BindEvents();
 	}
 	else
 	{
-		UnbindSelectionChanged();
+		UnbindEvents();
 	}
 }
 
@@ -98,63 +102,71 @@ FSlateIcon FSequencerTrackFilter_Selected::GetIcon() const
 	return FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("Icons.SelectInViewport"));
 }
 
+void FSequencerTrackFilter_Selected::OnPreFilter()
+{
+	if (!bNeedsPrefilterRebuild)
+	{
+		return;
+	}
+	
+	TRACE_CPUPROFILER_EVENT_SCOPE(FSequencerTrackFilter_Selected::OnPreFilter);
+	bNeedsPrefilterRebuild = false;
+	FilterCache.Empty(FilterCache.Num());
+	
+	const TSharedPtr<FSequencerEditorViewModel> RootViewModel = GetSequencer().GetViewModel();
+	const TSharedPtr<FSequencerSelection> SequencerSelection = RootViewModel ? RootViewModel->GetSelection() : nullptr;
+	if (SequencerSelection.IsValid())
+	{
+		IncludeSelection(FilterCache, SequencerSelection->Outliner, GetSequencer(), CachedWeakExtensions);
+	}
+}
+
 FString FSequencerTrackFilter_Selected::GetName() const
 {
 	return StaticName();
 }
 
-bool FSequencerTrackFilter_Selected::PassesFilter(FSequencerTrackFilterType InItem) const
+FFilterResult FSequencerTrackFilter_Selected::Evaluate(FSequencerTrackFilterType InItem) const
 {
-	const TSharedPtr<ILevelEditor> LevelEditor = GetLevelEditor();
-	if (!LevelEditor.IsValid())
-	{
-		return false;
-	}
-
-	const UTypedElementSelectionSet* const Selection = LevelEditor->GetElementSelectionSet();
-	if (!Selection)
-	{
-		return false;
-	}
-
-	FSequencerFilterData& FilterData = GetFilterInterface().GetFilterData();
-
-	const UObject* const TrackObject = FilterData.ResolveTrackBoundObject(GetSequencer(), InItem);
-	if (!TrackObject)
-	{
-		return false;
-	}
-
-	const TArray<UObject*> SelectedObjects = Selection->GetSelectedObjects<UObject>();
-
-	if (SelectedObjects.Contains(TrackObject))
-	{
-		return true;
-	}
-
-	const USceneComponent* const Component = TrackObject->GetTypedOuter<USceneComponent>();
-	if (Component && SelectedObjects.Contains(Component))
-	{
-		return true;
-	}
-
-	const AActor* const Actor = TrackObject->GetTypedOuter<AActor>();
-	if (Actor && SelectedObjects.Contains(Actor))
-	{
-		return true;
-	}
-
-	return false;
+	return EvaluateFilterCache(FilterCache, InItem);
 }
 
-void FSequencerTrackFilter_Selected::OnSelectionChanged(UObject* const InObject)
+void FSequencerTrackFilter_Selected::BindEvents()
 {
+	BindSelectionChanged();
+
+	const TSharedPtr<FSequencerEditorViewModel> RootViewModel = GetSequencer().GetViewModel();
+	WeakViewModel = RootViewModel;
+	const TSharedPtr<FSequencerSelection> SequencerSelection = RootViewModel ? RootViewModel->GetSelection() : nullptr;
+	if (SequencerSelection)
+	{
+		SequencerSelection->OnChanged.AddSP(this, &FSequencerTrackFilter_Selected::OnSequencerSelectionChanged);
+	}
+}
+
+void FSequencerTrackFilter_Selected::UnbindEvents()
+{
+	UnbindSelectionChanged();
+
+	const TSharedPtr<FSequencerEditorViewModel> RootViewModel = WeakViewModel.Pin();
+	WeakViewModel.Reset();
+	const TSharedPtr<FSequencerSelection> SequencerSelection = RootViewModel ? RootViewModel->GetSelection() : nullptr;
+	if (SequencerSelection)
+	{
+		SequencerSelection->OnChanged.RemoveAll(this);
+	}
+}
+
+void FSequencerTrackFilter_Selected::OnSequencerSelectionChanged()
+{
+	bNeedsPrefilterRebuild = true;
 	FilterInterface.RequestFilterUpdate();
 }
 
-void FSequencerTrackFilter_Selected::ToggleShowOnlySelectedTracks()
+void FSequencerTrackFilter_Selected::OnViewportSelectionChanged(UObject* const InObject)
 {
-	SetActive(!IsActive());
+	bNeedsPrefilterRebuild = true;
+	FilterInterface.RequestFilterUpdate();
 }
 
 #undef LOCTEXT_NAMESPACE

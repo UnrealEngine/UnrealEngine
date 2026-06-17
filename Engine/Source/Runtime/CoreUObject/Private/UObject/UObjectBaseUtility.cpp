@@ -176,14 +176,14 @@ void UObjectBaseUtility::ReattachExternalPackage()
 UObject* UObjectBaseUtility::GetOutermostObject() const
 {
 	UObject* Top = (UObject*)(this);
-	if (Top->IsA<UPackage>())
+	if (Cast<UPackage>(Top) != nullptr)
 	{
 		return nullptr;
 	}
 	for (;;)
 	{
 		UObject* CurrentOuter = Top->GetOuter();
-		if (CurrentOuter->IsA<UPackage>())
+		if (Cast<UPackage>(CurrentOuter) != nullptr)
 		{
 			return Top;
 		}
@@ -251,15 +251,16 @@ bool UObjectBaseUtility::MarkPackageDirty() const
 	if( Package )
 	{
 		// It is against policy to dirty a map or package during load/undo/redo in the Editor, to enforce this policy
-		// we explicitly disable the ability to dirty a package or map during load/undo/redo.  Commandlets can still
+		// we explicitly disable the ability to dirty a package or map during load/undo/redo.  Non-cook commandlets can still
 		// set the dirty state on load.
-		if( IsRunningCommandlet() || 
+		if( !IsRunningCookCommandlet() &&
+			(IsRunningCommandlet() ||
 			(!IsInAsyncLoadingThread() && GIsEditor && !UE::GetIsEditorLoadingPackage() && !GIsCookerLoadingPackage && !GIsPlayInEditorWorld && !IsReloadActive()
 #if WITH_EDITORONLY_DATA
 			&& !GIsTransacting
 			&& !Package->bIsCookedForEditor // Cooked packages can't be modified nor marked as dirty
 #endif
-			))
+			)))
 		{
 			const bool bIsDirty = Package->IsDirty();
 
@@ -343,9 +344,9 @@ UObjectBaseUtility* UObjectBaseUtility::GetImplementingOuterObject(const UClass*
  */
 bool UObjectBaseUtility::IsIn( const UObject* SomeOuter ) const
 {
-	if (SomeOuter->IsA<UPackage>())
+	if (const UPackage* OuterPackage = Cast<UPackage>(SomeOuter))
 	{
-		return IsInPackage(static_cast<const UPackage*>(SomeOuter));
+		return IsInPackage(OuterPackage);
 	}
 	return IsInOuter(SomeOuter);
 }
@@ -545,13 +546,16 @@ void UObjectBaseUtility::ReloadObjectsFromModifiedConfigSections(const FConfigMo
 {	
 	TArray<const UClass*> ClassesToReload;
 	TArray<UObject*> ObjectsToReload;
-	
+
+	static const FString NativeClassPrefix("/Script/");
+	static const FString BPClassPrefix("/Game/");
+
 	// Reload configs so objects get the changes
 	for (const TPair<FName, TSet<FString>>& Pair : ChangeTracker->ModifiedSectionsPerBranch)
 	{
 		for (const FString& SectionName : Pair.Value)
 		{
-			UE_LOG(LogConfig, Verbose, TEXT("Found modified section: %s"), *SectionName);
+			UE_LOGF(LogConfig, Verbose, "Found modified section: %ls", *SectionName);
 			
 			// @todo: This entire overarching process is very similar in its goals as that of UOnlineHotfixManager::HotfixIniFile.
 			// Could consider a combined refactor of the hotfix manager, the base config cache system, etc. to expose an easier way to support this pattern
@@ -564,7 +568,7 @@ void UObjectBaseUtility::ReloadObjectsFromModifiedConfigSections(const FConfigMo
 				const FString ClassName = SectionName.Mid(PerObjConfigDelimIdx + 1);
 				
 				// TryFindTypeSlow will throw a warning/callstack for short pathnames, so use the function it calls internally
-				UClass* ObjClass = (UClass*)StaticFindFirstObject(UClass::StaticClass(), *ClassName, EFindFirstObjectOptions::EnsureIfAmbiguous | EFindFirstObjectOptions::NativeFirst, ELogVerbosity::Error, TEXT("UGameFeatureData::ReloadConfigs"));
+				UClass* ObjClass = (UClass*)StaticFindFirstObject(UClass::StaticClass(), *ClassName, EFindFirstObjectOptions::EnsureIfAmbiguous | EFindFirstObjectOptions::NativeFirst, ELogVerbosity::Error, TEXT("UObjectBaseUtility::ReloadObjectsFromModifiedConfigSections"));
 				if (ObjClass && ObjClass->HasAnyClassFlags(CLASS_Config))
 				{
 					// Now try to actually find the object it's referencing specifically and update it
@@ -577,18 +581,16 @@ void UObjectBaseUtility::ReloadObjectsFromModifiedConfigSections(const FConfigMo
 				}
 				else
 				{
-					UE_LOG(LogCore, Warning, TEXT("[%s]: Couldn't find PerObjectConfig class %s for %s, config changes won't be reloaded."), *Pair.Key.ToString(), *ClassName, *ObjectName);
+					UE_LOGF(LogCore, Warning, "[%ls]: Couldn't find PerObjectConfig class %ls for %ls, config changes won't be reloaded.", *Pair.Key.ToString(), *ClassName, *ObjectName);
 				}
 			}
 			// Standard INI section case
 			else
 			{
-				const FString NativeClassPrefix(TEXT("/Script/"));
-				const FString BPClassPrefix(TEXT("/Game/"));
-				
 				UClass* ObjClass = nullptr;
 				// handle /Script and /Game (/Game is for BP classes)
-				if (SectionName.StartsWith(NativeClassPrefix))
+				// if we are unloading, neverf call LoadObject as it can cause problems to load as we unload - likely we never need to call LoadObject, but minimizing side effects
+				if (SectionName.StartsWith(NativeClassPrefix) || (ChangeTracker->bIsUnloadingPlugin && SectionName.StartsWith(BPClassPrefix)))
 				{
 					ObjClass = FindFirstObject<UClass>(*SectionName, EFindFirstObjectOptions::ExactClass | EFindFirstObjectOptions::EnsureIfAmbiguous | EFindFirstObjectOptions::NativeFirst);
 				}
@@ -618,7 +620,7 @@ void UObjectBaseUtility::ReloadObjectsFromModifiedConfigSections(const FConfigMo
 
 	auto ReloadObjectImpl = [&NumObjectsReloaded](UObject* ReloadObject)
 	{
-		UE_LOG(LogConfig, Verbose, TEXT("Reloading %s"), *ReloadObject->GetPathName());
+		UE_LOGF(LogConfig, Verbose, "Reloading %ls", *ReloadObject->GetPathName());
 		// Intentionally using LoadConfig instead of ReloadConfig, since we do not want to call modify/preeditchange/posteditchange on the objects changed when GIsEditor
 		ReloadObject->LoadConfig(nullptr, nullptr, UE::LCPF_ReloadingConfigData | UE::LCPF_ReadParentSections, nullptr);
 //		ReloadObject->ReloadConfig();
@@ -673,7 +675,7 @@ void UObjectBaseUtility::ReloadObjectsFromModifiedConfigSections(const FConfigMo
 		ReloadObjectImpl(ReloadObject);
 	}
 	
-	UE_LOG(LogCore, Log, TEXT("Updating config from took %f seconds and reloaded %d objects"),
+	UE_LOGF(LogCore, Log, "Updating config from took %f seconds and reloaded %d objects",
 		FPlatformTime::Seconds() - StartTime, NumObjectsReloaded);
 }
 
@@ -733,14 +735,14 @@ void FScopeCycleCounterUObject::ReportHitch()
 		}
 		else
 		{
-			StackString = FString(TEXT("[UObject was invalid]"));
+			StackString = FString("[UObject was invalid]");
 		}
 	}
 	else
 	{
-		StackString = FString(TEXT("[Not grabbing UObject name from other threads]"));
+		StackString = FString("[Not grabbing UObject name from other threads]");
 	}
-	UE_LOG(LogCore, Error, TEXT("Leaving UObject scope on hitch (+%8.2fms) [%s] %s"), Delta, *ThreadString, *StackString);
+	UE_LOGF(LogCore, Error, "Leaving UObject scope on hitch (+%8.2fms) [%ls] %ls", Delta, *ThreadString, *StackString);
 }
 #endif
 

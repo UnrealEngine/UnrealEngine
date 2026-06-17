@@ -35,6 +35,7 @@
 #include "Math/PackedVector.h"
 #include "GlobalRenderResources.h"
 #include "UObject/UObjectAnnotation.h"
+#include "UObject/UObjectIterator.h"
 #include "DataDrivenShaderPlatformInfo.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ReflectionCaptureComponent)
@@ -59,6 +60,54 @@ TAutoConsoleVariable<int32> CVarReflectionCaptureUpdateEveryFrame(
 	TEXT("r.ReflectionCaptureUpdateEveryFrame"),
 	0,
 	TEXT("When set, reflection captures will constantly be scheduled for update.\n")
+	TEXT("0:  Disabled.\n")
+	TEXT("1:  Update all every frame.\n")
+	TEXT("2:  Update selected every frame.\n")
+);
+
+// Refreshes the render state for captures when the runtime mode changes, either the CVar or the setting on the component.
+// Before the render state refresh, we release the capture's slot in the cubemap array, as active captures disabled by the mode
+// change are no longer going to be rendered.  Releasing the render state otherwise doesn't free up slots, as render state
+// re-create preserves cached slots.  ReleaseReflectionCubemap is a nop for captures that already don't have a slot.
+//
+// We also queue either type of capture for the upload path.  Runtime captures don't have MapBuildData to upload, but that
+// queue is what feeds WorldCombinedCaptures in UpdateReflectionCaptureContents, which in turn is what gets captures into
+// AllocatedReflectionCapturesGameThread.  The queue-processing in UpdateReflectionCaptureContents checks for SceneProxy
+// before adding to WorldCombinedCaptures, so captures that lost their proxy due to a mode change are dropped.
+static void ReflectionCaptureRuntimeModeChanged(UReflectionCaptureComponent* Component)
+{
+	// Plane reflection captures are a separate system that doesn't support runtime capture, so we leave them alone.
+	if (Component->IsA<UPlaneReflectionCaptureComponent>())
+	{
+		return;
+	}
+
+	if (UWorld* World = Component->GetWorld())
+	{
+		if (FSceneInterface* Scene = World->Scene)
+		{
+			Scene->ReleaseReflectionCubemap(Component);
+		}
+	}
+	Component->MarkRenderStateDirty();
+	Component->MarkDirtyForRecaptureOrUpload();
+}
+
+TAutoConsoleVariable<int32> CVarReflectionCaptureRuntime(
+	TEXT("r.ReflectionCapture.Runtime"),
+	0,
+	TEXT("Controls which capture type is used.  Components whose bRuntimeCapture flag doesn't match this mode don't render.\n")
+	TEXT("0: Baked captures only (default).  Components flagged as runtime are skipped.\n")
+	TEXT("1: Runtime captures only.  Baked components are skipped.  See also r.ReflectionCapture.CookBakedCaptures CVar.\n"),
+
+	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* /*Variable*/)
+	{
+		// Any capture's proxy creation depends on the CVar, so every capture needs its render state refreshed on a toggle.  
+		for (TObjectIterator<UReflectionCaptureComponent> It; It; ++It)
+		{
+			ReflectionCaptureRuntimeModeChanged(*It);
+		}
+	})
 );
 
 static int32 SanitizeReflectionCaptureSize(int32 ReflectionCaptureSize)
@@ -72,6 +121,28 @@ static int32 SanitizeReflectionCaptureSize(int32 ReflectionCaptureSize)
 int32 UReflectionCaptureComponent::GetReflectionCaptureSize()
 {
 	return SanitizeReflectionCaptureSize(CVarReflectionCaptureSize.GetValueOnAnyThread());
+}
+
+void UReflectionCaptureComponent::RefreshCapture(bool bFastRender, bool bSmoothBlend)
+{
+	if (!IsRuntimeCapture())
+	{
+		UE_LOGF(LogReflectionCaptureComponent, Warning, "RefreshCapture called on '%ls' which is not a runtime capture (bRuntimeCapture=false). Refresh is a no-op for baked captures.", *GetPathName());
+		return;
+	}
+
+	if (bSmoothBlend)
+	{
+		static const auto CVarSmoothBlendSlots = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.ReflectionCapture.Runtime.SmoothBlendSlots"));
+		if (!CVarSmoothBlendSlots || CVarSmoothBlendSlots->GetValueOnGameThread() == 0)
+		{
+			UE_LOGF(LogReflectionCaptureComponent, Warning, "RefreshCapture(bSmoothBlend=true) on '%ls' will pop instead of cross-fading because r.ReflectionCapture.Runtime.SmoothBlendSlots is 0. Set it >0 (max %d) to enable smooth refresh blends.", *GetPathName(), 4);
+		}
+	}
+
+	bRefreshRequested = true;
+	bFastRenderRequested = bFastRender;
+	bSmoothBlendRequested = bSmoothBlend;
 }
 
 FReflectionCaptureMapBuildData* UReflectionCaptureComponent::GetMapBuildData() const
@@ -118,14 +189,13 @@ FReflectionCaptureMapBuildData* UReflectionCaptureComponent::GetMapBuildData() c
 	return NULL;
 }
 
-bool IsEncodedHDRCubemapTextureRequired(EShaderPlatform ShaderPlatform)
+bool UReflectionCaptureComponent::IsEncodedHDRCubemapTextureRequired(EShaderPlatform ShaderPlatform)
 {
 	const bool bEncodedHDRCubemapTextureRequired = (GIsEditor || IsMobilePlatform(ShaderPlatform))
 		// mobile forward renderer or translucensy in mobile deferred need encoded reflection texture when clustered reflections disabled
 		&& !MobileForwardEnableClusteredReflections(ShaderPlatform);
 	return bEncodedHDRCubemapTextureRequired;
 }
-
 
 void UReflectionCaptureComponent::PropagateLightingScenarioChange()
 {
@@ -137,7 +207,8 @@ void UReflectionCaptureComponent::PropagateLightingScenarioChange()
 	{
 		ReregisterComponent();
 	}
-	else
+
+	if (!IsMobilePlatform(ShaderPlatform) || MobileForwardEnableClusteredReflections(ShaderPlatform))
 	{
 		// GetMapBuildData has changed, re-upload
 		MarkDirtyForRecaptureOrUpload();
@@ -703,6 +774,9 @@ UReflectionCaptureComponent::UReflectionCaptureComponent(const FObjectInitialize
 	EncodedHDRCubemapTexture = nullptr;
 	CachedAverageBrightness = 1.0f;
 	bNeedsRecaptureOrUpload = false;
+	bRuntimeCapture = false;
+	RuntimeLastRenderedFrame = 0;
+	RuntimeSkylightScale = FLinearColor(0.1f, 0.1f, 0.1f);
 }
 
 void UReflectionCaptureComponent::CreateRenderState_Concurrent(FRegisterComponentContext* Context)
@@ -713,7 +787,13 @@ void UReflectionCaptureComponent::CreateRenderState_Concurrent(FRegisterComponen
 
 	if (ShouldComponentAddToScene() && ShouldRender())
 	{
-		GetWorld()->Scene->AddReflectionCapture(this);
+		// Mutually-exclusive runtime/baked modes (r.ReflectionCapture.Runtime): only add a proxy when this capture's type
+		// matches the current mode.  Plane reflection captures are a separate system and are always added.
+		const bool bRuntimeMode = CVarReflectionCaptureRuntime.GetValueOnGameThread() != 0;
+		if (IsA<UPlaneReflectionCaptureComponent>() || (bRuntimeMode == IsRuntimeCapture()))
+		{
+			GetWorld()->Scene->AddReflectionCapture(this);
+		}
 	}
 }
 
@@ -748,59 +828,92 @@ void UReflectionCaptureComponent::SafeReleaseEncodedHDRCubemapTexture()
 	}
 }
 
-void UReflectionCaptureComponent::OnRegister()
+float UReflectionCaptureComponent::ComputeCurrentRuntimeCaptureFade(double Now, float Duration) const
 {
-	const FSceneInterface* Scene = GetWorld()->Scene;
-	const EShaderPlatform  ShaderPlatform = Scene ? Scene->GetShaderPlatform() : GMaxRHIShaderPlatform;
-	const bool bEncodedHDRCubemapTextureRequired = IsEncodedHDRCubemapTextureRequired(ShaderPlatform);
-
-	if (bEncodedHDRCubemapTextureRequired)
+	if (RuntimeFade.StartValue == RuntimeFade.TargetValue)
 	{
-		FReflectionCaptureMapBuildData* MapBuildData = GetMapBuildData();
+		return RuntimeFade.TargetValue;
+	}
+	if (Duration <= 0.0f)
+	{
+		return RuntimeFade.TargetValue;
+	}
+	const float Elapsed = static_cast<float>(Now - RuntimeFade.StartTime);
+	const float Delta = Elapsed / Duration;
+	const float Direction = (RuntimeFade.TargetValue >= RuntimeFade.StartValue) ? 1.0f : -1.0f;
+	const float Value = RuntimeFade.StartValue + Direction * Delta;
+	return FMath::Clamp(Value,
+		FMath::Min(RuntimeFade.StartValue, RuntimeFade.TargetValue),
+		FMath::Max(RuntimeFade.StartValue, RuntimeFade.TargetValue));
+}
 
-		// If the MapBuildData is valid, update it. If it is not we will use the cached values, if there are any
-		if (MapBuildData)
+void UReflectionCaptureComponent::RuntimeCaptureFadeIn(double Now, float FromValue, TArray<FRuntimeFadeEntry>& FadeEntries)
+{
+	RuntimeFade.StartValue = FromValue;
+	RuntimeFade.TargetValue = 1.0f;
+	RuntimeFade.StartTime = Now;
+	FadeEntries.Add({ RuntimeFade, this });
+}
+
+void UReflectionCaptureComponent::RuntimeCaptureFadeOut(double Now, float FromValue, TArray<FRuntimeFadeEntry>& FadeEntries)
+{
+	RuntimeFade.StartValue = FromValue;
+	RuntimeFade.TargetValue = 0.0f;
+	RuntimeFade.StartTime = Now;
+	FadeEntries.Add({ RuntimeFade, this });
+}
+
+/** Reset to a steady state at Value (no fade). */
+void UReflectionCaptureComponent::RuntimeCaptureFadeSet(float Value, TArray<FRuntimeFadeEntry>& FadeEntries)
+{
+	RuntimeFade.StartValue = Value;
+	RuntimeFade.TargetValue = Value;
+	RuntimeFade.StartTime = 0.0;
+	FadeEntries.Add({ RuntimeFade, this });
+}
+
+void UReflectionCaptureComponent::AllocateEncodedHDRCubemapTexture(FStaticShaderPlatform ShaderPlatform)
+{
+	check(IsEncodedHDRCubemapTextureRequired(ShaderPlatform));
+	
+	FReflectionCaptureMapBuildData* MapBuildData = GetMapBuildData();
+	// If the MapBuildData is valid, update it. If it is not we will use the cached values, if there are any
+	if (MapBuildData && MapBuildData->CubemapSize > 0)
+	{
+		if (!EncodedHDRCubemapTexture)
 		{
-			if (!EncodedHDRCubemapTexture)
+			// Make sure data is not discarded yet
+			check(!MapBuildData->HasBeenUploadedFinal());
+			
+			EncodedHDRCubemapTexture = new FReflectionTextureCubeResource();
+			TArray<uint8> EncodedHDRCapturedData;
+			EPixelFormat EncodedHDRCubemapTextureFormat = PF_Unknown;
+			if (IsMobileDeferredShadingEnabled(ShaderPlatform))
 			{
-				EncodedHDRCubemapTexture = new FReflectionTextureCubeResource();
-				TArray<uint8> EncodedHDRCapturedData;
-				EPixelFormat EncodedHDRCubemapTextureFormat = PF_Unknown;
-				if (IsMobileDeferredShadingEnabled(ShaderPlatform))
+				// make a copy, FullHDR data will still be needed later
+				EncodedHDRCapturedData = MapBuildData->FullHDRCapturedData;
+				EncodedHDRCubemapTextureFormat = PF_FloatRGBA;
+			}
+			else
+			{
+				if (GIsEditor)
 				{
-					// make a copy, FullHDR data will still be needed later
-					EncodedHDRCapturedData = MapBuildData->FullHDRCapturedData;
-					EncodedHDRCubemapTextureFormat = PF_FloatRGBA;
+					EncodedHDRCapturedData = MapBuildData->EncodedHDRCapturedData;
 				}
 				else
 				{
-					if (GIsEditor)
-					{ 
-						EncodedHDRCapturedData = MapBuildData->EncodedHDRCapturedData;
-					}
-					else
-					{
-						// EncodedHDR data is no longer needed
-						Swap(EncodedHDRCapturedData, MapBuildData->EncodedHDRCapturedData);
-					}
-					EncodedHDRCubemapTextureFormat = PF_FloatR11G11B10;
+					// EncodedHDR data is no longer needed
+					Swap(EncodedHDRCapturedData, MapBuildData->EncodedHDRCapturedData);
 				}
-
-				EncodedHDRCubemapTexture->SetupParameters(MapBuildData->CubemapSize, FMath::CeilLogTwo(MapBuildData->CubemapSize) + 1, EncodedHDRCubemapTextureFormat, MoveTemp(EncodedHDRCapturedData));
-				BeginInitResource(EncodedHDRCubemapTexture);
+				EncodedHDRCubemapTextureFormat = PF_FloatR11G11B10;
 			}
 
-			CachedAverageBrightness = MapBuildData->AverageBrightness;
+			EncodedHDRCubemapTexture->SetupParameters(MapBuildData->CubemapSize, FMath::CeilLogTwo(MapBuildData->CubemapSize) + 1, EncodedHDRCubemapTextureFormat, MoveTemp(EncodedHDRCapturedData));
+			BeginInitResource(EncodedHDRCubemapTexture);
 		}
-	}
-	else
-	{
-		// SM5 doesn't require cached values
-		SafeReleaseEncodedHDRCubemapTexture();
-		CachedAverageBrightness = 0;
-	}
 
-	Super::OnRegister();
+		CachedAverageBrightness = MapBuildData->AverageBrightness;
+	}
 }
 
 void UReflectionCaptureComponent::DestroyRenderState_Concurrent()
@@ -950,7 +1063,7 @@ void UReflectionCaptureComponent::Serialize(FArchive& Ar)
 	else
 	{
 		// If we're cooking, display a deterministic cook warning if we didn't overwrite the generated GUID at load time
-		UE_CLOG(Ar.IsCooking() && !GetOutermost()->HasAnyPackageFlags(PKG_CompiledIn) && !bMapBuildDataIdLoaded, LogReflectionCaptureComponent, Warning, TEXT("%s contains a legacy UReflectionCaptureComponent and is being non-deterministically cooked - please resave the asset and recook."), *GetOutermost()->GetName());
+		UE_CLOGF(Ar.IsCooking() && !GetOutermost()->HasAnyPackageFlags(PKG_CompiledIn) && !bMapBuildDataIdLoaded, LogReflectionCaptureComponent, Warning, "%ls contains a legacy UReflectionCaptureComponent and is being non-deterministically cooked - please resave the asset and recook.", *GetOutermost()->GetName());
 	}
 #endif
 }
@@ -997,6 +1110,11 @@ void UReflectionCaptureComponent::PostEditChangeProperty(FPropertyChangedEvent& 
 		PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UReflectionCaptureComponent, ReflectionSourceType))
 	{
 		MarkDirtyForRecapture();
+	}
+
+	if (PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UReflectionCaptureComponent, bRuntimeCapture))
+	{
+		ReflectionCaptureRuntimeModeChanged(this);
 	}
 
 	Super::PostEditChangeProperty(PropertyChangedEvent);
@@ -1090,26 +1208,53 @@ void UReflectionCaptureComponent::UpdateReflectionCaptureContents(UWorld* WorldT
 		const bool bHasCapturesToLoad = ReflectionCapturesToUpdateForLoad.Num() > 0;
 		const bool bAlwaysUpdatesCaptures = CVarReflectionCaptureUpdateEveryFrame.GetValueOnGameThread() != 0;
 		const bool bNeedsAnyUpdate = bHasCapturesToUpdate || bHasCapturesToLoad || bAlwaysUpdatesCaptures;
-		
+
+		// If runtime captures are enabled, "AllocateReflectionCaptures" is always called during world tick, to update timesliced runtime captures.
+		int32 ReflectionCaptureRuntime = CVarReflectionCaptureRuntime.GetValueOnGameThread();
+
+		// Track the previous value of the CVar.  If the previous frame had runtime captures enabled, but the current does not, we still need to call
+		// AllocateReflectionCaptures one last time to clean up any active runtime captures.  Because we only call that during world tick, only update
+		// ReflectionCaptureRuntimeLast during a world tick as well.
+		static int32 ReflectionCaptureRuntimeLast = 0;
+		bool bPreviousFrameRuntimeCaptures = ReflectionCaptureRuntimeLast != 0;
+		if (bInsideTick)
+		{
+			ReflectionCaptureRuntimeLast = ReflectionCaptureRuntime;
+		}
+
 		if (!bNeedsAnyUpdate)
 		{
+			if ((ReflectionCaptureRuntime != 0 || bPreviousFrameRuntimeCaptures) && bInsideTick)
+			{
+				WorldToUpdate->Scene->AllocateReflectionCaptures({}, CaptureReason, bVerifyOnlyCapturing, bCapturingForMobile, bInsideTick);
+			}
 			return;
 		}
 
 		//guarantee that all render proxies are up to date before kicking off this render
 		WorldToUpdate->SendAllEndOfFrameUpdates();
 
-		if (CVarReflectionCaptureUpdateEveryFrame.GetValueOnGameThread())
+		int32 UpdateEveryFrameMode = CVarReflectionCaptureUpdateEveryFrame.GetValueOnGameThread();
+		if (UpdateEveryFrameMode)
 		{
-			for (FActorIterator It(WorldToUpdate); It; ++It)
+			ForEachObjectOfClass(UReflectionCaptureComponent::StaticClass(), [WorldToUpdate, UpdateEveryFrameMode](UObject* ComponentObject)
 			{
-				TInlineComponentArray<UReflectionCaptureComponent*> Components;
-				(*It)->GetComponents(Components);
-				for (int32 ComponentIndex = 0; ComponentIndex < Components.Num(); ComponentIndex++)
+				if (ComponentObject->GetWorld() == WorldToUpdate)
 				{
-					Components[ComponentIndex]->MarkDirtyForRecapture(); // Continuously refresh reflection captures
+					if (UReflectionCaptureComponent* Component = CastChecked<UReflectionCaptureComponent>(ComponentObject))
+					{
+						AActor* Owner = Component->GetOwner();
+
+#if WITH_EDITOR
+						// UpdateEveryFrameMode == 2 indicates only selected objects should be refreshed, mode 1 refreshes everything.
+						if (Owner && Component->IsVisibleInEditor() && !Owner->IsHiddenEd() && (UpdateEveryFrameMode == 1 || Component->IsSelectedInEditor() || Owner->IsSelectedInEditor()))
+#endif
+						{
+							Component->MarkDirtyForRecapture();		// Continuously refresh reflection captures
+						}
+					}
 				}
-			}
+			}, /*bIncludeDerivedClasses=*/ true, RF_ClassDefaultObject, EInternalObjectFlags::Garbage);
 		}
 
 		TArray<UReflectionCaptureComponent*> WorldCombinedCaptures;
@@ -1120,7 +1265,13 @@ void UReflectionCaptureComponent::UpdateReflectionCaptureContents(UWorld* WorldT
 
 			if (CaptureComponent->GetWorld() == WorldToUpdate)
 			{
-				WorldCombinedCaptures.Add(CaptureComponent);
+				// Captures without a SceneProxy are runtime captures subject to budgeting, which are handled in the
+				// budgeting code path in FScene::AllocateReflectionCaptures.  Or captures disabled by the current
+				// r.ReflectionCapture.Runtime mode.
+				if (CaptureComponent->SceneProxy)
+				{
+					WorldCombinedCaptures.Add(CaptureComponent);
+				}
 				ReflectionCapturesToUpdate.RemoveAt(CaptureIndex);
 			}
 		}
@@ -1134,7 +1285,10 @@ void UReflectionCaptureComponent::UpdateReflectionCaptureContents(UWorld* WorldT
 
 				if (CaptureComponent->GetWorld() == WorldToUpdate)
 				{
-					WorldCombinedCaptures.Add(CaptureComponent);
+					if (CaptureComponent->SceneProxy)
+					{
+						WorldCombinedCaptures.Add(CaptureComponent);
+					}
 					ReflectionCapturesToUpdateForLoad.RemoveAt(CaptureIndex);
 				}
 			}
@@ -1142,6 +1296,11 @@ void UReflectionCaptureComponent::UpdateReflectionCaptureContents(UWorld* WorldT
 
 		WorldToUpdate->Scene->AllocateReflectionCaptures(WorldCombinedCaptures, CaptureReason, bVerifyOnlyCapturing, bCapturingForMobile, bInsideTick);
 	}
+}
+
+bool UReflectionCaptureComponent::HasReflectionCapturesToUpdate()
+{
+	return !ReflectionCapturesToUpdate.IsEmpty() || !ReflectionCapturesToUpdateForLoad.IsEmpty() || (CVarReflectionCaptureUpdateEveryFrame.GetValueOnGameThread() != 0);
 }
 
 #if WITH_EDITOR
@@ -1282,7 +1441,9 @@ FReflectionCaptureProxy::FReflectionCaptureProxy(const UReflectionCaptureCompone
 	SetTransform(InComponent->GetComponentTransform().ToMatrixWithScale());
 	InfluenceRadius = InComponent->GetInfluenceBoundingRadius();
 	Brightness = InComponent->Brightness;
-	Guid = GetTypeHash( Component->GetPathName() );
+
+	FString PathName = Component->GetPathName();
+	Guid = FXxHash64::HashBuffer(*PathName, PathName.NumBytesWithoutNull());
 
 	bUsingPreviewCaptureData = MapBuildData == NULL;
 }

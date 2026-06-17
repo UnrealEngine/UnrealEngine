@@ -50,7 +50,7 @@ EDataValidationResult UGameplayEffectComponent::IsDataValid(FDataValidationConte
 		FText ErrorText = FText::FormatOrdered(LOCTEXT("NoGEOwner", "{0} has invalid Outer: {1}"), FText::FromString(GetNameSafe(this)), FText::FromString(GetNameSafe(GetOuter())));
 		Context.AddError(ErrorText);
 
-		UE_LOG(LogGameplayEffects, Error, TEXT("%s"), *ErrorText.ToString());
+		UE_LOGF(LogGameplayEffects, Error, "%ls", *ErrorText.ToString());
 
 		Result = EDataValidationResult::Invalid;
 	}

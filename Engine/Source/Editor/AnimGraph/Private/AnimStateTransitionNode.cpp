@@ -93,6 +93,7 @@ UAnimStateTransitionNode::UAnimStateTransitionNode(const FObjectInitializer& Obj
 	SharedCrossfadeGuid.Invalidate();
 	Bidirectional = false;
 	bDisabled = false;
+	bOnlyEvaluateWhenActive = false;
 	PriorityOrder = 1;
 	LogicType = ETransitionLogicType::TLT_StandardBlend;
 	bAllowInertializationForSelfTransitions = false;	// Defaults to false to preserve existing behavior

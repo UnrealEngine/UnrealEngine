@@ -291,11 +291,11 @@ void FDirectoryPlaceholderModule::OnDirectoryChanged(const TArray<FFileChangeDat
 			if (PlaceholderAsset)
 			{
 				PackagesToSave.Add(PlaceholderAsset->GetPackage());
-				UE_LOG(LogDirectoryPlaceholder, Verbose, TEXT("New Directory Placeholder was created in %s"), *PackagePath);
+				UE_LOGF(LogDirectoryPlaceholder, Verbose, "New Directory Placeholder was created in %ls", *PackagePath);
 			}
 			else
 			{
-				UE_LOG(LogDirectoryPlaceholder, Warning, TEXT("Failed to create new Directory Plcaeholder in %s"), *PackagePath);
+				UE_LOGF(LogDirectoryPlaceholder, Warning, "Failed to create new Directory Plcaeholder in %ls", *PackagePath);
 			}
 		}
 	}
@@ -333,7 +333,7 @@ void FDirectoryPlaceholderModule::OnDeleteFolders(const TArray<FContentBrowserIt
 	const bool bShowConfirmation = false;
 	const int32 NumAssetsDeleted = ObjectTools::DeleteAssets(AssetDataList, bShowConfirmation);
 
-	UE_LOG(LogDirectoryPlaceholder, Verbose, TEXT("Deleted %d Directory Placeholders"), NumAssetsDeleted);
+	UE_LOGF(LogDirectoryPlaceholder, Verbose, "Deleted %d Directory Placeholders", NumAssetsDeleted);
 }
 
 IMPLEMENT_MODULE(FDirectoryPlaceholderModule, DirectoryPlaceholder);

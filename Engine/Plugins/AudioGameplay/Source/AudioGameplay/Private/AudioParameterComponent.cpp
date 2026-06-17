@@ -116,7 +116,7 @@ void UAudioParameterComponent::ResetParameters()
 void UAudioParameterComponent::SetTriggerParameter(FName InName)
 {
 	// todo@sweedin: use "GetAllAudioComponent" and execute this trigger on them
-	UE_LOG(LogAudio, Warning, TEXT("Trigger parameter not supported for UAudioParameterComponent"));
+	UE_LOGF(LogAudio, Warning, "Trigger parameter not supported for UAudioParameterComponent");
 }
 
 void UAudioParameterComponent::SetBoolParameter(FName InName, bool InValue)
@@ -362,5 +362,5 @@ void UAudioParameterComponent::LogParameter(FAudioParameter& InParam)
 			break;
 	}
 
-	UE_LOG(LogAudioParameterComponent, VeryVerbose, TEXT("%s: Set %s %s to %s"), *Owner->GetName(), *ParamTypeString, *InParam.ParamName.ToString(), *ParamValueString)
+	UE_LOGF(LogAudioParameterComponent, VeryVerbose, "%ls: Set %ls %ls to %ls", *Owner->GetName(), *ParamTypeString, *InParam.ParamName.ToString(), *ParamValueString)
 }

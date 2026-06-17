@@ -54,7 +54,7 @@ public:
 
 	typedef TFunction<void(EMessageSeverity::Type,const FName&,const FString&)> TReportFunction;
 	
-	virtual ~FControlRigReplayTracks() override {}
+	virtual ~FControlRigReplayTracks() override = default;
 
 	UE_API virtual bool Serialize(FArchive& InArchive) override;
 

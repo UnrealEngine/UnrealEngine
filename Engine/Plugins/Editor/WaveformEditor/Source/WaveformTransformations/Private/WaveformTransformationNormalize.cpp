@@ -2,6 +2,7 @@
 
 #include "WaveformTransformationNormalize.h"
 
+#include "AudioCompressionSettingsUtils.h"
 #include "DSP/Dsp.h"
 #include "DSP/FloatArrayMath.h"
 #include "WaveformAudioAnalysisFunctions.h"
@@ -35,7 +36,7 @@ FWaveTransformationNormalize::FWaveTransformationNormalize(float InTarget, float
 		PeakDecibelValue = Audio::ConvertToDecibels(PeakDecibelValue);
 		break;
 	case ENormalizationMode::DWeightedLoudness:
-		PeakDecibelValue = WaveformAudioAnalysis::GetLoudnessPeak(InputAudio, InOutWaveInfo.SampleRate, InOutWaveInfo.NumChannels);
+		PeakDecibelValue = WaveformAudioAnalysis::GetLoudnessPeak(InputAudio,  InOutWaveInfo.SampleRate, InOutWaveInfo.NumChannels);
 		break;
 	case ENormalizationMode::COUNT:
 	default:
@@ -45,7 +46,7 @@ FWaveTransformationNormalize::FWaveTransformationNormalize(float InTarget, float
 	const float TargetOffset = Target - PeakDecibelValue;
 	const float MakeupGain = FMath::Clamp(TargetOffset, -MaxGain, MaxGain);
 	const float LinearPeakSample = Audio::ArrayMaxAbsValue(InputAudio);
-	InOutWaveInfo.StartFrameOffset = 0;
+	InOutWaveInfo.StartSampleOffset = 0;
 
 	if (MakeupGain != 0.f && LinearPeakSample > 0.f)
 	{
@@ -61,3 +62,17 @@ Audio::FTransformationPtr UWaveformTransformationNormalize::CreateTransformation
 {
 	return MakeUnique<FWaveTransformationNormalize>(Target, MaxGain, Mode);
 }
+
+#if WITH_EDITOR
+FString UWaveformTransformationNormalize::GetTransformationHash() const
+{
+	using FPCU = FPlatformCompressionUtilities;
+	FString Hash;
+
+	FPCU::AppendHash(Hash, TEXT("NMG"),MaxGain);
+	FPCU::AppendHash(Hash, TEXT("NT"), Target);
+	FPCU::AppendHash(Hash, TEXT("NM"), static_cast<uint8>(Mode));
+
+	return Hash;
+}
+#endif //WITH_EDITOR

@@ -6,6 +6,13 @@ namespace UnrealBuildTool.Rules
     {
         public ComputeFramework(ReadOnlyTargetRules Target) : base(Target)
         {
+			PublicDependencyModuleNames.AddRange(
+				new string[]
+				{
+					"RHI", // We include RHIDefinitions.h in a public header, which is required for the symbol HAS_GPU_STATS
+				}
+			);
+
             PrivateDependencyModuleNames.AddRange(
                 new string[]
                 {
@@ -15,7 +22,6 @@ namespace UnrealBuildTool.Rules
 					"Projects",
 					"RenderCore",
 					"Renderer",
-					"RHI",
 				}
 			);
 

@@ -40,12 +40,12 @@ class FDatasmithInterchangeModule : public IDatasmithInterchangeModule
 public:
 	virtual void StartupModule() override
 	{
-		FCoreDelegates::OnPostEngineInit.AddRaw(this, &FDatasmithInterchangeModule::OnPostEngineInit);
+		FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FDatasmithInterchangeModule::OnPostEngineInit);
 	}
 
 	virtual void ShutdownModule() override
 	{
-		FCoreDelegates::OnPostEngineInit.RemoveAll(this);
+		FCoreDelegates::GetOnPostEngineInit().RemoveAll(this);
 
 		UE::DatasmithInterchange::FDatasmithReferenceMaterialManager::Destroy();
 		
@@ -87,11 +87,11 @@ public:
 				FInterchangePipelineStack& PipelineStack = ImportSettings.PipelineStacks[DefaultPipelineStack];
 				PipelineStack.PerTranslatorPipelines.Add(TranslatorPipeplines);
 
-				UE_LOG(LogInterchangeDatasmith, Log, TEXT("InterchangeDatasmith's pipelines added to default Asset pipeline stack, %s"), *DefaultPipelineStack.ToString());
+				UE_LOGF(LogInterchangeDatasmith, Log, "InterchangeDatasmith's pipelines added to default Asset pipeline stack, %ls", *DefaultPipelineStack.ToString());
 			}
 			else
 			{
-				UE_LOG(LogInterchangeDatasmith, Warning, TEXT("Cannot find Interchange default Asset's stack to add pipelines. InterchangeDatasmith asset import may not work properly."));
+				UE_LOGF(LogInterchangeDatasmith, Warning, "Cannot find Interchange default Asset's stack to add pipelines. InterchangeDatasmith asset import may not work properly.");
 			}
 		}
 
@@ -104,11 +104,11 @@ public:
 				FInterchangePipelineStack& PipelineStack = ImportSettings.PipelineStacks[DefaultPipelineStack];
 				PipelineStack.PerTranslatorPipelines.Add(TranslatorPipeplines);
 
-				UE_LOG(LogInterchangeDatasmith, Log, TEXT("InterchangeDatasmith's pipelines added to default Scene pipeline stack, %s"), *DefaultPipelineStack.ToString());
+				UE_LOGF(LogInterchangeDatasmith, Log, "InterchangeDatasmith's pipelines added to default Scene pipeline stack, %ls", *DefaultPipelineStack.ToString());
 			}
 			else
 			{
-				UE_LOG(LogInterchangeDatasmith, Warning, TEXT("Cannot find Interchange default Scene's stack to add pipelines. InterchangeDatasmith level import may not work properly."));
+				UE_LOGF(LogInterchangeDatasmith, Warning, "Cannot find Interchange default Scene's stack to add pipelines. InterchangeDatasmith level import may not work properly.");
 			}
 		}
 

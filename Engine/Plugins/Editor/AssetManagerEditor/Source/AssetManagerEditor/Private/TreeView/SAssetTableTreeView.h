@@ -62,6 +62,12 @@ public:
 	 */
 	virtual void RebuildTree(bool bResync);
 
+	/**
+	 * Sets the search filter to the given name (does not check if exists but UI is clear when no data matches filter)
+	 * @param Name - Could be an asset name or a plugin name (any name in the tree really)
+	 */
+	void SetFilterToName(const FString& Name);
+
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 	// IAsyncOperationStatusProvider implementation
 
@@ -71,8 +77,9 @@ public:
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 
-
 private:
+	void ExecuteFindInContentBrowserAction();
+	bool CanExecuteFindInContentBrowserAction();
 
 	enum class ECheckFilesExistAndHashMatchesResult : uint8
 	{
@@ -105,6 +112,8 @@ private:
 	FText GetFooterRightText1() const;
 
 	virtual void TreeView_OnSelectionChanged(UE::Insights::FTableTreeNodePtr SelectedItem, ESelectInfo::Type SelectInfo) override;
+
+	virtual TSharedRef<SWidget> ConstructSearchBox() override;
 
 	void InitAvailableViewPresets();
 
@@ -154,6 +163,9 @@ private:
 
 	/** List of valid registry sources */
 	TArray<TSharedPtr<FString>> SourceComboList;
+
+	/** Used so we can set the search filter from code and have it reflected in the UI */
+	TSharedPtr<SWidget> SearchBoxWidget;
 
 	/**
 	* Text block where we put the timestamp for the asset registry so the user knows

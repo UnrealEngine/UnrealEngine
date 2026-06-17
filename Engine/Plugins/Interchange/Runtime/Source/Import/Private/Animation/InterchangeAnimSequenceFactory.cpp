@@ -12,9 +12,8 @@
 #include "InterchangeImportCommon.h"
 #include "InterchangeImportLog.h"
 #include "InterchangeMeshNode.h"
-#include "InterchangeSceneNode.h"
+#include "InterchangeJointNode.h"
 #include "InterchangeSkeletonFactoryNode.h"
-#include "InterchangeSkeletalMeshFactoryNode.h"
 #include "InterchangeSourceData.h"
 #include "InterchangeTranslatorBase.h"
 #include "Nodes/InterchangeBaseNode.h"
@@ -108,6 +107,11 @@ namespace UE::Interchange::Private
 		for (int32 CurveIndex = 0; CurveIndex < Curves.Num(); ++CurveIndex)
 		{
 			FRichCurve& Curve = Curves[CurveIndex];
+			if (Curve.IsEmpty())
+			{
+				continue;
+			}
+
 			FName Name(UE::Interchange::MakeSanitizedName(CurveNames[CurveIndex]));
 
 			if (bDoNotImportCurveWithZero)
@@ -527,7 +531,7 @@ namespace UE::Interchange::Private
 			const double SequenceLength = FMath::Max<double>(BoneTrackData.MergedRangeEnd - BoneTrackData.MergedRangeStart, MINIMUM_ANIMATION_LENGTH);
 			int32 FrameCount = FMath::RoundToInt32(SequenceLength * SampleRate);
 			int32 BakeKeyCount = FrameCount + 1;
-			const FFrameRate ResampleFrameRate = UE::Interchange::Animation::ConvertSampleRatetoFrameRate(SampleRate);
+			const FFrameRate ResampleFrameRate = UE::Interchange::Animation::ConvertSampleRateToFrameRate(SampleRate);
 			Controller.SetFrameRate(ResampleFrameRate, bShouldTransact);
 			Controller.SetNumberOfFrames(FrameCount, bShouldTransact);
 
@@ -676,30 +680,34 @@ namespace UE::Interchange::Private
 					//check if BindPose exists and if it does, does it equal to LocalTransform/ReferenceTransform
 					FTransform LocalBindPoseTransform;
 					FTransform LocalTransform;
-					if (SkeletonNode->GetCustomBindPoseLocalTransform(LocalBindPoseTransform)
-						&& SkeletonNode->GetCustomLocalTransform(LocalTransform)
-						&& (!LocalBindPoseTransform.Equals(LocalTransform) 
-							|| (ReferenceTransform.IsSet() && (!ReferenceTransform.GetValue().Equals(LocalBindPoseTransform))))
-						)
-					{
-						//If we bake the mesh and the current non animated node is the root joint, get the global transform instead of the local
-						if (bBakeMeshes && SkeletonNode->GetUniqueID().Equals(SkeletonRootUid))
-						{
-							if (const UInterchangeSceneNode* RootJointNode = Cast<UInterchangeSceneNode>(NodeContainer->GetNode(SkeletonRootUid)))
-							{
-								RootJointNode->GetCustomGlobalTransform(NodeContainer, GlobalOffsetTransform, LocalTransform);
-							}
-						}
 
-						FTransform3f AnimKeyTransform = static_cast<FTransform3f>(LocalTransform);
-						const FName BoneName = FName(*(SkeletonNode->GetDisplayLabel()));
-						//Add only one transform key at time 0 since this node is not animated
-						FRawAnimSequenceTrack RawTrack;
-						RawTrack.ScaleKeys.Add(AnimKeyTransform.GetScale3D());
-						RawTrack.PosKeys.Add(AnimKeyTransform.GetLocation());
-						RawTrack.RotKeys.Add(AnimKeyTransform.GetRotation());
-						Controller.AddBoneCurve(BoneName, bShouldTransact);
-						Controller.SetBoneTrackKeys(BoneName, RawTrack.PosKeys, RawTrack.RotKeys, RawTrack.ScaleKeys, bShouldTransact);
+					if (const UInterchangeJointNode* JointNode = Cast<UInterchangeJointNode>(SkeletonNode))
+					{
+						if (JointNode->GetBindPoseLocalTransform(LocalBindPoseTransform)
+							&& JointNode->GetCustomLocalTransform(LocalTransform)
+							&& (!LocalBindPoseTransform.Equals(LocalTransform)
+								|| (ReferenceTransform.IsSet() && (!ReferenceTransform.GetValue().Equals(LocalBindPoseTransform))))
+							)
+						{
+							//If we bake the mesh and the current non animated node is the root joint, get the global transform instead of the local
+							if (bBakeMeshes && JointNode->GetUniqueID().Equals(SkeletonRootUid))
+							{
+								if (const UInterchangeSceneNode* RootJointNode = Cast<UInterchangeSceneNode>(NodeContainer->GetNode(SkeletonRootUid)))
+								{
+									RootJointNode->GetCustomGlobalTransform(NodeContainer, GlobalOffsetTransform, LocalTransform);
+								}
+							}
+
+							FTransform3f AnimKeyTransform = static_cast<FTransform3f>(LocalTransform);
+							const FName BoneName = FName(*(JointNode->GetDisplayLabel()));
+							//Add only one transform key at time 0 since this node is not animated
+							FRawAnimSequenceTrack RawTrack;
+							RawTrack.ScaleKeys.Add(AnimKeyTransform.GetScale3D());
+							RawTrack.PosKeys.Add(AnimKeyTransform.GetLocation());
+							RawTrack.RotKeys.Add(AnimKeyTransform.GetRotation());
+							Controller.AddBoneCurve(BoneName, bShouldTransact);
+							Controller.SetBoneTrackKeys(BoneName, RawTrack.PosKeys, RawTrack.RotKeys, RawTrack.ScaleKeys, bShouldTransact);
+						}
 					}
 				}
 			}
@@ -1142,21 +1150,21 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeAnimSequenceFactory::Beg
 	const IInterchangeAnimationPayloadInterface* AnimSequenceTranslatorPayloadInterface = Cast<IInterchangeAnimationPayloadInterface>(Arguments.Translator);
 	if (!AnimSequenceTranslatorPayloadInterface)
 	{
-		UE_LOG(LogInterchangeImport, Error, TEXT("Cannot import AnimSequence. The translator does not implement IInterchangeAnimationPayloadInterface."));
+		UE_LOGF(LogInterchangeImport, Error, "Cannot import AnimSequence. The translator does not implement IInterchangeAnimationPayloadInterface.");
 		return ImportAssetResult;
 	}
 
 	FString SkeletonUid;
 	if (!AnimSequenceFactoryNode->GetCustomSkeletonFactoryNodeUid(SkeletonUid))
 	{
-		UE_LOG(LogInterchangeImport, Error, TEXT("Could not create AnimSequence asset %s, because there is no skeleton."), *Arguments.AssetName);
+		UE_LOGF(LogInterchangeImport, Error, "Could not create AnimSequence asset %ls, because there is no skeleton.", *Arguments.AssetName);
 		return ImportAssetResult;
 	}
 
 	const UInterchangeSkeletonFactoryNode* SkeletonFactoryNode = Cast<UInterchangeSkeletonFactoryNode>(Arguments.NodeContainer->GetNode(SkeletonUid));
 	if (!SkeletonFactoryNode)
 	{
-		UE_LOG(LogInterchangeImport, Error, TEXT("Invalid skeleton factory node, the skeleton factory node is obligatory to import this animsequence [%s]!"), *Arguments.AssetName);
+		UE_LOGF(LogInterchangeImport, Error, "Invalid skeleton factory node, the skeleton factory node is obligatory to import this animsequence [%ls]!", *Arguments.AssetName);
 		return ImportAssetResult;
 	}
 
@@ -1192,14 +1200,14 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeAnimSequenceFactory::Beg
 
 		if (!ensure(Skeleton))
 		{
-			UE_LOG(LogInterchangeImport, Error, TEXT("Invalid skeleton when importing animation sequence asset %s."), *Arguments.AssetName);
+			UE_LOGF(LogInterchangeImport, Error, "Invalid skeleton when importing animation sequence asset %ls.", *Arguments.AssetName);
 			return ImportAssetResult;
 		}
 	}
 
 	if (Skeleton->GetReferenceSkeleton().GetRawBoneNum() == 0)
 	{
-		UE_LOG(LogInterchangeImport, Error, TEXT("Invalid empty skeleton when importing animation sequence asset %s."), *Arguments.AssetName);
+		UE_LOGF(LogInterchangeImport, Error, "Invalid empty skeleton when importing animation sequence asset %ls.", *Arguments.AssetName);
 		return ImportAssetResult;
 	}
 
@@ -1217,7 +1225,7 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeAnimSequenceFactory::Beg
 
 	if (!NewAnimSequence)
 	{
-		UE_LOG(LogInterchangeImport, Warning, TEXT("Could not create AnimSequence asset %s"), *Arguments.AssetName);
+		UE_LOGF(LogInterchangeImport, Warning, "Could not create AnimSequence asset %ls", *Arguments.AssetName);
 		return ImportAssetResult;
 	}
 
@@ -1385,7 +1393,7 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeAnimSequenceFactory::Imp
 			TOptional<UE::Interchange::FAnimationPayloadData> AnimationCurvePayload = CurveNameAndPayload.Value;
 			if (!AnimationCurvePayload.IsSet())
 			{
-				UE_LOG(LogInterchangeImport, Warning, TEXT("Invalid animation morph target curve payload key [%s] in AnimSequence asset %s."), *CurveNameAndPayload.Key, *Arguments.AssetName);
+				UE_LOGF(LogInterchangeImport, Warning, "Invalid animation morph target curve payload key [%ls] in AnimSequence asset %ls.", *CurveNameAndPayload.Key, *Arguments.AssetName);
 				continue;
 			}
 			UE::Interchange::FAnimationPayloadData& CurvePayload = AnimationCurvePayload.GetValue();
@@ -1433,7 +1441,7 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeAnimSequenceFactory::End
 	const UInterchangeSkeletonFactoryNode* SkeletonFactoryNode = Cast<UInterchangeSkeletonFactoryNode>(Arguments.NodeContainer->GetNode(SkeletonUid));
 	if (!SkeletonFactoryNode)
 	{
-		UE_LOG(LogInterchangeImport, Warning, TEXT("Invalid skeleton factory node. The skeleton factory node is obligatory to import AnimSequence [%s]."), *Arguments.AssetName);
+		UE_LOGF(LogInterchangeImport, Warning, "Invalid skeleton factory node. The skeleton factory node is obligatory to import AnimSequence [%ls].", *Arguments.AssetName);
 		return ImportAssetResult;
 	}
 
@@ -1469,7 +1477,7 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeAnimSequenceFactory::End
 
 		if (!ensure(Skeleton))
 		{
-			UE_LOG(LogInterchangeImport, Warning, TEXT("Invalid Skeleton when importing animation sequence asset %s."), *Arguments.AssetName);
+			UE_LOGF(LogInterchangeImport, Warning, "Invalid Skeleton when importing animation sequence asset %ls.", *Arguments.AssetName);
 			return ImportAssetResult;
 		}
 	}
@@ -1477,7 +1485,7 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeAnimSequenceFactory::End
 	const IInterchangeAnimationPayloadInterface* AnimSequenceTranslatorPayloadInterface = Cast<IInterchangeAnimationPayloadInterface>(Arguments.Translator);
 	if (!AnimSequenceTranslatorPayloadInterface)
 	{
-		UE_LOG(LogInterchangeImport, Error, TEXT("Cannot import AnimSequence. The translator does not implement IInterchangeAnimationPayloadInterface."));
+		UE_LOGF(LogInterchangeImport, Error, "Cannot import AnimSequence. The translator does not implement IInterchangeAnimationPayloadInterface.");
 		return ImportAssetResult;
 	}
 
@@ -1493,7 +1501,7 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeAnimSequenceFactory::End
 		{
 			if (AnimSequenceFactoryNode->GetCustomImportBoneTracksSampleRate(SampleRate))
 			{
-				FrameRate = UE::Interchange::Animation::ConvertSampleRatetoFrameRate(SampleRate);
+				FrameRate = UE::Interchange::Animation::ConvertSampleRateToFrameRate(SampleRate);
 			}
 		}
 		const bool bShouldTransact = bIsReImport;
@@ -1524,7 +1532,7 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeAnimSequenceFactory::End
 			for (const FString& CurveName : CurvesNotFound)
 			{
 				//This is only a verbose log
-				UE_LOG(LogInterchangeImport, Verbose, TEXT("Curve (%s) was not found in the new Animation"), *CurveName);
+				UE_LOGF(LogInterchangeImport, Verbose, "Curve (%ls) was not found in the new Animation", *CurveName);
 			}
 		}
 		Controller.NotifyPopulated();
@@ -1533,7 +1541,7 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeAnimSequenceFactory::End
 
 	if (!bIsReImport)
 	{
-		/** Apply all AnimSequenceFactoryNode custom attributes to the skeletal mesh asset */
+		/** Apply all AnimSequenceFactoryNode custom attributes to the anim sequence asset */
 		AnimSequenceFactoryNode->ApplyAllCustomAttributeToObject(AnimSequence);
 	}
 	else
@@ -1661,7 +1669,7 @@ bool UInterchangeAnimSequenceFactory::IsBoneTrackAnimationValid(const UInterchan
 	{
 		if (AnimSequenceFactoryNode->GetCustomImportBoneTracksSampleRate(SampleRate))
 		{
-			FrameRate = UE::Interchange::Animation::ConvertSampleRatetoFrameRate(SampleRate);
+			FrameRate = UE::Interchange::Animation::ConvertSampleRateToFrameRate(SampleRate);
 		}
 
 		double RangeStart = 0.0;

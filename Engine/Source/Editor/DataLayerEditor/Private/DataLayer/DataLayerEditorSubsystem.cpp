@@ -60,7 +60,6 @@
 #include "WorldPartition/DataLayer/DataLayerInstanceWithAsset.h"
 #include "WorldPartition/DataLayer/DataLayerUtils.h"
 #include "WorldPartition/DataLayer/DataLayerManager.h"
-#include "WorldPartition/DataLayer/DeprecatedDataLayerInstance.h"
 #include "WorldPartition/DataLayer/ExternalDataLayerInstance.h"
 #include "WorldPartition/DataLayer/ExternalDataLayerAsset.h"
 #include "WorldPartition/DataLayer/ExternalDataLayerManager.h"
@@ -419,15 +418,26 @@ const UExternalDataLayerInstance* UDataLayerEditorSubsystem::GetActorSpawningExt
 	const UWorld* OwningWorld = InActor->GetWorld();
 	const UObject* OverrideSpawningLevelMountPointObject = ULevel::GetOverrideSpawningLevelMountPointObject();
 	const UExternalDataLayerManager* ExternalDataLayerManager = UExternalDataLayerManager::GetExternalDataLayerManager(OwningWorld);
+
+	// When the object shares a mount point with the owning world, the actor's
+	// default placement (the map package) is already in the right plugin and we shouldn't
+	// auto-promote it into an EDL.
+	const UPackage* WorldPackage = OwningWorld ? OwningWorld->GetPackage() : nullptr;
+	auto IsInDifferentPluginThanWorld = [WorldPackage](const UObject* Object) -> bool
+	{
+		const UPackage* ObjectPackage = Object ? Object->GetPackage() : nullptr;
+		return ObjectPackage && WorldPackage
+			&& FPackageName::GetPackageMountPoint(ObjectPackage->GetName()) != FPackageName::GetPackageMountPoint(WorldPackage->GetName());
+	};
 	
 	// Try to get the external data layer for from the override spawning object
 	const UExternalDataLayerAsset* ResolvedExternalDataLayerAsset = FExternalDataLayerHelper::GetExternalDataLayerAssetFromObject(OverrideSpawningLevelMountPointObject);
-	if (!ResolvedExternalDataLayerAsset)
+	if (!ResolvedExternalDataLayerAsset && IsInDifferentPluginThanWorld(OverrideSpawningLevelMountPointObject))
 	{
 		// If none found, try matching an external data layer with the override spawning object
 		ResolvedExternalDataLayerAsset = ExternalDataLayerManager ? ExternalDataLayerManager->GetMatchingExternalDataLayerAssetForObjectPath(OverrideSpawningLevelMountPointObject) : nullptr;
 	}
-	if (!ResolvedExternalDataLayerAsset)
+	if (!ResolvedExternalDataLayerAsset && IsInDifferentPluginThanWorld(InActor->GetClass()))
 	{
 		// If none found, try matching an external data layer with the actor class
 		ResolvedExternalDataLayerAsset = ExternalDataLayerManager ? ExternalDataLayerManager->GetMatchingExternalDataLayerAssetForObjectPath(InActor->GetClass()) : nullptr;
@@ -449,7 +459,7 @@ void UDataLayerEditorSubsystem::MoveActorToExternalDataLayer(AActor* InActor, co
 	{
 		if (bInNotifyFailureReason)
 		{
-			UE_LOG(LogWorldPartition, Warning, TEXT("%s"), *FailureReason.ToString());
+			UE_LOGF(LogWorldPartition, Warning, "%ls", *FailureReason.ToString());
 			LastWarningNotification = FailureReason;
 		}
 	}
@@ -479,11 +489,16 @@ void UDataLayerEditorSubsystem::OnEditorActorReplaced(AActor* InOldActor, AActor
 		const UWorld* OwningWorld = InNewActor->GetWorld();
 		if (const UExternalDataLayerManager* ExternalDataLayerManager = UExternalDataLayerManager::GetExternalDataLayerManager(OwningWorld); ActorPackage && ExternalDataLayerManager)
 		{
-			const UExternalDataLayerAsset* PackageDataLayerAsset = ExternalDataLayerManager->GetMatchingExternalDataLayerAssetForObjectPath(ActorPackage->GetPathName());
-			if (PackageDataLayerAsset != InNewActor->GetExternalDataLayerAsset())
+			// Only move actors which are actually stored in an EDL. Otherwise, if the owning world
+			// shared a mount point with an EDL, the actor would erroneously be moved into that EDL.
+			if (FExternalDataLayerHelper::IsExternalDataLayerPath(ActorPackage->GetPathName(), nullptr))
 			{
-				const UExternalDataLayerInstance* ExternalDataLayerInstance = ExternalDataLayerManager->GetExternalDataLayerInstance(PackageDataLayerAsset);
-				MoveActorToExternalDataLayer(InNewActor, ExternalDataLayerInstance);
+				const UExternalDataLayerAsset* PackageDataLayerAsset = ExternalDataLayerManager->GetMatchingExternalDataLayerAssetForObjectPath(ActorPackage->GetPathName());
+				if (PackageDataLayerAsset != InNewActor->GetExternalDataLayerAsset())
+				{
+					const UExternalDataLayerInstance* ExternalDataLayerInstance = ExternalDataLayerManager->GetExternalDataLayerInstance(PackageDataLayerAsset);
+					MoveActorToExternalDataLayer(InNewActor, ExternalDataLayerInstance);
+				}
 			}
 		}
 	}
@@ -614,7 +629,7 @@ void UDataLayerEditorSubsystem::ApplyContext(AActor* InActor, bool bInForceTryAp
 
 void UDataLayerEditorSubsystem::OnExecuteActorEditorContextAction(UWorld* InWorld, const EActorEditorContextAction& InType, AActor* InActor)
 {
-	UE_CLOG(!InWorld, LogDataLayerEditorSubsystem, Error, TEXT("%s - Failed because world in null."), ANSI_TO_TCHAR(__FUNCTION__));
+	UE_CLOGF(!InWorld, LogDataLayerEditorSubsystem, Error, "%ls - Failed because world in null.", ANSI_TO_TCHAR(__FUNCTION__));
 	if (UDataLayerManager* DataLayerManager = UDataLayerManager::GetDataLayerManager(InWorld))
 	{
 		switch (InType)
@@ -879,13 +894,6 @@ void UDataLayerEditorSubsystem::PostUndoRedo()
 // Operations on an individual actor.
 //
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-bool UDataLayerEditorSubsystem::IsActorValidForDataLayer(AActor* Actor)
-{
-	// This is for backward compatibility
-	TSet<TSubclassOf<UDataLayerInstance>> DataLayerInstanceClasses({ UDataLayerInstance::StaticClass() });
-	return IsActorValidForDataLayerForClasses(Actor, DataLayerInstanceClasses);
-}
-
 bool UDataLayerEditorSubsystem::IsActorValidForDataLayerInstances(AActor* Actor, const TArray<UDataLayerInstance*>& DataLayerInstances)
 {
 	TSet<TSubclassOf<UDataLayerInstance>> DataLayerInstanceClasses;
@@ -1295,7 +1303,7 @@ void UDataLayerEditorSubsystem::SetActorsPinStateInDataLayers(const TArray<UData
 	if (UWorldPartition* WorldPartition = World ? World->GetWorldPartition() : nullptr)
 	{
 		TSet<FName> DataLayerInstanceNames;
-		Algo::TransformIf(DataLayerInstances, DataLayerInstanceNames, [](UDataLayerInstance* DataLayerInstance) { return !!DataLayerInstance; }, [](UDataLayerInstance* DataLayerInstance) { return DataLayerInstance->GetDataLayerFName(); });
+		Algo::TransformIf(DataLayerInstances, DataLayerInstanceNames, [](UDataLayerInstance* DataLayerInstance) { return !!DataLayerInstance; }, [](UDataLayerInstance* DataLayerInstance) { return DataLayerInstance->GetFName(); });
 
 		if (DataLayerInstanceNames.Num())
 		{
@@ -1586,7 +1594,7 @@ void UDataLayerEditorSubsystem::ToggleDataLayersVisibility(const TArray<UDataLay
 
 void UDataLayerEditorSubsystem::MakeAllDataLayersVisible()
 {
-	UE_CLOG(!GetWorld(), LogDataLayerEditorSubsystem, Error, TEXT("%s - Failed because world in null."), ANSI_TO_TCHAR(__FUNCTION__));
+	UE_CLOGF(!GetWorld(), LogDataLayerEditorSubsystem, Error, "%ls - Failed because world in null.", ANSI_TO_TCHAR(__FUNCTION__));
 	if (UDataLayerManager* DataLayerManager = UDataLayerManager::GetDataLayerManager(GetWorld()))
 	{
 		DataLayerManager->ForEachDataLayerInstance([this](UDataLayerInstance* DataLayerInstance)
@@ -1688,7 +1696,7 @@ TArray<UDataLayerInstance*> UDataLayerEditorSubsystem::GetAllDataLayers()
 bool UDataLayerEditorSubsystem::ResetUserSettings()
 {
 	bool bChanged = false;
-	UE_CLOG(!GetWorld(), LogDataLayerEditorSubsystem, Error, TEXT("%s - Failed because world in null."), ANSI_TO_TCHAR(__FUNCTION__));
+	UE_CLOGF(!GetWorld(), LogDataLayerEditorSubsystem, Error, "%ls - Failed because world in null.", ANSI_TO_TCHAR(__FUNCTION__));
 	if (UDataLayerManager* DataLayerManager = UDataLayerManager::GetDataLayerManager(GetWorld()))
 	{
 		DataLayerManager->ForEachDataLayerInstance([this, &bChanged](UDataLayerInstance* DataLayerInstance)
@@ -1703,16 +1711,6 @@ bool UDataLayerEditorSubsystem::ResetUserSettings()
 		}
 	}
 	return true;
-}
-
-bool UDataLayerEditorSubsystem::HasDeprecatedDataLayers() const
-{
-	UWorld* World = GetWorld();
-	if (AWorldDataLayers* WorldDataLayers = World ? World->GetWorldDataLayers() : nullptr)
-	{
-		return WorldDataLayers->HasDeprecatedDataLayers();
-	}
-	return false;
 }
 
 bool UDataLayerEditorSubsystem::PassDataLayersFilter(UWorld* World, const FWorldPartitionHandle& ActorHandle)
@@ -1788,7 +1786,7 @@ TArray<UDataLayerInstance*> UDataLayerEditorSubsystem::GetDataLayerInstances(con
 
 void UDataLayerEditorSubsystem::AddAllDataLayersTo(TArray<TWeakObjectPtr<UDataLayerInstance>>& OutDataLayers) const
 {
-	UE_CLOG(!GetWorld(), LogDataLayerEditorSubsystem, Error, TEXT("%s - Failed because world in null."), ANSI_TO_TCHAR(__FUNCTION__));
+	UE_CLOGF(!GetWorld(), LogDataLayerEditorSubsystem, Error, "%ls - Failed because world in null.", ANSI_TO_TCHAR(__FUNCTION__));
 	if (UDataLayerManager* DataLayerManager = UDataLayerManager::GetDataLayerManager(GetWorld()))
 	{
 		DataLayerManager->ForEachDataLayerInstance([&OutDataLayers](UDataLayerInstance* DataLayerInstance)
@@ -1803,67 +1801,60 @@ UDataLayerInstance* UDataLayerEditorSubsystem::CreateDataLayerInstance(const FDa
 {
 	UDataLayerInstance* NewDataLayerInstance = nullptr;
 
-	UE_CLOG(!GetWorld(), LogDataLayerEditorSubsystem, Error, TEXT("%s - Failed because world in null."), ANSI_TO_TCHAR(__FUNCTION__));
+	UE_CLOGF(!GetWorld(), LogDataLayerEditorSubsystem, Error, "%ls - Failed because world in null.", ANSI_TO_TCHAR(__FUNCTION__));
 
 	if (AWorldDataLayers* WorldDataLayers = Parameters.WorldDataLayers != nullptr ? Parameters.WorldDataLayers.Get() : (GetWorld() ? GetWorld()->GetWorldDataLayers() : nullptr))
 	{
-		if (!WorldDataLayers->HasDeprecatedDataLayers())
+		if (Parameters.bIsPrivate || !Parameters.DataLayerAsset)
 		{
-			if (Parameters.bIsPrivate)
+			ensureMsgf(Parameters.bIsPrivate, TEXT("When a DataLayerAsset is not provided, bIsPrivate should be set to true for clarity"));
+			NewDataLayerInstance = CreateDataLayerInstance<UDataLayerInstancePrivate>(WorldDataLayers);
+		}
+		else
+		{
+			if (UExternalDataLayerAsset* ExternalDataLayerAsset = Cast<UExternalDataLayerAsset>(Parameters.DataLayerAsset))
 			{
-				NewDataLayerInstance = CreateDataLayerInstance<UDataLayerInstancePrivate>(WorldDataLayers);
-			}
-			// Don't create an instance if no valid asset is provided
-			else if (Parameters.DataLayerAsset)
-			{
-				if (UExternalDataLayerAsset* ExternalDataLayerAsset = Cast<UExternalDataLayerAsset>(Parameters.DataLayerAsset))
+				UWorld* OuterWorld = WorldDataLayers->GetTypedOuter<UWorld>();
+				if (UExternalDataLayerManager* ExternalDataLayerManager = UExternalDataLayerManager::GetExternalDataLayerManager(OuterWorld))
 				{
-					UWorld* OuterWorld = WorldDataLayers->GetTypedOuter<UWorld>();
-					if (UExternalDataLayerManager* ExternalDataLayerManager = UExternalDataLayerManager::GetExternalDataLayerManager(OuterWorld))
+					FText FailureReason;
+					if (ExternalDataLayerManager->CanInjectExternalDataLayerAsset(ExternalDataLayerAsset, &FailureReason))
 					{
-						FText FailureReason;
-						if (ExternalDataLayerManager->CanInjectExternalDataLayerAsset(ExternalDataLayerAsset, &FailureReason))
+						const bool bAllowCreate = true;
+						if (AWorldDataLayers* EDLWorldDataLayers = ExternalDataLayerManager->GetWorldDataLayers(ExternalDataLayerAsset, bAllowCreate))
 						{
-							const bool bAllowCreate = true;
-							if (AWorldDataLayers* EDLWorldDataLayers = ExternalDataLayerManager->GetWorldDataLayers(ExternalDataLayerAsset, bAllowCreate))
+							UExternalDataLayerInstance* ExternalDataLayerInstance = EDLWorldDataLayers->GetExternalDataLayerInstance(ExternalDataLayerAsset);
+							if (ensure(!ExternalDataLayerInstance))
 							{
-								UExternalDataLayerInstance* ExternalDataLayerInstance = EDLWorldDataLayers->GetExternalDataLayerInstance(ExternalDataLayerAsset);
-								if (ensure(!ExternalDataLayerInstance))
+								// Create External Data Layer Instance
+								ExternalDataLayerInstance = EDLWorldDataLayers->CreateDataLayer<UExternalDataLayerInstance>(ExternalDataLayerAsset);
+								if (ensure(ExternalDataLayerInstance))
 								{
-									// Create External Data Layer Instance
-									ExternalDataLayerInstance = EDLWorldDataLayers->CreateDataLayer<UExternalDataLayerInstance>(ExternalDataLayerAsset);
-									if (ensure(ExternalDataLayerInstance))
+									if (ExternalDataLayerManager->InjectExternalDataLayer(ExternalDataLayerAsset))
 									{
-										if (ExternalDataLayerManager->InjectExternalDataLayer(ExternalDataLayerAsset))
-										{
-											NewDataLayerInstance = const_cast<UExternalDataLayerInstance*>(ExternalDataLayerManager->GetExternalDataLayerInstance(ExternalDataLayerAsset));
-											ensure(NewDataLayerInstance == ExternalDataLayerInstance);
-										}
-										else
-										{
-											UE_LOG(LogDataLayerEditorSubsystem, Warning, TEXT("[EDL %s] Failed to inject External Data Layer."), *ExternalDataLayerAsset->GetName());
-										}
+										NewDataLayerInstance = const_cast<UExternalDataLayerInstance*>(ExternalDataLayerManager->GetExternalDataLayerInstance(ExternalDataLayerAsset));
+										ensure(NewDataLayerInstance == ExternalDataLayerInstance);
+									}
+									else
+									{
+										UE_LOGF(LogDataLayerEditorSubsystem, Warning, "[EDL %ls] Failed to inject External Data Layer.", *ExternalDataLayerAsset->GetName());
 									}
 								}
 							}
 						}
-						else
-						{
-							UE_LOG(LogDataLayerEditorSubsystem, Warning, TEXT("%s"), *FailureReason.ToString());
-							LastWarningNotification = FailureReason;
-						}
 					}
-					UE_CLOG(!NewDataLayerInstance, LogDataLayerEditorSubsystem, Error, TEXT("[EDL %s] Failed to create External Data Layer Instance."), *ExternalDataLayerAsset->GetName());
+					else
+					{
+						UE_LOGF(LogDataLayerEditorSubsystem, Warning, "%ls", *FailureReason.ToString());
+						LastWarningNotification = FailureReason;
+					}
 				}
-				else
-				{
-					NewDataLayerInstance = CreateDataLayerInstance<UDataLayerInstanceWithAsset>(WorldDataLayers, Parameters.DataLayerAsset);
-				}
+				UE_CLOGF(!NewDataLayerInstance, LogDataLayerEditorSubsystem, Error, "[EDL %ls] Failed to create External Data Layer Instance.", *ExternalDataLayerAsset->GetName());
 			}
-		}
-		else
-		{
-			NewDataLayerInstance = CreateDataLayerInstance<UDeprecatedDataLayerInstance>(WorldDataLayers);
+			else
+			{
+				NewDataLayerInstance = CreateDataLayerInstance<UDataLayerInstanceWithAsset>(WorldDataLayers, Parameters.DataLayerAsset);
+			}
 		}
 	}
 
@@ -1875,7 +1866,7 @@ UDataLayerInstance* UDataLayerEditorSubsystem::CreateDataLayerInstance(const FDa
 			FText Reason;
 			if (!NewDataLayerInstance->CanBeChildOf(Parent, &Reason))
 			{
-				UE_LOG(LogDataLayerEditorSubsystem, Warning, TEXT("Can't create Data Layer Instance %s under %s : %s"), *NewDataLayerInstance->GetDataLayerShortName(), *Parent->GetDataLayerShortName(), *Reason.ToString());
+				UE_LOGF(LogDataLayerEditorSubsystem, Warning, "Can't create Data Layer Instance %ls under %ls : %ls", *NewDataLayerInstance->GetDataLayerShortName(), *Parent->GetDataLayerShortName(), *Reason.ToString());
 			}
 			// Failed to root Data Layer Instance under root EDL
 			DeleteDataLayer(NewDataLayerInstance);
@@ -1893,7 +1884,7 @@ UDataLayerInstance* UDataLayerEditorSubsystem::CreateDataLayerInstance(const FDa
 
 void UDataLayerEditorSubsystem::DeleteDataLayers(const TArray<UDataLayerInstance*>& DataLayersToDelete)
 {
-	UE_CLOG(!GetWorld(), LogDataLayerEditorSubsystem, Error, TEXT("%s - Failed because world in null."), ANSI_TO_TCHAR(__FUNCTION__));
+	UE_CLOGF(!GetWorld(), LogDataLayerEditorSubsystem, Error, "%ls - Failed because world in null.", ANSI_TO_TCHAR(__FUNCTION__));
 	
 	TArray<UDataLayerInstance*> DeletedDataLayerInstances;
 	for (UDataLayerInstance* DataLayerToDelete : DataLayersToDelete)
@@ -1922,7 +1913,7 @@ void UDataLayerEditorSubsystem::DeleteDataLayers(const TArray<UDataLayerInstance
 
 void UDataLayerEditorSubsystem::DeleteDataLayer(UDataLayerInstance* DataLayerToDelete)
 {
-	UE_CLOG(!GetWorld(), LogDataLayerEditorSubsystem, Error, TEXT("%s - Failed because world in null."), ANSI_TO_TCHAR(__FUNCTION__));
+	UE_CLOGF(!GetWorld(), LogDataLayerEditorSubsystem, Error, "%ls - Failed because world in null.", ANSI_TO_TCHAR(__FUNCTION__));
 
 	if (!DataLayerToDelete)
 	{
@@ -1972,7 +1963,7 @@ void UDataLayerEditorSubsystem::OnDataLayerEditorLoadingStateChanged(bool bIsFro
 
 void UDataLayerEditorSubsystem::BroadcastDataLayerEditorLoadingStateChanged(bool bIsFromUserChange)
 {
-	UE_CLOG(!GetWorld(), LogDataLayerEditorSubsystem, Error, TEXT("%s - Failed because world in null."), ANSI_TO_TCHAR(__FUNCTION__));
+	UE_CLOGF(!GetWorld(), LogDataLayerEditorSubsystem, Error, "%ls - Failed because world in null.", ANSI_TO_TCHAR(__FUNCTION__));
 	DataLayerEditorLoadingStateChanged.Broadcast(bIsFromUserChange);
 	if (UDataLayerManager* DataLayerManager = UDataLayerManager::GetDataLayerManager(GetWorld()))
 	{
@@ -2109,7 +2100,7 @@ bool UDataLayerEditorSubsystem::MoveActorToDataLayers(AActor* InActor, const TAr
 	{
 		if (!AllDataLayerInstance.Contains(DataLayerInstance))
 		{
-			UE_LOG(LogWorldPartition, Warning, TEXT("Can't move actor %s to Data Layers: Invalid Data Layer %s"), *InActor->GetActorNameOrLabel(), *DataLayerInstance->GetDataLayerShortName());
+			UE_LOGF(LogWorldPartition, Warning, "Can't move actor %ls to Data Layers: Invalid Data Layer %ls", *InActor->GetActorNameOrLabel(), *DataLayerInstance->GetDataLayerShortName());
 			return false;
 		}
 	}
@@ -2146,24 +2137,30 @@ bool UDataLayerEditorSubsystem::MoveActorToDataLayers(AActor* InActor, const TAr
 			FText FailureReason;
 			if (!FExternalDataLayerHelper::CanMoveActorsToExternalDataLayer({ InActor }, Params, &FailureReason))
 			{
-				UE_LOG(LogWorldPartition, Warning, TEXT("Can't move actor %s to External Data Layer. %s"), *InActor->GetName(), *FailureReason.ToString());
+				UE_LOGF(LogWorldPartition, Warning, "Can't move actor %ls to External Data Layer. %ls", *InActor->GetName(), *FailureReason.ToString());
 				return false;
 			}
 		}
 
-		// Move to new Data Layers (except for the External Data Layer)
-		RemoveActorFromAllDataLayers(InActor);
+		// Move to new Data Layers:
+		// First, remove all non-EDL layers
+		const bool bIncludeExternalDataLayerAsset = false;
+		for (const UDataLayerAsset* DataLayerAsset : InActor->GetDataLayerAssets(bIncludeExternalDataLayerAsset))
+		{
+			FAssignActorDataLayer::RemoveDataLayerAsset(InActor, DataLayerAsset);
+		}
+		// Second, move to new External Data Layer if any or different. Subsequent valid data layers should be in that EDL, and the EDL must be added first for package paths to allow adding the DLs.
+		if (OldExternalDataLayerAsset != NewExternalDataLayerAsset)
+		{
+			verify(FExternalDataLayerHelper::MoveActorsToExternalDataLayer({ InActor }, Params));
+		}
+		// Finally, apply the rest of the layers
 		for (UDataLayerInstance* DataLayerInstance : InDataLayerInstances)
 		{
 			if (!DataLayerInstance->IsA<UExternalDataLayerInstance>())
 			{
 				AddActorToDataLayer(InActor, DataLayerInstance);
 			}
-		}
-		// Move to new External Data Layer
-		if (OldExternalDataLayerAsset != NewExternalDataLayerAsset)
-		{
-			verify(FExternalDataLayerHelper::MoveActorsToExternalDataLayer({ InActor }, Params));
 		}
 	}
 	return true;
@@ -2188,42 +2185,5 @@ bool UDataLayerEditorSubsystem::ApplyActorEditorContextDataLayersToActors(const 
 	}
 	return bSuccess;
 }
-
-//~ Begin Deprecated
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-
-bool UDataLayerEditorSubsystem::RenameDataLayer(UDataLayerInstance* DataLayerInstance, const FName& InDataLayerLabel)
-{
-	if (DataLayerInstance->SupportRelabeling())
-	{
-		if (DataLayerInstance->RelabelDataLayer(InDataLayerLabel))
-		{
-			BroadcastDataLayerChanged(EDataLayerAction::Rename, DataLayerInstance, "DataLayerLabel");
-			return true;
-		}	
-	}
-
-	return false;
-}
-
-UDataLayerInstance* UDataLayerEditorSubsystem::GetDataLayerFromLabel(const FName& DataLayerLabel) const
-{
-	if (AWorldDataLayers* WorldDataLayers = GetWorld()->GetWorldDataLayers())
-	{
-		const UDataLayerInstance* DataLayerInstance = WorldDataLayers->GetDataLayerFromLabel(DataLayerLabel);
-		return const_cast<UDataLayerInstance*>(DataLayerInstance);
-	}
-	return nullptr;
-}
-
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
-UDataLayerInstance* UDataLayerEditorSubsystem::GetDataLayer(const FActorDataLayer& ActorDataLayer) const
-{
-	return GetDataLayerInstance(ActorDataLayer.Name);
-}
-
-//~ End Deprecated
 
 #undef LOCTEXT_NAMESPACE

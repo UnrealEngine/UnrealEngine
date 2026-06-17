@@ -12,7 +12,7 @@ class ITextLayoutMarshaller
 {
 public:
 
-	virtual ~ITextLayoutMarshaller() {}
+	virtual ~ITextLayoutMarshaller() = default;
 
 	/**
 	 * Populate the text layout from the string

@@ -90,7 +90,7 @@ public:
 
 	/** Opacity of translucent version of the trimming mesh */
 	UPROPERTY(EditAnywhere, Category = Display, meta = (EditCondition = "bShowTrimmingMesh", ClampMin = "0", ClampMax = "1"))
-	float OpacityOfTrimmingMesh = .2;
+	float OpacityOfTrimmingMesh = .2f;
 
 	/** Color of translucent version of the trimming mesh */
 	UPROPERTY(EditAnywhere, Category = Display, meta = (EditCondition = "bShowTrimmingMesh"), AdvancedDisplay)

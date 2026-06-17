@@ -12,16 +12,19 @@ public class FreeType2 : ModuleRules
 		{
 			if (Target.IsInPlatformGroup(UnrealPlatformGroup.Android))
 			{
-				return "FreeType2-2.10.4";
+				return "FreeType2-2.14.1";
 			}
-			else if (Target.IsInPlatformGroup(UnrealPlatformGroup.IOS) ||
+			else if (Target.IsInPlatformGroup(UnrealPlatformGroup.Windows) ||
+				Target.IsInPlatformGroup(UnrealPlatformGroup.IOS) ||
 				Target.Platform == UnrealTargetPlatform.Mac ||
-				Target.Platform == UnrealTargetPlatform.TVOS ||
-				Target.IsInPlatformGroup(UnrealPlatformGroup.Windows) ||
-				Target.IsInPlatformGroup(UnrealPlatformGroup.Unix)
+				Target.Platform == UnrealTargetPlatform.TVOS
 			)
 			{
-				return "FreeType2-2.10.0";
+				return "FreeType2-2.14.1";
+			}
+			else if (Target.IsInPlatformGroup(UnrealPlatformGroup.Unix))
+			{
+				return "FreeType2-2.14.1";
 			}
 			else
 			{
@@ -60,14 +63,9 @@ public class FreeType2 : ModuleRules
 
 		string LibPath;
 
-		if (FreeType2Version.StartsWith("FreeType2-2.10."))
-		{
-			// FreeType needs these to deal with bitmap fonts
-			AddEngineThirdPartyPrivateStaticDependencies(Target, "zlib");
-			AddEngineThirdPartyPrivateStaticDependencies(Target, "UElibPNG");
-
-			PublicDefinitions.Add("WITH_FREETYPE_V210=1"); // TODO: Remove this once everything is using FreeType 2.10.0
-		}
+		// FreeType needs these to deal with bitmap fonts
+		AddEngineThirdPartyPrivateStaticDependencies(Target, "zlib");
+		AddEngineThirdPartyPrivateStaticDependencies(Target, "UElibPNG");
 
 		if (Target.IsInPlatformGroup(UnrealPlatformGroup.Windows))
 		{

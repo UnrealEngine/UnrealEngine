@@ -3,6 +3,7 @@
 #include "ThumbnailRendering/MaterialInstanceThumbnailRenderer.h"
 #include "Misc/App.h"
 #include "ShowFlags.h"
+#include "Materials/MaterialInstanceConstant.h"
 #include "Materials/MaterialInterface.h"
 #include "Materials/Material.h"
 #include "SceneView.h"
@@ -25,11 +26,11 @@ UMaterialInstanceThumbnailRenderer::UMaterialInstanceThumbnailRenderer(const FOb
 
 void UMaterialInstanceThumbnailRenderer::Draw(UObject* Object, int32 X, int32 Y, uint32 Width, uint32 Height, FRenderTarget* RenderTarget, FCanvas* Canvas, bool bAdditionalViewFamily)
 {
-	UMaterialInterface* MatInst = Cast<UMaterialInterface>(Object);
-	if (MatInst != nullptr)
+	UMaterialInterface* MaterialInterface = Cast<UMaterialInterface>(Object);
+	if (MaterialInterface != nullptr)
 	{
-		UMaterial* Mat = MatInst->GetMaterial();
-		if (Mat != nullptr && Mat->IsUIMaterial())
+		UMaterial* BaseMaterial = MaterialInterface->GetMaterial();
+		if (BaseMaterial != nullptr && BaseMaterial->IsUIMaterial())
 		{
 			if (WidgetRenderer == nullptr)
 			{
@@ -44,7 +45,7 @@ void UMaterialInstanceThumbnailRenderer::Draw(UObject* Object, int32 X, int32 Y,
 				check(UIMaterialBrush);
 			}
 		
-			UIMaterialBrush->SetMaterial(MatInst);
+			UIMaterialBrush->SetMaterial(MaterialInterface);
 
 			UTexture2D* CheckerboardTexture = UThumbnailManager::Get().CheckerboardTexture;
 			
@@ -87,13 +88,31 @@ void UMaterialInstanceThumbnailRenderer::Draw(UObject* Object, int32 X, int32 Y,
 				ThumbnailScene = new FMaterialThumbnailScene();
 			}
 
-			ThumbnailScene->SetMaterialInterface(MatInst);
+			// If the material doesn't have the static mesh usage flag then create a child
+			// instance with the usage flag set and use that for the thumbnail rendering.
+			if (!MaterialInterface->GetUsageByFlag(MATUSAGE_StaticMesh))
+			{
+				if (!OverrideMaterialInstance || OverrideMaterialInstance->Parent != MaterialInterface)
+				{
+					OverrideMaterialInstance = NewObject<UMaterialInstanceConstant>();
+					OverrideMaterialInstance->SetParentEditorOnly(MaterialInterface);
+					OverrideMaterialInstance->BasePropertyOverrides.bOverride_UsageFlags = (1 << MATUSAGE_StaticMesh);
+					OverrideMaterialInstance->BasePropertyOverrides.UsageFlags = (1 << MATUSAGE_StaticMesh);
+					OverrideMaterialInstance->UpdateStaticPermutation();
+				}
+				ThumbnailScene->SetMaterialInterface(OverrideMaterialInstance);
+			}
+			else
+			{
+				ThumbnailScene->SetMaterialInterface(MaterialInterface);
+			}
+
 			FSceneViewFamilyContext ViewFamily( FSceneViewFamily::ConstructionValues( RenderTarget, ThumbnailScene->GetScene(), FEngineShowFlags(ESFIM_Game) )
 				.SetTime(UThumbnailRenderer::GetTime())
 				.SetAdditionalViewFamily(bAdditionalViewFamily));
 
 			ViewFamily.EngineShowFlags.DisableAdvancedFeatures();
-			ViewFamily.EngineShowFlags.SetSeparateTranslucency(ThumbnailScene->ShouldSetSeparateTranslucency(MatInst));
+			ViewFamily.EngineShowFlags.SetSeparateTranslucency(ThumbnailScene->ShouldSetSeparateTranslucency(MaterialInterface));
 			ViewFamily.EngineShowFlags.MotionBlur = 0;
 			ViewFamily.EngineShowFlags.AntiAliasing = 0;
 
@@ -106,9 +125,9 @@ void UMaterialInstanceThumbnailRenderer::Draw(UObject* Object, int32 X, int32 Y,
 
 bool UMaterialInstanceThumbnailRenderer::CanVisualizeAsset(UObject* Object)
 {
-	if (UMaterialInterface* MatInst = Cast<UMaterialInterface>(Object))
+	if (UMaterialInterface* MaterialInterface = Cast<UMaterialInterface>(Object))
 	{
-		if (MatInst->IsCompiling())
+		if (MaterialInterface->IsCompiling())
 		{
 			return false;
 		}

@@ -48,7 +48,7 @@ class  IXRTrackingSystem : public IModularFeature, public IXRSystemIdentifier
 public:
 	static FName GetModularFeatureName()
 	{
-		static const FName FeatureName = FName(TEXT("XRTrackingSystem"));
+		static const FName FeatureName = FName("XRTrackingSystem");
 		return FeatureName;
 	}
 
@@ -118,11 +118,6 @@ public:
 	 * @return true if the system currently has valid tracking info for the given device ID.
 	 */
 	virtual bool IsTracking(int32 DeviceId) = 0;
-
-	/** 
-	 * Temporary method until Morpheus controller code has been refactored.
-	 */
-	virtual void RebaseObjectOrientationAndPosition(FVector& Position, FQuat& Orientation) const {};
 
 	/** 
 	 * Get the current pose for a device.
@@ -325,16 +320,6 @@ public:
 		return nullptr; 
 	}
 
-	/**
-	 * Deprecated, and will be removed in a future release.
-	 
-	 * Access optional HMD input override interface.
-	 *
-	 * @return a IXRInput pointer or a nullptr if not supported
-	 */
-	UE_DEPRECATED(5.6, "IXRInput is deprecated and will be removed in a future release.")
-	virtual class IXRInput* GetXRInput() { return nullptr; }
-
 
 	/**
 	* Access optionsal ARCompositionComponent
@@ -404,27 +389,16 @@ public:
 	 * Called just before rendering the current frame on the render thread. Invoked before applying late update, so plugins that want to refresh poses on the
 	 * render thread prior to late update. Use this to perform any initializations prior to rendering.
 	 */
-	UE_DEPRECATED(5.6, "Use the FRDGBuilder overload instead")
-	virtual void OnBeginRendering_RenderThread(FRHICommandListImmediate& RHICmdList, FSceneViewFamily& ViewFamily) final {}
 	HEADMOUNTEDDISPLAY_API virtual void OnBeginRendering_RenderThread(FRDGBuilder& GraphBuilder, FSceneViewFamily& ViewFamily);
 
 	/**
 	 * Called just before rendering the current frame on the game frame.
 	 */
-	UE_DEPRECATED(5.6, "Use the FSceneViewFamily overload instead")
-	virtual void OnBeginRendering_GameThread() final {}
-	virtual void OnBeginRendering_GameThread(FSceneViewFamily& InViewFamily)
-	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		OnBeginRendering_GameThread();
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
+	virtual void OnBeginRendering_GameThread(FSceneViewFamily& InViewFamily) {}
 
 	/**
 	 * Called just after the late update on the render thread passing back the current relative transform.
 	 */
-	UE_DEPRECATED(5.6, "Use the FRDGBuilder overload instead")
-	virtual void OnLateUpdateApplied_RenderThread(FRHICommandListImmediate& RHICmdList, const FTransform& NewRelativeTransform) final {}
 	HEADMOUNTEDDISPLAY_API virtual void OnLateUpdateApplied_RenderThread(FRDGBuilder& GraphBuilder, const FTransform& NewRelativeTransform);
 
 	/**

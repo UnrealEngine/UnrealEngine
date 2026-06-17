@@ -7,6 +7,8 @@
 #include "Engine/StaticMesh.h"
 #include "Logs/Text3DLogs.h"
 #include "MeshDescription.h"
+#include "Renderers/Text3DRendererBase.h"
+#include "Settings/Text3DProjectSettings.h"
 #include "Subsystems/Text3DEngineSubsystem.h"
 #include "Text3DComponent.h"
 
@@ -71,6 +73,17 @@ void UText3DDefaultGeometryExtension::SetPivotVAlignment(EText3DVerticalTextAlig
 	OnGeometryOptionsChanged();
 }
 
+void UText3DDefaultGeometryExtension::SetCollisionEnabled(ECollisionEnabled::Type InCollisionEnabled)
+{
+	if (CollisionEnabled == InCollisionEnabled)
+	{
+		return;
+	}
+
+	CollisionEnabled = InCollisionEnabled;
+	OnCollisionEnabledChanged();
+}
+
 void UText3DDefaultGeometryExtension::SetExtrude(const float Value)
 {
 	const float NewValue = FMath::Max(0.0f, Value);
@@ -124,6 +137,20 @@ void UText3DDefaultGeometryExtension::SetBevelSegments(const int32 Value)
 	OnGeometryOptionsChanged();
 }
 
+void UText3DDefaultGeometryExtension::PostInitProperties()
+{
+	Super::PostInitProperties();
+
+	if (!HasAnyFlags(RF_ClassDefaultObject))
+	{
+		const UText3DProjectSettings* const Settings = UText3DProjectSettings::Get();
+		if (Settings && Settings->ShouldForceDisableTextCollision())
+		{
+			CollisionEnabled = ECollisionEnabled::NoCollision;
+		}
+	}
+}
+
 #if WITH_EDITOR
 void UText3DDefaultGeometryExtension::PostEditUndo()
 {
@@ -152,6 +179,10 @@ void UText3DDefaultGeometryExtension::PostEditChangeProperty(FPropertyChangedEve
 	{
 		OnGeometryOptionsChanged();
 	}
+	else if (InEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(UText3DDefaultGeometryExtension, CollisionEnabled))
+	{
+		OnCollisionEnabledChanged();
+	}
 }
 #endif
 
@@ -165,32 +196,42 @@ EText3DVerticalTextAlignment UText3DDefaultGeometryExtension::GetGlyphVAlignment
 	return PivotVAlignment;
 }
 
+ECollisionEnabled::Type UText3DDefaultGeometryExtension::GetGlyphCollisionEnabled() const
+{
+	return CollisionEnabled;
+}
+
 const FGlyphMeshParameters* UText3DDefaultGeometryExtension::GetGlyphMeshParameters() const
 {
 	return &GlyphMeshParameters;
 }
 
-EText3DExtensionResult UText3DDefaultGeometryExtension::PreRendererUpdate(const UE::Text3D::Renderer::FUpdateParameters& InParameters)
+void UText3DDefaultGeometryExtension::PrepareBuild(EText3DRendererFlags InUpdateFlags)
 {
-	if (InParameters.CurrentFlag != EText3DRendererFlags::Geometry)
+	if (!EnumHasAnyFlags(InUpdateFlags, EText3DRendererFlags::Geometry))
 	{
-		return EText3DExtensionResult::Active;
+		return;
 	}
 
-	const UText3DComponent* TextComponent = GetText3DComponent();
-	const int32 TypefaceIndex = TextComponent->GetTypeFaceIndex();
+	TRACE_CPUPROFILER_EVENT_SCOPE(UText3DDefaultGeometryExtension::PrepareRebuild);
 
+	// Refresh typeface to ensure type face index is up-to-date.
+	UText3DComponent* const TextComponent = GetText3DComponent();
+	TextComponent->RefreshTypeface();
+
+	const int32 TypefaceIndex = TextComponent->GetTypeFaceIndex();
 	if (TypefaceIndex == INDEX_NONE)
 	{
 		const UFont* Font = TextComponent->GetFont();
-		UE_LOG(LogText3D, Error, TEXT("Invalid typeface index returned for font %s : %i"), Font ? *Font->GetName() : TEXT("invalid"), TypefaceIndex);
-		return EText3DExtensionResult::Failed;
+		UE_LOGF(LogText3D, Error, "Invalid typeface index returned for font %ls : %i", Font ? *Font->GetName() : TEXT("invalid"), TypefaceIndex);
+		return;
 	}
 
 	const float GlyphExtrude = FMath::TruncToFloat(GetExtrude() * 10.f) / 10.f;
 	const float GlyphBevel = FMath::TruncToFloat(GetBevel() * 10.f) / 10.f;
 	const float GlyphOutline = FMath::TruncToFloat(GetOutline() * 10.f) / 10.f;
 
+	const UText3DRendererBase* TextRenderer = TextComponent->GetTextRendererClass().GetDefaultObject();
 	GlyphMeshParameters =
 	{
 		.Extrude = GlyphExtrude,
@@ -201,8 +242,12 @@ EText3DExtensionResult UText3DDefaultGeometryExtension::PreRendererUpdate(const 
 		.OutlineExpand = GlyphOutline,
 		.OutlineType = GetOutlineType(),
 		.PivotOffset = GetPivotOffset(),
+		.MeshType = TextRenderer ? TextRenderer->GetMeshType() : EText3DMeshType::Unknown,
 	};
+}
 
+EText3DExtensionResult UText3DDefaultGeometryExtension::PreRendererUpdate(const UE::Text3D::Renderer::FUpdateParameters& InParameters)
+{
 	// Keep to clean after
 	return EText3DExtensionResult::Active;
 }
@@ -250,6 +295,11 @@ void UText3DDefaultGeometryExtension::OnGeometryOptionsChanged()
 	RequestUpdate(EText3DRendererFlags::All);
 }
 
+void UText3DDefaultGeometryExtension::OnCollisionEnabledChanged()
+{
+	RequestUpdate(EText3DRendererFlags::Geometry);
+}
+
 float UText3DDefaultGeometryExtension::GetMaxBevel() const
 {
 	return Extrude / 2.0f;
@@ -262,9 +312,9 @@ FVector UText3DDefaultGeometryExtension::GetPivotOffset() const
 	case EText3DHorizontalTextAlignment::Left:
 		return FVector::ZeroVector;
 	case EText3DHorizontalTextAlignment::Center:
-		return FVector(0.0f, -0.5f, 0.0f);
+		return FVector(0.0f, 0.5f, 0.0f);
 	case EText3DHorizontalTextAlignment::Right:
-		return FVector(0.0f, -1.f, 0.0f);
+		return FVector(0.0f, 1.f, 0.0f);
 	}
 
 	return FVector::ZeroVector;

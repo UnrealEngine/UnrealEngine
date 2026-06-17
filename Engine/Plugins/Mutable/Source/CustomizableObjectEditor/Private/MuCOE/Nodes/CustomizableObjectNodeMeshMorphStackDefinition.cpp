@@ -2,47 +2,126 @@
 
 #include "MuCOE/Nodes/CustomizableObjectNodeMeshMorphStackDefinition.h"
 
-#include "Engine/SkeletalMesh.h"
+#include "CONodeComponentSkeletalMesh.h"
+#include "ScopedTransaction.h"
+#include "MuCO/CustomizableObjectCustomVersion.h"
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
-#include "MuCOE/GraphTraversal.h"
-#include "MuCOE/Nodes/CustomizableObjectNodeSkeletalMesh.h"
+#include "MuCOE/UnrealEditorPortabilityHelpers.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeTable.h"
+#include "MuCOE/RemapPins/CustomizableObjectNodeRemapPinsByPosition.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CustomizableObjectNodeMeshMorphStackDefinition)
 
 class UCustomizableObjectNodeRemapPins;
 
-
 #define LOCTEXT_NAMESPACE "CustomizableObjectEditor"
+
+
+void UCustomizableObjectNodeMeshMorphStackDefinition::BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion)
+{
+	Super::BackwardsCompatibleFixup(CustomizableObjectCustomVersion);
+	
+	if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::MorphStackDefinition_RemovedMorphAutoPopulate)
+	{
+		{
+			// Remove the MeshPin as we are no longer going to use it
+			if (UEdGraphPin* MeshPin = FindPin(TEXT("Mesh")))
+			{		
+				// At this point the pin should be safe to remove
+				Super::CustomRemovePin(*MeshPin);
+			}
+		
+			auto RemappingFunctionToFixMorphStackPinName = [&](UCustomizableObjectNode* Node, UCustomizableObjectNodeRemapPins* Remapper) -> void
+			{
+				// Change the structure of the data in the Morph target pins so they no longer hold the name of the morph on the pinname but on its pindata
+				check(MorphTargetPinReferences.IsEmpty());
+				for (int32 MorphNameIndex = 0; MorphNameIndex < MorphNames_DEPRECATED.Num(); ++MorphNameIndex)
+				{
+					UCONodeMeshMorphStackDefinitionPinData* MorphTargetPinData = NewObject<UCONodeMeshMorphStackDefinitionPinData>(this);
+					MorphTargetPinData->TargetMorphName = *MorphNames_DEPRECATED[MorphNameIndex];
+
+					const FString PinName = FString("Target");
+					UEdGraphPin* MorphPin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_Float, FName(*PinName), FText::FromString(PinName), MorphTargetPinData);
+					MorphTargetPinReferences.Add(MorphPin);
+				}
+			
+				// Correct the name of the Mesh Morph pin from "Stack" to "Morph Stack" 
+				CustomCreatePin(EGPD_Output, UEdGraphSchema_CustomizableObject::PC_Stack);
+			};
+			
+			FixupReconstructPins(CreateRemapPinsByPosition(), RemappingFunctionToFixMorphStackPinName);
+		}
+	}
+	
+	else if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::MorphStackDefinition_RemoveOrphanMeshPin)
+	{
+		if (UEdGraphPin* MeshPin = FindPin(TEXT("Mesh")))
+		{		
+			// At this point the pin should be safe to remove
+			Super::CustomRemovePin(*MeshPin);
+		}
+	}
+}
 
 
 void UCustomizableObjectNodeMeshMorphStackDefinition::AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins)
 {
-	const UEdGraphSchema_CustomizableObject* Schema = GetDefault<UEdGraphSchema_CustomizableObject>();
-
-	UpdateMorphList();
-	
 	// Input pins
-	UEdGraphPin* MeshPin = CustomCreatePin(EGPD_Input, Schema->PC_Mesh, FName(TEXT("Mesh")));
-	MeshPin->bDefaultValueIsIgnored = true;
-
-	for (int32 i = 0; i < MorphNames.Num(); ++i)
+	MorphTargetPinReferences.Empty();
+	TArray<UEdGraphPin*> NonOrphanPins = GetAllNonOrphanPins();
+	for (const UEdGraphPin* NonOrphanPin : NonOrphanPins)
 	{
-		FString PinName = MorphNames[i] + FString("_Morph");
-		UEdGraphPin* Pin = CustomCreatePin(EGPD_Input, Schema->PC_Float, FName(*PinName));
-		Pin->PinFriendlyName = FText::FromString(MorphNames[i]);
-		Pin->bDefaultValueIsIgnored = true;
+		if (!NonOrphanPin)
+		{
+			continue;
+		}
+		
+		if (!IsMorphTargetPin(*NonOrphanPin))
+		{
+			continue;
+		}
+		
+		// Retrieve the old pin data
+		const UCONodeMeshMorphStackDefinitionPinData* OldMorphTargetPinData = CastChecked<UCONodeMeshMorphStackDefinitionPinData>(GetPinData(*NonOrphanPin));
+		
+		// Create a new one based on the old one
+		UCONodeMeshMorphStackDefinitionPinData* NewMorphTargetPinData = NewObject<UCONodeMeshMorphStackDefinitionPinData>(this);
+		NewMorphTargetPinData->TargetMorphName = OldMorphTargetPinData->TargetMorphName;
+			
+		// Add a new pin
+		UEdGraphPin* NewPin = CreateMorphTargetPin(*NewMorphTargetPinData);
+		check(NewPin);
+		MorphTargetPinReferences.Add(NewPin);
 	}
 
 	// Output pins
-	UEdGraphPin* StackPin = CustomCreatePin(EGPD_Output, Schema->PC_Stack, FName(TEXT("Stack")));
-	StackPin->bDefaultValueIsIgnored = true;
+	CustomCreatePin(EGPD_Output, UEdGraphSchema_CustomizableObject::PC_Stack);
+}
+
+
+UCustomizableObjectNodeRemapPins* UCustomizableObjectNodeMeshMorphStackDefinition::CreateRemapPinsDefault() const
+{
+	return CreateRemapPinsByPosition();
+}
+
+
+bool UCustomizableObjectNodeMeshMorphStackDefinition::IsMorphTargetPin(const UEdGraphPin& Pin) const
+{
+	return Pin.Direction == EGPD_Input && Pin.PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_Float;
+}
+
+
+UEdGraphPin* UCustomizableObjectNodeMeshMorphStackDefinition::CreateMorphTargetPin(UCONodeMeshMorphStackDefinitionPinData& InPinData)
+{
+	const FString PinName = FString("Target");
+	UEdGraphPin* MorphPin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_Float, FName(*PinName), FText::FromString(PinName), &InPinData);
+	return MorphPin;
 }
 
 
 FText UCustomizableObjectNodeMeshMorphStackDefinition::GetNodeTitle(ENodeTitleType::Type TittleType)const
 {
-	return LOCTEXT("Mesh_Morph_Stack_Definition", "Mesh Morph Stack Definition");
+	return LOCTEXT("Mesh_Morph_Stack_Definition", "Morph Stack Definition");
 }
 
 
@@ -58,167 +137,102 @@ FText UCustomizableObjectNodeMeshMorphStackDefinition::GetTooltipText() const
 }
 
 
-void UCustomizableObjectNodeMeshMorphStackDefinition::PinConnectionListChanged(UEdGraphPin* Pin)
+FText UCustomizableObjectNodeMeshMorphStackDefinition::GetPinEditableName(const UEdGraphPin& Pin) const
 {
-	Super::PinConnectionListChanged(Pin);
-
-	if (Pin->Direction == EGPD_Input && Pin->PinName == "Mesh")
+	if (ensure(IsMorphTargetPin(Pin)))
 	{
-		Super::ReconstructNode();
-	}
-}
-
-
-void UCustomizableObjectNodeMeshMorphStackDefinition::ReconstructNode(UCustomizableObjectNodeRemapPins* RemapPins)
-{
-	Super::ReconstructNode(RemapPins);
-}
-
-
-void UCustomizableObjectNodeMeshMorphStackDefinition::UpdateMorphList()
-{
-	MorphNames.Empty();
-
-	UEdGraphPin* MeshPin = GetMeshPin();
-
-	if (!MeshPin)
-	{
-		return;
-	}
-
-	UEdGraphPin* OutputMeshPin = FollowInputPin(*MeshPin);
-
-	if (!OutputMeshPin)
-	{
-		return;
+		if (const UCONodeMeshMorphStackDefinitionPinData* TypedMorphTargetPinData = Cast<UCONodeMeshMorphStackDefinitionPinData>(GetPinData(Pin)))
+		{
+			return FText::FromName(TypedMorphTargetPinData->TargetMorphName);
+		}
 	}
 	
-	const UEdGraphPin* MeshNodePin = FindMeshBaseSource(*OutputMeshPin, false);
+	return Super::GetPinEditableName(Pin);
+}
 
-	if (MeshNodePin && MeshNodePin->GetOwningNode())
+
+void UCustomizableObjectNodeMeshMorphStackDefinition::SetPinEditableName(const UEdGraphPin& Pin, const FText& Value)
+{
+	if (ensure(IsMorphTargetPin(Pin)))
 	{
-		USkeletalMesh* SkeletalMesh = nullptr;
-
-		if (const ICustomizableObjectNodeMeshInterface* MeshNode = Cast<ICustomizableObjectNodeMeshInterface>(MeshNodePin->GetOwningNode()))
-		{
-			SkeletalMesh = Cast<USkeletalMesh>(UE::Mutable::Private::LoadObject(MeshNode->GetMesh()));
-		}
-		else if (const UCustomizableObjectNodeTable* TableNode = Cast<UCustomizableObjectNodeTable>(MeshNodePin->GetOwningNode()))
-		{
-			SkeletalMesh = TableNode->GetColumnDefaultAssetByType<USkeletalMesh>(MeshNodePin);
-		}
-		else
-		{
-			unimplemented();
-		}
-
-		if (SkeletalMesh)
-		{
-			for (int32 i = 0; i < SkeletalMesh->GetMorphTargets().Num(); ++i)
-			{
-				MorphNames.Add(SkeletalMesh->GetMorphTargets()[i]->GetName());
-			}
-		}
+		FScopedTransaction LocalTransaction(LOCTEXT("NodeMeshMorphStackDefinition_SetNamePinEditableNameTransaction", "Change Pin Name"));
+		
+		UCONodeMeshMorphStackDefinitionPinData* TypedMorphTargetPinData = CastChecked<UCONodeMeshMorphStackDefinitionPinData>(GetPinData(Pin));
+		TypedMorphTargetPinData->Modify();
+		
+		TypedMorphTargetPinData->TargetMorphName = FName{Value.ToString()};
+		PinEditableNameChangedDelegate.Broadcast(Pin, Value);
+	}
+	else
+	{
+		Super::SetPinEditableName(Pin, Value);
 	}
 }
 
 
-UEdGraphPin* UCustomizableObjectNodeMeshMorphStackDefinition::GetMeshPin() const
+EEditablePinNameBoxVisibilityPolicy UCustomizableObjectNodeMeshMorphStackDefinition::GetEditablePinNameVisibilityPolicy(const UEdGraphPin& Pin) const
 {
-	return FindPin(TEXT("Mesh"), EGPD_Input);
+	return EEditablePinNameBoxVisibilityPolicy::ALWAYS_VISIBLE;
 }
 
 
-UEdGraphPin* UCustomizableObjectNodeMeshMorphStackDefinition::GetStackPin() const
+EAddPinNodeButtonLocation UCustomizableObjectNodeMeshMorphStackDefinition::GetAddPinButtonNodeSide() const
 {
-	return FindPin(TEXT("Stack"), EGPD_Output);
+	return EAddPinNodeButtonLocation::INPUT;
 }
 
 
-UEdGraphPin* UCustomizableObjectNodeMeshMorphStackDefinition::GetMorphPin(int32 Index) const
+void UCustomizableObjectNodeMeshMorphStackDefinition::AddPinFromUI()
 {
-	FString PinName = MorphNames[Index] + FString("_Morph");
-
-	return FindPin(PinName);
+	Super::AddPinFromUI();
+	
+	FScopedTransaction Transaction(LOCTEXT("NodeMeshMorphStackDefinition_AddPinFromNodeUITransaction", "Add Pin from Node UI"));
+	Modify();
+	
+	// Create a new one based on the old one
+	UCONodeMeshMorphStackDefinitionPinData* NewMorphTargetPinData = NewObject<UCONodeMeshMorphStackDefinitionPinData>(this);
+			
+	// Add a new pin
+	if (const UEdGraphPin* NewPin = CreateMorphTargetPin(*NewMorphTargetPinData))
+	{
+		MorphTargetPinReferences.Add(NewPin);
+		GetGraph()->NotifyNodeChanged(this);
+	}
 }
 
 
-int32 UCustomizableObjectNodeMeshMorphStackDefinition::NextConnectedPin(int32 Index, TArray<FString> AvailableMorphs) const
+bool UCustomizableObjectNodeMeshMorphStackDefinition::CanPinBeRemoved(const UEdGraphPin& Pin) const
 {
-	if (AvailableMorphs.Num())
-	{
-		for (int32 i = Index + 1; i < MorphNames.Num(); ++i)
-		{
-			FString PinName = MorphNames[i] + FString("_Morph");
-
-			UEdGraphPin* NextPin = FindPin(PinName);
-
-			// Checking if the node contains another connected pin and if the morph of this pin existis in the skeletal mesh
-			if (NextPin && FollowInputPin(*NextPin) && AvailableMorphs.Contains(MorphNames[i]))
-			{
-				return i;
-			}
-		}
-	}
-
-	return -1;
+	return IsMorphTargetPin(Pin);
 }
 
 
-bool UCustomizableObjectNodeMeshMorphStackDefinition::IsNodeOutDatedAndNeedsRefresh()
+bool UCustomizableObjectNodeMeshMorphStackDefinition::CustomRemovePin(UEdGraphPin& Pin)
 {
-	UEdGraphPin* MeshPin = GetMeshPin();
-
-	if (!MeshPin)
+	if (IsMorphTargetPin(Pin))
 	{
-		return false;
+		MorphTargetPinReferences.Remove(FEdGraphPinReference(&Pin));
 	}
 
-	UEdGraphPin* OutputMeshPin = FollowInputPin(*MeshPin);
+	return Super::CustomRemovePin(Pin);
+}
 
-	if (!OutputMeshPin)
+
+bool UCustomizableObjectNodeMeshMorphStackDefinition::CanRenamePin(const UEdGraphPin& Pin) const
+{
+	return IsMorphTargetPin(Pin);
+}
+
+
+FName UCustomizableObjectNodeMeshMorphStackDefinition::GetMorphTargetName(const UEdGraphPin& Pin) const
+{
+	if (ensure(IsMorphTargetPin(Pin)))
 	{
-		if (MorphNames.Num())
-		{
-			return true;
-		}
-
-		return false;
+		const UCONodeMeshMorphStackDefinitionPinData* TypedMorphTargetPinData = CastChecked<UCONodeMeshMorphStackDefinitionPinData>(GetPinData(Pin));
+		return TypedMorphTargetPinData->TargetMorphName;
 	}
-
-	const UEdGraphPin* MeshNodePin = FindMeshBaseSource(*OutputMeshPin, false);
-
-	if (MeshNodePin && MeshNodePin->GetOwningNode())
-	{
-		USkeletalMesh* SkeletalMesh = nullptr;
-
-		if (const UCustomizableObjectNodeSkeletalMesh* SkeletalMeshNode = Cast< UCustomizableObjectNodeSkeletalMesh >(MeshNodePin->GetOwningNode()))
-		{
-			SkeletalMesh = UE::Mutable::Private::LoadObject(SkeletalMeshNode->SkeletalMesh);
-		}
-		else if (const UCustomizableObjectNodeTable* TableNode = Cast< UCustomizableObjectNodeTable >(MeshNodePin->GetOwningNode()))
-		{
-			SkeletalMesh = TableNode->GetColumnDefaultAssetByType<USkeletalMesh>(MeshNodePin);
-		}
-
-		if (SkeletalMesh)
-		{
-			if (SkeletalMesh->GetMorphTargets().Num() != MorphNames.Num())
-			{
-				return true;
-			}
-
-			for (int32 i = 0; i < SkeletalMesh->GetMorphTargets().Num(); ++i)
-			{
-				if (!MorphNames.Contains(SkeletalMesh->GetMorphTargets()[i]->GetName()))
-				{
-					return true;
-				}
-			}
-		}
-	}
-
-	return false;
+	
+	return NAME_None;
 }
 
 

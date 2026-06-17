@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 using System.IdentityModel.Tokens.Jwt;
+using System.Linq;
 using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
@@ -475,9 +476,11 @@ namespace HordeServer.Accounts
 			payload[HordeClaimTypes.AccountId] = subject.Id.ToString();
 			payload[HordeClaimTypes.User] = subject.Login;
 			
-			foreach (IUserClaim claim in subject.Claims)
+			// A single claim type can occur multiple times, so ensure all values captured and grouped as an array-value when more than one exists
+			foreach (IGrouping<string, IUserClaim> group in subject.Claims.GroupBy(c => c.Type))
 			{
-				payload[claim.Type] = claim.Value;
+				string[] values = group.Select(c => c.Value).ToArray();
+				payload[group.Key] = values.Length == 1 ? values[0] : values;
 			}
 			
 			return CreateAndSignJwt(globals, payload);
@@ -512,9 +515,11 @@ namespace HordeServer.Accounts
 			properties[HordeClaimTypes.AccountId] = account.Id.ToString();
 			properties[HordeClaimTypes.User] = account.Login;
 
-			foreach (IUserClaim claim in account.Claims)
+			// A single claim type can occur multiple times, so ensure all values captured and grouped as an array-value when more than one exists
+			foreach (IGrouping<string, IUserClaim> group in account.Claims.GroupBy(c => c.Type))
 			{
-				properties[claim.Type] = claim.Value;
+				string[] values = group.Select(c => c.Value).ToArray();
+				properties[group.Key] = values.Length == 1 ? values[0] : values;
 			}
 		}
 

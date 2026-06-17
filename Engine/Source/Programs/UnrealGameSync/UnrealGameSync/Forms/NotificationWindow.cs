@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
+using System.ComponentModel;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Windows.Forms;
@@ -37,7 +38,9 @@ namespace UnrealGameSync
 		bool _mouseDownOverClose;
 
 		// Notifications
+		[DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
 		public Action? OnMoreInformation { get; set; }
+		[DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
 		public Action? OnDismiss { get; set; }
 
 		public NotificationWindow(Image inLogo)
@@ -81,13 +84,6 @@ namespace UnrealGameSync
 			}
 
 			base.Dispose(disposing);
-		}
-
-		protected override void OnClosed(EventArgs e)
-		{
-			base.OnClosed(e);
-
-			_logoImage.Dispose();
 		}
 
 		public void CalculateBounds()

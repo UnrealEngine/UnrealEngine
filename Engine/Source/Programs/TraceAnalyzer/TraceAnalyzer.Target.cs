@@ -33,7 +33,6 @@ public class TraceAnalyzerTarget : TargetRules
 
 		bEnableTrace = false; // UE_TRACE_ENABLED
 		GlobalDefinitions.Add("CPUPROFILERTRACE_ENABLED=0");
-		GlobalDefinitions.Add("GPUPROFILERTRACE_ENABLED=0");
 		GlobalDefinitions.Add("LOADTIMEPROFILERTRACE_ENABLED=0");
 		GlobalDefinitions.Add("STATSTRACE_ENABLED=0");
 		GlobalDefinitions.Add("COUNTERSTRACE_ENABLED=0");
@@ -49,7 +48,6 @@ public class TraceAnalyzerTarget : TargetRules
 		GlobalDefinitions.Add("UE_TRACE_ANALYSIS_DEBUG_API=1");
 		GlobalDefinitions.Add("UE_TRACE_ANALYSIS_DEBUG=1");
 		GlobalDefinitions.Add("UE_TRACE_ANALYSIS_DEBUG_LOG_IMPL=1");
-		GlobalDefinitions.Add("UE_TRACE_ANALYSIS_DEBUG_LEVEL=2");
 
 		//GlobalDefinitions.Add("_CRT_SECURE_NO_WARNINGS");
 		//GlobalDefinitions.Add("_CRT_NONSTDC_NO_WARNINGS");

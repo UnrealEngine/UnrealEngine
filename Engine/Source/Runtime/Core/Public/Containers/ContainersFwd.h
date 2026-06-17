@@ -6,6 +6,8 @@
 #include "CoreTypes.h"
 #include "Traits/IsContiguousContainer.h"
 
+// IWYU pragma: begin_exports
+
 /// @cond DOXYGEN_WARNINGS
 template<int IndexSize> class TSizedDefaultAllocator;
 template<int IndexSize> class TSizedNonshrinkingAllocator;
@@ -80,10 +82,12 @@ template<typename KeyType, typename ValueType, typename SetAllocator = FDefaultS
 template <typename T = void > struct TLess;
 template <typename> struct TTypeTraits;
 template<typename InKeyType, typename InValueType, typename ArrayAllocator = FDefaultAllocator, typename SortPredicate = TLess<typename TTypeTraits<InKeyType>::ConstPointerType> > class TSortedMap;
-template <typename InElementType, typename ArrayAllocator = FDefaultAllocator, typename SortPredicate = TLess<InElementType>> class TSortedSet;
+template <typename InElementType, typename ArrayAllocator = FDefaultAllocator, typename SortPredicate = TLess<typename TTypeTraits<InElementType>::ConstPointerType>> class TSortedSet;
 template<typename InElementType, typename KeyFuncs = DefaultKeyFuncs<InElementType>, typename Allocator = FDefaultSparseSetAllocator> class TSparseSet;
 template<typename InElementType, typename KeyFuncs = DefaultKeyFuncs<InElementType>, typename Allocator = FDefaultCompactSetAllocator> class TCompactSet;
 template<typename InElementType, typename KeyFuncs = DefaultKeyFuncs<InElementType>, typename Allocator = FDefaultSetAllocator> class TSet;
 template<typename InElementType, typename InSizeType = int32> class TStridedView;
 template<typename T, typename SizeType = int32> using TConstStridedView = TStridedView<const T, SizeType>;
 /// @endcond
+
+// IWYU pragma: end_exports

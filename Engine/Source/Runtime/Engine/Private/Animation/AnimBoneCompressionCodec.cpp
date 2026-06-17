@@ -63,14 +63,6 @@ FString UAnimBoneCompressionCodec::GetCodecDDCHandle() const
 void UAnimBoneCompressionCodec::PopulateDDCKey(const UE::Anim::Compression::FAnimDDCKeyArgs& KeyArgs, FArchive& Ar)
 {
 }
-
-void UAnimBoneCompressionCodec::PopulateDDCKey(const UAnimSequenceBase& AnimSeq, FArchive& Ar)
-{
-}
-
-void UAnimBoneCompressionCodec::PopulateDDCKey(FArchive& Ar)
-{
-}
 #endif
 
 

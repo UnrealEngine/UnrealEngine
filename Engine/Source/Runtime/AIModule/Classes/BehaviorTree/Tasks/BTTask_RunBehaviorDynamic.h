@@ -50,11 +50,11 @@ protected:
 	FGameplayTag InjectionTag;
 
 	/** default behavior to run */
-	UPROPERTY(Category=Node, EditAnywhere)
+	UPROPERTY(Category=Node, EditAnywhere, BlueprintReadOnly)
 	TObjectPtr<UBehaviorTree> DefaultBehaviorAsset;
 
 	/** current subtree */
-	UPROPERTY()
+	UPROPERTY(BlueprintReadOnly, Category = Node)
 	TObjectPtr<UBehaviorTree> BehaviorAsset;
 
 	/** called when subtree is removed from active stack */

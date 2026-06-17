@@ -2,6 +2,7 @@
 
 #include "EditorMode/PCGEdMode.h"
 
+#include "PCGEditorModule.h"
 #include "EditorMode/PCGEdModeCommands.h"
 #include "EditorMode/PCGEdModeSettings.h"
 #include "EditorMode/PCGEdModeStyle.h"
@@ -9,6 +10,7 @@
 #include "EditorMode/Tools/PCGInteractiveToolSettings.h"
 #include "EditorMode/Tools/Line/PCGDrawSplineTool.h"
 #include "EditorMode/Tools/Paint/PCGPaintTool.h"
+#include "EditorMode/Tools/Query/PCGQueryTool.h"
 #include "EditorMode/Tools/Volume/PCGVolumeTool.h"
 
 #include "ContextObjectStore.h"
@@ -32,6 +34,7 @@
 
 #include "ToolContextInterfaces.h"
 #include "ToolTargetManager.h"
+#include "Tools/ManualEdit/PCGManualEditTool.h"
 #include "ToolTargets/PrimitiveComponentToolTarget.h"
 #include "ViewportToolbar/UnrealEdViewportToolbar.h"
 
@@ -57,6 +60,80 @@ namespace PCGEditorMode
 			return ToolName ? *ToolName : FString(TEXT("<Invalid ToolName>"));
 		}
 	}
+
+	static FAutoConsoleCommand CommandEnablePCGTool(
+		TEXT("pcg.EnableTool"),
+		TEXT("Enables toolmode and selects the specified tool."),
+		FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& Args)
+		{
+			GLevelEditorModeTools().ActivateMode(UPCGEditorMode::EM_PCGEditorModeId, /*bToggle=*/false);
+			if (UEdMode* ThisMode = GLevelEditorModeTools().GetActiveScriptableMode(UPCGEditorMode::EM_PCGEditorModeId); ThisMode && !Args.IsEmpty())
+			{
+				ThisMode->GetInteractiveToolsContext()->StartTool(Args[0]);
+			}
+		}));
+
+	static FAutoConsoleCommand CommandSetGraphInTool(
+		TEXT("pcg.tool.SetGraph"),
+		TEXT("Sets graph on the current tool."),
+		FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& Args)
+		{
+			UEdMode* ThisMode = GLevelEditorModeTools().GetActiveScriptableMode(UPCGEditorMode::EM_PCGEditorModeId);
+			UPCGEditorMode* EditorMode = Cast<UPCGEditorMode>(ThisMode);
+			UPCGInteractiveToolSettings* ToolSettings = EditorMode ? Cast<UPCGInteractiveToolSettings>(EditorMode->GetCurrentToolSettings()) : nullptr;
+			if (ToolSettings && !Args.IsEmpty())
+			{
+				// If the input path is empty, or not pointing to a graph, the tool graph will be set to nullptr.
+				const FString& GraphPathString = Args[0];
+				const FSoftObjectPath GraphPath(GraphPathString);
+				UPCGGraphInterface* Graph = Cast<UPCGGraphInterface>(GraphPath.TryLoad());
+				ToolSettings->SetToolGraph(Graph);
+
+				if (Args.Num() > 1)
+				{
+					ToolSettings->SetActorLabel(FName(Args[1]));
+				}
+			}
+		}));
+
+	static FAutoConsoleCommand CommandIsolate(
+		TEXT("pcg.tool.Isolate"),
+		TEXT("Isolates (like clear PCG link) content from an actor with a PCG component into a separate actor."),
+		FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& Args)
+		{
+			if(Args.IsEmpty())
+			{
+				UE_LOGF(LogPCGEditor, Error, "Invalid arguments to the pcg.tool.Isolate command.");
+				return;
+			}
+
+			// [0] - selected actor
+			FSoftObjectPath ActorPath(Args[0]);
+			UObject* ActorObject = ActorPath.TryLoad();
+
+			AActor* Actor = Cast<AActor>(ActorObject);
+
+			if (!Actor)
+			{
+				UE_LOGF(LogPCGEditor, Error, "Unable to retrieve the actor '%ls' in the pcg.tool.Isolate command.", *Args[0]);
+				return;
+			}
+
+			// [1+] - tags conjunction
+			TArray<FName> Tags;
+
+			for (int ArgIndex = 1; ArgIndex < Args.Num(); ++ArgIndex)
+			{
+				Tags.Add(FName(Args[ArgIndex]));
+			}
+
+			FPCGMoveResourceParams Params
+			{
+				.RequiredTags = Tags
+			};
+			
+			UPCGActorHelpers::IsolateFromActor(Actor, Params);
+		}));
 }
 
 UPCGEditorMode::UPCGEditorMode()
@@ -193,6 +270,23 @@ void UPCGEditorMode::Enter()
 		RegisterTool(ToolManagerCommands.EnableVolumeTool, UPCGInteractiveToolSettings_Volume::StaticGetToolTag().ToString(), VolumeToolBuilder);
 	}
 
+	{
+		UPCGQueryToolBuilder* QueryToolBuilder = NewObject<UPCGQueryToolBuilder>();
+		QueryToolBuilder->SetToolClass(UPCGQueryTool::StaticClass());
+		RegisterTool(ToolManagerCommands.EnableQueryTool, UPCGQueryTool::StaticGetToolTag().ToString(), QueryToolBuilder);
+	}
+
+	{
+		UPCGQueryToolBuilder* QueryToolBuilder = NewObject<UPCGQueryToolBuilder>();
+		QueryToolBuilder->SetToolClass(UPCGIsolateTool::StaticClass());
+		RegisterTool(ToolManagerCommands.EnableIsolateTool, UPCGIsolateTool::StaticGetToolTag().ToString(), QueryToolBuilder);
+	}
+
+	{
+		UPCGManualEditToolBuilder* ManualEditToolBuilder = NewObject<UPCGManualEditToolBuilder>();
+		RegisterTool(ToolManagerCommands.EnableManualEditTool, UPCGManualEditTool::StaticGetToolTag().ToString(), ManualEditToolBuilder);
+	}
+
 	ToolManager->SelectActiveToolType(EToolSide::Left, "DrawSpline");
 
 	ConfigureRealTimeViewportsOverride(/*bEnable=*/true);
@@ -265,7 +359,7 @@ bool UPCGEditorMode::IsSelectionAllowed(AActor* InActor, bool bInSelection) cons
 		return true;
 	}
 
-	if (const UPCGInteractiveToolSettings* ToolSettings = GetCurrentToolSettings())
+	if (const UPCGInteractiveToolBaseSettings* ToolSettings = GetCurrentToolSettings())
 	{
 		return ToolSettings->IsSelectionAllowed(InActor, bInSelection);
 	}
@@ -432,7 +526,7 @@ void UPCGEditorMode::ConfigureRealTimeViewportsOverride(const bool bEnable)
 	}
 }
 
-UPCGInteractiveToolSettings* UPCGEditorMode::GetCurrentToolSettings() const
+UPCGInteractiveToolBaseSettings* UPCGEditorMode::GetCurrentToolSettings() const
 {
 	UInteractiveToolManager* ToolManager = GetToolManager();
 
@@ -444,12 +538,12 @@ UPCGInteractiveToolSettings* UPCGEditorMode::GetCurrentToolSettings() const
 
 			UObject** FoundProperties = AllToolProperties.FindByPredicate([](const UObject* Candidate)
 			{
-				return Candidate->IsA<UPCGInteractiveToolSettings>();
+				return Candidate->IsA<UPCGInteractiveToolBaseSettings>();
 			});
 
 			if (FoundProperties)
 			{
-				return Cast<UPCGInteractiveToolSettings>(*FoundProperties);
+				return Cast<UPCGInteractiveToolBaseSettings>(*FoundProperties);
 			}
 		}
 	}

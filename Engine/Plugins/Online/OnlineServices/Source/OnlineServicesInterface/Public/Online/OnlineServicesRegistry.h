@@ -19,7 +19,7 @@ public:
 	/**
 	 * Virtual destructor
 	 */
-	virtual ~IOnlineServicesFactory() {}
+	virtual ~IOnlineServicesFactory() = default;
 
 	/**
 	 * Create an IOnlineServices instance

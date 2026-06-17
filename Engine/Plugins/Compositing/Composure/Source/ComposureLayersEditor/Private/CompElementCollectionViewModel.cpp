@@ -514,7 +514,7 @@ void FCompElementCollectionViewModel::CreateViewModels(TArray< TWeakObjectPtr<AC
 
 			if (!ElementPtr.IsValid())
 			{
-				UE_LOG(LogTemp, Warning, TEXT("FCompElementCollectionViewModel::CreateViewModels - Invalid element"));
+				UE_LOGF(LogTemp, Warning, "FCompElementCollectionViewModel::CreateViewModels - Invalid element");
 				return NewViewModel;
 			}
 
@@ -541,7 +541,7 @@ void FCompElementCollectionViewModel::CreateViewModels(TArray< TWeakObjectPtr<AC
 				}
 				else
 				{
-					UE_LOG(LogTemp, Warning, TEXT("FCompElementCollectionViewModel::CreateViewModels - Invalid parent view model %d"), ParentIndex);
+					UE_LOGF(LogTemp, Warning, "FCompElementCollectionViewModel::CreateViewModels - Invalid parent view model %d", ParentIndex);
 
 					// fallback to adding it to RootViews
 					This->RootViewModels.Add(NewViewModel);

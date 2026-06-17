@@ -15,6 +15,9 @@ struct CORE_API FMacCrashContext : public FApplePlatformCrashContext
 	/** Generates the ensure/crash info into the given folder */
 	void GenerateInfoInFolder(char const* const InfoFolder) const;
 	
+	/** Generates crash or ensure information for reporter */
+	void GenerateInfoAndLaunchCrashReporter(bool IsCrash /* false means ensure */) const;
+	
 	/** Generates information for crash reporter */
 	void GenerateCrashInfoAndLaunchReporter() const;
 	

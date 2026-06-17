@@ -47,9 +47,17 @@ FCOInstanceGeneratorNode::FCOInstanceGeneratorNode(const UE::Dataflow::FNodePara
 {
 	// Inputs
 	RegisterInputConnection(&CustomizableObject);
+	
 	RegisterInputConnection(&SkeletalMeshParameters);
 	RegisterInputConnection(&TextureParameters);
 	RegisterInputConnection(&MaterialParameters);
+	RegisterInputConnection(&BoolParameters);
+	RegisterInputConnection(&EnumParameters);
+	RegisterInputConnection(&FloatParameters);
+	RegisterInputConnection(&VectorParameters);
+	RegisterInputConnection(&ProjectorParameters);
+	RegisterInputConnection(&TransformParameters);
+	RegisterInputConnection(&InstancedStructParameters);
 	
 	// Outputs
 	RegisterOutputConnection(&GeneratedResources);
@@ -120,6 +128,13 @@ void FCOInstanceGeneratorNode::ClearCachedParameters()
 	CachedSkeletalMeshParameters.Reset();
 	CachedMaterialParameters.Reset();
 	CachedTextureParameters.Reset();
+	CachedBoolParameters.Reset();
+	CachedEnumParameters.Reset();
+	CachedFloatParameters.Reset();
+	CachedVectorParameters.Reset();
+	CachedProjectorParameters.Reset();
+	CachedTransformParameters.Reset();
+	CachedInstancedStructParameters.Reset();
 }
 
 
@@ -196,52 +211,17 @@ void FCOInstanceGeneratorNode::CacheNodeInputs(UE::Dataflow::FContext& Context)
 	// Customizable Object
 	CustomizableObject = GetValue(Context, &CustomizableObject);
 
-	// Cache the parameters now that we have the context. Do not cache duplicate entries (based on the param name)
-	
-	// Texture Parameters
-	{
-		const TArray<FMutableTextureParameter>& TempTextureParametersArray = GetValue(Context, &TextureParameters);
-		for (const FMutableTextureParameter& TextureParameter : TempTextureParametersArray)
-		{
-			if (CachedTextureParameters.Contains(TextureParameter))
-			{
-				Context.Warning(FString::Printf( TEXT("Multiple Texture Parameters have been found sharing the \"%s\" name , only the first parameter will be used."), *TextureParameter.Name), this);
-				continue;
-			}
-		
-			CachedTextureParameters.Add(TextureParameter);
-		}
-	}
-	
-	// Mesh Parameters
-	{
-		const TArray<FMutableSkeletalMeshParameter>& TempMeshParametersArray = GetValue(Context, &SkeletalMeshParameters);
-		for (const FMutableSkeletalMeshParameter& MeshParameter : TempMeshParametersArray)
-		{
-			if (CachedSkeletalMeshParameters.Contains(MeshParameter))
-			{
-				Context.Warning(FString::Printf( TEXT("Multiple Skeletal Mesh Parameters have been found sharing the \"%s\" name , only the first parameter will be used."), *MeshParameter.Name), this);
-				continue;
-			}
-		
-			CachedSkeletalMeshParameters.Add(MeshParameter);
-		}
-	}
-	
-	// Material parameters
-	{
-		const TArray<FMutableMaterialParameter>& TempMaterialParametersArray = GetValue(Context, &MaterialParameters);
-		for (const FMutableMaterialParameter& MaterialParameter : TempMaterialParametersArray)
-		{
-			if (CachedMaterialParameters.Contains(MaterialParameter))
-			{
-				Context.Warning(FString::Printf( TEXT("Multiple Material Parameters have been found sharing the \"%s\" name , only the first parameter will be used."), *MaterialParameter.Name), this);
-				continue;
-			}
-		
-			CachedMaterialParameters.Add(MaterialParameter);
-		}
-	}
+	// Cache the parameters now that we have the context. Do not cache duplicate entries (based on the param name
+	CachedTextureParameters = GetPropertyParameters(&TextureParameters, TEXT("Texture"), Context);
+	CachedSkeletalMeshParameters = GetPropertyParameters(&SkeletalMeshParameters,TEXT("Skeletal Mesh"), Context);
+	CachedMaterialParameters = GetPropertyParameters(&MaterialParameters,TEXT("Material"), Context);
+	CachedBoolParameters = GetPropertyParameters(&BoolParameters,TEXT("Bool"), Context);
+	CachedEnumParameters = GetPropertyParameters(&EnumParameters,TEXT("Enum"), Context);
+	CachedFloatParameters = GetPropertyParameters(&FloatParameters,TEXT("Float"), Context);
+	CachedVectorParameters = GetPropertyParameters(&VectorParameters,TEXT("Vector"), Context);
+	CachedProjectorParameters = GetPropertyParameters(&ProjectorParameters,TEXT("Projector"), Context);
+	CachedTransformParameters = GetPropertyParameters(&TransformParameters,TEXT("Transform"),Context);
+	CachedInstancedStructParameters = GetPropertyParameters(&InstancedStructParameters,TEXT("Instanced Struct"), Context);
 }
 
 
@@ -251,7 +231,6 @@ void FCOInstanceGeneratorNode::ApplyInstanceParameters(UCustomizableObjectInstan
 	// In order to do that we will require to have async node evaluations and then access to the
 	// context to log the warning
 	
-	// Texture Parameters
 	for (const FMutableTextureParameter& TextureParameter : CachedTextureParameters)
 	{
 		const FString ParameterName = TextureParameter.Name;
@@ -261,7 +240,6 @@ void FCOInstanceGeneratorNode::ApplyInstanceParameters(UCustomizableObjectInstan
 		}
 	}
 	
-	// Mesh Parameters
 	for (const FMutableSkeletalMeshParameter& MeshParameter : CachedSkeletalMeshParameters)
 	{
 		const FString ParameterName = MeshParameter.Name;
@@ -271,13 +249,75 @@ void FCOInstanceGeneratorNode::ApplyInstanceParameters(UCustomizableObjectInstan
 		}
 	}
 	
-	// Material parameters
 	for (const FMutableMaterialParameter& MaterialParameter : CachedMaterialParameters)
 	{
 		const FString ParameterName = MaterialParameter.Name;
 		if (Instance.ContainsMaterialParameter(ParameterName))
 		{
 			Instance.SetMaterialParameterSelectedOption(ParameterName, MaterialParameter.Material);				
+		}
+	}
+	
+	for (const FMutableBoolParameter& BoolParameter : CachedBoolParameters)
+	{
+		const FString ParameterName = BoolParameter.Name;
+		if (Instance.ContainsBoolParameter(ParameterName))
+		{
+			Instance.SetBoolParameterSelectedOption(ParameterName, BoolParameter.Bool);				
+		}
+	}
+
+	for (const FMutableEnumParameter& EnumParameter : CachedEnumParameters)
+	{
+		const FString ParameterName = EnumParameter.Name;
+		if (Instance.ContainsEnumParameter(ParameterName))
+		{
+			Instance.SetEnumParameterSelectedOption(ParameterName, EnumParameter.OptionName);				
+		}
+	}
+
+	for (const FMutableFloatParameter& FloatParameter : CachedFloatParameters)
+	{
+		const FString ParameterName = FloatParameter.Name;
+		if (Instance.ContainsFloatParameter(ParameterName))
+		{
+			Instance.SetFloatParameterSelectedOption(ParameterName, FloatParameter.Float);				
+		}
+	}
+
+	for (const FMutableVectorParameter& VectorParameter : CachedVectorParameters)
+	{
+		const FString ParameterName = VectorParameter.Name;
+		if (Instance.ContainsVectorParameter(ParameterName))
+		{
+			Instance.SetVectorParameterSelectedOption(ParameterName, VectorParameter.Color);				
+		}
+	}
+	
+	for (const FMutableProjectorParameter& ProjectorParameter : CachedProjectorParameters)
+	{
+		const FString ParameterName = ProjectorParameter.Name;
+		if (Instance.ContainsProjectorParameter(ParameterName))
+		{
+			Instance.SetProjectorParameterSelectedOption(ParameterName, ProjectorParameter.Projector);
+		}
+	}
+	
+	for (const FMutableTransformParameter& TransformParameter : CachedTransformParameters)
+	{
+		const FString ParameterName = TransformParameter.Name;
+		if (Instance.ContainsTransformParameter(ParameterName))
+		{
+			Instance.SetTransformParameterSelectedOption(ParameterName, TransformParameter.Transform);				
+		}
+	}
+	
+	for (const FMutableInstancedStructParameter& InstancedStructParameter : CachedInstancedStructParameters)
+	{
+		const FString ParameterName = InstancedStructParameter.Name;
+		if (Instance.ContainsExternalTypeParameter(ParameterName))
+		{
+			Instance.SetExternalTypeParameterSelectedOption(ParameterName, InstancedStructParameter.InstancedStruct);				
 		}
 	}
 }

@@ -14,7 +14,7 @@ public:
 
 	virtual void StartupModule()
 	{
-		FCoreDelegates::OnPostEngineInit.AddLambda(
+		FCoreDelegates::GetOnPostEngineInit().AddLambda(
 			[this]()
 			{
 				UnrealDeviceAuxManager = MakeUnique<FLiveLinkHubUnrealDeviceAuxManager>();

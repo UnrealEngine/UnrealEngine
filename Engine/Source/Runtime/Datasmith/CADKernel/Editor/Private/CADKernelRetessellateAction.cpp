@@ -26,7 +26,7 @@ DEFINE_LOG_CATEGORY_STATIC(LogCADKernelRetessellation, Log, All)
 
 #define LOCTEXT_NAMESPACE "CADKernelRetessellateAction"
 
-static const FName CADKernelTessellationTag(TEXT("CADKernel"));
+static const FName CADKernelTessellationTag("CADKernel");
 
 static bool GCADKernelRetessellation = false;
 FAutoConsoleVariableRef GCADKernelDebugUseEngine(

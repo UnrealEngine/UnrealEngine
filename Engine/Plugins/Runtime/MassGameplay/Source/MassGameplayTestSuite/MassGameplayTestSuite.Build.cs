@@ -21,9 +21,14 @@ namespace UnrealBuildTool.Rules
 					"CoreUObject",
 					"Engine",
 					"AITestSuite",
+					"MassCore",
 					"MassEntity",
 					"MassEntityTestSuite",
+					"MassLOD",
+					"MassMovement",
 					"MassSpawner",
+					"MassCharacterTrajectory",
+					"PoseSearch",
 				}
 			);
 		}

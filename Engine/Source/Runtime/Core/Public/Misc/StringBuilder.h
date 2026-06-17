@@ -85,7 +85,11 @@ public:
 	/** The string view type that this builder is compatible with. */
 	using ViewType = TStringView<ElementType>;
 
-				TStringBuilderBase() = default;
+	UE_DEPRECATED(5.8, "Use TStringBuilder<N> or T[CharType]StringBuilder<N> or TExternalStringBuilder<CharType>.")
+	TStringBuilderBase()
+	{
+	}
+
 	CORE_API	~TStringBuilderBase();
 
 				TStringBuilderBase(const TStringBuilderBase&) = delete;
@@ -138,26 +142,10 @@ public:
 		return Base;
 	}
 
-	/** Prefer operator*() for a pointer to a null-terminated string. */
-	UE_DEPRECATED(5.6, "Call the non-const operator*().")
-	inline const CharType* ToString() const UE_LIFETIMEBOUND
-	{
-		const_cast<TStringBuilderBase*>(this)->EnsureNulTerminated();
-		return Base;
-	}
-
 	/** Returns a pointer to a null-terminated string that is valid until the builder is mutated. */
 	inline const CharType* operator*() UE_LIFETIMEBOUND
 	{
 		EnsureNulTerminated();
-		return Base;
-	}
-
-	/** Returns a pointer to a null-terminated string that is valid until the builder is mutated. */
-	UE_DEPRECATED(5.6, "Call the non-const operator*().")
-	inline const CharType* operator*() const UE_LIFETIMEBOUND
-	{
-		const_cast<TStringBuilderBase*>(this)->EnsureNulTerminated();
 		return Base;
 	}
 
@@ -629,25 +617,6 @@ inline TStringBuilderBase<CharType>& operator<<(TStringBuilderBase<CharType>& Bu
 	// std::remove_cv_t to remove potential volatile decorations. Removing const is pointless, but harmless because it's specified in the param declaration.
 	return Builder.Appendf(TFormatSpecifier<std::remove_cv_t<T>>::template GetFormatSpecifier<CharType>(), Value);
 }
-
-template <typename CharType, int32 BufferSize>
-class UE_DEPRECATED(5.3, "Use WriteToString<N>(...) or TStringBuilder<N>(InPlace, ...).") TWriteToString : public TStringBuilderWithBuffer<CharType, BufferSize>
-{
-public:
-	template <typename... ArgTypes>
-	explicit TWriteToString(ArgTypes&&... Args)
-	{
-		(*this << ... << (ArgTypes&&)Args);
-	}
-};
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-template <typename CharType, int32 BufferSize>
-struct TIsContiguousContainer<TWriteToString<CharType, BufferSize>>
-{
-	static constexpr inline bool Value = true;
-};
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 /**
  * A function to create and append to a temporary string builder.

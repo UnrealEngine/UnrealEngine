@@ -39,6 +39,7 @@ struct FUbaHordeConfigParser
 	TParameter<FString> Host;
 	TParameter<FString> SentryUrl;
 	TParameter<int32> MaxCores;
+	TParameter<int32> MaxWorkers;
 	TParameter<int32> MaxParallelActions;
 	TParameter<bool> bAllowWine;
 	TParameter<FString> ConnectionMode;
@@ -242,7 +243,7 @@ void FUbaHordeConfigParser::ParseConfigFromIniFile()
 	// Also check [UbaController]:Enabled for compatibility
 	if (GetUbaConfigString(TEXT("UbaController"), TEXT("Enabled"), ProviderEnabled))
 	{
-		UE_LOG(LogUbaHorde, Warning, TEXT("Configuration '[UbaController]:Enabled' is deprecated since UE 5.6; Add an enabled Horde provider to '[UbaController]:+Providers' instead"));
+		UE_LOGF(LogUbaHorde, Warning, "Configuration '[UbaController]:Enabled' is deprecated since UE 5.6; Add an enabled Horde provider to '[UbaController]:+Providers' instead");
 	}
 
 	// Read all configurations from provider section
@@ -252,6 +253,7 @@ void FUbaHordeConfigParser::ParseConfigFromIniFile()
 	GetUbaConfigString(*Provider.Value, TEXT("Cluster"), Cluster);
 	GetUbaConfigString(*Provider.Value, TEXT("LocalHost"), Host);
 	GetUbaConfigInt(*Provider.Value, TEXT("MaxCores"), MaxCores);
+	GetUbaConfigInt(*Provider.Value, TEXT("MaxWorkers"), MaxWorkers);
 	GetUbaConfigBool(*Provider.Value, TEXT("AllowWine"), bAllowWine);
 	GetUbaConfigString(*Provider.Value, TEXT("ConnectionMode"), ConnectionMode);
 	GetUbaConfigString(*Provider.Value, TEXT("Encryption"), Encryption);
@@ -267,6 +269,7 @@ void FUbaHordeConfigParser::ParseConfigFromCommandline(const TCHAR* CmdLine)
 	ParseCmdLineString(CmdLine, TEXT("UBAHordePool="), Pool);
 	ParseCmdLineBoolean(CmdLine, TEXT("UBAHordeAllowWine"), bAllowWine);
 	ParseCmdLineInt(CmdLine, TEXT("UBAHordeMaxCores="), MaxCores);
+	ParseCmdLineInt(CmdLine, TEXT("UBAHordeMaxWorkers="), MaxWorkers);
 	ParseCmdLineString(CmdLine, TEXT("UBAHordeHost="), Host);
 	ParseCmdLineString(CmdLine, TEXT("UBAHordeCluster="), Cluster);
 	ParseCmdLineString(CmdLine, TEXT("UBAHordeRequirements="), Condition);
@@ -363,7 +366,7 @@ void FUbaHordeConfig::Initialize()
 	{
 		if (ConfigParser.ParseConfigFromXmlFile(*ConfigFilePath))
 		{
-			UE_LOG(LogUbaHorde, Verbose, TEXT("Read UBA/Horde settings from %s"), *ConfigFilePath);
+			UE_LOGF(LogUbaHorde, Verbose, "Read UBA/Horde settings from %ls", *ConfigFilePath);
 		}
 	}
 
@@ -384,6 +387,7 @@ void FUbaHordeConfig::Initialize()
 	ConfigParser.GetConfig(ConfigParser.Host, HordeHost);
 	ConfigParser.GetConfig(ConfigParser.SentryUrl, UbaSentryUrl);
 	ConfigParser.GetConfig(ConfigParser.MaxCores, HordeMaxCores);
+	ConfigParser.GetConfig(ConfigParser.MaxWorkers, HordeMaxWorkers);
 	ConfigParser.GetConfig(ConfigParser.MaxParallelActions, MaxParallelActions);
 	ConfigParser.GetConfig(ConfigParser.bAllowWine, bHordeAllowWine);
 
@@ -417,18 +421,9 @@ void FUbaHordeConfig::Initialize()
 				return InSource && *InSource != TEXT('\0') ? InSource : TEXT("Default");
 			};
 
-		UE_LOG(
+		UE_LOGF(
 			LogUbaHorde, Display,
-			TEXT("UBA/Horde Configuration [%s]:")
-			TEXT("\n  Server:            %s (%s)")
-			TEXT("\n  Pool:              %s (%s)")
-			TEXT("\n  Condition:         %s (%s)")
-			TEXT("\n  Cluster:           %s (%s)")
-			TEXT("\n  Host:              %s (%s)")
-			TEXT("\n  MaxCores:          %d (%s)")
-			TEXT("\n  Allow Wine:        %s (%s)")
-			TEXT("\n  Mode:              %s (%s)")
-			TEXT("\n  Encryption:        %s (%s)")
+			"UBA/Horde Configuration [%ls]:" "\n  Server:            %ls (%ls)" "\n  Pool:              %ls (%ls)" "\n  Condition:         %ls (%ls)" "\n  Cluster:           %ls (%ls)" "\n  Host:              %ls (%ls)" "\n  MaxCores:          %d (%ls)" "\n  MaxWorkers:        %d (%ls)" "\n  Allow Wine:        %ls (%ls)" "\n  Mode:              %ls (%ls)" "\n  Encryption:        %ls (%ls)"
 			, *Provider
 			, GetConfigValue(*HordeServer), GetConfigSource(ConfigParser.Server.Source)
 			, GetConfigValue(*GetHordePool()), GetConfigSource(ConfigParser.Pool.Source)
@@ -436,6 +431,7 @@ void FUbaHordeConfig::Initialize()
 			, GetConfigValue(*HordeCluster), GetConfigSource(ConfigParser.Cluster.Source)
 			, GetConfigValue(*HordeHost), GetConfigSource(ConfigParser.Host.Source)
 			, HordeMaxCores, GetConfigSource(ConfigParser.MaxCores.Source)
+			, HordeMaxWorkers, GetConfigSource(ConfigParser.MaxWorkers.Source)
 			, bHordeAllowWine ? TEXT("Yes") : TEXT("No"), GetConfigSource(ConfigParser.bAllowWine.Source)
 			, GetConfigValue(LexToString(HordeConnectionMode)), GetConfigSource(ConfigParser.ConnectionMode.Source)
 			, GetConfigValue(LexToString(HordeEncryption)), GetConfigSource(ConfigParser.Encryption.Source)
@@ -443,7 +439,7 @@ void FUbaHordeConfig::Initialize()
 	}
 	else
 	{
-		UE_LOG(LogUbaHorde, Display, TEXT("UBA/Horde Configuration [%s]: Not Enabled"), *Provider);
+		UE_LOGF(LogUbaHorde, Display, "UBA/Horde Configuration [%ls]: Not Enabled", *Provider);
 	}
 }
 

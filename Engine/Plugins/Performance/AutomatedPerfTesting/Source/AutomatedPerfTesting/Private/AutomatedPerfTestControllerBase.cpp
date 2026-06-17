@@ -22,6 +22,7 @@
 #include "UnrealClient.h"
 #include "UnrealEngine.h"
 #include "GauntletModule.h"
+#include "Logging/StructuredLog.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AutomatedPerfTestControllerBase)
 
@@ -38,7 +39,6 @@ static FAutoConsoleVariableRef CVarDynamicResLockedScreenPercentage(
 
 void UAutomatedPerfTestControllerBase::OnPreWorldInitializeInternal(UWorld* World, const UWorld::InitializationValues IVS)
 {
-	TryEarlyExec(World);
 	OnPreWorldInitialize(World);
 
 	if (RequestsLockedDynRes())
@@ -48,7 +48,7 @@ void UAutomatedPerfTestControllerBase::OnPreWorldInitializeInternal(UWorld* Worl
 		{
 			if (CVarTestScreenPercentage->GetFloat() != GAPTDynamicResLockedScreenPercentage)
 			{
-				UE_LOG(LogAutomatedPerfTest, Display, TEXT("Locking screen percentage to %.2f"), GAPTDynamicResLockedScreenPercentage);
+				UE_LOGF(LogAutomatedPerfTest, Display, "Locking screen percentage to %.2f", GAPTDynamicResLockedScreenPercentage);
 				CVarTestScreenPercentage->Set(GAPTDynamicResLockedScreenPercentage);
 			}
 		}
@@ -58,57 +58,13 @@ void UAutomatedPerfTestControllerBase::OnPreWorldInitializeInternal(UWorld* Worl
 void UAutomatedPerfTestControllerBase::OnPreWorldInitialize(UWorld* World)
 {
 	check(World);
-	World->GameStateSetEvent.AddUObject(this, &ThisClass::OnGameStateSet);
 	World->OnWorldBeginPlay.AddUObject(this, &ThisClass::OnWorldBeginPlay);
-}
-
-void UAutomatedPerfTestControllerBase::TryEarlyExec(UWorld* const World)
-{
-	check(World);
-	
-	if (GEngine)
-	{
-		// Search the list of deferred commands
-		const TArray<FString>& DeferredCmds = GEngine->DeferredCommands;
-		TArray<int32> ExecutedIndices;
-		for (int32 DeferredCmdIndex = 0; DeferredCmdIndex < DeferredCmds.Num(); ++DeferredCmdIndex)
-		{
-			// If the deferred command is one that should be executed early
-			const FString& DeferredCmd = DeferredCmds[DeferredCmdIndex];
-			if (CmdsToExecEarly.ContainsByPredicate([&DeferredCmd](const FString& CmdToFind) { return DeferredCmd.StartsWith(CmdToFind); }))
-			{
-				UE_LOG(LogAutomatedPerfTest, Log, TEXT("EarlyExec: executing '%s' early."), *DeferredCmd);
-				GEngine->Exec(World, *DeferredCmd);
-				ExecutedIndices.Push(DeferredCmdIndex);
-			}
-		}
-
-		// Remove the executed commands from the list of deferred commands
-		// Note: This is done in reverse order to ensure the cached indices remain valid
-		while (!ExecutedIndices.IsEmpty())
-		{
-			GEngine->DeferredCommands.RemoveAt(ExecutedIndices.Pop());
-		}
-	}
-	else
-	{
-		UE_LOG(LogAutomatedPerfTest, Warning, TEXT("Attempted EarlyExec without GEngine being ready"))
-	}
 }
 
 void UAutomatedPerfTestControllerBase::OnWorldBeginPlay()
 {
-	UE_LOG(LogAutomatedPerfTest, Log, TEXT("OnWorldBeginPlay"));
+	UE_LOGFMT(LogAutomatedPerfTest, Log, "OnWorldBeginPlay");
 	SetupTest();
-}
-
-void UAutomatedPerfTestControllerBase::OnGameStateSet(AGameStateBase* const GameStateBase)
-{
-	UE_LOG(LogAutomatedPerfTest, Log, TEXT("Game State Set"));
-	if (UWorld* const World = GetWorld())
-	{
-		World->GameStateSetEvent.RemoveAll(this);
-	}
 }
 
 UAutomatedPerfTestControllerBase::UAutomatedPerfTestControllerBase(const FObjectInitializer& ObjectInitializer)
@@ -121,32 +77,27 @@ UAutomatedPerfTestControllerBase::UAutomatedPerfTestControllerBase(const FObject
 	, bRequestsLockedDynRes(false)
 	, InsightsRegionID(0)
 	, ArtifactOutputPath()
-    , CSVOutputMode(EAutomatedPerfTestCSVOutputMode::Single)
 {
 	// cache this off once, so that it's consistent throughout a session
 	TestDatetime = FDateTime::Now().ToString(TEXT("%Y%m%d-%H%M%S"));
 }
 
-FString UAutomatedPerfTestControllerBase::GetTestName()
+FString UAutomatedPerfTestControllerBase::GetTestName() const
 {
 	return TestID;
 }
 
-FString UAutomatedPerfTestControllerBase::GetDeviceProfile()
-{
-	return DeviceProfileOverride.IsEmpty() ? UDeviceProfileManager::Get().GetActiveDeviceProfileName() : DeviceProfileOverride;  
-}
-
-FString UAutomatedPerfTestControllerBase::GetTestID()
+FString UAutomatedPerfTestControllerBase::GetTestID() const
 {
 	const TArray<FString> TestCaseIDElements = {FApp::GetBuildVersion(),
 										  FPlatformProperties::PlatformName(),
 										  TestDatetime,
-								          *GetDeviceProfile(),
-								          *GetTestName()};
+								          UDeviceProfileManager::Get().GetActiveDeviceProfileName(),
+								          GetTestName(),
+										  GetPerfTestTypeID()};
 
 	// TODO make this format definable in project settings, similar to how MovieRenderQueue does it for renders
-	// construct a unique ID of the form BuildVersion_PlatformName_YYYYMMDD-HHMMSS_DeviceProfile_TestName
+	// construct a unique ID of the form BuildVersion_PlatformName_YYYYMMDD-HHMMSS_DeviceProfile_TestName_TestTypeID
 	FString TestCaseID = FString::Join(TestCaseIDElements, TEXT("_"));
 
 	return TestCaseID;
@@ -177,6 +128,11 @@ bool UAutomatedPerfTestControllerBase::RequestsFPSChart() const
 	return bRequestsFPSChart;
 }
 
+FString UAutomatedPerfTestControllerBase::GetPerfTestTypeID() const
+{
+	return TEXT("");
+}
+
 bool UAutomatedPerfTestControllerBase::RequestsVideoCapture() const
 {
 	return bRequestsVideoCapture;
@@ -189,8 +145,8 @@ bool UAutomatedPerfTestControllerBase::RequestsLockedDynRes() const
 
 bool UAutomatedPerfTestControllerBase::TryStartInsightsTrace()
 {
-	const FString TraceFileName = GetInsightsFilename() + ".utrace";
-	UE_LOG(LogAutomatedPerfTest, Log, TEXT("Attempting to start insights trace to file %s with channels %s"), *TraceFileName, *GetTraceChannels());
+	const FString TraceFileName = GetTestID() + ".utrace";
+	UE_LOGF(LogAutomatedPerfTest, Log, "Attempting to start insights trace to file %ls with channels %ls", *TraceFileName, *GetTraceChannels());
 	return FTraceAuxiliary::Start(FTraceAuxiliary::EConnectionType::File, *TraceFileName, *GetTraceChannels());
 }
 
@@ -203,10 +159,12 @@ bool UAutomatedPerfTestControllerBase::TryStopInsightsTrace()
 	return false;
 }
 
-bool UAutomatedPerfTestControllerBase::TryStartCSVProfiler()
+void UAutomatedPerfTestControllerBase::GatherTestMetadata(TArray<TPair<FString, FString>>& OutMetadata) const
 {
-	const FString DestinationFolder = ArtifactOutputPath.IsEmpty() ? FString() : FPaths::Combine(ArtifactOutputPath, "CSV");
-	return TryStartCSVProfiler(GetCSVFilename(), DestinationFolder);
+	OutMetadata.Emplace(TEXT("TestID"), TestID);
+	OutMetadata.Emplace(TEXT("Datetime"), TestDatetime);
+	OutMetadata.Emplace(TEXT("ResX"), FString::FromInt(GSystemResolution.ResX));
+	OutMetadata.Emplace(TEXT("ResY"), FString::FromInt(GSystemResolution.ResY));
 }
 
 bool UAutomatedPerfTestControllerBase::TryStartCSVProfiler(FString CSVFileName, const FString& DestinationFolder, int32 Frames)
@@ -219,23 +177,42 @@ bool UAutomatedPerfTestControllerBase::TryStartCSVProfiler(FString CSVFileName, 
 			CSVFileName += TEXT(".csv");
 		}
 
-		UE_LOG(LogAutomatedPerfTest, Log, TEXT("Attempting to start CSV Profile to file %s"), *CSVFileName);
+		UE_LOGF(LogAutomatedPerfTest, Log, "Attempting to start CSV Profile to file %ls", *CSVFileName);
 
-		CsvProfiler->SetMetadata(TEXT("TestID"), *TestID);
-		CsvProfiler->SetMetadata(TEXT("Datetime"), *TestDatetime);
-		CsvProfiler->SetMetadata(TEXT("ResX"), *FString::FromInt(GSystemResolution.ResX));
-		CsvProfiler->SetMetadata(TEXT("ResY"), *FString::FromInt(GSystemResolution.ResY));
+		TArray<TPair<FString, FString>> Metadata;
+		GatherTestMetadata(Metadata);
+		for (const TPair<FString, FString>& MetadataPair : Metadata)
+		{
+			CsvProfiler->SetMetadata(*MetadataPair.Key, *MetadataPair.Value);
+		}
 
-		UE_LOG(LogGauntlet, Log, TEXT("CSV Profiler Destination Filename: %s, Destination Folder: %s"), 
-				*CSVFileName, DestinationFolder.IsEmpty()? TEXT("<Default>") : *DestinationFolder);
+		// Select the destination folder for csv files. 
+		FString CSVDestinationFolder;
+		if (!DestinationFolder.IsEmpty())
+		{
+			CSVDestinationFolder = DestinationFolder;
+		}
+		else if (!ArtifactOutputPath.IsEmpty())
+		{
+			CSVDestinationFolder = FPaths::Combine(ArtifactOutputPath, "CSV");
+		}
+		else
+		{
+			CSVDestinationFolder = "";
+		}
+
+		UE_LOGF(LogGauntlet, Log, "CSV Profiler Destination Filename: %ls, Destination Folder: %ls", 
+				*CSVFileName, CSVDestinationFolder.IsEmpty()? TEXT("<Default>") : *CSVDestinationFolder);
 		
-		CsvProfiler->BeginCapture(Frames, DestinationFolder, CSVFileName);
-		CsvProfiler->SetDeviceProfileName(GetDeviceProfile());
-		
-		return CsvProfiler->IsCapturing();
+		CsvProfiler->BeginCapture(Frames, CSVDestinationFolder, CSVFileName);
+		CsvProfiler->SetDeviceProfileName(UDeviceProfileManager::Get().GetActiveDeviceProfileName());
+
+		// BeginCapture queues a capture to start on a frame boundary. It isn't possible to verify the capture
+		// is now running when this function returns.
+		return true;
 	}
 #endif
-	UE_LOG(LogAutomatedPerfTest, Warning, TEXT("CSVProfiler Start requested, but not available."))
+	UE_LOGFMT(LogAutomatedPerfTest, Warning, "CSVProfiler Start requested, but not available.");
 	return false;
 }
 
@@ -247,13 +224,15 @@ bool UAutomatedPerfTestControllerBase::TryStopCSVProfiler()
 		const bool bSafeToStopCsvProfiler = CsvProfiler->IsCapturing() && !CsvProfiler->IsEndCapturePending();
 		if (bSafeToStopCsvProfiler)
 		{
-			const FGraphEventRef AutomatedPerfTestEndEvent = FGraphEvent::CreateGraphEvent();
-			CsvProfiler->EndCapture(AutomatedPerfTestEndEvent);
+			// Store the event representing the most recent request to end a capture. Waiting on the last handle is 
+			// sufficient to ensure all files are processed.
+			CsvProfileEndCaptureEvent = FGraphEvent::CreateGraphEvent();
+			CsvProfiler->EndCapture(CsvProfileEndCaptureEvent);
 		}
 		return true;
 	}
 #endif
-	UE_LOG(LogAutomatedPerfTest, Warning, TEXT("CSVProfiler Stop requested, but not available."))
+	UE_LOGFMT(LogAutomatedPerfTest, Warning, "CSVProfiler Stop requested, but not available.");
 	return false;
 }
 
@@ -290,24 +269,24 @@ bool UAutomatedPerfTestControllerBase::TryStartVideoCapture()
 			{
 				if (VideoRecordingSystem->GetRecordingState() == EVideoRecordingState::Starting || VideoRecordingSystem->GetRecordingState() == EVideoRecordingState::Recording)
 				{
-					UE_LOG(LogAutomatedPerfTest, Log, TEXT("Starting video recording %s..."), *GetTestID());
+					UE_LOGF(LogAutomatedPerfTest, Log, "Starting video recording %ls...", *GetTestID());
 					return true;
 				}
-				UE_LOG(LogAutomatedPerfTest, Warning, TEXT("Failed to start video recording %s. Current state is %i"), *GetTestID(), VideoRecordingSystem->GetRecordingState());
+				UE_LOGF(LogAutomatedPerfTest, Warning, "Failed to start video recording %ls. Current state is %i", *GetTestID(), EnumToUnderlyingType(VideoRecordingSystem->GetRecordingState()));
 			}
 			else
 			{
-				UE_LOG(LogAutomatedPerfTest, Warning, TEXT("Video recording could not be enabled."));
+				UE_LOGFMT(LogAutomatedPerfTest, Warning, "Video recording could not be enabled.");
 			}
 		}
 		else
 		{
-			UE_LOG(LogAutomatedPerfTest, Warning, TEXT("Could not start a new recording, may be already recording."));
+			UE_LOGFMT(LogAutomatedPerfTest, Warning, "Could not start a new recording, may be already recording.");
 		}
 	}
 	else
 	{
-		UE_LOG(LogAutomatedPerfTest, Warning, TEXT("Video recording system is null."));
+		UE_LOGFMT(LogAutomatedPerfTest, Warning, "Video recording system is null.");
 	}
 
 	return false;	
@@ -323,23 +302,23 @@ bool UAutomatedPerfTestControllerBase::TryFinalizingVideoCapture(const bool bSto
 
 			if (VideoRecordingSystem->GetRecordingState() == EVideoRecordingState::Finalizing)
 			{
-				UE_LOG(LogAutomatedPerfTest, Log, TEXT("Finalizing recording..."));
+				UE_LOGFMT(LogAutomatedPerfTest, Log, "Finalizing recording...");
 				VideoRecordingSystem->GetOnVideoRecordingFinalizedDelegate().AddUObject(this, &ThisClass::OnVideoRecordingFinalized);
 				return true;
 			}
 			else
 			{
-				UE_LOG(LogAutomatedPerfTest, Warning, TEXT("Attempted to finalize video recording, but current state %i is not %i"), VideoRecordingSystem->GetRecordingState(), EVideoRecordingState::Finalizing)
+				UE_LOGF(LogAutomatedPerfTest, Warning, "Attempted to finalize video recording, but current state %i is not %i", EnumToUnderlyingType(VideoRecordingSystem->GetRecordingState()), EnumToUnderlyingType(EVideoRecordingState::Finalizing))
 			}
 		}
 		else
 		{
-			UE_LOG(LogAutomatedPerfTest, Warning, TEXT("Attempted to finalize video recording, but state is %i"), VideoRecordingSystem->GetRecordingState())
+			UE_LOGF(LogAutomatedPerfTest, Warning, "Attempted to finalize video recording, but state is %i", EnumToUnderlyingType(VideoRecordingSystem->GetRecordingState()))
 		}
 	}
 	else
 	{
-		UE_LOG(LogAutomatedPerfTest, Warning, TEXT("Video recording system is null."));
+		UE_LOGFMT(LogAutomatedPerfTest, Warning, "Video recording system is null.");
 	}
 
 	return false;	
@@ -347,31 +326,29 @@ bool UAutomatedPerfTestControllerBase::TryFinalizingVideoCapture(const bool bSto
 
 void UAutomatedPerfTestControllerBase::SetupTest()
 {
-	UE_LOG(LogAutomatedPerfTest, Log, TEXT("Base:: SetupTest"));
+	UE_LOGFMT(LogAutomatedPerfTest, Log, "Base:: SetupTest");
 
 	SetupGameModeInstance();
 
 	// Subclasses should implement their own transitions from SetupTest to RunTest depending on their needs
-
-	UE_LOG(LogAutomatedPerfTest, Log, TEXT("CSV Output Mode: %s"), *UEnum::GetValueAsString(CSVOutputMode))
-	UE_LOG(LogGauntlet, Log, TEXT("Setup Test: %s"), *GetTestID());
+	UE_LOGF(LogGauntlet, Log, "Setup Test: %ls", *GetTestID());
 }
 
 void UAutomatedPerfTestControllerBase::RunTest()
 {
-	UE_LOG(LogAutomatedPerfTest, Log, TEXT("Base:: RunTest"));
+	UE_LOGFMT(LogAutomatedPerfTest, Log, "Base:: RunTest");
 
 	if(GameMode && GameMode->GetClass()->ImplementsInterface(UAutomatedPerfTestInterface::StaticClass()))
 	{
 		IAutomatedPerfTestInterface::Execute_RunTest(GameMode);
 	}
 
-	UE_LOG(LogGauntlet, Log, TEXT("Running Test: %s"), *GetTestID());
+	UE_LOGF(LogGauntlet, Log, "Running Test: %ls", *GetTestID());
 }
 
 void UAutomatedPerfTestControllerBase::TeardownTest(bool bExitAfterTeardown)
 {
-	UE_LOG(LogAutomatedPerfTest, Log, TEXT("Base:: TeardownTest"));
+	UE_LOGFMT(LogAutomatedPerfTest, Log, "Base:: TeardownTest");
 
 	if(GameMode && GameMode->GetClass()->ImplementsInterface(UAutomatedPerfTestInterface::StaticClass()))
 	{
@@ -383,7 +360,7 @@ void UAutomatedPerfTestControllerBase::TeardownTest(bool bExitAfterTeardown)
 		TriggerExitAfterDelay();
 	}
 
-	UE_LOG(LogGauntlet, Log, TEXT("Teardown Test: %s"), *GetTestID());
+	UE_LOGF(LogGauntlet, Log, "Teardown Test: %ls", *GetTestID());
 }
 
 void UAutomatedPerfTestControllerBase::TriggerExitAfterDelay()
@@ -412,26 +389,32 @@ void UAutomatedPerfTestControllerBase::Exit()
 		IAutomatedPerfTestInterface::Execute_Exit(GameMode);
 	}
 
-	if(RequestsCSVProfiler())
+	// Wait to end the performance test and request shutdown if out artifacts are still being processed.
+	FGraphEventArray Prerequisites;
+
+	// Wait for CSVProfiler to finish processing it's last file.
+	if (CsvProfileEndCaptureEvent.IsValid())
 	{
-#if CSV_PROFILER
-		if(FCsvProfiler::Get()->IsWritingFile())
-		{
-			UE_LOG(LogAutomatedPerfTest, Log, TEXT("CSVProfile requested, and test is exiting, but CSV Profiler isn't done writing."))
-			// if we requested a CSV Profile, and the CSV Profiler is still writing the file, add a lambda to call the EndAutomatedPerfTest function
-			// so that we don't exit out of the application before the CSV Profiler is done
-			
-			// TODO investigate if this is necessary if we set csv.BlockOnCaptureEnd
-			FCsvProfiler::Get()->OnCSVProfileFinished().AddLambda([this](const FString& Filename)
-			{
-				EndAutomatedPerfTest();
-			});
-			return;
-		}
-#endif
+		Prerequisites.Add(CsvProfileEndCaptureEvent);
 	}
-	
-	EndAutomatedPerfTest();
+
+	TWeakObjectPtr<UAutomatedPerfTestControllerBase> WeakThis(this);
+	FFunctionGraphTask::CreateAndDispatchWhenReady(
+	    [WeakThis]()
+	    {
+		    UAutomatedPerfTestControllerBase* This = WeakThis.Get();
+		    if (!This)
+		    {
+			    return;
+		    }
+
+			// Exit the test, requesting the process exit.
+		    This->EndTestSuccess();
+	    },
+	    TStatId(),
+	    &Prerequisites,
+	    ENamedThreads::GameThread
+	);
 }
 
 AGameModeBase* UAutomatedPerfTestControllerBase::GetGameMode() const
@@ -486,12 +469,6 @@ APlayerController* UAutomatedPerfTestControllerBase::GetPlayerController()
 
 void UAutomatedPerfTestControllerBase::SetupProfiling()
 {
-
-	if (RequestsCSVProfiler() && CSVOutputMode == EAutomatedPerfTestCSVOutputMode::Single)
-	{
-		TryStartCSVProfiler();
-	}
-
 	if (RequestsFPSChart())
 	{
 		TryStartFPSChart();
@@ -525,28 +502,10 @@ void UAutomatedPerfTestControllerBase::MarkProfilingStart()
 	{
 		InsightsRegionID = TRACE_BEGIN_REGION_WITH_ID(*GetOverallRegionName(), TEXT("AutomatedPerfTest"));
 	}
-
-	if (RequestsCSVProfiler())
-	{
-		if (CSVOutputMode == EAutomatedPerfTestCSVOutputMode::Separate)
-		{
-			TryStartCSVProfiler();
-		}
-		CSV_EVENT(AutomatedPerfTest, TEXT("START"), *GetOverallRegionName())
-	}
 }
 
 void UAutomatedPerfTestControllerBase::TeardownProfiling()
 {
-	if (RequestsCSVProfiler())
-	{
-		CSV_EVENT(AutomatedPerfTest, TEXT("END"), *GetOverallRegionName())
-		if (CSVOutputMode == EAutomatedPerfTestCSVOutputMode::Single)
-		{
-			TryStopCSVProfiler();
-		}
-	}
-
 	if (RequestsFPSChart())
 	{
 		TryStopFPSChart();
@@ -556,7 +515,7 @@ void UAutomatedPerfTestControllerBase::TeardownProfiling()
 	{
 		if (!TryFinalizingVideoCapture())
 		{
-			UE_LOG(LogAutomatedPerfTest, Warning, TEXT("Attempted to finalize requested video capture, but failed."))
+			UE_LOGFMT(LogAutomatedPerfTest, Warning, "Attempted to finalize requested video capture, but failed.");
 		}
 	}
 }
@@ -570,79 +529,76 @@ void UAutomatedPerfTestControllerBase::MarkProfilingEnd()
 			TRACE_END_REGION_WITH_ID(InsightsRegionID);
 		}
 	}
-
-	if (RequestsCSVProfiler())
-	{
-		CSV_EVENT(AutomatedPerfTest, TEXT("END"), *GetOverallRegionName())
-		if (CSVOutputMode == EAutomatedPerfTestCSVOutputMode::Separate)
-		{
-			TryStopCSVProfiler();
-		}
-	}
-}
-
-FString UAutomatedPerfTestControllerBase::GetInsightsFilename()
-{
-	return GetTestID();
-}
-
-FString UAutomatedPerfTestControllerBase::GetCSVFilename()
-{
-	return GetTestID();
-}
-
-void UAutomatedPerfTestControllerBase::SetCSVOutputMode(EAutomatedPerfTestCSVOutputMode NewOutputMode)
-{
-	CSVOutputMode = NewOutputMode;	
 }
 
 void UAutomatedPerfTestControllerBase::OnInit()
 {
 	Super::OnInit();
 
-	UE_LOG(LogAutomatedPerfTest, Log, TEXT("Base:: OnInit"));
+	UE_LOGFMT(LogAutomatedPerfTest, Log, "Base:: OnInit");
 
 	// don't stop on separator because this will come in comma-separated
 	FParse::Value(FCommandLine::Get(), TEXT("AutomatedPerfTest.TraceChannels="), TraceChannels, false);
 	
-	FParse::Value(FCommandLine::Get(), TEXT("AutomatedPerfTest.DeviceProfileOverride="), DeviceProfileOverride);
 	FParse::Value(FCommandLine::Get(), TEXT("AutomatedPerfTest.TestID="), TestID);
 	
 	if (FParse::Param(FCommandLine::Get(), TEXT("AutomatedPerfTest.DoInsightsTrace")))
 	{
-		UE_LOG(LogAutomatedPerfTest, Log, TEXT("Insights Trace Requested"))
+		UE_LOGFMT(LogAutomatedPerfTest, Log, "Insights Trace Requested");
 		bRequestsInsightsTrace = true;
 	}
 	if (FParse::Param(FCommandLine::Get(), TEXT("AutomatedPerfTest.DoCSVProfiler")))
 	{
-		UE_LOG(LogAutomatedPerfTest, Log, TEXT("CSV Profiler Requested"))
+		UE_LOGFMT(LogAutomatedPerfTest, Log, "CSV Profiler Requested");
 		bRequestsCSVProfiler = true;
 	}
 	if (FParse::Param(FCommandLine::Get(), TEXT("AutomatedPerfTest.DoFPSChart")))
 	{
-		UE_LOG(LogAutomatedPerfTest, Log, TEXT("FPSCharts Requested"))
+		UE_LOGFMT(LogAutomatedPerfTest, Log, "FPSCharts Requested");
 		bRequestsFPSChart = true;
 	}
 	if (FParse::Param(FCommandLine::Get(), TEXT("AutomatedPerfTest.DoVideoCapture")))
 	{
-		UE_LOG(LogAutomatedPerfTest, Log, TEXT("Video Capture Requested"))
+		UE_LOGFMT(LogAutomatedPerfTest, Log, "Video Capture Requested");
 		bRequestsVideoCapture = true;
 	}
 	if (FParse::Param(FCommandLine::Get(), TEXT("AutomatedPerfTest.LockDynamicRes")))
 	{
-		UE_LOG(LogAutomatedPerfTest, Log, TEXT("Locking dynamic res requested"))
+		UE_LOGFMT(LogAutomatedPerfTest, Log, "Locking dynamic res requested");
 		bRequestsLockedDynRes = true;
 	}
 	if (FParse::Value(FCommandLine::Get(), TEXT("AutomatedPerfTest.ArtifactOutputPath="), ArtifactOutputPath))
 	{
-		UE_LOG(LogAutomatedPerfTest, Log, TEXT("Artifact Output Path: %s"), *ArtifactOutputPath)
+		UE_LOGF(LogAutomatedPerfTest, Log, "Artifact Output Path: %ls", *ArtifactOutputPath)
 	}
-	
+
+#if CSV_PROFILER
+	// Translate the AutomatedPerfTest internal list of CsvMetadata provided by the Gauntlet node to CsvProfiler calls.
+	// This is provided here as well to separate systemic use by APT controllers from user use of CsvProfiler provides 
+	// csvMetadata= support.
+	FString CsvMetadataStr;
+	if (FParse::Value(FCommandLine::Get(), TEXT("AutomatedPerfTest.CsvMetadata="), CsvMetadataStr, false))
+	{
+		TArray<FString> CsvMetadataList;
+		CsvMetadataStr.ParseIntoArray(CsvMetadataList, TEXT(","), true);
+		for (int i = 0; i < CsvMetadataList.Num(); i++)
+		{
+			const FString& Metadata = CsvMetadataList[i];
+			FString Key;
+			FString Value;
+			if (Metadata.Split(TEXT("="), &Key, &Value))
+			{
+				FCsvProfiler::SetMetadata(*Key, *Value);
+			}
+		}
+	}
+#endif
+
 	FWorldDelegates::OnPreWorldInitialization.AddUObject(this, &ThisClass::OnPreWorldInitializeInternal);
 
 	InitializeInsights();
 
-	UE_LOG(LogGauntlet, Log, TEXT("Initializing Test: %s"), *GetTestID());
+	UE_LOGF(LogGauntlet, Log, "Initializing Test: %ls", *GetTestID());
 }
 
 void UAutomatedPerfTestControllerBase::OnTick(float TimeDelta)
@@ -652,16 +608,6 @@ void UAutomatedPerfTestControllerBase::OnTick(float TimeDelta)
 	MarkHeartbeatActive();
 }
 
-void UAutomatedPerfTestControllerBase::OnStateChange(FName OldState, FName NewState)
-{
-	Super::OnStateChange(OldState, NewState);
-}
-
-void UAutomatedPerfTestControllerBase::OnPreMapChange()
-{
-	Super::OnPreMapChange();
-}
-
 void UAutomatedPerfTestControllerBase::BeginDestroy()
 {
 	UnbindAllDelegates();
@@ -669,12 +615,22 @@ void UAutomatedPerfTestControllerBase::BeginDestroy()
 	Super::BeginDestroy();
 }
 
+void UAutomatedPerfTestControllerBase::EndTestSuccess() 
+{ 
+	EndAutomatedPerfTest(0); 
+}
+
+void UAutomatedPerfTestControllerBase::EndTestFailure(const int32 ExitCode) 
+{ 
+	EndAutomatedPerfTest(ExitCode); 
+}
+
 void UAutomatedPerfTestControllerBase::EndAutomatedPerfTest(const int32 ExitCode)
 {
 	UnbindAllDelegates();
 	ShutdownInsights();
 
-	UE_LOG(LogAutomatedPerfTest, Log, TEXT("Test ID %s completed, requesting exit..."), *GetTestID());
+	UE_LOGF(LogAutomatedPerfTest, Log, "Test ID %ls completed, requesting exit...", *GetTestID());
 	
 	EndTest(ExitCode);
 }
@@ -683,7 +639,7 @@ void UAutomatedPerfTestControllerBase::OnVideoRecordingFinalized(bool Succeeded,
 {
 	if(!Succeeded)
 	{
-		UE_LOG(LogAutomatedPerfTest, Warning, TEXT("Video Capture finalized, but did not succeed"))
+		UE_LOGFMT(LogAutomatedPerfTest, Warning, "Video Capture finalized, but did not succeed");
 	}
 /* TODO moving this to automation layer due to file access restrictions
 	FString SrcFilePath;
@@ -696,11 +652,11 @@ void UAutomatedPerfTestControllerBase::OnVideoRecordingFinalized(bool Succeeded,
 	const FString DestinationDir = FPaths::Combine(FPaths::ProjectSavedDir(), "Videos");
 	const FString DestinationFilePath = FPaths::Combine(DestinationDir, DestFileName);
 	
-	UE_LOG(LogAutomatedPerfTest, Log, TEXT("Copying video file %s to Saved: %s"), *FilePath, *DestinationFilePath);
+	UE_LOGF(LogAutomatedPerfTest, Log, "Copying video file %ls to Saved: %ls", *FilePath, *DestinationFilePath);
 	
 	if(IFileManager::Get().Copy(*DestinationFilePath, *FilePath, 1, 1) != COPY_OK)
 	{
-		UE_LOG(LogAutomatedPerfTest, Warning, TEXT("Failed to copy video file"));
+		UE_LOGFMT(LogAutomatedPerfTest, Warning, "Failed to copy video file");
 	}
 	*/
 }
@@ -729,11 +685,6 @@ void UAutomatedPerfTestControllerBase::UnbindAllDelegates()
 	}
 }
 
-EAutomatedPerfTestCSVOutputMode UAutomatedPerfTestControllerBase::GetCSVOutputMode() const
-{
-	return CSVOutputMode;
-}
-
 void UAutomatedPerfTestControllerBase::ConsoleCommand(const TCHAR* Cmd)
 {
 	if (APlayerController* Controller = GetPlayerController())
@@ -741,5 +692,5 @@ void UAutomatedPerfTestControllerBase::ConsoleCommand(const TCHAR* Cmd)
 		Controller->ConsoleCommand(Cmd);
 	}
 
-	UE_LOG(LogAutomatedPerfTest, Display, TEXT("Issued ConsoleCommand '%s'"), Cmd);
+	UE_LOGF(LogAutomatedPerfTest, Display, "Issued ConsoleCommand '%ls'", Cmd);
 }

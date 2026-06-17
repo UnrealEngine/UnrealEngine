@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
 using System.Collections.Generic;
@@ -117,8 +117,8 @@ namespace UnrealBuildTool
 				HashCode = (HashCode * 397) ^ bEnableExceptions.GetHashCode();
 				HashCode = (HashCode * 397) ^ bIsBuildingLibrary.GetHashCode();
 				HashCode = (HashCode * 397) ^ bIsBuildingDLL.GetHashCode();
-				HashCode = (HashCode * 397) ^ (Architecture != null ? Architecture.GetHashCode() : 0);
-				HashCode = (HashCode * 397) ^ (Configuration != null ? Configuration.GetHashCode() : 0);
+				HashCode = (HashCode * 397) ^ (Architecture != null ? Architecture.GetHashCode(StringComparison.Ordinal) : 0);
+				HashCode = (HashCode * 397) ^ (Configuration != null ? Configuration.GetHashCode(StringComparison.Ordinal) : 0);
 				HashCode = (HashCode * 397) ^ bOptimizeCode.GetHashCode();
 				HashCode = (HashCode * 397) ^ bUseInlining.GetHashCode();
 				HashCode = (HashCode * 397) ^ bUseUnity.GetHashCode();
@@ -126,10 +126,10 @@ namespace UnrealBuildTool
 				HashCode = (HashCode * 397) ^ MinCpuArchX64.GetHashCode();
 				HashCode = (HashCode * 397) ^ bUseDebugCRT.GetHashCode();
 				HashCode = (HashCode * 397) ^ bUseStaticCRT.GetHashCode();
-				HashCode = (HashCode * 397) ^ (PrecompiledHeaderAction != null ? PrecompiledHeaderAction.GetHashCode() : 0);
-				HashCode = (HashCode * 397) ^ (PrecompiledHeaderFile != null ? PrecompiledHeaderFile.GetHashCode() : 0);
+				HashCode = (HashCode * 397) ^ (PrecompiledHeaderAction != null ? PrecompiledHeaderAction.GetHashCode(StringComparison.Ordinal) : 0);
+				HashCode = (HashCode * 397) ^ (PrecompiledHeaderFile != null ? PrecompiledHeaderFile.GetHashCode(StringComparison.Ordinal) : 0);
 				HashCode = (HashCode * 397) ^ (ForceIncludeFiles != null ? ForceIncludeFiles.GetHashCode() : 0);
-				HashCode = (HashCode * 397) ^ (Compiler != null ? Compiler.GetHashCode() : 0);
+				HashCode = (HashCode * 397) ^ (Compiler != null ? Compiler.GetHashCode(StringComparison.Ordinal) : 0);
 				HashCode = (HashCode * 397) ^ bStrictConformanceMode.GetHashCode();
 				HashCode = (HashCode * 397) ^ bStrictPreprocessorConformanceMode.GetHashCode();
 				HashCode = (HashCode * 397) ^ bEnableCoroutines.GetHashCode();

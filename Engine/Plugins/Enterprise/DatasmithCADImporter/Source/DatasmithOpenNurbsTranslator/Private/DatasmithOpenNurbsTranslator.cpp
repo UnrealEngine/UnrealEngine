@@ -1269,7 +1269,6 @@ void FOpenNurbsTranslatorImpl::TranslateLightTable(const ON_ClassArray<FOpenNurb
 			break;
 		case ON::light_style::ambient_light: // not supported as light
 			continue;
-			break;
 		case ON::light_style::world_linear_light:
 		case ON::light_style::world_rectangular_light:
 			LightType = EDatasmithElementType::AreaLight;
@@ -2979,7 +2978,7 @@ bool FOpenNurbsTranslatorImpl::TranslateBRep(ON_Brep* Brep, const ON_3dmObjectAt
 		if (!bRet)
 		{
 			FString StaticMeshLable = MeshElement->GetLabel();
-			UE_LOG(LogDatasmithOpenNurbsTranslator, Warning, TEXT("Failed to generate the mesh of \"%s\" (%s) StaticMesh."), *StaticMeshLable, *Name);
+			UE_LOGF(LogDatasmithOpenNurbsTranslator, Warning, "Failed to generate the mesh of \"%ls\" (%ls) StaticMesh.", *StaticMeshLable, *Name);
 		}
 		return bRet;
 	}
@@ -3276,9 +3275,9 @@ bool FDatasmithOpenNurbsTranslator::LoadScene(TSharedRef<IDatasmithScene> OutSce
 			TesselationLibrary = TEXT("CADKernel");
 		}
 
-		UE_LOG(LogDatasmithOpenNurbsTranslator, Display, TEXT("CAD translation [%s]."), *Filename);
-		UE_LOG(LogDatasmithOpenNurbsTranslator, Display, TEXT(" - Parsing Library:      %s"), TEXT("OpenNurbs"));
-		UE_LOG(LogDatasmithOpenNurbsTranslator, Display, TEXT(" - Tessellation Library: %s"), *TesselationLibrary);
+		UE_LOGF(LogDatasmithOpenNurbsTranslator, Display, "CAD translation [%ls].", *Filename);
+		UE_LOGF(LogDatasmithOpenNurbsTranslator, Display, " - Parsing Library:      %ls", TEXT("OpenNurbs"));
+		UE_LOGF(LogDatasmithOpenNurbsTranslator, Display, " - Tessellation Library: %ls", *TesselationLibrary);
 	}
 
 	Translator = MakeShared<FOpenNurbsTranslatorImpl>(GetSource().GetSceneName(), OutScene, FPaths::GetPath(Filename), nullptr);

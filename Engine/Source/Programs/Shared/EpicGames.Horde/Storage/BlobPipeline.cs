@@ -71,8 +71,8 @@ namespace EpicGames.Horde.Storage
 	public sealed class BlobPipeline<TUserData> : IAsyncDisposable
 	{
 		readonly BlobPipelineOptions _options;
-		readonly CancellationTokenSource _cancellationTokenSource = new CancellationTokenSource();
-		readonly List<Task> _tasks = new List<Task>();
+		readonly CancellationTokenSource _cancellationTokenSource = new();
+		readonly List<Task> _tasks = [];
 		readonly Channel<BlobRequest<TUserData>> _requestChannel;
 		readonly Channel<BlobRequest<TUserData>[]> _requestBatchChannel;
 		readonly Channel<BlobResponseBatch<TUserData>> _responseBatchChannel;
@@ -197,8 +197,8 @@ namespace EpicGames.Horde.Storage
 		async Task BatchLoopAsync(CancellationToken cancellationToken)
 		{
 			int queueLength = 0;
-			Queue<BundleBatchRequest> bundleBatchQueue = new Queue<BundleBatchRequest>();
-			Dictionary<BundleHandle, BundleBatchRequest> bundleHandleToBatch = new Dictionary<BundleHandle, BundleBatchRequest>();
+			Queue<BundleBatchRequest> bundleBatchQueue = new();
+			Dictionary<BundleHandle, BundleBatchRequest> bundleHandleToBatch = [];
 
 			for (; ; )
 			{
@@ -214,7 +214,7 @@ namespace EpicGames.Horde.Storage
 						}
 						else
 						{
-							await _requestBatchChannel.Writer.WriteAsync(new[] { request }, cancellationToken);
+							await _requestBatchChannel.Writer.WriteAsync([request], cancellationToken);
 						}
 					}
 					else
@@ -242,7 +242,7 @@ namespace EpicGames.Horde.Storage
 				queueLength -= exportBatch.Requests.Count;
 				bundleHandleToBatch.Remove(exportBatch.BundleHandle);
 
-				BlobRequest<TUserData>[] chunkBatch = exportBatch.Requests.OrderBy(x => x.PacketOffset).ThenBy(x => x.ExportIdx).Select(x => x.OriginalRequest).ToArray();
+				BlobRequest<TUserData>[] chunkBatch = [.. exportBatch.Requests.OrderBy(x => x.PacketOffset).ThenBy(x => x.ExportIdx).Select(x => x.OriginalRequest)];
 				await _requestBatchChannel.Writer.WriteAsync(chunkBatch, cancellationToken);
 			}
 		}
@@ -264,12 +264,12 @@ namespace EpicGames.Horde.Storage
 			BundleBatchRequest? bundleBatchRequest;
 			if (!bundleHandleToBatch.TryGetValue(packetHandle.Bundle, out bundleBatchRequest))
 			{
-				bundleBatchRequest = new BundleBatchRequest(packetHandle.Bundle, new List<BundleRequest>());
+				bundleBatchRequest = new BundleBatchRequest(packetHandle.Bundle, []);
 				bundleBatchQueue.Enqueue(bundleBatchRequest);
 				bundleHandleToBatch.Add(packetHandle.Bundle, bundleBatchRequest);
 			}
 
-			BundleRequest bundleRequest = new BundleRequest(packetHandle.Bundle, packetHandle.PacketOffset, exportHandle.ExportIdx, request);
+			BundleRequest bundleRequest = new(packetHandle.Bundle, packetHandle.PacketOffset, exportHandle.ExportIdx, request);
 			bundleBatchRequest.Requests.Add(bundleRequest);
 			return true;
 		}
@@ -278,7 +278,7 @@ namespace EpicGames.Horde.Storage
 		{
 			try
 			{
-				List<Task> tasks = new List<Task>();
+				List<Task> tasks = [];
 				for (int idx = 0; idx < _options.NumFetchTasks; idx++)
 				{
 					tasks.Add(Task.Run(() => FetchWorkerAsync(cancellationToken), cancellationToken));
@@ -287,7 +287,7 @@ namespace EpicGames.Horde.Storage
 
 				_responseBatchChannel.Writer.TryComplete();
 			}
-			catch(Exception ex)
+			catch (Exception ex)
 			{
 				_responseBatchChannel.Writer.TryComplete(ex);
 			}
@@ -305,7 +305,7 @@ namespace EpicGames.Horde.Storage
 					{
 						BlobRequest<TUserData> request = requestBatch[idx];
 						BlobData blobData = await requestBatch[idx].Handle.ReadBlobDataAsync(cancellationToken);
-						BlobResponse<TUserData> response = new BlobResponse<TUserData>(blobData, request.UserData);
+						BlobResponse<TUserData> response = new(blobData, request.UserData);
 						responseBatch[idx] = response;
 					}
 #pragma warning disable CA2000

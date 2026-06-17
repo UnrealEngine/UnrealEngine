@@ -313,7 +313,7 @@ bool FDatasmithImportContext::InitOptions(const TSharedPtr<FJsonObject>& ImportS
 {
 	if (!FModuleManager::Get().IsModuleLoaded("AssetTools"))
 	{
-		UE_LOG(LogDatasmithImport, Warning, TEXT("Import failed. The AssetTools module can't be loaded."));
+		UE_LOGF(LogDatasmithImport, Warning, "Import failed. The AssetTools module can't be loaded.");
 		return false;
 	}
 
@@ -338,7 +338,7 @@ bool FDatasmithImportContext::InitOptions(const TSharedPtr<FJsonObject>& ImportS
 	{
 		if (!InImportPath.IsSet())
 		{
-			UE_LOG(LogDatasmithImport, Display, TEXT("Can't call FDatasmithImportContext::InitOptions(), with bSilent=false if InImportPath is not set."));
+			UE_LOGF(LogDatasmithImport, Display, "Can't call FDatasmithImportContext::InitOptions(), with bSilent=false if InImportPath is not set.");
 			return false;
 		}
 
@@ -353,7 +353,7 @@ bool FDatasmithImportContext::InitOptions(const TSharedPtr<FJsonObject>& ImportS
 		if (!bShouldImport)
 		{
 			FDatasmithImportOptionHelper::CleanUpOptions(ImportOptions);
-			UE_LOG(LogDatasmithImport, Display, TEXT("Import canceled."));
+			UE_LOGF(LogDatasmithImport, Display, "Import canceled.");
 			return false;
 		}
 
@@ -416,7 +416,7 @@ bool FDatasmithImportContext::SetupDestination(const FString& InImportPath, EObj
 			ActorsContext.ImportWorld = GWorld;
 			if (ActorsContext.ImportWorld == nullptr)
 			{
-				UE_LOG(LogDatasmithImport, Warning, TEXT("Import failed. There is no World/Map open in the Editor."));
+				UE_LOGF(LogDatasmithImport, Warning, "Import failed. There is no World/Map open in the Editor.");
 				return false;
 			}
 		}

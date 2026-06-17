@@ -3,14 +3,21 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "HAL/PlatformMisc.h"
 #include "Widgets/SCompoundWidget.h"
 #include "Styling/CoreStyle.h"
 #include "Styling/SlateWidgetStyleAsset.h"
 #include "Fonts/SlateFontInfo.h"
+#include "Framework/SlateDelegates.h"
 
 #define UE_API PROJECTLAUNCHER_API
 
 template<typename ItemType> class SComboBox;
+
+namespace PlatformInfo
+{
+	struct FTargetPlatformInfo;
+}
 
 
 class SCustomLaunchPlatformCombo
@@ -24,23 +31,32 @@ public:
 		{}
 		SLATE_EVENT(FOnSelectionChanged, OnSelectionChanged);
 		SLATE_ATTRIBUTE(TArray<FString>, SelectedPlatforms);
-		SLATE_ARGUMENT(bool, BasicPlatformsOnly)
+		SLATE_ATTRIBUTE(bool, GetAdvancedPlatformsOption)
+		SLATE_ATTRIBUTE(TSet<EBuildTargetType>, SupportedBuildTargets)
 		SLATE_ATTRIBUTE(FSlateFontInfo, Font)
 		SLATE_STYLE_ARGUMENT( FTextBlockStyle, TextStyle )
 	SLATE_END_ARGS()
 
 public:
 	UE_API void Construct(	const FArguments& InArgs);
+	UE_API void RefreshPlatformsList();
 
 protected:
 	TAttribute<TArray<FString>> SelectedPlatforms;
 	FOnSelectionChanged OnSelectionChanged;
-	bool bBasicPlatformsOnly;
+	TAttribute<bool> GetAdvancedPlatformsOption;
+	TAttribute<TSet<EBuildTargetType>> SupportedBuildTargets;
+	TSet<FString> BuildTargetGroupStarts;
 
-	UE_API TSharedRef<SWidget> OnGeneratePlatformListWidget( TSharedPtr<FString> Platform ) const;
+	UE_API TSharedRef<SWidget> OnGeneratePlatformListWidget( TSharedPtr<FString> Platform );
 	UE_API void OnPlatformSelectionChanged( TSharedPtr<FString> Platform, ESelectInfo::Type InSelectInfo );
 	UE_API const FSlateBrush* GetSelectedPlatformBrush() const;
 	UE_API FText GetSelectedPlatformName() const;
+	UE_API ECheckBoxState GetPlatformCheckState( const TSharedPtr<FString> Platform ) const;
+	UE_API void SetPlatformCheckState( ECheckBoxState CheckState, TSharedPtr<FString> Platform );
+	UE_API FSlateColor GetPlatformTextColor( const PlatformInfo::FTargetPlatformInfo* PlatformInfo );
+
+
 	TArray<TSharedPtr<FString>> PlatformsList;
 	TSharedPtr<SComboBox<TSharedPtr<FString>>> PlatformsComboBox;
 };

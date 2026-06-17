@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
-using System.Diagnostics;
 using EpicGames.Core;
 using EpicGames.UHT.Parsers;
 using EpicGames.UHT.Tables;
@@ -228,7 +227,7 @@ namespace EpicGames.UHT.Utils
 				.Require('<')
 				.Optional("const", () => { isNativeConstTemplateArg = true; })
 				.Optional("class")
-				.RequireCppIdentifier(UhtCppIdentifierOptions.None, (UhtTokenList tokenList) => { identifier = tokenList; })
+				.RequireCppIdentifier(UhtCppIdentifierOptions.None, tokenList => { identifier = tokenList; })
 				.Optional("const", () => { isNativeConstTemplateArg = true; })
 				.Require('>');
 
@@ -248,7 +247,7 @@ namespace EpicGames.UHT.Utils
 			{
 				UhtTokenList last = identifier.Last;
 				UhtToken token = last.Token;
-				if (!token.Value.Span.StartsWith("I") || !token.Value.Span.EndsWith(UhtNames.VerseProxySuffix))
+				if (!token.Value.Span.StartsWith("I", StringComparison.Ordinal) || !token.Value.Span.EndsWith(UhtNames.VerseProxySuffix, StringComparison.Ordinal))
 				{
 					TokenReader.LogError(token.InputLine, $"Expected a Verse interface proxy.  Must begin with 'I' and end with '{UhtNames.VerseProxySuffix}'");
 					return null;
@@ -304,7 +303,7 @@ namespace EpicGames.UHT.Utils
 			TokenReader
 				.Require('<')
 				.Optional("class")
-				.RequireCppIdentifier(UhtCppIdentifierOptions.None, (UhtTokenList tokenList) => { identifier = tokenList; })
+				.RequireCppIdentifier(UhtCppIdentifierOptions.None, tokenList => { identifier = tokenList; })
 				.Require('>');
 
 			if (identifier == null)
@@ -341,7 +340,7 @@ namespace EpicGames.UHT.Utils
 			TokenReader
 				.Require('<')
 				.Optional("struct")
-				.RequireCppIdentifier(UhtCppIdentifierOptions.None, (UhtTokenList tokenList) => { identifier = tokenList; })
+				.RequireCppIdentifier(UhtCppIdentifierOptions.None, tokenList => { identifier = tokenList; })
 				.Require('>');
 
 			if (identifier == null)
@@ -407,7 +406,7 @@ namespace EpicGames.UHT.Utils
 					}
 					else
 					{
-						TokenReader.LogInfo("{PointerTypeDesc} usage in member declaration detected [[[{Type}]]].");
+						TokenReader.LogInfo($"{pointerTypeDesc} usage in member declaration detected [[[{type}]]].");
 					}
 					break;
 

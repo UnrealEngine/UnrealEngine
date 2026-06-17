@@ -15,13 +15,13 @@ void UDistanceCurveModifier::OnApply_Implementation(UAnimSequence* Animation)
 {
 	if (Animation == nullptr)
 	{
-		UE_LOG(LogAnimation, Error, TEXT("DistanceCurveModifier failed. Reason: Invalid Animation"));
+		UE_LOGF(LogAnimation, Error, "DistanceCurveModifier failed. Reason: Invalid Animation");
 		return;
 	}
 
 	if (!Animation->HasRootMotion())
 	{
-		UE_LOG(LogAnimation, Error, TEXT("DistanceCurveModifier failed. Reason: Root motion is disabled on the animation (%s)"), *GetNameSafe(Animation));
+		UE_LOGF(LogAnimation, Error, "DistanceCurveModifier failed. Reason: Root motion is disabled on the animation (%ls)", *GetNameSafe(Animation));
 		return;
 	}
 

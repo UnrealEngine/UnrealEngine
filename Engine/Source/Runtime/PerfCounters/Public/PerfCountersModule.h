@@ -87,7 +87,7 @@ public:
 	typedef TMap<FName, FHistogram>		TPerformanceHistogramMap;
 
 
-	virtual ~IPerfCounters() {};
+	virtual ~IPerfCounters() = default;
 
 	/** Get the unique identifier for this perf counter instance */
 	virtual const FString& GetInstanceName() const = 0;

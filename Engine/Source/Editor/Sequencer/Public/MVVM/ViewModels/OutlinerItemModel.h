@@ -70,6 +70,11 @@ public:
 
 	/*~ IPinnableExtension */
 	UE_API bool IsPinned() const override;
+	UE_API void SetPinned(const bool bInIsPinned) override;
+
+	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnPinStateChanged, const TViewModelPtr<IPinnableExtension>& /*InPinnableExtension*/, const bool /*bInPinned*/)
+	/** Delegate that fires when the pin state of this item changes */
+	static UE_API FOnPinStateChanged& OnPinStateChanged() { return PinStateChangedDelegate; }
 
 	/*~ IDimmableExtension */
 	UE_API bool IsDimmed() const override;
@@ -129,6 +134,8 @@ private:
 	FCurveEditorTreeItemID CurveEditorItemID;
 	mutable bool bInitializedExpansion;
 	mutable bool bInitializedPinnedState;
+
+	static FOnPinStateChanged PinStateChangedDelegate;
 };
 
 //

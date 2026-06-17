@@ -256,8 +256,7 @@ namespace UE::Interchange::Private
 
 FString UInterchangeSparseVolumeTexturePipeline::GetPipelineCategory(UClass* AssetClass)
 {
-	// Ideally we'd be in a "Volumes" one, but these seem to be somewhat hard-coded?
-	return TEXT("Textures");
+	return TEXT("Volumes");
 }
 
 void UInterchangeSparseVolumeTexturePipeline::AdjustSettingsForContext(const FInterchangePipelineContextParams& ContextParams)
@@ -349,15 +348,7 @@ void UInterchangeSparseVolumeTexturePipeline::ExecutePipeline(
 
 	// Find all the translated nodes we need for this pipeline
 	TArray<UInterchangeVolumeNode*> VolumeNodes;
-	BaseNodeContainer->IterateNodes(
-		[&VolumeNodes](const FString& NodeUid, UInterchangeBaseNode* Node)
-		{
-			if (UInterchangeVolumeNode* TextureNode = Cast<UInterchangeVolumeNode>(Node))
-			{
-				VolumeNodes.Add(TextureNode);
-			}
-		}
-	);
+	BaseNodeContainer->GetNodesOfType<UInterchangeVolumeNode>(VolumeNodes);
 
 	TArray<UInterchangeSparseVolumeTextureFactoryNode*> CreatedFactoryNodes;
 

@@ -183,11 +183,13 @@ private:
 	UE_API double GetTangentValue(const double InTime, const double InValue, FCurveModel* CurveToAddTo, double DeltaTime) const;
 
 	/*~ Command binding callbacks */
-	UE_API void AddKeyAtScrubTime(TSet<FCurveModelID> ForCurves);
+	UE_API void AddKeyAtScrubTime(bool bUseSelection);
+	UE_DEPRECATED(5.8, "Please, use AddKeyAtScrubTime that takes bUseSelection parameter")
+	void AddKeyAtScrubTime(TSet<FCurveModelID> ForCurves) { AddKeyAtScrubTime(ForCurves.Num() > 0); }
 	UE_API void AddKeyAtMousePosition(TSet<FCurveModelID> ForCurves);
 	UE_API void AddKeyAtTime(const TSet<FCurveModelID>& ToCurves, double InTime);
 	UE_API void PasteKeys(TSet<FCurveModelID> ToCurves);
-
+	UE_API void ResetKeysToDefaultValues(bool bUseSelection);
 	UE_API void OnCurveEditorToolChanged(FCurveEditorToolID InToolId);
 	UE_API void OnShowValueIndicatorsChanged();
 

@@ -46,10 +46,18 @@ FBlueNoiseParameters GetBlueNoiseParameters()
 {
 	FBlueNoiseParameters Out;
 	check(GEngine);
-	check(GEngine->BlueNoiseScalarTexture && GEngine->BlueNoiseVec2Texture);
 
+	check(GEngine->BlueNoiseScalarTexture && GEngine->BlueNoiseScalarTexture->GetResource());
 	Out.ScalarTexture = GEngine->BlueNoiseScalarTexture->GetResource()->TextureRHI;
-	Out.Vec2Texture = GEngine->BlueNoiseVec2Texture->GetResource()->TextureRHI;
+
+	if (GEngine->BlueNoiseVec2Texture != nullptr && GEngine->BlueNoiseVec2Texture->GetResource() != nullptr)
+	{
+		Out.Vec2Texture = GEngine->BlueNoiseVec2Texture->GetResource()->TextureRHI;
+	}
+	else
+	{
+		Out.Vec2Texture = GSystemTextures.BlackDummy->GetRHI();
+	}
 
 	FillUpBlueNoiseParametersFromTexture(Out);
 	return Out;
@@ -58,8 +66,7 @@ FBlueNoiseParameters GetBlueNoiseParameters()
 FBlueNoise GetBlueNoiseGlobalParameters()
 {
 	FBlueNoise Out;
-	if (GEngine->BlueNoiseScalarTexture != nullptr && GEngine->BlueNoiseScalarTexture->GetResource() != nullptr && 
-		GEngine->BlueNoiseVec2Texture != nullptr && GEngine->BlueNoiseVec2Texture->GetResource() != nullptr)
+	if (GEngine->BlueNoiseScalarTexture != nullptr && GEngine->BlueNoiseScalarTexture->GetResource() != nullptr)
 	{
 		Out.BlueNoise = GetBlueNoiseParameters();
 	}

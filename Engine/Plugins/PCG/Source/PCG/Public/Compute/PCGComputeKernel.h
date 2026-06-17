@@ -11,6 +11,7 @@
 #include "PCGComputeKernel.generated.h"
 
 class UPCGDataBinding;
+class UPCGNode;
 class UPCGSettings;
 struct FPCGContext;
 struct FPCGDataCollectionDesc;
@@ -65,8 +66,10 @@ struct FPCGKernelLogEntry
 struct FPCGComputeKernelParams
 {
 	const UPCGSettings* Settings = nullptr;
+	const UPCGNode* Node = nullptr;
 	bool bLogDescriptions = false;
-	bool bRequiresOverridableParams = false;
+	/** When true, discovers GPU-overridable params and exposes them as wireable pins via an auto-created UPCGKernelParamsDataInterface. */
+	bool bRequiresOverridableParams = true;
 };
 #endif
 
@@ -88,6 +91,10 @@ struct FPCGKernelOverridableParam
 	/** True if this param is actually overidden by a pin. */
 	UPROPERTY()
 	bool bIsPropertyOverriddenByPin = false;
+
+	/** The underlying metadata type, used for type-aware codegen and generic shader parameter building. */
+	UPROPERTY()
+	EPCGMetadataTypes UnderlyingType = EPCGMetadataTypes::Integer32;
 };
 
 UCLASS(MinimalAPI, Abstract)
@@ -108,11 +115,14 @@ public:
 	/** Gets settings for node associated with this kernel, if any. */
 	PCG_API virtual const UPCGSettings* GetSettings() const;
 
+	/** Gets the PCG node associated with this kernel, if any. Stored during compilation to avoid relying on Settings->GetOuter() which fails for settings instances. */
+	PCG_API const UPCGNode* GetNode() const;
+
 	/** Performs settings validation and returns true if this node is suitable for execution. */
 	PCG_API virtual bool AreKernelSettingsValid(FPCGContext* InContext) const;
 
 	/** Performs data validation and returns true if this node is suitable for deployment to the GPU. */
-	PCG_API virtual bool IsKernelDataValid(FPCGContext* InContext) const;
+	PCG_API virtual bool IsKernelDataValid(const UPCGDataBinding* InDataBinding, FPCGContext* InContext) const;
 
 #if WITH_EDITOR
 	/** Produces the node specific portion of kernel shader source text, including the main entry point. */
@@ -134,6 +144,9 @@ public:
 	/** Create additional input data interfaces to marshal any required input data. */
 	virtual void CreateAdditionalInputDataInterfaces(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter, TArray<TObjectPtr<UComputeDataInterface>>& OutDataInterfaces) const {}
 
+	/** Create a UPCGKernelParamsDataInterface if this kernel has overridable params and one was not already provided by a subclass in CreateAdditionalInputDataInterfaces. */
+	void CreateKernelParamsDataInterface(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter, TArray<TObjectPtr<UComputeDataInterface>>& InOutDataInterfaces) const;
+
 	/** Create additional output data interfaces to marshal any required output data. */
 	virtual void CreateAdditionalOutputDataInterfaces(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter, TArray<TObjectPtr<UComputeDataInterface>>& OutDataInterfaces) const {}
 
@@ -151,6 +164,9 @@ public:
 
 	/** Create a data interface for the given output pin. */
 	PCG_API virtual UPCGComputeDataInterface* CreateOutputPinDataInterface(const PCGComputeHelpers::FCreateDataInterfaceParams& InParams) const;
+
+	/** Whether the data on the input pin is used on the GPU (and thus requires a data interface) or not. */
+	virtual bool UploadInputPinDataToGPU(FName InPinLabel) const { return true; }
 #endif
 
 	/** Compute a description of data that will be output from pin InOutputPinLabel. */
@@ -194,6 +210,9 @@ public:
 	bool GetLogDataDescriptions() const { return !!(PCGKernelFlags & EPCGComputeKernelFlags::LogDataDescriptions); }
 
 	bool HasStaticValidationErrors() const { return !!(PCGKernelFlags & EPCGComputeKernelFlags::HasStaticValidationErrors); }
+
+	/** True if this compute kernel must run after the TLAS is built. This will force the entire compute graph to execute in this group. */
+	PCG_API virtual bool RequiresPostTLASBuildExecutionGroup() const;
 
 #ifdef PCG_GPU_KERNEL_PROFILING
 	void EnableRepeatDispatch() { PCGKernelFlags |= EPCGComputeKernelFlags::RepeatDispatchForProfiling; }
@@ -240,6 +259,9 @@ private:
 	TSoftObjectPtr<const UPCGSettings> SettingsPath;
 
 	UPROPERTY()
+	TSoftObjectPtr<const UPCGNode> NodePath;
+
+	UPROPERTY()
 	bool bInitialized = false;
 
 	// @todo_pcg: These are a bit of a hack to avoid supporting static/compilation logging in PCGNodeVisualLogs.h
@@ -256,6 +278,12 @@ private:
 #endif
 
 	mutable TObjectPtr<const UPCGSettings> ResolvedSettings = nullptr;
+	mutable TObjectPtr<const UPCGNode> ResolvedNode = nullptr;
+
+	// Deprecated section
+public:
+	UE_DEPRECATED(5.8, "Override IsKernelDataValid(const UPCGDataBinding*, FPCGContext*) instead.")
+	PCG_API virtual bool IsKernelDataValid(FPCGContext* InContext) const;
 };
 
 namespace PCGComputeKernel

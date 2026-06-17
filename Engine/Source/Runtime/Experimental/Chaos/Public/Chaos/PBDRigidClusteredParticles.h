@@ -167,7 +167,7 @@ class TPBDRigidClusteredParticles : public TPBDRigidParticles<T, d>
 	{
 		InitHelper();
 	}
-	~TPBDRigidClusteredParticles() {}
+	~TPBDRigidClusteredParticles() = default;
 
 	const auto& ClusterIds(int32 Idx) const { return MClusterIds[Idx]; }
 	auto& ClusterIds(int32 Idx) { return MClusterIds[Idx]; }

@@ -5,7 +5,6 @@
 #include "Animation/AnimBlueprint.h"
 #include "AssetToolsModule.h"
 #include "CustomizableObjectProjectSettings.h"
-#include "GameFramework/Pawn.h"
 #include "ISettingsModule.h"
 #include "ISettingsSection.h"
 #include "MessageLogModule.h"
@@ -14,16 +13,13 @@
 #include "Misc/Timespan.h"
 #include "HAL/FileManager.h"
 #include "MuCO/CustomizableObjectSystem.h"		// For defines related to memory function replacements.
+#include "MuCO/CustomizableObjectSkeletalMesh.h"
 #include "MuCO/CustomizableObjectInstanceUsage.h"
-#include "MuCO/CustomizableSkeletalMeshActor.h"
 #include "MuCO/ICustomizableObjectModule.h"		// For instance editor command utility function
 #include "MuCO/UnrealPortabilityHelpers.h"
 #include "MuCOE/CustomizableInstanceDetails.h"
-#include "MuCOE/CustomizableObjectCustomSettings.h"
 #include "MuCOE/CustomizableObjectCustomSettingsDetails.h"
 #include "MuCOE/CustomizableObjectDetails.h"
-#include "MuCOE/CustomizableObjectEditor.h"
-#include "MuCOE/CustomizableObjectEditorLogger.h"
 #include "MuCOE/CustomizableObjectEditorSettings.h"
 #include "MuCOE/CustomizableObjectEditorStyle.h"
 #include "MuCOE/CustomizableObjectIdentifierCustomization.h"
@@ -32,19 +28,19 @@
 #include "MuCOE/CustomizableObjectMacroLibrary/CustomizableObjectMacroDetails.h"
 #include "MuCOE/CustomizableObjectVersionBridge.h"
 #include "MuCOE/CustomizableObjectNodeObjectGroupDetails.h"
+#include "MuCOE/CustomizableObjectSkeletalMeshThumbnailRenderer.h"
 #include "MuCOE/Nodes/CONodeMaterialBreak.h"
-#include "MuCOE/Nodes/CustomizableObjectNodeCopyMaterial.h"
+#include "MuCOE/Nodes/CONodeMaterialModify.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeExternalPin.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeExternalPinDetails.h"
-#include "MuCOE/Nodes/CustomizableObjectNodeLayoutBlocks.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeMacroInstance.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeMacroInstanceDetails.h"
-#include "MuCOE/Nodes/CustomizableObjectNodeMaterial.h"
+#include "MuCOE/Nodes/CONodeSkeletalMeshSection.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeMaterialParameter.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeMeshSectionDetails.h"
-#include "MuCOE/Nodes/CustomizableObjectNodeModifierEditMeshSection.h"
+#include "MuCOE/Nodes/CONodeModifierEditSkeletalMeshSection.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeModifierEditMeshSectionDetails.h"
-#include "MuCOE/Nodes/CustomizableObjectNodeModifierExtendMeshSection.h"
+#include "MuCOE/Nodes/CONodeModifierExtendSkeletalMeshSection.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeModifierExtendMeshSectionDetails.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeModifierMorphMeshSection.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeModifierMorphMeshSectionDetails.h"
@@ -54,19 +50,11 @@
 #include "MuCOE/Nodes/CustomizableObjectNodeModifierRemoveMeshDetails.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeModifierClipMorph.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeModifierClipMorphDetails.h"
-#include "MuCOE/Nodes/CustomizableObjectNodeModifierClipWithMesh.h"
-#include "MuCOE/Nodes/CustomizableObjectNodeModifierClipWithMeshDetails.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeModifierClipWithUVMask.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeModifierClipDeform.h"
-#include "MuCOE/Nodes/CustomizableObjectNodeModifierTransformInMesh.h"
-#include "MuCOE/Nodes/CustomizableObjectNodeModifierTransformInMeshDetails.h"
-#include "MuCOE/Nodes/CONodeModifierTransformWithBone.h"
-#include "MuCOE/Nodes/CONodeModifierTransformWithBoneDetails.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeSkeletalMeshParameter.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeMeshMorph.h"
-#include "MuCOE/Nodes/CustomizableObjectNodeMeshMorphDetails.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeMeshReshapeCommon.h"
-#include "MuCOE/Nodes/CustomizableObjectNodeMeshReshapeSelectionDetails.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeObjectDetails.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeObjectGroup.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeDetails.h"
@@ -76,12 +64,10 @@
 #include "MuCOE/Nodes/CustomizableObjectNodeSkeletalMesh.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeSkeletalMeshDetails.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeStaticMesh.h"
-#include "MuCOE/Nodes/CustomizableObjectNodeSkeletalMeshParameter.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeSkeletalMeshParameterDetails.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeTable.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeTableDetails.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeTunnel.h"
-#include "MuCOE/Nodes/CustomizableObjectNodeComponentMeshDetails.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeVariation.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeTexture.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeTextureVariation.h"
@@ -90,16 +76,12 @@
 #include "MuCOE/Nodes/CustomizableObjectNodeAnimationPose.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeCurve.h"
 #include "MuCOE/Widgets/CustomizableObjectVariationCustomization.h"
-#include "MuCOE/Widgets/CustomizableObjectLODReductionSettings.h"
 #include "MuCOE/Widgets/CustomizableObjectNodeTableCompilationFilterEditor.h"
-#include "MuCOE/COVariable.h"
 #include "PropertyEditorModule.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "MuCO/CustomizableObjectInstance.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeGroupProjectorParameter.h"
-#include "UObject/UObjectIterator.h"
 #include "Subsystems/PlacementSubsystem.h"
-#include "Components/SkeletalMeshComponent.h"
 #include "MuCOE/GraphTraversal.h"
 #include "MuCOE/CustomizableObjectInstanceBaker.h"
 #include "Editor.h"
@@ -108,11 +90,28 @@
 #include "MuCO/CustomizableObjectSystemPrivate.h"
 #include "MuCOE/CompileRequest.h"
 #include "MuCOE/CustomizableObjectGraph.h"
-#include "Nodes/CustomizableObjectNodeComponentMeshDetails.h"
 #include "MuCOE/GenerateMutableSource/GenerateMutableSourceTable.h"
+#include "MuR/External/Operation.h"
+#include "Nodes/CONodeExternalOperation.h"
+#include "Nodes/CONodeExternalOperationDetails.h"
+#include "Nodes/CONodeModifierTransformWithBone.h"
+#include "Nodes/CustomizableObjectNodeModifierClipWithMesh.h"
+#include "Nodes/CustomizableObjectNodeModifierTransformInMesh.h"
 #include "Nodes/CustomizableObjectNodeTextureParameter.h"
+#include "Nodes/ExternalTypeCustomization.h"
 #include "PhysicsEngine/PhysicsAsset.h"
-
+#include "Components/SkeletalMeshComponent.h"
+#include "Nodes/CONodeSkeletalMeshBreak_V2.h"
+#include "Nodes/CONodeSkeletalMeshMake_V2.h"
+#include "Nodes/CONodeSkeletalMeshModify.h"
+#include "Engine/CompositeDataTable.h"
+#include "MuCOE/CompilationOptions.h"
+#include "Nodes/CustomizableObjectNodeComponentMesh.h"
+#include "Nodes/CONodeExternalTypeParameter.h"
+#include "Nodes/CustomizableObjectNodeColorParameter.h"
+#include "Nodes/CustomizableObjectNodeEnumParameter.h"
+#include "Nodes/CustomizableObjectNodeFloatParameter.h"
+#include "Nodes/CustomizableObjectNodeTransformParameter.h"
 
 class AActor;
 class FString;
@@ -251,58 +250,62 @@ void FCustomizableObjectEditorModule::StartupModule()
 	// Property views
 	// Nodes
 	FPropertyEditorModule& PropertyModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
-	RegisterCustomDetails(PropertyModule, UCustomizableObjectNodeModifierEditMeshSection::StaticClass(), FOnGetDetailCustomizationInstance::CreateStatic(&FCustomizableObjectNodeModifierEditMeshSectionDetails::MakeInstance));
-	RegisterCustomDetails(PropertyModule, UCustomizableObjectNodeModifierExtendMeshSection::StaticClass(), FOnGetDetailCustomizationInstance::CreateStatic(&FCustomizableObjectNodeModifierExtendMeshSectionDetails::MakeInstance));
+	RegisterCustomDetails(PropertyModule, UCONodeModifierEditSkeletalMeshSection::StaticClass(), FOnGetDetailCustomizationInstance::CreateStatic(&FCustomizableObjectNodeModifierEditMeshSectionDetails::MakeInstance));
+	RegisterCustomDetails(PropertyModule, UCONodeModifierExtendSkeletalMeshSection::StaticClass(), FOnGetDetailCustomizationInstance::CreateStatic(&FCustomizableObjectNodeModifierExtendMeshSectionDetails::MakeInstance));
 	RegisterCustomDetails(PropertyModule, UCustomizableObjectNodeModifierRemoveMesh::StaticClass(), FOnGetDetailCustomizationInstance::CreateStatic(&FCustomizableObjectNodeModifierRemoveMeshDetails::MakeInstance));
 	RegisterCustomDetails(PropertyModule, UCustomizableObjectNodeModifierRemoveMeshBlocks::StaticClass(), FOnGetDetailCustomizationInstance::CreateStatic(&FCustomizableObjectNodeModifierRemoveMeshBlocksDetails::MakeInstance));
 	RegisterCustomDetails(PropertyModule, UCustomizableObjectNodeModifierMorphMeshSection::StaticClass(), FOnGetDetailCustomizationInstance::CreateStatic(&FCustomizableObjectNodeModifierMorphMeshSectionDetails::MakeInstance));
 	RegisterCustomDetails(PropertyModule, UCustomizableObjectNodeModifierClipMorph::StaticClass(), FOnGetDetailCustomizationInstance::CreateStatic(&FCustomizableObjectNodeModifierClipMorphDetails::MakeInstance));
-	RegisterCustomDetails(PropertyModule, UCustomizableObjectNodeModifierClipWithMesh::StaticClass(), FOnGetDetailCustomizationInstance::CreateStatic(&FCustomizableObjectNodeModifierClipWithMeshDetails::MakeInstance));
+	RegisterCustomDetails(PropertyModule, UCustomizableObjectNodeModifierClipWithMesh::StaticClass(), FOnGetDetailCustomizationInstance::CreateStatic(&FCustomizableObjectNodeModifierBaseDetails::MakeInstance));
 	RegisterCustomDetails(PropertyModule, UCustomizableObjectNodeModifierClipWithUVMask::StaticClass(), FOnGetDetailCustomizationInstance::CreateStatic(&FCustomizableObjectNodeModifierBaseDetails::MakeInstance));
 	RegisterCustomDetails(PropertyModule, UCustomizableObjectNodeModifierClipDeform::StaticClass(), FOnGetDetailCustomizationInstance::CreateStatic(&FCustomizableObjectNodeModifierBaseDetails::MakeInstance));
-	RegisterCustomDetails(PropertyModule, UCustomizableObjectNodeModifierTransformInMesh::StaticClass(), FOnGetDetailCustomizationInstance::CreateStatic(&FCustomizableObjectNodeModifierTransformInMeshDetails::MakeInstance));
-	RegisterCustomDetails(PropertyModule, UCONodeModifierTransformWithBone::StaticClass(), FOnGetDetailCustomizationInstance::CreateStatic(&FCONodeModifierTransformWithBoneDetails::MakeInstance));
+	RegisterCustomDetails(PropertyModule, UCustomizableObjectNodeModifierTransformInMesh::StaticClass(), FOnGetDetailCustomizationInstance::CreateStatic(&FCustomizableObjectNodeModifierBaseDetails::MakeInstance));
+	RegisterCustomDetails(PropertyModule, UCONodeModifierTransformWithBone::StaticClass(), FOnGetDetailCustomizationInstance::CreateStatic(&FCustomizableObjectNodeModifierBaseDetails::MakeInstance));
 	RegisterCustomDetails(PropertyModule, UCustomizableObjectNodeObject::StaticClass(), FOnGetDetailCustomizationInstance::CreateStatic(&FCustomizableObjectNodeObjectDetails::MakeInstance));
 	RegisterCustomDetails(PropertyModule, UCustomizableObjectNodeObjectGroup::StaticClass(), FOnGetDetailCustomizationInstance::CreateStatic(&FCustomizableObjectNodeObjectGroupDetails::MakeInstance));
-	RegisterCustomDetails(PropertyModule, UCustomizableObjectNodeProjectorParameter::StaticClass(), FOnGetDetailCustomizationInstance::CreateStatic(&FCustomizableObjectNodeProjectorParameterDetails::MakeInstance));
 	RegisterCustomDetails(PropertyModule, UCustomizableObjectNodeProjectorConstant::StaticClass(), FOnGetDetailCustomizationInstance::CreateStatic(&FCustomizableObjectNodeProjectorParameterDetails::MakeInstance));
-	RegisterCustomDetails(PropertyModule, UCustomizableObjectNodeMeshMorph::StaticClass(), FOnGetDetailCustomizationInstance::CreateStatic(&FCustomizableObjectNodeMeshMorphDetails::MakeInstance));
 	RegisterCustomDetails(PropertyModule, UCustomizableObjectNodeExternalPin::StaticClass(), FOnGetDetailCustomizationInstance::CreateStatic(&FCustomizableObjectNodeExternalPinDetails::MakeInstance));
-	RegisterCustomDetails(PropertyModule, UCustomizableObjectNodeMaterial::StaticClass(), FOnGetDetailCustomizationInstance::CreateStatic(&FCustomizableObjectNodeMeshSectionDetails::MakeInstance));
+	RegisterCustomDetails(PropertyModule, UCONodeSkeletalMeshSection::StaticClass(), FOnGetDetailCustomizationInstance::CreateStatic(&FCustomizableObjectNodeMeshSectionDetails::MakeInstance));
 	RegisterCustomDetails(PropertyModule, UCustomizableObjectNodeSkeletalMesh::StaticClass(), FOnGetDetailCustomizationInstance::CreateStatic(&FCustomizableObjectNodeSkeletalMeshDetails::MakeInstance));
 	RegisterCustomDetails(PropertyModule, UCustomizableObjectNodeStaticMesh::StaticClass(), FOnGetDetailCustomizationInstance::CreateStatic(&FCustomizableObjectNodeDetails::MakeInstance));
-	RegisterCustomDetails(PropertyModule, UCustomizableObjectNodeSkeletalMeshParameter::StaticClass(), FOnGetDetailCustomizationInstance::CreateStatic(&FCustomizableObjectNodeSkeletalMeshParameterDetails::MakeInstance));
 	RegisterCustomDetails(PropertyModule, UCustomizableObjectNodeTable::StaticClass(), FOnGetDetailCustomizationInstance::CreateStatic(&FCustomizableObjectNodeTableDetails::MakeInstance));
-	RegisterCustomDetails(PropertyModule, UCustomizableObjectNodeComponentMesh::StaticClass(), FOnGetDetailCustomizationInstance::CreateStatic(&FCustomizableObjectNodeComponentMeshDetails::MakeInstance));
+	RegisterCustomDetails(PropertyModule, UCONodeSkeletalMeshMake_V2::StaticClass(), FOnGetDetailCustomizationInstance::CreateStatic(&FCustomizableObjectNodeDetails::MakeInstance));
 	RegisterCustomDetails(PropertyModule, UCustomizableObjectNodeMacroInstance::StaticClass(), FOnGetDetailCustomizationInstance::CreateStatic(&FCustomizableObjectNodeMacroInstanceDetails::MakeInstance));
-	RegisterCustomDetails(PropertyModule, UCustomizableObjectNodeParameter::StaticClass(), FOnGetDetailCustomizationInstance::CreateStatic(&FCustomizableObjectNodeParameterDetails::MakeInstance));
 	RegisterCustomDetails(PropertyModule, UCONodeMaterialBreak::StaticClass(), FOnGetDetailCustomizationInstance::CreateStatic(&FCustomizableObjectNodeDetails::MakeInstance));
-
+	RegisterCustomDetails(PropertyModule, UCONodeExternalOperation::StaticClass(), FOnGetDetailCustomizationInstance::CreateStatic(&FCONodeExternalOperationDetails::MakeInstance));
+	RegisterCustomDetails(PropertyModule, UCONodeSkeletalMeshBreak_V2::StaticClass(), FOnGetDetailCustomizationInstance::CreateStatic(&FCustomizableObjectNodeDetails::MakeInstance));
+	RegisterCustomDetails(PropertyModule, UCONodeSkeletalMeshModify::StaticClass(), FOnGetDetailCustomizationInstance::CreateStatic(&FCustomizableObjectNodeDetails::MakeInstance));
+	RegisterCustomDetails(PropertyModule, UCONodeComponentSkeletalMesh::StaticClass(), FOnGetDetailCustomizationInstance::CreateStatic(&FCustomizableObjectNodeDetails::MakeInstance));
+	RegisterCustomDetails(PropertyModule, UCONodeExternalTypeParameter::StaticClass(), FOnGetDetailCustomizationInstance::CreateStatic(&FCustomizableObjectNodeParameterDetails::MakeInstance));
+	RegisterCustomDetails(PropertyModule, UCustomizableObjectNodeColorParameter::StaticClass(), FOnGetDetailCustomizationInstance::CreateStatic(&FCustomizableObjectNodeParameterDetails::MakeInstance));
+	RegisterCustomDetails(PropertyModule, UCustomizableObjectNodeEnumParameter::StaticClass(), FOnGetDetailCustomizationInstance::CreateStatic(&FCustomizableObjectNodeParameterDetails::MakeInstance));
+	RegisterCustomDetails(PropertyModule, UCustomizableObjectNodeFloatParameter::StaticClass(), FOnGetDetailCustomizationInstance::CreateStatic(&FCustomizableObjectNodeParameterDetails::MakeInstance));
+	RegisterCustomDetails(PropertyModule, UCustomizableObjectNodeMaterialParameter::StaticClass(), FOnGetDetailCustomizationInstance::CreateStatic(&FCustomizableObjectNodeParameterDetails::MakeInstance));
+	RegisterCustomDetails(PropertyModule, UCustomizableObjectNodeProjectorParameter::StaticClass(), FOnGetDetailCustomizationInstance::CreateStatic(&FCustomizableObjectNodeProjectorParameterDetails::MakeInstance));
+	RegisterCustomDetails(PropertyModule, UCustomizableObjectNodeSkeletalMeshParameter::StaticClass(), FOnGetDetailCustomizationInstance::CreateStatic(&FCustomizableObjectNodeSkeletalMeshParameterDetails::MakeInstance));
+	RegisterCustomDetails(PropertyModule, UCustomizableObjectNodeTextureParameter::StaticClass(), FOnGetDetailCustomizationInstance::CreateStatic(&FCustomizableObjectNodeParameterDetails::MakeInstance));
+	RegisterCustomDetails(PropertyModule, UCustomizableObjectNodeTransformParameter::StaticClass(), FOnGetDetailCustomizationInstance::CreateStatic(&FCustomizableObjectNodeParameterDetails::MakeInstance));
+	
 	// Other Objects
 	RegisterCustomDetails(PropertyModule, UCustomizableObject::StaticClass(), FOnGetDetailCustomizationInstance::CreateStatic(&FCustomizableObjectDetails::MakeInstance));
 	RegisterCustomDetails(PropertyModule, UCustomizableObjectInstance::StaticClass(), FOnGetDetailCustomizationInstance::CreateStatic(&FCustomizableInstanceDetails::MakeInstance));
 	RegisterCustomDetails(PropertyModule, UCustomSettings::StaticClass(), FOnGetDetailCustomizationInstance::CreateStatic(&FCustomizableObjectCustomSettingsDetails::MakeInstance));
 	RegisterCustomDetails(PropertyModule, UCustomizableObjectMacro::StaticClass(), FOnGetDetailCustomizationInstance::CreateStatic(&FCustomizableObjectMacroDetails::MakeInstance));
-
-	// We need to cache those two FNames as if we want to get them on "ShutdownModule" we get "None" FNames and an ASAN error in Linux.
-	MeshReshapeBoneReferenceUStructName = FMeshReshapeBoneReference::StaticStruct()->GetFName();
-	BoneToRemoveUStructName = FBoneToRemove::StaticStruct()->GetFName();
-	COVariableUStructName = FCOVariable::StaticStruct()->GetFName();
-
+	
 	// Custom properties
 	PropertyModule.RegisterCustomPropertyTypeLayout("CustomizableObjectIdentifier", FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FCustomizableObjectIdentifierCustomization::MakeInstance));
-	PropertyModule.RegisterCustomPropertyTypeLayout(MeshReshapeBoneReferenceUStructName, FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FMeshReshapeBonesReferenceCustomization::MakeInstance));
-	PropertyModule.RegisterCustomPropertyTypeLayout(BoneToRemoveUStructName, FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FCustomizableObjectLODReductionSettings::MakeInstance));
 	PropertyModule.RegisterCustomPropertyTypeLayout(NAME_StrProperty, FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FCustomizableObjectStateParameterSelector::MakeInstance), MakeShared<FStatePropertyTypeIdentifier>());
 	PropertyModule.RegisterCustomPropertyTypeLayout(FCustomizableObjectVariation::StaticStruct()->GetFName(), FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FCustomizableObjectVariationCustomization::MakeInstance));
 	PropertyModule.RegisterCustomPropertyTypeLayout(FCustomizableObjectTextureVariation::StaticStruct()->GetFName(), FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FCustomizableObjectVariationCustomization::MakeInstance));
 	PropertyModule.RegisterCustomPropertyTypeLayout(FTableNodeCompilationFilter::StaticStruct()->GetFName(), FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FCustomizableObjectNodeTableCompilationFilterEditor::MakeInstance));
-	PropertyModule.RegisterCustomPropertyTypeLayout(COVariableUStructName, FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FCOVariableCustomzation::MakeInstance));
+	PropertyModule.RegisterCustomPropertyTypeLayout("InstancedStruct", FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FExternalTypeCustomization::MakeInstance), MakeShared<FExternalTypeTypeIdentifier>());
 
 	PropertyModule.NotifyCustomizationModuleChanged();
 
+	UThumbnailManager::Get().RegisterCustomRenderer(UCustomizableObjectSkeletalMesh::StaticClass(), UCustomizableObjectSkeletalMeshThumbnailRenderer::StaticClass());
+
 	// Register factory
-	FCoreDelegates::OnPostEngineInit.AddRaw(this,&FCustomizableObjectEditorModule::RegisterFactory);
+	FCoreDelegates::GetOnPostEngineInit().AddRaw(this,&FCustomizableObjectEditorModule::RegisterFactory);
 
 	// Additional UI style
 	FCustomizableObjectEditorStyle::Initialize();
@@ -320,8 +323,6 @@ void FCustomizableObjectEditorModule::StartupModule()
 		TEXT("mutable.OpenCOIE"),
 		TEXT("Looks for a Customizable Object Instance within the player pawn and opens its Customizable Object Instance Editor. Specify slot ID to control which component is edited."),
 		FConsoleCommandWithArgsDelegate::CreateStatic(&FCustomizableObjectEditorModule::OpenCOIE));
-	
-	FEditorDelegates::PreBeginPIE.AddRaw(this, &FCustomizableObjectEditorModule::OnPreBeginPIE);
 }
 
 
@@ -341,10 +342,7 @@ void FCustomizableObjectEditorModule::ShutdownModule()
 
 		// Unregister Custom properties
 		PropertyModule.UnregisterCustomPropertyTypeLayout("CustomizableObjectIdentifier");
-		PropertyModule.UnregisterCustomPropertyTypeLayout(MeshReshapeBoneReferenceUStructName);
-		PropertyModule.UnregisterCustomPropertyTypeLayout(BoneToRemoveUStructName);
 		PropertyModule.UnregisterCustomPropertyTypeLayout(NAME_StrProperty);
-		PropertyModule.UnregisterCustomPropertyTypeLayout(COVariableUStructName);
 
 		PropertyModule.NotifyCustomizationModuleChanged();
 	}
@@ -352,7 +350,7 @@ void FCustomizableObjectEditorModule::ShutdownModule()
 	CustomizableObjectEditor_ToolBarExtensibilityManager.Reset();
 	CustomizableObjectEditor_MenuExtensibilityManager.Reset();
 
-	FCoreDelegates::OnPostEngineInit.RemoveAll(this);
+	FCoreDelegates::GetOnPostEngineInit().RemoveAll(this);
 
 	FCustomizableObjectEditorStyle::Shutdown();
 }
@@ -376,7 +374,6 @@ bool FCustomizableObjectEditorModule::HandleSettingsSaved()
 		CompileSettings.bIsMutableEnabled = !CustomizableObjectSettings->bDisableMutableCompileInEditor;
 		CompileSettings.bEnableAutomaticCompilation = CustomizableObjectSettings->bEnableAutomaticCompilation;
 		CompileSettings.bCompileObjectsSynchronously = CustomizableObjectSettings->bCompileObjectsSynchronously;
-		CompileSettings.bCompileRootObjectsOnStartPIE = CustomizableObjectSettings->bCompileRootObjectsOnStartPIE;
 		CompileSettings.EditorDerivedDataCachePolicy = CustomizableObjectSettings->EditorDerivedDataCachePolicy;
 		CompileSettings.CookDerivedDataCachePolicy = CustomizableObjectSettings->CookDerivedDataCachePolicy;
 
@@ -413,7 +410,6 @@ void FCustomizableObjectEditorModule::RegisterSettings()
 				CompileSettings.bIsMutableEnabled = !EditorSettings->bDisableMutableCompileInEditor;
 				CompileSettings.bEnableAutomaticCompilation = EditorSettings->bEnableAutomaticCompilation;
 				CompileSettings.bCompileObjectsSynchronously = EditorSettings->bCompileObjectsSynchronously;
-				CompileSettings.bCompileRootObjectsOnStartPIE = EditorSettings->bCompileRootObjectsOnStartPIE;
 				CompileSettings.EditorDerivedDataCachePolicy = EditorSettings->EditorDerivedDataCachePolicy;
 				CompileSettings.CookDerivedDataCachePolicy = EditorSettings->CookDerivedDataCachePolicy;
 
@@ -615,6 +611,7 @@ struct FCompilationOutOfDateContext
 	TArray<FName> AddedPackages;
 	TArray<FName> RemovedPackages;
 
+	bool bExternalOperationVersionDiff = false;
 	bool bVersionDiff = false;
 	
 	ICustomizableObjectEditorModule::IsCompilationOutOfDateCallback Callback;
@@ -624,7 +621,7 @@ struct FCompilationOutOfDateContext
 /** Async because work is split in between ticks. */
 void IsCompilationOutOfDate_Async(const TSharedRef<FCompilationOutOfDateContext>& Context)
 {
-	MUTABLE_CPUPROFILER_SCOPE(IsCompilationOutOfDate_Async)
+	MUTABLE_EDITOR_CPUPROFILER_SCOPE(IsCompilationOutOfDate_Async)
 
 	check(IsInGameThread());
 	
@@ -683,7 +680,7 @@ void IsCompilationOutOfDate_Async(const TSharedRef<FCompilationOutOfDateContext>
 
 void FCustomizableObjectEditorModule::IsCompilationOutOfDate(const UCustomizableObject& Object, bool bSkipIndirectReferences, float MaxTime, const IsCompilationOutOfDateCallback& Callback) const
 {
-	MUTABLE_CPUPROFILER_SCOPE(FCustomizableObjectEditorModule::IsCompilationOutOfDate)
+	MUTABLE_EDITOR_CPUPROFILER_SCOPE(FCustomizableObjectEditorModule::IsCompilationOutOfDate)
 
 	check(IsInGameThread());
 	
@@ -707,6 +704,25 @@ void FCustomizableObjectEditorModule::IsCompilationOutOfDate(const UCustomizable
 	if (ICustomizableObjectVersionBridgeInterface* VersionBridge = Cast<ICustomizableObjectVersionBridgeInterface>(Object.VersionBridge))
 	{
 		Context->bVersionDiff = ModelResources->ReleaseVersion != VersionBridge->GetCurrentVersionAsString();
+	}
+
+	for (TPair<TObjectPtr<const UScriptStruct>, unsigned> Pair : Object.GetPrivate()->GetModelResources()->ExternalOperationVersions)
+	{
+		FInstancedStruct OperationInstancedStruct;
+		OperationInstancedStruct.InitializeAs(Pair.Key);
+
+		const UE::Mutable::FExternalOperation* Operation = OperationInstancedStruct.GetPtr<UE::Mutable::FExternalOperation>();
+		if (!Operation)
+		{
+			Context->bExternalOperationVersionDiff = true;
+			break;
+		}
+		
+		if (Operation->GetVersion() != Pair.Value)
+		{
+			Context->bExternalOperationVersionDiff = true;
+			break;
+		}
 	}
 
 	check(MaxTime == TNumericLimits<float>::Max()  || bSkipIndirectReferences); // If async, bSkipIndirectReferences must be false since it is very expensive and can not be split in subtasks.
@@ -787,10 +803,9 @@ const UCustomizableObject* FCustomizableObjectEditorModule::GetRootObject(const 
 }
 
 
-void FCustomizableObjectEditorModule::GetRelatedObjects(UCustomizableObject* CO, TSet<UCustomizableObject*>& OutRelated) const
+void FCustomizableObjectEditorModule::GetAllObjectsInGraph(UCustomizableObject* Object, TSet<UCustomizableObject*>& OutRelated) const
 {
-	UCustomizableObject* RootObject = GraphTraversal::GetRootObject(CO);
-	GetAllObjectsInGraph(RootObject, OutRelated);
+	GraphTraversal::GetAllObjectsInGraph(Object, OutRelated);
 }
 
 
@@ -824,7 +839,7 @@ void FCustomizableObjectEditorModule::OnUpstreamCOsLoadedFixup(UCustomizableObje
 			Object->GetPrivate()->GetSource()->GetNodesOfClass<UCustomizableObjectNodeComponentMesh>(ComponentMeshNodes);
 			for (UCustomizableObjectNodeComponentMesh* ComponentNode : ComponentMeshNodes)
 			{
-				ComponentNode->LODSettings = RootObjectLODSettings;
+				ComponentNode->LODSettings_DEPRECATED = RootObjectLODSettings;
 			}
 		}
 	}
@@ -851,6 +866,28 @@ void FCustomizableObjectEditorModule::BakeCustomizableObjectInstance(UCustomizab
 }
 
 
+void FCustomizableObjectEditorModule::EvictSkeletalMeshThumbnailScene(USkeletalMesh* SkeletalMesh) const
+{
+	if (!SkeletalMesh)
+	{
+		return;
+	}
+
+	FThumbnailRenderingInfo* RenderingInfo = UThumbnailManager::Get().GetRenderingInfo(SkeletalMesh);
+
+	if (!RenderingInfo)
+	{
+		return;
+	}
+
+	if (UCustomizableObjectSkeletalMeshThumbnailRenderer* ThumbnailRenderer = 
+			Cast<UCustomizableObjectSkeletalMeshThumbnailRenderer>(RenderingInfo->Renderer))
+	{
+		ThumbnailRenderer->EvictThumbnailScene(SkeletalMesh);
+	}
+}
+
+
 USkeletalMesh* FCustomizableObjectEditorModule::GetReferenceSkeletalMesh(const UCustomizableObject& Object, const FName& ComponentName) const
 {
 	TSet<UCustomizableObject*> Objects;
@@ -863,7 +900,7 @@ USkeletalMesh* FCustomizableObjectEditorModule::GetReferenceSkeletalMesh(const U
 		
 		for (TObjectPtr<UEdGraphNode> Node : CurrentObject->GetPrivate()->GetSource()->Nodes)
 		{
-			if (const UCustomizableObjectNodeComponentMesh* NodeComponentMesh = Cast<UCustomizableObjectNodeComponentMesh>(Node))
+			if (const UCONodeComponentSkeletalMesh* NodeComponentMesh = Cast<UCONodeComponentSkeletalMesh>(Node))
 			{
 				if (NodeComponentMesh->GetComponentName() == ComponentName)
 				{
@@ -879,9 +916,9 @@ USkeletalMesh* FCustomizableObjectEditorModule::GetReferenceSkeletalMesh(const U
 
 TMap<FName, FGuid> FCustomizableObjectEditorModule::GetParticipatingObjects(const UCustomizableObject* Object, const FCompilationOptions* InOptions) const
 {
-	MUTABLE_CPUPROFILER_SCOPE(FCustomizableObjectEditorModule::GetParticipatingObjects);
+	MUTABLE_EDITOR_CPUPROFILER_SCOPE(FCustomizableObjectEditorModule::GetParticipatingObjects);
 
-	FCompilationOptions Options = InOptions ? *InOptions : Object->GetPrivate()->GetCompileOptions();
+	FCompilationOptions Options = InOptions ? *InOptions : GetCompilationOptions(*Object);
 	TSharedPtr<FMutableCompilationContext> CompilationContext = MakeShared<FMutableCompilationContext>(Object, nullptr, Options);
 	FMutableGraphGenerationContext Context(CompilationContext);
 
@@ -899,6 +936,7 @@ TMap<FName, FGuid> FCustomizableObjectEditorModule::GetParticipatingObjects(cons
 
 		FARFilter Filter;
 		Filter.bRecursivePaths = bRecursively;
+		Filter.bIncludeOnlyOnDiskAssets = IsRunningCookCommandlet();	// When cooking, only enumerate on-disk assets- avoids indeterministic results
 		
 		for (const FName& PackageName : PackageDependencies)
 		{
@@ -991,7 +1029,7 @@ TMap<FName, FGuid> FCustomizableObjectEditorModule::GetParticipatingObjects(cons
 			AddObjectSoft(CurveNode->CurveAsset);
 		}
 
-		else if (UCustomizableObjectNodeComponentMesh* CompNode = Cast<UCustomizableObjectNodeComponentMesh>(&Node))
+		else if (UCONodeComponentSkeletalMesh* CompNode = Cast<UCONodeComponentSkeletalMesh>(&Node))
 		{
 			AddObjectSoft(CompNode->ReferenceSkeletalMesh);
 		}
@@ -1029,13 +1067,24 @@ TMap<FName, FGuid> FCustomizableObjectEditorModule::GetParticipatingObjects(cons
 			AddObjectSoft(MaterialParamNode->ReferenceValue.ToSoftObjectPath());
 		}
 
-		else if (UCustomizableObjectNodeMaterial* MatNode = Cast<UCustomizableObjectNodeMaterial>(&Node))
+		else if (UCONodeSkeletalMeshSection* MeshSectionNode = Cast<UCONodeSkeletalMeshSection>(&Node))
 		{
-			AddObjectSoft(MatNode->GetMaterial());
-			int32 NumImages = MatNode->GetNumParameters(EMaterialParameterType::Texture);
+			AddObjectSoft(MeshSectionNode->GetMaterial());
+			int32 NumImages = MeshSectionNode->GetNumParameters(EMaterialParameterType::Texture);
 			for (int32 ImageIndex = 0; ImageIndex < NumImages; ++ImageIndex)
 			{
-				AddObject(MatNode->GetImageReferenceTexture(ImageIndex));
+				AddObject(MeshSectionNode->GetImageReferenceTexture(ImageIndex));
+			}
+		}
+			
+		else if (UCONodeMaterialModify* MaterialModifyNode = Cast<UCONodeMaterialModify>(&Node))
+		{
+			TArray<FEdGraphPinReference> MaterialTextureParameterPins;
+			MaterialModifyNode->GetMaterialTextureParameterPins(MaterialTextureParameterPins);
+			
+			for (FEdGraphPinReference MaterialTextureParameterPin : MaterialTextureParameterPins)
+			{
+				AddObjectSoft(MaterialModifyNode->GetTexturePinParameterReferenceTexture(*MaterialTextureParameterPin.Get()).ToSoftObjectPath());
 			}
 		}
 
@@ -1087,14 +1136,34 @@ TMap<FName, FGuid> FCustomizableObjectEditorModule::GetParticipatingObjects(cons
 						}
 					}
 				}
+
+				if (UCompositeDataTable* CompositeDataTable = Cast<UCompositeDataTable>(DataTable))
+				{
+					const TArray<UDataTable*>& ParentTables = CompositeDataTable->GetParentTables();
+					for (UDataTable* ParentTable : ParentTables)
+					{
+						if (ParentTable)
+						{
+							AddObject(ParentTable);
+						}
+					}
+				}
 			}
+		}
+		
+		else if (UCustomizableObjectNodeMacroInstance* MacroInstanceNode = Cast<UCustomizableObjectNodeMacroInstance>(&Node))
+		{
+			AddObject(MacroInstanceNode->ParentMacroLibrary);
 		}
 	};
 
 	TArray<const UCustomizableObject*> VisitedObjects;
     UCustomizableObjectNodeObject* RootNode = GraphTraversal::GetFullGraphRootNode(Object, VisitedObjects);
-
-	GraphTraversal::VisitNodes(*RootNode, Visit);
+	
+	if (RootNode)
+	{
+		GraphTraversal::VisitNodes(*RootNode, Visit);
+	}
 	
 	// Done
 	return Result;
@@ -1119,9 +1188,162 @@ void FCustomizableObjectEditorModule::PostBackwardsCompatibleFixup(UEdGraph& Gra
 }
 
 
+void FCustomizableObjectEditorModule::AddPendingLoad(UCustomizableObject* Object)
+{
+	check(IsInGameThread());
+	ObjectsPendingLoad.Add(TStrongObjectPtr(Object));
+}
+
+
 void FCustomizableObjectEditorModule::EnqueueCompileRequest(const TSharedRef<FCompilationRequest>& InCompilationRequest, bool bForceRequest)
 {
 	Compiler->EnqueueCompileRequest(InCompilationRequest, bForceRequest);
+}
+
+
+const TMap<FName, FLinearColor>& FCustomizableObjectEditorModule::GetExternalPinTypeColors() const
+{
+	return ExternalTypeTypePinColors;
+}
+
+
+void FCustomizableObjectEditorModule::RegisterExternalOperation(const UScriptStruct* Operation)
+{
+	if (!Operation)
+	{
+		return;
+	}
+	
+	if (!Operation->IsChildOf(UE::Mutable::FExternalOperation::StaticStruct()))
+	{
+		return;
+	}
+	
+	auto Register = [&](const UScriptStruct* ExternalPinType)
+	{
+		if (ExternalPinType->GetCppStructOps()->GetCapabilities().IsAbstract)
+		{
+			return;
+		}
+
+		FName PinType = UEdGraphSchema_CustomizableObject::GetPinCategoryName(ExternalPinType);
+		FLinearColor Color;
+			
+		const FString Hex = ExternalPinType->GetMetaData("PinColor"); // e.g. "#FF00AAFF"
+		if (!Hex.IsEmpty())
+		{
+			Color = FColor::FromHex(Hex);
+		}
+		else
+		{
+			const uint32 Hash = GetTypeHash(PinType.ToString());
+			Color = FLinearColor::MakeRandomSeededColor(Hash);
+		}
+
+		TStrongObjectPtr<const UScriptStruct> StrongExternalPinType = TStrongObjectPtr(ExternalPinType);
+	
+		TStrongObjectPtr<const UScriptStruct>* Result = ExternalTypeCategories.Find(PinType);
+		if (Result && *Result != StrongExternalPinType)
+		{
+			UE_LOGF(LogMutable, Error, "External Pin Type already registered: %ls", *PinType.ToString());
+			return;
+		}
+			
+		ExternalTypeTypePinColors.Add(PinType, Color);
+		ExternalTypeFriendlyName.Add(PinType, ExternalPinType->GetDisplayNameText());
+		ExternalTypeCategories.Add(PinType, StrongExternalPinType);
+			
+		++RegisteredExternalType.FindOrAdd(PinType, 0);
+			
+		check(RegisteredExternalType.Num() == ExternalTypeTypePinColors.Num());
+		check(RegisteredExternalType.Num() == ExternalTypeFriendlyName.Num());
+		check(RegisteredExternalType.Num() == ExternalTypeCategories.Num());
+	};
+	
+	FInstancedStruct InstancedStruct;
+	InstancedStruct.InitializeAs(Operation);
+	
+	const UE::Mutable::FExternalOperation& ExternalOperation = InstancedStruct.Get<UE::Mutable::FExternalOperation>();
+
+	Register(ExternalOperation.GetOutput().Value);
+	
+	for (const TPair<FText, const UScriptStruct*>& Input : ExternalOperation.GetInputs())
+	{
+		Register(Input.Value);
+	}
+}
+
+
+void FCustomizableObjectEditorModule::UnregisterExternalOperation(const UScriptStruct* Operation)
+{
+	if (IsEngineExitRequested())
+	{
+		return;
+	}
+	
+	if (!Operation)
+	{
+		return;
+	}
+	
+	if (!Operation->IsChildOf(UE::Mutable::FExternalOperation::StaticStruct()))
+	{
+		return;
+	}
+
+	auto Unregister = [&](const UScriptStruct* ExternalPinType)
+	{
+		if (ExternalPinType->GetCppStructOps()->GetCapabilities().IsAbstract)
+		{
+			return;
+		}
+			
+		FName PinType = UEdGraphSchema_CustomizableObject::GetPinCategoryName(ExternalPinType);
+
+		uint32* Count = RegisteredExternalType.Find(PinType);
+		if (!Count)
+		{
+			return;
+		}
+			
+		--*Count;
+		if (*Count == 0)
+		{
+			ExternalTypeTypePinColors.Remove(PinType);
+			ExternalTypeFriendlyName.Remove(PinType);
+			ExternalTypeCategories.Remove(PinType);
+			
+			RegisteredExternalType.Remove(PinType);
+			
+			check(RegisteredExternalType.Num() == ExternalTypeTypePinColors.Num());
+			check(RegisteredExternalType.Num() == ExternalTypeFriendlyName.Num());
+			check(RegisteredExternalType.Num() == ExternalTypeCategories.Num());
+		}
+	};
+	
+	FInstancedStruct InstancedStruct;
+	InstancedStruct.InitializeAs(Operation);
+	
+	const UE::Mutable::FExternalOperation& ExternalOperation = InstancedStruct.Get<UE::Mutable::FExternalOperation>();
+
+	Unregister(ExternalOperation.GetOutput().Value);
+	
+	for (const TPair<FText, const UScriptStruct*>& Input : ExternalOperation.GetInputs())
+	{
+		Unregister(Input.Value);
+	}
+}
+
+
+const TMap<FName, TStrongObjectPtr<const UScriptStruct>>& FCustomizableObjectEditorModule::GetExternalPinTypes() const
+{
+	return ExternalTypeCategories;
+}
+
+
+const TMap<FName, FText>& FCustomizableObjectEditorModule::GetExternalPinFriendlyName() const
+{
+	return ExternalTypeFriendlyName;
 }
 
 
@@ -1179,10 +1401,58 @@ void FCustomizableObjectEditorModule::CompileCustomizableObject(UCustomizableObj
 }
 
 
-int32 FCustomizableObjectEditorModule::Tick(bool bBlocking)
+void FCustomizableObjectEditorModule::Tick(bool bBlocking)
 {
+	if (TSet<TStrongObjectPtr<UCustomizableObject>>::TIterator It = ObjectsPendingLoad.CreateIterator())
+	{
+		UCustomizableObject* Object = It->Get();
+		if (IsValid(Object)) // Someone may have called MarkAsGarbage.
+		{
+			TSet<UCustomizableObject*> RelatedObjects;
+			const bool bPendingLoad = GraphTraversal::GetAllObjectsInGraphIncremental(Object, RelatedObjects);
+
+			if (!bPendingLoad)
+			{
+				bool bHierarchyLoaded = true;
+				for (const UCustomizableObject* RelatedObject : RelatedObjects)
+				{
+					if (RelatedObject && !RelatedObject->HasAnyFlags(EObjectFlags::RF_LoadCompleted))
+					{
+						bHierarchyLoaded = false;
+						break;
+					}
+				}
+			
+				if (bHierarchyLoaded)
+				{	
+					// Traversing the graph upwards does not take into account Group Object Nodes. 
+					// A Child Object may reference a parent but not a Group Object. This can cause the loaded CO to not appear in the Related objects. Added manually to fix this.
+					RelatedObjects.Add(Object);
+				
+					for (UCustomizableObject* RelatedObject : RelatedObjects)
+					{
+						if (ObjectsPendingLoad.Remove(TStrongObjectPtr(RelatedObject)))
+						{
+							OnUpstreamCOsLoaded(RelatedObject);
+							RelatedObject->GetPrivate()->LoadCompiledDataFromDisk();
+						}
+					}
+				}
+			}	
+		}
+		else
+		{
+			It.RemoveCurrent();
+		}
+	}
+	
 	Compiler->Tick(bBlocking);
-	return Compiler->GetNumRemainingWork();
+}
+
+
+int32 FCustomizableObjectEditorModule::GetRemainingWork() const
+{
+	return Compiler->GetRemainingWork() + static_cast<int32>(!ObjectsPendingLoad.IsEmpty());
 }
 
 
@@ -1218,7 +1488,6 @@ void FCustomizableObjectEditorModule::BeginCacheForCookedPlatformData(UCustomiza
 	CompileRequest->Options.OptimizationLevel = UE_MUTABLE_MAX_OPTIMIZATION; // Force max optimization when packaging.
 	CompileRequest->Options.TextureCompression = ECustomizableObjectTextureCompression::HighQuality;
 	CompileRequest->Options.bIsCooking = true;
-	CompileRequest->Options.bUseBulkData = CVarMutableUseBulkData.GetValueOnAnyThread();
 	CompileRequest->Options.TargetPlatform = TargetPlatform;
 
 	if (CVarMutableDerivedDataCacheUsage.GetValueOnAnyThread())
@@ -1269,7 +1538,7 @@ void FCustomizableObjectEditorModule::CancelCompileRequests()
 
 int32 FCustomizableObjectEditorModule::GetNumCompileRequests()
 {
-	return Compiler->GetNumRemainingWork();
+	return Compiler->GetNumCompileRequests();
 }
 
 
@@ -1279,62 +1548,29 @@ bool FCustomizableObjectEditorModule::IsCompiling(const UCustomizableObject& Obj
 }
 
 
-void FCustomizableObjectEditorModule::OnPreBeginPIE(const bool bIsSimulatingInEditor)
+bool FCustomizableObjectEditorModule::IsTickable() const
 {
-	if (!UCustomizableObjectSystem::IsActive())
-	{
-		return;
-	}
-
-	UCustomizableObjectSystem* System = UCustomizableObjectSystem::GetInstanceChecked();
-	if (!System->GetPrivate()->EditorSettings.bCompileRootObjectsOnStartPIE)
-	{
-		return;
-	}
-
-	// Find root customizable objects
-	FARFilter AssetRegistryFilter;
-	UE_MUTABLE_GET_CLASSPATHS(AssetRegistryFilter).Add(UE_MUTABLE_TOPLEVELASSETPATH(TEXT("/Script/CustomizableObject"), TEXT("CustomizableObject")));
-	AssetRegistryFilter.TagsAndValues.Add(FName("IsRoot"), FString::FromInt(1));
-
-	TArray<FAssetData> OutAssets;
-	const FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
-	AssetRegistryModule.Get().GetAssets(AssetRegistryFilter, OutAssets);
-
-	TArray<TSharedRef<FCompilationRequest>> Requests;
-	for (const FAssetData& Asset : OutAssets)
-	{
-		// If it is referenced by PIE it should be loaded
-		if (!Asset.IsAssetLoaded())
-		{
-			continue;
-		}
-
-		UCustomizableObject* Object = Cast<UCustomizableObject>(UE::Mutable::Private::LoadObject(Asset));
-		if (!Object || Object->IsCompiled() || Object->GetPrivate()->IsLocked())
-		{
-			continue;
-		}
-
-		// Add uncompiled objects to the objects to cook list
-		TSharedRef<FCompilationRequest> NewRequest = MakeShared<FCompilationRequest>(*Object);
-		NewRequest->SetDerivedDataCachePolicy(GetDerivedDataCachePolicyForEditor());
-		NewRequest->bSilentCompilation = true;
-
-		Requests.Add(NewRequest);
-	}
-
-	if (!Requests.IsEmpty())
-	{
-		const FText Msg = FText::FromString(TEXT("Warning: one or more Customizable Objects used in PIE are uncompiled.\n\nDo you want to compile them?"));
-		if (FMessageDialog::Open(EAppMsgType::OkCancel, Msg) == EAppReturnType::Ok)
-		{
-			for (const TSharedRef<FCompilationRequest>& Request : Requests)
-			{
-				EnqueueCompileRequest(Request);
-			}
-		}
-	}
+	return UCustomizableObjectSystem::GetInstance()->GetPrivate()->GetRemainingWork() > 0;
 }
+
+
+void FCustomizableObjectEditorModule::Tick(float InDeltaTime)
+{
+	check(false);
+}
+
+
+TStatId FCustomizableObjectEditorModule::GetStatId() const
+{
+	RETURN_QUICK_DECLARE_CYCLE_STAT(FCustomizableObjectEditorModule, STATGROUP_Tickables);
+}
+
+
+void FCustomizableObjectEditorModule::TickCook(float DeltaTime, bool bCookCompete)
+{
+	MUTABLE_EDITOR_CPUPROFILER_SCOPE(FCustomizableObjectEditorModule::TickCook);
+	UCustomizableObjectSystem::GetInstance()->GetPrivate()->MainTick(false);
+}
+
 
 #undef LOCTEXT_NAMESPACE

@@ -230,7 +230,7 @@ struct FZoomLevelsContainer
 	virtual EGraphZoomLimitHandling GetZoomLimitHandling() const { return EGraphZoomLimitHandling::Default; }
 	
 	// Necessary for Mac OS X to compile 'delete <pointer_to_this_object>;'
-	virtual ~FZoomLevelsContainer( void ) {};
+	virtual ~FZoomLevelsContainer( void ) = default;
 };
 
 struct FGraphSelectionManager : public FGCObject
@@ -311,16 +311,24 @@ namespace ENodeZone
 	};
 }
 
+template <>
+struct TWidgetTypeTraits<class SNodePanel>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 class SNodePanel : public SPanel
 {
+	SLATE_DECLARE_WIDGET_API(SNodePanel, SPanel, UE_API)
 public:
 
 	class SNode : public SPanel
 	{
+		SLATE_DECLARE_WIDGET_API(SNode, SPanel, UE_API)
 	public:
 
 		/** A slot that support alignment of content and padding and z-order */
-		class FNodeSlot : public TSlotBase<FNodeSlot>, public TAlignmentWidgetSlotMixin<FNodeSlot>
+		class FNodeSlot : public TBasicLayoutWidgetSlot<FNodeSlot>
 		{
 		public:
 			friend SNode;
@@ -330,16 +338,16 @@ public:
 			{ }
 
 			FNodeSlot(ENodeZone::Type InZone)
-				: TSlotBase<FNodeSlot>()
-				, TAlignmentWidgetSlotMixin<FNodeSlot>(HAlign_Fill, VAlign_Fill)
+				: TBasicLayoutWidgetSlot<FNodeSlot>()
 				, Zone(InZone)
-				, SlotPadding(0.0f)
-				, Offset(FVector2f::ZeroVector)
-				, AllowScale(true)
-			{ }
+				, Offset(*this, FVector2f::ZeroVector)
+				, Size(*this, FVector2f::ZeroVector)
+				, AllowScale(*this, true)
+				, bSizeAttrIsSet(false)
+			{
+			}
 
-			SLATE_SLOT_BEGIN_ARGS_OneMixin(FNodeSlot, TSlotBase<FNodeSlot>, TAlignmentWidgetSlotMixin<FNodeSlot>)
-				SLATE_ATTRIBUTE(FMargin, Padding)
+			SLATE_SLOT_BEGIN_ARGS(FNodeSlot, TBasicLayoutWidgetSlot<FNodeSlot>)
 				SLATE_ATTRIBUTE_DEPRECATED(FVector2D, SlotOffset, 5.6, "Use SlotOffset2f; this Slate API no longer interfaces directly with double-precision scalars and vectors.")
 				SLATE_ATTRIBUTE(FVector2f, SlotOffset2f)
 				SLATE_ATTRIBUTE_DEPRECATED(FVector2D, SlotSize, 5.6, "UseSlotSize2f; this Slate API no longer interfaces directly with double-precision scalars and vectors.")
@@ -348,6 +356,7 @@ public:
 			SLATE_SLOT_END_ARGS()
 
 			UE_API void Construct(const FChildren& SlotOwner, FSlotArguments&& InArgs);
+			static UE_API void RegisterAttributes(FSlateWidgetSlotAttributeInitializer& AttributeInitializer);
 
 		public:
 			ENodeZone::Type GetZoneType() const
@@ -355,30 +364,20 @@ public:
 				return Zone;
 			}
 
-			void SetPadding(TAttribute<FMargin> InPadding)
-			{
-				SlotPadding = MoveTemp(InPadding);
-			}
-
-			FMargin GetPadding() const
-			{
-				return SlotPadding.Get();
-			}
-
 			UE_DEPRECATED(5.6, "This exists as a temporary bridge for deprecation of SlotSize Attribute. Please use the FVector2f version.")
 			void SetSlotOffset(TAttribute<FVector2D> InOffset)
 			{
 			PRAGMA_DISABLE_DEPRECATION_WARNINGS
 				Offset_Deprecated = MoveTemp(InOffset);
-				Offset.BindLambda([this]()
+				SetSlotOffset(TAttribute<FVector2f>::CreateLambda([this]()
 				{
 					return UE::Slate::CastToVector2f(Offset_Deprecated.Get());
-				});
+				}));
 			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			}
 			void SetSlotOffset(TAttribute<FVector2f> InOffset)
 			{
-				Offset = MoveTemp(InOffset);
+				Offset.Assign(*this, MoveTemp(InOffset));
 			}
 
 			UE::Slate::FDeprecateVector2DResult GetSlotOffset() const
@@ -391,15 +390,16 @@ public:
 			{
 			PRAGMA_DISABLE_DEPRECATION_WARNINGS
 				Size_Deprecated = MoveTemp(InSize);
-				Size.BindLambda([this]()
+				SetSlotSize(TAttribute<FVector2f>::CreateLambda([this]()
 				{
 					return UE::Slate::CastToVector2f(Size_Deprecated.Get());
-				});
+				}));
 			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			}
 			void SetSlotSize(TAttribute<FVector2f> InSize)
 			{
-				Size = MoveTemp(InSize);
+				bSizeAttrIsSet = InSize.IsSet();
+				Size.Assign(*this, MoveTemp(InSize));
 			}
 
 			UE::Slate::FDeprecateVector2DResult GetSlotSize() const
@@ -409,7 +409,7 @@ public:
 
 			void SetAllowScaling(TAttribute<bool> InAllowScaling)
 			{
-				AllowScale = MoveTemp(InAllowScaling);
+				AllowScale.Assign(*this, MoveTemp(InAllowScaling));
 			}
 
 			bool GetAllowScaling() const
@@ -420,14 +420,14 @@ public:
 		private:
 			/** The child widget contained in this slot. */
 			ENodeZone::Type Zone;
-			TAttribute<FMargin> SlotPadding;
-			TAttribute<FVector2f> Offset;
-			TAttribute<FVector2f> Size;
+			TSlateSlotAttribute<FVector2f> Offset;
+			TSlateSlotAttribute<FVector2f> Size;
 			UE_DEPRECATED(5.6, "This exists as a temporary bridge for deprecation of SlotSize Attribute.")
 			TAttribute<FVector2D> Size_Deprecated;
 			UE_DEPRECATED(5.6, "This exists as a temporary bridge for deprecation of SlotSize Attribute.")
 			TAttribute<FVector2D> Offset_Deprecated;
-			TAttribute<bool> AllowScale;
+			TSlateSlotAttribute<bool> AllowScale;
+			bool bSizeAttrIsSet;
 		};
 
 		typedef TSet<TWeakPtr<SNodePanel::SNode>> FNodeSet;
@@ -476,7 +476,7 @@ public:
 					const EVisibility ChildVisibility = CenterZone.GetWidget()->GetVisibility();
 					if( ChildVisibility != EVisibility::Collapsed )
 					{
-						return ( FVector2D(CenterZone.GetWidget()->GetDesiredSize() + CenterZone.SlotPadding.Get().GetDesiredSize()) ) * FVector2D(DesiredSizeScale.Get());
+						return ( FVector2D(CenterZone.GetWidget()->GetDesiredSize() + CenterZone.GetPadding().GetDesiredSize()) ) * FVector2D(GetDesiredSizeScale());
 					}
 				}
 			}
@@ -507,11 +507,11 @@ public:
 				const EVisibility ChildVisibility = CurChild.GetWidget()->GetVisibility();
 				if ( ArrangedChildren.Accepts(ChildVisibility) )
 				{
-					const FMargin SlotPadding(CurChild.SlotPadding.Get());
+					const FMargin SlotPadding(CurChild.GetPadding());
 					// If this child is not allowed to scale, its scale relative to its parent should undo the parent widget's scaling.
 					FVector2f Size;
 
-					if( CurChild.Size.IsSet() )
+					if( CurChild.bSizeAttrIsSet )
 					{
 						Size = CurChild.Size.Get();
 					}
@@ -753,37 +753,65 @@ public:
 
 	protected:
 		SNode()
-		: BorderImage( FCoreStyle::Get().GetBrush( "NoBorder" ) )
-		, BorderBackgroundColor( FAppStyle::GetColor("Graph.ForegroundColor"))
-		, DesiredSizeScale(FVector2f::UnitVector)
+		: DesiredSizeScaleAttribute(*this, FVector2f::UnitVector)
 		, Children(this)
 		{
 			bHasRelativeLayoutScale = true;
 		}
 
 	protected:
+		void SetDesiredSizeScale(TAttribute<FDeprecateSlateVector2D> InDesiredSizeScale)
+		{
+			DesiredSizeScaleAttribute.Assign(*this, MoveTemp(InDesiredSizeScale));
+		}
+		TSlateAttributeRef<FDeprecateSlateVector2D> GetDesiredSizeScaleAttribute() const
+		{
+			return TSlateAttributeRef<FDeprecateSlateVector2D>{SharedThis(this), DesiredSizeScaleAttribute};
+		}
+		FDeprecateSlateVector2D GetDesiredSizeScale() const
+		{
+			return DesiredSizeScaleAttribute.Get();
+		}
+
+	protected:
+
+		UE_DEPRECATED(5.8, "Use SetDesiredSizeScale / GetDesiredSizeScale / GetDesiredSizeScaleAttribute")
+		TSlateDeprecatedTAttribute<FDeprecateSlateVector2D> DesiredSizeScale;
 
 		// SBorder Begin
-		TAttribute<const FSlateBrush*> BorderImage;
-		TAttribute<FSlateColor> BorderBackgroundColor;
-		TAttribute<FDeprecateSlateVector2D> DesiredSizeScale;
+		UE_DEPRECATED(5.8, "The attribute was unused and can be removed.")
+		TSlateDeprecatedTAttribute<const FSlateBrush*> BorderImage;
+		UE_DEPRECATED(5.8, "The attribute was unused and can be removed.")
+		TSlateDeprecatedTAttribute<FSlateColor> BorderBackgroundColor;
+
 		/** Whether or not to show the disabled effect when this border is disabled */
-		TAttribute<bool> ShowDisabledEffect;
+		UE_DEPRECATED(5.8, "The attribute was unused and can be removed.")
+		TSlateDeprecatedTAttribute<bool> ShowDisabledEffect;
 		/** Mouse event handlers */
+		UE_DEPRECATED(5.8, "The EventHandler was unused and can be removed.")
 		FPointerEventHandler MouseButtonDownHandler;
+		UE_DEPRECATED(5.8, "The EventHandler was unused and can be removed.")
 		FPointerEventHandler MouseButtonUpHandler;
+		UE_DEPRECATED(5.8, "The EventHandler was unused and can be removed.")
 		FPointerEventHandler MouseMoveHandler;
+		UE_DEPRECATED(5.8, "The EventHandler was unused and can be removed.")
 		FPointerEventHandler MouseDoubleClickHandler;
 		// SBorder End
 
 		// SPanel Begin
 		/** The layout scale to apply to this widget's contents; useful for animation. */
-		TAttribute<FDeprecateSlateVector2D> ContentScale;
+		UE_DEPRECATED(5.8, "The attribute was unused and can be removed.")
+		TSlateDeprecatedTAttribute<FDeprecateSlateVector2D> ContentScale;
 		/** The color and opacity to apply to this widget and all its descendants. */
-		TAttribute<FLinearColor> ColorAndOpacity;
+		UE_DEPRECATED(5.8, "The attribute was unused and can be removed.")
+		TSlateDeprecatedTAttribute<FLinearColor> ColorAndOpacity;
 		/** Optional foreground color that will be inherited by all of this widget's contents */
-		TAttribute<FSlateColor> ForegroundColor;
+		UE_DEPRECATED(5.8, "The attribute was unused and can be removed.")
+		TSlateDeprecatedTAttribute<FSlateColor> ForegroundColor;
 		// SPanel End
+
+	private:
+		TSlateAttribute<FDeprecateSlateVector2D> DesiredSizeScaleAttribute;
 
 	private:
 
@@ -802,6 +830,8 @@ public:
 	// SPanel interface
 	UE_API virtual void OnArrangeChildren(const FGeometry& AllottedGeometry, FArrangedChildren& ArrangedChildren) const override;
 	UE_API virtual FVector2D ComputeDesiredSize(float) const override;
+
+	UE_DEPRECATED(5.8, "Use GetVisibleChildren for visible children, or GetManagedChildren to get all the nodes of this panel.")
 	UE_API virtual FChildren* GetChildren() override;
 	// End of SPanel interface
 
@@ -839,6 +869,9 @@ public:
 	/** @return the view offset in graph space */
 	UE_API UE::Slate::FDeprecateVector2DResult GetViewOffset() const;
 
+	/** Sets the current view offset */
+	void SetViewOffset(const UE::Slate::FDeprecateVector2DResult& InViewOffset) { ViewOffsetAttribute.Assign(*this, InViewOffset); }
+
 	/** 
 	 * when a panel is scrolling/zooming to a target, this can be called to get it's destination
 	 * @param TopLeft top left corner of the destination
@@ -848,6 +881,12 @@ public:
 	UE_DEPRECATED(5.6, "Use the version of the function accepting FVector2f; this Slate API no longer interfaces directly with double-precision scalars and vectors.")
 	UE_API bool GetZoomTargetRect(FVector2D& TopLeft, FVector2D& BottomRight) const;
 	UE_API bool GetZoomTargetRect(FVector2f& TopLeft, FVector2f& BottomRight) const;
+
+	/** @return the current zoom level */
+	int32 GetZoomLevel() const { return ZoomLevel; }
+
+	/** Sets the current zoom level */
+	UE_API void SetZoomLevel(int32 InZoomLevel);
 
 	/** @return the current view bookmark ID */
 	const FGuid& GetViewBookmarkId() const { return CurrentBookmarkGuid; }
@@ -892,8 +931,13 @@ public:
 	/** Returns if the panel has been panned or zoomed since the last update */
 	UE_API bool HasMoved() const;
 
-	/** Returns all the panel children rather than only visible */
-	UE_API FChildren* GetAllChildren();
+	/** Returns only the visible children as this is the function called by the invalidation system */
+	UE_DEPRECATED(5.8, "Use GetVisibleChildren for visible children, or GetManagedChildren to get all the nodes of this panel. GetAllChildren needs to return only the VisibleChildren to work with invalidation.")
+	UE_API virtual FChildren* GetAllChildren() override;
+
+	/** Returns all the visible panel children */
+	UE_API FChildren* GetVisibleChildren();
+	UE_API FChildren* GetManagedChildren();
 
 protected:
 	/** Initialize members */
@@ -1042,27 +1086,51 @@ protected:
 	// Cancels any active zoom-to-fit action
 	UE_API void CancelZoomToFit();
 
+	/** Called when the graph selection changed */
+	UE_API virtual void OnSelectionChanged(const TSet<UObject*>& Objects);
+
 public:
 	
 	// Sets the zoom levels container
 	template<typename T>
 	void SetZoomLevelsContainer()
 	{
-		ZoomLevels = MakeUnique<T>();
-		OldZoomAmount = ZoomLevels->GetZoomAmount(ZoomLevel);
-		ZoomLevel = PreviousZoomLevel = ZoomLevels->GetNearestZoomLevel(OldZoomAmount);
+		SetZoomLevelsContainer(MakeShared<T>());
+	}
+
+	void SetZoomLevelsContainer(const TSharedPtr<FZoomLevelsContainer>& InZoomLevels)
+	{
+		ZoomLevels = InZoomLevels;
+		OldZoomAmount = InZoomLevels->GetZoomAmount(ZoomLevel);
+		ZoomLevel = PreviousZoomLevel = InZoomLevels->GetNearestZoomLevel(OldZoomAmount);
 		PostChangedZoom();
 	}
 
+	const TSharedPtr<FZoomLevelsContainer>& GetZoomLevels() const { return ZoomLevels; }
+
 	void SetCurrentHoveredNode(UObject* InNode) { CurrentHoveredNode = InNode; }
 	UObject* GetCurrentHoveredNode() { return CurrentHoveredNode; }
-	
+
 protected:
-	
+	void SetIsEditable(TAttribute<bool> InIsEditableAttribute) { IsEditableAttribute.Assign(*this, MoveTemp(InIsEditableAttribute)); }
+	bool GetIsEditable() const { return IsEditableAttribute.Get(); }
+	TSlateAttributeRef<bool> GetIsEditableAttribute() const
+	{
+		return TSlateAttributeRef<bool>{SharedThis(this), IsEditableAttribute};
+	}
+
+	TSlateAttributeRef<FVector2f> GetViewOffsetAttribute() const
+	{
+		return TSlateAttributeRef<FVector2f>{SharedThis(this), ViewOffsetAttribute};
+	}
+
+protected:
+
 	// The interface for mapping ZoomLevel values to actual node scaling values
-	TUniquePtr<FZoomLevelsContainer> ZoomLevels;
+	TSharedPtr<FZoomLevelsContainer> ZoomLevels;
 
 	/** The position within the graph at which the user is looking */
+	UE_DEPRECATED(5.8, "Use SetViewOffset / GetViewOffset / GetViewOffsetAttribute")
 	FDeprecateSlateVector2D ViewOffset;
 
 	/** The position within the graph at which the user was looking last tick */
@@ -1084,7 +1152,7 @@ protected:
 	bool bIsZoomingWithTrackpad;
 
 	/** The graph node widgets owned by this panel */
-	TSlotlessChildren<SNode> Children;
+	TUnmanagedSlotlessChildren<SNode> Children;
 	TSlotlessChildren<SNode> VisibleChildren;
 
 	/** The node that the user is dragging. Null when they are not dragging a node. */
@@ -1116,7 +1184,8 @@ protected:
 	FMarqueeOperation Marquee;
 
 	/** Is the graph editable (can nodes be moved, etc...)? */
-	TAttribute<bool> IsEditable;
+	UE_DEPRECATED(5.8, "Use SetIsEditable / GetIsEditable / GetIsEditableAttribute")
+	TSlateDeprecatedTAttribute<bool> IsEditable;
 
 	/** Given a node, find the corresponding widget */
 	TMap< UObject*, TSharedRef<SNode> > NodeToWidgetLookup;
@@ -1134,6 +1203,12 @@ protected:
 
 	/** Zoom selection padding */
 	float ZoomPadding;
+
+	/** Allow Zoom overall */
+	bool bAllowZoom;
+
+	/** Allow Panning overall */
+	bool bAllowPanning;
 
 	/** Allow continous zoom interpolation? */
 	bool bAllowContinousZoomInterpolation;
@@ -1197,6 +1272,12 @@ private:
 	UE_API EActiveTimerReturnType HandleZoomToFit(double InCurrentTime, float InDeltaTime);
 
 private:
+	/** Is the graph editable (can nodes be moved, etc...)? */
+	TSlateAttribute<bool> IsEditableAttribute;
+
+	/** The position within the graph at which the user is looking */
+	TSlateAttribute<FVector2f> ViewOffsetAttribute;
+
 	/** The handle to the active timer */
 	TWeakPtr<FActiveTimerHandle> ActiveTimerHandle;
 
@@ -1206,6 +1287,12 @@ private:
 
 	/** Current view bookmark info */
 	FGuid CurrentBookmarkGuid;
+};
+
+template <>
+struct TWidgetTypeTraits<SNodePanel::SNode>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
 };
 
 #undef UE_API

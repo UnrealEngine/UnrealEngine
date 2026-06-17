@@ -20,14 +20,15 @@
 
 namespace UE::Editor::DataStorage
 {
-	FTedsTableViewerColumn::FTedsTableViewerColumn(const FName& InColumnName, const TSharedPtr<FTypedElementWidgetConstructor>& InCellWidgetConstructor,
-		const TArray<TWeakObjectPtr<const UScriptStruct>>& InMatchedColumns, const TSharedPtr<FTypedElementWidgetConstructor>& InHeaderWidgetConstructor,
-		const FMetaData& InWidgetMetaData)
+	FTedsTableViewerColumn::FTedsTableViewerColumn(const FName& InColumnName, const IUiProvider::FWidgetConstructorPtr& InCellWidgetConstructor,
+		const TArray<TWeakObjectPtr<const UScriptStruct>>& InMatchedColumns, const IUiProvider::FWidgetConstructorPtr& InHeaderWidgetConstructor,
+		const FMetaData& InWidgetMetaData, const TArray<TSharedPtr<FColumnMetaData>>& InColumnMetaData)
 		: ColumnName(InColumnName)
 		, CellWidgetConstructor(InCellWidgetConstructor)
 		, HeaderWidgetConstructor(InHeaderWidgetConstructor)
 		, MatchedColumns(InMatchedColumns)
 		, WidgetMetaData(InWidgetMetaData)
+		, ColumnMetaData(InColumnMetaData)
 	{
 		Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
 		StorageUi = GetMutableDataStorageFeature<IUiProvider>(UiFeatureName);
@@ -40,15 +41,38 @@ namespace UE::Editor::DataStorage
 		}
 		MatchedColumnConditions.Compile(Queries::FEditorStorageQueryConditionCompileContext(Storage));
 
-		// Retrieve sort functors to allow the content of the column to be used for sorting
+		// Check if sorting has been explicitly disabled for this column via per-column metadata
+		const bool* bColumnDisableSorting = nullptr;
+		for (const TWeakObjectPtr<const UScriptStruct>& Column : InMatchedColumns)
+		{
+			const FMetaDataEntryView DisableSortingEntry = GetMetaData().FindForColumn(Column, "bColumnDisableSorting");
+			bColumnDisableSorting = DisableSortingEntry.TryGetExact<bool>();
+			if (bColumnDisableSorting)
+			{
+				break;
+			}
+		}
+
+		// Retrieve sort and search functors to allow the content of the column to be used for sorting and filtering
 		if (HeaderWidgetConstructor)
 		{
-			ColumnSorters = HeaderWidgetConstructor->ConstructColumnSorters(Storage, StorageUi, FGenericMetaDataView(WidgetMetaData));
+			if (!bColumnDisableSorting || !*bColumnDisableSorting)
+			{
+				ColumnSorters = HeaderWidgetConstructor->ConstructColumnSorters(Storage, StorageUi, GetMetaData());
+			}
+			ColumnSearchers = HeaderWidgetConstructor->ConstructColumnSearchers(Storage, StorageUi, GetMetaData());
 		}
-		// Prefer to use the sort function in the header, but if it doesn't exist, use the one from the cell.
+		// Prefer to use the sort/search function in the header, but if it doesn't exist, use the one from the cell.
 		if (CellWidgetConstructor && ColumnSorters.IsEmpty())
 		{
-			ColumnSorters = CellWidgetConstructor->ConstructColumnSorters(Storage, StorageUi, FGenericMetaDataView(WidgetMetaData));
+			if (ColumnSorters.IsEmpty() && (!bColumnDisableSorting || !*bColumnDisableSorting))
+			{
+				ColumnSorters = CellWidgetConstructor->ConstructColumnSorters(Storage, StorageUi, GetMetaData());
+			}
+			if (ColumnSearchers.IsEmpty())
+			{
+				ColumnSearchers = CellWidgetConstructor->ConstructColumnSearchers(Storage, StorageUi, GetMetaData());
+			}
 		}
 
 		RegisterQueries();
@@ -63,7 +87,7 @@ namespace UE::Editor::DataStorage
 	{
 		TSharedPtr<SWidget> RowWidget;
 
-		if (Storage->IsRowAssigned(InRowHandle))
+		if (CellWidgetConstructor && Storage->IsRowAssigned(InRowHandle))
 		{
 			const RowHandle UiRowHandle = Storage->AddRow(Storage->FindTable(TableViewerUtils::GetWidgetTableName()));
 
@@ -88,7 +112,7 @@ namespace UE::Editor::DataStorage
 				WidgetRowSetupDelegate(*Storage, UiRowHandle);
 			}
 
-			RowWidget = StorageUi->ConstructWidget(UiRowHandle, *CellWidgetConstructor, FGenericMetaDataView(WidgetMetaData));
+			RowWidget = StorageUi->ConstructWidget(UiRowHandle, *CellWidgetConstructor, GetMetaData());
 		}
 
 		return RowWidget;
@@ -98,14 +122,11 @@ namespace UE::Editor::DataStorage
 	{
 		const TConstArrayView<TWeakObjectPtr<const UScriptStruct>> ColumnTypes = GetMatchedColumns();
 
-		FString TooltipText = TEXT("Data Storage columns:");
-		for (const TWeakObjectPtr<const UScriptStruct>& ColumnType : ColumnTypes)
+		// Compute the display name up front so it can be used for both the header widget and the tooltip
+		FText DefaultHeaderText = CellWidgetConstructor ? CellWidgetConstructor->CreateWidgetDisplayNameText(Storage) : FText::GetEmpty();
+		if (DefaultHeaderText.IsEmpty())
 		{
-			if (ColumnType.IsValid())
-			{
-				TooltipText += TEXT("\n    ");
-				ColumnType->AppendName(TooltipText);
-			}
+			DefaultHeaderText = FText::FromString(ColumnName.ToString());
 		}
 
 		TSharedPtr<SWidget> Widget;
@@ -123,49 +144,67 @@ namespace UE::Editor::DataStorage
 			}
 
 			Widget = StorageUi->ConstructWidget(UiRowHandle, *HeaderWidgetConstructor,
-				FGenericMetaDataView(WidgetMetaData));
+				GetMetaData());
 		}
 		if (!Widget.IsValid())
 		{
-			FText DefaultHeaderText = CellWidgetConstructor ? CellWidgetConstructor->CreateWidgetDisplayNameText(Storage) : FText::GetEmpty();
-
-			if (DefaultHeaderText.IsEmpty())
-			{
-				DefaultHeaderText = FText::FromString(ColumnName.ToString());
-			}
-
 			Widget = SNew(STextBlock)
 				.Text(DefaultHeaderText);
 		}
 
 		const bool* bAllowSorting;
 		const bool* bColumnInitialSortIsAscending;
+		const bool* bUseDisplayNameTooltipPtr;
 
 		{
-			UE::Editor::DataStorage::FMetaDataEntryView MetaDataEntryView = FGenericMetaDataView(WidgetMetaData).FindGeneric("bAllowSorting");
+			UE::Editor::DataStorage::FMetaDataEntryView MetaDataEntryView = GetMetaData().FindGeneric("bAllowSorting");
 		    bAllowSorting = MetaDataEntryView.TryGetExact<bool>();
 		}
 		{
-			UE::Editor::DataStorage::FMetaDataEntryView MetaDataEntryView = FGenericMetaDataView(WidgetMetaData).FindGeneric("bColumnInitialSortIsAscending");
+			UE::Editor::DataStorage::FMetaDataEntryView MetaDataEntryView = GetMetaData().FindForColumnsOrGeneric(ColumnTypes, "bColumnInitialSortIsAscending");
 			bColumnInitialSortIsAscending = MetaDataEntryView.TryGetExact<bool>();
 		}
+		{
+			UE::Editor::DataStorage::FMetaDataEntryView MetaDataEntryView = GetMetaData().FindGeneric("bUseDisplayNameTooltip");
+			bUseDisplayNameTooltipPtr = MetaDataEntryView.TryGetExact<bool>();
+		}
+		const bool bUseDisplayNameTooltip = bUseDisplayNameTooltipPtr ? *bUseDisplayNameTooltipPtr : true;
 
-		EColumnSortMode::Type SortMode = EColumnSortMode::Ascending;
+		FText TooltipFText;
+		if (bUseDisplayNameTooltip)
+		{
+			TooltipFText = DefaultHeaderText;
+		}
+		else
+		{
+			FString TooltipText = TEXT("Data Storage columns:");
+			for (const TWeakObjectPtr<const UScriptStruct>& ColumnType : ColumnTypes)
+			{
+				if (ColumnType.IsValid())
+				{
+					TooltipText += TEXT("\n    ");
+					ColumnType->AppendName(TooltipText);
+				}
+			}
+			TooltipFText = FText::FromString(MoveTemp(TooltipText));
+		}
+
+		InitialSortMode = EColumnSortMode::Ascending;
 		if (bColumnInitialSortIsAscending)
 		{
-			SortMode = *bColumnInitialSortIsAscending ? EColumnSortMode::Ascending : EColumnSortMode::Descending;
+			InitialSortMode = *bColumnInitialSortIsAscending ? EColumnSortMode::Ascending : EColumnSortMode::Descending;
 		}
 
 		SHeaderRow::FColumn::FArguments Column = SHeaderRow::Column(ColumnName)
 			.FillWidth(1)
 			.HeaderComboVisibility(EHeaderComboVisibility::OnHover)
-			.DefaultTooltip(FText::FromString(MoveTemp(TooltipText)))
-			.DefaultLabel(FText::FromName(ColumnName))
+			.DefaultTooltip(TooltipFText)
+			.DefaultLabel(DefaultHeaderText)
 			.SortMode_Raw(this, &FTedsTableViewerColumn::GetSortMode)
 			.SortPriority_Raw(this, &FTedsTableViewerColumn::GetSortPriority)
 			.IsSorting_Raw(this, &FTedsTableViewerColumn::IsSorting)
 			.OnSort_Raw(this, &FTedsTableViewerColumn::OnSortCallback)
-			.InitialSortMode(SortMode)
+			.InitialSortMode(InitialSortMode)
 			.CanManuallySort(bAllowSorting ? *bAllowSorting : true)
 			.HeaderContent()
 			[
@@ -218,9 +257,32 @@ namespace UE::Editor::DataStorage
 		IsRowVisibleDelegate = MoveTemp(InIsRowVisibleDelegate);
 	}
 
+	void FTedsTableViewerColumn::OnGetSearchStringCallback(const RowHandle& InRowHandle, TArray< FString >& OutSearchStrings)
+	{
+		if (Storage)
+		{
+			FString OutString;
+			for (const TSharedPtr<const FColumnSearcherInterface>& Searcher : ColumnSearchers )
+			{
+				OutString.Reset(FName::StringBufferSize);
+				Searcher->GetSearchableString(OutString, *Storage, InRowHandle);
+				if (!OutString.IsEmpty())
+				{
+					OutSearchStrings.Add(OutString);
+				}
+			}
+		}
+	}
+
 	bool FTedsTableViewerColumn::HasSortInfo() const
 	{
 		return !ColumnSorters.IsEmpty();
+	}
+
+	void FTedsTableViewerColumn::SetInitialSortMode(EColumnSortMode::Type InSortMode)
+	{
+		InitialSortMode = InSortMode;
+		ClearSort();
 	}
 
 	void FTedsTableViewerColumn::SetSortDelegates(FSortHandler InSortDelegates)
@@ -321,6 +383,11 @@ namespace UE::Editor::DataStorage
 
 	void FTedsTableViewerColumn::UpdateWidgets()
 	{
+		if (!CellWidgetConstructor)
+		{
+			return;
+		}
+		
 		// Remove any widget rows that don't actually need an update
 		RowsToUpdate = RowsToUpdate.FilterByPredicate([this](const TPair<RowHandle, bool>& Pair) -> bool
 		{
@@ -398,7 +465,7 @@ namespace UE::Editor::DataStorage
 			// If a column was added and we are here, we need to re-create the widget
 			if(*bColumnAddedPtr)
 			{
-				if(const TSharedPtr<SWidget> RowWidget = StorageUi->ConstructInternalWidget(Row, *CellWidgetConstructor, FGenericMetaDataView(WidgetMetaData)))
+				if(const TSharedPtr<SWidget> RowWidget = StorageUi->ConstructInternalWidget(Row, *CellWidgetConstructor, GetMetaData()))
 				{
 					TedsWidget->SetContent(RowWidget.ToSharedRef());
 				}
@@ -410,7 +477,12 @@ namespace UE::Editor::DataStorage
 			}
 		}
 	}
-	
+
+	FComboMetaDataView<FGenericMetaDataView, FColumnsMetaDataView> FTedsTableViewerColumn::GetMetaData() const
+	{
+		return FComboMetaDataView(FGenericMetaDataView(WidgetMetaData)).Next(FColumnsMetaDataView(ColumnMetaData));
+	}
+
 	FName FTedsTableViewerColumn::GetColumnName() const
 	{
 		return ColumnName;
@@ -428,9 +500,17 @@ namespace UE::Editor::DataStorage
 
 	EColumnSortMode::Type FTedsTableViewerColumn::GetSortMode() const
 	{
-		return bIsSorted 
-			? ((ColumnSorterIndex & 1) == 0 ? EColumnSortMode::Type::Descending : EColumnSortMode::Type::Ascending)
-			: EColumnSortMode::Type::None;
+		if (!bIsSorted)
+		{
+			return EColumnSortMode::None;
+		}
+
+		const bool bMatchesInitialDirection = (ColumnSorterIndex & 1) == 1;
+		return bMatchesInitialDirection
+			? InitialSortMode
+			: (InitialSortMode == EColumnSortMode::Ascending
+				? EColumnSortMode::Descending
+				: EColumnSortMode::Ascending);
 	}
 
 	EColumnSortPriority::Type FTedsTableViewerColumn::GetSortPriority() const
@@ -463,7 +543,7 @@ namespace UE::Editor::DataStorage
 			SortPriority = (InSortPriority == EColumnSortPriority::Secondary) ? EColumnSortPriority::Secondary : EColumnSortPriority::Primary;
 
 			TSharedPtr<const FColumnSorterInterface> Sorter = ColumnSorters[ColumnSorterIndex >> 1];
-			
+
 			if (ColumnSorters.Num() > 1)
 			{
 				FText ShortName = Sorter->GetShortName();
@@ -471,11 +551,23 @@ namespace UE::Editor::DataStorage
 					? FText::GetEmpty()
 					: FText::Format(NSLOCTEXT("TedsTableViewColumn", "SorterName", " - {0}"), ShortName);
 			}
-			
-			SortDelegates.OnSortHandler.ExecuteIfBound(ColumnName, Sorter, InSortDirection, SortPriority);
 
-			// Each column sorter is used twice, once for ascending and once for descending sorts.
-			ColumnSorterIndex = (ColumnSorterIndex + 1) % (ColumnSorters.Num() * 2);
+			// To ensure consistency, we remove None cases
+			if (InSortDirection == EColumnSortMode::None)
+			{
+				InSortDirection = (InitialSortMode != EColumnSortMode::None) ? InitialSortMode : EColumnSortMode::Ascending;
+			}
+
+			// If we are trying to change sort direction, we go to the next column sorter
+			const EColumnSortMode::Type CurrentSortDirection = GetSortMode();
+			if (CurrentSortDirection != InSortDirection)
+			{
+				// Each column sorter is used twice, once for ascending and once for descending sorts.
+				ColumnSorterIndex = (ColumnSorterIndex + 1) % (ColumnSorters.Num() * 2);
+				ensure(GetSortMode() == InSortDirection);
+			}
+
+			SortDelegates.OnSortHandler.ExecuteIfBound(ColumnName, Sorter, InSortDirection, SortPriority);
 		}
 	}
 }

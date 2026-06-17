@@ -86,6 +86,30 @@ public:
 	UFUNCTION(BlueprintPure, Category = Settings)
 	ENGINE_API EWindowMode::Type GetPreferredFullscreenMode() const;
 
+	/** Returns the user setting for game window display ID. See UGameUserSettings::DisplayID. */
+	UFUNCTION(BlueprintPure, Category=Settings)
+	ENGINE_API FString GetDisplayID() const;
+
+	/** Returns the last confirmed user setting for game window display ID. */
+	UFUNCTION(BlueprintPure, Category=Settings)
+	ENGINE_API FString GetLastConfirmedDisplayID() const;
+
+	/** Returns the user setting for game window display index. See UGameUserSettings::DisplayIndex. */
+	UFUNCTION(BlueprintPure, Category=Settings)
+	ENGINE_API int32 GetDisplayIndex() const;
+
+	/** Returns the last confirmed user setting for game window display index. */
+	UFUNCTION(BlueprintPure, Category=Settings)
+	ENGINE_API int32 GetLastConfirmedDisplayIndex() const;
+
+	/** Returns the closest monitor index based on display ID and display index. */
+	UFUNCTION(BlueprintPure, Category=Settings)
+	ENGINE_API int32 GetClosestMonitorIndex() const;
+
+	/** Sets the user setting for the game window display. */
+	UFUNCTION(BlueprintCallable, Category=Settings)
+	ENGINE_API void SetDisplayProperties(const FString& ID, int32 Index);
+
 	/** Sets the user setting for vsync. See UGameUserSettings::bUseVSync. */
 	UFUNCTION(BlueprintCallable, Category=Settings)
 	ENGINE_API void SetVSyncEnabled(bool bEnable);
@@ -261,6 +285,15 @@ public:
 	UFUNCTION(BlueprintCallable, Category = Settings)
 	ENGINE_API int32 GetShadingQuality() const;
 
+	// Sets the landscape quality (0..4, higher is better)
+	// @param Value 0:low, 1:medium, 2:high, 3:epic, 4:cinematic (gets clamped if needed)
+	UFUNCTION(BlueprintCallable, Category = Settings)
+	ENGINE_API void SetLandscapeQuality(int32 Value);
+
+	// Returns the landscape quality (0..4, higher is better)
+	UFUNCTION(BlueprintCallable, Category = Settings)
+	ENGINE_API int32 GetLandscapeQuality() const;
+
 	/** Checks if any user settings is different from current */
 	UFUNCTION(BlueprintPure, Category=Settings)
 	ENGINE_API virtual bool IsDirty() const;
@@ -335,7 +368,7 @@ public:
 	static ENGINE_API void LoadConfigIni(bool bForceReload = false);
 
 	/** Request a change to the specified resolution and window mode. Optionally apply cmd line overrides. */
-	static ENGINE_API void RequestResolutionChange(int32 InResolutionX, int32 InResolutionY, EWindowMode::Type InWindowMode, bool bInDoOverrides = true);
+	static ENGINE_API void RequestResolutionChange(int32 InResolutionX, int32 InResolutionY, EWindowMode::Type InWindowMode, bool bInDoOverrides = true, int32 MonitorIndex = -1);
 
 	/** Returns the game local machine settings (resolution, windowing mode, scalability settings, etc...) */
 	UFUNCTION(BlueprintCallable, Category=Settings)
@@ -361,8 +394,59 @@ public:
 	UFUNCTION(BlueprintCallable, Category = Settings, meta = (DisplayName = "Get Current HDR Display Nits"))
 	ENGINE_API int32 GetCurrentHDRDisplayNits() const;
 
+	/** Sets the maximum luminance that we want to display. */
+	UFUNCTION(BlueprintCallable, Category = Settings)
+	ENGINE_API void SetMaximumHDRDisplayNits(int32 DisplayNits);
+
+	/** Gets the maximum luminance that we want to display. */
+	UFUNCTION(BlueprintCallable, Category = Settings)
+	ENGINE_API int32 GetMaximumHDRDisplayNits() const;
+
+	/** Sets if HDR calibration is used (only used for platforms without system HDR calibration) */
+	UFUNCTION(BlueprintCallable, Category = Settings)
+	ENGINE_API void SetHDRCalibrationUsed(bool bUseCalibration);
+
+	/** Gets if HDR calibration is used (only used for platforms without system HDR calibration) */
+	UFUNCTION(BlueprintCallable, Category = Settings)
+	ENGINE_API bool IsHDRCalibrationUsed() const;
+
+	/** Sets HDR paper white to control scene brightness, also UI unless bIsHDRUILuminanceSeparate is true */
+	UFUNCTION(BlueprintCallable, Category = Settings)
+	ENGINE_API void SetHDRPaperWhiteNits(float Nits);
+
+	/** Gets HDR paper white to control scene brightness, also UI unless bIsHDRUILuminanceSeparate is true */
+	UFUNCTION(BlueprintCallable, Category = Settings)
+	ENGINE_API float GetHDRPaperWhiteNits() const;
+
+	/** Sets the HDR UI luminance value that is used if luminance is separate*/
+	UFUNCTION(BlueprintCallable, Category = Settings)
+	ENGINE_API void SetHDRUILuminanceNits(float Nits);
+
+	/** Gets the HDR UI luminance value that is used if luminance is separate  */
+	UFUNCTION(BlueprintCallable, Category = Settings)
+	ENGINE_API float GetHDRUILuminanceNits() const;
+
+	/** Sets whether HDR UI should use its own value or use paper white */
+	UFUNCTION(BlueprintCallable, Category = Settings)
+	ENGINE_API void SetHDRUILuminanceSeparate(bool bIndependent);
+
+	/** Gets whether HDR UI should use its own value or use paper white */
+	UFUNCTION(BlueprintCallable, Category = Settings)
+	ENGINE_API bool IsHDRUILuminanceSeparate() const;
+
+	/** Sets if HDR is enabled (ignored if support is unavailable) */
+	UFUNCTION(BlueprintCallable, Category = Settings, meta = (DisplayName = "Set HDR Enabled"))
+	ENGINE_API void SetHDREnabled(bool bEnableHDR);
+
 	UFUNCTION(BlueprintCallable, Category = Settings, meta = (DisplayName = "Is HDR Enabled"))
 	ENGINE_API bool IsHDREnabled() const;
+
+	/**
+	 * @return True if Lumen Global Illumination is allowed by scalability and supported by the device. This does not take into account whether Lumen is enabled in the project settings, or a Post Process Volume.
+	 * This is useful for the game to setup exposure depending on whether interiors can be darkened by skylight shadowing or not.
+	 */
+	UFUNCTION(BlueprintCallable, Category = Settings, meta = (DisplayName = "Is Global Illumination Allowed", WorldContext = "WorldContextObject"))
+	ENGINE_API bool IsGlobalIlluminationAllowed(UObject* WorldContextObject) const;
 
 	/** Whether to use VSync or not. (public to allow UI to connect to it) */
 	UPROPERTY(config)
@@ -423,6 +507,22 @@ protected:
 	UPROPERTY(config)
 	int32 PreferredFullscreenMode;
 
+	/** String that attempts to uniquely identify a display even if FDisplayMetrics::MonitorInfo is reordered. */
+	UPROPERTY(config)
+	FString DisplayID;
+
+	/** Index of a display in FDisplayMetrics::MonitorInfo. */
+	UPROPERTY(config)
+	int32 DisplayIndex;
+
+	/** Last user confirmed display by ID. */
+	UPROPERTY(config)
+	FString LastUserConfirmedDisplayID;
+
+	/** Last user confirmed display by index. */
+	UPROPERTY(config)
+	int32 LastUserConfirmedDisplayIndex;
+
 	/** All settings will be wiped and set to default if the serialized version differs from UE_GAMEUSERSETTINGS_VERSION. */
 	UPROPERTY(config)
 	uint32 Version;
@@ -436,6 +536,10 @@ protected:
 	/** Frame rate cap */
 	UPROPERTY(config)
 	float FrameRateLimit;
+
+	/** Dynamic resolution frame target */
+	UPROPERTY(config)
+	float DynamicResolutionFrameTarget;
 
 	/** Min resolution scale we allow in current display mode */
 	UE_DEPRECATED(5.3, "MinResolutionScale is now always Scalability::MinResolutionScale=0 that fallbacks to default project wide behavior defined by r.ScreenPercentage.Default")
@@ -491,13 +595,29 @@ protected:
 	UPROPERTY(config)
 	float LastGPUBenchmarkMultiplier;
 
-	/** HDR */
+	/** Whether to display output in HDR if support is available */
 	UPROPERTY(config)
 	bool bUseHDRDisplayOutput;
 
-	/** HDR */
+	/** Whether to override platform HDR display information */
+	UPROPERTY(config)
+	bool bUseHDRDisplayCalibration;
+
+	/** The maximum nits of which the HDR display is capable (application should offer calibration flow) */
 	UPROPERTY(config)
 	int32 HDRDisplayOutputNits;
+
+	/** Paper white luminance to control scene brightness in HDR, also UI brightness if bIsHDRUILuminanceSeparate is false */
+	UPROPERTY(config)
+	float HDRPaperWhiteNits;
+
+	/** Paper white luminance to control UI brightness in HDR if bIsHDRUILuminanceSeparate is true */
+	UPROPERTY(config)
+	float HDRUILuminanceNits;
+
+	/** Whether to override HDRPaperWhiteNits with HDRUILuminanceNits for UI brightness */
+	UPROPERTY(config)
+	bool bIsHDRUILuminanceSeparate;
 
 	/** When set to false, scalability settings (ScalabilityQuality) are not considered user settings
 	  * i.e. they are not saved and applied.
@@ -548,6 +668,12 @@ public:
 	 */
 	DECLARE_DELEGATE_RetVal_OneParam(bool, FUpdateCloudDataFromGameUserSettings, const FString&);
 	FUpdateCloudDataFromGameUserSettings OnUpdateCloudDataFromGameUserSettings;
+
+	/**
+	 * We call this to notify UI to refresh relevant settings.
+	 */
+	DECLARE_MULTICAST_DELEGATE(FOnGameUserSettingsVideoRevert);
+	FOnGameUserSettingsVideoRevert OnGameUserSettingsVideoRevert;
 
 protected:
 	/**

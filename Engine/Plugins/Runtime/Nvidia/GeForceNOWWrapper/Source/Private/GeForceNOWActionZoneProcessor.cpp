@@ -60,7 +60,7 @@ void FWidgetGFNActionZone::UpdateActionZone(TArray<TSharedRef<SWindow>>& SlateWi
 			if (ActionZoneRect.IsValid() && !ActionZoneRect.IsEmpty())
 			{
 				//Our Widget is interactable; let GFN know.
-				UE_LOG(LogGFNActionZoneProcessor, Display, TEXT("[GFNWidgetActionZone::UpdateActionZone] Updating Widget %p GFN Action Zone | ActionZoneRect : L: %f , T: %f , R: %f , B: %f"), Widget, ActionZoneRect.Left, ActionZoneRect.Top, ActionZoneRect.Right, ActionZoneRect.Bottom);
+				UE_LOGF(LogGFNActionZoneProcessor, Display, "[GFNWidgetActionZone::UpdateActionZone] Updating Widget %p GFN Action Zone | ActionZoneRect : L: %f , T: %f , R: %f , B: %f", Widget, ActionZoneRect.Left, ActionZoneRect.Top, ActionZoneRect.Right, ActionZoneRect.Bottom);
 
 				bWasInteractable = true;
 				GfnRect ActionZoneGFNRect;
@@ -76,12 +76,12 @@ void FWidgetGFNActionZone::UpdateActionZone(TArray<TSharedRef<SWindow>>& SlateWi
 				if (GfnResult != GfnError::gfnSuccess)
 				{
 					bHasActionZone = false;
-					UE_LOG(LogGFNActionZoneProcessor, Warning, TEXT("[GFNWidgetActionZone::UpdateActionZone] Failed to set Action Zone.  | Error Code : %i"), GfnResult);
+					UE_LOGF(LogGFNActionZoneProcessor, Warning, "[GFNWidgetActionZone::UpdateActionZone] Failed to set Action Zone.  | Error Code : %i", GfnResult);
 				}
 			}
 			else
 			{
-				UE_LOG(LogGFNActionZoneProcessor, Display, TEXT("[GFNWidgetActionZone::UpdateActionZone] Updating Widget %p GFN Action Zone | No longer interactable"), Widget);
+				UE_LOGF(LogGFNActionZoneProcessor, Display, "[GFNWidgetActionZone::UpdateActionZone] Updating Widget %p GFN Action Zone | No longer interactable", Widget);
 				//Our Widget has an invalid Rect and is no longer interactable; let GFN know.
 				bWasInteractable = false;
 				ClearActionZone();
@@ -90,7 +90,7 @@ void FWidgetGFNActionZone::UpdateActionZone(TArray<TSharedRef<SWindow>>& SlateWi
 	}
 	else if (bWasInteractable)
 	{
-		UE_LOG(LogGFNActionZoneProcessor, Display, TEXT("[GFNWidgetActionZone::UpdateActionZone] Updating Widget %p GFN Action Zone | No longer interactable"), Widget);
+		UE_LOGF(LogGFNActionZoneProcessor, Display, "[GFNWidgetActionZone::UpdateActionZone] Updating Widget %p GFN Action Zone | No longer interactable", Widget);
 		//Our Widget was interactable but no longer is; let GFN know.
 		bWasInteractable = false;
 		ClearActionZone();
@@ -106,7 +106,7 @@ void FWidgetGFNActionZone::ClearActionZone()
 		if (GfnResult != GfnError::gfnSuccess)
 		{
 			bHasActionZone = true;
-			UE_LOG(LogGFNActionZoneProcessor, Warning, TEXT("[GFNWidgetActionZone::ClearActionZone] Failed to Remove Action Zone. | Error Code : %i"), GfnResult);
+			UE_LOGF(LogGFNActionZoneProcessor, Warning, "[GFNWidgetActionZone::ClearActionZone] Failed to Remove Action Zone. | Error Code : %i", GfnResult);
 		}
 	}
 }
@@ -136,7 +136,7 @@ bool GeForceNOWActionZoneProcessor::Initialize()
 	}
 	else
 	{
-		UE_LOG(LogGFNActionZoneProcessor, Warning, TEXT("SlateWidgetTracker is not initialized. GeForceNOWActionZoneProcessor will not function."));
+		UE_LOGF(LogGFNActionZoneProcessor, Warning, "SlateWidgetTracker is not initialized. GeForceNOWActionZoneProcessor will not function.");
 	}
 	return false;
 }

@@ -8,6 +8,7 @@
 #include "Templates/SharedPointer.h"
 #include "Templates/SubclassOf.h"
 #include "TraversalCache/TraversalShared.h"
+#include "Async/Mutex.h"
 
 class UClass;
 class UEdGraphNode;
@@ -55,7 +56,7 @@ public:
 	class IGraphNodeHandler
 	{
 	public:
-		virtual ~IGraphNodeHandler() { }
+		virtual ~IGraphNodeHandler() = default;
 
 		virtual bool IsNoop() const = 0;
 

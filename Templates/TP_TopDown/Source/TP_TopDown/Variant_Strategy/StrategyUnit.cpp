@@ -7,6 +7,9 @@
 #include "Kismet/KismetMathLibrary.h"
 #include "Components/SphereComponent.h"
 #include "Navigation/PathFollowingComponent.h"
+#include "EnvironmentQuery/EnvQueryManager.h"
+#include "EnvironmentQuery/EnvQueryInstanceBlueprintWrapper.h"
+#include "Engine/OverlapResult.h"
 
 AStrategyUnit::AStrategyUnit()
 {
@@ -59,6 +62,9 @@ void AStrategyUnit::StopMoving()
 {
 	// use the character movement component to stop movement
 	GetCharacterMovement()->StopMovementImmediately();
+
+	// stop the unit's interaction animation
+	BP_StopAnimation();
 }
 
 void AStrategyUnit::UnitSelected()
@@ -90,57 +96,121 @@ void AStrategyUnit::Interact(AStrategyUnit* Interactor)
 	
 }
 
-bool AStrategyUnit::MoveToLocation(const FVector& Location, float AcceptanceRadius)
+void AStrategyUnit::MoveToLocation(const FVector& Location, bool bInteract, const TArray<AStrategyUnit*> IgnoreList)
 {
-	// ensure we have a valid AI Controller
-	if (AIController)
+	// cache the movement and interaction parameters
+	CurrentMovementGoal = Location;
+	bInteractOnArrival = bInteract;
+	InteractIgnoreList = IgnoreList;
+
+	// stop movement and animation
+	StopMoving();
+
+	// choose the EnvQuery to use
+	UEnvQuery* MoveQuery = bInteractOnArrival ? InteractionQuery : NoInteractionQuery;
+
+	// choose the run mode to use. The main interacting unit gets the closest result, all others choose randomly from top 25%
+	TEnumAsByte<EEnvQueryRunMode::Type> RunMode = bInteractOnArrival ? EEnvQueryRunMode::SingleResult : EEnvQueryRunMode::RandomBest25Pct;
+
+	// run an EQS to resolve the movement destination using the NavMesh
+	EnvQueryInstance = UEnvQueryManager::RunEQSQuery(this, MoveQuery, this,  RunMode, UEnvQueryInstanceBlueprintWrapper::StaticClass());
+
+	if (IsValid(EnvQueryInstance))
 	{
-		// set up the AI Move Request
-		FAIMoveRequest MoveReq;
+		EnvQueryInstance->GetOnQueryFinishedEvent().AddDynamic(this, &AStrategyUnit::OnEQSFinished);
+	}
+}
 
-		MoveReq.SetGoalLocation(Location);
-		MoveReq.SetAcceptanceRadius(AcceptanceRadius);
-		MoveReq.SetAllowPartialPath(true);
-		MoveReq.SetUsePathfinding(true);
-		MoveReq.SetProjectGoalLocation(true);
-		MoveReq.SetRequireNavigableEndLocation(true);
-		MoveReq.SetNavigationFilter(AIController->GetDefaultNavigationFilterClass());
-		MoveReq.SetCanStrafe(false);
+FVector AStrategyUnit::GetMovementGoal() const
+{
+	return CurrentMovementGoal;
+}
 
-		// request a move to the AI Controller
-		FNavPathSharedPtr FollowedPath;
-		const FPathFollowingRequestResult ResultData = AIController->MoveTo(MoveReq, &FollowedPath);
-		
-		// check the move result
-		switch (ResultData.Code)
+void AStrategyUnit::OnEQSFinished(UEnvQueryInstanceBlueprintWrapper* QueryInstance, EEnvQueryStatus::Type QueryStatus)
+{
+	// was the EnvQuery successful?
+	if (QueryInstance)
+	{
+		// get the query result locations
+		TArray<FVector> ResultLocations;
+
+		if(QueryInstance->GetQueryResultsAsLocations(ResultLocations))
 		{
-			// failed. Return false
-			case EPathFollowingRequestResult::Failed:
+			// grab the top result
+			CurrentMovementGoal = ResultLocations[0];
 
-				return false;
-				break;
+			// ensure we have a valid AI Controller
+			if (AIController)
+			{
+				// set up the AI Move Request
+				FAIMoveRequest MoveReq;
 
-			// already at goal. Return true and call the move completed delegate
-			case EPathFollowingRequestResult::AlreadyAtGoal:
+				MoveReq.SetGoalLocation(CurrentMovementGoal);
+				MoveReq.SetAcceptanceRadius(MovementAcceptanceRadius);
+				MoveReq.SetAllowPartialPath(true);
+				MoveReq.SetUsePathfinding(true);
+				MoveReq.SetProjectGoalLocation(true);
+				MoveReq.SetRequireNavigableEndLocation(true);
+				MoveReq.SetNavigationFilter(AIController->GetDefaultNavigationFilterClass());
+				MoveReq.SetCanStrafe(false);
 
-				OnMoveCompleted.Broadcast(this);
-				return true;
-				break;
-
-			// move successfully scheduled. Return true
-			case EPathFollowingRequestResult::RequestSuccessful:
-
-				return true;
-				break;
+				// request a move to the AI Controller
+				FNavPathSharedPtr FollowedPath;
+				const FPathFollowingRequestResult ResultData = AIController->MoveTo(MoveReq, &FollowedPath);
+		
+				// check if we're already at the goal
+				if(ResultData.Code == EPathFollowingRequestResult::AlreadyAtGoal)
+				{
+					// finish movement immediately
+					HandleMoveFinished();
+				}
+			}
 		}
 	}
-
-	// the move could not be completed
-	return false;
 }
 
 void AStrategyUnit::OnMoveFinished(FAIRequestID RequestID, const FPathFollowingResult& Result)
 {
-	// call the delegate
+	HandleMoveFinished();
+}
+
+void AStrategyUnit::HandleMoveFinished()
+{
+	// broadcast the move completed delegate
 	OnMoveCompleted.Broadcast(this);
+
+	if (bInteractOnArrival)
+	{
+		// do an overlap test to find nearby interactive objects
+		TArray<FOverlapResult> OutOverlaps;
+
+		FCollisionShape CollisionSphere;
+		CollisionSphere.SetSphere(InteractionRadius);
+
+		FCollisionObjectQueryParams ObjectParams;
+		ObjectParams.AddObjectTypesToQuery(ECC_WorldDynamic);
+
+		FCollisionQueryParams QueryParams;
+
+		// add the selected units to the ignored list
+		QueryParams.AddIgnoredActor(this);
+
+		for (const AActor* Current : InteractIgnoreList)
+		{
+			QueryParams.AddIgnoredActor(Current);
+		}
+
+		if (GetWorld()->OverlapMultiByObjectType(OutOverlaps, GetActorLocation(), FQuat::Identity, ObjectParams, CollisionSphere, QueryParams))
+		{
+			// find the first unit we've overlapped, and interact with it
+			for (const FOverlapResult& CurrentOverlap : OutOverlaps)
+			{
+				if (AStrategyUnit* CurrentUnit = Cast<AStrategyUnit>(CurrentOverlap.GetActor()))
+				{
+					CurrentUnit->Interact(this);
+					return;
+				}
+			}
+		}
+	}
 }

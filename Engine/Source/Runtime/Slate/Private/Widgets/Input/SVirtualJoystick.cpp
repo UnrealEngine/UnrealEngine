@@ -166,7 +166,7 @@ bool SVirtualJoystick::SupportsKeyboardFocus() const
 
 FReply SVirtualJoystick::OnTouchStarted(const FGeometry& MyGeometry, const FPointerEvent& Event)
 {
-//	UE_LOG(LogTemp, Log, TEXT("Pointer index: %d"), Event.GetPointerIndex());
+//	UE_LOGF(LogTemp, Log, "Pointer index: %d", Event.GetPointerIndex());
 
 	FVector2D LocalCoord = MyGeometry.AbsoluteToLocal(Event.GetScreenSpacePosition());
 

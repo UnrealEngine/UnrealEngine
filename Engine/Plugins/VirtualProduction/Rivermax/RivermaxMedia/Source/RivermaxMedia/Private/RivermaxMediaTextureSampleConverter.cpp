@@ -8,7 +8,7 @@ namespace UE::RivermaxMedia
 	{
 		if (TSharedPtr<FMediaIOCoreTextureSampleBase> ProxySampleSharedPtr = JITRProxySample.Pin())
 		{
-			if (ProxySampleSharedPtr->GetEncodingType() != UE::Color::EEncoding::None || ProxySampleSharedPtr->GetColorSpaceType() != UE::Color::EColorSpace::None)
+			if (ProxySampleSharedPtr->HasEncodingOverride() || ProxySampleSharedPtr->HasColorSpaceOverride())
 			{
 				return ConverterInfoFlags_WillCreateOutputTexture | ConverterInfoFlags_PreprocessOnly;
 			}

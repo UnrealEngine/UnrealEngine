@@ -3,7 +3,7 @@
 #pragma once
 
 #include "MuR/Operations.h"
-#include "MuR/ParametersPrivate.h"
+#include "MuR/Parameters.h"
 #include "MuR/Ptr.h"
 #include "MuT/AST.h"
 #include "Curves/RichCurve.h"
@@ -34,7 +34,7 @@ struct FProgram;
 		~ASTOpScalarCurve() override;
 
 		EOpType GetOpType() const override { return EOpType::SC_CURVE; }
-		uint64 Hash() const override;
+		uint32 Hash() const override;
 		void ForEachChild(const TFunctionRef<void(ASTChild&)>) override;
 		bool IsEqual(const ASTOp& otherUntyped) const override;
 		Ptr<ASTOp> Clone(MapChildFuncRef mapChild) const override;

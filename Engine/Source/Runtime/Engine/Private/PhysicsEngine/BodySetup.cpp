@@ -8,6 +8,7 @@
 #include "BodySetupEnums.h"
 #include "Engine/Engine.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/SkeletalMesh.h"
 #include "Components/SkinnedMeshComponent.h"
 #include "Engine/World.h"
 #include "PhysicsEngine/PhysicsSettings.h"
@@ -44,6 +45,7 @@
 
 #if WITH_EDITOR
 #include "Misc/DataValidation.h"
+#include "PhysicsEngine/BodySetupObjectTextFactory.h"
 #endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(BodySetup)
@@ -61,6 +63,8 @@ FCookBodySetupInfo::FCookBodySetupInfo() :
 	bCookTriMesh(false),
 	bSupportUVFromHitResults(false),
 	bSupportFaceRemap(false),
+	bSupportFaceRemapOnMeshBVH(true),
+	bSupportVertexRemap(true),
 	bTriMeshError(false)
 {
 }
@@ -138,6 +142,8 @@ UBodySetup::UBodySetup(const FObjectInitializer& ObjectInitializer)
 	bGenerateMirroredCollision = true;
 	bGenerateNonMirroredCollision = true;
 	bSupportUVsAndFaceRemap = false;
+	bSupportFaceRemapOnMeshBVH = true;
+	bSupportVertexRemap = true;
 	DefaultInstance.SetObjectType(ECC_PhysicsBody);
 #if WITH_EDITORONLY_DATA
 	BuildScale_DEPRECATED = 1.0f;
@@ -145,7 +151,8 @@ UBodySetup::UBodySetup(const FObjectInitializer& ObjectInitializer)
 	BuildScale3D = FVector::OneVector;
 	SetFlags(RF_Transactional);
 	bSharedCookedData = false;
-	CookedFormatDataOverride = nullptr;
+	bHasCookedFormatProvider = false;
+	CookedFormatProvider = nullptr;
 	CurrentCookHelper = nullptr;
 }
 
@@ -169,7 +176,8 @@ void UBodySetup::CopyBodyPropertiesFrom(const UBodySetup* FromSetup)
 
 void UBodySetup::AddCollisionFrom(const FKAggregateGeom& FromAggGeom)
 {
-	// Add shapes from static mesh
+	static_assert((int)EAggCollisionShape::Unknown == 9, "Did you forget to add a new AggCollisionShape type to this method?");
+
 	AggGeom.SphereElems.Append(FromAggGeom.SphereElems);
 	AggGeom.BoxElems.Append(FromAggGeom.BoxElems);
 	AggGeom.SphylElems.Append(FromAggGeom.SphylElems);
@@ -185,8 +193,11 @@ void UBodySetup::AddCollisionFrom(const FKAggregateGeom& FromAggGeom)
 		ConvexElem.ResetChaosConvexMesh();
 	}
 
+	AggGeom.TaperedCapsuleElems.Append(FromAggGeom.TaperedCapsuleElems);
 	AggGeom.LevelSetElems.Append(FromAggGeom.LevelSetElems);
+	AggGeom.SkinnedLevelSetElems.Append(FromAggGeom.SkinnedLevelSetElems);
 	AggGeom.MLLevelSetElems.Append(FromAggGeom.MLLevelSetElems);
+	AggGeom.SkinnedTriangleMeshElems.Append(FromAggGeom.SkinnedTriangleMeshElems);
 }
 
 namespace
@@ -205,6 +216,7 @@ namespace
 
 bool UBodySetup::AddCollisionElemFrom(const FKAggregateGeom& FromAggGeom, const EAggCollisionShape::Type ShapeType, const int32 ElemIndex)
 {
+	static_assert((int)EAggCollisionShape::Unknown == 9, "Did you forget to add a new AggCollisionShape type to this method?");
 	switch (ShapeType)
 	{
 	case EAggCollisionShape::Sphere:
@@ -224,6 +236,14 @@ bool UBodySetup::AddCollisionElemFrom(const FKAggregateGeom& FromAggGeom, const 
 		return AddCollisionElemFrom_Helper(FromAggGeom.TaperedCapsuleElems, ElemIndex, AggGeom.TaperedCapsuleElems);
 	case EAggCollisionShape::LevelSet:
 		return AddCollisionElemFrom_Helper(FromAggGeom.LevelSetElems, ElemIndex, AggGeom.LevelSetElems);
+	case EAggCollisionShape::SkinnedLevelSet:
+		return AddCollisionElemFrom_Helper(FromAggGeom.SkinnedLevelSetElems, ElemIndex, AggGeom.SkinnedLevelSetElems);
+	case EAggCollisionShape::MLLevelSet:
+		return AddCollisionElemFrom_Helper(FromAggGeom.MLLevelSetElems, ElemIndex, AggGeom.MLLevelSetElems);
+	case EAggCollisionShape::SkinnedTriangleMesh:
+		return AddCollisionElemFrom_Helper(FromAggGeom.SkinnedTriangleMeshElems, ElemIndex, AggGeom.SkinnedTriangleMeshElems);
+	default:
+		checkNoEntry();
 	}
 	return false;
 }
@@ -265,7 +285,7 @@ void UBodySetup::GetCookInfo(FCookBodySetupInfo& OutCookInfo, EPhysXMeshCookFlag
 			FTransform ConvexTransform = ConvexElem.GetTransform();
 			if (!ConvexTransform.IsValid())
 			{
-				UE_LOG(LogPhysics, Warning, TEXT("UBodySetup::GetCookInfoConvex: [%s] ConvexElem[%d] has invalid transform"), *GetPathNameSafe(GetOuter()), ElementIndex);
+				UE_LOGF(LogPhysics, Warning, "UBodySetup::GetCookInfoConvex: [%ls] ConvexElem[%d] has invalid transform", *GetPathNameSafe(GetOuter()), ElementIndex);
 				ConvexTransform = FTransform::Identity;
 			}
 
@@ -316,7 +336,7 @@ void UBodySetup::GetCookInfo(FCookBodySetupInfo& OutCookInfo, EPhysXMeshCookFlag
 			const int32 NumVerts = TriangleMeshDesc.Vertices.Num();
 			if (NumIndices == 0 || NumVerts == 0 || TriangleMeshDesc.MaterialIndices.Num() > NumIndices)
 			{
-				UE_LOG(LogPhysics, Warning, TEXT("UBodySetup::GetCookInfo: Triangle data from '%s' invalid (%d verts, %d indices)."), *CDPObj->GetPathName(), NumVerts, NumIndices);
+				UE_LOGF(LogPhysics, Warning, "UBodySetup::GetCookInfo: Triangle data from '%ls' invalid (%d verts, %d indices).", *CDPObj->GetPathName(), NumVerts, NumIndices);
 				OutCookInfo.bTriMeshError = true;
 			}
 
@@ -325,10 +345,12 @@ void UBodySetup::GetCookInfo(FCookBodySetupInfo& OutCookInfo, EPhysXMeshCookFlag
 			OutCookInfo.TriMeshCookFlags = CookFlags;
 
 			OutCookInfo.bSupportFaceRemap = bSupportUVsAndFaceRemap;
+			OutCookInfo.bSupportFaceRemapOnMeshBVH = bSupportFaceRemapOnMeshBVH;
+			OutCookInfo.bSupportVertexRemap = bSupportVertexRemap;
 		}
 		else
 		{
-			UE_LOG(LogPhysics, Warning, TEXT("UBodySetup::GetCookInfo: ContainsPhysicsTriMeshData returned true, but GetPhysicsTriMeshData returned false. This inconsistency should be fixed for asset '%s'"), *CDPObj->GetPathName());
+			UE_LOGF(LogPhysics, Warning, "UBodySetup::GetCookInfo: ContainsPhysicsTriMeshData returned true, but GetPhysicsTriMeshData returned false. This inconsistency should be fixed for asset '%ls'", *CDPObj->GetPathName());
 		}
 	}
 
@@ -630,7 +652,7 @@ void UBodySetup::FinishCreatingPhysicsMeshes_Chaos(TArray<Chaos::FConvexPtr>& Co
 					CHAOS_LOG(LogPhysics, Warning, TEXT("InReader.ConvexImplicitObjects.Num() [%d], AggGeom.ConvexElems.Num() [%d]"),
 						   ConvexImplicits.Num(), AggGeom.ConvexElems.Num());
 				}
-				UE_LOG(LogPhysics, Warning, TEXT("TConvex Name:%s, Element [%d] has no Geometry"), *FullName, ElementIndex);
+				UE_LOGF(LogPhysics, Warning, "TConvex Name:%ls, Element [%d] has no Geometry", *FullName, ElementIndex);
 			}
 		}
 		ConvexImplicits.Reset();
@@ -835,7 +857,7 @@ void UBodySetup::Serialize(FArchive& Ar)
 	{
 		MarkPackageDirty();
 		FString PathName = GetPathName();
-		UE_LOG(LogPhysics, Log, TEXT("FIX GUID FOR: %s"), *PathName);
+		UE_LOGF(LogPhysics, Log, "FIX GUID FOR: %ls", *PathName);
 		// For the autocreated guid for an old version, we construct it to a constant value; this is important
 		// for determinism during cooking if a legacy BodySetup is encountered during cooking. The BodySetupGuid is used
 		// as a change-indicator for the BodySetup's DDC key, so this constant value would ordinarily be a problem, but
@@ -883,7 +905,7 @@ void UBodySetup::Serialize(FArchive& Ar)
 						if(PhysDataReader.ConvexMeshes.Num() != AggGeom.ConvexElems.Num() || PhysDataReader.TriMeshes.Num() != TriMeshes.Num())
 						{
 							// Cooked data doesn't match our current geo
-							UE_LOG(LogPhysics, Warning, TEXT("Body setup cooked data for component %s does not match uncooked geo. Convex: %d, %d, Trimesh: %d, %d"), Outer ? *Outer->GetName() : TEXT("None"), AggGeom.ConvexElems.Num(), PhysDataReader.ConvexMeshes.Num(), TriMeshes.Num(), PhysDataReader.TriMeshes.Num());
+							UE_LOGF(LogPhysics, Warning, "Body setup cooked data for component %ls does not match uncooked geo. Convex: %d, %d, Trimesh: %d, %d", Outer ? *Outer->GetName() : TEXT("None"), AggGeom.ConvexElems.Num(), PhysDataReader.ConvexMeshes.Num(), TriMeshes.Num(), PhysDataReader.TriMeshes.Num());
 						}
 					}
 				}
@@ -1173,7 +1195,7 @@ float GetClosestPointAndNormalImpl(const UBodySetup* BodySetup, const FVector& W
 
 	if (NumShapeTested > 0 && ClosestDist == FLT_MAX)
 	{
-		UE_LOG(LogPhysics, Warning, TEXT("GetClosestPointAndNormalImpl ClosestDist for BodySetup %s is coming back as FLT_MAX. WorldPosition = %s, LocalToWorld = %s"), *BodySetup->GetFullName(), *WorldPosition.ToString(), *LocalToWorld.ToHumanReadableString());
+		UE_LOGF(LogPhysics, Warning, "GetClosestPointAndNormalImpl ClosestDist for BodySetup %ls is coming back as FLT_MAX. WorldPosition = %ls, LocalToWorld = %ls", *BodySetup->GetFullName(), *WorldPosition.ToString(), *LocalToWorld.ToHumanReadableString());
 	}
 
 	return ClosestDist;
@@ -1220,10 +1242,18 @@ bool UBodySetup::IsCachedCookedPlatformDataLoaded(const ITargetPlatform* TargetP
 	}
 	FBodySetupTryCookResult CookResult = TryGetCookedData(TargetPlatform->GetPhysicsFormat(this));
 
-	if(CookResult.CookResult == EBodySetupCookResult::FailedToLock)
+	if (CookResult.CookResult == EBodySetupCookResult::FailedToLock)
 	{
-		UE_LOG(LogPhysics, Warning, TEXT("Multiple writes to BodySetup bulk data detected during cook for setup: %s"), *GetPathName());
+		UE_LOGF(LogPhysics, Warning, "Multiple writes to BodySetup bulk data detected during cook for setup: %ls", *GetPathName());
 		return false;
+	}
+	if (CookResult.CookResult == EBodySetupCookResult::DataFormatProviderUnavailable)
+	{
+		UE_LOGF(LogPhysics, Error,
+			"This BodySetup is on a skeletal component, and is supposed to copy its FormatContainer from the body setup of its SkeletalMesh asset. But that Body setup is no longer available. %ls",
+			*GetPathName());
+		// We cannot recover from this, so report that we are done trying to load, to avoid softlocking the cook.
+		return true;
 	}
 
 	return true;
@@ -1331,12 +1361,12 @@ UE_TRACE_EVENT_BEGIN(Cpu, BodySetupDDCFetch, NoSync)
 	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, FetchReason)
 UE_TRACE_EVENT_END()
 
-template<typename DDCBuilderType>
-UBodySetup::EBodySetupCookResult TryGetDDCBuiltData(FByteBulkData* OutResult, DDCBuilderType& InBuilder, UBodySetup* InSetup, bool bInIsRuntime)
+UBodySetup::EBodySetupCookResult TryGetDDCBuiltData(FByteBulkData* OutResult, TUniquePtr<FChaosDerivedDataCooker>&& InBuilder, UBodySetup* InSetup, bool bInIsRuntime)
 {
 	TArray<uint8> OutData;
+	check(InBuilder);
 
-	if(InBuilder.CanBuild())
+	if (InBuilder->CanBuild())
 	{
 		COOK_STAT(FCookStats::FScopedStatsCounter Timer = BodySetupCookStats::UsageStats.TimeSyncWork());
 
@@ -1353,7 +1383,9 @@ UBodySetup::EBodySetupCookResult TryGetDDCBuiltData(FByteBulkData* OutResult, DD
 			UE_TRACE_LOG_SCOPED_T(Cpu, BodySetupDDCFetch, CpuChannel)
 				<< BodySetupDDCFetch.FetchReason(*FetchReason);
 #endif
-			bDDCHit = GetDerivedDataCacheRef().GetSynchronous(&InBuilder, OutData, &bDataWasBuilt);
+			// GetSynchronous takes ownership of and will delete the ReleasedBuilder
+			FChaosDerivedDataCooker* ReleasedBuilder = InBuilder.Release();
+			bDDCHit = GetDerivedDataCacheRef().GetSynchronous(ReleasedBuilder, OutData, &bDataWasBuilt);
 
 			// Only compute hit/miss if DDC was not skipped
 			COOK_STAT(Timer.AddHitOrMiss(!bDDCHit || bDataWasBuilt ? FCookStats::CallStats::EHitOrMiss::Miss : FCookStats::CallStats::EHitOrMiss::Hit, OutData.Num()));
@@ -1361,12 +1393,12 @@ UBodySetup::EBodySetupCookResult TryGetDDCBuiltData(FByteBulkData* OutResult, DD
 		else
 		{
 			bDataWasBuilt = true;
-			InBuilder.Build(OutData);
+			InBuilder->Build(OutData);
 			COOK_STAT(Timer.TrackCyclesOnly());
 		}
 	}
 
-	if(OutData.Num())
+	if (OutData.Num())
 	{
 		if(OutResult->IsLocked())
 		{
@@ -1379,18 +1411,11 @@ UBodySetup::EBodySetupCookResult TryGetDDCBuiltData(FByteBulkData* OutResult, DD
 	}
 	else if(!bInIsRuntime)	//only want to warn if DDC cooking failed - if it's really trying to use runtime and we can't, the runtime cooker code will catch it
 	{
-		UE_LOG(LogPhysics, Warning, TEXT("Attempt to build physics data for %s when we are unable to."), *InSetup->GetPathName());
+		UE_LOGF(LogPhysics, Warning, "Attempt to build physics data for %ls when we are unable to.", *InSetup->GetPathName());
 		return UBodySetup::EBodySetupCookResult::FailedToCook;
 	}
 
 	return UBodySetup::EBodySetupCookResult::NoError;
-}
-
-template<typename DDCBuilderType>
-void GetDDCBuiltData(FByteBulkData* OutResult, DDCBuilderType& InBuilder, UBodySetup* InSetup, bool bInIsRuntime)
-{
-	UBodySetup::EBodySetupCookResult Result = TryGetDDCBuiltData(OutResult, InBuilder, InSetup, bInIsRuntime);
-	check(Result != UBodySetup::EBodySetupCookResult::FailedToLock);
 }
 
 #endif //#if WITH_EDITOR
@@ -1431,18 +1456,39 @@ UBodySetup::FBodySetupTryCookResult UBodySetup::TryGetCookedData(FName Format)
 		return { nullptr, CookDataResult };
 	}
 
-#if WITH_EDITOR
-	//We don't support runtime cook optimization for per poly skeletal mesh. This is an edge case we may want to support (only helps memory savings)
-	FFormatContainer* UseCookedData = CookedFormatDataOverride ? CookedFormatDataOverride : &CookedFormatData;
-#else
-	FFormatContainer* UseCookedData = CookedFormatDataOverride ? CookedFormatDataOverride : &CookedFormatData;
-#endif
+	FFormatContainer* UsedFormatData = &CookedFormatData;
+	if (bHasCookedFormatProvider)
+	{
+		UsedFormatData = nullptr;
+		const USkeletalMesh* SkeletalMeshWithFormat = CookedFormatProvider.Get();
+		if (SkeletalMeshWithFormat)
+		{
+			UBodySetup* BodySetupWithFormat = SkeletalMeshWithFormat->GetBodySetup();
+			if (BodySetupWithFormat)
+			{
+				UsedFormatData = &BodySetupWithFormat->CookedFormatData;
+			}
+		}
+		if (!UsedFormatData)
+		{
+			return { nullptr, EBodySetupCookResult::DataFormatProviderUnavailable };
+		}
+	}
 
 	FByteBulkData* Result = nullptr;
 	const bool bIsRuntime = IsRuntime(this);
 
 #if WITH_EDITOR
-	if(!UseCookedData->Contains(Format))
+	bool bFormatDataContainsFormat;
+	{
+		FReadScopeLock ScopeLock(CookedFormatDataMutex);
+		bFormatDataContainsFormat = UsedFormatData->Contains(Format);
+		if (bFormatDataContainsFormat)
+		{
+			Result = &UsedFormatData->GetFormat(Format);
+		}
+	}
+	if (!bFormatDataContainsFormat)
 	{
 		SCOPE_CYCLE_COUNTER(STAT_PhysXCooking);
 
@@ -1456,35 +1502,40 @@ UBodySetup::FBodySetupTryCookResult UBodySetup::TryGetCookedData(FName Format)
 			return { nullptr, CookDataResult };
 		}
 
-		// Only one thread should build the physics data. Below calling GetFormat and TryGetDDCBuiltData will
-		// both mutate shared state so we protect this operation with a lock.
-		FScopeLock ScopeLock(&CookedFormatDataMutex);
+		// Create the builder and gather the data from our StaticMesh to build the DDC key.
+		// Gathering data from StaticMesh will block on the StaticMesh's compile if it is in progress, so do that
+		// gather outside of our lock.
+		// We do not want a FGCObject to be created to prevent garbage collection of our own UBodySetup*
+		// because the scope and lifetime is well defined and FGCObject can't be created on other threads
+		// during garbage collection, which would prevent this function from being run asynchronously.
+		const bool bUseRefHolder = false;
+		TUniquePtr<FChaosDerivedDataCooker> PhysicsDerivedCooker( new FChaosDerivedDataCooker(this, Format, bUseRefHolder));
+		PhysicsDerivedCooker->GatherKeyData();
+
+		// Now that we have waited for any static mesh compile to complete (or we are already on the static mesh compile
+		// thread), attempt to enter the write lock that we use to guard access to the physics data. Below calling GetFormat and
+		// TryGetDDCBuiltData will both mutate shared state.
+		FWriteScopeLock ScopeLock(CookedFormatDataMutex);
 
 		// Check the lock condition again, we only want the first thread in here to actually build the data,
 		// while it's building other threads should wait and proceed after the build completes.
-		// Double-checked locking avoids always taking the lock - we only do it for unbuilt data
-		if(!UseCookedData->Contains(Format))
+		bFormatDataContainsFormat = UsedFormatData->Contains(Format);
+		if (bFormatDataContainsFormat)
 		{
-			// We do not want a FGCObject to be created to prevent garbage collection of our own UBodySetup*
-			// because the scope and lifetime is well defined and FGCObject can't be created on other threads
-			// during garbage collection, which would prevent this function from being run asynchronously.
-			const bool bUseRefHolder = false;
-			FChaosDerivedDataCooker* PhysicsDerivedCooker = new FChaosDerivedDataCooker(this, Format, bUseRefHolder);
-
-			Result = &UseCookedData->GetFormat(Format);
-			CookDataResult = TryGetDDCBuiltData(Result, *PhysicsDerivedCooker, this, bIsRuntime);
+			// We were a waiting thread while another thread built the data, just take it from the container now
+			Result = &UsedFormatData->GetFormat(Format);
 		}
 		else
 		{
-			// We were a waiting thread while another thread built the data, just take it from the container now
-			Result = &UseCookedData->GetFormat(Format);
+			Result = &UsedFormatData->GetFormat(Format);
+			CookDataResult = TryGetDDCBuiltData(Result, MoveTemp(PhysicsDerivedCooker), this, bIsRuntime);
 		}
 	}
-	else
-#endif // #if WITH_EDITOR
+#else // #if WITH_EDITOR
 	{
-		Result = &UseCookedData->GetFormat(Format);
+		Result = &UsedFormatData->GetFormat(Format);
 	}
+#endif // #else !WITH_EDITOR
 
 	check(Result);
 
@@ -1498,7 +1549,7 @@ void UBodySetup::GetGeometryDDCKey(FString& OutString) const
 	// If the geometry changes in a way not controlled below, increment the key version to invalidate DDC entries
 	enum { BODY_SETUP_GEOMETRY_KEY_VER = 0 };
 
-	FString MeshIdString(TEXT("CDP_BODYSETUP"));
+	FString MeshIdString("CDP_BODYSETUP");
 
 	IInterface_CollisionDataProvider* CDP = Cast<IInterface_CollisionDataProvider>(GetOuter());
 	if(CDP)
@@ -1520,7 +1571,16 @@ void UBodySetup::GetGeometryDDCKey(FString& OutString) const
 
 	if (bSupportUVsAndFaceRemap)
 	{
-		OutString += FString(TEXT("_1"));
+		OutString += FString("_1");
+	}
+
+	if (!bSupportFaceRemapOnMeshBVH)
+	{
+		OutString += FString("_F");
+	}
+	if (!bSupportVertexRemap)
+	{
+		OutString += FString("_V");
 	}
 }
 
@@ -1705,29 +1765,29 @@ FVector::FReal FKAggregateGeom::GetVolume(const FVector& Scale) const
 	return GetScaledVolume(Scale);
 }
 
-FVector::FReal FKAggregateGeom::GetScaledVolume(const FVector& Scale) const
+FVector::FReal FKAggregateGeom::GetScaledVolume(const FVector& Scale3D) const
 {
 	float Volume = 0.0f;
 
-	for (auto SphereElemIt = SphereElems.CreateConstIterator(); SphereElemIt; ++SphereElemIt )
+	VisitSimElements([&Scale3D, &Volume] <typename ElementType> (const ElementType & Elem)
 	{
-		Volume += SphereElemIt->GetScaledVolume(Scale);
-	}
+		Volume += Elem.GetScaledVolume(Scale3D);
+	});
 
-	for (auto BoxElemIt = BoxElems.CreateConstIterator(); BoxElemIt; ++BoxElemIt )
-	{
-		Volume += BoxElemIt->GetScaledVolume(Scale);
-	}
+	return Volume;
+}
 
-	for (auto SphylElemIt = SphylElems.CreateConstIterator(); SphylElemIt; ++SphylElemIt )
-	{
-		Volume += SphylElemIt->GetScaledVolume(Scale);
-	}
+FVector::FReal FKAggregateGeom::GetScaledVolumeForMassContribution(const FVector& Scale3D) const
+{
+	float Volume = 0.0f;
 
-	for (auto ConvexElemIt = ConvexElems.CreateConstIterator(); ConvexElemIt; ++ConvexElemIt )
+	VisitSimElements([&Scale3D, &Volume] <typename ElementType> (const ElementType& Elem)
 	{
-		Volume += ConvexElemIt->GetScaledVolume(Scale);
-	}
+		if(Elem.GetContributeToMass())
+		{
+			Volume += Elem.GetScaledVolume(Scale3D);
+		}
+	});
 
 	return Volume;
 }
@@ -1929,10 +1989,16 @@ void FKSphereElem::ScaleElem(FVector DeltaSize, float MinSize)
 {
 	// Find element with largest magnitude, btu preserve sign.
 	float DeltaRadius = DeltaSize.X;
+
 	if (FMath::Abs(DeltaSize.Y) > FMath::Abs(DeltaRadius))
+	{
 		DeltaRadius = DeltaSize.Y;
-	else if (FMath::Abs(DeltaSize.Z) > FMath::Abs(DeltaRadius))
+	}
+
+	if (FMath::Abs(DeltaSize.Z) > FMath::Abs(DeltaRadius))
+	{
 		DeltaRadius = DeltaSize.Z;
+	}
 
 	Radius = FMath::Max(Radius + DeltaRadius, MinSize);
 }
@@ -2168,16 +2234,16 @@ void FKTaperedCapsuleElem::ScaleElem(FVector DeltaSize, float MinSize)
 	float DeltaRadius1 = DeltaSize.Y;
 
 	float DeltaHeight = DeltaSize.Z;
-	float radius0 = FMath::Max(Radius0 + DeltaRadius0, MinSize);
-	float radius1 = FMath::Max(Radius1 + DeltaRadius1, MinSize);
-	float length = Length + DeltaHeight;
+	float NewRadius0 = FMath::Max(Radius0 + DeltaRadius0, MinSize);
+	float NewRadius1 = FMath::Max(Radius1 + DeltaRadius1, MinSize);
+	float NewLength = Length + DeltaHeight;
 
-	length += ((Radius1 - radius1) + (Radius0 - radius0)) * 0.5f;
-	length = FMath::Max(0.f, length);
+	NewLength += ((Radius1 - NewRadius1) + (Radius0 - NewRadius0)) * 0.5f;
+	NewLength = FMath::Max(0.f, NewLength);
 
-	Radius0 = radius0;
-	Radius1 = radius1;
-	Length = length;
+	Radius0 = NewRadius0;
+	Radius1 = NewRadius1;
+	Length = NewLength;
 }
 
 FKTaperedCapsuleElem FKTaperedCapsuleElem::GetFinalScaled(const FVector& Scale3D, const FTransform& RelativeTM) const
@@ -2191,6 +2257,7 @@ FKTaperedCapsuleElem FKTaperedCapsuleElem::GetFinalScaled(const FVector& Scale3D
 
 	GetScaledRadii(Scale3DAbs, ScaledTaperedCapsuleElem.Radius0, ScaledTaperedCapsuleElem.Radius1);
 	ScaledTaperedCapsuleElem.Length = GetScaledCylinderLength(Scale3DAbs);
+	ScaledTaperedCapsuleElem.Width *= Scale3DAbs.X;
 
 	const FTransform ScaleTransform(FQuat::Identity, FVector::ZeroVector, Scale3D);
 	const FTransform RotationTransform(ScaledTaperedCapsuleElem.Rotation, FVector::ZeroVector, Scale3D);
@@ -2221,6 +2288,22 @@ float FKTaperedCapsuleElem::GetScaledCylinderLength(const FVector& Scale3D) cons
 float FKTaperedCapsuleElem::GetScaledHalfLength(const FVector& Scale3D) const
 {
 	return FMath::Max<float>((Length + Radius0 + Radius1) * FMath::Abs(Scale3D.Z) * 0.5f, 0.1f);
+}
+
+void FKTaperedCapsuleElem::GetScaledExtrudedCylinderLengths(const FVector& Scale3D, float& OutLength0, float& OutLength1) const
+{
+	float ScaledRadius0, ScaledRadius1;
+	GetScaledRadii(Scale3D, ScaledRadius0, ScaledRadius1);
+	float ScaledExtendedHalfLength0, ScaledExtendedHalfLength1;
+	GetScaledExtrudedHalfLengths(Scale3D, ScaledExtendedHalfLength0, ScaledExtendedHalfLength1);
+	OutLength0 = FMath::Max(0.1f, ((ScaledExtendedHalfLength0 - ScaledRadius0) * 2.0f));
+	OutLength1 = FMath::Max(0.1f, ((ScaledExtendedHalfLength1 - ScaledRadius1) * 2.0f));
+}
+
+void FKTaperedCapsuleElem::GetScaledExtrudedHalfLengths(const FVector& Scale3D, float& OutLength0, float& OutLength1) const
+{
+	OutLength0 = FMath::Max<float>((Width + 2.f * Radius0) * FMath::Abs(Scale3D.X) * 0.5f, 0.1f);
+	OutLength1 = FMath::Max<float>((Width + 2.f * Radius1) * FMath::Abs(Scale3D.X) * 0.5f, 0.1f);
 }
 
 float FKConvexElem::GetClosestPointAndNormal(const FVector& WorldPosition, const FTransform& BoneToWorldTM, FVector& ClosestWorldPosition, FVector& Normal) const
@@ -2313,7 +2396,7 @@ float UBodySetup::CalculateMass(const UPrimitiveComponent* Component) const
 	}
 
 	// Then scale mass to avoid big differences between big and small objects.
-	const FVector::FReal BasicVolume = GetScaledVolume(ComponentScale);
+	const FVector::FReal BasicVolume = GetScaledVolume(ComponentScale, EVolumeCalculationMethod::OnlyMassRelevantGeoms);
 
 	// The below TODO is probably fixed now. GetSCaledVolume handles negative scales...
 	//@TODO: Some static meshes are triggering this - disabling until content can be analyzed - ensureMsgf(BasicVolume >= 0.0f, TEXT("UBodySetup::CalculateMass(%s) - The volume of the aggregate geometry is negative"), *Component->GetReadableName());
@@ -2331,12 +2414,15 @@ float UBodySetup::GetVolume(const FVector& Scale) const
 	return GetScaledVolume(Scale);
 }
 
-
-FVector::FReal UBodySetup::GetScaledVolume(const FVector& Scale) const
+FVector::FReal UBodySetup::GetScaledVolume(const FVector& Scale, EVolumeCalculationMethod InMethod) const
 {
-	return AggGeom.GetScaledVolume(Scale);
-}
+	if(InMethod == EVolumeCalculationMethod::AllGeoms)
+	{
+		return AggGeom.GetScaledVolume(Scale);
+	}
 
+	return AggGeom.GetScaledVolumeForMassContribution(Scale);
+}
 
 /** Helper function to safely copy instances of this shape*/
 void FKLevelSetElem::CloneElem(const FKLevelSetElem& Other)

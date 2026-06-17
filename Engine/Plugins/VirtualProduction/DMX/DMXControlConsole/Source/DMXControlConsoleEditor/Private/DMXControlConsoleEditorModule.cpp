@@ -39,16 +39,19 @@ void FDMXControlConsoleEditorModule::StartupModule()
 
 	// Register Asset Tools for control console
 	IAssetTools& AssetTools = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools").Get();
-	DMXEditorAssetCategory = AssetTools.RegisterAdvancedAssetCategory(FName(TEXT("DMX")), LOCTEXT("DmxCategory", "DMX"));
+	DMXEditorAssetCategory = AssetTools.RegisterAdvancedAssetCategory("VirtualProduction", LOCTEXT("VirtualProductionCategory", "Virtual Production"));
 
-	FCoreDelegates::OnPostEngineInit.AddRaw(this, &FDMXControlConsoleEditorModule::OnPostEnginInit);
+	FAssetCategoryPath VPCategory = FAssetCategoryPath(LOCTEXT("VirtualProductionCategory", "Virtual Production"));
+	ControlConsoleCategory = FAssetCategoryPath(VPCategory, LOCTEXT("DMXCategorySection", "DMX"), ECategoryMenuType::Section);
+
+	FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FDMXControlConsoleEditorModule::OnPostEnginInit);
 
 	RegisterCompactEditorTabSpawner();
 }
 
 void FDMXControlConsoleEditorModule::ShutdownModule()
 {
-	FCoreDelegates::OnPostEngineInit.RemoveAll(this);
+	FCoreDelegates::GetOnPostEngineInit().RemoveAll(this);
 
 	// It is required to explicitly let the widget go, before further shutting down this module.
 	CompactEditorTab.Reset();

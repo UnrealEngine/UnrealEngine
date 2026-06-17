@@ -2,9 +2,11 @@
 
 #pragma once
 
+#include "Concepts/Void.h"
+
 // MemoryView
 
-template <typename DataType>
+template <UE::CVoid DataType>
 class TMemoryView;
 
 /** A non-owning view of a contiguous region of memory. */

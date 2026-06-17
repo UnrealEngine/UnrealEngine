@@ -31,6 +31,12 @@ namespace UE::ControlRigEditor
 		/** Populates the menu */
 		static void PopulateMenu(UToolMenu* InMenu);
 
+		/** Returns the check box state for the expand transform properties option */
+		ECheckBoxState GetExpandTransformPropertiesCheckState() const;
+
+		/** Called when the check state for the expand transform properties option changed */
+		void OnExpandTransformPropertiesCheckStateChanged(const ECheckBoxState InCheckBoxState);
+
 		/** Returns text for the num fractional digits option */
 		FText GetNumFractionalDigitsText() const;
 

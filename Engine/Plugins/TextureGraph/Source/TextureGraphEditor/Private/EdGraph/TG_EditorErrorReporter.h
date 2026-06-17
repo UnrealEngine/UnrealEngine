@@ -13,7 +13,7 @@ public:
 	, Editor(InEditor)
 	{
 	}
-	virtual ~FTG_EditorErrorReporter() { }
+	virtual ~FTG_EditorErrorReporter() = default;
 
 	virtual FTextureGraphErrorReport ReportLog(int32 ErrorId, const FString& ErrorMsg, UObject* ReferenceObj = nullptr) override;
 	

@@ -3,13 +3,16 @@
 #pragma once
 
 #include "UbaBinaryReaderWriter.h"
+#include "UbaDefinitions.h"
 #include "UbaDetoursShared.h"
+#include "UbaDirectoryTable.h"
+#include "UbaSharedMemoryView.h"
+
 
 namespace uba
 {
 	struct DetouredHandle;
 	struct MemoryFile;
-
 
 	struct FileInfo
 	{
@@ -39,17 +42,16 @@ namespace uba
 		// If this is true, fileMapMem will be deleted when
 		bool freeFileMapOnClose = false;
 
-		// Only used by remote builds since directory table might not contain local temporary files
-		bool deleted = false;
-
 		// Is set to true once file has been tracked to prevent tracking same file multiple times
 		bool tracked = false;
 
 		// If set to true, this means file was created during process group lifetime (which means it has its own file id etc)
 		bool created = false;
 
+		bool recursiveCall = false;
+
 		// File mapping handle coming from session process (Set in NtCreateFile)
-		void* trueFileMapHandle = 0;
+		SharedMemoryHandle trueFileMapHandle;
 
 		// Offset into trueFileMapHandle
 		u64 trueFileMapOffset = 0;
@@ -64,7 +66,6 @@ namespace uba
 		u32 refCount = 0;
 		u32 fileMapDesiredAccess = PAGE_READONLY;
 		u32 fileMapViewDesiredAccess = FILE_MAP_READ; // This is the parameter to MapViewOfFile
-		bool mappingChecked = false;
 		#endif
 	};
 
@@ -84,7 +85,7 @@ namespace uba
 		u32 m_memPosition = 0;
 		ReaderWriterLock m_lookupLock;
 		GrowingUnorderedMap<StringKey, FileInfo> m_lookup;
-		ReaderWriterLock m_memLookupLock;
+		Futex m_memLookupLock;
 		struct Entry { int refCount = 0; DetouredHandle* handle = nullptr; };
 		UnorderedMap<const void*, Entry> m_memLookup;
 	};
@@ -92,14 +93,21 @@ namespace uba
 	enum : u8 { AccessFlag_Read = 1, AccessFlag_Write = 2 };
 
 	void Rpc_CreateFileW(const StringView& fileName, const StringKey& fileNameKey, u8 accessFlags, tchar* outNewName, u64 newNameCapacity, u64& outSize, u32& outCloseId, bool lock);
+	void Rpc_RegisterFileForWrite(StringView fileName, const StringKey& fileNameKey);
 	void Rpc_CheckRemapping(const StringView& fileName, const StringKey& fileNameKey);
-	u32  Rpc_UpdateDirectory(const StringKey& dirKey, const tchar* dirName, u64 dirNameLen, bool lockDirTable = true);
-	void Rpc_UpdateCloseHandle(const tchar* handleName, u32 closeId, bool deleteOnClose, const tchar* newName, const FileMappingHandle& mappingHandle, u64 mappingWritten, bool success);
+	bool Rpc_UpdateDirectory(const StringKey& dirKey, const tchar* dirName, u64 dirNameLen, bool lockDirTable = true);
+	void Rpc_UpdateCloseHandle(const tchar* handleName, u32 closeId, bool deleteOnClose, const tchar* newName, SharedMemoryHandle memoryHandle, u64 fileSize, u64 lastWriteTime, u32 attributes, bool success);
 	void Rpc_UpdateTables();
-	u32  Rpc_GetEntryOffset(const StringKey& entryNameKey, StringView entryName, bool checkIfDir = false);
+	bool Rpc_GetEntryOffset(DirTableOffset& out, const StringKey& entryNameKey, StringView entryName, bool checkIfDir = false);
+	bool Rpc_GetEntryInformation(DirectoryTable::EntryInformation& out, const StringKey& entryNameKey, StringView entryName, bool checkIfDir = false);
 	void Rpc_GetFullFileName(const tchar*& path, u64& pathLen, StringBufferBase& tempBuf, bool useVirtualName, const tchar* const* loaderPaths = nullptr);
 	void Rpc_GetFullFileName2(const tchar* path, StringBufferBase& outReal, StringBufferBase& outVirtual, const tchar* const* loaderPaths = nullptr);
 	void Rpc_GetWrittenFiles();
+
+	SharedMemoryHandle Rpc_CreateSharedMemory(SharedMemoryView& out, SharedMemoryAllocatorHandle allocatorHandle, u64 capacity, u64 initialSize, const tchar* hint);
+	void Rpc_CommitSharedMemory(SharedMemoryView& view, SharedMemoryAllocatorHandle allocatorHandle, SharedMemoryHandle handle, u64 size);
+	void Rpc_GetSharedMemory(SharedMemoryView& view, SharedMemoryAllocatorHandle allocatorHandle, u8* allocatorMem, SharedMemoryHandle handle, u64 offset, u64 size, const tchar* hint, SharedMemoryMapType type = SharedMemoryMapType_ReadOnly);
+	void Rpc_UpdateSharedMemory(SharedMemoryView& view, SharedMemoryAllocatorHandle allocatorHandle, SharedMemoryHandle handle, u64 capacity);
 
 	struct DirHash
 	{

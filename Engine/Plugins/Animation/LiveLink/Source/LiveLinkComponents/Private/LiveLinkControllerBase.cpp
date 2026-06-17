@@ -19,10 +19,6 @@ void ULiveLinkControllerBase::SetAttachedComponent(UActorComponent* ActorCompone
 		ComponentPicker = FComponentEditorUtils::MakeComponentReference(GetOuterActor(), ActorComponent);
 	}
 #endif // WITH_EDITOR
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	AttachedComponent = ActorComponent;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 void ULiveLinkControllerBase::SetSelectedSubject(FLiveLinkSubjectRepresentation LiveLinkSubject)
@@ -83,16 +79,9 @@ UActorComponent* ULiveLinkControllerBase::GetAttachedComponent() const
 
 void ULiveLinkControllerBase::OnComponentToControlChanged()
 {
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	AttachedComponent = GetAttachedComponent();
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 void ULiveLinkControllerBase::PostLoad()
 {
 	Super::PostLoad();
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	AttachedComponent = GetAttachedComponent();
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }

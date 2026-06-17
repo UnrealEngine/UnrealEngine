@@ -25,12 +25,6 @@ UObject* UInterchangeImportTestPlanFactory::FactoryCreateNew(UClass* Class, UObj
 }
 
 
-uint32 UInterchangeImportTestPlanFactory::GetMenuCategories() const
-{
-	return EAssetTypeCategories::Misc;
-}
-
-
 FText UInterchangeImportTestPlanFactory::GetDisplayName() const
 {
 	return LOCTEXT("MenuEntry", "Interchange Import Test Plan");

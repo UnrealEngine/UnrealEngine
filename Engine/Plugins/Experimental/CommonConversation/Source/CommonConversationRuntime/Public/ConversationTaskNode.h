@@ -15,6 +15,14 @@ struct FConversationTaskResult;
 
 class UConversationSubNode;
 
+UENUM()
+enum class EConversationNodeBranchOrder : uint8
+{
+	Random,
+	LeftToRight,
+	RightToLeft
+};
+
 /** 
  * Task are leaf nodes of behavior tree, which perform actual actions
  *
@@ -46,7 +54,7 @@ class UConversationTaskNode : public UConversationNodeWithLinks
 
 public:
 	// Requirements and side effects
-	UPROPERTY()
+	UPROPERTY(BlueprintReadOnly, Category = Conversation)
 	TArray<TObjectPtr<UConversationSubNode>> SubNodes;
 
 #if WITH_EDITORONLY_DATA
@@ -62,6 +70,12 @@ public:
 	//This setting is designed for requirements that only matter when option is generated
 	UPROPERTY(EditDefaultsOnly, Category = "UI")
 	bool bIgnoreRequirementsWhileAdvancingConversations = false;
+
+	/**
+	 * Defines the order in which branches are selected when the conversation advanced automatically and the user did not choose a specific branch
+	 */
+	UPROPERTY(EditInstanceOnly, Category=Conversation, AdvancedDisplay)
+	EConversationNodeBranchOrder BranchOrder = EConversationNodeBranchOrder::Random;
 
 public:
 	UFUNCTION(BlueprintNativeEvent)

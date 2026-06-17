@@ -22,9 +22,7 @@ using TNDISkelMesh_SkinningModePreSkin = TIntegralConstant<ENDISkeletalMesh_Skin
 
 struct FSkeletalMeshAccessorHelper
 {
-	FSkeletalMeshAccessorHelper()
-	{
-	}
+	FSkeletalMeshAccessorHelper() = default;
 	~FSkeletalMeshAccessorHelper()
 	{
 		if (SkinningData != nullptr)
@@ -33,16 +31,13 @@ struct FSkeletalMeshAccessorHelper
 		}
 	}
 
-	FSkeletalMeshAccessorHelper(const FSkeletalMeshAccessorHelper&) = delete;
-	FSkeletalMeshAccessorHelper(FSkeletalMeshAccessorHelper&&) = delete;
-	FSkeletalMeshAccessorHelper operator=(const FSkeletalMeshAccessorHelper&) = delete;
-	FSkeletalMeshAccessorHelper operator=(FSkeletalMeshAccessorHelper&&) = delete;
+	UE_NONCOPYABLE(FSkeletalMeshAccessorHelper);
 
 	template<typename FilterMode, typename AreaWeightingMode>
 	inline void Init(const FNDISkeletalMesh_InstanceData* InstData)
 	{
-		Comp = Cast<USkeletalMeshComponent>(InstData->SceneComponent.Get());
-		Mesh = InstData->SkeletalMesh.Get();
+		Comp = Cast<USkeletalMeshComponent>(InstData->WeakSceneComponent.Get());
+		Mesh = Cast<USkeletalMesh>(InstData->WeakSkinnedMesh.Get());
 		LODData = InstData->CachedLODData;
 		SkinWeightBuffer = InstData->GetSkinWeights();
 		IndexBuffer = LODData ? LODData->MultiSizeIndexContainer.GetIndexBuffer() : nullptr;
@@ -547,48 +542,51 @@ struct TAreaWeightingModeBinder
 		bool bAreaWeighting = false;
 		if (InstData->bAllowCPUMeshDataAccess)
 		{
-			if (InstData->SamplingRegionIndices.Num() > 1)
+			if (const USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(InstData->WeakSkinnedMesh.Get()))
 			{
-				if (InstData->SamplingRegionAreaWeightedSampler.IsValid())
+				if (InstData->SamplingRegionIndices.Num() > 1)
 				{
-					bAreaWeighting = true;
-
-					// check that all the regions have sampling data
-					const FSkeletalMeshSamplingInfo& SamplingInfo = InstData->SkeletalMesh->GetSamplingInfo();
-
-					for (int32 RegionIndex : InstData->SamplingRegionIndices)
+					if (InstData->SamplingRegionAreaWeightedSampler.IsValid())
 					{
-						const FSkeletalMeshSamplingRegion& Region = SamplingInfo.GetRegion(RegionIndex);
-						const FSkeletalMeshSamplingRegionBuiltData& RegionBuiltData = SamplingInfo.GetRegionBuiltData(RegionIndex);
+						bAreaWeighting = true;
 
-						if (RegionBuiltData.AreaWeightedSampler.GetNumEntries() == 0)
+						// check that all the regions have sampling data
+						const FSkeletalMeshSamplingInfo& SamplingInfo = SkeletalMesh->GetSamplingInfo();
+
+						for (int32 RegionIndex : InstData->SamplingRegionIndices)
 						{
-							bAreaWeighting = false;
+							const FSkeletalMeshSamplingRegion& Region = SamplingInfo.GetRegion(RegionIndex);
+							const FSkeletalMeshSamplingRegionBuiltData& RegionBuiltData = SamplingInfo.GetRegionBuiltData(RegionIndex);
+
+							if (RegionBuiltData.AreaWeightedSampler.GetNumEntries() == 0)
+							{
+								bAreaWeighting = false;
+							}
 						}
 					}
 				}
-			}
-			else if (InstData->SamplingRegionIndices.Num() == 1)
-			{
-				const int32 RegionIndex = InstData->SamplingRegionIndices[0];
+				else if (InstData->SamplingRegionIndices.Num() == 1)
+				{
+					const int32 RegionIndex = InstData->SamplingRegionIndices[0];
 
-				const FSkeletalMeshSamplingInfo& SamplingInfo = InstData->SkeletalMesh->GetSamplingInfo();
-				const FSkeletalMeshSamplingRegion& Region = SamplingInfo.GetRegion(RegionIndex);
+					const FSkeletalMeshSamplingInfo& SamplingInfo = SkeletalMesh->GetSamplingInfo();
+					const FSkeletalMeshSamplingRegion& Region = SamplingInfo.GetRegion(RegionIndex);
 
-				bAreaWeighting = Region.bSupportUniformlyDistributedSampling
-					&& (SamplingInfo.GetRegionBuiltData(RegionIndex).AreaWeightedSampler.GetNumEntries() > 0);
-			}
-			else
-			{
-				const int32 LODIndex = InstData->GetLODIndex();
+					bAreaWeighting = Region.bSupportUniformlyDistributedSampling
+						&& (SamplingInfo.GetRegionBuiltData(RegionIndex).AreaWeightedSampler.GetNumEntries() > 0);
+				}
+				else
+				{
+					const int32 LODIndex = InstData->GetLODIndex();
 
-				const FSkeletalMeshSamplingInfo& SamplingInfo = InstData->SkeletalMesh->GetSamplingInfo();
-				const FSkeletalMeshSamplingBuiltData& SamplingBuildData = SamplingInfo.GetBuiltData();
+					const FSkeletalMeshSamplingInfo& SamplingInfo = SkeletalMesh->GetSamplingInfo();
+					const FSkeletalMeshSamplingBuiltData& SamplingBuildData = SamplingInfo.GetBuiltData();
 
-				bAreaWeighting =
-					SamplingBuildData.WholeMeshBuiltData.IsValidIndex(LODIndex) &&
-					(SamplingBuildData.WholeMeshBuiltData[LODIndex].AreaWeightedTriangleSampler.GetNumEntries() > 0) &&
-					InstData->SkeletalMesh->GetLODInfo(LODIndex)->bSupportUniformlyDistributedSampling;
+					bAreaWeighting =
+						SamplingBuildData.WholeMeshBuiltData.IsValidIndex(LODIndex) &&
+						(SamplingBuildData.WholeMeshBuiltData[LODIndex].AreaWeightedTriangleSampler.GetNumEntries() > 0) &&
+						SkeletalMesh->GetLODInfo(LODIndex)->bSupportUniformlyDistributedSampling;
+				}
 			}
 		}
 
@@ -666,7 +664,7 @@ struct TSkinningModeBinder
 	{
 		FNDISkeletalMesh_InstanceData* InstData = (FNDISkeletalMesh_InstanceData*)InstanceData;
 		UNiagaraDataInterfaceSkeletalMesh* MeshInterface = CastChecked<UNiagaraDataInterfaceSkeletalMesh>(Interface);
-		USkeletalMeshComponent* Component = Cast<USkeletalMeshComponent>(InstData->SceneComponent.Get());
+		USkeletalMeshComponent* Component = Cast<USkeletalMeshComponent>(InstData->WeakSceneComponent.Get());
 		if (MeshInterface->SkinningMode == ENDISkeletalMesh_SkinningMode::None || !Component) // Can't skin if we have no component.
 		{
 			NextBinder::template Bind<ParamTypes..., FSkinnedPositionAccessorHelper<TNDISkelMesh_SkinningModeNone>>(Interface, BindingInfo, InstanceData, OutFunc);

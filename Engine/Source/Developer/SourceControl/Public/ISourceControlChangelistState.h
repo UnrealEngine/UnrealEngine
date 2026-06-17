@@ -19,7 +19,7 @@ public:
 	/**
 	 * Virtual destructor
 	 */
-	virtual ~ISourceControlChangelistState() {}
+	virtual ~ISourceControlChangelistState() = default;
 
 	/**
 	 * Get the name of the icon graphic we should use to display the state in a UI.

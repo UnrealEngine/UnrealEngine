@@ -2,6 +2,7 @@
 
 #include "SRewindDebugger.h"
 #include "ActorPickerMode.h"
+#include "Common/ProviderLock.h"
 #include "Editor.h"
 #include "Editor/EditorEngine.h"
 #include "Framework/Application/SlateApplication.h"
@@ -14,15 +15,19 @@
 #include "Modules/ModuleManager.h"
 #include "ObjectTrace.h"
 #include "RewindDebuggerCommands.h"
+#include "RewindDebuggerEngineEditorBridge.h"
 #include "RewindDebuggerModule.h"
+#include "RewindDebuggerRuntime/RewindDebuggerRuntime.h"
 #include "RewindDebuggerSettings.h"
 #include "RewindDebuggerStyle.h"
-#include "SceneOutlinerModule.h"
 #include "Selection.h"
 #include "SSimpleTimeSlider.h"
+#include "StatusBarSubsystem.h"
+#include "StructUtils/InstancedStruct.h"
 #include "Styling/SlateIconFinder.h"
 #include "ToolMenu.h"
 #include "ToolMenus.h"
+#include "Widgets/SConnectionStatusBar.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SComboButton.h"
@@ -37,6 +42,18 @@ SRewindDebugger::SRewindDebugger()
 	, Commands(FRewindDebuggerCommands::Get())
 	, Settings(URewindDebuggerSettings::Get())
 {
+}
+
+SRewindDebugger::~SRewindDebugger()
+{
+#if WITH_TRACE_BASED_DEBUGGERS
+	// Sessions discovery no longer needed after closing the main debugger window
+	using namespace UE::RewindDebugger;
+	if (TSharedPtr<UE::TraceBasedDebuggers::FRemoteSessionsManager> RemoteSessionManager = FRewindDebuggerEngineEditorBridge::Get().GetSessionsManager())
+	{
+		RemoteSessionManager->StopSessionDiscovery(DebuggerGuid);
+	}
+#endif // WITH_TRACE_BASED_DEBUGGERS
 }
 
 void SRewindDebugger::TrackCursor(const bool bReverse)
@@ -80,6 +97,13 @@ void SRewindDebugger::TrackCursor(const bool bReverse)
 	SetViewRange(CurrentViewRange);
 }
 
+void SRewindDebugger::CenterView(const double Time)
+{
+	const double ViewSize = ViewRange.GetUpperBoundValue() - ViewRange.GetLowerBoundValue();
+	const double HalfViewSize = ViewSize * 0.5;
+	SetViewRange(TRange<double>(Time - HalfViewSize, Time + HalfViewSize));
+}
+
 void SRewindDebugger::SetViewRange(TRange<double> NewRange)
 {
 	ViewRange = NewRange;
@@ -106,7 +130,6 @@ bool SRewindDebugger::ShouldHideTrackType(const FName& TrackType) const
 	return Settings.HiddenTrackTypes.Contains(TrackType);
 }
 
-
 void SRewindDebugger::ToggleDisplayEmptyTracks()
 {
 	Settings.bShowEmptyObjectTracks = !Settings.bShowEmptyObjectTracks;
@@ -116,6 +139,28 @@ void SRewindDebugger::ToggleDisplayEmptyTracks()
 bool SRewindDebugger::ShouldDisplayEmptyTracks() const
 {
 	return Settings.bShowEmptyObjectTracks;
+}
+
+void SRewindDebugger::SortObjectsByName()
+{
+	Settings.ObjectTrackSortMode = ERewindDebuggerObjectSortMode::Name;
+	ForceRefreshTracks.ExecuteIfBound();
+}
+
+bool SRewindDebugger::ShouldSortObjectsByName() const
+{
+	return Settings.ObjectTrackSortMode == ERewindDebuggerObjectSortMode::Name;
+}
+
+void SRewindDebugger::SortObjectsByTime()
+{
+	Settings.ObjectTrackSortMode = ERewindDebuggerObjectSortMode::Time;
+	ForceRefreshTracks.ExecuteIfBound();
+}
+
+bool SRewindDebugger::ShouldSortObjectsByTime() const
+{
+	return Settings.ObjectTrackSortMode == ERewindDebuggerObjectSortMode::Time;
 }
 
 FReply SRewindDebugger::OnPreviewKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
@@ -195,38 +240,82 @@ TSharedRef<SWidget> SRewindDebugger::MakeObjectSelectionMenu()
 	{
 		if (const TraceServices::IAnalysisSession* Session = RewindDebugger->GetAnalysisSession())
 		{
-			TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session);
 			const IGameplayProvider* GameplayProvider = Session->ReadProvider<IGameplayProvider>("GameplayProvider");
-
-			const FClassInfo* LevelClassInfo = GameplayProvider->FindClassInfo(*ULevel::StaticClass()->GetPathName());
-			const FClassInfo* WorldClassInfo = GameplayProvider->FindClassInfo(*UWorld::StaticClass()->GetPathName());
-
-			// Accept any child of the World or Level
-			GameplayProvider->EnumerateObjects([this, &MenuBuilder, GameplayProvider, LevelClassInfo, WorldClassInfo](const FObjectInfo& ObjectInfo)
+			if (GameplayProvider)
+			{
+				// Gather allowed type names from settings outside the provider lock
+				TArray<FString> AllowedTypeNames;
+	
+				const URewindDebuggerProjectSettings* ProjectSettings = GetDefault<URewindDebuggerProjectSettings>();
+				Algo::Transform(ProjectSettings->SelectorAllowedTypes, AllowedTypeNames, [](const FSoftClassPath& Path) { return Path.ToString(); });
+				Algo::Transform(ProjectSettings->SelectorAllowedStructTypes, AllowedTypeNames, [](const FInstancedStruct& Type) { return GetPathNameSafe(Type.GetScriptStruct()); });
+	
+				const URewindDebuggerSettings* UserSettings = GetDefault<URewindDebuggerSettings>();
+				Algo::Transform(UserSettings->SelectorAllowedTypes, AllowedTypeNames, [](const FSoftClassPath& Path) { return Path.ToString(); });
+				Algo::Transform(UserSettings->SelectorAllowedStructTypes, AllowedTypeNames, [](const FInstancedStruct& Type) { return GetPathNameSafe(Type.GetScriptStruct()); });
+	
+				// Cache object data from provider under a tight lock scope
+				struct FCachedObjectEntry
 				{
-					const RewindDebugger::FObjectId& OuterIdentifier = ObjectInfo.GetOuterId();
-					if (!OuterIdentifier.IsSet())
+					FString Name;
+					FSlateIcon Icon;
+				};
+				TArray<FCachedObjectEntry> CachedObjects;
+	
+				{
+					TraceServices::FProviderReadScopeLock ProviderReadScope(*GameplayProvider);
+	
+					TArray<const uint64> AllowedTypeIds;
+					AllowedTypeIds.Reserve(AllowedTypeNames.Num());
+					for (const FString& AllowedTypeName : AllowedTypeNames)
 					{
-						return;
+						if (const FClassInfo* ClassInfo = GameplayProvider->FindClassInfo(*AllowedTypeName))
+						{
+							AllowedTypeIds.AddUnique(ClassInfo->Id);
+						}
 					}
 	
-					const FObjectInfo& OuterInfo = GameplayProvider->GetObjectInfo(OuterIdentifier);
-					if (LevelClassInfo == nullptr
-						|| WorldClassInfo == nullptr
-						|| OuterInfo.ClassId == LevelClassInfo->Id
-						|| OuterInfo.ClassId == WorldClassInfo->Id)
-					{
-						const FString Name = ObjectInfo.Name;
-						const FText SelectedLabel = FText::FromString(Name);
-						const FSlateIcon Icon = GameplayProvider->FindIconForClass(ObjectInfo.ClassId);
-
-						MenuBuilder.AddMenuEntry(SelectedLabel, FText(), Icon, FExecuteAction::CreateLambda([this, Name]()
+					auto IsClassOrChildOfAllowed = [&AllowedTypeIds, GameplayProvider](const uint64 ClassId)
+						{
+							if (AllowedTypeIds.Num() > 0)
 							{
-								FSlateApplication::Get().DismissAllMenus();
-								DebuggedObjectName.Set(Name);
-							}));
-					}
-				});
+								for (const uint64 AllowedTypeId : AllowedTypeIds)
+								{
+									if (GameplayProvider->IsSubClassOf(ClassId, AllowedTypeId))
+									{
+										return true;
+									}
+								}
+								return false;
+							}
+	
+							// Allow everything if allowed class list is not used
+							return true;
+						};
+	
+					GameplayProvider->EnumerateObjects([&CachedObjects, GameplayProvider, &IsClassOrChildOfAllowed](const FObjectInfo& ObjectInfo)
+						{
+							if (!IsClassOrChildOfAllowed(ObjectInfo.ClassId))
+							{
+								return;
+							}
+	
+							CachedObjects.Add({ ObjectInfo.Name, GameplayProvider->FindIconForClass(ObjectInfo.ClassId) });
+						});
+				}
+	
+				// Build menu entries outside the lock
+				for (const FCachedObjectEntry& Entry : CachedObjects)
+				{
+					const FText SelectedLabel = FText::FromString(Entry.Name);
+	
+					MenuBuilder.AddMenuEntry(SelectedLabel, FText(), Entry.Icon, FExecuteAction::CreateLambda([this, Name = Entry.Name]()
+						{
+							FSlateApplication::Get().DismissAllMenus();
+							DebuggedObjectName.Set(Name);
+						}));
+				}
+			}
 		}
 		else
 		{
@@ -244,6 +333,7 @@ TSharedRef<SWidget> SRewindDebugger::MakeObjectSelectionMenu()
 
 void SRewindDebugger::Construct(const FArguments& InArgs, TSharedRef<FUICommandList> InCommandList, const TSharedRef<SDockTab>& ConstructUnderMajorTab, const TSharedPtr<SWindow>& ConstructUnderWindow)
 {
+	ForceRefreshTracks = InArgs._ForceRefreshTracks;
 	OnScrubPositionChanged = InArgs._OnScrubPositionChanged;
 	OnViewRangeChanged = InArgs._OnViewRangeChanged;
 	OnTrackSelectionChanged = InArgs._OnTrackSelectionChanged;
@@ -317,10 +407,7 @@ void SRewindDebugger::Construct(const FArguments& InArgs, TSharedRef<FUICommandL
 		.OnScrubPositionChanged_Lambda(
 			[this](double NewScrubTime, bool bIsScrubbing)
 			{
-				if (bIsScrubbing)
-				{
-					OnScrubPositionChanged.ExecuteIfBound(NewScrubTime, bIsScrubbing);
-				}
+				OnScrubPositionChanged.ExecuteIfBound(NewScrubTime, bIsScrubbing);
 			})
 		.OnSelectionChanged_Lambda(
 			[this](TSharedPtr<RewindDebugger::FRewindDebuggerTrack> SelectedItem, ESelectInfo::Type SelectInfo)
@@ -334,35 +421,70 @@ void SRewindDebugger::Construct(const FArguments& InArgs, TSharedRef<FUICommandL
 				}
 			});
 
+	TSharedPtr<SWidget> StatusBarWidget = SNullWidget::NullWidget;
 
-	const TSharedRef<SWidget> ToolBar = UToolMenus::Get()->GenerateWidget("RewindDebugger.ToolBar", ToolMenuContext);
+#if WITH_TRACE_BASED_DEBUGGERS
+	using namespace UE::RewindDebugger;
+	using namespace UE::TraceBasedDebuggers;
+	if (const TSharedPtr<FRemoteSessionsManager> RemoteSessionManager = FRewindDebuggerEngineEditorBridge::Get().GetSessionsManager())
+	{
+		// Start remote sessions discovery
+		RemoteSessionManager->StartSessionDiscovery(DebuggerGuid);
+
+		// Add status bar for connection statistics updates
+		if (UStatusBarSubsystem* StatusBarSubsystem = GEditor ? GEditor->GetEditorSubsystem<UStatusBarSubsystem>() : nullptr)
+		{
+			using namespace UE::Editor::Toolbars;
+			constexpr ECreateStatusBarOptions StatusBarOptions =
+				ECreateStatusBarOptions::HideContentBrowser
+				| ECreateStatusBarOptions::HideOutputLog
+				| ECreateStatusBarOptions::HideSourceControl;
+
+			StatusBarWidget = StatusBarSubsystem->MakeStatusBarWidget(FRewindDebuggerModule::MainStatusBarName, ConstructUnderMajorTab, StatusBarOptions);
+
+			const FName StatusBarToolbarID = FName(FRewindDebuggerModule::MainStatusBarName.ToString() + TEXT(".Toolbar"));
+			if (UToolMenu* StatusToolBarMenu = UToolMenus::Get()->ExtendMenu(StatusBarToolbarID))
+			{
+				FToolMenuSection& ConnectionStatusSection = StatusToolBarMenu->AddSection("ConnectionStatus");
+
+				constexpr bool bNoIndent = true;
+				constexpr bool bSearchable = false;
+				ConnectionStatusSection.AddEntry(FToolMenuEntry::InitWidget("ConnectionStatusBar"
+					, SNew(SConnectionStatusBar, UE::RewindDebugger::DebuggerGuid, RemoteSessionManager.ToSharedRef())
+					, FText::GetEmpty()
+					, bNoIndent
+					, bSearchable));
+			}
+		}
+	}
+#endif // WITH_TRACE_BASED_DEBUGGERS
+
+	const TSharedRef<SWidget> ToolBar = UToolMenus::Get()->GenerateWidget(FRewindDebuggerModule::MainToolBarName, ToolMenuContext);
+	const TSharedRef<SWidget> RightToolBar = UToolMenus::Get()->GenerateWidget(FRewindDebuggerModule::RightToolBarName, ToolMenuContext);
 
 	ChildSlot
+	[
+		SNew(SVerticalBox)
+		+ SVerticalBox::Slot().AutoHeight()
 		[
 			SNew(SVerticalBox)
-				+ SVerticalBox::Slot().AutoHeight()
+			+ SVerticalBox::Slot().MaxHeight(48)
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot()
+				.HAlign(HAlign_Left)
+				.AutoWidth()
 				[
-					SNew(SVerticalBox)
-						+ SVerticalBox::Slot().MaxHeight(48)
-						[
-							SNew(SHorizontalBox)
-								+ SHorizontalBox::Slot().AutoWidth()
-								[
-									SNew(SComboButton)
-										.ComboButtonStyle(FAppStyle::Get(), "SimpleComboButton")
-										.OnGetMenuContent(this, &SRewindDebugger::MakeMainMenu)
-										.ButtonContent()
-										[
-											SNew(SImage)
-												.Image(FAppStyle::Get().GetBrush("ClassIcon.CameraComponent"))
-										]
-								]
-								+ SHorizontalBox::Slot().FillWidth(1.0)
-								[
-									ToolBar
-								]
-						]
+					ToolBar
 				]
+				+ SHorizontalBox::Slot()
+				.HAlign(HAlign_Right)
+				.FillContentWidth(1.f)
+				[
+					RightToolBar
+				]
+			]
+		]
 				+ SVerticalBox::Slot().FillHeight(1.0)
 				[
 					SNew(SSplitter)
@@ -486,14 +608,19 @@ void SRewindDebugger::Construct(const FArguments& InArgs, TSharedRef<FUICommandL
 										[
 											ScrollBar.ToSharedRef()
 										]
-
 								]
 						]
+				]
+				+ SVerticalBox::Slot()
+				.Padding(0.0f, 2.0f, 0.0f, 0.0f)
+				.AutoHeight()
+				[
+					StatusBarWidget.ToSharedRef()
 				]
 		];
 }
 
-bool FilterTrack(TSharedPtr<RewindDebugger::FRewindDebuggerTrack>& Track, const FString& FilterString, bool bRemoveNoData, const TArray<FName>& FilteredTrackTypes, bool bParentFilterPassed = false)
+bool FilterTrack(const TSharedPtr<RewindDebugger::FRewindDebuggerTrack>& Track, const FString& FilterString, bool bRemoveNoData, const TArray<FName>& FilteredTrackTypes, bool bParentFilterPassed = false)
 {
 	using namespace RewindDebugger;
 	if (FilteredTrackTypes.Contains(Track->GetName()))
@@ -514,7 +641,7 @@ bool FilterTrack(TSharedPtr<RewindDebugger::FRewindDebuggerTrack>& Track, const 
 	const bool bThisFilterPassed = (!bStringFilterEmpty && bStringFilterPassed);
 
 	bool bAnyChildVisible = false;
-	Track->IterateSubTracks([&bAnyChildVisible, bThisFilterPassed, FilterString, bRemoveNoData, FilteredTrackTypes](TSharedPtr<FRewindDebuggerTrack> ChildTrack)
+	Track->IterateSubTracks([&bAnyChildVisible, bThisFilterPassed, FilterString, bRemoveNoData, FilteredTrackTypes](const TSharedPtr<FRewindDebuggerTrack>& ChildTrack)
 		{
 			const bool bChildIsVisible = FilterTrack(ChildTrack, FilterString, bRemoveNoData, FilteredTrackTypes, bThisFilterPassed);
 			bAnyChildVisible |= bChildIsVisible;
@@ -547,10 +674,6 @@ void SRewindDebugger::RefreshTracks()
 	TimelinesView->Refresh();
 }
 
-TSharedRef<SWidget> SRewindDebugger::MakeMainMenu()
-{
-	return UToolMenus::Get()->GenerateWidget(FRewindDebuggerModule::MainMenuName, FToolMenuContext());
-}
 
 TSharedRef<SWidget> SRewindDebugger::MakeFilterMenu()
 {
@@ -588,6 +711,31 @@ TSharedRef<SWidget> SRewindDebugger::MakeFilterMenu()
 		NAME_None,
 		EUserInterfaceActionType::ToggleButton
 	);
+
+	Builder.AddSeparator();
+	
+	Builder.AddMenuEntry(
+		LOCTEXT("Sort Objects By Name", "Sort Objects By Name"),
+		LOCTEXT("Sort Objects By Name Tooltip", "Object Tracks will be sorted alphabetically"),
+		FSlateIcon(),
+		FUIAction(
+			FExecuteAction::CreateRaw(this, &SRewindDebugger::SortObjectsByName),
+			FCanExecuteAction(),
+			FIsActionChecked::CreateRaw(this, &SRewindDebugger::ShouldSortObjectsByName)),
+		NAME_None,
+		EUserInterfaceActionType::ToggleButton
+	);
+		Builder.AddMenuEntry(
+    		LOCTEXT("Sort Objects By Id", "Sort Objects By Time"),
+    		LOCTEXT("Sort Objects By Id Tooltip", "Object Tracks will be sorted by Id, making older objects display first"),
+    		FSlateIcon(),
+    		FUIAction(
+    			FExecuteAction::CreateRaw(this, &SRewindDebugger::SortObjectsByTime),
+    			FCanExecuteAction(),
+    			FIsActionChecked::CreateRaw(this, &SRewindDebugger::ShouldSortObjectsByTime)),
+    		NAME_None,
+    		EUserInterfaceActionType::ToggleButton
+    	);
 
 	return Builder.MakeWidget();
 }

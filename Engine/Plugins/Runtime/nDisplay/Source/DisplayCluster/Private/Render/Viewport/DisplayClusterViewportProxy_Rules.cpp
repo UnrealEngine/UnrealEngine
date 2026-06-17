@@ -334,6 +334,7 @@ uint8 FDisplayClusterViewportProxy::GetPriority_RenderThread() const
 	case EDisplayClusterViewportTileType::Source:
 		OutOrder += (uint8)EDisplayClusterViewportProxyPriority::TileSource;
 		break;
+
 	case EDisplayClusterViewportTileType::Tile:
 	case EDisplayClusterViewportTileType::UnusedTile:
 		OutOrder += (uint8)EDisplayClusterViewportProxyPriority::Tile;
@@ -345,6 +346,13 @@ uint8 FDisplayClusterViewportProxy::GetPriority_RenderThread() const
 
 	default:
 		break;
+	}
+
+	// Internal tile viewports must be processed first.
+	// Additional rules does not apply to them.
+	if (RenderSettings.TileSettings.IsInternalViewport())
+	{
+		return OutOrder;
 	}
 
 	if (RenderSettings.IsViewportHasParent())

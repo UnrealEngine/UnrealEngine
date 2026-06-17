@@ -7,6 +7,7 @@
 #include "MediaSource.h"
 #include "MediaStream.h"
 #include "MediaStreamModule.h"
+#include "MediaStreamUtils.h"
 
 UClass* FMediaStreamMediaSourceHandler::GetClass()
 {
@@ -17,13 +18,13 @@ UMediaPlayer* FMediaStreamMediaSourceHandler::CreateOrUpdatePlayer(const FMediaS
 {
 	if (!InParams.MediaStream)
 	{
-		UE_LOG(LogMediaStream, Error, TEXT("Invalid Media Stream in FMediaStreamMediaSourceHandler::CreateOrUpdatePlayer"));
+		UE_LOGF(LogMediaStream, Error, "Invalid Media Stream in FMediaStreamMediaSourceHandler::CreateOrUpdatePlayer");
 		return nullptr;
 	}
 
 	if (!InParams.Source)
 	{
-		UE_LOG(LogMediaStream, Error, TEXT("Invalid Source Object in FMediaStreamMediaSourceHandler::CreateOrUpdatePlayer"));
+		UE_LOGF(LogMediaStream, Error, "Invalid Source Object in FMediaStreamMediaSourceHandler::CreateOrUpdatePlayer");
 		return nullptr;
 	}
 
@@ -31,7 +32,7 @@ UMediaPlayer* FMediaStreamMediaSourceHandler::CreateOrUpdatePlayer(const FMediaS
 
 	if (!MediaStreamPlayer)
 	{
-		UE_LOG(LogMediaStream, Error, TEXT("Invalid Media Stream Player in FMediaStreamMediaSourceHandler::CreateOrUpdatePlayer"));
+		UE_LOGF(LogMediaStream, Error, "Invalid Media Stream Player in FMediaStreamMediaSourceHandler::CreateOrUpdatePlayer");
 		return nullptr;
 	}
 
@@ -39,14 +40,20 @@ UMediaPlayer* FMediaStreamMediaSourceHandler::CreateOrUpdatePlayer(const FMediaS
 
 	if (!MediaSource)
 	{
-		UE_LOG(LogMediaStream, Error, TEXT("Invalid Media Source in FMediaStreamMediaSourceHandler::CreateOrUpdatePlayer"));
+		UE_LOGF(LogMediaStream, Error, "Invalid Media Source in FMediaStreamMediaSourceHandler::CreateOrUpdatePlayer");
 		return nullptr;
 	}
 
 	if (InParams.CurrentPlayer)
 	{
+		if (InParams.bCanOpenSource)
+		{
+			// Bind the media texture to the player up-front so it has a video sink for proper track init.
+			UE::MediaStream::Utils::BindMediaTextureToPlayer(InParams.MediaStream, InParams.CurrentPlayer);
+		}
+
 		const bool bIsValidPlayer = InParams.bCanOpenSource
-			? InParams.CurrentPlayer->OpenSource(MediaSource)
+			? InParams.CurrentPlayer->OpenSourceWithOptions(MediaSource, UE::MediaStream::Utils::MakePlayerOptions(InParams.MediaStream))
 			: InParams.CurrentPlayer->CanPlaySource(MediaSource);
 
 		if (bIsValidPlayer)
@@ -57,18 +64,20 @@ UMediaPlayer* FMediaStreamMediaSourceHandler::CreateOrUpdatePlayer(const FMediaS
 
 	if (!InParams.bCanOpenSource)
 	{
-		UE_LOG(LogMediaStream, Error, TEXT("Cannot create new player at the moment in FMediaStreamMediaSourceHandler::CreateOrUpdatePlayer"));
+		UE_LOGF(LogMediaStream, Error, "Cannot create new player at the moment in FMediaStreamMediaSourceHandler::CreateOrUpdatePlayer");
 		return nullptr;
 	}
 
 	UMediaPlayer* MediaPlayer = NewObject<UMediaPlayer>(InParams.MediaStream, NAME_None, RF_Transactional);
-	const FMediaPlayerOptions Options = MediaStreamPlayer->GetPlayerConfig().CreateOptions(MediaStreamPlayer->GetRequestedSeekTime());
 
 	if (!IsRunningCommandlet())
 	{
-		if (!MediaPlayer->OpenSourceWithOptions(MediaSource, Options))
+		// Bind the media texture to the player up-front so it has a video sink for proper track init.
+		UE::MediaStream::Utils::BindMediaTextureToPlayer(InParams.MediaStream, MediaPlayer);
+
+		if (!MediaPlayer->OpenSourceWithOptions(MediaSource, UE::MediaStream::Utils::MakePlayerOptions(InParams.MediaStream)))
 		{
-			UE_LOG(LogMediaStream, Error, TEXT("Unable to create player for Media Source in FMediaStreamMediaSourceHandler::CreateOrUpdatePlayer"));
+			UE_LOGF(LogMediaStream, Error, "Unable to create player for Media Source in FMediaStreamMediaSourceHandler::CreateOrUpdatePlayer");
 			return nullptr;
 		}
 	}

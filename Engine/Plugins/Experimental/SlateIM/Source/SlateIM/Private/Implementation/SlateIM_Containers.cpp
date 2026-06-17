@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SlateIM.h"
 
@@ -15,6 +15,30 @@
 
 namespace SlateIM
 {
+	void BeginContainer()
+	{
+		TSharedPtr<SImCompoundWidget> ContainerWidget;
+
+		// Note widget scope must fall out of scope before we push container or else we are pushing this new container into itself instead of into its parent
+		{
+			FWidgetScope<SImCompoundWidget> Scope;
+			ContainerWidget = Scope.GetWidget();
+
+			if (!ContainerWidget)
+			{
+				ContainerWidget = SNew(SImCompoundWidget);
+				Scope.UpdateWidget(ContainerWidget);
+			}
+		}
+
+		FSlateIMManager::Get().PushContainer(FContainerNode(ContainerWidget));
+	}
+
+	void EndContainer()
+	{
+		FSlateIMManager::Get().PopContainer<SImCompoundWidget>();
+	}
+
 	void BeginStack(EOrientation Orientation)
 	{
 		TSharedPtr<SImStackBox> ContainerWidget;
@@ -70,8 +94,13 @@ namespace SlateIM
 		FSlateIMManager::Get().PopContainer<SImWrapBox>();
 	}
 
-	void BeginHorizontalStack()
+	void BeginHorizontalStack(bool bMaximizeContent)
 	{
+		if (bMaximizeContent)
+		{
+			SlateIM::Maximize();
+		}
+
 		BeginStack(Orient_Horizontal);
 	}
 
@@ -80,8 +109,13 @@ namespace SlateIM
 		EndStack();
 	}
 
-	void BeginVerticalStack()
+	void BeginVerticalStack(bool bMaximizeContent)
 	{
+		if (bMaximizeContent)
+		{
+			SlateIM::Maximize();
+		}
+
 		BeginStack(Orient_Vertical);
 	}
 
@@ -90,8 +124,13 @@ namespace SlateIM
 		EndStack();
 	}
 
-	void BeginHorizontalWrap()
+	void BeginHorizontalWrap(bool bMaximizeContent)
 	{
+		if (bMaximizeContent)
+		{
+			SlateIM::Maximize();
+		}
+
 		BeginWrap(Orient_Horizontal);
 	}
 
@@ -100,8 +139,13 @@ namespace SlateIM
 		EndWrap();
 	}
 
-	void BeginVerticalWrap()
+	void BeginVerticalWrap(bool bMaximizeContent)
 	{
+		if (bMaximizeContent)
+		{
+			SlateIM::Maximize();
+		}
+
 		BeginWrap(Orient_Vertical);
 	}
 
@@ -112,11 +156,16 @@ namespace SlateIM
 
 	void BeginBorder(const FSlateBrush* BackgroundImage, EOrientation Orientation, bool bAbsorbMouse, FMargin ContentPadding)
 	{
+		BeginBorder(BackgroundImage, {.Orientation = Orientation, .bAbsorbMouse = bAbsorbMouse, .ContentPadding = ContentPadding});
+	}
+
+	void BeginBorder(const FSlateBrush* BackgroundImage, const FBorderParams& Params)
+	{
 		TSharedPtr<SImCompoundWidget> ContainerWidget;
 
 		// Note widget scope must fall out of scope before we push container or else we are pushing this new container into itself instead of into its parent
 		{
-			FWidgetScope<SImCompoundWidget> Scope(ContentPadding, HAlign_Fill, VAlign_Fill, false);
+			FWidgetScope<SImCompoundWidget> Scope(Params.ContentPadding, HAlign_Fill, VAlign_Fill, false);
 			ContainerWidget = Scope.GetWidget();
 
 			if (!ContainerWidget)
@@ -128,9 +177,9 @@ namespace SlateIM
 
 
 			ContainerWidget->SetBackgroundImage(BackgroundImage);
-			ContainerWidget->SetContentPadding(ContentPadding);
-			ContainerWidget->SetAbsorbMouse(bAbsorbMouse);
-			ContainerWidget->SetOrientation(Orientation);
+			ContainerWidget->SetContentPadding(Params.ContentPadding);
+			ContainerWidget->SetAbsorbMouse(Params.bAbsorbMouse);
+			ContainerWidget->SetOrientation(Params.Orientation);
 		}
 
 		FSlateIMManager::Get().PushContainer(FContainerNode(ContainerWidget));
@@ -138,7 +187,12 @@ namespace SlateIM
 
 	void BeginBorder(const FName BorderStyleName, EOrientation Orientation, bool bAbsorbMouse, FMargin ContentPadding)
 	{
-		BeginBorder(FAppStyle::GetBrush(BorderStyleName), Orientation, bAbsorbMouse, ContentPadding);
+		BeginBorder(FAppStyle::GetBrush(BorderStyleName), {.Orientation = Orientation, .bAbsorbMouse = bAbsorbMouse, .ContentPadding = ContentPadding});
+	}
+
+	void BeginBorder(const FName BorderStyleName, const FBorderParams& Params)
+	{
+		BeginBorder(FAppStyle::GetBrush(BorderStyleName), Params);
 	}
 
 	void EndBorder()
@@ -147,6 +201,11 @@ namespace SlateIM
 	}
 
 	bool BeginScrollBox(EOrientation Orientation)
+	{
+		return BeginScrollBox({.Orientation = Orientation});
+	}
+
+	bool BeginScrollBox(const FScrollBoxParams& Params)
 	{
 		TSharedPtr<SImScrollBox> ContainerWidget;
 
@@ -159,7 +218,7 @@ namespace SlateIM
 			{
 				ContainerWidget =
 					SNew(SImScrollBox)
-					.Orientation(Orientation)
+					.Orientation(Params.Orientation)
 					.OnUserScrolled_Lambda([ActivationData = Scope.GetOrCreateActivationMetadata().ToWeakPtr()](float Offset)
 					{
 						FSlateIMManager::Get().ActivateWidget(ActivationData.Pin());
@@ -183,12 +242,22 @@ namespace SlateIM
 		FSlateIMManager::Get().PopContainer<SImScrollBox>();
 	}
 
+	void BeginPopUp(const FName BorderStyleName, const FPopUpParams& Params)
+	{
+		BeginPopUp(FAppStyle::GetBrush(BorderStyleName), Params);
+	}
+
 	void BeginPopUp(const FName BorderStyleName, EOrientation Orientation, bool bAbsorbMouse, FMargin ContentPadding)
 	{
-		BeginPopUp(FAppStyle::GetBrush(BorderStyleName), Orientation, bAbsorbMouse, ContentPadding);
+		BeginPopUp(FAppStyle::GetBrush(BorderStyleName), {.Orientation = Orientation, .bAbsorbMouse = bAbsorbMouse, .ContentPadding = ContentPadding});
 	}
 
 	void BeginPopUp(const FSlateBrush* BorderBrush, EOrientation Orientation, bool bAbsorbMouse, FMargin ContentPadding)
+	{
+		BeginPopUp(BorderBrush, {.Orientation = Orientation, .bAbsorbMouse = bAbsorbMouse, .ContentPadding = ContentPadding});
+	}
+
+	void BeginPopUp(const FSlateBrush* BorderBrush, const FPopUpParams& Params)
 	{
 		TSharedPtr<SImPopUp> ContainerWidget;
 		{
@@ -212,7 +281,7 @@ namespace SlateIM
 		}
 
 		FSlateIMManager::Get().PushContainer(FContainerNode(ContainerWidget));
-		SlateIM::BeginBorder(BorderBrush, Orientation, bAbsorbMouse, ContentPadding);
+		SlateIM::BeginBorder(BorderBrush, Params.Orientation, Params.bAbsorbMouse, Params.ContentPadding);
 	}
 
 	void EndPopUp()
@@ -223,11 +292,22 @@ namespace SlateIM
 
 	void BeginTableRow()
 	{
-		// If we're in a row, we're adding a child row, otherwise it's a top-level row in the table
-		TSharedPtr<SImTableView> Table = FSlateIMManager::Get().GetCurrentContainer<SImTableView>();
-		TSharedPtr<FSlateIMTableRow> ParentRow = !Table.IsValid() ? FSlateIMManager::Get().GetCurrentContainer<FSlateIMTableRow>() : nullptr;
-		if (ensureMsgf(Table || ParentRow, TEXT("Table Rows/Cells can only exist within Tables")))
+		// If we're in a row, we're adding a child row, otherwise it's a top-level row in the body
+		TSharedPtr<FSlateIMTableBody> Body = FSlateIMManager::Get().GetCurrentContainer<FSlateIMTableBody>();
+		TSharedPtr<FSlateIMTableRow> ParentRow = !Body.IsValid() ? FSlateIMManager::Get().GetCurrentContainer<FSlateIMTableRow>() : nullptr;
+		if (ensureMsgf(Body || ParentRow, TEXT("Table Rows/Cells can only exist within Table Bodies")))
 		{
+			TSharedPtr<SImTableView> Table;
+
+			if (Body)
+			{
+				Table = Body->GetOwningTable();
+			}
+			else if (ParentRow)
+			{
+				Table = ParentRow->GetOwningTable();
+			}
+
 			TSharedPtr<FSlateIMTableRow> TableRow;
 			// Note widget scope must fall out of scope before we push container or else we are pushing this new container into itself instead of into its parent
 			{
@@ -239,6 +319,24 @@ namespace SlateIM
 					TableRow = MakeShared<FSlateIMTableRow>();
 					Scope.UpdateWidget(TableRow);
 				}
+				else if (Table && !Table->IsSameColumnCount(TableRow.ToSharedRef()))
+				{
+					Scope.UpdateWidget(TableRow);
+				}
+
+				if (ParentRow)
+				{
+					TableRow->SetParent(ParentRow);
+				}
+				else
+				{
+					TableRow->SetParent(Body);
+				}
+
+				if (Table)
+				{
+					Table->OnRowAdded();
+				}
 			}
 
 			FSlateIMManager::Get().PushContainer(FContainerNode(TableRow));
@@ -249,8 +347,46 @@ namespace SlateIM
 	{
 		FSlateIMManager::Get().PopContainer<FSlateIMTableRow>();
 	}
-	
+
+	void BeginTableColumn(const FName& ColumnID)
+	{
+		if (TSharedPtr<FSlateIMTableHeader> Header = FSlateIMManager::Get().GetCurrentContainer<FSlateIMTableHeader>())
+		{
+			if (TSharedPtr<SImTableView> Table = Header->GetOwningTable())
+			{
+				constexpr bool bAutoSize = false;
+				const FSlateIMSlotData SlotData = FSlateIMManager::Get().GetCurrentAlignmentData(Defaults::Padding, HAlign_Fill, VAlign_Fill, bAutoSize
+					, Defaults::MinWidth, Defaults::MinHeight, Defaults::MaxWidth, Defaults::MaxHeight);
+
+				Table->AddColumn(ColumnID, FSlateIMManager::Get().GetCurrentRoot().CurrentToolTip, SlotData);
+
+				FSlateIMManager::Get().GetMutableCurrentRoot().CurrentToolTip.Empty();
+				FSlateIMManager::Get().ResetAlignmentData();
+
+				SlateIM::BeginHorizontalStack();
+			}
+			else
+			{
+				ensureAlwaysMsgf(Table, TEXT("Internal error: Table header has not been assigned its owning table."));
+			}
+		}
+		else
+		{
+			ensureAlwaysMsgf(Header, TEXT("Current container should be a table header - Is there a missing SlateIM::BeginTable() or SlateIM::BeginTableHeader() statement?"));
+		}
+	}
+
+	void EndTableColumn()
+	{
+		SlateIM::EndHorizontalStack();
+	}
+
 	void BeginTable(const FTableViewStyle* InStyle, const FTableRowStyle* InRowStyle)
+	{
+		BeginTable({ .Style = InStyle, .RowStyle = InRowStyle });
+	}
+	
+	void BeginTable(const FTableParams& Params)
 	{
 		TSharedPtr<SImTableView> ContainerWidget;
 
@@ -259,21 +395,21 @@ namespace SlateIM
 			FWidgetScope<SImTableView> Scope;
 			ContainerWidget = Scope.GetWidget();
 			
-			Scope.HashData(InStyle);
+			Scope.HashData(Params.Style);
 
 			if (!ContainerWidget)
 			{
 				ContainerWidget = SNew(SImTableView)
-					.TreeViewStyle(InStyle)
-					.SelectionMode(ESelectionMode::None);
+					.TreeViewStyle(Params.Style)
+					.SelectionMode(Params.SelectionMode);
 				Scope.UpdateWidget(ContainerWidget);
 			}
 			else if (Scope.IsDataHashDirty())
 			{
-				ContainerWidget->SetStyle(InStyle);
+				ContainerWidget->SetStyle(Params.Style);
 			}
 
-			ContainerWidget->SetTableRowStyle(InRowStyle);
+			ContainerWidget->SetTableRowStyle(Params.RowStyle);
 			ContainerWidget->BeginTableUpdates();
 		}
 
@@ -282,26 +418,70 @@ namespace SlateIM
 
 	void EndTable()
 	{
-		// If there's an open cell, close it
+		// If there's an open column or cell, close it
 		if (TSharedPtr<SImStackBox> Cell = FSlateIMManager::Get().GetCurrentContainer<SImStackBox>())
 		{
-			SlateIM::EndVerticalStack();
+			// Column
+			if (Cell->GetOrientation() == Orient_Horizontal)
+			{
+				EndTableColumn();
+
+				// Pop header
+				if (FSlateIMManager::Get().GetCurrentContainer<FSlateIMTableHeader>())
+				{
+					EndTableHeader();
+				}
+			}
+			// Cell
+			else if (Cell->GetOrientation() == Orient_Vertical)
+			{
+				SlateIM::EndVerticalStack();
+
+				// Pop row
+				while (FSlateIMManager::Get().GetCurrentContainer<FSlateIMTableRow>())
+				{
+					EndTableRow();
+				}
+
+				// Pop body
+				if (FSlateIMManager::Get().GetCurrentContainer<FSlateIMTableBody>())
+				{
+					EndTableBody();
+				}
+			}
+		}
+		// Pop header
+		else if (FSlateIMManager::Get().GetCurrentContainer<FSlateIMTableHeader>())
+		{
+			EndTableHeader();
+		}
+		// Pop row
+		else if (FSlateIMManager::Get().GetCurrentContainer<FSlateIMTableRow>())
+		{
+			while (FSlateIMManager::Get().GetCurrentContainer<FSlateIMTableRow>())
+			{
+				EndTableRow();
+			}
+
+			// Pop body
+			if (FSlateIMManager::Get().GetCurrentContainer<FSlateIMTableBody>())
+			{
+				EndTableBody();
+			}
+		}
+		// Pop body
+		else if (FSlateIMManager::Get().GetCurrentContainer<FSlateIMTableBody>())
+		{
+			EndTableBody();
+		}
+		else if (!FSlateIMManager::Get().GetCurrentContainer<SImTableView>())
+		{
+			ensureAlwaysMsgf(false, TEXT("Current container should be a row, body or a table - Is there a missing SlateIM::EndX() statement?"));
+			return;
 		}
 
-		TSharedPtr<FSlateIMTableRow> Row = FSlateIMManager::Get().GetCurrentContainer<FSlateIMTableRow>();
 		TSharedPtr<SImTableView> Table = FSlateIMManager::Get().GetCurrentContainer<SImTableView>();
-		ensureAlwaysMsgf((Row.IsValid() || Table.IsValid()), TEXT("Current container should be a row or a table - Is there a missing SlateIM::EndX() statement?"));
-		if (Row)
-		{
-			EndTableRow();
-		}
 
-		// If we just ended a Row, then we need to fetch the table
-		if (!Table.IsValid())
-		{
-			Table = FSlateIMManager::Get().GetCurrentContainer<SImTableView>();
-		}
-		
 		if (ensureAlwaysMsgf(Table, TEXT("Current container should be a table - Is there a missing SlateIM::EndX() statement?")))
 		{
 			FSlateIMManager::Get().PopContainer<SImTableView>();
@@ -309,19 +489,79 @@ namespace SlateIM
 		}
 	}
 
-	void AddTableColumn(const FStringView& ColumnLabel)
+	void BeginTableHeader()
 	{
 		if (TSharedPtr<SImTableView> Table = FSlateIMManager::Get().GetCurrentContainer<SImTableView>())
 		{
-			constexpr bool bAutoSize = false;
-			const FSlateIMSlotData SlotData = FSlateIMManager::Get().GetCurrentAlignmentData(Defaults::Padding, HAlign_Fill, VAlign_Fill, bAutoSize
-				, Defaults::MinWidth, Defaults::MinHeight, Defaults::MaxWidth, Defaults::MaxHeight);
-			
-			Table->AddColumn(ColumnLabel, FSlateIMManager::Get().GetCurrentRoot().CurrentToolTip, SlotData);
-			
-			FSlateIMManager::Get().GetMutableCurrentRoot().CurrentToolTip.Empty();
-			FSlateIMManager::Get().ResetAlignmentData();
+			FSlateIMManager::Get().PushContainer(FContainerNode(Table->GetHeader()));
 		}
+		else
+		{
+			ensureAlwaysMsgf(false, TEXT("Current container should be a table - Is there a missing SlateIM::BeginTable() statement?"));
+		}
+	}
+
+	void EndTableHeader()
+	{
+		// If there's an open column, close it
+		if (TSharedPtr<SImStackBox> Cell = FSlateIMManager::Get().GetCurrentContainer<SImStackBox>())
+		{
+			EndTableColumn();
+		}
+
+		FSlateIMManager::Get().PopContainer<FSlateIMTableHeader>();
+
+		if (TSharedPtr<SImTableView> Table = FSlateIMManager::Get().GetCurrentContainer<SImTableView>())
+		{
+			Table->EndColumnUpdates();
+		}
+	}
+
+	void NextTableColumn(const FName& ColumnID)
+	{
+		// If we haven't started the header, do so now.
+		if (TSharedPtr<SImTableView> Table = FSlateIMManager::Get().GetCurrentContainer<SImTableView>())
+		{
+			BeginTableHeader();
+		}
+		// If there's an open column, close it
+		else if (TSharedPtr<SImStackBox> Cell = FSlateIMManager::Get().GetCurrentContainer<SImStackBox>())
+		{
+			EndTableColumn();
+		}
+		else if (!FSlateIMManager::Get().GetCurrentContainer<FSlateIMTableHeader>())
+		{
+			ensureAlwaysMsgf(false, TEXT("Current container should be a table or a table header - Is there a missing SlateIM::BeginTable() or SlateIM::BeginTableHeader() statement?"));
+			return;
+		}
+
+		BeginTableColumn(ColumnID);
+	}
+
+	void AddTableColumn(const FName& ColumnID, const FStringView& Label)
+	{
+		AddTableColumn(ColumnID, {.Label = Label});
+	}
+
+	void AddTableColumn(const FName& ColumnID, const FTableColumnParams& Params)
+	{
+		FSlateIMAlignmentState AlignmentState = FSlateIMManager::Get().SaveAlignmentState();
+
+		// These values are used to size the column container and should not affect its contents.
+		AlignmentState.MinWidth.Reset();
+		AlignmentState.MaxWidth.Reset();
+		AlignmentState.MinHeight.Reset();
+		AlignmentState.MaxHeight.Reset();
+
+		NextTableColumn(ColumnID);
+
+		if (!Params.Label.IsEmpty())
+		{
+			FSlateIMManager::Get().RestoreAlignmentState(AlignmentState);
+			SlateIM::Text(Params.Label);
+		}
+
+		EndTableColumn();
 	}
 
 	void FixedTableColumnWidth(float Width)
@@ -337,20 +577,79 @@ namespace SlateIM
 		SlateIM::MinWidth(Width);
 	}
 
-	bool NextTableCell()
+	void BeginTableBody()
 	{
-		SCOPED_NAMED_EVENT_TEXT("SlateIM::NextTableCell", FColorList::Goldenrod);
+		// If there's an open column, close it
+		if (TSharedPtr<SImStackBox> Cell = FSlateIMManager::Get().GetCurrentContainer<SImStackBox>())
+		{
+			EndTableColumn();
+		}
 		
+		// If the header is open, end it
+		if (TSharedPtr<FSlateIMTableHeader> Header = FSlateIMManager::Get().GetCurrentContainer<FSlateIMTableHeader>())
+		{
+			EndTableHeader();
+		}
+
+		if (TSharedPtr<SImTableView> Table = FSlateIMManager::Get().GetCurrentContainer<SImTableView>())
+		{
+			FSlateIMManager::Get().PushContainer(FContainerNode(Table->GetBody()));
+			Table->BeginTableContent();
+		}
+		else
+		{
+			ensureAlwaysMsgf(false, TEXT("Current container should be a table - Is there a missing SlateIM::BeginTable() statement?"));
+		}
+	}
+
+	void EndTableBody()
+	{
 		// If there's an open cell, close it
 		if (TSharedPtr<SImStackBox> Cell = FSlateIMManager::Get().GetCurrentContainer<SImStackBox>())
 		{
 			SlateIM::EndVerticalStack();
 		}
 
+		// If there's an open row, end it
+		if (TSharedPtr<FSlateIMTableRow> Row = FSlateIMManager::Get().GetCurrentContainer<FSlateIMTableRow>())
+		{
+			EndTableRow();
+		}
+
+		FSlateIMManager::Get().PopContainer<FSlateIMTableBody>();
+	}
+
+	bool NextTableCell(bool* bOutRowSelected)
+	{
+		SCOPED_NAMED_EVENT_TEXT("SlateIM::NextTableCell", FColorList::Goldenrod);
+
+		// If there's an open column or cell, close it
+		if (TSharedPtr<SImStackBox> Cell = FSlateIMManager::Get().GetCurrentContainer<SImStackBox>())
+		{
+			if (Cell->GetOrientation() == Orient_Horizontal)
+			{
+				SlateIM::EndHorizontalStack();
+			}
+			else if (Cell->GetOrientation() == Orient_Vertical)
+			{ 
+				SlateIM::EndVerticalStack();
+			}
+		}
+
+		// If we haven't ended the header, do that now.
+		if (TSharedPtr<FSlateIMTableHeader> Header = FSlateIMManager::Get().GetCurrentContainer<FSlateIMTableHeader>())
+		{
+			EndTableHeader();
+		}
+		
 		// We haven't drawn any table cells yet, begin the first row
 		if (TSharedPtr<SImTableView> Table = FSlateIMManager::Get().GetCurrentContainer<SImTableView>())
 		{
-			Table->BeginTableContent();
+			BeginTableBody();
+			BeginTableRow();
+		}
+		else if (FSlateIMManager::Get().GetCurrentContainer<FSlateIMTableBody>())
+		{
 			BeginTableRow();
 		}
 
@@ -368,26 +667,38 @@ namespace SlateIM
 				Row = FSlateIMManager::Get().GetCurrentContainer<FSlateIMTableRow>();
 				ensure(Row);
 			}
-			
+
+			if (bOutRowSelected)
+			{
+				if (TSharedPtr<SImTableView> OwningTable = Row->GetOwningTable())
+				{
+					*bOutRowSelected = OwningTable->IsItemSelected(Row.ToSharedRef());
+				}
+			}			
 
 			// Default table cells to fill (NextHAlign might have been set by the user, so we check first) 
 			if (!FSlateIMManager::Get().NextHAlign.IsSet())
 			{
 				FSlateIMManager::Get().NextHAlign = HAlign_Fill;
 			}
+			
 			// Create a vertical stack to act as our cell widget
 			// TODO - Only automatically create a container when one is not created by the user
+
 			SlateIM::BeginVerticalStack();
+
+			return Row->AreTableRowContentsRequired();
 		}
 
-		return Row && Row->AreTableRowContentsRequired();
+		return false;
 	}
 
-	bool BeginTableRowChildren()
+	bool BeginTableRowChildren(uint32 ParentRowId, bool bDefaultExpanded)
 	{
-		// TODO - Let caller set default expansion state
-		// TODO - Save and restore expansion state
-		
+		return BeginTableRowChildren({.ParentRowId = ParentRowId, .bDefaultExpanded = bDefaultExpanded});
+	}
+	bool BeginTableRowChildren(const FTableRowChildrenParams& Params)
+	{
 		// If there's an open cell, close it
 		if (TSharedPtr<SImStackBox> Cell = FSlateIMManager::Get().GetCurrentContainer<SImStackBox>())
 		{
@@ -400,7 +711,47 @@ namespace SlateIM
 			return false;
 		}
 
+		ParentRow->SetRowId(Params.ParentRowId);
+
 		SlateIM::BeginTableRow();
+
+		if (Params.ParentRowId != 0)
+		{
+			if (TSharedPtr<SImTableView> OwningTable = ParentRow->GetOwningTable())
+			{
+				// If the default expanded state is true, we have a state because the default is unexpanded.
+				bool bHasExpansionState = Params.bDefaultExpanded;
+				bool bExpanded = Params.bDefaultExpanded;
+				TSharedPtr<ISlateIMContainer> GrandParent = ParentRow->GetParent();
+
+				if (GrandParent->IsA<FSlateIMTableBody>())
+				{
+					TSharedPtr<FSlateIMTableBody> GrandParentRow = StaticCastSharedPtr<FSlateIMTableBody>(GrandParent);
+					
+					if (GrandParentRow->HasSavedExpansionState(Params.ParentRowId))
+					{
+						bHasExpansionState = true;
+						bExpanded = GrandParentRow->GetSavedExpansionState(Params.ParentRowId, Params.bDefaultExpanded);
+					}
+				}
+				else
+				{
+					TSharedPtr<FSlateIMTableRow> GrandParentBody = StaticCastSharedPtr<FSlateIMTableRow>(GrandParent);
+
+					if (GrandParentBody->HasSavedExpansionState(Params.ParentRowId))
+					{
+						bHasExpansionState = true;
+						bExpanded = GrandParentBody->GetSavedExpansionState(Params.ParentRowId, Params.bDefaultExpanded);
+					}
+				}
+
+				if (bHasExpansionState)
+				{
+					OwningTable->SetItemExpansion(ParentRow.ToSharedRef(), bExpanded);
+					return bExpanded;
+				}
+			}
+		}
 
 		return ParentRow->IsExpanded();
 	}

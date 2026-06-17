@@ -201,14 +201,14 @@ namespace UE::MetaHuman::Authentication
 				EOS_Auth_CopyUserAuthTokenOptions CopyTokenOptions = { 0 };
 				CopyTokenOptions.ApiVersion = EOS_AUTH_COPYUSERAUTHTOKEN_API_LATEST;
 				if (EOS_Auth_CopyUserAuthToken(ClientState->AuthHandle, &CopyTokenOptions, ClientState->EpicAccountId, &UserAuthTokenPtr) == EOS_EResult::EOS_Success)
-				{					
+				{
 					FString UserAuthToken = UserAuthTokenPtr->AccessToken;
-					const FTCHARToUTF8 Utf8UserAuthToken(*UserAuthToken);
+					const auto Utf8UserAuthToken = StringCast<UTF8CHAR>(*UserAuthToken);
 					EOS_Auth_Token_Release(UserAuthTokenPtr);
 
 					EOS_Connect_Credentials Credentials = {};
 					Credentials.ApiVersion = EOS_CONNECT_CREDENTIALS_API_LATEST;
-					Credentials.Token = Utf8UserAuthToken.Get();
+					Credentials.Token = reinterpret_cast<const char*>(Utf8UserAuthToken.Get());
 					Credentials.Type = EOS_EExternalCredentialType::EOS_ECT_EPIC;
 					EOS_Connect_LoginOptions LoginOptions = {};
 					LoginOptions.ApiVersion = EOS_CONNECT_LOGIN_API_LATEST;
@@ -334,22 +334,23 @@ namespace UE::MetaHuman::Authentication
 		const FString Password = CVarMhCloudPassword.GetValueOnAnyThread();
 		const FString ExchangeCode = CVarMhCloudExchangeCode.GetValueOnAnyThread();
 
+		const auto Utf8UserEmail = StringCast<UTF8CHAR>(*UserEmail);
+		const auto Utf8Password = StringCast<UTF8CHAR>(*Password);
+		const auto Utf8ExchangeCode = StringCast<UTF8CHAR>(*ExchangeCode);
+
 		if (!UserEmail.IsEmpty() && !Password.IsEmpty())
 		{
 			UE_LOGFMT(LogMetaHumanAuth, Display, "Logging in user from set CVars");
 			Credentials.Type = EOS_ELoginCredentialType::EOS_LCT_Password;
-			const FTCHARToUTF8 Utf8UserEmail(*UserEmail);
-			Credentials.Id = Utf8UserEmail.Get();
-			const FTCHARToUTF8 Utf8Password(*Password);
-			Credentials.Token = Utf8Password.Get();
+			Credentials.Id = reinterpret_cast<const char*>(Utf8UserEmail.Get());
+			Credentials.Token = reinterpret_cast<const char*>(Utf8Password.Get());
 		}
 		else if (!ExchangeCode.IsEmpty())
 		{
 			UE_LOGFMT(LogMetaHumanAuth, Display, "Logging in user from exchange code");
 			Credentials.Type = EOS_ELoginCredentialType::EOS_LCT_ExchangeCode;
 			Credentials.Id = nullptr;
-			const FTCHARToUTF8 Utf8ExchangeCode(*ExchangeCode);
-			Credentials.Token = Utf8ExchangeCode.Get();
+			Credentials.Token = reinterpret_cast<const char*>(Utf8ExchangeCode.Get());
 		}
 		else
 		{
@@ -439,17 +440,17 @@ namespace UE::MetaHuman::Authentication
 			default:;
 			}
 
-			const FTCHARToUTF8 Utf8ProductId(*ProductId);
-			const FTCHARToUTF8 Utf8SandboxId(*SandboxId);
-			const FTCHARToUTF8 Utf8ClientId(*ClientId);
-			const FTCHARToUTF8 Utf8ClientSecret(*ClientSecret);
-			const FTCHARToUTF8 Utf8DeploymentId(*DeploymentId);
+			const auto Utf8ProductId = StringCast<UTF8CHAR>(*ProductId);
+			const auto Utf8SandboxId = StringCast<UTF8CHAR>(*SandboxId);
+			const auto Utf8ClientId = StringCast<UTF8CHAR>(*ClientId);
+			const auto Utf8ClientSecret = StringCast<UTF8CHAR>(*ClientSecret);
+			const auto Utf8DeploymentId = StringCast<UTF8CHAR>(*DeploymentId);
 
-			PlatformOptions.ClientCredentials.ClientId = Utf8ClientId.Get();
-			PlatformOptions.ClientCredentials.ClientSecret = Utf8ClientSecret.Get();
-			PlatformOptions.ProductId = Utf8ProductId.Get();
-			PlatformOptions.SandboxId = Utf8SandboxId.Get();
-			PlatformOptions.DeploymentId = Utf8DeploymentId.Get();
+			PlatformOptions.ClientCredentials.ClientId = reinterpret_cast<const char*>(Utf8ClientId.Get());
+			PlatformOptions.ClientCredentials.ClientSecret = reinterpret_cast<const char*>(Utf8ClientSecret.Get());
+			PlatformOptions.ProductId = reinterpret_cast<const char*>(Utf8ProductId.Get());
+			PlatformOptions.SandboxId = reinterpret_cast<const char*>(Utf8SandboxId.Get());
+			PlatformOptions.DeploymentId = reinterpret_cast<const char*>(Utf8DeploymentId.Get());
 			PlatformOptions.bIsServer = EOS_FALSE;
 			PlatformOptions.Flags = EOS_PF_DISABLE_OVERLAY;
 			PlatformOptions.TickBudgetInMilliseconds = 0;

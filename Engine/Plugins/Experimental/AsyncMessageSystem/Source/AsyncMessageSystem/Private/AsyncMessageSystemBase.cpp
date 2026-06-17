@@ -86,7 +86,7 @@ bool FAsyncMessageSystemBase::QueueMessageForBroadcast(
 	// We will require a default listen handler to be set on the message system before you can queue any messages
 	if (!DefaultBindingEndpoint.IsValid())
 	{
-		UE_LOG(LogAsyncMessageSystem, Error, TEXT("[%hs] Failed to queue message: There is no valid DefaultBindingEndpoint on this message system."), __func__);
+		UE_LOGF(LogAsyncMessageSystem, Error, "[%s] Failed to queue message: There is no valid DefaultBindingEndpoint on this message system.", __func__);
 		return false;
 	}
 	
@@ -112,7 +112,7 @@ void FAsyncMessageSystemBase::Startup()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FAsyncMessageSystemBase::Startup);
 	
-	UE_LOG(LogAsyncMessageSystem, Verbose, TEXT("[%hs] Message System Startup..."), __func__);
+	UE_LOGF(LogAsyncMessageSystem, Verbose, "[%s] Message System Startup...", __func__);
 	
 	checkf(bIsShuttingDown == false && DefaultBindingEndpoint.IsValid() == false, TEXT("Attempting to restart a message system is not supported."));
 
@@ -126,7 +126,7 @@ void FAsyncMessageSystemBase::Shutdown()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FAsyncMessageSystemBase::Shutdown);
 	
-	UE_LOG(LogAsyncMessageSystem, Verbose, TEXT("[%hs] Message System Shutdown..."), __func__);
+	UE_LOGF(LogAsyncMessageSystem, Verbose, "[%s] Message System Shutdown...", __func__);
 	
 	// Flag this message system as being shut down so that we don't
 	// attempt to queue any more messages or start any new tasks
@@ -162,7 +162,7 @@ bool FAsyncMessageSystemBase::BindListener_Impl(
 	// Do not allow the binding of new listeners during the shutdown of this message system
 	if (bIsShuttingDown)
 	{
-		UE_LOG(LogAsyncMessageSystem, Error, TEXT("[%hs] Attempting to bind an message listener to message '%s' during shutdown."),
+		UE_LOGF(LogAsyncMessageSystem, Error, "[%s] Attempting to bind an message listener to message '%ls' during shutdown.",
 			__func__, *MessageId.ToString());
 		
 		return false;
@@ -171,7 +171,7 @@ bool FAsyncMessageSystemBase::BindListener_Impl(
 	// Don't allow you to bind to an invalid message id
 	if (!MessageId.IsValid())
 	{
-		UE_LOG(LogAsyncMessageSystem, Error, TEXT("[%hs] Attempting to bind an message listener to invalid message name '%s'"),
+		UE_LOGF(LogAsyncMessageSystem, Error, "[%s] Attempting to bind an message listener to invalid message name '%ls'",
 			__func__, *MessageId.ToString());
 		
 		return false;
@@ -179,7 +179,7 @@ bool FAsyncMessageSystemBase::BindListener_Impl(
 
 	if (!HandleToBindTo.IsValid())
 	{
-		UE_LOG(LogAsyncMessageSystem, Error, TEXT("[%hs] Attempting to bind message '%s' to invalid handle '%s'"),
+		UE_LOGF(LogAsyncMessageSystem, Error, "[%s] Attempting to bind message '%ls' to invalid handle '%ls'",
 			__func__, *MessageId.ToString(), *HandleToBindTo.ToString());
 		
 		return false;
@@ -221,7 +221,7 @@ bool FAsyncMessageSystemBase::QueueMessageForBroadcast_Impl(
 	// Do not allow the queue of new listeners during the shutdown of this message system
 	if (bIsShuttingDown)
 	{
-		UE_LOG(LogAsyncMessageSystem, Error, TEXT("[%hs] Attempting to queue an message '%s' during shutdown. The message will not be queued"),
+		UE_LOGF(LogAsyncMessageSystem, Error, "[%s] Attempting to queue an message '%ls' during shutdown. The message will not be queued",
 			__func__, *MessageId.ToString());
 		
 		return false;
@@ -230,7 +230,7 @@ bool FAsyncMessageSystemBase::QueueMessageForBroadcast_Impl(
 	// Don't allow you to queue an invalid message id
 	if (!MessageId.IsValid())
 	{
-		UE_LOG(LogAsyncMessageSystem, Error, TEXT("[%hs] Attempting to queue an invalid message id  '%s', the message will not be queued"),
+		UE_LOGF(LogAsyncMessageSystem, Error, "[%s] Attempting to queue an invalid message id  '%ls', the message will not be queued",
 			__func__, *MessageId.ToString());
 		
 		return false;
@@ -271,7 +271,7 @@ bool FAsyncMessageSystemBase::QueueMessageForBroadcast_Impl(
 	// Queue this message to the parent message
 	NumQueuesAddedTo += MessageStore.EnqueueMessage(MoveTemp(NewMessage), OUT BoundTypes);
 	
-	UE_LOG(LogAsyncMessageSystem, Verbose, TEXT("[%hs] message '%s' was added to %u binding queues"), 
+	UE_LOGF(LogAsyncMessageSystem, Verbose, "[%s] message '%ls' was added to %u binding queues", 
 		__func__, *MessageId.ToString(), NumQueuesAddedTo);
 
 	// Let subclasses know that an message was just queued and for what binding options. This allows them to 
@@ -300,7 +300,7 @@ void FAsyncMessageSystemBase::ProcessMessageQueueForBinding_Impl(const FAsyncMes
 
 	if (bIsShuttingDown)
 	{
-		UE_LOG(LogAsyncMessageSystem, Error, TEXT("[%hs] Attempting to Process Message Queue during shutdown, exiting"), __func__);
+		UE_LOGF(LogAsyncMessageSystem, Error, "[%s] Attempting to Process Message Queue during shutdown, exiting", __func__);
 		return;
 	}
 	
@@ -373,7 +373,7 @@ void FAsyncMessageSystemBase::ProcessMessageQueueForBinding_Impl(const FAsyncMes
 		OptionalNextMessage = MessageStore.GetNextMessageForBindingOption(Options);
 	}
 
-	UE_CLOG(ProcessedMessages > 0, LogAsyncMessageSystem, VeryVerbose, TEXT("[%hs] Processed %u messages. Called %u message listeners."), 
+	UE_CLOGF(ProcessedMessages > 0, LogAsyncMessageSystem, VeryVerbose, "[%s] Processed %u messages. Called %u message listeners.", 
 		__func__, ProcessedMessages, MessagesCalled);
 }
 
@@ -413,6 +413,18 @@ void FAsyncMessageSystemBase::ProcessUnbindHandleRequests()
 					}
 				}
 			}
+			else
+			{
+				// If we get here, then the current handle has been unbound before we have actually had a chance to fully set up its binding yet.
+				// For example, if you call Bind/Unbind immediately in a blueprint node. 
+				// Keep track of these handles which we couldn't fully unbind yet so that we don't bother to set up their bindings.
+				UE_LOGF(LogAsyncMessageSystem, Verbose, "Handle: %ls -- No binding data found. That means this listener has not been fully added yet. We will prevent it from being added instead of removing it.", *HandleToRemove.ToString());				
+				IncompleteBoundHandlesToRemove.Add(HandleToRemove);
+			}
+		}
+		else
+		{
+			UE_LOGF(LogAsyncMessageSystem, Error, "Attempting to unbind from an invalid endpoint. Failed to remove listeners for handle: %ls", *HandleToRemove.ToString());
 		}
 
 		// Get the next handle to remove
@@ -438,15 +450,29 @@ void FAsyncMessageSystemBase::ProcessListenersPendingBinding()
 	while (ListenerToBind.IsSet())
 	{
 		TSharedPtr<FAsyncMessageBindingEndpoint> MessageHandler = ListenerToBind->Data.Handle.GetBindingEndpoint();
-		
-		// Bind a new listener to the message handler
-		FAsyncMessageBindingEndpoint::FAsyncMessageBoundData& MessageData = MessageHandler->FindOrAddMessageData(ListenerToBind->MessageId);
 
-		// Add a new listener which we can broadcast the callback to later
-		MessageData.ListenerMap.FindOrAdd(ListenerToBind->Options).Add(MoveTemp(ListenerToBind->Data));
+		// Only finish setting up the bindings for handles which have not been unbound already.
+		if (!IncompleteBoundHandlesToRemove.Contains(ListenerToBind->Data.Handle))
+		{
+			// Bind a new listener to the message handler
+			FAsyncMessageBindingEndpoint::FAsyncMessageBoundData& MessageData = MessageHandler->FindOrAddMessageData(ListenerToBind->MessageId);
+
+			// Add a new listener which we can broadcast the callback to later
+			MessageData.ListenerMap.FindOrAdd(ListenerToBind->Options).Add(MoveTemp(ListenerToBind->Data));
+		}				
+		else
+		{
+			UE_LOGF(LogAsyncMessageSystem, Verbose, "Skipping pending binding to handle %ls because it was already marked for unbinding.", *ListenerToBind->Data.Handle.ToString());
+		}
 
 		ListenerToBind = PendingBoundListenerQueue.Dequeue();
 	}
+
+	// We have processed all the pending bound listeners so we can now empty this
+	IncompleteBoundHandlesToRemove.Empty();
+
+	// After iterating and dequeue'ing off the listener map it should be empty
+	check(PendingBoundListenerQueue.IsEmpty());
 }
 
 FAsyncMessageHandle FAsyncMessageSystemBase::GenerateNextValidMessageHandle(const FAsyncMessageId ForMessageId, TWeakPtr<FAsyncMessageBindingEndpoint> Endpoint)
@@ -461,10 +487,10 @@ FAsyncMessageHandle FAsyncMessageSystemBase::GenerateNextValidMessageHandle(cons
 		
 		// It is likely non-fatal if the number of handles has grown this pointer because the older handles will
 		// be safe to be re-used, but log a warning here in case
-		UE_LOG(LogAsyncMessageSystem, Warning, TEXT("The Async Message Handle index has been wrapped!"));
+		UE_LOGF(LogAsyncMessageSystem, Warning, "The Async Message Handle index has been wrapped!");
 	}
 	
-	return FAsyncMessageHandle(HandleValue, ForMessageId, Endpoint.IsValid() ? Endpoint: DefaultBindingEndpoint);
+	return FAsyncMessageHandle(HandleValue, ForMessageId, Endpoint.IsValid() ? Endpoint : DefaultBindingEndpoint);
 }
 
 // Dev test function only to test creation of valid handles, just to make unit testing easier.

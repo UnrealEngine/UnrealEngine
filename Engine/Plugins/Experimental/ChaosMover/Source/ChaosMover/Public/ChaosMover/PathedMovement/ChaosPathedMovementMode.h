@@ -24,6 +24,7 @@ class UChaosPathedMovementMode
 	: public UChaosMovementMode
 	, public IChaosMovementActuationInterface
 	, public IChaosPathedMovementModeInterface
+	, public IChaosPostSimulationTickInterface
 {
 	GENERATED_BODY()
 
@@ -31,8 +32,8 @@ public:
 	UChaosPathedMovementMode(const FObjectInitializer& ObjectInitializer);
 
 	// UBaseMovementMode
-	virtual void OnRegistered(const FName ModeName) override;
-	virtual void GenerateMove_Implementation(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const override;
+	virtual void OnRegistered(const FName ModeName, const FMoverSimContext& SimContext) override;
+	virtual void GenerateMove_Implementation(const FMoverSimContext& SimContext, const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const override;
 	virtual void SimulationTick_Implementation(const FSimulationTickParams& Params, FMoverTickEndData& OutputState) override;
 	virtual bool UsesMovementBasisTransform() const override;
 
@@ -42,6 +43,9 @@ public:
 
 	// IChaosPathedMovementModeInterface
 	virtual FTransform CalcTargetTransform(float OverallPathProgress, const FTransform& BasisTransform) const override;
+
+	// IChaosPostSimulationTickInterface
+	virtual void PostSimulationTick_Async(FChaosMoverPostSimContext& Context) override;
 
 
 #if WITH_EDITOR
@@ -66,12 +70,12 @@ public:
 	float GetOneWayTripDuration() const { return OneWayPlaybackDuration; }
 	
 protected:
-	void OnPlaybackStarting(double BaseSimTimeMs);
-	void OnPlaybackStopping(double BaseSimTimeMs, bool bReachedEndOfPlayback);
-	void OnPlaybackBounced(double BaseSimTimeMs);
-	void OnInReverseChanging(double BaseSimTimeMs, bool bNewInReverse);
-	void OnLoopingChanging(double BaseSimTimeMs, bool bNewLooping);
-	void OnOneWayChanging(double BaseSimTimeMs, bool bNewOneWay);
+	void OnPlaybackStarting(const FMoverTimeStep& SimTime);
+	void OnPlaybackStopping(const FMoverTimeStep& SimTime, bool bReachedEndOfPlayback);
+	void OnPlaybackBounced(const FMoverTimeStep& SimTime);
+	void OnInReverseChanging(const FMoverTimeStep& SimTime, bool bNewInReverse);
+	void OnLoopingChanging(const FMoverTimeStep& SimTime, bool bNewLooping);
+	void OnOneWayChanging(const FMoverTimeStep& SimTime, bool bNewOneWay);
 
 	void SetDefaultJointConstraintProperties();
 	
@@ -83,7 +87,7 @@ private:
 	 * If false, no joint will be used, and the affected component will be moved kinematically (i.e. independent of other physics effects and treated as though it has
 	 * infinite mass in the physics sim) and never deviate from the path.
 	 *
-	 * Note that the movement is calculated on the physics thread either way, so it will correctly interact with other bodies in the sim.
+	 * Note that the movement is calculated on the worker thread either way, so it will correctly interact with other bodies in the sim.
 	 *
 	 * Ex: Platform moving along a path in a straight line. If this is enabled, the platform could wobble, dip, shake, stall, etc. in response to physics forces/impulses
 	 *		(depending on the joint and physics properties of the platform). If this is disabled, the platform will rigidly move along the path and ignore all physics.
@@ -124,6 +128,14 @@ private:
 	TObjectPtr<UCurveFloat> CustomEasingCurve = nullptr;
 
 	Chaos::FPBDJointSettings JointSettings;
+
+	// Whether the physics simulation runs asynchronously with a fixed timestep.
+	// Cached from the simulation at registration time; used only when recording LastChangeTime reference points.
+	bool bIsUsingAsyncPhysics = true;
+
+	// Builds the FMoverTime reference point to store when a change occurs (start of the current frame).
+	// Sets FrameCount in fixed-dt (async) mode, leaves it INDEX_NONE in variable-dt (non-async) mode.
+	FMoverTime MakeChangeTime(const FMoverTimeStep& TimeStep) const;
 
 	/** True to draw debug lines for the aggregate path resulting from all the patterns in the path (i.e. the path that will actually be followed in game) */
 	UPROPERTY(EditAnywhere, Category = "Pathed Movement Mode|Debug")

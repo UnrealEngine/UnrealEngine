@@ -24,283 +24,82 @@
 
 namespace PCGSplineSamplerHelpers
 {
-	/**
-	* Robust 2D line segment intersection. Returns true if the segments intersect and stores the intersection in OutIntersectionPoint.
-	* If the segments are collinear, one of the contained endpoints will be chosen as the intersection.
-	*/
-	bool SegmentIntersection2D(const FVector2D& SegmentStartA, const FVector2D& SegmentEndA, const FVector2D& SegmentStartB, const FVector2D& SegmentEndB, FVector2D& OutIntersectionPoint)
-	{
-		const FVector2D VectorA = SegmentEndA - SegmentStartA;
-		const FVector2D VectorB = SegmentEndB - SegmentStartB;
-
-		const FVector::FReal Determinant = VectorA.X * VectorB.Y - VectorB.X * VectorA.Y;
-
-		// Determinant is zero means the segments are parallel. Check if they are also collinear by projecting (0, 0) onto both lines.
-		if (FMath::IsNearlyZero(Determinant))
-		{
-			const FVector::FReal SquareMagnitudeA = VectorA.SquaredLength();
-			if (FMath::IsNearlyZero(SquareMagnitudeA))
-			{
-				const FVector2D& MinB = SegmentStartB.X < SegmentEndB.X ? SegmentStartB : SegmentEndB;
-				const FVector2D& MaxB = SegmentStartB.X > SegmentEndB.X ? SegmentStartB : SegmentEndB;
-
-				if (SegmentStartA.X > MinB.X && SegmentStartA.X < MaxB.X)
-				{
-					OutIntersectionPoint = SegmentStartA;
-					return true;
-				}
-
-				return false;
-			}
-
-			const FVector::FReal SquareMagnitudeB = VectorB.SquaredLength();
-			if (FMath::IsNearlyZero(SquareMagnitudeB))
-			{
-				const FVector2D& MinA = SegmentStartA.X < SegmentEndA.X ? SegmentStartA : SegmentEndA;
-				const FVector2D& MaxA = SegmentStartA.X > SegmentEndA.X ? SegmentStartA : SegmentEndA;
-
-				if (SegmentStartB.X > MinA.X && SegmentStartB.X < MaxA.X)
-				{
-					OutIntersectionPoint = SegmentStartB;
-					return true;
-				}
-
-				return false;
-			}
-
-			// Taking the ray from SegmentStart to (0, 0) for both segments, and projecting the ray onto its
-			// respective line segment should yield two coincident points if the segments are collinear
-			const FVector2D AToZero = -SegmentStartA; // (0, 0) - SegmentStartA
-			const FVector2D ProjectionOnA = VectorA * VectorA.Dot(AToZero) / SquareMagnitudeA;
-			const FVector2D ProjectedPointOnA = SegmentStartA + ProjectionOnA;
-
-			const FVector2D BToZero = -SegmentStartB; // (0, 0) - SegmentStartB
-			const FVector2D ProjectionOnB = VectorB * VectorB.Dot(BToZero) / SquareMagnitudeB;
-			const FVector2D ProjectedPointOnB = SegmentStartB + ProjectionOnB;
-			
-			// If the projected points are not equal, then we are not collinear
-			if (!ProjectedPointOnA.Equals(ProjectedPointOnB))
-			{
-				return false;
-			}
-			
-			const FVector2D& MinA = SegmentStartA.X < SegmentEndA.X ? SegmentStartA : SegmentEndA;
-			const FVector2D& MaxA = SegmentStartA.X > SegmentEndA.X ? SegmentStartA : SegmentEndA;
-			const FVector2D& MinB = SegmentStartB.X < SegmentEndB.X ? SegmentStartB : SegmentEndB;
-			const FVector2D& MaxB = SegmentStartB.X > SegmentEndB.X ? SegmentStartB : SegmentEndB;
-			
-			if (MinA.X > MinB.X && MinA.X < MaxB.X)
-			{
-				OutIntersectionPoint = MinA;
-				return true;
-			}
-			else if (MaxA.X > MinB.X && MaxA.X < MaxB.X)
-			{
-				OutIntersectionPoint = MaxA;
-				return true;
-			}
-			if (MinB.X > MinA.X && MinB.X < MaxA.X)
-			{
-				OutIntersectionPoint = MinB;
-				return true;
-			}
-			else if (MaxB.X > MinA.X && MaxB.X < MaxA.X)
-			{
-				OutIntersectionPoint = MaxB;
-				return true;
-			}
-			
-			return false;
-		}
-
-		const FVector::FReal DeltaX = SegmentStartA.X - SegmentStartB.X;
-		const FVector::FReal DeltaY = SegmentStartA.Y - SegmentStartB.Y;
-
-		const FVector::FReal S = (VectorA.X * DeltaY - VectorA.Y * DeltaX) / Determinant;
-		const FVector::FReal T = (VectorB.X * DeltaY - VectorB.Y * DeltaX) / Determinant;
-
-		if (S >= 0 && S <= 1 && T >= 0 && T <= 1)
-		{
-			OutIntersectionPoint = SegmentStartA + T * VectorA;
-			return true;
-		}
-
-		return false;
-	}
-
 	/** Intersects a line segment with all line segments of a polygon. May return duplicates if the segment intersects a vertex of the polygon. */
-	void SegmentPolygonIntersection2D(const FVector2D& SegmentStart, const FVector2D& SegmentEnd, const TArray<FVector2D>& PolygonPoints, TArray<FVector2D>& OutIntersectionPoints)
+	TArray<FVector2D> SegmentPolygonIntersection2D(const FVector2D& SegmentStart, const FVector2D& SegmentEnd, const UE::Geometry::FPolygon2d& InPolygon)
 	{
-		const int32 PointCount = PolygonPoints.Num();
+		const int32 PointCount = InPolygon.VertexCount();
 
 		if (PointCount < 3)
 		{
-			return;
+			return {};
 		}
 
-		// Checks if a duplicate point should be counted as a valid intersection and adds it to the intersection list if so. Collinear points are also considered duplicates.
-		auto TestDuplicatePoint = [PointCount, &PolygonPoints](const FVector2D& IntersectionPoint, int32 Index) -> bool
+		TArray<FVector2D> IntersectionPoints;
+
+		// Taken from TPolygon2::FindIntersections, with a slight modification to handle the edge case where the segment intersects the polygon
+		// exactly at one of the polygon vertices
+		const UE::Geometry::FSegment2d InSegment{SegmentStart, SegmentEnd};
+		TArray<FVector2D> PolygonVerticesIntersects;
+		
+		for (UE::Geometry::FSegment2d PolygonSegment : InPolygon.Segments())
 		{
-			const int32 BackwardIndex = Index - 1;
-			const int32 ForwardIndex = Index + 1;
-
-			// Find DeltaY for the nearest backward point
-			FVector::FReal DeltaY1 = 0.f;
-			for (int32 Offset = 0; Offset < PointCount; ++Offset)
+			if (PolygonSegment.Intersects(InSegment))
 			{
-				DeltaY1 = PolygonPoints[(BackwardIndex - Offset + PointCount) % PointCount].Y - IntersectionPoint.Y;
-
-				// Choose the first non-zero delta
-				if (!FMath::IsNearlyZero(DeltaY1))
+				UE::Geometry::FIntrSegment2Segment2d Intersection(PolygonSegment, InSegment);
+				if (Intersection.Find())
 				{
-					break;
-				}
-			}
-
-			// Find DeltaY for the nearest forward point
-			FVector::FReal DeltaY2 = 0.f;
-			for (int32 Offset = 0; Offset < PointCount; ++Offset)
-			{
-				DeltaY2 = PolygonPoints[(ForwardIndex + Offset) % PointCount].Y - IntersectionPoint.Y;
-
-				// Choose the first non-zero delta
-				if (!FMath::IsNearlyZero(DeltaY2))
-				{
-					break;
-				}
-			}
-
-			// Allow double counting when adjacent points lie on opposite sides of our ray
-			return (DeltaY1 > 0 && DeltaY2 > 0) || (DeltaY1 < 0 && DeltaY2 < 0);
-		};
-
-		auto AreSegmentsCollinear = [](const FVector2D& SegmentStartA, const FVector2D& SegmentEndA, const FVector2D& SegmentStartB, const FVector2D& SegmentEndB) -> bool
-		{
-			const FVector2D VectorA = SegmentEndA - SegmentStartA;
-			const FVector2D VectorB = SegmentEndB - SegmentStartB;
-
-			const FVector::FReal SquareMagnitudeA = VectorA.SquaredLength();
-			const FVector::FReal SquareMagnitudeB = VectorB.SquaredLength();
-
-			if (!FMath::IsNearlyZero(FVector2D::CrossProduct(VectorA, VectorB)) || FMath::IsNearlyZero(SquareMagnitudeA) || FMath::IsNearlyZero(SquareMagnitudeB))
-			{
-				return false;
-			}
-
-			// Taking the ray from SegmentStart to (0, 0) for both segments, and projecting the ray onto its
-			// respective line segment should yield two coincident points if the segments are collinear
-			const FVector2D AToZero = -SegmentStartA; // (0, 0) - SegmentStartA
-			const FVector2D ProjectionOnA = VectorA * VectorA.Dot(AToZero) / SquareMagnitudeA;
-			const FVector2D ProjectedPointOnA = SegmentStartA + ProjectionOnA;
-
-			const FVector2D BToZero = -SegmentStartB; // (0, 0) - SegmentStartB
-			const FVector2D ProjectionOnB = VectorB * VectorB.Dot(BToZero) / SquareMagnitudeB;
-			const FVector2D ProjectedPointOnB = SegmentStartB + ProjectionOnB;
-
-			// If the projected points are not equal, then we are not collinear
-			return ProjectedPointOnA.Equals(ProjectedPointOnB);
-		};
-
-		FVector2D IntersectionPoint;
-		FVector2D PreviousIntersectionPoint;
-		bool bLastSegmentWasCollinear = false;
-
-		for (int32 PointIndex = 0; PointIndex < PointCount - 1; ++PointIndex)
-		{
-			const FVector2D& PolySegmentStart = PolygonPoints[PointIndex];
-			const FVector2D& PolySegmentEnd = PolygonPoints[PointIndex + 1];
-
-			// Discard zero length segments
-			if (PolySegmentStart.Equals(PolySegmentEnd))
-			{
-				continue;
-			}
-
-			const bool bSegmentIsCollinear = AreSegmentsCollinear(PolySegmentEnd, PolySegmentStart, SegmentStart, SegmentEnd);
-
-			// Discard collinear segments and test if duplicate points should be included
-			if (!bSegmentIsCollinear && SegmentIntersection2D(SegmentStart, SegmentEnd, PolySegmentStart, PolySegmentEnd, IntersectionPoint))
-			{
-				if ((OutIntersectionPoints.Num() > 0 && IntersectionPoint.Equals(PreviousIntersectionPoint)) || bLastSegmentWasCollinear)
-				{
-					if (TestDuplicatePoint(IntersectionPoint, PointIndex))
+					TArray<FVector2D, TFixedAllocator<2>> TentativePoints = {Intersection.Point0};
+					if (Intersection.Quantity == 2)
 					{
-						OutIntersectionPoints.Add(IntersectionPoint);
+						TentativePoints.Add(Intersection.Point1);
 					}
-				}
-				else
-				{
-					OutIntersectionPoints.Add(IntersectionPoint);
-				}
 
-				PreviousIntersectionPoint = IntersectionPoint;
-			}
-
-			bLastSegmentWasCollinear = bSegmentIsCollinear;
-		}
-
-		// Special case to wrap the last segment
-		{
-			const FVector2D& PolySegmentStart = PolygonPoints.Last();
-			const FVector2D& PolySegmentEnd = PolygonPoints[0];
-
-			// Discard zero length segments
-			if (PolySegmentStart.Equals(PolySegmentEnd))
-			{
-				return;
-			}
-
-			const bool bSegmentIsCollinear = AreSegmentsCollinear(PolySegmentEnd, PolySegmentStart, SegmentStart, SegmentEnd);
-
-			if (bSegmentIsCollinear && OutIntersectionPoints.Num() > 0 && OutIntersectionPoints[0].Equals(PolygonPoints[0]))
-			{
-				// If the last segment is collinear, then we will double count the segment unless we cull the first polygon point
-				OutIntersectionPoints.RemoveAt(0);
-			}
-			else if (!bSegmentIsCollinear && SegmentIntersection2D(SegmentStart, SegmentEnd, PolySegmentStart, PolySegmentEnd, IntersectionPoint))
-			{
-				if (OutIntersectionPoints.Num() > 0 || bLastSegmentWasCollinear)
-				{
-					if (IntersectionPoint.Equals(PolygonPoints[0]))
+					// For each tentative point, check if the intersection is a vertex. If so, discard it if we already found it.
+					// Make sure to handle collocated vertices.
+					TArray<FVector2D, TFixedAllocator<2>> PolygonVertices = {PolygonSegment.StartPoint()};
+					if (!FMath::IsNearlyZero(PolygonSegment.Extent))
 					{
-						if (TestDuplicatePoint(IntersectionPoint, PointCount))
+						PolygonVertices.Add(PolygonSegment.EndPoint());
+					}
+					
+					for (const FVector2D& TentativePoint : TentativePoints)
+					{
+						bool bDiscardPoint = false;
+						for (const FVector2D& PolygonVertex : PolygonVertices)
 						{
-							OutIntersectionPoints.Add(IntersectionPoint);
+							if (PolygonVertex.Equals(TentativePoint))
+							{
+								if (PolygonVerticesIntersects.Contains(PolygonVertex))
+								{
+									bDiscardPoint = true;
+								}
+								else
+								{
+									PolygonVerticesIntersects.Add(PolygonVertex);
+								}
+							}
+						}
+
+						if (!bDiscardPoint)
+						{
+							IntersectionPoints.Add(TentativePoint);
 						}
 					}
-					else if (IntersectionPoint.Equals(PolygonPoints.Last()))
-					{
-						if (TestDuplicatePoint(IntersectionPoint, PointCount - 1))
-						{
-							OutIntersectionPoints.Add(IntersectionPoint);
-						}
-					}
-					else
-					{
-						OutIntersectionPoints.Add(IntersectionPoint);
-					}
-				}
-				else
-				{
-					OutIntersectionPoints.Add(IntersectionPoint);
 				}
 			}
 		}
+
+		return IntersectionPoints;
 	}
 
-	/** Tests if a point lies inside the given polygon by casting a ray to MaxDistance and counting the intersections */
-	bool PointInsidePolygon2D(const TArray<FVector2D>& PolygonPoints, const FVector2D& Point, FVector::FReal MaxDistance) 
+	bool PointInsidePolygon2D(const UE::Geometry::FPolygon2d& InPolygon, const FVector2D& Point) 
 	{
-		if (PolygonPoints.Num() < 3)
+		if (InPolygon.VertexCount() < 3)
 		{
 			return false;
 		}
 
-		TArray<FVector2D> IntersectionPoints;
-		SegmentPolygonIntersection2D(Point, Point + FVector2D(MaxDistance, 0), PolygonPoints, IntersectionPoints);
-
-		// Odd number of intersections means we are inside the polygon
-		return (IntersectionPoints.Num() % 2) == 1;
+		return InPolygon.Contains(Point);
 	}
 
 	/** Projects a point in space onto the approximated surface defined by a closed spline. */
@@ -496,15 +295,15 @@ namespace PCGSplineSamplerHelpers
 				}
 				else
 				{
-					OutBox.Min.X *= 0.5 * SegmentStep / ScaleFactor;
+					OutBox.Min.X *= ScaleFactor;
 				}
 			}
 			else
 			{
-				OutBox.Min.X *= 0.5 * SegmentStep / ScaleFactor;
+				OutBox.Min.X *= ScaleFactor;
 			}
 
-			OutBox.Max.X *= 0.5 * SegmentStep / ScaleFactor;
+			OutBox.Max.X *= ScaleFactor;
 
 			++SubpointIndex;
 			if (SubpointIndex > SubdivisionsPerSegment || bLastKeyPoint)
@@ -826,7 +625,7 @@ namespace PCGSplineSamplerHelpers
 
 			// Only add valid points within bounds
 			FPCGPoint BoundsTestPoint;
-			if (bValid && (!BoundingShapeData || BoundingShapeData->SamplePoint(Transform, InResult.Box, BoundsTestPoint, OutPointData->Metadata)))
+			if (bValid && (!BoundingShapeData || BoundingShapeData->SamplePoint(Transform, InResult.Box, BoundsTestPoint, nullptr)))
 			{
 				SetSeed(OutPoint.Seed, OutPoint.Transform, InResult.LocalTransform.GetLocation(), Params, Seed, InResult.SampleIndex);
 				SetMetadata(InResult, OutPoint, OutPointData->Metadata);
@@ -943,7 +742,7 @@ namespace PCGSplineSamplerHelpers
 
 					// Prune points outside of bounds
 					FPCGPoint BoundsTestPoint;
-					if (BoundingShapeData && !BoundingShapeData->SamplePoint(OutPoint.Transform, OutPoint.GetLocalBounds(), BoundsTestPoint, OutPointData->Metadata))
+					if (BoundingShapeData && !BoundingShapeData->SamplePoint(OutPoint.Transform, OutPoint.GetLocalBounds(), BoundsTestPoint, nullptr))
 					{
 						continue;
 					}
@@ -1051,9 +850,32 @@ namespace PCGSplineSamplerHelpers
  
 	void SampleInteriorData(FPCGContext* Context, const UPCGPolyLineData* LineData, const UPCGSpatialData* InBoundingShape, const UPCGSpatialData* InProjectionTarget, const FPCGProjectionParams& InProjectionParams, const FPCGSplineSamplerParams& Params, UPCGBasePointData* OutPointData)
 	{
+		using namespace UE::Geometry;
+
 		check(LineData && OutPointData);
 
 		const FPCGSplineStruct* Spline = nullptr;
+
+		// Add more information in order to detect which spline it might be
+		auto EmitLog = [Context, LineData](const FText& ErrorMessage, bool bError = true)
+		{
+			const UPCGMetadata* Metadata = LineData ? LineData->ConstMetadata() : nullptr;
+			const FPCGMetadataDomain* MetadataDomain = Metadata ? Metadata->GetConstMetadataDomain(PCGMetadataDomainID::Data) : nullptr;
+			const FPCGMetadataAttribute<FSoftObjectPath>* ActorRefefrenceAttribute = MetadataDomain ? MetadataDomain->GetConstTypedAttribute<FSoftObjectPath>(PCGAttributeNameConstants::ActorReferenceAttribute) : nullptr;
+			const FText ActorReferenceHint = ActorRefefrenceAttribute ? FText::Format(LOCTEXT("ActorReferenceHint", "\nPossible actor source: {0}"), FText::FromString(ActorRefefrenceAttribute->GetValue(PCGFirstEntryKey).ToString())) : FText{};
+
+			const FText SplineTransformHint = LineData ? FText::Format(LOCTEXT("TransfromHint", "\nSpline world position: {0}"), FText::FromString(LineData->GetTransform().GetLocation().ToString())) : FText{};
+			const FText FinalMessage = FText::Format(INVTEXT("{0}{1}{2}"), ErrorMessage, ActorReferenceHint, SplineTransformHint);
+
+			if (bError)
+			{
+				PCGLog::LogErrorOnGraph(FinalMessage, Context);
+			}
+			else
+			{
+				PCGLog::LogWarningOnGraph(FinalMessage, Context);
+			}
+		};
 
 		if (const UPCGSplineData* SplineData = Cast<UPCGSplineData>(LineData))
 		{
@@ -1061,12 +883,12 @@ namespace PCGSplineSamplerHelpers
 		}
 		else if (const UPCGLandscapeSplineData* LandscapeSplineData = Cast<UPCGLandscapeSplineData>(LineData))
 		{
-			PCGLog::LogErrorOnGraph(LOCTEXT("LandscapeSplinesNotSupported", "Input data of type Landscape Spline are not supported for interior sampling"), Context);
+			EmitLog(LOCTEXT("LandscapeSplinesNotSupported", "Input data of type Landscape Spline are not supported for interior sampling"));
 			return;
 		}
 		else
 		{
-			PCGLog::LogErrorOnGraph(LOCTEXT("CouldNotCreateSplineData", "Could not create UPCGSplineData from LineData"), Context);
+			EmitLog(LOCTEXT("CouldNotCreateSplineData", "Could not create UPCGSplineData from LineData"));
 			return;
 		}
 
@@ -1074,13 +896,13 @@ namespace PCGSplineSamplerHelpers
 
 		if (!Spline->IsClosedLoop())
 		{
-			PCGLog::LogErrorOnGraph(LOCTEXT("ShapeNotClosed", "Interior sampling only generates for closed shapes, enable the 'Closed Loop' setting on the spline"), Context);
+			EmitLog(LOCTEXT("ShapeNotClosed", "Interior sampling only generates for closed shapes, enable the 'Closed Loop' setting on the spline"));
 			return;
 		}
 
 		const FBoxSphereBounds SplineLocalBounds = Spline->LocalBounds;
-		const FVector MinPoint = SplineLocalBounds.Origin - SplineLocalBounds.BoxExtent;
-		const FVector MaxPoint = SplineLocalBounds.Origin + SplineLocalBounds.BoxExtent;
+		FVector MinPoint = SplineLocalBounds.Origin - SplineLocalBounds.BoxExtent;
+		FVector MaxPoint = SplineLocalBounds.Origin + SplineLocalBounds.BoxExtent;
 
 		const FVector::FReal MaxDimension = FMath::Max(Spline->Bounds.BoxExtent.X, Spline->Bounds.BoxExtent.Y) * 2.f;
 		const FVector::FReal MaxDimensionSquared = MaxDimension * MaxDimension;
@@ -1120,6 +942,10 @@ namespace PCGSplineSamplerHelpers
 				SplineSamplePoints.Add(Spline->GetLocationAtDistanceAlongSpline(Length, ESplineCoordinateSpace::Local));
 			}
 		}
+		else
+		{
+			return;
+		}
 
 		// Flat polygon representation of our spline points
 		TArray<FVector2D> SplineSamplePoints2D;
@@ -1128,6 +954,15 @@ namespace PCGSplineSamplerHelpers
 		for (const FVector& Point : SplineSamplePoints)
 		{
 			SplineSamplePoints2D.Add(FVector2D(Point));
+
+			MinPoint = FVector::Min(MinPoint, Point);
+			MaxPoint = FVector::Max(MaxPoint, Point);
+		}
+
+		FPolygon2d PolygonFromSpline(MoveTemp(SplineSamplePoints2D));
+		if (PolygonFromSpline.IsClockwise())
+		{
+			PolygonFromSpline.Reverse();
 		}
 
 		TArray<TTuple<FVector2D, FVector2D>> MedialAxisEdges;
@@ -1139,6 +974,9 @@ namespace PCGSplineSamplerHelpers
 			if (NumSegments >= 4)
 			{
 				TArray<FVector> PolygonPoints; // Top-down 2D projection polygon of the spline points
+				const FPolygon2d* PolygonPoints2DPtr = nullptr;
+				FPolygon2d PolygonPoint2D;
+
 				if (Params.bTreatSplineAsPolyline)
 				{
 					// If we already computed the polygon, use a copy instead of generating it again
@@ -1148,25 +986,32 @@ namespace PCGSplineSamplerHelpers
 						FVector& PolygonPoint = PolygonPoints.Add_GetRef(SplinePoint);
 						PolygonPoint.Z = MinPoint.Z;
 					}
+
+					PolygonPoints2DPtr = &PolygonFromSpline;
 				}
 				else
 				{
+					TArray<FVector2D> TempPolygonPoints2D;
 					PolygonPoints.Reserve(NumSegments);
+					TempPolygonPoints2D.Reserve(NumSegments);
 
 					for (int32 SegmentIndex = 0; SegmentIndex < NumSegments; ++SegmentIndex)
 					{
 						FVector& PolygonPoint = PolygonPoints.Add_GetRef(LineData->GetLocationAtDistance(SegmentIndex, 0, /*bWorldSpace=*/false));
 						PolygonPoint.Z = MinPoint.Z;
+						TempPolygonPoints2D.Add(FVector2D(PolygonPoint));
 					}
+
+					PolygonPoint2D = FPolygon2d{MoveTemp(TempPolygonPoints2D)};
+					if (PolygonPoint2D.IsClockwise())
+					{
+						PolygonPoint2D.Reverse();
+					}
+
+					PolygonPoints2DPtr = &PolygonPoint2D;
 				}
 
-				TArray<FVector2D> PolygonPoints2D;
-				PolygonPoints2D.Reserve(PolygonPoints.Num());
-
-				for (const FVector& Point : PolygonPoints)
-				{
-					PolygonPoints2D.Add(FVector2D(Point));
-				}
+				check(PolygonPoints2DPtr)
 
 				TArray<TTuple<FVector, FVector>> VoronoiEdges;
 				TArray<int32> CellMember;
@@ -1181,10 +1026,11 @@ namespace PCGSplineSamplerHelpers
 				{
 					// Discard any edges which intersect the polygon
 					bool bDiscard = false;
-					for (int32 PointIndex = 0; PointIndex < PolygonPoints.Num(); ++PointIndex)
+					for (const FSegment2d& Segment : PolygonPoints2DPtr->Segments())
 					{
-						FVector2D IntersectionPoint;
-						if (PCGSplineSamplerHelpers::SegmentIntersection2D(PolygonPoints2D[PointIndex], PolygonPoints2D[(PointIndex + 1) % PolygonPoints2D.Num()], FVector2D(Edge.Get<0>()), FVector2D(Edge.Get<1>()), IntersectionPoint))
+						const FSegment2d Edge2D{FVector2D(Edge.Get<0>()), FVector2D(Edge.Get<1>())};
+
+						if (Segment.Intersects(Edge2D))
 						{
 							bDiscard = true;
 							break;
@@ -1197,7 +1043,7 @@ namespace PCGSplineSamplerHelpers
 					}
 
 					// If either of the points lies within the polygon, the segment must lie within the polygon
-					if (PCGSplineSamplerHelpers::PointInsidePolygon2D(PolygonPoints2D, FVector2D(Edge.Get<0>()), MaxDimension))
+					if (PCGSplineSamplerHelpers::PointInsidePolygon2D(*PolygonPoints2DPtr, FVector2D(Edge.Get<0>())))
 					{
 						MedialAxisEdges.Add(Edge);
 					}
@@ -1256,14 +1102,12 @@ namespace PCGSplineSamplerHelpers
 			const FVector::FReal LocalMaxY = bIsLastIteration ? (MaxY + UE_KINDA_SMALL_NUMBER) : (MinY + EndIterationIndex * Params.InteriorSampleSpacing);
 
 			// Point sampling
-			for(FVector::FReal Y = LocalMinY; Y < LocalMaxY; Y += Params.InteriorSampleSpacing)
+			for (FVector::FReal Y = LocalMinY; Y < LocalMaxY; Y += Params.InteriorSampleSpacing)
 			{
 				const FVector2D RayMin(MinPoint.X - RayPadding, Y);
 				const FVector2D RayMax(MaxPoint.X + RayPadding, Y);
 
-				// Get the intersections along this ray, sorted by Y value
-				TArray<FVector2D> Intersections;
-				PCGSplineSamplerHelpers::SegmentPolygonIntersection2D(RayMin, RayMax, SplineSamplePoints2D, Intersections);
+				TArray<FVector2D> Intersections = SegmentPolygonIntersection2D(RayMin, RayMax, PolygonFromSpline);
 
 				if (Intersections.Num() % 2 != 0)
 				{
@@ -1393,7 +1237,7 @@ namespace PCGSplineSamplerHelpers
 
 						// Prune points outside of bounds
 						FPCGPoint BoundsTestPoint;
-						if (InBoundingShape && !InBoundingShape->SamplePoint(TransformWS, GeneratedPointBounds, BoundsTestPoint, OutPointData->Metadata))
+						if (InBoundingShape && !InBoundingShape->SamplePoint(TransformWS, GeneratedPointBounds, BoundsTestPoint, nullptr))
 						{
 							continue;
 						}
@@ -1406,7 +1250,7 @@ namespace PCGSplineSamplerHelpers
 
 		if (bAnyRowFailedToSample)
 		{
-			PCGLog::LogErrorOnGraph(LOCTEXT("IntersectionTestFailed", "One or more rows of the spline interior failed to sample (intersection test failed). Ensure the spline points are not overlapping."), Context);
+			EmitLog(LOCTEXT("IntersectionTestFailed", "One or more rows of the spline interior failed to sample (intersection test failed). Ensure the spline points are not overlapping."), /*bError=*/false);
 		}
 
 		// Finally, gather the data and push to the points
@@ -1622,7 +1466,7 @@ void UPCGSplineSamplerSettings::ApplyDeprecation(UPCGNode* InOutNode)
 	
 	if (DataVersion < FPCGCustomVersion::SplineSamplerBoundedByDefault)
 	{
-		UE_LOG(LogPCG, Log, TEXT("Spline Sampler node migrated from an older version. Defaulting to 'Unbounded' to match previous behavior."));
+		UE_LOGF(LogPCG, Log, "Spline Sampler node migrated from an older version. Defaulting to 'Unbounded' to match previous behavior.");
 		SamplerParams.bUnbounded = true;
 	}
 	

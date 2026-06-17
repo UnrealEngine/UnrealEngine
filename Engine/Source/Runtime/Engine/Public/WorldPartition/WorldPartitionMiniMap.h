@@ -3,7 +3,6 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Info.h"
-#include "WorldPartition/DataLayer/ActorDataLayer.h"
 #include "WorldPartitionMiniMap.generated.h"
 
 class UTexture2D;
@@ -49,6 +48,10 @@ public:
 	/* MiniMap Texture for displaying on world partition window */
 	UPROPERTY(VisibleAnywhere, Category = WorldPartitionMiniMap)
 	TObjectPtr<UTexture2D> MiniMapTexture;
+
+	/* Datalayers included in MiniMap rendering */
+	UPROPERTY(EditAnywhere, Category = WorldPartitionMiniMap)
+	TSet<TObjectPtr<UDataLayerAsset>> IncludedDataLayers;
 
 	/* Datalayers excluded from MiniMap rendering */
 	UPROPERTY(EditAnywhere, Category = WorldPartitionMiniMap)

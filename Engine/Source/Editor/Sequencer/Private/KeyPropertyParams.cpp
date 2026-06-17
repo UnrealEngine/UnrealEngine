@@ -9,41 +9,7 @@
 #include "Templates/SharedPointer.h"
 #include "UObject/Class.h"
 #include "UObject/Object.h"
-
-FPropertyPath PropertyHandleToPropertyPath(const UClass* OwnerClass, const IPropertyHandle& InPropertyHandle)
-{
-	TArray<FPropertyInfo> PropertyInfo;
-	PropertyInfo.Insert(FPropertyInfo(InPropertyHandle.GetProperty(), InPropertyHandle.GetIndexInArray()), 0);
-
-	TSharedPtr<IPropertyHandle> CurrentHandle = InPropertyHandle.GetParentHandle();
-	while (CurrentHandle.IsValid() && CurrentHandle->GetProperty() != nullptr)
-	{
-		// IPropertyHandle chains contain arrays in a manner designed for display in the property editor, e.g.
-		// Container.Array.Array[ArrayIndex].StructInner.
-		// We need to collapse adjacent array properties as we are looking for Container.Array[ArrayIndex].StructInner
-		// to for a well-formed 'property path'
-		TSharedPtr<IPropertyHandle> ParentHandle = CurrentHandle->GetParentHandle();
-		if (ParentHandle.IsValid() && ParentHandle->GetProperty() != nullptr && ParentHandle->GetProperty()->IsA<FArrayProperty>())
-		{
-			FArrayProperty* ArrayProperty = CastFieldChecked<FArrayProperty>(ParentHandle->GetProperty());
-
-			PropertyInfo.Insert(FPropertyInfo(ParentHandle->GetProperty(), CurrentHandle->GetIndexInArray()), 0);
-			CurrentHandle = ParentHandle->GetParentHandle();
-		}
-		else
-		{
-			PropertyInfo.Insert(FPropertyInfo(CurrentHandle->GetProperty(), CurrentHandle->GetIndexInArray()), 0);
-			CurrentHandle = CurrentHandle->GetParentHandle();
-		}
-	}
-
-	FPropertyPath PropertyPath;
-	for (const FPropertyInfo& Info : PropertyInfo)
-	{
-		PropertyPath.AddProperty(Info);
-	}
-	return PropertyPath;
-}
+#include "SequencerCommonHelpers.h"
 
 FCanKeyPropertyParams::FCanKeyPropertyParams(const UClass* InObjectClass, const FPropertyPath& InPropertyPath)
 	: ObjectClass(InObjectClass)
@@ -53,7 +19,7 @@ FCanKeyPropertyParams::FCanKeyPropertyParams(const UClass* InObjectClass, const 
 
 FCanKeyPropertyParams::FCanKeyPropertyParams(const UClass* InObjectClass, const IPropertyHandle& InPropertyHandle)
 	: ObjectClass(InObjectClass)
-	, PropertyPath(PropertyHandleToPropertyPath(InObjectClass, InPropertyHandle))
+	, PropertyPath(SequencerHelpers::PropertyHandleToPropertyPath(InPropertyHandle))
 {
 }
 
@@ -115,7 +81,7 @@ FKeyPropertyParams::FKeyPropertyParams(TArray<UObject*> InObjectsToKey, const FP
 
 FKeyPropertyParams::FKeyPropertyParams(TArray<UObject*> InObjectsToKey, const IPropertyHandle& InPropertyHandle, ESequencerKeyMode InKeyMode)
 	: ObjectsToKey(InObjectsToKey)
-	, PropertyPath(InObjectsToKey.Num() > 0 ? PropertyHandleToPropertyPath(InObjectsToKey[0]->GetClass(), InPropertyHandle) : FPropertyPath())
+	, PropertyPath(InObjectsToKey.Num() > 0 ? SequencerHelpers::PropertyHandleToPropertyPath(InPropertyHandle) : FPropertyPath())
 	, KeyMode(InKeyMode)
 {
 }

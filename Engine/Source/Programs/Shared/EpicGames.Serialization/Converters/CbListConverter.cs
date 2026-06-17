@@ -127,7 +127,7 @@ namespace EpicGames.Serialization.Converters
 			}
 		}
 	}
-	
+
 	/// <summary>
 	/// Specialization for serializing string lists
 	/// </summary>

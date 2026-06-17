@@ -1242,7 +1242,7 @@ struct CompressAnimationsFunctor
 
 			if (StatsCommandlet->PerformCompression)
 			{
-				UE_LOG(LogAnimationCompression, Verbose, TEXT("Compressing: %s (%d / %d)"), *UEClip->GetPathName(), SequenceIndex, NumAnimSequences);
+				UE_LOGF(LogAnimationCompression, Verbose, "Compressing: %ls (%d / %d)", *UEClip->GetPathName(), SequenceIndex, NumAnimSequences);
 
 				FArchive* OutputWriter = FileManager.CreateFileWriter(*UEOutputPath);
 				if (OutputWriter == nullptr)
@@ -1283,7 +1283,7 @@ struct CompressAnimationsFunctor
 			}
 			else if (StatsCommandlet->PerformClipExtraction)
 			{
-				UE_LOG(LogAnimationCompression, Verbose, TEXT("Extracting: %s (%d / %d)"), *UEClip->GetPathName(), SequenceIndex, NumAnimSequences);
+				UE_LOGF(LogAnimationCompression, Verbose, "Extracting: %ls (%d / %d)", *UEClip->GetPathName(), SequenceIndex, NumAnimSequences);
 
 				const ITargetPlatform* TargetPlatform = GetTargetPlatformManager()->GetRunningTargetPlatform();
 
@@ -1293,7 +1293,7 @@ struct CompressAnimationsFunctor
 				const acl::error_result Error = acl::write_track_list(Context.ACLTracks, Settings, TCHAR_TO_ANSI(*UEOutputPath));
 				if (Error.any())
 				{
-					UE_LOG(LogAnimationCompression, Warning, TEXT("Failed to write ACL clip file: %s"), ANSI_TO_TCHAR(Error.c_str()));
+					UE_LOGF(LogAnimationCompression, Warning, "Failed to write ACL clip file: %ls", ANSI_TO_TCHAR(Error.c_str()));
 				}
 			}
 
@@ -1326,7 +1326,7 @@ int32 UACLStatsDumpCommandlet::Main(const FString& Params)
 
 	if (!ParamsMap.Contains(TEXT("output")))
 	{
-		UE_LOG(LogAnimationCompression, Error, TEXT("Missing commandlet argument: -output=<path/to/output/directory>"));
+		UE_LOGF(LogAnimationCompression, Error, "Missing commandlet argument: -output=<path/to/output/directory>");
 		return 0;
 	}
 
@@ -1351,19 +1351,19 @@ int32 UACLStatsDumpCommandlet::Main(const FString& Params)
 
 	if (PerformCompression && PerformClipExtraction)
 	{
-		UE_LOG(LogAnimationCompression, Error, TEXT("Cannot compress and extract clips at the same time"));
+		UE_LOGF(LogAnimationCompression, Error, "Cannot compress and extract clips at the same time");
 		return 0;
 	}
 
 	if (!PerformCompression && !PerformClipExtraction)
 	{
-		UE_LOG(LogAnimationCompression, Error, TEXT("Must compress or extract clips"));
+		UE_LOGF(LogAnimationCompression, Error, "Must compress or extract clips");
 		return 0;
 	}
 
 	if (PerformClipExtraction && ParamsMap.Contains(TEXT("input")))
 	{
-		UE_LOG(LogAnimationCompression, Error, TEXT("Cannot use an input directory when extracting clips"));
+		UE_LOGF(LogAnimationCompression, Error, "Cannot use an input directory when extracting clips");
 		return 0;
 	}
 
@@ -1452,7 +1452,7 @@ int32 UACLStatsDumpCommandlet::Main(const FString& Params)
 				continue;
 			}
 
-			UE_LOG(LogAnimationCompression, Verbose, TEXT("Compressing: %s"), *Filename);
+			UE_LOGF(LogAnimationCompression, Verbose, "Compressing: %ls", *Filename);
 
 			FArchive* StatWriter = FileManager.CreateFileWriter(*UEStatPath);
 			if (StatWriter == nullptr)

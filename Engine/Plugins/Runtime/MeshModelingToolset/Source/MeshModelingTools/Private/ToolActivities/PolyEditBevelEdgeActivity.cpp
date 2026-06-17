@@ -113,7 +113,7 @@ TUniquePtr<FDynamicMeshOperator> UPolyEditBevelEdgeActivity::MakeNewOperator()
 	}
 	else
 	{
-		UE_LOG(LogGeometry, Warning, TEXT("UPolyEditBevelEdgeActivity::MakeNewOperator : empty selection"));
+		UE_LOGF(LogGeometry, Warning, "UPolyEditBevelEdgeActivity::MakeNewOperator : empty selection");
 	}
 
 	FTransform3d WorldTransform(ActivityContext->Preview->PreviewMesh->GetTransform());

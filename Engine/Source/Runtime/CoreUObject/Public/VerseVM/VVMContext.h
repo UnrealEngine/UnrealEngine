@@ -4,10 +4,14 @@
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
+#include "AutoRTFM/Defines.h"
 #include "Misc/ScopeExit.h"
 #include "VVMContextImpl.h"
 #include "VVMHeap.h"
+#include "VVMOpResult.h"
 #include "VVMSubspace.h"
+
+#include <type_traits>
 
 namespace Verse
 {
@@ -34,8 +38,9 @@ struct FAllocationContext;
 struct FHandshakeContext;
 struct FStopRequest;
 struct FHardHandshakeContext;
-struct VValue;
+struct VBatchedRefs;
 struct VFailureContext;
+struct VValue;
 
 enum class ERuntimeDiagnostic : uint16_t;
 
@@ -122,6 +127,12 @@ struct FContext
 		GetImpl()->SetIsInManuallyEmptyStack(bInIsInManuallyEmptyStack);
 	}
 
+	static FNativeFrame* NativeFrame()
+	{
+		FContextImpl* Impl = FContextImpl::GetCurrentImpl();
+		return (Impl && Impl->IsLive()) ? Impl->NativeFrame() : nullptr;
+	}
+
 	static void AttachedDebugger()
 	{
 		FContextImpl::AttachedDebugger();
@@ -137,6 +148,7 @@ protected:
 	friend class FHeap; // FHeap should try to use FContext API whenever possible, but sometimes it isn't practical.
 	friend struct FIOContext;
 	friend struct FStoppedWorld;
+	friend struct FSamplingProfiler;
 
 	FContext(FContextImpl* Impl, EIsInHandshake IsInHandshake)
 	{
@@ -202,10 +214,16 @@ struct FIOContext : FContext
 	// Create the context for this thread and run some code in it without heap access. You can only have one
 	// context created per thread.
 	template <typename TFunc>
-	static decltype(auto) Create(const TFunc& Func, EContextHeapRole HeapRole = EContextHeapRole::Mutator);
+	static void Create(AUTORTFM_IMPLICIT_DISABLE const TFunc& Func, EContextHeapRole HeapRole = EContextHeapRole::Mutator)
+	{
+		AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
+		FIOContext Context(FContextImpl::ClaimOrAllocateContext(HeapRole), EIsInHandshake::No);
+		Func(Context);
+		Context.GetImpl()->ReleaseContext();
+	}
 
 	template <typename TFunc>
-	void AcquireAccess(const TFunc& Func) const;
+	void AcquireAccess(AUTORTFM_IMPLICIT_DISABLE const TFunc& Func) const;
 
 	// Create the context for this thread, and enable manual stack scanning.
 	// Makes sense in places like the UE game thread that manage their own GC marking without conservative stack.
@@ -226,13 +244,13 @@ struct FIOContext : FContext
 
 	// Wait until the target context runs the given function. If that context doesn't have access, the action
 	// runs immediately and on the calling thread.
-	COREUOBJECT_API void PairHandshake(FContext Context, TFunctionRef<void(FHandshakeContext)> HandshakeAction) const;
+	COREUOBJECT_API void PairHandshake(FContext Context, AUTORTFM_IMPLICIT_DISABLE TFunctionRef<void(FHandshakeContext)> HandshakeAction) const;
 
 	// Wait until all currently running contexts run the given function. For contexts that don't have access,
 	// the action runs immediately and on the calling thread. Also calls the function for the calling thread.
 	//
 	// The soft handshake is the basis for the Verse concurrent GC.
-	COREUOBJECT_API void SoftHandshake(TFunctionRef<void(FHandshakeContext)> HandshakeAction) const;
+	COREUOBJECT_API void SoftHandshake(AUTORTFM_IMPLICIT_DISABLE TFunctionRef<void(FHandshakeContext)> HandshakeAction) const;
 
 	// This is the structured stop-the-world API. Threads are stopped before HandshakeAction runs and resumed
 	// after it returns. HandshakeAction is a FHardHandshakeContext, which is a subclass of FIOContext - so you
@@ -250,7 +268,7 @@ struct FIOContext : FContext
 	//
 	// FIXME: We should allow hard handshaking a subset of threads. For example, we want to be able to hard
 	// handshake all but the GC threads.
-	COREUOBJECT_API void HardHandshake(TFunctionRef<void(FHardHandshakeContext)> HandshakeAction) const;
+	COREUOBJECT_API void HardHandshake(AUTORTFM_IMPLICIT_DISABLE TFunctionRef<void(FHardHandshakeContext)> HandshakeAction) const;
 
 	// This is the unstructured stop-the-world API. Threads are resumed whenever the FStoppedWorld object dies. It
 	// has move semantics, so you can keep it alive by moving it around. Additionally, the FStoppedWorld can tell
@@ -297,34 +315,9 @@ protected:
 	}
 
 private:
-	friend struct FIOContextScope;
-
 	friend struct FRunningContext;
 
 	FIOContext(const FRunningContext& Other);
-};
-
-struct FIOContextScope
-{
-	explicit FIOContextScope(EContextHeapRole HeapRole = EContextHeapRole::Mutator)
-		: Context{FContextImpl::ClaimOrAllocateContext(HeapRole), EIsInHandshake::No}
-	{
-	}
-
-	FIOContextScope(const FIOContext&) = delete;
-
-	FIOContextScope& operator=(const FIOContextScope&) = delete;
-
-	FIOContextScope(FIOContextScope&&) = delete;
-
-	FIOContextScope& operator=(FIOContextScope&&) = delete;
-
-	~FIOContextScope()
-	{
-		Context.GetImpl()->ReleaseContext();
-	}
-
-	FIOContext Context;
 };
 
 class FPackageScope
@@ -334,17 +327,23 @@ class FPackageScope
 	FContextImpl* Impl;
 	VPackage* OldPackage;
 
-	FPackageScope(FContextImpl* InImpl, VPackage* Package)
-		: Impl(InImpl)
-		, OldPackage(Impl->SetCurrentPackage(Package))
+	struct FInitializer
+	{
+		FContextImpl* Impl;
+		VPackage* NewPackage;
+	};
+
+public:
+	FPackageScope(FInitializer Initializer)
+		: Impl(Initializer.Impl)
+		, OldPackage(Impl->SetCurrentPackage(Initializer.NewPackage))
 	{
 	}
 
-public:
 	FPackageScope(const FPackageScope&) = delete;
-	FPackageScope(FPackageScope&&) = delete;
 	FPackageScope& operator=(const FPackageScope&) = delete;
-	FPackageScope& operator=(FPackageScope&&) = delete;
+	FPackageScope(FPackageScope&&) = delete;
+	FPackageScope& operator=(FPackageScope&& Other) = delete;
 
 	~FPackageScope() { Impl->SetCurrentPackage(OldPackage); }
 };
@@ -467,16 +466,6 @@ struct FAccessContext : FContext
 		GetImpl()->SetCurrentTaskGroup(TaskGroup);
 	}
 
-	FTrail* CurrentTrail() const
-	{
-		return GetImpl()->CurrentTrail();
-	}
-
-	void SetCurrentTrail(FTrail* Trail) const
-	{
-		return GetImpl()->SetCurrentTrail(Trail);
-	}
-
 	FNativeFrame* NativeFrame() const
 	{
 		return GetImpl()->NativeFrame();
@@ -488,20 +477,85 @@ struct FAccessContext : FContext
 	auto PushNativeFrame(
 		VFailureContext* FailureContext,
 		VTask* Task,
-		FOp* AwaitPC,
+		VBatchedRefs* BatchedRefs,
 		VValue& EffectToken,
-		const VNativeFunction* Callee,
+		const VNativeProcedure* Callee,
 		const FOp* CallerPC,
 		VFrame* CallerFrame,
 		const TFunctor& F)
 	{
 		return GetImpl()->PushNativeFrame(
-			FailureContext, Task, AwaitPC, EffectToken, Callee, CallerPC, CallerFrame, F);
+			FailureContext,
+			Task,
+			BatchedRefs,
+			EffectToken,
+			Callee,
+			CallerPC,
+			CallerFrame,
+			F);
 	}
 
-	[[nodiscard]] FPackageScope SetCurrentPackage(VPackage* Package)
+	// Called when a native call to C++, via AutoRTFM::Close() returns a result
+	// that is not Executing. This function will handle the failure based on the
+	// failure kind.
+	AUTORTFM_DISABLE COREUOBJECT_API FOpResult HandleAutoRTFMFailure(AutoRTFM::ETransactionStatus TransactionResult);
+
+	// Calls Functor in the closed.
+	// If the transaction fails, then the failure status is translated to an
+	// FOpResult and is returned.
+	// Functor must either return void or FOpResult.
+	// If Functor returns FOpResult then this will be returned by Close() (on
+	// transaction success).
+	template <typename FunctorType, typename FunctorReturnType = decltype(std::declval<FunctorType>()())>
+		requires(std::is_same_v<FunctorReturnType, void> || std::is_same_v<FunctorReturnType, FOpResult>)
+	[[nodiscard]] AUTORTFM_DISABLE FOpResult Close(AUTORTFM_IMPLICIT_ENABLE FunctorType&& Functor)
 	{
-		return FPackageScope(GetImpl(), Package);
+		FOpResult Result{FOpResult::Return};
+		AutoRTFM::ETransactionStatus Status = AutoRTFM::Close([&] {
+			if constexpr (std::is_same_v<FunctorReturnType, FOpResult>)
+			{
+				Result = Functor();
+			}
+			else
+			{
+				Functor();
+			}
+		});
+		if (Status != AutoRTFM::ETransactionStatus::Executing)
+		{
+			return {HandleAutoRTFMFailure(Status)};
+		}
+		return Result;
+	}
+
+	// If bCondition is true, then Functor is passed to FAccessContext::Close()
+	// and its result is returned, otherwise the function is called immediately
+	// in the open and FOpResult::Return is returned.
+	template <typename FunctorType>
+	[[nodiscard]] AUTORTFM_DISABLE FOpResult CloseIf(bool bCondition, AUTORTFM_IMPLICIT_ENABLE FunctorType&& Functor)
+	{
+		if (bCondition)
+		{
+			return Close(Functor);
+		}
+
+		Functor();
+		return {FOpResult::Return};
+	}
+
+	uint64 GetWriteEpoch()
+	{
+		return GetImpl()->CurrentWriteEpoch;
+	}
+
+	void BumpWriteEpoch()
+	{
+		GetImpl()->CurrentWriteEpoch++;
+	}
+
+	[[nodiscard]] FPackageScope::FInitializer SetCurrentPackage(VPackage* Package)
+	{
+		return FPackageScope::FInitializer(GetImpl(), Package);
 	}
 
 	VPackage* GetCurrentPackage()
@@ -517,6 +571,15 @@ struct FAccessContext : FContext
 	VPackage* PackageForCell(VCell* Cell)
 	{
 		return GetImpl()->PackageForCell(Cell);
+	}
+
+	void PushImport(FTopLevelAssetPath Path)
+	{
+		return GetImpl()->PushImport(Path);
+	}
+	FTopLevelAssetPath PopImport()
+	{
+		return GetImpl()->PopImport();
 	}
 
 protected:
@@ -623,7 +686,7 @@ struct FRunningContext : FAccessContext
 	bool IsRuntimeErrorRequested() { return GetImpl()->IsRuntimeErrorRequested(); }
 
 	template <typename TFunctor>
-	void EnterVM(TFunctor F)
+	void EnterVM(AUTORTFM_IMPLICIT_DISABLE TFunctor F)
 	{
 		AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
 		EnterVM_Internal(EEnterVMMode::Auto, ::MoveTemp(F));
@@ -631,17 +694,12 @@ struct FRunningContext : FAccessContext
 
 	// Creates a new transaction and ensure a new matching failure context is created to match
 	template <typename TFunctor>
-	void TransactThenEnterVM(TFunctor F)
+	void TransactThenEnterVM(AUTORTFM_IMPLICIT_DISABLE TFunctor F)
 	{
 		AutoRTFM::TransactThenOpen([&] {
 			EnterVM_Internal(EEnterVMMode::NewTransaction, F);
 		});
 	}
-
-	// Called when a native call to C++, via AutoRTFM::Close() returns a status
-	// that is not OnTrack. This function will handle the failure based on the
-	// failure kind.
-	COREUOBJECT_API FOpResult HandleAutoRTFMFailure(AutoRTFM::EContextStatus Status);
 
 private:
 	friend struct FIOContext;
@@ -658,6 +716,7 @@ private:
 
 protected:
 	friend struct FContextImpl;
+	friend struct FSamplingProfiler;
 
 	FRunningContext(FContextImpl* Impl, EIsInHandshake IsInHandshake)
 		: FAccessContext(Impl, IsInHandshake)
@@ -722,53 +781,53 @@ struct FAllocationContext : FAccessContext
 
 	// It's preferable to call this instead of using Allocate(FHeap::FastSpace) because it's faster. However, it's not wrong to say
 	// Allocate(FHeap::FastSpace).
-	std::byte* AllocateFastCell(size_t NumBytes) const
+	AUTORTFM_DISABLE std::byte* AllocateFastCell(size_t NumBytes) const
 	{
 		CheckInvariants();
 		return GetImpl()->AllocateFastCell(NumBytes);
 	}
 
-	std::byte* TryAllocateFastCell(size_t NumBytes) const
+	AUTORTFM_DISABLE std::byte* TryAllocateFastCell(size_t NumBytes) const
 	{
 		CheckInvariants();
 		return GetImpl()->TryAllocateFastCell(NumBytes);
 	}
 
-	std::byte* AllocateAuxCell(size_t NumBytes) const
+	AUTORTFM_DISABLE std::byte* AllocateAuxCell(size_t NumBytes) const
 	{
 		CheckInvariants();
 		return GetImpl()->AllocateAuxCell(NumBytes);
 	}
 
-	std::byte* TryAllocateAuxCell(size_t NumBytes) const
+	AUTORTFM_DISABLE std::byte* TryAllocateAuxCell(size_t NumBytes) const
 	{
 		CheckInvariants();
 		return GetImpl()->TryAllocateAuxCell(NumBytes);
 	}
 
 	// Special reservation for EmergentTypes where offset fits in 32 bits.
-	std::byte* AllocateEmergentType(size_t NumBytes) const
+	AUTORTFM_DISABLE std::byte* AllocateEmergentType(size_t NumBytes) const
 	{
 		CheckInvariants();
 		return FHeap::EmergentSpace->Allocate(NumBytes);
 	}
 
-	std::byte* TryAllocate(FSubspace* Subspace, size_t NumBytes) const
+	AUTORTFM_DISABLE std::byte* TryAllocate(FSubspace* Subspace, size_t NumBytes) const
 	{
 		CheckInvariants();
 		return Subspace->TryAllocate(NumBytes);
 	}
-	std::byte* TryAllocate(FSubspace* Subspace, size_t NumBytes, size_t Alignment) const
+	AUTORTFM_DISABLE std::byte* TryAllocate(FSubspace* Subspace, size_t NumBytes, size_t Alignment) const
 	{
 		CheckInvariants();
 		return Subspace->TryAllocate(NumBytes, Alignment);
 	}
-	std::byte* Allocate(FSubspace* Subspace, size_t NumBytes) const
+	AUTORTFM_DISABLE std::byte* Allocate(FSubspace* Subspace, size_t NumBytes) const
 	{
 		CheckInvariants();
 		return Subspace->Allocate(NumBytes);
 	}
-	std::byte* Allocate(FSubspace* Subspace, size_t NumBytes, size_t Alignment) const
+	AUTORTFM_DISABLE std::byte* Allocate(FSubspace* Subspace, size_t NumBytes, size_t Alignment) const
 	{
 		CheckInvariants();
 		return Subspace->Allocate(NumBytes, Alignment);
@@ -841,15 +900,9 @@ inline FIOContext::FIOContext(const FRunningContext& Other)
 }
 
 template <typename TFunc>
-decltype(auto) FIOContext::Create(const TFunc& Func, EContextHeapRole HeapRole)
-{
-	FIOContextScope Scope{HeapRole};
-	return Func(Scope.Context);
-}
-
-template <typename TFunc>
 void FIOContext::AcquireAccess(const TFunc& Func) const
 {
+	AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
 	GetImpl()->AcquireAccess();
 	GetImpl()->EnterConservativeStack([this, &Func]() {
 		Func(FRunningContext(*this));
@@ -868,9 +921,9 @@ template <typename TFunctor>
 auto FContextImpl::PushNativeFrame(
 	VFailureContext* FailureContext,
 	VTask* Task,
-	FOp* AwaitPC,
+	VBatchedRefs* BatchedRefs,
 	VValue& EffectToken,
-	const VNativeFunction* Callee,
+	const VNativeProcedure* Callee,
 	const FOp* CallerPC,
 	VFrame* CallerFrame,
 	const TFunctor& F)
@@ -879,7 +932,7 @@ auto FContextImpl::PushNativeFrame(
 	FNativeFrame NativeContext{
 		.FailureContext = FailureContext,
 		.Task = Task,
-		.AwaitPC = AwaitPC,
+		.BatchedRefs = BatchedRefs,
 		.EffectToken = EffectToken,
 		.Callee = Callee,
 		.CallerPC = CallerPC,

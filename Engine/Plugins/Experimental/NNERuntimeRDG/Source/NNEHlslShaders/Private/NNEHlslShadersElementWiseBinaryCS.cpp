@@ -49,7 +49,7 @@ namespace UE::NNEHlslShaders::Internal
 
 		if (OpFunc == "")
 		{
-			UE_LOG(LogNNERuntimeRDGHlsl, Warning, TEXT("Undefined ElementWise Binary operator name for operator:%d"), int(OpType));
+			UE_LOGF(LogNNERuntimeRDGHlsl, Warning, "Undefined ElementWise Binary operator name for operator:%d", int(OpType));
 		}
 
 		return OpFunc;

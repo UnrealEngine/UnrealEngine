@@ -4,7 +4,7 @@
 
 #if !(defined(DISABLE_THREAD_IDLE_STATS) && DISABLE_THREAD_IDLE_STATS)
 #if CPUPROFILERTRACE_ENABLED
-UE_TRACE_CHANNEL_DEFINE(ThreadIdleScopeChannel);
+UE_TRACE_CHANNEL_DEFINE(ThreadIdleScopeChannel, "Thread idle time tracking. Marks periods when threads are idle or waiting by adding cpu profiler events for them.");
 TRACE_CPUPROFILER_EVENT_DECLARE(ThreadIdleScopeTraceEventId);
 #endif
 

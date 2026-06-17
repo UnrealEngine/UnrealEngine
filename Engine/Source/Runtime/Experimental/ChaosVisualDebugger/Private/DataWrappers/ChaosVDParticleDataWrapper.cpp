@@ -272,7 +272,7 @@ bool FChaosVDParticleDataWrapper::HasLegacyDebugName() const
 
 FString FChaosVDParticleDataWrapper::GetDebugName() const
 {
-	static FString DefaultDebugName(TEXT("UnnamedParticle"));
+	static FString DefaultDebugName("UnnamedParticle");
 
 	if (ParticleMetadataInstance.IsValid())
 	{

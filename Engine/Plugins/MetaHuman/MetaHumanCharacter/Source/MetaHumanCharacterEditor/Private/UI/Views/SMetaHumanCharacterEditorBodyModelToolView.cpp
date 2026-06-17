@@ -17,6 +17,7 @@
 void SMetaHumanCharacterEditorBodyModelToolView::Construct(const FArguments& InArgs, UMetaHumanCharacterEditorToolWithSubTools* InTool)
 {
 	SMetaHumanCharacterEditorToolView::Construct(SMetaHumanCharacterEditorToolView::FArguments(), InTool);
+	bOptionalMetaHumanContentInstalled = FMetaHumanCharacterEditorModule::IsOptionalMetaHumanContentInstalled();
 }
 
 UInteractiveToolPropertySet* SMetaHumanCharacterEditorBodyModelToolView::GetToolProperties() const
@@ -233,21 +234,28 @@ void SMetaHumanCharacterEditorBodyModelToolView::MakeFixedCompatibilityWarningVi
 
 TSharedRef<SWidget> SMetaHumanCharacterEditorBodyModelToolView::CreateParametricSubToolViewSection()
 {
-	UMetaHumanCharacterParametricBodyProperties* ParametricBodyProperties = Cast<UMetaHumanCharacterParametricBodyProperties>(GetToolProperties());
-	if (!ParametricBodyProperties)
-	{
-		return SNullWidget::NullWidget;
-	}
-	FProperty* ShowMeasurementsProperty = UMetaHumanCharacterParametricBodyProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterParametricBodyProperties, bShowMeasurements));
-	FProperty* ScaleMeasurementRangesWithHeight = UMetaHumanCharacterParametricBodyProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterParametricBodyProperties, bScaleRangesByHeight));
-
 	const UMetaHumanCharacterEditorBodyModelTool* BodyModelTool = Cast<UMetaHumanCharacterEditorBodyModelTool>(Tool);
-	if (!IsValid(BodyModelTool))
+	UMetaHumanCharacterEditorHeadAndBodyParameterProperties* BodyParameterProperties = BodyModelTool ? BodyModelTool->BodyParameterProperties.Get() : nullptr;
+	UMetaHumanCharacterParametricBodyProperties* ParametricBodyProperties = Cast<UMetaHumanCharacterParametricBodyProperties>(GetToolProperties());
+	if (!BodyParameterProperties || !ParametricBodyProperties)
 	{
 		return SNullWidget::NullWidget;
 	}
-	UMetaHumanCharacterEditorBodyParameterProperties* BodyParameterProperties = BodyModelTool->BodyParameterProperties;
-	FProperty* GlobalDeltaProperty = UMetaHumanCharacterEditorBodyParameterProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorBodyParameterProperties, GlobalDelta));
+	
+	FProperty* ShowMeasurementsProperty = UMetaHumanCharacterParametricBodyProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterParametricBodyProperties, bShowMeasurements));
+	FProperty* ScaleMeasurementRangesWithHeightProperty = UMetaHumanCharacterParametricBodyProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterParametricBodyProperties, bScaleRangesByHeight));
+	FProperty* UnlockBodyRangesProperty = UMetaHumanCharacterParametricBodyProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterParametricBodyProperties, bUnlockBodyRanges));
+	FProperty* ParametersRangeMultiplierProperty = UMetaHumanCharacterParametricBodyProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterParametricBodyProperties, ParametersRangeMultiplier));
+	FProperty* DeltaProperty = UMetaHumanCharacterEditorHeadAndBodyParameterProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorHeadAndBodyParameterProperties, BodyDelta));
+
+	const void* ParametricBodyPropertiesDefault = ParametricBodyProperties->GetClass()->GetDefaultObject<UMetaHumanCharacterParametricBodyProperties>();
+	const void* BodyParameterPropertiesDefault = BodyParameterProperties->GetClass()->GetDefaultObject<UMetaHumanCharacterEditorHeadAndBodyParameterProperties>();
+
+	TSharedRef<SWidget> ParametersRangeMultiplierWidget = CreatePropertySpinBoxWidget(ParametersRangeMultiplierProperty->GetDisplayNameText(), ParametersRangeMultiplierProperty, ParametricBodyProperties, ParametricBodyPropertiesDefault);
+	ParametersRangeMultiplierWidget->SetEnabled(TAttribute<bool>::CreateLambda([ParametricBodyProperties]()
+		{
+			return ParametricBodyProperties && ParametricBodyProperties->bUnlockBodyRanges;
+		}));
 
 	const TArray<FName> GlobalConstraintsNames =
 	{
@@ -289,7 +297,8 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorBodyModelToolView::CreateParametric
 		TEXT("Forearm"),
 		TEXT("Bicep"),
 		TEXT("Elbow"),
-		TEXT("Wrist")
+		TEXT("Wrist"),
+		TEXT("Hand Circumference")
 	};
 
 	const TArray<FName> LegsConstraintsNames =
@@ -385,18 +394,28 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorBodyModelToolView::CreateParametric
 				SNew(SVerticalBox)
 				+ SVerticalBox::Slot()
 				[
-					CreatePropertyCheckBoxWidget(ShowMeasurementsProperty->GetDisplayNameText(), ShowMeasurementsProperty, ParametricBodyProperties)
+					CreatePropertyCheckBoxWidget(ShowMeasurementsProperty->GetDisplayNameText(), ShowMeasurementsProperty, ParametricBodyProperties, ParametricBodyPropertiesDefault)
 				]
 
 				+ SVerticalBox::Slot()
 				[
-					CreatePropertyCheckBoxWidget(ScaleMeasurementRangesWithHeight->GetDisplayNameText(), ScaleMeasurementRangesWithHeight, ParametricBodyProperties)
+					CreatePropertyCheckBoxWidget(ScaleMeasurementRangesWithHeightProperty->GetDisplayNameText(), ScaleMeasurementRangesWithHeightProperty, ParametricBodyProperties, ParametricBodyPropertiesDefault)
+				]
+
+				+ SVerticalBox::Slot()
+				[
+					CreatePropertyCheckBoxWidget(UnlockBodyRangesProperty->GetDisplayNameText(), UnlockBodyRangesProperty, ParametricBodyProperties, ParametricBodyPropertiesDefault)
+				]
+
+				+ SVerticalBox::Slot()
+				[
+					ParametersRangeMultiplierWidget
 				]
 
 				+ SVerticalBox::Slot()
 				.AutoHeight()
 				[
-					CreatePropertySpinBoxWidget(GlobalDeltaProperty->GetDisplayNameText(), GlobalDeltaProperty, BodyParameterProperties)
+					CreatePropertySpinBoxWidget(DeltaProperty->GetDisplayNameText(), DeltaProperty, BodyParameterProperties, BodyParameterPropertiesDefault)
 				]
 
 				+ SVerticalBox::Slot()
@@ -548,18 +567,14 @@ EVisibility SMetaHumanCharacterEditorBodyModelToolView::GetParametricSubToolFixe
 
 EVisibility SMetaHumanCharacterEditorBodyModelToolView::GetFixedCompatibilitySubToolViewVisibility() const
 {
-	const bool bIsVisible = IsValid(Cast<UMetaHumanCharacterFixedCompatibilityBodyProperties>(GetToolProperties()));
-	const bool bMetaHumanContentAvailable = FMetaHumanCharacterEditorModule::IsOptionalMetaHumanContentInstalled();
-	
-	return (bIsVisible && bMetaHumanContentAvailable) ? EVisibility::Visible : EVisibility::Collapsed;
+	const bool bIsVisible = IsValid(Cast<UMetaHumanCharacterFixedCompatibilityBodyProperties>(GetToolProperties()));	
+	return (bIsVisible && bOptionalMetaHumanContentInstalled) ? EVisibility::Visible : EVisibility::Collapsed;
 }
 
 EVisibility SMetaHumanCharacterEditorBodyModelToolView::GetFixedCompatibilitySubToolWarningVisibility() const
 {
-	const bool bIsVisible = IsValid(Cast<UMetaHumanCharacterFixedCompatibilityBodyProperties>(GetToolProperties()));
-	const bool bMetaHumanContentAvailable = FMetaHumanCharacterEditorModule::IsOptionalMetaHumanContentInstalled();
-	
-	return (bIsVisible && !bMetaHumanContentAvailable) ? EVisibility::Visible : EVisibility::Collapsed;
+	const bool bIsVisible = IsValid(Cast<UMetaHumanCharacterFixedCompatibilityBodyProperties>(GetToolProperties()));		
+	return (bIsVisible && !bOptionalMetaHumanContentInstalled) ? EVisibility::Visible : EVisibility::Collapsed;
 }
 
 #undef LOCTEXT_NAMESPACE

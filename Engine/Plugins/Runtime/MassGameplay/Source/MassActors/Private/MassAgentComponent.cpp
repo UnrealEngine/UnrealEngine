@@ -11,16 +11,28 @@
 #include "MassActorSubsystem.h"
 #include "MassSpawner.h"
 #include "Net/UnrealNetwork.h"
-#include "MassReplicationSubsystem.h"
 #include "MassReplicationFragments.h"
 #include "MassMovementFragments.h"
 #include "GameFramework/CharacterMovementComponent.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MassAgentComponent)
 
+namespace UE::Mass::Debug
+{
+	bool bBreakOnFailedAgentCheck = true;
+
+	namespace
+	{
+		FAutoConsoleVariableRef CVars[] = 
+		{
+			{TEXT("mass.debug.BreakOnFailedAgentCheck"), bBreakOnFailedAgentCheck, TEXT("Enabled by default. If disabled, won't cause check failures when AgentComponent is in an unexpected state.")}
+		};
+	}
+}
+
 #define MASSAGENT_CHECK( condition, Format, ... ) \
 	UE_CVLOG(!(condition), GetOwner(), LogMass, Error, Format, ##__VA_ARGS__); \
-	checkf( condition, Format, ##__VA_ARGS__ );
+	checkf(condition || !UE::Mass::Debug::bBreakOnFailedAgentCheck, Format, ##__VA_ARGS__);
 
 //----------------------------------------------------------------------//
 // UMassAgentComponent
@@ -77,7 +89,7 @@ void UMassAgentComponent::PostEditChangeProperty(FPropertyChangedEvent& Property
 
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 
-	if (PropertyChangedEvent.Property && PropertyChangedEvent.Property->GetFName() == NAME_EntityConfig)
+	if (PropertyChangedEvent.MemberProperty && PropertyChangedEvent.MemberProperty->GetFName() == NAME_EntityConfig)
 	{
 		EntityConfig.ForceRegenerateGUID();
 	}
@@ -297,6 +309,14 @@ void UMassAgentComponent::PuppetInitializationAborted()
 	SwitchToState(EAgentComponentState::PuppetPaused);
 }
 
+void UMassAgentComponent::PuppetReplicationAborted()
+{
+	MASSAGENT_CHECK(State == EAgentComponentState::PuppetPendingReplication,
+		TEXT("%s is expecting to be in state[PuppetPendingReplication] but is in %s"), ANSI_TO_TCHAR(__FUNCTION__), *UEnum::GetValueAsString(State));
+	// No Mass entity exists yet in this state (no handle, no NetID). Just reset.
+	SwitchToState(EAgentComponentState::None);
+}
+
 void UMassAgentComponent::ClearEntityHandle()
 {
 	MASSAGENT_CHECK(State == EAgentComponentState::EntityCreated,
@@ -396,7 +416,7 @@ void UMassAgentComponent::DebugCheckStateConsistency()
 				{
 					const FMassEntityManager& EntityManager = EntitySubsystem->GetEntityManager();
 					const bool bIsValidEntity = EntityManager.IsEntityValid(AgentHandle);
-					MASSAGENT_CHECK(bIsValidEntity, TEXT("Exepecting a valid entity in state"), *UEnum::GetValueAsString(State))
+					MASSAGENT_CHECK(bIsValidEntity, TEXT("Exepecting a valid entity in state %s"), *UEnum::GetValueAsString(State))
 					if (bIsValidEntity)
 					{
 						const bool bIsBuiltEntity = EntityManager.IsEntityBuilt(AgentHandle);
@@ -506,8 +526,8 @@ void UMassAgentComponent::KillEntity(const bool bDestroyActor)
 
 void UMassAgentComponent::PausePuppet(const bool bPause)
 {
-	MASSAGENT_CHECK(IsPuppet(), TEXT("%s can only be called when the the mass agent component acts as a puppet. Current state is %s"), ANSI_TO_TCHAR(__FUNCTION__), *UEnum::GetValueAsString(State));
-	if (IsPuppetPaused() != bPause)
+	if (ensureMsgf(IsPuppet(), TEXT("%s can only be called when the the mass agent component acts as a puppet. Current state is %s"), ANSI_TO_TCHAR(__FUNCTION__), *UEnum::GetValueAsString(State))
+		&& IsPuppetPaused() != bPause)
 	{
 		if (UMassAgentSubsystem* AgentSubsystem = UWorld::GetSubsystem<UMassAgentSubsystem>(GetWorld()))
 		{
@@ -533,7 +553,7 @@ void UMassAgentComponent::PausePuppet(const bool bPause)
 
 void UMassAgentComponent::PuppetReplicationPending()
 {
-	checkf(IsNetSimulating(), TEXT("Expecting a replicated pupet"));
+	checkf(IsNetSimulating(), TEXT("Expecting a replicated puppet"));
 	MASSAGENT_CHECK(State == EAgentComponentState::None,
 		TEXT("%s is expecting to be in state[None] but is in %s"), ANSI_TO_TCHAR(__FUNCTION__), *UEnum::GetValueAsString(State));
 
@@ -542,7 +562,7 @@ void UMassAgentComponent::PuppetReplicationPending()
 
 void UMassAgentComponent::SetReplicatedPuppetHandle(FMassEntityHandle NewHandle)
 {
-	checkf(IsNetSimulating(), TEXT("Expecting a replicated pupet"));
+	checkf(IsNetSimulating(), TEXT("Expecting a replicated puppet"));
 	MASSAGENT_CHECK(State == EAgentComponentState::PuppetPendingReplication ||
 		State == EAgentComponentState::PuppetReplicatedOrphan,
 		TEXT("%s is expecting to be in state [PuppetPendingReplication|PuppetReplicatedOrphan] but is in %s"), ANSI_TO_TCHAR(__FUNCTION__), *UEnum::GetValueAsString(State));
@@ -552,7 +572,7 @@ void UMassAgentComponent::SetReplicatedPuppetHandle(FMassEntityHandle NewHandle)
 
 void UMassAgentComponent::ClearReplicatedPuppetHandle()
 {
-	checkf(IsNetSimulating(), TEXT("Expecting a replicated pupet"));
+	checkf(IsNetSimulating(), TEXT("Expecting a replicated puppet"));
 	MASSAGENT_CHECK(State == EAgentComponentState::PuppetPaused,
 		TEXT("%s is expecting to be in state [PuppetPaused] but is in %s"), ANSI_TO_TCHAR(__FUNCTION__), *UEnum::GetValueAsString(State));
 
@@ -567,7 +587,7 @@ void UMassAgentComponent::ClearReplicatedPuppetHandle()
 
 void UMassAgentComponent::MakePuppetAReplicatedOrphan()
 {
-	checkf(IsNetSimulating(), TEXT("Expecting a replicated pupet"));
+	checkf(IsNetSimulating(), TEXT("Expecting a replicated puppet"));
 
 	SwitchToState(EAgentComponentState::PuppetReplicatedOrphan);
 }

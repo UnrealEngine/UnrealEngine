@@ -29,7 +29,7 @@ bool FConversationChoiceDataHandle::NetSerialize(FArchive& Ar, class UPackageMap
 	//uint8 DataNum;
 	//if (Ar.IsSaving())
 	//{
-	//	UE_CLOG(Data.Num() > MAX_uint8, LogCommonConversationRuntime, Warning, TEXT("Too many TargetData sources (%d!) to net serialize. Clamping to %d"), Data.Num(), MAX_uint8);
+	//	UE_CLOGF(Data.Num() > MAX_uint8, LogCommonConversationRuntime, Warning, "Too many TargetData sources (%d!) to net serialize. Clamping to %d", Data.Num(), MAX_uint8);
 	//	DataNum = FMath::Min<int32>(Data.Num(), MAX_uint8);
 	//}
 	//
@@ -40,7 +40,7 @@ bool FConversationChoiceDataHandle::NetSerialize(FArchive& Ar, class UPackageMap
 	//	Data.SetNum(DataNum);
 	//	if (DataNum > 32)
 	//	{
-	//		UE_LOG(LogCommonConversationRuntime, Warning, TEXT("FConversationChoiceDataHandle::NetSerialize received with large DataNum: %d"), DataNum);
+	//		UE_LOGF(LogCommonConversationRuntime, Warning, "FConversationChoiceDataHandle::NetSerialize received with large DataNum: %d", DataNum);
 	//	}
 	//}
 
@@ -77,7 +77,7 @@ bool FConversationChoiceDataHandle::NetSerialize(FArchive& Ar, class UPackageMap
 	//			//	1) we have to manually crawl through the topmost struct's fields since we don't have a FStructProperty for it (just the UScriptProperty)
 	//			//	2) if there are any UStructProperties in the topmost struct's fields, we will assert in FStructProperty::NetSerializeItem.
 
-	//			UE_LOG(LogCommonConversationRuntime, Fatal, TEXT("FConversationChoiceDataHandle::NetSerialize called on data struct %s without a native NetSerialize"), *ScriptStruct->GetName());
+	//			UE_LOGF(LogCommonConversationRuntime, Fatal, "FConversationChoiceDataHandle::NetSerialize called on data struct %ls without a native NetSerialize", *ScriptStruct->GetName());
 
 	//			for (TFieldIterator<FProperty> It(ScriptStruct.Get()); It; ++It)
 	//			{
@@ -94,7 +94,7 @@ bool FConversationChoiceDataHandle::NetSerialize(FArchive& Ar, class UPackageMap
 	//	}
 	//	else if (ScriptStruct.IsError())
 	//	{
-	//		UE_LOG(LogCommonConversationRuntime, Error, TEXT("FConversationChoiceDataHandle::NetSerialize: Bad ScriptStruct serialized, can't recover."));
+	//		UE_LOGF(LogCommonConversationRuntime, Error, "FConversationChoiceDataHandle::NetSerialize: Bad ScriptStruct serialized, can't recover.");
 	//		Ar.SetError();
 	//		break;
 	//	}

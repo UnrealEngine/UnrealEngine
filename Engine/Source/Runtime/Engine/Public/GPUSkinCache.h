@@ -16,12 +16,10 @@
 // * Saves vertex shader computations when we render an object multiple times (EarlyZ, velocity, shadow, BasePass, CustomDepth, Shadow masking)
 // * Fixes velocity rendering (needed for MotionBlur and TemporalAA) for WorldPosOffset animation and morph target animation
 // * RecomputeTangents results in improved tangent space for WorldPosOffset animation and morph target animation
-// * fixed amount of memory per Scene (r.SkinCache.SceneMemoryLimitInMB)
 // * Velocity Rendering for MotionBlur and TemporalAA (test Velocity in BasePass)
 // * r.SkinCache.Mode and r.SkinCache.RecomputeTangents can be toggled at runtime
 
 // TODO:
-// * Test: Tessellation
 // * Quality/Optimization: increase TANGENT_RANGE for better quality or accumulate two components in one 32bit value
 // * Bug: UpdateMorphVertexBuffer needs to handle SkinCacheObjects that have been rejected by the SkinCache (e.g. because it was running out of memory)
 // * Refactor: Unify the 3 compute shaders to use the same C++ setup code for the variables
@@ -65,8 +63,6 @@ struct FVertexBufferAndSRV;
 struct FRayTracingGeometrySegment;
 struct FGlobalShaderPermutationParameters;
 
-extern bool ShouldWeCompileGPUSkinVFShaders(EShaderPlatform Platform, ERHIFeatureLevel::Type FeatureLevel);
-
 UE_DEPRECATED(5.6, "Use GPUSkinCacheStoreDuplicatedVertices instead to check if duplicate vertices need to be stored.")
 extern ENGINE_API bool GPUSkinCacheNeedsDuplicatedVertices();
 
@@ -74,9 +70,8 @@ extern ENGINE_API bool GPUSkinCacheStoreDuplicatedVertices();
 
 extern ENGINE_API ESkinCacheDefaultBehavior GetSkinCacheDefaultBehavior();
 
-// Is it actually enabled?
+UE_DEPRECATED(5.8, "Use FGPUSkinCache::IsGPUSkinCacheEnabled()" )
 extern ENGINE_API int32 GEnableGPUSkinCache;
-extern int32 GSkinCacheRecomputeTangents;
 
 class FGPUSkinCacheEntry;
 
@@ -182,7 +177,9 @@ public:
 	static FColor GetVisualizationDebugColor(const FName& GPUSkinCacheVisualizationMode, FGPUSkinCacheEntry* Entry, FGPUSkinCacheEntry* RayTracingEntry, uint32 SectionIndex);
 	ENGINE_API void DrawVisualizationInfoText(const FName& GPUSkinCacheVisualizationMode, FScreenMessageWriter& ScreenMessageWriter) const;
 
-	static bool IsGPUSkinCacheRayTracingSupported();
+	ENGINE_API static bool IsGPUSkinCacheEnabled(ERHIFeatureLevel::Type FeatureLevel);
+	static int32 GetGPUSkinCacheRecomputeTangentsMode(ERHIFeatureLevel::Type FeatureLevel);
+	static bool IsGPUSkinCacheRayTracingSupported(ERHIFeatureLevel::Type FeatureLevel);
 
 	static FRWBuffer* GetPositionBuffer(FRDGBuilder& GraphBuilder, FGPUSkinCacheEntry const* Entry, uint32 SectionIndex);
 	static FRWBuffer* GetPreviousPositionBuffer(FRDGBuilder& GraphBuilder, FGPUSkinCacheEntry const* Entry, uint32 SectionIndex);
@@ -247,6 +244,8 @@ public:
 	// Releases the dynamic mesh bounds slot associated with a mesh.
 	ENGINE_API void ReleaseDynamicMeshBoundsSlot(int32 Offset, int32 NumSlots);
 
+	static void OnCVarUpdate();
+
 private:
 	friend FGPUSkinCacheEntry;
 
@@ -303,9 +302,6 @@ private:
 
 	ERHIFeatureLevel::Type FeatureLevel;
 	UWorld* World;
-
-	static void CVarSinkFunction();
-	static FAutoConsoleVariableSink CVarSink;
 
 	uint32 GetNextTransitionFence() { return ++TransitionFence; }
 	uint32 TransitionFence = 0;

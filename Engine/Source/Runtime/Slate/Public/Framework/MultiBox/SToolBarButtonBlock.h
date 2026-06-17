@@ -39,6 +39,8 @@ struct FButtonArgs : public TSharedFromThis<FButtonArgs>
 	FOnGetContent OnGetMenuContent;
 	FGetDecoratedButtonDelegate GetDecoratedButtonDelegate;
 
+	TAttribute<EVisibility> VisibilityOverride;
+
 	explicit FButtonArgs() {}
 };
 
@@ -178,6 +180,11 @@ private:
 };
 
 
+template <>
+struct TWidgetTypeTraits<class SToolBarButtonBlock>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
 
 /**
  * Tool bar button MultiBlock widget

@@ -10,6 +10,8 @@
 #include "HAL/PlatformMath.h"
 #include "Logging/LogMacros.h"
 #include "Misc/AssertionMacros.h"
+#include "Misc/PackageAccessTracking.h"
+#include "Misc/PackageAccessTrackingOps.h"
 #include "Misc/PackagePath.h"
 #include "Misc/PreloadableFile.h"
 #include "Misc/ScopeExit.h"
@@ -200,17 +202,21 @@ void FPackagePreloader::EmptyImports()
 	SetIsImportsGathered(false);
 }
 
-bool FPackagePreloader::TryPreload()
+bool FPackagePreloader::TryPreload(FString* OutFailReason)
 {
 	bool bTreatPackageAsLoaded = WasLoadAttempted() || IsPackageLoaded();
 	if (bTreatPackageAsLoaded)
 	{
 		if (AsyncRequest || IsPreloaded())
 		{
-			if (AsyncRequest && !AsyncRequest->bHasFinished)
+			if (AsyncRequest && !AsyncRequest->IsCompleted())
 			{
 				// In case of async loading, the object can be found while still being asynchronously serialized, we need
 				// to wait until the callback is called and the async request is completely done.
+				if (OutFailReason)
+				{
+					*OutFailReason = TEXT("Package is loaded but AsyncRequest is not completed");
+				}
 				return false;
 			}
 
@@ -226,6 +232,11 @@ bool FPackagePreloader::TryPreload()
 		{
 			return true;
 		}
+		else if (AsyncRequest && AsyncRequest->IsFailed())
+		{
+			SetIsPreloadAttempted(true);
+			return true;
+		}
 	}
 
 	if (PackageData.IsGenerated())
@@ -237,20 +248,79 @@ bool FPackagePreloader::TryPreload()
 	}
 	if (IsAsyncLoadingMultithreaded())
 	{
+		bool bResetOldAsyncRequest = false;
+		if (AsyncRequest && AsyncRequest->IsCompleted() && !IsPackageLoaded())
+		{
+			// The AsyncRequest previously finished, but we garbage collected and removed the package from memory
+			// before we had a chance to test IsPackageLoaded. Restart the AsyncRequest.
+			AsyncRequest.Reset();
+			// We will bump it back up down below.
+			PackageData.GetPackageDatas().GetMonitor().OnPreloadAllocatedChanged(PackageData, false);
+			bResetOldAsyncRequest = true;
+			if (OutFailReason)
+			{
+				*OutFailReason = TEXT("AsyncRequest was completed but package is not loaded");
+			}
+		}
+
 		if (!AsyncRequest.IsValid())
 		{
+			// Declare the package as being referenced by the ScriptPackageNameEngine; we look for this in
+			// ProcessUnsolicitedPackages so we can avoid adding an error for the package being loaded without a
+			// referencer.
+			static FName ScriptPackageNameEngine(TEXT("/Script/Engine"));
+			UE_TRACK_REFERENCING_PACKAGE_SCOPED(ScriptPackageNameEngine, PackageAccessTrackingOps::NAME_Load);
+
 			PackageData.GetPackageDatas().GetMonitor().OnPreloadAllocatedChanged(PackageData, true);
 			AsyncRequest = MakeShared<FAsyncRequest>();
-			AsyncRequest->RequestID = LoadPackageAsync(
+			int32 RequestID = LoadPackageAsync(
 				PackageData.GetFileName().ToString(),
 				FLoadPackageAsyncDelegate::CreateLambda(
-					[AsyncRequest = AsyncRequest](const FName&, UPackage*, EAsyncLoadingResult::Type)
+					[AsyncRequest = AsyncRequest, PackageName = this->PackageData.GetPackageName()]
+					(const FName&, UPackage* LoadedPackage, EAsyncLoadingResult::Type)
 					{
-						AsyncRequest->bHasFinished = true;
+						if (!LoadedPackage)
+						{
+							// PackageLoad failed, mark the preload as complete; UCookOnTheFlyServer::LoadPackageInQueue will
+							// call LoadPackage and handle the error.
+							AsyncRequest->SetFailed();
+						}
+						else if (LoadedPackage->GetFName() != PackageName)
+						{
+							// The PackageName is not the name that we loaded. This can happen due to CoreRedirects.
+							// Do not attempt to handle this here in the preloader; just mark the preload complete.
+							// UCookOnTheFlyServer::LoadPackageInQueue will call LoadPackage and will detect the renamed
+							// package there and will handle the update of the cooker.
+							AsyncRequest->SetFailed();
+						}
+						else if (!FPackagePreloader::IsPackageLoaded(PackageName))
+						{
+							UE_LOGF(LogCook, Error,
+								"Package %ls finished loading asynchronously, but IsPackageLoaded returned false. We will try to recover, but this error is unexpected.",
+								*PackageName.ToString());
+							AsyncRequest->SetFailed();
+						}
+						else
+						{
+							AsyncRequest->SetSucceeded();
+						}
 					}
 				),
 				32 /* Use arbitrary higher priority for preload as we're going to need them very soon */
 			);
+			AsyncRequest->SetRequestID(RequestID);
+
+			if (OutFailReason && !bResetOldAsyncRequest)
+			{
+				*OutFailReason = TEXT("AsyncRequest was not yet created");
+			}
+		}
+		else
+		{
+			if (OutFailReason)
+			{
+				*OutFailReason = TEXT("AsyncRequest is not yet complete");
+			}
 		}
 
 		// always return false so we continue to check the status of the load until IsPackageLoaded().
@@ -299,12 +369,17 @@ bool FPackagePreloader::TryPreload()
 		}
 		else
 		{
+			if (OutFailReason)
+			{
+				*OutFailReason = TEXT("Waiting on PreloadableFile async load");
+			}
+
 			return false;
 		}
 	}
 	if (FilePtr->TotalSize() < 0)
 	{
-		UE_LOG(LogCook, Warning, TEXT("Failed to find file when preloading %s."),
+		UE_LOGF(LogCook, Warning, "Failed to find file when preloading %ls.",
 			*PackageData.GetFileName().ToString());
 		SetIsPreloadAttempted(true);
 		PreloadableFile.Reset(PackageData);
@@ -317,7 +392,7 @@ bool FPackagePreloader::TryPreload()
 	if (!IPackageResourceManager::TryRegisterPreloadableArchive(FPackagePath::FromLocalPath(FileNameString),
 		FilePtr, PreloadableFileOpenResult))
 	{
-		UE_LOG(LogCook, Warning, TEXT("Failed to register %s for preload."),
+		UE_LOGF(LogCook, Warning, "Failed to register %ls for preload.",
 			*PackageData.GetFileName().ToString());
 		SetIsPreloadAttempted(true);
 		PreloadableFile.Reset(PackageData);
@@ -334,10 +409,10 @@ void FPackagePreloader::ClearPreload()
 {
 	if (AsyncRequest)
 	{
-		if (!AsyncRequest->bHasFinished)
+		if (!AsyncRequest->IsCompleted())
 		{
-			FlushAsyncLoading(AsyncRequest->RequestID);
-			check(AsyncRequest->bHasFinished);
+			FlushAsyncLoading(AsyncRequest->GetRequestID());
+			check(AsyncRequest->IsCompleted());
 		}
 		PackageData.GetPackageDatas().GetMonitor().OnPreloadAllocatedChanged(PackageData, false);
 		AsyncRequest.Reset();
@@ -351,8 +426,8 @@ void FPackagePreloader::ClearPreload()
 		PackageData.GetFileName().ToString(FileNameString);
 		if (IPackageResourceManager::UnRegisterPreloadableArchive(FPackagePath::FromLocalPath(FileNameString)))
 		{
-			UE_LOG(LogCook, Display,
-				TEXT("PreloadableFile was created for %s but never used. This is wasteful and bad for cook performance."),
+			UE_LOGF(LogCook, Display,
+				"PreloadableFile was created for %ls but never used. This is wasteful and bad for cook performance.",
 				*PackageData.GetPackageName().ToString());
 		}
 		FilePtr->ReleaseCache(); // ReleaseCache to conserve memory if the Linker still has a pointer to it
@@ -434,12 +509,17 @@ void FPackagePreloader::OnPackageLeaveLoadState()
 
 bool FPackagePreloader::IsPackageLoaded() const
 {
-	return IsPackageLoaded(PackageData);
+	return IsPackageLoaded(PackageData.GetPackageName());
 }
 
 bool FPackagePreloader::IsPackageLoaded(const FPackageData& InPackageData)
 {
-	return FindObjectFast<UPackage>(nullptr, InPackageData.GetPackageName()) != nullptr;
+	return IsPackageLoaded(InPackageData.GetPackageName());
+}
+
+bool FPackagePreloader::IsPackageLoaded(FName InPackageName)
+{
+	return FindObjectFast<UPackage>(nullptr, InPackageName) != nullptr;
 }
 
 void FPackagePreloader::IncrementCountFromRequestedLoads()
@@ -682,7 +762,8 @@ bool FPackagePreloader::PumpLoadsTryKickPreload(UCookOnTheFlyServer& COTFS)
 	return true;
 }
 
-bool FPackagePreloader::PumpLoadsIsReadyToLeavePreload()
+bool FPackagePreloader::PumpLoadsIsReadyToLeavePreload(TRefCountPtr<FPackagePreloader>* OutBlocker,
+	FString* OutBlockerReason)
 {
 	// Once we are added to ActivePreloads, we stop caring about the preload status of all of our imports
 	// that are not actively preloading.
@@ -693,7 +774,7 @@ bool FPackagePreloader::PumpLoadsIsReadyToLeavePreload()
 	// need to proceed despite the package possibly not being preloaded, so we don't get stuck in a cycle that
 	// we can't preload all elements of.
 
-	bool bAllActivePreloadsComplete = true;
+	TRefCountPtr<FPackagePreloader> Blocker;
 	TraverseImportGraph(
 		[](FPackagePreloader& Preloader) -> bool // ShouldKeep
 		{
@@ -701,14 +782,23 @@ bool FPackagePreloader::PumpLoadsIsReadyToLeavePreload()
 			// ourself, at the root of the import tree.
 			return Preloader.GetState() == EPreloaderState::ActivePreload;
 		},
-		[&bAllActivePreloadsComplete](FPackagePreloader& Preloader) -> bool // ReportAndIsContinue
+		[&Blocker, OutBlockerReason](FPackagePreloader& Preloader) -> bool // ReportAndIsContinue
 		{
-			bAllActivePreloadsComplete = bAllActivePreloadsComplete && Preloader.TryPreload();
-			return bAllActivePreloadsComplete; // Once we find we will return false, stop searching
+			if (!Preloader.TryPreload(OutBlockerReason))
+			{
+				Blocker = &Preloader;
+				return false; // Once we find we will return false, stop searching.
+			}
+			return true; // Keep searching.
 		},
 		false /* bAllowGather */
 	);
-	return bAllActivePreloadsComplete;
+	bool bBlocked = Blocker.IsValid();
+	if (OutBlocker)
+	{
+		*OutBlocker = MoveTemp(Blocker);
+	}
+	return !bBlocked;
 }
 
 void FPackagePreloader::PumpLoadsMarkLoadAttemptComplete()

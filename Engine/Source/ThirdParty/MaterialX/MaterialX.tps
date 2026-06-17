@@ -3,7 +3,7 @@
   <Name>MaterialX</Name>
   <Location>Engine/Source/ThirdParty/MaterialX</Location>
   <Function>MaterialX is an open standard for representing rich material and look-development content in computer graphics, enabling its platform-independent description and exchange across applications and renderers.</Function>
-  <Eula>https://github.com/AcademySoftwareFoundation/MaterialX/blob/v1.39.3/LICENSE</Eula>
+  <Eula>https://github.com/AcademySoftwareFoundation/MaterialX/blob/v1.39.4/LICENSE</Eula>
   <RedistributeTo>
     <EndUserGroup>Licensees</EndUserGroup>
     <EndUserGroup>Git</EndUserGroup>

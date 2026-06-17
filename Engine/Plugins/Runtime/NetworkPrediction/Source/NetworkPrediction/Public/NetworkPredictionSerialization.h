@@ -10,6 +10,9 @@
 #include "Services/NetworkPredictionInstanceData.h"
 #include "UObject/CoreNet.h"
 
+#define UE_API NETWORKPREDICTION_API
+
+
 #define NETSIM_ENABLE_CHECKSUMS !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 #if NETSIM_ENABLE_CHECKSUMS 
 #define NETSIM_CHECKSUM(Ser) SerializeChecksum(Ser,0xA186A384, false);
@@ -24,6 +27,16 @@
 namespace NetworkPredictionCVars
 {
 	NETSIM_DEVCVAR_SHIPCONST_INT(ForceSendDefaultInputCommands, 0, "np.ForceSendDefaultInputCommands", "While enabled on a client, it will send default input cmds to the server, rather than the locally-produced input. This is a way to introduce de-syncs/rollbacks for debugging.");
+
+	// Options governing fixed-tick time dilation. See CVar definitions for descriptions.
+	extern UE_API TAutoConsoleVariable<bool> EnableTimeDilation;
+	extern UE_API TAutoConsoleVariable<float> TimeDilationAmount;
+	extern UE_API TAutoConsoleVariable<bool> AllowTimeDilationEscalation;
+	extern UE_API TAutoConsoleVariable<float> TimeDilationEscalationDecay;
+	extern UE_API TAutoConsoleVariable<float> TimeDilationEscalationDecayMax;
+	extern UE_API TAutoConsoleVariable<float> TimeDilationMax;
+	extern UE_API TAutoConsoleVariable<float> TimeDilationMin;
+
 }
 
 struct FNetworkPredictionSerialization
@@ -144,8 +157,16 @@ public:
 				}
 				else
 				{
-					UE_NP_TRACE_SYSTEM_FAULT("Recovering from input stream starvation on server. Advancing over dropped client frames [%d-%d]", ServerRecvData.LastConsumedFrame+1, StartFrame-1);
-					ServerRecvData.LastConsumedFrame = StartFrame-1;
+
+					if (!NetworkPredictionCVars::EnableTimeDilation->GetBool())
+					{
+						UE_NP_TRACE_SYSTEM_FAULT("Recovering from input stream starvation on server. Advancing over dropped client frames [%d-%d]", ServerRecvData.LastConsumedFrame + 1, StartFrame - 1);
+						ServerRecvData.LastConsumedFrame = StartFrame - 1;
+					}
+					else
+					{
+						UE_NP_TRACE_SYSTEM_FAULT("Recovering from input stream starvation on server. Advancing over dropped client frame %d", ServerRecvData.LastConsumedFrame + 1);
+					}
 				}
 
 				npEnsure(Frame >= 0);
@@ -345,7 +366,7 @@ private:
 // ---------------------------------------------------------------------------------------------------------------------------
 //	Server -> AP Client
 //
-//	The Fixed/Independent ticking cases differ a bit but still share the same the core payload: Sync/Aux/Physics/Cues.
+//	The Fixed/Independent ticking cases differ a bit but still share the same the core payload: Sync/Aux/Cues.
 //	Fixed tick sends last consumed client input frame # ANd the server frame in order to correlate client/server frame numbers.
 //	Independent tick sends last consumed client input frame # + TotalSimTime in order to detect dropped frames.
 //
@@ -364,12 +385,9 @@ public:
 
 		FNetworkPredictionDriver<ModelDef>::NetSerialize(ClientRecvState.SyncState, P);	// 1. Sync
 		FNetworkPredictionDriver<ModelDef>::NetSerialize(ClientRecvState.AuxState, P);	// 2. Aux
-
-		FNetworkPredictionDriver<ModelDef>::PhysicsNetRecv(P, ClientRecvState.Physics); // 3. Physics
 		
 		UE_NP_TRACE_USER_STATE_SYNC(ModelDef, ClientRecvState.SyncState.Get());
 		UE_NP_TRACE_USER_STATE_AUX(ModelDef, ClientRecvState.AuxState.Get());
-		UE_NP_TRACE_PHYSICS_STATE_RECV(ModelDef, ClientRecvState.Physics);
 	}
 
 	static void NetSend(const FNetSerializeParams& P, TInstanceData<ModelDef>& InstanceData, typename TInstanceFrameState<ModelDef>::FFrame& FrameData)
@@ -378,10 +396,10 @@ public:
 
 		FNetworkPredictionDriver<ModelDef>::NetSerialize(FrameData.SyncState, P);	// 1. Sync
 		FNetworkPredictionDriver<ModelDef>::NetSerialize(FrameData.AuxState, P);	// 2. Aux
-
-		FNetworkPredictionDriver<ModelDef>::PhysicsNetSend(P, InstanceData.Info.Driver); // 3. Physics
 	}
 };
+
+static constexpr float TimeDilationNetSerializationScale = 10000.f;	// Used when net-serializing a float into an int16
 
 template<typename InModelDef>
 class TFixedTickReplicator_AP
@@ -399,6 +417,18 @@ public:
 		
 		const int32 LastConsumedInputFrame = FNetworkPredictionSerialization::ReadCompressedFrame(Ar, TickState->PendingFrame); // 1. Last Consumed (Client) Input Frame
 		const int32 ServerFrame = FNetworkPredictionSerialization::ReadCompressedFrame(Ar, TickState->PendingFrame + TickState->Offset); // 2. Server's Frame
+
+		Ar.SerializeBits(&TickState->bHasTimeDilation, 1); // 3. Whether We have Time Dilation Or Not. Most Of The time We Do Not.. We Don't Need to Send int16 over network
+		if (TickState->bHasTimeDilation)
+		{
+			int16 NetworkTimeDilation = 1;
+			Ar << NetworkTimeDilation; // 4. Time Dilation
+			TickState->SuggestedTimeDilation = FMath::Clamp((float)NetworkTimeDilation / TimeDilationNetSerializationScale, NetworkPredictionCVars::TimeDilationMin->GetFloat(), NetworkPredictionCVars::TimeDilationMax->GetFloat());
+		}
+		else
+		{
+			TickState->SuggestedTimeDilation = 1.f;
+		}
 
 		npEnsure(LastConsumedInputFrame <= TickState->PendingFrame);
 		npEnsure(ServerFrame >= 0);
@@ -438,9 +468,9 @@ public:
 		npEnsureSlow(ClientRecvState.InstanceIdx >= 0);
 		TInstanceData<ModelDef>& InstanceData = DataStore->Instances.GetByIndexChecked(ClientRecvState.InstanceIdx);
 
-		TCommonReplicator_AP<ModelDef>::NetRecv(P, InstanceData, ClientRecvState); // 3. Common
+		TCommonReplicator_AP<ModelDef>::NetRecv(P, InstanceData, ClientRecvState); // 5. Common
 
-		InstanceData.CueDispatcher->NetRecvSavedCues(P.Ar, true, ServerFrame, 0); // 4. NetSimCues
+		InstanceData.CueDispatcher->NetRecvSavedCues(P.Ar, true, ServerFrame, 0); // 6. NetSimCues
 	}
 
 	// ------------------------------------------------------------------------------------------------------------
@@ -457,10 +487,12 @@ public:
 		npCheckSlow(Frames);
 
 		int32 LastConsumedFrame = INDEX_NONE;
+		int32 LastReceivedFrame = INDEX_NONE;
 		TServerRecvData_Fixed<ModelDef>* ServerRecvState = DataStore->ServerRecv.Find(ID);
 		if (ServerRecvState)
 		{
 			LastConsumedFrame = ServerRecvState->LastConsumedFrame;
+			LastReceivedFrame = ServerRecvState->LastRecvFrame;
 		}
 
 		const int32 PendingFrame = TickState->PendingFrame;
@@ -469,9 +501,45 @@ public:
 		FNetworkPredictionSerialization::WriteCompressedFrame(Ar, LastConsumedFrame); // 1. Last Consumed Input Frame (Client's frame)
 		FNetworkPredictionSerialization::WriteCompressedFrame(Ar, PendingFrame); // 2. PendingFrame (Server's frame)
 
-		TCommonReplicator_AP<ModelDef>::NetSend(P, *Instance, Frames->Buffer[PendingFrame]); // 3. Common
+		int32 BufferOffset = LastConsumedFrame - LastReceivedFrame + 2;
 
-		Instance->CueDispatcher->NetSendSavedCues(P.Ar, ENetSimCueReplicationTarget::AutoProxy, true); // 4. NetSimCues
+		if (!NetworkPredictionCVars::AllowTimeDilationEscalation->GetBool())
+		{
+			BufferOffset = FMath::Clamp(BufferOffset, -1, 1);
+		}
+
+		if (LastReceivedFrame == INDEX_NONE || LastConsumedFrame == INDEX_NONE)
+		{
+			BufferOffset = 0;
+		}
+
+		// Calculate desired dilation and send to client
+		float CalculatedTimeDilation = 1.f;
+		bool HasTimeDilation = false;
+
+		if (BufferOffset != 0)
+		{
+			const float TimeDilationDecay = FMath::Clamp(1.0f - (NetworkPredictionCVars::TimeDilationEscalationDecay->GetFloat() * FMath::Abs(BufferOffset)), NetworkPredictionCVars::TimeDilationEscalationDecayMax->GetFloat(), 1.0f);
+			CalculatedTimeDilation = 1.0f + ((NetworkPredictionCVars::TimeDilationAmount->GetFloat() * -BufferOffset) * TimeDilationDecay);
+			CalculatedTimeDilation = FMath::Clamp(CalculatedTimeDilation, NetworkPredictionCVars::TimeDilationMin->GetFloat(), NetworkPredictionCVars::TimeDilationMax->GetFloat());
+			HasTimeDilation = true;
+		}
+		else
+		{
+			CalculatedTimeDilation = 0.f;
+		}
+
+		Ar.SerializeBits(&HasTimeDilation, 1); // 3. Whether we have active time dilation. Most of the time we don't, so we can avoid sending the int16 over the network.
+		
+		if (HasTimeDilation)
+		{
+			int16 NetworkTimeDilation = FMath::RoundToInt(CalculatedTimeDilation * TimeDilationNetSerializationScale);
+			Ar << NetworkTimeDilation; // 4. Time Dilation
+		}
+
+		TCommonReplicator_AP<ModelDef>::NetSend(P, *Instance, Frames->Buffer[PendingFrame]); // 5. Common
+
+		Instance->CueDispatcher->NetSendSavedCues(P.Ar, ENetSimCueReplicationTarget::AutoProxy, true); // 6. NetSimCues
 	}
 };
 
@@ -520,7 +588,7 @@ public:
 
 // ---------------------------------------------------------------------------------------------------------------------------
 //	Server -> SP Client
-//	Like the AP case, the core payload is the same between fixed and independent: Input/Sync/Aux/Physics/Cues
+//	Like the AP case, the core payload is the same between fixed and independent: Input/Sync/Aux/Cues
 //
 //	There are actually 3 cases to consider here:
 //	1. Fixed Tick: only sends server frame #
@@ -546,12 +614,9 @@ public:
 		FNetworkPredictionDriver<ModelDef>::NetSerialize(ClientRecvState.SyncState, P);	// 2. Sync
 		FNetworkPredictionDriver<ModelDef>::NetSerialize(ClientRecvState.AuxState, P);	// 3. Aux
 
-		FNetworkPredictionDriver<ModelDef>::PhysicsNetRecv(P, ClientRecvState.Physics); // 4. Physics
-
 		UE_NP_TRACE_USER_STATE_INPUT(ModelDef, ClientRecvState.InputCmd.Get());
 		UE_NP_TRACE_USER_STATE_SYNC(ModelDef, ClientRecvState.SyncState.Get());
 		UE_NP_TRACE_USER_STATE_AUX(ModelDef, ClientRecvState.AuxState.Get());
-		UE_NP_TRACE_PHYSICS_STATE_RECV(ModelDef, ClientRecvState.Physics);
 	}
 	
 	static void NetSend(const FNetSerializeParams& P, FNetworkPredictionID ID, TModelDataStore<ModelDef>* DataStore, TInstanceData<ModelDef>* InstanceData, int32 PendingFrame)
@@ -568,8 +633,6 @@ public:
 		FNetworkPredictionDriver<ModelDef>::NetSerialize(FrameData.InputCmd, P);	// 1. Input
 		FNetworkPredictionDriver<ModelDef>::NetSerialize(FrameData.SyncState, P);	// 2. Sync
 		FNetworkPredictionDriver<ModelDef>::NetSerialize(FrameData.AuxState, P);	// 3. Aux
-
-		FNetworkPredictionDriver<ModelDef>::PhysicsNetSend(P, InstanceData->Info.Driver); // 4. Physics
 	}
 };
 
@@ -716,3 +779,6 @@ private:
 };
 
 // ---------------------------------------------------------------------------------------------------------------------------
+
+
+#undef UE_API

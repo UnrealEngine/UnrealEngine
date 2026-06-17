@@ -62,11 +62,11 @@ public:
 	FGuid Guid;
 
 	/** Name of the variable */
-	UPROPERTY(EditAnywhere, Category = VariableDefinition)
+	UPROPERTY(EditAnywhere, Category = VariableDefinition,  meta=(NoResetToDefault))
 	FName VariableName;
 
 	/** The data type of the variable */
-	UPROPERTY(EditAnywhere, Category = VariableDefinition, meta=(UseInVariable, UseInProperty))
+	UPROPERTY(EditAnywhere, Category = VariableDefinition, meta=(UseInVariable, UseInProperty, NoResetToDefault))
 	FOptimusDataTypeRef DataType;
 
 	/** The default value for the variable. */

@@ -3,8 +3,8 @@
 
 #include "PhysicsProxy/AnalyticImplicitGroup.h"
 
-DEFINE_LOG_CATEGORY_STATIC(USkeletalMeshSimulationComponentLogging, NoLogging, All);
-//DEFINE_LOG_CATEGORY_STATIC(USkeletalMeshSimulationComponentLogging, Log, All);
+CHAOS_API DECLARE_LOG_CATEGORY_EXTERN(USkeletalMeshSimulationComponentLogging, NoLogging, All);
+//CHAOS_API DECLARE_LOG_CATEGORY_EXTERN(USkeletalMeshSimulationComponentLogging, Log, All);
 
 /**
  * A hierarchy of transforms (bones) that tracks the state of transforms within 
@@ -299,9 +299,9 @@ protected:
 		}
 		check(Roots.Num() != 0);
 		check(NumTransforms == ImplicitGroups.Num());
-		UE_LOG(USkeletalMeshSimulationComponentLogging, Log,
-			TEXT("USkeletalMeshPhysicsProxy::InitHierarchy() - this: %p - "
-				"Implicit groups: %d, num transforms: %d, num roots: %d"),
+		UE_LOGF(USkeletalMeshSimulationComponentLogging, Log,
+			"USkeletalMeshPhysicsProxy::InitHierarchy() - this: %p - "
+				"Implicit groups: %d, num transforms: %d, num roots: %d",
 			this,
 			ImplicitGroups.Num(),
 			NumTransforms,

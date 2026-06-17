@@ -101,9 +101,6 @@ protected:
 	FComponentReference ComponentPicker;
 
 protected:
-	UE_DEPRECATED(5.1, "This property has been deprecated. Please use GetAttachedComponent() instead.")
-	TWeakObjectPtr<UActorComponent> AttachedComponent;
-
 	FLiveLinkSubjectRepresentation SelectedSubject;
 };
 

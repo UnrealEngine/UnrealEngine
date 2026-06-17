@@ -230,7 +230,7 @@ void UGeometryScriptLibrary_MeshSelectionFunctions::GetMeshUniqueSelectionInfo(
 	SelectionType = Selection.GetSelectionType();
 	if (!TargetMesh)
 	{
-		UE_LOG(LogGeometry, Warning, TEXT("GetMeshUniqueSelectionInfo: TargetMesh is Null"));
+		UE_LOGF(LogGeometry, Warning, "GetMeshUniqueSelectionInfo: TargetMesh is Null");
 		NumSelected = Selection.GetNumSelected();
 		return;
 	}
@@ -263,7 +263,7 @@ UDynamicMesh* UGeometryScriptLibrary_MeshSelectionFunctions::CreateSelectAllMesh
 {
 	if (TargetMesh == nullptr)
 	{
-		UE_LOG(LogGeometry, Warning, TEXT("CreateSelectAllMeshSelection: TargetMesh is Null"));
+		UE_LOGF(LogGeometry, Warning, "CreateSelectAllMeshSelection: TargetMesh is Null");
 		return TargetMesh;
 	}
 	TargetMesh->ProcessMesh([&](const FDynamicMesh3& ReadMesh)
@@ -321,7 +321,7 @@ UDynamicMesh* UGeometryScriptLibrary_MeshSelectionFunctions::SelectMeshElementsB
 {
 	if (TargetMesh == nullptr)
 	{
-		UE_LOG(LogGeometry, Warning, TEXT("CreateMeshSelectionByMaterialID: TargetMesh is Null"));
+		UE_LOGF(LogGeometry, Warning, "CreateMeshSelectionByMaterialID: TargetMesh is Null");
 		return TargetMesh;
 	}
 
@@ -329,7 +329,7 @@ UDynamicMesh* UGeometryScriptLibrary_MeshSelectionFunctions::SelectMeshElementsB
 	{
 		if (!ReadMesh.HasAttributes() || ReadMesh.Attributes()->GetMaterialID() == nullptr)
 		{
-			UE_LOG(LogGeometry, Warning, TEXT("CreateMeshSelectionByMaterialID: Mesh does not have material IDs"));
+			UE_LOGF(LogGeometry, Warning, "CreateMeshSelectionByMaterialID: Mesh does not have material IDs");
 			return;
 		}
 
@@ -352,7 +352,7 @@ UDynamicMesh* UGeometryScriptLibrary_MeshSelectionFunctions::SelectMeshElementsB
 {
 	if (TargetMesh == nullptr)
 	{
-		UE_LOG(LogGeometry, Warning, TEXT("CreateMeshSelectionByPolygroup: TargetMesh is Null"));
+		UE_LOGF(LogGeometry, Warning, "CreateMeshSelectionByPolygroup: TargetMesh is Null");
 		return TargetMesh;
 	}
 
@@ -369,7 +369,7 @@ UDynamicMesh* UGeometryScriptLibrary_MeshSelectionFunctions::SelectMeshElementsB
 		{
 			if (!ReadMesh.HasAttributes() || ReadMesh.Attributes()->NumPolygroupLayers() <= GroupLayer.ExtendedLayerIndex)
 			{
-				UE_LOG(LogGeometry, Warning, TEXT("CreateMeshSelectionByPolygroup: Requested Polygroup Layer (%d) not found"), GroupLayer.ExtendedLayerIndex);
+				UE_LOGF(LogGeometry, Warning, "CreateMeshSelectionByPolygroup: Requested Polygroup Layer (%d) not found", GroupLayer.ExtendedLayerIndex);
 				return;
 			}
 
@@ -391,7 +391,7 @@ void UGeometryScriptLibrary_MeshSelectionFunctions::CombineMeshSelections(
 {
 	if (SelectionA.GetSelectionType() != SelectionB.GetSelectionType())
 	{
-		UE_LOG(LogGeometry, Warning, TEXT("CombineMeshSelections: Selections have different types, cannot combine"));
+		UE_LOGF(LogGeometry, Warning, "CombineMeshSelections: Selections have different types, cannot combine");
 	}
 	ResultSelectionOut.SetSelection(SelectionA);
 	ResultSelectionOut.CombineSelectionInPlace(SelectionB, CombineMode);
@@ -408,12 +408,12 @@ UDynamicMesh* UGeometryScriptLibrary_MeshSelectionFunctions::ConvertMeshSelectio
 {
 	if (TargetMesh == nullptr)
 	{
-		UE_LOG(LogGeometry, Warning, TEXT("ConvertMeshSelection: TargetMesh is Null"));
+		UE_LOGF(LogGeometry, Warning, "ConvertMeshSelection: TargetMesh is Null");
 		return TargetMesh;
 	}
 	if (FromSelection.GetSelectionType() == NewType)
 	{
-		UE_LOG(LogGeometry, Warning, TEXT("ConvertMeshSelection: Trying to convert to same type"));
+		UE_LOGF(LogGeometry, Warning, "ConvertMeshSelection: Trying to convert to same type");
 		ToSelection.SetSelection(FromSelection);
 		return TargetMesh;
 	}
@@ -667,7 +667,7 @@ UDynamicMesh* UGeometryScriptLibrary_MeshSelectionFunctions::ConvertIndexArrayTo
 {
 	if (TargetMesh == nullptr)
 	{
-		UE_LOG(LogGeometry, Warning, TEXT("ConvertIndexArrayToMeshSelection: TargetMesh is Null"));
+		UE_LOGF(LogGeometry, Warning, "ConvertIndexArrayToMeshSelection: TargetMesh is Null");
 		return TargetMesh;
 	}
 
@@ -735,7 +735,7 @@ UDynamicMesh* UGeometryScriptLibrary_MeshSelectionFunctions::ConvertIndexSetToMe
 {
 	if (TargetMesh == nullptr)
 	{
-		UE_LOG(LogGeometry, Warning, TEXT("ConvertIndexSetToMeshSelection: TargetMesh is Null"));
+		UE_LOGF(LogGeometry, Warning, "ConvertIndexSetToMeshSelection: TargetMesh is Null");
 		return TargetMesh;
 	}
 
@@ -802,7 +802,7 @@ UDynamicMesh* UGeometryScriptLibrary_MeshSelectionFunctions::ConvertMeshSelectio
 {
 	if (TargetMesh == nullptr)
 	{
-		UE_LOG(LogGeometry, Warning, TEXT("ConvertMeshSelectionToIndexArray: TargetMesh is Null"));
+		UE_LOGF(LogGeometry, Warning, "ConvertMeshSelectionToIndexArray: TargetMesh is Null");
 		return TargetMesh;
 	}
 
@@ -825,12 +825,12 @@ UDynamicMesh* UGeometryScriptLibrary_MeshSelectionFunctions::ConvertIndexListToM
 {
 	if (TargetMesh == nullptr)
 	{
-		UE_LOG(LogGeometry, Warning, TEXT("ConvertIndexListToMeshSelection: TargetMesh is Null"));
+		UE_LOGF(LogGeometry, Warning, "ConvertIndexListToMeshSelection: TargetMesh is Null");
 		return TargetMesh;
 	}
 	if (IndexList.IndexType == EGeometryScriptIndexType::Any)
 	{
-		UE_LOG(LogGeometry, Warning, TEXT("ConvertIndexListToMeshSelection: IndexList has type Any, cannot convert"));
+		UE_LOGF(LogGeometry, Warning, "ConvertIndexListToMeshSelection: IndexList has type Any, cannot convert");
 		return TargetMesh;
 	}
 
@@ -894,7 +894,7 @@ UDynamicMesh* UGeometryScriptLibrary_MeshSelectionFunctions::ConvertMeshSelectio
 {
 	if (TargetMesh == nullptr)
 	{
-		UE_LOG(LogGeometry, Warning, TEXT("ConvertMeshSelectionToIndexList: TargetMesh is Null"));
+		UE_LOGF(LogGeometry, Warning, "ConvertMeshSelectionToIndexList: TargetMesh is Null");
 		return TargetMesh;
 	}
 
@@ -910,7 +910,7 @@ UDynamicMesh* UGeometryScriptLibrary_MeshSelectionFunctions::ConvertMeshSelectio
 
 	if (ResultType == EGeometryScriptIndexType::Any)
 	{
-		UE_LOG(LogGeometry, Warning, TEXT("ConvertMeshSelectionToIndexList: Conversion is not currently supported"));
+		UE_LOGF(LogGeometry, Warning, "ConvertMeshSelectionToIndexList: Conversion is not currently supported");
 	}
 
 	return TargetMesh;
@@ -929,7 +929,7 @@ UDynamicMesh* UGeometryScriptLibrary_MeshSelectionFunctions::SelectMeshElementsI
 {
 	if (TargetMesh == nullptr)
 	{
-		UE_LOG(LogGeometry, Warning, TEXT("SelectMeshElementsInBox: TargetMesh is Null"));
+		UE_LOGF(LogGeometry, Warning, "SelectMeshElementsInBox: TargetMesh is Null");
 		return TargetMesh;
 	}
 
@@ -955,7 +955,7 @@ UDynamicMesh* UGeometryScriptLibrary_MeshSelectionFunctions::SelectMeshElementsI
 {
 	if (TargetMesh == nullptr)
 	{
-		UE_LOG(LogGeometry, Warning, TEXT("SelectMeshElementsInSphere: TargetMesh is Null"));
+		UE_LOGF(LogGeometry, Warning, "SelectMeshElementsInSphere: TargetMesh is Null");
 		return TargetMesh;
 	}
 
@@ -984,7 +984,7 @@ UDynamicMesh* UGeometryScriptLibrary_MeshSelectionFunctions::SelectMeshElementsW
 {
 	if (TargetMesh == nullptr)
 	{
-		UE_LOG(LogGeometry, Warning, TEXT("SelectMeshElementsWithPlane: TargetMesh is Null"));
+		UE_LOGF(LogGeometry, Warning, "SelectMeshElementsWithPlane: TargetMesh is Null");
 		return TargetMesh;
 	}
 
@@ -1012,7 +1012,7 @@ UDynamicMesh* UGeometryScriptLibrary_MeshSelectionFunctions::SelectMeshElementsB
 {
 	if (TargetMesh == nullptr)
 	{
-		UE_LOG(LogGeometry, Warning, TEXT("SelectMeshElementsByNormalAngle: TargetMesh is Null"));
+		UE_LOGF(LogGeometry, Warning, "SelectMeshElementsByNormalAngle: TargetMesh is Null");
 		return TargetMesh;
 	}
 
@@ -1035,7 +1035,7 @@ UDynamicMesh* UGeometryScriptLibrary_MeshSelectionFunctions::SelectMeshSharpEdge
 {
 	if (TargetMesh == nullptr)
 	{
-		UE_LOG(LogGeometry, Warning, TEXT("SelectMeshSharpEdges: TargetMesh is Null"));
+		UE_LOGF(LogGeometry, Warning, "SelectMeshSharpEdges: TargetMesh is Null");
 		return TargetMesh;
 	}
 
@@ -1063,7 +1063,7 @@ UDynamicMesh* UGeometryScriptLibrary_MeshSelectionFunctions::SelectMeshSplitNorm
 {
 	if (TargetMesh == nullptr)
 	{
-		UE_LOG(LogGeometry, Warning, TEXT("SelectMeshSplitNormalEdges: TargetMesh is Null"));
+		UE_LOGF(LogGeometry, Warning, "SelectMeshSplitNormalEdges: TargetMesh is Null");
 		return TargetMesh;
 	}
 
@@ -1071,7 +1071,7 @@ UDynamicMesh* UGeometryScriptLibrary_MeshSelectionFunctions::SelectMeshSplitNorm
 	{
 		if (!Mesh.HasAttributes() || !Mesh.Attributes()->PrimaryNormals())
 		{
-			UE_LOG(LogGeometry, Warning, TEXT("SelectMeshSplitNormalEdges: TargetMesh does has no normals attribute"));
+			UE_LOGF(LogGeometry, Warning, "SelectMeshSplitNormalEdges: TargetMesh does has no normals attribute");
 			return;
 		}
 		const FDynamicMeshNormalOverlay* Normals = Mesh.Attributes()->PrimaryNormals();
@@ -1095,7 +1095,7 @@ UDynamicMesh* UGeometryScriptLibrary_MeshSelectionFunctions::SelectMeshBoundaryE
 {
 	if (TargetMesh == nullptr)
 	{
-		UE_LOG(LogGeometry, Warning, TEXT("SelectMeshBoundaryEdges: TargetMesh is Null"));
+		UE_LOGF(LogGeometry, Warning, "SelectMeshBoundaryEdges: TargetMesh is Null");
 		return TargetMesh;
 	}
 
@@ -1125,7 +1125,7 @@ UDynamicMesh* UGeometryScriptLibrary_MeshSelectionFunctions::SelectSelectionBoun
 {
 	if (TargetMesh == nullptr)
 	{
-		UE_LOG(LogGeometry, Warning, TEXT("SelectSelectionBoundaryEdges: TargetMesh is Null"));
+		UE_LOGF(LogGeometry, Warning, "SelectSelectionBoundaryEdges: TargetMesh is Null");
 		return TargetMesh;
 	}
 
@@ -1172,7 +1172,7 @@ UDynamicMesh* UGeometryScriptLibrary_MeshSelectionFunctions::SelectMeshUVSeamEdg
 	SelectionOut.ClearSelection();
 	if (TargetMesh == nullptr)
 	{
-		UE_LOG(LogGeometry, Warning, TEXT("SelectMeshUVSeamEdges: TargetMesh is Null"));
+		UE_LOGF(LogGeometry, Warning, "SelectMeshUVSeamEdges: TargetMesh is Null");
 		return TargetMesh;
 	}
 
@@ -1201,7 +1201,7 @@ UDynamicMesh* UGeometryScriptLibrary_MeshSelectionFunctions::SelectMeshPolyGroup
 	SelectionOut.ClearSelection();
 	if (TargetMesh == nullptr)
 	{
-		UE_LOG(LogGeometry, Warning, TEXT("SelectMeshPolyGroupBoundaryEdges: TargetMesh is Null"));
+		UE_LOGF(LogGeometry, Warning, "SelectMeshPolyGroupBoundaryEdges: TargetMesh is Null");
 		return TargetMesh;
 	}
 
@@ -1211,7 +1211,7 @@ UDynamicMesh* UGeometryScriptLibrary_MeshSelectionFunctions::SelectMeshPolyGroup
 		{
 			if (!Mesh.HasTriangleGroups())
 			{
-				UE_LOG(LogGeometry, Warning, TEXT("SelectMeshPolyGroupBoundaryEdges: Mesh does not have PolyGroups enabled"));
+				UE_LOGF(LogGeometry, Warning, "SelectMeshPolyGroupBoundaryEdges: Mesh does not have PolyGroups enabled");
 				return;
 			}
 			UE::MeshSelectionLocals::SelectEdgesWithFilter(Mesh, SelectionOut, [&Mesh](int32 EID)
@@ -1224,7 +1224,7 @@ UDynamicMesh* UGeometryScriptLibrary_MeshSelectionFunctions::SelectMeshPolyGroup
 		{
 			if (!Mesh.HasAttributes() || Mesh.Attributes()->NumPolygroupLayers() <= GroupLayer.ExtendedLayerIndex)
 			{
-				UE_LOG(LogGeometry, Warning, TEXT("SelectMeshPolyGroupBoundaryEdges: Requested Polygroup Layer (%d) not found"), GroupLayer.ExtendedLayerIndex);
+				UE_LOGF(LogGeometry, Warning, "SelectMeshPolyGroupBoundaryEdges: Requested Polygroup Layer (%d) not found", GroupLayer.ExtendedLayerIndex);
 				return;
 			}
 
@@ -1253,17 +1253,17 @@ UDynamicMesh* UGeometryScriptLibrary_MeshSelectionFunctions::SelectMeshElementsI
 {
 	if (TargetMesh == nullptr)
 	{
-		UE_LOG(LogGeometry, Warning, TEXT("SelectMeshElementsInsideMesh: TargetMesh is Null"));
+		UE_LOGF(LogGeometry, Warning, "SelectMeshElementsInsideMesh: TargetMesh is Null");
 		return TargetMesh;
 	}
 	if (SelectionMesh == nullptr)
 	{
-		UE_LOG(LogGeometry, Warning, TEXT("SelectMeshElementsInsideMesh: SelectionMesh is Null"));
+		UE_LOGF(LogGeometry, Warning, "SelectMeshElementsInsideMesh: SelectionMesh is Null");
 		return TargetMesh;
 	}
 	if (SelectionMesh == TargetMesh)
 	{
-		UE_LOG(LogGeometry, Warning, TEXT("SelectMeshElementsInsideMesh: SelectionMesh == TargetMesh, this is not supported"));
+		UE_LOGF(LogGeometry, Warning, "SelectMeshElementsInsideMesh: SelectionMesh == TargetMesh, this is not supported");
 		// TODO: could select-all here?
 		return TargetMesh;
 	}
@@ -1309,7 +1309,7 @@ UDynamicMesh* UGeometryScriptLibrary_MeshSelectionFunctions::InvertMeshSelection
 {
 	if (TargetMesh == nullptr)
 	{
-		UE_LOG(LogGeometry, Warning, TEXT("InvertMeshSelection: TargetMesh is Null"));
+		UE_LOGF(LogGeometry, Warning, "InvertMeshSelection: TargetMesh is Null");
 		return TargetMesh;
 	}
 
@@ -1337,25 +1337,25 @@ UDynamicMesh* UGeometryScriptLibrary_MeshSelectionFunctions::ExpandMeshSelection
 {
 	if (TargetMesh == nullptr)
 	{
-		UE_LOG(LogGeometry, Warning, TEXT("ExpandMeshSelectionToConnected: TargetMesh is Null"));
+		UE_LOGF(LogGeometry, Warning, "ExpandMeshSelectionToConnected: TargetMesh is Null");
 		return TargetMesh;
 	}
 	if (Selection.IsEmpty())
 	{
-		UE_LOG(LogGeometry, Warning, TEXT("ExpandMeshSelectionToConnected: Initial Selection is Empty"));
+		UE_LOGF(LogGeometry, Warning, "ExpandMeshSelectionToConnected: Initial Selection is Empty");
 		return TargetMesh;
 	}
 	if (Selection.GetSelectionType() == EGeometryScriptMeshSelectionType::Vertices)
 	{
 		// todo: this...
-		UE_LOG(LogGeometry, Warning, TEXT("ExpandMeshSelectionToConnected: Vertex Selection currently not supported"));
+		UE_LOGF(LogGeometry, Warning, "ExpandMeshSelectionToConnected: Vertex Selection currently not supported");
 		NewSelection.SetSelection(Selection);
 		return TargetMesh;
 	}
 	if (Selection.GetSelectionType() == EGeometryScriptMeshSelectionType::Edges)
 	{
 		// todo: implement this
-		UE_LOG(LogGeometry, Warning, TEXT("ExpandMeshSelectionToConnected: Edge Selection currently not supported"));
+		UE_LOGF(LogGeometry, Warning, "ExpandMeshSelectionToConnected: Edge Selection currently not supported");
 		NewSelection.SetSelection(Selection);
 		return TargetMesh;
 	}
@@ -1363,7 +1363,7 @@ UDynamicMesh* UGeometryScriptLibrary_MeshSelectionFunctions::ExpandMeshSelection
 	if (Selection.GetSelectionType() == EGeometryScriptMeshSelectionType::Polygroups &&
 		ConnectionType == EGeometryScriptTopologyConnectionType::Polygroup)
 	{
-		UE_LOG(LogGeometry, Warning, TEXT("ExpandMeshSelectionToConnected: Expanding Polygroup Selection to Connected Polygroups will not change selection"));
+		UE_LOGF(LogGeometry, Warning, "ExpandMeshSelectionToConnected: Expanding Polygroup Selection to Connected Polygroups will not change selection");
 		NewSelection.SetSelection(Selection);	// this setup makes no sense
 		return TargetMesh;
 	}
@@ -1440,12 +1440,12 @@ UDynamicMesh* UGeometryScriptLibrary_MeshSelectionFunctions::ExpandContractMeshS
 {
 	if (TargetMesh == nullptr)
 	{
-		UE_LOG(LogGeometry, Warning, TEXT("ExpandContractMeshSelection: TargetMesh is Null"));
+		UE_LOGF(LogGeometry, Warning, "ExpandContractMeshSelection: TargetMesh is Null");
 		return TargetMesh;
 	}
 	if (Selection.IsEmpty())
 	{
-		UE_LOG(LogGeometry, Warning, TEXT("ExpandContractMeshSelection: Initial Selection is Empty"));
+		UE_LOGF(LogGeometry, Warning, "ExpandContractMeshSelection: Initial Selection is Empty");
 		return TargetMesh;
 	}
 	if (Iterations <= 0)

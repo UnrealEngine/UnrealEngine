@@ -2,6 +2,7 @@
 package com.epicgames.unreal;
 
 import android.content.Context;
+import android.content.pm.PackageInfo;
 import android.graphics.Bitmap;
 import android.graphics.Bitmap.Config;
 import android.graphics.Canvas;
@@ -31,6 +32,9 @@ import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import androidx.webkit.WebSettingsCompat;
+import androidx.webkit.WebViewCompat;
+import androidx.webkit.WebViewFeature;
 import java.io.ByteArrayInputStream;
 
 
@@ -88,7 +92,7 @@ class WebViewControl
 		public float VOffset;
 	}
 
-	public WebViewControl(long inNativePtr, int width, int height, boolean swizzlePixels, boolean vulkanRenderer, final boolean bEnableRemoteDebugging, final boolean bUseTransparency, final boolean bEnableDomStorage, final boolean bShouldUseBitmapRender, final String userAgentApplication, boolean bEnableFloatingCloseButton)
+	public WebViewControl(long inNativePtr, int width, int height, boolean swizzlePixels, boolean vulkanRenderer, final boolean bEnableRemoteDebugging, final boolean bUseTransparency, final boolean bEnableDomStorage, final boolean bShouldUseBitmapRender, final String userAgentApplication, boolean bEnableFloatingCloseButton, final boolean bEnablePaymentRequest)
 	{
 		final WebViewControl w = this;
 
@@ -124,7 +128,16 @@ class WebViewControl
 				webView = new GLWebView(GameActivity.Get());
 				webView.setWebViewClient(new ViewClient());
 				webView.setWebChromeClient(new ChromeClient());
+
+				// Expose the active WebView provider's package + version in the UA so the server
+				// can detect unsupported WebView versions and adjust page behavior accordingly.
 				String UserAgent = WebSettings.getDefaultUserAgent(GameActivity.Get()) + " " + userAgentApplication;
+				PackageInfo webViewPackage = WebViewCompat.getCurrentWebViewPackage(GameActivity.Get());
+				if (webViewPackage != null && webViewPackage.versionName != null)
+				{
+					UserAgent += " AndroidSystemWebView/" + webViewPackage.versionName;
+				}
+
 				webView.getSettings().setUserAgentString(UserAgent);
 				webView.getSettings().setJavaScriptEnabled(true);
 				webView.getSettings().setJavaScriptCanOpenWindowsAutomatically(true);
@@ -140,6 +153,12 @@ class WebViewControl
 				webView.getSettings().setLoadWithOverviewMode(true);
 				webView.getSettings().setUseWideViewPort(true);
 
+				// Enable the W3C PaymentRequest API in this WebView (requires WebView 137+).
+				if (bEnablePaymentRequest && WebViewFeature.isFeatureSupported(WebViewFeature.PAYMENT_REQUEST))
+				{
+					WebSettingsCompat.setPaymentRequestEnabled(webView.getSettings(), true);
+				}
+
 				//3D is the default if not using Bitmap
 				webView.SetBitmapDraw(TargetCanvas);
 				webView.SetAndroid3DBrowser(TargetBitmap == null);
@@ -147,6 +166,13 @@ class WebViewControl
 				if (bUseTransparency)
 				{
 					webView.setBackgroundColor(Color.TRANSPARENT);
+				}
+
+				// if needed for compatiblity we can set this configrules variable
+				boolean bUseSoftwareLayer = "true".equals(GameActivity.Get().ConfigRulesVars.getOrDefault("Android.ForceSoftwareWebView", "false"));
+				if (bUseSoftwareLayer)
+				{
+					webView.setLayerType(View.LAYER_TYPE_SOFTWARE, null);
 				}
 
 				// Wrap the webview in a layout that will do absolute positioning for us

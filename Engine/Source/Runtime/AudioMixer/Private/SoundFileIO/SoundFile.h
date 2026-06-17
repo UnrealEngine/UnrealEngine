@@ -238,7 +238,7 @@ namespace Audio
 	class ISoundFile
 	{
 	public:
-		virtual ~ISoundFile() {}
+		virtual ~ISoundFile() = default;
 		virtual ESoundFileError::Type GetState(ESoundFileState::Type& OutState) const = 0;
 		virtual ESoundFileError::Type GetError() const = 0;
 		virtual ESoundFileError::Type GetId(uint32& OutId) const = 0;
@@ -253,7 +253,7 @@ namespace Audio
 	class ISoundFileReader
 	{
 	public:
-		virtual ~ISoundFileReader() {}
+		virtual ~ISoundFileReader() = default;
 
 		virtual ESoundFileError::Type Init(TSharedPtr<ISoundFile> InSoundFileData, bool bIsStreamed) = 0;
 		virtual ESoundFileError::Type Init(const TArray<uint8>* InData) = 0;
@@ -270,7 +270,7 @@ namespace Audio
 	class ISoundFileWriter
 	{
 	public:
-		virtual ~ISoundFileWriter() {}
+		virtual ~ISoundFileWriter() = default;
 
 		virtual ESoundFileError::Type Init(const FSoundFileDescription& FileDescription, const TArray<ESoundFileChannelMap::Type>& InChannelMap, double EncodingQuality) = 0;
 		virtual ESoundFileError::Type Release() = 0;

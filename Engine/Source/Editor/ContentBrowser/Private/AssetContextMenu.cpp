@@ -639,7 +639,8 @@ void FAssetContextMenu::AddExploreMenuOptions(UToolMenu* Menu)
 
 bool FAssetContextMenu::AddPublicStateMenuOptions(UToolMenu* Menu)
 {
-	if (!(bCanExecuteSetPublicAsset || bCanExecuteSetEpicInternalAsset || bCanExecuteSetPrivateAsset || bCanExecuteBulkSetPublicAsset || bCanExecuteBulkSetEpicInternalAsset || bCanExecuteBulkSetPrivateAsset))
+	bool bHasDisallowSetPublicReason = !DisallowSetPublicReason.IsEmpty();
+	if (!(bHasDisallowSetPublicReason || bCanShowSetAssetAccessMenu || bCanExecuteSetPublicAsset || bCanExecuteSetEpicInternalAsset || bCanExecuteSetPrivateAsset || bCanExecuteBulkSetPublicAsset || bCanExecuteBulkSetEpicInternalAsset || bCanExecuteBulkSetPrivateAsset))
 	{
 		return false;
 	}
@@ -650,12 +651,12 @@ bool FAssetContextMenu::AddPublicStateMenuOptions(UToolMenu* Menu)
 
 		if (SelectedFiles.Num() == 1)
 		{
-			if (bCanExecuteSetPublicAsset || bCanExecuteSetEpicInternalAsset || bCanExecuteSetPrivateAsset)
+			if (bCanExecuteSetPublicAsset || bCanExecuteSetEpicInternalAsset || bCanExecuteSetPrivateAsset || bHasDisallowSetPublicReason || bCanShowSetAssetAccessMenu)
 			{
 				Section.AddMenuEntry(
 					"PublicAsset",
 					LOCTEXT("PublicAssetToggle", "Public Asset"),
-					LOCTEXT("PublicAssetToggleTooltip", "Sets the asset to be referencable by other Plugins"),
+					bHasDisallowSetPublicReason ? DisallowSetPublicReason : LOCTEXT("PublicAssetToggleTooltip", "Sets the asset to be referencable by other Plugins"),
 					FSlateIcon(FAppStyle::GetAppStyleSetName(), FAssetViewItem::GetPublicAssetAccessSpecifierIconStyleName(TEXT(".Small"))),
 					FUIAction(
 						FExecuteAction::CreateSP(this, &FAssetContextMenu::ExecuteSetAssetAccessSpecifier, EAssetAccessSpecifier::Public),
@@ -670,7 +671,7 @@ bool FAssetContextMenu::AddPublicStateMenuOptions(UToolMenu* Menu)
 					Section.AddMenuEntry(
 						"EpicInternalAsset",
 						LOCTEXT("SetInternalAsset", "Epic Internal Asset"),
-						LOCTEXT("SetInternalAssetTooltip", "Sets the asset to be referencable by Epic internal plugins and mount points"),
+						bHasDisallowSetPublicReason ? DisallowSetPublicReason : LOCTEXT("SetInternalAssetTooltip", "Sets the asset to be referencable by Epic internal plugins and mount points"),
 						FSlateIcon(FAppStyle::GetAppStyleSetName(), FAssetViewItem::GetEpicInternalAssetAccessSpecifierIconStyleName(TEXT(".Small"))),
 						FUIAction(
 							FExecuteAction::CreateSP(this, &FAssetContextMenu::ExecuteSetAssetAccessSpecifier, EAssetAccessSpecifier::EpicInternal),
@@ -1219,28 +1220,9 @@ void FAssetContextMenu::ExecuteDelete()
 		SourceAndItemsPair.Key->BulkDeleteItems(SourceAndItemsPair.Value);
 	}
 
-	// If we had any folders selected, ask the user whether they want to delete them 
-	// as it can be slow to build the deletion dialog on an accidental click
 	if (SelectedFolders.Num() > 0)
 	{
-		FText Prompt;
-		if (SelectedFolders.Num() == 1)
-		{
-			Prompt = FText::Format(LOCTEXT("FolderDeleteConfirm_Single", "Delete folder '{0}'?"), SelectedFolders[0].GetDisplayName());
-		}
-		else
-		{
-			Prompt = FText::Format(LOCTEXT("FolderDeleteConfirm_Multiple", "Delete {0} folders?"), SelectedFolders.Num());
-		}
-
-		// Spawn a confirmation dialog since this is potentially a highly destructive operation
-		ContentBrowserUtils::DisplayConfirmationPopup(
-			Prompt,
-			LOCTEXT("FolderDeleteConfirm_Yes", "Delete"),
-			LOCTEXT("FolderDeleteConfirm_No", "Cancel"),
-			AssetView.Pin().ToSharedRef(),
-			FOnClicked::CreateSP(this, &FAssetContextMenu::ExecuteDeleteFolderConfirmed)
-		);
+		ExecuteDeleteFolderConfirmed();
 	}
 }
 
@@ -1278,52 +1260,30 @@ FReply FAssetContextMenu::ExecuteDeleteFolderConfirmed()
 	return FReply::Handled();
 }
 
-bool FAssetContextMenu::SetAssetAccessSpecifier(FAssetData& ItemAssetData, const EAssetAccessSpecifier InAssetAccessSpecifier, const bool bEmitEvent)
+int32 FAssetContextMenu::CompareAssetAccessSpecifiers(EAssetAccessSpecifier A, EAssetAccessSpecifier B)
 {
-	UPackage* ItemAssetPackage = ItemAssetData.GetPackage();
-	if (!ItemAssetPackage)
+	checkf((A == EAssetAccessSpecifier::Private || A == EAssetAccessSpecifier::EpicInternal || A == EAssetAccessSpecifier::Public) &&
+		(B == EAssetAccessSpecifier::Private || B == EAssetAccessSpecifier::EpicInternal || B == EAssetAccessSpecifier::Public),
+		TEXT("Unknown EAssetAccessSpecifier"));
+
+	if (A == B)
 	{
-		return false;
+		return 0;
 	}
 
-	const EAssetAccessSpecifier OldAssetAccessSpecifier = ItemAssetPackage->GetAssetAccessSpecifier();
-	if (OldAssetAccessSpecifier == InAssetAccessSpecifier)
+	if (A == EAssetAccessSpecifier::Private || B == EAssetAccessSpecifier::Public)
 	{
-		return false;
+		return -1;
 	}
 
-	bool bModified = false;
-	if (OldAssetAccessSpecifier == EAssetAccessSpecifier::Private)
-	{
-		bModified = ItemAssetPackage->SetAssetAccessSpecifier(InAssetAccessSpecifier);
-	}
-	else
-	{
-		ExecuteBulkSetAssetAccessSpecifier(InAssetAccessSpecifier);
-		// Unknown if there were modifications
-		return bModified;
-	}
-
-	if (bModified)
-	{
-		if (bEmitEvent)
-		{
-			OnAssetViewRefreshRequested.ExecuteIfBound();
-		}
-	}
-
-	return bModified;
+	return 1;
 }
 
 void FAssetContextMenu::ExecuteSetAssetAccessSpecifier(EAssetAccessSpecifier InAssetAccessSpecifier)
 {
 	if (ensure(SelectedFiles.Num() == 1))
 	{
-		FAssetData ItemAssetData;
-		if (SelectedFiles[0].Legacy_TryGetAssetData(ItemAssetData))
-		{
-			SetAssetAccessSpecifier(ItemAssetData, InAssetAccessSpecifier, true);
-		}
+		ExecuteBulkSetAssetAccessSpecifier(InAssetAccessSpecifier);
 	}
 }
 
@@ -1345,32 +1305,9 @@ void FAssetContextMenu::ExecuteBulkSetAssetAccessSpecifier(EAssetAccessSpecifier
 {
 	TMap<UContentBrowserDataSource*, TArray<FContentBrowserItemData>> PrivatizeSourcesAndItems;
 
-	auto AddForBulkPrivatizeItems = [&PrivatizeSourcesAndItems](const FContentBrowserItem& InItem)
-	{	
-		FContentBrowserItem::FItemDataArrayView ItemDataArray = InItem.GetInternalItems();
-		for (const FContentBrowserItemData& ItemData : ItemDataArray)
-		{
-			if (UContentBrowserDataSource* ItemDataSource = ItemData.GetOwnerDataSource())
-			{
-				FText PrivateErrorMsg;
-				// CanPrivatizeItem checks !GetAssetFolderItemPayload(), CanModifyAssetFileItem(), !IsRunningPIE(), !IsRedirector()
-				if (ItemDataSource->CanPrivatizeItem(ItemData, &PrivateErrorMsg))
-				{
-					TArray<FContentBrowserItemData>& ItemsForSource = PrivatizeSourcesAndItems.FindOrAdd(ItemDataSource);
-					ItemsForSource.Add(ItemData);
-				}
-				else
-				{
-					AssetViewUtils::ShowErrorNotifcation(PrivateErrorMsg);
-				}
-			}
-		}
-	};
-
-	if (DestScope == EAssetAccessSpecifier::Public)
 	{
 		FScopedSlowTask SlowTask((float)SelectedFiles.Num(), LOCTEXT("SetAssetScope", "Loading assets and modifying scope..."));
-		SlowTask.MakeDialog(/*bShowCancelButton*/true);
+		SlowTask.MakeDialogDelayed(0.5f, /*bShowCancelButton*/true);
 
 		for (const FContentBrowserItem& SelectedItem : SelectedFiles)
 		{
@@ -1381,71 +1318,66 @@ void FAssetContextMenu::ExecuteBulkSetAssetAccessSpecifier(EAssetAccessSpecifier
 				break;
 			}
 
-			FAssetData ItemAssetData;
-			if (SelectedItem.Legacy_TryGetAssetData(ItemAssetData))
+			FContentBrowserItem::FItemDataArrayView ItemDataArray = SelectedItem.GetInternalItems();
+			for (const FContentBrowserItemData& ItemData : ItemDataArray)
 			{
-				if (UPackage* ItemAssetPackage = ItemAssetData.GetPackage())
+				if (UContentBrowserDataSource* ItemDataSource = ItemData.GetOwnerDataSource())
 				{
-					ItemAssetPackage->SetAssetAccessSpecifier(DestScope);
+					FAssetData ItemAssetData;
+					if (!ItemDataSource->Legacy_TryGetAssetData(ItemData, ItemAssetData))
+					{
+						continue;
+					}
+
+					if (DestScope != EAssetAccessSpecifier::Private)
+					{
+						const FNameBuilder ItemInternalPath(ItemData.GetInternalPath());
+						const FStringView AssetPath(ItemInternalPath);
+						const bool bCanBePublic = IAssetTools::Get().CanAssetBePublic(AssetPath);
+						if (!bCanBePublic)
+						{
+							// Assets without public permissions might end up in our bulk selection. Make sure to skip those.
+							continue;
+						}
+					}
+
+					const int32 Result = CompareAssetAccessSpecifiers(DestScope, ItemAssetData.GetAssetAccessSpecifier());
+					if (Result > 0)
+					{
+						// Ok to asset raise the access specifier to DestScope without calling BulkPrivatizeItems
+						if (UPackage* ItemAssetPackage = ItemAssetData.GetPackage())
+						{
+							if (ItemAssetPackage->SetAssetAccessSpecifier(DestScope))
+							{
+								if (UObject* Asset = ItemAssetData.GetAsset())
+								{
+									// Let the data source know we updated the asset access specifier.
+									Asset->PostEditChange();
+								}
+							}
+						}
+					}
+					else if (Result < 0)
+					{
+						// Lowering asset access specifier uses BulkPrivatizeItems workflow instead of directly calling SetAssetAccessSpecifier
+						FText PrivateErrorMsg;
+						// CanPrivatizeItem checks !GetAssetFolderItemPayload(), CanModifyAssetFileItem(), !IsRunningPIE(), !IsRedirector()
+						if (ItemDataSource->CanPrivatizeItem(ItemData, &PrivateErrorMsg))
+						{
+							if (ItemAssetData.GetPackage()) // Load under the slow task.
+							{
+								TArray<FContentBrowserItemData>& ItemsForSource = PrivatizeSourcesAndItems.FindOrAdd(ItemDataSource);
+								ItemsForSource.Add(ItemData);
+							}
+						}
+						else
+						{
+							AssetViewUtils::ShowErrorNotifcation(PrivateErrorMsg);
+						}
+					}
 				}
 			}
 		}
-	}
-	else if (DestScope == EAssetAccessSpecifier::EpicInternal)
-	{
-		FScopedSlowTask SlowTask((float)SelectedFiles.Num(), LOCTEXT("SetAssetScope", "Loading assets and modifying scope..."));
-		SlowTask.MakeDialog(/*bShowCancelButton*/true);
-
-		for (const FContentBrowserItem& SelectedItem : SelectedFiles)
-		{
-			SlowTask.EnterProgressFrame(1);
-
-			if (SlowTask.ShouldCancel())
-			{
-				break;
-			}
-
-			FAssetData ItemAssetData;
-			if (!SelectedItem.Legacy_TryGetAssetData(ItemAssetData))
-			{
-				break;
-			}
-
-			UPackage* ItemAssetPackage = ItemAssetData.GetPackage();
-			if (!ItemAssetPackage)
-			{
-				break;
-			}
-			
-			const EAssetAccessSpecifier OldAssetAccessSpecifier = ItemAssetPackage->GetAssetAccessSpecifier();
-			if (OldAssetAccessSpecifier == DestScope)
-			{
-				continue;
-			}
-
-			if (OldAssetAccessSpecifier == EAssetAccessSpecifier::Private)
-			{
-				// Ok to raise EAssetAccessSpecifier::Private to DestScope without calling BulkPrivatizeItems
-				ItemAssetPackage->SetAssetAccessSpecifier(DestScope);
-			}
-			else
-			{
-				// Lowering EAssetAccessSpecifier::Public to EAssetAccessSpecifier::EpicInternal uses BulkPrivatizeItems workflow instead of directly calling SetAssetAccessSpecifier
-				AddForBulkPrivatizeItems(SelectedItem);
-			}
-		}
-	}
-	else if (DestScope == EAssetAccessSpecifier::Private)
-	{
-		// Batch these by their data sources
-		for (const FContentBrowserItem& SelectedItem : SelectedFiles)
-		{
-			AddForBulkPrivatizeItems(SelectedItem);
-		}
-	}
-	else
-	{
-		checkf(false, TEXT("Unknown EAssetAccessSpecifier dest scope: %d"), DestScope);
 	}
 
 	if (!PrivatizeSourcesAndItems.IsEmpty())
@@ -1456,6 +1388,10 @@ void FAssetContextMenu::ExecuteBulkSetAssetAccessSpecifier(EAssetAccessSpecifier
 		}
 	}
 
+	// Calling PostEditChange is enough to refresh the view, but there is an issue where if you open the context menu again on the same frame,
+	// SetSelectedItems gets called making a copy of the items before they get updated when the UContentBrowserDataSubsystem ticks,
+	// so you end up with stale data.  Refreshing the view here will cause the SContentBrowser to call SetSelectedItems again after it ticks
+	// which fixes the issue, though it creates its own problems since other decisions based on the original selection are cached (e.g. CacheCanExecuteVars).
 	OnAssetViewRefreshRequested.ExecuteIfBound();
 }
 
@@ -1596,7 +1532,21 @@ void FAssetContextMenu::CacheCanExecuteVars()
 {
 	bCanExecuteFindInExplorer = false;
 
+	bCanShowSetAssetAccessMenu = false;
+
+	bCanExecuteSetPublicAsset = false;
+	bCanExecuteSetEpicInternalAsset = false;
+	bCanExecuteSetPrivateAsset = false;
+
+	bCanExecuteBulkSetPublicAsset = false;
+	bCanExecuteBulkSetEpicInternalAsset = false;
+	bCanExecuteBulkSetPrivateAsset = false;
+
+	DisallowSetPublicReason = FText::GetEmpty();
+
 	FContentBrowserModule& ContentBrowserModule = FModuleManager::GetModuleChecked<FContentBrowserModule>(TEXT("ContentBrowser"));
+
+	const FOnContentBrowserCanShowSetAssetAccessMenu& OnContentBrowserCanShowSetAssetAccessMenu = ContentBrowserModule.GetOnContentBrowserCanShowSetAssetAccessMenu();
 
 	const bool bIsEpicInternalAssetFeatureEnabled = AssetContextMenu::IsEpicInternalAssetFeatureEnabled();
 	const TSharedPtr<FPathPermissionList>& ShowEpicInternalContentPermissionList = ContentBrowserModule.Get().GetShowEpicInternalContentPermissionList();
@@ -1604,53 +1554,58 @@ void FAssetContextMenu::CacheCanExecuteVars()
 
 	const TSharedPtr<FPathPermissionList>& ShowPrivateContentPermissionList = ContentBrowserModule.Get().GetShowPrivateContentPermissionList();
 
+	auto CheckCanExecuteFindInExplorer = [](const FContentBrowserItem& SelectedItem) -> bool
+	{
+		FString ItemFilename;
+		return SelectedItem.GetItemPhysicalPath(ItemFilename) && FPaths::FileExists(ItemFilename);
+	};
+
+	auto CheckCanAssetBePublic = [](const FStringView AssetPath, FText* DisallowReason) -> bool
+	{
+		return IAssetTools::Get().CanAssetBePublic(AssetPath, DisallowReason);
+	};
+
+	auto CheckCanShowSetAssetAccessMenu = [&OnContentBrowserCanShowSetAssetAccessMenu](const FStringView AssetPath, const FAssetData& Asset) -> bool
+	{
+		return !OnContentBrowserCanShowSetAssetAccessMenu.IsBound() || OnContentBrowserCanShowSetAssetAccessMenu.Execute(AssetPath, Asset);
+	};
+
 	if (SelectedFiles.Num() == 1)
 	{
 		const FContentBrowserItem& SelectedItem = SelectedFiles[0];
-
-		FString ItemFilename;
-		if (!bCanExecuteFindInExplorer && SelectedItem.GetItemPhysicalPath(ItemFilename) && FPaths::FileExists(ItemFilename))
-		{
-			bCanExecuteFindInExplorer = true;
-		}
-
-		bCanExecuteSetPublicAsset = false;
-		bCanExecuteSetEpicInternalAsset = false;
-		bCanExecuteSetPrivateAsset = false;
+		bCanExecuteFindInExplorer = CheckCanExecuteFindInExplorer(SelectedItem);
 
 		if (SelectedItem.CanEdit())
 		{
 			const FNameBuilder ItemInternalPath(SelectedItem.GetInternalPath());
 			const FStringView AssetPath(ItemInternalPath);
-
-			// Only show menu entries when asset can be made externally referenceable
-			if (IAssetTools::Get().CanAssetBePublic(AssetPath))
+			const FAssetData AssetData = IAssetRegistry::GetChecked().GetAssetByObjectPath(FSoftObjectPath(AssetPath));
+			if (AssetData.IsValid() && CheckCanShowSetAssetAccessMenu(AssetPath, AssetData))
 			{
-				bCanExecuteSetPublicAsset = true;
-				if (bIsEpicInternalAssetFeatureEnabled && (ShowEpicInternalContentPermissionList->PassesStartsWithFilter(AssetPath) || ShowPrivateContentPermissionList->PassesStartsWithFilter(AssetPath)))
+				bCanShowSetAssetAccessMenu = true;
+
+				// Only show menu entries when asset can be made externally referenceable 
+				if (CheckCanAssetBePublic(AssetPath, &DisallowSetPublicReason))
 				{
-					bCanExecuteSetEpicInternalAsset = true;
+					bCanExecuteSetPublicAsset = true;
+					bCanExecuteSetEpicInternalAsset = bIsEpicInternalAssetFeatureEnabled && (ShowEpicInternalContentPermissionList->PassesStartsWithFilter(AssetPath) || ShowPrivateContentPermissionList->PassesStartsWithFilter(AssetPath));
+					bCanExecuteSetPrivateAsset = true;
 				}
-				bCanExecuteSetPrivateAsset = true;
+				else if (AssetData.GetAssetAccessSpecifier() != EAssetAccessSpecifier::Private)
+				{
+					// Allow user to manually fix asset that should be private
+					bCanExecuteSetPrivateAsset = true;
+				}
 			}
 		}
-
-		bCanExecuteBulkSetPublicAsset = false;
-		bCanExecuteBulkSetEpicInternalAsset = false;
-		bCanExecuteBulkSetPrivateAsset = false;
 	}
 	else
 	{
-		bCanExecuteBulkSetPublicAsset = false;
-		bCanExecuteBulkSetEpicInternalAsset = false;
-		bCanExecuteBulkSetPrivateAsset = false;
-
 		for (const FContentBrowserItem& SelectedItem : SelectedFiles)
 		{
-			FString ItemFilename;
-			if (!bCanExecuteFindInExplorer && SelectedItem.GetItemPhysicalPath(ItemFilename) && FPaths::FileExists(ItemFilename))
+			if (!bCanExecuteFindInExplorer)
 			{
-				bCanExecuteFindInExplorer = true;
+				bCanExecuteFindInExplorer = CheckCanExecuteFindInExplorer(SelectedItem);
 			}
 
 			if (SelectedItem.CanEdit())
@@ -1661,7 +1616,7 @@ void FAssetContextMenu::CacheCanExecuteVars()
 				if (AssetData.IsValid())
 				{
 					// If any selected asset can be made public, show menu entries to bulk set as Public/Internal/Private
-					if (!bCanExecuteBulkSetPublicAsset && IAssetTools::Get().CanAssetBePublic(AssetPath))
+					if (!bCanExecuteBulkSetPublicAsset && CheckCanAssetBePublic(AssetPath, nullptr))
 					{
 						bCanExecuteBulkSetPublicAsset = true;
 						bCanExecuteBulkSetEpicInternalAsset = bIsEpicInternalAssetFeatureEnabled;
@@ -1671,7 +1626,7 @@ void FAssetContextMenu::CacheCanExecuteVars()
 					// If any selected can be set to Epic internal
 					if (!bAnyPathPassesShowEpicInternal && bIsEpicInternalAssetFeatureEnabled)
 					{
-						if (IAssetTools::Get().CanAssetBePublic(AssetPath))
+						if (CheckCanAssetBePublic(AssetPath, nullptr))
 						{
 							if (ShowEpicInternalContentPermissionList->PassesStartsWithFilter(AssetPath) || (ShowPrivateContentPermissionList->HasFiltering() && ShowPrivateContentPermissionList->PassesStartsWithFilter(AssetPath)))
 							{
@@ -1712,6 +1667,8 @@ void FAssetContextMenu::CacheCanExecuteVars()
 	// CVar bypass to always show. For repairing broken assets stuck with the wrong flags.
 	if (AssetContextMenu::IsAlwaysShowSetAssetScopeMenus())
 	{
+		bCanShowSetAssetAccessMenu = true;
+
 		if (SelectedFiles.Num() == 1)
 		{
 			bCanExecuteSetPublicAsset = true;

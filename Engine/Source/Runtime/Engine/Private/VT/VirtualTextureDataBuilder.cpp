@@ -222,7 +222,7 @@ struct FPixelDataRectangle
 
 		if ( ! FImageUtils::SaveImageAutoFormat(*BaseFileName,Image) )
 		{
-			UE_LOG(LogVirtualTexturing,Warning,TEXT("Couldn't save to : %s"),*BaseFileName);
+			UE_LOGF(LogVirtualTexturing,Warning,"Couldn't save to : %ls",*BaseFileName);
 		}
 	}
 #endif
@@ -262,7 +262,7 @@ bool FVirtualTextureBuilderDerivedInfo::InitializeFromBuildSettings(const FTextu
 		{
 			// will need to adjust miptail block calculations for this to work
 
-			UE_LOG(LogVirtualTexturing, Warning, TEXT("InitializeFromBuildSettings failed : Explicit resize to smaller than tile size (%d) not supported (%d x %d) [%s]"),
+			UE_LOGF(LogVirtualTexturing, Warning, "InitializeFromBuildSettings failed : Explicit resize to smaller than tile size (%d) not supported (%d x %d) [%ls]",
 				TileSize, BuildSettingsLayer0.ResizeDuringBuildX, BuildSettingsLayer0.ResizeDuringBuildY, *InSourceData.TextureFullName);
 
 			return false;
@@ -276,7 +276,7 @@ bool FVirtualTextureBuilderDerivedInfo::InitializeFromBuildSettings(const FTextu
 				// then both target resize width & height must be set
 				if (BuildSettingsLayer0.ResizeDuringBuildX == 0 || BuildSettingsLayer0.ResizeDuringBuildY == 0)
 				{
-					UE_LOG(LogVirtualTexturing, Warning, TEXT("InitializeFromBuildSettings failed : Both resized width and height (%d x %d) must be set if any block is smaller than tile size (%d) [%s]"),
+					UE_LOGF(LogVirtualTexturing, Warning, "InitializeFromBuildSettings failed : Both resized width and height (%d x %d) must be set if any block is smaller than tile size (%d) [%ls]",
 						BuildSettingsLayer0.ResizeDuringBuildX, BuildSettingsLayer0.ResizeDuringBuildY, TileSize, *InSourceData.TextureFullName);
 					return false;
 				}
@@ -308,20 +308,17 @@ bool FVirtualTextureBuilderDerivedInfo::InitializeFromBuildSettings(const FTextu
 	// We require VT blocks (UDIM pages) to be PoT, but multi block textures may have full logical dimension that's not PoT
 	if ( ! FMath::IsPowerOfTwo(BlockSizeX) || ! FMath::IsPowerOfTwo(BlockSizeY) )
 	{
-		UE_LOG(LogVirtualTexturing,Warning,TEXT("InitializeFromBuildSettings failed : Block dimensions not power of 2 (%d x %d) [%s]"),
+		UE_LOGF(LogVirtualTexturing,Warning,"InitializeFromBuildSettings failed : Block dimensions not power of 2 (%d x %d) [%ls]",
 			BlockSizeX,BlockSizeY,*InSourceData.TextureFullName);
 
 		return false;
 	}
 
-	// Ensure block size is at least 1 tile, while preserving aspect ratio
-	BlockSizeScale = 1;
-	while (BlockSizeX < TileSize || BlockSizeY < TileSize)
-	{
-		BlockSizeX *= 2;
-		BlockSizeY *= 2;
-		BlockSizeScale *= 2;
-	}
+	// Ensure block size is at least 1 tile.
+	BlockSizeScaleX = 1;
+	BlockSizeScaleY = 1;
+	while (BlockSizeX < TileSize) { BlockSizeX *= 2; BlockSizeScaleX *= 2; }
+	while (BlockSizeY < TileSize) { BlockSizeY *= 2; BlockSizeScaleY *= 2; }
 
 	SizeInBlocksX = InSourceData.SizeInBlocksX;
 	SizeInBlocksY = InSourceData.SizeInBlocksY;
@@ -339,8 +336,8 @@ bool FVirtualTextureBuilderDerivedInfo::InitializeFromBuildSettings(const FTextu
 	{
 		// max VT size on pixels that runtime supports is TileSize<<MAX_PAGETABLE_SIZE pixels for max dimension
 		// for 128 tile size that is 128<<12 = 524288 pixels
-		UE_LOG(LogVirtualTexturing, Warning,
-			TEXT("InitializeFromBuildSettings failed: VT dimensions (%lld x %lld) are too large - too many tiles (%lld x %lld) [%s]"),
+		UE_LOGF(LogVirtualTexturing, Warning,
+			"InitializeFromBuildSettings failed: VT dimensions (%lld x %lld) are too large - too many tiles (%lld x %lld) [%ls]",
 			FullSizeX, FullSizeY,
 			WidthInTiles, HeightInTiles,
 			*InSourceData.TextureFullName);
@@ -354,8 +351,8 @@ bool FVirtualTextureBuilderDerivedInfo::InitializeFromBuildSettings(const FTextu
 	const int64 VTCanvasMaxDimension = TileSize * 65536; // must fit in INT32_MAX
 	if (FullSizeX > VTCanvasMaxDimension || FullSizeY > VTCanvasMaxDimension )
 	{
-		UE_LOG(LogVirtualTexturing,Warning,TEXT("InitializeFromBuildSettings failed : dimensions exceed VTCanvasMaxDimension "
-			"(%d x %d = %lld) (%d x %d = %lld) [%s]"),
+		UE_LOGF(LogVirtualTexturing,Warning,"InitializeFromBuildSettings failed : dimensions exceed VTCanvasMaxDimension "
+			"(%d x %d = %lld) (%d x %d = %lld) [%ls]",
 			BlockSizeX,SizeInBlocksX,FullSizeX,
 			BlockSizeY,SizeInBlocksY,FullSizeY,
 			*InSourceData.TextureFullName);
@@ -375,8 +372,8 @@ bool FVirtualTextureBuilderDerivedInfo::InitializeFromBuildSettings(const FTextu
 	int64 TotalPixels = (int64) BlockSizeX * BlockSizeY * NumBlocks;
 	if ( TotalPixels > (1ULL<<32) )
 	{
-		UE_LOG(LogVirtualTexturing,Warning,TEXT("InitializeFromBuildSettings failed : total pixel count over 4G "
-			"(%d x %d = %lld) [%s]"),
+		UE_LOGF(LogVirtualTexturing,Warning,"InitializeFromBuildSettings failed : total pixel count over 4G "
+			"(%d x %d = %lld) [%ls]",
 			SizeX,SizeY,(int64)SizeX * SizeY,
 			*InSourceData.TextureFullName);
 
@@ -962,7 +959,7 @@ void FVirtualTextureDataBuilder::BuildLayerBlocks(FSlowTask& BuildTask, uint32 L
 			TBSettings.MipGenSettings = TMGS_SimpleAverage;
 		}
 
-		// in case image is smaller than tile size, we need PowerOfTwoMode adjusted size to correctly calculate MipBias & LocalBlockSizeScale in a while loop below
+		// in case image is smaller than tile size, we need PowerOfTwoMode adjusted size to correctly calculate MipBias & LocalBlockSizeScaleX/Y in a while loop below
 		int32 AdjustedSizeX, AdjustedSizeY, AdjustedSizeZ;
 		UE::TextureBuildUtilities::GetPowerOfTwoTargetTextureSize(
 			SourceMips[0].SizeX, SourceMips[0].SizeY, 1,
@@ -973,12 +970,14 @@ void FVirtualTextureDataBuilder::BuildLayerBlocks(FSlowTask& BuildTask, uint32 L
 
 		// For multi-block images, we may have scaled the max block size to be tile-sized, but individual blocks may still be smaller than 1 tile
 		// These need to be scaled up as well (scaling up individual blocks has the effect of reducing the block's mip-bias)
-		int32 LocalBlockSizeScale = DerivedInfo.BlockSizeScale;
-		while (AdjustedSizeX * LocalBlockSizeScale < TileSize || AdjustedSizeY * LocalBlockSizeScale < TileSize)
+		int32 LocalBlockSizeScaleX = DerivedInfo.BlockSizeScaleX;
+		int32 LocalBlockSizeScaleY = DerivedInfo.BlockSizeScaleY;
+		while (AdjustedSizeX * LocalBlockSizeScaleX < TileSize || AdjustedSizeY * LocalBlockSizeScaleY < TileSize)
 		{
 			check(BlockData.MipBias > 0u);
 			--BlockData.MipBias;
-			LocalBlockSizeScale *= 2;
+			LocalBlockSizeScaleX *= 2;
+			LocalBlockSizeScaleY *= 2;
 		}
 
 		// give each tile a unique DebugTexturePathName for DebugDump option :
@@ -988,7 +987,7 @@ void FVirtualTextureDataBuilder::BuildLayerBlocks(FSlowTask& BuildTask, uint32 L
 		// this is the Build to Uncompressed to apply processing to create the source for the tiles
 		TArray<FCompressedImage2D> CompressedMips;
 		bool bBuildTextureResult = false;
-		if (LocalBlockSizeScale == 1)
+		if (LocalBlockSizeScaleX == 1 && LocalBlockSizeScaleY == 1)
 		{
 			uint32 NumMipsInTail, ExtData;
 			bBuildTextureResult = Compressor->BuildTexture(SourceMips, *CompositeSourceMips, TBSettings, CurDebugTexturePathName, CompressedMips, NumMipsInTail, ExtData, nullptr);
@@ -1010,7 +1009,7 @@ void FVirtualTextureDataBuilder::BuildLayerBlocks(FSlowTask& BuildTask, uint32 L
 				FImage* ScaledMip = new(ScaledSourceMips) FImage;
 				// Pow22 cannot be used as a destination gamma, so change it to sRGB now :
 				EGammaSpace GammaSpace = (SrcMip.GammaSpace == EGammaSpace::Pow22) ? EGammaSpace::sRGB : SrcMip.GammaSpace;
-				SrcMip.ResizeTo(*ScaledMip, SrcMip.SizeX * LocalBlockSizeScale, SrcMip.SizeY * LocalBlockSizeScale, SrcMip.Format, GammaSpace);
+				SrcMip.ResizeTo(*ScaledMip, SrcMip.SizeX * LocalBlockSizeScaleX, SrcMip.SizeY * LocalBlockSizeScaleY, SrcMip.Format, GammaSpace);
 			}
 
 			for (const FImage& SrcMip : *CompositeSourceMips)
@@ -1018,7 +1017,7 @@ void FVirtualTextureDataBuilder::BuildLayerBlocks(FSlowTask& BuildTask, uint32 L
 				FImage* ScaledMip = new(ScaledCompositeMips) FImage;
 				// Pow22 cannot be used as a destination gamma, so change it to sRGB now :
 				EGammaSpace GammaSpace = (SrcMip.GammaSpace == EGammaSpace::Pow22) ? EGammaSpace::sRGB : SrcMip.GammaSpace;
-				SrcMip.ResizeTo(*ScaledMip, SrcMip.SizeX * LocalBlockSizeScale, SrcMip.SizeY * LocalBlockSizeScale, SrcMip.Format, GammaSpace);
+				SrcMip.ResizeTo(*ScaledMip, SrcMip.SizeX * LocalBlockSizeScaleX, SrcMip.SizeY * LocalBlockSizeScaleY, SrcMip.Format, GammaSpace);
 			}
 
 			// Pow22 was converted to sRGB by Resize :
@@ -1296,7 +1295,7 @@ void FVirtualTextureDataBuilder::BuildTiles(const TArray<FVTSourceTileEntry>& Ti
 		GeneratedData.TilePayload.Empty();
 		GeneratedData.CodecPayload.Empty();
 		GeneratedData.Codec = EVirtualTextureCodec::Max;
-		UE_LOG(LogVirtualTexturing, Fatal, TEXT("Failed build tile"));
+		UE_LOGF(LogVirtualTexturing, Fatal, "Failed build tile");
 	}
 	else
 	{
@@ -1307,7 +1306,7 @@ void FVirtualTextureDataBuilder::BuildTiles(const TArray<FVTSourceTileEntry>& Ti
 			TilePayloadTotalSize += GeneratedData.TilePayload[i].Num();
 		}
 
-		UE_LOG(LogVirtualTexturing, Verbose, TEXT("VT CodecPayloadSize = %d TilePayloadTotalSize = %lld"), CodecPayloadSize, TilePayloadTotalSize );
+		UE_LOGF(LogVirtualTexturing, Verbose, "VT CodecPayloadSize = %d TilePayloadTotalSize = %lld", CodecPayloadSize, TilePayloadTotalSize );
 	}
 }
 
@@ -1328,7 +1327,7 @@ bool FVirtualTextureDataBuilder::PushDataToChunk(const TArray<FVTSourceTileEntry
 	// Built VT data structures use uint32 :
 	if ( TotalSize >= MAX_uint32 )
 	{
-		UE_LOG(LogVirtualTexturing,Error,TEXT("Cannot build VT; data bigger than 4 GB : %lld"),TotalSize);
+		UE_LOGF(LogVirtualTexturing,Error,"Cannot build VT; data bigger than 4 GB : %lld",TotalSize);
 		return false;
 	}
 

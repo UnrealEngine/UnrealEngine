@@ -53,10 +53,7 @@ public:
 	// Release the async convex decomposition interface
 	virtual void Release(void) = 0;
 protected:
-	virtual ~IDecomposeMeshToHullsAsync(void)
-	{
-
-	}
+	virtual ~IDecomposeMeshToHullsAsync(void) = default;
 };
 
 // Creates the interface to the asynchronous convex decomposition tool chain

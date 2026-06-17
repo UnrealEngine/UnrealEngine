@@ -29,8 +29,9 @@ public class AndroidPlatformEditor : ModuleRules
                 "RHI",
                 "MaterialShaderQualitySettings",
 				"MainFrame",
-                "AudioSettingsEditor"
-            }
+                "AudioSettingsEditor",
+				"ShaderPlatformConfigEditor",
+			}
 		);
 
 		PrivateIncludePathModuleNames.AddRange(

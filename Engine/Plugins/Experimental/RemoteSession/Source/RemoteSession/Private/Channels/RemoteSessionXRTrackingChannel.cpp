@@ -27,7 +27,7 @@ public:
 		}
 		else
 		{
-			UE_LOG(LogRemoteSession, Warning, TEXT("FRemoteSessionXRTrackingChannel does not support sending on this platform/device"));
+			UE_LOGF(LogRemoteSession, Warning, "FRemoteSessionXRTrackingChannel does not support sending on this platform/device");
 		}
 		return TSharedPtr<IRemoteSessionChannel>();
 	}
@@ -154,16 +154,16 @@ void FRemoteSessionXRTrackingChannel::SendXRTracking()
 
                 Connection->SendPacket(Msg);
                 
-                UE_LOG(LogRemoteSession, VeryVerbose, TEXT("Sent Rotation (%.02f,%.02f,%.02f)"), Rotation.Pitch,Rotation.Yaw,Rotation.Roll);
+                UE_LOGF(LogRemoteSession, VeryVerbose, "Sent Rotation (%.02f,%.02f,%.02f)", Rotation.Pitch,Rotation.Yaw,Rotation.Roll);
             }
             else
             {
-                 UE_LOG(LogRemoteSession, Warning, TEXT("Failed to get XRPose"));
+                 UE_LOGF(LogRemoteSession, Warning, "Failed to get XRPose");
             }
         }
         else
         {
-            UE_LOG(LogRemoteSession, Warning, TEXT("XR Tracking not available to send"));
+            UE_LOGF(LogRemoteSession, Warning, "XR Tracking not available to send");
         }
     }
 }
@@ -172,7 +172,7 @@ void FRemoteSessionXRTrackingChannel::ReceiveXRTracking(IBackChannelPacket& Mess
 {
 	if (!ProxyXRSystem.IsValid())
 	{
-        UE_LOG(LogRemoteSession, Warning, TEXT("XRProxy is invalid. Cannot receive pose"));
+        UE_LOGF(LogRemoteSession, Warning, "XRProxy is invalid. Cannot receive pose");
 		return;
 	}
 
@@ -189,7 +189,7 @@ void FRemoteSessionXRTrackingChannel::ReceiveXRTracking(IBackChannelPacket& Mess
 			FMemoryReader Ar(*DataCopy);
 			TwoParamMsg<FVector, FRotator> MsgParam(Ar);
 
-			UE_LOG(LogRemoteSession, VeryVerbose, TEXT("Received Rotation (%.02f,%.02f,%.02f)"), MsgParam.Param2.Pitch, MsgParam.Param2.Yaw, MsgParam.Param2.Roll);
+			UE_LOGF(LogRemoteSession, VeryVerbose, "Received Rotation (%.02f,%.02f,%.02f)", MsgParam.Param2.Pitch, MsgParam.Param2.Yaw, MsgParam.Param2.Roll);
 
 			FTransform NewTransform(MsgParam.Param2, MsgParam.Param1);
 			TaskXRSystemPinned->UpdateTrackingToWorldTransform(NewTransform);

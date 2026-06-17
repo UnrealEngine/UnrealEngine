@@ -38,10 +38,15 @@ void FOutputObjectColumn::SetOutputs(FChooserEvaluationContext& Context, int Row
 	{
 		if (RowIndex == ChooserColumn_SpecialIndex_Fallback || RowValues.IsValidIndex(RowIndex))
 		{
-			if (const FObjectChooserBase* Value = GetValueForIndex(RowIndex).Value.GetPtr<FObjectChooserBase>())
+			TSoftObjectPtr<UObject> Result;
+			const FObjectChooserBase* Value = GetValueForIndex(RowIndex).Value.GetPtr<FObjectChooserBase>();
+			if (Value)
 			{
-				UObject* Result = Value->ChooseObject(Context);
-				InputValue.Get<FChooserParameterObjectBase>().SetValue(Context, Result);
+				Value->ChooseObject(Context, Result);
+			}
+			if (const FChooserParameterObjectBase* OutputParameter = InputValue.GetPtr<FChooserParameterObjectBase>())
+			{
+				OutputParameter->SetValue(Context, Result.ToSoftObjectPath());
 			}
 		}
 		else
@@ -49,7 +54,7 @@ void FOutputObjectColumn::SetOutputs(FChooserEvaluationContext& Context, int Row
 #if CHOOSER_DEBUGGING_ENABLED
 			UE_ASSET_LOG(LogChooser, Error, Context.DebuggingInfo.CurrentChooser, TEXT("Invalid index %d passed to FOutputObjectColumn::SetOutputs"), RowIndex);
 #else
-			UE_LOG(LogChooser, Error, TEXT("Invalid index %d passed to FOutputObjectColumn::SetOutputs"), RowIndex);
+			UE_LOGF(LogChooser, Error, "Invalid index %d passed to FOutputObjectColumn::SetOutputs", RowIndex);
 #endif
 		}
 	}

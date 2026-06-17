@@ -24,9 +24,7 @@ public:
 	static CORE_API IModularFeatures& Get();
 
 	/** Virtual destructor, to make polymorphism happy. */
-	virtual ~IModularFeatures()
-	{
-	}
+	virtual ~IModularFeatures() = default;
 
 
 	/**

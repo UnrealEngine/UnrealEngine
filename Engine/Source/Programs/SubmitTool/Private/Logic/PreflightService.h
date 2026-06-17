@@ -4,12 +4,12 @@
 
 #include "CoreMinimal.h"
 #include "Containers/Ticker.h"
-#include "ChangelistService.h"
+#include "Logic/Services/Interfaces/IChangelistService.h"
 #include "Logic/ProcessWrapper.h"
 #include "Logic/DialogFactory.h"
 #include "Parameters/SubmitToolParameters.h"
 #include "Models/PreflightData.h"
-#include "Services/Interfaces/ISubmitToolService.h"
+#include "Logic/Services/Interfaces/ISubmitToolService.h"
 
 class FSubmitToolServiceProvider;
 class FModelInterface;
@@ -18,10 +18,7 @@ class IHttpRequest;
 enum class EPreflightServiceState
 {
 	Idle,
-	RequestDeleteShelve,
-	WaitingForDeleteShelve,
-	RequestCreateShelve,
-	WaitingForCreateShelve,
+	WaitingForShelf,
 	StartPreflight,
 	Error,
 };
@@ -37,7 +34,7 @@ public:
 		TWeakPtr<FSubmitToolServiceProvider> InServiceProvider);
 	~FPreflightService();
 
-	void RequestPreflight();
+	void RequestPreflight(const FString InTemplate = TEXT(""));
 	void FetchPreflightInfo(bool bRequeue = false, const FString& InOAuthToken = TEXT(""));
 
 	EPreflightServiceState GetState() const
@@ -64,6 +61,13 @@ public:
 	{
 		return Definition.DefaultPreflightTemplate;
 	}
+	bool GetIsHordeInformationReady() const
+	{
+		return bHordeInformationReady;
+	}
+
+	TArray<const FPreflightData*> GetTaggedPreflights() const;
+	TMap<FString, FStringFormatArg> GetFormatParameters(const FString& InTemplate = FString());
 
 	bool SelectPreflightTemplate(FPreflightTemplateDefinition& OutTemplate) const;
 
@@ -77,15 +81,11 @@ private:
 
 	void StartPreflight();
 	FString GetAdditionalTasksString(const FPreflightTemplateDefinition& InTemplate) const;
+	void RefreshStreamName();
 
 	void FetchUnlinkedPreflight(const FString& InPreflightId, bool bRequeue, const FString& InOAuthToken);
 
-	EDialogFactoryResult ShowRecreateShelveDialog() const;
 	EDialogFactoryResult ShowUpdatePreflightTagDialog() const;
-
-	void OnDeleteShelveOperationComplete(const FSourceControlOperationRef& Operation, ECommandResult::Type Result);
-	void OnCreateShelveOperationComplete(const FSourceControlOperationRef& Operation, ECommandResult::Type Result);
-
 	bool Tick(float DeltaTime);
 
 	// Definitions from the ini
@@ -99,6 +99,7 @@ private:
 	// local data
 	bool bCheckShelveInstead = false;
 	bool bStopAskingTagUpdate = false;
+	bool bHordeInformationReady = false;
 	FDateTime LastRequest = FDateTime::MinValue();
 	EPreflightServiceState State;
 	FTSTicker::FDelegateHandle TickHandle;
@@ -107,17 +108,7 @@ private:
 	TMap<FString, FPreflightData> UnlinkedHordePreflights;
 
 	FString StreamName;
-
-	TMap<FString, FStringFormatArg> GetFormatParameters() const;
-
-	// delete/create shelve callbacks
-	FSourceControlOperationComplete DeleteShelveCallback;
-	FSourceControlOperationComplete CreateShelveCallback;
-
-	// get stream data process
-	TUniquePtr<FProcessWrapper> GetStreamDataProcess;
-	FOnCompleted OnGetStreamDataCompletedCallback;
-	FOnOutputLine OnGetStreamDataOutputLineCallback;
+	FString TemplateId;
 
 	// Fetch Preflight
 	TSharedPtr<IHttpRequest> LinkedPFRequest = nullptr;

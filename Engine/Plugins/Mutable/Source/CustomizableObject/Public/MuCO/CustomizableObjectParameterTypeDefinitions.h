@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include "StructUtils/InstancedStruct.h"
+
 #include "CustomizableObjectParameterTypeDefinitions.generated.h"
 
 class UTexture;
@@ -22,6 +24,7 @@ enum class EMutableParameterType : uint8
 	Transform		UMETA(DisplayName = "Transform"),
 	SkeletalMesh	UMETA(DisplayName = "SkeletalMesh"),
 	Material		UMETA(DisplayName = "Material"),
+	InstancedStruct UMETA(DisplayName = "InstancedStruct"),
 };
 
 
@@ -29,8 +32,8 @@ UENUM(BlueprintType)
 enum class ECustomizableObjectGroupType : uint8
 {
 	COGT_TOGGLE			UMETA(DisplayName = "Toggle"),
-	COGT_ALL			UMETA(DisplayName = "All Options"),
-	COGT_ONE			UMETA(DisplayName = "At least one Option"),
+	COGT_ALL			UMETA(DisplayName = "All"),
+	COGT_ONE			UMETA(DisplayName = "One"),
 	COGT_ONE_OR_NONE    UMETA(DisplayName = "One or None")
 };
 
@@ -326,23 +329,23 @@ struct FCustomizableObjectProjector
 {
 	GENERATED_USTRUCT_BODY()
 
-	UPROPERTY(EditAnywhere, Category = CustomizableObjectProjector)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = CustomizableObjectProjector)
 	FVector3f Position = FVector3f(0, 0, 0);
 
-	UPROPERTY(EditAnywhere, Category = CustomizableObjectProjector)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = CustomizableObjectProjector)
 	FVector3f Direction = FVector3f(1, 0, 0);
 
-	UPROPERTY(EditAnywhere, Category = CustomizableObjectProjector)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = CustomizableObjectProjector)
 	FVector3f Up = FVector3f(0, 1, 0);
 
-	UPROPERTY(EditAnywhere, Category = CustomizableObjectProjector)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = CustomizableObjectProjector)
 	FVector3f Scale = FVector3f(10, 10, 100);
 
-	UPROPERTY(EditAnywhere, Category = CustomizableObjectProjector)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = CustomizableObjectProjector)
 	ECustomizableObjectProjectorType ProjectionType = ECustomizableObjectProjectorType::Planar;
 
 	// Just for cylindrical projectors, in radians
-	UPROPERTY(EditAnywhere, Category = CustomizableObjectProjector)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = CustomizableObjectProjector)
 	float Angle = 2.0f * PI;
 
 	bool operator==(const FCustomizableObjectProjector& Other) const = default;
@@ -407,3 +410,27 @@ inline uint32 GetTypeHash(const FCustomizableObjectProjectorParameterValue& Key)
 	
 	return Hash;
 }
+
+
+USTRUCT(BlueprintType)
+struct FCustomizableObjectExternalTypeParameterValue
+{
+	GENERATED_USTRUCT_BODY()
+
+	inline static const FInstancedStruct DEFAULT_PARAMETER_VALUE = {};
+
+	UPROPERTY(Category = CustomizableObjectVectorParameterValue, VisibleAnywhere)
+	FString ParameterName;
+
+	UPROPERTY(Category = CustomizableObjectVectorParameterValue, VisibleAnywhere)
+	FInstancedStruct ParameterValue;
+
+	UPROPERTY(Category = CustomizableObjectVectorParameterValue, VisibleAnywhere)
+	FGuid Id;
+
+	UPROPERTY(Category = CustomizableObjectVectorParameterValue, VisibleAnywhere)
+	TArray<FInstancedStruct> ParameterRangeValues;
+};
+
+
+uint32 GetTypeHash(const FCustomizableObjectExternalTypeParameterValue& Key);

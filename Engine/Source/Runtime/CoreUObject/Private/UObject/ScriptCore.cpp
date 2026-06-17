@@ -4,6 +4,7 @@
 	ScriptCore.cpp: Kismet VM execution and support code.
 =============================================================================*/
 
+#include "Containers/StaticArray.h"
 #include "CoreMinimal.h"
 #include "Misc/AssertionMacros.h"
 #include "Misc/CoreMisc.h"
@@ -40,6 +41,12 @@
 #include "HAL/LowLevelMemStats.h"
 #include "ProfilingDebugging/AssetMetadataTrace.h"
 #include "AutoRTFM.h"
+
+#if WITH_VERSE_VM
+#include "VerseVM/VVMContext.h"
+#include "VerseVM/VVMFrame.h"
+#include "VerseVM/Inline/VVMContextImplInline.h"
+#endif
 
 DEFINE_LOG_CATEGORY(LogScriptFrame);
 DEFINE_LOG_CATEGORY_STATIC(LogScriptCore, Log, All);
@@ -208,7 +215,10 @@ FBlueprintContext* FBlueprintContextGetThreadSingletonImpl()
 FBlueprintContext* FBlueprintContext::GetThreadSingleton()
 {
 	FBlueprintContext* Result;
-	UE_AUTORTFM_OPEN{ Result = FBlueprintContextGetThreadSingletonImpl(); };
+
+	// Running this open without validation because a) it is hit often and b) it is just
+	// initializing a thread-local variable which has no hazard.
+	UE_AUTORTFM_OPEN_NO_VALIDATION { Result = FBlueprintContextGetThreadSingletonImpl(); };
 	return Result;
 }
 
@@ -246,7 +256,7 @@ void FBlueprintCoreDelegates::ThrowScriptException(const UObject* ActiveObject, 
 		// If nothing is bound, show warnings so something is left in the log.
 		if (bShouldLogWarning && (OnScriptException.IsBound() == false) && !GShortScriptWarnings)
 		{
-			UE_LOG(LogScript, Warning, TEXT("%s"), *StackFrame.GetStackTrace());
+			UE_LOGF(LogScript, Warning, "%ls", *StackFrame.GetStackTrace());
 		}
 #endif
 		OnScriptException.Broadcast(ActiveObject, StackFrame, Info);
@@ -376,11 +386,44 @@ UE_DISABLE_OPTIMIZATION_SHIP
 
 void PrintScriptCallStackImpl()
 {
-	const FBlueprintContextTracker* BlueprintExceptionTracker = FBlueprintContextTracker::TryGet();
-	if (BlueprintExceptionTracker)
+	TStringBuilder<4096> ScriptStack;
+
+#if WITH_VERSE_VM
+	FString VerseVMStack = AutoRTFM::Open([] AUTORTFM_DISABLE
+	{
+		TStringBuilder<4096> VerseVMBuilder;
+
+		if (const Verse::FNativeFrame* NativeFrame = Verse::FContext::NativeFrame())
+		{
+			VerseVMBuilder << TEXT("\n\nVerse VM Call Stack:\n");
+
+			// We walk from the innermost native-frame boundary, not the interpreter's live PC/Frame/Task.
+			// Those live on the interpreter's stack frame (FInterpreter::State) and aren't stored anywhere
+			// the crash path can read. If a crash originates mid-bytecode in the interpreter loop, one or more
+			// leaf VFrames will be missing from the printed stack.
+			NativeFrame->WalkCallstackFrames(
+				/*PC*/ nullptr,
+				/*Frame*/ nullptr,
+				/*Task*/ nullptr,
+				[&VerseVMBuilder] AUTORTFM_DISABLE (const Verse::FOp* PC, const Verse::VFrame* Frame)
+				{
+					Frame->GetStackDescription(VerseVMBuilder, PC);
+				},
+				[&VerseVMBuilder] AUTORTFM_DISABLE (const Verse::FNativeFrame* Frame)
+				{
+					Frame->GetStackDescription(VerseVMBuilder);
+				});
+		}
+
+		return FString(VerseVMBuilder);
+	});
+
+	ScriptStack << MoveTemp(VerseVMStack);
+#endif
+
+	if (const FBlueprintContextTracker* BlueprintExceptionTracker = FBlueprintContextTracker::TryGet())
 	{
 		TArrayView<const FFrame* const> RawStack = BlueprintExceptionTracker->GetCurrentScriptStack();
-		TStringBuilder<4096> ScriptStack;
 		ScriptStack << TEXT("\n\nScript Stack (") << RawStack.Num() << TEXT(" frames) :\n");
 
 		for (int32 FrameIdx = RawStack.Num() - 1; FrameIdx >= 0; --FrameIdx)
@@ -388,7 +431,11 @@ void PrintScriptCallStackImpl()
 			RawStack[FrameIdx]->GetStackDescription(ScriptStack);
 			ScriptStack << TEXT("\n");
 		}
-		UE_LOG(LogOutputDevice, Warning, TEXT("%s"), *ScriptStack);
+	}
+
+	if (ScriptStack.Len() > 0)
+	{
+		UE_LOGF(LogOutputDevice, Warning, "%ls", *ScriptStack);
 	}
 }
 
@@ -471,7 +518,7 @@ FString UnicodeToCPPIdentifier(const FString& InName, bool bDeprecated, const TC
 	FString Ret = InName;
 	// Initialize postfix with a unique identifier. This prevents potential collisions between names that have unicode
 	// characters and those that do not. The drawback is that it is not safe to put '__pf' in a blueprint name.
-	FString Postfix = TEXT("__pf");
+	FString Postfix = "__pf";
 	for (auto& Char : Ret)
 	{
 		// if the character is not a valid character for a c++ identifier, then we need to encode it using valid characters:
@@ -601,13 +648,6 @@ void FFrame::GetScriptCallstack(FStringBuilderBase& ScriptStack, bool bReturnEmp
 #endif
 }
 
-FString FFrame::GetStackDescription() const
-{
-	TStringBuilder<256> StringBuilder;
-	GetStackDescription(StringBuilder);
-	return FString(StringBuilder);
-}
-
 void FFrame::GetStackDescription(FStringBuilderBase& StringBuilder) const
 {
 	Node->GetOuter()->GetPathName(nullptr, StringBuilder);
@@ -696,7 +736,7 @@ void FFrame::KismetExecutionMessage(const TCHAR* Message, ELogVerbosity::Type Ve
 
 	if (Verbosity == ELogVerbosity::Fatal)
 	{
-		UE_LOG(LogScriptCore, Fatal, TEXT("Script Msg: %s\n%s"), Message, *ScriptStack);
+		UE_LOGF(LogScriptCore, Fatal, "Script Msg: %ls\n%ls", Message, *ScriptStack);
 	}
 #if NO_LOGGING
 	else
@@ -753,7 +793,7 @@ void FFrame::Serialize( const TCHAR* V, ELogVerbosity::Type Verbosity, const cla
 				*Object->GetFullName(),
 				*Node->GetFullName(),
 				Code - Node->Script.GetData(),
-				ShowKismetScriptStackOnWarnings() ? *(FString(TEXT("\r\n")) + GetStackTrace()) : TEXT("")
+				ShowKismetScriptStackOnWarnings() ? *(FString("\r\n") + GetStackTrace()) : TEXT("")
 			);
 		}
 #endif
@@ -1359,24 +1399,24 @@ bool UObject::CallFunctionByNameWithArguments(const TCHAR* Str, FOutputDevice& A
 	FString MsgStr;
 	if(!FParse::Token(Str,MsgStr,true))
 	{
-		UE_LOG(LogScriptCore, Verbose, TEXT("CallFunctionByNameWithArguments: Not Parsed '%s'"), Str);
+		UE_LOGF(LogScriptCore, Verbose, "CallFunctionByNameWithArguments: Not Parsed '%ls'", Str);
 		return false;
 	}
 	const FName Message = FName(*MsgStr,FNAME_Find);
 	if(Message == NAME_None)
 	{
-		UE_LOG(LogScriptCore, Verbose, TEXT("CallFunctionByNameWithArguments: Name not found '%s'"), Str);
+		UE_LOGF(LogScriptCore, Verbose, "CallFunctionByNameWithArguments: Name not found '%ls'", Str);
 		return false;
 	}
 	UFunction* Function = FindFunction(Message);
 	if(nullptr == Function)
 	{
-		UE_LOG(LogScriptCore, Verbose, TEXT("CallFunctionByNameWithArguments: Function not found '%s'"), Str);
+		UE_LOGF(LogScriptCore, Verbose, "CallFunctionByNameWithArguments: Function not found '%ls'", Str);
 		return false;
 	}
 	if(0 == (Function->FunctionFlags & FUNC_Exec) && !bForceCallWithNonExec)
 	{
-		UE_LOG(LogScriptCore, Verbose, TEXT("CallFunctionByNameWithArguments: Function not executable '%s'"), Str);
+		UE_LOGF(LogScriptCore, Verbose, "CallFunctionByNameWithArguments: Function not executable '%ls'", Str);
 		return false;
 	}
 
@@ -1433,7 +1473,7 @@ bool UObject::CallFunctionByNameWithArguments(const TCHAR* Str, FOutputDevice& A
 #if WITH_EDITOR
 		if (!FCString::Strcmp(*ArgStr, TEXT("")))
 		{
-			const FName DefaultPropertyKey(*(FString(TEXT("CPP_Default_")) + PropertyParam->GetName()));
+			const FName DefaultPropertyKey(*(FString("CPP_Default_") + PropertyParam->GetName()));
 			const FString& PropertyDefaultValue = Function->GetMetaData(DefaultPropertyKey);
 			if (!PropertyDefaultValue.IsEmpty()) 
 			{
@@ -1497,7 +1537,7 @@ UFunction* UObject::FindFunctionChecked( FName InName ) const
 	UFunction* Result = FindFunction(InName);
 	if (Result == NULL)
 	{
-		UE_LOG(LogScriptCore, Fatal, TEXT("Failed to find function %s in %s"), *InName.ToString(), *GetFullName());
+		UE_LOGF(LogScriptCore, Fatal, "Failed to find function %ls in %ls", *InName.ToString(), *GetFullName());
 	}
 	return Result;
 }
@@ -1706,7 +1746,7 @@ static void OutputMostFrequentlyCalledFunctions(FOutputDevice& OutputAr, int32 N
 					}
 				}
 
-			#include "UObject/ScriptSerialization.h"
+			#include "UObject/ScriptSerialization.inl"
 				return Expr;
 			#undef SERIALIZEEXPR_INC
 			#undef SERIALIZEEXPR_AUTO_UNDEF_XFER_MACROS
@@ -1840,7 +1880,7 @@ static void OutputMostFrequentlyUsedInstructions(FOutputDevice& OutputAr, int32 
 					}
 				}
 
-			#include "UObject/ScriptSerialization.h"
+			#include "UObject/ScriptSerialization.inl"
 				return Expr;
 			#undef SERIALIZEEXPR_INC
 			#undef SERIALIZEEXPR_AUTO_UNDEF_XFER_MACROS
@@ -2036,7 +2076,7 @@ void UObject::ProcessEvent( UFunction* Function, void* Parms )
 	{
 		if(GFirstFrameIntraFrameDebugging)
 		{
-			UE_LOG(LogScriptCore, Warning, TEXT("Cannot call UnrealScript (%s - %s) while stopped at a breakpoint."), *GetFullName(), *Function->GetFullName());
+			UE_LOGF(LogScriptCore, Warning, "Cannot call UnrealScript (%ls - %ls) while stopped at a breakpoint.", *GetFullName(), *Function->GetFullName());
 		}
 
 		return;
@@ -2445,16 +2485,16 @@ DEFINE_FUNCTION(UObject::execEndOfScript)
 #if WITH_EDITOR
 	if (GIsEditor)
 	{
-		UE_LOG(LogScriptCore, Warning, TEXT("--- Dumping bytecode for %s on %s ---"), *Stack.Node->GetFullName(), *Stack.Object->GetFullName());
+		UE_LOGF(LogScriptCore, Warning, "--- Dumping bytecode for %ls on %ls ---", *Stack.Node->GetFullName(), *Stack.Object->GetFullName());
 		const UFunction* Func = Stack.Node;
 		for(int32 i = 0; i < Func->Script.Num(); ++i)
 		{
-			UE_LOG(LogScriptCore, Log, TEXT("0x%x"), Func->Script[i]);
+			UE_LOGF(LogScriptCore, Log, "0x%x", Func->Script[i]);
 		}
 	}
 #endif //WITH_EDITOR
 
-	UE_LOG(LogScriptCore, Fatal,TEXT("Execution beyond end of script in %s on %s"), *Stack.Node->GetFullName(), *Stack.Object->GetFullName());
+	UE_LOGF(LogScriptCore, Fatal,"Execution beyond end of script in %ls on %ls", *Stack.Node->GetFullName(), *Stack.Object->GetFullName());
 }
 IMPLEMENT_VM_FUNCTION( EX_EndOfScript, execEndOfScript );
 
@@ -2647,7 +2687,7 @@ DEFINE_FUNCTION(UObject::execPopExecutionFlow)
 	}
 	else
 	{
-		UE_LOG(LogScriptCore, Log, TEXT("%s"), *Stack.GetStackTrace());
+		UE_LOGF(LogScriptCore, Log, "%ls", *Stack.GetStackTrace());
 		Stack.Logf(ELogVerbosity::Error, TEXT("Tried to pop from an empty flow stack"));
 	}
 }
@@ -2672,7 +2712,7 @@ DEFINE_FUNCTION(UObject::execPopExecutionFlowIfNot)
 		}
 		else
 		{
-			UE_LOG(LogScriptCore, Log, TEXT("%s"), *Stack.GetStackTrace());
+			UE_LOGF(LogScriptCore, Log, "%ls", *Stack.GetStackTrace());
 			Stack.Logf(ELogVerbosity::Error, TEXT("Tried to pop from an empty flow stack"));
 		}
 	}
@@ -3168,7 +3208,7 @@ void UObject::ProcessContextOpcode( FFrame& Stack, RESULT_DECL, bool bCanFailSil
 					? FText::Format(
 						LOCTEXT("AccessNoneUClassContext", "Accessed None trying to read {2} property {0} in {1}"),
 						FText::FromString(Stack.MostRecentProperty->GetName()),
-						FText::FromString(Stack.MostRecentProperty->GetOwner<UClass>()->GetName()),
+						FText::FromString(Stack.MostRecentProperty->GetOwner<UClass>()->GetPathName()),
 						FText::FromString(Stack.MostRecentProperty->HasAllPropertyFlags(CPF_Virtual)?"(virtual)":"(real)"))
 					: FText::Format(
 						LOCTEXT("AccessNoneContext", "Accessed None trying to read {1} property {0} in not an UClass"),
@@ -3322,7 +3362,7 @@ public:
 		//Process delegate
 		if (DelegateAddr)
 		{
-			DelegateAddr->ProcessMulticastDelegate<UObject>(Parameters);
+			DelegateAddr->ProcessDelegate<UObject>(Parameters);
 		}
 		
 		//Clean parameters
@@ -3453,9 +3493,6 @@ DEFINE_FUNCTION(UObject::execUnicodeStringConst)
 	FString& ResultStr = *(FString*)RESULT_PARAM;
 	ResultStr = FString((UCS2CHAR*)Stack.Code);
 
-	// Inline combine any surrogate pairs in the data when loading into a UTF-32 string
-	StringConv::InlineCombineSurrogates(ResultStr);
-
 	while( *(uint16*)Stack.Code )
 	{
 		Stack.Code+=sizeof(uint16);
@@ -3478,6 +3515,7 @@ DEFINE_FUNCTION(UObject::execTextConst)
 		break;
 
 	case EBlueprintTextLiteralType::LocalizedText:
+	case EBlueprintTextLiteralType::LocalizedTextWithNotes:
 		{
 			FString SourceString;
 			Stack.Step(Stack.Object, &SourceString);
@@ -3488,7 +3526,16 @@ DEFINE_FUNCTION(UObject::execTextConst)
 			FString Namespace;
 			Stack.Step(Stack.Object, &Namespace);
 
+			FString DevNotes;
+			if (TextLiteralType == EBlueprintTextLiteralType::LocalizedTextWithNotes)
+			{
+				Stack.Step(Stack.Object, &DevNotes);
+			}
+#if WITH_EDITORONLY_DATA
+			*(FText*)RESULT_PARAM = FText::AsLocalizable_Advanced(Namespace, KeyString, MoveTemp(SourceString), DevNotes);
+#else
 			*(FText*)RESULT_PARAM = FText::AsLocalizable_Advanced(Namespace, KeyString, MoveTemp(SourceString));
+#endif
 		}
 		break;
 
@@ -3977,7 +4024,7 @@ DEFINE_FUNCTION(UObject::execDoubleToFloatCast)
 	}
 	else
 	{
-		UE_LOG(LogScript, Verbose, TEXT("Cast failed: recent properties were null!"));
+		UE_LOGF(LogScript, Verbose, "Cast failed: recent properties were null!");
 	}
 }
 IMPLEMENT_CAST_FUNCTION( CST_DoubleToFloat, execDoubleToFloatCast )
@@ -3993,7 +4040,7 @@ DEFINE_FUNCTION(UObject::execFloatToDoubleCast)
 	}
 	else
 	{
-		UE_LOG(LogScript, Verbose, TEXT("Cast failed: recent properties were null!"));
+		UE_LOGF(LogScript, Verbose, "Cast failed: recent properties were null!");
 	}
 }
 IMPLEMENT_CAST_FUNCTION( CST_FloatToDouble, execFloatToDoubleCast )
@@ -4199,5 +4246,11 @@ DEFINE_FUNCTION(UObject::execAutoRtfmAbortIfNot)
 	}
 }
 IMPLEMENT_VM_FUNCTION( EX_AutoRtfmAbortIfNot, execAutoRtfmAbortIfNot );
+
+DEFINE_FUNCTION(UObject::execAutoRtfmAbort)
+{
+	AutoRTFM::AbortTransaction();
+}
+IMPLEMENT_VM_FUNCTION(EX_AutoRtfmAbort, execAutoRtfmAbort);
 
 #undef LOCTEXT_NAMESPACE

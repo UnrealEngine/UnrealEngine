@@ -33,8 +33,11 @@ public:
 	UE_API virtual FText GetKeywords() const override;
 	UE_API virtual FLinearColor GetNodeTitleColor() const override;
 	UE_API virtual FSlateIcon GetIconAndTint(FLinearColor& OutColor) const override;
-#endif
 	// ~UMovieGraphNode Interface
+
+	// UMovieGraphFileOutputNode interface
+	UE_API virtual FText GetBasicConfigShortDisplayName() const override;
+#endif
 
 	/**
 	 * Although this node does not represent a proper "renderer", it will sometimes be identified in data structures

@@ -8,10 +8,18 @@
 
 namespace UE::Editor::DataStorage
 {
+	enum class EHierarchyBackend : uint8
+	{
+		Legacy = 0,
+		Relations = 1,
+	};
+
 	class FTedsHierarchyAccessInterface;
 	class FTedsHierarchyRegistrar final
 	{
 	public:
+
+		~FTedsHierarchyRegistrar();
 		/**
 		 * Registers a hierarchy type with TEDS
 		 * This sets up the internal columns and processors to kee the bidirectional relationship in sync
@@ -30,11 +38,18 @@ namespace UE::Editor::DataStorage
 		 * Iterate over all registered hierarchyes
 		 */
 		void ListHierarchyNames(TFunctionRef<void(const FName& HierarchyName)> Callback) const;
-		
+
+		/**
+		 * Try to resolve all child rows with unresolved parent columns
+		 */
+		void ResolveHierarchy(ICoreProvider& CoreProvider, FHierarchyHandle HierarchyHandle);
+
 	private:
+		FHierarchyHandle RegisterHierarchyLegacy(ICoreProvider* InProvider, const FHierarchyRegistrationParams& Params);
+		FHierarchyHandle RegisterHierarchyRelations(ICoreProvider* InProvider, const FHierarchyRegistrationParams& Params);
 		void RegisterObservers(ICoreProvider& CoreProvider, const FHierarchyHandle& Handle);
 		void RegisterProcessors(ICoreProvider& CoreProvider, const FHierarchyHandle& Handle);
-		
+
 		struct FRegisteredHierarchy
 		{
 			FName Name;
@@ -44,45 +59,57 @@ namespace UE::Editor::DataStorage
 			const UScriptStruct* UnresolvedParentColumn;
 			const UScriptStruct* ParentChangedColumn;
 			TUniquePtr<FTedsHierarchyAccessInterface> AccessInterface;
+			QueryHandle UnresolvedChildRowsQueryHandle = InvalidQueryHandle;
+			EHierarchyBackend Backend = EHierarchyBackend::Legacy;
+			RelationTypeHandle HierarchyRelationType = InvalidRelationTypeHandle;
 		};
 
 		const FRegisteredHierarchy* FindRegisteredHierarchy(const FHierarchyHandle& Handle);
-	
+
 	private:
 		TArray<FRegisteredHierarchy> RegisteredHierarchies;
 	};
 
-	class FTedsHierarchyAccessInterface final
+	/**
+	 * Abstract interface for accessing hierarchy operations.
+	 * Concrete backends (adjacency-list and relations) are defined in the .cpp.
+	 *
+	 * The non-virtual context-dispatch overloads are generic and live here because
+	 * they delegate to the virtual ICoreProvider* overloads via context unwrapping.
+	 */
+	class FTedsHierarchyAccessInterface
 	{
 	public:
-		struct FConstructParams
-		{
-			const UScriptStruct* ChildTag;
-			const UScriptStruct* ParentTag;
-			const UScriptStruct* HierarchyData;
-			const UScriptStruct* UnresolvedParentColumn;
-			const UScriptStruct* ParentChangedColumn;
-		};
-		
-		explicit FTedsHierarchyAccessInterface(const FConstructParams& Params);
-		
-		const UScriptStruct* GetChildTagType() const;
-		const UScriptStruct* GetParentTagType() const;
-		const UScriptStruct* GetHierarchyDataColumnType() const;
-		const UScriptStruct* GetUnresolvedParentColumnType() const;
+		virtual ~FTedsHierarchyAccessInterface() = default;
 
-		void SetParentRow(ICoreProvider* CoreProvider, RowHandle Target, RowHandle Parent) const;
-		void SetUnresolvedParent(ICoreProvider* CoreProvider, RowHandle Target, FMapKey ParentId, FName MappingDomain) const;
-		RowHandle GetParentRow(const ICoreProvider* CoreProvider, RowHandle Target) const;
-		
-		bool HasChildren(const ICoreProvider& Context, RowHandle Row) const;
-		void WalkDepthFirst(
+		virtual const UScriptStruct* GetChildTagType() const = 0;
+		virtual const UScriptStruct* GetParentTagType() const = 0;
+		virtual const UScriptStruct* GetHierarchyDataColumnType() const = 0;
+		virtual const UScriptStruct* GetUnresolvedParentColumnType() const = 0;
+		virtual const UScriptStruct* GetParentChangedColumnType() const = 0;
+
+		virtual void SetParentRow(ICoreProvider* CoreProvider, RowHandle Target, RowHandle Parent) const = 0;
+		virtual void SetUnresolvedParent(ICoreProvider* CoreProvider, RowHandle Target, FMapKey ParentId, FName MappingDomain) const = 0;
+		virtual RowHandle GetParentRow(const ICoreProvider* CoreProvider, RowHandle Target) const = 0;
+
+		virtual bool HasChildren(const ICoreProvider& Context, RowHandle Row) const = 0;
+		virtual void WalkDepthFirst(
 			const ICoreProvider& Context,
 			RowHandle Row,
-			TFunction<void(const ICoreProvider& Context, RowHandle Owner, RowHandle Target)> OnVisitedFn) const;
-		
-		TFunction<RowHandle(const void*, const UScriptStruct*)> CreateParentExtractionFunction() const;
-		
+			TFunction<void(const ICoreProvider& Context, RowHandle Owner, RowHandle Target)> OnVisitedFn,
+			ICoreProvider::ETraversalOrder TraversalOrder = ICoreProvider::ETraversalOrder::PreOrder) const = 0;
+
+		virtual bool IterateChildren(
+			const ICoreProvider& Context,
+			RowHandle Row,
+			TFunctionRef<bool(const ICoreProvider& Context, RowHandle Child)> OnVisitedFn) const
+		{
+			return false;
+		}
+
+		virtual TFunction<RowHandle(const void*, const UScriptStruct*)> CreateParentExtractionFunction() const = 0;
+
+		// Non-virtual context-dispatch overloads — generic for all backends.
 		void SetParentRow(IQueryContext& Context, RowHandle Target, RowHandle Parent) const;
 		void SetUnresolvedParent(IQueryContext& Context, RowHandle Target, FMapKey ParentId, FName MappingDomain) const;
 		RowHandle GetParentRow(const IQueryContext& Context, RowHandle Target) const;
@@ -93,16 +120,13 @@ namespace UE::Editor::DataStorage
 		void SetUnresolvedParent(IDirectQueryContext& Context, RowHandle Target, FMapKey ParentId, FName MappingDomain) const;
 		RowHandle GetParentRow(const IDirectQueryContext& Context, RowHandle Target) const;
 
-	private:
-
+	protected:
+		// Generic context-dispatch helpers shared by all backends.
 		void SetParent(ICommonQueryContext& Context, RowHandle Target, RowHandle Parent) const;
 		void SetUnresolvedParent(ICommonQueryContext& Context, RowHandle Target, FMapKey ParentId, FName MappingDomain) const;
-		RowHandle GetParent(const ICommonQueryContext& Context, RowHandle Target) const;
-		
-		const UScriptStruct* ChildTag;
-		const UScriptStruct* ParentTag;
-		const UScriptStruct* HierarchyDataColumnType;
-		const UScriptStruct* UnresolvedParentColumnType;
-		const UScriptStruct* ParentChangedColumn;
+
+		// Context-aware parent lookup. Default returns InvalidRowHandle; override in column-backed backends.
+		virtual RowHandle GetParent(const ICommonQueryContext& Context, RowHandle Target) const;
 	};
-}
+
+} // namespace UE::Editor::DataStorage

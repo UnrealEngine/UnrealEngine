@@ -2,11 +2,165 @@
 
 #include "Graph/Nodes/MovieGraphDeferredPassNode.h"
 
+#include "Graph/DeferredLayerWarmUpHelpers.h"
+#include "Graph/MovieGraphDataTypes.h"
+#include "Graph/MovieGraphDefaultRenderer.h"
 #include "Graph/Renderers/MovieGraphDeferredPass.h"
+#include "Graph/Renderers/MovieGraphImagePassBase.h"
 #include "MoviePipelineTelemetry.h"
 #include "MoviePipelineUtils.h"
+#include "MovieRenderPipelineCoreModule.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieGraphDeferredPassNode)
+
+FCriticalSection UMovieGraphDeferredRenderPassNode::PassInstanceFactoriesCS;
+TArray<UMovieGraphDeferredRenderPassNode::FNamedPassFactory> UMovieGraphDeferredRenderPassNode::PassInstanceFactories;
+
+void UMovieGraphDeferredRenderPassNode::RegisterPassInstanceFactory(FName InName, FPassInstanceFactory InFactory)
+{
+	FScopeLock Lock(&PassInstanceFactoriesCS);
+
+	// Replace existing factory with the same name, or add new
+	for (FNamedPassFactory& Existing : PassInstanceFactories)
+	{
+		if (Existing.Name == InName)
+		{
+			Existing.Factory = MoveTemp(InFactory);
+			return;
+		}
+	}
+	PassInstanceFactories.Add({ InName, MoveTemp(InFactory) });
+}
+
+void UMovieGraphDeferredRenderPassNode::UnregisterPassInstanceFactory(FName InName)
+{
+	FScopeLock Lock(&PassInstanceFactoriesCS);
+
+	PassInstanceFactories.RemoveAll([InName](const FNamedPassFactory& Entry)
+	{
+		return Entry.Name == InName;
+	});
+}
+
+void UMovieGraphDeferredRenderPassNode::SetupImpl(const FMovieGraphRenderPassSetupData& InSetupData)
+{
+	for (const FMovieGraphRenderPassLayerData& LayerData : InSetupData.Layers)
+	{
+		TUniquePtr<UE::MovieGraph::Rendering::FMovieGraphImagePassBase> RendererInstance;
+		FName WinningFactory;
+
+		// Query registered factories — first non-null result wins
+		{
+			FScopeLock Lock(&PassInstanceFactoriesCS);
+
+			for (const FNamedPassFactory& Entry : PassInstanceFactories)
+			{
+				if (!Entry.Factory)
+				{
+					continue;
+				}
+
+				FPassInstanceFactoryContext Context{LayerData, InSetupData.Renderer.Get(), InSetupData.EvaluatedConfig};
+				TUniquePtr<UE::MovieGraph::Rendering::FMovieGraphImagePassBase> Override =
+					Entry.Factory(Context);
+
+				if (!Override)
+				{
+					continue;
+				}
+
+				if (RendererInstance)
+				{
+					// Conflict: multiple factories want to override this layer
+					UE_LOGF(LogMovieRenderPipeline, Warning,
+						"Deferred pass factory conflict for layer '%ls': "
+							 "'%ls' was already selected, ignoring '%ls'. "
+							 "Multiple plugins are trying to override the deferred renderer for the same layer.",
+						*LayerData.LayerName, *WinningFactory.ToString(), *Entry.Name.ToString());
+				}
+				else
+				{
+					RendererInstance = MoveTemp(Override);
+					WinningFactory = Entry.Name;
+				}
+			}
+		}
+
+		// Fall back to default deferred pass
+		if (!RendererInstance)
+		{
+			RendererInstance = CreateInstance();
+		}
+
+		if (RendererInstance)
+		{
+			RendererInstance->Setup(InSetupData.Renderer, this, LayerData);
+			CurrentInstances.Add(MoveTemp(RendererInstance));
+		}
+	}
+}
+
+void UMovieGraphDeferredRenderPassNode::RenderImpl(
+	const FMovieGraphTraversalContext& InFrameTraversalContext,
+	const FMovieGraphTimeStepData& InTimeData)
+{
+	// Shared across every PreLayerRender call in this loop so RenderedFrameNumber accumulates
+	// monotonically across all layers' warm-up renders.
+	CurrentWarmUpTimeStepData = InTimeData;
+	CurrentWarmUpTimeStepData.bDiscardOutput = true;
+	CurrentWarmUpTimeStepData.bRequiresAccumulator = false;
+
+	Super::RenderImpl(InFrameTraversalContext, InTimeData);
+}
+
+void UMovieGraphDeferredRenderPassNode::PreLayerRender(
+	const TUniquePtr<UE::MovieGraph::Rendering::FMovieGraphImagePassBase>& InInstance,
+	const FMovieGraphTraversalContext& InFrameTraversalContext,
+	const FMovieGraphTimeStepData& InTimeData)
+{
+	// Shot warm-up frames shouldn't run layer warm-ups (it's unnecessary).
+	const bool bIsShotWarmUpFrame = InTimeData.ShotOutputFrameNumber < 0;
+	if (bIsShotWarmUpFrame)
+	{
+		return;
+	}
+
+	const int32 EffectiveLayerWarmUpFrames = UE::MovieGraph::Private::ResolveEffectiveLayerWarmUpFrames(
+		InFrameTraversalContext.Time.EvaluatedConfig, InInstance->GetBranchName());
+
+	TUniquePtr<UE::MovieGraph::Private::FLumenCvarCache> LumenCvarCache = MakeUnique<UE::MovieGraph::Private::FLumenCvarCache>();
+
+	if (EffectiveLayerWarmUpFrames > 0)
+	{
+		// The cvars must remain active through both the warm-up frames AND the actual render frame
+		// so Lumen's converged state is what the final render captures. PostLayerRender restores them.
+		LumenCvarCache->StoreAndOverride();
+
+		// CurrentWarmUpTimeStepData is a member accumulated across every PreLayerRender call within
+		// this RenderImpl invocation. See RenderImpl for why the monotonic RenderedFrameNumber matters.
+		UE::MovieGraph::Private::PerformLayerWarmUps(
+			InInstance->GetRenderer()->GetWorld(),
+			EffectiveLayerWarmUpFrames,
+			CurrentWarmUpTimeStepData,
+			InFrameTraversalContext,
+			*InInstance,
+			*LumenCvarCache);
+	}
+
+	ActiveLayerCaches.Add(InInstance.Get(), MoveTemp(LumenCvarCache));
+}
+
+void UMovieGraphDeferredRenderPassNode::PostLayerRender(
+	const TUniquePtr<UE::MovieGraph::Rendering::FMovieGraphImagePassBase>& InInstance,
+	const FMovieGraphTraversalContext& /*InFrameTraversalContext*/,
+	const FMovieGraphTimeStepData& /*InTimeData*/)
+{
+	if (TUniquePtr<UE::MovieGraph::Private::FLumenCvarCache>* Cache = ActiveLayerCaches.Find(InInstance.Get()))
+	{
+		(*Cache)->Restore();
+		ActiveLayerCaches.Remove(InInstance.Get());
+	}
+}
 
 TUniquePtr<UE::MovieGraph::Rendering::FMovieGraphImagePassBase> UMovieGraphDeferredRenderPassNode::CreateInstance() const
 {
@@ -46,6 +200,9 @@ UMovieGraphDeferredRenderPassNode::UMovieGraphDeferredRenderPassNode()
 	}
 }
 
+// Out-of-line so the TMap<..., TUniquePtr<FLumenCvarCache>> destructor can see the complete type.
+UMovieGraphDeferredRenderPassNode::~UMovieGraphDeferredRenderPassNode() = default;
+
 void UMovieGraphDeferredRenderPassNode::GetFormatResolveArgs(FMovieGraphResolveArgs& OutMergedFormatArgs, const FMovieGraphRenderDataIdentifier& InRenderDataIdentifier) const
 {
 	FString MetadataPrefix = UE::MoviePipeline::GetMetadataPrefixPath(InRenderDataIdentifier);
@@ -69,9 +226,12 @@ void UMovieGraphDeferredRenderPassNode::GetFormatResolveArgs(FMovieGraphResolveA
 
 void UMovieGraphDeferredRenderPassNode::UpdateTelemetry(FMoviePipelineShotRenderTelemetry* InTelemetry) const
 {
+	Super::UpdateTelemetry(InTelemetry);
+
 	InTelemetry->bUsesDeferred = true;
 	InTelemetry->bUsesPPMs |= Algo::AnyOf(AdditionalPostProcessMaterials, [](const FMoviePipelinePostProcessPass& Pass) { return Pass.bEnabled; });
 	InTelemetry->SpatialSampleCount = FMath::Max(InTelemetry->SpatialSampleCount, SpatialSampleCount);
+	InTelemetry->AntiAliasingType = UEnum::GetValueAsString(UE::MovieRenderPipeline::GetEffectiveAntiAliasingMethod(bOverride_AntiAliasingMethod, AntiAliasingMethod));
 	InTelemetry->HighResTileCount = FMath::Max(InTelemetry->HighResTileCount, TileCount);
 	InTelemetry->HighResOverlap = FMath::Max(InTelemetry->HighResOverlap, OverlapPercentage);
 	InTelemetry->bUsesPageToSystemMemory |= bPageToSystemMemory;

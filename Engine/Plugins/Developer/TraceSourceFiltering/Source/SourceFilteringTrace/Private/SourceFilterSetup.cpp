@@ -103,7 +103,7 @@ void FSourceFilterSetup::SetupUserFilters(const TArray<UDataSourceFilter*>& Filt
 	{
 		FString OutputString;
 		OutputFilterSetState(RootSet, OutputString);
-		UE_LOG(SourceFilterSetup, Display, TEXT("Before optimization:\n%s"), *OutputString);
+		UE_LOGF(SourceFilterSetup, Display, "Before optimization:\n%ls", *OutputString);
 	}
 
 	OptimizeFiltersInSet(RootSet);
@@ -112,7 +112,7 @@ void FSourceFilterSetup::SetupUserFilters(const TArray<UDataSourceFilter*>& Filt
 	{
 		FString OutputString;
 		OutputFilterSetState(RootSet, OutputString);
-		UE_LOG(SourceFilterSetup, Display, TEXT("After optimization:\n%s"), *OutputString);
+		UE_LOGF(SourceFilterSetup, Display, "After optimization:\n%ls", *OutputString);
 	}
 
 	if (bContainsAnySpawnOnlyFilters)

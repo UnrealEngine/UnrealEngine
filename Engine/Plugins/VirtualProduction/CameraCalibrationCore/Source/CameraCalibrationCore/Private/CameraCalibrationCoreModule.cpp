@@ -46,7 +46,7 @@ void FCameraCalibrationCoreModule::ShutdownModule()
 
 	if (PostEngineInitHandle.IsValid())
 	{
-		FCoreDelegates::OnPostEngineInit.Remove(PostEngineInitHandle);
+		FCoreDelegates::GetOnPostEngineInit().Remove(PostEngineInitHandle);
 	}
 }
 
@@ -69,7 +69,7 @@ void FCameraCalibrationCoreModule::ApplyStartupLensFile()
 
 				if (StartupLensFile)
 				{
-					UE_LOG(LogCameraCalibrationCore, Display, TEXT("Loading Lens File specified in CVar CameraCalibration.StartupLensFile: '%s'"), *LensFileName);
+					UE_LOGF(LogCameraCalibrationCore, Display, "Loading Lens File specified in CVar CameraCalibration.StartupLensFile: '%ls'", *LensFileName);
 				}
 			}
 		}
@@ -81,7 +81,7 @@ void FCameraCalibrationCoreModule::ApplyStartupLensFile()
 			StartupLensFile = GetDefault<UCameraCalibrationEditorSettings>()->GetUserLensFile();
 			if (StartupLensFile)
 			{
-				UE_LOG(LogCameraCalibrationCore, Display, TEXT("Loading Lens File specified in user settings: '%s'"), *StartupLensFile->GetName());
+				UE_LOGF(LogCameraCalibrationCore, Display, "Loading Lens File specified in user settings: '%ls'", *StartupLensFile->GetName());
 			}
 		}
 #endif
@@ -93,7 +93,7 @@ void FCameraCalibrationCoreModule::ApplyStartupLensFile()
 
 			if (StartupLensFile)
 			{
-				UE_LOG(LogCameraCalibrationCore, Display, TEXT("Loading Lens File specified in project settings: '%s'"), *StartupLensFile->GetName());
+				UE_LOGF(LogCameraCalibrationCore, Display, "Loading Lens File specified in project settings: '%ls'", *StartupLensFile->GetName());
 			}
 		}
 
@@ -110,7 +110,7 @@ void FCameraCalibrationCoreModule::ApplyStartupLensFile()
 		}
 		else
 		{
-			PostEngineInitHandle = FCoreDelegates::OnPostEngineInit.AddLambda(ApplyLensFile);
+			PostEngineInitHandle = FCoreDelegates::GetOnPostEngineInit().AddLambda(ApplyLensFile);
 		}
 	}
 }
@@ -135,7 +135,7 @@ void FCameraCalibrationCoreModule::RegisterDistortionModels()
 		}
 		else
 		{
-			PostEngineInitHandle = FCoreDelegates::OnPostEngineInit.AddLambda(RegisterModels);
+			PostEngineInitHandle = FCoreDelegates::GetOnPostEngineInit().AddLambda(RegisterModels);
 		}
 	}
 }

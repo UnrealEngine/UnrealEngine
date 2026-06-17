@@ -6,12 +6,13 @@
 #include "Android/AndroidApplication.h"
 #include "AudioDevice.h"
 #include "Misc/CallbackDevice.h"
-#include <android/native_window.h> 
-#include <android/native_window_jni.h> 
+#include <android/native_window.h>
+#include <android/native_window_jni.h>
 #include "IHeadMountedDisplay.h"
 #include "IXRTrackingSystem.h"
 #include "RenderingThread.h"
 #include "UnrealEngine.h"
+#include "Android/AndroidDynamicRHI.h"
 
 DEFINE_LOG_CATEGORY(LogAndroidEvents);
 
@@ -75,7 +76,7 @@ void FAppEventManager::ResumePausedGameThread()
 {
 	if (bAppIsActive || bTempRunningTriggered)
 	{
-		//UE_LOG(LogAndroid, Log, TEXT("Resume_GT_Temp bypassed. %d, %d, %d"), (bool)bAppIsActive, (bool)bRunning, (bool)bTempRunningTriggered);
+		//UE_LOGF(LogAndroid, Log, "Resume_GT_Temp bypassed. %d, %d, %d", (bool)bAppIsActive, (bool)bRunning, (bool)bTempRunningTriggered);
 		return;
 	}
 
@@ -88,7 +89,7 @@ void FAppEventManager::ResumePausedGameThread()
 
 	bTempRunningTriggered = true;
 
-	//UE_LOG(LogAndroid, Log, TEXT("Resume_GT_Temp done. %d, %d, %d"), (bool)bAppIsActive, (bool)bRunning, (bool)bTempRunningTriggered);
+	//UE_LOGF(LogAndroid, Log, "Resume_GT_Temp done. %d, %d, %d", (bool)bAppIsActive, (bool)bRunning, (bool)bTempRunningTriggered);
 }
 
 void FAppEventManager::KeepGameThreadPaused()
@@ -96,11 +97,11 @@ void FAppEventManager::KeepGameThreadPaused()
 	if (bRunning && !bAppIsActive && bTempRunningTriggered)
 	{
 		EnqueueAppEvent(APP_EVENT_STATE_APP_SUSPENDED);
-		//UE_LOG(LogAndroid, Log, TEXT("Pause_GT_Temp done. %d, %d, %d"), (bool)bAppIsActive, (bool)bRunning, (bool)bTempRunningTriggered);
+		//UE_LOGF(LogAndroid, Log, "Pause_GT_Temp done. %d, %d, %d", (bool)bAppIsActive, (bool)bRunning, (bool)bTempRunningTriggered);
 	}
 	else
 	{
-		//UE_LOG(LogAndroid, Log, TEXT("Pause_GT_Temp bypassed. %d, %d, %d"), (bool)bAppIsActive, (bool)bRunning, (bool)bTempRunningTriggered);
+		//UE_LOGF(LogAndroid, Log, "Pause_GT_Temp bypassed. %d, %d, %d", (bool)bAppIsActive, (bool)bRunning, (bool)bTempRunningTriggered);
 	}
 
 	bTempRunningTriggered = false;
@@ -170,7 +171,7 @@ void FAppEventManager::Tick()
 			break;
 		case APP_EVENT_RUN_CALLBACK:
 		{
-			UE_LOG(LogAndroidEvents, Display, TEXT("Event thread callback running."));
+			UE_LOGF(LogAndroidEvents, Display, "Event thread callback running.");
 			Event.Data.CallbackFunc();
 			break;
 		}
@@ -186,7 +187,7 @@ void FAppEventManager::Tick()
 			FCoreDelegates::OnSafeFrameChangedEvent.Broadcast();
 			break;
 		default:
-			UE_LOG(LogAndroidEvents, Display, TEXT("Application Event : %u  not handled. "), Event.State);
+			UE_LOGF(LogAndroidEvents, Display, "Application Event : %u  not handled. ", Event.State);
 		}
 
 		if (bCreateWindow)
@@ -219,10 +220,10 @@ void FAppEventManager::ReleaseMicrophone(bool shuttingDown)
 {
 	if (FModuleManager::Get().IsModuleLoaded("Voice"))
 	{
-		UE_LOG(LogAndroidEvents, Log, TEXT("Android release microphone"));
+		UE_LOGF(LogAndroidEvents, Log, "Android release microphone");
 		if (shuttingDown)
 		{
-			UE_LOG(LogAndroidEvents, Warning, TEXT("Android release microphone - Voice module shutting down - CANNOT RESUME"));
+			UE_LOGF(LogAndroidEvents, Warning, "Android release microphone - Voice module shutting down - CANNOT RESUME");
 		}
 		FModuleManager::Get().UnloadModule("Voice", shuttingDown);
 	}
@@ -333,7 +334,7 @@ void FAppEventManager::SetEmptyQueueHandlerEvent(FEvent* InEventHandlerEvent)
 
 void FAppEventManager::ExecWindowCreated()
 {
-	UE_LOG(LogAndroidEvents, Display, TEXT("ExecWindowCreated (using new behavior %d)"), FAndroidMisc::UseNewWindowBehavior());
+	UE_LOGF(LogAndroidEvents, Display, "ExecWindowCreated (using new behavior %d)", FAndroidMisc::UseNewWindowBehavior());
 	// When application launched while device is in sleep mode SystemResolution could be set to opposite orientation values
 	// Force to update SystemResolution to current values whenever we create a new window
 	FPlatformRect ScreenRect = FAndroidWindow::GetScreenRect();
@@ -345,6 +346,16 @@ void FAppEventManager::ExecWindowCreated()
 	TOptional<FAndroidWindow::FNativeAccessor> MainWindowAccessor = FAndroidWindowManager::Get().GetMainWindowAsNativeAccessor(false);
 	FAndroidAppEntry::ReInitWindow(MainWindowAccessor);
 	FAndroidApplication::OnWindowSizeChanged();
+
+	if (FAndroidMisc::UseNewWindowBehavior())
+	{
+		// Unblock rendering now that viewport has been resized to match the new surface
+		const auto& OnWindowCreatedCallback = FPlatformDynamicRHI::GetRHIOnWindowCreatedCallback();
+		if (OnWindowCreatedCallback)
+		{
+			OnWindowCreatedCallback();
+		}
+	}
 }
 
 void FAppEventManager::ExecWindowResized()
@@ -367,12 +378,12 @@ void FAppEventManager::PauseAudio()
 {
 	if (!GEngine || !GEngine->IsInitialized())
 	{
-		UE_LOG(LogAndroidEvents, Log, TEXT("Engine not initialized, not pausing Android audio"));
+		UE_LOGF(LogAndroidEvents, Log, "Engine not initialized, not pausing Android audio");
 		return;
 	}
 
 	bAudioPaused = true;
-	UE_LOG(LogAndroidEvents, Log, TEXT("Android pause audio"));
+	UE_LOGF(LogAndroidEvents, Log, "Android pause audio");
 
 	FAudioDeviceHandle AudioDevice = GEngine->GetMainAudioDevice();
 	if (AudioDevice)
@@ -390,12 +401,12 @@ void FAppEventManager::ResumeAudio()
 {
 	if (!GEngine || !GEngine->IsInitialized())
 	{
-		UE_LOG(LogAndroidEvents, Log, TEXT("Engine not initialized, not resuming Android audio"));
+		UE_LOGF(LogAndroidEvents, Log, "Engine not initialized, not resuming Android audio");
 		return;
 	}
 
 	bAudioPaused = false;
-	UE_LOG(LogAndroidEvents, Log, TEXT("Android resume audio"));
+	UE_LOGF(LogAndroidEvents, Log, "Android resume audio");
 
 	FAudioDeviceHandle AudioDevice = GEngine->GetMainAudioDevice();
 	if (AudioDevice)
@@ -437,7 +448,7 @@ FAppEventPacket FAppEventManager::DequeueAppEvent()
 	rc = pthread_mutex_unlock(&QueueMutex);
 	check(rc == 0);
 
-	UE_LOG(LogAndroidEvents, Display, TEXT("LogAndroidEvents::DequeueAppEvent : %u, [width=%d, height=%d], %s"), OutData.State, OutData.Data.WindowWidth, OutData.Data.WindowHeight, GetAppEventName(OutData.State))
+	UE_LOGF(LogAndroidEvents, Display, "LogAndroidEvents::DequeueAppEvent : %u, [width=%d, height=%d], %ls", OutData.State, OutData.Data.WindowWidth, OutData.Data.WindowHeight, GetAppEventName(OutData.State))
 
 	return OutData;
 }

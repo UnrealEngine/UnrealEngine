@@ -8,6 +8,8 @@
 #include "PCGCommon.h"
 #include "Utils/PCGPreconfiguration.h"
 
+#include "UObject/ObjectKey.h"
+
 #include "PCGEditorGraphNodeBase.generated.h"
 
 enum class EPCGChangeType : uint32;
@@ -16,12 +18,16 @@ enum class EPCGMetadataTypes : uint8;
 struct FPCGPreconfiguredInfo;
 struct FPCGStack;
 
+class IPCGDynamicPinsProvider;
 class IPCGSettingsDefaultValueProvider;
 class UPCGGraph;
+class UPCGGraphInterface;
 class UPCGNode;
 class UPCGPin;
 class UPCGSettings;
 class UToolMenu;
+
+enum class EPCGPinDirection : uint8;
 
 UCLASS()
 class UPCGEditorGraphNodeBase : public UEdGraphNode
@@ -56,6 +62,16 @@ public:
 	virtual void PinConnectionListChanged(UEdGraphPin* Pin) override;
 	// ~End UEdGraphNode interface
 
+	bool CanUserAddRemoveDynamicPins(EPCGPinDirection Direction) const;
+	void OnUserAddDynamicPin(EPCGPinDirection Direction);
+	bool CanUserRemoveDynamicPin(UEdGraphPin* InPinToRemove, EPCGPinDirection Direction) const;
+	void OnUserRemoveDynamicPin(UEdGraphPin* InRemovedPin, EPCGPinDirection Direction);
+
+	// @todo_pcg: Supports the dynamic pin providers only, not the soon to be deprecated PCGSettingsWithDynamicInputs.
+	bool CanUserRenameDynamicPin(UEdGraphPin* InPin) const;
+	void OnUserRenameDynamicPin(UEdGraphPin* InPin, FName NewLabel);
+
+	// @todo_pcg: To be removed with deprecated PCGSettingsWithDynamicInputs
 	void OnUserAddDynamicInputPin();
 	bool CanUserRemoveDynamicInputPin(UEdGraphPin* InPinToRemove) const;
 	void OnUserRemoveDynamicInputPin(UEdGraphPin* InRemovedPin);
@@ -81,6 +97,15 @@ public:
 	void SetTriggeredGPUReadback(bool bInTriggeredGPUReadback) { bTriggeredGPUReadback = bInTriggeredGPUReadback; }
 	bool GetTriggeredGPUReadback() const { return bTriggeredGPUReadback; }
 
+	void SetAppliedDataOverrides(const bool bInAppliedDataOverrides) { bAppliedDataOverrides = bInAppliedDataOverrides; }
+	bool GetAppliedDataOverrides() const { return bAppliedDataOverrides; }
+
+	void SetHasDefinedOverrides(const bool bInHasDefinedOverrides) { bHasDefinedOverrides = bInHasDefinedOverrides; }
+	bool GetHasDefinedOverrides() const { return bHasDefinedOverrides; }
+
+	void SetHasOrphanedOverrides(const bool bInHasOrphanedOverrides) { bHasOrphanedOverrides = bInHasOrphanedOverrides; }
+	bool GetHasOrphanedOverrides() const { return bHasOrphanedOverrides; }
+
 	/** Increase deferred reconstruct counter, calls to ReconstructNode will flag reconstruct to happen when count hits zero */
 	void EnableDeferredReconstruct();
 	/** Decrease deferred reconstruct counter, ReconstructNode will be called if counter hits zero and the node is flagged for reconstruction  */
@@ -94,7 +119,9 @@ public:
 
 	EPCGChangeType UpdateGPUVisualization(const IPCGGraphExecutionSource* InSourceBeingDebugged, const FPCGStack* InStackBeingInspected);
 
-	bool CanUserAddRemoveDynamicInputPins() const;
+	EPCGChangeType UpdateOverrideVisualization(const IPCGGraphExecutionSource* InSourceBeingDebugged, const FPCGStack* InStackBeingInspected);
+
+	bool IsInteractiveNode() const;
 
 	/** The settings support default value inline constants. */
 	bool IsSettingsDefaultValuesEnabled() const;
@@ -135,11 +162,11 @@ public:
 	/** Bitmask of inactive output pins. Bit N will be set if output pin index N is inactive. */
 	uint64 GetInactiveOutputPinMask() const { return InactiveOutputPinMask; }
 
-	/** The grid that this node executes on if higen is enabled, otherwise Unitialized. */
-	EPCGHiGenGrid GetGenerationGrid() const { return GenerationGrid; }
+	/** The grid that this node executes on if higen is enabled, otherwise UninitializedGridSize(). */
+	uint32 GetGenerationGridSize() const { return GenerationGridSize; }
 
-	/** The higen grid currently being inspected if any, otherwise Uninitialized. */
-	EPCGHiGenGrid GetInspectedGenerationGrid() const { return InspectedGenerationGrid; }
+	/** The higen grid currently being inspected if any, otherwise UninitializedGridSize(). */
+	uint32 GetInspectedGridSize() const { return InspectedGridSize; }
 
 	/** Whether the given output pin was active in the previous execution. */
 	bool IsOutputPinActive(const UEdGraphPin* InOutputPin) const;
@@ -149,9 +176,17 @@ public:
 
 	UPCGSettings* GetSettings() const;
 	IPCGSettingsDefaultValueProvider* GetDefaultValueInterface() const;
+	IPCGDynamicPinsProvider* GetDynamicPinsInterface() const;
 
 	DECLARE_DELEGATE(FOnPCGEditorGraphNodeChanged);
 	FOnPCGEditorGraphNodeChanged OnNodeChangedDelegate;
+
+	DECLARE_DELEGATE_OneParam(FOnRequestPinRename, UEdGraphPin*);
+	FOnRequestPinRename OnRequestPinRenameDelegate;
+
+	/** Returns the cached wire color for the given pin. Recomputes on first call after any graph change. */
+	FLinearColor GetCachedPinColor(const UPCGPin* PCGPin) const;
+	void ClearPinColorCache() { CachedPinColors.Reset(); }
 
 protected:
 	static FEdGraphPinType GetPinType(const UPCGPin* InPin);
@@ -195,14 +230,32 @@ protected:
 
 	bool bTriggeredGPUUpload = false;
 	bool bTriggeredGPUReadback = false;
+	bool bAppliedDataOverrides = false;
+	bool bHasDefinedOverrides = false;
+	bool bHasOrphanedOverrides = false;
 
 	/** Bitmask of inactive output pins. Bit N will be set if output pin index N is inactive. */
 	uint64 InactiveOutputPinMask = 0;
 
-	/** The grid that this node executes on if higen is enabled, otherwise Unitialized. */
-	EPCGHiGenGrid GenerationGrid = EPCGHiGenGrid::Uninitialized;
+	/** The grid that this node executes on if higen is enabled, otherwise UninitializedGridSize(). */
+	uint32 GenerationGridSize = PCGHiGenGrid::UninitializedGridSize();
 
-	/** The higen grid currently being inspected if any, otherwise Uninitialized. */
+	/** The higen grid currently being inspected if any, otherwise UninitializedGridSize(). */
+	uint32 InspectedGridSize = PCGHiGenGrid::UninitializedGridSize();
+
+private:
+	mutable TMap<TObjectKey<UPCGPin>, FLinearColor> CachedPinColors;
+
+	// Deprecated section
+public:
+	UE_DEPRECATED(5.8, "Use GenerationGridSize")
+	EPCGHiGenGrid GetGenerationGrid() const { return PCGHiGenGrid::GridSizeToGrid(GenerationGridSize); }
+	UE_DEPRECATED(5.8, "Use GetInspectedGridSize")
+	EPCGHiGenGrid GetInspectedGenerationGrid() const { return PCGHiGenGrid::GridSizeToGrid(InspectedGridSize); }
+protected:
+	UE_DEPRECATED(5.8, "Use GenerationGridSize")
+	EPCGHiGenGrid GenerationGrid = EPCGHiGenGrid::Uninitialized;
+	UE_DEPRECATED(5.8, "Use InspectedGridSize")
 	EPCGHiGenGrid InspectedGenerationGrid = EPCGHiGenGrid::Uninitialized;
 };
 

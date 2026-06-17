@@ -76,11 +76,12 @@ public:
 	 * @param InText				The text to shape. InKey may specify a sub-section of the entire text
 	 * @param InTextDirection		The text direction of all of the text to be shaped. If present we do a unidirectional shape, otherwise we do a bidirectional shape
 	 * @param InShapedText			The shaped text instance to add
+	 * @param OutLoadingFontFaces	An array (if provided) that keeps track of the unique font faces that are loading for a shaped text during the shaping algorithm.  
 	 *
 	 * @return The shaped text instance
 	 */
-	SLATE_API FShapedGlyphSequenceRef AddShapedText(const FCachedShapedTextKey& InKey, const TCHAR* InText);
-	SLATE_API FShapedGlyphSequenceRef AddShapedText(const FCachedShapedTextKey& InKey, const TCHAR* InText, const TextBiDi::ETextDirection InTextDirection);
+	SLATE_API FShapedGlyphSequenceRef AddShapedText(const FCachedShapedTextKey& InKey, const TCHAR* InText, TArray<TWeakPtr<FFreeTypeFace>>* OutLoadingFontFaces = nullptr);
+	SLATE_API FShapedGlyphSequenceRef AddShapedText(const FCachedShapedTextKey& InKey, const TCHAR* InText, const TextBiDi::ETextDirection InTextDirection, TArray<TWeakPtr<FFreeTypeFace>>* OutLoadingFontFaces = nullptr);
 	SLATE_API FShapedGlyphSequenceRef AddShapedText(const FCachedShapedTextKey& InKey, FShapedGlyphSequenceRef InShapedText);
 
 	/**
@@ -89,11 +90,12 @@ public:
 	 * @param InKey					The key identifying the shaped text instance to find or add
 	 * @param InText				The text to shape if we can't find the shaped text in the cache. InKey may specify a sub-section of the entire text
 	 * @param InTextDirection		The text direction of all of the text to be shaped. If present we do a unidirectional shape, otherwise we do a bidirectional shape
+	 * @param OutLoadingFontFaces	An array (if provided) that keeps track of the unique font faces that are loading for a shaped text during the shaping algorithm.  
 	 *
 	 * @return The shaped text instance
 	 */
-	SLATE_API FShapedGlyphSequenceRef FindOrAddShapedText(const FCachedShapedTextKey& InKey, const TCHAR* InText);
-	SLATE_API FShapedGlyphSequenceRef FindOrAddShapedText(const FCachedShapedTextKey& InKey, const TCHAR* InText, const TextBiDi::ETextDirection InTextDirection);
+	SLATE_API FShapedGlyphSequenceRef FindOrAddShapedText(const FCachedShapedTextKey& InKey, const TCHAR* InText, TArray<TWeakPtr<FFreeTypeFace>>* OutLoadingFontFaces = nullptr);
+	SLATE_API FShapedGlyphSequenceRef FindOrAddShapedText(const FCachedShapedTextKey& InKey, const TCHAR* InText, const TextBiDi::ETextDirection InTextDirection, TArray<TWeakPtr<FFreeTypeFace>>* OutLoadingFontFaces = nullptr);
 
 	/**
 	 * Try and find an existing overflow shaped text instance, or add a new entry to the cache if one cannot be found.
@@ -146,10 +148,11 @@ namespace ShapedTextCacheUtil
  * @param InRunKey				The key identifying the cached shaped text for the run
  * @param InMeasureRange		The range of text that should be measured
  * @param InText				The text to shape if we can't find the shaped text in the cache. InMeasureRange may specify a sub-section of the entire text
+ * @param OutLoadingFontFaces	An array (if provided) that keeps track of the unique font faces that are loading for a text during shaping.
  *
  * @return The measured size of the shaped text
  */
-SLATE_API FVector2D MeasureShapedText(const FShapedTextCacheRef& InShapedTextCache, const FCachedShapedTextKey& InRunKey, const FTextRange& InMeasureRange, const TCHAR* InText);
+SLATE_API FVector2D MeasureShapedText(const FShapedTextCacheRef& InShapedTextCache, const FCachedShapedTextKey& InRunKey, const FTextRange& InMeasureRange, const TCHAR* InText, TArray<TWeakPtr<FFreeTypeFace>>* OutLoadingFontFaces = nullptr);
 
 /**
  * Find the character index at the specified position in pixels along the string horizontally
@@ -171,10 +174,11 @@ SLATE_API int32 FindCharacterIndexAtOffset(const FShapedTextCacheRef& InShapedTe
  * @param InRunKey				The key identifying the cached shaped text for the run
  * @param InGlyphIndex			The index of the glyph to get the kerning for (will get it between the given glyph, and it's next glyph)
  * @param InText				The text to shape if we can't find the shaped text in the cache. (InGlyphIndex, InGlyphIndex+1) will be the range used
+ * @param OutLoadingFontFaces	An array (if provided) that keeps track of the unique font faces that are loading for a text during shaping.
  *
  * @return The kerning
  */
-SLATE_API int8 GetShapedGlyphKerning(const FShapedTextCacheRef& InShapedTextCache, const FCachedShapedTextKey& InRunKey, const int32 InGlyphIndex, const TCHAR* InText);
+SLATE_API int8 GetShapedGlyphKerning(const FShapedTextCacheRef& InShapedTextCache, const FCachedShapedTextKey& InRunKey, const int32 InGlyphIndex, const TCHAR* InText, TArray<TWeakPtr<FFreeTypeFace>>* OutLoadingFontFaces = nullptr);
 
 /**
  * Extract a sub-section of a run of text into its own shaped glyph sequence
@@ -184,9 +188,10 @@ SLATE_API int8 GetShapedGlyphKerning(const FShapedTextCacheRef& InShapedTextCach
  * @param InTextRange			The range of text that should be extracted into its own shaped glyph sequence
  * @param InText				The text to shape if we can't find the shaped text in the cache. InTextRange may specify a sub-section of the entire text
  * @param InTextDirection		The text direction of all of the text to be shaped
+ * @param OutLoadingFontFaces	An array (if provided) that keeps track of the unique font faces that are loading for a text during shaping.
  *
  * @return The shaped text
  */
-SLATE_API FShapedGlyphSequenceRef GetShapedTextSubSequence(const FShapedTextCacheRef& InShapedTextCache, const FCachedShapedTextKey& InRunKey, const FTextRange& InTextRange, const TCHAR* InText, const TextBiDi::ETextDirection InTextDirection);
+SLATE_API FShapedGlyphSequenceRef GetShapedTextSubSequence(const FShapedTextCacheRef& InShapedTextCache, const FCachedShapedTextKey& InRunKey, const FTextRange& InTextRange, const TCHAR* InText, const TextBiDi::ETextDirection InTextDirection, TArray<TWeakPtr<FFreeTypeFace>>* OutLoadingFontFaces = nullptr);
 
 }

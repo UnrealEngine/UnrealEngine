@@ -4,6 +4,10 @@
 
 #include "DetailWidgetRow.h"
 #include "DetailLayoutBuilder.h"
+#include "Editor/Hierarchy/Models/RigHierarchyTreeElement.h"
+#include "Editor/Hierarchy/Widgets/SRigHierarchySearchableTreeView.h"
+#include "Editor/Hierarchy/Widgets/SRigHierarchyTreeView.h"
+#include "Editor/Hierarchy/Widgets/SRigHierarchyItem.h"
 #include "IDetailChildrenBuilder.h"
 #include "ISinglePropertyView.h"
 #include "Modules/ModuleManager.h"
@@ -26,19 +30,34 @@ SRigConnectorTargetComboButton::~SRigConnectorTargetComboButton()
 
 void SRigConnectorTargetComboButton::Construct(const FArguments& InArgs)
 {
+	using namespace UE::ControlRigEditor;
+
 	ConnectorKey = InArgs._ConnectorKey;
 	TargetKey = InArgs._TargetKey;
 	ArrayIndex = InArgs._ArrayIndex;
 	RigTreeDelegates = InArgs._RigTreeDelegates;
 	OnSetTarget = InArgs._OnSetTarget;
 
-	RigTreeDelegates.OnGetSelection.BindLambda([this]() -> TArray<FRigHierarchyKey>
+	RigTreeDelegates.OnGetSelection.BindLambda([WeakThis = AsWeak(), this]() -> TArray<FRigHierarchyKey>
 	{
-		return {TargetKey.Get()};
+		if (WeakThis.IsValid())
+		{
+			return { TargetKey.Get() };
+		}
+
+		return { };
 	});
 	RigTreeDelegates.OnSelectionChanged.BindSP(this, &SRigConnectorTargetComboButton::OnConnectorTargetPicked);
 
-	SearchableTreeView = SNew(SSearchableRigHierarchyTreeView)
+	RigTreeDelegates.OnGetTagDisplayMode = FOnRigTreeGetTagDisplayMode::CreateLambda([]() 
+		{
+			return ERigHierarchyConnectorTagDisplayMode::Single;
+		}
+	);
+
+	constexpr const TCHAR* ConnecterTargetRigHierarchyView = TEXT("ConnecterTargetRigHierarchyView");
+
+	SearchableTreeView = SNew(SRigHierarchySearchableTreeView, ConnecterTargetRigHierarchyView)
 		.RigTreeDelegates(RigTreeDelegates);
 
 	SComboButton::FArguments ComboButtonArgs;
@@ -93,18 +112,29 @@ void SRigConnectorTargetComboButton::OnComboBoxOpened()
 void SRigConnectorTargetComboButton::PopulateButtonBox()
 {
 	const URigHierarchy* Hierarchy = RigTreeDelegates.GetHierarchy();
+	if (!Hierarchy)
+	{
+		return;
+	}
+	
 	static const FSlateBrush* RoundedBoxBrush = FControlRigEditorStyle::Get().GetBrush(TEXT("ControlRig.SpacePicker.RoundedRect"));
 
-	auto GetIconAndColor = [this, Hierarchy]
-	{
-		FRigElementKey CurrentTargetKey(NAME_None, ERigElementType::Bone);
-		if(TargetKey.IsSet() || TargetKey.IsBound())
+	const TWeakObjectPtr<const URigHierarchy> WeakHierarchy = Hierarchy;
+	auto GetIconAndColor = [WeakHierarchy, this]() -> TPair<const FSlateBrush*, FSlateColor>
 		{
-			CurrentTargetKey = TargetKey.Get();
-		}
-		return SRigHierarchyItem::GetBrushForElementType(Hierarchy, CurrentTargetKey);
-	};
-	
+			if (WeakHierarchy.IsValid())
+			{
+				FRigElementKey CurrentTargetKey(NAME_None, ERigElementType::Bone);
+				if (TargetKey.IsSet() || TargetKey.IsBound())
+				{
+					CurrentTargetKey = TargetKey.Get();
+				}
+				return SRigHierarchyItem::GetBrushForElementType(WeakHierarchy.Get(), CurrentTargetKey);
+			}
+
+			return TPair<const FSlateBrush*, FSlateColor>(nullptr, FSlateColor::UseForeground());
+		};
+
 	TSharedPtr<SHorizontalBox> RowBox, ButtonBox;
 	VerticalButtonBox->AddSlot()
 	.AutoHeight()
@@ -144,18 +174,23 @@ void SRigConnectorTargetComboButton::PopulateButtonBox()
 			[
 				SNew( STextBlock )
 				.OverflowPolicy(ETextOverflowPolicy::Clip)
-				.Text_Lambda([this, Hierarchy]()
-				{
-					const EElementNameDisplayMode NameDisplayMode = RigTreeDelegates.GetDisplaySettings().NameDisplayMode;
-					return Hierarchy->GetDisplayNameForUI(TargetKey.Get(), NameDisplayMode);
-				})
+				.Text_Lambda([WeakHierarchy, this]()
+					{
+						if (WeakHierarchy.IsValid())
+						{
+							const EElementNameDisplayMode NameDisplayMode = RigTreeDelegates.GetDisplaySettings().NameDisplayMode;
+							return WeakHierarchy->GetDisplayNameForUI(TargetKey.Get(), NameDisplayMode);
+						}
+
+						return FText::GetEmpty();
+					})
 				.Font( IDetailLayoutBuilder::GetDetailFont() )
 			]
 		]
 	];
 }
 
-void SRigConnectorTargetComboButton::OnConnectorTargetPicked(TSharedPtr<FRigTreeElement> Selection, ESelectInfo::Type SelectInfo)
+void SRigConnectorTargetComboButton::OnConnectorTargetPicked(TSharedPtr<FRigHierarchyTreeElement> Selection, ESelectInfo::Type SelectInfo)
 {
 	if(SelectInfo == ESelectInfo::OnNavigation)
 	{
@@ -192,17 +227,20 @@ void SRigConnectorTargetWidget::Construct(const FArguments& InArgs)
 			{
 				if(const FRigConnectorElement* ConnectorElement = Hierarchy->Find<FRigConnectorElement>(Connector))
 				{
-					if(const UModularRig* ModularRig = Cast<UModularRig>(ControlRig))
+					const UModularRig* ModularRig = Cast<UModularRig>(ControlRig);
+
+					// Only filter by module if this is a modular rig, otherwise 
+					// use a nullptr module for it to be ignored when finding matches
+					const FRigModuleInstance* Module = ModularRig ? ModularRig->FindModule(ConnectorElement) : nullptr;
+
+					if (ModularRig == nullptr || Module != nullptr)
 					{
-						if(const FRigModuleInstance* Module = ModularRig->FindModule(ConnectorElement))
+						const UModularRigRuleManager* RuleManager = Hierarchy->GetRuleManager();
+						TArray<FRigElementResolveResult> Matches = RuleManager->FindMatches(ConnectorElement, Module, ControlRig->GetElementKeyRedirector()).GetMatches();
+						PotentialTargets.Reserve(Matches.Num());
+						for(const FRigElementResolveResult& SingleMatch : Matches)
 						{
-							const UModularRigRuleManager* RuleManager = Hierarchy->GetRuleManager();
-							TArray<FRigElementResolveResult> Matches = RuleManager->FindMatches(ConnectorElement, Module, ModularRig->GetElementKeyRedirector()).GetMatches();
-							PotentialTargets.Reserve(Matches.Num());
-							for(const FRigElementResolveResult& SingleMatch : Matches)
-							{
-								PotentialTargets.Add(SingleMatch.GetKey());
-							}
+							PotentialTargets.Add(SingleMatch.GetKey());
 						}
 					}
 				}
@@ -240,21 +278,30 @@ void SRigConnectorTargetWidget::Construct(const FArguments& InArgs)
 		DetailsViewArgs.bAllowFavoriteSystem = false;
 		DetailsViewArgs.bLockable = false;
 		DetailsViewArgs.bUpdatesFromSelection = false;
-		DetailsViewArgs.ColumnWidth = 1.f;
+		DetailsViewArgs.ColumnWidth = .93f;
 
 		const TSharedRef<IDetailsView> DetailsView = PropertyEditorModule.CreateDetailView(DetailsViewArgs);
+
+		// Define a min height. The details view is painted one tick after it was constructed
+		// and resizes the widget. This causes the outer widget to resize, e.g. when shown in 
+		// the modular rig hierarchy tree view, it leaves the tree with a borked scrollbar 
+		// towards the bottom unless the height is defined ahead of time.
+		constexpr float MinHeight = 28.f;
 
 		ChildSlot
 		[
 			SNew(SHorizontalBox)
+
 			+ SHorizontalBox::Slot()
 			.Padding(0)
-			.FillWidth(1)
+			.FillWidth(1.f)
 			[
 				SNew(SVerticalBox)
+
 				+SVerticalBox::Slot()
 				.Padding(0)
-				.FillHeight(1)
+				.FillHeight(1.f)
+				.MinHeight(MinHeight)
 				[
 					DetailsView
 				]
@@ -373,6 +420,8 @@ void FRigConnectorTargetWidgetCustomization::CustomizeHeader(TSharedRef<IPropert
 
 	if(TargetsDetailWrapper.IsValid())
 	{
+		const TWeakPtr<IPropertyHandle> WeakStructPropertyHandle = InStructPropertyHandle;
+
 		const int32 ArrayIndex = InStructPropertyHandle->GetArrayIndex();
 		TSharedPtr<SRigConnectorTargetComboButton> ComboButton;
 		if(TargetsDetailWrapper->TargetArray.IsValidIndex(ArrayIndex))
@@ -385,12 +434,18 @@ void FRigConnectorTargetWidgetCustomization::CustomizeHeader(TSharedRef<IPropert
 				.ConnectorKey(TargetsDetailWrapper->Connector)
 				.TargetKey(this, &FRigConnectorTargetWidgetCustomization::GetElementKey)
 				.ContentPadding(FMargin(0, 3, 3, 0))
-				.OnSetTarget_Lambda([this, ArrayIndex](FRigElementKey InTarget) -> bool
-				{
-					TargetsDetailWrapper->TargetArray[ArrayIndex] = InTarget;
-					StructPropertyHandle->NotifyFinishedChangingProperties();
-					return true;
-				})
+				.OnSetTarget_Lambda([WeakStructPropertyHandle, this, ArrayIndex](FRigElementKey InTarget) -> bool
+					{
+						if (WeakStructPropertyHandle.IsValid() &&
+							WeakStructPropertyHandle.Pin()->IsValidHandle())
+						{
+							TargetsDetailWrapper->TargetArray[ArrayIndex] = InTarget;
+							WeakStructPropertyHandle.Pin()->NotifyFinishedChangingProperties();
+							return true;
+						}
+
+						return false;
+					})
 				.RigTreeDelegates(*TargetsDetailWrapper->GetRigTreeDelegates())
 			];
 		}

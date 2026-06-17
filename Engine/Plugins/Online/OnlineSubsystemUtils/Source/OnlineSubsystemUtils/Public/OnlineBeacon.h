@@ -26,6 +26,40 @@ namespace EBeaconState
 	};
 }
 
+enum class EBeaconFailureReason : uint8
+{
+	Unknown = 0,
+	TransportError = 1,   
+	VersionMismatch = 2,
+	InitFailure = 3,
+	EncryptionFailure = 4,
+	ApplicationError = 5,
+	TimeOut
+};
+
+inline const TCHAR* LexToString(EBeaconFailureReason Value)
+{
+	switch (Value)
+	{
+	case EBeaconFailureReason::Unknown:
+		return TEXT("Unknown");
+	case EBeaconFailureReason::TransportError:
+		return TEXT("TransportError");
+	case EBeaconFailureReason::VersionMismatch:
+		return TEXT("VersionMismatch");
+	case EBeaconFailureReason::InitFailure:
+		return TEXT("FailedToInitBeacon");
+	case EBeaconFailureReason::EncryptionFailure:
+		return TEXT("EncryptionFailure");
+	case EBeaconFailureReason::ApplicationError:
+		return TEXT("ApplicationError");
+	case EBeaconFailureReason::TimeOut:
+		return TEXT("TimeOut");
+	default:
+		return TEXT("Unknown");
+	}
+}
+
 /**
  * Base class for beacon communication (Unreal Networking, but outside normal gameplay traffic)
  */
@@ -82,14 +116,14 @@ class AOnlineBeacon : public AActor, public FNetworkNotify
 
 		if (bPause)
 		{
-			UE_LOG(LogBeacon, Verbose, TEXT("All Beacon Requests Paused."));
+			UE_LOGF(LogBeacon, Verbose, "All Beacon Requests Paused.");
 			NetDriver->SetWorld(nullptr);
 			NetDriver->Notify = this;
 			BeaconState = EBeaconState::DenyRequests;
 		}
 		else
 		{
-			UE_LOG(LogBeacon, Verbose, TEXT("All Beacon Requests Resumed."));
+			UE_LOGF(LogBeacon, Verbose, "All Beacon Requests Resumed.");
 			NetDriver->SetWorld(GetWorld());
 			NetDriver->Notify = this;
 			BeaconState = EBeaconState::AllowRequests;
@@ -126,7 +160,10 @@ protected:
 	ONLINESUBSYSTEMUTILS_API virtual bool InitBase();
 
 	/** Notification that failure needs to be handled */
+	UE_DEPRECATED(5.7, "Deprecated - Move to OnFailure(FBeaconFailureContext).")
 	ONLINESUBSYSTEMUTILS_API virtual void OnFailure();
+
+	ONLINESUBSYSTEMUTILS_API virtual void OnFailure(EBeaconFailureReason Reason, FStringView ErrorMessage);
 
 	/** overridden to return that player controllers are capable of RPCs */
 	ONLINESUBSYSTEMUTILS_API virtual bool HasNetOwner() const override;

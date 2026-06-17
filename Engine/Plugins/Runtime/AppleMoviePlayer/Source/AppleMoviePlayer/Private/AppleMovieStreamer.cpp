@@ -13,6 +13,7 @@
 #include "Containers/ResourceArray.h"
 
 #include "IMetalDynamicRHI.h"
+#include "Apple/AppleStringUtils.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogMoviePlayer, Log, All);
 
@@ -68,9 +69,9 @@ static FString ConvertToNativePath(const FString& Filename, bool bForWrite)
 			return ReadPathBase + Result.ToLower();
 		}
 	}
-#endif
-	
+#else
 	return Result;
+#endif
 }
 
 //
@@ -94,7 +95,7 @@ bIsMovieInterrupted	( false ),
 ResumeTime			( kCMTimeZero ),
 MetalTextureCache	( NULL )
 {
-	UE_LOG(LogMoviePlayer, Log, TEXT("FAVMoviePlayer ctor..."));
+	UE_LOGF(LogMoviePlayer, Log, "FAVMoviePlayer ctor...");
 
     MovieViewport = MakeShareable(new FMovieViewport());
 }
@@ -102,7 +103,7 @@ MetalTextureCache	( NULL )
 FAVPlayerMovieStreamer::~FAVPlayerMovieStreamer()
 {
 #if !PLATFORM_MAC // Crash on quit - the plugin won't be destroyed until after everything has been de-inited.
-    UE_LOG(LogMoviePlayer, Log, TEXT("FAVMoviePlayer dtor..."));
+    UE_LOGF(LogMoviePlayer, Log, "FAVMoviePlayer dtor...");
 #endif
 
     // Clean up any remaining resources
@@ -131,7 +132,7 @@ bool FAVPlayerMovieStreamer::Init(const TArray<FString>& MoviePaths, TEnumAsByte
 {
 	if(MetalTextureCache == NULL && FApp::CanEverRender())
 	{
-        id<MTLDevice> Device = (__bridge id<MTLDevice>)GDynamicRHI->RHIGetNativeDevice();
+        id<MTLDevice> Device = (__bridge id<MTLDevice>)GetIMetalDynamicRHI()->RHIGetDevice();
 		check(Device != nil);
 
 		CVReturn Return = CVMetalTextureCacheCreate(kCFAllocatorDefault, nullptr, Device, nullptr, &MetalTextureCache);
@@ -147,7 +148,7 @@ bool FAVPlayerMovieStreamer::Init(const TArray<FString>& MoviePaths, TEnumAsByte
 	// 
 	// Initializes the streamer for audio and video playback of the given path(s).
 	// NOTE: If multiple paths are provided, it is expect that they be played back seamlessly.
-	UE_LOG(LogMoviePlayer, Log, TEXT("FAVMoviePlayer init. Path count = %d..."), MoviePaths.Num());
+	UE_LOGF(LogMoviePlayer, Log, "FAVMoviePlayer init. Path count = %d...", MoviePaths.Num());
 
 	// Add the given paths to the movie queue
 	MovieQueue.Append(MoviePaths);
@@ -184,15 +185,15 @@ bool FAVPlayerMovieStreamer::Tick(FRHICommandListBase& RHICmdList, float DeltaTi
             bVideoTracksLoaded = false;
             break;
         case AVAssetReaderStatusFailed:
-            UE_LOG(LogMoviePlayer, Error, TEXT("Movie reader entered Failure status.") );
+            UE_LOGF(LogMoviePlayer, Error, "Movie reader entered Failure status." );
 			bVideoTracksLoaded = false;
             break;
         case AVAssetReaderStatusCancelled:
-            UE_LOG(LogMoviePlayer, Error, TEXT("Movie reader entered Cancelled status.") );
+            UE_LOGF(LogMoviePlayer, Error, "Movie reader entered Cancelled status." );
 			bVideoTracksLoaded = false;
             break;
         default:
-            UE_LOG(LogMoviePlayer, Error, TEXT("Movie reader encountered unknown error.") );
+            UE_LOGF(LogMoviePlayer, Error, "Movie reader encountered unknown error." );
 			bVideoTracksLoaded = false;
             break;
         }
@@ -209,7 +210,7 @@ bool FAVPlayerMovieStreamer::Tick(FRHICommandListBase& RHICmdList, float DeltaTi
             // NOTE: The texture resources are not freed here.
             TeardownPlayback();
 
-			UE_LOG(LogMoviePlayer, Verbose, TEXT("%d movie(s) left to play."), MovieQueue.Num());
+			UE_LOGF(LogMoviePlayer, Verbose, "%d movie(s) left to play.", MovieQueue.Num());
             // If there are still movies to play, start the next movie
             if (MovieQueue.Num() > 0)
             {
@@ -283,7 +284,7 @@ void FAVPlayerMovieStreamer::Cleanup()
 
 bool FAVPlayerMovieStreamer::StartNextMovie()
 {
-	UE_LOG(LogMoviePlayer, Verbose, TEXT("Starting next movie....") );
+	UE_LOGF(LogMoviePlayer, Verbose, "Starting next movie...." );
 	ResumeTime = kCMTimeZero;
 
 	// Reset flag to indicate the movie may have started, but isn't playing yet.
@@ -294,7 +295,7 @@ bool FAVPlayerMovieStreamer::StartNextMovie()
         if( AVMovie != NULL )
         {
             // Can't setup playback when already set up.
-            UE_LOG(LogMoviePlayer, Error, TEXT("can't setup FAVPlayerMovieStreamer because it is already set up"));
+            UE_LOGF(LogMoviePlayer, Error, "can't setup FAVPlayerMovieStreamer because it is already set up");
             return false;
         }
 
@@ -307,7 +308,7 @@ bool FAVPlayerMovieStreamer::StartNextMovie()
 		
         if (nsURL == nil)
         {
-            UE_LOG(LogMoviePlayer, Warning, TEXT("Couldn't find movie: %s"), *MovieQueue[0]);
+            UE_LOGF(LogMoviePlayer, Warning, "Couldn't find movie: %ls", *MovieQueue[0]);
             MovieQueue.RemoveAt(0);
             return false;
         }
@@ -316,7 +317,7 @@ bool FAVPlayerMovieStreamer::StartNextMovie()
         AudioPlayer = [[AVAudioPlayer alloc] initWithContentsOfURL:nsURL error:&error];
         if ( AudioPlayer == nil )
         {
-            UE_LOG(LogMoviePlayer, Warning, TEXT("couldn't initialize Movie player audio, bad file, or possibly just no Audio"));
+            UE_LOGF(LogMoviePlayer, Warning, "couldn't initialize Movie player audio, bad file, or possibly just no Audio");
         }
 		else
 		{
@@ -390,7 +391,7 @@ bool FAVPlayerMovieStreamer::FinishLoadingTracks()
             NSArray* nsVideoTracks = [AVMovie tracksWithMediaType:AVMediaTypeVideo];
             if( [nsVideoTracks count] == 0 )
             {
-                UE_LOG(LogMoviePlayer, Error, TEXT("Movie contains no Video tracks.") );
+                UE_LOGF(LogMoviePlayer, Error, "Movie contains no Video tracks." );
                 return false;
             }
             else
@@ -401,7 +402,7 @@ bool FAVPlayerMovieStreamer::FinishLoadingTracks()
 				CGSize naturalSize = [AVVideoTrack naturalSize];
 				if((int(naturalSize.width) % 16) != 0)
 				{
-					UE_LOG(LogMoviePlayer, Error, TEXT("Movie width must be a multiple of 16 pixels.") );
+					UE_LOGF(LogMoviePlayer, Error, "Movie width must be a multiple of 16 pixels." );
 					return false;
 				}
 				
@@ -424,7 +425,7 @@ bool FAVPlayerMovieStreamer::FinishLoadingTracks()
 
                 if( ![AVReader startReading] )
                 {
-                    UE_LOG(LogMoviePlayer, Error, TEXT("AVReader 'startReading' returned failure."));
+                    UE_LOGF(LogMoviePlayer, Error, "AVReader 'startReading' returned failure.");
                     return false;
                 }
 
@@ -442,15 +443,15 @@ bool FAVPlayerMovieStreamer::FinishLoadingTracks()
         } break;
     case AVKeyValueStatusFailed:
         {
-            UE_LOG(LogMoviePlayer, Error, TEXT("Failed to load Tracks for Movie.") );
+            UE_LOGF(LogMoviePlayer, Error, "Failed to load Tracks for Movie." );
         } break;
     case AVKeyValueStatusCancelled:
         {
-            UE_LOG(LogMoviePlayer, Error, TEXT("Cancelled loading Tracks for Movie.") );
+            UE_LOGF(LogMoviePlayer, Error, "Cancelled loading Tracks for Movie." );
         } break;
     default:
         {
-            UE_LOG(LogMoviePlayer, Error, TEXT("Unknown error loading Tracks for Movie.") );
+            UE_LOGF(LogMoviePlayer, Error, "Unknown error loading Tracks for Movie." );
         } break;
     }
 

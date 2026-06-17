@@ -29,7 +29,7 @@ static FString ZeroDecimalFormat(ValueType Value)
 	return FastDecimalFormat::NumberToString(Value, ExpressionParser::GetLocalizedNumberFormattingRules(), NumberFormattingOptions);
 }
 
-FString SingleDecimalFormat(double Value)
+static FString SingleDecimalFormat(double Value)
 {
 	const FNumberFormattingOptions NumberFormattingOptions = FNumberFormattingOptions()
 		.SetUseGrouping(true)

@@ -38,6 +38,7 @@
 #include "RenderUtils.h"
 #include "SceneTexturesConfig.h"
 #include "HeterogeneousVolumes/HeterogeneousVolumes.h"
+#include "PSOPrecacheSettings.h"
 
 class FScene;
 
@@ -77,6 +78,7 @@ struct FForwardBasePassTextures
 
 BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FSharedBasePassUniformParameters,)
 	SHADER_PARAMETER_STRUCT(FForwardLightUniformParameters, Forward)
+	SHADER_PARAMETER_STRUCT(FForwardDirectionalLightShadowMapParameters, ForwardDirLightShadow)
 	SHADER_PARAMETER_STRUCT(FReflectionUniformParameters, Reflection)
 	SHADER_PARAMETER_STRUCT(FPlanarReflectionUniformParameters, PlanarReflection) // Single global planar reflection for the forward pass.
 	SHADER_PARAMETER_STRUCT(FFogUniformParameters, Fog)
@@ -102,6 +104,13 @@ BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FOpaqueBasePassUniformParameters,)
 	SHADER_PARAMETER(int32, Is24BitUnormDepthStencil)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<float4>, EyeAdaptationBuffer)
 END_GLOBAL_SHADER_PARAMETER_STRUCT()
+
+BEGIN_SHADER_PARAMETER_STRUCT(FNaniteTranslucencyParameters, )
+	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FPackedNaniteView>, InViews)
+	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FNaniteRasterGroupMeta>, RasterGroupMeta)
+	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FNaniteRasterBinMeta>, RasterBinMeta)
+	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint2>, RasterBinData)
+END_SHADER_PARAMETER_STRUCT()
 
 BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FTranslucentBasePassUniformParameters,)
 	SHADER_PARAMETER_STRUCT(FSharedBasePassUniformParameters, Shared)
@@ -130,7 +139,8 @@ BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FTranslucentBasePassUniformParameters,)
 	SHADER_PARAMETER(FVector2f, VolumetricCloudColorUVMax)
 	// Translucency Lighting Volume
 	SHADER_PARAMETER_STRUCT_INCLUDE(FTranslucencyLightingVolumeParameters, TranslucencyLightingVolume)
-	SHADER_PARAMETER_STRUCT_INCLUDE(FLumenTranslucencyLightingParameters, LumenParameters)
+	SHADER_PARAMETER_STRUCT_INCLUDE(FFrontLayerTranslucencyParameters, FrontLayerTranslucency)
+	SHADER_PARAMETER_STRUCT_INCLUDE(FLumenTranslucencyLightingParameters, LumenTranslucencyLighting)
 	SHADER_PARAMETER_TEXTURE(Texture2D, PreIntegratedGFTexture)
 	SHADER_PARAMETER_SAMPLER(SamplerState, PreIntegratedGFSampler)
 	// Misc
@@ -139,8 +149,21 @@ BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FTranslucentBasePassUniformParameters,)
 	SHADER_PARAMETER_SAMPLER(SamplerState, SceneColorCopySampler)
 	SHADER_PARAMETER_STRUCT(FBlueNoiseParameters, BlueNoise)
 	SHADER_PARAMETER_STRUCT(FAdaptiveVolumetricShadowMapUniformBufferParameters, AVSM)
+	SHADER_PARAMETER_STRUCT(FNaniteTranslucencyParameters, NaniteTranslucency)
 	SHADER_PARAMETER(int, TranslucencyPass)
 END_GLOBAL_SHADER_PARAMETER_STRUCT()
+
+BEGIN_SHADER_PARAMETER_STRUCT(FTranslucentBasePassParameters, )
+	SHADER_PARAMETER_STRUCT_INCLUDE(FViewShaderParameters, View)
+	SHADER_PARAMETER_STRUCT_REF(FReflectionCaptureShaderData, ReflectionCapture)
+	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FTranslucentBasePassUniformParameters, BasePass)
+	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FNaniteRasterUniformParameters, NaniteRaster)
+	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FNaniteShadingUniformParameters, NaniteShading)
+	RDG_BUFFER_ACCESS(NaniteIndirectArgs, ERHIAccess::IndirectArgs)
+	SHADER_PARAMETER_STRUCT_INCLUDE(FInstanceCullingDrawParams, InstanceCullingDrawParams)
+	SHADER_PARAMETER_STRUCT_INCLUDE(FVirtualShadowMapSamplingParameters, VirtualShadowMapSamplingParameters)
+	RENDER_TARGET_BINDING_SLOTS()
+END_SHADER_PARAMETER_STRUCT()
 
 DECLARE_GPU_DRAWCALL_STAT_EXTERN(Basepass);
 DECLARE_GPU_STAT_NAMED_EXTERN(NaniteBasePass, TEXT("Nanite BasePass"));
@@ -149,7 +172,6 @@ extern void SetupSharedBasePassParameters(
 	FRDGBuilder& GraphBuilder,
 	const FViewInfo& View,
 	const int32 ViewIndex,
-	bool bLumenGIEnabled,
 	FSharedBasePassUniformParameters& BasePassParameters,
 	bool bForRealtimeSkyCapture = false);
 
@@ -159,7 +181,7 @@ extern TRDGUniformBufferRef<FOpaqueBasePassUniformParameters> CreateOpaqueBasePa
 	const int32 ViewIndex = 0,
 	const FForwardBasePassTextures& ForwardBasePassTextures = {},
 	const FDBufferTextures& DBufferTextures = {},
-	bool bLumenGIEnabled = false,
+	bool bEnableSkylight = false,
 	bool bForRealtimeSkyCapture = false);
 
 extern TRDGUniformBufferRef<FTranslucentBasePassUniformParameters> CreateTranslucentBasePassUniformBuffer(
@@ -171,10 +193,11 @@ extern TRDGUniformBufferRef<FTranslucentBasePassUniformParameters> CreateTranslu
 	FRDGTextureRef SceneColorCopyTexture = nullptr,
 	const ESceneTextureSetupMode SceneTextureSetupMode = ESceneTextureSetupMode::None,
 	bool bLumenGIEnabled = false,
+	const TArrayView<Nanite::FRasterResults>& NaniteRasterResults = {},
 	ETranslucencyPass::Type TranslucencyPass = ETranslucencyPass::TPT_MAX);
 
 extern bool IsGBufferLayoutSupportedForMaterial(EGBufferLayout Layout, const FMeshMaterialShaderPermutationParameters& Params);
-extern void ModifyBasePassCSPSCompilationEnvironment(const FMeshMaterialShaderPermutationParameters& Params, EGBufferLayout GBufferLayout, bool bEnableSkyLight, FShaderCompilerEnvironment& OutEnvironment);
+extern void ModifyBasePassCSPSCompilationEnvironment(const FMeshMaterialShaderPermutationParameters& Params, EGBufferLayout GBufferLayout, FShaderCompilerEnvironment& OutEnvironment);
 
 /** Parameters for computing forward lighting. */
 class FForwardLightingParameters
@@ -206,6 +229,9 @@ public:
  * The base shader type for vertex shaders that render the emissive color, and light-mapped/ambient lighting of a mesh.
  * The base type is shared between the versions with and without atmospheric fog.
  */
+
+#define TBasePassMeshShaderPolicyParamType TBasePassVertexShaderPolicyParamType
+
 template<typename LightMapPolicyType>
 class TBasePassVertexShaderPolicyParamType : public FMeshMaterialShader, public LightMapPolicyType::VertexParametersType
 {
@@ -279,9 +305,64 @@ public:
 		LightMapPolicyType::ModifyCompilationEnvironment(Parameters, OutEnvironment);
 		Super::ModifyCompilationEnvironment(Parameters, OutEnvironment);
 
+		if (Parameters.VertexFactoryType && Parameters.VertexFactoryType->SupportsMeshShading())
+		{
+			OutEnvironment.SetCompileArgument(TEXT("USING_MESH_SHADING"), true);
+		}
+
 		if (HardwareVariableRateShadingSupportedByPlatform(Parameters.Platform) && Parameters.MaterialParameters.bAllowVariableRateShading)
 		{
 			OutEnvironment.SetCompileArgument(TEXT("USING_VARIABLE_RATE_SHADING"), true);
+		}
+	}
+};
+
+template<typename LightMapPolicyType>
+class TBasePassMS : public TBasePassVertexShaderBaseType<LightMapPolicyType>
+{
+	DECLARE_SHADER_TYPE(TBasePassMS,MeshMaterial);
+	typedef TBasePassVertexShaderBaseType<LightMapPolicyType> Super;
+
+protected:
+
+	TBasePassMS() {}
+	TBasePassMS(const FMeshMaterialShaderType::CompiledShaderInitializerType& Initializer):
+		Super(Initializer)
+	{
+	}
+
+public:
+	static bool ShouldCompilePermutation(const FMeshMaterialShaderPermutationParameters& Parameters)
+	{
+		static const auto SupportAllShaderPermutations = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.SupportAllShaderPermutations"));
+		const bool bForceAllPermutations = SupportAllShaderPermutations && SupportAllShaderPermutations->GetValueOnAnyThread() != 0;
+		const bool bShouldCache = Super::ShouldCompilePermutation(Parameters) || bForceAllPermutations;
+		const bool bSupportMeshShading = Parameters.VertexFactoryType->SupportsMeshShading() && FDataDrivenShaderPlatformInfo::GetSupportsMeshShadersTier0(Parameters.Platform);
+		return bShouldCache && bSupportMeshShading && (IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM5));
+	}
+
+	static void ModifyCompilationEnvironment(const FMeshMaterialShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+	{
+		Super::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+
+		// @todo MetalMobile: Remove this hack and implement proper atmospheric-fog solution for Metal Mobile...
+		OutEnvironment.SetDefine(TEXT("BASEPASS_SKYATMOSPHERE_AERIALPERSPECTIVE"), !(IsMetalMobileSM5Platform(Parameters.Platform)) ? 1 : 0);
+
+		const uint32 MSThreadGroupSize = 32;
+		OutEnvironment.SetDefine(TEXT("BASEPASS_MESH_SHADER_TG_SIZE"), MSThreadGroupSize);
+
+		OutEnvironment.SetDefine(TEXT("BASEPASS_MESH_SHADER_BATCHING"), 1);
+
+		OutEnvironment.CompilerFlags.Add(CFLAG_Wave32);
+
+		// GBUFFER_LAYOUT is used to derive GBUFFER_HAS_VELOCITY, which influences whether VelocityPrevScreenPosition is computed by the vertex shader.
+		// SLW can force velocity to be drawn in the water base pass even if the rest of the scene outputs in the depth prepass. SLW achieves this override
+		// by using GBL_ForceVelocity, which requires setting the corresponding define on the vertex shader as well, as the calculation for VelocityPrevScreenPosition will be stripped otherwise.
+		static const auto SLWForceVelocityCVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.Water.SingleLayer.ForceVelocity"));
+		const bool bSLWForceVelocity = SLWForceVelocityCVar && SLWForceVelocityCVar->GetValueOnAnyThread() != 0;
+		if (bSLWForceVelocity && Parameters.MaterialParameters.ShadingModels.HasShadingModel(MSM_SingleLayerWater))
+		{
+			OutEnvironment.SetDefine(TEXT("GBUFFER_LAYOUT"), GBL_ForceVelocity);
 		}
 	}
 };
@@ -313,17 +394,23 @@ public:
 	{
 		Super::ModifyCompilationEnvironment(Parameters, OutEnvironment);
 
-		// @todo MetalMRT: Remove this hack and implement proper atmospheric-fog solution for Metal MRT...
-		OutEnvironment.SetDefine(TEXT("BASEPASS_SKYATMOSPHERE_AERIALPERSPECTIVE"), !IsMetalMRTPlatform(Parameters.Platform) ? 1 : 0);
+		// @todo MetalMobile: Remove this hack and implement proper atmospheric-fog solution for Metal Mobile...
+		OutEnvironment.SetDefine(TEXT("BASEPASS_SKYATMOSPHERE_AERIALPERSPECTIVE"), !(IsMetalMobileSM5Platform(Parameters.Platform)) ? 1 : 0);
 
 		// GBUFFER_LAYOUT is used to derive GBUFFER_HAS_VELOCITY, which influences whether VelocityPrevScreenPosition is computed by the vertex shader.
-		// SLW can force velocity to be drawn in the water base pass even if the rest of the scene outputs in the depth prepass. SLW achieves this override
-		// by using GBL_ForceVelocity, which requires setting the corresponding define on the vertex shader as well, as the calculation for VelocityPrevScreenPosition will be stripped otherwise.
-		static const auto SLWForceVelocityCVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.Water.SingleLayer.ForceVelocity"));
-		const bool bSLWForceVelocity = SLWForceVelocityCVar && SLWForceVelocityCVar->GetValueOnAnyThread() != 0;
-		if (bSLWForceVelocity && Parameters.MaterialParameters.ShadingModels.HasShadingModel(MSM_SingleLayerWater))
+		// When SLW velocity outputs to the depth prepass, the base pass uses GBL_Default (no velocity RT). When velocity outputs to the base pass,
+		// GBL_ForceVelocity is used.
+		static const auto SLWVelocityOutputPass = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.Water.SingleLayer.VelocityOutputPass"));
+		const int32 VelocityMode = SLWVelocityOutputPass ? SLWVelocityOutputPass->GetValueOnAnyThread() : 1;
+		if (Parameters.MaterialParameters.ShadingModels.HasShadingModel(MSM_SingleLayerWater))
 		{
-			OutEnvironment.SetDefine(TEXT("GBUFFER_LAYOUT"), GBL_ForceVelocity);
+			// Must match GetSingleLayerWaterGBufferLayout: mode 0 = GBL_Default, mode 1 with prepass = GBL_Default,
+			// mode 1 without prepass or forward renderer, or mode 2 = GBL_ForceVelocity
+			// Forward+MSAA requires multisampled depth target while velocity RT stays as single sampled. Need to fallback to GBL_ForceVelocity. 
+			const bool bDepthPrepass = IsSingleLayerWaterDepthPrepassEnabled(Parameters.Platform, GetMaxSupportedFeatureLevel(Parameters.Platform));
+			const bool bForwardMSAA = IsForwardShadingEnabled(Parameters.Platform);
+			const bool bUseForceVelocity = (VelocityMode == 2) || (VelocityMode == 1 && (!bDepthPrepass || bForwardMSAA));
+			OutEnvironment.SetDefine(TEXT("GBUFFER_LAYOUT"), bUseForceVelocity ? GBL_ForceVelocity : GBL_Default);
 		}
 	}
 };
@@ -462,7 +549,7 @@ public:
 };
 
 /** The concrete base pass compute shader type. */
-template<typename LightMapPolicyType, bool bEnableSkyLight, bool bVoxel, EShaderFrequency ShaderFrequency>
+template<typename LightMapPolicyType, bool bVoxel, bool bCurve, EShaderFrequency ShaderFrequency>
 class TBasePassCS : public TBasePassComputeShaderBaseType<LightMapPolicyType>
 {
 	DECLARE_SHADER_TYPE(TBasePassCS,MeshMaterial);
@@ -473,16 +560,6 @@ class TBasePassCS : public TBasePassComputeShaderBaseType<LightMapPolicyType>
 public:
 	static bool ShouldCompilePermutation(const FMeshMaterialShaderPermutationParameters& Parameters)
 	{
-		// Only compile skylight version for lit materials, and if the project allows them.
-		static const auto SupportStationarySkylight = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.SupportStationarySkylight"));
-		static const auto SupportAllShaderPermutations = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.SupportAllShaderPermutations"));
-
-		const bool IsSingleLayerWater = Parameters.MaterialParameters.ShadingModels.HasShadingModel(MSM_SingleLayerWater);
-
-		const bool bTranslucent = IsTranslucentBlendMode(Parameters.MaterialParameters);
-		const bool bForceAllPermutations = SupportAllShaderPermutations && SupportAllShaderPermutations->GetValueOnAnyThread() != 0;
-		const bool bProjectSupportsStationarySkylight = !SupportStationarySkylight || SupportStationarySkylight->GetValueOnAnyThread() != 0 || bForceAllPermutations;
-
 		// Debug visualization shaders are ODSC only.
 		FPermutationDomain PermutationVector{ Parameters.PermutationId };
 		if (PermutationVector.template Get<FVisualizeDim>() && !EnumHasAllFlags(Parameters.Flags, EShaderPermutationFlags::IsODSCOnly))
@@ -490,24 +567,21 @@ public:
 			return false;
 		}
 
-		const bool bCacheShaders = !bEnableSkyLight
-			//translucent materials need to compile skylight support to support MOVABLE skylights also.
-			|| bTranslucent
-			|| IsSingleLayerWater
-			|| ((bProjectSupportsStationarySkylight || IsForwardShadingEnabled(Parameters.Platform)) && Parameters.MaterialParameters.ShadingModels.IsLit());
-	
 		const bool bVoxelTest = (!bVoxel || (NaniteVoxelsSupported() && Parameters.MaterialParameters.bIsUsedWithVoxels && Parameters.MaterialParameters.bIsUsedWithNanite));
+		const bool bCurveTest = (!bCurve || (NaniteCurvesSupported() && Parameters.MaterialParameters.bIsUsedWithCurves && Parameters.MaterialParameters.bIsUsedWithNanite));
 
-		return bCacheShaders
-			&& (IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM5))
+		return 
+			(IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM5))
 			&& Parameters.VertexFactoryType->SupportsComputeShading()
 			&& bVoxelTest
+			&& DoesMaterialQualitySupportNanite(Parameters.Platform, Parameters.MaterialParameters.QualityLevel)
+			&& bCurveTest
 			&& TBasePassComputeShaderBaseType<LightMapPolicyType>::ShouldCompilePermutation(Parameters);
 	}
 
 	static void ModifyCompilationEnvironment(const FMeshMaterialShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
-		ModifyBasePassCSPSCompilationEnvironment(Parameters, GBL_ForceVelocity, bEnableSkyLight, OutEnvironment);
+		ModifyBasePassCSPSCompilationEnvironment(Parameters, GBL_ForceVelocity, OutEnvironment);
 
 		OutEnvironment.SetDefine(TEXT("COMPUTE_SHADED"), 1);
 
@@ -520,16 +594,14 @@ public:
 		{
 			OutEnvironment.SetDefine(TEXT("NANITE_SHADING_PASS_FORCE_VOXELS"), 1);
 		}
+		else if (bCurve)
+		{
+			OutEnvironment.SetDefine(TEXT("NANITE_SHADING_PASS_FORCE_CURVES"), 1);
+		}
 		else
 		{
 			OutEnvironment.SetDefine(TEXT("NANITE_SHADING_PASS_FORCE_TRIANGLES"), 1);
 		}
-
-		const bool bTranslucent = IsTranslucentBlendMode(Parameters.MaterialParameters);
-		const bool bIsSingleLayerWater = Parameters.MaterialParameters.ShadingModels.HasShadingModel(MSM_SingleLayerWater);
-		const bool bSingleLayerWaterUsesLightFunctionAtlas = bIsSingleLayerWater && GetSingleLayerWaterUsesLightFunctionAtlas();
-		const bool bTranslucentUsesLightFunctionAtlas = bTranslucent && GetTranslucentUsesLightFunctionAtlas();
-		OutEnvironment.SetDefine(TEXT("USE_LIGHT_FUNCTION_ATLAS"), (bSingleLayerWaterUsesLightFunctionAtlas || bTranslucentUsesLightFunctionAtlas) ? TEXT("1") : TEXT("0"));
 
 		TBasePassComputeShaderBaseType<LightMapPolicyType>::ModifyCompilationEnvironment(Parameters, OutEnvironment);
 	}
@@ -557,6 +629,11 @@ public:
 	{
 		FMeshMaterialShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
 		FForwardLightingParameters::ModifyCompilationEnvironment(Parameters.Platform, OutEnvironment);
+
+		if (Parameters.VertexFactoryType && Parameters.VertexFactoryType->SupportsMeshShading())
+		{
+			OutEnvironment.SetCompileArgument(TEXT("USING_MESH_SHADING"), true);
+		}
 
 		if (HardwareVariableRateShadingSupportedByPlatform(Parameters.Platform) && Parameters.MaterialParameters.bAllowVariableRateShading)
 		{
@@ -630,7 +707,7 @@ public:
 };
 
 /** The concrete base pass pixel shader type. */
-template<typename LightMapPolicyType, bool bEnableSkyLight, EGBufferLayout GBufferLayout>
+template<typename LightMapPolicyType, EGBufferLayout GBufferLayout>
 class TBasePassPS : public TBasePassPixelShaderBaseType<LightMapPolicyType>
 {
 	DECLARE_SHADER_TYPE(TBasePassPS,MeshMaterial);
@@ -642,16 +719,6 @@ class TBasePassPS : public TBasePassPixelShaderBaseType<LightMapPolicyType>
 public:
 	static bool ShouldCompilePermutation(const FMeshMaterialShaderPermutationParameters& Parameters)
 	{
-		// Only compile skylight version for lit materials, and if the project allows them.
-		static const auto SupportStationarySkylight = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.SupportStationarySkylight"));
-		static const auto SupportAllShaderPermutations = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.SupportAllShaderPermutations"));
-
-		const bool IsSingleLayerWater = Parameters.MaterialParameters.ShadingModels.HasShadingModel(MSM_SingleLayerWater);
-
-		const bool bTranslucent = IsTranslucentBlendMode(Parameters.MaterialParameters);
-		const bool bForceAllPermutations = SupportAllShaderPermutations && SupportAllShaderPermutations->GetValueOnAnyThread() != 0;
-		const bool bProjectSupportsStationarySkylight = !SupportStationarySkylight || SupportStationarySkylight->GetValueOnAnyThread() != 0 || bForceAllPermutations;
-
 		FPermutationDomain PermutationVector{ Parameters.PermutationId };
 
 		// Debug visualization shaders are ODSC only.
@@ -661,6 +728,7 @@ public:
 		}
 
 		// Only compiled OIT permutation for translucent surface, and if OIT sorted pixel is enabled for the current project
+		const bool bTranslucent = IsTranslucentBlendMode(Parameters.MaterialParameters);
 		if (PermutationVector.template Get<FSupportOITDim>())
 		{
 			if (!bTranslucent || !OIT::IsSortedPixelsEnabledForProject(Parameters.Platform))
@@ -669,21 +737,15 @@ public:
 			}
 		}
 
-		const bool bCacheShaders = !bEnableSkyLight
-			//translucent materials need to compile skylight support to support MOVABLE skylights also.
-			|| bTranslucent
-			|| IsSingleLayerWater
-			|| ((bProjectSupportsStationarySkylight || IsForwardShadingEnabled(Parameters.Platform)) && Parameters.MaterialParameters.ShadingModels.IsLit());
-		
-		return bCacheShaders
-			&& (IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM5))
+		return
+			IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM5)
 			&& TBasePassPixelShaderBaseType<LightMapPolicyType>::ShouldCompilePermutation(Parameters)
 			&& IsGBufferLayoutSupportedForMaterial(GBufferLayout, Parameters);
 	}
 
 	static void ModifyCompilationEnvironment(const FMeshMaterialShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
-		ModifyBasePassCSPSCompilationEnvironment(Parameters, GBufferLayout, bEnableSkyLight, OutEnvironment);
+		ModifyBasePassCSPSCompilationEnvironment(Parameters, GBufferLayout, OutEnvironment);
 
 		const bool bIsSingleLayerWater = Parameters.MaterialParameters.ShadingModels.HasShadingModel(MSM_SingleLayerWater);
 		if (bIsSingleLayerWater)
@@ -694,11 +756,6 @@ public:
 				OutEnvironment.SetDefine(TEXT("SINGLE_LAYER_WATER_NO_DISCARD"), TEXT("1"));
 			}
 		}
-
-		const bool bTranslucent = IsTranslucentBlendMode(Parameters.MaterialParameters);
-		const bool bSingleLayerWaterUsesLightFunctionAtlas = bIsSingleLayerWater && GetSingleLayerWaterUsesLightFunctionAtlas();
-		const bool bTranslucentUsesLightFunctionAtlas = bTranslucent && GetTranslucentUsesLightFunctionAtlas();
-		OutEnvironment.SetDefine(TEXT("USE_LIGHT_FUNCTION_ATLAS"), (bSingleLayerWaterUsesLightFunctionAtlas || bTranslucentUsesLightFunctionAtlas) ? TEXT("1") : TEXT("0"));
 
 		const bool bIsTranslucent = IsTranslucentBlendMode(Parameters.MaterialParameters);
 		if (bIsTranslucent && DoesPlatformSupportHeterogeneousVolumes(Parameters.Platform) && ShouldCompositeHeterogeneousVolumesWithTranslucency())
@@ -719,7 +776,7 @@ public:
 };
 
 //Alternative base pass PS for 128 bit canvas render targets that need to be set at shader compilation time.
-class F128BitRTBasePassPS : public TBasePassPS<TUniformLightMapPolicy<LMP_NO_LIGHTMAP>, false, GBL_Default>
+class F128BitRTBasePassPS : public TBasePassPS<TUniformLightMapPolicy<LMP_NO_LIGHTMAP>, GBL_Default>
 {
 	DECLARE_SHADER_TYPE(F128BitRTBasePassPS, MeshMaterial);
 public:
@@ -735,12 +792,12 @@ public:
  */
 
 template <typename LightMapPolicyType>
-void AddBasePassComputeShader(bool bEnableSkyLight, bool bVoxel, bool bIsDebug, EShaderFrequency ShaderFrequency, FMaterialShaderTypes& OutShaderTypes)
+void AddBasePassComputeShader(bool bVoxel, bool bCurve, bool bIsDebug, EShaderFrequency ShaderFrequency, FMaterialShaderTypes& OutShaderTypes)
 {
 	int32 PermutationId = 0;
 	if (bIsDebug)
 	{
-		using FMyShader = TBasePassCS<LightMapPolicyType, true, true, SF_Compute>;
+		using FMyShader = TBasePassCS<LightMapPolicyType, true, false, SF_Compute>;
 		typename FMyShader::FPermutationDomain PermutationVector;
 		PermutationVector.template Set<typename FMyShader::FVisualizeDim>(bIsDebug);
 		PermutationId = PermutationVector.ToDimensionValueId();
@@ -748,55 +805,34 @@ void AddBasePassComputeShader(bool bEnableSkyLight, bool bVoxel, bool bIsDebug, 
 
 	if (ShaderFrequency == SF_Compute)
 	{
-		if (bVoxel)
+		if (bCurve)
 		{
-			if (bEnableSkyLight)
-			{
-				OutShaderTypes.AddShaderType<TBasePassCS<LightMapPolicyType, true, true, SF_Compute>>(PermutationId);
-			}
-			else
-			{
-				OutShaderTypes.AddShaderType<TBasePassCS<LightMapPolicyType, false, true, SF_Compute>>(PermutationId);
-			}
+			OutShaderTypes.AddShaderType<TBasePassCS<LightMapPolicyType, false, true, SF_Compute>>(PermutationId);
+		}
+		else if (bVoxel)
+		{
+			OutShaderTypes.AddShaderType<TBasePassCS<LightMapPolicyType, true, false, SF_Compute>>(PermutationId);
 		}
 		else
 		{
-			if (bEnableSkyLight)
-			{
-				OutShaderTypes.AddShaderType<TBasePassCS<LightMapPolicyType, true, false, SF_Compute>>(PermutationId);
-			}
-			else
-			{
-				OutShaderTypes.AddShaderType<TBasePassCS<LightMapPolicyType, false, false, SF_Compute>>(PermutationId);
-			}
+			OutShaderTypes.AddShaderType<TBasePassCS<LightMapPolicyType, false, false, SF_Compute>>(PermutationId);
 		}
 		
 	}
 	else if (ShaderFrequency == SF_WorkGraphComputeNode)
 	{
-		if (bVoxel)
+		if (bCurve)
 		{
-			if (bEnableSkyLight)
-			{
-				OutShaderTypes.AddShaderType<TBasePassCS<LightMapPolicyType, true, true, SF_WorkGraphComputeNode>>(PermutationId);
-			}
-			else
-			{
-				OutShaderTypes.AddShaderType<TBasePassCS<LightMapPolicyType, false, true, SF_WorkGraphComputeNode>>(PermutationId);
-			}
+			OutShaderTypes.AddShaderType<TBasePassCS<LightMapPolicyType, false, true, SF_WorkGraphComputeNode>>(PermutationId);
+		}
+		else if (bVoxel)
+		{
+			OutShaderTypes.AddShaderType<TBasePassCS<LightMapPolicyType, true, false, SF_WorkGraphComputeNode>>(PermutationId);
 		}
 		else
 		{
-			if (bEnableSkyLight)
-			{
-				OutShaderTypes.AddShaderType<TBasePassCS<LightMapPolicyType, true, false, SF_WorkGraphComputeNode>>(PermutationId);
-			}
-			else
-			{
-				OutShaderTypes.AddShaderType<TBasePassCS<LightMapPolicyType, false, false, SF_WorkGraphComputeNode>>(PermutationId);
-			}
+			OutShaderTypes.AddShaderType<TBasePassCS<LightMapPolicyType, false, false, SF_WorkGraphComputeNode>>(PermutationId);
 		}
-		
 	}
 }
 
@@ -806,8 +842,8 @@ bool GetBasePassShader(
 	const FVertexFactoryType* VertexFactoryType,
 	LightMapPolicyType LightMapPolicy,
 	ERHIFeatureLevel::Type FeatureLevel,
-	bool bEnableSkyLight,
 	bool bVoxel,
+	bool bCurve,
 	bool bIsDebug,
 	EShaderFrequency ShaderFrequency,
 	TShaderRef<TBasePassComputeShaderPolicyParamType<LightMapPolicyType>>* ComputeShader
@@ -817,7 +853,7 @@ bool GetBasePassShader(
 
 	if (ComputeShader)
 	{
-		AddBasePassComputeShader<LightMapPolicyType>(bEnableSkyLight, bVoxel, bIsDebug, ShaderFrequency, ShaderTypes);
+		AddBasePassComputeShader<LightMapPolicyType>(bVoxel, bCurve, bIsDebug, ShaderFrequency, ShaderTypes);
 	}
 
 	FMaterialShaders Shaders;
@@ -836,8 +872,8 @@ bool GetBasePassShader<FUniformLightMapPolicy>(
 	const FVertexFactoryType* VertexFactoryType,
 	FUniformLightMapPolicy LightMapPolicy,
 	ERHIFeatureLevel::Type FeatureLevel,
-	bool bEnableSkyLight,
 	bool bVoxel,
+	bool bCurve,
 	bool bIsDebug,
 	EShaderFrequency ShaderFrequency,
 	TShaderRef<TBasePassComputeShaderPolicyParamType<FUniformLightMapPolicy>>* ComputeShader
@@ -848,26 +884,19 @@ bool GetBasePassShader<FUniformLightMapPolicy>(
  */
 
 template <typename LightMapPolicyType, EGBufferLayout GBufferLayout>
-void AddBasePassPixelShader(bool bEnableSkyLight, bool bIsDebug, FMaterialShaderTypes& OutShaderTypes, bool bIsForOITPass = false)
+void AddBasePassPixelShader(bool bIsDebug, FMaterialShaderTypes& OutShaderTypes, bool bIsForOITPass = false)
 {
 	int32 PermutationId = 0;
 	if (bIsDebug || bIsForOITPass)
 	{
-		using FMyShader = TBasePassPS<LightMapPolicyType, true, GBufferLayout>;
+		using FMyShader = TBasePassPS<LightMapPolicyType, GBufferLayout>;
 		typename FMyShader::FPermutationDomain PermutationVector;
 		PermutationVector.template Set<typename FMyShader::FVisualizeDim>(bIsDebug);
 		PermutationVector.template Set<typename FMyShader::FSupportOITDim>(bIsForOITPass);
 		PermutationId = PermutationVector.ToDimensionValueId();
 	}
 
-	if (bEnableSkyLight)
-	{
-		OutShaderTypes.AddShaderType<TBasePassPS<LightMapPolicyType, true, GBufferLayout>>(PermutationId);
-	}
-	else
-	{
-		OutShaderTypes.AddShaderType<TBasePassPS<LightMapPolicyType, false, GBufferLayout>>(PermutationId);
-	}
+	OutShaderTypes.AddShaderType<TBasePassPS<LightMapPolicyType, GBufferLayout>>(PermutationId);
 }
 
 template <typename LightMapPolicyType>
@@ -876,19 +905,25 @@ bool GetBasePassShaders(
 	const FVertexFactoryType* VertexFactoryType, 
 	LightMapPolicyType LightMapPolicy, 
 	ERHIFeatureLevel::Type FeatureLevel,
-	bool bEnableSkyLight,
 	bool bUse128bitRT,
 	bool bIsDebug,
 	EGBufferLayout GBufferLayout,
+	TShaderRef<TBasePassMeshShaderPolicyParamType<LightMapPolicyType>>* MeshShader,
 	TShaderRef<TBasePassVertexShaderPolicyParamType<LightMapPolicyType>>* VertexShader,
 	TShaderRef<TBasePassPixelShaderPolicyParamType<LightMapPolicyType>>* PixelShader,
 	bool bIsForOITPass = false
 )
 {
 	FMaterialShaderTypes ShaderTypes;
+
 	if (VertexShader)
 	{
 		ShaderTypes.AddShaderType<TBasePassVS<LightMapPolicyType>>();
+	}
+
+	if (MeshShader)
+	{
+		ShaderTypes.AddShaderType<TBasePassMS<LightMapPolicyType>>();
 	}
 
 	if (PixelShader)
@@ -896,10 +931,10 @@ bool GetBasePassShaders(
 		switch (GBufferLayout)
 		{
 		case GBL_Default:
-			AddBasePassPixelShader<LightMapPolicyType, GBL_Default>(bEnableSkyLight, bIsDebug, ShaderTypes, bIsForOITPass);
+			AddBasePassPixelShader<LightMapPolicyType, GBL_Default>(bIsDebug, ShaderTypes, bIsForOITPass);
 			break;
 		case GBL_ForceVelocity:
-			AddBasePassPixelShader<LightMapPolicyType, GBL_ForceVelocity>(bEnableSkyLight, bIsDebug, ShaderTypes, bIsForOITPass);
+			AddBasePassPixelShader<LightMapPolicyType, GBL_ForceVelocity>(bIsDebug, ShaderTypes, bIsForOITPass);
 			break;
 		default:
 			check(false);
@@ -913,6 +948,7 @@ bool GetBasePassShaders(
 		return false;
 	}
 
+	Shaders.TryGetMeshShader(MeshShader);
 	Shaders.TryGetVertexShader(VertexShader);
 	Shaders.TryGetPixelShader(PixelShader);
 	return true;
@@ -924,10 +960,10 @@ bool GetBasePassShaders<FUniformLightMapPolicy>(
 	const FVertexFactoryType* VertexFactoryType, 
 	FUniformLightMapPolicy LightMapPolicy, 
 	ERHIFeatureLevel::Type FeatureLevel,
-	bool bEnableSkyLight,
 	bool bUse128bitRT,
 	bool bIsDebug,
 	EGBufferLayout GBufferLayout,
+	TShaderRef<TBasePassMeshShaderPolicyParamType<FUniformLightMapPolicy>>* MeshShader,
 	TShaderRef<TBasePassVertexShaderPolicyParamType<FUniformLightMapPolicy>>* VertexShader,
 	TShaderRef<TBasePassPixelShaderPolicyParamType<FUniformLightMapPolicy>>* PixelShader,
 	bool bIsForOITPass
@@ -1006,8 +1042,7 @@ public:
 			PSOInitializers);
 
 		// Planar reflections and scene captures use scene color alpha to keep track of where content has been rendered, for compositing into a different scene later
-		static TConsoleVariableData<int32>* CVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.PSOPrecache.PrecacheAlphaColorChannel"));
-		if (bPrecacheAlphaColorChannel && CVar && CVar->GetValueOnAnyThread() > 0)
+		if (bPrecacheAlphaColorChannel && UPSOPrecacheSettingsManager::GetSettings().bBasePassColorWithAlphaChannel)
 		{
 			FGraphicsPipelineRenderTargetsInfo AlphaColorRenderTargetsInfo = RenderTargetsInfo;
 
@@ -1059,12 +1094,11 @@ private:
 		ERasterizerFillMode MeshFillMode,
 		ERasterizerCullMode MeshCullMode);
 
-	void CollectPSOInitializersForSkyLight(
+	void CollectPSOInitializers(
 		const FSceneTexturesConfig& SceneTexturesConfig,
 		const FPSOPrecacheVertexFactoryData& VertexFactoryData,
 		const FPSOPrecacheParams& PreCacheParams,
 		const FMaterial& RESTRICT MaterialResource,
-		const bool bRenderSkylight,
 		const bool bDitheredLODTransition,
 		ERasterizerFillMode MeshFillMode,
 		ERasterizerCullMode MeshCullMode,
@@ -1078,7 +1112,6 @@ private:
 		const FPSOPrecacheParams& PreCacheParams,
 		const FMaterial& RESTRICT MaterialResource,
 		FMaterialShadingModelField ShadingModels,
-		const bool bRenderSkylight,
 		const bool bDitheredLODTransition,
 		const LightMapPolicyType& RESTRICT LightMapPolicy,
 		ERasterizerFillMode MeshFillMode,

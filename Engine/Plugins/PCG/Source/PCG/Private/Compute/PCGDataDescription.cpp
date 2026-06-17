@@ -6,6 +6,7 @@
 #include "Compute/PCGPinPropertiesGPU.h"
 #include "Compute/Packing/PCGDataCollectionPacking.h"
 #include "Data/PCGBasePointData.h"
+#include "Data/PCGTexture2DArrayData.h"
 #include "Elements/Metadata/PCGMetadataElementCommon.h"
 #include "Metadata/PCGMetadata.h"
 #include "Metadata/Accessors/PCGAttributeAccessorHelpers.h"
@@ -112,7 +113,7 @@ bool FPCGKernelAttributeKey::UpdateIdentifierFromSelector()
 	// For now, only support default metadata domain, and mark the identifier invalid if it is anything else.
 	if (Name.GetSelection() != EPCGAttributePropertySelection::Attribute)
 	{
-		UE_LOG(LogPCG, Error, TEXT("While updating FPCGKernelAttributeKey with %s, the selector was not targeting an attribute. Discarded."), *Name.ToString());
+		UE_LOGF(LogPCG, Error, "While updating FPCGKernelAttributeKey with %ls, the selector was not targeting an attribute. Discarded.", *Name.ToString());
 		Identifier.MetadataDomain = PCGMetadataDomainID::Invalid;
 		return true;
 	}
@@ -120,8 +121,8 @@ bool FPCGKernelAttributeKey::UpdateIdentifierFromSelector()
 	const FName DomainName = Name.GetDomainName();
 	if (DomainName != NAME_None)// && DomainName != PCGDataConstants::DataDomainName)
 	{
-		//UE_LOG(LogPCG, Error, TEXT("While updating FPCGKernelAttributeKey with %s, the selector was targeting a domain that is not the @Data domain which is unsupported at the moment. Discarded."), *Name.ToString());
-		UE_LOG(LogPCG, Error, TEXT("While updating FPCGKernelAttributeKey with %s, the selector was targeting a domain which is unsupported at the moment. Discarded."), *Name.ToString());
+		//UE_LOGF(LogPCG, Error, "While updating FPCGKernelAttributeKey with %ls, the selector was targeting a domain that is not the @Data domain which is unsupported at the moment. Discarded.", *Name.ToString());
+		UE_LOGF(LogPCG, Error, "While updating FPCGKernelAttributeKey with %ls, the selector was targeting a domain which is unsupported at the moment. Discarded.", *Name.ToString());
 		Identifier.MetadataDomain = PCGMetadataDomainID::Invalid;
 		return true;
 	}
@@ -189,6 +190,31 @@ int32 FPCGKernelAttributeTable::AddAttribute(FPCGAttributeIdentifier InIdentifie
 	return AddAttribute(FPCGKernelAttributeKey(InIdentifier, InType));
 }
 
+int32 FPCGKernelAttributeTable::AddAttributeAssumeUnique(const FPCGKernelAttributeKey& Key)
+{
+	if (AttributeTable.Num() < PCGDataCollectionPackingConstants::MAX_NUM_CUSTOM_ATTRS)
+	{
+		return AttributeTable.Add(Key);
+	}
+	else
+	{
+		return INDEX_NONE;
+	}
+}
+
+FPCGKernelAttributeTable::FAttributeKeyToIndexMap FPCGKernelAttributeTable::GetAttributeKeyToIndex() const
+{
+	FAttributeKeyToIndexMap AttributeToIndex;
+	AttributeToIndex.Reserve(AttributeTable.Num());
+
+	for (int Index = 0; Index < AttributeTable.Num(); ++Index)
+	{
+		AttributeToIndex.Add(AttributeTable[Index], Index);
+	}
+
+	return AttributeToIndex;
+}
+
 #if PCG_KERNEL_LOGGING_ENABLED
 void FPCGKernelAttributeTable::DebugLog() const
 {
@@ -196,7 +222,7 @@ void FPCGKernelAttributeTable::DebugLog() const
 
 	for (const FPCGKernelAttributeKey& Attribute : AttributeTable)
 	{
-		UE_LOG(LogPCG, Display, TEXT("\tName: %s\t\tID: %d\t\tType: %s"),
+		UE_LOGF(LogPCG, Display, "\tName: %ls\t\tID: %d\t\tType: %ls",
 			*Attribute.GetIdentifier().ToString(),
 			GetAttributeId(Attribute),
 			*PCGKernelAttributeTypeEnum->GetDisplayNameTextByValue(static_cast<int64>(Attribute.GetType())).ToString());
@@ -259,6 +285,15 @@ FPCGDataDesc::FPCGDataDesc(const FPCGTaggedData& InTaggedData, const UPCGDataBin
 	ElementCount = PCGComputeHelpers::GetElementCount(InTaggedData.Data);
 	ElementDimension = PCGComputeHelpers::GetElementDimension(InTaggedData.Data);
 
+	// @todo_pcg: Implement a way for a UPCGData to generate its data description.
+	if (const UPCGTexture2DBaseData* TextureData = Cast<UPCGTexture2DBaseData>(InTaggedData.Data))
+	{
+		SetTextureArraySize(TextureData->GetArraySize());
+		SetRenderTargetFormat(PCGComputeHelpers::GetPCGRenderTargetFormatFromPixelFormat(TextureData->GetFormat()));
+		SetTextureFilter(TextureData->GetFilter());
+		SetTextureTransform(TextureData->GetTransform());
+	}
+
 	TagStringKeys.Reserve(InTaggedData.Tags.Num());
 
 	for (const FString& Tag : InTaggedData.Tags)
@@ -271,6 +306,12 @@ FPCGDataDesc::FPCGDataDesc(const FPCGTaggedData& InTaggedData, const UPCGDataBin
 	}
 
 	InitializeAttributeDescs(InTaggedData.Data, InBinding);
+}
+
+void FPCGDataDesc::DeallocateProperties(EPCGPointNativeProperties InProperties)
+{
+	// Never deallocate Density - it is used to remove points.
+	AllocatedPointProperties &= ~(InProperties & ~EPCGPointNativeProperties::Density);
 }
 
 bool FPCGDataDesc::HasElementsMetadataDomainAttributes() const
@@ -493,7 +534,7 @@ FPCGDataDesc FPCGDataDesc::CombineElementCount(const FPCGDataDesc& A, const FPCG
 bool FPCGDataDesc::IsAttributeAllocated(int32 InAttributeId) const
 {
 	// @todo_pcg: Only point properties are supported for single value ranges. All other attributes are fully allocated.
-	if (Type == EPCGDataType::Point && InAttributeId < PCGDataCollectionPackingConstants::NUM_RESERVED_ATTRS)
+	if (Type == FPCGDataTypeInfoPoint::AsId() && InAttributeId < PCGDataCollectionPackingConstants::NUM_RESERVED_ATTRS)
 	{
 		switch (InAttributeId)
 		{
@@ -533,7 +574,7 @@ void FPCGDataDesc::InitializeAttributeDescs(const UPCGData* InData, const UPCGDa
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGDataDesc::InitializeAttributeDescs);
 
-	if (Type == EPCGDataType::Point)
+	if (Type == FPCGDataTypeInfoPoint::AsId())
 	{
 		AttributeDescs.Append(PCGDataDescriptionConstants::PointPropertyDescs, PCGDataCollectionPackingConstants::NUM_POINT_PROPERTIES);
 
@@ -584,7 +625,7 @@ void FPCGDataDesc::InitializeAttributeDescs(const UPCGData* InData, const UPCGDa
 				FPCGAttributePropertySelector Selector = FPCGAttributePropertySelector::CreateAttributeSelector(AttributeIdentifier.Name);
 				InData->SetDomainFromDomainID(AttributeIdentifier.MetadataDomain, Selector);
 
-				UE_LOG(LogPCG, Warning, TEXT("Skipping attribute '%s'. '%s' type attributes are not supported on GPU."),
+				UE_LOGF(LogPCG, Warning, "Skipping attribute '%ls'. '%ls' type attributes are not supported on GPU.",
 					*Selector.ToString(),
 					*EnumClass->GetNameStringByValue(static_cast<int64>(AttributeTypes[CustomAttributeIndex])));
 
@@ -595,7 +636,7 @@ void FPCGDataDesc::InitializeAttributeDescs(const UPCGData* InData, const UPCGDa
 			if (CustomAttributeIndex >= PCGDataCollectionPackingConstants::MAX_NUM_CUSTOM_ATTRS)
 			{
 				// TODO: Would be nice to include the pin label for debug purposes
-				UE_LOG(LogPCG, Warning, TEXT("Attempted to exceed max number of custom attributes (%d). Additional attributes will be ignored."), PCGDataCollectionPackingConstants::MAX_NUM_CUSTOM_ATTRS);
+				UE_LOGF(LogPCG, Warning, "Attempted to exceed max number of custom attributes (%d). Additional attributes will be ignored.", PCGDataCollectionPackingConstants::MAX_NUM_CUSTOM_ATTRS);
 				break;
 			}
 
@@ -742,6 +783,25 @@ void FPCGDataCollectionDesc::AllocatePropertiesForAllData(EPCGPointNativePropert
 	}
 }
 
+void FPCGDataCollectionDesc::DeallocatePropertiesForAllData(EPCGPointNativeProperties InProperties)
+{
+	for (FPCGDataDesc& DataDesc : DataDescs)
+	{
+		DataDesc.DeallocateProperties(InProperties);
+	}
+}
+
+EPCGPointNativeProperties FPCGDataCollectionDesc::GetAllocatedPropertiesUnion() const
+{
+	EPCGPointNativeProperties Result = EPCGPointNativeProperties::None;
+	for (const FPCGDataDesc& DataDesc : DataDescs)
+	{
+		Result |= DataDesc.GetAllocatedProperties();
+	}
+
+	return Result;
+}
+
 void FPCGDataCollectionDesc::GetUniqueStringKeyValues(int32 InAttributeId, TArray<int32>& OutUniqueStringKeys) const
 {
 	for (const FPCGDataDesc& DataDesc : DataDescs)
@@ -767,6 +827,38 @@ int FPCGDataCollectionDesc::GetNumStringKeyValues(int32 InAttributeId) const
 	GetUniqueStringKeyValues(InAttributeId, UniqueStringKeys);
 
 	return UniqueStringKeys.Num();
+}
+
+void FPCGDataCollectionDesc::SetRenderTargetFormatForAllData(EPCGRenderTargetFormat InRenderTargetFormat)
+{
+	for (FPCGDataDesc& DataDesc : DataDescs)
+	{
+		DataDesc.SetRenderTargetFormat(InRenderTargetFormat);
+	}
+}
+
+void FPCGDataCollectionDesc::SetTextureFilterForAllData(EPCGTextureFilter InTextureFilter)
+{
+	for (FPCGDataDesc& DataDesc : DataDescs)
+	{
+		DataDesc.SetTextureFilter(InTextureFilter);
+	}
+}
+
+void FPCGDataCollectionDesc::SetTextureArraySizeForAllData(uint16 InTextureArraySize)
+{
+	for (FPCGDataDesc& DataDesc : DataDescs)
+	{
+		DataDesc.SetTextureArraySize(InTextureArraySize);
+	}
+}
+
+void FPCGDataCollectionDesc::SetTextureTransformForAllData(const FTransform& InTransform)
+{
+	for (FPCGDataDesc& DataDesc : DataDescs)
+	{
+		DataDesc.SetTextureTransform(InTransform);
+	}
 }
 
 #undef LOCTEXT_NAMESPACE

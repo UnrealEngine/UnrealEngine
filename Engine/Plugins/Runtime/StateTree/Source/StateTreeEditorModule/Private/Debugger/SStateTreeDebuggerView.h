@@ -187,6 +187,9 @@ private:
 	 */
 	double ExtrapolatedRecordedWorldTime = 0.0;
 
+	/** Whether the "Migration To Rewind Debugger" is visible. */
+	bool bDisplayMigrationToRewindDebuggerWarning = true;
+
 private:
 
 	FDelegateHandle BeginPIEHandle;

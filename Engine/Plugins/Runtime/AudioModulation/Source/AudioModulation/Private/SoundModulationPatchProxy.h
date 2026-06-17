@@ -50,6 +50,9 @@ namespace AudioModulation
 		FBusHandle BusHandle;
 
 		FSoundModulationTransform Transform;
+
+		float ModStageValue = 1.0f;
+
 		bool bSampleAndHold = false;
 	};
 
@@ -152,6 +155,9 @@ namespace AudioModulation
 
 		/** Bypasses the patch and doesn't update modulation value */
 		bool bBypass = true;
+
+		/** Whether or not the final output should be clamped to [0,1], based on the Parameter passed in from FModulationPatchSettings */
+		bool bClampOutputToNormalizedRange = true;
 
 		friend class FAudioModulationSystem;
 	};

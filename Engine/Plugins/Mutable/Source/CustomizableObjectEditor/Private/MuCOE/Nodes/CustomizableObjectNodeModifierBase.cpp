@@ -9,9 +9,11 @@
 #include "MuCOE/Nodes/CustomizableObjectNodeStaticString.h"
 #include "MuCOE/GraphTraversal.h"
 #include "MuCO/CustomizableObjectCustomVersion.h"
-#include "MuT/NodeModifier.h"
+#include "MuT/NodeSurfaceModifier.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CustomizableObjectNodeModifierBase)
+
+#define LOCTEXT_NAMESPACE "CustomizableObjectEditor"
 
 
 FLinearColor UCustomizableObjectNodeModifierBase::GetNodeTitleColor() const
@@ -74,11 +76,14 @@ bool UCustomizableObjectNodeModifierBase::IsApplicableTo(UCustomizableObjectNode
 		return false;
 	}
 
-	const TArray<FString>& EnabledTags = Candidate->GetEnableTags();
+	const FString InternalTag = Candidate->GetInternalTag();
+	ensure(!InternalTag.IsEmpty());			// We expect this string to never be empty
+	
+	TArray<FString> EnabledTags = Candidate->GetEnableTags();
+	EnabledTags.Add(InternalTag);
+	
 	if (EnabledTags.Num())
 	{
-		FString InternalTag = Candidate->GetInternalTag();
-
 		switch ( MultipleTagPolicy )
 		{
 		case EMutableMultipleTagPolicy::OnlyOneRequired:
@@ -122,7 +127,7 @@ void UCustomizableObjectNodeModifierBase::GetPossiblyModifiedNodes(TArray<UCusto
 	UCustomizableObject* RootObject = GraphTraversal::GetRootObject(ThisNodeObject);
 
 	TSet<UCustomizableObject*> AllCustomizableObject;
-	GetAllObjectsInGraph(RootObject, AllCustomizableObject);
+	GraphTraversal::GetAllObjectsInGraph(RootObject, AllCustomizableObject);
 
 	for (const UCustomizableObject* CustObject : AllCustomizableObject)
 	{
@@ -156,7 +161,7 @@ void UCustomizableObjectNodeModifierBase::BackwardsCompatibleFixup(int32 Customi
 			UEdGraphPin* NewPin = FindPin(TEXT("Modifier")); 
 			if (!NewPin)
 			{
-				NewPin = CustomCreatePin(EGPD_Output, Schema->PC_Modifier, FName("Modifier"));
+				NewPin = CustomCreatePin(EGPD_Output, Schema->PC_Modifier, TEXT("Modifier"), LOCTEXT("Modifier", "Modifier"));
 			}
 
 			FGuid PinId = NewPin->PinId;
@@ -269,7 +274,9 @@ void UCustomizableObjectNodeModifierBase::BackwardsCompatibleFixup(int32 Customi
 	{
 		if (!RequiredTagsPinRef.Get())
 		{
-			RequiredTagsPinRef = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_String, "Target Tags", true);
+			UEdGraphPin* Pin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_String, TEXT("Target Tags"), LOCTEXT("TargetTags", "Target Tags"));
+			Pin->PinType.ContainerType = EPinContainerType::Array;
+			RequiredTagsPinRef = Pin;
 		}
 	}
 }
@@ -308,8 +315,8 @@ void UCustomizableObjectNodeModifierBase::PostBackwardsCompatibleFixup()
 						.Severity(EMessageSeverity::Warning)
 						.Context(*this)
 						.BaseObject(true)
+						.CustomizableObject(GraphTraversal::GetObject(*this))
 						.Log();
-
 				}
 			}
 		}
@@ -346,5 +353,10 @@ FString UCustomizableObjectNodeModifierBase::MakeNodeAutoTag( UEdGraphNode* Node
 
 void UCustomizableObjectNodeModifierBase::AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins)
 {
-	RequiredTagsPinRef = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_String, "Target Tags", true);
+	UEdGraphPin* Pin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_String, TEXT("Target Tags"), LOCTEXT("TargetTags", "Target Tags"));
+	Pin->PinType.ContainerType = EPinContainerType::Array;
+	RequiredTagsPinRef = Pin;
 }
+
+
+#undef LOCTEXT_NAMESPACE

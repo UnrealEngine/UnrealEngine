@@ -102,10 +102,6 @@ void FD3D11DynamicRHI::ResolveTextureUsingShader(
 				// Clear the destination texture.
 				if (bClearDestTexture)
 				{
-				#if (RHI_NEW_GPU_PROFILER == 0)
-					Context.RegisterGPUWork(0);
-				#endif
-
 					Context.Direct3DDeviceIMContext->ClearDepthStencilView(DestTextureDSV,D3D11_CLEAR_DEPTH | D3D11_CLEAR_STENCIL,0,0);
 				}
 
@@ -126,10 +122,6 @@ void FD3D11DynamicRHI::ResolveTextureUsingShader(
 				// Clear the destination texture.
 				if (bClearDestTexture)
 				{
-				#if (RHI_NEW_GPU_PROFILER == 0)
-					Context.RegisterGPUWork(0);
-				#endif
-
 					FLinearColor ClearColor(0,0,0,0);
 					Context.Direct3DDeviceIMContext->ClearRenderTargetView(DestTextureRTV,(float*)&ClearColor);
 				}
@@ -450,7 +442,7 @@ void FD3D11DynamicRHI::RHIReadSurfaceData(FRHITexture* TextureRHI,FIntRect InRec
 	//	verify against TextureDesc.Format
 
 	EPixelFormat Format = TextureRHI->GetFormat();
-	check( GPixelFormats[Format].PlatformFormat == TextureDesc.Format );
+	check( ConvertTypelessToUnorm((DXGI_FORMAT)GPixelFormats[Format].PlatformFormat) == ConvertTypelessToUnorm(TextureDesc.Format) );
 	check( GPixelFormats[Format].BlockBytes == D3D11RT_ComputeBytesPerPixel(TextureDesc.Format) );
 
 	// ConvertDXGIToFColor switches on the hardware format, not the EPixelFormat :
@@ -724,7 +716,7 @@ void FD3D11DynamicRHI::RHIReadSurfaceData(FRHITexture* TextureRHI, FIntRect InRe
 	uint32 SrcPitch = SizeX * BytesPerPixel;
 	EPixelFormat Format = TextureRHI->GetFormat();
 
-	check( GPixelFormats[Format].PlatformFormat == TextureDesc.Format );
+	check( ConvertTypelessToUnorm((DXGI_FORMAT)GPixelFormats[Format].PlatformFormat) == ConvertTypelessToUnorm(TextureDesc.Format) );
 
 	// switching on the EPixelFormat is risky if the mapping is not what you expect
 	//	verify against TextureDesc.Format
@@ -878,10 +870,6 @@ void FD3D11DynamicRHI::RHIEndRenderPass()
 
 void FD3D11DynamicRHI::ResolveTexture(UE::RHICore::FResolveTextureInfo Info)
 {
-#if (RHI_NEW_GPU_PROFILER == 0)
-	RegisterGPUWork();
-#endif
-
 	FD3D11Texture* SourceTexture      = ResourceCast(Info.SourceTexture);
 	const FRHITextureDesc& SourceDesc = SourceTexture->GetDesc();
 

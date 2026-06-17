@@ -209,8 +209,7 @@ struct FMorphTargetLODModel
 struct FFinishBuildMorphTargetData
 {
 public:
-	virtual ~FFinishBuildMorphTargetData()
-	{}
+	virtual ~FFinishBuildMorphTargetData() = default;
 	
 	/** Load morph target data */
 	ENGINE_API virtual void LoadFromMemoryArchive(FMemoryArchive & Ar);
@@ -241,6 +240,15 @@ public:
 
 	/** morph mesh vertex data for each LOD */
 	virtual TArray<FMorphTargetLODModel>& GetMorphLODModels() { return MorphLODModels; }
+
+
+#if !WITH_EDITOR
+	/** compressed morph mesh vertex data for each LOD */
+	virtual const TArray<FMorphTargetCompressedLODModel>& GetCompressedLODModels() const { return CompressedLODModels; }
+
+	/** compressed morph mesh vertex data for each LOD */
+	virtual TArray<FMorphTargetCompressedLODModel>& GetCompressedLODModels() { return CompressedLODModels; }
+#endif
 
 protected:
 	/** morph mesh vertex data for each LOD */

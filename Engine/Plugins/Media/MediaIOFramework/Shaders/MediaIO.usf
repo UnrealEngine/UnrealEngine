@@ -38,3 +38,14 @@ void MediaDownsample(float4 SvPosition : SV_POSITION, out float4 OutColor : SV_T
 	// Fixed rarely occurring yellow color tint of the whole viewport (certain viewport size, need to investigate more)
 	OutColor.rgb = max(float3(0,0,0), OutColor.rgb);
 }
+
+float4 RotationScale;
+
+void MediaTransform(float4 SvPosition : SV_POSITION, out float4 OutColor : SV_Target0)
+{
+	const float2 Position = SvPosition.xy - 0.5 * Output_Extent;
+	const float2 TransformedPosition = float2(dot(Position, RotationScale.xy), dot(Position, RotationScale.zw));
+	const float2 UV = TransformedPosition * Input_ExtentInverse + float2(0.5, 0.5);
+	
+	OutColor = Texture2DSampleLevel(InputTexture, InputSampler, UV, 0);
+}

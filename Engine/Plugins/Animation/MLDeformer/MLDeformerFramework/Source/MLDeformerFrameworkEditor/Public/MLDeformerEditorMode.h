@@ -42,6 +42,7 @@ namespace UE::MLDeformer
 		virtual bool ShouldDrawWidget() const override { return false; }
 		virtual bool UsesTransformWidget() const override { return false; }
 		virtual bool UsesTransformWidget(UE::Widget::EWidgetMode CheckMode) const override { return false; }
+		virtual bool RequiresLegacyViewportInteractions() const override { return false; }
 		// ~END FEdMode overrides.
 
 	protected:

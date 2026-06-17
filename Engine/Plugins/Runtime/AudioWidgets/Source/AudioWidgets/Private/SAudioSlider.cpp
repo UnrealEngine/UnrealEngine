@@ -23,6 +23,8 @@ void SAudioSliderBase::Construct(const SAudioSliderBase::FArguments& InArgs)
 	Style = InArgs._Style;
 	OnValueChanged = InArgs._OnValueChanged;
 	OnValueCommitted = InArgs._OnValueCommitted;
+	OnMouseCaptureBegin = InArgs._OnMouseCaptureBegin;
+	OnMouseCaptureEnd = InArgs._OnMouseCaptureEnd;
 	SliderValueAttribute = InArgs._SliderValue;
 	SliderBackgroundColor = InArgs._SliderBackgroundColor;
 	SliderBarColor = InArgs._SliderBarColor;
@@ -61,9 +63,14 @@ void SAudioSliderBase::Construct(const SAudioSliderBase::FArguments& InArgs)
 			const float OutputValue = GetOutputValueForText(Value);
 			Label->SetValueText(OutputValue);
 		})
+		.OnMouseCaptureBegin_Lambda([this]()
+		{
+			OnMouseCaptureBegin.ExecuteIfBound();
+		})
 		.OnMouseCaptureEnd_Lambda([this]()
 		{
 			OnValueCommitted.ExecuteIfBound(SliderValueAttribute.Get());
+			OnMouseCaptureEnd.ExecuteIfBound();
 		});
 
 	// Text label

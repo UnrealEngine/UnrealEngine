@@ -29,6 +29,11 @@
 #include "TimedDataInputCollection.h"
 #include "TimeSynchronizableMediaSource.h"
 
+#if WITH_EDITOR
+#include "EngineAnalytics.h"
+#endif
+
+
 #define LOCTEXT_NAMESPACE "MediaIOCorePlayerBase"
 
 /* MediaIOCorePlayerDetail
@@ -218,6 +223,7 @@ bool FMediaIOCorePlayerBase::Open(const FString& Url, const IMediaOptions* Optio
 	ITimeManagementModule::Get().GetTimedDataInputCollection().Add(this);
 
 	OpenUrl = Url;
+	MediaSourceObject = const_cast<UObject*>(Options->ToUObject());
 	const bool bReadMediaOptions = ReadMediaOptions(Options);
 
 	// When AutoDetect is true, we can't create textures now as we don't know the video format.
@@ -242,11 +248,6 @@ bool FMediaIOCorePlayerBase::Open(const FString& Url, const IMediaOptions* Optio
 	{
 		Deinterlacer = MakeShared<UE::MediaIOCore::FDeinterlacer>(UE::MediaIOCore::FDeinterlacer::FOnAcquireSample_AnyThread::CreateSP(this, &FMediaIOCorePlayerBase::AcquireTextureSample_AnyThread), InterlaceFieldOrder);
 	}
-
-	bOverrideSourceEncoding = Options->GetMediaOption(UE::CaptureCardMediaSource::OverrideSourceEncoding, true);
-	OverrideSourceEncoding = (ETextureSourceEncoding)Options->GetMediaOption(UE::CaptureCardMediaSource::SourceEncoding, (int64)ETextureSourceEncoding::TSE_Linear);
-	bOverrideSourceColorSpace = Options->GetMediaOption(UE::CaptureCardMediaSource::OverrideSourceColorSpace, true);
-	OverrideSourceColorSpace = (ETextureColorSpace)Options->GetMediaOption(UE::CaptureCardMediaSource::SourceColorSpace, (int64)ETextureColorSpace::TCS_None);
 
 	if (bReadMediaOptions)
 	{
@@ -274,7 +275,7 @@ void FMediaIOCorePlayerBase::TickTimeManagement()
 				if (!CurrentFrameTime->Rate.IsMultipleOf(VideoFrameRate) && !VideoFrameRate.IsMultipleOf(CurrentFrameTime->Rate))
 				{
 					bWarnedIncompatibleFrameRate = true;
-					UE_LOG(LogMediaIOCore, Warning, TEXT("The video's frame rate is incompatible with engine's frame rate. %s"), *OpenUrl);
+					UE_LOGF(LogMediaIOCore, Warning, "The video's frame rate is incompatible with engine's frame rate. %ls", *OpenUrl);
 				}
 			}
 
@@ -289,7 +290,7 @@ void FMediaIOCorePlayerBase::TickTimeManagement()
 		}
 		else
 		{
-			UE_LOG(LogMediaIOCore, Warning, TEXT("The video '%s' is configured to use timecode but none is available on the engine."), *OpenUrl);
+			UE_LOGF(LogMediaIOCore, Warning, "The video '%ls' is configured to use timecode but none is available on the engine.", *OpenUrl);
 		}
 	}
 	else
@@ -576,10 +577,17 @@ bool FMediaIOCorePlayerBase::ReadMediaOptions(const IMediaOptions* Options)
 	BaseSettings.PlayerTimeOffset = MediaIOCorePlayerDetail::HighPerformanceClockDelta;
 	BaseSettings.AbsoluteMaxBufferSize = MediaIOCorePlayerDetail::CVarMediaIOMaxBufferSize.GetValueOnGameThread();
 
-	const TSharedPtr<UCaptureCardMediaSource::FOpenColorIODataContainer> OCIODataContainer = StaticCastSharedPtr<UCaptureCardMediaSource::FOpenColorIODataContainer>(Options->GetMediaOption(UE::CaptureCardMediaSource::OpenColorIOSettings, TSharedPtr<UCaptureCardMediaSource::FOpenColorIODataContainer, ESPMode::ThreadSafe>()));
+	TSharedPtr<IMediaOptions::FDataContainer, ESPMode::ThreadSafe> DefaultOption;
+	const TSharedPtr<UCaptureCardMediaSource::FOpenColorIODataContainer> OCIODataContainer = StaticCastSharedPtr<UCaptureCardMediaSource::FOpenColorIODataContainer>(Options->GetMediaOption(UE::CaptureCardMediaSource::OpenColorIOSettings, DefaultOption));
 	if (OCIODataContainer)
 	{
 		OCIOSettings = MakeShared<FOpenColorIOColorConversionSettings>(OCIODataContainer->ColorConversionSettings);
+	}
+
+	TSharedPtr<IMediaOptions::FDataContainer, ESPMode::ThreadSafe> DataContainer = Options->GetMediaOption(UE::CaptureCardMediaSource::SourceColorSettingsOption, DefaultOption);
+	if (DataContainer.IsValid())
+	{
+		SourceColorSettings = StaticCastSharedPtr<FNativeMediaSourceColorSettings, IMediaOptions::FDataContainer, ESPMode::ThreadSafe>(DataContainer);
 	}
 
 	return true;
@@ -661,13 +669,13 @@ void FMediaIOCorePlayerBase::RegisterSampleBuffer(const TSharedPtr<FMediaIOCoreT
 		{
 			if (!InSample->GetMutableBuffer())
 			{
-				UE_LOG(LogMediaIOCore, Error, TEXT("A buffer was not available while performing a gpu texture transfer."));
+				UE_LOGF(LogMediaIOCore, Error, "A buffer was not available while performing a gpu texture transfer.");
 				return;
 			}
 
 			if (!InSample->GetTexture())
 			{
-				UE_LOG(LogMediaIOCore, Error, TEXT("A texture was not available while performing a gpu texture transfer."));
+				UE_LOGF(LogMediaIOCore, Error, "A texture was not available while performing a gpu texture transfer.");
 				return;
 			}
 
@@ -681,7 +689,7 @@ void FMediaIOCorePlayerBase::RegisterSampleBuffer(const TSharedPtr<FMediaIOCoreT
 				TextureStride *= 4;
 			}
 
-			UE_LOG(LogMediaIOCore, Verbose, TEXT("Registering buffer %u"), reinterpret_cast<uintptr_t>(InSample->GetMutableBuffer()));
+			UE_LOGF(LogMediaIOCore, Verbose, "Registering buffer %llu", reinterpret_cast<uintptr_t>(InSample->GetMutableBuffer()));
 			UE::GPUTextureTransfer::FRegisterDMABufferArgs Args;
 			Args.Buffer = InSample->GetMutableBuffer();
 			Args.Width = TextureWidth;
@@ -693,7 +701,7 @@ void FMediaIOCorePlayerBase::RegisterSampleBuffer(const TSharedPtr<FMediaIOCoreT
 	}
 	else
 	{
-		UE_LOG(LogMediaIOCore, VeryVerbose, TEXT("Buffer already registered: %u"), reinterpret_cast<uintptr_t>(InSample->GetMutableBuffer()));
+		UE_LOGF(LogMediaIOCore, VeryVerbose, "Buffer already registered: %llu", reinterpret_cast<uintptr_t>(InSample->GetMutableBuffer()));
 	}
 }
 
@@ -734,7 +742,7 @@ void FMediaIOCorePlayerBase::CreateAndRegisterTextures()
 		{
 			if (!GPUTextureTransfer)
 			{
-				UE_LOG(LogMediaIOCore, Error, TEXT("Could not register textures for gpu texture transfer, as the GPUTextureTransfer object was null."));
+				UE_LOGF(LogMediaIOCore, Error, "Could not register textures for gpu texture transfer, as the GPUTextureTransfer object was null.");
 				return;
 			}
 
@@ -791,7 +799,7 @@ void FMediaIOCorePlayerBase::CreateAndRegisterTextures()
 
 				RHITexture = CommandList.CreateTexture(CreateDesc);
 
-				UE_LOG(LogMediaIOCore, Verbose, TEXT("Registering texture %u"), reinterpret_cast<uintptr_t>(RHITexture->GetNativeResource()));
+				UE_LOGF(LogMediaIOCore, Verbose, "Registering texture %llu", reinterpret_cast<uintptr_t>(RHITexture->GetNativeResource()));
 
 				UE::GPUTextureTransfer::FRegisterDMATextureArgs Args;
 				Args.RHITexture = RHITexture.GetReference();
@@ -825,7 +833,7 @@ void FMediaIOCorePlayerBase::UnregisterTextures()
 			{
 				for (const TRefCountPtr<FRHITexture>& RHITexture : TexturesToUnregister)
 				{
-					UE_LOG(LogMediaIOCore, Verbose, TEXT("Unregistering texture %u"), reinterpret_cast<uintptr_t>(RHITexture->GetNativeResource()));
+					UE_LOGF(LogMediaIOCore, Verbose, "Unregistering texture %llu", reinterpret_cast<uintptr_t>(RHITexture->GetNativeResource()));
 					TextureTransfer->UnregisterTexture(RHITexture.GetReference());
 				}
 			}
@@ -872,7 +880,7 @@ void FMediaIOCorePlayerBase::PreGPUTransfer(const TSharedPtr<FMediaIOCoreTexture
 	}
 	else
 	{
-		UE_LOG(LogMediaIOCore, Display, TEXT("Unregistered texture %u encountered while doing a gpu texture transfer."), Texture ? reinterpret_cast<uintptr_t>(Texture->GetNativeResource()) : 0);
+		UE_LOGF(LogMediaIOCore, Display, "Unregistered texture %llu encountered while doing a gpu texture transfer.", Texture ? reinterpret_cast<uintptr_t>(Texture->GetNativeResource()) : 0);
 	}
 }
 
@@ -903,7 +911,7 @@ void FMediaIOCorePlayerBase::PreGPUTransferJITR(const TSharedPtr<FMediaIOCoreTex
 	}
 	else
 	{
-		UE_LOG(LogMediaIOCore, Display, TEXT("Unregistered texture %u encountered while doing a gpu texture transfer."), Texture ? reinterpret_cast<uintptr_t>(Texture->GetNativeResource()) : 0);
+		UE_LOGF(LogMediaIOCore, Display, "Unregistered texture %llu encountered while doing a gpu texture transfer.", Texture ? reinterpret_cast<uintptr_t>(Texture->GetNativeResource()) : 0);
 	}
 }
 
@@ -918,7 +926,7 @@ void FMediaIOCorePlayerBase::ExecuteGPUTransfer(const TSharedPtr<FMediaIOCoreTex
 				MediaPlayerPtr != nullptr && MediaPlayerPtr->GPUTextureTransfer != nullptr)
 			{
 				void* Buffer = InSample->GetMutableBuffer();
-				UE_LOG(LogMediaIOCore, Verbose, TEXT("Starting Transfer with buffer %u"), reinterpret_cast<uintptr_t>(Buffer));
+				UE_LOGF(LogMediaIOCore, Verbose, "Starting Transfer with buffer %llu", reinterpret_cast<uintptr_t>(Buffer));
 				MediaPlayerPtr->GPUTextureTransfer->TransferTexture(Buffer, InSample->GetTexture(), UE::GPUTextureTransfer::ETransferDirection::CPU_TO_GPU);
 				MediaPlayerPtr->GPUTextureTransfer->BeginSync((InSample)->GetMutableBuffer(), UE::GPUTextureTransfer::ETransferDirection::CPU_TO_GPU);
 				MediaPlayerPtr->AddVideoSampleAfterGPUTransfer_RenderThread(InSample.ToSharedRef());
@@ -1017,6 +1025,15 @@ void FMediaIOCorePlayerBase::SetEvaluationType(ETimedDataInputEvaluationType Eva
 	{
 		BaseSettings.EvaluationType = GetEvaluationType();
 		SetupSampleChannels();
+
+		if (UCaptureCardMediaSource* CaptureSource = Cast<UCaptureCardMediaSource>(MediaSourceObject.Get()))
+		{
+			CaptureSource->EvaluationType = EvaluationType;
+			if (EvaluationType == EMediaIOSampleEvaluationType::Timecode)
+			{
+				CaptureSource->bUseTimeSynchronization = true;
+			}
+		}
 	}
 }
 
@@ -1052,7 +1069,6 @@ void FMediaIOCorePlayerBase::SetEvaluationOffsetInSeconds(double Offset)
 
 	case EMediaIOSampleEvaluationType::Timecode:
 	{
-		//Media doesn't support subframes playback (interpolation between frames) so offsets are always in full frame
 		const double FrameOffset = ITimedDataInput::ConvertSecondOffsetInFrameOffset(Offset, VideoFrameRate);
 		FrameDelay = FMath::CeilToInt(FrameOffset);
 		break;
@@ -1061,6 +1077,12 @@ void FMediaIOCorePlayerBase::SetEvaluationOffsetInSeconds(double Offset)
 	default:
 		checkNoEntry();
 		break;
+	}
+
+	if (UTimeSynchronizableMediaSource* Source = Cast<UTimeSynchronizableMediaSource>(MediaSourceObject.Get()))
+	{
+		Source->FrameDelay = FrameDelay;
+		Source->TimeDelay = TimeDelay;
 	}
 }
 
@@ -1088,6 +1110,11 @@ void FMediaIOCorePlayerBase::RemoveChannel(ITimedDataInputChannel* Channel)
 bool FMediaIOCorePlayerBase::SupportsSubFrames() const
 {
 	return false;
+}
+
+UObject* FMediaIOCorePlayerBase::GetSettingsObject() const
+{
+	return MediaSourceObject.Get();
 }
 
 void FMediaIOCorePlayerBase::AddAudioSample(const TSharedRef<FMediaIOCoreAudioSampleBase>& Sample)
@@ -1148,7 +1175,7 @@ bool FMediaIOCorePlayerBase::JustInTimeSampleRender_RenderThread(FRHICommandList
 	// Make sure the sample is valid
 	if (!JITRProxySample.IsValid())
 	{
-		UE_LOG(LogMediaIOCore, Warning, TEXT("Invalid JITR sample."));
+		UE_LOGF(LogMediaIOCore, Warning, "Invalid JITR sample.");
 		return false;
 	}
 
@@ -1168,7 +1195,7 @@ bool FMediaIOCorePlayerBase::JustInTimeSampleRender_RenderThread(FRHICommandList
 
 	if (!SourceSample)
 	{
-		UE_LOG(LogMediaIOCore, Warning, TEXT("JustInTimeSampleRender couldn't find a sample to render"));
+		UE_LOGF(LogMediaIOCore, Warning, "JustInTimeSampleRender couldn't find a sample to render");
 		return false;
 	}
 
@@ -1343,14 +1370,14 @@ TSharedPtr<FMediaIOCoreTextureSampleBase> FMediaIOCorePlayerBase::PickSampleToRe
 			}
 		}
 		SampleToReturn = nullptr;
-		FPlatformProcess::SleepNoStats(0.001);
+		FPlatformProcess::SleepNoStats(0.001f);
 		if ((FPlatformTime::Seconds() - StartTimeSeconds) > TimeoutSeconds)
 		{
 			break;
 		}
 	}
 
-	UE_LOG(LogMediaIOCore, Warning, TEXT("Timeout waiting for frame #%u to be rendered."), FrameNumber);
+	UE_LOGF(LogMediaIOCore, Warning, "Timeout waiting for frame #%llu to be rendered.", FrameNumber);
 	// Just return the most recent sample available in the queue
 	return nullptr;
 }
@@ -1362,7 +1389,6 @@ void FMediaIOCorePlayerBase::TransferTexture_RenderThread(FRHICommandListImmedia
 	if (CanUseGPUTextureTransfer() && bIsSampleAwaitingForGpuTransfer)
 	{
 		RHI_BREADCRUMB_EVENT_STAT(RHICmdList, STAT_MediaIOPlayer_JITR_TransferTexture, "JITR_TransferTexture");
-		SCOPED_GPU_STAT(RHICmdList, STAT_MediaIOPlayer_JITR_TransferTexture);
 
 		// Prepare the proxy sample for DMA texture transfer
 		PreGPUTransferJITR(Sample, JITRProxySample);
@@ -1378,6 +1404,34 @@ void FMediaIOCorePlayerBase::TransferTexture_RenderThread(FRHICommandListImmedia
 		JITRProxySample->SetBuffer(Sample->GetMutableBuffer());
 	}
 }
+
+#if WITH_EDITOR
+FString FMediaIOCorePlayerBase::GetAnalyticsEventPrefix() const
+{
+	return TEXT("MediaFramework.MediaIOCorePlayerBase");
+}
+
+void FMediaIOCorePlayerBase::RecordSourceOpenedEvent() const
+{
+	if (FEngineAnalytics::IsAvailable())
+	{
+		const FString EventName = TEXT("SourceOpened");
+
+		TArray<FAnalyticsEventAttribute> EventAttributes;
+		GetAnalyticsEventAttributes(EventName, EventAttributes);
+
+		FEngineAnalytics::GetProvider().RecordEvent(GetAnalyticsEventPrefix() + EventName, EventAttributes);
+	}
+}
+
+void FMediaIOCorePlayerBase::GetAnalyticsEventAttributes(const FString& EventName, TArray<FAnalyticsEventAttribute>& InOutAttributes) const
+{
+	InOutAttributes.Add(FAnalyticsEventAttribute(TEXT("ResolutionWidth"), FString::Printf(TEXT("%d"), VideoTrackFormat.Dim.X)));
+	InOutAttributes.Add(FAnalyticsEventAttribute(TEXT("ResolutionHeight"), FString::Printf(TEXT("%d"), VideoTrackFormat.Dim.Y)));
+	InOutAttributes.Add(FAnalyticsEventAttribute(TEXT("FrameRate"), *VideoFrameRate.ToPrettyText().ToString()));
+	InOutAttributes.Add(FAnalyticsEventAttribute(TEXT("UsesOCIO"), OCIOSettings.IsValid() && OCIOSettings->IsValid() ? TEXT("Yes") : TEXT("No")));
+}
+#endif
 
 void FMediaIOCorePlayerBase::LogBookmark(const FString& Text, const TSharedRef<IMediaTextureSample>& Sample)
 {

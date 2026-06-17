@@ -132,6 +132,15 @@ public:
 		check(End - It == ExpectedSize);
 #endif
 	}
+
+	uint64 CheckableSize() const
+	{
+#if DO_CHECK
+		return static_cast<uint64>(End - It);
+#else
+		return 0;
+#endif
+	}
 };
 
 // Helper that consumes 8 bits from the byte value stream
@@ -215,6 +224,10 @@ struct FLeafView
 	FORCEINLINE uint64		AsU64() const		{ return As<uint64>(); }
 	FORCEINLINE double		AsDouble() const	{ return As<double>(); }
 	FORCEINLINE float		AsFloat() const		{ return As<float>(); }
+	FORCEINLINE uint8		AsHex8() const		{ return As<uint8,  {ELeafType::Hex, ELeafWidth::B8}>();  }
+	FORCEINLINE uint16		AsHex16() const		{ return As<uint16, {ELeafType::Hex, ELeafWidth::B16}>(); }
+	FORCEINLINE uint32		AsHex32() const		{ return As<uint32, {ELeafType::Hex, ELeafWidth::B32}>(); }
+	FORCEINLINE uint64		AsHex64() const		{ return As<uint64, {ELeafType::Hex, ELeafWidth::B64}>(); }
 	FORCEINLINE char8_t		AsChar8() const		{ return As<char8_t>(); }
 	FORCEINLINE char16_t	AsChar16() const	{ return As<char16_t>(); }
 	FORCEINLINE char32_t	AsChar32() const	{ return As<char32_t>(); }
@@ -370,9 +383,9 @@ private:
 class FBoolRangeView
 {
 public:
-	FBoolRangeView(const uint8* InData, uint64 InNum)
-	: Data(InData)
-	, NumBits(InNum)
+	FBoolRangeView(const void* Bits, uint64 Num)
+	: Data(static_cast<const uint8*>(Bits))
+	, NumBits(Num)
 	{}
 
 	inline uint64				Num() const								{ return NumBits;}
@@ -505,6 +518,10 @@ public:
 	TRangeView<uint64>		AsU64s() const		{ return As<uint64>(); }
 	TRangeView<float>		AsFloats() const	{ return As<float>(); }
 	TRangeView<double>		AsDoubles() const	{ return As<double>(); }
+	TRangeView<uint8>		AsHex8s() const		{ return As<uint8,  {ELeafType::Hex, ELeafWidth::B8}>();  }
+	TRangeView<uint16>		AsHex16s() const	{ return As<uint16, {ELeafType::Hex, ELeafWidth::B16}>(); }
+	TRangeView<uint32>		AsHex32s() const	{ return As<uint32, {ELeafType::Hex, ELeafWidth::B32}>(); }
+	TRangeView<uint64>		AsHex64s() const	{ return As<uint64, {ELeafType::Hex, ELeafWidth::B64}>(); }
 	TRangeView<char8_t>		AsUtf8() const		{ return As<char8_t>(); }
 	TRangeView<char16_t>	AsUtf16() const		{ return As<char16_t>(); }
 	TRangeView<char32_t>	AsUtf32() const		{ return As<char32_t>(); }
@@ -521,6 +538,7 @@ private:
 
 	friend FUnpackedLeafType GetType(FLeafRangeView Range);
 	friend const uint8* GetValues(FLeafRangeView Range);
+	friend FOptionalEnumSchemaId GetEnumSchemaId(FLeafRangeView Range);
 };
 
 //////////////////////////////////////////////////////////////////////////
@@ -609,12 +627,13 @@ class FMemberReader
 {
 public:
 	explicit FMemberReader(FStructView Struct) : FMemberReader(Struct.Schema.Resolve(), Struct.Values, Struct.Schema.Batch) {}
-	FMemberReader(const FStructSchema& Schema, FByteReader Values, FSchemaBatchId InBatch);
+	PLAINPROPS_API FMemberReader(const FStructSchema& Schema, FByteReader Values, FSchemaBatchId InBatch);
 
 	bool								HasMore() const			{ return MemberIdx < NumMembers; }
+	bool								HasSuper() const		{ return UsesSuper && MemberIdx == 0; }		
 	
 	PLAINPROPS_API FOptionalMemberId	PeekName() const;			// @pre HasMore()
-	PLAINPROPS_API FOptionalMemberId	PeekNameUnchecked() const; // @pre HasMore()
+	PLAINPROPS_API FMemberId			PeekNameUnchecked() const;  // @pre HasMore() && !HasSuper()
 	PLAINPROPS_API EMemberKind			PeekKind() const;			// @pre HasMore()
 	PLAINPROPS_API FMemberType			PeekType() const;			// @pre HasMore()
 
@@ -622,6 +641,8 @@ public:
 	PLAINPROPS_API FRangeView			GrabRange();				// @pre PeekKind() == EMemberKind::Range
 	PLAINPROPS_API FStructView			GrabStruct();				// @pre PeekKind() == EMemberKind::Struct
 	//FAnyMemberView					GrabAny();					// @pre HasMore()
+
+	PLAINPROPS_API void					SkipMember();				// @pre HasMore()
 
 	// Experimental 
 	// @pre Has N more contiguous members of the expected leaf type
@@ -637,7 +658,7 @@ protected: // for unit tests
 	const FMemberType*		Footer;
 	const FSchemaBatchId	Batch;					// Needed to resolve schemas
 	const bool				IsSparse : 1;
-	const bool				HasSuper : 1;
+	const bool				UsesSuper : 1;
 	const uint32			NumMembers;
 	const uint32			NumRangeTypes;			// Number of ranges and nested ranges
 

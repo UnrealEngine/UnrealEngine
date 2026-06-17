@@ -29,15 +29,17 @@ class UUIComponentWidgetBlueprintExtension : public UWidgetBlueprintExtension
 public:
 	static UE_API const FName MD_ComponentVariable;
 
-	UE_API UUIComponent* AddComponent(const UClass* ComponentClass, FName OwnerName);
+	UE_API UUIComponent* AddComponent(const UClass* ComponentClass, FName OwnerName, FText& OutErrorMessage);
 	UE_API UUIComponent* AddOrReplaceComponent(UUIComponent* Component, FName OwnerName);
 	UE_API void RemoveComponent(const UClass* ComponentClass, FName OwnerName);
 	UE_API void MoveComponent(FName OwnerName, const UClass* ComponentClass, const UClass* RelativeToComponentClass, bool bMoveAfter);
 	UE_API TArray<UUIComponent*> GetComponentsFor(const UWidget* Target) const;
 	UE_API UUIComponent* GetComponent(const UClass* ComponentClass, FName OwnerName) const;
+	UE_API EDataValidationResult ValidateComponents(FDataValidationContext& Context) const;
 
-	UE_API UUIComponentUserWidgetExtension* GetOrCreateExtension(UUserWidget* PreviewWidget);	
+	UE_API UUIComponentUserWidgetExtension* GetOrCreateExtension(UUserWidget* PreviewWidget);
 	UE_API void RenameWidget(const FName& OldVarName, const FName& NewVarName);
+	UE_API void ReplaceComponentVariableReferences(const FName& OldWidgetName, const FName& NewWidgetName);
 
 	UE_API bool VerifyContainer(UUserWidget* UserWidget) const;
 

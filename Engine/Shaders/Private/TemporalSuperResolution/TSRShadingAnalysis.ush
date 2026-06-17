@@ -15,6 +15,9 @@
 #define CONFIG_THIN_GEOMETRY_DETECTION 0
 #endif
 
+#define REJECT_SHADING_RESPONSIVE	0
+#define REJECT_SHADING_STABILITY	1
+
 //------------------------------------------------------- CONSTANTS
 
 static const float kHistoryGuidePreceptionAdd = 1.0;
@@ -26,6 +29,11 @@ static const tsr_half FilteringWeight = rcp(tsr_half(1.0 + 4 * 0.5 + 4 * 0.25));
 float ExposureOffsetFactor;
 float FlickeringFramePeriod;
 uint bPassthroughAlpha;
+uint RejectShadingMode;
+int ThinGeometryAffectMoireError;
+
+// Cache the threshold at which the variation count should quick in
+float2 TotalVariationCountInvThreshold;
 
 //------------------------------------------------------- COMPOSE SEPARATE TRANSLUCENCY
 
@@ -202,7 +210,6 @@ tsr_tensor_bool ShouldSpatialAntiAlias(tsr_tensor_bool bIsDisoccluded, tsr_tenso
 	return bSpatialAntiAlias;
 }
 
-
 //------------------------------------------------------- FLICKERING TEMPORAL ANALYSIS
 
 void ComputeMoireError(
@@ -212,15 +219,17 @@ void ComputeMoireError(
 	tsr_tensor_halfC OriginalOpaqueInput,
 	tsr_tensor_half4 OriginalTranslucencyInput,
 	tsr_tensor_half4 PrevMoireHistory,
+#if CONFIG_THIN_GEOMETRY_DETECTION
+	tsr_tensor_half HistoryRelaxationFactor,
+	const bool bEnableThinGeometry,
+#endif
 	out tsr_tensor_half4 OutMoireHistory,
 	out tsr_tensor_half  OutMoireError)
 {
 	const tsr_half MinBlendFinal = tsr_half(0.05);
 	const tsr_half MoireEncodingError = tsr_half(rcp(127.0));
 	const tsr_half MaxPrevTotalVariationCount = tsr_half(20.0);
-
-	// Compute the threshold at which the variation count should quick in
-	const tsr_half TotalVariationCountThreshold = tsr_half(1.0 / (1.0 - pow(1.0 - MinBlendFinal, tsr_half(FlickeringFramePeriod))));
+     const tsr_tensor_half ValidGeometryGradientThreshold = tsr_tensor_half::Const(tsr_half(0.00007));
 
 	// Input luminance to monitor flickering from.
 	tsr_tensor_half InputLuma = GCSToSMCS(MoireInput);
@@ -292,18 +301,56 @@ void ComputeMoireError(
 			FilteredBoxMin = Min[0];
 			FilteredBoxMax = Max[0];
 		
+		#if CONFIG_THIN_GEOMETRY_DETECTION
+			// The scene can still flicker with thin geometry detection. Add thin geometry logic so that the moire error can
+			// detect the residual flickering.
+			if (bEnableThinGeometry)
+			{
+				// VGPR optimization for LerpClamp3x3()
+				HistoryRelaxationFactor = select(HistoryRelaxationFactor > tsr_tensor_half::Const(tsr_half(1.0f / 127.0f)), HistoryRelaxationFactor, tsr_tensor_half::Const(0));
+				tsr_tensor_half LerpFactorVector = HistoryRelaxationFactor;
+		
+				PLATFORM_SPECIFIC_ISOLATE
+				{
+					tsr_tensor_half ToClampBoundaryMin;
+					tsr_tensor_half ToClampBoundaryMax;
+					MinMax3x3(FilteredHistory, /*out*/ToClampBoundaryMin, /*out*/ToClampBoundaryMax);
+
+					FilteredBoxMin = lerp(FilteredBoxMin, ToClampBoundaryMin, LerpFactorVector);
+					FilteredBoxMax = lerp(FilteredBoxMax, ToClampBoundaryMax, LerpFactorVector);
+				}
+		
+				tsr_tensor_half LerpClampedHistoryInput = fastClamp(FilteredHistory, FilteredBoxMin, FilteredBoxMax);
+
+				{
+					tsr_tensor_half ToClampBoundaryMin;
+					tsr_tensor_half ToClampBoundaryMax;
+					MinMax3x3(LerpClampedHistoryInput, /*out*/ToClampBoundaryMin, /*out*/ToClampBoundaryMax);
+
+					FilteredBoxMin = select(LerpFactorVector > tsr_tensor_half::Const(0), ToClampBoundaryMin, FilteredBoxMin);
+					FilteredBoxMax = select(LerpFactorVector > tsr_tensor_half::Const(0), ToClampBoundaryMax, FilteredBoxMax);
+				}
+			}
+		#endif
+
 			InputC2BoxSize = Max[1] - Min[1];
 		}
 
 		// Compute the clamp error
 		tsr_tensor_half ClampError;
 		{
-			tsr_tensor_half TotalVarInputDiffC0C2;
-			tsr_tensor_half TotalVarInputC2;
-			Deconcatenate(abs(TotalVariation3x3(Concatenate(abs(InputC0 - InputC2), InputC2))), /* out */ TotalVarInputDiffC0C2, /* out */ TotalVarInputC2);
 		
 			ClampError = BackbufferQuantizationErrorVector;
-			ClampError = max(ClampError, Blur3x3(min(TotalVarInputDiffC0C2, TotalVarInputC2)));
+			
+			BRANCH
+			if (RejectShadingMode == REJECT_SHADING_RESPONSIVE)
+			{
+				tsr_tensor_half TotalVarInputDiffC0C2;
+				tsr_tensor_half TotalVarInputC2;
+				Deconcatenate(abs(TotalVariation3x3(Concatenate(abs(InputC0 - InputC2), InputC2))), /* out */ TotalVarInputDiffC0C2, /* out */ TotalVarInputC2);
+				ClampError = max(ClampError, Blur3x3(min(TotalVarInputDiffC0C2, TotalVarInputC2)));
+			}	
+
 			ClampError = max(ClampError, InputC2BoxSize * tsr_half(FilteringWeight * 0.25));
 			ClampError = ClampError + BackbufferQuantizationErrorVector;
 		}
@@ -361,25 +408,28 @@ void ComputeMoireError(
 		CurrentGradient = sign(CurrentGradient) * max(abs(CurrentGradient) - tsr_tensor_half::Const(0.5) * InputBoxSize, tsr_tensor_half::Const(0.0));
 	#endif
 
-	tsr_tensor_half IsFlicker;
-	UNROLL_N(SIMD_SIZE)
-	for (uint ElementIndex = 0; ElementIndex < SIMD_SIZE; ElementIndex++)
+	const tsr_tensor_half MoireEncodingErrors = tsr_tensor_half::Const(tsr_half(MoireEncodingError));
+	tsr_tensor_bool bGradientsAreSameSign = CurrentGradient * PrevGradient > tsr_tensor_half::Const(0.0);
+	tsr_tensor_bool bGradientsAreWithinError = or(abs(CurrentGradient) < MoireEncodingErrors, abs(PrevGradient) < MoireEncodingErrors);
+	//bool bCurrentGradientSubstentialEnough = abs(LocalCurrentGradient) > View.GeneralPurposeTweak * abs(LocalPrevGradient); // - 2.0 * MoireEncodingError;
+	
+	#if CONFIG_THIN_GEOMETRY_DETECTION
+	tsr_tensor_bool bGradientsAreThinGeometryRegion = tsr_tensor_bool::Const(false);
+	if (bEnableThinGeometry)
 	{
-		tsr_half LocalCurrentGradient = CurrentGradient.GetElement(ElementIndex);
-		tsr_half LocalPrevGradient = PrevGradient.GetElement(ElementIndex);
-
-		bool bGradientsAreSameSign = LocalCurrentGradient * LocalPrevGradient > tsr_half(0.0);
-		bool bGradientsAreWithinError = abs(LocalCurrentGradient) < MoireEncodingError || abs(LocalPrevGradient) < MoireEncodingError;
-		//bool bCurrentGradientSubstentialEnough = abs(LocalCurrentGradient) > View.GeneralPurposeTweak * abs(LocalPrevGradient); // - 2.0 * MoireEncodingError;
-
-		tsr_half LocalIsFlicker = select((
-			bGradientsAreSameSign ||
-			bGradientsAreWithinError ||
-			//!bCurrentGradientSubstentialEnough ||
-			bCameraCut), tsr_half(0.0), tsr_half(1.0));
-
-		IsFlicker.SetElement(ElementIndex, LocalIsFlicker);
+		tsr_tensor_bool bIsPotentialGeometryFlickering = HistoryRelaxationFactor > tsr_tensor_half::Const(0.0);
+		tsr_tensor_bool bAnyGradient = or(abs(CurrentGradient) > ValidGeometryGradientThreshold,abs(PrevGradient) > ValidGeometryGradientThreshold);
+		bGradientsAreThinGeometryRegion = and(and(bIsPotentialGeometryFlickering, bAnyGradient), bGradientsAreWithinError);
+		bGradientsAreWithinError = select(bGradientsAreThinGeometryRegion, tsr_tensor_bool::Const(false), bGradientsAreWithinError);
 	}
+	#endif
+	
+	tsr_tensor_bool bCameraCuts = tsr_tensor_bool::Const(bool(bCameraCut));
+	tsr_tensor_half IsFlicker = select(or(
+			or(bGradientsAreSameSign,
+			bGradientsAreWithinError),
+			//!bCurrentGradientSubstentialEnough ||
+			bCameraCuts), tsr_tensor_half::Const(0.0), tsr_tensor_half::Const(tsr_half(1.0)));
 
 	// Compute the total variation of the gradient over time.
 	tsr_tensor_half GradientVariation = min(abs(PrevGradient), abs(CurrentGradient)) * IsFlicker;
@@ -390,63 +440,51 @@ void ComputeMoireError(
 	tsr_tensor_half TotalVariationCountContribution;
 	Deconcatenate(Max3x3(Max3x3(Concatenate(GradientVariation, IsFlicker))), /* out */ TotalVariationContribution, /* out */ TotalVariationCountContribution);
 
-	UNROLL_N(SIMD_SIZE)
-	for (uint ElementIndex = 0; ElementIndex < SIMD_SIZE; ElementIndex++)
-	{
-		tsr_half LocalCurrentGradient = CurrentGradient.GetElement(ElementIndex);
+	// Blend out previous gradient
+	tsr_tensor_half PrevBlendedGradient = PrevGradient * (MinBlendFinal - tsr_half(1.0)) * (IsFlicker - tsr_half(1.0));
 
-		tsr_half LocalPrevGradient = PrevGradient.GetElement(ElementIndex);
-		tsr_half LocalPrevTotalVariation = PrevTotalVariation.GetElement(ElementIndex);
-		tsr_half LocalPrevTotalVariationCount = PrevTotalVariationCount.GetElement(ElementIndex);
-		bool LocalIsDisoccluded = bIsDisoccluded.GetElement(ElementIndex);
+	// Compute new gradient.
+	#if 1
+		tsr_tensor_half NewGradient = PrevBlendedGradient + CurrentGradient;
+	#else
+		tsr_tensor_half NewGradient = abs(PrevBlendedGradient) > abs(CurrentGradient) ? PrevBlendedGradient : CurrentGradient;
+	#endif
+	
+	// Accumulate current frame variation.
+	tsr_tensor_half NewTotalVariation =  PrevTotalVariation + TotalVariationContribution;
+	tsr_tensor_half NewTotalVariationCount = PrevTotalVariationCount + TotalVariationCountContribution;
 
-		tsr_half LocalIsFlicker = IsFlicker.GetElement(ElementIndex);
+	// Discard all moire history on parallax disocclusion.
+	NewGradient = select(bIsDisoccluded, tsr_tensor_half::Const(0.0), NewGradient);
+	NewTotalVariation      = select(bIsDisoccluded, tsr_tensor_half::Const(0.0), NewTotalVariation);
+	NewTotalVariationCount = select(bIsDisoccluded, tsr_tensor_half::Const(0.0), NewTotalVariationCount);
 
-		tsr_half LocalTotalVariationContribution = TotalVariationContribution.GetElement(ElementIndex);
-		tsr_half LocalTotalVariationCountContribution = TotalVariationCountContribution.GetElement(ElementIndex);
-			
-		// Blend out previous gradient
-		tsr_half LocalPrevBlendedGradient = LocalPrevGradient * (tsr_half(1.0) - MinBlendFinal) * (tsr_half(1.0) - LocalIsFlicker);
+	// Quantise total variation and count to history bit depth to variation drift in the history over time.
+	tsr_tensor_half QuantizedNewTotalVariationCount = floor(NewTotalVariationCount * (tsr_half(255.0) / MaxPrevTotalVariationCount)) * (MaxPrevTotalVariationCount / tsr_half(255.0));
+	NewTotalVariation = NewTotalVariation * QuantizedNewTotalVariationCount * SafeRcp(NewTotalVariationCount);
 
-		// Compute new gradient.
-		#if 1
-			tsr_half LocalNewGradient = LocalPrevBlendedGradient + LocalCurrentGradient;
-		#else
-			tsr_half LocalNewGradient = abs(LocalPrevBlendedGradient) > abs(LocalCurrentGradient) ? LocalPrevBlendedGradient : LocalCurrentGradient;
-		#endif
-			
-		// Accumulate current frame variation.
-		tsr_half LocalNewTotalVariation = LocalPrevTotalVariation + LocalTotalVariationContribution;
-		tsr_half LocalNewTotalVariationCount = LocalPrevTotalVariationCount + LocalTotalVariationCountContribution;
-
-		// Discard all moire history on parallax disocclusion.
-		LocalNewGradient            = select(LocalIsDisoccluded, tsr_half(0.0), LocalNewGradient);
-		LocalNewTotalVariation      = select(LocalIsDisoccluded, tsr_half(0.0), LocalNewTotalVariation);
-		LocalNewTotalVariationCount = select(LocalIsDisoccluded, tsr_half(0.0), LocalNewTotalVariationCount);
-
-		// Quantise total variation and count to history bit depth to variation drift in the history over time.
-		tsr_half LocalQuantizedNewTotalVariationCount = floor(LocalNewTotalVariationCount * (tsr_half(255.0) / MaxPrevTotalVariationCount)) * (MaxPrevTotalVariationCount / tsr_half(255.0));
-		LocalNewTotalVariation *= LocalQuantizedNewTotalVariationCount * SafeRcp(LocalNewTotalVariationCount);
-
-		// Compute the final luminance 
-		#if 1
-			tsr_half LocalCountFadeIn = saturate(LocalNewTotalVariationCount / TotalVariationCountThreshold - tsr_half(0.5));
-		#else
-			tsr_half LocalCountFadeIn = saturate(LocalNewTotalVariationCount - TotalVariationCountThreshold);
-		#endif
-		tsr_half LocalMoireError = (abs(LocalNewTotalVariation * SafeRcp(LocalNewTotalVariationCount)) + LocalNewTotalVariationCount * MoireEncodingError) * LocalCountFadeIn;
-
-		tsr_half4 PackedMoireHistory = tsr_half4(
-			FinalFlickeringHistory.GetElement(ElementIndex),
-			LocalNewGradient * tsr_half(127.0 / 255.0) + tsr_half(127.0 / 255.0),
-			LocalNewTotalVariation,
-			LocalQuantizedNewTotalVariationCount * rcp(MaxPrevTotalVariationCount));
-
-		OutMoireHistory.SetElement(ElementIndex, PackedMoireHistory);
-
-		OutMoireError.SetElement(ElementIndex, LocalMoireError);
-	}
+	// Compute the final luminance
+	#if CONFIG_THIN_GEOMETRY_DETECTION
+		const tsr_tensor_half TotalVariationCountInvThresholdDefault = tsr_tensor_half::Const(tsr_half(TotalVariationCountInvThreshold[0]));
+		const tsr_tensor_half TotalVariationCountInvThresholdThinGeo = tsr_tensor_half::Const(tsr_half(TotalVariationCountInvThreshold[1]));
 		
+		tsr_tensor_half TotalVariationCountInvThresholds = select(bGradientsAreThinGeometryRegion, TotalVariationCountInvThresholdThinGeo, TotalVariationCountInvThresholdDefault);
+	#else
+		tsr_tensor_half TotalVariationCountInvThresholds = tsr_tensor_half::Const(tsr_half(TotalVariationCountInvThreshold[0]));
+	#endif
+
+	#if 1
+		tsr_tensor_half CountFadeIn = saturate(NewTotalVariationCount * TotalVariationCountInvThresholds - tsr_half(0.5));
+	#else
+		tsr_tensor_half CountFadeIn = saturate(NewTotalVariationCount - rcp(TotalVariationCountInvThresholds));
+	#endif
+
+	OutMoireError = (abs(NewTotalVariation * SafeRcp(NewTotalVariationCount)) + NewTotalVariationCount * MoireEncodingError) * CountFadeIn;
+	
+	OutMoireHistory = Concatenate( 
+						Concatenate(FinalFlickeringHistory, NewGradient * tsr_half(127.0 / 255.0) + tsr_half(127.0 / 255.0)),
+						Concatenate(NewTotalVariation, QuantizedNewTotalVariationCount * rcp(MaxPrevTotalVariationCount)));
+	
 	// Moving object in the scene have very low chance of creating moire pattern with TAA jitter, so discard the moire error to still
 	// have character animation ghost free evem as environement shadow project different things on character.
 	OutMoireError = saturate(OutMoireError * bIsStatic - InputLumaModification);
@@ -492,18 +530,34 @@ void MeasureRejection(
 #if CONFIG_THIN_GEOMETRY_DETECTION  
 	if (bEnableHistoryControl)
 	{
-		tsr_tensor_halfC LerpClampedHistoryInput = LerpClamp3x3(FilteredHistory, FilteredInput, HistoryRelaxationFactor);
-		#if CONFIG_COMPILE_FP16
-			tsr_tensor_halfC FilteredHistoryBoxMin;
-			tsr_tensor_halfC FilteredHistoryBoxMax;
-			MinMax3x3(LerpClampedHistoryInput, /* out */ FilteredHistoryBoxMin, /* out */ FilteredHistoryBoxMax);
-        #else
-			tsr_tensor_halfC FilteredHistoryBoxMin = Min3x3(LerpClampedHistoryInput);
-			tsr_tensor_halfC FilteredHistoryBoxMax = Max3x3(LerpClampedHistoryInput);
-        #endif
-		tsr_tensor_halfC ScalingFactor = tsr_tensor_halfC::Vectorize((HistoryRelaxationFactor));
-		FilteredBoxMin = select(ScalingFactor > tsr_tensor_halfC::Const(tsr_half(1.0f / 127.0f)), FilteredHistoryBoxMin, FilteredBoxMin);
-		FilteredBoxMax = select(ScalingFactor > tsr_tensor_halfC::Const(tsr_half(1.0f / 127.0f)), FilteredHistoryBoxMax, FilteredBoxMax);
+		// VGPR optimization for LerpClamp3x3()
+		HistoryRelaxationFactor = select(HistoryRelaxationFactor > tsr_tensor_half::Const(tsr_half(1.0f / 127.0f)), HistoryRelaxationFactor, tsr_tensor_half::Const(0));
+		tsr_tensor_halfC LerpFactorVector = tsr_tensor_halfC::Vectorize((HistoryRelaxationFactor));
+		
+		PLATFORM_SPECIFIC_ISOLATE
+		{
+			// Register pressure is high. No MinMax3x3()
+			tsr_tensor_halfC ToClampBoundaryLimit;
+				
+			ToClampBoundaryLimit = Min3x3(FilteredHistory);
+			FilteredBoxMin = lerp(FilteredBoxMin, ToClampBoundaryLimit, LerpFactorVector);
+
+			ToClampBoundaryLimit = Max3x3(FilteredHistory);
+			FilteredBoxMax = lerp(FilteredBoxMax, ToClampBoundaryLimit, LerpFactorVector);
+		}
+		
+		tsr_tensor_halfC LerpClampedHistoryInput = fastClamp(FilteredHistory, FilteredBoxMin, FilteredBoxMax);
+
+		{
+			// Register pressure is high. No MinMax3x3()
+			tsr_tensor_halfC ToClampBoundaryLimit;
+				
+			ToClampBoundaryLimit = Min3x3(LerpClampedHistoryInput);
+			FilteredBoxMin = select(LerpFactorVector > tsr_tensor_halfC::Const(0), ToClampBoundaryLimit, FilteredBoxMin);
+
+			ToClampBoundaryLimit = Max3x3(LerpClampedHistoryInput);
+			FilteredBoxMax = select(LerpFactorVector > tsr_tensor_halfC::Const(0), ToClampBoundaryLimit, FilteredBoxMax);
+		}
 	}
 #endif
 

@@ -27,14 +27,6 @@ public:
 	GENERATED_USTRUCT_BODY()
 	
 	FProviderPollResult() = default;
-	
-	UE_DEPRECATED(5.0, "This version of the FProviderPollResult constructor is deprecated. Please use the new constructor instead.")
-	FProviderPollResult(const FMessageAddress& InAddress, const FString& InName, const FString& InMachineName, double InMachineOffset)
-		: Address(InAddress)
-		, Name(InName)
-		, MachineName(InMachineName)
-		, MachineTimeOffset(InMachineOffset)
-	{}
 
 	FProviderPollResult(const FMessageAddress& InAddress, const FString& InName, const FString& InMachineName, double InMachineOffset, bool bInIsValidProvider)
 		: Address(InAddress)

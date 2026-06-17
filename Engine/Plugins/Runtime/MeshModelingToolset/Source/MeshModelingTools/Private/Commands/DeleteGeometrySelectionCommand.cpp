@@ -37,7 +37,7 @@ void UDeleteGeometrySelectionCommand::ExecuteCommandForSelection(UGeometrySelect
 	IGeometrySelector* BaseSelector = SelectionArgs->SelectionHandle.Selector;
 	if (!ensure(BaseSelector != nullptr))
 	{
-		UE_LOG(LogGeometry, Warning, TEXT("UDeleteGeometrySelectionCommand: Delete Selection requires Selector be provided in Selection Arguments"));
+		UE_LOGF(LogGeometry, Warning, "UDeleteGeometrySelectionCommand: Delete Selection requires Selector be provided in Selection Arguments");
 		return;
 	}
 

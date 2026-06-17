@@ -99,13 +99,13 @@ void FRazerChromaInputDevice::HandlePlayAnimationFile(const FRazerChromaPlayAnim
 {
 	if (Property.AnimName.IsEmpty())
 	{
-		UE_LOG(LogRazerChroma, Error, TEXT("[%hs]Invalid animation name!"), __func__);
+		UE_LOGF(LogRazerChroma, Error, "[%s]Invalid animation name!", __func__);
 		return;
 	}
 
 	if (!Property.AnimationByteBuffer)
 	{
-		UE_LOG(LogRazerChroma, Error, TEXT("[%hs] There is no animation data for chroma effect %s"), __func__, *Property.AnimName);
+		UE_LOGF(LogRazerChroma, Error, "[%s] There is no animation data for chroma effect %ls", __func__, *Property.AnimName);
 		return;
 	}
 
@@ -119,12 +119,12 @@ void FRazerChromaInputDevice::HandlePlayAnimationFile(const FRazerChromaPlayAnim
 
 	if (LoadedAnimId == -1)
 	{
-		UE_LOG(LogRazerChroma, Warning, TEXT("[%hs] Failed to load animation from memory"), __func__);
+		UE_LOGF(LogRazerChroma, Warning, "[%s] Failed to load animation from memory", __func__);
 		return;
 	}
 	
 	const int32 ActiveAnimId = FRazerChromaEditorDynamicAPI::PlayAnimationWithId(LoadedAnimId, Property.bLooping);
-	UE_CLOG(ActiveAnimId == -1, LogRazerChroma, Error, TEXT("[%hs] Failed to play animation!"), __func__);
+	UE_CLOGF(ActiveAnimId == -1, LogRazerChroma, Error, "[%s] Failed to play animation!", __func__);
 }
 
 #endif	// #if RAZER_CHROMA_SUPPORT

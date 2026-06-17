@@ -1182,7 +1182,7 @@ PyObject* Log(PyObject* InSelf, PyObject* InArgs)
 		if (ShouldLog(LogMessage))
 		{
 			Py_BEGIN_ALLOW_THREADS
-			UE_LOG(LogPython, Log, TEXT("%s"), *LogMessage);
+			UE_LOGF(LogPython, Log, "%ls", *LogMessage);
 			Py_END_ALLOW_THREADS
 			GetPythonLogCapture().Broadcast(EPythonLogOutputType::Info, *LogMessage);
 		}
@@ -1202,7 +1202,7 @@ PyObject* LogWarning(PyObject* InSelf, PyObject* InArgs)
 		if (ShouldLog(LogMessage))
 		{
 			Py_BEGIN_ALLOW_THREADS
-			UE_LOG(LogPython, Warning, TEXT("%s"), *LogMessage);
+			UE_LOGF(LogPython, Warning, "%ls", *LogMessage);
 			Py_END_ALLOW_THREADS
 			GetPythonLogCapture().Broadcast(EPythonLogOutputType::Warning, *LogMessage);
 		}
@@ -1222,7 +1222,7 @@ PyObject* LogError(PyObject* InSelf, PyObject* InArgs)
 		if (ShouldLog(LogMessage))
 		{
 			Py_BEGIN_ALLOW_THREADS
-			UE_LOG(LogPython, Error, TEXT("%s"), *LogMessage);
+			UE_LOGF(LogPython, Error, "%ls", *LogMessage);
 			Py_END_ALLOW_THREADS
 			GetPythonLogCapture().Broadcast(EPythonLogOutputType::Error, *LogMessage);
 		}
@@ -2096,7 +2096,7 @@ PyMethodDef PyCoreMethods[] = {
 	{ "create_python_object_handle", PyCFunctionCast(&CreatePythonObjectHandle), METH_VARARGS, "create_python_object_handle(obj: Optional[Any]) -> Optional[PythonObjectHandle] -- create a PythonObjectHandle from the given PyObject" },
 	{ "resolve_python_object_handle", PyCFunctionCast(&ResolvePythonObjectHandle), METH_VARARGS, "resolve_python_object_handle(handle: Optional[PythonObjectHandle]) -> Optional[Any] -- resolve a PythonObjectHandle to its PyObject, or None" },
 	{ "destroy_python_object_handle", PyCFunctionCast(&DestroyPythonObjectHandle), METH_VARARGS, "destroy_python_object_handle(handle: Optional[PythonObjectHandle]) -- destroy a PythonObjectHandle (clearing its PyObject reference)" },
-	{ "register_ticker_callback", PyCFunctionCast(&RegisterTickerCallback), METH_VARARGS | METH_KEYWORDS, "x.register_ticker_callback(callable: Union[Callable[[float], None]->bool, DelegateBase], delay: float=0.0) -> object -- register the given callable (taking a single float and returning a bool where true will continue ticking) as a ticker callback in FTSTicker, to run at most every delay seconds" },
+	{ "register_ticker_callback", PyCFunctionCast(&RegisterTickerCallback), METH_VARARGS | METH_KEYWORDS, "x.register_ticker_callback(callable: Union[Callable[[float], bool], DelegateBase], delay: float=0.0) -> object -- register the given callable (taking a single float and returning a bool where true will continue ticking) as a ticker callback in FTSTicker, to run at most every delay seconds" },
 	{ "unregister_ticker_callback", PyCFunctionCast(&UnregisterTickerCallback), METH_VARARGS, "x.unregister_ticker_callback(handle: object) -> None -- unregister the given handle from a previous call to register_ticker_callback" },
 	{ nullptr, nullptr, 0, nullptr }
 };
@@ -2174,6 +2174,18 @@ void InitializeModule()
 void ShutdownModule()
 {
 	PyCoreUtil::ClearTickerCallbacks();
+	if (GetPythonTypeContainerSingleton().IsValid())
+	{
+		UObject* PythonTypesPackage = GetPythonTypeContainerSingleton().Get();
+		PythonTypesPackage->Rename(TEXT("PythonTypes_Garbage"), nullptr, REN_DoNotDirty | REN_DontCreateRedirectors | REN_NonTransactional);
+		PythonTypesPackage->MarkAsGarbage();
+		if (PythonTypesPackage->IsRooted())
+		{
+			PythonTypesPackage->RemoveFromRoot();
+		}
+		PythonTypesPackage->ClearFlags(RF_Public | RF_Standalone);
+		GetPythonTypeContainerSingleton().Reset();
+	}
 }
 
 FPythonLogCapture& GetPythonLogCapture()

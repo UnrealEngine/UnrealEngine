@@ -199,7 +199,7 @@ namespace ChaosTest
 			FChaosResultsManager ResultsManager(MarshallingManager);
 
 			const FReal ExternalDt = 1 / 30.;
-			float ExternalTime = 0;
+			FReal ExternalTime = 0;
 
 			for (int Step = 0; Step < 10; ++Step)
 			{

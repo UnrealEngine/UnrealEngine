@@ -105,7 +105,7 @@ void FXRTrackingSystemBase::CalibrateExternalTrackingSource(const FTransform& Ex
 	FTransform CameraLocalTransform(HMDOrientation, HMDPos);
 
 	CalibratedOffset = ExternalTrackingTransform.GetRelativeTransform(CameraLocalTransform * GetTrackingToWorldTransform());
-	UE_LOG(LogHMD, Log, TEXT("XRTracker is now using calibrated offset to external tracking source: [%s]"), *CalibratedOffset.GetTranslation().ToCompactString());
+	UE_LOGF(LogHMD, Log, "XRTracker is now using calibrated offset to external tracking source: [%ls]", *CalibratedOffset.GetTranslation().ToCompactString());
 }
 
 void FXRTrackingSystemBase::UpdateExternalTrackingPosition(const FTransform& ExternalTrackingTransform)
@@ -118,7 +118,7 @@ void FXRTrackingSystemBase::UpdateExternalTrackingPosition(const FTransform& Ext
 	const FTransform NewRelativeOffset = ExternalTrackingTransform.GetRelativeTransform(CameraLocalTransform * GetTrackingToWorldTransform());
 	const FTransform DeltaOffset = NewRelativeOffset.GetRelativeTransform(CalibratedOffset);
 
-	//UE_LOG(LogHMD, Warning, TEXT("---> Delta from Calibrated: [%s] (%s)"), *DeltaOffset.GetTranslation().ToCompactString(), *DeltaOffset.GetRotation().Rotator().ToCompactString());
+	//UE_LOGF(LogHMD, Warning, "---> Delta from Calibrated: [%ls] (%ls)", *DeltaOffset.GetTranslation().ToCompactString(), *DeltaOffset.GetRotation().Rotator().ToCompactString());
 
 	SetBaseOrientation((DeltaOffset.GetRotation().Inverse() * GetBaseOrientation()).GetNormalized());
 	SetBasePosition(GetBasePosition() - DeltaOffset.GetTranslation());
@@ -170,7 +170,7 @@ void FXRTrackingSystemBase::GetMotionControllerState(UObject* WorldContext, cons
 
 	if (!MotionControllerState.bValid)
 	{
-		UE_LOG(LogHMD, Warning, TEXT("GetMotionControllerData could not find matching UMotionControllerComponent, Hand: %d"), int(Hand));
+		UE_LOGF(LogHMD, Warning, "GetMotionControllerData could not find matching UMotionControllerComponent, Hand: %d", int(Hand));
 	}
 
 }
@@ -185,7 +185,7 @@ void FXRTrackingSystemBase::GetHandTrackingState(UObject* WorldContext, const EX
 
 bool FXRTrackingSystemBase::GetCurrentInteractionProfile(const EControllerHand Hand, FString& InteractionProfile)
 {
-	UE_LOG(LogHMD, Warning, TEXT("GetCurrentInteractionProfile for %i failed because the current VR tracking system does not support it!"), int(Hand));
+	UE_LOGF(LogHMD, Warning, "GetCurrentInteractionProfile for %i failed because the current VR tracking system does not support it!", int(Hand));
 
 	return false;
 }

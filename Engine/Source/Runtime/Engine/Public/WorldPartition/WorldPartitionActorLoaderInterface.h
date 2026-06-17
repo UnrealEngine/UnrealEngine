@@ -46,11 +46,6 @@ public:
 		virtual TOptional<FString> GetLabel() const { return TOptional<FString>(); }
 		virtual TOptional<FColor> GetColor() const { return TOptional<FColor>(); }
 
-		UE_DEPRECATED(5.4, "Use OnActorDescContainerInstanceInitialize")
-		void OnActorDescContainerInitialize(UActorDescContainer* Container) {}
-		UE_DEPRECATED(5.4, "Use OnActorDescContainerInstanceUninitialize")
-		void OnActorDescContainerUninitialize(UActorDescContainer* Container) {}
-
 	protected:
 		void OnActorDescContainerInstanceInitialize(UActorDescContainerInstance* ContainerInstance);
 		void OnActorDescContainerInstanceUninitialize(UActorDescContainerInstance* ContainerInstance);
@@ -91,7 +86,7 @@ public:
 	class FActorDescFilter
 	{
 	public:
-		virtual ~FActorDescFilter() {}
+		virtual ~FActorDescFilter() = default;
 		virtual bool PassFilter(class UWorld*, const FWorldPartitionHandle&) = 0;
 
 		// Higher priority filters are called first

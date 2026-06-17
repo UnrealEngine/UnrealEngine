@@ -20,7 +20,7 @@ public:
 	// Support for smoothing only selected geometry
 	UE_API FCotanSmoothingOp(const FDynamicMesh3* Mesh, const FSmoothingOpBase::FOptions& OptionsIn, const FDynamicSubmesh3& Submesh);
 
-	~FCotanSmoothingOp() override {};
+	~FCotanSmoothingOp() override = default;
 
 	UE_API void CalculateResult(FProgressCancel* Progress) override;
 

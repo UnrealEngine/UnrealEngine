@@ -141,6 +141,12 @@ bool FOnlineSubsystemImpl::Tick(float DeltaTime)
 	return true;
 }
 
+void FOnlineSubsystemImpl::PIEEndCleanup()
+{
+	// As part of the Editor teardown process, we stop any tickers
+	StopTicker();
+}
+
 void FOnlineSubsystemImpl::InitNamedInterfaces()
 {
 	NamedInterfaces = NewObject<UNamedInterfaces>();

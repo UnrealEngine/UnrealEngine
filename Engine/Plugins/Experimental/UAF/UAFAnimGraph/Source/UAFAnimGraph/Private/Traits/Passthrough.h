@@ -7,19 +7,7 @@
 #include "TraitCore/Trait.h"
 #include "TraitInterfaces/IHierarchy.h"
 #include "TraitInterfaces/IUpdate.h"
-
-#include "Passthrough.generated.h"
-
-/** A trait that passes through the input without modification. */
-USTRUCT(meta = (DisplayName = "Passthrough", ShowTooltip=true))
-struct FAnimNextPassthroughSharedData : public FAnimNextTraitSharedData
-{
-	GENERATED_BODY()
-
-	/** Input to pass to output */
-	UPROPERTY()
-	FAnimNextTraitHandle Input;
-};
+#include "Traits/PassthroughTraitData.h"
 
 namespace UE::UAF
 {

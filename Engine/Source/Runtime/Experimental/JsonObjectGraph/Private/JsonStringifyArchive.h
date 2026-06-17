@@ -36,6 +36,9 @@ private:
 	#endif
 	virtual FArchive& operator<<(UObject*& Value) override;
 	virtual FArchive& operator<<(FField*& Value) override;
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+	virtual FArchive& operator<<(Verse::VCell*& Value) override;
+#endif
 	virtual FArchive& operator<<(struct FLazyObjectPtr& Value) override;
 	virtual FArchive& operator<<(struct FObjectPtr& Value) override;
 	virtual FArchive& operator<<(struct FSoftObjectPtr& Value) override;

@@ -265,7 +265,16 @@ namespace Gauntlet
 
 					if (AllTests.Count() == 0)
 					{
-						Log.Error(KnownLogEvents.Gauntlet_UnrealEngineTestEvent, " * No tests were executed!");
+						bool bAllowZeroTestResults = Globals.Params.ParseParam("AllowZeroTestResults");
+
+						if (bAllowZeroTestResults)
+						{
+							Log.Warning(KnownLogEvents.Gauntlet_UnrealEngineTestEvent, " * No tests were executed, check test filter!");
+						}
+						else
+						{
+							Log.Error(KnownLogEvents.Gauntlet_UnrealEngineTestEvent, " * No tests were executed!");
+						}
 					}
 					else
 					{

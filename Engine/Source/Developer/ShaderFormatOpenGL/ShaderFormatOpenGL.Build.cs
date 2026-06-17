@@ -6,6 +6,8 @@ public class ShaderFormatOpenGL : ModuleRules
 {
 	public ShaderFormatOpenGL(ReadOnlyTargetRules Target) : base(Target)
 	{
+		bRequiresPlatformSDK = true;
+		
 		PrivateIncludePathModuleNames.AddRange(
 			new string[] {
 				"TargetPlatform",
@@ -24,8 +26,7 @@ public class ShaderFormatOpenGL : ModuleRules
 			);
 
 		AddEngineThirdPartyPrivateStaticDependencies(Target, 
-			"OpenGL",
-			"HLSLCC"
+			"OpenGL"
 			);
 
         if (Target.IsInPlatformGroup(UnrealPlatformGroup.Linux))

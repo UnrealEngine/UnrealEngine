@@ -5,11 +5,13 @@
 #include "Engine/Texture.h"
 #include "PostProcess/PostProcessTonemap.h"
 #include "PostProcess/SceneFilterRendering.h"
-#include "ScenePrivate.h"
 #include "VolumeRendering.h"
 #include "HDRHelper.h"
 #include "TextureResource.h"
 #include "ACESUtils.h"
+#include "SceneViewState.h"
+#include "RenderTargetPool.h"
+#include "LogRenderer.h"
 
 namespace
 {
@@ -40,6 +42,18 @@ TAutoConsoleVariable<int32> CVarLUTSize(
 	TEXT("Size of film LUT"),
 	ECVF_RenderThreadSafe | ECVF_Scalability);
 
+TAutoConsoleVariable<int32> CVarLUTInnerSize(
+	TEXT("r.LUT.Inner.Size"),
+	64,
+	TEXT("Size of inner LUT"),
+	ECVF_RenderThreadSafe | ECVF_Scalability);
+
+TAutoConsoleVariable<bool> CVarLUTAsyncCompute(
+	TEXT("r.LUT.AsyncCompute"),
+	1,
+	TEXT("Controls whether the tonemapping LUT pass is run on async compute."),
+	ECVF_RenderThreadSafe);
+
 TAutoConsoleVariable<int32> CVarColorGrading(
 	TEXT("r.Color.Grading"), 1,
 	TEXT("Controls whether post process settings's color grading settings should be applied."),
@@ -48,6 +62,29 @@ TAutoConsoleVariable<int32> CVarColorGrading(
 TAutoConsoleVariable<int32> CVarLUTUpdateEveryFrame(
 	TEXT("r.LUT.UpdateEveryFrame"), 0,
 	TEXT("Controls whether the tonemapping LUT pass is executed every frame."),
+	ECVF_RenderThreadSafe);
+
+TAutoConsoleVariable<int32> CVarLUTInnerUpdateEveryFrame(
+	TEXT("r.LUT.Inner.UpdateEveryFrame"), 0,
+	TEXT("Controls whether the inner tonemapping LUT pass is executed every frame."),
+	ECVF_RenderThreadSafe);
+
+TAutoConsoleVariable<int32> CVarLUTTonemappingMethod(
+	TEXT("r.LUT.TonemappingMethod"), -1,
+	TEXT("Set the tonemapping method to transform colors for the output device.\n")
+	TEXT("-1: Use PostProcessSettings (default)\n")
+	TEXT("0: Filmic\n")
+	TEXT("1: Standard ACES"),
+	ECVF_RenderThreadSafe);
+
+TAutoConsoleVariable<int32> CVarLUTTonemappingSDRInvEOTF(
+	TEXT("r.LUT.TonemappingSDRInvEOTF"), -1,
+	TEXT("Set the SDR EOTF for tonemapping to target for the output device.\n")
+	TEXT("The default for ACES is BT.1886 to prioritize compatibility between SDR and Rec. 2100 for HDR.\n")
+	TEXT("The default for Filmic is sRGB to prioritize symmetry with GPU SRGB conversion although HDR should still align.\n")
+	TEXT("-1: Use default\n")
+	TEXT("0: sRGB\n")
+	TEXT("1: BT.1886"),
 	ECVF_RenderThreadSafe);
 
 // Including the neutral one at index 0
@@ -73,15 +110,6 @@ struct FColorTransform
 };
 } //! namespace
 
-// false:use 1024x32 texture / true:use volume texture (faster, requires geometry shader)
-// USE_VOLUME_LUT: needs to be the same for C++ and HLSL.
-// Safe to use at pipeline and run time.
-bool PipelineVolumeTextureLUTSupportGuaranteedAtRuntime(EShaderPlatform Platform)
-{
-	// This is used to know if the target shader platform does not support required volume texture features we need for sure (read, render to).
-	return RHIVolumeTextureRenderingSupportGuaranteed(Platform) && (RHISupportsGeometryShaders(Platform) || RHISupportsVertexShaderLayer(Platform));
-}
-
 FVector3f GetMappingPolynomial()
 {
 	FColorTransform ColorTransform;
@@ -105,6 +133,66 @@ FColorRemapParameters GetColorRemapParameters()
 	return Parameters;
 }
 
+FPooledRenderTargetDesc FSceneViewState::CreateLUTRenderTarget(const int32 LUTSize, const bool bNeedFloatOutput, const TCHAR* const DebugName)
+{
+	// Create the texture needed for the tonemapping LUT in one place
+	EPixelFormat LUTPixelFormat = PF_A2B10G10R10;
+	if (!UE::PixelFormat::HasCapabilities(LUTPixelFormat, EPixelFormatCapabilities::UAV))
+	{
+		LUTPixelFormat = PF_R8G8B8A8;
+	}
+	if (bNeedFloatOutput)
+	{
+		LUTPixelFormat = PF_FloatRGBA;
+	}
+#if !WITH_EDITOR
+	// Editor can enter this function frequently. Log for other build targets.
+	UE_LOGF(LogRenderer, Log, "Pixel format for LUT is %ls", GetPixelFormatString(LUTPixelFormat));
+#endif
+
+	FPooledRenderTargetDesc Desc = FPooledRenderTargetDesc::CreateVolumeDesc(
+		LUTSize,
+		LUTSize,
+		LUTSize,
+		LUTPixelFormat,
+		FClearValueBinding::Transparent,
+		GFastVRamConfig.CombineLUTs,
+		TexCreate_ShaderResource | TexCreate_UAV,
+		false);
+		Desc.DebugName = DebugName;
+
+	return Desc;
+}
+
+IPooledRenderTarget* FSceneViewState::GetTonemappingLUT(FRHICommandList& RHICmdList, const int32 LUTSize, const bool bNeedFloatOutput)
+{
+	if (CombinedLUTRenderTarget.IsValid() == false || 
+		CombinedLUTRenderTarget->GetDesc().Extent.Y != LUTSize ||
+		(CombinedLUTRenderTarget->GetDesc().Format == PF_FloatRGBA) != bNeedFloatOutput)
+	{
+		// Create the texture needed for the tonemapping LUT
+		FPooledRenderTargetDesc Desc = CreateLUTRenderTarget(LUTSize, bNeedFloatOutput, TEXT("CombineLUTs"));
+
+		GRenderTargetPool.FindFreeElement(RHICmdList, Desc, CombinedLUTRenderTarget, Desc.DebugName);
+	}
+
+	return CombinedLUTRenderTarget.GetReference();
+}
+
+IPooledRenderTarget* FSceneViewState::GetInnerTonemappingLUT(FRHICommandList& RHICmdList, const int32 LUTSize, const bool bNeedFloatOutput)
+{
+	if (InnerLUTRenderTarget.IsValid() == false ||
+		InnerLUTRenderTarget->GetDesc().Extent.Y != LUTSize ||
+		(InnerLUTRenderTarget->GetDesc().Format == PF_FloatRGBA) != bNeedFloatOutput)
+	{
+		// Create the texture needed for the tonemapping LUT
+		FPooledRenderTargetDesc Desc = CreateLUTRenderTarget(LUTSize, bNeedFloatOutput, TEXT("CombineLUTs_Inner"));
+
+		GRenderTargetPool.FindFreeElement(RHICmdList, Desc, InnerLUTRenderTarget, Desc.DebugName);
+	}
+
+	return InnerLUTRenderTarget.GetReference();
+}
 
 BEGIN_SHADER_PARAMETER_STRUCT(FACESTonemapShaderParameters, )
 	SHADER_PARAMETER(FVector4f, ACESMinMaxData) // xy = min ACES/luminance, zw = max ACES/luminance
@@ -115,18 +203,27 @@ BEGIN_SHADER_PARAMETER_STRUCT(FACESTonemapShaderParameters, )
 	SHADER_PARAMETER(float, ACESCoefsHigh_4)
 	SHADER_PARAMETER(float, ACESSceneColorMultiplier)
 	SHADER_PARAMETER(float, ACESGamutCompression)
+	SHADER_PARAMETER(uint32, bScaleWhite)
+	SHADER_PARAMETER(uint32, bScaleWhiteSDR)
 	SHADER_PARAMETER_SRV(Texture2D<float>, ACESReachTable)
 	SHADER_PARAMETER_SRV(Texture2D<float>, ACESGamutTable)
 	SHADER_PARAMETER_SRV(Texture2D<float>, ACESGammaTable)
+	SHADER_PARAMETER_SRV(Texture2D<float>, ACESReachTableSDR)
+	SHADER_PARAMETER_SRV(Texture2D<float>, ACESGamutTableSDR)
+	SHADER_PARAMETER_SRV(Texture2D<float>, ACESGammaTableSDR)
 END_SHADER_PARAMETER_STRUCT()
-
 
 BEGIN_SHADER_PARAMETER_STRUCT(FCombineLUTParameters, )
 	SHADER_PARAMETER_TEXTURE_ARRAY(Texture2D, Textures, [GMaxLUTBlendCount])
 	SHADER_PARAMETER_SAMPLER_ARRAY(SamplerState, Samplers, [GMaxLUTBlendCount])
 	SHADER_PARAMETER_SCALAR_ARRAY(float, LUTWeights, [GMaxLUTBlendCount])
 	SHADER_PARAMETER_STRUCT_REF(FWorkingColorSpaceShaderParameters, WorkingColorSpace)
-	SHADER_PARAMETER_STRUCT_INCLUDE(FACESTonemapShaderParameters, ACESTonemapParameters)
+	SHADER_PARAMETER(FVector3f, LimitingRgbToXYZ0)
+	SHADER_PARAMETER(FVector3f, LimitingRgbToXYZ1)
+	SHADER_PARAMETER(FVector3f, LimitingRgbToXYZ2)
+	SHADER_PARAMETER(FVector3f, LimitingXYZToRgb0)
+	SHADER_PARAMETER(FVector3f, LimitingXYZToRgb1)
+	SHADER_PARAMETER(FVector3f, LimitingXYZToRgb2)
 	SHADER_PARAMETER(FVector4f, OverlayColor)
 	SHADER_PARAMETER(FVector3f, ColorScale)
 	SHADER_PARAMETER(FVector4f, ColorSaturation)
@@ -149,7 +246,9 @@ BEGIN_SHADER_PARAMETER_STRUCT(FCombineLUTParameters, )
 	SHADER_PARAMETER(FVector4f, ColorGammaHighlights)
 	SHADER_PARAMETER(FVector4f, ColorGainHighlights)
 	SHADER_PARAMETER(FVector4f, ColorOffsetHighlights)
+	SHADER_PARAMETER(float, LUTInvMax)
 	SHADER_PARAMETER(float, LUTSize)
+	SHADER_PARAMETER(float, InnerLUTSize)
 	SHADER_PARAMETER(float, WhiteTemp)
 	SHADER_PARAMETER(float, WhiteTint)
 	SHADER_PARAMETER(float, ColorCorrectionShadowsMax)
@@ -158,14 +257,28 @@ BEGIN_SHADER_PARAMETER_STRUCT(FCombineLUTParameters, )
 	SHADER_PARAMETER(float, BlueCorrection)
 	SHADER_PARAMETER(float, ExpandGamut)
 	SHADER_PARAMETER(float, ToneCurveAmount)
+	SHADER_PARAMETER(uint32, TonemappingSDRInvEOTF)
 	SHADER_PARAMETER(float, FilmSlope)
 	SHADER_PARAMETER(float, FilmToe)
 	SHADER_PARAMETER(float, FilmShoulder)
 	SHADER_PARAMETER(float, FilmBlackClip)
 	SHADER_PARAMETER(float, FilmWhiteClip)
-	SHADER_PARAMETER(uint32, bUseMobileTonemapper)
 	SHADER_PARAMETER(uint32, bIsTemperatureWhiteBalance)
 	SHADER_PARAMETER_STRUCT_INCLUDE(FColorRemapParameters, ColorRemap)
+	SHADER_PARAMETER_STRUCT_INCLUDE(FTonemapperOutputDeviceParameters, OutputDevice)
+END_SHADER_PARAMETER_STRUCT()
+
+BEGIN_SHADER_PARAMETER_STRUCT(FInnerLUTParameters, )
+	SHADER_PARAMETER_STRUCT_REF(FWorkingColorSpaceShaderParameters, WorkingColorSpace)
+	SHADER_PARAMETER_STRUCT_INCLUDE(FACESTonemapShaderParameters, ACESTonemapParameters)
+	SHADER_PARAMETER(FVector3f, LimitingRgbToXYZ0)
+	SHADER_PARAMETER(FVector3f, LimitingRgbToXYZ1)
+	SHADER_PARAMETER(FVector3f, LimitingRgbToXYZ2)
+	SHADER_PARAMETER(FVector3f, LimitingXYZToRgb0)
+	SHADER_PARAMETER(FVector3f, LimitingXYZToRgb1)
+	SHADER_PARAMETER(FVector3f, LimitingXYZToRgb2)
+	SHADER_PARAMETER(float, TotalSceneColorMultiplier)
+	SHADER_PARAMETER(uint32, TonemappingMethod)
 	SHADER_PARAMETER_STRUCT_INCLUDE(FTonemapperOutputDeviceParameters, OutputDevice)
 END_SHADER_PARAMETER_STRUCT()
 
@@ -176,21 +289,75 @@ if(DestParameters != (ParamValue)) \
 	bOutHasChanged = true; \
 }
 
+uint32 DoesGamutWhitePointMatch(uint32 OutputGamut, const UE::Color::FColorSpace& ColorSpace)
+{
+	static_assert((uint32)EDisplayColorGamut::MAX == 5u, "Update logic if new values are added.");
+
+	bool bMatch = false;
+
+	// Seeing values from DXGI that look like (X / 1024), so tolerate 50% more than that.
+	constexpr double Tolerance = 0x3p-11;
+
+	switch (static_cast<EDisplayColorGamut>(OutputGamut))
+	{
+	case EDisplayColorGamut::sRGB_D65:
+	case EDisplayColorGamut::DCIP3_D65:
+	case EDisplayColorGamut::Rec2020_D65:
+		bMatch = ColorSpace.GetWhiteChromaticity().Equals(FVector2d(.3127, .329), Tolerance);
+		break;
+	case EDisplayColorGamut::ACES_D60:
+	case EDisplayColorGamut::ACEScg_D60:
+		bMatch = ColorSpace.GetWhiteChromaticity().Equals(FVector2d(.32168, .33767), Tolerance);
+		break;
+	default:
+		checkNoEntry();
+	}
+
+	return bMatch;
+}
+
+ETonemappingMethod GetTonemappingMethod(const FPostProcessSettings& Settings)
+{
+	const int32 TonemappingMethodOverride = CVarLUTTonemappingMethod.GetValueOnRenderThread();
+	return (TonemappingMethodOverride >= 0) ?
+		static_cast<ETonemappingMethod>(TonemappingMethodOverride) :
+		Settings.TonemappingMethod;
+}
+
+float GetTonemappingMax(const FTonemapperOutputDeviceParameters& Parameters, ETonemappingMethod TonemappingMethod)
+{
+	float LUTMax = 1.f;
+	if (TonemappingMethod == ETonemappingMethod::Filmic)
+	{
+		switch (static_cast<EDisplayOutputFormat>(Parameters.OutputDevice))
+		{
+		case EDisplayOutputFormat::SDR_sRGB:
+		case EDisplayOutputFormat::SDR_Rec709:
+		case EDisplayOutputFormat::HDR_LinearWithToneCurve:
+				LUTMax =  1.05f;
+		}
+	}
+	return LUTMax;
+}
+
 struct FCachedLUTSettings
 {
 	uint32 UniqueID = 0;
 	EShaderPlatform ShaderPlatform = GMaxRHIShaderPlatform;
+	ETonemappingMethod TonemappingMethod{};
 	FCombineLUTParameters Parameters;
 	FWorkingColorSpaceShaderParameters WorkingColorSpaceShaderParameters;
-	bool bUseCompute = false;
+	int32 AcesVersion = 0;
 
-	bool UpdateCachedValues(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FTexture* const* Textures, const float* Weights, uint32 BlendCount, bool bInUseCompute)
+	bool UpdateCachedValues(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FPostProcessSettings& Settings, const FTexture* const* Textures, const float* Weights, uint32 BlendCount)
 	{
 		bool bHasChanged = false;
-		GetCombineLUTParameters(GraphBuilder, View, Textures, Weights, BlendCount, bHasChanged);
+		UPDATE_CACHE_SETTINGS(TonemappingMethod, GetTonemappingMethod(Settings), bHasChanged);
+		GetCombineLUTParameters(GraphBuilder, View, Settings, Textures, Weights, BlendCount, bHasChanged);
 		UPDATE_CACHE_SETTINGS(UniqueID, View.State ? View.State->GetViewKey() : 0, bHasChanged);
 		UPDATE_CACHE_SETTINGS(ShaderPlatform, View.GetShaderPlatform(), bHasChanged);
-		UPDATE_CACHE_SETTINGS(bUseCompute, bInUseCompute, bHasChanged);
+		static const auto CVarAcesVersion = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.HDR.Aces.Version"));
+		UPDATE_CACHE_SETTINGS(AcesVersion, CVarAcesVersion->GetValueOnRenderThread(), bHasChanged);
 
 		const FWorkingColorSpaceShaderParameters* InWorkingColorSpaceShaderParameters = reinterpret_cast<const FWorkingColorSpaceShaderParameters*>(GDefaultWorkingColorSpaceUniformBuffer.GetContents());
 		if (InWorkingColorSpaceShaderParameters)
@@ -209,6 +376,7 @@ struct FCachedLUTSettings
 	void GetCombineLUTParameters(
 		FRDGBuilder& GraphBuilder,
 		const FViewInfo& View,
+		const FPostProcessSettings& Settings,
 		const FTexture* const* Textures,
 		const float* Weights,
 		uint32 BlendCount,
@@ -216,12 +384,6 @@ struct FCachedLUTSettings
 	{
 		check(Textures);
 		check(Weights);
-
-		const FSceneViewFamily& ViewFamily = *(View.Family);
-		const FPostProcessSettings& Settings = (
-			ViewFamily.EngineShowFlags.ColorGrading && CVarColorGrading.GetValueOnRenderThread() != 0)
-			? View.FinalPostProcessSettings
-			: FPostProcessSettings::GetDefault();
 
 		for (uint32 BlendIndex = 0; BlendIndex < BlendCount; ++BlendIndex)
 		{
@@ -240,23 +402,13 @@ struct FCachedLUTSettings
 
 		Parameters.WorkingColorSpace = GDefaultWorkingColorSpaceUniformBuffer.GetUniformBufferRef();
 
-		FACESTonemapParams TonemapperParams;
-		GetACESTonemapParameters(TonemapperParams);
-		UPDATE_CACHE_SETTINGS(Parameters.ACESTonemapParameters.ACESMinMaxData, TonemapperParams.ACESMinMaxData, bHasChanged);
-		UPDATE_CACHE_SETTINGS(Parameters.ACESTonemapParameters.ACESMidData, TonemapperParams.ACESMidData, bHasChanged);
-		UPDATE_CACHE_SETTINGS(Parameters.ACESTonemapParameters.ACESCoefsLow_0, TonemapperParams.ACESCoefsLow_0, bHasChanged);
-		UPDATE_CACHE_SETTINGS(Parameters.ACESTonemapParameters.ACESCoefsHigh_0, TonemapperParams.ACESCoefsHigh_0, bHasChanged);
-		UPDATE_CACHE_SETTINGS(Parameters.ACESTonemapParameters.ACESCoefsLow_4, TonemapperParams.ACESCoefsLow_4, bHasChanged);
-		UPDATE_CACHE_SETTINGS(Parameters.ACESTonemapParameters.ACESCoefsHigh_4, TonemapperParams.ACESCoefsHigh_4, bHasChanged);
-		UPDATE_CACHE_SETTINGS(Parameters.ACESTonemapParameters.ACESSceneColorMultiplier, TonemapperParams.ACESSceneColorMultiplier, bHasChanged);
-		UPDATE_CACHE_SETTINGS(Parameters.ACESTonemapParameters.ACESGamutCompression, TonemapperParams.ACESGamutCompression, bHasChanged);
-		UE::Color::ACES::GetTransformResources(
-			GraphBuilder,
-			HDRGetDisplayMaximumLuminance(),
-			Parameters.ACESTonemapParameters.ACESReachTable,
-			Parameters.ACESTonemapParameters.ACESGamutTable,
-			Parameters.ACESTonemapParameters.ACESGammaTable
-		);
+		const FSceneViewFamily& ViewFamily = *(View.Family);
+		FTonemapperOutputDeviceParameters TonemapperOutputDeviceParameters = GetTonemapperOutputDeviceParameters(ViewFamily);
+		UPDATE_CACHE_SETTINGS(Parameters.OutputDevice.InverseGamma, TonemapperOutputDeviceParameters.InverseGamma, bHasChanged);
+		UPDATE_CACHE_SETTINGS(Parameters.OutputDevice.OutputDevice, TonemapperOutputDeviceParameters.OutputDevice, bHasChanged);
+		UPDATE_CACHE_SETTINGS(Parameters.OutputDevice.OutputGamut, TonemapperOutputDeviceParameters.OutputGamut, bHasChanged);
+		UPDATE_CACHE_SETTINGS(Parameters.OutputDevice.OutputMaxLuminance, TonemapperOutputDeviceParameters.OutputMaxLuminance, bHasChanged);
+		UPDATE_CACHE_SETTINGS(Parameters.OutputDevice.LUTShaper, TonemapperOutputDeviceParameters.LUTShaper, bHasChanged);
 
 		UPDATE_CACHE_SETTINGS(Parameters.ColorScale, FVector3f(View.ColorScale), bHasChanged);
 		UPDATE_CACHE_SETTINGS(Parameters.OverlayColor, FVector4f(View.OverlayColor), bHasChanged);
@@ -264,7 +416,9 @@ struct FCachedLUTSettings
 
 		// White balance
 		UPDATE_CACHE_SETTINGS(Parameters.bIsTemperatureWhiteBalance, uint32(Settings.TemperatureType == ETemperatureMethod::TEMP_WhiteBalance), bHasChanged);
+		UPDATE_CACHE_SETTINGS(Parameters.LUTInvMax, 1.f / GetTonemappingMax(TonemapperOutputDeviceParameters, TonemappingMethod), bHasChanged);
 		UPDATE_CACHE_SETTINGS(Parameters.LUTSize, (float)CVarLUTSize->GetInt(), bHasChanged);
+		UPDATE_CACHE_SETTINGS(Parameters.InnerLUTSize, (float)CVarLUTInnerSize->GetInt(), bHasChanged);
 		UPDATE_CACHE_SETTINGS(Parameters.WhiteTemp, Settings.WhiteTemp, bHasChanged);
 		UPDATE_CACHE_SETTINGS(Parameters.WhiteTint, Settings.WhiteTint, bHasChanged);
 
@@ -301,96 +455,181 @@ struct FCachedLUTSettings
 		UPDATE_CACHE_SETTINGS(Parameters.ExpandGamut, Settings.ExpandGamut, bHasChanged);
 		UPDATE_CACHE_SETTINGS(Parameters.ToneCurveAmount, Settings.ToneCurveAmount, bHasChanged);
 
+		const int32 TonemappingSDRInvEOTFOverride = CVarLUTTonemappingSDRInvEOTF.GetValueOnRenderThread();
+		const uint32 TonemappingSDRInvEOTF = (TonemappingSDRInvEOTFOverride >= 0) ?
+			static_cast<uint32>(TonemappingSDRInvEOTFOverride) :
+			static_cast<uint32>(Settings.TonemappingMethod == ETonemappingMethod::StandardACES);
+		UPDATE_CACHE_SETTINGS(Parameters.TonemappingSDRInvEOTF, TonemappingSDRInvEOTF, bHasChanged);
+
 		UPDATE_CACHE_SETTINGS(Parameters.FilmSlope, Settings.FilmSlope, bHasChanged);
 		UPDATE_CACHE_SETTINGS(Parameters.FilmToe, Settings.FilmToe, bHasChanged);
 		UPDATE_CACHE_SETTINGS(Parameters.FilmShoulder, Settings.FilmShoulder, bHasChanged);
 		UPDATE_CACHE_SETTINGS(Parameters.FilmBlackClip, Settings.FilmBlackClip, bHasChanged);
 		UPDATE_CACHE_SETTINGS(Parameters.FilmWhiteClip, Settings.FilmWhiteClip, bHasChanged);
-
-		FTonemapperOutputDeviceParameters TonemapperOutputDeviceParameters = GetTonemapperOutputDeviceParameters(ViewFamily);
-		UPDATE_CACHE_SETTINGS(Parameters.OutputDevice.InverseGamma, TonemapperOutputDeviceParameters.InverseGamma, bHasChanged);
-		UPDATE_CACHE_SETTINGS(Parameters.OutputDevice.OutputDevice, TonemapperOutputDeviceParameters.OutputDevice, bHasChanged);
-		UPDATE_CACHE_SETTINGS(Parameters.OutputDevice.OutputGamut, TonemapperOutputDeviceParameters.OutputGamut, bHasChanged);
-		UPDATE_CACHE_SETTINGS(Parameters.OutputDevice.OutputMaxLuminance, TonemapperOutputDeviceParameters.OutputMaxLuminance, bHasChanged);
 	}
 };
 
-class FLUTBlenderShader : public FGlobalShader
+class FLUTBlenderCS : public FGlobalShader
 {
 public:
+	static constexpr int32 GroupSize = 4;
+
 	class FBlendCount : SHADER_PERMUTATION_RANGE_INT("BLENDCOUNT", 1, 5);
 	class FOutputDeviceSRGB : SHADER_PERMUTATION_BOOL("OUTPUT_DEVICE_SRGB");
-	class FUseACES2 : SHADER_PERMUTATION_BOOL("USE_ACES_2");
-	using FPermutationDomain = TShaderPermutationDomain<FBlendCount, FOutputDeviceSRGB, FUseACES2>;
+	class FTonemappingMethod : SHADER_PERMUTATION_ENUM_CLASS("TONEMAPPING_METHOD", ETonemappingMethod);
+	using FPermutationDomain = TShaderPermutationDomain<FBlendCount, FOutputDeviceSRGB, FTonemappingMethod>;
 
-	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	DECLARE_GLOBAL_SHADER(FLUTBlenderCS);
+	SHADER_USE_PARAMETER_STRUCT(FLUTBlenderCS, FGlobalShader);
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_STRUCT_INCLUDE(FCombineLUTParameters, CombineLUT)
+		SHADER_PARAMETER(float, InvLUTSizeMinusOne)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture3D<float4>, RWOutputTexture)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture3D, InnerLUT)
+		SHADER_PARAMETER_SAMPLER(SamplerState, InnerLUTSampler)
+	END_SHADER_PARAMETER_STRUCT()
+
+	static EShaderPermutationPrecacheRequest ShouldPrecachePermutation(const FShaderPermutationParameters& Parameters)
 	{
-		return true;
+		return EShaderPermutationPrecacheRequest::NotPrecached;
 	}
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
 		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
 
-		const int32 UseVolumeLUT = PipelineVolumeTextureLUTSupportGuaranteedAtRuntime(Parameters.Platform) ? 1 : 0;
-		OutEnvironment.SetDefine(TEXT("USE_VOLUME_LUT"), UseVolumeLUT);
-	}
-
-	FLUTBlenderShader() = default;
-	FLUTBlenderShader(const CompiledShaderInitializerType& Initializer)
-		: FGlobalShader(Initializer)
-	{}
-};
-
-class FLUTBlenderPS : public FLUTBlenderShader
-{
-public:
-	DECLARE_GLOBAL_SHADER(FLUTBlenderPS);
-	SHADER_USE_PARAMETER_STRUCT(FLUTBlenderPS, FLUTBlenderShader);
-
-	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
-		SHADER_PARAMETER_STRUCT_INCLUDE(FCombineLUTParameters, CombineLUT)
-		RENDER_TARGET_BINDING_SLOTS()
-	END_SHADER_PARAMETER_STRUCT()
-
-	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
-	{
-		return true;
-	}
-};
-
-IMPLEMENT_GLOBAL_SHADER(FLUTBlenderPS, "/Engine/Private/PostProcessCombineLUTs.usf", "MainPS", SF_Pixel);
-
-class FLUTBlenderCS : public FLUTBlenderShader
-{
-public:
-	static constexpr int32 GroupSize2D = 8;
-	static constexpr int32 GroupSize3D = 4;
-
-	DECLARE_GLOBAL_SHADER(FLUTBlenderCS);
-	SHADER_USE_PARAMETER_STRUCT(FLUTBlenderCS, FLUTBlenderShader);
-
-	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
-		SHADER_PARAMETER_STRUCT_INCLUDE(FCombineLUTParameters, CombineLUT)
-		SHADER_PARAMETER(FVector2f, OutputExtentInverse)
-		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, RWOutputTexture)
-	END_SHADER_PARAMETER_STRUCT()
-
-	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
-	{
-		return IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM5);
-	}
-
-	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
-	{
-		FLUTBlenderShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
-
-		const int32 GroupSize = PipelineVolumeTextureLUTSupportGuaranteedAtRuntime(Parameters.Platform) ? GroupSize3D : GroupSize2D;
 		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE"), GroupSize);
 	}
 };
 
 IMPLEMENT_GLOBAL_SHADER(FLUTBlenderCS, "/Engine/Private/PostProcessCombineLUTs.usf", "MainCS", SF_Compute);
+
+class FLUTInnerCS : public FGlobalShader
+{
+public:
+	static const int32 GroupSize = 4;
+
+	class FOutputDeviceSRGB : SHADER_PERMUTATION_BOOL("OUTPUT_DEVICE_SRGB");
+	class FUseACES2 : SHADER_PERMUTATION_BOOL("USE_ACES_2");
+	using FPermutationDomain = TShaderPermutationDomain<FOutputDeviceSRGB, FUseACES2>;
+
+	DECLARE_GLOBAL_SHADER(FLUTInnerCS);
+	SHADER_USE_PARAMETER_STRUCT(FLUTInnerCS, FGlobalShader);
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_STRUCT_INCLUDE(FInnerLUTParameters, InnerLUT)
+		SHADER_PARAMETER(float, InvLUTSizeMinusOne)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture3D<float4>, RWOutputTexture)
+	END_SHADER_PARAMETER_STRUCT()
+
+	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+	{
+		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+
+		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE"), GroupSize);
+	}
+};
+
+IMPLEMENT_GLOBAL_SHADER(FLUTInnerCS, "/Engine/Private/PostProcessCombineLUTsInner.usf", "MainCS", SF_Compute);
+
+struct FCachedInnerLUTSettings
+{
+	uint32 UniqueID = 0;
+	EShaderPlatform ShaderPlatform = GMaxRHIShaderPlatform;
+	FInnerLUTParameters Parameters;
+	FWorkingColorSpaceShaderParameters WorkingColorSpaceShaderParameters;
+	bool bUseCompute = false;
+	int32 AcesVersion = 0;
+	int32 InnerLUTSize = 0;
+
+	bool UpdateCachedValues(FRDGBuilder& GraphBuilder, const FViewInfo& View, int32 InInnerLUTSize, const FTexture* const* Textures, const float* Weights, uint32 BlendCount)
+	{
+		bool bHasChanged = false;
+		GetInnerLUTParameters(GraphBuilder, View, bHasChanged);
+		UPDATE_CACHE_SETTINGS(UniqueID, View.State ? View.State->GetViewKey() : 0, bHasChanged);
+		UPDATE_CACHE_SETTINGS(ShaderPlatform, View.GetShaderPlatform(), bHasChanged);
+		UPDATE_CACHE_SETTINGS(bUseCompute, View.bUseComputePasses, bHasChanged);
+		static const auto CVarAcesVersion = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.HDR.Aces.Version"));
+		UPDATE_CACHE_SETTINGS(AcesVersion, CVarAcesVersion->GetValueOnRenderThread(), bHasChanged);
+		UPDATE_CACHE_SETTINGS(InnerLUTSize, InInnerLUTSize, bHasChanged);
+
+		const FWorkingColorSpaceShaderParameters* InWorkingColorSpaceShaderParameters = reinterpret_cast<const FWorkingColorSpaceShaderParameters*>(GDefaultWorkingColorSpaceUniformBuffer.GetContents());
+		if (InWorkingColorSpaceShaderParameters)
+		{
+			UPDATE_CACHE_SETTINGS(WorkingColorSpaceShaderParameters.ToXYZ, InWorkingColorSpaceShaderParameters->ToXYZ, bHasChanged);
+			UPDATE_CACHE_SETTINGS(WorkingColorSpaceShaderParameters.FromXYZ, InWorkingColorSpaceShaderParameters->FromXYZ, bHasChanged);
+			UPDATE_CACHE_SETTINGS(WorkingColorSpaceShaderParameters.ToAP1, InWorkingColorSpaceShaderParameters->ToAP1, bHasChanged);
+			UPDATE_CACHE_SETTINGS(WorkingColorSpaceShaderParameters.FromAP1, InWorkingColorSpaceShaderParameters->FromAP1, bHasChanged);
+			UPDATE_CACHE_SETTINGS(WorkingColorSpaceShaderParameters.ToAP0, InWorkingColorSpaceShaderParameters->ToAP0, bHasChanged);
+			UPDATE_CACHE_SETTINGS(WorkingColorSpaceShaderParameters.bIsSRGB, InWorkingColorSpaceShaderParameters->bIsSRGB, bHasChanged);
+		}
+
+		return bHasChanged;
+	}
+	
+	void GetInnerLUTParameters(
+		FRDGBuilder& GraphBuilder,
+		const FViewInfo& View,
+		bool& bHasChanged)
+	{
+		const FSceneViewFamily& ViewFamily = *(View.Family);
+		const FPostProcessSettings& Settings = (
+			ViewFamily.EngineShowFlags.ColorGrading && CVarColorGrading.GetValueOnRenderThread() != 0)
+			? View.FinalPostProcessSettings
+			: FPostProcessSettings::GetDefault();
+
+		Parameters.WorkingColorSpace = GDefaultWorkingColorSpaceUniformBuffer.GetUniformBufferRef();
+
+		FTonemapperOutputDeviceParameters TonemapperOutputDeviceParameters = GetTonemapperOutputDeviceParameters(ViewFamily);
+		UPDATE_CACHE_SETTINGS(Parameters.OutputDevice.InverseGamma, TonemapperOutputDeviceParameters.InverseGamma, bHasChanged);
+		UPDATE_CACHE_SETTINGS(Parameters.OutputDevice.OutputDevice, TonemapperOutputDeviceParameters.OutputDevice, bHasChanged);
+		UPDATE_CACHE_SETTINGS(Parameters.OutputDevice.OutputGamut, TonemapperOutputDeviceParameters.OutputGamut, bHasChanged);
+		UPDATE_CACHE_SETTINGS(Parameters.OutputDevice.OutputMaxLuminance, TonemapperOutputDeviceParameters.OutputMaxLuminance, bHasChanged);
+
+		const UE::Color::FColorSpace& LimitingColorSpace = ViewFamily.RenderTarget->GetLimitingColorSpace();
+		const FMatrix44d& LimitingRgbToXYZ = LimitingColorSpace.GetRgbToXYZ();
+		UPDATE_CACHE_SETTINGS(Parameters.LimitingRgbToXYZ0, FVector3f(LimitingRgbToXYZ.GetColumn(0)), bHasChanged);
+		UPDATE_CACHE_SETTINGS(Parameters.LimitingRgbToXYZ1, FVector3f(LimitingRgbToXYZ.GetColumn(1)), bHasChanged);
+		UPDATE_CACHE_SETTINGS(Parameters.LimitingRgbToXYZ2, FVector3f(LimitingRgbToXYZ.GetColumn(2)), bHasChanged);
+		const FMatrix44d& LimitingXYZToRgb = LimitingColorSpace.GetXYZToRgb();
+		UPDATE_CACHE_SETTINGS(Parameters.LimitingXYZToRgb0, FVector3f(LimitingXYZToRgb.GetColumn(0)), bHasChanged);
+		UPDATE_CACHE_SETTINGS(Parameters.LimitingXYZToRgb1, FVector3f(LimitingXYZToRgb.GetColumn(1)), bHasChanged);
+		UPDATE_CACHE_SETTINGS(Parameters.LimitingXYZToRgb2, FVector3f(LimitingXYZToRgb.GetColumn(2)), bHasChanged);
+
+		FACESTonemapParams TonemapperParams;
+		GetACESTonemapParameters(TonemapperParams);
+		UPDATE_CACHE_SETTINGS(Parameters.ACESTonemapParameters.ACESMinMaxData, TonemapperParams.ACESMinMaxData, bHasChanged);
+		UPDATE_CACHE_SETTINGS(Parameters.ACESTonemapParameters.ACESMidData, TonemapperParams.ACESMidData, bHasChanged);
+		UPDATE_CACHE_SETTINGS(Parameters.ACESTonemapParameters.ACESCoefsLow_0, TonemapperParams.ACESCoefsLow_0, bHasChanged);
+		UPDATE_CACHE_SETTINGS(Parameters.ACESTonemapParameters.ACESCoefsHigh_0, TonemapperParams.ACESCoefsHigh_0, bHasChanged);
+		UPDATE_CACHE_SETTINGS(Parameters.ACESTonemapParameters.ACESCoefsLow_4, TonemapperParams.ACESCoefsLow_4, bHasChanged);
+		UPDATE_CACHE_SETTINGS(Parameters.ACESTonemapParameters.ACESCoefsHigh_4, TonemapperParams.ACESCoefsHigh_4, bHasChanged);
+		UPDATE_CACHE_SETTINGS(Parameters.ACESTonemapParameters.ACESSceneColorMultiplier, TonemapperParams.ACESSceneColorMultiplier, bHasChanged);
+		UPDATE_CACHE_SETTINGS(Parameters.ACESTonemapParameters.ACESGamutCompression, TonemapperParams.ACESGamutCompression, bHasChanged);
+		UPDATE_CACHE_SETTINGS(Parameters.ACESTonemapParameters.bScaleWhite, !DoesGamutWhitePointMatch(TonemapperOutputDeviceParameters.OutputGamut, LimitingColorSpace), bHasChanged);
+		UPDATE_CACHE_SETTINGS(Parameters.ACESTonemapParameters.bScaleWhiteSDR, !DoesGamutWhitePointMatch(TonemapperOutputDeviceParameters.OutputGamut, UE::Color::FColorSpace::GetWorking()), bHasChanged);
+		UE::Color::ACES::GetTransformResources(
+			GraphBuilder,
+			TonemapperOutputDeviceParameters.OutputMaxLuminance,
+			LimitingColorSpace,
+			Parameters.ACESTonemapParameters.ACESReachTable,
+			Parameters.ACESTonemapParameters.ACESGamutTable,
+			Parameters.ACESTonemapParameters.ACESGammaTable
+		);
+		UE::Color::ACES::GetTransformResourcesSDR(
+			GraphBuilder,
+			Parameters.ACESTonemapParameters.ACESReachTableSDR,
+			Parameters.ACESTonemapParameters.ACESGamutTableSDR,
+			Parameters.ACESTonemapParameters.ACESGammaTableSDR
+		);
+
+		const float HDRPaperWhiteRatio = ViewFamily.RenderTarget->GetHDRPaperWhiteInNits() / 203.f;
+		UPDATE_CACHE_SETTINGS(Parameters.TotalSceneColorMultiplier, HDRPaperWhiteRatio * TonemapperParams.ACESSceneColorMultiplier, bHasChanged);
+
+		UPDATE_CACHE_SETTINGS(Parameters.TonemappingMethod, static_cast<uint32>(GetTonemappingMethod(Settings)), bHasChanged);
+	}
+};
 
 uint32 GenerateFinalTable(const FFinalPostProcessSettings& Settings, const FTexture* OutTextures[], float OutWeights[], uint32 MaxCount)
 {
@@ -494,6 +733,7 @@ uint32 GenerateFinalTable(const FFinalPostProcessSettings& Settings, const FText
 FRDGTextureRef AddCombineLUTPass(FRDGBuilder& GraphBuilder, const FViewInfo& View)
 {
 	static FCachedLUTSettings CachedLUTSettings;
+	static FCachedInnerLUTSettings CachedInnerLUTSettings;
 
 	const FSceneViewFamily& ViewFamily = *(View.Family);
 	const FTexture* LocalTextures[GMaxLUTBlendCount];
@@ -509,9 +749,6 @@ FRDGTextureRef AddCombineLUTPass(FRDGBuilder& GraphBuilder, const FViewInfo& Vie
 		LocalCount = GenerateFinalTable(View.FinalPostProcessSettings, LocalTextures, LocalWeights, GMaxLUTBlendCount);
 	}
 
-	const bool bUseVolumeTextureLUT = PipelineVolumeTextureLUTSupportGuaranteedAtRuntime(View.GetShaderPlatform());
-	const bool bUseComputePass = bUseVolumeTextureLUT || View.bUseComputePasses;
-
 	const EDisplayOutputFormat OutputDevice = ViewFamily.RenderTarget->GetDisplayOutputFormat();
 	// Note: We also enforce floats with HDR ScRGB (editor only) to preserve negative values.
 	const bool bUseFloatOutput = ViewFamily.SceneCaptureSource == SCS_FinalColorHDR ||
@@ -522,12 +759,19 @@ FRDGTextureRef AddCombineLUTPass(FRDGBuilder& GraphBuilder, const FViewInfo& Vie
 	// Attempt to register the persistent view LUT texture.
 	const int32 LUTSize = CVarLUTSize->GetInt();
 	FRDGTextureRef OutputTexture = TryRegisterExternalTexture(GraphBuilder,
-		View.GetTonemappingLUT(GraphBuilder.RHICmdList, LUTSize, bUseVolumeTextureLUT, bUseComputePass, bUseFloatOutput));
+		View.GetTonemappingLUT(GraphBuilder.RHICmdList, LUTSize, bUseFloatOutput));
 
 	View.SetValidTonemappingLUT();
 
-	const bool bHasChanged = CachedLUTSettings.UpdateCachedValues(GraphBuilder, View, LocalTextures, LocalWeights, LocalCount, bUseComputePass);
-	if (!bHasChanged && OutputTexture && CVarLUTUpdateEveryFrame.GetValueOnRenderThread() == 0)
+	const FPostProcessSettings& Settings = (
+		ViewFamily.EngineShowFlags.ColorGrading && CVarColorGrading.GetValueOnRenderThread() != 0)
+		? View.FinalPostProcessSettings
+		: FPostProcessSettings::GetDefault();
+
+	const int32 InnerLUTSize = CVarLUTInnerSize->GetInt();
+	const bool bHasInnerChanged = CachedInnerLUTSettings.UpdateCachedValues(GraphBuilder, View, InnerLUTSize, LocalTextures, LocalWeights, LocalCount);
+	const bool bHasChanged = CachedLUTSettings.UpdateCachedValues(GraphBuilder, View, Settings, LocalTextures, LocalWeights, LocalCount);
+	if (!bHasInnerChanged && !bHasChanged && OutputTexture && CVarLUTUpdateEveryFrame.GetValueOnRenderThread() == 0)
 	{
 		return OutputTexture;
 	}
@@ -536,111 +780,85 @@ FRDGTextureRef AddCombineLUTPass(FRDGBuilder& GraphBuilder, const FViewInfo& Vie
 	if (!OutputTexture)
 	{
 		OutputTexture = GraphBuilder.CreateTexture(
-			Translate(FSceneViewState::CreateLUTRenderTarget(LUTSize, bUseVolumeTextureLUT, bUseComputePass, bUseFloatOutput)),
-			TEXT("CombineLUT"));
+			Translate(FSceneViewState::CreateLUTRenderTarget(LUTSize, bUseFloatOutput, TEXT("CombineLUTs"))),
+			TEXT("CombineLUTs"));
 	}
 
 	check(OutputTexture);
 
-	// For a 3D texture, the viewport defaults to 32x32 (per slice); for a 2D texture, it's unwrapped to 1024x32.
-	const FIntPoint OutputViewSize(bUseVolumeTextureLUT ? LUTSize : LUTSize * LUTSize, LUTSize);
+	const bool bOutputDeviceSRGB = (CachedLUTSettings.Parameters.OutputDevice.OutputDevice == (uint32)EDisplayOutputFormat::SDR_sRGB);
+	FRDGTextureRef InnerTexture;
 
-	FLUTBlenderShader::FPermutationDomain PermutationVector;
-	PermutationVector.Set<FLUTBlenderShader::FBlendCount>(LocalCount);
-
-	static const auto CVarAcesVersion = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.HDR.Aces.Version"));
-	PermutationVector.Set<FLUTBlenderShader::FUseACES2>(CVarAcesVersion->GetValueOnRenderThread() > 1);
-
-	if (bUseComputePass)
+	const ETonemappingMethod TonemappingMethod = static_cast<ETonemappingMethod>(CachedInnerLUTSettings.Parameters.TonemappingMethod);
+	const bool bNeedsInnerTonemappingLUT =
+		(TonemappingMethod == ETonemappingMethod::StandardACES) ||
+		((TonemappingMethod == ETonemappingMethod::Filmic) && CachedInnerLUTSettings.Parameters.OutputDevice.OutputMaxLuminance > 100.f);
+	if (bNeedsInnerTonemappingLUT)
 	{
-		FLUTBlenderCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FLUTBlenderCS::FParameters>();
-		PassParameters->CombineLUT = CachedLUTSettings.Parameters;
-		PassParameters->OutputExtentInverse = FVector2f(1.0f, 1.0f) / FVector2f(OutputViewSize);
-		PassParameters->RWOutputTexture = GraphBuilder.CreateUAV(OutputTexture);
+		InnerTexture = TryRegisterExternalTexture(GraphBuilder,
+			View.GetInnerTonemappingLUT(GraphBuilder.RHICmdList, InnerLUTSize, bUseFloatOutput));
 
-		const bool bOutputDeviceSRGB = (PassParameters->CombineLUT.OutputDevice.OutputDevice == (uint32)EDisplayOutputFormat::SDR_sRGB);
+		if (bHasInnerChanged || !InnerTexture || CVarLUTInnerUpdateEveryFrame.GetValueOnRenderThread())
+		{
+			// View doesn't support a persistent LUT, so create a temporary one.
+			if (!InnerTexture)
+			{
+				InnerTexture = GraphBuilder.CreateTexture(
+					Translate(FSceneViewState::CreateLUTRenderTarget(InnerLUTSize, bUseFloatOutput, TEXT("CombineLUTs_Inner"))),
+					TEXT("CombineLUTs_Inner"));
+			}
 
-		PermutationVector.Set<FLUTBlenderShader::FOutputDeviceSRGB>(bOutputDeviceSRGB);
-		TShaderMapRef<FLUTBlenderCS> ComputeShader(View.ShaderMap, PermutationVector);
+			check(InnerTexture);
 
-		const int32 GroupSize = bUseVolumeTextureLUT ? FLUTBlenderCS::GroupSize3D : FLUTBlenderCS::GroupSize2D;
-		const uint32 GroupSizeXY = FMath::DivideAndRoundUp(OutputViewSize.X, GroupSize);
-		const uint32 GroupSizeZ = bUseVolumeTextureLUT ? GroupSizeXY : 1;
+			FLUTInnerCS::FPermutationDomain PermutationVector;
+			PermutationVector.Set<FLUTInnerCS::FUseACES2>(CachedInnerLUTSettings.AcesVersion > 1);
 
-		FComputeShaderUtils::AddPass(
-			GraphBuilder,
-			RDG_EVENT_NAME("CombineLUTs %d (CS)", LUTSize),
-			ComputeShader,
-			PassParameters,
-			FIntVector(GroupSizeXY, GroupSizeXY, GroupSizeZ));
+			FLUTInnerCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FLUTInnerCS::FParameters>();
+			PassParameters->InnerLUT = CachedInnerLUTSettings.Parameters;
+			PassParameters->InvLUTSizeMinusOne = 1.f / (InnerLUTSize - 1);
+			PassParameters->RWOutputTexture = GraphBuilder.CreateUAV(InnerTexture);
+
+			PermutationVector.Set<FLUTInnerCS::FOutputDeviceSRGB>(bOutputDeviceSRGB);
+			TShaderMapRef<FLUTInnerCS> ComputeShader(View.ShaderMap, PermutationVector);
+
+			const uint32 GroupSize = FMath::DivideAndRoundUp(InnerLUTSize, FLUTInnerCS::GroupSize);
+			FComputeShaderUtils::AddPass(
+				GraphBuilder,
+				RDG_EVENT_NAME("CombineLUTs_Inner %d (CS)", InnerLUTSize),
+				CVarLUTAsyncCompute.GetValueOnRenderThread() ? ERDGPassFlags::AsyncCompute : ERDGPassFlags::Compute,
+				ComputeShader,
+				PassParameters,
+				FIntVector(GroupSize, GroupSize, GroupSize));
+		}
 	}
 	else
 	{
-		FLUTBlenderPS::FParameters* PassParameters = GraphBuilder.AllocParameters<FLUTBlenderPS::FParameters>();
-		PassParameters->CombineLUT = CachedLUTSettings.Parameters;
-		PassParameters->RenderTargets[0] = FRenderTargetBinding(OutputTexture, ERenderTargetLoadAction::ENoAction);
-
-		const bool bOutputDeviceSRGB = (PassParameters->CombineLUT.OutputDevice.OutputDevice == (uint32)EDisplayOutputFormat::SDR_sRGB);
-
-		PermutationVector.Set<FLUTBlenderShader::FOutputDeviceSRGB>(bOutputDeviceSRGB);
-		TShaderMapRef<FLUTBlenderPS> PixelShader(View.ShaderMap, PermutationVector);
-
-		GraphBuilder.AddPass(
-			RDG_EVENT_NAME("CombineLUTS %d (PS)", LUTSize),
-			PassParameters,
-			ERDGPassFlags::Raster,
-			[&View, PixelShader, PassParameters, bUseVolumeTextureLUT, LUTSize] (FRDGAsyncTask, FRHICommandList& RHICmdList)
-		{
-			FGraphicsPipelineStateInitializer GraphicsPSOInit;
-			RHICmdList.ApplyCachedRenderTargets(GraphicsPSOInit);
-			GraphicsPSOInit.BlendState = TStaticBlendState<>::GetRHI();
-			GraphicsPSOInit.RasterizerState = TStaticRasterizerState<>::GetRHI();
-			GraphicsPSOInit.DepthStencilState = TStaticDepthStencilState<false, CF_Always>::GetRHI();
-
-			if (bUseVolumeTextureLUT)
-			{
-				const FVolumeBounds VolumeBounds(LUTSize);
-
-				TShaderMapRef<FWriteToSliceVS> VertexShader(View.ShaderMap);
-				TOptionalShaderMapRef<FWriteToSliceGS> GeometryShader(View.ShaderMap);
-
-				GraphicsPSOInit.PrimitiveType = PT_TriangleStrip;
-				GraphicsPSOInit.BoundShaderState.VertexDeclarationRHI = GScreenVertexDeclaration.VertexDeclarationRHI;
-				GraphicsPSOInit.BoundShaderState.VertexShaderRHI = VertexShader.GetVertexShader();
-				GraphicsPSOInit.BoundShaderState.SetGeometryShader(GeometryShader.GetGeometryShader());
-				GraphicsPSOInit.BoundShaderState.PixelShaderRHI = PixelShader.GetPixelShader();
-				SetGraphicsPipelineState(RHICmdList, GraphicsPSOInit, 0);
-
-				SetShaderParametersLegacyVS(RHICmdList, VertexShader, VolumeBounds, FIntVector(VolumeBounds.MaxX - VolumeBounds.MinX));
-				SetShaderParameters(RHICmdList, PixelShader, PixelShader.GetPixelShader(), *PassParameters);
-
-				RasterizeToVolumeTexture(RHICmdList, VolumeBounds);
-			}
-			else
-			{
-				TShaderMapRef<FScreenPassVS> VertexShader(View.ShaderMap);
-
-				GraphicsPSOInit.PrimitiveType = PT_TriangleList;
-				GraphicsPSOInit.BoundShaderState.VertexDeclarationRHI = GFilterVertexDeclaration.VertexDeclarationRHI;
-				GraphicsPSOInit.BoundShaderState.VertexShaderRHI = VertexShader.GetVertexShader();
-				GraphicsPSOInit.BoundShaderState.PixelShaderRHI = PixelShader.GetPixelShader();
-				SetGraphicsPipelineState(RHICmdList, GraphicsPSOInit, 0);
-
-				SetShaderParameters(RHICmdList, PixelShader, PixelShader.GetPixelShader(), *PassParameters);
-
-				DrawRectangle(
-					RHICmdList,
-					0, 0,										// XY
-					LUTSize * LUTSize, LUTSize,				// SizeXY
-					0, 0,										// UV
-					LUTSize * LUTSize, LUTSize,				// SizeUV
-					FIntPoint(LUTSize * LUTSize, LUTSize),	// TargetSize
-					FIntPoint(LUTSize * LUTSize, LUTSize),	// TextureSize
-					VertexShader,
-					EDRF_UseTriangleOptimization);
-			}
-		});
+		View.ClearInnerTonemappingLUT();
+		InnerTexture = RegisterExternalTexture(GraphBuilder, GBlackVolumeTexture->GetTextureRHI(), TEXT("CombineLUTs_Inner_Fallback"));
 	}
+
+	FLUTBlenderCS::FPermutationDomain PermutationVector;
+	PermutationVector.Set<FLUTBlenderCS::FBlendCount>(LocalCount);
+	PermutationVector.Set<FLUTBlenderCS::FTonemappingMethod>(CachedLUTSettings.TonemappingMethod);
+
+	FLUTBlenderCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FLUTBlenderCS::FParameters>();
+	PassParameters->CombineLUT = CachedLUTSettings.Parameters;
+	PassParameters->InnerLUT = InnerTexture;
+	PassParameters->InnerLUTSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
+	PassParameters->InvLUTSizeMinusOne = 1.f / (LUTSize - 1);
+	PassParameters->RWOutputTexture = GraphBuilder.CreateUAV(OutputTexture);
+
+	PermutationVector.Set<FLUTBlenderCS::FOutputDeviceSRGB>(bOutputDeviceSRGB);
+	TShaderMapRef<FLUTBlenderCS> ComputeShader(View.ShaderMap, PermutationVector);
+
+	const uint32 GroupSize = FMath::DivideAndRoundUp(LUTSize, FLUTBlenderCS::GroupSize);
+	FComputeShaderUtils::AddPass(
+		GraphBuilder,
+		RDG_EVENT_NAME("CombineLUTs %d (CS)", LUTSize),
+		CVarLUTAsyncCompute.GetValueOnRenderThread() ? ERDGPassFlags::AsyncCompute : ERDGPassFlags::Compute,
+		ComputeShader,
+		PassParameters,
+		FIntVector(GroupSize, GroupSize, GroupSize));
 
 	return OutputTexture;
 }

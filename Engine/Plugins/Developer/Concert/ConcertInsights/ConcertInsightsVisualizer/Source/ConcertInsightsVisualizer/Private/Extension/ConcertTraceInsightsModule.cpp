@@ -16,7 +16,7 @@ namespace UE::ConcertInsightsVisualizer
 
 	void FConcertTraceInsightsModule::OnAnalysisBegin(TraceServices::IAnalysisSession& Session)
 	{
-		UE_LOG(LogConcertInsights, Log, TEXT("FConcertTraceInsightsModule::OnAnalysisBegin"));
+		UE_LOGF(LogConcertInsights, Log, "FConcertTraceInsightsModule::OnAnalysisBegin");
 
 		const TSharedRef<FProtocolMultiEndpointProvider> Provider = MakeShared<FProtocolMultiEndpointProvider>(Session);
 		Session.AddProvider(FProtocolMultiEndpointProvider::ProviderName, Provider);

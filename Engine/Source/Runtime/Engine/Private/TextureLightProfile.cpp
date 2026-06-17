@@ -25,7 +25,7 @@ void UTextureLightProfile::PostEditChangeProperty(FPropertyChangedEvent& Propert
 {
 	if (VirtualTextureStreaming)
 	{
-		UE_LOG(LogTexture, Warning, TEXT("VirtualTextureStreaming not supported for IES textures"));
+		UE_LOGF(LogTexture, Warning, "VirtualTextureStreaming not supported for IES textures");
 		VirtualTextureStreaming = false;
 	}
 	Super::PostEditChangeProperty(PropertyChangedEvent);

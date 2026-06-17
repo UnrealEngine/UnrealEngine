@@ -22,6 +22,12 @@ namespace EpicGames.UHT.Types
 		/// <inheritdoc/>
 		protected override string CppTypeText => "uint32";
 
+		/// <inheritdoc/>
+		protected override string CodeGenParamsStruct => "FUInt32PropertyParams";
+
+		/// <inheritdoc/>
+		protected override string CodeGenParamsFlags => "UECodeGen_Private::EPropertyGenFlags::UInt32";
+
 		/// <summary>
 		/// Construct a new property
 		/// </summary>
@@ -31,18 +37,22 @@ namespace EpicGames.UHT.Types
 			PropertyCaps |= UhtPropertyCaps.SupportsRigVM;
 		}
 
-		/// <inheritdoc/>
-		public override StringBuilder AppendMemberDecl(StringBuilder builder, IUhtPropertyMemberContext context, string name, string nameSuffix, int tabs)
+		/// <summary>
+		/// Construct a type from the cache
+		/// </summary>
+		/// <param name="reader">Reader</param>
+		/// <param name="outer">Outer type</param>
+		public UhtUInt32Property(UhtInputCacheReader reader, UhtType outer) : base(reader, outer)
 		{
-			return AppendMemberDecl(builder, context, name, nameSuffix, tabs, "FUInt32PropertyParams");
 		}
 
-		/// <inheritdoc/>
-		public override StringBuilder AppendMemberDef(StringBuilder builder, IUhtPropertyMemberContext context, string name, string nameSuffix, string? offset, int tabs)
+		/// <summary>
+		/// Write the output type
+		/// </summary>
+		/// <param name="writer"></param>
+		public override void Write(UhtInputCacheWriter writer)
 		{
-			AppendMemberDefStart(builder, context, name, nameSuffix, offset, tabs, "FUInt32PropertyParams", "UECodeGen_Private::EPropertyGenFlags::UInt32");
-			AppendMemberDefEnd(builder, context, name, nameSuffix);
-			return builder;
+			base.Write(writer);
 		}
 
 		/// <inheritdoc/>
@@ -77,7 +87,7 @@ namespace EpicGames.UHT.Types
 		[UhtPropertyType(Keyword = "unsigned int", Options = UhtPropertyTypeOptions.Simple | UhtPropertyTypeOptions.Immediate)]
 		[SuppressMessage("CodeQuality", "IDE0051:Remove unused private members", Justification = "Attribute accessed method")]
 		[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Attribute accessed method")]
-		private static UhtProperty? UnsignedProperty(UhtPropertyResolveArgs args)
+		private static UhtUInt32Property? UnsignedProperty(UhtPropertyResolveArgs args)
 		{
 			return new UhtUInt32Property(args.PropertySettings);
 		}

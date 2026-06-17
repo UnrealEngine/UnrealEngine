@@ -2,6 +2,8 @@
 
 #pragma once
 
+// IWYU pragma: begin_exports
+
 #include "CoreMinimal.h"
 #include "Common/TargetPlatformBase.h"
 #include "Interfaces/IPluginManager.h"
@@ -47,6 +49,8 @@ typedef FMacEditorTargetPlatformSettingsParent FHostPlatformEditorTargetPlatform
 typedef FMacEditorTargetPlatformControlsParent FHostPlatformEditorTargetPlatformControlsParent;
 #endif
 
+// IWYU pragma: end_exports
+
 /**
  * Allows a project to control how packages are cooked when making a cooked editor.
  * 
@@ -76,9 +80,7 @@ public:
 	 */
 	static COOKEDEDITOR_API TUniquePtr<ICookedEditorPackageManager> FactoryForTargetPlatform(bool bIsCookedCooker);
 
-	virtual ~ICookedEditorPackageManager()
-	{
-	}
+	virtual ~ICookedEditorPackageManager() = default;
 
 	/**
 	 * Hook called when the manager's TargetPlatform is selected for cooking. Load any required assets or data.

@@ -91,7 +91,7 @@ void ADebugCameraHUD::PostRender()
 			FFontRenderInfo FontRenderInfo = Canvas->CreateFontRenderInfo(false, true);
 
 			Canvas->SetDrawColor(64, 64, 255, 255);
-			FString MyText = TEXT("Debug Camera");
+			FString MyText = "Debug Camera";
 			float xl, yl;
 			Canvas->StrLen(RenderFont, MyText, xl, yl);
 			float X = FMath::FloorToFloat(Canvas->SizeX * 0.05f);

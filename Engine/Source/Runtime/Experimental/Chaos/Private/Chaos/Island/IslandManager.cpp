@@ -60,6 +60,10 @@ namespace Chaos::CVars
 	bool bChaosSolverPartialIslandWake = true;
 	FAutoConsoleVariableRef CVarChaosSolverPartialIslandWake(TEXT("p.Chaos.Solver.Sleep.PartialIslandSleep.PartialIslandWake"), bChaosSolverPartialIslandWake, TEXT("[EXPERIMENTAL] Safeguard only: New constraints and particle state changes will trigger partial wake events instead of waking up the entire island.[def:true]"));
 
+	/** Cvar to enable/disable level-based waking for all islands */
+	bool bChaosSolverLevelBasedWake = true;
+	FAutoConsoleVariableRef CVarChaosSolverLevelBasedWake(TEXT("p.Chaos.Solver.Sleep.PartialIslandSleep.LevelBasedWake"), bChaosSolverLevelBasedWake, TEXT("[EXPERIMENTAL] Safeguard only: Wake events will always propagate to higher levels, i.e. away from the closest kinematic.[def:true]"));
+
 	/** Cvar to enable/disable forcing a partial island waking for all islands even if all particles are already awake.
 	This is just a safeguard to force resetting the particle sleep counter when a new wake event occurs. It should generally be set to false. */
 	bool bChaosSolverForcePartialIslandWake = false;
@@ -83,9 +87,12 @@ namespace Chaos::CVars
 	FRealSingle ChaosSolverMomentumPropagation = 0.3f;
 	FAutoConsoleVariableRef CVarChaosSolverMomentumPropagation(TEXT("p.Chaos.Solver.Sleep.PartialIslandSleep.MomentumPropagation"), ChaosSolverMomentumPropagation, TEXT("[EXPERIMENTAL] Ratio of the impact momentum transferred from one sleeping particle to another through a constraint during partial wake event (0 to disable, 1 to propagate without dissipation).[def:0.3]"));
 
-	/** Cvar to enable/disable partial sleep for collision constraints only, i.e. the sleep state of particles connect by other constraint types must match (partial island sleeping only) */
-	bool bChaosSolverPartialSleepCollisionConstraintsOnly = true;
-	FAutoConsoleVariableRef CVarChaosSolverPartialSleepCollisionConstraintsOnly(TEXT("p.Chaos.Solver.Sleep.PartialIslandSleep.CollisionConstraintsOnly"), bChaosSolverPartialSleepCollisionConstraintsOnly, TEXT("[EXPERIMENTAL] Safeguard only: Only collision constraints permit partial sleep, i.e. the sleep state of particles connect by other constraint types must match.[def:true]"));
+	/** Cvar to enable/disable partial sleep for collision constraints only, i.e. the sleep state of particles connect by other constraint types must match (partial island sleeping only)
+	* 0: never prevent partial sleeping for non-collision constraints, i.e. all particles are allowed to sleep independent of their neighbors' sleep state and constraint types. 
+	* 1: propagate partial wake events through non-collision constraints, AND post-solver re-waking of sleeping particles connected to an awake particle by non-collision constraint
+	* -1: propagate partial wake events through non-collision constraints, NO post-solver re-waking of sleeping particles connected to an awake particle by non-collision constraint */
+	int32 ChaosSolverPartialSleepCollisionConstraintsOnly = 1;
+	FAutoConsoleVariableRef CVarChaosSolverPartialSleepCollisionConstraintsOnly(TEXT("p.Chaos.Solver.Sleep.PartialIslandSleep.CollisionConstraintsOnly"), ChaosSolverPartialSleepCollisionConstraintsOnly, TEXT("[EXPERIMENTAL] Safeguard only: Prevent partial island sleep between non-collision constraints (0: off, 1: re-wake sleeping particles connected to awake particles by non-collision constraints, -1: propagate wake events through non-collision constraints).[def:1]"));
 
 	/** Cvar to enable partial waking pre-integration (UpdateExplicitSleep). */
 	bool bChaosSolverPartialWakePreIntegration = true;
@@ -519,7 +526,12 @@ namespace Chaos::Private
 
 	void FPBDIsland::Trash()
 	{
-		check(Nodes.IsEmpty());
+		// Print more information about remaining nodes to track down UE-296297
+		checkf(Nodes.IsEmpty(), 
+			TEXT("Number of nodes: %d, Nodes[0]: %s, Number of edges: %d"), 
+			Nodes.Num(), 
+			*(Nodes[0]->GetParticle()->GetDebugName()), 
+			Nodes[0]->Edges.Num());
 		check(NumEdges == 0);
 		check(ArrayIndex == INDEX_NONE);
 
@@ -625,10 +637,10 @@ namespace Chaos::Private
 		return NextVisitEpoch++;
 	}
 
-	bool FPBDIslandManager::ShouldAssignLevels() const
+	bool FPBDIslandManager::ShouldAssignLevels(const FPBDIsland* Island) const
 	{
-		// Partial island sleeping always needs levels
-		return bAssignLevels || CVars::bChaosSolverPartialIslandSleep;
+		// Partial island sleeping with level-based wake always needs levels
+		return bAssignLevels || (Island->IsPartialSleepEnabled() && CVars::bChaosSolverLevelBasedWake);
 	}
 
 	void FPBDIslandManager::SetIsDeterministic(const bool bInIsDeterministic)
@@ -1005,18 +1017,27 @@ namespace Chaos::Private
 			UpdateGraphNode(Node);
 		}
 
-		// The above loop may leave orphaned nodes in the Nodes array when dyanmics are made
+		// The above loop may leave orphaned nodes in the Nodes array when dynamics are made
 		// kinematic and we have removed any kinematic-kinematic constraints. We don't 
 		// handle node removal above because updating one node to kinematic can result 
 		// in removal of many nodes which is awkward while iterating
 		for (int32 NodeIndex = Nodes.Num() - 1; NodeIndex >= 0; --NodeIndex)
 		{
 			FPBDIslandParticle* Node = Nodes[NodeIndex];
+			check(Node != nullptr);
+			
 			if (Node->Edges.IsEmpty() && (Node->Island == nullptr))
 			{
 				// We have an orphaned node - it must be removed from the graph here because
 				// all other loops are over islands and won't visit this node
 				DestroyGraphNode(Node);
+			}
+			else
+			{
+				// Every dynamic node needs to be in an island, non-dynamic nodes cannot be in an island.
+				ensureMsgf((Node->Flags.bIsDynamic && (Node->Island != nullptr)) || (!Node->Flags.bIsDynamic && (Node->Island == nullptr)),
+					TEXT("Node->Flags.bIsDynamic: %d, Node->Island: %d, Node->Edges.IsEmpty(): %d, DebugName: %s"), 
+					Node->Flags.bIsDynamic, Node->Island != nullptr, Node->Edges.IsEmpty(), *(Node->GetParticle()->GetDebugName()));
 			}
 		}
 	}
@@ -1073,6 +1094,12 @@ namespace Chaos::Private
 			// Reverse loop because we remove as we iterate
 			for (int32 EdgeIndex = Node->Edges.Num() - 1; EdgeIndex >= 0; --EdgeIndex)
 			{
+				// Print more information about remaining nodes to track down UE-297690
+				checkf(EdgeIndex < Node->Edges.Num(),
+					TEXT("Array index out of bounds: %d into an array of size %d, Node->GetDebugName() %s."),
+					EdgeIndex, Node->Edges.Num(), 
+					*(Node->GetParticle()->GetDebugName()));
+
 				FPBDIslandConstraint* Edge = Node->Edges[EdgeIndex];
 
 				// NOTE: Destroys the edge and possibly this and other nodes (if this was their last constraint)
@@ -1223,6 +1250,7 @@ namespace Chaos::Private
 		{
 			check(GetGraphNode(Particle) == nullptr);
 
+			UE_MT_SCOPED_WRITE_ACCESS(GlobalNodesAccessDetector);
 			FPBDIslandParticle* Node = Nodes.Alloc(Particle);
 
 			// Initial state
@@ -1253,7 +1281,9 @@ namespace Chaos::Private
 		{
 			// We should have already been removed from any island
 			check(Node->Island == nullptr);
+			check(Node->IslandArrayIndex == INDEX_NONE);
 
+			UE_MT_SCOPED_WRITE_ACCESS(GlobalNodesAccessDetector);
 			Nodes.Free(Node);
 		}
 	}
@@ -1281,6 +1311,8 @@ namespace Chaos::Private
 			FPBDIslandParticle* Node0 = GetOrCreateGraphNode(ConstrainedParticles[0]);
 			FPBDIslandParticle* Node1 = GetOrCreateGraphNode(ConstrainedParticles[1]);
 
+			UE_MT_SCOPED_WRITE_ACCESS(GlobalEdgesAccessDetector);
+
 			// Create the edge and bind it to the nodes
 			FPBDIslandConstraint* Edge = Edges.Alloc(ContainerId, Constraint);
 
@@ -1298,10 +1330,12 @@ namespace Chaos::Private
 		{
 			// We should have already been removed from any island
 			check(Edge->Island == nullptr);
+			check(Edge->IslandArrayIndex == INDEX_NONE);
 
 			// Disconnect from the nodes
 			UnbindEdgeFromNodes(Edge);
 
+			UE_MT_SCOPED_WRITE_ACCESS(GlobalEdgesAccessDetector);
 			Edges.Free(Edge);
 		}
 	}
@@ -1311,7 +1345,12 @@ namespace Chaos::Private
 		check(Edge != nullptr);
 		check(Edge->Nodes[0] == nullptr);
 		check(Edge->Nodes[1] == nullptr);
+		check(Edge->NodeArrayIndices[0] == INDEX_NONE);
+		check(Edge->NodeArrayIndices[1] == INDEX_NONE);
 		check(Edge->Island == nullptr);
+
+		UE_MT_SCOPED_WRITE_ACCESS(LocalEdgeAccessDetector);
+		UE_MT_SCOPED_WRITE_ACCESS(LocalNodeAccessDetector);
 
 		if (Node0 != nullptr)
 		{
@@ -1331,12 +1370,36 @@ namespace Chaos::Private
 
 	void FPBDIslandManager::UnbindEdgeFromNodes(FPBDIslandConstraint* Edge)
 	{
+		UE_MT_SCOPED_WRITE_ACCESS(LocalEdgeAccessDetector);
+		UE_MT_SCOPED_WRITE_ACCESS(LocalNodeAccessDetector);
+
 		for (int32 NodeIndex = 0; NodeIndex < 2; ++NodeIndex)
 		{
 			if (FPBDIslandParticle* Node = Edge->Nodes[NodeIndex])
 			{
 				const int32 ArrayIndex = Edge->NodeArrayIndices[NodeIndex];
-				check(Node->Edges[ArrayIndex] == Edge);
+
+				// These checks are supposed to help print out more information about the crashes in UE-215521, UE-296295, UE-314497
+				// If the array index is out of bounds, we print out information about "Edge", i.e. the edge we intended to remove. 
+				checkf(ArrayIndex < Node->Edges.Num(), 
+					TEXT("Array index out of bounds: %d into an array of size %d, Node: %s, Edge->Type: %s, Edge->Node[0]: %s, Edge->Node[1]: %s."),
+					ArrayIndex, Node->Edges.Num(),
+					*(Node->GetParticle()->GetDebugName()), 
+					*(Edge->GetConstraint()->GetType().ToString()), 
+					Edge->Nodes[0] ? *(Edge->Nodes[0]->GetParticle()->GetDebugName()) : *(FString()),
+					Edge->Nodes[1] ? *(Edge->Nodes[1]->GetParticle()->GetDebugName()) : *(FString()));
+				// If the array index is within the bounds but does not correspond to the constraint we intended to remove, 
+				// we print out information about "Edge", i.e. the edge we intended to remove, and the edge we currently reference "Node->Edges[ArrayIndex]".
+				checkf(Node->Edges[ArrayIndex] == Edge, 
+					TEXT("Selected edge does not correspond to ArrayIndex. Node: %s, Edge->Type: %s, Edge->Node[0]: %s, Edge->Node[1]: %s, Node->Edges[ArrayIndex]->Type: %s, Edges[ArrayIndex]->Node[0]: %s, Edges[ArrayIndex]->Node[1]: %s."), 
+					*(Node->GetParticle()->GetDebugName()), 
+					*(Edge->GetConstraint()->GetType().ToString()), 
+					Edge->Nodes[0] ? *(Edge->Nodes[0]->GetParticle()->GetDebugName()) : *(FString()),
+					Edge->Nodes[1] ? *(Edge->Nodes[1]->GetParticle()->GetDebugName()) : *(FString()),
+					*(Node->Edges[ArrayIndex]->GetConstraint()->GetType().ToString()), 
+					Node->Edges[ArrayIndex]->Nodes[0] ? *(Node->Edges[ArrayIndex]->Nodes[0]->GetParticle()->GetDebugName()) : *(FString()),
+					Node->Edges[ArrayIndex]->Nodes[1] ? *(Node->Edges[ArrayIndex]->Nodes[1]->GetParticle()->GetDebugName()) : *(FString()));
+				
 
 				// Remove the edge from the node
 				Node->Edges.RemoveAtSwap(ArrayIndex, EAllowShrinking::No);
@@ -1349,11 +1412,36 @@ namespace Chaos::Private
 					// We don't know which of the edges nodes we are...
 					if (Node->Edges[ArrayIndex]->Nodes[0] == Node)
 					{
+						checkf(Node->Edges[ArrayIndex]->NodeArrayIndices[0] == Node->Edges.Num(), 
+							TEXT("The node we swapped in was not at the end of the array. Node->Edges[ArrayIndex]->NodeArrayIndices[0]: %d, Node->Edges.Num(): %d, Node->DebugName: %s, Node->Edges[ArrayIndex]->Type: %s, Edges[ArrayIndex]->Node[0]: %s, Edges[ArrayIndex]->Node[1]: %s."),
+							Node->Edges[ArrayIndex]->NodeArrayIndices[0], Node->Edges.Num(), 
+							*(Node->GetParticle()->GetDebugName()),
+							*(Node->Edges[ArrayIndex]->GetConstraint()->GetType().ToString()),
+							Node->Edges[ArrayIndex]->Nodes[0] ? *(Node->Edges[ArrayIndex]->Nodes[0]->GetParticle()->GetDebugName()) : *(FString()),
+							Node->Edges[ArrayIndex]->Nodes[1] ? *(Node->Edges[ArrayIndex]->Nodes[1]->GetParticle()->GetDebugName()) : *(FString()));
+
 						Node->Edges[ArrayIndex]->NodeArrayIndices[0] = ArrayIndex;
 					}
 					else if (Node->Edges[ArrayIndex]->Nodes[1] == Node)
 					{
+						checkf(Node->Edges[ArrayIndex]->NodeArrayIndices[1] == Node->Edges.Num(),
+							TEXT("The node we swapped in was not at the end of the array. Node->Edges[ArrayIndex]->NodeArrayIndices[1]: %d, Node->Edges.Num(): %d, Node: %s, Node->Edges[ArrayIndex]->Type: %s, Edges[ArrayIndex]->Node[0]: %s, Edges[ArrayIndex]->Node[1]: %s."),
+							Node->Edges[ArrayIndex]->NodeArrayIndices[1], Node->Edges.Num(), 
+							*(Node->GetParticle()->GetDebugName()),
+							*(Node->Edges[ArrayIndex]->GetConstraint()->GetType().ToString()),
+							Node->Edges[ArrayIndex]->Nodes[0] ? *(Node->Edges[ArrayIndex]->Nodes[0]->GetParticle()->GetDebugName()) : *(FString()),
+							Node->Edges[ArrayIndex]->Nodes[1] ? *(Node->Edges[ArrayIndex]->Nodes[1]->GetParticle()->GetDebugName()) : *(FString()));
+
 						Node->Edges[ArrayIndex]->NodeArrayIndices[1] = ArrayIndex;
+					}
+					else
+					{
+						// If we get here, the list Node->Edges must be corrupted.
+						checkf(false, 
+							TEXT("Node %s was not found between Node->Edges[ArrayIndex]->Nodes[0] %s and Node->Edges[ArrayIndex]->Nodes[1] %s."),
+							*(Node->GetParticle()->GetDebugName()), 
+							*(Node->Edges[ArrayIndex]->Nodes[0]->GetParticle()->GetDebugName()),
+							*(Node->Edges[ArrayIndex]->Nodes[1]->GetParticle()->GetDebugName()));
 					}
 				}
 			}
@@ -1557,6 +1645,8 @@ namespace Chaos::Private
 			// Kinematics may be in many islands (we need to check the node's edges to visit them).
 			if (Node->Flags.bIsDynamic)
 			{
+				UE_MT_SCOPED_WRITE_ACCESS(LocalNodeAccessDetector);
+				UE_MT_SCOPED_WRITE_ACCESS(LocalIslandAccessDetector);
 				Node->Island = Island;
 				Node->IslandArrayIndex = Island->Nodes.Add(Node);
 				Island->SetIterationSettings(FIterationSettings::Merge(Island->GetIterationSettings(), Node->GetIterationSettings()));
@@ -1578,6 +1668,9 @@ namespace Chaos::Private
 			FPBDIsland* Island = Node->Island;
 			const int32 ArrayIndex = Node->IslandArrayIndex;
 			check(Island->Nodes[ArrayIndex] == Node);
+
+			UE_MT_SCOPED_WRITE_ACCESS(LocalIslandAccessDetector);
+			UE_MT_SCOPED_WRITE_ACCESS(LocalNodeAccessDetector);
 
 			Island->Nodes.RemoveAtSwap(ArrayIndex, EAllowShrinking::No);
 			if (ArrayIndex < Island->Nodes.Num())
@@ -1618,6 +1711,9 @@ namespace Chaos::Private
 		check(Edge != nullptr);
 		check(Island != nullptr);
 
+		UE_MT_SCOPED_WRITE_ACCESS(LocalEdgeAccessDetector);
+		UE_MT_SCOPED_WRITE_ACCESS(LocalIslandAccessDetector);
+
 		const int32 ContainerIndex = Edge->ContainerIndex;
 		Edge->IslandArrayIndex = Island->ContainerEdges[ContainerIndex].Add(Edge);
 		Edge->Island = Island;
@@ -1640,6 +1736,9 @@ namespace Chaos::Private
 			const int32 ContainerIndex = Edge->ContainerIndex;
 			const int32 EdgeIndex = Edge->IslandArrayIndex;
 			check(Island->ContainerEdges[ContainerIndex][EdgeIndex] == Edge);
+
+			UE_MT_SCOPED_WRITE_ACCESS(LocalEdgeAccessDetector);
+			UE_MT_SCOPED_WRITE_ACCESS(LocalIslandAccessDetector);
 
 			Island->ContainerEdges[ContainerIndex].RemoveAtSwap(EdgeIndex, EAllowShrinking::No);
 			if (EdgeIndex < Island->ContainerEdges[ContainerIndex].Num())
@@ -2087,7 +2186,7 @@ namespace Chaos::Private
 		// rebuilding the islands below (see AddNodeToIsland)
 		const bool bCheckSleep = Island->Flags.bCheckSleep;
 
-		for (FPBDIslandParticle* RootNode : IslandNodes)
+		for (FPBDIslandParticle* RootNode : IslandNodes) //-V1078 7.39 Swap Bug
 		{
 			// If we haven't seen this node yet and it is dynamic, start forming a new island
 			if ((RootNode->VisitEpoch != VisitEpoch) && RootNode->Flags.bIsDynamic)
@@ -2160,7 +2259,7 @@ namespace Chaos::Private
 			if (!Island->Flags.bIsSleeping && (!!Island->Flags.bItemsAdded || !!Island->Flags.bItemsRemoved))
 			{
 				// We only need to assign levels if shock propagation or partial island sleeping is enabled (but we always sort)
-				if (ShouldAssignLevels())
+				if (ShouldAssignLevels(Island))
 				{
 					AssignIslandLevels(Island);
 				}
@@ -2582,13 +2681,25 @@ namespace Chaos::Private
 			if ((Node->SleepLinearThresholdSq <= 0) && (Node->SleepAngularThresholdSq <= 0))
 			{
 				bWithinSleepThreshold = false;
-				break;
+				// NOTE: We will not sleep if there is a particle with non-positive thresholds.
+				// But we want to keep iterating to update MotionlessCount.
+				continue;
 			}
 
 			// Check the particle state against the thresholds
 			FPBDRigidParticleHandle* Rigid = Node->GetParticle()->CastToRigidParticle();
 			if (Rigid == nullptr)
 			{
+				continue;
+			}
+
+			// The particle SleepType may have changed since the node cached thresholds
+			// This is needed because we have API on the particle to SetSleepType which doesn't end up updating thresholds which is done when setting SleepType via FPBDRigidsEvolutionBase::SetParticleSleepType
+			if (Rigid->SleepType() == ESleepType::NeverSleep)
+			{
+				bWithinSleepThreshold = false;
+				// NOTE: We will not sleep if there is a never-sleeping particle.
+				// But we want to keep iterating to update MotionlessCount.
 				continue;
 			}
 
@@ -2705,7 +2816,7 @@ namespace Chaos::Private
 		SleepNonMovingParticles(Island, Dt);
 
 		bool bHaveParticlesBeenWokenUp = false;
-		if (CVars::bChaosSolverPartialSleepCollisionConstraintsOnly)
+		if (CVars::ChaosSolverPartialSleepCollisionConstraintsOnly >= 1)
 		{
 			// If this island contains any constraint which don't support partial sleeping,
 			// we need to traverse the constraints to make sure that connected particles are either both sleeping or both awake.
@@ -2755,7 +2866,7 @@ namespace Chaos::Private
 			if ((Node->SleepLinearThresholdSq <= 0) && (Node->SleepAngularThresholdSq <= 0))
 			{
 				bAllNodesSleeping = false;
-				break;
+				continue;
 			}
 
 			// No need to check sleeping nodes again
@@ -2768,6 +2879,14 @@ namespace Chaos::Private
 			FPBDRigidParticleHandle* Rigid = Node->GetParticle()->CastToRigidParticle();
 			if (Rigid == nullptr)
 			{
+				continue;
+			}
+
+			// The particle SleepType may have changed since the node cached thresholds
+			// This is needed because we have API on the particle to SetSleepType which doesn't end up updating thresholds which is done when setting SleepType via FPBDRigidsEvolutionBase::SetParticleSleepType
+			if (Rigid->SleepType() == ESleepType::NeverSleep)
+			{
+				bAllNodesSleeping = false;
 				continue;
 			}
 
@@ -3194,7 +3313,16 @@ namespace Chaos::Private
 		// Start with node-based waking since it always triggers independent of the particle velocity.
 		for (FPBDIslandParticle* Node : Island->Nodes)
 		{
-			if (Node->Flags.bWasUpdated && !Node->Flags.bWasProcessed)
+			// Partial wake events need to be performed for bAreSleepThresholdsNonPositive and bIsParticleNeverSleep.
+			// Otherwise, we might end up with sleeping particles above a never-sleeping or zero-sleep-threshold particle.
+			const bool bAreSleepThresholdsNonPositive = (Node->SleepLinearThresholdSq <= 0) && (Node->SleepAngularThresholdSq <= 0);
+			bool bIsParticleNeverSleep = false;
+			if (FPBDRigidParticleHandle* Rigid = Node->Particle->CastToRigidParticle())
+			{
+				bIsParticleNeverSleep = Rigid->SleepType() == ESleepType::NeverSleep;
+			}
+
+			if ((Node->Flags.bWasUpdated || bAreSleepThresholdsNonPositive || bIsParticleNeverSleep) && !Node->Flags.bWasProcessed)
 			{
 				ProcessTriggerParticle(Node, NodeQueue, MomentumQueue, /*bAlwaysTrigger=*/ true);
 				Node->Flags.bWasProcessed = true;
@@ -3307,8 +3435,8 @@ namespace Chaos::Private
 						// Wake and propagate always to the next constraint if
 						const bool bIsTriggerNode = NodeIndex < NumNodesInQueue;
 						const bool bIsConfirmedPropagation = bIsTriggerNode && (Edge->Flags.bIsNew || bTriggerNodesAlwaysPropagate);
-						const bool bIsUpwardPropagation = OtherNode->Level >= Edge->Level;	// Propagation upward through the levels, i.e. away from closest kinematic
-						const bool bEdgePropagatesPartialWake = CVars::bChaosSolverPartialSleepCollisionConstraintsOnly && Edge->GetConstraint() && !Edge->GetConstraint()->SupportsPartialIslandSleeping();
+						const bool bIsUpwardPropagation = ShouldAssignLevels(Edge->Island) ? OtherNode->Level >= Edge->Level : false;	// Propagation upward through the levels, i.e. away from closest kinematic
+						const bool bEdgePropagatesPartialWake = (CVars::ChaosSolverPartialSleepCollisionConstraintsOnly != 0) && Edge->GetConstraint() && !Edge->GetConstraint()->SupportsPartialIslandSleeping();
 
 						// 1) We process one of the trigger nodes and propagate through a new constraint (if bTriggerNodesAlwaysPropagate == false).
 						// 2) We propagate upward in the constraint graph levels (away from kinematic).

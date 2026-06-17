@@ -17,6 +17,7 @@
 #include "LandscapeFileFormatInterface.h"
 #include "LandscapeEditorModule.h"
 #include "LandscapeDataAccess.h"
+#include "LandscapeUtils.h"
 
 #define LOCTEXT_NAMESPACE "WorldBrowser"
 
@@ -779,7 +780,7 @@ FText STiledLandscapeImportDlg::GenerateConfigurationText(int32 NumComponents, i
 
 void STiledLandscapeImportDlg::UpdateLandscapeLayerList()
 {
-	TArray<FName> LayerNamesList = ALandscapeProxy::GetLayersFromMaterial(ImportSettings.LandscapeMaterial.Get());
+	TArray<FName> LayerNamesList = UE::Landscape::RetrieveTargetLayerNamesFromMaterial(ImportSettings.LandscapeMaterial.Get());
 	LayerDataList.Empty();
 	for (FName LayerName : LayerNamesList)
 	{

@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "AudioInsightsDashboardAssetCommands.h"
 
-#include "AudioInsightsModule.h"
 #include "AudioInsightsStyle.h"
 #include "Framework/Commands/Commands.h"
 #include "Framework/Commands/InputChord.h"
@@ -21,12 +20,10 @@ namespace UE::Audio::Insights
 
 	void FDashboardAssetCommands::RegisterCommands()
 	{
-		UI_COMMAND(BrowserSync, "Browse", "Browses to the selected asset in the content browser.", EUserInterfaceActionType::Button, FInputChord());
-		UI_COMMAND(Open, "Open", "Opens the selected asset(s) in respective editor(s).", EUserInterfaceActionType::Button, FInputChord());
-
-		UI_COMMAND(Start, "Start Trace", "Starts the active trace session used by Audio Insights.", EUserInterfaceActionType::Button, FInputChord());
-		UI_COMMAND(Stop, "Stop Trace", "Stops the active trace session used by Audio Insights.", EUserInterfaceActionType::Button, FInputChord());
-
+		UI_COMMAND(BrowserSync, "Browse", "Browses to the selected asset in the content browser.", EUserInterfaceActionType::Button, FInputChord(EKeys::B, EModifierKey::Control));
+		UI_COMMAND(Open, "Open", "Opens the selected asset(s) in respective editor(s).", EUserInterfaceActionType::Button, FInputChord(EKeys::E, EModifierKey::Control));
+		UI_COMMAND(Save, "Save", "Saves the selected asset.", EUserInterfaceActionType::Button, FInputChord(EKeys::S, EModifierKey::Control));
+		UI_COMMAND(SaveAll, "Save All", "Saves all modified assets.", EUserInterfaceActionType::Button, FInputChord(EKeys::S, EModifierKey::Control | EModifierKey::Shift));
 		UI_COMMAND(CreateTraceBookmark, "Create Trace Bookmark", "Places a bookmark inside a trace file when tracing with Audio Insights.", EUserInterfaceActionType::Button, FInputChord(EKeys::M, EModifierKey::Control));
 	}
 
@@ -61,37 +58,19 @@ namespace UE::Audio::Insights
 		return Open;
 	}
 
-	TSharedPtr<const FUICommandInfo> FDashboardAssetCommands::GetStartCommand() const
+	TSharedPtr<const FUICommandInfo> FDashboardAssetCommands::GetSaveCommand() const
 	{
-		return Start;
+		return Save;
 	}
 
-	TSharedPtr<const FUICommandInfo> FDashboardAssetCommands::GetStopCommand() const
+	TSharedPtr<const FUICommandInfo> FDashboardAssetCommands::GetSaveAllCommand() const
 	{
-		return Stop;
+		return SaveAll;
 	}
 
 	TSharedPtr<const FUICommandInfo> FDashboardAssetCommands::GetTraceBookmarkCommand() const
 	{
 		return CreateTraceBookmark;
-	}
-
-	FSlateIcon FDashboardAssetCommands::GetStartIcon() const
-	{
-		const IAudioInsightsTraceModule& TraceModule = FAudioInsightsModule::GetChecked().GetTraceModule();
-		return FSlateStyle::Get().CreateIcon(TraceModule.IsTraceAnalysisActive()
-			? "AudioInsights.Icon.Start.Inactive"
-			: "AudioInsights.Icon.Start.Active"
-		);
-	}
-
-	FSlateIcon FDashboardAssetCommands::GetStopIcon() const
-	{
-		const IAudioInsightsTraceModule& TraceModule = FAudioInsightsModule::GetChecked().GetTraceModule();
-		return FSlateStyle::Get().CreateIcon(TraceModule.IsTraceAnalysisActive()
-			? "AudioInsights.Icon.Stop.Active"
-			: "AudioInsights.Icon.Stop.Inactive"
-		);
 	}
 } // namespace UE::Audio::Insights
 #undef LOCTEXT_NAMESPACE

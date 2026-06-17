@@ -49,11 +49,11 @@ bool ULandscapeHLODBuilder::ComputeHLODHash(FHLODHashBuilder& HashBuilder, const
 		return false;
 	}
 	
-	// Base lanscape HLOD key, changing this will force a rebuild of all landscape HLODs
-	FString HLODBaseKey = TEXT("51EDA4343E26409DA6ABEACE14C138D1");
+	// Base landscape HLOD key, changing this will force a rebuild of all landscape HLODs
+	FString HLODBaseKey = "51EDA4343E26409DA6ABEACE14C138D1";
 	HashBuilder.HashField(HLODBaseKey, TEXT("LandscapeHLODBuilderBaseKey"));
 
-	ALandscapeProxy* LSProxy = LSComponent->GetLandscapeProxy();
+	const ALandscapeProxy* LSProxy = LSComponent->GetLandscapeProxy();
 
 	// LS LOD setup
 	HashBuilder.HashField(LSProxy->GetLODScreenSizeArray(), TEXT("LODScreenSize"));
@@ -69,18 +69,25 @@ bool ULandscapeHLODBuilder::ComputeHLODHash(FHLODHashBuilder& HashBuilder, const
 
 	// LS Materials
 	{
-		TArray<UMaterialInterface*> UsedMaterials;
-		if (LSProxy->bUseDynamicMaterialInstance)
+		if (LSProxy->HLODMaterialOverride)
 		{
-			HashBuilder << LSComponent->MaterialInstancesDynamic;
+			HashBuilder << LSProxy->HLODMaterialOverride;
 		}
 		else
 		{
-			HashBuilder << LSComponent->MaterialInstances;
+			if (LSProxy->bUseDynamicMaterialInstance)
+			{
+				HashBuilder << LSComponent->MaterialInstancesDynamic;
+			}
+			else
+			{
+				HashBuilder << LSComponent->MaterialInstances;
+			}
+
+			HashBuilder << LSComponent->OverrideMaterial;
 		}
 
-		HashBuilder << LSComponent->OverrideMaterial;
-		HashBuilder << LSComponent->OverrideHoleMaterial;
+		HashBuilder << LSComponent->OverrideHoleMaterial;  //Hole material matters regardless of which base material is used.
 	}
 
 	// Nanite enabled?
@@ -252,7 +259,7 @@ static UMaterialInterface* BakeLandscapeMaterial(const FHLODBuildContext& InHLOD
 	// Validate that the flatten material expects world space normals
 	if (LandscapeMaterial->bTangentSpaceNormal)
 	{
-		UE_LOG(LogHLODBuilder, Error, TEXT("Landscape flatten material %s should use world space normals rather than tangent space normals."), *LandscapeMaterial->GetName());
+		UE_LOGF(LogHLODBuilder, Error, "Landscape flatten material %ls should use world space normals rather than tangent space normals.", *LandscapeMaterial->GetName());
 	}
 
 	FMaterialProxySettings MaterialProxySettings;
@@ -267,10 +274,11 @@ static UMaterialInterface* BakeLandscapeMaterial(const FHLODBuildContext& InHLOD
 	TArray<UObject*> GeneratedAssets;
 	UMaterialInstanceConstant* LandscapeMaterialInstance = FMaterialUtilities::CreateFlattenMaterialInstance(InHLODBuildContext.AssetsOuter->GetPackage(), MaterialProxySettings, LandscapeMaterial, LandscapeFlattenMaterial, InHLODBuildContext.AssetsBaseName, InLandscapeProxy->GetName(), GeneratedAssets);
 
-	Algo::ForEach(GeneratedAssets, [](UObject* Asset) 
+	Algo::ForEach(GeneratedAssets, [&InHLODBuildContext](UObject* Asset) 
 	{
-		// We don't want any of the generate HLOD assets to be public
+		// We don't want any of the generate HLOD assets to be public, unless required by HLODBuildContext
 		Asset->ClearFlags(RF_Public | RF_Standalone);
+		Asset->SetFlags(InHLODBuildContext.AssetsObjectFlags);
 
 		// Use clamp texture addressing to avoid artifacts between tiles
 		if (UTexture2D* Texture = Cast<UTexture2D>(Asset))
@@ -312,6 +320,7 @@ TArray<UActorComponent*> ULandscapeHLODBuilder::Build(const FHLODBuildContext& I
 	for (ALandscapeProxy* LandscapeProxy : LandscapeProxies)
 	{
 		UStaticMesh* StaticMesh = NewObject<UStaticMesh>(InHLODBuildContext.AssetsOuter);
+		StaticMesh->SetFlags(InHLODBuildContext.AssetsObjectFlags);
 
 		const bool bExportNaniteEnabled = LandscapeProxy->IsNaniteEnabled() || GetDefault<UStaticMesh>()->IsNaniteForceEnabled();
 
@@ -352,7 +361,7 @@ TArray<UActorComponent*> ULandscapeHLODBuilder::Build(const FHLODBuildContext& I
 			// It's possible for landscape proxies to have no mesh data, in this case the export will fail...
 			if (!LandscapeProxy->ExportToRawMesh(ExportParams, *MeshDescription))
 			{
-				UE_LOG(LogHLODBuilder, Display, TEXT("Skipping HLOD builder for landscape proxy '%s' as it failed to export a mesh!"), *LandscapeProxy->GetFullName());
+				UE_LOGF(LogHLODBuilder, Display, "Skipping HLOD builder for landscape proxy '%ls' as it failed to export a mesh!", *LandscapeProxy->GetFullName());
 				continue;
 			}
 

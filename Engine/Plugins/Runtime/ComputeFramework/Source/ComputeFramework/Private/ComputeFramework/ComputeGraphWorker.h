@@ -3,7 +3,9 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Async/Future.h"
 #include "ComputeFramework/ComputeDataProvider.h"
+#include "ComputeFramework/ComputeFrameworkKernelTiming.h"
 #include "ComputeWorkerInterface.h"
 #include "RHIDefinitions.h"
 #include "Shader.h"
@@ -29,6 +31,9 @@ public:
 		TArray<FComputeDataProviderRenderProxy*> InDataProviderRenderProxies,
 		FSimpleDelegate InFallbackDelegate,
 		bool bInEnableRenderCaptures,
+#if HAS_GPU_STATS
+		TArray<TPromise<FComputeFrameworkKernelTiming>> InKernelTimingPromises,
+#endif
 		const UObject* OwnerPointer = nullptr);
 
 	void Abort(const UObject* OwnerPointer);
@@ -61,6 +66,14 @@ private:
 		FSimpleDelegate FallbackDelegate;
 		/** Whether render captures are enabled. */
 		bool bEnableRenderCaptures = false;
+#if HAS_GPU_STATS
+		/** One TPromise per kernel (parallel to graph kernels). Moved into FComputeFrameworkGPUStat objects during SubmitWork. */
+		mutable TArray<TPromise<FComputeFrameworkKernelTiming>> KernelTimingPromises;
+
+		/** Fulfills any remaining promises with a zero result so consumers don't block, then clears the array.
+		 *  Called on validation failure (!bIsValid path) and explicitly from Abort() before the invocation is removed. */
+		void SendNullKernelTimings() const;
+#endif
 
 		~FGraphInvocation();
 	};

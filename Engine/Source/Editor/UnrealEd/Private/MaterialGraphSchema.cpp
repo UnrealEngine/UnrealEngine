@@ -48,6 +48,7 @@
 #include "Editor/AssetReferenceFilter.h"
 #include "IAssetTools.h"
 #include "MaterialEditorActions.h"
+#include "MaterialGraph/MaterialShaderValueTypeObject.h"
 #include "MaterialGraphNode_Knot.h"
 #include "RenderUtils.h"
 #include "MaterialEditorSettings.h"
@@ -272,8 +273,6 @@ const FName UMaterialGraphSchema::PC_Required(TEXT("required"));
 const FName UMaterialGraphSchema::PC_Optional(TEXT("optional"));
 const FName UMaterialGraphSchema::PC_MaterialInput(TEXT("materialinput"));
 const FName UMaterialGraphSchema::PC_Exec(TEXT("exec"));
-const FName UMaterialGraphSchema::PC_Void(TEXT("void"));
-const FName UMaterialGraphSchema::PC_ValueType(TEXT("value"));
 
 const FName UMaterialGraphSchema::PSC_Red(TEXT("red"));
 const FName UMaterialGraphSchema::PSC_Green(TEXT("green"));
@@ -616,11 +615,10 @@ bool UMaterialGraphSchema::TryCreateConnection(UEdGraphPin* A, UEdGraphPin* B) c
 	return bModified;
 }
 
-namespace Private
-{
-FLinearColor GetColorForConnectionType(const UGraphEditorSettings* Settings, UE::Shader::EValueType ConnectionType)
+FLinearColor UMaterialGraphSchema::GetColorForConnectionType(UE::Shader::EValueType ConnectionType)
 {
 	using namespace UE::Shader;
+	const UGraphEditorSettings* Settings = GetDefault<UGraphEditorSettings>();
 	if (ConnectionType == EValueType::Any)
 	{
 		return Settings->WildcardPinTypeColor;
@@ -673,7 +671,6 @@ FLinearColor GetColorForConnectionType(const UGraphEditorSettings* Settings, UE:
 
 	return Settings->DefaultPinTypeColor;
 }
-} // namespace Private
 
 FLinearColor UMaterialGraphSchema::GetPinTypeColor(const FEdGraphPinType& PinType) const
 {
@@ -704,18 +701,21 @@ FLinearColor UMaterialGraphSchema::GetPinTypeColor(const FEdGraphPinType& PinTyp
 	{
 		return InactivePinColor;
 	}
-	else if (PinType.PinCategory == PC_ValueType)
-	{
-		const UE::Shader::EValueType ValueType = UE::Shader::FindValueType(PinType.PinSubCategory);
-		const UGraphEditorSettings* Settings = GetDefault<UGraphEditorSettings>();
-		return Private::GetColorForConnectionType(Settings, ValueType);
-	}
-	else if (PinType.PinCategory == PC_Void)
-	{
-		return InactivePinColor;
-	}
 
 	return ActivePinColor;
+}
+
+FLinearColor UMaterialGraphSchema::GetPinColor(const UEdGraphPin* InPin) const
+{
+	if (InPin)
+	{
+		if (const UMaterialShaderValueTypeObject* ValueTypeObj = Cast<UMaterialShaderValueTypeObject>(InPin->PinType.PinSubCategoryObject.Get()))
+		{
+			return GetColorForConnectionType(ValueTypeObj->ValueType);
+		}
+		return GetPinTypeColor(InPin->PinType);
+	}
+	return FLinearColor::Black;
 }
 
 void UMaterialGraphSchema::BreakNodeLinks(UEdGraphNode& TargetNode) const
@@ -891,6 +891,37 @@ void UMaterialGraphSchema::DroppedAssetsOnGraph(const TArray<struct FAssetData>&
 	}
 }
 
+void UMaterialGraphSchema::DroppedAssetsOnNode(const TArray<struct FAssetData>& Assets, const FVector2f& GraphPosition, UEdGraphNode* Node) const
+{
+	const UMaterialGraphNode* MaterialGraphNode = Cast<UMaterialGraphNode>(Node);
+	if (!MaterialGraphNode || !MaterialGraphNode->MaterialExpression)
+	{
+		return;
+	}
+	UMaterialExpression* Expression = MaterialGraphNode->MaterialExpression;
+
+	TSharedPtr<IAssetReferenceFilter> AssetReferenceFilter = FMaterialEditorUtilities::MakeMaterialAssetReferenceFilter(MaterialGraphNode->GetGraph());
+
+	// Drop a texture onto a TextureSample node -> replace texture
+	if (UMaterialExpressionTextureSample* TextureSampleNode = Cast<UMaterialExpressionTextureSample>(Expression))
+	{
+		if (Assets.Num() < 1 || (AssetReferenceFilter.IsValid() && !AssetReferenceFilter->PassesFilter(Assets[0])))
+		{
+			return;
+		}
+
+		if (UTexture* Tex = Cast<UTexture>(Assets[0].GetAsset()))
+		{
+			const FScopedTransaction Transaction(LOCTEXT("MaterialEditorReplaceTexture", "Material Editor: Replace texture"));
+			TextureSampleNode->Modify();
+			TextureSampleNode->Texture = Tex;
+			TextureSampleNode->AutoSetSampleType();
+
+			FMaterialEditorUtilities::ForceRefreshExpressionPreviews(Node->GetGraph());
+		}
+	}
+}
+
 void UMaterialGraphSchema::UpdateMaterialOnDefaultValueChanged(const UEdGraph* Graph) const
 {
 	FMaterialEditorUtilities::UpdateMaterialAfterGraphChange(Graph);
@@ -957,7 +988,6 @@ void UMaterialGraphSchema::GetMaterialFunctionActions(FGraphActionMenuBuilder& A
 			{
 				// Gather the relevant information from the asset data
 				const FString FunctionPathName = AssetData.GetObjectPathString();
-				const FText Description = AssetData.GetTagValueRef<FText>("Description");
 				TArray<FString> LibraryCategories;
 				{
 					const FString LibraryCategoriesString = AssetData.GetTagValueRef<FString>("LibraryCategories");
@@ -1033,14 +1063,17 @@ void UMaterialGraphSchema::GetMaterialFunctionActions(FGraphActionMenuBuilder& A
 						FunctionName = FunctionPathName.Right(FunctionPathName.Len() - PeriodIndex - 1);
 					}
 				}
-
+				// Remove leading slash
+				const FText AssetPath = FText::FromString(AssetData.PackagePath.ToString().RightChop(1));
+				const FText Description = AssetData.GetTagValueRef<FText>("Description");
+				const FText Tooltip = FText::Format(LOCTEXT("MaterialFunctionActionTooltip", "Location: {0}\n{1}"), AssetPath, Description);
 				// For each category the function should belong to...
 				for (const FText& CategoryName : LibraryCategoriesText)
 				{
 					TSharedPtr<FMaterialGraphSchemaAction_NewFunctionCall> NewFunctionAction(new FMaterialGraphSchemaAction_NewFunctionCall(
 						CategoryName,
 						FText::FromString(FunctionName),
-						Description, 0));
+						Tooltip, 0));
 					ActionMenuBuilder.AddAction(NewFunctionAction);
 					NewFunctionAction->FunctionPath = FunctionPathName;
 				}
@@ -1075,7 +1108,7 @@ void UMaterialGraphSchema::GetCommentAction(FGraphActionMenuBuilder& ActionMenuB
 	}
 }
 
-void UMaterialGraphSchema::GetNamedRerouteActions(FGraphActionMenuBuilder& ActionMenuBuilder, const UEdGraph* CurrentGraph) const
+void UMaterialGraphSchema::GetNamedRerouteActionsForGraph(FGraphActionListBuilderBase& OutAllActions, const UEdGraph* CurrentGraph)
 {
 	if (CurrentGraph)
 	{
@@ -1090,11 +1123,16 @@ void UMaterialGraphSchema::GetNamedRerouteActions(FGraphActionMenuBuilder& Actio
 					const FText Tooltip = FText::Format(LOCTEXT("NamedRerouteTooltip", "Add a usage of {0} here"), Name);
 					TSharedPtr<FMaterialGraphSchemaAction_NewNamedRerouteUsage> NewAction(new FMaterialGraphSchemaAction_NewNamedRerouteUsage(Category, Name, Tooltip, 1 /* We want named reroutes to be on top */));
 					NewAction->Declaration = Declaration;
-					ActionMenuBuilder.AddAction(NewAction);
+					OutAllActions.AddAction(NewAction);
 				}
 			}
 		}
 	}
+}
+
+void UMaterialGraphSchema::GetNamedRerouteActions(FGraphActionMenuBuilder& ActionMenuBuilder, const UEdGraph* CurrentGraph) const
+{
+	GetNamedRerouteActionsForGraph(ActionMenuBuilder, CurrentGraph);
 }
 
 bool UMaterialGraphSchema::HasCompatibleConnection(const FAssetData& FunctionAssetData, EMaterialValueType TestType, EEdGraphPinDirection TestDirection) const
@@ -1219,6 +1257,43 @@ void UMaterialGraphSchema::GetAssetsGraphHoverMessage(const TArray<FAssetData>& 
 	if (OutOkIcon)
 	{
 		OutTooltipText.Reset();
+	}
+}
+
+void UMaterialGraphSchema::GetAssetsNodeHoverMessage(const TArray<struct FAssetData>& Assets, const UEdGraphNode* HoverNode, FString& OutTooltipText, bool& OutOkIcon) const
+{
+	OutTooltipText = FString();
+	OutOkIcon = false;
+
+	const UMaterialGraphNode* MaterialGraphNode = Cast<UMaterialGraphNode>(HoverNode);
+	if (!MaterialGraphNode || !MaterialGraphNode->MaterialExpression)
+	{
+		return;
+	}
+	UMaterialExpression* Expression = MaterialGraphNode->MaterialExpression;
+
+	if (UMaterialExpressionTextureSample* TextureSampleNode = Cast<UMaterialExpressionTextureSample>(Expression))
+	{
+		if (Assets.Num() < 1)
+		{
+			return;
+		}
+
+		const FAssetData& AssetData = Assets[0];
+		if (UTexture* Tex = Cast<UTexture>(AssetData.GetAsset()))
+		{
+			TSharedPtr<IAssetReferenceFilter> AssetReferenceFilter = FMaterialEditorUtilities::MakeMaterialAssetReferenceFilter(MaterialGraphNode->GetGraph());
+
+			FText FailureReason;
+			if (AssetReferenceFilter.IsValid() && !AssetReferenceFilter->PassesFilter(AssetData, &FailureReason))
+			{
+				OutTooltipText = FailureReason.ToString();
+			}
+			else
+			{
+				OutOkIcon = true;
+			}
+		}
 	}
 }
 

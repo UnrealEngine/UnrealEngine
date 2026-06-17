@@ -4,17 +4,16 @@
 
 #include "HAL/Platform.h"
 #include "HAL/PreprocessorHelpers.h"
+#include "UObject/CoreReflectedTypeAccessors.h"
 
 // When passed to pragma message will result in clickable warning in VS
-#define WARNING_LOCATION(Line) __FILE__ "(" PREPROCESSOR_TO_STRING(Line) ")"
+#define WARNING_LOCATION(Line) __FILE__ "(" UE_STRINGIZE(Line) ")"
 
 // This file is included in some resource files, which issue a warning:
 //
 // warning RC4011: identifier truncated to 'PLATFORM_CAN_SUPPORT_EDITORONLY'
 //
-// due to limitations of resource compiler. The only thing needed from this file
-// for resource compilation is PREPROCESSOR_TO_STRING macro at the end, so we take
-// rest of code out for resource compilation.
+// due to limitations of resource compiler.
 #ifndef RC_INVOKED
 
 #define PLAYWORLD_PACKAGE_PREFIX TEXT("UEDPIE")
@@ -131,10 +130,6 @@
 	#define USING_INSTRUMENTATION 0
 #endif
 
-#ifndef USING_THREAD_SANITISER
-	#define USING_THREAD_SANITISER 0
-#endif
-
 #if USING_THREAD_SANITISER || USING_INSTRUMENTATION
 	#if !defined( TSAN_SAFE ) || !defined( TSAN_BEFORE ) || !defined( TSAN_AFTER ) || !defined( TSAN_ATOMIC )
 		#error Thread Sanitiser macros are not configured correctly for this platform
@@ -166,8 +161,8 @@ enum EPerElement {PerElement};
 
 // Push and pop macro definitions
 #ifdef __clang__
-	#define UE_PUSH_MACRO(name) _Pragma(PREPROCESSOR_TO_STRING(push_macro(name)))
-	#define UE_POP_MACRO(name) _Pragma(PREPROCESSOR_TO_STRING(pop_macro(name)))
+	#define UE_PUSH_MACRO(name) _Pragma(UE_STRINGIZE(push_macro(name)))
+	#define UE_POP_MACRO(name) _Pragma(UE_STRINGIZE(pop_macro(name)))
 #else
 	#define UE_PUSH_MACRO(name) __pragma(push_macro(name))
 	#define UE_POP_MACRO(name) __pragma(pop_macro(name))
@@ -175,11 +170,11 @@ enum EPerElement {PerElement};
 
 #ifdef __COUNTER__
 	// Created a variable with a unique name
-	#define ANONYMOUS_VARIABLE( Name ) PREPROCESSOR_JOIN(Name, __COUNTER__)
+	#define ANONYMOUS_VARIABLE( Name ) UE_JOIN(Name, __COUNTER__)
 #else
 	// Created a variable with a unique name.
 	// Less reliable than the __COUNTER__ version.
-	#define ANONYMOUS_VARIABLE( Name ) PREPROCESSOR_JOIN(Name, __LINE__)
+	#define ANONYMOUS_VARIABLE( Name ) UE_JOIN(Name, __LINE__)
 #endif
 
 /** Thread-safe call once helper for void functions, similar to std::call_once without the std::once_flag */
@@ -374,7 +369,7 @@ enum EPerElement {PerElement};
 #endif // !defined(__INTELLISENSE__)
 
 #ifndef UE_DEPRECATED_FORGAME
-	#define UE_DEPRECATED_FORGAME PREPROCESSOR_NOTHING_FUNCTION
+	#define UE_DEPRECATED_FORGAME UE_EMPTY_FUNCTION
 #endif
 
 #ifndef UE_DEPRECATED_FORENGINE
@@ -390,12 +385,12 @@ enum EPerElement {PerElement};
 	#define UE_DEPRECATED_HEADER(Version, Message)
 #elif defined(_MSC_VER)
     #if UE_WARNINGS_AS_ERRORS
-    	#define UE_DEPRECATED_HEADER(Version, Message) __pragma(message(__FILE__ "(" PREPROCESSOR_TO_STRING(__LINE__) "): error C4996: " Message " Please update your code to the new API before upgrading to the next release, otherwise your project will no longer compile."))
+    	#define UE_DEPRECATED_HEADER(Version, Message) __pragma(message(__FILE__ "(" UE_STRINGIZE(__LINE__) "): error C4996: " Message " Please update your code to the new API before upgrading to the next release, otherwise your project will no longer compile."))
     #else
-    	#define UE_DEPRECATED_HEADER(Version, Message) __pragma(message(__FILE__ "(" PREPROCESSOR_TO_STRING(__LINE__) "): warning C4996: " Message " Please update your code to the new API before upgrading to the next release, otherwise your project will no longer compile."))
+    	#define UE_DEPRECATED_HEADER(Version, Message) __pragma(message(__FILE__ "(" UE_STRINGIZE(__LINE__) "): warning C4996: " Message " Please update your code to the new API before upgrading to the next release, otherwise your project will no longer compile."))
     #endif
 #else
-	#define UE_DEPRECATED_HEADER(Version, Message) _Pragma(PREPROCESSOR_TO_STRING(message(Message " Please update your code to the new API before upgrading to the next release, otherwise your project will no longer compile.")))
+	#define UE_DEPRECATED_HEADER(Version, Message) _Pragma(UE_STRINGIZE(message(Message " Please update your code to the new API before upgrading to the next release, otherwise your project will no longer compile.")))
 #endif
 
 
@@ -418,23 +413,23 @@ struct TStaticDeprecateExpression
  * Can be used in the same contexts as static_assert but gives a warning rather than an error, and 'fails' if the expression is true rather than false.
  */
 #define UE_STATIC_DEPRECATE(Version, bExpression, Message) \
-	struct PREPROCESSOR_JOIN(FDeprecationMsg_, __LINE__) { \
+	struct UE_JOIN(FDeprecationMsg_, __LINE__) { \
 		[[deprecated(Message " - Please update your code to the new API before upgrading to the next release, otherwise your project will no longer compile.")]] \
 		static constexpr int condition(TStaticDeprecateExpression<true>) { return 1; } \
 		static constexpr int condition(TStaticDeprecateExpression<false>) { return 1; } \
 	}; \
-	enum class PREPROCESSOR_JOIN(EDeprecationMsg_, __LINE__) { Value = PREPROCESSOR_JOIN(FDeprecationMsg_, __LINE__)::condition(TStaticDeprecateExpression<!!(bExpression)>()) }
+	enum class UE_JOIN(EDeprecationMsg_, __LINE__) { Value = UE_JOIN(FDeprecationMsg_, __LINE__)::condition(TStaticDeprecateExpression<!!(bExpression)>()) }
 
 /**
  * Can be used in the same contexts as static_assert but gives a warning rather than an error
  */
 #define UE_STATIC_ASSERT_WARN(bExpression, Message) \
-	struct PREPROCESSOR_JOIN(FStaticWarningMsg_, __LINE__) { \
+	struct UE_JOIN(FStaticWarningMsg_, __LINE__) { \
 		[[deprecated(Message)]] \
 		static constexpr int condition(TStaticDeprecateExpression<true>) { return 1; } \
 		static constexpr int condition(TStaticDeprecateExpression<false>) { return 1; } \
 	}; \
-	enum class PREPROCESSOR_JOIN(EStaticWarningMsg_, __LINE__) { Value = PREPROCESSOR_JOIN(FStaticWarningMsg_, __LINE__)::condition(TStaticDeprecateExpression<!(bExpression)>()) }
+	enum class UE_JOIN(EStaticWarningMsg_, __LINE__) { Value = UE_JOIN(FStaticWarningMsg_, __LINE__)::condition(TStaticDeprecateExpression<!(bExpression)>()) }
 
 // These defines are used to mark a difference between two pointers as expected to fit into the specified range
 // while still leaving something searchable if the surrounding code is updated to work with a 64 bit count/range
@@ -604,6 +599,10 @@ enum class EInputDeviceConnectionState : uint8
 	/** Definitely connected and powered on */
 	Connected
 };
+
+#ifdef COREUOBJECT_API
+template<> COREUOBJECT_API UEnum* StaticEnum<EInputDeviceConnectionState>();
+#endif
 
 /** Data about an input device's current state */
 struct FPlatformInputDeviceState

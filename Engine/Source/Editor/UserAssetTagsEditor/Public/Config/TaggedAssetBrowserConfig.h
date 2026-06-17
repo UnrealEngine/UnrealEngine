@@ -2,9 +2,10 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
 #include "EditorConfigBase.h"
 #include "TaggedAssetBrowserConfig.generated.h"
+
+#define UE_API USERASSETTAGSEDITOR_API
 
 USTRUCT()
 struct FPerTaggedAssetBrowserSavedState
@@ -15,15 +16,16 @@ struct FPerTaggedAssetBrowserSavedState
 	TArray<FName> PrimaryFilterSelection;
 };
 
-UCLASS(EditorConfig="TaggedAssetBrowser")
-class USERASSETTAGSEDITOR_API UTaggedAssetBrowserConfig : public UEditorConfigBase
+UCLASS(MinimalAPI, EditorConfig="TaggedAssetBrowser")
+class UTaggedAssetBrowserConfig : public UEditorConfigBase
 {
 	GENERATED_BODY()
 public:
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnPropertyChanged, const FPropertyChangedEvent&);
 		
-	static UTaggedAssetBrowserConfig* Get();
-	static void Shutdown();
+	static UE_API UTaggedAssetBrowserConfig* Get();
+	static UE_API void Shutdown();
+	static UE_API bool HasInstance();
 	
 	FOnPropertyChanged& OnPropertyChanged() { return OnPropertyChangedDelegate; }
 	
@@ -36,9 +38,11 @@ public:
 	UPROPERTY(meta=(EditorConfig))
 	bool bShowDeprecatedAssets = false;
 
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;	
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;	
 private:
-	static TStrongObjectPtr<UTaggedAssetBrowserConfig> Instance;
+	static UE_API TStrongObjectPtr<UTaggedAssetBrowserConfig> Instance;
 
 	FOnPropertyChanged OnPropertyChangedDelegate;
 };
+
+#undef UE_API

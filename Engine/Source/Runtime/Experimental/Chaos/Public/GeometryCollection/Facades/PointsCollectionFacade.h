@@ -18,7 +18,7 @@ namespace GeometryCollection::Facades
 	{
 	public:
 		/**
-		* FSelectionFacade Constuctor
+		* FPointsCollectionFacade Constuctor
 		*/
 		CHAOS_API FPointsCollectionFacade(FManagedArrayCollection& InSelf);
 		CHAOS_API FPointsCollectionFacade(const FManagedArrayCollection& InSelf);

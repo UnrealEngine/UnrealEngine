@@ -4,7 +4,7 @@
 
 #include "AnimGraphNode_CustomProperty.h"
 #include "AnimNode_ControlRig.h"
-#include "SSearchableComboBox.h"
+#include "Widgets/Input/SSearchableComboBox.h"
 #include "ControlRigIOMapping.h"
 #include "AnimGraphNode_ControlRig.generated.h"
 
@@ -26,6 +26,10 @@ class UAnimGraphNode_ControlRig : public UAnimGraphNode_CustomProperty
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	virtual void PostReconstructNode() override;
 	virtual void PreloadRequiredAssets() override;
+	virtual UObject* GetJumpTargetForDoubleClick() const override;
+	virtual UStruct* GetTargetSkeletonStruct() const override;
+	virtual UStruct* GetTargetStruct() const override;
+	virtual FControlRigAssetStrongReference GetTargetAssetReference() const;
 
 private:
 	// UEdGraphNode interface

@@ -501,7 +501,7 @@ bool UNiagaraDataInterfaceRenderTarget2D::InitPerInstanceData(void* PerInstanceD
 	{
 		if (bValidGpuDataInterface)
 		{
-			UE_LOG(LogNiagara, Warning, TEXT("NDIRT2D failed to find a render target format that supports UAV store"));
+			UE_LOGF(LogNiagara, Warning, "NDIRT2D failed to find a render target format that supports UAV store");
 			return false;
 		}
 		return true;
@@ -637,8 +637,8 @@ NIAGARA_API bool UNiagaraDataInterfaceRenderTarget2D::SimCacheWriteFrame(UObject
 					RenderTargetReadback.EnqueueCopy(RHICmdList, InstanceData_RT->TextureRHI, FIntVector(0, 0, 0), 0, FIntVector(RT_VolumeResolution.X, RT_VolumeResolution.Y, 1));
 
 					// Sync the GPU. Unfortunately we can't use the fences because not all RHIs implement them yet.
-					RHICmdList.BlockUntilGPUIdle();
-					RHICmdList.FlushResources();
+					constexpr bool bFlushResources = true;
+					RHICmdList.SubmitAndBlockUntilGPUIdle(bFlushResources);
 
 					//Lock the readback staging texture
 					int32 RowPitchInPixels;
@@ -846,7 +846,7 @@ void UNiagaraDataInterfaceRenderTarget2D::VMSetFormat(FVectorVMExternalFunctionC
 
 			if (bInheritUserParameterSettings && InstData->RTUserParamBinding.GetValue<UTextureRenderTarget2D>())
 			{
-				UE_LOG(LogNiagara, Warning, TEXT("Overriding inherited volume render target format"));
+				UE_LOGF(LogNiagara, Warning, "Overriding inherited volume render target format");
 			}
 		}
 	}
@@ -890,7 +890,7 @@ bool UNiagaraDataInterfaceRenderTarget2D::PerInstanceTick(void* PerInstanceData,
 			}
 			else
 			{
-				UE_LOG(LogNiagara, Error, TEXT("RenderTarget UserParam is required but invalid."));
+				UE_LOGF(LogNiagara, Error, "RenderTarget UserParam is required but invalid.");
 			}
 		}
 	}
@@ -1049,7 +1049,7 @@ void FNiagaraDataInterfaceProxyRenderTarget2DProxy::PostSimulate(const FNDIGpuCo
 	if (ProxyData->bPreviewTexture && ProxyData->TransientRDGTexture)
 	{
 		FNiagaraGpuComputeDebugInterface GpuComputeDebugInterface = Context.GetComputeDispatchInterface().GetGpuComputeDebugInterface();
-		GpuComputeDebugInterface.AddTexture(Context.GetGraphBuilder(), Context.GetSystemInstanceID(), SourceDIName, ProxyData->TransientRDGTexture);
+		GpuComputeDebugInterface.AddTexture(Context.GetGraphBuilder(), Context.GetSystemInstanceID(), GetSourceDIName(), ProxyData->TransientRDGTexture);
 	}
 #endif
 

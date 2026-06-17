@@ -373,7 +373,7 @@ void UPCapPropActorFactory::PostSpawnActor(UObject* Asset, AActor* NewActor)
 					FSubobjectDataHandle NewPropComponentHandle = SubSystem->AddNewSubobject(NewObjectParams, FailureReason);
 				}
 				
-				UE_LOG(LogPCap, Display, TEXT("New PCap Prop Component added to %s"), *NewActor->GetActorLabel())
+				UE_LOGF(LogPCap, Display, "New PCap Prop Component added to %ls", *NewActor->GetActorLabel())
 			}
 
 			//If the new actor has been spawned from a BP class, check it has a Prop component and set the Live Link Subject
@@ -389,7 +389,7 @@ void UPCapPropActorFactory::PostSpawnActor(UObject* Asset, AActor* NewActor)
 			}
 			else
 			{
-				UE_LOG(LogPCap, Display, TEXT("Prop spawned from data asset with no valid PcapProp component. %s"), *NewActor->GetActorLabel())
+				UE_LOGF(LogPCap, Display, "Prop spawned from data asset with no valid PcapProp component. %ls", *NewActor->GetActorLabel())
 			}
 		}
 	}

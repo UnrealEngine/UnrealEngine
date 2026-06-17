@@ -4,6 +4,7 @@
 #include "Engine/Engine.h"
 #include "Engine/Texture.h"
 #include "RenderingThread.h"
+#include "ShaderPlatformConfig.h"
 #include "TextureResource.h"
 
 #if WITH_EDITOR
@@ -101,7 +102,7 @@ void UTextureCollection::PostLoad()
 			}
 		}
 
-		UpdateResource();
+		UpdateResource(false);
 	}
 }
 
@@ -151,7 +152,7 @@ FTextureCollectionResource* UTextureCollection::GetResource()
 FTextureCollectionResource* UTextureCollection::CreateResource()
 {
 	// TODO: christopher.waters - We should add a way to query the RHI to see if bindless is enabled.
-	ERHIBindlessConfiguration BindlessResourcesConfig = RHIGetRuntimeBindlessConfiguration(GMaxRHIShaderPlatform);
+	ERHIBindlessConfiguration BindlessResourcesConfig = FShaderPlatformConfig::GetBindlessConfiguration(GMaxRHIShaderPlatform);
 	if (BindlessResourcesConfig == ERHIBindlessConfiguration::Disabled || !GRHIGlobals.bSupportsBindless)
 	{
 		return nullptr;
@@ -177,7 +178,7 @@ void UTextureCollection::ReleaseResource()
 	}
 }
 
-void UTextureCollection::UpdateResource()
+void UTextureCollection::UpdateResource(bool bNotifyMaterials)
 {
 	// Release the existing texture resource.
 	ReleaseResource();
@@ -209,7 +210,10 @@ void UTextureCollection::UpdateResource()
 	}
 
 #if WITH_EDITOR
-	NotifyMaterials();
+	if (bNotifyMaterials)
+	{
+		NotifyMaterials();
+	}
 #endif // WITH_EDITOR
 }
 

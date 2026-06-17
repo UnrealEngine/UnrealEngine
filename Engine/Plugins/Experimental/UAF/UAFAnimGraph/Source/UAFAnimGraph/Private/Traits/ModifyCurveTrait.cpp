@@ -28,38 +28,76 @@ void UE::UAF::FModifyCurveTrait::PostEvaluate(FEvaluateTraversalContext& Context
 	FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
 	check(InstanceData);
 
-	// Copy Alpha value since it is 'latent'
-	InstanceData->Alpha = SharedData->GetAlpha(Binding);
+	float Alpha = SharedData->GetAlpha(Binding);
+	EAnimNext_ModifyCurveApplyMode ApplyMode = SharedData->GetApplyMode(Binding);
+	TConstArrayView<FModifyCurveParameters> CurveParameters = SharedData->GetModifyCurveParameters(Binding);;
 
 #if ENABLE_ANIM_DEBUG 
 	InstanceData->HostObject = Context.GetHostObject();
 #endif // ENABLE_ANIM_DEBUG 
 
-	Context.AppendTask(FModifyCurveTask::Make(InstanceData, SharedData));
+	Context.AppendTask(FModifyCurveTask::Make(Alpha, ApplyMode, CurveParameters));
 }
 
-FModifyCurveTask FModifyCurveTask::Make(UE::UAF::FModifyCurveTrait::FInstanceData* InstanceData,
-	const UE::UAF::FModifyCurveTrait::FSharedData* SharedData)
+FModifyCurveTask FModifyCurveTask::Make(float Alpha, EAnimNext_ModifyCurveApplyMode ApplyMode, TConstArrayView<FModifyCurveParameters> CurveParameters)
 {
 	FModifyCurveTask Task;
-	Task.InstanceData = InstanceData;
-	Task.SharedData = SharedData;
+	Task.Alpha = Alpha;
+	Task.ApplyMode = ApplyMode;
+	Task.ModifyCurveParameters = CurveParameters;
 	return Task;
 }
 
 void FModifyCurveTask::Execute(UE::UAF::FEvaluationVM& VM) const
 {
 	using namespace UE::UAF;
+
+	if (VM.GetActiveNamedSet())
+	{
+		if (const TUniquePtr<FValueBundle>* Collection = VM.PeekValue<TUniquePtr<FValueBundle>>(ATTRIBUTE_STACK_NAME, 0))
+		{
+			FAttributeNamedSetPtr NamedSet = (*Collection)->GetNamedSet();
+			if (FAttributeTypedSetPtr FloatTypedSet = NamedSet->FindTypedSet<FFloatAnimationAttribute>())
+			{
+				FAttributeMappingKey MappingKey = FAttributeMappingKey::MakeFromTo<FFloatAnimationAttribute>();
+				
+				if (TUnboundValueMap<FFloatAnimationAttribute>* FloatMap = (*Collection)->GetUnboundValueMaps().Find<FFloatAnimationAttribute>())
+				{
+					for (const FModifyCurveParameters& CurveParameters : ModifyCurveParameters)
+					{
+						if (FFloatAnimationAttribute* Float = FloatMap->Find(CurveParameters.CurveName))
+						{
+							const float CurrentValue = (*Float).Value;
+							const float UpdatedValue = ProcessCurveOperation(CurrentValue, CurveParameters.CurveValue, Alpha, ApplyMode);
+							(*Float).Value = UpdatedValue;
+						}
+					}
+				}
+
+				if (TBoundValueMap<FFloatAnimationAttribute>* FloatMap = (*Collection)->GetBoundValueMaps().Find<FFloatAnimationAttribute>(MappingKey))
+				{
+					for (const FModifyCurveParameters& CurveParameters : ModifyCurveParameters)
+					{
+						if (const FAttributeSetIndex RootMotionAttributeIndex = FloatTypedSet->FindIndex(CurveParameters.CurveName))
+						{
+							const float CurrentValue = (*FloatMap)[RootMotionAttributeIndex].Value;
+							const float UpdatedValue = ProcessCurveOperation(CurrentValue, CurveParameters.CurveValue, Alpha, ApplyMode);
+							(*FloatMap)[RootMotionAttributeIndex].Value = UpdatedValue;
+						}
+					}
+				}
+			}
+		}
+	}
 	
 	if (const TUniquePtr<FKeyframeState>* Keyframe = VM.PeekValue<TUniquePtr<FKeyframeState>>(KEYFRAME_STACK_NAME, 0))
 	{
-		for (const FModifyCurveParameters& CurveParameters : SharedData->ModifyCurveParameters)
+		for (const FModifyCurveParameters& CurveParameters : ModifyCurveParameters)
 		{
 			float CurrentValue = Keyframe->Get()->Curves.Get(CurveParameters.CurveName);
-			float UpdatedValue = ProcessCurveOperation(CurrentValue, CurveParameters.CurveValue, InstanceData->Alpha, SharedData->ApplyMode);
+			float UpdatedValue = ProcessCurveOperation(CurrentValue, CurveParameters.CurveValue, Alpha, ApplyMode);
 			Keyframe->Get()->Curves.Set(CurveParameters.CurveName, UpdatedValue);
 		}
-		
 	}
 }
 

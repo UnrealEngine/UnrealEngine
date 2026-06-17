@@ -3,6 +3,7 @@
 #include "Async/Future.h"
 #include "Containers/StaticArray.h"
 #include "Containers/UnrealString.h"
+#include "Delegates/DelegateCombinations.h"
 #include "Misc/AutomationTest.h"
 #include "Templates/Tuple.h"
 #include "UObject/Object.h"
@@ -74,9 +75,10 @@ bool FAIAssistantWebJavaScriptResultDelegateTestRegisterResultHandler::RunTest(
 		NewObject<UAIAssistantWebJavaScriptResultDelegate>());
 
 	FString HandlerId = ResultDelegate->RegisterResultHandler(
-		[](UAIAssistantWebJavaScriptResultDelegate::FResultHandlerContext&&) -> bool
+		[](UAIAssistantWebJavaScriptResultDelegate::FResultHandlerContext&&) ->
+			UAIAssistantWebJavaScriptResultDelegate::EHandlerStatus
 		{
-			return true;
+			return UAIAssistantWebJavaScriptResultDelegate::EHandlerStatus::Unregister;
 		});
 	(void)TestNotEqual(TEXT("HandlerId"), TEXT(""), HandlerId);
 	return true;
@@ -100,7 +102,7 @@ bool FAIAssistantWebJavaScriptResultDelegateTestCallResultHandler::RunTest(
 		FString HandlerId = ResultDelegate->RegisterResultHandler(
 			[this, &ExpectedJsonResult, bExpectedJsonResultIsError, &bCalledHandler](
 				UAIAssistantWebJavaScriptResultDelegate::FResultHandlerContext&&
-				ResultHandlerContext) -> bool
+				ResultHandlerContext) -> UAIAssistantWebJavaScriptResultDelegate::EHandlerStatus
 			{
 				(void)TestEqual(
 					TEXT("JsonResult"), ExpectedJsonResult,
@@ -109,7 +111,7 @@ bool FAIAssistantWebJavaScriptResultDelegateTestCallResultHandler::RunTest(
 					TEXT("bJsonResultIsError"), bExpectedJsonResultIsError,
 					ResultHandlerContext.bJsonIsError);
 				bCalledHandler = true;
-				return true;
+				return UAIAssistantWebJavaScriptResultDelegate::EHandlerStatus::Unregister;
 			});
 
 		FWebJavaScriptResultDelegateAccessor::CallHandleResult(
@@ -132,10 +134,11 @@ bool FAIAssistantWebJavaScriptResultDelegateTestCallResultHandlerOnce::RunTest(
 
 	bool bWasCalled = false;
 	FString HandlerId = ResultDelegate->RegisterResultHandler(
-		[&bWasCalled](UAIAssistantWebJavaScriptResultDelegate::FResultHandlerContext&&) -> bool
+		[&bWasCalled](UAIAssistantWebJavaScriptResultDelegate::FResultHandlerContext&&) ->
+			UAIAssistantWebJavaScriptResultDelegate::EHandlerStatus
 		{
 			bWasCalled = true;
-			return true;
+			return UAIAssistantWebJavaScriptResultDelegate::EHandlerStatus::Unregister;
 		});
 	(void)TestEqual(
 		TEXT("NumberOfHandlers"), 1,
@@ -166,10 +169,11 @@ bool FAIAssistantWebJavaScriptResultDelegateTestCallResultHandlerMultiple::RunTe
 	int NumberOfCalls = 0;
 	FString HandlerId = ResultDelegate->RegisterResultHandler(
 		[&NumberOfCalls](
-			UAIAssistantWebJavaScriptResultDelegate::FResultHandlerContext&&) mutable -> bool
+			UAIAssistantWebJavaScriptResultDelegate::FResultHandlerContext&&) mutable ->
+			UAIAssistantWebJavaScriptResultDelegate::EHandlerStatus
 		{
 			NumberOfCalls++;
-			return false;
+			return UAIAssistantWebJavaScriptResultDelegate::EHandlerStatus::Continue;
 		});
 
 	for (int i = 0; i < 2; ++i)
@@ -238,6 +242,64 @@ bool FAIAssistantWebJavaScriptResultDelegateTestRegisterResultHandlerForFuture::
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FAIAssistantWebJavaScriptResultDelegateTestRegisterResultHandlerForCallback,
+	"AI.Assistant.WebJavaScriptResultDelegate.RegisterResultHandlerForCallback",
+	AIAssistantTest::Flags);
+
+bool FAIAssistantWebJavaScriptResultDelegateTestRegisterResultHandlerForCallback::RunTest(
+	const FString& UnusedParameters)
+{
+	TStrongObjectPtr<UAIAssistantWebJavaScriptResultDelegate> ResultDelegate(
+		NewObject<UAIAssistantWebJavaScriptResultDelegate>());
+	int CallCount = 0;
+	FString HandlerId = ResultDelegate->RegisterResultHandlerForCallback(
+		[&CallCount](UAIAssistantWebJavaScriptResultDelegate::FResult) mutable ->
+			UAIAssistantWebJavaScriptResultDelegate::EHandlerStatus
+		{
+			CallCount++;
+			return UAIAssistantWebJavaScriptResultDelegate::EHandlerStatus::Continue;
+		});
+	const int ExpectedCalls = 3;
+	for (int i = 0; i < ExpectedCalls; ++i)
+	{
+		FWebJavaScriptResultDelegateAccessor::CallHandleResult(
+			*ResultDelegate, HandlerId, TEXT(""), false);
+		(void)TestEqual(
+			TEXT("ExpectedNumberOfCalls"), i + 1, CallCount);
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FAIAssistantWebJavaScriptResultDelegateTestUnregisterResultHandler,
+	"AI.Assistant.WebJavaScriptResultDelegate.UnregisterResultHandler",
+	AIAssistantTest::Flags);
+
+bool FAIAssistantWebJavaScriptResultDelegateTestUnregisterResultHandler::RunTest(
+	const FString& UnusedParameters)
+{
+	TStrongObjectPtr<UAIAssistantWebJavaScriptResultDelegate> ResultDelegate(
+		NewObject<UAIAssistantWebJavaScriptResultDelegate>());
+	bool bWasCalled = false;
+	FString HandlerId = ResultDelegate->RegisterResultHandler(
+		[&bWasCalled](UAIAssistantWebJavaScriptResultDelegate::FResultHandlerContext&&)
+			-> UAIAssistantWebJavaScriptResultDelegate::EHandlerStatus
+		{
+			bWasCalled = true;
+			return UAIAssistantWebJavaScriptResultDelegate::EHandlerStatus::Unregister;
+		});
+	ResultDelegate->UnregisterResultHandler(HandlerId);
+	(void)TestEqual(
+		TEXT("NumberOfHandlers"), 0,
+		FWebJavaScriptResultDelegateAccessor::GetResultHandlersById(
+			*ResultDelegate).Num());
+	FWebJavaScriptResultDelegateAccessor::CallHandleResult(
+		*ResultDelegate, HandlerId, TEXT(""), false);
+	(void)TestFalse(TEXT("HandlerNotCalled"), bWasCalled);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FAIAssistantWebJavaScriptResultDelegateTestCompleteAllPendingPromises,
 	"AI.Assistant.WebJavaScriptResultDelegate.CompleteAllPendingPromises",
 	AIAssistantTest::Flags);
@@ -255,6 +317,37 @@ bool FAIAssistantWebJavaScriptResultDelegateTestCompleteAllPendingPromises::RunT
 	// Use Unbind() to force clean up of pending promises as we can't force destruction of the
 	// UObject.
 	ResultDelegate->Unbind();
+
+	(void)TestTrue(TEXT("FutureIsReady"), ResultHandle.Value.IsReady());
+	auto Result = ResultHandle.Value.Consume();
+	(void)TestEqual(
+		TEXT("FutureIsCanceled"),
+		UAIAssistantWebJavaScriptResultDelegate::CanceledError,
+		Result.Json);
+	(void)TestTrue(TEXT("FutureHasError"), Result.bJsonIsError);
+	return true;
+}
+
+DECLARE_MULTICAST_DELEGATE(FAIAssistantTestOnPreExit)
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FAIAssistantWebJavaScriptResultDelegateTestCompleteAllPendingPromisesOnPreExit,
+	"AI.Assistant.WebJavaScriptResultDelegate.CompleteAllPendingPromisesOnPreExit",
+	AIAssistantTest::Flags);
+
+bool FAIAssistantWebJavaScriptResultDelegateTestCompleteAllPendingPromisesOnPreExit::RunTest(
+	const FString& UnusedParameters)
+{
+	FAIAssistantTestOnPreExit OnPreExit;
+	FFakeWebJavaScriptDelegateBinder Binder;
+	TStrongObjectPtr<UAIAssistantWebJavaScriptResultDelegate> ResultDelegate(
+		NewObject<UAIAssistantWebJavaScriptResultDelegate>());
+	ResultDelegate->Bind(Binder, OnPreExit);
+	TPair<FString, TFuture<UAIAssistantWebJavaScriptResultDelegate::FResult>> ResultHandle =
+		ResultDelegate->RegisterResultHandlerForFuture();
+
+	// Use OnPreExit() to force clean up of pending promises.
+	OnPreExit.Broadcast();
 
 	(void)TestTrue(TEXT("FutureIsReady"), ResultHandle.Value.IsReady());
 	auto Result = ResultHandle.Value.Consume();

@@ -33,7 +33,7 @@ void UActorFactoryLidarPointCloud::PostSpawnActor(UObject* Asset, AActor* NewAct
 
 	ULidarPointCloud* PointCloud = CastChecked<ULidarPointCloud>(Asset);
 
-	UE_LOG(LogActorFactory, Log, TEXT("Actor Factory created %s"), *PointCloud->GetName());
+	UE_LOGF(LogActorFactory, Log, "Actor Factory created %ls", *PointCloud->GetName());
 
 	// Change properties
 	ALidarPointCloudActor* PointCloudActor = CastChecked<ALidarPointCloudActor>(NewActor);

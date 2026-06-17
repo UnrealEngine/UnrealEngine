@@ -50,6 +50,7 @@
 	PARTICLE_MODULE(Null) /* CurlNoiseForce */ \
 	PARTICLE_MODULE(Null) /* Drag */ \
 	PARTICLE_MODULE(Null) /* GravityForce */ \
+	PARTICLE_MODULE(Null) /* ApplyOwnerScaleToAttributes */ \
 	PARTICLE_MODULE(SolveVelocitiesAndForces) \
 	/* Post Solve */ \
 	PARTICLE_MODULE(CameraOffset) \
@@ -84,7 +85,7 @@
 #include "/Plugin/FX/Niagara/Private/Stateless/Modules/NiagaraStatelessModule_ScaleSpriteSize.ush"
 #include "/Plugin/FX/Niagara/Private/Stateless/Modules/NiagaraStatelessModule_ScaleSpriteSizeBySpeed.ush"
 #include "/Plugin/FX/Niagara/Private/Stateless/Modules/NiagaraStatelessModule_ScaleMeshSize.ush"
-#include "/Plugin/FX/Niagara/Private/Stateless/Modules/NiagaraStatelessModule_ScaleMeshSizebySpeed.ush"
+#include "/Plugin/FX/Niagara/Private/Stateless/Modules/NiagaraStatelessModule_ScaleMeshSizeBySpeed.ush"
 #include "/Plugin/FX/Niagara/Private/Stateless/Modules/NiagaraStatelessModule_SolveVelocitiesAndForces.ush"
 #include "/Plugin/FX/Niagara/Private/Stateless/Modules/NiagaraStatelessModule_SpriteFacingAndAlignment.ush"
 #include "/Plugin/FX/Niagara/Private/Stateless/Modules/NiagaraStatelessModule_SpriteRotationRate.ush"

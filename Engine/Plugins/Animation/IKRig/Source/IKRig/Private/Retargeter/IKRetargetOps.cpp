@@ -2,6 +2,9 @@
 
 #include "Retargeter/IKRetargetOps.h"
 
+#include "IKRig.h"
+#include "Retargeter/IKRetargetOverrides.h"
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(IKRetargetOps)
 
 #define LOCTEXT_NAMESPACE "RetargetOpBase"
@@ -42,6 +45,12 @@ void FIKRetargetOpBase::SetSettings(const FIKRetargetOpSettingsBase* InSettings)
 
 #if WITH_EDITOR
 
+void FIKRetargetOpSettingsBase::AssignSkeletonAssets(const USkeleton* InSourceSkeleton, const USkeleton* InTargetSkeleton)
+{
+	SourceSkeletonAsset = InSourceSkeleton;
+	TargetSkeletonAsset = InTargetSkeleton;
+}
+
 FName FIKRetargetOpBase::GetDefaultName() const
 {
 	// calls virtual GetType() to get the derived type
@@ -67,27 +76,49 @@ FText FIKRetargetOpBase::GetWarningMessage() const
 {
 	if (bIsInitialized)
 	{
-		return bIsEnabled ? LOCTEXT("OpReadyAndOn", "Running.") : LOCTEXT("OpReadyAndOff", "Ready, but disabled.");
+		return IsEnabled() ? LOCTEXT("OpReadyAndOn", "Running.") : LOCTEXT("OpReadyAndOff", "Ready, but disabled.");
 	}
 	
 	return LOCTEXT("OpNotReady", "Not initialized. See output log.");
 }
 
-void FIKRetargetOpBase::ResetExecutionTime()
+void FOpExecutionTimer::Reset()
 {
-	AverageExecutionTime = 0.0f;
+	TimeThisFrame = 0.0f;
+	RunningAverageTime = 0.0f;
 }
 
-void FIKRetargetOpBase::SetLatestExecutionTime(const double InSeconds)
+void FOpExecutionTimer::AddTimeThisFrame(const double InSeconds)
+{
+	TimeThisFrame += InSeconds;
+}
+
+void FOpExecutionTimer::StartNewFrame()
 {
 	constexpr double FrameWindow = 30.0;
 	constexpr double Alpha = 2.0 / (FrameWindow + 1.0);
-	AverageExecutionTime += Alpha * (InSeconds - AverageExecutionTime);
+	RunningAverageTime += Alpha * (TimeThisFrame - RunningAverageTime);
+
+	TimeThisFrame = 0.0f;
 }
 
-double FIKRetargetOpBase::GetAverageExecutionTime() const
+double FOpExecutionTimer::GetRunningAverage() const
 {
-	return AverageExecutionTime;
+	return RunningAverageTime;
+}
+
+void FIKRetargetOpBase::GetOverrideableProperties(TSharedPtr<FRetargetPropertyOverrideNode>& OutRootNode) const
+{
+	const UScriptStruct* SettingsStruct = GetSettingsType();
+	const uint8* SettingsData = reinterpret_cast<const uint8*>(GetSettingsConst());
+	if (!ensure(SettingsStruct && SettingsData))
+	{
+		return;
+	}
+
+	OutRootNode = MakeShared<FRetargetPropertyOverrideNode>();
+	OutRootNode->NodeName = TEXT("Root");
+	OutRootNode->AddPropertiesFromStruct(SettingsStruct, SettingsData, TEXT(""));
 }
 
 #endif

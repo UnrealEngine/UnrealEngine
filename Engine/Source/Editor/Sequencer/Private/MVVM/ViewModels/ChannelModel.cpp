@@ -35,6 +35,7 @@
 #include "MovieSceneTrack.h"
 #include "MVVM/Views/SChannelView.h"
 #include "PropertyEditorModule.h"
+#include "ISequencerDecorationEditor.h"
 #include "SKeyAreaEditorSwitcher.h"
 #include "SequencerCoreFwd.h"
 #include "SequencerSectionPainter.h"
@@ -143,8 +144,7 @@ UE_SEQUENCER_DEFINE_VIEW_MODEL_TYPE_ID(FDynamicChannelGroupMuteExtension);
 
 
 FChannelModel::FChannelModel(FName InChannelName, TWeakPtr<ISequencerSection> InSection, FMovieSceneChannelHandle InChannel)
-	: CurveModelID(MakePimpl<FCurveModelID>(FCurveModelID::Unique()))
-	, KeyArea(MakeShared<IKeyArea>(InSection, InChannel, *CurveModelID))
+	: KeyArea(MakeShared<IKeyArea>(InSection, InChannel))
 	, ChannelName(InChannelName)
 {
 }
@@ -167,7 +167,7 @@ void FChannelModel::Initialize(TWeakPtr<ISequencerSection> InSection, FMovieScen
 {
 	if (!KeyArea)
 	{
-		KeyArea = MakeShared<IKeyArea>(InSection, InChannel, *CurveModelID);
+		KeyArea = MakeShared<IKeyArea>(InSection, InChannel);
 	}
 	else
 	{
@@ -262,9 +262,33 @@ bool FChannelModel::UpdateCachedKeys(TSharedPtr<FCachedKeys>& OutCachedKeys) con
 		bool Update(const FChannelModel* InChannel)
 		{
 			UMovieSceneSection* Section = InChannel->GetSection();
-			if (!Section || !CachedSignature.IsValid() || Section->GetSignature() != CachedSignature)
+
+			// Check both the section signature and the owning object signature.
+			// For decoration channels, the owning object (decoration) changes when
+			// keys are modified, but the host section's signature may not update
+			// since it's not in the decoration's outer chain.
+			FGuid OwnerSignature;
+			if (const TSharedPtr<IKeyArea>& ChannelKeyArea = InChannel->GetKeyArea())
+			{
+				if (const FMovieSceneChannelMetaData* MetaData = ChannelKeyArea->GetChannel().GetMetaData())
+				{
+					if (UMovieSceneSignedObject* SignedOwner = Cast<UMovieSceneSignedObject>(MetaData->WeakOwningObject.Get()))
+					{
+						if (SignedOwner != Section)
+						{
+							OwnerSignature = SignedOwner->GetSignature();
+						}
+					}
+				}
+			}
+
+			const bool bSectionChanged = !Section || !CachedSignature.IsValid() || Section->GetSignature() != CachedSignature;
+			const bool bOwnerChanged = OwnerSignature.IsValid() && OwnerSignature != CachedOwnerSignature;
+
+			if (bSectionChanged || bOwnerChanged)
 			{
 				CachedSignature = Section && InChannel->GetKeyArea() && InChannel->GetKeyArea()->ResolveChannel() ? Section->GetSignature() : FGuid();
+				CachedOwnerSignature = OwnerSignature;
 
 				KeyTimes.Reset();
 				KeyHandles.Reset();
@@ -283,8 +307,8 @@ bool FChannelModel::UpdateCachedKeys(TSharedPtr<FCachedKeys>& OutCachedKeys) con
 			return false;
 		}
 
-		/** The guid with which the above array was generated */
 		FGuid CachedSignature;
+		FGuid CachedOwnerSignature;
 	};
 
 	if (OutCachedKeys)
@@ -1018,8 +1042,82 @@ TSharedPtr<SWidget> FChannelGroupOutlinerModel::CreateOutlinerViewForColumn(cons
 			.Visibility(this, &FChannelGroupOutlinerModel::GetKeyEditorVisibility);
 	}
 
+	// Helper to check if any channel in this group can be keyed
+	auto CanAnyChannelBeKeyed = [this]()
+	{
+		for (const TWeakViewModelPtr<FChannelModel>& WeakChannel : GetChannels())
+		{
+			if (TSharedPtr<FChannelModel> Channel = WeakChannel.Pin())
+			{
+				if (TSharedPtr<IKeyArea> KeyArea = Channel->GetKeyArea())
+				{
+					const FMovieSceneChannelMetaData* MetaData = KeyArea->GetChannel().GetMetaData();
+					if (MetaData && MetaData->bCanBeKeyed)
+					{
+						return true;
+					}
+				}
+			}
+		}
+		return false;
+	};
+
+	// Check if any channel's decoration editor provides a custom keyframe widget
+	// (e.g., bone match channel replaces "add key" with a dialog launcher).
+	// Used by both KeyFrame and Nav columns since the add-key button can appear in either.
+	auto TryCreateDecorationKeyFrameWidget = [this, &Editor]() -> TSharedPtr<SWidget>
+	{
+		for (const TWeakViewModelPtr<FChannelModel>& WeakChannel : GetChannels())
+		{
+			if (TSharedPtr<FChannelModel> Channel = WeakChannel.Pin())
+			{
+				if (TSharedPtr<IKeyArea> KeyArea = Channel->GetKeyArea())
+				{
+					const FMovieSceneChannelMetaData* MetaData = KeyArea->GetChannel().GetMetaData();
+					UObject* OwningObject = MetaData ? MetaData->WeakOwningObject.Get() : nullptr;
+					UMovieSceneSection* Section = KeyArea->GetOwningSection();
+
+					if (OwningObject && Section && OwningObject != Section)
+					{
+						if (TSharedPtr<ISequencer> SequencerPtr = Editor->GetSequencer())
+						{
+							if (ISequencerDecorationEditor* DecorationEditor = SequencerPtr->FindDecorationEditor(OwningObject->GetClass()))
+							{
+								FGuid ObjectBindingID;
+								if (TViewModelPtr<IObjectBindingExtension> ObjectBinding = FindAncestorOfType<IObjectBindingExtension>())
+								{
+									ObjectBindingID = ObjectBinding->GetObjectGuid();
+								}
+
+								if (TSharedPtr<SWidget> CustomWidget = DecorationEditor->CreateKeyFrameWidget(
+									*OwningObject, *Section, KeyArea->GetChannel(), Editor->GetSequencer(), ObjectBindingID,
+									SharedThis(this)))
+								{
+									return CustomWidget;
+								}
+							}
+						}
+
+						// Fall through to standard key navigation.
+					}
+				}
+			}
+		}
+		return nullptr;
+	};
+
 	if (InColumnName == FCommonOutlinerNames::KeyFrame)
 	{
+		if (TSharedPtr<SWidget> CustomWidget = TryCreateDecorationKeyFrameWidget())
+		{
+			return CustomWidget;
+		}
+
+		if (!CanAnyChannelBeKeyed())
+		{
+			return nullptr;
+		}
+
 		EKeyNavigationButtons Buttons = EKeyNavigationButtons::AddKey;
 		return SNew(SSequencerKeyNavigationButtons, SharedThis(this), Editor->GetSequencer())
 			.Buttons(Buttons);
@@ -1027,6 +1125,16 @@ TSharedPtr<SWidget> FChannelGroupOutlinerModel::CreateOutlinerViewForColumn(cons
 
 	if (InColumnName == FCommonOutlinerNames::Nav)
 	{
+		if (TSharedPtr<SWidget> CustomWidget = TryCreateDecorationKeyFrameWidget())
+		{
+			return CustomWidget;
+		}
+
+		if (!CanAnyChannelBeKeyed())
+		{
+			return nullptr;
+		}
+
 		EKeyNavigationButtons Buttons = InParams.TreeViewRow->IsColumnVisible(FCommonOutlinerNames::KeyFrame)
 			? EKeyNavigationButtons::NavOnly
 			: EKeyNavigationButtons::All;

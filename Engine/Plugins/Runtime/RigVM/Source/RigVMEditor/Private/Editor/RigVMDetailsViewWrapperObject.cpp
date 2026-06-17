@@ -1,6 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Editor/RigVMDetailsViewWrapperObject.h"
+
+#include "PropertyCustomizationHelpers.h"
+#include "RigVMDeveloperModule.h"
 #include "RigVMCore/RigVMStruct.h"
 #include "RigVMModel/Nodes/RigVMUnitNode.h"
 #include "RigVMModel/Nodes/RigVMDispatchNode.h"
@@ -19,6 +22,7 @@
 TMap<URigVMDetailsViewWrapperObject::FPerClassInfo, UClass*> URigVMDetailsViewWrapperObject::InfoToClass;
 TMap<UClass*, URigVMDetailsViewWrapperObject::FPerClassInfo> URigVMDetailsViewWrapperObject::ClassToInfo;
 TSet<UClass*> URigVMDetailsViewWrapperObject::OutdatedClassToRecreate;
+TMap<UClass*, TArray<URigVMDetailsViewWrapperObject*>> URigVMDetailsViewWrapperObject::InstancePool;
 
 static const TCHAR DiscardedWrapperClassTemplateName[] = TEXT("DiscardedWrapperClassTemplate");
 
@@ -192,10 +196,14 @@ URigVMDetailsViewWrapperObject* URigVMDetailsViewWrapperObject::MakeInstance(UCl
 	{
 		return nullptr;
 	}
+	
+	URigVMDetailsViewWrapperObject* Instance = GetOrCreateNewInstance(WrapperClass, InOuter);
 
-	URigVMDetailsViewWrapperObject* Instance = NewObject<URigVMDetailsViewWrapperObject>(InOuter, WrapperClass, NAME_None, RF_Public | RF_Transient | RF_TextExportTransient | RF_DuplicateTransient);
-	Instance->SetContent(InStructMemory, InStruct);
-	Instance->SetSubject(InSubject);
+	if (Instance)
+	{
+		Instance->SetContent(InStructMemory, InStruct);
+		Instance->SetSubject(InSubject);
+	}
 
 	return Instance;
 }
@@ -442,7 +450,7 @@ UClass* URigVMDetailsViewWrapperObject::GetClassForNodes(TArray<URigVMNode*> InN
 			BaseCPPType = RigVMTypeUtils::BaseTypeFromArrayType(CPPType);
 			
 			// create an array property as a container for the tail
-			FArrayProperty* ArrayProperty = new FArrayProperty(PropertyOwner, Pin->GetFName(), RF_Public);
+			FArrayProperty* ArrayProperty = new FArrayProperty(PropertyOwner, Pin->GetFName());
 			Property = ArrayProperty;
 			ElementProperty = &ArrayProperty->Inner;
 			PropertyOwner = ArrayProperty;
@@ -453,7 +461,7 @@ UClass* URigVMDetailsViewWrapperObject::GetClassForNodes(TArray<URigVMNode*> InN
 				BaseCPPType = RigVMTypeUtils::BaseTypeFromArrayType(BaseCPPType);
 				
 				// create an array property as a container for the tail
-				FArrayProperty* InnerArrayProperty = new FArrayProperty(PropertyOwner, Pin->GetFName(), RF_Public);
+				FArrayProperty* InnerArrayProperty = new FArrayProperty(PropertyOwner, Pin->GetFName());
 				(*ElementProperty) = InnerArrayProperty;
 				ElementProperty = &InnerArrayProperty->Inner;
 				PropertyOwner = InnerArrayProperty;
@@ -462,34 +470,34 @@ UClass* URigVMDetailsViewWrapperObject::GetClassForNodes(TArray<URigVMNode*> InN
 
 		if(BaseCPPType.Equals(RigVMTypeUtils::BoolType, ESearchCase::IgnoreCase))
 		{
-			(*ElementProperty) = new FBoolProperty(PropertyOwner, Pin->GetFName(), RF_Public);;
+			(*ElementProperty) = new FBoolProperty(PropertyOwner, Pin->GetFName());
 		}
 		else if(BaseCPPType.Equals(RigVMTypeUtils::Int32Type, ESearchCase::IgnoreCase) ||
 			BaseCPPType.Equals(RigVMTypeUtils::IntType, ESearchCase::IgnoreCase))
 		{
-			(*ElementProperty) = new FIntProperty(PropertyOwner, Pin->GetFName(), RF_Public);;
+			(*ElementProperty) = new FIntProperty(PropertyOwner, Pin->GetFName());
 		}
 		else if(BaseCPPType.Equals(RigVMTypeUtils::FloatType, ESearchCase::IgnoreCase))
 		{
-			(*ElementProperty) = new FFloatProperty(PropertyOwner, Pin->GetFName(), RF_Public);;
+			(*ElementProperty) = new FFloatProperty(PropertyOwner, Pin->GetFName());
 		}
 		else if(BaseCPPType.Equals(RigVMTypeUtils::DoubleType, ESearchCase::IgnoreCase))
 		{
-			(*ElementProperty) = new FDoubleProperty(PropertyOwner, Pin->GetFName(), RF_Public);;
+			(*ElementProperty) = new FDoubleProperty(PropertyOwner, Pin->GetFName());
 		}
 		else if(BaseCPPType.Equals(RigVMTypeUtils::FStringType, ESearchCase::IgnoreCase))
 		{
-			(*ElementProperty) = new FStrProperty(PropertyOwner, Pin->GetFName(), RF_Public);;
+			(*ElementProperty) = new FStrProperty(PropertyOwner, Pin->GetFName());
 		}
 		else if(BaseCPPType.Equals(RigVMTypeUtils::FNameType, ESearchCase::IgnoreCase))
 		{
-			(*ElementProperty) = new FNameProperty(PropertyOwner, Pin->GetFName(), RF_Public);;
+			(*ElementProperty) = new FNameProperty(PropertyOwner, Pin->GetFName());
 		}
 		else if(Pin->GetCPPTypeObject())
 		{
 			if(UEnum* Enum = Cast<UEnum>(Pin->GetCPPTypeObject()))
 			{
-				FByteProperty* ByteProperty = new FByteProperty(PropertyOwner, Pin->GetFName(), RF_Public);
+				FByteProperty* ByteProperty = new FByteProperty(PropertyOwner, Pin->GetFName());
 				ByteProperty->Enum = Enum;
 				(*ElementProperty) = ByteProperty;
 			}
@@ -498,20 +506,20 @@ UClass* URigVMDetailsViewWrapperObject::GetClassForNodes(TArray<URigVMNode*> InN
 				const bool bIsClass = RigVMTypeUtils::IsUClassType(Pin->GetCPPType());
 				if(bIsClass)
 				{
-					FClassProperty* ClassProperty = new FClassProperty(PropertyOwner, Pin->GetFName(), RF_Public);
+					FClassProperty* ClassProperty = new FClassProperty(PropertyOwner, Pin->GetFName());
 					ClassProperty->MetaClass = Class; 
 					(*ElementProperty) = ClassProperty;
 				}
 				else
 				{
-					FObjectProperty* ObjectProperty = new FObjectProperty(PropertyOwner, Pin->GetFName(), RF_Public);
+					FObjectProperty* ObjectProperty = new FObjectProperty(PropertyOwner, Pin->GetFName());
 					ObjectProperty->PropertyClass = Class; 
 					(*ElementProperty) = ObjectProperty;
 				}
 			}
 			else if(UScriptStruct* ScriptStruct = Cast<UScriptStruct>(Pin->GetCPPTypeObject()))
 			{
-				FStructProperty* StructProperty = new FStructProperty(PropertyOwner, Pin->GetFName(), RF_Public);
+				FStructProperty* StructProperty = new FStructProperty(PropertyOwner, Pin->GetFName());
 				StructProperty->Struct = ScriptStruct;
 				(*ElementProperty) = StructProperty;
 			}
@@ -650,12 +658,16 @@ URigVMDetailsViewWrapperObject* URigVMDetailsViewWrapperObject::MakeInstance(UCl
 	{
 		return nullptr;
 	}
+	
+	URigVMDetailsViewWrapperObject* Instance = GetOrCreateNewInstance(WrapperClass, InOuter);
 
-	URigVMDetailsViewWrapperObject* Instance = NewObject<URigVMDetailsViewWrapperObject>(InOuter, WrapperClass, NAME_None, RF_Public | RF_Transient | RF_TextExportTransient | RF_DuplicateTransient);
-	Instance->SetContent(InSubject);
-	Instance->SetSubject(InSubject);
+	if (Instance)
+	{
+		Instance->SetContent(InSubject);
+		Instance->SetSubject(InSubject);
 
-	InSubject->GetGraph()->OnModified().AddUObject(Instance, &URigVMDetailsViewWrapperObject::HandleModifiedEvent);
+		InSubject->GetGraph()->OnModified().AddUObject(Instance, &URigVMDetailsViewWrapperObject::HandleModifiedEvent);
+	}
 	
 	return Instance;
 
@@ -666,6 +678,7 @@ void URigVMDetailsViewWrapperObject::MarkOutdatedClass(UClass* InClass)
 	if (InClass)
 	{
 		OutdatedClassToRecreate.Add(InClass);
+		ClearClassPool(InClass);
 	}
 }
 
@@ -687,6 +700,108 @@ bool URigVMDetailsViewWrapperObject::IsValidClass(UClass* InClass)
 	}
 
 	return true;
+}
+
+bool URigVMDetailsViewWrapperObject::IsActive() const
+{
+	return SubjectPtr.IsValid() && IsValidClass(GetClass());
+}
+
+URigVMDetailsViewWrapperObject* URigVMDetailsViewWrapperObject::GetOrCreateNewInstance(const UClass* InWrapperObjectClass, UObject* InOuter)
+{
+	URigVMDetailsViewWrapperObject* Instance = nullptr;
+
+	// Try to get from pool first
+	if (TArray<URigVMDetailsViewWrapperObject*>* Pool = InstancePool.Find(InWrapperObjectClass))
+	{
+		// Filter out any invalid instances
+		Pool->RemoveAll([](URigVMDetailsViewWrapperObject* Candidate)
+		{
+			return !IsValid(Candidate);
+		});
+		
+		if (Pool->Num() > 0)
+		{
+			Instance = Pool->Pop();
+			
+			// Rename to new outer if needed
+			if (Instance->GetOuter() != InOuter)
+			{
+				Instance->Rename(nullptr, InOuter, REN_DoNotDirty | REN_DontCreateRedirectors | REN_NonTransactional);
+			}
+		}
+	}
+	
+	// Otherwise, create new
+	if (Instance == nullptr || !IsValid(Instance))
+	{
+		Instance = NewObject<URigVMDetailsViewWrapperObject>(InOuter, InWrapperObjectClass, NAME_None, RF_Public | RF_Transient | RF_TextExportTransient | RF_DuplicateTransient);
+	}
+	
+	return Instance;
+}
+
+void URigVMDetailsViewWrapperObject::ReturnToPool(URigVMDetailsViewWrapperObject* InInstance)
+{
+	if (!InInstance || !IsValid(InInstance))
+		return;
+
+	UClass* InstanceClass = InInstance->GetClass();
+
+	// Don't pool instances of outdated classes
+	if (OutdatedClassToRecreate.Contains(InstanceClass))
+	{
+		InInstance->RemoveFromRoot();
+		InInstance->MarkAsGarbage();
+		return;
+	}
+
+	TArray<URigVMDetailsViewWrapperObject*>& Pool = InstancePool.FindOrAdd(InstanceClass);
+
+	// Don't exceed max pool size
+	if (Pool.Num() >= MaxPoolSizePerClass)
+	{
+		InInstance->RemoveFromRoot();
+		InInstance->MarkAsGarbage();
+		return;
+	}
+
+	// Reset state and add to pool
+	InInstance->ResetForReuse();
+	Pool.Add(InInstance);
+}
+
+void URigVMDetailsViewWrapperObject::ClearClassPool(UClass* InClass)
+{
+	TArray<URigVMDetailsViewWrapperObject*> Pool;
+	if (InstancePool.RemoveAndCopyValue(InClass, Pool))
+	{
+		for (URigVMDetailsViewWrapperObject* Instance : Pool)
+		{
+			if (IsValid(Instance))
+			{
+				Instance->RemoveFromRoot();
+				Instance->MarkAsGarbage();
+			}
+		}
+	}
+}
+
+void URigVMDetailsViewWrapperObject::ClearAllClassPools()
+{
+	// During shutdown, we don't need to remove instances individually
+	if (!IsEngineExitRequested())
+	{
+		TArray<UClass*> Keys;
+		InstancePool.GetKeys(Keys);
+
+		for (UClass* Key : Keys)
+		{
+			ClearClassPool(Key);
+		}
+	}
+	
+	InstancePool.Empty();
 }
 
 FString URigVMDetailsViewWrapperObject::GetWrappedNodeNotation() const
@@ -736,6 +851,14 @@ void URigVMDetailsViewWrapperObject::PostEditChangeChainProperty(FPropertyChange
 	do
 	{
 		FString PropertyName = PropertyNode->GetValue()->GetNameCPP();
+		if (PropertyChangedEvent.ChangeType == EPropertyChangeType::ToggleEditable && PropertyNode->GetValue() == PropertyChangedEvent.Property)
+		{
+			bool bNegate;
+			if (FProperty* EditProperty = PropertyCustomizationHelpers::GetEditConditionProperty(PropertyChangedEvent.Property, bNegate))
+			{
+				PropertyName = EditProperty->GetName();
+			}
+		}
 		int32 Index = PropertyChangedEvent.GetArrayIndex(PropertyName);
 		if (Index != INDEX_NONE)
 		{
@@ -755,6 +878,46 @@ void URigVMDetailsViewWrapperObject::PostEditChangeChainProperty(FPropertyChange
 
 	TGuardValue<bool> ValueSettingGuard(bIsSettingValue, true);
 	WrappedPropertyChangedChainEvent.Broadcast(this, PropertyPath, PropertyChangedEvent);
+}
+
+void URigVMDetailsViewWrapperObject::ResetForReuse()
+{
+	// Unbind from graph events if this was a node wrapper
+	if (URigVMNode* Node = Cast<URigVMNode>(GetSubject()))
+	{
+		if (URigVMGraph* Graph = Node->GetGraph())
+		{
+			Graph->OnModified().RemoveAll(this);
+		}
+	}
+	
+	// Clear the subject reference
+	SubjectPtr.Reset();
+
+	// Clear the event delegate bindings
+	WrappedPropertyChangedChainEvent.Clear();
+
+	// Reset the value setting guard
+	bIsSettingValue = false;
+
+	// Reset all UPROPERTY values to defaults from CDO
+	UClass* MyClass = GetClass();
+	UObject* CDO = MyClass->GetDefaultObject();
+	for (TFieldIterator<FProperty> It(MyClass); It; ++It)
+	{
+		FProperty* Property = *It;
+		// Skip properties from parent class (URigVMDetailsViewWrapperObject itself)
+		if (Property->GetOwnerClass() != MyClass)
+			continue;
+
+		uint8* DestPtr = Property->ContainerPtrToValuePtr<uint8>(this);
+		const uint8* SrcPtr = Property->ContainerPtrToValuePtr<uint8>(CDO);
+		Property->CopyCompleteValue(DestPtr, SrcPtr);
+	}
+	
+	// Move to transient package so we don't hold references to the old outer
+	Rename(nullptr, GetTransientPackage(), REN_DoNotDirty | REN_DontCreateRedirectors | REN_NonTransactional);
+	AddToRoot();  // Ensure pooled instances won't be GC'd
 }
 
 void URigVMDetailsViewWrapperObject::CopyPropertiesForUnrelatedStructs(uint8* InTargetMemory,
@@ -828,7 +991,7 @@ void URigVMDetailsViewWrapperObject::SetContentForPin(URigVMPin* InPin)
 
 		virtual void Serialize(const TCHAR* V, ELogVerbosity::Type Verbosity, const class FName& Category) override
 		{
-			UE_LOG(LogRigVMDeveloper, Error, TEXT("Error Importing To Hierarchy: %s"), V);
+			UE_LOGF(LogRigVMDeveloper, Error, "Error Importing To Hierarchy: %ls", V);
 			NumErrors++;
 		}
 	};

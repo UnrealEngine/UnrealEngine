@@ -26,8 +26,10 @@ void URetargetComponent::SetCustomRetargetProfile(FRetargetProfile InProfile)
 	{
 		if(ControlledMesh->GetAnimInstance())
 		{
-			URetargetAnimInstance* AnimInstance = Cast<URetargetAnimInstance>(ControlledMesh->GetAnimInstance());
-			AnimInstance->UpdateCustomRetargetProfile(CustomRetargetProfile);
+			if (URetargetAnimInstance* AnimInstance = Cast<URetargetAnimInstance>(ControlledMesh->GetAnimInstance()))
+			{
+				AnimInstance->UpdateCustomRetargetProfile(CustomRetargetProfile);
+			}
 		}
 	}
 	bIsDirty = true;
@@ -41,9 +43,10 @@ FRetargetProfile URetargetComponent::GetCustomRetargetProfile()
 	{
 		if(ControlledMesh->GetAnimInstance())
 		{
-			URetargetAnimInstance* AnimInstance;
-			AnimInstance = Cast<URetargetAnimInstance>(ControlledMesh->GetAnimInstance());
-			OutProfile = AnimInstance->GetRetargetProfile();
+			if(URetargetAnimInstance* AnimInstance = Cast<URetargetAnimInstance>(ControlledMesh->GetAnimInstance()))
+			{
+				OutProfile = AnimInstance->GetRetargetProfile();
+			}
 		}
 	}
 	return OutProfile;

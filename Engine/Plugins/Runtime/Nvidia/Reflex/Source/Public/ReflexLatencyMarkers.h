@@ -10,7 +10,7 @@
 class FReflexLatencyMarkers : public ILatencyMarkerModule, public FTickableGameObject, public FSelfRegisteringExec
 {
 public:
-	virtual ~FReflexLatencyMarkers() {}
+	virtual ~FReflexLatencyMarkers() = default;
 
 	bool bFeatureSupport = false;
 

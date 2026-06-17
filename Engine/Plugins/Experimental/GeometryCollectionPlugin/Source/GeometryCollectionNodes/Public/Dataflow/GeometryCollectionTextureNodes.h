@@ -55,7 +55,6 @@ struct FBakeTextureFromCollectionDataflowNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
 	DATAFLOW_NODE_DEFINE_INTERNAL(FBakeTextureFromCollectionDataflowNode, "BakeTextureFromCollection", "GeometryCollection|Texture", "")
-	DATAFLOW_NODE_RENDER_TYPE("SurfaceRender", FGeometryCollection::StaticType(), "Collection", "UVChannel")
 
 private:
 	/** Target Collection */
@@ -74,12 +73,20 @@ private:
 	UPROPERTY(EditAnywhere, Category = ImageOptions, meta = (DataflowInput))
 	EDataflowImageResolution Resolution = EDataflowImageResolution::Resolution512;
 
-	/** Approximate space to leave between UV islands, measured in texels */
-	UPROPERTY(EditAnywhere, Category = ChannelOptions, meta = (DataflowInput, ClampMin = 1, UIMin = 1))
+	/** Whether to pad out gutter size so that all empty texels are filled */
+	UPROPERTY(EditAnywhere, Category = ChannelOptions, meta = (DataflowInput))
+	bool bFullyPadGutter = false;
+
+	/** Approximate space to fill in between UV islands, measured in texels. Ignored if Fully Pad Gutter is enabled. */
+	UPROPERTY(EditAnywhere, Category = ChannelOptions, meta = (DataflowInput, EditCondition="!bFullyPadGutter", ClampMin = 1, UIMin = 1))
 	int32 GutterSize = 1;
 
+	// If true, will clear the alpha channel for gutter pixels, so they are transparent and the UV boundaries are clearer. If false, gutter pixel values will be copied as-is from the nearest interior pixel.
+	UPROPERTY(EditAnywhere, Category = ChannelOptions, meta = (DataflowInput))
+	bool bClearGutterAlpha = true;
+
 	/** Index of the added UV channel */
-	UPROPERTY(EditAnywhere, Category = ChannelOptions, meta = (DataflowInput, DataflowOutput, DataflowPassthrough = "UVChannel", ClampMin = 0, ClampMax = 7, UIMin = 0, UIMax = 7))
+	UPROPERTY(EditAnywhere, Category = ChannelOptions, meta = (DataflowInput, DataflowOutput, DataflowPassthrough = "UVChannel", DataflowUVChannel, ClampMin = 0, ClampMax = 7, UIMin = 0, UIMax = 7))
 	int32 UVChannel = 0;
 
 	/** Attribute to bake in the red channel */
@@ -152,7 +159,7 @@ private:
 		DataflowInput,
 		EditCondition = "RedChannel == ECollectionBakeTextureAttribute::Curvature || GreenChannel == ECollectionBakeTextureAttribute::Curvature || BlueChannel == ECollectionBakeTextureAttribute::Curvature || AlphaChannel == ECollectionBakeTextureAttribute::Curvature",
 		UIMin = ".01", UIMax = "1", ClampMin = ".0001", ClampMax = "10"))
-	float MaxCurvature = .1;
+	float MaxCurvature = .1f;
 
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
 

@@ -54,7 +54,7 @@ public:
 class IClassViewerFilter
 {
 public:
-	virtual ~IClassViewerFilter() {}
+	virtual ~IClassViewerFilter() = default;
 
 	/**
 	 * Checks if a class is allowed by this filter.
@@ -154,7 +154,7 @@ class FClassViewerFilterFuncs
 {
 public:
 
-	virtual ~FClassViewerFilterFuncs() {}
+	virtual ~FClassViewerFilterFuncs() = default;
 
 	/** 
 	 * Checks if the given Class is a child-of any of the classes in a set.
@@ -359,12 +359,6 @@ public:
 	 * Get the generated class name of this blueprint.
 	 */
 	virtual TSharedPtr<FString> GetClassName() const = 0;
-
-	/**
-	 * Get the class path of this blueprint.
-	 */
-	UE_DEPRECATED(5.1, "Class names are now represented by path names. Please use GetClassPathName.")
-	virtual FName GetClassPath() const = 0;
 
 	/**
 	 * Get the class path of this blueprint.

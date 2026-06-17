@@ -28,6 +28,7 @@
 #include "AudioDeviceHandle.h"
 #include "Subsystems/WorldSubsystem.h"
 #include "Subsystems/SubsystemCollection.h"
+#include "RHIShaderPlatform.h"
 #include "CollisionProfile.h"
 #include "RHIFeatureLevel.h"
 #include "Engine/WorldInitializationValues.h"
@@ -75,6 +76,7 @@ class UPrimitiveComponent;
 class UTexture2D;
 class FPhysScene_Chaos;
 class FSceneView;
+struct FSceneViewProjectionData;
 struct FUniqueNetIdRepl;
 struct FEncryptionKeyResponse;
 struct FParticlePerfStats;
@@ -513,10 +515,10 @@ public:
 	EObjectFlags ObjectFlags;
 
 	/* Custom function allowing the caller to specific a function to execute post actor construction but before other systems see this actor spawn. */
-	TFunction<void(AActor*)> CustomPreSpawnInitalization;
+	TFunction<void(AActor*)> CustomPreSpawnInitialization;
 };
 
-/* World actors spawmning helper functions */
+/* World actors spawning helper functions */
 struct FActorSpawnUtils
 {
 	/**
@@ -541,7 +543,7 @@ struct FActorSpawnUtils
 	static UE_API bool IsGloballyUniqueName(FName Name);
 
 	/**
-	 * Return the base ename (without any number of globally unique identifier).
+	 * Return the base name (without any number of globally unique identifier).
 	**/
 	static UE_API FName GetBaseName(FName Name);
 };
@@ -901,6 +903,18 @@ struct FDeferredComponentMoveData
 	int32 FinalOverlapCandidatesIndex = INDEX_NONE;
 };
 
+class FWorldSubsystemCollection : public FObjectSubsystemCollection<UWorldSubsystem>
+{
+public:
+	using Super = FObjectSubsystemCollection<UWorldSubsystem>;
+
+	FWorldSubsystemCollection();
+	virtual ~FWorldSubsystemCollection();
+private:
+	virtual void OnSubsystemAdded(TNonNullPtr<USubsystem> Subsystem) override;
+
+};
+
 
 /** 
  * The World is the top level object representing a map or a sandbox in which Actors and Components will exist and be rendered.  
@@ -1016,6 +1030,10 @@ public:
 
 	/** Returns whether the world supports for a client to use "making invisible" transaction requests to the server. */
 	UE_API bool SupportsMakingInvisibleTransactionRequests() const;
+
+	/** Used to allow changing of visiblity transaction information in situations where overrides are applied after the world is created */
+	UE_EXPERIMENTAL(5.8, "Experimental, API may change in the future")
+	UE_API void InvalidateVisiblityTransactionRequestCachedVariables();
 
 	/** Returns the object used to query server streaming level visibility. */
 	UE_API const AServerStreamingLevelsVisibility* GetServerStreamingLevelsVisibility() const;
@@ -1155,7 +1173,7 @@ private:
 	/** Sets level's PendingVisibilityState */
 	UE_API void SetLevelPendingVisibilityState(ULevel* InLevel, ELevelPendingVisibilityState InState);
 
-	/** Returns wether AddToWorld should be skipped on a given level */
+	/** Returns whether AddToWorld should be skipped on a given level */
 	UE_API bool CanAddLoadedLevelToWorld(ULevel* Level) const;
 
 	/** Spawn an instance of ANoPawnPlayerController and set it as the value of Connection::PlayerController. */
@@ -1289,12 +1307,6 @@ public:
 	uint8 bIsNameStableForNetworking:1;
 #endif
 
-	/** frame rate is below DesiredFrameRate, so drop high detail actors */
-	uint8 bDropDetail:1;
-
-	/** frame rate is well below DesiredFrameRate, so make LOD more aggressive */
-	uint8 bAggressiveLOD:1;
-
 	/** That map is default map or not **/
 	uint8 bIsDefaultLevel:1;
 	
@@ -1304,10 +1316,11 @@ public:
 	/** Whether actors have been initialized for play */
 	uint8 bActorsInitialized:1;
 
-	/** Whether BeginPlay has been called on actors */
-	UE_DEPRECATED(5.4, "Public access to bBegunPlay is deprecated. Please update your code to use the public accessors GetBegunPlay() & SetBegunPlay().")
+private:
+	/** Whether BeginPlay has been called on actors. Use the public accessors GetBegunPlay() & SetBegunPlay() */
 	uint8 bBegunPlay:1;
 
+public:
 	/** Sets whether BeginPlay has been called for actors in the world. Use BeginPlay and EndPlay below to start the process of changing this. */
 	UE_API void SetBegunPlay(bool bHasBegunPlay);
 
@@ -1388,6 +1401,12 @@ private:
 	/** Whether InitWorld was ever called on this world since its creation. Not cleared to false during CleanupWorld			*/
 	uint8 bHasEverBeenInitialized: 1;
 
+	/** Whether FLumenSceneData::bTrackAllPrimitives can be set even if the world is a preview world. Used to make asset editor preview viewports work with Lumen. */
+	uint8 bAllowLumenPrimitiveTrackingInPreviewWorld : 1;
+
+	/** Whether PostGC was registered. It can happen in PostLoad for loaded levels or InitWorld for Persistent levels that were loaded or created at runtime			*/
+	uint8 bIsThePostGCDelegateRegistered : 1;
+	
 	/** Indicates that the world is in the process of being cleaned up */
 	bool bIsBeingCleanedUp;
 	
@@ -1508,7 +1527,7 @@ public:
 	/** Map of blueprints that are being debugged and the object instance they are debugging. */
 	typedef TMap<TWeakObjectPtr<class UBlueprint>, TWeakObjectPtr<UObject> > FBlueprintToDebuggedObjectMap;
 
-	/** Return the array of objects currently bieng debugged. */
+	/** Return the array of objects currently being debugged. */
 	const FBlueprintToDebuggedObjectMap& GetBlueprintObjectsBeingDebugged() const{ return BlueprintObjectsBeingDebugged; };
 #endif
 
@@ -1524,9 +1543,10 @@ public:
 #if WITH_EDITOR
 
 	/** Change the feature level that this world is current rendering with */
+	UE_DEPRECATED(5.8, "ChangeFeatureLevel is deprecated, use ShaderPlatformChanged instead")
 	UE_API void ChangeFeatureLevel(ERHIFeatureLevel::Type InFeatureLevel, bool bShowSlowProgressDialog = true, bool bForceUpdate = false);
 
-	UE_API void ShaderPlatformChanged();
+	UE_API void ShaderPlatformChanged(EShaderPlatform InShaderPlatform = EShaderPlatform::SP_NumPlatforms, bool bShowSlowProgressDialog = true);
 
 	UE_API void RecreateScene(ERHIFeatureLevel::Type InFeatureLevel, bool bBroadcastChange = true);
 
@@ -1571,6 +1591,7 @@ private:
 #if WITH_STATE_STREAM
 	/** Manager for all existing state streams */
 	IStateStreamManager* StateStreamManager = nullptr;
+	uint32 LaneId;
 #endif
 
 public:
@@ -1595,6 +1616,7 @@ public:
 
 	/** Get statestream manager */
 	IStateStreamManager* GetStateStreamManager() { return StateStreamManager; }
+	uint32 GetLaneId() { return LaneId; }
 
 #endif
 
@@ -1821,6 +1843,7 @@ private:
 	FRemoveLevelFromWorldExtensionEvent RemoveLevelFromWorldExtensionEvent;
 
 	friend FWorldPartitionEvents;
+	friend class FWorldPartitionLevelHelper;
 
 #if WITH_EDITOR
 
@@ -1831,19 +1854,19 @@ private:
 
 #if WITH_EDITORONLY_DATA
 	/** Called when selected level list changes. */
-	DECLARE_EVENT( UWorld, FOnSelectedLevelsChangedEvent);
+	DECLARE_TS_MULTICAST_DELEGATE(FOnSelectedLevelsChangedEvent);
 
 	/** Broadcasts whenever selected level list changes. */
 	FOnSelectedLevelsChangedEvent				SelectedLevelsChangedEvent;
 
 	/** Array of selected levels currently in this world. Not serialized to disk to avoid hard references.	*/
 	UPROPERTY(Transient)
-	TArray<TObjectPtr<class ULevel>>						SelectedLevels;
+	TArray<TObjectPtr<class ULevel>>			SelectedLevels;
 
 	/** Disables the broadcasting of level selection change. Internal use only. */
 	uint32 bBroadcastSelectionChange:1;
 
-	/** a delegate that broadcasts a notification whenever the current feautre level is changed */
+	/** a delegate that broadcasts a notification whenever the current feature level is changed */
 	FOnFeatureLevelChanged OnFeatureLevelChanged;
 #endif //WITH_EDITORONLY_DATA
 
@@ -1854,7 +1877,7 @@ public:
 	FURL										URL;
 
 	/** Interface to the FX system managing particles and related effects for this world.										*/
-	class FFXSystemInterface*					FXSystem;
+	TSharedPtr<class FFXSystemInterface>		FXSystem;
 
 	/** Tick function for starting physics																						*/
 	FStartPhysicsTickFunction StartPhysicsTickFunction;
@@ -1890,20 +1913,89 @@ public:
 	DECLARE_EVENT_TwoParams(UWorld, FOnBeginPostProcessSettings, FVector, FSceneView*);
 	FOnBeginPostProcessSettings OnBeginPostProcessSettings;
 
-	/** Inserts a post process volume into the world in priority order */
+	// Storing PPVs safely is somewhat awkward due to historical API decisions.
+	// We want to store IInterface_PostProcessVolume*, but callers do not always properly call the Remove function,
+	// which leads to dangling pointers.
+	// Most PPVs are UObject-based, and so can use TWeakInterfacePtr to detect object expiration.
+	// The API signature historically allows for passing a raw pointer though, so we also support those cases for now.
+	// TLDR: Variant type for PPV storage: UObject-based PPVs use TWeakInterfacePtr (detects stale entries),
+	// non-UObject raw pointer PPVs are assumed always valid.
+	using FPostProcessVolumeEntry = TVariant<
+		TWeakInterfacePtr<IInterface_PostProcessVolume>,
+		IInterface_PostProcessVolume*>;
+
+	/** Iterator range over post process volumes in ascending priority order, filtering out invalid/expired entries. */
+	struct FPostProcessVolumeIterator
+	{
+		struct FSentinel {};
+
+		struct FIterator
+		{
+			FIterator(const TConstArrayView<FPostProcessVolumeEntry> InEntries, int32 InIndex)
+				: Entries(InEntries), Index(InIndex)
+			{
+				AdvanceToValid();
+			}
+
+			IInterface_PostProcessVolume& operator*() const { return *Current; }
+
+			FIterator& operator++()
+			{
+				++Index;
+				AdvanceToValid();
+				return *this;
+			}
+
+			bool operator!=(FSentinel) const { return Current != nullptr; }
+
+		private:
+			UE_API void AdvanceToValid();
+
+			const TConstArrayView<FPostProcessVolumeEntry> Entries;
+			int32 Index;
+			IInterface_PostProcessVolume* Current = nullptr;
+		};
+
+		explicit FPostProcessVolumeIterator(const TArray<FPostProcessVolumeEntry>& InEntries)
+			: Entries(InEntries)
+		{}
+
+		FIterator begin() const { return FIterator(Entries, 0); }
+		FSentinel end() const { return {}; }
+
+	private:
+		const TConstArrayView<FPostProcessVolumeEntry> Entries;
+	};
+
+	/** Inserts a UObject-based post process volume into the world in priority order */
+	UE_API void AddPostProcessVolume(TWeakInterfacePtr<IInterface_PostProcessVolume> InVolume);
+
+	UE_DEPRECATED(5.8, "Use AddPostProcessVolume(TWeakInterfacePtr<IInterface_PostProcessVolume>): for memory-safety, all IInterface_PostProcessVolume need to be UObject-based")
 	UE_API void InsertPostProcessVolume(IInterface_PostProcessVolume* InVolume);
 
-	/** Removes a post process volume from the world.  Returns true if it was successfully removed. */
+	/** Removes a post process volume from the world.  Returns true if it was successfully removed. 
+	 *  Accepts both UObject and non-UObject based PPVs.
+	 */
 	UE_API bool RemovePostProcessVolume(IInterface_PostProcessVolume* InVolume);
 
 	/** Called when a scene view for this world needs the worlds post process settings computed */
 	UE_API void AddPostProcessingSettings(FVector ViewLocation, FSceneView* SceneView);
 
-	/** An array of post processing volumes, sorted in ascending order of priority.					*/
-	TArray< IInterface_PostProcessVolume * > PostProcessVolumes;
+	/** Returns an iterator over post process volumes in ascending priority order, filtering out invalid entries. */
+	FPostProcessVolumeIterator GetPostProcessVolumeIterator() const
+	{
+		return FPostProcessVolumeIterator(PostProcessVolumeEntries);
+	}
+
+	UE_DEPRECATED(5.8, "Use GetPostProcessVolumeIterator() instead")
+	TArray<IInterface_PostProcessVolume*> PostProcessVolumes;
+
 
 private:
-	/** Caches the size of each volume at the time of insertion, for sort determinism in case it later changes.  One for one with PostProcessVolumes above. */
+	TArray<FPostProcessVolumeEntry> PostProcessVolumeEntries;
+	void InsertPostProcessVolumeEntry(FPostProcessVolumeEntry InVolume);
+	void RemovePostProcessVolume(int32 Index); // do not make public, indices are unstable
+	/** Caches the size of each volume at the time of insertion, for sort determinism in case it later changes.  One for one with PostProcessVolumeEntries above. */
 	TArray<double> PostProcessVolumeCachedSizes;
 public:
 
@@ -2067,6 +2159,19 @@ public:
 	 *  @return TRUE if a blocking hit is found
 	 */
 	UE_API bool LineTraceSingleByChannel(struct FHitResult& OutHit,const FVector& Start,const FVector& End,ECollisionChannel TraceChannel,const FCollisionQueryParams& Params = FCollisionQueryParams::DefaultQueryParam, const FCollisionResponseParams& ResponseParam = FCollisionResponseParams::DefaultResponseParam) const;
+
+	/**
+	 *  Deproject a 2D screen-space coordinate using the supplied projection data, then line-trace from the resulting world-space ray.
+	 *
+	 *  @param  OutHit          First blocking hit found
+	 *  @param  ProjectionData  View origin / rotation / projection matrix and view rect used for deprojection
+	 *  @param  ScreenPosition  Screen-space coordinate (pixels, relative to the view rect)
+	 *  @param  TraceChannel    The 'channel' the ray is in, used to determine which components to hit
+	 *  @param  Params          Additional parameters used for the trace
+	 *  @param  TraceDistance   Maximum distance to trace along the deprojected direction
+	 *  @return TRUE if a blocking hit is found
+	 */
+	UE_API bool LineTraceFromScreenProjection(FHitResult& OutHit, const FSceneViewProjectionData& ProjectionData, const FVector2D& ScreenPosition, const ECollisionChannel TraceChannel, const FCollisionQueryParams& Params, const float TraceDistance) const;
 
 	/**
 	 *  Trace a ray against the world using object types and return the first blocking hit
@@ -2913,6 +3018,12 @@ public:
 		return bRequiresHitProxies;
 	}
 
+	/** Accessor for bAllowLumenPrimitiveTrackingInPreviewWorld. */
+	bool AllowLumenPrimitiveTrackingInPreviewWorld() const
+	{
+		return bAllowLumenPrimitiveTrackingInPreviewWorld;
+	}
+
 	/**
 	 * Inserts the passed in controller at the front of the linked list of controllers.
 	 *
@@ -3025,6 +3136,7 @@ public:
 	UE_API virtual bool IsReadyForFinishDestroy() override;
 	UE_API virtual void PostLoad() override;
 #if WITH_EDITORONLY_DATA
+	static UE_API void AppendToClassSchema(FAppendToClassSchemaContext& Context);
 	static UE_API void DeclareConstructClasses(TArray<FTopLevelAssetPath>& OutConstructClasses, const UClass* SpecificSubclass);
 #endif
 	UE_API virtual void PreDuplicate(FObjectDuplicationParameters& DupParams) override;
@@ -3037,12 +3149,10 @@ public:
 	UE_API virtual EDataValidationResult IsDataValid(FDataValidationContext& Context) const override;
 	UE_API virtual bool Rename(const TCHAR* NewName = NULL, UObject* NewOuter = NULL, ERenameFlags Flags = REN_None) override;
 	UE_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
-	UE_DEPRECATED(5.4, "Implement the version that takes FAssetRegistryTagsContext instead.")
-	UE_API virtual void GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const override;
 	UE_API virtual void GetAssetRegistryTagMetadata(TMap<FName, FAssetRegistryTagMetadata>& OutMetadata) const override;
 	UE_API virtual void GetExtendedAssetRegistryTagsForSave(const ITargetPlatform* TargetPlatform, TArray<FAssetRegistryTag>& OutTags) const override;
 protected:
-	UE_API virtual void ThreadedPostLoadAssetRegistryTagsOverride(FPostLoadAssetRegistryTagsContext& Context) const;
+	UE_API virtual void ThreadedPostLoadAssetRegistryTagsOverride(FPostLoadAssetRegistryTagsContext& Context) const override;
 public:
 	UE_API virtual bool IsNameStableForNetworking() const override;
 #endif
@@ -3145,6 +3255,13 @@ public:
 	{
 		RemoveFromWorld(Level, bAllowIncrementalRemoval, TOptional<const UE::FTimeout>(), TransactionId, OwningLevelStreaming);
 	}
+
+	/** Returns current timeout used by AddToWorld */
+	UE_API UE::FTimeout GetAddToWorldTimeout() const;
+
+	/** Returns current timeout used by RemoveFromWorld */
+	UE_API UE::FTimeout GetRemoveFromWorldTimeout() const;
+
 	/**
 	 * Updates sub-levels (load/unload/show/hide) using streaming levels current state
 	 *
@@ -3233,8 +3350,7 @@ public:
 	 * operations that need to call InitWorld during the Load of the World's package should break that rule and not call CleanupWorld.
 	 */
 	static UE_API const FName KeepInitializedDuringLoadTag;
-	UE_DEPRECATED(5.2, "Call IsInitialized instead.")
-	bool IsInitializedAndNeedsCleanup() const { return bIsWorldInitialized; }
+
 	/** Returns whether InitWorld has ever been called since this World was created.  */
 	bool HasEverBeenInitialized() const { return bHasEverBeenInitialized; }
 
@@ -3368,7 +3484,7 @@ public:
 	UE_API void FinishAsyncSendAllEndOfFrameUpdates();
 
 	/**
-	 * Flush any pending parameter collection updates to the render thrad.
+	 * Flush any pending parameter collection updates to the render thread.
 	 */
 	UE_API void FlushDeferredParameterCollectionInstanceUpdates();
 
@@ -4105,7 +4221,7 @@ public:
 #endif
 
 	/**
-	 * Jumps the server to new level.  If bAbsolute is true and we are using seemless traveling, we
+	 * Jumps the server to new level.  If bAbsolute is true and we are using seamless traveling, we
 	 * will do an absolute travel (URL will be flushed).
 	 *
 	 * @param URL the URL that we are traveling to
@@ -4356,7 +4472,10 @@ public:
 	FWorldPSCPool PSCPool;
 
 	//PSC Pooling END
-	FObjectSubsystemCollection<UWorldSubsystem> SubsystemCollection;
+	FWorldSubsystemCollection SubsystemCollection;
+
+	TOptional<UE::FTimeout> AddToWorldTimeout;
+	TOptional<UE::FTimeout> RemoveFromWorldTimeout;
 };
 
 /** Global UWorld pointer. Use of this pointer should be avoided whenever possible. */
@@ -4391,8 +4510,8 @@ public:
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnLevelChanged, ULevel*, UWorld*);
 
 	// delegate for generating world asset registry tags so project/game scope can add additional tags for filtering levels in their UI, etc
-	DECLARE_MULTICAST_DELEGATE_TwoParams(FWorldGetAssetTagsWithContext, const UWorld*, FAssetRegistryTagsContext);
-	DECLARE_MULTICAST_DELEGATE_TwoParams(FWorldGetAssetTags, const UWorld*, TArray<UObject::FAssetRegistryTag>&);
+	DECLARE_TS_MULTICAST_DELEGATE_TwoParams(FWorldGetAssetTagsWithContext, const UWorld*, FAssetRegistryTagsContext);
+	DECLARE_TS_MULTICAST_DELEGATE_TwoParams(FWorldGetAssetTags, const UWorld*, TArray<UObject::FAssetRegistryTag>&);
 
 	DECLARE_MULTICAST_DELEGATE_ThreeParams(FOnWorldTickStart, UWorld*, ELevelTick, float);
 	static UE_API FOnWorldTickStart OnWorldTickStart;
@@ -4449,8 +4568,11 @@ public:
 	static UE_API FOnWorldPIEEnded OnPIEEnded;
 
 	// Callback to add references when Serialize is called during SavePackage
-	DECLARE_MULTICAST_DELEGATE_TwoParams(FWorldCollectSaveReferencesEvent, UWorld*, FArchive&);
+	DECLARE_TS_MULTICAST_DELEGATE_TwoParams(FWorldCollectSaveReferencesEvent, UWorld*, FArchive&);
 	static UE_API FWorldCollectSaveReferencesEvent OnCollectSaveReferences;
+
+	static UE_API FWorldEvent OnPreRecreateScene;
+	static UE_API FWorldEvent OnPostRecreateScene;
 #endif // WITH_EDITOR
 
 	// Post duplication event.
@@ -4496,8 +4618,6 @@ public:
 
 	// called by UWorld::GetAssetRegistryTags()
 	static UE_API FWorldGetAssetTagsWithContext GetAssetTagsWithContext;
-	UE_DEPRECATED(5.4, "Subscribe to GetAssetTagsWithContext instead")
-	static UE_API FWorldGetAssetTags GetAssetTags;
 
 #if WITH_EDITOR
 	// Delegate called when levelscript actions need refreshing
@@ -4660,8 +4780,6 @@ inline bool UWorld::IsNetMode(ENetMode Mode) const
 #endif
 }
 
-UE_DEPRECATED(5.0, "Please use LexToString(EWorldType::Type Type) instead")
-FString ENGINE_API ToString(EWorldType::Type Type);
 FString ENGINE_API ToString(ENetMode NetMode);
 
 #undef UE_API

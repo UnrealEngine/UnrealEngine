@@ -16,7 +16,7 @@ void Copy2DDepthPS(
 	)
 {
 	OutColor = 0;
-	OutDepth = Texture2DSampleLevel(ShadowDepthTexture, ShadowDepthSampler, Input.UV, 0).x;
+	OutDepth = ShadowDepthTexture.SampleLevel(ShadowDepthSampler, Input.UV, 0).x;
 }
 
 struct FCubeCopyGSToPS

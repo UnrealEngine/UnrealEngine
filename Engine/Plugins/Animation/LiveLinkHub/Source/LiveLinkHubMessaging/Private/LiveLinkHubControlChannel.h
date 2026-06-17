@@ -6,6 +6,7 @@
 #include "LiveLinkHubConnectionManager.h"
 #include "ILiveLinkHubMessagingModule.h"
 #include "LiveLinkHubMessageBusSource.h"
+#include "LiveLinkHubMessages.h"
 #include "MessageEndpoint.h"
 #include "MessageEndpointBuilder.h"
 #include "Misc/EngineVersion.h"
@@ -119,6 +120,7 @@ public:
 		Builder.Handling<FLiveLinkHubDiscoveryMessage>(GameThreadDispatch)
 			.Handling<FLiveLinkHubCustomTimeStepSettings>(GameThreadDispatch)
 			.Handling<FLiveLinkHubTimecodeSettings>(GameThreadDispatch)
+			.Handling<FLiveLinkHubSourceEvaluationModeMessage>(GameThreadDispatch)
 			.Handling<FLiveLinkHubDisconnectMessage>(GameThreadDispatch)
 			.WithCatchall(
 				[this, GameThreadDispatch]
@@ -165,7 +167,7 @@ public:
 		const FGuid SourceId = InSource->GetSourceId();
 		if (!DisconnectingSources.Contains(SourceId))
 		{
-			UE_LOG(LogLiveLinkHubMessaging, Verbose, TEXT("MessageBusSource(%s) : Sending disconnect message to %s"), *InSource->GetAddress().ToString(), *InSource->GetConnectionAddress().ToString());
+			UE_LOGF(LogLiveLinkHubMessaging, Verbose, "MessageBusSource(%ls) : Sending disconnect message to %ls", *InSource->GetAddress().ToString(), *InSource->GetConnectionAddress().ToString());
 
 			FLiveLinkHubDisconnectMessage Message{ InSource->GetSourceType().ToString(), InSource->GetSourceMachineName().ToString(), SourceId };
 			Endpoint->Send(FMessageEndpoint::MakeMessage<FLiveLinkHubDisconnectMessage>(MoveTemp(Message)), EMessageFlags::None, {}, nullptr, { InSource->GetConnectionAddress() }, FTimespan::Zero(), FDateTime::MaxValue());
@@ -224,6 +226,61 @@ private:
 #endif
 	}
 
+	/**
+	 * Checks if an incoming LiveLinkHub discovery should replace existing sources.
+	 * Returns the GUID of any existing source that should be removed, or invalid GUID if none.
+	 * This method is only called after confirming the incoming connection is a LiveLinkHub provider.
+	 */
+	FGuid FindStaleLiveLinkHubSource(const FLiveLinkHubDiscoveryMessage& IncomingMessage, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context) const
+	{
+		ILiveLinkClient* Client = IModularFeatures::Get().IsModularFeatureAvailable(ILiveLinkClient::ModularFeatureName)
+			? &IModularFeatures::Get().GetModularFeature<ILiveLinkClient>(ILiveLinkClient::ModularFeatureName)
+			: nullptr;
+
+		if (!Client)
+		{
+			return FGuid();
+		}
+
+		// This method is only called for confirmed LiveLinkHub providers
+		// Search existing sources for LiveLinkHub instances from the same machine
+		TArray<FGuid> Sources = Client->GetSources();
+
+		for (const FGuid& SourceId : Sources)
+		{
+			FText SourceType = Client->GetSourceType(SourceId);
+			FText SourceMachineName = Client->GetSourceMachineName(SourceId);
+
+			// Look for existing LiveLinkHub sources from the same machine
+			// We check both the source type and machine name to identify potential duplicates
+			bool bIsLiveLinkHubSource = SourceType.ToString().Contains(TEXT("Live Link Hub")) ||
+			                           SourceType.ToString().Contains(UE::LiveLinkHub::Private::LiveLinkHubProviderType.ToString());
+
+			if (bIsLiveLinkHubSource && SourceMachineName.ToString() == IncomingMessage.MachineName)
+			{
+				// Check if the source is still valid
+				bool bIsStillValid = Client->IsSourceStillValid(SourceId);
+
+				if (!bIsStillValid)
+				{
+					// Source is invalid (disconnected/timed out), replace it
+					UE_LOGF(LogLiveLinkHubMessaging, Verbose, "Found invalid LiveLinkHub source %ls from %ls, will replace",
+						*SourceId.ToString(), *IncomingMessage.MachineName);
+					return SourceId;
+				}
+				else if (SourceType.ToString() == IncomingMessage.ProviderName)
+				{
+					// Same provider name from same machine - likely a reconnection
+					UE_LOGF(LogLiveLinkHubMessaging, Verbose, "Found duplicate LiveLinkHub source %ls from %ls, will replace",
+						*SourceId.ToString(), *IncomingMessage.MachineName);
+					return SourceId;
+				}
+			}
+		}
+
+		return FGuid(); // No stale source found
+	}
+
 	/** Templated method to dispatch messages using template specialization. */
 	template <typename MessageType>
 	void Handle(const MessageType& Message, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context)
@@ -263,6 +320,52 @@ private:
 		Message.AssignTimecodeSettingsAsProviderToEngine();
 	}
 
+	/** Handle a source evaluation mode message — apply the hub's preferred mode to the relevant hub source(s) on this client. */
+	template <>
+	void Handle(const FLiveLinkHubSourceEvaluationModeMessage& Message, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context)
+	{
+		if (!IModularFeatures::Get().IsModularFeatureAvailable(ILiveLinkClient::ModularFeatureName))
+		{
+			return;
+		}
+		ILiveLinkClient& Client = IModularFeatures::Get().GetModularFeature<ILiveLinkClient>(ILiveLinkClient::ModularFeatureName);
+
+		auto ApplyTo = [&Client, &Message](const FGuid& SourceId)
+		{
+			if (ULiveLinkSourceSettings* Settings = Client.GetSourceSettings(SourceId))
+			{
+				Settings->Mode = Message.Mode;
+			}
+		};
+
+		if (Message.SourceGuid.IsValid())
+		{
+			ApplyTo(Message.SourceGuid);
+			return;
+		}
+
+		// No explicit target. In Source-mode channel we own a single hub source; otherwise apply to every
+		// hub-typed source known to the client. "Hub wins" policy — we overwrite any local Mode.
+		if (ChannelMode == EChannelMode::Source)
+		{
+			if (CachedSourceId.IsValid())
+			{
+				ApplyTo(CachedSourceId);
+			}
+			return;
+		}
+
+		const FString LiveLinkHubProviderTypeString = UE::LiveLinkHub::Private::LiveLinkHubProviderType.ToString();
+		for (const FGuid& SourceId : Client.GetSources())
+		{
+			const FString SourceTypeString = Client.GetSourceType(SourceId).ToString();
+			if (SourceTypeString.Contains(TEXT("Live Link Hub")) || SourceTypeString.Contains(LiveLinkHubProviderTypeString))
+			{
+				ApplyTo(SourceId);
+			}
+		}
+	}
+
 	/** Handle a FLiveLinkHubDiscoveryMessage settings message and update the engine's timecode settings accordingly. */
 	template <>
 	void Handle(const FLiveLinkHubDiscoveryMessage& Message, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context)
@@ -275,8 +378,43 @@ private:
 
 		if (TrackedProviders.Contains(Context->GetSender()))
 		{
-			UE_LOG(LogLiveLinkHubMessaging, Display, TEXT("Ignoring discovery request from %s because we're already tracking it."), *Context->GetSender().ToString());
-			return;
+			// Check if the existing source is still valid/connected before rejecting the discovery request
+			// This allows reconnection after timeout or when debugging causes the connection to become unresponsive
+			bool bSourceStillValid = false;
+
+			ILiveLinkClient* Client = IModularFeatures::Get().IsModularFeatureAvailable(ILiveLinkClient::ModularFeatureName)
+				? &IModularFeatures::Get().GetModularFeature<ILiveLinkClient>(ILiveLinkClient::ModularFeatureName)
+				: nullptr;
+
+			if (Client)
+			{
+				// Check all sources to see if any are still valid for this address
+				TArray<FGuid> Sources = Client->GetSources();
+				for (const FGuid& SourceId : Sources)
+				{
+					if (Client->GetSourceType(SourceId).ToString() == Message.ProviderName)
+					{
+						// Found a matching source - check if it's still valid
+						if (Client->IsSourceStillValid(SourceId))
+						{
+							bSourceStillValid = true;
+							break;
+						}
+					}
+				}
+			}
+
+			if (bSourceStillValid)
+			{
+				UE_LOGF(LogLiveLinkHubMessaging, Display, "Ignoring discovery request from %ls because we're already tracking an active connection.", *Context->GetSender().ToString());
+				return;
+			}
+			else
+			{
+				// Source is no longer valid (timed out, disconnected, etc.) - remove it and allow reconnection
+				UE_LOGF(LogLiveLinkHubMessaging, Display, "Removing invalid tracked provider %ls to allow reconnection.", *Context->GetSender().ToString());
+				TrackedProviders.Remove(Context->GetSender());
+			}
 		}
 
 		// Before this annotation was added, LiveLinkHub would automatically be added, so we need to keep the previous behavior if we discovered an older LiveLinkHub instance.
@@ -298,6 +436,43 @@ private:
 			&& LiveLinkHubConnectionManager::CanConnectTo(Message.MachineName, *Context, Module.GetInstanceId());
 		if (bShouldConnect)
 		{
+			// Only check for stale sources if this is actually a LiveLinkHub instance, not a regular UE client
+
+			// Check the provider type annotation to determine if this is a Hub.
+
+			const TMap<FName, FString>& Annotations = Context->GetAnnotations();
+			const FString* ProviderTypeAnnotation = Annotations.Find(FLiveLinkHubMessageAnnotation::ProviderTypeAnnotation);
+
+			bool bIsLiveLinkHubProvider = false;
+
+			if (ProviderTypeAnnotation && *ProviderTypeAnnotation == UE::LiveLinkHub::Private::LiveLinkHubProviderType.ToString())
+			{
+				bIsLiveLinkHubProvider = true;
+			}
+			else if (Message.Mode == ELiveLinkTopologyMode::Hub && Message.ProviderName.Contains(TEXT("Live Link Hub")))
+			{
+				// No annotation, but Mode is Hub and name suggests it's LiveLinkHub
+				// This handles older LLH versions or cases where annotation is missing.
+				bIsLiveLinkHubProvider = true;
+			}
+
+			if (bIsLiveLinkHubProvider)
+			{
+				// Check for stale sources that should be replaced
+				FGuid StaleSourceId = FindStaleLiveLinkHubSource(Message, Context);
+				if (StaleSourceId.IsValid())
+				{
+					UE_LOGF(LogLiveLinkHubMessaging, Display, "Removing stale LiveLinkHub source from %ls", *Message.MachineName);
+					ILiveLinkClient& Client = IModularFeatures::Get().GetModularFeature<ILiveLinkClient>(ILiveLinkClient::ModularFeatureName);
+					Client.RemoveSource(StaleSourceId);
+				}
+			}
+			else
+			{
+				// This is a regular UE client so we always allow multiple connections
+				UE_LOGF(LogLiveLinkHubMessaging, Verbose, "Adding UE client connection from %ls (no deduplication)", *Message.MachineName);
+			}
+
 			const double MachineTimeOffset = LiveLinkMessageBusHelper::CalculateProviderMachineOffset(Message.CreationTime, Context);
 
 			// Only create a sub control channel for Sources talking to a LLH instance that's built before 5.7.

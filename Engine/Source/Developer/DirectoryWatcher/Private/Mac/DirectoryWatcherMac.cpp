@@ -59,7 +59,7 @@ bool FDirectoryWatcherMac::RegisterDirectoryChangedCallback_Handle( const FStrin
 		// Begin reading directory changes
 		if ( !Request->Init(Directory) )
 		{
-			UE_LOG(LogDirectoryWatcher, Warning, TEXT("Failed to begin reading directory changes for %s."), *Directory);
+			UE_LOGF(LogDirectoryWatcher, Warning, "Failed to begin reading directory changes for %ls.", *Directory);
 			delete Request;
 			NumRequests--;
 			return false;
@@ -115,9 +115,18 @@ void FDirectoryWatcherMac::Tick( float DeltaSeconds )
 		RequestsPendingDelete.RemoveAt(RequestIdx);
 	}
 
-	// Trigger any file change notification delegates
+	// Create a list of the WatchRequests to process this tick. Do not iterate over RequestMap when calling ProcessPendingNotifications because
+	// calls to Register or Unregister requests while processing delegates would modify it while we are iterating over it
+	TArray<FDirectoryWatchRequestMac*> WatchRequestsToProcessThisFrame;
+	WatchRequestsToProcessThisFrame.Reserve(RequestMap.Num());
 	for (TMap<FString, FDirectoryWatchRequestMac*>::TConstIterator RequestIt(RequestMap); RequestIt; ++RequestIt)
 	{
-		RequestIt.Value()->ProcessPendingNotifications();
+		WatchRequestsToProcessThisFrame.Add(RequestIt.Value());
+	}
+	
+	// Trigger any file change notification delegates
+	for (FDirectoryWatchRequestMac* WatchRequest : WatchRequestsToProcessThisFrame)
+	{
+		WatchRequest->ProcessPendingNotifications();
 	}
 }

@@ -296,7 +296,6 @@ FText UK2Node_EvaluateProxy::GetMenuCategory() const
 
 
 
-
 //----------------------------------------------------------------------------------------------
 // UK2Node_EvaluateProxy2
 // New Implementation of EvaluateChooser with support for passing in/out multiple objects and structs
@@ -431,13 +430,19 @@ void UK2Node_EvaluateProxy2::AllocateDefaultPins()
 
 					if (StructContext.Direction == EContextObjectDirection::Write || StructContext.Direction == EContextObjectDirection::ReadWrite)
 					{
+						const bool bArrayOutput = StructOutputMode == EEvaluateProxyStructOutputMode::Default && Mode == EEvaluateProxyMode::AllResults;
 						if (UEdGraphPin* Pin = FindPin(StructContext.Struct.GetFName(), EGPD_Output))
 						{
 							Pin->PinType.PinSubCategoryObject = StructContext.Struct;
+							Pin->PinType.ContainerType = bArrayOutput ? EPinContainerType::Array : EPinContainerType::None;
 						}
 						else
 						{
-							CreatePin(EGPD_Output, UEdGraphSchema_K2::PC_Struct, StructContext.Struct, StructContext.Struct.GetFName(), StructContextPinCreationParams);
+							UEdGraphNode::FCreatePinParams PinParams;
+							PinParams.ContainerType = bArrayOutput ? EPinContainerType::Array : EPinContainerType::None;
+							PinParams.ValueTerminalType.TerminalCategory = UEdGraphSchema_K2::PC_Struct;
+							
+							CreatePin(EGPD_Output, PinParams.ValueTerminalType.TerminalCategory, StructContext.Struct, StructContext.Struct.GetFName(), PinParams);
 						}
 					}
 
@@ -479,7 +484,8 @@ void UK2Node_EvaluateProxy2::AllocateDefaultPins()
 
 	if (UEdGraphPin* ResultPin = FindPin(TEXT("Result"), EGPD_Output))
 	{
-		ResultPin->PinType.PinCategory = bResultIsClass ? UEdGraphSchema_K2::PC_Class : UEdGraphSchema_K2::PC_Object;
+		ResultPin->PinType.PinCategory = bReturnSoftObjectReference ? UEdGraphSchema_K2::PC_SoftObject
+								: bResultIsClass ? UEdGraphSchema_K2::PC_Class : UEdGraphSchema_K2::PC_Object;
 		ResultPin->PinType.PinSubCategoryObject = ResultType;
 		ResultPin->PinType.ContainerType = (Mode == EEvaluateProxyMode::AllResults) ? EPinContainerType::Array : EPinContainerType::None;
 	}
@@ -487,8 +493,8 @@ void UK2Node_EvaluateProxy2::AllocateDefaultPins()
 	{
 		UEdGraphNode::FCreatePinParams PinParams;
 		PinParams.ContainerType = (Mode == EEvaluateProxyMode::AllResults) ? EPinContainerType::Array : EPinContainerType::None;
-		PinParams.ValueTerminalType.TerminalCategory =  bResultIsClass ? UEdGraphSchema_K2::PC_Class : UEdGraphSchema_K2::PC_Object;
-				
+		PinParams.ValueTerminalType.TerminalCategory = bReturnSoftObjectReference ? UEdGraphSchema_K2::PC_SoftObject
+							: bResultIsClass ? UEdGraphSchema_K2::PC_Class : UEdGraphSchema_K2::PC_Object;	
 		CreatePin(EGPD_Output, PinParams.ValueTerminalType.TerminalCategory, ResultType, TEXT("Result"), PinParams);
 	}
 }
@@ -514,13 +520,22 @@ FText UK2Node_EvaluateProxy2::GetPinDisplayName(const UEdGraphPin* Pin) const
 	return FText::FromName(Pin->PinName);
 }
 
+void UK2Node_EvaluateProxy2::PostPlacedNewNode()
+{
+	// Class default value (Single Struct output mode) is there to not break existing content.
+	// for new nodes, set the default to match the object output mode
+	StructOutputMode = EEvaluateProxyStructOutputMode::Default;
+}
+
 void UK2Node_EvaluateProxy2::PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent)
 {
-	if (PropertyChangedEvent.Property->GetName() == "Proxy")
+	FString PropertyName = PropertyChangedEvent.Property->GetName();
+	
+	if (PropertyName == "Proxy")
 	{
 		ProxyChanged();
 	}
-	if (PropertyChangedEvent.Property->GetName() == "Mode")
+	if (PropertyName == "Mode" || PropertyName == "StructOutputMode" || PropertyName == "bReturnSoftObjectReference")
 	{
 		ReconstructNode();
 	}
@@ -582,14 +597,28 @@ void UK2Node_EvaluateProxy2::ExpandNode(class FKismetCompilerContext& CompilerCo
 	{
 		UK2Node_CallFunction* CallFunction = CompilerContext.SpawnIntermediateNode<UK2Node_CallFunction>(this, SourceGraph);
 		CompilerContext.MessageLog.NotifyIntermediateObjectCreation(CallFunction, this);
-
-		if (Mode == EEvaluateProxyMode::AllResults)
+		
+		if (bReturnSoftObjectReference)
 		{
-			CallFunction->SetFromFunction(UChooserFunctionLibrary::StaticClass()->FindFunctionByName(GET_MEMBER_NAME_CHECKED(UChooserFunctionLibrary, EvaluateObjectChooserBaseMulti)));
+			if (Mode == EEvaluateProxyMode::AllResults)
+			{
+				CallFunction->SetFromFunction(UChooserFunctionLibrary::StaticClass()->FindFunctionByName(GET_MEMBER_NAME_CHECKED(UChooserFunctionLibrary, EvaluateObjectChooserBaseMultiSoft)));
+			}
+			else
+			{
+				CallFunction->SetFromFunction(UChooserFunctionLibrary::StaticClass()->FindFunctionByName(GET_MEMBER_NAME_CHECKED(UChooserFunctionLibrary, EvaluateObjectChooserBaseSoft)));
+			}
 		}
 		else
 		{
-			CallFunction->SetFromFunction(UChooserFunctionLibrary::StaticClass()->FindFunctionByName(GET_MEMBER_NAME_CHECKED(UChooserFunctionLibrary, EvaluateObjectChooserBase)));
+			if (Mode == EEvaluateProxyMode::AllResults)
+			{
+				CallFunction->SetFromFunction(UChooserFunctionLibrary::StaticClass()->FindFunctionByName(GET_MEMBER_NAME_CHECKED(UChooserFunctionLibrary, EvaluateObjectChooserBaseMulti)));
+			}
+			else
+			{
+				CallFunction->SetFromFunction(UChooserFunctionLibrary::StaticClass()->FindFunctionByName(GET_MEMBER_NAME_CHECKED(UChooserFunctionLibrary, EvaluateObjectChooserBase)));
+			}
 		}
 		CallFunction->AllocateDefaultPins();
 		
@@ -608,8 +637,11 @@ void UK2Node_EvaluateProxy2::ExpandNode(class FKismetCompilerContext& CompilerCo
 		SelfNode->AllocateDefaultPins();
 		UEdGraphPin* SelfPin = SelfNode->FindPin(TEXT("self"));
 		
+		int OutputStructArrayIndex = 0;
+		
 		if (Proxy)
 		{
+			bool bFoundObject = false;
 			int ContextDataCount = Proxy->ContextData.Num();
 			for(int ContextDataIndex = 0; ContextDataIndex < ContextDataCount; ContextDataIndex++)
 			{
@@ -619,6 +651,7 @@ void UK2Node_EvaluateProxy2::ExpandNode(class FKismetCompilerContext& CompilerCo
 					const UScriptStruct* EntryType = ContextDataEntry.GetScriptStruct();
 					if (EntryType == FContextObjectTypeClass::StaticStruct())
 					{
+						bFoundObject = true;
 						const FContextObjectTypeClass& ClassContext = ContextDataEntry.Get<FContextObjectTypeClass>();
 						if (ClassContext.Class)
 						{
@@ -654,7 +687,16 @@ void UK2Node_EvaluateProxy2::ExpandNode(class FKismetCompilerContext& CompilerCo
 						{
 							UK2Node_CallFunction* AddStructFunction = CompilerContext.SpawnIntermediateNode<UK2Node_CallFunction>(this, SourceGraph);
 							CompilerContext.MessageLog.NotifyIntermediateObjectCreation(AddStructFunction, this);
-							AddStructFunction->SetFromFunction(UChooserFunctionLibrary::StaticClass()->FindFunctionByName(GET_MEMBER_NAME_CHECKED(UChooserFunctionLibrary, AddChooserStructInput)));
+							
+							if (StructContext.Direction == EContextObjectDirection::Read || Mode == EEvaluateProxyMode::FirstResult || StructOutputMode == EEvaluateProxyStructOutputMode::SingleOutputStruct)
+							{
+								AddStructFunction->SetFromFunction(UChooserFunctionLibrary::StaticClass()->FindFunctionByName(GET_MEMBER_NAME_CHECKED(UChooserFunctionLibrary, AddChooserStructInput)));
+							}
+							else
+							{
+								AddStructFunction->SetFromFunction(UChooserFunctionLibrary::StaticClass()->FindFunctionByName(GET_MEMBER_NAME_CHECKED(UChooserFunctionLibrary, AddChooserStructInputOutput)));
+							}
+							
 							AddStructFunction->AllocateDefaultPins();
 							ContextStructPin->MakeLinkTo(AddStructFunction->FindPin(FName("Context")));
 
@@ -699,10 +741,20 @@ void UK2Node_EvaluateProxy2::ExpandNode(class FKismetCompilerContext& CompilerCo
 										// set up struct output pin
 										UK2Node_CallFunction* GetStructFunction = CompilerContext.SpawnIntermediateNode<UK2Node_CallFunction>(this, SourceGraph);
 										CompilerContext.MessageLog.NotifyIntermediateObjectCreation(GetStructFunction, this);
-										GetStructFunction->SetFromFunction(UChooserFunctionLibrary::StaticClass()->FindFunctionByName(GET_MEMBER_NAME_CHECKED(UChooserFunctionLibrary, GetChooserStructOutput)));
-										GetStructFunction->AllocateDefaultPins();
-										GetStructFunction->FindPin(FName("Index"))->DefaultValue = FString::FromInt(ContextDataIndex);
-									
+										
+										if (Mode == EEvaluateProxyMode::FirstResult || StructOutputMode == EEvaluateProxyStructOutputMode::SingleOutputStruct)
+										{
+											GetStructFunction->SetFromFunction(UChooserFunctionLibrary::StaticClass()->FindFunctionByName(GET_MEMBER_NAME_CHECKED(UChooserFunctionLibrary, GetChooserStructOutput)));
+											GetStructFunction->AllocateDefaultPins();
+											GetStructFunction->FindPin(FName("Index"))->DefaultValue = FString::FromInt(ContextDataIndex);
+										}
+										else
+										{
+											GetStructFunction->SetFromFunction(UChooserFunctionLibrary::StaticClass()->FindFunctionByName(GET_MEMBER_NAME_CHECKED(UChooserFunctionLibrary, GetChooserStructOutputArray)));
+											GetStructFunction->AllocateDefaultPins();
+											GetStructFunction->FindPin(FName("Index"))->DefaultValue = FString::FromInt(OutputStructArrayIndex);
+										}
+
 										ContextStructPin->MakeLinkTo(GetStructFunction->FindPin(FName("Context")));
 										UEdGraphPin* ValuePin = GetStructFunction->FindPin(FName("Value"));
 										// not sure why this isn't automatically happening:
@@ -712,11 +764,29 @@ void UK2Node_EvaluateProxy2::ExpandNode(class FKismetCompilerContext& CompilerCo
 										CompilerContext.MovePinLinksToIntermediate(*Pin, *ValuePin);
 									}
 								}
+								OutputStructArrayIndex ++;
 							}
 						}
 					}
 				}
 			}
+			
+			if (!bFoundObject)
+			{
+				// add Self reference to the end of the context, for debugging purposes
+				UK2Node_CallFunction* AddObjectFunction = CompilerContext.SpawnIntermediateNode<UK2Node_CallFunction>(this, SourceGraph);
+				CompilerContext.MessageLog.NotifyIntermediateObjectCreation(AddObjectFunction, this);
+				AddObjectFunction->SetFromFunction(UChooserFunctionLibrary::StaticClass()->FindFunctionByName(GET_MEMBER_NAME_CHECKED(UChooserFunctionLibrary, AddChooserObjectInput)));
+				AddObjectFunction->AllocateDefaultPins();
+				ContextStructPin->MakeLinkTo(AddObjectFunction->FindPin(FName("Context")));
+	
+				PreviousNodeExecOutput->MakeLinkTo(AddObjectFunction->GetExecPin());
+				PreviousNodeExecOutput = AddObjectFunction->GetThenPin();
+									
+				UEdGraphPin* AddObjectPin = AddObjectFunction->FindPin(FName("Object"));
+				SelfPin->MakeLinkTo(AddObjectPin);
+			}
+			
 
 			if (PreviousNodeExecOutput)
 			{

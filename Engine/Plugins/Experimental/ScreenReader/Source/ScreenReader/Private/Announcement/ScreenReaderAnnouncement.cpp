@@ -34,7 +34,7 @@ FString FScreenReaderAnnouncementInfo::ToString() const
 		Builder.Append(TEXT("Low"));
 		break;
 	default:
-		UE_LOG(LogScreenReaderAnnouncement, Error, TEXT("Unknown priorityannouncement priority level."));
+		UE_LOGF(LogScreenReaderAnnouncement, Error, "Unknown priorityannouncement priority level.");
 		break;
 	}
 	Builder.Append(TEXT(". Timestamp = "));

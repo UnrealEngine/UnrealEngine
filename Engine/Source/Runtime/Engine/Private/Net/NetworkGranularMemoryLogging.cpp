@@ -51,7 +51,7 @@ namespace UE::Net::Private::GranularMemoryTracking
 			FieldValues.Reserve(Fields.Num() + 2);
 			FieldValues.Add({ &NewPrefix, TotalBytes });
 
-			static const FString CountName = TEXT("Count");
+			static const FString CountName = "Count";
 			FieldValues.Add({ &CountName, Count });
 
 			for (auto ConstIt = Fields.CreateConstIterator(); ConstIt; ++ConstIt)
@@ -148,7 +148,7 @@ namespace UE::Net::Private::GranularMemoryTracking
 
 		void TrackWork(const FString& WorkName, const uint64 WorkBytes)
 		{
-			static const FString UnknownScopeName(TEXT("UNKNOWN"));
+			static const FString UnknownScopeName("UNKNOWN");
 
 			auto GetCorrectScope = [this]() -> FNetworkMemoryTrackingScope &
 			{
@@ -182,7 +182,7 @@ namespace UE::Net::Private::GranularMemoryTracking
 			TUniquePtr<FNetworkMemoryTrackingScopeStack>& ScopeStack = Get();
 			ScopeStack->TopLevelScopes.KeySort(TLess<FString>());
 
-			const FString EmptyPrefix(TEXT(""));
+			const FString EmptyPrefix;
 			TArray<FString> Rows;
 			TArray<FString> TopLevelKBRows;
 
@@ -196,7 +196,7 @@ namespace UE::Net::Private::GranularMemoryTracking
 			Rows.Append(TopLevelKBRows);
 
 			// TODO: Replace \r\n with some platform specific newline macro.
-			UE_LOG(LogNet, Warning, TEXT("\r\n%s"), *FString::Join(Rows, TEXT("\r\n\r\n")));
+			UE_LOGF(LogNet, Warning, "\r\n%ls", *FString::Join(Rows, TEXT("\r\n\r\n")));
 
 			FTSTicker::RemoveTicker(ScopeStack->TickHandle);
 			ScopeStack.Reset();
@@ -211,7 +211,7 @@ namespace UE::Net::Private::GranularMemoryTracking
 
 	static const bool ShouldTrackMemory(const FArchive& Ar)
 	{
-		return CVarUseGranularNetworkTracking.GetValueOnAnyThread() && Ar.IsCountingMemory() && FString(TEXT("FArchiveCountMem")).Equals(Ar.GetArchiveName());
+		return CVarUseGranularNetworkTracking.GetValueOnAnyThread() && Ar.IsCountingMemory() && FString("FArchiveCountMem").Equals(Ar.GetArchiveName());
 	}
 
 	FScopeMarker::FScopeMarker(FArchive& InAr, FString&& InScopeName) :
@@ -253,7 +253,7 @@ namespace UE::Net::Private::GranularMemoryTracking
 	{
 		if (ScopeStack)
 		{
-			// UE_LOG(LogNet, Log, TEXT("%s: %s is %llu bytes"), *ScopeName, *WorkName, Bytes);
+			// UE_LOGF(LogNet, Log, "%ls: %ls is %llu bytes", *ScopeName, *WorkName, Bytes);
 			ScopeStack->TrackWork(WorkName, Bytes);
 		}
 	}

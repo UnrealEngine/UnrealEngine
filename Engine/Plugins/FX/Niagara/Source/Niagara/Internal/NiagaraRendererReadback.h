@@ -18,10 +18,80 @@ class FSceneView;
 	#define WITH_NIAGARA_RENDERER_READBACK WITH_EDITOR
 #endif
 
+UENUM()
+enum class ENiagaraRendererReadbackCoordinateSpace : uint8
+{
+	/**
+	Data is captured in world space.
+	large world coordinates will be truncated.
+	*/
+	World,
+	/** 
+	Data is captured in local space to the primitive.
+	*/
+	Local,
+};
+
+// Note: Changing this requires changing NiagaraVertexFactoryExport.usf
+UENUM()
+enum class ENiagaraRendererReadbackAttribute : uint32
+{
+	DynamicParameter0X,
+	DynamicParameter0Y,
+	DynamicParameter0Z,
+	DynamicParameter0W,
+
+	DynamicParameter1X,
+	DynamicParameter1Y,
+	DynamicParameter1Z,
+	DynamicParameter1W,
+
+	DynamicParameter2X,
+	DynamicParameter2Y,
+	DynamicParameter2Z,
+	DynamicParameter2W,
+
+	DynamicParameter3X,
+	DynamicParameter3Y,
+	DynamicParameter3Z,
+	DynamicParameter3W,
+
+	TexCoord0U,
+	TexCoord0V,
+
+	TexCoord1U,
+	TexCoord1V,
+
+	TexCoord2U,
+	TexCoord2V,
+
+	TexCoord3U,
+	TexCoord3V,
+
+	TexCoord4U,
+	TexCoord4V,
+
+	TexCoord5U,
+	TexCoord5V,
+
+	TexCoord6U,
+	TexCoord6V,
+
+	TexCoord7U,
+	TexCoord7V,
+
+	Num UMETA(Hidden)
+};
+
+
 USTRUCT(BlueprintType)
 struct FNiagaraRendererReadbackParameters
 {
 	GENERATED_BODY()
+
+	// What coordinate space to use when capturing positions / tangents / etc.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Parameters")
+	ENiagaraRendererReadbackCoordinateSpace CoordinateSpace = ENiagaraRendererReadbackCoordinateSpace::World;
 
 	// When enabled vertex positions will be exported
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Parameters")
@@ -39,6 +109,11 @@ struct FNiagaraRendererReadbackParameters
 	// How many vertex texture coordinates to export
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Parameters", meta=(UIMin="0", UIMax="8", ClampMin="0", ClampMax="8"));
 	int32 ExportNumTexCoords = 1;
+
+	// Optional custom bindings for texture coordinate packing from the export process
+	// TexCoord0.X -> TexCoord0.Y, TexCoord1.X -> etc
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Parameters")
+	TArray<ENiagaraRendererReadbackAttribute> ExportTexCoordBindings;
 
 	// When enabled we will attempt to export the materials used with each section
 	// When disabled no materials will be assigned, so the default material will be used
@@ -65,6 +140,14 @@ struct FNiagaraRendererReadbackResult
 		uint32								NumTriangles = 0;
 	};
 
+	FNiagaraRendererReadbackResult()
+	{
+		for (int i = 0; i < UE_ARRAY_COUNT(VertexTexCoordBindings); ++i)
+		{
+			VertexTexCoordBindings[i] = int(ENiagaraRendererReadbackAttribute::TexCoord0U) + i;
+		}
+	}
+
 	bool HasPosition() const { return VertexPositionOffset != INDEX_NONE; }
 	bool HasColor() const { return VertexColorOffset != INDEX_NONE; }
 	bool HasTangentBasis() const { return VertexTangentBasisOffset != INDEX_NONE; }
@@ -84,6 +167,7 @@ struct FNiagaraRendererReadbackResult
 	uint32				VertexTangentBasisOffset = INDEX_NONE;
 	uint32				VertexTexCoordOffset = INDEX_NONE;
 	uint32				VertexTexCoordNum = 0;
+	uint32				VertexTexCoordBindings[8 * 2];
 	TArray<uint8>		VertexData;
 	TArray<FSection>	Sections;
 
@@ -101,6 +185,8 @@ namespace NiagaraRendererReadback
 	// The Callback will also be invoked on the GameThread once complete
 	NIAGARA_API void EnqueueReadback(TConstArrayView<UNiagaraComponent*> Components, FNiagaraRendererReadbackComplete Callback, const FNiagaraRendererReadbackParameters& Parameters = FNiagaraRendererReadbackParameters());
 	NIAGARA_API void EnqueueReadback(UNiagaraComponent* Component, FNiagaraRendererReadbackComplete Callback, const FNiagaraRendererReadbackParameters& Parameters = FNiagaraRendererReadbackParameters());
+	// Capture the next frame's renderer data for the provided world
+	NIAGARA_API void EnqueueReadback(UWorld* World, FNiagaraRendererReadbackComplete Callback, const FNiagaraRendererReadbackParameters& Parameters = FNiagaraRendererReadbackParameters());
 
 	inline void BeginCapture() { ++GIsCapturing; }
 	inline bool IsCapturing() { return GIsCapturing != 0; }

@@ -1,6 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using EpicGames.Core;
 using EpicGames.UHT.Tables;
@@ -139,6 +138,7 @@ namespace EpicGames.UHT.Parsers
 					if (scriptStruct.IsVerseField)
 					{
 						scriptStruct.MetaData.Add(UhtNames.IsBlueprintBase, "false");
+						scriptStruct.MetaData.Add(UhtNames.DisplayName, scriptStruct.VerseName!);
 					}
 
 					UhtCompilerDirective compilerDirective = topScope.HeaderParser.GetCurrentCompositeCompilerDirective();
@@ -170,8 +170,9 @@ namespace EpicGames.UHT.Parsers
 				UhtRigVMStructInfo? structInfo = scriptStruct.RigVMStructInfo;
 				if (structInfo == null)
 				{
-					structInfo = new UhtRigVMStructInfo();
+					structInfo = new();
 					structInfo.Name = scriptStruct.EngineName;
+					structInfo.IsPure = scriptStruct.MetaData.ContainsKey("Pure");
 					scriptStruct.RigVMStructInfo = structInfo;
 				}
 
@@ -185,7 +186,7 @@ namespace EpicGames.UHT.Parsers
 					topScope.TokenReader
 						.RequireIdentifier("meta")
 						.Require('=')
-						.RequireList('(', ')', ',', false, (IEnumerable<UhtToken> tokens) =>
+						.RequireList('(', ')', ',', false, tokens =>
 						{
 							foreach (UhtToken token in tokens)
 							{
@@ -228,7 +229,7 @@ namespace EpicGames.UHT.Parsers
 				}
 
 				topScope.TokenReader
-					.RequireList('(', ')', ',', false, (IEnumerable<UhtToken> tokens) =>
+					.RequireList('(', ')', ',', false, tokens =>
 					{
 						if (!isGetUpgradeInfo && !isGetNextAggregateName)
 						{

@@ -22,10 +22,6 @@ namespace UE::Audio::Insights
 		static FName GetName_Static();
 		
 		virtual UE::Trace::IAnalyzer* ConstructAnalyzer(TraceServices::IAnalysisSession& InSession) override;
-
-#if !WITH_EDITOR
-		virtual void InitSessionCachedMessages(TraceServices::IAnalysisSession& InSession) override;
-#endif // !WITH_EDITOR
 		void RequestEntriesUpdate();
 
 		DECLARE_DELEGATE_OneParam(FOnSubmixChanged, const uint32 /*SubmixId*/);
@@ -51,8 +47,6 @@ namespace UE::Audio::Insights
 		void HandleOnSubmixAssetAdded(const FString& InAssetPath);
 		void HandleOnSubmixAssetRemoved(const FString& InAssetPath);
 		void HandleOnSubmixAssetListUpdated(const TArray<FString>& InAssetPaths);
-#else
-		TUniquePtr<FSubmixSessionCachedMessages> SessionCachedMessages;
 #endif // WITH_EDITOR
 
 		virtual void OnTimingViewTimeMarkerChanged(double TimeMarker) override;

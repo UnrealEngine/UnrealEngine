@@ -61,11 +61,18 @@ public:
 
 	MESHMODELINGTOOLS_API void Init(IModelingToolExternalDynamicMeshUpdateAPI* InTool, int32 InNumLockedBaseLayers);
 
+	/** Refresh properties from current mesh data */
+	MESHMODELINGTOOLS_API void RefreshFromMesh();
+
 #if WITH_EDITOR
 	MESHMODELINGTOOLS_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
 
 	int32 GetNumLockedBaseLayers() const { return NumLockedBaseLayers; }
+
+
+	DECLARE_MULTICAST_DELEGATE(OnMeshLayersPropertiesPanelRequestRebuild);
+	OnMeshLayersPropertiesPanelRequestRebuild OnMeshLayersPanelRequestRebuild;
 
 private:
 
@@ -87,6 +94,9 @@ private:
 	// @param EditFn The edit to apply if possible
 	// @param bEmitChange Whether to emit a change object along with the edit
 	void EditSculptLayers(TFunctionRef<void(UE::Geometry::FDynamicMesh3& Mesh, UE::Geometry::FDynamicMeshSculptLayers* SculptLayers)> EditFn, bool bEmitChange);
+
+	// Helper to read current sculpt layers if possible
+	bool ReadSculptLayers(TFunctionRef<void(const UE::Geometry::FDynamicMesh3& Mesh, const UE::Geometry::FDynamicMeshSculptLayers* SculptLayers)> ReadFn);
 };
 
 DECLARE_LOG_CATEGORY_EXTERN(LogSculptLayerProps, Warning, All);

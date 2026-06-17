@@ -50,6 +50,7 @@ FNiagaraSystemUserParameterBuilder::~FNiagaraSystemUserParameterBuilder()
 	if (System.IsValid() && bDelegatesInitialized)
 	{
 		System->GetExposedParameters().OnStructureChanged().RemoveAll(this);
+		System->GetExposedParameters().RemoveOnChangedHandler(SystemExposedParametersOnChangedHandle);
 
 		if(SystemViewModel.IsValid() && SystemViewModel.Pin()->GetUserParameterPanelViewModel().IsValid())
 		{
@@ -63,8 +64,7 @@ FNiagaraSystemUserParameterBuilder::~FNiagaraSystemUserParameterBuilder()
 		{
 			if (UNiagaraUserParametersHierarchyViewModel* HierarchyViewModel = SystemViewModel.Pin()->GetUserParametersHierarchyViewModel())
 			{
-				HierarchyViewModel->OnHierarchyChanged().RemoveAll(this);
-				HierarchyViewModel->OnHierarchyPropertiesChanged().RemoveAll(this);
+				HierarchyViewModel->GetOnHierarchyChangedDelegate().RemoveAll(this);
 			}
 		}
 	}
@@ -79,11 +79,11 @@ void FNiagaraSystemUserParameterBuilder::GenerateChildContent(IDetailChildrenBui
 		if(bDelegatesInitialized == false)
 		{
 			System->GetExposedParameters().OnStructureChanged().Add(FNiagaraParameterStore::FOnStructureChanged::FDelegate::CreateSP(this, &FNiagaraSystemUserParameterBuilder::Rebuild));
+			SystemExposedParametersOnChangedHandle = System->GetExposedParameters().AddOnChangedHandler(
+				FNiagaraParameterStore::FOnChanged::FDelegate::CreateSP(this, &FNiagaraSystemUserParameterBuilder::SystemExposedParametersChanged));
 
-			SystemViewModel.Pin()->GetUserParametersHierarchyViewModel()->OnHierarchyChanged().RemoveAll(this);
-			SystemViewModel.Pin()->GetUserParametersHierarchyViewModel()->OnHierarchyChanged().Add(UDataHierarchyViewModelBase::FOnHierarchyChanged::FDelegate::CreateSP(this, &FNiagaraSystemUserParameterBuilder::Rebuild));
-			SystemViewModel.Pin()->GetUserParametersHierarchyViewModel()->OnHierarchyPropertiesChanged().RemoveAll(this);
-			SystemViewModel.Pin()->GetUserParametersHierarchyViewModel()->OnHierarchyPropertiesChanged().Add(UDataHierarchyViewModelBase::FOnHierarchyPropertiesChanged::FDelegate::CreateSP(this, &FNiagaraSystemUserParameterBuilder::Rebuild));
+			SystemViewModel.Pin()->GetUserParametersHierarchyViewModel()->GetOnHierarchyChangedDelegate().RemoveAll(this);
+			SystemViewModel.Pin()->GetUserParametersHierarchyViewModel()->GetOnHierarchyChangedDelegate().Add(UDataHierarchyViewModelBase::FOnHierarchyChanged::FDelegate::CreateSP(this, &FNiagaraSystemUserParameterBuilder::RebuildOnHierarchyChanged));
 			
 			TSharedPtr<FNiagaraUserParameterPanelViewModel> UserParameterPanelViewModel = SystemViewModel.Pin()->GetUserParameterPanelViewModel();
 			if(ensure(UserParameterPanelViewModel.IsValid()))
@@ -107,13 +107,13 @@ void FNiagaraSystemUserParameterBuilder::AddCustomMenuActionsForParameter(FDetai
 	FNiagaraUserParameterNodeBuilder::AddCustomMenuActionsForParameter(WidgetRow, UserParameter);
 	
 	FUIAction RenameAction(FExecuteAction::CreateSP(this, &FNiagaraSystemUserParameterBuilder::RequestRename, UserParameter));
-	WidgetRow.AddCustomContextMenuAction(RenameAction, LOCTEXT("RenameParameterAction", "Rename"), LOCTEXT("RenameParameterActionTooltip", "Rename this user parameter"));
+	WidgetRow.AddCustomContextMenuAction(RenameAction, LOCTEXT("RenameParameterAction", "Rename"), LOCTEXT("RenameParameterActionTooltip", "Rename this user parameter"), FSlateIcon(FAppStyle::GetAppStyleSetName(), "GenericCommands.Rename"));
 
 	FUIAction DuplicateAction(FExecuteAction::CreateSP(this, &FNiagaraSystemUserParameterBuilder::RequestDuplication, UserParameter));
-	WidgetRow.AddCustomContextMenuAction(DuplicateAction, LOCTEXT("DuplicateParameterAction", "Duplicate"), LOCTEXT("DuplicateParameterActionTooltip", "Duplicate this user parameter"));
-	
+	WidgetRow.AddCustomContextMenuAction(DuplicateAction, LOCTEXT("DuplicateParameterAction", "Duplicate"), LOCTEXT("DuplicateParameterActionTooltip", "Duplicate this user parameter"), FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Duplicate"));
+
 	FUIAction DeleteAction(FExecuteAction::CreateSP(this, &FNiagaraSystemUserParameterBuilder::DeleteParameter, UserParameter));
-	WidgetRow.AddCustomContextMenuAction(DeleteAction, LOCTEXT("DeleteParameterAction", "Delete"), LOCTEXT("DeleteParameterActionTooltip", "Delete this user parameter"));
+	WidgetRow.AddCustomContextMenuAction(DeleteAction, LOCTEXT("DeleteParameterAction", "Delete"), LOCTEXT("DeleteParameterActionTooltip", "Delete this user parameter"), FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Delete"));
 }
 
 TSharedRef<SWidget> FNiagaraSystemUserParameterBuilder::GetAdditionalHeaderWidgets()
@@ -305,9 +305,8 @@ TSharedRef<SWidget> FNiagaraSystemUserParameterBuilder::GetAddParameterMenu()
 
 void FNiagaraSystemUserParameterBuilder::AddParameter(FNiagaraVariable NewParameter) const
 {
-	FNiagaraParameterPanelCategory UserCategory = GetDefault<UNiagaraEditorSettings>()->GetMetaDataForNamespaces({FNiagaraConstants::UserNamespace});
-	FNiagaraEditorUtilities::AddParameter(NewParameter, SystemViewModel.Pin()->GetSystem().GetExposedParameters(), SystemViewModel.Pin()->GetSystem(), nullptr);
-	SystemViewModel.Pin()->GetUserParameterPanelViewModel()->OnParameterAdded().Execute(NewParameter);
+	TGuardValue<bool> UpdateSystemGuard(bUpdatingSystem, true);
+	SystemViewModel.Pin()->AddParameter(NewParameter);
 }
 
 bool FNiagaraSystemUserParameterBuilder::OnAllowMakeType(const FNiagaraTypeDefinition& InType) const
@@ -337,6 +336,7 @@ void FNiagaraSystemUserParameterBuilder::DeleteParameter(FNiagaraVariable UserPa
 	}
 	
 	FScopedTransaction Transaction(LOCTEXT("DeleteParameterTransaction", "Deleted user parameter"));
+	TGuardValue<bool> UpdateSystemGuard(bUpdatingSystem, true);
 	System->Modify();
 	
 	Cast<UNiagaraSystemEditorData>(System->GetEditorData())->UserParameterHierarchy->Modify();
@@ -469,7 +469,8 @@ void FNiagaraSystemUserParameterBuilder::RenameParameter(FNiagaraVariable UserPa
 	}
 	
 	if(System->GetExposedParameters().IndexOf(UserParameter) != INDEX_NONE)
-	{		
+	{
+		TGuardValue<bool> UpdateSystemGuard(bUpdatingSystem, true);
 		SystemViewModel.Pin()->RenameParameter(UserParameter, NewName, ENiagaraGetGraphParameterReferencesMode::AllGraphs);
 	}
 
@@ -535,6 +536,7 @@ void FNiagaraSystemUserParameterBuilder::OnDisplayDataPostChange(const FProperty
 			NiagaraParameterEditors[UserParameter]->UpdateInternalValueFromStruct(DisplayData[UserParameter]);
 		}
 		
+		TGuardValue<bool> UpdateSystemGuard(bUpdatingSystem, true);
 		TSharedRef<FStructOnScope> UserParameterDisplayData = DisplayData[UserParameter];
 
 		// we have to special case the position definition because, while SetParameterData does handle Position variables, it expects 12 Bytes of data
@@ -561,6 +563,7 @@ void FNiagaraSystemUserParameterBuilder::OnObjectAssetChanged(const FAssetData& 
 	}
 
 	FScopedTransaction ScopedTransaction(LOCTEXT("ChangeAsset", "Changed User Parameter Asset"));
+	TGuardValue<bool> UpdateSystemGuard(bUpdatingSystem, true);
 	SystemAsset->Modify();
 	SystemAsset->GetExposedParameters().SetUObject(NewObject.GetAsset(), UserParameter);
 }
@@ -673,8 +676,8 @@ void FNiagaraSystemUserParameterBuilder::OnHandleLocalPropertyReset(TSharedPtr<I
 		FVector* Vector = reinterpret_cast<FVector*>(DefaultData->GetStructMemory());
 		FVector* CurrentVector = reinterpret_cast<FVector*>(DisplayData[UserParameter]->GetStructMemory());
 
-		UE_LOG(LogNiagaraEditor, Warning, TEXT("Current: %s"), *CurrentVector->ToString());
-		UE_LOG(LogNiagaraEditor, Warning, TEXT("Default: %s"), *Vector->ToString());
+		UE_LOGF(LogNiagaraEditor, Warning, "Current: %ls", *CurrentVector->ToString());
+		UE_LOGF(LogNiagaraEditor, Warning, "Default: %ls", *Vector->ToString());
 
 	}
 	else
@@ -698,6 +701,7 @@ bool FNiagaraSystemUserParameterBuilder::IsObjectAssetCustomRowResetToDefaultVis
 void FNiagaraSystemUserParameterBuilder::OnHandleObjectAssetReset(FNiagaraVariable UserParameter)
 {
 	FScopedTransaction Transaction(ResetUserParameterTransactionText);
+	TGuardValue<bool> UpdateSystemGuard(bUpdatingSystem, true);
 	GetSystem()->Modify();
 
 	GetSystem()->GetExposedParameters().SetUObject(nullptr, UserParameter);
@@ -764,6 +768,14 @@ FText FNiagaraSystemUserParameterBuilder::GetParameterAccessLevelTooltip(FNiagar
 bool FNiagaraSystemUserParameterBuilder::CanExposeParameterToVerse(FNiagaraVariable UserParameter) const
 {
 	return VerseReflectionUtilities ? !VerseReflectionUtilities->IsValidVariable(UserParameter).IsSet() : false;
+}
+
+void FNiagaraSystemUserParameterBuilder::SystemExposedParametersChanged()
+{
+	if (bUpdatingSystem == false)
+	{
+		Rebuild();
+	}
 }
 
 #undef LOCTEXT_NAMESPACE

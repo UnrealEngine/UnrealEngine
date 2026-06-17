@@ -12,8 +12,9 @@ namespace Verse
 DEFINE_DERIVED_VCPPCLASSINFO(VObject);
 DEFINE_TRIVIAL_VISIT_REFERENCES(VObject);
 
-FOpResult VObject::LoadField(FAllocationContext Context, VEmergentType& EmergentType, const VShape::VEntry* Field, FLoadFieldCacheCase* OutCacheCase)
+FOpResult VObject::LoadField(FAllocationContext Context, VEmergentType& EmergentType, const VShape::VEntry* Field, VValue Self, FLoadFieldCacheCase* OutCacheCase)
 {
+	AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
 	V_DIE_IF(Field == nullptr);
 
 	const VCppClassInfo& CppClassInfo = *EmergentType.CppClassInfo;
@@ -31,6 +32,11 @@ FOpResult VObject::LoadField(FAllocationContext Context, VEmergentType& Emergent
 			V_RETURN(Value->Get(Context));
 		}
 		case EFieldType::FProperty:
+			if (IsMeltedNativeStruct())
+			{
+				// Wrap our return in a VNativeRef as we are a melted struct
+				V_RETURN(VNativeRef::New(Context, this->DynamicCast<VNativeStruct>(), Field->UProperty));
+			}
 			return VNativeRef::Get(Context, GetData(CppClassInfo), Field->UProperty);
 		case EFieldType::FPropertyVar:
 			V_RETURN(VNativeRef::New(Context, this->DynamicCast<VNativeStruct>(), Field->UProperty));
@@ -39,25 +45,27 @@ FOpResult VObject::LoadField(FAllocationContext Context, VEmergentType& Emergent
 		case EFieldType::Constant:
 		{
 			VValue FieldValue = Field->Value.Follow();
-			V_DIE_IF(FieldValue.IsCellOfType<VProcedure>());
+
+			// Self is passed in as a separate parameter because it may be a placeholder for a partially-constructed
+			// native object. In this case, don't populate the inline cache- subsequent runs will use the wrong Self.
+			if (Self.IsUninitialized())
+			{
+				Self = *this;
+			}
+			else
+			{
+				OutCacheCase = nullptr;
+			}
+
+			// Bind methods and accessors to Self- they are stored without it to enable more shape sharing.
+			// Ignore function which are already bound, which are just fields of function type.
 			if (VFunction* Function = FieldValue.DynamicCast<VFunction>(); Function && !Function->HasSelf())
 			{
 				if (OutCacheCase)
 				{
 					*OutCacheCase = FLoadFieldCacheCase::Function(&EmergentType, Function);
 				}
-				// NOTE: (yiliang.siew) Update the function-without-`Self` to point to the current object instance.
-				// We only do this if the function doesn't already have a `Self` bound - in the case of fields that
-				// are pointing to functions, we don't want to overwrite that `Self` which was already previously-bound.
-				V_RETURN(Function->Bind(Context, *this));
-			}
-			if (VNativeFunction* NativeFunction = FieldValue.DynamicCast<VNativeFunction>(); NativeFunction && !NativeFunction->HasSelf())
-			{
-				if (OutCacheCase)
-				{
-					*OutCacheCase = FLoadFieldCacheCase::NativeFunction(&EmergentType, NativeFunction);
-				}
-				V_RETURN(NativeFunction->Bind(Context, *this));
+				V_RETURN(Function->Bind(Context, Self));
 			}
 			if (VAccessor* Accessor = FieldValue.DynamicCast<VAccessor>())
 			{
@@ -65,7 +73,7 @@ FOpResult VObject::LoadField(FAllocationContext Context, VEmergentType& Emergent
 				{
 					*OutCacheCase = FLoadFieldCacheCase::Accessor(&EmergentType, Accessor);
 				}
-				V_RETURN(VAccessChain::New(Context, Accessor, *this));
+				V_RETURN(VAccessorRef::New(Context, Self, *Accessor));
 			}
 			if (OutCacheCase)
 			{

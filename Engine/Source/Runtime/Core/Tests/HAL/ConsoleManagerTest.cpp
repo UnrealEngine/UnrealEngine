@@ -108,21 +108,21 @@ TEST_CASE_NAMED(FConsoleManagerTest, "System::Core::HAL::ConsoleManager", "[Appl
 		{
 			CHECK(VarA->GetInt() == 1);
 			CHECK(VarA->GetFloat() == (float)1);
-			CHECK(VarA->GetString() == FString(TEXT("1")));
+			CHECK(VarA->GetString() == FString("1"));
 
 			CHECK(VarB->GetInt() == 1);
 			CHECK(FMath::IsNearlyEqual(VarB->GetFloat(), 1.2f, UE_KINDA_SMALL_NUMBER));
-			CHECK(VarB->GetString() == FString(TEXT("1.2")));
+			CHECK(VarB->GetString() == FString("1.2"));
 
 			CHECK(RefD == 2);
 			CHECK(VarD->GetInt() == 2);
 			CHECK(VarD->GetFloat() == (float)2);
-			CHECK(VarD->GetString() == FString(TEXT("2")));
+			CHECK(VarD->GetString() == FString("2"));
 
 			CHECK(FMath::IsNearlyEqual(RefE, 2.1f, UE_KINDA_SMALL_NUMBER));
 			CHECK(VarE->GetInt() == (int32)RefE);
 			CHECK(VarE->GetFloat() == RefE);
-			CHECK(VarE->GetString() == FString(TEXT("2.1")));
+			CHECK(VarE->GetString() == FString("2.1"));
 		}
 
 		SECTION("Set variable values (string)")
@@ -133,10 +133,10 @@ TEST_CASE_NAMED(FConsoleManagerTest, "System::Core::HAL::ConsoleManager", "[Appl
 			VarE->Set(TEXT("3.1"), ECVF_SetByConsoleVariablesIni);
 			CHECK(ChangeCounter == 1);
 
-			CHECK(VarA->GetString() == FString(TEXT("3")));
-			CHECK(VarB->GetString() == FString(TEXT("3.1")));
-			CHECK(VarD->GetString() == FString(TEXT("3")));
-			CHECK(VarE->GetString() == FString(TEXT("3.1")));
+			CHECK(VarA->GetString() == FString("3"));
+			CHECK(VarB->GetString() == FString("3.1"));
+			CHECK(VarD->GetString() == FString("3"));
+			CHECK(VarE->GetString() == FString("3.1"));
 			CHECK(RefD == 3);
 			CHECK(RefE == 3.1f);
 
@@ -152,9 +152,9 @@ TEST_CASE_NAMED(FConsoleManagerTest, "System::Core::HAL::ConsoleManager", "[Appl
 			CHECK(VarC->GetInt() == 1);
 			// note: exact comparison fails in Win32 release
 			CHECK(FMath::IsNearlyEqual(VarC->GetFloat(), 1.23f, UE_KINDA_SMALL_NUMBER));
-			CHECK(VarC->GetString() == FString(TEXT("1.23")));
+			CHECK(VarC->GetString() == FString("1.23"));
 			VarC->Set(TEXT("3.1"), ECVF_SetByConsole);
-			CHECK(VarC->GetString() == FString(TEXT("3.1")));
+			CHECK(VarC->GetString() == FString("3.1"));
 
 			Manager.UnregisterConsoleObject(TEXT("TestNameC"), false);
 			CHECK(!Manager.FindConsoleVariable(TEXT("TestNameC")));
@@ -196,22 +196,22 @@ TEST_CASE_NAMED(FConsoleManagerTest, "System::Core::HAL::ConsoleManager", "[Appl
 
 			// lower should fail
 			VarX->Set(TEXT("111"), ECVF_SetByScalability);
-			CHECK(VarX->GetString() == FString(TEXT("3")));
+			CHECK(VarX->GetString() == FString("3"));
 			CHECK(((uint32)VarX->GetFlags() & ECVF_SetByMask) == ECVF_SetByConsoleVariablesIni);
 
 			// higher should work
 			VarX->Set(TEXT("222"), ECVF_SetByCommandline);
-			CHECK(VarX->GetString() == FString(TEXT("222")));
+			CHECK(VarX->GetString() == FString("222"));
 			CHECK(((uint32)VarX->GetFlags() & ECVF_SetByMask) == ECVF_SetByCommandline);
 
 			// lower should fail
 			VarX->Set(TEXT("333"), ECVF_SetByConsoleVariablesIni);
-			CHECK(VarX->GetString() == FString(TEXT("222")));
+			CHECK(VarX->GetString() == FString("222"));
 			CHECK(((uint32)VarX->GetFlags() & ECVF_SetByMask) == ECVF_SetByCommandline);
 
 			// higher should work
 			VarX->Set(TEXT("444"), ECVF_SetByConsole);
-			CHECK(VarX->GetString() == FString(TEXT("444")));
+			CHECK(VarX->GetString() == FString("444"));
 			CHECK(((uint32)VarX->GetFlags() & ECVF_SetByMask) == ECVF_SetByConsole);
 		}
 	}

@@ -24,7 +24,7 @@ struct FBoneDefinition
 class SMutableSkeletonViewer : public SCompoundWidget
 {
 	SLATE_BEGIN_ARGS(SMutableSkeletonViewer) {}
-		SLATE_ARGUMENT_DEFAULT(TSharedPtr<const UE::Mutable::Private::FSkeleton>, Skeleton) { nullptr };
+		SLATE_ARGUMENT_DEFAULT(UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FSkeleton>, Skeleton) { nullptr };
 	SLATE_END_ARGS()
 
 public:
@@ -32,12 +32,13 @@ public:
 	void Construct(const FArguments& InArgs);
 
 	/** Sets the mutable skeleton object to be inspected */
-	void SetSkeleton(TSharedPtr<const UE::Mutable::Private::FSkeleton> InSkeleton);
+	void SetSkeleton(UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FSkeleton> InSkeleton);
 	
 private:
 
+
 	/** The mutable skeleton whose data is being inspected */
-	TSharedPtr<const UE::Mutable::Private::FSkeleton> Skeleton;
+	UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FSkeleton> Skeleton;
 	
 	/** Bones data: Bone definitions used to generate the bone tree structure */
 	TArray<TSharedPtr<FBoneDefinition>> RootBones;

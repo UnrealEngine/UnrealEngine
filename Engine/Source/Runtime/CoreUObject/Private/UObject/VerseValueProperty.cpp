@@ -1,20 +1,28 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "UObject/VerseValueProperty.h"
+#include "AutoRTFM.h"
 #include "UObject/GarbageCollectionSchema.h"
 #include "UObject/InstanceDataObjectUtils.h"
 #include "UObject/ObjectInstancingGraph.h"
+#include "UObject/PropertyHelper.h"
 #include "VerseVM/Inline/VVMEnterVMInline.h"
+#include "VerseVM/Inline/VVMMapInline.h"
+#include "VerseVM/Inline/VVMObjectInline.h"
 #include "VerseVM/Inline/VVMRefInline.h"
 #include "VerseVM/Inline/VVMValueInline.h"
 #include "VerseVM/VVMAbstractVisitor.h"
 #include "VerseVM/VVMCell.h"
 #include "VerseVM/VVMEngineEnvironment.h"
 #include "VerseVM/VVMIntType.h"
+#include "VerseVM/VVMJson.h"
+#include "VerseVM/VVMNativeRef.h"
+#include "VerseVM/VVMNativeStruct.h"
+#include "VerseVM/VVMNativeType.h"
+#include "VerseVM/VVMRef.h"
 #include "VerseVM/VVMRestValue.h"
 #include "VerseVM/VVMStructuredArchiveVisitor.h"
 #include "VerseVM/VVMValue.h"
-#include "VerseVM/VVMJson.h"
 #include "VerseVM/VVMWriteBarrier.h"
 #if WITH_EDITORONLY_DATA
 #include "VerseVM/VBPVMDynamicProperty.h"
@@ -22,38 +30,33 @@
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
-FVCellProperty::FVCellProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags)
-	: Super(InOwner, InName, InObjectFlags)
+FVCellProperty::FVCellProperty(FFieldVariant InOwner, const FName& InName)
+	: Super(InOwner, InName)
 {
 }
 
-FVCellProperty::FVCellProperty(FFieldVariant InOwner, const UECodeGen_Private::FVerseValuePropertyParams& Prop)
-	: Super(InOwner, Prop)
+FVCellProperty::FVCellProperty(FFieldVariant InOwner, const UECodeGen_Private::FVerseCellValuePropertyParams& Prop)
+	: Super(InOwner, reinterpret_cast<const UECodeGen_Private::FPropertyParamsBaseWithOffset&>(Prop))
 {
 }
 
-FVValueProperty::FVValueProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags)
-	: Super(InOwner, InName, InObjectFlags)
+FVValueProperty::FVValueProperty(FFieldVariant InOwner, const FName& InName)
+	: Super(InOwner, InName)
 {
 }
 
 FVValueProperty::FVValueProperty(FFieldVariant InOwner, const UECodeGen_Private::FVerseValuePropertyParams& Prop)
-	: Super(InOwner, Prop)
+	: Super(InOwner, reinterpret_cast<const UECodeGen_Private::FPropertyParamsBaseWithOffset&>(Prop))
 {
 }
 
-FVRestValueProperty::FVRestValueProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags)
-	: Super(InOwner, InName, InObjectFlags)
+FVRestValueProperty::FVRestValueProperty(FFieldVariant InOwner, const FName& InName)
+	: Super(InOwner, InName)
 {
 }
 
 FVRestValueProperty::FVRestValueProperty(FFieldVariant InOwner, const UECodeGen_Private::FVerseValuePropertyParams& Prop)
-	: Super(InOwner, Prop)
-{
-}
-
-FVRestValueProperty::FVRestValueProperty(FFieldVariant InOwner, const UECodeGen_Private::FVerseClassPropertyParams& Prop)
-	: Super(InOwner, reinterpret_cast<const UECodeGen_Private::FClassPropertyParams&>(Prop))
+	: Super(InOwner, reinterpret_cast<const UECodeGen_Private::FPropertyParamsBaseWithOffset&>(Prop))
 {
 }
 
@@ -71,11 +74,39 @@ void FVRestValueProperty::AddReferencedObjects(FReferenceCollector& Collector)
 	Collector.AddReferencedVerseValue(Type);
 }
 
+void FVRestValueProperty::AddCppProperty(FProperty* Property)
+{
+	check(Property);
+	check(!LegacyProperty);
+	LegacyProperty = Property;
+#if WITH_EDITORONLY_DATA
+	bNativeRepresentation = false;
+#endif
+}
+
+FField* FVRestValueProperty::GetInnerFieldByName(const FName& InName)
+{
+	if (LegacyProperty && LegacyProperty->GetFName() == InName)
+	{
+		return LegacyProperty;
+	}
+	return nullptr;
+}
+
+void FVRestValueProperty::GetInnerFields(TArray<FField*>& OutFields)
+{
+	if (LegacyProperty)
+	{
+		OutFields.Add(LegacyProperty);
+		LegacyProperty->GetInnerFields(OutFields);
+	}
+}
+
 FProperty* FVRestValueProperty::GetOrCreateLegacyProperty(Verse::FAllocationContext Context)
 {
 	if (LegacyProperty == nullptr)
 	{
-		AutoRTFM::Open([&] {
+		AutoRTFM::Open([&] AUTORTFM_DISABLE {
 			Verse::IEngineEnvironment* Environment = Verse::VerseVM::GetEngineEnvironment();
 			LegacyProperty = Environment->CreateLegacyProperty(Context, this);
 
@@ -85,6 +116,38 @@ FProperty* FVRestValueProperty::GetOrCreateLegacyProperty(Verse::FAllocationCont
 	}
 
 	return LegacyProperty;
+}
+
+// Construct a default-initialized value of legacy property type, to be deserialized into.
+//
+// When a property has no Verse-level default initializer, it is instead delta serialized
+// against its legacy property type's default value. However, LegacyProperty is "shallow"
+// in the sense that its inner properties may be VRestValues, with the wrong default value
+// for delta serialization.
+// 
+// This function thus initializes these inner properties to *their* legacy properties'
+// default values, to be used if they were left out of an asset by delta serialization.
+void* FVRestValueProperty::AllocateAndInitializeLegacyValue(Verse::FAllocationContext Context)
+{
+	GetOrCreateLegacyProperty(Context);
+	V_DIE_UNLESS(LegacyProperty);
+
+	void* Data = LegacyProperty->AllocateAndInitializeValue();
+	if (FStructProperty* StructProperty = CastField<FStructProperty>(LegacyProperty))
+	{
+		for (TFieldIterator<FVRestValueProperty> It(StructProperty->Struct); It; ++It)
+		{
+			void* InnerData = It->AllocateAndInitializeLegacyValue(Context);
+			Verse::VValue Value = Verse::VNativeRef::Peek(Context, InnerData, It->LegacyProperty);
+			It->LegacyProperty->DestroyAndFreeValue(InnerData);
+
+			// Value may be uninitialized if LegacyProperty is or contains a legacy FObjectProperty.
+			// In this case, a value must be provided either by a default initializer or by the asset,
+			// so it is fine to leave it uninitialized here.
+			It->GetPropertyValuePtr_InContainer(Data)->Set(Context, Value);
+		}
+	}
+	return Data;
 }
 
 void FVRestValueProperty::PostDuplicate(const FField& InField)
@@ -100,6 +163,130 @@ void FVRestValueProperty::PostDuplicate(const FField& InField)
 	bNativeRepresentation = Source.bNativeRepresentation;
 #endif
 	Super::PostDuplicate(InField);
+}
+
+namespace
+{
+AUTORTFM_DISABLE EPropertyVisitorControlFlow VisitValue(Verse::FAllocationContext Context, bool bTransactional, const FPropertyVisitorContext& VisitorContext, const TFunctionRef<EPropertyVisitorControlFlow(const FPropertyVisitorContext&)> InFunc, Verse::VValue Value)
+{
+	EPropertyVisitorControlFlow RetVal = EPropertyVisitorControlFlow::StepInto;
+
+	if (UObject* Object = Value.ExtractUObject())
+	{
+		auto VisitObject = [&] AUTORTFM_ENABLE {
+			FPropertyVisitorContext SubContext = VisitorContext.VisitPropertyData(Object);
+			RetVal = Object->GetClass()->Visit(SubContext, InFunc);
+		};
+		if (bTransactional)
+		{
+			AutoRTFM::ETransactionStatus Status = AutoRTFM::Close(VisitObject);
+			if (Status != AutoRTFM::ETransactionStatus::Executing)
+			{
+				return EPropertyVisitorControlFlow::Stop;
+			}
+		}
+		else
+		{
+			VisitObject();
+		}
+	}
+	else if (Verse::VNativeStruct* NativeStruct = Value.DynamicCast<Verse::VNativeStruct>())
+	{
+		UScriptStruct* ScriptStruct = Verse::VNativeStruct::GetUScriptStruct(*NativeStruct->GetEmergentType());
+		void* PropertyData = NativeStruct->GetStruct();
+		auto VisitStruct = [&] AUTORTFM_ENABLE {
+			FPropertyVisitorContext SubContext = VisitorContext.VisitPropertyData(PropertyData);
+			RetVal = ScriptStruct->Visit(SubContext, InFunc);
+		};
+		if (bTransactional)
+		{
+			AutoRTFM::ETransactionStatus Status = AutoRTFM::Close(VisitStruct);
+			if (Status != AutoRTFM::ETransactionStatus::Executing)
+			{
+				return EPropertyVisitorControlFlow::Stop;
+			}
+		}
+		else
+		{
+			VisitStruct();
+		}
+	}
+	else if (Verse::VValueObject* Struct = Value.DynamicCast<Verse::VValueObject>(); Struct && Struct->IsStruct())
+	{
+		Verse::VEmergentType& EmergentType = *Struct->GetEmergentType();
+		for (auto It = EmergentType.Shape->CreateFieldsIterator(); It; ++It)
+		{
+			Verse::FOpResult LoadResult = Struct->LoadField(Context, *It->Key);
+			V_DIE_UNLESS(LoadResult.IsReturn());
+			RetVal = VisitValue(Context, bTransactional, VisitorContext, InFunc, LoadResult.Value);
+			if (RetVal == EPropertyVisitorControlFlow::Stop)
+			{
+				return EPropertyVisitorControlFlow::Stop;
+			}
+		}
+	}
+	else if (Verse::VArrayBase* Array = Value.DynamicCast<Verse::VArrayBase>())
+	{
+		// Non-VValue arrays cannot hold elements with properties to be visited.
+		if (Array->GetArrayType() != Verse::EArrayType::VValue)
+		{
+			return RetVal;
+		}
+
+		uint32 ArrayNum = Array->Num();
+		for (int32 Index = 0; Index < ArrayNum; ++Index)
+		{
+			RetVal = VisitValue(Context, bTransactional, VisitorContext, InFunc, Array->GetValue(Index));
+			if (RetVal == EPropertyVisitorControlFlow::Stop)
+			{
+				return EPropertyVisitorControlFlow::Stop;
+			}
+		}
+	}
+	else if (Verse::VMapBase* Map = Value.DynamicCast<Verse::VMapBase>())
+	{
+		for (TPair<Verse::VValue, Verse::VValue> Pair : *Map)
+		{
+			RetVal = VisitValue(Context, bTransactional, VisitorContext, InFunc, Pair.Key);
+			if (RetVal == EPropertyVisitorControlFlow::Stop)
+			{
+				return EPropertyVisitorControlFlow::Stop;
+			}
+
+			RetVal = VisitValue(Context, bTransactional, VisitorContext, InFunc, Pair.Value);
+			if (RetVal == EPropertyVisitorControlFlow::Stop)
+			{
+				return EPropertyVisitorControlFlow::Stop;
+			}
+		}
+	}
+	else if (Verse::VOption* Option = Value.DynamicCast<Verse::VOption>())
+	{
+		RetVal = VisitValue(Context, bTransactional, VisitorContext, InFunc, Option->GetValue());
+	}
+	else if (Verse::VFunction* Function = Value.DynamicCast<Verse::VFunction>())
+	{
+		RetVal = VisitValue(Context, bTransactional, VisitorContext, InFunc, Function->Self.Get());
+	}
+	return RetVal;
+}
+}
+
+void FVRestValueProperty::VisitProperties(const FPropertyVisitorContext& VisitorContext, const TFunctionRef<EPropertyVisitorControlFlow(const FPropertyVisitorContext&)> InFunc) const
+{
+	const bool bTransactional = AutoRTFM::IsClosed();
+	AutoRTFM::Open([&] AUTORTFM_DISABLE {
+		Verse::FAllocationContext Context = Verse::FAllocationContextPromise{};
+
+		Verse::VRestValue& Slot = TTypeFundamentals::GetPropertyValuePtr(VisitorContext.Data.PropertyData)[0];
+		Verse::VValue Value = Slot.Get(Context);
+		if (Verse::VRef* Ref = Value.DynamicCast<Verse::VRef>())
+		{
+			Value = Ref->Get(Context);
+		}
+
+		VisitValue(Context, bTransactional, VisitorContext, InFunc, Value);
+	});
 }
 
 #if WITH_EDITORONLY_DATA
@@ -118,9 +305,11 @@ Verse::VValue FVRestValueProperty::ConvertToVValueLegacy(Verse::FAllocationConte
 	// (transitively) from `FObjectProperty`.
 	if (FObjectProperty* TypeProperty = CastField<FObjectProperty>(Property))
 	{
-		UObject* Object = TypeProperty->GetObjectPtrPropertyValue_InContainer(Container);
-		Verse::FNativeType NativeType(CastChecked<UStruct>(Object));
-		return *NativeType.Type;
+		if (UObject* Object = TypeProperty->GetObjectPtrPropertyValue_InContainer(Container))
+		{
+			Verse::FNativeType NativeType(CastChecked<UStruct>(Object));
+			return *NativeType.Type;
+		}
 	}
 
 	return Verse::VValue();
@@ -147,6 +336,38 @@ bool FVRestValueProperty::ConvertFromVValueLegacy(Verse::FAllocationContext Cont
 	return false;
 }
 
+static EConvertFromTypeResult SerializeWithConversion(FProperty* Property, const FPropertyTag& Tag, FStructuredArchive::FSlot Slot, uint8* Data, const UStruct* DefaultsStruct, const uint8* DefaultsData)
+{
+	EConvertFromTypeResult Result = Property->ConvertFromType(Tag, Slot, Data, DefaultsStruct, (uint8*)DefaultsData);
+	switch (Result)
+	{
+		case EConvertFromTypeResult::UseSerializeItem:
+			if (FName PropID = Property->GetID(); Tag.Type != PropID)
+			{
+				UE_LOGF(LogClass, Warning, "Type mismatch in %ls of %ls - Previous (%ls) Current(%ls) in package: %ls",
+					*WriteToString<32>(Tag.Name), *WriteToString<32>(Property->GetOwnerClass()->GetFName()),
+					*WriteToString<32>(Tag.Type), *WriteToString<32>(PropID),
+					*Slot.GetUnderlyingArchive().GetArchiveName());
+				return EConvertFromTypeResult::CannotConvert;
+			}
+			if (FBoolProperty* BoolProperty = CastField<FBoolProperty>(Property))
+			{
+				BoolProperty->SetPropertyValue(Data, Tag.BoolVal != 0);
+			}
+			else
+			{
+				Property->SerializeItem(Slot, Data, DefaultsData);
+			}
+			return EConvertFromTypeResult::Serialized;
+
+		case EConvertFromTypeResult::Serialized:
+		case EConvertFromTypeResult::CannotConvert:
+		case EConvertFromTypeResult::Converted:
+			return Result;
+	}
+	VERSE_UNREACHABLE();
+}
+
 EConvertFromTypeResult FVRestValueProperty::ConvertFromType(const FPropertyTag& Tag, FStructuredArchive::FSlot Slot, uint8* Data, const UStruct* DefaultsStruct, const uint8* Defaults)
 {
 	if (Tag.Type == GetID())
@@ -154,113 +375,98 @@ EConvertFromTypeResult FVRestValueProperty::ConvertFromType(const FPropertyTag& 
 		return EConvertFromTypeResult::UseSerializeItem;
 	}
 
+	AutoRTFM::UnreachableIfTransactional();
+
 	Verse::FRunningContext Context = Verse::FRunningContextPromise{};
 
 	// Generate the corresponding BPVM property if necessary.
-	GetOrCreateLegacyProperty(Context);
-
-	// Do we know how to deserialize this tag?
-	// Note that this type comparison is shallow and does not verify inner types for compatibility
-	if (LegacyProperty && LegacyProperty->CanSerializeFromTypeName(Tag.GetType()))
+	if (!GetOrCreateLegacyProperty(Context))
 	{
-		V_DIE_UNLESS(LegacyProperty->GetElementSize() > 0 && LegacyProperty->GetElementSize() <= 1024);
+		return EConvertFromTypeResult::CannotConvert;
+	}
 
-		void* DeserializedData = FMemory_Alloca_Aligned(LegacyProperty->GetElementSize(), LegacyProperty->GetMinAlignment());
-		LegacyProperty->InitializeValue(DeserializedData);
+	void* DeserializedData = AllocateAndInitializeLegacyValue(Context);
 
-		// Convert the default value back to a legacy value in the destination buffer.
-		// This is required for things like structs that delta serialize against the default.
-		// When there is no default, leave the buffer default-initialized.
-		Verse::VRestValue& RestValue = *GetPropertyValuePtr_InContainer(Data, Tag.ArrayIndex);
-		if (!RestValue.IsUninitialized())
+	// Convert the default value back to a legacy value in the destination buffer.
+	// This is required for things like structs that delta serialize against the default.
+	// When there is no default, leave the buffer default-initialized.
+	Verse::VRestValue& RestValue = *GetPropertyValuePtr_InContainer(Data, Tag.ArrayIndex);
+	if (!RestValue.IsUninitialized())
+	{
+		Verse::VValue Value = RestValue.Get(Context);
+		if (Verse::VRef* Ref = Value.DynamicCast<Verse::VRef>())
 		{
-			Verse::VValue Value = RestValue.Get(Context);
+			Value = Ref->Get(Context);
+		}
+
+		Verse::FOpResult Result = Verse::VNativeRef::Set<Verse::EWriteMode::NonTransactional>(Context, nullptr, DeserializedData, LegacyProperty, Value);
+		V_DIE_UNLESS(Result.IsReturn());
+	}
+
+	// Serialize the legacy data. If Defaults is provided, convert it in the same way as Data above.
+	EConvertFromTypeResult SerializeResult;
+	if (Defaults)
+	{
+		void* DefaultsData = AllocateAndInitializeLegacyValue(Context);
+
+		Verse::VRestValue& DefaultRestValue = *GetPropertyValuePtr_InContainer(const_cast<uint8*>(Defaults), Tag.ArrayIndex);
+		if (!DefaultRestValue.IsUninitialized())
+		{
+			Verse::VValue Value = DefaultRestValue.Get(Context);
 			if (Verse::VRef* Ref = Value.DynamicCast<Verse::VRef>())
 			{
 				Value = Ref->Get(Context);
 			}
 
-			Verse::FOpResult Result = Verse::VNativeRef::Set<false>(Context, nullptr, DeserializedData, LegacyProperty, Value);
+			Verse::FOpResult Result = Verse::VNativeRef::Set<Verse::EWriteMode::NonTransactional>(Context, nullptr, DefaultsData, LegacyProperty, Value);
 			V_DIE_UNLESS(Result.IsReturn());
 		}
 
-		if (Tag.Type == NAME_BoolProperty)
-		{
-			// Bool properties are stored directly in the tag and serialize no extra data
-			check(LegacyProperty->GetElementSize() == 1);
-			*(bool*)DeserializedData = !!Tag.BoolVal;
-		}
-		else
-		{
-			// Serialize the legacy data. If Defaults is provided, convert it in the same way as Data above.
-			if (Defaults)
-			{
-				void* DefaultsData = FMemory_Alloca_Aligned(LegacyProperty->GetElementSize(), LegacyProperty->GetMinAlignment());
-				LegacyProperty->InitializeValue(DefaultsData);
+		FSerializedPropertyScope SerializedProperty(Slot.GetUnderlyingArchive(), this);
+		SerializeResult = SerializeWithConversion(LegacyProperty, Tag, Slot, (uint8*)DeserializedData, DefaultsStruct, (uint8*)DefaultsData);
 
-				Verse::VRestValue& DefaultRestValue = *GetPropertyValuePtr_InContainer(const_cast<uint8*>(Defaults), Tag.ArrayIndex);
-				if (!DefaultRestValue.IsUninitialized())
-				{
-					Verse::VValue Value = DefaultRestValue.Get(Context);
-					if (Verse::VRef* Ref = Value.DynamicCast<Verse::VRef>())
-					{
-						Value = Ref->Get(Context);
-					}
-
-					Verse::FOpResult Result = Verse::VNativeRef::Set<false>(Context, nullptr, DefaultsData, LegacyProperty, Value);
-					V_DIE_UNLESS(Result.IsReturn());
-				}
-
-				LegacyProperty->SerializeItem(Slot, DeserializedData, DefaultsData);
-
-				LegacyProperty->DestroyValue(DefaultsData);
-			}
-			else
-			{
-				LegacyProperty->SerializeItem(Slot, DeserializedData, nullptr);
-			}
-		}
-
-		// Convert legacy to VValue
-		Verse::FOpResult Result = Verse::VNativeRef::Get(Context, DeserializedData, LegacyProperty);
-		V_DIE_UNLESS(Result.IsReturn());
-
-		// Clean up
-		LegacyProperty->DestroyValue(DeserializedData);
-
-		// Store in this property's data value
-		if (!bNativeRepresentation && Type.Follow().IsCellOfType<Verse::VPointerType>())
-		{
-			if (RestValue.IsUninitialized())
-			{
-				Verse::VRef& NewRef = Verse::VRef::New(Context);
-				NewRef.SetNonTransactionally(Context, Result.Value);
-				RestValue.Set(Context, NewRef);
-			}
-			else
-			{
-				Verse::VRef& Ref = RestValue.Get(Context).StaticCast<Verse::VRef>();
-				Ref.SetNonTransactionally(Context, Result.Value);
-			}
-		}
-		else
-		{
-			RestValue.Set(Context, Result.Value);
-		}
-
-		return EConvertFromTypeResult::Serialized;
+		LegacyProperty->DestroyAndFreeValue(DefaultsData);
+	}
+	else
+	{
+		FSerializedPropertyScope SerializedProperty(Slot.GetUnderlyingArchive(), this);
+		SerializeResult = SerializeWithConversion(LegacyProperty, Tag, Slot, (uint8*)DeserializedData, DefaultsStruct, nullptr);
 	}
 
-	// Else, return default which will either deserialize a FVRestValueProperty, or trigger an error
-	return EConvertFromTypeResult::UseSerializeItem;
+	// Convert legacy to VValue
+	Verse::VValue Result = Verse::VNativeRef::Peek(Context, DeserializedData, LegacyProperty);
+
+	// Clean up
+	LegacyProperty->DestroyAndFreeValue(DeserializedData);
+
+	if (!Result)
+	{
+		UE_LOGF(LogProperty, Warning, "Invalid value for %ls", *GetFullName());
+		return EConvertFromTypeResult::CannotConvert;
+	}
+
+	// Store in this property's data value
+	if (!bNativeRepresentation && Type.Follow().IsCellOfType<Verse::VPointerType>())
+	{
+		Verse::VValue MeltedValue = Verse::VValue::Melt(Context, Result);
+		Verse::VRef& NewRef = Verse::VRef::New(Context, {});
+		NewRef.SetNonTransactionally(Context, MeltedValue);
+		RestValue.Set(Context, NewRef);
+	}
+	else
+	{
+		RestValue.Set(Context, Result);
+	}
+
+	return SerializeResult;
 }
 
 #endif
 
 void FVRestValueProperty::CopyValuesInternal(void* Dest, const void* Src, int32 Count) const
 {
-	const bool bWasClosed = AutoRTFM::IsClosed();
-	AutoRTFM::Open([&] {
+	const bool bTransactional = AutoRTFM::IsClosed();
+	AutoRTFM::Open([&] AUTORTFM_DISABLE {
 		Verse::FRunningContext Context = Verse::FRunningContextPromise{};
 		for (int32 Index = 0; Index < Count; Index++)
 		{
@@ -269,18 +475,8 @@ void FVRestValueProperty::CopyValuesInternal(void* Dest, const void* Src, int32 
 			V_DIE_IF(DestSlot.CanDefQuickly() || SrcSlot.CanDefQuickly());
 
 			Verse::VValue SrcValue = SrcSlot.Get(Context);
-			if (Verse::VRef* SrcRef = SrcValue.DynamicCast<Verse::VRef>())
-			{
-				Verse::FOpResult Result = Verse::VValue::Freeze(Context, SrcRef->Get(Context), nullptr, nullptr);
-				V_DIE_UNLESS(Result.IsReturn());
-				SrcValue = Verse::VValue::Melt(Context, Result.Value);
-
-				Verse::VRef& DestRef = Verse::VRef::New(Context);
-				DestRef.SetNonTransactionally(Context, SrcValue);
-				SrcValue = DestRef;
-			}
-
-			if (bWasClosed)
+			V_DIE_IF(SrcValue.IsPlaceholder());
+			if (bTransactional)
 			{
 				DestSlot.SetTransactionally(Context, SrcValue);
 			}
@@ -294,177 +490,157 @@ void FVRestValueProperty::CopyValuesInternal(void* Dest, const void* Src, int32 
 
 namespace
 {
-Verse::FOpResult InstancePropertyValueTransactionally(FObjectInstancingGraph* InstanceGraph, UObject* SourceComponent, TNotNull<UObject*> CurrentValue, TNotNull<UObject*> Owner)
+AUTORTFM_DISABLE Verse::FOpResult InstancePropertyValueTransactionally(Verse::FAllocationContext Context, FObjectInstancingGraph* InstanceGraph, UObject* SourceComponent, TNotNull<UObject*> CurrentValue, TNotNull<UObject*> Owner)
 {
-	AutoRTFM::UnreachableIfClosed();
-
-	UObject* Result = nullptr;
-	AutoRTFM::EContextStatus Status = AutoRTFM::Close([&] {
-		Result = InstanceGraph->InstancePropertyValue(SourceComponent, CurrentValue, Owner);
+	return Context.Close([&] {
+		V_RETURN(InstanceGraph->InstancePropertyValue(SourceComponent, CurrentValue, Owner));
 	});
-	if (Status != AutoRTFM::EContextStatus::OnTrack)
-	{
-		return {Verse::FOpResult::Error};
-	}
-	V_RETURN(Result);
 }
 
-bool InstanceSubobjectTemplatesTransactionally(UStruct* Struct, TNotNull<void*> Data, const void* DefaultData, const UStruct* DefaultStruct, TNotNull<UObject*> Owner, FObjectInstancingGraph* InstanceGraph)
+AUTORTFM_DISABLE Verse::FOpResult InstanceSubobjectTemplatesTransactionally(Verse::FAllocationContext Context, UStruct* Struct, TNotNull<void*> Data, const void* DefaultData, const UStruct* DefaultStruct, TNotNull<UObject*> Owner, FObjectInstancingGraph* InstanceGraph)
 {
-	AutoRTFM::UnreachableIfClosed();
-
-	AutoRTFM::EContextStatus Status = AutoRTFM::Close([&] {
+	return Context.Close([&] {
 		Struct->InstanceSubobjectTemplates(Data, DefaultData, DefaultStruct, Owner, InstanceGraph);
 	});
-	return Status == AutoRTFM::EContextStatus::OnTrack;
 }
 
-Verse::FOpResult InstanceValue(Verse::FAllocationContext Context, bool bTransactional, bool bMutable, Verse::VValue Value, Verse::VValue DefaultValue, TNotNull<UObject*> Owner, FObjectInstancingGraph* InstanceGraph)
+AUTORTFM_DISABLE Verse::FOpResult InstanceValue(Verse::FAllocationContext Context, bool bTransactional, bool bMutable, Verse::VValue Value, Verse::VValue DefaultValue, TNotNull<UObject*> Owner, FObjectInstancingGraph* InstanceGraph)
 {
-	AutoRTFM::UnreachableIfClosed();
-
-	if (UObject* NativeObject = Value.ExtractUObject())
+	if (Value.IsUObject())
 	{
+		UObject* SourceObject = DefaultValue.ExtractUObject();
+
+		// NULL may have been delta-serialized at save/cook time as a transient reference (e.g. if the referenced object was not exported at save/cook time).
+		// In that case, treat NULL as a sentinel to indicate that we should reset the value to default state and potentially instantiate a new unique object.
+		UObject* NativeObject = Value.ExtractUObject();
+		if (NativeObject == nullptr)
+		{
+			NativeObject = SourceObject;
+		}
+
 		if (bTransactional)
 		{
-			return InstancePropertyValueTransactionally(InstanceGraph, DefaultValue.ExtractUObject(), NativeObject, Owner);
+			return InstancePropertyValueTransactionally(Context, InstanceGraph, SourceObject, NativeObject, Owner);
 		}
 		else
 		{
-			V_RETURN(InstanceGraph->InstancePropertyValue(DefaultValue.ExtractUObject(), NativeObject, Owner));
+			V_RETURN(InstanceGraph->InstancePropertyValue(SourceObject, NativeObject, Owner));
 		}
 	}
 	else if (Verse::VNativeStruct* NativeStruct = Value.DynamicCast<Verse::VNativeStruct>())
 	{
 		Verse::VNativeStruct* DefaultStruct = DefaultValue.DynamicCast<Verse::VNativeStruct>();
 
-		auto InstanceStruct = [Owner, InstanceGraph, bTransactional, DefaultStruct](Verse::VNativeStruct* Struct) {
-			UScriptStruct* ScriptStruct = Verse::VNativeStruct::GetUScriptStruct(*Struct->GetEmergentType());
-			if (bTransactional)
-			{
-				return InstanceSubobjectTemplatesTransactionally(ScriptStruct, Struct->GetStruct(), DefaultStruct ? DefaultStruct->GetStruct() : nullptr, ScriptStruct, Owner, InstanceGraph);
-			}
-			else
-			{
-				ScriptStruct->InstanceSubobjectTemplates(Struct->GetStruct(), DefaultStruct ? DefaultStruct->GetStruct() : nullptr, ScriptStruct, Owner, InstanceGraph);
-				return true;
-			}
-		};
-		if (bMutable)
+		if (!bMutable)
 		{
-			if (!InstanceStruct(NativeStruct))
+			NativeStruct = &NativeStruct->Duplicate(Context);
+		}
+
+		UScriptStruct* ScriptStruct = Verse::VNativeStruct::GetUScriptStruct(*NativeStruct->GetEmergentType());
+		if (bTransactional)
+		{
+			Verse::FOpResult Result = InstanceSubobjectTemplatesTransactionally(Context, ScriptStruct, NativeStruct->GetStruct(), DefaultStruct ? DefaultStruct->GetStruct() : nullptr, ScriptStruct, Owner, InstanceGraph);
+			if (!Result.IsReturn())
 			{
-				return {Verse::FOpResult::Error};
+				return Result;
 			}
-			V_RETURN(*NativeStruct);
 		}
 		else
 		{
-			// InstanceSubobjectTemplates mutates the struct in place. It is immutable, so clone it first.
-			Verse::VValue MeltedStruct = Verse::VValue::Melt(Context, *NativeStruct);
-			if (!InstanceStruct(&MeltedStruct.StaticCast<Verse::VNativeStruct>()))
-			{
-				return {Verse::FOpResult::Error};
-			}
-			Verse::FOpResult FreezeResult = Verse::VValue::Freeze(Context, MeltedStruct, nullptr, nullptr);
-			V_DIE_UNLESS(FreezeResult.IsReturn());
-			return FreezeResult;
+			ScriptStruct->InstanceSubobjectTemplates(NativeStruct->GetStruct(), DefaultStruct ? DefaultStruct->GetStruct() : nullptr, ScriptStruct, Owner, InstanceGraph);
 		}
+		V_RETURN(*NativeStruct);
 	}
 	else if (Verse::VValueObject* Struct = Value.DynamicCast<Verse::VValueObject>(); Struct && Struct->IsStruct())
 	{
 		Verse::VValueObject* DefaultStruct = DefaultValue.DynamicCast<Verse::VValueObject>();
 
-		auto InstanceStruct = [Context, bTransactional, Owner, InstanceGraph, DefaultStruct](Verse::VValueObject* Struct) {
-			Verse::VEmergentType& EmergentType = *Struct->GetEmergentType();
-			for (auto It = EmergentType.Shape->CreateFieldsIterator(); It; ++It)
-			{
-				Verse::FOpResult LoadResult = Struct->LoadField(Context, *It->Key);
-				V_DIE_UNLESS(LoadResult.IsReturn());
-
-				Verse::VValue DefaultField;
-				if (DefaultStruct)
-				{
-					Verse::FOpResult DefaultResult = DefaultStruct->LoadField(Context, *It->Key);
-					V_DIE_UNLESS(DefaultResult.IsReturn());
-					DefaultField = DefaultResult.Value;
-				}
-
-				Verse::FOpResult InstanceResult = InstanceValue(Context, bTransactional, /*bMutable*/ true, LoadResult.Value, DefaultField, Owner, InstanceGraph);
-				if (!InstanceResult.IsReturn())
-				{
-					return false;
-				}
-				Verse::VValue Field = InstanceResult.Value;
-
-				Verse::FOpResult StoreResult = Struct->SetField(Context, *It->Key, Field);
-				V_DIE_UNLESS(StoreResult.IsReturn());
-			}
-			return true;
-		};
-		if (bMutable)
+		Verse::VEmergentType& EmergentType = *Struct->GetEmergentType();
+		Verse::VValueObject* DestStruct = Struct;
+		if (!bMutable)
 		{
-			if (!InstanceStruct(Struct))
-			{
-				return {Verse::FOpResult::Error};
-			}
-			V_RETURN(*Struct);
+			Verse::VEmergentType& NewEmergentType = EmergentType.GetOrCreateMeltTransition(Context);
+			DestStruct = &Verse::VValueObject::NewUninitialized(Context, NewEmergentType);
+			DestStruct->SetIsStruct();
 		}
-		else
+
+		for (auto It = EmergentType.Shape->CreateFieldsIterator(); It; ++It)
 		{
-			// InstanceStruct mutates the struct in place. It is immutable, so clone it first.
-			Verse::VValue MeltedStruct = Verse::VValue::Melt(Context, *Struct);
-			if (!InstanceStruct(&MeltedStruct.StaticCast<Verse::VValueObject>()))
+			Verse::FOpResult LoadResult = Struct->LoadField(Context, *It->Key);
+			V_DIE_UNLESS(LoadResult.IsReturn());
+
+			Verse::VValue DefaultField;
+			if (DefaultStruct)
 			{
-				return {Verse::FOpResult::Error};
+				Verse::FOpResult DefaultResult = DefaultStruct->LoadField(Context, *It->Key);
+				V_DIE_UNLESS(DefaultResult.IsReturn());
+				DefaultField = DefaultResult.Value;
 			}
-			Verse::FOpResult FreezeResult = Verse::VValue::Freeze(Context, MeltedStruct, nullptr, nullptr);
-			V_DIE_UNLESS(FreezeResult.IsReturn());
-			return FreezeResult;
+
+			Verse::FOpResult Result = InstanceValue(Context, bTransactional, bMutable, LoadResult.Value, DefaultField, Owner, InstanceGraph);
+			if (!Result.IsReturn())
+			{
+				return Result;
+			}
+
+			Verse::FOpResult StoreResult = DestStruct->SetField(Context, *It->Key, Result.Value);
+			V_DIE_UNLESS(StoreResult.IsReturn());
 		}
+		V_RETURN(*DestStruct);
 	}
 	else if (Verse::VArrayBase* Array = Value.DynamicCast<Verse::VArrayBase>())
 	{
 		Verse::VArrayBase* DefaultArray = DefaultValue.DynamicCast<Verse::VArrayBase>();
 
-		int32 ArrayNum = Array->Num();
-		// TODO: Mutate in-place if bMutable?
-		auto InstanceElement = [Context, bTransactional, bMutable, Owner, InstanceGraph, Array, DefaultArray](uint32 Index) {
-			Verse::VValue DefaultElement = (DefaultArray && Index < DefaultArray->Num()) ? DefaultArray->GetValue(Index) : Verse::VValue();
+		// Non-VValue arrays cannot hold elements that need instancing.
+		if (Array->GetArrayType() != Verse::EArrayType::VValue)
+		{
+			V_RETURN(*Array);
+		}
+
+		uint32 ArrayNum = Array->Num();
+		Verse::VArrayBase* DestArray = Array;
+		if (!bMutable)
+		{
+			DestArray = &Verse::VArray::New(Context, ArrayNum, Verse::EArrayType::VValue);
+		}
+
+		bool bUnchanged = true;
+		uint32 DefaultArrayNum = DefaultArray ? DefaultArray->Num() : 0;
+		for (int32 Index = 0; Index < ArrayNum; ++Index)
+		{
+			Verse::VValue DefaultElement = Index < DefaultArrayNum ? DefaultArray->GetValue(Index) : Verse::VValue();
 			Verse::FOpResult Result = InstanceValue(Context, bTransactional, bMutable, Array->GetValue(Index), DefaultElement, Owner, InstanceGraph);
 			if (!Result.IsReturn())
 			{
-				V_DIE_UNLESS(Result.IsError());
-				return Verse::VValue();
+				return Result;
 			}
-			return Result.Value;
-		};
-		if (bMutable)
-		{
-			Verse::VMutableArray& Result = Verse::VMutableArray::New(Context, Array->Num(), InstanceElement);
-			if (ArrayNum > 0 && Result.GetArrayType() == Verse::EArrayType::None)
-			{
-				return {Verse::FOpResult::Error};
-			}
-			V_RETURN(Result);
+			DestArray->SetValue(Context, Index, Result.Value);
+
+			bUnchanged &= Result.Value == Array->GetValue(Index);
 		}
-		else
+		if (bUnchanged)
 		{
-			Verse::VArray& Result = Verse::VArray::New(Context, Array->Num(), InstanceElement);
-			if (ArrayNum > 0 && Result.GetArrayType() == Verse::EArrayType::None)
-			{
-				return {Verse::FOpResult::Error};
-			}
-			V_RETURN(Result);
+			V_RETURN(*Array);
 		}
+		V_RETURN(*DestArray);
 	}
 	else if (Verse::VMapBase* Map = Value.DynamicCast<Verse::VMapBase>())
 	{
 		Verse::VMapBase* DefaultMap = DefaultValue.DynamicCast<Verse::VMapBase>();
 
-		// TODO: Mutate in-place if bMutable? Can we mutate keys in place like FMapProperty does for TMap?
-		TArray<TPair<Verse::VValue, Verse::VValue>> Pairs;
-		Pairs.Reserve(Map->Num());
+		Verse::VMapBase* DestMap = nullptr;
+		if (bMutable)
+		{
+			// TODO: Mutate in-place? Can we mutate keys in place like FMapProperty does for TMap?
+			DestMap = &Verse::VMapBase::New<Verse::VMutableMap>(Context, Map->Capacity);
+		}
+		else
+		{
+			DestMap = &Verse::VMapBase::New<Verse::VMap>(Context, Map->Capacity);
+		}
+
+		bool bUnchanged = true;
 		for (TPair<Verse::VValue, Verse::VValue> Pair : *Map)
 		{
 			Verse::VMapBase::PairType* DefaultPair = nullptr;
@@ -477,48 +653,60 @@ Verse::FOpResult InstanceValue(Verse::FAllocationContext Context, bool bTransact
 				}
 			}
 
-			Verse::FOpResult KeyResult = InstanceValue(Context, bTransactional, bMutable, Pair.Key, DefaultPair ? DefaultPair->Key.Get() : Verse::VValue(), Owner, InstanceGraph);
+			Verse::FOpResult KeyResult = InstanceValue(Context, bTransactional, bMutable, Pair.Key, DefaultPair ? DefaultPair->Key.Follow() : Verse::VValue(), Owner, InstanceGraph);
 			if (!KeyResult.IsReturn())
 			{
 				return KeyResult;
 			}
-			Verse::VValue InstancedKey = KeyResult.Value;
-			Verse::FOpResult ValueResult = InstanceValue(Context, bTransactional, bMutable, Pair.Value, DefaultPair ? DefaultPair->Value.Get() : Verse::VValue(), Owner, InstanceGraph);
+			Verse::FOpResult ValueResult = InstanceValue(Context, bTransactional, bMutable, Pair.Value, DefaultPair ? DefaultPair->Value.Follow() : Verse::VValue(), Owner, InstanceGraph);
 			if (!ValueResult.IsReturn())
 			{
 				return ValueResult;
 			}
-			Verse::VValue InstancedValue = ValueResult.Value;
-			Pairs.Push({InstancedKey, InstancedValue});
-		}
+			DestMap->Add(Context, KeyResult.Value, ValueResult.Value);
 
-		if (bMutable)
-		{
-			V_RETURN(Verse::VMapBase::New<Verse::VMutableMap>(Context, Pairs.Num(), [&Pairs](uint32 I) { return Pairs[I]; }));
+			bUnchanged &= KeyResult.Value == Pair.Key;
+			bUnchanged &= ValueResult.Value == Pair.Value;
 		}
-		else
+		if (bUnchanged)
 		{
-			V_RETURN(Verse::VMapBase::New<Verse::VMap>(Context, Pairs.Num(), [&Pairs](uint32 I) { return Pairs[I]; }));
+			V_RETURN(*Map);
 		}
+		V_RETURN(*DestMap);
 	}
 	else if (Verse::VOption* Option = Value.DynamicCast<Verse::VOption>())
 	{
 		Verse::VOption* DefaultOption = DefaultValue.DynamicCast<Verse::VOption>();
+
+		// The value `true` is a singleton `option{false}`, which should never be cloned.
+		// (The value `false` is a singleton VFalse, which this function already ignores.)
+		if (Option == &Verse::GlobalTrue())
+		{
+			V_RETURN(*Option);
+		}
+
+		Verse::VOption* DestOption = Option;
+		if (!bMutable)
+		{
+			DestOption = &Verse::VOption::New(Context, Verse::VValue());
+		}
+
 		Verse::FOpResult Result = InstanceValue(Context, bTransactional, bMutable, Option->GetValue(), DefaultOption ? DefaultOption->GetValue() : Verse::VValue(), Owner, InstanceGraph);
 		if (!Result.IsReturn())
 		{
 			return Result;
 		}
-		Verse::VValue OptionValue = Result.Value;
-		if (OptionValue == Option->GetValue())
+		DestOption->SetValue(Context, Result.Value);
+		if (Result.Value == Option->GetValue())
 		{
 			V_RETURN(*Option);
 		}
-		V_RETURN(Verse::VOption::New(Context, OptionValue));
+		V_RETURN(*DestOption);
 	}
 	else if (Verse::VFunction* Function = Value.DynamicCast<Verse::VFunction>())
 	{
 		Verse::VFunction* DefaultFunction = DefaultValue.DynamicCast<Verse::VFunction>();
+
 		Verse::FOpResult Result = InstanceValue(Context, bTransactional, bMutable, Function->Self.Get(), DefaultFunction ? DefaultFunction->Self.Get() : Verse::VValue(), Owner, InstanceGraph);
 		if (!Result.IsReturn())
 		{
@@ -529,22 +717,11 @@ Verse::FOpResult InstanceValue(Verse::FAllocationContext Context, bool bTransact
 		{
 			V_RETURN(*Function);
 		}
-		V_RETURN(Verse::VFunction::New(Context, *Function->Procedure, Self, Function->ParentScope.Get()));
+		V_RETURN(Verse::VFunction::New(Context, Function->Procedure.Get(), Self, Function->ParentScope.Get()));
 	}
-	else if (Verse::VNativeFunction* NativeFunction = Value.DynamicCast<Verse::VNativeFunction>())
+	else if (Value.IsPlaceholder())
 	{
-		Verse::VNativeFunction* DefaultFunction = DefaultValue.DynamicCast<Verse::VNativeFunction>();
-		Verse::FOpResult Result = InstanceValue(Context, bTransactional, bMutable, NativeFunction->Self.Get(), DefaultFunction ? DefaultFunction->Self.Get() : Verse::VValue(), Owner, InstanceGraph);
-		if (!Result.IsReturn())
-		{
-			return Result;
-		}
-		Verse::VValue Self = Result.Value;
-		if (Self == Function->Self.Get())
-		{
-			V_RETURN(*NativeFunction);
-		}
-		V_RETURN(Verse::VNativeFunction::New(Context, NativeFunction->NumPositionalParameters, NativeFunction->Thunk, *NativeFunction->Name, Self));
+		return {Verse::FOpResult::Block, Value};
 	}
 	else
 	{
@@ -556,7 +733,7 @@ Verse::FOpResult InstanceValue(Verse::FAllocationContext Context, bool bTransact
 void FVRestValueProperty::InstanceSubobjects(void* Data, const void* DefaultData, TNotNull<UObject*> Owner, FObjectInstancingGraph* InstanceGraph)
 {
 	const bool bTransactional = AutoRTFM::IsClosed();
-	AutoRTFM::Open([&] {
+	AutoRTFM::Open([&] AUTORTFM_DISABLE {
 		Verse::FRunningContext Context = Verse::FRunningContextPromise{};
 		for (int32 Index = 0; Index < ArrayDim; Index++)
 		{
@@ -573,26 +750,21 @@ void FVRestValueProperty::InstanceSubobjects(void* Data, const void* DefaultData
 			if (Verse::VRef* Ref = Value.DynamicCast<Verse::VRef>())
 			{
 				Verse::VRef* DefaultRef = DefaultValue.DynamicCast<Verse::VRef>();
-				Verse::FOpResult Result = InstanceValue(Context, bTransactional, /*bMutable*/ true, Ref->Get(Context), DefaultRef ? DefaultRef->Get(Context) : Verse::VValue(), Owner, InstanceGraph);
+
+				V_DIE_IF(Ref->GetDomain());
+				Verse::VRef& DestRef = Verse::VRef::New(Context, {});
+
+				Verse::VValue MeltedValue = Verse::VValue::Melt(Context, Ref->Get(Context));
+				V_DIE_IF(MeltedValue.IsPlaceholder());
+
+				Verse::FOpResult Result = InstanceValue(Context, bTransactional, /*bMutable*/ true, MeltedValue, DefaultRef ? DefaultRef->Get(Context) : Verse::VValue(), Owner, InstanceGraph);
 				if (!Result.IsReturn())
 				{
 					V_DIE_UNLESS(Result.IsError());
 					return;
 				}
-				Value = Result.Value;
-
-				if (GUObjectArray.IsDisregardForGC(Owner))
-				{
-					Ref->AddRef(Context);
-				}
-				if (bTransactional)
-				{
-					Ref->Set(Context, Verse::VValue::Melt(Context, Value));
-				}
-				else
-				{
-					Ref->SetNonTransactionally(Context, Verse::VValue::Melt(Context, Value));
-				}
+				DestRef.SetNonTransactionally(Context, Result.Value);
+				Value = DestRef;
 			}
 			else
 			{
@@ -603,19 +775,19 @@ void FVRestValueProperty::InstanceSubobjects(void* Data, const void* DefaultData
 					return;
 				}
 				Value = Result.Value;
+			}
 
-				if (Value.IsCell() && GUObjectArray.IsDisregardForGC(Owner))
-				{
-					Value.AsCell().AddRef(Context);
-				}
-				if (bTransactional)
-				{
-					Slot.SetTransactionally(Context, Value);
-				}
-				else
-				{
-					Slot.Set(Context, Value);
-				}
+			if (Value.IsCell() && GUObjectArray.IsDisregardForGC(Owner))
+			{
+				Value.AsCell().AddRef(Context);
+			}
+			if (bTransactional)
+			{
+				Slot.SetTransactionally(Context, Value);
+			}
+			else
+			{
+				Slot.Set(Context, Value);
 			}
 		}
 	});
@@ -629,37 +801,35 @@ FString TFVersePropertyBase<T>::GetCPPMacroType(FString& ExtendedTypeText) const
 }
 
 template <typename T>
-bool TFVersePropertyBase<T>::Identical(const void* A, const void* B, uint32 PortFlags) const
+bool TFVersePropertyBase<T>::Identical(TNotNull<const void*> A, const void* B, uint32 PortFlags) const
 {
-	check(A);
-
 	if (nullptr == B) // if the comparand is NULL, we just call this no-match
 	{
 		return false;
 	}
 
-	const TCppType* Lhs = reinterpret_cast<const TCppType*>(A);
+	const TCppType* Lhs = reinterpret_cast<const TCppType*>(NotNullGet(A));
 	const TCppType* Rhs = reinterpret_cast<const TCppType*>(B);
 	return *Lhs == *Rhs;
 }
 
 template <typename T>
-void TFVersePropertyBase<T>::SerializeItem(FStructuredArchive::FSlot Slot, void* Value, void const* Defaults) const
+void TFVersePropertyBase<T>::SerializeItem(FStructuredArchive::FSlot Slot, TNotNull<void*> Value, void const* Defaults) const
 {
 	Verse::FRunningContext Context = Verse::FRunningContextPromise{};
 	Verse::FStructuredArchiveVisitor Visitor(Context, Slot);
-	Visitor.Visit(*static_cast<TCppType*>(Value), TEXT(""));
+	Visitor.Visit(*static_cast<TCppType*>(NotNullGet(Value)), TEXT(""));
 }
 
 template <typename T>
-void TFVersePropertyBase<T>::ExportText_Internal(FString& ValueStr, const void* PropertyValueOrContainer, EPropertyPointerType PointerType, const void* DefaultValue, UObject* Parent, int32 PortFlags, UObject* ExportRootScope) const
+void TFVersePropertyBase<T>::ExportText_Internal(FString& ValueStr, TNotNull<const void*> PropertyValueOrContainer, EPropertyPointerType PointerType, const void* DefaultValue, UObject* Parent, int32 PortFlags, UObject* ExportRootScope) const
 {
 	check(false);
 	return;
 }
 
 template <typename T>
-const TCHAR* TFVersePropertyBase<T>::ImportText_Internal(const TCHAR* Buffer, void* ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, UObject* OwnerObject, int32 PortFlags, FOutputDevice* ErrorText) const
+const TCHAR* TFVersePropertyBase<T>::ImportText_Internal(const TCHAR* Buffer, TNotNull<void*> ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, UObject* OwnerObject, int32 PortFlags, FOutputDevice* ErrorText) const
 {
 	check(false);
 	return TEXT("");
@@ -680,7 +850,7 @@ void TFVersePropertyBase<T>::EmitReferenceInfo(UE::GC::FSchemaBuilder& Schema, i
 	}
 }
 
-TSharedPtr<FJsonValue> VersePropertyToJSON(Verse::FRunningContext Context, const FProperty* Property, const void* InValue, TMap<const void*, Verse::EVisitState>& VisitedObjects, const Verse::VerseVMToJsonCallback& Callback, const uint32 RecursionDepth)
+TSharedPtr<FJsonValue> VersePropertyToJSON(Verse::FRunningContext Context, const FProperty* Property, const void* InValue, TMap<const void*, Verse::EVisitState>& VisitedObjects, Verse::FToJsonCallback Callback, const uint32 RecursionDepth)
 {
 	if (const FVRestValueProperty* VRestValueProp = CastField<FVRestValueProperty>(Property))
 	{

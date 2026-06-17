@@ -57,7 +57,7 @@ public:
 
 	void OnExpansionChanged(TSharedPtr<ICustomDetailsViewItem> InItem, bool bInExpanded);
 
-	void SetExpansionRecursive(TSharedPtr<ICustomDetailsViewItem> InItem, bool bInExpand);
+	DLLEXPORT void SetExpansionRecursive(TSharedPtr<ICustomDetailsViewItem> InItem, bool bInExpand);
 
 	bool ShouldItemExpand(const TSharedPtr<ICustomDetailsViewItem>& InItem) const;
 

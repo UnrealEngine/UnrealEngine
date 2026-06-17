@@ -30,7 +30,7 @@ public:
 	 * Discover all files in the crash report directory
 	 * @param Directory Full path to directory containing the report
 	 */
-	explicit FGenericErrorReport(const FString& Directory);
+	CRASHREPORTCORE_API explicit FGenericErrorReport(const FString& Directory);
 
 	/**
 	 * One-time initialisation: does nothing by default
@@ -63,13 +63,13 @@ public:
 	 * Provide full paths to all the report files
 	 * @return List of paths
 	 */
-	TArray<FString> GetFilesToUpload() const;
+	CRASHREPORTCORE_API TArray<FString> GetFilesToUpload() const;
 
 	/**
 	 * Provide full paths to all the report's optional attachment files
 	 * @return List of paths
 	 */
-	TArray<FString> GetOptionalAttachmentsToUpload() const;
+	CRASHREPORTCORE_API TArray<FString> GetOptionalAttachmentsToUpload() const;
 
 	/**
 	 * Load the WER XML file for this report
@@ -105,12 +105,12 @@ public:
 	/**
 	 * Get the name of the crashed app from the report
 	 */
-	FString FindCrashedAppName() const;
+	CRASHREPORTCORE_API FString FindCrashedAppName() const;
 
 	/**
 	 * Get the full path of the crashed app from the report
 	 */
-	FString FindCrashedAppPath() const;
+	CRASHREPORTCORE_API FString FindCrashedAppPath() const;
 
 	/**
 	 * Is there anything to upload?
@@ -125,7 +125,7 @@ public:
 	 * Look thought the list of report files to find one with the given extension
 	 * @return Whether a file with the extension was found
 	 */
-	bool FindFirstReportFileWithExtension(FString& OutFilename, const TCHAR* Extension) const;
+	CRASHREPORTCORE_API bool FindFirstReportFileWithExtension(FString& OutFilename, const TCHAR* Extension) const;
 
 	/**
 	 * Delete files from disk

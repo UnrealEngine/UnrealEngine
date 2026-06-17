@@ -120,6 +120,33 @@ bool TestComplexExpression(const FCollectionItem& InCollection, const FName& InK
 
 } // namespace CollectionViewFilter
 
+SCollectionView::~SCollectionView()
+{
+	if (CollectionContainer)
+	{
+		CollectionContainer->OnCollectionCreated().RemoveAll(this);
+		CollectionContainer->OnCollectionRenamed().RemoveAll(this);
+		CollectionContainer->OnCollectionReparented().RemoveAll(this);
+		CollectionContainer->OnCollectionDestroyed().RemoveAll(this);
+		CollectionContainer->OnCollectionUpdated().RemoveAll(this);
+		CollectionContainer->OnAssetsAddedToCollection().RemoveAll(this);
+		CollectionContainer->OnAssetsRemovedFromCollection().RemoveAll(this);
+	}
+
+	if (ISourceControlModule* SourceControlModule = ISourceControlModule::GetPtr())
+	{
+		SourceControlModule->UnregisterProviderChanged(SourceControlProviderChangedHandle);
+		SourceControlModule->GetProvider().UnregisterSourceControlStateChanged_Handle(SourceControlStateChangedDelegateHandle);
+	}
+
+	if (ExternalSearchPtr)
+	{
+		ExternalSearchPtr->OnSearchChanged().RemoveAll(this);
+	}
+
+	UContentBrowserSettings::OnSettingChanged().RemoveAll(this);
+}
+
 void SCollectionView::Construct( const FArguments& InArgs )
 {
 	OnCollectionSelected = InArgs._OnCollectionSelected;
@@ -146,7 +173,7 @@ void SCollectionView::Construct( const FArguments& InArgs )
 		CollectionContainer->OnAssetsRemovedFromCollection().AddSP(this, &SCollectionView::HandleAssetsRemovedFromCollection);
 	}
 
-	ISourceControlModule::Get().RegisterProviderChanged(FSourceControlProviderChanged::FDelegate::CreateSP(this, &SCollectionView::HandleSourceControlProviderChanged));
+	SourceControlProviderChangedHandle = ISourceControlModule::Get().RegisterProviderChanged(FSourceControlProviderChanged::FDelegate::CreateSP(this, &SCollectionView::HandleSourceControlProviderChanged));
 	SourceControlStateChangedDelegateHandle = ISourceControlModule::Get().GetProvider().RegisterSourceControlStateChanged_Handle(FSourceControlStateChanged::FDelegate::CreateSP(this, &SCollectionView::HandleSourceControlStateChanged));
 
 	Commands = TSharedPtr< FUICommandList >(new FUICommandList);
@@ -170,13 +197,12 @@ void SCollectionView::Construct( const FArguments& InArgs )
 		CollectionListContextMenuOpening = FOnContextMenuOpening::CreateSP( this, &SCollectionView::MakeCollectionTreeContextMenu );
 	}
 
-	SearchPtr = InArgs._ExternalSearch;
-	if (SearchPtr)
+	ExternalSearchPtr = InArgs._ExternalSearch;
+	if (ExternalSearchPtr)
 	{
-		SearchPtr->OnSearchChanged().AddSP(this, &SCollectionView::SetCollectionsSearchFilterText);
+		ExternalSearchPtr->OnSearchChanged().AddSP(this, &SCollectionView::SetCollectionsSearchFilterText);
 	}
 
-	ExternalSearchPtr = InArgs._ExternalSearch;
 	TitleContent = SNew(SHorizontalBox);
 
 	UContentBrowserCollectionProjectSettings* CollectionProjectSettings = GetMutableDefault<UContentBrowserCollectionProjectSettings>();
@@ -266,11 +292,20 @@ void SCollectionView::Construct( const FArguments& InArgs )
 		]
 	];
 
+	UContentBrowserSettings::OnSettingChanged().AddSP(this, &SCollectionView::HandleSettingChanged);
+
 	UpdateCollectionItems();
 }
 
-bool SCollectionView::IsEmpty() const
+bool SCollectionView::IsEmpty()
 {
+	// If the SCollectionView is hidden because it is empty, it won't tick, so we need to make sure AvailableCollections is up to date.
+	if (bQueueCollectionItemsUpdate)
+	{
+		bQueueCollectionItemsUpdate = false;
+		UpdateCollectionItems();
+	}
+
 	return AvailableCollections.IsEmpty();
 }
 
@@ -563,8 +598,6 @@ void SCollectionView::UpdateFilteredCollectionItems()
 			ExpandParentItems(CollectionItem);
 		}
 	}
-	
-	UContentBrowserSettings::OnSettingChanged().AddSP(this, &SCollectionView::HandleSettingChanged);
 
 	VisibleRootCollectionItems.Sort(FCollectionItem::FCompareFCollectionItemByName());
 	CollectionTreePtr->RequestTreeRefresh();
@@ -591,9 +624,19 @@ void SCollectionView::SetSelectedCollections(const TArray<FCollectionNameType>& 
 	// Prevent the selection changed delegate since the invoking code requested it
 	FScopedPreventSelectionChangedDelegate DelegatePrevention( SharedThis(this) );
 
-
 	// Clear the selection to start, then add the selected items as they are found
 	CollectionTreePtr->ClearSelection();
+
+	if (CollectionsToSelect.IsEmpty())
+	{
+		return;
+	}
+
+	if (bQueueCollectionItemsUpdate)
+	{
+		bQueueCollectionItemsUpdate = false;
+		UpdateCollectionItems();
+	}
 
 	for (const FCollectionNameType& CollectionToSelect : CollectionsToSelect)
 	{
@@ -609,9 +652,9 @@ void SCollectionView::SetSelectedCollections(const TArray<FCollectionNameType>& 
 			CollectionTreePtr->SetItemSelection(CollectionItemToSelect, true);
 
 			// If the selected collection doesn't pass our current filter, we need to clear it
-			if (bEnsureVisible && !CollectionItemTextFilter->PassesFilter(*CollectionItemToSelect))
+			if (bEnsureVisible && ExternalSearchPtr.IsValid() && !CollectionItemTextFilter->PassesFilter(*CollectionItemToSelect))
 			{
-				SearchPtr->ClearSearch();
+				ExternalSearchPtr->ClearSearch();
 			}
 		}
 	}
@@ -942,7 +985,10 @@ void SCollectionView::CreateCollectionItem( ECollectionShareType::Type Collectio
 		NewItem->StorageMode = StorageMode;
 
 		// Adding a new collection now, so clear any filter we may have applied
-		SearchPtr->ClearSearch();
+		if (ExternalSearchPtr)
+		{
+			ExternalSearchPtr->ClearSearch();
+		}
 
 		if ( InCreationPayload.ParentCollection.IsSet() )
 		{
@@ -1678,9 +1724,9 @@ bool SCollectionView::CollectionNameChangeCommit( const TSharedPtr< FCollectionI
 		}
 
 		// If the new name doesn't pass our current filter, we need to clear it
-		if ( !CollectionItemTextFilter->PassesFilter( FCollectionItem(CollectionItem->CollectionContainer.ToSharedRef(), NewNameFinal, CollectionItem->CollectionType) ) )
+		if (ExternalSearchPtr.IsValid() && !CollectionItemTextFilter->PassesFilter(FCollectionItem(CollectionItem->CollectionContainer.ToSharedRef(), NewNameFinal, CollectionItem->CollectionType)))
 		{
-			SearchPtr->ClearSearch();
+			ExternalSearchPtr->ClearSearch();
 		}
 
 		// Otherwise perform the rename

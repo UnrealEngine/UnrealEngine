@@ -6,12 +6,12 @@
 #include "Delegates/Delegate.h"
 #include "Styling/SlateTypes.h"
 
-class FExtender;
 class FMenuBuilder;
 class UEaseCurveLibrary;
 class UEaseCurveSerializer;
 class UToolMenu;
 struct FAssetData;
+struct FToolMenuSection;
 
 namespace UE::EaseCurveTool
 {
@@ -19,12 +19,12 @@ namespace UE::EaseCurveTool
 class FEaseCurveLibraryMenu : public TSharedFromThis<FEaseCurveLibraryMenu>
 {
 public:
-	static TSharedRef<FExtender> OnExtendContentBrowserAssetSelectionMenu(const TArray<FAssetData>& InSelectedAssets);
-
-	static void AddMenuImportExportSection(FMenuBuilder& InMenuBuilder
-		, const TSet<TWeakObjectPtr<UEaseCurveLibrary>> InWeakLibraryAssets);
+	static void RegisterMenus();
+	static void UnregisterMenus();
 
 protected:
+	static void AddMenuImportExportSection(FToolMenuSection& InSection);
+
 	static void AddMenuEntryForNoSerializers(FMenuBuilder& InMenuBuilder);
 
 	static bool AddMenuEntryForSerializer(FMenuBuilder& InMenuBuilder

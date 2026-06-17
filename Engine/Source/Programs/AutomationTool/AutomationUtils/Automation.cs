@@ -12,6 +12,9 @@ using EpicGames.Horde;
 using OpenTracing.Util;
 using UnrealBuildBase;
 using System.Threading.Tasks;
+using AutomationUtils;
+using EpicGames.LogMatchers;
+using EpicGames.ProjectStore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -54,9 +57,8 @@ namespace AutomationTool
 		/// Main method.
 		/// </summary>
 		/// <param name="AutomationToolCommandLine">Command line</param>
-		/// <param name="StartupListener"></param>
 		/// <param name="ScriptModuleAssemblies"></param>
-		public static async Task<ExitCode> ProcessAsync(ParsedCommandLine AutomationToolCommandLine, StartupTraceListener StartupListener, HashSet<FileReference> ScriptModuleAssemblies)
+		public static async Task<ExitCode> ProcessAsync(ParsedCommandLine AutomationToolCommandLine, HashSet<FileReference> ScriptModuleAssemblies)
 		{
 			GlobalCommandLine.Initialize(AutomationToolCommandLine);
 
@@ -82,11 +84,8 @@ namespace AutomationTool
 				Environment.SetEnvironmentVariable("IsBuildMachine", IsBuildMachine ? "1" : "0");
 
 				// Register all the log event matchers
-				Assembly AutomationUtilsAssembly = Assembly.GetExecutingAssembly();
-				Log.EventParser.AddMatchersFromAssembly(AutomationUtilsAssembly);
-
-				Assembly UnrealBuildToolAssembly = typeof(UnrealBuildTool.BuildVersion).Assembly;
-				Log.EventParser.AddMatchersFromAssembly(UnrealBuildToolAssembly);
+				Log.EventParser.AddMatchers(LogMatcherCollections.AutomationUtilsMatchers);
+				Log.EventParser.AddMatchers(LogMatcherCollections.UBTMatchers);
 
 				// Get the path to the telemetry file, if present
 				string TelemetryFile = GlobalCommandLine.TelemetryPath;
@@ -96,10 +95,17 @@ namespace AutomationTool
 				ShouldKillProcesses = !GlobalCommandLine.NoKill;
 				Logger.LogDebug("ShouldKillProcesses={ShouldKillProcesses}", ShouldKillProcesses);
 
-				if (AutomationToolCommandLine.CommandsToExecute.Count == 0 && GlobalCommandLine.Help)
+				if (AutomationToolCommandLine.CommandsToExecute.Count == 0)
 				{
-					DisplayHelp(AutomationToolCommandLine.GlobalParameters);
-					return ExitCode.Success;
+					if (GlobalCommandLine.Help)
+					{
+						DisplayHelp(AutomationToolCommandLine.GlobalParameters);
+						return ExitCode.Success;
+					}
+					if (GlobalCommandLine.CompileOnly)
+					{
+						return ExitCode.Success;
+					}
 				}
 
 				// Disable AutoSDKs if specified on the command line
@@ -261,6 +267,23 @@ namespace AutomationTool
 			serviceCollection.AddLogging(builder => builder.AddEpicDefault());
 			serviceCollection.AddHorde(options => options.AllowAuthPrompt = !CommandUtils.IsBuildMachine);
 
+			serviceCollection.AddScoped<BuildCommandContainer>();
+			serviceCollection.AddCloudStorage((CloudStorageOptions options) =>
+			{
+				BuildCommandContainer currentBuildCommand = CommandUtils.ServiceScope.ServiceProvider.GetService<BuildCommandContainer>();
+				
+				string projectFile = currentBuildCommand.CurrentCommand.ParseParamValue("Project");
+				options.ReadFromIni(projectFile != null ? new FileReference(projectFile) : null /* no project file specified, only engine inis will be applied */);
+
+				options.AllowAuthPrompt = !CommandUtils.IsBuildMachine;
+				options.FindExecutablesFromUnrealRoot();
+				options.EchoZenCliToStdout = true;
+
+				options.ReadFromEnv();
+				options.OnProcessCreated += process => ProcessManager.AddProcess(ZenUATProcessUtil.GetUATProcessStub(process));
+				options.OnProcessExited += process => ProcessManager.RemoveProcess(ZenUATProcessUtil.GetUATProcessStub(process));
+			});
+
 			await using ServiceProvider serviceProvider = serviceCollection.BuildServiceProvider();
 			try
 			{
@@ -269,7 +292,7 @@ namespace AutomationTool
 				Logger.LogInformation("Executing commands...");
 				for (int CommandIndex = 0; CommandIndex < CommandsToExecute.Count; ++CommandIndex)
 				{
-					var CommandInfo = CommandsToExecute[CommandIndex];
+					CommandInfo CommandInfo = CommandsToExecute[CommandIndex];
 					Logger.LogDebug("Attempting to execute {CommandInfo}", CommandInfo.ToString());
 					Type CommandType;
 					if (!Commands.TryGetValue(CommandInfo.CommandName, out CommandType))
@@ -277,7 +300,17 @@ namespace AutomationTool
 						throw new AutomationException("Failed to find command {0}", CommandInfo.CommandName);
 					}
 
+					// each command is considered a "request" in the DI framework e.g. owns scoped providers
+					// allows for systems that require per command configuration
+					using IServiceScope serviceScope = serviceProvider.CreateScope();
+					CommandUtils.ServiceScope = serviceScope;
+
 					BuildCommand Command = (BuildCommand)Activator.CreateInstance(CommandType);
+
+					// make the current build command available in the scope
+					BuildCommandContainer buildCommandContainer = serviceScope.ServiceProvider.GetService<BuildCommandContainer>();
+					buildCommandContainer.CurrentCommand = Command;
+
 					Command.Params = CommandInfo.Arguments.ToArray();
 					try
 					{
@@ -291,7 +324,7 @@ namespace AutomationTool
 					finally
 					{
 						// dispose of the class if necessary
-						var CommandDisposable = Command as IDisposable;
+						IDisposable CommandDisposable = Command as IDisposable;
 						if (CommandDisposable != null)
 						{
 							CommandDisposable.Dispose();
@@ -306,6 +339,7 @@ namespace AutomationTool
 			finally
 			{
 				CommandUtils.ServiceProvider = null!;
+				CommandUtils.ServiceScope = null!;
 			}
 		}
 
@@ -318,7 +352,7 @@ namespace AutomationTool
 		{
 			for (int CommandIndex = 0; CommandIndex < CommandsToExecute.Count; ++CommandIndex)
 			{
-				var CommandInfo = CommandsToExecute[CommandIndex];
+				CommandInfo CommandInfo = CommandsToExecute[CommandIndex];
 				Type CommandType;
 				if (Commands.TryGetValue(CommandInfo.CommandName, out CommandType) == false)
 				{
@@ -332,14 +366,14 @@ namespace AutomationTool
 		}
 
 		/// <summary>
-		/// Display AutomationTool.exe help.
+		/// Display AutomationTool help.
 		/// </summary>
 		private static void DisplayHelp(Dictionary<string, string> ParamDict)
 		{
 			HelpUtils.PrintHelp("Automation Help:",
 @"Executes scripted commands
 
-AutomationTool.exe [-verbose] [-compileonly] [-p4] Command0 [-Arg0 -Arg1 -Arg2 ...] Command1 [-Arg0 -Arg1 ...] Command2 [-Arg0 ...] Commandn ... [EnvVar0=MyValue0 ... EnvVarn=MyValuen]",
+AutomationTool [-verbose] [-Help|-List|-CompileOnly] [-p4] Command0 [-Arg0 -Arg1 -Arg2 ...] Command1 [-Arg0 -Arg1 ...] Command2 [-Arg0 ...] CommandN ... [EnvVar0=MyValue0 ... EnvVarN=MyValueN]",
 				ParamDict.ToList());
 			CommandUtils.LogHelp(typeof(Automation));
 		}
@@ -353,7 +387,7 @@ AutomationTool.exe [-verbose] [-compileonly] [-p4] Command0 [-Arg0 -Arg1 -Arg2 .
 			string Message = Environment.NewLine;
 			Message += "Available commands:" + Environment.NewLine;
 			string AssemblyName = "";
-			foreach (var AvailableCommand in 
+			foreach (KeyValuePair<string, Type> AvailableCommand in 
 				Commands.OrderBy(Command => Command.Value.Assembly.GetName().Name).ThenBy(Command => Command.Key))
 			{
 				string NewAssemblyName = AvailableCommand.Value.Assembly.GetName().Name;
@@ -406,6 +440,11 @@ AutomationTool.exe [-verbose] [-compileonly] [-p4] Command0 [-Arg0 -Arg1 -Arg2 .
 		private static bool bShouldKillProcesses = true;
 	}
 
+	public class BuildCommandContainer
+	{
+		public BuildCommand CurrentCommand { get; set; }
+	}
+
 
 	// This class turns stringly-typed commandline option values into named compile-time values
 	public class GlobalCommandLine
@@ -419,6 +458,7 @@ AutomationTool.exe [-verbose] [-compileonly] [-p4] Command0 [-Arg0 -Arg1 -Arg2 .
 			Help = AutomationToolCommandLine.IsSetGlobal("-Help");
 			NoAutoSDK = AutomationToolCommandLine.IsSetGlobal("-NoAutoSDK");
 			List = AutomationToolCommandLine.IsSetGlobal("-List");
+			CompileOnly = AutomationToolCommandLine.IsSetGlobal("-CompileOnly");
 			TelemetryPath = (string)AutomationToolCommandLine.GetValueUnchecked("-Telemetry");
 			Verbose = AutomationToolCommandLine.IsSetGlobal("-Verbose");
 			AllowStdOutLogVerbosity = AutomationToolCommandLine.IsSetGlobal("-AllowStdOutLogVerbosity");
@@ -473,6 +513,13 @@ AutomationTool.exe [-verbose] [-compileonly] [-p4] Command0 [-Arg0 -Arg1 -Arg2 .
 		{
 			get => bList.Value; 
 			private set { bList = value; }
+		}
+		
+		private static bool? bCompileOnly;
+		public static bool CompileOnly
+		{
+			get => bCompileOnly.Value; 
+			private set { bCompileOnly = value; }
 		}
 		
 		private static bool? bVerbose;

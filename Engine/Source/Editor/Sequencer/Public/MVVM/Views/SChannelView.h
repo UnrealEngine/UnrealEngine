@@ -50,6 +50,9 @@ struct FChannelViewKeyCachedState
 	/** The value of FSequencerSelectionPreview::GetSelectionHash when this cache was created */
 	uint32 SelectionPreviewHash;
 
+	/** The value of FSequencerFilterBar::GetFilterSerial from the active filter bar when this cache was created */
+	uint32 FilterSerial;
+
 	/** Whether to draw a visual representation of the curve on this track as well */
 	bool bShowCurve;
 
@@ -106,12 +109,17 @@ protected:
 
 	UE_API TSharedPtr<FSequencer> LegacyGetSequencer() const;
 
+	UE_API void EndCreateKeyTransactionIfActive();
+
 protected:
 
 	FKeyRenderer KeyRenderer;
 	mutable TOptional<FChannelViewKeyCachedState> KeyRendererCache;
 
 	TAttribute<FLinearColor> KeyBarColor;
+
+	/** True while a Create Key transaction started in OnMouseButtonDown is still open, so OnMouseButtonUp can close it regardless of which button or modifier state arrives on release. */
+	bool bCreateKeyTransactionActive = false;
 };
 
 } // namespace UE::Sequencer

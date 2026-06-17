@@ -737,15 +737,15 @@ void TestTimeFormatting()
 {
 	double T1 = 1 * FTimeValue::Day + 2 * FTimeValue::Hour + 3 * FTimeValue::Minute + 4.567890123456789;
 	FString S1 = FormatTime(T1, FTimeValue::Day);
-	//UE_LOG(LogInsights, Log, TEXT("D-T: %s"), *S1);
+	//UE_LOGF(LogInsights, Log, "D-T: %ls", *S1);
 	FString S2 = FormatTime(T1, FTimeValue::Hour);
-	//UE_LOG(LogInsights, Log, TEXT("H-T: %s"), *S2);
+	//UE_LOGF(LogInsights, Log, "H-T: %ls", *S2);
 	FString S3 = FormatTime(T1, FTimeValue::Minute);
-	//UE_LOG(LogInsights, Log, TEXT("M-T: %s"), *S3);
+	//UE_LOGF(LogInsights, Log, "M-T: %ls", *S3);
 	for (double P = 10.0; P >= FTimeValue::Picosecond; P /= 10.0)
 	{
 		FString SP = FormatTime(T1, P);
-		//UE_LOG(LogInsights, Log, TEXT("P:%g T: %s"), P, *SP);
+		//UE_LOGF(LogInsights, Log, "P:%g T: %ls", P, *SP);
 	}
 }
 
@@ -817,7 +817,7 @@ void TestTimeAutoFormatting()
 	for (int32 Index = 0; Index < DataCount; ++Index)
 	{
 		FString Str = FormatTimeAuto(Data[Index].T);
-		//UE_LOG(LogInsights, Log, TEXT("%s : %s"), Data[Index].Msg, *Str);
+		//UE_LOGF(LogInsights, Log, "%ls : %ls", Data[Index].Msg, *Str);
 	}
 }
 
@@ -847,7 +847,7 @@ void TestOptimizationIssue()
 	constexpr double Ns = 0.000000001;
 	int32 D1 = GetNumDigits(Ns);
 	int32 D2 = GetNumDigitsOptDisabled(Ns);
-	//UE_LOG(LogInsights, Log, TEXT("D1 = %d, D2 = %d"), D1, D2);
+	//UE_LOGF(LogInsights, Log, "D1 = %d, D2 = %d", D1, D2);
 	ensure(D1 == 9); // 10 ?
 	ensure(D1 == D2);
 }

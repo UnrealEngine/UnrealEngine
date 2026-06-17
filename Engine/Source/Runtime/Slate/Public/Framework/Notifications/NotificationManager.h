@@ -46,7 +46,7 @@ private:
 class IProgressNotificationHandler
 {
 public:
-	virtual ~IProgressNotificationHandler() {}
+	virtual ~IProgressNotificationHandler() = default;
 
 	/**
 	 * Called when a progress notification begins

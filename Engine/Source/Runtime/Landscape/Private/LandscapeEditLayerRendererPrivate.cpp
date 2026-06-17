@@ -122,7 +122,7 @@ void ULandscapeWeightmapWeightBlendedLayersRenderer::GetRendererStateInfo(const 
 	// Now fill in the target layer groups : one group for all weight-blended layers : 
 	if (WeightBlendedWeightmapLayerBitIndices.Contains(true))
 	{
-		static const FName FinalWeightBlendedTargetLayerGroupName(TEXT("FinalWeightBlendedLayerGroup"));
+		static const FName FinalWeightBlendedTargetLayerGroupName("FinalWeightBlendedLayerGroup");
 		OutTargetLayerGroups.Add(FTargetLayerGroup(FinalWeightBlendedTargetLayerGroupName, WeightBlendedWeightmapLayerBitIndices));
 	}
 }

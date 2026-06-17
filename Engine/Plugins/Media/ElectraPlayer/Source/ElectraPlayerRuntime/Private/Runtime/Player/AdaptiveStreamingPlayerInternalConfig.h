@@ -16,6 +16,7 @@ namespace Electra
 				StreamBufferConfigVideo.MaxDuration.SetFromSeconds(6.0);
 
 				StreamBufferConfigAudio.MaxDuration.SetFromSeconds(6.0);
+				StreamBufferConfigAudioOnly.MaxDuration.SetFromSeconds(24.0);
 
 				// Subtitle streams tend to be sparse and each AU could potentially have
 				// a huge duration, so we need to ignore durations altogether.
@@ -43,6 +44,7 @@ namespace Electra
 
 			FAccessUnitBuffer::FConfiguration					StreamBufferConfigVideo;
 			FAccessUnitBuffer::FConfiguration					StreamBufferConfigAudio;
+			FAccessUnitBuffer::FConfiguration					StreamBufferConfigAudioOnly;
 			FAccessUnitBuffer::FConfiguration					StreamBufferConfigText;
 
 			bool												bHoldLastFrameDuringSeek;

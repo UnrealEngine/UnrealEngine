@@ -94,7 +94,7 @@ public:
 	SLATE_END_ARGS()
 
 	UE_API SAudioRadialSlider();
-	virtual ~SAudioRadialSlider() {};
+	virtual ~SAudioRadialSlider() = default;
 
 	// Holds a delegate that is executed when the slider's value changed.
 	FOnFloatValueChanged OnValueChanged;

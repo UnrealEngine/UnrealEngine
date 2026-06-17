@@ -18,7 +18,7 @@ bool UCheckedStateBinding::IsSupportedSource(FProperty* Property) const
 
 bool UCheckedStateBinding::IsSupportedDestination(FProperty* Property) const
 {
-	static const FName CheckBoxStateEnum(TEXT("ECheckBoxState"));
+	static const FName CheckBoxStateEnum("ECheckBoxState");
 
 	if ( FEnumProperty* EnumProperty = CastField<FEnumProperty>(Property) )
 	{

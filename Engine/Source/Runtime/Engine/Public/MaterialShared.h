@@ -27,14 +27,12 @@
 #include "Serialization/MemoryWriter.h"
 #include "Serialization/ArchiveProxy.h"
 #include "MaterialKeyIncludeEnum.h"
-#include "MaterialRecursionGuard.h"
 #include "MaterialSceneTextureId.h"
 #include "MaterialShaderPrecompileMode.h"
 #include "MaterialValueType.h"
-#include "VirtualTexturing.h"
+#include "VirtualTexturingFwd.h"
 #include "Templates/UnrealTemplate.h"
-#include "ShaderCompilerCore.h"
-#include "PSOPrecache.h"
+#include "PSOPrecacheFwd.h"
 #include "UObject/ObjectMacros.h"
 #include "Rendering/SubstrateMaterialShared.h"
 #include "Shader/Preshader.h"
@@ -83,6 +81,7 @@ struct FMaterialShaders;
 struct FMaterialCachedExpressionData;
 class FShaderCompileJobStatus;
 class FShaderMapLayout;
+namespace MIR { struct FDebugDumpIRState; }
 #if WITH_EDITOR
 class FMaterialKeyGeneratorContext;
 #endif
@@ -379,6 +378,8 @@ struct FMaterialRenderContext
 	ENGINE_API FGuid GetExternalTextureGuid(const FGuid& ExternalTextureGuid, const FName& ParameterName, int32 SourceTextureIndex) const;
 };
 
+using EShaderFrequencyMask = uint16;
+
 class FMaterialVirtualTextureStack
 {
 	DECLARE_TYPE_LAYOUT(FMaterialVirtualTextureStack, NonVirtual);
@@ -428,6 +429,7 @@ public:
 				return false;
 			}
 		}
+		// Note: ShaderFrequencyMask is intentionally ignored — it only affects the editor-side decision to include the parameter in the VS compact uniform buffer.
 		return true;
 	}
 
@@ -442,6 +444,7 @@ public:
 	LAYOUT_ARRAY(int32, LayerUniformExpressionIndices, VIRTUALTEXTURE_SPACE_MAXLAYERS);
 	/** Index of a texture reference if we create a stack from a single known texture that has it's own layer stack. */
 	LAYOUT_FIELD(int32, PreallocatedStackTextureIndex);
+	LAYOUT_FIELD_EDITORONLY(EShaderFrequencyMask, ShaderFrequencyMask);
 };
 
 class FMaterialCacheTagStack
@@ -451,7 +454,8 @@ class FMaterialCacheTagStack
 public:
 	friend bool operator==(const FMaterialCacheTagStack& Lhs, const FMaterialCacheTagStack& Rhs)
 	{
-		return Lhs.TagGuid != Rhs.TagGuid;
+		// Note: ShaderFrequencyMask is intentionally ignored — it only affects the editor-side decision to include the parameter in the VS compact uniform buffer.
+		return Lhs.TagGuid == Rhs.TagGuid;
 	}
 
 	friend inline bool operator!=(const FMaterialCacheTagStack& Lhs, const FMaterialCacheTagStack& Rhs)
@@ -460,28 +464,24 @@ public:
 	}
 	
 	LAYOUT_FIELD(FGuid, TagGuid);
+	LAYOUT_FIELD_EDITORONLY(EShaderFrequencyMask, ShaderFrequencyMask);
 };
 
 /**
-* Represents the evaluation of a material parameter directly to a byte offset in the preshader uniform buffer.
+* Represents the evaluation of a material parameter directly to a word offset in the preshader uniform buffer.
 * A UniformParameterEvaluation avoids the overhead of executing an entire preshader when all it does is 
-* evaluate a parameter with a single instruction.
+* evaluate a parameter with a single instruction, and is also used to efficiently preload parameters.
+* 
+* Note that during material translation, BufferOffset may contain a unique "register" index, which is later
+* fixed up to the buffer offset by a call to FixupNumericParameterEvaluations.
 */
 class FMaterialUniformParameterEvaluation
 {
 	DECLARE_TYPE_LAYOUT(FMaterialUniformParameterEvaluation, NonVirtual);
 public:
 	LAYOUT_FIELD(uint16, ParameterIndex);	/** Index of the parameter for UniformExpressionSet::GetNumericParameter() */
-	LAYOUT_FIELD(uint16, BufferOffset); 	/** Offset in the preshader uniform buffer (in bytes) where result will be written */
-};
-
-class FMaterialUniformPreshaderField
-{
-	DECLARE_TYPE_LAYOUT(FMaterialUniformPreshaderField, NonVirtual);
-public:
-	LAYOUT_FIELD(uint32, BufferOffset); /** Offset in the uniform buffer where result will be written */
-	LAYOUT_FIELD(uint32, ComponentIndex);
-	LAYOUT_FIELD(UE::Shader::EValueType, Type);
+	LAYOUT_FIELD(uint16, BufferOffset); 	/** Offset in words where result will be written. */
+	LAYOUT_FIELD(uint16, ComponentCount); 	/** Number of components to write */
 };
 
 class FMaterialUniformPreshaderHeader
@@ -490,20 +490,20 @@ class FMaterialUniformPreshaderHeader
 public:
 	friend inline bool operator==(const FMaterialUniformPreshaderHeader& Lhs, const FMaterialUniformPreshaderHeader& Rhs)
 	{
-		return Lhs.OpcodeOffset == Rhs.OpcodeOffset &&
-			Lhs.OpcodeSize == Rhs.OpcodeSize &&
-			Lhs.FieldIndex == Rhs.FieldIndex &&
-			Lhs.NumFields == Rhs.NumFields;
+		return Lhs.Type == Rhs.Type &&
+			Lhs.BufferOffset == Rhs.BufferOffset &&
+			Lhs.OpcodeOffset == Rhs.OpcodeOffset &&
+			Lhs.OpcodeSize == Rhs.OpcodeSize;
 	}
 	friend inline bool operator!=(const FMaterialUniformPreshaderHeader& Lhs, const FMaterialUniformPreshaderHeader& Rhs)
 	{
 		return !operator==(Lhs, Rhs);
 	}
 
+	LAYOUT_FIELD(UE::Shader::EValueType, Type);
+	LAYOUT_FIELD(uint16, BufferOffset); /** Offset in the uniform buffer where result will be written */
 	LAYOUT_FIELD(uint32, OpcodeOffset); /** Offset of the preshader opcodes, within the material's buffer */
 	LAYOUT_FIELD(uint32, OpcodeSize); /** Size of the preshader opcodes */
-	LAYOUT_FIELD(uint32, FieldIndex);
-	LAYOUT_FIELD(uint32, NumFields);
 };
 
 class FMaterialNumericParameterInfo
@@ -546,6 +546,7 @@ class FMaterialTextureParameterInfo
 public:
 	friend inline bool operator==(const FMaterialTextureParameterInfo& Lhs, const FMaterialTextureParameterInfo& Rhs)
 	{
+        // Note: ShaderFrequencyMask is intentionally ignored — it only affects the editor-side decision to include the parameter in the VS compact uniform buffer.
 		return Lhs.ParameterInfo == Rhs.ParameterInfo && Lhs.TextureIndex == Rhs.TextureIndex && Lhs.SamplerSource == Rhs.SamplerSource && Lhs.VirtualTextureLayerIndex == Rhs.VirtualTextureLayerIndex;
 	}
 	friend inline bool operator!=(const FMaterialTextureParameterInfo& Lhs, const FMaterialTextureParameterInfo& Rhs)
@@ -562,6 +563,7 @@ public:
 	LAYOUT_FIELD_INITIALIZED(int32, TextureIndex, INDEX_NONE);
 	LAYOUT_FIELD(TEnumAsByte<ESamplerSourceMode>, SamplerSource);
 	LAYOUT_FIELD_INITIALIZED(uint8, VirtualTextureLayerIndex, 0u);
+	LAYOUT_FIELD_EDITORONLY(EShaderFrequencyMask, ShaderFrequencyMask);
 };
 
 class FMaterialTextureCollectionParameterInfo
@@ -570,6 +572,7 @@ class FMaterialTextureCollectionParameterInfo
 public:
 	friend inline bool operator==(const FMaterialTextureCollectionParameterInfo& Lhs, const FMaterialTextureCollectionParameterInfo& Rhs)
 	{
+        // Note: ShaderFrequencyMask is intentionally ignored — it only affects the editor-side decision to include the parameter in the VS compact uniform buffer.
 		return Lhs.ParameterInfo == Rhs.ParameterInfo && Lhs.TextureCollectionIndex == Rhs.TextureCollectionIndex && Lhs.bIsVirtualCollection == Rhs.bIsVirtualCollection;
 	}
 	friend inline bool operator!=(const FMaterialTextureCollectionParameterInfo& Lhs, const FMaterialTextureCollectionParameterInfo& Rhs)
@@ -583,6 +586,7 @@ public:
 	LAYOUT_FIELD(FHashedMaterialParameterInfo, ParameterInfo);
 	LAYOUT_FIELD(int32, TextureCollectionIndex);
 	LAYOUT_FIELD(bool, bIsVirtualCollection);
+	LAYOUT_FIELD_EDITORONLY(EShaderFrequencyMask, ShaderFrequencyMask);
 };
 
 class FMaterialExternalTextureParameterInfo
@@ -591,6 +595,7 @@ class FMaterialExternalTextureParameterInfo
 public:
 	friend inline bool operator==(const FMaterialExternalTextureParameterInfo& Lhs, const FMaterialExternalTextureParameterInfo& Rhs)
 	{
+        // Note: ShaderFrequencyMask is intentionally ignored — it only affects the editor-side decision to include the parameter in the VS compact uniform buffer.
 		return Lhs.SourceTextureIndex == Rhs.SourceTextureIndex && Lhs.ExternalTextureGuid == Rhs.ExternalTextureGuid && Lhs.ParameterName == Rhs.ParameterName;
 	}
 	friend inline bool operator!=(const FMaterialExternalTextureParameterInfo& Lhs, const FMaterialExternalTextureParameterInfo& Rhs)
@@ -603,6 +608,7 @@ public:
 	LAYOUT_FIELD(FScriptName, ParameterName);
 	LAYOUT_FIELD(FGuid, ExternalTextureGuid);
 	LAYOUT_FIELD(int32, SourceTextureIndex);
+	LAYOUT_FIELD_EDITORONLY(EShaderFrequencyMask, ShaderFrequencyMask);
 };
 
 class FUniformParameterOverrides
@@ -661,6 +667,29 @@ private:
 	TMap<FTextureParameterKey, UTexture*> RenderThreadTextureOverrides[NumMaterialTextureParameterTypes];
 };
 
+/** Metadata allowing to create a dense uniform buffer from the generic one*/
+class FCompactionMetaDataSegment
+{
+	DECLARE_TYPE_LAYOUT(FCompactionMetaDataSegment, NonVirtual);
+public:
+	LAYOUT_FIELD(uint16, SrcOffset);
+	LAYOUT_FIELD(uint16, DestOffset);
+	LAYOUT_FIELD(uint16, SizeToCopy);
+};
+
+
+/** Stores information per frequency about the values stored in FUniformExpressionSet*/
+class FCompactUniformExpressionSet
+{
+	DECLARE_TYPE_LAYOUT(FCompactUniformExpressionSet, NonVirtual);
+public:
+	FCompactUniformExpressionSet() : UniformPreshaderBufferSize(0u) {}
+
+	LAYOUT_FIELD(FRHIUniformBufferLayoutInitializer, UniformBufferLayoutInitializer);
+	LAYOUT_FIELD(TMemoryImageArray<FCompactionMetaDataSegment>, CompactionSegments);
+	LAYOUT_FIELD(uint32, UniformPreshaderBufferSize);
+};
+
 /** Stores all uniform expressions for a material generated from a material translation. */
 class FUniformExpressionSet
 {
@@ -672,13 +701,17 @@ public:
 	bool operator==(const FUniformExpressionSet& ReferenceSet) const;
 	ENGINE_API FString GetSummaryString() const;
 
-	FShaderParametersMetadata* CreateBufferStruct();
+#if WITH_EDITOR
+	TArray<FShaderParametersMetadata*> CreateBufferStructs(EShaderPrecisionModifier::Type ParameterPrecision);
+#endif
 
 	void SetParameterCollections(TConstArrayView<const class UMaterialParameterCollection*> Collections);
 
 	ENGINE_API void FillUniformBuffer(const FMaterialRenderContext& MaterialRenderContext, const FUniformExpressionCache& UniformExpressionCache, const FRHIUniformBufferLayout* UniformBufferLayout, uint8* TempBuffer, int TempBufferSize) const;
 
 	ENGINE_API void FillUniformBuffer(const FMaterialRenderContext& MaterialRenderContext, TConstArrayView<IAllocatedVirtualTexture*> AllocatedVTs, const FRHIUniformBufferLayout* UniformBufferLayout, uint8* TempBuffer, int TempBufferSize) const;
+
+	static void CompactUniformBuffer(uint8* DestBuffer, int32 DestBufferSize, const uint8* SrcBuffer, int32 SrcBufferSize, const FCompactUniformExpressionSet& CompactUniforms);
 
 	// Get a combined hash of all referenced Texture2D's underlying RHI textures, going through TextureReferences. Can be used to tell if any texture has gone through texture streaming mip changes recently.
 	ENGINE_API uint32 GetReferencedTexture2DRHIHash(const FMaterialRenderContext& MaterialRenderContext) const;
@@ -708,6 +741,12 @@ public:
 	const FMaterialTextureCollectionParameterInfo& GetTextureCollectionParameter(int32 Index) const { return UniformTextureCollectionParameters[Index]; }
 
 	inline int32 GetNumTextures(EMaterialTextureParameterType Type) const { return UniformTextureParameters[(uint32)Type].Num(); }
+#if WITH_EDITORONLY_DATA
+	void AddTextureShaderFrequencyMask(EMaterialTextureParameterType Type, int32 Index, EShaderFrequencyMask Mask)
+	{
+		UniformTextureParameters[(int32)Type][Index].ShaderFrequencyMask |= Mask;
+	}
+#endif
 	ENGINE_API void GetGameThreadTextureValue(EMaterialTextureParameterType Type, int32 Index, const UMaterialInterface* MaterialInterface, const FMaterial& Material, UTexture*& OutValue, bool bAllowOverride = true) const;
 	ENGINE_API void GetTextureValue(EMaterialTextureParameterType Type, int32 Index, const FMaterialRenderContext& Context, const FMaterial& Material, const UTexture*& OutValue) const;
 	ENGINE_API void GetTextureValue(int32 Index, const FMaterialRenderContext& Context, const FMaterial& Material, const URuntimeVirtualTexture*& OutValue) const;
@@ -725,15 +764,26 @@ public:
 	
 	/// Adds a new direct parameter evaluation for parameter with specified index (returned by FindOrAddNumericParameter)
 	/// BufferOffset is the location in the uniform buffer in which to evaluate the parameter (in multiple of float components).
-	void AddNumericParameterEvaluation(uint32 ParameterIndex, uint32 BufferOffset);
+	void AddNumericParameterEvaluation(uint32 ParameterIndex, uint32 BufferOffset, uint32 ComponentCount);
 	
-	/// Returns the offset of specified parameter given with AddNumericParameterEvaluation.
-	uint32 GetNumericParameterEvaluationOffset(uint32 ParameterIndex) const;
-	
+	// Fixes up numeric parameter evaluation indices to offsets in the output buffer, using the given remapping table.
+	// Also, optionally fixes up component counts.
+	void FixupNumericParameterEvaluations(TConstArrayView<uint16> Remap, TConstArrayView<uint8> UniformComponentCount);
+
 	/// Allocates the specified number of float4s in the uniform buffer and returns the index
 	/// of the first newly allocated float4 in the buffer.
 	/// Note: multiply returned value by sizeof(float4) to know the byte offset in the buffer.
 	uint32 AllocateFromUniformBuffer(uint32 NumOfFloat4s);
+
+	// Returns size of uniform preshader buffer in float4s.
+	uint32 GetUniformBufferSize() const { return UniformPreshaderBufferSize; }
+
+	// Returns the uniform preshader data.
+	UE::Shader::FPreshaderData& GetPreshaderData() { return UniformPreshaderData; }
+	const UE::Shader::FPreshaderData& GetPreshaderData() const { return UniformPreshaderData; }
+
+	// Returns size of temporary preshader buffer in float4s.  Temporary space should be added to the CPU side uniform buffer.
+	uint32 GetTemporaryBufferSize() const { return UniformPreshaderData.Preshader2TemporarySize; }
 	
 	TConstArrayView<FMaterialCacheTagStack> GetMaterialCacheTagStacks() const { return MaterialCacheTagStacks; }
 	
@@ -744,12 +794,36 @@ public:
 	void SetVTLayer(int32 StackIndex, int32 VTLayerIndex, int32 TextureIndex);
 
 	/// Writes a new uniform preshader entry.
-	/// @param BufferOffset Specifies the location in the preshader buffer where the result of the preshader instruction will be written to. See FMaterialUniformPreshaderField::BufferOffset.
-	/// @param EntryType Specifies the value type of the preshader instruction output. See FMaterialUniformPreshaderField::Type.
+	/// @param BufferOffset Specifies the location in the preshader buffer where the result of the preshader instruction will be written to. See FMaterialUniformPreshaderHeader::BufferOffset.
+	/// @param EntryType Specifies the value type of the preshader instruction output. See FMaterialUniformPreshaderHeader::Type.
 	/// @param EntryGenerator Callback that writes the preshader opcodes.
 	void WriteUniformPreshaderEntry(uint32 BufferOffset, UE::Shader::EValueType EntryType, const TFunction<void(UE::Shader::FPreshaderData&)>& EntryGenerator);
 
 	void CountTextureCollections(uint32& BindlessCollections, uint32& VirtualCollections) const;
+
+	const FCompactUniformExpressionSet* GetCompactUniformsVS() const 
+	{ 
+		check(CompactUniformsVSOptional.Num() <= 1); 
+		return CompactUniformsVSOptional.IsEmpty() ? nullptr : &CompactUniformsVSOptional[0]; 
+	}
+
+	FCompactUniformExpressionSet* GetCompactUniformsVS() 
+	{ 
+		check(CompactUniformsVSOptional.Num() <= 1); 
+		return CompactUniformsVSOptional.IsEmpty() ? nullptr : &CompactUniformsVSOptional[0]; 
+	}
+
+	FCompactUniformExpressionSet* CreateCompactUniformsVS()
+	{
+		CompactUniformsVSOptional.Empty();
+		CompactUniformsVSOptional.Add(FCompactUniformExpressionSet());
+		return &CompactUniformsVSOptional[0];
+	}
+
+	void EmptyCompactUniformsVS()
+	{
+		CompactUniformsVSOptional.Empty();
+	}
 
 protected:
 	union FVTPackedStackAndLayerIndex
@@ -773,10 +847,9 @@ protected:
 	friend class FMaterialRenderProxy;
 	friend class FMaterialVirtualTextureStack;
 	friend class FDebugUniformExpressionSet;
-
+	friend struct MIR::FDebugDumpIRState;
 	LAYOUT_FIELD(TMemoryImageArray<FMaterialUniformParameterEvaluation>, UniformParameterEvaluations);
 	LAYOUT_FIELD(TMemoryImageArray<FMaterialUniformPreshaderHeader>, UniformPreshaders);
-	LAYOUT_FIELD(TMemoryImageArray<FMaterialUniformPreshaderField>, UniformPreshaderFields);
 	LAYOUT_FIELD(TMemoryImageArray<FMaterialNumericParameterInfo>, UniformNumericParameters);
 	LAYOUT_ARRAY(TMemoryImageArray<FMaterialTextureParameterInfo>, UniformTextureParameters, NumMaterialTextureParameterTypes);
 	LAYOUT_FIELD(TMemoryImageArray<FMaterialExternalTextureParameterInfo>, UniformExternalTextureParameters);
@@ -796,6 +869,11 @@ protected:
 	LAYOUT_FIELD(TMemoryImageArray<FGuid>, ParameterCollections);
 
 	LAYOUT_FIELD(FRHIUniformBufferLayoutInitializer, UniformBufferLayoutInitializer);
+	
+	// Using TMemoryImageArray here because CompactUniformsVS is optional for now, and we don't want to bloat FUniformExpressionSet when disabled
+	// FUniformExpressionSet are getting copied with shadermaps, so things are usually copied by value, so having a pointer makes things trickier
+	LAYOUT_FIELD(TMemoryImageArray<FCompactUniformExpressionSet>, CompactUniformsVSOptional);
+
 };
 
 /**
@@ -837,7 +915,10 @@ public:
 		bIsLightFunctionAtlasCompatible(false),
 		bUsesDisplacement(false),
 		bUsedWithNeuralNetworks(false),
-		bUsesCustomizedUVs(false)
+		bUsesCustomizedUVs(false),
+		bUsesOpacityMask(false),
+		bUsesCustomHLSLPixelDiscard(false),
+		bUsesOpacity(false)
 	{
 #if WITH_EDITOR
 		FMemory::Memzero(EstimatedLWCFuncUsagesVS);
@@ -1008,6 +1089,15 @@ public:
 	
 	/** Whether the material uses customized UVs. */
 	LAYOUT_BITFIELD(uint8, bUsesCustomizedUVs, 1);
+
+	/** True if the opacity mask isn't constant 1.0 (after constant folding). */
+	LAYOUT_BITFIELD(uint8, bUsesOpacityMask, 1);
+
+	/** True if any UMaterialExpressionCustom compiled into this material uses clip() or discard to conditionally discard pixels, making it behave like an opacity mask. */
+	LAYOUT_BITFIELD(uint8, bUsesCustomHLSLPixelDiscard, 1);
+
+	/** True if the opacity isn't constant 1.0 (after constant folding). */
+	LAYOUT_BITFIELD(uint8, bUsesOpacity, 1);
 };
 
 struct FDebugShaderPipelineInfo
@@ -1075,6 +1165,10 @@ struct FMaterialShaderParametersBase
 			uint16 bIsSubstrateMaterial : 1;
 			uint16 bUsesTemporalResponsiveness : 1;
 			uint16 bUsesMotionVectorWorldOffset : 1;
+			uint16 bSamplesMaterialCache : 1;
+			uint16 bHasMaterialCacheOutput : 1;
+			uint16 bIsUsedWithMeshDeformer : 1;
+			uint16 bIsUsedWithInstancedSkinnedMesh : 1;
 		};
 	};
 	EBlendMode BlendMode;
@@ -1145,6 +1239,7 @@ struct FMaterialShaderParametersBase
 			uint64 bIsUsedWithNeuralNetworks : 1;
 			uint64 bIsUsedWithNanite : 1;
 			uint64 bIsUsedWithVoxels : 1;
+			uint64 bIsUsedWithCurves : 1;
 			uint64 bIsStencilTestEnabled : 1;
 			uint64 bIsTranslucencySurface : 1;
 			uint64 bShouldDisableDepthTest : 1;
@@ -1155,12 +1250,11 @@ struct FMaterialShaderParametersBase
 			uint64 bAlwaysEvaluateWorldPositionOffset : 1;
 			uint64 bDisablePreExposureScale : 1;
 			uint64 bAllowVariableRateShading : 1;
-			uint8 bSamplesMaterialCache : 1;
-			uint8 bHasMaterialCacheOutput : 1;
 		};
 	};
 
-	FMaterialShaderParametersBase(const FMaterial* InMaterial=nullptr);
+protected:
+	FMaterialShaderParametersBase(const FMaterial* InMaterial = nullptr);
 
 private:
 #if WITH_EDITOR
@@ -1179,21 +1273,38 @@ private:
 // FMaterialShaderParametersBase split out to ease serializing of raw data
 struct FMaterialShaderParameters : public FMaterialShaderParametersBase
 {
-	ENGINE_API FMaterialShaderParameters(const FMaterial* InMaterial = nullptr);
+	TArray<FName> MaterialShaderTags;
 
-public:
+	UE_DEPRECATED(5.8, "This will be moved under protected. Use FCompilationShaderParameters or FConservativeShaderParameters to create Shader Parameters.")
+	ENGINE_API explicit FMaterialShaderParameters(const FMaterial* InMaterial = nullptr);
+
+protected:
+	void InitializeShaderLayoutParamsFromMaterial(const FMaterial* InMaterial);
+	void InitializeShaderLayoutParamsFromCompOutput(const FMaterial* InMaterial, const FMaterialCompilationOutput& InCompilationOutput);
+};
+
+// For Shader Compilation. Built based on Translation output.
+struct FCompilationShaderParameters : public FMaterialShaderParameters
+{
+	ENGINE_API explicit FCompilationShaderParameters(const FMaterial* InMaterial, const FMaterialCompilationOutput& InCompilationOutput);
+};
+
+// For DDC Key/Iterative cooking. Built based on asset data.
+struct FConservativeShaderParameters : public FMaterialShaderParameters
+{
+	ENGINE_API FConservativeShaderParameters();
+	ENGINE_API explicit FConservativeShaderParameters(const FMaterial* InMaterial);
+
 #if WITH_EDITOR
 	void Record(FMaterialKeyGeneratorContext& Context);
 #endif
-
-	TArray<FName> MaterialShaderTags;
 };
 
 /** Contains all the information needed to uniquely identify a FMaterialShaderMap. */
 class FMaterialShaderMapId
 {
 public:
-	FSHAHash CookedShaderMapIdHash;
+	uint64 CookedShaderMapIdHash = 0u;
 
 #if WITH_EDITOR
 	/** 
@@ -1256,16 +1367,19 @@ public:
 	 * This is stored in the shader map Id to gracefully handle situations where code changes
 	 * that generates the array of textures that the uniform expressions use to link up after being loaded from the DDC.
 	 */
-	FSHAHash TextureReferencesHash;
+	uint64 TextureReferencesHash = 0u;
 
 	/** A hash of the content of files (dynamically) included by material expressions. */
-	FSHAHash ExpressionIncludesHash;
+	uint64 ExpressionIncludesHash = 0u;
 	
 	/** A hash of the base property overrides for this material instance. */
-	FSHAHash BasePropertyOverridesHash;
+	uint64 BasePropertyOverridesHash = 0u;
 
-	/** A hash of all external code delcarations referenced in the shader map. */
-	FSHAHash ExternalCodeReferencesHash;
+	/** A hash of all external code declarations referenced in the shader map. */
+	uint64 ExternalCodeReferencesHash = 0u;
+
+	/** A hash of the base material's full path */
+	uint64 BaseMaterialPathHash = 0u;
 
 	/** Is the material using the new HLSL generator? */
 	bool bUsingNewHLSLGenerator;
@@ -1297,8 +1411,7 @@ public:
 #endif
 	{ }
 
-	~FMaterialShaderMapId()
-	{ }
+	~FMaterialShaderMapId() = default;
 
 #if WITH_EDITOR
 	ENGINE_API void SetShaderDependencies(const TArray<FShaderType*>& ShaderTypes, const TArray<const FShaderPipelineType*>& ShaderPipelineTypes, const TArray<FVertexFactoryType*>& VFTypes, EShaderPlatform ShaderPlatform);
@@ -1318,19 +1431,19 @@ public:
 	bool IsValid() const
 	{
 #if WITH_EDITOR
-		return !IsCookedId() ? BaseMaterialId.IsValid() : (CookedShaderMapIdHash != FSHAHash());
+		return !IsCookedId() ? BaseMaterialId.IsValid() : (CookedShaderMapIdHash != 0u);
 #else
-		return (CookedShaderMapIdHash != FSHAHash());
+		return (CookedShaderMapIdHash != 0u);
 #endif
 	}
 
 	friend uint32 GetTypeHash(const FMaterialShaderMapId& Ref)
 	{
 #if WITH_EDITOR
-		return !Ref.IsCookedId() ? Ref.BaseMaterialId.A : (*(uint32*)&Ref.CookedShaderMapIdHash.Hash[0]);
+		return !Ref.IsCookedId() ? Ref.BaseMaterialId.A : (uint32)(Ref.CookedShaderMapIdHash);
 #else
-		// Using the hash value directly instead of FSHAHash CRC as fairly uniform distribution
-		return *(uint32*)&Ref.CookedShaderMapIdHash.Hash[0];
+		// Using the a truncated form of the cooked shadermap hash value directly, this is fine assuming a good quality hash
+		return (uint32)Ref.CookedShaderMapIdHash;
 #endif
 	}
 
@@ -1349,11 +1462,18 @@ public:
 
 #if WITH_EDITOR
 	/** Hashes the material-specific part of this shader map Id. */
-	ENGINE_API void GetMaterialHash(FSHAHash& OutHash, bool bWithStaticParameters) const;
+	UE_DEPRECATED(5.8, "Use version returning uint64 (SHA1 hashes no longer used)")
+	inline void GetMaterialHash(FSHAHash& OutHash, bool bWithStaticParameters) const 
+	{ 
+		uint64 NewHash = GetMaterialHash(bWithStaticParameters);
+		OutHash = FSHA1::HashBuffer(&NewHash, sizeof(NewHash));
+	}
 
-	void GetMaterialHash(FSHAHash& OutHash) const
+	ENGINE_API uint64 GetMaterialHash(bool bWithStaticParameters) const;
+
+	uint64 GetMaterialHash() const
 	{
-		GetMaterialHash(OutHash, true);
+		return GetMaterialHash(true);
 	}
 #endif
 
@@ -1421,13 +1541,6 @@ public:
 		: FShaderMapContent(InPlatform)
 		, VertexFactoryTypeName(InVertexFactoryTypeName)
 	{}
-
-#if WITH_EDITOR
-	void LoadMissingShadersFromMemory(
-		const FSHAHash& MaterialShaderMapHash, 
-		const FMaterial* Material, 
-		EShaderPlatform Platform);
-#endif
 
 	// Accessors.
 	inline const FHashedName& GetVertexFactoryTypeName() const { return VertexFactoryTypeName; }
@@ -1498,7 +1611,7 @@ private:
 	/** Uniform expressions generated from the material compile. */
 	LAYOUT_FIELD(FMaterialCompilationOutput, MaterialCompilationOutput);
 
-	LAYOUT_FIELD(FSHAHash, ShaderContentHash);
+	LAYOUT_FIELD(FShaderHash, ShaderContentHash);
 
 	LAYOUT_FIELD(FScriptName, UserSceneTextureOutput);
 	LAYOUT_FIELD_INITIALIZED(int32, UserTextureDivisorX, 0);
@@ -1543,7 +1656,7 @@ public:
 	/** A context returned by BeginLoadFromDerivedDataCache that can be queried to know the state of the async request. */
 	struct FAsyncLoadContext
 	{
-		virtual ~FAsyncLoadContext() { };
+		virtual ~FAsyncLoadContext() = default;
 		virtual bool IsReady() const = 0;
 		virtual TRefCountPtr<FMaterialShaderMap> Get() = 0;
 	};
@@ -1621,11 +1734,6 @@ public:
 	FPSOPrecacheDataArray CollectPSOPrecacheData(const FMaterialPSOPrecacheParams& PrecacheParams);
 
 #if WITH_EDITOR
-	/** Attempts to load missing shaders from memory. */
-	void LoadMissingShadersFromMemory(const FMaterial* Material);
-#endif
-
-#if WITH_EDITOR
 	ENGINE_API const FMemoryImageString* GetShaderSource(const FVertexFactoryType* VertexFactoryType, const FShaderType* ShaderType, int32 PermutationId) const;
 #endif
 
@@ -1663,7 +1771,7 @@ public:
 
 #if WITH_EDITOR
 	/** Saves this shader map to the derived data cache. */
-	void SaveToDerivedDataCache(const FMaterialShaderParameters& ShaderParameters);
+	void SaveToDerivedDataCache(const FConservativeShaderParameters& ShaderParameters);
 #endif
 
 	/** Serializes a shader map to an archive (used with recompiling shaders for a remote console) */
@@ -1684,7 +1792,7 @@ public:
 	FMeshMaterialShaderMap* AcquireMeshShaderMap(const FVertexFactoryType* VertexFactoryType) { return GetMutableContent()->AcquireMeshShaderMap(VertexFactoryType->GetHashedName()); }
 	FMeshMaterialShaderMap* AcquireMeshShaderMap(const FHashedName& VertexFactoryTypeName) { return GetMutableContent()->AcquireMeshShaderMap(VertexFactoryTypeName); }
 	const FMaterialShaderMapId& GetShaderMapId() const { return ShaderMapId; }
-	const FSHAHash& GetShaderContentHash() const { return GetContent()->ShaderContentHash; }
+	const FShaderHash& GetShaderContentHash() const { return GetContent()->ShaderContentHash; }
 
 #if WITH_EDITOR
 	uint32 AcquireCompilingId(const TRefCountPtr<FSharedShaderCompilerEnvironment>& InMaterialEnvironment);
@@ -1715,6 +1823,7 @@ public:
 	const TCHAR* GetDebugDescription() const { return TEXT(""); }
 	const TCHAR* GetMaterialPath() const { return TEXT(""); }
 #endif
+	const FMaterialCompilationOutput& GetCompilationOutput() const { return GetContent()->MaterialCompilationOutput; }
 	bool RequiresSceneColorCopy() const { return GetContent()->MaterialCompilationOutput.RequiresSceneColorCopy(); }
 	bool NeedsSceneTextures() const { return GetContent()->MaterialCompilationOutput.bNeedsSceneTextures; }
 	bool UsesGlobalDistanceField() const { return GetContent()->MaterialCompilationOutput.bUsesGlobalDistanceField; }
@@ -1781,6 +1890,7 @@ public:
 
 	const FUniformExpressionSet& GetUniformExpressionSet() const { return GetContent()->MaterialCompilationOutput.UniformExpressionSet; }
 	const FRHIUniformBufferLayout* GetUniformBufferLayout() const { return UniformBufferLayout; }
+	const FRHIUniformBufferLayout* GetUniformBufferLayoutVS() const { return UniformBufferLayoutVS; }
 
 	int32 GetNumRefs() const { return NumRefs; }
 	int32 GetRefCount() const { return NumRefs; }
@@ -1802,7 +1912,7 @@ public:
 	void DumpDebugInfo(FOutputDevice& OutputDevice) const;
 
 #if WITH_EDITOR
-	void InitalizeForODSC(EShaderPlatform TargetShaderPlatform, const FMaterialCompilationOutput& NewCompilationOutput);
+	void InitializeForODSC(EShaderPlatform TargetShaderPlatform, const FMaterialCompilationOutput& NewCompilationOutput);
 
 	void AppendCompileStateDebugInfo(FStringBuilderBase& OutDebugInfo) const;
 #endif
@@ -1844,6 +1954,7 @@ private:
 #endif // WITH_EDITOR
 
 	FUniformBufferLayoutRHIRef UniformBufferLayout;
+	FUniformBufferLayoutRHIRef UniformBufferLayoutVS;
 
 #if ALLOW_SHADERMAP_DEBUG_DATA
 	float CompileTime;
@@ -1860,7 +1971,7 @@ private:
 	uint32 CompilingId = 0;
 #endif // WITH_EDITOR
 
-	mutable int32 NumRefs;
+	mutable std::atomic<int32> NumRefs;
 
 	/** Used to catch errors where the shader map is deleted directly. */
 	bool bDeletedThroughDeferredCleanup;
@@ -1883,7 +1994,7 @@ private:
 	uint32 bIsFromODSC : 1;
 
 #if WITH_EDITOR
-	FShader* ProcessCompilationResultsForSingleJob(class FShaderCompileJob* SingleJob, const FShaderPipelineType* ShaderPipeline, const FSHAHash& MaterialShaderMapHash);
+	FShader* ProcessCompilationResultsForSingleJob(class FShaderCompileJob* SingleJob, const FShaderPipelineType* ShaderPipeline, uint64 MaterialShaderMapHash);
 #endif
 
 #if WITH_EDITOR && ALLOW_SHADERMAP_DEBUG_DATA
@@ -2262,6 +2373,7 @@ public:
 		EShaderPlatform Platform = EShaderPlatform::SP_NumPlatforms;
 		const ITargetPlatform* TargetPlatform = nullptr;
 		EMaterialKeyInclude IncludeFlags = EMaterialKeyInclude::All;
+		FString BaseMaterialPath;
 	};
 
 	UE_DEPRECATED(5.7, "Call BuildShaderMapId instead")
@@ -2283,7 +2395,7 @@ public:
 		EMaterialKeyInclude IncludeFlags = EMaterialKeyInclude::All) const
 	{
 		BuildShaderMapIdOverride({
-			.OutId = &OutId, .Platform = GetShaderPlatform(), .TargetPlatform = TargetPlatform, .IncludeFlags = IncludeFlags }
+			.OutId = &OutId, .Platform = GetShaderPlatform(), .TargetPlatform = TargetPlatform, .IncludeFlags = IncludeFlags, .BaseMaterialPath = GetBaseMaterialPathName()}
 			);
 	}
 
@@ -2343,6 +2455,7 @@ public:
 	virtual bool IsUsedWithAPEXCloth() const { return false; }
 	virtual bool IsUsedWithNanite() const { return false; }
 	virtual bool IsUsedWithVoxels() const { return false; }
+	virtual bool IsUsedWithCurves() const { return false; }
 	virtual bool IsUsedWithVolumetricCloud() const { return false; }
 	virtual bool IsUsedWithHeterogeneousVolumes() const { return false; }
 	virtual bool SamplesMaterialCache() const { return false; }
@@ -2354,7 +2467,10 @@ public:
 	virtual bool IsUsedWithLidarPointCloud() const { return false; }
 	virtual bool IsUsedWithVirtualHeightfieldMesh() const { return false; }
 	virtual bool IsUsedWithNeuralNetworks() const { return false; }
+	virtual bool IsUsedWithMeshDeformer() const { return false; }
+	virtual bool IsUsedWithInstancedSkinnedMesh() const { return false; }
 	virtual bool IsUsedWithStaticMesh() const { return true; }
+	virtual bool HasAnyUsage() const { return true; }
 	virtual bool IsFullyRough() const { return false; }
 	virtual bool GetForceCompatibleWithLightFunctionAtlas() const { return false; }
 	virtual bool UseNormalCurvatureToRoughness() const { return false; }
@@ -2683,6 +2799,13 @@ public:
 	ENGINE_API virtual void AddReferencedObjects(FReferenceCollector& Collector);
 
 	virtual TArrayView<const TObjectPtr<UObject>> GetReferencedTextures() const = 0;
+	virtual TObjectPtr<UObject> GetMatDefaultTextureAtIdx(const int32 inIdx) const = 0;
+
+#if WITH_EDITOR
+	virtual int32 GetMatDefaultTextureIdx(TObjectPtr<UObject> InTexture) const = 0;
+	virtual const TArray<TObjectPtr<UObject>>& GetMatDefaultTextures() const = 0;
+#endif
+
 	virtual TConstArrayView<TObjectPtr<UTextureCollection>> GetReferencedTextureCollections() const = 0;
 
 	/**
@@ -2739,6 +2862,7 @@ public:
 	/* Helper function to look at both IsMasked and IsDitheredLODTransition to determine if it writes every pixel */
 	ENGINE_API bool WritesEveryPixel(bool bShadowPass = false) const;
 	ENGINE_API bool WritesEveryPixel(bool bShadowPass, bool bVFTypeSupportsNullPixelShader) const;
+	ENGINE_API bool WritesEveryPixel(bool bShadowPass, bool bVFTypeSupportsNullPixelShader, bool bOpacityMaskIsOpaque) const;
 
 	/** call during shader compilation jobs setup to fill additional settings that may be required by classes who inherit from this */
 	UE_DEPRECATED(5.7, "Call SetupExtraCompilationSettings without EShaderPlatform as its now cached inside the FMaterial")
@@ -2759,9 +2883,15 @@ public:
 	*	@param	OutShaderInfo	Array of results sorted by vertex factory type, and shader type.
 	*
 	*/
-	UE_DEPRECATED(5.7, "Call GetShaderTypes without EShaderPlatform as its now cached inside the FMaterial")
+	UE_DEPRECATED(5.7, "Call GetShaderTypes without EShaderPlatform and with specialized ShaderParameters")
 	ENGINE_API void GetShaderTypes(EShaderPlatform Platform, const FPlatformTypeLayoutParameters& LayoutParams, TArray<FDebugShaderTypeInfo>& OutShaderInfo) const;
+
+	UE_DEPRECATED(5.8, "Call GetShaderTypes with specialized ShaderParameters")
+	/* Returns shader types based on conservative Shader Parameters. */
 	ENGINE_API void GetShaderTypes(const FPlatformTypeLayoutParameters& LayoutParams, TArray<FDebugShaderTypeInfo>& OutShaderInfo) const;
+
+	/* Returns shader types based on given Shader Parameters. */
+	ENGINE_API void GetShaderTypes(const FPlatformTypeLayoutParameters& LayoutParams, TArray<FDebugShaderTypeInfo>& OutShaderInfo, const FMaterialShaderParameters& InParameters) const;
 
 	UE_DEPRECATED(5.7, "Call GetShaderTypesForLayout without EShaderPlatform as its now cached inside the FMaterial")
 	void GetShaderTypesForLayout(EShaderPlatform Platform, const FShaderMapLayout& Layout, FVertexFactoryType* VertexFactory, TArray<FDebugShaderTypeInfo>& OutShaderInfo) const;
@@ -2847,8 +2977,9 @@ protected:
 	/** Used to translate code for custom output attributes such as ClearCoatBottomNormal  */
 	virtual int32 CompileCustomAttribute(const FGuid& AttributeID, class FMaterialCompiler* Compiler) const {return INDEX_NONE;}
 
-	/** Useful for debugging. */
+	/** Retrieves the full path of the base UMaterial associated with this FMaterial */
 	virtual FString GetBaseMaterialPathName() const { return TEXT(""); }
+	/** Get a debug name useful for debugging, just the base material path by default */
 	virtual FString GetDebugName() const { return GetBaseMaterialPathName(); }
 
 	UE_DEPRECATED(5.7, "Please use SetQualityLevelProperties with EShaderPlatform argument and not ERHIFeatureLevel::Type")
@@ -2879,7 +3010,7 @@ protected:
 	/** Gets the Guid that represents this material. */
 	virtual FGuid GetMaterialId() const = 0;
 	
-	/** Produces arrays of any shader and vertex factory type that this material is dependent on. */
+	/** Produces arrays of any shader and vertex factory type that this material is dependent on, using conservative parameters. */
 	UE_DEPRECATED(5.7, "Call GetDependentShaderAndVFTypes without EShaderPlatform as its now cached inside the FMaterial")
 	ENGINE_API void GetDependentShaderAndVFTypes(EShaderPlatform Platform, const FPlatformTypeLayoutParameters& LayoutParams, TArray<FShaderType*>& OutShaderTypes, TArray<const FShaderPipelineType*>& OutShaderPipelineTypes, TArray<FVertexFactoryType*>& OutVFTypes) const;
 	ENGINE_API void GetDependentShaderAndVFTypes(const FPlatformTypeLayoutParameters& LayoutParams, TArray<FShaderType*>& OutShaderTypes, TArray<const FShaderPipelineType*>& OutShaderPipelineTypes, TArray<FVertexFactoryType*>& OutVFTypes) const;
@@ -3038,7 +3169,7 @@ private:
 
 	/** Populates OutEnvironment with defines needed to compile shaders for this material. */
 	void SetupMaterialEnvironment(
-		const FShaderParametersMetadata& InUniformBufferStruct,
+		TConstArrayView<FShaderParametersMetadata*> InUniformBufferStructs,
 		const FUniformExpressionSet& InUniformExpressionSet,
 		FShaderCompilerEnvironment& OutEnvironment
 		) const;
@@ -3053,11 +3184,11 @@ private:
 	ENGINE_API TShaderRef<FShader> GetShader(class FMeshMaterialShaderType* ShaderType, FVertexFactoryType* VertexFactoryType, int32 PermutationId, bool bFatalIfMissing = true) const;
 
 #if WITH_EDITOR
-	void GetReferencedTexturesHash(FSHAHash& OutHash) const;
+	uint64 GetReferencedTexturesHash() const;
 
-	void GetExpressionIncludesHash(FSHAHash& OutHash) const;
+	uint64 GetExpressionIncludesHash() const;
 
-	void GetExternalCodeReferencesHash(FSHAHash& OutHash) const;
+	uint64 GetExternalCodeReferencesHash() const;
 #endif // WITH_EDITOR
 
 	friend class FMaterialShaderMap;
@@ -3162,11 +3293,15 @@ public:
 	ENGINE_API virtual bool IsUsedWithLidarPointCloud() const override;
 	ENGINE_API virtual bool IsUsedWithVirtualHeightfieldMesh() const override;
 	ENGINE_API virtual bool IsUsedWithNeuralNetworks() const override;
+	ENGINE_API virtual bool IsUsedWithMeshDeformer() const override;
+	ENGINE_API virtual bool IsUsedWithInstancedSkinnedMesh() const override;
 	ENGINE_API virtual bool IsUsedWithNanite() const override;
 	ENGINE_API virtual bool IsUsedWithVoxels() const override;
+	ENGINE_API virtual bool IsUsedWithCurves() const override;
 	ENGINE_API virtual bool IsUsedWithVolumetricCloud() const override;
 	ENGINE_API virtual bool IsUsedWithHeterogeneousVolumes() const override;
 	ENGINE_API virtual bool IsUsedWithStaticMesh() const override;
+	ENGINE_API virtual bool HasAnyUsage() const override;
 	ENGINE_API virtual bool SamplesMaterialCache() const override;
 	ENGINE_API virtual bool HasMaterialCacheOutput() const override;
 	ENGINE_API virtual bool IsFullyRough() const override;
@@ -3271,6 +3406,12 @@ public:
 	ENGINE_API virtual FName GetAssetPath() const override;
 	ENGINE_API virtual bool IsUsingNewHLSLGenerator() const override;
 	ENGINE_API virtual bool CheckInValidStateForCompilation(FMaterialCompiler* Compiler) const override;
+
+	/** @return The index at which the given texture sits in the default textures array for this material. */
+	ENGINE_API virtual int32 GetMatDefaultTextureIdx(TObjectPtr<UObject> InTexture) const override;
+
+	/** @return All default textures present in this material. */
+	ENGINE_API virtual const TArray<TObjectPtr<UObject>>& GetMatDefaultTextures() const override;
 #endif // WITH_EDITOR
 
 	ENGINE_API virtual FString GetFullPath() const override;
@@ -3279,6 +3420,15 @@ public:
 
 	ENGINE_API virtual void LegacySerialize(FArchive& Ar) override;
 
+	/**
+	 * Returns the relevant texture for the given Idx.
+	 * In editor, it looks through all default textures. 
+	 * In non-editor, it has access to default textures based on cook output, if ShouldStripUnusedDefaultTextures returns true.
+	 * @return The texture present at the given Idx or nullptr if not available.
+	 */
+	ENGINE_API virtual TObjectPtr<UObject> GetMatDefaultTextureAtIdx(const int32 InIdx) const override;
+
+	UE_DEPRECATED(5.8, "Please use the GetMatDefaultTextures for editor or GetMatDefaultTextureAtIdx for non-editor.")
 	ENGINE_API virtual TArrayView<const TObjectPtr<UObject>> GetReferencedTextures() const override;
 	ENGINE_API virtual TConstArrayView<TObjectPtr<UTextureCollection>> GetReferencedTextureCollections() const override;
 
@@ -3336,6 +3486,10 @@ class FMaterialUpdateContext
 	EShaderPlatform ShaderPlatform;
 	/** True if the SyncWithRenderingThread option was specified. */
 	bool bSyncWithRenderingThread;
+	/** True if the SkipRecacheStaticPermutations option was specified. */
+	bool bSkipRecacheStaticPermutations;
+	/** True if the SkipUpdateStaticDrawLists option was specified. */
+	bool bSkipUpdateStaticDrawLists;
 
 public:
 
@@ -3351,9 +3505,17 @@ public:
 			 * material exposed to the rendering thread. You may omit this flag if
 			 * you have already flushed rendering commands.
 			 */
-			SyncWithRenderingThread = 0x2,
+			SyncWithRenderingThread = 0x02,
 			/* Recreates only the render state for all components (mutually exclusive with ReregisterComponents) */
-			RecreateRenderStates = 0x4,
+			RecreateRenderStates = 0x04,
+			/** Skip recache of material instance permutations. Only safe to use if you know that no shader code or static switches are changing. */
+			SkipRecacheStaticPermutations = 0x08,
+			/**
+			 * Skip updating static draw lists.
+			 * Has no meaning if ReregisterComponents or RecreateRenderStates is set as it is already skipped.
+			 * Only safe to use this if you know that no static draw lists could be using the material.
+			*/
+			SkipUpdateStaticDrawLists = 0x10,
 			/** Default options: Recreate render state, sync with rendering thread. */
 			Default = RecreateRenderStates | SyncWithRenderingThread,
 		};
@@ -3530,6 +3692,26 @@ struct FMaterialResourceForCooking
 	TRefCountPtr<FMaterialResource> Resource;
 	EShaderPlatform Platform;
 };
+
+class FEditorMaterialResourceBase : public FMaterial
+{
+	ENGINE_API virtual const TArray<TObjectPtr<UObject>>& GetMatDefaultTextures() const override;
+	ENGINE_API virtual int32 GetMatDefaultTextureIdx(TObjectPtr<UObject> InTexture) const override;
+	ENGINE_API virtual TObjectPtr<UObject> GetMatDefaultTextureAtIdx(const int32 InIdx) const override;
+
+	ENGINE_API virtual TArrayView<const TObjectPtr<UObject>> GetReferencedTextures() const override;
+	ENGINE_API virtual TConstArrayView<TObjectPtr<UTextureCollection>> GetReferencedTextureCollections() const override;
+protected:
+	TArray<TObjectPtr<UObject>> ReferencedTextures;
+	TArray<TObjectPtr<UTextureCollection>> ReferencedTextureCollections;
+};
+
+/**
+ * Utility method for getting the shaders for the current platform, using FCompilationShaderParameters.
+ * In case the ShaderMap is available, it uses the Compilation output within to generate the shaders.
+ * In case it is not, it handles creating that output efficiently, without triggering shader compilation.
+ */
+ENGINE_API TArray<FDebugShaderTypeInfo> GetShadersUsingCompilationParameters_GameThread(UMaterialInterface* InMaterial, const EShaderPlatform InShaderPlatform = GMaxRHIShaderPlatform);
 #endif
 
 inline bool ShouldIncludeMaterialInDefaultOpaquePass(const FMaterial& Material)

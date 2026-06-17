@@ -43,23 +43,23 @@ namespace UE::Audio::Insights
 
 		virtual uint32 GetSizeOf() const override;
 		virtual const FName GetMessageName() const override { return SubmixMessageNames::Loaded; }
+		virtual FCacheWriteHandler GetCacheWriteHandler() const override;
 
 		FString Name;
 		int32 NumChannels = 0;
 		bool bIsMainSubmix = false;
 	};
 
-	struct FSubmixAlivePingMessage : public FSubmixMessageBase
+	struct FSubmixAlivePingMessage : public FSubmixLoadedMessage
 	{
 		FSubmixAlivePingMessage() = default;
-		FSubmixAlivePingMessage(const Trace::IAnalyzer::FOnEventContext& InContext);
+		FSubmixAlivePingMessage(const Trace::IAnalyzer::FOnEventContext& InContext)
+			: FSubmixLoadedMessage(InContext)
+		{
+		}
 
-		virtual uint32 GetSizeOf() const override;
 		virtual const FName GetMessageName() const override { return SubmixMessageNames::IsAlivePing; }
-
-		FString Name;
-		int32 NumChannels = 0;
-		bool bIsMainSubmix = false;
+		virtual FCacheWriteHandler GetCacheWriteHandler() const override;
 	};
 
 	struct FSubmixHasActivityMessage : public FSubmixMessageBase
@@ -69,6 +69,7 @@ namespace UE::Audio::Insights
 
 		virtual uint32 GetSizeOf() const override { return sizeof(FSubmixHasActivityMessage); };
 		virtual const FName GetMessageName() const override { return SubmixMessageNames::HasActivity; }
+		virtual FCacheWriteHandler GetCacheWriteHandler() const override;
 
 		bool bHasActivity = false;
 	};
@@ -80,6 +81,7 @@ namespace UE::Audio::Insights
 
 		virtual uint32 GetSizeOf() const override { return sizeof(FSubmixEnvelopeFollowerEnabledMessage); };
 		virtual const FName GetMessageName() const override { return SubmixMessageNames::EnvelopeFollowerEnabled; }
+		virtual FCacheWriteHandler GetCacheWriteHandler() const override;
 
 		bool bEnvelopeFollowerEnabled = false;
 	};
@@ -91,6 +93,7 @@ namespace UE::Audio::Insights
 
 		virtual uint32 GetSizeOf() const override;
 		virtual const FName GetMessageName() const override { return SubmixMessageNames::EnvelopeValues; }
+		virtual FCacheWriteHandler GetCacheWriteHandler() const override;
 
 		TArray<float> EnvelopeValues;
 	};
@@ -102,7 +105,7 @@ namespace UE::Audio::Insights
 
 		virtual uint32 GetSizeOf() const override { return sizeof(FSubmixUnloadedMessage); };
 		virtual const FName GetMessageName() const override { return SubmixMessageNames::Unloaded; }
-
+		virtual FCacheWriteHandler GetCacheWriteHandler() const override;
 	};
 
 	class FSubmixMessages
@@ -117,29 +120,6 @@ namespace UE::Audio::Insights
 		friend class FSubmixTraceProvider;
 	};
 
-#if !WITH_EDITOR
-	struct FSubmixSessionCachedMessages
-	{
-		FSubmixSessionCachedMessages(TraceServices::IAnalysisSession& InSession)
-			: LoadedCachedMessages(InSession.GetLinearAllocator(), 4096)
-			, AlivePingCachedMessages(InSession.GetLinearAllocator(), 4096)
-			, HasActivityCachedMessages(InSession.GetLinearAllocator(), 4096)
-			, EnvelopeFollowerEnabledCachedMessages(InSession.GetLinearAllocator(), 4096)
-			, EnvelopeValuesCachedMessages(InSession.GetLinearAllocator(), 4096)
-			, UnloadedCachedMessages(InSession.GetLinearAllocator(), 4096)
-		{
-
-		}
-
-		TraceServices::TPagedArray<FSubmixLoadedMessage> LoadedCachedMessages;
-		TraceServices::TPagedArray<FSubmixAlivePingMessage> AlivePingCachedMessages;
-		TraceServices::TPagedArray<FSubmixHasActivityMessage> HasActivityCachedMessages;
-		TraceServices::TPagedArray<FSubmixEnvelopeFollowerEnabledMessage> EnvelopeFollowerEnabledCachedMessages;
-		TraceServices::TPagedArray<FSubmixEnvelopeValuesMessage> EnvelopeValuesCachedMessages;
-		TraceServices::TPagedArray<FSubmixUnloadedMessage> UnloadedCachedMessages;
-	};
-#endif // !WITH_EDITOR
-
 	struct FSubmixDashboardEntry : public IObjectDashboardEntry
 	{
 		FSubmixDashboardEntry();
@@ -150,6 +130,7 @@ namespace UE::Audio::Insights
 		FSubmixDashboardEntry& operator=(const FSubmixDashboardEntry& Other);
 
 		virtual FText GetDisplayName() const override { return FText::FromString(FSoftObjectPath(Name).GetAssetName()); }
+		virtual FString GetObjectPath() const override { return Name; }
 		virtual const UObject* GetObject() const override { return FSoftObjectPath(Name).ResolveObject(); }
 		virtual UObject* GetObject() override { return FSoftObjectPath(Name).ResolveObject(); }
 		virtual bool IsValid() const override { return SubmixId != static_cast<uint32>(INDEX_NONE); }

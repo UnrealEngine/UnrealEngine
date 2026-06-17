@@ -271,7 +271,7 @@ namespace HordeServer.Agents.Fleet
 			}
 			catch (Exception ex)
 			{
-				_logger.LogInformation(ex, "Failed to scale {PoolName}", pool.Name);
+				_logger.LogInformation(ex, "Failed to scale {PoolName}. Reason: {Reason}", pool.Name, ex.Message);
 				return new ScaleResult(FleetManagerOutcome.Failure, 0, 0, "Exception during scaling. See log.");
 			}
 

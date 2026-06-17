@@ -6,6 +6,7 @@
 #include "Math/Matrix.inl"
 #include "Math/TranslationMatrix.h"
 #include "Misc/AssertionMacros.h"
+#include "HAL/IConsoleManager.h"
 
 #define UE_LWC_RENDER_TILE_SIZE_MIN (262144.0)	// LWC_TODO: Make this smaller?
 
@@ -138,3 +139,11 @@ CORE_API void TLargeWorldRenderScalar<double>::Validate(double InAbsolute)
 
 template struct TLargeWorldRenderScalar<double>;
 template struct TLargeWorldRenderScalar<float>;
+
+CORE_API int32 GPrimitiveHasTileOffsetData = 1;
+static FAutoConsoleVariableRef CVarPrimitiveHasTileOffsetData(
+	TEXT("r.PrimitiveHasTileOffsetData"),
+	GPrimitiveHasTileOffsetData,
+	TEXT("1 to upload lower-precision tileoffset primitive data to gpu, 0 to use higher-precision double float.\n"),
+	ECVF_ReadOnly | ECVF_RenderThreadSafe
+);

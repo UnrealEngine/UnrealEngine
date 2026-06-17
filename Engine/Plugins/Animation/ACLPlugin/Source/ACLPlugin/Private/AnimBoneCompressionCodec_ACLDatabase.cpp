@@ -68,7 +68,7 @@ void FACLDatabaseCompressedAnimData::Bind(const TArrayView<uint8> BulkData)
 	else
 	{
 		// This sequence doesn't live in the database, the mapping must be stale
-		UE_LOG(LogAnimationCompression, Warning, TEXT("ACL Database mapping is stale. [0x%X] should be contained but isn't."), SequenceNameHash);
+		UE_LOGF(LogAnimationCompression, Warning, "ACL Database mapping is stale. [0x%X] should be contained but isn't.", SequenceNameHash);
 
 		// Since we have no sequence data, decompression will yield a T-pose
 	}
@@ -137,7 +137,7 @@ void UAnimBoneCompressionCodec_ACLDatabase::PreSave(FObjectPreSaveContext Object
 	UAnimBoneCompressionSettings* Settings = Cast<UAnimBoneCompressionSettings>(GetOuter());
 	if (Settings != nullptr && Settings->Codecs.Num() != 1)
 	{
-		UE_LOG(LogAnimationCompression, Error, TEXT("ACL database codec must be the only codec in its parent bone compression settings asset. [%s]"), *Settings->GetPathName());
+		UE_LOGF(LogAnimationCompression, Error, "ACL database codec must be the only codec in its parent bone compression settings asset. [%ls]", *Settings->GetPathName());
 	}
 }
 
@@ -298,7 +298,7 @@ void UAnimBoneCompressionCodec_ACLDatabase::DecompressPose(FAnimSequenceDecompre
 
 	if (AnimData.DatabaseContext == nullptr || !ACLContext.initialize(*CompressedClipData, *AnimData.DatabaseContext))
 	{
-		UE_LOG(LogAnimationCompression, Warning, TEXT("ACL failed initialize decompression context, database won't be used"));
+		UE_LOGF(LogAnimationCompression, Warning, "ACL failed initialize decompression context, database won't be used");
 
 		ACLContext.initialize(*CompressedClipData);
 	}
@@ -354,7 +354,7 @@ void UAnimBoneCompressionCodec_ACLDatabase::DecompressBone(FAnimSequenceDecompre
 
 	if (AnimData.DatabaseContext == nullptr || !ACLContext.initialize(*CompressedClipData, *AnimData.DatabaseContext))
 	{
-		UE_LOG(LogAnimationCompression, Warning, TEXT("ACL failed initialize decompression context, database won't be used"));
+		UE_LOGF(LogAnimationCompression, Warning, "ACL failed initialize decompression context, database won't be used");
 
 		ACLContext.initialize(*CompressedClipData);
 	}

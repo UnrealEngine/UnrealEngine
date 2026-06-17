@@ -3,14 +3,35 @@
 #include "Widgets/Layout/SWidgetSwitcher.h"
 #include "Layout/LayoutUtils.h"
 #include "Types/ReflectionMetadata.h"
+#include "FastUpdate/SlateInvalidationRoot.h"
 
 #if WITH_ACCESSIBILITY
 #include "Framework/Application/SlateApplication.h"
 #include "Widgets/Accessibility/SlateAccessibleMessageHandler.h"
 #endif
 
+SLATE_IMPLEMENT_WIDGET(SWidgetSwitcher)
+void SWidgetSwitcher::PrivateRegisterAttributes(FSlateAttributeInitializer& AttributeInitializer)
+{
+	// This attribute should invalidate ChildOrder but we cannot invalidate ChildOrder from an attribute.
+	// The ChildOrder invalidation will be handled in CustomPrepass if it cannot be processed now
+	SLATE_ADD_MEMBER_ATTRIBUTE_DEFINITION(AttributeInitializer, WidgetIndex, EInvalidateWidgetReason::Prepass)
+		.OnValueChanged(FSlateAttributeDescriptor::FAttributeValueChangedDelegate::CreateLambda([](SWidget& Widget)
+		{
+			const bool bIsProcessingAttributeUpdate = Widget.GetProxyHandle().IsValid(Widget) &&
+				Widget.GetProxyHandle().GetInvalidationRootHandle().GetInvalidationRoot() &&
+				Widget.GetProxyHandle().GetInvalidationRootHandle().GetInvalidationRoot()->IsProcessingAttributeUpdate();
+
+			// If we are not currently updating attributes, we can safely process the widget index change
+			if (!bIsProcessingAttributeUpdate)
+			{
+				static_cast<SWidgetSwitcher&>(Widget).SetActiveWidgetIndexInternal();
+			}
+		}));
+}
+
 SWidgetSwitcher::SWidgetSwitcher()
-	: WidgetIndex()
+	: WidgetIndex(*this, 0)
 	, AllChildren(this)
 	, OneDynamicChild(this, &AllChildren, &WidgetIndex)
 { 
@@ -22,6 +43,12 @@ SWidgetSwitcher::~SWidgetSwitcher() = default;
 SWidgetSwitcher::FSlot::FSlotArguments SWidgetSwitcher::Slot()
 {
 	return FSlot::FSlotArguments(MakeUnique<FSlot>());
+}
+
+bool SWidgetSwitcher::CustomPrepass(float LayoutScaleMultiplier)
+{
+	SetActiveWidgetIndexInternal();
+	return true;
 }
 
 SWidgetSwitcher::FScopedWidgetSlotArguments SWidgetSwitcher::AddSlot(int32 SlotIndex)
@@ -45,9 +72,9 @@ SWidgetSwitcher::FScopedWidgetSlotArguments SWidgetSwitcher::AddSlot(int32 SlotI
 				if (TSharedPtr<SWidgetSwitcher> Switcher = WeakSwitcher.Pin())
 				{
 					// adjust the active WidgetIndex based on this slot change
-					if (!Switcher->WidgetIndex.IsBound() && Switcher->WidgetIndex.Get() >= SlotIndex)
+					if (!Switcher->WidgetIndex.IsBound(*Switcher.Get()) && Switcher->WidgetIndex.Get() >= SlotIndex)
 					{
-						Switcher->WidgetIndex = Switcher->WidgetIndex.Get() + 1;
+						Switcher->SetActiveWidgetIndex(Switcher->WidgetIndex.Get() + 1);
 					}
 					Switcher->OnSlotAdded(SlotIndex);
 				}
@@ -59,7 +86,10 @@ void SWidgetSwitcher::Construct( const FArguments& InArgs )
 {
 	AllChildren.AddSlots(MoveTemp(const_cast<TArray<FSlot::FSlotArguments>&>(InArgs._Slots)));
 
-	WidgetIndex = InArgs._WidgetIndex;
+	PreviousWidgetIndex = INDEX_NONE;
+	WidgetIndex.Assign(*this, InArgs._WidgetIndex);
+	SetCanTick(false);
+	bHasCustomPrepass = true;
 }
 
 TSharedPtr<SWidget> SWidgetSwitcher::GetActiveWidget( ) const
@@ -106,21 +136,20 @@ int32 SWidgetSwitcher::RemoveSlot( TSharedRef<SWidget> WidgetToRemove )
 		if (AllChildren[SlotIndex].GetWidget() == WidgetToRemove)
 		{
 			// adjust the active WidgetIndex based on this slot change
-			bool bWasActiveSlot = false;
-			if (!WidgetIndex.IsBound())
+			const int32 ActiveWidgetIndex = WidgetIndex.Get();
+			const bool bWasActiveSlot = (SlotIndex == ActiveWidgetIndex);
+
+			if (!WidgetIndex.IsBound(*this))
 			{
-				int32 ActiveWidgetIndex = WidgetIndex.Get();
-
-				if (SlotIndex == ActiveWidgetIndex)
-				{
-					bWasActiveSlot = true;
-					Invalidate(EInvalidateWidget::ChildOrder);
-				}
-
 				if (ActiveWidgetIndex > 0 && ActiveWidgetIndex >= SlotIndex)
 				{
-					WidgetIndex = ActiveWidgetIndex - 1;
+					WidgetIndex.Assign(*this, ActiveWidgetIndex - 1);
 				}
+			}
+			else
+			{
+				// We want to give a chance for the attribute to update its index now that we have removed a child
+				WidgetIndex.UpdateNow(*this);
 			}
 
 			AllChildren.RemoveAt(SlotIndex);
@@ -134,35 +163,7 @@ int32 SWidgetSwitcher::RemoveSlot( TSharedRef<SWidget> WidgetToRemove )
 
 void SWidgetSwitcher::SetActiveWidgetIndex( int32 Index )
 {
-	const int32 OldIndex = WidgetIndex.Get();
-
-	if (OldIndex != Index)
-	{
-		Invalidate(EInvalidateWidget::ChildOrder);
-
-		const FSlot* ActiveSlot = GetActiveSlot();
-
-		// Active slot can be null if the widget switcher was initialized to an invalid index.
-		if (ActiveSlot)
-		{
-			SWidget& OldActiveWidget = ActiveSlot->GetWidget().Get();
-			InvalidateChildRemovedFromTree(OldActiveWidget);
-
-#if WITH_SLATE_DEBUGGING
-			UE_LOG(LogSlate, Verbose, TEXT("WidgetSwitcher ('%s') Active Slot Changed: %d(%s) -FROM- %d(%s)"), *FReflectionMetaData::GetWidgetDebugInfo(this), 
-				Index, *FReflectionMetaData::GetWidgetDebugInfo(GetWidget(Index).Get()),
-				OldIndex, *FReflectionMetaData::GetWidgetDebugInfo(OldActiveWidget));
-#endif
-		}
-		else
-		{
-#if WITH_SLATE_DEBUGGING
-			UE_LOG(LogSlate, Verbose, TEXT("WidgetSwitcher ('%s') Active Slot Changed: %d(%s)"), *FReflectionMetaData::GetWidgetDebugInfo(this), Index, *FReflectionMetaData::GetWidgetDebugInfo(GetWidget(Index).Get()));
-#endif
-		}
-
-		WidgetIndex = Index;
-	}
+	WidgetIndex.Assign(*this, Index);
 }
 
 bool SWidgetSwitcher::ValidatePathToChild(SWidget* InChild)
@@ -220,4 +221,39 @@ const SWidgetSwitcher::FSlot* SWidgetSwitcher::GetActiveSlot() const
 	}
 
 	return nullptr;
+}
+
+void SWidgetSwitcher::SetActiveWidgetIndexInternal()
+{
+	const int NewIndex = WidgetIndex.Get();
+
+	if (NewIndex == PreviousWidgetIndex)
+	{
+		return;
+	}
+
+	Invalidate(EInvalidateWidgetReason::ChildOrder);
+
+	const FSlot* ActiveSlot = (PreviousWidgetIndex >= 0 && PreviousWidgetIndex < AllChildren.Num()) ? &AllChildren[PreviousWidgetIndex] : nullptr;
+
+	// Active slot can be null if the widget switcher was initialized to an invalid index.
+	if (ActiveSlot)
+	{
+		SWidget& OldActiveWidget = ActiveSlot->GetWidget().Get();
+		InvalidateChildRemovedFromTree(OldActiveWidget);
+
+#if WITH_SLATE_DEBUGGING
+		UE_LOGF(LogSlate, Verbose, "WidgetSwitcher ('%ls') Active Slot Changed: %d(%ls) -FROM- %d(%ls)", *FReflectionMetaData::GetWidgetDebugInfo(this), 
+			NewIndex, *FReflectionMetaData::GetWidgetDebugInfo(GetWidget(NewIndex).Get()),
+			PreviousWidgetIndex, *FReflectionMetaData::GetWidgetDebugInfo(OldActiveWidget));
+#endif
+	}
+	else
+	{
+#if WITH_SLATE_DEBUGGING
+		UE_LOGF(LogSlate, Verbose, "WidgetSwitcher ('%ls') Active Slot Changed: %d(%ls)", *FReflectionMetaData::GetWidgetDebugInfo(this), NewIndex, *FReflectionMetaData::GetWidgetDebugInfo(GetWidget(NewIndex).Get()));
+#endif
+	}
+
+	PreviousWidgetIndex = NewIndex;
 }

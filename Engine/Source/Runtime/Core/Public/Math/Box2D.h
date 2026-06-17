@@ -39,7 +39,7 @@ public:
 	TVector2<T> Max;
 
 	/** Holds a flag indicating whether this box is valid. */
-	bool bIsValid;
+	bool bIsValid = false;
 
 public:
 

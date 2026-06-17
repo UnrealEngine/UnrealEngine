@@ -88,8 +88,6 @@ public:
 public:
 	// Begin UObject
 	UE_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
-	UE_DEPRECATED(5.4, "Implement the version that takes FAssetRegistryTagsContext instead.")
-	UE_API virtual void GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const override;
 	// End UObject
 
 protected:
@@ -105,7 +103,7 @@ protected:
 	 * utility class.
 	 * @note When bIsActionForBlueprints is true, this will compare against the generated class of any Blueprint assets.
 	 */
-	UPROPERTY(EditDefaultsOnly, Category="Asset Support", meta=(AllowAbstract))
+	UPROPERTY(EditDefaultsOnly, Category="Asset Support", meta=(AllowAbstract, ShowObjectRootClass))
 	TArray<TSoftClassPtr<UObject>> SupportedClasses;
 
 	/**

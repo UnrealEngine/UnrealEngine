@@ -33,9 +33,11 @@ class UGroomBindingAsset;
 class UAssetUserData;
 class UMaterialInterface;
 class UNiagaraSystem;
+class FGroomAssetRenderData;
 struct FHairStrandsRestResource;
 struct FHairStrandsInterpolationResource;
 struct FHairStrandsRaytracingResource;
+namespace Nanite { struct FMaterialAudit; }
 
 enum class EHairGroupInfoFlags : uint8
 {
@@ -578,6 +580,23 @@ public:
 	UE_DEPRECATED(5.3, "Please do not access this member directly; use UGroomAsset accessor.") 
 	TArray<FHairGroupPlatformData> HairGroupsPlatformData;
 
+public:
+	bool UsesNanite() const;
+	FGroomAssetRenderData* GetRenderData();
+	const FGroomAssetRenderData* GetRenderData() const;
+
+	bool HasValidNaniteData() const;
+	bool HasNaniteFallbackMesh(EShaderPlatform ShaderPlatform) const;
+#if WITH_EDITOR
+	UE_API virtual void ClearAllCachedCookedPlatformData() override;
+#endif
+	UMaterialInterface* GetNaniteAuditMaterial(int32 MaterialIndex) const;
+	const Nanite::FMaterialAudit* GetNaniteMaterials() const;
+
+private:
+	void SetRenderData(TUniquePtr<class FGroomAssetRenderData>&& InRenderData);
+	TUniquePtr<class FGroomAssetRenderData> RenderData;
+
 private:
 	/** Store strands/cards/meshes resources */
 	TArray<FHairGroupResources> HairGroupsResources;
@@ -817,8 +836,11 @@ public:
 	UE_API void MarkMaterialsHasChanged();
 
 	UE_API void RecreateResources();
+	UE_DEPRECATED(5.8, "Use ChangeShaderPlatform(EShaderPlatform) instead.")
 	UE_API void ChangeFeatureLevel(ERHIFeatureLevel::Type PendingFeatureLevel);
+	UE_DEPRECATED(5.8, "Use ChangeShaderPlatform(EShaderPlatform) instead.")
 	UE_API void ChangePlatformLevel(ERHIFeatureLevel::Type PendingFeatureLevel);
+	UE_API void ChangeShaderPlatform(EShaderPlatform InShaderPlatform);
 #endif
 
 	/** Array of user data stored with the asset */
@@ -861,6 +883,7 @@ private:
 	FHairStrandsRaytracingResource*		AllocateCardsRaytracingResources(uint32 GroupIndex, uint32 LODIndex);
 	FHairStrandsRaytracingResource*		AllocateMeshesRaytracingResources(uint32 GroupIndex, uint32 LODIndex);
 	FHairStrandsRaytracingResource*		AllocateStrandsRaytracingResources(uint32 GroupIndex);
+	FHairStrandsRaytracingResource**	GetStrandsRaytracingResourcesPtr(uint32 GroupIndex);
 #endif // RHI_RAYTRACING
 	friend class UGroomComponent;
 
@@ -953,8 +976,7 @@ private:
 	TArray<FHairGroupsLOD>						CachedHairGroupsLOD;
 	TArray<FHairGroupsCardsSourceDescription>	CachedHairGroupsCards;
 	TArray<FHairGroupsMeshesSourceDescription>	CachedHairGroupsMeshes;
-	ERHIFeatureLevel::Type 						CachedResourcesPlatformLevel= ERHIFeatureLevel::Num;
-	ERHIFeatureLevel::Type 						CachedResourcesFeatureLevel = ERHIFeatureLevel::Num;
+	EShaderPlatform								CachedResourceShaderPlatform = SP_NumPlatforms;
 
 	// Queue of procedural assets which needs to be saved
 	TQueue<UStaticMesh*> AssetToSave_Meshes;

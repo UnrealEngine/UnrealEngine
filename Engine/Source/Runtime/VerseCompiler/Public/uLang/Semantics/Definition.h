@@ -7,7 +7,7 @@
 #include "uLang/Common/Misc/Optional.h"
 #include "uLang/Common/Text/Named.h"
 #include "uLang/Semantics/Attributable.h"
-#include "uLang/Semantics/VisitStamp.h"
+#include "uLang/Semantics/VisitSet.h"
 #include "uLang/Semantics/AccessLevel.h"
 
 #define UE_API VERSECOMPILER_API
@@ -17,6 +17,8 @@ namespace uLang
 class CScope;
 class CLogicalScope;
 class CNominalType;
+class CNormalType;
+struct STypeVariableSubstitution;
 
 #define VERSE_ENUM_DEFINITION_KINDS(v) \
     v(Class, "class") \
@@ -127,7 +129,7 @@ using CAstNodeRef = TAstNodeRef<CExpressionBase>;
 /**
  * The base class of scoped definitions.
  */
-class CDefinition : public CAttributable, public CNamed, public TAstNodeRef<CExpressionBase>, public CSharedMix
+class CDefinition : public CNamed, public TAstNodeRef<CExpressionBase>, public CSharedMix
 {
 public:
 
@@ -152,13 +154,12 @@ public:
 
     UE_API ~CDefinition();
 
-    // If this definition has the given visit stamp, return false.
-    // Otherwise, mark this definition *and all definitions it overrides* with the visit stamp and
+    // If this definition is in the given visit set, return false.
+    // Otherwise, add this definition *and all definitions it overrides* to the visit set and
     // return true.
-    // Use CScope::GenerateNewVisitStamp to get a new visit stamp.
-    bool TryMarkOverriddenAndConstrainedDefinitionsVisited(VisitStampType VisitStamp) const
+    bool TryMarkOverriddenAndConstrainedDefinitionsVisited(CVisitSet& VisitSet) const
     {
-        if (_PrototypeDefinition->_LastOverridingVisitStamp == VisitStamp)
+        if (!VisitSet.TryVisit(_PrototypeDefinition->_LastOverridingVisitKey))
         {
             return false;
         }
@@ -168,13 +169,13 @@ public:
             OverriddenDefinition;
             OverriddenDefinition = OverriddenDefinition->GetOverriddenDefinition())
         {
-            OverriddenDefinition->GetPrototypeDefinition()->_LastOverridingVisitStamp = VisitStamp;
+            VisitSet.TryVisit(OverriddenDefinition->GetPrototypeDefinition()->_LastOverridingVisitKey);
         }
 
         // TODO? Should this one also use _PrototypeDefinition-> instead of this-> as above?
         if (_ConstrainedDefinition)
         {
-            _ConstrainedDefinition->GetPrototypeDefinition()->_LastOverridingVisitStamp = VisitStamp;
+            VisitSet.TryVisit(_ConstrainedDefinition->GetPrototypeDefinition()->_LastOverridingVisitKey);
         }
 
         return true;
@@ -211,6 +212,34 @@ public:
             BaseOverriddenDefinition = BaseOverriddenDefinition->GetOverriddenDefinition();
         }
         return *BaseOverriddenDefinition;
+    }
+
+    // Attribute accessors.
+    const CAttributable& GetAttributes() const
+    {
+        ULANG_ENSUREF(GetPrototypeDefinition() == this, "GetAttributes must not be called on an instantiated definition, which inherits its attributes from its prototype definition.");
+        return GetPrototypeDefinition()->_Attributes;
+    }
+
+    CAttributable& GetAttributes()
+    {
+        ULANG_ENSUREF(GetPrototypeDefinition() == this, "GetAttributes must not be called on an instantiated definition, which inherits its attributes from its prototype definition.");
+        return const_cast<CAttributable&>(GetPrototypeDefinition()->_Attributes);
+    }
+
+    bool HasAttributeClass(const CClass* AttributeClass, const CSemanticProgram& Program) const
+    {
+        return GetAttributes().HasAttributeClass(AttributeClass, Program);
+    }
+
+    bool HasAttributeSubclass(const CClass* AttributeClass, const CSemanticProgram& Program) const
+    {
+        return GetAttributes().HasAttributeSubclass(AttributeClass, Program);
+    }
+
+    void AddAttributeClass(const CClass* AttributeClass)
+    {
+        GetAttributes().AddAttributeClass(AttributeClass);
     }
 
     // As above but will stop before interface.
@@ -252,7 +281,7 @@ public:
     UE_API bool IsExperimental() const;
 
     // Returns whether this is a final field of an inheritable type like a class or interface.
-    UE_API bool IsFinal() const;
+    UE_API bool IsFinal(uint32_t UploadedAtFNVersion) const;
 
     // If the definition is native, returns the native specifier expression.
     UE_API const CExpressionBase* GetNativeSpecifierExpression() const;
@@ -291,6 +320,8 @@ public:
 
     virtual bool IsPersistenceCompatConstraint() const = 0;
 
+    virtual bool IsEntitlementCompatConstraint() const = 0;
+
     void SetOverriddenDefinition(const CDefinition& OverriddenDefinition)
     {
         SetOverriddenDefinition(&OverriddenDefinition);
@@ -315,8 +346,17 @@ public:
 
     UE_API void SetName(const CSymbol& NewName);
 
-    TOptional<uint64_t> GetCombinedAvailableVersion() const { return _CombinedAvailableAttributeVersion; }
-    void SetCombinedAvailableVersion(uint64_t InAvailableVersion) const { _CombinedAvailableAttributeVersion = InAvailableVersion; }
+    UE_API void SetInstantiatedOverriddenDefinition(const CNormalType& InstType, const CDefinition& GeneralizedDefinition);
+
+    virtual void InstantiateDefinition(CScope& InstPositiveScope, CScope& InstNegativeScope, const CNormalType& InstType, const TArray<STypeVariableSubstitution>& Substitutions) const
+    {
+        ULANG_ERRORF("InstantiateDefinition unimplemented for %s", AsNameCString());
+    }
+
+    virtual void CreateNegativeDefinition(CScope& NegativeScope) const
+    {
+        ULANG_ERRORF("CreateNegativeDefinition unimplemented for %s", AsNameCString());
+    }
 
 protected:
 
@@ -340,8 +380,8 @@ protected:
 private:
     const EKind _Kind;
 
-    // The stamp for the last time an overriding definition was visited.
-    mutable VisitStampType _LastOverridingVisitStamp{};
+    // The visit key used to identify whether this definition or an overriding definition is in a visit set.
+    CVisitKey _LastOverridingVisitKey{};
 
     // If the definition was instantiated from a polymorphic prototype, this will reference the
     // prototype definition. Otherwise, it will reference this definition.
@@ -356,8 +396,8 @@ private:
     // The definition's access level.
     TOptional<SAccessLevel> _AccessLevel;
 
-    // Set on first use combined @available version for this definition and all enclosing scope definitions
-    mutable TOptional<uint64_t> _CombinedAvailableAttributeVersion;
+    // The attributes for the definition. Only valid if GetPrototypeDefinition() == this.
+    CAttributable _Attributes;
 };
 
 VERSECOMPILER_API CUTF8String GetQualifiedNameString(const CDefinition& Definition);

@@ -10,6 +10,15 @@ public class HTTP : ModuleRules
 
 	protected virtual bool bPlatformSupportsSocketTestCommand { get { return Target.IsInPlatformGroup(UnrealPlatformGroup.Android); } }
 
+	protected virtual bool bPlatformSupportsOSProxyAddress
+	{
+		get
+		{
+			return Target.Platform.IsInGroup(UnrealPlatformGroup.Windows) ||
+				Target.IsInPlatformGroup(UnrealPlatformGroup.Android);
+		}
+	}
+
 	protected virtual bool bPlatformSupportsWinHttp
 	{
 		get
@@ -31,7 +40,7 @@ public class HTTP : ModuleRules
 	{
 		get
 		{
-			return bPlatformSupportsLibCurl || bPlatformSupportsXCurl;
+			return true;
 		}
 	}
 
@@ -53,7 +62,26 @@ public class HTTP : ModuleRules
 		} 
 	}
 
-	protected virtual int DefaultMaxConcurrentRequests { get { return 256; } }
+	protected virtual int CurlDefaultMaxTotalConnections { get { return 256; } }
+	protected virtual int CurlDefaultMaxIdleConnections { get { return 5; } } // Default value of CURLMOPT_MAXCONNECTS is 5
+
+	protected virtual int DefaultMaxConcurrentRequests
+	{
+		get
+		{
+			if (bPlatformSupportsLibCurl)
+			{
+				if (CurlDefaultMaxTotalConnections <= CurlDefaultMaxIdleConnections)
+				{
+					throw new BuildException($"CurlDefaultMaxTotalConnections {CurlDefaultMaxTotalConnections} must be greater than CurlDefaultMaxIdleConnections {CurlDefaultMaxIdleConnections}");
+				}
+
+				return CurlDefaultMaxTotalConnections - CurlDefaultMaxIdleConnections; // Means max active connections
+			}
+
+			return 256;
+		}
+	}
 
 	private bool bPlatformSupportsCurl { get { return bPlatformSupportsLibCurl || bPlatformSupportsXCurl; } }
 
@@ -78,6 +106,8 @@ public class HTTP : ModuleRules
 
 	public HTTP(ReadOnlyTargetRules Target) : base(Target)
 	{
+		bRequiresPlatformSDK = true;
+
 		PublicDefinitions.Add("HTTP_PACKAGE=1");
 
 		PublicDependencyModuleNames.AddRange(
@@ -90,7 +120,7 @@ public class HTTP : ModuleRules
 		{
 			PrivateDependencyModuleNames.AddRange(
 				new string[] {
-					"ApplicationCore",
+					"BackgroundHttpIOS",
 					"BackgroundHTTPFileHash",
 				}
 			);
@@ -126,6 +156,7 @@ public class HTTP : ModuleRules
 			}
 		}
 
+		PrivateDefinitions.Add("UE_HTTP_PLATFORM_SUPPORTS_OS_PROXY_ADDRESS=" + (bPlatformSupportsOSProxyAddress ? "1" : "0"));
 		PrivateDefinitions.Add("UE_HTTP_EVENT_LOOP_ENABLE_CHANCE_BY_DEFAULT=" + (bPlatformEventLoopEnabledByDefault ? "100" : "0"));
 		PrivateDefinitions.Add("UE_HTTP_CURL_REUSE_CONNECTION_ENABLED_BY_DEFAULT=" + (bPlatformCurlReuseConnectionEnabledByDefault ? "1" : "0"));
 		PrivateDefinitions.Add("UE_HTTP_SUPPORT_TO_INCREASE_MAX_REQUESTS_AT_RUNTIME=" + (bPlatformSupportToIncreaseMaxRequestsAtRuntime ? "1" : "0"));
@@ -165,6 +196,8 @@ public class HTTP : ModuleRules
 		}
 
 		PrivateDefinitions.Add("UE_HTTP_DEFAULT_MAX_CONCURRENT_REQUESTS=" + DefaultMaxConcurrentRequests);
+		PrivateDefinitions.Add("UE_HTTP_CURL_DEFAULT_MAX_TOTAL_CONNECTIONS=" + CurlDefaultMaxTotalConnections);
+		PrivateDefinitions.Add("UE_HTTP_CURL_DEFAULT_MAX_IDLE_CONNECTIONS=" + CurlDefaultMaxIdleConnections);
 
 		float PlatformConnectionTimeoutMaxDeviation = 0.5f;
 		if (bPlatformSupportsXCurl)
@@ -180,5 +213,6 @@ public class HTTP : ModuleRules
 		PublicDefinitions.Add("UE_HTTP_SUPPORT_LOCAL_SERVER=" + (bPlatformSupportsLocalHttpServer ? "1" : "0"));
 		PublicDefinitions.Add("UE_HTTP_SUPPORT_UNIX_SOCKET=" + (bPlatformSupportsUnixSockets ? "1" : "0"));
 		PublicDefinitions.Add("UE_HTTP_SUPPORT_VERB_CONNECT=" + (bPlatformSupportsVerbConnect ? "1" : "0"));
+		PublicDefinitions.Add("UE_HTTP_SUPPORT_OPTION_REUSE_CONNECTION=" + (bPlatformSupportsLibCurl ? "1" : "0"));
 	}
 }

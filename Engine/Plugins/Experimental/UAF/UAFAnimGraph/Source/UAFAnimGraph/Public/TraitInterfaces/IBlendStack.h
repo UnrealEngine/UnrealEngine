@@ -5,13 +5,16 @@
 #include "CoreMinimal.h"
 #include "TraitCore/ITraitInterface.h"
 #include "TraitCore/TraitBinding.h"
+#include "TraitCore/ExecutionContext.h"
 #include "AlphaBlend.h"
 #include "Factory/AnimNextFactoryParams.h"
 #include "Graph/AnimNextAnimationGraph.h"
-#include "Module/ModuleHandle.h"
 #include "Animation/BlendProfile.h"
+#include "TraitInterfaces/IHierarchy.h"
 
 #define UE_API UAFANIMGRAPH_API
+
+class UUAFBlendProfile;
 
 namespace UE::UAF
 {
@@ -53,10 +56,10 @@ namespace UE::UAF
 			FAlphaBlendArgs BlendArgs;
 
 			// Optional blend profile for this graph request
-			TSharedPtr<const IBlendProfileInterface> BlendProfile;
+			TObjectPtr<const UUAFBlendProfile> BlendProfile;
 
 			// The template graph to use for the new graph instance
-			TObjectPtr<const UAnimNextAnimationGraph> AnimationGraph;
+			TObjectPtr<const UUAFAnimGraph> AnimationGraph;
 
 			// The object that was used for factory generation of the graph.
 			TObjectPtr<const UObject> FactoryObject;
@@ -137,7 +140,7 @@ namespace UE::UAF
 		virtual FAnimNextGraphInstance* GetGraphInstance(FExecutionContext& Context, int32 InChildIndex) const
 		{
 			return GetInterface()->GetGraphInstance(Context, *this, InChildIndex);
-		}
+		}		
 
 	protected:
 		const IBlendStack* GetInterface() const { return GetInterfaceTyped<IBlendStack>(); }

@@ -73,10 +73,6 @@ FLumenCardBasePassOutput LumenCardBasePass(FPixelMaterialInputs PixelMaterialInp
 				WorldNormal   += Weight * SubstrateBSDFContext.N;
 				Emissive      += Weight * CurrentBSDF.Emissive;
 
-				// Lumen card stores only diffuse albedo, so merge specular & diffuse color, 
-				// which are propertly weighted respectively to each other
-				DiffuseColor = SpecularColor + DiffuseColor;
-
 				// Note : The legacy path uses a different formulation for composition diffuse and specular color. This result in lighter albedo.
 				//        If the above formulation causes issues for legacy projects, one could re-enable the code below:
 				//  DiffuseColor  = Weight * SubstrateEnvLight.DiffuseColor;
@@ -85,6 +81,10 @@ FLumenCardBasePassOutput LumenCardBasePass(FPixelMaterialInputs PixelMaterialInp
 			}
 			#undef CurrentBSDF
 		}
+
+		// Lumen card stores only diffuse albedo, so merge specular & diffuse color, 
+		// which are properly weighted respectively to each other
+		DiffuseColor = SpecularColor + DiffuseColor;
 	}
   #endif // SUBSTRATE_OPTIMIZED_UNLIT
 	

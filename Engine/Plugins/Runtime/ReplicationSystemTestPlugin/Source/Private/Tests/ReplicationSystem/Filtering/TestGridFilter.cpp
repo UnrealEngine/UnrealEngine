@@ -388,6 +388,43 @@ UE_NET_TEST_FIXTURE(FTestGridFilterFixture, TestWorldLocCullDistance)
 	Server->DestroyObject(ServerObjectTest);
 }
 
+UE_NET_TEST_FIXTURE(FTestGridFilterFixture, TestStartQueueRpcFlushNetDormancyStop)
+{
+	// Need to set the world location update function to be able to set world locations.
+	Server->GetReplicationBridge()->SetExternalWorldLocationUpdateFunctor([&](FNetRefHandle NetHandle, const UObject* Object, FVector& OutLocation, float& OutCullDistance)
+		{
+		});
+
+	FReplicationSystemTestClient* Client = CreateClient();
+
+	// Spawn object with WorldLocation's on server
+	const UNetObjectGridFilterConfig* DefaultGridConfig = GetDefault<UNetObjectGridFilterConfig>();
+	WorldInfoToBeAssigned.Add(FObjectWorldInfo{ .Loc = FVector::ZeroVector, .CullDistance = 1500.f });
+
+	UObjectReplicationBridge::FRootObjectReplicationParams Params;
+	Params.bNeedsWorldLocationUpdate = true;
+	Params.bIsDormant = false;
+	Params.bUseClassConfigDynamicFilter = false;
+	Params.bUseExplicitDynamicFilter = true;
+	Params.ExplicitDynamicFilterName = FName("NetObjectGridWorldLocFilter");
+
+	UReplicatedTestObject* ServerObject = Server->CreateObject(Params);
+
+	// Filter out to ensure ServrObject is not referenced by any connection
+	FNetObjectGroupHandle NotReplicatedGroupHandle = Server->GetReplicationSystem()->GetNotReplicatedNetObjectGroup();
+	Server->ReplicationSystem->AddToGroup(NotReplicatedGroupHandle, ServerObject->NetRefHandle);
+
+	Server->ReplicationBridge->NetFlushDormantObject(ServerObject->NetRefHandle);
+	Server->DestroyObject(ServerObject, EEndReplicationFlags::Destroy | EEndReplicationFlags::DestroyNetHandle | EEndReplicationFlags::Flush);
+
+	// Send update
+	Server->UpdateAndSend({Client});
+
+	// Send update. Object should be destroyed on server.
+	Server->UpdateAndSend({Client});
+}
+
+
 #if 0
 UE_NET_TEST_FIXTURE(FTestGridFilterFixture, TestFilterPerformance)
 {

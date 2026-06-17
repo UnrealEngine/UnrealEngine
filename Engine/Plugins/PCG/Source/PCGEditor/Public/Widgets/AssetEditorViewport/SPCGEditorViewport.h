@@ -9,11 +9,16 @@
 
 class FAdvancedPreviewScene;
 class FPCGEditorViewportClient;
+class SBox;
 
 class SPCGEditorViewport : public SAssetEditorViewport, public ICommonEditorViewportToolbarInfoProvider
 {
 public:
-	SLATE_BEGIN_ARGS(SPCGEditorViewport) {}
+	SLATE_BEGIN_ARGS(SPCGEditorViewport)
+			: _ModeTools(nullptr)
+		{}
+
+		SLATE_ARGUMENT(FEditorModeTools*, ModeTools)
 	SLATE_END_ARGS()
 
 	PCGEDITOR_API SPCGEditorViewport();
@@ -34,7 +39,10 @@ public:
 
 	/** Add UObject references for GC. */
 	PCGEDITOR_API void AddReferencedObjects(FReferenceCollector& Collector);
-
+	
+	/** Call when a new node is selected. The next ResetScene will restore the viewport type to default and SetupScene will auto-focus. */
+	PCGEDITOR_API void OnNewNodeInspected();
+	
 protected:
 	//~ Begin SEditorViewport Interface
 	PCGEDITOR_API virtual TSharedRef<FEditorViewportClient> MakeEditorViewportClient() override;
@@ -55,6 +63,8 @@ protected:
 protected:
 	TSharedPtr<FPCGEditorViewportClient> EditorViewportClient = nullptr;
 	TSharedPtr<FAdvancedPreviewScene> AdvancedPreviewScene = nullptr;
+	
+	FEditorModeTools* ModeTools = nullptr;
 
 	/** Objects used by the scene. Must be managed for GC. */
 	TArray<TObjectPtr<UObject>> ManagedResources;
@@ -62,6 +72,13 @@ protected:
 	/** Used when focusing the data viewport to the visualization. */
 	FBoxSphereBounds FocusBounds = FBoxSphereBounds(EForceInit::ForceInit);
 
-	/** Used when focusing the data viewport to the visualization for orthographic views. */
-	float FocusOrthoZoom = DEFAULT_ORTHOZOOM;
+	/** Used when focusing the data viewport to the visualization for orthographic views. If not set then FocusBounds is used to determin zoom. */
+	TOptional<float> FocusOrthoZoom;
+
+	/** Slot in the viewport toolbar populated by the active visualization with its ViewportToolbarWidget. */
+	TSharedPtr<SBox> DynamicToolbarSlot;
+
+private:
+	/** Set by OnNewNodeInspected(); consumed by ResetScene() to restore viewport type and trigger auto-focus. */
+	bool bPendingViewportReset = false;
 };

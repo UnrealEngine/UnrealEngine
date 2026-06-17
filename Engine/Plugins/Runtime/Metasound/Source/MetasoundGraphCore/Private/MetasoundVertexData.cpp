@@ -81,7 +81,7 @@ namespace Metasound
 
 		void FInputBinding::Set(FAnyDataReference&& InAnyDataReference)
 		{
-			check(IsCastable(Vertex.DataTypeName,InAnyDataReference.GetDataTypeName()));
+			check(IsCastable(InAnyDataReference.GetDataTypeName(),Vertex.DataTypeName));
 			Data.Emplace(MoveTemp(InAnyDataReference));
 			CheckAccessTypeCompatibility(Vertex, *Data);
 		}
@@ -128,7 +128,7 @@ namespace Metasound
 
 		void FInputBinding::Bind(FInputBinding& InBinding)
 		{
-			check(IsCastable(Vertex.DataTypeName, InBinding.GetVertex().DataTypeName));
+			check(IsCastable(InBinding.GetVertex().DataTypeName,Vertex.DataTypeName));
 
 			if (Data.IsSet()) 
 			{ 
@@ -166,7 +166,7 @@ namespace Metasound
 
 		void FOutputBinding::Set(FAnyDataReference&& InAnyDataReference)
 		{
-			check(IsCastable(Vertex.DataTypeName, InAnyDataReference.GetDataTypeName()));
+			check(IsCastable(InAnyDataReference.GetDataTypeName(),Vertex.DataTypeName));
 			Data.Emplace(MoveTemp(InAnyDataReference));
 			CheckAccessTypeCompatibility(Vertex, *Data);
 		}
@@ -251,13 +251,16 @@ namespace Metasound
 		{
 			if (BindingType* Binding = Find(InBindings, InVertexName))
 			{
-				if (IsCastable(Binding->GetVertex().DataTypeName,InDataReference.GetDataTypeName()))
+				if (IsCastable(
+					InDataReference.GetDataTypeName(),						// Incoming ref. (dynamic reference).
+					Binding->GetVertex().DataTypeName						// Type of this pin. (must be derived from this or equal).
+					))
 				{
 					Binding->Set(MoveTemp(InDataReference));
 				}
 				else
 				{
-					UE_LOG(LogMetaSound, Warning, TEXT("Failed bind vertex with name '%s'. Supplied data type (%s) does not match vertex data type (%s)"), *InVertexName.ToString(), *InDataReference.GetDataTypeName().ToString(), *Binding->GetVertex().DataTypeName.ToString());
+					UE_LOGF(LogMetaSound, Warning, "Failed bind vertex with name '%ls'. Supplied data type (%ls) does not match vertex data type (%ls)", *InVertexName.ToString(), *InDataReference.GetDataTypeName().ToString(), *Binding->GetVertex().DataTypeName.ToString());
 				}
 			}
 			else if (!bIsVertexInterfaceFrozen)
@@ -267,7 +270,7 @@ namespace Metasound
 			}
 			else
 			{
-				UE_LOG(LogMetaSound, Warning, TEXT("Failed find vertex with name '%s'. Failed to bind vertex data"), *InVertexName.ToString());
+				UE_LOGF(LogMetaSound, Warning, "Failed find vertex with name '%ls'. Failed to bind vertex data", *InVertexName.ToString());
 			}
 		}
 
@@ -292,7 +295,7 @@ namespace Metasound
 					}
 					else
 					{
-						UE_LOG(LogMetaSound, Warning, TEXT("Failed bind vertex with name '%s'. Supplied data type (%s) does not match vertex data type (%s)"), *OtherVertexName.ToString(), *OtherDataTypeName.ToString(), *ThisBinding->GetVertex().DataTypeName.ToString());
+						UE_LOGF(LogMetaSound, Warning, "Failed bind vertex with name '%ls'. Supplied data type (%ls) does not match vertex data type (%ls)", *OtherVertexName.ToString(), *OtherDataTypeName.ToString(), *ThisBinding->GetVertex().DataTypeName.ToString());
 					}
 				}
 				else if (!bIsVertexInterfaceFrozen)
@@ -301,7 +304,7 @@ namespace Metasound
 				}
 				else
 				{
-					UE_LOG(LogMetaSound, Warning, TEXT("Failed find vertex with name '%s'. Failed to bind vertex data"), *OtherVertexName.ToString());
+					UE_LOGF(LogMetaSound, Warning, "Failed find vertex with name '%ls'. Failed to bind vertex data", *OtherVertexName.ToString());
 				}
 			}
 		}
@@ -418,7 +421,7 @@ namespace Metasound
 			// we need to check that the array size matches the number of sub interfaces.  
 			if ((InExpectedNumSubInterfaceInstances != INDEX_NONE) && (InSubInterfaceLayout.Instances.Num() != InExpectedNumSubInterfaceInstances))
 			{
-				UE_LOG(LogMetaSound, Verbose, TEXT("Number of instances of sub interface '%s' is %d, expected %d. This may result in unbound vertex data."), *InSubInterfaceLayout.SubInterfaceName.ToString(), InSubInterfaceLayout.Instances.Num(), InExpectedNumSubInterfaceInstances);
+				UE_LOGF(LogMetaSound, Verbose, "Number of instances of sub interface '%ls' is %d, expected %d. This may result in unbound vertex data.", *InSubInterfaceLayout.SubInterfaceName.ToString(), InSubInterfaceLayout.Instances.Num(), InExpectedNumSubInterfaceInstances);
 			}
 
 			if (InSubInterfaceLayout.Instances.Num() > 0)
@@ -450,7 +453,7 @@ namespace Metasound
 				}
 				else
 				{
-					UE_LOG(LogMetaSound, Warning, TEXT("Failed to find vertex with name '%s' in sub interface with name '%s'."), *InVertexName.ToString(), *InSubInterfaceLayout.SubInterfaceName.ToString());
+					UE_LOGF(LogMetaSound, Warning, "Failed to find vertex with name '%ls' in sub interface with name '%ls'.", *InVertexName.ToString(), *InSubInterfaceLayout.SubInterfaceName.ToString());
 				}
 			}
 		}
@@ -560,7 +563,7 @@ namespace Metasound
 	{
 		if (IsVertexInterfaceFrozen())
 		{
-			UE_LOG(LogMetaSound, Warning, TEXT("Cannot add vertex with name '%s'. Vertex interface is frozen"), *InVertex.VertexName.ToString());
+			UE_LOGF(LogMetaSound, Warning, "Cannot add vertex with name '%ls'. Vertex interface is frozen", *InVertex.VertexName.ToString());
 		}
 		else
 		{
@@ -572,7 +575,7 @@ namespace Metasound
 	{
 		if (IsVertexInterfaceFrozen())
 		{
-			UE_LOG(LogMetaSound, Warning, TEXT("Cannot remove vertex with name '%s'. Vertex interface is frozen"), *InVertexName.ToString());
+			UE_LOGF(LogMetaSound, Warning, "Cannot remove vertex with name '%ls'. Vertex interface is frozen", *InVertexName.ToString());
 		}
 		else
 		{
@@ -588,7 +591,7 @@ namespace Metasound
 		}
 		else
 		{
-			UE_LOG(LogMetaSound, Warning, TEXT("Cannot set default literal. Failed to find input vertex with name '%s'."), *InVertexName.ToString());
+			UE_LOGF(LogMetaSound, Warning, "Cannot set default literal. Failed to find input vertex with name '%ls'.", *InVertexName.ToString());
 		}
 	}
 
@@ -628,7 +631,7 @@ namespace Metasound
 		}
 		else if (IsVertexInterfaceFrozen())
 		{
-			UE_LOG(LogMetaSound, Warning, TEXT("Failed to find input vertex with name '%s'."), *InVertexName.ToString());
+			UE_LOGF(LogMetaSound, Warning, "Failed to find input vertex with name '%ls'.", *InVertexName.ToString());
 		}
 		else
 		{
@@ -649,7 +652,7 @@ namespace Metasound
 		}
 		else
 		{
-			UE_LOG(LogMetaSound, Warning, TEXT("Failed to find sub interface with name '%s'."), *InSubInterfaceName.ToString());
+			UE_LOGF(LogMetaSound, Warning, "Failed to find sub interface with name '%ls'.", *InSubInterfaceName.ToString());
 		}
 	}
 
@@ -664,7 +667,7 @@ namespace Metasound
 		}
 		else
 		{
-			UE_LOG(LogMetaSound, Warning, TEXT("Failed to find sub interface with name '%s'."), *InSubInterfaceName.ToString());
+			UE_LOGF(LogMetaSound, Warning, "Failed to find sub interface with name '%ls'.", *InSubInterfaceName.ToString());
 		}
 	}
 
@@ -800,7 +803,7 @@ namespace Metasound
 	{
 		if (IsVertexInterfaceFrozen())
 		{
-			UE_LOG(LogMetaSound, Warning, TEXT("Cannot add vertex with name '%s'. Vertex interface is frozen"), *InVertex.VertexName.ToString());
+			UE_LOGF(LogMetaSound, Warning, "Cannot add vertex with name '%ls'. Vertex interface is frozen", *InVertex.VertexName.ToString());
 		}
 		else
 		{
@@ -812,7 +815,7 @@ namespace Metasound
 	{
 		if (IsVertexInterfaceFrozen())
 		{
-			UE_LOG(LogMetaSound, Warning, TEXT("Cannot remove vertex with name '%s'. Vertex interface is frozen"), *InVertexName.ToString());
+			UE_LOGF(LogMetaSound, Warning, "Cannot remove vertex with name '%ls'. Vertex interface is frozen", *InVertexName.ToString());
 		}
 		else
 		{
@@ -862,7 +865,7 @@ namespace Metasound
 		}
 		else
 		{
-			UE_LOG(LogMetaSound, Warning, TEXT("Failed to find output vertex with name '%s'."), *InVertexName.ToString());
+			UE_LOGF(LogMetaSound, Warning, "Failed to find output vertex with name '%ls'.", *InVertexName.ToString());
 		}
 	}
 
@@ -876,7 +879,7 @@ namespace Metasound
 		}
 		else
 		{
-			UE_LOG(LogMetaSound, Warning, TEXT("Failed to find sub interface with name '%s'."), *InSubInterfaceName.ToString());
+			UE_LOGF(LogMetaSound, Warning, "Failed to find sub interface with name '%ls'.", *InSubInterfaceName.ToString());
 		}
 	}
 
@@ -890,7 +893,7 @@ namespace Metasound
 		}
 		else
 		{
-			UE_LOG(LogMetaSound, Warning, TEXT("Failed to find sub interface with name '%s'."), *InSubInterfaceName.ToString());
+			UE_LOGF(LogMetaSound, Warning, "Failed to find sub interface with name '%ls'.", *InSubInterfaceName.ToString());
 		}
 	}
 

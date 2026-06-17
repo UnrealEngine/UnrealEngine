@@ -2,6 +2,7 @@
 
 using UnrealBuildTool;
 
+[SupportedTargetTypes(TargetType.Editor, TargetType.Program)]
 public class TurnkeySupport : ModuleRules
 {
 	public TurnkeySupport(ReadOnlyTargetRules Target) : base(Target)

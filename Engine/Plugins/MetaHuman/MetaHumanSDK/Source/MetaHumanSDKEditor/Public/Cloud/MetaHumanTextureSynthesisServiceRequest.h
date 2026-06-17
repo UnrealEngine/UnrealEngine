@@ -2,6 +2,7 @@
 #pragma once
 
 #include "Cloud/MetaHumanServiceRequest.h"
+#include "Containers/StaticArray.h"
 #include "Templates/PimplPtr.h"
 #include "MetaHumanTypes.h"
 

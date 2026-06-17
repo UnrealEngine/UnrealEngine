@@ -49,11 +49,11 @@ namespace UsdToUnreal::NaniteAssemblyUtils
 
 	void FMeshEntry::Print() const
 	{
-		UE_LOG(LogUsd, Log, TEXT("// -----------------------------------------------------------------------------------"));
-		UE_LOG(LogUsd, Log, TEXT("// FMeshEntry "));
-		UE_LOG(LogUsd, Log, TEXT("// .. catg: %d"), Category);
-		UE_LOG(LogUsd, Log, TEXT("// .. path: %s"), *PrimPath.GetString());
-		UE_LOG(LogUsd, Log, TEXT("// ..  uid: %s"), *NodeUid);
+		UE_LOGF(LogUsd, Log, "// -----------------------------------------------------------------------------------");
+		UE_LOGF(LogUsd, Log, "// FMeshEntry ");
+		UE_LOGF(LogUsd, Log, "// .. catg: %d", EnumToUnderlyingType(Category));
+		UE_LOGF(LogUsd, Log, "// .. path: %ls", *PrimPath.GetString());
+		UE_LOGF(LogUsd, Log, "// ..  uid: %ls", *NodeUid);
 		for (int32 Index = 0; Index < TransformStack.Num(); ++Index)
 		{
 			const FTransform& Xf = TransformStack[Index];
@@ -61,13 +61,13 @@ namespace UsdToUnreal::NaniteAssemblyUtils
 			const FRotator R = Xf.GetRotation().Rotator();
 			const FVector  S = Xf.GetScale3D();
 
-			UE_LOG(LogUsd, Log, TEXT("// ..   xf: [%d]  T: %s  R: %s S: %s"), Index, *T.ToString(), *R.ToString(), *S.ToString());
+			UE_LOGF(LogUsd, Log, "// ..   xf: [%d]  T: %ls  R: %ls S: %ls", Index, *T.ToString(), *R.ToString(), *S.ToString());
 		}
 		for (int32 Index = 0; Index < PrototypeStack.Num(); ++Index)
 		{
 			const FPrimPrototypeEntry& Proto = PrototypeStack[Index];
-			UE_LOG(LogUsd, Log, TEXT("// ..   pi: [%d] %s"), Index, *Proto.PointInstancerPrimPath.GetString());
-			UE_LOG(LogUsd, Log, TEXT("//           `-> %s"), *Proto.PrototypePrimPath.GetString());
+			UE_LOGF(LogUsd, Log, "// ..   pi: [%d] %ls", Index, *Proto.PointInstancerPrimPath.GetString());
+			UE_LOGF(LogUsd, Log, "//           `-> %ls", *Proto.PrototypePrimPath.GetString());
 		}
 	}
 
@@ -596,7 +596,7 @@ namespace UsdToUnreal::NaniteAssemblyUtils
 				else
 				{
 					USD_LOG_WARNING(
-						TEXT("Prim '%s' with schema '%s' has empty primvar '%s' which does not match the number of instances (%d).")
+						TEXT("Prim '%s' with schema '%s' has empty primvar '%s' which does not match the number of instances (%zu).")
 						, *UsdToUnreal::ConvertPath(Prim.GetPath())
 						, *UsdToUnreal::ConvertToken(UnrealIdentifiers::NaniteAssemblySkelBindingAPI)
 						, *UsdToUnreal::ConvertToken(UnrealIdentifiers::PrimvarsUnrealNaniteAssemblyBindJoints)
@@ -642,7 +642,7 @@ namespace UsdToUnreal::NaniteAssemblyUtils
 					{
 						USD_LOG_WARNING(
 							TEXT("Element size (%d) for Nanite assembly pointinstancer primvar '%s.%s' is invalid for the "
-							     "number of bindings (%d) compared to the number of point instances (%d)")
+							     "number of bindings (%d) compared to the number of point instances (%zu)")
 							, ElementSize
 							, *UsdToUnreal::ConvertPath(Prim.GetPath())
 							, *UsdToUnreal::ConvertToken(UnrealIdentifiers::PrimvarsUnrealNaniteAssemblyBindJoints)
@@ -952,9 +952,8 @@ namespace UsdToUnreal::NaniteAssemblyUtils
 				if (!ApplyMaskToArray(Mask, &ProtoIndicesArr))
 				{
 					USD_LOG_WARNING(
-						TEXT("Failed to apply mask data (invisibleIds, inactiveIds) to attribute protoIndices for Nanite assembly pointinstancer '%s'.")
+						TEXT("Failed to apply mask data (invisibleIds, inactiveIds) to attribute 'protoIndices' for Nanite assembly pointinstancer '%s'.")
 						, *UsdToUnreal::ConvertPath(PointInstancerPrim.GetPrimPath())
-						, *UsdToUnreal::ConvertToken(UnrealIdentifiers::PrimvarsUnrealNaniteAssemblyBindJoints)
 					);
 					return false;
 				}
@@ -1084,9 +1083,9 @@ namespace UsdToUnreal::NaniteAssemblyUtils
 		}
 		else if (ProtoIndices.Num() != Transforms.Num())
 		{
-			UE_LOG(LogUsd, Warning
-				, TEXT("Invalid Nanite assembly pointinstancer '%s' with different transforms and "
-					   "prototype indices array lengths (%d vs %d)")
+			UE_LOGF(LogUsd, Warning
+				, "Invalid Nanite assembly pointinstancer '%ls' with different transforms and "
+					   "prototype indices array lengths (%d vs %d)"
 				, *PointInstancerPrim.GetPrimPath().GetString()
 				, ProtoIndices.Num()
 				, Transforms.Num()
@@ -1123,8 +1122,8 @@ namespace UsdToUnreal::NaniteAssemblyUtils
 			// all points invalid so exit
 			if (NumInvalidPrototypeIndices == ProtoIndices.Num())
 			{
-				UE_LOG(LogUsd, Warning
-					, TEXT("Ignoring Nanite assembly pointinstancer '%s' - all (%d) instance points referred to non-existant prototype paths.")
+				UE_LOGF(LogUsd, Warning
+					, "Ignoring Nanite assembly pointinstancer '%ls' - all (%d) instance points referred to non-existant prototype paths."
 					, *PointInstancerPrim.GetPrimPath().GetString()
 					, NumInvalidPrototypeIndices
 				);
@@ -1133,8 +1132,8 @@ namespace UsdToUnreal::NaniteAssemblyUtils
 			// some points invalid so keep going
 			else
 			{
-				UE_LOG(LogUsd, Warning
-					, TEXT("(%d) point(s) in Nanite assembly pointinstancer '%s' refer to one or more invalid prototypes - some instances will be missing.")
+				UE_LOGF(LogUsd, Warning
+					, "(%d) point(s) in Nanite assembly pointinstancer '%ls' refer to one or more invalid prototypes - some instances will be missing."
 					, NumInvalidPrototypeIndices
 					, *PointInstancerPrim.GetPrimPath().GetString()
 				);

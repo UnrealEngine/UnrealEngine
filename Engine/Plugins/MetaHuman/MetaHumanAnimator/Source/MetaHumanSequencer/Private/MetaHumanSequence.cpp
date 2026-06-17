@@ -116,7 +116,7 @@ void UMetaHumanSceneSequence::SetTickRate(UFootageCaptureData* InFootageCaptureD
 
 	FFrameRate TickRate = FFrameRate(24000, 1);
 
-	if (InFootageCaptureData != nullptr && InFootageCaptureData->IsInitialized(UCaptureData::EInitializedCheck::ImageSequencesOnly))
+	if (InFootageCaptureData != nullptr && InFootageCaptureData->IsInitialized(ECaptureDataInitializedCheck::ImageSequencesOnly))
 	{
 		FFrameRate FrameRate = InFootageCaptureData->ImageSequences[0]->FrameRateOverride;
 

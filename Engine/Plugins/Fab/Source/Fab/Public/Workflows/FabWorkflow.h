@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Async/Async.h"
 #include "FabWorkflow.generated.h"
 
 #define UE_API FAB_API
@@ -39,7 +40,7 @@ struct FFabAssetMetadata
 	bool IsQuixel = false;
 };
 
-class IFabWorkflow
+class IFabWorkflow : public TSharedFromThis<IFabWorkflow>
 {
 public:
 	DECLARE_DELEGATE(FOnFabWorkflowComplete);
@@ -78,8 +79,19 @@ protected:
 	virtual void OnContentDownloadProgress(const FFabDownloadRequest* Request, const FFabDownloadStats& DownloadStats) = 0;
 	virtual void OnContentDownloadComplete(const FFabDownloadRequest* Request, const FFabDownloadStats& DownloadStats) = 0;
 
-	virtual void CompleteWorkflow() { OnFabWorkflowComplete().ExecuteIfBound(); }
-	virtual void CancelWorkflow() { OnFabWorkflowCancel().ExecuteIfBound(); }
+	// Deferred via AsyncTask so the current call stack unwinds before the
+	// delegate fires, which may release the last shared reference to this
+	// workflow. Captures a shared pointer to prevent premature destruction.
+	virtual void CompleteWorkflow()
+	{
+		TSharedRef<IFabWorkflow> Self = AsShared();
+		AsyncTask(ENamedThreads::GameThread, [Self]() { Self->OnFabWorkflowComplete().ExecuteIfBound(); });
+	}
+	virtual void CancelWorkflow()
+	{
+		TSharedRef<IFabWorkflow> Self = AsShared();
+		AsyncTask(ENamedThreads::GameThread, [Self]() { Self->OnFabWorkflowCancel().ExecuteIfBound(); });
+	}
 
 	UE_API virtual void CreateDownloadNotification();
 	UE_API virtual void SetDownloadNotificationProgress(const float Progress) const;

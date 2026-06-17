@@ -20,9 +20,4 @@ public:
 	{
 		return FModuleManager::Get().IsModuleLoaded(C4DTRANSLATOR_MODULE_NAME);
 	}
-
-	/**
-	 * @returns true if environment variable DATASMITHC4D_DEBUG is set
-	 */
-	virtual bool InDebugMode() const = 0;
 };

@@ -13,9 +13,11 @@
 #include "Channels/MovieSceneChannelProxy.h"
 #include "Components/SceneComponent.h"
 #include "Components/SkeletalMeshComponent.h"
-#include "SequenceRecorderUtils.h"
 #include "Animation/AnimData/IAnimationDataModel.h"
 #include "Evaluation/MovieSceneEvaluationState.h"
+#include "TakeTrackRecordersUtils.h"
+#include "ActorSequenceInformation.h"
+#include "TakesUtils.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieScene3DTransformTrackRecorder)
 
@@ -59,7 +61,22 @@ void UMovieScene3DTransformTrackRecorder::CreateTrackImpl()
 	}
 	else
 	{
-		MovieSceneTrack->RemoveAllAnimationData();
+		// If the existing track is not empty, allow it to evaluate during the recording, and we will remove it at the end.
+		if (TakesUtils::DoesTrackHaveAnyKeys(*MovieSceneTrack))
+		{
+			// Track the existing section to remove in finalize.
+			// We cannot use the new section to drive the right attachment as it is set to not active so it is does not get evaluated in sequencer while recording.
+			// Therefore if we have an attachment, we need to keep any existing data around, and then remove it once we have finished recording to allow
+			// the recorded section to then take control.
+			for (UMovieSceneSection* Section : MovieSceneTrack->GetAllSections())
+			{
+				SectionsToRemoveOnFinalize.Add(Section);
+			}
+		}
+		else
+		{
+			MovieSceneTrack->RemoveAllAnimationData();
+		}
 	}
 
 	if (MovieSceneTrack.IsValid())
@@ -81,8 +98,8 @@ void UMovieScene3DTransformTrackRecorder::CreateTrackImpl()
 		FTransformFileHeader Header(TickResolution, SerializedType, ObjectGuid);
 		if (!TransformSerializer.OpenForWrite(FileName, Header, Error))
 		{
-			//UE_LOG(LogFrameTransport, Error, TEXT("Cannot open frame debugger cache %s. Failed to create archive."), *InFilename);
-			UE_LOG(TransformSerialization, Warning, TEXT("Error Opening Transform Sequencer File: Object '%s' Error '%s'"), *(Name), *(Error.ToString()));
+			//UE_LOGF(LogFrameTransport, Error, "Cannot open frame debugger cache %ls. Failed to create archive.", *InFilename);
+			UE_LOGF(TransformSerialization, Warning, "Error Opening Transform Sequencer File: Object '%ls' Error '%ls'", *(Name), *(Error.ToString()));
 		}
 	}
 }
@@ -105,7 +122,19 @@ void UMovieScene3DTransformTrackRecorder::FinalizeTrackImpl()
  		return;
  	}
  
- 	FScopedSlowTask SlowTask(4.0f, NSLOCTEXT("TakeRecorder", "ProcessingTransforms", "Processing Transforms"));
+ 	FScopedSlowTask SlowTask(5.0f, NSLOCTEXT("TakeRecorder", "ProcessingTransforms", "Processing Transforms"));
+
+	// Remove any sections we want to remove on finalize
+	for (const TWeakObjectPtr<UMovieSceneSection>& WeakSection : SectionsToRemoveOnFinalize)
+	{
+		if (TStrongObjectPtr<UMovieSceneSection> StrongSection = WeakSection.Pin())
+		{
+			MovieSceneTrack->RemoveSection(*StrongSection.Get());
+		}
+	}
+	SectionsToRemoveOnFinalize.Reset();
+
+	SlowTask.EnterProgressFrame();
  
  	check (	BufferedTransforms.Times.Num() == BufferedTransforms.LocationX.Num());	
  	check (	BufferedTransforms.Times.Num() == BufferedTransforms.LocationY.Num());
@@ -125,7 +154,7 @@ void UMovieScene3DTransformTrackRecorder::FinalizeTrackImpl()
 	AActor* ActorToRecord = Cast<AActor>(ObjectToRecord.Get());
 	if (ActorToRecord)
 	{
-		AActor* AttachedToActor = SequenceRecorderUtils::GetAttachment(ActorToRecord, SocketName, ComponentName);
+		AActor* AttachedToActor = UE::TakeTrackRecordersUtils::Private::GetAttachment(ActorToRecord, SocketName, ComponentName);
 		//If attached to an actor that has an initial root transform(skeletal mesh) that we negated out when moving over the anim keys to the transform
 		//track we need to reapply that inverse here. But if it's attached to a socket we don't since we are in not in actor space but sill in component space.
 		if (AttachedToActor  && SocketName == NAME_None)
@@ -420,6 +449,21 @@ bool UMovieScene3DTransformTrackRecorder::ResolveTransformToRecord(FTransform& O
  
  		USceneComponent* RootComponent = Actor->GetRootComponent();
  		USceneComponent* AttachParent = RootComponent ? RootComponent->GetAttachParent() : nullptr;
+
+		// if the attach parent has changed, recache its sequence information
+		if (AttachParent != ActiveAttachParent)
+		{
+			if (AttachParent != nullptr && OwningTakeRecorderSource != nullptr)
+			{
+				ActiveAttachParent = AttachParent;
+				AttachParentSequenceInformation = MakeShared<UE::TakesCore::FActorSequenceInformation>(OwningTakeRecorderSource->GetRootLevelSequence(), AttachParent->GetOwner());
+			}
+			else
+			{
+				ActiveAttachParent = nullptr;
+				AttachParentSequenceInformation.Reset();
+			}
+		}
  
 		// Only track if this attachment turns true so that we can compensate on Finalize
 		if (!bWasAttached)
@@ -429,14 +473,28 @@ bool UMovieScene3DTransformTrackRecorder::ResolveTransformToRecord(FTransform& O
 
 		if (AttachParent && OwningTakeRecorderSource)
  		{
- 			// We capture world space transforms for actors if they're attached, but we're not recording the attachment parent
-			bCaptureWorldSpaceTransform = !OwningTakeRecorderSource->IsOtherActorBeingRecorded(AttachParent->GetOwner());
+			const bool bIsAttachParentControlledBySequence = AttachParentSequenceInformation.IsValid()
+				? AttachParentSequenceInformation->IsControlledBySequence()
+				: false;
+			const bool bIsAttachParentBeingRecorded = OwningTakeRecorderSource->IsOtherActorBeingRecorded(AttachParent->GetOwner());
 
-			// Except when recording to possessable because the possessable will still be attached to the parent
+ 			// We capture world space transforms for actors if they're attached, but we're not recording the attachment parent or the parent being controlled by a sequence.
 			FTrackRecorderSettings TrackRecorderSettings = OwningTakeRecorderSource->GetTrackRecorderSettings();
-			if (TrackRecorderSettings.bRecordToPossessable)
+			ETakeRecorderAttachRecordBehaviour AttachRecordBehaviour = TrackRecorderSettings.AttachRecordBehaviour;
+
+			switch (AttachRecordBehaviour)
 			{
-				bCaptureWorldSpaceTransform = false;
+				case ETakeRecorderAttachRecordBehaviour::None:
+				{
+					bCaptureWorldSpaceTransform = bIsAttachParentBeingRecorded || bIsAttachParentControlledBySequence
+						? !TrackRecorderSettings.bRecordToPossessable
+						: true;
+				} break;
+				case ETakeRecorderAttachRecordBehaviour::Attachments:
+				{
+					bCaptureWorldSpaceTransform = !bIsAttachParentBeingRecorded && !bIsAttachParentControlledBySequence;
+				} break;
+				default: bCaptureWorldSpaceTransform = false; break;
 			}
  		}
 
@@ -475,6 +533,9 @@ bool UMovieScene3DTransformTrackRecorder::ResolveTransformToRecord(FTransform& O
 //  Move root from animation from animation sequence to transform track IF we are removing root animation (which doesn't happen with dynamic spawned skelmeshes)
 void UMovieScene3DTransformTrackRecorder::PostProcessAnimationData(UMovieSceneAnimationTrackRecorder* AnimTrackRecorder)
 {
+	// Post processing of animation data is only done at editor time.
+	// Runtime recording will handle this separately as it cannot use the FBufferedTransformKeys.
+#if WITH_EDITOR
 	ensure(AnimTrackRecorder);
 
 	if (!MovieSceneSection.IsValid() || !AnimTrackRecorder)
@@ -518,6 +579,7 @@ void UMovieScene3DTransformTrackRecorder::PostProcessAnimationData(UMovieSceneAn
 				USkeleton* AnimSkeleton = AnimSequence->GetSkeleton();
 
 				TArray<FName> TrackNames;
+				// Need to revisit this when implementing the runtime implementation.
 				AnimSequence->GetDataModelInterface()->GetBoneTrackNames(TrackNames);
 
 				FName RootBoneName = NAME_None;
@@ -542,7 +604,7 @@ void UMovieScene3DTransformTrackRecorder::PostProcessAnimationData(UMovieSceneAn
 				if (RootBoneName == NAME_None)
 				{
 					FString ObjectToRecordName = ObjectToRecord.IsValid() ? ObjectToRecord->GetName() : TEXT("Unnamed_Actor");
-					UE_LOG(LogTakesCore, Log, TEXT("No Root Found for (%s)"), *ObjectToRecordName);
+					UE_LOGF(LogTakesCore, Log, "No Root Found for (%ls)", *ObjectToRecordName);
 					return;
 				}
 
@@ -550,6 +612,8 @@ void UMovieScene3DTransformTrackRecorder::PostProcessAnimationData(UMovieSceneAn
 				const FFrameNumber StartTime = MovieSceneSection->GetInclusiveStartFrame();
 
 				FTransform InvComponentTransform = AnimTrackRecorder->GetComponentTransform().Inverse();
+
+				// Need to revisit this when implementing the runtime implementation.
 				for (int32 KeyIndex = 0; KeyIndex < AnimSequence->GetDataModelInterface()->GetNumberOfKeys(); KeyIndex++)
 				{
 					const FTransform Transform = AnimSequence->GetDataModelInterface()->GetBoneTrackTransform(RootBoneName, FFrameNumber(KeyIndex));
@@ -570,10 +634,11 @@ void UMovieScene3DTransformTrackRecorder::PostProcessAnimationData(UMovieSceneAn
 		}
 		else
 		{
-			//The current BufferedTransforms need to layer on top of the animation keys
+			// The current BufferedTransforms need to layer on top of the animation keys
 			BufferedTransforms = AnimationKeys.Collapse(BufferedTransforms);
 		}
 	}
+#endif // WITH_EDITOR
 }
 
 bool UMovieScene3DTransformTrackRecorder::LoadRecordedFile(const FString& FileName, UMovieScene *InMovieScene, TMap<FGuid, AActor*>& ActorGuidToActorMap,  TFunction<void()> InCompletionCallback)

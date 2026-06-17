@@ -10,7 +10,7 @@ namespace UnrealBuildTool.Rules
 		{
 			ShortName = "MuT";
 
-			DefaultBuildSettings = BuildSettingsVersion.V2;
+			DefaultBuildSettings = BuildSettingsVersion.Latest;
 			IWYUSupport = IWYUSupport.KeepAsIsForNow;
 
 			PublicDependencyModuleNames.AddRange(

@@ -98,11 +98,6 @@ namespace UnrealBuildTool.Rules
 					PublicDependencyModuleNames.Add("Vulkan");
 				}
 			}
-
-			if (Target.Platform == UnrealTargetPlatform.Android)
-			{
-				PrivateDependencyModuleNames.Add("OculusOpenXRLoader");
-			}
 		}
 	}
 }

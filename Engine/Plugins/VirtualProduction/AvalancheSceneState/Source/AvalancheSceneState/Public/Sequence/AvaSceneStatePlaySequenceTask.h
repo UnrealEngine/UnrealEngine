@@ -49,7 +49,7 @@ struct FAvaSceneStatePlaySequenceTaskInstance : public FSceneStateTaskInstance
 	FDelegateHandle OnSequenceFinishedHandle;
 };
 
-USTRUCT(DisplayName="Play Sequence", Category="Motion Design", meta=(ToolTip="Plays a Motion Design Sequence"))
+USTRUCT(DisplayName="Play Sequence", Category="Motion Design", meta=(MotionDesignTask, RequiresContextWorld, ToolTip="Plays a Motion Design Sequence"))
 struct FAvaSceneStatePlaySequenceTask : public FSceneStateTask
 {
 	GENERATED_BODY()

@@ -4,6 +4,7 @@
 #include "EvaluationVM/EvaluationTask.h"
 #include "Animation/AnimSubsystemInstance.h"
 #include "Animation/AnimInstance.h"
+#include "MovieSceneAnimMixerNotifyTypes.h"
 
 #include "AnimSubsystem_SequencerMixer.generated.h"
 
@@ -22,7 +23,12 @@ struct FAnimSubsystem_SequencerMixer : public FAnimSubsystemInstance
 
 	void ResetEvalTasks();
 
+	void StagePendingNotifyBatches(FName TargetName, TArray<FSequencerMixerPendingNotifyBatch>&& InBatches);
+
+	TArray<FSequencerMixerPendingNotifyBatch> ConsumePendingNotifyBatches(FName TargetName);
+
 private:
 	TMap<FName, TSharedPtr<FAnimNextEvaluationTask>> TargetToTaskMap;
-	
+	TMap<FName, TArray<FSequencerMixerPendingNotifyBatch>> TargetToPendingNotifiesMap;
+
 };

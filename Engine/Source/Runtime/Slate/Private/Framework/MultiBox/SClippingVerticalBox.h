@@ -14,6 +14,12 @@ class FPaintArgs;
 class FSlateWindowElementList;
 class SComboButton;
 
+template <>
+struct TWidgetTypeTraits<class SClippingVerticalBox>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /** Specialized control for handling the clipping of toolbars and menubars */
 class SClippingVerticalBox : public SVerticalBox
 {

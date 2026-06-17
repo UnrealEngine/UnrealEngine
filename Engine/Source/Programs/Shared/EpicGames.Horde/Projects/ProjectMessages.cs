@@ -102,17 +102,17 @@ namespace EpicGames.Horde.Projects
 		/// <summary>
 		/// Patterns for stream names to include
 		/// </summary>
-		public List<string> IncludePatterns { get; init; } = new List<string>();
+		public List<string> IncludePatterns { get; init; } = [];
 
 		/// <summary>
 		/// Patterns for stream names to exclude
 		/// </summary>
-		public List<string> ExcludePatterns { get; init; } = new List<string>();
+		public List<string> ExcludePatterns { get; init; } = [];
 
 		/// <summary>
 		/// Streams to include in this category
 		/// </summary>
-		public List<string> Streams { get; init; } = new List<string>();
+		public List<string> Streams { get; init; } = [];
 
 		/// <summary>
 		/// Constructor

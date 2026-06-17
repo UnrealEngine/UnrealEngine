@@ -11,52 +11,54 @@ namespace StorageServer
 {
 	FCacheStorageMmap::FCacheStorageMmap(const TCHAR* FileNamePrefix, const uint64 FileSizeTmp)
 	{
-		if (!ensure(FPlatformProperties::SupportsMemoryMappedFiles()))
+		if constexpr (!FPlatformProperties::SupportsMemoryMappedFiles())
 		{
-			return;
+			ensure(FPlatformProperties::SupportsMemoryMappedFiles());
 		}
-
-		const TArray<TTuple<FString, uint64>> BackingFileNames = GetBackingFileNames(FileNamePrefix, FileSizeTmp);
-
-		BackingFiles.SetNum(BackingFileNames.Num());
-		TotalSize = 0;
-
-		IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
-
-		for (int32 i = 0; i < BackingFiles.Num(); ++i)
+		else
 		{
-			const FString& FileName = BackingFileNames[i].Key;
-			const uint64 DesiredFileSize = BackingFileNames[i].Value;
-			FBackingFile& BackingFile = BackingFiles[i];
+			const TArray<TTuple<FString, uint64>> BackingFileNames = GetBackingFileNames(FileNamePrefix, FileSizeTmp);
 
-			IFileHandle* PlainFileHandle = PlatformFile.OpenWrite(*FileName, true, true);
-			if (!ensureAlwaysMsgf(PlainFileHandle, TEXT("FCacheStorageMmap failed to open cache storage file '%s'"), *FileName))
+			BackingFiles.SetNum(BackingFileNames.Num());
+			TotalSize = 0;
+
+			IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
+
+			for (int32 i = 0; i < BackingFiles.Num(); ++i)
 			{
-				return;
+				const FString& FileName = BackingFileNames[i].Key;
+				const uint64 DesiredFileSize = BackingFileNames[i].Value;
+				FBackingFile& BackingFile = BackingFiles[i];
+
+				IFileHandle* PlainFileHandle = PlatformFile.OpenWrite(*FileName, true, true);
+				if (!ensureAlwaysMsgf(PlainFileHandle, TEXT("FCacheStorageMmap failed to open cache storage file '%s'"), *FileName))
+				{
+					return;
+				}
+
+				if (PlainFileHandle->Size() != DesiredFileSize)
+				{
+					// TODO add truncate to IMappedFileHandle?
+					PlainFileHandle->Truncate(DesiredFileSize);
+					bNewlyCreatedStorage = true;
+				}
+
+				const uint64 ActualFileSize = PlainFileHandle->Size();
+				delete PlainFileHandle;
+
+				FOpenMappedResult Result = PlatformFile.OpenMappedEx(*FileName, IPlatformFile::EOpenReadFlags::AllowWrite);
+				if (!ensureAlwaysMsgf(!Result.HasError(), TEXT("FCacheStorageMmap OpenMappedEx failed to open '%s' due to '%s'"), *FileName, *Result.GetError().GetMessage()))
+				{
+					return;
+				}
+
+				BackingFile.FileHandle = Result.StealValue();
+				BackingFile.FileRegion = TUniquePtr<IMappedFileRegion>(BackingFile.FileHandle->MapRegion(0, ActualFileSize, EMappedFileFlags::EFileWritable));
+				BackingFile.MapPtr = (uint8*)BackingFile.FileRegion->GetMappedPtr(); // TODO add rw ptr to IMappedFileRegion
+				BackingFile.MapSize = BackingFile.FileRegion->GetMappedSize();
+
+				TotalSize += BackingFile.MapSize;
 			}
-
-			if (PlainFileHandle->Size() != DesiredFileSize)
-			{
-				// TODO add truncate to IMappedFileHandle?
-				PlainFileHandle->Truncate(DesiredFileSize);
-				bNewlyCreatedStorage = true;
-			}
-
-			const uint64 ActualFileSize = PlainFileHandle->Size();
-			delete PlainFileHandle;
-
-			FOpenMappedResult Result = PlatformFile.OpenMappedEx(*FileName, IPlatformFile::EOpenReadFlags::AllowWrite);
-			if (!ensureAlwaysMsgf(!Result.HasError(), TEXT("FCacheStorageMmap OpenMappedEx failed to open '%s' due to '%s'"), *FileName, *Result.GetError().GetMessage()))
-			{
-				return;
-			}
-
-			BackingFile.FileHandle = Result.StealValue();
-			BackingFile.FileRegion = TUniquePtr<IMappedFileRegion>(BackingFile.FileHandle->MapRegion(0, ActualFileSize, EMappedFileFlags::EFileWritable));
-			BackingFile.MapPtr = (uint8*)BackingFile.FileRegion->GetMappedPtr(); // TODO add rw ptr to IMappedFileRegion
-			BackingFile.MapSize = BackingFile.FileRegion->GetMappedSize();
-
-			TotalSize += BackingFile.MapSize;
 		}
 	}
 

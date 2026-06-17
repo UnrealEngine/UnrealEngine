@@ -7,6 +7,7 @@
 #include "ObjectTrace.h"
 #endif
 #include "PoseSearch/PoseSearchContext.h"
+#include "PoseSearch/PoseSearchCustomVersion.h"
 #include "PoseSearch/PoseSearchLibrary.h"
 
 #define UE_API POSESEARCH_API
@@ -105,7 +106,9 @@ struct FTraceMotionMatchingStateMessage : public FTraceMessage
 
 	EPoseSearchInterruptMode InterruptMode = EPoseSearchInterruptMode::DoNotInterrupt;
 	
-	/** Output the current state info to the logger */
+	// Input the current state from EventData
+	UE_API void Input(FPoseSearchCustomVersion::Type CustomVersionType, TConstArrayView<uint8> Data);
+	// Output the current state info to the logger
 	UE_API void Output();
 
 	UE_DEPRECATED(5.7, "This API will soon be removed. Look for a FTraceMotionMatchingStateDatabaseEntry::PoseEntries with PoseCandidateFlags containg EPoseCandidateFlags::Valid_ContinuingPose for the 'current database and pose index' instead")
@@ -132,19 +135,6 @@ struct FTraceMotionMatchingStateMessage : public FTraceMessage
 
 		return nullptr;
 	}
-
-	UE_DEPRECATED(5.6, "Use FObjectTrace::GetObjectId instead")
-	static uint64 GetIdFromObject(const UObject* Object)
-	{
-#if OBJECT_TRACE_ENABLED
-		return FObjectTrace::GetObjectId(Object);
-#else
-		return 0;
-#endif
-	}
-	
-	UE_DEPRECATED(5.6, "Use FText GenerateSearchName(const FTraceMotionMatchingStateMessage&, const IGameplayProvider*) instead")
-	UE_API FText GenerateSearchName() const;
 
 	UE_DEPRECATED(5.7, "FTraceMotionMatchingStateMessage::Name is no longer necessary and it'll be removed")
 	static UE_API const FName Name;

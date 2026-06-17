@@ -41,8 +41,10 @@ AStaticMeshActor::AStaticMeshActor(const FObjectInitializer& ObjectInitializer)
 	bCanBeInCluster = (GetClass() == AStaticMeshActor::StaticClass());
 }
 
-void AStaticMeshActor::BeginPlay()
+void AStaticMeshActor::PostInitializeComponents()
 {
+	Super::PostInitializeComponents();
+
 	// Since we allow AStaticMeshActor to specify whether it replicates via bStaticMeshReplicateMovement - per placed instance
 	// and we do the normal SetReplicates call in PostInitProperties, before instanced properties are serialized in, 
 	// we need to do this here. 
@@ -53,11 +55,9 @@ void AStaticMeshActor::BeginPlay()
 		bReplicates = false;
 		SetRemoteRoleForBackwardsCompat(ROLE_SimulatedProxy);
 		SetReplicates(true);
-	}	
+	}
 
 	SetPhysicsReplicationMode(StaticMeshPhysicsReplicationMode);
-
-	Super::BeginPlay();
 }
 
 FString AStaticMeshActor::GetDetailedInfoInternal() const
@@ -89,8 +89,8 @@ void AStaticMeshActor::LoadedFromAnotherClass(const FName& OldClassName)
 
 	if(GetLinkerUEVersion() < VER_UE4_REMOVE_STATICMESH_MOBILITY_CLASSES)
 	{
-		static FName InterpActor_NAME(TEXT("InterpActor"));
-		static FName PhysicsActor_NAME(TEXT("PhysicsActor"));
+		static FName InterpActor_NAME("InterpActor");
+		static FName PhysicsActor_NAME("PhysicsActor");
 
 		if(OldClassName == InterpActor_NAME)
 		{
@@ -119,7 +119,7 @@ void AStaticMeshActor::PostEditChangeChainProperty(FPropertyChangedChainEvent& P
 	if (PropertyChangedEvent.Property != nullptr)
 	{
 		// If we want to replicate movement, set RemoteRole to match
-		if (PropertyChangedEvent.Property->GetFName() == FName(TEXT("bStaticMeshReplicateMovement")))
+		if (PropertyChangedEvent.Property->GetFName() == FName("bStaticMeshReplicateMovement"))
 		{
 			SetReplicatingMovement(bStaticMeshReplicateMovement);
 			SetReplicates(IsReplicatingMovement());
@@ -128,7 +128,7 @@ void AStaticMeshActor::PostEditChangeChainProperty(FPropertyChangedChainEvent& P
 
 	// Get 'deepest' property name we changed.
 	const FName TailPropName = PropertyChangedEvent.PropertyChain.GetTail()->GetValue()->GetFName();
-	static FName SimulatePhysics_NAME(TEXT("bSimulatePhysics"));
+	static FName SimulatePhysics_NAME("bSimulatePhysics");
 	if(TailPropName == SimulatePhysics_NAME)
 	{
 		SetCanBeDamaged(StaticMeshComponent->BodyInstance.bSimulatePhysics);

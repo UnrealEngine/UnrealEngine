@@ -32,8 +32,10 @@ const FName FTraceListColumns::Platform(TEXT("Platform"));
 const FName FTraceListColumns::AppName(TEXT("AppName"));
 const FName FTraceListColumns::BuildConfig(TEXT("BuildConfig"));
 const FName FTraceListColumns::BuildTarget(TEXT("BuildTarget"));
-const FName FTraceListColumns::BuildBranch(TEXT("BuildBranch"));
 const FName FTraceListColumns::BuildVersion(TEXT("BuildVersion"));
+const FName FTraceListColumns::BuildBranch(TEXT("BuildBranch"));
+const FName FTraceListColumns::Changelist(TEXT("Changelist"));
+const FName FTraceListColumns::EngineVersion(TEXT("EngineVersion"));
 const FName FTraceListColumns::Size(TEXT("Size"));
 const FName FTraceListColumns::Status(TEXT("Status"));
 
@@ -108,7 +110,7 @@ TSharedRef<SWidget> STraceListRow::GenerateWidgetForColumn(const FName& ColumnNa
 		{
 			// A weak reference is stored in the view model in order to focus the text box
 			// when starts renaming.
-			TracePin->RenameTextBox = RenameTextBox;
+			TracePin->SetRenameTextBox(RenameTextBox.ToWeakPtr());
 		}
 
 		return Widget;
@@ -163,6 +165,16 @@ TSharedRef<SWidget> STraceListRow::GenerateWidgetForColumn(const FName& ColumnNa
 				.ToolTip(STraceListRow::GetTraceTooltip())
 			];
 	}
+	else if (ColumnName == FTraceListColumns::BuildVersion)
+	{
+		return SNew(SBox)
+			.Padding(FMargin(4.0f, 0.0f))
+			[
+				SNew(STextBlock)
+				.Text(this, &STraceListRow::GetTraceBuildVersion)
+				.ToolTip(STraceListRow::GetTraceTooltip())
+			];
+	}
 	else if (ColumnName == FTraceListColumns::BuildBranch)
 	{
 		return SNew(SBox)
@@ -173,13 +185,23 @@ TSharedRef<SWidget> STraceListRow::GenerateWidgetForColumn(const FName& ColumnNa
 				.ToolTip(STraceListRow::GetTraceTooltip())
 			];
 	}
-	else if (ColumnName == FTraceListColumns::BuildVersion)
+	else if (ColumnName == FTraceListColumns::Changelist)
 	{
 		return SNew(SBox)
 			.Padding(FMargin(4.0f, 0.0f))
 			[
 				SNew(STextBlock)
-				.Text(this, &STraceListRow::GetTraceBuildVersion)
+				.Text(this, &STraceListRow::GetTraceChangelist)
+				.ToolTip(STraceListRow::GetTraceTooltip())
+			];
+	}
+	else if (ColumnName == FTraceListColumns::EngineVersion)
+	{
+		return SNew(SBox)
+			.Padding(FMargin(4.0f, 0.0f))
+			[
+				SNew(STextBlock)
+				.Text(this, &STraceListRow::GetTraceEngineVersion)
 				.ToolTip(STraceListRow::GetTraceTooltip())
 			];
 	}
@@ -220,7 +242,7 @@ bool STraceListRow::IsRenaming() const
 	TSharedPtr<FTraceViewModel> TracePin = WeakTrace.Pin();
 	if (TracePin.IsValid())
 	{
-		return TracePin->bIsRenaming;
+		return TracePin->IsRenaming();
 	}
 	return false;
 }
@@ -236,7 +258,7 @@ void STraceListRow::RenameTextBox_OnValueCommitted(const FText& InText, ETextCom
 		{
 			Rename(*TracePin, InText);
 		}
-		TracePin->bIsRenaming = false;
+		TracePin->StopRenaming();
 	}
 }
 
@@ -250,7 +272,7 @@ void STraceListRow::Rename(FTraceViewModel& Trace, const FText& InText)
 		return;
 	}
 
-	const FString TraceName = Trace.Name.ToString();
+	const FString TraceName = Trace.GetName();
 	const FString NewTraceName = InText.ToString().TrimStartAndEnd();
 
 	if (NewTraceName == TraceName || NewTraceName.IsEmpty())
@@ -258,16 +280,16 @@ void STraceListRow::Rename(FTraceViewModel& Trace, const FText& InText)
 		return;
 	}
 
-	if (Trace.bIsLive)
+	if (Trace.IsLive())
 	{
 		FText Message = LOCTEXT("RenameLive", "Cannot rename a live session!");
 		TraceStoreWindow->ShowFailMessage(Message);
 		return;
 	}
 
-	UE_LOG(LogInsightsFrontend, Log, TEXT("[TraceStore] Renaming \"%s\" to \"%s\"..."), *TraceName, *NewTraceName);
+	UE_LOGF(LogInsightsFrontend, Log, "[TraceStore] Renaming \"%ls\" to \"%ls\"...", *TraceName, *NewTraceName);
 
-	const FString TraceFile = Trace.Uri.ToString();
+	const FString TraceFile = Trace.GetUri();
 	const FString NewTraceFile = FPaths::Combine(FPaths::GetPath(TraceFile), NewTraceName + TEXT(".utrace"));
 
 	FText Reason;
@@ -283,16 +305,16 @@ void STraceListRow::Rename(FTraceViewModel& Trace, const FText& InText)
 	}
 	if (bHasReservedCharacters || !FPaths::ValidatePath(NewTraceFile, &Reason))
 	{
-		FText Message = FText::Format(LOCTEXT("RenameFailFmt3", "Failed to rename \"{0}\" to \"{1}\"!\n{2}"), Trace.Name, FText::FromString(NewTraceName), Reason);
+		FText Message = FText::Format(LOCTEXT("RenameFailFmt3", "Failed to rename \"{0}\" to \"{1}\"!\n{2}"), Trace.GetNameText(), FText::FromString(NewTraceName), Reason);
 		TraceStoreWindow->ShowFailMessage(Message);
 		return;
 	}
 
 	if (FPaths::FileExists(NewTraceFile))
 	{
-		UE_LOG(LogInsightsFrontend, Warning, TEXT("[TraceStore] Failed to rename \"%s\" to \"%s\"! File already exists."), *TraceName, *NewTraceName);
+		UE_LOGF(LogInsightsFrontend, Warning, "[TraceStore] Failed to rename \"%ls\" to \"%ls\"! File already exists.", *TraceName, *NewTraceName);
 
-		FText Message = FText::Format(LOCTEXT("RenameFailFmt1", "Failed to rename \"{0}\" to \"{1}\"!\nFile already exists."), Trace.Name, FText::FromString(NewTraceName));
+		FText Message = FText::Format(LOCTEXT("RenameFailFmt1", "Failed to rename \"{0}\" to \"{1}\"!\nFile already exists."), Trace.GetNameText(), FText::FromString(NewTraceName));
 		TraceStoreWindow->ShowFailMessage(Message);
 		return;
 	}
@@ -300,20 +322,20 @@ void STraceListRow::Rename(FTraceViewModel& Trace, const FText& InText)
 	if (!FPaths::FileExists(TraceFile) ||
 		!IFileManager::Get().Move(*NewTraceFile, *TraceFile, false))
 	{
-		UE_LOG(LogInsightsFrontend, Warning, TEXT("[TraceStore] Failed to rename \"%s\" to \"%s\"!"), *TraceName, *NewTraceName);
+		UE_LOGF(LogInsightsFrontend, Warning, "[TraceStore] Failed to rename \"%ls\" to \"%ls\"!", *TraceName, *NewTraceName);
 
-		FText Message = FText::Format(LOCTEXT("RenameFailFmt2", "Failed to rename \"{0}\" to \"{1}\"!"), Trace.Name, FText::FromString(NewTraceName));
+		FText Message = FText::Format(LOCTEXT("RenameFailFmt2", "Failed to rename \"{0}\" to \"{1}\"!"), Trace.GetNameText(), FText::FromString(NewTraceName));
 		TraceStoreWindow->ShowFailMessage(Message);
 		return;
 	}
 
-	UE_LOG(LogInsightsFrontend, Verbose, TEXT("[TraceStore] Renamed utrace file (\"%s\")."), *NewTraceFile);
-	Trace.Name = FText::FromString(NewTraceName);
-	Trace.Uri = FText::FromString(NewTraceFile);
+	UE_LOGF(LogInsightsFrontend, Verbose, "[TraceStore] Renamed utrace file (\"%ls\").", *NewTraceFile);
+	Trace.SetName(NewTraceName);
+	Trace.SetUri(NewTraceFile);
 
-	TraceStoreWindow->TraceViewModelMap.Remove(Trace.TraceId);
-	Trace.TraceId = FTraceViewModel::InvalidTraceId; // cannot be open until its TraceId is updated
-	Trace.ChangeSerial = 0; // to force update
+	TraceStoreWindow->TraceViewModelMap.Remove(Trace.GetId());
+	Trace.SetId(FTraceViewModel::InvalidTraceId); // cannot be open until its TraceId is updated
+	Trace.SetChangeSerial(0); // to force update
 
 	const FString CacheFile = FPaths::ChangeExtension(TraceFile, TEXT("ucache"));
 	if (FPaths::FileExists(CacheFile))
@@ -321,7 +343,26 @@ void STraceListRow::Rename(FTraceViewModel& Trace, const FText& InText)
 		const FString NewCacheFile = FPaths::Combine(FPaths::GetPath(CacheFile), NewTraceName + TEXT(".ucache"));
 		if (IFileManager::Get().Move(*NewCacheFile, *CacheFile, true))
 		{
-			UE_LOG(LogInsightsFrontend, Verbose, TEXT("[TraceStore] Renamed ucache file (\"%s\")."), *NewCacheFile);
+			UE_LOGF(LogInsightsFrontend, Verbose, "[TraceStore] Renamed ucache file (\"%ls\").", *NewCacheFile);
+		}
+	}
+
+	// Also rename the metadata ini file (<trace>.utrace.ini) if present.
+	// Use Replace=false so a pre-existing sidecar at the destination (from an aborted
+	// earlier rename or stale orphan) is not silently overwritten — warn instead.
+	const FString SidecarFile = TraceFile + TEXT(".ini");
+	if (FPaths::FileExists(SidecarFile))
+	{
+		const FString NewSidecarFile = NewTraceFile + TEXT(".ini");
+		if (FPaths::FileExists(NewSidecarFile))
+		{
+			UE_LOGF(LogInsightsFrontend, Warning,
+				"[TraceStore] Sidecar ini file already exists at destination, keeping both: \"%ls\" (old) and \"%ls\" (existing).",
+				*SidecarFile, *NewSidecarFile);
+		}
+		else if (IFileManager::Get().Move(*NewSidecarFile, *SidecarFile, /*Replace*/ false))
+		{
+			UE_LOGF(LogInsightsFrontend, Verbose, "[TraceStore] Renamed sidecar ini file (\"%ls\").", *NewSidecarFile);
 		}
 	}
 
@@ -338,7 +379,7 @@ FText STraceListRow::GetTraceIndexAndId() const
 	TSharedPtr<FTraceViewModel> TracePin = WeakTrace.Pin();
 	if (TracePin.IsValid())
 	{
-		const FString TraceIdStr = FString::Printf(TEXT("0x%X"), TracePin->TraceId);
+		const FString TraceIdStr = FString::Printf(TEXT("0x%X"), TracePin->GetId());
 		return FText::FromString(TraceIdStr);
 	}
 	else
@@ -354,7 +395,7 @@ FText STraceListRow::GetTraceName() const
 	TSharedPtr<FTraceViewModel> TracePin = WeakTrace.Pin();
 	if (TracePin.IsValid())
 	{
-		return TracePin->Name;
+		return TracePin->GetNameText();
 	}
 	else
 	{
@@ -369,7 +410,7 @@ FSlateColor STraceListRow::GetTraceTextColor() const
 	TSharedPtr<FTraceViewModel> TracePin = WeakTrace.Pin();
 	if (TracePin.IsValid())
 	{
-		if (TracePin->TraceId == FTraceViewModel::InvalidTraceId)
+		if (!TracePin->HasValidId())
 		{
 			return FSlateColor(EStyleColor::White25);
 		}
@@ -411,7 +452,7 @@ FText STraceListRow::GetTraceUri() const
 	TSharedPtr<FTraceViewModel> TracePin = WeakTrace.Pin();
 	if (TracePin.IsValid())
 	{
-		return TracePin->Uri;
+		return TracePin->GetUriText();
 	}
 	else
 	{
@@ -426,7 +467,7 @@ FSlateColor STraceListRow::GetColorForPath() const
 	TSharedPtr<FTraceViewModel> TracePin = WeakTrace.Pin();
 	if (TracePin.IsValid())
 	{
-		return TracePin->DirectoryColor;
+		return TracePin->GetDirectoryColor();
 	}
 	else
 	{
@@ -441,7 +482,7 @@ FText STraceListRow::GetTracePlatform() const
 	TSharedPtr<FTraceViewModel> TracePin = WeakTrace.Pin();
 	if (TracePin.IsValid())
 	{
-		return TracePin->Platform;
+		return TracePin->GetPlatformText();
 	}
 	else
 	{
@@ -456,7 +497,112 @@ FText STraceListRow::GetTraceAppName() const
 	TSharedPtr<FTraceViewModel> TracePin = WeakTrace.Pin();
 	if (TracePin.IsValid())
 	{
-		return TracePin->AppName;
+		return TracePin->GetAppNameText();
+	}
+	else
+	{
+		return FText::GetEmpty();
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+FText STraceListRow::GetTraceBuildConfiguration() const
+{
+	TSharedPtr<FTraceViewModel> TracePin = WeakTrace.Pin();
+	if (TracePin.IsValid())
+	{
+		if (TracePin->GetBuildConfiguration() != EBuildConfiguration::Unknown)
+		{
+			return EBuildConfigurations::ToText(TracePin->GetBuildConfiguration());
+		}
+	}
+	return FText::GetEmpty();
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+FText STraceListRow::GetTraceBuildTarget() const
+{
+	TSharedPtr<FTraceViewModel> TracePin = WeakTrace.Pin();
+	if (TracePin.IsValid())
+	{
+		if (TracePin->GetBuildTarget() != EBuildTargetType::Unknown)
+		{
+			return FText::FromString(LexToString(TracePin->GetBuildTarget()));
+		}
+	}
+	return FText::GetEmpty();
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+FText STraceListRow::GetTraceBuildVersion() const
+{
+	TSharedPtr<FTraceViewModel> TracePin = WeakTrace.Pin();
+	if (TracePin.IsValid())
+	{
+		return TracePin->GetBuildVersionText();
+	}
+	else
+	{
+		return FText::GetEmpty();
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+FText STraceListRow::GetTraceBranch() const
+{
+	TSharedPtr<FTraceViewModel> TracePin = WeakTrace.Pin();
+	if (TracePin.IsValid())
+	{
+		return TracePin->GetBuildBranchText();
+	}
+	else
+	{
+		return FText::GetEmpty();
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+FText STraceListRow::GetTraceChangelist() const
+{
+	TSharedPtr<FTraceViewModel> TracePin = WeakTrace.Pin();
+	if (TracePin.IsValid())
+	{
+		return FText::AsNumber(TracePin->GetChangelist(), &FNumberFormattingOptions::DefaultNoGrouping());
+	}
+	else
+	{
+		return FText::GetEmpty();
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+EVisibility STraceListRow::TraceChangelistVisibility() const
+{
+	TSharedPtr<FTraceViewModel> TracePin = WeakTrace.Pin();
+	if (TracePin.IsValid())
+	{
+		return TracePin->GetChangelist() != 0 ? EVisibility::Visible : EVisibility::Collapsed;
+	}
+	else
+	{
+		return EVisibility::Collapsed;
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+FText STraceListRow::GetTraceEngineVersion() const
+{
+	TSharedPtr<FTraceViewModel> TracePin = WeakTrace.Pin();
+	if (TracePin.IsValid())
+	{
+		return TracePin->GetEngineVersionText();
 	}
 	else
 	{
@@ -471,7 +617,7 @@ FText STraceListRow::GetTraceCommandLine() const
 	TSharedPtr<FTraceViewModel> TracePin = WeakTrace.Pin();
 	if (TracePin.IsValid())
 	{
-		return TracePin->CommandLine;
+		return TracePin->GetCommandLineText();
 	}
 	else
 	{
@@ -506,92 +652,17 @@ FText STraceListRow::GetTraceCommandLineHighlightText() const
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-FText STraceListRow::GetTraceBranch() const
+FText STraceListRow::GetTraceVFSPaths() const
 {
 	TSharedPtr<FTraceViewModel> TracePin = WeakTrace.Pin();
 	if (TracePin.IsValid())
 	{
-		return TracePin->Branch;
+		return TracePin->GetVFSPathsText();
 	}
 	else
 	{
 		return FText::GetEmpty();
 	}
-}
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-FText STraceListRow::GetTraceBuildVersion() const
-{
-	TSharedPtr<FTraceViewModel> TracePin = WeakTrace.Pin();
-	if (TracePin.IsValid())
-	{
-		return TracePin->BuildVersion;
-	}
-	else
-	{
-		return FText::GetEmpty();
-	}
-}
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-FText STraceListRow::GetTraceChangelist() const
-{
-	TSharedPtr<FTraceViewModel> TracePin = WeakTrace.Pin();
-	if (TracePin.IsValid())
-	{
-		return FText::AsNumber(TracePin->Changelist, &FNumberFormattingOptions::DefaultNoGrouping());
-	}
-	else
-	{
-		return FText::GetEmpty();
-	}
-}
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-EVisibility STraceListRow::TraceChangelistVisibility() const
-{
-	TSharedPtr<FTraceViewModel> TracePin = WeakTrace.Pin();
-	if (TracePin.IsValid())
-	{
-		return TracePin->Changelist != 0 ? EVisibility::Visible : EVisibility::Collapsed;
-	}
-	else
-	{
-		return EVisibility::Collapsed;
-	}
-}
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-FText STraceListRow::GetTraceBuildConfiguration() const
-{
-	TSharedPtr<FTraceViewModel> TracePin = WeakTrace.Pin();
-	if (TracePin.IsValid())
-	{
-		if (TracePin->ConfigurationType != EBuildConfiguration::Unknown)
-		{
-			return EBuildConfigurations::ToText(TracePin->ConfigurationType);
-		}
-	}
-	return FText::GetEmpty();
-}
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-FText STraceListRow::GetTraceBuildTarget() const
-{
-	TSharedPtr<FTraceViewModel> TracePin = WeakTrace.Pin();
-	if (TracePin.IsValid())
-	{
-		if (TracePin->TargetType != EBuildTargetType::Unknown)
-		{
-			return FText::FromString(LexToString(TracePin->TargetType));
-		}
-	}
-	return FText::GetEmpty();
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -601,7 +672,7 @@ FText STraceListRow::GetTraceTimestamp() const
 	TSharedPtr<FTraceViewModel> TracePin = WeakTrace.Pin();
 	if (TracePin.IsValid())
 	{
-		return FText::AsDate(TracePin->Timestamp);
+		return FText::AsDate(TracePin->GetTimestamp());
 	}
 	else
 	{
@@ -616,7 +687,7 @@ FText STraceListRow::GetTraceTimestampForTooltip() const
 	TSharedPtr<FTraceViewModel> TracePin = WeakTrace.Pin();
 	if (TracePin.IsValid())
 	{
-		return FText::AsDateTime(TracePin->Timestamp);
+		return FText::AsDateTime(TracePin->GetTimestamp());
 	}
 	else
 	{
@@ -635,7 +706,7 @@ FText STraceListRow::GetTraceSize() const
 		//FormattingOptions.MinimumFractionalDigits = 1;
 		//FormattingOptions.MaximumFractionalDigits = 1;
 		//return FText::AsMemory(TracePin->Size, &FormattingOptions);
-		return FText::Format(LOCTEXT("SessionFileSizeFormatKiB", "{0} KiB"), TracePin->Size / 1024);
+		return FText::Format(LOCTEXT("SessionFileSizeFormatKiB", "{0} KiB"), TracePin->GetSize() / 1024);
 	}
 	else
 	{
@@ -650,13 +721,13 @@ FText STraceListRow::GetTraceSizeForTooltip() const
 	TSharedPtr<FTraceViewModel> TracePin = WeakTrace.Pin();
 	if (TracePin.IsValid())
 	{
-		if (TracePin->Size > 1024)
+		if (TracePin->GetSize() > 1024)
 		{
-			return FText::Format(LOCTEXT("TraceTooltip_FileSize2", "{0} bytes ({1})"), FText::AsNumber(TracePin->Size), FText::AsMemory(TracePin->Size));
+			return FText::Format(LOCTEXT("TraceTooltip_FileSize2", "{0} bytes ({1})"), FText::AsNumber(TracePin->GetSize()), FText::AsMemory(TracePin->GetSize()));
 		}
 		else
 		{
-			return FText::Format(LOCTEXT("TraceTooltip_FileSize1", "{0} bytes"), FText::AsNumber(TracePin->Size));
+			return FText::Format(LOCTEXT("TraceTooltip_FileSize1", "{0} bytes"), FText::AsNumber(TracePin->GetSize()));
 		}
 	}
 	else
@@ -672,7 +743,7 @@ FSlateColor STraceListRow::GetColorBySize() const
 	TSharedPtr<FTraceViewModel> TracePin = WeakTrace.Pin();
 	if (TracePin.IsValid())
 	{
-		if (TracePin->Size < 1024ULL * 1024ULL)
+		if (TracePin->GetSize() < 1024ULL * 1024ULL)
 		{
 			// < 1 MiB
 			TSharedRef<ITypedTableView<TSharedPtr<FTraceViewModel>>> OwnerWidget = OwnerTablePtr.Pin().ToSharedRef();
@@ -687,7 +758,7 @@ FSlateColor STraceListRow::GetColorBySize() const
 				return FSlateColor(FLinearColor(0.5f, 0.5f, 0.5f, 1.0f));
 			}
 		}
-		else if (TracePin->Size < 1024ULL * 1024ULL * 1024ULL)
+		else if (TracePin->GetSize() < 1024ULL * 1024ULL * 1024ULL)
 		{
 			// [1 MiB  .. 1 GiB)
 			return FSlateColor(FLinearColor(1.0f, 1.0f, 1.0f, 1.0f));
@@ -711,7 +782,7 @@ FText STraceListRow::GetTraceStatus() const
 	TSharedPtr<FTraceViewModel> TracePin = WeakTrace.Pin();
 	if (TracePin.IsValid())
 	{
-		if (TracePin->bIsLive)
+		if (TracePin->IsLive())
 		{
 			return LOCTEXT("LiveTraceStatus", "LIVE");
 		}
@@ -726,13 +797,14 @@ FText STraceListRow::GetTraceStatusForTooltip() const
 	TSharedPtr<FTraceViewModel> TracePin = WeakTrace.Pin();
 	if (TracePin.IsValid())
 	{
-		if (TracePin->bIsLive)
+		if (TracePin->IsLive())
 		{
+			const uint32 IpAddress = TracePin->GetIpAddress();
 			FString Ip = FString::Printf(TEXT("%d.%d.%d.%d"),
-				(TracePin->IpAddress >> 24) & 0xFF,
-				(TracePin->IpAddress >> 16) & 0xFF,
-				(TracePin->IpAddress >> 8) & 0xFF,
-				TracePin->IpAddress & 0xFF);
+				(IpAddress >> 24) & 0xFF,
+				(IpAddress >> 16) & 0xFF,
+				(IpAddress >> 8) & 0xFF,
+				IpAddress & 0xFF);
 			return FText::Format(LOCTEXT("LiveTraceStatusFmt", "LIVE ({0})"), FText::FromString(Ip));
 		}
 		else
@@ -831,14 +903,16 @@ TSharedPtr<SToolTip> STraceListRow::CreateTooltip() const
 			];
 
 		int32 Row = 0;
+		AddGridPanelRow(GridPanel, Row++, LOCTEXT("TraceTooltip_CommandLine", "Command Line:"), &STraceListRow::GetTraceCommandLine, &STraceListRow::GetTraceCommandLineHighlightText);
 		AddGridPanelRow(GridPanel, Row++, LOCTEXT("TraceTooltip_Platform", "Platform:"), &STraceListRow::GetTracePlatform);
 		AddGridPanelRow(GridPanel, Row++, LOCTEXT("TraceTooltip_AppName", "App Name:"), &STraceListRow::GetTraceAppName);
-		AddGridPanelRow(GridPanel, Row++, LOCTEXT("TraceTooltip_CommandLine", "Command Line:"), &STraceListRow::GetTraceCommandLine, &STraceListRow::GetTraceCommandLineHighlightText);
 		AddGridPanelRow(GridPanel, Row++, LOCTEXT("TraceTooltip_BuildConfig", "Build Config:"), &STraceListRow::GetTraceBuildConfiguration);
 		AddGridPanelRow(GridPanel, Row++, LOCTEXT("TraceTooltip_BuildTarget", "Build Target:"), &STraceListRow::GetTraceBuildTarget);
-		AddGridPanelRow(GridPanel, Row++, LOCTEXT("TraceTooltip_Branch", "Build Branch:"), &STraceListRow::GetTraceBranch);
 		AddGridPanelRow(GridPanel, Row++, LOCTEXT("TraceTooltip_BuildVersion", "Build Version:"), &STraceListRow::GetTraceBuildVersion);
+		AddGridPanelRow(GridPanel, Row++, LOCTEXT("TraceTooltip_Branch", "Build Branch:"), &STraceListRow::GetTraceBranch);
 		AddGridPanelRow(GridPanel, Row++, LOCTEXT("TraceTooltip_Changelist", "Changelist:"), &STraceListRow::GetTraceChangelist, nullptr, &STraceListRow::TraceChangelistVisibility);
+		AddGridPanelRow(GridPanel, Row++, LOCTEXT("TraceTooltip_EngineVersion", "Engine Version:"), &STraceListRow::GetTraceEngineVersion);
+		AddGridPanelRow(GridPanel, Row++, LOCTEXT("TraceTooltip_VFSPaths", "VFS Paths:"), &STraceListRow::GetTraceVFSPaths);
 		AddGridPanelRow(GridPanel, Row++, LOCTEXT("TraceTooltip_Timestamp", "Timestamp:"), &STraceListRow::GetTraceTimestampForTooltip);
 		AddGridPanelRow(GridPanel, Row++, LOCTEXT("TraceTooltip_Size", "File Size:"), &STraceListRow::GetTraceSizeForTooltip);
 		AddGridPanelRow(GridPanel, Row++, LOCTEXT("TraceTooltip_Status", "Status:"), &STraceListRow::GetTraceStatusForTooltip);

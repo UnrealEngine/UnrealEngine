@@ -30,7 +30,7 @@ namespace
 				[=](FRHICommandListImmediate& RHICmdList)
 				{
 					FTexture2DResource* Resource = (FTexture2DResource*)DynamicTexture->GetResource();
-					RHIUpdateTexture2D(
+					RHICmdList.UpdateTexture2D(
 						Resource->GetTexture2DRHI(),
 						MipIndex,
 						Region,

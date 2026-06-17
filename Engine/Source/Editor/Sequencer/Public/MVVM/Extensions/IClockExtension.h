@@ -19,7 +19,7 @@ public:
 
 	UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID_API(SEQUENCER_API, IClockExtension)
 
-	virtual ~IClockExtension(){}
+	virtual ~IClockExtension()= default;
 
 
 	virtual TSharedPtr<INumericTypeInterface<double>> MakePositionNumericTypeInterface() const

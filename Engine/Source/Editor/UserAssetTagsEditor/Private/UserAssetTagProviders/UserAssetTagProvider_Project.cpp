@@ -18,8 +18,8 @@ FText UUserAssetTagProvider_Project::GetDisplayNameText(const UUserAssetTagEdito
 	TSharedPtr<SUserAssetTagsEditor> UserAssetTagsEditor = Context->UserAssetTagsEditor.Pin();
 	if(UserAssetTagsEditor->GetSelectedAssets().Num() > 0)
 	{
-		TSharedPtr<FAssetData> SelectedAsset = UserAssetTagsEditor->GetSelectedAssets()[0];
-		return FText::FormatOrdered(INVTEXT("{0} {1}"), SelectedAsset->GetClass()->GetDisplayNameText(), LOCTEXT("ProjectProviderDisplayName", "Project Tags"));
+		const FAssetData& SelectedAsset = UserAssetTagsEditor->GetSelectedAssets()[0];
+		return FText::FormatOrdered(INVTEXT("{0} {1}"), SelectedAsset.GetClass()->GetDisplayNameText(), LOCTEXT("ProjectProviderDisplayName", "Project Tags"));
 	}
 
 	return Super::GetDisplayNameText(Context);
@@ -31,8 +31,8 @@ TSet<FName> UUserAssetTagProvider_Project::GetSuggestedUserAssetTags(const UUser
 	if(UserAssetTagsEditor->GetSelectedAssets().Num() > 0)
 	{
 		// Due to the IsValid check we know there is only one class, so we fetch it from the first selected asset
-		TSharedPtr<FAssetData> SelectedAsset = UserAssetTagsEditor->GetSelectedAssets()[0];
-		return GetDefault<UProjectUserAssetTagSettings>()->GetProjectUserAssetTagsForClass(SelectedAsset->GetClass());
+		const FAssetData& SelectedAsset = UserAssetTagsEditor->GetSelectedAssets()[0];
+		return GetDefault<UProjectUserAssetTagSettings>()->GetProjectUserAssetTagsForClass(SelectedAsset.GetClass());
 	}
 
 	return {};
@@ -42,9 +42,9 @@ UUserAssetTagProvider::FResultWithUserFeedback UUserAssetTagProvider_Project::Is
 {
 	TSet<UClass*> Classes;
 
-	Algo::Transform(Context->UserAssetTagsEditor.Pin()->GetSelectedAssets(), Classes, [](const TSharedPtr<FAssetData>& AssetData)
+	Algo::Transform(Context->UserAssetTagsEditor.Pin()->GetSelectedAssets(), Classes, [](const FAssetData& AssetData)
 	{
-		return AssetData->GetClass();
+		return AssetData.GetClass();
 	});
 
 	FResultWithUserFeedback Result(Classes.Num() == 1);

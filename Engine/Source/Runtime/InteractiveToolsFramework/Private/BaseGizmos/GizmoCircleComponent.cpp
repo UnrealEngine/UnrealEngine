@@ -12,8 +12,8 @@
 
 namespace GizmoCircleComponentLocals
 {
-	const float RENDER_VISIBILITY_DOT_THRESHOLD = 0.05;
-	const float VIEW_PLANE_PARALLEL_DOT_THRESHOLD = 0.95;
+	const float RENDER_VISIBILITY_DOT_THRESHOLD = 0.05f;
+	const float VIEW_PLANE_PARALLEL_DOT_THRESHOLD = 0.95f;
 
 	template <typename SceneViewOrGizmoViewContext>
 	void GetVisibility(const SceneViewOrGizmoViewContext* View, const FVector& ViewDirection,

@@ -59,6 +59,7 @@ class FCurveEditor;
 class ISequencerEditTool;
 class FSequencerKeyCollection;
 class FObjectBindingTagCache;
+class ISequencerDecorationEditor;
 class ISequencerTrackEditor;
 class ISequencerEditorObjectBinding;
 class SSequencer;
@@ -84,6 +85,7 @@ struct FNotificationInfo;
 struct FEditorViewportViewModifierParams;
 struct FMovieSceneMarkedFrame;
 struct FSidebarDrawerConfig;
+template<typename T> struct STemporarilyFocusedSpinBox;
 
 enum class EMapChangeType : uint8;
 enum class ENearestKeyOption : uint8;
@@ -92,19 +94,28 @@ namespace UE
 {
 	namespace MovieScene
 	{
-
 		struct FInitialValueCache;
-
 	} // namespace MovieScene
 
 	namespace Sequencer
 	{
-
-		struct FViewModelTypeID;
 		class FSequenceModel;
 		class FSequencerEditorViewModel;
-		class FViewModel;
+		class FSequencerEditorViewModelImpl;
 		class FSequencerSelection;
+		class FViewModel;
+		class SSequencerWrapperWidget;
+		struct FViewModelTypeID;
+
+		namespace ToolableTimeline
+		{
+			class FToolableTimeline;
+		} // namespace ToolableTimeline
+
+		namespace SimpleView
+		{
+			class FSimpleViewTimeline;
+		} // namespace SimpleView
 
 	} // namespace Sequencer
 } // namespace UE
@@ -123,8 +134,11 @@ class FSequencer final
 {
 	using FViewModel = UE::Sequencer::FViewModel;
 
+	friend class UE::Sequencer::ToolableTimeline::FToolableTimeline;
+
 public:
 	SEQUENCER_API static const FName SelectionDrawerId;
+	SEQUENCER_API static const FName SelectionDetailsTabId;
 
 	/** Constructor */
 	FSequencer();
@@ -142,7 +156,7 @@ public:
 	 * @param TrackEditorDelegates Delegates to call to create auto-key handlers for this sequencer.
 	 * @param EditorObjectBindingDelegates Delegates to call to create object bindings for this sequencer.
 	 */
-	void InitSequencer(const FSequencerInitParams& InitParams, const TSharedRef<ISequencerObjectChangeListener>& InObjectChangeListener, const TArray<FOnCreateTrackEditor>& TrackEditorDelegates, const TArray<FOnCreateEditorObjectBinding>& EditorObjectBindingDelegatess, const TArray<FOnCreateOutlinerColumn>& OutlinerColumnDelegates, const TArray<FOnCreateOutlinerIndicator>& OutlinerIndicatorDelegates);
+	void InitSequencer(const FSequencerInitParams& InitParams, const TSharedRef<ISequencerObjectChangeListener>& InObjectChangeListener, const TArray<FOnCreateTrackEditor>& TrackEditorDelegates, const TArray<FOnCreateDecorationEditor>& DecorationEditorDelegates, const TArray<FOnCreateEditorObjectBinding>& EditorObjectBindingDelegatess, const TArray<FOnCreateOutlinerColumn>& OutlinerColumnDelegates, const TArray<FOnCreateOutlinerIndicator>& OutlinerIndicatorDelegates);
 
 	/**
 	 * Reinitializes sequencer after the playback context has changed
@@ -185,13 +199,14 @@ public:
 	/** Clear and reset the selection range. */
 	void ClearSelectionRange();
 
-	/** Select all keys that fall into the current selection range. */
-	void SelectInSelectionRange(bool bSelectKeys, bool bSelectSections);
+	/** Select all that fall into the current selection range. */
+	void SelectInSelectionRange(bool bSelectKeys, bool bSelectSections, bool bSelectMarkers);
+	void SelectMarkersInRange(const TRange<FFrameNumber>& InRange);
 
-	/** Select all keys and sections forward from the current time */
+	/** Select all keys, sections and markers forward from the current time */
 	void SelectForward();
 
-	/** Select all keys and sections backward from the current time */
+	/** Select all keys, sections and markers backward from the current time */
 	void SelectBackward();
 
 	/**
@@ -246,6 +261,11 @@ public:
 	{
 		return NodeTree;
 	}
+	
+	TSharedRef<UE::Sequencer::FSequencerEditorViewModelImpl> GetViewModelImpl() const
+	{
+		return ViewModel.ToSharedRef();
+	}
 
 	FObjectBindingTagCache* GetObjectBindingTagCache()
 	{
@@ -288,11 +308,11 @@ public:
 	/** Are there keys to snap? */
 	bool CanSnapToFrame() const;
 
-	/** Transform the selected keys and sections */
-	void TransformSelectedKeysAndSections(FFrameTime InDeltaTime, float InScale);
+	/** Transform the selection */
+	void TransformSelection(FFrameTime InDeltaTime, float InScale);
 
-	/** Translate the selected keys and section by the time snap interval */
-	void TranslateSelectedKeysAndSections(bool bTranslateLeft);
+	/** Translate the selection by the time snap interval */
+	void TranslateSelection(bool bTranslateLeft);
 
 	/** Stretch time*/
 	void StretchTime(FFrameTime InDeltaTime);
@@ -307,6 +327,23 @@ public:
 	{
 		return TrackEditors;
 	}
+
+	/** @return Decoration editors created for this sequencer */
+	const TArray<TSharedPtr<ISequencerDecorationEditor>>& GetDecorationEditors() const
+	{
+		return DecorationEditors;
+	}
+
+	virtual ISequencerDecorationEditor* FindDecorationEditor(UClass* DecorationClass) const override;
+	virtual TTuple<ISequencerDecorationEditor*, UObject*> FindDecorationOwner(
+		const FMovieSceneChannelHandle& ChannelHandle,
+		UMovieSceneSection* Section) const override;
+
+private:
+	/** Returns a shared no-op decoration editor used as the keying fallback for decorations without a registered editor. Lazily created on first use. */
+	ISequencerDecorationEditor* GetOrCreateDefaultDecorationEditor() const;
+
+public:
 
 	/**
 	* @return Outliner Columns registered to the sequencer by column name
@@ -361,11 +398,6 @@ protected:
 	 * @param	FrameNumber The FrameNumber in Ticks
 	 */
 	void AddMarkedFrame(FFrameNumber FrameNumber);
-
-	/**
-	 * @param InMarkIndex The marked frame index to delete
-     */
-	void DeleteMarkedFrame(int32 InMarkIndex);
 
 	void DeleteAllMarkedFrames();
 
@@ -428,6 +460,9 @@ public:
 
 	/** Zooms to the edges of all currently selected sections and keys. */
 	void ZoomToFit();
+
+	/** Zooms to the movie scene selection range, or falls back to time bounds if empty. */
+	void ZoomToFitSelectionRange();
 
 	/** Gets the overlay fading animation curve lerp. */
 	float GetOverlayFadeCurve() const;
@@ -500,8 +535,8 @@ public:
 
 	/** Functions to push on to the transport controls we use */
 	FReply OnRecord();
-	FReply OnPlayForward(bool bTogglePlay);
-	FReply OnPlayBackward(bool bTogglePlay);
+	DLLEXPORT FReply OnPlayForward(bool bTogglePlay);
+	DLLEXPORT FReply OnPlayBackward(bool bTogglePlay);
 	FReply OnStepForward(FFrameNumber Increment = FFrameNumber(1));
 	FReply OnStepBackward(FFrameNumber Increment = FFrameNumber(1));
 	FReply OnJumpToStart();
@@ -512,18 +547,20 @@ public:
 	FReply JumpToPreviousKey();
 	FReply JumpToNextKey();
 
-	bool CanAddTransformKeysForSelectedObjects() const;
-	void OnAddTransformKeysForSelectedObjects(EMovieSceneTransformChannel Channel);
+	bool CanAddTransformKeysForSelectedObjects(const EMovieSceneTransformChannel InChannel = EMovieSceneTransformChannel::All) const;
+	bool CanDeleteTransformKeysForSelectedObjects(const EMovieSceneTransformChannel InChannel = EMovieSceneTransformChannel::All) const;
+	void OnAddTransformKeysForSelectedObjects(const EMovieSceneTransformChannel InChannel);
+	void OnDeleteTransformKeysForSelectedObjects(const EMovieSceneTransformChannel InChannel);
 
 	void OnTogglePilotCamera();
 	bool IsPilotCamera() const;
 
 	/** Sets the new global time calculated from local time and the given warp counter, accounting for looping options */
-	void SetLocalTimeLooped(FFrameTime InTime, const FMovieSceneTransformBreadcrumbs& Breadcrumbs=FMovieSceneTransformBreadcrumbs());
+	void SetLocalTimeLooped(FFrameTime InTime, const FMovieSceneTransformBreadcrumbs& Breadcrumbs=FMovieSceneTransformBreadcrumbs(), bool bForwards=true);
 
 	ESequencerLoopMode GetLoopMode() const;
 
-	EPlaybackMode::Type GetPlaybackMode() const;
+	DLLEXPORT EPlaybackMode::Type GetPlaybackMode() const;
 
 	/** @return The toolkit that this sequencer is hosted in (if any) */
 	virtual TSharedPtr<IToolkitHost> GetToolkitHost() const override { return ToolkitHost.Pin(); }
@@ -588,6 +625,7 @@ public:
 	bool DoPaste(bool bClearSelection = false);
 	EPasteResult PasteTracks(const FString& TextToImport, UMovieSceneFolder* ParentFolder, const TArray<UMovieSceneFolder*>& InFolders, TArray<FNotificationInfo>& PasteErrors, bool bClearSelection = false);
 	EPasteResult PasteSections(const FString& TextToImport, TArray<FNotificationInfo>& PasteErrors);
+	EPasteResult PasteDecorations(const FString& TextToImport, TArray<FNotificationInfo>& PasteErrors);
 	EPasteResult PasteObjectBindings(const FString& TextToImport, UMovieSceneFolder* ParentFolder, const TArray<UMovieSceneFolder*>& InFolders, TArray<FNotificationInfo>& PasteErrors, bool bClearSelection = false);
 
 	/** Called when a user executes the locked node menu item */
@@ -709,12 +747,15 @@ public:
 	virtual TStatId GetStatId() const override { RETURN_QUICK_DECLARE_CYCLE_STAT(FSequencer, STATGROUP_Tickables); }
 
 public:
+	
+	TSharedRef<SSequencer> GetUnderlyingSequencerWidget() const { return SequencerWidget.ToSharedRef(); }
 
 	//~ ISequencer Interface
 
 	virtual void Close() override;
 	virtual FOnCloseEvent& OnCloseEvent() override { return OnCloseEventDelegate; }
 	virtual TSharedRef<SWidget> GetSequencerWidget() const override;
+	virtual UE::Sequencer::ISequencerWidget& GetSequencerWidgetInterface() const override;
 	virtual FMovieSceneSequenceIDRef GetRootTemplateID() const override { return ActiveTemplateIDs[0]; }
 	virtual FMovieSceneSequenceIDRef GetFocusedTemplateID() const override { return ActiveTemplateIDs.Top(); }
 	virtual const TArray<FMovieSceneSequenceID>& GetSubSequenceHierarchy() const override { return ActiveTemplateIDs; };
@@ -722,6 +763,7 @@ public:
 	virtual UMovieSceneSequence* GetRootMovieSceneSequence() const override;
 	virtual UMovieSceneSequence* GetFocusedMovieSceneSequence() const override;
 	virtual FMovieSceneSequenceTransform GetFocusedMovieSceneSequenceTransform() const override;
+	virtual FMovieSceneSequenceTransform GetFocusedMovieSceneSequenceTransformUnwarped() const override;
 	virtual FMovieSceneSequenceTransform GetLocalTimeWarpTransform() const override;
 	virtual FMovieSceneSequenceTransform GetGlobalPlaybackWarpTransform() const override;
 	virtual FMovieSceneRootEvaluationTemplateInstance& GetEvaluationTemplate() override { return RootTemplateInstance; }
@@ -809,7 +851,13 @@ public:
 	virtual FOnBeginScrubbingEvent& OnBeginScrubbingEvent() override { return OnBeginScrubbingDelegate; }
 	virtual FOnEndScrubbingEvent& OnEndScrubbingEvent() override { return OnEndScrubbingDelegate; }
 	virtual FOnMovieSceneDataChanged& OnMovieSceneDataChanged() override { return OnMovieSceneDataChangedDelegate; }
-	virtual FOnChannelChanged& OnChannelChanged() override { return OnChannelChangedDelegate; }
+
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	UE_DEPRECATED(5.8, "FOnChannelChanged OnChannelChanged() is now deprecated. Use FMovieSceneOnChannelChangedWithTime OnChannelChangedWithTime()")
+	FOnChannelChanged& OnChannelChanged() { return OnChannelChangedDelegate_DEPRACRATED; }
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	virtual FMovieSceneOnChannelChangedWithTime& OnChannelChangedWithTime() override { return OnChannelChangedDelegate; }
 	virtual FOnMovieSceneBindingsChanged& OnMovieSceneBindingsChanged() override { return OnMovieSceneBindingsChangedDelegate; }
 	virtual FOnMovieSceneBindingsPasted& OnMovieSceneBindingsPasted() override { return OnMovieSceneBindingsPastedDelegate; }
 	virtual FOnSelectionChangedObjectGuids& GetSelectionChangedObjectGuids() override { return OnSelectionChangedObjectGuidsDelegate; }
@@ -824,6 +872,7 @@ public:
 	virtual FOnActorAddedToSequencer& OnActorAddedToSequencer() override;
 	virtual FOnPreSave& OnPreSave() override;
 	virtual FOnPostSave& OnPostSave() override;
+	virtual FOnPreNavigateToSequence& OnPreNavigateToSequence() override;
 	virtual FOnActivateSequence& OnActivateSequence() override;
 	virtual FOnCameraCut& OnCameraCut() override;
 	virtual void AddNumericTypeInterface(TSharedRef<UE::Sequencer::FSequencerNumericTypeInterface> InNumericTypeInterface);
@@ -861,7 +910,7 @@ public:
 	virtual void NotifyBindingsChanged() override;
 	virtual void SetViewportSettings(const TMap<FViewportClient*, EMovieSceneViewportParams>& ViewportParamsMap) override;
 	virtual void GetViewportSettings(TMap<FViewportClient*, EMovieSceneViewportParams>& ViewportParamsMap) const override;
-	virtual EMovieScenePlayerStatus::Type GetPlaybackStatus() const override;
+	DLLEXPORT virtual EMovieScenePlayerStatus::Type GetPlaybackStatus() const override;
 	virtual void SetPlaybackStatus(EMovieScenePlayerStatus::Type InPlaybackStatus) override;
 	virtual FMovieSceneSpawnRegister& GetSpawnRegister() override { return *SpawnRegister; }
 	virtual bool IsPreview() const override { return SilentModeCount != 0; }
@@ -1110,6 +1159,9 @@ public:
 
 private:
 
+	bool CanAddTransformKeysForSelectedObjectsInternal(const EMovieSceneTransformChannel InChannel = EMovieSceneTransformChannel::All) const;
+	void AddTransformKeysForSelectedObjectsInternal(const EMovieSceneTransformChannel InChannel);
+
 	/** Updates viewport clients' actor locks if they relate to sequencer cameras */
 	void UpdateLevelViewportClientsActorLocks();
 
@@ -1187,6 +1239,8 @@ private:
 	void RestorePlaybackSpeedAfterPlay();
 
 	FGuid FindUnspawnedObjectGuid(UObject& InObject);
+	
+	void DestroySequencerWidget();
 
 public:
 
@@ -1202,7 +1256,7 @@ public:
 	/** Get the name of the movie renderer to use, defaults to the first available if the setting is empty */
 	FString GetMovieRendererName() const;
 
-	TSharedRef<SWidget> MakePlayTimeDisplay();
+	TSharedRef<STemporarilyFocusedSpinBox<double>> MakePlayTimeDisplay();
 
 	/** @return True if the Sequencer is currently limiting selection to only Sequencer key-able objects */
 	bool IsViewportSelectionLimited() const override;
@@ -1253,11 +1307,32 @@ public:
 	 */
 	virtual bool UnregisterDrawerSection(const FName InDrawerId, const FName InSectionId) override;
 
+	/** @return True if the sequencer is in the simplified view */
+	virtual bool IsSimpleView() const override;
+
+	/** Enables or disables the Sequencer simplified view */
+	virtual void EnableSimpleView(const bool bInEnable) override;
+
+	/** Toggles the enabled state of the Sequencer simplified view */
+	void ToggleSimpleView();
+
 	/** Toggles the visibility of the Sequencer sidebar. */
 	void ToggleSidebar();
 
 	/** @return True if the Sequencer sidebar is currently visible. */
 	bool IsSidebarVisible() const;
+
+	/** Toggles the state of the Sequencer selection details between docked in the Sequencer tab and being popped out to its own tab window. */
+	void ToggleSelectionDetailsPoppedOut();
+
+	/** @return True if the Sequencer selection details can be popped out to its own tab window. */
+	bool CanSelectionDetailsPopOut() const;
+
+	/** @return True if the Sequencer selection details are currently popped out to its own tab window. */
+	bool IsSelectionDetailsPoppedOut() const;
+
+	/** Set the popped out state of the selection details in the Sequencer tab. */
+	void SetSelectionDetailsPoppedOut(const bool bInPoppedOut);
 
 	/** Toggles the sidebar "Selection" drawer open or closed. */
 	void ToggleSidebarSelectionDrawer();
@@ -1273,6 +1348,9 @@ public:
 	EVisibility GetPlayRateComboVisibility() const;
 
 	virtual TSharedPtr<UE::Sequencer::SOutlinerView> GetOutlinerViewWidget() const override;
+	
+	/** @return Whether the sequencer selection is being updated from changes to the external selection. */
+	bool IsUpdatingSequencerSelection() const { return bUpdatingSequencerSelection; }
 
 private:
 
@@ -1297,6 +1375,8 @@ private:
 	void ToggleTrackSelectionMute();
 	void ToggleTrackSelectionSolo();
 
+	TSharedPtr<UE::Sequencer::SimpleView::FSimpleViewTimeline> GetSimpleViewTimeline() const;
+
 	/** User-supplied settings object for this sequencer */
 	TObjectPtr<USequencerSettings> Settings;
 
@@ -1316,6 +1396,12 @@ private:
 	TArray<TSharedPtr<ISequencerTrackEditor>> TrackEditors;
 	TMap<FObjectKey, TSharedPtr<ISequencerTrackEditor>> TrackEditorsByType;
 
+	/** Decoration editors owned by this sequencer */
+	TArray<TSharedPtr<ISequencerDecorationEditor>> DecorationEditors;
+
+	/** Lazily created keying fallback used for decoration channels whose owning class has no registered editor. */
+	mutable TSharedPtr<ISequencerDecorationEditor> DefaultDecorationEditor;
+
 	/** List of Outliner column creators that are supported by the Sequencer. */
 	TMap<FName, TSharedPtr<UE::Sequencer::IOutlinerColumn>> OutlinerColumns;
 
@@ -1333,6 +1419,8 @@ private:
 
 	/** Main sequencer widget */
 	TSharedPtr<SSequencer> SequencerWidget;
+	/** Returned by the public API GetSequencerWidget. Allows for the underlying SSequencer widget to be destroyed by ~FSequencer. */
+	TSharedPtr<UE::Sequencer::SSequencerWrapperWidget> SequencerWrapperWidget;
 
 	/** Spawn register for keeping track of what is spawned */
 	TSharedPtr<FMovieSceneSpawnRegister> SpawnRegister;
@@ -1493,8 +1581,12 @@ private:
 	/** A delegate which is called any time the movie scene data is changed. */
 	FOnMovieSceneDataChanged OnMovieSceneDataChangedDelegate;
 
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	FOnChannelChanged OnChannelChangedDelegate_DEPRACRATED;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 	/** A delegate which is called when the channel is changed by Sequencer. */
-	FOnChannelChanged OnChannelChangedDelegate;
+	FMovieSceneOnChannelChangedWithTime OnChannelChangedDelegate;
 
 	/** A delegate which is called any time the movie scene bindings are changed. */
 	FOnMovieSceneBindingsChanged OnMovieSceneBindingsChangedDelegate;
@@ -1518,8 +1610,9 @@ private:
 	FOnCameraCut OnCameraCutEvent;
 	FOnPreSave OnPreSaveEvent;
 	FOnPostSave OnPostSaveEvent;
+	FOnPreNavigateToSequence OnPreNavigateToSequenceEvent;
 	FOnActivateSequence OnActivateSequenceEvent;
-
+	
 	/** Delegate for Curve Display Changed Event from the Curve Editor, which we than pass to the FOnCurveDisplayChanged delegate */
 	void OnCurveModelDisplayChanged(FCurveModel *InCurveModel, bool bDisplayed, const FCurveEditor* InCurveEditor);
 
@@ -1571,11 +1664,15 @@ private:
 	/** When true, sequence will be forcefully evaluated on the next tick */
 	bool bNeedsEvaluate;
 
+	bool bIsDraggingPlaybackRange = false;
+	bool bPlaybackRangeChangedDuringDrag = false;
+
 	/** When true, cached data will be invalidated on the next tick */
 	bool bNeedsInvalidateCachedData;
 
 	FAcquiredResources AcquiredResources;
 
+	bool bDraggingMarks;
 	bool bGlobalMarkedFramesCached;
 	TArray<FMovieSceneMarkedFrame> GlobalMarkedFramesCache;
 
@@ -1602,7 +1699,7 @@ private:
 
 	TUniquePtr<FObjectBindingTagCache> ObjectBindingTagCache;
 
-	TSharedPtr<UE::Sequencer::FSequencerEditorViewModel> ViewModel;
+	TSharedPtr<UE::Sequencer::FSequencerEditorViewModelImpl> ViewModel;
 
 	struct FCachedViewState
 	{
@@ -1636,8 +1733,6 @@ private:
 
 	/** Delegate that is called when selection limiting has been toggled on or off */
 	FOnViewportSelectionLimitedChanged OnSelectionLimitedChangedDelegate;
-
-	TSharedPtr<FSequencerFilterBar> FilterBar;
 
 	enum class ETimeControllerState
 	{

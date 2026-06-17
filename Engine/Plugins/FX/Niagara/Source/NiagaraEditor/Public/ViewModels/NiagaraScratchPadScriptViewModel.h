@@ -101,8 +101,7 @@ public:
 
 	NIAGARAEDITOR_API FSimpleDelegate& OnRequestDiscardChanges();
 
-	NIAGARAEDITOR_API void OnHierarchyChanged();
-	NIAGARAEDITOR_API void OnHierarchyPropertiesChanged();
+	NIAGARAEDITOR_API void OnHierarchyChanged(const TInstancedStruct<FHierarchyChangedPayload>& Payload);
 
 	NIAGARAEDITOR_API FOnNodeIDFocusRequested& OnNodeIDFocusRequested();
 	NIAGARAEDITOR_API FOnPinIDFocusRequested& OnPinIDFocusRequested();

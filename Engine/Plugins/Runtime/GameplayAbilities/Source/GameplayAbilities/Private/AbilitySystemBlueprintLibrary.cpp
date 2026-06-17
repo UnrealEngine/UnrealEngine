@@ -1220,7 +1220,8 @@ bool UAbilitySystemBlueprintLibrary::IsActiveGameplayEffectHandleValid(FActiveGa
 
 bool UAbilitySystemBlueprintLibrary::IsActiveGameplayEffectHandleActive(FActiveGameplayEffectHandle Handle)
 {
-	return Handle.IsValid() && Handle.GetOwningAbilitySystemComponent() && Handle.GetOwningAbilitySystemComponent()->GetActiveGameplayEffect(Handle) != nullptr;
+	// GetOwningAbilitySystemComponent will only return a valid pointer if the effect is still active
+	return Handle.IsValid() && Handle.GetOwningAbilitySystemComponent();
 }
 
 UAbilitySystemComponent* UAbilitySystemBlueprintLibrary::GetAbilitySystemComponentFromActiveGameplayEffectHandle(FActiveGameplayEffectHandle Handle)
@@ -1525,12 +1526,12 @@ bool UAbilitySystemBlueprintLibrary::IsGameplayAbilityActive(const UGameplayAbil
 {
 	if (!GameplayAbility)
 	{
-		UE_LOG(LogAbilitySystem, Error, TEXT("%hs passed in invalid (null) GameplayAbility"), __func__);
+		UE_LOGF(LogAbilitySystem, Error, "%s passed in invalid (null) GameplayAbility", __func__);
 		return false;
 	}
 	else if (!GameplayAbility->IsInstantiated())
 	{
-		UE_LOG(LogAbilitySystem, Error, TEXT("%hs passed a non-instantiated instance: %s"), __func__, *GetNameSafe(GameplayAbility));
+		UE_LOGF(LogAbilitySystem, Error, "%s passed a non-instantiated instance: %ls", __func__, *GetNameSafe(GameplayAbility));
 		return false;
 	}
 

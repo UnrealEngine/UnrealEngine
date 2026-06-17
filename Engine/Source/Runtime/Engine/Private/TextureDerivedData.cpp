@@ -95,7 +95,7 @@ static bool IsUsingNewDerivedData()
 			{
 				GConfig->GetBool(TEXT("TextureBuild"), TEXT("NewTextureBuilds"), bUseNewDerivedData, GEditorIni);
 			}
-			UE_CLOG(bUseNewDerivedData, LogTexture, Log, TEXT("Using new texture derived data builds."));
+			UE_CLOGF(bUseNewDerivedData, LogTexture, Log, "Using new texture derived data builds.");
 		}
 		bool bUseNewDerivedData;
 	};
@@ -316,7 +316,7 @@ static void SerializeForKey(FArchive& Ar, const FTextureBuildSettings& Settings)
 
 		if ( Settings.bCubemap || Settings.bTextureArray )
 		{
-			TempName = FName(TEXT("Sliced Resize Bug Fix 03/07/2024"));
+			TempName = FName("Sliced Resize Bug Fix 03/07/2024");
 			Ar << TempName;
 		}
 	}
@@ -762,7 +762,7 @@ static void ModifyMaxTextureResolutionBuildSettingsForPlatformLimit(
 
 		if ( BuiltSizeZ > MaxDimension && ! OutSettings.bVolume )
 		{
-			UE_LOG(LogTexture, Error, TEXT("Texture %s non-volume has huge Z depth!"), 
+			UE_LOGF(LogTexture, Error, "Texture %ls non-volume has huge Z depth!", 
 				*Texture.GetPathName());
 
 			OutSettings.MaxTextureResolution = 4;
@@ -770,7 +770,7 @@ static void ModifyMaxTextureResolutionBuildSettingsForPlatformLimit(
 		}
 		else
 		{
-			UE_LOG(LogTexture, Warning, TEXT("Texture %s exceeds maximum dimensions : %d x %d x %d > %d , shrinking..."), *Texture.GetPathName(),
+			UE_LOGF(LogTexture, Warning, "Texture %ls exceeds maximum dimensions : %d x %d x %d > %d , shrinking...", *Texture.GetPathName(),
 				BuiltSizeX, BuiltSizeY, BuiltSizeZ, MaxDimension
 				);
 		}
@@ -793,7 +793,7 @@ static void ModifyMaxTextureResolutionBuildSettingsForPlatformLimit(
 
 	if ( PixelFormat == PF_Unknown )
 	{
-		UE_LOG(LogTexture, Error, TEXT("Texture %s failed GetOutputPixelFormatWithFallback (format=%s)"), 
+		UE_LOGF(LogTexture, Error, "Texture %ls failed GetOutputPixelFormatWithFallback (format=%ls)", 
 			*Texture.GetPathName(),
 			*OutSettings.TextureFormatName.ToString());
 			
@@ -805,7 +805,7 @@ static void ModifyMaxTextureResolutionBuildSettingsForPlatformLimit(
 
 	if ( SurfaceBytes > MaxSurfaceBytes || TotalBytes > MaxPackageBytes )
 	{
-		UE_LOG(LogTexture, Warning, TEXT("Texture %s exceeds maximum size of surface or package: %d x %d x %d x %s = {%lld,%lld bytes} exceeds limit {%lld,%lld bytes} shrinking..."), *Texture.GetPathName(),
+		UE_LOGF(LogTexture, Warning, "Texture %ls exceeds maximum size of surface or package: %d x %d x %d x %ls = {%lld,%lld bytes} exceeds limit {%lld,%lld bytes} shrinking...", *Texture.GetPathName(),
 			BuiltSizeX, BuiltSizeY, BuiltSizeZ, GetPixelFormatString(PixelFormat),
 			SurfaceBytes,TotalBytes,
 			MaxSurfaceBytes,MaxPackageBytes
@@ -841,7 +841,7 @@ static void ModifyMaxTextureResolutionBuildSettingsForPlatformLimit(
 		// after scaling to MaxTextureResolution, LODBiasNoCinematics will be applied
 			
 		const UTextureLODSettings& LODSettings = TargetPlatform->GetTextureLODSettings();
- 		const uint32 LODBiasNoCinematics = FMath::Max<int32>(LODSettings.CalculateLODBias(BuiltSizeX, BuiltSizeY, Texture.MaxTextureSize, Texture.LODGroup, Texture.LODBias, 0, Texture.MipGenSettings, OutSettings.bVirtualStreamable), 0);
+ 		const uint32 LODBiasNoCinematics = FMath::Max<int32>(LODSettings.CalculateLODBias(BuiltSizeX, BuiltSizeY, Texture.GetMinTextureSize(), Texture.GetMaxTextureSize(), Texture.LODGroup, Texture.LODBias, 0, Texture.MipGenSettings, OutSettings.bVirtualStreamable, Texture.IsStreamable()), 0);
 
 		int64 MaxTextureResolutionUp = ((int64)OutSettings.MaxTextureResolution)<<LODBiasNoCinematics;
 
@@ -901,18 +901,23 @@ static void FinalizeBuildSettingsForLayer(
 	{
 		// note : FinalizeVirtualTextureLayerFormat is run outside of the normal TextureFormatName set up ; fix?
 		//	should be done inside GetPlatformTextureFormatNamesWithPrefix
-		//	this is only used by Android & iOS
+		//	this is only used by Android & iOS (changes DXT to ASTC/ETC)
 		//  the reason to do it here is we now have bVirtualStreamable, which is not available at the earlier call
 		
-		// FinalizeVirtualTextureLayerFormat assumes (incorrectly) that it gets non-prefixed names, so remove them :
+		// The platform FinalizeVirtualTextureLayerFormat assumes (incorrectly) that it gets non-prefixed names, so remove them :
 
-		// VT does not tile so should never have a platform prefix, but could have an Oodle prefix
-		checkSlow( OutSettings.TextureFormatName == UE::TextureBuildUtilities::TextureFormatRemovePlatformPrefixFromName(OutSettings.TextureFormatName) );
-		
+		// Virtual textures always strip the child format prefix prior to actual encode since VTs never tile.
+		// must match VirtualTextureDataBuilder.cpp
+		OutSettings.TextureFormatName = UE::TextureBuildUtilities::TextureFormatRemovePlatformPrefixFromName(OutSettings.TextureFormatName);
+
+		// May still have an Oodle prefix, remove that :
 		FName NameWithoutPrefix = UE::TextureBuildUtilities::TextureFormatRemovePrefixFromName(OutSettings.TextureFormatName);
 		FName ModifiedName = TargetPlatform->FinalizeVirtualTextureLayerFormat(NameWithoutPrefix);
 		if ( NameWithoutPrefix != ModifiedName )
 		{
+			// if the platform FinalizeVirtualTextureLayerFormat changed our format, take that change (with no Oodle) prefix)
+			//	otherwise, leave TextureFormatName along (with Oodle prefix)
+			// POSSIBLE BUG : if the Platform changed us to a different DXT format that should have Oodle prefix, we lost it here!
 			OutSettings.TextureFormatName = ModifiedName;
 		}
 	}
@@ -1067,6 +1072,17 @@ ENGINE_API ETextureEncodeSpeed UTexture::GetDesiredEncodeSpeed() const
 	return FResolvedTextureEncodingSettings::Get().EncodeSpeed;
 }
 
+int32 UTexture::GetMinTextureSize() const
+{
+	if (VirtualTextureStreaming)
+	{
+		FVirtualTextureBuildSettings VirtualTextureBuildSettings;
+		GetVirtualTextureBuildSettings(VirtualTextureBuildSettings);
+		return FVirtualTextureBuildSettings::ClampAndAlignTileSize(VirtualTextureBuildSettings.TileSize);
+	}
+	return 0;
+}
+
 // from Texture.cpp
 extern FName GetLatestOodleTextureSdkVersion();
 
@@ -1210,12 +1226,12 @@ static void GetTextureBuildSettings(
 	else if ( TextureClass == ETextureClass::TwoDDynamic ||
 		TextureClass == ETextureClass::Other2DNoSource )
 	{
-		UE_LOG(LogTexture, Warning, TEXT("Unexpected texture build for dynamic texture? (%s)"),*Texture.GetName());
+		UE_LOGF(LogTexture, Warning, "Unexpected texture build for dynamic texture? (%ls)",*Texture.GetName());
 	}
 	else
 	{
 		// unknown TextureType ?
-		UE_LOG(LogTexture, Error, TEXT("Unexpected texture build for unknown texture class? (%s)"),*Texture.GetName());
+		UE_LOGF(LogTexture, Error, "Unexpected texture build for unknown texture class? (%ls)",*Texture.GetName());
 	}
 
 	bool bDownsampleWithAverage;
@@ -1249,7 +1265,7 @@ static void GetTextureBuildSettings(
 	if ( Texture.RequiresVirtualTexturing() && ! bVirtualTextureStreaming )
 	{
 		// should not get here; earlier call to CanBuildPlatformData() should have returned false
-		UE_LOG(LogTexture, Error, TEXT("Texture RequiresVirtualTexturing but VT is off (%s)"),*Texture.GetName());
+		UE_LOGF(LogTexture, Error, "Texture RequiresVirtualTexturing but VT is off (%ls)",*Texture.GetName());
 
 		// no way to error out and abort the build from here (this function returns void)
 		// return false;
@@ -1275,7 +1291,7 @@ static void GetTextureBuildSettings(
 	if (bVirtualTextureStreaming && MipGenSettings == TMGS_NoMipmaps)
 	{
 		MipGenSettings = TMGS_SimpleAverage;
-		UE_LOG(LogTexture, Display, TEXT("Texture %s is virtual and has NoMips - forcing to SimpleAverage."), *Texture.GetPathName());
+		UE_LOGF(LogTexture, Display, "Texture %ls is virtual and has NoMips - forcing to SimpleAverage.", *Texture.GetPathName());
 	}
 	if (bVirtualTextureStreaming && MipGenSettings == TMGS_LeaveExistingMips)
 	{
@@ -1288,7 +1304,7 @@ static void GetTextureBuildSettings(
 			if (Block.NumMips != ExpectedNumMips)
 			{
 				MipGenSettings = TMGS_SimpleAverage;
-				UE_LOG(LogTexture, Warning, TEXT("Texture %s is virtual and has LeaveExistingMips with an incomplete mip chain - forcing to SimpleAverage (Block %d has %d mips, expected %d)."), 
+				UE_LOGF(LogTexture, Warning, "Texture %ls is virtual and has LeaveExistingMips with an incomplete mip chain - forcing to SimpleAverage (Block %d has %d mips, expected %d).", 
 					*Texture.GetPathName(),
 					BlockIndex,
 					Block.NumMips,
@@ -1299,7 +1315,7 @@ static void GetTextureBuildSettings(
 	}
 	if ( Texture.Source.GetNumBlocks() > 1 && !bVirtualTextureStreaming )
 	{
-		UE_LOG(LogTexture, Warning, TEXT("Texture '%s' has UDIM Blocks, but Virtual Texturing is off for platform '%s'. Only the first UDIM block will be built for the platform."),
+		UE_LOGF(LogTexture, Warning, "Texture '%ls' has UDIM Blocks, but Virtual Texturing is off for platform '%ls'. Only the first UDIM block will be built for the platform.",
 			*Texture.GetPathName(),
 			*TargetPlatform.IniPlatformName());
 	}
@@ -1323,8 +1339,8 @@ static void GetTextureBuildSettings(
 		OutBuildSettings.CompositeTextureMode = CTM_Disabled;
 	}
 
-	OutBuildSettings.LODBias = TextureLODSettings.CalculateLODBias(SourceSize.X, SourceSize.Y, Texture.MaxTextureSize, Texture.LODGroup, Texture.LODBias, Texture.NumCinematicMipLevels, Texture.MipGenSettings, bVirtualTextureStreaming);
-	OutBuildSettings.LODBiasWithCinematicMips = TextureLODSettings.CalculateLODBias(SourceSize.X, SourceSize.Y, Texture.MaxTextureSize, Texture.LODGroup, Texture.LODBias, 0, Texture.MipGenSettings, bVirtualTextureStreaming);
+	OutBuildSettings.LODBias = TextureLODSettings.CalculateLODBias(SourceSize.X, SourceSize.Y, Texture.GetMinTextureSize(), Texture.GetMaxTextureSize(), Texture.LODGroup, Texture.LODBias, Texture.NumCinematicMipLevels, Texture.MipGenSettings, bVirtualTextureStreaming, Texture.IsStreamable());
+	OutBuildSettings.LODBiasWithCinematicMips = TextureLODSettings.CalculateLODBias(SourceSize.X, SourceSize.Y, Texture.GetMinTextureSize(), Texture.GetMaxTextureSize(), Texture.LODGroup, Texture.LODBias, 0, Texture.MipGenSettings, bVirtualTextureStreaming, Texture.IsStreamable());
 	OutBuildSettings.PowerOfTwoMode = Texture.PowerOfTwoMode;
 	OutBuildSettings.PaddingColor = Texture.PaddingColor;
 	OutBuildSettings.bPadWithBorderColor = Texture.bPadWithBorderColor;
@@ -1388,7 +1404,7 @@ static void GetTextureBuildSettings(
 	// only show a warning for textures where Downscale setting would have effect if it was used
 	else if (Downscale != 1.f)
 	{
-		UE_LOG(LogTexture, Warning, TEXT("Downscale setting of %f was not used when building texture %s%s."), Downscale, *Texture.GetName(),
+		UE_LOGF(LogTexture, Warning, "Downscale setting of %f was not used when building texture %ls%ls.", Downscale, *Texture.GetName(),
 			bVirtualTextureStreaming ? TEXT(" because it is using virtual texturing") :
 			MipGenSettings != TMGS_NoMipmaps ? TEXT(" because it is using mipmaps") :
 			!Texture.IsA(UTexture2D::StaticClass()) ? TEXT(" because it is only supported for 2D textures") :
@@ -1461,9 +1477,12 @@ static void GetBuildSettingsForTargetPlatform(
 	TArray<FTexturePlatformData::FTextureEncodeResultMetadata>* OutResultMetadataPerLayer // can be nullptr if not needed
 )
 {
+	// Beware GetTargetPlatformBuildSettings and GetBuildSettingsForTargetPlatform are almost code dupes of each other; keep in sync!
+	//	todo: refactor to dedupe
+
 	check(TargetPlatform != NULL);
 
-	const UTextureLODSettings* LODSettings = (UTextureLODSettings*)UDeviceProfileManager::Get().FindProfile(TargetPlatform->PlatformName());
+	const UTextureLODSettings* LODSettings = UDeviceProfileManager::Get().FindProfile(TargetPlatform->CookingDeviceProfileName())->GetTextureLODSettings();
 	FTextureBuildSettings SourceBuildSettings;
 	FTexturePlatformData::FTextureEncodeResultMetadata SourceMetadata;
 	GetTextureBuildSettings(Texture, *LODSettings, *TargetPlatform, InEncodeSpeed, SourceBuildSettings, &SourceMetadata);
@@ -1525,14 +1544,14 @@ static void GetBuildSettingsForRunningPlatform(
 		{
 			if (Texture.VirtualTextureStreaming)
 			{
-				UE_LOG(LogTexture, Display, TEXT("Platform viewing not supported with virtual textures (%s)"), *Texture.GetPathName());
+				UE_LOGF(LogTexture, Display, "Platform viewing not supported with virtual textures (%ls)", *Texture.GetPathName());
 			}
 			else if (Texture.Availability == ETextureAvailability::GPU) // only makes sense if encoded!
 			{
 				ITargetPlatform* OverridePlatform = TPM->FindTargetPlatform(Texture.OverrideRunningPlatformName);
 				if (OverridePlatform)
 				{
-					UE_LOG(LogTexture, Display, TEXT("Overriding running platform for texture %s from %s to %s"), *Texture.GetPathName(), *TargetPlatform->PlatformName(), *OverridePlatform->PlatformName());
+					UE_LOGF(LogTexture, Display, "Overriding running platform for texture %ls from %ls to %ls", *Texture.GetPathName(), *TargetPlatform->PlatformName(), *OverridePlatform->PlatformName());
 					TargetPlatform = OverridePlatform;
 					bNeedsDecode = true;
 				}
@@ -1588,18 +1607,12 @@ static void GetBuildSettingsPerFormat(
 			FTextureBuildSettings& OutSettings = OutSettingPerLayer.Add_GetRef(SourceBuildSettings);
 			OutSettings.TextureFormatName = PlatformFormatsPerLayer[LayerIndex];
 
-			if (OutSettings.bVirtualStreamable)
-			{
-				// Virtual textures always strip the child format prefix prior to actual encode since VTs never tile.
-				// must match VirtualTextureDataBuilder.cpp
-				OutSettings.TextureFormatName = UE::TextureBuildUtilities::TextureFormatRemovePlatformPrefixFromName(OutSettings.TextureFormatName);
-			}
-
 			FTexturePlatformData::FTextureEncodeResultMetadata* OutResultMetadata = nullptr;
 			if (OutResultMetadataPerLayer && SourceResultMetadata)
 			{
 				OutResultMetadata = &OutResultMetadataPerLayer->Add_GetRef(*SourceResultMetadata);			
 			}
+
 			FinalizeBuildSettingsForLayer(Texture, LayerIndex, TargetPlatform, InEncodeSpeed, OutSettings, OutResultMetadata);
 		}
 	}
@@ -1662,7 +1675,7 @@ int64 PutDerivedDataInCache(FTexturePlatformData* DerivedData, const FString& De
 
 		if (bDDCError)
 		{
-			UE_LOG(LogTexture, Fatal, TEXT("Error %s"), *LogString);
+			UE_LOGF(LogTexture, Fatal, "Error %ls", *LogString);
 		}
 
 		// Note that calling StoreInDerivedDataCache() also calls RemoveBulkData().
@@ -1794,6 +1807,14 @@ void FTexturePlatformData::Cache(
 	// Flush any existing async task and ignore results.
 	CancelCache();
 
+	if ( InTexture.Source.GetNumLayers() == 0 )
+	{
+		UE_LOGF(LogTexture, Error, "Attempt to cache texture with zero layers [%ls]", *InTexture.GetName());
+		return;
+	}
+
+	check( InSettingsPerLayerFetchOrBuild != nullptr );
+
 	ETextureCacheFlags Flags = ETextureCacheFlags(InFlags);
 
 	if (IsUsingNewDerivedData() && InTexture.Source.GetNumLayers() == 1 && !InSettingsPerLayerFetchOrBuild->bVirtualStreamable)
@@ -1814,7 +1835,7 @@ void FTexturePlatformData::Cache(
 		{
 			return;
 		}
-		UE_LOG(LogTexture, Warning, TEXT("Failed to create requested DDC2 build task for texture %s -- falling back to DDC1"), *InTexture.GetName());
+		UE_LOGF(LogTexture, Warning, "Failed to create requested DDC2 build task for texture %ls -- falling back to DDC1", *InTexture.GetName());
 	}
 
 	//
@@ -2075,7 +2096,7 @@ static bool LoadDerivedStreamingMips(FTexturePlatformData& PlatformData, int32 F
 	}
 	else
 	{
-		UE_LOG(LogTexture, Error, TEXT("Attempting to stream in mips for texture that has not generated a supported derived data key format."));
+		UE_LOGF(LogTexture, Error, "Attempting to stream in mips for texture that has not generated a supported derived data key format.");
 	}
 
 	return !bMiss;
@@ -2592,7 +2613,7 @@ bool FTexturePlatformData::TryLoadMipsWithSizes(int32 FirstMipToLoad, void** Out
 				// Also check if editor data is available, in which case we are probably loading cooked data in the editor.
 				if (!FPlatformProperties::HasEditorOnlyData() && CVarSetTextureStreaming.GetValueOnAnyThread() != 0)
 				{
-					UE_CLOG(Mip.BulkData.IsInSeparateFile(), LogTexture, Error, TEXT("Loading non-streamed mips from an external bulk file.  This is not desireable.  File %s"),
+					UE_CLOGF(Mip.BulkData.IsInSeparateFile(), LogTexture, Error, "Loading non-streamed mips from an external bulk file.  This is not desireable.  File %ls",
 						*(Mip.BulkData.GetDebugName()) );
 				}
 #endif
@@ -2608,7 +2629,7 @@ bool FTexturePlatformData::TryLoadMipsWithSizes(int32 FirstMipToLoad, void** Out
 
 	if (NumMipsCached != (LoadableMips - FirstMipToLoad))
 	{
-		UE_LOG(LogTexture, Verbose, TEXT("TryLoadMips failed for %.*s, NumMipsCached: %d, LoadableMips: %d, FirstMipToLoad: %d"),
+		UE_LOGF(LogTexture, Verbose, "TryLoadMips failed for %.*ls, NumMipsCached: %d, LoadableMips: %d, FirstMipToLoad: %d",
 			DebugContext.Len(), DebugContext.GetData(),
 			NumMipsCached,
 			LoadableMips,
@@ -2945,7 +2966,7 @@ static void SerializePlatformData(
 		const int32 FirstMipTailMip = NumMips - (int32)PlatformData->GetNumMipsInTail();
 		check(FirstMipTailMip >= 0);
 
-		FirstMipToSerialize = Ar.CookingTarget()->GetTextureLODSettings().CalculateLODBias(Width, Height, Texture->MaxTextureSize, LODGroup, LODBias, 0, MipGenSetting, bIsVirtual);
+		FirstMipToSerialize = Ar.CookingTarget()->GetTextureLODSettings().CalculateLODBias(Width, Height, Texture->GetMinTextureSize(), Texture->GetMaxTextureSize(), LODGroup, LODBias, 0, MipGenSetting, bIsVirtual, Texture->IsStreamable());
 		if (!bIsVirtual)
 		{
 			// Reassign NumMips as the number of mips starting from FirstMipToSerialize.
@@ -2970,7 +2991,7 @@ static void SerializePlatformData(
 				{
 					// If you are here because you're trying to LODBias a texture with no mips and using this as a workaround,
 					// look at the Downscale setting.
-					UE_LOG(LogTexture, Warning, TEXT("MipLoadOption OnlyFirstMip can't be applied to non pow2 textures, see Downscale option if this is being used as a workaround for LODBias on NoMipMaps. Texture: %s"), *Texture->GetName());
+					UE_LOGF(LogTexture, Warning, "MipLoadOption OnlyFirstMip can't be applied to non pow2 textures, see Downscale option if this is being used as a workaround for LODBias on NoMipMaps. Texture: %ls", *Texture->GetName());
 				}
 			}
 		}
@@ -2994,7 +3015,7 @@ static void SerializePlatformData(
 		if (bStreamable)
 	#endif
 		{
-			check(Texture->IsPossibleToStream());
+			check(Texture && Texture->IsPossibleToStream());
 
 			int32 NumNonStreamingMips = PlatformData->GetNumNonStreamingMips(/*bIsStreamingPossible*/ true);
 			// NumMips has been reduced by FirstMipToSerialize (LODBias)
@@ -3061,6 +3082,7 @@ static void SerializePlatformData(
 			CookTags->Add(Texture, "Size", MoveTemp(DimensionsStr));
 		}
 
+		check(Texture);
 		CookTags->Add(Texture, "Format", FString(GPixelFormats[PlatformData->PixelFormat].Name));
 
 		// Add in diff keys for change detection/blame.
@@ -3174,7 +3196,7 @@ static void SerializePlatformData(
 			}
 			else
 			{
-				UE_LOG(LogTexture, Warning, TEXT("Invalid pixel format '%s' for texture '%s'."), *PixelFormatString, Texture ? *Texture->GetPathName() : TEXT(""));
+				UE_LOGF(LogTexture, Warning, "Invalid pixel format '%ls' for texture '%ls'.", *PixelFormatString, Texture ? *Texture->GetPathName() : TEXT(""));
 				PlatformData->PixelFormat = PF_Unknown;
 			}
 		}
@@ -3273,7 +3295,7 @@ static void SerializePlatformData(
 		}
 		else
 		{
-			UE_LOG(LogTexture, Warning, TEXT("Invalid pixel format '%s' for texture '%s'."), *PixelFormatString, Texture ? *Texture->GetPathName() : TEXT(""));
+			UE_LOGF(LogTexture, Warning, "Invalid pixel format '%ls' for texture '%ls'.", *PixelFormatString, Texture ? *Texture->GetPathName() : TEXT(""));
 			PlatformData->PixelFormat = PF_Unknown;
 		}
 	}
@@ -3473,6 +3495,7 @@ void FTexturePlatformData::SerializeCooked(FArchive& Ar, UTexture* Owner, bool b
 bool UTexture2DArray::GetMipData(int32 InFirstMipToLoad, TArray<FUniqueBuffer, TInlineAllocator<MAX_TEXTURE_MIP_COUNT>>& OutMipData)
 {
 	FTexturePlatformData* LocalPlatformData = GetPlatformData();
+	check( LocalPlatformData != nullptr );
 	const int32 ReadableMipCount = LocalPlatformData->Mips.Num() - (LocalPlatformData->GetNumMipsInTail() > 0 ? LocalPlatformData->GetNumMipsInTail() - 1 : 0);
 
 	int32 OutputMipCount = ReadableMipCount - InFirstMipToLoad;
@@ -3484,15 +3507,16 @@ bool UTexture2DArray::GetMipData(int32 InFirstMipToLoad, TArray<FUniqueBuffer, T
 	if (LocalPlatformData->TryLoadMipsWithSizes(InFirstMipToLoad, MipData, MipSizes, GetPathName()) == false)
 	{
 		// Unable to load mips from the cache. Rebuild the texture and try again.
-		UE_LOG(LogTexture, Warning, TEXT("GetMipData failed for %s (%s)"),
+		UE_LOGF(LogTexture, Warning, "UTexture2DArray GetMipData failed for %ls (%ls)",
 			*GetPathName(), GPixelFormats[GetPixelFormat()].Name);
 #if WITH_EDITOR
 		if (!GetOutermost()->bIsCookedForEditor)
 		{
 			ForceRebuildPlatformData();
+			LocalPlatformData = GetPlatformData();
 			if (LocalPlatformData->TryLoadMipsWithSizes(InFirstMipToLoad, MipData, MipSizes, GetPathName()) == false)
 			{
-				UE_LOG(LogTexture, Error, TEXT("TryLoadMipsWithSizes still failed after ForceRebuildPlatformData %s."), *GetPathName());
+				UE_LOGF(LogTexture, Error, "TryLoadMipsWithSizes still failed after ForceRebuildPlatformData %ls.", *GetPathName());
 				return false;
 			}
 		}
@@ -3526,13 +3550,14 @@ bool UTexture2D::GetInitialMipData(int32 FirstMipToLoad, TArrayView<void*> OutMi
 	}
 	else
 	{
+		check( GetPlatformData() != nullptr );
 		bLoaded = GetPlatformData()->TryLoadMipsWithSizes(FirstMipToLoad, OutMipData.GetData(), OutMipSize.GetData(), GetPathName());
 	}
 
 	if (!bLoaded)
 	{
 		// Unable to load mips from the cache. Rebuild the texture and try again.
-		UE_LOG(LogTexture,Warning,TEXT("GetMipData failed for %s (%s)"),
+		UE_LOGF(LogTexture,Warning,"UTexture2D::GetInitialMipData failed for %ls (%ls)",
 			*GetPathName(), GPixelFormats[GetPixelFormat()].Name);
 #if WITH_EDITOR
 		if (!GetOutermost()->bIsCookedForEditor)
@@ -3540,7 +3565,7 @@ bool UTexture2D::GetInitialMipData(int32 FirstMipToLoad, TArrayView<void*> OutMi
 			ForceRebuildPlatformData();
 			if (GetPlatformData()->TryLoadMipsWithSizes(FirstMipToLoad, OutMipData.GetData(), OutMipSize.GetData(), GetPathName()) == false)
 			{
-				UE_LOG(LogTexture, Error, TEXT("TryLoadMips still failed after ForceRebuildPlatformData %s."), *GetPathName());
+				UE_LOGF(LogTexture, Error, "TryLoadMips still failed after ForceRebuildPlatformData %ls.", *GetPathName());
 			}
 		}
 #endif // #if WITH_EDITOR
@@ -3550,10 +3575,12 @@ bool UTexture2D::GetInitialMipData(int32 FirstMipToLoad, TArrayView<void*> OutMi
 
 void UTextureCube::GetMipData(int32 FirstMipToLoad, void** OutMipData)
 {
+	check( GetPlatformData() != nullptr );
+
 	if (GetPlatformData()->TryLoadMips(FirstMipToLoad, OutMipData, GetPathName()) == false)
 	{
 		// Unable to load mips from the cache. Rebuild the texture and try again.
-		UE_LOG(LogTexture,Warning,TEXT("GetMipData failed for %s (%s)"),
+		UE_LOGF(LogTexture,Warning,"UTextureCube::GetMipData failed for %ls (%ls)",
 			*GetPathName(), GPixelFormats[GetPixelFormat()].Name);
 #if WITH_EDITOR
 		if (!GetOutermost()->bIsCookedForEditor)
@@ -3561,7 +3588,7 @@ void UTextureCube::GetMipData(int32 FirstMipToLoad, void** OutMipData)
 			ForceRebuildPlatformData();
 			if (GetPlatformData()->TryLoadMips(FirstMipToLoad, OutMipData, GetPathName()) == false)
 			{
-				UE_LOG(LogTexture, Error, TEXT("TryLoadMips still failed after ForceRebuildPlatformData %s."), *GetPathName());
+				UE_LOGF(LogTexture, Error, "TryLoadMips still failed after ForceRebuildPlatformData %ls.", *GetPathName());
 			}
 		}
 #endif // #if WITH_EDITOR
@@ -3683,7 +3710,7 @@ void UTexture::CachePlatformData(bool bAsyncCache, bool bAllowAsyncBuild, bool b
 				}
 			default:
 				{
-					UE_LOG(LogTexture, Fatal, TEXT("Invalid encode speed in CachePlatformData"));
+					UE_LOGF(LogTexture, Fatal, "Invalid encode speed in CachePlatformData");
 				}
 			}
 
@@ -4454,7 +4481,7 @@ bool UTexture::DownsizeImageUsingTextureSettings(const ITargetPlatform* TargetPl
 
 	if (TargetSize <= 1 || LayerIndex < 0 || InOutImage.IsImageInfoValid() == false)
 	{
-		UE_LOG(LogTexture, Error, TEXT("Invalid parameter supplied to DownsizeImageUsingTextureSettings target size = %d layer index = %d image valid: %s"),
+		UE_LOGF(LogTexture, Error, "Invalid parameter supplied to DownsizeImageUsingTextureSettings target size = %d layer index = %d image valid: %ls",
 			TargetSize, LayerIndex, InOutImage.IsImageInfoValid() ? TEXT("true") : TEXT("false"));
 		return false;
 	}
@@ -4472,7 +4499,7 @@ bool UTexture::DownsizeImageUsingTextureSettings(const ITargetPlatform* TargetPl
 
 	if (LayerIndex >= SettingPerLayer.Num())
 	{
-		UE_LOG(LogTexture, Error, TEXT("Invalid layer supplied to DownsizeImageUsingTextureSettings, layer index = %d"), LayerIndex);
+		UE_LOGF(LogTexture, Error, "Invalid layer supplied to DownsizeImageUsingTextureSettings, layer index = %d", LayerIndex);
 		return false;
 	}
 
@@ -4560,6 +4587,12 @@ bool UTexture::DownsizeImageUsingTextureSettings(const ITargetPlatform* TargetPl
 
 void UTexture::GetTargetPlatformBuildSettings(const ITargetPlatform* TargetPlatform, TArray<TArray<FTextureBuildSettings>>& OutSettingPerSupportedFormatPerLayer) const
 {
+	// OutSettingPerSupportedFormatPerLayer is an array for platforms that have multiple different texture format modes (eg. Android_Multi)
+
+	// Beware GetTargetPlatformBuildSettings and GetBuildSettingsForTargetPlatform are almost code dupes of each other; keep in sync!
+	//	todo: refactor to dedupe
+	//GetBuildSettingsForTargetPlatform(*this,TargetPlatform,ETextureEncodeSpeed::Final,...);
+
 	ETextureEncodeSpeed EncodeSpeed = ETextureEncodeSpeed::Final;
 
 	if (!TargetPlatform)
@@ -4568,7 +4601,7 @@ void UTexture::GetTargetPlatformBuildSettings(const ITargetPlatform* TargetPlatf
 		return;
 	}
 
-	const UTextureLODSettings* LODSettings = (UTextureLODSettings*)UDeviceProfileManager::Get().FindProfile(TargetPlatform->PlatformName());
+	const UTextureLODSettings* LODSettings = UDeviceProfileManager::Get().FindProfile(TargetPlatform->CookingDeviceProfileName())->GetTextureLODSettings();
 	FTextureBuildSettings SourceBuildSettings;
 	FTexturePlatformData::FTextureEncodeResultMetadata SourceMetadata;
 	GetTextureBuildSettings(*this, *LODSettings, *TargetPlatform, EncodeSpeed, SourceBuildSettings, &SourceMetadata);

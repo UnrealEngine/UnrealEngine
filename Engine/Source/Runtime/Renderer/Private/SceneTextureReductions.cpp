@@ -6,12 +6,12 @@
 
 #include "SceneTextureReductions.h"
 #include "DataDrivenShaderPlatformInfo.h"
-#include "ScenePrivate.h"
 #include "RenderGraph.h"
 #include "PixelShaderUtils.h"
 #include "SceneTextureParameters.h"
 #include "PostProcess/PostProcessing.h" // for FPostProcessVS
 #include "Froxel/Froxel.h"
+#include "SceneRendering.h"
 
 static TAutoConsoleVariable<int32> CVarHZBBuildUseCompute(
 	TEXT("r.HZB.BuildUseCompute"), 1,
@@ -105,14 +105,7 @@ IMPLEMENT_GLOBAL_SHADER(FHZBBuildCS, "/Engine/Private/HZB.usf", "HZBBuildCS", SF
 
 static bool HZBBuildUseCompute(EShaderPlatform ShaderPlatform)
 {
-	if (IsMobilePlatform(ShaderPlatform))
-	{
-		return false;
-	}
-	else
-	{
-		return CVarHZBBuildUseCompute.GetValueOnRenderThread() == 1;
-	}
+	return CVarHZBBuildUseCompute.GetValueOnRenderThread() == 1;
 }
 
 void BuildHZB(
@@ -147,7 +140,8 @@ void BuildHZB(
 	int32 NumMips = FMath::Max(FMath::FloorToInt(FMath::Log2(FMath::Max<float>(HZBSize.X, HZBSize.Y))), 1);
 
 	bool bReduceClosestDepth = OutClosestHZBTexture != nullptr;
-	bool bUseCompute = bReduceClosestDepth || HZBBuildUseCompute(ShaderPlatform);
+	// Force compute when a VisBuffer is provided, since HZBBuildPS does not support sampling it.
+	bool bUseCompute = bReduceClosestDepth || (VisBufferTexture != nullptr) || HZBBuildUseCompute(ShaderPlatform);
 
 	FRDGTextureDesc HZBDesc = FRDGTextureDesc::Create2D(
 		HZBSize, Format,

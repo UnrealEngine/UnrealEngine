@@ -13,10 +13,10 @@ FHttpThreadBase* FAppleHttpManager::CreateHttpThread()
 {
 	if (bUseEventLoop)
 	{
-		UE_LOG(LogHttp, Log, TEXT("CreateHttpThread using FAppleEventLoopHttpThread"));
+		UE_LOGF(LogHttp, Log, "CreateHttpThread using FAppleEventLoopHttpThread");
 		return new FAppleEventLoopHttpThread();
 	}
 
-	UE_LOG(LogHttp, Log, TEXT("CreateHttpThread using FLegacyHttpThread"));
+	UE_LOGF(LogHttp, Log, "CreateHttpThread using FLegacyHttpThread");
 	return new FLegacyHttpThread();
 }

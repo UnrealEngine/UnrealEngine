@@ -92,11 +92,9 @@ namespace UE::Mutable::Private
 		Data.NumExtraLODsToBuildAfterFirstLOD = NumExtraLODsToBuildAfterFirstLOD;
     }
 
-	void NodeObjectNew::AddExtensionDataNode(Ptr<NodeExtensionData> Node, const FString& InName)
+	void NodeObjectNew::AddExtensionDataNode(Ptr<NodeExtensionData> Node)
 	{
-		NodeObjectNew::FNamedExtensionDataNode& Entry = ExtensionDataNodes.AddDefaulted_GetRef();
-		Entry.Node = Node;
-		Entry.Name = InName;
+		ExtensionDataNodes.Add(Node);
 	}
 }
 

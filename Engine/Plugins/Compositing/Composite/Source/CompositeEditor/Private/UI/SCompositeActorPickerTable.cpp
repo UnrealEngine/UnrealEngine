@@ -2,10 +2,18 @@
 
 #include "SCompositeActorPickerTable.h"
 
+#include "ActorTreeItem.h"
+#include "CompositeCoreSettings.h"
+#include "CompositeMeshActor.h"
 #include "Components/PrimitiveComponent.h"
+#include "SceneOutlinerFilters.h"
 #include "CompositeEditorCommands.h"
+#include "CompositeEditorPanelSettings.h"
+#include "CompositeEditorStyle.h"
+#include "ContentBrowserModule.h"
 #include "Editor.h"
 #include "EditorActorFolders.h"
+#include "IContentBrowserSingleton.h"
 #include "SceneOutlinerDragDrop.h"
 #include "SCompositeActorPickerSceneOutliner.h"
 #include "ScopedTransaction.h"
@@ -15,10 +23,11 @@
 #include "DragAndDrop/FolderDragDropOp.h"
 #include "Editor/EditorWidgets/Public/SDropTarget.h"
 #include "Filters/SFilterSearchBox.h"
+#include "Framework/Application/SlateApplication.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialInstance.h"
 #include "Misc/TextFilter.h"
-#include "Modules/ModuleManager.h"
 #include "Styling/SlateIconFinder.h"
 #include "Widgets/Images/SLayeredImage.h"
 #include "Widgets/Input/SCheckBox.h"
@@ -90,6 +99,39 @@ public:
 						AddIcon
 					]
 				]
+
+				+SHorizontalBox::Slot()
+				.AutoWidth()
+				.Padding(0.0f, 0.0f, 4.0f, 0.0f)
+				[
+					SNew(SCheckBox)
+					.Padding(4.0)
+					.Style(&FAppStyle::Get().GetWidgetStyle<FCheckBoxStyle>("ToggleButtonCheckbox"))
+					.Type(ESlateCheckBoxType::ToggleButton)
+					.ToolTipText(LOCTEXT("SyncSelectionToolTip", "Sync the world outliner selection with this table's selection"))
+					.IsChecked_Lambda([]
+					{
+						if (const UCompositeEditorPanelSettings* Settings = GetDefault<UCompositeEditorPanelSettings>())
+						{
+							return Settings->bSyncActorSelection ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+						}
+
+						return ECheckBoxState::Unchecked;
+					})
+					.OnCheckStateChanged_Lambda([this](ECheckBoxState CheckState)
+					{
+						if (UCompositeEditorPanelSettings* Settings = GetMutableDefault<UCompositeEditorPanelSettings>())
+						{
+							Settings->bSyncActorSelection = CheckState == ECheckBoxState::Checked;
+							Settings->SaveConfig();
+						}
+					})
+					[
+						SNew(SImage)
+						.Image(FCompositeEditorStyle::Get().GetBrush("CompositeEditor.SyncSelection"))
+						.ColorAndOpacity(FSlateColor::UseForeground())
+					]
+				]
 				
 				+SHorizontalBox::Slot()
 				.FillWidth(1.0f)
@@ -153,9 +195,15 @@ private:
 		
 		MenuBuilder.BeginSection("SceneOutliner", LOCTEXT("SceneOutlinerSectionLabel", "Browse"));
 		{
+			TSharedPtr<FSceneOutlinerFilters> Filters = SceneOutlinerFilters.Get(nullptr);
+			if (!Filters)
+			{
+				Filters = SCompositeActorPickerTable::MakeDefaultSceneOutlinerFilters();
+			}
+
 			TSharedRef<SWidget> SceneOutliner =
 				SNew(SCompositeActorPickerSceneOutliner, ActorListRef)
-				.SceneOutlinerFilters(SceneOutlinerFilters.Get(nullptr))
+				.SceneOutlinerFilters(Filters)
 				.OnActorListChanged(OnActorListChanged);
 			
 			MenuBuilder.AddWidget(SceneOutliner, FText::GetEmpty(), true);
@@ -184,9 +232,16 @@ private:
 		}
 
 		TSharedPtr<FScopedTransaction> AddActorsTransaction = nullptr;
+		int32 LastModifiedIndex = INDEX_NONE;
 
+		TArray<TSoftObjectPtr<AActor>> AddedActors;
 		for (AActor* SelectedActor : SelectedActors)
 		{
+			if (!SCompositeActorPickerTable::IsAllowedActor(SelectedActor))
+			{
+				continue;
+			}
+
 			if (ActorListRef.ActorList->Contains(SelectedActor))
 			{
 				continue;
@@ -201,11 +256,19 @@ private:
 			}
 
 			ActorListRef.ActorList->Add(SelectedActor);
+			AddedActors.Add(SelectedActor);
+			LastModifiedIndex = ActorListRef.ActorList->Num() - 1;
 		}
 
 		if (AddActorsTransaction.IsValid())
 		{
-			ActorListRef.NotifyPostEditChangeList(EPropertyChangeType::ArrayAdd);
+			if (!AddedActors.IsEmpty())
+			{
+				ActorListRef.OnActorsAdded.ExecuteIfBound(AddedActors);
+			}
+
+			ActorListRef.NotifyPostEditChangeList(EPropertyChangeType::ArrayAdd, LastModifiedIndex);
+
 			OnActorListChanged.ExecuteIfBound();
 		}
 	}
@@ -245,14 +308,19 @@ private:
 class SCompositeActorListItemRow : public SMultiColumnTableRow<SCompositeActorPickerTable::FActorListItemRef>
 {
 	using FActorListItemRef = SCompositeActorPickerTable::FActorListItemRef;
-	
+	using FOnGenerateColumnWidget = SCompositeActorPickerTable::FOnGenerateColumnWidget;
+
 public:
 	SLATE_BEGIN_ARGS(SCompositeActorListItemRow) { }
+		SLATE_EVENT(FOnGenerateColumnWidget, OnGenerateColumnWidget)
+		SLATE_ARGUMENT(const FCompositeSpawnableBindings*, SpawnableBindings)
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& InOwnerTable, const FActorListItemRef& InActorItem)
 	{
 		ActorItem = InActorItem;
+		OnGenerateColumnWidget = InArgs._OnGenerateColumnWidget;
+		SpawnableBindings = InArgs._SpawnableBindings;
 
 		STableRow<FActorListItemRef>::FArguments Args = FSuperRowType::FArguments()
 		   .Style(&FAppStyle::Get().GetWidgetStyle<FTableRowStyle>("SceneOutliner.TableViewRow"));
@@ -289,6 +357,10 @@ public:
 		{
 			return SNew(STextBlock).Text(this, &SCompositeActorListItemRow::GetActorType);
 		}
+		else if (OnGenerateColumnWidget.IsBound() && ActorItem.IsValid() && ActorItem->Actor.IsValid())
+		{
+			return OnGenerateColumnWidget.Execute(ActorItem->Actor, InColumnName);
+		}
 
 		return SNullWidget::NullWidget;
 	}
@@ -313,6 +385,14 @@ private:
 			return FText::FromString(ActorItem->Actor->GetActorNameOrLabel());
 		}
 
+		// Hint for entries that have a binding but no resolved actor yet (e.g. a sequencer
+		// spawnable that hasn't materialized, or a Multi-User peer awaiting Tick re-resolve).
+		if (ActorItem.IsValid() && SpawnableBindings != nullptr
+			&& SpawnableBindings->HasBindingAt(ActorItem->Index))
+		{
+			return LOCTEXT("SpawnableRef", "[Pending Spawnable]");
+		}
+
 		return LOCTEXT("NoneActorLabel", "None");
 	}
 
@@ -329,12 +409,15 @@ private:
 	
 private:
 	FActorListItemRef ActorItem;
+	FOnGenerateColumnWidget OnGenerateColumnWidget;
+	const FCompositeSpawnableBindings* SpawnableBindings = nullptr;
 };
 
-FCompositeActorPickerListRef::FCompositeActorPickerListRef(const TWeakObjectPtr<UObject>& InActorListOwner, const FName& InActorListPropertyName, TArray<TSoftObjectPtr<AActor>>* InActorList)
+FCompositeActorPickerListRef::FCompositeActorPickerListRef(const TWeakObjectPtr<UObject>& InActorListOwner, const FName& InActorListPropertyName, TArray<TSoftObjectPtr<AActor>>* InActorList, const FCompositeSpawnableBindings* InSpawnableBindings)
 	: ActorListOwner(InActorListOwner)
 	, ActorListPropertyName(InActorListPropertyName)
 	, ActorList(InActorList)
+	, SpawnableBindings(InSpawnableBindings)
 {
 	if (TStrongObjectPtr<UObject> PinnedOwner = ActorListOwner.Pin())
 	{
@@ -360,7 +443,7 @@ void FCompositeActorPickerListRef::NotifyPreEditChange()
 	}
 }
 
-void FCompositeActorPickerListRef::NotifyPostEditChangeList(EPropertyChangeType::Type InChangeType)
+void FCompositeActorPickerListRef::NotifyPostEditChangeList(EPropertyChangeType::Type InChangeType, int32 LastModifiedIndex)
 {
 	if (!IsValid())
 	{
@@ -370,17 +453,84 @@ void FCompositeActorPickerListRef::NotifyPostEditChangeList(EPropertyChangeType:
 	if (TStrongObjectPtr<UObject> PinnedOwner = ActorListOwner.Pin())
 	{
 		FPropertyChangedEvent ChangedEvent(ActorListProperty, InChangeType);
+		
+		// TODO: Full implementation would require an FPropertyChangedChainEvent
+
+		TMap<FString, int32> ArrayIndexPerObject;
+		ArrayIndexPerObject.Add(ActorListPropertyName.ToString(), LastModifiedIndex);
+		ChangedEvent.ObjectIteratorIndex = 0;
+		ChangedEvent.SetArrayIndexPerObject(MakeArrayView(&ArrayIndexPerObject, 1));
+
 		PinnedOwner->PostEditChangeProperty(ChangedEvent);
 	}
+}
+
+FText FCompositeActorPickerListRef::GetToolTipText(bool bShortTooltip) const
+{
+	return ActorListProperty ? ActorListProperty->GetToolTipText(bShortTooltip) : FText::GetEmpty();
+}
+
+TSharedPtr<FSceneOutlinerFilters> SCompositeActorPickerTable::MakeDefaultSceneOutlinerFilters(bool bExcludeCompositeMeshActors)
+{
+	TSharedPtr<FSceneOutlinerFilters> Filters = MakeShared<FSceneOutlinerFilters>();
+
+	Filters->AddFilterPredicate<FActorTreeItem>(FActorTreeItem::FFilterPredicate::CreateLambda([bExcludeCompositeMeshActors](const AActor* InActor)
+	{
+		if (!IsAllowedActor(const_cast<AActor*>(InActor)))
+		{
+			return false;
+		}
+
+		if (bExcludeCompositeMeshActors && InActor->IsA<ACompositeMeshActor>())
+		{
+			return false;
+		}
+
+		const UCompositeCorePluginSettings* Settings = GetDefault<UCompositeCorePluginSettings>();
+		TInlineComponentArray<UPrimitiveComponent*> PrimComponents(InActor);
+
+		for (const UPrimitiveComponent* PrimitiveComponent : PrimComponents)
+		{
+			if (Settings->IsAllowedPrimitiveClass(PrimitiveComponent))
+			{
+				return true;
+			}
+		}
+
+		return false;
+	}));
+
+	return Filters;
+}
+
+bool SCompositeActorPickerTable::IsAllowedActor(AActor* InActor)
+{
+	if (!IsValid(InActor))
+	{
+		return false;
+	}
+
+	if (!InActor->HasAnyFlags(RF_Transient))
+	{
+		return true;
+	}
+
+	// Transient actor: accept only if it is a sequencer spawnable that the
+	// FCompositeSpawnableBindings side-channel can resolve.
+	return UE::Composite::DetectSpawnableBinding(InActor, InActor->GetWorld()).IsValid();
 }
 
 void SCompositeActorPickerTable::Construct(const FArguments& InArgs, const FCompositeActorPickerListRef& InActorListRef)
 {
 	ActorListRef = InActorListRef;
+	OnExtendContextMenu = InArgs._OnExtendContextMenu;
 	OnLayoutSizeChanged = InArgs._OnLayoutSizeChanged;
 	bShowApplyMaterialSection = InArgs._ShowApplyMaterialSection;
+	OnApplyMaterialToActor = InArgs._OnApplyMaterialToActor;
 	
 	FCoreUObjectDelegates::OnObjectPropertyChanged.AddSP(this, &SCompositeActorPickerTable::OnObjectPropertyChanged);
+	USelection::SelectionChangedEvent.AddSP(this, &SCompositeActorPickerTable::OnLevelSelectionChanged);
+	USelection::SelectObjectEvent.AddSP(this, &SCompositeActorPickerTable::OnLevelSelectionChanged);
 	
 	if (GEditor)
 	{
@@ -389,6 +539,22 @@ void SCompositeActorPickerTable::Construct(const FArguments& InArgs, const FComp
 
 	CommandList = MakeShared<FUICommandList>();
 	BindCommands();
+	
+	HeaderRow = 
+		SNew(SHeaderRow)
+		.CanSelectGeneratedColumn(true)
+		.HiddenColumnsList(InArgs._HiddenColumnsList)
+		.OnHiddenColumnsListChanged(InArgs._OnHiddenColumnsListChanged)
+
+		+SHeaderRow::Column(CompositeActorPickerTable::ActorListColumn_ActorName)
+		.FillWidth(0.6)
+		.DefaultLabel(LOCTEXT("ActorNameColumnLabel", "Item Label"))
+
+		+SHeaderRow::Column(CompositeActorPickerTable::ActorListColumn_Type)
+		.FillWidth(0.4)
+		.DefaultLabel(LOCTEXT("ActorTypeColumnLabel", "Type"));
+	
+	InArgs._OnGenerateHeaderColumns.ExecuteIfBound(HeaderRow.ToSharedRef());
 	
 	ChildSlot
 	[
@@ -416,23 +582,16 @@ void SCompositeActorPickerTable::Construct(const FArguments& InArgs, const FComp
 			.OnDropped(this, &SCompositeActorPickerTable::OnListDropped)
 			[
 				SAssignNew(ListView, SListView<FActorListItemRef>)
-				.HeaderRow(
-					SNew(SHeaderRow)
-
-					+SHeaderRow::Column(CompositeActorPickerTable::ActorListColumn_ActorName)
-					.FillWidth(0.6)
-					.DefaultLabel(LOCTEXT("ActorNameColumnLabel", "Item Label"))
-
-					+SHeaderRow::Column(CompositeActorPickerTable::ActorListColumn_Type)
-					.FillWidth(0.4)
-					.DefaultLabel(LOCTEXT("ActorTypeColumnLabel", "Type"))
-				)
+				.HeaderRow(HeaderRow)
 				.ListItemsSource(&FilteredActorListItems)
-				.OnGenerateRow_Lambda([](FActorListItemRef InListItem, const TSharedRef<STableViewBase>& OwnerTable)
+				.OnGenerateRow_Lambda([OnGenerateColumnWidget = InArgs._OnGenerateColumnWidget, SpawnableBindings = ActorListRef.SpawnableBindings](FActorListItemRef InListItem, const TSharedRef<STableViewBase>& OwnerTable)
 				{
-					return SNew(SCompositeActorListItemRow, OwnerTable, InListItem);
+					return SNew(SCompositeActorListItemRow, OwnerTable, InListItem)
+						.OnGenerateColumnWidget(OnGenerateColumnWidget)
+						.SpawnableBindings(SpawnableBindings);
 				})
 				.OnContextMenuOpening(this, &SCompositeActorPickerTable::CreateListContextMenu)
+				.OnSelectionChanged(this, &SCompositeActorPickerTable::OnActorSelectionChanged)
 			]
 		]
 
@@ -458,11 +617,16 @@ SCompositeActorPickerTable::~SCompositeActorPickerTable()
 	}
 	
 	FCoreUObjectDelegates::OnObjectPropertyChanged.RemoveAll(this);
+	USelection::SelectionChangedEvent.RemoveAll(this);
+	USelection::SelectObjectEvent.RemoveAll(this);
 }
 
 void SCompositeActorPickerTable::Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime)
 {
 	SCompoundWidget::Tick(AllottedGeometry, InCurrentTime, InDeltaTime);
+
+	// Catches silent array mutations (e.g. TickResolveStale resolves) that bypass OnObjectPropertyChanged.
+	FillActorList();
 
 	// Keep track of when the list view has changed the number of widgets it is actively displaying.
 	// This allows us to know if list items have been added or removed (as a list view's internal list is
@@ -495,6 +659,16 @@ void SCompositeActorPickerTable::PostRedo(bool bSuccess)
 	PostUndo(bSuccess);
 }
 
+TArray<FName> SCompositeActorPickerTable::GetHiddenColumnsList() const
+{
+	if (HeaderRow.IsValid())
+	{
+		return HeaderRow->GetHiddenColumnIds();
+	}
+	
+	return TArray<FName>();
+}
+
 void SCompositeActorPickerTable::BindCommands()
 {
 	CommandList->MapAction(FCompositeEditorCommands::Get().RemoveActor,
@@ -518,15 +692,10 @@ void SCompositeActorPickerTable::FillActorList()
 	}
 	else
 	{
-		for (const FActorListItemRef& ActorListItem : ActorListItems)
+		for (int32 Index = 0; Index < ActorListItems.Num(); ++Index)
 		{
-			if (!ActorListItem.IsValid())
-			{
-				bNeedsRefresh = true;
-				break;
-			}
-			
-			if (!ActorListRef.ActorList->Contains(ActorListItem->Actor))
+			const FActorListItemRef& ActorListItem = ActorListItems[Index];
+			if (!ActorListItem.IsValid() || ActorListItem->Actor != (*ActorListRef.ActorList)[Index])
 			{
 				bNeedsRefresh = true;
 				break;
@@ -551,6 +720,34 @@ void SCompositeActorPickerTable::FillActorList()
 	if (ListView.IsValid())
 	{
 		ListView->RequestListRefresh();
+		
+		// If the selection should be synchronized with the editor's selection, select any actors that
+		// are currently selected in the editor
+		if (const UCompositeEditorPanelSettings* Settings = GetDefault<UCompositeEditorPanelSettings>())
+		{
+			if (Settings->bSyncActorSelection)
+			{
+				if (USelection* Selection = GEditor->GetSelectedActors())
+				{
+					TArray<AActor*> SelectedActors;	
+					Selection->GetSelectedObjects<AActor>(SelectedActors);
+			
+					ListView->ClearSelection();
+					for (const AActor* Actor : SelectedActors)
+					{
+						FActorListItemRef* ActorToSelect = FilteredActorListItems.FindByPredicate([&Actor](const FActorListItemRef& Item)
+						{
+							return Item.IsValid() && Item->Actor.IsValid() && Item->Actor.Get() == Actor;
+						});
+
+						if (ActorToSelect)
+						{
+							ListView->SetItemSelection(*ActorToSelect, true);
+						}
+					}
+				}
+			}
+		}
 	}
 }
 
@@ -595,12 +792,14 @@ TSharedPtr<SWidget> SCompositeActorPickerTable::CreateListContextMenu()
 		{
 			MenuBuilder.BeginSection("ApplyMaterial", LOCTEXT("ApplyMaterial", "Apply Material"));
 
+			const FString LitMaterialPath = TEXT("/Composite/Materials/M_CompositeMesh_Lit_Masked.M_CompositeMesh_Lit_Masked");
+			const FString UnlitMaterialPath = TEXT("/Composite/Materials/M_CompositeMesh_Unlit_AlphaComposite.M_CompositeMesh_Unlit_AlphaComposite");
 			MenuBuilder.AddMenuEntry(
 				LOCTEXT("ApplyLitMaskedMaterial", "Apply Lit Masked Material To Selected Actors"),
 				LOCTEXT("ApplyLitMaskedMaterialToolTip", "Apply the plugin default lit masked material to selected actors: best for catching shadows and reflections."),
-				FSlateIcon(),
+				FSlateIcon(FCompositeEditorStyle::Get().GetStyleSetName(), "CompositeEditor.LitMaterial"),
 				FUIAction(
-					FExecuteAction::CreateSP(this, &SCompositeActorPickerTable::ApplyMaterialToActors, TEXT("/Composite/Materials/M_CompositeMesh_Lit_Masked.M_CompositeMesh_Lit_Masked")),
+					FExecuteAction::CreateSP(this, &SCompositeActorPickerTable::ApplyMaterialToActors, LitMaterialPath),
 					FCanExecuteAction::CreateSP(this, &SCompositeActorPickerTable::CanEditActors)
 				)
 			);
@@ -608,12 +807,34 @@ TSharedPtr<SWidget> SCompositeActorPickerTable::CreateListContextMenu()
 			MenuBuilder.AddMenuEntry(
 				LOCTEXT("ApplyUnlitAlphaMaterial", "Apply Unlit Alpha Material To Selected Actors"),
 				LOCTEXT("ApplyUnlitAlphaMaterialToolTip", "Apply the plugin default unlit alpha material to selected actors: best for keying media."),
-				FSlateIcon(),
+				FSlateIcon(FCompositeEditorStyle::Get().GetStyleSetName(), "CompositeEditor.UnlitMaterial"),
 				FUIAction(
-					FExecuteAction::CreateSP(this, &SCompositeActorPickerTable::ApplyMaterialToActors, TEXT("/Composite/Materials/M_CompositeMesh_Unlit_AlphaComposite.M_CompositeMesh_Unlit_AlphaComposite")),
+					FExecuteAction::CreateSP(this, &SCompositeActorPickerTable::ApplyMaterialToActors, UnlitMaterialPath),
 					FCanExecuteAction::CreateSP(this, &SCompositeActorPickerTable::CanEditActors)
 				)
 			);
+
+			MenuBuilder.AddMenuEntry(
+				LOCTEXT("ApplyCustomMaterial", "Apply Custom Material To Selected Actors"),
+				LOCTEXT("ApplyCustomMaterialToolTip", "Apply a custom material to selected actors"),
+				FSlateIcon(FCompositeEditorStyle::Get().GetStyleSetName(), "CompositeEditor.CustomMaterial"),
+				FUIAction(
+					FExecuteAction::CreateSP(this, &SCompositeActorPickerTable::ApplyMaterialToActors, FString()),
+					FCanExecuteAction::CreateSP(this, &SCompositeActorPickerTable::CanApplyCustomMaterial)
+				)
+			);
+
+			MenuBuilder.AddSeparator();
+
+			MenuBuilder.AddSubMenu(
+				TAttribute<FText>::CreateSP(this, &SCompositeActorPickerTable::GetCustomMaterialSubMenuLabel),
+				FText::GetEmpty(),
+				FNewMenuDelegate::CreateSP(this, &SCompositeActorPickerTable::CreateCustomMaterialSubMenu),
+				false,
+				FSlateIcon(FCompositeEditorStyle::Get().GetStyleSetName(), "CompositeEditor.CustomMaterial"),
+				false
+			);
+
 			MenuBuilder.EndSection();
 		}
 		
@@ -621,10 +842,109 @@ TSharedPtr<SWidget> SCompositeActorPickerTable::CreateListContextMenu()
 		MenuBuilder.AddMenuEntry(FCompositeEditorCommands::Get().RemoveActor);
 		MenuBuilder.EndSection();
 		
+		if (OnExtendContextMenu.IsBound())
+		{
+			TArray<TSoftObjectPtr<AActor>> SelectedActors;
+			TArray<FActorListItemRef> SelectedItems = ListView->GetSelectedItems();
+			Algo::Transform(SelectedItems, SelectedActors, [](const FActorListItemRef& Item)
+			{
+				return Item->Actor;
+			});
+			
+			OnExtendContextMenu.ExecuteIfBound(MenuBuilder, SelectedActors);
+		}
+		
 		return MenuBuilder.MakeWidget();
 	}
 
 	return SNullWidget::NullWidget;
+}
+
+void SCompositeActorPickerTable::OnActorSelectionChanged(FActorListItemRef ActorListItem, ESelectInfo::Type InSelectType)
+{
+	if (InSelectType == ESelectInfo::Direct)
+	{
+		return;
+	}
+	
+	if (const UCompositeEditorPanelSettings* Settings = GetDefault<UCompositeEditorPanelSettings>())
+	{
+		if (Settings->bSyncActorSelection)
+		{
+			TArray<FActorListItemRef> SelectedActors = ListView->GetSelectedItems();
+
+			TArray<AActor*> ValidActorsToSelect;
+			ValidActorsToSelect.Reserve(SelectedActors.Num());
+			for (const FActorListItemRef& Actor : SelectedActors)
+			{
+				if (Actor.IsValid() && Actor->Actor.IsValid())
+				{
+					ValidActorsToSelect.Add(Actor->Actor.Get());
+				}
+			}
+
+			// If only invalid (e.g. dangling "None") entries are selected, leave the editor selection alone.
+			// Otherwise the round-trip through OnLevelSelectionChanged would immediately clear our row selection.
+			if (ValidActorsToSelect.IsEmpty())
+			{
+				return;
+			}
+
+			GEditor->GetSelectedActors()->Modify();
+
+			GEditor->GetSelectedActors()->BeginBatchSelectOperation();
+			GEditor->GetSelectedActors()->DeselectAll();
+
+			for (AActor* Actor : ValidActorsToSelect)
+			{
+				constexpr bool bIsSelected = true;
+				constexpr bool bNotifyAfterSelect = false;
+				GEditor->SelectActor(Actor, bIsSelected, bNotifyAfterSelect);
+			}
+
+			constexpr bool bNotify = false;
+			GEditor->GetSelectedActors()->EndBatchSelectOperation(bNotify);
+
+			GEditor->NoteSelectionChange();
+		}
+	}
+}
+
+void SCompositeActorPickerTable::OnLevelSelectionChanged(UObject* NewSelection)
+{
+	USelection* Selection = Cast<USelection>(NewSelection);
+	if (!Selection)
+	{
+		return;
+	}
+
+	if (!ListView.IsValid())
+	{
+		return;
+	}
+
+	if (const UCompositeEditorPanelSettings* Settings = GetDefault<UCompositeEditorPanelSettings>())
+	{
+		if (Settings->bSyncActorSelection)
+		{
+			TArray<AActor*> SelectedActors;	
+			Selection->GetSelectedObjects<AActor>(SelectedActors);
+			
+			ListView->ClearSelection();
+			for (const AActor* Actor : SelectedActors)
+			{
+				FActorListItemRef* ActorToSelect = FilteredActorListItems.FindByPredicate([&Actor](const FActorListItemRef& Item)
+				{
+					return Item.IsValid() && Item->Actor.IsValid() && Item->Actor.Get() == Actor;
+				});
+
+				if (ActorToSelect)
+				{
+					ListView->SetItemSelection(*ActorToSelect, true);
+				}
+			}
+		}
+	}
 }
 
 bool SCompositeActorPickerTable::OnAllowListDrop(TSharedPtr<FDragDropOperation> InDragDropOperation)
@@ -646,7 +966,7 @@ FReply SCompositeActorPickerTable::OnListDropped(const FGeometry& Geometry, cons
 	if (const TSharedPtr<FActorDragDropGraphEdOp> ActorOperation = DragDropEvent.GetOperationAs<FActorDragDropGraphEdOp>())
 	{
 		Algo::TransformIf(ActorOperation->Actors, DroppedActors,
-			[](const TWeakObjectPtr<AActor>& Actor) { return Actor.IsValid() && !Actor->HasAnyFlags(RF_Transient); },
+			[](const TWeakObjectPtr<AActor>& Actor) { return IsAllowedActor(Actor.Get()); },
 			[](const TWeakObjectPtr<AActor>& Actor) { return Actor.Get(); });
 	}
 	else if (const TSharedPtr<FSceneOutlinerDragDropOp> SceneOperation = DragDropEvent.GetOperationAs<FSceneOutlinerDragDropOp>())
@@ -654,11 +974,13 @@ FReply SCompositeActorPickerTable::OnListDropped(const FGeometry& Geometry, cons
 		if (const TSharedPtr<FFolderDragDropOp> FolderOp = SceneOperation->GetSubOp<FFolderDragDropOp>())
 		{
 			FActorFolders::GetActorsFromFolders(*FolderOp->World.Get(), FolderOp->Folders, DroppedActors);
-			DroppedActors.RemoveAll([](const AActor* Actor) { return Actor->HasAnyFlags(RF_Transient); });
+			DroppedActors.RemoveAll([](AActor* Actor) { return !IsAllowedActor(Actor); });
 		}
 	}
 			
 	TSharedPtr<FScopedTransaction> AddActorsTransaction = nullptr;
+	int32 LastModifiedIndex = INDEX_NONE;
+	TArray<TSoftObjectPtr<AActor>> AddedActors;
 	for (AActor* DroppedActor : DroppedActors)
 	{
 		if (ActorListRef.ActorList->Contains(DroppedActor))
@@ -675,11 +997,19 @@ FReply SCompositeActorPickerTable::OnListDropped(const FGeometry& Geometry, cons
 		}
 
 		ActorListRef.ActorList->Add(DroppedActor);
+		AddedActors.Add(DroppedActor);
+		LastModifiedIndex = ActorListRef.ActorList->Num() - 1;
 	}
 
 	if (AddActorsTransaction.IsValid())
 	{
-		ActorListRef.NotifyPostEditChangeList(EPropertyChangeType::ArrayAdd);
+		if (!AddedActors.IsEmpty())
+		{
+			ActorListRef.OnActorsAdded.ExecuteIfBound(AddedActors);
+		}
+
+		ActorListRef.NotifyPostEditChangeList(EPropertyChangeType::ArrayAdd, LastModifiedIndex);
+
 		FillActorList();
 	}
 
@@ -795,10 +1125,23 @@ void SCompositeActorPickerTable::RemoveActors()
 	FillActorList();
 }
 
-void SCompositeActorPickerTable::ApplyMaterialToActors(const TCHAR* InMaterialPath)
+void SCompositeActorPickerTable::ApplyMaterialToActors(FString InMaterialPath)
 {
-	UMaterial* LoadedMaterial = LoadObject<UMaterial>(nullptr, InMaterialPath);
-	if (!ensureMsgf(LoadedMaterial, TEXT("Expected valid material to apply to actors.")))
+	UMaterialInterface* LoadedMaterial = nullptr;
+
+	if (InMaterialPath.IsEmpty())
+	{
+		if (CustomMaterialAsset.IsValid() && CustomMaterialAsset.IsInstanceOf(UMaterialInterface::StaticClass()))
+		{
+			LoadedMaterial = Cast<UMaterialInterface>(CustomMaterialAsset.GetAsset());
+		}
+	}
+	else
+	{
+		LoadedMaterial = LoadObject<UMaterialInterface>(nullptr, InMaterialPath);
+	}
+
+	if (LoadedMaterial == nullptr)
 	{
 		return;
 	}
@@ -839,15 +1182,29 @@ void SCompositeActorPickerTable::ApplyMaterialToActors(const TCHAR* InMaterialPa
 	for (int32 Index : ActorIndicesToEdit)
 	{
 		TSoftObjectPtr<AActor>& Actor = (*ActorListRef.ActorList)[Index];
-		for (UActorComponent* Component : Actor->GetComponents())
+		if (!Actor.IsValid())
 		{
-			if (UPrimitiveComponent* PrimitiveComponent = Cast<UPrimitiveComponent>(Component))
+			continue;
+		}
+		
+		// If the OnApplyMaterialToActor handler is bound, call that to allow custom apply logic. Otherwise, apply the material to 
+		// all the actor's primitive components
+		if (OnApplyMaterialToActor.IsBound())
+		{
+			OnApplyMaterialToActor.Execute(Actor, LoadedMaterial);
+		}
+		else
+		{
+			for (UActorComponent* Component : Actor->GetComponents())
 			{
-				PrimitiveComponent->Modify();
-				const int32 MaterialCount = PrimitiveComponent->GetNumMaterials();
-				for (int32 MaterialIndex = 0; MaterialIndex < MaterialCount; MaterialIndex++)
+				if (UPrimitiveComponent* PrimitiveComponent = Cast<UPrimitiveComponent>(Component))
 				{
-					PrimitiveComponent->SetMaterial(MaterialIndex, LoadedMaterial);
+					PrimitiveComponent->Modify();
+					const int32 MaterialCount = PrimitiveComponent->GetNumMaterials();
+					for (int32 MaterialIndex = 0; MaterialIndex < MaterialCount; MaterialIndex++)
+					{
+						PrimitiveComponent->SetMaterial(MaterialIndex, LoadedMaterial);
+					}
 				}
 			}
 		}
@@ -870,6 +1227,52 @@ bool SCompositeActorPickerTable::CanEditActors() const
 	}
 
 	return true;
+}
+
+bool SCompositeActorPickerTable::CanApplyCustomMaterial() const
+{
+	return CanEditActors() && CustomMaterialAsset.IsValid() && CustomMaterialAsset.IsInstanceOf(UMaterialInterface::StaticClass());
+}
+
+FText SCompositeActorPickerTable::GetCustomMaterialSubMenuLabel() const
+{
+	if (CustomMaterialAsset.IsValid() && CustomMaterialAsset.IsInstanceOf(UMaterialInterface::StaticClass()))
+	{
+		return FText::FromName(CustomMaterialAsset.AssetName);
+	}
+	
+	return LOCTEXT("SelectCustomMaterial", "Select a Custom Material");
+}
+
+void SCompositeActorPickerTable::CreateCustomMaterialSubMenu(FMenuBuilder& InMenuBuilder)
+{
+	FAssetPickerConfig AssetPickerConfig;
+	AssetPickerConfig.Filter.ClassPaths.Add(UMaterial::StaticClass()->GetClassPathName());
+	AssetPickerConfig.Filter.ClassPaths.Add(UMaterialInstance::StaticClass()->GetClassPathName());
+	AssetPickerConfig.Filter.bRecursiveClasses = true;
+	AssetPickerConfig.bAllowNullSelection = false;
+	AssetPickerConfig.OnAssetSelected = FOnAssetSelected::CreateSP(this, &SCompositeActorPickerTable::OnCustomMaterialSelected);
+	AssetPickerConfig.InitialAssetViewType = EAssetViewType::List;
+	AssetPickerConfig.InitialAssetSelection = CustomMaterialAsset;
+
+	FContentBrowserModule& ContentBrowserModule = FModuleManager::Get().LoadModuleChecked<FContentBrowserModule>(TEXT("ContentBrowser"));
+
+	InMenuBuilder.AddWidget(
+		SNew(SBox)
+		.MaxDesiredHeight(600.0f)
+		.WidthOverride(256.0f)
+		[
+			ContentBrowserModule.Get().CreateAssetPicker(AssetPickerConfig)
+		], 
+		FText(),
+		true
+	);
+}
+
+void SCompositeActorPickerTable::OnCustomMaterialSelected(const FAssetData& InAssetData)
+{
+	CustomMaterialAsset = InAssetData;
+	FSlateApplication::Get().DismissAllMenus();
 }
 
 void SCompositeActorPickerTable::OnObjectPropertyChanged(UObject* InObject, FPropertyChangedEvent& InPropertyChangedEvent)

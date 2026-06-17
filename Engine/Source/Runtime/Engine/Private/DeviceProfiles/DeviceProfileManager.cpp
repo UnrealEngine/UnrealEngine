@@ -16,10 +16,9 @@
 #if WITH_EDITOR
 #include "Interfaces/ITargetPlatform.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"
-#include "PIEPreviewDeviceProfileSelectorModule.h"
-#else
-#include "IDeviceProfileSelectorModule.h"
 #endif
+#include "IDeviceProfileSelectorModule.h"
+
 #include "DeviceProfiles/DeviceProfileFragment.h"
 #include "GenericPlatform/GenericPlatformCrashContext.h"
 
@@ -34,6 +33,27 @@ static TAutoConsoleVariable<FString> CVarDeviceProfileOverride(
 	TEXT("DeviceProfile override - setting this will use the named DP as the active DP. In addition, it will restore any\n")
 	TEXT(" previous overrides before setting (does a dp.OverridePop before setting after the first time).\n")
 	TEXT(" The commandline -dp option will override this on startup, but not when setting this at runtime\n"),
+	ECVF_Default);
+
+void OnCVarDeviceProfileLogActiveDeviceProfile(IConsoleVariable*)
+{
+	UDeviceProfileManager& DPManager = UDeviceProfileManager::Get();
+	UE_LOGF(LogDeviceProfileManager, Log, "ActiveDeviceProfileName= %ls", *DPManager.GetActiveDeviceProfileName());
+
+	TArray<TTuple<FName, FString>> DPChain = DPManager.GetDPChain(DPManager.GetActiveDeviceProfileName(), GConfig);
+
+	for (const auto& DP : DPChain)
+	{
+		const FName& DPName = DP.Get<0>();
+		UE_LOGF(LogDeviceProfileManager, Log, "   %ls", *DPName.ToString());
+	}
+}
+
+static TAutoConsoleVariable<bool> CVarDeviceProfileLogActiveDeviceProfile(
+	TEXT("dp.LogActiveDeviceProfile"),
+	false,
+	TEXT("Logs the result of GetActiveDeviceProfileName and GetDPChain"),
+	FConsoleVariableDelegate::CreateStatic(OnCVarDeviceProfileLogActiveDeviceProfile),
 	ECVF_Default);
 
 static TAutoConsoleVariable<int32> CVarAllowScalabilityGroupsToChangeAtRuntime(
@@ -299,12 +319,12 @@ static bool GetFragmentCVars(const FString& FragmentName, const FString& CVarArr
 	{
 		TArray<FString> FragmentCVars;
 		ConfigSystem->GetArray(*FragmentSectionName, *CVarArrayName, FragmentCVars, GDeviceProfilesIni);
-		UE_CLOG(FragmentCVars.Num() > 0, LogInit, Log, TEXT("Including %s from fragment: %s"), *CVarArrayName, *FragmentName);
+		UE_CLOGF(FragmentCVars.Num() > 0, LogInit, Log, "Including %ls from fragment: %ls", *CVarArrayName, *FragmentName);
 		FragmentCVarsINOUT += FragmentCVars;
 	}
 	else
 	{
-		UE_LOG(LogInit, Error, TEXT("Could not find device profile fragment %s."), *FragmentName);
+		UE_LOGF(LogInit, Error, "Could not find device profile fragment %ls.", *FragmentName);
 		return false;
 	}
 	return true;
@@ -364,7 +384,7 @@ TMap<FName, FString> UDeviceProfileManager::GatherDeviceProfileCVars(const FStri
 		UDeviceProfile* Profile = UDeviceProfileManager::Get().FindProfile(DeviceProfileName, true);
 		if (Profile == nullptr)
 		{
-			UE_LOG(LogDeviceProfileManager, Log, TEXT("Unable to find DeviceProfile '%s' for gathering cvars for caching. Aborting...."), *DeviceProfileName);
+			UE_LOGF(LogDeviceProfileManager, Log, "Unable to find DeviceProfile '%ls' for gathering cvars for caching. Aborting....", *DeviceProfileName);
 			check(Profile);
 			return DeviceProfileCVars;
 		}
@@ -460,7 +480,7 @@ TMap<FName, FString> UDeviceProfileManager::GatherDeviceProfileCVars(const FStri
 			for (int Pass = 0; Pass < 2; Pass++)
 			{
 				// apply the current memory bucket CVars in Pass 0, regular CVars in pass 1 (anything set in Pass 0 won't be set in pass 1)
-				FString ArrayName = TEXT("CVars");
+				FString ArrayName = "CVars";
 				if (Pass == 0)
 				{
 					ArrayName += BucketNames[(int32)MemBucket];
@@ -495,7 +515,7 @@ TMap<FName, FString> UDeviceProfileManager::GatherDeviceProfileCVars(const FStri
 						FString CVarKey, CVarValue;
 						if ((*CVarIt).Split(TEXT("="), &CVarKey, &CVarValue))
 						{
-							UE_LOG(LogDeviceProfileManager, VeryVerbose, TEXT("ValidCVars: %s=%s"), *CVarKey, *CVarValue);
+							UE_LOGF(LogDeviceProfileManager, VeryVerbose, "ValidCVars: %ls=%ls", *CVarKey, *CVarValue);
 							ValidCVars.Add(CVarKey, CVarValue);
 						}
 					}
@@ -505,7 +525,7 @@ TMap<FName, FString> UDeviceProfileManager::GatherDeviceProfileCVars(const FStri
 
 					for (TMap< FString, FString >::TConstIterator ProcessedCVarIt(ValidCVars); ProcessedCVarIt; ++ProcessedCVarIt)
 					{
-						UE_LOG(LogDeviceProfileManager, VeryVerbose, TEXT("CurrentProfilesCVars: %s=%s"), *ProcessedCVarIt.Key(), *ProcessedCVarIt.Value());
+						UE_LOGF(LogDeviceProfileManager, VeryVerbose, "CurrentProfilesCVars: %ls=%ls", *ProcessedCVarIt.Key(), *ProcessedCVarIt.Value());
 						CurrentProfilesCVars.Add(FString::Printf(TEXT("%s=%s"), *ProcessedCVarIt.Key(), *ProcessedCVarIt.Value()));
 					}
 
@@ -520,7 +540,7 @@ TMap<FName, FString> UDeviceProfileManager::GatherDeviceProfileCVars(const FStri
 						FName CVarKeyName(*CVarKey);
 						if (!DeviceProfileCVars.Find(CVarKeyName))
 						{
-							UE_LOG(LogDeviceProfileManager, VeryVerbose, TEXT("DeviceProfileCVars: %s=%s"), *CVarKey, *CVarValue);
+							UE_LOGF(LogDeviceProfileManager, VeryVerbose, "DeviceProfileCVars: %ls=%ls", *CVarKey, *CVarValue);
 							DeviceProfileCVars.Add(CVarKeyName, CVarValue);
 						}
 					}
@@ -532,7 +552,7 @@ TMap<FName, FString> UDeviceProfileManager::GatherDeviceProfileCVars(const FStri
 			if (!bSingleSectionMode && ConfigSystem->GetString(*CurrentSectionName, TEXT("BaseProfileName"), NextBaseDeviceProfileName, GDeviceProfilesIni))
 			{
 				BaseDeviceProfileName = NextBaseDeviceProfileName;
-				UE_LOG(LogDeviceProfileManager, Log, TEXT("Going up to parent DeviceProfile [%s]"), *BaseDeviceProfileName);
+				UE_LOGF(LogDeviceProfileManager, Log, "Going up to parent DeviceProfile [%ls]", *BaseDeviceProfileName);
 			}
 			else
 			{
@@ -651,7 +671,7 @@ void UDeviceProfileManager::SetDeviceProfileCVars(const FString& DeviceProfileNa
 		// Preload a cvar we rely on in the loop below
 		if (const FConfigSection* Section = GConfig->GetSection(TEXT("ConsoleVariables"), false, *GEngineIni))
 		{
-			static FName AllowScalabilityAtRuntimeName = TEXT("dp.AllowScalabilityGroupsToChangeAtRuntime");
+			static FName AllowScalabilityAtRuntimeName = "dp.AllowScalabilityGroupsToChangeAtRuntime";
 			if (const FConfigValue* Value = Section->Find(AllowScalabilityAtRuntimeName))
 			{
 				const FString& KeyString = AllowScalabilityAtRuntimeName.ToString();
@@ -675,11 +695,11 @@ void UDeviceProfileManager::SetDeviceProfileCVars(const FString& DeviceProfileNa
 				PushedSettings.Add(CVarKey, OldSetting);
 
 				// indicate we are pushing, not setting
-				UE_LOG(LogDeviceProfileManager, Log, TEXT("Pushing Device Profile CVar: [[%s:%s -> %s]]"), *CVarKey, *OldSetting.Value, *CVarValue);
+				UE_LOGF(LogDeviceProfileManager, Log, "Pushing Device Profile CVar: [[%ls:%ls -> %ls]]", *CVarKey, *OldSetting.Value, *CVarValue);
 			}
 			else
 			{
-				UE_LOG(LogDeviceProfileManager, Log, TEXT("Creating unregistered Device Profile CVar: [[%s:%s]]"), *CVarKey, *Pair.Value);
+				UE_LOGF(LogDeviceProfileManager, Log, "Creating unregistered Device Profile CVar: [[%ls:%ls]]", *CVarKey, *Pair.Value);
 			}
 
 			// Cache any scalability related cvars so we can conveniently reapply them later as a way to reset the device defaults
@@ -707,7 +727,7 @@ void UDeviceProfileManager::SetDeviceProfileCVars(const FString& DeviceProfileNa
 			FString CVarKey = Key.RightChop(5);
 			FString CVarValue = Pair.Value;
 
-			UE_LOG(LogDeviceProfileManager, Log, TEXT("Setting ConfigRules Device Profile CVar: [[%s:%s]]"), *CVarKey, *CVarValue);
+			UE_LOGF(LogDeviceProfileManager, Log, "Setting ConfigRules Device Profile CVar: [[%ls:%ls]]", *CVarKey, *CVarValue);
 
 			// set it and remember it
 			UE::ConfigUtilities::OnSetCVarFromIniEntry(*GDeviceProfilesIni, *CVarKey, *CVarValue, ECVF_SetByDeviceProfile);
@@ -737,7 +757,7 @@ void UDeviceProfileManager::SetDeviceProfileCVars(const FString& DeviceProfileNa
 				FString CVarKey, CVarValue;
 				if (DPCVar.Split(TEXT("="), &CVarKey, &CVarValue))
 				{
-					UE_LOG(LogDeviceProfileManager, Log, TEXT("Setting CommandLine Device Profile CVar: [[%s:%s]]"), *CVarKey, *CVarValue);
+					UE_LOGF(LogDeviceProfileManager, Log, "Setting CommandLine Device Profile CVar: [[%ls:%ls]]", *CVarKey, *CVarValue);
 
 					// set it and remember it (no thanks, Ron Popeil)
 					UE::ConfigUtilities::OnSetCVarFromIniEntry(*GDeviceProfilesIni, *CVarKey, *CVarValue, RequestedPri);
@@ -783,13 +803,13 @@ static void RestorePushedState(TMap<FString, FPushedCVarSetting>& PushedSettings
 				EConsoleVariableFlags CurrentPriority = EConsoleVariableFlags(int32(CVar->GetFlags()) & (int32)ECVF_SetByMask);
 				if (CurrentPriority > ECVF_SetByDeviceProfile && CurrentPriority > Setting.SetBy )
 				{
-					UE_LOG(LogDeviceProfileManager, Warning, TEXT("Popping Device Profile CVar skipped because priority has been overridden to higher than ECVF_SetByDeviceProfile since the last push [[%s:%s]]"), *It.Key(), *Setting.Value);
+					UE_LOGF(LogDeviceProfileManager, Warning, "Popping Device Profile CVar skipped because priority has been overridden to higher than ECVF_SetByDeviceProfile since the last push [[%ls:%ls]]", *It.Key(), *Setting.Value);
 				}
 				else
 				{
 					// restore it!
 					CVar->SetWithCurrentPriority(*Setting.Value);
-					UE_LOG(LogDeviceProfileManager, Log, TEXT("Popping Device Profile CVar: [[%s:%s]]"), *It.Key(), *Setting.Value);
+					UE_LOGF(LogDeviceProfileManager, Log, "Popping Device Profile CVar: [[%ls:%ls]]", *It.Key(), *Setting.Value);
 				}
 
 			}
@@ -820,7 +840,7 @@ void UDeviceProfileManager::ChangeTaggedFragmentState(FName FragmentTag, bool bN
 		{
 			if (bNewState != Fragment.bEnabled)
 			{
-				UE_LOG(LogInit, Log, TEXT("ChangeTaggedFragmentState: %s=%d"), *FragmentTag.ToString(), bNewState);
+				UE_LOGF(LogInit, Log, "ChangeTaggedFragmentState: %ls=%d", *FragmentTag.ToString(), bNewState);
 				// unset entire DP's cvar state.
 				RestorePushedState(PushedSettings);
 				// set the new state and reapply all fragments.
@@ -850,7 +870,7 @@ void UDeviceProfileManager::InitializeCVarsForActiveDeviceProfile(bool bPushSett
 		ActiveProfileName = GetPlatformDeviceProfileName();
 	}
 
-	UE_LOG(LogInit, Log, TEXT("Selected Device Profile: [%s]"), *ActiveProfileName);
+	UE_LOGF(LogInit, Log, "Selected Device Profile: [%ls]", *ActiveProfileName);
 
 	SetDeviceProfileCVars(ActiveProfileName);
 }
@@ -906,7 +926,7 @@ void UDeviceProfileManager::ReapplyDeviceProfile(bool bForceReload, TSet<FString
 	UDeviceProfile* OverrideProfile = DeviceProfileManagerSingleton->BaseDeviceProfile ? DeviceProfileManagerSingleton->GetActiveProfile() : nullptr;
 	UDeviceProfile* BaseProfile = DeviceProfileManagerSingleton->BaseDeviceProfile ? DeviceProfileManagerSingleton->BaseDeviceProfile : DeviceProfileManagerSingleton->GetActiveProfile();
 
-	UE_LOG(LogDeviceProfileManager, Log, TEXT("ReapplyDeviceProfile applying profile: [%s]"), *BaseProfile->GetName(), OverrideProfile ? *OverrideProfile->GetName() : TEXT("not set."));
+	UE_LOGF(LogDeviceProfileManager, Log, "ReapplyDeviceProfile applying profile: [%ls]", *BaseProfile->GetName());
 
 	PreReapplyDeviceProfilesDelegate.Broadcast();
 
@@ -932,7 +952,7 @@ void UDeviceProfileManager::ReapplyDeviceProfile(bool bForceReload, TSet<FString
 	}
 	else if (OverrideProfile)
 	{
-		UE_LOG(LogDeviceProfileManager, Log, TEXT("ReapplyDeviceProfile applying override profile: [%s]"), *OverrideProfile->GetName());
+		UE_LOGF(LogDeviceProfileManager, Log, "ReapplyDeviceProfile applying override profile: [%ls]", *OverrideProfile->GetName());
 		// reapply the override.
 		SetOverrideDeviceProfile(OverrideProfile);
 	}
@@ -962,7 +982,7 @@ static void TestProfileForCircularReferences(const FString& ProfileName, const F
 	{
 		if (ProfileDependancies.FindByPredicate([CurrentParent](const FString& InName) { return InName.Equals(CurrentParent); }))
 		{
-			UE_LOG(LogDeviceProfileManager, Fatal, TEXT("Device Profile %s has a circular dependency on %s"), *ProfileName, *CurrentParent);
+			UE_LOGF(LogDeviceProfileManager, Fatal, "Device Profile %ls has a circular dependency on %ls", *ProfileName, *CurrentParent);
 		}
 		else
 		{
@@ -1000,7 +1020,7 @@ UDeviceProfile* UDeviceProfileManager::CreateProfile(const FString& ProfileName,
 		if (!PlatformConfigFile->Contains(ProfileName) && !PlatformConfigFile->Contains(ProfileName + " DeviceProfile"))
 		{
 			// Display and not Error to allow tests to create profiles without failing
-			UE_LOG(LogDeviceProfileManager, Display, TEXT("Deviceprofile %s not found."), *ProfileName);
+			UE_LOGF(LogDeviceProfileManager, Display, "Deviceprofile %ls not found.", *ProfileName);
 		}
 #endif
 
@@ -1198,6 +1218,8 @@ void UDeviceProfileManager::GetProfileConfigFiles(OUT TArray<FString>& OutConfig
 
 void UDeviceProfileManager::LoadProfiles()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(UDeviceProfileManager::LoadProfiles);
+
 	if( !HasAnyFlags( RF_ClassDefaultObject ) )
 	{
 		UE::ConfigAccessTracking::FIgnoreScope IgnoreConfigAccessTracking = UE::ConfigAccessTracking::FIgnoreScope();
@@ -1211,6 +1233,8 @@ void UDeviceProfileManager::LoadProfiles()
 		// go over all the platforms we find, starting with the current platform
 		for (int32 PlatformIndex = 0; PlatformIndex <= PlatformsToLoad.Num(); PlatformIndex++)
 		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(UDeviceProfileManager::FindOrLoadPlatformConfig);
+
 			// which platform's set of ini files should we load from?
 			FString ConfigLoadPlatform = PlatformIndex == 0 ? FString(FPlatformProperties::IniPlatformName()) : PlatformsToLoad[PlatformIndex - 1].ToString();
 
@@ -1257,13 +1281,15 @@ void UDeviceProfileManager::LoadProfiles()
 				ITargetPlatform* Platform = TargetPlatforms[PlatformIndex];
 
 				// Set TextureLODSettings
-				UTextureLODSettings* TextureLODSettingsObj = FindProfile(Platform->CookingDeviceProfileName(), false);
-				checkf(TextureLODSettingsObj, TEXT("No TextureLODSettings found for %s"), *Platform->CookingDeviceProfileName());
+				UDeviceProfile * DP = FindProfile(Platform->CookingDeviceProfileName(), false);
+				checkf(DP, TEXT("No Device Profile found for %s"), *Platform->CookingDeviceProfileName());
 
 #if ALLOW_OTHER_PLATFORM_CONFIG
 				// disable redirect if we are using this for cooking.
-				TextureLODSettingsObj->SetPreviewTextureGroupRedirect(nullptr);
+				DP->SetPreviewTextureGroupRedirect(nullptr);
 #endif
+
+				const UTextureLODSettings* TextureLODSettingsObj = DP->GetTextureLODSettings();
 
 				Platform->RegisterTextureLODSettings(TextureLODSettingsObj);
 			}
@@ -1339,11 +1365,30 @@ void UDeviceProfileManager::SetPreviewDeviceProfile(UDeviceProfile* DeviceProfil
 		PreviewModeTag = "UnknownPreviewMode";
 	}
 	
+	UE_LOGF(LogDeviceProfileManager, Log, "SetPreviewDeviceProfile Start : %ls %ls", *(DeviceProfile->GetName()), *(PreviewModeTag.ToString()) );
+
 	RestorePreviewDeviceProfile(PreviewModeTag);
 
 	PreviewDeviceProfile = DeviceProfile;
 	
 	ActiveDeviceProfile->SetPreviewTextureGroupRedirect(PreviewDeviceProfile);
+	
+#if WITH_EDITOR
+	{
+		ITargetPlatformManagerModule* TPM = GetTargetPlatformManager();
+		ITargetPlatform* TargetPlatform = TPM->GetRunningTargetPlatform();
+		
+		UDeviceProfile * CDP = UDeviceProfileManager::Get().FindProfile(
+			TargetPlatform->CookingDeviceProfileName());
+
+		// usually Active == CDP
+		// but if not then they must be kept in sync
+		if ( CDP != ActiveDeviceProfile )
+		{
+			CDP->SetPreviewTextureGroupRedirect(PreviewDeviceProfile);
+		}
+	}
+#endif
 
 	// walk over all cvars and apply them
 	IConsoleManager::Get().PreviewPlatformCVars(*DeviceProfile->DeviceType, DeviceProfile->GetName(), PreviewModeTag);
@@ -1366,6 +1411,9 @@ void UDeviceProfileManager::SetPreviewDeviceProfile(UDeviceProfile* DeviceProfil
 	IConsoleManager::Get().CallAllConsoleVariableSinks();
 
 	PreviewDeviceProfileChangedDelegate.Broadcast();
+	
+	UE_LOGF(LogDeviceProfileManager, Log, "SetPreviewDeviceProfile End : %ls %ls", *(DeviceProfile->GetName()), *(PreviewModeTag.ToString()) );
+
 }
 
 
@@ -1379,6 +1427,23 @@ void UDeviceProfileManager::RestorePreviewDeviceProfile(FName PreviewModeTag)
 	PreviewDeviceProfile = nullptr;
 
 	ActiveDeviceProfile->SetPreviewTextureGroupRedirect(nullptr);
+	
+#if WITH_EDITOR
+	{
+		ITargetPlatformManagerModule* TPM = GetTargetPlatformManager();
+		ITargetPlatform* TargetPlatform = TPM->GetRunningTargetPlatform();
+		
+		UDeviceProfile * CDP = UDeviceProfileManager::Get().FindProfile(
+			TargetPlatform->CookingDeviceProfileName());
+
+		// usually Active == CDP
+		// but if not then they must be kept in sync
+		if ( CDP != ActiveDeviceProfile )
+		{
+			CDP->SetPreviewTextureGroupRedirect(nullptr);
+		}
+	}
+#endif
 
 	PreviewDeviceProfileScalabilityCVars.Empty();
 
@@ -1401,7 +1466,7 @@ void UDeviceProfileManager::SetOverrideDeviceProfile(UDeviceProfile* DeviceProfi
 	{
 		BaseDeviceProfile = DeviceProfileManagerSingleton->GetActiveProfile();
 	}
-	UE_LOG(LogDeviceProfileManager, Log, TEXT("Overriding DeviceProfile to %s, base device profile %s"), *DeviceProfile->GetName(), *BaseDeviceProfile->GetName() );
+	UE_LOGF(LogDeviceProfileManager, Log, "Overriding DeviceProfile to %ls, base device profile %ls", *DeviceProfile->GetName(), *BaseDeviceProfile->GetName() );
 
 	// reset any fragments, this will cause them to be rematched.
 	PlatformFragmentsSelected.Empty();
@@ -1424,7 +1489,7 @@ void UDeviceProfileManager::RestoreDefaultDeviceProfile()
 	// have we been overridden?
 	if (BaseDeviceProfile)
 	{
-		UE_LOG(LogDeviceProfileManager, Log, TEXT("Restoring overridden DP back to %s"), *BaseDeviceProfile->GetName());
+		UE_LOGF(LogDeviceProfileManager, Log, "Restoring overridden DP back to %ls", *BaseDeviceProfile->GetName());
 		// this differs from previous behavior, we used to push only the cvar state that was modified by the override.
 		// But now we restore the entire CVar state to 'pre-DP' stage and reapply the currently active DP.
 		// reset the base profile as we are no longer overriding
@@ -1539,7 +1604,7 @@ IDeviceProfileSelectorModule* UDeviceProfileManager::GetPreviewDeviceProfileSele
 	if (PreviewConfigSystemIn->GetString(TEXT("DeviceProfileManager"), TEXT("PreviewDeviceProfileSelectionModule"), PreviewDeviceProfileSelectionModuleName, GEngineIni))
 	{
 		// this should only be specified when previewing.
-		if (IPIEPreviewDeviceModule* DPSelectorModule = FModuleManager::LoadModulePtr<IPIEPreviewDeviceModule>(*PreviewDeviceProfileSelectionModuleName))
+		if (IDeviceProfileSelectorModule* DPSelectorModule = FModuleManager::LoadModulePtr<IDeviceProfileSelectorModule>(*PreviewDeviceProfileSelectionModuleName))
 		{
 			return DPSelectorModule;
 		}
@@ -1550,8 +1615,10 @@ IDeviceProfileSelectorModule* UDeviceProfileManager::GetPreviewDeviceProfileSele
 
 IDeviceProfileSelectorModule* UDeviceProfileManager::GetDeviceProfileSelectorModule()
 {
-	FString DeviceProfileSelectionModule;
-	if (GConfig->GetString(TEXT("DeviceProfileManager"), TEXT("DeviceProfileSelectionModule"), DeviceProfileSelectionModule, GEngineIni))
+	static FString DeviceProfileSelectionModule;
+	static bool bReadModuleNameFromConfig = GConfig->GetString(TEXT("DeviceProfileManager"), TEXT("DeviceProfileSelectionModule"), DeviceProfileSelectionModule, GEngineIni);
+
+	if (bReadModuleNameFromConfig)
 	{
 		if (IDeviceProfileSelectorModule* DPSelectorModule = FModuleManager::LoadModulePtr<IDeviceProfileSelectorModule>(*DeviceProfileSelectionModule))
 		{
@@ -1584,20 +1651,6 @@ const FString UDeviceProfileManager::GetPlatformDeviceProfileName()
 		ActiveProfileName = DPSelectorModule->GetRuntimeDeviceProfileName();
 	}
 
-#if WITH_EDITOR
-	if (FPIEPreviewDeviceModule::IsRequestingPreviewDevice())
-	{
-		IDeviceProfileSelectorModule* PIEPreviewDeviceProfileSelectorModule = FModuleManager::LoadModulePtr<IDeviceProfileSelectorModule>("PIEPreviewDeviceProfileSelector");
-		if (PIEPreviewDeviceProfileSelectorModule)
-		{
-			FString PIEProfileName = PIEPreviewDeviceProfileSelectorModule->GetRuntimeDeviceProfileName();
-			if (!PIEProfileName.IsEmpty())
-			{
-				ActiveProfileName = PIEProfileName;
-			}
-		}
-	}
-#endif
 	return ActiveProfileName;
 }
 
@@ -1655,18 +1708,18 @@ void UDeviceProfileManager::SetActiveDeviceProfile( UDeviceProfile* DeviceProfil
 {
 	ActiveDeviceProfile = DeviceProfile;
 
-	UE_LOG(LogDeviceProfileManager, Verbose, TEXT("Available device profiles:"));
+	UE_LOGF(LogDeviceProfileManager, Verbose, "Available device profiles:");
 	for (int32 Idx = 0; Idx < Profiles.Num(); ++Idx)
 	{
 		UDeviceProfile* Profile = Cast<UDeviceProfile>(Profiles[Idx]);
 		const void* TextureLODGroupsAddr = Profile ? Profile->TextureLODGroups.GetData() : nullptr;
 		const int32 NumTextureLODGroups = Profile ? Profile->TextureLODGroups.Num() : 0;
-		UE_LOG(LogDeviceProfileManager, Verbose, TEXT("\t[%p][%p %d] %s, "), Profile, TextureLODGroupsAddr, NumTextureLODGroups, Profile ? *Profile->GetName() : TEXT("None"));
+		UE_LOGF(LogDeviceProfileManager, Verbose, "\t[%p][%p %d] %ls, ", Profile, TextureLODGroupsAddr, NumTextureLODGroups, Profile ? *Profile->GetName() : TEXT("None"));
 	}
 
 	const void* TextureLODGroupsAddr = ActiveDeviceProfile ? ActiveDeviceProfile->TextureLODGroups.GetData() : nullptr;
 	const int32 NumTextureLODGroups = ActiveDeviceProfile ? ActiveDeviceProfile->TextureLODGroups.Num() : 0;
-	UE_LOG(LogDeviceProfileManager, Log, TEXT("Active device profile: [%p][%p %d] %s"), ActiveDeviceProfile, TextureLODGroupsAddr, NumTextureLODGroups, ActiveDeviceProfile ? *ActiveDeviceProfile->GetName() : TEXT("None"));
+	UE_LOGF(LogDeviceProfileManager, Log, "Active device profile: [%p][%p %d] %ls", ActiveDeviceProfile, TextureLODGroupsAddr, NumTextureLODGroups, ActiveDeviceProfile ? *ActiveDeviceProfile->GetName() : TEXT("None"));
 
 	CSV_METADATA(TEXT("DeviceProfile"), *GetActiveDeviceProfileName());
 

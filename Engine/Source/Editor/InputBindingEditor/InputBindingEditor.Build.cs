@@ -2,16 +2,17 @@
 
 using UnrealBuildTool;
 
+[SupportedTargetTypes(TargetType.Editor, TargetType.Program)]
 public class InputBindingEditor : ModuleRules
 {
 	public InputBindingEditor(ReadOnlyTargetRules Target) : base(Target)
 	{
-
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{
 				"Core",
 				"CoreUObject",
+				"DeveloperSettings",
 				"Slate",
 				"SlateCore",
 				"InputCore",
@@ -20,13 +21,6 @@ public class InputBindingEditor : ModuleRules
 				"UnrealEd",
 				"PropertyEditor",
 				"Settings",
-				"DeveloperSettings"
-			}
-		);
-
-		DynamicallyLoadedModuleNames.AddRange(
-			new string[]
-			{
 				"SettingsEditor",
 			}
 		);

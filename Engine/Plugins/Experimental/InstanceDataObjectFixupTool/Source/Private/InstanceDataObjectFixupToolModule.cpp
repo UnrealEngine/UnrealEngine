@@ -1,95 +1,88 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "InstanceDataObjectFixupToolModule.h"
-#include "InstanceDataObjectFixupTool.h"
+
+#include "DataRecoveryTool.h"
 #include "WorkspaceMenuStructure.h"
 #include "WorkspaceMenuStructureModule.h"
+#include "Elements/Framework/TypedElementRegistry.h"
+#include "Framework/Application/SlateApplication.h"
+#include "Modules/ModuleManager.h"
+#include "Widgets/Docking/SDockTab.h"
 
 #define LOCTEXT_NAMESPACE "InstanceDataObjectFixupToolModule"
 
-static const FName InstanceDataObjectFixupToolTabName = FName(TEXT("InstanceDataObjectFixupTool"));
-static const FName InstanceDataObjectFixupToolDialogName = FName(TEXT("LoosePropertyFixup"));
+FName DataRecoveryToolDialogName = TEXT("DataRecoveryToolDialog");
 
 void FInstanceDataObjectFixupToolModule::StartupModule()
 {
+
+}
+
+
+void FInstanceDataObjectFixupToolModule::RegisterTabSpawners(const TOptional<FTopLevelAssetPath>& ClassPath) const
+{
+	FGlobalTabmanager::Get()->RegisterNomadTabSpawner(
+		DataRecoveryToolDialogName,
+		FOnSpawnTab::CreateLambda([this, ClassPath](const FSpawnTabArgs& Args)
+			{
+				return CreateDataRecoveryToolTab(ClassPath);
+			}))
+		.SetGroup(WorkspaceMenu::GetMenuStructure().GetToolsCategory())
+		.SetDisplayName(LOCTEXT("DataRecoveryTool_DisplayName", "Data Recovery Tool"))
+		.SetTooltipText(LOCTEXT("DataRecoveryTool_DisplayNameToolTip", "Opens the Data recovery Tool"))
+		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Convert"));
+}
+
+void FInstanceDataObjectFixupToolModule::UnregisterTabSpawners() const
+{
+	if (FSlateApplication::IsInitialized())
+	{
+		FGlobalTabmanager::Get()->UnregisterNomadTabSpawner(DataRecoveryToolDialogName);
+	}
 }
 
 void FInstanceDataObjectFixupToolModule::ShutdownModule()
 {
-	
+	UnregisterTabSpawners();
 }
 
-bool FInstanceDataObjectFixupToolModule::OpenInstanceDataObjectFixupTool() const
+TSharedRef<SDockTab> FInstanceDataObjectFixupToolModule::CreateDataRecoveryToolTab(const TOptional<FTopLevelAssetPath>& ClassPath) const
 {
-	TSharedPtr<SDockTab> DockTab = FGlobalTabmanager::Get()->TryInvokeTab(FTabId(InstanceDataObjectFixupToolTabName));
-	if (!DockTab)
-	{
-		return false;
-	}
-	DockTab->DrawAttention();
-	return true;
-}
+	const TSharedRef<SDataRecoveryTool> DataRecoveryTool = SNew(SDataRecoveryTool)
+		.SelectedClassPath(ClassPath);
 
-TSharedRef<SDockTab> FInstanceDataObjectFixupToolModule::CreateInstanceDataObjectFixupTab(
-	const FSpawnTabArgs& TabArgs, TConstArrayView<TObjectPtr<UObject>> InstanceDataObjects, TObjectPtr<UObject> InstanceDataObjectsOwner) const
-{
-	const TSharedRef<SInstanceDataObjectFixupTool> InstanceDataObjectFixupTool = SNew(SInstanceDataObjectFixupTool)
-		.InstanceDataObjects(InstanceDataObjects)
-		.InstanceDataObjectsOwner(InstanceDataObjectsOwner);
 	TSharedRef<SDockTab> DockTab = SNew(SDockTab)
 		.TabRole(ETabRole::NomadTab)
 		[
-			InstanceDataObjectFixupTool
+			DataRecoveryTool
 		];
 
-	InstanceDataObjectFixupTool->SetDockTab(DockTab);
-	InstanceDataObjectFixupTool->GenerateDetailsViews();
-	
+	DataRecoveryTool->SetDockTab(DockTab);
+
 	return DockTab;
 }
 
-void FInstanceDataObjectFixupToolModule::CreateInstanceDataObjectFixupDialog(
-	TConstArrayView<TObjectPtr<UObject>> InstanceDataObjects, TObjectPtr<UObject> InstanceDataObjectsOwner) const
+bool FInstanceDataObjectFixupToolModule::IsDataRecoveryToolEnabled() const
 {
-	FText DisplayName;
-	if (InstanceDataObjects.Num() == 1)
+	if (const IConsoleVariable* CVarEnableDataRecoveryTool = IConsoleManager::Get().FindConsoleVariable(TEXT("IDO.EnableDataRecoveryTool")))
 	{
-		DisplayName = FText::Format(LOCTEXT("SingleObjectFixupTabTitle", "{0} Fix-up"), FText::FromName(InstanceDataObjects[0]->GetFName()));
+		return CVarEnableDataRecoveryTool->GetBool();
 	}
-	else
+
+	return false;
+}
+
+void FInstanceDataObjectFixupToolModule::CreateDataRecoveryToolDialog(const TOptional<FTopLevelAssetPath>& ClassPath) const
+{
+	if (!IsDataRecoveryToolEnabled())
 	{
-		FString ClassName;
-		for (UObject* Object : InstanceDataObjects)
-		{
-			if (ClassName.IsEmpty())
-			{
-				ClassName = Object->GetClass()->GetName();
-			}
-			else if (ClassName != Object->GetName())
-			{
-				ClassName.Empty();
-				break;
-			}
-		}
-		if (ClassName.IsEmpty())
-		{
-			DisplayName = FText::Format(LOCTEXT("MultiEditObjectFixupTabTitle", "{0} Objects Fixup"), InstanceDataObjects.Num());
-		}
-		else
-		{
-			DisplayName = FText::Format(LOCTEXT("MultiEditObjectFixupTabTitleWithClass", "{0} {1} Objects Fixup"), InstanceDataObjects.Num(), FText::FromString(ClassName));
-		}
+		return;
 	}
-	
-	FGlobalTabmanager::Get()->RegisterNomadTabSpawner(InstanceDataObjectFixupToolDialogName, FOnSpawnTab::CreateLambda(
-		[&InstanceDataObjects, InstanceDataObjectsOwner](const FSpawnTabArgs& TabArgs)
-		{
-			return FInstanceDataObjectFixupToolModule::Get().CreateInstanceDataObjectFixupTab(TabArgs, InstanceDataObjects, InstanceDataObjectsOwner);
-		}))
-		.SetDisplayName(DisplayName)
-		.SetGroup(WorkspaceMenu::GetMenuStructure().GetToolsCategory())
-		.SetMenuType(ETabSpawnerMenuType::Hidden);
-	if (const TSharedPtr<SDockTab> DockTab = FGlobalTabmanager::Get()->TryInvokeTab(FTabId(InstanceDataObjectFixupToolDialogName)))
+
+	RegisterTabSpawners(ClassPath);
+
+	if (const TSharedPtr<SDockTab> DockTab = FGlobalTabmanager::Get()->TryInvokeTab(DataRecoveryToolDialogName))
 	{
 		DockTab->DrawAttention();
 	}

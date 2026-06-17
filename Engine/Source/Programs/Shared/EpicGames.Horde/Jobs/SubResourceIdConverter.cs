@@ -48,7 +48,7 @@ namespace EpicGames.Horde.Jobs
 	/// </summary>
 	public sealed class SubResourceIdTypeConverter<TValue, TConverter> : TypeConverter where TValue : struct where TConverter : SubResourceIdConverter<TValue>, new()
 	{
-		readonly TConverter _converter = new TConverter();
+		readonly TConverter _converter = new();
 
 		/// <inheritdoc/>
 		public override bool CanConvertFrom(ITypeDescriptorContext? context, Type sourceType)
@@ -93,7 +93,7 @@ namespace EpicGames.Horde.Jobs
 	/// </summary>
 	public sealed class SubResourceIdJsonConverter<TValue, TConverter> : JsonConverter<TValue> where TValue : struct where TConverter : SubResourceIdConverter<TValue>, new()
 	{
-		readonly TConverter _converter = new TConverter();
+		readonly TConverter _converter = new();
 
 		/// <inheritdoc/>
 		public override TValue Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) => _converter.FromSubResourceId(SubResourceId.Parse(reader.GetString() ?? String.Empty));

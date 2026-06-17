@@ -156,6 +156,11 @@ namespace EpicGames.UBA
 		public abstract void DisableRemoteExecution();
 
 		/// <summary>
+		/// Sets specific agent to finish current work and then disconnect
+		/// </summary>
+		public abstract bool DisableRemoteExecutionOnAgent(string agentName);
+
+		/// <summary>
 		/// Set max number of processes that can be executed remotely.
 		/// Setting this can let the backend disconnect remote workers earlier
 		/// </summary>

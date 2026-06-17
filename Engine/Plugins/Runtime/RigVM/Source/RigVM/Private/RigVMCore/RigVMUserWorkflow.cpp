@@ -54,7 +54,7 @@ void URigVMUserWorkflowOptions::Report(EMessageSeverity::Type InSeverity,  const
 		}
 		else
 		{
-			UE_LOG(LogRigVM, Display, TEXT("%s"), *InMessage);
+			UE_LOGF(LogRigVM, Display, "%ls", *InMessage);
 		}
 	}
 }

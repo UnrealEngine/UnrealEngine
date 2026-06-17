@@ -3,7 +3,7 @@
 #include "MuT/ASTOpImageInvert.h"
 
 #include "Containers/Map.h"
-#include "MuR/ModelPrivate.h"
+#include "MuR/Model.h"
 #include "MuR/RefCounted.h"
 #include "MuR/Types.h"
 #include "MuR/ImagePrivate.h"
@@ -48,11 +48,13 @@ namespace UE::Mutable::Private
 	}
 
 
-	uint64 ASTOpImageInvert::Hash() const
+	uint32 ASTOpImageInvert::Hash() const
 	{
-		uint64 Res = std::hash<EOpType>()(GetOpType());
-		hash_combine(Res, Base.child().get());
-		return Res;
+		uint32 Result = GetTypeHash(GetOpType());
+
+		Result = HashCombineFast(Result, GetTypeHash(Base));
+		
+		return Result;
 	}
 
 
@@ -73,18 +75,19 @@ namespace UE::Mutable::Private
 	void ASTOpImageInvert::Link(FProgram& Program, FLinkerOptions*)
 	{
 		// Already linked?
-		if (!linkedAddress)
+		if (!LinkedAddress)
 		{
-			OP::ImageInvertArgs Args;
+			FOperation::ImageInvertArgs Args;
 			FMemory::Memzero(Args);
 
 			if (Base)
 			{
-				Args.Base = Base->linkedAddress;
+				Args.Base = Base->LinkedAddress;
 			}
 
-			linkedAddress = (OP::ADDRESS)Program.OpAddress.Num();
-			Program.OpAddress.Add(Program.ByteCode.Num());
+			++Program.NumOps;
+			LinkedAddress = MakeProgramAddress(GetOpType(), Program.ByteCode.Num());
+
 			AppendCode(Program.ByteCode, GetOpType());
 			AppendCode(Program.ByteCode, Args);
 		}
@@ -138,19 +141,19 @@ namespace UE::Mutable::Private
 	}
 
 
-	bool ASTOpImageInvert::IsImagePlainConstant(FVector4f& OutColour) const
+	bool ASTOpImageInvert::IsImagePlainConstant(FVector4f& OutColor) const
 	{
 		bool bResult = true;
-		OutColour = FVector4f(1.0f,1.0f,1.0f,1.0f);
+		OutColor = FVector4f(1.0f,1.0f,1.0f,1.0f);
 
 		if (Base)
 		{
-			bResult = Base->IsImagePlainConstant(OutColour);
+			bResult = Base->IsImagePlainConstant(OutColor);
 			if (bResult)
 			{
-				OutColour[0] = 1.0f - OutColour[0];
-				OutColour[1] = 1.0f - OutColour[1];
-				OutColour[2] = 1.0f - OutColour[2];
+				OutColor[0] = 1.0f - OutColor[0];
+				OutColor[1] = 1.0f - OutColor[1];
+				OutColor[2] = 1.0f - OutColor[2];
 			}
 		}
 

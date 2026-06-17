@@ -88,6 +88,13 @@ class UPixelStreaming2PluginSettings : public UDeveloperSettings
 
 public:
 	// clang-format off
+	UPROPERTY(config, EditAnywhere, Category = "PixelStreaming", meta = (
+		ConfigRestartRequired = true,
+		DisplayName = "Enable Pixel Streaming 2 Toolbar",
+		ToolTip = "Adds the Pixel Streaming 2 toolbar to the main viewport toolbar."
+		))
+	bool EnablePixelStreamingToolbar = true;
+
 	static UE_API TAutoConsoleVariable<bool> CVarLogStats;
 	UPROPERTY(config, EditAnywhere, Category = "PixelStreaming", meta = (
 		DisplayName = "Log Pixel Streaming Stats",
@@ -158,10 +165,18 @@ public:
 		))
 	bool UseMediaCapture = true;
 
+	static UE_API TAutoConsoleVariable<bool> CVarInitializeDefaultStreamer;
+	UPROPERTY(config, EditAnywhere, Category = "PixelStreaming", meta = (
+		DisplayName = "Initialize Default Streamer",
+		ToolTip = "If the default Pixel Streaming 2 streamer should be initialized. You may wish to set this to false if you only plan on receiving streams. Default: true"
+		))
+	bool InitializeDefaultStreamer = true;
+
 	static UE_API TAutoConsoleVariable<FString> CVarDefaultStreamerID;
 	UPROPERTY(config, EditAnywhere, Category = "PixelStreaming", meta = (
 		DisplayName = "Default Streamer ID",
-		ToolTip = "Default Streamer ID to be used when not specified elsewhere."
+		ToolTip = "Default Streamer ID to be used when not specified elsewhere.",
+		EditCondition="InitializeDefaultStreamer"
 		))
 	FString DefaultStreamerID = TEXT("DefaultStreamer");
 
@@ -169,14 +184,16 @@ public:
 	UPROPERTY(config, EditAnywhere, Category = "PixelStreaming", meta = (
 		DisplayName = "Default Streamer Type",
 		ToolTip = "Default Streamer Type to be used when not specified elsewhere. This value should match a type registered by an IPixelStreaming2StreamerFactory",
-		GetOptions = "GetDefaultStreamerTypeOptions"
+		GetOptions = "GetDefaultStreamerTypeOptions",
+		EditCondition="InitializeDefaultStreamer"
 		))
 	FString DefaultStreamerType = TEXT("DefaultRtc");
 
 	static UE_API TAutoConsoleVariable<bool> CVarAutoStartStream;
 	UPROPERTY(config, EditAnywhere, Category = "PixelStreaming", meta = (
 		DisplayName = "Automatically Start Streaming",
-		ToolTip = "Configure the PixelStreaming2 plugin to automatically start streaming once loaded (if not in editor). You may wish to set this value to false and manually call StartStreaming at a later point from your c++ code. Default: true"
+		ToolTip = "Configure the PixelStreaming2 plugin to automatically start streaming once loaded (if not in editor). You may wish to set this value to false and manually call StartStreaming at a later point from your c++ code. Default: true",
+		EditCondition="InitializeDefaultStreamer"
 		))
 	bool AutoStartStream = true;
 
@@ -593,6 +610,15 @@ public:
 	FString InputKeyFilter = TEXT("");
 
 	// End Input CVars
+
+	// Begin Signalling Server CVars
+	static UE_API TAutoConsoleVariable<FString> CVarAllowedOrigins;
+	UPROPERTY(config, EditAnywhere, Category = "SignallingServer", meta = (
+		DisplayName = "Allowed Origins",
+		ToolTip = "Comma-separated list of allowed origins for WebSocket connection filtering. Supports wildcards (*). Use '*' to allow all origins. Leave empty to disable filtering. Examples: \"*\"  or \"https://example.com,http://192.168.0.*:8080\". Default: \"http://127.0.0.1,https://127.0.0.1\""
+		))
+	FString AllowedOrigins = TEXT("http://127.0.0.1,https://127.0.0.1");
+	// End Signalling Server CVars
 
 	// clang-format on
 

@@ -2,9 +2,10 @@
 
 #pragma once
 
-#if !UE_WITH_CONSTINIT_UOBJECT
+#if !defined(UE_WITH_CONSTINIT_UOBJECT) || !UE_WITH_CONSTINIT_UOBJECT
 
 #include "CoreMinimal.h"
+#include "HAL/Platform.h"
 #include "UObject/Class.h"
 #include "UObject/UObjectAllocator.h"
 #include "UObject/UObjectGlobals.h"
@@ -80,18 +81,21 @@ void ConstructUClassNoInitHelper(
 				))
 				{
 					// Register the class's native functions.
-					RegisterNativeFunc();
+					if (RegisterNativeFunc)
+					{
+						RegisterNativeFunc();
+					}
 				}
 				return;
 			}
 			else
 			{
-				UE_LOG(LogClass, Log, TEXT("Could not find existing class %s in package %s for reload, assuming new or modified class"), Name, PackageName);
+				UE_LOGF(LogClass, Log, "Could not find existing class %ls in package %ls for reload, assuming new or modified class", Name, PackageName);
 			}
 		}
 		else
 		{
-			UE_LOG(LogClass, Log, TEXT("Could not find existing package %s for reload of class %s, assuming a new package."), PackageName, Name);
+			UE_LOGF(LogClass, Log, "Could not find existing package %ls for reload of class %ls, assuming a new package.", PackageName, Name);
 		}
 	}
 #endif
@@ -126,15 +130,21 @@ void ConstructUClassNoInitHelper(
 	);
 
 	// Register the class's native functions.
-	RegisterNativeFunc();
+	if (RegisterNativeFunc)
+	{
+		RegisterNativeFunc();
+	}
 }
 
 template<typename UEnumClass, typename EnumParams, typename PostNewFn>
+// It is UB to call `OuterFunc` below because it can return a `UClass*` not `UObject*` (even though
+// there is a parent-child relation there). So we suppress UBSan for this function.
+UE_DISABLE_UBSAN
 void ConstructUEnumHelper(UEnum*& OutEnum, const EnumParams& Params, PostNewFn&& InPostNewFn)
 {
-	UObject* (*OuterFunc)() = Params.OuterFunc;
+	FTypeConstructFunc* OuterFunc = Params.OuterFunc;
 
-	UObject* Outer = OuterFunc ? OuterFunc() : nullptr;
+	UObject* Outer = OuterFunc ? OuterFunc(ETypeConstructPhase::Outer) : nullptr;
 
 	if (OutEnum)
 	{
@@ -152,8 +162,8 @@ void ConstructUEnumHelper(UEnum*& OutEnum, const EnumParams& Params, PostNewFn&&
 		EnumNames.Emplace(UTF8_TO_TCHAR(Enumerator->NameUTF8), Enumerator->Value);
 	}
 
-	const bool bAddMaxKeyIfMissing = true;
-	NewEnum->SetEnums(EnumNames, (UEnum::ECppForm)Params.CppForm, Params.EnumFlags, bAddMaxKeyIfMissing);
+	const UEnum::EAddMaxKeyIfMissing AddMaxKeyIfMissing = UEnum::EAddMaxKeyIfMissing::Yes;
+	NewEnum->SetEnums(EnumNames, (UEnum::ECppForm)Params.CppForm, (UEnum::EUnderlyingType)Params.UnderlyingType, Params.EnumFlags, AddMaxKeyIfMissing);
 	NewEnum->CppType = UTF8_TO_TCHAR(Params.CppTypeUTF8);
 
 	if (Params.DisplayNameFunc)
@@ -167,14 +177,17 @@ void ConstructUEnumHelper(UEnum*& OutEnum, const EnumParams& Params, PostNewFn&&
 }
 
 template<typename UScriptStructClass, typename StructParams, typename PostNewFn>
+// It is UB to call `OuterFunc` below because it can return a `UClass*` not `UObject*` (even though
+// there is a parent-child relation there). So we suppress UBSan for this function.
+UE_DISABLE_UBSAN
 void ConstructUScriptStructHelper(UScriptStruct*& OutStruct, const StructParams& Params, PostNewFn&& InPostNewFn)
 {
-	UObject* (*OuterFunc)() = Params.OuterFunc;
-	UScriptStruct* (*SuperFunc)() = Params.SuperFunc;
+	FTypeConstructFunc* OuterFunc = Params.OuterFunc;
+	UScriptStruct* (*SuperFunc)(ETypeConstructPhase) = Params.SuperFunc;
 	UScriptStruct::ICppStructOps* (*StructOpsFunc)() = (UScriptStruct::ICppStructOps * (*)())Params.StructOpsFunc;
 
-	UObject* Outer = OuterFunc ? OuterFunc() : nullptr;
-	UScriptStruct* Super = SuperFunc ? SuperFunc() : nullptr;
+	UObject* Outer = OuterFunc ? OuterFunc(ETypeConstructPhase::Outer) : nullptr;
+	UScriptStruct* Super = SuperFunc ? SuperFunc(ETypeConstructPhase::Outer) : nullptr;
 	UScriptStruct::ICppStructOps* StructOps = StructOpsFunc ? StructOpsFunc() : nullptr;
 
 	if (OutStruct)
@@ -194,6 +207,9 @@ void ConstructUScriptStructHelper(UScriptStruct*& OutStruct, const StructParams&
 }
 
 template<typename UClassClass, typename ClassParams, typename PostNewFn>
+// It is UB to call `SingletonFunc` below because it can return a `UClass*` not `UObject*` (even though
+// there is a parent-child relation there). So we suppress UBSan for this function.
+UE_DISABLE_UBSAN
 void ConstructUClassHelper(UClass*& OutClass, const ClassParams& Params, PostNewFn&& InPostNewFn)
 {
 	if (OutClass && (OutClass->ClassFlags & CLASS_Constructed))
@@ -201,12 +217,12 @@ void ConstructUClassHelper(UClass*& OutClass, const ClassParams& Params, PostNew
 		return;
 	}
 
-	for (UObject* (* const* SingletonFunc)() = Params.DependencySingletonFuncArray, *(* const* SingletonFuncEnd)() = SingletonFunc + Params.NumDependencySingletons; SingletonFunc != SingletonFuncEnd; ++SingletonFunc)
+	for (FTypeConstructFunc* const* SingletonFunc = Params.DependencySingletonFuncArray, *const* SingletonFuncEnd = SingletonFunc + Params.NumDependencySingletons; SingletonFunc != SingletonFuncEnd; ++SingletonFunc)
 	{
-		(*SingletonFunc)();
+		(*SingletonFunc)(ETypeConstructPhase::Outer);
 	}
 
-	UClass* NewClass = Params.ClassNoRegisterFunc();
+	UClass* NewClass = Params.ClassNoRegisterFunc(ETypeConstructPhase::Inner);
 	OutClass = NewClass;
 
 	if (NewClass->ClassFlags & CLASS_Constructed)
@@ -236,6 +252,8 @@ void ConstructUClassHelper(UClass*& OutClass, const ClassParams& Params, PostNew
 
 	ConstructFProperties(NewClass, Params.PropertyArray, Params.NumProperties);
 
+	UE::CoreUObject::Private::ConstructUClassPartials(*NewClass);
+
 	if (Params.ClassConfigNameUTF8)
 	{
 		NewClass->ClassConfigName = FName(UTF8_TO_TCHAR(Params.ClassConfigNameUTF8));
@@ -248,8 +266,8 @@ void ConstructUClassHelper(UClass*& OutClass, const ClassParams& Params, PostNew
 		NewClass->Interfaces.Reserve(NumImplementedInterfaces);
 		for (const FImplementedInterfaceParams* ImplementedInterface = Params.ImplementedInterfaceArray, *ImplementedInterfaceEnd = ImplementedInterface + NumImplementedInterfaces; ImplementedInterface != ImplementedInterfaceEnd; ++ImplementedInterface)
 		{
-			UClass* (*ClassFunc)() = ImplementedInterface->ClassFunc;
-			UClass* InterfaceClass = ClassFunc ? ClassFunc() : nullptr;
+			UClass* (*ClassFunc)(ETypeConstructPhase) = ImplementedInterface->ClassFunc;
+			UClass* InterfaceClass = ClassFunc ? ClassFunc(ETypeConstructPhase::Outer) : nullptr;
 
 			NewClass->Interfaces.Emplace(InterfaceClass, ImplementedInterface->Offset, ImplementedInterface->bImplementedByK2);
 		}
@@ -265,13 +283,16 @@ void ConstructUClassHelper(UClass*& OutClass, const ClassParams& Params, PostNew
 }
 
 template<typename UFunctionClass, typename FunctionParams, typename NewFn>
+// It is UB to call `OuterFunc` below because it can return a `UClass*` not `UObject*` (even though
+// there is a parent-child relation there). So we suppress UBSan for this function.
+UE_DISABLE_UBSAN
 void ConstructUFunctionHelper(UFunction*& InOutFunction, const FunctionParams& Params, UFunction** InSingletonPtr, NewFn&& InNewFn)
 {
-	UObject* (*OuterFunc)() = Params.OuterFunc;
-	UFunction* (*SuperFunc)() = Params.SuperFunc;
+	FTypeConstructFunc* OuterFunc = Params.OuterFunc;
+	UFunction* (*SuperFunc)(ETypeConstructPhase) = Params.SuperFunc;
 
-	UObject* Outer = OuterFunc ? OuterFunc() : nullptr;
-	UFunction* Super = SuperFunc ? SuperFunc() : nullptr;
+	UObject* Outer = OuterFunc ? OuterFunc(ETypeConstructPhase::Outer) : nullptr;
+	UFunction* Super = SuperFunc ? SuperFunc(ETypeConstructPhase::Outer) : nullptr;
 
 	if (InOutFunction)
 	{

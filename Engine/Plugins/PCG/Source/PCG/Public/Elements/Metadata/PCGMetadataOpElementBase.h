@@ -104,8 +104,8 @@ public:
 	UE_API virtual bool IsPinDefaultValueEnabled(FName PinLabel) const override;
 	UE_API virtual bool IsPinDefaultValueActivated(FName PinLabel) const override;
 	UE_API virtual EPCGMetadataTypes GetPinDefaultValueType(FName PinLabel) const override;
-	UE_API virtual bool IsPinDefaultValueMetadataTypeValid(FName PinLabel, EPCGMetadataTypes DataType) const override;
 #if WITH_EDITOR
+	UE_API virtual bool IsPinDefaultValueMetadataTypeValid(FName PinLabel, EPCGMetadataTypes DataType) const override;
 	UE_API virtual void SetPinDefaultValue(FName PinLabel, const FString& DefaultValue, bool bCreateIfNeeded = false) override;
 	UE_API virtual void ConvertPinDefaultValueMetadataType(FName PinLabel, EPCGMetadataTypes DataType) override;
 	UE_API virtual void SetPinDefaultValueIsActivated(FName PinLabel, bool bIsActivated, bool bDirtySettings = true) override;
@@ -138,8 +138,8 @@ public:
 	virtual bool CanCullTaskIfUnwired() const override { return false; }
 	UE_API virtual bool IsInputPinRequiredByExecution(const UPCGPin* InPin) const override;
 
-	/** Adds the default values to the Crc for caching. */
-	UE_API void AddDefaultValuesToCrc(FArchiveCrc32& Crc32) const;
+	UE_DEPRECATED(5.8, "No longer needed - default values are included in settings CRC automatically via UPROPERTY serialization.")
+	void AddDefaultValuesToCrc(FArchiveCrc32& Crc32) const {}
 
 protected:
 	UE_API virtual TArray<FPCGPinProperties> InputPinProperties() const override;
@@ -228,6 +228,12 @@ private:
 
 namespace PCGMetadataOps
 {
+	struct FInputStateData
+	{
+		TArray<TArray<FPCGTaggedData>> OperandPinData;
+		TArray<bool, TFixedAllocator<UPCGMetadataSettingsBase::MaxNumberOfInputs>> DefaultValueOverriddenPins;
+	};
+
 	struct FOperationData
 	{
 		int32 NumberOfElementsToProcess = -1;
@@ -245,21 +251,18 @@ namespace PCGMetadataOps
 		TArray<TUniquePtr<const IPCGAttributeAccessor>> InputAccessors;
 		TArray<TUniquePtr<IPCGAttributeAccessor>> OutputAccessors;
 
-		TArray<bool, TFixedAllocator<UPCGMetadataSettingsBase::MaxNumberOfInputs>> DefaultValueOverriddenPins;
-
 		template <int32 NbInputs, int32 NbOutputs>
 		void Validate();
 	};
 }
 
-class FPCGMetadataElementBase : public TPCGTimeSlicedElementBase<PCGTimeSlice::FEmptyStruct, PCGMetadataOps::FOperationData>
+class FPCGMetadataElementBase : public TPCGTimeSlicedElementBase<PCGMetadataOps::FInputStateData, PCGMetadataOps::FOperationData>
 {
 protected:
 	virtual bool PrepareDataInternal(FPCGContext* Context) const override;
 	virtual bool ExecuteInternal(FPCGContext* Context) const override;
 	virtual EPCGElementExecutionLoopMode ExecutionLoopMode(const UPCGSettings* Settings) const override { return EPCGElementExecutionLoopMode::SinglePrimaryPin; }
 	virtual bool SupportsBasePointDataInputs(FPCGContext* InContext) const override { return true; }
-	virtual void GetDependenciesCrc(const FPCGGetDependenciesCrcParams& InParams, FPCGCrc& OutCrc) const override;
 
 	virtual bool DoOperation(PCGMetadataOps::FOperationData& InOperationData) const = 0;
 
@@ -285,7 +288,7 @@ protected:
 	template <typename InType1, typename InType2, typename InType3, typename InType4, typename... Callbacks>
 	bool DoQuaternaryOp(PCGMetadataOps::FOperationData& InOperationData, Callbacks&& ...InCallbacks) const;
 
-	/** To be called if we have no data to perform any operation, it will passthrough the input. */
+	/** To be called if we have no data to perform any operation, it will passthrough the input. The per execution state should be initialized before calling this, or performance issues might ensue if there is a large amount of inputs. */
 	void PassthroughInput(FPCGContext* Context, TArray<FPCGTaggedData>& Outputs, const int32 Index) const;
 };
 
@@ -341,7 +344,24 @@ namespace NAryOperation
 			// We use argument unpacking, since our InArgs contains all the arrays with our values.
 			// If in InArgs we have TArray<int>& IntValues, TArray<float>& FloatValues, the unpack will do:
 			// (IntValues[0], FloatValues[0])
-			auto OutValue = InCallbacks.template Get<OutputIndex>()(InArgs[0]...);
+
+			// Implementation note: If we have just a single callback, it is safe to move InArgs, as it will only be used once.
+			// But if we have multiple callbacks, it is not until the last one. So only move if we are at the last callback.
+			// Since we move backward, it is if OutputIndex == 0
+			auto InvokeCallback = [&InCallbacks, &InArgs...](const int32 i)
+			{
+				constexpr bool bCanMove = OutputIndex == 0;
+				if constexpr (bCanMove)
+				{
+					return InCallbacks.template Get<OutputIndex>()(MoveTemp(InArgs[i])...);
+				}
+				else
+				{
+					return InCallbacks.template Get<OutputIndex>()(InArgs[i]...);
+				}
+			};
+			
+			auto OutValue = InvokeCallback(0);
 			using OutType = decltype(OutValue);
 
 			TArray<OutType, TInlineAllocator<DefaultChunkSize>> OutValues;
@@ -358,7 +378,7 @@ namespace NAryOperation
 
 			for (int32 i = 1; i < Range; ++i)
 			{
-				OutValues[i] = InCallbacks.template Get<OutputIndex>()(InArgs[i]...);
+				OutValues[i] = InvokeCallback(i);
 			}
 
 			bool bSuccess = true;
@@ -390,7 +410,7 @@ namespace NAryOperation
 	template <typename... Callbacks, typename... Args>
 	bool Gather(PCGMetadataOps::FOperationData& InOperationData, int32 StartIndex, int32 Range, const Options& InOptions, const TTuple<Callbacks...>& InCallbacks, int InputIndex, Signature<> S, Args&& ...InArgs)
 	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(PCG::Private::NAryOperation::Apply);
+		//TRACE_CPUPROFILER_EVENT_SCOPE(PCG::Private::NAryOperation::Apply);
 
 		constexpr int LastOutputIndex = (int)sizeof...(Callbacks) - 1;
 		return Apply<LastOutputIndex>(InOperationData, StartIndex, Range, InOptions, InCallbacks, std::forward<Args>(InArgs)...);
@@ -447,7 +467,7 @@ namespace NAryOperation
 	template <typename... InputTypes, typename... Callbacks>
 	bool Operation(PCGMetadataOps::FOperationData& InOperationData, int32 StartIndex, int32 Range, const Options& InOptions, const TTuple<Callbacks...>& InCallbacks)
 	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(PCG::Private::NAryOperation::Operation);
+		//TRACE_CPUPROFILER_EVENT_SCOPE(PCG::Private::NAryOperation::Operation);
 		return Gather(InOperationData, StartIndex, Range, InOptions, InCallbacks, 0, Signature<InputTypes...>());
 	}
 }

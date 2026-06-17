@@ -109,6 +109,7 @@ namespace UE::ControlRigEditor
 			.FillHeight(1.f)
 			[
 				SNew(SScrollBox)
+				.ScrollBarRightClickDragAllowed(true)
 
 				+ SScrollBox::Slot()
 				[

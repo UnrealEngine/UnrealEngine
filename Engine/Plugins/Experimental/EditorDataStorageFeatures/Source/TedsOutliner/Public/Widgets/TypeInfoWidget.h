@@ -13,13 +13,19 @@
 
 namespace UE::Editor::DataStorage
 {
-	class FTypeInfoWidgetSorter final : public TColumnSorterInterface<FColumnSorterInterface::ESortType::HybridSort, FTypedElementClassTypeInfoColumn>
+	class FTypeInfoWidgetSorter final : public FColumnSorterInterface
 	{
 	public:
 		virtual FText GetShortName() const override;
-	protected:
-		virtual int32 Compare(const FTypedElementClassTypeInfoColumn& Left, const FTypedElementClassTypeInfoColumn& Right) const override;
-		virtual FPrefixInfo CalculatePrefix(const FTypedElementClassTypeInfoColumn& Column, uint32 ByteIndex) const override;
+		virtual ESortType GetSortType() const override;
+		virtual int32 Compare(const ICoreProvider& Storage, RowHandle Left, RowHandle Right) const override;
+		virtual FPrefixInfo CalculatePrefix(const ICoreProvider& Storage, RowHandle Row, uint32 ByteIndex) const override;
+	};
+
+	class FTypeInfoWidgetSearcher final : public FColumnSearcherInterface
+	{
+	public:
+		virtual void GetSearchableString(FString& SearchableString, const ICoreProvider& Storage, RowHandle Row) const override;
 	};
 }
 
@@ -36,7 +42,7 @@ public:
 };
 
 USTRUCT()
-struct FTypeInfoWidgetConstructor : public FTypedElementWidgetConstructor
+struct FTypeInfoWidgetConstructor : public FSimpleWidgetConstructor
 {
 	GENERATED_BODY()
 
@@ -46,19 +52,27 @@ public:
 
 protected:
 	UE_API explicit FTypeInfoWidgetConstructor(const UScriptStruct* InTypeInfo);
-	UE_API TSharedPtr<SWidget> CreateWidget(const UE::Editor::DataStorage::FMetaDataView& Arguments) override;
-	UE_API bool FinalizeWidget(UE::Editor::DataStorage::ICoreProvider* DataStorage,
+	
+	UE_API virtual TSharedPtr<SWidget> CreateWidget(
+		UE::Editor::DataStorage::ICoreProvider* DataStorage,
 		UE::Editor::DataStorage::IUiProvider* DataStorageUi,
-		UE::Editor::DataStorage::RowHandle Row, const TSharedPtr<SWidget>& Widget) override;
+		UE::Editor::DataStorage::RowHandle TargetRow,
+		UE::Editor::DataStorage::RowHandle WidgetRow,
+		const UE::Editor::DataStorage::FMetaDataView& Arguments) override;
+	
 	UE_API TArray<TSharedPtr<const UE::Editor::DataStorage::FColumnSorterInterface>> ConstructColumnSorters(
+		UE::Editor::DataStorage::ICoreProvider* DataStorage,
+		UE::Editor::DataStorage::IUiProvider* DataStorageUi,
+		const UE::Editor::DataStorage::FMetaDataView& Arguments) override;
+
+	UE_API TArray<TSharedPtr<const UE::Editor::DataStorage::FColumnSearcherInterface>> ConstructColumnSearchers(
 		UE::Editor::DataStorage::ICoreProvider* DataStorage,
 		UE::Editor::DataStorage::IUiProvider* DataStorageUi,
 		const UE::Editor::DataStorage::FMetaDataView& Arguments) override;
 
 protected:
 
-	// Whether the widget created by this constructor should be icon or text
-	bool bUseIcon;
+	static TSharedRef<SWidget> CreateTextWidget(UE::Editor::DataStorage::ICoreProvider* DataStorage, UE::Editor::DataStorage::RowHandle TargetRow, UE::Editor::DataStorage::RowHandle WidgetRow);
 };
 
 #undef UE_API

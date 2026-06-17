@@ -23,13 +23,16 @@ public:
 	//~Begin UPCGManagedResource interface
 	UE_API virtual bool Release(bool bHardRelease, TSet<TSoftObjectPtr<AActor>>& OutActorsToDelete) override;
 	UE_API virtual bool ReleaseIfUnused(TSet<TSoftObjectPtr<AActor>>& OutActorsToDelete) override;
-	UE_API virtual bool MoveResourceToNewActor(AActor* NewActor) override;
+	UE_API virtual bool MoveResource(const FPCGMoveResourceParams& Params) override;
 	UE_API virtual void MarkAsUsed() override;
 
 #if WITH_EDITOR
 	UE_API virtual void ChangeTransientState(EPCGEditorDirtyMode NewEditingMode) override;
 	UE_API virtual void MarkTransientOnLoad() override;
 #endif
+
+	UE_DEPRECATED(5.8, "This has been replaced with MoveResource.")
+	UE_API virtual bool MoveResourceToNewActor(AActor* NewActor) override { ensure(0); return false; }
 	//~End UPCGManagedResource interface
 
 public:

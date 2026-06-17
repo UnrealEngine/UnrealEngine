@@ -27,6 +27,10 @@ namespace UE::UAF
 		// Includes inactive children
 		UAFANIMGRAPH_API virtual uint32 GetNumChildren(const FExecutionContext& Context, const TTraitBinding<IHierarchy>& Binding) const;
 
+		// Returns the child trait to forward stack forwarding interface requests to
+		// Default implementation will return the first child of single child hierarchies, and not forward at all for multi child hierarchies
+		UAFANIMGRAPH_API virtual FWeakTraitPtr GetStackForwardingChild(const FExecutionContext& Context, const TTraitBinding<IHierarchy>& Binding) const;
+
 		// Appends weak handles to any children we wish to traverse on the trait implementation (not the whole stack).
 		// Traits are responsible for allocating and releasing child instance data.
 		// Empty handles can be appended.
@@ -47,26 +51,7 @@ namespace UE::UAF
 		// Queries the trait stack and then its forwarding children for a trait implementing the specified interface.
 		// The trait child found implementing the interface is returned
 		template<class TraitInterface>
-		static bool GetForwardedStackInterface(const FExecutionContext& Context, const FTraitStackBinding& StackBinding, FTraitStackBinding& OutStackBinding, TTraitBinding<TraitInterface>& OutBinding)
-		{
-			// Start with the supplied stack
-			OutStackBinding = StackBinding;
-			while (true)
-			{
-				if (OutStackBinding.GetInterface<TraitInterface>(OutBinding))
-				{
-					return true;
-				}
-
-				// Forward to child stack, if any
-				FWeakTraitPtr ForwardingChild = GetStackForwardingChild(Context, OutStackBinding);
-				if (!ForwardingChild.IsValid())
-				{
-					return false;
-				}
-				ensure(Context.GetStack(ForwardingChild, OutStackBinding));
-			}
-		}
+		static bool GetForwardedStackInterface(const FExecutionContext& Context, const FTraitStackBinding& StackBinding, FTraitStackBinding& OutStackBinding, TTraitBinding<TraitInterface>& OutBinding);
 
 		// Queries the trait's forwarding children for a trait implementing the specified interface.
 		// The first child found implementing the interface is returned
@@ -75,11 +60,6 @@ namespace UE::UAF
 		{
 			return Binding.IsValid() ? GetForwardedStackInterface(Context, *Binding.GetStack(), OutStackBinding, OutBinding) : false;
 		}
-
-	private:
-		// Queries the trait stack of the specified binding and calls GetForwardingChild for each trait.
-		// If there is exactly one child, it is returned.
-		UAFANIMGRAPH_API static FWeakTraitPtr GetStackForwardingChild(const FExecutionContext& Context, const FTraitStackBinding& Binding);
 
 	public:
 #if WITH_EDITOR
@@ -105,6 +85,11 @@ namespace UE::UAF
 		{
 			GetInterface()->GetChildren(Context, *this, Children);
 		}
+
+		FWeakTraitPtr GetStackForwardingChild(const FExecutionContext& Context)
+		{
+			return GetInterface()->GetStackForwardingChild(Context, *this);
+		}
 		
 	protected:
 		const IHierarchy* GetInterface() const { return GetInterfaceTyped<IHierarchy>(); }
@@ -125,4 +110,35 @@ namespace UE::UAF
 	{
 		return Binding.IsValid() ? GetNumStackChildren(Context, *Binding.GetStack()) : 0;
 	}
+	template<class TraitInterface>
+	inline bool IHierarchy::GetForwardedStackInterface(const FExecutionContext& Context, const FTraitStackBinding& StackBinding, FTraitStackBinding& OutStackBinding, TTraitBinding<TraitInterface>& OutBinding)
+	{
+		// Start with the supplied stack
+		OutStackBinding = StackBinding;
+		while (true)
+		{
+			if (OutStackBinding.GetInterface<TraitInterface>(OutBinding))
+			{
+				return true;
+			}
+
+			// Forward to child stack, if any
+			// Visit the trait stack and query for a forwarding child
+			FWeakTraitPtr ForwardingChild;
+
+			TTraitBinding<IHierarchy> HierarchyTrait;
+			OutStackBinding.GetInterface(HierarchyTrait);
+			if (HierarchyTrait.IsValid())
+			{
+				ForwardingChild = HierarchyTrait.GetStackForwardingChild(Context);
+			}
+
+			if (!ForwardingChild.IsValid())
+			{
+				return false;
+			}
+			ensure(Context.GetStack(ForwardingChild, OutStackBinding));
+		}
+	}
+
 }

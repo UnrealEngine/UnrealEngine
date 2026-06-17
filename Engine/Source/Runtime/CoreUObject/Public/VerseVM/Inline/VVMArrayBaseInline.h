@@ -5,15 +5,30 @@
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
 #include "VerseVM/Inline/VVMValueInline.h"
+#include "VerseVM/Inline/VVMWriteBarrierInline.h"
 #include "VerseVM/VVMArray.h"
 #include "VerseVM/VVMArrayBase.h"
 #include "VerseVM/VVMInt.h"
 #include "VerseVM/VVMMutableArray.h"
 #include "VerseVM/VVMStructuredArchiveVisitor.h"
 #include "VerseVM/VVMTransaction.h"
+#include "VerseVM/VVMWriteBarrier.h"
 
 namespace Verse
 {
+template <EWriteMode WriteMode>
+void VBuffer::SetVValue(FAllocationContext Context, uint32 Index, VValue Value)
+{
+	checkSlow(GetArrayType() == EArrayType::VValue);
+	if (IsTransactional<WriteMode>())
+	{
+		GetData<TWriteBarrier<VValue>>()[Index].SetTransactionally(Context, Value);
+	}
+	else
+	{
+		new (&GetData<TWriteBarrier<VValue>>()[Index]) TWriteBarrier<VValue>(Context, Value);
+	}
+}
 
 inline bool VArrayBase::IsInBounds(uint32 Index) const
 {
@@ -73,7 +88,7 @@ inline const VValue VArrayBase::GetValue(uint32 Index) const
 	}
 }
 
-template <bool bTransactional>
+template <EWriteMode WriteMode /* = EWriteMode::Default */>
 inline void VArrayBase::ConvertDataToVValues(FAllocationContext Context, uint32 NewCapacity)
 {
 	if (GetArrayType() != EArrayType::VValue)
@@ -85,66 +100,59 @@ inline void VArrayBase::ConvertDataToVValues(FAllocationContext Context, uint32 
 			new (&NewBuffer.GetData<TWriteBarrier<VValue>>()[Index]) TWriteBarrier<VValue>(Context, GetValue(Index));
 		}
 
+		// If an append is rolled back, the buffer must remain legible to the GC.
+		FMemory::Memzero(NewBuffer.GetData<VValue>() + Num, (NewCapacity - Num) * Verse::ByteLength(EArrayType::VValue));
+
 		// We need to see the store to ArrayType/Num/all the VValues before the GC
 		// sees the buffer itself.
-		SetBufferWithStoreBarrier<bTransactional>(Context, NewBuffer);
+		SetBufferWithStoreBarrier<WriteMode>(Context, NewBuffer);
 	}
 }
 
-template <bool bTransactional>
-inline void VArrayBase::SetValueImpl(FAllocationContext Context, uint32 Index, VValue Value)
+template <EWriteMode WriteMode /* = EWriteMode::NonTransactional */>
+inline void VArrayBase::SetValue(FAllocationContext Context, uint32 Index, VValue Value)
 {
+	static_assert(WriteMode != EWriteMode::Default, "Use EWriteMode::NonTransactional or EWriteMode::Transactional");
 	checkSlow(Index < Capacity());
 	EArrayType ArrayType = GetArrayType();
 	if (ArrayType == EArrayType::VValue)
 	{
-		SetVValue<bTransactional>(Context, Index, Value);
+		SetVValue<WriteMode>(Context, Index, Value);
 	}
 	else if (ArrayType != DetermineArrayType(Value))
 	{
-		ConvertDataToVValues<bTransactional>(Context, Capacity());
-		SetVValue<bTransactional>(Context, Index, Value);
+		ConvertDataToVValues<WriteMode>(Context, Capacity());
+		SetVValue<WriteMode>(Context, Index, Value);
 	}
 	else
 	{
-		auto DoSet = [&] {
-			switch (ArrayType)
-			{
-				case EArrayType::Int32:
-					SetInt32(Index, Value.AsInt32());
-					break;
-				case EArrayType::Char8:
-					SetChar(Index, Value.AsChar());
-					break;
-				case EArrayType::Char32:
-					SetChar32(Index, Value.AsChar32());
-					break;
-				case EArrayType::VValue:
-				case EArrayType::None:
-				default:
-					V_DIE("Unhandled EArrayType (%u) encountered!", static_cast<uint32>(GetArrayType()));
-			}
-		};
-
-		if constexpr (bTransactional)
+		switch (ArrayType)
 		{
-			(void)AutoRTFM::Close(DoSet);
-		}
-		else
-		{
-			DoSet();
+			case EArrayType::Int32:
+				SetInt32<WriteMode>(Index, Value.AsInt32());
+				break;
+			case EArrayType::Char8:
+				SetChar<WriteMode>(Index, Value.AsChar());
+				break;
+			case EArrayType::Char32:
+				SetChar32<WriteMode>(Index, Value.AsChar32());
+				break;
+			case EArrayType::VValue:
+			case EArrayType::None:
+			default:
+				V_DIE("Unhandled EArrayType (%u) encountered!", static_cast<uint32>(ArrayType));
 		}
 	}
 }
 
 inline void VArrayBase::SetValue(FAllocationContext Context, uint32 Index, VValue Value)
 {
-	SetValueImpl<false>(Context, Index, Value);
+	SetValue<EWriteMode::NonTransactional>(Context, Index, Value);
 }
 
 inline void VArrayBase::SetValueTransactionally(FAllocationContext Context, uint32 Index, VValue Value)
 {
-	SetValueImpl<true>(Context, Index, Value);
+	SetValue<EWriteMode::Transactional>(Context, Index, Value);
 }
 
 template <typename TArray>

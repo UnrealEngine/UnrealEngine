@@ -101,6 +101,8 @@ public:
 
 	virtual bool IsCursorDirectlyOverSlateWindow() const override;
 
+	APPLICATIONCORE_API virtual bool RequiresPerWindowTooltips() const override;
+
  	virtual TSharedPtr<FGenericWindow> GetWindowUnderCursor() override;
 
 	/** Returns true if this application is foreground */
@@ -235,6 +237,12 @@ private:
 
 	void OnInputDeviceModuleRegistered(const FName& Type, IModularFeature* ModularFeature);
 
+	uint32 SDLDoubleClickTime;
+	uint32 SDLDoubleClickRadius;
+
+	const uint32 GetSDLDoubleClickTime();
+	const uint32 GetSDLDoubleClickRadius();
+
 	/** Stores context information about a currently active touch. */
 	struct FTouchContext
 	{
@@ -268,21 +276,12 @@ private:
 		/** Store axis values from events here to be handled once per frame. */
 		TMap<FGamepadKeyNames::Type, float> AxisEvents;
 
-		/** SDL haptic, will be nullptr if not supported by the controller */
-		SDL_Haptic* Haptic;
-		/** ID of the haptic effect */
-		int EffectId;
-		/** Whether the effect is currently running */
-		bool bEffectRunning;
 		/** Current force feedback values */
 		FForceFeedbackValues ForceFeedbackValues;
 
 		SDLControllerState()
 			:	Controller(nullptr)
 			,	DeviceId(INPUTDEVICEID_NONE)
-			,	Haptic(nullptr)
-			,	EffectId(-1)
-			,	bEffectRunning(false)
 		{
 			FMemory::Memzero(AnalogOverThreshold);
 		}
@@ -320,6 +319,19 @@ private:
 
 	/** True after every SDL_WINDOWEVENT_HIT_TEST until a following SDL_WINDOWEVENT_MOVED */
 	bool bFirstFrameOfWindowMove = false;
+
+	/** Used to detect a double click on the title bar area of the window */
+	float LastTitleBarClickX;
+	float LastTitleBarClickY;
+	uint64 LastTitleBarClickTimestampNS;
+	TSharedPtr< FLinuxWindow > LastTitleBarClickWindow;
+
+	/**
+	 * Timestamp (ns) of the last SDL_EVENT_WINDOW_HIT_TEST. Used to coalesce
+	 * the duplicate HIT_TEST events that SDL3 X11 XInput2 emits for every
+	 * Button1 press
+	 */
+	uint64 LastHitTestTimestampNS;
 
 	/** Window that we think has been activated last. */
 	TSharedPtr< FLinuxWindow > CurrentlyActiveWindow;
@@ -360,10 +372,14 @@ private:
 	/** Time before deactivating the application if no FocusIn event happens on any of our Windows */
 	double FocusOutDeactivationTime;
 
-	/** Cached displays - to reduce costly communication with X server (may be better cached in SDL? avoids ugly 'mutable') */
-	mutable TArray<SDL_Rect>	CachedDisplays;
+	struct FCachedDisplay
+	{
+		SDL_DisplayID	Id;
+		SDL_Rect	UsableBounds;
+	};
 
-	/** Last time we asked about work area (this is a hack. What we need is a callback when screen config changes). */
+	// SDL caches full display bounds in-memory but re-fetches _NET_WORKAREA per call for usable bounds.
+	mutable TArray<FCachedDisplay>	CachedDisplays;
 	mutable double			LastTimeCachedDisplays;
 };
 

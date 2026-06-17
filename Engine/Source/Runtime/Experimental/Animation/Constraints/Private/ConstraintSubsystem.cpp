@@ -29,7 +29,7 @@ void UConstraintSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	}
 	else
 	{
-		FCoreDelegates::OnPostEngineInit.AddUObject(this, &UConstraintSubsystem::InitializeInternal);
+		FCoreDelegates::GetOnPostEngineInit().AddUObject(this, &UConstraintSubsystem::InitializeInternal);
 	}
 	
 	SetFlags(RF_Transactional);
@@ -47,7 +47,7 @@ void UConstraintSubsystem::InitializeInternal()
 	OnWorldCleanupHandle = FWorldDelegates::OnWorldCleanup.AddStatic(&UConstraintSubsystem::OnWorldCleanup);
 	OnPostGarbageCollectHandle = FCoreUObjectDelegates::GetPostGarbageCollect().AddStatic(&UConstraintSubsystem::OnPostGarbageCollect);
 	
-	FCoreDelegates::OnPostEngineInit.RemoveAll(this);
+	FCoreDelegates::GetOnPostEngineInit().RemoveAll(this);
 }
 
 UTickableConstraint* UConstraintSubsystem::GetConfig(const UClass* InConstraintClass) 
@@ -172,15 +172,49 @@ void UConstraintSubsystem::RemoveConstraint(UWorld* InWorld, UTickableConstraint
 	Modify();
 	OnConstraintRemovedFromSystem_BP.Broadcast(this, InConstraint, bDoNoCompensate);
 
+	// store tick function so that it can be removed from prerequisites
+	const FConstraintTickFunction* RemovedTickFunction = InConstraint->FindTickFunction(InWorld);
+	
 	// disable constraint
 	InConstraint->Modify();
 	InConstraint->TeardownConstraint(InWorld);
-	InConstraint->SetActive(false);
 
 	if (FConstraintsInWorld* Constraints = ConstraintsInWorldFind(InWorld))
 	{
-		Constraints->Constraints.Remove(InConstraint);
+		Constraints->Constraints.Remove(InConstraint);		
 		Constraints->InvalidateGraph();
+
+		// remove useless tick prerequisites on remaining constraints
+		const bool bTickFunctionRemoved = RemovedTickFunction && !InConstraint->FindTickFunction(InWorld);
+		if (bTickFunctionRemoved)
+		{
+			static constexpr bool bEvenIfPendingKill = true;
+			for (const TWeakObjectPtr<UTickableConstraint>& OtherConstraint: Constraints->Constraints)
+			{
+				if (OtherConstraint.IsValid() && !OtherConstraint.IsStale())
+				{
+					if (FConstraintTickFunction* OtherTickFunction = OtherConstraint->FindTickFunction(InWorld))
+					{
+						TArray<FTickPrerequisite>& Prerequisites = OtherTickFunction->GetPrerequisites();
+						for (int32 PrereqIndex = 0; PrereqIndex < Prerequisites.Num(); PrereqIndex++)
+						{
+							FTickPrerequisite& Prerequisite = Prerequisites[PrereqIndex];
+							UObject* PrereqObject = Prerequisite.PrerequisiteObject.Get(bEvenIfPendingKill);
+							if (!PrereqObject)
+							{
+								// remove prerequisite coming from a stale object (cf. FTickFunction::QueueTickFunction)
+								Prerequisites.RemoveAtSwap(PrereqIndex--);
+							}
+							else if (PrereqObject == this && Prerequisite.Get() == RemovedTickFunction)
+							{
+								// remove prerequisite from the constraint just removed (cf. UConstraintSubsystem::SetConstraintDependencies) 
+								Prerequisites.RemoveAtSwap(PrereqIndex--);
+							}
+						}	
+					}
+				}
+			}
+		}
 	}
 }
 
@@ -357,7 +391,6 @@ void FConstraintsInWorld::RemoveConstraints(UWorld* InWorld)
 		if (Constraint.IsValid())
 		{
 			Constraint->TeardownConstraint(InWorld);
-			Constraint->SetActive(false);
 		}
 	}
 	Constraints.SetNum(0);

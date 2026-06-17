@@ -505,7 +505,7 @@ public:
 
 		case EConsoleColor::Load:
 		{
-			FString Filename = TEXT("DebugConsoleColors.ini");
+			FString Filename = "DebugConsoleColors.ini";
 			const TCHAR* Selection = TEXT("Colors");
 			FConfigCacheIni Config(EConfigCacheType::Temporary);
 			Config.LoadFile(Filename);
@@ -2511,16 +2511,20 @@ public:
 
 				Owner->AddCommand(Command);
 
-				Async(EAsyncExecution::TaskGraphMainThread, [Cmd = FString(Command)]
+				// Note: This will execute during the CoreTicker part of the EngineLoop (after Engine Tick is complete).
+				// This decision was made to avoid the previous Async implementation which ticks during Engine/World Tick (TG_PrePhysics).
+				// The reasoning is that the new MultiServer Proxy does not execute TickGroups (UE_SUPPORT_FOR_ACTOR_TICK_DISABLE).
+				ExecuteOnGameThread(UE_SOURCE_LOCATION, [Cmd = FString(Command)]()
 					{
-						if (IModularFeatures::Get().IsModularFeatureAvailable(IConsoleCommandExecutor::ModularFeatureName()))
+						TArray<IConsoleCommandExecutor*> CmdExecutors = IModularFeatures::Get().GetModularFeatureImplementations<IConsoleCommandExecutor>(IConsoleCommandExecutor::ModularFeatureName());
+						if (IConsoleCommandExecutor** CmdExecutor = CmdExecutors.FindByPredicate([](IConsoleCommandExecutor* CmdExecutor) { return CmdExecutor->GetName() == NAME_Cmd; }))
 						{
-							UE_LOG(LogExec, Log, TEXT("Executing console command: %s"), *Cmd);
-							IModularFeatures::Get().GetModularFeature<IConsoleCommandExecutor>(FName(IConsoleCommandExecutor::ModularFeatureName())).Exec(*Cmd);
+							UE_LOGF(LogExec, Log, "Executing console command: %ls", *Cmd);
+							(*CmdExecutor)->Exec(*Cmd);
 						}
 						else
 						{
-							UE_LOG(LogExec, Log, TEXT("Failed to execute console command: %s"), *Cmd);
+							UE_LOGF(LogExec, Log, "Failed to execute console command: %ls", *Cmd);
 						}
 					});
 			}
@@ -2533,7 +2537,7 @@ public:
 			{
 				TStringBuilder<64> TempString;
 				TempString.Appendf(TEXT("LOGCHECKPOINT%i"), CheckpointIndex);
-				AddLogEntry(TempString, ELogVerbosity::Display, FName(TEXT("LogCheckpoint")), 0, FOREGROUND_BLUE | FOREGROUND_GREEN | FOREGROUND_RED);
+				AddLogEntry(TempString, ELogVerbosity::Display, FName("LogCheckpoint"), 0, FOREGROUND_BLUE | FOREGROUND_GREEN | FOREGROUND_RED);
 
 				++CheckpointIndex;
 				TCHAR ButtonString[64] = TEXT("");
@@ -2786,7 +2790,7 @@ public:
 	bool bConsoleShowVerbosity = false;
 };
 
-FName AppStatusTrackerName(TEXT("AppStatusTracker"));
+FName AppStatusTrackerName("AppStatusTracker");
 
 FWindowsConsoleOutputDevice2::FWindowsConsoleOutputDevice2()
 	: OverrideColorSet(false)

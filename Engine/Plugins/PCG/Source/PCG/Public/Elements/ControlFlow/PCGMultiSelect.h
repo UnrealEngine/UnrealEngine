@@ -43,6 +43,9 @@ protected:
 	virtual TArray<FPCGPinProperties> OutputPinProperties() const override;
 	virtual FPCGElementPtr CreateElement() const override;
 	virtual void OnOverrideSettingsDuplicatedInternal(bool bSkippedPostLoad) override;
+#if WITH_EDITOR
+	virtual bool IsGPUFriendly(const FPCGPreConfiguredSettingsInfo* PreconfiguredInfo = nullptr) const override { return true; }
+#endif
 	//~End UPCGSettings interface
 
 public:
@@ -104,4 +107,5 @@ class FPCGMultiSelectElement : public IPCGElement
 protected:
 	virtual bool ExecuteInternal(FPCGContext* Context) const override;
 	virtual bool SupportsBasePointDataInputs(FPCGContext* InContext) const override { return true; }
+	virtual bool SupportsGPUResidentData(FPCGContext* InContext) const override { return true; }
 };

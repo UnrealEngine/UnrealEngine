@@ -15,6 +15,7 @@
 #include "MetaHumanCameraCalibrationImporterFactory.h"
 
 #include "ParseTakeUtils.h"
+#include "SmpteTimecodeUtils.h"
 
 #include "MetaHumanCaptureSourceLog.h"
 
@@ -76,32 +77,6 @@ static TOptional<FFrameRate> DetermineTakeVideoRate(const FMetaHumanTake& InMeta
 	return FirstVideoRate;
 }
 
-static FFrameRate EstimateSmpteTimecodeRate(const FFrameRate InVideoFrameRate)
-{
-	if (FMath::IsNearlyEqual(InVideoFrameRate.AsDecimal(), 60.0))
-	{
-		return FFrameRate(30'000, 1'000);
-	}
-
-	if (FMath::IsNearlyEqual(InVideoFrameRate.AsDecimal(), 59.94))
-	{
-		// 29.97
-		return FFrameRate(30'000, 1'001);
-	}
-
-	if (FMath::IsNearlyEqual(InVideoFrameRate.AsDecimal(), 50.0))
-	{
-		FFrameRate(25'000, 1'000);
-	}
-
-	if (FMath::IsNearlyEqual(InVideoFrameRate.AsDecimal(), 48.0))
-	{
-		FFrameRate(24'000, 1'000);
-	}
-
-	return InVideoFrameRate;
-}
-
 static TOptional<FSoundWaveTimecodeInfo> CheckForAudioTimecodeOverride(
 	const UAssetImportTask* InAssetImportTask,
 	const FMetaHumanTake& InMetaHumanTake,
@@ -118,13 +93,11 @@ static TOptional<FSoundWaveTimecodeInfo> CheckForAudioTimecodeOverride(
 
 	if (bTimecodeRateIsSampleRate)
 	{
-		UE_LOG(
+		UE_LOGF(
 			LogMetaHumanIngestAssetCreator,
 			Display,
-			TEXT(
-				"Embedded timecode rate is %.2f fps (the sample rate). "
-				"This usually indicates there is no timecode rate information in the wav file: %s"
-			),
+			"Embedded timecode rate is %.2f fps (the sample rate). "
+				"This usually indicates there is no timecode rate information in the wav file: %ls",
 			InSoundWaveTimecodeInfo.TimecodeRate.AsDecimal(),
 			*InAssetImportTask->Filename
 		);
@@ -149,10 +122,10 @@ static TOptional<FSoundWaveTimecodeInfo> CheckForAudioTimecodeOverride(
 		Override->bTimecodeIsDropFrame = NewTimecode.bDropFrameFormat;
 		Override->TimecodeRate = NewTimecodeRate;
 
-		UE_LOG(
+		UE_LOGF(
 			LogMetaHumanIngestAssetCreator,
 			Display,
-			TEXT("Overriding embedded audio timecode %s with %s. Taking the audio timecode from the take metadata file"),
+			"Overriding embedded audio timecode %ls with %ls. Taking the audio timecode from the take metadata file",
 			*CreateTimecodeString(EmbeddedTimecode, EmbeddedTimecodeRate),
 			*CreateTimecodeString(NewTimecode, NewTimecodeRate)
 		);
@@ -170,13 +143,11 @@ static TOptional<FSoundWaveTimecodeInfo> CheckForAudioTimecodeOverride(
 		Override->bTimecodeIsDropFrame = NewTimecode.bDropFrameFormat;
 		Override->TimecodeRate = NewTimecodeRate;
 
-		UE_LOG(
+		UE_LOGF(
 			LogMetaHumanIngestAssetCreator,
 			Warning,
-			TEXT(
-				"Overriding embedded audio timecode %s with %s. "
-				"Taking the audio timecode from the take metadata file but assuming the timecode rate matches the video rate"
-			),
+			"Overriding embedded audio timecode %ls with %ls. "
+				"Taking the audio timecode from the take metadata file but assuming the timecode rate matches the video rate",
 			*CreateTimecodeString(EmbeddedTimecode, EmbeddedTimecodeRate),
 			*CreateTimecodeString(NewTimecode, NewTimecodeRate)
 		);
@@ -189,13 +160,11 @@ static TOptional<FSoundWaveTimecodeInfo> CheckForAudioTimecodeOverride(
 
 		const FTimecode NewTimecode = FTimecode(Override->GetNumSecondsSinceMidnight(), Override->TimecodeRate, bTimecodeRollover);
 
-		UE_LOG(
+		UE_LOGF(
 			LogMetaHumanIngestAssetCreator,
 			Display,
-			TEXT(
-				"Overriding embedded audio timecode %s with %s. "
-				"Taking the embedded audio timecode but with the timecode rate from the take metadata file"
-			),
+			"Overriding embedded audio timecode %ls with %ls. "
+				"Taking the embedded audio timecode but with the timecode rate from the take metadata file",
 			*CreateTimecodeString(EmbeddedTimecode, EmbeddedTimecodeRate),
 			*CreateTimecodeString(NewTimecode, Override->TimecodeRate)
 		);
@@ -206,19 +175,17 @@ static TOptional<FSoundWaveTimecodeInfo> CheckForAudioTimecodeOverride(
 		if (TakeVideoRate)
 		{
 			// Here we make an assumption that the audio device doing the recording is using an SMPTE timecode rate (<= 30 fps)
-			const FFrameRate NewTimecodeRate = EstimateSmpteTimecodeRate(*TakeVideoRate);
+			const FFrameRate NewTimecodeRate = UE::CaptureData::EstimateSmpteTimecodeRate(*TakeVideoRate);
 			Override = InSoundWaveTimecodeInfo;
 			Override->TimecodeRate = NewTimecodeRate;
 
 			const FTimecode NewTimecode = FTimecode(Override->GetNumSecondsSinceMidnight(), Override->TimecodeRate, bTimecodeRollover);
 
-			UE_LOG(
+			UE_LOGF(
 				LogMetaHumanIngestAssetCreator,
 				Display,
-				TEXT(
-					"Overriding embedded audio timecode %s with %s. "
-					"Taking the embedded audio timecode but estimating an SMPTE audio timecode rate from the video"
-				),
+				"Overriding embedded audio timecode %ls with %ls. "
+					"Taking the embedded audio timecode but estimating an SMPTE audio timecode rate from the video",
 				*CreateTimecodeString(EmbeddedTimecode, EmbeddedTimecodeRate),
 				*CreateTimecodeString(NewTimecode, Override->TimecodeRate)
 			);
@@ -232,13 +199,11 @@ static TOptional<FSoundWaveTimecodeInfo> CheckForAudioTimecodeOverride(
 
 			const FTimecode NewTimecode = FTimecode(Override->GetNumSecondsSinceMidnight(), Override->TimecodeRate, bTimecodeRollover);
 
-			UE_LOG(
+			UE_LOGF(
 				LogMetaHumanIngestAssetCreator,
 				Display,
-				TEXT(
-					"Overriding embedded audio timecode %s with %s. "
-					"Taking the embedded audio timecode but we could not determine an audio timecode rate"
-				),
+				"Overriding embedded audio timecode %ls with %ls. "
+					"Taking the embedded audio timecode but we could not determine an audio timecode rate",
 				*CreateTimecodeString(EmbeddedTimecode, EmbeddedTimecodeRate),
 				*CreateTimecodeString(NewTimecode, Override->TimecodeRate)
 			);
@@ -274,10 +239,10 @@ static TOptional<FSoundWaveTimecodeInfo> CheckMetadataForAudioTimecode(
 		Override->bTimecodeIsDropFrame = NewTimecode.bDropFrameFormat;
 		Override->TimecodeRate = NewTimecodeRate;
 
-		UE_LOG(
+		UE_LOGF(
 			LogMetaHumanIngestAssetCreator,
 			Display,
-			TEXT("No embedded audio timecode, using %s instead. Taking the audio timecode from the take metadata file"),
+			"No embedded audio timecode, using %ls instead. Taking the audio timecode from the take metadata file",
 			*CreateTimecodeString(NewTimecode, Override->TimecodeRate)
 		);
 	}
@@ -295,13 +260,11 @@ static TOptional<FSoundWaveTimecodeInfo> CheckMetadataForAudioTimecode(
 			Override->bTimecodeIsDropFrame = NewTimecode.bDropFrameFormat;
 			Override->TimecodeRate = NewTimecodeRate;
 
-			UE_LOG(
+			UE_LOGF(
 				LogMetaHumanIngestAssetCreator,
 				Display,
-				TEXT(
-					"No embedded audio timecode, using %s instead. "
-					"Taking the audio timecode from the take metadata file but assuming the timecode rate matches the video rate"
-				),
+				"No embedded audio timecode, using %ls instead. "
+					"Taking the audio timecode from the take metadata file but assuming the timecode rate matches the video rate",
 				*CreateTimecodeString(NewTimecode, Override->TimecodeRate)
 			);
 		}
@@ -528,7 +491,7 @@ void FIngestAssetCreator::CreateTakeAssets_GameThread(TArray<FCreateAssetsData>&
 				FString AudioAssetName = CreateAssetData.AudioClips[ImportTaskInfo.AudioClipIndex].Name;
 				if (USoundWave* Asset = GetAssetIfExists<USoundWave>(CreateAssetData.PackagePath, AudioAssetName); Asset != nullptr)
 				{
-					UE_LOG(LogMetaHumanIngestAssetCreator, Display, TEXT("Sound Wave asset created successfully"));
+					UE_LOGF(LogMetaHumanIngestAssetCreator, Display, "Sound Wave asset created successfully");
 				}
 			}
 			else if (ImportTaskInfo.bIsCameraCalibrationAsset)
@@ -537,7 +500,7 @@ void FIngestAssetCreator::CreateTakeAssets_GameThread(TArray<FCreateAssetsData>&
 
 				if (UCameraCalibration* Asset = GetAssetIfExists<UCameraCalibration>(CreateAssetData.PackagePath, CreateAssetData.Calibration.Name); Asset != nullptr)
 				{
-					UE_LOG(LogMetaHumanIngestAssetCreator, Display, TEXT("Camera Calibration asset created successfully"));
+					UE_LOGF(LogMetaHumanIngestAssetCreator, Display, "Camera Calibration asset created successfully");
 				}
 			}
 		}
@@ -565,7 +528,7 @@ bool FIngestAssetCreator::CreateTakeAssetViews_GameThread(FCreateAssetsData& InC
 			ImageSequence->Asset = GetOrCreateAsset<UImgMediaSource>(InCreateAssetDate.PackagePath, ImageSequence->Name);
 			if (!ImageSequence->Asset)
 			{
-				UE_LOG(LogMetaHumanCaptureSource, Error, TEXT("Failed to create UImgMediaSource '%s'"), *(ImageSequence->Name));
+				UE_LOGF(LogMetaHumanCaptureSource, Error, "Failed to create UImgMediaSource '%ls'", *(ImageSequence->Name));
 				return false;
 			}
 
@@ -637,10 +600,10 @@ void FIngestAssetCreator::PrepareSoundWave(const FMetaHumanTake& InMetaHumanTake
 
 		if (FinalTimecodeRate > 1000.0)
 		{
-			UE_LOG(
+			UE_LOGF(
 				LogMetaHumanIngestAssetCreator,
 				Warning,
-				TEXT("Sound wave timecode rate is very high (%.2f fps), this is usually an error: %s"),
+				"Sound wave timecode rate is very high (%.2f fps), this is usually an error: %ls",
 				FinalTimecodeRate,
 				*InAssetImportTask->DestinationPath
 			);
@@ -654,7 +617,7 @@ TResult<void, FMetaHumanCaptureError> FIngestAssetCreator::AssignAudioAsset(cons
 {
 	if (!ensure(IsValid(InAssetImportTask)))
 	{
-		UE_LOG(LogMetaHumanIngestAssetCreator, Error, TEXT("Failed to import audio (invalid asset import task)"));
+		UE_LOGF(LogMetaHumanIngestAssetCreator, Error, "Failed to import audio (invalid asset import task)");
 		return FMetaHumanCaptureError(EMetaHumanCaptureError::InternalError, AudioImportFailedText.ToString());
 	}
 
@@ -662,7 +625,7 @@ TResult<void, FMetaHumanCaptureError> FIngestAssetCreator::AssignAudioAsset(cons
 
 	if (ImportTaskObjects.IsEmpty())
 	{
-		UE_LOG(LogMetaHumanIngestAssetCreator, Error, TEXT("Failed to import audio (no objects found in the asset import task)"));
+		UE_LOGF(LogMetaHumanIngestAssetCreator, Error, "Failed to import audio (no objects found in the asset import task)");
 		return FMetaHumanCaptureError(EMetaHumanCaptureError::InternalError, AudioImportFailedText.ToString());
 	}
 
@@ -867,7 +830,7 @@ void FIngestAssetCreator::RemoveAssetsByPath(const FString& InPackagePath)
 
 	if (ObjectTools::DeleteAssets(AssetData, false) != AssetData.Num())
 	{
-		UE_LOG(LogMetaHumanIngestAssetCreator, Warning, TEXT("Not all assets are deleted"));
+		UE_LOGF(LogMetaHumanIngestAssetCreator, Warning, "Not all assets are deleted");
 	}
 }
 

@@ -161,5 +161,5 @@ public:
 public:
 
 	/** Virtual destructor. */
-	virtual ~IMessageRpcServer() { }
+	virtual ~IMessageRpcServer() = default;
 };

@@ -33,7 +33,7 @@ namespace Audio
 		if (NumHandles > MAXIMUM_WAIT_OBJECTS)
 		{
 			NumHandles = MAXIMUM_WAIT_OBJECTS;
-			UE_LOG(LogAudioMixerWasapi, Warning, TEXT("FAudioMixerWasapiRunnable::CreateEventHandles requested %d handles which exceeds max supported. Clamping to %d. "), InNumRequestedHandles, MAXIMUM_WAIT_OBJECTS);
+			UE_LOGF(LogAudioMixerWasapi, Warning, "FAudioMixerWasapiRunnable::CreateEventHandles requested %d handles which exceeds max supported. Clamping to %d. ", InNumRequestedHandles, MAXIMUM_WAIT_OBJECTS);
 		}
 
 		EventHandles.SetNumZeroed(NumHandles);
@@ -87,9 +87,22 @@ namespace Audio
 	void FAudioMixerWasapiRunnable::Stop()
 	{
 		bIsRunning = false;
+
+		// Signal event handles to wake the thread from WaitForMultipleObjects
+		// so it can exit promptly instead of waiting for the 1s timeout.
+		// This matters when the device is no longer present (e.g. headphones unplugged)
+		// and WASAPI won't signal the event handles anymore.
+		for (HANDLE Handle : EventHandles)
+		{
+			if (Handle != nullptr)
+			{
+				::SetEvent(Handle);
+			}
+		}
+
 		if (OutputStreamTimeoutsDetected > 0)
 		{
-			UE_LOG(LogAudioMixerWasapi, Display, TEXT("FAudioMixerWasapiRunnable::Stop render stream reported %d timeouts"), OutputStreamTimeoutsDetected);
+			UE_LOGF(LogAudioMixerWasapi, Display, "FAudioMixerWasapiRunnable::Stop render stream reported %d timeouts", OutputStreamTimeoutsDetected);
 		}
 	}
 

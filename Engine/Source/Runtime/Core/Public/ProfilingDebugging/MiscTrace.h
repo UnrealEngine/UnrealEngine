@@ -92,20 +92,6 @@ struct FMiscTrace
 	CORE_API static bool ShouldTraceBookmark();
 	CORE_API static bool ShouldTraceRegion();
 
-	template <typename... Types>
-	UE_DEPRECATED(5.6, "Use OutputBookmark that has CallstackId parameter")
-	static void OutputBookmark(const void* BookmarkPoint, Types... FormatArgs)
-	{
-		OutputBookmark(CallstackTrace_GetCurrentId(), BookmarkPoint, Forward<Types>(FormatArgs)...);
-	}
-
-	template <typename... Types>
-	UE_DEPRECATED(5.6, "Use OutputBookmarkCycles that has CallstackId parameter")
-	static void OutputBookmarkCycles(uint64 Cycles, const void* BookmarkPoint, Types... FormatArgs)
-	{
-		OutputBookmarkCycles(CallstackTrace_GetCurrentId(), Cycles, BookmarkPoint, Forward<Types>(FormatArgs)...);
-	}
-
 private:
 	CORE_API static void OutputBookmarkInternal(const void* BookmarkPoint, uint32 CallstackId, uint16 EncodedFormatArgsSize, uint8* EncodedFormatArgs);
 	CORE_API static void OutputBookmarkInternalCycles(uint64 Cycles, const void* BookmarkPoint, uint32 CallstackId, uint16 EncodedFormatArgsSize, uint8* EncodedFormatArgs);
@@ -116,31 +102,31 @@ private:
 #define TRACE_BOOKMARK(Format, ...) \
 if (UE_TRACE_CHANNELEXPR_IS_ENABLED(BookmarkChannel)) \
 { \
-	static bool PREPROCESSOR_JOIN(__BookmarkPoint, __LINE__); \
-	if (!PREPROCESSOR_JOIN(__BookmarkPoint, __LINE__)) \
+	static bool UE_JOIN(__BookmarkPoint, __LINE__); \
+	if (!UE_JOIN(__BookmarkPoint, __LINE__)) \
 	{ \
 		static_assert(std::is_const_v<std::remove_reference_t<decltype(Format)>>, "Formatting string must be a const TCHAR array."); \
 		static_assert(TIsArrayOrRefOfTypeByPredicate<decltype(Format), TIsCharEncodingCompatibleWithTCHAR>::Value, "Formatting string must be a TCHAR array."); \
 		UE_VALIDATE_FORMAT_STRING(Format, ##__VA_ARGS__); \
-		FMiscTrace::OutputBookmarkSpec(&PREPROCESSOR_JOIN(__BookmarkPoint, __LINE__), __FILE__, __LINE__, Format); \
-		PREPROCESSOR_JOIN(__BookmarkPoint, __LINE__) = true; \
+		FMiscTrace::OutputBookmarkSpec(&UE_JOIN(__BookmarkPoint, __LINE__), __FILE__, __LINE__, Format); \
+		UE_JOIN(__BookmarkPoint, __LINE__) = true; \
 	} \
-	FMiscTrace::OutputBookmark(CallstackTrace_GetCurrentId(), &PREPROCESSOR_JOIN(__BookmarkPoint, __LINE__), ##__VA_ARGS__); \
+	FMiscTrace::OutputBookmark(CallstackTrace_GetCurrentId(), &UE_JOIN(__BookmarkPoint, __LINE__), ##__VA_ARGS__); \
 }
 
 #define TRACE_BOOKMARK_CYCLES(Cycles, Format, ...) \
 if (UE_TRACE_CHANNELEXPR_IS_ENABLED(BookmarkChannel)) \
 { \
-	static bool PREPROCESSOR_JOIN(__BookmarkPoint, __LINE__); \
-	if (!PREPROCESSOR_JOIN(__BookmarkPoint, __LINE__)) \
+	static bool UE_JOIN(__BookmarkPoint, __LINE__); \
+	if (!UE_JOIN(__BookmarkPoint, __LINE__)) \
 	{ \
 		static_assert(std::is_const_v<std::remove_reference_t<decltype(Format)>>, "Formatting string must be a const TCHAR array."); \
 		static_assert(TIsArrayOrRefOfTypeByPredicate<decltype(Format), TIsCharEncodingCompatibleWithTCHAR>::Value, "Formatting string must be a TCHAR array."); \
 		UE_VALIDATE_FORMAT_STRING(Format, ##__VA_ARGS__); \
-		FMiscTrace::OutputBookmarkSpec(&PREPROCESSOR_JOIN(__BookmarkPoint, __LINE__), __FILE__, __LINE__, Format); \
-		PREPROCESSOR_JOIN(__BookmarkPoint, __LINE__) = true; \
+		FMiscTrace::OutputBookmarkSpec(&UE_JOIN(__BookmarkPoint, __LINE__), __FILE__, __LINE__, Format); \
+		UE_JOIN(__BookmarkPoint, __LINE__) = true; \
 	} \
-	FMiscTrace::OutputBookmarkCycles(CallstackTrace_GetCurrentId(), Cycles, &PREPROCESSOR_JOIN(__BookmarkPoint, __LINE__), ##__VA_ARGS__); \
+	FMiscTrace::OutputBookmarkCycles(CallstackTrace_GetCurrentId(), Cycles, &UE_JOIN(__BookmarkPoint, __LINE__), ##__VA_ARGS__); \
 }
 
 /**

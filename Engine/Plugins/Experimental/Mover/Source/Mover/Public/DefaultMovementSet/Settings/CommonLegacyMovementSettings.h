@@ -49,6 +49,11 @@ public:
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Ground Movement")
 	bool bUseFlatBaseForFloorChecks = true;
 
+	/** Distance from the capsule edge within which floor surface contact is rejected for perching purposes.
+	  * A value of 0 means the character can stand right at the capsule edge (no perch restriction). Increasing values make a character fall from a ledge earlier as it is approached.*/
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Ground Movement", meta = (ClampMin = "0", UIMin = "0", ForceUnits = "cm"))
+	float PerchRadiusThreshold = 0.f;
+
 	/** Mover actors will be able to step up onto or over obstacles shorter than this */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category="Ground Movement", meta = (ClampMin = "0", UIMin = "0", ForceUnits = "cm"))
 	float MaxStepHeight = 40.0f;

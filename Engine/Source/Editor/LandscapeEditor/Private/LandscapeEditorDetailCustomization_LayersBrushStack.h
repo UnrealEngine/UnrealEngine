@@ -102,5 +102,5 @@ public:
 		SVerticalBox::FSlot* InSlotBeingDragged, TSharedPtr<SWidget> InWidgetToShow);
 
 public:
-	virtual ~FLandscapeBrushDragDropOp() {}
+	virtual ~FLandscapeBrushDragDropOp() = default;
 };

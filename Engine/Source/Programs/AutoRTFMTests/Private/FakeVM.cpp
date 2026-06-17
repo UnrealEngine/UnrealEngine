@@ -60,12 +60,12 @@ void Bad(int*, int)
 AutoRTFM::ETransactionResult FakeVM(const FOpcode* Opcodes, const int Length, int& Value)
 {
 	// SOL-6743: These tests perform writes within open and closed scopes to the same memory
-	// locations, which will cause memory validation errors.
-	AUTORTFM_SCOPED_DISABLE_MEMORY_VALIDATION();
+	// locations, which will cause AutoRTFM sanitizer errors.
+	AUTORTFM_SCOPED_SANITIZER_MODE_DISABLE();
 
 	return AutoRTFM::Transact([Opcodes, Length, &Value]
 	{
-		AutoRTFM::Open([Opcodes, Length, &Value]
+		AutoRTFM::Open([Opcodes, Length, &Value] AUTORTFM_DISABLE
 		{
 			std::vector<int> RecoveryOpcodeStack;
 
@@ -77,11 +77,11 @@ AutoRTFM::ETransactionResult FakeVM(const FOpcode* Opcodes, const int Length, in
 					FAIL("Unhandled opcode kind!");
 					break;
 				case EOpcodeType::StartTransaction:
-					AutoRTFM::ForTheRuntime::StartTransaction();
+					AutoRTFM::StartTransaction();
 					RecoveryOpcodeStack.push_back(Opcodes[i].Value);
 					break;
 				case EOpcodeType::CommitTransaction:
-					REQUIRE(AutoRTFM::ETransactionResult::Committed == AutoRTFM::ForTheRuntime::CommitTransaction());
+					AutoRTFM::CommitTransaction();
 					RecoveryOpcodeStack.pop_back();
 					break;
 				case EOpcodeType::Call:
@@ -89,21 +89,18 @@ AutoRTFM::ETransactionResult FakeVM(const FOpcode* Opcodes, const int Length, in
 					const FCall Call = Opcodes[i].Call;
 					const int Arg = Opcodes[i].Value;
 
-					const AutoRTFM::EContextStatus Status = AutoRTFM::Close([&Value, Arg, Call]
+					const AutoRTFM::ETransactionStatus Status = AutoRTFM::Close([&Value, Arg, Call]
 						{
 							Call(&Value, Arg);
 						});
 
-					if (AutoRTFM::EContextStatus::OnTrack != Status)
+					if (AutoRTFM::HasAborted(Status))
 					{
 						if (RecoveryOpcodeStack.empty())
 						{
 							// We're wanting to throw out to the parent Transact call!
 							return;
 						}
-
-						// We've handled the bad transaction status here, so clear it out!
-						AutoRTFM::ForTheRuntime::ClearTransactionStatus();
 
 						// -1 just cause the loop will i++!
 						i = RecoveryOpcodeStack.back() - 1;

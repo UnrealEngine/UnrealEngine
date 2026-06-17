@@ -49,17 +49,17 @@ void UEditorStateSubsystem::OutputOperationResult(const UEditorState* InState, b
 	switch (InOperationResult.GetResult())
 	{
 	case UEditorState::FOperationResult::Success:
-		UE_LOG(LogEditorState, Log, TEXT("[%s] Success %s%s"), *InState->GetCategoryText().ToString(), *ColonSeparator, *InOperationResult.GetResultText().ToString());
+		UE_LOGF(LogEditorState, Log, "[%ls] Success %ls%ls", *InState->GetCategoryText().ToString(), *ColonSeparator, *InOperationResult.GetResultText().ToString());
 		break;
 	case UEditorState::FOperationResult::Skipped:
-		UE_LOG(LogEditorState, Log, TEXT("[%s] Skipping %s%s"), *InState->GetCategoryText().ToString(), *ColonSeparator, *InOperationResult.GetResultText().ToString());
+		UE_LOGF(LogEditorState, Log, "[%ls] Skipping %ls%ls", *InState->GetCategoryText().ToString(), *ColonSeparator, *InOperationResult.GetResultText().ToString());
 		break;
 	case UEditorState::FOperationResult::Warning:
-		UE_LOG(LogEditorState, Warning, TEXT("[%s] Warning %s%s"), *InState->GetCategoryText().ToString(), *ColonSeparator, *InOperationResult.GetResultText().ToString());
+		UE_LOGF(LogEditorState, Warning, "[%ls] Warning %ls%ls", *InState->GetCategoryText().ToString(), *ColonSeparator, *InOperationResult.GetResultText().ToString());
 		break;
 	case UEditorState::FOperationResult::Failure:
 		{
-			UE_LOG(LogEditorState, Error, TEXT("[%s] Failure %s%s"), *InState->GetCategoryText().ToString(), *ColonSeparator, *InOperationResult.GetResultText().ToString());
+			UE_LOGF(LogEditorState, Error, "[%ls] Failure %ls%ls", *InState->GetCategoryText().ToString(), *ColonSeparator, *InOperationResult.GetResultText().ToString());
 
 			FText OperationFailureText = bRestore ? LOCTEXT("RestoreFailed", "Failed to restore bookmark state!") : LOCTEXT("CaptureFailed", "Failed to capture bookmark state!");
 			FNotificationInfo Info(OperationFailureText);
@@ -83,7 +83,7 @@ void UEditorStateSubsystem::CaptureEditorState(FEditorStateCollection& OutState,
 
 void UEditorStateSubsystem::CaptureEditorState(FEditorStateCollection& OutState, const TArray<TSubclassOf<UEditorState>>& InEditorStateTypeFilter, UObject* InStateOuter)
 {
-	UE_LOG(LogEditorState, Log, TEXT("Capturing editor state..."));
+	UE_LOGF(LogEditorState, Log, "Capturing editor state...");
 
 	if (InEditorStateTypeFilter.IsEmpty())
 	{
@@ -137,7 +137,7 @@ void UEditorStateSubsystem::CaptureEditorState(FEditorStateCollection& OutState,
 		}
 	}	
 
-	UE_LOG(LogEditorState, Log, TEXT("Captured editor state... DONE"));
+	UE_LOGF(LogEditorState, Log, "Captured editor state... DONE");
 }
 
 void UEditorStateSubsystem::RestoreEditorState(const FEditorStateCollection& InState)
@@ -151,7 +151,7 @@ void UEditorStateSubsystem::RestoreEditorState(const FEditorStateCollection& InS
 
 	TGuardValue<bool> RestoringEditorState(bIsRestoringEditorState, true);
 
-	UE_LOG(LogEditorState, Log, TEXT("Restoring editor state..."));
+	UE_LOGF(LogEditorState, Log, "Restoring editor state...");
 
 	InState.ForEachState([this](const UEditorState* StateToRestore, bool bRestoredDependencies)
 	{
@@ -168,7 +168,7 @@ void UEditorStateSubsystem::RestoreEditorState(const FEditorStateCollection& InS
 			   Result == UEditorState::FOperationResult::Warning;
 	}, InEditorStateTypeFilter);
 
-	UE_LOG(LogEditorState, Log, TEXT("Restored editor state... DONE"));
+	UE_LOGF(LogEditorState, Log, "Restored editor state... DONE");
 }
 
 bool UEditorStateSubsystem::IsRestoringEditorState() const

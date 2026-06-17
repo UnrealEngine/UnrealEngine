@@ -28,4 +28,6 @@ private:
 	 * with the UObject anymore.
 	 */
 	void RegisterUpdateOrRemoveWorldColumn(UE::Editor::DataStorage::ICoreProvider& DataStorage) const;
+	
+	void RegisterPIEWorldSyncQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage) const;
 };

@@ -1,8 +1,13 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SubobjectDataAdapterBase.h"
 
+#include "DataStorage/Features.h"
+#include "DataStorage/ScopedRowHandle.h"
+#include "Elements/Columns/TypedElementCompatibilityColumns.h"
+#include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "SubobjectDataHandle.h"
+#include "SubobjectDataTedsFactory.h"
 
 #define LOCTEXT_NAMESPACE "FSubobjectDataBehaviorBase"
 
@@ -21,18 +26,51 @@ FSubobjectDataSubsystemContextData_TedsRow::FSubobjectDataSubsystemContextData_T
 
 FSubobjectDataSubsystemContextData_TedsRow::FSubobjectDataSubsystemContextData_TedsRow(UE::Editor::DataStorage::RowHandle InRowHandle)
 {
-	RowHandle = InRowHandle;
+	using namespace UE::Editor::DataStorage;
+	if (InRowHandle == InvalidRowHandle)
+	{
+		return;
+	}
+	ICoreProvider* EditorDataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+	if (!ensure(EditorDataStorage))
+	{
+		return;
+	}
+	Row = MakeShared<FScopedRow>(EditorDataStorage, InRowHandle);
 }
 
-FSubobjectDataSubsystemContextData_TedsRow::FSubobjectDataSubsystemContextData_TedsRow(const FTedsRowHandle& InRowHandle)
-	: RowHandle(InRowHandle)
+UE::Editor::DataStorage::TableHandle FSubobjectDataSubsystemContextData_TedsRow::GetSubobjectItemTable(
+	const UE::Editor::DataStorage::ICoreProvider& DataStorage)
 {
+	const USubobjectDataTedsFactory* Factory = DataStorage.FindFactory<USubobjectDataTedsFactory>();
+	return Factory->GetSubobjectDataTableHandle();
 }
 
 FSubobjectDataSubsystemAdapterBase::~FSubobjectDataSubsystemAdapterBase() = default;
 
-void FSubobjectDataSubsystemAdapterBase::GatherSubobjectData(const TInstancedStruct<FSubobjectDataSubsystemContextDataBase>& ContextData, TArray<FSubobjectDataHandle>& OutArray, TFunctionRef<FSubobjectDataHandle()> CreateSubobjectData) const
+bool FSubobjectDataSubsystemAdapterBase::CanIntercept_GatherSubobjectData(const UE::Editor::FSubobjectEditorContext& Context) const
 {
+	return false;
+}
+
+void FSubobjectDataSubsystemAdapterBase::GatherSubobjectData(const UE::Editor::FSubobjectEditorContext& Context, TArray<FSubobjectDataHandle>& OutArray, TFunctionRef<FSubobjectDataHandle()> CreateSubobjectData) const
+{
+}
+
+bool FSubobjectDataSubsystemAdapterBase::CanIntercept_FindSceneRootForSubobject(const FSubobjectDataHandle& InHandle) const
+{
+	return false;
+}
+
+FSubobjectDataHandle FSubobjectDataSubsystemAdapterBase::FindSceneRootForSubobject(const FSubobjectDataHandle& InHandle) const
+{
+	return FSubobjectDataHandle();
+}
+
+bool FSubobjectDataSubsystemAdapterBase::CanIntercept_DeleteSubobjects(const FSubobjectDataHandle& ContextHandle,
+                                                                       const TArray<FSubobjectDataHandle>& SubobjectsToDelete, UBlueprint* BPContext, bool bForce) const
+{
+	return false;
 }
 
 int32 FSubobjectDataSubsystemAdapterBase::DeleteSubobjects(
@@ -40,6 +78,80 @@ int32 FSubobjectDataSubsystemAdapterBase::DeleteSubobjects(
 	const TArray<FSubobjectDataHandle>& SubobjectsToDelete) const
 {
 	return 0;
+}
+
+bool FSubobjectDataSubsystemAdapterBase::CanIntercept_CanCopySubobjects(const TArray<FSubobjectDataHandle>& Handles) const
+{
+	return false;
+}
+
+bool FSubobjectDataSubsystemAdapterBase::CanCopySubobjects(const TArray<FSubobjectDataHandle>& Handles) const
+{
+	return false;
+}
+
+bool FSubobjectDataSubsystemAdapterBase::CanIntercept_CopySubobjects(
+	const TArray<FSubobjectDataHandle>& Handles,
+	UBlueprint* BpContext) const
+{
+	return false;
+}
+
+void FSubobjectDataSubsystemAdapterBase::CopySubobjects(
+	const TArray<FSubobjectDataHandle>& Handles,
+	UBlueprint* BpContext) const
+{
+}
+
+bool FSubobjectDataSubsystemAdapterBase::CanIntercept_CanPasteSubobjects(const FSubobjectDataHandle& RootHandle, UBlueprint* BPContext) const
+{
+	return false;
+}
+
+bool FSubobjectDataSubsystemAdapterBase::CanPasteSubobjects(const FSubobjectDataHandle& RootHandle, UBlueprint* Blueprint) const
+{
+	return false;
+}
+
+bool FSubobjectDataSubsystemAdapterBase::CanIntercept_PasteSubobjects(const FSubobjectDataHandle& RootHandle,
+	const TArray<FSubobjectDataHandle>& NewParentHandles, UBlueprint* BPContext) const
+{
+	return false;
+}
+
+void FSubobjectDataSubsystemAdapterBase::PasteSubobjects(const FSubobjectDataHandle& RootHandle, const TArray<FSubobjectDataHandle>& NewParentHandles,
+	UBlueprint* Blueprint, TArray<FSubobjectDataHandle>& OutPastedHandles) const
+{
+}
+
+bool FSubobjectDataSubsystemAdapterBase::CanIntercept_CanDuplicateSubobjects(
+	const FSubobjectDataHandle& Context,
+	const TArray<FSubobjectDataHandle>& SubobjectsToDup) const
+{
+	return false;
+}
+
+bool FSubobjectDataSubsystemAdapterBase::CanDuplicateSubobjects(
+	const FSubobjectDataHandle& Context,
+	const TArray<FSubobjectDataHandle>& SubobjectsToDup) const
+{
+	return false;
+}
+
+bool FSubobjectDataSubsystemAdapterBase::CanIntercept_DuplicateSubobjects(
+	const FSubobjectDataHandle& Context,
+	const TArray<FSubobjectDataHandle>& SubobjectsToDup,
+	UBlueprint* BpContext) const
+{
+	return false;
+}
+
+void FSubobjectDataSubsystemAdapterBase::DuplicateSubobjects(
+	const FSubobjectDataHandle& Context,
+	const TArray<FSubobjectDataHandle>& SubobjectsToDup,
+	UBlueprint* BpContext,
+	TArray<FSubobjectDataHandle>& OutNewSubobjects) const
+{
 }
 
 FSubobjectDataAdapterBase::~FSubobjectDataAdapterBase() = default;
@@ -256,6 +368,11 @@ FText FSubobjectDataAdapterBase::GetAssetPath(const FSubobjectData& Data) const
 bool FSubobjectDataAdapterBase::IsAssetVisible(const FSubobjectData& Data) const
 {
 	return false;
+}
+
+FText FSubobjectDataAdapterBase::GetToolTipText(const FSubobjectData& Data) const
+{
+	return FText();
 }
 
 FText FSubobjectDataAdapterBase::GetMobilityToolTipText(const FSubobjectData& Data) const

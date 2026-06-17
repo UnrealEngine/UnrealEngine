@@ -34,6 +34,8 @@ UENUM()
     IOS_15 = 15 UMETA(DisplayName = "15.0"),
     IOS_16 = 16 UMETA(DisplayName = "16.0"),
     IOS_17 = 17 UMETA(DisplayName = "17.0"),
+    IOS_18 = 18 UMETA(DisplayName = "18.0"),
+    IOS_26 = 26 UMETA(DisplayName = "26.0"),
 };
 
 // https://support.apple.com/en-ca/HT205073
@@ -73,6 +75,21 @@ enum class EIOSCloudKitSyncStrategy : uint8
 	/** Always */
 	Always = 2 UMETA(DisplayName = "Always (whenever LoadGame is called)"),
 };
+
+/**
+ *	Screen edges where the app suppresses iOS system gestures (home indicator, notification
+ *	center, control center) on the first swipe so the app receives the touch. Selected edges
+ *	require the user to swipe twice before the system gesture fires.
+ */
+UENUM(meta = (Bitflags, UseEnumValuesAsMaskValuesInEditor = "true"))
+enum class EIOSScreenEdge : uint8
+{
+	Top    = 1 << 0 UMETA(DisplayName = "Top"),
+	Left   = 1 << 1 UMETA(DisplayName = "Left"),
+	Bottom = 1 << 2 UMETA(DisplayName = "Bottom"),
+	Right  = 1 << 3 UMETA(DisplayName = "Right"),
+};
+ENUM_CLASS_FLAGS(EIOSScreenEdge);
 
 /**
  *	IOS Build resource file struct, used to serialize filepaths to the configs for use in the build system,
@@ -207,10 +224,18 @@ public:
 	UPROPERTY(GlobalConfig, EditAnywhere, Category = Rendering, meta = (DisplayName = "Metal Mobile Renderer"))
 	bool bSupportsMetal;
 
-	// Whether or not to compile iOS Metal shaders for the desktop renderer (requires iOS 10+ and an A10 processor)
-	UPROPERTY(GlobalConfig, EditAnywhere, Category = Rendering, meta = (DisplayName = "Metal Desktop Renderer"))
-	bool bSupportsMetalMRT;
-    
+	// Whether or not to compile iOS Metal shaders for the SM5 renderer (requires iOS 10+ and an A10 processor)
+	UPROPERTY(GlobalConfig, EditAnywhere, Category = Rendering, meta = (DisplayName = "Metal Mobile SM5 Renderer"))
+	bool bSupportsMetalMobileSM5;
+
+	// Whether or not to compile iOS Metal shaders for the SM6 renderer (requires iOS 15+ and an A17 Pro processor or M2)
+	UPROPERTY(GlobalConfig, EditAnywhere, Category = Rendering, meta = (DisplayName = "Metal Mobile SM6 Renderer (Experimental)"))
+	bool bSupportsMetalMobileSM6;
+
+	// Enable ray tracing support for Metal SM6 (requires iOS 18.0+ and an A17 Pro or M2 device)
+	UPROPERTY(GlobalConfig, EditAnywhere, Category = Rendering, meta = (DisplayName = "Enable Ray Tracing (SM6 Experimental)", EditCondition = "bSupportsMetalMobileSM6"))
+	bool bEnableRayTracing = false;
+
     // Should the app be compatible for high refresh rate (iPhone only)
     UPROPERTY(GlobalConfig, EditAnywhere, Category = Rendering, meta = (DisplayName = "Enable ProMotion 120Hz on supported iPhone devices"))
     bool bSupportHighRefreshRates;
@@ -282,13 +307,15 @@ public:
     UPROPERTY(GlobalConfig, EditAnywhere, Category = Build, meta = (DisplayName = "Enable iPad Split View"))
     bool bEnableSplitView;
     
-    // Whether or not iOS Simulator support should be enabled for this project (Experimental)
-    UPROPERTY(GlobalConfig, EditAnywhere, Category = Build, meta = (DisplayName = "Enable iOS Simulator Support (Experimental)", ConfigRestartRequired = true))
-    bool bEnableSimulatorSupport;
-
     // Whether or not to enable iOS 16 dynamic linker bug workaround (bug fixed in iOS 17+, not necesssary if targetting 17.0 or higher Minimum iOS Version)
     UPROPERTY(GlobalConfig, EditAnywhere, Category = Build, meta = (DisplayName = "Enable iOS 16 Dynamic Linker Bug Workaround (Experimental)"))
     bool bEnableIOS16DynLinkerBugWAR;
+
+    // Adopt the UIScene-based lifecycle as required by Apple.
+    // When true, the engine routes per-scene lifecycle through UIWindowSceneDelegate and Info.plist
+    // declares UIApplicationSceneManifest. Compile-time only - rebuild is required after changing.
+    UPROPERTY(GlobalConfig, EditAnywhere, Category = Build, meta = (DisplayName = "Use UIScene-based lifecycle (requires rebuild)"))
+    bool bUseSceneBasedLifecycle = false;
     
     /** Set the maximum frame rate to save on power consumption */
     UPROPERTY(GlobalConfig, EditAnywhere, Category = PowerUsage, meta = (ConfigHierarchyEditable))
@@ -377,7 +404,11 @@ public:
 	// Disables usage of device motion data. If application does not use motion data disabling it will improve battery life
 	UPROPERTY(GlobalConfig, EditAnywhere, Category = Input, meta = (DisplayName = "Disable Motion Controls"))
 	bool bDisableMotionData;
-	
+
+	// Screen edges where iOS should defer its system gestures so the app receives the first swipe.
+	UPROPERTY(GlobalConfig, EditAnywhere, Category = Input, meta = (DisplayName = "Screen Edges Deferred Gestures", Bitmask, BitmaskEnum = "/Script/IOSRuntimeSettings.EIOSScreenEdge"))
+	int32 ScreenEdgesDeferredGestures;
+
 	// Supports default portrait orientation. Landscape will not be supported.
 	UPROPERTY(GlobalConfig, EditAnywhere, Category = DeviceOrientations)
 	uint32 bSupportsPortraitOrientation : 1;
@@ -504,14 +535,6 @@ public:
 	 */
 	UPROPERTY(EditAnywhere, config, Category=Rendering, meta = (DisplayName = "Enable Fast-Math optimisations", ConfigRestartRequired = true))
 	bool EnableMathOptimisations;
-	
-    /** Supports Apple A8 devices.
-     * Disables 3d texture compression
-     * Virtual Textures are not supported on A8 devices due to missing hardware features
-     * This will disable also Base_Vertex semantics in the msl which may have negative consequences if shaders rely on it
-     */
-    UPROPERTY(config, EditAnywhere, Category = Rendering, Meta = (DisplayName = "Support Apple A8", ConfigRestartRequired = true))
-    bool bSupportAppleA8;
     
 	// Whether or not the keyboard should be usable on it's own without a UITextField
 	UPROPERTY(GlobalConfig, EditAnywhere, Category = Input)

@@ -734,19 +734,19 @@ TOptional<TArray<int32>> UDeformableTetrahedralComponent::GetMeshImportVertexMap
 	const FSkeletalMeshModel* const MLDModel = SkinnedMeshAsset.GetImportedModel();
 	if (!MLDModel)
 	{
-		UE_LOG(LogDeformableTetrahedralComponentInternal, Warning, TEXT("MLDModel is empty."));
+		UE_LOGF(LogDeformableTetrahedralComponentInternal, Warning, "MLDModel is empty.");
 		return None;
 	}
 	if (!MLDModel->LODModels.IsValidIndex(LODIndex))
 	{
-		UE_LOG(LogDeformableTetrahedralComponentInternal, Warning, TEXT("LODIndex %d is not a valid index."), LODIndex);
+		UE_LOGF(LogDeformableTetrahedralComponentInternal, Warning, "LODIndex %d is not a valid index.", LODIndex);
 		return None;
 	}
 	const FSkeletalMeshLODModel& MLDLOD = MLDModel->LODModels[LODIndex];
 	const TArray<int32>& Map = MLDLOD.MeshToImportVertexMap;
 	if (Map.IsEmpty())
 	{
-		UE_LOG(LogDeformableTetrahedralComponentInternal, Warning, TEXT("MeshToImportVertexMap is empty. MLDeformer Asset should be an imported SkeletalMesh (e.g. from fbx)."));
+		UE_LOGF(LogDeformableTetrahedralComponentInternal, Warning, "MeshToImportVertexMap is empty. MLDeformer Asset should be an imported SkeletalMesh (e.g. from fbx).");
 		return None;
 	}
 
@@ -777,7 +777,7 @@ TOptional<TArray<int32>> UDeformableTetrahedralComponent::GetMeshImportVertexMap
 			if (MLDSection.NumVertices > Positions.Num()
 				|| (SectionIndex == NumSections - 1 && VertexOffset + MLDSection.NumVertices != Positions.Num()))
 			{
-				UE_LOG(LogDeformableTetrahedralComponentInternal, Warning, TEXT("SkeletalMeshAsset and FleshAsset have different number of vertices in section %d. Check if the assets have the same mesh."), SectionIndex);
+				UE_LOGF(LogDeformableTetrahedralComponentInternal, Warning, "SkeletalMeshAsset and FleshAsset have different number of vertices in section %d. Check if the assets have the same mesh.", SectionIndex);
 				return None;
 			}
 
@@ -794,8 +794,8 @@ TOptional<TArray<int32>> UDeformableTetrahedralComponent::GetMeshImportVertexMap
 		}
 		if (NumOffVertices > 0)
 		{
-			UE_LOG(LogDeformableTetrahedralComponentInternal, Warning, 
-				TEXT("%d vertices bound in FleshAsset [%s] have different vertex positions than SkeletalMeshAsset [%s]. Check if the assets have the same vertex order or some points are not embedded.")
+			UE_LOGF(LogDeformableTetrahedralComponentInternal, Warning, 
+				"%d vertices bound in FleshAsset [%ls] have different vertex positions than SkeletalMeshAsset [%ls]. Check if the assets have the same vertex order or some points are not embedded."
 				, NumOffVertices, *RestCollection->GetName(), *SkeletalMeshAsset->GetName());
 		}
 	}
@@ -853,15 +853,15 @@ TArray<FVector> UDeformableTetrahedralComponent::GetSkeletalMeshEmbeddedPosition
 {
 	if (!GetRestCollection())
 	{
-		UE_LOG(LogDeformableTetrahedralComponentInternal, Warning,
-			TEXT("'%s' - GetSkeletalMeshEmbeddedPositionsInternal - RestCollection is not set."),
+		UE_LOGF(LogDeformableTetrahedralComponentInternal, Warning,
+			"'%ls' - GetSkeletalMeshEmbeddedPositionsInternal - RestCollection is not set.",
 			*GetName());
 		return TArray<FVector>();
 	}
 	if(!GetRestCollection()->TargetDeformationSkeleton)
 	{
-		UE_LOG(LogDeformableTetrahedralComponentInternal, Warning,
-			TEXT("'%s' - GetSkeletalMeshEmbeddedPositionsInternal - TargetDeformationSkeleton is not set on the flesh asset."),
+		UE_LOGF(LogDeformableTetrahedralComponentInternal, Warning,
+			"'%ls' - GetSkeletalMeshEmbeddedPositionsInternal - TargetDeformationSkeleton is not set on the flesh asset.",
 			*GetName());
 		return TArray<FVector>();
 	}
@@ -1032,9 +1032,9 @@ TArray<FVector> UDeformableTetrahedralComponent::GetSkeletalMeshEmbeddedPosition
 			}
 			else
 			{
-				UE_LOG(LogDeformableTetrahedralComponentInternal, Warning, 
-					TEXT("'%s' - Failed to find a valid bone index (got %d) for bone name '%s' in TargetDeformationSkeleton '%s' "
-					"corresponding to SkeletalMeshComponent '%s', which has %d bones."), 
+				UE_LOGF(LogDeformableTetrahedralComponentInternal, Warning, 
+					"'%ls' - Failed to find a valid bone index (got %d) for bone name '%ls' in TargetDeformationSkeleton '%ls' "
+					"corresponding to SkeletalMeshComponent '%ls', which has %d bones.", 
 					*GetName(),
 					BoneIndex, *TargetBone.ToString(), *GetRestCollection()->TargetDeformationSkeleton.GetName(),
 					*TargetDeformationSkeletalMeshComponent->GetName(), TargetDeformationComponentTransforms.Num());
@@ -1073,8 +1073,8 @@ TArray<FVector> UDeformableTetrahedralComponent::GetSkeletalMeshEmbeddedPosition
 		}
 		else
 		{
-			UE_LOG(LogDeformableTetrahedralComponentInternal, Warning, 
-				TEXT("'%s' - Failed to find SkeletalMeshComponent for TargetDeformationSkeleton '%s'."),
+			UE_LOGF(LogDeformableTetrahedralComponentInternal, Warning, 
+				"'%ls' - Failed to find SkeletalMeshComponent for TargetDeformationSkeleton '%ls'.",
 				*GetName(),
 				*GetRestCollection()->TargetDeformationSkeleton->GetName());
 			return TArray<FVector>();
@@ -1117,8 +1117,8 @@ TArray<FVector> UDeformableTetrahedralComponent::GetEmbeddedPositionsInternal(
 							GeometryCollection::Facades::FTetrahedralSkeletalBindings::GenerateMeshGroupName(TetMeshIdx, SkeletalMeshName);
 						if (!TetBindings.CalculateBindings(MeshBindingsName, Verts->GetConstArray(), OutPositions, OutInfluence))
 						{
-							UE_LOG(LogDeformableTetrahedralComponentInternal, Warning,
-								   TEXT("'%s' - GetEmbeddedPositionsInternal - Failed to find mesh bindings for skeletal mesh '%s'"),
+							UE_LOGF(LogDeformableTetrahedralComponentInternal, Warning,
+								   "'%ls' - GetEmbeddedPositionsInternal - Failed to find mesh bindings for skeletal mesh '%ls'",
 								   *GetName(),
 								   *SkeletalMeshName.ToString());
 						}

@@ -47,6 +47,12 @@ bool USocialSettings::MustSendPrimaryInvites()
 	return SettingsCDO.bMustSendPrimaryInvites;
 }
 
+bool USocialSettings::MustAlwaysSendPlatformSessionInvites()
+{
+	const USocialSettings& SettingsCDO = *GetDefault<USocialSettings>();
+	return SettingsCDO.bMustAlwaysSendPlatformInvites;
+}
+
 bool USocialSettings::ShouldLeavePartyOnDisconnect()
 {
 	const USocialSettings& SettingsCDO = *GetDefault<USocialSettings>();

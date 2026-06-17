@@ -6,19 +6,32 @@ VirtualShadowMapClipmap.cpp
 
 #include "VirtualShadowMapClipmap.h"
 #include "CoreMinimal.h"
+#include "CollisionQueryParams.h"
+#include "ConvexVolume.h"
+#include "Engine/HitResult.h"
+#include "Engine/World.h"
 #include "HAL/IConsoleManager.h"
 #include "LightSceneInfo.h"
 #include "LightSceneProxy.h"
-#include "RendererModule.h"
-#include "ScenePrivate.h"
+#include "Logging/LogMacros.h"
+#include "Math/DoubleFloat.h"
+#include "Math/Plane.h"
+#include "Math/Sphere.h"
+#include "MeshPassProcessor.h"
+#include "Misc/LargeWorldCoordinates.h"
+#include "PrimitiveSceneInfo.h"
+#include "RenderGraphBuilder.h"
+#include "RHI.h"
+#include "SceneInterface.h"
 #include "SceneRendering.h"
-#include "VirtualShadowMapArray.h"
-#include "VirtualShadowMapCacheManager.h"
-#include "VirtualShadowMapDefinitions.h"
-#include "CollisionQueryParams.h"
-#include "Engine/HitResult.h"
-#include "Engine/World.h"
-
+#include "SceneTypes.h"
+#include "SceneView.h"
+#include "SceneViewOwner.h"
+#include "Shader.h"
+#include "Stats/Stats.h"
+#include "VirtualShadowMaps/VirtualShadowMapArray.h"
+#include "VirtualShadowMaps/VirtualShadowMapCacheManager.h"
+#include "SceneViewState.h"
 
 static TAutoConsoleVariable<int32>  CVarForceInvalidateDirectionalVSM(
 	TEXT("r.Shadow.Virtual.Cache.ForceInvalidateDirectional"),
@@ -128,9 +141,11 @@ static TAutoConsoleVariable<bool> CVarOrthoVSMRayCastViewOrigin(
 
 TAutoConsoleVariable<int32> CVarMarkCoarsePagesDirectional(
 	TEXT("r.Shadow.Virtual.MarkCoarsePagesDirectional"),
-	1,
-	TEXT("Marks coarse pages in directional light virtual shadow maps so that low resolution data is available everywhere.")
-	TEXT("Ability to disable is primarily for profiling and debugging."),
+	2,
+	TEXT("Marks coarse pages in local light virtual shadow maps so that low resolution data is available everywhere.\n")
+	TEXT(" 0 - Disabled\n")
+	TEXT(" 1 - Always mark the last clipmap level and levels indicated by First/LastCoarseLevel.\n")
+	TEXT(" 2 - Performance Mode: Suppress dynamic invalidations in coarse pages due to geometry changes (e.g., moving objects or WPO or animation).\n"),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
@@ -221,7 +236,7 @@ FVirtualShadowMapClipmap::FVirtualShadowMapClipmap(
 		 * at larger scale views. Instead we use the OrthoWidth. This gives a larger area for the shadows to be drawn to and ensures shadows further away/in 
 		 * the corners of the view rect have the correct LOD resolution. We default to the viewport as a minimum.
 		 */	
-		CameraViewportWidth = FMath::Max(FMath::CeilToInt(CameraViewMatrices.GetInvProjectionMatrix().M[0][0] * 2.0f), CameraViewportWidth);
+		CameraViewportWidth = FMath::Max(FMath::CeilToInt(CameraViewMatrices.GetClipToView().M[0][0] * 2.0f), CameraViewportWidth);
 	}
 	CameraViewportWidth = FMath::Max(MinCameraViewportWidth, CameraViewportWidth);
 
@@ -254,10 +269,10 @@ FVirtualShadowMapClipmap::FVirtualShadowMapClipmap(
 		{
 			if (UWorld* World = DependentView->Family->Scene->GetWorld())
 			{
-				FVector ViewForward = CameraViewMatrices.GetViewMatrix().GetColumn(2);
+				FVector ViewForward = CameraViewMatrices.GetWorldToView().GetColumn(2);
 				FCollisionObjectQueryParams ObjectParams = FCollisionObjectQueryParams(FCollisionObjectQueryParams::InitType::AllObjects);
 				
-				FCollisionQueryParams CollisionParams(FName(TEXT("OrthoCamera_VSMTrace")), true);
+				FCollisionQueryParams CollisionParams(FName("OrthoCamera_VSMTrace"), true);
 				if (DependentView->ViewActor.IsSet())
 				{
 					CollisionParams.AddIgnoredSourceObject(DependentView->ViewActor.ActorUniqueId);
@@ -268,7 +283,7 @@ FVirtualShadowMapClipmap::FVirtualShadowMapClipmap(
 				if (World->LineTraceSingleByObjectType(
 					Hit,		//result
 					WorldOrigin,	//start
-					WorldOrigin + ViewForward * FMath::Abs(CameraViewMatrices.GetInvProjectionMatrix().M[2][2]), //end
+					WorldOrigin + ViewForward * FMath::Abs(CameraViewMatrices.GetClipToView().M[2][2]), //end
 					ObjectParams,//collision channel
 					CollisionParams
 				))
@@ -292,7 +307,7 @@ FVirtualShadowMapClipmap::FVirtualShadowMapClipmap(
 		* half the OrthoWidth in the [0][0] position, and as we are using Log2, we can just use that raw value, rather than multiplying it then
 		* subtracting a level.
 		*/
-		int32 OrthoFirstLevel = FMath::FloorToInt(FMath::Log2(static_cast<float>(CameraViewMatrices.GetInvProjectionMatrix().M[0][0])));
+		int32 OrthoFirstLevel = FMath::FloorToInt(FMath::Log2(static_cast<float>(CameraViewMatrices.GetClipToView().M[0][0])));
 		if (OrthoFirstLevel > FirstLevel)
 		{
 			//Only apply the ortho level if it above the desired minimum first level.
@@ -316,12 +331,12 @@ FVirtualShadowMapClipmap::FVirtualShadowMapClipmap(
 	// This is likely to all change as we refactor the multiple cache managers stuff anyways; for now this is hopefully safe since they do have separate copies
 	const uint32 UniqueViewKey = InDependentView->ViewState ? InDependentView->ViewState->GetViewKey() : 0U;
 	PerLightCacheEntry = VirtualShadowMapArrayCacheManager->FindCreateLightCacheEntry(LightSceneInfo.Id, UniqueViewKey, LevelCount, Config.ShadowTypeId);
-	PerLightCacheEntry->UpdateClipmap(LightDirection, FirstLevel, bUncached, Config.bUseReceiverMask);
+	PerLightCacheEntry->UpdateClipmap( { LightDirection, FirstLevel }, bUncached, Config.bUseReceiverMask);
 
-	const int RadiusLn = GetLevelRadius(static_cast<float>(LastLevel));
 	const int RadiiPerLevel = 4;
 	FVector SnappedOriginLn = WorldToLightViewRotationMatrix.TransformPosition(WorldOrigin);
 	{
+		const int RadiusLn = GetLevelRadius(static_cast<float>(LastLevel));
 		FInt64Point OriginSnapUnitsLn(
 			FMath::RoundToInt64(SnappedOriginLn.X / RadiusLn),
 			FMath::RoundToInt64(SnappedOriginLn.Y / RadiusLn));
@@ -337,6 +352,7 @@ FVirtualShadowMapClipmap::FVirtualShadowMapClipmap(
 	const double ViewRadiusZScale = CVarVirtualShadowMapClipmapZRangeScale.GetValueOnRenderThread();
 	const FVector ViewCenter = WorldToLightViewRotationMatrix.TransformPosition(WorldOrigin);
 
+	float PrevCullDistance = 0.0f;
 	for (int32 ClipmapIndex = 0; ClipmapIndex < LevelCount; ++ClipmapIndex)
 	{
 		FLevelData& Level = LevelData[ClipmapIndex];
@@ -424,12 +440,12 @@ FVirtualShadowMapClipmap::FVirtualShadowMapClipmap(
 		Level.DynamicDepthCullRange.X = 0.0f;
 		Level.DynamicDepthCullRange.Y = FLT_MAX;
 
+		const float CullingEndDistance = GetLevelRadius(static_cast<float>(AbsoluteLevel) - ResolutionLodBias); 
 		// TODO: Maybe we remove this path if we end up swapping things to uncached dynamically
 		// This path changes the depth range and could have visual effects in some edge cases
 		if (Config.bForceInvalidate && Config.bCullDynamicTightly)
 		{
 			// Far plane in the clipmap should be just the end of the visible range
-			float CullingEndDistance = GetLevelRadius(static_cast<float>(AbsoluteLevel) - ResolutionLodBias); 
 			const double ViewRangeZ = CullingEndDistance + ViewRadiusZ;
 			const double ZScale = 1.0 / ViewRangeZ;
 			const double ZOffset = ViewRadiusZ;
@@ -447,10 +463,18 @@ FVirtualShadowMapClipmap::FVirtualShadowMapClipmap(
 			{
 				// We subtract the LodBias here because we know that we'll only ever render objects to a fraction of the
 				// clipmap range based on the biasing.
-				float CullingEndDistance = GetLevelRadius(static_cast<float>(AbsoluteLevel) - ResolutionLodBias);
 				Level.DynamicDepthCullRange.X = Level.ViewToClip.TransformPosition(FVector(0.0, 0.0, CullingEndDistance)).Z;
 			}
 		}
+
+		if (Config.bHasPrefilteredDistant)
+		{
+			ensureMsgf(Config.bForceInvalidate && Config.bCullDynamicTightly, TEXT("The prefiltered distant path overloads the DynamicDepthCullRange parameters so it will not work correctly unless bForceInvalidate and bCullDynamicTightly are set."));
+			Level.DynamicDepthCullRange.X = Level.ViewToClip.TransformPosition(FVector(0.0, 0.0, -PrevCullDistance)).Z;
+			Level.DynamicDepthCullRange.Y = Level.ViewToClip.TransformPosition(FVector(0.0, 0.0, -CullingEndDistance)).Z;
+			PrevCullDistance = CullingEndDistance;
+		}
+
 		// Update the entry with the new projection data
 		ClipmapLevelEntry->ProjectionData = ComputeProjectionShaderData(ClipmapIndex);
 	}
@@ -501,12 +525,16 @@ FViewMatrices FVirtualShadowMapClipmap::GetViewMatrices(int32 ClipmapIndex) cons
 	return FViewMatrices(Initializer);
 }
 
-int32 PackClipmapLevelAndCount(int32 ClipmapLevel, int32 ClipmapLevelCountRemaining)
+uint32 PackClipmapLevelAndCount(int32 FirstLevel, int32 ClipmapIndex, int32 ClipmapLevelCountRemaining)
 {
+	int32 ClipmapLevel = FirstLevel + ClipmapIndex;
 	check(ClipmapLevel + VSM_PACKED_CLIP_LEVEL_BIAS >= 0);
-	check(ClipmapLevelCountRemaining >= 0);
+	check(ClipmapLevelCountRemaining >= 0 && ClipmapLevelCountRemaining <= 0xFF);
+	check(ClipmapIndex >= 0 && ClipmapIndex <= 0xFF);
 
-	return ((ClipmapLevel + VSM_PACKED_CLIP_LEVEL_BIAS) << 16u) | ClipmapLevelCountRemaining;
+	return (uint32(ClipmapLevel + VSM_PACKED_CLIP_LEVEL_BIAS) << 16u) 
+		| (uint32(ClipmapIndex) << 8u)
+		| uint32(ClipmapLevelCountRemaining);
 }
 
 FVirtualShadowMapProjectionShaderData FVirtualShadowMapClipmap::ComputeProjectionShaderData(int32 ClipmapIndex) const
@@ -519,28 +547,36 @@ FVirtualShadowMapProjectionShaderData FVirtualShadowMapClipmap::ComputeProjectio
 
 	// WorldOrigin should be near the Level.WorldCenter, so we can make it relative
 	// NOTE: We need to negate so that it's not opposite though
-	const FVector3f NegativeClipmapWorldOriginOffset(-(WorldOrigin + PreViewTranslation));
+	const FVector3f ClipmapWorldOriginOffset(WorldOrigin + PreViewTranslation);
 
 	// NOTE: Some shader logic (projection, etc) assumes some of these parameters are constant across all levels in a clipmap
 	FVirtualShadowMapProjectionShaderData Data;
 	Data.LightDirection = FVector3f(-LightDirection);		// Negative to be consistent with FLightShaderParameters/GetDeferredLightParameters
 	Data.ShadowViewToClipMatrix = FMatrix44f(Level.ViewToClip);
-	Data.TranslatedWorldToShadowUVMatrix = FMatrix44f(CalcTranslatedWorldToShadowUVMatrix(WorldToLightViewRotationMatrix, Level.ViewToClip));
+	FMatrix TranslatedWorldToShadowUVMatrix = CalcTranslatedWorldToShadowUVMatrix(WorldToLightViewRotationMatrix, Level.ViewToClip);
+	Data.TranslatedWorldToShadowUVMatrix = FMatrix44f(TranslatedWorldToShadowUVMatrix);
+	Data.ShadowUVToTranslatedWorldMatrix = FMatrix44f(TranslatedWorldToShadowUVMatrix.Inverse());
 	Data.TranslatedWorldToShadowUVNormalMatrix = FMatrix44f(CalcTranslatedWorldToShadowUVNormalMatrix(WorldToLightViewRotationMatrix, Level.ViewToClip));
 	Data.PreViewTranslationHigh = PreViewTranslationDF.High;
 	Data.PreViewTranslationLow = PreViewTranslationDF.Low;
 	Data.LightType = ELightComponentType::LightType_Directional;
-	Data.NegativeClipmapWorldOriginLWCOffset = NegativeClipmapWorldOriginOffset;
+	Data.ClipmapWorldOriginOffset = ClipmapWorldOriginOffset;
 	int32 ClipmapLevel = FirstLevel + ClipmapIndex;
 	int32 ClipmapLevelCountRemaining = LevelData.Num() - ClipmapIndex;
-	Data.ClipmapLevel_ClipmapLevelCountRemaining = PackClipmapLevelAndCount(FirstLevel + ClipmapIndex, ClipmapLevelCountRemaining);
+	Data.ClipmapLevel_ClipmapLevelCountRemaining = PackClipmapLevelAndCount(FirstLevel, ClipmapIndex, ClipmapLevelCountRemaining);
 	Data.ResolutionLodBias = ResolutionLodBias;
 	Data.ClipmapCornerRelativeOffset = Level.RelativeCornerOffset;
 	Data.ClipmapLevelWPODistanceDisableThresholdSquared = static_cast<float>(Level.WPODistanceDisableThresholdSquared);
 	Data.LightSourceRadius = GetLightSceneInfo().Proxy->GetSourceRadius();
 	Data.Flags = PerLightCacheEntry->IsUncached() ? VSM_PROJ_FLAG_UNCACHED : 0U;
 	Data.PackedCullingViewId = FVirtualShadowMapProjectionShaderData::PackCullingViewId(DependentView->SceneRendererPrimaryViewId, DependentView->PersistentViewId);
-	Data.LightId = GetLightSceneInfo().GetPersistentIndex();
+	Data.LightId = GetLightSceneInfo().Id.GetIndex();
+
+	if (Config.bHasPrefilteredDistant)
+	{
+		Data.DynamicDepthCullRange = Level.DynamicDepthCullRange;
+		Data.Flags |= VSM_PROJ_FLAG_HAS_PREFILTERED_DISTANT;
+	}
 
 	if (Config.FirstCoarseLevel >= 0)
 	{
@@ -558,6 +594,13 @@ FVirtualShadowMapProjectionShaderData FVirtualShadowMapClipmap::ComputeProjectio
 	if (Config.bUseReceiverMask)
 	{
 		Data.Flags |= VSM_PROJ_FLAG_USE_RECEIVER_MASK;
+	}
+
+	// If the coarse pages mode is 2, we suppress invalidaitons of pages not marked as "detail geometry". 
+	// Coarse pages are not marked with this flag so will not be invalidated.
+	if (CVarMarkCoarsePagesDirectional.GetValueOnRenderThread() == 2)
+	{
+		Data.Flags |= VSM_PROJ_FLAG_FORCE_CACHE_DYNAMIC_COARSE;
 	}
 
 	Data.TexelDitherScale = GetLightSceneInfo().Proxy->GetVSMTexelDitherScale();

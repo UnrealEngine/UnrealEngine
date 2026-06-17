@@ -205,8 +205,8 @@ bool FAvaPlayableTransitionBuilder::AddEnterPlayable(UAvaPlayable* InPlayable, b
 	if (!bInAllowMultipleAdd && ExitPlayablesWeak.Contains(InPlayable))
 	{
 		using namespace UE::AvaPlayableTransition::Private;
-		UE_LOG(LogAvaPlayable, Error,
-			TEXT("Playable Transition setup error: Playable {%s} can't added as an \"enter\" playable because it is already in the \"exit\" list."),
+		UE_LOGF(LogAvaPlayable, Error,
+			"Playable Transition setup error: Playable {%ls} can't added as an \"enter\" playable because it is already in the \"exit\" list.",
 			*GetPrettyPlayableInfo(InPlayable));
 		return false;
 	}
@@ -214,8 +214,8 @@ bool FAvaPlayableTransitionBuilder::AddEnterPlayable(UAvaPlayable* InPlayable, b
 	if (!bInAllowMultipleAdd && PlayingPlayablesWeak.Contains(InPlayable))
 	{
 		using namespace UE::AvaPlayableTransition::Private;
-		UE_LOG(LogAvaPlayable, Error,
-			TEXT("Playable Transition setup error: Playable {%s} can't added as an \"enter\" playable because it is already in the \"playing\" list."),
+		UE_LOGF(LogAvaPlayable, Error,
+			"Playable Transition setup error: Playable {%ls} can't added as an \"enter\" playable because it is already in the \"playing\" list.",
 			*GetPrettyPlayableInfo(InPlayable));
 		return false;
 	}
@@ -229,8 +229,8 @@ bool FAvaPlayableTransitionBuilder::AddPlayingPlayable(UAvaPlayable* InPlayable,
 	if (!bInAllowMultipleAdd && EnterPlayablesWeak.Contains(InPlayable))
 	{
 		using namespace UE::AvaPlayableTransition::Private;
-		UE_LOG(LogAvaPlayable, Error,
-			TEXT("Playable Transition setup error: Playable {%s} can't added as an \"exit\" playable because it is already in the \"enter\" list."),
+		UE_LOGF(LogAvaPlayable, Error,
+			"Playable Transition setup error: Playable {%ls} can't added as an \"exit\" playable because it is already in the \"enter\" list.",
 			*GetPrettyPlayableInfo(InPlayable));
 		return false;
 	}
@@ -238,8 +238,8 @@ bool FAvaPlayableTransitionBuilder::AddPlayingPlayable(UAvaPlayable* InPlayable,
 	if (!bInAllowMultipleAdd && ExitPlayablesWeak.Contains(InPlayable))
 	{
 		using namespace UE::AvaPlayableTransition::Private;
-		UE_LOG(LogAvaPlayable, Error,
-			TEXT("Playable Transition setup error: Playable {%s} can't added as an \"exit\" playable because it is already in the \"exit\" list."),
+		UE_LOGF(LogAvaPlayable, Error,
+			"Playable Transition setup error: Playable {%ls} can't added as an \"exit\" playable because it is already in the \"exit\" list.",
 			*GetPrettyPlayableInfo(InPlayable));
 		return false;
 	}
@@ -254,8 +254,8 @@ bool FAvaPlayableTransitionBuilder::AddExitPlayable(UAvaPlayable* InPlayable, bo
 	if (!bInAllowMultipleAdd && EnterPlayablesWeak.Contains(InPlayable))
 	{
 		using namespace UE::AvaPlayableTransition::Private;
-		UE_LOG(LogAvaPlayable, Error,
-			TEXT("Playable Transition setup error: Playable {%s} can't added as an \"exit\" playable because it is already in the \"enter\" list."),
+		UE_LOGF(LogAvaPlayable, Error,
+			"Playable Transition setup error: Playable {%ls} can't added as an \"exit\" playable because it is already in the \"enter\" list.",
 			*GetPrettyPlayableInfo(InPlayable));
 		return false;
 	}
@@ -263,8 +263,8 @@ bool FAvaPlayableTransitionBuilder::AddExitPlayable(UAvaPlayable* InPlayable, bo
 	if (!bInAllowMultipleAdd && PlayingPlayablesWeak.Contains(InPlayable))
 	{
 		using namespace UE::AvaPlayableTransition::Private;
-		UE_LOG(LogAvaPlayable, Error,
-			TEXT("Playable Transition setup error: Playable {%s} can't added as an \"enter\" playable because it is already in the \"playing\" list."),
+		UE_LOGF(LogAvaPlayable, Error,
+			"Playable Transition setup error: Playable {%ls} can't added as an \"enter\" playable because it is already in the \"playing\" list.",
 			*GetPrettyPlayableInfo(InPlayable));
 		return false;
 	}
@@ -306,8 +306,8 @@ UAvaPlayableTransition* FAvaPlayableTransitionBuilder::MakeTransition(UObject* I
 				return InResult;
 			});
 		
-			UE_LOG(LogAvaPlayable, Warning,
-				TEXT("Playable Transition setup warning: Playables from different channels (%s) are in the same transition."),
+			UE_LOGF(LogAvaPlayable, Warning,
+				"Playable Transition setup warning: Playables from different channels (%ls) are in the same transition.",
 				*ChannelNameList);
 		}
 		
@@ -317,8 +317,8 @@ UAvaPlayableTransition* FAvaPlayableTransitionBuilder::MakeTransition(UObject* I
 		}
 		else
 		{
-			UE_LOG(LogAvaPlayable, Error,
-				TEXT("Playable Transition setup error: Couldn't get a channel name from the list of playables."));
+			UE_LOGF(LogAvaPlayable, Error,
+				"Playable Transition setup error: Couldn't get a channel name from the list of playables.");
 		}
 		
 		PlayableTransition = RemotePlayableTransition;

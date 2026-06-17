@@ -103,6 +103,10 @@ class UAnimStateTransitionNode : public UAnimStateNodeBase
 	UPROPERTY(EditAnywhere, Category=Transition)
 	bool bDisabled;
 
+	/** If true, this transition rule will not be evaluated when the state machine's update context is inactive (e.g. when blending out). */
+	UPROPERTY(EditAnywhere, Category=Transition)
+	bool bOnlyEvaluateWhenActive;
+
 	/** The rules for this transition may be shared with other transition nodes */
 	UPROPERTY()
 	bool bSharedRules;

@@ -183,6 +183,9 @@ struct FEncodingInfo
 
 	uint32				NormalPrecision = 0;
 	uint32				TangentPrecision = 0;
+
+	uint32				CurveRadiusBits = 0;
+	float				CurveRadiusScale = 0;
 	
 	uint32				ColorMode = 0;
 	FIntVector4			ColorMin = FIntVector4(0, 0, 0, 0);

@@ -43,11 +43,17 @@ FFeaturePackContentSourceProvider::FFeaturePackContentSourceProvider()
 	TemplatePath = FPaths::RootDir() + TEXT("Templates/");
 	EnterpriseTemplatePath = FPaths::EnterpriseDir() + TEXT("Templates/");
 	StartUpDirectoryWatcher();
-	RefreshFeaturePacks();
 }
 
 const TArray<TSharedRef<IContentSource>>& FFeaturePackContentSourceProvider::GetContentSources() const
 {
+	if (!bAreContentSourcesUpToDate)
+	{
+		// Using mutable to avoid removing the const interface since this is just a caching mechanism.
+		FFeaturePackContentSourceProvider* MutableThis = const_cast<FFeaturePackContentSourceProvider*>(this);
+		MutableThis->RefreshFeaturePacks();
+	}
+
 	return ContentSources;
 }
 
@@ -89,7 +95,7 @@ void FFeaturePackContentSourceProvider::ShutDownDirectoryWatcher()
 
 void FFeaturePackContentSourceProvider::OnFeaturePackDirectoryChanged( const TArray<FFileChangeData>& FileChanges )
 {
-	RefreshFeaturePacks();
+	bAreContentSourcesUpToDate = false;
 }
 
 /** Sorting function sort keys. */
@@ -100,6 +106,8 @@ struct FFeaturePackCompareSortKey
 
 void FFeaturePackContentSourceProvider::RefreshFeaturePacks()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FFeaturePackContentSourceProvider::RefreshFeaturePacks);
+	
 	ContentSources.Empty();
 	// TODO improve this and seperate handling of .upack and manifest (loose) parsing
 	// first the .upack files
@@ -139,8 +147,11 @@ void FFeaturePackContentSourceProvider::RefreshFeaturePacks()
 		}
 	}
 
-
 	ContentSources.Sort(FFeaturePackCompareSortKey());
+	bAreContentSourcesUpToDate = true;
+
+	// Assume for now that this delegate doesn't support being called from any thread.
+	check(IsInGameThread());
 	OnContentSourcesChanged.ExecuteIfBound();
 }
 

@@ -2,9 +2,6 @@
 
 #pragma once
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_4
-#include "CoreMinimal.h"
-#endif //UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_4
 #include "Blueprint/UMGSequencePlayMode.h"
 #include "Blueprint/WidgetChild.h"
 #include "UObject/ObjectMacros.h"
@@ -1358,6 +1355,17 @@ public:
 	/** Add the extension of the requested type. */
 	UFUNCTION(BlueprintCallable, Category = "User Interface|Extension", Meta = (DeterminesOutputType = "InExtensionType"))
 	UMG_API UUserWidgetExtension* AddExtension(TSubclassOf<UUserWidgetExtension> InExtensionType);
+
+	/** Find an existing extension of the request type, or create it if not found */
+	template<typename ExtensionType>
+	ExtensionType& GetOrAddExtension()
+	{
+		return *CastChecked<ExtensionType>(GetOrAddExtension(ExtensionType::StaticClass()));
+	}
+
+	/** Find an existing extension of the request type, or create it if not found */
+	UFUNCTION(BlueprintCallable, Category = "User Interface|Extension", Meta = (DeterminesOutputType = "InExtensionType"))
+	UMG_API UUserWidgetExtension* GetOrAddExtension(TSubclassOf<UUserWidgetExtension> InExtensionType);
 
 	/** Remove the extension. */
 	UFUNCTION(BlueprintCallable, Category = "User Interface|Extension")

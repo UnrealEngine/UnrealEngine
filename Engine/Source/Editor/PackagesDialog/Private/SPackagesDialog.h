@@ -21,6 +21,7 @@
 #include "Misc/Optional.h"
 #include "Misc/PackageName.h"
 #include "PackagesDialog.h"
+#include "Styling/SlateIconFinder.h"
 #include "Styling/SlateTypes.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/TypeHash.h"
@@ -169,7 +170,24 @@ public:
 		{
 			State = ECheckBoxState::Undetermined;
 		}
+		
+		// Find the appropriate icon
+		if (const UObject* AssetObject = GetPackageObject())
+		{
+			AssetIcon = FSlateIconFinder::FindIconForClass(AssetObject->GetClass());
+		}
+
+		// Falling back on default icon
+		if (!AssetIcon.IsSet())
+		{
+			AssetIcon = FSlateIconFinder::FindIconForClass(UObject::StaticClass());
+		}
 	}
+
+	/**
+	 * @return FSlateIcon the icon for the underlying asset object class or default object icon
+	 */
+	const FSlateIcon& GetAssetIcon() const { return AssetIcon; }
 
 	/**
 	 * Gets the display state of the item
@@ -376,6 +394,9 @@ private:
 	FString IconToolTip;					// ToolTip to display for the icon
 	FSimpleDelegate RefreshButtonCallback;	// ToolTip to display for the icon
 	mutable TWeakObjectPtr<UObject> Object;	// Cached object associated with this entry.
+
+	/** Icon for the asset class */
+	FSlateIcon AssetIcon;
 };
 
 /**

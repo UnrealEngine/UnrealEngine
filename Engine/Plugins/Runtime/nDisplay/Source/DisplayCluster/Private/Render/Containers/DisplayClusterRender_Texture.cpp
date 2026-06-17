@@ -33,7 +33,7 @@ FDisplayClusterRender_Texture::~FDisplayClusterRender_Texture()
 {
 	if (TextureResourcePtr.IsValid())
 	{
-		UE_LOG(LogDisplayClusterRender, Error, TEXT("FDisplayClusterRender_Texture::SetTextureResource(nullptr) function must be called before the destructor."));
+		UE_LOGF(LogDisplayClusterRender, Error, "FDisplayClusterRender_Texture::SetTextureResource(nullptr) function must be called before the destructor.");
 
 		// Forced release of a resource
 		TextureResourcePtr->ReleaseRenderResource();

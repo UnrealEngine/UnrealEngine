@@ -8,6 +8,7 @@
 #include "Facades/PVPointFacade.h"
 #include "GeometryCollection/Facades/CollectionConstraintOverrideFacade.h"
 #include "Helpers/PVUtilities.h"
+#include "Helpers/PVAttributesHelper.h"
 
 class FGeometryCollection;
 
@@ -103,16 +104,13 @@ namespace PV::Facades
 		return ParentBranchBones;
 	}
 
-	FBoneNode* FindBoneForPoint(const FPointFacade& PointFacade, TArray<FBoneNode>& BoneNodes, int32 BonePoint, FString OutMessage, bool bFallbackToClosestBone = false, float MaxDistance = 1.0)
+	FBoneNode* FindParentBoneForBranch(TArray<FBoneNode>& BoneNodes, FVector BonePosition, float BoneScale,
+	                            FString& OutMessage, bool bFallbackToClosestBone = false)
 	{
-		const TManagedArray<FVector3f>& Positions = PointFacade.GetPositions();
-		FVector BonePosition = FVector(Positions[BonePoint]);
-		float BonePScale = PointFacade.GetPointScale(BonePoint);
-				
 		FBoneNode* FoundBone = nullptr;
 		FBoneNode* ClosestBone = nullptr;
 		float MinDist = FLT_MAX;
-				
+
 		for (int32 NodeIdx = 0; NodeIdx < BoneNodes.Num(); ++NodeIdx)
 		{
 			FVector NodePosition = BoneNodes[NodeIdx].AbsolutePosition;
@@ -124,7 +122,7 @@ namespace PV::Facades
 
 			float Dist = FMath::PointDistToSegment(BonePosition, NodePosition, NextPosition);
 			MinDist = FMath::Min(MinDist, Dist);
-			if (Dist <= BonePScale * 2)
+			if (Dist <= BoneScale * 2)
 			{
 				FoundBone = &BoneNodes[NodeIdx];
 			}
@@ -135,12 +133,12 @@ namespace PV::Facades
 			}
 		}
 
-		if (!FoundBone && bFallbackToClosestBone)
+		if (!FoundBone && bFallbackToClosestBone && ClosestBone)
 		{
-			OutMessage = FString::Format(TEXT("FindBoneForPoint fallback to closest bone for point index {0}") , {BonePoint});
+			OutMessage = FString::Printf(TEXT("FindParentBoneForBranch fallback to closest bone Index : %i closest bone Branch %i"), ClosestBone->BoneIndex, ClosestBone->BranchIndex);
 			return ClosestBone;
 		}
-		
+
 		return FoundBone;
 	}
 
@@ -192,8 +190,12 @@ namespace PV::Facades
 		}
 	}
 
-	void SetBranchSimulationGroupIndex(const FPointFacade& PointFacade, FBranchFacade& BranchFacade)
+	void SetBranchSimulationGroupIndex(const FManagedArrayCollection& Collection, const FPointFacade& PointFacade, FBranchFacade& BranchFacade)
 	{
+		const auto PointScaleAttribute = PV::FPointScaleAttribute::GetAttribute(Collection);
+		const auto BranchPointsAttribute = PV::FBranchPointsAttribute::GetAttribute(Collection);
+		const auto BranchParentNumberAttribute = PV::FBranchParentNumberAttribute::GetAttribute(Collection);
+
 		TArray<float> BranchRootPScales;
 		int32 NumBranches = BranchFacade.GetElementCount();
 		BranchRootPScales.Reserve(NumBranches);
@@ -205,9 +207,8 @@ namespace PV::Facades
 		{
 			const TArray<int32>& BranchPoints = BranchFacade.GetPoints(BranchIdx);
 			check(BranchPoints.Num() > 0);
-			const int32 BranchRootIndex = BranchPoints[0];
 
-			float Pscale = PointFacade.GetPointScale(BranchRootIndex);
+			float Pscale = PV::AttributesHelper::GetBranchPointScale(PointScaleAttribute, BranchPointsAttribute, BranchParentNumberAttribute, BranchIdx, 0);
 			BranchRootPScales.Emplace(Pscale);
 
 			Min = FMath::Min(Min, Pscale);
@@ -244,7 +245,7 @@ namespace PV::Facades
 		FPointFacade PointFacade = FPointFacade(*BoneName.GetCollection());
 		FBranchFacade BranchFacade = FBranchFacade(*BoneName.GetCollection());
 		
-		SetBranchSimulationGroupIndex(PointFacade, BranchFacade);
+		SetBranchSimulationGroupIndex(Collection, PointFacade, BranchFacade);
 	}
 	
 	bool FBoneFacade::CreateBoneData(TArray<FBoneNode>& Bones,const float ReductionStrength,bool bSetWindData /*= true*/)
@@ -253,7 +254,12 @@ namespace PV::Facades
 		FBranchFacade BranchFacade(VertexPointIds.GetConstCollection());
 		FPlantFacade PlantFacade(VertexPointIds.GetConstCollection());
 
-		if (!(Utilities::IsValidPVData(VertexPointIds.GetConstCollection()) && PlantFacade.IsValid()))
+		const auto PointScaleAttribute = FPointScaleAttribute::GetAttribute(VertexPointIds.GetConstCollection());
+		const auto BranchPointsAttribute = FBranchPointsAttribute::GetAttribute(VertexPointIds.GetConstCollection());
+		const auto BranchParentNumberAttribute = FBranchParentNumberAttribute::GetAttribute(VertexPointIds.GetConstCollection());
+		const auto NjordPixelIndexAttribute = PV::FPointNjordPixelIndexAttribute::FindAttribute(VertexPointIds.GetConstCollection());
+
+		if (!(Utilities::IsValidGrowthData(VertexPointIds.GetConstCollection()) && PlantFacade.IsValid()))
 		{
 			return false;	
 		}
@@ -281,17 +287,18 @@ namespace PV::Facades
 		
 			check(Positions.Num() > 0 && Positions.Num() >= RootPointIndex);
 			const FVector RootPointPosition = FVector(Positions[RootPointIndex]);
-			FBoneNode TrunkBoneNode{ "Root",CurrentBoneIndex, RootBoneIndex, RootPointIndex, TrunkIndex, 1.0, FTransform{RootPointPosition}};
+			const int32 TrunkBoneIndex = CurrentBoneIndex;
+			FBoneNode TrunkBoneNode{ "Root", TrunkBoneIndex, RootBoneIndex, RootPointIndex, TrunkIndex, 1.0, FTransform{RootPointPosition}};
 			CurrentBoneIndex++;
 			Bones.Emplace(MoveTemp(TrunkBoneNode));
 
-			int ParentBoneIndex = TrunkBoneNode.BoneIndex;
+			int ParentBoneIndex = TrunkBoneIndex;
 			FVector PreviousPosition = RootPointPosition;
 
 			TArray<int32> SortedBranchIndices = PlantFacade.GetBranchIndicesSortedByHierarchyNumber(PlantNumber);
 			if (SortedBranchIndices.Num() == 0)
 			{
-				UE_LOG(LogProceduralVegetation, Log, TEXT("Cannot create bones, no branches found for Plant Number {%i}"), PlantNumber);
+				UE_LOGF(LogProceduralVegetation, Log, "Cannot create bones, no branches found for Plant Number {%i}", PlantNumber);
 				continue;
 			}
 			for (int32 i = 0; i < SortedBranchIndices.Num(); ++i)
@@ -306,19 +313,21 @@ namespace PV::Facades
 				TArray<FBoneNode> ParentBoneNodes = GetParentBranchBones(Bones, ParentIndex);
 			
 				FString Message;
-				FBoneNode* FoundBoneNode = FindBoneForPoint(PointFacade, ParentBoneNodes, BranchPoints[0], Message, true);
+				const FVector BranchRootPosition = FVector(Positions[BranchPoints[0]]);
+				const float BranchRootScale = PV::AttributesHelper::GetBranchPointScale(PointScaleAttribute, BranchPointsAttribute, BranchParentNumberAttribute, BranchIndex, 0);
+				FBoneNode* FoundBoneNode = FindParentBoneForBranch(ParentBoneNodes, BranchRootPosition, BranchRootScale, Message, true);
 
 				if (FoundBoneNode == nullptr && i != 0)
 				{
-					UE_LOG(LogProceduralVegetation, Log, TEXT("Parent bone not found for branch (%i) ParentIndex {%i}"), BranchIndex, ParentIndex);
+					UE_LOGF(LogProceduralVegetation, Log, "Parent bone not found for branch (%i) ParentIndex {%i}", BranchIndex, ParentIndex);
 				}
-
+				
 				if (!Message.IsEmpty())
 				{
-					UE_LOG(LogProceduralVegetation, Log, TEXT("%s Branch (%i) ParentIndex {%i}"), *Message, BranchIndex, ParentIndex);
+					UE_LOGF(LogProceduralVegetation, Log, "%ls Branch (%i) ParentIndex {%i}", *Message, BranchIndex, ParentIndex);
 				}
 			
-				ParentBoneIndex = FoundBoneNode ? FoundBoneNode->BoneIndex : ParentBoneIndex;
+				ParentBoneIndex = FoundBoneNode ? FoundBoneNode->BoneIndex : TrunkBoneIndex;
 				PreviousPosition = FoundBoneNode ? FVector(FoundBoneNode->AbsolutePosition) : RootPointPosition;
 
 				TArray<int32> ConnectingPoints;
@@ -331,7 +340,7 @@ namespace PV::Facades
 					const int32 PointIdx = BranchPoints[Idx];
 					check(Positions.Num() > PointIdx && PointIdx >= 0);
 					const FVector PointPosition = FVector(Positions[PointIdx]);
-					const float PScale = PointFacade.GetPointScale(PointIdx);
+					const float PScale = PV::AttributesHelper::GetBranchPointScale(PointScaleAttribute, BranchPointsAttribute, BranchParentNumberAttribute, BranchIndex, Idx);
 				
 					FVector NextPosition = PointPosition;
 					if (Idx + 1 < BranchPoints.Num())
@@ -339,7 +348,7 @@ namespace PV::Facades
 						NextPosition = FVector(Positions[BranchPoints[Idx + 1]]);
 					}
 				
-					float NjordPixelID = PointFacade.GetNjordPixelIndex(PointIdx);
+					float NjordPixelID = NjordPixelIndexAttribute.IsValidIndex(PointIdx) ? NjordPixelIndexAttribute[PointIdx] : -1;
 
 					bool IsConnectingPoint = false;
 					for (auto ChildBranch : BranchFacade.GetChildren(BranchIndex))
@@ -360,13 +369,13 @@ namespace PV::Facades
 						}
 						else
 						{
-							UE_LOG(LogProceduralVegetation, Warning, TEXT("Child branch number {%i} not found in facade, for branch {%i}"), ChildBranch, BranchFacade.GetBranchNumber(BranchIndex));
+							UE_LOGF(LogProceduralVegetation, Warning, "Child branch number {%i} not found in facade, for branch {%i}", ChildBranch, BranchFacade.GetBranchNumber(BranchIndex));
 						}
 					}
 
 					bool IsLastPoint = Idx == BranchPoints.Num() - 1;
 				
-					//UE_LOG(LogProceduralVegetation, Warning, TEXT("Iterating Branch Points NjordPixelId, Id{%f} PointIndex{%i} PointFacade.GetBudNumber(BranchPoints[PointIndex]){%i} BranchID{%i} ParentBoneIndex{%i} bFound{%i} FMath::Frac(NjordPixelID){%f}"),
+					//UE_LOGF(LogProceduralVegetation, Warning, "Iterating Branch Points NjordPixelId, Id{%f} PointIndex{%i} PointFacade.GetBudNumber(BranchPoints[PointIndex]){%i} BranchID{%i} ParentBoneIndex{%i} bFound{%i} FMath::Frac(NjordPixelID){%f}",
 					//	NjordPixelID, PointIdx, PointFacade.GetBudNumber(PointIdx), BranchIndex, ParentBoneIndex, FoundBoneNode ? 1 : 0 , FMath::Frac(NjordPixelID));
 				
 					if ((FMath::Frac(NjordPixelID) <= 0.0001f || IsConnectingPoint || IsLastPoint))
@@ -392,7 +401,7 @@ namespace PV::Facades
 							int AddedIndex = ConnectingSegments.Add(MoveTemp(ConnectingSegment));
 							ConnectingSegment = FConnectingSegment();
 						}
-						//UE_LOG(LogProceduralVegetation, Warning, TEXT("Creating Bone NjordPixelId, Id{%f} BoneId{%i} PointIndex{%i} ParentBoneIndex{%i} BranchID{%i}"),
+						//UE_LOGF(LogProceduralVegetation, Warning, "Creating Bone NjordPixelId, Id{%f} BoneId{%i} PointIndex{%i} ParentBoneIndex{%i} BranchID{%i}",
 						//	BoneNode.NjordPixelID, BoneNode.BoneIndex, BoneNode.PointIndex,BoneNode.ParentBoneIndex,BoneNode.BranchIndex);
 					}
 				}
@@ -407,10 +416,17 @@ namespace PV::Facades
 
 	FBoneNode* FBoneFacade::FindClosestBone(const FManagedArrayCollection& Collection, TArray<FBoneNode>& Bones, const int32 PointID)
 	{
-		FPointFacade PointFacade(Collection);
 		FBranchFacade BranchFacade(Collection);
 
-		const float NjordValue = PointFacade.GetNjordPixelIndex(PointID);
+		const auto NjordPixelIndexAttribute = PV::FPointNjordPixelIndexAttribute::FindAttribute(Collection);
+		
+		if (!NjordPixelIndexAttribute.IsValid())
+		{
+			UE_LOGF(LogProceduralVegetation, Warning, "BoneFacade::FindClosestBone called with invalid NjordPixelIndexAttribute.");
+			return nullptr;
+		}
+
+		const float NjordValue = NjordPixelIndexAttribute.IsValidIndex(PointID) ? NjordPixelIndexAttribute[PointID] : -1;
 		
 		FBoneNode* BoneNode = Bones.FindByPredicate([&NjordValue](const FBoneNode& Node)
 		{
@@ -426,7 +442,7 @@ namespace PV::Facades
 
 		if (BranchIndex == -1)
 		{
-			UE_LOG(LogProceduralVegetation, Warning, TEXT("Unable to find the branch for point index %i"), PointID);
+			UE_LOGF(LogProceduralVegetation, Warning, "Unable to find the branch for point index %i", PointID);
 			return nullptr;
 		}
 		
@@ -451,11 +467,17 @@ namespace PV::Facades
 		
 		if (!IsValid())
 		{
-			UE_LOG(LogProceduralVegetation, Warning, TEXT("Trying to get bones with invalid BoneFacade."));
+			UE_LOGF(LogProceduralVegetation, Warning, "Trying to get bones with invalid BoneFacade.");
 			return Bones;
 		}
 
-		const FPointFacade PointFacade = FPointFacade(BoneName.GetConstCollection());
+		const auto NjordPixelIndexAttribute = PV::FPointNjordPixelIndexAttribute::FindAttribute(BoneName.GetConstCollection());
+		
+		if (!NjordPixelIndexAttribute.IsValid())
+		{
+			UE_LOGF(LogProceduralVegetation, Warning, "BoneFacade::GetBoneDataFromCollection() called with invalid NjordPixelIndexAttribute.");
+			return Bones;
+		}
 
 		for (int32 i = 0; i < BoneName.Num(); i++)
 		{
@@ -464,7 +486,7 @@ namespace PV::Facades
 			BoneNode.ParentBoneIndex = BoneParentIndex[i];
 			BoneNode.PointIndex = BonePointIndex[i];
 			BoneNode.BranchIndex = BoneBranchIndex[i];
-			BoneNode.NjordPixelID = PointFacade.GetNjordPixelIndex(BoneNode.PointIndex);
+			BoneNode.NjordPixelID = NjordPixelIndexAttribute.IsValidIndex(BoneNode.PointIndex) ? NjordPixelIndexAttribute[BoneNode.PointIndex] : -1;
 			BoneNode.BoneTransform = BonePose[i];
 			BoneNode.AbsolutePosition = FVector(BoneAbsolutePosition[i]);
 			BoneNode.BoneIndex = BoneId[i];
@@ -478,7 +500,7 @@ namespace PV::Facades
 	{
 		if (!IsValid())
 		{
-			UE_LOG(LogProceduralVegetation, Warning, TEXT("Cannot Set Bones, FBoneFacade is not valid, Schema not defined."));
+			UE_LOGF(LogProceduralVegetation, Warning, "Cannot Set Bones, FBoneFacade is not valid, Schema not defined.");
 			return;
 		}
 		

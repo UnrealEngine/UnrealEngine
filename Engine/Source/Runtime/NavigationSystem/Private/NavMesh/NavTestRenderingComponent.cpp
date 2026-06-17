@@ -4,6 +4,8 @@
 #include "NavigationTestingActor.h"
 #include "NavMesh/RecastNavMesh.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(NavTestRenderingComponent)
+
 #if UE_ENABLE_DEBUG_DRAWING
 #include "Debug/DebugDrawService.h"
 #include "DynamicMeshBuilder.h"
@@ -13,8 +15,6 @@
 #include "Materials/MaterialRenderProxy.h"
 #include "MeshElementCollector.h"
 #include "PrimitiveDrawingUtils.h"
-
-#include UE_INLINE_GENERATED_CPP_BY_NAME(NavTestRenderingComponent)
 
 static constexpr FColor NavMeshRenderColor_OpenSet(255,128,0,255);
 static constexpr FColor NavMeshRenderColor_ClosedSet(255,196,0,255);

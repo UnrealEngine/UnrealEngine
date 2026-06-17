@@ -2,6 +2,8 @@
 
 #pragma once
 
+// IWYU pragma: begin_exports
+
 #include "Misc/AssertionMacros.h"
 #include "Templates/TypeCompatibleBytes.h"
 #include "Templates/Tuple.h"
@@ -18,15 +20,18 @@ struct FNotThreadSafeNotCheckedDelegateMode;
 struct FThreadSafeDelegateMode;
 struct FNotThreadSafeDelegateMode;
 
+struct FPrivateDelegateAllocation;
+
+// IWYU pragma: end_exports
+
 template <typename RetType, typename... ArgTypes, typename UserPolicy>
 struct IBaseDelegateInstance<RetType(ArgTypes...), UserPolicy> : public UserPolicy::FDelegateInstanceExtras
 {
 	/**
-	 * Emplaces a copy of the delegate instance into the given base delegate.
+	 * Emplaces a copy of the delegate instance into the given target delegate.
+	 * Target MUST be private since no locks are taken! (CreateCopy into a temporary, then move.)
 	 */
-	virtual void CreateCopy(TDelegateBase<FThreadSafeDelegateMode>& Base) const = 0;
-	virtual void CreateCopy(TDelegateBase<FNotThreadSafeDelegateMode>& Base) const = 0;
-	virtual void CreateCopy(TDelegateBase<FNotThreadSafeNotCheckedDelegateMode>& Base) const = 0;
+	virtual void CreateCopy(const FPrivateDelegateAllocation& Target) const = 0;
 
 	/**
 	 * Execute the delegate.  If the function pointer is not valid, an error will occur.
@@ -45,7 +50,7 @@ struct IBaseDelegateInstance<RetType(ArgTypes...), UserPolicy> : public UserPoli
 // Temp workaround for deprecation warnings being emitted by this template with VS2022 17.9. Reported fixed in 17.10
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 
-template <bool Const, typename Class, typename FuncType>
+template <bool bConst, typename Class, typename FuncType>
 struct TMemFunPtrType;
 
 template <typename Class, typename RetType, typename... ArgTypes>

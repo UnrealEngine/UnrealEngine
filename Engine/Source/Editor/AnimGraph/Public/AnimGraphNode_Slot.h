@@ -26,6 +26,8 @@ class UAnimGraphNode_Slot : public UAnimGraphNode_Base
 	//~ Begin UAnimGraphNode_Base Interface
 	virtual FString GetNodeCategory() const override;
 	virtual void BakeDataDuringCompilation(class FCompilerResultsLog& MessageLog) override;
+	virtual void GetRequiredExtensions(TArray<TSubclassOf<UAnimBlueprintExtension>>& OutExtensions) const override;
+
 	//~ End UAnimGraphNode_Base Interface
 
 private:

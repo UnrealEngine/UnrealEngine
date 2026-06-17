@@ -6,6 +6,8 @@ public class AndroidDeviceDetection : ModuleRules
 {
 	public AndroidDeviceDetection( ReadOnlyTargetRules Target ) : base(Target)
 	{
+		bRequiresPlatformSDK = true;
+
 		BinariesSubFolder = "Android";
 
         PrivateDependencyModuleNames.AddRange(
@@ -36,7 +38,6 @@ public class AndroidDeviceDetection : ModuleRules
 			PrivateDependencyModuleNames.AddRange(
 				new string[]
 				{
-					"PIEPreviewDeviceProfileSelector",
 					"DesktopPlatform",
 					"SlateCore",
 					"Slate",

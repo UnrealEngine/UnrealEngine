@@ -35,7 +35,9 @@ namespace Jupiter
 			Memory,
 			Scylla,
 			Mongo,
-			Cache
+			Cache,
+			Galileo,
+			DataStore
 		}
 
 		public enum ContentIdStoreImplementations
@@ -43,7 +45,8 @@ namespace Jupiter
 			Memory,
 			Scylla,
 			Mongo,
-			Cache
+			Cache,
+			DataStore
 		}
 
 		public enum BlobIndexImplementations
@@ -51,7 +54,8 @@ namespace Jupiter
 			Memory,
 			Scylla,
 			Mongo,
-			Cache
+			Cache,
+			DataStore
 		}
 
 		public enum BuildStoreImplementations
@@ -122,14 +126,13 @@ namespace Jupiter
 		public bool EnableLastAccessTracking { get; set; } = true;
 		public bool EnableOnDemandReplication { get; set; } = true;
 
-		public bool EnableBucketStatsTracking { get; set; } = true;
+		public bool EnableBucketStatsTracking { get; set; } = false;
 		public bool EnableInlineSmallBlobs { get; set; } = true;
 
 		/// <summary>
 		/// Forces the inlined blobs to also be submitted into the blob store, is the old behavior and is not recommended.
 		/// </summary>
-		public bool EnableForceSubmitRefBlobToBlobStore { get; set; } = true;
-		public bool RequirePrivatePortForEnumeration { get; set; } = true;
+		public bool EnableForceSubmitRefBlobToBlobStore { get; set; } = false;
 
 		public long InlineBlobMaxSize { get; set; } = 32 * 1024; // default to 32 kb blobs max
 
@@ -137,6 +140,16 @@ namespace Jupiter
 		/// Used to force a more parallel resolve than normal (which has no limits). Can be used to go wider then the number of processors which improves how quickly the finalize for a ref can be done, especially useful for refs with a lot of dependencies
 		/// </summary>
 		public int RefFinalizeResolveMaxParallel { get; set; } = Environment.ProcessorCount;
+
+		/// <summary>
+		/// Set to enable using the new last access service which is registered as a background service
+		/// </summary>
+		public bool UseLastAccessBackgroundService { get; set; } = false;
+
+		/// <summary>
+		/// Remove the incoming blob references when the blob is deleted
+		/// </summary>
+		public bool RemoveReferencesOnBlobDeletion { get; set; } = true;
 	}
 
 	public class MongoSettings
@@ -251,16 +264,25 @@ namespace Jupiter
 
 		public bool CleanOldRefRecords { get; set; } = false;
 		public bool CleanOldBlobs { get; set; } = true;
+		public bool CleanTempFiles { get; set; } = true;
 		public bool RunFilesystemCleanup { get; set; } = false;
 
 		public TimeSpan LastAccessCutoff { get; set; } = TimeSpan.FromDays(14);
 
 		public TimeSpan BlobCleanupPollFrequency { get; set; } = TimeSpan.FromMinutes(60);
 		public TimeSpan RefCleanupPollFrequency { get; set; } = TimeSpan.FromMinutes(60);
+		public TimeSpan TempCleanupPollFrequency { get; set; } = TimeSpan.FromMinutes(60);
+		public TimeSpan TempCleanupMaximumAge { get; set; } = TimeSpan.FromHours(6);
 		public int OrphanGCMaxParallelOperations { get; set; } = 8;
 		public int OrphanRefMaxParallelOperations { get; set; } = 8;
 		public bool WriteDeleteToReplicationLog { get; set; } = false;
 		public NamespacePolicy.StoragePoolGCMethod DefaultGCPolicy { get; set; } = NamespacePolicy.StoragePoolGCMethod.LastAccess;
+		public bool AllowBlockMetadataCleanup { get; set; } = true;
+
+		/// <summary>
+		/// How long a blob needs to be around before its considered for potential GC
+		/// </summary>
+		public int OrphanBlobCutoffDurationMinutes { get; set; } = 60;
 	}
 
 	public class UpstreamRelaySettings
@@ -309,5 +331,9 @@ namespace Jupiter
 		public bool EnableBlobReferenceChecks { get; set; } = false;
 		public bool EnableBuildStoreConsistencyCheck { get; set; } = false;
 		public bool AllowDeletesInBuildStore { get; set; } = false;
+		public bool CheckBuildStorePartialObjects { get; set; } = false;
+		public bool CheckBuildStoreMissingBlobs { get; set; } = false;
+		public int BuildStoreConsistencyMaxParallelBuilds { get; set; } = 4;
+		public int BuildStoreConsistencyMaxParallelBlobs { get; set; } = 4;
 	}
 }

@@ -45,21 +45,21 @@ namespace UE::MultiUserClient::Replication
 			bStreamPromiseWasSet = true;
 			StreamChangesPromise.EmplaceValue(MoveTemp(Result));
 			
-			UE_LOG(LogConcert, Log, TEXT("Submission operation: Completed stream request stage."));
+			UE_LOGF(LogConcert, Log, "Submission operation: Completed stream request stage.");
 		}
 		void EmplaceAuthorityRequestPromise(FSubmitAuthorityChangesRequest Result)
 		{
 			bAuthorityRequestPromiseWasSet = true;
 			AuthorityChangeRequestPromise.EmplaceValue(MoveTemp(Result));
 			
-			UE_LOG(LogConcert, Log, TEXT("Submission operation: Complete authority request stage."));
+			UE_LOGF(LogConcert, Log, "Submission operation: Complete authority request stage.");
 		}
 		void EmplaceAuthorityResponsePromise(FSubmitAuthorityChangesResponse Result)
 		{
 			bAuthorityResponsePromiseWasSet = true;
 			AuthorityChangeResponsePromise.EmplaceValue(MoveTemp(Result));
 			
-			UE_LOG(LogConcert, Log, TEXT("Submission operation: Completed authority response stage."));
+			UE_LOGF(LogConcert, Log, "Submission operation: Completed authority response stage.");
 		}
 		void EmplaceCompleteOperationPromise(ESubmissionOperationCompletedCode Result)
 		{
@@ -80,7 +80,7 @@ namespace UE::MultiUserClient::Replication
 			bCompleteOperationPromiseWasSet = true;
 			CompleteOperationPromise.EmplaceValue(Result);
 			
-			UE_LOG(LogConcert, Log, TEXT("Submission operation: Completed operation."));
+			UE_LOGF(LogConcert, Log, "Submission operation: Completed operation.");
 		}
 
 		bool HasSetStreamPromise() const { return bStreamPromiseWasSet; }

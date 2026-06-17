@@ -3,7 +3,7 @@
 #include "MuT/ASTOpConstantBool.h"
 
 #include "HAL/PlatformMath.h"
-#include "MuR/ModelPrivate.h"
+#include "MuR/Model.h"
 #include "MuR/RefCounted.h"
 #include "MuR/Types.h"
 
@@ -33,10 +33,12 @@ namespace UE::Mutable::Private
 	}
 
 
-	uint64 ASTOpConstantBool::Hash() const
+	uint32 ASTOpConstantBool::Hash() const
 	{
-		uint64 Result = std::hash<uint64>()(uint64(EOpType::BO_CONSTANT));
-		hash_combine(Result, bValue);
+		uint32 Result = GetTypeHash(GetOpType());
+		
+		Result = HashCombineFast(Result, GetTypeHash(bValue));
+
 		return Result;
 	}
 
@@ -51,14 +53,15 @@ namespace UE::Mutable::Private
 
 	void ASTOpConstantBool::Link(FProgram& Program, FLinkerOptions*)
 	{
-		if (!linkedAddress)
+		if (!LinkedAddress)
 		{
-			OP::BoolConstantArgs Args;
+			FOperation::BoolConstantArgs Args;
 			FMemory::Memzero(Args);
 			Args.bValue = bValue;
 
-			linkedAddress = (OP::ADDRESS)Program.OpAddress.Num();
-			Program.OpAddress.Add(Program.ByteCode.Num());
+			++Program.NumOps;
+			LinkedAddress = MakeProgramAddress(GetOpType(), Program.ByteCode.Num());
+
 			AppendCode(Program.ByteCode, GetOpType());
 			AppendCode(Program.ByteCode, Args);
 		}
@@ -68,6 +71,20 @@ namespace UE::Mutable::Private
 	ASTOp::FBoolEvalResult ASTOpConstantBool::EvaluateBool(ASTOpList&, FEvaluateBoolCache*) const
 	{
 		return bValue ? BET_TRUE : BET_FALSE;
+	}
+
+
+	bool ASTOpConstantBool::IsConstantBool(const Ptr<ASTOp>& Op, bool& bOutValue)
+	{
+		if (Op && Op->GetOpType() == EOpType::BO_CONSTANT)
+		{
+			const ASTOpConstantBool* TypedOp = static_cast<const ASTOpConstantBool*>(Op.get());
+			bOutValue = TypedOp->bValue;
+
+			return true;
+		}
+
+		return false;
 	}
 
 }

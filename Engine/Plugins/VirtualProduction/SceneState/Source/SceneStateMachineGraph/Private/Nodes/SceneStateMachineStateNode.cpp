@@ -2,9 +2,13 @@
 
 #include "Nodes/SceneStateMachineStateNode.h"
 #include "Kismet2/BlueprintEditorUtils.h"
+#include "Kismet2/Kismet2NameValidators.h"
 #include "Nodes/SceneStateMachineTaskNode.h"
+#include "SceneStateBindingUtils.h"
 #include "SceneStateMachineGraph.h"
 #include "SceneStateMachineGraphSchema.h"
+
+USceneStateMachineStateNode::FOnParametersChanged USceneStateMachineStateNode::OnParametersChangedDelegate;
 
 USceneStateMachineStateNode::USceneStateMachineStateNode()
 {
@@ -12,6 +16,26 @@ USceneStateMachineStateNode::USceneStateMachineStateNode()
 	NodeType = UE::SceneState::Graph::EStateMachineNodeType::State;
 
 	bCanRenameNode = true;
+}
+
+TMulticastDelegate<void(USceneStateMachineStateNode*)>::RegistrationType& USceneStateMachineStateNode::OnParametersChanged()
+{
+	return OnParametersChangedDelegate;
+}
+
+void USceneStateMachineStateNode::NotifyParametersChanged()
+{
+	OnParametersChangedDelegate.Broadcast(this);
+}
+
+TOptional<uint16> USceneStateMachineStateNode::GetCompiledIndex() const
+{
+	return CompiledIndex;
+}
+
+void USceneStateMachineStateNode::SetCompiledIndex(uint16 InCompiledIndex)
+{
+	CompiledIndex = InCompiledIndex;
 }
 
 bool USceneStateMachineStateNode::FindEventHandlerId(const FSceneStateEventSchemaHandle& InEventSchemaHandle, FGuid& OutHandlerId) const
@@ -73,6 +97,16 @@ void USceneStateMachineStateNode::PostPlacedNewNode()
 	GenerateNewNodeName();
 }
 
+void USceneStateMachineStateNode::PostInitProperties()
+{
+	Super::PostInitProperties();
+
+	if (!IsTemplate())
+	{
+		ParametersId = FGuid::NewGuid();
+	}
+}
+
 void USceneStateMachineStateNode::PostLoad()
 {
 	Super::PostLoad();
@@ -87,4 +121,23 @@ void USceneStateMachineStateNode::PostLoad()
 		BoundGraphs.Add(MainGraph);
 	}
 	MainGraph = nullptr;
+}
+
+void USceneStateMachineStateNode::PostDuplicate(bool bInDuplicateForPIE)
+{
+	Super::PostDuplicate(bInDuplicateForPIE);
+	GenerateNewParametersId();
+}
+
+void USceneStateMachineStateNode::PostEditImport()
+{
+	Super::PostEditImport();
+	GenerateNewParametersId();
+}
+
+void USceneStateMachineStateNode::GenerateNewParametersId()
+{
+	const FGuid OldParametersId = ParametersId;
+	ParametersId = FGuid::NewGuid();
+	UE::SceneState::HandleStructIdChanged(*this, OldParametersId, ParametersId);
 }

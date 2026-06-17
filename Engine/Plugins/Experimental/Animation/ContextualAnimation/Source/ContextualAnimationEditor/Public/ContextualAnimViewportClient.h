@@ -20,7 +20,7 @@ class FContextualAnimViewportClient : public FEditorViewportClient
 public:
 
 	FContextualAnimViewportClient(const TSharedRef<FContextualAnimPreviewScene>& InPreviewScene, const TSharedRef<SContextualAnimViewport>& InViewport, const TSharedRef<FContextualAnimAssetEditorToolkit>& InAssetEditorToolkit);
-	virtual ~FContextualAnimViewportClient(){}
+	virtual ~FContextualAnimViewportClient()= default;
 
 	// ~FEditorViewportClient interface
 	virtual void Draw(const FSceneView* View, FPrimitiveDrawInterface* PDI) override;

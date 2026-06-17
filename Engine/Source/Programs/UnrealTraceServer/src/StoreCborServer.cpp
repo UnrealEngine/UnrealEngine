@@ -233,6 +233,11 @@ void FStoreCborPeer::OnTraceInfo()
 	Builder.AddInteger("timestamp", Trace->GetTimestamp());
 	Builder.AddString("name", *Name);
 	Builder.AddString("uri", PathString.c_str());
+	if (Trace->HasMetadata())
+	{
+		auto MetadataUri = Trace->GetMetadataUri();
+		Builder.AddString("metadata_uri", *MetadataUri);
+	}
 	SendResponse(Builder.Done());
 }
 

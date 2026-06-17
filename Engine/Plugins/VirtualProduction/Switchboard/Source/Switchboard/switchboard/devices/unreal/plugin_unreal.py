@@ -8,13 +8,16 @@ import hashlib
 import json
 import os
 import pathlib
+import posixpath
 import re
 import socket
+import subprocess
 import sys
 import threading
 import time
 import uuid
 import weakref
+import zlib
 
 from abc import abstractmethod
 from collections import OrderedDict
@@ -46,6 +49,7 @@ from switchboard.switchboard_logging import LOGGER
 from switchboard.tools.insights_launcher import InsightsLauncher
 from . import version_helpers
 from .listener_watcher import ListenerWatcher
+from .log_viewer_watcher import log_viewer_watcher
 from .redeploy_dialog import RedeployListenerDialog
 from switchboard.sbcache import SBCache, Asset
 
@@ -517,6 +521,10 @@ class SyncCategoryOption:
             return False
 
 
+# =============
+# Unreal Device
+# =============
+
 class DeviceUnreal(Device):
 
     NDISPLAY_CLASS_NAMES = (
@@ -532,6 +540,7 @@ class DeviceUnreal(Device):
     MEDIAPROFILE_CLASS_NAMES = (
         'MediaProfile',
         '/Script/MediaFrameworkUtilities.MediaProfile',
+        '/Script/MediaProfile.MediaProfile',  # module renamed in UE5
     )
 
     csettings: dict[str, Setting] = {
@@ -854,6 +863,8 @@ class DeviceUnreal(Device):
     class StaticSignals(QtCore.QObject):
         ugs_config_updated_signal = QtCore.Signal(ugs_utils.IniParser)
         clipboard_level_added_signal = QtCore.Signal(str)
+        clipboard_assets_added_signal = QtCore.Signal()
+        project_assets_updated_signal = QtCore.Signal()
 
     static_signals = StaticSignals()
 
@@ -870,6 +881,9 @@ class DeviceUnreal(Device):
     # Every DeviceUnreal (and derived class, e.g. DevicenDisplay) instance;
     # used for listener updates.
     active_unreal_devices: set[DeviceUnreal] = set()
+
+    # Global live log management - only one device can stream live logs at a time
+    active_live_log_device: Optional['DeviceUnreal'] = None
 
     # Flag used to batch together multiple rapid calls to
     # `_queue_notify_redeploy`.
@@ -1173,6 +1187,15 @@ class DeviceUnreal(Device):
         self.unreal_client.delegates["program killed"] = (self.on_program_killed)
         # This catches start failures.
         self.unreal_client.delegates["start"] = (self.on_program_started)
+        self.unreal_client.delegates["live log data"] = (self.on_live_log_data)
+
+        # Live log streaming state
+        self.live_log_streaming = False
+        self.live_log_file_path = None
+        self.live_log_local_file = None
+
+        # Track log files per process UUID for resuming
+        self.process_log_files = {}  # UUID -> {'local_file': pathlib.Path, 'last_position': int}
 
         self.osc_connection_timer = QtCore.QTimer(self)
         self.osc_connection_timer.timeout.connect(self._try_connect_osc)
@@ -1185,6 +1208,9 @@ class DeviceUnreal(Device):
 
         # keeps track of programs to start
         self.program_start_queue = ProgramStartQueue()
+
+        # Populated from the listener's state message on connect.
+        self.platform_binary_directory: str = ''
 
         # Launch rsync server
         if not DeviceUnreal.rsync_server.is_running():
@@ -1501,6 +1527,9 @@ class DeviceUnreal(Device):
 
         super().device_widget_registered(device_widget)
 
+        # Store device reference in widget for live log context menu
+        device_widget._device = self
+
         device_widget.signal_exclude_from_build_toggled.connect(self.on_toggle_exclude_from_build)
 
         device_widget.signal_exclude_from_insights_toggled.connect(self.on_toggle_exclude_from_insights)
@@ -1513,6 +1542,9 @@ class DeviceUnreal(Device):
 
         # hook to copy last launch signal from widget
         device_widget.signal_copy_last_launch_command.connect(self.on_copy_last_launch_command)
+
+        # hook to live log signal from widget
+        device_widget.signal_start_live_log.connect(self.on_start_live_log)
 
         self.update_settings_menu_state()
 
@@ -1696,27 +1728,43 @@ class DeviceUnreal(Device):
                 self, 'disconnect_listener', QtCore.Qt.QueuedConnection)
             return
 
+        # Clear process log file tracking on disconnect
+        if self.process_log_files:
+            LOGGER.info(f"Clearing log file tracking for {len(self.process_log_files)} processes on disconnect")
+            self.process_log_files.clear()
+
         super().disconnect_listener()
         self.unreal_client.disconnect()
+
+    def _remote_path_uses_windows_separators(self) -> bool:
+        ''' True for Win64 remotes, and pre-connection (when the remote's
+        platform isn't yet known) to preserve prior behavior on Windows
+        hosts. Use posixpath join when this is False so forward slashes
+        are preserved in paths sent to a Linux/Mac remote.
+        '''
+        return self.platform_binary_directory in ('', 'Win64')
 
     @property
     def python_path(self) -> str:
         engine_dir = CONFIG.ENGINE_DIR.get_value(self.name)
-        if self.platform_binary_directory == 'Win64':
+        if self._remote_path_uses_windows_separators():
             return os.path.normpath(os.path.join(
                 engine_dir, 'Binaries', 'ThirdParty', 'Python3',
-                self.platform_binary_directory, 'python.exe'))
-        else:
-            return os.path.normpath(os.path.join(
-                engine_dir, 'Binaries', 'ThirdParty', 'Python3',
-                self.platform_binary_directory, 'bin', 'python3'))
+                self.platform_binary_directory or 'Win64', 'python.exe'))
+        return posixpath.join(
+            engine_dir, 'Binaries', 'ThirdParty', 'Python3',
+            self.platform_binary_directory, 'bin', 'python3')
 
     @property
     def sbl_helper_path(self) -> str:
         engine_dir = CONFIG.ENGINE_DIR.get_value(self.name)
-        return os.path.normpath(os.path.join(
+        if self._remote_path_uses_windows_separators():
+            return os.path.normpath(os.path.join(
+                engine_dir, 'Plugins', 'VirtualProduction', 'Switchboard',
+                'Source', 'Switchboard', 'sbl_helper.py'))
+        return posixpath.join(
             engine_dir, 'Plugins', 'VirtualProduction', 'Switchboard',
-            'Source', 'Switchboard', 'sbl_helper.py'))
+            'Source', 'Switchboard', 'sbl_helper.py')
 
     def sync(
         self,
@@ -2148,8 +2196,8 @@ class DeviceUnreal(Device):
             ubt_path = os.path.join(engine_path, 'Build', 'BatchFiles',
                                     'Build.bat')
         else:
-            ubt_path = os.path.join(engine_path, 'Build', 'BatchFiles',
-                                    'Linux', 'Build.sh')
+            ubt_path = posixpath.join(engine_path, 'Build', 'BatchFiles',
+                                      'Linux', 'Build.sh')
 
         puuid, msg = message_protocol.create_start_process_message(
             prog_path=ubt_path,
@@ -2215,7 +2263,9 @@ class DeviceUnreal(Device):
         self.unreal_client.send_message(msg)
 
     def minimize_windows(self):
-        ''' Tries to minimize all windows '''
+        ''' Tries to minimize all windows. Windows-only; no-op elsewhere. '''
+        if self.platform_binary_directory != 'Win64':
+            return
 
         _, msg = message_protocol.create_minimize_windows_message()
         self.unreal_client.send_message(msg)
@@ -2245,8 +2295,20 @@ class DeviceUnreal(Device):
             'unrealgamesync_lib_dir'].get_value(self.name)
 
     def generate_unreal_exe_path(self):
-        return CONFIG.engine_exe_path(
-            CONFIG.ENGINE_DIR.get_value(self.name), self.executable_filename)
+        # CONFIG.engine_exe_path keys off the host's sys.platform, which is
+        # wrong when the Switchboard host and the target node disagree
+        # (e.g. Windows host driving a Linux nDisplay node). Build the
+        # path from the remote device's platform_binary_directory instead.
+        engine_dir = CONFIG.ENGINE_DIR.get_value(self.name)
+        if self._remote_path_uses_windows_separators():
+            return CONFIG.engine_exe_path(engine_dir, self.executable_filename)
+
+        exe_basename = self.executable_filename
+        if exe_basename.lower().endswith('.exe'):
+            exe_basename = exe_basename[:-len('.exe')]
+        return posixpath.join(
+            engine_dir, 'Binaries', self.platform_binary_directory,
+            exe_basename)
 
     @staticmethod
     def any_devices_have_roles():
@@ -2308,6 +2370,23 @@ class DeviceUnreal(Device):
         endpoints = list(filter(None, endpoints))
 
         return endpoints
+
+    def build_udpmessaging_args(self) -> list[str]:
+        args: list[str] = []
+        if self.udpmessaging_multicast_endpoint:
+            server_mc = CONFIG.MUSERVER_MULTICAST_ENDPOINT.get_value().strip()
+            if server_mc != self.udpmessaging_multicast_endpoint:
+                LOGGER.warning(f"{self.name} contains a multicast endpoint ('{self.udpmessaging_multicast_endpoint}') that does not match configured value on Multi-user server ('{server_mc}').")
+            args.append(f'-UDPMESSAGING_TRANSPORT_MULTICAST="{self.udpmessaging_multicast_endpoint}"')
+
+        if self.udpmessaging_unicast_endpoint:
+            args.append(f'-UDPMESSAGING_TRANSPORT_UNICAST="{self.udpmessaging_unicast_endpoint}"')
+
+        static_endpoints = self.build_udpmessaging_static_endpoint_list()
+        if len(static_endpoints) > 0:
+            args.append(f'-UDPMESSAGING_TRANSPORT_STATIC="{",".join(static_endpoints)}"')
+
+        return args
 
     def get_utrace_filepath(self):
         return self.get_remote_log_path() / f'{self.name}_{self.runtime_str}.utrace'
@@ -2380,27 +2459,59 @@ class DeviceUnreal(Device):
         return ocvars
 
     def generate_unreal_command_line_args(self, map_name):
-        command_line_args = f'{self.extra_cmdline_args_setting}'
 
-        command_line_args += f' Log={self.log_filename} '
+        # Build command line arguments as an array that will be joined at the end.
+        args: list[str] = []
 
+        # DPCVars - accumulate these before adding to args
+        dp_cvars = []
+
+        # Project path and map
+        args.append(f'"{CONFIG.UPROJECT_PATH.get_value(self.name)}"')
+        if map_name:
+            args.append(map_name)
+
+        # Extra command line arguments from settings
+        if self.extra_cmdline_args_setting:
+            args.append(self.extra_cmdline_args_setting)
+
+        # Logging
+        args.append(f'Log={self.log_filename}')
+
+        # Multi-user server settings
         if CONFIG.MUSERVER_AUTO_JOIN.get_value() and self.autojoin_mu_server.get_value():
-            command_line_args += (
-                '-CONCERTRETRYAUTOCONNECTONERROR '
-                '-CONCERTAUTOCONNECT ')
-        mu_server = switchboard_application.get_multi_user_server_instance()
-        command_line_args += (f'-CONCERTSERVER="{mu_server.configured_server_name()}" '
-                              f'-CONCERTSESSION="{CONFIG.MUSERVER_SESSION_NAME.get_value()}" '
-                              f'-CONCERTDISPLAYNAME="{self.name}"')
+            args.extend([
+                '-CONCERTRETRYAUTOCONNECTONERROR',
+                '-CONCERTAUTOCONNECT'
+            ])
 
+        if CONFIG.MUSERVER_FILESHARING_ENABLED.get_value() and CONFIG.MUSERVER_FILESHARING_SRV.get_value():
+            filesharing = CONFIG.MUSERVER_FILESHARING_SRV.get_value()
+            args.extend([
+                '-CONCERTFILESHARINGENABLED=1',
+                f'-CONCERTFILESHAREPATH={filesharing}'])
+
+        mu_server = switchboard_application.get_multi_user_server_instance()
+        args.extend([
+            f'-CONCERTSERVER="{mu_server.configured_server_name()}"',
+            f'-CONCERTSESSION="{CONFIG.MUSERVER_SESSION_NAME.get_value()}"',
+            f'-CONCERTDISPLAYNAME="{self.name}"'
+        ])
+
+        # Insights tracing
         if CONFIG.INSIGHTS_TRACE_ENABLE.get_value() and not self.exclude_from_insights.get_value():
             LOGGER.warning(f"Unreal Insight Tracing is enabled for '{self.name}'. This may affect Unreal Engine performance.")
             remote_utrace_path = self.get_utrace_filepath()
-            command_line_args += ' -statnamedevents' if CONFIG.INSIGHTS_STAT_EVENTS.get_value() else ''
-            command_line_args += ' -tracefile="{}" -trace="{}"'.format(
-                remote_utrace_path,
-                CONFIG.INSIGHTS_TRACE_ARGS.get_value())
 
+            if CONFIG.INSIGHTS_STAT_EVENTS.get_value():
+                args.append('-statnamedevents')
+
+            args.extend([
+                f'-tracefile="{remote_utrace_path}"',
+                f'-trace="{CONFIG.INSIGHTS_TRACE_ARGS.get_value()}"'
+            ])
+
+        # Exec commands
         exec_cmds = DeviceUnreal.csettings["exec_cmds"].get_value(self.name).copy()
 
         # LiveLink preset
@@ -2408,20 +2519,21 @@ class DeviceUnreal(Device):
         if livelink_preset_gamepath:
             exec_cmds.append(self.exec_command_for_livelink_preset(livelink_preset_gamepath))
 
-        # Exec Commands
-        exec_cmds = [cmd for cmd in exec_cmds if len(cmd.strip())]
+        # Media profile
+        mediaprofile_gamepath = DeviceUnreal.csettings["mediaprofile"].get_value(self.name)
+        if mediaprofile_gamepath:
+            dp_cvars.append(self.dpcvar_for_mediaprofile(mediaprofile_gamepath))
 
+        # Filter and format exec commands
+        exec_cmds = [cmd for cmd in exec_cmds if len(cmd.strip())]
         if len(exec_cmds):
             exec_cmds_expanded = ','.join(exec_cmds)
-            command_line_args += f' -ExecCmds="{exec_cmds_expanded}"'
+            args.append(f'-ExecCmds="{exec_cmds_expanded}"')
 
-        # DPCVars may need to be appended to, so we don't concatenate them until the end.
-        dp_cvars = []
-
+        # VP Roles
         (supported_roles, unsupported_roles) = self.get_vproles()
-
         if supported_roles or DeviceUnreal.any_devices_have_roles():
-            command_line_args += ' -VPRole=' + '|'.join(supported_roles)
+            args.append('-VPRole=' + '|'.join(supported_roles))
 
         if unsupported_roles:
             LOGGER.error(
@@ -2431,30 +2543,25 @@ class DeviceUnreal(Device):
         # Session ID
         session_id = DeviceUnreal.csettings["stage_session_id"].get_value()
         if session_id > 0:
-            command_line_args += f" -StageSessionId={session_id}"
+            args.append(f'-StageSessionId={session_id}')
 
-        command_line_args += f' -StageFriendlyName="{self.name.replace(" ", "_")}"'
+        # Stage friendly name
+        args.append(f'-StageFriendlyName="{self.name.replace(" ", "_")}"')
 
         # Max GPU Count (mGPU)
-        max_gpu_count = DeviceUnreal.csettings["max_gpu_count"].get_value(
-            self.name)
+        max_gpu_count = DeviceUnreal.csettings["max_gpu_count"].get_value(self.name)
         try:
             if int(max_gpu_count) > 1:
-                command_line_args += f" -MaxGPUCount={max_gpu_count} "
+                args.append(f'-MaxGPUCount={max_gpu_count}')
                 dp_cvars.append('r.AllowMultiGPUInEditor=1')
         except ValueError:
             LOGGER.warning(f"Invalid Number of GPUs '{max_gpu_count}'")
 
-        # Slate.bAllowThrottling. Makes ICVFX panel and Vcam more responsive to Editor interactive changes.
+        # Slate.bAllowThrottling - Makes ICVFX panel and Vcam more responsive
         slate_allow_throttling = DeviceUnreal.csettings["slate_allow_throttling"].get_value()
         dp_cvars.append(f'Slate.bAllowThrottling={int(slate_allow_throttling)}')
 
-        # mediaprofile
-        mediaprofile_gamepath = DeviceUnreal.csettings["mediaprofile"].get_value(self.name)
-        if mediaprofile_gamepath:
-            dp_cvars.append(self.dpcvar_for_mediaprofile(mediaprofile_gamepath))
-
-        # Holdout composite on Editors if this is a Switchboard config with nDisplay devices.
+        # Holdout composite on Editors if this is a Switchboard config with nDisplay devices
         if DeviceUnreal.csettings["force_holdout_if_ndisplay"].get_value(self.name):
             if any(device.device_type == "nDisplay" for device in self.active_unreal_devices):
                 dp_cvars.extend([
@@ -2462,63 +2569,55 @@ class DeviceUnreal(Device):
                     'r.Deferred.SupportPrimitiveAlphaHoldout=1'
                 ])
 
-        # Add user set dp cvars, overriding any of the forced ones.
+        # Add user-set dp cvars, overriding any of the forced ones
         user_dp_cvars = self.conform_dpcvars(DeviceUnreal.csettings["dp_cvars"].get_value(self.name))
         dp_cvars = self.add_or_override_cvars(dp_cvars, user_dp_cvars)
 
-        # add accumulated dpcvars to args
+        # Add accumulated DPCVars to args
         if len(dp_cvars):
-            command_line_args += f" -DPCVars=\"{','.join(dp_cvars)}\""
+            args.append(f'-DPCVars="{",".join(dp_cvars)}"')
 
-        if DeviceUnreal.csettings['auto_decline_package_recovery'].get_value(
-                self.name):
-            command_line_args += ' -AutoDeclinePackageRecovery'
+        # Package recovery
+        if DeviceUnreal.csettings['auto_decline_package_recovery'].get_value(self.name):
+            args.append('-AutoDeclinePackageRecovery')
 
         # UdpMessaging endpoints
-        if self.udpmessaging_multicast_endpoint:
-            server_mc = CONFIG.MUSERVER_MULTICAST_ENDPOINT.get_value().strip()
-            if server_mc != self.udpmessaging_multicast_endpoint:
-                LOGGER.warning(f"{self.name} contains a multicast endpoint ('{self.udpmessaging_multicast_endpoint}') that does not match configured value on Multi-user server ('{server_mc}').")
-            command_line_args += (
-                ' -UDPMESSAGING_TRANSPORT_MULTICAST='
-                f'"{self.udpmessaging_multicast_endpoint}"'
-            )
-
-        if self.udpmessaging_unicast_endpoint:
-            command_line_args += (
-                ' -UDPMESSAGING_TRANSPORT_UNICAST='
-                f'"{self.udpmessaging_unicast_endpoint}"')
-
-        static_endpoints = self.build_udpmessaging_static_endpoint_list()
-        if len(static_endpoints) > 0:
-            command_line_args += (
-                ' -UDPMESSAGING_TRANSPORT_STATIC='
-                f'"{",".join(static_endpoints)}"')
+        args.extend(self.build_udpmessaging_args())
 
         # Disable ensures
         if DeviceUnreal.csettings['disable_ensures'].get_value(self.name):
-            command_line_args += ' -handleensurepercent=0'
+            args.append('-handleensurepercent=0')
 
+        # Concert take recorder settings
         record_on_client = 'True' if self.is_recording_device else 'False'
         ini_engine = (
-            ' -ini:Engine:'
+            '-ini:Engine:'
             '[/Script/ConcertTakeRecorder.ConcertSessionRecordSettings]:'
             f'LocalSettings=(bRecordOnClient={record_on_client})'
         )
-        command_line_args += ini_engine
+        args.append(ini_engine)
 
-        command_line_args += f' -VPOSCServerAddress={self.address}'
-        command_line_args += f' -VPOSCServerPort={self.device_osc_port}'
+        # VP OSC server settings
+        args.extend([
+            f'-VPOSCServerAddress={self.address}',
+            f'-VPOSCServerPort={self.device_osc_port}'
+        ])
 
-        # Logging
+        # Disable auto-save.
+        args.append(
+            "-ini:EditorPerProjectUserSettings:"
+            "[/Script/UnrealEd.EditorLoadingSavingSettings]:"
+            "bAutoSaveEnable=False"
+        )
+
+        # Logging categories
         logging_args = DeviceUnreal.csettings['logging'].get_command_line_arg(
             override_device_name=self.name)
         if logging_args:
-            command_line_args += f' {logging_args}'
+            args.append(logging_args)
 
-        return (
-            f'"{CONFIG.UPROJECT_PATH.get_value(self.name)}" {map_name} '
-            f'{command_line_args}')
+        # Join all arguments with spaces
+        return ' '.join(args)
 
     def generate_unreal_command_line(self, map_name):
         return (
@@ -2754,6 +2853,13 @@ class DeviceUnreal(Device):
             LOGGER.error(
                 f"{self.name}: on_program_ended with unknown id {puuid}")
             return
+
+        # Clean up log file tracking for this process if it's an Unreal process
+        if program_name == UnrealJobs.Unreal.value:
+            process_uuid_str = str(puuid)
+            if process_uuid_str in self.process_log_files:
+                LOGGER.info(f"Removing log file tracking for ended Unreal process {process_uuid_str}")
+                del self.process_log_files[process_uuid_str]
 
         self.do_program_ended_update(
             program_name=program_name,
@@ -3263,12 +3369,11 @@ class DeviceUnreal(Device):
         return remote_project_path / 'Saved' / 'Logs'
 
     def get_rsync_path(self):
-        if sys.platform.startswith('win'):
+        if self._remote_path_uses_windows_separators():
             return pathlib.Path(
                 CONFIG.ENGINE_DIR.get_value(self.name),
                 'Extras', 'ThirdPartyNotUE', 'cwrsync', 'bin', 'rsync.exe')
-        else:
-            return 'rsync'
+        return 'rsync'
 
     def fetch_file(self, remote_path, dest_filename = ""):
         """
@@ -3432,6 +3537,223 @@ class DeviceUnreal(Device):
 
         insights = InsightsLauncher()
         insights.launch(args=[f'"{str(tracepath)}"'], allow_duplicate=True)
+
+    def on_start_live_log(self):
+        ''' Starts live log streaming from the remote device. 
+        
+        This ends up being called from the device context menu 
+        when the user wants to view the live log
+        '''
+
+        # Check if another device is already streaming the live log
+
+        if DeviceUnreal.active_live_log_device and DeviceUnreal.active_live_log_device != self:
+            LOGGER.info(f"Stopping live log streaming on {DeviceUnreal.active_live_log_device.name} to start on {self.name}")
+            DeviceUnreal.active_live_log_device._stop_live_log_internal()
+
+        # If already streaming, see if we need to launch an instance of the log viewer.
+
+        if self.live_log_streaming and self.live_log_local_file:
+            if self.live_log_local_file.exists():
+
+                # Check if we have a running process for this device
+                existing_process = log_viewer_watcher.get_process_for_device(self.name)
+
+                if existing_process and existing_process.poll() is None:
+                    LOGGER.info(f"Log viewer for '{self.name}' is already running.")
+                else:
+                    LOGGER.info(f"Launching live log viewer for '{self.name}'.")
+                    self._launch_log_viewer()
+                return
+            else:
+                # Local file was unexpectedly deleted, so we stop it because we need to get the stream from the beginning.
+                self._stop_live_log_internal()
+
+        if not self.unreal_client.is_connected:
+            LOGGER.error(f"Cannot start live log because device {self.name} is not connected")
+            return
+
+        if self.status < DeviceStatus.OPEN:
+            LOGGER.error(f"Cannot start live log because Unreal is not running on device {self.name}")
+            return
+
+        # Get the UUID of the running Unreal process (if any)
+
+        unreal_process_uuid = None
+        unreal_puuids = self.program_start_queue.running_puuids_named(UnrealJobs.Unreal.value)
+
+        if unreal_puuids:
+            # Grab the first running Unreal, although we expect there to only be up to one per device.
+            unreal_process_uuid = str(unreal_puuids[0])
+        else:
+            LOGGER.error("Live log: no running Unreal processes found, can't start the live log")
+            return
+
+        # Construct the remote log file path
+        remote_log_path = self.get_remote_log_path() / self.log_filename
+        LOGGER.info(f"Live log: requesting streaming for remote path: {remote_log_path}")
+
+        # Check if we have an existing log file for this process UUID
+        start_offset = None
+        if unreal_process_uuid in self.process_log_files:
+            existing_log = self.process_log_files[unreal_process_uuid]
+            if existing_log['local_file'].exists():
+                # Reuse the existing log file and resume from where we left off
+                self.live_log_local_file = existing_log['local_file']
+                start_offset = existing_log['local_file'].stat().st_size
+                LOGGER.info(f"Resuming live log from existing file {self.live_log_local_file}, offset: {start_offset} bytes")
+            else:
+                # File was deleted, remove from tracking
+                del self.process_log_files[unreal_process_uuid]
+                LOGGER.info(f"Previous log file was deleted, will create new one")
+
+        # Create new local log file if we don't have one
+        if self.live_log_local_file is None or not self.live_log_local_file.exists():
+            log_dir = DeviceUnreal.get_log_download_dir()
+            timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+            local_filename = f"live_{self.name}_{timestamp}.log"
+            self.live_log_local_file = pathlib.Path(log_dir) / local_filename
+
+            # Create the local live log file
+            try:
+                self.live_log_local_file.parent.mkdir(parents=True, exist_ok=True)
+                self.live_log_local_file.touch()
+                start_offset = 0  # New file, start from beginning
+                LOGGER.info(f"Created new live log file: {self.live_log_local_file}")
+            except Exception as exception:
+                LOGGER.error(f"Failed to create live log file {self.live_log_local_file}: {exception}")
+                return
+
+            # Track this new log file for the process
+            self.process_log_files[unreal_process_uuid] = {
+                'local_file': self.live_log_local_file,
+                'last_position': 0
+            }
+
+        # Send start live log message to listener
+
+        msgid, msg = message_protocol.create_start_live_log_stream_message(
+            str(remote_log_path), tail_only=False, process_uuid=unreal_process_uuid, start_offset=start_offset)
+
+        try:
+            self.unreal_client.send_message(msg)
+            self.live_log_streaming = True
+            self.live_log_file_path = str(remote_log_path)
+            DeviceUnreal.active_live_log_device = self
+
+            LOGGER.info(f"Started live log streaming for {self.name} -> {self.live_log_local_file}")
+
+            # Launch the log viewer (and will also register with its process watcher)
+            self._launch_log_viewer()
+
+        except Exception as exception:
+            LOGGER.error(f"Failed to start live log streaming: {exception}")
+            self.live_log_streaming = False
+            self.live_log_file_path = None
+
+    def on_live_log_data(self, message):
+        ''' Handles incoming live log data from the listener '''
+
+        if not self.live_log_streaming or not self.live_log_local_file:
+            LOGGER.warning(f"Received live log data but streaming not active or no local file: streaming={self.live_log_streaming}, file={self.live_log_local_file}")
+            return
+
+        # Update tracked position for this process
+        unreal_puuids = self.program_start_queue.running_puuids_named(UnrealJobs.Unreal.value)
+        if unreal_puuids:
+            process_uuid = str(unreal_puuids[0])
+            if process_uuid in self.process_log_files:
+                # Track the file position (could also use file_position from message)
+                self.process_log_files[process_uuid]['last_position'] = self.live_log_local_file.stat().st_size
+
+        try:
+            # Check for compressed content first
+
+            if 'content_compressed_base64' in message:
+                compressed_base64 = message['content_compressed_base64']
+                compressed_bytes = base64.b64decode(compressed_base64)
+
+                # Decompress
+                content_bytes = zlib.decompress(compressed_bytes)
+
+                # Uncomment the following to get an idea of the compression ratios achieved.
+                #
+                #compression_ratio = len(content_bytes) / len(compressed_bytes) if len(compressed_bytes) > 0 else 1.0
+                #LOGGER.info(f"Live log compression: {len(compressed_bytes)} -> {len(content_bytes)} bytes (ratio: {compression_ratio:.2f}x)")
+
+                # write to live log file
+                with open(self.live_log_local_file, 'ab') as f:
+                    f.write(content_bytes)
+
+            elif 'content_base64' in message:
+
+                # If data is not compressed, check the uncompressed content
+
+                content_base64 = message['content_base64']
+                content_bytes = base64.b64decode(content_base64)
+
+                # write to live log file
+                with open(self.live_log_local_file, 'ab') as f:
+                    f.write(content_bytes)
+
+        except Exception as e:
+            LOGGER.error(f"Failed to write live log data to {self.live_log_local_file}: {e}")
+
+    def _launch_log_viewer(self):
+        ''' Launch the log viewer with the live log file '''
+
+        # Currently default viewer for this filetype.
+        url = QtCore.QUrl.fromLocalFile(str(self.live_log_local_file))
+        QtGui.QDesktopServices.openUrl(url)
+
+    def _stop_live_log_internal(self):
+        ''' Stops live log streaming '''
+
+        if not self.live_log_streaming:
+            return
+
+        # Note: We intentionally do NOT clear process_log_files here
+        # so that we can resume if the same process is still running
+
+        if self.live_log_file_path and self.unreal_client.is_connected:
+
+            # Send stop live log message to listener
+            msgid, msg = message_protocol.create_stop_live_log_stream_message(
+                self.live_log_file_path)
+
+            try:
+                self.unreal_client.send_message(msg)
+                LOGGER.info(f"Stopped live log streaming for {self.name}")
+            except Exception as e:
+                LOGGER.error(f"Failed to send stop live log message: {e}")
+
+        # Terminate any running log viewer processes for this device
+        log_viewer_watcher.terminate_log_viewers_for_device(self.name)
+
+        # Reset state
+        self.live_log_streaming = False
+        self.live_log_file_path = None
+        self.live_log_local_file = None
+
+        # Clear global active device, if it was this device.
+        if DeviceUnreal.active_live_log_device == self:
+            DeviceUnreal.active_live_log_device = None
+
+    @QtCore.Slot()
+    def _on_log_viewer_closed(self):
+        '''
+        Called by the log viewer watcer when the log viewer process associated with this device terminates,
+        e.g. the user closed it. When this happens, we automatically stop the live streaming since nobody is
+        watching. Currently there is not support for log viewers different to the default.
+        '''
+        LOGGER.info(f"Log viewer closed for device '{self.name}', stopping live log streaming")
+
+        # Stop live log streaming since the viewer is no longer available
+        if self.live_log_streaming:
+            self._stop_live_log_internal()
+
+        # Note: We keep the process_log_files tracking so we can resume from the same position
+        # if the user reopens the log viewer while the process is still running
 
     def on_copy_last_launch_command(self):
         ''' Copies the last launch command to the clipboard'''
@@ -3653,6 +3975,9 @@ class DeviceUnreal(Device):
         # save to the cache
         SBCache().update_project_assets(project=project, assets=assets)
 
+        # Emit signal to notify UI components that project assets were updated
+        cls.static_signals.project_assets_updated_signal.emit()
+
     @classmethod
     def handle_clipboard_mime_text(cls, text:str):
         ''' Catches pasting of content browser assets.
@@ -3672,9 +3997,9 @@ class DeviceUnreal(Device):
             \.                                     # .
             (?P<classname>[A-Za-z_]\w+)            # Class
             '                                      # '
-            (?P<gamepath>[A-Za-z0-9_/]+)           # Gamepath
+            (?P<gamepath>[A-Za-z0-9_/\-]+)         # Gamepath (allow -)
             \.                                     # .
-            (?P<name>[A-Za-z0-9_]+)                # Name
+            (?P<name>[A-Za-z0-9_\-]+)              # Name (allow -)
             '                                      # '
             $""", re.VERBOSE)
 
@@ -3778,10 +4103,14 @@ class DeviceUnreal(Device):
                 QtWidgets.QMessageBox.Ok | QtWidgets.QMessageBox.Cancel
             )
 
-            SBCache().merge_project_assets(project, assets)
+            if reply == QtWidgets.QMessageBox.Ok:
+                SBCache().merge_project_assets(project, assets)
 
-            for asset in assets:
-                LOGGER.info(f"Added '{asset.name}'")
+                for asset in assets:
+                    LOGGER.info(f"Added '{asset.name}'")
+
+                # Emit signal to notify UI components that assets were added
+                cls.static_signals.clipboard_assets_added_signal.emit()
 
 
 def parse_unreal_tag_file(file_content):
@@ -3807,6 +4136,7 @@ class DeviceWidgetUnreal(DeviceWidget):
     signal_open_last_trace = QtCore.Signal(object)
     signal_copy_last_launch_command = QtCore.Signal(object)
     signal_device_widget_fill_ddc = QtCore.Signal(object, bool)
+    signal_start_live_log = QtCore.Signal(object)
 
     def __init__(self, name, device_hash, address, icons, parent=None):
         self._autojoin_visible = True
@@ -4235,21 +4565,36 @@ class DeviceWidgetUnreal(DeviceWidget):
     def populate_context_menu(self, cmenu: QtWidgets.QMenu):
         ''' Called to populate the given context menu with any desired actions '''
 
-        cmenu.addAction(
-            "Include in build" if self.exclude_from_build else "Exclude from build",
-            lambda: self.signal_exclude_from_build_toggled.emit()
-        )
-        cmenu.addAction(
-            "Include in Insights traces" if self.exclude_from_insights else "Exclude from Insights traces",
-            lambda: self.signal_exclude_from_insights_toggled.emit()
-        )
+        # Remove device is already added by parent widget
+        cmenu.addSeparator()
+
+        # Exclude options with checkboxes
+        exclude_build_action = cmenu.addAction("Exclude from build")
+        exclude_build_action.setCheckable(True)
+        exclude_build_action.setChecked(self.exclude_from_build)
+        exclude_build_action.triggered.connect(lambda: self.signal_exclude_from_build_toggled.emit())
+
+        exclude_insights_action = cmenu.addAction("Exclude from Insights traces")
+        exclude_insights_action.setCheckable(True)
+        exclude_insights_action.setChecked(self.exclude_from_insights)
+        exclude_insights_action.triggered.connect(lambda: self.signal_exclude_from_insights_toggled.emit())
+
+        cmenu.addSeparator()
+
+        # Log and trace options
         cmenu.addAction("Open fetched log", lambda: self.signal_open_last_log.emit(self))
+
+        # View Live Log - only if Unreal is running
+        if hasattr(self, '_device') and self._device and self._device.status >= DeviceStatus.OPEN:
+            cmenu.addAction("View Live Log", lambda: self.signal_start_live_log.emit(self))
+
         cmenu.addAction("Open fetched trace", lambda: self.signal_open_last_trace.emit(self))
         cmenu.addAction("Copy last launch command", lambda: self.signal_copy_last_launch_command.emit(self))
 
-        # Only create DDC submenu if node is connected
+        cmenu.addSeparator()
+
+        # Fill DDC option - only if node is connected
         if self.connect_button.isChecked():
             fill_ddc_menu = cmenu.addMenu("Fill DDC (Prepare Shaders)")
-
             fill_ddc_menu.addAction("Current Level", lambda: self.signal_device_widget_fill_ddc.emit(self, True))
             fill_ddc_menu.addAction("All Levels", lambda: self.signal_device_widget_fill_ddc.emit(self, False))

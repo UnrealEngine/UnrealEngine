@@ -297,6 +297,10 @@ private:
 		void UpdateHistogramByAllocSize(uint64 Size);
 		void UpdateHistogramByEventDistance(uint32 EventDistance);
 
+		void LogStats();
+		void LogAllocSizeHistogram();
+		void LogEventDistanceHistogram();
+
 		FHeapSpec* HeapSpec = nullptr;
 
 		FLiveAllocCollection* LiveAllocs = nullptr;
@@ -305,11 +309,13 @@ private:
 
 		uint32 EventIndex = 0;
 
+		static constexpr uint32 NumAllocSizeHistogramPow2 = 66;
+		uint64 AllocSizeHistogramPow2[NumAllocSizeHistogramPow2] = { 0 };
 		uint64 MaxAllocSize = 0;
-		uint64 AllocSizeHistogramPow2[65] = { 0 };
 
+		static constexpr uint32 NumEventDistanceHistogramPow10 = 13;
+		uint32 EventDistanceHistogramPow10[NumEventDistanceHistogramPow10] = { 0 };
 		uint32 MaxEventDistance = 0;
-		uint32 EventDistanceHistogramPow2[33] = { 0 };
 	};
 
 public:
@@ -386,8 +392,8 @@ public:
 	//////////////////////////////////////////////////
 
 private:
-	FAllocationItem* AllocInternal(uint32 ThreadId, double Time, uint32 CallstackId, uint64 Address, uint64 Size, uint32 Alignment, HeapId RootHeap);
-	FAllocationItem* FreeInternal(uint32 ThreadId, double Time, uint32 CallstackId, uint64 Address, HeapId RootHeap);
+	void AllocInternal(uint32 ThreadId, double Time, uint32 CallstackId, uint64 Address, uint64 Size, uint32 Alignment, HeapId RootHeap);
+	void FreeInternal(uint32 ThreadId, double Time, uint32 CallstackId, uint64 Address, HeapId RootHeap);
 
 	bool ShouldIgnoreEvent(uint32 ThreadId, double Time, uint64 Address, HeapId RootHeapId, uint32 CallstackId);
 	void AdvanceTimelines(double Time);

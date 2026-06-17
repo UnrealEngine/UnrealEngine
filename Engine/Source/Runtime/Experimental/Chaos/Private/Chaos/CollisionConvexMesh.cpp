@@ -145,7 +145,7 @@ namespace Chaos
 			{
 				Inflate(InVertices, ModifiedVertices, PlanarNormal, TriQuadPrismInflation());
 				VerticesToUse = &ModifiedVertices;
-				UE_LOG(LogChaos, Verbose, TEXT("Encountered a triangle in convex hull generation. Will prepare a prism of thickness %.5f in place of a triangle."), TriQuadPrismInflation());
+				UE_LOGF(LogChaos, Verbose, "Encountered a triangle in convex hull generation. Will prepare a prism of thickness %.5f in place of a triangle.", TriQuadPrismInflation());
 			}
 			else
 			{
@@ -156,7 +156,7 @@ namespace Chaos
 		{
 			Inflate(InVertices, ModifiedVertices, PlanarNormal, TriQuadPrismInflation());
 			VerticesToUse = &ModifiedVertices;
-			UE_LOG(LogChaos, Verbose, TEXT("Encountered a planar shape in convex hull generation. Will prepare a prism of thickness %.5f in place of a triangle."), TriQuadPrismInflation());
+			UE_LOGF(LogChaos, Verbose, "Encountered a planar shape in convex hull generation. Will prepare a prism of thickness %.5f in place of a triangle.", TriQuadPrismInflation());
 		}
 
 		const int32 NumVerticesToUse = VerticesToUse->Num();
@@ -273,7 +273,7 @@ namespace Chaos
 			}
 		}
 
-		UE_CLOG(OutVertices.Num() == 0, LogChaos, Warning, TEXT("Convex hull generation produced zero convex particles, collision will fail for this primitive."));
+		UE_CLOGF(OutVertices.Num() == 0, LogChaos, Warning, "Convex hull generation produced zero convex particles, collision will fail for this primitive.");
 	}
 
 }

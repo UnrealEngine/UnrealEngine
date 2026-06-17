@@ -27,6 +27,11 @@
 #include "ViewModels/NiagaraParameterPanelViewModel.h"
 #include "ViewModels/NiagaraEmitterHandleViewModel.h"
 #include "ViewModels/Stack/NiagaraStackViewModel.h"
+#include "NiagaraEditorStyle.h"
+
+#include "Materials/MaterialInterface.h"
+#include "MaterialEditorValidation.h"
+#include "SourceCodeNavigation.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraStackRendererItem)
 
@@ -233,6 +238,8 @@ bool UNiagaraStackRendererItem::AddMissingVariable(const FVersionedNiagaraEmitte
 	AssignmentGroup.StartNodes.Add(NewAssignmentNode);
 	AssignmentGroup.EndNode = NewAssignmentNode;
 
+	check(StackNodeGroups.Num() >= 2);
+
 	FNiagaraStackGraphUtilities::FStackNodeGroup& OutputGroup = StackNodeGroups[StackNodeGroups.Num() - 1];
 	FNiagaraStackGraphUtilities::FStackNodeGroup& OutputGroupPrevious = StackNodeGroups[StackNodeGroups.Num() - 2];
 	FNiagaraStackGraphUtilities::ConnectStackNodeGroup(AssignmentGroup, OutputGroupPrevious, OutputGroup);
@@ -265,6 +272,14 @@ UNiagaraRendererProperties* UNiagaraStackRendererItem::GetRendererProperties()
 const UNiagaraRendererProperties* UNiagaraStackRendererItem::GetRendererProperties() const
 {
 	return RendererProperties.Get();
+}
+
+void UNiagaraStackRendererItem::OpenSourceCodeLocation() const
+{
+	if (UNiagaraRendererProperties* RendererProps = RendererProperties.Get())
+	{
+		FSourceCodeNavigation::NavigateToClass(RendererProps->GetClass());
+	}
 }
 
 FText UNiagaraStackRendererItem::GetDisplayName() const
@@ -326,7 +341,7 @@ bool UNiagaraStackRendererItem::TestCanCopyWithMessage(FText& OutMessage) const
 
 void UNiagaraStackRendererItem::Copy(UNiagaraClipboardContent* ClipboardContent) const
 {
-	ClipboardContent->Renderers.Add(UNiagaraClipboardRenderer::CreateRenderer(ClipboardContent, RendererProperties.Get(), GetStackNoteData()));
+	ClipboardContent->Renderers.Add(UNiagaraClipboardRenderer::CreateRenderer(ClipboardContent, RendererProperties.Get(), GetStackNoteData(), GetAlternateDisplayName()));
 }
 
 bool UNiagaraStackRendererItem::TestCanPasteWithMessage(const UNiagaraClipboardContent* ClipboardContent, FText& OutMessage) const
@@ -651,8 +666,36 @@ void UNiagaraStackRendererItem::RefreshIssues(TArray<FStackIssue>& NewIssues)
 		TArray<FNiagaraRendererFeedback> Warnings;
 		TArray<FNiagaraRendererFeedback> Infos;
 
+		// Query feedback from the renderer
 		RendererProperties->GetRendererFeedback(GetEmitterViewModel()->GetEmitter(), Errors, Warnings, Infos);
 
+		// Query feedback from the material validation system
+		UMaterialEditorValidationSubsystem* MaterialValidationSubsystem = GEditor ? GEditor->GetEditorSubsystem<UMaterialEditorValidationSubsystem>() : nullptr;
+		if (MaterialValidationSubsystem)
+		{
+			TArray<UMaterialInterface*> RendererMaterials;
+			RendererProperties->GetUsedMaterials(nullptr, RendererMaterials);
+
+			for (UMaterialInterface* Material : RendererMaterials)
+			{
+				if (Material == nullptr)
+				{
+					continue;
+				}
+
+				FMaterialEditorValidatorContext MaterialValidatorContext;
+				MaterialValidationSubsystem->Validate(Material, MaterialValidatorContext);
+				if (MaterialValidatorContext.Message.IsEmpty() == false)
+				{
+					Warnings.Emplace(
+						MaterialValidatorContext.Message,
+						FText::Format(LOCTEXT("MaterialValidationMessage", "Material '{0}' has validation issues."), FText::FromName(Material->GetFName()))
+					);
+				}
+			}
+		}
+
+		// Convert feedback into stack issues
 		ProcessRendererIssues(Errors, EStackIssueSeverity::Error, NewIssues);		
 		ProcessRendererIssues(Warnings, EStackIssueSeverity::Warning, NewIssues);		
 		ProcessRendererIssues(Infos, EStackIssueSeverity::Info, NewIssues);	
@@ -717,5 +760,54 @@ void UNiagaraStackRendererItem::SetDebugDrawEnabled(bool bInEnabled)
 	}
 }
 
-#undef LOCTEXT_NAMESPACE
+TArray<FNiagaraStackItemCustomIcon> UNiagaraStackRendererItem::GetCustomIcons() const
+{
+	TArray<FNiagaraStackItemCustomIcon> CustomIcons;
 
+	UNiagaraRendererProperties* Renderer = RendererProperties.Get();
+	if (Renderer == nullptr)
+	{
+		return CustomIcons;
+	}
+
+	// Gather all our material parameter bindings
+	TArray<FNiagaraRendererMaterialParameters*> MaterialParameters;
+	for (TFieldIterator<FStructProperty> PropIt(Renderer->GetClass()); PropIt; ++PropIt)
+	{
+		FStructProperty* StructProp = *PropIt;
+		if (!StructProp || !StructProp->Struct || !StructProp->Struct->IsChildOf(FNiagaraRendererMaterialParameters::StaticStruct()))
+		{
+			continue;
+		}
+
+		MaterialParameters.Add(StructProp->ContainerPtrToValuePtr<FNiagaraRendererMaterialParameters>(Renderer));
+	}
+
+	if (MaterialParameters.Num() > 0)
+	{
+		FNiagaraStackItemCustomIcon& Icon = CustomIcons.AddDefaulted_GetRef();
+
+		Icon.IconBrush			= FNiagaraEditorStyle::Get().GetBrush(TEXT("NiagaraEditor.Overview.HasMaterialParameterBindings"));
+		Icon.ToolTipText		= LOCTEXT("BoundMaterialParametersTooltip", "Renderer has bound material parameters.  See the bindings section on the renderer for more details.");
+		Icon.VisibleFunction	= TAttribute<EVisibility>::CreateLambda(
+			[MaterialParameters, WeakRenderer=RendererProperties]()
+			{
+				if (WeakRenderer.Get())
+				{
+					for (FNiagaraRendererMaterialParameters* Parameters : MaterialParameters)
+					{
+						if (Parameters->HasAnyBindings())
+						{
+							return EVisibility::Visible;
+						}
+					}
+				}
+				return EVisibility::Hidden;
+			}
+		);
+	}
+
+	return CustomIcons;
+}
+
+#undef LOCTEXT_NAMESPACE

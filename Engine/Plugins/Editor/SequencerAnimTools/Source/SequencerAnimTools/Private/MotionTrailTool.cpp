@@ -60,7 +60,17 @@ void FMotionTrailCommands::RegisterCommands()
 }
 
 FString UMotionTrailTool::TrailKeyTransformGizmoInstanceIdentifier = TEXT("TrailKeyTransformGizmoInstanceIdentifier");
+FOnCreateAdditionalTrailHierarchies UMotionTrailTool::OnCreateAdditionalTrailHierarchies;
 
+bool UMotionTrailTool::IsHierarchyActive(const UE::SequencerAnimTools::FTrailHierarchy* Hierarchy) const
+{
+	return Hierarchy && EnumHasAnyFlags(Hierarchy->GetTrailCategory(), FTrailCategoryRegistry::GetVisibleCategories());
+}
+
+void UMotionTrailTool::AddTrailHierarchy(TSharedPtr<UE::SequencerAnimTools::FTrailHierarchy> InHierarchy)
+{
+	TrailHierarchies.Add(MoveTemp(InHierarchy));
+}
 
 void UMotionTrailTool::Setup()
 {
@@ -76,7 +86,6 @@ void UMotionTrailTool::Setup()
 	LeftClickBehavior->Initialize(&LeftTarget);
 	LeftClickBehavior->Modifiers.RegisterModifier(ShiftModifierId, FInputDeviceState::IsShiftKeyDown);
 	LeftClickBehavior->Modifiers.RegisterModifier(CtrlModifierId, FInputDeviceState::IsCtrlKeyDown);
-	LeftClickBehavior->Modifiers.RegisterModifier(AltModiferId, FInputDeviceState::IsAltKeyDown);
 	AddInputBehavior(LeftClickBehavior);
 
 	RightClickBehavior = NewObject<USingleClickInputBehavior>(this);
@@ -84,7 +93,6 @@ void UMotionTrailTool::Setup()
 	RightClickBehavior->Initialize(&RightTarget);
 	RightClickBehavior->Modifiers.RegisterModifier(ShiftModifierId, FInputDeviceState::IsShiftKeyDown);
 	RightClickBehavior->Modifiers.RegisterModifier(CtrlModifierId, FInputDeviceState::IsCtrlKeyDown);
-	RightClickBehavior->Modifiers.RegisterModifier(AltModiferId, FInputDeviceState::IsAltKeyDown);
 	AddInputBehavior(RightClickBehavior);
 
 	TransformProxy = NewObject<UTransformProxy>(this);
@@ -116,7 +124,7 @@ void UMotionTrailTool::SetupIntegration()
 {
 
 	OnSequencersChangedHandle = FLevelEditorSequencerIntegration::Get().GetOnSequencersChanged().AddLambda([this] {
-		for (const TUniquePtr<UE::SequencerAnimTools::FTrailHierarchy>& TrailHierarchy : TrailHierarchies)
+		for (const TSharedPtr<UE::SequencerAnimTools::FTrailHierarchy>& TrailHierarchy : TrailHierarchies)
 		{
 			TrailHierarchy->Destroy();
 		}
@@ -126,15 +134,19 @@ void UMotionTrailTool::SetupIntegration()
 		// TODO: kind of cheap for now, later should check with member TMap<ISequencer*, FTrailHierarchy*> TrackedSequencers
 		for (TWeakPtr<ISequencer> WeakSequencer : FLevelEditorSequencerIntegration::Get().GetSequencers())
 		{
-			TrailHierarchies.Add_GetRef(MakeUnique<UE::SequencerAnimTools::FSequencerTrailHierarchy>(WeakSequencer))->Initialize();
+			TrailHierarchies.Add_GetRef(MakeShared<UE::SequencerAnimTools::FSequencerTrailHierarchy>(WeakSequencer))->Initialize();
 			SequencerHierarchies.Add(WeakSequencer.Pin().Get(), TrailHierarchies.Last().Get());
+
+			OnCreateAdditionalTrailHierarchies.Broadcast(TrailHierarchies, WeakSequencer);
 		}
 	});
 
 	for (TWeakPtr<ISequencer> WeakSequencer : FLevelEditorSequencerIntegration::Get().GetSequencers())
 	{
-		TrailHierarchies.Add_GetRef(MakeUnique<UE::SequencerAnimTools::FSequencerTrailHierarchy>(WeakSequencer))->Initialize();
+		TrailHierarchies.Add_GetRef(MakeShared<UE::SequencerAnimTools::FSequencerTrailHierarchy>(WeakSequencer))->Initialize();
 		SequencerHierarchies.Add(WeakSequencer.Pin().Get(), TrailHierarchies.Last().Get());
+
+		OnCreateAdditionalTrailHierarchies.Broadcast(TrailHierarchies, WeakSequencer);
 	}
 
 	CommandBindings = MakeShareable(new FUICommandList);
@@ -177,7 +189,7 @@ void UMotionTrailTool::Shutdown(EToolShutdownType ShutdownType)
 
 void UMotionTrailTool::ShutdownIntegration()
 {
-	for (TUniquePtr<UE::SequencerAnimTools::FTrailHierarchy>& TrailHierarchy : TrailHierarchies)
+	for (TSharedPtr<UE::SequencerAnimTools::FTrailHierarchy>& TrailHierarchy : TrailHierarchies)
 	{
 		// TODO: just use dtor?
 		TrailHierarchy->Destroy();
@@ -219,14 +231,10 @@ FInputRayHit UMotionTrailTool::IsHitByClick(const FInputDeviceRay& ClickPos)
 		if (FViewport* FocusedViewport = GetToolManager()->GetContextQueriesAPI()->GetFocusedViewport())
 		{
 			HHitProxy* HitResult = FocusedViewport->GetHitProxy(ClickPos.ScreenPosition.X, ClickPos.ScreenPosition.Y);
-			for (TUniquePtr<UE::SequencerAnimTools::FTrailHierarchy>& TrailHierarchy : TrailHierarchies)
+			ReturnHit.bHit = ForEachActiveHierarchyUntil([&](UE::SequencerAnimTools::FTrailHierarchy& Hierarchy)
 			{
-				if (TrailHierarchy->IsHitByClick(HitResult))
-				{
-					ReturnHit.bHit = true;
-					break;
-				}
-			}
+				return Hierarchy.IsHitByClick(HitResult);
+			});
 		}
 	}
 
@@ -245,36 +253,36 @@ void UMotionTrailTool::OnClicked(const FInputDeviceRay& ClickPos)
 		InputClick.bIsRightMouse = true;
 	}
 
-	for (TUniquePtr<UE::SequencerAnimTools::FTrailHierarchy>& TrailHierarchy : TrailHierarchies)
+	ForEachActiveHierarchy([&](UE::SequencerAnimTools::FTrailHierarchy& Hierarchy)
 	{
-		TrailHierarchy->HandleClick(ViewportClient, HitResult, InputClick);
-	}
+		Hierarchy.HandleClick(ViewportClient, HitResult, InputClick);
+	});
 	UpdateGizmoLocation();
 }
 
 
 void UMotionTrailTool::Render(IToolsContextRenderAPI* RenderAPI)
 {
-	for (TUniquePtr<UE::SequencerAnimTools::FTrailHierarchy>& TrailHierarchy : TrailHierarchies)
+	ForEachActiveHierarchy([&](UE::SequencerAnimTools::FTrailHierarchy& Hierarchy)
 	{
-		TrailHierarchy->GetRenderer()->Render(RenderAPI->GetSceneView(), RenderAPI->GetPrimitiveDrawInterface());
-	}
+		Hierarchy.GetRenderer()->Render(RenderAPI->GetSceneView(), RenderAPI->GetPrimitiveDrawInterface());
+	});
 }
 
 void UMotionTrailTool::DrawHUD(FCanvas* Canvas, IToolsContextRenderAPI* RenderAPI)
 {
-	for (TUniquePtr<UE::SequencerAnimTools::FTrailHierarchy>& TrailHierarchy : TrailHierarchies)
+	ForEachActiveHierarchy([&](UE::SequencerAnimTools::FTrailHierarchy& Hierarchy)
 	{
-		TrailHierarchy->GetRenderer()->DrawHUD(RenderAPI->GetSceneView(), Canvas);
-	}
+		Hierarchy.GetRenderer()->DrawHUD(RenderAPI->GetSceneView(), Canvas);
+	});
 }
 
 void UMotionTrailTool::OnTick(float DeltaTime)
 {
-	for (TUniquePtr<UE::SequencerAnimTools::FTrailHierarchy>& TrailHierarchy : TrailHierarchies)
+	ForEachActiveHierarchy([](UE::SequencerAnimTools::FTrailHierarchy& Hierarchy)
 	{
-		TrailHierarchy->Update();
-	}
+		Hierarchy.Update();
+	});
 	UpdateGizmoLocation();
 }
 
@@ -293,10 +301,10 @@ void UMotionTrailTool::GizmoTransformStarted(UTransformProxy* Proxy)
 	bGizmoBeingDragged = true;
 	bManipulatorMadeChange = false;
 	GizmoTransform = StartDragTransform;
-	for (const TUniquePtr<UE::SequencerAnimTools::FTrailHierarchy>& TrailHierarchy : TrailHierarchies)
+	ForEachActiveHierarchy([](UE::SequencerAnimTools::FTrailHierarchy& Hierarchy)
 	{
-		TrailHierarchy->StartTracking();
-	}
+		Hierarchy.StartTracking();
+	});
 }
 
 void UMotionTrailTool::GizmoTransformChanged(UTransformProxy* Proxy, FTransform Transform)
@@ -307,28 +315,30 @@ void UMotionTrailTool::GizmoTransformChanged(UTransformProxy* Proxy, FTransform 
 	}
 	GizmoTransform = Transform;
 	FTransform Diff = Transform.GetRelativeTransform(StartDragTransform);
-	FVector LocationDiff = GizmoTransform.GetLocation() - StartDragTransform.GetLocation();
-	for (const TUniquePtr<UE::SequencerAnimTools::FTrailHierarchy>& TrailHierarchy : TrailHierarchies)
+	if (Diff.Equals(FTransform::Identity, UE_KINDA_SMALL_NUMBER) == false)
 	{
-		FVector WidgetLocation = Transform.GetLocation();
-		const bool bShiftIsDown = FSlateApplication::Get().GetModifierKeys().IsShiftDown();
-		bool bIsHandled = TrailHierarchy->ApplyDelta(LocationDiff, Diff.GetRotation().Rotator(), WidgetLocation, bShiftIsDown);
-		if (bIsHandled)
+		FVector LocationDiff = GizmoTransform.GetLocation() - StartDragTransform.GetLocation();
+		ForEachActiveHierarchy([&](UE::SequencerAnimTools::FTrailHierarchy& Hierarchy)
 		{
-			bManipulatorMadeChange = true;
-		}
+			FVector WidgetLocation = Transform.GetLocation();
+			const bool bShiftIsDown = FSlateApplication::Get().GetModifierKeys().IsShiftDown();
+			if (Hierarchy.ApplyDelta(LocationDiff, GizmoTransform.GetRotation().Rotator(), WidgetLocation, bShiftIsDown))
+			{
+				bManipulatorMadeChange = true;
+			}
+		});
+		StartDragTransform = Transform;
+		UpdateGizmoLocation();
 	}
-	StartDragTransform = Transform;
-	UpdateGizmoLocation();
 
 }
 
 void UMotionTrailTool::GizmoTransformEnded(UTransformProxy* Proxy)
 {
-	for (const TUniquePtr<UE::SequencerAnimTools::FTrailHierarchy>& TrailHierarchy : TrailHierarchies)
+	ForEachActiveHierarchy([](UE::SequencerAnimTools::FTrailHierarchy& Hierarchy)
 	{
-		TrailHierarchy->EndTracking();
-	}
+		Hierarchy.EndTracking();
+	});
 	if (bManipulatorMadeChange && TransactionIndex != INDEX_NONE)
 	{
 		//GEditor->EndTransaction();
@@ -346,14 +356,10 @@ void UMotionTrailTool::UpdateGizmoVisibility()
 {
 	auto IsAnythingSelected = [this]()
 	{
-		for (const TUniquePtr<UE::SequencerAnimTools::FTrailHierarchy>& TrailHierarchy : TrailHierarchies)
+		return ForEachActiveHierarchyUntil([](UE::SequencerAnimTools::FTrailHierarchy& Hierarchy)
 		{
-			if (TrailHierarchy->IsAnythingSelected())
-			{
-				return true;
-			}
-		}
-		return false;
+			return Hierarchy.IsAnythingSelected();
+		});
 	};
 	
 	if (TransformGizmo)
@@ -375,24 +381,31 @@ void UMotionTrailTool::UpdateGizmoLocation()
 	{
 		FVector NewGizmoLocation(0., 0., 0.);
 		int NumSelected = 0;
-		for (const TUniquePtr<UE::SequencerAnimTools::FTrailHierarchy>& TrailHierarchy : TrailHierarchies)
+		TOptional<FQuat> NewRotation;
+		FQuat LocalRotation;
+		ForEachActiveHierarchy([&NumSelected, &LocalRotation, &NewRotation, &NewGizmoLocation](UE::SequencerAnimTools::FTrailHierarchy& Hierarchy)
 		{
 			FVector Location;
-			bool bIsHandled = TrailHierarchy->IsAnythingSelected(Location);
-			if (bIsHandled)
+			if (Hierarchy.IsAnythingSelected(Location, LocalRotation))
 			{
 				NewGizmoLocation += Location;
+				if (NewRotation.IsSet() == false)
+				{
+					NewRotation = LocalRotation;
+				}
 				++NumSelected;
 			}
-		}
-		if (NumSelected > 0)
+		});
+		if (NumSelected > 0)//-V547
 		{
 			NewGizmoLocation /= (double)NumSelected;
+			LocalRotation = NewRotation.GetValue();
 		}
-		return NewGizmoLocation;
+		return TPair<FVector, FQuat>(NewGizmoLocation, LocalRotation);
 	};
-	
-	GizmoTransform.SetLocation(GetNewLocation());
+	TPair<FVector, FQuat> LocRot = GetNewLocation();
+	GizmoTransform.SetLocation(LocRot.Key);
+	GizmoTransform.SetRotation(LocRot.Value);;
 
 	if (TransformGizmo)
 	{
@@ -425,10 +438,10 @@ void UMotionTrailTool::TranslateSelectedKeysLeft()
 	if (SomeKeysAreSelected())
 	{
 		const FScopedTransaction Transaction(LOCTEXT("TranslateSelectedKeysLeft", "Translate Selected Keys Left"));
-		for (TUniquePtr<UE::SequencerAnimTools::FTrailHierarchy>& TrailHierarchy : TrailHierarchies)
+		ForEachActiveHierarchy([](UE::SequencerAnimTools::FTrailHierarchy& Hierarchy)
 		{
-			TrailHierarchy->TranslateSelectedKeys(false);
-		}
+			Hierarchy.TranslateSelectedKeys(false);
+		});
 	}
 }
 
@@ -437,10 +450,10 @@ void UMotionTrailTool::TranslateSelectedKeysRight()
 	if (SomeKeysAreSelected())
 	{
 		const FScopedTransaction Transaction(LOCTEXT("TranslateSelectedKeysRight", "Translate Selected Keys Right"));
-		for (TUniquePtr<UE::SequencerAnimTools::FTrailHierarchy>& TrailHierarchy : TrailHierarchies)
+		ForEachActiveHierarchy([](UE::SequencerAnimTools::FTrailHierarchy& Hierarchy)
 		{
-			TrailHierarchy->TranslateSelectedKeys(true);
-		}
+			Hierarchy.TranslateSelectedKeys(true);
+		});
 	}
 }
 
@@ -450,9 +463,9 @@ void UMotionTrailTool::FrameSelection()
 	{
 		FBox Bounds(EForceInit::ForceInit);
 		TArray<FVector> Positions;
-		for (TUniquePtr<UE::SequencerAnimTools::FTrailHierarchy>& TrailHierarchy : TrailHierarchies)
+		ForEachActiveHierarchy([&](UE::SequencerAnimTools::FTrailHierarchy& Hierarchy)
 		{
-			if (TrailHierarchy->IsAnythingSelected(Positions, true))
+			if (Hierarchy.IsAnythingSelected(Positions, true))
 			{
 				for (const FVector Pos : Positions)
 				{
@@ -461,7 +474,7 @@ void UMotionTrailTool::FrameSelection()
 					Bounds += Pos - FVector::OneVector * 5.f;
 				}
 			}
-		}
+		});
 		if (Bounds.IsValid)
 		{
 			GEditor->MoveViewportCamerasToBox(Bounds, true);
@@ -473,10 +486,10 @@ void UMotionTrailTool::SelectNone()
 {
 	if (SomeKeysAreSelected())
 	{
-		for (TUniquePtr<UE::SequencerAnimTools::FTrailHierarchy>& TrailHierarchy : TrailHierarchies)
+		ForEachActiveHierarchy([](UE::SequencerAnimTools::FTrailHierarchy& Hierarchy)
 		{
-			TrailHierarchy->SelectNone();
-		}
+			Hierarchy.SelectNone();
+		});
 	}
 }
 
@@ -486,26 +499,19 @@ void UMotionTrailTool::DeleteSelectedKeys()
 	{
 		const FScopedTransaction Transaction(LOCTEXT("DeleteSelectedKeys", "Delete Selected Keys"));
 
-		for (TUniquePtr<UE::SequencerAnimTools::FTrailHierarchy>& TrailHierarchy : TrailHierarchies)
+		ForEachActiveHierarchy([](UE::SequencerAnimTools::FTrailHierarchy& Hierarchy)
 		{
-			TrailHierarchy->DeleteSelectedKeys();
-		}
+			Hierarchy.DeleteSelectedKeys();
+		});
 	}
 }
 
 bool UMotionTrailTool::SomeKeysAreSelected() const
 {
-	bool bAnythingSelected = false;
-
-	for (const TUniquePtr<UE::SequencerAnimTools::FTrailHierarchy>& TrailHierarchy : TrailHierarchies)
+	return ForEachActiveHierarchyUntil([](UE::SequencerAnimTools::FTrailHierarchy& Hierarchy)
 	{
-		bool bIsHandled = TrailHierarchy->IsAnythingSelected();
-		if (bIsHandled)
-		{
-			bAnythingSelected = true;
-		}
-	}
-	return bAnythingSelected;
+		return Hierarchy.IsAnythingSelected();
+	});
 }
 
 

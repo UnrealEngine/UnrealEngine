@@ -2,9 +2,9 @@
 
 #include "DragImportOperation.h"
 
-#include "Editor.h"
+#include "FabBrowser.h"
 #include "FabLog.h"
-#include "Materials/MaterialParameters.h"
+#include "IWebBrowserWindow.h"
 
 #include "Animation/SkeletalMeshActor.h"
 #include "Components/DecalComponent.h"
@@ -13,6 +13,7 @@
 #include "Components/SkeletalMeshComponent.h"
 
 #include "Engine/DecalActor.h"
+#include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshActor.h"
 #include "Engine/SkeletalMesh.h"
 
@@ -74,7 +75,27 @@ void FDragImportOperation::InitializeDrag()
 
 	FDragDropEvent DragDropEvent(FakePointerEvent, DragOperationHandle);
 
-	FSlateApplication::Get().ProcessDragEnterEvent(FSlateApplication::Get().GetTopLevelWindows()[0], DragDropEvent);
+	FFabBrowserTabContext* const& FabBrowserTabContext = FFabBrowser::GetActiveDockTabContext();
+
+	if (FabBrowserTabContext && FabBrowserTabContext->WebBrowserWindow.IsValid())
+	{
+		TSharedPtr<SWindow> ParentWindow = FabBrowserTabContext->WebBrowserWindow->GetParentWindow();
+		FSlateApplication::Get().ProcessDragEnterEvent(ParentWindow.ToSharedRef(), DragDropEvent);
+
+		// In native (non-OSR) rendering mode, CEF owns a real child HWND and holds OS
+		// mouse capture from the original WM_LBUTTONDOWN. That means WM_LBUTTONUP is
+		// delivered to CEF rather than Slate, so Slate never sees the button release and
+		// stays in drag-drop mode until the next unrelated click.
+		// Transferring capture to the parent Slate window here ensures WM_LBUTTONUP
+		// goes through Slate's own input pipeline and ends the drag naturally.
+		if (FabBrowserTabContext->bIsNativelyRendered)
+		{
+			if (TSharedPtr<FGenericWindow> NativeWindow = ParentWindow->GetNativeWindow())
+			{
+				FSlateApplication::Get().GetPlatformApplication()->SetCapture(NativeWindow);
+			}
+		}
+	}
 }
 
 void FDragImportOperation::UpdateDraggedAsset(UObject* InDraggedObject, const EDragAssetType InDragAssetType)
@@ -117,12 +138,13 @@ void FDragImportOperation::CancelOperation()
 	FSlateApplication::Get().CancelDragDrop();
 }
 
-AActor* FDragImportOperation::GetSpawnedActor() const
+TWeakObjectPtr<AActor> FDragImportOperation::GetSpawnedActor() const
 {
 	if (DragOperationHandle)
 	{
 		return DragOperationHandle->SpawnedActor;
 	}
+
 	return nullptr;
 }
 
@@ -144,24 +166,34 @@ void FDragImportOperation::ReplaceSpawnedActor() const
 
 	UObject* NewObject = DraggedAsset.GetAsset();
 	bool bIsReplaced   = false;
+
+	const TWeakObjectPtr<AActor>& SpawnedActor = GetSpawnedActor();
+	if (!SpawnedActor.IsValid())
+	{
+		DragOperationHandle->DestroySpawnedActor();
+		return;
+	}
+
 	if (DragAssetType == EDragAssetType::Mesh)
 	{
 		if (UStaticMesh* SourceMesh = Cast<UStaticMesh>(NewObject))
 		{
-			if (AStaticMeshActor* SMActor = Cast<AStaticMeshActor>(GetSpawnedActor()))
+			if (AStaticMeshActor* SMActor = Cast<AStaticMeshActor>(SpawnedActor))
 			{
-				SMActor->GetStaticMeshComponent()->EmptyOverrideMaterials();
-				SMActor->GetStaticMeshComponent()->SetStaticMesh(SourceMesh);
-				SMActor->SetActorLabel(DraggedAsset.AssetName.ToString());
-				bIsReplaced = true;
+				if (SMActor->GetStaticMeshComponent())
+				{
+					SMActor->GetStaticMeshComponent()->EmptyOverrideMaterials();
+					SMActor->GetStaticMeshComponent()->SetStaticMesh(SourceMesh);
+					SMActor->SetActorLabel(DraggedAsset.AssetName.ToString());
+					bIsReplaced = true;
+				}
 			}
 		}
 		else if (USkeletalMesh* SourceSkeletalMesh = Cast<USkeletalMesh>(NewObject))
 		{
-			ASkeletalMeshActor* SkMActor = Cast<ASkeletalMeshActor>(GetSpawnedActor());
+			ASkeletalMeshActor* SkMActor = Cast<ASkeletalMeshActor>(SpawnedActor);
 			if (SkMActor == nullptr)
 			{
-				AActor* SpawnedActor = GetSpawnedActor();
 				SkMActor             = SpawnedActor->GetWorld()->SpawnActor<ASkeletalMeshActor>(
 					ASkeletalMeshActor::StaticClass(),
 					SpawnedActor->GetTransform()
@@ -170,23 +202,29 @@ void FDragImportOperation::ReplaceSpawnedActor() const
 					DragOperationHandle->SpawnedActor = SkMActor;
 				SpawnedActor->Destroy();
 			}
-			SkMActor->GetSkeletalMeshComponent()->EmptyOverrideMaterials();
-			SkMActor->GetSkeletalMeshComponent()->SetSkeletalMesh(SourceSkeletalMesh);
-			SkMActor->SetActorLabel(DraggedAsset.AssetName.ToString());
-			bIsReplaced = true;
+			if (SkMActor->GetSkeletalMeshComponent())
+			{
+				SkMActor->GetSkeletalMeshComponent()->EmptyOverrideMaterials();
+				SkMActor->GetSkeletalMeshComponent()->SetSkeletalMesh(SourceSkeletalMesh);
+				SkMActor->SetActorLabel(DraggedAsset.AssetName.ToString());
+				bIsReplaced = true;
+			}
 		}
 	}
 	else if (DragAssetType == EDragAssetType::Material)
 	{
-		if (GetSpawnedActor())
+		UMaterialInterface* Material = Cast<UMaterialInterface>(NewObject);
+		if (const AStaticMeshActor* SMActor = Cast<AStaticMeshActor>(SpawnedActor))
 		{
-			UMaterialInterface* Material = Cast<UMaterialInterface>(NewObject);
-			if (const AStaticMeshActor* SMActor = Cast<AStaticMeshActor>(GetSpawnedActor()))
+			if (SMActor->GetStaticMeshComponent())
 			{
 				SMActor->GetStaticMeshComponent()->SetMaterial(0, Material);
 				bIsReplaced = true;
 			}
-			else if (const ASkeletalMeshActor* SkMActor = Cast<ASkeletalMeshActor>(GetSpawnedActor()))
+		}
+		else if (const ASkeletalMeshActor* SkMActor = Cast<ASkeletalMeshActor>(SpawnedActor))
+		{
+			if (SkMActor->GetSkeletalMeshComponent())
 			{
 				SkMActor->GetSkeletalMeshComponent()->SetMaterial(0, Material);
 				bIsReplaced = true;
@@ -197,7 +235,7 @@ void FDragImportOperation::ReplaceSpawnedActor() const
 	{
 		if (UMaterialInterface* Material = Cast<UMaterialInterface>(NewObject))
 		{
-			if (ADecalActor* DecalActor = Cast<ADecalActor>(GetSpawnedActor()))
+			if (ADecalActor* DecalActor = Cast<ADecalActor>(SpawnedActor))
 			{
 				DecalActor->SetActorLabel(DraggedAsset.AssetName.ToString());
 				DecalActor->SetDecalMaterial(Material);

@@ -26,12 +26,15 @@ namespace UE::Editor::DataStorage::QueryStack
 		TEDSQUERYSTACK_API void ClearQuery();
 
 		TEDSQUERYSTACK_API virtual RevisionId GetRevision() const override;
-		TEDSQUERYSTACK_API virtual void Update() override;
+		TEDSQUERYSTACK_API virtual void VisitParents(ParentListCallback Callback) override;
 		TEDSQUERYSTACK_API virtual QueryHandle GetQuery() const override;
+
+	protected:
+		TEDSQUERYSTACK_API virtual void Update(FTimespan AllottedTime) override;
 
 	private:
 		QueryHandle QueryHandle = InvalidQueryHandle;
 		ICoreProvider& Storage;
-		RevisionId Revision = 0;
+		RevisionId Revision = UninitializedRevisionId;
 	};
 } // namespace UE::Editor::DataStorage::QueryStack

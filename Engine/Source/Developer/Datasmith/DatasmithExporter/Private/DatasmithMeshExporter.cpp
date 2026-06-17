@@ -77,7 +77,7 @@ bool FDatasmithMeshExporterImpl::DoExport(TSharedPtr<IDatasmithMeshElement>& Mes
 	}
 	else
 	{
-		UE_LOG(LogDatasmith, Warning, TEXT("Cannot export mesh %s: %s"), Mesh.GetName(), *LastError);
+		UE_LOGF(LogDatasmith, Warning, "Cannot export mesh %ls: %ls", Mesh.GetName(), *LastError);
 	}
 
 	return false;

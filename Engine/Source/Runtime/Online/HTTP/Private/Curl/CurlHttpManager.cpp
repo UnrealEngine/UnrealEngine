@@ -21,6 +21,7 @@
 #include "Misc/OutputDeviceRedirector.h"
 #include "HAL/IConsoleManager.h"
 #include "HttpModule.h"
+#include "ThirdParty/UECurl.h"
 
 #if WITH_SSL
 #include "Modules/ModuleManager.h"
@@ -37,6 +38,28 @@
 #define DISABLE_UNVERIFIED_CERTIFICATE_LOADING 0
 #endif
 
+// at least from LIBCURL_VERSION_NUM >= 0x080f00 -> 8.15
+#if !defined(LIBCURL_PLATFORM_NO_DEBUG_MODE) && defined(LIBCURL_EXTERNAL_ASSERT_HANDLER)
+extern "C"
+{
+	typedef void (*curl_assert_callback)(const char* expr, const char* file, int32 line);
+	extern curl_assert_callback curl_global_assert_handler;
+}
+
+namespace CurlPrivate
+{
+static void UECurlAssertHandler(const char* InExpr, const char* InFile, int32 InLine)
+{
+	UE_LOGF(LogHttp, Error, "CURL ASSERTION FAILED: %s at %s:%d", InExpr, InFile, InLine);
+}
+
+static void InitCurlAssertHandler()
+{
+	curl_global_assert_handler = &UECurlAssertHandler;
+}
+}
+#endif // !LIBCURL_PLATFORM_NO_DEBUG_MODE && LIBCURL_EXTERNAL_ASSERT_HANDLER
+
 CURLM* FCurlHttpManager::GMultiHandle = nullptr;
 #if !WITH_CURL_XCURL
 CURLSH* FCurlHttpManager::GShareHandle = nullptr;
@@ -44,79 +67,85 @@ CURLSH* FCurlHttpManager::GShareHandle = nullptr;
 
 FCurlHttpManager::FCurlRequestOptions FCurlHttpManager::CurlRequestOptions;
 
-TAutoConsoleVariable<bool> CVarHttpCurlReuseConnectionEnabled(
+extern TAutoConsoleVariable<int32> CVarHttpMaxConcurrentRequests;
+
+TAutoConsoleVariable<int32> CVarHttpCurlMaxTotalConnections(
+	TEXT("HTTP.Curl.MaxTotalConnections"),
+	UE_HTTP_CURL_DEFAULT_MAX_TOTAL_CONNECTIONS,
+	TEXT("The max number of total http connections"),
+	ECVF_SaveForNextBoot
+);
+
+TAutoConsoleVariable<int32> CVarHttpCurlMaxIdleConnections(
+	TEXT("HTTP.Curl.MaxIdleConnections"),
+	UE_HTTP_CURL_DEFAULT_MAX_IDLE_CONNECTIONS,
+	TEXT("The max number of idle http connections"),
+	ECVF_SaveForNextBoot
+);
+
+TAutoConsoleVariable<bool> CVarHttpReuseConnectionEnabled(
 	TEXT("http.CurlReuseConnectionEnabled"),
 	UE_HTTP_CURL_REUSE_CONNECTION_ENABLED_BY_DEFAULT,
 	TEXT("Whether to reuse connection by default"),
 	ECVF_SaveForNextBoot
 );
 
-// set functions that will init the memory
-namespace LibCryptoMemHooks
+// Seeded once during InitCurl() from the [HTTP] HttpMaxConnectionsPerServer config value if > 0.
+TAutoConsoleVariable<int32> CVarHttpCurlMaxHostConnections(
+	TEXT("HTTP.Curl.MaxHostConnections"),
+	0,
+	TEXT("The max number of connections per host (CURLMOPT_MAX_HOST_CONNECTIONS). 0 means unlimited. Can be changed at runtime."),
+	ECVF_Default
+);
+
+namespace UE::Curl
 {
-	void* (*ChainedMalloc)(size_t Size, const char* File, int Line) = nullptr;
-	void* (*ChainedRealloc)(void* Ptr, const size_t Size, const char* File, int Line) = nullptr;
-	void (*ChainedFree)(void* Ptr, const char* File, int Line) = nullptr;
-	bool bMemoryHooksSet = false;
 
-	/** This malloc will init the memory, keeping valgrind happy */
-	void* MallocWithInit(size_t Size, const char* File, int Line)
+static FCurlInitializeData InitializeData;
+
+/** Set the max number of connections per host at runtime. Must be called from the HTTP thread. */
+static void SetMaxHostConnections(int32 InMaxHostConnections)
+{
+	if (!FCurlHttpManager::IsInit())
 	{
-		void* Result = FMemory::Malloc(Size);
-		if (LIKELY(Result))
-		{
-			FMemory::Memzero(Result, Size);
-		}
-
-		return Result;
+		UE_LOGF(LogHttp, Warning, "SetMaxHostConnections: curl not initialized, cannot change limit");
+		return;
 	}
 
-	/** This realloc will init the memory, keeping valgrind happy */
-	void* ReallocWithInit(void* Ptr, const size_t Size, const char* File, int Line)
-	{
-		size_t CurrentUsableSize = FMemory::GetAllocSize(Ptr);
-		void* Result = FMemory::Realloc(Ptr, Size);
-		if (LIKELY(Result) && CurrentUsableSize < Size)
-		{
-			FMemory::Memzero(reinterpret_cast<uint8 *>(Result) + CurrentUsableSize, Size - CurrentUsableSize);
-		}
+	// Normalize negative values to 0 (unlimited)
+	const int32 EffectiveMaxHostConnections = FMath::Max(InMaxHostConnections, 0);
 
-		return Result;
+	const CURLMcode SetOptResult = curl_multi_setopt(FCurlHttpManager::GMultiHandle, CURLMOPT_MAX_HOST_CONNECTIONS, static_cast<long>(EffectiveMaxHostConnections));
+	if (SetOptResult != CURLM_OK)
+	{
+		FUTF8ToTCHAR Converter(curl_multi_strerror(SetOptResult));
+		UE_LOGF(LogHttp, Warning, "SetMaxHostConnections: Failed to set to %d, error %d ('%ls')", EffectiveMaxHostConnections, (int32)SetOptResult, Converter.Get());
+		return;
 	}
 
-	/** This realloc will init the memory, keeping valgrind happy */
-	void Free(void* Ptr, const char* File, int Line)
+	UE_LOGF(LogHttp, Log, "SetMaxHostConnections: Changed from %d to %d", FCurlHttpManager::CurlRequestOptions.MaxHostConnections, EffectiveMaxHostConnections);
+	FCurlHttpManager::CurlRequestOptions.MaxHostConnections = EffectiveMaxHostConnections;
+}
+
+/** Set the max idle connections (CURLMOPT_MAXCONNECTS) based on reuse enabled CVar. Must be called from the HTTP thread. */
+static void SetMaxConnects()
+{
+	if (!FCurlHttpManager::IsInit())
 	{
-		return FMemory::Free(Ptr);
+		return;
 	}
 
-	void SetMemoryHooks()
+	const bool bReuseEnabled = CVarHttpReuseConnectionEnabled.GetValueOnAnyThread();
+	const long MaxConnects = static_cast<long>(bReuseEnabled ? CVarHttpCurlMaxIdleConnections.GetValueOnAnyThread() : 0);
+
+	const CURLMcode SetOptResult = curl_multi_setopt(FCurlHttpManager::GMultiHandle, CURLMOPT_MAXCONNECTS, MaxConnects);
+	if (SetOptResult != CURLM_OK)
 	{
-		// do not set this in Shipping until we prove that the change in OpenSSL behavior is safe
-#if PLATFORM_UNIX && !UE_BUILD_SHIPPING && WITH_SSL
-		CRYPTO_get_mem_functions(&ChainedMalloc, &ChainedRealloc, &ChainedFree);
-		CRYPTO_set_mem_functions(MallocWithInit, ReallocWithInit, Free);
-#endif // PLATFORM_UNIX && !UE_BUILD_SHIPPING && WITH_SSL
-
-		bMemoryHooksSet = true;
+		FUTF8ToTCHAR Converter(curl_multi_strerror(SetOptResult));
+		UE_LOGF(LogHttp, Warning, "SetMaxConnects: Failed to set to %ld, error %d ('%ls')", MaxConnects, (int32)SetOptResult, Converter.Get());
 	}
+}
 
-	void UnsetMemoryHooks()
-	{
-		// remove our overrides
-		if (LibCryptoMemHooks::bMemoryHooksSet)
-		{
-			// do not set this in Shipping until we prove that the change in OpenSSL behavior is safe
-#if PLATFORM_UNIX && !UE_BUILD_SHIPPING && WITH_SSL
-			CRYPTO_set_mem_functions(LibCryptoMemHooks::ChainedMalloc, LibCryptoMemHooks::ChainedRealloc, LibCryptoMemHooks::ChainedFree);
-#endif // PLATFORM_UNIX && !UE_BUILD_SHIPPING && WITH_SSL
-
-			bMemoryHooksSet = false;
-			ChainedMalloc = nullptr;
-			ChainedRealloc = nullptr;
-			ChainedFree = nullptr;
-		}
-	}
 }
 
 bool FCurlHttpManager::IsInit()
@@ -128,55 +157,49 @@ void FCurlHttpManager::InitCurl()
 {
 	if (IsInit())
 	{
-		UE_LOG(LogInit, Warning, TEXT("Already initialized multi handle"));
+		UE_LOGF(LogInit, Warning, "Already initialized multi handle");
 		return;
 	}
 
-	int32 CurlInitFlags = CURL_GLOBAL_ALL;
+#if !defined(LIBCURL_PLATFORM_NO_DEBUG_MODE) && defined(LIBCURL_EXTERNAL_ASSERT_HANDLER)
+	CurlPrivate::InitCurlAssertHandler();
+#endif // !LIBCURL_PLATFORM_NO_DEBUG_MODE && LIBCURL_EXTERNAL_ASSERT_HANDLER
+
 #if WITH_SSL
 	// Make sure SSL is loaded so that we can use the shared cert pool, and to globally initialize OpenSSL if possible
 	FSslModule& SslModule = FModuleManager::LoadModuleChecked<FSslModule>("SSL");
-	if (SslModule.GetSslManager().InitializeSsl())
-	{
-		// Do not need Curl to initialize its own SSL
-		CurlInitFlags = CurlInitFlags & ~(CURL_GLOBAL_SSL);
-	}
-#endif // #if WITH_SSL
+#endif
 
-	// Override libcrypt functions to initialize memory since OpenSSL triggers multiple valgrind warnings due to this.
-	// Do this before libcurl/libopenssl/libcrypto has been inited.
-	LibCryptoMemHooks::SetMemoryHooks();
-
-	CURLcode InitResult = curl_global_init_mem(CurlInitFlags, CurlMalloc, CurlFree, CurlRealloc, CurlStrdup, CurlCalloc);
+	CURLcode InitResult = (CURLcode) UE::Curl::ConditionalInitialize(UE::Curl::InitializeData);
 	if (InitResult == 0)
 	{
 		curl_version_info_data * VersionInfo = curl_version_info(CURLVERSION_NOW);
 		if (VersionInfo)
 		{
-			UE_LOG(LogInit, Log, TEXT("Using libcurl %s"), ANSI_TO_TCHAR(VersionInfo->version));
-			UE_LOG(LogInit, Log, TEXT(" - built for %s"), ANSI_TO_TCHAR(VersionInfo->host));
+			UE_LOGF(LogInit, Log, "Using libcurl %ls", ANSI_TO_TCHAR(VersionInfo->version));
+			UE_LOGF(LogInit, Log, " - built for %ls", ANSI_TO_TCHAR(VersionInfo->host));
 
 			if (VersionInfo->features & CURL_VERSION_SSL)
 			{
-				UE_LOG(LogInit, Log, TEXT(" - supports SSL with %s"), ANSI_TO_TCHAR(VersionInfo->ssl_version));
+				UE_LOGF(LogInit, Log, " - supports SSL with %ls", ANSI_TO_TCHAR(VersionInfo->ssl_version));
 			}
 			else
 			{
 				// No SSL
-				UE_LOG(LogInit, Log, TEXT(" - NO SSL SUPPORT!"));
+				UE_LOGF(LogInit, Log, " - NO SSL SUPPORT!");
 			}
 
 			if (VersionInfo->features & CURL_VERSION_LIBZ)
 			{
-				UE_LOG(LogInit, Log, TEXT(" - supports HTTP deflate (compression) using libz %s"), ANSI_TO_TCHAR(VersionInfo->libz_version));
+				UE_LOGF(LogInit, Log, " - supports HTTP deflate (compression) using libz %ls", ANSI_TO_TCHAR(VersionInfo->libz_version));
 			}
 
-			UE_LOG(LogInit, Log, TEXT(" - other features:"));
+			UE_LOGF(LogInit, Log, " - other features:");
 
 #define PrintCurlFeature(Feature)	\
 			if (VersionInfo->features & Feature) \
 			{ \
-			UE_LOG(LogInit, Log, TEXT("     %s"), TEXT(#Feature));	\
+			UE_LOGF(LogInit, Log, "     %ls", TEXT(#Feature));	\
 			}
 
 			PrintCurlFeature(CURL_VERSION_SSL);
@@ -196,32 +219,43 @@ void FCurlHttpManager::InitCurl()
 		GMultiHandle = curl_multi_init();
 		if (NULL == GMultiHandle)
 		{
-			UE_LOG(LogInit, Fatal, TEXT("Could not initialize create libcurl multi handle! HTTP transfers will not function properly."));
-		}
-
-		int32 MaxTotalConnections = 0;
-		if (GConfig->GetInt(TEXT("HTTP.Curl"), TEXT("MaxTotalConnections"), MaxTotalConnections, GEngineIni) && MaxTotalConnections > 0)
-		{
-			const CURLMcode SetOptResult = curl_multi_setopt(GMultiHandle, CURLMOPT_MAX_TOTAL_CONNECTIONS, static_cast<long>(MaxTotalConnections));
-			if (SetOptResult != CURLM_OK)
-			{
-				UE_LOG(LogInit, Warning, TEXT("Failed to set libcurl max total connections options (%d), error %d ('%s')"),
-					MaxTotalConnections, static_cast<int32>(SetOptResult), StringCast<TCHAR>(curl_multi_strerror(SetOptResult)).Get());
-			}
-		}
-
-		int32 MaxConnects = 0;
-		if (GConfig->GetInt(TEXT("HTTP.Curl"), TEXT("MaxConnects"), MaxConnects, GEngineIni) && MaxConnects >= 0)
-		{
-			const CURLMcode SetOptResult = curl_multi_setopt(GMultiHandle, CURLMOPT_MAXCONNECTS, static_cast<long>(MaxConnects));
-			if (SetOptResult != CURLM_OK)
-			{
-				UE_LOG(LogInit, Warning, TEXT("Failed to set libcurl max connects options (%d), error %d ('%s')"),
-					MaxConnects, static_cast<int32>(SetOptResult), StringCast<TCHAR>(curl_multi_strerror(SetOptResult)).Get());
-			}
+			UE_LOGF(LogInit, Fatal, "Could not initialize create libcurl multi handle! HTTP transfers will not function properly.");
 		}
 
 #if !WITH_CURL_XCURL
+		int32 MaxTotalConnections = 0;
+		// Support of customization by game settings
+		if (GConfig->GetInt(TEXT("HTTP.Curl"), TEXT("MaxTotalConnections"), MaxTotalConnections, GEngineIni) && MaxTotalConnections > 0)
+		{
+			// If CVarHttpCurlMaxTotalConnections was set by ECVF_SetByHotfix through ECVF_SaveForNextBoot, this call will be an none operation
+			CVarHttpCurlMaxTotalConnections.AsVariable()->Set(MaxTotalConnections, ECVF_SetByGameSetting);
+		}
+
+		CURLMcode SetOptResult = curl_multi_setopt(GMultiHandle, CURLMOPT_MAX_TOTAL_CONNECTIONS, static_cast<long>(CVarHttpCurlMaxTotalConnections.GetValueOnAnyThread()));
+		if (SetOptResult != CURLM_OK)
+		{
+			UE_LOGF(LogInit, Warning, "Failed to set libcurl max total connections options (%d), error %d ('%ls')",
+				CVarHttpCurlMaxTotalConnections.GetValueOnAnyThread(), static_cast<int32>(SetOptResult), StringCast<TCHAR>(curl_multi_strerror(SetOptResult)).Get());
+		}
+
+		// Support of customization by game settings
+		bool bCurlReuseConnectionEnabledFromConfig = true;
+		if (GConfig->GetBool(TEXT("http"), TEXT("CurlReuseConnectionEnabled"), bCurlReuseConnectionEnabledFromConfig, GEngineIni))
+		{
+			// If CVarHttpReuseConnectionEnabled was set by ECVF_SetByHotfix through ECVF_SaveForNextBoot, this call will be a none operation
+			CVarHttpReuseConnectionEnabled.AsVariable()->Set(bCurlReuseConnectionEnabledFromConfig, ECVF_SetByGameSetting);
+		}
+
+		// Support of customization by game settings
+		int32 MaxIdleConnections = 0;
+		if (GConfig->GetInt(TEXT("HTTP.Curl"), TEXT("MaxConnects"), MaxIdleConnections, GEngineIni) && MaxIdleConnections >= 0)
+		{
+			// If CVarHttpCurlMaxIdleConnections was set by ECVF_SetByHotfix through ECVF_SaveForNextBoot, this call will be an none operation
+			CVarHttpCurlMaxIdleConnections.AsVariable()->Set(MaxIdleConnections, ECVF_SetByGameSetting);
+		}
+
+		UE::Curl::SetMaxConnects();
+
 		GShareHandle = curl_share_init();
 		if (NULL != GShareHandle)
 		{
@@ -231,13 +265,13 @@ void FCurlHttpManager::InitCurl()
 		}
 		else
 		{
-			UE_LOG(LogInit, Fatal, TEXT("Could not initialize libcurl share handle!"));
+			UE_LOGF(LogInit, Fatal, "Could not initialize libcurl share handle!");
 		}
-#endif
+#endif // !WITH_CURL_XCURL
 	}
 	else
 	{
-		UE_LOG(LogInit, Fatal, TEXT("Could not initialize libcurl (result=%d), HTTP transfers will not function properly."), (int32)InitResult);
+		UE_LOGF(LogInit, Fatal, "Could not initialize libcurl (result=%d), HTTP transfers will not function properly.", (int32)InitResult);
 	}
 
 #if WITH_SSL
@@ -269,14 +303,22 @@ void FCurlHttpManager::InitCurl()
 
 	GConfig->GetBool(TEXT("HTTP.Curl"), TEXT("bAllowSeekFunction"), CurlRequestOptions.bAllowSeekFunction, GEngineIni);
 
-	CurlRequestOptions.MaxHostConnections = FHttpModule::Get().GetHttpMaxConnectionsPerServer();
+
+	// Seed the CVar from the [HTTP] config value
+	const int32 ConfigMaxHostConnections = FHttpModule::Get().GetHttpMaxConnectionsPerServer();
+	if (ConfigMaxHostConnections > 0)
+	{
+		CVarHttpCurlMaxHostConnections.AsVariable()->Set(ConfigMaxHostConnections, ECVF_SetByGameSetting);
+	}
+	CurlRequestOptions.MaxHostConnections = FMath::Max(CVarHttpCurlMaxHostConnections.GetValueOnAnyThread(), 0);
+
 	if (CurlRequestOptions.MaxHostConnections > 0)
 	{
 		const CURLMcode SetOptResult = curl_multi_setopt(GMultiHandle, CURLMOPT_MAX_HOST_CONNECTIONS, static_cast<long>(CurlRequestOptions.MaxHostConnections));
 		if (SetOptResult != CURLM_OK)
 		{
 			FUTF8ToTCHAR Converter(curl_multi_strerror(SetOptResult));
-			UE_LOG(LogInit, Warning, TEXT("Failed to set max host connections options (%d), error %d ('%s')"),
+			UE_LOGF(LogInit, Warning, "Failed to set max host connections options (%d), error %d ('%ls')",
 				CurlRequestOptions.MaxHostConnections, (int32)SetOptResult, Converter.Get());
 			CurlRequestOptions.MaxHostConnections = 0;
 		}
@@ -285,6 +327,7 @@ void FCurlHttpManager::InitCurl()
 	{
 		CurlRequestOptions.MaxHostConnections = 0;
 	}
+
 
 	TCHAR Home[256] = TEXT("");
 	if (FParse::Value(FCommandLine::Get(), TEXT("MULTIHOMEHTTP="), Home, UE_ARRAY_COUNT(Home)))
@@ -298,40 +341,74 @@ void FCurlHttpManager::InitCurl()
 
 	// print for visibility
 	CurlRequestOptions.Log();
+
+	// Bridge game-thread CVar changes to the HTTP thread. When game code calls Set() on this CVar,
+	// the delegate captures the new value and dispatches it via AddHttpThreadTask so that
+	// curl_multi_setopt is called on the correct thread.
+	CVarHttpCurlMaxHostConnections.AsVariable()->SetOnChangedCallback(
+		FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* Variable)
+		{
+			const int32 NewValue = Variable->GetInt();
+			FHttpModule::Get().GetHttpManager().AddHttpThreadTask([NewValue]()
+			{
+				UE::Curl::SetMaxHostConnections(NewValue);
+			});
+		})
+	);
+
+	CVarHttpReuseConnectionEnabled.AsVariable()->SetOnChangedCallback(
+		FConsoleVariableDelegate::CreateLambda([](IConsoleVariable*)
+		{
+			FHttpModule::Get().GetHttpManager().AddHttpThreadTask([]()
+			{
+				UE::Curl::SetMaxConnects();
+			});
+		})
+	);
+
+	CVarHttpCurlMaxIdleConnections.AsVariable()->SetOnChangedCallback(
+		FConsoleVariableDelegate::CreateLambda([](IConsoleVariable*)
+		{
+			FHttpModule::Get().GetHttpManager().AddHttpThreadTask([]()
+			{
+				UE::Curl::SetMaxConnects();
+			});
+		})
+	);
 }
 
 void FCurlHttpManager::FCurlRequestOptions::Log()
 {
-	UE_LOG(LogInit, Log, TEXT(" CurlRequestOptions (configurable via config and command line):"));
-		UE_LOG(LogInit, Log, TEXT(" - bVerifyPeer = %s  - Libcurl will %sverify peer certificate"),
+	UE_LOGF(LogInit, Log, " CurlRequestOptions (configurable via config and command line):");
+		UE_LOGF(LogInit, Log, " - bVerifyPeer = %ls  - Libcurl will %lsverify peer certificate",
 		bVerifyPeer ? TEXT("true") : TEXT("false"),
 		bVerifyPeer ? TEXT("") : TEXT("NOT ")
 		);
 
 	const FString& ProxyAddress = FHttpModule::Get().GetProxyAddress();
 	const bool bUseHttpProxy = !ProxyAddress.IsEmpty();
-	UE_LOG(LogInit, Log, TEXT(" - bUseHttpProxy = %s  - Libcurl will %suse HTTP proxy"),
+	UE_LOGF(LogInit, Log, " - bUseHttpProxy = %ls  - Libcurl will %lsuse HTTP proxy",
 		bUseHttpProxy ? TEXT("true") : TEXT("false"),
 		bUseHttpProxy ? TEXT("") : TEXT("NOT ")
 		);	
 	if (bUseHttpProxy)
 	{
-		UE_LOG(LogInit, Log, TEXT(" - HttpProxyAddress = '%s'"), *ProxyAddress);
+		UE_LOGF(LogInit, Log, " - HttpProxyAddress = '%ls'", *ProxyAddress);
 	}
 
-	UE_LOG(LogInit, Log, TEXT(" - CVarHttpCurlReuseConnectionEnabled = %s  - Libcurl will %sreuse connections"),
-		CVarHttpCurlReuseConnectionEnabled.GetValueOnAnyThread() ? TEXT("true") : TEXT("false"),
-		CVarHttpCurlReuseConnectionEnabled.GetValueOnAnyThread() ? TEXT("") : TEXT("NOT ")
+	UE_LOGF(LogInit, Log, " - CVarHttpReuseConnectionEnabled = %ls  - Libcurl will %lsreuse connections",
+		CVarHttpReuseConnectionEnabled.GetValueOnAnyThread() ? TEXT("true") : TEXT("false"),
+		CVarHttpReuseConnectionEnabled.GetValueOnAnyThread() ? TEXT("") : TEXT("NOT ")
 		);
 
-	UE_LOG(LogInit, Log, TEXT(" - MaxHostConnections = %d  - Libcurl will %slimit the number of connections to a host"),
+	UE_LOGF(LogInit, Log, " - MaxHostConnections = %d  - Libcurl will %lslimit the number of connections to a host",
 		MaxHostConnections,
 		(MaxHostConnections == 0) ? TEXT("NOT ") : TEXT("")
 		);
 
-	UE_LOG(LogInit, Log, TEXT(" - LocalHostAddr = %s"), LocalHostAddr.IsEmpty() ? TEXT("Default") : *LocalHostAddr);
+	UE_LOGF(LogInit, Log, " - LocalHostAddr = %ls", LocalHostAddr.IsEmpty() ? TEXT("Default") : *LocalHostAddr);
 
-	UE_LOG(LogInit, Log, TEXT(" - BufferSize = %d"), CurlRequestOptions.BufferSize);
+	UE_LOGF(LogInit, Log, " - BufferSize = %d", CurlRequestOptions.BufferSize);
 }
 
 
@@ -341,29 +418,23 @@ void FCurlHttpManager::ShutdownCurl()
 	if (GShareHandle != nullptr)
 	{
 		CURLSHcode ShareCleanupCode = curl_share_cleanup(GShareHandle);
-		UE_CLOG(ShareCleanupCode != CURLSHE_OK, LogHttp, Warning, TEXT("curl_share_cleanup failed. ReturnValue=[%d]"), static_cast<int32>(ShareCleanupCode));
+		UE_CLOGF(ShareCleanupCode != CURLSHE_OK, LogHttp, Warning, "curl_share_cleanup failed. ReturnValue=[%d]", static_cast<int32>(ShareCleanupCode));
 		GShareHandle = nullptr;
 	}
 #endif
 
+	CVarHttpCurlMaxHostConnections.AsVariable()->SetOnChangedCallback(FConsoleVariableDelegate());
+	CVarHttpReuseConnectionEnabled.AsVariable()->SetOnChangedCallback(FConsoleVariableDelegate());
+	CVarHttpCurlMaxIdleConnections.AsVariable()->SetOnChangedCallback(FConsoleVariableDelegate());
+
 	if (GMultiHandle != nullptr)
 	{
 		CURLMcode MutliCleanupCode = curl_multi_cleanup(GMultiHandle);
-		UE_CLOG(MutliCleanupCode != CURLM_OK, LogHttp, Warning, TEXT("curl_multi_cleanup failed. ReturnValue=[%d]"), static_cast<int32>(MutliCleanupCode));
+		UE_CLOGF(MutliCleanupCode != CURLM_OK, LogHttp, Warning, "curl_multi_cleanup failed. ReturnValue=[%d]", static_cast<int32>(MutliCleanupCode));
 		GMultiHandle = nullptr;
 	}
 
-	FPlatformHttp::ShutdownPlatformCustomSsl();
-
-	curl_global_cleanup();
-
-	LibCryptoMemHooks::UnsetMemoryHooks();
-
-#if WITH_SSL
-	// Shutdown OpenSSL
-	FSslModule& SslModule = FModuleManager::LoadModuleChecked<FSslModule>("SSL");
-	SslModule.GetSslManager().ShutdownSsl();
-#endif // #if WITH_SSL
+	UE::Curl::ConditionalShutdown(UE::Curl::InitializeData);
 }
 
 void FCurlHttpManager::OnBeforeFork()
@@ -410,7 +481,7 @@ void FCurlHttpManager::UpdateConfigs()
 		{
 			if (CurlRequestOptions.bAcceptCompressedContent != bAcceptCompressedContent)
 			{
-				UE_LOG(LogHttp, Log, TEXT("AcceptCompressedContent changed from %s to %s"), *LexToString(CurlRequestOptions.bAcceptCompressedContent), *LexToString(bAcceptCompressedContent));
+				UE_LOGF(LogHttp, Log, "AcceptCompressedContent changed from %ls to %ls", *LexToString(CurlRequestOptions.bAcceptCompressedContent), *LexToString(bAcceptCompressedContent));
 				CurlRequestOptions.bAcceptCompressedContent = bAcceptCompressedContent;
 			}
 		}
@@ -422,7 +493,7 @@ void FCurlHttpManager::UpdateConfigs()
 		{
 			if (CurlRequestOptions.BufferSize != ConfigBufferSize)
 			{
-				UE_LOG(LogHttp, Log, TEXT("BufferSize changed from %d to %d"), CurlRequestOptions.BufferSize, ConfigBufferSize);
+				UE_LOGF(LogHttp, Log, "BufferSize changed from %d to %d", CurlRequestOptions.BufferSize, ConfigBufferSize);
 				CurlRequestOptions.BufferSize = ConfigBufferSize;
 			}
 		}
@@ -434,7 +505,7 @@ void FCurlHttpManager::UpdateConfigs()
 		{
 			if (CurlRequestOptions.bAllowSeekFunction != bConfigAllowSeekFunction)
 			{
-				UE_LOG(LogHttp, Log, TEXT("bAllowSeekFunction changed from %s to %s"), *LexToString(CurlRequestOptions.bAllowSeekFunction), *LexToString(bConfigAllowSeekFunction));
+				UE_LOGF(LogHttp, Log, "bAllowSeekFunction changed from %ls to %ls", *LexToString(CurlRequestOptions.bAllowSeekFunction), *LexToString(bConfigAllowSeekFunction));
 				CurlRequestOptions.bAllowSeekFunction = bConfigAllowSeekFunction;
 			}
 		}
@@ -446,20 +517,20 @@ FHttpThreadBase* FCurlHttpManager::CreateHttpThread()
 	if (bUseEventLoop)
 	{
 #if WITH_CURL_MULTIPOLL
-		UE_LOG(LogInit, Log, TEXT("CreateHttpThread using FCurlMultiPollEventLoopHttpThread"));
+		UE_LOGF(LogInit, Log, "CreateHttpThread using FCurlMultiPollEventLoopHttpThread");
 		return new FCurlMultiPollEventLoopHttpThread();
 
 #elif WITH_CURL_MULTISOCKET
-		UE_LOG(LogInit, Log, TEXT("CreateHttpThread using FCurlSocketEventLoopHttpThread"));
+		UE_LOGF(LogInit, Log, "CreateHttpThread using FCurlSocketEventLoopHttpThread");
 		return new FCurlSocketEventLoopHttpThread();
 
 #elif WITH_CURL_MULTIWAIT
-		UE_LOG(LogInit, Log, TEXT("CreateHttpThread using FCurlMultiWaitEventLoopHttpThread"));
+		UE_LOGF(LogInit, Log, "CreateHttpThread using FCurlMultiWaitEventLoopHttpThread");
 		return new FCurlMultiWaitEventLoopHttpThread();
 #endif
 	}
 
-	UE_LOG(LogInit, Log, TEXT("CreateHttpThread using FCurlHttpThread"));
+	UE_LOGF(LogInit, Log, "CreateHttpThread using FCurlHttpThread");
 	return new FCurlHttpThread();
 }
 

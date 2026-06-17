@@ -5,6 +5,7 @@
  =============================================================================*/
 
 #include "MetalRHIPrivate.h"
+#include "Apple/ScopeAutoreleasePool.h"
 #include "MetalDynamicRHI.h"
 #include "MetalProfiler.h" // for STAT_MetalTexturePageOffTime
 #include "MetalCommandBuffer.h"
@@ -388,23 +389,6 @@ FMetalTextureCreateDesc::FMetalTextureCreateDesc(FMetalDevice& Device, FRHITextu
 	}
 	Desc->setMipmapLevelCount(InDesc.NumMips);
 
-	if(IsMetalBindlessEnabled())
-	{
-		// All Texture2D and TextureCube texture types need to be converted to Array Types to match the generated AIR
-		if (!InDesc.IsTextureArray())
-		{
-			if (InDesc.IsTexture2D())
-			{
-				Desc->setTextureType(MTL::TextureType2DArray);
-				Desc->setArrayLength(1);
-			}
-			else if (InDesc.IsTextureCube())
-			{
-				Desc->setTextureType(MTL::TextureTypeCubeArray);
-			}
-		}
-	}
-
 	{
 		Desc->setUsage(ConvertDescToUsage(InDesc));
 		
@@ -723,11 +707,11 @@ FMetalSurface::FMetalSurface(FMetalDevice& MetalDevice, FMetalTextureCreateDesc 
 		//we always require an MSAAResolveTexture if MSAATexture is active.
 		check(!MSAATexture || MSAAResolveTexture || bDepthButNoResolveSupported);
 			
-        UE_LOG(LogMetal, Verbose, TEXT("Creating MSAA %d x %d %s surface"), CreateDesc.Extent.X, CreateDesc.Extent.Y, EnumHasAnyFlags(CreateDesc.Flags, TexCreate_RenderTargetable) ? TEXT("Color") : TEXT("Depth"));
+        UE_LOGF(LogMetal, Verbose, "Creating MSAA %d x %d %ls surface", CreateDesc.Extent.X, CreateDesc.Extent.Y, EnumHasAnyFlags(CreateDesc.Flags, TexCreate_RenderTargetable) ? TEXT("Color") : TEXT("Depth"));
         
 		if (MSAATexture.get() == nullptr)
 		{
-            UE_LOG(LogMetal, Fatal, TEXT("Failed to create MSAA texture"));
+            UE_LOGF(LogMetal, Fatal, "Failed to create MSAA texture");
 		}
 
 #if RHI_USE_RESOURCE_DEBUG_NAME
@@ -777,13 +761,7 @@ FMetalExternalSurface::FMetalExternalSurface(FMetalDevice& MetalDevice, MTLTextu
 		FMetalBindlessDescriptorManager* BindlessDescriptorManager = Device.GetBindlessDescriptorManager();
 		check(BindlessDescriptorManager);
 
-		check(InTexture->textureType() == MTL::TextureType2D);
-		
-		// Only a single slice as we expect Texture2D only
-		NS::Range Slices(0, 1);
-		Texture = NS::TransferPtr(InTexture->newTextureView(InTexture->pixelFormat(), MTL::TextureType2DArray, NS::Range(0, InTexture->mipmapLevelCount()), Slices));
-		
-		BindlessHandle = BindlessDescriptorManager->AllocateDescriptor(ERHIDescriptorType::TextureSRV, Texture.get());
+		BindlessHandle = BindlessDescriptorManager->AllocateDescriptor(ERHIDescriptorType::TextureSRV, InTexture.get());
 	}
 #endif
 }
@@ -1037,10 +1015,6 @@ void FMetalSurface::UpdateSurfaceAndDestroySourceBuffer(FMetalRHICommandContext*
 	}
 	
 	FMetalDynamicRHI::Get().DeferredDelete(Source);
-	
-#if STATS
-	GMetalTexturePageOnTime += (FPlatformTime::Cycles64() - Start);
-#endif
 }
 
 FRHILockTextureResult FMetalSurface::Lock(const FRHILockTextureArgs& Arguments, bool bSingleLayer)
@@ -1278,7 +1252,8 @@ uint32 FMetalSurface::GetMemorySize()
 	uint32 TotalSize = 0;
 	for (uint32 MipIndex = 0; MipIndex < Texture->mipmapLevelCount(); MipIndex++)
 	{
-		TotalSize += GetMipSize(MipIndex, NULL, false);
+		uint32 NumFaces = (GetDesc().IsTextureCube() ? 6 : 1);
+		TotalSize += GetMipSize(MipIndex, NULL, false) * GetDesc().ArraySize * NumFaces;
 	}
 	
 	return TotalSize;
@@ -1297,7 +1272,7 @@ MTLTexturePtr FMetalSurface::GetDrawableTexture()
 	if (!Texture && EnumHasAnyFlags(GetDesc().Flags, TexCreate_Presentable))
 	{
 		check(Viewport);
-		Texture = NS::RetainPtr(Viewport->GetDrawableTexture(EMetalViewportAccessRHI));
+		Texture = NS::RetainPtr(Viewport->GetDrawableTexture(EMetalViewportAccessRHI, this));
 
 #if PLATFORM_SUPPORTS_BINDLESS_RENDERING
 		if(IsMetalBindlessEnabled())
@@ -1560,79 +1535,8 @@ FRHITextureInitializer FMetalDynamicRHI::RHICreateTextureInitializer(FRHICommand
 
 FTextureRHIRef FMetalDynamicRHI::RHIAsyncCreateTexture2D(uint32 SizeX, uint32 SizeY, uint8 Format, uint32 NumMips, ETextureCreateFlags Flags, ERHIAccess InResourceState, void** InitialMipData, uint32 NumInitialMips, const TCHAR* DebugName, FGraphEventRef& OutCompletionEvent)
 {
-	UE_LOG(LogMetal, Fatal, TEXT("RHIAsyncCreateTexture2D is not supported"));
+	UE_LOGF(LogMetal, Fatal, "RHIAsyncCreateTexture2D is not supported");
 	return FTextureRHIRef();
-}
-
-FTextureRHIRef FMetalDynamicRHI::AsyncReallocateTexture2D_RenderThread(class FRHICommandListImmediate& RHICmdList, FRHITexture* Texture2D, int32 NewMipCount, int32 NewSizeX, int32 NewSizeY, FThreadSafeCounter* RequestStatus)
-{
-	return this->RHIAsyncReallocateTexture2D(Texture2D, NewMipCount, NewSizeX, NewSizeY, RequestStatus);
-}
-
-FTextureRHIRef FMetalDynamicRHI::RHIAsyncReallocateTexture2D(FRHITexture* OldTextureRHI, int32 NewMipCount, int32 NewSizeX, int32 NewSizeY, FThreadSafeCounter* RequestStatus)
-{
-    MTL_SCOPED_AUTORELEASE_POOL;
-
-	FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
-
-    FMetalSurface* OldTexture = ResourceCast(OldTextureRHI);
-
-    FRHITextureDesc Desc = OldTexture->GetDesc();
-    Desc.Extent = FIntPoint(NewSizeX, NewSizeY);
-    Desc.NumMips = NewMipCount;
-
-    FRHITextureCreateDesc CreateDesc(
-        Desc,
-        RHIGetDefaultResourceState(Desc.Flags, false),
-        TEXT("RHIAsyncReallocateTexture2D")
-    );
-	CreateDesc.SetOwnerName(OldTexture->GetOwnerName());
-
-	LLM_SCOPE_DYNAMIC_STAT_OBJECTPATH_FNAME(CreateDesc.OwnerName, ELLMTagSet::Assets);
-	LLM_SCOPE_DYNAMIC_STAT_OBJECTPATH_FNAME(CreateDesc.GetTraceClassName(), ELLMTagSet::AssetClasses);
-	UE_TRACE_METADATA_SCOPE_ASSET_FNAME(CreateDesc.DebugName, CreateDesc.GetTraceClassName(), CreateDesc.OwnerName);
-
-	FMetalSurface* NewTexture = new FMetalSurface(*Device, FMetalTextureCreateDesc(*Device, CreateDesc));
-	NewTexture->Initialize(RHICmdList);
-
-    // Copy shared mips
-    RHICmdList.EnqueueLambda([this, OldTexture, NewSizeX, NewSizeY, NewTexture, RequestStatus](FRHICommandListImmediate& RHICmdList)
-    {
-        // figure out what mips to schedule
-        const uint32 NumSharedMips = FMath::Min(OldTexture->GetNumMips(), NewTexture->GetNumMips());
-        const uint32 SourceMipOffset = OldTexture->GetNumMips() - NumSharedMips;
-        const uint32 DestMipOffset = NewTexture->GetNumMips() - NumSharedMips;
-
-        const uint32 BlockSizeX = GPixelFormats[OldTexture->GetFormat()].BlockSizeX;
-        const uint32 BlockSizeY = GPixelFormats[OldTexture->GetFormat()].BlockSizeY;
-
-        // only handling straight 2D textures here
-        uint32 SliceIndex = 0;
-        MTL::Origin Origin(0, 0, 0);
-
-        MTLTexturePtr Tex = OldTexture->Texture;
-
-        // DXT/BC formats on Mac actually do have mip-tails that are smaller than the block size, they end up being uncompressed.
-        bool const bPixelFormatASTC = IsPixelFormatASTCCompressed(OldTexture->GetFormat());
-
-        for (uint32 MipIndex = 0; MipIndex < NumSharedMips; ++MipIndex)
-        {
-            const uint32 UnalignedMipSizeX = FMath::Max<uint32>(1, NewSizeX >> (MipIndex + DestMipOffset));
-            const uint32 UnalignedMipSizeY = FMath::Max<uint32>(1, NewSizeY >> (MipIndex + DestMipOffset));
-            const uint32 MipSizeX = FMath::Max<uint32>(1, NewSizeX >> (MipIndex + DestMipOffset));
-            const uint32 MipSizeY = FMath::Max<uint32>(1, NewSizeY >> (MipIndex + DestMipOffset));
-
-            ImmediateContext.CopyFromTextureToTexture(OldTexture->Texture.get(), SliceIndex, MipIndex + SourceMipOffset, Origin, MTL::Size(MipSizeX, MipSizeY, 1), NewTexture->Texture.get(), SliceIndex, MipIndex + DestMipOffset, Origin);
-        }
-
-        // Like D3D mark this as complete immediately.
-        RequestStatus->Decrement();
-
-        FMetalSurface* Source = GetMetalSurfaceFromRHITexture(OldTexture);
-        Source->MakeAliasable();
-    });
-    
-    return NewTexture;
 }
 
 FRHILockTextureResult FMetalDynamicRHI::RHILockTexture(FRHICommandListImmediate& RHICmdList, const FRHILockTextureArgs& Arguments)
@@ -2082,7 +1986,7 @@ void FMetalRHICommandContext::RHICopyTexture(FRHITexture* SourceTextureRHI, FRHI
     }
     else
     {
-        UE_LOG(LogMetal, Error, TEXT("RHICopyTexture Source (UnrealEngine %d: MTL %d) <-> Destination (UnrealEngine %d: MTL %d) texture format mismatch"), (uint32)SourceTextureRHI->GetFormat(), (uint32)MetalSrcTexture->Texture->pixelFormat(), (uint32)DestTextureRHI->GetFormat(), (uint32)MetalDestTexture->Texture->pixelFormat());
+        UE_LOGF(LogMetal, Error, "RHICopyTexture Source (UnrealEngine %d: MTL %d) <-> Destination (UnrealEngine %d: MTL %d) texture format mismatch", (uint32)SourceTextureRHI->GetFormat(), (uint32)MetalSrcTexture->Texture->pixelFormat(), (uint32)DestTextureRHI->GetFormat(), (uint32)MetalDestTexture->Texture->pixelFormat());
     }
 }
 

@@ -4,7 +4,6 @@
 
 #include "PixelStreaming2Style.h"
 #include "PixelStreaming2Toolbar.h"
-#include "AssetTypeActions_VideoProducer.h"
 #include "Engine/GameViewportClient.h"
 #include "UtilsCore.h"
 #include "Editor/EditorPerformanceSettings.h"
@@ -72,8 +71,6 @@ namespace UE::EditorPixelStreaming2
 			return;
 		}
 
-		IAssetTools& AssetTools = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools").Get();
-		AssetTools.RegisterAssetTypeActions(MakeShared<FAssetTypeActions_VideoProducer>());
 
 		// Initialize the editor toolbar
 		FPixelStreaming2Style::Initialize();
@@ -288,7 +285,7 @@ namespace UE::EditorPixelStreaming2
 			break;
 			default:
 			{
-				UE_LOG(LogPixelStreaming2Editor, Warning, TEXT("Specified Stream Type doesn't have an associated FPixelStreaming2VideoProducer"));
+				UE_LOGF(LogPixelStreaming2Editor, Warning, "Specified Stream Type doesn't have an associated FPixelStreaming2VideoProducer");
 			}
 				// Return here as we don't want to start streaming if we didn't set a viewport
 				return;
@@ -357,7 +354,13 @@ namespace UE::EditorPixelStreaming2
 		LaunchArgs.ReconnectionIntervalSeconds = 2.0f;
 
 		FString CertificateArgs = FString::Printf(TEXT("--CertificatePath=%s --PrivateKeyPath=%s"), *SSLCertificatePath, *SSLPrivateKeyPath);
-		LaunchArgs.ProcessArgs = FString::Printf(TEXT("--HttpPort=%d --StreamerPort=%d --ServeHttps=%s %s"), ViewerPort, StreamerPort, bServeHttps ? TEXT("true") : TEXT("false"), bServeHttps ? *CertificateArgs : TEXT(""));
+		LaunchArgs.ProcessArgs = FString::Printf(TEXT("--HttpPort=%d --StreamerPort=%d --ServeHttps=%s --EnableIPv6=true %s"), ViewerPort, StreamerPort, bServeHttps ? TEXT("true") : TEXT("false"), bServeHttps ? *CertificateArgs : TEXT(""));
+
+		FString AllowedOrigins = UPixelStreaming2PluginSettings::CVarAllowedOrigins.GetValueOnAnyThread();
+		if (!AllowedOrigins.IsEmpty())
+		{
+			LaunchArgs.ProcessArgs += FString::Printf(TEXT(" --AllowedOrigins=%s"), *AllowedOrigins);
+		}
 
 		SignallingServer->Launch(LaunchArgs);
 	}
@@ -474,7 +477,7 @@ namespace UE::EditorPixelStreaming2
 			bool UserSpecifiedHeight = FParse::Value(FCommandLine::Get(), TEXT("EditorPixelStreamingResY="), ResolutionY);
 			bSuccess = UserSpecifiedWidth || UserSpecifiedHeight;
 
-			const float AspectRatio = 16.0 / 9.0;
+			const float AspectRatio = 16.0f / 9.0f;
 			if (UserSpecifiedWidth && !UserSpecifiedHeight)
 			{
 				ResolutionY = int32(ResolutionX / AspectRatio);

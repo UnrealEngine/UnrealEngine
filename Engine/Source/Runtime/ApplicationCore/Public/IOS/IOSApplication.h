@@ -5,6 +5,18 @@
 #include "GenericPlatform/Accessibility/GenericAccessibleInterfaces.h"
 #include "GenericPlatform/GenericApplication.h"
 
+#if PLATFORM_MAC
+#include "Mac/MacSystemIncludes.h"
+#elif PLATFORM_IOS
+#include "IOS/IOSSystemIncludes.h"
+#endif
+
+// Set to 1 to enable [rotation] debug logging across IOS files
+#ifndef IOS_ROTATION_DEBUG_LOGGING
+#define IOS_ROTATION_DEBUG_LOGGING 0
+#endif
+
+class FIOSInputInterface;
 class FIOSWindow;
 class IModularFeature;
 
@@ -18,6 +30,16 @@ public:
 public:
 
 	virtual ~FIOSApplication();
+	
+	void HandlePhysicalKeyboardConnectionChanged();
+	
+	void HandlePhysicalMouseConnectionChanged();
+	
+	void HandleMouseMovement(FIntVector2 MovementDelta);
+	
+	virtual FModifierKeysState GetModifierKeys() const override;
+	
+	virtual bool IsMouseAttached() const override;
 
 	void SetMessageHandler( const TSharedRef< FGenericApplicationMessageHandler >& InMessageHandler );
 #if WITH_ACCESSIBILITY
@@ -41,6 +63,7 @@ public:
 #endif
 
 	virtual IInputInterface* GetInputInterface() override { return (IInputInterface*)InputInterface.Get(); }
+	FIOSInputInterface* GetIOSInputInterface() { return InputInterface.Get(); }
 
 	virtual bool IsGamepadAttached() const override;
 
@@ -50,7 +73,6 @@ protected:
 	virtual void InitializeWindow( const TSharedRef< FGenericWindow >& Window, const TSharedRef< FGenericWindowDefinition >& InDefinition, const TSharedPtr< FGenericWindow >& InParent, const bool bShowImmediately ) override;
 
 private:
-
 	FIOSApplication();
 #if WITH_ACCESSIBILITY
 	void OnAccessibleEventRaised(const FAccessibleEventArgs& Args);
@@ -60,7 +82,7 @@ private:
 
 private:
 
-	TSharedPtr< class FIOSInputInterface > InputInterface;
+	TSharedPtr< FIOSInputInterface > InputInterface;
 
 	/** List of input devices implemented in external modules. */
 	TArray< TSharedPtr<class IInputDevice> > ExternalInputDevices;
@@ -77,6 +99,8 @@ private:
 	
 	static FCriticalSection CriticalSection;
 	static bool bOrientationChanged;
+	
+	std::atomic<bool> bIsMouseAttached = false;
 
 #if !PLATFORM_TVOS
 	void CacheDisplayMetrics(UIInterfaceOrientation Orientation);

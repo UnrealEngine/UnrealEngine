@@ -41,6 +41,8 @@ protected:
 	FText GetResolutionLabel() const;
 
 	FText GetColorPickerLabel() const;
+
+	FLinearColor GetColorBlockColor() const;
 };
 
 } // UE::MediaViewer::Private

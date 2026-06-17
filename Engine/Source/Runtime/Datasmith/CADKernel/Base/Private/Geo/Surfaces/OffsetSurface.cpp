@@ -2,10 +2,8 @@
 
 #include "Geo/Surfaces/OffsetSurface.h"
 
-#include "Core/System.h"
 #include "Geo/GeoPoint.h"
 #include "Geo/Sampling/SurfacicSampling.h"
-#include "UI/Display.h"
 
 namespace UE::CADKernel
 {

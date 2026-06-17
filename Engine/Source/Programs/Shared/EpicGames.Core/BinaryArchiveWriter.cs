@@ -32,7 +32,7 @@ namespace EpicGames.Core
 		/// <summary>
 		/// Instance of the ReferenceComparer class which can be shared by all archive writers
 		/// </summary>
-		static readonly ReferenceComparer s_referenceComparerInstance = new ReferenceComparer();
+		static readonly ReferenceComparer s_referenceComparerInstance = new();
 
 		/// <summary>
 		/// The output stream being written to
@@ -52,7 +52,7 @@ namespace EpicGames.Core
 		/// <summary>
 		/// Map of object instance to unique id
 		/// </summary>
-		readonly Dictionary<object, int> _objectToUniqueId = new Dictionary<object, int>(s_referenceComparerInstance);
+		readonly Dictionary<object, int> _objectToUniqueId = new(s_referenceComparerInstance);
 
 		/// <summary>
 		/// Constructor
@@ -79,12 +79,8 @@ namespace EpicGames.Core
 		public void Dispose()
 		{
 			Flush();
-
-			if (_stream != null)
-			{
-				_stream.Dispose();
-				_stream = null;
-			}
+			_stream?.Dispose();
+			_stream = null;
 		}
 
 		/// <summary>
@@ -251,6 +247,15 @@ namespace EpicGames.Core
 		}
 
 		/// <summary>
+		/// Writes a LogEvent to the output
+		/// </summary>
+		/// <param name="value">Value to write</param>
+		public void WriteLogEvent(LogEvent value)
+		{
+			WriteByteArray(value.ToJsonBytes());
+		}
+
+		/// <summary>
 		/// Writes an array of bytes to the output
 		/// </summary>
 		/// <param name="data">Data to write. May be null.</param>
@@ -345,7 +350,7 @@ namespace EpicGames.Core
 				{
 					int copySize = Math.Min(size - pos, _buffer.Length - _bufferPos);
 
-					System.Buffer.BlockCopy(data, pos, _buffer, _bufferPos, copySize);
+					Buffer.BlockCopy(data, pos, _buffer, _bufferPos, copySize);
 					_bufferPos += copySize;
 					pos += copySize;
 

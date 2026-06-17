@@ -168,6 +168,8 @@ void SColorPicker::GenerateDefaultColorPickerContent( bool bAdvancedSectionExpan
 													.OnValueChanged(this, &SColorPicker::HandleColorWheelValueChanged)
 													.OnMouseCaptureBegin(this, &SColorPicker::HandleInteractiveChangeBegin)
 													.OnMouseCaptureEnd(this, &SColorPicker::HandleInteractiveChangeEnd)
+													.PreventThrottling(true)
+													.ProcessMouseMoveImmediate(bOnlyRefreshOnMouseUp || bOnlyRefreshOnOk)
 											]
 
 										+ SHorizontalBox::Slot()
@@ -200,6 +202,8 @@ void SColorPicker::GenerateDefaultColorPickerContent( bool bAdvancedSectionExpan
 													.OnValueChanged(this, &SColorPicker::HandleColorSpectrumValueChanged)
 													.OnMouseCaptureBegin(this, &SColorPicker::HandleInteractiveChangeBegin)
 													.OnMouseCaptureEnd(this, &SColorPicker::HandleInteractiveChangeEnd)
+													.PreventThrottling(true)
+													.ProcessMouseMoveImmediate(bOnlyRefreshOnMouseUp || bOnlyRefreshOnOk)
 											]
 									]
 							]
@@ -526,6 +530,8 @@ void SColorPicker::GenerateInlineColorPickerContent()
 					.OnValueChanged(this, &SColorPicker::HandleColorWheelValueChanged)
 					.OnMouseCaptureBegin(this, &SColorPicker::HandleInteractiveChangeBegin)
 					.OnMouseCaptureEnd(this, &SColorPicker::HandleInteractiveChangeEnd)
+					.PreventThrottling(true)
+					.ProcessMouseMoveImmediate(bOnlyRefreshOnMouseUp || bOnlyRefreshOnOk)
 			]
 
 		+ SHorizontalBox::Slot()
@@ -589,6 +595,15 @@ bool SColorPicker::SetNewTargetColorRGB( const FLinearColor& NewValue, bool bFor
 	return ApplyNewTargetColor(bForceUpdate);
 }
 
+
+TSharedRef<SButton> SColorPicker::CreateStandaloneEyeDropperButton(const FEyeDropperButtonArgs& InArgs)
+{
+	return SNew(SEyeDropperButton)
+		.OnValueChanged(InArgs.OnValueChanged)
+		.OnBegin(InArgs.OnBegin)
+		.OnComplete(InArgs.OnComplete)
+		.DisplayGamma(InArgs.DisplayGamma);
+}
 
 bool SColorPicker::ApplyNewTargetColor( bool bForceUpdate /*= false*/ )
 {
@@ -712,7 +727,8 @@ TSharedRef<SWidget> SColorPicker::MakeColorSlider( EColorPickerChannels Channel 
 		.Visibility(this, &SColorPicker::HandleColorPickerModeVisibility, EColorPickerModes::Wheel)
 		.OnBeginSliderMovement(const_cast<SColorPicker*>(this), &SColorPicker::HandleInteractiveChangeBegin)
 		.OnEndSliderMovement(const_cast<SColorPicker*>(this), &SColorPicker::HandleInteractiveChangeEnd)
-		.OnValueChanged(const_cast<SColorPicker*>(this), &SColorPicker::HandleColorSpinBoxValueChanged, Channel);
+		.OnValueChanged(const_cast<SColorPicker*>(this), &SColorPicker::HandleColorSpinBoxValueChanged, Channel)
+		.PreventThrottling(true);
 }
 
 
@@ -1383,16 +1399,16 @@ void SColorPicker::HandleParentWindowClosed( const TSharedRef<SWindow>& Window )
 		bIsInteractive = false;
 	}
 
-	// We always have to call the close callback
-	if (OnColorPickerWindowClosed.IsBound())
-	{
-		OnColorPickerWindowClosed.Execute(Window);
-	}
-
 	// If we weren't closed via the OK or Cancel button, we need to perform the default close action
 	if (!bClosedViaOkOrCancel && bOnlyRefreshOnOk)
 	{
 		DiscardColor();
+	}
+
+	// We always have to call the close callback
+	if (OnColorPickerWindowClosed.IsBound())
+	{
+		OnColorPickerWindowClosed.Execute(Window);
 	}
 }
 
@@ -1538,6 +1554,7 @@ bool OpenColorPicker(const FColorPickerArgs& Args)
 		if (Args.bIsModal)
 		{
 			FSlateApplication::Get().AddModalWindow(Window.ToSharedRef(), Args.ParentWidget);
+			Result = true;
 		}
 		else if (bNeedToAddWindow)
 		{
@@ -1545,17 +1562,18 @@ bool OpenColorPicker(const FColorPickerArgs& Args)
 			{
 				// Find the window of the parent widget
 				FWidgetPath WidgetPath;
-				FSlateApplication::Get().GeneratePathToWidgetChecked(Args.ParentWidget.ToSharedRef(), WidgetPath);
-				Window = FSlateApplication::Get().AddWindowAsNativeChild(Window.ToSharedRef(), WidgetPath.GetWindow());
+				if (FSlateApplication::Get().GeneratePathToWidgetUnchecked(Args.ParentWidget.ToSharedRef(), WidgetPath))
+				{
+					Window = FSlateApplication::Get().AddWindowAsNativeChild(Window.ToSharedRef(), WidgetPath.GetWindow());
+					Result = true;
+				}
 			}
 			else
 			{
 				Window = FSlateApplication::Get().AddWindow(Window.ToSharedRef());
+				Result = true;
 			}
-
 		}
-
-		Result = true;
 
 		//hold on to the window created for external use...
 		ColorPickerWindow = Window;

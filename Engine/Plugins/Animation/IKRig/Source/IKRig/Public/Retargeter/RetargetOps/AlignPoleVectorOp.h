@@ -65,7 +65,7 @@ struct FRetargetPoleVectorSettings
 	FRetargetPoleVectorSettings(FName InTargetChainName) : TargetChainName(InTargetChainName) {}
 	
 	/** The name of the target chain to align pole vectors on. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Setup", meta=(ReinitializeOnEdit))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Setup", meta=(ReinitializeOnEdit, NotOverrideable))
 	FName TargetChainName;
 
 	/** Enable pole vector alignment on this chain. */
@@ -87,6 +87,8 @@ struct FRetargetPoleVectorSettings
 	bool MaintainOffset = false;
 	
 	UE_API bool operator==(const FRetargetPoleVectorSettings& Other) const;
+	FName GetName() const { return TargetChainName; };
+	void SetName(const FName InName) { TargetChainName = InName; };
 };
 
 USTRUCT(BlueprintType, meta = (DisplayName = "Pole Vector Alignment Settings"))
@@ -98,8 +100,12 @@ struct FIKRetargetAlignPoleVectorOpSettings : public FIKRetargetOpSettingsBase
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "IK Rig Asset", meta=(ReinitializeOnEdit))
 	TObjectPtr<const UIKRigDefinition> IKRigAsset = nullptr;
 	
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Pole Vector Op Settings")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chains", meta=(TitleProperty="TargetChainName"))
 	TArray<FRetargetPoleVectorSettings> ChainsToAlign;
+
+	/** Range 0 to 1. Default 1. Blends the effect of the entire op. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Op Settings", meta = (ClampMin = "0.0", ClampMax = "1.0", UIMin = "0.0", UIMax = "1.0"))
+	double Alpha = 1.0f;
 
 	UE_API void MergePoleVectorSettings(const FRetargetPoleVectorSettings& InSettingsToMerge);
 
@@ -146,11 +152,10 @@ struct FIKRetargetAlignPoleVectorOp : public FIKRetargetOpBase
 
 #if WITH_EDITOR
 	UE_API virtual FText GetWarningMessage() const override;
-
 	UE_API virtual void ResetChainSettingsToDefault(const FName& InChainName) override;
 	UE_API virtual bool AreChainSettingsAtDefault(const FName& InChainName) override;
+	UE_API virtual uint8* GetChainSettingsMemory(const FName InChainName) override;
 #endif
-
 	UPROPERTY()
 	FIKRetargetAlignPoleVectorOpSettings Settings;
 

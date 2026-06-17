@@ -76,6 +76,7 @@ void FMediaPlateResourceCustomization::CustomizeHeader(TSharedRef<IPropertyHandl
 				[
 					SNew(SObjectPropertyEntryBox)
 					.AllowedClass(UMediaSource::StaticClass())
+					.AllowCreate(true)
 					.PropertyHandle(MediaAssetPropertyHandle)
 				]
 			]
@@ -104,6 +105,7 @@ void FMediaPlateResourceCustomization::CustomizeHeader(TSharedRef<IPropertyHandl
 				[
 					SNew(SObjectPropertyEntryBox)
 					.AllowedClass(UMediaPlaylist::StaticClass())
+					.AllowCreate(true)
 					.PropertyHandle(SourcePlaylistPropertyHandle)
 				]
 			]

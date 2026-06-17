@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MeshPaintMode.h"
+
+#include "AssetCompilingManager.h"
 #include "EditorModeManager.h"
 #include "MeshPaintModeCommands.h"
 #include "EditorViewportClient.h"
@@ -27,6 +29,9 @@
 #include "LevelEditor.h"
 #include "TexturePaintToolset.h"
 #include "ToolContextInterfaces.h"
+#include "LandscapeComponent.h"
+#include "LandscapeNaniteComponent.h"
+#include "LandscapeProxy.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MeshPaintMode)
 
@@ -179,6 +184,8 @@ void UMeshPaintMode::Enter()
 	FLevelEditorModule& LevelEditor = FModuleManager::GetModuleChecked<FLevelEditorModule>(FName(TEXT("LevelEditor")));
 	LevelEditor.OnRedrawLevelEditingViewports().AddUObject(this, &UMeshPaintMode::UpdateOnMaterialChange);
 
+	FAssetCompilingManager::Get().OnAssetPostCompileEvent().AddUObject(this, &UMeshPaintMode::UpdateOnPostCompile);
+
 	// some global cvars can affect whether painting is valid (nanite on/off etc)
 	CVarDelegateHandle = IConsoleManager::Get().RegisterConsoleVariableSink_Handle(FConsoleCommandDelegate::CreateLambda([this]{ bRecacheValidForPaint = true; }));
 }
@@ -208,6 +215,8 @@ void UMeshPaintMode::Exit()
 
 	FLevelEditorModule& LevelEditor = FModuleManager::GetModuleChecked<FLevelEditorModule>(FName(TEXT("LevelEditor")));
 	LevelEditor.OnRedrawLevelEditingViewports().RemoveAll(this);
+
+	FAssetCompilingManager::Get().OnAssetPostCompileEvent().RemoveAll(this);
 
 	IConsoleManager::Get().UnregisterConsoleVariableSink_Handle(CVarDelegateHandle);
 	CVarDelegateHandle = {};
@@ -540,6 +549,12 @@ void UMeshPaintMode::EndPaintToolIfNoLongerValid()
 void UMeshPaintMode::UpdateOnMaterialChange(bool bInvalidateHitProxies)
 {
 	// Need to recheck whether the current material supports texture paint.
+	bRecacheValidForPaint = true;
+}
+
+void UMeshPaintMode::UpdateOnPostCompile(const TArray<FAssetCompileData>& Data)
+{
+	// Can happen after add/remove nanite data.
 	bRecacheValidForPaint = true;
 }
 
@@ -908,11 +923,28 @@ TArray<ComponentClass*> UMeshPaintMode::GetSelectedComponents() const
 
 	if (Components.Num() == 0)
 	{
-		for (int32 SelectionIndex = 0; SelectionIndex < SelectionState.SelectedActors.Num(); ++SelectionIndex)
+		for (AActor* SelectedActor : SelectionState.SelectedActors)
 		{
-			AActor* SelectedActor = Cast<AActor>(SelectionState.SelectedActors[SelectionIndex]);
 			if (SelectedActor)
 			{
+				// Code inside branch is only useful and compiles when ULandscapeNaniteComponent is derived from ComponentClass.
+				if constexpr (TIsDerivedFrom<ULandscapeNaniteComponent, ComponentClass>::Value)
+				{
+					// Selected landscape actors may contain many mesh components that we are not interested in (landscape grass, spline etc).
+					// To avoid performance/selection issues we assume that we only want to paint on the Nanite Landscape Components.
+					if (SelectedActor->IsA<ALandscapeProxy>())
+					{
+						TInlineComponentArray<ULandscapeNaniteComponent*> ActorComponents;
+						SelectedActor->GetComponents(ActorComponents);
+						for (ULandscapeNaniteComponent* Component : ActorComponents)
+						{
+							Components.AddUnique(Component);
+						}
+						
+						continue;
+					}
+				}
+
 				TInlineComponentArray<ComponentClass*> ActorComponents;
 				SelectedActor->GetComponents(ActorComponents);
 				for (ComponentClass* Component : ActorComponents)
@@ -930,7 +962,6 @@ template TArray<UStaticMeshComponent*> UMeshPaintMode::GetSelectedComponents<USt
 template TArray<USkeletalMeshComponent*> UMeshPaintMode::GetSelectedComponents<USkeletalMeshComponent>() const;
 template TArray<UMeshComponent*> UMeshPaintMode::GetSelectedComponents<UMeshComponent>() const;
 template TArray<UGeometryCollectionComponent*> UMeshPaintMode::GetSelectedComponents<UGeometryCollectionComponent>() const;
-
 
 void UMeshPaintMode::UpdateCachedDataSizes()
 {
@@ -1412,6 +1443,51 @@ bool UMeshPaintMode::CanCycleMeshLODs() const
 {
 	FName PaletteName = Toolkit->GetCurrentPalette();
 	return PaletteName == UMeshPaintMode::MeshPaintMode_VertexColor || PaletteName == UMeshPaintMode::MeshPaintMode_VertexWeights;
+}
+
+bool UMeshPaintMode::GetSelectionWarning(FText& OutMessage) const
+{
+	FToolBuilderState SelectionState;
+	GetToolManager()->GetContextQueriesAPI()->GetCurrentSelectionState(SelectionState);
+
+	FString ActiveTool = GetToolManager()->GetActiveToolName(EToolSide::Mouse);
+	if (ActiveTool == VertexSelectToolName || ActiveTool == VertexColorPaintToolName || ActiveTool == VertexWeightPaintToolName)
+	{
+		for (UStaticMeshComponent* StaticMeshComponent : GetSelectedComponents<UStaticMeshComponent>())
+		{
+			if (!StaticMeshComponent->CanMeshPaintVertexColors())
+			{
+				OutMessage = LOCTEXT("LevelMeshPainter_NaniteVertexPaintWarning", "Part of the selection cannot be vertex painted because it has disabled vertex paint or because it is currently rendered with nanite.");
+				return true;
+			}
+		}
+	}
+	if (ActiveTool == TextureColorSelectToolName || ActiveTool == TextureColorPaintToolName)
+	{
+		if (CanAddMeshPaintTextures())
+		{
+			OutMessage = LOCTEXT("LevelMeshPainter_AddMeshPaintTextureWarning", "Part of the selection has no Mesh Paint Texture and cannot be painted. Use the Add button to fix.");
+			return true;
+		}
+	}
+
+	for (AActor* SelectedActor : SelectionState.SelectedActors)
+	{
+		if (SelectedActor)
+		{
+			if (SelectedActor->IsA<ALandscapeProxy>())
+			{
+				TInlineComponentArray<ULandscapeNaniteComponent*> NaniteComponents;
+				SelectedActor->GetComponents<ULandscapeNaniteComponent>(NaniteComponents);
+				if (NaniteComponents.Num() == 0)
+				{
+					OutMessage = LOCTEXT("LevelMeshPainter_NaniteLandscapeWarning", "Part of the selected landscape has no nanite mesh and cannot be painted.");
+					return true;
+				}
+			}
+		}
+	}
+	return false;
 }
 
 #undef LOCTEXT_NAMESPACE

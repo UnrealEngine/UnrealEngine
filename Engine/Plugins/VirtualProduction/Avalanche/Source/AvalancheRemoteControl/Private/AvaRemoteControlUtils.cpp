@@ -24,7 +24,7 @@ bool FAvaRemoteControlUtils::RegisterRemoteControlPreset(URemoteControlPreset* I
 	{
 		if (ResolvedPresetByName == InRemoteControlPreset)
 		{
-			UE_LOG(LogAvaRemoteControlUtils, Verbose, TEXT("Preset \"%s\" (id:%s) is already registered."),
+			UE_LOGF(LogAvaRemoteControlUtils, Verbose, "Preset \"%ls\" (id:%ls) is already registered.",
 				*InRemoteControlPreset->GetPresetName().ToString(), *InRemoteControlPreset->GetPresetId().ToString());
 			return true;	// Already registered.
 		}
@@ -38,7 +38,7 @@ bool FAvaRemoteControlUtils::RegisterRemoteControlPreset(URemoteControlPreset* I
 			// That should be detected in the first test. If this happens, should investigate.
 			if (RegisteredPresetById == InRemoteControlPreset)
 			{
-				UE_LOG(LogAvaRemoteControlUtils, Warning, TEXT("Preset \"%s\" (id:%s) is already registered. Can't register again."),
+				UE_LOGF(LogAvaRemoteControlUtils, Warning, "Preset \"%ls\" (id:%ls) is already registered. Can't register again.",
 					*InRemoteControlPreset->GetPresetName().ToString(), *InRemoteControlPreset->GetPresetId().ToString());
 				return true;	// Already registered.
 			}
@@ -59,7 +59,7 @@ bool FAvaRemoteControlUtils::RegisterRemoteControlPreset(URemoteControlPreset* I
 		}
 	}
 
-	UE_LOG(LogAvaRemoteControlUtils, Verbose, TEXT("Registering RC Preset: \"%s\" (id:%s)."),
+	UE_LOGF(LogAvaRemoteControlUtils, Verbose, "Registering RC Preset: \"%ls\" (id:%ls).",
 		*InRemoteControlPreset->GetPresetName().ToString(), *InRemoteControlPreset->GetPresetId().ToString());
 
 	if (URemoteControlComponentsSubsystem* RemoteControlComponentsSubsystem = URemoteControlComponentsSubsystem::Get())
@@ -92,14 +92,14 @@ void FAvaRemoteControlUtils::UnregisterRemoteControlPreset(URemoteControlPreset*
 	// Don't unregister if the preset has already been replaced.
 	if (ResolvedPreset && ResolvedPreset != InRemoteControlPreset)
 	{
-		UE_LOG(LogAvaRemoteControlUtils, Verbose, TEXT("Didn't unregister RC Preset: \"%s\" (id:%s), was replaced by Preset with id:%s.")
+		UE_LOGF(LogAvaRemoteControlUtils, Verbose, "Didn't unregister RC Preset: \"%ls\" (id:%ls), was replaced by Preset with id:%ls."
 			, *InRemoteControlPreset->GetPresetName().ToString()
 			, *InRemoteControlPreset->GetPresetId().ToString()
 			, ResolvedPreset ? *ResolvedPreset->GetPresetId().ToString() : TEXT("None"));
 		return;
 	}
 
-	UE_LOG(LogAvaRemoteControlUtils, Verbose, TEXT("Unregistering RC Preset: \"%s\" (id:%s).")
+	UE_LOGF(LogAvaRemoteControlUtils, Verbose, "Unregistering RC Preset: \"%ls\" (id:%ls)."
 		, *InRemoteControlPreset->GetPresetName().ToString()
 		, *InRemoteControlPreset->GetPresetId().ToString());
 

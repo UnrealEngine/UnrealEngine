@@ -3,6 +3,7 @@
 #include "AllocationsProvider.h"
 
 #include "Containers/ArrayView.h"
+#include "Containers/Utf8String.h"
 #include "Misc/PathViews.h"
 #include "ProfilingDebugging/MemoryTrace.h"
 
@@ -117,19 +118,19 @@ namespace TraceServices
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-#define INSIGHTS_LOGF(Format, ...) { UE_LOG(LogTraceServices, Log, TEXT("[MemAlloc]") Format, __VA_ARGS__); }
-//#define INSIGHTS_LOGF(Format, ...) { FPlatformMisc::LowLevelOutputDebugStringf(TEXT("[MemAlloc]") Format TEXT("\n"), __VA_ARGS__); }
+#define INSIGHTS_LOGF(Format, ...) { UE_LOGF(LogTraceServices, Log, "[MemAlloc]" Format, __VA_ARGS__); }
+//#define INSIGHTS_LOGF(Format, ...) { FPlatformMisc::LowLevelOutputDebugStringf(TEXT("[MemAlloc]") TEXT(Format) TEXT("\n"), __VA_ARGS__); }
 
 #if 0 || INSIGHTS_DEBUG_WATCH
 #define INSIGHTS_API_LOGF(ThreadId, Time, Address, Format, ...) \
-	INSIGHTS_LOGF(TEXT("[API][%3u][%f] ") Format, ThreadId, Time, __VA_ARGS__);
+	INSIGHTS_LOGF("[API][%3u][%f] " Format, ThreadId, Time, __VA_ARGS__);
 #else
 #define INSIGHTS_API_LOGF(ThreadId, Time, Address, Format, ...)
 #endif
 
 #if 0 || INSIGHTS_DEBUG_WATCH
 #define INSIGHTS_INDIRECT_API_LOGF(ApiName, ThreadId, Time, Address) \
-	INSIGHTS_LOGF(TEXT("[API] --> ") ApiName TEXT(" 0x%llX"), Address);
+	INSIGHTS_LOGF("[API] --> " ApiName " 0x%llX", Address);
 #else
 #define INSIGHTS_INDIRECT_API_LOGF(ApiName, ThreadId, Time, Address)
 #endif
@@ -200,7 +201,7 @@ void FTagTracker::AddTagSpec(TagIdType InTag, TagIdType InParentTag, const TCHAR
 		++NumErrors;
 		if (NumErrors <= MaxLogMessagesPerErrorType)
 		{
-			UE_LOG(LogTraceServices, Error, TEXT("[MemAlloc] Cannot add Tag spec ('%s') with invalid id!"), InDisplay);
+			UE_LOGF(LogTraceServices, Error, "[MemAlloc] Cannot add Tag spec ('%ls') with invalid id!", InDisplay);
 		}
 		return;
 	}
@@ -210,7 +211,7 @@ void FTagTracker::AddTagSpec(TagIdType InTag, TagIdType InParentTag, const TCHAR
 		++NumErrors;
 		if (NumErrors <= MaxLogMessagesPerErrorType)
 		{
-			UE_LOG(LogTraceServices, Error, TEXT("[MemAlloc] Tag with id %u has invalid display name (ParentTag=%u)!"), InTag, InParentTag);
+			UE_LOGF(LogTraceServices, Error, "[MemAlloc] Tag with id %u has invalid display name (ParentTag=%u)!", InTag, InParentTag);
 		}
 		InDisplay = TEXT("Unknown");
 	}
@@ -283,7 +284,7 @@ void FTagTracker::AddTagSpec(TagIdType InTag, TagIdType InParentTag, const TCHAR
 			}
 		}
 
-		UE_LOG(LogTraceServices, Verbose, TEXT("[MemAlloc] Added Tag '%s' ('%s') with id %u (ParentTag=%u)."), Entry.Display, Entry.FullPath, InTag, InParentTag);
+		UE_LOGF(LogTraceServices, Verbose, "[MemAlloc] Added Tag '%ls' ('%ls') with id %u (ParentTag=%u).", Entry.Display, Entry.FullPath, InTag, InParentTag);
 	}
 	else
 	{
@@ -299,7 +300,7 @@ void FTagTracker::AddTagSpec(TagIdType InTag, TagIdType InParentTag, const TCHAR
 			++NumWarnings;
 			if (NumWarnings <= MaxLogMessagesPerWarningType)
 			{
-				UE_LOG(LogTraceServices, Warning, TEXT("[MemAlloc] Tag with id %u (ParentTag=%u, Display='%s') was already added!"), InTag, InParentTag, InDisplay);
+				UE_LOGF(LogTraceServices, Warning, "[MemAlloc] Tag with id %u (ParentTag=%u, Display='%ls') was already added!", InTag, InParentTag, InDisplay);
 			}
 		}
 		else
@@ -307,7 +308,7 @@ void FTagTracker::AddTagSpec(TagIdType InTag, TagIdType InParentTag, const TCHAR
 			++NumErrors;
 			if (NumErrors <= MaxLogMessagesPerErrorType)
 			{
-				UE_LOG(LogTraceServices, Error, TEXT("[MemAlloc] Tag with id %u (ParentTag=%u, Display='%s') was already added (ParentTag=%u, Display='%s')!"), InTag, InParentTag, InDisplay, TagEntry->ParentTag, TagEntry->Display);
+				UE_LOGF(LogTraceServices, Error, "[MemAlloc] Tag with id %u (ParentTag=%u, Display='%ls') was already added (ParentTag=%u, Display='%ls')!", InTag, InParentTag, InDisplay, TagEntry->ParentTag, TagEntry->Display);
 			}
 		}
 	}
@@ -336,7 +337,7 @@ void FTagTracker::PushTag(uint32 InThreadId, uint8 InTracker, TagIdType InTag)
 		++NumErrors;
 		if (NumErrors <= MaxLogMessagesPerErrorType)
 		{
-			UE_LOG(LogTraceServices, Error, TEXT("[MemAlloc] Invalid Tag on Thread %u (Tracker=%u)!"), InThreadId, uint32(InTracker));
+			UE_LOGF(LogTraceServices, Error, "[MemAlloc] Invalid Tag on Thread %u (Tracker=%u)!", InThreadId, uint32(InTracker));
 		}
 	}
 	State.TagStack.Push({ InTag, ETagStackFlags::None });
@@ -358,7 +359,7 @@ void FTagTracker::PopTag(uint32 InThreadId, uint8 InTracker)
 		++NumErrors;
 		if (NumErrors <= MaxLogMessagesPerErrorType)
 		{
-			UE_LOG(LogTraceServices, Error, TEXT("[MemAlloc] Tag stack on Thread %u (Tracker=%u) is already empty!"), InThreadId, uint32(InTracker));
+			UE_LOGF(LogTraceServices, Error, "[MemAlloc] Tag stack on Thread %u (Tracker=%u) is already empty!", InThreadId, uint32(InTracker));
 		}
 	}
 }
@@ -429,7 +430,7 @@ void FTagTracker::PopTagFromPtr(uint32 InThreadId, uint8 InTracker)
 		++NumErrors;
 		if (NumErrors <= MaxLogMessagesPerErrorType)
 		{
-			UE_LOG(LogTraceServices, Error, TEXT("[MemAlloc] Tag stack on Thread %u (Tracker=%u) is already empty!"), InThreadId, uint32(InTracker));
+			UE_LOGF(LogTraceServices, Error, "[MemAlloc] Tag stack on Thread %u (Tracker=%u) is already empty!", InThreadId, uint32(InTracker));
 		}
 	}
 }
@@ -553,7 +554,7 @@ TagIdType IAllocationsProvider::FAllocation::GetTag() const
 HeapId IAllocationsProvider::FAllocation::GetRootHeap() const
 {
 	const auto* Inner = (const FAllocationItem*)this;
-	return Inner->RootHeap;
+	return Inner->Heap;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -1212,6 +1213,8 @@ FAllocationItem* FLiveAllocCollection::AddNew(uint64 Address)
 
 void FLiveAllocCollection::Add(FAllocationItem* Alloc)
 {
+	check(!Alloc->IsHeap());
+
 	++TotalAllocCount;
 	if (TotalAllocCount > MaxAllocCount)
 	{
@@ -1251,6 +1254,7 @@ FAllocationItem* FLiveAllocCollection::AddNewHeap(uint64 Address)
 {
 	FAllocationItem* NewAlloc = new FAllocationItem();
 	NewAlloc->Address = Address;
+	NewAlloc->AddHeapFlag();
 
 	AddHeap(NewAlloc);
 	return NewAlloc;
@@ -1260,6 +1264,8 @@ FAllocationItem* FLiveAllocCollection::AddNewHeap(uint64 Address)
 
 void FLiveAllocCollection::AddHeap(FAllocationItem* HeapAlloc)
 {
+	check(HeapAlloc->IsHeap());
+
 	++TotalAllocCount;
 	if (TotalAllocCount > MaxAllocCount)
 	{
@@ -1329,6 +1335,7 @@ FAllocationItem* FLiveAllocCollection::AddNewSwap(uint64 Address)
 {
 	FAllocationItem* NewAlloc = new FAllocationItem();
 	NewAlloc->Address = Address;
+	NewAlloc->AddSwapFlag();
 
 	AddSwap(NewAlloc);
 	return NewAlloc;
@@ -1338,6 +1345,8 @@ FAllocationItem* FLiveAllocCollection::AddNewSwap(uint64 Address)
 
 void FLiveAllocCollection::AddSwap(FAllocationItem* SwapAlloc)
 {
+	check(SwapAlloc->IsSwap());
+
 	++TotalAllocCount;
 	if (TotalAllocCount > MaxAllocCount)
 	{
@@ -1458,7 +1467,7 @@ void FAllocationsProvider::EditInit(double InTime, uint8 InMinAlignment, uint64 
 		return;
 	}
 
-	INSIGHTS_API_LOGF(0u, InTime, 0ull, TEXT("Init : MinAlignment=%u)"), uint32(InMinAlignment));
+	INSIGHTS_API_LOGF(0u, InTime, 0ull, "Init : MinAlignment=%u)", uint32(InMinAlignment));
 
 	InitTime = InTime;
 	PlatformPageSize = InPlatformPageSize;
@@ -1489,9 +1498,9 @@ void FAllocationsProvider::EditAlloc(uint32 ThreadId, double Time, uint32 Callst
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-FAllocationItem* FAllocationsProvider::AllocInternal(uint32 ThreadId, double Time, uint32 CallstackId, uint64 Address, uint64 Size, uint32 Alignment, HeapId RootHeapId)
+void FAllocationsProvider::AllocInternal(uint32 ThreadId, double Time, uint32 CallstackId, uint64 Address, uint64 Size, uint32 Alignment, HeapId RootHeapId)
 {
-	INSIGHTS_WATCH_API_LOGF(ThreadId, Time, Address, TEXT("Alloc 0x%llX : Size=%llu Alignment=%u RootHeap=%u CallstackId=%u"), Address, Size, Alignment, RootHeapId, CallstackId);
+	INSIGHTS_WATCH_API_LOGF(ThreadId, Time, Address, "Alloc 0x%llX : Size=%llu Alignment=%u RootHeap=%u CallstackId=%u", Address, Size, Alignment, RootHeapId, CallstackId);
 	INSIGHTS_FILTER_EVENT(ThreadId, Time, Address, RootHeapId, CallstackId);
 
 	if (Address == 0 && RootHeapId == EMemoryTraceRootHeap::SystemMemory)
@@ -1499,15 +1508,15 @@ FAllocationItem* FAllocationsProvider::AllocInternal(uint32 ThreadId, double Tim
 #if !INSIGHTS_WARNINGS_FOR_NULLPTR_ALLOCS
 		if (Size == 0)
 		{
-			return nullptr;
+			return;
 		}
 #endif // INSIGHTS_WARNINGS_FOR_NULLPTR_ALLOCS
 		++AllocWarnings;
 		if (AllocWarnings <= MaxLogMessagesPerWarningType)
 		{
-			UE_LOG(LogTraceServices, Warning, TEXT("[MemAlloc] Alloc at address 0 : Size=%llu, RootHeap=%u, Time=%f, CallstackId=%u"), Size, RootHeapId, Time, CallstackId);
+			UE_LOGF(LogTraceServices, Warning, "[MemAlloc] Alloc at address 0 : Size=%llu, RootHeap=%u, Time=%f, CallstackId=%u", Size, RootHeapId, Time, CallstackId);
 		}
-		return nullptr;
+		return;
 	}
 
 	if (!IsValidRootHeap(RootHeapId))
@@ -1515,9 +1524,9 @@ FAllocationItem* FAllocationsProvider::AllocInternal(uint32 ThreadId, double Tim
 		++AllocWarnings;
 		if (AllocWarnings <= MaxLogMessagesPerWarningType)
 		{
-			UE_LOG(LogTraceServices, Warning, TEXT("[MemAlloc] Alloc with invalid root heap id (%u)."), RootHeapId);
+			UE_LOGF(LogTraceServices, Warning, "[MemAlloc] Alloc with invalid root heap id (%u).", RootHeapId);
 		}
-		return nullptr;
+		return;
 	}
 
 	FRootHeap& RootHeap = *RootHeaps[RootHeapId];
@@ -1538,11 +1547,11 @@ FAllocationItem* FAllocationsProvider::AllocInternal(uint32 ThreadId, double Tim
 		++AllocErrors;
 		if (AllocErrors <= MaxLogMessagesPerErrorType)
 		{
-			UE_LOG(LogTraceServices, Error, TEXT("[MemAlloc] Invalid ALLOC event (Address=0x%llX, Size=%llu, Tag=%u, RootHeap=%u, Time=%f, CallstackId=%u)! The previous alloc will be freed."), Address, Size, Tag, RootHeapId, Time, CallstackId);
+			UE_LOGF(LogTraceServices, Error, "[MemAlloc] Invalid ALLOC event (Address=0x%llX, Size=%llu, Tag=%u, RootHeap=%u, Time=%f, CallstackId=%u)! The previous alloc will be freed.", Address, Size, Tag, RootHeapId, Time, CallstackId);
 		}
 
 		// Free the previous allocation.
-		INSIGHTS_WATCH_INDIRECT_API_LOGF(TEXT("Free"), ThreadId, Time, Address);
+		INSIGHTS_WATCH_INDIRECT_API_LOGF("Free", ThreadId, Time, Address);
 		constexpr uint32 FreeCallstackId = 0; // no callstack
 		FreeInternal(ThreadId, Time, FreeCallstackId, Address, RootHeapId);
 		RootHeap.SbTree->SetTimeForEvent(RootHeap.EventIndex, Time); // for the case where the next event is first event in a new SbTree column after changing the heap alloc
@@ -1552,67 +1561,63 @@ FAllocationItem* FAllocationsProvider::AllocInternal(uint32 ThreadId, double Tim
 		++AllocErrors;
 		if (AllocErrors <= MaxLogMessagesPerErrorType)
 		{
-			UE_LOG(LogTraceServices, Error, TEXT("[MemAlloc] Invalid ALLOC event (Address=0x%llX, Size=%llu, Tag=%u, RootHeap=%u, Time=%f, CallstackId=%u)!"), Address, Size, Tag, RootHeapId, Time, CallstackId);
+			UE_LOGF(LogTraceServices, Error, "[MemAlloc] Invalid ALLOC event (Address=0x%llX, Size=%llu, Tag=%u, RootHeap=%u, Time=%f, CallstackId=%u)!", Address, Size, Tag, RootHeapId, Time, CallstackId);
 		}
 
 #endif // INSIGHTS_DOUBLE_ALLOC_FREE_PREVIOUS
 	}
 #endif // INSIGHTS_VALIDATE_ALLOC_EVENTS
 
-	FAllocationItem* AllocationPtr = RootHeap.LiveAllocs->AddNew(Address);
+	FAllocationItem* Alloc = RootHeap.LiveAllocs->AddNew(Address);
+	FAllocationItem& Allocation = *Alloc;
 
+	uint32 MetadataId = MetadataProvider.InvalidMetadataId;
 	{
-		FAllocationItem& Allocation = *AllocationPtr;
-
-		uint32 MetadataId = MetadataProvider.InvalidMetadataId;
-		{
-			FProviderEditScopeLock _(MetadataProvider);
-			MetadataId = MetadataProvider.PinAndGetId(ThreadId);
+		FProviderEditScopeLock _(MetadataProvider);
+		MetadataId = MetadataProvider.PinAndGetId(ThreadId);
 #if INSIGHTS_DEBUG_METADATA
-			if (MetadataId != FMetadataProvider::InvalidMetadataId &&
-				!TagTracker.HasTagFromPtrScope(ThreadId, Tracker))
+		if (MetadataId != FMetadataProvider::InvalidMetadataId &&
+			!TagTracker.HasTagFromPtrScope(ThreadId, Tracker))
+		{
+			const uint32 MetadataStackSize = MetadataProvider.GetMetadataStackSize(ThreadId, MetadataId);
+			check(MetadataStackSize > 0);
+			uint16 MetaType;
+			const void* MetaData;
+			uint32 MetaDataSize;
+			MetadataProvider.GetMetadata(ThreadId, MetadataId, MetadataStackSize - 1, MetaType, MetaData, MetaDataSize);
+			if (MetaType == 0) // "MemTagId"
 			{
-				const uint32 MetadataStackSize = MetadataProvider.GetMetadataStackSize(ThreadId, MetadataId);
-				check(MetadataStackSize > 0);
-				uint16 MetaType;
-				const void* MetaData;
-				uint32 MetaDataSize;
-				MetadataProvider.GetMetadata(ThreadId, MetadataId, MetadataStackSize - 1, MetaType, MetaData, MetaDataSize);
-				if (MetaType == 0) // "MemTagId"
-				{
-					TagIdType MetaMemTag = *(TagIdType*)MetaData;
-					ensure(MetaMemTag == Tag);
-				}
+				TagIdType MetaMemTag = *(TagIdType*)MetaData;
+				ensure(MetaMemTag == Tag);
 			}
-#endif
 		}
-
-		INSIGHTS_SLOW_CHECK(Allocation.Address == Address);
-		INSIGHTS_SLOW_CHECK(InAlignment < 256);
-		Allocation.SizeAndAlignment = FAllocationItem::PackSizeAndAlignment(Size, static_cast<uint8>(Alignment));
-		Allocation.StartEventIndex = RootHeap.EventIndex;
-		Allocation.EndEventIndex = (uint32)-1;
-		Allocation.StartTime = Time;
-		Allocation.EndTime = std::numeric_limits<double>::infinity();
-		Allocation.AllocThreadId = static_cast<uint16>(ThreadId);
-		check(uint32(Allocation.AllocThreadId) == ThreadId);
-		Allocation.FreeThreadId = 0;
-		Allocation.AllocCallstackId = CallstackId;
-		Allocation.FreeCallstackId = 0; // no callstack yet
-		Allocation.MetadataId = MetadataId;
-		Allocation.Tag = Tag;
-		Allocation.RootHeap = static_cast<uint8>(RootHeapId);
-		Allocation.Flags = EMemoryTraceHeapAllocationFlags::None;
-
-		RootHeap.UpdateHistogramByAllocSize(Size);
-
-		// Update stats for the current timeline sample.
-		TotalAllocatedMemory += Size;
-		++TotalLiveAllocations;
-		SetMaxSampleU64(ETimelineU64::MaxTotalAllocatedMemory, TotalAllocatedMemory);
-		SetMaxSampleU32(ETimelineU32::MaxLiveAllocations, TotalLiveAllocations);
-		IncSampleU32(ETimelineU32::AllocEvents);
+#endif
 	}
+
+	INSIGHTS_SLOW_CHECK(Allocation.Address == Address);
+	Allocation.SetSize(Size);
+	Allocation.SetAlignment(Alignment);
+	Allocation.StartEventIndex = RootHeap.EventIndex;
+	Allocation.EndEventIndex = (uint32)-1;
+	Allocation.StartTime = Time;
+	Allocation.EndTime = std::numeric_limits<double>::infinity();
+	Allocation.SetAllocThreadId(ThreadId);
+	Allocation.FreeThreadId = 0;
+	Allocation.AllocCallstackId = CallstackId;
+	Allocation.FreeCallstackId = 0; // no callstack yet
+	Allocation.MetadataId = MetadataId;
+	Allocation.Tag = Tag;
+	Allocation.SetHeapId(RootHeapId);
+	Allocation.SetFlags(EMemoryTraceHeapAllocationFlags::None);
+
+	RootHeap.UpdateHistogramByAllocSize(Size);
+
+	// Update the timeline stats (Alloc added to LiveAllocs as a new normal "alloc").
+	TotalAllocatedMemory += Size;
+	++TotalLiveAllocations;
+	SetMaxSampleU64(ETimelineU64::MaxTotalAllocatedMemory, TotalAllocatedMemory);
+	SetMaxSampleU32(ETimelineU32::MaxLiveAllocations, TotalLiveAllocations);
+	IncSampleU32(ETimelineU32::AllocEvents);
 
 	++AllocCount;
 	if (RootHeap.EventIndex != ~0u)
@@ -1621,11 +1626,9 @@ FAllocationItem* FAllocationsProvider::AllocInternal(uint32 ThreadId, double Tim
 	}
 	else
 	{
-		UE_LOG(LogTraceServices, Error, TEXT("[MemAlloc] Too many events!"));
+		UE_LOGF(LogTraceServices, Error, "[MemAlloc] Too many events!");
 		bInitialized = false; // ignore further events
 	}
-
-	return AllocationPtr;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -1645,9 +1648,9 @@ void FAllocationsProvider::EditFree(uint32 ThreadId, double Time, uint32 Callsta
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-FAllocationItem* FAllocationsProvider::FreeInternal(uint32 ThreadId, double Time, uint32 CallstackId, uint64 Address, HeapId RootHeapId)
+void FAllocationsProvider::FreeInternal(uint32 ThreadId, double Time, uint32 CallstackId, uint64 Address, HeapId RootHeapId)
 {
-	INSIGHTS_WATCH_API_LOGF(ThreadId, Time, Address, TEXT("Free 0x%llX : RootHeap=%u CallstackId=%u"), Address, RootHeapId, CallstackId);
+	INSIGHTS_WATCH_API_LOGF(ThreadId, Time, Address, "Free 0x%llX : RootHeap=%u CallstackId=%u", Address, RootHeapId, CallstackId);
 	INSIGHTS_FILTER_EVENT(ThreadId, Time, Address, RootHeapId, CallstackId);
 
 	if (Address == 0 && RootHeapId == EMemoryTraceRootHeap::SystemMemory)
@@ -1656,10 +1659,10 @@ FAllocationItem* FAllocationsProvider::FreeInternal(uint32 ThreadId, double Time
 		++FreeWarnings;
 		if (FreeWarnings <= MaxLogMessagesPerWarningType)
 		{
-			UE_LOG(LogTraceServices, Warning, TEXT("[MemAlloc] Free for address 0 : RootHeap=%u, Time=%f, CallstackId=%u"), RootHeapId, Time, CallstackId);
+			UE_LOGF(LogTraceServices, Warning, "[MemAlloc] Free for address 0 : RootHeap=%u, Time=%f, CallstackId=%u", RootHeapId, Time, CallstackId);
 		}
 #endif // INSIGHTS_WARNINGS_FOR_NULLPTR_ALLOCS
-		return nullptr;
+		return;
 	}
 
 	if (!IsValidRootHeap(RootHeapId))
@@ -1667,9 +1670,9 @@ FAllocationItem* FAllocationsProvider::FreeInternal(uint32 ThreadId, double Time
 		++FreeWarnings;
 		if (FreeWarnings <= MaxLogMessagesPerWarningType)
 		{
-			UE_LOG(LogTraceServices, Warning, TEXT("[MemAlloc] Free with invalid root heap id (%u)."), RootHeapId);
+			UE_LOGF(LogTraceServices, Warning, "[MemAlloc] Free with invalid root heap id (%u).", RootHeapId);
 		}
-		return nullptr;
+		return;
 	}
 
 	FRootHeap& RootHeap = *RootHeaps[RootHeapId];
@@ -1678,70 +1681,63 @@ FAllocationItem* FAllocationsProvider::FreeInternal(uint32 ThreadId, double Time
 
 	AdvanceTimelines(Time);
 
-	FAllocationItem* AllocationPtr = RootHeap.LiveAllocs->Remove(Address); // we take ownership of AllocationPtr
-	if (!AllocationPtr)
+	FAllocationItem* Alloc = RootHeap.LiveAllocs->Remove(Address); // we take ownership of Alloc
+	if (!Alloc)
 	{
 		// Try to free a heap allocation.
-		AllocationPtr = RootHeap.LiveAllocs->FindHeapRef(Address);
-		if (AllocationPtr)
+		Alloc = RootHeap.LiveAllocs->FindHeapRef(Address);
+		if (Alloc)
 		{
-			INSIGHTS_SLOW_CHECK(AllocationPtr->IsHeap());
-			HeapId Heap = AllocationPtr->RootHeap;
-			INSIGHTS_WATCH_INDIRECT_API_LOGF(TEXT("UnmarkAllocationAsHeap"), ThreadId, Time, Address);
-			EditUnmarkAllocationAsHeap(ThreadId, Time, CallstackId, Address, Heap);
+			INSIGHTS_WATCH_INDIRECT_API_LOGF("UnmarkAllocationAsHeap", ThreadId, Time, Address);
+			EditUnmarkAllocationAsHeap(ThreadId, Time, CallstackId, Address, Alloc->Heap);
 			RootHeap.SbTree->SetTimeForEvent(RootHeap.EventIndex, Time); // for the case where the next event is first event in a new SbTree column after changing the heap alloc
-			AllocationPtr = RootHeap.LiveAllocs->Remove(Address); // we take ownership of AllocationPtr
+			Alloc = RootHeap.LiveAllocs->Remove(Address); // we take ownership of Alloc
+			check(Alloc != nullptr);
 		}
-	}
-	else
-	{
-		INSIGHTS_SLOW_CHECK(!AllocationPtr->IsHeap());
 	}
 
 #if INSIGHTS_VALIDATE_FREE_EVENTS
-	if (!AllocationPtr)
+	if (!Alloc)
 	{
 		++FreeErrors;
 		if (FreeErrors <= MaxLogMessagesPerErrorType)
 		{
-			UE_LOG(LogTraceServices, Error, TEXT("[MemAlloc] Invalid FREE event (Address=0x%llX, RootHeap=%u, Time=%f, CallstackId=%u)! A fake alloc will be created with size 0."), Address, RootHeapId, Time, CallstackId);
+			UE_LOGF(LogTraceServices, Error, "[MemAlloc] Invalid FREE event (Address=0x%llX, RootHeap=%u, Time=%f, CallstackId=%u)! A fake alloc will be created with size 0.", Address, RootHeapId, Time, CallstackId);
 		}
+
 		// Fake the missing alloc.
 		constexpr uint64 FakeAllocSize = 0;
 		constexpr uint32 FakeAllocAlignment = 0;
-		INSIGHTS_WATCH_INDIRECT_API_LOGF(TEXT("Alloc"), ThreadId, Time, Address);
+		INSIGHTS_WATCH_INDIRECT_API_LOGF("Alloc", ThreadId, Time, Address);
 		AllocInternal(ThreadId, Time, CallstackId, Address, FakeAllocSize, FakeAllocAlignment, RootHeapId);
 		RootHeap.SbTree->SetTimeForEvent(RootHeap.EventIndex, Time); // for the case where the next event is first event in a new SbTree column after adding the fake alloc
-		AllocationPtr = RootHeap.LiveAllocs->Remove(Address); // we take ownership of AllocationPtr
+		Alloc = RootHeap.LiveAllocs->Remove(Address); // we take ownership of Alloc
+		check(Alloc != nullptr);
 	}
 #endif // INSIGHTS_VALIDATE_FREE_EVENTS
 
-	if (AllocationPtr)
+	if (Alloc)
 	{
-		check(RootHeap.EventIndex > AllocationPtr->StartEventIndex);
-		AllocationPtr->EndEventIndex = RootHeap.EventIndex;
-		AllocationPtr->EndTime = Time;
+		ensure(!Alloc->IsHeap());
 
-		AllocationPtr->FreeThreadId = static_cast<uint16>(ThreadId);
-		check(uint32(AllocationPtr->FreeThreadId) == ThreadId);
+		Alloc->SetEndEventIndex(RootHeap.EventIndex);
+		Alloc->SetEndTime(Time);
+		Alloc->SetFreeThreadId(ThreadId);
+		Alloc->FreeCallstackId = CallstackId;
 
-		AllocationPtr->FreeCallstackId = CallstackId;
+		const uint64 AllocSize = Alloc->GetSize();
+		const uint32 EventDistance = Alloc->GetEventDistance();
 
-		const uint64 OldSize = AllocationPtr->GetSize();
+		RootHeap.SbTree->AddAlloc(Alloc); // SbTree takes ownership of Alloc
+		Alloc = nullptr;
 
-		RootHeap.SbTree->AddAlloc(AllocationPtr); // SbTree takes ownership of AllocationPtr
-
-		const uint32 EventDistance = AllocationPtr->EndEventIndex - AllocationPtr->StartEventIndex;
 		RootHeap.UpdateHistogramByEventDistance(EventDistance);
 
-		// Update stats for the current timeline sample. (Heap allocations are already excluded)
-		if (!AllocationPtr->IsHeap())
-		{
-			TotalAllocatedMemory -= OldSize;
-			--TotalLiveAllocations;
-			SetMinSampleU64(ETimelineU64::MinTotalAllocatedMemory, TotalAllocatedMemory);
-			SetMinSampleU32(ETimelineU32::MinLiveAllocations, TotalLiveAllocations);
-		}
+		// Update stats for the current timeline sample (Alloc removed from LiveAllocs).
+		TotalAllocatedMemory -= AllocSize;
+		--TotalLiveAllocations;
+		SetMinSampleU64(ETimelineU64::MinTotalAllocatedMemory, TotalAllocatedMemory);
+		SetMinSampleU32(ETimelineU32::MinLiveAllocations, TotalLiveAllocations);
 		IncSampleU32(ETimelineU32::FreeEvents);
 	}
 	else
@@ -1749,7 +1745,7 @@ FAllocationItem* FAllocationsProvider::FreeInternal(uint32 ThreadId, double Time
 		++FreeErrors;
 		if (FreeErrors <= MaxLogMessagesPerErrorType)
 		{
-			UE_LOG(LogTraceServices, Error, TEXT("[MemAlloc] Invalid FREE event (Address=0x%llX, RootHeap=%u, Time=%f, CallstackId=%u)!"), Address, RootHeapId, Time, CallstackId);
+			UE_LOGF(LogTraceServices, Error, "[MemAlloc] Invalid FREE event (Address=0x%llX, RootHeap=%u, Time=%f, CallstackId=%u)!", Address, RootHeapId, Time, CallstackId);
 		}
 	}
 
@@ -1760,11 +1756,9 @@ FAllocationItem* FAllocationsProvider::FreeInternal(uint32 ThreadId, double Time
 	}
 	else
 	{
-		UE_LOG(LogTraceServices, Error, TEXT("[MemAlloc] Too many events!"));
+		UE_LOGF(LogTraceServices, Error, "[MemAlloc] Too many events!");
 		bInitialized = false; // ignore further events
 	}
-
-	return AllocationPtr;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -1778,16 +1772,52 @@ void FAllocationsProvider::EditUpdateAlloc(uint32 ThreadId, double Time, uint32 
 		return;
 	}
 
-	FAllocationItem* AllocationPtr = FreeInternal(ThreadId, Time, CallstackId, Address, RootHeapId);
-	if (AllocationPtr)
+	INSIGHTS_WATCH_API_LOGF(ThreadId, Time, Address, "UpdateAlloc 0x%llX : RootHeap=%u CallstackId=%u", Address, RootHeapId, CallstackId);
+	INSIGHTS_FILTER_EVENT(ThreadId, Time, Address, RootHeapId, CallstackId);
+
+	if (!IsValidRootHeap(RootHeapId))
 	{
-		AllocInternal(ThreadId,
-			Time,
-			AllocationPtr->AllocCallstackId,
-			Address,
-			AllocationPtr->GetSize(),
-			AllocationPtr->GetAlignment(),
-			RootHeapId);
+		++MiscWarnings;
+		if (MiscWarnings <= MaxLogMessagesPerWarningType)
+		{
+			UE_LOGF(LogTraceServices, Warning, "[MemAlloc] Update alloc with invalid root heap id (%u).", RootHeapId);
+		}
+		return;
+	}
+
+	FRootHeap& RootHeap = *RootHeaps[RootHeapId];
+
+	// Try to update a regular alloc.
+	FAllocationItem* Alloc = RootHeap.LiveAllocs->FindRef(Address); // alloc owned by LiveAllocs
+	if (Alloc)
+	{
+		const uint32 AllocCallstackId = Alloc->AllocCallstackId;
+		const uint64 AllocSize = Alloc->GetSize();
+		const uint32 AllocAlignment = Alloc->GetAlignment();
+		FreeInternal(ThreadId, Time, CallstackId, Address, RootHeapId);
+		AllocInternal(ThreadId, Time, AllocCallstackId, Address, AllocSize, AllocAlignment, RootHeapId);
+		return;
+	}
+
+	// Try to update a "heap" alloc.
+	Alloc = RootHeap.LiveAllocs->FindHeapRef(Address); // alloc owned by LiveAllocs
+	if (Alloc)
+	{
+		const uint32 AllocCallstackId = Alloc->AllocCallstackId;
+		const uint64 AllocSize = Alloc->GetSize();
+		const uint32 AllocAlignment = Alloc->GetAlignment();
+		const HeapId AllocHeapId = Alloc->GetHeapId();
+		const EMemoryTraceHeapAllocationFlags AllocHeapFlags = Alloc->GetFlags();
+		FreeInternal(ThreadId, Time, CallstackId, Address, RootHeapId);
+		AllocInternal(ThreadId, Time, AllocCallstackId, Address, AllocSize, AllocAlignment, RootHeapId);
+		EditMarkAllocationAsHeap(ThreadId, Time, AllocCallstackId, Address, AllocHeapId, AllocHeapFlags);
+		return;
+	}
+
+	++MiscErrors;
+	if (MiscErrors <= MaxLogMessagesPerErrorType)
+	{
+		UE_LOGF(LogTraceServices, Error, "[MemAlloc] UpdateAlloc: Address 0x%llX not found (RootHeap=%u, Time=%f, CallstackId=%u)!", Address, RootHeapId, Time, CallstackId);
 	}
 }
 
@@ -1815,13 +1845,14 @@ void FAllocationsProvider::EditSwapOp(uint32 ThreadId, double Time, uint64 Unmas
 
 	const uint64 MaskedPagedAddress = UnmaskedPageAddress & (~(PlatformPageSize - 1));
 
-	// emit fake page in if there was previous page out with the same address
-	if (SwapOp == EMemoryTraceSwapOperation::PageOut && RootHeap.LiveAllocs->FindSwapRef(MaskedPagedAddress) != nullptr)
+	// Emit fake "page in" if there was a previous "page out" with the same address.
+	if (SwapOp == EMemoryTraceSwapOperation::PageOut &&
+		RootHeap.LiveAllocs->FindSwapRef(MaskedPagedAddress) != nullptr)
 	{
 		++SwapErrors;
 		if (SwapErrors <= MaxLogMessagesPerErrorType)
 		{
-			UE_LOG(LogTraceServices, Error, TEXT("[MemAlloc] EditSwapOp: Trying to swap out page 0x%llX that is currently already in swap (Time=%f, CallstackId=%u). A fake swap page in will be created."), MaskedPagedAddress, Time, CallstackId);
+			UE_LOGF(LogTraceServices, Error, "[MemAlloc] EditSwapOp: Trying to swap out page 0x%llX that is currently already in swap (Time=%f, CallstackId=%u). A fake swap page in will be created.", MaskedPagedAddress, Time, CallstackId);
 		}
 
 		EditSwapOp(ThreadId, Time, UnmaskedPageAddress, EMemoryTraceSwapOperation::PageIn, CompressedPageSize, CallstackId);
@@ -1833,23 +1864,23 @@ void FAllocationsProvider::EditSwapOp(uint32 ThreadId, double Time, uint64 Unmas
 
 	switch(SwapOp)
 	{
-	case EMemoryTraceSwapOperation::PageOut:
-	{
-		IncSampleU32(ETimelineU32::PageOutEvents);
-		break;
-	}
-	case EMemoryTraceSwapOperation::PageIn:
-	{
-		IncSampleU32(ETimelineU32::PageInEvents);
-		break;
-	}
-	case EMemoryTraceSwapOperation::FreeInSwap:
-	{
-		IncSampleU32(ETimelineU32::SwapFreeEvents);
-		break;
-	}
-	default:
-		break;
+		case EMemoryTraceSwapOperation::PageOut:
+		{
+			IncSampleU32(ETimelineU32::PageOutEvents);
+			break;
+		}
+		case EMemoryTraceSwapOperation::PageIn:
+		{
+			IncSampleU32(ETimelineU32::PageInEvents);
+			break;
+		}
+		case EMemoryTraceSwapOperation::FreeInSwap:
+		{
+			IncSampleU32(ETimelineU32::SwapFreeEvents);
+			break;
+		}
+		default:
+			break;
 	}
 
 	if (MaskedPagedAddress != 0)
@@ -1863,24 +1894,26 @@ void FAllocationsProvider::EditSwapOp(uint32 ThreadId, double Time, uint64 Unmas
 			SetMaxSampleU64(ETimelineU64::MaxTotalSwapMemory, TotalSwapMemory);
 			SetMaxSampleU64(ETimelineU64::MaxTotalCompressedSwapMemory, TotalCompressedSwapMemory);
 
-			FAllocationItem* AllocationPtr = RootHeap.LiveAllocs->AddNewSwap(MaskedPagedAddress);
-			FAllocationItem& Allocation = *AllocationPtr;
+			FAllocationItem* Alloc = RootHeap.LiveAllocs->AddNewSwap(MaskedPagedAddress);
+			FAllocationItem& Allocation = *Alloc;
 
 			INSIGHTS_SLOW_CHECK(Allocation.Address == Address);
-			Allocation.SizeAndAlignment = FAllocationItem::PackSizeAndAlignment(CompressedPageSize, 0);
+			Allocation.SetSize(CompressedPageSize);
+			Allocation.SetAlignment(0);
 			Allocation.StartEventIndex = RootHeap.EventIndex;
 			Allocation.EndEventIndex = (uint32)-1;
 			Allocation.StartTime = Time;
 			Allocation.EndTime = std::numeric_limits<double>::infinity();
-			Allocation.AllocThreadId = static_cast<uint16>(ThreadId);
-			check(uint32(AllocationPtr->AllocThreadId) == ThreadId);
+			Allocation.SetAllocThreadId(ThreadId);
 			Allocation.FreeThreadId = 0;
 			Allocation.AllocCallstackId = CallstackId;
 			Allocation.FreeCallstackId = 0; // no callstack yet
 			Allocation.MetadataId = MetadataProvider.InvalidMetadataId;
 			Allocation.Tag = 0;
-			Allocation.RootHeap = static_cast<uint8>(RootHeapId);
-			Allocation.Flags = EMemoryTraceHeapAllocationFlags::Swap;
+			Allocation.SetHeapId(RootHeapId);
+			Allocation.SetFlags(EMemoryTraceHeapAllocationFlags::Swap);
+
+			RootHeap.UpdateHistogramByAllocSize(CompressedPageSize);
 			break;
 		}
 		case EMemoryTraceSwapOperation::PageIn:
@@ -1892,34 +1925,38 @@ void FAllocationsProvider::EditSwapOp(uint32 ThreadId, double Time, uint64 Unmas
 			}
 			SetMinSampleU64(ETimelineU64::MinTotalSwapMemory, TotalSwapMemory);
 
-			FAllocationItem* AllocationPtr = RootHeap.LiveAllocs->RemoveSwap(MaskedPagedAddress);
+			FAllocationItem* Alloc = RootHeap.LiveAllocs->RemoveSwap(MaskedPagedAddress); // we take ownership of Alloc
 
-			if (!AllocationPtr)
+			if (Alloc)
 			{
-				++SwapErrors;
-				if (SwapErrors <= MaxLogMessagesPerErrorType)
-				{
-					UE_LOG(LogTraceServices, Error, TEXT("[MemAlloc] EditSwapOp: Trying to page in swap page 0x%llX that is currently not in swap (Time=%f, CallstackId=%u). Ignoring page in. Swap total compressed memory value will be invalid."), MaskedPagedAddress, Time, CallstackId);
-				}
-			}
+				Alloc->SetEndEventIndex(RootHeap.EventIndex);
+				Alloc->SetEndTime(Time);
+				Alloc->SetFreeThreadId(ThreadId);
+				Alloc->FreeCallstackId = CallstackId;
 
-			if (AllocationPtr)
-			{
-				CompressedPageSize = AllocationPtr->GetSize();
+				const uint64 AllocSize = Alloc->GetSize();
+				const uint32 EventDistance = Alloc->GetEventDistance();
+
+				RootHeap.SbTree->AddAlloc(Alloc); // SbTree takes ownership of Alloc
+				Alloc = nullptr;
+
+				RootHeap.UpdateHistogramByEventDistance(EventDistance);
+
+				// Update stats for the current timeline sample.
+				CompressedPageSize = AllocSize;
 				if (TotalCompressedSwapMemory >= CompressedPageSize)
 				{
 					TotalCompressedSwapMemory -= CompressedPageSize;
 				}
 				SetMinSampleU64(ETimelineU64::MinTotalCompressedSwapMemory, TotalCompressedSwapMemory);
-
-				check(RootHeap.EventIndex > AllocationPtr->StartEventIndex);
-				AllocationPtr->EndEventIndex = RootHeap.EventIndex;
-				AllocationPtr->EndTime = Time;
-				AllocationPtr->FreeThreadId = static_cast<uint16>(ThreadId);
-				check(uint32(AllocationPtr->FreeThreadId) == ThreadId);
-				AllocationPtr->FreeCallstackId = CallstackId;
-
-				RootHeap.SbTree->AddAlloc(AllocationPtr); // SbTree takes ownership of AllocationPtr
+			}
+			else
+			{
+				++SwapErrors;
+				if (SwapErrors <= MaxLogMessagesPerErrorType)
+				{
+					UE_LOGF(LogTraceServices, Error, "[MemAlloc] EditSwapOp: Trying to page in swap page 0x%llX that is currently not in swap (Time=%f, CallstackId=%u). Ignoring page in. Swap total compressed memory value will be invalid.", MaskedPagedAddress, Time, CallstackId);
+				}
 			}
 
 			break;
@@ -1935,7 +1972,7 @@ void FAllocationsProvider::EditSwapOp(uint32 ThreadId, double Time, uint64 Unmas
 	}
 	else
 	{
-		UE_LOG(LogTraceServices, Error, TEXT("[MemAlloc] Too many events!"));
+		UE_LOGF(LogTraceServices, Error, "[MemAlloc] Too many events!");
 		bInitialized = false; // ignore further events
 	}
 }
@@ -1946,7 +1983,7 @@ void FAllocationsProvider::EditHeapSpec(HeapId Id, HeapId ParentId, const FStrin
 {
 	EditAccessCheck();
 
-	INSIGHTS_API_LOGF(0u, 0.0, 0ull, TEXT("HeapSpec : Id=%u ParentId=%u Name=\"%.*s\" Flags=0x%X"), Id, ParentId, Name.Len(), Name.GetData(), uint32(Flags));
+	INSIGHTS_API_LOGF(0u, 0.0, 0ull, "HeapSpec : Id=%u ParentId=%u Name=\"%.*ls\" Flags=0x%X", Id, ParentId, Name.Len(), Name.GetData(), uint32(Flags));
 
 	AddHeapSpec(Id, ParentId, Name, Flags);
 }
@@ -2032,7 +2069,7 @@ void FAllocationsProvider::AddHeapSpec(HeapId Id, HeapId ParentId, const FString
 				++HeapWarnings;
 				if (HeapWarnings <= MaxLogMessagesPerWarningType)
 				{
-					UE_LOG(LogTraceServices, Warning, TEXT("[MemAlloc] Root heap %u has changed from (\"%s\", flags=%u) to (\"%s\", flags=%u)."),
+					UE_LOGF(LogTraceServices, Warning, "[MemAlloc] Root heap %u has changed from (\"%ls\", flags=%u) to (\"%ls\", flags=%u).",
 						Id,
 						HeapSpec->Name,
 						int(HeapSpec->Flags),
@@ -2067,7 +2104,7 @@ void FAllocationsProvider::AddHeapSpec(HeapId Id, HeapId ParentId, const FString
 			++HeapWarnings;
 			if (HeapWarnings <= MaxLogMessagesPerWarningType)
 			{
-				UE_LOG(LogTraceServices, Warning, TEXT("[MemAlloc] Heap %u (\"%s\") is used before its parent heap %u was announced."), Id, HeapName, ParentId);
+				UE_LOGF(LogTraceServices, Warning, "[MemAlloc] Heap %u (\"%ls\") is used before its parent heap %u was announced.", Id, HeapName, ParentId);
 			}
 		}
 
@@ -2079,7 +2116,7 @@ void FAllocationsProvider::AddHeapSpec(HeapId Id, HeapId ParentId, const FString
 				++HeapWarnings;
 				if (HeapWarnings <= MaxLogMessagesPerWarningType)
 				{
-					UE_LOG(LogTraceServices, Warning, TEXT("[MemAlloc] Heap %u has changed from (\"%s\", parent=\"%s\", flags=%u) to (\"%s\", parent=\"%s\", flags=%u)."),
+					UE_LOGF(LogTraceServices, Warning, "[MemAlloc] Heap %u has changed from (\"%ls\", parent=\"%ls\", flags=%u) to (\"%ls\", parent=\"%ls\", flags=%u).",
 						Id,
 						PreviousHeap.Name,
 						PreviousHeap.Parent && PreviousHeap.Parent->Name ? PreviousHeap.Parent->Name : TEXT(""),
@@ -2113,14 +2150,14 @@ void FAllocationsProvider::EditMarkAllocationAsHeap(uint32 ThreadId, double Time
 
 	++HeapEvents;
 
-	INSIGHTS_WATCH_API_LOGF(ThreadId, Time, Address, TEXT("MarkAllocAsHeap 0x%llX : Heap=%u Flags=0x%X CallstackId=%u"), Address, Heap, uint32(Flags), CallstackId);
+	INSIGHTS_WATCH_API_LOGF(ThreadId, Time, Address, "MarkAllocAsHeap 0x%llX : Heap=%u Flags=0x%X CallstackId=%u", Address, Heap, uint32(Flags), CallstackId);
 
 	if (!IsValidHeap(Heap))
 	{
 		++HeapErrors;
 		if (HeapErrors <= MaxLogMessagesPerErrorType)
 		{
-			UE_LOG(LogTraceServices, Error, TEXT("[MemAlloc] HeapMarkAlloc: Heap %u is not valid (Address=0x%llX, Time=%f, CallstackId=%u)!"), Heap, Address, Time, CallstackId);
+			UE_LOGF(LogTraceServices, Error, "[MemAlloc] HeapMarkAlloc: Heap %u is not valid (Address=0x%llX, Time=%f, CallstackId=%u)!", Heap, Address, Time, CallstackId);
 		}
 		return;
 	}
@@ -2136,7 +2173,7 @@ void FAllocationsProvider::EditMarkAllocationAsHeap(uint32 ThreadId, double Time
 		++HeapWarnings;
 		if (HeapWarnings <= MaxLogMessagesPerWarningType)
 		{
-			UE_LOG(LogTraceServices, Warning, TEXT("[MemAlloc] HeapMarkAlloc: Heap %u is a root heap (Address=0x%llX, Time=%f, CallstackId=%u)!"), Heap, Address, Time, CallstackId);
+			UE_LOGF(LogTraceServices, Warning, "[MemAlloc] HeapMarkAlloc: Heap %u is a root heap (Address=0x%llX, Time=%f, CallstackId=%u)!", Heap, Address, Time, CallstackId);
 		}
 	}
 #endif
@@ -2150,16 +2187,18 @@ void FAllocationsProvider::EditMarkAllocationAsHeap(uint32 ThreadId, double Time
 		++HeapErrors;
 		if (HeapErrors <= MaxLogMessagesPerErrorType)
 		{
-			UE_LOG(LogTraceServices, Error, TEXT("[MemAlloc] HeapMarkAlloc: Could not find alloc with address 0x%llX (Heap=%u \"%s\", Flags=%u, Time=%f, CallstackId=%u)! A fake alloc will be created with size 0."), Address, Heap, HeapSpec.Name, uint32(Flags), Time, CallstackId);
+			UE_LOGF(LogTraceServices, Error, "[MemAlloc] HeapMarkAlloc: Could not find alloc with address 0x%llX (Heap=%u \"%ls\", Flags=%u, Time=%f, CallstackId=%u)!", Address, Heap, HeapSpec.Name, uint32(Flags), Time, CallstackId);
+			UE_LOGF(LogTraceServices, Error, "[MemAlloc] HeapMarkAlloc: A fake alloc will be created with size 0.");
 		}
 
 		// Fake the missing alloc.
 		constexpr uint64 FakeAllocSize = 0;
 		constexpr uint32 FakeAllocAlignment = 0;
-		INSIGHTS_WATCH_INDIRECT_API_LOGF(TEXT("Alloc"), ThreadId, Time, Address);
+		INSIGHTS_WATCH_INDIRECT_API_LOGF("Alloc", ThreadId, Time, Address);
 		AllocInternal(ThreadId, Time, CallstackId, Address, FakeAllocSize, FakeAllocAlignment, RootHeap.HeapSpec->Id);
 		RootHeap.SbTree->SetTimeForEvent(RootHeap.EventIndex, Time); // for the case where the next event is first event in a new SbTree column after adding the fake alloc
 		Alloc = RootHeap.LiveAllocs->Remove(Address); // we take ownership of Alloc
+		check(Alloc != nullptr);
 	}
 #endif // INSIGHTS_VALIDATE_HEAP_MARK_ALLOC_EVENTS
 
@@ -2167,19 +2206,11 @@ void FAllocationsProvider::EditMarkAllocationAsHeap(uint32 ThreadId, double Time
 	{
 		check(Address == Alloc->Address);
 
-		if (EnumHasAnyFlags(Alloc->Flags, EMemoryTraceHeapAllocationFlags::Heap))
-		{
-			++HeapErrors;
-			if (HeapErrors <= MaxLogMessagesPerErrorType)
-			{
-				UE_LOG(LogTraceServices, Error, TEXT("[MemAlloc] HeapMarkAlloc: Alloc 0x%llX is already marked as heap (Heap=%u, Flags=%u, Time=%f, CallstackId=%u)!"), Address, Heap, uint32(Flags), Time, CallstackId);
-			}
-		}
-
 		// Mark allocation as a "heap" allocation.
 		ensure(EnumHasAnyFlags(Flags, EMemoryTraceHeapAllocationFlags::Heap));
-		Alloc->Flags = Flags | EMemoryTraceHeapAllocationFlags::Heap;
-		Alloc->RootHeap = static_cast<uint8>(Heap);
+		ensure(!Alloc->IsHeap());
+		Alloc->AddHeapFlag();
+		Alloc->SetHeapId(Heap);
 		if (CallstackId != 0)
 		{
 			Alloc->AllocCallstackId = CallstackId;
@@ -2188,18 +2219,19 @@ void FAllocationsProvider::EditMarkAllocationAsHeap(uint32 ThreadId, double Time
 		// Re-add it to the Live allocs as a heap allocation.
 		RootHeap.LiveAllocs->AddHeap(Alloc); // the Live allocs takes ownership of Alloc
 
-		// Update stats. Remove this allocation from the total.
+		// Update the timeline stats (Alloc removed from LiveAllocs).
 		TotalAllocatedMemory -= Alloc->GetSize();
 		--TotalLiveAllocations;
 		SetMinSampleU64(ETimelineU64::MinTotalAllocatedMemory, TotalAllocatedMemory);
 		SetMinSampleU32(ETimelineU32::MinLiveAllocations, TotalLiveAllocations);
+		IncSampleU32(ETimelineU32::FreeEvents);
 	}
 	else
 	{
 		++HeapErrors;
 		if (HeapErrors <= MaxLogMessagesPerErrorType)
 		{
-			UE_LOG(LogTraceServices, Error, TEXT("[MemAlloc] HeapMarkAlloc: Could not find alloc with address 0x%llX (Heap=%u \"%s\", Flags=%u, Time=%f, CallstackId=%u)!"), Address, Heap, HeapSpec.Name, uint32(Flags), Time, CallstackId);
+			UE_LOGF(LogTraceServices, Error, "[MemAlloc] HeapMarkAlloc: Could not find alloc with address 0x%llX (Heap=%u \"%ls\", Flags=%u, Time=%f, CallstackId=%u)!", Address, Heap, HeapSpec.Name, uint32(Flags), Time, CallstackId);
 		}
 	}
 
@@ -2219,14 +2251,14 @@ void FAllocationsProvider::EditUnmarkAllocationAsHeap(uint32 ThreadId, double Ti
 
 	++HeapEvents;
 
-	INSIGHTS_WATCH_API_LOGF(ThreadId, Time, Address, TEXT("UnmarkAllocAsHeap 0x%llX : Heap=%u CallstackId=%u"), Address, Heap, CallstackId);
+	INSIGHTS_WATCH_API_LOGF(ThreadId, Time, Address, "UnmarkAllocAsHeap 0x%llX : Heap=%u CallstackId=%u", Address, Heap, CallstackId);
 
 	if (!IsValidHeap(Heap))
 	{
 		++HeapErrors;
 		if (HeapErrors <= MaxLogMessagesPerErrorType)
 		{
-			UE_LOG(LogTraceServices, Error, TEXT("[MemAlloc] HeapUnmarkAlloc: Heap %u is not valid (Address=0x%llX, Time=%f, CallstackId=%u)!"), Heap, Address, Time, CallstackId);
+			UE_LOGF(LogTraceServices, Error, "[MemAlloc] HeapUnmarkAlloc: Heap %u is not valid (Address=0x%llX, Time=%f, CallstackId=%u)!", Heap, Address, Time, CallstackId);
 		}
 		return;
 	}
@@ -2242,7 +2274,7 @@ void FAllocationsProvider::EditUnmarkAllocationAsHeap(uint32 ThreadId, double Ti
 		++HeapWarnings;
 		if (HeapWarnings <= MaxLogMessagesPerWarningType)
 		{
-			UE_LOG(LogTraceServices, Warning, TEXT("[MemAlloc] HeapUnmarkAlloc: Heap %u is a root heap (Address=0x%llX, Time=%f, CallstackId=%u)!"), Heap, Address, Time, CallstackId);
+			UE_LOGF(LogTraceServices, Warning, "[MemAlloc] HeapUnmarkAlloc: Heap %u is a root heap (Address=0x%llX, Time=%f, CallstackId=%u)!", Heap, Address, Time, CallstackId);
 		}
 	}
 #endif
@@ -2253,21 +2285,26 @@ void FAllocationsProvider::EditUnmarkAllocationAsHeap(uint32 ThreadId, double Ti
 #if INSIGHTS_VALIDATE_HEAP_UNMARK_ALLOC_EVENTS
 	if (!Alloc)
 	{
+		++HeapErrors;
+		if (HeapErrors <= MaxLogMessagesPerErrorType)
+		{
+			UE_LOGF(LogTraceServices, Error, "[MemAlloc] HeapUnmarkAlloc: Could not find heap with address 0x%llX (Heap=%u \"%ls\", Time=%f, CallstackId=%u)!", Address, Heap, HeapSpec.Name, Time, CallstackId);
+		}
+
 		// Remove the allocation from the Live allocs.
 		Alloc = RootHeap.LiveAllocs->Remove(Address); // we take ownership of Alloc
 
 		if (!Alloc)
 		{
-			++HeapErrors;
 			if (HeapErrors <= MaxLogMessagesPerErrorType)
 			{
-				UE_LOG(LogTraceServices, Error, TEXT("[MemAlloc] HeapUnmarkAlloc: Could not find heap with address 0x%llX (Heap=%u \"%s\", Time=%f, CallstackId=%u)! A fake heap alloc will be created with size 0."), Address, Heap, HeapSpec.Name, Time, CallstackId);
+				UE_LOGF(LogTraceServices, Error, "[MemAlloc] HeapUnmarkAlloc: A fake heap alloc will be created with size 0.");
 			}
 
 			// Fake the missing alloc.
 			constexpr uint64 FakeAllocSize = 0;
 			constexpr uint32 FakeAllocAlignment = 0;
-			INSIGHTS_WATCH_INDIRECT_API_LOGF(TEXT("Alloc"), ThreadId, Time, Address);
+			INSIGHTS_WATCH_INDIRECT_API_LOGF("Alloc", ThreadId, Time, Address);
 			AllocInternal(ThreadId, Time, CallstackId, Address, FakeAllocSize, FakeAllocAlignment, RootHeap.HeapSpec->Id);
 			RootHeap.SbTree->SetTimeForEvent(RootHeap.EventIndex, Time); // for the case where the next event is first event in a new SbTree column after adding the fake alloc
 			Alloc = RootHeap.LiveAllocs->Remove(Address); // we take ownership of Alloc
@@ -2275,12 +2312,17 @@ void FAllocationsProvider::EditUnmarkAllocationAsHeap(uint32 ThreadId, double Ti
 		}
 		else
 		{
-			++HeapErrors;
 			if (HeapErrors <= MaxLogMessagesPerErrorType)
 			{
-				UE_LOG(LogTraceServices, Error, TEXT("[MemAlloc] HeapUnmarkAlloc: Could not find heap with address 0x%llX (Heap=%u \"%s\", Time=%f, CallstackId=%u)! An alloc with this address exists. It will be marked as heap."), Address, Heap, HeapSpec.Name, Time, CallstackId);
+				UE_LOGF(LogTraceServices, Error, "[MemAlloc] HeapUnmarkAlloc: An alloc (Size=%llu, CallstackId=%u) with this address exists. It will be temporary marked as heap.", Alloc->GetSize(), Alloc->AllocCallstackId);
 			}
 		}
+
+		// Update the timeline stats (Alloc removed from LiveAllocs).
+		TotalAllocatedMemory -= Alloc->GetSize();
+		--TotalLiveAllocations;
+		SetMinSampleU64(ETimelineU64::MinTotalAllocatedMemory, TotalAllocatedMemory);
+		SetMinSampleU32(ETimelineU32::MinLiveAllocations, TotalLiveAllocations);
 
 #if INSIGHTS_VALIDATE_ALLOC_EVENTS && INSIGHTS_DOUBLE_ALLOC_FREE_PREVIOUS
 		// This can fail if Address is allocated multiple times. See INSIGHTS_VALIDATE_ALLOC_EVENTS.
@@ -2288,8 +2330,9 @@ void FAllocationsProvider::EditUnmarkAllocationAsHeap(uint32 ThreadId, double Ti
 #endif
 
 		// Mark allocation as a "heap" allocation.
-		Alloc->Flags = Alloc->Flags | EMemoryTraceHeapAllocationFlags::Heap;
-		Alloc->RootHeap = static_cast<uint8>(Heap);
+		ensure(!Alloc->IsHeap());
+		Alloc->AddHeapFlag();
+		Alloc->SetHeapId(Heap);
 		Alloc->AllocCallstackId = CallstackId;
 	}
 #endif // INSIGHTS_VALIDATE_HEAP_UNMARK_ALLOC_EVENTS
@@ -2297,15 +2340,6 @@ void FAllocationsProvider::EditUnmarkAllocationAsHeap(uint32 ThreadId, double Ti
 	if (Alloc)
 	{
 		check(Address == Alloc->Address);
-
-		if (!EnumHasAnyFlags(Alloc->Flags, EMemoryTraceHeapAllocationFlags::Heap))
-		{
-			++HeapErrors;
-			if (HeapErrors <= MaxLogMessagesPerErrorType)
-			{
-				UE_LOG(LogTraceServices, Error, TEXT("[MemAlloc] HeapUnmarkAlloc: Alloc 0x%llX is not marked as heap (Heap=%u, Time=%f, CallstackId=%u)!"), Address, Heap, Time, CallstackId);
-			}
-		}
 
 		//constexpr bool bSearchLiveAllocs = false; // never
 		const bool bSearchLiveAllocs = EnumHasAnyFlags(HeapSpec.Flags, EMemoryTraceHeapFlags::NeverFrees); // only for heaps with NeverFrees flag
@@ -2323,12 +2357,14 @@ void FAllocationsProvider::EditUnmarkAllocationAsHeap(uint32 ThreadId, double Ti
 			TArray<FAllocInHeap> AllocsInHeap;
 			const uint64 HeapSize = Alloc->GetSize();
 			const uint64 EndAddress = Alloc->Address + HeapSize;
-			RootHeap.LiveAllocs->Enumerate(Address, EndAddress, [&AllocatedSizeInHeap, &AllocsInHeap](const FAllocationItem& ChildAlloc)
-			{
-				const uint64 ChildAllocSize = ChildAlloc.GetSize();
-				AllocatedSizeInHeap += ChildAllocSize;
-				AllocsInHeap.Add({ ChildAlloc.Address, ChildAllocSize });
-			});
+			RootHeap.LiveAllocs->Enumerate(Address, EndAddress,
+				[&AllocatedSizeInHeap, &AllocsInHeap]
+				(const FAllocationItem& ChildAlloc)
+				{
+					const uint64 ChildAllocSize = ChildAlloc.GetSize();
+					AllocatedSizeInHeap += ChildAllocSize;
+					AllocsInHeap.Add({ ChildAlloc.Address, ChildAllocSize });
+				});
 
 			if (AllocsInHeap.Num() > 0)
 			{
@@ -2338,14 +2374,14 @@ void FAllocationsProvider::EditUnmarkAllocationAsHeap(uint32 ThreadId, double Ti
 					if (HeapWarnings <= MaxLogMessagesPerWarningType)
 					{
 						// For heaps that do not have NeverFrees flag, we report live allocs as leaks.
-						UE_LOG(LogTraceServices, Warning, TEXT("[MemAlloc] HeapUnmarkAlloc: %d memory leaks (%llu bytes) detected for heap %u (\"%s\", Address=0x%llX, Size=%llu, Time=%f, CallstackId=%u)"),
+						UE_LOGF(LogTraceServices, Warning, "[MemAlloc] HeapUnmarkAlloc: %d memory leaks (%llu bytes) detected for heap %u (\"%ls\", Address=0x%llX, Size=%llu, Time=%f, CallstackId=%u)",
 							AllocsInHeap.Num(), AllocatedSizeInHeap, Heap, HeapSpec.Name, Address, HeapSize, Time, CallstackId);
-						UE_LOG(LogTraceServices, Warning, TEXT("[MemAlloc] Top memory leaks:"));
+						UE_LOGF(LogTraceServices, Warning, "[MemAlloc] Top memory leaks:");
 						AllocsInHeap.Sort([this](const FAllocInHeap& A, const FAllocInHeap& B) -> bool { return A.Size > B.Size; });
 						int NumAllocsInTop = 10; // only show first 10 allocs
 						for (const FAllocInHeap& AllocInHeap : AllocsInHeap)
 						{
-							UE_LOG(LogTraceServices, Warning, TEXT("[MemAlloc]     alloc 0x%" UINT64_X_FMT " (%" UINT64_FMT " bytes)"), AllocInHeap.Address, AllocInHeap.Size);
+							UE_LOGF(LogTraceServices, Warning, "[MemAlloc]     alloc 0x%llX (%llu bytes)", AllocInHeap.Address, AllocInHeap.Size);
 							if (--NumAllocsInTop <= 0)
 							{
 								break;
@@ -2356,7 +2392,7 @@ void FAllocationsProvider::EditUnmarkAllocationAsHeap(uint32 ThreadId, double Ti
 #if 0 // debug
 				else
 				{
-					UE_LOG(LogTraceServices, Log, TEXT("[MemAlloc] HeapUnmarkAlloc: %d memory allocs (%llu bytes) freed for heap %u (\"%s\", Address=0x%llX, Size=%llu, Time=%f, CallstackId=%u)"),
+					UE_LOGF(LogTraceServices, Log, "[MemAlloc] HeapUnmarkAlloc: %d memory allocs (%llu bytes) freed for heap %u (\"%ls\", Address=0x%llX, Size=%llu, Time=%f, CallstackId=%u)",
 						AllocsInHeap.Num(), AllocatedSizeInHeap, Heap, HeapSpec.Name, Address, HeapSize, Time, CallstackId);
 				}
 #endif
@@ -2364,27 +2400,38 @@ void FAllocationsProvider::EditUnmarkAllocationAsHeap(uint32 ThreadId, double Ti
 				// Free automatically all allocs in this heap.
 				for (const FAllocInHeap& AllocInHeap : AllocsInHeap)
 				{
-					INSIGHTS_WATCH_INDIRECT_API_LOGF(TEXT("Free"), ThreadId, Time, AllocInHeap.Address);
+					INSIGHTS_WATCH_INDIRECT_API_LOGF("Free", ThreadId, Time, AllocInHeap.Address);
 					FreeInternal(ThreadId, Time, CallstackId, AllocInHeap.Address, RootHeap.HeapSpec->Id);
 				}
 			}
 		}
 
-		const uint64 Size = Alloc->GetSize();
-		const uint32 Alignment = Alloc->GetAlignment();
+		const uint64 AllocSize = Alloc->GetSize();
+		const uint32 AllocAlignment = Alloc->GetAlignment();
 		const uint32 AllocCallstackId = Alloc->AllocCallstackId;
+		const TagIdType AllocTag = Alloc->Tag;
 
 		// Re-add this allocation to the Live allocs.
+		ensure(Alloc->IsHeap());
+		Alloc->RemoveHeapFlag();
 		RootHeap.LiveAllocs->Add(Alloc); // the Live allocs takes ownership of Alloc
+		Alloc = nullptr;
+
+		// Update the timeline stats (Alloc re-added to LiveAllocs as a normal "alloc").
+		TotalAllocatedMemory += AllocSize;
+		++TotalLiveAllocations;
+		SetMaxSampleU64(ETimelineU64::MaxTotalAllocatedMemory, TotalAllocatedMemory);
+		SetMaxSampleU32(ETimelineU32::MaxLiveAllocations, TotalLiveAllocations);
+		IncSampleU32(ETimelineU32::AllocEvents);
 
 		// We cannot just unmark the allocation as heap, there is no timestamp support, instead fake a "free"
 		// event and an "alloc" event. Make sure the new allocation retains the tag from the original.
 		const uint8 Tracker = 1;
-		TagTracker.PushTagFromPtr(ThreadId, Tracker, Alloc->Tag);
-		INSIGHTS_WATCH_INDIRECT_API_LOGF(TEXT("Free"), ThreadId, Time, Address);
+		TagTracker.PushTagFromPtr(ThreadId, Tracker, AllocTag);
+		INSIGHTS_WATCH_INDIRECT_API_LOGF("Free", ThreadId, Time, Address);
 		FreeInternal(ThreadId, Time, CallstackId, Address, RootHeap.HeapSpec->Id);
-		INSIGHTS_WATCH_INDIRECT_API_LOGF(TEXT("Alloc"), ThreadId, Time, Address);
-		AllocInternal(ThreadId, Time, AllocCallstackId, Address, Size, Alignment, RootHeap.HeapSpec->Id);
+		INSIGHTS_WATCH_INDIRECT_API_LOGF("Alloc", ThreadId, Time, Address);
+		AllocInternal(ThreadId, Time, AllocCallstackId, Address, AllocSize, AllocAlignment, RootHeap.HeapSpec->Id);
 		TagTracker.PopTagFromPtr(ThreadId, Tracker);
 	}
 	else
@@ -2392,7 +2439,7 @@ void FAllocationsProvider::EditUnmarkAllocationAsHeap(uint32 ThreadId, double Ti
 		++HeapErrors;
 		if (HeapErrors <= MaxLogMessagesPerErrorType)
 		{
-			UE_LOG(LogTraceServices, Error, TEXT("[MemAlloc] HeapUnmarkAlloc: Could not find heap with address 0x%llX (Heap=%u \"%s\", Time=%f, CallstackId=%u)!"), Address, Heap, HeapSpec.Name, Time, CallstackId);
+			UE_LOGF(LogTraceServices, Error, "[MemAlloc] HeapUnmarkAlloc: Could not find heap with address 0x%llX (Heap=%u \"%ls\", Time=%f, CallstackId=%u)!", Address, Heap, HeapSpec.Name, Time, CallstackId);
 		}
 	}
 }
@@ -2409,14 +2456,23 @@ void FAllocationsProvider::FRootHeap::UpdateHistogramByAllocSize(uint64 Size)
 	// HistogramIndex : Value Range
 	// 0 : [0]
 	// 1 : [1]
-	// 2 : [2 .. 3]
-	// 3 : [4 .. 7]
+	// 2 : [2]
+	// 3 : [3 .. 4]
+	// 4 : [5 .. 8]
+	// 5 : [9 .. 16]
 	// ...
-	// i : [2^(i-1) .. 2^i-1], i > 0
+	// i : [2^(i-2)+1 .. 2^(i-1)], i = 3 .. 64
 	// ...
-	// 64 : [2^63 .. 2^64-1]
-	uint32 HistogramIndexPow2 = 64 - static_cast<uint32>(FMath::CountLeadingZeros64(Size));
-	++AllocSizeHistogramPow2[HistogramIndexPow2];
+	// 64 : [2^62+1 .. 2^63]
+	// 65 : [2^63+1 .. 2^64-1]
+
+	uint32 Index = 0;
+	if (Size != 0)
+	{
+		Index = 65 - static_cast<uint32>(FMath::CountLeadingZeros64(Size - 1));
+		check(Index < NumAllocSizeHistogramPow2);
+	}
+	++AllocSizeHistogramPow2[Index];
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -2429,16 +2485,323 @@ void FAllocationsProvider::FRootHeap::UpdateHistogramByEventDistance(uint32 Even
 	}
 
 	// HistogramIndex : Value Range
-	// 0 : [0]
-	// 1 : [1]
-	// 2 : [2 .. 3]
-	// 3 : [4 .. 7]
+	//  0 : [0]
+	//  1 : [1]
+	//  2 : [2 .. 10]
+	//  3 : [11 .. 100]
 	// ...
-	// i : [2^(i-1) .. 2^i-1], i > 0
+	//  i : [10^(i-2)+1 .. 10^(i-1)], i = 2 .. 11
 	// ...
-	// 32 : [2^31 .. 2^32-1]
-	uint32 HistogramIndexPow2 = 32 - FMath::CountLeadingZeros(EventDistance);
-	++EventDistanceHistogramPow2[HistogramIndexPow2];
+	// 11 : [10^9+1 .. 10^10]
+	// 12 : [MAX_uint32]
+
+	uint32 Index;
+	if (EventDistance == 0)
+	{
+		Index = 0;
+	}
+	else if (EventDistance != uint32(-1))
+	{
+		--EventDistance;
+		Index = 1;
+		while (EventDistance > 0)
+		{
+			++Index;
+			EventDistance /= 10;
+		}
+		check(Index < NumEventDistanceHistogramPow10 - 1);
+	}
+	else // EventDistance == uint32(-1)
+	{
+		Index = NumEventDistanceHistogramPow10 - 1;
+	}
+	++EventDistanceHistogramPow10[Index];
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void FAllocationsProvider::FRootHeap::LogStats()
+{
+	if (EventIndex == 0)
+	{
+		return;
+	}
+
+	check(HeapSpec != nullptr);
+
+	UE_LOGF(LogTraceServices, Log, "[MemAlloc] RootHeap %u (%ls) : %u events, %u live allocs, max alloc size = %llu bytes, max event distance = %u",
+		uint32(HeapSpec->Id), HeapSpec->Name, EventIndex, LiveAllocs->Num(), MaxAllocSize, MaxEventDistance);
+
+	LogAllocSizeHistogram();
+	LogEventDistanceHistogram();
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+static FUtf8String Pow2ToString(uint32 Pow2, const UTF8CHAR* UnitName = UTF8TEXT(""), bool bAddSpaceBeforeUnit = false)
+{
+	const ANSICHAR* UnitPrefixes[] = { "", "Ki", "Mi", "Gi", "Ti", "Pi", "Ei" };
+	constexpr int32 NumPrefixes = UE_ARRAY_COUNT(UnitPrefixes);
+
+	uint32 Pow = 10;
+	for (int32 Index = 0; Index < NumPrefixes; ++Index)
+	{
+		if (Pow2 < Pow)
+		{
+			if (bAddSpaceBeforeUnit)
+			{
+				if (UnitPrefixes[Index][0] == 0 && UnitName[0] == 0)
+				{
+					return FUtf8String::Printf("%u", 1u << (Pow2 + 10 - Pow));
+				}
+				else
+				{
+					return FUtf8String::Printf("%u %s%s", 1u << (Pow2 + 10 - Pow), UnitPrefixes[Index], UnitName);
+				}
+			}
+			else
+			{
+				return FUtf8String::Printf("%u%s%s", 1u << (Pow2 + 10 - Pow), UnitPrefixes[Index], UnitName);
+			}
+		}
+		Pow += 10;
+	}
+	return "inf";
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+static FUtf8String Pow2BytesToString(uint32 Pow2)
+{
+	return Pow2ToString(Pow2, UTF8TEXT("B"), true);
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+static FUtf8String Pow10ToString(uint32 Pow10, const UTF8CHAR* UnitName = UTF8TEXT(""), bool bAddSpaceBeforeUnit = false)
+{
+	const ANSICHAR* UnitPrefixes[] = { "", "K", "M", "G", "T", "P", "E" };
+	constexpr int32 NumPrefixes = UE_ARRAY_COUNT(UnitPrefixes);
+
+	uint32 Pow = 3;
+	for (int32 Index = 0; Index < NumPrefixes; ++Index)
+	{
+		if (Pow10 < Pow)
+		{
+			uint64 Value = 1ull;
+			const uint32 ShiftCount = Pow10 + 3 - Pow;
+			for (uint32 Shift = 0; Shift < ShiftCount; ++Shift)
+			{
+				Value *= 10;
+			}
+			if (bAddSpaceBeforeUnit)
+			{
+				if (UnitPrefixes[Index][0] == 0 && UnitName[0] == 0)
+				{
+					return FUtf8String::Printf("%llu", Value);
+				}
+				else
+				{
+					return FUtf8String::Printf("%llu %s%s", Value, UnitPrefixes[Index], UnitName);
+				}
+			}
+			else
+			{
+				return FUtf8String::Printf("%llu%s%s", Value, UnitPrefixes[Index], UnitName);
+			}
+		}
+		Pow += 3;
+	}
+	return "inf";
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+static FUtf8String Pow10EventsToString(uint32 Pow10)
+{
+	return Pow10ToString(Pow10, UTF8TEXT(""), false);
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+static FUtf8String CountToString(uint64 Count)
+{
+	FUtf8String Out = FUtf8String::Printf("%llu", Count);
+	for (int32 Index = Out.Len() - 3; Index > 0; Index -= 3)
+	{
+		Out.InsertAt(Index, ',');
+	}
+	return Out;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void FAllocationsProvider::FRootHeap::LogAllocSizeHistogram()
+{
+	uint32 StartIndex = 0;
+	while (StartIndex < NumAllocSizeHistogramPow2 && AllocSizeHistogramPow2[StartIndex] == 0)
+	{
+		++StartIndex;
+	}
+
+	uint32 EndIndex = NumAllocSizeHistogramPow2;
+	while (EndIndex > 0 && AllocSizeHistogramPow2[EndIndex - 1] == 0)
+	{
+		--EndIndex;
+	}
+
+	if (StartIndex >= EndIndex)
+	{
+		return;
+	}
+
+	check(HeapSpec != nullptr);
+	UE_LOGF(LogTraceServices, Log, "[MemAlloc] Alloc Size Histogram (%ls):", HeapSpec->Name);
+
+	// HistogramIndex : Value Range
+	//  0 : [0 bytes]
+	//  1 : [1 byte]
+	//  2 : [2 bytes]
+	//  3 : (2 .. 4]
+	//  4 : (4 .. 8]
+	//  5 : (8 .. 16]
+	// ...
+	//  i : (2^(i-2) .. 2^(i-1)], i = 3 .. 64
+	// ...
+	// 64 : (2^62 .. 2^63]
+	// 65 : (2^63 .. 2^64)
+
+	uint64 Sum = 0;
+	for (uint32 Index = StartIndex; Index < EndIndex; ++Index)
+	{
+		Sum += AllocSizeHistogramPow2[Index];
+	}
+	uint64 PartialSum = 0;
+	double PercentFactor = 100.0 / (double)Sum;
+
+	UE_LOGF(LogTraceServices, Log, "[MemAlloc] -----------------------------------------------------------");
+	for (uint32 Index = StartIndex; Index < EndIndex; ++Index)
+	{
+		const uint64 Count = AllocSizeHistogramPow2[Index];
+		if (Count == 0)
+		{
+			continue;
+		}
+		PartialSum += Count;
+		const double Percent = (double)Count * PercentFactor;
+		const double CumulativePercent = (double)PartialSum * PercentFactor;
+		if (Index == 65)
+		{
+			// 65 : (2^63 .. 2^64)
+			UE_LOGF(LogTraceServices, Log, "[MemAlloc] (%8s .. %-8s) %11s %4.01f%% %11s %5.01f%%",
+				*Pow2BytesToString(Index - 2), *Pow2BytesToString(Index - 1), *CountToString(Count), Percent, *CountToString(PartialSum), CumulativePercent);
+		}
+		else if (Index > 2)
+		{
+			// i : (2^(i-2) .. 2^(i-1)], i = 3 .. 64
+			UE_LOGF(LogTraceServices, Log, "[MemAlloc] (%8s .. %-8s] %11s %4.01f%% %11s %5.01f%%",
+				*Pow2BytesToString(Index - 2), *Pow2BytesToString(Index - 1), *CountToString(Count), Percent, *CountToString(PartialSum), CumulativePercent);
+		}
+		else if (Index == 1)
+		{
+			UE_LOGF(LogTraceServices, Log, "[MemAlloc] [     1 byte         ] %11s %4.01f%% %11s %5.01f%%",
+				*CountToString(Count), Percent, *CountToString(PartialSum), CumulativePercent);
+		}
+		else // if (Index == 0 || Index == 2)
+		{
+			UE_LOGF(LogTraceServices, Log, "[MemAlloc] [     %u bytes        ] %11s %4.01f%% %11s %5.01f%%",
+				Index, *CountToString(Count), Percent, *CountToString(PartialSum), CumulativePercent);
+		}
+	}
+	UE_LOGF(LogTraceServices, Log, "[MemAlloc] -----------------------------------------------------------");
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void FAllocationsProvider::FRootHeap::LogEventDistanceHistogram()
+{
+	uint32 StartIndex = 0;
+	while (StartIndex < NumEventDistanceHistogramPow10 && EventDistanceHistogramPow10[StartIndex] == 0)
+	{
+		++StartIndex;
+	}
+
+	uint32 EndIndex = NumEventDistanceHistogramPow10;
+	while (EndIndex > 0 && EventDistanceHistogramPow10[EndIndex - 1] == 0)
+	{
+		--EndIndex;
+	}
+
+	if (StartIndex >= EndIndex)
+	{
+		return;
+	}
+
+	check(HeapSpec != nullptr);
+	UE_LOGF(LogTraceServices, Log, "[MemAlloc] Event Distance Histogram (%ls):", HeapSpec->Name);
+
+	// HistogramIndex : Value Range
+	//  0 : [0]
+	//  1 : [1]
+	//  2 : (1 .. 10]
+	//  3 : (10 .. 100]
+	// ...
+	//  i : (10^(i-2) .. 10^(i-1)], i = 2 .. 11
+	// ...
+	// 11 : (10^9 .. 10^10]
+	// 12 : [MAX_uint32]
+
+	uint64 Sum = LiveAllocs->Num();
+	for (uint32 Index = StartIndex; Index < EndIndex; ++Index)
+	{
+		Sum += EventDistanceHistogramPow10[Index];
+	}
+	uint64 PartialSum = 0;
+	double PercentFactor = 100.0 / (double)Sum;
+
+	UE_LOGF(LogTraceServices, Log, "[MemAlloc] -----------------------------------------------------------");
+	for (uint32 Index = StartIndex; Index < EndIndex; ++Index)
+	{
+		const uint64 Count = EventDistanceHistogramPow10[Index];
+		if (Count == 0)
+		{
+			continue;
+		}
+		PartialSum += Count;
+		const double Percent = (double)Count * PercentFactor;
+		const double CumulativePercent = (double)PartialSum * PercentFactor;
+		if (Index == NumEventDistanceHistogramPow10 - 1)
+		{
+			UE_LOGF(LogTraceServices, Log, "[MemAlloc] [     MAX_uint32     ] %11s %4.01f%% %11s %5.01f%%",
+				*CountToString(Count), Percent, *CountToString(PartialSum), CumulativePercent);
+		}
+		else if (Index > 1)
+		{
+			// i : (10^(i-2) .. 10^(i-1)], i = 2 .. 11
+			UE_LOGF(LogTraceServices, Log, "[MemAlloc] (%8s .. %-8s] %11s %4.01f%% %11s %5.01f%%",
+				*Pow10EventsToString(Index - 2), *Pow10EventsToString(Index - 1), *CountToString(Count), Percent, *CountToString(PartialSum), CumulativePercent);
+		}
+		else if (Index == 1)
+		{
+			UE_LOGF(LogTraceServices, Log, "[MemAlloc] [       1 event      ] %11s %4.01f%% %11s %5.01f%%",
+				*CountToString(Count), Percent, *CountToString(PartialSum), CumulativePercent);
+		}
+		else if (Index == 0)
+		{
+			UE_LOGF(LogTraceServices, Log, "[MemAlloc] [       0 events     ] %11s %4.01f%% %11s %5.01f%%",
+				*CountToString(Count), Percent, *CountToString(PartialSum), CumulativePercent);
+		}
+	}
+	if (LiveAllocs->Num() > 0)
+	{
+		const uint64 Count = LiveAllocs->Num();
+		PartialSum += Count;
+		const double Percent = (double)Count * PercentFactor;
+		const double CumulativePercent = (double)PartialSum * PercentFactor;
+		UE_LOGF(LogTraceServices, Log, "[MemAlloc] (   \u221E (live allocs)  ) %11s %4.01f%% %11s %5.01f%%",
+			*CountToString(Count), Percent, *CountToString(PartialSum), CumulativePercent);
+	}
+	UE_LOGF(LogTraceServices, Log, "[MemAlloc] -----------------------------------------------------------");
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -2537,7 +2900,7 @@ void FAllocationsProvider::EditPushTagFromPtr(uint32 ThreadId, uint8 Tracker, ui
 		++MiscErrors;
 		if (MiscErrors <= MaxLogMessagesPerErrorType)
 		{
-			UE_LOG(LogTraceServices, Error, TEXT("[MemAlloc] Invalid root heap (%u) for MemoryScopePtr or ReallocFree event!"), RootHeapId);
+			UE_LOGF(LogTraceServices, Error, "[MemAlloc] Invalid root heap (%u) for MemoryScopePtr or ReallocFree event!", RootHeapId);
 		}
 	}
 
@@ -2551,7 +2914,7 @@ void FAllocationsProvider::EditPushTagFromPtr(uint32 ThreadId, uint8 Tracker, ui
 		++MiscErrors;
 		if (MiscErrors <= MaxLogMessagesPerErrorType)
 		{
-			UE_LOG(LogTraceServices, Error, TEXT("[MemAlloc] Invalid address (0x%llX) for MemoryScopePtr or ReallocFree event!"), Ptr);
+			UE_LOGF(LogTraceServices, Error, "[MemAlloc] Invalid address (0x%llX) for MemoryScopePtr or ReallocFree event!", Ptr);
 		}
 	}
 }
@@ -2575,50 +2938,10 @@ void FAllocationsProvider::EditOnAnalysisCompleted(double Time)
 	{
 		if (TagTracker.GetNumErrors() > 0)
 		{
-			UE_LOG(LogTraceServices, Error, TEXT("[MemAlloc] TagTracker errors: %u"), TagTracker.GetNumErrors());
+			UE_LOGF(LogTraceServices, Error, "[MemAlloc] TagTracker errors: %u", TagTracker.GetNumErrors());
 		}
 		return;
 	}
-
-#if 0
-	const bool bResetTimelineAtEnd = false;
-
-	// Add all live allocs to SbTree (with infinite end time).
-	uint64 LiveAllocsTotalSize = 0;
-	LiveAllocs.Enumerate([](const FAllocationItem& Alloc)
-	{
-		FAllocationItem* AllocationPtr = const_cast<FAllocationItem*>(&Alloc);
-
-		LiveAllocsTotalSize += AllocationPtr->GetSize();
-
-		// Assign same event index to all live allocs at the end of the session.
-		AllocationPtr->EndEventIndex = EventIndex;
-
-		SbTree->AddAlloc(AllocationPtr);
-
-		uint32 EventDistance = AllocationPtr->EndEventIndex - AllocationPtr->StartEventIndex;
-		UpdateHistogramByEventDistance(EventDistance);
-	});
-	//TODO: LiveAllocs.RemoveAll();
-	check(TotalAllocatedMemory == LiveAllocsTotalSize);
-
-	if (bResetTimelineAtEnd)
-	{
-		AdvanceTimelines(Time + 10 * DefaultTimelineSampleGranularity);
-
-		const uint32 LiveAllocsTotalCount = TotalLiveAllocations;
-		LiveAllocs.Empty();
-
-		// Update stats for the last timeline sample (reset to zero).
-		TotalAllocatedMemory = 0;
-		TotalSwapMemory = 0;
-		SampleMinTotalAllocatedMemory = 0;
-		SampleMinLiveAllocations = 0;
-		SampleMinSwapMemory = 0;
-		SampleMinCompressedSwapMemory = 0;
-		SampleFreeEvents += LiveAllocsTotalCount;
-	}
-#endif
 
 	// Flush the last cached timeline sample.
 	AdvanceTimelines(std::numeric_limits<double>::infinity());
@@ -2640,38 +2963,38 @@ void FAllocationsProvider::EditOnAnalysisCompleted(double Time)
 
 	if (AllocWarnings > 0 || FreeWarnings > 0 || HeapWarnings > 0 || SwapWarnings > 0 || MiscWarnings > 0)
 	{
-		UE_LOG(LogTraceServices, Warning, TEXT("[MemAlloc] %llu warnings (%llu ALLOC + %llu FREE + %llu HEAP + %llu SWAP + %llu other)"),
+		UE_LOGF(LogTraceServices, Warning, "[MemAlloc] %llu warnings (%llu ALLOC + %llu FREE + %llu HEAP + %llu SWAP + %llu other)",
 			AllocWarnings + FreeWarnings + HeapWarnings + SwapWarnings + MiscWarnings,
 			AllocWarnings, FreeWarnings, HeapWarnings, SwapWarnings, MiscWarnings);
 	}
 	if (TagTracker.GetNumWarnings() > 0)
 	{
-		UE_LOG(LogTraceServices, Warning, TEXT("[MemAlloc] TagTracker warnings: %u"), TagTracker.GetNumWarnings());
+		UE_LOGF(LogTraceServices, Warning, "[MemAlloc] TagTracker warnings: %u", TagTracker.GetNumWarnings());
 	}
 
 	if (AllocErrors > 0)
 	{
-		UE_LOG(LogTraceServices, Error, TEXT("[MemAlloc] ALLOC event errors: %llu"), AllocErrors);
+		UE_LOGF(LogTraceServices, Error, "[MemAlloc] ALLOC event errors: %llu", AllocErrors);
 	}
 	if (FreeErrors > 0)
 	{
-		UE_LOG(LogTraceServices, Error, TEXT("[MemAlloc] FREE event errors: %llu"), FreeErrors);
+		UE_LOGF(LogTraceServices, Error, "[MemAlloc] FREE event errors: %llu", FreeErrors);
 	}
 	if (HeapErrors > 0)
 	{
-		UE_LOG(LogTraceServices, Error, TEXT("[MemAlloc] HEAP event errors: %llu"), HeapErrors);
+		UE_LOGF(LogTraceServices, Error, "[MemAlloc] HEAP event errors: %llu", HeapErrors);
 	}
 	if (SwapErrors > 0)
 	{
-		UE_LOG(LogTraceServices, Error, TEXT("[MemAlloc] SWAP event errors: %llu"), SwapErrors);
+		UE_LOGF(LogTraceServices, Error, "[MemAlloc] SWAP event errors: %llu", SwapErrors);
 	}
 	if (MiscErrors > 0)
 	{
-		UE_LOG(LogTraceServices, Error, TEXT("[MemAlloc] Other errors: %llu"), MiscErrors);
+		UE_LOGF(LogTraceServices, Error, "[MemAlloc] Other errors: %llu", MiscErrors);
 	}
 	if (TagTracker.GetNumErrors() > 0)
 	{
-		UE_LOG(LogTraceServices, Error, TEXT("[MemAlloc] TagTracker errors: %u"), TagTracker.GetNumErrors());
+		UE_LOGF(LogTraceServices, Error, "[MemAlloc] TagTracker errors: %u", TagTracker.GetNumErrors());
 	}
 
 	uint64 TotalEventCount = 0;
@@ -2680,9 +3003,11 @@ void FAllocationsProvider::EditOnAnalysisCompleted(double Time)
 		FRootHeap* RootHeap = RootHeaps[RootHeapIdx];
 		if (RootHeap)
 		{
+			RootHeap->LogStats();
 			TotalEventCount += RootHeap->EventIndex;
 		}
 	}
+
 	uint32 NumHeapSpecs = 0;
 	for (FHeapSpec* HeapSpec : HeapSpecs)
 	{
@@ -2691,10 +3016,11 @@ void FAllocationsProvider::EditOnAnalysisCompleted(double Time)
 			++NumHeapSpecs;
 		}
 	}
-	UE_LOG(LogTraceServices, Log, TEXT("[MemAlloc] Indexed: %llu events"), TotalEventCount);
-	UE_LOG(LogTraceServices, Log, TEXT("[MemAlloc] Traced: %llu alloc events, %llu free events, %llu heap events, %llu swap op events"),
+
+	UE_LOGF(LogTraceServices, Log, "[MemAlloc] Total Indexed: %llu events", TotalEventCount);
+	UE_LOGF(LogTraceServices, Log, "[MemAlloc] Traced: %llu alloc events, %llu free events, %llu heap events, %llu swap op events",
 		AllocEvents, FreeEvents, HeapEvents, SwapOpEvents);
-	UE_LOG(LogTraceServices, Log, TEXT("[MemAlloc] Analysis completed (%llu allocs, %llu frees, %llu heaps, %u heap specs)."),
+	UE_LOGF(LogTraceServices, Log, "[MemAlloc] Analysis completed (%llu allocs, %llu frees, %llu heaps, %u heap specs).",
 		AllocCount, FreeCount, HeapCount, NumHeapSpecs);
 }
 

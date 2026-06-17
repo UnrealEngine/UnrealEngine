@@ -56,6 +56,9 @@ namespace UE::Audio::Insights
 
 		UE_API static const TMap<FString, TSet<FString>> GetInitEventTypeFilters();
 
+		UE_API void RegisterExternalEventTypes(const TMap<FString, TSet<FString>>& InCategoriesToEvents);
+		UE_API void RegisterExternalDisplayNames(const TMap<FString, FText>& InDisplayNames);
+
 		UE_API virtual FName GetName() const override;
 		UE_API virtual FText GetDisplayName() const override;
 		UE_API virtual EDefaultDashboardTabStack GetDefaultTabStack() const override;
@@ -63,6 +66,7 @@ namespace UE::Audio::Insights
 		
 		UE_API virtual FReply OnDataRowKeyInput(const FGeometry& Geometry, const FKeyEvent& KeyEvent) const override;
 		UE_API virtual TSharedRef<SWidget> MakeWidget(TSharedRef<SDockTab> OwnerTab, const FSpawnTabArgs& SpawnTabArgs) override;
+		UE_API virtual TSharedRef<SWidget> GenerateWidgetForColumn(TSharedRef<IDashboardDataViewEntry> InRowData, const FName& Column) override;
 		UE_API virtual void RefreshFilteredEntriesListView() override;
 
 	protected:
@@ -98,18 +102,16 @@ namespace UE::Audio::Insights
 
 		void UpdateCustomEventLogFilters(const IDashboardDataViewEntry& Entry);
 		TSharedRef<FAudioEventLogFilter> CreateNewEventFilterType(const TSharedPtr<FFilterCategory>& FilterCategory, const FString& EventType);
+		const TSharedPtr<FFilterCategory>& FindOrAddFilterCategory(const FString& CategoryName);
 		bool PassesEventTypeFilter(const FEventLogFilterID EventLogID) const;
 
 		void BuildVisibleColumnsMenuContent(FMenuBuilder& MenuBuilder);
-		void BuildAutoStopCachingMenuContent(FMenuBuilder& MenuBuilder);
 
 		void SortByPredicate(TFunctionRef<bool(const class FAudioEventLogDashboardEntry&, const class FAudioEventLogDashboardEntry&)> Predicate);
 
 #if WITH_EDITOR
 		void OnReadEditorSettings(const FAudioEventLogSettings& InSettings);
 		void OnWriteEditorSettings(FAudioEventLogSettings& OutSettings);
-
-		void OnCacheChunkOverwritten(const double NewCacheStartTimestamp);
 
 		void RemoveDeletedCustomEvents(const TMap<FString, FAudioEventLogCustomEvents>& CustomEventsFromSettings);
 		void AddNewCustomEvents(const TMap<FString, FAudioEventLogCustomEvents>& CustomEventsFromSettings);
@@ -118,10 +120,10 @@ namespace UE::Audio::Insights
 #endif // WITH_EDITOR
 
 		void OnTimingViewTimeMarkerChanged(double InTimeMarker);
-
-		void UpdateCacheMessageProcessMethod();
+		void OnTimeControlMethodReset();
 
 		void BindCommands();
+		void ClearInspectState();
 		void ResetInspectTimestamp();
 
 		void ClearActiveAudioDeviceEntries();
@@ -147,20 +149,11 @@ namespace UE::Audio::Insights
 		
 		const TMap<FString, TSet<FString>> InitEventTypeFilters;
 		TMap<FString, FAudioEventLogCustomEvents> CachedCustomEventSettings;
+		TMap<FString, TSet<FString>> ExternalEventTypeFilters;
+		TMap<FString, FText> ExternalDisplayNames;
 
 		double BeginTimestamp = 0.0;
 		bool bAutoScroll = true;
-
-#if WITH_EDITOR
-		enum class EAutoStopCachingMode
-		{
-			WhenInLastChunk,
-			OnInspect,
-			Never
-		};
-
-		EAutoStopCachingMode AutoStopCachingMode = EAutoStopCachingMode::WhenInLastChunk;
-#endif // WITH_EDITOR
 	};
 } // namespace UE::Audio::Insights
 

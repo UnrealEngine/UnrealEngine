@@ -57,12 +57,7 @@ namespace UE::SceneState
 	/** Applies a given binding batch to a target view within an execution context */
 	bool ApplyBatch(const FSceneStateExecutionContext& InContext, const FApplyBatchParams& InParams);
 
-	/**
-	 * Given a FPropertyVisitorPath, attempt to resolve that to a valid data pointer.
-	 * RootObject is required to implement ResolveVisitedPathInfo to provide the resolver logic.
-	 * TODO: FPropertyVisitorPath::GetPropertyDataPtr only takes a UObject ptr.
-	 * @see FPropertyVisitorPath::GetPropertyDataPtr
-	 */
+	UE_DEPRECATED(5.8, "Use PropertyVisitorHelpers::ResolveVisitedPath instead")
 	UE_API void* ResolveVisitedPath(const UScriptStruct* InRootObject, void* InRootData, const FPropertyVisitorPath& InPath);
 
 	/**
@@ -99,6 +94,18 @@ namespace UE::SceneState
 		, const TCHAR* InObjectName
 		, const TCHAR* InContextName = nullptr
 		, TFunctionRef<void(UObject*)> InOnPreDiscardOldObject = [](UObject*){});
+	
+#if WITH_EDITOR
+namespace Editor
+{
+	/** Returns true if the struct or its super structs contains the given metadata. */
+	UE_API bool StructHasMetaData(const UStruct* InStruct, FName InMetaData, bool bInIncludeSuperStructs);
+
+	/** Returns true if the struct or its super structs contains any of the given metadata. */
+	UE_API bool StructHasAnyMetaData(const UStruct* InStruct, TConstArrayView<FName> InMetaData, bool bInIncludeSuperStructs);
+
+} // UE::SceneState::Editor
+#endif
 
 } // UE::SceneState
 

@@ -7,7 +7,8 @@
 #include "HAL/MemoryBase.h"
 #include "HAL/PlatformMemory.h"
 #include "ProfilingDebugging/MemoryTrace.h"
-#include "Templates/IsPointer.h"
+
+#include <type_traits>
 
 #ifndef UE_USE_VERYLARGEPAGEALLOCATOR
 #define UE_USE_VERYLARGEPAGEALLOCATOR 0
@@ -76,9 +77,7 @@ struct FScopedMallocTimer
 	UE_FORCEINLINE_HINT FScopedMallocTimer(int32 InIndex)
 	{
 	}
-	UE_FORCEINLINE_HINT ~FScopedMallocTimer()
-	{
-	}
+	UE_FORCEINLINE_HINT ~FScopedMallocTimer() = default;
 	UE_FORCEINLINE_HINT void Hit(int32 InIndex)
 	{
 	}
@@ -124,7 +123,7 @@ struct FMemory
 	template< class T > 
 	static inline void Memset( T& Src, uint8 ValueToSet )
 	{
-		static_assert( !TIsPointer<T>::Value, "For pointers use the three parameters function");
+		static_assert( !std::is_pointer_v<T>, "For pointers use the three parameters function");
 		Memset( &Src, ValueToSet, sizeof( T ) );
 	}
 
@@ -153,7 +152,7 @@ struct FMemory
 	template< class T > 
 	static inline void Memzero( T& Src )
 	{
-		static_assert( !TIsPointer<T>::Value, "For pointers use the two parameters function");
+		static_assert( !std::is_pointer_v<T>, "For pointers use the two parameters function");
 		Memzero( &Src, sizeof( T ) );
 	}
 
@@ -165,7 +164,7 @@ struct FMemory
 	template< class T > 
 	static inline void Memcpy( T& Dest, const T& Src )
 	{
-		static_assert( !TIsPointer<T>::Value, "For pointers use the three parameters function");
+		static_assert( !std::is_pointer_v<T>, "For pointers use the three parameters function");
 		Memcpy( &Dest, &Src, sizeof( T ) );
 	}
 

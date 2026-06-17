@@ -71,19 +71,11 @@ static FAutoConsoleVariableRef CVarNaniteStreamingNumInitialRootPages(
 	ECVF_RenderThreadSafe | ECVF_ReadOnly
 );
 
-static int32 GNaniteStreamingNumInitialImposters = 2048;
-static FAutoConsoleVariableRef CVarNaniteStreamingNumInitialImposters(
-	TEXT("r.Nanite.Streaming.NumInitialImposters"),
-	GNaniteStreamingNumInitialImposters,
-	TEXT("Number of imposters in initial allocation. Allowed to grow on demand if r.Nanite.Streaming.DynamicallyGrowAllocations is enabled."),
-	ECVF_RenderThreadSafe | ECVF_ReadOnly
-);
-
 static int32 GNaniteStreamingDynamicallyGrowAllocations = 1;
 static FAutoConsoleVariableRef CVarNaniteStreamingDynamicallyGrowAllocations(
 	TEXT("r.Nanite.Streaming.DynamicallyGrowAllocations"),
 	GNaniteStreamingDynamicallyGrowAllocations,
-	TEXT("Determines if root page and imposter allocations are allowed to grow dynamically from initial allocation set by r.Nanite.Streaming.NumInitialRootPages and r.Nanite.Streaming.NumInitialImposters"),
+	TEXT("Determines if root page allocations are allowed to grow dynamically from initial allocation set by r.Nanite.Streaming.NumInitialRootPages"),
 	ECVF_RenderThreadSafe | ECVF_ReadOnly
 );
 
@@ -92,14 +84,6 @@ static FAutoConsoleVariableRef CVarNaniteStreamingMaxPendingPages(
 	TEXT("r.Nanite.Streaming.MaxPendingPages"),
 	GNaniteStreamingMaxPendingPages,
 	TEXT("Maximum number of pages that can be pending for installation."),
-	ECVF_RenderThreadSafe | ECVF_ReadOnly
-);
-
-static int32 GNaniteStreamingImposters = 1;
-static FAutoConsoleVariableRef CVarNaniteStreamingImposters(
-	TEXT("r.Nanite.Streaming.Imposters"),
-	GNaniteStreamingImposters,
-	TEXT("Load imposters used for faster rendering of distant objects. Requires additional memory and might not be worthwhile for scenes with HLOD or no distant objects."),
 	ECVF_RenderThreadSafe | ECVF_ReadOnly
 );
 
@@ -225,7 +209,6 @@ static_assert(NANITE_MAX_RESOURCE_PAGES_BITS + NANITE_MAX_GROUP_PARTS_BITS + NAN
 DECLARE_STATS_GROUP_SORTBYNAME(	TEXT("NaniteStreaming"),					STATGROUP_NaniteStreaming,								STATCAT_Advanced);
 
 DECLARE_DWORD_ACCUMULATOR_STAT( TEXT("Nanite Resources"),					STAT_NaniteStreaming00_NaniteResources,					STATGROUP_NaniteStreaming);
-DECLARE_DWORD_ACCUMULATOR_STAT(	TEXT("Imposters"),							STAT_NaniteStreaming01_Imposters,						STATGROUP_NaniteStreaming);
 DECLARE_DWORD_ACCUMULATOR_STAT(	TEXT("HierarchyNodes"),						STAT_NaniteStreaming02_HierarchyNodes,					STATGROUP_NaniteStreaming);
 DECLARE_DWORD_ACCUMULATOR_STAT(	TEXT("    Peak"),							STAT_NaniteStreaming03_PeakHierarchyNodes,				STATGROUP_NaniteStreaming);
 DECLARE_DWORD_ACCUMULATOR_STAT( TEXT("    Max Depth"),						STAT_NaniteStreaming04_MaxHierarchyLevels,				STATGROUP_NaniteStreaming);
@@ -237,7 +220,6 @@ DECLARE_DWORD_ACCUMULATOR_STAT(	TEXT("    Limit"),							STAT_NaniteStreaming09_
 DECLARE_DWORD_ACCUMULATOR_STAT(	TEXT("Streaming Pool Pages"),				STAT_NaniteStreaming0A_StreamingPoolPages,				STATGROUP_NaniteStreaming);
 DECLARE_DWORD_ACCUMULATOR_STAT(	TEXT("Total Streaming Pages"),				STAT_NaniteStreaming0B_TotalStreamingPages,				STATGROUP_NaniteStreaming);
 
-DECLARE_FLOAT_ACCUMULATOR_STAT( TEXT("Imposter Size (MB)"),					STAT_NaniteStreaming10_ImpostersSizeMB,					STATGROUP_NaniteStreaming);
 DECLARE_FLOAT_ACCUMULATOR_STAT(	TEXT("Hierarchy Size (MB)"),				STAT_NaniteStreaming11_HiearchySizeMB,					STATGROUP_NaniteStreaming);
 
 DECLARE_FLOAT_ACCUMULATOR_STAT(	TEXT("Total Pool Size (MB)"),				STAT_NaniteStreaming12_TotalPoolSizeMB,					STATGROUP_NaniteStreaming);
@@ -581,14 +563,12 @@ void FStreamingManager::InitRHI(FRHICommandListBase& RHICmdList)
 
 	// Keep non-reserved resource allocations grow only for now to avoid repeating expensive resizes
 	Hierarchy.Allocator = FSpanAllocator(true);
-	ImposterData.Allocator = FSpanAllocator(true);
 
 	if (!bReservedResource || GNaniteStreamingReservedResourceRootPageGrowOnly != 0)
 	{
 		ClusterPageData.Allocator = FSpanAllocator(true);
 	}
 		
-	ImposterData.DataBuffer = AllocatePooledBufferCurrentLLMTag(RHICmdList, FRDGBufferDesc::CreateByteAddressDesc(4), TEXT("Nanite.StreamingManager.ImposterData"));
 	ClusterPageData.DataBuffer = AllocatePooledBufferCurrentLLMTag(RHICmdList, ClusterDataBufferDesc, TEXT("Nanite.StreamingManager.ClusterPageData"));
 	Hierarchy.DataBuffer = AllocatePooledBufferCurrentLLMTag(RHICmdList, FRDGBufferDesc::CreateByteAddressDesc(4), TEXT("Nanite.StreamingManager.HierarchyData"));
 
@@ -637,7 +617,8 @@ void FStreamingManager::ResetStreamingStateCPU()
 
 	NumPendingPages = 0;
 	NextPendingPageIndex = 0;
-	ModifiedResources.Empty();
+
+	// TODO: Need to do anything about ModifiedResources / InstalledPages / UninstalledPages here?
 
 	PendingPageStagingAllocator->Reset();
 }
@@ -656,7 +637,7 @@ void FStreamingManager::UpdatePageConfiguration()
 	const uint32 StreamingPoolSizeInMB = GNaniteStreamingPoolSize;
 	if (StreamingPoolSizeInMB >= MaxPoolSizeInMB)
 	{
-		UE_LOG(LogNaniteStreaming, Fatal, TEXT("Streaming pool size (%dMB) must be smaller than the largest allocation supported by the graphics hardware (%dMB)"), StreamingPoolSizeInMB, MaxPoolSizeInMB);
+		UE_LOGF(LogNaniteStreaming, Fatal, "Streaming pool size (%dMB) must be smaller than the largest allocation supported by the graphics hardware (%dMB)", StreamingPoolSizeInMB, MaxPoolSizeInMB);
 	}
 
 	const uint32 OldMaxStreamingPages = MaxStreamingPages;
@@ -702,7 +683,6 @@ void FStreamingManager::ReleaseRHI()
 		FMemory::Free(FixupChunk);
 	}
 
-	ImposterData.Release();
 	ClusterPageData.Release();
 	Hierarchy.Release();
 	ReadbackManager.Reset();
@@ -731,12 +711,15 @@ void FStreamingManager::Add( FResources* Resources )
 
 		const uint32 NumHierarchyNodes = Resources->HierarchyNodes.Num();
 		const uint32 NumHierarchyNodeDwords = NumHierarchyNodes * NANITE_HIERARCHY_NODE_SLICE_SIZE_DWORDS;
-		const uint32 NumAssemblyTransformDwords = Resources->AssemblyTransforms.Num() * NANITE_ASSEMBLY_TRANSFORM_SIZE_DWORDS;
+		const uint32 NumBoneIndexDwords = Resources->BoneIndices.Num();
+		const uint32 NumAssemblyTransforms = Resources->AssemblyTransforms.Num();
+		const uint32 NumAssemblyTransformDwords = NumAssemblyTransforms * NANITE_ASSEMBLY_TRANSFORM_SIZE_DWORDS;
 		const uint32 NumBoneAttachmentDataDwords = Resources->AssemblyBoneAttachmentData.Num();
-		const uint32 TotalHierarchyDwords = NumHierarchyNodeDwords + NumAssemblyTransformDwords + NumBoneAttachmentDataDwords;
+		const uint32 TotalHierarchyDwords = NumHierarchyNodeDwords + NumBoneIndexDwords + NumAssemblyTransformDwords + NumBoneAttachmentDataDwords;
 
 		Resources->HierarchyOffset = Hierarchy.Allocator.Allocate(TotalHierarchyDwords);
-		Resources->AssemblyTransformOffset = NumAssemblyTransformDwords > 0 ? Resources->HierarchyOffset + NumHierarchyNodeDwords : MAX_uint32;
+		Resources->AssemblyTransformOffset = NumAssemblyTransformDwords > 0 ? Resources->HierarchyOffset + NumHierarchyNodeDwords + NumBoneIndexDwords : MAX_uint32;
+		Resources->NumAssemblyTransforms = NumAssemblyTransforms;
 		Resources->NumHierarchyNodes = NumHierarchyNodes;
 		Resources->NumHierarchyDwords = TotalHierarchyDwords;
 		Hierarchy.TotalUpload += TotalHierarchyDwords;
@@ -752,7 +735,7 @@ void FStreamingManager::Add( FResources* Resources )
 		Resources->RootPageIndex = ClusterPageData.Allocator.Allocate( Resources->NumRootPages );
 		if (GNaniteStreamingDynamicallyGrowAllocations == 0 && (uint32)ClusterPageData.Allocator.GetMaxSize() > NumInitialRootPages)
 		{
-			UE_LOG(LogNaniteStreaming, Fatal, TEXT("Out of root pages. Increase the initial root page allocation (r.Nanite.Streaming.NumInitialRootPages) or allow it to grow dynamically (r.Nanite.Streaming.DynamicallyGrowAllocations)."));
+			UE_LOGF(LogNaniteStreaming, Fatal, "Out of root pages. Increase the initial root page allocation (r.Nanite.Streaming.NumInitialRootPages) or allow it to grow dynamically (r.Nanite.Streaming.DynamicallyGrowAllocations).");
 		}
 		StatNumRootPages += Resources->NumRootPages;
 
@@ -760,25 +743,11 @@ void FStreamingManager::Add( FResources* Resources )
 		SET_DWORD_STAT(STAT_NaniteStreaming07_PeakRootPages, StatPeakRootPages);
 
 
-	#if !NANITE_IMPOSTERS_SUPPORTED
-		check(Resources->ImposterAtlas.Num() == 0);
-	#endif
-		if (GNaniteStreamingImposters && Resources->ImposterAtlas.Num())
-		{
-			Resources->ImposterIndex = ImposterData.Allocator.Allocate(1);
-			if (GNaniteStreamingDynamicallyGrowAllocations == 0 && ImposterData.Allocator.GetMaxSize() > GNaniteStreamingNumInitialImposters)
-			{
-				UE_LOG(LogNaniteStreaming, Fatal, TEXT("Out of imposters. Increase the initial imposter allocation (r.Nanite.Streaming.NumInitialImposters) or allow it to grow dynamically (r.Nanite.Streaming.DynamicallyGrowAllocations)."));
-			}
-			ImposterData.TotalUpload++;
-			INC_DWORD_STAT_BY( STAT_NaniteStreaming01_Imposters, 1 );
-		}
-
 		if ((uint32)Resources->RootPageIndex >= MaxRootPages)
 		{
 			const uint32 MaxPagePoolSize = GetMaxPagePoolSizeInMB();
-			UE_LOG(LogNaniteStreaming, Fatal, TEXT(	"Cannot allocate more root pages %d/%d. Pool resource has grown to maximum size of %dMB.\n"
-													"%dMB is spent on streaming data, leaving %dMB for %d root pages."),
+			UE_LOGF(LogNaniteStreaming, Fatal, "Cannot allocate more root pages %d/%d. Pool resource has grown to maximum size of %dMB.\n"
+													"%dMB is spent on streaming data, leaving %dMB for %d root pages.",
 													MaxRootPages, MaxRootPages, MaxPagePoolSize, GNaniteStreamingPoolSize, MaxPagePoolSize - GNaniteStreamingPoolSize, MaxRootPages);
 		}
 		RootPageInfos.SetNum(ClusterPageData.Allocator.GetMaxSize());
@@ -852,17 +821,10 @@ void FStreamingManager::Remove( FResources* Resources )
 		Hierarchy.Allocator.Free( Resources->HierarchyOffset, Resources->NumHierarchyDwords );
 		Resources->HierarchyOffset = INDEX_NONE;
 
-		const uint32 RootPageIndex = Resources->RootPageIndex;
+		const uint32 BaseRootPageIndex = Resources->RootPageIndex;
 		const uint32 NumRootPages = Resources->NumRootPages;
-		ClusterPageData.Allocator.Free( RootPageIndex, NumRootPages);
+		ClusterPageData.Allocator.Free(BaseRootPageIndex, NumRootPages);
 		Resources->RootPageIndex = INDEX_NONE;
-
-		if (Resources->ImposterIndex != INDEX_NONE)
-		{
-			ImposterData.Allocator.Free( Resources->ImposterIndex, 1 );
-			Resources->ImposterIndex = INDEX_NONE;
-			DEC_DWORD_STAT_BY( STAT_NaniteStreaming01_Imposters, 1 );
-		}
 
 		StatNumHierarchyNodes -= Resources->NumHierarchyNodes;
 
@@ -874,7 +836,7 @@ void FStreamingManager::Remove( FResources* Resources )
 		
 		StatNumRootPages -= NumRootPages;
 		
-		const uint32 VirtualPageRangeStart = RootPageInfos[RootPageIndex].VirtualPageRangeStart;
+		const uint32 VirtualPageRangeStart = RootPageInfos[BaseRootPageIndex].VirtualPageRangeStart;
 		
 		// Move all registered pages to the free list. No need to properly uninstall them as they are no longer referenced from the hierarchy.
 		for( uint32 PageIndex = NumRootPages; PageIndex < NumResourcePages; PageIndex++ )
@@ -896,9 +858,22 @@ void FStreamingManager::Remove( FResources* Resources )
 			}
 		}
 
-		for (uint32 i = 0; i < NumRootPages; i++)
+		for (uint32 LocalPageIndex = 0; LocalPageIndex < NumRootPages; LocalPageIndex++)
 		{
-			FRootPageInfo& RootPageInfo = RootPageInfos[RootPageIndex + i];
+			const uint32 RootPageIndex = BaseRootPageIndex + LocalPageIndex;
+			const uint32 GPUPageIndex = MaxStreamingPages + RootPageIndex;
+
+			FRootPageInfo& RootPageInfo = RootPageInfos[RootPageIndex];
+
+			if (RootPageInfo.FixupChunk)
+			{
+				FPageInfo PageInfo{ GPUPageIndex, RootPageInfo.FixupChunk->Header.NumClusters, Resources->RuntimeResourceID };
+				if (InstalledPages.Remove(PageInfo) == 0)
+				{
+					UninstalledPages.Add(PageInfo);
+				}
+			}
+
 			FMemory::Free(RootPageInfo.FixupChunk);
 
 			if (RootPageInfo.MaxHierarchyDepth != 0xFFu)
@@ -970,11 +945,6 @@ FRDGBufferSRV* FStreamingManager::GetHierarchySRV(FRDGBuilder& GraphBuilder) con
 FRDGBufferSRV* FStreamingManager::GetClusterPageDataSRV(FRDGBuilder& GraphBuilder) const
 {
 	return GraphBuilder.CreateSRV(GraphBuilder.RegisterExternalBuffer(ClusterPageData.DataBuffer));
-}
-
-FRDGBufferSRV* FStreamingManager::GetImposterDataSRV(FRDGBuilder& GraphBuilder) const
-{
-	return GraphBuilder.CreateSRV(GraphBuilder.RegisterExternalBuffer(ImposterData.DataBuffer));
 }
 
 void FStreamingManager::RegisterStreamingPage(uint32 RegisteredPageIndex, const FPageKey& Key)
@@ -1106,16 +1076,16 @@ static bool VerifyFixupChunk(const FFixupChunk& FixupChunk, const FResources& Re
 	{
 		if (bFatal)
 		{
-			UE_LOG(LogNaniteStreaming, Fatal,
-				TEXT("Encountered a corrupt fixup chunk for resource (%s). Magic: %4X. This should never happen."),
+			UE_LOGF(LogNaniteStreaming, Fatal,
+				"Encountered a corrupt fixup chunk for resource (%ls). Magic: %4X. This should never happen.",
 				GetNaniteResourceName(Resources),
 				FixupChunk.Header.Magic
 			);
 		}
 		else
 		{
-			UE_LOG(LogNaniteStreaming, Error,
-				TEXT("Encountered a corrupt fixup chunk for resource (%s). Magic: %4X. This should never happen."),
+			UE_LOGF(LogNaniteStreaming, Error,
+				"Encountered a corrupt fixup chunk for resource (%ls). Magic: %4X. This should never happen.",
 				GetNaniteResourceName(Resources),
 				FixupChunk.Header.Magic
 			);
@@ -1347,7 +1317,7 @@ void FStreamingManager::VerifyFixupState()
 						},
 						true);
 
-					UE_LOG(LogNaniteStreaming, Verbose, TEXT("FixupVerifyState failed for page GPUpage %u: Key: (%x, %u) Group: %u, Installed: %u, Satisfied: %u, PageDependencies: %s"),
+					UE_LOGF(LogNaniteStreaming, Verbose, "FixupVerifyState failed for page GPUpage %u: Key: (%x, %u) Group: %u, Installed: %u, Satisfied: %u, PageDependencies: %ls",
 														GPUPageIndex, ResidentPage.Key.RuntimeResourceID, ResidentPage.Key.PageIndex, i,
 														uint32(bInstalled), uint32(bSatisfied), *PageDependenciesStr);
 						
@@ -1376,10 +1346,19 @@ void FStreamingManager::UninstallResidentPage(uint32 GPUPageIndex, uint32 NumStr
 			ApplyFixups(*ResidentPageFixupChunks[GPUPageIndex], Resources, NoWriteGPUPages, NumStreamingPages, ResidentPage.Key.PageIndex, RootPageInfo->VirtualPageRangeStart, true, true, false);
 		}
 
-		Resources.NumResidentClusters -= ResidentPageFixupChunks[GPUPageIndex]->Header.NumClusters;
+		const uint32 NumClusters = ResidentPageFixupChunks[GPUPageIndex]->Header.NumClusters;
+
+		Resources.NumResidentClusters -= NumClusters;
 		check(Resources.NumResidentClusters > 0);
 		check(Resources.NumResidentClusters <= Resources.NumClusters);
 		ModifiedResources.Add(ResidentPage.Key.RuntimeResourceID, Resources.NumResidentClusters);
+		{
+			FPageInfo PageInfo{ GPUPageIndex, NumClusters, ResidentPage.Key.RuntimeResourceID };
+			if (InstalledPages.Remove(PageInfo) == 0)
+			{
+				UninstalledPages.Add(PageInfo);
+			}
+		}
 
 		if (ResidentPageFixupChunks[GPUPageIndex]->GetSize() <= 1024)
 		{
@@ -1474,7 +1453,7 @@ void FStreamingManager::InstallReadyPages( uint32 NumReadyOrSkippedPages )
 	if (NumReadyOrSkippedPages == 0)
 		return;
 
-	UE_LOG(LogNaniteStreaming, Verbose, TEXT("InstallReadyPages: %u"), NumReadyOrSkippedPages);
+	UE_LOGF(LogNaniteStreaming, Verbose, "InstallReadyPages: %u", NumReadyOrSkippedPages);
 
 	const uint32 StartPendingPageIndex = ( NextPendingPageIndex + MaxPendingPages - NumPendingPages ) % MaxPendingPages;
 
@@ -1529,7 +1508,7 @@ void FStreamingManager::InstallReadyPages( uint32 NumReadyOrSkippedPages )
 			FPendingPage& PendingPage = PendingPages[PendingPageIndex];
 
 			FResidentPage& ResidentPage = ResidentPages[PendingPage.GPUPageIndex];
-			UE_LOG(LogNaniteStreaming, Verbose, TEXT("Install GPUPage: %u, InstallKey: (%x, %u), ResidentKey: (%x, %u)"),
+			UE_LOGF(LogNaniteStreaming, Verbose, "Install GPUPage: %u, InstallKey: (%x, %u), ResidentKey: (%x, %u)",
 												PendingPage.GPUPageIndex, PendingPage.InstallKey.RuntimeResourceID, PendingPage.InstallKey.PageIndex,
 												ResidentPage.Key.RuntimeResourceID, ResidentPage.Key.PageIndex);
 
@@ -1540,13 +1519,13 @@ void FStreamingManager::InstallReadyPages( uint32 NumReadyOrSkippedPages )
 			FRootPageInfo* RootPageInfo = GetRootPage(PendingPage.InstallKey.RuntimeResourceID);
 			if (!RootPageInfo)
 			{
-				UE_LOG(LogNaniteStreaming, Verbose, TEXT("Skip install. Resource no longer exists."));
+				UE_LOGF(LogNaniteStreaming, Verbose, "Skip install. Resource no longer exists.");
 				continue;	// Resource no longer exists. Skip resource install.
 			}
 
 			if (RootPageInfo->bInvalidResource)
 			{
-				UE_LOG(LogNaniteStreaming, Verbose, TEXT("Skip install. Resource is marked invalid."));
+				UE_LOGF(LogNaniteStreaming, Verbose, "Skip install. Resource is marked invalid.");
 				continue;
 			}
 
@@ -1590,7 +1569,7 @@ void FStreamingManager::InstallReadyPages( uint32 NumReadyOrSkippedPages )
 
 			if (SrcPtr == nullptr || !VerifyFixupChunk(*(const FFixupChunk*)SrcPtr, Resources, false))
 			{
-				UE_LOG(LogNaniteStreaming, Verbose, TEXT("Skip install. FixupChunk is invalid. Marking resource as invalid."));
+				UE_LOGF(LogNaniteStreaming, Verbose, "Skip install. FixupChunk is invalid. Marking resource as invalid.");
 				RootPageInfo->bInvalidResource = true;
 				continue;
 			}
@@ -1610,6 +1589,7 @@ void FStreamingManager::InstallReadyPages( uint32 NumReadyOrSkippedPages )
 			check(Resources.NumResidentClusters > 0);
 			check(Resources.NumResidentClusters <= Resources.NumClusters);
 			ModifiedResources.Add(PendingPage.InstallKey.RuntimeResourceID, Resources.NumResidentClusters);
+			InstalledPages.Add(FPageInfo{ PendingPage.GPUPageIndex, FixupChunk->Header.NumClusters, PendingPage.InstallKey.RuntimeResourceID });
 
 			// Build list of GPU page dependencies
 			GPUPageDependencies.Reset();
@@ -1651,7 +1631,7 @@ void FStreamingManager::InstallReadyPages( uint32 NumReadyOrSkippedPages )
 			}
 			else
 			{
-				UE_LOG(LogNaniteStreaming, Verbose, TEXT("Skip upload."));
+				UE_LOGF(LogNaniteStreaming, Verbose, "Skip upload.");
 			}
 
 			// Apply fixups to install page
@@ -1776,11 +1756,25 @@ FRDGBuffer* FStreamingManager::ResizePoolAllocationIfNeeded(FRDGBuilder& GraphBu
 			const uint32 NumClusterUpdates = ClusterScatterUpdates->Num();
 
 			// Reinstall root pages
-			for (uint32 i = 0; i < (uint32)RootPageInfos.Num(); i++)
+			for (uint32 RootPageIndex = 0; RootPageIndex < (uint32)RootPageInfos.Num(); RootPageIndex++)
 			{
-				if (RootPageInfos[i].RuntimeResourceID != INDEX_NONE && RootPageInfos[i].FixupChunk)	// FixupChunk when the resource has been added, but ProcessNewResources hasn't run yet
+				const FRootPageInfo& RootPageInfo = RootPageInfos[RootPageIndex];
+				if (RootPageInfo.RuntimeResourceID != INDEX_NONE && RootPageInfo.FixupChunk)	// FixupChunk when the resource has been added, but ProcessNewResources hasn't run yet
 				{
-					ApplyFixups(*RootPageInfos[i].FixupChunk, *RootPageInfos[i].Resources, nullptr, MaxStreamingPages, MAX_uint32, RootPageInfos[i].VirtualPageRangeStart, false, false, true);
+					ApplyFixups(*RootPageInfo.FixupChunk, *RootPageInfo.Resources, nullptr, MaxStreamingPages, MAX_uint32, RootPageInfo.VirtualPageRangeStart, false, false, true);
+
+					FPageInfo PageInfo;
+					PageInfo.GPUPageIndex = OldMaxStreamingPages + RootPageIndex; // Old GPUPageIndex
+					PageInfo.NumClusters = RootPageInfo.FixupChunk->Header.NumClusters;
+					PageInfo.RuntimeResourceID = RootPageInfo.RuntimeResourceID;
+
+					if (InstalledPages.Remove(PageInfo) == 0)
+					{
+						UninstalledPages.Add(PageInfo);
+					}
+
+					PageInfo.GPUPageIndex = MaxStreamingPages + RootPageIndex; // New GPUPageIndex
+					InstalledPages.Add(PageInfo);
 				}
 			}
 
@@ -1834,12 +1828,17 @@ FRDGBuffer* FStreamingManager::ResizePoolAllocationIfNeeded(FRDGBuilder& GraphBu
 		MemsetParams.DstOffset = 0;
 		MemsetResource(GraphBuilder, GraphBuilder.CreateUAV(ClusterPageDataBuffer), MemsetParams);
 	
-		ResetStreamingStateCPU();		
+		ResetStreamingStateCPU();
 		bPendingPoolReset = false;
 	}
 	else
 	{
 		ClusterPageDataBuffer = ResizeByteAddressBufferIfNeededWithCurrentLLMTag(GraphBuilder, ClusterPageData.DataBuffer, AllocatedPagesSize, TEXT("Nanite.StreamingManager.ClusterPageData"));		
+		if (!bClusterPageDataAllocated && (MaxStreamingPages != OldMaxStreamingPages))
+		{
+			// Even if GPU data is just allocated for the first time, we need to reset CPU state if MaxStreamingPages changed
+			ResetStreamingStateCPU();
+		}
 		bClusterPageDataAllocated = true;
 	}
 
@@ -1867,21 +1866,6 @@ void FStreamingManager::ProcessNewResources(FRDGBuilder& GraphBuilder, FRDGBuffe
 	FRDGBuffer* HierarchyDataBuffer = ResizeByteAddressBufferIfNeededWithCurrentLLMTag(GraphBuilder, Hierarchy.DataBuffer, NumAllocatedHierarchyDwords * sizeof(uint32), TEXT("Nanite.StreamingManager.Hierarchy"));
 	Hierarchy.UploadBuffer.Init(GraphBuilder, Hierarchy.TotalUpload, sizeof(uint32), false, TEXT("Nanite.StreamingManager.HierarchyUpload"));
 
-	FRDGBuffer* ImposterDataBuffer = nullptr;
-	const bool bUploadImposters = GNaniteStreamingImposters && ImposterData.TotalUpload > 0;
-	if (bUploadImposters)
-	{
-		check(NANITE_IMPOSTERS_SUPPORTED != 0);
-		uint32 WidthInTiles = 12;
-		uint32 TileSize = 12;
-		uint32 AtlasBytes = FMath::Square( WidthInTiles * TileSize ) * sizeof( uint16 );
-		ImposterData.Allocator.Consolidate();
-		const uint32 NumAllocatedImposters = FMath::Max( RoundUpToSignificantBits(ImposterData.Allocator.GetMaxSize(), 2), (uint32)GNaniteStreamingNumInitialImposters );
-		ImposterDataBuffer = ResizeByteAddressBufferIfNeededWithCurrentLLMTag(GraphBuilder, ImposterData.DataBuffer, NumAllocatedImposters * AtlasBytes, TEXT("Nanite.StreamingManager.ImposterData"));
-		ImposterData.UploadBuffer.Init(GraphBuilder, ImposterData.TotalUpload, AtlasBytes, false, TEXT("Nanite.StreamingManager.ImposterDataUpload"));
-
-		SET_FLOAT_STAT(STAT_NaniteStreaming10_ImpostersSizeMB, NumAllocatedImposters * AtlasBytes / 1048576.0f);
-	}
 
 	// Calculate total required size
 	uint32 TotalPageSize = 0;
@@ -1968,32 +1952,36 @@ void FStreamingManager::ProcessNewResources(FRDGBuilder& GraphBuilder, FRDGBuffe
 			}
 
 			Resources->NumResidentClusters += NumClusters; // clusters in root pages are always streamed in
+
+			InstalledPages.Add(FPageInfo{ GPUPageIndex, NumClusters, Resources->RuntimeResourceID });
 		}
 
 		ModifiedResources.Add(Resources->RuntimeResourceID, Resources->NumResidentClusters);
 
 		const uint32 HierarchyNodeSizeDwords = Resources->HierarchyNodes.Num() * NANITE_HIERARCHY_NODE_SLICE_SIZE_DWORDS;
+		const uint32 BoneIndicesSizeDwords = Resources->BoneIndices.Num();
 		const uint32 AssemblyTransformSizeDwords = Resources->AssemblyTransforms.Num() * NANITE_ASSEMBLY_TRANSFORM_SIZE_DWORDS;
 		const uint32 AssemblyBoneAttachmentSizeDwords = Resources->AssemblyBoneAttachmentData.Num();
 		Hierarchy.UploadBuffer.Add(Resources->HierarchyOffset, Resources->HierarchyNodes.GetData(), HierarchyNodeSizeDwords);
+		if (BoneIndicesSizeDwords > 0)
+		{
+			Hierarchy.UploadBuffer.Add(Resources->HierarchyOffset + HierarchyNodeSizeDwords, Resources->BoneIndices.GetData(), BoneIndicesSizeDwords);
+		}
 		if (AssemblyTransformSizeDwords > 0)
 		{
-			Hierarchy.UploadBuffer.Add(Resources->HierarchyOffset + HierarchyNodeSizeDwords, Resources->AssemblyTransforms.GetData(), AssemblyTransformSizeDwords);
+			Hierarchy.UploadBuffer.Add(Resources->HierarchyOffset + HierarchyNodeSizeDwords + BoneIndicesSizeDwords, Resources->AssemblyTransforms.GetData(), AssemblyTransformSizeDwords);
 		}
 		if (AssemblyBoneAttachmentSizeDwords > 0)
 		{
-			Hierarchy.UploadBuffer.Add(Resources->HierarchyOffset + HierarchyNodeSizeDwords + AssemblyTransformSizeDwords, Resources->AssemblyBoneAttachmentData.GetData(), AssemblyBoneAttachmentSizeDwords);
+			Hierarchy.UploadBuffer.Add(Resources->HierarchyOffset + HierarchyNodeSizeDwords + BoneIndicesSizeDwords + AssemblyTransformSizeDwords, Resources->AssemblyBoneAttachmentData.GetData(), AssemblyBoneAttachmentSizeDwords);
 		}
-		if (bUploadImposters && Resources->ImposterAtlas.Num() > 0)
-		{
-			ImposterData.UploadBuffer.Add(Resources->ImposterIndex, Resources->ImposterAtlas.GetData());
-		}
-
 		// We can't free the CPU data in editor builds because the resource might be kept around and used for cooking later.
 	#if !WITH_EDITOR
 		Resources->RootData.Empty();
 		Resources->HierarchyNodes.Empty();
-		Resources->ImposterAtlas.Empty();
+		Resources->BoneIndices.Empty();
+		Resources->AssemblyTransforms.Empty();
+		Resources->AssemblyBoneAttachmentData.Empty();
 	#endif
 	}
 
@@ -2002,12 +1990,6 @@ void FStreamingManager::ProcessNewResources(FRDGBuilder& GraphBuilder, FRDGBuffe
 		Hierarchy.UploadBuffer.ResourceUploadTo(GraphBuilder, HierarchyDataBuffer);
 
 		RootPageUploader.ResourceUploadTo(GraphBuilder, ClusterPageDataBuffer);
-
-		if (bUploadImposters)
-		{
-			ImposterData.TotalUpload = 0;
-			ImposterData.UploadBuffer.ResourceUploadTo(GraphBuilder, ImposterDataBuffer);
-		}
 	}
 
 	PendingAdds.Reset();
@@ -2058,6 +2040,12 @@ uint32 FStreamingManager::DetermineReadyOrSkippedPages(uint32& TotalPageSize)
 			FPendingPage& PendingPage = PendingPages[ PendingPageIndex ];
 			bool bFreePageFromStagingAllocator = false;
 #if WITH_EDITOR
+			// Handle any DDC request that completed
+			if (PendingPage.DCCRequestCompleted.exchange(false, std::memory_order_acquire))
+			{
+				PendingPage.State = PendingPage.SharedBuffer.IsNull() ? FPendingPage::EState::DDC_Failed : FPendingPage::EState::DDC_Ready;
+			}
+
 			if (PendingPage.State == FPendingPage::EState::DDC_Ready)
 			{
 				if (PendingPage.RetryCount > 0)
@@ -2065,7 +2053,7 @@ uint32 FStreamingManager::DetermineReadyOrSkippedPages(uint32& TotalPageSize)
 					FResources* Resources = GetResources(PendingPage.InstallKey.RuntimeResourceID);
 					if (Resources)
 					{
-						UE_LOG(LogNaniteStreaming, Log, TEXT("Nanite DDC retry succeeded for '%s' (Page %d) after %d attempts."), *Resources->ResourceName, PendingPage.InstallKey.PageIndex, PendingPage.RetryCount);
+						UE_LOGF(LogNaniteStreaming, Log, "Nanite DDC retry succeeded for '%ls' (Page %d) after %d attempts.", *Resources->ResourceName, PendingPage.InstallKey.PageIndex, PendingPage.RetryCount);
 					}
 				}
 			}
@@ -2084,12 +2072,12 @@ uint32 FStreamingManager::DetermineReadyOrSkippedPages(uint32& TotalPageSize)
 					
 					if(PendingPage.RetryCount == 1)	// Only warn on first retry to prevent spam
 					{
-						UE_LOG(LogNaniteStreaming, Log, TEXT("Nanite DDC request failed for '%s' (Page %d)."), *Resources->ResourceName, PendingPage.InstallKey.PageIndex);
+						UE_LOGF(LogNaniteStreaming, Log, "Nanite DDC request failed for '%ls' (Page %d).", *Resources->ResourceName, PendingPage.InstallKey.PageIndex);
 					}
 					
 					if (GNaniteStreamingNumRetries < 0 || PendingPage.RetryCount <= (uint32)GNaniteStreamingNumRetries)
 					{
-						UE_LOG(LogNaniteStreaming, Log, TEXT("Retrying Nanite DDC request for '%s' (Page %d)."), *Resources->ResourceName, PendingPage.InstallKey.PageIndex);
+						UE_LOGF(LogNaniteStreaming, Log, "Retrying Nanite DDC request for '%ls' (Page %d).", *Resources->ResourceName, PendingPage.InstallKey.PageIndex);
 
 						const FPageStreamingState& PageStreamingState = Resources->PageStreamingStates[PendingPage.InstallKey.PageIndex];
 						FCacheGetChunkRequest Request = BuildDDCRequest(*Resources, PageStreamingState, PendingPageIndex);
@@ -2098,7 +2086,7 @@ uint32 FStreamingManager::DetermineReadyOrSkippedPages(uint32& TotalPageSize)
 					}
 					else
 					{
-						UE_LOG(LogNaniteStreaming, Warning, TEXT("Too many Nanite DDC retries for '%s' (Page %d). Giving up and marking resource invalid."), *Resources->ResourceName, PendingPage.InstallKey.PageIndex);
+						UE_LOGF(LogNaniteStreaming, Warning, "Too many Nanite DDC retries for '%ls' (Page %d). Giving up and marking resource invalid.", *Resources->ResourceName, PendingPage.InstallKey.PageIndex);
 						RootPageInfos[Resources->RootPageIndex].bInvalidResource = true;
 						// Skip page. Just keep State as DDC_Failed as bInvalidResource overrides State.
 					}
@@ -2132,12 +2120,12 @@ uint32 FStreamingManager::DetermineReadyOrSkippedPages(uint32& TotalPageSize)
 							PendingPage.RetryCount++;
 							if (PendingPage.RetryCount == 1)
 							{
-								UE_LOG(LogNaniteStreaming, Warning, TEXT("IO Request failed. RuntimeResourceID: %8X, Offset: %d, Size: %d."), PendingPage.InstallKey.RuntimeResourceID, PageStreamingState.BulkOffset, PageStreamingState.BulkSize);
+								UE_LOGF(LogNaniteStreaming, Warning, "IO Request failed. RuntimeResourceID: %8X, Offset: %d, Size: %d.", PendingPage.InstallKey.RuntimeResourceID, PageStreamingState.BulkOffset, PageStreamingState.BulkSize);
 							}
 
 							if (GNaniteStreamingNumRetries < 0 || PendingPage.RetryCount <= (uint32)GNaniteStreamingNumRetries)
 							{
-								UE_LOG(LogNaniteStreaming, Log, TEXT("Retrying IO request RuntimeResourceID: %8X, Offset: %d, Size: %d."), PendingPage.InstallKey.RuntimeResourceID, PageStreamingState.BulkOffset, PageStreamingState.BulkSize);
+								UE_LOGF(LogNaniteStreaming, Log, "Retrying IO request RuntimeResourceID: %8X, Offset: %d, Size: %d.", PendingPage.InstallKey.RuntimeResourceID, PageStreamingState.BulkOffset, PageStreamingState.BulkSize);
 
 								TRACE_IOSTORE_METADATA_SCOPE_TAG("NaniteReadyPages");
 								FBulkDataBatchRequest::FBatchBuilder Batch = FBulkDataBatchRequest::NewBatch(1);
@@ -2147,7 +2135,7 @@ uint32 FStreamingManager::DetermineReadyOrSkippedPages(uint32& TotalPageSize)
 							}
 							else
 							{
-								UE_LOG(LogNaniteStreaming, Warning, TEXT("Too many Nanite IO request retries for RuntimeResourceID: %8X, Offset: %d, Size: %d. Giving up and marking resource invalid."), PendingPage.InstallKey.RuntimeResourceID, PageStreamingState.BulkOffset, PageStreamingState.BulkSize);
+								UE_LOGF(LogNaniteStreaming, Warning, "Too many Nanite IO request retries for RuntimeResourceID: %8X, Offset: %d, Size: %d. Giving up and marking resource invalid.", PendingPage.InstallKey.RuntimeResourceID, PageStreamingState.BulkOffset, PageStreamingState.BulkSize);
 								RootPageInfos[Resources->RootPageIndex].bInvalidResource = true;
 							}
 						}
@@ -2160,7 +2148,7 @@ uint32 FStreamingManager::DetermineReadyOrSkippedPages(uint32& TotalPageSize)
 							if (Resources)
 							{
 								const FPageStreamingState& PageStreamingState = Resources->PageStreamingStates[PendingPage.InstallKey.PageIndex];
-								UE_LOG(LogNaniteStreaming, Log, TEXT("Nanite IO request retry succeeded for RuntimeResourceID: %8X, Offset: %d, Size: %d after %d attempts."), PendingPage.InstallKey.RuntimeResourceID, PageStreamingState.BulkOffset, PageStreamingState.BulkSize, PendingPage.RetryCount);
+								UE_LOGF(LogNaniteStreaming, Log, "Nanite IO request retry succeeded for RuntimeResourceID: %8X, Offset: %d, Size: %d after %d attempts.", PendingPage.InstallKey.RuntimeResourceID, PageStreamingState.BulkOffset, PageStreamingState.BulkSize, PendingPage.RetryCount);
 							}
 						}
 					}
@@ -2304,7 +2292,6 @@ void FStreamingManager::BeginAsyncUpdate(FRDGBuilder& GraphBuilder)
 	TRACE_CPUPROFILER_EVENT_SCOPE(FStreamingManager::BeginAsyncUpdate);
 
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, NaniteStreaming, "Nanite::Streaming");
-	RDG_GPU_STAT_SCOPE(GraphBuilder, NaniteStreaming);
 
 	SCOPE_CYCLE_COUNTER(STAT_NaniteStreaming_BeginAsyncUpdate);
 	
@@ -2326,7 +2313,6 @@ void FStreamingManager::BeginAsyncUpdate(FRDGBuilder& GraphBuilder)
 	{
 		{
 			RDG_EVENT_SCOPE_STAT(GraphBuilder, NaniteReadback, "Nanite::Readback");
-			RDG_GPU_STAT_SCOPE(GraphBuilder, NaniteReadback);
 
 			ReadbackManager->QueueReadback(GraphBuilder);
 		}
@@ -2384,7 +2370,7 @@ void FStreamingManager::SanityCheckStreamingRequests(const FGPUStreamingRequest*
 		if ((GPURequest.RuntimeResourceID_Magic & 0x30) != 0x10 ||
 			(GPURequest.Priority_Magic & 0x30) != 0x20)
 		{
-			UE_LOG(LogNaniteStreaming, Fatal, TEXT("Validation of Nanite streaming request failed! The magic doesn't match. This likely indicates an issue with the GPU readback."));
+			UE_LOGF(LogNaniteStreaming, Fatal, "Validation of Nanite streaming request failed! The magic doesn't match. This likely indicates an issue with the GPU readback.");
 		}
 
 		// Validate that requests are from the same frame
@@ -2392,7 +2378,7 @@ void FStreamingManager::SanityCheckStreamingRequests(const FGPUStreamingRequest*
 		const uint32 FrameNibble1 = GPURequest.Priority_Magic & 0xF;
 		if (FrameNibble0 != FrameNibble1 || (PrevFrameNibble != ~0u && FrameNibble0 != PrevFrameNibble))
 		{
-			UE_LOG(LogNaniteStreaming, Fatal, TEXT("Validation of Nanite streaming request failed! Single readback has data from multiple frames. Is there a race condition on the readback, a missing streaming update or is GPUScene being updated mid-frame?"));
+			UE_LOGF(LogNaniteStreaming, Fatal, "Validation of Nanite streaming request failed! Single readback has data from multiple frames. Is there a race condition on the readback, a missing streaming update or is GPUScene being updated mid-frame?");
 		}
 		PrevFrameNibble = FrameNibble0;
 
@@ -2401,17 +2387,17 @@ void FStreamingManager::SanityCheckStreamingRequests(const FGPUStreamingRequest*
 		{
 			if (GPURequest.ResourcePageRangeKey.IsEmpty())
 			{
-				UE_LOG(LogNaniteStreaming, Fatal, TEXT("Validation of Nanite streaming request failed! Page lookup key is empty."));
+				UE_LOGF(LogNaniteStreaming, Fatal, "Validation of Nanite streaming request failed! Page lookup key is empty.");
 			}
 
 			if (!GPURequest.ResourcePageRangeKey.HasStreamingPages())
 			{
-				UE_LOG(LogNaniteStreaming, Fatal, TEXT("Validation of Nanite streaming request failed! Request has no streaming pages."));
+				UE_LOGF(LogNaniteStreaming, Fatal, "Validation of Nanite streaming request failed! Request has no streaming pages.");
 			}
 			
 			if (!Resources->IsValidPageRangeKey(GPURequest.ResourcePageRangeKey))
 			{
-				UE_LOG(LogNaniteStreaming, Fatal, TEXT("Validation of Nanite streaming request failed! Page lookup key is not valid."));
+				UE_LOGF(LogNaniteStreaming, Fatal, "Validation of Nanite streaming request failed! Page lookup key is not valid.");
 			}
 		}
 	}
@@ -2519,7 +2505,7 @@ void FStreamingManager::AddPendingGPURequests()
 			{
 				if (bVerify)
 				{
-					UE_LOG(LogNaniteStreaming, Warning, TEXT("Invalid priority %u of request for resource (%8X, %s)."), Priority, RuntimeResourceID, GetNaniteResourceName(*RootPageInfo->Resources));
+					UE_LOGF(LogNaniteStreaming, Warning, "Invalid priority %u of request for resource (%8X, %ls).", Priority, RuntimeResourceID, GetNaniteResourceName(*RootPageInfo->Resources));
 				}
 				continue;
 			}
@@ -2542,7 +2528,7 @@ void FStreamingManager::AddPendingGPURequests()
 				}
 				else if (bVerify)
 				{
-					UE_LOG(LogNaniteStreaming, Warning, TEXT("Invalid page range request (%d-%d) for resource (%8X, %s) which has %d root pages and %d total pages."),
+					UE_LOGF(LogNaniteStreaming, Warning, "Invalid page range request (%d-%d) for resource (%8X, %ls) which has %d root pages and %d total pages.",
 						StartPage, EndPage - 1,
 						RuntimeResourceID, GetNaniteResourceName(*RootPageInfo->Resources),
 						RootPageInfo->NumRootPages, RootPageInfo->NumTotalPages);
@@ -2567,7 +2553,7 @@ void FStreamingManager::AddPendingGPURequests()
 							}
 							else if (bVerify)
 							{
-								UE_LOG(LogNaniteStreaming, Warning, TEXT("Invalid page request (%d) for resource (%8X, %s) which has %d root pages and %d total pages."),
+								UE_LOGF(LogNaniteStreaming, Warning, "Invalid page request (%d) for resource (%8X, %ls) which has %d root pages and %d total pages.",
 									PageIndex,
 									RuntimeResourceID, GetNaniteResourceName(*RootPageInfo->Resources),
 									RootPageInfo->NumRootPages, RootPageInfo->NumTotalPages);
@@ -2577,7 +2563,7 @@ void FStreamingManager::AddPendingGPURequests()
 				}
 				else if(bVerify)
 				{
-					UE_LOG(LogNaniteStreaming, Warning, TEXT("Invalid page multi range request (%d-%d) for resource (%8X, %s) which has %d page range lookups."),
+					UE_LOGF(LogNaniteStreaming, Warning, "Invalid page multi range request (%d-%d) for resource (%8X, %ls) which has %d page range lookups.",
 						StartRange, EndRange - 1,
 						RuntimeResourceID, GetNaniteResourceName(*RootPageInfo->Resources),
 						Resources->PageRangeLookup.Num());
@@ -2941,7 +2927,7 @@ void FStreamingManager::AsyncUpdate()
 					check(!Resources->IsRootPage(SelectedKey.PageIndex));
 
 					FPendingPage& PendingPage = PendingPages[NextPendingPageIndex];
-					PendingPage = FPendingPage();
+					PendingPage.Reset();
 
 #if WITH_EDITOR
 					if (!bDiskRequest)
@@ -2963,7 +2949,7 @@ void FStreamingManager::AsyncUpdate()
 						if (!PendingPageStagingAllocator->TryAllocate(PageStreamingState.BulkSize, AllocatedOffset))
 						{
 							// Staging ring buffer full. Postpone any remaining pages to next frame.
-							// UE_LOG(LogNaniteStreaming, Verbose, TEXT("This should be a rare event."));
+							// UE_LOGF(LogNaniteStreaming, Verbose, "This should be a rare event.");
 							break;
 						}
 						TRACE_IOSTORE_METADATA_SCOPE_TAG("NaniteGPU");
@@ -3030,8 +3016,8 @@ void FStreamingManager::AsyncUpdate()
 			static bool bHasWarned = false;
 			if (!bHasWarned)
 			{
-				UE_LOG(LogNaniteStreaming, Warning, TEXT("PERFORMANCE WARNING: Nanite is issuing IO requests using the legacy IO path. Expect slower streaming and higher CPU overhead. "
-					"To avoid this penalty make sure iostore is enabled, it is supported by the platform, and that resources are built with -iostore."));
+				UE_LOGF(LogNaniteStreaming, Warning, "PERFORMANCE WARNING: Nanite is issuing IO requests using the legacy IO path. Expect slower streaming and higher CPU overhead. "
+					"To avoid this penalty make sure iostore is enabled, it is supported by the platform, and that resources are built with -iostore.");
 				bHasWarned = true;
 			}
 		}
@@ -3067,7 +3053,6 @@ void FStreamingManager::EndAsyncUpdate(FRDGBuilder& GraphBuilder)
 	TRACE_CPUPROFILER_EVENT_SCOPE(FStreamingManager::EndAsyncUpdate);
 	
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, NaniteStreaming, "Nanite::EndAsyncUpdate");
-	RDG_GPU_STAT_SCOPE(GraphBuilder, NaniteStreaming);
 
 	RDG_GPU_MASK_SCOPE(GraphBuilder, FRHIGPUMask::All());
 	SCOPE_CYCLE_COUNTER(STAT_NaniteStreaming_EndAsyncUpdate);
@@ -3146,13 +3131,20 @@ void FStreamingManager::PrefetchResource(const FResources* Resources, uint32 Num
 	}
 }
 
-void FStreamingManager::RequestNanitePages(TArrayView<uint32> RequestData)
+void FStreamingManager::RequestNanitePages(TArray<uint32>&& InRequestStream)
 {
 	check(IsInRenderingThread());
 	check(!AsyncState.bUpdateActive);
 	if (GNaniteStreamingExplicitRequests)
 	{
-		PendingExplicitRequests.Append(RequestData.GetData(), RequestData.Num());
+		if (PendingExplicitRequests.Num() == 0)
+		{
+			PendingExplicitRequests = MoveTemp(InRequestStream);
+		}
+		else
+		{
+			PendingExplicitRequests.Append(InRequestStream.GetData(), InRequestStream.Num());
+		}
 	}
 }
 
@@ -3162,10 +3154,12 @@ uint32 FStreamingManager::GetStreamingRequestsBufferVersion() const
 }
 
 #if WITH_EDITOR
-uint64 FStreamingManager::GetRequestRecordBuffer(TArray<uint32>& OutRequestData)
+uint64 FStreamingManager::GetRequestRecordBuffer(TMap<uint64, uint32>& OutRequestData)
 {
 	check(IsInRenderingThread());
 	check(!AsyncState.bUpdateActive);
+	
+	OutRequestData.Reset();
 	if (PageRequestRecordHandle == (uint64)-1)
 	{
 		return (uint64)-1;
@@ -3173,25 +3167,34 @@ uint64 FStreamingManager::GetRequestRecordBuffer(TArray<uint32>& OutRequestData)
 
 	const uint64 Ret = PageRequestRecordHandle;
 	PageRequestRecordHandle = (uint64)-1;
-	if (PageRequestRecordMap.Num() == 0)
-	{
-		OutRequestData.Empty();
-		return Ret;
-	}
-
+	
+	OutRequestData.Reserve(PageRequestRecordMap.Num());
+	
 	// Resolve requests and convert to persistent resource IDs
-	TArray<FStreamingRequest> Requests;
-	Requests.Reserve(PageRequestRecordMap.Num());
 	for (const TPair<FPageKey, uint32>& MapEntry : PageRequestRecordMap)
 	{
 		FResources* Resources = GetResources(MapEntry.Key.RuntimeResourceID);
 		if (Resources)
 		{	
-			Requests.Add(FStreamingRequest { FPageKey { Resources->PersistentHash, MapEntry.Key.PageIndex }, MapEntry.Value } );
+			const uint64 PageId = (((uint64)Resources->PersistentHash) << 32) | (uint64)MapEntry.Key.PageIndex;
+			// One to one correspondance between OutRequestData and PageRequestRecordMap so can add without needing to combine.
+			OutRequestData.Add(PageId, MapEntry.Value);
 		}
 	}
-	PageRequestRecordMap.Reset();
 
+	PageRequestRecordMap.Reset();
+	return Ret;
+}
+
+void FStreamingManager::PackRequestsToStream(TMap<uint64, uint32> const& InPageIdAndPriorities, TArray<uint32>& OutRequestStream)
+{
+	// Extract and sort requests
+	TArray<FStreamingRequest> Requests;
+	Requests.Reserve(InPageIdAndPriorities.Num());
+	for (const TPair<uint64, uint32>& Entry : InPageIdAndPriorities)
+	{
+		Requests.Add(FStreamingRequest{ FPageKey{ (uint32)(Entry.Key >> 32), (uint32)(Entry.Key) }, Entry.Value });
+	}
 	Requests.Sort();
 
 	// Count unique resources
@@ -3214,7 +3217,7 @@ uint64 FStreamingManager::GetRequestRecordBuffer(TArray<uint32>& OutRequestData)
 	// As there are often many requests per resource, this encoding can safe upwards of half of the total DWORDs.
 	{
 		const uint32 NumOutputDwords = NumUniqueResources + Requests.Num();
-		OutRequestData.SetNum(NumOutputDwords);
+		OutRequestStream.SetNum(NumOutputDwords);
 		uint32 WriteIndex = 0;
 		uint64 PrevResourceID = ~0ull;
 		for (const FStreamingRequest& Request : Requests)
@@ -3222,23 +3225,21 @@ uint64 FStreamingManager::GetRequestRecordBuffer(TArray<uint32>& OutRequestData)
 			check(Request.Key.PageIndex < NANITE_MAX_RESOURCE_PAGES);
 			if (Request.Key.RuntimeResourceID != PrevResourceID)
 			{
-				OutRequestData[WriteIndex++] = Request.Key.RuntimeResourceID;
+				OutRequestStream[WriteIndex++] = Request.Key.RuntimeResourceID;
 			}
 			else
 			{
-				OutRequestData[WriteIndex - 1] |= 1;	// Mark resource repeat bit in previous packed dword
+				OutRequestStream[WriteIndex - 1] |= 1; // Mark resource repeat bit in previous packed dword
  			}
 			PrevResourceID = Request.Key.RuntimeResourceID;
 
 			const uint32 QuantizedPriority = Request.Priority >> (NANITE_MAX_RESOURCE_PAGES_BITS + 1);	// Exact priority doesn't matter, so just quantize it to fit
 			const uint32 Packed = (QuantizedPriority << (NANITE_MAX_RESOURCE_PAGES_BITS + 1)) | (Request.Key.PageIndex << 1);	// Lowest bit is resource repeat bit
-			OutRequestData[WriteIndex++] = Packed;
+			OutRequestStream[WriteIndex++] = Packed;
 		}
 
 		check(WriteIndex == NumOutputDwords);
 	}
-	
-	return Ret;
 }
 
 void FStreamingManager::SetRequestRecordBuffer(uint64 Handle)
@@ -3307,12 +3308,12 @@ void FStreamingManager::RequestDDCData(TConstArrayView<FCacheGetChunkRequest> DD
 			if (Response.Status == EStatus::Ok)
 			{
 				PendingPage.SharedBuffer = MoveTemp(Response.RawData);
-				PendingPage.State = FPendingPage::EState::DDC_Ready;
 			}
 			else
 			{
-				PendingPage.State = FPendingPage::EState::DDC_Failed;
+				PendingPage.SharedBuffer.Reset();
 			}
+			PendingPage.DCCRequestCompleted.store(true, std::memory_order_release);
 		});
 }
 

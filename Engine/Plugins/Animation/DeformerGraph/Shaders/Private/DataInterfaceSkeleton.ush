@@ -6,7 +6,7 @@ uint {DataInterfaceName}_NumVertices;
 uint {DataInterfaceName}_NumBoneInfluences;
 uint {DataInterfaceName}_InputWeightStride;
 uint {DataInterfaceName}_InputWeightIndexSize;
-Buffer<float4> {DataInterfaceName}_BoneMatrices;
+FCompressedBoneTransformBuffer {DataInterfaceName}_BoneMatrices;
 Buffer<uint> {DataInterfaceName}_InputWeightStream;
 Buffer<uint> {DataInterfaceName}_InputWeightLookupStream;
 

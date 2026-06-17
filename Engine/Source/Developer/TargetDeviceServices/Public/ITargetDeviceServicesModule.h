@@ -34,5 +34,5 @@ public:
 public:
 
 	/** Virtual destructor. */
-	virtual ~ITargetDeviceServicesModule() { }
+	virtual ~ITargetDeviceServicesModule() = default;
 };

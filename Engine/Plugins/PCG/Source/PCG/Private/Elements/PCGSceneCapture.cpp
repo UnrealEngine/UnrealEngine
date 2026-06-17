@@ -2,9 +2,14 @@
 
 #include "Elements/PCGSceneCapture.h"
 
+#include "Data/PCGRenderTargetData.h"
+#include "Helpers/PCGHelpers.h"
 #include "Helpers/PCGSettingsHelpers.h"
 
-#include "Data/PCGRenderTargetData.h"
+#include "EngineUtils.h"
+#include "Algo/AnyOf.h"
+#include "Components/PrimitiveComponent.h"
+#include "GameFramework/Actor.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGSceneCapture)
 
@@ -15,17 +20,41 @@ namespace PCGSceneCaptureConstants
 	const FName BoundingShapeLabel = TEXT("BoundingShape");
 }
 
+#if WITH_EDITOR
+void UPCGSceneCaptureSettings::PostLoad()
+{
+	Super::PostLoad();
+
+	const UPCGNode* Node = Cast<UPCGNode>(GetOuter());
+	const UPCGPin* BoundingShapePin = Node ? Node->GetInputPin(PCGSceneCaptureConstants::BoundingShapeLabel) : nullptr;
+
+	if (BoundingShapePin && BoundingShapePin->IsConnected())
+	{
+		OrientationMode = EPCGSceneCaptureOrientationMode::FromBoundingShape;
+	}
+}
+#endif // WITH_EDITOR
+
+bool UPCGSceneCaptureSettings::IsPinUsedByNodeExecution(const UPCGPin* InPin) const
+{
+	return OrientationMode == EPCGSceneCaptureOrientationMode::Explicit || (InPin
+		&& (InPin->Properties.Label != GET_MEMBER_NAME_CHECKED(UPCGSceneCaptureSettings, CaptureLocation)
+		&& InPin->Properties.Label != GET_MEMBER_NAME_CHECKED(UPCGSceneCaptureSettings, CaptureRotation)
+		&& InPin->Properties.Label != GET_MEMBER_NAME_CHECKED(UPCGSceneCaptureSettings, CaptureHalfExtents)));
+}
+
 TArray<FPCGPinProperties> UPCGSceneCaptureSettings::InputPinProperties() const
 {
 	TArray<FPCGPinProperties> Properties;
 
-	FPCGPinProperties& BoundsPin = Properties.Emplace_GetRef(
-		PCGSceneCaptureConstants::BoundingShapeLabel,
-		EPCGDataType::Spatial,
-		/*bInAllowMultipleConnections=*/true,
-		/*bAllowMultipleData=*/false,
-		LOCTEXT("BoundingShapePinTooltip", "Optional bounds to use instead of the PCG generation bounds. Note, bound overrides will always be axis aligned and top down."));
-	BoundsPin.SetAdvancedPin();
+	if (OrientationMode == EPCGSceneCaptureOrientationMode::FromBoundingShape)
+	{
+		FPCGPinProperties& BoundsPin = Properties.Emplace_GetRef(PCGSceneCaptureConstants::BoundingShapeLabel, EPCGDataType::Spatial);
+		BoundsPin.SetRequiredPin();
+#if WITH_EDITOR
+		BoundsPin.Tooltip = LOCTEXT("BoundingShapePinTooltip", "Optional bounding shape to use instead of the PCG actor or explicit transform. Note, bounding shape overrides will always be an axis aligned bounding box with top down projection (orientation is ignored).");
+#endif
+	}
 
 	return Properties;
 }
@@ -33,7 +62,8 @@ TArray<FPCGPinProperties> UPCGSceneCaptureSettings::InputPinProperties() const
 TArray<FPCGPinProperties> UPCGSceneCaptureSettings::OutputPinProperties() const
 {
 	TArray<FPCGPinProperties> Properties;
-	Properties.Emplace(PCGPinConstants::DefaultInputLabel, EPCGDataType::RenderTarget, /*bInAllowMultipleConnections=*/true, /*bAllowMultipleData=*/false);
+	FPCGPinProperties& Pin = Properties.Emplace_GetRef(PCGPinConstants::DefaultOutputLabel, EPCGDataType::RenderTarget);
+	Pin.bAllowMultipleData = false; // Must be set after pin properties constructed
 
 	return Properties;
 }
@@ -42,6 +72,20 @@ FPCGElementPtr UPCGSceneCaptureSettings::CreateElement() const
 {
 	return MakeShared<FPCGSceneCaptureElement>();
 }
+
+#if WITH_EDITOR
+EPCGChangeType UPCGSceneCaptureSettings::GetChangeTypeForProperty(const FName& InPropertyName) const
+{
+	EPCGChangeType ChangeType = Super::GetChangeTypeForProperty(InPropertyName);
+
+	if (InPropertyName == GET_MEMBER_NAME_CHECKED(UPCGSceneCaptureSettings, OrientationMode))
+	{
+		ChangeType |= EPCGChangeType::Structural;
+	}
+
+	return ChangeType;
+}
+#endif // WITH_EDITOR
 
 void FPCGSceneCaptureContext::AddExtraStructReferencedObjects(FReferenceCollector& Collector)
 {
@@ -78,41 +122,58 @@ bool FPCGSceneCaptureElement::ExecuteInternal(FPCGContext* InContext) const
 			return true;
 		}
 
-		FTransform CaptureTransform = FTransform::Identity;
-		FBox CaptureBounds(EForceInit::ForceInit);
-		bool bUnionWasCreated = false;
+		// Default values in case Settings->OrientationMode == EPCGSceneCaptureOrientationMode::Explicit
+		FVector CaptureLocation = Settings->CaptureLocation;
+		FQuat CaptureRotation = Settings->CaptureRotation;
+		FVector CaptureHalfExtents = Settings->CaptureHalfExtents;
 
-		if (const UPCGSpatialData* BoundingShape = Context->InputData.GetSpatialUnionOfInputsByPin(Context, PCGSceneCaptureConstants::BoundingShapeLabel, bUnionWasCreated))
+		if (Settings->OrientationMode == EPCGSceneCaptureOrientationMode::FromBoundingShape)
 		{
-			// Spatial data does not have a transform, so scene captures through an overridden bounds must be top down and axis aligned.
-			CaptureBounds = BoundingShape->GetBounds();
+			bool bUnionWasCreated = false;
+
+			if (const UPCGSpatialData* BoundingShape = Context->InputData.GetSpatialUnionOfInputsByPin(Context, PCGSceneCaptureConstants::BoundingShapeLabel, bUnionWasCreated))
+			{
+				BoundingShape->GetBounds().GetCenterAndExtents(CaptureLocation, CaptureHalfExtents);
+
+				// Spatial data does not have a transform, so scene captures through an overridden bounds must be top down and axis aligned.
+				CaptureRotation = FQuat::Identity;
+			}
+			else
+			{
+				PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("MissingBoundingShape", "No spatial data found on pin '{0}'."), FText::FromName(PCGSceneCaptureConstants::BoundingShapeLabel)), InContext);
+				return true;
+			}
 		}
-		else
+		else if (Settings->OrientationMode == EPCGSceneCaptureOrientationMode::FromExecutionSource)
 		{
-			CaptureTransform = ExecutionState.GetTransform();
-			CaptureBounds = ExecutionState.GetBounds();
+			const FBox OriginalActorBounds = ExecutionState.GetOriginalBounds();
+			const FBox ActorBounds = ExecutionState.GetBounds();
+			const FBox ExecutionBounds = OriginalActorBounds.Overlap(ActorBounds);
+			const FTransform ActorTransform = ExecutionState.GetTransform();
+
+			ExecutionBounds.GetCenterAndExtents(CaptureLocation, CaptureHalfExtents);
+			CaptureRotation = ActorTransform.GetRotation();
 		}
 
-		if (!CaptureBounds.IsValid || CaptureBounds.GetVolume() <= UE_DOUBLE_SMALL_NUMBER)
+		if (CaptureHalfExtents.Size() <= UE_DOUBLE_SMALL_NUMBER)
 		{
-			PCGLog::LogErrorOnGraph(LOCTEXT("InvalidCaptureBounds", "Invalid capture bounds. Volume must be greater than zero."), InContext);
+			PCGLog::LogErrorOnGraph(LOCTEXT("InvalidCaptureExtents", "Invalid capture extents. Volume must be greater than zero."), InContext);
 			return true;
 		}
 
-		const FVector CaptureBoundsLocation = CaptureBounds.GetCenter();
-		const FQuat CaptureBoundsRotation = CaptureTransform.GetRotation().GetNormalized(); // Zero quat will return identity when normalized.
-		const FVector CaptureBoundsSize = CaptureBounds.GetSize();
-		const FVector SceneCaptureLocation = CaptureBoundsLocation + CaptureBoundsRotation.GetUpVector() * (CaptureBoundsSize.Z / 2.0);
-		const FQuat SceneCaptureRotation = CaptureBoundsRotation * FQuat(CaptureBoundsRotation.GetRightVector(), FMath::DegreesToRadians(90.0f));
-		const float OrthoWidth = FMath::Max(CaptureBoundsSize.X, CaptureBoundsSize.Y);
+		CaptureRotation = CaptureRotation.GetNormalized(); // Zero quat will return identity when normalized.
+		const FQuat CaptureComponentRotation = FQuat(CaptureRotation.GetUpVector(), FMath::DegreesToRadians(-90.0f)) * FQuat(CaptureRotation.GetRightVector(), FMath::DegreesToRadians(90.0f)) * CaptureRotation;
 
-		Context->RenderTargetTransform = FTransform(
-			CaptureBoundsRotation * FQuat(CaptureBoundsRotation.GetUpVector(), FMath::DegreesToRadians(90.0f)),
-			CaptureBoundsLocation,
-			FVector(OrthoWidth / 2.0f));
+		if (Settings->bCaptureFromTopOfExtents)
+		{
+			CaptureLocation += CaptureRotation.GetUpVector() * CaptureHalfExtents.Z;
+		}
 
+		const float OrthoWidth = FMath::Max(CaptureHalfExtents.X, CaptureHalfExtents.Y) * 2.0f;
 		const int32 MaxTextureDimension = GetMax2DTextureDimension();
 		const int32 RenderTargetDimensions = FMath::RoundToInt(OrthoWidth / Settings->TexelSize);
+
+		Context->RenderTargetTransform = FTransform(CaptureRotation, CaptureLocation, FVector(OrthoWidth / 2.0, OrthoWidth / 2.0, CaptureHalfExtents.Z));
 
 		if (RenderTargetDimensions <= 0 || RenderTargetDimensions > MaxTextureDimension)
 		{
@@ -147,8 +208,71 @@ bool FPCGSceneCaptureElement::ExecuteInternal(FPCGContext* InContext) const
 		Context->SceneCaptureComponent->RegisterComponentWithWorld(World);
 		Context->SceneCaptureComponent->ProjectionType = ECameraProjectionMode::Orthographic;
 		Context->SceneCaptureComponent->OrthoWidth = OrthoWidth;
-		Context->SceneCaptureComponent->SetWorldLocation(SceneCaptureLocation);
-		Context->SceneCaptureComponent->SetWorldRotation(SceneCaptureRotation);
+		Context->SceneCaptureComponent->SetWorldLocation(CaptureLocation);
+		Context->SceneCaptureComponent->SetWorldRotation(CaptureComponentRotation);
+
+		const bool bCaptureDepth = Settings->CaptureSource == ESceneCaptureSource::SCS_SceneColorSceneDepth || Settings->CaptureSource == ESceneCaptureSource::SCS_SceneDepth;
+		const bool bUNorm = Settings->PixelFormat == ETextureRenderTargetFormat::RTF_R8
+			|| Settings->PixelFormat == ETextureRenderTargetFormat::RTF_RG8
+			|| Settings->PixelFormat == ETextureRenderTargetFormat::RTF_RGBA8
+			|| Settings->PixelFormat == ETextureRenderTargetFormat::RTF_RGBA8_SRGB
+			|| Settings->PixelFormat == ETextureRenderTargetFormat::RTF_RGB10A2;
+
+		if (bCaptureDepth && bUNorm)
+		{
+			PCGLog::LogWarningOnGraph(FText::Format(LOCTEXT("IncompatibleFormats", "Performing scene capture for '{0}', but render target format is '{1}'. Depth will be clamped to 1."),
+				StaticEnum<ESceneCaptureSource>()->GetDisplayNameTextByValue((int64)Settings->CaptureSource),
+				StaticEnum<ETextureRenderTargetFormat>()->GetDisplayNameTextByValue((int64)Settings->PixelFormat)));
+		}
+
+		// Gather actors and primitives for inclusion/exclusion filtering.
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(FilterPrimitivesForCapture);
+
+			Context->SceneCaptureComponent->PrimitiveRenderMode = Settings->bOnlyCaptureContentMatchingIncludedTags ? ESceneCapturePrimitiveRenderMode::PRM_UseShowOnlyList : ESceneCapturePrimitiveRenderMode::PRM_RenderScenePrimitives;
+
+			for (TActorIterator<AActor> It(ExecutionState.GetWorld()); It; ++It)
+			{
+				AActor* Actor = *It;
+
+				if (IsValid(Actor))
+				{
+					// Hide any actors marked for cleanup or exclusion.
+					if (Actor->ActorHasTag(PCGHelpers::MarkedForCleanupPCGTag)
+						|| (Settings->bExcludePCGContent && Actor->ActorHasTag(PCGHelpers::DefaultPCGActorTag))
+						|| Algo::AnyOf(Settings->ExcludedTags, [Actor](const FName& InTag) { return Actor->ActorHasTag(InTag); }))
+					{
+						Context->SceneCaptureComponent->HiddenActors.Add(Actor);
+					}
+					// Show any actors marked for inclusion.
+					else if (Settings->bOnlyCaptureContentMatchingIncludedTags && Algo::AnyOf(Settings->IncludedTags, [Actor](const FName& InTag) { return Actor->ActorHasTag(InTag); }))
+					{
+						Context->SceneCaptureComponent->ShowOnlyActors.Add(Actor);
+					}
+
+					TInlineComponentArray<UPrimitiveComponent*> Components(Actor);
+
+					for (UPrimitiveComponent* Component : Components)
+					{
+						if (IsValid(Component))
+						{
+							// Hide any components marked for cleanup or exclusion.
+							if (Component->ComponentHasTag(PCGHelpers::MarkedForCleanupPCGTag)
+								|| (Settings->bExcludePCGContent && Component->ComponentHasTag(PCGHelpers::DefaultPCGTag))
+								|| Algo::AnyOf(Settings->ExcludedTags, [Component](const FName& InTag) { return Component->ComponentHasTag(InTag); }))
+							{
+								Context->SceneCaptureComponent->HiddenComponents.Add(Component);
+							}
+							// Show any components marked for inclusion.
+							else if (Settings->bOnlyCaptureContentMatchingIncludedTags && Algo::AnyOf(Settings->IncludedTags, [Component](const FName& InTag) { return Component->ComponentHasTag(InTag); }))
+							{
+								Context->SceneCaptureComponent->ShowOnlyComponents.Add(Component);
+							}
+						}
+					}
+				}
+			}
+		}
 
 		// Perform scene capture.
 		Context->SceneCaptureComponent->CaptureSceneDeferred();
@@ -176,7 +300,8 @@ bool FPCGSceneCaptureElement::ExecuteInternal(FPCGContext* InContext) const
 
 	// Initialize render target data.
 	UPCGRenderTargetData* RenderTargetData = FPCGContext::NewObject_AnyThread<UPCGRenderTargetData>(InContext);
-	RenderTargetData->Initialize(Context->RenderTarget, Context->RenderTargetTransform, Settings->bSkipReadbackToCPU, /*bInTakeOwnershipOfRenderTarget=*/true);
+	RenderTargetData->Filter = Settings->Filter;
+	RenderTargetData->Initialize(Context->RenderTarget, Context->RenderTargetTransform, /*bInTakeOwnershipOfRenderTarget=*/true);
 
 	FPCGTaggedData& OutputData = InContext->OutputData.TaggedData.Emplace_GetRef();
 	OutputData.Data = RenderTargetData;

@@ -122,7 +122,7 @@ namespace Chaos
 		}
 
 		template <typename JointSolverType>
-		void TPBDJointContainerSolver<JointSolverType>::Reset(const int32 InMaxConstraints)
+		void TPBDJointContainerSolver<JointSolverType>::ResetImpl(const int32 InMaxConstraints)
 		{
 			ConstraintSolvers.SetNum(InMaxConstraints);
 			ContainerIndices.Reset(InMaxConstraints);
@@ -149,16 +149,11 @@ namespace Chaos
 			int32 CurrentIndex = 0;
 			for (Private::FPBDIslandConstraint* IslandConstraint : IslandConstraints)
 			{
-				FConstraintHandle* Constraint = IslandConstraint->GetConstraint();
-
 				// Filter out sleeping constraints in any partially sleeping island
-				// @todo(chaos): This is not working correctly since IsSleeping() always returns false for this constraint type.
-				// As a result, the constraint is added to the solver, data is gathered and scattered, and the constraint correction is computed.
-				// Nevertheless, the two connected particles are considered kinematic and, thus, do not "feel" the effect of the constraint.
-				// Hence, the solve remains correct, but we do more work than needed.
-				// In the future, we should store sleep state of for this constraint type as well.
-				if (!Constraint->IsSleeping())
+				if (!IslandConstraint->IsSleeping())
 				{
+					FConstraintHandle* Constraint = IslandConstraint->GetConstraint();
+
 					// We will only ever be given constraints from our container (asserts in non-shipping)
 					const int32 ContainerConstraintIndex = Constraint->AsUnsafe<FPBDJointConstraintHandle>()->GetConstraintIndex();
 
@@ -183,6 +178,27 @@ namespace Chaos
 			}
 		}
 
+		template <typename JointSolverType>
+		bool TPBDJointContainerSolver<JointSolverType>::SortConstraintsByPartitionIndex(const TArray<int32>& PartitionIndices, const TArray<int32>& PrefixSum)
+		{
+			Private::SortArrayByPartitionIndex(ContainerIndices, PartitionIndices, PrefixSum);
+			return true;
+		}
+
+		template <typename JointSolverType>
+		void TPBDJointContainerSolver<JointSolverType>::GetAllConstrainedParticles(TArray<const FGeometryParticleHandle*>& ParticleHandles) const
+		{
+			ParticleHandles.Reset();
+			ParticleHandles.Reserve(ContainerIndices.Num() * 2);
+
+			for (int32 Index : ContainerIndices)
+			{
+				const FParticlePair& ParticlePair = ConstraintContainer.GetConstrainedParticles(Index);
+				ParticleHandles.Add(ParticlePair[0]);
+				ParticleHandles.Add(ParticlePair[1]);
+			}
+		}
+
 		template <typename SolverType>
 		void AddBodiesImpl(const TPBDJointContainerSolver<SolverType>& Container, const TArray<int32>& SolverGlobalIndices, FSolverBodyContainer& SolverBodyContainer, TArray<SolverType>& Solvers)
 		{
@@ -204,6 +220,7 @@ namespace Chaos
 		void TPBDJointContainerSolver<JointSolverType>::AddBodies(FSolverBodyContainer& SolverBodyContainer)
 		{
 			AddBodiesImpl(*this, ContainerIndices, SolverBodyContainer, ConstraintSolvers);
+			ResizeSolverArrays();
 		}
 
 		template <typename JointSolverType>
@@ -289,12 +306,13 @@ namespace Chaos
 
 		// Apply position constraints for linear or non-linear solvers
 		template<typename SolverType>
-		void ApplyPositionConstraintsImpl(const TPBDJointContainerSolver<SolverType>& Container, TArray<SolverType>& Solvers, const FReal Dt, const int32 It, const int32 NumIts)
+		void ApplyPositionConstraintsImpl(const TPBDJointContainerSolver<SolverType>& Container, TArray<SolverType>& Solvers, const TArray<int32>& SolverGlobalIndices, 
+			const FReal Dt, const int32 It, const int32 NumIts, const int32 BeginIndex, const int32 EndIndex)
 		{
 			const FPBDJointSolverSettings& Settings = Container.GetSettings();
 			const FReal IterationStiffness = GetJointIterationStiffness(Settings, It, NumIts);
 
-			for (int32 SolverConstraintIndex = 0; SolverConstraintIndex < Solvers.Num(); ++SolverConstraintIndex)
+			for (int32 SolverConstraintIndex = FMath::Max(0, BeginIndex); SolverConstraintIndex < FMath::Min(EndIndex, Solvers.Num()); ++SolverConstraintIndex)
 			{
 				SolverType& Solver = Solvers[SolverConstraintIndex];
 				if (!Solver.RequiresSolve())
@@ -324,18 +342,28 @@ namespace Chaos
 		template<typename SolverType>
 		void TPBDJointContainerSolver<SolverType>::ApplyPositionConstraints(const FReal Dt, const int32 It, const int32 NumIts)
 		{
-			ResizeSolverArrays();
-			ApplyPositionConstraintsImpl(*this, ConstraintSolvers, Dt, It, NumIts);
+			// ResizeSolverArrays() called in AddBodies() after adding all constraints and solvers.
+			check(ConstraintSolvers.Num() == ContainerIndices.Num());
+			ApplyPositionConstraints(Dt, It, NumIts, 0, GetNumConstraints());
+		}
+
+		template<typename SolverType>
+		void TPBDJointContainerSolver<SolverType>::ApplyPositionConstraints(const FReal Dt, const int32 It, const int32 NumIts, const int32 BeginIndex, const int32 EndIndex)
+		{
+			// ResizeSolverArrays() called in AddBodies() after adding all constraints and solvers.
+			check(ConstraintSolvers.Num() == ContainerIndices.Num());
+ 			ApplyPositionConstraintsImpl(*this, ConstraintSolvers, ContainerIndices, Dt, It, NumIts, BeginIndex, EndIndex);
 		}
 
 		// Apply velocity constraints for linear or non-linear solvers
 		template<typename SolverType>
-		void ApplyVelocityConstraintsImpl(const TPBDJointContainerSolver<SolverType>& Container, TArray<SolverType>& Solvers, const FReal Dt, const int32 It, const int32 NumIts)
+		void ApplyVelocityConstraintsImpl(const TPBDJointContainerSolver<SolverType>& Container, TArray<SolverType>& Solvers, const FReal Dt, const int32 It, const int32 NumIts,
+			const int32 BeginIndex, const int32 EndIndex)
 		{
 			const FPBDJointSolverSettings& Settings = Container.GetSettings();
 			const FReal IterationStiffness = GetJointIterationStiffness(Settings, It, NumIts);
 
-			for (int32 SolverConstraintIndex = 0; SolverConstraintIndex < Solvers.Num(); ++SolverConstraintIndex)
+			for (int32 SolverConstraintIndex = FMath::Max(0, BeginIndex); SolverConstraintIndex < FMath::Min(EndIndex, Solvers.Num()); ++SolverConstraintIndex)
 			{
 				SolverType& Solver = Solvers[SolverConstraintIndex];
 				if (!Solver.RequiresSolve())
@@ -359,19 +387,50 @@ namespace Chaos
 		template<typename SolverType>
 		void TPBDJointContainerSolver<SolverType>::ApplyVelocityConstraints(const FReal Dt, const int32 It, const int32 NumIts)
 		{
-			ApplyVelocityConstraintsImpl(*this, ConstraintSolvers, Dt, It, NumIts);
+			ApplyVelocityConstraints(Dt, It, NumIts, 0, ConstraintSolvers.Num());
+		}
+
+		template<typename SolverType>
+		void TPBDJointContainerSolver<SolverType>::ApplyVelocityConstraints(const FReal Dt, const int32 It, const int32 NumIts, const int32 BeginIndex, const int32 EndIndex)
+		{
+			ApplyVelocityConstraintsImpl(*this, ConstraintSolvers, Dt, It, NumIts, BeginIndex, EndIndex);
+		}
+
+		template<typename SolverType>
+		void TPBDJointContainerSolver<SolverType>::PreApplyProjectionConstraints(const FReal Dt)
+		{
+			PreApplyProjectionConstraints(Dt, 0, ConstraintSolvers.Num());
+		}
+
+		template<typename SolverType>
+		void TPBDJointContainerSolver<SolverType>::PreApplyProjectionConstraints(const FReal Dt, const int32 BeginIndex, const int32 EndIndex)
+		{
+			if (UseLinearSolver())
+			{
+				PreApplyLinearProjectionConstraints(Dt, BeginIndex, EndIndex);
+			}
+			else
+			{
+				PreApplyNonLinearProjectionConstraints(Dt, BeginIndex, EndIndex);
+			}
 		}
 
 		template<typename SolverType>
 		void TPBDJointContainerSolver<SolverType>::ApplyProjectionConstraints(const FReal Dt, const int32 It, const int32 NumIts)
 		{
+			ApplyProjectionConstraints(Dt, It, NumIts, 0, ConstraintSolvers.Num());
+		}
+
+		template<typename SolverType>
+		void TPBDJointContainerSolver<SolverType>::ApplyProjectionConstraints(const FReal Dt, const int32 It, const int32 NumIts, const int32 BeginIndex, const int32 EndIndex)
+		{
 			if (UseLinearSolver())
 			{
-				ApplyLinearProjectionConstraints(Dt, It, NumIts);
+				ApplyLinearProjectionConstraints(Dt, It, NumIts, BeginIndex, EndIndex);
 			}
 			else
 			{
-				ApplyNonLinearProjectionConstraints(Dt, It, NumIts);
+				ApplyNonLinearProjectionConstraints(Dt, It, NumIts, BeginIndex, EndIndex);
 			}
 		}
 
@@ -388,36 +447,56 @@ namespace Chaos
 		}
 
 		template<>
-		void TPBDJointContainerSolver<FPBDJointCachedSolver>::ApplyLinearProjectionConstraints(const FReal Dt, const int32 It, const int32 NumIts)
+		void TPBDJointContainerSolver<FPBDJointCachedSolver>::PreApplyLinearProjectionConstraints(const FReal Dt, const int32 BeginIndex, const int32 EndIndex)
 		{
 			constexpr bool bUseSolveLinear = true;
 			const FPBDJointSolverSettings& Settings = GetSettings();
 
-			if (It == 0)
+			// Collect all the data for projection prior to the first iteration. 
+			// This must happen for all joints before we project any joints so the the initial state for each joint is not polluted by any earlier projections.
+			// @todo(chaos): if we ever support projection on other constraint types, we will need a PrepareProjection phase so that all constraint types
+			// can initialize correctly before any constraints apply their projection. For now we can just check the iteration count is zero.
+			for (int32 SolverConstraintIndex = FMath::Max(0, BeginIndex); SolverConstraintIndex < FMath::Min(EndIndex, ConstraintSolvers.Num()); ++SolverConstraintIndex)
 			{
-				// Collect all the data for projection prior to the first iteration. 
-				// This must happen for all joints before we project any joints so the the initial state for each joint is not polluted by any earlier projections.
-				// @todo(chaos): if we ever support projection on other constraint types, we will need a PrepareProjection phase so that all constraint types
-				// can initialize correctly before any constraints apply their projection. For now we can just check the iteration count is zero.
-				for (int32 SolverConstraintIndex = 0; SolverConstraintIndex < ConstraintSolvers.Num(); ++SolverConstraintIndex)
+				FPBDJointCachedSolver& Solver = ConstraintSolvers[SolverConstraintIndex];
+				if (!Solver.RequiresSolve())
 				{
-					FPBDJointCachedSolver& Solver = ConstraintSolvers[SolverConstraintIndex];
-					if (!Solver.RequiresSolve())
-					{
-						continue;
-					}
-
-					const FPBDJointSettings& JointSettings = GetConstraintSettings(SolverConstraintIndex);
-					if (!JointSettings.bProjectionEnabled)
-					{
-						continue;
-					}
-
-					Solver.InitProjection(Dt, Settings, JointSettings);
+					continue;
 				}
-			}
 
-			for (int32 SolverConstraintIndex = 0; SolverConstraintIndex < ConstraintSolvers.Num(); ++SolverConstraintIndex)
+				const FPBDJointSettings& JointSettings = GetConstraintSettings(SolverConstraintIndex);
+				if (!JointSettings.bProjectionEnabled)
+				{
+					continue;
+				}
+
+				Solver.InitProjection(Dt, Settings, JointSettings);
+			}
+		}
+
+		template<>
+		void TPBDJointContainerSolver<FPBDJointSolver>::PreApplyLinearProjectionConstraints(const FReal Dt, const int32 BeginIndex, const int32 EndIndex)
+		{
+		}
+
+		template<>
+		void TPBDJointContainerSolver<FPBDJointCachedSolver>::PreApplyNonLinearProjectionConstraints(const FReal Dt, const int32 BeginIndex, const int32 EndIndex)
+		{
+		}
+
+		template<>
+		void TPBDJointContainerSolver<FPBDJointSolver>::PreApplyNonLinearProjectionConstraints(const FReal Dt, const int32 BeginIndex, const int32 EndIndex)
+		{
+		}
+
+
+		template<>
+		void TPBDJointContainerSolver<FPBDJointCachedSolver>::ApplyLinearProjectionConstraints(const FReal Dt, const int32 It, const int32 NumIts, const int32 BeginIndex, const int32 EndIndex)
+		{
+			constexpr bool bUseSolveLinear = true;
+			const FPBDJointSolverSettings& Settings = GetSettings();
+
+			for (int32 SolverConstraintIndex = FMath::Max(0, BeginIndex); SolverConstraintIndex < FMath::Min(EndIndex, ConstraintSolvers.Num()); ++SolverConstraintIndex)
 			{
 				FPBDJointCachedSolver& Solver = ConstraintSolvers[SolverConstraintIndex];
 				if (!Solver.RequiresSolve())
@@ -442,21 +521,21 @@ namespace Chaos
 		}
 
 		template<>
-		void TPBDJointContainerSolver<FPBDJointSolver>::ApplyLinearProjectionConstraints(const FReal Dt, const int32 It, const int32 NumIts)
+		void TPBDJointContainerSolver<FPBDJointSolver>::ApplyLinearProjectionConstraints(const FReal Dt, const int32 It, const int32 NumIts, const int32 BeginIndex, const int32 EndIndex)
 		{
 		}
 
 		template<>
-		void TPBDJointContainerSolver<FPBDJointCachedSolver>::ApplyNonLinearProjectionConstraints(const FReal Dt, const int32 It, const int32 NumIts)
+		void TPBDJointContainerSolver<FPBDJointCachedSolver>::ApplyNonLinearProjectionConstraints(const FReal Dt, const int32 It, const int32 NumIts, const int32 BeginIndex, const int32 EndIndex)
 		{
 		}
 
 		template<>
-		void TPBDJointContainerSolver<FPBDJointSolver>::ApplyNonLinearProjectionConstraints(const FReal Dt, const int32 It, const int32 NumIts)
+		void TPBDJointContainerSolver<FPBDJointSolver>::ApplyNonLinearProjectionConstraints(const FReal Dt, const int32 It, const int32 NumIts, const int32 BeginIndex, const int32 EndIndex)
 		{
 			const FPBDJointSolverSettings& Settings = GetSettings();
 
-			for (int32 SolverConstraintIndex = 0; SolverConstraintIndex < ConstraintSolvers.Num(); ++SolverConstraintIndex)
+			for (int32 SolverConstraintIndex = FMath::Max(0, BeginIndex); SolverConstraintIndex < FMath::Min(EndIndex, ConstraintSolvers.Num()); ++SolverConstraintIndex)
 			{
 				FPBDJointSolver& Solver = ConstraintSolvers[SolverConstraintIndex];
 				if (!Solver.RequiresSolve())

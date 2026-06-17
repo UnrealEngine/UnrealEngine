@@ -4,6 +4,46 @@
 
 #include "Filters/SequencerTrackFilterBase.h"
 
+/** Persistent hide/isolate identity for a Sequencer outliner node. */
+struct FSequencerFilterPersistentPath
+{
+	FString StableRootPath;
+	FString SectionDisambiguator;
+	FString RelativeSuffix;
+
+	FSequencerFilterPersistentPath() = default;
+	FSequencerFilterPersistentPath(FString InStableRootPath, FString InSectionDisambiguator, FString InRelativeSuffix)
+		: StableRootPath(MoveTemp(InStableRootPath))
+		, SectionDisambiguator(MoveTemp(InSectionDisambiguator))
+		, RelativeSuffix(MoveTemp(InRelativeSuffix))
+	{}
+
+	friend bool operator==(const FSequencerFilterPersistentPath& InA, const FSequencerFilterPersistentPath& InB)
+	{
+		return InA.StableRootPath == InB.StableRootPath
+			&& InA.SectionDisambiguator == InB.SectionDisambiguator
+			&& InA.RelativeSuffix == InB.RelativeSuffix;
+	}
+
+	explicit operator bool() const
+	{
+		return IsValid();
+	}
+
+	friend uint32 GetTypeHash(const FSequencerFilterPersistentPath& InPath)
+	{
+		return HashCombine(
+			HashCombine(GetTypeHash(InPath.StableRootPath), GetTypeHash(InPath.SectionDisambiguator)),
+			GetTypeHash(InPath.RelativeSuffix)
+		);
+	}
+
+	bool IsValid() const
+	{
+		return !StableRootPath.IsEmpty() || !SectionDisambiguator.IsEmpty() || !RelativeSuffix.IsEmpty();
+	}
+};
+
 class FSequencerTrackFilter_HideIsolate : public FSequencerTrackFilter
 {
 public:
@@ -13,8 +53,13 @@ public:
 
 	void ResetFilter();
 
-	TSet<UE::Sequencer::TWeakViewModelPtr<UE::Sequencer::IOutlinerExtension>> GetHiddenTracks() const;
-	TSet<UE::Sequencer::TWeakViewModelPtr<UE::Sequencer::IOutlinerExtension>> GetIsolatedTracks() const;
+	UE_DEPRECATED(5.8, "GetHiddenTracks() is deprecated. Use GetHiddenTrackPaths() instead")
+	const TSet<UE::Sequencer::TWeakViewModelPtr<UE::Sequencer::IOutlinerExtension>>& GetHiddenTracks() const;
+	UE_DEPRECATED(5.8, "GetIsolatedTracks() is deprecated. Use GetIsolatedTrackPaths() instead")
+	const TSet<UE::Sequencer::TWeakViewModelPtr<UE::Sequencer::IOutlinerExtension>>& GetIsolatedTracks() const;
+
+	const TSet<FSequencerFilterPersistentPath>& GetHiddenTrackPaths() const;
+	const TSet<FSequencerFilterPersistentPath>& GetIsolatedTrackPaths() const;
 
 	void HideTracks(const TSet<UE::Sequencer::TWeakViewModelPtr<UE::Sequencer::IOutlinerExtension>>& InTracks, const bool bInAddToExisting);
 	void UnhideTracks(const TSet<UE::Sequencer::TWeakViewModelPtr<UE::Sequencer::IOutlinerExtension>>& InTracks);
@@ -56,6 +101,21 @@ public:
 	bool IsActive() const;
 
 private:
-	TSet<UE::Sequencer::TWeakViewModelPtr<UE::Sequencer::IOutlinerExtension>> HiddenTracks;
-	TSet<UE::Sequencer::TWeakViewModelPtr<UE::Sequencer::IOutlinerExtension>> IsolatedTracks;
+	bool HasIsolatedDescendant(const UE::Sequencer::TViewModelPtr<UE::Sequencer::IOutlinerExtension>& InTrack) const;
+
+	void RebuildHiddenTracksCache() const;
+	void RebuildIsolatedTracksCache() const;
+
+	/** Track outliner paths that are being hidden from view */
+	TSet<FSequencerFilterPersistentPath> HiddenTracks;
+
+	/** Track outliner paths that are being isolated in the view */
+	TSet<FSequencerFilterPersistentPath> IsolatedTracks;
+
+	/** Old deprecated storage of weak pointers that may become stale. */
+	mutable TSet<UE::Sequencer::TWeakViewModelPtr<UE::Sequencer::IOutlinerExtension>> CachedHiddenTracks;
+	mutable TSet<UE::Sequencer::TWeakViewModelPtr<UE::Sequencer::IOutlinerExtension>> CachedIsolatedTracks;
+
+	mutable bool bHiddenTracksCacheDirty = true;
+	mutable bool bIsolatedTracksCacheDirty = true;
 };

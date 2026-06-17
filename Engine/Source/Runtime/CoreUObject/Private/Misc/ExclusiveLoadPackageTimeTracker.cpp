@@ -17,8 +17,8 @@ FExclusiveLoadPackageTimeTracker* FExclusiveLoadPackageTimeTracker::TrackerInsta
 
 FExclusiveLoadPackageTimeTracker::FExclusiveLoadPackageTimeTracker()
 	: TrackerOverhead(0.f)
-	, EndLoadName(FName(TEXT("EndLoad")))
-	, UnknownAssetName(FName(TEXT("Unknown")))
+	, EndLoadName(FName("EndLoad"))
+	, UnknownAssetName(FName("Unknown"))
 	, DumpReportCommand(
 		TEXT("LoadTimes.DumpReport"),
 		*LOCTEXT("CommandText_DumpReport", "Dumps a report about the amount of time spent loading assets").ToString(),
@@ -72,7 +72,7 @@ void FExclusiveLoadPackageTimeTracker::InternalPopLoadPackage(UPackage* LoadedPa
 				return false;
 			}
 			return true;
-		}, false);
+		}, EGetObjectsFlags::None);
 	}
 
 	FScopeLock Lock(&TimesCritical);
@@ -137,7 +137,7 @@ void FExclusiveLoadPackageTimeTracker::InternalDumpReport(const TArray<FString>&
 		FileArWrapper = new FOutputDeviceArchiveWrapper(FileAr);
 		ReportAr = FileArWrapper;
 
-		UE_LOG(LogLoad, Log, TEXT("LoadTimes.DumpReport: saving to %s"), *FilenameFull);
+		UE_LOGF(LogLoad, Log, "LoadTimes.DumpReport: saving to %ls", *FilenameFull);
 	}
 
 	/** Struct to assemble times for assets loaded by class */

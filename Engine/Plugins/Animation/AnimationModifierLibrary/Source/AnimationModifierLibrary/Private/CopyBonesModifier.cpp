@@ -20,7 +20,7 @@ void UCopyBonesModifier::OnApply_Implementation(UAnimSequence* Animation)
 {
 	if (Animation == nullptr)
 	{
-		UE_LOG(LogAnimation, Error, TEXT("CopyBonesModifier failed. Reason: Invalid Animation"));
+		UE_LOGF(LogAnimation, Error, "CopyBonesModifier failed. Reason: Invalid Animation");
 		return;
 	}
 
@@ -29,7 +29,7 @@ void UCopyBonesModifier::OnApply_Implementation(UAnimSequence* Animation)
 
 	if (Model == nullptr)
 	{
-		UE_LOG(LogAnimation, Error, TEXT("CopyBonesModifier failed. Reason: Invalid Data Model. Animation: %s"), *GetNameSafe(Animation));
+		UE_LOGF(LogAnimation, Error, "CopyBonesModifier failed. Reason: Invalid Data Model. Animation: %ls", *GetNameSafe(Animation));
 		return;
 	}
 
@@ -131,6 +131,13 @@ void UCopyBonesModifier::OnApply_Implementation(UAnimSequence* Animation)
 		SlowTask.EnterProgressFrame();
 		FCopyBoneData& Data = CopyBoneDataContainer[Index];
 		FPerBoneData& PerBoneData = PerBoneDataContainer[Index];
+
+		// If there are no pre-existing curves for the target bone we have to add them before being able to set the keys
+		if(!Model->IsValidBoneTrackName(Data.TargetBoneName))
+		{
+			Controller.AddBoneCurve(Data.TargetBoneName, bShouldTransact);
+		}
+		
 		Controller.SetBoneTrackKeys(Data.TargetBoneName, PerBoneData.PositionalKeys, PerBoneData.RotationalKeys, PerBoneData.ScalingKeys, bShouldTransact);
 	}
 

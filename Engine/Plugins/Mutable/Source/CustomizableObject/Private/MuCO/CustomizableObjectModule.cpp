@@ -1,5 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "MuCO/ICustomizableObjectModulePrivate.h"
+
 #include "MuCO/CustomizableObjectInstanceUsagePrivate.h"
 #include "Algo/Find.h"
 #include "Engine/Engine.h"
@@ -18,12 +20,14 @@
 #include "UObject/UObjectIterator.h"
 #include "GPUSkinPublicDefs.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "MuCO/ICustomizableObjectEditorModule.h"
+#include "MuR/External/Operation.h"
 
 /**
  * Customizable Object module implementation (private)
  */
 
-class FCustomizableObjectModule : public ICustomizableObjectModule
+class FCustomizableObjectModule : public ICustomizableObjectModulePrivate
 {
 public:
 
@@ -39,6 +43,11 @@ public:
 	TArrayView<const UCustomizableObjectExtension* const> GetRegisteredExtensions() const override;
 	TArrayView<const FRegisteredCustomizableObjectPinType> GetExtendedPinTypes() const override;
 	TArrayView<const FRegisteredObjectNodeInputPin> GetAdditionalObjectNodePins() const override;
+	virtual void RegisterExternalOperation(const UScriptStruct* Operation) override;
+	virtual void UnregisterExternalOperation(const UScriptStruct* Operation) override;
+
+	// ICustomizableObjectModulePrivate interface
+	virtual TSet<TStrongObjectPtr<const UScriptStruct>> GetRegisteredExternalOperations() const override;
 
 private:
 	void RefreshExtensionData();
@@ -46,7 +55,7 @@ private:
 	static void InitializeSystem();
 
 	// Command to look for Customizable Object Instance in the player pawn of the current world and open a DGGUI to edit its parameters
-	IConsoleCommand* LaunchDGGUICommand;
+	IConsoleCommand* LaunchDGGUICommand = nullptr;
 	static void ToggleDGGUI(const TArray<FString>& Arguments);
 
 	// Ensure extensions aren't garbage collected
@@ -56,6 +65,8 @@ private:
 
 	TArray<FRegisteredCustomizableObjectPinType> ExtendedPinTypes;
 	TArray<FRegisteredObjectNodeInputPin> AdditionalObjectNodePins;
+
+	TSet<TStrongObjectPtr<const UScriptStruct>> RegisteredOperations;
 };
 
 
@@ -68,7 +79,7 @@ void FCustomizableObjectModule::StartupModule()
 		TEXT("Looks for a Customizable Object Instance within the player pawn and opens a UI to modify its parameters, or closes it if it's open. Specify slot ID to control which component is modified."),
 		FConsoleCommandWithArgsDelegate::CreateStatic(&FCustomizableObjectModule::ToggleDGGUI));
 
-	FCoreDelegates::OnPostEngineInit.AddStatic(&FCustomizableObjectModule::InitializeSystem);
+	FCoreDelegates::GetOnPostEngineInit().AddStatic(&FCustomizableObjectModule::InitializeSystem);
 }
 
 
@@ -120,9 +131,8 @@ ECustomizableObjectNumBoneInfluences FCustomizableObjectModule::GetNumBoneInflue
 				return ECustomizableObjectNumBoneInfluences::Twelve;
 			}
 
-			UE_LOG(LogMutable, Warning, TEXT("The Mutable Plugin config. variable CustomizableObjectNumBoneInfluences has the invalid value [%s]."
-				"Only 4, 8, 12, Four, Eight, Twelve are valid values."
-				), *Value);
+			UE_LOGF(LogMutable, Warning, "The Mutable Plugin config. variable CustomizableObjectNumBoneInfluences has the invalid value [%ls]."
+				"Only 4, 8, 12, Four, Eight, Twelve are valid values.", *Value);
 		}
 
 		bool bValue = false;
@@ -176,6 +186,85 @@ TArrayView<const FRegisteredObjectNodeInputPin> FCustomizableObjectModule::GetAd
 	return MakeArrayView(AdditionalObjectNodePins);
 }
 
+
+bool ContainsUObject(const UScriptStruct* ScriptStruct)
+{
+	if (!ScriptStruct)
+	{
+		return false;
+	}
+
+	for (TFieldIterator<FProperty> It(ScriptStruct); It; ++It)
+	{
+		const FProperty* Prop = *It;
+
+		if (Prop->HasAnyPropertyFlags(CPF_TObjectPtr | CPF_UObjectWrapper))
+		{
+			return true;
+		}
+
+		if (const FStructProperty* StructProp = CastField<FStructProperty>(Prop))
+		{
+			if (ContainsUObject(StructProp->Struct))
+			{
+				return true;
+			}
+		}
+	}
+
+	return false;
+}
+
+
+void FCustomizableObjectModule::RegisterExternalOperation(const UScriptStruct* Operation)
+{
+	if (!Operation)
+	{
+		return;
+	}
+
+	if (!Operation->IsChildOf(UE::Mutable::FExternalOperation::StaticStruct()))
+	{
+		UE_LOGF(LogMutable, Error, "Unable to register operation. Operation that does not inherit from FMutableOperation: %ls", *Operation->GetName());
+		return;
+	}
+
+	RegisteredOperations.Add(TStrongObjectPtr(Operation));
+	
+	if (ICustomizableObjectEditorModule* EditorModule = ICustomizableObjectEditorModule::Get())
+	{
+		EditorModule->RegisterExternalOperation(Operation);
+	}
+}
+
+
+void FCustomizableObjectModule::UnregisterExternalOperation(const UScriptStruct* Operation)
+{
+	if (IsEngineExitRequested())
+	{
+		return;
+	}
+	
+	if (!Operation)
+	{
+		return;
+	}
+
+	RegisteredOperations.Remove(TStrongObjectPtr(Operation));
+	
+	if (ICustomizableObjectEditorModule* EditorModule = ICustomizableObjectEditorModule::Get())
+	{
+		EditorModule->UnregisterExternalOperation(Operation);
+	}
+}
+
+
+TSet<TStrongObjectPtr<const UScriptStruct>> FCustomizableObjectModule::GetRegisteredExternalOperations() const
+{
+	return RegisteredOperations;
+}
+
+
 void FCustomizableObjectModule::RefreshExtensionData()
 {
 	ExtendedPinTypes.Reset();
@@ -208,8 +297,8 @@ void FCustomizableObjectModule::RefreshExtensionData()
 				// The pin should only be in the list if its extension is valid
 				check(MatchingPin->Extension.Get());
 
-				UE_LOG(LogMutable, Error,
-					TEXT("Object node pin %s from extension %s has the same name as pin %s from extension %s. Please rename one of the two."),
+				UE_LOGF(LogMutable, Error,
+					"Object node pin %ls from extension %ls has the same name as pin %ls from extension %ls. Please rename one of the two.",
 					*Pin.PinName.ToString(),
 					*Extension->GetPathName(),
 					*MatchingPin->InputPin.PinName.ToString(),
@@ -241,7 +330,7 @@ UCustomizableObjectInstanceUsage* GetPlayerCustomizableObjectInstanceUsage(const
 		for (TObjectIterator<UCustomizableObjectInstanceUsage> CustomizableObjectInstanceUsage; CustomizableObjectInstanceUsage; ++CustomizableObjectInstanceUsage)
 		{
 #if WITH_EDITOR
-			if (IsValid(*CustomizableObjectInstanceUsage) && CustomizableObjectInstanceUsage->GetPrivate()->IsNetMode(NM_DedicatedServer))
+			if (IsValid(*CustomizableObjectInstanceUsage) && CustomizableObjectInstanceUsage->GetPrivate()->bIsNetModeDedicatedServer)
 			{
 				continue;
 			}
@@ -273,7 +362,7 @@ UCustomizableObjectInstanceUsage* GetPlayerCustomizableObjectInstanceUsage(const
 		for (TObjectIterator<UCustomizableObjectInstanceUsage> CustomizableObjectInstanceUsage; CustomizableObjectInstanceUsage; ++CustomizableObjectInstanceUsage)
 		{
 #if WITH_EDITOR
-			if (IsValid(*CustomizableObjectInstanceUsage) && CustomizableObjectInstanceUsage->GetPrivate()->IsNetMode(NM_DedicatedServer))
+			if (IsValid(*CustomizableObjectInstanceUsage) && CustomizableObjectInstanceUsage->GetPrivate()->bIsNetModeDedicatedServer)
 			{
 				continue;
 			}
@@ -343,37 +432,37 @@ void PrintParticipatingPackagesDiff(const TArray<FName>& OutOfDatePackages, cons
 
 	if (bReleaseVersion)
 	{
-		UE_LOG(LogMutable, Display, TEXT("Release Version changed."));
+		UE_LOGF(LogMutable, Display, "Release Version changed.");
 	}
 	
 	if (OutOfDatePackages.Num())
 	{
-		UE_LOG(LogMutable, Display, TEXT("Packages out of date (%i):"), OutOfDatePackages.Num());
+		UE_LOGF(LogMutable, Display, "Packages out of date (%i):", OutOfDatePackages.Num());
 	}
 				
 	for (int32 Index = 0; Index < FMath::Min(MaxLogLines, OutOfDatePackages.Num()); ++Index)
 	{
-		UE_LOG(LogMutable, Display, TEXT("%s"), *OutOfDatePackages[Index].ToString());
+		UE_LOGF(LogMutable, Display, "%ls", *OutOfDatePackages[Index].ToString());
 	}
 
 	if (AddedPackages.Num())
 	{
-		UE_LOG(LogMutable, Display, TEXT("Added packages (%i):"), AddedPackages.Num());
+		UE_LOGF(LogMutable, Display, "Added packages (%i):", AddedPackages.Num());
 	}
 				
 	for (int32 Index = 0; Index < FMath::Min(MaxLogLines, AddedPackages.Num()); ++Index)
 	{
-		UE_LOG(LogMutable, Display, TEXT("%s"), *AddedPackages[Index].ToString());
+		UE_LOGF(LogMutable, Display, "%ls", *AddedPackages[Index].ToString());
 	}
 
 	if (RemovedPackages.Num())
 	{
-		UE_LOG(LogMutable, Display, TEXT("Removed packages (%i):"), RemovedPackages.Num());
+		UE_LOGF(LogMutable, Display, "Removed packages (%i):", RemovedPackages.Num());
 	}
 				
 	for (int32 Index = 0; Index < FMath::Min(MaxLogLines, RemovedPackages.Num()); ++Index)
 	{
-		UE_LOG(LogMutable, Display, TEXT("%s"), *RemovedPackages[Index].ToString());
+		UE_LOGF(LogMutable, Display, "%ls", *RemovedPackages[Index].ToString());
 	}
 }
 

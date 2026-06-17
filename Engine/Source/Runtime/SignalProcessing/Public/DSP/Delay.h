@@ -103,6 +103,9 @@ namespace Audio
 		// Used to do a quick fade-in of input after a call to "ResetWithFade()"
 		float InputAttenuation = 1.f;
 		float InputFadeGainStep = 0.f;
+
+		void WriteToBuffer(const float InInput);
+		void AdvanceIndices();
 	};
 
 }

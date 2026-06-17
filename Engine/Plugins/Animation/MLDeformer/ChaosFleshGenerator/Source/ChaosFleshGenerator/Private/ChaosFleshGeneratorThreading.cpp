@@ -6,6 +6,7 @@
 #include "ChaosFlesh/ChaosDeformableSolverComponent.h"
 #include "ChaosFleshGenerator.h"
 #include "ChaosFleshGeneratorSimulation.h"
+#include "Engine/World.h"
 #include "FleshGeneratorComponent.h"
 #include "FleshGeneratorProperties.h"
 #include "GeometryCache.h"

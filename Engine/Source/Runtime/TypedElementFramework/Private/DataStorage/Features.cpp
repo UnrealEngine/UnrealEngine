@@ -4,9 +4,9 @@
 
 namespace UE::Editor::DataStorage
 {
-	const FName StorageFeatureName = TEXT("EditorDataStorage");
-	const FName CompatibilityFeatureName = TEXT("EditorDataStorageCompatibility");
-	const FName UiFeatureName = TEXT("EditorDataStorageUi");
+	const FName StorageFeatureName = "EditorDataStorage";
+	const FName CompatibilityFeatureName = "EditorDataStorageCompatibility";
+	const FName UiFeatureName = "EditorDataStorageUi";
 	
 	FSimpleMulticastDelegate& OnEditorDataStorageFeaturesEnabled()
 	{

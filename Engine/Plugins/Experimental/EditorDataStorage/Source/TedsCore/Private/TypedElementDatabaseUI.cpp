@@ -53,11 +53,73 @@ namespace Internal
 		return false;
 	}
 
+	// Custom deleter for a widget constructor since we allocate using FMemory::Malloc and then pass ownership to a TSharedPtr
+	struct FWidgetConstructorDeleter
+	{
+		FWidgetConstructorDeleter(const UScriptStruct* InConstructorType)
+			: ConstructorType(InConstructorType)
+		{}
+		
+		void operator()(FTypedElementWidgetConstructor* Constructor) const
+		{
+			if (Constructor)
+			{
+				ConstructorType->DestroyStruct(Constructor);
+				FMemory::Free(Constructor);
+			}
+		}
+
+	private:
+		const UScriptStruct* ConstructorType;
+	};
+
+	UE::Editor::DataStorage::IUiProvider::FWidgetConstructorPtr CreateWidgetConstructorInstance(const UScriptStruct* ConstructorType)
+	{
+		FTypedElementWidgetConstructor* ConstructorData = reinterpret_cast<FTypedElementWidgetConstructor*>(
+			FMemory::Malloc(ConstructorType->GetStructureSize(), ConstructorType->GetMinAlignment()));
+		
+		ConstructorType->InitializeStruct(ConstructorData);
+		
+		return MakeShareable(ConstructorData, FWidgetConstructorDeleter(ConstructorType));
+	}
+
+	// Custom deleter for a decorator widget constructor since we allocate using FMemory::Malloc and then store in a TUniquePtr
+	struct FDecoratorWidgetConstructorDeleter
+	{
+		FDecoratorWidgetConstructorDeleter(const UScriptStruct* InConstructorType)
+			: ConstructorType(InConstructorType)
+		{}
+		
+		void operator()(FTedsDecoratorWidgetConstructor* Constructor) const
+		{
+			if (Constructor)
+			{
+				ConstructorType->DestroyStruct(Constructor);
+				FMemory::Free(Constructor);
+			}
+		}
+
+	private:
+		const UScriptStruct* ConstructorType;
+	};
+
+	TSharedPtr<FTedsDecoratorWidgetConstructor> CreateDecoratorWidgetConstructorInstance(const UScriptStruct* ConstructorType)
+	{
+		FTedsDecoratorWidgetConstructor* ConstructorData = reinterpret_cast<FTedsDecoratorWidgetConstructor*>(
+			FMemory::Malloc(ConstructorType->GetStructureSize(), ConstructorType->GetMinAlignment()));
+		
+		ConstructorType->InitializeStruct(ConstructorData);
+
+		return MakeShareable(ConstructorData, FDecoratorWidgetConstructorDeleter(ConstructorType));
+	}
+
 	static const UE::Editor::DataStorage::IUiProvider::FPurposeID DefaultWidgetPurposeID(
 		UE::Editor::DataStorage::IUiProvider::FPurposeInfo("General", "Cell", "Default").GeneratePurposeID());
 	
 	static const UE::Editor::DataStorage::IUiProvider::FPurposeID GeneralWidgetPurposeID(
 		UE::Editor::DataStorage::IUiProvider::FPurposeInfo("General", "Cell", NAME_None).GeneratePurposeID());
+	
+	static FName WidgetPurposesHierarchyName("WidgetPurposesHierarchy");
 	
 }
 
@@ -71,6 +133,7 @@ void UEditorDataStorageUi::Initialize(
 	StorageCompatibility = StorageCompatibilityInterface;
 	CreateStandardArchetypes();
 	RegisterQueries();
+	RegisterHierarchies();
 
 	Storage->OnUpdateCompleted().AddUObject(this, &UEditorDataStorageUi::PostDataStorageUpdate);
 }
@@ -81,40 +144,7 @@ void UEditorDataStorageUi::PostInitialize(UE::Editor::DataStorage::ICoreProvider
 	// Now that all the default widget purposes have been fully initialized, we can try to resolve the parenting information manually
 	// to ensure it is available for any tools that restored from the layout, which happens before TEDS has a chance to tick and resolve the
 	// information through a processor
-	using namespace UE::Editor::DataStorage::Queries;
-
-	FQueryDescription PurposesQueryDescription =
-		Select()
-		.Where(TColumn<FWidgetPurposeColumn>() && TColumn<FUnresolvedTableRowParentColumn>())
-		.Compile();
-	
-	QueryHandle PurposesQuery = StorageInterface->RegisterQuery(MoveTemp(PurposesQueryDescription));
-
-	FRowHandleArray Rows;
-	StorageInterface->RunQuery(PurposesQuery, CreateDirectQueryCallbackBinding(
-		[&Rows](IDirectQueryContext& Context, RowHandle Row)
-		{
-			Rows.Add(Row);
-		}));
-
-	for (RowHandle Row : Rows.GetRows())
-	{
-		FUnresolvedTableRowParentColumn* UnresolvedParent = Storage->GetColumn<FUnresolvedTableRowParentColumn>(Row);
-
-		if (ensureMsgf(UnresolvedParent, TEXT("Expected valid parent for row in query with TColumn<FUnresolvedTableRowParentColumn>()")))
-		{
-			RowHandle ParentRow = StorageInterface->LookupMappedRow(IUiProvider::PurposeMappingDomain, UnresolvedParent->ParentIdKey);
-			
-			if (Storage->IsRowAvailable(ParentRow))
-			{
-				StorageInterface->RemoveColumns<FUnresolvedTableRowParentColumn>(Row);
-				StorageInterface->AddColumn(Row, FTableRowParentColumn{ .Parent = ParentRow });
-			}
-		}
-	}
-
-	// Post Init, there is a processor run to resolve parent rows automatically so we don't need this query anymore
-	StorageInterface->UnregisterQuery(PurposesQuery);
+	Storage->ResolveHierarchy(WidgetPurposesHierarchyHandle);
 }
 
 void UEditorDataStorageUi::Deinitialize()
@@ -165,11 +195,11 @@ UE::Editor::DataStorage::RowHandle UEditorDataStorageUi::RegisterWidgetPurpose(c
 
 		if (Storage->IsRowAvailable(ParentRowHandle))
 		{
-			Storage->AddColumn(PurposeRowHandle, FTableRowParentColumn{ .Parent = ParentRowHandle });
+			Storage->SetParentRow(WidgetPurposesHierarchyHandle, PurposeRowHandle, ParentRowHandle);
 		}
 		else
 		{
-			Storage->AddColumn(PurposeRowHandle, FUnresolvedTableRowParentColumn{ .ParentIdKey = InPurposeInfo.ParentPurposeID});
+			Storage->SetUnresolvedParent(WidgetPurposesHierarchyHandle, PurposeRowHandle, UE::Editor::DataStorage::FMapKey(InPurposeInfo.ParentPurposeID), PurposeMappingDomain);
 		}
 	}
 	return PurposeRowHandle;
@@ -204,8 +234,8 @@ bool UEditorDataStorageUi::RegisterWidgetFactory(UE::Editor::DataStorage::RowHan
 			}
 		case EPurposeType::UniqueByNameAndColumn:
 			{
-				UE_LOG(LogEditorDataStorageUI, Warning,
-				TEXT("Unable to register widget factory '%s' as purpose '%llu' requires at least one column for matching."), 
+				UE_LOGF(LogEditorDataStorageUI, Warning,
+				"Unable to register widget factory '%ls' as purpose '%llu' requires at least one column for matching.", 
 				*Constructor->GetName(), PurposeRow);
 				return false;
 			}
@@ -217,8 +247,8 @@ bool UEditorDataStorageUi::RegisterWidgetFactory(UE::Editor::DataStorage::RowHan
 		}
 	}
 	
-	UE_LOG(LogEditorDataStorageUI, Warning, 
-				TEXT("Unable to register widget factory '%s' as purpose '%llu' isn't registered."), *Constructor->GetName(), PurposeRow);
+	UE_LOGF(LogEditorDataStorageUI, Warning, 
+				"Unable to register widget factory '%ls' as purpose '%llu' isn't registered.", *Constructor->GetName(), PurposeRow);
 	return false;
 }
 
@@ -274,8 +304,8 @@ bool UEditorDataStorageUi::RegisterWidgetFactory(UE::Editor::DataStorage::RowHan
 			}
 		}
 		
-		UE_LOG(LogEditorDataStorageUI, Warning,
-				TEXT("Unable to register widget factory '%s' as purpose '%llu' isn't registered."), *Constructor->GetName(), PurposeRow);
+		UE_LOGF(LogEditorDataStorageUI, Warning,
+				"Unable to register widget factory '%ls' as purpose '%llu' isn't registered.", *Constructor->GetName(), PurposeRow);
 		return false;
 	}
 	else
@@ -358,8 +388,8 @@ bool UEditorDataStorageUi::RegisterDecoratorWidgetFactory(UE::Editor::DataStorag
 	}
 	else
 	{
-		UE_LOG(LogEditorDataStorageUI, Warning, 
-			TEXT("Unable to register decorator widget factory '%s' as purpose '%llu' isn't registered."), *Constructor->GetName(), PurposeRow);
+		UE_LOGF(LogEditorDataStorageUI, Warning, 
+			"Unable to register decorator widget factory '%ls' as purpose '%llu' isn't registered.", *Constructor->GetName(), PurposeRow);
 		return false;
 	}
 
@@ -370,7 +400,7 @@ bool UEditorDataStorageUi::RegisterDecoratorWidgetFactory(UE::Editor::DataStorag
 }
 
 void UEditorDataStorageUi::CreateWidgetConstructors(UE::Editor::DataStorage::RowHandle PurposeRow,
-	const UE::Editor::DataStorage::FMetaDataView& Arguments, const WidgetConstructorCallback& Callback)
+	const UE::Editor::DataStorage::FMetaDataView& Arguments, const WidgetConstructionCallback& Callback)
 {
 	while (Storage->HasColumns<FWidgetPurposeColumn>(PurposeRow))
 	{
@@ -380,14 +410,7 @@ void UEditorDataStorageUi::CreateWidgetConstructors(UE::Editor::DataStorage::Row
 		// If no factories were found for this purpose, move on to the parent purpose
 		if (Factories.IsEmpty())
 		{
-			if (FTableRowParentColumn* ParentColumn = Storage->GetColumn<FTableRowParentColumn>(PurposeRow))
-			{
-				PurposeRow = ParentColumn->Parent;
-			}
-			else
-			{
-				PurposeRow = UE::Editor::DataStorage::InvalidRowHandle;
-			}
+			PurposeRow = Storage->GetParentRow(WidgetPurposesHierarchyHandle, PurposeRow);
 			continue;
 		}
 
@@ -406,7 +429,7 @@ void UEditorDataStorageUi::CreateWidgetConstructors(UE::Editor::DataStorage::Row
 
 void UEditorDataStorageUi::CreateWidgetConstructors(UE::Editor::DataStorage::RowHandle PurposeRow, EMatchApproach MatchApproach,
 	TArray<TWeakObjectPtr<const UScriptStruct>>& Columns, const UE::Editor::DataStorage::FMetaDataView& Arguments,
-	const WidgetConstructorCallback& Callback)
+	const WidgetConstructionCallback& Callback)
 {
 	// Sort by name so that removing the matched columns can be done in a single pass.
 	// Sorting by ptr does not work because dynamic column ptrs are different than their base template
@@ -479,14 +502,7 @@ void UEditorDataStorageUi::CreateWidgetConstructors(UE::Editor::DataStorage::Row
 		}
 
 		// If we have a parent purpose, try matching against factories belonging to it next
-		if (FTableRowParentColumn* ParentColumn = Storage->GetColumn<FTableRowParentColumn>(PurposeRow))
-		{
-			PurposeRow = ParentColumn->Parent;
-		}
-		else
-		{
-			PurposeRow = UE::Editor::DataStorage::InvalidRowHandle;
-		}
+		PurposeRow = Storage->GetParentRow(WidgetPurposesHierarchyHandle, PurposeRow);
 	}
 }
 
@@ -501,14 +517,7 @@ void UEditorDataStorageUi::ConstructWidgets(UE::Editor::DataStorage::RowHandle P
 		GetWidgetFactories(PurposeRow, Factories);
 		
 		// If no factories were found for this purpose, move on to the parent purpose
-		if (FTableRowParentColumn* ParentColumn = Storage->GetColumn<FTableRowParentColumn>(PurposeRow))
-		{
-			PurposeRow = ParentColumn->Parent;
-		}
-		else
-		{
-			PurposeRow = UE::Editor::DataStorage::InvalidRowHandle;
-		}
+		PurposeRow = Storage->GetParentRow(WidgetPurposesHierarchyHandle, PurposeRow);
 	}
 	
 	for (UE::Editor::DataStorage::RowHandle FactoryRow : Factories)
@@ -523,107 +532,19 @@ void UEditorDataStorageUi::ConstructWidgets(UE::Editor::DataStorage::RowHandle P
 	}
 }
 
-void UEditorDataStorageUi::RegisterWidgetPurpose(FName Purpose, EPurposeType Type, FText Description)
-{
-	RegisterWidgetPurpose(UE::Editor::DataStorage::FMapKey(Purpose), FPurposeInfo(Purpose, Type, Description));
-}
-
-bool UEditorDataStorageUi::RegisterWidgetFactory(FName Purpose, const UScriptStruct* Constructor)
-{
-	UE::Editor::DataStorage::RowHandle PurposeRow = Storage->LookupMappedRow(PurposeMappingDomain, UE::Editor::DataStorage::FMapKey(Purpose));
-
-	if (Storage->IsRowAvailable(PurposeRow))
-	{
-		return RegisterWidgetFactory(PurposeRow, Constructor);
-	}
-	
-	UE_LOG(LogEditorDataStorageUI, Warning, 
-		TEXT("Unable to register widget factory '%s' as purpose '%s' isn't registered."), *Constructor->GetName(), *Purpose.ToString());
-
-	return false;
-}
-
-bool UEditorDataStorageUi::RegisterWidgetFactory(
-	FName Purpose, const UScriptStruct* Constructor, UE::Editor::DataStorage::Queries::FConditions Columns)
-{
-	UE::Editor::DataStorage::RowHandle PurposeRow = Storage->LookupMappedRow(PurposeMappingDomain, UE::Editor::DataStorage::FMapKey(Purpose));
-	
-	if (Storage->IsRowAvailable(PurposeRow))
-	{
-		return RegisterWidgetFactory(PurposeRow, Constructor, Columns);
-	}
-	
-	UE_LOG(LogEditorDataStorageUI, Warning, 
-			TEXT("Unable to register widget factory '%s' as purpose '%s' isn't registered."), *Constructor->GetName(), *Purpose.ToString());
-
-	return false;
-}
-
-bool UEditorDataStorageUi::RegisterWidgetFactory(FName Purpose, TUniquePtr<FTypedElementWidgetConstructor>&& Constructor)
-{
-	UE::Editor::DataStorage::RowHandle PurposeRow = Storage->LookupMappedRow(PurposeMappingDomain, UE::Editor::DataStorage::FMapKey(Purpose));
-	if (Storage->IsRowAvailable(PurposeRow))
-	{
-		return RegisterWidgetFactory(PurposeRow, MoveTemp(Constructor));
-	}
-	
-	UE_LOG(LogEditorDataStorageUI, Warning, 
-			TEXT("Unable to register widget factory as purpose '%s' isn't registered."), *Purpose.ToString());
-	return false;
-}
-
-bool UEditorDataStorageUi::RegisterWidgetFactory(FName Purpose, TUniquePtr<FTypedElementWidgetConstructor>&& Constructor, 
-	UE::Editor::DataStorage::Queries::FConditions Columns)
-{
-	UE::Editor::DataStorage::RowHandle PurposeRow = Storage->LookupMappedRow(PurposeMappingDomain, UE::Editor::DataStorage::FMapKey(Purpose));
-	
-	if (Storage->IsRowAvailable(PurposeRow))
-	{
-		return RegisterWidgetFactory(PurposeRow, MoveTemp(Constructor), Columns);
-	}
-		
-	UE_LOG(LogEditorDataStorageUI, Warning, TEXT("Unable to register widget factory '%s' as purpose '%s' isn't registered."), 
-			*Constructor->GetTypeInfo()->GetName(), *Purpose.ToString());
-	return false;
-}
-
-void UEditorDataStorageUi::CreateWidgetConstructors(FName Purpose,
-	const UE::Editor::DataStorage::FMetaDataView& Arguments, const WidgetConstructorCallback& Callback)
-{
-	UE::Editor::DataStorage::RowHandle PurposeRow = Storage->LookupMappedRow(PurposeMappingDomain, UE::Editor::DataStorage::FMapKey(Purpose));
-	CreateWidgetConstructors(PurposeRow, Arguments, Callback);
-}
-
-void UEditorDataStorageUi::CreateWidgetConstructors(FName Purpose, EMatchApproach MatchApproach, 
-	TArray<TWeakObjectPtr<const UScriptStruct>>& Columns, const UE::Editor::DataStorage::FMetaDataView& Arguments,
-	const WidgetConstructorCallback& Callback)
-{
-	UE::Editor::DataStorage::RowHandle PurposeRow = Storage->LookupMappedRow(PurposeMappingDomain, UE::Editor::DataStorage::FMapKey(Purpose));
-	CreateWidgetConstructors(PurposeRow, MatchApproach, Columns, Arguments, Callback);
-}
-
-void UEditorDataStorageUi::ConstructWidgets(FName Purpose, const UE::Editor::DataStorage::FMetaDataView& Arguments,
-	const WidgetCreatedCallback& ConstructionCallback)
-{
-	UE::Editor::DataStorage::RowHandle PurposeRow = Storage->LookupMappedRow(PurposeMappingDomain, UE::Editor::DataStorage::FMapKey(Purpose));
-	ConstructWidgets(PurposeRow, Arguments, ConstructionCallback);
-}
-
 bool UEditorDataStorageUi::CreateSingleWidgetConstructor(
 	UE::Editor::DataStorage::RowHandle FactoryRow,
 	const UE::Editor::DataStorage::FMetaDataView& Arguments,
 	TArray<TWeakObjectPtr<const UScriptStruct>> MatchedColumnTypes,
-	const WidgetConstructorCallback& Callback)
+	const WidgetConstructionCallback& Callback)
 {
 	if (FWidgetFactoryConstructorTypeInfoColumn* ConstructorTypeInfoColumn = Storage->GetColumn<FWidgetFactoryConstructorTypeInfoColumn>(FactoryRow))
 	{
 		if (const UScriptStruct* Target = ConstructorTypeInfoColumn->Constructor.Get())
 		{
-			TUniquePtr<FTypedElementWidgetConstructor> Result(reinterpret_cast<FTypedElementWidgetConstructor*>(
-				FMemory::Malloc(Target->GetStructureSize(), Target->GetMinAlignment())));
+			FWidgetConstructorPtr Result(Internal::CreateWidgetConstructorInstance(Target));
 			if (Result)
 			{
-				Target->InitializeStruct(Result.Get());
 				Result->Initialize(Arguments, MoveTemp(MatchedColumnTypes), FactoryRow);
 				const TArray<TWeakObjectPtr<const UScriptStruct>>& MatchedColumns = Result->GetMatchedColumns();
 				return Callback(MoveTemp(Result), MatchedColumns);
@@ -634,18 +555,16 @@ bool UEditorDataStorageUi::CreateSingleWidgetConstructor(
 	return false;
 }
 
-TUniquePtr<FTedsDecoratorWidgetConstructor> UEditorDataStorageUi::CreateSingleDecoratorWidget(UE::Editor::DataStorage::RowHandle FactoryRow,
+TSharedPtr<FTedsDecoratorWidgetConstructor> UEditorDataStorageUi::CreateSingleDecoratorWidget(UE::Editor::DataStorage::RowHandle FactoryRow,
 	const UE::Editor::DataStorage::FMetaDataView& Arguments, TArray<TWeakObjectPtr<const UScriptStruct>> MatchedColumnTypes)
 {
 	if (FWidgetFactoryConstructorTypeInfoColumn* ConstructorTypeInfoColumn = Storage->GetColumn<FWidgetFactoryConstructorTypeInfoColumn>(FactoryRow))
 	{
 		if (const UScriptStruct* Target = ConstructorTypeInfoColumn->Constructor.Get())
 		{
-			TUniquePtr<FTedsDecoratorWidgetConstructor> Result(reinterpret_cast<FTedsDecoratorWidgetConstructor*>(
-				FMemory::Malloc(Target->GetStructureSize(), Target->GetMinAlignment())));
+			TSharedPtr<FTedsDecoratorWidgetConstructor> Result(Internal::CreateDecoratorWidgetConstructorInstance(Target));
 			if (Result)
 			{
-				Target->InitializeStruct(Result.Get());
 				Result->Initialize(Arguments, MoveTemp(MatchedColumnTypes), FactoryRow);
 				return MoveTemp(Result);
 			}
@@ -750,10 +669,61 @@ UE::Editor::DataStorage::TableHandle UEditorDataStorageUi::GetWidgetTable() cons
 	return WidgetTable;
 }
 
+void UEditorDataStorageUi::GeneratePropertySearchers(TArray<TSharedPtr<const UE::Editor::DataStorage::FColumnSearcherInterface>>& Results,
+		TArrayView<TWeakObjectPtr<const UScriptStruct>> Columns) const
+{
+	using namespace UE::Editor::DataStorage;
+
+	TArray<const PropertySearcherConstructorCallback*, TInlineAllocator<8>> UsedConstructors;
+
+	for (TWeakObjectPtr<const UScriptStruct>& ColumnTypePointer : Columns)
+	{
+		if (const UScriptStruct* ColumnType = ColumnTypePointer.Get())
+		{
+			for (TFieldIterator<FProperty> PropIt(ColumnType); PropIt; ++PropIt)
+			{
+				FProperty* Property = *PropIt;
+				if (Property->HasMetaData(TEXT("Searchable")))
+				{
+					if (const PropertySearcherConstructorCallback* Callback = PropertySearcherConstructors.Find(Property->GetClass()))
+					{
+						if (!UsedConstructors.Contains(Callback))
+						{
+							UsedConstructors.Add(Callback);
+							Results.Add((*Callback)(ColumnTypePointer, *Property));
+						}
+					}
+					else
+					{
+						UE_LOGF(LogEditorDataStorageUI, Warning, 
+							"Property '%ls' in class '%ls' is marked as searchable, but no property searcher for type '%ls' was registered.",
+							*Property->GetName(), *Property->GetFullGroupName(true), *Property->GetClass()->GetName());
+					}
+				}
+			}
+		}
+	}
+}
+
+void UEditorDataStorageUi::RegisterSearcherGeneratorForProperty(const FFieldClass* PropertyType, 
+	PropertySearcherConstructorCallback PropertySearcherConstructor)
+{
+	checkf(!PropertySearcherConstructors.Contains(PropertyType), 
+		TEXT("Double registration of property searcher for type '%s'."), *PropertyType->GetName());
+	PropertySearcherConstructors.Add(PropertyType, MoveTemp(PropertySearcherConstructor));
+}
+
+void UEditorDataStorageUi::UnregisterSearcherGeneratorForProperty(const FFieldClass* PropertyType)
+{
+	PropertySearcherConstructors.Remove(PropertyType);
+}
+
 void UEditorDataStorageUi::GeneratePropertySorters(TArray<TSharedPtr<const UE::Editor::DataStorage::FColumnSorterInterface>>& Results,
 	TArrayView<TWeakObjectPtr<const UScriptStruct>> Columns) const
 {
 	using namespace UE::Editor::DataStorage;
+
+	TArray<const PropertySorterConstructorCallback*, TInlineAllocator<8>> UsedConstructors;
 
 	for (TWeakObjectPtr<const UScriptStruct>& ColumnTypePointer : Columns)
 	{
@@ -766,12 +736,16 @@ void UEditorDataStorageUi::GeneratePropertySorters(TArray<TSharedPtr<const UE::E
 				{
 					if (const PropertySorterConstructorCallback* Callback = PropertySorterConstructors.Find(Property->GetClass()))
 					{
-						Results.Add((*Callback)(ColumnTypePointer, *Property));
+						if (!UsedConstructors.Contains(Callback))
+						{
+							UsedConstructors.Add(Callback);
+							Results.Add((*Callback)(ColumnTypePointer, *Property));
+						}
 					}
 					else
 					{
-						UE_LOG(LogEditorDataStorageUI, Warning, 
-							TEXT("Property '%s' in class '%s' is marked as sortable, but no property sorter for type '%s' was registered."),
+						UE_LOGF(LogEditorDataStorageUI, Warning, 
+							"Property '%ls' in class '%ls' is marked as sortable, but no property sorter for type '%ls' was registered.",
 							*Property->GetName(), *Property->GetFullGroupName(true), *Property->GetClass()->GetName());
 					}
 				}
@@ -801,6 +775,11 @@ UE::Editor::DataStorage::IUiProvider::FPurposeID UEditorDataStorageUi::GetDefaul
 UE::Editor::DataStorage::IUiProvider::FPurposeID UEditorDataStorageUi::GetGeneralWidgetPurposeID() const
 {
 	return Internal::GeneralWidgetPurposeID;
+}
+
+UE::Editor::DataStorage::FHierarchyHandle UEditorDataStorageUi::GetWidgetPurposeHierarchyHandle() const
+{
+	return WidgetPurposesHierarchyHandle;
 }
 
 UE::Editor::DataStorage::RowHandle UEditorDataStorageUi::FindPurpose(const FPurposeID& PurposeID) const
@@ -845,6 +824,18 @@ void UEditorDataStorageUi::RegisterQueries()
 		.Where()
 			.All<FWidgetFactoryColumn>()
 		.Compile());
+}
+
+void UEditorDataStorageUi::RegisterHierarchies()
+{
+	using namespace UE::Editor::DataStorage;
+	
+	UE::Editor::DataStorage::FHierarchyRegistrationParams WidgetPurposeHierarchyParams
+		{
+			.Name = Internal::WidgetPurposesHierarchyName
+		};
+	
+	WidgetPurposesHierarchyHandle = Storage->RegisterHierarchy(WidgetPurposeHierarchyParams);
 }
 
 void UEditorDataStorageUi::PostDataStorageUpdate()
@@ -1164,12 +1155,12 @@ TSharedPtr<SWidget> UEditorDataStorageUi::CreateDecoratorWidgets(UE::Editor::Dat
 					return Lhs->GetName() < Rhs->GetName();
 				});
 
-			TArray<TUniquePtr<FTedsDecoratorWidgetConstructor>> Decorators;
+			TArray<TSharedPtr<FTedsDecoratorWidgetConstructor>> Decorators;
 
 			FWidgetConstructionMethod ConstructionCallback = [this, Arguments, &Decorators]
 				(UE::Editor::DataStorage::RowHandle FactoryRow, TArray<TWeakObjectPtr<const UScriptStruct>> MatchedColumns)
 			{
-				TUniquePtr<FTedsDecoratorWidgetConstructor> Constructor = CreateSingleDecoratorWidget(FactoryRow, Arguments, MatchedColumns);
+				TSharedPtr<FTedsDecoratorWidgetConstructor> Constructor = CreateSingleDecoratorWidget(FactoryRow, Arguments, MatchedColumns);
 				Decorators.Add(MoveTemp(Constructor));
 				return true;
 			};
@@ -1186,7 +1177,7 @@ TSharedPtr<SWidget> UEditorDataStorageUi::CreateDecoratorWidgets(UE::Editor::Dat
 			}
 
 			// Create each decorator widget, compounding the result widget of the previous operation onto the current widget
-			for (TUniquePtr<FTedsDecoratorWidgetConstructor>& ConstructorIt : Decorators)
+			for (TSharedPtr<FTedsDecoratorWidgetConstructor>& ConstructorIt : Decorators)
 			{
 				InternalWidget = ConstructorIt->CreateDecoratorWidget(InternalWidget, Storage, this, TargetRow, WidgetRowHandle, Arguments);
 			}
@@ -1242,5 +1233,130 @@ void UEditorDataStorageUi::RegisterDecoratorWidgetObservers(UE::Editor::DataStor
 
 	DecoratorObservers.Add(Storage->RegisterQuery(MoveTemp(OnRemoveObserver)));
 }
+
+// Deprecated functions use a deprecated alias as an argument so we need to disable warnings for their definitions
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
+void UEditorDataStorageUi::CreateWidgetConstructors(UE::Editor::DataStorage::RowHandle PurposeRow,
+	const UE::Editor::DataStorage::FMetaDataView& Arguments, const WidgetConstructorCallback& Callback)
+{
+	auto CallbackWrapper = [Callback](FWidgetConstructorPtr Constructor, TConstArrayView<TWeakObjectPtr<const UScriptStruct>> MatchedColumns) -> bool
+		{
+			// This is technically safe since nothing else is using the shared ptr yet as it was just created,
+			// plus we are manually resetting the only instance which is used in this callback
+			TUniquePtr<FTypedElementWidgetConstructor> ConstructorPtr(Constructor.Get());
+			Constructor.Reset();
+
+			return Callback(MoveTemp(ConstructorPtr), MatchedColumns);
+		};
+
+	CreateWidgetConstructors(PurposeRow, Arguments, CallbackWrapper);
+}
+
+void UEditorDataStorageUi::CreateWidgetConstructors(UE::Editor::DataStorage::RowHandle PurposeRow, EMatchApproach MatchApproach,
+	TArray<TWeakObjectPtr<const UScriptStruct>>& Columns, const UE::Editor::DataStorage::FMetaDataView& Arguments,
+	const WidgetConstructorCallback& Callback)
+{
+	auto CallbackWrapper = [Callback](FWidgetConstructorPtr Constructor, TConstArrayView<TWeakObjectPtr<const UScriptStruct>> MatchedColumns) -> bool
+		{
+			// This is technically safe since nothing else is using the shared ptr yet as it was just created,
+			// plus we are manually resetting the only instance which is used in this callback
+			TUniquePtr<FTypedElementWidgetConstructor> ConstructorPtr(Constructor.Get());
+			Constructor.Reset();
+
+			return Callback(MoveTemp(ConstructorPtr), MatchedColumns);
+		};
+
+	CreateWidgetConstructors(PurposeRow, MatchApproach, Columns, Arguments, CallbackWrapper);
+}
+
+void UEditorDataStorageUi::RegisterWidgetPurpose(FName Purpose, EPurposeType Type, FText Description)
+{
+	RegisterWidgetPurpose(UE::Editor::DataStorage::FMapKey(Purpose), FPurposeInfo(Purpose, Type, Description));
+}
+
+bool UEditorDataStorageUi::RegisterWidgetFactory(FName Purpose, const UScriptStruct* Constructor)
+{
+	UE::Editor::DataStorage::RowHandle PurposeRow = Storage->LookupMappedRow(PurposeMappingDomain, UE::Editor::DataStorage::FMapKey(Purpose));
+
+	if (Storage->IsRowAvailable(PurposeRow))
+	{
+		return RegisterWidgetFactory(PurposeRow, Constructor);
+	}
+	
+	UE_LOGF(LogEditorDataStorageUI, Warning, 
+		"Unable to register widget factory '%ls' as purpose '%ls' isn't registered.", *Constructor->GetName(), *Purpose.ToString());
+
+	return false;
+}
+
+bool UEditorDataStorageUi::RegisterWidgetFactory(
+	FName Purpose, const UScriptStruct* Constructor, UE::Editor::DataStorage::Queries::FConditions Columns)
+{
+	UE::Editor::DataStorage::RowHandle PurposeRow = Storage->LookupMappedRow(PurposeMappingDomain, UE::Editor::DataStorage::FMapKey(Purpose));
+	
+	if (Storage->IsRowAvailable(PurposeRow))
+	{
+		return RegisterWidgetFactory(PurposeRow, Constructor, Columns);
+	}
+	
+	UE_LOGF(LogEditorDataStorageUI, Warning, 
+			"Unable to register widget factory '%ls' as purpose '%ls' isn't registered.", *Constructor->GetName(), *Purpose.ToString());
+
+	return false;
+}
+
+bool UEditorDataStorageUi::RegisterWidgetFactory(FName Purpose, TUniquePtr<FTypedElementWidgetConstructor>&& Constructor)
+{
+	UE::Editor::DataStorage::RowHandle PurposeRow = Storage->LookupMappedRow(PurposeMappingDomain, UE::Editor::DataStorage::FMapKey(Purpose));
+	if (Storage->IsRowAvailable(PurposeRow))
+	{
+		return RegisterWidgetFactory(PurposeRow, MoveTemp(Constructor));
+	}
+	
+	UE_LOGF(LogEditorDataStorageUI, Warning, 
+			"Unable to register widget factory as purpose '%ls' isn't registered.", *Purpose.ToString());
+	return false;
+}
+
+bool UEditorDataStorageUi::RegisterWidgetFactory(FName Purpose, TUniquePtr<FTypedElementWidgetConstructor>&& Constructor, 
+	UE::Editor::DataStorage::Queries::FConditions Columns)
+{
+	UE::Editor::DataStorage::RowHandle PurposeRow = Storage->LookupMappedRow(PurposeMappingDomain, UE::Editor::DataStorage::FMapKey(Purpose));
+	
+	if (Storage->IsRowAvailable(PurposeRow))
+	{
+		return RegisterWidgetFactory(PurposeRow, MoveTemp(Constructor), Columns);
+	}
+		
+	UE_LOGF(LogEditorDataStorageUI, Warning, "Unable to register widget factory '%ls' as purpose '%ls' isn't registered.", 
+			*Constructor->GetTypeInfo()->GetName(), *Purpose.ToString());
+	return false;
+}
+
+void UEditorDataStorageUi::CreateWidgetConstructors(FName Purpose,
+	const UE::Editor::DataStorage::FMetaDataView& Arguments, const WidgetConstructorCallback& Callback)
+{
+	UE::Editor::DataStorage::RowHandle PurposeRow = Storage->LookupMappedRow(PurposeMappingDomain, UE::Editor::DataStorage::FMapKey(Purpose));
+	CreateWidgetConstructors(PurposeRow, Arguments, Callback);
+}
+
+void UEditorDataStorageUi::CreateWidgetConstructors(FName Purpose, EMatchApproach MatchApproach, 
+	TArray<TWeakObjectPtr<const UScriptStruct>>& Columns, const UE::Editor::DataStorage::FMetaDataView& Arguments,
+	const WidgetConstructorCallback& Callback)
+{
+	UE::Editor::DataStorage::RowHandle PurposeRow = Storage->LookupMappedRow(PurposeMappingDomain, UE::Editor::DataStorage::FMapKey(Purpose));
+	CreateWidgetConstructors(PurposeRow, MatchApproach, Columns, Arguments, Callback);
+}
+
+void UEditorDataStorageUi::ConstructWidgets(FName Purpose, const UE::Editor::DataStorage::FMetaDataView& Arguments,
+	const WidgetCreatedCallback& ConstructionCallback)
+{
+	UE::Editor::DataStorage::RowHandle PurposeRow = Storage->LookupMappedRow(PurposeMappingDomain, UE::Editor::DataStorage::FMapKey(Purpose));
+	ConstructWidgets(PurposeRow, Arguments, ConstructionCallback);
+}
+
+// Deprecated functions end here
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 #undef LOCTEXT_NAMESPACE // "TypedElementDatabaseUI"

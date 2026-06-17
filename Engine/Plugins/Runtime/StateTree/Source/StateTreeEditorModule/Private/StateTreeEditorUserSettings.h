@@ -8,11 +8,15 @@
 UENUM(meta=(Bitflags, UseEnumValuesAsMaskValuesInEditor = "true"))
 enum class EStateTreeEditorUserSettingsNodeType : uint8
 {
+	None = 0 << 0 UMETA(Hidden),
 	Condition = 1 << 0,
 	Task = 1 << 1,
 	Transition = 1 << 2,
 	Flag = 1 << 3,
-	All = (Condition | Task | Transition | Flag) UMETA(Hidden),
+	Parameter = 1 << 4,
+	Utility = 1 << 5,
+	Evaluator = 1 << 6,
+	All = (Condition | Task | Transition | Flag | Parameter | Utility | Evaluator) UMETA(Hidden),
 };
 ENUM_CLASS_FLAGS(EStateTreeEditorUserSettingsNodeType);
 
@@ -31,6 +35,12 @@ public:
 	}
 	void SetStatesViewDisplayNodeType(EStateTreeEditorUserSettingsNodeType Value);
 
+	EStateTreeEditorUserSettingsNodeType GetDetailsViewDisplayCount() const
+	{
+		return DetailsViewDisplayCount;
+	}
+	void SetDetailsViewDisplayCount(EStateTreeEditorUserSettingsNodeType Value);
+
 	float GetStatesViewStateRowHeight() const
 	{
 		return StatesViewStateRowHeight;
@@ -40,6 +50,13 @@ public:
 	{
 		return StatesViewNodeRowHeight;
 	}
+
+	bool GetDisplayMigrationToRewindDebuggerWarning() const
+	{
+		return bDisplayMigrationToRewindDebuggerWarning;
+	}
+
+	void SetDisplayMigrationToRewindDebuggerWarning(bool bNewValue);
 
 	/** Broadcast when a setting changes. */
 	FSimpleMulticastDelegate OnSettingsChanged;
@@ -59,4 +76,12 @@ private:
 	/** Height of a node in the States View. */
 	UPROPERTY(config, EditAnywhere, Category = "State View", meta = (DisplayName = "Node Height", ClampMin = 8.0f))
 	float StatesViewNodeRowHeight = 16.0f;
+
+	/** True if we should show the count for that node in details. */
+	UPROPERTY(config, EditAnywhere, Category = "Details View", meta = (DisplayName = "Display Count"))
+	EStateTreeEditorUserSettingsNodeType DetailsViewDisplayCount = EStateTreeEditorUserSettingsNodeType::All;
+
+	/** Display the debugger migration warning. */
+	UPROPERTY(config)
+	bool bDisplayMigrationToRewindDebuggerWarning = true;
 };

@@ -336,7 +336,7 @@ void FIKRigEditorController::Initialize(TSharedPtr<FIKRigEditorToolkit> Toolkit,
 {
 	EditorToolkit = Toolkit;
 	AssetController = UIKRigController::GetController(IKRigAsset);
-	BoneDetails = NewObject<UIKRigBoneDetails>();
+	BoneDetails.Reset(); // populated on demand in ShowDetailsForBones()
 	
 	// register callback to be informed when rig asset is modified by editor
 	if (!AssetController->OnIKRigNeedsInitialized().IsBoundToObject(this))
@@ -418,9 +418,12 @@ void FIKRigEditorController::HandleIKRigNeedsInitialized(UIKRigDefinition* Modif
 		}
 	}
 
-	// update the bone details so it can pull on the current data
-	BoneDetails->AnimInstancePtr = AnimInstance;
-	BoneDetails->AssetPtr = ModifiedIKRig;
+	// update all bone details objects so they can pull on the current data
+	for (const TObjectPtr<UIKRigBoneDetails>& BoneDetail : BoneDetails)
+	{
+		BoneDetail->AnimInstancePtr = AnimInstance;
+		BoneDetail->AssetPtr = ModifiedIKRig;
+	}
 
 	// refresh all views
 	{
@@ -614,7 +617,8 @@ void FIKRigEditorController::AutoGenerateFBIK() const
 			Info.ExpireDuration = 3.0f;
 			FSlateNotificationManager::Get().AddNotification(Info);
 		}
-	case EAutoFBIKResult::MissingRootBone:
+		break;
+	case EAutoFBIKResult::MissingPelvisBone:
 		{
 			FNotificationInfo Info(LOCTEXT("AutoIKMissingRootBone", "Auto FBIK setup, but root bone was missing. Please assign a root bone manually."));
 			Info.ExpireDuration = 3.0f;
@@ -950,10 +954,31 @@ bool FIKRigEditorController::PromptToAddDefaultSolver() const
 	return false;
 }
 
-void FIKRigEditorController::ShowDetailsForBone(const FName BoneName) const
+void FIKRigEditorController::ShowDetailsForBones(const TArray<FName>& BoneNames) const
 {
-	BoneDetails->SetBone(BoneName);
-	DetailsView->SetObject(BoneDetails);
+	// grow the owned pool to match the number of bones to display
+	while (BoneDetails.Num() < BoneNames.Num())
+	{
+		BoneDetails.Add(NewObject<UIKRigBoneDetails>());
+	}
+
+	TArray<UObject*> BoneDetailObjects;
+	for (int32 i = 0; i < BoneNames.Num(); ++i)
+	{
+		BoneDetails[i]->SetBone(BoneNames[i]);
+		BoneDetails[i]->AnimInstancePtr = AnimInstance;
+		BoneDetails[i]->AssetPtr = AssetController->GetAsset();
+		BoneDetailObjects.Add(BoneDetails[i]);
+	}
+
+	if (BoneDetailObjects.Num() == 1)
+	{
+		DetailsView->SetObject(BoneDetailObjects[0]);
+	}
+	else
+	{
+		DetailsView->SetObjects(BoneDetailObjects);
+	}
 }
 
 void FIKRigEditorController::ShowDetailsForBoneSettings(const TArray<TSharedPtr<FIKRigTreeElement>>& InItems) const
@@ -1239,7 +1264,14 @@ void FIKRigEditorController::ShowDetailsForElements(const TArray<TSharedPtr<FIKR
 	switch (LastSelected->ElementType)
 	{
 	case EIKRigTreeElementType::BONE:
-		ShowDetailsForBone(LastSelected->BoneName); // multi-select not supported for bones
+		{
+			TArray<FName> BoneNames;
+			for (const TSharedPtr<FIKRigTreeElement>& Item : ToEdit)
+			{
+				BoneNames.Add(Item->BoneName);
+			}
+			ShowDetailsForBones(BoneNames);
+		}
 		break;
 		
 	case EIKRigTreeElementType::GOAL:

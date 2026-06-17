@@ -19,10 +19,15 @@ UTemplateSequenceSection::UTemplateSequenceSection(const FObjectInitializer& Obj
 	: Super(ObjInitializer)
 {
 	SetBlendType(EMovieSceneBlendType::Absolute);
+}
 
+void UTemplateSequenceSection::PostInitProperties()
+{
 	// Template sequences always adopt the same hierarchical bias as their parent sequence so that their
 	// animation can blend with any complementary animation set directly on their target object.
 	Parameters.HierarchicalBias = 0;
+	
+	Super::PostInitProperties();
 }
 
 void UTemplateSequenceSection::AddPropertyScale(const FTemplateSectionPropertyScale& InPropertyScale)

@@ -37,7 +37,7 @@ bool UAnalyticsBlueprintLibrary::StartSession()
 	}
 	else
 	{
-		UE_LOG(LogAnalyticsBPLib, Warning, TEXT("StartSession: Failed to get the default analytics provider. Double check your [Analytics] configuration in your INI"));
+		UE_LOGF(LogAnalyticsBPLib, Warning, "StartSession: Failed to get the default analytics provider. Double check your [Analytics] configuration in your INI");
 	}
 	return false;
 }
@@ -51,7 +51,7 @@ bool UAnalyticsBlueprintLibrary::StartSessionWithAttributes(const TArray<FAnalyt
 	}
 	else
 	{
-		UE_LOG(LogAnalyticsBPLib, Warning, TEXT("StartSessionWithAttributes: Failed to get the default analytics provider. Double check your [Analytics] configuration in your INI"));
+		UE_LOGF(LogAnalyticsBPLib, Warning, "StartSessionWithAttributes: Failed to get the default analytics provider. Double check your [Analytics] configuration in your INI");
 	}
 	return false;
 }
@@ -65,7 +65,7 @@ void UAnalyticsBlueprintLibrary::EndSession()
 	}
 	else
 	{
-		UE_LOG(LogAnalyticsBPLib, Warning, TEXT("EndSession: Failed to get the default analytics provider. Double check your [Analytics] configuration in your INI"));
+		UE_LOGF(LogAnalyticsBPLib, Warning, "EndSession: Failed to get the default analytics provider. Double check your [Analytics] configuration in your INI");
 	}
 }
 
@@ -78,7 +78,7 @@ void UAnalyticsBlueprintLibrary::FlushEvents()
 	}
 	else
 	{
-		UE_LOG(LogAnalyticsBPLib, Warning, TEXT("FlushEvents: Failed to get the default analytics provider. Double check your [Analytics] configuration in your INI"));
+		UE_LOGF(LogAnalyticsBPLib, Warning, "FlushEvents: Failed to get the default analytics provider. Double check your [Analytics] configuration in your INI");
 	}
 }
 
@@ -94,7 +94,7 @@ void UAnalyticsBlueprintLibrary::RecordEvent(const FString& EventName)
 		static bool bHasLogged = false;
 		if (!bHasLogged)
 		{
-			UE_LOG(LogAnalyticsBPLib, Warning, TEXT("RecordEvent: Failed to get the default analytics provider. Double check your [Analytics] configuration in your INI"));
+			UE_LOGF(LogAnalyticsBPLib, Warning, "RecordEvent: Failed to get the default analytics provider. Double check your [Analytics] configuration in your INI");
 		}
 	}
 }
@@ -112,7 +112,7 @@ void UAnalyticsBlueprintLibrary::RecordEventWithAttribute(const FString& EventNa
 		static bool bHasLogged = false;
 		if (!bHasLogged)
 		{
-			UE_LOG(LogAnalyticsBPLib, Warning, TEXT("RecordEventWithAttribute: Failed to get the default analytics provider. Double check your [Analytics] configuration in your INI"));
+			UE_LOGF(LogAnalyticsBPLib, Warning, "RecordEventWithAttribute: Failed to get the default analytics provider. Double check your [Analytics] configuration in your INI");
 		}
 	}
 }
@@ -129,7 +129,7 @@ void UAnalyticsBlueprintLibrary::RecordEventWithAttributes(const FString& EventN
 		static bool bHasLogged = false;
 		if (!bHasLogged)
 		{
-			UE_LOG(LogAnalyticsBPLib, Warning, TEXT("RecordEventWithAttributes: Failed to get the default analytics provider. Double check your [Analytics] configuration in your INI"));
+			UE_LOGF(LogAnalyticsBPLib, Warning, "RecordEventWithAttributes: Failed to get the default analytics provider. Double check your [Analytics] configuration in your INI");
 		}
 	}
 }
@@ -146,7 +146,7 @@ void UAnalyticsBlueprintLibrary::RecordItemPurchase(const FString& ItemId, const
 		static bool bHasLogged = false;
 		if (!bHasLogged)
 		{
-			UE_LOG(LogAnalyticsBPLib, Warning, TEXT("RecordItemPurchase: Failed to get the default analytics provider. Double check your [Analytics] configuration in your INI"));
+			UE_LOGF(LogAnalyticsBPLib, Warning, "RecordItemPurchase: Failed to get the default analytics provider. Double check your [Analytics] configuration in your INI");
 		}
 	}
 }
@@ -163,7 +163,7 @@ void UAnalyticsBlueprintLibrary::RecordSimpleItemPurchase(const FString& ItemId,
 		static bool bHasLogged = false;
 		if (!bHasLogged)
 		{
-			UE_LOG(LogAnalyticsBPLib, Warning, TEXT("RecordSimpleItemPurchase: Failed to get the default analytics provider. Double check your [Analytics] configuration in your INI"));
+			UE_LOGF(LogAnalyticsBPLib, Warning, "RecordSimpleItemPurchase: Failed to get the default analytics provider. Double check your [Analytics] configuration in your INI");
 		}
 	}
 }
@@ -180,7 +180,7 @@ void UAnalyticsBlueprintLibrary::RecordSimpleItemPurchaseWithAttributes(const FS
 		static bool bHasLogged = false;
 		if (!bHasLogged)
 		{
-			UE_LOG(LogAnalyticsBPLib, Warning, TEXT("RecordSimpleItemPurchaseWithAttributes: Failed to get the default analytics provider. Double check your [Analytics] configuration in your INI"));
+			UE_LOGF(LogAnalyticsBPLib, Warning, "RecordSimpleItemPurchaseWithAttributes: Failed to get the default analytics provider. Double check your [Analytics] configuration in your INI");
 		}
 	}
 }
@@ -194,7 +194,7 @@ void UAnalyticsBlueprintLibrary::RecordSimpleCurrencyPurchase(const FString& Gam
 	}
 	else
 	{
-		UE_LOG(LogAnalyticsBPLib, Warning, TEXT("RecordSimpleCurrencyPurchase: Failed to get the default analytics provider. Double check your [Analytics] configuration in your INI"));
+		UE_LOGF(LogAnalyticsBPLib, Warning, "RecordSimpleCurrencyPurchase: Failed to get the default analytics provider. Double check your [Analytics] configuration in your INI");
 	}
 }
 
@@ -207,7 +207,7 @@ void UAnalyticsBlueprintLibrary::RecordSimpleCurrencyPurchaseWithAttributes(cons
 	}
 	else
 	{
-		UE_LOG(LogAnalyticsBPLib, Warning, TEXT("RecordSimpleCurrencyPurchaseWithAttributes: Failed to get the default analytics provider. Double check your [Analytics] configuration in your INI"));
+		UE_LOGF(LogAnalyticsBPLib, Warning, "RecordSimpleCurrencyPurchaseWithAttributes: Failed to get the default analytics provider. Double check your [Analytics] configuration in your INI");
 	}
 }
 
@@ -220,7 +220,7 @@ void UAnalyticsBlueprintLibrary::RecordCurrencyPurchase(const FString& GameCurre
 	}
 	else
 	{
-		UE_LOG(LogAnalyticsBPLib, Warning, TEXT("RecordCurrencyPurchase: Failed to get the default analytics provider. Double check your [Analytics] configuration in your INI"));
+		UE_LOGF(LogAnalyticsBPLib, Warning, "RecordCurrencyPurchase: Failed to get the default analytics provider. Double check your [Analytics] configuration in your INI");
 	}
 }
 
@@ -233,7 +233,7 @@ void UAnalyticsBlueprintLibrary::RecordCurrencyGiven(const FString& GameCurrency
 	}
 	else
 	{
-		UE_LOG(LogAnalyticsBPLib, Warning, TEXT("RecordCurrencyGiven: Failed to get the default analytics provider. Double check your [Analytics] configuration in your INI"));
+		UE_LOGF(LogAnalyticsBPLib, Warning, "RecordCurrencyGiven: Failed to get the default analytics provider. Double check your [Analytics] configuration in your INI");
 	}
 }
 
@@ -246,7 +246,7 @@ void UAnalyticsBlueprintLibrary::RecordCurrencyGivenWithAttributes(const FString
 	}
 	else
 	{
-		UE_LOG(LogAnalyticsBPLib, Warning, TEXT("RecordCurrencyGivenWithAttributes: Failed to get the default analytics provider. Double check your [Analytics] configuration in your INI"));
+		UE_LOGF(LogAnalyticsBPLib, Warning, "RecordCurrencyGivenWithAttributes: Failed to get the default analytics provider. Double check your [Analytics] configuration in your INI");
 	}
 }
 
@@ -269,7 +269,7 @@ void UAnalyticsBlueprintLibrary::SetSessionId(const FString& SessionId)
 	}
 	else
 	{
-		UE_LOG(LogAnalyticsBPLib, Warning, TEXT("SetSessionId: Failed to get the default analytics provider. Double check your [Analytics] configuration in your INI"));
+		UE_LOGF(LogAnalyticsBPLib, Warning, "SetSessionId: Failed to get the default analytics provider. Double check your [Analytics] configuration in your INI");
 	}
 }
 
@@ -292,7 +292,7 @@ void UAnalyticsBlueprintLibrary::SetUserId(const FString& UserId)
 	}
 	else
 	{
-		UE_LOG(LogAnalyticsBPLib, Warning, TEXT("SetUserId: Failed to get the default analytics provider. Double check your [Analytics] configuration in your INI"));
+		UE_LOGF(LogAnalyticsBPLib, Warning, "SetUserId: Failed to get the default analytics provider. Double check your [Analytics] configuration in your INI");
 	}
 }
 
@@ -313,7 +313,7 @@ void UAnalyticsBlueprintLibrary::SetAge(int32 Age)
 	}
 	else
 	{
-		UE_LOG(LogAnalyticsBPLib, Warning, TEXT("SetAge: Failed to get the default analytics provider. Double check your [Analytics] configuration in your INI"));
+		UE_LOGF(LogAnalyticsBPLib, Warning, "SetAge: Failed to get the default analytics provider. Double check your [Analytics] configuration in your INI");
 	}
 }
 
@@ -326,7 +326,7 @@ void UAnalyticsBlueprintLibrary::SetLocation(const FString& Location)
 	}
 	else
 	{
-		UE_LOG(LogAnalyticsBPLib, Warning, TEXT("SetLocation: Failed to get the default analytics provider. Double check your [Analytics] configuration in your INI"));
+		UE_LOGF(LogAnalyticsBPLib, Warning, "SetLocation: Failed to get the default analytics provider. Double check your [Analytics] configuration in your INI");
 	}
 }
 
@@ -339,7 +339,7 @@ void UAnalyticsBlueprintLibrary::SetGender(const FString& Gender)
 	}
 	else
 	{
-		UE_LOG(LogAnalyticsBPLib, Warning, TEXT("SetGender: Failed to get the default analytics provider. Double check your [Analytics] configuration in your INI"));
+		UE_LOGF(LogAnalyticsBPLib, Warning, "SetGender: Failed to get the default analytics provider. Double check your [Analytics] configuration in your INI");
 	}
 }
 
@@ -352,7 +352,7 @@ void UAnalyticsBlueprintLibrary::SetBuildInfo(const FString& BuildInfo)
 	}
 	else
 	{
-		UE_LOG(LogAnalyticsBPLib, Warning, TEXT("SetBuildInfo: Failed to get the default analytics provider. Double check your [Analytics] configuration in your INI"));
+		UE_LOGF(LogAnalyticsBPLib, Warning, "SetBuildInfo: Failed to get the default analytics provider. Double check your [Analytics] configuration in your INI");
 	}
 }
 
@@ -365,7 +365,7 @@ void UAnalyticsBlueprintLibrary::RecordErrorWithAttributes(const FString& Error,
 	}
 	else
 	{
-		UE_LOG(LogAnalyticsBPLib, Warning, TEXT("RecordErrorWithAttributes: Failed to get the default analytics provider. Double check your [Analytics] configuration in your INI"));
+		UE_LOGF(LogAnalyticsBPLib, Warning, "RecordErrorWithAttributes: Failed to get the default analytics provider. Double check your [Analytics] configuration in your INI");
 	}
 }
 
@@ -378,7 +378,7 @@ void UAnalyticsBlueprintLibrary::RecordError(const FString& Error)
 	}
 	else
 	{
-		UE_LOG(LogAnalyticsBPLib, Warning, TEXT("RecordError: Failed to get the default analytics provider. Double check your [Analytics] configuration in your INI"));
+		UE_LOGF(LogAnalyticsBPLib, Warning, "RecordError: Failed to get the default analytics provider. Double check your [Analytics] configuration in your INI");
 	}
 }
 
@@ -391,7 +391,7 @@ void UAnalyticsBlueprintLibrary::RecordProgressWithFullHierarchyAndAttributes(co
 	}
 	else
 	{
-		UE_LOG(LogAnalyticsBPLib, Warning, TEXT("RecordProgressWithFullHierarchyAndAttributes: Failed to get the default analytics provider. Double check your [Analytics] configuration in your INI"));
+		UE_LOGF(LogAnalyticsBPLib, Warning, "RecordProgressWithFullHierarchyAndAttributes: Failed to get the default analytics provider. Double check your [Analytics] configuration in your INI");
 	}
 }
 
@@ -404,7 +404,7 @@ void UAnalyticsBlueprintLibrary::RecordProgressWithAttributes(const FString& Pro
 	}
 	else
 	{
-		UE_LOG(LogAnalyticsBPLib, Warning, TEXT("RecordProgressWithAttributes: Failed to get the default analytics provider. Double check your [Analytics] configuration in your INI"));
+		UE_LOGF(LogAnalyticsBPLib, Warning, "RecordProgressWithAttributes: Failed to get the default analytics provider. Double check your [Analytics] configuration in your INI");
 	}
 }
 
@@ -417,7 +417,7 @@ void UAnalyticsBlueprintLibrary::RecordProgress(const FString& ProgressType, con
 	}
 	else
 	{
-		UE_LOG(LogAnalyticsBPLib, Warning, TEXT("RecordProgress: Failed to get the default analytics provider. Double check your [Analytics] configuration in your INI"));
+		UE_LOGF(LogAnalyticsBPLib, Warning, "RecordProgress: Failed to get the default analytics provider. Double check your [Analytics] configuration in your INI");
 	}
 }
 

@@ -15,6 +15,7 @@ void FAudioMeterWidgetStyle::GetResources(TArray<const FSlateBrush*>& OutBrushes
 	OutBrushes.Add(&MeterValueImage);
 	OutBrushes.Add(&MeterBackgroundImage);
 	OutBrushes.Add(&MeterPeakImage);
+	OutBrushes.Add(&MeterClippingImage);
 }
 
 void FAudioMeterWidgetStyle::UnlinkColors()
@@ -22,6 +23,7 @@ void FAudioMeterWidgetStyle::UnlinkColors()
 	MeterValueImage.UnlinkColors();
 	MeterBackgroundImage.UnlinkColors();
 	MeterPeakImage.UnlinkColors();
+	MeterClippingImage.UnlinkColors();
 }
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS

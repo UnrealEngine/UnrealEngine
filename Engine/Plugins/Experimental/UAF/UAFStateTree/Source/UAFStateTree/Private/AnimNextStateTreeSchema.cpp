@@ -11,13 +11,14 @@
 #include "Components/ActorComponent.h"
 #include "Subsystems/WorldSubsystem.h"
 #include "GameFramework/Actor.h"
-#include "AnimNextStateTreeContext.h"
+#include "UAFStateTreeContext.h"
+#include "AnimNode/UAFStateTreeNodeConditions.h"
 #include "Conditions/AnimNextStateTreeRigVMConditionBase.h"
 
 const FName UStateTreeAnimNextSchema::AnimStateTreeExecutionContextName("ExecutionContext");
 
 UStateTreeAnimNextSchema::UStateTreeAnimNextSchema() : ContextDataDescs(
-	{{ AnimStateTreeExecutionContextName, FAnimNextStateTreeTraitContext::StaticStruct(), FGuid(0xDFB93B7F, 0xEDBE4906, 0x851C66B2, 0x7585FA21) }})
+	{{ AnimStateTreeExecutionContextName, FUAFStateTreeContext::StaticStruct(), FGuid(0xDFB93B7F, 0xEDBE4906, 0x851C66B2, 0x7585FA21) }})
 {
 }
 
@@ -28,6 +29,7 @@ bool UStateTreeAnimNextSchema::IsStructAllowed(const UScriptStruct* InScriptStru
 	|| InScriptStruct->IsChildOf(FStateTreeTaskCommonBase::StaticStruct())
 	|| InScriptStruct->IsChildOf(FStateTreeConsiderationCommonBase::StaticStruct())
 	|| InScriptStruct->IsChildOf(FAnimNextStateTreeRigVMConditionBase::StaticStruct())
+	|| InScriptStruct->IsChildOf(UE::UAF::StateTree::FUAFVariableConditionBase::StaticStruct())
 	|| InScriptStruct->IsChildOf(FStateTreePropertyFunctionCommonBase::StaticStruct())
 	|| InScriptStruct->IsChildOf(FAnimNextStateTreeEvaluatorBase::StaticStruct())
 	|| InScriptStruct->IsChildOf(FAnimNextStateTreeTaskBase::StaticStruct());
@@ -40,7 +42,7 @@ bool UStateTreeAnimNextSchema::IsClassAllowed(const UClass* InClass) const
 
 bool UStateTreeAnimNextSchema::IsExternalItemAllowed(const UStruct& InStruct) const
 {
-	return InStruct.IsChildOf<FAnimNextStateTreeTraitContext>();
+	return InStruct.IsChildOf<FUAFStateTreeContext>();
 }
 
 EStateTreeParameterDataType UStateTreeAnimNextSchema::GetGlobalParameterDataType() const

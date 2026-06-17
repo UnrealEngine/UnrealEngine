@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
@@ -17,12 +18,12 @@ namespace EpicGames.Horde.Issues.Handlers
 	public class HashedIssueHandler : IssueHandler
 	{
 		readonly IssueHandlerContext _context;
-		readonly List<IssueEvent> _issueEvents = new List<IssueEvent>();
+		readonly List<IssueEvent> _issueEvents = [];
 
 		/// <summary>
 		/// Known general events
 		/// </summary>
-		static readonly HashSet<EventId> s_knownGeneralEvents = new HashSet<EventId> { KnownLogEvents.Generic, KnownLogEvents.ExitCode, KnownLogEvents.Horde, KnownLogEvents.Horde_InvalidPreflight };
+		static readonly HashSet<EventId> s_knownGeneralEvents = [KnownLogEvents.Generic, KnownLogEvents.ExitCode, KnownLogEvents.Horde, KnownLogEvents.Horde_InvalidPreflight];
 
 		/// <summary>
 		/// Constructor
@@ -49,76 +50,209 @@ namespace EpicGames.Horde.Issues.Handlers
 			return true;
 		}
 
+		/// <summary>
+		/// Get the channel for issue event
+		/// </summary>
+		/// <returns></returns>
+		static string? GetLogChannel(IssueEvent logEvent)
+		{
+			try
+			{
+
+				string? channel = null;
+
+				foreach (JsonLogEvent line in logEvent.Lines)
+				{
+					using JsonDocument document = JsonDocument.Parse(line.Data);
+
+					string? channelType;
+					string? channelText;
+					if (document.RootElement.TryGetNestedProperty("properties._channel.$type", out channelType) && document.RootElement.TryGetNestedProperty("properties._channel.$text", out channelText))
+					{
+						if (channelType != "Channel")
+						{
+							continue;
+						}
+
+						channel = channelText;
+
+						if (!String.IsNullOrEmpty(channel))
+						{
+							break;
+						}
+					}
+				}
+
+				return channel;
+
+			}
+			catch
+			{
+				return null;
+			}
+		}
+
 		/// <inheritdoc/>
 		public override IEnumerable<IssueEventGroup> GetIssues()
 		{
-			List<IssueEventGroup> issues = new List<IssueEventGroup>();
-
-			IssueEventGroup? genericFingerprint = null;
-			IssueEventGroup? genericErrorsFingerprint = null;
-			HashSet<Md5Hash> hashes = new HashSet<Md5Hash>();
+			List<IssueEventGroup> issues = [];
 
 			// keep hash consistent when only have general, non-unique events
 			bool allGeneral = _issueEvents.FirstOrDefault(stepEvent => stepEvent.EventId == null || !IsGeneralEventId(stepEvent.EventId.Value)) == null;
 
+			Dictionary<string, List<IssueEvent>> fingerEvents = [];
+			Dictionary<IssueEvent, string?> eventScopes = [];
+
 			foreach (IssueEvent stepEvent in _issueEvents)
 			{
-				string hashSource = stepEvent.Render();
-
-				if (!allGeneral && stepEvent.EventId != null)
+				string? channelGroup = null;
+				if (_context.ChannelGroups.Count > 0)
 				{
-					// If the event is general, salt the hash with the stream id, template, otherwise it will be aggressively matched.
-					// Consider salting with node name, though template id should be enough and have better grouping
-					if (IsGeneralEventId(stepEvent.EventId.Value))
+					string? channel = GetLogChannel(stepEvent);
+					eventScopes.Add(stepEvent, channel);
+					if (!String.IsNullOrEmpty(channel))
 					{
-						hashSource += $"step:{_context.StreamId}:{_context.TemplateId}";
+						_context.ChannelGroups.TryGetValue(channel, out channelGroup);
 					}
 				}
 
-				if (hashes.Count < 25 && TryGetHash(hashSource, out Md5Hash hash))
-				{
-					hashes.Add(hash);
+				string fingerprint = "Hashed";
 
-					IssueEventGroup issue = new IssueEventGroup("Hashed", "{Severity} in {Meta:Node}", IssueChangeFilter.All);
-					issue.Events.Add(stepEvent);
-					issue.Keys.AddHash(hash);
-					stepEvent.AuditLogger?.LogDebug("Fingerprint key: '{Key}' generated from event: '{Event}'", hash, stepEvent.Render());
-					AddFileMetadata(issue, stepEvent);
-					issue.Metadata.Add("Node", _context.NodeName);
-					issues.Add(issue);
-				}
-				else
+				if (!String.IsNullOrEmpty(channelGroup))
 				{
-					if (stepEvent.Severity == LogLevel.Error || stepEvent.Severity == LogLevel.Critical)
+					fingerprint += $":{channelGroup}";
+				}
+
+				List<IssueEvent>? events = null;
+				if (!fingerEvents.TryGetValue(fingerprint, out events))
+				{
+					events = [];
+					fingerEvents.Add(fingerprint, events);
+				}
+
+				events.Add(stepEvent);
+			}
+
+			foreach (KeyValuePair<string, List<IssueEvent>> item in fingerEvents)
+			{
+				string fingerprintType = item.Key;
+
+				IssueEventGroup? genericFingerprint = null;
+				IssueEventGroup? genericErrorsFingerprint = null;
+				HashSet<Md5Hash> hashes = [];
+
+				foreach (IssueEvent stepEvent in item.Value)
+				{
+					string hashSource = stepEvent.Render();
+
+					// For crash callstack events with an assertion/ensure summary, use the
+					// summary for platform-agnostic hashing instead of the full callstack render
+					string? crashSummary = GetStringProperty(stepEvent, "CrashSummary");
+					if (crashSummary != null)
 					{
-						if (genericErrorsFingerprint == null)
+						hashSource = crashSummary;
+					}
+
+					string? channel = null;
+					eventScopes.TryGetValue(stepEvent, out channel);
+
+					if (!allGeneral && stepEvent.EventId != null)
+					{
+						// If the event is general, salt the hash with the stream id, template, otherwise it will be aggressively matched.
+						// Consider salting with node name, though template id should be enough and have better grouping
+						if (IsGeneralEventId(stepEvent.EventId.Value))
 						{
-							genericErrorsFingerprint = new IssueEventGroup("Hashed", "{Severity} in {Meta:Node}", IssueChangeFilter.All);
-							genericErrorsFingerprint.Keys.Add(IssueKey.FromStepAndSeverity(_context.StreamId, _context.TemplateId, _context.NodeName, LogLevel.Error));
-							stepEvent.AuditLogger?.LogDebug("Fingerprint key: '{Key}' generated from event: '{Event}'", IssueKey.FromStepAndSeverity(_context.StreamId, _context.TemplateId, _context.NodeName, LogLevel.Error), stepEvent.Render());
-							genericErrorsFingerprint.Metadata.Add("Node", _context.NodeName);
-							issues.Add(genericErrorsFingerprint);
+							hashSource += $"step:{_context.StreamId}:{_context.TemplateId}";
 						}
-						genericErrorsFingerprint.Events.Add(stepEvent);
-						AddFileMetadata(genericErrorsFingerprint, stepEvent);
+					}
+
+					string summaryTemplate = channel == null ? "{Severity} in {Meta:Node}" : "{Meta:Channel} {Severity} in {Meta:Node}";
+
+					if (hashes.Count < 25 && TryGetHash(hashSource, out Md5Hash hash))
+					{
+						hashes.Add(hash);
+
+						IssueEventGroup issue = new(fingerprintType, summaryTemplate, IssueChangeFilter.All);
+						issue.Events.Add(stepEvent);
+						issue.Keys.AddHash(hash);
+						stepEvent.AuditLogger?.LogDebug("Fingerprint key: '{Key}' generated from event: '{Event}'", hash, stepEvent.Render());
+						AddFileMetadata(issue, stepEvent);
+						issue.Metadata.Add("Node", _context.NodeName);
+						if (!String.IsNullOrEmpty(channel))
+						{
+							issue.Metadata.Add("Channel", channel);
+						}
+						issues.Add(issue);
 					}
 					else
 					{
-						if (genericFingerprint == null)
+						if (stepEvent.Severity == LogLevel.Error || stepEvent.Severity == LogLevel.Critical)
 						{
-							genericFingerprint = new IssueEventGroup("Hashed", "{Severity} in {Meta:Node}", IssueChangeFilter.All);
-							genericFingerprint.Keys.Add(IssueKey.FromStep(_context.StreamId, _context.TemplateId, _context.NodeName));
-							stepEvent.AuditLogger?.LogDebug("Fingerprint key: '{Key}' generated from event: '{Event}'", IssueKey.FromStep(_context.StreamId, _context.TemplateId, _context.NodeName), stepEvent.Render());
-							genericFingerprint.Metadata.Add("Node", _context.NodeName);
-							issues.Add(genericFingerprint);
+							if (genericErrorsFingerprint == null)
+							{
+								genericErrorsFingerprint = new IssueEventGroup(fingerprintType, summaryTemplate, IssueChangeFilter.All);
+								genericErrorsFingerprint.Keys.Add(IssueKey.FromStepAndSeverity(_context.StreamId, _context.TemplateId, _context.NodeName, LogLevel.Error));
+								stepEvent.AuditLogger?.LogDebug("Fingerprint key: '{Key}' generated from event: '{Event}'", IssueKey.FromStepAndSeverity(_context.StreamId, _context.TemplateId, _context.NodeName, LogLevel.Error), stepEvent.Render());
+								genericErrorsFingerprint.Metadata.Add("Node", _context.NodeName);
+								if (!String.IsNullOrEmpty(channel))
+								{
+									genericErrorsFingerprint.Metadata.Add("Channel", channel);
+								}
+
+								issues.Add(genericErrorsFingerprint);
+							}
+							genericErrorsFingerprint.Events.Add(stepEvent);
+							AddFileMetadata(genericErrorsFingerprint, stepEvent);
 						}
-						genericFingerprint.Events.Add(stepEvent);
-						AddFileMetadata(genericFingerprint, stepEvent);
+						else
+						{
+							if (genericFingerprint == null)
+							{
+								genericFingerprint = new IssueEventGroup(fingerprintType, summaryTemplate, IssueChangeFilter.All);
+								genericFingerprint.Keys.Add(IssueKey.FromStep(_context.StreamId, _context.TemplateId, _context.NodeName));
+								stepEvent.AuditLogger?.LogDebug("Fingerprint key: '{Key}' generated from event: '{Event}'", IssueKey.FromStep(_context.StreamId, _context.TemplateId, _context.NodeName), stepEvent.Render());
+								genericFingerprint.Metadata.Add("Node", _context.NodeName);
+								if (!String.IsNullOrEmpty(channel))
+								{
+									genericFingerprint.Metadata.Add("Channel", channel);
+								}
+
+								issues.Add(genericFingerprint);
+							}
+							genericFingerprint.Events.Add(stepEvent);
+							AddFileMetadata(genericFingerprint, stepEvent);
+						}
 					}
 				}
 			}
 
 			return issues;
+		}
+
+		/// <summary>
+		/// Gets a string property value from the event's JSON properties
+		/// </summary>
+		static string? GetStringProperty(IssueEvent logEvent, string propertyName)
+		{
+			try
+			{
+				foreach (JsonLogEvent line in logEvent.Lines)
+				{
+					using JsonDocument document = JsonDocument.Parse(line.Data);
+					if (document.RootElement.TryGetProperty("properties", out JsonElement properties) &&
+						properties.ValueKind == JsonValueKind.Object &&
+						properties.TryGetProperty(propertyName, out JsonElement value) &&
+						value.ValueKind == JsonValueKind.String)
+					{
+						return value.GetString();
+					}
+				}
+			}
+			catch
+			{
+				// Ignore parsing errors
+			}
+			return null;
 		}
 
 		static void AddFileMetadata(IssueEventGroup issue, IssueEvent stepEvent)
@@ -136,7 +270,7 @@ namespace EpicGames.Horde.Issues.Handlers
 							if (property.NameEquals("file") && property.Value.ValueKind == JsonValueKind.String)
 							{
 								string file = property.Value.GetString()!;
-								int endIdx = file.LastIndexOfAny(new char[] { '/', '\\' }) + 1;
+								int endIdx = file.LastIndexOfAny(['/', '\\']) + 1;
 								string fileName = file.Substring(endIdx);
 
 								issue.Metadata.Add("File", fileName);

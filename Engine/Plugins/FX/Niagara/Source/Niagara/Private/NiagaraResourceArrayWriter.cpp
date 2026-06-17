@@ -23,7 +23,7 @@ void FNiagaraResourceArrayWriter::Serialize(void* Data, int64 Num)
 		const int64 NewArrayCount = Bytes.Num() + NumBytesToAdd;
 		if (NewArrayCount >= MAX_int32)
 		{
-			UE_LOG(LogSerialization, Fatal, TEXT("FMemoryWriter does not support data larger than 2GB. Archive name: %s."), *ArchiveName.ToString());
+			UE_LOGF(LogSerialization, Fatal, "FMemoryWriter does not support data larger than 2GB. Archive name: %ls.", *ArchiveName.ToString());
 		}
 
 		Bytes.AddUninitialized((int32)NumBytesToAdd);

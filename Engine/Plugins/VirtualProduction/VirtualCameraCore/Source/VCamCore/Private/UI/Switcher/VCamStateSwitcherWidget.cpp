@@ -18,7 +18,7 @@ bool UVCamStateSwitcherWidget::SetCurrentState(FName NewState, bool bForceUpdate
 	const FVCamWidgetConnectionState* StateConfig = States.Find(NewState);
 	if (!StateConfig)
 	{
-		UE_LOG(LogVCamStateSwitcher, Warning, TEXT("Unknown connection state %s"), *NewState.ToString());
+		UE_LOGF(LogVCamStateSwitcher, Warning, "Unknown connection state %ls", *NewState.ToString());
 		return false;
 	}
 
@@ -31,7 +31,7 @@ bool UVCamStateSwitcherWidget::SetCurrentState(FName NewState, bool bForceUpdate
 		UVCamWidget* Widget = WidgetConfig.ResolveWidget(this);
 		if (!Widget)
 		{
-			UE_CLOG(!WidgetConfig.HasNoWidgetSet(), LogVCamStateSwitcher, Warning, TEXT("Failed to find widget at index %d in state %s"), i, *NewState.ToString());
+			UE_CLOGF(!WidgetConfig.HasNoWidgetSet(), LogVCamStateSwitcher, Warning, "Failed to find widget at index %d in state %ls", i, *NewState.ToString());
 			continue;
 		}
 

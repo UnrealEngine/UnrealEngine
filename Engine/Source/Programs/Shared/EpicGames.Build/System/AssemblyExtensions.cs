@@ -6,20 +6,26 @@ using System.Reflection;
 
 namespace UnrealBuildBase
 {
+	/// <summary>
+	/// Extensions to Assembly
+	/// </summary>
 	public static class AssemblyExtensions
 	{
-		public static Type[] SafeGetLoadedTypes(this Assembly Dll)
+		/// <summary>
+		/// Safely get all loaded types from an assembly.
+		/// </summary>
+		/// <param name="assembly">Assembly to use</param>
+		/// <returns></returns>
+		public static Type[] SafeGetLoadedTypes(this Assembly assembly)
 		{
-			Type[] AllTypes;
 			try
 			{
-				AllTypes = Dll.GetTypes();
+				return assembly.GetTypes();
 			}
 			catch (ReflectionTypeLoadException e)
 			{
-				AllTypes = e.Types.Where(x => x != null).Cast<Type>().ToArray();
+				return [.. e.Types.OfType<Type>()];
 			}
-			return AllTypes;
 		}
 	}
 }

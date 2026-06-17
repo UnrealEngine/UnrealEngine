@@ -85,5 +85,5 @@ public:
 public:
 
 	/** Virtual destructor. */
-	virtual ~IUdpMessageTunnel() { }
+	virtual ~IUdpMessageTunnel() = default;
 };

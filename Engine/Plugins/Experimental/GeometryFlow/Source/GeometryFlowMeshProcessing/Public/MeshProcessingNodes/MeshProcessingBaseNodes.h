@@ -85,7 +85,7 @@ public:
 					bool bIsMeshMutable = DatasIn.GetDataFlags(InParamMesh()).bIsMutableData;
 					if (bIsMeshMutable)
 					{
-						UE_LOG(LogGeometryFlowMeshProcessing, Display, TEXT("[%s]  RECOMPUTING MeshOp In Place!"), *GetIdentifier());
+						UE_LOGF(LogGeometryFlowMeshProcessing, Display, "[%ls]  RECOMPUTING MeshOp In Place!", *GetIdentifier());
 
 						FDynamicMesh3 EditableMesh;
 						MeshArg->GiveTo<FDynamicMesh3>(EditableMesh, (int)EMeshProcessingDataTypes::DynamicMesh);
@@ -103,7 +103,7 @@ public:
 					}
 					else
 					{
-						UE_LOG(LogGeometryFlowMeshProcessing, Display, TEXT("[%s]  RECOMPUTING MeshOp"), *GetIdentifier());
+						UE_LOGF(LogGeometryFlowMeshProcessing, Display, "[%ls]  RECOMPUTING MeshOp", *GetIdentifier());
 
 						// do we ever want to support using a copy of the source mesh?
 						const FDynamicMesh3& SourceMesh = MeshArg->GetDataConstRef<FDynamicMesh3>((int)EMeshProcessingDataTypes::DynamicMesh);
@@ -180,7 +180,7 @@ namespace Private
 // is derived from by a type annotated with {Module}_API.
 inline void LogMeshProcessing(const TCHAR* Identifier, const TCHAR* Message)
 {
-	UE_LOG(LogGeometryFlowMeshProcessing, Display, TEXT("[%s]  %s"), Identifier, Message);
+	UE_LOGF(LogGeometryFlowMeshProcessing, Display, "[%ls]  %ls", Identifier, Message);
 }
 
 } // end namespace Private

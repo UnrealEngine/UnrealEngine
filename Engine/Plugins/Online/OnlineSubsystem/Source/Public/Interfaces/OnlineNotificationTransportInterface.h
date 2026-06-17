@@ -26,9 +26,7 @@ protected:
 	{
 	}
 
-	virtual ~IOnlineNotificationTransport()
-	{
-	}
+	virtual ~IOnlineNotificationTransport() = default;
 
 	/** The OSS associated with this transport, used for accessing the notification handler and transport manager */
 	IOnlineSubsystem* OnlineSubsystemInstance;

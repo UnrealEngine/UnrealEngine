@@ -1,9 +1,18 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
+
+#include "Graph/MovieGraphTimeStepData.h"
 #include "Graph/Nodes/MovieGraphImagePassBaseNode.h"
 #include "MoviePipelineDeferredPasses.h"
 #include "MovieGraphDeferredPassNode.generated.h"
+
+class UMovieGraphEvaluatedConfig;
+
+namespace UE::MovieGraph::Private
+{
+	struct FLumenCvarCache;
+}
 
 #define UE_API MOVIERENDERPIPELINERENDERPASSES_API
 
@@ -17,10 +26,43 @@ class UMovieGraphDeferredRenderPassNode : public UMovieGraphImagePassBaseNode
 
 public:
 	UE_API UMovieGraphDeferredRenderPassNode();
+	UE_API virtual ~UMovieGraphDeferredRenderPassNode() override;
 
 	UE_API virtual void GetFormatResolveArgs(FMovieGraphResolveArgs& OutMergedFormatArgs, const FMovieGraphRenderDataIdentifier& InRenderDataIdentifier) const override;
 	UE_API virtual void UpdateTelemetry(FMoviePipelineShotRenderTelemetry* InTelemetry) const override;
 	UE_API virtual void ResolveTokenContainingProperties(TFunction<void(FString&)>& ResolveFunc, const FMovieGraphTokenResolveContext& InContext) override;
+
+	/** Context provided to pass instance factories during setup. */
+	struct FPassInstanceFactoryContext
+	{
+		const FMovieGraphRenderPassLayerData& LayerData;
+		UMovieGraphDefaultRenderer* Renderer = nullptr;
+		UMovieGraphEvaluatedConfig* EvaluatedConfig = nullptr;
+	};
+
+	/**
+	 * Factory function type for plugins that want to override deferred pass instance creation.
+	 * Called once per layer during setup. Return a valid instance to override the default
+	 * FMovieGraphDeferredPass, or nullptr to decline (fall back to next factory or default).
+	 *
+	 * Note: If multiple plugins register factories that claim the same layer, a warning
+	 * is logged. The first registered factory that returns a non-null pass wins.
+	 */
+	using FPassInstanceFactory = TFunction<TUniquePtr<UE::MovieGraph::Rendering::FMovieGraphImagePassBase>(
+		const FPassInstanceFactoryContext& /*InContext*/)>;
+
+	/**
+	 * Register a named factory that can override pass instance creation. This is used to tweak the
+	 * behavior of the Deferred Renderer node. Use sparingly; generally, creating a new node is the
+	 * best approach.
+	 * @param InName     Unique name identifying the pass instance factory.
+	 *                   If a factory with this name is already registered, it is replaced.
+	 * @param InFactory  The factory function.
+	 */
+	static UE_API void RegisterPassInstanceFactory(FName InName, FPassInstanceFactory InFactory);
+
+	/** Unregister a previously registered factory by name. */
+	static UE_API void UnregisterPassInstanceFactory(FName InName);
 
 #if WITH_EDITOR
 	UE_API virtual FText GetNodeTitle(const bool bGetDescriptive = false) const override;
@@ -29,6 +71,8 @@ public:
 
 protected:
 	// UMovieGraphRenderPassNode Interface
+	UE_API virtual void SetupImpl(const FMovieGraphRenderPassSetupData& InSetupData) override;
+	UE_API virtual void RenderImpl(const FMovieGraphTraversalContext& InFrameTraversalContext, const FMovieGraphTimeStepData& InTimeData) override;
 	UE_API virtual TUniquePtr<UE::MovieGraph::Rendering::FMovieGraphImagePassBase> CreateInstance() const override;
 	UE_API virtual bool GetWriteAllSamples() const override;
 	UE_API virtual TArray<FMoviePipelinePostProcessPass> GetAdditionalPostProcessMaterials() const override;
@@ -48,6 +92,14 @@ protected:
 	// UMovieGraphImagePassBaseNode Interface
 	UE_API virtual EViewModeIndex GetViewModeIndex() const override;
 	UE_API virtual bool GetWriteBeautyPassToDisk() const override;
+	UE_API virtual void PreLayerRender(
+		const TUniquePtr<UE::MovieGraph::Rendering::FMovieGraphImagePassBase>& InInstance,
+		const FMovieGraphTraversalContext& InFrameTraversalContext,
+		const FMovieGraphTimeStepData& InTimeData) override;
+	UE_API virtual void PostLayerRender(
+		const TUniquePtr<UE::MovieGraph::Rendering::FMovieGraphImagePassBase>& InInstance,
+		const FMovieGraphTraversalContext& InFrameTraversalContext,
+		const FMovieGraphTimeStepData& InTimeData) override;
 	// ~UMovieGraphImagePassBaseNode Interface
 
 public:
@@ -154,7 +206,7 @@ public:
 	/**
 	 * If specified, overrides the output node's file name format, and uses this file name format for Post Process Material passes instead.
 	 */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Post Process Materials", DisplayName = "PPM File Name Format", meta=(EditCondition="bOverride_PPMFileNameFormat"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Post Process Materials", DisplayName = "PPM File Name Format", meta=(EditCondition="bOverride_PPMFileNameFormat", MrgTokenAutocomplete))
 	FString PPMFileNameFormat;
 
 	/**
@@ -215,6 +267,37 @@ public:
 	*/
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "High Resolution Tiling", meta = (EditCondition = "bOverride_bPageToSystemMemory"))
 	bool bPageToSystemMemory;
+
+private:
+	/** Information identifying a registered pass instance factory. */
+	struct FNamedPassFactory
+	{
+		/** The name of the pass instance factory. */
+		FName Name;
+		
+		/** The function that will create the pass instance factory. */
+		FPassInstanceFactory Factory;
+	};
+
+	/** Protects mutations to PassInstanceFactories. */
+	static FCriticalSection PassInstanceFactoriesCS;
+
+	/** The pass instance factories that have been registered. */
+	static TArray<FNamedPassFactory> PassInstanceFactories;
+
+	/**
+	 * Lumen cvar caches, one per pass instance, populated by PreLayerRender and consumed by
+	 * PostLayerRender. Keyed by the instance pointer so that layers are isolated from one another.
+	 * TUniquePtr guarantees the cache's destructor runs on removal (as a safety net).
+	 */
+	TMap<const UE::MovieGraph::Rendering::FMovieGraphImagePassBase*, TUniquePtr<UE::MovieGraph::Private::FLumenCvarCache>> ActiveLayerCaches;
+
+	/**
+	 * Shared across every PreLayerRender call within a single RenderImpl invocation so its
+	 * RenderedFrameNumber accumulates monotonically across all layers' warm-up renders. That
+	 * monotonic progression is required for stable Lumen lighting.
+	 */
+	FMovieGraphTimeStepData CurrentWarmUpTimeStepData;
 };
 
 #undef UE_API

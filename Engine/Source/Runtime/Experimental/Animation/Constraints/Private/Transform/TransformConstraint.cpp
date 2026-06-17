@@ -141,13 +141,6 @@ UTickableConstraint* UTickableTransformConstraint::Duplicate(UObject* NewOuter) 
 		UTransformableHandle* HandleCopy = ParentTRSHandle->Duplicate(Dup);
 		Dup->ParentTRSHandle = HandleCopy;
 	}
-	for (TPair<TWeakObjectPtr<ULevel>, FConstraintTickFunction>& Pair : ConstraintTicks)
-	{
-		if (Pair.Key.IsValid())
-		{
-			UWorld* World = Pair.Key->GetTypedOuter<UWorld>();
-		}
-	}
 	return Dup;
 }
 
@@ -155,34 +148,24 @@ UTickableConstraint* UTickableTransformConstraint::Duplicate(UObject* NewOuter) 
 
 FString UTickableTransformConstraint::GetLabel() const
 {
-	if (!ChildTRSHandle || !ChildTRSHandle->IsValid())
+	if (::IsValid(ChildTRSHandle) && ::IsValid(ParentTRSHandle))
 	{
-		static const FString DummyLabel;
-		return DummyLabel;
-	}
-	
-	if (ParentTRSHandle && ParentTRSHandle->IsValid())
-	{
-		return FString::Printf(TEXT("%s.%s"), *ParentTRSHandle->GetLabel(), *ChildTRSHandle->GetLabel() );		
+		return FString::Printf(TEXT("%s|%s"), *ParentTRSHandle->GetLabel(), *ChildTRSHandle->GetLabel());
 	}
 
-	return ChildTRSHandle->GetLabel();
+	static const FString DummyLabel;
+	return DummyLabel;
 }
 
 FString UTickableTransformConstraint::GetFullLabel() const
 {
-	if (!ChildTRSHandle || !ChildTRSHandle->IsValid())
+	if (::IsValid(ChildTRSHandle) && ::IsValid(ParentTRSHandle))
 	{
-		static const FString DummyLabel;
-		return DummyLabel;
-	}
-	
-	if (ParentTRSHandle && ParentTRSHandle->IsValid())
-	{
-		return FString::Printf(TEXT("%s.%s"), *ParentTRSHandle->GetFullLabel(), *ChildTRSHandle->GetFullLabel() );		
+		return FString::Printf(TEXT("%s|%s"), *ParentTRSHandle->GetFullLabel(), *ChildTRSHandle->GetFullLabel());
 	}
 
-	return ChildTRSHandle->GetLabel();
+	static const FString DummyLabel;
+	return DummyLabel;
 }
 
 FString UTickableTransformConstraint::GetTypeLabel() const
@@ -304,7 +287,7 @@ void UTickableTransformConstraint::SetupDependencies(const UWorld* InWorld)
 		UTickableTransformConstraint* PTRS = ParentTRSHandle->GetTypedOuter<UTickableTransformConstraint>();
 		if(PTRS != this)
 		{
-			ParentTRSHandle->Rename(nullptr, this, REN_DontCreateRedirectors);
+			ParentTRSHandle->Rename(nullptr, this, REN_DontCreateRedirectors | REN_AllowPackageLinkerMismatch);
 		}
 	}
 	if (ChildTRSHandle)
@@ -312,27 +295,27 @@ void UTickableTransformConstraint::SetupDependencies(const UWorld* InWorld)
 		UTickableTransformConstraint* CTRS = ChildTRSHandle->GetTypedOuter<UTickableTransformConstraint>();
 		if (CTRS != this)
 		{
-			ChildTRSHandle->Rename(nullptr, this, REN_DontCreateRedirectors);
+			ChildTRSHandle->Rename(nullptr, this, REN_DontCreateRedirectors | REN_AllowPackageLinkerMismatch);
 		}
 	}
 
-	if (!ensure(InWorld))
+	if (!ensure(InWorld && InWorld->GetCurrentLevel()))
 	{
 		return;
 	}
-	
+
 	FTickFunction* ParentTickFunction = GetParentHandleTickFunction();
 	FTickFunction* ChildTickFunction = GetChildHandleTickFunction();
-	
+
 	if (UE::Private::ShouldForceParentDependency() && ParentTickFunction && (ChildTickFunction != ParentTickFunction))
 	{
 		// manage dependencies
 		// force ConstraintTickFunction to tick after InParent does.
 		// Note that this might not register anything if the parent can't tick (static meshes for instance)
-		FConstraintTickFunction& ConstraintTick = ConstraintTicks.FindOrAdd(InWorld->GetCurrentLevel());
+		FConstraintTickFunction& ConstraintTick = GetTickFunction(InWorld);
 		ConstraintTick.AddPrerequisite(ParentTRSHandle->GetPrerequisiteObject(), *ParentTickFunction);
 	}
-	
+
 	// TODO also check for cycle dependencies here
 	if (ChildTickFunction)
 	{
@@ -342,15 +325,15 @@ void UTickableTransformConstraint::SetupDependencies(const UWorld* InWorld)
 			// force InChild to tick after ConstraintTickFunction does.
 			// Note that this might not register anything if the child can't tick (static meshes for instance)
 			// Also don't do if it's a skeletal mesh will cause cycle. (to be updated)
-			FConstraintTickFunction& ConstraintTick = ConstraintTicks.FindOrAdd(InWorld->GetCurrentLevel());
+			FConstraintTickFunction& ConstraintTick = GetTickFunction(InWorld);
 			ChildTickFunction->AddPrerequisite(this, ConstraintTick);
 		}
 	}
 }
 
-void UTickableTransformConstraint::EnsurePrimaryDependency(const UWorld* InWorld) const
+void UTickableTransformConstraint::EnsurePrimaryDependency(const UWorld* InWorld)
 {
-	if (!ensure(InWorld))
+	if (!ensure(InWorld && InWorld->GetCurrentLevel()))
 	{
 		return;
 	}
@@ -359,7 +342,7 @@ void UTickableTransformConstraint::EnsurePrimaryDependency(const UWorld* InWorld
 	const FTickFunction* ChildTickFunction = GetChildHandleTickFunction();
 	if (ParentTickFunction && (ChildTickFunction != ParentTickFunction))
 	{
-		FConstraintTickFunction& ConstraintTick = ConstraintTicks.FindOrAdd(InWorld->GetCurrentLevel());
+		FConstraintTickFunction& ConstraintTick = GetTickFunction(InWorld);
 		const TArray<FTickPrerequisite>& ParentPrerequisites = ConstraintTick.GetPrerequisites();
 		if (ParentPrerequisites.IsEmpty())
 		{
@@ -374,7 +357,7 @@ void UTickableTransformConstraint::EnsurePrimaryDependency(const UWorld* InWorld
 				{
 					if (FDependencyBuilder::LogDependencies())
 					{
-						UE_LOG(LogTemp, Warning, TEXT("EnsurePrimaryDependency: '%s' must tick before '%s'"),
+						UE_LOGF(LogTemp, Warning, "EnsurePrimaryDependency: '%ls' must tick before '%ls'",
 							*PotentialFunction->DiagnosticMessage(),
 							*ConstraintTick.DiagnosticMessage() );
 					}
@@ -385,12 +368,6 @@ void UTickableTransformConstraint::EnsurePrimaryDependency(const UWorld* InWorld
 			}
 		}
 	}
-}
-
-void UTickableTransformConstraint::OnActiveStateChanged() const
-{
-	// tick dependencies might need to be updated when dealing with cycles (than can be created between two controls for example) 
-	FConstraintCycleChecker::CheckAndFixCycles(this);
 }
 
 void UTickableTransformConstraint::PostLoad()
@@ -478,13 +455,7 @@ void UTickableTransformConstraint::Evaluate(bool bTickHandlesAlso) const
 
 void UTickableTransformConstraint::SetActive(const bool bIsActive)
 {
-	const bool bNeedsUpdate = (Active != bIsActive);
 	Super::SetActive(bIsActive);
-	
-	if (bNeedsUpdate)
-	{
-		OnActiveStateChanged();
-	}
 }
 
 void UTickableTransformConstraint::SetChildGlobalTransform(const FTransform& InGlobal) const
@@ -652,8 +623,9 @@ void UTickableTransformConstraint::InitConstraint(UWorld *InWorld)
 	{
 		return;
 	}
+
 	
-	FConstraintTickFunction& ConstraintTick = ConstraintTicks.FindOrAdd(Level);
+	FConstraintTickFunction& ConstraintTick = GetTickFunction(InWorld);
 
 	if (ConstraintTick.ConstraintFunctions.IsEmpty())
 	{
@@ -681,14 +653,49 @@ void UTickableTransformConstraint::TeardownConstraint(UWorld* InWorld)
 	}
 
 	const ULevel* Level = InWorld ? InWorld->GetCurrentLevel() : nullptr;
-	if (FConstraintTickFunction* ConstraintTick = Level ? ConstraintTicks.Find(Level) : nullptr)
+
+
+	TUniquePtr<FConstraintTickFunction>* Found = Level ? ConstraintTicks.Find(Level) : nullptr;
+	if (Found && Found->IsValid())
 	{
+		TUniquePtr<FConstraintTickFunction>& ConstraintTick = *Found;
+		
 		ConstraintTick->UnRegisterTickFunction();
 		ConstraintTick->SetTickFunctionEnable(false);
 
 		if (FTickFunction* ChildTickFunction = GetChildHandleTickFunction())
 		{
 			ChildTickFunction->RemovePrerequisite(this, *ConstraintTick);
+		}
+		else
+		{
+			// If ChildTickFunction is null, meaning that the handle no longer references any component,
+			// we must ensure that no component in this level still has it as a prerequisite.
+			FConstraintTickFunction* ConstraintTickPtr = ConstraintTick.Get();
+
+			static constexpr bool bEvenIfPendingKill = true;
+			for (const TObjectPtr<AActor>& Actor: Level->Actors)
+			{
+				if (Actor)
+				{
+					for (UActorComponent* Component: Actor->GetComponents())
+					{
+						if (Component)
+						{
+							TArray<FTickPrerequisite>& Prerequisites = Component->PrimaryComponentTick.GetPrerequisites();
+							for (int32 PrereqIndex = 0; PrereqIndex < Prerequisites.Num(); PrereqIndex++)
+							{
+								FTickPrerequisite& Prerequisite = Prerequisites[PrereqIndex];
+								UObject* PrereqObject = Prerequisite.PrerequisiteObject.Get(bEvenIfPendingKill);
+								if (PrereqObject == this && Prerequisite.Get() == ConstraintTickPtr)
+								{
+									Prerequisites.RemoveAtSwap(PrereqIndex--);
+								}
+							}
+						}
+					}
+				}
+			}
 		}
 	
 		if (FTickFunction* ParentTickFunction = GetParentHandleTickFunction())
@@ -697,6 +704,11 @@ void UTickableTransformConstraint::TeardownConstraint(UWorld* InWorld)
 		}
 
 		ConstraintTicks.Remove(Level);
+		
+		if (ConstraintTicks.IsEmpty())
+		{
+			Active = false;
+		}
 	}
 
 	// unregister delegates. should handles delegates be unregistered as well?

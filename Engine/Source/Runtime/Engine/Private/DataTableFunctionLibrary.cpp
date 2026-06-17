@@ -35,6 +35,114 @@ void UDataTableFunctionLibrary::EvaluateCurveTableRow(UCurveTable* CurveTable, F
 	}
 }
 
+UFUNCTION(BlueprintCallable, Category = "DataTable")
+FString UDataTableFunctionLibrary::CurveTableToJson(UCurveTable* CurveTable)
+{
+	if (!CurveTable)
+	{
+		return FString(TEXT(""));
+	}
+	return CurveTable->GetTableAsJSON();
+}
+
+TArray<FString> UDataTableFunctionLibrary::JsonToCurveTable(UCurveTable* CurveTable, const FString& InString)
+{
+	if (!CurveTable)
+	{
+		return TArray<FString>({ FString(TEXT("CurveTable is null")) });
+	}
+	return CurveTable->CreateTableFromJSONString(InString);
+}
+
+bool UDataTableFunctionLibrary::AddSimpleCurveToTable(UCurveTable* CurveTable, FName RowName)
+{
+	if (!CurveTable)
+	{
+		return false;
+	}
+	CurveTable->AddSimpleCurve(RowName);
+	return true;
+}
+
+TArray<FName> UDataTableFunctionLibrary::GetCurveTableRowNames(UCurveTable* CurveTable)
+{
+	TArray<FName> RowNames;
+	if (CurveTable)
+	{
+		CurveTable->GetRowMap().GetKeys(RowNames);
+	}
+	return RowNames;
+}
+
+bool UDataTableFunctionLibrary::SetCurveTableRowDefault(UCurveTable* CurveTable, FName RowName, float DefaultValue)
+{
+	if (!CurveTable)
+	{
+		return false;
+	}
+	FString Errors;
+	FRealCurve* Curve = CurveTable->FindCurve(RowName, Errors, false);
+	if (!Curve)
+	{
+		return false;
+	}
+	Curve->DefaultValue = DefaultValue;
+	return true;
+}
+
+bool UDataTableFunctionLibrary::AddCurveTableKey(UCurveTable* CurveTable, FName RowName, float InTime, float InValue)
+{
+	if (!CurveTable)
+	{
+		return false;
+	}
+	FString Errors;
+	FRealCurve* Curve = CurveTable->FindCurve(RowName, Errors, false);
+	if (!Curve)
+	{
+		return false;
+	}
+	Curve->AddKey(InTime, InValue);
+	return true;
+}
+
+TArray<FSimpleCurveKey> UDataTableFunctionLibrary::GetCurveTableKeys(UCurveTable* CurveTable, FName RowName)
+{
+	TArray<FSimpleCurveKey> Keys;
+	if (CurveTable && CurveTable->GetCurveTableMode() == ECurveTableMode::SimpleCurves)
+	{
+		FString Context;
+		FSimpleCurve* Curve = CurveTable->FindSimpleCurve(RowName, Context);
+		if (Curve)
+		{
+			Keys = Curve->Keys;
+		}
+	}
+	return Keys;
+}
+
+bool UDataTableFunctionLibrary::RemoveCurveTableRow(UCurveTable* CurveTable, FName RowName)
+{
+	if (!CurveTable)
+	{
+		return false;
+	}
+	CurveTable->RemoveRow(RowName);
+	return true;
+
+}
+
+bool UDataTableFunctionLibrary::RenameCurveTableRow(
+	UCurveTable* CurveTable, const FName& RowName, const FName& NewRowName)
+{
+	if (!CurveTable)
+	{
+		return false;
+	}
+	CurveTable->RenameRow(RowName, NewRowName);
+	return true;
+}
+
 const UScriptStruct* UDataTableFunctionLibrary::GetDataTableRowStruct(const UDataTable* Table)
 {
 	return Table
@@ -207,7 +315,7 @@ bool UDataTableFunctionLibrary::FillDataTableFromCSVString(UDataTable* DataTable
 {
 	if (!DataTable)
 	{
-		UE_LOG(LogDataTable, Error, TEXT("FillDataTableFromCSVString - The DataTable is invalid."));
+		UE_LOGF(LogDataTable, Error, "FillDataTableFromCSVString - The DataTable is invalid.");
 		return false;
 	}
 
@@ -235,13 +343,13 @@ bool UDataTableFunctionLibrary::FillDataTableFromCSVFile(UDataTable* DataTable, 
 {
 	if (!DataTable)
 	{
-		UE_LOG(LogDataTable, Error, TEXT("FillDataTableFromCSVFile - The DataTable is invalid."));
+		UE_LOGF(LogDataTable, Error, "FillDataTableFromCSVFile - The DataTable is invalid.");
 		return false;
 	}
 
 	if (!IFileManager::Get().FileExists(*InFilePath))
 	{
-		UE_LOG(LogDataTable, Error, TEXT("FillDataTableFromCSVFile - The file '%s' doesn't exist."), *InFilePath);
+		UE_LOGF(LogDataTable, Error, "FillDataTableFromCSVFile - The file '%ls' doesn't exist.", *InFilePath);
 		return false;
 	}
 
@@ -258,7 +366,7 @@ bool UDataTableFunctionLibrary::FillDataTableFromJSONString(UDataTable* DataTabl
 {
 	if (!DataTable)
 	{
-		UE_LOG(LogDataTable, Error, TEXT("FillDataTableFromJSONString - The DataTable is invalid."));
+		UE_LOGF(LogDataTable, Error, "FillDataTableFromJSONString - The DataTable is invalid.");
 		return false;
 	}
 
@@ -286,19 +394,19 @@ bool UDataTableFunctionLibrary::FillDataTableFromJSONFile(UDataTable* DataTable,
 {
 	if (!DataTable)
 	{
-		UE_LOG(LogDataTable, Error, TEXT("FillDataTableFromJSONFile - The DataTable is invalid."));
+		UE_LOGF(LogDataTable, Error, "FillDataTableFromJSONFile - The DataTable is invalid.");
 		return false;
 	}
 
 	if (!IFileManager::Get().FileExists(*InFilePath))
 	{
-		UE_LOG(LogDataTable, Error, TEXT("FillDataTableFromJSONFile - The file '%s' doesn't exist."), *InFilePath);
+		UE_LOGF(LogDataTable, Error, "FillDataTableFromJSONFile - The file '%ls' doesn't exist.", *InFilePath);
 		return false;
 	}
 
 	if (!InFilePath.EndsWith(TEXT(".json")))
 	{
-		UE_LOG(LogDataTable, Error, TEXT("FillDataTableFromJSONFile - The file is not a JSON file."));
+		UE_LOGF(LogDataTable, Error, "FillDataTableFromJSONFile - The file is not a JSON file.");
 		return false;
 	}
 
@@ -315,7 +423,7 @@ bool UDataTableFunctionLibrary::ExportDataTableToCSVString(const UDataTable* Dat
 {
 	if (!DataTable || !DataTable->GetRowStruct())
 	{
-		UE_LOG(LogDataTable, Error, TEXT("ExportDataTableToCSVString - The DataTable is invalid."));
+		UE_LOGF(LogDataTable, Error, "ExportDataTableToCSVString - The DataTable is invalid.");
 		return false;
 	}
 
@@ -327,13 +435,13 @@ bool UDataTableFunctionLibrary::ExportDataTableToCSVFile(const UDataTable* DataT
 {
 	if (!DataTable || !DataTable->GetRowStruct())
 	{
-		UE_LOG(LogDataTable, Error, TEXT("ExportDataTableToCSVFile - The DataTable is invalid."));
+		UE_LOGF(LogDataTable, Error, "ExportDataTableToCSVFile - The DataTable is invalid.");
 		return false;
 	}
 
 	if (!FFileHelper::SaveStringToFile(DataTable->GetTableAsCSV(), *CSVFilePath, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))
 	{
-		UE_LOG(LogDataTable, Error, TEXT("ExportDataTableToCSVFile - Failed to write file '%s'."), *CSVFilePath);
+		UE_LOGF(LogDataTable, Error, "ExportDataTableToCSVFile - Failed to write file '%ls'.", *CSVFilePath);
 		return false;
 	}
 
@@ -344,11 +452,11 @@ bool UDataTableFunctionLibrary::ExportDataTableToJSONString(const UDataTable* Da
 {
 	if (!DataTable || !DataTable->GetRowStruct())
 	{
-		UE_LOG(LogDataTable, Error, TEXT("ExportDataTableToJSONString - The DataTable is invalid."));
+		UE_LOGF(LogDataTable, Error, "ExportDataTableToJSONString - The DataTable is invalid.");
 		return false;
 	}
 
-	OutJSONString = DataTable->GetTableAsJSON();
+	OutJSONString = DataTable->GetTableAsJSON(EDataTableExportFlags::UseJsonObjectsForStructs);
 	return true;
 }
 
@@ -356,13 +464,13 @@ bool UDataTableFunctionLibrary::ExportDataTableToJSONFile(const UDataTable* Data
 {
 	if (!DataTable || !DataTable->GetRowStruct())
 	{
-		UE_LOG(LogDataTable, Error, TEXT("ExportDataTableToJSONFile - The DataTable is invalid."));
+		UE_LOGF(LogDataTable, Error, "ExportDataTableToJSONFile - The DataTable is invalid.");
 		return false;
 	}
 
-	if (!FFileHelper::SaveStringToFile(DataTable->GetTableAsJSON(), *JSONFilePath, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))
+	if (!FFileHelper::SaveStringToFile(DataTable->GetTableAsJSON(EDataTableExportFlags::UseJsonObjectsForStructs), *JSONFilePath, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))
 	{
-		UE_LOG(LogDataTable, Error, TEXT("ExportDataTableToJSONFile - Failed to write file '%s'."), *JSONFilePath);
+		UE_LOGF(LogDataTable, Error, "ExportDataTableToJSONFile - Failed to write file '%ls'.", *JSONFilePath);
 		return false;
 	}
 
@@ -373,7 +481,7 @@ void UDataTableFunctionLibrary::AddDataTableRow(UDataTable* const DataTable, con
 {
 	if (!DataTable)
 	{
-		UE_LOG(LogDataTable, Error, TEXT("AddDataTableRow - The DataTable is invalid."));
+		UE_LOGF(LogDataTable, Error, "AddDataTableRow - The DataTable is invalid.");
 		return;
 	}
 
@@ -439,7 +547,7 @@ void UDataTableFunctionLibrary::RemoveDataTableRow(UDataTable* DataTable, const 
 {
 	if (!DataTable)
 	{
-		UE_LOG(LogDataTable, Error, TEXT("RemoveDataTableRow - The DataTable is invalid."));
+		UE_LOGF(LogDataTable, Error, "RemoveDataTableRow - The DataTable is invalid.");
 		return;
 	}
 
@@ -450,7 +558,7 @@ void UDataTableFunctionLibrary::RemoveDataTableRow(UDataTable* DataTable, const 
 	}
 	else
 	{
-		UE_LOG(LogDataTable, Log, TEXT("RemoveDataTableRow - Row %s not found is %s"), *RowName.ToString(), *DataTable->GetName());
+		UE_LOGF(LogDataTable, Log, "RemoveDataTableRow - Row %ls not found is %ls", *RowName.ToString(), *DataTable->GetName());
 	}
 }
 #endif //WITH_EDITOR

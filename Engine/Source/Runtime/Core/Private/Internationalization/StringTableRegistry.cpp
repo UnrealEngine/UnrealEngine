@@ -138,11 +138,6 @@ void FStringTableRegistry::EnumerateStringTables(const TFunctionRef<bool(const F
 	}
 }
 
-bool FStringTableRegistry::FindTableIdAndKey(const FText& InText, FName& OutTableId, FString& OutKey) const
-{
-	return FTextInspector::GetTableIdAndKey(InText, OutTableId, OutKey);
-}
-
 void FStringTableRegistry::LogMissingStringTableEntry(const FName InTableId, const FTextKey& InKey)
 {
 	UE::TScopeLock LoggedMissingEntriesLock(LoggedMissingEntriesCS);
@@ -158,7 +153,7 @@ void FStringTableRegistry::LogMissingStringTableEntry(const FName InTableId, con
 	FLocKeySet& LoggedMissingKeys = LoggedMissingEntries.FindOrAdd(InTableId);
 	LoggedMissingKeys.Add(InKey);
 
-	UE_LOG(LogStringTable, Warning, TEXT("Failed to find string table entry for '%s' '%s'. Did you forget to add a string table redirector?"), *InTableId.ToString(), *InKey.ToString());
+	UE_LOGF(LogStringTable, Warning, "Failed to find string table entry for '%ls' '%ls'. Did you forget to add a string table redirector?", *InTableId.ToString(), *InKey.ToString());
 }
 
 #if WITH_EDITOR
@@ -176,9 +171,9 @@ void FStringTableRegistry::OnDirectoryChanged(const TArray<FFileChangeData>& InF
 				FStringTablePtr StringTable = FindMutableStringTable(TableId);
 				if (StringTable.IsValid())
 				{
-					if (!StringTable->ImportStrings(FileChange.Filename))
+					if (!StringTable->ImportStringsFromCSVFile(FileChange.Filename))
 					{
-						UE_LOG(LogStringTable, Warning, TEXT("Failed to import strings from '%s'"), *FileChange.Filename);
+						UE_LOGF(LogStringTable, Warning, "Failed to import strings from '%ls'", *FileChange.Filename);
 					}
 				}
 			}
@@ -201,9 +196,9 @@ void FStringTableRegistry::Internal_LocTableFromFile(const FName InTableId, cons
 	StringTable->SetNamespace(InNamespace);
 
 	const FString FullPath = InRootPath / InFilePath;
-	if (!StringTable->ImportStrings(FullPath))
+	if (!StringTable->ImportStringsFromCSVFile(FullPath))
 	{
-		UE_LOG(LogStringTable, Warning, TEXT("Failed to import strings from '%s'"), *FullPath);
+		UE_LOGF(LogStringTable, Warning, "Failed to import strings from '%ls'", *FullPath);
 	}
 
 	RegisterStringTable(InTableId, StringTable);
@@ -216,12 +211,19 @@ void FStringTableRegistry::Internal_LocTableFromFile(const FName InTableId, cons
 #endif // WITH_EDITOR
 }
 
+#if WITH_EDITORONLY_DATA
+void FStringTableRegistry::Internal_SetLocTableEntry(const FName InTableId, const FTextKey& InKey, const FString& InSourceString, const FString& InDevNotes)
+#else
 void FStringTableRegistry::Internal_SetLocTableEntry(const FName InTableId, const FTextKey& InKey, const FString& InSourceString)
+#endif
 {
 	FStringTablePtr StringTable = FindMutableStringTable(InTableId);
 	checkf(StringTable.IsValid(), TEXT("Attempting to add a string table entry to the unknown string table '%s'"), *InTableId.ToString());
-
+#if WITH_EDITORONLY_DATA
+	StringTable->SetSourceString(InKey, InSourceString, InDevNotes);
+#else
 	StringTable->SetSourceString(InKey, InSourceString);
+#endif
 }
 
 void FStringTableRegistry::Internal_SetLocTableEntryMetaData(const FName InTableId, const FTextKey& InKey, const FName InMetaDataId, const FString& InMetaData)

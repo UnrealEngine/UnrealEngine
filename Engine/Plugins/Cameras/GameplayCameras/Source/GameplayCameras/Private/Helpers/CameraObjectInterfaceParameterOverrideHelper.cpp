@@ -4,11 +4,13 @@
 
 #include "Core/BaseCameraObject.h"
 #include "Core/CameraContextDataTable.h"
+#include "Core/CameraNodeEvaluator.h"
 #include "Core/CameraObjectInterfaceParameterDefinition.h"
 #include "Core/CameraParameters.h"
 #include "Core/CameraVariableTable.h"
 #include "Misc/EngineVersionComparison.h"
 #include "StructUtils/OverridablePropertyBag.h"
+#include "Templates/Function.h"
 
 namespace UE::Cameras
 {
@@ -54,7 +56,7 @@ void ApplyBlendableParameterOverride(
 void ApplyBlendableParameterOverride(
 		const UObject* CameraObject,
 		const FCameraObjectInterfaceParameterDefinition& ParameterDefinition,
-		const FInstancedOverridablePropertyBag& PropertyBag,
+		const FInstancedPropertyBag& PropertyBag,
 		const FPropertyBagPropertyDesc& PropertyBagPropertyDesc,
 		FCameraVariableTable& VariableTable,
 		bool bDrivenOnly)
@@ -68,8 +70,8 @@ void ApplyBlendableParameterOverride(
 		// to apply.
 		// Outside of the editor, report this as an error.
 #if !WITH_EDITOR
-		UE_LOG(LogCameraSystem, Error,
-				TEXT("Invalid blendable parameter override '%s' in camera rig '%s'. Was it built/cooked?"),
+		UE_LOGF(LogCameraSystem, Error,
+				"Invalid blendable parameter override '%ls' in camera rig '%ls'. Was it built/cooked?",
 				*ParameterDefinition.ParameterName.ToString(),
 				*GetPathNameSafe(CameraObject));
 #endif
@@ -200,7 +202,7 @@ void ApplyDataParameterElementOverride(
 void ApplyDataParameterSingleOverride(
 		const UObject* CameraObject,
 		const FCameraObjectInterfaceParameterDefinition& ParameterDefinition,
-		const FInstancedOverridablePropertyBag& PropertyBag,
+		const FInstancedPropertyBag& PropertyBag,
 		const FPropertyBagPropertyDesc& PropertyBagPropertyDesc,
 		FCameraContextDataTable& ContextDataTable)
 {
@@ -283,7 +285,7 @@ void ApplyDataParameterSingleOverride(
 void ApplyDataParameterArrayOverride(
 		const UObject* CameraObject,
 		const FCameraObjectInterfaceParameterDefinition& ParameterDefinition,
-		const FInstancedOverridablePropertyBag& PropertyBag,
+		const FInstancedPropertyBag& PropertyBag,
 		const FPropertyBagPropertyDesc& PropertyBagPropertyDesc,
 		FCameraContextDataTable& ContextDataTable)
 {
@@ -370,7 +372,7 @@ void ApplyDataParameterArrayOverride(
 void ApplyDataParameterOverride(
 		const UObject* CameraObject,
 		const FCameraObjectInterfaceParameterDefinition& ParameterDefinition,
-		const FInstancedOverridablePropertyBag& PropertyBag,
+		const FInstancedPropertyBag& PropertyBag,
 		const FPropertyBagPropertyDesc& PropertyBagPropertyDesc,
 		FCameraContextDataTable& ContextDataTable)
 {
@@ -379,8 +381,8 @@ void ApplyDataParameterOverride(
 	if (!ParameterDefinition.DataID)
 	{
 #if !WITH_EDITOR
-		UE_LOG(LogCameraSystem, Error,
-				TEXT("Invalid data parameter override '%s' in camera rig '%s'. Was it built/cooked?"),
+		UE_LOGF(LogCameraSystem, Error,
+				"Invalid data parameter override '%ls' in camera rig '%ls'. Was it built/cooked?",
 				*ParameterDefinition.ParameterName.ToString(),
 				*GetPathNameSafe(CameraObject));
 		return;
@@ -406,101 +408,110 @@ FCameraObjectInterfaceParameterOverrideHelper::FCameraObjectInterfaceParameterOv
 {
 }
 
-void FCameraObjectInterfaceParameterOverrideHelper::ApplyParameterOverrides(
-		const UObject* CameraObject,
-		TConstArrayView<FCameraObjectInterfaceParameterDefinition> ParameterDefinitions,
-		const FInstancedOverridablePropertyBag& ParameterOverrides,
-		bool bDrivenOnly)
+FCameraObjectInterfaceParameterOverrideHelper::FCameraObjectInterfaceParameterOverrideHelper(FCameraNodeEvaluationResult& OutResult)
+	: VariableTable(&OutResult.VariableTable)
+	, ContextDataTable(&OutResult.ContextDataTable)
+{
+}
+
+void FCameraObjectInterfaceParameterOverrideHelper::ApplyFilteredParameters(
+	const UObject* CameraObject,
+	TConstArrayView<FCameraObjectInterfaceParameterDefinition> ParameterDefinitions,
+	const FInstancedPropertyBag& ParameterOverrides,
+	TFunctionRef<bool(const FCameraObjectInterfaceParameterDefinition&)> ParameterFilter)
 {
 	using namespace Internal;
 
 	const UPropertyBag* ParameterOverridesStruct = ParameterOverrides.GetPropertyBagStruct();
-	if (!CameraObject || !ParameterOverridesStruct)
+	const uint8* ParameterOverridesMemory = ParameterOverrides.GetValue().GetMemory();
+	if (!CameraObject || !ParameterOverridesStruct || !ParameterOverridesMemory)
 	{
 		return;
 	}
 
 	for (const FCameraObjectInterfaceParameterDefinition& Definition : ParameterDefinitions)
 	{
-		if (!ContextDataTable && Definition.ParameterType == ECameraObjectInterfaceParameterType::Data)
+		if ((!VariableTable && Definition.ParameterType == ECameraObjectInterfaceParameterType::Blendable) ||
+				(!ContextDataTable && Definition.ParameterType == ECameraObjectInterfaceParameterType::Data))
 		{
 			continue;
 		}
 
-		if (!ParameterOverrides.IsPropertyOverriden(Definition.ParameterGuid))
+		if (!ParameterFilter(Definition))
 		{
 			continue;
 		}
 
 		const FPropertyBagPropertyDesc* PropertyDesc = ParameterOverridesStruct->FindPropertyDescByID(Definition.ParameterGuid);
 		if (!ensure(PropertyDesc))
-		{
-			continue;
-		}
-
-		ApplyParameterOverride(CameraObject, Definition, ParameterOverrides, *PropertyDesc, bDrivenOnly);
-	}
-}
-
-void FCameraObjectInterfaceParameterOverrideHelper::ApplyParameterOverrides(
-		const UObject* CameraObject,
-		TConstArrayView<FCameraObjectInterfaceParameterDefinition> ParameterDefinitions,
-		const FInstancedOverridablePropertyBag& ParameterOverrides,
-		const FInstancedPropertyBag& CachedParameterOverrides)
-{
-	using namespace Internal;
-
-	const UPropertyBag* ParameterOverridesStruct = ParameterOverrides.GetPropertyBagStruct();
-	if (!CameraObject || !ParameterOverridesStruct)
-	{
-		return;
-	}
-
-	const uint8* ParameterOverridesMemory = ParameterOverrides.GetValue().GetMemory();
-	const uint8* CachedParameterOverridesMemory = CachedParameterOverrides.GetValue().GetMemory();
-	if (!ParameterOverridesMemory || !CachedParameterOverridesMemory)
-	{
-		return;
-	}
-
-	if (!ensure(ParameterOverridesStruct == CachedParameterOverrides.GetPropertyBagStruct()))
-	{
-		return;
-	}
-
-	for (const FCameraObjectInterfaceParameterDefinition& Definition : ParameterDefinitions)
-	{
-		if (!ContextDataTable && Definition.ParameterType == ECameraObjectInterfaceParameterType::Data)
 		{
 			continue;
 		}
 		
-		if (!ParameterOverrides.IsPropertyOverriden(Definition.ParameterGuid))
-		{
-			continue;
-		}
-
-		const FPropertyBagPropertyDesc* PropertyDesc = ParameterOverridesStruct->FindPropertyDescByID(Definition.ParameterGuid);
-		if (!ensure(PropertyDesc))
-		{
-			continue;
-		}
-
-		const void* RawValue = PropertyDesc->CachedProperty->ContainerPtrToValuePtr<void>(ParameterOverridesMemory);
-		const void* CachedRawValue = PropertyDesc->CachedProperty->ContainerPtrToValuePtr<void>(CachedParameterOverridesMemory);
-		if (!PropertyDesc->CachedProperty->Identical(RawValue, CachedRawValue))
-		{
-			ApplyParameterOverride(CameraObject, Definition, ParameterOverrides, *PropertyDesc, false);
-		}
+		ApplyParameterValue(CameraObject, Definition, ParameterOverrides, *PropertyDesc);
 	}
 }
 
-void FCameraObjectInterfaceParameterOverrideHelper::ApplyParameterOverride(
+void FCameraObjectInterfaceParameterOverrideHelper::ApplyParameters(
+		const UBaseCameraObject* CameraObject,
+		const FInstancedPropertyBag& Parameters)
+{
+	// Apply all parameters in the property bag.
+	ApplyFilteredParameters(
+			CameraObject,
+			CameraObject->GetParameterDefinitions(),
+			Parameters,
+			[](const FCameraObjectInterfaceParameterDefinition& Definition) -> bool
+			{
+				return true;
+			});
+}
+
+void FCameraObjectInterfaceParameterOverrideHelper::ApplyParameterOverrides(
+		const UBaseCameraObject* CameraObject,
+		const FInstancedOverridablePropertyBag& ParameterOverrides)
+{
+	// Apply parameters that have been overriden in the property bag.
+	ApplyFilteredParameters(
+			CameraObject,
+			CameraObject->GetParameterDefinitions(),
+			ParameterOverrides,
+			[ParameterOverrides](const FCameraObjectInterfaceParameterDefinition& Definition) -> bool
+			{
+				return ParameterOverrides.IsPropertyOverriden(Definition.ParameterGuid);
+			});
+}
+
+void FCameraObjectInterfaceParameterOverrideHelper::ApplyParameterDefaults(const UBaseCameraObject* CameraObject, bool bUnwrittenOnly)
+{
+	// Apply all default parameters, but only if they haven't been set in the variable/context data tables.
+	ApplyFilteredParameters(
+			CameraObject,
+			CameraObject->GetParameterDefinitions(),
+			CameraObject->GetDefaultParameters(),
+			[this, bUnwrittenOnly](const FCameraObjectInterfaceParameterDefinition& Definition) -> bool
+			{
+				if (bUnwrittenOnly)
+				{
+					if (Definition.ParameterType == ECameraObjectInterfaceParameterType::Blendable)
+					{
+						return Definition.VariableID.IsValid() && !VariableTable->IsValueWritten(Definition.VariableID);
+					}
+					else if (Definition.ParameterType == ECameraObjectInterfaceParameterType::Data)
+					{
+						return Definition.DataID.IsValid() && !ContextDataTable->IsValueWritten(Definition.DataID);
+					}
+					return false;
+				}
+				return true;
+			});
+}
+
+void FCameraObjectInterfaceParameterOverrideHelper::ApplyParameterValue(
 		const UObject* CameraObject,
 		const FCameraObjectInterfaceParameterDefinition& ParameterDefinition,
-		const FInstancedOverridablePropertyBag& PropertyBag,
-		const FPropertyBagPropertyDesc& PropertyBagPropertyDesc,
-		bool bDrivenOnly)
+		const FInstancedPropertyBag& PropertyBag,
+		const FPropertyBagPropertyDesc& PropertyBagPropertyDesc)
 {
 	using namespace Internal;
 
@@ -533,77 +544,6 @@ void FCameraObjectInterfaceParameterOverrideHelper::ApplyParameterOverride(
 				}
 			}
 			break;
-	}
-}
-
-void FCameraObjectInterfaceParameterOverrideHelper::ApplyDefaultBlendableParameters(const UBaseCameraObject* CameraObject, FCameraVariableTable& OutVariableTable)
-{
-	ApplyDefaultParametersImpl(CameraObject, &OutVariableTable, nullptr);
-}
-
-void FCameraObjectInterfaceParameterOverrideHelper::ApplyDefaultParameters(const UBaseCameraObject* CameraObject, FCameraVariableTable& OutVariableTable, FCameraContextDataTable& OutContextDataTable)
-{
-	ApplyDefaultParametersImpl(CameraObject, &OutVariableTable, &OutContextDataTable);
-}
-
-void FCameraObjectInterfaceParameterOverrideHelper::ApplyDefaultParametersImpl(const UBaseCameraObject* CameraObject, FCameraVariableTable* OutVariableTable, FCameraContextDataTable* OutContextDataTable)
-{
-	if (!ensure(CameraObject))
-	{
-		return;
-	}
-
-	const FInstancedPropertyBag& DefaultParameters = CameraObject->GetDefaultParameters();
-	const uint8* RawDefaultParametersContainer = DefaultParameters.GetValue().GetMemory();
-
-	for (const FCameraObjectInterfaceParameterDefinition& Definition : CameraObject->GetParameterDefinitions())
-	{
-		if (Definition.ParameterType == ECameraObjectInterfaceParameterType::Blendable)
-		{
-			if (!OutVariableTable || !Definition.VariableID.IsValid())
-			{
-				continue;
-			}
-			
-			if (OutVariableTable->IsValueWritten(Definition.VariableID))
-			{
-				continue;
-			}
-
-			const FPropertyBagPropertyDesc* PropertyDesc = DefaultParameters.FindPropertyDescByID(Definition.ParameterGuid);
-			if (!ensure(PropertyDesc && PropertyDesc->CachedProperty))
-			{
-				continue;
-			}
-
-			const void* RawValuePtr = PropertyDesc->CachedProperty->ContainerPtrToValuePtr<void>(RawDefaultParametersContainer);
-			OutVariableTable->TrySetValue(Definition.VariableID, Definition.VariableType, Definition.BlendableStructType, (const uint8*)RawValuePtr);
-		}
-		else if (Definition.ParameterType == ECameraObjectInterfaceParameterType::Data)
-		{
-			if (!OutContextDataTable || !Definition.DataID.IsValid())
-			{
-				continue;
-			}
-
-			if (OutContextDataTable->IsValueWritten(Definition.DataID))
-			{
-				continue;
-			}
-
-			const FPropertyBagPropertyDesc* PropertyDesc = DefaultParameters.FindPropertyDescByID(Definition.ParameterGuid);
-			if (!ensure(PropertyDesc && PropertyDesc->CachedProperty))
-			{
-				continue;
-			}
-
-			uint8* RawDestPtr = OutContextDataTable->TryGetMutableRawDataPtr(Definition.DataID, Definition.DataType, Definition.DataTypeObject);
-			if (RawDestPtr)
-			{
-				const void* RawValuePtr = PropertyDesc->CachedProperty->ContainerPtrToValuePtr<void>(RawDefaultParametersContainer);
-				PropertyDesc->CachedProperty->CopyCompleteValue(RawDestPtr, RawValuePtr);
-			}
-		}
 	}
 }
 

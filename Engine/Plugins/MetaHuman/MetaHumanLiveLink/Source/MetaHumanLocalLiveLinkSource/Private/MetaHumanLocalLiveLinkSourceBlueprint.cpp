@@ -13,6 +13,9 @@
 #include "MediaBundle.h"
 #include "MediaPlayer.h"
 #include "MediaPlayerFacade.h"
+#include "MediaSource.h"
+#include "Profile/MediaProfile.h"
+#include "Profile/IMediaProfileManager.h"
 
 #include "UObject/Package.h"
 #include "HAL/RunnableThread.h"
@@ -21,6 +24,20 @@
 #include "Features/IModularFeatures.h"
 #include "UObject/GCObject.h"
 
+
+// Returns true if the given video format type string corresponds to a pixel format
+// supported by ConvertSample (NV12, YUY2, UYVY, BGRA, v210).
+// Format type strings are platform-specific FourCC codes:
+//   Windows (WMF):        "NV12", "YUY2", "UYVY", "BGRA"
+//   Mac (AVFoundation):   "420v", "420f", "2vuy", "yuvs", "BGRA"
+static bool IsSupportedVideoFormatType(const FString& InType)
+{
+	return InType == TEXT("NV12") || InType == TEXT("420v") || InType == TEXT("420f")  // NV12 family
+		|| InType == TEXT("YUY2") || InType == TEXT("yuvs")                           // YUY2 family
+		|| InType == TEXT("UYVY") || InType == TEXT("2vuy")                           // UYVY family
+		|| InType == TEXT("BGRA")                                                     // BGRA (both platforms)
+		|| InType == TEXT("v210");                                                    // v210 (professional capture)
+}
 
 
 // A class for querying track and format info of media. Given a device it will fill in a track list.
@@ -66,7 +83,9 @@ public:
 		{
 			return;
 		}
-		else if (Url.StartsWith(UE::MetaHuman::Pipeline::FMediaPlayerNode::BundleURL))
+		else if (Url.StartsWith(UE::MetaHuman::Pipeline::FMediaPlayerNode::BundleURL) ||
+				 Url.StartsWith(UE::MetaHuman::Pipeline::FMediaPlayerNode::MediaSourceURL) ||
+				 Url.StartsWith(UE::MetaHuman::Pipeline::FMediaPlayerNode::MediaProfileURL))
 		{
 			// Add dummy track and format for media bundle cases. This makes the logic of any
 			// combo boxes these are typically wired up to much easier since there is then
@@ -104,12 +123,9 @@ public:
 			MediaPlayer = NewObject<UMediaPlayer>(GetTransientPackage());
 			check(MediaPlayer);
 
-			MediaPlayer->OnMediaEvent().AddSP(this, &FMediaPlayerQuery::OnMediaPlayerEvent);
 			MediaPlayer->PlayOnOpen = false;
 
-			MediaPlayer->GetPlayerFacade()->SetAreEventsSafeForAnyThread(true);
-
-			MediaPlayer->OpenUrl(Url); // async call, picked up in OnMediaPlayerEvent function below
+			MediaPlayer->OpenUrl(Url);
 
 			TUniquePtr<FRunnableThread> Thread;
 
@@ -125,10 +141,22 @@ public:
 
 		while (FPlatformTime::Seconds() < Start + Timeout)
 		{
+			// TickInput pumps the underlying player (e.g. WMF topology resolution) but does
+			// not process media events for V1 timing players — those are deferred to TickFetch
+			// which requires the game thread. Instead of relying on the event callback chain,
+			// poll IsReady() directly. This queries the player state without depending on event
+			// processing and works uniformly for both V1 (WMF, AvfMediaCapture) and V2 (Electra)
+			// timing players.
 			MediaPlayer->GetPlayerFacade()->TickInput(FTimespan(100), FTimespan(100)); // arbitrary tick interval
 
-			if (bOpened)
+			// We also enumerate on error because some devices (e.g. Logitech BRIO) report
+			// MediaOpenFailed due to an unsupported codec on one track (a MSN audio track on
+			// track 0) even though other tracks are perfectly usable. Rather than bail out,
+			// enumerate whatever tracks are available and let actual playback surface real
+			// errors when the user selects a specific track and format.
+			if (MediaPlayer->GetPlayerFacade()->IsReady() || MediaPlayer->GetPlayerFacade()->HasError())
 			{
+				EnumerateTracksAndFormats();
 				break;
 			}
 
@@ -140,123 +168,110 @@ public:
 		return 0;
 	}
 
-	void OnMediaPlayerEvent(EMediaEvent InEvent)
+	void EnumerateTracksAndFormats()
 	{
-		// Dont rely on InEvent == EMediaEvent::MediaOpened in this function, EMediaEvent::MediaOpenFailed
-		// may also suffice for our needs here to just list tracks/format. 
-		// We get the failed case for the BRIO camera which has a strange video track 0 (a MSN audio track).
-		// Without the codec for that we can get the "failed" case even though that track wont be used in practice. 
-		// Video track 1 contains all the useable formats for the BRIO.
-		// One solution would be to install the codec, but that would be a step required of all end-users
-		// and is a codec thats never needed in practice. Better to treat the "MediaOpenFailed" more
-		// as a warning and carry on. Error handling when you actually select a video track/format and
-		// attempt to play it will catch any real errors.
+		const int32 NumTracks = MediaPlayer->GetNumTracks(bIsVideo ? EMediaPlayerTrack::Video : EMediaPlayerTrack::Audio);
 
-		if (InEvent == EMediaEvent::MediaOpened || InEvent == EMediaEvent::MediaOpenFailed)
+		for (int32 TrackIndex = 0; TrackIndex < NumTracks; ++TrackIndex)
 		{
-			const int32 NumTracks = MediaPlayer->GetNumTracks(bIsVideo ? EMediaPlayerTrack::Video : EMediaPlayerTrack::Audio);
-
-			for (int32 TrackIndex = 0; TrackIndex < NumTracks; ++TrackIndex)
+			if (bIsVideo)
 			{
-				if (bIsVideo)
-				{
-					FMetaHumanLiveLinkVideoTrack Track;
+				FMetaHumanLiveLinkVideoTrack Track;
 
-					Track.Index = TrackIndex;
-					Track.Name = FString::FromInt(TrackIndex);
-					Track.VideoDevice = VideoDevice;
+				Track.Index = TrackIndex;
+				Track.Name = FString::FromInt(TrackIndex);
+				Track.VideoDevice = VideoDevice;
 
-					VideoTracks.Add(Track);
-				}
-				else
-				{
-					FMetaHumanLiveLinkAudioTrack Track;
-
-					Track.Index = TrackIndex;
-					Track.Name = FString::FromInt(TrackIndex);
-					Track.AudioDevice = AudioDevice;
-
-					AudioTracks.Add(Track);
-				}
+				VideoTracks.Add(Track);
 			}
-
-			if (bIsVideo && !VideoTrack.Name.IsEmpty()) // Need to fill in video track format list?
+			else
 			{
-				const int32 Track = VideoTrack.Index;
-				const int32 NumTrackFormats = MediaPlayer->GetNumTrackFormats(EMediaPlayerTrack::Video, Track);
+				FMetaHumanLiveLinkAudioTrack Track;
 
-				for (int32 TrackFormat = 0; TrackFormat < NumTrackFormats; ++TrackFormat)
+				Track.Index = TrackIndex;
+				Track.Name = FString::FromInt(TrackIndex);
+				Track.AudioDevice = AudioDevice;
+
+				AudioTracks.Add(Track);
+			}
+		}
+
+		if (bIsVideo && !VideoTrack.Name.IsEmpty()) // Need to fill in video track format list?
+		{
+			const int32 Track = VideoTrack.Index;
+			const int32 NumTrackFormats = MediaPlayer->GetNumTrackFormats(EMediaPlayerTrack::Video, Track);
+
+			for (int32 TrackFormat = 0; TrackFormat < NumTrackFormats; ++TrackFormat)
+			{
+				FMetaHumanLiveLinkVideoFormat Format;
+
+				Format.Index = TrackFormat;
+				Format.Resolution = MediaPlayer->GetVideoTrackDimensions(Track, TrackFormat);
+				Format.FrameRate = MediaPlayer->GetVideoTrackFrameRate(Track, TrackFormat);
+				Format.Type = MediaPlayer->GetVideoTrackType(Track, TrackFormat);
+
+				if (!bFormatsFiltered ||
+					(IsSupportedVideoFormatType(Format.Type) && Format.Resolution.X > 500 && Format.Resolution.Y > 500 && Format.FrameRate >= 24))
 				{
-					FMetaHumanLiveLinkVideoFormat Format;
+					Format.Name = FString::Printf(TEXT("%d: %s %ix%i"), TrackFormat, *Format.Type, Format.Resolution.X, Format.Resolution.Y);
 
-					Format.Index = TrackFormat;
-					Format.Resolution = MediaPlayer->GetVideoTrackDimensions(Track, TrackFormat);
-					Format.FrameRate = MediaPlayer->GetVideoTrackFrameRate(Track, TrackFormat);
-					Format.Type = MediaPlayer->GetVideoTrackType(Track, TrackFormat);
-
-					if (!bFormatsFiltered ||
-						((Format.Type == TEXT("NV12") || Format.Type == TEXT("YUY2") || Format.Type == TEXT("UYVY") || Format.Type == TEXT("BGRA")) && Format.Resolution.X > 500 && Format.Resolution.Y > 500 && Format.FrameRate >= 24))
+					const int32 IntFrameRate = FMath::RoundToInt(Format.FrameRate);
+					if (FMath::Abs(Format.FrameRate - IntFrameRate) > 0.0001)
 					{
-						Format.Name = FString::Printf(TEXT("%d: %s %ix%i"), TrackFormat, *Format.Type, Format.Resolution.X, Format.Resolution.Y);
-
-						const int32 IntFrameRate = FMath::RoundToInt(Format.FrameRate);
-						if (FMath::Abs(Format.FrameRate - IntFrameRate) > 0.0001)
-						{
-							Format.Name += FString::Printf(TEXT(" %.2f fps"), Format.FrameRate);
-						}
-						else
-						{
-							Format.Name += FString::Printf(TEXT(" %i fps"), IntFrameRate);
-						}
-
-						Format.VideoTrack = VideoTrack;
-
-						VideoFormats.Add(Format);
-					}
-				}
-
-				VideoFormats.Sort([](const FMetaHumanLiveLinkVideoFormat& InItem1, const FMetaHumanLiveLinkVideoFormat& InItem2)
-				{
-					// Sort first by fps, then res, then type
-					if (InItem1.FrameRate == InItem2.FrameRate)
-					{
-						if (InItem1.Resolution == InItem2.Resolution)
-						{
-							return InItem1.Type > InItem2.Type;
-						}
-						else
-						{
-							return InItem1.Resolution.Size() > InItem2.Resolution.Size();
-						}
+						Format.Name += FString::Printf(TEXT(" %.2f fps"), Format.FrameRate);
 					}
 					else
 					{
-						return InItem1.FrameRate > InItem2.FrameRate;
+						Format.Name += FString::Printf(TEXT(" %i fps"), IntFrameRate);
 					}
-				});
-			}
-			else if (!bIsVideo && !AudioTrack.Name.IsEmpty()) // Need to fill in audio track format list?
-			{
-				const int32 Track = AudioTrack.Index;
-				const int32 NumTrackFormats = MediaPlayer->GetNumTrackFormats(EMediaPlayerTrack::Audio, Track);
 
-				for (int32 TrackFormat = 0; TrackFormat < NumTrackFormats; ++TrackFormat)
-				{
-					FMetaHumanLiveLinkAudioFormat Format;
+					Format.VideoTrack = VideoTrack;
 
-					Format.Index = TrackFormat;
-					Format.NumChannels = MediaPlayer->GetAudioTrackChannels(Track, TrackFormat);
-					Format.SampleRate = MediaPlayer->GetAudioTrackSampleRate(Track, TrackFormat);
-					Format.Type = MediaPlayer->GetAudioTrackType(Track, TrackFormat);
-					Format.Name = FString::Printf(TEXT("%d: %s %i channels @ %i Hz"), TrackFormat, *Format.Type, Format.NumChannels, Format.SampleRate);
-					Format.AudioTrack = AudioTrack;
-
-					AudioFormats.Add(Format);
+					VideoFormats.Add(Format);
 				}
 			}
 
-			bOpened = true;
+			VideoFormats.Sort([](const FMetaHumanLiveLinkVideoFormat& InItem1, const FMetaHumanLiveLinkVideoFormat& InItem2)
+			{
+				// Sort first by fps, then res, then type
+				if (InItem1.FrameRate == InItem2.FrameRate)
+				{
+					if (InItem1.Resolution == InItem2.Resolution)
+					{
+						return InItem1.Type > InItem2.Type;
+					}
+					else
+					{
+						return InItem1.Resolution.Size() > InItem2.Resolution.Size();
+					}
+				}
+				else
+				{
+					return InItem1.FrameRate > InItem2.FrameRate;
+				}
+			});
 		}
+		else if (!bIsVideo && !AudioTrack.Name.IsEmpty()) // Need to fill in audio track format list?
+		{
+			const int32 Track = AudioTrack.Index;
+			const int32 NumTrackFormats = MediaPlayer->GetNumTrackFormats(EMediaPlayerTrack::Audio, Track);
+
+			for (int32 TrackFormat = 0; TrackFormat < NumTrackFormats; ++TrackFormat)
+			{
+				FMetaHumanLiveLinkAudioFormat Format;
+
+				Format.Index = TrackFormat;
+				Format.NumChannels = MediaPlayer->GetAudioTrackChannels(Track, TrackFormat);
+				Format.SampleRate = MediaPlayer->GetAudioTrackSampleRate(Track, TrackFormat);
+				Format.Type = MediaPlayer->GetAudioTrackType(Track, TrackFormat);
+				Format.Name = FString::Printf(TEXT("%d: %s %i channels @ %i Hz"), TrackFormat, *Format.Type, Format.NumChannels, Format.SampleRate);
+				Format.AudioTrack = AudioTrack;
+
+				AudioFormats.Add(Format);
+			}
+		}
+
+		bOpened = true;
 	}
 
 	virtual void AddReferencedObjects(FReferenceCollector& InCollector) override
@@ -292,14 +307,14 @@ public:
 	TArray<FMetaHumanLiveLinkAudioFormat> AudioFormats;
 };
 
-static void AddDevice(TArray<FMediaCaptureDeviceInfo> InDeviceInfo, bool bInIncludeMediaBundles, TFunction<void (const FString&, const FString&, bool)> InAddFunction)
+static void AddDevice(TArray<FMediaCaptureDeviceInfo> InDeviceInfo, bool bInIncludeMediaBundle, TFunction<void (const FString&, const FString&, bool)> InAddFunction)
 {
 	for (const FMediaCaptureDeviceInfo& DeviceInfo : InDeviceInfo)
 	{
 		InAddFunction(DeviceInfo.DisplayName.ToString(), DeviceInfo.Url, false /* IsMediaBundle */);
 	}
 
-	if (bInIncludeMediaBundles)
+	if (bInIncludeMediaBundle)
 	{
 		const IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
 		TArray<FAssetData> MediaBundles;
@@ -316,7 +331,105 @@ static void AddDevice(TArray<FMediaCaptureDeviceInfo> InDeviceInfo, bool bInIncl
 	}
 }
 
+static void AddDeviceOfType(TArray<FMediaCaptureDeviceInfo> InDeviceInfo, EMetaHumanLocalLiveLinkSourceDeviceType InDeviceType, TFunction<void(const FString&, const FString&, bool)> InAddFunction)
+{
+	if (InDeviceType == EMetaHumanLocalLiveLinkSourceDeviceType::CaptureDevice)
+	{
+		for (const FMediaCaptureDeviceInfo& DeviceInfo : InDeviceInfo)
+		{
+			InAddFunction(DeviceInfo.DisplayName.ToString(), DeviceInfo.Url, false /* IsMediaBundle */);
+		}
+	}
+	else if (InDeviceType == EMetaHumanLocalLiveLinkSourceDeviceType::MediaBundle)
+	{
+		const IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
 
+		TArray<FAssetData> MediaBundles;
+		AssetRegistry.GetAssetsByClass(UMediaBundle::StaticClass()->GetClassPathName(), MediaBundles);
+
+		for (const FAssetData& MediaBundle : MediaBundles)
+		{
+			UObject* Bundle = MediaBundle.GetAsset();
+			if (Bundle)
+			{
+				InAddFunction(Bundle->GetName(), UE::MetaHuman::Pipeline::FMediaPlayerNode::BundleURL + Bundle->GetPathName(), true /* IsMediaBundle */);
+			}
+		}
+	}
+	else if (InDeviceType == EMetaHumanLocalLiveLinkSourceDeviceType::MediaSource)
+	{
+		const IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
+
+		TArray<FAssetData> MediaSources;
+		AssetRegistry.GetAssetsByClass(UMediaSource::StaticClass()->GetClassPathName(), MediaSources, true);
+		for (const FAssetData& MediaSource : MediaSources)
+		{
+			UObject* Source = MediaSource.GetAsset();
+			if (Source)
+			{
+				InAddFunction(Source->GetName(), UE::MetaHuman::Pipeline::FMediaPlayerNode::MediaSourceURL + Source->GetPathName(), true /* IsMediaBundle */);
+			}
+		}
+	}
+	else
+	{
+		IMediaProfileManager& MediaProfileManager = IMediaProfileManager::Get();
+		UMediaProfile* MediaProfile = MediaProfileManager.GetCurrentMediaProfile();
+		if (MediaProfile)
+		{
+			for (int32 Index = 0; Index < MediaProfile->NumMediaSources(); ++Index)
+			{
+				UMediaSource* Source = MediaProfile->GetMediaSource(Index);
+				if (Source)
+				{
+					FString MediaSourceLabel;
+#if WITH_EDITOR
+					MediaSourceLabel = MediaProfile->GetLabelForMediaSource(Index);
+#endif
+					FString Name = MediaSourceLabel.IsEmpty() ? Source->GetName() : MoveTemp(MediaSourceLabel);
+
+					InAddFunction(Name, UE::MetaHuman::Pipeline::FMediaPlayerNode::MediaProfileURL + Source->GetPathName(), true /* IsMediaBundle */);
+				}
+			}
+		}
+	}
+}
+
+namespace MetaHuman
+{
+
+template<typename T>
+	requires UE::CSameAs<T, FMetaHumanLiveLinkVideoDevice> || UE::CSameAs<T, FMetaHumanLiveLinkAudioDevice>
+class TComparator
+{
+public:
+
+	constexpr bool operator()(const T& InLeft, const T& InRight) const
+	{
+		return InLeft.Name < InRight.Name;
+	}
+};
+
+}
+
+void UMetaHumanLocalLiveLinkSourceBlueprint::GetVideoDevicesOfType(TArray<FMetaHumanLiveLinkVideoDevice>& OutVideoDevices, EMetaHumanLocalLiveLinkSourceDeviceType InDeviceType)
+{
+	TArray<FMediaCaptureDeviceInfo> VideoDeviceInfos;
+	MediaCaptureSupport::EnumerateVideoCaptureDevices(VideoDeviceInfos);
+
+	AddDeviceOfType(VideoDeviceInfos, InDeviceType, [&OutVideoDevices](const FString& InName, const FString& InUrl, bool bInIsMediaBundle)
+	{
+		FMetaHumanLiveLinkVideoDevice VideoDevice;
+
+		VideoDevice.Name = InName;
+		VideoDevice.Url = InUrl;
+		VideoDevice.IsMediaBundle = bInIsMediaBundle;
+
+		OutVideoDevices.Add(VideoDevice);
+	});
+
+	OutVideoDevices.Sort(MetaHuman::TComparator<FMetaHumanLiveLinkVideoDevice>());
+}
 
 void UMetaHumanLocalLiveLinkSourceBlueprint::GetVideoDevices(TArray<FMetaHumanLiveLinkVideoDevice>& OutVideoDevices, bool bInIncludeMediaBundles)
 {
@@ -333,6 +446,8 @@ void UMetaHumanLocalLiveLinkSourceBlueprint::GetVideoDevices(TArray<FMetaHumanLi
 
 		OutVideoDevices.Add(VideoDevice);
 	});
+
+	OutVideoDevices.Sort(MetaHuman::TComparator<FMetaHumanLiveLinkVideoDevice>());
 }
 
 void UMetaHumanLocalLiveLinkSourceBlueprint::GetVideoTracks(const FMetaHumanLiveLinkVideoDevice& InVideoDevice, TArray<FMetaHumanLiveLinkVideoTrack>& OutVideoTracks, bool& bOutTimedOut, float InTimeout)
@@ -371,7 +486,7 @@ void UMetaHumanLocalLiveLinkSourceBlueprint::CreateVideoSource(FLiveLinkSourceHa
 	bOutSucceeded = GUID.IsValid();
 }
 
-void UMetaHumanLocalLiveLinkSourceBlueprint::CreateVideoSubject(const FLiveLinkSourceHandle& InVideoSource, const FMetaHumanLiveLinkVideoFormat& InVideoFormat, const FString& InSubjectName, FLiveLinkSubjectKey& OutVideoSubject, bool& bOutSucceeded, float InStartTimeout, float InFormatWaitTime, float InSampleTimeout)
+void UMetaHumanLocalLiveLinkSourceBlueprint::CreateVideoSubject(const FLiveLinkSourceHandle& InVideoSource, const FMetaHumanLiveLinkVideoFormat& InVideoFormat, const FString& InSubjectName, FLiveLinkSubjectKey& OutVideoSubject, bool& bOutSucceeded, float InStartTimeout, float InFormatWaitTime, float InSampleTimeout, const FMonocularAnimationPipelineModels& InMonocularAnimationPipelineModels)
 {
 	if (!IModularFeatures::Get().IsModularFeatureAvailable(ILiveLinkClient::ModularFeatureName))
 	{
@@ -399,6 +514,7 @@ void UMetaHumanLocalLiveLinkSourceBlueprint::CreateVideoSubject(const FLiveLinkS
 			VideoSubjectSettings->MediaSourceCreateParams.StartTimeout = InStartTimeout;
 			VideoSubjectSettings->MediaSourceCreateParams.FormatWaitTime = InFormatWaitTime;
 			VideoSubjectSettings->MediaSourceCreateParams.SampleTimeout = InSampleTimeout;
+			VideoSubjectSettings->MonocularAnimationPipelineModels = InMonocularAnimationPipelineModels;
 
 			VideoSubjectSettings->Setup();
 
@@ -407,6 +523,25 @@ void UMetaHumanLocalLiveLinkSourceBlueprint::CreateVideoSubject(const FLiveLinkS
 	}
 
 	bOutSucceeded = OutVideoSubject.Source.IsValid();
+}
+
+void UMetaHumanLocalLiveLinkSourceBlueprint::GetAudioDevicesOfType(TArray<FMetaHumanLiveLinkAudioDevice>& OutAudioDevices, EMetaHumanLocalLiveLinkSourceDeviceType InDeviceType)
+{
+	TArray<FMediaCaptureDeviceInfo> AudioDeviceInfos;
+	MediaCaptureSupport::EnumerateAudioCaptureDevices(AudioDeviceInfos);
+
+	AddDeviceOfType(AudioDeviceInfos, InDeviceType, [&OutAudioDevices](const FString& InName, const FString& InUrl, bool bInIsMediaBundle)
+	{
+		FMetaHumanLiveLinkAudioDevice AudioDevice;
+
+		AudioDevice.Name = InName;
+		AudioDevice.Url = InUrl;
+		AudioDevice.IsMediaBundle = bInIsMediaBundle;
+
+		OutAudioDevices.Add(AudioDevice);
+	});
+
+	OutAudioDevices.Sort(MetaHuman::TComparator<FMetaHumanLiveLinkAudioDevice>());
 }
 
 void UMetaHumanLocalLiveLinkSourceBlueprint::GetAudioDevices(TArray<FMetaHumanLiveLinkAudioDevice>& OutAudioDevices, bool bInIncludeMediaBundles)
@@ -424,6 +559,8 @@ void UMetaHumanLocalLiveLinkSourceBlueprint::GetAudioDevices(TArray<FMetaHumanLi
 
 		OutAudioDevices.Add(AudioDevice);
 	});
+
+	OutAudioDevices.Sort(MetaHuman::TComparator<FMetaHumanLiveLinkAudioDevice>());
 }
 
 void UMetaHumanLocalLiveLinkSourceBlueprint::GetAudioTracks(const FMetaHumanLiveLinkAudioDevice& InAudioDevice, TArray<FMetaHumanLiveLinkAudioTrack>& OutAudioTracks, bool& bOutTimedOut, float InTimeout)

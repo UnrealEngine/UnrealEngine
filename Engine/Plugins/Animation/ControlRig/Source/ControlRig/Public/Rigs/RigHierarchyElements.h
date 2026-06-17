@@ -869,10 +869,12 @@ protected:
 	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category = RigElement, meta = (AllowPrivateAccess = "true"))
 	FRigElementKey Key;
 
-	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category = RigElement, meta = (AllowPrivateAccess = "true"))
+	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category = RigElement,
+		meta = (AllowPrivateAccess = "true", DeprecatedProperty, DeprecationMessage = "Index cannot be used directly. Storage indices are invalidated on hierarchy reconstruction. Use the Get Index node (URigHierarchy::GetIndex) with the element's Key instead."))
 	int32 Index = INDEX_NONE;
 
-	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category = RigElement, meta = (AllowPrivateAccess = "true"))
+	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category = RigElement,
+		meta = (AllowPrivateAccess = "true", DeprecatedProperty, DeprecationMessage = "SubIndex cannot be used directly. Storage indices are invalidated on hierarchy reconstruction. Use the Get Local Index node (URigHierarchy::GetLocalIndex) with the element's Key instead."))
 	int32 SubIndex = INDEX_NONE;
 
 	UPROPERTY(BlueprintReadOnly, Transient, Category = RigElement, meta = (AllowPrivateAccess = "true"))
@@ -881,7 +883,7 @@ protected:
 	UPROPERTY(BlueprintReadOnly, Transient, Category = RigElement, meta = (AllowPrivateAccess = "true"))
 	int32 SpawnIndex = INDEX_NONE;
 
-	UPROPERTY(BlueprintReadOnly, Transient, Category = RigElement, meta = (AllowPrivateAccess = "true"))
+	UPROPERTY(BlueprintReadOnly, Transient, Category = RigElement, meta = (AllowPrivateAccess = "true", DeprecatedProperty, DeprecationMessage = "bSelected cannot be accessed directly. Use URigHierarchy::IsSelected instead."))
 	bool bSelected = false;
 
 	// used for constructing / destructing the memory. typically == 1
@@ -1058,7 +1060,7 @@ struct FRigTransformElement : public FRigBaseElement
 		GetDirtyState() = InOther.GetDirtyState();
 		return *this;
 	}
-	virtual ~FRigTransformElement() override {}
+	virtual ~FRigTransformElement() override = default;
 
 	UE_API virtual void Save(FArchive& A, const FRigHierarchySerializationSettings& InSettings) override;
 	UE_API virtual void Load(FArchive& Ar, const FRigHierarchySerializationSettings& InSettings) override;
@@ -1138,7 +1140,7 @@ struct FRigSingleParentElement : public FRigTransformElement
 	static UE_API const EElementIndex ElementTypeIndex;
 
 	FRigSingleParentElement() = default;
-	virtual ~FRigSingleParentElement() override {}
+	virtual ~FRigSingleParentElement() override = default;
 
 	UE_API virtual void Save(FArchive& A, const FRigHierarchySerializationSettings& InSettings) override;
 	UE_API virtual void Load(FArchive& Ar, const FRigHierarchySerializationSettings& InSettings) override;
@@ -1282,7 +1284,7 @@ struct FRigMultiParentElement : public FRigTransformElement
 	static UE_API const EElementIndex ElementTypeIndex;
 
 	FRigMultiParentElement() = default;	
-	virtual ~FRigMultiParentElement() override {}
+	virtual ~FRigMultiParentElement() override = default;
 
 	UE_API virtual void Save(FArchive& A, const FRigHierarchySerializationSettings& InSettings) override;
 	UE_API virtual void Load(FArchive& Ar, const FRigHierarchySerializationSettings& InSettings) override;
@@ -1335,7 +1337,7 @@ public:
 		return *this;
 	}
 	
-	virtual ~FRigBoneElement() override {}
+	virtual ~FRigBoneElement() override = default;
 
 	UE_API virtual void Save(FArchive& A, const FRigHierarchySerializationSettings& InSettings) override;
 	UE_API virtual void Load(FArchive& Ar, const FRigHierarchySerializationSettings& InSettings) override;
@@ -1365,7 +1367,7 @@ public:
 		: FRigNullElement(nullptr)
 	{}
 
-	virtual ~FRigNullElement() override {}
+	virtual ~FRigNullElement() override = default;
 
 private:
 	explicit FRigNullElement(URigHierarchy* InOwner)
@@ -1731,7 +1733,8 @@ struct FRigControlElement final : public FRigMultiParentElement
 
 	static UE_API const EElementIndex ElementTypeIndex;
 
-	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Control)
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Control,
+		meta = (DeprecatedProperty, DeprecationMessage = "Settings cannot be accessed directly. Use the Get Control Settings node (URigHierarchy::GetControlSettings) instead."))
 	FRigControlSettings Settings;
 
 	// Current and Initial, both in Local and Global, for Pose, Offset and Shape
@@ -1768,7 +1771,7 @@ struct FRigControlElement final : public FRigMultiParentElement
 		return *this;
 	}
 
-	virtual ~FRigControlElement() override {}
+	virtual ~FRigControlElement() override = default;
 	
 	virtual const FName& GetDisplayName() const override
 	{
@@ -1846,7 +1849,7 @@ struct FRigCurveElement final : public FRigBaseElement
 		: FRigCurveElement(nullptr)
 	{}
 	
-	virtual ~FRigCurveElement() override {}
+	virtual ~FRigCurveElement() override = default;
 
 	virtual int32 GetNumCurves() const override { return 1; }
 
@@ -1906,7 +1909,7 @@ public:
         : FRigReferenceElement(nullptr)
 	{ }
 	
-	virtual ~FRigReferenceElement() override {}
+	virtual ~FRigReferenceElement() override = default;
 
 	UE_API virtual void Save(FArchive& A, const FRigHierarchySerializationSettings& InSettings) override;
 	UE_API virtual void Load(FArchive& Ar, const FRigHierarchySerializationSettings& InSettings) override;
@@ -2029,7 +2032,7 @@ struct FRigConnectorElement final : public FRigBaseElement
 		return *this;
 	}
 
-	virtual ~FRigConnectorElement() override {}
+	virtual ~FRigConnectorElement() override = default;
 	
 	UE_API virtual void Save(FArchive& A, const FRigHierarchySerializationSettings& InSettings) override;
 	UE_API virtual void Load(FArchive& Ar, const FRigHierarchySerializationSettings& InSettings) override;
@@ -2092,7 +2095,7 @@ struct FRigSocketElement final : public FRigSingleParentElement
 		: FRigSocketElement(nullptr)
 	{}
 			
-	virtual ~FRigSocketElement() override {}
+	virtual ~FRigSocketElement() override = default;
 	
 	UE_API virtual void Save(FArchive& A, const FRigHierarchySerializationSettings& InSettings) override;
 	UE_API virtual void Load(FArchive& Ar, const FRigHierarchySerializationSettings& InSettings) override;

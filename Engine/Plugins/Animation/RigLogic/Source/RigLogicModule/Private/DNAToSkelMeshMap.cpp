@@ -3,8 +3,8 @@
 #include "DNAToSkelMeshMap.h"
 
 #include "DNAAsset.h"
-#include "SkelMeshDNAReader.h"
-
+#include "DNA.h"
+#include "DNAAssetUserData.h"
 #include "Serialization/BufferArchive.h"
 #include "Serialization/MemoryReader.h"
 #include "Misc/Paths.h"
@@ -38,18 +38,36 @@ bool FDNAToSkelMeshMap::InitFromDNAAsset(USkeletalMesh* InSkelMesh)
 {
 #if WITH_EDITORONLY_DATA
 	// Fetch DNAAsset from SkelMesh and use its StreamReader
-	UAssetUserData* UserData = InSkelMesh->GetAssetUserDataOfClass(UDNAAsset::StaticClass());
-	if (UserData == nullptr)
+	// We either have DNAAssetUserData on SKM and then use it to get DNA asset or we use legacy asset user data as a fallback option in else
+	if(UDNAAssetUserData* DNAAssetUserData = InSkelMesh->GetAssetUserData<UDNAAssetUserData>())
 	{
-		FString PathName = GetPathNameSafe(InSkelMesh);
-		UE_LOG(LogDNAToSkelMeshMap, Warning, TEXT("Could not find DNAAsset user data for %s"), *PathName);
-		return false;
+		if (UDNA* DNA = DNAAssetUserData->DNAAsset)
+		{
+			InitBaseMesh(DNA->GetDNAReader().Get(), InSkelMesh);
+			return true;
+		}
+		else
+		{
+			FString PathName = GetPathNameSafe(InSkelMesh);
+			UE_LOGF(LogDNAToSkelMeshMap, Warning, "No DNA asset is referenced on DNAAssetUserData for %ls", *PathName);
+			return false;
+		}
 	}
-	UDNAAsset* DNAAsset = Cast<UDNAAsset>(UserData);
-	FSkelMeshDNAReader SkelMeshDNAReader{ DNAAsset };
-	InitBaseMesh(&SkelMeshDNAReader, InSkelMesh);
+	else
+	{
+		if(UDNAAsset* DNAAsset = InSkelMesh->GetAssetUserData<UDNAAsset>())
+		{
+			InitBaseMesh(DNAAsset->GetDNAReader().Get(), InSkelMesh);
+			return true;
+		}
+		else
+		{
+			FString PathName = GetPathNameSafe(InSkelMesh);
+			UE_LOGF(LogDNAToSkelMeshMap, Warning, "Could not find DNAAsset user data for %ls", *PathName);
+			return false;
+		}
+	}
 
-	return true;
 #else
 	return false;
 #endif //WITH_EDITORONLY_DATA
@@ -130,7 +148,7 @@ void FDNAToSkelMeshMap::InitVertexMap(IDNAReader* InDNAReader)
 			if (!bFound)
 			{
 #ifdef DEBUG
-				UE_LOG(LogDNAToSkelMeshMap, Warning, TEXT("Not sorted fbx vertex found %d"), FbxVertexIndex);
+				UE_LOGF(LogDNAToSkelMeshMap, Warning, "Not sorted fbx vertex found %d", FbxVertexIndex);
 #endif
 				ImportVtxToDNAMeshIndex[LODIndex][LODMeshVtxIndex] = INDEX_NONE;
 				ImportVtxToDNAVtxIndex[LODIndex][LODMeshVtxIndex] = INDEX_NONE;
@@ -190,7 +208,7 @@ void FDNAToSkelMeshMap::InitVertexMap(IDNAReader* InDNAReader)
 	double TimeToMap = FPlatformTime::Seconds();
 	TimeToMap -= StartTime;
 
-	UE_LOG(LogDNAToSkelMeshMap, Log, TEXT("	InitVertexMap:	%.6f"), TimeToMap * 1000.0f);
+	UE_LOGF(LogDNAToSkelMeshMap, Log, "	InitVertexMap:	%.6f", TimeToMap * 1000.0f);
 }
 
 /** Makes a map of all Joints from DNA to Bones in Reference Skeleton.
@@ -221,7 +239,7 @@ void FDNAToSkelMeshMap::MapJoints(IDNAReader* InDNAReader)
 	double TimeToMap = FPlatformTime::Seconds();
 	TimeToMap -= StartTime;
 
-	UE_LOG(LogDNAToSkelMeshMap, Log, TEXT("	Map joints:	%.6f"), TimeToMap * 1000.0f);
+	UE_LOGF(LogDNAToSkelMeshMap, Log, "	Map joints:	%.6f", TimeToMap * 1000.0f);
 }
 
 void FDNAToSkelMeshMap::MapMorphTargets(IDNAReader* InDNAReader)
@@ -258,7 +276,7 @@ void FDNAToSkelMeshMap::MapMorphTargets(IDNAReader* InDNAReader)
 			else
 			{
 #ifdef DEBUG
-				UE_LOG(LogDNAToSkelMeshMap, Error, TEXT("Could not find morph target %s (probably below threshold) Channel %d, Target %d"), *MorphTargetStr, ChannelIndex, TargetIndex);
+				UE_LOGF(LogDNAToSkelMeshMap, Error, "Could not find morph target %ls (probably below threshold) Channel %d, Target %d", *MorphTargetStr, ChannelIndex, TargetIndex);
 #endif
 			}
 		}
@@ -267,6 +285,6 @@ void FDNAToSkelMeshMap::MapMorphTargets(IDNAReader* InDNAReader)
 	double TimeToMap = FPlatformTime::Seconds();
 	TimeToMap -= StartTime;
 
-	//UE_LOG(LogDNAToSkelMeshMap, Log, TEXT("	MapMorphTargets:	%.6f"), TimeToMap * 1000.0f);
+	//UE_LOGF(LogDNAToSkelMeshMap, Log, "	MapMorphTargets:	%.6f", TimeToMap * 1000.0f);
 }
 #endif // WITH_EDITORONLY_DATA

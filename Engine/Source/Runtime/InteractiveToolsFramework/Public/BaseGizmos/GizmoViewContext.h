@@ -26,16 +26,23 @@ public:
 	class FMatrices
 	{
 	public:
+		void ResetFromViewMatrices(const FViewMatrices& InViewMatrices)
+		{
+			ProjectionMatrix = InViewMatrices.GetViewToClip();
+			InvProjectionMatrix = InViewMatrices.GetClipToView();
+			ViewMatrix = InViewMatrices.GetWorldToView();
+			InvViewMatrix = InViewMatrices.GetViewToWorld();
+			ViewProjectionMatrix = InViewMatrices.GetWorldToClip();
+			InvViewProjectionMatrix = InViewMatrices.GetClipToWorld();
+		}
+
 		void ResetFromSceneView(const FSceneView& SceneView)
 		{
-			ProjectionMatrix = SceneView.ViewMatrices.GetProjectionMatrix();
-			ViewMatrix = SceneView.ViewMatrices.GetViewMatrix();
-			InvViewMatrix = SceneView.ViewMatrices.GetInvViewMatrix();
-			ViewProjectionMatrix = SceneView.ViewMatrices.GetViewProjectionMatrix();
-			InvViewProjectionMatrix = SceneView.ViewMatrices.GetInvViewProjectionMatrix();
+			ResetFromViewMatrices(SceneView.ViewMatrices);
 		}
 
 		const FMatrix& GetProjectionMatrix() const { return ProjectionMatrix; }
+		const FMatrix& GetInvProjectionMatrix() const { return InvProjectionMatrix; }
 		const FMatrix& GetViewMatrix() const { return ViewMatrix; }
 		const FMatrix& GetInvViewMatrix() const { return InvViewMatrix; }
 		const FMatrix& GetViewProjectionMatrix() const { return ViewProjectionMatrix; }
@@ -43,19 +50,25 @@ public:
 
 	protected:
 		FMatrix ProjectionMatrix = FMatrix::Identity;
+		FMatrix InvProjectionMatrix = FMatrix::Identity;
 		FMatrix ViewMatrix = FMatrix::Identity;
 		FMatrix InvViewMatrix = FMatrix::Identity;
 		FMatrix ViewProjectionMatrix = FMatrix::Identity;
 		FMatrix InvViewProjectionMatrix = FMatrix::Identity;
 	};
 
+	void Reset(const FIntRect& InUnscaledViewRect, const FViewMatrices& InViewMatrices, const bool bInIsPerspectiveProjection, const FVector& InViewLocation)
+	{
+		UnscaledViewRect = InUnscaledViewRect;
+		ViewMatrices.ResetFromViewMatrices(InViewMatrices);
+		bIsPerspectiveProjection = bInIsPerspectiveProjection;
+		ViewLocation = InViewLocation;
+	}
+
 	// Use this to reinitialize the object each frame for the hovered viewport.
 	void ResetFromSceneView(const FSceneView& SceneView)
 	{
-		UnscaledViewRect = SceneView.UnscaledViewRect;
-		ViewMatrices.ResetFromSceneView(SceneView);
-		bIsPerspectiveProjection = SceneView.IsPerspectiveProjection();
-		ViewLocation = SceneView.ViewLocation;
+		Reset(SceneView.UnscaledViewRect, SceneView.ViewMatrices, SceneView.IsPerspectiveProjection(), SceneView.ViewLocation);
 	}
 
 	// ISceneViewInterface
@@ -106,6 +119,67 @@ public:
 		{
 			return false;
 		}
+	}
+	
+	FRay ScreenToRay(const FVector4& ScreenPosition) const
+	{
+		// Derived from FViewportCursorLocation::FViewportCursorLocation()
+		
+		const FMatrix& InvViewMatrix = ViewMatrices.GetInvViewMatrix();
+		const FMatrix& InvProjectionMatrix = ViewMatrices.GetInvProjectionMatrix();
+	
+		if (IsPerspectiveProjection())
+		{
+			return FRay(
+				GetViewLocation(),
+				InvViewMatrix.TransformVector(FVector(InvProjectionMatrix.TransformFVector4(FVector4(
+					ScreenPosition.X * GNearClippingPlane,
+					ScreenPosition.Y * GNearClippingPlane,
+					0.0f,
+					GNearClippingPlane
+				)))).GetSafeNormal(),
+				true
+			);
+		}
+		else
+		{
+			FVector Direction = InvViewMatrix.TransformVector(FVector4(0, 0, 1)).GetSafeNormal(); 
+			return FRay(
+				InvViewMatrix.TransformFVector4(InvProjectionMatrix.TransformFVector4(FVector4(
+					ScreenPosition.X,
+					ScreenPosition.Y,
+					0.5,
+					1.0
+				))) - UE_FLOAT_HUGE_DISTANCE * Direction, // Incorporate adjustment from UEditorInteractiveToolsContext::GetRayFromMousePos()
+				Direction,
+				true
+			);
+		} 
+	}
+	
+	FVector4 PixelToScreen(const FVector2D& PixelLocation, bool bClamped=true) const
+	{
+		double X = PixelLocation.X - UnscaledViewRect.Min.X;
+		double Y = PixelLocation.Y - UnscaledViewRect.Min.Y; 
+
+		if (bClamped)
+		{
+			X = FMath::Clamp(X, 0.0, UnscaledViewRect.Width());
+			Y = FMath::Clamp(Y, 0.0, UnscaledViewRect.Height());
+		}
+	
+		return FVector4(
+			-1.0 + X / UnscaledViewRect.Width() * 2.0,
+			1.0 + Y / UnscaledViewRect.Height() * -2.0,
+			0.0,
+			1.0
+		);
+	}
+	
+	FRay PixelToScreenRay(const FVector2D& PixelLocation, bool bClamped=true) const
+	{
+		FVector4 ScreenPosition = PixelToScreen(PixelLocation, bClamped);
+		return ScreenToRay(ScreenPosition);
 	}
 
 	FMatrices ViewMatrices;

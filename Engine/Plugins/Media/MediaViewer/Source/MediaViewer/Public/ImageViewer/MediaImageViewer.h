@@ -69,6 +69,20 @@ struct FMediaImageViewerPanelSettings
 	TSoftObjectPtr<UTexture> BackgroundTexture;
 };
 
+UENUM(meta = (Bitflags, UseEnumValuesAsMaskValuesInEditor = "true"))
+enum class EMediaImageMirrorPlane : uint8
+{
+	None       = 0      UMETA(Hidden),
+	Horizontal = 1 << 0,
+	Vertical   = 1 << 1,
+	Depth      = 1 << 2 UMETA(ToolTip = "3D Only"), // Front to back flipping
+
+	MAX        = Depth UMETA(Hidden),
+	TwoDim     = Horizontal | Vertical UMETA(Hidden),
+	ThreeDim   = TwoDim | Depth UMETA(Hidden)
+};
+ENUM_CLASS_FLAGS(EMediaImageMirrorPlane)
+
 USTRUCT()
 struct FMediaImagePaintSettings
 {
@@ -93,6 +107,42 @@ struct FMediaImagePaintSettings
 	 */
 	UPROPERTY(EditAnywhere, Config, Category = "Media")
 	float Scale = 1.f;
+
+	/**
+	 * Image mirroring along the center axes
+	 */
+	UPROPERTY(EditAnywhere, Config, Category = "Media", meta = (Bitmask, BitmaskEnum = "/Script/MediaViewer.EMediaImageMirrorPlane"))
+	uint8 MirrorPlanes = 0;
+
+	/**
+	 * When true, bilinear filtering is automatically disabled (nearest-neighbor sampling)
+	 * once the zoom level reaches AutoFilteringThreshold. This allows individual pixels to be
+	 * seen clearly when zoomed in far enough.
+	 */
+	UPROPERTY(EditAnywhere, Config, Category = "Media")
+	bool bAutoFilteringEnabled = true;
+
+	/**
+	 * The zoom scale at which filtering is automatically disabled when bAutoFilteringEnabled is true.
+	 * A value of 2.0 means filtering is disabled at 200% zoom and above.
+	 */
+	UPROPERTY(EditAnywhere, Config, Category = "Media",
+		meta = (EditCondition = "bAutoFilteringEnabled", UIMin = 1.0, ClampMin = 1.0, UIMax = 8.0, ClampMax = 8.0, Units = "x"))
+	float AutoFilteringThreshold = 4.0f;
+
+	/**
+	 * When true, a pixel grid overlay is drawn when zoomed in with nearest-neighbor filtering active,
+	 * making individual pixel boundaries clearly visible.
+	 */
+	UPROPERTY(EditAnywhere, Config, Category = "Media")
+	bool bPixelGridEnabled = true;
+
+	/**
+	 * Minimum screen-pixel size a source pixel must reach before the grid is drawn.
+	 */
+	UPROPERTY(EditAnywhere, Config, Category = "Media",
+		meta = (EditCondition = "bPixelGridEnabled", UIMin = 8.0, ClampMin = 1.0, UIMax = 128.0, ClampMax = 128.0))
+	float PixelGridThreshold = 9.f;
 
 	/** Whether to enable the MipOverride */
 	UPROPERTY(EditAnywhere, Config, Category = "Media", meta = (InlineEditConditionToggle))
@@ -325,6 +375,15 @@ public:
 	 */
 	virtual TSharedPtr<FStructOnScope> GetCustomSettingsOnScope() const { return nullptr; }
 
+	/** Returns true if the image is mirrored on the given axis. */
+	bool IsMirrored(EMediaImageMirrorPlane InPlane) const;
+
+	/** Use to set mirror flag, don't set directly! */
+	void SetMirrored(EMediaImageMirrorPlane InPlane, bool bInSet);
+
+	/** Triggered when a shape is mirrored. */
+	virtual void OnMirrored() {};
+
 	/** Returns the center of the viewer, not necessarily the center of the splitter it's contained within. */
 	MEDIAVIEWER_API FVector2D GetViewerCenter(const FVector2D& InViewerSize) const;
 
@@ -363,7 +422,15 @@ protected:
 	TStrongObjectPtr<UMaterialInstanceDynamic> MipAdjustedMaterial;
 	TStrongObjectPtr<UTextureRenderTarget2D> MipAdjustedRenderTarget;
 	TSharedPtr<FSlateBrush> MipAdjustedBrush;
+	bool bInvalidatedMipTexture = true;
 
+	/**
+	 * Refreshes MipAdjustedRenderTarget / MipAdjustedBrush for the current mip level.
+	 * Returns true if the brush is drawable this frame. False is "skip this frame" - it covers
+	 * transient cases like the mip material's shaders still compiling, where bInvalidatedMipTexture
+	 * stays true so the next paint retries. Callers should fall back to plain Brush, not treat
+	 * false as fatal.
+	 */
 	bool UpdateMipBrush();
 
 	FSlateClippingZone CreateSlateClippingZone(const FSlateRect& InCullingRect, float InDPIScale, const FVector2D& InViewerPosition, 
@@ -372,6 +439,9 @@ protected:
 	MEDIAVIEWER_API virtual void PaintPanel(FMediaImageSlatePaintParams& InPaintParams, const FMediaImageSlatePaintGeometry& InPaintGeometry);
 
 	MEDIAVIEWER_API virtual void PaintImage(FMediaImageSlatePaintParams& InPaintParams, const FMediaImageSlatePaintGeometry& InPaintGeometry);
+
+	/** Draws a pixel boundary grid over the image when nearest-neighbor filtering is active. */
+	MEDIAVIEWER_API virtual void PaintPixelGrid(FMediaImageSlatePaintParams& InPaintParams, const FMediaImageSlatePaintGeometry& InPaintGeometry);
 
 	MEDIAVIEWER_API virtual void PaintPanel(const FMediaImageCanvasPaintParams& InPaintParams, const FMediaImageCanvasPaintGeometry& InPaintGeometry);
 

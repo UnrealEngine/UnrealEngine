@@ -43,8 +43,8 @@ public:
 	// Sets up the blueprint class deriving from the function director that we'll use.
 	// Do this here as it uses editor-only code
 	UBlueprint* GetOrCreateDirectorBlueprint(ULevelVariantSets* InLevelVariantSets);
-	UK2Node_FunctionEntry* CreateDirectorFunction(ULevelVariantSets* InLevelVariantSets, FName InFunctionName, UClass* PinClassType);
-	UK2Node_FunctionEntry* CreateDirectorFunctionFromFunction(UFunction* QuickBindFunction, UClass* PinClassType);
+	UK2Node_FunctionEntry* CreateDirectorFunction(ULevelVariantSets* InLevelVariantSets, FName InFunctionName, UClass* PinClassType, bool bCreateWithArguments);
+	UK2Node_FunctionEntry* CreateDirectorFunctionFromFunction(UFunction* QuickBindFunction, UClass* PinClassType, bool bCreateWithArguments);
 	void CreateFunctionCaller(const TArray<UVariantObjectBinding*>& Bindings);
 
 	// Adds existing items to existing containers

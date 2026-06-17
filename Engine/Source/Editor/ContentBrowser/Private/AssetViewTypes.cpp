@@ -5,6 +5,7 @@
 #include "AssetRegistry/AssetData.h"
 #include "Containers/UnrealString.h"
 #include "Containers/VersePath.h"
+#include "ContentBrowserDataSource.h"
 #include "ContentBrowserDelegates.h"
 #include "ContentBrowserItemData.h"
 #include "HAL/Platform.h"
@@ -152,6 +153,21 @@ void FAssetViewItem::CacheVersePathTextForTextFiltering()
 	}
 }
 
+FText FAssetViewItem::GetAssetClassText() const
+{
+	if (IsFolder())
+	{
+		return LOCTEXT("FolderName", "Folder");
+	}
+
+	FContentBrowserItemDataAttributeValue DisplayNameAttributeValue = Item.GetItemAttribute(ContentBrowserItemAttributes::ItemTypeDisplayName);
+	if (!DisplayNameAttributeValue.IsValid())
+	{
+		DisplayNameAttributeValue = Item.GetItemAttribute(ContentBrowserItemAttributes::ItemTypeName);
+	}
+	return DisplayNameAttributeValue.IsValid() ? DisplayNameAttributeValue.GetValue<FText>() : FText();
+}
+
 const FText& FAssetViewItem::GetAssetPathText() const
 {
 	checkf(IsInGameThread(), TEXT("Verse paths can only be computed on the main thread."));
@@ -291,23 +307,7 @@ FText FAssetViewItem::GetItemAssetAccessSpecifierText() const
 	EAssetAccessSpecifier AssetAccessSpecifier;
 	if (GetItemAssetAccessSpecifier(AssetAccessSpecifier))
 	{
-		switch (AssetAccessSpecifier)
-		{
-			case EAssetAccessSpecifier::Public:
-			{
-				return LOCTEXT("PublicAssetState", "Public");
-			}
-
-			case EAssetAccessSpecifier::EpicInternal:
-			{
-				return LOCTEXT("PrivateAssetState", "Epic Internal");
-			}
-
-			case EAssetAccessSpecifier::Private:
-			{
-				return LOCTEXT("EpicInternalAssetState", "Private");
-			}
-		}
+		return AssetAccessSpecifierAsText(AssetAccessSpecifier);
 	}
 
 	// This would only happen if there's something wrong with the underlying FContentBrowserItem.
@@ -346,7 +346,7 @@ FName FAssetViewItem::GetItemAssetAccessSpecifierIconStyleName(const TCHAR* InSi
 
 			default:
 			{
-				ensureMsgf(0, TEXT("Unrecognized EAssetAccessSpecifier value '%d' found for asset: '%s'"), AssetAccessSpecifier, *GetItem().GetItemName().ToString());
+				ensureMsgf(0, TEXT("Unrecognized EAssetAccessSpecifier value '%d' found for asset: '%s'"), EnumToUnderlyingType(AssetAccessSpecifier), *GetItem().GetItemName().ToString());
 				break;
 			}
 		}

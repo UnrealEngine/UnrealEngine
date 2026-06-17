@@ -85,7 +85,7 @@ void UThrobber::SetNumberOfPieces(int32 InNumberOfPieces)
 	int32 NewNumberOfPieces = FMath::Clamp(InNumberOfPieces, 1, 25);
 	if (NewNumberOfPieces != InNumberOfPieces)
 	{
-		UE_LOG(LogSlate, Warning, TEXT("The number of Pieces was clamped between 1 and 25"));
+		UE_LOGF(LogSlate, Warning, "The number of Pieces was clamped between 1 and 25");
 	}
 
 	NumberOfPieces = NewNumberOfPieces;

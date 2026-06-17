@@ -9,12 +9,14 @@
 #include "HAL/PlatformProcess.h"
 #include "HAL/Runnable.h"
 #include "HAL/RunnableThread.h"
-
+#include "Logging/LogCategory.h"
 #include "Sockets.h"
 
 #if PLATFORM_LINUX
 #include <sys/socket.h>
 #endif
+
+DEFINE_LOG_CATEGORY(LogTraceData);
 
 namespace UE {
 namespace Trace {
@@ -33,9 +35,9 @@ FFileDataStream::~FFileDataStream()
 {
 }
 
-bool FFileDataStream::Open(const TCHAR* Path)
+bool FFileDataStream::Open(const TCHAR* Path, bool bAllowWrite)
 {
-	Handle.Reset(FPlatformFileManager::Get().GetPlatformFile().OpenRead(Path));
+	Handle.Reset(FPlatformFileManager::Get().GetPlatformFile().OpenRead(Path, bAllowWrite));
 	if (Handle == nullptr)
 	{
 		return false;
@@ -223,7 +225,7 @@ uint16 FDirectSocketStream::StartListening(uint16 Port)
 	// We cannot block on this thread or on the analysis thread (supports cancellation), create
 	// a short-lived thread for the blocking accept call.
 	ListeningThread = TUniquePtr<FRunnableThread>(FRunnableThread::Create(this, TEXT("FDirectSocketStreamListener")));
-	UE_LOG(LogCore, Log, TEXT("Started listening thread for direct trace connection on port %u"), Port);
+	UE_LOGF(LogTraceData, Log, "Started listening thread for direct trace connection on port %u", Port);
 
 	return Port;
 }
@@ -244,7 +246,7 @@ bool FDirectSocketStream::CreateSocket(uint16 Port)
 #endif
 	if (ErrorCode)
 	{
-		UE_LOG(LogCore, Error, TEXT("Failed to open acceptor: '%s'"), ANSI_TO_TCHAR(ErrorCode.message().c_str()));
+		UE_LOGF(LogTraceData, Error, "Failed to open acceptor: '%ls'", ANSI_TO_TCHAR(ErrorCode.message().c_str()));
 		return false;
 	}
 
@@ -258,14 +260,14 @@ bool FDirectSocketStream::CreateSocket(uint16 Port)
 	Acceptor.bind(Endpoint, ErrorCode);
 	if (ErrorCode)
 	{
-		UE_LOG(LogCore, Error, TEXT("Failed to bind socket on port %u: '%s'"), Port, ANSI_TO_TCHAR(ErrorCode.message().c_str()));
+		UE_LOGF(LogTraceData, Error, "Failed to bind socket on port %u: '%ls'", Port, ANSI_TO_TCHAR(ErrorCode.message().c_str()));
 		return false;
 	}
 
 	Acceptor.listen(MaxQueuedConnections, ErrorCode);
 	if (ErrorCode)
 	{
-		UE_LOG(LogCore, Error, TEXT("Failed to listen on port %u: '%s'"), Port, ANSI_TO_TCHAR(ErrorCode.message().c_str()));
+		UE_LOGF(LogTraceData, Error, "Failed to listen on port %u: '%ls'", Port, ANSI_TO_TCHAR(ErrorCode.message().c_str()));
 		return false;
 	}
 
@@ -291,7 +293,7 @@ void FDirectSocketStream::Accept()
 		{
 			return;
 		}
-		UE_LOG(LogCore, Error, TEXT("Failed accept sockets connection, error: %u."), ErrorCode.value());
+		UE_LOGF(LogTraceData, Error, "Failed accept sockets connection, error: %u.", ErrorCode.value());
 		return;
 	}
 
@@ -303,7 +305,7 @@ void FDirectSocketStream::Accept()
 		const auto Address = Socket.remote_endpoint().address();
 		TStringBuilder<16> RemoteAddress;
 		RemoteAddress << ANSI_TO_TCHAR(Address.to_string().c_str());
-		UE_LOG(LogCore, Log, TEXT("Accepted direct trace connection from %s"), RemoteAddress.ToString());
+		UE_LOGF(LogTraceData, Log, "Accepted direct trace connection from %ls", RemoteAddress.ToString());
 	}
 
 	AsioContext->Acceptor.close();
@@ -325,7 +327,7 @@ bool FDirectSocketStream::BindToExistingConnection(FSocket&& ExistingConnectedSo
 
 	if (ErrorCode)
 	{
-		UE_LOG(LogCore, Error, TEXT("%hs: Failed to bind ASIO socket from FSocket connection, error: %u."), __func__, ErrorCode.value());
+		UE_LOGF(LogTraceData, Error, "%s: Failed to bind ASIO socket from FSocket connection, error: %u.", __func__, ErrorCode.value());
 		return false;
 	}
 

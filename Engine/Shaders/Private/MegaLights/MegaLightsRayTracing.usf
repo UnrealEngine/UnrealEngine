@@ -5,17 +5,21 @@
 #include "../BlueNoise.ush"
 #include "../DistanceField/GlobalDistanceFieldShared.ush"
 #include "../DistanceField/GlobalDistanceFieldUtils.ush"
- #define HZB_TRACE_INCLUDE_FULL_RES_DEPTH 1
- #define HZB_TRACE_USE_BILINEAR_SAMPLED_DEPTH 1
+#if SCREEN_TRACE_QUALITY == 1
+	#define HZB_TRACE_INCLUDE_FULL_RES_DEPTH 1
+	#define HZB_TRACE_USE_BILINEAR_SAMPLED_DEPTH 1
+#else
+	#define HZB_TRACE_INCLUDE_FULL_RES_DEPTH 0
+	#define HZB_TRACE_USE_BILINEAR_SAMPLED_DEPTH 0
+#endif
 #include "../Lumen/LumenScreenTracing.ush"
 #include "../SceneTexturesCommon.ush"
 #include "MegaLights.ush"
 #include "MegaLightsRayTracing.ush"
+#include "MegaLightsTileClassification.ush"
+#include "../StochasticLighting/StochasticLightingRayTracing.ush"
 #if HAIR_VOXEL_TRACES
 	#include "../HairStrands/HairStrandsRaytracing.ush"
-#endif
-#if NANITE_COMPOSITE
-#include "../Nanite/NaniteDataDecode.ush"
 #endif
 
 Buffer<uint> CompactedTraceTexelAllocator;
@@ -47,13 +51,17 @@ void InitCompactedTraceTexelIndirectArgsCS(uint3 DispatchThreadId : SV_DispatchT
 
 uint2 SampleViewMin;
 uint2 SampleViewSize;
-uint DebugMode;
+uint DebugVisualizeTraces;
 float MaxHierarchicalScreenTraceIterations;
 float MaxTraceDistance;
+float HairNonShadowedLightMaxTraceDistance;
 float RelativeDepthThickness;
 float RelativeDepthThicknessNoFallback;
+float RelativeDepthThicknessForFirstPerson;
 uint MinimumTracingThreadOccupancy;
+uint UseRayTracingRepresentationBit;
 
+Texture2D<uint> MegaLightsTileBitmask;
 Texture2D<uint> LightSamples;
 Texture2D<uint> LightSampleRays;
 
@@ -64,20 +72,20 @@ RWBuffer<uint> RWCompactedTraceTexelAllocator;
 #ifdef CompactLightSampleTracesCS
 
 uint CompactForScreenSpaceTraces;
+uint UseFirstPersonScreenTraces;
 uint UseHairScreenTraces;
 
 groupshared uint SharedGlobalTraceTexelStartOffset;
 
-#if WAVE_OPS
+#if WAVE_OP_WAVE_SIZE > 0
 	groupshared uint SharedGroupSum;
 #else
-	//@todo - ordered compaction for non-wave ops path
 	groupshared uint SharedTraceTexelAllocator;
 	groupshared uint SharedTraceTexels[THREADGROUP_SIZE * THREADGROUP_SIZE];
 #endif
 
-#if COMPILER_SUPPORTS_WAVE_SIZE && WAVE_OPS
-	WAVESIZE(32)
+#if COMPILER_SUPPORTS_WAVE_SIZE && WAVE_OP_WAVE_SIZE > 0
+	WAVESIZE(WAVE_OP_WAVE_SIZE)
 #endif
 [numthreads(THREADGROUP_SIZE, THREADGROUP_SIZE, 1)]
 void CompactLightSampleTracesCS(
@@ -88,7 +96,7 @@ void CompactLightSampleTracesCS(
 	const uint LinearThreadIndex = GroupThreadId.y * THREADGROUP_SIZE + GroupThreadId.x;
 
 	if (LinearThreadIndex == 0)
-#if WAVE_OPS
+#if WAVE_OP_WAVE_SIZE > 0
 	{
 		SharedGroupSum = 0;
 	}
@@ -100,44 +108,62 @@ void CompactLightSampleTracesCS(
 	GroupMemoryBarrierWithGroupSync();
 #endif
 
-	uint2 SampleCoord = DispatchThreadId.xy + SampleViewMin;
+	const uint2 ThreadOffset = ZOrder2D(LinearThreadIndex, log2(THREADGROUP_SIZE));
+	const uint2 SampleCoord = SampleViewMin + GroupId.xy * THREADGROUP_SIZE + ThreadOffset;
+
 	bool bTraceValid = false;
 	uint TraceTexelForThisThread = 0;
 
 	if (all(SampleCoord < SampleViewMin + SampleViewSize))
 	{
-		// #ml_todo: try to preserve z-order here for improved tracing coherency
-		FLightSampleRay LightSampleRay = UnpackLightSampleRay(LightSampleRays[SampleCoord]);
-
-		bool bAcceptTrace = !LightSampleRay.bCompleted;
-		if (CompactForScreenSpaceTraces != 0)
+#if FAST_CLEAR
+		const uint2 TileCoord = (SampleCoordToDownsampledScreenCoord(SampleCoord) * GetDownsampleFactor()) / TILE_SIZE;
+		if (!IsFastClearTile(MegaLightsTileBitmask[TileCoord]))
+#endif
 		{
-			if (UseHairScreenTraces == 0 && LightSampleRay.bHair)
-			{
-				bAcceptTrace = false;
-			}
-		}
+			FLightSampleRay LightSampleRay = UnpackLightSampleRay(LightSampleRays[SampleCoord]);
 
-		if (bAcceptTrace)
-		{
-			#if WAVE_OPS
+			bool bAcceptTrace = !LightSampleRay.bCompleted;
+			if (CompactForScreenSpaceTraces != 0)
 			{
-				bTraceValid = true;
-				TraceTexelForThisThread = PackTraceTexel(SampleCoord);
+				if (UseFirstPersonScreenTraces == 0 && LightSampleRay.bIsFirstPerson)
+				{
+					bAcceptTrace = false;
+				}
+
+				if (UseHairScreenTraces == 0 && LightSampleRay.IsHair())
+				{
+					bAcceptTrace = false;
+				}
+
+				// Don't trace screen space ray if we want to find how much light enters from the other side of the surface
+				if (LightSampleRay.IsTwoSided() || LightSampleRay.IsTransmission())
+				{
+					bAcceptTrace = false;
+				}
 			}
-			#else
+
+			if (bAcceptTrace)
 			{
-				uint SharedTexelOffset;
-				InterlockedAdd(SharedTraceTexelAllocator, 1, SharedTexelOffset);
-				SharedTraceTexels[SharedTexelOffset] = PackTraceTexel(SampleCoord);
+				#if WAVE_OP_WAVE_SIZE > 0
+				{
+					bTraceValid = true;
+					TraceTexelForThisThread = PackTraceTexel(SampleCoord);
+				}
+				#else
+				{
+					uint SharedTexelOffset;
+					InterlockedAdd(SharedTraceTexelAllocator, 1, SharedTexelOffset);
+					SharedTraceTexels[SharedTexelOffset] = PackTraceTexel(SampleCoord);
+				}
+				#endif
 			}
-			#endif
 		}
 	}
 
 	GroupMemoryBarrierWithGroupSync();
 
-	#if WAVE_OPS
+	#if WAVE_OP_WAVE_SIZE > 0
 	{
 		const uint LastLaneIndex = WaveGetLaneCount() - 1;
 		const uint LaneIndex = WaveGetLaneIndex();
@@ -146,6 +172,7 @@ void CompactLightSampleTracesCS(
 
 		if (LaneIndex == LastLaneIndex)
 		{
+			// This scrambles output order of per wave lists, but it doesn't seem to make things slower in practice
 			const uint ThisWaveSum = OffsetInWave + (bTraceValid ? 1 : 0);
 			InterlockedAdd(SharedGroupSum, ThisWaveSum, OffsetInGroup);
 		}
@@ -194,32 +221,17 @@ Texture2D<UNORM float3> DownsampledSceneWorldNormal;
 
 #ifdef ScreenSpaceRayTraceLightSamplesCS
 
+float RayTracingNormalBias;
 float HairScreenTraceBias;
 
-#ifndef STENCIL_RAY_TRACING_REPRESENTATION_BIT_ID
-#error "STENCIL_RAY_TRACING_REPRESENTATION_BIT_ID must be defined"
-#endif
-
-#if NANITE_COMPOSITE
-Texture2D<uint> NaniteShadingMask;
-#endif // NANITE_COMPOSITE
-
-bool HasRaytracingRepresentation(uint2 PixelCoord)
+bool CastShadow(uint SceneLightingChannelsMask)
 {
-#if NANITE_COMPOSITE
-	FShadingMask UnpackedMask = UnpackShadingMask(NaniteShadingMask.Load(uint3(PixelCoord, 0)));
-	BRANCH
-	if (UnpackedMask.bIsNanitePixel)
-	{
-		return UnpackedMask.bHasRayTracingRepresentation;
-	}
-	else
-#endif // NANITE_COMPOSITE
-	{
-		const uint Stencil = SceneStencilTexture.Load(uint3(PixelCoord, 0)) STENCIL_COMPONENT_SWIZZLE;
+	return (SceneLightingChannelsMask & (1 << LIGHTING_CHANNELS_TEXTURE_CAST_SHADOWS_BIT)) != 0;
+}
 
-		return ((Stencil >> STENCIL_RAY_TRACING_REPRESENTATION_BIT_ID) & 0x1) != 0;
-	}
+bool HasRaytracingRepresentation(uint SceneLightingChannelsMask)
+{
+	return (SceneLightingChannelsMask & (1 << LIGHTING_CHANNELS_TEXTURE_RAY_TRACING_REPRESENTATION_BIT)) != 0;
 }
 
 [numthreads(THREADGROUP_SIZE, 1, 1)]
@@ -235,7 +247,7 @@ void ScreenSpaceRayTraceLightSamplesCS(
 		uint2 ScreenCoord = SampleCoordToScreenCoord(SampleCoord);
 		uint2 DownsampledScreenCoord = SampleCoordToDownsampledScreenCoord(SampleCoord);
 
-		FShaderPrintContext DebugContext = InitDebugContext(DownsampledScreenCoord, /*bDownsampled*/ true, float2(0.05, 0.9));
+		FDebugContext DebugContext = InitDebugContext(DownsampledScreenCoord, /*bDownsampled*/ true, float2(0.05, 0.9));
 
 		float2 ScreenUV = (ScreenCoord + 0.5f) * View.BufferSizeAndInvSize.zw;
 		float SceneDepth = DownsampledSceneDepth[DownsampledScreenCoord];
@@ -246,99 +258,118 @@ void ScreenSpaceRayTraceLightSamplesCS(
 		FLightSampleRay LightSampleRay = UnpackLightSampleRay(RWLightSampleRays[SampleCoord]);
 		FLightSampleTrace LightSampleTrace = GetLightSampleTrace(TranslatedWorldPosition, LightSample.LocalLightIndex, LightSampleRay.UV);
 
-		// Don't trace screen space ray if we want to find how much light enters from the other side of the surface
-		const bool bValidRay = !(LightSampleRay.bBackfaceDiffuse && dot(LightSampleTrace.Direction, SceneWorldNormal) < 0.0f);
+		#if !HZB_TRACE_USE_BILINEAR_SAMPLED_DEPTH
+		{
+			ApplyScreenSpaceRayBias(TranslatedWorldPosition, SceneWorldNormal, ScreenUV, SceneDepth);
+		}
+		#endif
 
-		if (LightSampleRay.bHair)
+		if (LightSampleRay.IsHair())
 		{
 			TranslatedWorldPosition += HairScreenTraceBias * LightSampleTrace.Direction;
 		}
-
-		if (bValidRay)
+		else
 		{
-			const FForwardLightData ForwardLightData = GetForwardLightData(LightSample.LocalLightIndex, 0);
-			const float TraceDistance = clamp(LightSampleTrace.Distance - UnpackLightRayEndBias(ForwardLightData), 0.0f, MaxTraceDistance);
+			ApplyPositionBias(TranslatedWorldPosition, LightSampleTrace.Direction, SceneWorldNormal, RayTracingNormalBias);
+		}
 
-			bool bHit;
-			bool bUncertain;
-			float3 HitUVz;
-			float3 LastVisibleHitUVz;
-			float HitTileZ;
+		const FForwardLightData ForwardLightData = GetForwardLightData(LightSample.LocalLightIndex, 0);
+		float TraceDistance = clamp(LightSampleTrace.Distance - UnpackLightRayEndBias(ForwardLightData), 0.0f, MaxTraceDistance);
 
-			TraceScreen(
-				TranslatedWorldPosition,
-				LightSampleTrace.Direction,
-				TraceDistance,
-				HZBUvFactorAndInvFactor,
-				MaxHierarchicalScreenTraceIterations, 
-				RelativeDepthThickness,
-				0,
-				MinimumTracingThreadOccupancy,
-				bHit,
-				bUncertain,
-				HitUVz,
-				LastVisibleHitUVz,
-				HitTileZ);
+		// Optionally force a short shadow ray for hair pixel even if light is unshadowed. This is useful for hair self-shadowing.
+		if (LightSampleRay.IsHair() && !UnpackCastShadow(ForwardLightData))
+		{
+			TraceDistance = min(TraceDistance, HairNonShadowedLightMaxTraceDistance);
+		}
 
-			bHit = bHit && !bUncertain;
+		const bool bFirstPerson = LightSampleRay.bIsFirstPerson;
 
-			const float2 HitScreenCoord = HitUVz.xy * View.BufferSizeAndInvSize.xy;
+		bool bHit;
+		bool bUncertain;
+		float3 HitUVz;
+		float3 LastVisibleHitUVz;
+		float HitTileZ;
 
-#if USE_RAY_TRACING_REPRESENTATION_BIT
-			if (HitUVz.z < HitTileZ && !HasRaytracingRepresentation(HitScreenCoord))
-			{
-				const float HitSceneDepth = ConvertFromDeviceZ(HitTileZ);
-				const float RaySceneDepth = ConvertFromDeviceZ(HitUVz.z);
+		TraceScreen(
+			TranslatedWorldPosition,
+			LightSampleTrace.Direction,
+			TraceDistance,
+			HZBUvFactorAndInvFactor,
+			MaxHierarchicalScreenTraceIterations, 
+			bFirstPerson ? RelativeDepthThicknessForFirstPerson : RelativeDepthThickness,
+			0,
+			MinimumTracingThreadOccupancy,
+			bHit,
+			bUncertain,
+			HitUVz,
+			LastVisibleHitUVz,
+			HitTileZ);
 
-				bHit = HitSceneDepth < RaySceneDepth && (RaySceneDepth - HitSceneDepth) < RelativeDepthThicknessNoFallback * max(HitSceneDepth, .00001f);
-			}
-#endif // USE_RAY_TRACING_REPRESENTATION_BIT
+		bHit = bHit && !bUncertain;
 
-#if MEGA_LIGHTS_LIGHTING_CHANNELS
-			const uint LightingChannelMask = UnpackLightingChannelMask(ForwardLightData);
-			const uint PrimLightingChannelMask = GetSceneLightingChannel(HitScreenCoord);
-			if((PrimLightingChannelMask & LightingChannelMask) == 0)
+		const float2 HitScreenCoord = HitUVz.xy * View.BufferSizeAndInvSize.xy;
+		const uint SceneLightingChannelsMask = SceneLightingChannels[HitScreenCoord];
+
+		if (UseRayTracingRepresentationBit && !bFirstPerson && HitUVz.z < HitTileZ && !HasRaytracingRepresentation(SceneLightingChannelsMask))
+		{
+			const float HitSceneDepth = ConvertFromDeviceZ(HitTileZ);
+			const float RaySceneDepth = ConvertFromDeviceZ(HitUVz.z);
+
+			bHit = HitSceneDepth < RaySceneDepth && (RaySceneDepth - HitSceneDepth) < RelativeDepthThicknessNoFallback * max(HitSceneDepth, .00001f);
+		}
+
+		if (bHit && !CastShadow(SceneLightingChannelsMask))
+		{
+			bHit = false;
+		}
+
+		if (bHit && bSceneLightingChannelsValid)
+		{
+			const uint LightLightingChannelMask = UnpackLightingChannelMask(ForwardLightData);
+			if((SceneLightingChannelsMask & LightLightingChannelMask) == 0)
 			{
 				bHit = false;
 			}
-#endif
-
-			const float RayT = sqrt(ComputeRayHitSqrDistance(TranslatedWorldPosition, HitUVz));
-			const bool bCompleted = bHit || (RayT >= LightSampleTrace.Distance * 0.999f);
-
-			if (bCompleted)
-			{
-				// Mark this ray as completed
-				LightSampleRay.bCompleted = true;
-				LightSample.bVisible = !bHit;
-
-				RWLightSampleRays[SampleCoord] = PackLightSampleRay(LightSampleRay);
-				RWLightSamples[SampleCoord] = PackLightSample(LightSample);
-			}
-			else
-			{
-				// Write new ray distance for ray continuation in next pass
-				LightSampleRay.RayDistance = RayT;
-				RWLightSampleRays[SampleCoord] = PackLightSampleRay(LightSampleRay);
-			}
-
-			if (DebugContext.bIsActive && DebugMode == DEBUG_MODE_VISUALIZE_TRACING)
-			{
-				const FDeferredLightData LightData = ConvertToDeferredLight(ForwardLightData);
-
-				float3 RayStart = TranslatedWorldPosition;
-				float3 RayEnd = TranslatedWorldPosition + LightSampleTrace.Direction * min(LightSampleTrace.Distance, RayT);
-				float4 RayColor = float4(LightData.Color.xyz / Luminance(LightData.Color.xyz), 1.0f);
-
-				if (bHit)
-				{
-					RayColor.xyz = 0.0f;
-				}
-
-				AddLineTWS(DebugContext, RayStart, RayEnd, RayColor, RayColor);
-				AddCrossTWS(DebugContext, RayEnd, 2.0f, bCompleted ? RayColor : ColorRed);
-			}
 		}
+
+		float RayT = sqrt(ComputeRayHitSqrDistance(TranslatedWorldPosition, HitUVz));
+		RayT = ClipFirstPersonScreenSpaceRay(TranslatedWorldPosition, LightSampleTrace.Direction, RayT, bHit);
+		const bool bCompleted = bHit || (RayT >= LightSampleTrace.Distance * 0.999);
+
+		if (bCompleted)
+		{
+			// Mark this ray as completed
+			LightSampleRay.bCompleted = true;
+			LightSample.bVisible = !bHit;
+
+			RWLightSampleRays[SampleCoord] = PackLightSampleRay(LightSampleRay);
+			RWLightSamples[SampleCoord] = PackLightSample(LightSample);
+		}
+		else
+		{
+			// Write new ray distance for ray continuation in next pass
+			LightSampleRay.RayDistance = RayT;
+			RWLightSampleRays[SampleCoord] = PackLightSampleRay(LightSampleRay);
+		}
+
+		#if DEBUG_MODE
+		if (DebugContext.bIsActive && DebugVisualizeTraces == DEBUG_VISUALIZE_TRACES_RAYS)
+		{
+			const FDeferredLightData LightData = ConvertToDeferredLight(ForwardLightData);
+
+			float3 RayStart = TranslatedWorldPosition;
+			float3 RayEnd = TranslatedWorldPosition + LightSampleTrace.Direction * min(LightSampleTrace.Distance, RayT);
+			float4 RayColor = float4(LightData.Color.xyz / Luminance(LightData.Color.xyz), 1.0f);
+
+			if (bHit)
+			{
+				RayColor.xyz = 0.0f;
+			}
+
+			AddLineTWS(DebugContext, RayStart, RayEnd, RayColor, RayColor);
+			AddCrossTWS(DebugContext, RayEnd, 2.0f, bCompleted ? RayColor : ColorRed);
+		}
+		#endif
 	}
 }
 
@@ -361,7 +392,7 @@ void SoftwareRayTraceLightSamplesCS(
 		uint2 ScreenCoord = SampleCoordToScreenCoord(SampleCoord);
 		uint2 DownsampledScreenCoord = SampleCoordToDownsampledScreenCoord(SampleCoord);
 
-		FShaderPrintContext DebugContext = InitDebugContext(DownsampledScreenCoord, /*bDownsampled*/ true, float2(0.55, 0.45));
+		FDebugContext DebugContext = InitDebugContext(DownsampledScreenCoord, /*bDownsampled*/ true, float2(0.55, 0.45));
 
 		float2 ScreenUV = (ScreenCoord + 0.5f) * View.BufferSizeAndInvSize.zw;
 		float SceneDepth = DownsampledSceneDepth[DownsampledScreenCoord];
@@ -401,7 +432,8 @@ void SoftwareRayTraceLightSamplesCS(
 			RWLightSamples[SampleCoord] = PackLightSample(LightSample);
 		}
 
-		if (DebugContext.bIsActive && DebugMode == DEBUG_MODE_VISUALIZE_TRACING)
+		#if DEBUG_MODE
+		if (DebugContext.bIsActive && DebugVisualizeTraces == DEBUG_VISUALIZE_TRACES_RAYS)
 		{
 			const FDeferredLightData LightData = ConvertToDeferredLight(ForwardLightData);
 
@@ -417,6 +449,7 @@ void SoftwareRayTraceLightSamplesCS(
 			AddLineTWS(DebugContext, RayStart, RayEnd, RayColor);
 			AddCrossTWS(DebugContext, RayEnd, 2.0f, RayColor);
 		}
+		#endif
 	}
 }
 

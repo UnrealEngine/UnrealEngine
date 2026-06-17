@@ -16,7 +16,7 @@ namespace BuildPatchServices
 	class IInstallerAnalytics
 	{
 	public:
-		virtual ~IInstallerAnalytics() {}
+		virtual ~IInstallerAnalytics() = default;
 
 		/**
 		 * @EventName Patcher.Error.Download
@@ -32,6 +32,20 @@ namespace BuildPatchServices
 		 * @Owner Portal Team
 		 */
 		virtual void RecordChunkDownloadError(const FString& ChunkUrl, int32 ResponseCode, const FString& ErrorString) = 0;
+
+		/**
+		 * @EventName Patcher.Error.Delta
+		 *
+		 * @Trigger Fires for delta files that return 403/404 http response codes
+		 *
+		 * @Type Client
+		 *
+		 * @EventParam DeltaUrl		(string) The url used to request the delta file
+		 * @EventParam BaseVersion	(string) The base (installed) version of the app
+		 * @EventParam PatchVersion	(string) The version of the app that is being upgraded to
+		 * @Owner Portal Team
+		 */
+		virtual void RecordMissingDelta(const FString& DeltaUrl, const FString& BaseVersion, const FString& PatchVersion) = 0;
 
 		/**
 		 * @EventName Patcher.Warning.ChunkAborted

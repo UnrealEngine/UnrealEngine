@@ -4,8 +4,8 @@
 
 #if (defined(__AUTORTFM) && __AUTORTFM)
 
+#include "Allocator.h"
 #include "Utils.h"
-#include "ExternAPI.h"
 
 #include <cstddef>
 
@@ -21,8 +21,8 @@ namespace AutoRTFM
 //   InlineBlockDataSize - The size of the data section of the inline block.
 //   DataAlignment - The maximum supported alignment of data from this allocator.
 //   GrowthPercentage - The percentage to grow the block size each reallocation.
-template<size_t InlineBlockDataSize = 256, size_t DataAlignment = 16, size_t GrowthPercentage = 200>
-class TBlockAllocator
+template <size_t InlineBlockDataSize = 256, size_t DataAlignment = 16, size_t GrowthPercentage = 200>
+class AUTORTFM_INTERNAL TBlockAllocator
 {
 public:
 	// Constructor
@@ -40,10 +40,10 @@ public:
 		while (Tail != &InlineBlock)
 		{
 			FBlockHeader* Prev = Tail->Prev;
-			AutoRTFM::Free(Tail);
+			FAllocator::Free(Tail, Tail->TotalSize());
 			Tail = Prev;
 		}
-		InlineBlock.Remaining = InlineBlockDataSize;
+		InlineBlock.NextAllocation = reinterpret_cast<std::byte*>(&InlineBlock) + sizeof(FBlockHeader);
 		NextBlockSize = InlineBlockDataSize * GrowthPercentage / 100;
 	}
 
@@ -68,19 +68,12 @@ public:
 		return Allocation;
 	}
 
-	// Constructs and returns a new T into the memory returned by calling
-	// Allocate(sizeof(T), alignof(T)).
-	template<typename T, typename... ArgTypes> T* New(ArgTypes&&... Args)
-	{
-		return new (Allocate(sizeof(T), alignof(T))) T(Forward<ArgTypes>(Args)...);
-	}
-
 private:
 	TBlockAllocator(TBlockAllocator&&) = delete;
 	TBlockAllocator(const TBlockAllocator&) = delete;
 	TBlockAllocator& operator=(const TBlockAllocator&) = delete;
 	TBlockAllocator& operator=(TBlockAllocator&&) = delete;
-	
+
 	static constexpr size_t BlockAlignment = std::max<size_t>(DataAlignment, 8);
 
 	struct alignas(BlockAlignment) FBlockHeader
@@ -88,29 +81,37 @@ private:
 		// The previous FBlock in the singly linked-list
 		FBlockHeader* const Prev = nullptr;
 		// The size of the block's data
-		const size_t BlockDataSize = 0;
-		// The number of unallocated bytes remaining in the block
-		size_t Remaining = BlockDataSize;
+		size_t const BlockDataSize;
+		// Pointer to the next sub-allocation.
+		std::byte* NextAllocation = reinterpret_cast<std::byte*>(this) + sizeof(FBlockHeader);
 		// <data>
 
 		// Allocates, constructs and returns a new block from the heap-allocated memory.
 		static FBlockHeader* New(FBlockHeader* Prev, size_t BlockDataSize)
 		{
-			void* Memory = AutoRTFM::Allocate(sizeof(FBlockHeader) + BlockDataSize, BlockAlignment);
+			void* Memory = FAllocator::Allocate(sizeof(FBlockHeader) + BlockDataSize, BlockAlignment);
 			return new (Memory) FBlockHeader{Prev, BlockDataSize};
+		}
+
+		// Returns the total size in bytes of this block.
+		inline size_t TotalSize() const
+		{
+			return sizeof(FBlockHeader) + BlockDataSize;
 		}
 
 		// Attempts to sub-allocate with out of this block. Returns a pointer to
 		// the sub-allocated memory on success, or nullptr on failure.
 		inline void* TryAllocate(size_t Size, size_t Alignment)
 		{
-			size_t RemainingAligned = AlignDown(Remaining, Alignment);
-			if (RemainingAligned < Size)
+			std::byte* const BlockDataStart = reinterpret_cast<std::byte*>(this) + sizeof(FBlockHeader);
+			std::byte* const BlockDataEnd = BlockDataStart + BlockDataSize;
+			std::byte* const Ptr = reinterpret_cast<std::byte*>(AlignUp(reinterpret_cast<uintptr_t>(NextAllocation), Alignment));
+			std::byte* const End = Ptr + Size;
+			if (End > BlockDataEnd || /* overflow */ AUTORTFM_UNLIKELY(End < BlockDataStart))
 			{
 				return nullptr;
 			}
-			void* Ptr = reinterpret_cast<std::byte*>(this) + sizeof(FBlockHeader) + BlockDataSize - RemainingAligned;
-			Remaining = RemainingAligned - Size;
+			NextAllocation = End;
 			return Ptr;
 		}
 	};
@@ -123,6 +124,6 @@ private:
 	alignas(BlockAlignment) std::byte Data[InlineBlockDataSize];
 };
 
-}
+}  // namespace AutoRTFM
 
-#endif // (defined(__AUTORTFM) && __AUTORTFM)
+#endif  // (defined(__AUTORTFM) && __AUTORTFM)

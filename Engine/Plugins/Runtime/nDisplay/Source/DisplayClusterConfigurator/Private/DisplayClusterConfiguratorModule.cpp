@@ -1,59 +1,61 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "DisplayClusterConfiguratorModule.h"
-#include "DisplayClusterConfiguratorStyle.h"
-#include "DisplayClusterConfiguratorCommands.h"
+
 #include "DisplayClusterConfiguratorAssetTypeActions.h"
+#include "DisplayClusterConfiguratorCommands.h"
+#include "DisplayClusterConfiguratorLog.h"
+#include "DisplayClusterConfiguratorStyle.h"
 #include "DisplayClusterConfiguratorVersionUtils.h"
 #include "Framework/Application/SlateApplication.h"
 #include "PropertyEditorModule.h"
 #include "Settings/DisplayClusterConfiguratorSettings.h"
 #include "Views/Details/DisplayClusterRootActorDetailsCustomization.h"
 #include "Views/OutputMapping/DisplayClusterConfiguratorOutputMappingCommands.h"
-#include "DisplayClusterConfiguratorLog.h"
 
-#include "Views/Details/DisplayClusterConfiguratorBaseTypeCustomization.h"
-#include "Views/Details/DisplayClusterEditorPropertyReferenceTypeCustomization.h"
-#include "Views/Details/DisplayClusterConfiguratorBaseDetailCustomization.h"
-#include "Views/Details/Cluster/DisplayClusterConfiguratorDataDetailsCustomization.h"
+#include "Views/Details/Cluster/DisplayClusterConfiguratorCameraOrderCustomization.h"
 #include "Views/Details/Cluster/DisplayClusterConfiguratorClusterDetailsCustomization.h"
+#include "Views/Details/Cluster/DisplayClusterConfiguratorClusterReferenceListCustomization.h"
+#include "Views/Details/Cluster/DisplayClusterConfiguratorDataDetailsCustomization.h"
 #include "Views/Details/Cluster/DisplayClusterConfiguratorExternalImageTypeCustomization.h"
 #include "Views/Details/Cluster/DisplayClusterConfiguratorGenerateMipsCustomization.h"
 #include "Views/Details/Cluster/DisplayClusterConfiguratorNodeSelectionCustomization.h"
-#include "Views/Details/Cluster/DisplayClusterConfiguratorClusterReferenceListCustomization.h"
+#include "Views/Details/Cluster/DisplayClusterConfiguratorRectangleCustomization.h"
 #include "Views/Details/Cluster/DisplayClusterConfiguratorViewportDetailsCustomization.h"
 #include "Views/Details/Cluster/DisplayClusterConfiguratorViewportRemapCustomization.h"
-#include "Views/Details/Cluster/DisplayClusterConfiguratorRectangleCustomization.h"
+#include "Views/Details/Components/DisplayClusterCameraComponentDetailsCustomization.h"
 #include "Views/Details/Components/DisplayClusterConfiguratorScreenComponentDetailsCustomization.h"
 #include "Views/Details/Components/DisplayClusterICVFXCameraComponentDetailsCustomization.h"
+#include "Views/Details/DisplayClusterConfiguratorBaseDetailCustomization.h"
+#include "Views/Details/DisplayClusterConfiguratorBaseTypeCustomization.h"
+#include "Views/Details/DisplayClusterEditorPropertyReferenceTypeCustomization.h"
 #include "Views/Details/Media/DCConfiguratorClusterNodeMediaCustomization.h"
 #include "Views/Details/Media/DCConfiguratorICVFXMediaCustomization.h"
 #include "Views/Details/Media/DCConfiguratorViewportMediaCustomization.h"
 #include "Views/Details/Media/DisplayClusterConfiguratorMediaFullFrameCustomization.h"
 #include "Views/Details/Media/DisplayClusterConfiguratorMediaTileCustomization.h"
-#include "Views/Details/Components/DisplayClusterCameraComponentDetailsCustomization.h"
 #include "Views/Details/Policies/DisplayClusterConfiguratorPolicyDetailCustomization.h"
 #include "Views/Details/Upscaler/DisplayClusterConfigurationUpscalerSettingsDetailCustomization.h"
 
 #include "Blueprints/DisplayClusterBlueprint.h"
-#include "Components/DisplayClusterScreenComponent.h"
 #include "Components/DisplayClusterCameraComponent.h"
-#include "Components/DisplayClusterInFrustumFitCameraComponent.h"
 #include "Components/DisplayClusterICVFXCameraComponent.h"
-#include "Misc/DisplayClusterObjectRef.h"
+#include "Components/DisplayClusterInFrustumFitCameraComponent.h"
+#include "Components/DisplayClusterScreenComponent.h"
 #include "DisplayClusterRootActor.h"
+#include "Misc/DisplayClusterObjectRef.h"
 
+#include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetToolsModule.h"
+#include "AssetTypeCategories.h"
 #include "IAssetTools.h"
 #include "ISettingsModule.h"
-#include "AssetRegistry/AssetRegistryModule.h"
-#include "AssetTypeCategories.h"
 
+#include "ActorFactories/ActorFactoryBlueprint.h"
 #include "DisplayClusterConfiguratorBlueprintEditor.h"
 #include "DisplayClusterConfiguratorToolbarExtensions.h"
 #include "HAL/IConsoleManager.h"
 #include "Modules/ModuleManager.h"
-#include "ActorFactories/ActorFactoryBlueprint.h"
 #include "ScopedTransaction.h"
 #include "SEditorViewportToolBarButton.h"
 #include "Subsystems/PanelExtensionSubsystem.h"
@@ -79,7 +81,7 @@
 
 void FDisplayClusterConfiguratorModule::StartupModule()
 {
-	FCoreDelegates::OnPostEngineInit.AddRaw(this, &FDisplayClusterConfiguratorModule::OnPostEngineInit);
+	FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FDisplayClusterConfiguratorModule::OnPostEngineInit);
 
 	IAssetTools& AssetTools = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools").Get();
 
@@ -99,11 +101,7 @@ void FDisplayClusterConfiguratorModule::StartupModule()
 		Property->ClearPropertyFlags(CPF_EditConst);
 	}
 
-	// Create a custom menu category.
-	const EAssetTypeCategories::Type AssetCategoryBit = AssetTools.RegisterAdvancedAssetCategory(
-	FName(TEXT("nDisplay")), LOCTEXT("nDisplayAssetCategory", "nDisplay"));
-	
-	RegisterAssetTypeAction(AssetTools, MakeShareable(new FDisplayClusterConfiguratorAssetTypeActions(AssetCategoryBit)));
+	AssetTools.RegisterAdvancedAssetCategory("VirtualProduction", LOCTEXT("VirtualProductionCategory", "Virtual Production"));
 	RegisterAssetTypeAction(AssetTools, MakeShareable(new FDisplayClusterConfiguratorActorAssetTypeActions(EAssetTypeCategories::None)));
 
 	RegisterCustomLayouts();
@@ -136,7 +134,7 @@ void FDisplayClusterConfiguratorModule::StartupModule()
 
 void FDisplayClusterConfiguratorModule::ShutdownModule()
 {
-	FCoreDelegates::OnPostEngineInit.RemoveAll(this);
+	FCoreDelegates::GetOnPostEngineInit().RemoveAll(this);
 
 	if (FAssetToolsModule* AssetTools = FModuleManager::GetModulePtr<FAssetToolsModule>("AssetTools"))
 	{
@@ -164,7 +162,7 @@ void FDisplayClusterConfiguratorModule::ShutdownModule()
 	IKismetCompilerInterface& KismetCompilerModule = FModuleManager::GetModuleChecked<IKismetCompilerInterface>("KismetCompiler");
 	KismetCompilerModule.GetCompilers().Remove(&BlueprintCompiler);
 
-	if (FilesLoadedHandle.IsValid() && FModuleManager::Get().IsModuleLoaded("AssetTools"))
+	if (FilesLoadedHandle.IsValid() && FModuleManager::Get().IsModuleLoaded("AssetRegistry"))
 	{
 		FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
 		AssetRegistryModule.Get().OnFilesLoaded().Remove(FilesLoadedHandle);
@@ -208,7 +206,7 @@ void FDisplayClusterConfiguratorModule::UnregisterSettings()
 {
 	if (ISettingsModule* SettingsModule = FModuleManager::GetModulePtr<ISettingsModule>("Settings"))
 	{
-		SettingsModule->UnregisterSettings("Editor", "ContentEditors", "nDisplayEditor");
+		SettingsModule->UnregisterSettings("Editor", "Plugins", "nDisplayEditor");
 	}
 }
 
@@ -300,6 +298,11 @@ void FDisplayClusterConfiguratorModule::RegisterSectionMappings()
 		const TSharedRef<FPropertySection> Section = PropertyModule.FindOrCreateSection(ADisplayClusterRootActor::StaticClass()->GetFName(),
 			DisplayClusterConfigurationStrings::categories::OCIOCategory, LOCTEXT("OCIO", "OCIO"));
 		Section->AddCategory(DisplayClusterConfigurationStrings::categories::OCIOCategory);
+	}
+	{
+		const TSharedRef<FPropertySection> Section = PropertyModule.FindOrCreateSection(ADisplayClusterRootActor::StaticClass()->GetFName(),
+			DisplayClusterConfigurationStrings::categories::ExposureCategory, LOCTEXT("Exposure", "Exposure"));
+		Section->AddCategory(DisplayClusterConfigurationStrings::categories::ExposureCategory);
 	}
 	{
 		const TSharedRef<FPropertySection> Section = PropertyModule.FindOrCreateSection(ADisplayClusterRootActor::StaticClass()->GetFName(),
@@ -417,6 +420,7 @@ void FDisplayClusterConfiguratorModule::UnregisterSectionMappings()
 		PropertyModule.RemoveSection(ADisplayClusterRootActor::StaticClass()->GetFName(), DisplayClusterConfigurationStrings::categories::InCameraVFXCategory);
 		PropertyModule.RemoveSection(ADisplayClusterRootActor::StaticClass()->GetFName(), DisplayClusterConfigurationStrings::categories::ColorGradingCategory);
 		PropertyModule.RemoveSection(ADisplayClusterRootActor::StaticClass()->GetFName(), DisplayClusterConfigurationStrings::categories::OCIOCategory);
+		PropertyModule.RemoveSection(ADisplayClusterRootActor::StaticClass()->GetFName(), DisplayClusterConfigurationStrings::categories::ExposureCategory);
 		PropertyModule.RemoveSection(ADisplayClusterRootActor::StaticClass()->GetFName(), DisplayClusterConfigurationStrings::categories::LightcardCategory);
 		PropertyModule.RemoveSection(ADisplayClusterRootActor::StaticClass()->GetFName(), DisplayClusterConfigurationStrings::categories::PreviewCategory);
 

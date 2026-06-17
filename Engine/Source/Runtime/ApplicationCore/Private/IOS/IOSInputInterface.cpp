@@ -3,6 +3,8 @@
 #include "IOS/IOSInputInterface.h"
 #include "IOS/IOSAppDelegate.h"
 #include "IOS/IOSApplication.h"
+#include "GenericPlatform/GenericPlatformInputDeviceMapper.h"
+#include "HAL/PlatformApplicationMisc.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/ScopeLock.h"
 #include "HAL/IConsoleManager.h"
@@ -11,7 +13,9 @@
 
 #import <AudioToolbox/AudioToolbox.h>
 
-DECLARE_LOG_CATEGORY_EXTERN(LogIOSInput, Log, All);
+#include "Apple/AppleControllerInterface.h"
+#include "Apple/AppleMouseController.h"
+#include "IOS/IOSInputDefinitions.h"
 
 #define APPLE_CONTROLLER_DEBUG 0
 
@@ -21,127 +25,13 @@ static TAutoConsoleVariable<float> CVarHapticsKickLight(TEXT("ios.VibrationHapti
 static TAutoConsoleVariable<float> CVarHapticsRest(TEXT("ios.VibrationHapticsRestValue"), 0.2f, TEXT("Vibation values lower than this will allow haptics to Kick again when going over ios.VibrationHapticsKickValue"));
 static TAutoConsoleVariable<int32> CVarUnifyMotionSpace(TEXT("ios.UnifyMotionSpace"), 1, TEXT("If set to non-zero, acceleration, gravity, and rotation rate will all be in the same coordinate space. 0 for legacy behaviour. 1 (default as of 5.5) will match Unreal's coordinate space (left-handed, z-up, etc). 2 will be right-handed by swapping x and y. Non-zero also forces rotation rate units to be radians/s and acceleration units to be g."));
 
-uint32 TranslateGCKeyCodeToASCII(GCKeyCode KeyCode)
-{
-    uint32 c = '?';
-
-    if ( KeyCode <= GCKeyCodeNonUSBackslash ) // Only implemented up to '§' GCKeyCode 100
-    {
-        if (KeyCode == GCKeyCodeKeyA) { c = 'A';}
-        else if (KeyCode == GCKeyCodeKeyB) { c = 'B';}
-        else if (KeyCode == GCKeyCodeKeyC) { c = 'C';}
-        else if (KeyCode == GCKeyCodeKeyD) { c = 'D';}
-        else if (KeyCode == GCKeyCodeKeyE) { c = 'E';}
-        else if (KeyCode == GCKeyCodeKeyF) { c = 'F';}
-        else if (KeyCode == GCKeyCodeKeyG) { c = 'G';}
-        else if (KeyCode == GCKeyCodeKeyH) { c = 'H';}
-        else if (KeyCode == GCKeyCodeKeyI) { c = 'I';}
-        else if (KeyCode == GCKeyCodeKeyJ) { c = 'J';}
-        else if (KeyCode == GCKeyCodeKeyK) { c = 'K';}
-        else if (KeyCode == GCKeyCodeKeyL) { c = 'L';}
-        else if (KeyCode == GCKeyCodeKeyM) { c = 'M';}
-        else if (KeyCode == GCKeyCodeKeyN) { c = 'N';}
-        else if (KeyCode == GCKeyCodeKeyO) { c = 'O';}
-        else if (KeyCode == GCKeyCodeKeyP) { c = 'P';}
-        else if (KeyCode == GCKeyCodeKeyQ) { c = 'Q';}
-        else if (KeyCode == GCKeyCodeKeyR) { c = 'R';}
-        else if (KeyCode == GCKeyCodeKeyS) { c = 'S';}
-        else if (KeyCode == GCKeyCodeKeyT) { c = 'T';}
-        else if (KeyCode == GCKeyCodeKeyU) { c = 'U';}
-        else if (KeyCode == GCKeyCodeKeyV) { c = 'V';}
-        else if (KeyCode == GCKeyCodeKeyW) { c = 'W';}
-        else if (KeyCode == GCKeyCodeKeyX) { c = 'X';}
-        else if (KeyCode == GCKeyCodeKeyY) { c = 'Y';}
-        else if (KeyCode == GCKeyCodeKeyZ) { c = 'Z';}
-        else if (KeyCode == GCKeyCodeOne) { c = '1';}
-        else if (KeyCode == GCKeyCodeTwo) { c = '2';}
-        else if (KeyCode == GCKeyCodeThree) { c = '3';}
-        else if (KeyCode == GCKeyCodeFour) { c = '4';}
-        else if (KeyCode == GCKeyCodeFive) { c = '5';}
-        else if (KeyCode == GCKeyCodeSix) { c = '6';}
-        else if (KeyCode == GCKeyCodeSeven) { c = '7';}
-        else if (KeyCode == GCKeyCodeEight) { c = '8';}
-        else if (KeyCode == GCKeyCodeNine) { c = '9';}
-        else if (KeyCode == GCKeyCodeZero) { c = '0';}
-        else if (KeyCode == GCKeyCodeReturnOrEnter) { c = 10;}
-        else if (KeyCode == GCKeyCodeEscape) { c = 27;}
-        else if (KeyCode == GCKeyCodeDeleteOrBackspace) { c = 8;}
-        else if (KeyCode == GCKeyCodeTab) { c = '\t';}
-        else if (KeyCode == GCKeyCodeSpacebar) { c = ' ';}
-        else if (KeyCode == GCKeyCodeHyphen) { c = '-';}
-        else if (KeyCode == GCKeyCodeEqualSign) { c = '=';}
-        else if (KeyCode == GCKeyCodeOpenBracket) { c = '[';}
-        else if (KeyCode == GCKeyCodeCloseBracket) { c = ']';}
-        else if (KeyCode == GCKeyCodeBackslash) { c = '\\';}
-        else if (KeyCode == GCKeyCodeSemicolon) { c = ';';}
-        else if (KeyCode == GCKeyCodeQuote) { c = '\'';}
-        else if (KeyCode == GCKeyCodeGraveAccentAndTilde) { c = '`';}
-        else if (KeyCode == GCKeyCodeComma) { c = ',';}
-        else if (KeyCode == GCKeyCodePeriod) { c = '.';}
-        else if (KeyCode == GCKeyCodeSlash) { c = '/';}
-        else if (KeyCode == GCKeyCodeNonUSBackslash) { c = 167;} // Section (§) in FGenericPlatformInput::GetStandardPrintableKeyMap
-        
-        UE_LOG(LogIOS, Log, TEXT("char: %c - GCKeycode: %d"), TCHAR(c), KeyCode);
-	}
-
-    return c;
-}
-
-uint32 TranslateNonCharKeys(GCKeyCode KeyCode)
-{
-	uint32 c = '?';
-	if (KeyCode == GCKeyCodeReturnOrEnter) { c = KEYCODE_ENTER;}
-	else if (KeyCode == GCKeyCodeEscape) { c = KEYCODE_ESCAPE;}
-	else if (KeyCode == GCKeyCodeDeleteOrBackspace) { c = KEYCODE_BACKSPACE;}
-	else if (KeyCode == GCKeyCodeTab) { c = KEYCODE_TAB;}
-	else if (KeyCode == GCKeyCodeLeftArrow) { c = KEYCODE_LEFT;}
-	else if (KeyCode == GCKeyCodeRightArrow) { c = KEYCODE_RIGHT;}
-	else if (KeyCode == GCKeyCodeDownArrow) { c = KEYCODE_DOWN;}
-	else if (KeyCode == GCKeyCodeUpArrow) { c = KEYCODE_UP;}
-	else if (KeyCode == GCKeyCodeLeftControl) { c = KEYCODE_LEFT_CONTROL;}
-	else if (KeyCode == GCKeyCodeLeftShift) { c = KEYCODE_LEFT_SHIFT;}
-	else if (KeyCode == GCKeyCodeLeftAlt) { c = KEYCODE_LEFT_ALT;}
-	else if (KeyCode == GCKeyCodeCapsLock) {c = KEYCODE_CAPS_LOCK;}
-	else if (KeyCode == GCKeyCodeLeftGUI) { c = KEYCODE_LEFT_COMMAND;}
-	else if (KeyCode == GCKeyCodeRightControl) { c = KEYCODE_RIGHT_CONTROL;}
-	else if (KeyCode == GCKeyCodeRightShift) { c = KEYCODE_RIGHT_SHIFT;}
-	else if (KeyCode == GCKeyCodeRightAlt) { c = KEYCODE_RIGHT_ALT;}
-	else if (KeyCode == GCKeyCodeRightGUI) { c = KEYCODE_RIGHT_COMMAND;}
-	else if (KeyCode == GCKeyCodeF1) { c = KEYCODE_F1;}
-	else if (KeyCode == GCKeyCodeF2) { c = KEYCODE_F2;}
-	else if (KeyCode == GCKeyCodeF3) { c = KEYCODE_F3;}
-	else if (KeyCode == GCKeyCodeF4) { c = KEYCODE_F4;}
-	else if (KeyCode == GCKeyCodeF5) { c = KEYCODE_F5;}
-	else if (KeyCode == GCKeyCodeF6) { c = KEYCODE_F6;}
-	else if (KeyCode == GCKeyCodeF7) { c = KEYCODE_F7;}
-	else if (KeyCode == GCKeyCodeF8) { c = KEYCODE_F8;}
-	else if (KeyCode == GCKeyCodeF9) { c = KEYCODE_F9;}
-	else if (KeyCode == GCKeyCodeF10) { c = KEYCODE_F10;}
-	else if (KeyCode == GCKeyCodeF11) { c = KEYCODE_F11;}
-	else if (KeyCode == GCKeyCodeF12) { c = KEYCODE_F12;}
-	else if (KeyCode == GCKeyCodeF13) { c = KEYCODE_F13;}
-	else if (KeyCode == GCKeyCodeF14) { c = KEYCODE_F14;}
-	else if (KeyCode == GCKeyCodeF15) { c = KEYCODE_F15;}
-	else if (KeyCode == GCKeyCodeF16) { c = KEYCODE_F16;}
-	else if (KeyCode == GCKeyCodeF17) { c = KEYCODE_F17;}
-	else if (KeyCode == GCKeyCodeF18) { c = KEYCODE_F18;}
-	else if (KeyCode == GCKeyCodeF19) { c = KEYCODE_F19;}
-	else if (KeyCode == GCKeyCodeF20) { c = KEYCODE_F20;}
-	else { c = TranslateGCKeyCodeToASCII(KeyCode); }
-
-	UE_LOG(LogIOS, Log, TEXT("KeyCode: %d - GCKeycode: %d"), c, KeyCode);
-
-	return c;
-}
-
-
 constexpr EIOSEventType operator+(EIOSEventType type, int Index) { return (EIOSEventType)((int)type + Index); }
 // protects the input stack used on 2 threads
 static FCriticalSection CriticalSection;
 static TArray<TouchInput> TouchInputStack;
-static TArray<int32> KeyInputStack;
+static TArray<GestureInput> GestureInputStack;
+static TArray<GestureInput> PendingDiscreteGestureReleases;
 
-bool FIOSInputInterface::bKeyboardInhibited = false;
 FName FIOSInputInterface::InputClassName_DefaultMobileTouch;
 FString FIOSInputInterface::HardwareDeviceIdentifier_DefaultMobileTouch;
 
@@ -150,17 +40,34 @@ TSharedRef< FIOSInputInterface > FIOSInputInterface::Create(  const TSharedRef< 
     return MakeShareable( new FIOSInputInterface( InMessageHandler ) );
 }
 
+void FIOSInputInterface::MapKeyboardModifierKeys()
+{
+	constexpr int32 GCKeysToMapNum = 9;
+	KeyboardController->IncreaseModifierKeyMapAllocation(GCKeysToMapNum);
+	
+	using namespace IOS;
+	KeyboardController->AddModifierKeyMapping(static_cast<uint32>(EUnrealKeyCode::CapsLock), FAppleKeyboardController::EModifierKeyFlags::CapsLocked);
+	KeyboardController->AddModifierKeyMapping(static_cast<uint32>(EUnrealKeyCode::LeftAlt), FAppleKeyboardController::EModifierKeyFlags::LeftAltDown);
+	KeyboardController->AddModifierKeyMapping(static_cast<uint32>(EUnrealKeyCode::LeftCommand), FAppleKeyboardController::EModifierKeyFlags::LeftCommandDown);
+	KeyboardController->AddModifierKeyMapping(static_cast<uint32>(EUnrealKeyCode::LeftControl), FAppleKeyboardController::EModifierKeyFlags::LeftControlDown);
+	KeyboardController->AddModifierKeyMapping(static_cast<uint32>(EUnrealKeyCode::LeftShift), FAppleKeyboardController::EModifierKeyFlags::LeftShiftDown);
+	KeyboardController->AddModifierKeyMapping(static_cast<uint32>(EUnrealKeyCode::RightAlt), FAppleKeyboardController::EModifierKeyFlags::RightAltDown);
+	KeyboardController->AddModifierKeyMapping(static_cast<uint32>(EUnrealKeyCode::RightCommand), FAppleKeyboardController::EModifierKeyFlags::RightCommandDown);
+	KeyboardController->AddModifierKeyMapping(static_cast<uint32>(EUnrealKeyCode::RightControl), FAppleKeyboardController::EModifierKeyFlags::RightControlDown);
+	KeyboardController->AddModifierKeyMapping(static_cast<uint32>(EUnrealKeyCode::RightShift), FAppleKeyboardController::EModifierKeyFlags::RightShiftDown);
+}
+
 FIOSInputInterface::FIOSInputInterface( const TSharedRef< FGenericApplicationMessageHandler >& InMessageHandler )
 	: FAppleControllerInterface( InMessageHandler )
 	, bAllowRemoteRotation(false)
 	, bGameSupportsMultipleActiveControllers(false)
     , LastHapticValue(0.0f)
-    , MouseDeltaX(0)
-    , MouseDeltaY(0)
-    , ScrollDeltaY(0)
-    , bHaveMouse(false)
+	, KeyboardController(MakeShared<FAppleKeyboardController>(InMessageHandler, FAppleKeyboardController::EInitFlags::GCKeyboardKeyHandlerDisabled))
+	, MouseController(MakeShared<FAppleMouseController>(InMessageHandler))
 {
     SCOPED_BOOT_TIMING("FIOSInputInterface::FIOSInputInterface");
+	
+	MapKeyboardModifierKeys();
 
 #if !PLATFORM_TVOS
     MotionManager = nil;
@@ -177,37 +84,7 @@ FIOSInputInterface::FIOSInputInterface( const TSharedRef< FGenericApplicationMes
     
     NSNotificationCenter* notificationCenter = [NSNotificationCenter defaultCenter];
     NSOperationQueue* currentQueue = [NSOperationQueue currentQueue];
-    
-    [notificationCenter addObserverForName:GCMouseDidConnectNotification object:nil queue:currentQueue usingBlock:^(NSNotification* Notification)
-     {
-        HandleMouseConnection(Notification.object);
-    }];
-    
-    [notificationCenter addObserverForName:GCMouseDidDisconnectNotification object:nil queue:currentQueue usingBlock:^(NSNotification* Notification)
-     {
-        HandleMouseDisconnect(Notification.object);
-    }];
-    
-    [notificationCenter addObserverForName:GCKeyboardDidConnectNotification object:nil queue:currentQueue usingBlock:^(NSNotification* Notification)
-     {
-        HandleKeyboardConnection(Notification.object);
-        
-    }];
-    
-    [notificationCenter addObserverForName:GCKeyboardDidDisconnectNotification object:nil queue:currentQueue usingBlock:^(NSNotification* Notification)
-     {
-        HandleKeyboardDisconnect(Notification.object);
-    }];
-    
-    if ( GCMouse.current )
-    {
-        HandleMouseConnection( GCMouse.current );
-    }
-    
-    if ( GCKeyboard.coalescedKeyboard )
-    {
-        HandleKeyboardConnection( GCKeyboard.coalescedKeyboard );
-    }
+
     if (!bGameSupportsMultipleActiveControllers)
     {
         [notificationCenter addObserverForName:GCControllerDidBecomeCurrentNotification object:nil queue:currentQueue usingBlock:^(NSNotification* Notification)
@@ -252,88 +129,6 @@ FIOSInputInterface::FIOSInputInterface( const TSharedRef< FGenericApplicationMes
 	HardwareDeviceIdentifier_DefaultMobileTouch = TEXT("MobileTouch");
 }
 
-template <EIOSEventType U, EIOSEventType V>
-static inline void HandleButtons(GCControllerButtonInput* _Nonnull eventButton, float value, BOOL pressed, TArray<FDeferredIOSEvent>& DeferredEvents, FCriticalSection* EventsMutex)
-{
-    (void)eventButton;
-    (void)value;
-    FDeferredIOSEvent DeferredEvent;
-    DeferredEvent.type = pressed ? U : V;
-    FScopeLock Lock(EventsMutex);
-    DeferredEvents.Add(DeferredEvent);
-}
-
-void FIOSInputInterface::HandleMouseConnection(GCMouse* Mouse)
-{
-    bHaveMouse = true;
-    MouseDeltaX = 0.f;
-    MouseDeltaY = 0.f;
-    Mouse.mouseInput.mouseMovedHandler = ^(GCMouseInput * _Nonnull eventMouse, float deltaX, float deltaY) {
-        (void)eventMouse;
-        this->MouseDeltaX += deltaX;
-        this->MouseDeltaY -= deltaY;
-    };
-
-    Mouse.mouseInput.leftButton.pressedChangedHandler = ^(GCControllerButtonInput* _Nonnull eventButton, float value, BOOL pressed) {
-        HandleButtons< EIOSEventType::LeftMouseDown, EIOSEventType::LeftMouseUp >( eventButton, value, pressed, DeferredEvents, &EventsMutex );
-    };
-
-    Mouse.mouseInput.rightButton.pressedChangedHandler = ^(GCControllerButtonInput* _Nonnull eventButton, float value, BOOL pressed) {
-        HandleButtons< EIOSEventType::RightMouseDown, EIOSEventType::RightMouseUp >( eventButton, value, pressed, DeferredEvents, &EventsMutex );
-    };
-
-    Mouse.mouseInput.middleButton.pressedChangedHandler = ^(GCControllerButtonInput* _Nonnull eventButton, float value, BOOL pressed) {
-        HandleButtons< EIOSEventType::MiddleMouseDown, EIOSEventType::MiddleMouseUp >( eventButton, value, pressed, DeferredEvents, &EventsMutex );
-    };
-
-    NSArray<GCDeviceButtonInput*>* auxButtons = Mouse.mouseInput.auxiliaryButtons;
-    if (auxButtons && auxButtons.count > 0)
-    {
-        if ( auxButtons.count < 2 )
-        {
-            auxButtons[0].pressedChangedHandler = ^(GCControllerButtonInput* _Nonnull eventButton, float value, BOOL pressed){
-                HandleButtons< EIOSEventType::ThumbDown + 0, EIOSEventType::ThumbUp + 0 >( eventButton, value, pressed, DeferredEvents, &EventsMutex );
-            };
-        }
-        if ( auxButtons.count < 3 )
-        {
-            auxButtons[0].pressedChangedHandler = ^(GCControllerButtonInput* _Nonnull eventButton, float value, BOOL pressed){
-                HandleButtons< EIOSEventType::ThumbDown + 1, EIOSEventType::ThumbUp + 1 >( eventButton, value, pressed, DeferredEvents, &EventsMutex );
-            };
-        }
-    }
-
-    Mouse.mouseInput.scroll.valueChangedHandler = ^(GCControllerDirectionPad* _Nonnull dpad, float xValue, float yValue) {
-        (void)xValue;
-        ScrollDeltaY += yValue;
-    };
-}
-
-void FIOSInputInterface::HandleMouseDisconnect(GCMouse* Mouse)
-{
-    bHaveMouse = false;
-}
-
-void FIOSInputInterface::HandleKeyboardConnection(GCKeyboard* Keyboard)
-{
-    Keyboard.keyboardInput.keyChangedHandler = ^(GCKeyboardInput * _Nonnull keyboard, GCControllerButtonInput * _Nonnull key, GCKeyCode keyCode, BOOL pressed) {
-        if ( !(FIOSInputInterface::IsKeyboardInhibited()) )
-        {
-            FDeferredIOSEvent DeferredEvent;
-            DeferredEvent.type = pressed ? EIOSEventType::KeyDown : EIOSEventType::KeyUp;
-            DeferredEvent.keycode = TranslateNonCharKeys(keyCode);
-            DeferredEvent.charcode = TranslateGCKeyCodeToASCII(keyCode);
-
-            
-            FScopeLock Lock(&EventsMutex);
-            DeferredEvents.Add(DeferredEvent);
-        }
-    };
-}
-
-void FIOSInputInterface::HandleKeyboardDisconnect(GCKeyboard* Keyboard)
-{
-}
 
 #if !PLATFORM_TVOS
 void ModifyVectorByOrientation(FVector& Vec, bool bIsRotation)
@@ -397,7 +192,7 @@ void ModifyVectorByOrientation(FVector& Vec, bool bIsRotation)
 }
 #endif
 
-void FIOSInputInterface::ProcessTouchesAndKeys(uint32 ControllerId, const TArray<TouchInput>& InTouchInputStack, const TArray<int32>& InKeyInputStack)
+void FIOSInputInterface::ProcessTouchesAndKeys(uint32 ControllerId, const TArray<TouchInput>& InTouchInputStack)
 {
     for(int i = 0; i < InTouchInputStack.Num(); ++i)
     {
@@ -406,8 +201,10 @@ void FIOSInputInterface::ProcessTouchesAndKeys(uint32 ControllerId, const TArray
 		///The FInputDeviceScope::HardwareDeviceIdentifier has to be one of values in UInputPlatformSettings::HardwareDevices.
 		// This is a temp solution with a hardcoded string which can be mapped to FHardwareDeviceIdentifier::DefaultMobileTouch.
 		// TODO: Future improvement is needed to acquire them by values in the iOS input device info.
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		FInputDeviceScope InputScope(nullptr, InputClassName_DefaultMobileTouch, 0, HardwareDeviceIdentifier_DefaultMobileTouch);
-		
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
         // send input to handler
         if (Touch.Type == TouchBegan)
         {
@@ -430,119 +227,109 @@ void FIOSInputInterface::ProcessTouchesAndKeys(uint32 ControllerId, const TArray
             MessageHandler->OnTouchFirstMove(Touch.Position, Touch.Force, Touch.Handle, ControllerId);
         }
     }
-    
-    // these come in pairs
-    for(int32 KeyIndex = 0; KeyIndex < InKeyInputStack.Num(); KeyIndex+=2)
-    {
-        int32 KeyCode = InKeyInputStack[KeyIndex];
-        int32 CharCode = InKeyInputStack[KeyIndex + 1];
-        MessageHandler->OnKeyDown(KeyCode, CharCode, false);
-        MessageHandler->OnKeyChar((TCHAR)CharCode,  false);
-        MessageHandler->OnKeyUp  (KeyCode, CharCode, false);
-    }
 }
 
-void FIOSInputInterface::ProcessDeferredEvents()
+void FIOSInputInterface::ProcessGestures(uint32 ControllerId, const TArray<GestureInput>& InGestureInputStack)
 {
-    TArray<FDeferredIOSEvent> EventsToProcess;
+	// Remap the controller ID to FInputDeviceId, matching ProcessTouchesAndKeys.
+	FPlatformUserId UserId = FGenericPlatformMisc::GetPlatformUserForUserIndex(ControllerId);
+	FInputDeviceId DeviceId = INPUTDEVICEID_NONE;
+	IPlatformInputDeviceMapper::Get().RemapControllerIdToPlatformUserAndDevice(ControllerId, UserId, DeviceId);
 
-    EventsMutex.Lock();
-    EventsToProcess.Append(DeferredEvents);
-    DeferredEvents.Empty();
-    EventsMutex.Unlock();
+	// Inject deferred releases for discrete gestures (Tap, Flick) from the previous
+	// frame so EvaluateKeyMapState had one full tick to read the non-zero press value.
+	for (const GestureInput& Release : PendingDiscreteGestureReleases)
+	{
+		MessageHandler->OnNativeGestureEnd(Release.Type, Release.Delta, 0.0f, false, UserId, DeviceId);
+	}
+	PendingDiscreteGestureReleases.Reset();
 
-    for (uint32_t Index = 0; Index < EventsToProcess.Num(); ++Index)
-    {
-        ProcessEvent(EventsToProcess[Index]);
-    }
-}
+	for (const GestureInput& Gesture : InGestureInputStack)
+	{
+		// Convert gesture values to match software gesture output.
+		FVector2D ConvertedDelta = Gesture.Delta;
 
-void FIOSInputInterface::ProcessEvent(const FDeferredIOSEvent& Event)
-{
-    if (Event.type != EIOSEventType::Invalid)
-    {
-        switch (Event.type)
-        {
-            case EIOSEventType::KeyDown:
-            {
-                MessageHandler->OnKeyDown(Event.keycode, Event.charcode, false);
-                break;
-            }
-            case EIOSEventType::KeyUp:
-            {
-                MessageHandler->OnKeyUp(Event.keycode, Event.charcode, false);
-                break;
-            }
-            case EIOSEventType::LeftMouseDown:
-            {
-                MessageHandler->OnMouseDown(nullptr, EMouseButtons::Left);
-                break;
-            }
-            case EIOSEventType::LeftMouseUp:
-            {
-                MessageHandler->OnMouseUp(EMouseButtons::Left);
-                break;
-            }
-            case EIOSEventType::RightMouseDown:
-            {
-                MessageHandler->OnMouseDown(nullptr, EMouseButtons::Right);
-                break;
-            }
-            case EIOSEventType::RightMouseUp:
-            {
-                MessageHandler->OnMouseUp(EMouseButtons::Right);
-                break;
-            }
-            case EIOSEventType::MiddleMouseDown:
-            {
-                MessageHandler->OnMouseDown(nullptr, EMouseButtons::Middle);
-                break;
-            }
-            case EIOSEventType::MiddleMouseUp:
-            {
-                MessageHandler->OnMouseUp(EMouseButtons::Middle);
-                break;
-            }
-            case EIOSEventType::ThumbDown+0:
-            {
-                MessageHandler->OnMouseDown(nullptr, EMouseButtons::Thumb01);
-                break;
-            }
-            case EIOSEventType::ThumbUp+0:
-            {
-                MessageHandler->OnMouseUp(EMouseButtons::Thumb01);
-                break;
-            }
-            case EIOSEventType::ThumbDown+1:
-            {
-                MessageHandler->OnMouseDown(nullptr, EMouseButtons::Thumb02);
-                break;
-            }
-            case EIOSEventType::ThumbUp+1:
-            {
-                MessageHandler->OnMouseUp(EMouseButtons::Thumb02);
-                break;
-            }
-        }
-    }
+		switch (Gesture.Type)
+		{
+		case EGestureEvent::Magnify:
+			if (Gesture.bIsStart)
+			{
+				CumulativePinchScale = static_cast<float>(Gesture.Delta.X);
+			}
+			else
+			{
+				CumulativePinchScale *= static_cast<float>(Gesture.Delta.X);
+			}
+			ConvertedDelta = FVector2D(CumulativePinchScale, 0.0);
+			if (Gesture.bIsEnd)
+			{
+				CumulativePinchScale = 1.0f;
+			}
+			break;
+
+		default:
+			break;
+		}
+
+		if (Gesture.bIsStart)
+		{
+			if (Gesture.bIsEnd)
+			{
+				NSLog(@"Warning: Gesture event (type %d) has both bIsStart and bIsEnd set; treating as Begin.", (int)Gesture.Type);
+			}
+			MessageHandler->OnNativeGestureBegin(Gesture.Type, ConvertedDelta, 0.0f, false, UserId, DeviceId);
+		}
+		else if (Gesture.bIsEnd)
+		{
+			MessageHandler->OnNativeGestureEnd(Gesture.Type, ConvertedDelta, 0.0f, false, UserId, DeviceId);
+		}
+		else
+		{
+			// Treat gesture events with false values of bIsStart and bIsEnd as Update.
+			MessageHandler->OnNativeGestureUpdate(Gesture.Type, ConvertedDelta, 0.0f, false, UserId, DeviceId);
+		}
+
+		// For discrete (one-shot) gestures, defer the release to next frame.
+		// The press sets RawValue to the gesture value; the deferred release
+		// clears it after EvaluateKeyMapState has had one tick to read it.
+		const bool bIsDiscreteGesture = (Gesture.Type == EGestureEvent::Tap || Gesture.Type == EGestureEvent::Flick);
+		if (bIsDiscreteGesture && Gesture.bIsStart)
+		{
+			GestureInput DeferredRelease;
+			DeferredRelease.Type = Gesture.Type;
+			DeferredRelease.Delta = FVector2D::ZeroVector;
+			DeferredRelease.bIsStart = false;
+			DeferredRelease.bIsEnd = true;
+			PendingDiscreteGestureReleases.Add(DeferredRelease);
+		}
+	}
 }
 
 void FIOSInputInterface::SendControllerEvents()
 {
+	KeyboardController->SendControllerEvents();
+	MouseController->SendControllerEvents();
+
     TArray<TouchInput> LocalTouchInputStack;
-    TArray<int32> LocalKeyInputStack;
     {
         FScopeLock Lock(&CriticalSection);
         Exchange(LocalTouchInputStack, TouchInputStack);
-        Exchange(LocalKeyInputStack, KeyInputStack);
     }
     
 #if !PLATFORM_TVOS
     // on ios, touches always go go player 0
-    ProcessTouchesAndKeys(0, LocalTouchInputStack, LocalKeyInputStack);
+    ProcessTouchesAndKeys(0, LocalTouchInputStack);
 #endif
-    ProcessDeferredEvents();
 
+	// Not sure if I should put TVOS as an exception for gesture handling.
+	// It won't be harmful to keep TVOS in the list - If without gesture support, anyways the input stack will be empty.
+	TArray<GestureInput> LocalGestureInputStack;
+    {
+        FScopeLock Lock(&CriticalSection);
+		Exchange(LocalGestureInputStack, GestureInputStack);
+    }
+	// On iOS, gestures always go to player 0, matching touch input above.
+	ProcessGestures(0, LocalGestureInputStack);
     
 #if !PLATFORM_TVOS // @todo tvos: This needs to come from the Microcontroller rotation
     if (!bPauseMotion)
@@ -633,51 +420,15 @@ void FIOSInputInterface::SendControllerEvents()
     }
 #endif
     
-    if ( bHaveMouse )
-    {
-        MessageHandler->OnRawMouseMove(FMath::TruncToInt(MouseDeltaX), FMath::TruncToInt(MouseDeltaY));
-        MouseDeltaX = 0.f;
-        MouseDeltaY = 0.f;
-        
-        MessageHandler->OnMouseWheel( ScrollDeltaY );
-        ScrollDeltaY = 0.f;
-    }
-    
     // Generic Controller update
     FAppleControllerInterface::SendControllerEvents();
-    
-#if PLATFORM_TVOS
-    // tvOS specific controller enumeration to handle micro input if no gamepad
-    for(int32 i = 0; i < UE_ARRAY_COUNT(Controllers); ++i)
-    {
-        FUserController& Controller = Controllers[i];
-        if(Controller.PreviousExtendedGamepad == nil)
-        {
-            GCController* Cont = Controller.Controller;
-            GCMicroGamepad* MicroGamepad = [Cont capture].microGamepad;
-            if (MicroGamepad != nil && Controller.PlayerIndex != PlayerIndex::PlayerUnset)
-            {
-                const GCMicroGamepad* PreviousMicroGamepad = Controller.PreviousMicroGamepad;
+}
 
-                HandleButtonGamepad(FGamepadKeyNames::FaceButtonBottom, i);
-                HandleButtonGamepad(FGamepadKeyNames::FaceButtonLeft, i);
-                HandleButtonGamepad(FGamepadKeyNames::SpecialRight, i);
-                
-                HandleAnalogGamepad(FGamepadKeyNames::LeftAnalogX, i);
-                HandleAnalogGamepad(FGamepadKeyNames::LeftAnalogY, i);
-
-                HandleButtonGamepad(FGamepadKeyNames::LeftStickUp, i);
-                HandleButtonGamepad(FGamepadKeyNames::LeftStickDown, i);
-                HandleButtonGamepad(FGamepadKeyNames::LeftStickRight, i);
-                HandleButtonGamepad(FGamepadKeyNames::LeftStickLeft, i);
-                
-                [Controller.PreviousMicroGamepad release];
-                Controller.PreviousMicroGamepad = MicroGamepad;
-                [Controller.PreviousMicroGamepad retain];
-            }
-        }
-    }
-#endif
+void FIOSInputInterface::SetMessageHandler(const TSharedRef<FGenericApplicationMessageHandler>& InMessageHandler)
+{
+	FAppleControllerInterface::SetMessageHandler(InMessageHandler);
+	KeyboardController->SetMessageHandler(InMessageHandler);
+	MouseController->SetMessageHandler(InMessageHandler);
 }
 
 void FIOSInputInterface::QueueTouchInput(const TArray<TouchInput>& InTouchEvents)
@@ -687,13 +438,15 @@ void FIOSInputInterface::QueueTouchInput(const TArray<TouchInput>& InTouchEvents
     TouchInputStack.Append(InTouchEvents);
 }
 
-void FIOSInputInterface::QueueKeyInput(int32 Key, int32 Char)
+void FIOSInputInterface::QueueGestureInput(const TArray<GestureInput>& InGestureInputs)
 {
-    FScopeLock Lock(&CriticalSection);
-    
-    // put the key and char into the array
-    KeyInputStack.Add(Key);
-    KeyInputStack.Add(Char);
+	if (!FGenericPlatformApplicationMisc::AreNativeGesturesEnabled())
+	{
+		return;
+	}
+
+	FScopeLock Lock(&CriticalSection);
+	GestureInputStack.Append(InGestureInputs);
 }
 
 void FIOSInputInterface::EnableMotionData(bool bEnable)
@@ -716,6 +469,31 @@ void FIOSInputInterface::EnableMotionData(bool bEnable)
 bool FIOSInputInterface::IsMotionDataEnabled() const
 {
     return !bPauseMotion;
+}
+
+TWeakPtr<FAppleKeyboardController> FIOSInputInterface::GetKeyboardController()
+{
+	return KeyboardController;
+}
+
+TWeakPtr<FAppleMouseController> FIOSInputInterface::GetMouseController()
+{
+	return MouseController;
+}
+
+void FIOSInputInterface::SetKeyboardControllerInhibited(bool bInhibited)
+{
+	return KeyboardController->SetInhibited(bInhibited);
+}
+
+bool FIOSInputInterface::IsKeyboardControllerInhibited() const
+{
+	return KeyboardController->IsInhibited();
+}
+
+bool FIOSInputInterface::IsAnyPhysicalKeyboardConnected() const
+{
+	return KeyboardController->IsAnyKeyboardConnected();
 }
 
 void FIOSInputInterface::GetMovementData(FVector& Attitude, FVector& RotationRate, FVector& Gravity, FVector& Acceleration)
@@ -850,6 +628,14 @@ bool FIOSInputInterface::Exec_Runtime(UWorld* InWorld, const TCHAR* Cmd, FOutput
 
 void FIOSInputInterface::SetForceFeedbackChannelValue(int32 ControllerId, FForceFeedbackChannelType ChannelType, float Value)
 {
+    // If a controller with CoreHaptics support is bound to this id, route the feedback to its handles.
+    // The phone-vibration fallback below stays in place for SiriRemote/older MFi pads with no GCDeviceHaptics.
+    if (ControllerHasHaptics(ControllerId))
+    {
+        FAppleControllerInterface::SetForceFeedbackChannelValue(ControllerId, ChannelType, Value);
+        return;
+    }
+
     if(IsGamepadAttached() && bControllersBlockDeviceFeedback)
     {
         Value = 0.0f;
@@ -915,6 +701,14 @@ void FIOSInputInterface::SetForceFeedbackChannelValue(int32 ControllerId, FForce
 
 void FIOSInputInterface::SetForceFeedbackChannelValues(int32 ControllerId, const FForceFeedbackValues &Values)
 {
+    // Prefer the controller's GCDeviceHaptics when available so we don't lose per-channel resolution
+    // by collapsing to a single max value for phone vibration.
+    if (ControllerHasHaptics(ControllerId))
+    {
+        FAppleControllerInterface::SetForceFeedbackChannelValues(ControllerId, Values);
+        return;
+    }
+
     // Use largest vibration state as value
     float MaxLeft = Values.LeftLarge > Values.LeftSmall ? Values.LeftLarge : Values.LeftSmall;
     float MaxRight = Values.RightLarge > Values.RightSmall ? Values.RightLarge : Values.RightSmall;

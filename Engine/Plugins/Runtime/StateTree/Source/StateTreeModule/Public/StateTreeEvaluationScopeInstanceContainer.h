@@ -72,13 +72,13 @@ namespace UE::StateTree::InstanceData
 		}
 
 		/** @return specified item of an added structure. */
-		[[nodiscard]] FStateTreeDataView GetDataView(FStateTreeDataHandle DataHandle)
+		[[nodiscard]] FStructView GetDataView(FStateTreeDataHandle DataHandle)
 		{
 			return Get(DataHandle)->Instance;
 		}
 
 		/** @return specified item if the structure was added. */
-		[[nodiscard]] FStateTreeDataView* GetDataViewPtr(FStateTreeDataHandle DataHandle)
+		[[nodiscard]] FStructView* GetDataViewPtr(FStateTreeDataHandle DataHandle)
 		{
 			FItem* FoundItem = Get(DataHandle);
 			return FoundItem ? &FoundItem->Instance : nullptr;
@@ -103,7 +103,7 @@ namespace UE::StateTree::InstanceData
 	private:
 		struct FItem
 		{
-			FStateTreeDataView Instance;
+			FStructView Instance;
 			FStateTreeDataHandle DataHandle;
 		};
 

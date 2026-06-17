@@ -7,6 +7,7 @@
 #include "MetaHumanDefaultGroomPipeline.generated.h"
 
 struct FInstancedPropertyBag;
+class UMaterialInstance;
 class UMaterialInstanceConstant;
 class UTexture;
 
@@ -160,21 +161,25 @@ public:
 
 #if WITH_EDITOR
 	void SetFaceMaterialParameters(
-		const TArray<UMaterialInstanceConstant*>& FaceMaterials,
+		const TArray<UMaterialInstance*>& FaceMaterials,
 		const TArray<int32>& LODToMaterial,
 		FName SlotName,
 		const FInstancedPropertyBag& InstanceParameters,
+		bool bIsProduction,
 		bool bHideHair,
+		bool bForceCards,
 		int32& OutFirstLODBaked) const;
+
+	virtual void SetPostAssemblyParameters(const FSetPostAssemblyParametersParams& Params, FInstancedStruct& InOutItemAssemblyOutput) const override;
 #endif
 
 protected:
-	virtual void OverrideInitialMaterialValues(TNotNull<UMaterialInstanceDynamic*> InMID, FName InSlotName, int32 SlotIndex) const override;
+	virtual void OverrideInitialMaterialValues(TNotNull<UMaterialInstanceDynamic*> InMID, FName InSlotName) const override;
 
 private:
 #if WITH_EDITOR
 	void SetFaceMaterialParametersForLOD(
-		UMaterialInstanceConstant* FaceMaterial,
+		UMaterialInstance* FaceMaterial,
 		FName SlotName,
 		const FInstancedPropertyBag& InstanceParameters,
 		UTexture* Texture) const;

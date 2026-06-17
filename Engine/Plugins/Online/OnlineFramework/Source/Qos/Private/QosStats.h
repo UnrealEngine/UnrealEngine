@@ -149,7 +149,7 @@ private:
 			NumTotalSearches(0),
 			NumSuccessAttempts(0)
 		{}
-		~FQosStats_CompletePass() {}
+		~FQosStats_CompletePass() = default;
 	};
 
 	// Events
@@ -217,7 +217,7 @@ private:
 public:
 
 	FQosDatacenterStats();
-	virtual ~FQosDatacenterStats() {}
+	virtual ~FQosDatacenterStats() = default;
 
 	/**
 	 * Start a Qos search pass

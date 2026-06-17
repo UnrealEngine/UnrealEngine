@@ -100,6 +100,7 @@ namespace UE::MovieGraph::Private
 
 UMovieGraphNode::UMovieGraphNode()
 {
+	
 }
 
 TArray<FMovieGraphPinProperties> UMovieGraphNode::GetExposedPinProperties() const
@@ -201,6 +202,11 @@ void UMovieGraphNode::UnpromotePropertyFromPin(const FName& PropertyName)
 	}
 	
 	UpdatePins();
+}
+
+bool UMovieGraphNode::GetCustomPromotionDefaultValue(const FMovieGraphPropertyInfo& InPropertyInfo, FString& OutSerializedValue) const
+{
+	return false;
 }
 
 TArray<const FProperty*> UMovieGraphNode::GetAllOverrideableProperties() const
@@ -491,6 +497,19 @@ bool UMovieGraphNode::GetDynamicPropertyValue(const FName PropertyName, FString&
 	}
 
 	return Result.IsValid();
+}
+
+UMovieGraphMutableValueView* UMovieGraphNode::GetDynamicPropertiesView() const
+{
+	// Lazily instantiate the view
+	if (!DynamicPropertiesView)
+	{
+		UMovieGraphNode* MutableThis = const_cast<UMovieGraphNode*>(this);
+		DynamicPropertiesView = NewObject<UMovieGraphMutableValueView>(MutableThis, TEXT("DynamicPropertiesView"));
+		DynamicPropertiesView->ViewProperties(&MutableThis->DynamicProperties);
+	}
+
+	return DynamicPropertiesView.Get();
 }
 
 const FBoolProperty* UMovieGraphNode::FindOverridePropertyForDynamicProperty(const FName& InPropertyName) const

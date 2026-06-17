@@ -2,9 +2,6 @@
 
 #pragma once
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_4
-#include "CoreMinimal.h"
-#endif
 #include "UObject/ObjectMacros.h"
 #include "Templates/SubclassOf.h"
 #include "NavAreas/NavAreaMeta.h"
@@ -71,5 +68,7 @@ class UNavAreaMeta_SwitchByAgent : public UNavAreaMeta
 #if WITH_EDITOR
 	/** setup AgentXArea properties */
 	NAVIGATIONSYSTEM_API virtual void UpdateAgentConfig();
+
+	static bool bUpdateAgentConfigCallbackRegistered;
 #endif
 };

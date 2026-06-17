@@ -26,6 +26,11 @@ namespace Chaos::Private
 	class FMeshContactGenerator;
 }
 
+namespace UE::Physics
+{
+	class FHeightFieldGeometry;
+}
+
 namespace Chaos
 {
 	class FHeightField final : public FImplicitObject
@@ -40,7 +45,7 @@ namespace Chaos
 		// Not required as long as FImplicitObject also has deleted move constructor (adding this causes an error on Linux build)
 		//FHeightField(FHeightField&& Other) = default;
 
-		virtual ~FHeightField() {}
+		virtual ~FHeightField() = default;
 
 		/** Support for editing a subsection of the heightfield */
 		CHAOS_API void EditHeights(TArrayView<FReal> InHeights, int32 InBeginRow, int32 InBeginCol, int32 InNumRows, int32 InNumCols);
@@ -1123,6 +1128,7 @@ namespace Chaos
 		// Needed for serialization
 		FHeightField() : FImplicitObject(EImplicitObject::HasBoundingBox, ImplicitObjectType::HeightField) {}
 		friend FImplicitObject;
+		friend UE::Physics::FHeightFieldGeometry;
 
 		template <typename QueryGeomType>
 		bool OverlapGeomImp(const QueryGeomType& QueryGeom, const FRigidTransform3& QueryTM, const FReal Thickness, FMTDInfo* OutMTD = nullptr) const;

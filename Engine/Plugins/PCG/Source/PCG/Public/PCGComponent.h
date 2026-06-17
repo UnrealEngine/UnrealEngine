@@ -3,11 +3,15 @@
 #pragma once
 
 #include "PCGCommon.h"
+#include "PCGComponentExecutionState.h"
 #include "PCGGraphExecutionInspection.h"
 #include "PCGGraphExecutionStateInterface.h"
+#include "PCGManagedResourceContainer.h"
 #include "PCGNode.h"
 #include "PCGSettings.h"
+#include "ChangeTracking/PCGChangeTracker.h"
 #include "Data/PCGToolData.h"
+#include "Graph/PCGSourceDataContainer.h"
 #include "Graph/PCGStackContext.h"
 #include "Grid/PCGGridDescriptor.h"
 #include "Utils/PCGExtraCapture.h"
@@ -42,6 +46,7 @@ class FLandscapeProxyComponentDataChangedParams;
 class UClass;
 struct FPCGContext;
 struct FPCGStackContext;
+struct FPCGMoveResourceParams;
 namespace UE 
 {
 	class FPCGInternalHelpers;
@@ -56,6 +61,7 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnPCGGraphStartGeneratingExternal, 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnPCGGraphCancelledExternal, UPCGComponent*, PCGComponent);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnPCGGraphGeneratedExternal, UPCGComponent*, PCGComponent);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnPCGGraphCleanedExternal, UPCGComponent*, PCGComponent);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnPCGLinkClearedExternal, UPCGComponent*, PCGComponent, UObject*, NewOwner);
 
 UENUM(Blueprintable)
 enum class EPCGComponentInput : uint8
@@ -87,64 +93,20 @@ enum class EPCGComponentDirtyFlag : uint8
 };
 ENUM_CLASS_FLAGS(EPCGComponentDirtyFlag);
 
+UENUM()
+enum class EPCGIgnoreChangeOriginReason : uint8
+{
+	None = 0,
+	ComponentDisabledLandscapeTracking,
+	GraphDisabledLandscapeTracking,
+	GenerationIgnoredObject,
+	GraphIgnoredClass
+};
+
 namespace PCGTestsCommon
 {
 	struct FTestData;
 }
-
-class FPCGComponentExecutionState : public IPCGGraphExecutionState
-{
-	friend class UPCGComponent;
-
-public:
-	virtual UPCGData* GetSelfData() const override;
-	virtual int32 GetSeed() const override;
-	virtual FString GetDebugName() const override;
-	virtual FTransform GetTransform() const override;
-	virtual FTransform GetOriginalTransform() const override;
-	virtual UWorld* GetWorld() const override;
-	virtual bool HasAuthority() const override;
-	virtual FBox GetBounds() const override;
-	virtual FBox GetOriginalBounds() const override;
-	virtual FBox GetLocalSpaceBounds() const override;
-	virtual FBox GetOriginalLocalSpaceBounds() const override;
-	virtual bool Use2DGrid() const override;
-	virtual UPCGGraph* GetGraph() const override;
-	virtual UPCGGraphInstance* GetGraphInstance() const override;
-	virtual void OnGraphExecutionAborted(bool bQuiet, bool bCleanupUnusedResources) override;
-	virtual void Cancel() override;
-	virtual bool IsGenerating() const override;
-	virtual void ExecutePreGraph(FPCGContext* InContext) override;
-	virtual bool IsManagedByRuntimeGenSystem() const override;
-	virtual IPCGGraphExecutionSource* GetOriginalSource() const override;
-	virtual IPCGGraphExecutionSource* GetLocalSource(const FPCGGridDescriptor& GridDescriptor, const FIntVector& CellCoords) const override;
-	virtual bool IsPartitioned() const override;
-	virtual bool IsLocalSource() const override;
-	virtual FPCGGridDescriptor GetGridDescriptor(uint32 InGridSize) const override;
-	virtual uint32 GetGenerationGridSize() const override;
-	virtual FPCGTaskId GetGenerationTaskId() const override;
-	virtual void StoreOutputDataForPin(const FString& InResourceKey, const FPCGDataCollection& InData) const override;
-	virtual const FPCGDataCollection* RetrieveOutputDataForPin(const FString& InResourceKey) const override;
-	virtual void AddToManagedResources(UPCGManagedResource* InResource) override;
-	virtual FPCGTaskId GenerateLocalGetTaskId(EPCGHiGenGrid Grid = EPCGHiGenGrid::Uninitialized) override;
-
-#if WITH_EDITOR
-	virtual const PCGUtils::FExtraCapture& GetExtraCapture() const override;
-	virtual PCGUtils::FExtraCapture& GetExtraCapture() override;
-
-	virtual const FPCGGraphExecutionInspection& GetInspection() const override;
-	virtual FPCGGraphExecutionInspection& GetInspection() override;
-
-	virtual void RegisterDynamicTracking(const UPCGSettings* InSettings, const TArrayView<TPair<FPCGSelectionKey, bool>>& InDynamicKeysAndCulling) override;
-	virtual void RegisterDynamicTracking(const FPCGSelectionKeyToSettingsMap& InKeysToSettings) override;
-	
-	virtual bool IsRefreshInProgress() const override;
-	virtual FPCGDynamicTrackingPriority GetDynamicTrackingPriority() const override;
-#endif // WITH_EDITOR
-
-private:
-	UPCGComponent* Component = nullptr;
-};
 
 UCLASS(MinimalAPI, BlueprintType, ClassGroup = (Procedural), meta = (BlueprintSpawnableComponent, PrioritizeCategories = "PCG"))
 class UPCGComponent : public UActorComponent, public IPCGGraphExecutionSource
@@ -157,7 +119,7 @@ class UPCGComponent : public UActorComponent, public IPCGGraphExecutionSource
 	friend class UPCGManagedActors;
 	friend class UPCGSubsystem;
 	friend class FPCGGraphExecutor;
-	friend class FPCGActorAndComponentMapping;
+	friend class FPCGTrackingManager;
 	friend class UE::FPCGInternalHelpers;
 	friend struct FPCGWorldPartitionBuilder;
 
@@ -173,6 +135,7 @@ public:
 	UE_API virtual void PostInitProperties() override;
 	UE_API virtual void BeginDestroy() override;
 	UE_API virtual bool IsEditorOnly() const override;
+	UE_API virtual bool NeedsLoadForTargetPlatform(const ITargetPlatform* TargetPlatform) const override;
 
 #if WITH_EDITOR
 	UE_API virtual bool CanEditChange(const FProperty* InProperty) const override;
@@ -215,7 +178,14 @@ public:
 
 	UE_API bool CanPartition() const;
 
+	/**
+	 * Returns the underlying PCG Graph for this component.
+	 * Note that this is not the Graph Instance on the PCG Component, but the PCG Graph asset at the top of the instance hierarchy.
+	 * If it is needed to set Graph Parameters on the component, use the GraphInstance.
+	 */
+	UFUNCTION(BlueprintCallable, Category = PCG)
 	UE_API UPCGGraph* GetGraph() const;
+
 	UPCGGraphInstance* GetGraphInstance() const { return GraphInstance; }
 
 	UE_API void SetGraphLocal(UPCGGraphInterface* InGraph);
@@ -236,7 +206,7 @@ public:
 	UE_API void AddActorsToManagedResources(const TArray<AActor*>& InActors);
 
 public:
-	bool AreManagedResourcesAccessible() const { return !GeneratedResourcesInaccessible; }
+	UE_API bool AreManagedResourcesAccessible() const;
 	UE_API void ForEachManagedResource(TFunctionRef<void(UPCGManagedResource*)> InFunction);
 	UE_API void ForEachConstManagedResource(TFunctionRef<void(const UPCGManagedResource*)> InFunction) const;
 
@@ -251,11 +221,11 @@ public:
 	UE_API void GenerateLocal(bool bForce);
 
 	/** Requests the component to generate only on the specified grid level (all grid levels if EPCGHiGenGrid::Uninitialized). */
-	UE_API void GenerateLocal(EPCGComponentGenerationTrigger RequestedGenerationTrigger, bool bForce, EPCGHiGenGrid Grid = EPCGHiGenGrid::Uninitialized, const TArray<FPCGTaskId>& Dependencies = {});
+	UE_API void GenerateLocal(EPCGComponentGenerationTrigger RequestedGenerationTrigger, bool bForce, uint32 Grid = PCGHiGenGrid::UninitializedGridSize(), const TArray<FPCGTaskId>& Dependencies = {});
 
 	UE_API FPCGTaskId GenerateLocalGetTaskId(bool bForce);
-	UE_API FPCGTaskId GenerateLocalGetTaskId(EPCGComponentGenerationTrigger RequestedGenerationTrigger, bool bForce, EPCGHiGenGrid Grid = EPCGHiGenGrid::Uninitialized);
-	UE_API FPCGTaskId GenerateLocalGetTaskId(EPCGComponentGenerationTrigger RequestedGenerationTrigger, bool bForce, EPCGHiGenGrid Grid, const TArray<FPCGTaskId>& Dependencies);
+	UE_API FPCGTaskId GenerateLocalGetTaskId(EPCGComponentGenerationTrigger RequestedGenerationTrigger, bool bForce, uint32 Grid = PCGHiGenGrid::UninitializedGridSize());
+	UE_API FPCGTaskId GenerateLocalGetTaskId(EPCGComponentGenerationTrigger RequestedGenerationTrigger, bool bForce, uint32 Grid, const TArray<FPCGTaskId>& Dependencies);
 
 	/** Cleans up the generation from a local (vs. remote) standpoint. Will not be replicated. Will be delayed. */
 	UFUNCTION(BlueprintCallable, Category = PCG)
@@ -297,13 +267,18 @@ public:
 	UFUNCTION(BlueprintCallable, Category = PCG)
 	const FPCGDataCollection& GetGeneratedGraphOutput() const { return GeneratedGraphOutput; }
 
-	/** Move all generated resources under a new actor, following a template (AActor if not provided), clearing all link to this PCG component. Returns the new actor.*/
+	/** Move all generated resources under a new actor, following a template, clearing all link to this PCG component. Returns the newly created actor. */
 	UFUNCTION(BlueprintCallable, Category = PCG)
 	UE_API AActor* ClearPCGLink(UClass* TemplateActor = nullptr);
 
+	/** Move all generated resources that meet the params requirements, following a template and clearing all link to this PCG component. Returns the newly created actor. */
+	UE_API AActor* ClearPCGLink(const FPCGMoveResourceParams& Params);
+
 	uint32 GetGenerationGridSize() const { return GenerationGridSize; }
 	void SetGenerationGridSize(uint32 InGenerationGridSize) { GenerationGridSize = InGenerationGridSize; }
-	UE_API EPCGHiGenGrid GetGenerationGrid() const;
+
+	/** Get the grid that this component is executing on without grid scaling applied. */
+	EPCGHiGenGrid GetUnscaledGenerationGrid() const;
 
 	/** Store data with a resource key that identifies the pin. */
 	UE_API void StoreOutputDataForPin(const FString& InResourceKey, const FPCGDataCollection& InData);
@@ -320,11 +295,14 @@ public:
 	/** Get the generation radii that are currently active for this component. */
 	UE_API const FPCGRuntimeGenerationRadii& GetGenerationRadii() const;
 
-	/** Get the runtime generation radius for the given grid size. */
-	UE_API double GetGenerationRadiusFromGrid(EPCGHiGenGrid Grid) const;
+	/** Get the runtime generation radius for the given (scaled) grid size. */
+	UE_API double GetGenerationRadiusFromGrid(uint32 Grid) const;
 
-	/** Compute the runtime cleanup radius for the given grid size. */
-	UE_API double GetCleanupRadiusFromGrid(EPCGHiGenGrid Grid) const;
+	/** Compute the runtime cleanup radius for the given (scaled) grid size. */
+	UE_API double GetCleanupRadiusFromGrid(uint32 Grid) const;
+
+	/** Allows executing runtime PCG graphs without partition actors and local PCG components. */
+	UE_API bool UseActorComponentlessGeneration() const;
 
 	/** Called during execution if one or more procedural ISM components are in use. */
 	void NotifyProceduralInstancesInUse() { bProceduralInstancesInUse = true; }
@@ -359,6 +337,7 @@ public:
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = RuntimeGeneration, meta = (EditCondition = "GenerationTrigger == EPCGComponentGenerationTrigger::GenerateAtRuntime && bOverrideGenerationRadii", EditConditionHides))
 	FPCGRuntimeGenerationRadii GenerationRadii;
 
+public:
 	/** A Scheduling Policy dictates the order in which instances of this component will be scheduled. */
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, NoClear, Category = RuntimeGeneration, meta = (EditCondition = "GenerationTrigger == EPCGComponentGenerationTrigger::GenerateAtRuntime", EditConditionHides))
 	TSubclassOf<UPCGSchedulingPolicyBase> SchedulingPolicyClass;
@@ -415,11 +394,15 @@ public:
 	/** Event dispatched when a graph cleans on this component. */
 	UPROPERTY(BlueprintAssignable, meta = (DisplayName = "On Graph Cleaned"))
 	FOnPCGGraphCleanedExternal OnPCGGraphCleanedExternal;
+	/** Event dispatched when a component has finished to do its Clear PCG Link. */
+	UPROPERTY(BlueprintAssignable, meta = (DisplayName = "On PCG Link Cleared"))
+	FOnPCGLinkClearedExternal OnPCGLinkClearedExternal;
 
 	/** Flag to indicate whether this component has run in the editor. Note that for partitionable actors, this will always be false. */
 	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category = Debug, NonTransactional, meta = (NoResetToDefault))
 	bool bGenerated = false;
 
+	UE_DEPRECATED(5.8, "No longer used.")
 	UPROPERTY(NonPIEDuplicateTransient)
 	bool bRuntimeGenerated = false;
 
@@ -433,8 +416,12 @@ public:
 	bool IsGenerating() const { return CurrentGenerationTask != InvalidPCGTaskId; }
 	bool IsCleaningUp() const { return CurrentCleanupTask != InvalidPCGTaskId; }
 
+	/** Return if this component was already generated when it was loaded */
+	bool IsGeneratedOffline() const { return bGeneratedOffline; }
+
 	/** Returns task ids to do internal chaining */
 	FPCGTaskId GetGenerationTaskId() const { return CurrentGenerationTask; }
+	FPCGTaskId GetCleanupTaskId() const { return CurrentCleanupTask; }
 
 #if WITH_EDITOR
 	/** Schedules refresh of the component. If bCancelExistingRefresh is true, any existing refresh is cancelled and a new one is scheduled. */
@@ -469,6 +456,7 @@ public:
 	/** Did the given node produce one or more data items in the given stack during the last execution. */
 	UE_API bool HasNodeProducedData(const UPCGNode* InNode, const FPCGStack& Stack) const;
 
+	UE_DEPRECATED(5.8, "No longer supported")
 	UE_API bool IsObjectTracked(const UObject* InObject, bool& bOutIsCulled) const;
 
 	/** Know if we need to force a generation, in case of BP added to the world in editor */
@@ -495,6 +483,7 @@ public:
 
 	UE_API bool IsIgnoringChangeOrigin(const UObject* InChangeOrigin) const;
 	UE_API bool IsIgnoringAnyChangeOrigins(const TArrayView<const UObject*> InChangeOrigins, const UObject*& OutFirstObjectFound) const;
+	UE_API bool IsIgnoringAnyChangeOrigins(const TArrayView<const UObject*> InChangeOrigins, const UObject*& OutFirstObjectFound, EPCGIgnoreChangeOriginReason& OutReason) const;
 	UE_API void ResetIgnoredChangeOrigins(bool bLogIfAnyPresent);
 #endif
 
@@ -567,6 +556,7 @@ public:
 	UE_API FBox GetOriginalGridBounds() const;
 	UE_API FBox GetLocalSpaceBounds() const;
 	UE_API FBox GetOriginalLocalSpaceBounds() const;
+	UE_API FBox GetTotalBounds() const;
 
 	FBox GetLastGeneratedBounds() const { return LastGeneratedBounds; }
 
@@ -577,6 +567,9 @@ public:
 	static UE_API UPCGData* CreateActorPCGData(AActor* Actor, const UPCGComponent* Component, bool bParseActor = true);
 
 #if WITH_EDITOR
+
+	UE_DEPRECATED(all, "Do not use")
+	UE_API bool ShouldTrackLandscape() const;
 
 	UE_DEPRECATED(5.6, "Use FPCGGraphExecutionInspection::IsInspecting() instead")
 	UE_API bool IsInspecting() const;
@@ -627,8 +620,6 @@ protected:
 
 	/** Purges Actors and Components generated by PCG but are no longer managed by any PCG Component */
 	static UE_API void PurgeUnlinkedResources(const AActor* InActor);
-
-	UE_API void MarkSubObjectsAsGarbage();
 
 protected:
 	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category = Settings, Instanced, meta = (NoResetToDefault, DisplayPriority = 100))
@@ -686,7 +677,7 @@ private:
 	UE_API bool ShouldGenerate(bool bForce, EPCGComponentGenerationTrigger RequestedGenerationTrigger) const;
 
 	/* Internal call that allows to delay a Generate/Cleanup call, chain with dependencies and keep track of the task id created. This task id is also returned. */
-	UE_API FPCGTaskId GenerateInternal(bool bForce, EPCGHiGenGrid Grid, EPCGComponentGenerationTrigger RequestedGenerationTrigger, const TArray<FPCGTaskId>& Dependencies);
+	UE_API FPCGTaskId GenerateInternal(bool bForce, uint32 Grid, EPCGComponentGenerationTrigger RequestedGenerationTrigger, const TArray<FPCGTaskId>& Dependencies);
 
 	/* Internal call to create tasks to generate the component. If there is nothing to do, an invalid task id will be returned. Should only be used by the subsystem. */
 	UE_API FPCGTaskId CreateGenerateTask(bool bForce, const TArray<FPCGTaskId>& Dependencies);
@@ -700,7 +691,7 @@ private:
 	UE_API void OnProcessGraphAborted(bool bQuiet = false, bool bCleanupUnusedResources = true);
 	UE_API void CleanupUnusedManagedResources();
 	UE_API void ClearGraphGeneratedOutput(bool bClearLoadedPreviewData = false);
-	UE_API bool MoveResourcesToNewActor(AActor* InNewActor, bool bCreateChild);
+	UE_API bool MoveResourcesToNewActor(const FPCGMoveResourceParams& Params, bool bCreateChild);
 
 	/** Called as part of the RerunConstructionScript, just takes resources as-is, assumes current state is empty + the resources have been retargeted if needed */
 	UE_API void GetManagedResources(TArray<TObjectPtr<UPCGManagedResource>>& Resources) const;
@@ -709,12 +700,24 @@ private:
 	UE_API void RefreshAfterGraphChanged(UPCGGraphInterface* InGraph, EPCGChangeType ChangeType);
 	UE_API void OnGraphChanged(UPCGGraphInterface* InGraph, EPCGChangeType ChangeType);
 
+	UE_API void OnManagedResourceAdded(UPCGManagedResource* InResource);
+
 #if WITH_EDITOR
+
+public:
+	UE_API virtual bool Modify(bool bAlwaysMarkDirty = true) override;
+
+private:
 	UE_API virtual void PreEditChange(FProperty* PropertyAboutToChange) override;
 	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	UE_API virtual void PreEditUndo() override;
 	UE_API virtual void PostEditUndo() override;
+	UE_API virtual void PostEditUndo(TSharedPtr<ITransactionObjectAnnotation> TransactionAnnotation) override;
 
+protected:
+	UE_API virtual TSharedPtr<ITransactionObjectAnnotation> FactoryTransactionAnnotation(const ETransactionAnnotationCreationMode InCreationMode) const override;
+
+private:
 	/** Sets up actor, tracking, landscape and graph callbacks */
 	UE_API void SetupCallbacksOnCreation();
 
@@ -732,8 +735,6 @@ private:
 
 	/** Compare the temp map to the stored map for dynamic tracking and register/unregister accordingly. If it is a local component, it will push the info to the original. */
 	UE_API void UpdateDynamicTracking();
-
-	UE_API bool ShouldTrackLandscape() const;
 
 	UE_API void MarkResourcesAsTransientOnLoad();
 	UE_API bool DeletePreviewResources();
@@ -765,24 +766,32 @@ private:
 	TSet<TSoftObjectPtr<AActor>> GeneratedActors_DEPRECATED;
 #endif
 
+	UPROPERTY()
+	FPCGManagedResourceContainer ManagedResourceContainer;
+
 	// NOTE: This should not be made visible or editable because it will change the way the BP actors are
 	// duplicated/setup and might trigger an ensure in the resources.
+	UE_DEPRECATED(5.8, "Moved to ManagedResourceContainer")
 	UPROPERTY()
-	TArray<TObjectPtr<UPCGManagedResource>> GeneratedResources;
+	TArray<TObjectPtr<UPCGManagedResource>> GeneratedResources_DEPRECATED;
 
 #if WITH_EDITORONLY_DATA
-	UPROPERTY(Transient)
-	TArray<TObjectPtr<UPCGManagedResource>> LoadedPreviewResources;
-
 	UPROPERTY(Transient)
 	FPCGDataCollection LoadedPreviewGeneratedGraphOutput;
 
 	UPROPERTY(Transient, VisibleInstanceOnly, Category = Debug)
 	bool bGenerationInProgress = false;
-#endif
 
-	// When doing a cleanup, locking resource modification. Used as sentinel.
-	bool GeneratedResourcesInaccessible = false;
+	// In order to be more efficient for tracking when a partitioned PCG Component depends on another partitioned PCG component, keep the accumulated
+	// bounds of all the local changes.
+	UPROPERTY(Transient)
+	FBox LocalChangedBounds = FBox(EForceInit::ForceInit);
+
+	mutable PCG::FLock LocalChangedBoundsLock;
+#endif // WITH_EDITORONLY_DATA
+
+	// Flag to indicate whether this component was already generated on load.
+	bool bGeneratedOffline = false;
 
 	UPROPERTY(VisibleInstanceOnly, Category = Debug)
 	FBox LastGeneratedBounds = FBox(EForceInit::ForceInit);
@@ -816,52 +825,81 @@ private:
 #endif
 
 #if WITH_EDITORONLY_DATA
-	FPCGSelectionKeyToSettingsMap StaticallyTrackedKeysToSettings;
-
-	// Temporary storage for dynamic tracking that will be filled during component execution.
-	FPCGSelectionKeyToSettingsMap CurrentExecutionDynamicTracking;
-	// Temporary storage for dynamic tracking that will keep all settings that could have dynamic tracking, in order to detect changes.
-	TSet<const UPCGSettings*> CurrentExecutionDynamicTrackingSettings;
-	mutable FTransactionallySafeCriticalSection CurrentExecutionDynamicTrackingLock;
-
-	// Need to keep a reference to all tracked settings to still react to changes after a map load (since the component won't have been executed).
-	// Serialization will be done in the Serialize function
-	FPCGSelectionKeyToSettingsMap DynamicallyTrackedKeysToSettings;
+	FPCGChangeTracker ChangeTracker;
 #endif
 
-#if WITH_EDITOR
+#if PCG_PROFILING_ENABLED
 	FPCGGraphExecutionInspection ExecutionInspection;
+#endif // PCG_PROFILING_ENABLED
 
+#if WITH_EDITOR
 	/** The tracking system will not trigger a generation on this component for these change origins. Populated within the scope
 	* of an element. Entries removed when counter is decremented to 0, so empty map means no active ignores.
 	*/
 	TMap<TObjectKey<UObject>, int32> IgnoredChangeOriginsToCounters;
 	mutable FTransactionallySafeRWLock IgnoredChangeOriginsLock;
-#endif
+#endif // WITH_EDITOR
 
 	mutable FTransactionallySafeCriticalSection GeneratedResourcesLock;
+
+	/** Manual override for the enabling actor componentless generation. */
+	UPROPERTY(EditAnywhere, Category = "RuntimeGeneration|Advanced", meta = (EditCondition = "GenerationTrigger == EPCGComponentGenerationTrigger::GenerateAtRuntime", EditConditionHides))
+	bool bOverrideUseActorComponentlessGeneration = false;
+
+	/** [EXPERIMENTAL] Avoids creating partition actors and local PCG components. Any functionality which depends on a target actor/component are not supported in this mode. */
+	UPROPERTY(EditAnywhere, Category = "RuntimeGeneration|Advanced", meta = (EditCondition = "GenerationTrigger == EPCGComponentGenerationTrigger::GenerateAtRuntime && bOverrideUseActorComponentlessGeneration", EditConditionHides))
+	bool bUseActorComponentlessGeneration = false;
 
 	// Graph instance
 private:
 	/** Will set the given graph interface into our owned graph instance. Must not be used on local components.*/
 	UE_API void SetGraphInterfaceLocal(UPCGGraphInterface* InGraphInterface);
 
-#if WITH_EDITOR
+#if PCG_PROFILING_ENABLED
 public:
 	mutable PCGUtils::FExtraCapture ExtraCapture;
-#endif // WITH_EDITOR
-
-public:
-#if PCG_EXECUTION_CACHE_VALIDATION_ENABLED
-	bool bCanCreateExecutionCache = false;
-#endif
+#endif // PCG_PROFILING_ENABLED
 
 private:
+	/** Generalized storage for the execution source (ex. tool data, runtime gen data, manual overrides, etc.) */
+	UPROPERTY()
+	FPCGSourceDataContainer SourceDataContainer;
+
 	FPCGComponentExecutionState ExecutionState;
+
+	// Deprecated section
+public:
+	UE_DEPRECATED(5.8, "Use the version that takes uint32 grid size instead")
+	UE_API void GenerateLocal(EPCGComponentGenerationTrigger RequestedGenerationTrigger, bool bForce, EPCGHiGenGrid Grid = EPCGHiGenGrid::Uninitialized, const TArray<FPCGTaskId>& Dependencies = {});
+	UE_DEPRECATED(5.8, "Use the version that takes uint32 grid size instead")
+	UE_API FPCGTaskId GenerateLocalGetTaskId(EPCGComponentGenerationTrigger RequestedGenerationTrigger, bool bForce, EPCGHiGenGrid Grid);
+	UE_DEPRECATED(5.8, "Use the version that takes uint32 grid size instead")
+	UE_API FPCGTaskId GenerateLocalGetTaskId(EPCGComponentGenerationTrigger RequestedGenerationTrigger, bool bForce, EPCGHiGenGrid Grid, const TArray<FPCGTaskId>& Dependencies);
+	UE_DEPRECATED(5.8, "Use GetGenerationGridSize")
+	EPCGHiGenGrid GetGenerationGrid() const { return PCGHiGenGrid::GridSizeToGrid(GetGenerationGridSize()); }
+	UE_DEPRECATED(5.8, "Use version that takes uint32 grid size instead")
+	double GetGenerationRadiusFromGrid(EPCGHiGenGrid Grid) const { return GetGenerationRadiusFromGrid(PCGHiGenGrid::GridToGridSize(Grid)); }
+	UE_DEPRECATED(5.8, "Use version that takes uint32 grid size instead")
+	double GetCleanupRadiusFromGrid(EPCGHiGenGrid Grid) const { return GetCleanupRadiusFromGrid(PCGHiGenGrid::GridToGridSize(Grid)); }
 };
 
 USTRUCT()
-struct FDynamicTrackedKeyInstanceData
+struct UE_DEPRECATED(5.8, "Use FPCGTrackedKeyInstanceData instead") FDynamicTrackedKeyInstanceData
+{
+	GENERATED_BODY();
+
+	UPROPERTY()
+	FPCGSelectionKey SelectionKey;
+
+	UPROPERTY()
+	TSoftObjectPtr<const UPCGSettings> Settings;
+
+	UPROPERTY()
+	bool bValue = false;
+};
+
+USTRUCT()
+struct FPCGTrackedKeyInstanceData
 {
 	GENERATED_BODY();
 
@@ -909,10 +947,17 @@ protected:
 	UPROPERTY()
 	bool bForceGenerateOnBPAddedToWorld = false;
 
-	// UPCGComponent::DynamicallyTrackedKeysToSettings is not a property so we need to capture/apply it ourselves.
+	// UPCGComponent::bGeneratedOffline is not a property so we need to capture/apply it ourselves
+	UPROPERTY()
+	bool bGeneratedOffline = false;
+
+	// UPCGComponent::DynamicallyTrackedKeysToSettings/StaticallyTrackedKeysToSettings are not properties so we need to capture/apply them ourselves.
 	// To avoid having to write custom serialization code the map is converted into an array for serialization.
 	UPROPERTY()
-	TArray<FDynamicTrackedKeyInstanceData> DynamicallyTrackedKeysToSettings;
+	TArray<FPCGTrackedKeyInstanceData> DynamicallyTrackedKeysToSettings;
+
+	UPROPERTY()
+	TArray<FPCGTrackedKeyInstanceData> StaticallyTrackedKeysToSettings;
 #endif
 };
 

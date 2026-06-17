@@ -64,13 +64,13 @@ FCommand::EPathResult FCommand::ParseSwitchForPaths(const FString& Switch, TArra
 
 		if (!FPackageName::IsPackageFilename(Path))
 		{
-			UE_LOG(LogVirtualizationTool, Error, TEXT("Requested package file '%s' is not a valid package filename"), *Path);
+			UE_LOGF(LogVirtualizationTool, Error, "Requested package file '%ls' is not a valid package filename", *Path);
 			return EPathResult::Error;
 		}
 
 		if (!IFileManager::Get().FileExists(*Path))
 		{
-			UE_LOG(LogVirtualizationTool, Error, TEXT("Could not find the requested package file '%s'"), *Path);
+			UE_LOGF(LogVirtualizationTool, Error, "Could not find the requested package file '%ls'", *Path);
 			return EPathResult::Error;
 		}
 
@@ -100,7 +100,7 @@ FCommand::EPathResult FCommand::ParseSwitchForPaths(const FString& Switch, TArra
 		}
 		else
 		{
-			UE_LOG(LogVirtualizationTool, Error, TEXT("Could not find the requested directory '%s'"), *Path);
+			UE_LOGF(LogVirtualizationTool, Error, "Could not find the requested directory '%ls'", *Path);
 			return EPathResult::Error;
 		}
 	}
@@ -118,7 +118,7 @@ bool FCommand::TryConnectToSourceControl(FStringView ClientSpecName)
 
 	if (FPaths::IsProjectFilePathSet())
 	{
-		UE_LOG(LogVirtualizationTool, Log, TEXT("\t\tTrying to connect to source control with project settings..."));
+		UE_LOGF(LogVirtualizationTool, Log, "\t\tTrying to connect to source control with project settings...");
 
 		// If the project has been set then we can use the default source control provider
 		if (!ISourceControlModule::Get().GetProvider().IsEnabled())
@@ -131,7 +131,7 @@ bool FCommand::TryConnectToSourceControl(FStringView ClientSpecName)
 	}
 	else
 	{
-		UE_LOG(LogVirtualizationTool, Log, TEXT("\t\tTrying to connect to source control with default settings..."));
+		UE_LOGF(LogVirtualizationTool, Log, "\t\tTrying to connect to source control with default settings...");
 
 		// If we do not have a project set we need to create our own provider. We make the assumption that
 		// we should use perforce since the only reason we should need a provider without a project is if
@@ -149,7 +149,7 @@ bool FCommand::TryConnectToSourceControl(FStringView ClientSpecName)
 		}
 		else
 		{
-			UE_LOG(LogVirtualizationTool, Error, TEXT("\t\tFailed to instantiate a perforce revision control connection"));
+			UE_LOGF(LogVirtualizationTool, Error, "\t\tFailed to instantiate a perforce revision control connection");
 			return false;
 		}
 	}
@@ -160,14 +160,14 @@ bool FCommand::TryConnectToSourceControl(FStringView ClientSpecName)
 
 		if (FString* Server = StatusMap.Find(ISourceControlProvider::EStatus::Port))
 		{
-			UE_LOG(LogVirtualizationTool, Log, TEXT("\t\tSuccessfully connected to server '%s'"), **Server);
+			UE_LOGF(LogVirtualizationTool, Log, "\t\tSuccessfully connected to server '%ls'", **Server);
 		}
 		
 		return true;
 	}
 	else
 	{
-		UE_LOG(LogVirtualizationTool, Error, TEXT("\tFailed to establish a perforce connection"));
+		UE_LOGF(LogVirtualizationTool, Error, "\tFailed to establish a perforce connection");
 		return false;
 	}
 }
@@ -176,7 +176,7 @@ bool FCommand::TryParseChangelist(FStringView ClientSpecName, FStringView Change
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(TryParseChangelist);
 
-	UE_LOG(LogVirtualizationTool, Display, TEXT("\tAttempting to parse changelist '%.*s' in workspace '%.*s'"), 
+	UE_LOGF(LogVirtualizationTool, Display, "\tAttempting to parse changelist '%.*ls' in workspace '%.*ls'", 
 		ChangelistNumber.Len(), ChangelistNumber.GetData(), 
 		ClientSpecName.Len(), ClientSpecName.GetData());
 
@@ -187,20 +187,20 @@ bool FCommand::TryParseChangelist(FStringView ClientSpecName, FStringView Change
 
 	if (SCCProvider == nullptr)
 	{
-		UE_LOG(LogVirtualizationTool, Error, TEXT("No valid source control connection found!"));
+		UE_LOGF(LogVirtualizationTool, Error, "No valid source control connection found!");
 		return false;
 	}
 
 	if (!SCCProvider->UsesChangelists())
 	{
-		UE_LOG(LogVirtualizationTool, Error, TEXT("The source control provider does not support the use of changelists"));
+		UE_LOGF(LogVirtualizationTool, Error, "The source control provider does not support the use of changelists");
 		return false;
 	}
 
 	TArray<FSourceControlChangelistRef> Changelists = SCCProvider->GetChangelists(EStateCacheUsage::ForceUpdate);
 	if (Changelists.IsEmpty())
 	{
-		UE_LOG(LogVirtualizationTool, Error, TEXT("Failed to find any changelists"));
+		UE_LOGF(LogVirtualizationTool, Error, "Failed to find any changelists");
 		return false;
 	}
 
@@ -211,7 +211,7 @@ bool FCommand::TryParseChangelist(FStringView ClientSpecName, FStringView Change
 	TArray<FSourceControlChangelistStateRef> ChangelistsStates;
 	if (SCCProvider->GetState(Changelists, ChangelistsStates, EStateCacheUsage::Use) != ECommandResult::Succeeded)
 	{
-		UE_LOG(LogVirtualizationTool, Error, TEXT("Failed to find changelist data"));
+		UE_LOGF(LogVirtualizationTool, Error, "Failed to find changelist data");
 		return false;
 	}
 
@@ -229,31 +229,31 @@ bool FCommand::TryParseChangelist(FStringView ClientSpecName, FStringView Change
 
 			if (SCCProvider->Execute(Operation, EConcurrency::Synchronous) != ECommandResult::Succeeded)
 			{
-				UE_LOG(LogVirtualizationTool, Error, TEXT("Failed to find the files in changelist '%.*s'"), ChangelistNumber.Len(), ChangelistNumber.GetData());
+				UE_LOGF(LogVirtualizationTool, Error, "Failed to find the files in changelist '%.*ls'", ChangelistNumber.Len(), ChangelistNumber.GetData());
 				return false;
 			}
 
 			const TArray<FSourceControlStateRef>& FilesinChangelist = ChangelistState->GetFilesStates();
 
-			UE_LOG(LogVirtualizationTool, Log, TEXT("\tFound %d files in the changelist"), FilesinChangelist.Num());
+			UE_LOGF(LogVirtualizationTool, Log, "\tFound %d files in the changelist", FilesinChangelist.Num());
 
 			for (const FSourceControlStateRef& FileState : FilesinChangelist)
 			{
 				if (!IsPackageFile(FileState->GetFilename()))
 				{
-					UE_LOG(LogVirtualizationTool, Log, TEXT("\tIgnoring non-package file '%s'"), *FileState->GetFilename());
+					UE_LOGF(LogVirtualizationTool, Log, "\tIgnoring non-package file '%ls'", *FileState->GetFilename());
 					continue;
 				}
 
 				if (FileState->IsDeleted())
 				{
-					UE_LOG(LogVirtualizationTool, Verbose, TEXT("\tIgnoring package marked for delete '%s'"), *FileState->GetFilename());
+					UE_LOGF(LogVirtualizationTool, Verbose, "\tIgnoring package marked for delete '%ls'", *FileState->GetFilename());
 					continue;
 				}
 
 				if (FileState->IsIgnored())
 				{
-					UE_LOG(LogVirtualizationTool, Verbose, TEXT("\tIgnoring package marked for ignore '%s'"), *FileState->GetFilename());
+					UE_LOGF(LogVirtualizationTool, Verbose, "\tIgnoring package marked for ignore '%ls'", *FileState->GetFilename());
 					continue;
 				}
 
@@ -269,7 +269,7 @@ bool FCommand::TryParseChangelist(FStringView ClientSpecName, FStringView Change
 		}
 	}
 
-	UE_LOG(LogVirtualizationTool, Error, TEXT("Failed to find the changelist '%.*s'"), ChangelistNumber.Len(), ChangelistNumber.GetData());
+	UE_LOGF(LogVirtualizationTool, Error, "Failed to find the changelist '%.*ls'", ChangelistNumber.Len(), ChangelistNumber.GetData());
 
 	return false;
 }
@@ -278,7 +278,7 @@ FString FCommand::FindClientSpecForChangelist(FStringView ChangelistNumber)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FindClientSpecForChangelist);
 
-	UE_LOG(LogVirtualizationTool, Display, TEXT("\tAttempting to find the workspace for '%.*s'"),
+	UE_LOGF(LogVirtualizationTool, Display, "\tAttempting to find the workspace for '%.*ls'",
 		ChangelistNumber.Len(), ChangelistNumber.GetData());
 
 	if (!TryConnectToSourceControl())
@@ -288,13 +288,13 @@ FString FCommand::FindClientSpecForChangelist(FStringView ChangelistNumber)
 
 	if (SCCProvider == nullptr)
 	{
-		UE_LOG(LogVirtualizationTool, Error, TEXT("No valid source control connection found!"));
+		UE_LOGF(LogVirtualizationTool, Error, "No valid source control connection found!");
 		return FString();
 	}
 
 	if (!SCCProvider->UsesChangelists())
 	{
-		UE_LOG(LogVirtualizationTool, Error, TEXT("The source control provider does not support the use of changelists"));
+		UE_LOGF(LogVirtualizationTool, Error, "The source control provider does not support the use of changelists");
 		return FString();
 	}
 
@@ -309,13 +309,13 @@ FString FCommand::FindClientSpecForChangelist(FStringView ChangelistNumber)
 		}
 		else
 		{ 
-			UE_LOG(LogVirtualizationTool, Error, TEXT("Unable to find the 'client' field for the changelist '%.*s'"), ChangelistNumber.Len(), ChangelistNumber.GetData());
+			UE_LOGF(LogVirtualizationTool, Error, "Unable to find the 'client' field for the changelist '%.*ls'", ChangelistNumber.Len(), ChangelistNumber.GetData());
 			return FString();
 		}
 	}
 	else
 	{
-		UE_LOG(LogVirtualizationTool, Error, TEXT("Failed to find details for the changelist '%.*s'"), ChangelistNumber.Len(), ChangelistNumber.GetData());
+		UE_LOGF(LogVirtualizationTool, Error, "Failed to find details for the changelist '%.*ls'", ChangelistNumber.Len(), ChangelistNumber.GetData());
 		return FString();
 	}
 }

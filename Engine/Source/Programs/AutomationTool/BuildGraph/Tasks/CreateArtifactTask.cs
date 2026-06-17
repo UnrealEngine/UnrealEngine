@@ -103,12 +103,28 @@ namespace AutomationTool.Tasks
 	{
 		readonly CreateArtifactTaskParameters _parameters;
 
+		/// <summary> The name of the artifact we are uploading. </summary>
+		protected ArtifactName Name { get; private set; }
+
+		/// <summary> The type of the artifact being uploaded </summary>
+		protected ArtifactType Type { get; private set; }
+
+		/// <summary> Stream Id resolved from parameters or environment variable </summary>
+		protected StreamId? StreamId { get; private set; }
+
+		/// <summary> Commit Id resolved from parameters or environment variable </summary>
+		protected CommitId? CommitId { get; private set; }
+
 		/// <summary>
 		/// Constructor.
 		/// </summary>
 		/// <param name="parameters">Parameters for this task.</param>
 		public CreateArtifactTask(CreateArtifactTaskParameters parameters)
-			=> _parameters = parameters;
+		{
+			_parameters = parameters;
+			Name = new ArtifactName(_parameters.Name);
+			Type = new ArtifactType(_parameters.Type);
+		}
 
 		/// <summary>
 		/// ExecuteAsync the task.
@@ -118,8 +134,6 @@ namespace AutomationTool.Tasks
 		/// <param name="tagNameToFileSet">Mapping from tag names to the set of files they include.</param>
 		public override async Task ExecuteAsync(JobContext job, HashSet<FileReference> buildProducts, Dictionary<string, HashSet<FileReference>> tagNameToFileSet)
 		{
-			ArtifactName name = new ArtifactName(_parameters.Name);
-			ArtifactType type = new ArtifactType(_parameters.Type);
 			List<string> keys = (_parameters.Keys ?? String.Empty).Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
 			List<string> metadata = (_parameters.Metadata ?? String.Empty).Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
 
@@ -137,17 +151,16 @@ namespace AutomationTool.Tasks
 			}
 
 			// Figure out the current change and stream id
-			StreamId streamId;
 			if (!String.IsNullOrEmpty(_parameters.StreamId))
 			{
-				streamId = new StreamId(_parameters.StreamId);
+				StreamId = new StreamId(_parameters.StreamId);
 			}
 			else
 			{
 				string? streamIdEnvVar = Environment.GetEnvironmentVariable("UE_HORDE_STREAMID");
 				if (!String.IsNullOrEmpty(streamIdEnvVar))
 				{
-					streamId = new StreamId(streamIdEnvVar);
+					StreamId = new StreamId(streamIdEnvVar);
 				}
 				else
 				{
@@ -155,17 +168,17 @@ namespace AutomationTool.Tasks
 				}
 			}
 
-			CommitId commitId;
+			
 			if (!String.IsNullOrEmpty(_parameters.Commit))
 			{
-				commitId = new CommitId(_parameters.Commit);
+				CommitId = new CommitId(_parameters.Commit);
 			}
 			else
 			{
 				int change = CommandUtils.P4Env.Changelist;
 				if (change > 0)
 				{
-					commitId = CommitId.FromPerforceChange(CommandUtils.P4Env.Changelist);
+					CommitId = CommitId.FromPerforceChange(CommandUtils.P4Env.Changelist);
 				}
 				else
 				{
@@ -189,7 +202,7 @@ namespace AutomationTool.Tasks
 
 			if (!validFiles)
 			{
-				throw new AutomationException($"Unable to create artifact {name} with given file list.");
+				throw new AutomationException($"Unable to create artifact {Name} with given file list.");
 			}
 
 			// Find the total file size
@@ -197,8 +210,8 @@ namespace AutomationTool.Tasks
 
 			// Create the new artifact
 			IHordeClient hordeClient = CommandUtils.ServiceProvider.GetRequiredService<IHordeClient>();
-			IArtifactBuilder artifact = await hordeClient.Artifacts.CreateAsync(name, type, _parameters.Description, streamId, commitId, keys, metadata);
-			Logger.LogInformation("Creating artifact {ArtifactId} '{ArtifactName}' ({ArtifactType}) from {NumFiles} files ({TotalSize:n1}mb). Namespace: {NamespaceId}, ref {RefName} ({Link})", artifact.Id, name, type, files.Count, totalSize / (1024.0 * 1024.0), artifact.NamespaceId, artifact.RefName, new Uri(hordeClient.ServerUrl, $"/api/v1/storage/{artifact.NamespaceId}/refs/{artifact.RefName}").ToString());
+			IArtifactBuilder artifact = await hordeClient.Artifacts.CreateAsync(Name, Type, _parameters.Description, StreamId.Value, CommitId, keys, metadata);
+			Logger.LogInformation("Creating artifact {ArtifactId} '{ArtifactName}' ({ArtifactType}) from {NumFiles} files ({TotalSize:n1}mb). Namespace: {NamespaceId}, ref {RefName} ({Link})", artifact.Id, Name, Type, files.Count, totalSize / (1024.0 * 1024.0), artifact.NamespaceId, artifact.RefName, new Uri(hordeClient.ServerUrl, $"/api/v1/storage/{artifact.NamespaceId}/refs/{artifact.RefName}").ToString());
 
 			// Upload the files
 			Stopwatch timer = Stopwatch.StartNew();
@@ -211,7 +224,7 @@ namespace AutomationTool.Tasks
 					await using DedupeBlobWriter dedupeWriter = new DedupeBlobWriter(blobWriter);
 					try
 					{
-						IArtifact? prevArtifact = await hordeClient.Artifacts.FindAsync(streamId, maxCommitId: commitId, name: name, type: type).FirstOrDefaultAsync(x => x.CommitId != commitId);
+						IArtifact? prevArtifact = await hordeClient.Artifacts.FindAsync(StreamId, maxCommitId: CommitId, name: Name, type: Type).FirstOrDefaultAsync(x => x.CommitId != CommitId);
 						if (prevArtifact == null)
 						{
 							Logger.LogInformation("Could not find a previous artifact; dedupe will be disabled");

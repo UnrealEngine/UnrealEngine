@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using EpicGames.Core;
 using UnrealBuildBase;
 
@@ -12,8 +13,9 @@ namespace UnrealBuildTool
 	/// <summary>
 	///  Class to manage looking up data driven platform information (loaded from .ini files instead of in code)
 	/// </summary>
-	public class DataDrivenPlatformInfo
+	public static class DataDrivenPlatformInfo
 	{
+#pragma warning disable CA1034 // Nested types should not be visible - preserve API of APIs exposed to UAT
 		/// <summary>
 		/// All data driven information about a platform
 		/// </summary>
@@ -45,6 +47,11 @@ namespace UnrealBuildTool
 			public string? HardwareCompressionFormat = null;
 
 			/// <summary>
+			/// The ICU data directory name this platform ships (e.g. "icudt64l", "icudt78l"). Null if unset.
+			/// </summary>
+			public string? ICUDataVersion = null;
+
+			/// <summary>
 			/// The online account can't be set from the command line
 			/// </summary>
 			public bool bNoAccountOverride = false;
@@ -58,10 +65,11 @@ namespace UnrealBuildTool
 			/// The raw DataDrivenPlatformInfo.ini file
 			/// </summary>
 			public ConfigFile? PlatformConfig = null;
-		};
+		}
+#pragma warning restore CA1034
 
 		static IReadOnlyDictionary<string, ConfigDataDrivenPlatformInfo>? PlatformInfos = null;
-		static object LockObject = new object();
+		static readonly Lock LockObject = new();
 
 		/// <summary>
 		/// Return all data driven infos found
@@ -120,20 +128,20 @@ namespace UnrealBuildTool
 								string? Temp;
 								if (ParsedSection.TryGetValue("bIsConfidential", out Temp))
 								{
-									ConfigHierarchy.TryParse(Temp, out NewInfo.bIsConfidential);
+									_ = ConfigHierarchy.TryParse(Temp, out NewInfo.bIsConfidential);
 								}
 								// unspecified means true for this property
 								NewInfo.bCanUseCrashReporter = true;
 								if (ParsedSection.TryGetValue("bCanUseCrashReporter", out Temp))
 								{
-									ConfigHierarchy.TryParse(Temp, out NewInfo.bCanUseCrashReporter);
+									_ = ConfigHierarchy.TryParse(Temp, out NewInfo.bCanUseCrashReporter);
 								}
 
 								string HostKey = ConfigHierarchy.GetIniPlatformName(BuildHostPlatform.Current.Platform) + ":bIsEnabled";
 								string NormalKey = "bIsEnabled";
 								if (ParsedSection.TryGetValue(HostKey, out Temp) == true || ParsedSection.TryGetValue(NormalKey, out Temp) == true)
 								{
-									ConfigHierarchy.TryParse(Temp, out NewInfo.bIsEnabled);
+									_ =ConfigHierarchy.TryParse(Temp, out NewInfo.bIsEnabled);
 								}
 
 								if (ParsedSection.TryGetValue("HardwareCompressionFormat", out NewInfo.HardwareCompressionFormat) == false)
@@ -141,10 +149,15 @@ namespace UnrealBuildTool
 									NewInfo.HardwareCompressionFormat = null;
 								}
 
+								if (ParsedSection.TryGetValue("ICUDataVersion", out NewInfo.ICUDataVersion) == false)
+								{
+									NewInfo.ICUDataVersion = null;
+								}
+
 								NewInfo.bNoAccountOverride = false;
 								if (ParsedSection.TryGetValue("bNoAccountOverride", out Temp))
 								{
-									ConfigHierarchy.TryParse(Temp, out NewInfo.bNoAccountOverride);
+									_ = ConfigHierarchy.TryParse(Temp, out NewInfo.bNoAccountOverride);
 								}
 
 								// get a list of additional restricted folders

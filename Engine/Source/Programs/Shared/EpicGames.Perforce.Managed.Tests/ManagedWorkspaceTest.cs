@@ -42,13 +42,13 @@ public class ManagedWorkspaceTest : BasePerforceFixtureTest
 		Stream.GetChangelist(6).AssertDepotFiles(SyncDir);
 		await Stream.GetChangelist(6).AssertHaveTableAsync(PerforceConnection, useHaveTable);
 	}
-	
+
 	private class CleanCounter
 	{
 		public int NumCleans { get; private set; } = 0;
 		public int NumFilesDeleted { get; private set; } = 0;
 		public int NumDirsDeleted { get; private set; } = 0;
-		
+
 		public void OnClean(int numFiles, int numDirs)
 		{
 			NumCleans += 1;
@@ -56,7 +56,7 @@ public class ManagedWorkspaceTest : BasePerforceFixtureTest
 			NumDirsDeleted += numDirs;
 			Console.WriteLine($"Clean performed: numFiles={numFiles} numDirs={numDirs}");
 		}
-		
+
 		public CleanCounter Reset()
 		{
 			NumCleans = 0;
@@ -64,7 +64,7 @@ public class ManagedWorkspaceTest : BasePerforceFixtureTest
 			NumDirsDeleted = 0;
 			return this;
 		}
-		
+
 		public CleanCounter Assert(int expectedCount, int expectedNumFilesCleaned, int expectedNumDirsCleaned)
 		{
 			Microsoft.VisualStudio.TestTools.UnitTesting.Assert.AreEqual(expectedCount, NumCleans);
@@ -73,28 +73,28 @@ public class ManagedWorkspaceTest : BasePerforceFixtureTest
 			return this;
 		}
 	}
-	
+
 	[TestMethod]
 	[DataRow(true, DisplayName = "With have-table")]
 	public async Task SyncSkipCleanIfPossibleAsync(bool useHaveTable)
 	{
 		ManagedWorkspace ws = await CreateManagedWorkspaceAsync(useHaveTable);
 		await AssertHaveTableFileCountAsync(0);
-		
+
 		CleanCounter cc = new();
 		ws.OnClean += cc.OnClean;
-		
+
 		// Sync first time, clean is expected
 		await SyncAsync(ws, 6, assertFiles: true, useHaveTable: useHaveTable);
 		cc.Assert(1, 0, 0).Reset();
-		
+
 		// Simulate some build output inside workspace
 		await File.WriteAllTextAsync(Path.Join(SyncDir, "build-output.obj"), "somecontent");
-		
+
 		// Finalize and clean up is called when job finishes
 		await ws.CleanAsync(PerforceConnection, true, CancellationToken.None);
 		cc.Assert(1, 1, 0).Reset();
-		
+
 		// Syncing again should not result in a clean up, as it was called during finalize and we're using the same P4 client
 		await SyncAsync(ws, 7, assertFiles: true, useHaveTable: useHaveTable);
 		cc.Assert(0, 0, 0).Reset();
@@ -176,12 +176,12 @@ public class ManagedWorkspaceTest : BasePerforceFixtureTest
 		ManagedWorkspace ws = await CreateManagedWorkspaceAsync(useHaveTable);
 		ChangelistFixture cl = Stream.GetChangelist(6);
 
-		List<string> view = new() { "-/Data/...", "-/shared.h", };
+		List<string> view = ["-/Data/...", "-/shared.h",];
 		await ws.SyncAsync(PerforceConnection, StreamName, cl.Number, view, true, false, null, CancellationToken.None);
 
-		List<DepotFileFixture> filtered = cl.StreamFiles
+		List<DepotFileFixture> filtered = [.. cl.StreamFiles
 			.Where(x => !x.DepotFile.Contains("shared.h", StringComparison.Ordinal))
-			.Where(x => !x.DepotFile.Contains("Data/", StringComparison.Ordinal)).ToList();
+			.Where(x => !x.DepotFile.Contains("Data/", StringComparison.Ordinal))];
 
 		ChangelistFixture clViewApplied = new(cl.Number, cl.Description, filtered, cl.IsShelved);
 		clViewApplied.AssertDepotFiles(SyncDir);
@@ -196,11 +196,10 @@ public class ManagedWorkspaceTest : BasePerforceFixtureTest
 		ManagedWorkspace ws = await CreateManagedWorkspaceAsync(useHaveTable);
 		ChangelistFixture cl = Stream.GetChangelist(6);
 
-		List<string> view = new() { "/...", "-/Data/..." };
+		List<string> view = ["/...", "-/Data/..."];
 		await ws.SyncAsync(PerforceConnection, StreamName, cl.Number, view, true, false, null, CancellationToken.None);
 
-		List<DepotFileFixture> filtered = cl.StreamFiles
-			.Where(x => !x.DepotFile.Contains("Data/", StringComparison.Ordinal)).ToList();
+		List<DepotFileFixture> filtered = [.. cl.StreamFiles.Where(x => !x.DepotFile.Contains("Data/", StringComparison.Ordinal))];
 
 		ChangelistFixture clViewApplied = new(cl.Number, cl.Description, filtered, cl.IsShelved);
 		clViewApplied.AssertDepotFiles(SyncDir);
@@ -213,7 +212,7 @@ public class ManagedWorkspaceTest : BasePerforceFixtureTest
 	public async Task PopulateAsync(bool useHaveTable)
 	{
 		ManagedWorkspace ws = await CreateManagedWorkspaceAsync(useHaveTable);
-		List<PopulateRequest> populateRequests = new() { new PopulateRequest(PerforceConnection, StreamName, new List<string>()) };
+		List<PopulateRequest> populateRequests = [new PopulateRequest(PerforceConnection, StreamName, [])];
 		await ws.PopulateAsync(populateRequests, false, CancellationToken.None);
 		Stream.LatestChangelist.AssertDepotFiles(SyncDir);
 		await Stream.LatestChangelist.AssertHaveTableAsync(PerforceConnection, useHaveTable);
@@ -225,13 +224,13 @@ public class ManagedWorkspaceTest : BasePerforceFixtureTest
 	public async Task PopulateWithViewAsync(bool useHaveTable)
 	{
 		ManagedWorkspace ws = await CreateManagedWorkspaceAsync(useHaveTable);
-		List<string> view = new() { "-/Data/...", "-/shared.h" };
+		List<string> view = ["-/Data/...", "-/shared.h"];
 		ChangelistFixture cl = Stream.LatestChangelist;
-		List<DepotFileFixture> filtered = cl.StreamFiles
+		List<DepotFileFixture> filtered = [.. cl.StreamFiles
 			.Where(x => !x.DepotFile.Contains("shared.h", StringComparison.Ordinal))
-			.Where(x => !x.DepotFile.Contains("Data/", StringComparison.Ordinal)).ToList();
+			.Where(x => !x.DepotFile.Contains("Data/", StringComparison.Ordinal))];
 
-		List<PopulateRequest> populateRequests = new() { new PopulateRequest(PerforceConnection, StreamName, view) };
+		List<PopulateRequest> populateRequests = [new PopulateRequest(PerforceConnection, StreamName, view)];
 		await ws.PopulateAsync(populateRequests, false, CancellationToken.None);
 
 		ChangelistFixture clViewApplied = new(cl.Number, cl.Description, filtered, cl.IsShelved);
@@ -244,12 +243,33 @@ public class ManagedWorkspaceTest : BasePerforceFixtureTest
 	[DataRow(false, DisplayName = "Without have-table")]
 	public async Task UnshelveAsync(bool useHaveTable)
 	{
-		ManagedWorkspace ws = await CreateManagedWorkspaceAsync(useHaveTable);
-		await SyncAsync(ws, 7);
-		await ws.UnshelveAsync(PerforceConnection, 8, CancellationToken.None);
+		ManagedWorkspace mw = await CreateManagedWorkspaceAsync(useHaveTable);
+		await SyncAsync(mw, 7);
+		await mw.UnshelveAsync(PerforceConnection, 8, CancellationToken.None);
 		Stream.GetChangelist(8).AssertDepotFiles(SyncDir);
 
 		// Have-table still correspond to CL 7 as CL 8 is shelved, only p4 printed to workspace
+		await Stream.GetChangelist(7).AssertHaveTableAsync(PerforceConnection, useHaveTable);
+	}
+
+	[TestMethod]
+	[DataRow(true, DisplayName = "With have-table")]
+	[DataRow(false, DisplayName = "Without have-table")]
+	public async Task Unshelve_WithDeletedFiles_NextSync_RestoresDeletedFilesAsync(bool useHaveTable)
+	{
+		ManagedWorkspace mw = await CreateManagedWorkspaceAsync(useHaveTable);
+
+		// Sync CL 7 (has main.cpp)
+		await SyncAsync(mw, 7);
+		Stream.GetChangelist(7).AssertDepotFiles(SyncDir);
+
+		// Unshelve CL 8 (deletes main.cpp)
+		await mw.UnshelveAsync(PerforceConnection, 8, CancellationToken.None);
+		Stream.GetChangelist(8).AssertDepotFiles(SyncDir);
+
+		// Sync CL 7 again - main.cpp should be restored
+		await SyncAsync(mw, 7);
+		Stream.GetChangelist(7).AssertDepotFiles(SyncDir);
 		await Stream.GetChangelist(7).AssertHaveTableAsync(PerforceConnection, useHaveTable);
 	}
 
@@ -266,7 +286,7 @@ public class ManagedWorkspaceTest : BasePerforceFixtureTest
 		await SyncAsync(ws, 1);
 
 		// Assert - all files from CL 7 are moved to the cache
-		PerforceFixture.AssertCacheEquals(CacheDir, Stream.GetChangelist(7).StreamFiles.Select(x => x.Digest).ToArray());
+		PerforceFixture.AssertCacheEquals(CacheDir, [.. Stream.GetChangelist(7).StreamFiles.Select(x => x.Digest)]);
 	}
 
 	[TestMethod]
@@ -283,7 +303,58 @@ public class ManagedWorkspaceTest : BasePerforceFixtureTest
 		await SyncAsync(ws, 7);
 
 		// Assert - cache becomes empty
-		PerforceFixture.AssertCacheEquals(CacheDir, Array.Empty<string>());
+		PerforceFixture.AssertCacheEquals(CacheDir, []);
+	}
+
+	[TestMethod]
+	[DataRow(true, DisplayName = "With have-table")]
+	[DataRow(false, DisplayName = "Without have-table")]
+	public async Task ModTime_NormalSync_PreservesDepotTimestamp_Async(bool useHaveTable)
+	{
+		// Arrange
+		ManagedWorkspace ws = await CreateManagedWorkspaceAsync(useHaveTable, true);
+
+		// Act
+		await SyncAsync(ws, 7);
+
+		// Assert
+		ChangelistFixture cl = Stream.GetChangelist(7);
+		DepotFileFixture file = cl.GetFile("//Foo/Main/main.cpp")!;
+		Assert.IsNotNull(file);
+		Assert.AreEqual(await GetDepotFileModTimeAsync(file), GetLocalFileModTime(file));
+	}
+
+	[TestMethod]
+	[DataRow(true, DisplayName = "With have-table")]
+	[DataRow(false, DisplayName = "Without have-table")]
+	public async Task ModTime_CachedSync_PreservesDepotTimestamp_Async(bool useHaveTable)
+	{
+		// Arrange
+		ManagedWorkspace ws = await CreateManagedWorkspaceAsync(useHaveTable, true);
+		await SyncAsync(ws, 7);
+		await SyncAsync(ws, 1);
+
+		// Act
+		await SyncAsync(ws, 7);
+
+		// Assert
+		ChangelistFixture cl = Stream.GetChangelist(7);
+		DepotFileFixture file = cl.GetFile("//Foo/Main/main.cpp")!;
+		Assert.IsNotNull(file);
+		Assert.AreEqual(await GetDepotFileModTimeAsync(file), GetLocalFileModTime(file));
+	}
+
+	private DateTime GetLocalFileModTime(DepotFileFixture file)
+	{
+		FileInfo fi = new(Path.Join(SyncDir, file.ClientFile));
+		return fi.LastWriteTimeUtc;
+	}
+
+	private async Task<DateTime> GetDepotFileModTimeAsync(DepotFileFixture file)
+	{
+		List<FStatRecord> fstatRecords = await PerforceConnection.FStatAsync($"{file.DepotFile}#{file.Revision}").ToListAsync();
+		Assert.AreEqual(1, fstatRecords.Count);
+		return fstatRecords[0].HeadModTime;
 	}
 
 	[TestMethod]
@@ -296,7 +367,7 @@ public class ManagedWorkspaceTest : BasePerforceFixtureTest
 		List<ChangesRecord> shelvedChanges = await PerforceConnection.GetChangesAsync(ChangesOptions.None, -1, ChangeStatus.Shelved, fileSpec);
 		foreach (ChangesRecord cr in submittedChanges.Concat(shelvedChanges).OrderBy(x => x.Number))
 		{
-			HashSet<(string clientFile, int rev, long size, string digest)> depotFiles = new();
+			HashSet<(string clientFile, int rev, long size, string digest)> depotFiles = [];
 			List<FStatRecord> fstatRecords = await PerforceConnection.FStatAsync(options, fileSpec + "@" + cr.Number).ToListAsync();
 			foreach (FStatRecord fsr in fstatRecords)
 			{
@@ -306,7 +377,7 @@ public class ManagedWorkspaceTest : BasePerforceFixtureTest
 				}
 			}
 
-			HashSet<(string clientFile, int rev, long size, string digest)> fixtureFiles = new();
+			HashSet<(string clientFile, int rev, long size, string digest)> fixtureFiles = [];
 			ChangelistFixture changelist = Stream.GetChangelist(cr.Number);
 			if (changelist.IsShelved)
 			{
@@ -350,9 +421,9 @@ public class ManagedWorkspaceTest : BasePerforceFixtureTest
 		cl.AssertDepotFiles(SyncDir);
 	}
 
-	private async Task<ManagedWorkspace> CreateManagedWorkspaceAsync(bool useHaveTable)
+	private async Task<ManagedWorkspace> CreateManagedWorkspaceAsync(bool useHaveTable, bool useModTime = false)
 	{
-		ManagedWorkspaceOptions options = new() { UseHaveTable = useHaveTable };
+		ManagedWorkspaceOptions options = new() { UseHaveTable = useHaveTable, UseModTime = useModTime };
 		ManagedWorkspace ws = await ManagedWorkspace.CreateAsync(Environment.MachineName, TempDir, options, TracerProvider.Default.GetTracer("Test"), _mwLogger, CancellationToken.None);
 		await ws.SetupAsync(PerforceConnection, StreamName, CancellationToken.None);
 		return ws;
@@ -360,7 +431,7 @@ public class ManagedWorkspaceTest : BasePerforceFixtureTest
 
 	private async Task SyncAsync(ManagedWorkspace managedWorkspace, int changeNumber, FileReference? cacheFile = null, bool removeUntracked = true, bool assertFiles = false, bool useHaveTable = true)
 	{
-		await managedWorkspace.SyncAsync(PerforceConnection, StreamName, changeNumber, Array.Empty<string>(), removeUntracked, false, cacheFile, CancellationToken.None);
+		await managedWorkspace.SyncAsync(PerforceConnection, StreamName, changeNumber, [], removeUntracked, false, cacheFile, CancellationToken.None);
 		if (assertFiles)
 		{
 			Stream.GetChangelist(changeNumber).AssertDepotFiles(SyncDir);

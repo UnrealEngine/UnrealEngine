@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "SSelectionSets.h"
 #include "SelectionSets.h"
+#include "SelectionSetDragDropOp.h"
 #include "SelectionSetsSettings.h"
 
 #include "ScopedTransaction.h"
@@ -42,7 +43,8 @@
 #include "Widgets/Layout/SSpacer.h"
 #include "Widgets/Text/SInlineEditableTextBlock.h"
 #include "Misc/TextFilterExpressionEvaluator.h"
-
+#include "Misc/ITransaction.h"
+#include "Misc/TransactionObjectEvent.h"
 
 #define LOCTEXT_NAMESPACE "SelectionSets"
 
@@ -361,12 +363,59 @@ FReply SSelectionSetButton::OnMouseButtonDown(const FGeometry& InMyGeometry, con
 	}
 
 	// Call the base class implementation for other mouse buttons
-	return SButton::OnMouseButtonDown(InMyGeometry, InMouseEvent);
+	FReply Reply = SButton::OnMouseButtonDown(InMyGeometry, InMouseEvent);
+	if (InMouseEvent.GetEffectingButton() == EKeys::LeftMouseButton)
+	{
+		Reply.DetectDrag(SharedThis(this), EKeys::LeftMouseButton);
+	}
+	return Reply;
 }
 
 FReply SSelectionSetButton::OnMouseButtonDoubleClick(const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent)
 {
 	return SButton::OnMouseButtonDoubleClick(InMyGeometry, InMouseEvent);
+}
+
+FReply SSelectionSetButton::OnDragDetected(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+{
+	return FReply::Handled().BeginDragDrop(FAIESelectionSetDragDropOp::New(SelectionSetGuid));
+}
+
+void SSelectionSetButton::OnDragEnter(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent)
+{
+	if (DragDropEvent.GetOperationAs<FAIESelectionSetDragDropOp>().IsValid())
+	{
+		bIsDragHovered = true;
+	}
+	SButton::OnDragEnter(MyGeometry, DragDropEvent);
+}
+
+void SSelectionSetButton::OnDragLeave(const FDragDropEvent& DragDropEvent)
+{
+	bIsDragHovered = false;
+	SButton::OnDragLeave(DragDropEvent);
+}
+
+FReply SSelectionSetButton::OnDrop(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent)
+{
+	bIsDragHovered = false;
+	TSharedPtr<FAIESelectionSetDragDropOp> DragOp = DragDropEvent.GetOperationAs<FAIESelectionSetDragDropOp>();
+	if (DragOp.IsValid() && DragOp->DraggedGuid != SelectionSetGuid)
+	{
+		if (TSharedPtr<ISequencer> SequencerPtr = UAIESelectionSets::GetSequencerFromAsset())
+		{
+			if (UAIESelectionSets* SelectionSets = UAIESelectionSets::GetSelectionSets(SequencerPtr))
+			{
+				int32 TargetRow = 0;
+				if (SelectionSets->GetItemRow(SelectionSetGuid, TargetRow))
+				{
+					SelectionSets->SetItemRow(DragOp->DraggedGuid, TargetRow);
+				}
+			}
+		}
+		return FReply::Handled();
+	}
+	return SButton::OnDrop(MyGeometry, DragDropEvent);
 }
 
 //////////////////////////////////////////////////////////////
@@ -384,6 +433,7 @@ void SSelectionSets::Construct(const FArguments& InArgs, FControlRigEditMode& In
 	if (SequencerPtr.IsValid())
 	{
 		SequencerPtr->OnActivateSequence().AddSP(this, &SSelectionSets::OnActivateSequence);
+		SequencerPtr->OnPreNavigateToSequence().AddSP(this, &SSelectionSets::SaveLastJson);
 		SequencerPtr->OnMovieSceneDataChanged().AddSP(this, &SSelectionSets::OnMovieSceneDataChanged);
 		SequencerPtr->OnCloseEvent().AddSP(this, &SSelectionSets::OnCloseEvent);
 		SequencerPtr->OnMovieSceneBindingsChanged().AddSP(this, &SSelectionSets::OnMovieSceneBindingsChanged);
@@ -398,13 +448,6 @@ void SSelectionSets::Construct(const FArguments& InArgs, FControlRigEditMode& In
 	}
 	const FButtonStyle& ButtonStyle = FAppStyle::Get().GetWidgetStyle<FButtonStyle>("Menu.Button");
 	const float MenuIconSize = FAppStyle::Get().GetFloat("Menu.MenuIconSize");
-
-	PostUndoRedoHandle = FEditorDelegates::PostUndoRedo.AddLambda(
-		[this]()
-		{
-			bPopulateUI = true;
-		}
-	);
 
 	SAssignNew(MainAddFilterSetSlot,SBorder)
 			.BorderImage(FAppStyle::GetBrush("ToolPanel.GroupBorder"))
@@ -427,6 +470,27 @@ void SSelectionSets::Construct(const FArguments& InArgs, FControlRigEditMode& In
 						.FillWidth(1.f)
 						[
 							SNew(SSpacer)
+						]
+						+ SHorizontalBox::Slot().AutoWidth()
+						[
+							SNew(SButton)
+								.ButtonStyle(FAppStyle::Get(), "SimpleButton")
+								.ToolTipText(LOCTEXT("DeleteAllSets", "Delete All Selection Sets"))
+								.OnClicked_Lambda([]() -> FReply
+								{
+									if (TSharedPtr<ISequencer> SequencerPtr = UAIESelectionSets::GetSequencerFromAsset())
+									{
+										if (UAIESelectionSets* SelectionSets = UAIESelectionSets::GetSelectionSets(SequencerPtr))
+										{
+											SelectionSets->DeleteAllSetItems(SequencerPtr);
+										}
+									}
+									return FReply::Handled();
+								})
+								[
+									SNew(SImage)
+										.Image(FAppStyle::Get().GetBrush("Icons.Delete"))
+								]
 						]
 						+ SHorizontalBox::Slot().AutoWidth()
 						[
@@ -1007,7 +1071,11 @@ void SSelectionSets::PopulateSelectionSets()
 									if (FAIESelectionSetItem* SetItem = SelectionSets->SelectionSets.Find(ItemGuid))
 									{
 										const TSharedPtr<SSelectionSetButton>& Button = SelectionSetsButton.FindRef(ItemGuid);
-										float Alpha = Button.IsValid() && Button->IsHovered() ? 1.0 : 0.5;
+										float Alpha = 0.5f;
+										if (Button.IsValid() && (Button->IsHovered() || Button->IsDragHovered()))
+										{
+											Alpha = 1.0f;
+										}
 										FLinearColor ItemColor = SetItem->ViewData.Color;
 										return  FSlateColor(FLinearColor(ItemColor.R, ItemColor.G, ItemColor.B, Alpha));
 									}
@@ -1157,10 +1225,11 @@ SSelectionSets::SSelectionSets()
 
 SSelectionSets::~SSelectionSets()
 {
-	FEditorDelegates::PostUndoRedo.Remove(PostUndoRedoHandle);
 	if (TSharedPtr<ISequencer> SequencerPtr = UAIESelectionSets::GetSequencerFromAsset())
 	{
+		SaveLastJson();
 		SequencerPtr->OnActivateSequence().RemoveAll(this);
+		SequencerPtr->OnPreNavigateToSequence().RemoveAll(this);
 		SequencerPtr->OnMovieSceneDataChanged().RemoveAll(this);
 		SequencerPtr->OnCloseEvent().RemoveAll(this);
 		SequencerPtr->OnMovieSceneBindingsChanged().RemoveAll(this);
@@ -1190,6 +1259,39 @@ SSelectionSets::~SSelectionSets()
 	BoundControlRigs.SetNum(0);
 }
 
+
+void SSelectionSets::PostUndo(bool bSuccess)
+{
+	 bPopulateUI = true;
+}
+
+void SSelectionSets::PostRedo(bool bSuccess)
+{
+	 bPopulateUI = true;
+}
+
+bool SSelectionSets::MatchesContext(const FTransactionContext& InContext, const TArray<TPair<UObject*, FTransactionObjectEvent>>& TransactionObjectContexts) const
+{
+	for (const TWeakObjectPtr<UControlRig>& ControlRig : BoundControlRigs)
+	{
+		if (ControlRig.IsValid())
+		{
+			if (InContext.PrimaryObject == ControlRig.Get())
+			{
+				return true;
+			}
+			for (const TPair<UObject*, FTransactionObjectEvent>& ObjectTransactionPair : TransactionObjectContexts)
+			{
+				if (ObjectTransactionPair.Get<0>() == ControlRig.Get())
+				{
+					return true;
+				}
+			}
+		}
+	}
+
+	return false;
+}
 
 void SSelectionSets::HandleControlSelected(UControlRig* Subject, FRigControlElement* ControlElement, bool bSelected)
 {
@@ -1222,13 +1324,21 @@ FString  SSelectionSets::LastSelectionSetJSON;
 
 void  SSelectionSets::OnCloseEvent(TSharedRef<ISequencer> InSequencer)
 {
-	if (ULevelSequence* LevelSequence = Cast<ULevelSequence>(InSequencer->GetFocusedMovieSceneSequence()))
+	SaveLastJson();
+}
+
+void SSelectionSets::SaveLastJson()
+{
+	if (TSharedPtr<ISequencer> SequencerPtr = UAIESelectionSets::GetSequencerFromAsset())
 	{
-		if (UAIESelectionSets* SelectionSets = UAIESelectionSets::GetSelectionSets(LevelSequence, false /*Add if doesn't exist*/))
+		if (ULevelSequence* LevelSequence = Cast<ULevelSequence>(SequencerPtr->GetFocusedMovieSceneSequence()))
 		{
-			if (SelectionSets->ExportAsJsonString(LastSelectionSetJSON) == false)
+			if (UAIESelectionSets* SelectionSets = UAIESelectionSets::GetSelectionSets(LevelSequence, false /*Add if doesn't exist*/))
 			{
-				UE_LOG(LogControlRig, Error, TEXT("Selection Sets: Error fast JSON export"));
+				if (SelectionSets->ExportAsJsonString(LastSelectionSetJSON) == false)
+				{
+					UE_LOGF(LogControlRig, Error, "Selection Sets: Error fast JSON export");
+				}
 			}
 		}
 	}
@@ -1395,7 +1505,7 @@ void SSelectionSets::NewSelectionSet(UAIESelectionSets* NewSelectionSet)
 		NewSelectionSet->SelectionListChanged().AddSP(this, &SSelectionSets::HandleSelectionListChanged);
 		if (NewSelectionSet->ExportAsJsonString(LastSelectionSetJSON) == false)
 		{
-			UE_LOG(LogControlRig, Error, TEXT("Selection Sets: Error fast JSON export"));
+			UE_LOGF(LogControlRig, Error, "Selection Sets: Error fast JSON export");
 		}
 	}
 }
@@ -1486,15 +1596,16 @@ bool SSelectionSets::ImportLastSelectionSet()
 
 				if (SelectionSets->LoadFromJsonString(SequencerPtr, LastSelectionSetJSON))
 				{
+					bPopulateUI = true;
 					if (SelectionSets->ExportAsJsonString(LastSelectionSetJSON) == false) //just resave the string, it may add have more things added to it
 					{
-						UE_LOG(LogControlRig, Error, TEXT("Selection Sets: Error fast JSON export"));
+						UE_LOGF(LogControlRig, Error, "Selection Sets: Error fast JSON export");
 						return false;
 					}
 				}
 				else
 				{
-					UE_LOG(LogControlRig, Error, TEXT("Selection Sets: Error fast JSON import"));
+					UE_LOGF(LogControlRig, Error, "Selection Sets: Error fast JSON import");
 					return false;
 				}
 			}
@@ -1525,6 +1636,7 @@ bool SSelectionSets::ImportFromJson()
 					FString NewDirectory = FPaths::GetPath(LastPath);
 					GConfig->SetString(TEXT("AIESelectionSets"), TEXT("LastImportDirectory"), *NewDirectory, GEditorPerProjectIni);
 					GConfig->Flush(false, GEditorPerProjectIni);
+					bPopulateUI = true;
 					return true;
 				}
 			}

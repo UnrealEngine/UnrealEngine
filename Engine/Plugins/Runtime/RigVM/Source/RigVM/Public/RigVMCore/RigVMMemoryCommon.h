@@ -43,7 +43,8 @@ enum class ERigVMMemoryType: uint8
 	Literal = 1, // Const / fixed state
 	External = 2, // Unowned external memory
 	Debug = 3, // Owned memory used for debug watches
-	Invalid
+	Invalid,
+	Num = Invalid
 };
 
 namespace RigVM
@@ -72,8 +73,10 @@ struct FRigVMInstructionSetExecuteState
 	{
 	}
 
+	RIGVM_API bool RequiresExecute(const uint32& InSliceHash, const uint32& InHashForLazyBranch);
+
 	UPROPERTY(transient)
-	TMap<uint32, uint32> SliceHashToNumInstruction;
+	TMap<uint32, uint32> SliceHashToCallStackHash;
 };
 
 /**
@@ -164,6 +167,8 @@ public:
 		RigVM::ZeroPaddedMemory(&InOperand->MemoryType, &InOperand->RegisterIndex);
 	}
 
+	RIGVM_API FString ToString() const;
+
 private:
 
 	UPROPERTY()
@@ -180,6 +185,7 @@ private:
 	uint16 RegisterOffset;
 
 	friend class URigVMCompiler;
+	friend struct FRigVMCompilerWorkData;
 };
 
 typedef TArrayView<const FRigVMOperand> FRigVMOperandArray;

@@ -146,6 +146,7 @@ private:
 	static const FString TAG_CHILDREN;
 	static const FString TAG_SUBNAMESPACES;
 	static const FString TAG_PATH;
+	static const FString TAG_DEVNOTES;
 	static const FString TAG_OPTIONAL;
 	static const FString TAG_KEYCOLLECTION;
 	static const FString TAG_KEY;

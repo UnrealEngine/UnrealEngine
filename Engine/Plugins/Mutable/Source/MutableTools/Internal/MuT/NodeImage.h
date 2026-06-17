@@ -46,6 +46,9 @@ namespace UE::Mutable::Private
 		/** Number of lods from the tail that will never be considered optional */
 		int32 NumNonOptionalLODs = 0;
 
+		/** Whether or not the source texture had mip generation settings set to NoMipmaps. */
+		bool bNoMipmaps = false;
+
 		/** Source tags that mark this data and prevent it from mixing with other data at compile time. */
 		TArray<FString> Tags;
 
@@ -58,7 +61,8 @@ namespace UE::Mutable::Private
 				Tags == Other.Tags &&
 				OptionalMaxLODSize == Other.OptionalMaxLODSize &&
 				OptionalLODBias == Other.OptionalLODBias &&
-				NumNonOptionalLODs == Other.NumNonOptionalLODs;
+				NumNonOptionalLODs == Other.NumNonOptionalLODs &&
+				bNoMipmaps == Other.bNoMipmaps;
 		}
 
 		inline bool IsInvalid() const
@@ -80,6 +84,7 @@ namespace UE::Mutable::Private
 				OptionalMaxLODSize = EInvalid;
 				OptionalLODBias = 0;
 				NumNonOptionalLODs = 0;
+				bNoMipmaps = false;
 				return;
 			}
 
@@ -95,6 +100,7 @@ namespace UE::Mutable::Private
 		 		OptionalMaxLODSize = Other.OptionalMaxLODSize;
 		 		OptionalLODBias = Other.OptionalLODBias;
 		 		NumNonOptionalLODs = Other.NumNonOptionalLODs;
+				bNoMipmaps = Other.bNoMipmaps;
 				return;
 			}
 
@@ -105,6 +111,7 @@ namespace UE::Mutable::Private
 				OptionalMaxLODSize = EInvalid;
 				OptionalLODBias = 0;
 				NumNonOptionalLODs = 0;
+				bNoMipmaps = false;
 				return;
 			}
 
@@ -125,7 +132,7 @@ namespace UE::Mutable::Private
 	protected:
 
 		/** Forbidden. Manage with the Ptr<> template. */
-		inline ~NodeImage() {}
+		inline ~NodeImage() = default;
 
 	private:
 

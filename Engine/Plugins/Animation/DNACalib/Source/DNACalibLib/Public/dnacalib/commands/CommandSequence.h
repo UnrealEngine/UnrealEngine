@@ -18,81 +18,80 @@ class DNACalibDNAReader;
         CommandSequence holds pointers to commands, but does not own them.
 */
 class CommandSequence : public Command {
-    public:
-        DNACAPI explicit CommandSequence(MemoryResource* memRes = nullptr);
+public:
+    DNACAPI explicit CommandSequence(MemoryResource* memRes = nullptr);
 
-        DNACAPI ~CommandSequence();
+    DNACAPI ~CommandSequence();
 
-        CommandSequence(const CommandSequence&) = delete;
-        CommandSequence& operator=(const CommandSequence&) = delete;
+    CommandSequence(const CommandSequence&) = delete;
+    CommandSequence& operator=(const CommandSequence&) = delete;
 
-        DNACAPI CommandSequence(CommandSequence&&);
-        DNACAPI CommandSequence& operator=(CommandSequence&&);
+    DNACAPI CommandSequence(CommandSequence&&);
+    DNACAPI CommandSequence& operator=(CommandSequence&&);
 
-        DNACAPI void run(DNACalibDNAReader* output) override;
+    DNACAPI void run(DNACalibDNAReader* output) override;
 
-        /**
-            @brief Method for adding a command to a sequence of commands to run.
-            @param command
-                The command to add.
-        */
-        DNACAPI void add(Command* command);
+    /**
+        @brief Method for adding a command to a sequence of commands to run.
+        @param command
+            The command to add.
+    */
+    DNACAPI void add(Command* command);
 
-        /**
-            @brief Method for adding multiple commands to a sequence of commands to run.
-            @param commands
-                The commands to add.
-        */
-        DNACAPI void add(ArrayView<Command> commands);
+    /**
+        @brief Method for adding multiple commands to a sequence of commands to run.
+        @param commands
+            The commands to add.
+    */
+    DNACAPI void add(ArrayView<Command> commands);
 
-        template<class ... Commands>
-        void add(Commands... commands) {
-            static_assert(sizeof...(commands) > 0, "At least one command must be passed.");
-            Command* commandList[] = {commands ...};
-            for (auto cmd : commandList) {
-                add(cmd);
-            }
+    template<class... Commands>
+    void add(Commands... commands) {
+        static_assert(sizeof...(commands) > 0, "At least one command must be passed.");
+        Command* commandList[] = {commands...};
+        for (auto cmd : commandList) {
+            add(cmd);
         }
+    }
 
-        /**
-            @brief Method for removing a command from the sequence of commands to run.
-            @param command
-                The command to remove.
-        */
-        DNACAPI void remove(Command* command);
+    /**
+        @brief Method for removing a command from the sequence of commands to run.
+        @param command
+            The command to remove.
+    */
+    DNACAPI void remove(Command* command);
 
-        /**
-            @brief Method for removing an array of commands from the sequence of commands to run.
-            @param commands
-                The commands to remove.
-        */
-        DNACAPI void remove(ArrayView<Command> commands);
+    /**
+        @brief Method for removing an array of commands from the sequence of commands to run.
+        @param commands
+            The commands to remove.
+    */
+    DNACAPI void remove(ArrayView<Command> commands);
 
-        template<class ... Commands>
-        void remove(Commands... commands) {
-            static_assert(sizeof...(commands) > 0, "At least one command must be passed.");
-            Command* commandList[] = {commands ...};
-            for (auto cmd : commandList) {
-                remove(cmd);
-            }
+    template<class... Commands>
+    void remove(Commands... commands) {
+        static_assert(sizeof...(commands) > 0, "At least one command must be passed.");
+        Command* commandList[] = {commands...};
+        for (auto cmd : commandList) {
+            remove(cmd);
         }
+    }
 
-        /**
-            @brief Method for checking if the provided command is part of the command sequence.
-            @param command
-                The command to check.
-        */
-        DNACAPI bool contains(Command* command) const;
+    /**
+        @brief Method for checking if the provided command is part of the command sequence.
+        @param command
+            The command to check.
+    */
+    DNACAPI bool contains(Command* command) const;
 
-        /**
-            @brief Number of commands in command sequence.
-        */
-        DNACAPI std::size_t size() const;
+    /**
+        @brief Number of commands in command sequence.
+    */
+    DNACAPI std::size_t size() const;
 
-    private:
-        class Impl;
-        ScopedPtr<Impl> pImpl;
-
+private:
+    class Impl;
+    ScopedPtr<Impl> pImpl;
 };
 
 }  // namespace dnac

@@ -23,7 +23,7 @@ namespace EpicGames.Horde.Tests.Compute
 		[TestMethod]
 		public async Task TestSimpleBufferAsync()
 		{
-			using PooledBuffer buffer = new PooledBuffer(2, 1024);
+			using PooledBuffer buffer = new(2, 1024);
 			using ComputeBufferWriter bufferWriter = buffer.CreateWriter();
 			bufferWriter.AdvanceWritePosition(10);
 
@@ -36,7 +36,7 @@ namespace EpicGames.Horde.Tests.Compute
 		[TestMethod]
 		public async Task TestOverflowAsync()
 		{
-			using PooledBuffer buffer = new PooledBuffer(2, 20);
+			using PooledBuffer buffer = new(2, 20);
 			using ComputeBufferReader bufferReader = buffer.CreateReader();
 			using ComputeBufferWriter bufferWriter = buffer.CreateWriter();
 
@@ -101,8 +101,8 @@ namespace EpicGames.Horde.Tests.Compute
 
 			const int Length = 8000;
 
-			Pipe sourceToTargetPipe = new Pipe();
-			Pipe targetToSourcePipe = new Pipe();
+			Pipe sourceToTargetPipe = new();
+			Pipe targetToSourcePipe = new();
 
 			await using PipeTransport producerTransport = new(targetToSourcePipe.Reader, sourceToTargetPipe.Writer);
 			await using PipeTransport consumerTransport = new(sourceToTargetPipe.Reader, targetToSourcePipe.Writer);
@@ -165,21 +165,21 @@ namespace EpicGames.Horde.Tests.Compute
 		[TestMethod]
 		public async Task TestSendBufferCompleteAsync()
 		{
-			Pipe recvPipe = new Pipe();
-			Pipe sendPipe = new Pipe();
+			Pipe recvPipe = new();
+			Pipe sendPipe = new();
 			await using PipeTransport localTransport = new(sendPipe.Reader, recvPipe.Writer);
 			await using PipeTransport remoteTransport = new(recvPipe.Reader, sendPipe.Writer);
 			await using RemoteComputeSocket localSocket = new(localTransport, ComputeProtocol.Latest, NullLogger.Instance);
 			await using RemoteComputeSocket remoteSocket = new(remoteTransport, ComputeProtocol.Latest, NullLogger.Instance);
 
-			using (PooledBuffer remoteBuffer = new PooledBuffer(1024))
+			using (PooledBuffer remoteBuffer = new(1024))
 			{
 				remoteSocket.AttachRecvBuffer(1, remoteBuffer);
 
 				using ComputeBufferReader reader = remoteBuffer.CreateReader();
 
 				// Disposing of the buffer should mark the channel as complete
-				using (PooledBuffer localBuffer = new PooledBuffer(1024))
+				using (PooledBuffer localBuffer = new(1024))
 				{
 					localSocket.AttachSendBuffer(1, localBuffer);
 

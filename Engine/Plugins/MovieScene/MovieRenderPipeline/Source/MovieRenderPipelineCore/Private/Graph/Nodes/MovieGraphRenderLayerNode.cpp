@@ -9,6 +9,7 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieGraphRenderLayerNode)
 
 UMovieGraphRenderLayerNode::UMovieGraphRenderLayerNode()
+	: LayerWarmUpFrames(0)
 {
 	LayerName = TEXT("beauty");
 }
@@ -40,7 +41,7 @@ FLinearColor UMovieGraphRenderLayerNode::GetNodeTitleColor() const
 
 FSlateIcon UMovieGraphRenderLayerNode::GetIconAndTint(FLinearColor& OutColor) const
 {
-	static const FSlateIcon RenderLayerIcon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.Tabs.DataLayers");
+	static const FSlateIcon RenderLayerIcon = FSlateIcon(FName("MovieRenderPipelineStyle"), "MovieRenderPipeline.Graph.Icon.RenderLayer");
 
 	OutColor = FLinearColor::White;
 	return RenderLayerIcon;
@@ -60,4 +61,9 @@ void UMovieGraphRenderLayerNode::PostEditChangeProperty(FPropertyChangedEvent& P
 void UMovieGraphRenderLayerNode::UpdateTelemetry(FMoviePipelineShotRenderTelemetry* InTelemetry) const
 {
 	++InTelemetry->RenderLayerCount;
+
+	if (bOverride_LayerWarmUpFrames)
+	{
+		InTelemetry->LayerWarmUpFrames = FMath::Max(InTelemetry->LayerWarmUpFrames, FMath::Max(LayerWarmUpFrames, 0));
+	}
 }

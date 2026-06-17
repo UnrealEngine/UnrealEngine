@@ -50,6 +50,47 @@ void FMeshPaintModeSettingsCustomization::CustomizeDetails(IDetailLayoutBuilder&
 	IDetailCategoryBuilder& ResourceCategory = DetailLayout.EditCategory(TEXT("ResourceUsage"));
 	ResourceCategory.SetSortOrder(0);
 
+	ResourceCategory.AddCustomRow(LOCTEXT("SelectionStateRow", "Selection State"))
+		.NameContent()
+		[
+			SNew(STextBlock)
+				.Font(IDetailLayoutBuilder::GetDetailFont())
+				.Text(LOCTEXT("SelectedComponentsName", "Selected Components"))
+		]
+		.ValueContent()
+		[
+			SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot()
+				[
+					SNew(STextBlock)
+						.Font(IDetailLayoutBuilder::GetDetailFont())
+						.Text_Lambda([]() -> FText
+						{
+							const int32 NumSelectedComponents = UMeshPaintMode::GetMeshPaintMode()->GetSelectedComponents<UMeshComponent>().Num();
+							return FText::Format(LOCTEXT("SelectionCount", "{0}"), FText::AsNumber(NumSelectedComponents));
+						})
+				]
+				+ SHorizontalBox::Slot()
+				.HAlign(HAlign_Left)
+				.VAlign(VAlign_Center)
+				[
+					SNew(SImage)
+						.Image(FCoreStyle::Get().GetBrush("Icons.Warning"))
+						.ColorAndOpacity(FLinearColor::Yellow)
+						.Visibility_Lambda([this]()
+						{
+							FText Message;
+							return UMeshPaintMode::GetMeshPaintMode()->GetSelectionWarning(Message) ? EVisibility::Visible : EVisibility::Hidden;
+						})
+						.ToolTipText_Lambda([this]()
+						{
+							FText Message;
+							UMeshPaintMode::GetMeshPaintMode()->GetSelectionWarning(Message);
+							return Message;
+						})
+				]
+		];
+
 	ResourceCategory.AddCustomRow(NSLOCTEXT("VertexPaintSettings", "VertexColorSizeRow", "Vertex Color Size"))
 		.NameContent()
 		[
@@ -423,7 +464,7 @@ void FTexturePaintingSettingsCustomization::CustomizeDetails(IDetailLayoutBuilde
 	IDetailCategoryBuilder& BrushCategory = DetailLayout.EditCategory(TEXT("Brush"));
 	BrushCategory.SetSortOrder(2);
 	IDetailCategoryBuilder& TextureCategory = DetailLayout.EditCategory(TEXT("TexturePainting"));
-	TextureCategory.SetSortOrder(3);
+	TextureCategory.SetSortOrder(4);
 
 	TSharedRef<IPropertyHandle> RedChannel = DetailLayout.GetProperty("bWriteRed", UMeshTexturePaintingToolProperties::StaticClass());
 	RedChannel->MarkHiddenByCustomization();
@@ -482,13 +523,13 @@ void FTextureAssetPaintingSettingsCustomization::CustomizeDetails(IDetailLayoutB
 {
 	FTexturePaintingSettingsCustomization::CustomizeDetails(DetailLayout);
 
+	IDetailCategoryBuilder& WorldChannelCategory = DetailLayout.EditCategory(TEXT("WorldChannels"));
+	WorldChannelCategory.SetSortOrder(3);
 	IDetailCategoryBuilder& TextureCategory = DetailLayout.EditCategory(TEXT("TexturePainting"));
-	TextureCategory.SetSortOrder(3);
+	TextureCategory.SetSortOrder(4);
 
 	TSharedRef<IPropertyHandle> UVChannel = DetailLayout.GetProperty(GET_MEMBER_NAME_CHECKED(UMeshTextureAssetPaintingToolProperties, UVChannel));
-	UVChannel->MarkHiddenByCustomization();
-
-	TextureCategory.AddCustomRow(LOCTEXT("TexturePaintingUVLabel", "Texture Painting UV Channel"))
+	DetailLayout.EditDefaultProperty(UVChannel)->CustomWidget()
 	.NameContent()
 	[
 		UVChannel->CreatePropertyNameWidget()
@@ -532,6 +573,7 @@ void FTextureAssetPaintingSettingsCustomization::CustomizeDetails(IDetailLayoutB
 		[
 			SNew(SImage)
 			.Image(FCoreStyle::Get().GetBrush("Icons.Warning"))
+			.ColorAndOpacity(FLinearColor::Yellow)
 			.Visibility_Lambda([this]()
 			{
 				const int32 UVChannel = UMeshPaintMode::GetTextureAssetToolProperties() ? UMeshPaintMode::GetTextureAssetToolProperties()->UVChannel : 0;

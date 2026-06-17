@@ -4,6 +4,7 @@
 #include "VerseVM/VVMAttribute.h"
 #include "VerseVM/Inline/VVMObjectInline.h"
 #include "VerseVM/Inline/VVMValueInline.h"
+#include "VerseVM/Inline/VVMVerseClassInline.h"
 #include "VerseVM/VVMClass.h"
 #include "VerseVM/VVMContext.h"
 #include "VerseVM/VVMCustomAttributeHandler.h"
@@ -16,35 +17,11 @@
 namespace Verse
 {
 
-template <typename DefinitionType>
-FAttributeElement::FAttributeElement(DefinitionType* InUeDefinition)
-	: UeDefinition(InUeDefinition)
-	, InvokeHandler([](FAllocationContext Context, ICustomAttributeHandler* Handler, const CAttributeValue& Payload, void* UeDefinition, TArray<FString>& OutErrors) {
-		DefinitionType* Definition = static_cast<DefinitionType*>(UeDefinition);
-		if constexpr (std::is_same_v<DefinitionType, FProperty>)
-		{
-			// TODO: Custom attribute handlers expect legacy property types. They will need to be updated,
-			// and this branch removed, before using VerseVM in the editor.
-			if (FVRestValueProperty* VerseProperty = CastField<FVRestValueProperty>(Definition))
-			{
-				Definition = VerseProperty->GetOrCreateLegacyProperty(Context);
-			}
-		}
-		return Handler->ProcessAttribute(Payload, Definition, OutErrors);
-	})
-{
-}
-
-template FAttributeElement::FAttributeElement(UStruct* InUeDefinition);
-template FAttributeElement::FAttributeElement(FProperty* InUeDefinition);
-template FAttributeElement::FAttributeElement(UFunction* InUeDefinition);
-template FAttributeElement::FAttributeElement(UEnum* InUeDefinition);
-
 namespace
 {
 // TODO: Ideally, ICustomAttributeHandler would work with native attribute class objects, rather than CAttributeValue.
 // This would eliminate the need for this conversion, and make custom handlers more strongly typed.
-TSharedPtr<CAttributeValue> AttributeFromVValue(FAllocationContext Context, VValue AttributeValue)
+AUTORTFM_DISABLE TSharedPtr<CAttributeValue> AttributeFromVValue(FAllocationContext Context, VValue AttributeValue)
 {
 	if (AttributeValue.IsLogic())
 	{
@@ -86,16 +63,15 @@ TSharedPtr<CAttributeValue> AttributeFromVValue(FAllocationContext Context, VVal
 	else if (AttributeValue.IsUObject())
 	{
 		UObject* AttributeUObject = AttributeValue.AsUObject();
-		UVerseClass* AttributeUVerseClass = CastChecked<UVerseClass>(AttributeUObject->GetClass());
-		VClass* Class = AttributeUVerseClass->Class.Get();
-		VShape& Shape = AttributeUVerseClass->Shape.Get(Context).StaticCast<VShape>();
+		VClass* Class = UVerseClass::GetVerseClass(Context, AttributeUObject->GetClass());
+		VShape* Shape = UVerseClass::GetShape(Context, AttributeUObject->GetClass());
 
 		TSharedPtr<CAttributeClassValue> ClassPayload = MakeShared<CAttributeClassValue>();
 		ClassPayload->ClassType = StaticCastSharedPtr<CAttributeTypeValue>(AttributeFromVValue(Context, *Class));
-		for (VShape::FieldsMap::TIterator I = Shape.CreateFieldsIterator(); I; ++I)
+		for (VShape::FieldsMap::TIterator I = Shape->CreateFieldsIterator(); I; ++I)
 		{
 			VUniqueString& Name = *I->Key;
-			FOpResult Result = UVerseClass::LoadField(Context, AttributeUObject, Name);
+			FOpResult Result = UVerseClass::LoadField(Context, AttributeUObject, &I->Value);
 			if (!Result.IsReturn())
 			{
 				continue;
@@ -129,9 +105,9 @@ TSharedPtr<CAttributeValue> AttributeFromVValue(FAllocationContext Context, VVal
 		return nullptr;
 	}
 }
-} // namespace
 
-void FAttributeElement::Apply(FAllocationContext Context, VValue AttributeValue, TArray<FString>& OutErrors)
+template <typename VerseDefinitionType>
+void InvokeAttributeHandler(FAllocationContext Context, VValue AttributeValue, TArray<FString>& OutErrors, VerseDefinitionType&& VerseDefinition)
 {
 	TSharedPtr<CAttributeValue> Payload = AttributeFromVValue(Context, AttributeValue);
 	if (!Payload)
@@ -157,7 +133,39 @@ void FAttributeElement::Apply(FAllocationContext Context, VValue AttributeValue,
 		return;
 	}
 
-	InvokeHandler(Context, Handler, *Payload, UeDefinition, OutErrors);
+	Handler->ProcessAttribute(*Payload, VerseDefinition, OutErrors);
+}
+
+} // namespace
+
+void FClassAttribute::ApplyClassAttribute(FAllocationContext Context, VValue AttributeValue, VClass& Class, UStruct* Struct, TArray<FString>& OutErrors)
+{
+	InvokeAttributeHandler(Context, AttributeValue, OutErrors, FClassDefinition(Struct));
+}
+
+FClassEntryAttributeElement::FClassEntryAttributeElement(FProperty* InUeDefinition)
+	: UeDefinition(InUeDefinition)
+{
+}
+
+void FClassEntryAttributeElement::Apply(FAllocationContext Context, VValue AttributeValue, VArchetype::VEntry& Entry, TArray<FString>& OutErrors) const
+{
+	FDataDefinition::EKind DataDefinitionKind = EnumHasAnyFlags(Entry.Flags, EArchetypeEntryFlags::Var) ? FDataDefinition::EKind::Variable : FDataDefinition::EKind::Constant;
+
+	FProperty* UeProperty = UeDefinition;
+
+	// TODO: Custom attribute handlers expect legacy property types. They will need to be updated,
+	// and this branch removed, before using VerseVM in the editor.
+	if (FVRestValueProperty* VerseProperty = CastField<FVRestValueProperty>(UeProperty))
+	{
+		UeProperty = VerseProperty->GetOrCreateLegacyProperty(Context);
+	}
+
+	const bool bIsAccessibleFromEngineGameplay = EnumHasAnyFlags(Entry.Flags, EArchetypeEntryFlags::AccessibleFromEngineGameplay);
+	const bool bHasNativeRepresentation = EnumHasAnyFlags(Entry.Flags, EArchetypeEntryFlags::NativeRepresentation);
+
+	FDataDefinition VerseDefinition(UeProperty, DataDefinitionKind, bIsAccessibleFromEngineGameplay, bHasNativeRepresentation);
+	InvokeAttributeHandler(Context, AttributeValue, OutErrors, VerseDefinition);
 }
 
 } // namespace Verse

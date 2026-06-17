@@ -22,8 +22,11 @@ class UTakeArchiveIngestDeviceSettings : public ULiveLinkDeviceSettings
 	GENERATED_BODY()
 
 public:
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Take Archive Ingest")
-	FString DisplayName = TEXT("Take Archive Ingest");
+
+	UTakeArchiveIngestDeviceSettings()
+	{
+		DisplayName = TEXT("Take Archive Ingest");
+	}
 
 	/* Path to a directory containing the take(s) data */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Take Archive Ingest")
@@ -43,7 +46,6 @@ public:
 
 	//~ Begin ULiveLinkDevice interface
 	virtual TSubclassOf<ULiveLinkDeviceSettings> GetSettingsClass() const override;
-	virtual FText GetDisplayName() const override;
 	virtual EDeviceHealth GetDeviceHealth() const override;
 	virtual FText GetHealthText() const override;
 
@@ -55,7 +57,7 @@ private:
 
 	//~ Begin ULiveLinkDeviceCapability_Ingest interface
 	virtual void RunConvertAndUploadTake(const UIngestCapability_ProcessHandle* InProcessHandle, const UIngestCapability_Options* InIngestOptions) override;
-	virtual void UpdateTakeList_Implementation(UIngestCapability_UpdateTakeListCallback* InCallback) override;
+	virtual void RunUpdateTakeList(UIngestCapability_UpdateTakeListCallback* InCallback) override;
 	//~ End ULiveLinkDeviceCapability_Ingest interface
 
 	//~ Begin ILiveLinkDeviceCapability_Connection interface
@@ -65,8 +67,6 @@ private:
 	virtual bool Connect_Implementation() override;
 	virtual bool Disconnect_Implementation() override;
 	//~ End ILiveLinkDeviceCapability_Connection interface
-
-	static TOptional<FTakeMetadata> ReadTake(const FString& InCurrentTakeFile);
 
 	TMap<int32, FString> RelativeTakePaths;
 };

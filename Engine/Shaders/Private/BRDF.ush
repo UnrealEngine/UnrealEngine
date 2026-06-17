@@ -59,26 +59,6 @@ void Init( inout BxDFContext Context, half3 N, half3 X, half3 Y, half3 V, half3 
 	Context.YoH = (Context.YoL + Context.YoV) * InvLenH;
 }
 
-void InitMobile(inout BxDFContext Context, half3 N, half3 V, half3 L, half NoL)
-{
-	Context.NoL = NoL;
-	Context.NoV = dot(N, V);
-	Context.VoL = dot(V, L);
-	float3 H = normalize(float3(V + L));
-	Context.NoH = max(0, dot(N, H));
-	Context.VoH = max(0, dot(V, H));
-
-	//NoL = saturate( NoL );
-	//NoV = saturate( abs( NoV ) + 1e-5 );
-
-	Context.XoV = 0.0f;
-	Context.XoL = 0.0f;
-	Context.XoH = 0.0f;
-	Context.YoV = 0.0f;
-	Context.YoL = 0.0f;
-	Context.YoH = 0.0f;
-}
-
 // [ de Carpentier 2017, "Decima Engine: Advances in Lighting and AA" ]
 void SphereMaxNoH( inout BxDFContext Context, float SinAlpha, bool bNewtonIteration )
 {
@@ -252,7 +232,7 @@ float3 Diffuse_EON( float3 DiffuseColor, float Roughness, float NoV, float NoL, 
 	return Rho * (f_ss + Rho * f_ms) * (1.0 / PI);
 }
 
-#define ROUGH_DIFFUSE_BRDF_VERSION 2
+#define ROUGH_DIFFUSE_BRDF_VERSION 3
 // This models a rough surface that has a GGX NDF where each microfacet has a lambertian response. Various models have been proposed
 // to try and approximate this behavior.
 float3 Diffuse_GGX_Rough( float3 DiffuseColor, float Roughness, float NoV, float NoL, float VoH, float NoH, float RetroReflectivityWeight )
@@ -818,4 +798,37 @@ FBeckmannDesc GGXToBeckmann(float2 GGXSafeRoughness)
 	Out.Sigma		= Out.Alpha * InvSqrt2;
 	Out.Rho			= 0.0f;
 	return Out;
+}
+
+// Hanrahan-Krueger BRDF (not including the phase function and albedo):
+//   [Siggraph 1993, "Reflection from Layered Surfaces due to Subsurface Scattering", Pat Hanrahan, Wolfgang Krueger ]
+//   http://www.graphics.stanford.edu/papers/subsurface/
+// The same BRDF is used in the following paper which we reference for the more modern notation and for having numbered equations:
+//   [EGSR 2014, "A Physically-Based BSDF for Modeling the Appearance of Paper", Marios Papas, Krystle de Mesa, and Henrik Wann Jensen ]
+//   http://graphics.ucsd.edu/~henrik/papers/paper_appearance.pdf
+float3 HanrahanKrueger_Weight(float NoV, float NoL, float3 Tr)
+{
+	float3 SigmaT = -log(max(Tr, 1e-5));
+	if (NoV > 0)
+	{
+		if (NoL > 0)
+		{
+			// Section 4.4, Eq 8
+			return (1 - exp(-SigmaT * (rcp(NoL) + rcp(NoV)))) * NoL / (NoV + NoL);
+		}
+		else if (NoL < 0)
+		{
+			if (abs(NoV + NoL) > 1e-5)
+			{
+				// Section 4.5, Eq 11
+				return (exp(-SigmaT / NoV) - exp(SigmaT / NoL)) * -NoL / (NoV + NoL);
+			}
+			else
+			{
+				// Section 4.5, Eq 12
+				return SigmaT * exp(-SigmaT / NoV) / NoV;
+			}
+		}
+	}
+	return 0;
 }

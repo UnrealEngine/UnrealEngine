@@ -138,7 +138,7 @@ FScreenReaderReply FScreenReaderUser::NavigateToNextSibling()
 		TSharedPtr<IAccessibleWidget> NextSibling = NavigationPolicy->GetNextSiblingFrom(CurrentFocusedAccessibleWidget.ToSharedRef());
 		if (NextSibling && NextSibling->SetUserFocus(GetIndex()))
 		{
-			UE_LOG(LogScreenReaderNavigation, Verbose, TEXT("User %d now focused on next sibling %s."), GetIndex(), *NextSibling->ToString());
+			UE_LOGF(LogScreenReaderNavigation, Verbose, "User %d now focused on next sibling %ls.", GetIndex(), *NextSibling->ToString());
 			return FScreenReaderReply::Handled();
 		}
 	}
@@ -153,7 +153,7 @@ FScreenReaderReply FScreenReaderUser::NavigateToPreviousSibling()
 		TSharedPtr<IAccessibleWidget> PreviousSibling = NavigationPolicy->GetPreviousSiblingFrom(CurrentFocusedAccessibleWidget.ToSharedRef());
 		if (PreviousSibling && PreviousSibling->SetUserFocus(GetIndex()))
 		{
-			UE_LOG(LogScreenReaderNavigation, Verbose, TEXT("User %d now focused on previous sibling %s."), GetIndex(), *PreviousSibling->ToString());
+			UE_LOGF(LogScreenReaderNavigation, Verbose, "User %d now focused on previous sibling %ls.", GetIndex(), *PreviousSibling->ToString());
 			return FScreenReaderReply::Handled();
 		}
 	}
@@ -168,7 +168,7 @@ FScreenReaderReply FScreenReaderUser::NavigateToFirstAncestor()
 		TSharedPtr<IAccessibleWidget> Ancestor = NavigationPolicy->GetFirstAncestorFrom(CurrentFocusedAccessibleWidget.ToSharedRef());
 		if (Ancestor && Ancestor->SetUserFocus(GetIndex()))
 		{
-			UE_LOG(LogScreenReaderNavigation, Verbose, TEXT("User %d now focused on ancestor %s."), GetIndex(), *Ancestor->ToString());
+			UE_LOGF(LogScreenReaderNavigation, Verbose, "User %d now focused on ancestor %ls.", GetIndex(), *Ancestor->ToString());
 			return FScreenReaderReply::Handled();
 		}
 	}
@@ -183,7 +183,7 @@ FScreenReaderReply FScreenReaderUser::NavigateToFirstChild()
 		TSharedPtr<IAccessibleWidget> Child = NavigationPolicy->GetFirstChildFrom(CurrentFocusedAccessibleWidget.ToSharedRef());
 		if (Child && Child->SetUserFocus(GetIndex()))
 		{
-			UE_LOG(LogScreenReaderNavigation, Verbose, TEXT("User %d now focused on first child %s."), GetIndex(), *Child->ToString());
+			UE_LOGF(LogScreenReaderNavigation, Verbose, "User %d now focused on first child %ls.", GetIndex(), *Child->ToString());
 			return FScreenReaderReply::Handled();
 		}
 	}
@@ -198,7 +198,7 @@ FScreenReaderReply FScreenReaderUser::NavigateToNextWidgetInHierarchy()
 		TSharedPtr<IAccessibleWidget> NextWidget = NavigationPolicy->GetNextWidgetInHierarchyFrom(CurrentFocusedAccessibleWidget.ToSharedRef());
 		if (NextWidget && NextWidget->SetUserFocus(GetIndex()))
 		{
-			UE_LOG(LogScreenReaderNavigation, Verbose, TEXT("User %d now focused on next widget %s."), GetIndex(), *NextWidget->ToString());
+			UE_LOGF(LogScreenReaderNavigation, Verbose, "User %d now focused on next widget %ls.", GetIndex(), *NextWidget->ToString());
 			return FScreenReaderReply::Handled();
 		}
 	}
@@ -213,7 +213,7 @@ FScreenReaderReply FScreenReaderUser::NavigateToPreviousWidgetInHierarchy()
 		TSharedPtr<IAccessibleWidget> PreviousWidget = NavigationPolicy->GetPreviousWidgetInHierarchyFrom(CurrentFocusedAccessibleWidget.ToSharedRef());
 		if (PreviousWidget && PreviousWidget->SetUserFocus(GetIndex()))
 		{
-			UE_LOG(LogScreenReaderNavigation, Verbose, TEXT("User %d now focused on previous widget %s."), GetIndex(), *PreviousWidget->ToString());
+			UE_LOGF(LogScreenReaderNavigation, Verbose, "User %d now focused on previous widget %ls.", GetIndex(), *PreviousWidget->ToString());
 			return FScreenReaderReply::Handled();
 		}
 	}

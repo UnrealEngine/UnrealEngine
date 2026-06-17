@@ -56,14 +56,23 @@ struct FSuspensionOutputData
 	UE_API virtual void FillOutputState(const Chaos::ISimulationModuleBase* SimModule) override;
 	UE_API virtual void Lerp(const FSimOutputData& InCurrent, const Chaos::FSimOutputData& InNext, float Alpha) override;
 
+	UE_API virtual void GetFinalAnimDataGameThread(const FTransform& NewTransform, Chaos::FSimModuleAnimationData& AnimDataOut) override;
+
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 	UE_API virtual FString ToString() override;
 #endif
 
-	float SpringDisplacement;
-	FVector SpringDisplacementVector;
-	float SpringSpeed;
-	FVector ImpactNormal;
+	float SpringDisplacement = 0.0f;
+	FVector SpringDisplacementVector = FVector::ZeroVector;
+	float SpringSpeed = 0.0f;
+	FVector ImpactNormal = FVector(0.0f,0.0f,1.0f);
+
+	FVector ImpactPosition = FVector::ZeroVector;
+	FVector ModuleLocalPosition = FVector::ZeroVector;
+	FVector LocalSuspensionAxis = FVector::ZeroVector;
+	float MaxRaise = 0.0f;
+	float MaxDrop = 0.0f;
+	bool bWheelHit = false;
 };
 
 struct FSuspensionSettings
@@ -144,8 +153,7 @@ public:
 	virtual float GetMaxSpringLength() const override { return Setup().MaxLength; }
 	UE_API virtual float GetSpringLength() const override;
 	UE_API virtual  void SetSpringLength(float InLength, float WheelRadius) override;
-	UE_API virtual void GetWorldRaycastLocation(const FTransform& BodyTransform, float WheelRadius, Chaos::FSpringTrace& OutTrace) override;
-
+	UE_API virtual void GetWorldTraceEndpoints(float DeltaSeconds, const FTransform& BodyTransform, const FVector& Velocity, float WheelRadius, Chaos::FSpringTrace& OutTrace) const override;
 	UE_API virtual void OnConstruction_External(const Chaos::FPhysicsObjectHandle& PhysicsObject) override;
 	UE_API virtual void OnTermination_External() override;
 
@@ -163,10 +171,10 @@ protected:
 
 private:
 
-	float SpringDisplacement;
-	float LastDisplacement;
-	float SpringSpeed;
-
+	float SpringDisplacement = 0.0f;
+	float LastDisplacement = 0.0f;
+	float SpringSpeed = 0.0f;
+	float CurrentTimeDilation = 1.0f;
 	FPhysicsConstraintHandle ConstraintHandle;
 };
 

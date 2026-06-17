@@ -547,27 +547,39 @@ void FMeshMergeUtilities::BakeMaterialsForMesh(UStaticMesh* StaticMesh) const
 }
 
 
-static bool DetermineMaterialVertexDataUsage(UMaterialInterface* Material, const UMaterialOptions* MaterialOptions)
+struct FMaterialDataUsage
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(DetermineMaterialVertexDataUsage);
+	bool bUsesVertexData = false;
+	bool bUsesWorldPosition = false;
+};
+
+static FMaterialDataUsage DetermineMaterialDataUsage(UMaterialInterface* Material, const UMaterialOptions* MaterialOptions)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(DetermineMaterialDataUsage);
+
+	FMaterialDataUsage Usage;
 
 	for (const FPropertyEntry& Entry : MaterialOptions->Properties)
 	{
 		// Don't have to check a property if the result is going to be constant anyway
 		if (!Entry.bUseConstantValue && Entry.Property != MP_MAX)
 		{
-			int32 NumTextureCoordinates;
-			bool bUsesVertexData;
-			Material->AnalyzeMaterialProperty(Entry.Property, NumTextureCoordinates, bUsesVertexData);
+			FMaterialAnalysisResult Result;
+			Material->AnalyzeMaterialPropertyEx(Entry.Property, Result);
 
-			if (bUsesVertexData || NumTextureCoordinates > 1)
+			int32 NumTextureCoordinates = Result.TextureCoordinates.FindLast(true) + 1;
+
+			Usage.bUsesVertexData |= Result.bRequiresVertexData || NumTextureCoordinates > 1;
+			Usage.bUsesWorldPosition |= Result.bRequiresWorldPosition;
+
+			if (Usage.bUsesVertexData && Usage.bUsesWorldPosition)
 			{
-				return true;
+				break;
 			}
 		}
 	}
 
-	return false;
+	return Usage;
 }
 
 void FMeshMergeUtilities::ConvertOutputToFlatMaterials(const TArray<FBakeOutput>& BakeOutputs, const TArray<FMaterialData>& MaterialData, TArray<FFlattenMaterial> &FlattenedMaterials) const
@@ -781,7 +793,7 @@ void FMeshMergeUtilities::PopulatePropertyEntry(const FMaterialProxySettings& Ma
 		}
 
 		default:
-			UE_LOG(LogMeshMerging, Error, TEXT("Unsupported TextureSizingType value. You should resolve the material texture size first with ResolveTextureSize()"));
+			UE_LOGF(LogMeshMerging, Error, "Unsupported TextureSizingType value. You should resolve the material texture size first with ResolveTextureSize()");
 
 	}
 	/** Check whether or not a constant value should be used for this property */
@@ -1167,7 +1179,7 @@ static TArray<FVector2D> GetCustomTextureCoordinates(const FMeshDescription& InM
 		bool bSuccess = FStaticMeshOperations::GenerateUV(InMeshDescription, GenerateUVOptions, CustomTextureCoordinates);
 		if (!bSuccess)
 		{
-			UE_LOG(LogMeshMerging, Warning, TEXT("GenerateUV: Failed to pack UVs for static mesh \"%s\" (num triangles = %d, texture resolution = %d)."), *InStaticMesh->GetName(), InMeshDescription.Triangles().Num(), InMeshProxySettings.MaterialSettings.TextureSize.GetMax());
+			UE_LOGF(LogMeshMerging, Warning, "GenerateUV: Failed to pack UVs for static mesh \"%ls\" (num triangles = %d, texture resolution = %d).", *InStaticMesh->GetName(), InMeshDescription.Triangles().Num(), InMeshProxySettings.MaterialSettings.TextureSize.GetMax());
 			CustomTextureCoordinates.Empty();
 		}
 	}
@@ -1491,7 +1503,7 @@ void FMeshMergeUtilities::CreateProxyMesh(const TArray<AActor*>& InActors, const
 	// No actors given as input
 	if (InActors.Num() == 0)
 	{
-		UE_LOG(LogMeshMerging, Log, TEXT("No actors specified to generate a proxy mesh for"));
+		UE_LOGF(LogMeshMerging, Log, "No actors specified to generate a proxy mesh for");
 		return;
 	}
 
@@ -1518,14 +1530,14 @@ void FMeshMergeUtilities::CreateProxyMesh(const TArray<UStaticMeshComponent*>& I
 	// Error/warning checking for input
 	if (ReductionModule.GetMeshMergingInterface() == nullptr)
 	{
-		UE_LOG(LogMeshMerging, Error, TEXT("No mesh reduction module available. You must enable a plugin that provides that functionality (ex: ProxyLODPlugin)"));
+		UE_LOGF(LogMeshMerging, Error, "No mesh reduction module available. You must enable a plugin that provides that functionality (ex: ProxyLODPlugin)");
 		return;
 	}
 
 	// Check that the delegate has a func-ptr bound to it
 	if (!InProxyCreatedDelegate.IsBound())
 	{
-		UE_LOG(LogMeshMerging, Warning, TEXT("Invalid (unbound) delegate for returning generated proxy mesh"));
+		UE_LOGF(LogMeshMerging, Warning, "Invalid (unbound) delegate for returning generated proxy mesh");
 		return;
 	}
 
@@ -1537,7 +1549,7 @@ void FMeshMergeUtilities::CreateProxyMesh(const TArray<UStaticMeshComponent*>& I
 	// No actors given as input
 	if (ComponentsToMerge.Num() == 0)
 	{
-		UE_LOG(LogMeshMerging, Log, TEXT("No static mesh specified to generate a proxy mesh for"));
+		UE_LOGF(LogMeshMerging, Log, "No static mesh specified to generate a proxy mesh for");
 		
 		TArray<UObject*> OutAssetsToSync;
 		InProxyCreatedDelegate.ExecuteIfBound(InGuid, OutAssetsToSync);
@@ -1549,7 +1561,7 @@ void FMeshMergeUtilities::CreateProxyMesh(const TArray<UStaticMeshComponent*>& I
 	// In case outer is null ProxyBasePackageName has to be long package name
 	if (InOuter == nullptr && FPackageName::IsShortPackageName(InProxyBasePackageName))
 	{
-		UE_LOG(LogMeshMerging, Warning, TEXT("Invalid long package name: '%s'."), *InProxyBasePackageName);
+		UE_LOGF(LogMeshMerging, Warning, "Invalid long package name: '%ls'.", *InProxyBasePackageName);
 		return;
 	}
 
@@ -2183,7 +2195,23 @@ void FMeshMergeUtilities::MergeComponentsToStaticMesh(const TArray<UPrimitiveCom
 			if (bFirstMesh)
 			{
 				// Mesh component pivot point
-				MergedAssetPivot = InSettings.bPivotPointAtZero ? FVector::ZeroVector : MeshComponent->GetComponentTransform().GetLocation();
+				switch (InSettings.PivotType)
+				{
+				case EMeshMergePivotType::WorldOrigin:
+					MergedAssetPivot = FVector::ZeroVector;
+					break;
+
+				case EMeshMergePivotType::Automatic:
+					MergedAssetPivot = MeshComponent->GetComponentTransform().GetLocation();
+					break;
+
+				case EMeshMergePivotType::Custom:
+					MergedAssetPivot = InSettings.CustomPivotLocation;
+					break;
+
+				default:
+					checkNoEntry();
+				}
 
 				// Source mesh asset package name
 				MergedAssetPackageName = MeshComponent->GetStaticMesh()->GetOutermost()->GetName();
@@ -2491,7 +2519,7 @@ void FMeshMergeUtilities::MergeComponentsToStaticMesh(const TArray<UPrimitiveCom
 			if (TempChannel == INDEX_NONE)
 			{
 				// Output warning message
-				UE_LOG(LogMeshMerging, Warning, TEXT("Failed to find an available channel for Lightmap UVs. Lightmap UVs will not be generated."));
+				UE_LOGF(LogMeshMerging, Warning, "Failed to find an available channel for Lightmap UVs. Lightmap UVs will not be generated.");
 			}
 			return TempChannel;
 		}
@@ -2548,11 +2576,8 @@ void FMeshMergeUtilities::MergeComponentsToStaticMesh(const TArray<UPrimitiveCom
 				Package->Modify();
 
 				// Let user know name of merged static mesh has changed
-				UE_LOG(LogMeshMerging, Warning,
-					TEXT("Cannot create %s %s.%s\n")
-					TEXT("An object with the same fully qualified name but a different class already exists.\n")
-					TEXT("\tExisting Object: %s\n")
-					TEXT("The merged mesh will be named %s.%s"),
+				UE_LOGF(LogMeshMerging, Warning,
+					"Cannot create %ls %ls.%ls\n" "An object with the same fully qualified name but a different class already exists.\n" "\tExisting Object: %ls\n" "The merged mesh will be named %ls.%ls",
 					*UStaticMesh::StaticClass()->GetName(), *ExistingObject->GetOutermost()->GetPathName(),	*ExistingObject->GetName(),
 					*ExistingObject->GetFullName(), *Package->GetPathName(), *AssetName);
 			}
@@ -2653,7 +2678,7 @@ void FMeshMergeUtilities::MergeComponentsToStaticMesh(const TArray<UPrimitiveCom
 				}
 				else
 				{
-					UE_LOG(LogMeshMerging, Error, TEXT("Merged mesh is referencing a non-asset material (\"%s\"). This material can't be referenced outside it's package as it is not public. Clearing out material entry in the final mesh."), *Material->GetPathName());
+					UE_LOGF(LogMeshMerging, Error, "Merged mesh is referencing a non-asset material (\"%ls\"). This material can't be referenced outside it's package as it is not public. Clearing out material entry in the final mesh.", *Material->GetPathName());
 					Material = nullptr; // do not save non-asset materials
 				}
 			}
@@ -2756,7 +2781,7 @@ void FMeshMergeUtilities::MergeComponentsToStaticMesh(const TArray<UPrimitiveCom
 	}
 	else
 	{
-		UE_LOG(LogMeshMerging, Display, TEXT("MergeComponentsToStaticMesh: Skipped creation of a static mesh asset as no input meshes were provided"));
+		UE_LOGF(LogMeshMerging, Display, "MergeComponentsToStaticMesh: Skipped creation of a static mesh asset as no input meshes were provided");
 	}
 }
 
@@ -2777,19 +2802,29 @@ void FMeshMergeUtilities::CreateMergedMaterial(FMeshMergeDataTracker& InDataTrac
 	UMaterialOptions* MaterialOptions = PopulateMaterialOptions(MaterialProxySettings);
 	TGCObjectScopeGuard<UMaterialOptions> MaterialOptionsGCScopeGuard(MaterialOptions);
 
-	// Check each material to see if the shader actually uses vertex data and collect flags
-	TArray<TOptional<bool>> bMaterialUsesVertexData;
-	bMaterialUsesVertexData.SetNum(InUniqueMaterials.Num());
+	// Check each material to see if the shader actually uses vertex data / world position.
+	// Deferred and cached per material, as AnalyzeMaterialPropertyEx() is a costly call.
+	TArray<TOptional<FMaterialDataUsage>> CachedMaterialDataUsage;
+	CachedMaterialDataUsage.SetNum(InUniqueMaterials.Num());
 
-	// Deferred call, as this may not be required by all code paths and is pretty costly to compute
-	auto DoesMaterialUsesVertexData = [&](const int32 InMaterialIndex)
+	auto GetMaterialDataUsage = [&](const int32 InMaterialIndex)
 	{
-		if (!bMaterialUsesVertexData[InMaterialIndex].IsSet())
+		if (!CachedMaterialDataUsage[InMaterialIndex].IsSet())
 		{
-			bMaterialUsesVertexData[InMaterialIndex] = DetermineMaterialVertexDataUsage(InUniqueMaterials[InMaterialIndex], MaterialOptions);
+			CachedMaterialDataUsage[InMaterialIndex] = DetermineMaterialDataUsage(InUniqueMaterials[InMaterialIndex], MaterialOptions);
 		}
 
-		return bMaterialUsesVertexData[InMaterialIndex].GetValue();
+		return CachedMaterialDataUsage[InMaterialIndex].GetValue();
+	};
+
+	auto DoesMaterialUsesVertexData = [&](const int32 InMaterialIndex)
+	{
+		return GetMaterialDataUsage(InMaterialIndex).bUsesVertexData;
+	};
+
+	auto DoesMaterialUseWorldPosition = [&](const int32 InMaterialIndex)
+	{
+		return GetMaterialDataUsage(InMaterialIndex).bUsesWorldPosition;
 	};
 
 	// For each unique material calculate how 'important' they are
@@ -2886,9 +2921,12 @@ void FMeshMergeUtilities::CreateMergedMaterial(FMeshMergeDataTracker& InDataTrac
 				return (!LHS && !RHS) ? true : (!LHS || !RHS) ? false : CompareCustomPrimitiveData(LHS->CustomPrimitiveData, RHS->CustomPrimitiveData);
 			};
 
-			auto CompareMeshData = [&ComparePrimitiveData](const FMeshData& LHS, const FMeshData& RHS)
+			// When the material reads world position, instances of the same mesh at different world positions must not share a bake entry, as they produce different results.
+			const bool bMaterialNeedsUniqueInstances = DoesMaterialUseWorldPosition(MaterialIndex);
+
+			auto CompareMeshData = [&ComparePrimitiveData, bMaterialNeedsUniqueInstances](const FMeshData& LHS, const FMeshData& RHS)
 			{
-				return (LHS.Mesh == RHS.Mesh) && (LHS.MaterialIndices == RHS.MaterialIndices) && (LHS.bMirrored == RHS.bMirrored) && (LHS.VertexColorHash == RHS.VertexColorHash) && ComparePrimitiveData(LHS.PrimitiveData, RHS.PrimitiveData);
+				return (LHS.Mesh == RHS.Mesh) && (!bMaterialNeedsUniqueInstances || LHS.MeshDescription == RHS.MeshDescription) && (LHS.MaterialIndices == RHS.MaterialIndices) && (LHS.bMirrored == RHS.bMirrored) && (LHS.VertexColorHash == RHS.VertexColorHash) && ComparePrimitiveData(LHS.PrimitiveData, RHS.PrimitiveData);
 			};
 
 			// Find material & mesh pair
@@ -3005,9 +3043,22 @@ void FMeshMergeUtilities::CreateMergedMaterial(FMeshMergeDataTracker& InDataTrac
 		CreateMergedRawMeshes(InDataTracker, RemapUVMergeSettings, InStaticMeshComponentsToMerge, InUniqueMaterials, InCollapsedMaterialMap, InOutputMaterialsMap, false, false, InMergedAssetPivot, MergedRawMeshes);
 
 		// Create texture coords for the merged mesh
+		// Only merge identical triangles if no material reads world position,
+		// as instances of the same mesh at different world positions would otherwise share
+		// UV space in the atlas and produce identical baked results.
+		bool bAnyMaterialUsesWorldPosition = false;
+		for (int32 MaterialIndex = 0; MaterialIndex < InUniqueMaterials.Num(); ++MaterialIndex)
+		{
+			if (DoesMaterialUseWorldPosition(MaterialIndex))
+			{
+				bAnyMaterialUsesWorldPosition = true;
+				break;
+			}
+		}
+
 		FStaticMeshOperations::FGenerateUVOptions GenerateUVOptions;
 		GenerateUVOptions.TextureResolution = MaterialOptions->TextureSize.GetMax();
-		GenerateUVOptions.bMergeTrianglesWithIdenticalAttributes = true;
+		GenerateUVOptions.bMergeTrianglesWithIdenticalAttributes = !bAnyMaterialUsesWorldPosition;
 		GenerateUVOptions.UVMethod = GetUVGenerationMethodToUse();
 
 		TArray<FVector2D> GlobalTextureCoordinates;
@@ -3053,7 +3104,7 @@ void FMeshMergeUtilities::CreateMergedMaterial(FMeshMergeDataTracker& InDataTrac
 		}
 		else
 		{
-			UE_LOG(LogMeshMerging, Warning, TEXT("GenerateUV: Failed to pack UVs for static mesh"));
+			UE_LOGF(LogMeshMerging, Warning, "GenerateUV: Failed to pack UVs for static mesh");
 		}
 	}
 

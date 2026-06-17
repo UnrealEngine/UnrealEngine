@@ -100,7 +100,7 @@ namespace EpicGames.Horde
 					byte[] data = FileReference.ReadAllBytes(configFile);
 
 					JsonObject? root = JsonNode.Parse(data, new JsonNodeOptions { PropertyNameCaseInsensitive = true }, new JsonDocumentOptions { AllowTrailingCommas = true }) as JsonObject;
-					root ??= new JsonObject();
+					root ??= [];
 
 					JsonNode? value;
 					if (root.TryGetPropertyValue("server", out value))
@@ -128,7 +128,7 @@ namespace EpicGames.Horde
 		/// <param name="serverUrl">Horde server URL to use</param>
 		public static void SetDefaultServerUrl(Uri serverUrl)
 		{
-			if (!serverUrl.OriginalString.EndsWith("/", StringComparison.Ordinal))
+			if (!serverUrl.OriginalString.EndsWith('/'))
 			{
 				serverUrl = new Uri(serverUrl.OriginalString + "/");
 			}
@@ -160,12 +160,12 @@ namespace EpicGames.Horde
 						root = JsonNode.Parse(data, new JsonNodeOptions { PropertyNameCaseInsensitive = true }, new JsonDocumentOptions { AllowTrailingCommas = true }) as JsonObject;
 					}
 
-					root ??= new JsonObject();
+					root ??= [];
 					root["server"] = serverUrl.ToString();
 
 					using (FileStream stream = FileReference.Open(configFile, FileMode.Create, FileAccess.ReadWrite, FileShare.Read))
 					{
-						using Utf8JsonWriter writer = new Utf8JsonWriter(stream, new JsonWriterOptions { Indented = true });
+						using Utf8JsonWriter writer = new(stream, new JsonWriterOptions { Indented = true });
 						root.WriteTo(writer);
 					}
 				}

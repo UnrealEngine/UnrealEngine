@@ -55,7 +55,7 @@ public:
 	}
 };
 
-IMPLEMENT_GLOBAL_SHADER(FClearUAVBuildIndirectDispatchBufferCS, "/Engine/Private/PostprocessSubsurfaceTile.usf", "BuildIndirectDispatchArgsCS", SF_Compute);
+IMPLEMENT_GLOBAL_SHADER(FClearUAVBuildIndirectDispatchBufferCS, "/Engine/Private/PostProcessSubsurfaceTile.usf", "BuildIndirectDispatchArgsCS", SF_Compute);
 
 class FClearUAVCS : public FGlobalShader
 {
@@ -77,7 +77,7 @@ public:
 	}
 };
 
-IMPLEMENT_GLOBAL_SHADER(FClearUAVCS, "/Engine/Private/PostprocessSubsurfaceTile.usf", "ClearUAV", SF_Compute);
+IMPLEMENT_GLOBAL_SHADER(FClearUAVCS, "/Engine/Private/PostProcessSubsurfaceTile.usf", "ClearUAV", SF_Compute);
 
 
 void AddConditionalClearBlackUAVPass(FRDGBuilder& GraphBuilder, FRDGEventName&& Name, 
@@ -249,7 +249,7 @@ public:
 	}
 };
 
-IMPLEMENT_GLOBAL_SHADER(FSubsurfaceTileBuildIndirectDispatchArgsCS, "/Engine/Private/PostprocessSubsurfaceTile.usf", "SubsurfaceTileBuildIndirectDispatchArgsCS", SF_Compute);
+IMPLEMENT_GLOBAL_SHADER(FSubsurfaceTileBuildIndirectDispatchArgsCS, "/Engine/Private/PostProcessSubsurfaceTile.usf", "SubsurfaceTileBuildIndirectDispatchArgsCS", SF_Compute);
 
 // Returns the [0, N] clamped value of the 'r.SSS.Scale' CVar.
 static float GetSubsurfaceRadiusScaleForTiling()
@@ -271,7 +271,7 @@ static float GetSubsurfaceSubpixelThreshold()
 //@TODO: remove the duplicate from PostProcessSubsurface.cpp
 FVector4f GetSubsurfaceParams(const FViewInfo& View)
 {
-	const float DistanceToProjectionWindow = View.ViewMatrices.GetProjectionMatrix().M[0][0];
+	const float DistanceToProjectionWindow = View.ViewMatrices.GetViewToClip().M[0][0];
 	const float SSSScaleZ = DistanceToProjectionWindow * GetSubsurfaceRadiusScaleForTiling();
 	const float SSSScaleX = SSSScaleZ / SUBSURFACE_KERNEL_SIZE * 0.5f;
 

@@ -58,6 +58,36 @@ namespace EDOFMode
 }
 
 struct FBodyInstance;
+struct FBodyInstancePhysicsCreationInputs;
+
+using FBodyInstancePhysicsCreationInputsPtr = TSharedPtr<FBodyInstancePhysicsCreationInputs, ESPMode::ThreadSafe>;
+
+// Cache used when creating physics body instances
+struct FBodyInstancePhysicsCreationInputs
+{
+	void GetReferencedObjects(TSet<UObject*>& OutReferencedObjects);
+
+	// Cached body setup resolved on GT
+	UBodySetup* ResolvedBodySetup = nullptr;
+
+	// Cached simple material raw ptr
+	UPhysicalMaterial* ResolvedSimpleMaterial = nullptr;
+
+	// Cached complex materials and masks
+	TArray<UPhysicalMaterial*> ResolvedComplexMaterials;
+	TArray<FPhysicalMaterialMaskParams> ResolvedComplexMasks;
+
+	// Pre-computed collision filter data (avoids OwnerComponent/SourceObject weak ptr access on worker thread)
+	FBodyCollisionData ResolvedCollisionData;
+
+	// Pre-computed initial velocity for InitDynamicProperties (avoids OwnerComponent dereference on worker thread)
+	FVector ResolvedInitialLinearVelocity = FVector::ZeroVector;
+	bool bResolvedComponentAwake = false;
+
+	// Cached owner component pointer for use as a map key ONLY.
+	// Do NOT dereference - use only for AddToComponentMaps / RegisterForCollisionEvents.
+	UPrimitiveComponent* OwnerComponentMapKey = nullptr;
+};
 
 #ifndef CHAOS_DEBUG_NAME
 #define CHAOS_DEBUG_NAME 0
@@ -150,7 +180,7 @@ public:
 	// Takes actor ref arrays.
 	// #PHYS2 this used to return arrays of low-level physics bodies, which would be added to scene in InitBodies. Should it still do that, rather then later iterate over BodyInstances to get phys actor refs?
 	bool CreateShapesAndActors();
-	void InitBodies();
+	UE_API void InitBodies();
 
 protected:
 	void UpdateSimulatingAndBlendWeight();
@@ -162,7 +192,7 @@ using FInitBodiesHelperBase = TInitBodiesHelperBase<FDefaultAllocator>;
 template <bool bCompileStatic, typename InAllocatorType = FDefaultAllocator>
 struct FInitBodiesHelper : public TInitBodiesHelperBase<InAllocatorType>
 {
-	FInitBodiesHelper(TArray<FBodyInstance*, InAllocatorType>& InBodies, TArray<FTransform, InAllocatorType>& InTransforms, class UBodySetup* InBodySetup,
+	UE_API FInitBodiesHelper(TArray<FBodyInstance*, InAllocatorType>& InBodies, TArray<FTransform, InAllocatorType>& InTransforms, class UBodySetup* InBodySetup,
 		class UPrimitiveComponent* InPrimitiveComp, FPhysScene* InRBScene,
 		const FInitBodySpawnParams& InSpawnParams, FPhysicsAggregateHandle InAggregate, IPhysicsBodyInstanceOwner* InBodyInstanceOwner = nullptr);
 
@@ -186,7 +216,7 @@ struct FInitBodiesHelperWithData : public FInitBodiesHelperBase
 {
 	FInitBodiesHelperWithData() { check(false); }
 	FInitBodiesHelperWithData(TArray<FBodyInstance*>&& InBodies, TArray<FTransform>&& InTransforms, class UBodySetup* InBodySetup, class UPrimitiveComponent* InPrimitiveComp, FPhysScene* InRBScene, const FInitBodySpawnParams& InSpawnParams, FPhysicsAggregateHandle InAggregate, IPhysicsBodyInstanceOwner* InBodyInstanceOwner = nullptr)
-	: FInitBodiesHelperBase(OwnedBodies, OwnedTransforms, InBodySetup, InPrimitiveComp, InRBScene, InSpawnParams, InAggregate, InBodyInstanceOwner), OwnedBodies(MoveTemp(InBodies)), OwnedTransforms(MoveTemp(InTransforms)) //-V1050
+	: FInitBodiesHelperBase(OwnedBodies, OwnedTransforms, InBodySetup, InPrimitiveComp, InRBScene, InSpawnParams, InAggregate, InBodyInstanceOwner), OwnedBodies(MoveTemp(InBodies)), OwnedTransforms(MoveTemp(InTransforms))
 	{
 		//Compute all the needed constants
 		bStatic = bCompileStatic || SpawnParams.bStaticPhysics;
@@ -198,13 +228,13 @@ struct FInitBodiesHelperWithData : public FInitBodiesHelperBase
 	}
 
 	FInitBodiesHelperWithData(const FInitBodiesHelperWithData& InHelper)
-	: FInitBodiesHelperBase(OwnedBodies, OwnedTransforms, InHelper.BodySetup, InHelper.PrimitiveComp, InHelper.PhysScene, InHelper.SpawnParams, InHelper.Aggregate), OwnedBodies(InHelper.OwnedBodies), OwnedTransforms(InHelper.OwnedTransforms, InHelper.BodyInstanceOwner) //-V1050
+	: FInitBodiesHelperBase(OwnedBodies, OwnedTransforms, InHelper.BodySetup, InHelper.PrimitiveComp, InHelper.PhysScene, InHelper.SpawnParams, InHelper.Aggregate), OwnedBodies(InHelper.OwnedBodies), OwnedTransforms(InHelper.OwnedTransforms, InHelper.BodyInstanceOwner)
 	{
 		ensure(false);
 	}
 
 	FInitBodiesHelperWithData(FInitBodiesHelperWithData&& InHelper)
-	: FInitBodiesHelperBase(OwnedBodies, OwnedTransforms, InHelper.BodySetup, InHelper.PrimitiveComp, InHelper.PhysScene, InHelper.SpawnParams, InHelper.Aggregate), OwnedBodies(MoveTemp(InHelper.OwnedBodies)), OwnedTransforms(MoveTemp(InHelper.OwnedTransforms)) //-V1050
+	: FInitBodiesHelperBase(OwnedBodies, OwnedTransforms, InHelper.BodySetup, InHelper.PrimitiveComp, InHelper.PhysScene, InHelper.SpawnParams, InHelper.Aggregate), OwnedBodies(MoveTemp(InHelper.OwnedBodies)), OwnedTransforms(MoveTemp(InHelper.OwnedTransforms))
 	{
 		//Compute all the needed constants
 		bStatic = bCompileStatic || SpawnParams.bStaticPhysics;
@@ -706,6 +736,8 @@ public:
 	/** Owner containing this body (when not a UPrimitiveComponent). */
 	IPhysicsBodyInstanceOwner* BodyInstanceOwner;
 
+	ENGINE_API UWorld* GetWorld() const;
+
 	/** Source object for this body. If OwnerComponent is not null, this will typically be the owning actor. */
 	TWeakObjectPtr<UObject> SourceObject;
 
@@ -804,7 +836,10 @@ public:
 	ENGINE_API int32 GetAllShapes_AssumesLocked(TArray<FPhysicsShapeHandle>& OutShapes) const;
 
 	/**
-	 * Terminates the body, releasing resources
+	 * Terminates the body, releasing resources.
+	 * Can be called from a worker thread IF:
+	 * - UnRegisterForCollisionEvents was already called on the game thread (or bNotifyRigidBodyCollision is false)
+	 * - The caller has exclusive ownership of this FBodyInstance (e.g., ISM bodies moved to async payload)
 	 * @param bNeverDeferRelease In some cases orphaned actors can have their internal release deferred. If this isn't desired this flag will override that behavior
 	 */
 	ENGINE_API void TermBody(bool bNeverDeferRelease = false);
@@ -817,8 +852,6 @@ public:
 
 	private:
 		FPhysicsActorHandle ActorHandle;
-		TWeakObjectPtr<class UPrimitiveComponent> OwnerComponent;
-		bool bNotifyRigidBodyCollision;
 
 		friend struct FBodyInstance;
 	};
@@ -1513,11 +1546,34 @@ public:
 
 private:
 
+	void MarkNonFrequentDirty();
+
 	ENGINE_API void UpdateDebugRendering();
 
 	/** Used to map between shapes and welded bodies. We do not create entries if the owning body instance is root*/
 	TSharedPtr<TMap<FPhysicsShapeHandle, FWeldInfo>> ShapeToBodiesMap;
 
+
+public:
+	// Cache resolved Inputs used by physics state creation (currently only used by async mode)
+	ENGINE_API const FBodyInstancePhysicsCreationInputsPtr& CachePhysicsCreationInputs(UPrimitiveComponent* InOwnerComponent, IPhysicsBodyInstanceOwner* InBodyInstanceOwner = nullptr);
+	
+	// Clear cached physics creation inputs
+	void ClearCachedPhysicsCreationInputs() { PhysicsCreationInputs.Reset(); }
+
+	/**
+	 * Returns the cached physics creation inputs when called from a worker thread (not game thread, not parallel game thread).
+	 * Returns nullptr on the game thread or if no cache is available.
+	 * Use this to safely branch between cached data (off-GT) and live data (on-GT).
+	 */
+	ENGINE_API const FBodyInstancePhysicsCreationInputs* GetAsyncPhysicsCreationInputs() const;
+
+private:
+
+	/** Static version of BuildBodyFilterData taking explicit parameters (avoids weak ptr dereference, used for pre-computation and off-GT calls) */
+	static ENGINE_API void BuildBodyFilterData(const FBodyInstance* InInstance, UPrimitiveComponent* InOwnerComp, UObject* InSourceObj, UBodySetup* InSetup, FBodyCollisionFilterData& OutFilterData, const int32 InShapeIndex = INDEX_NONE);
+
+	FBodyInstancePhysicsCreationInputsPtr PhysicsCreationInputs;
 };
 
 template<>

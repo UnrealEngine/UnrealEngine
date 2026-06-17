@@ -25,5 +25,5 @@ class IForceFeedbackSystem
 {
 public:
 
-	virtual ~IForceFeedbackSystem() {};
+	virtual ~IForceFeedbackSystem() = default;
 };

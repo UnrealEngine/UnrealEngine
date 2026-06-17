@@ -4,7 +4,7 @@
 
 #include "HAL/Platform.h"
 #include "MuR/Operations.h"
-#include "MuR/ParametersPrivate.h"
+#include "MuR/Parameters.h"
 #include "MuR/Ptr.h"
 #include "MuT/AST.h"
 
@@ -21,7 +21,7 @@ namespace UE::Mutable::Private
 
 		FShape MorphShape;
 		FShape SelectionShape;
-		FBoneName VertexSelectionBone;
+		FName VertexSelectionBone = NAME_None;
 
 		EClipVertexSelectionType VertexSelectionType = EClipVertexSelectionType::None;
 		EFaceCullStrategy FaceCullStrategy = EFaceCullStrategy::AllVerticesCulled;
@@ -35,7 +35,7 @@ namespace UE::Mutable::Private
 		virtual ~ASTOpMeshClipMorphPlane();
 
 		virtual EOpType GetOpType() const override { return EOpType::ME_CLIPMORPHPLANE; }
-		virtual uint64 Hash() const override;
+		virtual uint32 Hash() const override;
 		virtual bool IsEqual(const ASTOp& otherUntyped) const override;
 		virtual Ptr<ASTOp> Clone(MapChildFuncRef mapChild) const override;
 		virtual void ForEachChild(const TFunctionRef<void(ASTChild&)>) override;

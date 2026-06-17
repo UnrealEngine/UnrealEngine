@@ -68,7 +68,7 @@ void FComputeKernelShaderCompilationManager::ProcessAsyncResults()
 	{
 		auto CurrentJob = JobQueue[JobIndex]->GetSingleShaderJob();
 
-		if (!CurrentJob->bReleased)
+		if (CurrentJob->GetStatus() != EShaderCompileJobStatus::Released)
 		{
 			continue;
 		}
@@ -76,11 +76,11 @@ void FComputeKernelShaderCompilationManager::ProcessAsyncResults()
 		CurrentJob->bSucceeded = CurrentJob->Output.bSucceeded;
 		if (CurrentJob->Output.bSucceeded)
 		{
-			UE_LOG(LogComputeKernelShaderCompiler, Verbose, TEXT("GPU shader compile succeeded. Id %d"), CurrentJob->Id);
+			UE_LOGF(LogComputeKernelShaderCompiler, Verbose, "GPU shader compile succeeded. Id %d", CurrentJob->Id);
 		}
 		else
 		{
-			UE_LOG(LogComputeKernelShaderCompiler, Verbose, TEXT("GPU shader compile failed! Id %d"), CurrentJob->Id);
+			UE_LOGF(LogComputeKernelShaderCompiler, Verbose, "GPU shader compile failed! Id %d", CurrentJob->Id);
 		}
 
 		FComputeKernelShaderMapCompileResults& ShaderMapResults = ComputeKernelShaderMapJobs.FindChecked(CurrentJob->Id);
@@ -210,11 +210,11 @@ static void LogShaderCompilerErrors(FComputeKernelCompileResults const& Results)
 
 		if (Message.Type == FComputeKernelCompileMessage::EMessageType::Warning)
 		{
-			UE_LOG(LogComputeKernelShaderCompiler, Warning, TEXT("%s"), *MessageText);
+			UE_LOGF(LogComputeKernelShaderCompiler, Warning, "%ls", *MessageText);
 		}
 		else if (Message.Type == FComputeKernelCompileMessage::EMessageType::Error)
 		{
-			UE_LOG(LogComputeKernelShaderCompiler, Error, TEXT("%s"), *MessageText);
+			UE_LOGF(LogComputeKernelShaderCompiler, Error, "%ls", *MessageText);
 		}
 	}
 }
@@ -223,6 +223,9 @@ void FComputeKernelShaderCompilationManager::ProcessCompiledComputeKernelShaderM
 	TMap<int32, FComputeKernelShaderMapFinalizeResults>& CompiledShaderMaps,
 	float TimeBudget)
 {
+	// GetInFlightShaderMaps() is game-thread-only.
+	check(IsInGameThread());
+
 	// Keeps shader maps alive as they are passed from the shader compiler and applied to the owning kernel
 	TArray<TRefCountPtr<FComputeKernelShaderMap> > LocalShaderMapReferences;
 	TMap<FComputeKernelResource*, FComputeKernelShaderMap*> KernelsToUpdate;
@@ -232,26 +235,25 @@ void FComputeKernelShaderCompilationManager::ProcessCompiledComputeKernelShaderM
 	for (TMap<int32, FComputeKernelShaderMapFinalizeResults>::TIterator ProcessIt(CompiledShaderMaps); ProcessIt; ++ProcessIt)
 	{
 		TRefCountPtr<FComputeKernelShaderMap> ShaderMap = nullptr;
-		TArray<FComputeKernelResource*>* Kernels = nullptr;
+		TArray<FComputeKernelResource*> KernelsArray;
+		bool bFoundShaderMap = false;
 
 		for (TMap<TRefCountPtr<FComputeKernelShaderMap>, TArray<FComputeKernelResource*> >::TIterator ShaderMapIt(FComputeKernelShaderMap::GetInFlightShaderMaps()); ShaderMapIt; ++ShaderMapIt)
 		{
 			if (ShaderMapIt.Key()->GetCompilingId() == ProcessIt.Key())
 			{
 				ShaderMap = ShaderMapIt.Key();
-				Kernels = &ShaderMapIt.Value();
+				KernelsArray = ShaderMapIt.Value();
+				bFoundShaderMap = true;
 				break;
 			}
 		}
 
-		if (ShaderMap && Kernels)
+		if (bFoundShaderMap && ShaderMap)
 		{
 			FComputeKernelShaderMapFinalizeResults& CompileResults = ProcessIt.Value();
 			TArray<FShaderCommonCompileJobPtr>& ResultArray = CompileResults.FinishedJobs;
 			FComputeKernelCompileResults ProcessedCompileResults;
-
-			// Make a copy of the array as this entry of FComputeKernelShaderMap::ShaderMapsBeingCompiled will be removed below
-			TArray<FComputeKernelResource*> KernelsArray = *Kernels;
 			bool bSuccess = true;
 
 			for (int32 JobIndex = 0; JobIndex < ResultArray.Num(); JobIndex++)
@@ -280,12 +282,12 @@ void FComputeKernelShaderCompilationManager::ProcessCompiledComputeKernelShaderM
 
 					if (ProcessedCompileResults.Messages.Num())
 					{
-						UE_LOG(LogComputeKernelShaderCompiler, Verbose, TEXT("There were errors for job \"%s\""), *CurrentJob.Input.DebugGroupName)
+						UE_LOGF(LogComputeKernelShaderCompiler, Verbose, "There were errors for job \"%ls\"", *CurrentJob.Input.DebugGroupName)
 					}
 				}
 				else
 				{
-					UE_LOG(LogComputeKernelShaderCompiler, Verbose, TEXT("There were NO errors for job \"%s\""), *CurrentJob.Input.DebugGroupName);
+					UE_LOGF(LogComputeKernelShaderCompiler, Verbose, "There were NO errors for job \"%ls\"", *CurrentJob.Input.DebugGroupName);
 				}
 			}
 
@@ -333,7 +335,7 @@ void FComputeKernelShaderCompilationManager::ProcessCompiledComputeKernelShaderM
 
 							if (GShowComputeKernelShaderWarnings && ProcessedCompileResults.Messages.Num() > 0)
 							{
-								UE_LOG(LogComputeKernelShaderCompiler, Warning, TEXT("Warnings while compiling ComputeKernel %s for platform %s:"),
+								UE_LOGF(LogComputeKernelShaderCompiler, Warning, "Warnings while compiling ComputeKernel %ls for platform %ls:",
 									*Kernel->GetFriendlyName(),
 									*LegacyShaderPlatformToShaderFormat(ShaderMap->GetShaderPlatform()).ToString());
 

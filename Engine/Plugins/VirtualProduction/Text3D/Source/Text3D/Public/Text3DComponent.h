@@ -3,22 +3,28 @@
 #pragma once
 
 #include "Components/SceneComponent.h"
-#include "Containers/Ticker.h"
 #include "Text3DTypes.h"
+#include "Containers/AdderRef.h"
 #include "Text3DComponent.generated.h"
+
+namespace UE::Text3D
+{
+	class FTextBuilder;
+}
 
 class UFont;
 class UMaterialInterface;
 class UText3DCharacterBase;
 class UText3DCharacterExtensionBase;
+class UText3DExtensionBase;
 class UText3DGeometryExtensionBase;
 class UText3DLayoutEffectBase;
 class UText3DLayoutExtensionBase;
 class UText3DMaterialExtensionBase;
-class UText3DStyleExtensionBase;
-class UText3DTokenExtensionBase;
 class UText3DRendererBase;
 class UText3DRenderingExtensionBase;
+class UText3DStyleExtensionBase;
+class UText3DTokenExtensionBase;
 struct FTypefaceEntry;
 
 UCLASS(MinimalAPI
@@ -260,6 +266,8 @@ public:
 	UFUNCTION(BlueprintCallable, BlueprintSetter, Category = "Text3D")
 	TEXT3D_API void SetTypeface(const FName InTypeface);
 
+	void RefreshTypeface();
+
 	UFUNCTION(BlueprintCallable, Category = "Text3D")
 	void SetTextRendererClass(const TSubclassOf<UText3DRendererBase>& InClass);
 
@@ -274,13 +282,16 @@ public:
 		return Statistics;
 	}
 
-	TEXT3D_API void RequestUpdate(EText3DRendererFlags InFlags, bool bInImmediate = false);
+	TEXT3D_API void RequestUpdate(EText3DRendererFlags InFlags, bool bInImmediateUpdate=false);
 
 	int32 GetTypeFaceIndex() const;
 
 	const FTypefaceEntry* GetTypeFaceEntry() const;
 	
 	TEXT3D_API UText3DRendererBase* GetTextRenderer() const;
+
+	UFUNCTION(BlueprintCallable, Category="Text3D", meta=(DeterminesOutputType="InRendererClass"))
+	UText3DRendererBase* GetTextRenderer(TSubclassOf<UText3DRendererBase> InRendererClass) const;
 
 	UFUNCTION(BlueprintCallable, Category="Text3D", meta=(DeterminesOutputType="InExtensionClass"))
 	UText3DTokenExtensionBase* GetTokenExtension(TSubclassOf<UText3DTokenExtensionBase> InExtensionClass);
@@ -406,6 +417,37 @@ public:
 		});
 	}
 
+	/** Retrieves all the extensions for this component (not sorted) */
+	bool GatherExtensions(TAdderReserverRef<UText3DExtensionBase*> OutExtensions) const;
+
+	/** Prepares the component for a build */
+	bool BeginBuild(TNotNull<EText3DRendererFlags*> InOutFlags);
+
+	/** Called when the text has finished building */
+	void FinishBuild(EText3DRendererFlags InFlags);
+
+	/** Called when the build is cancelled */
+	void CancelBuild();
+
+	/** 
+	 * Determines whether text3d is using blocking builds.
+	 * If true, the builds are blocking (non-incrementally). Otherwise builds are done incrementally. 
+	 * When true, this does not mean that the build will be executed immediately, just that when it does execute, it will be performed non-incrementally (i.e. finish in that same frame).
+	 */
+	UFUNCTION(BlueprintPure, BlueprintGetter, Category = "Text3D")
+	bool GetUseBlockingBuild() const
+	{
+		return bUseBlockingBuild;
+	}
+
+	/** 
+	 * Set whether to use blocking builds.
+	 * If true, the builds are blocking (non-incrementally). Otherwise builds are done incrementally. 
+	 * When true, this does not mean that the build will be executed immediately, just that when it does execute, it will be performed non-incrementally (i.e. finish in that same frame).
+	 */
+	UFUNCTION(BlueprintCallable, BlueprintSetter, Category = "Text3D")
+	TEXT3D_API void SetUseBlockingBuild(bool bInUseBlockingBuild);
+
 protected:
 	//~ Begin USceneComponent
 	/** Intercept and propagate a change on this component to all children. */
@@ -420,8 +462,9 @@ protected:
 	TEXT3D_API virtual void OnRegister() override;
 	TEXT3D_API virtual void OnUnregister() override;
 	TEXT3D_API virtual void PostApplyToComponent() override;
+	TEXT3D_API virtual TStructOnScope<FActorComponentInstanceData> GetComponentInstanceData() const override;
 	//~ End UActorComponent
-	
+
 	//~ Begin UObject
 	TEXT3D_API virtual void Serialize(FArchive& InArchive) override;
 	TEXT3D_API virtual void PostLoad() override;
@@ -472,9 +515,6 @@ protected:
 	/** Called when font options are changed */
 	void OnFontPropertiesChanged();
 
-	/** Clear renderer after duplication to avoid duplicated characters */
-	void CleanupRenderer();
-
 	/** The renderer class to use to create the text geometry */
 	UPROPERTY(EditAnywhere, Setter, Getter, Category="Text", NoClear, meta=(ShowDisplayNames, AllowPrivateAccess="true"))
 	TSubclassOf<UText3DRendererBase> TextRendererClass;
@@ -498,6 +538,14 @@ protected:
 	/** Whether to force upper case for text */
 	UPROPERTY(EditAnywhere, Getter="GetEnforceUpperCase", Setter="SetEnforceUpperCase", BlueprintSetter="SetEnforceUpperCase", BlueprintGetter="GetEnforceUpperCase", Category = "Text", meta = (AllowPrivateAccess="true"))
 	bool bEnforceUpperCase = false;
+
+	/** 
+	 * Whether to use blocking builds for text by default.
+	 * If true, the builds are blocking (non-incrementally). Otherwise builds are done incrementally. 
+	 * When true, this does not mean that the build will be executed immediately, just that when it does execute, it will be performed non-incrementally (i.e. finish in that same frame).
+	 */
+	UPROPERTY(EditAnywhere, Getter="GetUseBlockingBuild", BlueprintGetter="GetUseBlockingBuild", Setter="SetUseBlockingBuild", BlueprintSetter="SetUseBlockingBuild", Category="Text", meta=(AllowPrivateAccess="true"))
+	bool bUseBlockingBuild = false;
 
 	UPROPERTY(VisibleAnywhere, Instanced, Category="Token", meta=(AllowPrivateAccess="true"))
 	TObjectPtr<UText3DTokenExtensionBase> TokenExtension;
@@ -524,12 +572,14 @@ protected:
 	TObjectPtr<UText3DRenderingExtensionBase> RenderingExtension;
 
 private:
-	/** Active renderer in charge of generating text geometry */
 	UPROPERTY(VisibleAnywhere, Instanced, NoClear, Category="Text", meta=(AllowPrivateAccess="true", NoResetToDefault))
 	TObjectPtr<UText3DRendererBase> TextRenderer;
 
 	UPROPERTY(BlueprintAssignable, Category=Events, meta=(AllowPrivateAccess="true", DisplayName="On Text Generated"))
 	FTextGenerated TextGeneratedDelegate;
+
+	/** Accumulated update flags to trigger on OnRegister() */
+	EText3DRendererFlags PreRegisterUpdateFlags = EText3DRendererFlags::None;
 
 	FTextGeneratedNative TextGeneratedNativeDelegate;
 
@@ -540,26 +590,13 @@ private:
 	FTextUpdated TextPostUpdateDelegate;
 
 	/** Flagged as true when text is being updated */
-	std::atomic<bool> bIsUpdatingText;
-
-	/** Used to determine and selectively perform the the type of rebuild requested. */
-	EText3DRendererFlags UpdateFlags = EText3DRendererFlags::None;
+	bool bIsUpdatingText = false;
 
 	/** Text statistics cached since last text generation */
 	FText3DStatistics Statistics;
 
-	/** Planned update requested */
-	FTSTicker::FDelegateHandle TextUpdateHandle;
-
-	/** Queues text rebuild for the next tick */
-	void QueueRebuild(EText3DRendererFlags InFlags);
-
-	/** Partially or fully rebuilds text depending on the given update flags */
-	void Rebuild(EText3DRendererFlags InUpdateFlags);
-
 	bool IsTypefaceAvailable(FName InTypeface) const;
 	TArrayView<const FTypefaceEntry> GetAvailableTypefaces() const;
-	void RefreshTypeface();
 
 	void UpdateStatistics();
 
@@ -658,4 +695,7 @@ private:
 	UPROPERTY()
 	bool bCastShadow_DEPRECATED = true;
 #endif
+
+	friend class UE::Text3D::FTextBuilder;
+	friend struct FText3DComponentInstanceData;
 };

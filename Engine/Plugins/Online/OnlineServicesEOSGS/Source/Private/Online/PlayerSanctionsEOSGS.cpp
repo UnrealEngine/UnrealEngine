@@ -84,12 +84,12 @@ TOnlineAsyncOpHandle<FCreatePlayerSanctionAppeal> FPlayerSanctionsEOSGS::CreateP
 		{
 			if (Data->ResultCode != EOS_EResult::EOS_Success)
 			{
-				UE_LOG(LogOnlineServices, Warning, TEXT("EOS_Sanctions_CreatePlayerSanctionAppeal result=[%s]"), *LexToString(Data->ResultCode));
+				UE_LOGF(LogOnlineServices, Warning, "EOS_Sanctions_CreatePlayerSanctionAppeal result=[%ls]", *LexToString(Data->ResultCode));
 				InAsyncOp.SetError(Errors::FromEOSResult(Data->ResultCode));
 			}
 			else
 			{
-				UE_LOG(LogOnlineServices, Verbose, TEXT("EOS_Sanctions_CreatePlayerSanctionAppeal result=[%s]"), *LexToString(Data->ResultCode));
+				UE_LOGF(LogOnlineServices, Verbose, "EOS_Sanctions_CreatePlayerSanctionAppeal result=[%ls]", *LexToString(Data->ResultCode));
 				InAsyncOp.SetResult({});
 			}
 		}).Enqueue(GetSerialQueue());
@@ -127,12 +127,12 @@ TOnlineAsyncOpHandle<FReadActivePlayerSanctions> FPlayerSanctionsEOSGS::ReadEntr
 		{
 			if (Data->ResultCode != EOS_EResult::EOS_Success)
 			{
-				UE_LOG(LogOnlineServices, Warning, TEXT("EOS_Sanctions_QueryActivePlayerSanctions result=[%s]"), *LexToString(Data->ResultCode));
+				UE_LOGF(LogOnlineServices, Warning, "EOS_Sanctions_QueryActivePlayerSanctions result=[%ls]", *LexToString(Data->ResultCode));
 				InAsyncOp.SetError(Errors::FromEOSResult(Data->ResultCode));
 				return;
 			}
 
-			UE_LOG(LogOnlineServices, Verbose, TEXT("EOS_Sanctions_QueryActivePlayerSanctions result=[%s]"), *LexToString(Data->ResultCode));
+			UE_LOGF(LogOnlineServices, Verbose, "EOS_Sanctions_QueryActivePlayerSanctions result=[%ls]", *LexToString(Data->ResultCode));
 
 			const FReadActivePlayerSanctions::Params& Params = InAsyncOp.GetParams();
 
@@ -169,7 +169,7 @@ TOnlineAsyncOpHandle<FReadActivePlayerSanctions> FPlayerSanctionsEOSGS::ReadEntr
 				}
 				else
 				{
-					UE_LOG(LogOnlineServices, Warning, TEXT("EOS_Sanctions_CopyPlayerSanctionByIndex result=[%s]"), *LexToString(Data->ResultCode));
+					UE_LOGF(LogOnlineServices, Warning, "EOS_Sanctions_CopyPlayerSanctionByIndex result=[%ls]", *LexToString(Data->ResultCode));
 				}
 			}
 

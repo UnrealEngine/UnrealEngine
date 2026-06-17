@@ -62,4 +62,8 @@ public:
 
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (EditCondition = "!bUseOffsetFromInput", EditConditionHides, PCG_Overridable))
 	double Offset = 100.0;
+
+	/** Controls behavior of how joining points are resolved. See GeometryScript for more details. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Settings, AdvancedDisplay, meta = (PCG_Overridable))
+	EPCGPolygonJoinType JoinType = EPCGPolygonJoinType::Square;
 };

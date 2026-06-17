@@ -8,6 +8,7 @@
 #include "Interfaces/OnlineSessionDelegates.h"
 #include "Online.h"
 #include "OnlineSessionSettings.h"
+#include "OnlineSubsystemImpl.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(OnlineEngineInterfaceImpl)
 
@@ -732,6 +733,16 @@ void UOnlineEngineInterfaceImpl::OnPIELoginComplete(int32 LocalUserNum, bool bWa
 	}
 
 	InCompletionDelegate.ExecuteIfBound(LocalUserNum, bWasSuccessful, Error);
+}
+
+void UOnlineEngineInterfaceImpl::PIEEndCleanup(FName OnlineIdentifier)
+{
+	IOnlineSubsystem* Subsystem = IOnlineSubsystem::Get(OnlineIdentifier);
+
+	if (FOnlineSubsystemImpl* SubsystemImpl = StaticCast<FOnlineSubsystemImpl*>(Subsystem))
+	{
+		SubsystemImpl->PIEEndCleanup();
+	}
 }
 
 #endif

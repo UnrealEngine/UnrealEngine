@@ -9,6 +9,7 @@
 #include "DataInterface/NiagaraDataInterfaceStaticMesh.h"
 #include "HAL/PlatformFileManager.h"
 #include "Interfaces/ITargetPlatform.h"
+#include "Interfaces/ITargetPlatformManagerModule.h"
 #include "Misc/Compression.h"
 #include "Misc/CoreMiscDefines.h"
 #include "Misc/FileHelper.h"
@@ -41,6 +42,7 @@
 #include "UObject/UObjectIterator.h"
 #include "UObject/UObjectThreadContext.h"
 #include "VectorVM.h"
+#include "ShaderCompilerCore.h"
 
 #if WITH_EDITOR
 	#include "DerivedDataCacheInterface.h"
@@ -136,6 +138,14 @@ static FAutoConsoleVariableRef CVarNiagaraGpuScriptsCompiledBySystem(
 	TEXT("fx.Niagara.GpuScriptsCompiledBySystem"),
 	GNiagaraGpuScriptsCompiledBySystem,
 	TEXT("If true GPU shaders for Niagara scripts will be compiled along with the NiagaraSystem (when using AsyncTask compilation mode). \n"),
+	ECVF_Default
+);
+
+static bool GNiagaraCompileGpuSupportsMultiPlatformCook = false;
+static FAutoConsoleVariableRef CVarSystemGpuSupportsMultiPlatformCook(
+	TEXT("fx.Niagara.SystemGpuSupportsMultiPlatformCook"),
+	GNiagaraCompileGpuSupportsMultiPlatformCook,
+	TEXT("If false GPU shaders for Niagara scripts will not be compiled by the system when doing a multiplatform cook. \n"),
 	ECVF_Default
 );
 
@@ -456,7 +466,7 @@ const FVersionedNiagaraScriptData* UNiagaraScript::GetScriptData(const FGuid& Ve
 	{
 		return nullptr;
 	}
-
+	
 	// check if we even need to support different versions
 	if (!bVersioningEnabled)
     {
@@ -602,7 +612,7 @@ void UNiagaraScript::EnableVersioning()
 	}
 	Modify();
 	ensure(VersionData.Num() == 1);
-	bVersioningEnabled = true;
+	bVersioningEnabled = true;	
 	ExposedVersion = VersionData[0].Version.VersionGuid;
 
 	NiagaraAnalytics::RecordEvent(TEXT("Versioning.ScriptEnabled"), TEXT("Usage"), NiagaraScriptUsageToString(Usage));
@@ -642,7 +652,8 @@ struct FNiagaraScriptVersionDataAccessor final : FNiagaraVersionDataAccessor
 	virtual ENiagaraPythonUpdateScriptReference& GetUpdateScriptExecutionType() override { return ScriptData->UpdateScriptExecution; }
 	virtual FString& GetPythonUpdateScript() override { return ScriptData->PythonUpdateScript; }
 	virtual FFilePath& GetScriptAsset() override { return ScriptData->ScriptAsset; }
-
+	virtual TSubclassOf<UNiagaraVersionUpgradeBase>& GetUpdateUtilityClass() override { return ScriptData->UpdateUtilityClass; }
+	
 	FVersionedNiagaraScriptData* ScriptData;
 };
 
@@ -701,17 +712,8 @@ UNiagaraScript* UNiagaraScript::CreateCompilationCopy()
 
 		Property->CopyCompleteValue(DestinationAddr, SourceAddr);
 	}
-
+	
 	return Result;
-}
-
-// intended to be used for scripts belonging to standalone emitters.  This ensures that no runtime data generated from
-// transient systems are stored in the script.
-void UNiagaraScript::ClearResolvedData()
-{
-	ResolvedDataInterfaces.Empty();
-	ResolvedUserDataInterfaceBindings.Empty();
-	ResolvedUObjectInfos.Empty();
 }
 
 #endif
@@ -1022,14 +1024,14 @@ void UNiagaraScript::ComputeVMCompilationId(FNiagaraVMExecutableDataId& Id, cons
 	Id.bDisableDebugSwitches = false;
 	Id.bRequiresPersistentIDs = false;
 	Id.ScriptVersionID = IsVersioningEnabled() ? (VersionGuid.IsValid() ? VersionGuid : ExposedVersion) : FGuid();
-
+	
 	const UNiagaraSettings* NiagaraSettings = GetDefault<UNiagaraSettings>();
 	Id.AdditionalDefines.Add(TEXT("InvalidNamespaceWrite=") + FString::FormatAsNumber(static_cast<int32>(NiagaraSettings->InvalidNamespaceWriteSeverity)));
 	if (NiagaraSettings->bAccurateQuatInterpolation)
 	{
 		Id.AdditionalDefines.Add(FNiagaraCompileOptions::AccurateQuatInterpolation);
 	}
-
+	
 	TArray<FNiagaraVariableBase> ReferencedStaticVars;
 	TArray<const uint8*> ReferencedStaticVarValues;
 	ENiagaraSimTarget SimTargetToBuild = ENiagaraSimTarget::CPUSim;
@@ -1175,6 +1177,12 @@ void UNiagaraScript::ComputeVMCompilationId(FNiagaraVMExecutableDataId& Id, cons
 		// Gather up the scripts we will use to iterate for static rapid iteration vars later...
 		EmitterData->GetScripts(Scripts, false, true);
 		bool bUsesInterpolatedSpawning = EmitterData->UsesInterpolatedSpawning();
+		
+		// Warn against drift between script and emitter interpolation mode
+		if (bUsesInterpolatedSpawning && Usage == ENiagaraScriptUsage::ParticleSpawnScript)
+		{
+			UE_LOGF(LogNiagara, Warning, "Emitter InterpolatedSpawnMode is on but spawn script Usage is ParticleSpawnScript (expected ParticleSpawnScriptInterpolated). Compile/runtime constant-buffer drift may occur. Script: %ls", *GetFullName());
+		}
 
 		if ((bUsesInterpolatedSpawning && Usage == ENiagaraScriptUsage::ParticleGPUComputeScript) ||
 			(bUsesInterpolatedSpawning && Usage == ENiagaraScriptUsage::ParticleSpawnScript) ||
@@ -1312,7 +1320,7 @@ void UNiagaraScript::ComputeVMCompilationId(FNiagaraVMExecutableDataId& Id, cons
 		UNiagaraScript* Script = Scripts[ScriptIdx];
 		const bool bIsThisEmitterUsage = UNiagaraScript::IsEmitterScript(Usage);
 		const bool bIsThisParticleUsage = UNiagaraScript::IsParticleScript(Usage);
-
+	
 		const bool bIsOtherSystemUsage = UNiagaraScript::IsSystemScript(Script->Usage);
 		const bool bIsOtherParticleUsage = UNiagaraScript::IsParticleScript(Script->Usage);
 		const bool bIsOtherEmitterUsage = UNiagaraScript::IsEmitterScript(Script->Usage);
@@ -1320,7 +1328,7 @@ void UNiagaraScript::ComputeVMCompilationId(FNiagaraVMExecutableDataId& Id, cons
 		// Emitter scripts don't depend on static variables from particle scripts.
 		if (bIsThisEmitterUsage && bIsOtherParticleUsage)
 			continue;
-
+		
 		// We assume that latest source is ok because these are all top-level scripts in either systems or emitters.
 		if (Script->GetLatestSource())
 		{
@@ -1337,7 +1345,7 @@ void UNiagaraScript::ComputeVMCompilationId(FNiagaraVMExecutableDataId& Id, cons
 					TArray<FStringView> SplitName;
 					UE::String::ParseTokens(VarNameBuilder.ToView(), TEXT("."), SplitName);
 
-					// Only include System based rapid iteration static variables if we're an emitter/particle script as system scripts can contain the amalgam of
+					// Only include System based rapid iteration static variables if we're an emitter/particle script as system scripts can contain the amalgam of 
 					// it's own and any child emitter script rapid iteration variables.
 					if (SplitName.Num() == 3)
 					{
@@ -1360,7 +1368,7 @@ void UNiagaraScript::ComputeVMCompilationId(FNiagaraVMExecutableDataId& Id, cons
 
 	// If we aren't using rapid iteration parameters, we need to bake them into the hashstate for the compile id. This
 	// makes their values part of the lookup.
-
+	
 	{
 		FSHA1 HashState;
 		auto UpdateHashState = [&](FName InName) -> void
@@ -1372,7 +1380,7 @@ void UNiagaraScript::ComputeVMCompilationId(FNiagaraVMExecutableDataId& Id, cons
 
 		if (false == Id.bUsesRapidIterationParams)
 		{
-			//UE_LOG(LogNiagara, Display, TEXT("AreScriptAndSourceSynchronized %s ======================== "), *GetFullName());
+			//UE_LOGF(LogNiagara, Display, "AreScriptAndSourceSynchronized %ls ======================== ", *GetFullName());
 			for (const FNiagaraVariableWithOffset& Var : RapidIterationParameters.ReadParameterVariables())
 			{
 				if (Var.IsValid() == false || Var.IsDataInterface() || Var.IsUObject())
@@ -1393,7 +1401,7 @@ void UNiagaraScript::ComputeVMCompilationId(FNiagaraVMExecutableDataId& Id, cons
 		{
 			if (i == 0 && UNiagaraScript::LogCompileStaticVars > 0)
 			{
-				UE_LOG(LogNiagara, Display, TEXT("***** Referenced Static Vars %d %s"), (int32)Usage, *GetPathName());
+				UE_LOGF(LogNiagara, Display, "***** Referenced Static Vars %d %ls", (int32)Usage, *GetPathName());
 			}
 
 			const FNiagaraVariableBase& StaticVar = ReferencedStaticVars[i];
@@ -1405,7 +1413,7 @@ void UNiagaraScript::ComputeVMCompilationId(FNiagaraVMExecutableDataId& Id, cons
 			{
 				if (UNiagaraScript::LogCompileStaticVars > 0)
 				{
-					UE_LOG(LogNiagara, Display, TEXT("Param %s %s %d"), *StaticVar.GetType().GetName(), *StaticVar.GetName().ToString(), (uint32)VarData[0]);
+					UE_LOGF(LogNiagara, Display, "Param %ls %ls %d", *StaticVar.GetType().GetName(), *StaticVar.GetName().ToString(), (uint32)VarData[0]);
 				}
 				HashState.Update(VarData, StaticVar.GetSizeInBytes());
 			}
@@ -1447,10 +1455,10 @@ void UNiagaraScript::ComputeVMCompilationId(FNiagaraVMExecutableDataId& Id, cons
 		Id.AppendKeyString(StrDump, TEXT("\n"), true, &HashCollector);
 		StrDump.ParseIntoArrayLines(OutputByLines, false);
 
-		UE_LOG(LogNiagara, Display, TEXT("KeyGen %s\n==================\n"), *GetPathName());
+		UE_LOGF(LogNiagara, Display, "KeyGen %ls\n==================\n", *GetPathName());
 		for (int32 i = 0; i < OutputByLines.Num(); i++)
 		{
-			UE_LOG(LogNiagara, Display, TEXT("/*%04d*/\t\t%s"), i + 1, *OutputByLines[i]);
+			UE_LOGF(LogNiagara, Display, "/*%04d*/\t\t%ls", i + 1, *OutputByLines[i]);
 		}
 	}
 
@@ -1576,45 +1584,6 @@ bool UNiagaraScript::ContainsUsage(ENiagaraScriptUsage InUsage) const
 	return false;
 }
 
-const FNiagaraScriptExecutionParameterStore* UNiagaraScript::GetExecutionReadyParameterStore(ENiagaraSimTarget SimTarget)
-{
-#if WITH_EDITORONLY_DATA
-	if (!IsScriptCooked())
-	{
-		if (SimTarget == ENiagaraSimTarget::CPUSim && IsReadyToRun(ENiagaraSimTarget::CPUSim))
-		{
-			if (!ScriptExecutionParamStoreCPU.bInitialized)
-			{
-				ScriptExecutionParamStoreCPU.InitFromOwningScript(this, SimTarget, false);
-
-				// generate the function bindings for those external functions where there's no user (per-instance) data required
-				GenerateDefaultFunctionBindings();
-			}
-			return &ScriptExecutionParamStoreCPU;
-		}
-		else if (SimTarget == ENiagaraSimTarget::GPUComputeSim && IsReadyToRun(ENiagaraSimTarget::GPUComputeSim))
-		{
-			if (!ScriptExecutionParamStoreGPU.bInitialized)
-			{
-				ScriptExecutionParamStoreGPU.InitFromOwningScript(this, SimTarget, false);
-			}
-			return &ScriptExecutionParamStoreGPU;
-		}
-	}
-#endif
-	TOptional<ENiagaraSimTarget> ActualSimTarget = GetSimTarget();
-	if (ActualSimTarget.IsSet())
-	{
-		if (ActualSimTarget == SimTarget)
-		{
-			return &ScriptExecutionParamStore;
-		}
-
-		UE_LOG(LogNiagara, Warning, TEXT("SimTarget is '%d' but expecting '%d' on Script '%s' Usage '%d'"), int(ActualSimTarget.GetValue()), int(SimTarget), *GetFullName(), int(Usage));
-	}
-	return nullptr;
-}
-
 TOptional<ENiagaraSimTarget> UNiagaraScript::GetSimTarget() const
 {
 	switch (Usage)
@@ -1648,51 +1617,6 @@ TOptional<ENiagaraSimTarget> UNiagaraScript::GetSimTarget() const
 	return TOptional<ENiagaraSimTarget>();
 }
 
-void UNiagaraScript::GenerateDefaultFunctionBindings()
-{
-	// generate the function bindings for those external functions where there's no user (per-instance) data required
-	auto SimTarget = GetSimTarget();
-	const int32 ExternalFunctionCount = CachedScriptVM.CalledVMExternalFunctions.Num();
-
-	if (SimTarget.IsSet() && ExternalFunctionCount)
-	{
-		CachedScriptVM.CalledVMExternalFunctionBindings.Empty(ExternalFunctionCount);
-
-		const FNiagaraScriptExecutionParameterStore* ScriptParameterStore = GetExecutionReadyParameterStore(*SimTarget);
-		const auto& ScriptDataInterfaces = ScriptParameterStore->GetDataInterfaces();
-
-		const int32 DataInterfaceCount = FMath::Min(CachedScriptVM.DataInterfaceInfo.Num(), ScriptDataInterfaces.Num());
-
-		// If we are transacting do not perform the ensures here as they can result in false positives UE-201266
-		// For example, if we were to undo / redo these ensures will execute and ScriptDataInterfaces could be out of date resulting in a false positive, we will recache the script data post action and get the correct data
-	#if WITH_EDITORONLY_DATA
-		if ( !GIsTransacting )
-	#endif
-		{
-			ensureMsgf(DataInterfaceCount == CachedScriptVM.DataInterfaceInfo.Num(), TEXT("DataInterface count does not match VM this is likely caused by missing data interface classes"));
-			ensureMsgf(DataInterfaceCount == ScriptDataInterfaces.Num(), TEXT("DataInterface count does not match script data interfaces this is likely caused by missing data interface classes"));
-		}
-
-		for (const FVMExternalFunctionBindingInfo& BindingInfo : CachedScriptVM.CalledVMExternalFunctions)
-		{
-			FVMExternalFunction& FuncBind = CachedScriptVM.CalledVMExternalFunctionBindings.AddDefaulted_GetRef();
-
-			for (int32 DataInterfaceIt = 0; DataInterfaceIt < DataInterfaceCount; ++DataInterfaceIt)
-			{
-				const FNiagaraScriptDataInterfaceCompileInfo& ScriptInfo = CachedScriptVM.DataInterfaceInfo[DataInterfaceIt];
-				if (ScriptInfo.UserPtrIdx == INDEX_NONE && ScriptInfo.Name == BindingInfo.OwnerName)
-				{
-					UNiagaraDataInterface* ScriptDataInterface = ScriptDataInterfaces[DataInterfaceIt];
-					if ( ensureMsgf(ScriptDataInterface, TEXT("Script(%s) Data Interface Slot %d is nullptr"), *GetFullNameSafe(this), DataInterfaceIt) )
-					{
-						ScriptDataInterfaces[DataInterfaceIt]->GetVMExternalFunction(BindingInfo, nullptr, FuncBind);
-					}
-				}
-			}
-		}
-	}
-}
-
 void UNiagaraScript::PreSave(FObjectPreSaveContext ObjectSaveContext)
 {
 	Super::PreSave(ObjectSaveContext);
@@ -1705,61 +1629,6 @@ void UNiagaraScript::PreSave(FObjectPreSaveContext ObjectSaveContext)
 	{
 		SystemOwner->EnsureFullyLoaded();
 		SystemOwner->WaitForCompilationComplete();
-	}
-
-	ScriptExecutionParamStore.Empty();
-	ScriptExecutionBoundParameters.Empty();
-
-	// Make sure the data interfaces are consistent to prevent crashes in later caching operations.
-	if (CachedScriptVM.DataInterfaceInfo.Num() != ResolvedDataInterfaces.Num())
-	{
-		UE_LOG(LogNiagara, Warning, TEXT("Data interface count mismatch during script presave. Invaliding compile results (see full log for details).  Script: %s"), *GetPathName());
-		UE_LOG(LogNiagara, Log, TEXT("Compiled DataInterfaceInfos:"));
-		for (const FNiagaraScriptDataInterfaceCompileInfo& DataInterfaceCompileInfo : CachedScriptVM.DataInterfaceInfo)
-		{
-			UE_LOG(LogNiagara, Log, TEXT("Name:%s, Type: %s"), *DataInterfaceCompileInfo.Name.ToString(), *DataInterfaceCompileInfo.Type.GetName());
-		}
-		UE_LOG(LogNiagara, Log, TEXT("Resolved DataInterfaceInfos:"));
-		for (const FNiagaraScriptResolvedDataInterfaceInfo& ResolvedDataInterfaceInfo : ResolvedDataInterfaces)
-		{
-			UE_LOG(LogNiagara, Log, TEXT("Name:%s, Type: %s, Path:%s"),
-				*ResolvedDataInterfaceInfo.Name.ToString(), *ResolvedDataInterfaceInfo.ResolvedVariable.GetType().GetName(),
-				ResolvedDataInterfaceInfo.ResolvedDataInterface != nullptr
-					? *ResolvedDataInterfaceInfo.ResolvedDataInterface->GetPathName()
-					: TEXT("None"));
-		}
-
-		InvalidateCompileResults(TEXT("Data interface count mismatch during script presave."));
-		return;
-	}
-
-	if (CachedScriptVM.UObjectInfos.Num() != CachedDefaultUObjects.Num())
-	{
-		UE_LOG(LogNiagara, Warning, TEXT("UObject count mismatch during script presave. Invaliding compile results (see full log for details).  Script: %s"), *GetPathName());
-		UE_LOG(LogNiagara, Log, TEXT("Compiled UObjects:"));
-		for (const FNiagaraScriptUObjectCompileInfo& Info : CachedScriptVM.UObjectInfos)
-		{
-			UE_LOG(LogNiagara, Log, TEXT("Name:%s, Type: %s"), *Info.Variable.GetName().ToString(), *Info.Variable.GetType().GetName());
-		}
-		UE_LOG(LogNiagara, Log, TEXT("Cached UObjects:"));
-		for (const FNiagaraScriptUObjectCompileInfo& Info : CachedDefaultUObjects)
-		{
-			UE_LOG(LogNiagara, Log, TEXT("Name:%s, Type: %s"), *Info.Variable.GetName().ToString(), *Info.Variable.GetType().GetName());
-		}
-		InvalidateCompileResults(TEXT("UObject count mismatch during script presave."));
-		return;
-	}
-
-	const ITargetPlatform* TargetPlatform = ObjectSaveContext.GetTargetPlatform();
-	if (TargetPlatform && TargetPlatform->RequiresCookedData())
-	{
-		TOptional<ENiagaraSimTarget> SimTarget = GetSimTarget();
-		if (SimTarget)
-		{
-			// Partial execution of InitFromOwningScript()
-			ScriptExecutionParamStore.AddScriptParams(this, SimTarget.GetValue(), false);
-			FNiagaraParameterStoreBinding::GetBindingData(&ScriptExecutionParamStore, &RapidIterationParameters, ScriptExecutionBoundParameters);
-		}
 	}
 
 	ResolveParameterCollectionReferences();
@@ -1800,7 +1669,7 @@ void UNiagaraScript::Serialize(FArchive& Ar)
 				NumRemoved++;
 			}
 
-			UE_LOG(LogNiagara, Verbose, TEXT("Pruned %d/%d parameters from script %s"), NumRemoved, ParameterVariables.Num(), *GetFullName());
+			UE_LOGF(LogNiagara, Verbose, "Pruned %d/%d parameters from script %ls", NumRemoved, ParameterVariables.Num(), *GetFullName());
 		}
 
 		// when we are cooking we want to strip out some debug only data.  While this data is already intended for editor only it will
@@ -1870,16 +1739,6 @@ void UNiagaraScript::Serialize(FArchive& Ar)
 		Super::Serialize(Ar);
 	}
 
-#if WITH_EDITORONLY_DATA
-	if (Ar.IsCooking() && Ar.IsSaving())
-	{
-		if (!HasValidParameterBindings())
-		{
-			UE_LOG(LogNiagara, Warning, TEXT("Mismatch between binding between RapidIterationParamters and ScriptExecutionParameters for system %s"), *GetFullName());
-		}
-	}
-#endif
-
 	bool IsValidShaderScript = false;
 	if (NiagaraVer < FNiagaraCustomVersion::DontCompileGPUWhenNotNeeded)
 	{
@@ -1896,6 +1755,7 @@ void UNiagaraScript::Serialize(FArchive& Ar)
 		IsValidShaderScript = CanBeRunOnGpu();
 	}
 
+#if WITH_EDITOR
 	if (IsValidShaderScript)
 	{
 		if (NiagaraVer < FNiagaraCustomVersion::UseHashesToIdentifyCompileStateOfTopLevelScripts)
@@ -1913,7 +1773,6 @@ void UNiagaraScript::Serialize(FArchive& Ar)
 		}
 	}
 
-#if WITH_EDITOR
 	if (Ar.IsSaving() && Ar.IsCooking() && Ar.IsPersistent() && !Ar.IsObjectReferenceCollector() && FShaderLibraryCooker::NeedsShaderStableKeys(EShaderPlatform::SP_NumPlatforms))
 	{
 		SaveShaderStableKeys(Ar.CookingTarget());
@@ -1974,7 +1833,7 @@ void FNiagaraModuleDependency::CheckVersionCache() const
 	if (VersionDependencyCache.SourceProperty != RequiredVersion)
 	{
 		VersionDependencyCache.SourceProperty = RequiredVersion;
-
+		
 		FString PatternString(TEXT("^\\s*(\\d+)\\.(\\d+)\\s*(?:(\\+)|(-)\\s*(\\d+)\\.(\\d+))?\\s*$"));
 		FRegexPattern Pattern(PatternString);
 		FRegexMatcher Matcher(Pattern, RequiredVersion);
@@ -2097,57 +1956,10 @@ void UNiagaraScript::PostLoad()
 #if WITH_EDITORONLY_DATA
 	CheckVersionDataAvailable();
 #endif
-
+	
 	RapidIterationParameters.PostLoad(this);
 
-	if (FPlatformProperties::RequiresCookedData() || IsScriptCooked())
-	{
-		ScriptExecutionParamStore.PostLoad(this);
-
-		// if our bindings aren't valid, then something has gone wrong with our cook and we need to disable this Script, which will in turn
-		// disable the owning script and system
-
-		if (!HasValidParameterBindings())
-		{
-#if WITH_EDITOR && IS_MONOLITHIC
-			UE_LOG(LogNiagara, Warning, TEXT("Mismatch between binding between RapidIterationParamters and ScriptExecutionParameters for system %s"), *GetFullName());
-#else
-			UE_LOG(LogNiagara, Error, TEXT("Mismatch between binding between RapidIterationParamters and ScriptExecutionParameters for system %s"), *GetFullName());
-#endif
-
-			CachedScriptVM.Reset();
-			return;
-		}
-
-		RapidIterationParameters.Bind(&ScriptExecutionParamStore, &ScriptExecutionBoundParameters);
-		ScriptExecutionParamStore.bInitialized = true;
-		ScriptExecutionBoundParameters.Empty();
-
-		// generate the function bindings for those external functions where there's no user (per-instance) data required
-		GenerateDefaultFunctionBindings();
-	}
-
 #if WITH_EDITORONLY_DATA
-	// Only post load resolved data interfaces with editor data to avoid issues around postloading a data interace who's outer is to a different object.
-	// I.e. if we were to post load a data interface during UNiagaraEmitter postload phase that was outered to the UNiagaraSystem then the system would be post loaded during the emitters postload
-	// this can result in emitters not running because the shader has not been processed yet.
-	// When we run with editor data we defer this process to OnAssetLoaded but this doesn't exist in cooked builds
-	for (FNiagaraScriptResolvedDataInterfaceInfo& ResolvedDataInterface : ResolvedDataInterfaces)
-	{
-		if (ResolvedDataInterface.ResolvedDataInterface != nullptr)
-		{
-			ResolvedDataInterface.ResolvedDataInterface->ConditionalPostLoad();
-		}
-	}
-
-	for (FNiagaraResolvedUObjectInfo& ResolvedUObject : ResolvedUObjectInfos)
-	{
-		if (ResolvedUObject.Object != nullptr)
-		{
-			ResolvedUObject.Object->ConditionalPostLoad();
-		}
-	}
-
 	// Because we might be using these cached data interfaces, we need to make sure that they are properly postloaded.
 	for (FNiagaraScriptDataInterfaceInfo& Info : CachedDefaultDataInterfaces)
 	{
@@ -2206,81 +2018,105 @@ void UNiagaraScript::PostLoad()
 
 	VersionedScriptAdapters.Reserve(VersionData.Num());
 	for (FVersionedNiagaraScriptData& Data : VersionData)
-	{
+	{		
 		UNiagaraScriptSourceBase* Source = Data.Source;
-		if (Source != nullptr)
+		if (Source == nullptr)
 		{
-			Source->ConditionalPostLoad();
+			continue;
+		}
 
-			if (bRequestHierarchyRootMigration)
+		Source->ConditionalPostLoad();
+
+		if (bRequestHierarchyRootMigration)
+		{
+			Source->MigrateParameterDataToHierarchyRoot(Data);
+		}
+
+		// Synchronize with Definitions after source scripts have been postloaded.
+		FVersionedNiagaraScript& VersionedScriptAdapter = VersionedScriptAdapters.Emplace_GetRef(this, Data.Version.VersionGuid);
+		VersionedScriptAdapter.PostLoadDefinitionsSubscriptions(
+			MakeWeakObjectPtr(this),
+			[](UObject* ObjectOwner) -> TArray<INiagaraParameterDefinitionsSubscriber*>
 			{
-				Source->MigrateParameterDataToHierarchyRoot(Data);
-			}
-
-			// Synchronize with Definitions after source scripts have been postloaded.
-			FVersionedNiagaraScript& VersionedScriptAdapter = VersionedScriptAdapters.Emplace_GetRef(this, Data.Version.VersionGuid);
-			VersionedScriptAdapter.PostLoadDefinitionsSubscriptions();
-
-			bool bScriptVMNeedsRebuild = false;
-			FString RebuildReason;
-			if (NiagaraVer < FNiagaraCustomVersion::UseHashesToIdentifyCompileStateOfTopLevelScripts && CachedScriptVMId.CompilerVersionID.IsValid())
-			{
-				FGuid BaseId = Source->GetCompileBaseId(Usage, UsageId);
-				if (BaseId.IsValid() == false)
+				TArray<INiagaraParameterDefinitionsSubscriber*> OutArray;
+				if (UNiagaraScript* Owner = Cast<UNiagaraScript>(ObjectOwner))
 				{
-					UE_LOG(LogNiagara, Warning,
-						TEXT("Invalidating compile ids for script %s because it doesn't have a valid base id.  The owning asset will continue to compile on load until it is resaved."),
-						*GetPathName());
-					InvalidateCompileResults(TEXT("Script didn't have a valid base id."));
-					Source->ForceGraphToRecompileOnNextCheck();
+					OutArray.Reserve(Owner->VersionedScriptAdapters.Num());
+					for (FVersionedNiagaraScript& Adapter : Owner->VersionedScriptAdapters)
+					{
+						OutArray.Add(&Adapter);
+					}
+				}
+				return OutArray;
+			}
+		);
+
+		bool bScriptVMNeedsRebuild = false;
+		FString RebuildReason;
+		if (NiagaraVer < FNiagaraCustomVersion::UseHashesToIdentifyCompileStateOfTopLevelScripts && CachedScriptVMId.CompilerVersionID.IsValid())
+		{
+			FGuid BaseId = Source->GetCompileBaseId(Usage, UsageId);
+			if (BaseId.IsValid() == false)
+			{
+				UE_LOGF(LogNiagara, Warning,
+					"Invalidating compile ids for script %ls because it doesn't have a valid base id.  The owning asset will continue to compile on load until it is resaved.",
+					*GetPathName());
+				InvalidateCompileResults(TEXT("Script didn't have a valid base id."));
+				Source->ForceGraphToRecompileOnNextCheck();
+			}
+			else
+			{
+				FNiagaraCompileHash CompileHash = Source->GetCompileHash(Usage, UsageId);
+				if (CompileHash.IsValid())
+				{
+					CachedScriptVMId.BaseScriptCompileHash = CompileHash;
 				}
 				else
 				{
-					FNiagaraCompileHash CompileHash = Source->GetCompileHash(Usage, UsageId);
-					if (CompileHash.IsValid())
-					{
-						CachedScriptVMId.BaseScriptCompileHash = CompileHash;
-					}
-					else
-					{
-						// If the compile hash isn't valid, the vm id needs to be recalculated and the cached vm needs to be invalidated.
-						bScriptVMNeedsRebuild = true;
-						RebuildReason = TEXT("Script did not have a valid compile hash.");
-					}
+					// If the compile hash isn't valid, the vm id needs to be recalculated and the cached vm needs to be invalidated.
+					bScriptVMNeedsRebuild = true;
+					RebuildReason = TEXT("Script did not have a valid compile hash.");
 				}
 			}
+		}
 
-			if (CachedScriptVMId.CompilerVersionID.IsValid() && CachedScriptVMId.CompilerVersionID != FNiagaraCustomVersion::GetLatestScriptCompileVersion())
-			{
-				bScriptVMNeedsRebuild = true;
-				RebuildReason = TEXT("Niagara compiler version changed since the last time the script was compiled.");
-			}
+		if (CachedScriptVMId.CompilerVersionID.IsValid() && CachedScriptVMId.CompilerVersionID != FNiagaraCustomVersion::GetLatestScriptCompileVersion())
+		{
+			bScriptVMNeedsRebuild = true;
+			RebuildReason = TEXT("Niagara compiler version changed since the last time the script was compiled.");
+		}
 
-			if (bScriptVMNeedsRebuild)
-			{
-        			// We modify here in post load so that it will cause the owning asset to resave when running the resave commandlet.
-				Modify();
-				InvalidateCompileResults(RebuildReason);
+		if (bScriptVMNeedsRebuild)
+		{
+        		// We modify here in post load so that it will cause the owning asset to resave when running the resave commandlet.
+			Modify();
+			InvalidateCompileResults(RebuildReason);
 
-				// Older versions of graphs require the script to drive the CachedCompileIds being fully refreshed when the script version changes.
-				// In order to bridge the gap without requiring a new package version we trigger the refresh here
-				Source->RefreshGraphCompileId();
-			}
+			// Older versions of graphs require the script to drive the CachedCompileIds being fully refreshed when the script version changes.
+			// In order to bridge the gap without requiring a new package version we trigger the refresh here
+			Source->RefreshGraphCompileId();
+		}
 
-			// Convert visibility of old assets
-			if (NiagaraVer < FNiagaraCustomVersion::AddLibraryAssetProperty || (NiagaraVer < FNiagaraCustomVersion::AddLibraryVisibilityProperty && bExposeToLibrary_DEPRECATED))
-			{
-				ScriptData->LibraryVisibility = ENiagaraScriptLibraryVisibility::Library;
-			}
+		// Convert visibility of old assets
+		if (NiagaraVer < FNiagaraCustomVersion::AddLibraryAssetProperty || (NiagaraVer < FNiagaraCustomVersion::AddLibraryVisibilityProperty && bExposeToLibrary_DEPRECATED))
+		{
+			ScriptData->LibraryVisibility = ENiagaraScriptLibraryVisibility::Library;
 		}
 	}
-
 #endif
 
 	ProcessSerializedShaderMaps();
 
 	GenerateStatIDs();
 }
+
+#if WITH_EDITORONLY_DATA
+void UNiagaraScript::DeclareConstructClasses(TArray<FTopLevelAssetPath>& OutConstructClasses, const UClass* SpecificSubclass)
+{
+	Super::DeclareConstructClasses(OutConstructClasses, SpecificSubclass);
+	OutConstructClasses.Add(FTopLevelAssetPath(TEXT("/Script/NiagaraEditor.NiagaraHierarchyScriptParameter"))); // cannot use NiagaraHierarchyScriptParameter::StaticClass() here as this type is in an editor module
+}
+#endif
 
 bool UNiagaraScript::IsReadyToRun(ENiagaraSimTarget SimTarget) const
 {
@@ -2420,19 +2256,19 @@ void UNiagaraScript::PostEditChangeVersionedProperty(FPropertyChangedEvent& Prop
 	if (UNiagaraScriptSourceBase* Source = GetSource(Version))
 	{
 		FString UnsynchronizedMessage = TEXT("Script property changed");
-		if (PropertyName == GET_MEMBER_NAME_CHECKED(FVersionedNiagaraScriptData, bDeprecated) ||
+		if (PropertyName == GET_MEMBER_NAME_CHECKED(FVersionedNiagaraScriptData, bDeprecated) || 
          PropertyName == GET_MEMBER_NAME_CHECKED(FVersionedNiagaraScriptData, DeprecationMessage) ||
          PropertyName == GET_MEMBER_NAME_CHECKED(FVersionedNiagaraScriptData, DeprecationRecommendation))
 		{
 			UnsynchronizedMessage = TEXT("Deprecation changed.");
 		}
 
-		if (PropertyName == GET_MEMBER_NAME_CHECKED(FVersionedNiagaraScriptData, bExperimental) ||
+		if (PropertyName == GET_MEMBER_NAME_CHECKED(FVersionedNiagaraScriptData, bExperimental) || 
             PropertyName == GET_MEMBER_NAME_CHECKED(FVersionedNiagaraScriptData, ExperimentalMessage))
 		{
 			UnsynchronizedMessage = TEXT("Experimental changed.");
 		}
-
+	
 		if (PropertyName == GET_MEMBER_NAME_CHECKED(FVersionedNiagaraScriptData, NoteMessage))
 		{
 			UnsynchronizedMessage = TEXT("Note changed.");
@@ -2451,7 +2287,7 @@ UNiagaraScriptSourceBase* UNiagaraScript::GetSource(const FGuid& VersionGuid)
 {
 	if (VersionData.Num() == 0)
 	{
-		// this should only happen when loading old assets where our PostLoad method was not yet called
+		// this should only happen when loading old assets where our PostLoad method was not yet called 
 		return Source_DEPRECATED;
 	}
 	FVersionedNiagaraScriptData* ScriptData = GetScriptData(VersionGuid);
@@ -2508,13 +2344,13 @@ bool UNiagaraScript::AreScriptAndSourceSynchronized(const FGuid& VersionGuid) co
 				{
 					if (NewId.BaseScriptCompileHash != CachedScriptVMId.BaseScriptCompileHash)
 					{
-						UE_LOG(LogNiagara, Log, TEXT("AreScriptAndSourceSynchronized base script compile hashes don't match. %s != %s, script %s"),
+						UE_LOGF(LogNiagara, Log, "AreScriptAndSourceSynchronized base script compile hashes don't match. %ls != %ls, script %ls",
 							*NewId.BaseScriptCompileHash.ToString(), *CachedScriptVMId.BaseScriptCompileHash.ToString(), *GetPathName());
 					}
 
 					if (NewId.ReferencedCompileHashes.Num() != CachedScriptVMId.ReferencedCompileHashes.Num())
 					{
-						UE_LOG(LogNiagara, Log, TEXT("AreScriptAndSourceSynchronized num referenced compile hashes don't match. %d != %d, script %s"),
+						UE_LOGF(LogNiagara, Log, "AreScriptAndSourceSynchronized num referenced compile hashes don't match. %d != %d, script %ls",
 							NewId.ReferencedCompileHashes.Num(), CachedScriptVMId.ReferencedCompileHashes.Num(), *GetPathName());
 					}
 					else
@@ -2523,7 +2359,7 @@ bool UNiagaraScript::AreScriptAndSourceSynchronized(const FGuid& VersionGuid) co
 						{
 							if (NewId.ReferencedCompileHashes[i] != CachedScriptVMId.ReferencedCompileHashes[i])
 							{
-								UE_LOG(LogNiagara, Log, TEXT("AreScriptAndSourceSynchronized referenced compile hash %d doesn't match. %s != %s, script %s, source %s"),
+								UE_LOGF(LogNiagara, Log, "AreScriptAndSourceSynchronized referenced compile hash %d doesn't match. %ls != %ls, script %ls, source %ls",
 									i, *NewId.ReferencedCompileHashes[i].ToString(), *CachedScriptVMId.ReferencedCompileHashes[i].ToString(), *GetPathName(),
 									*HashCollector.BuildCompileHashSourceString(NewId.ReferencedCompileHashes[i]));
 							}
@@ -2583,13 +2419,13 @@ bool UNiagaraScript::HandleVariableRenames(const TMap<FNiagaraVariable, FNiagara
 			if (nullptr != RapidIterationParameters.FindParameterOffset(RISrcVarA))
 			{
 				RapidIterationParameters.RenameParameter(RISrcVarA, RIDestVarA.GetName());
-				UE_LOG(LogNiagara, Log, TEXT("Converted RI variable \"%s\" to \"%s\" in Script \"%s\""), *RISrcVarA.GetName().ToString(), *RIDestVarA.GetName().ToString(), *GetFullName());
+				UE_LOGF(LogNiagara, Log, "Converted RI variable \"%ls\" to \"%ls\" in Script \"%ls\"", *RISrcVarA.GetName().ToString(), *RIDestVarA.GetName().ToString(), *GetFullName());
 				bConvertedAnything = true;
 			}
 			else if (nullptr != RapidIterationParameters.FindParameterOffset(RISrcVarB))
 			{
 				RapidIterationParameters.RenameParameter(RISrcVarB, RIDestVarB.GetName());
-				UE_LOG(LogNiagara, Log, TEXT("Converted RI variable \"%s\" to \"%s\" in Script \"%s\""), *RISrcVarB.GetName().ToString(), *RIDestVarB.GetName().ToString(), *GetFullName());
+				UE_LOGF(LogNiagara, Log, "Converted RI variable \"%ls\" to \"%ls\" in Script \"%ls\"", *RISrcVarB.GetName().ToString(), *RIDestVarB.GetName().ToString(), *GetFullName());
 				bConvertedAnything = true;
 			}
 		}
@@ -2600,7 +2436,7 @@ bool UNiagaraScript::HandleVariableRenames(const TMap<FNiagaraVariable, FNiagara
 			if (VarIdx != INDEX_NONE)
 			{
 				GetVMExecutableData().Parameters.Parameters[VarIdx].SetName(RIDestVarA.GetName());
-				UE_LOG(LogNiagara, Log, TEXT("Converted exec param variable \"%s\" to \"%s\" in Script \"%s\""), *RISrcVarA.GetName().ToString(), *RIDestVarA.GetName().ToString(), *GetFullName());
+				UE_LOGF(LogNiagara, Log, "Converted exec param variable \"%ls\" to \"%ls\" in Script \"%ls\"", *RISrcVarA.GetName().ToString(), *RIDestVarA.GetName().ToString(), *GetFullName());
 				bConvertedAnything = true;
 			}
 
@@ -2608,7 +2444,7 @@ bool UNiagaraScript::HandleVariableRenames(const TMap<FNiagaraVariable, FNiagara
 			if (VarIdx != INDEX_NONE)
 			{
 				GetVMExecutableData().Parameters.Parameters[VarIdx].SetName(RIDestVarB.GetName());
-				UE_LOG(LogNiagara, Log, TEXT("Converted exec param  variable \"%s\" to \"%s\" in Script \"%s\""), *RISrcVarB.GetName().ToString(), *RIDestVarB.GetName().ToString(), *GetFullName());
+				UE_LOGF(LogNiagara, Log, "Converted exec param  variable \"%ls\" to \"%ls\" in Script \"%ls\"", *RISrcVarB.GetName().ToString(), *RIDestVarB.GetName().ToString(), *GetFullName());
 				bConvertedAnything = true;
 			}
 		}
@@ -2636,11 +2472,6 @@ bool UNiagaraScript::HandleVariableRenames(const TMap<FNiagaraVariable, FNiagara
 			}
 		}
 		++Iter;
-	}
-
-	if (bConvertedAnything)
-	{
-		InvalidateExecutionReadyParameterStores();
 	}
 
 	return bConvertedAnything;
@@ -2699,7 +2530,7 @@ bool UNiagaraScript::BinaryToExecData(const UNiagaraScript* Script, const TArray
 
 	if (!ArchiveVersion.IsCompatible(GOldestLoadablePackageFileUEVersion))
 	{
-		UE_LOG(LogNiagara, Display, TEXT("Failed to validate FNiagaraVMExecutableData received from DDC, rejecting!  Reasons:\nDeprecated object version"));
+		UE_LOGF(LogNiagara, Display, "Failed to validate FNiagaraVMExecutableData received from DDC, rejecting!  Reasons:\nDeprecated object version");
 		return false;
 	}
 
@@ -2711,7 +2542,7 @@ bool UNiagaraScript::BinaryToExecData(const UNiagaraScript* Script, const TArray
 	FString ValidationErrors;
 	if (!ValidateExecData(Script, OutExecData, ValidationErrors))
 	{
-		UE_LOG(LogNiagara, Display, TEXT("Failed to validate FNiagaraVMExecutableData received from DDC, rejecting!  Reasons:\n%s"), *ValidationErrors);
+		UE_LOGF(LogNiagara, Display, "Failed to validate FNiagaraVMExecutableData received from DDC, rejecting!  Reasons:\n%ls", *ValidationErrors);
 		return false;
 	}
 
@@ -2730,7 +2561,7 @@ bool UNiagaraScript::ExecToBinaryData(const UNiagaraScript* Script, TArray<uint8
 	FString ValidationErrors;
 	if (!ValidateExecData(Script, InExecData, ValidationErrors))
 	{
-		UE_LOG(LogNiagara, Error, TEXT("Failed to validate FNiagaraVMExecutableData being pushed to DDC, rejecting!  Errors:\n%s"), *ValidationErrors);
+		UE_LOGF(LogNiagara, Error, "Failed to validate FNiagaraVMExecutableData being pushed to DDC, rejecting!  Errors:\n%ls", *ValidationErrors);
 		return false;
 	}
 
@@ -2763,7 +2594,7 @@ void WriteTextFileToDisk(FString SaveDirectory, FString FileName, FString TextTo
 		{
 			if (FFileHelper::SaveStringToFile(TextToSave, *AbsoluteFilePath))
 			{
-				UE_LOG(LogNiagara, Log, TEXT("Wrote file to %s"), *AbsoluteFilePath);
+				UE_LOGF(LogNiagara, Log, "Wrote file to %ls", *AbsoluteFilePath);
 				return;
 			}
 
@@ -2857,7 +2688,7 @@ void DumpNameMap(const TMap<FName, UNiagaraDataInterface*>& ObjectNameMap)
 {
 	for (const TPair<FName, UNiagaraDataInterface*>& Pair : ObjectNameMap)
 	{
-		UE_LOG(LogNiagara, Log, TEXT("%s -> %s"), *Pair.Key.ToString(), *GetPathNameSafe(Pair.Value));
+		UE_LOGF(LogNiagara, Log, "%ls -> %ls", *Pair.Key.ToString(), *GetPathNameSafe(Pair.Value));
 	}
 }
 
@@ -2897,7 +2728,6 @@ void UNiagaraScript::SetVMCompilationResults(const FNiagaraVMExecutableDataId& I
 
 	ResolveParameterCollectionReferences();
 	InvalidateAndEmptyDefaultDataInterfaces(CachedScriptVM.DataInterfaceInfo.Num(), EDataInterfaceInvalidationMode::ProcessInvaliation);
-	ResolvedDataInterfaces.Empty();
 	for (const FNiagaraScriptDataInterfaceCompileInfo& Info : CachedScriptVM.DataInterfaceInfo)
 	{
 		int32 Idx = CachedDefaultDataInterfaces.AddDefaulted();
@@ -2919,18 +2749,25 @@ void UNiagaraScript::SetVMCompilationResults(const FNiagaraVMExecutableDataId& I
 
 		if (CachedDefaultDataInterfaces[Idx].DataInterface == nullptr)
 		{
-			// Use the CDO since we didn't have a default..
-			UObject* Obj = Info.Type.GetClass()->GetDefaultObject(true);
-			CachedDefaultDataInterfaces[Idx].DataInterface = Cast<UNiagaraDataInterface>(CopyDataInterface(CastChecked<UNiagaraDataInterface>(Obj), this));
-
-			if (Info.bIsPlaceholder == false)
+			if ( Info.Type.IsValid() )
 			{
-				UE_LOG(LogNiagara, Display, TEXT("We somehow ended up with a data interface that we couldn't match post compile. This shouldn't happen. Creating a dummy to prevent crashes. DataInterfaceInfoName:%s Object:%s"), *Info.Name.ToString(), *GetPathNameSafe(this));
-				UE_LOG(LogNiagara, Log, TEXT("Object to Name map contents:"));
-				DumpNameMap(ObjectNameMap);
+				// Use the CDO since we didn't have a default..
+				UObject* Obj = Info.Type.GetClass()->GetDefaultObject(true);
+				CachedDefaultDataInterfaces[Idx].DataInterface = Cast<UNiagaraDataInterface>(CopyDataInterface(CastChecked<UNiagaraDataInterface>(Obj), this));
+
+				if (Info.bIsPlaceholder == false)
+				{
+					UE_LOGF(LogNiagara, Display, "We somehow ended up with a data interface that we couldn't match post compile. This shouldn't happen. Creating a dummy to prevent crashes. DataInterfaceInfoName:%ls Object:%ls", *Info.Name.ToString(), *GetPathNameSafe(this));
+					UE_LOGF(LogNiagara, Log, "Object to Name map contents:");
+					DumpNameMap(ObjectNameMap);
+				}
+				check(CachedDefaultDataInterfaces[Idx].DataInterface != nullptr);
+			}
+			else
+			{
+				UE_LOGF(LogNiagara, Log, "Data Interface has no class, was it deleted? DataInterfaceInfoName:%ls Object:%ls", *Info.Name.ToString(), *GetPathNameSafe(this));
 			}
 		}
-		check(CachedDefaultDataInterfaces[Idx].DataInterface != nullptr);
 	}
 
 	CachedDefaultUObjects = CachedScriptVM.UObjectInfos;
@@ -2965,14 +2802,12 @@ void UNiagaraScript::SetVMCompilationResults(const FNiagaraVMExecutableDataId& I
 			}
 			else
 			{
-				UE_LOG(LogNiagara, Warning,
-					TEXT("Could not cache resource shaders for rendering for script %s because it had an invalid cached script id. This should be fixed by force recompiling the owning asset using the 'Full Rebuild' option and then saving the asset."),
+				UE_LOGF(LogNiagara, Warning,
+					"Could not cache resource shaders for rendering for script %ls because it had an invalid cached script id. This should be fixed by force recompiling the owning asset using the 'Full Rebuild' option and then saving the asset.",
 					*GetPathName());
 			}
 		}
 	}
-
-	InvalidateExecutionReadyParameterStores();
 
 	OnVMScriptCompiled().Broadcast(this, InCompileId.ScriptVersionID);
 }
@@ -2995,25 +2830,25 @@ void UNiagaraScript::ProcessCompilationErrors(bool bCompileSucceeded, TConstArra
 
 	if (!bCompileSucceeded || (ShowShaderWarningsVariable && ShowShaderWarningsVariable->GetBool()))
 	{
-		UE_LOG(LogNiagara, Display, TEXT("There were issues for compilation of script \"%s\""), *GetFriendlyName());
+		UE_LOGF(LogNiagara, Display, "There were issues for compilation of script \"%ls\"", *GetFriendlyName());
 
 		if (!LogNiagara.IsSuppressed(ELogVerbosity::Verbose))
 		{
 			TArray<FString> OutputByLines;
 			CachedScriptVM.LastHlslTranslationGPU.ParseIntoArrayLines(OutputByLines, false);
 
-			UE_LOG(LogNiagara, Verbose, TEXT("Compile output as text:"));
-			UE_LOG(LogNiagara, Verbose, TEXT("==================================================================================="));
+			UE_LOGF(LogNiagara, Verbose, "Compile output as text:");
+			UE_LOGF(LogNiagara, Verbose, "===================================================================================");
 			for (int32 i = 0; i < OutputByLines.Num(); i++)
 			{
-				UE_LOG(LogNiagara, Verbose, TEXT("/*%04d*/\t\t%s"), i + 1, *OutputByLines[i]);
+				UE_LOGF(LogNiagara, Verbose, "/*%04d*/\t\t%ls", i + 1, *OutputByLines[i]);
 			}
-			UE_LOG(LogNiagara, Verbose, TEXT("==================================================================================="));
+			UE_LOGF(LogNiagara, Verbose, "===================================================================================");
 		}
 
 		for (const FShaderCompilerError& Error : CompilationErrors)
 		{
-			UE_LOG(LogNiagara, Warning, TEXT("%s"), *Error.GetErrorString())
+			UE_LOGF(LogNiagara, Warning, "%ls", *Error.GetErrorString())
 		}
 	}
 }
@@ -3144,7 +2979,7 @@ bool UNiagaraScript::ApplyRapidIterationParameters(TConstArrayView<FNiagaraVaria
 		{
 			TConstArrayView<FNiagaraVariableWithOffset> ExistingParameters = RapidIterationParameters.ReadParameterVariables();
 			TArray<FNiagaraVariableBase> ParametersToRemove;
-
+	
 			for (const FNiagaraVariableWithOffset& ExistingParameter : ExistingParameters)
 			{
 				const bool bStaleParameter = !InParameters.ContainsByPredicate([&ExistingParameter](const FNiagaraVariable& Variable) -> bool
@@ -3165,7 +3000,7 @@ bool UNiagaraScript::ApplyRapidIterationParameters(TConstArrayView<FNiagaraVaria
 			}
 		}
 
-		// try to add
+		// try to add 
 		for (const FNiagaraVariable& Parameter : InParameters)
 		{
 			constexpr bool bInitInterfaces = false;
@@ -3184,15 +3019,6 @@ bool UNiagaraScript::ApplyRapidIterationParameters(TConstArrayView<FNiagaraVaria
 	}
 
 	return bStoreDirty;
-}
-
-void UNiagaraScript::InvalidateExecutionReadyParameterStores()
-{
-#if WITH_EDITORONLY_DATA
-	// Make sure that we regenerate any parameter stores, since they must be kept in sync with the layout from script compilation.
-	ScriptExecutionParamStoreCPU.Empty();
-	ScriptExecutionParamStoreGPU.Empty();
-#endif
 }
 
 void UNiagaraScript::RequestCompile(const FGuid& ScriptVersion, bool bForceCompile)
@@ -3222,7 +3048,7 @@ void UNiagaraScript::RequestCompile(const FGuid& ScriptVersion, bool bForceCompi
 		if (RequestData.IsValid() == false)
 		{
 			COOK_STAT(Timer.TrackCyclesOnly());
-			UE_LOG(LogNiagara, Error, TEXT("Failed to precompile %s.  This is due to unexpected invalid or broken data.  Additional details should be in the log."), *GetPathName());
+			UE_LOGF(LogNiagara, Error, "Failed to precompile %ls.  This is due to unexpected invalid or broken data.  Additional details should be in the log.", *GetPathName());
 			return;
 		}
 
@@ -3232,7 +3058,7 @@ void UNiagaraScript::RequestCompile(const FGuid& ScriptVersion, bool bForceCompi
 		if (RequestDuplicateData.IsValid() == false)
 		{
 			COOK_STAT(Timer.TrackCyclesOnly());
-			UE_LOG(LogNiagara, Error, TEXT("Failed to precompile duplicate %s.  This is due to unexpected invalid or broken data.  Additional details should be in the log."), *GetPathName());
+			UE_LOGF(LogNiagara, Error, "Failed to precompile duplicate %ls.  This is due to unexpected invalid or broken data.  Additional details should be in the log.", *GetPathName());
 			return;
 		}
 
@@ -3271,7 +3097,7 @@ void UNiagaraScript::RequestCompile(const FGuid& ScriptVersion, bool bForceCompi
 	}
 	else
 	{
-		UE_LOG(LogNiagara, Verbose, TEXT("Script '%s' is in-sync skipping compile.."), *GetFullName());
+		UE_LOGF(LogNiagara, Verbose, "Script '%ls' is in-sync skipping compile..", *GetFullName());
 	}
 }
 
@@ -3291,7 +3117,7 @@ bool UNiagaraScript::RequestExternallyManagedAsyncCompile(const TSharedPtr<FNiag
 			OutAsyncHandle = (uint32)INDEX_NONE;
 			CachedScriptVM.LastCompileStatus = ENiagaraScriptCompileStatus::NCS_Unknown;
 			CachedScriptVMId = LastGeneratedVMId;
-			UE_LOG(LogNiagara, Warning, TEXT("Requested compile of script '%s', which cannot be compiled!"), *GetFullName());
+			UE_LOGF(LogNiagara, Warning, "Requested compile of script '%ls', which cannot be compiled!", *GetFullName());
 			return false;
 		}
 
@@ -3302,13 +3128,13 @@ bool UNiagaraScript::RequestExternallyManagedAsyncCompile(const TSharedPtr<FNiag
 		Options.AdditionalDefines = LastGeneratedVMId.AdditionalDefines;
 		Options.AdditionalVariables = LastGeneratedVMId.AdditionalVariables;
 		OutAsyncHandle = NiagaraModule.StartScriptCompileJob(RequestData.Get(), RequestDuplicateData.Get(), Options);
-		UE_LOG(LogNiagara, Verbose, TEXT("Script '%s' is requesting compile.."), *GetFullName());
+		UE_LOGF(LogNiagara, Verbose, "Script '%ls' is requesting compile..", *GetFullName());
 		return true;
 	}
 	else
 	{
 		OutAsyncHandle = (uint32)INDEX_NONE;
-		UE_LOG(LogNiagara, Verbose, TEXT("Script '%s' is in-sync skipping compile.."), *GetFullName());
+		UE_LOGF(LogNiagara, Verbose, "Script '%ls' is in-sync skipping compile..", *GetFullName());
 		return false;
 	}
 }
@@ -3347,7 +3173,7 @@ void UNiagaraScript::GetAssetRegistryTags(FAssetRegistryTagsContext Context) con
 	const FVersionedNiagaraScriptData* ScriptData = GetLatestScriptData();
 
 	// Dependencies
-	TArray<FName> ProvidedDependencies = ScriptData ? ScriptData->ProvidedDependencies : ProvidedDependencies_DEPRECATED;
+	TArray<FName> ProvidedDependencies = ScriptData ? ScriptData->ProvidedDependencies : ProvidedDependencies_DEPRECATED; 
 	if (ProvidedDependencies.Num() > 0)
 	{
 		FName ProvidedDependenciesName = GET_MEMBER_NAME_CHECKED(FVersionedNiagaraScriptData, ProvidedDependencies);
@@ -3425,7 +3251,7 @@ void UNiagaraScript::GetAssetRegistryTags(FAssetRegistryTagsContext Context) con
 	FString& SuggestedTag = CustomAssetRegistryTagCache->FindOrAdd(SuggestedName);
 	SuggestedTag = FString::FromInt(bSuggested);
 	Context.AddTag(FAssetRegistryTag(SuggestedName, SuggestedTag, FAssetRegistryTag::TT_Hidden));
-
+	
 	// Add the current custom version to the tags so that tags can be fixed up in the future without having to load
 	// the whole asset.
 	const int32 NiagaraVer = GetLinkerCustomVersion(FNiagaraCustomVersion::GUID);
@@ -3447,13 +3273,6 @@ void UNiagaraScript::BeginDestroy()
 			// if there was nothing to release, then we don't need to wait for anything
 			ReleasedByRT = true;
 		}
-
-#if WITH_EDITORONLY_DATA
-		for (FVersionedNiagaraScript& VersionedScript : VersionedScriptAdapters)
-		{
-			VersionedScript.CleanupDefinitionsSubscriptions();
-		}
-#endif
 	}
 	else
 	{
@@ -3591,29 +3410,34 @@ TArray<FName> UNiagaraScript::FindShaderFormatsForCooking(const ITargetPlatform*
 
 void UNiagaraScript::BeginCacheForCookedPlatformData(const ITargetPlatform *TargetPlatform)
 {
+	// nothing to be done for cooking non-gpu compute scripts; their work is handled by the owning NiagaraSystem
+	if (Usage != ENiagaraScriptUsage::ParticleGPUComputeScript)
+	{
+		return;
+	}
+
 	if (AreGpuScriptsCompiledBySystem())
 	{
 		// if the system is responsible for generating the GPU scripts, then we don't need to do anything here
 		return;
 	}
 
+	// Commandlets like DerivedDataCacheCommandlet call BeginCacheForCookedPlatformData directly on objects. This may mean that
+	// we have not properly gotten the HLSL script generated by the time that we get here. This does the awkward work of
+	// waiting on the parent system to finish generating the HLSL before we can begin compiling it for the GPU.
+	if (UNiagaraSystem* SystemOwner = FindRootSystem())
+	{
+		SystemOwner->WaitForCompilationComplete();
+	}
+
 	TArray<FName> ShaderFormatsForCooking = FindShaderFormatsForCooking(TargetPlatform);
 
 	if (!ShaderFormatsForCooking.IsEmpty())
 	{
-		// Commandlets like DerivedDataCacheCommandlet call BeginCacheForCookedPlatformData directly on objects. This may mean that
-		// we have not properly gotten the HLSL script generated by the time that we get here. This does the awkward work of
-		// waiting on the parent system to finish generating the HLSL before we can begin compiling it for the GPU.
-		UNiagaraSystem* SystemOwner = FindRootSystem();
-		if (SystemOwner)
-		{
-			SystemOwner->WaitForCompilationComplete();
-		}
-
 		if (HasIdsRequiredForShaderCaching() == false)
 		{
-			UE_LOG(LogNiagara, Warning,
-				TEXT("Could not cache cooked shader for script %s because it had an invalid cached script id.  This should be fixed by running the console command fx.PreventSystemRecompile with the owning system asset path as the argument and then resaving the assets."),
+			UE_LOGF(LogNiagara, Warning,
+				"Could not cache cooked shader for script %ls because it had an invalid cached script id.  This should be fixed by running the console command fx.PreventSystemRecompile with the owning system asset path as the argument and then resaving the assets.",
 				*GetPathName());
 			return;
 		}
@@ -3692,8 +3516,26 @@ bool UNiagaraScript::IsCachedCookedPlatformDataLoaded(const ITargetPlatform* Tar
 // for the generation of the FNiagaraShaderMap and general compilation for GPU scripts
 bool UNiagaraScript::AreGpuScriptsCompiledBySystem()
 {
+	if (!GNiagaraGpuScriptsCompiledBySystem)
+	{
+		return false;
+	}
+
 	const ENiagaraCompilationMode CompilationMode = GetDefault<UNiagaraSettings>()->CompilationMode;
-	return GNiagaraGpuScriptsCompiledBySystem && CompilationMode == ENiagaraCompilationMode::AsyncTasks;
+	if (CompilationMode != ENiagaraCompilationMode::AsyncTasks)
+	{
+		return false;
+	}
+
+	if (!GNiagaraCompileGpuSupportsMultiPlatformCook && IsRunningCookCommandlet())
+	{
+		if (GetTargetPlatformManagerRef().GetActiveTargetPlatforms().Num() > 1)
+		{
+			return false;
+		}
+	}
+
+	return true;
 }
 
 void UNiagaraScript::CacheResourceShadersForCooking(EShaderPlatform ShaderPlatform, TArray<TUniquePtr<FNiagaraShaderScript>>& InOutCachedResources, const ITargetPlatform* TargetPlatform)
@@ -3755,7 +3597,7 @@ void UNiagaraScript::CacheShadersForResources(FNiagaraShaderScript* ResourceToCa
 #if defined(NIAGARA_SCRIPT_COMPILE_LOGGING_MEDIUM)
 		if (!bSuccess)
 		{
-			UE_LOG(LogNiagara, Warning, TEXT("Failed to compile Niagara shader %s for platform %s."),
+			UE_LOGF(LogNiagara, Warning, "Failed to compile Niagara shader %ls for platform %ls.",
 				*GetPathName(),
 				*LegacyShaderPlatformToShaderFormat(ResourceToCache->GetShaderPlatform()).ToString());
 
@@ -3874,15 +3716,13 @@ void UNiagaraScript::SyncAliases(const FNiagaraAliasContext& ResolveAliasesConte
 	#endif
 	}
 
-	InvalidateExecutionReadyParameterStores();
-
 	// Now handle any Parameters overall..
 	for (int32 i = 0; i < GetVMExecutableData().Parameters.Parameters.Num(); i++)
 	{
 		if (GetVMExecutableData().Parameters.Parameters[i].IsValid() == false)
 		{
 			const FNiagaraVariable& InvalidParameter = GetVMExecutableData().Parameters.Parameters[i];
-			UE_LOG(LogNiagara, Error, TEXT("Invalid parameter found while syncing script aliases.  Script: %s Parameter Name: %s Parameter Type: %s"),
+			UE_LOGF(LogNiagara, Error, "Invalid parameter found while syncing script aliases.  Script: %ls Parameter Name: %ls Parameter Type: %ls",
 				*GetPathName(), *InvalidParameter.GetName().ToString(), InvalidParameter.GetType().IsValid() ? *InvalidParameter.GetType().GetName() : TEXT("Unknown"));
 			continue;
 		}
@@ -3970,28 +3810,6 @@ void UNiagaraScript::SyncAliases(const FNiagaraAliasContext& ResolveAliasesConte
 		++Iterator;
 	}
 
-	// and cached default data interfaces
-	for (FNiagaraScriptDataInterfaceInfo& DataInterfaceInfo : CachedDefaultDataInterfaces)
-	{
-		const FNiagaraVariableBase TempNamedVariable(FNiagaraTypeDefinition::GetFloatDef(), DataInterfaceInfo.Name);
-		const FNiagaraVariableBase ResolvedVariable = FNiagaraUtilities::ResolveAliases(TempNamedVariable, ResolveAliasesContext);
-
-		// update the name
-		DataInterfaceInfo.Name = ResolvedVariable.GetName();
-
-		auto UpdateName = [&](FName& NameVariable)
-		{
-			if (NameVariable == TempNamedVariable.GetName())
-			{
-				NameVariable = ResolvedVariable.GetName();
-			}
-		};
-
-		// also update the MapRead/MapWrite member variables, they seem to typically match the Name parameter, but may be None
-		UpdateName(DataInterfaceInfo.RegisteredParameterMapRead);
-		UpdateName(DataInterfaceInfo.RegisteredParameterMapWrite);
-	}
-
 	// and UObjects
 	for (FNiagaraScriptUObjectCompileInfo& Info : CachedDefaultUObjects)
 	{
@@ -4046,7 +3864,6 @@ bool UNiagaraScript::SynchronizeExecutablesWithCompilation(const UNiagaraScript*
 		CachedParameterCollectionReferences = Script->CachedParameterCollectionReferences;
 		CachedDefaultUObjects = Script->CachedDefaultUObjects;
 		InvalidateAndEmptyDefaultDataInterfaces(Script->CachedDefaultDataInterfaces.Num(), EDataInterfaceInvalidationMode::ProcessInvaliation);
-		ResolvedDataInterfaces.Empty();
 		for (const FNiagaraScriptDataInterfaceInfo& Info : Script->CachedDefaultDataInterfaces)
 		{
 			FNiagaraScriptDataInterfaceInfo AddInfo;
@@ -4077,7 +3894,7 @@ bool UNiagaraScript::SynchronizeExecutablesWithCompilation(const UNiagaraScript*
 
 void UNiagaraScript::InvalidateCompileResults(const FString& Reason)
 {
-	UE_LOG(LogNiagara, Verbose, TEXT("InvalidateCompileResults Script:%s Reason:%s"), *GetPathName(), *Reason);
+	UE_LOGF(LogNiagara, Verbose, "InvalidateCompileResults Script:%ls Reason:%ls", *GetPathName(), *Reason);
 	CachedScriptVM.Reset();
 	ScriptResource->Invalidate();
 	CachedScriptVMId.Invalidate();
@@ -4087,7 +3904,6 @@ void UNiagaraScript::InvalidateCompileResults(const FString& Reason)
 	}
 	CachedDefaultUObjects.Reset();
 	InvalidateAndEmptyDefaultDataInterfaces(0, EDataInterfaceInvalidationMode::QueueInvaliation);
-	ResolvedDataInterfaces.Reset();
 }
 
 FText UNiagaraScript::GetDescription(const FGuid& VersionGuid)
@@ -4452,13 +4268,16 @@ bool UNiagaraScript::CanBeRunOnGpu()const
 	{
 		return false;
 	}
+#if WITH_EDITORONLY_DATA
 	for (const FNiagaraScriptDataInterfaceCompileInfo& InterfaceInfo : CachedScriptVM.DataInterfaceInfo)
 	{
-		if (InterfaceInfo.Type.IsValid() && !InterfaceInfo.CanExecuteOnTarget(ENiagaraSimTarget::GPUComputeSim))
+		const UNiagaraDataInterface* DefaultDataInterface = InterfaceInfo.GetDefaultDataInterface();
+		if (DefaultDataInterface == nullptr || DefaultDataInterface->CanExecuteOnTarget(ENiagaraSimTarget::GPUComputeSim) == false)
 		{
 			return false;
 		}
 	}
+#endif
 	return true;
 }
 
@@ -4518,7 +4337,7 @@ ENiagaraScriptCompileStatus UNiagaraScript::GetLastCompileStatus() const
 				}
 			}
 			bHasWarnings = true;
-		}
+		}	
 	}
 	if (CachedScriptVM.IsValid())
 	{
@@ -4550,23 +4369,4 @@ bool UNiagaraScript::UsesCollection(const UNiagaraParameterCollection* Collectio
 #endif
 	}
 	return false;
-}
-
-bool UNiagaraScript::HasValidParameterBindings() const
-{
-	const int32 RapidIterationParameterSize = RapidIterationParameters.GetParameterDataArray().Num();
-	const int32 ScriptExecutionParameterSize = ScriptExecutionParamStore.GetParameterDataArray().Num();
-
-	for (const auto& Binding : ScriptExecutionBoundParameters)
-	{
-		const int32 ParameterSize = Binding.Parameter.GetSizeInBytes();
-
-		if (((Binding.SrcOffset + ParameterSize) > RapidIterationParameterSize)
-			|| ((Binding.DestOffset + ParameterSize) > ScriptExecutionParameterSize))
-		{
-			return false;
-		}
-	}
-
-	return true;
 }

@@ -1,14 +1,17 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#if WITH_STATETREE_DEBUGGER
-
 #include "AvaTransitionDebugger.h"
+
+#if UE_AVA_WITH_TRANSITION_DEBUG
+
 #include "AvaTransitionEditorLog.h"
-#include "AvaTransitionTraceAnalyzer.h"
 #include "AvaTransitionTree.h"
-#include "Debugger/StateTreeDebugger.h"
+#include "AvaTransitionTreeEditorData.h"
+#include "StateTreeExecutionContext.h"
+#include "Debugger/StateTreeDebug.h"
 #include "Extensions/IAvaTransitionDebuggableExtension.h"
 #include "StateTreeExecutionTypes.h"
+#include "Debugger/StateTreeDebugger.h"
 #include "ViewModels/AvaTransitionEditorViewModel.h"
 #include "ViewModels/AvaTransitionViewModelSharedData.h"
 #include "ViewModels/Registry/AvaTransitionViewModelRegistryCollection.h"
@@ -34,55 +37,26 @@ void FAvaTransitionDebugger::Start()
 		return;
 	}
 
-	TSharedPtr<FAvaTransitionEditorViewModel> EditorViewModel = EditorViewModelWeak.Pin();
-	if (!EditorViewModel.IsValid())
-	{
-		return;
-	}
-
-	UAvaTransitionTree* TransitionTree = EditorViewModel->GetTransitionTree();
-	if (!TransitionTree)
-	{
-		UE_LOG(LogAvaEditorTransition, Warning, TEXT("Transition Tree is invalid. Could not start debugger"));
-		return;
-	}
-
-	Debugger = MakeShared<FStateTreeDebugger>();
-	Debugger->SetAsset(TransitionTree);
-
-	FAvaTransitionTraceAnalyzer::RegisterDebugger(this);
+	bActive = true;
+	RegisterDelegates();
 }
 
 void FAvaTransitionDebugger::Stop()
 {
-	Debugger.Reset();
+	UnregisterDelegates();
 	TreeDebugInstances.Reset();
-
-	FAvaTransitionTraceAnalyzer::UnregisterDebugger(this);
+	bActive = false;
 }
 
 bool FAvaTransitionDebugger::IsActive() const
 {
-	return Debugger.IsValid();
+	return bActive;
 }
 
-void FAvaTransitionDebugger::OnTreeInstanceStarted(UStateTree& InStateTree, const FStateTreeInstanceDebugId& InInstanceDebugId, const FString& InInstanceName)
+void FAvaTransitionDebugger::OnTreeInstanceStarted(const FStateTreeInstanceDebugId& InInstanceDebugId, const FString& InInstanceName)
 {
-	TSharedPtr<FAvaTransitionEditorViewModel> EditorViewModel = EditorViewModelWeak.Pin();
-	if (!EditorViewModel.IsValid())
-	{
-		return;
-	}
-
-	// Return early if the State Tree of this debugger doesn't match the one being pushed
-	UStateTree* TransitionTree = EditorViewModel->GetTransitionTree();
-	if (!TransitionTree || TransitionTree->LastCompiledEditorDataHash != InStateTree.LastCompiledEditorDataHash)
-	{
-		return;
-	}
-
 	// Ensure that a debug instance of the given id doesn't exist already
-	int32 Index = TreeDebugInstances.IndexOfByKey(InInstanceDebugId);
+	const int32 Index = TreeDebugInstances.IndexOfByKey(InInstanceDebugId);
 	if (Index == INDEX_NONE)
 	{
 		TreeDebugInstances.Emplace(InInstanceDebugId, InInstanceName);
@@ -91,13 +65,7 @@ void FAvaTransitionDebugger::OnTreeInstanceStarted(UStateTree& InStateTree, cons
 
 void FAvaTransitionDebugger::OnTreeInstanceStopped(const FStateTreeInstanceDebugId& InInstanceDebugId)
 {
-	TSharedPtr<FAvaTransitionEditorViewModel> EditorViewModel = EditorViewModelWeak.Pin();
-	if (!EditorViewModel.IsValid())
-	{
-		return;
-	}
-
-	int32 Index = TreeDebugInstances.IndexOfByKey(InInstanceDebugId);
+	const int32 Index = TreeDebugInstances.IndexOfByKey(InInstanceDebugId);
 	if (Index != INDEX_NONE)
 	{
 		TreeDebugInstances.RemoveAt(Index);
@@ -122,6 +90,100 @@ void FAvaTransitionDebugger::OnNodeExited(const FGuid& InNodeId, const FStateTre
 	}
 }
 
+void FAvaTransitionDebugger::RegisterDelegates()
+{
+	UnregisterDelegates();
+	OnBeginUpdatePhaseHandle = UE::StateTree::Debug::OnBeginUpdatePhase_AnyThread.AddSP(this, &FAvaTransitionDebugger::OnBeginUpdatePhase);
+	OnStateEventHandle = UE::StateTree::Debug::OnStateEvent_AnyThread.AddSP(this, &FAvaTransitionDebugger::OnStateEvent);
+}
+
+void FAvaTransitionDebugger::UnregisterDelegates()
+{
+	UE::StateTree::Debug::OnBeginUpdatePhase_AnyThread.Remove(OnBeginUpdatePhaseHandle);
+	OnBeginUpdatePhaseHandle.Reset();
+
+	UE::StateTree::Debug::OnStateEvent_AnyThread.Remove(OnStateEventHandle);
+	OnStateEventHandle.Reset();
+}
+
+void FAvaTransitionDebugger::OnBeginUpdatePhase(const FStateTreeExecutionContext& InExecutionContext, EStateTreeUpdatePhase InPhase, FStateTreeStateHandle InStateHandle)
+{
+	constexpr EStateTreeUpdatePhase StartTreePhase = EStateTreeUpdatePhase::StartTree;
+	constexpr EStateTreeUpdatePhase StopTreePhase = EStateTreeUpdatePhase::StopTree;
+
+	// This function is only concerned with Start/Stop tree for now.
+	if (InPhase != StartTreePhase && InPhase != StopTreePhase)
+	{
+		return;
+	}
+
+	TSharedPtr<FAvaTransitionEditorViewModel> EditorViewModel = EditorViewModelWeak.Pin();
+	if (!EditorViewModel.IsValid())
+	{
+		return;
+	}
+
+	// Return early if the State Tree of this debugger doesn't match the execution context's
+	const UAvaTransitionTreeEditorData* const EditorData = EditorViewModel->GetEditorData();
+	if (!EditorData || !EditorData->Compare(Cast<UAvaTransitionTreeEditorData>(InExecutionContext.GetStateTree()->EditorData)))
+	{
+		return;
+	}
+
+	switch (InPhase)
+	{
+	case StartTreePhase:
+		OnTreeInstanceStarted(InExecutionContext.GetInstanceDebugId(), InExecutionContext.GetInstanceDebugDescription());
+		break;
+
+	case StopTreePhase:
+		OnTreeInstanceStopped(InExecutionContext.GetInstanceDebugId());
+		break;
+	}
+}
+
+void FAvaTransitionDebugger::OnStateEvent(const FStateTreeExecutionContext& InExecutionContext, FStateTreeStateHandle InStateHandle, EStateTreeTraceEventType InEventType)
+{
+	constexpr EStateTreeTraceEventType EnterEvent = EStateTreeTraceEventType::OnEntering;
+	constexpr EStateTreeTraceEventType ExitEvent = EStateTreeTraceEventType::OnExited;
+
+	// This function is only concerned with enter/exit state for now.
+	if (InEventType != EnterEvent && InEventType != ExitEvent)
+	{
+		return;
+	}
+
+	TSharedPtr<FAvaTransitionEditorViewModel> EditorViewModel = EditorViewModelWeak.Pin();
+	if (!EditorViewModel.IsValid())
+	{
+		return;
+	}
+
+	const UAvaTransitionTree* const TransitionTree = EditorViewModel->GetTransitionTree();
+	if (!TransitionTree)
+	{
+		return;
+	}
+
+	// Return early if the State Tree of this debugger doesn't match the execution context's
+	const UAvaTransitionTreeEditorData* const EditorData = EditorViewModel->GetEditorData();
+	if (!EditorData || !EditorData->Compare(Cast<UAvaTransitionTreeEditorData>(InExecutionContext.GetStateTree()->EditorData)))
+	{
+		return;
+	}
+
+	switch (InEventType)
+	{
+	case EnterEvent:
+		OnNodeEntered(TransitionTree->GetStateIdFromHandle(InStateHandle), InExecutionContext.GetInstanceDebugId());
+		break;
+
+	case ExitEvent:
+		OnNodeExited(TransitionTree->GetStateIdFromHandle(InStateHandle), InExecutionContext.GetInstanceDebugId());
+		break;
+	}
+}
+
 TSharedPtr<IAvaTransitionDebuggableExtension> FAvaTransitionDebugger::FindDebuggable(const FGuid& InNodeId) const
 {
 	if (TSharedPtr<FAvaTransitionEditorViewModel> EditorViewModel = EditorViewModelWeak.Pin())
@@ -132,4 +194,4 @@ TSharedPtr<IAvaTransitionDebuggableExtension> FAvaTransitionDebugger::FindDebugg
 	return nullptr;
 }
 
-#endif // WITH_STATETREE_DEBUGGER
+#endif // UE_AVA_WITH_TRANSITION_DEBUG

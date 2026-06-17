@@ -183,7 +183,7 @@ struct FGroomCacheAnimationData
 class IGroomCacheBuffers
 {
 public:
-	virtual ~IGroomCacheBuffers() {}
+	virtual ~IGroomCacheBuffers() = default;
 
 	virtual const FGroomCacheAnimationData& GetCurrentFrameBuffer() = 0;
 	virtual const FGroomCacheAnimationData& GetNextFrameBuffer() = 0;

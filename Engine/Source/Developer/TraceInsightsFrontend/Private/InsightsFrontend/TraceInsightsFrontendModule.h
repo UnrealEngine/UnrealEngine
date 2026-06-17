@@ -30,9 +30,7 @@ public:
 		: VersionWidgetVM(MakeShared<FVersionWidget>())
 	{
 	}
-	virtual ~FTraceInsightsFrontendModule()
-	{
-	}
+	virtual ~FTraceInsightsFrontendModule() = default;
 
 	//////////////////////////////////////////////////
 	// IModuleInterface

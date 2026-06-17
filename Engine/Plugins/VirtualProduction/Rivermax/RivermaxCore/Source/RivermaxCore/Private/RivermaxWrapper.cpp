@@ -57,7 +57,9 @@ namespace UE::RivermaxCore::Private
         FunctionList->rmx_set_event_channel_handle = reinterpret_cast<PFNRMX_SET_EVENT_CHANNEL_HANDLE>(FPlatformProcess::GetDllExport(LibraryHandle, TEXT("rmx_set_event_channel_handle_v1")));
         FunctionList->rmx_establish_event_channel = reinterpret_cast<PFNRMX_ESTABLISH_EVENT_CHANNEL>(FPlatformProcess::GetDllExport(LibraryHandle, TEXT("rmx_establish_event_channel_v1")));
         FunctionList->rmx_init_notification = reinterpret_cast<PFNRMX_INIT_NOTIFICATION>(FPlatformProcess::GetDllExport(LibraryHandle, TEXT("rmx_init_notification_v1")));
+#if PLATFORM_WINDOWS
         FunctionList->rmx_set_notification_overlapped = reinterpret_cast<PFNRMX_SET_NOTIFICATION_OVERLAPPED>(FPlatformProcess::GetDllExport(LibraryHandle, TEXT("rmx_set_notification_overlapped_v1")));
+#endif // PLATFORM_WINDOWS
         FunctionList->rmx_request_notification = reinterpret_cast<PFNRMX_REQUEST_NOTIFICATION>(FPlatformProcess::GetDllExport(LibraryHandle, TEXT("rmx_request_notification_v1")));
         FunctionList->rmx_init_mem_registry = reinterpret_cast<PFNRMX_INIT_MEM_REGISTRY>(FPlatformProcess::GetDllExport(LibraryHandle, TEXT("rmx_init_mem_registry_v1")));
         FunctionList->rmx_set_mem_registry_option = reinterpret_cast<PFNRMX_SET_MEM_REGISTRY_OPTION>(FPlatformProcess::GetDllExport(LibraryHandle, TEXT("rmx_set_mem_registry_option_v1")));
@@ -191,7 +193,9 @@ namespace UE::RivermaxCore::Private
         bHasLoadedFunctions = bHasLoadedFunctions && FunctionList->rmx_set_event_channel_handle;
         bHasLoadedFunctions = bHasLoadedFunctions && FunctionList->rmx_establish_event_channel;
         bHasLoadedFunctions = bHasLoadedFunctions && FunctionList->rmx_init_notification;
+#if PLATFORM_WINDOWS
         bHasLoadedFunctions = bHasLoadedFunctions && FunctionList->rmx_set_notification_overlapped;
+#endif // PLATFORM_WINDOWS
         bHasLoadedFunctions = bHasLoadedFunctions && FunctionList->rmx_request_notification;
         bHasLoadedFunctions = bHasLoadedFunctions && FunctionList->rmx_init_mem_registry;
         bHasLoadedFunctions = bHasLoadedFunctions && FunctionList->rmx_set_mem_registry_option;

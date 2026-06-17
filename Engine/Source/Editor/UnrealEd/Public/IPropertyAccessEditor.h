@@ -17,6 +17,7 @@ class IPropertyHandle;
 class UEdGraph;
 class FExtender;
 class SWidget;
+class FMenuBuilder;
 struct FSlateBrush;
 struct FButtonStyle;
 struct FEdGraphPinType;
@@ -400,7 +401,7 @@ struct FPropertyAccessLibraryCompilerArgs
 class IPropertyAccessEditor : public IModularFeature
 {
 public:
-	virtual ~IPropertyAccessEditor() {}
+	virtual ~IPropertyAccessEditor() = default;
 
 	/** 
 	 * Make a property binding widget.
@@ -410,6 +411,17 @@ public:
 	 */
 	virtual TSharedRef<SWidget> MakePropertyBindingWidget(UBlueprint* InBlueprint, const FPropertyBindingWidgetArgs& InArgs = FPropertyBindingWidgetArgs()) const = 0;
 
+	/** 
+	 * EXPERIMENTAL: Make a property binding menu for a struct.
+	 * @param	MenuBuilder					The menu to add entries to
+	 * @param	InArgs						arguments for filtering properties etc. 
+	 * @param	InPropertyName				The Property Name to pass to the OnAddBinding callback
+	 * @param	InOwnerStruct				The Struct/Class to get properties from
+	 * @param	InBindingChain				The base binding chain to InOwnerStruct
+	 */
+	virtual void FillPropertyMenu(FMenuBuilder& MenuBuilder, const FPropertyBindingWidgetArgs& InArgs, FName InPropertyName, UStruct* InOwnerStruct,
+										TArray<TSharedPtr<FBindingChainElement>> InBindingChain) const = 0;
+	
 	/**
 	 * Make a property binding widget.
 	 * @param	InBindingContextStructs		An array of structs the binding will exist within

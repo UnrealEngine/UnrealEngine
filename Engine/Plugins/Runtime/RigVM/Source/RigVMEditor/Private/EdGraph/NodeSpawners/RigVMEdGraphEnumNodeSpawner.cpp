@@ -51,7 +51,7 @@ URigVMEdGraphNode* URigVMEdGraphEnumNodeSpawner::Invoke(URigVMEdGraph* ParentGra
 	// First create a backing member for our node
 	URigVMEdGraph* RigGraph = Cast<URigVMEdGraph>(ParentGraph);
 	if(RigGraph == nullptr) return nullptr;
-	FRigVMAssetInterfacePtr RigBlueprint = FRigVMBlueprintUtils::FindAssetForGraph(ParentGraph);
+	FRigVMEditorAssetInterfacePtr RigBlueprint = FRigVMBlueprintUtils::FindAssetForGraph(ParentGraph);
 	check(RigBlueprint);
 
 #if WITH_EDITOR

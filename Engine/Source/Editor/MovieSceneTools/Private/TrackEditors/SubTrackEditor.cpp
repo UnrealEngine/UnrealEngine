@@ -335,7 +335,7 @@ void FSubTrackEditor::BuildAddTrackMenu(FMenuBuilder& MenuBuilder)
 
 TSharedPtr<SWidget> FSubTrackEditor::BuildOutlinerEditWidget(const FGuid& ObjectBinding, UMovieSceneTrack* Track, const FBuildEditWidgetParams& Params)
 {
-	return UE::Sequencer::MakeAddButton(GetSubTrackName(), FOnGetContent::CreateSP(this, &FSubTrackEditor::HandleAddSubSequenceComboButtonGetMenuContent, Params.TrackModel.AsWeak()), Params.ViewModel);
+	return UE::Sequencer::MakeAddButton(GetSubTrackName(), FOnGetContent::CreateSP(this, &FSubTrackEditor::HandleAddSubSequenceComboButtonGetMenuContent, Params.ViewModel.AsWeak()), Params.ViewModel);
 }
 
 
@@ -721,7 +721,7 @@ void FSubTrackEditor::OnInitialize()
 	GetSequencer()->OnPlayEvent().AddSP(this, &FSubTrackEditor::ResetSectionPreviews);
 	GetSequencer()->OnBeginScrubbingEvent().AddSP(this, &FSubTrackEditor::ResetSectionPreviews);
 	GetSequencer()->OnActivateSequence().AddSP(this, &FSubTrackEditor::ResetSectionPreviews);
-	GetSequencer()->OnChannelChanged().AddSP(this, &FSubTrackEditor::ResetSectionPreviews);
+	GetSequencer()->OnChannelChangedWithTime().AddSP(this, &FSubTrackEditor::ResetSectionPreviews);
 }
 
 void FSubTrackEditor::OnRelease()
@@ -742,7 +742,7 @@ void FSubTrackEditor::OnRelease()
 	GetSequencer()->OnPlayEvent().RemoveAll(this);
 	GetSequencer()->OnBeginScrubbingEvent().RemoveAll(this);
 	GetSequencer()->OnActivateSequence().RemoveAll(this);
-	GetSequencer()->OnChannelChanged().RemoveAll(this);
+	GetSequencer()->OnChannelChangedWithTime().RemoveAll(this);
 }
 
 void FSubTrackEditor::Resize(float NewSize, UMovieSceneTrack* InTrack)
@@ -948,6 +948,89 @@ void FSubTrackEditor::OnAddTransformKeysForSelectedObjects(EMovieSceneTransformC
 	}
 }
 
+void FSubTrackEditor::OnDeleteTransformKeysForSelectedObjects(EMovieSceneTransformChannel Channel)
+{
+	// WASD hotkeys to fly the viewport can conflict with hotkeys for setting keyframes (ie. s).
+	// If the viewport is moving, disregard deleting keyframes.
+	for (FLevelEditorViewportClient* LevelVC : GEditor->GetLevelViewportClients())
+	{
+		if (LevelVC && LevelVC->IsMovingCamera())
+		{
+			return;
+		}
+	}
+
+	if (USelection* SelectedActors = GEditor->GetSelectedActors())
+	{
+		if (SelectedActors->Num() > 0)
+		{
+			return;
+		}
+	}
+
+	const TSharedPtr<ISequencer> PinnedSequencer = GetSequencer();
+	if (!PinnedSequencer.IsValid())
+	{
+		return;
+	}
+
+	const FFrameNumber CurrentFrame = PinnedSequencer->GetLocalTime().Time.FrameNumber;
+	const TRange<FFrameNumber> FrameRange(
+		TRangeBound<FFrameNumber>::Inclusive(CurrentFrame),
+		TRangeBound<FFrameNumber>::Inclusive(CurrentFrame));
+
+	const bool bShouldActuallyTransact = !GIsTransacting;
+	FScopedTransaction DeleteKeyTransaction(NSLOCTEXT("AnimatablePropertyTool", "PropertyChanged", "Animatable Property Changed"), bShouldActuallyTransact);
+
+	TArray<UMovieSceneSubSection*> SectionsToKey;
+	GetSectionsToKey(SectionsToKey);
+
+	// Channel names and their corresponding transform channel mask bits
+	struct FOriginChannelInfo { const TCHAR* Name; EMovieSceneTransformChannel MaskBit; };
+	const FOriginChannelInfo OriginChannels[] =
+	{
+		{ TEXT("Override.Location.X"), EMovieSceneTransformChannel::TranslationX },
+		{ TEXT("Override.Location.Y"), EMovieSceneTransformChannel::TranslationY },
+		{ TEXT("Override.Location.Z"), EMovieSceneTransformChannel::TranslationZ },
+		{ TEXT("Override.Rotation.X"), EMovieSceneTransformChannel::RotationX    },
+		{ TEXT("Override.Rotation.Y"), EMovieSceneTransformChannel::RotationY    },
+		{ TEXT("Override.Rotation.Z"), EMovieSceneTransformChannel::RotationZ    },
+	};
+
+	for (UMovieSceneSubSection* SubSection : SectionsToKey)
+	{
+		FMovieSceneChannelProxy& SectionChannelProxy = SubSection->GetChannelProxy();
+		bool bModified = false;
+
+		for (const FOriginChannelInfo& Info : OriginChannels)
+		{
+			if (!EnumHasAnyFlags(Channel, Info.MaskBit))
+			{
+				continue;
+			}
+
+			FMovieSceneDoubleChannel* DoubleChannel = SectionChannelProxy.GetChannelByName<FMovieSceneDoubleChannel>(Info.Name).Get();
+			if (!DoubleChannel)
+			{
+				continue;
+			}
+
+			TArray<FFrameNumber> KeyTimes;
+			TArray<FKeyHandle> KeyHandles;
+			DoubleChannel->GetData().GetKeys(FrameRange, &KeyTimes, &KeyHandles);
+			if (KeyHandles.Num() > 0)
+			{
+				if (!bModified)
+				{
+					SubSection->Modify();
+					bModified = true;
+				}
+				DoubleChannel->DeleteKeys(MakeArrayView(KeyHandles));
+			}
+		}
+	}
+}
+
 void FSubTrackEditor::InsertSection(UMovieSceneTrack* Track)
 {
 	FFrameTime NewSectionStartTime = GetSequencer()->GetLocalTime().Time;
@@ -959,6 +1042,12 @@ void FSubTrackEditor::InsertSection(UMovieSceneTrack* Track)
 	}
 
 	UMovieSceneSubTrack* SubTrack = FindOrCreateSubTrack(MovieScene, Track);
+
+	TSubclassOf<UMovieSceneSequence> OwningSequenceClass = nullptr;
+	if (UMovieSceneSequence* OwningSequence = SubTrack->GetTypedOuter<UMovieSceneSequence>())
+	{
+		OwningSequenceClass = OwningSequence->GetClass();
+	}
 
 	FString NewSequenceName = MovieSceneToolHelpers::GenerateNewSubsequenceName(SubTrack->GetAllSections(), GetDefaultSubsequenceName(), NewSectionStartTime.FrameNumber);
 	FString NewSequencePath = MovieSceneToolHelpers::GenerateNewSubsequencePath(GetSequencer()->GetFocusedMovieSceneSequence()->GetMovieScene(), GetDefaultSubsequenceDirectory(), NewSequenceName);
@@ -1564,11 +1653,18 @@ UMovieSceneSubTrack* FSubTrackEditor::FindOrCreateSubTrack(UMovieScene* MovieSce
 	return SubTrack;
 }
 
-TSharedRef<SWidget> FSubTrackEditor::HandleAddSubSequenceComboButtonGetMenuContent(UE::Sequencer::TWeakViewModelPtr<UE::Sequencer::ITrackExtension> WeakTrackModel)
+TSharedRef<SWidget> FSubTrackEditor::HandleAddSubSequenceComboButtonGetMenuContent(UE::Sequencer::TWeakViewModelPtr<UE::Sequencer::FViewModel> WeakViewModel)
 {
 	using namespace UE::Sequencer;
 
-	TViewModelPtr<ITrackExtension> TrackModel = WeakTrackModel.Pin();
+	TViewModelPtr<FViewModel> ViewModel = WeakViewModel.Pin();
+	if (!ViewModel)
+	{
+		return SNullWidget::NullWidget;
+	}
+
+	TViewModelPtr<ITrackExtension> TrackModel = ViewModel->FindAncestorOfType<ITrackExtension>(true);
+
 	if (!TrackModel)
 	{
 		return SNullWidget::NullWidget;
@@ -1580,7 +1676,7 @@ TSharedRef<SWidget> FSubTrackEditor::HandleAddSubSequenceComboButtonGetMenuConte
 
 	MenuBuilder.BeginSection(NAME_None, LOCTEXT("TimeWarpCategory", "Time Warp"));
 	{
-		FSequencerUtilities::MakeTimeWarpMenuEntry(MenuBuilder, WeakTrackModel);
+		FSequencerUtilities::MakeTimeWarpMenuEntry(MenuBuilder, WeakViewModel);
 	}
 
 	MenuBuilder.BeginSection(TEXT("ChooseSequence"), LOCTEXT("InsertSequence", "Insert Sequence"));
@@ -1648,6 +1744,12 @@ void FSubTrackEditor::HandleAddSubSequenceComboButtonMenuEntryEnterPressed(const
 	{
 		HandleAddSubSequenceComboButtonMenuEntryExecute(AssetData[0].GetAsset(), InTrack);
 	}
+}
+
+void FSubTrackEditor::AddSequenceToTrack(UMovieSceneSequence* InMovieSceneSequence, UMovieSceneTrack* InTrack)
+{
+	int32 RowIndex = INDEX_NONE;
+	AnimatablePropertyChanged(FOnKeyProperty::CreateRaw(this, &FSubTrackEditor::AddKeyInternal, InMovieSceneSequence, InTrack, RowIndex));
 }
 
 FKeyPropertyResult FSubTrackEditor::AddKeyInternal(FFrameNumber KeyTime, UMovieSceneSequence* InMovieSceneSequence, UMovieSceneTrack* InTrack, int32 RowIndex)

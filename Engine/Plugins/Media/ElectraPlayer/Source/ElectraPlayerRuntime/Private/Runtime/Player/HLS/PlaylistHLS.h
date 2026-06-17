@@ -14,6 +14,7 @@
 #include "Player/StreamSegmentReaderCommon.h"
 #include "Player/DRM/DRMManager.h"
 #include "PlayerFacility.h"
+#include "MediaStreamMetadata.h"
 #include "ErrorDetail.h"
 
 namespace Electra
@@ -58,8 +59,7 @@ struct FMultiVariantPlaylistHLS
 	class FPlaybackAssetRepresentation : public IPlaybackAssetRepresentation
 	{
 	public:
-		virtual ~FPlaybackAssetRepresentation()
-		{ }
+		virtual ~FPlaybackAssetRepresentation() = default;
 		FString GetUniqueIdentifier() const override
 		{ return ID; }
 		const FStreamCodecInformation& GetCodecInformation() const override
@@ -79,8 +79,7 @@ struct FMultiVariantPlaylistHLS
 	class FPlaybackAssetAdaptationSet : public IPlaybackAssetAdaptationSet
 	{
 	public:
-		virtual ~FPlaybackAssetAdaptationSet()
-		{ }
+		virtual ~FPlaybackAssetAdaptationSet() = default;
 		FString GetUniqueIdentifier() const override
 		{ return ID; }
 		FString GetListOfCodecs() const override
@@ -530,6 +529,10 @@ public:
 	void GetAllMediaPlaylistLoadRequests(TArray<TSharedPtr<FLoadRequestHLSPlaylist, ESPMode::ThreadSafe>>& OutPlaylistLoadRequests, EStreamType InForType);
 	void CheckForPathwaySwitch();
 
+	EMediaFormatType GetMediaFormatType() const override;
+	bool ReloadsPlaylistPeriodically() const override;
+	bool SupportsMultipleTracksPerKind() const override;
+	bool OrderOfTracksCanChangeDynamically() const override;
 	EType GetPresentationType() const override;
 	EReplayEventType GetReplayType() const override;
 	TSharedPtrTS<const FLowLatencyDescriptor> GetLowLatencyDescriptor() const override;
@@ -549,7 +552,7 @@ public:
 	TRangeSet<double> GetPossiblePlaybackRates(EPlayRateType InForType) const override;
 	TSharedPtrTS<IProducerReferenceTimeInfo> GetProducerReferenceTimeInfo(int64 InID) const override;
 	void GetTrackMetadata(TArray<FTrackMetadata>& OutMetadata, EStreamType InStreamType) const override;
-	void UpdateRunningMetaData(TSharedPtrTS<UtilsMP4::FMetadataParser> InUpdatedMetaData) override;
+	void UpdateRunningMetaData(TSharedPtrTS<FMetadataParser> InUpdatedMetaData) override;
 	void UpdateDynamicRefetchCounter() override;
 	void PrepareForLooping(int32 InNumLoopsToAdd) override;
 	void TriggerClockSync(EClockSyncType InClockSyncType) override;
@@ -718,6 +721,14 @@ private:
 			FTimeValue SuggestedPresentationDelay;
 			bool bIsReplay = false;
 			bool bIsStaticEvent = false;
+			void Reset()
+			{
+				BaseStartTime.SetToInvalid();
+				OriginalBaseTimeOffset.SetToInvalid();
+				SuggestedPresentationDelay.SetToInvalid();
+				bIsReplay = false;
+				bIsStaticEvent = false;
+			}
 		};
 		FReplayEvent ReplayEvent;
 	};

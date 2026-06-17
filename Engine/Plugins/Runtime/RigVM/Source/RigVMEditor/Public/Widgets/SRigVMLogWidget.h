@@ -40,8 +40,8 @@ public:
 	void UnbindLog(const FName& InLogName);
 	void BindLog(TSharedPtr<IMessageLogListing> InListing);
 	void UnbindLog(TSharedPtr<IMessageLogListing> InListing);
-	void BindLog(const FRigVMAssetInterfacePtr InRigVMBlueprint);
-	void UnbindLog(const FRigVMAssetInterfacePtr InRigVMBlueprint);
+	void BindLog(const FRigVMEditorAssetInterfacePtr InRigVMBlueprint);
+	void UnbindLog(const FRigVMEditorAssetInterfacePtr InRigVMBlueprint);
 
 	TSharedRef<FMessageLogListingModel> GetListing() const
 	{

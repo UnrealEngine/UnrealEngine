@@ -458,7 +458,7 @@ void UDMMaterialStage::GenerateExpressions(const TSharedRef<FDMMaterialBuildStat
 
 	if (!IsValid(Source))
 	{
-		UE_LOG(LogDynamicMaterialEditor, Warning, TEXT("Stage with no source attempted to generate material expressions."));
+		UE_LOGF(LogDynamicMaterialEditor, Warning, "Stage with no source attempted to generate material expressions.");
 		return;
 	}
 
@@ -1308,7 +1308,7 @@ void UDMMaterialStage::GeneratePreviewMaterial(UMaterial* InPreviewMaterial)
 		return;
 	}
 
-	UE_LOG(LogDynamicMaterialEditor, Display, TEXT("Building Material Designer Stage Preview (%s)..."), *GetName());
+	UE_LOGF(LogDynamicMaterialEditor, Display, "Building Material Designer Stage Preview (%ls)...", *GetName());
 
 	UDMMaterialLayerObject* Layer = GetLayer();
 	check(Layer);

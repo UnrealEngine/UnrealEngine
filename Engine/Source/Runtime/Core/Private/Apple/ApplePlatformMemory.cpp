@@ -5,6 +5,15 @@
 =============================================================================*/
 
 #include "Apple/ApplePlatformMemory.h"
+
+#include "Apple/AppleMemoryObject.h"
+
+#if PLATFORM_MAC
+#include "Mac/MacSystemIncludes.h"
+#elif PLATFORM_IOS
+#include "IOS/IOSSystemIncludes.h"
+#endif
+
 #include "HAL/PlatformMemory.h"
 #include "HAL/PlatformMath.h"
 #include "HAL/UnrealMemory.h"
@@ -18,6 +27,7 @@
 #include "HAL/MallocBinned.h"
 #include "HAL/MallocBinned2.h"
 #include "HAL/MallocBinned3.h"
+#include "HAL/MallocMimalloc.h"
 #include "CoreGlobals.h"
 
 #include <stdlib.h>
@@ -65,119 +75,6 @@ static void* MmapWithTag(void* __nullable Addr, const size_t Len, const int Prot
 	// Replace Tag with -1 to disable
 	return mmap(Addr, Len, Prot, Flags, (int32)Tag, Offset);
 }
-
-/** 
- * Zombie object implementation so that we can implement NSZombie behaviour for our custom allocated objects.
- * Will leak memory - just like Cocoa's NSZombie - but allows for debugging of invalid usage of the pooled types.
- */
-@interface FApplePlatformObjectZombie : NSObject 
-{
-	@public
-	Class OriginalClass;
-}
-@end
-
-@implementation FApplePlatformObjectZombie
--(id)init
-{
-	self = (FApplePlatformObjectZombie*)[super init];
-	if (self)
-	{
-		OriginalClass = nil;
-	}
-	return self;
-}
-
--(void)dealloc
-{
-	// Denied!
-	return;
-	
-	[super dealloc];
-}
-
-- (nullable NSMethodSignature *)methodSignatureForSelector:(SEL)sel
-{
-	NSLog(@"Selector %@ sent to deallocated instance %p of class %@", NSStringFromSelector(sel), self, OriginalClass);
-	abort();
-}
-@end
-
-@implementation FApplePlatformObject
-
-+ (nullable OSQueueHead*)classAllocator
-{
-	return nullptr;
-}
-
-+ (id)allocClass: (Class)NewClass
-{
-	static bool NSZombieEnabled = (getenv("NSZombieEnabled") != nullptr);
-	
-	// Allocate the correct size & zero it
-	// All allocations must be 16 byte aligned
-	SIZE_T Size = Align(FPlatformMath::Max(class_getInstanceSize(NewClass), class_getInstanceSize([FApplePlatformObjectZombie class])), 16);
-	void* Mem = nullptr;
-	
-	OSQueueHead* Alloc = [NewClass classAllocator];
-	if (Alloc && !NSZombieEnabled)
-	{
-		Mem = OSAtomicDequeue(Alloc, 0);
-		if (!Mem)
-		{
-			static uint8 BlocksPerChunk = 32;
-			char* Chunk = (char*)FMemory::Malloc(Size * BlocksPerChunk);
-			Mem = Chunk;
-			Chunk += Size;
-			for (uint8 i = 0; i < (BlocksPerChunk - 1); i++, Chunk += Size)
-			{
-				OSAtomicEnqueue(Alloc, Chunk, 0);
-			}
-		}
-	}
-	else
-	{
-		Mem = FMemory::Malloc(Size);
-	}
-	FMemory::Memzero(Mem, Size);
-	
-	// Construction assumes & requires zero-initialised memory
-	FApplePlatformObject* Obj = (FApplePlatformObject*)objc_constructInstance(NewClass, Mem);
-	object_setClass(Obj, NewClass);
-	Obj->AllocatorPtr = !NSZombieEnabled ? Alloc : nullptr;
-	return Obj;
-}
-
-- (void)dealloc
-{
-	static bool NSZombieEnabled = (getenv("NSZombieEnabled") != nullptr);
-	
-	// First call the destructor and then release the memory - like C++ placement new/delete
-	objc_destructInstance(self);
-	if (AllocatorPtr)
-	{
-		check(!NSZombieEnabled);
-		OSAtomicEnqueue(AllocatorPtr, self, 0);
-	}
-	else if (NSZombieEnabled)
-	{
-		Class CurrentClass = self.class;
-		object_setClass(self, [FApplePlatformObjectZombie class]);
-		FApplePlatformObjectZombie* ZombieSelf = (FApplePlatformObjectZombie*)self;
-		ZombieSelf->OriginalClass = CurrentClass;
-	}
-	else
-	{
-		FMemory::Free(self);
-	}
-	return;
-	
-	// Deliberately unreachable code to silence clang's error about not calling super - which in all other
-	// cases will be correct.
-	[super dealloc];
-}
-
-@end
 
 static void* FApplePlatformAllocatorAllocate(CFIndex AllocSize, CFOptionFlags Hint, void* Info)
 {
@@ -306,57 +203,119 @@ void FApplePlatformMemory::Init()
     
 	LLM(AppleLLM::Initialise());
 
+#if PLATFORM_MAC
+	// Following Windows' lead on disabling program size. The default implementation
+	// of program size (in FLLMGlobals::InitializeProgramSize) right now is 
+	// FPlatformMemoryStats::TotalPhysical - FPlatformMemoryStats::AvailablePhysical.
+	// Unless we are running in an environment primarily designed around one process,
+	// this is incorrect as both of these numbers are system-level stats and could include
+	// memory taken up by other processes.
+	LLM(FLowLevelMemTracker::Get().SetProgramSize(0));
+#endif
+	
 	const FPlatformMemoryConstants& MemoryConstants = FPlatformMemory::GetConstants();
-	UE_LOG(LogInit, Log, TEXT("Memory total: Physical=%.1fGB (%dGB approx) Pagefile=%.1fGB Virtual=%.1fGB"),
-		   float(MemoryConstants.TotalPhysical/1024.0/1024.0/1024.0),
-		   MemoryConstants.TotalPhysicalGB,
-		   float((MemoryConstants.TotalVirtual-MemoryConstants.TotalPhysical)/1024.0/1024.0/1024.0),
-		   float(MemoryConstants.TotalVirtual/1024.0/1024.0/1024.0) );
+	UE_LOGF(LogInit, Log, "Memory total: Physical=%.1fGB (%dGB approx) Pagefile=%.1fGB Virtual=%.1fGB",
+	   float(static_cast<double>(MemoryConstants.TotalPhysical)/1024.0/1024.0/1024.0),
+	   MemoryConstants.TotalPhysicalGB,
+	   float(static_cast<double>(MemoryConstants.TotalVirtual-MemoryConstants.TotalPhysical)/1024.0/1024.0/1024.0),
+	   float(static_cast<double>(MemoryConstants.TotalVirtual)/1024.0/1024.0/1024.0) );
 	
 }
 
-void FApplePlatformMemory::SetAllocatorToUse()
+#ifndef UE_APPLE_USE_MIMALLOC_MIN_FREE_RAM_MB
+#	define UE_APPLE_USE_MIMALLOC_MIN_FREE_RAM_MB 0
+#endif
+
+void SelectAllocatorToUse(const FPlatformMemoryStats& MemStats)
 {
     // force Ansi allocator in particular cases
     if(getenv("UE4_FORCE_MALLOC_ANSI") != nullptr)
     {
 		NSLog(@"UE4_FORCE_MALLOC_ANSI is set, using Ansi allocator.\n");
-        AllocatorToUse = EMemoryAllocatorToUse::Ansi;
+        FPlatformMemory::AllocatorToUse = FPlatformMemory::EMemoryAllocatorToUse::Ansi;
         return;
     }
     if (FORCE_ANSI_ALLOCATOR)
     {
 		NSLog(@"FORCE_ANSI_ALLOCATOR defined, using Ansi allocator.\n");
-        AllocatorToUse = EMemoryAllocatorToUse::Ansi;
+		FPlatformMemory::AllocatorToUse = FPlatformMemory::EMemoryAllocatorToUse::Ansi;
         return;
     }
-
+	if (!ENABLE_PGO_PROFILE && UE_APPLE_USE_MIMALLOC_MIN_FREE_RAM_MB && ((MemStats.AvailablePhysical / 1024 / 1024) >= UE_APPLE_USE_MIMALLOC_MIN_FREE_RAM_MB))
+	{
+		NSLog(@"Using mimalloc allocator.\n");
+		FPlatformMemory::AllocatorToUse = FPlatformMemory::EMemoryAllocatorToUse::Mimalloc;
+		return;
+	}
 	if (USE_MALLOC_BINNED3)
 	{
-		if (!CanOverallocateVirtualMemory())
+		if (!FApplePlatformMemory::CanOverallocateVirtualMemory())
 		{
 			NSLog(@"MallocBinned3 requested but com.apple.developer.kernel.extended-virtual-addressing entitlement not found. Check your entitlements. Falling back to Ansi.\n");
-			AllocatorToUse = EMemoryAllocatorToUse::Ansi;
+			FPlatformMemory::AllocatorToUse = FPlatformMemory::EMemoryAllocatorToUse::Ansi;
 			return;
 		}
 
 		NSLog(@"Using MallocBinned3 allocator.\n");
-		AllocatorToUse = EMemoryAllocatorToUse::Binned3;
+		FPlatformMemory::AllocatorToUse = FPlatformMemory::EMemoryAllocatorToUse::Binned3;
 		return;
 	}
     else if (USE_MALLOC_BINNED2)
     {
 		NSLog(@"Using MallocBinned2 allocator.\n");
-        AllocatorToUse = EMemoryAllocatorToUse::Binned2;
+		FPlatformMemory::AllocatorToUse = FPlatformMemory::EMemoryAllocatorToUse::Binned2;
         return;
     }
     else
     {
 		NSLog(@"Defaulting to Ansi allocator.\n");
-        AllocatorToUse = EMemoryAllocatorToUse::Ansi;
+		FPlatformMemory::AllocatorToUse = FPlatformMemory::EMemoryAllocatorToUse::Ansi;
         return;
     }
 }
+
+#if !defined(UE_APPLE_DISABLE_MALLOC_ROUTER)
+#	define UE_APPLE_DISABLE_MALLOC_ROUTER 0
+#endif
+
+// We need to create this decorator to route any calls to delete if that pointer was allocated from the crt allocator as some system libs mix allocator calls
+template <class T>
+struct FAppleMallocRouter final : public T
+{
+#if !UE_APPLE_DISABLE_MALLOC_ROUTER
+	virtual void* Realloc(void* Ptr, SIZE_T NewSize, uint32 Alignment) override
+	{
+		if (Ptr && FPlatformMemory::PtrIsOSMalloc(Ptr))
+		{
+			return ::realloc(Ptr, NewSize);
+		}
+
+		return T::Realloc(Ptr, NewSize, Alignment);
+	}
+
+	virtual void* TryRealloc(void* Ptr, SIZE_T NewSize, uint32 Alignment) override
+	{
+		if (Ptr && FPlatformMemory::PtrIsOSMalloc(Ptr))
+		{
+			return ::realloc(Ptr, NewSize);
+		}
+
+		return T::TryRealloc(Ptr, NewSize, Alignment);
+	}
+
+	virtual void Free(void* Ptr) override
+	{
+		if (Ptr && FPlatformMemory::PtrIsOSMalloc(Ptr))
+		{
+			::free(Ptr);
+		}
+		else
+		{
+			T::Free(Ptr);
+		}
+	}
+#endif
+};
 
 FMalloc* FApplePlatformMemory::BaseAllocator()
 {
@@ -366,13 +325,13 @@ FMalloc* FApplePlatformMemory::BaseAllocator()
 		return Instance;
 	}
 
-	FPlatformMemoryStats MemStats = FApplePlatformMemory::GetStats();
+	const FPlatformMemoryStats MemStats = FApplePlatformMemory::GetStats();
 #if ENABLE_LOW_LEVEL_MEM_TRACKER
 	FLowLevelMemTracker::Get().SetProgramSize(MemStats.UsedPhysical);
 #endif
 	FPlatformMemory::ProgramSize = MemStats.UsedPhysical;
 
-    SetAllocatorToUse();
+	SelectAllocatorToUse(MemStats);
     
     switch (AllocatorToUse)
     {
@@ -382,15 +341,21 @@ FMalloc* FApplePlatformMemory::BaseAllocator()
             break;
         }
 
+		case EMemoryAllocatorToUse::Mimalloc:
+		{
+			Instance = new FAppleMallocRouter<FMallocMimalloc>();
+			break;
+		}
+
 		case EMemoryAllocatorToUse::Binned3:
 		{
-			Instance = new FMallocBinned3();
+			Instance = new FAppleMallocRouter<FMallocBinned3>();
 			break;
 		}
 
         case EMemoryAllocatorToUse::Binned2:
         {
-            Instance = new FMallocBinned2();
+            Instance = new FAppleMallocRouter<FMallocBinned2>();
             break;
         }
 
@@ -398,9 +363,9 @@ FMalloc* FApplePlatformMemory::BaseAllocator()
         case EMemoryAllocatorToUse::Binned:
         {
             // get free memory
-            vm_statistics Stats;
+			vm_statistics64 Stats{};
             mach_msg_type_number_t StatsSize = sizeof(Stats);
-            host_statistics(mach_host_self(), HOST_VM_INFO, (host_info_t)&Stats, &StatsSize);
+            host_statistics64(mach_host_self(), HOST_VM_INFO64, (host_info_t)&Stats, &StatsSize);
             // 1 << FMath::CeilLogTwo(MemoryConstants.TotalPhysical) should really be FMath::RoundUpToPowerOfTwo,
             // but that overflows to 0 when MemoryConstants.TotalPhysical is close to 4GB, since CeilLogTwo returns 32
             // this then causes the MemoryLimit to be 0 and crashing the app
@@ -418,13 +383,19 @@ FPlatformMemoryStats FApplePlatformMemory::GetStats()
 	const FPlatformMemoryConstants& MemoryConstants = FPlatformMemory::GetConstants();
 	static FPlatformMemoryStats MemoryStats;
 	
-	// Gather platform memory stats.
-	vm_statistics Stats;
-	mach_msg_type_number_t StatsSize = sizeof(Stats);
+	// Gather platform memory stats for the host and the specific process.
+	vm_statistics64 Stats{};
+	task_vm_info ProcessStats{};
+	mach_msg_type_number_t StatsSize = HOST_VM_INFO64_COUNT;
+	mach_msg_type_number_t ProcessStatsSize = TASK_VM_INFO_COUNT;
 	FMemory::Memset(&Stats, 0, StatsSize);
-	if (host_statistics(mach_host_self(), HOST_VM_INFO, (host_info_t)&Stats, &StatsSize))
+	if (host_statistics64(mach_host_self(), HOST_VM_INFO64, (host_info_t)&Stats, &StatsSize))
 	{
-		UE_LOG(LogTemp, Warning, TEXT("Failed to fetch vm statistics"));
+		UE_LOGF(LogTemp, Warning, "Failed to fetch vm statistics");
+	}
+	if (task_info(mach_task_self(), TASK_VM_INFO, (task_info_t)&ProcessStats, &ProcessStatsSize))
+	{
+		UE_LOGF(LogTemp, Warning, "Failed to fetch task-level vm statistics");
 	}
 
 	uint64_t FreeMem = 0;
@@ -456,10 +427,7 @@ FPlatformMemoryStats FApplePlatformMemory::GetStats()
 		MemoryStats.PeakUsedPhysical = MemoryStats.UsedPhysical;
 	}
 
-	uint64 VMemUsed = (Stats.active_count +
-					   Stats.wire_count) *
-					  MemoryConstants.PageSize;
-	MemoryStats.UsedVirtual = VMemUsed;
+	MemoryStats.UsedVirtual = ProcessStats.virtual_size;
 	if(MemoryStats.UsedVirtual > MemoryStats.PeakUsedVirtual)
 	{
 		MemoryStats.PeakUsedVirtual = MemoryStats.UsedVirtual;
@@ -499,17 +467,17 @@ const FPlatformMemoryConstants& FApplePlatformMemory::GetConstants()
 
 		// Calculate total and available Virtual Memory
 		mach_port_t HostPort = mach_host_self();
-		mach_msg_type_number_t HostSize = sizeof(vm_statistics_data_t) / sizeof(integer_t);
+		mach_msg_type_number_t HostSize = sizeof(vm_statistics64_data_t) / sizeof(integer_t);
 
 		// verify that actual device pagesize matches defined size in vm_page_size.h
 		vm_size_t PageSize = 0;
 		host_page_size(HostPort, &PageSize);
 		ensure(vm_page_size == PageSize);
 
-		vm_statistics_data_t vm_stat;
-		if (host_statistics(HostPort, HOST_VM_INFO, (host_info_t)&vm_stat, &HostSize) != KERN_SUCCESS)
+		vm_statistics64_data_t vm_stat;
+		if (host_statistics64(HostPort, HOST_VM_INFO64, (host_info_t)&vm_stat, &HostSize) != KERN_SUCCESS)
 		{
-			UE_LOG(LogTemp, Warning, TEXT("Failed to fetch vm statistics"));
+			UE_LOGF(LogTemp, Warning, "Failed to fetch vm statistics");
 			return MemoryConstants;
 		}
 
@@ -559,10 +527,9 @@ bool FApplePlatformMemory::PageProtect(void* const Ptr, const SIZE_T Size, const
 #ifndef MALLOC_LEAKDETECTION
 	#define MALLOC_LEAKDETECTION 0
 #endif
-#define UE4_PLATFORM_REDUCE_NUMBER_OF_MAPS 0
 
 // check bookkeeping info against the passed in parameters in Debug and Development (the latter only in games and servers. also, only if leak detection is disabled, otherwise things are very slow)
-#define UE4_PLATFORM_SANITY_CHECK_OS_ALLOCATIONS			(UE_BUILD_DEBUG || (UE_BUILD_DEVELOPMENT && (UE_GAME || UE_SERVER) && !MALLOC_LEAKDETECTION))
+#define UE_PLATFORM_SANITY_CHECK_OS_ALLOCATIONS			(UE_BUILD_DEBUG || (UE_BUILD_DEVELOPMENT && (UE_GAME || UE_SERVER) && !MALLOC_LEAKDETECTION))
 
 /** This structure is stored in the page after each OS allocation and checks that its properties are valid on Free. Should be less than the page size (4096 on all platforms we support) */
 struct FOSAllocationDescriptor
@@ -597,7 +564,11 @@ void* _Nullable FApplePlatformMemory::BinnedAllocFromOS(SIZE_T Size)
 	// Binned expects OS allocations to be BinnedPageSize-aligned, and that page is at least 64KB. mmap() alone cannot do this, so carve out the needed chunks.
 	const SIZE_T ExpectedAlignment = FPlatformMemory::GetConstants().BinnedPageSize;
 	// Descriptor is only used if we're sanity checking. However, #ifdef'ing its use would make the code more fragile. Size needs to be at least one page.
-	const SIZE_T DescriptorSize = (UE4_PLATFORM_SANITY_CHECK_OS_ALLOCATIONS != 0) ? OSPageSize : 0;
+#if UE_PLATFORM_SANITY_CHECK_OS_ALLOCATIONS
+	const SIZE_T DescriptorSize = OSPageSize;
+#else
+	const SIZE_T DescriptorSize = 0;
+#endif
 
 	SIZE_T ActualSizeMapped = SizeInWholePages + ExpectedAlignment;
 
@@ -611,7 +582,6 @@ void* _Nullable FApplePlatformMemory::BinnedAllocFromOS(SIZE_T Size)
 	{
 		FPlatformMemory::OnOutOfMemory(ActualSizeMapped, ExpectedAlignment);
 		// unreachable
-		return nullptr;
 	}
 
 	SIZE_T Offset = (reinterpret_cast<SIZE_T>(Pointer) % ExpectedAlignment);
@@ -623,20 +593,15 @@ void* _Nullable FApplePlatformMemory::BinnedAllocFromOS(SIZE_T Size)
 		SIZE_T SizeToNextAlignedPointer = ExpectedAlignment - Offset;
 		void* AlignedPointer = reinterpret_cast<void*>(reinterpret_cast<SIZE_T>(Pointer) + SizeToNextAlignedPointer);
 
-		// do not unmap if we're trying to reduce the number of distinct maps, since holes prevent the Linux kernel from coalescing two adjoining mmap()s into a single VMA
-		if (!UE4_PLATFORM_REDUCE_NUMBER_OF_MAPS)
+		// unmap the part before
+		if (munmap(Pointer, SizeToNextAlignedPointer) != 0)
 		{
-			// unmap the part before
-			if (munmap(Pointer, SizeToNextAlignedPointer) != 0)
-			{
-				FPlatformMemory::OnOutOfMemory(SizeToNextAlignedPointer, ExpectedAlignment);
-				// unreachable
-				return nullptr;
-			}
-
-			// account for reduced mmaped size
-			ActualSizeMapped -= SizeToNextAlignedPointer;
+			FPlatformMemory::OnOutOfMemory(SizeToNextAlignedPointer, ExpectedAlignment);
+			// unreachable
 		}
+
+		// account for reduced mmaped size
+		ActualSizeMapped -= SizeToNextAlignedPointer;
 
 		// now, make it appear as if we initially got the allocation right
 		Pointer = AlignedPointer;
@@ -646,21 +611,16 @@ void* _Nullable FApplePlatformMemory::BinnedAllocFromOS(SIZE_T Size)
 	// or we already got rid of the extra memory that was allocated in the front.
 	checkf((reinterpret_cast<SIZE_T>(Pointer) % ExpectedAlignment) == 0, TEXT("BinnedAllocFromOS(): Internal error: did not align the pointer as expected."));
 
-	// do not unmap if we're trying to reduce the number of distinct maps, since holes prevent the kernel from coalescing two adjoining mmap()s into a single VMA
-	if (!UE4_PLATFORM_REDUCE_NUMBER_OF_MAPS)
-	{
-		// Now unmap the tail only, if any, but leave just enough space for the descriptor
-		void* TailPtr = reinterpret_cast<void*>(reinterpret_cast<SIZE_T>(Pointer) + SizeInWholePages + DescriptorSize);
-		SSIZE_T TailSize = ActualSizeMapped - SizeInWholePages - DescriptorSize;
+	// Now unmap the tail only, if any, but leave just enough space for the descriptor
+	void* TailPtr = reinterpret_cast<void*>(reinterpret_cast<SIZE_T>(Pointer) + SizeInWholePages + DescriptorSize);
+	SSIZE_T TailSize = ActualSizeMapped - SizeInWholePages - DescriptorSize;
 
-		if (LIKELY(TailSize > 0))
+	if (LIKELY(TailSize > 0))
+	{
+		if (munmap(TailPtr, TailSize) != 0)
 		{
-			if (munmap(TailPtr, TailSize) != 0)
-			{
-				FPlatformMemory::OnOutOfMemory(TailSize, ExpectedAlignment);
-				// unreachable
-				return nullptr;
-			}
+			FPlatformMemory::OnOutOfMemory(TailSize, ExpectedAlignment);
+			// unreachable
 		}
 	}
 
@@ -669,16 +629,8 @@ void* _Nullable FApplePlatformMemory::BinnedAllocFromOS(SIZE_T Size)
 	{
 		FOSAllocationDescriptor* AllocDescriptor = reinterpret_cast<FOSAllocationDescriptor*>(reinterpret_cast<SIZE_T>(Pointer) + Size);
 		AllocDescriptor->Magic = FOSAllocationDescriptor::MagicType::Marker;
-		if (!UE4_PLATFORM_REDUCE_NUMBER_OF_MAPS)
-		{
-			AllocDescriptor->PointerToUnmap = Pointer;
-			AllocDescriptor->SizeToUnmap = SizeInWholePages + DescriptorSize;
-		}
-		else
-		{
-			AllocDescriptor->PointerToUnmap = PointerWeGotFromMMap;
-			AllocDescriptor->SizeToUnmap = ActualSizeMapped;
-		}
+		AllocDescriptor->PointerToUnmap = Pointer;
+		AllocDescriptor->SizeToUnmap = SizeInWholePages + DescriptorSize;
 		AllocDescriptor->OriginalSizeAsPassed = Size;
 	}
 
@@ -688,7 +640,7 @@ void* _Nullable FApplePlatformMemory::BinnedAllocFromOS(SIZE_T Size)
 	void* Ptr = MmapWithTag(nullptr, Size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, MmapTag::BinnedAllocFromOS, 0);
 	if (Ptr == (void*)-1)
 	{
-		UE_LOG(LogTemp, Warning, TEXT("mmap failure allocating %d, error code: %d"), Size, errno);
+		UE_LOGF(LogTemp, Warning, "mmap failure allocating %zu, error code: %d", Size, errno);
 		Ptr = nullptr;
 	}
 	LLM_IF_ENABLED(FLowLevelMemTracker::Get().OnLowLevelAlloc(ELLMTracker::Platform, Ptr, Size));
@@ -705,14 +657,14 @@ void FApplePlatformMemory::BinnedFreeToOS(void* Ptr, SIZE_T Size)
 	static SIZE_T OSPageSize = FPlatformMemory::GetConstants().PageSize;
 	SIZE_T SizeInWholePages = (Size % OSPageSize) ? (Size + OSPageSize - (Size % OSPageSize)) : Size;
 
-	if (UE4_PLATFORM_SANITY_CHECK_OS_ALLOCATIONS)
+	#if (UE_PLATFORM_SANITY_CHECK_OS_ALLOCATIONS)
 	{
 		const SIZE_T DescriptorSize = OSPageSize;
 
 		FOSAllocationDescriptor* AllocDescriptor = reinterpret_cast<FOSAllocationDescriptor*>(reinterpret_cast<SIZE_T>(Ptr) + Size);
 		if (UNLIKELY(AllocDescriptor->Magic != FOSAllocationDescriptor::MagicType::Marker))
 		{
-			UE_LOG(LogHAL, Fatal, TEXT("BinnedFreeToOS() has been passed an address %p (size %llu) not allocated through it."), Ptr, (uint64)Size);
+			UE_LOGF(LogHAL, Fatal, "BinnedFreeToOS() has been passed an address %p (size %llu) not allocated through it.", Ptr, (uint64)Size);
 			// unreachable
 			return;
 		}
@@ -720,23 +672,19 @@ void FApplePlatformMemory::BinnedFreeToOS(void* Ptr, SIZE_T Size)
 		void* PointerToUnmap = AllocDescriptor->PointerToUnmap;
 		SIZE_T SizeToUnmap = AllocDescriptor->SizeToUnmap;
 
-		// do checks, from most to least serious
-		if (UE4_PLATFORM_SANITY_CHECK_OS_ALLOCATIONS != 0)
+		// this check only makes sense when we're not reducing number of maps, since the pointer will have to be different.
+		if (UNLIKELY(PointerToUnmap != Ptr || SizeToUnmap != SizeInWholePages + DescriptorSize))
 		{
-			// this check only makes sense when we're not reducing number of maps, since the pointer will have to be different.
-			if (UNLIKELY(PointerToUnmap != Ptr || SizeToUnmap != SizeInWholePages + DescriptorSize))
-			{
-				UE_LOG(LogHAL, Fatal, TEXT("BinnedFreeToOS(): info mismatch: descriptor ptr: %p, size %llu, but our pointer is %p and size %llu."), PointerToUnmap, SizeToUnmap, AllocDescriptor, (uint64)(SizeInWholePages + DescriptorSize));
-				// unreachable
-				return;
-			}
+			UE_LOGF(LogHAL, Fatal, "BinnedFreeToOS(): info mismatch: descriptor ptr: %p, size %llu, but our pointer is %p and size %llu.", PointerToUnmap, SizeToUnmap, AllocDescriptor, (uint64)(SizeInWholePages + DescriptorSize));
+			// unreachable
+			return;
+		}
 
-			if (UNLIKELY(AllocDescriptor->OriginalSizeAsPassed != Size))
-			{
-				UE_LOG(LogHAL, Fatal, TEXT("BinnedFreeToOS(): info mismatch: descriptor original size %llu, our size is %llu for pointer %p"), AllocDescriptor->OriginalSizeAsPassed, Size, Ptr);
-				// unreachable
-				return;
-			}
+		if (UNLIKELY(AllocDescriptor->OriginalSizeAsPassed != Size))
+		{
+			UE_LOGF(LogHAL, Fatal, "BinnedFreeToOS(): info mismatch: descriptor original size %llu, our size is %llu for pointer %p", AllocDescriptor->OriginalSizeAsPassed, Size, Ptr);
+			// unreachable
+			return;
 		}
 
 		AllocDescriptor = nullptr;	// just so no one touches it
@@ -747,7 +695,7 @@ void FApplePlatformMemory::BinnedFreeToOS(void* Ptr, SIZE_T Size)
 			// unreachable
 		}
 	}
-	else
+	#else
 	{
 		if (UNLIKELY(munmap(Ptr, SizeInWholePages) != 0))
 		{
@@ -755,12 +703,13 @@ void FApplePlatformMemory::BinnedFreeToOS(void* Ptr, SIZE_T Size)
 			// unreachable
 		}
 	}
+	#endif
 #else
 	LLM_IF_ENABLED(FLowLevelMemTracker::Get().OnLowLevelFree(ELLMTracker::Platform, Ptr));
 	if (munmap(Ptr, Size) != 0)
 	{
 		const int ErrNo = errno;
-		UE_LOG(LogHAL, Fatal, TEXT("munmap(addr=%p, len=%llu) failed with errno = %d (%s)"), Ptr, Size,
+		UE_LOGF(LogHAL, Fatal, "munmap(addr=%p, len=%llu) failed with errno = %d (%ls)", Ptr, Size,
 			ErrNo, StringCast< TCHAR >(strerror(ErrNo)).Get());
 	}
 #endif // USE_MALLOC_BINNED2
@@ -801,7 +750,7 @@ FApplePlatformMemory::FPlatformVirtualMemoryBlock FApplePlatformMemory::FPlatfor
 	size_t Alignment = FMath::Max(InAlignment, GetVirtualSizeAlignment());
 	check(Alignment <= GetVirtualSizeAlignment());
 
-	Result.Ptr = MmapWithTag(nullptr, Result.GetActualSize(), PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, MmapTag::AllocateVirtualMemoryBlock, 0);
+	Result.Ptr = MmapWithTag(nullptr, Result.GetActualSize(), PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON | MAP_NORESERVE, MmapTag::AllocateVirtualMemoryBlock, 0);
 	if (!LIKELY(Result.Ptr != MAP_FAILED))
 	{
 		FPlatformMemory::OnOutOfMemory(Result.GetActualSize(), InAlignment);
@@ -864,7 +813,7 @@ void* LLMAlloc(size_t Size)
 	if (Ptr == MAP_FAILED)
 	{
 		const int ErrNo = errno;
-		UE_LOG(LogHAL, Error, TEXT("mmap(Size=%llu) failed with errno = %d (%s)"), Size,
+		UE_LOGF(LogHAL, Error, "mmap(Size=%llu) failed with errno = %d (%ls)", Size,
 			ErrNo, StringCast< TCHAR >(strerror(ErrNo)).Get());
 	}
 	else
@@ -881,7 +830,7 @@ void LLMFree(void* Addr, size_t Size)
     if (Addr != nullptr && munmap(Addr, Size) != 0)
     {
         const int ErrNo = errno;
-        UE_LOG(LogHAL, Fatal, TEXT("munmap(addr=%p, len=%llu) failed with errno = %d (%s)"), Addr, Size,
+        UE_LOGF(LogHAL, Fatal, "munmap(addr=%p, len=%llu) failed with errno = %d (%ls)", Addr, Size,
                ErrNo, StringCast< TCHAR >(strerror(ErrNo)).Get());
     }
 }
@@ -995,8 +944,9 @@ bool FApplePlatformMemory::CanOverallocateVirtualMemory()
 #if PLATFORM_IOS || PLATFORM_TVOS
 	static bool bHasExtendedVirtualAddressingEntitlement = FIOSPlatformMisc::IsEntitlementEnabled("com.apple.developer.kernel.extended-virtual-addressing");
 	return bHasExtendedVirtualAddressingEntitlement;
-#endif
+#else
 	return true;	// 64 bit Mac process can allocate ~18 exabytes of addressable space
+#endif
 }
 
 NS_ASSUME_NONNULL_END

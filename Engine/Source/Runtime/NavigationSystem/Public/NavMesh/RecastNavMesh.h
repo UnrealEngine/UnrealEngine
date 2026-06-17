@@ -2,9 +2,6 @@
 
 #pragma once
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_4
-#include "CoreMinimal.h"
-#endif
 #include "UObject/ObjectMacros.h"
 #include "Templates/SubclassOf.h"
 #include "EngineDefines.h"
@@ -375,6 +372,11 @@ struct FRecastNavMeshTileGenerationDebug
 	UPROPERTY(EditAnywhere, Category = Debug)
 	uint32 bCollisionGeometry : 1;
 
+	/** Display the nav area modifier shapes.
+	 * Note: The visualization is affected by the DrawOffset of the RecastNavmesh owner*/
+	UPROPERTY(EditAnywhere, Category = Debug)
+	uint32 bDynamicAreas : 1;
+
 	UPROPERTY(EditAnywhere, Category = Debug)
 	EHeightFieldRenderMode HeightFieldRenderMode;
 
@@ -468,10 +470,6 @@ struct FNavMeshTileData
 		{
 			if (RawNavData != nullptr)
 			{
-				// Temporary test to help reproduce a crash.
-				static uint8 Temp = 0;
-				Temp = *RawNavData;
-				
 				AllocatedSize = FMemory::GetAllocSize((void*)RawNavData);
 				check(AllocatedSize == 0 || AllocatedSize >= InDataSize);
 			}
@@ -661,6 +659,10 @@ class ARecastNavMesh : public ANavigationData
 	UPROPERTY(EditAnywhere, Category = Display)
 	uint32 bDrawMarkedForbiddenPolys : 1;
 
+	/** Draw detailed navmesh information as 2D text. */
+	UPROPERTY(EditAnywhere, Category = Display)
+	uint32 bDrawOnScreenInformation : 1;
+
 	/** if true, show currently rebuilding tiles differently when visualizing */
 	UPROPERTY(config)
 	uint32 bDistinctlyDrawTilesBeingBuilt:1;
@@ -687,6 +689,17 @@ class ARecastNavMesh : public ANavigationData
 	/** size of single tile, expressed in uu */
 	UPROPERTY(EditAnywhere, Category=Generation, config, meta=(ClampMin = "300.0"))
 	float TileSizeUU;
+
+	/** Expected average number of layers per tile. 
+	 *  This is a factor in the number of tiles the navmesh can hold when not using bFixedTilePoolSize.
+	 *  Log warnings are issued if this is too low. */
+	UPROPERTY(EditAnywhere, Category=Generation, config, meta=(ClampMin = "1.0"))
+	float AverageLayersPerTile;
+
+	/** If true (default), minimize base link pool size using optimized allocation, else use previous larger base link pool.
+	 *  Changing this property requires a navmesh rebuild to fully benefit from the change. */
+	UPROPERTY(EditAnywhere, Category=Generation, config, AdvancedDisplay)
+	uint32 bMinimizeLinkPoolSize:1;
 
 	/**
 	 * Note that we are not using _DEPRECATED on the following deprecated properties
@@ -1005,14 +1018,20 @@ public:
 	NAVIGATIONSYSTEM_API virtual void BeginDestroy() override;
 
 #if WITH_EDITOR
+
+private:
+	bool CanUpdateNavMeshInEditor() const;
+
+public:
 	NAVIGATIONSYSTEM_API virtual void PostEditChangeChainProperty( struct FPropertyChangedChainEvent& PropertyChangedChainEvent) override;
 	NAVIGATIONSYSTEM_API virtual void PostEditChangeProperty( struct FPropertyChangedEvent& PropertyChangedEvent) override;
 	NAVIGATIONSYSTEM_API virtual void PostEditUndo() override;
+	NAVIGATIONSYSTEM_API virtual void PostTransacted(const FTransactionObjectEvent& TransactionEvent) override;
 #endif // WITH_EDITOR
 	//~ End UObject Interface
 
 #if WITH_EDITOR
-	/** RecastNavMesh instances are dynamically spawned and should not be coppied */
+	/** RecastNavMesh instances are dynamically spawned and should not be copied */
 	virtual bool ShouldExport() override { return false; }
 #endif
 
@@ -1028,6 +1047,7 @@ public:
 	NAVIGATIONSYSTEM_API virtual bool GetRandomPointInNavigableRadius(const FVector& Origin, float Radius, FNavLocation& OutResult, FSharedConstNavQueryFilter Filter = NULL, const UObject* Querier = NULL) const override;
 
 	NAVIGATIONSYSTEM_API virtual bool FindMoveAlongSurface(const FNavLocation& StartLocation, const FVector& TargetPosition, FNavLocation& OutLocation, FSharedConstNavQueryFilter Filter = NULL, const UObject* Querier = NULL) const override;
+	NAVIGATIONSYSTEM_API virtual void BatchFindMoveAlongSurface(TArray<FNavigationFindMoveAlongSurfaceWork>& Workload, FSharedConstNavQueryFilter Filter = NULL, const UObject* Querier = NULL) const override;
 	NAVIGATIONSYSTEM_API virtual bool FindOverlappingEdges(const FNavLocation& StartLocation, TConstArrayView<FVector> ConvexPolygon, TArray<FVector>& OutEdges, FSharedConstNavQueryFilter Filter = NULL, const UObject* Querier = NULL) const override;
 	NAVIGATIONSYSTEM_API virtual bool GetPathSegmentBoundaryEdges(const FNavigationPath& Path, const FNavPathPoint& StartPoint, const FNavPathPoint& EndPoint, const TConstArrayView<FVector> SearchArea, TArray<FVector>& OutEdges, const float MaxAreaEnterCost, FSharedConstNavQueryFilter Filter = NULL, const UObject* Querier = NULL) const override;
 	NAVIGATIONSYSTEM_API virtual bool ProjectPoint(const FVector& Point, FNavLocation& OutLocation, const FVector& Extent, FSharedConstNavQueryFilter Filter = NULL, const UObject* Querier = NULL) const override;
@@ -1080,6 +1100,7 @@ protected:
 	NAVIGATIONSYSTEM_API virtual void RestrictBuildingToActiveTiles(bool InRestrictBuildingToActiveTiles) override;
 
 	NAVIGATIONSYSTEM_API virtual void OnRegistered() override;
+	NAVIGATIONSYSTEM_API virtual void OnUnregistered() override;
 
 public:
 	/** Get the CellSize for the given resolution. */
@@ -1145,6 +1166,8 @@ public:
 
 	/** Retrieves number of tiles in this navmesh */
 	NAVIGATIONSYSTEM_API int32 GetNavMeshTilesCount() const;
+	/** Returns the number of tiles that have active data (header and dataSize > 0). Unlike GetNavMeshTilesCount, this counts actual populated tiles rather than pool capacity. */
+	NAVIGATIONSYSTEM_API int32 GetNumActiveTiles() const;
 
 	/** Retrieves all tiles in this navmesh */
 	NAVIGATIONSYSTEM_API void GetAllNavMeshTiles(TArray<FNavTileRef>& OutRefs) const;
@@ -1228,6 +1251,9 @@ public:
 
 #if !UE_BUILD_SHIPPING
 	NAVIGATIONSYSTEM_API virtual uint32 LogMemUsed() const override;
+
+	/** Dumps detailed per-section and per-tile memory statistics to the log. */
+	NAVIGATIONSYSTEM_API void DumpDetailedMemoryStats() const;	
 #endif // !UE_BUILD_SHIPPING
 
 	NAVIGATIONSYSTEM_API void UpdateNavMeshDrawing();
@@ -1506,7 +1532,14 @@ protected:
 
 	NAVIGATIONSYSTEM_API void CheckToDiscardSubLevelNavData(const UNavigationSystemBase& NavSys);
 	
+	bool IsGeneratingLinks() const;
+	void RegisterGeneratedLinksProxy(FNavLinkGenerationJumpConfig& InOutNavLinkJumpConfig);
+	void UnregisterGeneratedLinksProxy(FNavLinkGenerationJumpConfig& InOutNavLinkJumpConfig);
+
+	UE_DEPRECATED(5.8, "Use the override using an FNavLinkGenerationJumpConfig instead.")
 	void RegisterGeneratedLinksProxy();
+
+	UE_DEPRECATED(5.8, "Use the override using an FNavLinkGenerationJumpConfig instead.")
 	void UnregisterGeneratedLinksProxy();
 
 	/* Create and register links proxy. It's expected to be called on load or when the navmesh is rebuilt. */
@@ -1584,6 +1617,7 @@ private:
 	virtual FBox GetBounds() const override { return FBox(); }
 	virtual void BatchRaycast(TArray<FNavigationRaycastWork>& Workload, FSharedConstNavQueryFilter QueryFilter, const UObject* Querier = nullptr) const override {}
 	virtual bool FindMoveAlongSurface(const FNavLocation& StartLocation, const FVector& TargetPosition, FNavLocation& OutLocation, FSharedConstNavQueryFilter Filter = nullptr, const UObject* Querier = nullptr) const override { return false; }
+	virtual void BatchFindMoveAlongSurface(TArray<FNavigationFindMoveAlongSurfaceWork>& Workload, FSharedConstNavQueryFilter Filter = NULL, const UObject* Querier = NULL) const override {}
 	virtual bool FindOverlappingEdges(const FNavLocation& StartLocation, TConstArrayView<FVector> ConvexPolygon, TArray<FVector>& OutEdges, FSharedConstNavQueryFilter Filter = nullptr, const UObject* Querier = nullptr) const override { return false; }
 	virtual bool GetPathSegmentBoundaryEdges(const FNavigationPath& Path, const FNavPathPoint& StartPoint, const FNavPathPoint& EndPoint, const TConstArrayView<FVector> SearchArea, TArray<FVector>& OutEdges, const float MaxAreaEnterCost, FSharedConstNavQueryFilter Filter = nullptr, const UObject* Querier = nullptr) const override { return false; }
 	virtual FNavLocation GetRandomPoint(FSharedConstNavQueryFilter Filter = nullptr, const UObject* Querier = nullptr) const override { return FNavLocation(); }

@@ -16,7 +16,7 @@ class FDataLayerOutlinerIsLoadedInEditorColumn : public ISceneOutlinerColumn
 {
 public:
 	FDataLayerOutlinerIsLoadedInEditorColumn(ISceneOutliner& SceneOutliner) : WeakSceneOutliner(StaticCastSharedRef<ISceneOutliner>(SceneOutliner.AsShared())) {}
-	virtual ~FDataLayerOutlinerIsLoadedInEditorColumn() {}
+	virtual ~FDataLayerOutlinerIsLoadedInEditorColumn() = default;
 	static FName GetID();
 
 	//////////////////////////////////////////////////////////////////////////

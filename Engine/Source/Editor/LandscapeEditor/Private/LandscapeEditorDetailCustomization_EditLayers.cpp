@@ -309,7 +309,6 @@ void FLandscapeEditLayerCustomizationCommon::OnLayerSelectionChanged(int32 InLay
 {
 	if (FEdModeLandscape* LandscapeEdMode = GetEditorMode(); LandscapeEdMode && LandscapeEdMode->GetSelectedEditLayerIndex() != InLayerIndex)
 	{
-		FScopedTransaction Transaction(LOCTEXT("Landscape_Layers_SetCurrentLayer", "Set Current Layer"));
 		LandscapeEdMode->SetSelectedEditLayer(InLayerIndex);
 		LandscapeEdMode->UpdateTargetList();
 	}
@@ -688,7 +687,6 @@ void FLandscapeEditLayerContextMenuCustomization_Splines::CustomizeContextMenu(U
 		{
 			if (LandscapeEdMode && InEditLayer)
 			{
-				FScopedTransaction Transaction(LOCTEXT("Landscape_Layers_ToggleSplinesTool", "ToggleSplinesTool"));
 				LandscapeEdMode->ToggleSplinesTool(InEditLayer);
 			}
 		}));

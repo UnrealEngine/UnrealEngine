@@ -19,6 +19,7 @@
 #include "Chaos/PerParticlePBDUpdateFromDeltaPosition.h"
 #include "ChaosStats.h"
 #include "Chaos/EvolutionResimCache.h"
+#include "Chaos/ResimConsoleVariables.h"
 
 #include "ProfilingDebugging/ScopedTimers.h"
 #include "Chaos/DebugDrawQueue.h"
@@ -246,7 +247,7 @@ namespace Chaos
 		const int32 NumCollisionsPerBlock = 2000;
 		const int32 MinCollisionsPerBlock = 100;
 
-		const bool bIsMultithreaded = (FApp::ShouldUseThreadingForPerformance() && !GSingleThreadedPhysics);
+		const bool bIsMultithreaded = (FApp::ShouldUseThreadingForPerformance() && !bSingleWorkerPhysics);
 		if (!bIsMultithreaded)
 		{
 			return NumCollisionsPerBlock;
@@ -282,12 +283,12 @@ void SerializeToDisk(TEvolution& Evolution)
 	if (File)
 	{
 		FChaosArchive Ar(*File);
-		UE_LOG(LogChaos, Log, TEXT("SerializeToDisk File: %s"), *UseFileName);
+		UE_LOGF(LogChaos, Log, "SerializeToDisk File: %ls", *UseFileName);
 		Evolution.Serialize(Ar);
 	}
 	else
 	{
-		UE_LOG(LogChaos, Warning, TEXT("Could not create file(%s)"), *UseFileName);
+		UE_LOGF(LogChaos, Warning, "Could not create file(%ls)", *UseFileName);
 	}
 }
 #endif
@@ -393,7 +394,7 @@ void FPBDRigidsEvolutionGBF::Advance(const FReal Dt,const FReal MaxStepDt,const 
 			// E.g., for 4 steps this will be: 1/4, 1/2, 3/4, 1
 			const FReal StepFraction = (FReal)(Step + 1) / (FReal)(NumSteps);
 		
-			UE_LOG(LogChaos, Verbose, TEXT("Advance dt = %f [%d/%d]"), StepDt, Step + 1, NumSteps);
+			UE_LOGF(LogChaos, Verbose, "Advance dt = %f [%d/%d]", StepDt, Step + 1, NumSteps);
 
 			AdvanceOneTimeStepImpl(StepDt, FSubStepInfo{ StepFraction, Step, MaxSteps });
 		}
@@ -621,7 +622,10 @@ void FPBDRigidsEvolutionGBF::AdvanceOneTimeStepImpl(const FReal Dt, const FSubSt
 
 	// Collision detection is sensitive to duplication bugs in the particle views
 	// so this is here to help us track them down when they happen
-	CheckParticleViewsForErrors(Particles);
+	{
+		QUICK_SCOPE_CYCLE_COUNTER(Chaos_CheckParticleViewsForErrors);
+		CheckParticleViewsForErrors(Particles);
+	}
 
 	{
 		SCOPE_CYCLE_COUNTER(STAT_Evolution_DetectCollisions);
@@ -630,6 +634,7 @@ void FPBDRigidsEvolutionGBF::AdvanceOneTimeStepImpl(const FReal Dt, const FSubSt
 
 		{
 			CVD_SCOPE_TRACE_SOLVER_STEP(CVDDC_CollisionDetectionBroadPhase, TEXT("Collision Detection Broad Phase"));
+			QUICK_SCOPE_CYCLE_COUNTER(Chaos_RunBroadPhase);
 			CollisionDetector.RunBroadPhase(Dt, GetCurrentStepResimCache());
 		}
 
@@ -641,6 +646,7 @@ void FPBDRigidsEvolutionGBF::AdvanceOneTimeStepImpl(const FReal Dt, const FSubSt
 
 		{
 			CVD_SCOPE_TRACE_SOLVER_STEP(CVDDC_CollisionDetectionNarrowPhase, TEXT("Collision Detection Narrow Phase"));
+			QUICK_SCOPE_CYCLE_COUNTER(Chaos_RunNarrowPhase);
 			CollisionDetector.RunNarrowPhase(Dt, GetCurrentStepResimCache());
 		}
 	}
@@ -802,13 +808,18 @@ void FPBDRigidsEvolutionGBF::AdvanceOneTimeStepImpl(const FReal Dt, const FSubSt
 
 	if (CaptureRewindData)
 	{
+		QUICK_SCOPE_CYCLE_COUNTER(Chaos_CaptureRewindData);
 		CaptureRewindData(Particles.GetDirtyParticlesView());
 	}
 
-	ParticleUpdatePosition(Particles.GetDirtyParticlesView(), Dt);
+	{
+		QUICK_SCOPE_CYCLE_COUNTER(Chaos_ParticleUpdatePosition);
+		ParticleUpdatePosition(Particles.GetDirtyParticlesView(), Dt);
+	}
 
 	{
 		CSV_SCOPED_TIMING_STAT(PhysicsVerbose, StepSolver_IslandEndTick);
+		QUICK_SCOPE_CYCLE_COUNTER(Chaos_IslandsEndTick);
 		// Clean up the transient data from the constraint graph (e.g., Islands get cleared here)
 		GetIslandManager().EndTick();
 	}
@@ -825,6 +836,7 @@ void FPBDRigidsEvolutionGBF::AdvanceOneTimeStepImpl(const FReal Dt, const FSubSt
 		// Run contact updates on probe constraints
 		// NOTE: This happens after particles have been moved to their new locations
 		// so that we get contacts that are correct for end-of-frame positions
+		QUICK_SCOPE_CYCLE_COUNTER(Chaos_DetectProbeCollisions);
 		GetCollisionConstraints().DetectProbeCollisions(Dt);
 	}
 	
@@ -866,19 +878,26 @@ void FPBDRigidsEvolutionGBF::Integrate(FReal Dt)
 	const FReal HackMaxLinearSpeedSq = CVars::HackMaxVelocity * CVars::HackMaxVelocity;
 	const bool bAllowMACD = CVars::bChaosUseMACD;
 	const bool bForceMACD = CVars::bChaosForceMACD;
+	const bool bIsResimming = IsResimming();
+	const bool bIsBubbleResimEnabled = Chaos::ResimConsoleVars::bIsBubbleResimEnabled;
 
 	const TArray<FPBDRigidParticleHandle*>& ParticlesArray = Particles.GetActiveParticlesArray();
 
 	auto IntegrateWork = [this, &ParticlesArray,
 		Dt, HackMaxAngularSpeedSq, HackMaxLinearSpeedSq, bAllowMACD, bForceMACD, VelocityBoundsMultiplierMACD, MaxVelocityBoundsExpansionMACD,
-		VelocityBoundsMultiplier, MaxVelocityBoundsExpansion, BoundsThickness](int32 BatchIndex, int32 StartIndex, int32 EndIndex)
+		VelocityBoundsMultiplier, MaxVelocityBoundsExpansion, BoundsThickness, bIsResimming, bIsBubbleResimEnabled](int32 BatchIndex, int32 StartIndex, int32 EndIndex)
 	{
 		for (int32 Index = StartIndex; Index < EndIndex; Index++)
 		{
 			//question: can we enforce this at the API layer? Right now islands contain non dynamic which makes this hard
-			if (FPBDRigidParticleHandle* PBDParticle = ParticlesArray[Index]->CastToRigidParticle();  PBDParticle)
+			if (FPBDRigidParticleHandle* PBDParticle = ParticlesArray[Index]->CastToRigidParticle(); PBDParticle)
 			{
-				if (PBDParticle->ObjectState() == EObjectStateType::Dynamic)
+				const bool bIsParticleDynamic = (PBDParticle->ObjectState() == EObjectStateType::Dynamic);
+				const bool bIsParticleFrozenDuringBubbleResim = (PBDParticle->ResimType() == EResimType::FrozenDuringResim);
+				// We only integrate dynamic particles
+				// and when we are resimming, if bubble resim is enabled, we skip integrating particles frozen during resim
+				bool bShouldIntegrate = bIsParticleDynamic && !(bIsResimming && bIsBubbleResimEnabled && bIsParticleFrozenDuringBubbleResim);
+				if (bShouldIntegrate)
 				{
 					FPBDRigidParticleHandle& Particle = *PBDParticle;
 
@@ -1039,7 +1058,7 @@ void FPBDRigidsEvolutionGBF::Integrate(FReal Dt)
 	};
 	
 
-	if (GSingleThreadedPhysics)
+	if (!Chaos::ShouldExecuteTasks(Particles.GetActiveDynamicMovingKinematicParticlesView().Num()))
 	{
 		// In single threaded mode keep same logic with three batches inside PendingDataArrays: 
 		// 0 Dirty particles from the PushData
@@ -1116,7 +1135,9 @@ void FPBDRigidsEvolutionGBF::ApplyKinematicTargets(const FReal Dt, const FReal S
 		}
 	};
 
-	if (GSingleThreadedPhysics)
+	// At this stage we should be sure if we have launched tasks to linked them
+	// or if we are running on a single thread
+	if (!Chaos::ShouldExecuteTasks(Particles.GetActiveDynamicMovingKinematicParticlesView().Num()))
 	{
 		DirtyKinAsync();
 		// done with update, let's clear the tracking structures
@@ -1198,7 +1219,7 @@ void FPBDRigidsEvolutionGBF::DispatchKinematicTargetsTasks(int32 DispatchBatchIn
 					}
 
 					const bool bPositionChanged = !FVec3::IsNearlyEqual(NewX, CurrentX, UE_SMALL_NUMBER);
-					const bool bRotationChanged = !FRotation3::IsNearlyEqual(NewR, CurrentR, UE_KINDA_SMALL_NUMBER);
+					const bool bRotationChanged = !FRotation3::IsNearlyEqual(NewR, CurrentR, UE_SMALL_NUMBER);
 					bMoved = bPositionChanged || bRotationChanged;
 					FVec3 NewV = FVec3(0);
 					FVec3f NewW = FVec3f(0);
@@ -1264,7 +1285,7 @@ void FPBDRigidsEvolutionGBF::DispatchKinematicTargetsTasks(int32 DispatchBatchIn
 		}
 	};
 
-	if (GSingleThreadedPhysics)
+	if (!Chaos::ShouldExecuteTasks(Particles.GetActiveDynamicMovingKinematicParticlesView().Num()))
 	{
 		KinematicTargetsLambda(0, NumParticles, 0);
 	}
@@ -1276,8 +1297,14 @@ void FPBDRigidsEvolutionGBF::DispatchKinematicTargetsTasks(int32 DispatchBatchIn
 
 void FPBDRigidsEvolutionGBF::ApplyMidPhaseModifier(FReal Dt)
 {
-	if (MidPhaseModifiers != nullptr)
+	if (MidPhaseModifiers != nullptr && !MidPhaseModifiers->IsEmpty())
 	{
+		UE::Tasks::Wait(CollisionDetector.GetBroadPhase().GetBroadToNarrowTasks());
+
+		// Consolidate midphases from parallel threads into the main lists held by the allocator.
+		// This makes them accessible to MidPhaseModifiers.
+		CollisionConstraints.GetConstraintAllocator().ProcessNewMidPhases();
+
 		FMidPhaseModifierAccessor MidPhaseModifier(*this);
 		for (ISimCallbackObject* ModifierCallback : *MidPhaseModifiers)
 		{
@@ -1750,7 +1777,7 @@ void FPBDRigidsEvolutionGBF::SetParticleTransformSwept(FGeometryParticleHandle* 
 {
 	// If the rotation has changed, we need to adjust the initial sweep position to account for the fact that the
 	// particle will have moved in a straight line through its center of mass. This is important when we have shapes
-	// that are not centerd on their center of mass (either it's multi-shape body, or the user modified the CoM).
+	// that are not centered on their center of mass (either it's multi-shape body, or the user modified the CoM).
 	const FVec3 CoMOffset = FConstGenericParticleHandle(InParticle)->CenterOfMass();
 	const FVec3 EndCoM = InPos + InRot * CoMOffset;
 	const FVec3 StartCoM = InParticle->GetX() + InParticle->GetR() * CoMOffset;
@@ -1775,8 +1802,9 @@ void FPBDRigidsEvolutionGBF::SetParticleTransformSwept(FGeometryParticleHandle* 
 	}
 }
 
-void FPBDRigidsEvolutionGBF::SetParticleKinematicTarget(FGeometryParticleHandle* ParticleHandle, const FKinematicTarget& NewKinematicTarget)
+bool FPBDRigidsEvolutionGBF::SetParticleKinematicTarget(FGeometryParticleHandle* ParticleHandle, const FKinematicTarget& NewKinematicTarget)
 {
+	bool bIsAddedToParticles = false;
 	FGenericParticleHandle Particle = ParticleHandle;
 
 	// NOTE: If called on a dynamic body we just move the body
@@ -1790,6 +1818,7 @@ void FPBDRigidsEvolutionGBF::SetParticleKinematicTarget(FGeometryParticleHandle*
 		{
 			// move particle from "non-moving" kinematics to "moving" kinematics
 			Particles.MarkMovingKinematic(Kinematic);
+			bIsAddedToParticles = true;
 		}
 		Kinematic->SetKinematicTarget(NewKinematicTarget);
 	}
@@ -1800,6 +1829,7 @@ void FPBDRigidsEvolutionGBF::SetParticleKinematicTarget(FGeometryParticleHandle*
 			SetParticleTransform(ParticleHandle, NewKinematicTarget.GetPosition(), NewKinematicTarget.GetRotation(), false);
 		}
 	}
+	return bIsAddedToParticles;
 }
 
 void FPBDRigidsEvolutionGBF::OnParticleMoved(FGeometryParticleHandle* InParticle, const FVec3& PrevX, const FRotation3& PrevR, const bool bIsTeleport, const bool bWakeUp)

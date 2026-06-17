@@ -34,4 +34,8 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "Animation|PoseSearch|Experimental")
 	virtual void GetVelocity(FVector& OutVelocity) = 0;
+
+	UE_EXPERIMENTAL(5.8, "Experimental pose search function, API may change in the future")
+	UFUNCTION(BlueprintCallable, Category = "Animation|PoseSearch|Experimental")
+	virtual void GetAngularVelocity(FVector& OutAngularVelocityDegrees) = 0;
 };

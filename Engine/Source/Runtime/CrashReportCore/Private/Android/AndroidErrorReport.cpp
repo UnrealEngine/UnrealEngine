@@ -34,8 +34,8 @@ void FAndroidErrorReport::ShutDown()
 	// This way if anything goes wrong during processing it will not continue to cause issues on subsequent runs.
 
 	static const FMergeInfo MergeTypesOfInterest[] = { 
-		FMergeInfo(FString(TEXT("AllThreads")), FMergeInfo::EMergeType::Threads),
-		FMergeInfo(FString(TEXT("PlatformProperties")), FMergeInfo::EMergeType::PlatformProperties)
+		FMergeInfo(FString("AllThreads"), FMergeInfo::EMergeType::Threads),
+		FMergeInfo(FString("PlatformProperties"), FMergeInfo::EMergeType::PlatformProperties)
 	};
 
 	for (const FMergeInfo& MergeSource : MergeTypesOfInterest)

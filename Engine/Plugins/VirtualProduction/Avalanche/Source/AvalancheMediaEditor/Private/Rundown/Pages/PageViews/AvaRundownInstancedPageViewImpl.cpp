@@ -37,11 +37,11 @@ FReply FAvaRundownInstancedPageViewImpl::OnPlayButtonClicked()
 			}
 			else if (FAvaRundownPage::StatusesContainsStatus(Statuses, {EAvaRundownPageStatus::Playing}))
 			{
-				Rundown->PlayPage(Page.GetPageId(), EAvaRundownPagePlayType::PlayFromStart);
+				Rundown->PlayPage(Page.GetPageId(), EAvaRundownPagePlayType::PlayFromStart, EAvaRundownPagePlaySource::Editor);
 			}
 			else
 			{
-				Rundown->PlayPage(Page.GetPageId(), EAvaRundownPagePlayType::PlayFromStart);
+				Rundown->PlayPage(Page.GetPageId(), EAvaRundownPagePlayType::PlayFromStart, EAvaRundownPagePlaySource::Editor);
 			}
 
 			return FReply::Handled();

@@ -26,8 +26,8 @@ void FGenerateOriginInsertionNode::Evaluate(UE::Dataflow::FContext& Context, con
 			FTetrahedralCollection::TetrahedronAttribute, FTetrahedralCollection::TetrahedralGroup);
 		if (!Elements)
 		{
-			UE_LOG(LogChaosFlesh, Warning,
-				TEXT("GenerateOriginInsertionNode: Failed to find geometry collection attr '%s' in group '%s'"),
+			UE_LOGF(LogChaosFlesh, Warning,
+				"GenerateOriginInsertionNode: Failed to find geometry collection attr '%ls' in group '%ls'",
 				*FTetrahedralCollection::TetrahedronAttribute.ToString(), *FTetrahedralCollection::TetrahedralGroup.ToString());
 			Out->SetValue(MoveTemp(InCollection), Context);
 			return;
@@ -38,8 +38,8 @@ void FGenerateOriginInsertionNode::Evaluate(UE::Dataflow::FContext& Context, con
 		//TArray<FVector3f>* MeshVertex;
 		if (!Vertex)
 		{
-			UE_LOG(LogChaosFlesh, Warning,
-				TEXT("GenerateOriginInsertionNode: Failed to find geometry collection attr 'Vertex' in group 'Vertices'"));
+			UE_LOGF(LogChaosFlesh, Warning,
+				"GenerateOriginInsertionNode: Failed to find geometry collection attr 'Vertex' in group 'Vertices'");
 			Out->SetValue(MoveTemp(InCollection), Context);
 			return;
 		}
@@ -49,8 +49,8 @@ void FGenerateOriginInsertionNode::Evaluate(UE::Dataflow::FContext& Context, con
 			FTetrahedralCollection::IncidentElementsAttribute, FGeometryCollection::VerticesGroup);
 		if (!IncidentElements)
 		{
-			UE_LOG(LogChaosFlesh, Warning,
-				TEXT("GenerateOriginInsertionNode: Failed to find geometry collection attr '%s' in group '%s'"),
+			UE_LOGF(LogChaosFlesh, Warning,
+				"GenerateOriginInsertionNode: Failed to find geometry collection attr '%ls' in group '%ls'",
 				*FTetrahedralCollection::IncidentElementsAttribute.ToString(), *FGeometryCollection::VerticesGroup.ToString());
 			Out->SetValue(MoveTemp(InCollection), Context);
 			return;
@@ -59,8 +59,8 @@ void FGenerateOriginInsertionNode::Evaluate(UE::Dataflow::FContext& Context, con
 			FTetrahedralCollection::IncidentElementsLocalIndexAttribute, FGeometryCollection::VerticesGroup);
 		if (!IncidentElementsLocalIndex)
 		{
-			UE_LOG(LogChaosFlesh, Warning,
-				TEXT("GenerateOriginInsertionNode: Failed to find geometry collection attr '%s' in group '%s'"),
+			UE_LOGF(LogChaosFlesh, Warning,
+				"GenerateOriginInsertionNode: Failed to find geometry collection attr '%ls' in group '%ls'",
 				*FTetrahedralCollection::IncidentElementsLocalIndexAttribute.ToString(), *FGeometryCollection::VerticesGroup.ToString());
 			Out->SetValue(MoveTemp(InCollection), Context);
 			return;

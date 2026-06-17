@@ -9,7 +9,7 @@ class UGroomComponent;
 
 struct IGroomCacheStreamingManager : public IStreamingManager
 {
-	virtual ~IGroomCacheStreamingManager() {}
+	virtual ~IGroomCacheStreamingManager() = default;
 
 	HAIRSTRANDSCORE_API static struct IGroomCacheStreamingManager& Get();
 	HAIRSTRANDSCORE_API static void Register();

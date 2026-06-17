@@ -70,6 +70,11 @@ public:
 	FProxyInterpolationBase* GetInterpolationData() { return InterpolationData.Get(); }
 	const FProxyInterpolationBase* GetInterpolationData() const { return InterpolationData.Get(); }
 
+	void ResetInterpolationData()
+	{
+		InterpolationData.Reset();
+	}
+	
 	FORCEINLINE FRigidBodyHandle_External& GetGameThreadAPI()
 	{
 		return (FRigidBodyHandle_External&)*this;
@@ -185,6 +190,12 @@ public:
 			InterpolationData = MakeUnique<ErrorDataType>(InterpolationData.Get()->GetPullDataInterpIdx_External(), InterpolationData.Get()->GetInterpChannel_External());
 		}
 
+		return static_cast<ErrorDataType*>(InterpolationData.Get());
+	}
+	
+	template<typename ErrorDataType>
+	const ErrorDataType* GetErrorInterpolationData() const
+	{
 		return static_cast<ErrorDataType*>(InterpolationData.Get());
 	}
 
@@ -636,6 +647,19 @@ public:
 			});
 	}
 
+	EResimType ResimType() const
+	{
+		return Read([](auto* Particle)
+			{
+				if (auto Rigid = Particle->CastToRigidParticle())
+				{
+					return Rigid->ResimType();
+				}
+
+				return EResimType::FrozenDuringResim;
+			});
+	}
+
 	void SetResimType(EResimType ResimType)
 	{
 		Write([ResimType](auto* Particle)
@@ -645,16 +669,6 @@ public:
 				return Rigid->SetResimType(ResimType);
 			}
 		});
-	}
-
-	EResimType ResimType() const
-	{
-		if (auto Rigid = Particle->CastToRigidParticle())
-		{
-			return Rigid->ResimType();
-		}
-
-		return EResimType::FullResim;
 	}
 
 	const FVec3 Acceleration() const
@@ -1167,7 +1181,16 @@ public:
 
 	void SetShapeSimCollisionEnabled(int32 InShapeIndex, bool bInEnabled) { VerifyContext(); GetParticle_LowLevel()->SetShapeSimCollisionEnabled(InShapeIndex, bInEnabled); }
 	void SetShapeQueryCollisionEnabled(int32 InShapeIndex, bool bInEnabled) { VerifyContext(); GetParticle_LowLevel()->SetShapeQueryCollisionEnabled(InShapeIndex, bInEnabled); }
-	void SetShapeSimData(int32 InShapeIndex, const FCollisionFilterData& SimData) { VerifyContext(); GetParticle_LowLevel()->SetShapeSimData(InShapeIndex, SimData); }
+	UE_DEPRECATED(5.8, "Use SetShapeFilterData instead")
+	void SetShapeSimData(int32 InShapeIndex, const FCollisionFilterData& SimData)
+	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		VerifyContext();
+		GetParticle_LowLevel()->SetShapeSimData(InShapeIndex, SimData);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
+	CHAOS_API void SetShapeFilterData(int32 InShapeIndex, const Filter::FShapeFilterData& FilterData);
+	CHAOS_API void SetShapeFilterInstanceData(int32 InShapeIndex, const Filter::FInstanceData& InstanceData);
 
 	void SetParticleID(const FParticleID& ParticleID)
 	{
@@ -1312,6 +1335,27 @@ public:
 	{
 		VerifyContext();
 		GetParticle_LowLevel()->SetGeometry(ImplicitGeometryPtr);
+	}
+
+	void MarkNonFrequentDataDirty()
+	{
+		VerifyContext();
+
+		FGeometryParticle* GTParticle = GetParticle_LowLevel();
+		if (GTParticle)
+		{
+			// Mark NonFrequentData as dirty.
+			GTParticle->ForceDirty(EChaosPropertyFlags::NonFrequentData);
+
+			// Manually add proxy to solver's dirty list (replicating what MarkDirty does)
+			if (IPhysicsProxyBase* Proxy = GetProxy())
+			{
+				if (FPhysicsSolverBase* SolverBase = Proxy->GetSolverBase())
+				{
+					SolverBase->AddDirtyProxy(Proxy);
+				}
+			}
+		}
 	}
 	
 	UE_DEPRECATED(5.4, "Use SetGeometry with FImplicitObjectPtr instead.")

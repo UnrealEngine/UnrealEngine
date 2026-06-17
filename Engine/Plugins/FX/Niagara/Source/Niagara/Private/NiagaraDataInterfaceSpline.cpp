@@ -1,7 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "NiagaraDataInterfaceSpline.h"
+#include "Engine/Canvas.h"
+#include "Internationalization/Internationalization.h"
 #include "Misc/LargeWorldRenderPosition.h"
+#include "CanvasItem.h"
+#include "ShaderCompilerCore.h"
+
 #include "NiagaraComponent.h"
 #include "NiagaraCompileHashVisitor.h"
 #include "NiagaraRenderer.h"
@@ -9,8 +14,6 @@
 #include "NiagaraStats.h"
 #include "NiagaraSystem.h"
 #include "NiagaraSystemInstance.h"
-#include "Internationalization/Internationalization.h"
-#include "ShaderCompilerCore.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraDataInterfaceSpline)
 
@@ -403,9 +406,9 @@ bool UNiagaraDataInterfaceSpline::CopyToInternal(UNiagaraDataInterface* Destinat
 	}
 
 	UNiagaraDataInterfaceSpline* OtherTyped = CastChecked<UNiagaraDataInterfaceSpline>(Destination);
+	OtherTyped->SourceMode = SourceMode;
 	OtherTyped->SoftSourceActor = SoftSourceActor;
 	OtherTyped->SplineUserParameter = SplineUserParameter;
-	
 	OtherTyped->bUseLUT = bUseLUT;
 	OtherTyped->NumLUTSteps = NumLUTSteps;
 	
@@ -532,8 +535,86 @@ bool UNiagaraDataInterfaceSpline::Equals(const UNiagaraDataInterface* Other) con
 		return false;
 	}
 	const UNiagaraDataInterfaceSpline* OtherTyped = CastChecked<const UNiagaraDataInterfaceSpline>(Other);
-	return OtherTyped->SoftSourceActor == SoftSourceActor && OtherTyped->SplineUserParameter == SplineUserParameter && OtherTyped->bUseLUT == bUseLUT && OtherTyped->NumLUTSteps == NumLUTSteps;
+	return OtherTyped->SourceMode == SourceMode
+		&& OtherTyped->SoftSourceActor == SoftSourceActor
+		&& OtherTyped->SplineUserParameter == SplineUserParameter
+		&& OtherTyped->bUseLUT == bUseLUT
+		&& OtherTyped->NumLUTSteps == NumLUTSteps;
 }
+
+#if WITH_NIAGARA_DEBUGGER
+void UNiagaraDataInterfaceSpline::DrawDebugHud(FNDIDrawDebugHudContext& DebugHudContext) const
+{
+	const FNDISpline_InstanceData* InstanceData_GT = DebugHudContext.GetSystemInstance()->FindTypedDataInterfaceInstanceData<FNDISpline_InstanceData>(this);
+	if (InstanceData_GT == nullptr)
+	{
+		return;
+	}
+
+	USplineComponent* SplineComponent = InstanceData_GT->Component.Get();
+	AActor* SceneActor = SplineComponent ? SplineComponent->GetAttachmentRootActor() : nullptr;
+	DebugHudContext.GetOutputString().Appendf(TEXT("SplineComponent(%s:%s)"), SceneActor ? *SceneActor->GetActorNameOrLabel() : TEXT("None"), *GetNameSafe(SplineComponent));
+
+	if (!DebugHudContext.IsVerbose() || SplineComponent == nullptr)
+	{
+		return;
+	}
+
+	UCanvas* Canvas = DebugHudContext.GetCanvas();
+
+	auto DrawDebugSpline =
+		[Canvas](int32 NumPoints, TFunction<FVector(int)> GetPoint, const FColor& Color)
+		{
+			TOptional<FVector> LastScreenPosition;
+			for (int32 i = 0; i < NumPoints; ++i)
+			{
+				const FVector WorldPosition = GetPoint(i);
+				const FVector ScreenPosition = Canvas->Project(WorldPosition, false);
+				if (ScreenPosition.Z > 0.0f)
+				{
+					if (LastScreenPosition.IsSet())
+					{
+						FCanvasLineItem LineItem(FVector2D(ScreenPosition), FVector2D(LastScreenPosition.GetValue()));
+						LineItem.SetColor(Color);
+						Canvas->Canvas->DrawItem(LineItem);
+					}
+
+					Canvas->Canvas->DrawNGon(FVector2D(ScreenPosition), Color, 8, 4.0f);
+					LastScreenPosition.Emplace(ScreenPosition);
+				}
+				else
+				{
+					LastScreenPosition.Reset();
+				}
+			}
+		};
+
+	// Draw points in spline
+	DrawDebugSpline(
+		SplineComponent->GetNumberOfSplinePoints(),
+		[SplineComponent](int32 PointIndex)
+		{
+			const FSplinePoint SplinePoint = SplineComponent->GetSplinePointAt(PointIndex, ESplineCoordinateSpace::World);
+			return SplinePoint.Position;
+		},
+		FColor::Red
+	);
+
+	// Draw LUT points
+	if (bUseLUT)
+	{
+		DrawDebugSpline(
+			InstanceData_GT->SplineLUT.Positions.Num(),
+			[InstanceData_GT, Transform=SplineComponent->GetComponentTransform()](int32 PointIndex)
+			{
+				const FVector Position = InstanceData_GT->SplineLUT.Positions[PointIndex];
+				return Transform.TransformPosition(Position);
+			},
+			FColor::Green
+		);
+	}
+}
+#endif
 
 int32 UNiagaraDataInterfaceSpline::PerInstanceDataSize()const
 {
@@ -543,18 +624,9 @@ int32 UNiagaraDataInterfaceSpline::PerInstanceDataSize()const
 bool UNiagaraDataInterfaceSpline::InitPerInstanceData(void* PerInstanceData, FNiagaraSystemInstance* SystemInstance)
 {
 	FNDISpline_InstanceData* InstData = new (PerInstanceData) FNDISpline_InstanceData();
-	SystemInstancesToProxyData_GT.Emplace(SystemInstance->GetId(), InstData);	
+	SystemInstancesToProxyData_GT.Emplace(SystemInstance->GetId(), InstData);
 
-	InstData->Component.Reset();
-	InstData->TransformQuat = FQuat::Identity;
-	InstData->Transform = FMatrix::Identity;
-	InstData->TransformInverseTransposed = FMatrix::Identity;
-	InstData->ComponentTransform = FTransform::Identity;
-	InstData->DefaultUpVector = FVector::UpVector;
-	InstData->bSyncedGPUCopy = false;
-	InstData->SplineCurvesVersion = INDEX_NONE;
-
-	InstData->SplineLUT.Reset();
+	InstData->UserParamBinding.Init(SystemInstance->GetInstanceParameters(), SplineUserParameter.Parameter);
 
 	return true;
 }
@@ -581,72 +653,100 @@ void UNiagaraDataInterfaceSpline::DestroyPerInstanceData(void* PerInstanceData, 
 	);
 }
 
-bool UNiagaraDataInterfaceSpline::PerInstanceTick(void* PerInstanceData, FNiagaraSystemInstance* SystemInstance, float DeltaSeconds)
+USplineComponent* UNiagaraDataInterfaceSpline::ResolveSplineComponent(FNiagaraSystemInstance* SystemInstance, FNDISpline_InstanceData* InstanceData) const
 {
-	check(SystemInstance);
-	FNDISpline_InstanceData* InstData = (FNDISpline_InstanceData*)PerInstanceData;
+	const bool bTryParameterBinding = SourceMode == ENDISpline_SourceMode::Default || SourceMode == ENDISpline_SourceMode::ParameterBindingOnly;
+	const bool bTrySourceActor = SourceMode == ENDISpline_SourceMode::Default;
+	const bool bTryAttachParent = SourceMode == ENDISpline_SourceMode::Default || SourceMode == ENDISpline_SourceMode::AttachParentOnly;
 
-	if (InstData && InstData->ResetRequired(this, SystemInstance))
+	// Parameter binding
+	UObject* ParameterBindingValue = InstanceData->UserParamBinding.GetValue();
+	if (bTryParameterBinding && ParameterBindingValue)
 	{
-		return true;
-	}
-
-	if (!InstData)
-	{
-		return true;
-	}
-
-	USplineComponent* SplineComponent = InstData->Component.Get();
-	if (SplineComponent == nullptr)
-	{
-		if (SplineUserParameter.Parameter.IsValid() && InstData && SystemInstance != nullptr)
+		if (USplineComponent* BoundComponent = Cast<USplineComponent>(ParameterBindingValue))
 		{
-			// Initialize the binding and retrieve the object. If a valid object is bound, we'll try and retrieve the Spline component from it.
-			// If it's not valid yet, we'll reset and do this again when/if a valid object is set on the binding
-			UObject* UserParamObject = InstData->UserParamBinding.Init(SystemInstance->GetInstanceParameters(), SplineUserParameter.Parameter);
-			InstData->CachedUserParam = UserParamObject;
-			if (UserParamObject)
+			if (IsValid(BoundComponent))
 			{
-				if (USplineComponent* UserSplineComp = Cast<USplineComponent>(UserParamObject))
-				{
-					if (IsValid(UserSplineComp))
-					{
-						SplineComponent = UserSplineComp;
-					}
-				}
-				else if (AActor* UserParamActor = Cast<AActor>(UserParamObject))
-				{
-					SplineComponent = UserParamActor->FindComponentByClass<USplineComponent>();
-				}
-				else
-				{
-					//We have a valid, non-null UObject parameter type but it is not a type we can use to get a skeletal Spline from. 
-					UE_LOG(LogNiagara, Warning, TEXT("Spline data interface using object parameter with invalid type. Spline Data Interfaces can only get a valid Spline from SplineComponents or Actors."));
-					UE_LOG(LogNiagara, Warning, TEXT("Invalid Parameter : %s"), *UserParamObject->GetFullName());
-					UE_LOG(LogNiagara, Warning, TEXT("Niagara Component : %s"), *GetFullNameSafe(Cast<UNiagaraComponent>(SystemInstance->GetAttachComponent())));
-					UE_LOG(LogNiagara, Warning, TEXT("System : %s"), *GetFullNameSafe(SystemInstance->GetSystem()));
-				}
-			}
-			else
-			{
-				// The binding exists, but no object is bound. Not warning here in case the user knows what they're doing.
+				return BoundComponent;
 			}
 		}
-		else if (SoftSourceActor != nullptr)
+		else if (AActor* Actor = Cast<AActor>(ParameterBindingValue))
 		{
-			SplineComponent = SoftSourceActor->FindComponentByClass<USplineComponent>();
+			if (USplineComponent* ActorComponent = Actor->FindComponentByClass<USplineComponent>())
+			{
+				return ActorComponent;
+			}
 		}
-		else if (USceneComponent* AttachComp = SystemInstance->GetAttachComponent())
+		else
+		{
+			UE_LOGF(LogNiagara, Warning, "Spline data interface has an invalid object parameter type. Only USplineComponent or AActor are supported.");
+			UE_LOGF(LogNiagara, Warning, "Invalid Parameter : %ls", *ParameterBindingValue->GetFullName());
+			UE_LOGF(LogNiagara, Warning, "Niagara Component : %ls", *GetFullNameSafe(SystemInstance ? Cast<UNiagaraComponent>(SystemInstance->GetAttachComponent()) : nullptr));
+			UE_LOGF(LogNiagara, Warning, "System : %ls", *GetFullNameSafe(SystemInstance ? SystemInstance->GetSystem() : nullptr));
+		}
+	}
+
+	// Source actor
+	if (bTrySourceActor)
+	{
+		if (AActor* SourceActor = SoftSourceActor.Get())
+		{
+			return SourceActor->FindComponentByClass<USplineComponent>();
+		}
+	}
+
+	// Attach parent
+	if (bTryAttachParent && SystemInstance)
+	{
+		if (USceneComponent* AttachComp = SystemInstance->GetAttachComponent())
 		{
 			if (AActor* Owner = AttachComp->GetAttachmentRootActor())
 			{
-				SplineComponent = Owner->FindComponentByClass<USplineComponent>();
+				return Owner->FindComponentByClass<USplineComponent>();
 			}
 		}
-		InstData->Component = SplineComponent;
 	}
 
-	//Re-evaluate source in case it's changed?
+	return nullptr;
+}
+
+bool UNiagaraDataInterfaceSpline::PerInstanceTick(void* PerInstanceData, FNiagaraSystemInstance* SystemInstance, float DeltaSeconds)
+{
+	check(SystemInstance && PerInstanceData);
+	FNDISpline_InstanceData* InstData = static_cast<FNDISpline_InstanceData*>(PerInstanceData);
+
+	// Reolve the spline parameter
+	USplineComponent* SplineComponent = nullptr;
+	if (SourceMode == ENDISpline_SourceMode::Default)
+	{
+		if (SplineUserParameter.Parameter.IsValid())
+		{
+			if (InstData->CachedUserParam && InstData->UserParamBinding.GetValue() != InstData->CachedUserParam)
+			{
+				return true;
+			}
+		}
+
+		SplineComponent = InstData->Component.Get();
+		if (SplineComponent == nullptr)
+		{
+			SplineComponent = ResolveSplineComponent(SystemInstance, InstData);
+			InstData->Component = SplineComponent;
+		}
+	}
+	else
+	{
+		SplineComponent = ResolveSplineComponent(SystemInstance, InstData);
+	}
+
+	// Handle the parameter changing
+	if (SplineComponent != InstData->Component.Get())
+	{
+		InstData->Component = SplineComponent;
+		InstData->SplineCurvesVersion.Reset();
+	}
+
+	// Re-evaluate source in case it's changed?
 	if (SplineComponent != nullptr)
 	{
 		FTransform SplineTransform = SplineComponent->GetComponentToWorld();
@@ -660,7 +760,7 @@ bool UNiagaraDataInterfaceSpline::PerInstanceTick(void* PerInstanceData, FNiagar
 
 		bool bShouldBuildLUT = (bUseLUT || IsUsedWithGPUScript()) && InstData->SplineLUT.MaxIndex < 0;
 		
-		if (InstData->SplineCurvesVersion != SplineComponent->GetVersion())
+		if (!InstData->SplineCurvesVersion.IsSet() || (InstData->SplineCurvesVersion != SplineComponent->GetVersion()))
 		{
 			InstData->SplineCurves = SplineComponent->GetSplineCurves();
 			InstData->SplineCurvesVersion = InstData->SplineCurves.Version;
@@ -775,7 +875,7 @@ void FNiagaraDataInterfaceSplineLUT::BuildLUT(const FSplineCurves& SplineCurves,
 
 	SplineLength = SplineCurves.GetSplineLength();
 	SplineDistanceStep = MaxIndex ? ((1.0f / MaxIndex) * SplineLength) : 0.0f;
-	InvSplineDistanceStep = 1.0f / SplineDistanceStep;
+	InvSplineDistanceStep = SplineDistanceStep > 0.0f ? 1.0f / SplineDistanceStep : 0.0f;
 	
 	for (int32 Index = 0; Index < NumSteps; Index++)
 	{
@@ -807,23 +907,6 @@ void FNiagaraDataInterfaceSplineLUT::FindNeighborKeys(float InDistance, int32& P
 
 	Alpha = FMath::Frac(Key);
 }
-
-bool FNDISpline_InstanceData::ResetRequired(UNiagaraDataInterfaceSpline* Interface, FNiagaraSystemInstance* SystemInstance) const
-{
-	
-	if (Interface->SplineUserParameter.Parameter.IsValid())
-	{
-		// Reset if the user object ptr has been changed to look at a new object
-		if (UserParamBinding.GetValue() != CachedUserParam)
-		{
-			return true;
-		}
-	}
-	
-
-	return false;
-}
-
 
 template<>
 float FNDISpline_InstanceData::GetSplineLength<TIntegralConstant<bool, false>>() const
@@ -1058,7 +1141,8 @@ float FNDISpline_InstanceData::EvaluateFindNearestPosition<TIntegralConstant<boo
 			KeyToNearest = i;
 		}
 	}
-	return KeyToNearest > 0 ? float(KeyToNearest) / float(SplineLUT.Positions.Num() - 1) : 0.0f;
+	const int32 NumPointsMinusOne = SplineLUT.Positions.Num() - 1;
+	return KeyToNearest > 0 && NumPointsMinusOne > 0 ? float(KeyToNearest) / float(NumPointsMinusOne) : 0.0f;
 }
 
 template<typename UseLUT>
@@ -1445,7 +1529,7 @@ void UNiagaraDataInterfaceSpline::FindClosestUnitDistanceFromPositionWS(FVectorV
 			// This first call finds the key time, but this is not in 0..1 range for the spline. 
 			const float KeyTime = InstData->FindInputKeyClosestToWorldLocation<UseLUT>(WorldPos);
 			// We need to convert into the range by dividing through by the overall duration of the spline according to the keys.
-			const float UnitDistance = KeyTime / FinalKeyTime;
+			const float UnitDistance = FinalKeyTime > 0.0f ? KeyTime / FinalKeyTime : 0.0f;
 
 			*OutUnitDistance.GetDest() = UnitDistance;
 			OutUnitDistance.Advance();

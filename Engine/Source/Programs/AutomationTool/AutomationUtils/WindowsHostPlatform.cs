@@ -22,7 +22,7 @@ namespace AutomationTool
 				try
 				{
 					// Look for visual studio msbuild
-					FileReference msbuild = FileReference.FromString(WindowsExports.GetMSBuildToolPath());
+					FileReference msbuild = new(WindowsExports.GetMSBuildToolPath());
 					if (msbuild != null && FileReference.Exists(msbuild))
 					{
 						CachedFrameworkMsbuildTool = msbuild.FullName;
@@ -78,7 +78,7 @@ namespace AutomationTool
 
 		public override Process CreateProcess(string AppName)
 		{
-			var NewProcess = new Process();
+			Process NewProcess = new Process();
 			return NewProcess;
 		}
 

@@ -45,7 +45,7 @@ bool ULiveLinkSubjectSettings::ValidateProcessors()
 				check(PreProcessor->GetRole() != nullptr);
 				if (!RoleClass->IsChildOf(PreProcessor->GetRole()))
 				{
-					UE_LOG(LogLiveLinkSubjectSettings, Warning, TEXT("Role '%s' is not supported by pre processors '%s'"), *RoleClass->GetName(), *PreProcessor->GetName());
+					UE_LOGF(LogLiveLinkSubjectSettings, Warning, "Role '%ls' is not supported by pre processors '%ls'", *RoleClass->GetName(), *PreProcessor->GetName());
 					PreProcessors[Index] = nullptr;
 					bValidProcessors = false;
 				}
@@ -57,7 +57,7 @@ bool ULiveLinkSubjectSettings::ValidateProcessors()
 			check(InterpolationProcessor->GetRole() != nullptr);
 			if (!RoleClass->IsChildOf(InterpolationProcessor->GetRole()))
 			{
-				UE_LOG(LogLiveLinkSubjectSettings, Warning, TEXT("Role '%s' is not supported by interpolation '%s'"), *RoleClass->GetName(), *InterpolationProcessor->GetName());
+				UE_LOGF(LogLiveLinkSubjectSettings, Warning, "Role '%ls' is not supported by interpolation '%ls'", *RoleClass->GetName(), *InterpolationProcessor->GetName());
 				InterpolationProcessor = nullptr;
 				bValidProcessors = false;
 			}
@@ -70,7 +70,7 @@ bool ULiveLinkSubjectSettings::ValidateProcessors()
 				check(Translator->GetFromRole() != nullptr);
 				if (!RoleClass->IsChildOf(Translator->GetFromRole()))
 				{
-					UE_LOG(LogLiveLinkSubjectSettings, Warning, TEXT("Role '%s' is not supported by translator '%s'"), *RoleClass->GetName(), *Translator->GetName());
+					UE_LOGF(LogLiveLinkSubjectSettings, Warning, "Role '%ls' is not supported by translator '%ls'", *RoleClass->GetName(), *Translator->GetName());
 					Translators[Index] = nullptr;
 					bValidProcessors = false;
 				}
@@ -81,7 +81,7 @@ bool ULiveLinkSubjectSettings::ValidateProcessors()
 		{
 			if (!RoleClass->IsChildOf(Remapper->GetSupportedRole()))
 			{
-				UE_LOG(LogLiveLinkSubjectSettings, Warning, TEXT("Role '%s' is not supported by remapper '%s', only %s is supported"), *RoleClass->GetName(), *Remapper->GetName(), *Remapper->GetSupportedRole()->GetName());
+				UE_LOGF(LogLiveLinkSubjectSettings, Warning, "Role '%ls' is not supported by remapper '%ls', only %ls is supported", *RoleClass->GetName(), *Remapper->GetName(), *Remapper->GetSupportedRole()->GetName());
 				Remapper = nullptr;
 				bValidProcessors = false;
 			}

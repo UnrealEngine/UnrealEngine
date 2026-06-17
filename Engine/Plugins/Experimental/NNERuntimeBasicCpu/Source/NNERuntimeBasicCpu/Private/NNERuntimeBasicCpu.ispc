@@ -80,22 +80,27 @@ export void NNERuntimeBasicCPUOperatorLinear(
 	uniform const int OutputStride,
 	uniform const int InputStride)
 {
-	foreach(BatchIdx = 0 ... BatchNum, ColIdx = 0 ... ColNum)
-	{
-		Output[BatchIdx * OutputStride + ColIdx] = Biases[ColIdx];
-	}
-
 	for (uniform int BatchIdx = 0; BatchIdx < BatchNum; BatchIdx++)
 	{
+		uniform const int BatchInputOffset = BatchIdx * InputStride;
+		uniform const int BatchOutputOffset = BatchIdx * OutputStride;
+
+		foreach(ColIdx = 0 ... ColNum)
+		{
+			Output[BatchOutputOffset + ColIdx] = Biases[ColIdx];
+		}
+
 		for (uniform int RowIdx = 0; RowIdx < RowNum; RowIdx++)
 		{
-			uniform const float Value = Input[BatchIdx * InputStride + RowIdx];
+			uniform const int RowOffset = RowIdx * ColNum;
 
-			if (Value != 0.0)
+			uniform const float Value = Input[BatchInputOffset + RowIdx];
+
+			if (Value != 0.0f)
 			{
 				foreach(ColIdx = 0 ... ColNum)
 				{
-					Output[BatchIdx * OutputStride + ColIdx] += Value * Weights[RowIdx * ColNum + ColIdx];
+					Output[BatchOutputOffset + ColIdx] += Value * Weights[RowOffset + ColIdx];
 				}
 			}
 		}
@@ -115,27 +120,40 @@ export void NNERuntimeBasicCPUOperatorCompressedLinear(
 	uniform const int OutputStride,
 	uniform const int InputStride)
 {
-	foreach(BatchIdx = 0 ... BatchNum, ColIdx = 0 ... ColNum)
-	{
-		Output[BatchIdx * OutputStride + ColIdx] = Biases[ColIdx];
-	}
-
 	for (uniform int BatchIdx = 0; BatchIdx < BatchNum; BatchIdx++)
 	{
+		uniform const int BatchInputOffset = BatchIdx * InputStride;
+		uniform const int BatchOutputOffset = BatchIdx * OutputStride;
+
+		foreach(ColIdx = 0 ... ColNum)
+		{
+			Output[BatchOutputOffset + ColIdx] = Biases[ColIdx];
+		}
+
+		uniform float WeightOffsetSum = 0.0f;
+
 		for (uniform int RowIdx = 0; RowIdx < RowNum; RowIdx++)
 		{
-			uniform const float Value = Input[BatchIdx * InputStride + RowIdx];
+			uniform const int RowOffset = RowIdx * ColNum;
 
-			if (Value != 0.0)
+			uniform const float Value = Input[BatchInputOffset + RowIdx];
+
+			WeightOffsetSum += Value * WeightOffsets[RowIdx];
+
+			uniform const float Scale = Value * WeightScales[RowIdx];
+
+			if (Scale != 0.0f)
 			{
-				uniform const float Offset = WeightOffsets[RowIdx];
-				uniform const float Scale = WeightScales[RowIdx];
-
 				foreach(ColIdx = 0 ... ColNum)
 				{
-					Output[BatchIdx * OutputStride + ColIdx] += Value * ((Scale * ((float)Weights[RowIdx * ColNum + ColIdx])) + Offset);
+					Output[BatchOutputOffset + ColIdx] += Scale * Weights[RowOffset + ColIdx];
 				}
 			}
+		}
+
+		foreach(ColIdx = 0 ... ColNum)
+		{
+			Output[BatchOutputOffset + ColIdx] += WeightOffsetSum;
 		}
 	}
 }
@@ -152,20 +170,20 @@ export void NNERuntimeBasicCPUOperatorMultiLinear(
 	uniform const int OutputStride,
 	uniform const int InputStride)
 {
-	foreach(BatchIdx = 0 ... BatchNum, BlockIdx = 0 ... BlockNum, ColIdx = 0 ... ColNum)
-	{
-		Output[BatchIdx * OutputStride + BlockIdx * ColNum + ColIdx] = Biases[BlockIdx * ColNum + ColIdx];
-	}
-
 	for (uniform int BatchIdx = 0; BatchIdx < BatchNum; BatchIdx++)
 	{
 		for (uniform int BlockIdx = 0; BlockIdx < BlockNum; BlockIdx++)
 		{
+			foreach(ColIdx = 0 ... ColNum)
+			{
+				Output[BatchIdx * OutputStride + BlockIdx * ColNum + ColIdx] = Biases[BlockIdx * ColNum + ColIdx];
+			}
+
 			for (uniform int RowIdx = 0; RowIdx < RowNum; RowIdx++)
 			{
 				uniform const float Value = Input[BatchIdx * InputStride + BlockIdx * RowNum + RowIdx];
 
-				if (Value != 0.0)
+				if (Value != 0.0f)
 				{
 					foreach (ColIdx = 0 ... ColNum)
 					{
@@ -291,6 +309,37 @@ export void NNERuntimeBasicCPUOperatorPReLU(
 	{
 		const float Value = Input[BatchIdx * InputStride + Idx];
 		Output[BatchIdx * OutputStride + Idx] = select(Value > 0.0f, Value, Alpha[Idx] * Value);
+	}
+}
+
+export void NNERuntimeBasicCPUOperatorSoftmax(
+	uniform float Output[],
+	uniform const float Input[],
+	uniform const int BatchNum,
+	uniform const int Num,
+	uniform const int OutputStride,
+	uniform const int InputStride)
+{
+	for (uniform int32 BatchIdx = 0; BatchIdx < BatchNum; BatchIdx++)
+	{
+		float Maxs = 0.0f;
+		foreach (Idx = 0 ... Num)
+		{
+			Maxs = max(Maxs, Input[BatchIdx * InputStride + Idx]);
+		}
+		uniform float Max = reduce_max(Maxs);
+
+		float Denoms = 0.0f;
+		foreach (Idx = 0 ... Num)
+		{
+			Denoms += exp(Input[BatchIdx * InputStride + Idx] - Max);
+		}
+		uniform float Denom = max(reduce_add(Denoms), 1e-8f);
+
+		foreach (Idx = 0 ... Num)
+		{
+			Output[BatchIdx * OutputStride + Idx] = exp(Input[BatchIdx * InputStride + Idx] - Max) / Denom;
+		}
 	}
 }
 

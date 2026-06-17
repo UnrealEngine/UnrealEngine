@@ -13,7 +13,7 @@ class TPressureProjection
 {
   public:
 	TPressureProjection() {}
-	~TPressureProjection() {}
+	~TPressureProjection() = default;
 
 	void Apply(const TUniformGrid<T, d>& Grid, TArrayFaceND<T, d>& Velocity, const TArrayND<bool, d>& Dirichlet, const TArrayFaceND<bool, d>& Neumann, const T dt)
 	{

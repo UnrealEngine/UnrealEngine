@@ -4,7 +4,7 @@
 
 #include "MuT/ASTOpMeshMorph.h"
 #include "HAL/PlatformMath.h"
-#include "MuR/ModelPrivate.h"
+#include "MuR/Model.h"
 #include "MuR/RefCounted.h"
 #include "MuR/Types.h"
 
@@ -30,11 +30,18 @@ namespace UE::Mutable::Private
 		if (OtherUntyped.GetOpType() == GetOpType())
 		{
 			const ASTOpMeshAddMetadata* Other = static_cast<const ASTOpMeshAddMetadata*>(&OtherUntyped);
-			return 
-				Source      == Other->Source      && 
-				Tags        == Other->Tags        && 
-				ResourceIds == Other->ResourceIds &&
-				SkeletonIds == Other->SkeletonIds;
+			return
+				Source == Other->Source &&
+				GameplayTags == Other->GameplayTags &&
+				AssetUserDataIds == Other->AssetUserDataIds &&
+				AnimationSlots == Other->AnimationSlots &&
+				SkeletonId == Other->SkeletonId &&
+				BonePosePriority == Other->BonePosePriority &&
+				SocketPriority == Other->SocketPriority &&
+				Sockets == Other->Sockets && 
+				PhysicsAssetId == Other->PhysicsAssetId &&
+				AdditionalPhysicsAssetIds == Other->AdditionalPhysicsAssetIds &&
+				RealTimeMorphNames == Other->RealTimeMorphNames;
 		}
 
 		return false;
@@ -45,10 +52,16 @@ namespace UE::Mutable::Private
 	{
 		Ptr<ASTOpMeshAddMetadata> NewOp = new ASTOpMeshAddMetadata();
 		NewOp->Source = MapChild(Source.child());
-		NewOp->Tags = Tags;
-		NewOp->ResourceIds = ResourceIds;
-		NewOp->SkeletonIds = SkeletonIds;
-
+		NewOp->SkeletonId = SkeletonId;
+		NewOp->GameplayTags = GameplayTags;
+		NewOp->AssetUserDataIds = AssetUserDataIds;
+		NewOp->AnimationSlots = AnimationSlots;
+		NewOp->BonePosePriority = BonePosePriority;
+		NewOp->SocketPriority = SocketPriority;
+		NewOp->Sockets = Sockets;
+		NewOp->PhysicsAssetId = PhysicsAssetId;
+		NewOp->AdditionalPhysicsAssetIds = AdditionalPhysicsAssetIds;
+		NewOp->RealTimeMorphNames = RealTimeMorphNames;
 		return NewOp;
 	}
 
@@ -59,9 +72,12 @@ namespace UE::Mutable::Private
 	}
 
 
-	uint64 ASTOpMeshAddMetadata::Hash() const
+	uint32 ASTOpMeshAddMetadata::Hash() const
 	{
-		uint64 Result = std::hash<ASTOp*>()(Source.child().get());
+		uint32 Result = GetTypeHash(GetOpType());
+
+		Result = HashCombineFast(Result, GetTypeHash(Source));
+
 		return Result;
 	}
 
@@ -69,57 +85,128 @@ namespace UE::Mutable::Private
 	void ASTOpMeshAddMetadata::Link(FProgram& Program, FLinkerOptions*)
 	{
 		// Already linked?
-		if (!linkedAddress)
-		{
-			linkedAddress = (OP::ADDRESS)Program.OpAddress.Num();
-	
-			OP::MeshAddMetadataArgs Args;
+		if (!LinkedAddress)
+		{	
+			FOperation::MeshAddMetadataArgs Args;
 			FMemory::Memzero(Args);
 		
-			Args.Source = Source ? Source->linkedAddress : 0;
+			Args.Source = Source ? Source->LinkedAddress : 0;
 			
-			using OpEnumFlags = OP::MeshAddMetadataArgs::EnumFlags;
+			using OpEnumFlags = FOperation::MeshAddMetadataArgs::EnumFlags;
 
 			Args.Flags = OpEnumFlags::None;
-			EnumAddFlags(Args.Flags, Tags.Num()        != 1 ? OpEnumFlags::IsTagList      : OpEnumFlags::None);
-			EnumAddFlags(Args.Flags, ResourceIds.Num() != 1 ? OpEnumFlags::IsResourceList : OpEnumFlags::None);
-			EnumAddFlags(Args.Flags, SkeletonIds.Num() != 1 ? OpEnumFlags::IsSkeletonList : OpEnumFlags::None);
+			
+			if (GameplayTags.Num())
+			{
+				EnumAddFlags(Args.Flags, OpEnumFlags::HasGameplayTags);
 
-			bool bIsTagList      = EnumHasAnyFlags(Args.Flags, OpEnumFlags::IsTagList);
-			bool bIsResourceList = EnumHasAnyFlags(Args.Flags, OpEnumFlags::IsResourceList);
-			bool bIsSkeletonList = EnumHasAnyFlags(Args.Flags, OpEnumFlags::IsSkeletonList);
-			if (bIsTagList)
-			{
-				Args.Tags.ListAddress = Program.AddConstant(Tags);
-			}
-			else
-			{
-				check(Tags.Num() > 0);
-				Args.Tags.TagAddress = Program.AddConstant(Tags[0]);
-			}
-
-			if (bIsResourceList)
-			{
-				Args.ResourceIds.ListAddress = Program.AddConstant(ResourceIds);
-			}
-			else
-			{
-				check(ResourceIds.Num() > 0);
-				Args.ResourceIds.ResourceId = ResourceIds[0];
+				if (GameplayTags.Num() > 1)
+				{
+					EnumAddFlags(Args.Flags, OpEnumFlags::IsGameplayTagList);
+					Args.GameplayTags.ListIndex = Program.AddConstant(GameplayTags);
+				}
+				else
+				{
+					Args.GameplayTags.NameIndex = Program.AddConstant(GameplayTags[0]);
+				}
 			}
 
-			if (bIsSkeletonList)
+			if (AssetUserDataIds.Num())
 			{
-				Args.SkeletonIds.ListAddress = Program.AddConstant(SkeletonIds);
+				EnumAddFlags(Args.Flags, OpEnumFlags::HasAssetUserData);
+
+				if (AssetUserDataIds.Num() > 1)
+				{
+					EnumAddFlags(Args.Flags, OpEnumFlags::IsAssetUserDataList);
+					Args.AssetUserDataIds.ListAddress = Program.AddConstant(AssetUserDataIds);
+				}
+				else
+				{
+					Args.AssetUserDataIds.PassthroughId = AssetUserDataIds[0];
+				}
 			}
-			else
+			
+			if (AnimationSlots.Num())
 			{
-				check(SkeletonIds.Num() > 0);
-				Args.SkeletonIds.SkeletonId = SkeletonIds[0];
+				EnumAddFlags(Args.Flags, OpEnumFlags::HasAnimationSlots);
+
+				if (AnimationSlots.Num() > 1)
+				{
+					TArray<FName> AnimSlotNames;
+					TArray<PASSTHROUGH_ID> AnimInstances;
+					
+					for (const TPair<FName, PASSTHROUGH_ID>& AnimationSlot : AnimationSlots)
+					{
+						AnimSlotNames.Add(AnimationSlot.Key);
+						AnimInstances.Add(AnimationSlot.Value);
+					}
+					
+					EnumAddFlags(Args.Flags, OpEnumFlags::IsAnimationSlotList);
+					Args.AnimSlotNames.ListIndex = Program.AddConstant(AnimSlotNames);
+					Args.AnimInstances.ListAddress = Program.AddConstant(AnimInstances);
+					
+				}
+				else
+				{
+					Args.AnimSlotNames.NameIndex = Program.AddConstant(AnimationSlots[0].Key);
+					Args.AnimInstances.PassthroughId = AnimationSlots[0].Value;
+				}
 			}
 
-			Program.OpAddress.Add((uint32)Program.ByteCode.Num());
-			AppendCode(Program.ByteCode, EOpType::ME_ADDMETADATA);
+			if (RealTimeMorphNames.Num())
+			{
+				EnumAddFlags(Args.Flags, OpEnumFlags::HasRealTimeMorphNames);
+
+				if (RealTimeMorphNames.Num() > 1)
+				{
+					EnumAddFlags(Args.Flags, OpEnumFlags::IsRealTimeMorphNamesList);
+					Args.RealTimeMorphNames.ListAddress = Program.AddConstant(RealTimeMorphNames);
+				}
+				else
+				{
+					Args.RealTimeMorphNames.StringAddress = Program.AddConstant(RealTimeMorphNames[0]);
+				}
+			}
+
+			Args.SkeletonId = SkeletonId;
+			Args.BonePosePriority = BonePosePriority;
+			Args.SocketPriority = SocketPriority;
+
+			if (Sockets.Num())
+			{
+				EnumAddFlags(Args.Flags, OpEnumFlags::HasSockets);
+
+				if (Sockets.Num() > 1)
+				{
+					EnumAddFlags(Args.Flags, OpEnumFlags::IsSocketsList);
+					Args.Sockets.ListAddress = Program.AddConstant(Sockets);
+				}
+				else
+				{
+					Args.Sockets.SocketId = Program.AddConstant(Sockets[0]);
+				}
+			}
+
+			Args.PhysicsAssetId = PhysicsAssetId;
+
+			if (AdditionalPhysicsAssetIds.Num())
+			{
+				EnumAddFlags(Args.Flags, OpEnumFlags::HasAdditionalPhysicsAsset);
+				if (AdditionalPhysicsAssetIds.Num() > 1)
+				{
+					EnumAddFlags(Args.Flags, OpEnumFlags::IsAdditionalPhysicsAssetList);
+					Args.AdditionalPhysicsAssetsIds.ListAddress = Program.AddConstant(AdditionalPhysicsAssetIds);
+				}
+				else
+				{
+					Args.AdditionalPhysicsAssetsIds.PassthroughId = AdditionalPhysicsAssetIds[0];
+				}
+			}
+
+			++Program.NumOps;
+			LinkedAddress = MakeProgramAddress(GetOpType(), Program.ByteCode.Num());
+
+			AppendCode(Program.ByteCode, GetOpType());
 			AppendCode(Program.ByteCode, Args);
 		}
 	}

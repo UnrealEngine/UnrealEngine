@@ -29,7 +29,7 @@ FColor GetTagMaskColor(const FZoneGraphTagMask TagMask, TConstArrayView<FZoneGra
 	return Weight > 0.0f ? (Color / Weight).ToFColor(true /*bSRGB*/) : FColor::Black;
 }
 
-void DrawZoneBoundary(const FZoneGraphStorage& ZoneStorage, int32 ZoneIndex, FPrimitiveDrawInterface* PDI, const FMatrix& LocalToWorld, const float LineThickness, const float DepthBias, const float Alpha)
+void DrawZoneBoundary(const FZoneGraphStorage& ZoneStorage, int32 ZoneIndex, FPrimitiveDrawInterface* PDI, const FMatrix& LocalToWorld, const float LineThickness, const float DepthBias, const float Alpha, const FZoneDrawAnnotator& Annotator)
 {
 	if (ZoneIndex < 0 || ZoneIndex >= ZoneStorage.Zones.Num())
 	{
@@ -38,12 +38,12 @@ void DrawZoneBoundary(const FZoneGraphStorage& ZoneStorage, int32 ZoneIndex, FPr
 
 	const UZoneGraphSettings* ZoneGraphSettings = GetDefault<UZoneGraphSettings>();
 	check(ZoneGraphSettings);
-	FZoneGraphTagMask VisTagMask = ZoneGraphSettings->GetVisualizedTags();
+	FZoneGraphTagMask VisTagMask = Annotator.VisualizedTagsOverride.Get(ZoneGraphSettings->GetVisualizedTags());
 	TConstArrayView<FZoneGraphTagInfo>TagInfo = ZoneGraphSettings->GetTagInfos();
 
 	const FZoneData& Zone = ZoneStorage.Zones[ZoneIndex];
 	const bool bTransform = !LocalToWorld.Equals(FMatrix::Identity);
-	FColor Color = GetTagMaskColor(Zone.Tags & VisTagMask, TagInfo);
+	FColor Color = GetTagMaskColor(Annotator.ZoneTagsOverride.Get(Zone.Tags) & VisTagMask, TagInfo);
 	Color.A = uint8(128 * Alpha);
 
 	FVector PrevPoint = bTransform ? FVector(LocalToWorld.TransformPosition(ZoneStorage.BoundaryPoints[Zone.BoundaryPointsEnd - 1])) : ZoneStorage.BoundaryPoints[Zone.BoundaryPointsEnd - 1];
@@ -273,7 +273,7 @@ void DrawLanePath(const FZoneGraphStorage& ZoneStorage, FPrimitiveDrawInterface*
 	}
 }
 
-void DrawZoneLanes(const FZoneGraphStorage& ZoneStorage, int32 ZoneIndex, FPrimitiveDrawInterface* PDI, const FMatrix& LocalToWorld, const float LineThickness, const float DepthBias, const float Alpha, const bool bDrawDetails, const FLaneHighlight& LaneHighlight)
+void DrawZoneLanes(const FZoneGraphStorage& ZoneStorage, int32 ZoneIndex, FPrimitiveDrawInterface* PDI, const FMatrix& LocalToWorld, const float LineThickness, const float DepthBias, const float Alpha, const bool bDrawDetails, const FLaneHighlight& LaneHighlight, const FZoneDrawAnnotator& Annotator)
 {
 	if (ZoneIndex < 0 || ZoneIndex >= ZoneStorage.Zones.Num())
 	{
@@ -282,7 +282,7 @@ void DrawZoneLanes(const FZoneGraphStorage& ZoneStorage, int32 ZoneIndex, FPrimi
 
 	const UZoneGraphSettings* ZoneGraphSettings = GetDefault<UZoneGraphSettings>();
 	check(ZoneGraphSettings);
-	FZoneGraphTagMask VisTagMask = ZoneGraphSettings->GetVisualizedTags();
+	FZoneGraphTagMask VisTagMask = Annotator.VisualizedTagsOverride.Get(ZoneGraphSettings->GetVisualizedTags());
 	TConstArrayView<FZoneGraphTagInfo>TagInfo = ZoneGraphSettings->GetTagInfos();
 
 	const FZoneData& Zone = ZoneStorage.Zones[ZoneIndex];
@@ -292,7 +292,7 @@ void DrawZoneLanes(const FZoneGraphStorage& ZoneStorage, int32 ZoneIndex, FPrimi
 	for (int32 LaneIdx = Zone.LanesBegin; LaneIdx < Zone.LanesEnd; LaneIdx++)
 	{
 		const FZoneLaneData& Lane = ZoneStorage.Lanes[LaneIdx];
-		FColor Color = GetTagMaskColor(Lane.Tags & VisTagMask, TagInfo);
+		FColor Color = GetTagMaskColor((Annotator.GetLaneTagsOverride.IsSet() ? Annotator.GetLaneTagsOverride.GetValue()(LaneIdx, Lane) : Lane.Tags) & VisTagMask, TagInfo);
 		bool bDrawTransparent = false;
 
 		FVector PrevPoint = bTransform ? FVector(LocalToWorld.TransformPosition(ZoneStorage.LanePoints[Lane.PointsBegin])) : ZoneStorage.LanePoints[Lane.PointsBegin];

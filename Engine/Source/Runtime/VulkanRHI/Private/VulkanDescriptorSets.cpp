@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "VulkanDescriptorSets.h"
+#include "VulkanDevice.h"
+#include "VulkanBindlessDescriptorManager.h"
 
 TAutoConsoleVariable<int32> GDynamicGlobalUBs(
 	TEXT("r.Vulkan.DynamicGlobalUBs"),
@@ -11,13 +13,8 @@ TAutoConsoleVariable<int32> GDynamicGlobalUBs(
 	ECVF_ReadOnly | ECVF_RenderThreadSafe
 );
 
-void FVulkanDescriptorSetsLayoutInfo::ProcessBindingsForStage(VkShaderStageFlagBits StageFlags, ShaderStage::EStage DescSetStage, const FVulkanShaderHeader& CodeHeader, FUniformBufferGatherInfo& OutUBGatherInfo) const
-{
-	OutUBGatherInfo.CodeHeaders[DescSetStage] = &CodeHeader;
-}
-
 template<bool bIsCompute>
-void FVulkanDescriptorSetsLayoutInfo::FinalizeBindings(const FVulkanDevice& Device, const FUniformBufferGatherInfo& UBGatherInfo, const TArrayView<FRHISamplerState*>& ImmutableSamplers, bool bUsesBindless)
+void FVulkanDescriptorSetsLayoutInfo::FinalizeBindings(const FVulkanDevice& Device, const FUniformBufferGatherInfo& UBGatherInfo, bool bUsesBindless)
 {
 	// We'll be reusing this struct
 	VkDescriptorSetLayoutBinding Binding;
@@ -28,7 +25,6 @@ void FVulkanDescriptorSetsLayoutInfo::FinalizeBindings(const FVulkanDevice& Devi
 	const bool bConvertPackedUBsToDynamic = !bUsesBindless && (bConvertAllUBsToDynamic || (GDynamicGlobalUBs.GetValueOnAnyThread() == 1));
 	const uint32 MaxDescriptorSetUniformBuffersDynamic = Device.GetLimits().maxDescriptorSetUniformBuffersDynamic;
 
-	int32 CurrentImmutableSampler = 0;
 	for (int32 Stage = 0; Stage < (bIsCompute ? ShaderStage::NumComputeStages : ShaderStage::NumGraphicsStages); ++Stage)
 	{
 		checkSlow(StageInfos[Stage].IsEmpty());
@@ -93,11 +89,11 @@ void FVulkanDescriptorSetsLayoutInfo::FinalizeBindings(const FVulkanDevice& Devi
 	}
 
 	CompileTypesUsageID();
-	GenerateHash(ImmutableSamplers, bIsCompute ? VK_PIPELINE_BIND_POINT_COMPUTE : VK_PIPELINE_BIND_POINT_GRAPHICS);
+	GenerateHash(bIsCompute ? VK_PIPELINE_BIND_POINT_COMPUTE : VK_PIPELINE_BIND_POINT_GRAPHICS);
 }
 
-template void FVulkanDescriptorSetsLayoutInfo::FinalizeBindings<true>(const FVulkanDevice& Device, const FUniformBufferGatherInfo& UBGatherInfo, const TArrayView<FRHISamplerState*>& ImmutableSamplers, bool bUsesBindless);
-template void FVulkanDescriptorSetsLayoutInfo::FinalizeBindings<false>(const FVulkanDevice& Device, const FUniformBufferGatherInfo& UBGatherInfo, const TArrayView<FRHISamplerState*>& ImmutableSamplers, bool bUsesBindless);
+template void FVulkanDescriptorSetsLayoutInfo::FinalizeBindings<true>(const FVulkanDevice& Device, const FUniformBufferGatherInfo& UBGatherInfo, bool bUsesBindless);
+template void FVulkanDescriptorSetsLayoutInfo::FinalizeBindings<false>(const FVulkanDevice& Device, const FUniformBufferGatherInfo& UBGatherInfo, bool bUsesBindless);
 
 
 // Increments a value and asserts on overflow.
@@ -160,7 +156,7 @@ void FVulkanDescriptorSetsLayoutInfo::AddDescriptor(int32 DescriptorSetIndex, co
 	}
 }
 
-void FVulkanDescriptorSetsLayoutInfo::GenerateHash(const TArrayView<FRHISamplerState*>& InImmutableSamplers, VkPipelineBindPoint InBindPoint)
+void FVulkanDescriptorSetsLayoutInfo::GenerateHash(VkPipelineBindPoint InBindPoint)
 {
 	const int32 LayoutCount = SetLayouts.Num();
 	Hash = FCrc::MemCrc32(&TypesUsageID, sizeof(uint32), LayoutCount);
@@ -450,24 +446,29 @@ void FVulkanDescriptorSetWriter::CheckAllWritten()
 	if (Writes == 0)
 		return;
 
+	auto GetWrittenMask = [WrittenMask=WrittenMask, ExcludedMask=ExcludedMask](int32 Index)
+	{
+			return WrittenMask[Index] | ExcludedMask[Index];
+	};
+
 	bool bFail = false;
 	if (Writes <= 32) //early out for the most common case.
 	{
-		bFail = WrittenMask[0] != ((1llu << Writes) - 1);
+		bFail = GetWrittenMask(0) != ((1llu << Writes) - 1);
 	}
 	else
 	{
 		const int32 Last = int32(WrittenMask.Num() - 1);
 		for (int32 i = 0; !bFail && i < Last; ++i)
 		{
-			uint64 Mask = WrittenMask[i];
+			const uint64 Mask = GetWrittenMask(i);
 			bFail = bFail || Mask != 0xffffffff;
 		}
 
 		const uint32 TailCount = Writes - (Last * 32);
 		check(TailCount != 0);
 		const uint32 TailMask = (1llu << TailCount) - 1;
-		bFail = bFail || TailMask != WrittenMask[Last];
+		bFail = bFail || TailMask != GetWrittenMask(Last);
 	}
 
 	if (bFail)
@@ -483,7 +484,7 @@ void FVulkanDescriptorSetWriter::CheckAllWritten()
 				Descriptors += FString::Printf(TEXT("\t\tDescriptorWrite %d/%d Was not written(Type %s)\n"), i, NumWrites, *TypeString);
 			}
 		}
-		UE_LOG(LogVulkanRHI, Warning, TEXT("Not All descriptors where filled out. this can/will cause a driver crash\n%s\n"), *Descriptors);
+		UE_LOGF(LogVulkanRHI, Warning, "Not All descriptors where filled out. this can/will cause a driver crash\n%ls\n", *Descriptors);
 		ensureMsgf(false, TEXT("Not All descriptors where filled out. this can/will cause a driver crash\n%s\n"), *Descriptors);
 	}
 #endif
@@ -522,5 +523,34 @@ void FVulkanDescriptorSetWriter::InitWrittenMasks(uint32 NumDescriptorWrites)
 	WrittenMask.SetNumZeroed(Size);
 	BaseWrittenMask.Empty(Size);
 	BaseWrittenMask.SetNumZeroed(Size);
+	ExcludedMask.Empty(Size);
+	ExcludedMask.SetNumZeroed(Size);
 #endif
+}
+
+void FVulkanDescriptorSetWriter::SetExcludedResources(const TArrayView<uint32> ExcludedResourceCount)
+{
+#if VULKAN_VALIDATE_DESCRIPTORS_WRITTEN	
+	for (uint32 DescriptorIndex : ExcludedResourceCount)
+	{
+		const uint32 Index = DescriptorIndex / 32;
+		const uint32 Mask = DescriptorIndex % 32;
+		ExcludedMask[Index] |= (1 << Mask);
+	}
+#endif
+}
+
+bool FVulkanDescriptorSetWriter::WriteBindlessUniformBuffer(FVulkanDevice& Device, uint32 DescriptorIndex, const FVulkanUniformBuffer* UniformBuffer)
+{
+	if (Device.GetBindlessDescriptorManager()->UseDescriptorHeaps())
+	{
+		BindlessUBIndices[DescriptorIndex] = UniformBuffer->GetBindlessHandle().GetIndex();
+		return true;
+	}
+	else
+	{
+		const VulkanRHI::FVulkanAllocation& Allocation = UniformBuffer->GetAllocation();
+		const VkDeviceSize Range = UniformBuffer->IsUniformView() ? PLATFORM_MAX_UNIFORM_BUFFER_RANGE : UniformBuffer->GetSize();
+		return WriteUniformBuffer(DescriptorIndex, Allocation.GetBufferHandle(), Allocation.HandleId, UniformBuffer->GetOffset(), Range);
+	}
 }

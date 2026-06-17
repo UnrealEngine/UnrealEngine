@@ -7,6 +7,8 @@
 #include "GeometryCollection/GeometryCollectionObject.h"
 #include "GeometryCollection/ManagedArray.h"
 
+#include "Rendering/RayTracingGeometryManager.h"
+
 #if WITH_EDITOR
 #include "NaniteBuilder.h"
 #endif
@@ -671,7 +673,7 @@ void CreateNaniteData(FGeometryCollectionBuiltMeshData&& InMeshData, FGeometryCo
 		nullptr, // RayTracingFallbackBuildSettings
 		NaniteSettings))
 	{
-		UE_LOG(LogStaticMesh, Error, TEXT("Failed to build Nanite for geometry collection. See previous line(s) for details."));
+		UE_LOGF(LogStaticMesh, Error, "Failed to build Nanite for geometry collection. See previous line(s) for details.");
 	}
 }
 
@@ -790,6 +792,57 @@ void FGeometryCollectionRenderData::InitResources(UGeometryCollection const& Own
 	if (bHasMeshData)
 	{
 		MeshResource.InitResources(Owner);
+
+#if RHI_RAYTRACING
+		if (IsRayTracingAllowed() && Owner.bSupportRayTracing && MeshDescription.NumVertices > 0)
+		{
+			FName OwnerName = Owner.GetFName();
+
+			ENQUEUE_RENDER_COMMAND(InitGeometryCollectiomRayTracingGeometry)(
+				[this, OwnerName](FRHICommandListImmediate& RHICmdList)
+				{
+					// Create a single ray tracing geometry group to be used by parts
+
+					check(RayTracingResource.GroupHandle.IsNull());
+					RayTracingResource.GroupHandle = GRayTracingGeometryManager->RegisterRayTracingGeometryGroup(/*NumLODs*/ 0, /*CurrentFirstLODIdx*/ 0);
+
+					// TODO: Combine sections using the same transform into a single BLAS
+
+					RayTracingResource.PartGeometries.SetNum(MeshDescription.SubSections.Num());
+
+					for (int32 SectionIndex = 0; SectionIndex < MeshDescription.SubSections.Num(); ++SectionIndex)
+					{
+						FRayTracingGeometryInitializer Initializer;
+						Initializer.DebugName = FDebugName(OwnerName, SectionIndex);
+						Initializer.GeometryType = RTGT_Triangles;
+						Initializer.bFastBuild = true;
+						Initializer.bAllowUpdate = false;
+						Initializer.TotalPrimitiveCount = 0;
+						Initializer.IndexBuffer = MeshResource.IndexBuffer.IndexBufferRHI;
+
+						{
+							const FGeometryCollectionMeshElement& Section = MeshDescription.SubSections[SectionIndex];
+
+							FRayTracingGeometrySegment Segment;
+							Segment.FirstPrimitive = Section.TriangleStart;
+							Segment.VertexBuffer = MeshResource.PositionVertexBuffer.VertexBufferRHI;
+							Segment.NumPrimitives = Section.TriangleCount;
+							Segment.MaxVertices = MeshResource.PositionVertexBuffer.GetNumVertices(); // TODO: investigate why Section.VertexEnd doesn't work here when using SubSections
+
+							Initializer.Segments.Add(Segment);
+
+							Initializer.TotalPrimitiveCount += Section.TriangleCount;
+						}
+
+						RayTracingResource.PartGeometries[SectionIndex].GroupHandle = RayTracingResource.GroupHandle;
+						RayTracingResource.PartGeometries[SectionIndex].LODIndex = FRayTracingGeometry::AdditionalGeometryLODIndex;
+						RayTracingResource.PartGeometries[SectionIndex].SetInitializer(MoveTemp(Initializer));
+						RayTracingResource.PartGeometries[SectionIndex].InitResource(RHICmdList);
+					}
+				}
+				);
+		}
+#endif // RHI_RAYTRACING
 	}
 
 	if (bHasNaniteData)
@@ -809,6 +862,24 @@ void FGeometryCollectionRenderData::ReleaseResources()
 
 	if (bHasMeshData)
 	{
+#if RHI_RAYTRACING
+		ENQUEUE_RENDER_COMMAND(CmdReleaseRayTracingGeometryGroup)(
+			[this](FRHICommandListImmediate&)
+			{
+				for (FRayTracingGeometry& PartRayTracingGeometry : RayTracingResource.PartGeometries)
+				{
+					PartRayTracingGeometry.ReleaseResource();
+				}
+				RayTracingResource.PartGeometries.Empty();
+
+				if (!RayTracingResource.GroupHandle.IsNull())
+				{
+					GRayTracingGeometryManager->ReleaseRayTracingGeometryGroup(RayTracingResource.GroupHandle);
+					RayTracingResource.GroupHandle = {};
+				}
+			});
+#endif
+
 		MeshResource.ReleaseResources();
 	}
 

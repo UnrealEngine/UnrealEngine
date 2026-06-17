@@ -238,9 +238,6 @@ FString FKismetBytecodeDisassembler::ReadString16(int32& ScriptIndex)
 	}
 	while ((Script[ScriptIndex-1] != 0) || (Script[ScriptIndex-2] != 0));
 
-	// Inline combine any surrogate pairs in the data when loading into a UTF-32 string
-	StringConv::InlineCombineSurrogates(Result);
-
 	return Result;
 }
 
@@ -859,11 +856,20 @@ void FKismetBytecodeDisassembler::ProcessCommon(int32& ScriptIndex, EExprToken O
 				break;
 
 			case EBlueprintTextLiteralType::LocalizedText:
+			case EBlueprintTextLiteralType::LocalizedTextWithNotes:
 				{
 					const FString SourceString = ReadString(ScriptIndex);
 					const FString KeyString = ReadString(ScriptIndex);
 					const FString Namespace = ReadString(ScriptIndex);
-					Ar.Logf(TEXT("%s $%X: literal text - localized text { namespace: \"%s\", key: \"%s\", source: \"%s\" }"), *Indents, (int32)Opcode, *Namespace, *KeyString, *SourceString);
+					if (TextLiteralType == EBlueprintTextLiteralType::LocalizedTextWithNotes)
+					{
+						const FString DevNotes = ReadString(ScriptIndex);
+						Ar.Logf(TEXT("%s $%X: literal text - localized text { namespace: \"%s\", key: \"%s\", source: \"%s\", devnotes: \"%s\" }"), *Indents, (int32)Opcode, *Namespace, *KeyString, *SourceString, *DevNotes);
+					}
+					else
+					{
+						Ar.Logf(TEXT("%s $%X: literal text - localized text { namespace: \"%s\", key: \"%s\", source: \"%s\" }"), *Indents, (int32)Opcode, *Namespace, *KeyString, *SourceString);
+					}
 				}
 				break;
 
@@ -1244,10 +1250,15 @@ void FKismetBytecodeDisassembler::ProcessCommon(int32& ScriptIndex, EExprToken O
 			SerializeExpr(ScriptIndex);
 			break;
 		}
+	case EX_AutoRtfmAbort:
+		{
+			Ar.Logf(TEXT("%s $%X: EX_AutoRtfmAbort"), *Indents, (int32)Opcode);
+			break;
+		}
 	default:
 		{
 			// This should never occur.
-			UE_LOG(LogScriptDisassembler, Warning, TEXT("Unknown bytecode 0x%02X; ignoring it"), (uint8)Opcode );
+			UE_LOGF(LogScriptDisassembler, Warning, "Unknown bytecode 0x%02X; ignoring it", (uint8)Opcode );
 			break;
 		}
 	}

@@ -26,12 +26,12 @@ void ULocationBasedNetObjectPrioritizer::Deinit()
 	WorldLocations = nullptr;
 }
 
-void ULocationBasedNetObjectPrioritizer::OnMaxInternalNetRefIndexIncreased(uint32 NewMaxInternalIndex)
+void ULocationBasedNetObjectPrioritizer::OnMaxInternalNetRefIndexIncreased(UE::Net::FInternalNetRefIndex NewMaxInternalIndex)
 {
 	AssignedLocationIndices.SetNumBits(NewMaxInternalIndex);
 }
 
-bool ULocationBasedNetObjectPrioritizer::AddObject(uint32 ObjectIndex, FNetObjectPrioritizerAddObjectParams& Params)
+bool ULocationBasedNetObjectPrioritizer::AddObject(UE::Net::FInternalNetRefIndex ObjectIndex, FNetObjectPrioritizerAddObjectParams& Params)
 {
 	// We support either a world location in the state, tagged with RepTag_WorldLocation, or via the WorldLocations instance.
 	UE::Net::FRepTagFindInfo TagInfo;
@@ -65,7 +65,7 @@ bool ULocationBasedNetObjectPrioritizer::AddObject(uint32 ObjectIndex, FNetObjec
 	return true;
 }
 
-void ULocationBasedNetObjectPrioritizer::RemoveObject(uint32 ObjectIndex, const FNetObjectPrioritizationInfo& Info)
+void ULocationBasedNetObjectPrioritizer::RemoveObject(UE::Net::FInternalNetRefIndex ObjectIndex, const FNetObjectPrioritizationInfo& Info)
 {
 	const FObjectLocationInfo& ObjectInfo = static_cast<const FObjectLocationInfo&>(Info);
 	FreeLocation(ObjectInfo.GetLocationIndex());
@@ -111,7 +111,7 @@ void ULocationBasedNetObjectPrioritizer::SetLocation(const FObjectLocationInfo& 
 	Locations[Info.GetLocationIndex()] = Location;
 }
 
-void ULocationBasedNetObjectPrioritizer::UpdateLocation(const uint32 ObjectIndex, const FObjectLocationInfo& Info, const UE::Net::FReplicationInstanceProtocol* InstanceProtocol)
+void ULocationBasedNetObjectPrioritizer::UpdateLocation(const UE::Net::FInternalNetRefIndex ObjectIndex, const FObjectLocationInfo& Info, const UE::Net::FReplicationInstanceProtocol* InstanceProtocol)
 {
 	if (Info.IsUsingWorldLocations())
 	{

@@ -6,6 +6,7 @@
 #include "DetailCategoryBuilder.h"
 #include "DetailLayoutBuilder.h"
 #include "DetailWidgetRow.h"
+#include "DocumentTemplates/MetasoundFrontendDocumentTemplate.h"
 #include "EdGraph/EdGraphSchema.h"
 #include "Framework/Application/SlateApplication.h"
 #include "IDetailCustomization.h"
@@ -24,7 +25,7 @@
 #include "PropertyHandle.h"
 #include "PropertyRestriction.h"
 #include "ScopedTransaction.h"
-#include "SSearchableComboBox.h"
+#include "Widgets/Input/SSearchableComboBox.h"
 #include "STextPropertyEditableTextBox.h"
 #include "Types/SlateEnums.h"
 #include "UObject/NameTypes.h"
@@ -352,13 +353,10 @@ namespace Metasound
 
 			virtual void CustomizeDefaultCategory(IDetailLayoutBuilder& InDetailLayout);
 			virtual void CustomizeGeneralCategory(IDetailLayoutBuilder& InDetailLayout);
+			virtual void ConfigureLiteralCustomization(FMetasoundDefaultLiteralCustomizationBase&) { }
 
 			virtual EVisibility GetDefaultVisibility() const { return EVisibility::Visible; }
 			virtual TAttribute<bool> GetEnabled() const { return { }; }
-			virtual const TOptional<FResetToDefaultOverride>& GetResetOverride() const { return ResetOverride; }
-
-			UE_DEPRECATED(5.5, "Use GetEnabled attribute instead")
-			virtual bool IsDefaultEditable() const { return true; }
 
 			virtual bool IsInterfaceMember() const { return false; }
 
@@ -375,12 +373,12 @@ namespace Metasound
 			void OnNameCommitted(const FText& InNewName, ETextCommit::Type InTextCommit);
 
 		protected:
+			FMetaSoundFrontendDocumentBuilder* GetBuilder() const;
+
 			TWeakObjectPtr<UMetasoundEditorGraphMember> GraphMember;
 
 			TSharedPtr<SEditableTextBox> NameEditableTextBox;
 			FMetasoundDataTypeSelector DataTypeSelector;
-
-			TOptional<FResetToDefaultOverride> ResetOverride;
 
 			bool bIsNameInvalid = false;
 
@@ -404,6 +402,9 @@ namespace Metasound
 			ECheckBoxState OnGetConstructorPinCheckboxState(TWeakObjectPtr<UMetasoundEditorGraphVertex> InGraphMember) const;
 			void OnConstructorPinStateChanged(TWeakObjectPtr<UMetasoundEditorGraphVertex> InGraphMember, ECheckBoxState InNewState);
 
+			const Frontend::FTemplateVertexMetadata* GetConstTemplateMetadata() const;
+			Frontend::FTemplateVertexMetadata* GetTemplateMetadata() const;
+
 			TSharedPtr<SCheckBox> ConstructorPinCheckbox;
 
 #if WITH_EDITORONLY_DATA
@@ -422,14 +423,10 @@ namespace Metasound
 			virtual ~FMetasoundInputDetailCustomization() = default;
 			
 			virtual void CustomizeDetails(IDetailLayoutBuilder& InDetailLayout) override;
+			virtual void ConfigureLiteralCustomization(FMetasoundDefaultLiteralCustomizationBase& InLiteralCustomization) override;
 			virtual TAttribute<bool> GetEnabled() const override;
-			virtual bool IsDefaultEditable() const override;
 
 		private:
-			bool GetInputInheritsDefault() const;
-			void SetInputInheritsDefault();
-			void ClearInputInheritsDefault();
-
 			TAttribute<bool> Enabled;
 		};
 

@@ -174,7 +174,7 @@ void FConcertClientPackageBridge::HandlePackagePreSave(UPackage* Package, FObjec
 		}
 	}
 
-	UE_LOG(LogConcert, Verbose, TEXT("Asset Pre-Saved: %s"), *Package->GetName());
+	UE_LOGF(LogConcert, Verbose, "Asset Pre-Saved: %ls", *Package->GetName());
 }
 
 void FConcertClientPackageBridge::OnEndFrame()
@@ -227,7 +227,7 @@ void FConcertClientPackageBridge::HandlePackageSaved(const FString& PackageFilen
 	PackageInfo.bCanSkipHotReload = CanSkipHotReload(PackageInfo);
 	PendingPackageInfos.Add(FConcertPackageInfoTuple(MoveTemp(PackageInfo), PackageFilename));
 
-	UE_LOG(LogConcert, Verbose, TEXT("Asset Saved: %s"), *Package->GetName());
+	UE_LOGF(LogConcert, Verbose, "Asset Saved: %ls", *Package->GetName());
 }
 
 void FConcertClientPackageBridge::HandleAssetAdded(UObject *Object)
@@ -288,7 +288,7 @@ void FConcertClientPackageBridge::HandleAssetAdded(UObject *Object)
 		}
 	}
 
-	UE_LOG(LogConcert, Verbose, TEXT("Asset Added: %s"), *Package->GetName());
+	UE_LOGF(LogConcert, Verbose, "Asset Added: %ls", *Package->GetName());
 }
 
 void FConcertClientPackageBridge::HandleAssetDeleted(UObject *Object)
@@ -304,7 +304,7 @@ void FConcertClientPackageBridge::HandleAssetDeleted(UObject *Object)
 	const FConcertPackageInfo PackageInfo = ConcertSyncClientUtil::FillPackageInfo(Package, nullptr, EConcertPackageUpdateType::Deleted);
 	OnLocalPackageEventDelegate.Broadcast(PackageInfo, FString());
 
-	UE_LOG(LogConcert, Verbose, TEXT("Asset Deleted: %s"), *Package->GetName());
+	UE_LOGF(LogConcert, Verbose, "Asset Deleted: %ls", *Package->GetName());
 }
 
 void FConcertClientPackageBridge::HandleAssetRenamed(const FAssetData& Data, const FString& OldName)
@@ -317,7 +317,7 @@ void FConcertClientPackageBridge::HandleAssetRenamed(const FAssetData& Data, con
 	const FName OldPackageName = *FPackageName::ObjectPathToPackageName(OldName);
 	PackagesBeingRenamed.Add(OldPackageName, Data.PackageName);
 
-	UE_LOG(LogConcert, Verbose, TEXT("Asset Renamed: %s -> %s"), *OldPackageName.ToString(), *Data.PackageName.ToString());
+	UE_LOGF(LogConcert, Verbose, "Asset Renamed: %ls -> %ls", *OldPackageName.ToString(), *Data.PackageName.ToString());
 }
 
 void FConcertClientPackageBridge::HandleAssetReload(const EPackageReloadPhase InPackageReloadPhase, FPackageReloadedEvent* InPackageReloadedEvent)
@@ -335,7 +335,7 @@ void FConcertClientPackageBridge::HandleAssetReload(const EPackageReloadPhase In
 		{
 			OnLocalPackageDiscardedDelegate.Broadcast(Package);
 
-			UE_LOG(LogConcert, Verbose, TEXT("Asset Discarded: %s"), *Package->GetName());
+			UE_LOGF(LogConcert, Verbose, "Asset Discarded: %ls", *Package->GetName());
 		}
 	}
 }
@@ -355,7 +355,7 @@ void FConcertClientPackageBridge::HandleMapChanged(UWorld* InWorld, EMapChangeTy
 		{
 			OnLocalPackageDiscardedDelegate.Broadcast(Package);
 
-			UE_LOG(LogConcert, Verbose, TEXT("Asset Discarded: %s"), *Package->GetName());
+			UE_LOGF(LogConcert, Verbose, "Asset Discarded: %ls", *Package->GetName());
 		}
 	}
 }

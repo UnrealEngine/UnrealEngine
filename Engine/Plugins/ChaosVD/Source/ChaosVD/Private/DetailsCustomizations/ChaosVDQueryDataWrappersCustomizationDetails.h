@@ -26,7 +26,7 @@ class FChaosVDQueryVisitDataCustomization : public IDetailCustomization
 public:
 	FChaosVDQueryVisitDataCustomization(const TWeakPtr<SChaosVDMainTab>& InMainTab);
 
-	virtual ~FChaosVDQueryVisitDataCustomization() override {}
+	virtual ~FChaosVDQueryVisitDataCustomization() override = default;
 
 	static TSharedRef<IDetailCustomization> MakeInstance(TWeakPtr<SChaosVDMainTab> MainTab);
 	void ReplaceParticleIndexWithParticleName(IDetailLayoutBuilder& DetailBuilder);
@@ -45,7 +45,7 @@ public:
 	{
 	}
 
-	virtual ~FChaosVDQueryVisitDataPropertyCustomization() override {}
+	virtual ~FChaosVDQueryVisitDataPropertyCustomization() override = default;
 
 	static TSharedRef<IPropertyTypeCustomization> MakeInstance(TWeakPtr<SChaosVDMainTab> MainTab);
 
@@ -61,7 +61,7 @@ class FChaosVDQueryDataWrapperCustomization : public IDetailCustomization
 {
 public:
 	FChaosVDQueryDataWrapperCustomization(){};
-	virtual ~FChaosVDQueryDataWrapperCustomization() override{};
+	virtual ~FChaosVDQueryDataWrapperCustomization() override= default;
 
 	static TSharedRef<IDetailCustomization> MakeInstance();
 

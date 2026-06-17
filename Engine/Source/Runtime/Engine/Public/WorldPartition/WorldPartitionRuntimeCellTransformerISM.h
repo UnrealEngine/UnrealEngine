@@ -16,9 +16,15 @@ class UWorldPartitionRuntimeCellTransformerISM : public UWorldPartitionRuntimeCe
 public:
 	virtual void Transform(ULevel* InLevel) override;
 
-private:
-	bool CanAutoInstanceActor(AActor* InActor) const;
-	bool CanRemoveActor(AActor* InActor) const;
+protected:
+	/** Whether the actor can be processed by the transformer. */
+	virtual bool IsActorTransformable(AActor* InActor) const { return true; }
+	/** Whether the component can be processed by the transformer. */
+	virtual bool IsComponentTransformable(UActorComponent* InComponent) const { return true; }
+
+	virtual bool CanIgnoreComponent(const UActorComponent* InComponent) const override;
+	virtual bool CanAutoInstanceActor(AActor* InActor) const;
+	virtual bool CanRemoveActor(AActor* InActor) const;
 #endif
 
 #if WITH_EDITORONLY_DATA
@@ -34,6 +40,10 @@ public:
 	/** Minimum number of instances required to allow converting actors to ISM */
 	UPROPERTY(EditAnywhere, Category = ISM)
 	uint32 MinNumInstances;
+
+	/** When true, bucket additionally on UPrimitiveComponent fields the merge would otherwise drop (e.g. CanCharacterStepUpOn). */
+	UPROPERTY(EditAnywhere, Category = ISM)
+	bool bStrictBucketing = false;
 #endif
 };
 

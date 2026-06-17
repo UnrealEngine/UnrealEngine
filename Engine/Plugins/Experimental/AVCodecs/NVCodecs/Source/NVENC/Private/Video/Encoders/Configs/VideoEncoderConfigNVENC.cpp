@@ -19,7 +19,7 @@ TAVResult<NV_ENC_PARAMS_RC_MODE> FVideoEncoderConfigNVENC::ConvertRateControlMod
 	case ERateControlMode::CBR:
 		return NV_ENC_PARAMS_RC_CBR;
 	default:
-		return FAVResult(EAVResult::ErrorUnsupported, FString::Printf(TEXT("Rate control mode %d is not supported"), Mode), TEXT("NVENC"));
+		return FAVResult(EAVResult::ErrorUnsupported, FString::Printf(TEXT("Rate control mode %d is not supported"), EnumToUnderlyingType(Mode)), TEXT("NVENC"));
 	}
 }
 
@@ -34,7 +34,7 @@ TAVResult<ERateControlMode> FVideoEncoderConfigNVENC::ConvertRateControlMode(NV_
 	case NV_ENC_PARAMS_RC_CBR:
 		return ERateControlMode::CBR;
 	default:
-		return FAVResult(EAVResult::ErrorUnsupported, FString::Printf(TEXT("Rate control mode %d is not supported"), Mode), TEXT("NVENC"));
+		return FAVResult(EAVResult::ErrorUnsupported, FString::Printf(TEXT("Rate control mode %d is not supported"), EnumToUnderlyingType(Mode)), TEXT("NVENC"));
 	}
 }
 
@@ -49,7 +49,7 @@ TAVResult<NV_ENC_MULTI_PASS> FVideoEncoderConfigNVENC::ConvertMultipassMode(EMul
 	case EMultipassMode::Full:
 		return NV_ENC_TWO_PASS_FULL_RESOLUTION;
 	default:
-		return FAVResult(EAVResult::ErrorUnsupported, FString::Printf(TEXT("Multipass mode %d is not supported"), Mode), TEXT("NVENC"));
+		return FAVResult(EAVResult::ErrorUnsupported, FString::Printf(TEXT("Multipass mode %d is not supported"), EnumToUnderlyingType(Mode)), TEXT("NVENC"));
 	}
 }
 
@@ -64,7 +64,7 @@ TAVResult<EMultipassMode> FVideoEncoderConfigNVENC::ConvertMultipassMode(NV_ENC_
 	case NV_ENC_TWO_PASS_FULL_RESOLUTION:
 		return EMultipassMode::Full;
 	default:
-		return FAVResult(EAVResult::ErrorUnsupported, FString::Printf(TEXT("Multipass mode %d is not supported"), Mode), TEXT("NVENC"));
+		return FAVResult(EAVResult::ErrorUnsupported, FString::Printf(TEXT("Multipass mode %d is not supported"), EnumToUnderlyingType(Mode)), TEXT("NVENC"));
 	}
 }
 
@@ -81,7 +81,7 @@ TAVResult<NV_ENC_BUFFER_FORMAT> FVideoEncoderConfigNVENC::ConvertFormat(EVideoFo
 	case EVideoFormat::P010:
 		return NV_ENC_BUFFER_FORMAT::NV_ENC_BUFFER_FORMAT_YUV420_10BIT;
 	default:
-		return FAVResult(EAVResult::ErrorUnsupported, FString::Printf(TEXT("Pixel format %d is not supported"), Format), TEXT("NVENC"));
+		return FAVResult(EAVResult::ErrorUnsupported, FString::Printf(TEXT("Pixel format %d is not supported"), EnumToUnderlyingType(Format)), TEXT("NVENC"));
 	}
 
 	// NV_ENC_BUFFER_FORMAT::NV_ENC_BUFFER_FORMAT_YUV420_10BIT : NV_ENC_BUFFER_FORMAT::NV_ENC_BUFFER_FORMAT_IYUV;
@@ -255,7 +255,7 @@ DLLEXPORT FAVResult FAVExtension::TransformConfig(FVideoEncoderConfigNVENC& OutC
 		case EH264Profile::High444:
 			return NV_ENC_H264_PROFILE_HIGH_444_GUID;
 		default:
-			return FAVResult(EAVResult::ErrorUnsupported, FString::Printf(TEXT("H264 profile %d is not supported"), Profile), TEXT("NVENC"));
+			return FAVResult(EAVResult::ErrorUnsupported, FString::Printf(TEXT("H264 profile %d is not supported"), EnumToUnderlyingType(Profile)), TEXT("NVENC"));
 		}
 		};
 
@@ -284,7 +284,7 @@ DLLEXPORT FAVResult FAVExtension::TransformConfig(FVideoEncoderConfigNVENC& OutC
 		case EH264AdaptiveTransformMode::Enable:
 			return NV_ENC_H264_ADAPTIVE_TRANSFORM_ENABLE;
 		default:
-			return FAVResult(EAVResult::ErrorUnsupported, FString::Printf(TEXT("H264 transform mode %d is not supported"), TransformMode), TEXT("NVENC"));
+			return FAVResult(EAVResult::ErrorUnsupported, FString::Printf(TEXT("H264 transform mode %d is not supported"), EnumToUnderlyingType(TransformMode)), TEXT("NVENC"));
 		}
 		};
 
@@ -306,7 +306,7 @@ DLLEXPORT FAVResult FAVExtension::TransformConfig(FVideoEncoderConfigNVENC& OutC
 		case EH264EntropyCodingMode::CAVLC:
 			return NV_ENC_H264_ENTROPY_CODING_MODE_CAVLC;
 		default:
-			return FAVResult(EAVResult::ErrorUnsupported, FString::Printf(TEXT("H264 entropy coding mode %d is not supported"), EntropyCodingMode), TEXT("NVENC"));
+			return FAVResult(EAVResult::ErrorUnsupported, FString::Printf(TEXT("H264 entropy coding mode %d is not supported"), EnumToUnderlyingType(EntropyCodingMode)), TEXT("NVENC"));
 		}
 		};
 
@@ -368,7 +368,7 @@ DLLEXPORT FAVResult FAVExtension::TransformConfig(FVideoEncoderConfigNVENC& OutC
 		case EH265Profile::Main12:
 			return NV_ENC_HEVC_PROFILE_FREXT_GUID;
 		default:
-			return FAVResult(EAVResult::ErrorUnsupported, FString::Printf(TEXT("H265 profile %d is not supported"), Profile), TEXT("NVENC"));
+			return FAVResult(EAVResult::ErrorUnsupported, FString::Printf(TEXT("H265 profile %d is not supported"), EnumToUnderlyingType(Profile)), TEXT("NVENC"));
 		}
 		};
 
@@ -436,7 +436,7 @@ DLLEXPORT FAVResult FAVExtension::TransformConfig(FVideoEncoderConfigNVENC& OutC
 		case EAV1Profile::Main:
 			return NV_ENC_AV1_PROFILE_MAIN_GUID;
 		default:
-			return FAVResult(EAVResult::ErrorUnsupported, FString::Printf(TEXT("AV1 profile %d is not supported"), Profile), TEXT("NVENC"));
+			return FAVResult(EAVResult::ErrorUnsupported, FString::Printf(TEXT("AV1 profile %d is not supported"), EnumToUnderlyingType(Profile)), TEXT("NVENC"));
 		}
 		};
 

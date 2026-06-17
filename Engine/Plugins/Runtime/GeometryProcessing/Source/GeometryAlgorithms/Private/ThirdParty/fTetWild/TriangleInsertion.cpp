@@ -363,7 +363,7 @@ bool floatTetWild::insert_one_triangle(int insert_f_id, const std::vector<Vector
             if(is_uninserted_face_covered(insert_f_id, input_vertices, input_faces, cut_t_ids, mesh))
                 return true;
         }
-		UE_LOG(LogTemp, Warning, TEXT("fTetWild failure in get_intersecting_edges_and_points"));
+		UE_LOGF(LogTemp, Warning, "fTetWild failure in get_intersecting_edges_and_points");
         return false;
     }
     //have to add all cut_t_ids
@@ -387,7 +387,7 @@ bool floatTetWild::insert_one_triangle(int insert_f_id, const std::vector<Vector
             if(is_uninserted_face_covered(insert_f_id, input_vertices, input_faces, cut_t_ids, mesh))
                 return true;
         }
-		UE_LOG(LogTemp, Warning, TEXT("fTetWild failure in subdivide_tets"));
+		UE_LOGF(LogTemp, Warning, "fTetWild failure in subdivide_tets");
         return false;
     }
 
@@ -1221,7 +1221,7 @@ bool floatTetWild::insert_boundary_edges(const std::vector<Vector3> &input_verti
             }
         }
         if (n_f_ids.empty()) {
-            UE_LOG(LogTemp, Warning, TEXT("fTetWild failure in insert_boundary_edges: n_f_ids is empty"));
+            UE_LOGF(LogTemp, Warning, "fTetWild failure in insert_boundary_edges: n_f_ids is empty");
             continue;
         }
 
@@ -1240,7 +1240,7 @@ bool floatTetWild::insert_boundary_edges(const std::vector<Vector3> &input_verti
                 is_face_inserted[f_id] = false;
             is_all_inserted = false;
 
-            UE_LOG(LogTemp, Warning, TEXT("fTetWild failure in insert_boundary_edges_get_intersecting_edges_and_points"));
+            UE_LOGF(LogTemp, Warning, "fTetWild failure in insert_boundary_edges_get_intersecting_edges_and_points");
             continue;
         }
         if (points.empty()) { ///if all snapped
@@ -1299,12 +1299,12 @@ bool floatTetWild::insert_boundary_edges(const std::vector<Vector3> &input_verti
                     mark_known_surface_fs(f, KNOWN_NOT_SURFACE);
                 }
                 known_not_surface_fs.insert(known_not_surface_fs.end(), cut_fs.begin(), cut_fs.end());
-				UE_LOG(LogTemp, Warning, TEXT("fTetWild failure in subdivide_tets"));
+				UE_LOGF(LogTemp, Warning, "fTetWild failure in subdivide_tets");
             } else {
                 for (auto &f: cut_fs)
                     mark_known_surface_fs(f, KNOWN_SURFACE);
                 known_surface_fs.insert(known_surface_fs.end(), cut_fs.begin(), cut_fs.end());
-				UE_LOG(LogTemp, Warning, TEXT("fTetWild semi-failure in subdivide_tets"));
+				UE_LOGF(LogTemp, Warning, "fTetWild semi-failure in subdivide_tets");
             }
 
             is_all_inserted = false;//unless now

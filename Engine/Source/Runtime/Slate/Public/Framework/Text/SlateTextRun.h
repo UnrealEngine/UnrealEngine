@@ -24,7 +24,7 @@ public:
 
 public:
 
-	virtual ~FSlateTextRun() {}
+	virtual ~FSlateTextRun() = default;
 
 	SLATE_API virtual FTextRange GetTextRange() const override;
 	SLATE_API virtual void SetTextRange( const FTextRange& Value ) override;

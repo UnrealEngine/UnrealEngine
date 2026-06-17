@@ -10,34 +10,34 @@
 namespace dnac {
 
 class RemoveMeshCommand::Impl : public CommandImplBase<Impl> {
-    private:
-        using Super = CommandImplBase<Impl>;
+private:
+    using Super = CommandImplBase<Impl>;
 
-    public:
-        explicit Impl(MemoryResource* memRes_) :
-            Super{memRes_},
-            meshIndices{memRes_} {
-        }
+public:
+    explicit Impl(MemoryResource* memRes_) :
+        Super{memRes_},
+        meshIndices{memRes_} {
+    }
 
-        void setMeshIndex(std::uint16_t meshIndex_) {
-            meshIndices.resize(1);
-            meshIndices[0] = meshIndex_;
-        }
+    void setMeshIndex(std::uint16_t meshIndex_) {
+        meshIndices.resize(1);
+        meshIndices[0] = meshIndex_;
+    }
 
-        void setMeshIndices(ConstArrayView<std::uint16_t> meshIndices_) {
-            meshIndices.assign(meshIndices_.begin(), meshIndices_.end());
-        }
+    void setMeshIndices(ConstArrayView<std::uint16_t> meshIndices_) {
+        meshIndices.assign(meshIndices_.begin(), meshIndices_.end());
+    }
 
-        void run(DNACalibDNAReaderImpl* output) {
-            output->removeMeshes(ConstArrayView<std::uint16_t>{meshIndices});
-        }
+    void run(DNACalibDNAReaderImpl* output) {
+        output->removeMeshes(ConstArrayView<std::uint16_t>{meshIndices});
+    }
 
-    private:
-        Vector<std::uint16_t> meshIndices;
-
+private:
+    Vector<std::uint16_t> meshIndices;
 };
 
-RemoveMeshCommand::RemoveMeshCommand(MemoryResource* memRes) : pImpl{makeScoped<Impl>(memRes)} {
+RemoveMeshCommand::RemoveMeshCommand(MemoryResource* memRes) :
+    pImpl{makeScoped<Impl>(memRes)} {
 }
 
 RemoveMeshCommand::RemoveMeshCommand(std::uint16_t meshIndex, MemoryResource* memRes) :

@@ -1,11 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using CSVStats;
+using PerfReportTool;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text.RegularExpressions;
 using System.Xml.Linq;
-using PerfReportTool;
-using CSVStats;
 
 namespace PerfSummaries
 {
@@ -464,7 +465,7 @@ namespace PerfSummaries
 			// Output HTML
 			if (bWriteHtml)
 			{
-				htmlSection = new HtmlSection(title, bStartCollapsed);
+				htmlSection = new HtmlSection(title, bStartCollapsed, MakeSectionId(title));
 
 				htmlSection.WriteLine("  <table border='0' style='width:1400'>");
 				htmlSection.WriteLine("  <tr>");

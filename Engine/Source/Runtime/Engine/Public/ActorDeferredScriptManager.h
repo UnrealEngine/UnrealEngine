@@ -75,8 +75,3 @@ private:
 };
 
 #endif
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_4
-#include "AssetCompilingManager.h"
-#include "AsyncCompilationHelpers.h"
-#endif

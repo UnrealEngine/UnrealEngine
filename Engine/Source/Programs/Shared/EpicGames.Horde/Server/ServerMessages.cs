@@ -31,8 +31,12 @@ namespace EpicGames.Horde.Server
 		/// <summary>
 		/// List of plugins
 		/// </summary>
-		public ServerPluginInfoResponse[] Plugins { get; set; } = Array.Empty<ServerPluginInfoResponse>();
+		public ServerPluginInfoResponse[] Plugins { get; set; } = [];
 
+		/// <summary>
+		/// The environment that the server is running in (e.g. "Development", "Production")
+		/// </summary>
+		public string? Environment { get; set; }
 	}
 
 	/// <summary>
@@ -171,6 +175,11 @@ namespace EpicGames.Horde.Server
 		/// Detailed response
 		/// </summary>
 		public string? Detail { get; set; }
+
+		/// <summary>
+		/// Warnings generated during config processing (e.g. diamond include dependencies)
+		/// </summary>
+		public string[] Warnings { get; set; } = [];
 	}
 
 	/// <summary>
@@ -187,7 +196,7 @@ namespace EpicGames.Horde.Server
 		/// <summary>
 		/// List of updates
 		/// </summary>
-		public ServerStatusUpdate[] Updates { get; set; } = Array.Empty<ServerStatusUpdate>();
+		public ServerStatusUpdate[] Updates { get; set; } = [];
 	}
 
 	/// <summary>
@@ -240,7 +249,7 @@ namespace EpicGames.Horde.Server
 		/// <summary>
 		/// List of subsystem statuses
 		/// </summary>
-		public ServerStatusSubsystem[] Statuses { get; set; } = Array.Empty<ServerStatusSubsystem>();
+		public ServerStatusSubsystem[] Statuses { get; set; } = [];
 	}
 
 	/// <summary>
@@ -250,7 +259,8 @@ namespace EpicGames.Horde.Server
 	/// <param name="Description">Optional description of the plugin</param>
 	/// <param name="Loaded">Whether the plugin is loaded</param>
 	/// <param name="Version">The version of the plugin assembly</param>
-	public record ServerPluginInfoResponse(string Name, string? Description, bool Loaded, string? Version = null);
+	/// <param name="UserAcls">List of ACL actions the current user has for this plugin</param>
+	public record ServerPluginInfoResponse(string Name, string? Description, bool Loaded, string? Version = null, string[]? UserAcls = null);
 
 }
 

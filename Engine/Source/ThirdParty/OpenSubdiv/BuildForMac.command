@@ -6,7 +6,7 @@ LIBRARY_NAME="OpenSubdiv"
 REPOSITORY_NAME="OpenSubdiv"
 
 # Informational, for the usage message.
-CURRENT_LIBRARY_VERSION=3.6.0
+CURRENT_LIBRARY_VERSION=3.7.0
 
 BUILD_SCRIPT_NAME="$(basename $BASH_SOURCE)"
 BUILD_SCRIPT_DIR=`cd $(dirname "$BASH_SOURCE"); pwd`
@@ -59,12 +59,13 @@ pushd $BUILD_LOCATION > /dev/null
 
 CMAKE_ARGS=(
     -DCMAKE_INSTALL_PREFIX="$INSTALL_LOCATION"
+    -DCMAKE_INSTALL_INCLUDEDIR="$INSTALL_INCLUDEDIR"
     -DCMAKE_BINDIR_BASE="$INSTALL_BIN_DIR"
     -DCMAKE_LIBDIR_BASE="$INSTALL_LIB_DIR"
+    -DCMAKE_INSTALL_BINDIR="$INSTALL_BIN_DIR"
     -DCMAKE_INSTALL_LIBDIR="$INSTALL_LIB_DIR"
     -DCMAKE_OSX_DEPLOYMENT_TARGET="14.0"
     -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"
-    -DCMAKE_XCODE_ATTRIBUTE_OTHER_CODE_SIGN_FLAGS="-o linker-signed"
     -DCMAKE_DEBUG_POSTFIX=_d
     -DNO_REGRESSION=ON
     -DNO_TESTS=ON
@@ -83,7 +84,7 @@ CMAKE_ARGS=(
     -DNO_MACOS_FRAMEWORK=ON
 )
 
-NUM_CPU=8
+NUM_CPU=`sysctl -n hw.ncpu`
 
 echo Configuring build for $LIBRARY_NAME version $LIBRARY_VERSION...
 cmake -G "Xcode" $SOURCE_LOCATION "${CMAKE_ARGS[@]}"
@@ -101,13 +102,5 @@ echo Installing $LIBRARY_NAME for Release...
 cmake --install . --config Release
 
 popd > /dev/null
-
-# Remove the installed bin dir. The only thing in there will be stringify
-# which we don't need.
-echo Removing unused executables in bin directory...
-if [ -d "$INSTALL_LOCATION/$INSTALL_BIN_DIR" ]
-then
-    rm -rf "$INSTALL_LOCATION/$INSTALL_BIN_DIR"
-fi
 
 echo Done.

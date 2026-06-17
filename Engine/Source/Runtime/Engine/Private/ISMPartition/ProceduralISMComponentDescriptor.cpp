@@ -46,6 +46,7 @@ FProceduralISMComponentDescriptor& FProceduralISMComponentDescriptor::operator=(
 	ShadowCacheInvalidationBehavior = Other.ShadowCacheInvalidationBehavior;
 	DetailMode = Other.DetailMode;
 	bVisibleInRayTracing = Other.bVisibleInRayTracing;
+	bVisibleInReflections = Other.bVisibleInReflections;
 	RayTracingGroupId = Other.RayTracingGroupId;
 	RayTracingGroupCullingPriority = Other.RayTracingGroupCullingPriority;
 
@@ -113,6 +114,7 @@ bool FProceduralISMComponentDescriptor::operator==(const FProceduralISMComponent
 		&& ShadowCacheInvalidationBehavior == Other.ShadowCacheInvalidationBehavior
 		&& DetailMode == Other.DetailMode
 		&& bVisibleInRayTracing == Other.bVisibleInRayTracing
+		&& bVisibleInReflections == Other.bVisibleInReflections
 		&& RayTracingGroupId == Other.RayTracingGroupId
 		&& RayTracingGroupCullingPriority == Other.RayTracingGroupCullingPriority;
 }

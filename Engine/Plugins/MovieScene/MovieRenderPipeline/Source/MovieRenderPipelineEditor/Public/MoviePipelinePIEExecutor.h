@@ -78,9 +78,16 @@ public:
 	UE_API void SetAllowUsingUnsavedLevels(const bool bShouldAllow);
 
 protected:
+	//~ Begin UMoviePipelineLinearExecutorBase interface
 	UE_API virtual void Start(const UMoviePipelineExecutorJob* InJob) override;
-
 	UE_API virtual void BeginDestroy() override;
+	UE_API virtual void OnExecutorFinishedImpl() override;
+	//~ End UMoviePipelineLinearExecutorBase interface
+
+	//~ Begin UMoviePipelineExecutorBase interface
+	virtual bool GetSupportsPostRenderActions_Implementation() override;
+	//~ End UMoviePipelineExecutorBase interface
+	
 	/**
 	* This should be called after PIE has been shut down for an individual job and it is generally safer to
 	* make modifications to the editor world.
@@ -117,6 +124,12 @@ private:
 
 	/** Whether unsaved levels can be rendered from. */
 	bool bAllowUnsavedLevels;
+
+	/** Output data generated from all jobs in the queue (one entry in the array for each job). May be a mix of graph and preset output data. */
+	TArray<FMoviePipelineOutputData> AllJobOutputData;
+
+	/** The resolved output directories for all jobs that have been rendered. */
+	TArray<FString> ResolvedOutputDirectories;
 
 	/** Deprecated. use OnIndividualJobWorkFinishedDelegate instead. */
 	UE_DEPRECATED(4.27, "Use OnIndividualJobWorkFinishedDelegate instead.")

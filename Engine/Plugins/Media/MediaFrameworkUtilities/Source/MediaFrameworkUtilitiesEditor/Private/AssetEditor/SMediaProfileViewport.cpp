@@ -40,8 +40,28 @@ void SMediaProfileViewport::SetSelectedMediaItems(const TArray<int32>& InSelecte
 		return;
 	}
 	
+	TArray<int32> MediaSourceIndices = InSelectedMediaSourceIndices;
+	TArray<int32> MediaOutputIndices = InSelectedMediaOutputIndices;
+	
+	// If a selected media source or media output is already being displayed in the panel contents as a locked panel,
+	// don't add a new panel for it, only configure sources and outputs that aren't already being displayed
+	for (const FPanelContent& Panel : PanelContents)
+	{
+		if (Panel.bIsLocked)
+		{
+			if (Panel.MediaType->IsChildOf(UMediaSource::StaticClass()))
+			{
+				MediaSourceIndices.Remove(Panel.MediaItemIndex);
+			}
+			else if (Panel.MediaType->IsChildOf(UMediaOutput::StaticClass()))
+			{
+				MediaOutputIndices.Remove(Panel.MediaItemIndex);
+			}
+		}
+	}
+
 	constexpr int32 MaxNumPanels = 4;
-	const int NumMediaItems = InSelectedMediaSourceIndices.Num() + InSelectedMediaOutputIndices.Num();
+	const int NumMediaItems = MediaSourceIndices.Num() + MediaOutputIndices.Num();
 	int32 PanelIndex = 0;
 	
 	for (int32 Index = 0; Index < NumMediaItems; ++Index)
@@ -56,10 +76,10 @@ void SMediaProfileViewport::SetSelectedMediaItems(const TArray<int32>& InSelecte
 			break;
 		}
 
-		const int32 MediaItemIndex = Index < InSelectedMediaSourceIndices.Num() ? InSelectedMediaSourceIndices[Index] : InSelectedMediaOutputIndices[Index - InSelectedMediaSourceIndices.Num()];
+		const int32 MediaItemIndex = Index < MediaSourceIndices.Num() ? MediaSourceIndices[Index] : MediaOutputIndices[Index - MediaSourceIndices.Num()];
 		
 		UClass* MediaType;
-		if (Index < InSelectedMediaSourceIndices.Num())
+		if (Index < MediaSourceIndices.Num())
 		{
 			if (UMediaSource* MediaSource = MediaProfile->GetMediaSource(MediaItemIndex))
 			{
@@ -186,7 +206,6 @@ bool SMediaProfileViewport::IsPanelLocked(int32 InPanelIndex) const
 bool SMediaProfileViewport::CanMaximizePanel(int32 InPanelIndex) const
 {
 	return MaximizedPanelIndex == INDEX_NONE &&
-		ImmersivePanelIndex == INDEX_NONE &&
 		PanelContents.Num() > 1 &&
 		PanelContents.IsValidIndex(InPanelIndex);
 }
@@ -224,11 +243,6 @@ bool SMediaProfileViewport::CanRestorePreviousLayout() const
 
 void SMediaProfileViewport::RestorePreviousLayout()
 {
-	if (ImmersivePanelIndex != INDEX_NONE)
-	{
-		ClearImmersivePanel();
-	}
-
 	const int32 PreviousMaximizedPanelIndex = MaximizedPanelIndex;
 	MaximizedPanelIndex = INDEX_NONE;
 	CurrentLayout = SavedLayout;
@@ -245,31 +259,32 @@ void SMediaProfileViewport::RestorePreviousLayout()
 	}
 }
 
-void SMediaProfileViewport::SetImmersivePanel(int32 InPanelIndex)
+void SMediaProfileViewport::SetImmersivePanel()
 {
 	TSharedPtr<SWindow> ParentWindow = FSlateApplication::Get().FindWidgetWindow(AsShared());
 	if (!ParentWindow.IsValid())
 	{
 		return;
 	}
-
-	if (!PanelContents.IsValidIndex(InPanelIndex))
+	
+	// If there are no panel contents, don't allow immersive since there is no viewport toolbar that allows users to exit immersive
+	if (PanelContents.IsEmpty())
 	{
 		return;
 	}
-	
-	ImmersivePanelIndex = InPanelIndex;
-	ParentWindow->SetFullWindowOverlayContent(PanelContents[InPanelIndex].Widget);
-	
-	// Set keyboard focus on the panel widget after it has been expanded
+
+	bImmersive = true;
+	ParentWindow->SetFullWindowOverlayContent(LayoutContainer);
+
+	// Reset keyboard focus back the panel widget after it has been repositioned in the panel layout
 	// so that keyboard shortcuts still work for that panel without the user having to click on it again
 	FSlateApplication::Get().ClearKeyboardFocus();
-	FSlateApplication::Get().SetKeyboardFocus(PanelContents[InPanelIndex].Widget);
+	FSlateApplication::Get().SetKeyboardFocus(PanelContents[0].Widget);
 }
 
-bool SMediaProfileViewport::IsPanelImmersive(int32 InPanelIndex) const
+bool SMediaProfileViewport::IsPanelImmersive() const
 {
-	return ImmersivePanelIndex != INDEX_NONE && ImmersivePanelIndex == InPanelIndex;
+	return bImmersive;
 }
 
 void SMediaProfileViewport::ClearImmersivePanel()
@@ -280,18 +295,117 @@ void SMediaProfileViewport::ClearImmersivePanel()
 		return;
 	}
 
-	const int32 PreviousImmersivePanel = ImmersivePanelIndex;
-	
-	ImmersivePanelIndex = INDEX_NONE;
+	bImmersive = false;
 	ParentWindow->SetFullWindowOverlayContent(nullptr);
 
-	if (PanelContents.IsValidIndex(PreviousImmersivePanel))
+	if (!PanelContents.IsEmpty())
 	{
 		// Reset keyboard focus back the panel widget after it has been repositioned in the panel layout
 		// so that keyboard shortcuts still work for that panel without the user having to click on it again
 		FSlateApplication::Get().ClearKeyboardFocus();
-		FSlateApplication::Get().SetKeyboardFocus(PanelContents[PreviousImmersivePanel].Widget);
+		FSlateApplication::Get().SetKeyboardFocus(PanelContents[0].Widget);
 	}
+}
+
+void SMediaProfileViewport::SaveLayout(FMediaProfileEditorLayoutSettings& InOutLayoutSettings)
+{
+	UMediaProfile* MediaProfile = nullptr;
+	if (MediaProfileEditor.IsValid())
+	{
+		MediaProfile = MediaProfileEditor.Pin()->GetMediaProfile();
+	}
+	
+	if (!MediaProfile)
+	{
+		return;
+	}
+	
+	InOutLayoutSettings.ViewportLayout = (uint8)CurrentLayout;
+	InOutLayoutSettings.ViewportOrientation = (uint8)CurrentOrientation;
+	
+	InOutLayoutSettings.Panels.Empty();
+	for (const FPanelContent& Panel : PanelContents)
+	{
+		FMediaProfileEditorLayoutPanelSettings PanelSettings;
+		if (Panel.MediaType->IsChildOf(UMediaSource::StaticClass()))
+		{
+			PanelSettings.MediaItemName = MediaProfile->GetLabelForMediaSource(Panel.MediaItemIndex);
+			PanelSettings.bMediaSource = true;
+		}
+		else
+		{
+			PanelSettings.MediaItemName = MediaProfile->GetLabelForMediaOutput(Panel.MediaItemIndex);
+			PanelSettings.bMediaSource = false;
+		}
+		
+		InOutLayoutSettings.Panels.Add(PanelSettings);
+	}
+}
+
+void SMediaProfileViewport::LoadLayout(const FMediaProfileEditorLayoutSettings& InLayoutSettings)
+{
+	UMediaProfile* MediaProfile = nullptr;
+	if (MediaProfileEditor.IsValid())
+	{
+		MediaProfile = MediaProfileEditor.Pin()->GetMediaProfile();
+	}
+	
+	if (!MediaProfile)
+	{
+		return;
+	}
+	
+	CurrentLayout = (EViewportLayout)InLayoutSettings.ViewportLayout;
+	CurrentOrientation = (EViewportOrientation)InLayoutSettings.ViewportOrientation;
+	
+	PanelContents.Empty();
+	for (const FMediaProfileEditorLayoutPanelSettings& PanelSettings : InLayoutSettings.Panels)
+	{
+		FPanelContent Panel;
+		
+		if (PanelSettings.bMediaSource)
+		{
+			Panel.MediaItemIndex = MediaProfile->FindMediaSourceIndexByLabel(PanelSettings.MediaItemName);
+
+			if (UMediaSource* MediaSource = MediaProfile->GetMediaSource(Panel.MediaItemIndex))
+			{
+				Panel.MediaType = MediaSource->GetClass();
+			}
+			else
+			{
+				Panel.MediaType = UMediaSource::StaticClass();
+			}
+		}
+		else
+		{
+			Panel.MediaItemIndex = MediaProfile->FindMediaOutputIndexByLabel(PanelSettings.MediaItemName);
+
+			if (UMediaOutput* MediaOutput = MediaProfile->GetMediaOutput(Panel.MediaItemIndex))
+			{
+				Panel.MediaType = MediaOutput->GetClass();
+			}
+			else
+			{
+				Panel.MediaType = UMediaOutput::StaticClass();
+			}
+		}
+
+		Panel.bIsLocked = true;
+		
+		PanelContents.Add(Panel);
+	}
+	
+	UpdateDisplays();
+}
+
+void SMediaProfileViewport::ClearLayout()
+{
+	CurrentLayout = EViewportLayout::OnePanel;
+	CurrentOrientation = EViewportOrientation::Left;
+	
+	PanelContents.Empty();
+
+	UpdateDisplays();
 }
 
 FReply SMediaProfileViewport::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
@@ -588,16 +702,13 @@ TSharedRef<SWidget> SMediaProfileViewport::ConstructViewportLayout()
 
 void SMediaProfileViewport::SetViewportLayout(EViewportLayout InViewportLayout, EViewportOrientation InViewportOrientation)
 {
-	if (ImmersivePanelIndex != INDEX_NONE)
-	{
-		ClearImmersivePanel();
-	}
-	
 	CurrentLayout = InViewportLayout;
 	CurrentOrientation = InViewportOrientation;
 	MaximizedPanelIndex = INDEX_NONE;
 	
 	UpdateDisplays();
+
+	FSlateApplication::Get().DismissAllMenus();
 }
 
 bool SMediaProfileViewport::IsViewportLayoutSet(EViewportLayout InViewportLayout, EViewportOrientation InViewportOrientation) const

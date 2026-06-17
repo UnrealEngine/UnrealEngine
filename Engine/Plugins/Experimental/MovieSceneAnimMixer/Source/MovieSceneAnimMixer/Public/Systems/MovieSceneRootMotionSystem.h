@@ -4,17 +4,70 @@
 
 #include "EntitySystem/MovieSceneEntitySystem.h"
 #include "EntitySystem/MovieSceneEntityIDs.h"
-#include "MovieSceneAnimationMixerTrack.h"
 #include "AnimSequencerInstanceProxy.h"
 #include "EvaluationVM/EvaluationTask.h"
 #include "Tickable.h"
 #include "MovieSceneRootMotionSystem.generated.h"
 
 enum class EMovieSceneRootMotionDestination : uint8;
+enum class EMovieSceneRootMotionGapBehavior : uint8;
 
 class UMovieSceneAnimMixerSystem;
+struct FMovieSceneDoubleChannel;
+class UMovieSceneRootMotionSection;
 class UMovieSceneRootMotionSystem;
 
+// Which bone to extract root motion from in the pose
+UENUM()
+enum class EMovieSceneRootMotionSource : uint8
+{
+	// Extract root motion from skeleton bone 0 (standard root motion)
+	RootBone,
+	// Auto-detect the first child of root that has animation data.
+	// Use when the root bone is static and locomotion lives on a child bone.
+	FirstAnimatedChild,
+};
+
+// Enum describing what space that root motion should be applied in.
+UENUM()
+enum class EMovieSceneRootMotionSpace : uint8
+{
+	// Root motion should be applied in animation space, meaning that it will be applied on top of the blended transform track and transform origin.
+	AnimationSpace,
+	// Root motion should be applied in world space, meaning that it will override any transform track or transform origin.
+	WorldSpace
+};
+
+
+// Enum describing what space that root motion should be applied in.
+UENUM()
+enum class EMovieSceneRootMotionTransformMode : uint8
+{
+	// Uses root motion exclusively from the asset as is
+	Asset,
+	// Adds on the offset field onto the root motion from the asset
+	Offset,
+	// Uses the offset field as the entire root motion, ignoring root motion from the asset
+	Override,
+	// Uses the accumulated offset from previous KeepState sections as a starting position.
+	// The section's own root motion plays on top of this accumulated transform.
+	AccumulatedOffset,
+	// Uses a bone-match-derived offset to position the section so a specific bone
+	// aligns with the underlying pose at the match time. Set automatically by the
+	// bone match dialog. Manual offsets are additive on top.
+	BoneMatch,
+};
+
+UENUM()
+enum class EMovieSceneAnimLoopMode : uint8
+{
+	// Preserves the section's root bone offset at the loop boundary so the
+	// animation continues spatially from where the previous loop ended.
+	Accumulated,
+	// Resets the section's root bone back to its original start position at
+	// each loop boundary.
+	Reset
+};
 
 USTRUCT()
 struct FSkeletalAnimationRootMotionOverride
@@ -47,11 +100,21 @@ struct FMovieSceneRootMotionSettings
 	// What space to apply root motion in. Defaults to animation space.
 	EMovieSceneRootMotionSpace RootMotionSpace = EMovieSceneRootMotionSpace::AnimationSpace;
 	EMovieSceneRootMotionTransformMode TransformMode = EMovieSceneRootMotionTransformMode::Offset;
+	EMovieSceneRootMotionSource RootMotionSource = EMovieSceneRootMotionSource::RootBone;
 	ESwapRootBone LegacySwapRootBone = ESwapRootBone::SwapRootBone_None;
+	EMovieSceneAnimLoopMode LoopMode = EMovieSceneAnimLoopMode::Accumulated;
 
 	uint8 bHasRootMotionOverride : 1 = 0;
 	/** If true we use the ChildBoneIndex otherwise we use the root*/
 	uint8 bBlendFirstChildOfRoot : 1 = 0;
+	/** If true, the animation has Force Root Lock + Enable Root Motion. The extraction task
+	 *  handles root locking, and the eval task suppresses the lock during pose evaluation. */
+	uint8 bForceRootLock : 1 = 0;
+
+	// Offset channels from the root motion settings decoration.
+	// Evaluated per-frame by the consumer to populate RootLocation/RootRotation.
+	// [0..2] = Location X/Y/Z, [3..5] = Rotation Roll/Pitch/Yaw.
+	const FMovieSceneDoubleChannel* OffsetChannels[6] = {};
 };
 
 // Structure that is shared between entities for handling the mixer's root motion result. 
@@ -88,8 +151,17 @@ private:
 
 public:
 
+	// The root motion offset applied to the component, relative to the actor heading.
+	// Stored each evaluation so the transform track editor can subtract it during auto-key.
+	FTransform AppliedRootMotionOffset = FTransform::Identity;
+
 	bool bComponentSpaceRoot = false;
 	bool bActorTransformSet = false;
+
+	// Gap behavior fields
+	EMovieSceneRootMotionGapBehavior GapBehavior{};
+	FTransform CachedGapTransform = FTransform::Identity;
+	TWeakObjectPtr<UMovieSceneRootMotionSection> WeakRootMotionSection;
 };
 
 // Task that converts the root motion attribute on the top pose of the pose stack to world space by adding on the actor transformation, root base transform, and/or transform origin.
@@ -116,6 +188,8 @@ struct FAnimNextConvertRootMotionToWorldSpaceTask : public FAnimNextEvaluationTa
 		RootTransformOffset = 1 << 4,
 		/** Completely override the root transform with RootTransform */
 		RootTransformOverride = 1 << 5,
+		/** Apply bone-match-derived offset to align a specific bone with the underlying pose */
+		BoneMatchOffset = 1 << 7,
 	};
 
 	FAnimNextConvertRootMotionToWorldSpaceTask() = default;
@@ -133,8 +207,19 @@ struct FAnimNextConvertRootMotionToWorldSpaceTask : public FAnimNextEvaluationTa
 	FTransform TransformOrigin;
 	/** Origin around which to apply RootTransform when space conversion is RootTransformOffset. */
 	FVector RootOffsetOrigin;
+	/** Anchor the rotated delta is multiplied by after offset application: the
+	 *  accumulated chain when the section is accumulating, InitialAnimRootTransform otherwise. */
+	FTransform AnimSpaceAccumulatedTransform;
+	/** Initial root transform of this section evaluated in isolation at its start time.
+	 *  Used to compute the section-local delta: Delta = N_t * Inv(InitialAnimRootTransform). */
+	FTransform InitialAnimRootTransform;
+	/** Bone-match-derived root offset. Applied as post-multiply in animation space
+	 *  so the matched bone aligns with the underlying pose at the match time. */
+	FTransform BoneMatchTransform;
 	/** Bitmask specifying the conversions to perform */
 	ESpaceConversions Conversions;
+	/** When set (bake only), the pre-conversion animation-space root is written here */
+	TSharedPtr<FTransform> CaptureAnimSpaceRoot;
 };
 ENUM_CLASS_FLAGS(FAnimNextConvertRootMotionToWorldSpaceTask::ESpaceConversions);
 
@@ -158,8 +243,95 @@ struct FAnimNextStoreRootTransformTask : public FAnimNextEvaluationTask
 	TWeakPtr<FMovieSceneMixerRootMotionComponentData> WeakRootMotionData;
 	bool bComponentHasKeyedTransform = false;
 	bool bRootComponentHasKeyedTransform = false;
+
+	// When true, forces RootBone destination regardless of the Root Motion Target
+	// settings. Used by bus-target mixers to put world-space root motion back onto
+	// the root bone so that outer mixers can re-extract and apply it.
+	bool bForceRootBoneDestination = false;
 };
 
+
+// Task that sets the RootTransformAttribute on the top keyframe, creating it
+// if it doesn't exist. Used for gap behavior (PersistPreviousTransform) where
+// we need to inject a cached world-space transform into an empty or
+// non-root-motion pose. Unlike FAnimNextConvertRootMotionToWorldSpaceTask,
+// this doesn't require an existing attribute and performs no space conversion
+// (the gap transform is already in the correct post-conversion space from the
+// trajectory cache).
+USTRUCT()
+struct FAnimNextSetRootTransformAttributeTask : public FAnimNextEvaluationTask
+{
+	GENERATED_BODY()
+
+	DECLARE_ANIM_EVALUATION_TASK(FAnimNextSetRootTransformAttributeTask)
+
+	FAnimNextSetRootTransformAttributeTask() = default;
+
+	static FAnimNextSetRootTransformAttributeTask Make(const FTransform& InTransform);
+
+	virtual void Execute(UE::UAF::FEvaluationVM& VM) const override;
+
+	FTransform Transform;
+};
+
+// Writes the RootTransformAttribute onto the top pose's bone[0] in actor-relative space
+// so a non-consuming eval task (e.g. a layered Control Rig) can read it. Paired with
+// FAnimNextResetRootBoneTask to restore the input pose afterwards.
+USTRUCT()
+struct FAnimNextBakeRootAttributeToBoneTask : public FAnimNextEvaluationTask
+{
+	GENERATED_BODY()
+
+	DECLARE_ANIM_EVALUATION_TASK(FAnimNextBakeRootAttributeToBoneTask)
+
+	FAnimNextBakeRootAttributeToBoneTask() = default;
+
+	static FAnimNextBakeRootAttributeToBoneTask Make(const TSharedPtr<FMovieSceneMixerRootMotionComponentData>& InRootMotionData);
+
+	virtual void Execute(UE::UAF::FEvaluationVM& VM) const override;
+
+	TWeakPtr<FMovieSceneMixerRootMotionComponentData> WeakRootMotionData;
+};
+
+// Undoes FAnimNextBakeRootAttributeToBoneTask: targets stack index 1 (the bake's pose,
+// pushed down when a non-consuming eval task ran on top) and resets bone[0] to identity.
+USTRUCT()
+struct FAnimNextResetRootBoneTask : public FAnimNextEvaluationTask
+{
+	GENERATED_BODY()
+
+	DECLARE_ANIM_EVALUATION_TASK(FAnimNextResetRootBoneTask)
+
+	FAnimNextResetRootBoneTask() = default;
+
+	static FAnimNextResetRootBoneTask Make();
+
+	virtual void Execute(UE::UAF::FEvaluationVM& VM) const override;
+};
+
+// Generic root motion extraction task. Reads the top keyframe's pose,
+// extracts root motion from either the root bone or the first animated
+// child of root based on the Source setting, and stores the transform as a
+// RootTransformAttribute. For the root bone, the bone is zeroed in the
+// pose. For a child bone, the delta from the reference pose is extracted
+// and the bone is restored to its reference transform.
+// Inserted into an entry mixer program after the section's eval task and
+// before the space conversion task.
+USTRUCT()
+struct FAnimNextExtractRootMotionTask : public FAnimNextEvaluationTask
+{
+	GENERATED_BODY()
+
+	DECLARE_ANIM_EVALUATION_TASK(FAnimNextExtractRootMotionTask)
+
+	FAnimNextExtractRootMotionTask() = default;
+
+	static FAnimNextExtractRootMotionTask Make(EMovieSceneRootMotionSource InSource);
+
+	virtual void Execute(UE::UAF::FEvaluationVM& VM) const override;
+
+	EMovieSceneRootMotionSource Source = EMovieSceneRootMotionSource::RootBone;
+};
 
 // Takes in evaluation tasks on mixers.
 // Mixes just the root motion attributes.

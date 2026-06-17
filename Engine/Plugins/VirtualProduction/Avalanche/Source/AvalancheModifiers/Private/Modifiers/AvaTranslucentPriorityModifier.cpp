@@ -2,15 +2,15 @@
 
 #include "Modifiers/AvaTranslucentPriorityModifier.h"
 
-#include "EngineUtils.h"
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
 #include "Components/PrimitiveComponent.h"
-#include "EngineUtils.h"
 #include "Engine/RendererSettings.h"
+#include "EngineUtils.h"
 #include "Framework/AvaGameInstance.h"
 #include "GameFramework/Actor.h"
 #include "Modifiers/ActorModifierCoreBase.h"
+#include "Modifiers/ActorModifierRenderStateDirtyEvent.h"
 #include "Shared/AvaTranslucentPriorityModifierShared.h"
 
 #if WITH_EDITOR
@@ -158,11 +158,13 @@ void UAvaTranslucentPriorityModifier::Apply()
 		// Sets all components with the same priority
 		for (const FAvaTranslucentPriorityModifierComponentState& SortedComponentState : CachedSortedComponentStates)
 		{
-			if (SortedComponentState.ModifierWeak == this)
+			if (SortedComponentState.Modifier == this)
 			{
-				if (UPrimitiveComponent* Component = SortedComponentState.PrimitiveComponentWeak.Get())
+				if (UPrimitiveComponent* const Component = SortedComponentState.PrimitiveComponent)
 				{
 					LastSortPriorities.Add(Component, TranslucentSortPriority);
+					
+					UE::ActorModifierCore::FRenderStateDirtyReasonScope Scope(UE::ActorModifierCore::ERenderStateDirtyReason::TranslucencyPriority);
 					Component->SetTranslucentSortPriority(TranslucentSortPriority);
 
 					TranslucentSortPriority += GlobalStep;
@@ -178,12 +180,8 @@ void UAvaTranslucentPriorityModifier::Apply()
 		AActor* PreviousComponentOwner = nullptr;
 		for (const FAvaTranslucentPriorityModifierComponentState& SortedComponentState : CachedSortedComponentStates)
 		{
-			UPrimitiveComponent* Component = SortedComponentState.PrimitiveComponentWeak.Get();
-			UAvaTranslucentPriorityModifier* ComponentModifier = SortedComponentState.ModifierWeak.Get();
-
-			if (!Component
-				|| !Component->GetOwner()
-				|| !ComponentModifier)
+			UPrimitiveComponent* const Component = SortedComponentState.PrimitiveComponent;
+			if (!Component || !Component->GetOwner() || !SortedComponentState.Modifier)
 			{
 				continue;
 			}
@@ -199,21 +197,22 @@ void UAvaTranslucentPriorityModifier::Apply()
 			PreviousComponentOwner = Component->GetOwner();
 
 			// This modifier handles this component
-			if (ComponentModifier == this)
+			if (SortedComponentState.Modifier == this)
 			{
 				LastSortPriorities.Add(Component, TranslucentSortPriority);
+
+				UE::ActorModifierCore::FRenderStateDirtyReasonScope Scope(UE::ActorModifierCore::ERenderStateDirtyReason::TranslucencyPriority);
 				Component->SetTranslucentSortPriority(TranslucentSortPriority);
 			}
 			// Another modifier handles this component
 			else if (Component->TranslucencySortPriority != TranslucentSortPriority)
 			{
 				// Cache to avoid doing the same query for the same result
-				if (ComponentModifier->CachedSortedComponentStates.IsEmpty())
+				if (SortedComponentState.Modifier->CachedSortedComponentStates.IsEmpty())
 				{
-					ComponentModifier->CachedSortedComponentStates = CachedSortedComponentStates;
+					SortedComponentState.Modifier->CachedSortedComponentStates = CachedSortedComponentStates;
 				}
-
-				ComponentModifier->MarkModifierDirty();
+				SortedComponentState.Modifier->MarkModifierDirty();
 			}
 		}
 	}
@@ -406,6 +405,12 @@ void UAvaTranslucentPriorityModifier::OnSceneTreeTrackedActorRearranged(int32 In
 	{
 		MarkModifierDirty();
 	}
+}
+
+UE::ActorModifierCore::ERenderStateDirtyReason UAvaTranslucentPriorityModifier::GetRenderStateDirtyEventTypes() const
+{
+	return UE::ActorModifierCore::ERenderStateDirtyReason::TranslucencyPriority
+		| UE::ActorModifierCore::ERenderStateDirtyReason::SceneTree;
 }
 
 void UAvaTranslucentPriorityModifier::OnRenderStateUpdated(AActor* InActor, UActorComponent* InComponent)

@@ -191,6 +191,5 @@ bool FIOSMallocCrashHandler::IsOnCrashedThread( void )
 	else
 	{
 		FPlatformProcess::SleepInfinite();
-		return false;
 	}
 }

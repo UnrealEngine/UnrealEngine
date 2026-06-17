@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "GameInputDeviceProcessor.h"
+#include "Processors/IGameInputDeviceProcessor.h"
 #include "GenericPlatform/GenericApplicationMessageHandler.h"
 
 #define UE_API GAMEINPUTBASE_API

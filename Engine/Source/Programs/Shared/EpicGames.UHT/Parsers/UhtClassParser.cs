@@ -25,6 +25,14 @@ namespace EpicGames.UHT.Parsers
 			return ParseUClass(topScope, ref token);
 		}
 
+		[UhtKeyword(Extends = UhtTableNames.Global)]
+		[SuppressMessage("CodeQuality", "IDE0051:Remove unused private members", Justification = "Attribute accessed method")]
+		[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Attribute accessed method")]
+		private static UhtParseResult VMODULEKeyword(UhtParsingScope topScope, UhtParsingScope actionScope, ref UhtToken token)
+		{
+			return ParseUClass(topScope, ref token);
+		}
+
 		[UhtKeyword(Extends = UhtTableNames.Class)]
 		[UhtKeyword(Extends = UhtTableNames.Class, Keyword = "GENERATED_BODY")]
 		[SuppressMessage("CodeQuality", "IDE0051:Remove unused private members", Justification = "Attribute accessed method")]
@@ -57,6 +65,11 @@ namespace EpicGames.UHT.Parsers
 		private static UhtParseResult ParseUClass(UhtParsingScope parentScope, ref UhtToken token)
 		{
 			UhtClass classObj = new(parentScope.HeaderFile, parentScope.HeaderParser.GetNamespace(), parentScope.ScopeType, token.InputLine);
+			if (token.IsIdentifier("VMODULE"))
+			{
+				classObj.ClassType = UhtClassType.VModule;
+			}
+
 			{
 				using UhtParsingScope topScope = new(parentScope, classObj, parentScope.Session.GetKeywordTable(UhtTableNames.Class), UhtAccessSpecifier.Private);
 				const string ScopeName = "class";
@@ -69,6 +82,10 @@ namespace EpicGames.UHT.Parsers
 					specifiers.ParseSpecifiers();
 					classObj.PrologLineNumber = topScope.TokenReader.InputLine;
 					classObj.ClassFlags |= EClassFlags.Native;
+					if (classObj.ClassType == UhtClassType.VModule)
+					{
+						classObj.ClassFlags |= EClassFlags.Hidden;
+					}
 
 					topScope.AddFormattedCommentsAsTooltipMetaData();
 

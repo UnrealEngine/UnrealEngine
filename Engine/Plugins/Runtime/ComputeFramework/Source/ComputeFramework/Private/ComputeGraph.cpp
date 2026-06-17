@@ -13,6 +13,7 @@
 #include "ComputeFramework/ComputeKernelShared.h"
 #include "ComputeFramework/ComputeKernelSource.h"
 #include "ComputeFramework/ComputeSource.h"
+#include "ComputeFramework/ShaderParamTypeDefinition.h"
 #include "ComputeFramework/ShaderParameterMetadataAllocation.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "GameFramework/Actor.h"
@@ -24,7 +25,7 @@
 #include "UObject/ObjectSaveContext.h"
 #include "UObject/Package.h"
 
-#if WITH_EDITOR
+#if WITH_EDITORONLY_DATA
 #include "Cooker/CookDependencyContext.h"
 #include "Cooker/CookEvents.h"
 #endif
@@ -92,7 +93,7 @@ void UComputeGraph::PostLoad()
 		}
 	}
 	
-#if WITH_EDITOR
+#if WITH_EDITORONLY_DATA
 	// PostLoad our kernel dependencies before any compiling.
 	for (UComputeKernel* Kernel : KernelInvocations)
 	{
@@ -116,7 +117,7 @@ void UComputeGraph::PostLoad()
 	}
 }
 
-#if WITH_EDITOR
+#if WITH_EDITORONLY_DATA
 
 /** Shader dependency serialization code used for incremental cooking. */
 namespace ComputeFramework::Private
@@ -164,10 +165,10 @@ namespace ComputeFramework::Private
 
 UE_COOK_DEPENDENCY_FUNCTION(HashComputeGraphDependenciesForCook, ComputeFramework::Private::HashDependenciesForCook);
 
-#endif // WITH_EDITOR
+#endif // WITH_EDITORONLY_DATA
 
 
-#if WITH_EDITOR
+#if WITH_EDITORONLY_DATA
 void UComputeGraph::OnCookEvent(UE::Cook::ECookEvent CookEvent, UE::Cook::FCookEventContext& CookContext)
 {
 	Super::OnCookEvent(CookEvent, CookContext);
@@ -209,40 +210,205 @@ void UComputeGraph::OnCookEvent(UE::Cook::ECookEvent CookEvent, UE::Cook::FCookE
 
 bool UComputeGraph::ValidateGraph(FString* OutErrors)
 {
-	// todo[CF]:
-	// Check same number of kernel in/outs as edges.
-	// Check each edge connects matching function types.
-	// Check graph is DAG
+	bool bValid = true;
 
-	// Validate that we have one execution provider per kernel.
+	// Validate that we have exactly one execution provider per kernel.
 	TArray<bool, TInlineAllocator<64>> KernelHasExecution;
-	KernelHasExecution.SetNumUninitialized(KernelInvocations.Num());
-	for (int32 KernelIndex = 0; KernelIndex < KernelInvocations.Num(); ++KernelIndex)
+	KernelHasExecution.SetNumZeroed(KernelInvocations.Num());
+	for (FComputeGraphEdge const& Edge : GraphEdges)
 	{
-		KernelHasExecution[KernelIndex] = false;
-	}
-	for (int32 GraphEdgeIndex = 0; GraphEdgeIndex < GraphEdges.Num(); ++GraphEdgeIndex)
-	{
-		const int32 DataInterfaceIndex = GraphEdges[GraphEdgeIndex].DataInterfaceIndex;
-		if (DataInterfaces[DataInterfaceIndex]->IsExecutionInterface())
+		if (!KernelInvocations.IsValidIndex(Edge.KernelIndex))
 		{
-			const int32 KernelIndex = GraphEdges[GraphEdgeIndex].KernelIndex;
-			if (KernelHasExecution[KernelIndex])
+			continue;
+		}
+		if (DataInterfaces.IsValidIndex(Edge.DataInterfaceIndex) && DataInterfaces[Edge.DataInterfaceIndex] != nullptr
+			&& DataInterfaces[Edge.DataInterfaceIndex]->IsExecutionInterface())
+		{
+			if (KernelHasExecution[Edge.KernelIndex])
 			{
+				if (OutErrors && KernelInvocations.IsValidIndex(Edge.KernelIndex)
+					&& KernelInvocations[Edge.KernelIndex] && KernelInvocations[Edge.KernelIndex]->KernelSource)
+				{
+					OutErrors->Appendf(TEXT("Kernel '%s': multiple execution interfaces connected.\n"),
+						*KernelInvocations[Edge.KernelIndex]->KernelSource->EntryPoint);
+				}
 				return false;
 			}
-			KernelHasExecution[KernelIndex] = true;
+			KernelHasExecution[Edge.KernelIndex] = true;
 		}
 	}
 	for (int32 KernelIndex = 0; KernelIndex < KernelInvocations.Num(); ++KernelIndex)
 	{
-		if (KernelInvocations[KernelIndex] != nullptr && KernelHasExecution[KernelIndex] == false)
+		if (KernelInvocations[KernelIndex] != nullptr && !KernelHasExecution[KernelIndex])
 		{
-			return false;
+			if (OutErrors && KernelInvocations[KernelIndex]->KernelSource)
+			{
+				OutErrors->Appendf(TEXT("Kernel '%s': no execution interface (e.g. Dispatch) connected. Bind a pin to a Dispatch interface.\n"),
+					*KernelInvocations[KernelIndex]->KernelSource->EntryPoint);
+			}
+			bValid = false;
 		}
 	}
 
-	return true;
+	// Check that no two edges occupy the same kernel binding slot (duplicate bindings).
+	{
+		TSet<uint64> InputsSeen, OutputsSeen;
+		for (FComputeGraphEdge const& Edge : GraphEdges)
+		{
+			const uint64 Key = ((uint64)(uint32)Edge.KernelIndex << 32) | (uint32)Edge.KernelBindingIndex;
+			TSet<uint64>& Seen = Edge.bKernelInput ? InputsSeen : OutputsSeen;
+			bool bAlreadyInSet = false;
+			Seen.FindOrAdd(Key, &bAlreadyInSet);
+			if (bAlreadyInSet)
+			{
+				if (OutErrors && KernelInvocations.IsValidIndex(Edge.KernelIndex)
+					&& KernelInvocations[Edge.KernelIndex] && KernelInvocations[Edge.KernelIndex]->KernelSource)
+				{
+					OutErrors->Appendf(TEXT("Kernel '%s': duplicate %s binding at index %d.\n"),
+						*KernelInvocations[Edge.KernelIndex]->KernelSource->EntryPoint,
+						Edge.bKernelInput ? TEXT("input") : TEXT("output"),
+						Edge.KernelBindingIndex);
+				}
+				bValid = false;
+			}
+		}
+	}
+
+	// Check that each edge's DataInterfaceBindingIndex is valid and (editor-only) that function types match.
+	for (FComputeGraphEdge const& Edge : GraphEdges)
+	{
+		if (!DataInterfaces.IsValidIndex(Edge.DataInterfaceIndex) || !DataInterfaces[Edge.DataInterfaceIndex])
+		{
+			continue;
+		}
+
+		TArray<FShaderFunctionDefinition> Functions;
+		if (Edge.bKernelInput)
+		{
+			DataInterfaces[Edge.DataInterfaceIndex]->GetSupportedInputs(Functions);
+		}
+		else
+		{
+			DataInterfaces[Edge.DataInterfaceIndex]->GetSupportedOutputs(Functions);
+		}
+
+		if (!Functions.IsValidIndex(Edge.DataInterfaceBindingIndex))
+		{
+			if (OutErrors)
+			{
+				OutErrors->Appendf(TEXT("Edge references out-of-range data interface binding index %d (max %d).\n"),
+					Edge.DataInterfaceBindingIndex, Functions.Num() - 1);
+			}
+			bValid = false;
+			continue;
+		}
+
+#if WITH_EDITORONLY_DATA
+		if (KernelInvocations.IsValidIndex(Edge.KernelIndex) && KernelInvocations[Edge.KernelIndex]	&& KernelInvocations[Edge.KernelIndex]->KernelSource)
+		{
+			TArray<FShaderFunctionDefinition> const& KernelFns = Edge.bKernelInput
+				? KernelInvocations[Edge.KernelIndex]->KernelSource->ExternalInputs
+				: KernelInvocations[Edge.KernelIndex]->KernelSource->ExternalOutputs;
+
+			if (KernelFns.IsValidIndex(Edge.KernelBindingIndex))
+			{
+				FShaderFunctionDefinition const& DIFn = Functions[Edge.DataInterfaceBindingIndex];
+				FShaderFunctionDefinition const& KernelFn = KernelFns[Edge.KernelBindingIndex];
+
+				bool bParamTypesMatch = (DIFn.ParamTypes.Num() == KernelFn.ParamTypes.Num());
+				for (int32 ParamIdx = 0; bParamTypesMatch && ParamIdx < DIFn.ParamTypes.Num(); ++ParamIdx)
+				{
+					bParamTypesMatch = DIFn.ParamTypes[ParamIdx].TypeDeclaration == KernelFn.ParamTypes[ParamIdx].TypeDeclaration;
+				}
+
+				if (!bParamTypesMatch)
+				{
+					if (OutErrors)
+					{
+						OutErrors->Appendf(TEXT("Kernel '%s': %s pin %d type mismatch with data interface function '%s'.\n"),
+							*KernelInvocations[Edge.KernelIndex]->KernelSource->EntryPoint,
+							Edge.bKernelInput ? TEXT("input") : TEXT("output"),
+							Edge.KernelBindingIndex,
+							*DIFn.Name);
+					}
+					bValid = false;
+				}
+			}
+		}
+#endif
+	}
+
+	// Check that the kernel dependency graph is a DAG (no cycles).
+	{
+		const int32 NumKernels = KernelInvocations.Num();
+		TArray<TArray<int32>> Adj;
+		Adj.SetNum(NumKernels);
+
+		TMap<int32, TArray<int32>> DiWriters; // DataInterfaceIndex to kernels that output to it.
+		for (FComputeGraphEdge const& Edge : GraphEdges)
+		{
+			if (!Edge.bKernelInput && KernelInvocations.IsValidIndex(Edge.KernelIndex))
+			{
+				DiWriters.FindOrAdd(Edge.DataInterfaceIndex).AddUnique(Edge.KernelIndex);
+			}
+		}
+		for (FComputeGraphEdge const& Edge : GraphEdges)
+		{
+			if (Edge.bKernelInput && KernelInvocations.IsValidIndex(Edge.KernelIndex))
+			{
+				if (TArray<int32>* Writers = DiWriters.Find(Edge.DataInterfaceIndex))
+				{
+					for (int32 WriterKernel : *Writers)
+					{
+						if (WriterKernel != Edge.KernelIndex)
+						{
+							Adj[WriterKernel].AddUnique(Edge.KernelIndex);
+						}
+					}
+				}
+			}
+		}
+
+		// Three-color DFS: 0=unvisited, 1=in-stack, 2=done.
+		TArray<uint8> Color;
+		Color.SetNumZeroed(NumKernels);
+
+		TFunction<void(int32)> Dfs = [&](int32 Node)
+		{
+			Color[Node] = 1;
+			for (int32 Next : Adj[Node])
+			{
+				if (Color[Next] == 1)
+				{
+					if (OutErrors && KernelInvocations.IsValidIndex(Node) && KernelInvocations[Node]
+						&& KernelInvocations[Node]->KernelSource
+						&& KernelInvocations.IsValidIndex(Next) && KernelInvocations[Next]
+						&& KernelInvocations[Next]->KernelSource)
+					{
+						OutErrors->Appendf(TEXT("Graph cycle detected: kernel '%s' to '%s'.\n"),
+							*KernelInvocations[Node]->KernelSource->EntryPoint,
+							*KernelInvocations[Next]->KernelSource->EntryPoint);
+					}
+					bValid = false;
+				}
+				else if (Color[Next] == 0)
+				{
+					Dfs(Next);
+				}
+			}
+			Color[Node] = 2;
+		};
+
+		for (int32 KernelIndex = 0; KernelIndex < NumKernels; ++KernelIndex)
+		{
+			if (Color[KernelIndex] == 0)
+			{
+				Dfs(KernelIndex);
+			}
+		}
+	}
+
+	return bValid;
 }
 
 bool UComputeGraph::ValidateProviders(TArray< TObjectPtr<UComputeDataProvider> > const& DataProviders) const
@@ -259,6 +425,33 @@ bool UComputeGraph::ValidateProviders(TArray< TObjectPtr<UComputeDataProvider> >
 		}
 	}
 	return true;
+}
+
+namespace ComputeFramework::Private
+{
+	TMap<int32, UComputeDataProvider::FInputOutputMask> BuildPerKernelInputOutputMasks(
+		int32 InDataInterfaceIndex, TArray<FComputeGraphEdge> const& InGraphEdges)
+	{
+		TMap<int32, UComputeDataProvider::FInputOutputMask> Result;
+		for (FComputeGraphEdge const& GraphEdge : InGraphEdges)
+		{
+			if (GraphEdge.DataInterfaceIndex != InDataInterfaceIndex)
+			{
+				continue;
+			}
+
+			UComputeDataProvider::FInputOutputMask& Entry = Result.FindOrAdd(GraphEdge.KernelIndex);
+			if (GraphEdge.bKernelInput)
+			{
+				Entry.InputMask |= 1llu << GraphEdge.DataInterfaceBindingIndex;
+			}
+			else
+			{
+				Entry.OutputMask |= 1llu << GraphEdge.DataInterfaceBindingIndex;
+			}
+		}
+		return Result;
+	}
 }
 
 void UComputeGraph::CreateDataProviders(int32 InBindingIndex, TObjectPtr<UObject>& InBindingObject, TArray< TObjectPtr<UComputeDataProvider> >& InOutDataProviders) const
@@ -287,7 +480,7 @@ void UComputeGraph::CreateDataProviders(int32 InBindingIndex, TObjectPtr<UObject
 
 					if (DataProvider)
 					{
-						DataProvider->Initialize(DataInterface, InBindingObject, InputMask, OutputMask);
+						DataProvider->Initialize(DataInterfaceIndex, DataInterface, InBindingObject, InputMask, OutputMask);
 					}
 					PRAGMA_DISABLE_DEPRECATION_WARNINGS
 					else
@@ -296,6 +489,12 @@ void UComputeGraph::CreateDataProviders(int32 InBindingIndex, TObjectPtr<UObject
 						DataProvider = DataInterface->CreateDataProvider(InBindingObject, InputMask, OutputMask);
 					}
 					PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+					if (DataProvider && DataInterface->GetRequiresPerKernelInputOutputMasks())
+					{
+						DataProvider->InitializePerKernelInputOutputMasks(
+							ComputeFramework::Private::BuildPerKernelInputOutputMasks(DataInterfaceIndex, GraphEdges));
+					}
 				}
 
 				InOutDataProviders[DataInterfaceIndex] = DataProvider;
@@ -324,6 +523,12 @@ void UComputeGraph::InitializeDataProviders(int32 InBindingIndex, TObjectPtr<UOb
 					GetDataInterfaceInputOutputMasks(DataInterfaceIndex, InputMask, OutputMask);
 
 					InDataProviders[DataInterfaceIndex]->Initialize(DataInterface, InBindingObject, InputMask, InputMask);
+
+					if (DataInterface->GetRequiresPerKernelInputOutputMasks())
+					{
+						InDataProviders[DataInterfaceIndex]->InitializePerKernelInputOutputMasks(
+							ComputeFramework::Private::BuildPerKernelInputOutputMasks(DataInterfaceIndex, GraphEdges));
+					}
 				}
 			}
 		}
@@ -347,7 +552,7 @@ enum class EComputeKernelCompilationFlags
 
 void UComputeGraph::UpdateResources(bool bSync)
 {
-#if WITH_EDITOR
+#if WITH_EDITORONLY_DATA
 	uint32 CompilationFlags = (uint32)EComputeKernelCompilationFlags::ApplyCompletedShaderMapForRendering;
 
 	CompilationFlags |= bSync ? (uint32)EComputeKernelCompilationFlags::Synchronous : (uint32)EComputeKernelCompilationFlags::None;
@@ -590,7 +795,7 @@ void UComputeGraph::GetDataInterfaceInputOutputMasks(int32 InDataInterfaceIndex,
 	}
 }
 
-#if WITH_EDITOR
+#if WITH_EDITORONLY_DATA
 
 namespace
 {
@@ -845,63 +1050,97 @@ FString UComputeGraph::BuildKernelSource(
 	return HLSL;
 }
 
+bool UComputeGraph::CacheCookedResourceShadersForRendering()
+{
+	for (int32 KernelIndex = 0; KernelIndex < KernelInvocations.Num(); ++KernelIndex)
+	{
+		UComputeKernel const* Kernel = KernelInvocations[KernelIndex];
+		if (Kernel == nullptr || Kernel->KernelSource == nullptr)
+		{
+			// Skip kernels that would not have been cooked.
+			continue;
+		}
+		if (KernelResources.IsValidIndex(KernelIndex) && KernelResources[KernelIndex].CacheInlineShaders())
+		{
+			// Found and cached valid inline shader map.
+			continue;
+		}
+		// Some required resource or inline shaders not found.
+		return false;
+	}
+	return true;
+}
+
 void UComputeGraph::CacheResourceShadersForRendering(uint32 CompilationFlags)
 {
-	if (FApp::CanEverRender())
+	// Don't build shaders in non-rendering apps such as commandlets.
+	if (!FApp::CanEverRender())
 	{
-		KernelResources.SetNum(KernelInvocations.Num());
+		return;
+	}
 
-		KernelResourceIndicesPendingShaderCompilation.Reset();
-		for (int32 KernelIndex = 0; KernelIndex < KernelInvocations.Num(); ++KernelIndex)
-		{
-			KernelResourceIndicesPendingShaderCompilation.Add(KernelIndex);
-		}
+	// Don't build shaders if we are working with cooked data that should contain built inline shader maps.
+	// Note that the ContentWorker is a special case that can have cooked resources which don't contain shaders.
+	// For that case CacheCookedResourceShadersForRendering() returns false and we will fall back to the compilation path below.
+	// Note that this fall back path depends on cooking with optional editor only data so that we can compile shaders using the cooked asset.
+	// UOptimusDeformer registers with AutomaticOptionalInclusionAssetType to make that happen. Other usages would need to do the same.
+	if (GetPackage()->HasAnyPackageFlags(PKG_Cooked) && CacheCookedResourceShadersForRendering())
+	{
+		return;
+	}
+
+	KernelResources.SetNum(KernelInvocations.Num());
+
+	KernelResourceIndicesPendingShaderCompilation.Reset();
+	for (int32 KernelIndex = 0; KernelIndex < KernelInvocations.Num(); ++KernelIndex)
+	{
+		KernelResourceIndicesPendingShaderCompilation.Add(KernelIndex);
+	}
 		
-		for (int32 KernelIndex = 0; KernelIndex < KernelInvocations.Num(); ++KernelIndex)
+	for (int32 KernelIndex = 0; KernelIndex < KernelInvocations.Num(); ++KernelIndex)
+	{
+		UComputeKernel* Kernel = KernelInvocations[KernelIndex];
+		if (Kernel == nullptr || Kernel->KernelSource == nullptr)
 		{
-			UComputeKernel* Kernel = KernelInvocations[KernelIndex];
-			if (Kernel == nullptr || Kernel->KernelSource == nullptr)
-			{
-				KernelResources[KernelIndex].Reset();
-				continue;
-			}
-
-			TMap<FString, FString> AdditionalSources = GatherAdditionalSources(Kernel->KernelSource->AdditionalSources);
-
-			FString ShaderHashKey;
-			TMap<FString, FString> GeneratedSources;
-			TSharedPtr<FComputeKernelDefinitionSet> ShaderDefinitionSet = MakeShared<FComputeKernelDefinitionSet>();
-			TSharedPtr<FComputeKernelPermutationVector> ShaderPermutationVector = MakeShared<FComputeKernelPermutationVector>();
-			TUniquePtr<FShaderParametersMetadataAllocations> ShaderParameterMetadataAllocations = MakeUnique<FShaderParametersMetadataAllocations>();
-
-			FString ShaderEntryPoint = Kernel->KernelSource->EntryPoint;
-			FString ShaderFriendlyName = GetOuter()->GetName() / GetFName().GetPlainNameString() / ShaderEntryPoint;
-			FString ShaderSource = BuildKernelSource(KernelIndex, *Kernel->KernelSource, AdditionalSources, ShaderHashKey, GeneratedSources, *ShaderDefinitionSet, *ShaderPermutationVector);
-			FShaderParametersMetadata* ShaderParameterMetadata = BuildKernelShaderMetadata(KernelIndex, *ShaderParameterMetadataAllocations);
-
-			const ERHIFeatureLevel::Type CacheFeatureLevel = GMaxRHIFeatureLevel;
-			const EShaderPlatform ShaderPlatform = GShaderPlatformForFeatureLevel[CacheFeatureLevel];
-			FComputeKernelResource* KernelResource = KernelResources[KernelIndex].GetOrCreate();
-
-			// Now we have all the information that the KernelResource will need for compilation.
-			KernelResource->SetupResource(
-				CacheFeatureLevel, 
-				ShaderFriendlyName,
-				ShaderEntryPoint, 
-				ShaderHashKey,
-				ShaderSource,
-				AdditionalSources,
-				GeneratedSources,
-				ShaderDefinitionSet,
-				ShaderPermutationVector,
-				ShaderParameterMetadataAllocations,
-				ShaderParameterMetadata,
-				GetOutermost()->GetFName());
-
-			KernelResource->OnCompilationComplete().BindUObject(this, &UComputeGraph::ShaderCompileCompletionCallback);
-
-			CacheShadersForResource(ShaderPlatform, nullptr, CompilationFlags, KernelResource);
+			KernelResources[KernelIndex].Reset();
+			continue;
 		}
+
+		TMap<FString, FString> AdditionalSources = GatherAdditionalSources(Kernel->KernelSource->AdditionalSources);
+
+		FString ShaderHashKey;
+		TMap<FString, FString> GeneratedSources;
+		TSharedPtr<FComputeKernelDefinitionSet> ShaderDefinitionSet = MakeShared<FComputeKernelDefinitionSet>();
+		TSharedPtr<FComputeKernelPermutationVector> ShaderPermutationVector = MakeShared<FComputeKernelPermutationVector>();
+		TUniquePtr<FShaderParametersMetadataAllocations> ShaderParameterMetadataAllocations = MakeUnique<FShaderParametersMetadataAllocations>();
+
+		FString ShaderEntryPoint = Kernel->KernelSource->EntryPoint;
+		FString ShaderFriendlyName = GetOuter()->GetName() / GetFName().GetPlainNameString() / ShaderEntryPoint;
+		FString ShaderSource = BuildKernelSource(KernelIndex, *Kernel->KernelSource, AdditionalSources, ShaderHashKey, GeneratedSources, *ShaderDefinitionSet, *ShaderPermutationVector);
+		FShaderParametersMetadata* ShaderParameterMetadata = BuildKernelShaderMetadata(KernelIndex, *ShaderParameterMetadataAllocations);
+
+		const ERHIFeatureLevel::Type CacheFeatureLevel = GMaxRHIFeatureLevel;
+		const EShaderPlatform ShaderPlatform = GShaderPlatformForFeatureLevel[CacheFeatureLevel];
+		FComputeKernelResource* KernelResource = KernelResources[KernelIndex].GetOrCreate();
+
+		// Now we have all the information that the KernelResource will need for compilation.
+		KernelResource->SetupResource(
+			CacheFeatureLevel, 
+			ShaderFriendlyName,
+			ShaderEntryPoint, 
+			ShaderHashKey,
+			ShaderSource,
+			AdditionalSources,
+			GeneratedSources,
+			ShaderDefinitionSet,
+			ShaderPermutationVector,
+			ShaderParameterMetadataAllocations,
+			ShaderParameterMetadata,
+			GetOutermost()->GetFName());
+
+		KernelResource->OnCompilationComplete().BindUObject(this, &UComputeGraph::ShaderCompileCompletionCallback);
+
+		CacheShadersForResource(ShaderPlatform, nullptr, CompilationFlags, KernelResource);
 	}
 }
 
@@ -928,19 +1167,19 @@ void UComputeGraph::CacheShadersForResource(
 	{
 		if (bIsDefault)
 		{
-			UE_LOG(
+			UE_LOGF(
 				LogComputeFramework,
 				Fatal,
-				TEXT("Failed to compile default FComputeKernelResource [%s] for platform [%s]!"),
+				"Failed to compile default FComputeKernelResource [%ls] for platform [%ls]!",
 				*KernelResource->GetFriendlyName(),
 				*LegacyShaderPlatformToShaderFormat(ShaderPlatform).ToString()
 			);
 		}
 
-		UE_LOG(
+		UE_LOGF(
 			LogComputeFramework,
 			Warning,
-			TEXT("Failed to compile FComputeKernelResource [%s] for platform [%s]."),
+			"Failed to compile FComputeKernelResource [%ls] for platform [%ls].",
 			*KernelResource->GetFriendlyName(),
 			*LegacyShaderPlatformToShaderFormat(ShaderPlatform).ToString()
 		);
@@ -1072,7 +1311,7 @@ void UComputeGraph::ClearAllCachedCookedPlatformData()
 	KernelResources.Reset();
 }
 
-#endif // WITH_EDITOR
+#endif // WITH_EDITORONLY_DATA
 
 void UComputeGraph::FComputeKernelResourceSet::Reset()
 {
@@ -1169,10 +1408,9 @@ void UComputeGraph::FComputeKernelResourceSet::Serialize(FArchive& Ar)
 		else
 #endif // WITH_EDITORONLY_DATA
 		{
-			int32 NumResources = 0;
-			Ar << NumResources;
-
-			for (int32 ResourceIndex = 0; ResourceIndex < NumResources; ++ResourceIndex)
+			int32 NumLoadedResources = 0;
+			Ar << NumLoadedResources;
+			for (int32 ResourceIndex = 0; ResourceIndex < NumLoadedResources; ++ResourceIndex)
 			{
 				TUniquePtr<FComputeKernelResource> Resource = MakeUnique<FComputeKernelResource>();
 				Resource->SerializeShaderMap(Ar);
@@ -1218,6 +1456,19 @@ void UComputeGraph::FComputeKernelResourceSet::ProcessSerializedShaderMaps()
 
 	LoadedKernelResources.Reset();
 #endif
+}
+
+bool UComputeGraph::FComputeKernelResourceSet::CacheInlineShaders()
+{
+#if WITH_EDITORONLY_DATA
+	const ERHIFeatureLevel::Type CacheFeatureLevel = GMaxRHIFeatureLevel;
+	if (FComputeKernelResource* KernelResource = KernelResourcesByFeatureLevel[CacheFeatureLevel].Get())
+	{
+		const EShaderPlatform ShaderPlatform = GShaderPlatformForFeatureLevel[CacheFeatureLevel];
+		return KernelResource->CacheInlineShaders(ShaderPlatform);
+	}
+#endif
+	return false;
 }
 
 #if WITH_EDITORONLY_DATA

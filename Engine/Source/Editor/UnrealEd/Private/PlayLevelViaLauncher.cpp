@@ -18,6 +18,7 @@
 #include "ITargetDeviceServicesModule.h"
 #include "Logging/MessageLog.h"
 #include "Misc/CoreMisc.h"
+#include "Misc/ConfigCacheIni.h"
 #include "PlatformInfo.h"
 #include "PlayLevel.h"
 #include "Settings/EditorExperimentalSettings.h"
@@ -26,7 +27,9 @@
 #include "Settings/PlatformsMenuSettings.h"
 #include "TargetReceipt.h"
 #include "UnrealEdMisc.h"
+#include "Features/IModularFeatures.h"
 #include "Widgets/Notifications/SNotificationList.h"
+#include "IOutOfDateAssetCompilation.h"
 
 #define LOCTEXT_NAMESPACE "PlayLevel"
 
@@ -47,15 +50,15 @@ static void HandleOutputReceived(const FString& InMessage)
 {
 	if (InMessage.Contains(TEXT("Error:")))
 	{
-		UE_LOG(LogPlayLevel, Error, TEXT("UAT: %s"), *InMessage);
+		UE_LOGF(LogPlayLevel, Error, "UAT: %ls", *InMessage);
 	}
 	else if (InMessage.Contains(TEXT("Warning:")))
 	{
-		UE_LOG(LogPlayLevel, Warning, TEXT("UAT: %s"), *InMessage);
+		UE_LOGF(LogPlayLevel, Warning, "UAT: %ls", *InMessage);
 	}
 	else
 	{
-		UE_LOG(LogPlayLevel, Log, TEXT("UAT: %s"), *InMessage);
+		UE_LOGF(LogPlayLevel, Log, "UAT: %ls", *InMessage);
 	}
 }
 
@@ -113,7 +116,7 @@ void UEditorEngine::StartPlayUsingLauncherSession(FRequestPlaySessionParams& InR
 				else
 				{
 					DeviceGroup->AddDevice(PlayDeviceId);
-					UE_LOG(LogPlayLevel, Log, TEXT("Launcher Device ID: %s"), *PlayDeviceId);
+					UE_LOGF(LogPlayLevel, Log, "Launcher Device ID: %ls", *PlayDeviceId);
 				}
 			}
 		}
@@ -128,7 +131,7 @@ void UEditorEngine::StartPlayUsingLauncherSession(FRequestPlaySessionParams& InR
 			{
 
 				DeviceGroup->AddDevice(LastPlayUsingLauncherDeviceId);
-				UE_LOG(LogPlayLevel, Log, TEXT("Launcher Device ID: %s"), *LastPlayUsingLauncherDeviceId);
+				UE_LOGF(LogPlayLevel, Log, "Launcher Device ID: %ls", *LastPlayUsingLauncherDeviceId);
 			}
 		}
 
@@ -212,17 +215,18 @@ void UEditorEngine::StartPlayUsingLauncherSession(FRequestPlaySessionParams& InR
 
 	// Setup launch profile, keep the setting here to a minimum.
 	ILauncherProfileRef LauncherProfile = LauncherServicesModule.CreateProfile(TEXT("Launch On Device"));
-	LauncherProfile->SetBuildMode(BuildMode);
-	LauncherProfile->SetBuildConfiguration(BuildConfiguration);
-	LauncherProfile->SetFastIterate(true);
+	ILauncherProfileBuildCookRunPtr BuildCookRun = LauncherProfile->GetFirstBuildCookRun();
+	BuildCookRun->SetBuildMode(BuildMode);
+	BuildCookRun->SetBuildConfiguration(BuildConfiguration);
+	BuildCookRun->SetFastIterate(true);
 	if (InRequestParams.EditorPlaySettings && !InRequestParams.EditorPlaySettings->AdditionalLaunchParameters.IsEmpty())
 	{
-		LauncherProfile->SetAdditionalCommandLineParameters(InRequestParams.EditorPlaySettings->AdditionalLaunchParameters);
+		BuildCookRun->SetAdditionalCommandLineParameters(InRequestParams.EditorPlaySettings->AdditionalLaunchParameters);
 	}
 
-	LauncherProfile->AddCookedPlatform(LaunchPlatformName);
+	BuildCookRun->AddCookedPlatform(LaunchPlatformName);
 
-	LauncherProfile->SetDeviceIsASimulator(InRequestParams.LauncherTargetDevice->bIsSimulator);
+	BuildCookRun->SetDeviceIsASimulator(InRequestParams.LauncherTargetDevice->bIsSimulator);
 
 	// select the quickest cook mode based on which in editor cook mode is enabled
 	const UCookerSettings& CookerSettings = *GetDefault<UCookerSettings>();
@@ -233,19 +237,24 @@ void UEditorEngine::StartPlayUsingLauncherSession(FRequestPlaySessionParams& InR
 	ELauncherProfileCookModes::Type CurrentLauncherCookMode = ELauncherProfileCookModes::ByTheBook;
 	if (!CookerSettings.bCookOnTheFlyForLaunchOn)
 	{
-		bInEditorCooking = Algo::AllOf(LauncherProfile->GetCookedPlatforms(),
+		bInEditorCooking = Algo::AllOf(BuildCookRun->GetCookedPlatforms(),
 			[this](const FString& PlatformName) { return CanCookByTheBookInEditor(PlatformName); });
 		CurrentLauncherCookMode = bInEditorCooking ? ELauncherProfileCookModes::ByTheBookInEditor: ELauncherProfileCookModes::ByTheBook;
 	}
 	else
 	{
 		bCookOnTheFly = true;
-		bInEditorCooking = Algo::AllOf(LauncherProfile->GetCookedPlatforms(),
+		bInEditorCooking = Algo::AllOf(BuildCookRun->GetCookedPlatforms(),
 			[this](const FString& PlatformName) { return CanCookOnTheFlyInEditor(PlatformName); });
 		CurrentLauncherCookMode = bInEditorCooking ? ELauncherProfileCookModes::OnTheFlyInEditor : ELauncherProfileCookModes::OnTheFly;
 	}
 
-	bool bIncrementalCooking = (CookerSettings.bIterativeCookingForLaunchOn || ExperimentalSettings.bSharedCookedBuilds) && !bCookOnTheFly;
+	bool bLegacyIterative = false;
+	GConfig->GetBool(TEXT("CookSettings"), TEXT("LegacyIterative"), bLegacyIterative, GEditorIni);
+
+	bool bIncrementalCooking =
+		!bCookOnTheFly
+		&& (CookerSettings.bIterativeCookingForLaunchOn || (bLegacyIterative && ExperimentalSettings.bSharedCookedBuilds));
 
 	if (CurrentLauncherCookMode == ELauncherProfileCookModes::OnTheFlyInEditor ||
 		CurrentLauncherCookMode == ELauncherProfileCookModes::ByTheBookInEditor)
@@ -259,7 +268,7 @@ void UEditorEngine::StartPlayUsingLauncherSession(FRequestPlaySessionParams& InR
 			FString ErrorMsg = FString::Printf(TEXT("Error launching map %s : Quick launch with WorldPartition doesn't yet support cooking in the editor process.\n")
 				TEXT("To launch this map using Quick launch, set EditorPerProjectUserSettings.ini:[/Script/UnrealEd.EditorExperimentalSettings]:bDisableCookInEditor=true and relaunch the editor."),
 				*EditorContext.World()->GetOutermost()->GetName());
-			UE_LOG(LogPlayLevel, Error, TEXT("%s"), *ErrorMsg);
+			UE_LOGF(LogPlayLevel, Error, "%ls", *ErrorMsg);
 			FMessageLog("EditorErrors").Error(FText::FromString(ErrorMsg));
 			FMessageLog("EditorErrors").Open();
 			CancelRequestPlaySession();
@@ -268,7 +277,7 @@ void UEditorEngine::StartPlayUsingLauncherSession(FRequestPlaySessionParams& InR
 	}
 
 	TStringBuilder<256> CookOptions;
-	CookOptions << LauncherProfile->GetCookOptions();
+	CookOptions << BuildCookRun->GetCookOptions();
 	ensure(CookOptions.Len() == 0);
 	auto SetCookOption = [&CookOptions](FStringView Option, bool bOptionOn)
 	{
@@ -288,25 +297,26 @@ void UEditorEngine::StartPlayUsingLauncherSession(FRequestPlaySessionParams& InR
 		const FTargetInfo* TargetInfo = GetDefault<UPlatformsMenuSettings>()->GetLaunchOnTargetInfo();
 		if (TargetInfo != nullptr)
 		{
-			LauncherProfile->SetBuildTarget(TargetInfo->Name);
-			LauncherProfile->SetBuildTargetSpecified(true);
+			BuildCookRun->ClearBuildTargets();
+			BuildCookRun->AddBuildTarget(TargetInfo->Name);
+			BuildCookRun->SetBuildTargetSpecified(true);
 		}
 	}
-	LauncherProfile->SetCookMode(CurrentLauncherCookMode);
-	LauncherProfile->SetUnversionedCooking(!bIncrementalCooking); // Unversioned cooking is not allowed with incremental cooking
-	LauncherProfile->SetIncrementalCookMode(bIncrementalCooking ? ELauncherProfileIncrementalCookMode::ModifiedOnly : ELauncherProfileIncrementalCookMode::None);
+	BuildCookRun->SetCookMode(CurrentLauncherCookMode);
+	BuildCookRun->SetUnversionedCooking(!bIncrementalCooking || !bLegacyIterative); // Unversioned cooking is not allowed with legacy incremental cooking
+	BuildCookRun->SetIncrementalCooking(bIncrementalCooking);
 	SetCookOption(TEXTVIEW("-IgnoreIniSettingsOutOfDate"), bIncrementalCooking && CookerSettings.bIgnoreIniSettingsOutOfDateForIteration);
 	SetCookOption(TEXTVIEW("-IgnoreScriptPackagesOutOfDate"), bIncrementalCooking && CookerSettings.bIgnoreScriptPackagesOutOfDateForIteration);
 	SetCookOption(TEXTVIEW("-IterateSharedCookedbuild"), bIncrementalCooking && ExperimentalSettings.bSharedCookedBuilds);
-	LauncherProfile->SetDeployedDeviceGroup(DeviceGroup);
-	LauncherProfile->SetIncrementalDeploying(bIncrementalCooking);
+	BuildCookRun->SetDeployedDeviceGroup(DeviceGroup);
+	BuildCookRun->SetIncrementalDeploying(bIncrementalCooking);
 	LauncherProfile->SetEditorExe(FUnrealEdMisc::Get().GetExecutableForCommandlets());
 	LauncherProfile->SetShouldUpdateDeviceFlash(InRequestParams.LauncherTargetDevice->bUpdateDeviceFlash);
-	LauncherProfile->SetCookOptions(*CookOptions);
+	BuildCookRun->SetCookOptions(*CookOptions);
 
 	if (!InRequestParams.LauncherTargetDevice->Architecture.IsEmpty())
 	{
-		LauncherProfile->SetClientArchitectures({&InRequestParams.LauncherTargetDevice->Architecture, 1});
+		BuildCookRun->SetClientArchitectures({&InRequestParams.LauncherTargetDevice->Architecture, 1});
 	}
 	
 	if (LauncherProfile->IsBuildingUAT() && !GetDefault<UEditorPerProjectUserSettings>()->bAlwaysBuildUAT && bUATSuccessfullyCompiledOnce)
@@ -321,21 +331,19 @@ void UEditorEngine::StartPlayUsingLauncherSession(FRequestPlaySessionParams& InR
 	if ((LaunchPlatformName != TEXT("IOS") && LaunchPlatformName != TEXT("TVOS")) ||
 		(!LauncherSessionInfo->PlayUsingLauncherDeviceName.Contains(DummyIOSDeviceName) && !LauncherSessionInfo->PlayUsingLauncherDeviceName.Contains(DummyTVOSDeviceName)))
 	{
-		LauncherProfile->SetLaunchMode(ELauncherProfileLaunchModes::DefaultRole);
+		BuildCookRun->SetLaunchMode(ELauncherProfileLaunchModes::DefaultRole);
 	}
 
 	const bool bUseZenStore = GetDefault<UProjectPackagingSettings>()->GetUseZenStoreEffective();
-	LauncherProfile->SetUseZenStore(bUseZenStore);
-#if UE_WITH_ZEN
+	BuildCookRun->SetUseZenStore(bUseZenStore);
 	if (bUseZenStore)
 	{
 		static UE::Zen::FScopeZenService EditorStaticZenService;
 	}
-#endif
 
-	if (bUseZenStore || LauncherProfile->GetCookMode() == ELauncherProfileCookModes::OnTheFlyInEditor || LauncherProfile->GetCookMode() == ELauncherProfileCookModes::OnTheFly)
+	if (bUseZenStore || BuildCookRun->GetCookMode() == ELauncherProfileCookModes::OnTheFlyInEditor || BuildCookRun->GetCookMode() == ELauncherProfileCookModes::OnTheFly)
 	{
-		LauncherProfile->SetDeploymentMode(ELauncherProfileDeploymentModes::FileServer);
+		BuildCookRun->SetDeploymentMode(ELauncherProfileDeploymentModes::FileServer);
 	}
 
 	switch(EditorPlaySettings->PackFilesForLaunch)
@@ -344,18 +352,25 @@ void UEditorEngine::StartPlayUsingLauncherSession(FRequestPlaySessionParams& InR
 	case EPlayOnPakFileMode::NoPak:
 		break;
 	case EPlayOnPakFileMode::PakNoCompress:
-		LauncherProfile->SetCompressed( false );
-		LauncherProfile->SetDeployWithUnrealPak( true );
+		BuildCookRun->SetCompressed( false );
+		BuildCookRun->SetDeployWithUnrealPak( true );
 		break;
 	case EPlayOnPakFileMode::PakCompress:
-		LauncherProfile->SetCompressed( true );
-		LauncherProfile->SetDeployWithUnrealPak( true );
+		BuildCookRun->SetCompressed( true );
+		BuildCookRun->SetDeployWithUnrealPak( true );
 		break;
 	}
 
 
 	TArray<UBlueprint*> ErroredBlueprints;
 	FInternalPlayLevelUtils::ResolveDirtyBlueprints(!EditorPlaySettings->bAutoCompileBlueprintsOnLaunch, ErroredBlueprints, false);
+
+	const TArray<UE::PIE::IOutOfDateAssetCompilation*> AssetCompilers = IModularFeatures::Get().GetModularFeatureImplementations<UE::PIE::IOutOfDateAssetCompilation>(UE::PIE::IOutOfDateAssetCompilation::GetModularFeatureName());
+	for (UE::PIE::IOutOfDateAssetCompilation* AssetCompiler : AssetCompilers)
+	{
+		TArray<UObject*> AssetsWithErrors;
+		AssetCompiler->HandleOutOfDateAssets(InRequestParams, AssetsWithErrors);
+	}
 
 	TArray<FString> MapNames;
 	FWorldContext & EditorContext = GetEditorWorldContext();
@@ -370,24 +385,24 @@ void UEditorEngine::StartPlayUsingLauncherSession(FRequestPlaySessionParams& InR
 		InitialMapName = MapNames[0];
 	}
 
-	LauncherProfile->GetDefaultLaunchRole()->SetInitialMap(InitialMapName);
+	BuildCookRun->GetDefaultLaunchRole()->SetInitialMap(InitialMapName);
 
 	for (const FString& MapName : MapNames)
 	{
-		LauncherProfile->AddCookedMap(MapName);
+		BuildCookRun->AddCookedMap(MapName);
 	}
 
-	if (LauncherProfile->GetCookMode() == ELauncherProfileCookModes::ByTheBookInEditor)
+	if (BuildCookRun->GetCookMode() == ELauncherProfileCookModes::ByTheBookInEditor)
 	{
 		TArray<ITargetPlatform*> TargetPlatforms;
-		for (const FString& PlatformName : LauncherProfile->GetCookedPlatforms())
+		for (const FString& PlatformName : BuildCookRun->GetCookedPlatforms())
 		{
 			ITargetPlatform* TargetPlatform = GetTargetPlatformManager()->FindTargetPlatform(PlatformName);
 			// todo pass in all the target platforms instead of just the single platform
 			// crashes if two requests are inflight but we can support having multiple platforms cooking at once
 			TargetPlatforms.Add(TargetPlatform);
 		}
-		const TArray<FString> &CookedMaps = LauncherProfile->GetCookedMaps();
+		const TArray<FString> &CookedMaps = BuildCookRun->GetCookedMaps();
 
 		// const TArray<FString>& CookedMaps = ChainState.Profile->GetCookedMaps();
 		TArray<FString> CookDirectories;
@@ -566,7 +581,7 @@ void UEditorEngine::HandleStageStarted(const FString& InStage, TWeakPtr<SNotific
 {
 	if (!LauncherSessionInfo.IsSet())
 	{
-		UE_LOG(LogPlayLevel, Warning, TEXT("HandleStageStarted called for Stage: %s but the session was canceled, ignoring."), *InStage);
+		UE_LOGF(LogPlayLevel, Warning, "HandleStageStarted called for Stage: %ls but the session was canceled, ignoring.", *InStage);
 		return;
 	}
 
@@ -636,7 +651,7 @@ void UEditorEngine::HandleStageStarted(const FString& InStage, TWeakPtr<SNotific
 
 void UEditorEngine::HandleStageCompleted(const FString& InStage, double StageTime, bool bHasCode, TWeakPtr<SNotificationItem> NotificationItemPtr)
 {
-	UE_LOG(LogPlayLevel, Log, TEXT("Completed Launch On Stage: %s, Time: %f"), *InStage, StageTime);
+	UE_LOGF(LogPlayLevel, Log, "Completed Launch On Stage: %ls, Time: %f", *InStage, StageTime);
 
 	// analytics for launch on
 	TArray<FAnalyticsEventAttribute> ParamArray;
@@ -689,7 +704,7 @@ void UEditorEngine::HandleLaunchCompleted(bool Succeeded, double TotalTime, int3
 		ParamArray.Add(FAnalyticsEventAttribute(TEXT("Time"), TotalTime));
 		FEditorAnalytics::ReportEvent(TEXT( "Editor.LaunchOn.Completed" ), LastPlayUsingLauncherDeviceId.Left(LastPlayUsingLauncherDeviceId.Find(TEXT("@"))), bHasCode, ParamArray);
 
-		UE_LOG(LogPlayLevel, Log, TEXT("Launch On Completed. Time: %f"), TotalTime);
+		UE_LOGF(LogPlayLevel, Log, "Launch On Completed. Time: %f", TotalTime);
 
 		bUATSuccessfullyCompiledOnce = true;
 	}

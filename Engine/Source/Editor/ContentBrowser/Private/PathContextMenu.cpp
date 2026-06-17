@@ -76,6 +76,11 @@ void FPathContextMenu::SetOnFolderFavoriteToggled(const FOnFolderFavoriteToggled
 	OnFolderFavoriteToggled = InOnFolderFavoriteToggled;
 }
 
+void FPathContextMenu::SetOnFolderFavoriteEdited(const FOnFolderFavoriteEdited& InOnFolderFavoriteEdited)
+{
+	OnFolderFavoriteEdited = InOnFolderFavoriteEdited;
+}
+
 void FPathContextMenu::SetOnPrivateContentEditToggled(const FOnPrivateContentEditToggled& InOnPrivateContentEditToggled)
 {
 	OnPrivateContentEditToggled = InOnPrivateContentEditToggled;
@@ -141,7 +146,7 @@ void FPathContextMenu::MakePathViewContextMenu(UToolMenu* Menu)
 						"NewAsset",
 						LOCTEXT("AddImportLabel", "Add/Import Content"),
 						NewAssetToolTip,
-						FNewToolMenuDelegate::CreateRaw(this, &FPathContextMenu::MakeNewAssetSubMenu),
+						FNewToolMenuDelegate::CreateSP(this, &FPathContextMenu::MakeNewAssetSubMenu),
 						FUIAction(),
 						EUserInterfaceActionType::Button,
 						false,
@@ -191,7 +196,7 @@ void FPathContextMenu::MakePathViewContextMenu(UToolMenu* Menu)
 					"SetColor",
 					LOCTEXT("SetColor", "Set Color"),
 					LOCTEXT("SetColorTooltip", "Sets the color this folder should appear as."),
-					FNewToolMenuDelegate::CreateRaw( this, &FPathContextMenu::MakeSetColorSubMenu ),
+					FNewToolMenuDelegate::CreateSP( this, &FPathContextMenu::MakeSetColorSubMenu ),
 					false,
 					FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Color")
 					);
@@ -221,6 +226,18 @@ void FPathContextMenu::MakePathViewContextMenu(UToolMenu* Menu)
 					FSlateIcon(FAppStyle::GetAppStyleSetName(), "PropertyWindow.Favorites_Disabled"),
 					FUIAction(FExecuteAction::CreateSP(this, &FPathContextMenu::ExecuteFavorite))
 				);
+				
+				if (SelectedFolders.Num() == 1)
+				{
+					// Edit favorite
+					Section.AddMenuEntry(
+						"EditFavorite",
+						LOCTEXT("EditFavorite", "Edit Favorite Item"),
+						LOCTEXT("EditFavoriteTooltip", "Edit and configure favorite item options"),
+						FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Edit"),
+						FUIAction(FExecuteAction::CreateSP(this, &FPathContextMenu::ExecuteEditFavorite))
+					);
+				}
 			}
 			else
 			{
@@ -355,7 +372,10 @@ void FPathContextMenu::MakeSetColorSubMenu(UToolMenu* Menu)
 
 void FPathContextMenu::ExecuteExplore()
 {
-	ContentBrowserUtils::ExploreFolders(SelectedFolders, ParentContent.Pin().ToSharedRef());
+	if (TSharedPtr<SWidget> PinnedParentContent = ParentContent.Pin())
+	{
+		ContentBrowserUtils::ExploreFolders(SelectedFolders, PinnedParentContent.ToSharedRef());
+	}
 }
 
 bool FPathContextMenu::CanExecuteRename() const
@@ -419,6 +439,14 @@ void FPathContextMenu::ExecuteFavorite()
 	}
 
 	OnFolderFavoriteToggled.ExecuteIfBound(PathsToUpdate);
+}
+
+void FPathContextMenu::ExecuteEditFavorite()
+{
+	if (SelectedFolders.Num() == 1)
+	{
+		OnFolderFavoriteEdited.ExecuteIfBound(SelectedFolders[0].GetItemPath());
+	}
 }
 
 void FPathContextMenu::ExecutePrivateContentEdit()
@@ -545,29 +573,10 @@ FText FPathContextMenu::GetDeleteToolTip() const
 
 void FPathContextMenu::ExecuteDelete()
 {
-	// If we had any folders selected, ask the user whether they want to delete them 
-	// as it can be slow to build the deletion dialog on an accidental click
 	TSharedPtr<SWidget> ParentContentPtr = ParentContent.Pin();
 	if (ParentContentPtr && SelectedFolders.Num() > 0)
 	{
-		FText Prompt;
-		if (SelectedFolders.Num() == 1)
-		{
-			Prompt = FText::Format(LOCTEXT("FolderDeleteConfirm_Single", "Delete folder '{0}'?"), SelectedFolders[0].GetDisplayName());
-		}
-		else
-		{
-			Prompt = FText::Format(LOCTEXT("FolderDeleteConfirm_Multiple", "Delete {0} folders?"), SelectedFolders.Num());
-		}
-
-		// Spawn a confirmation dialog since this is potentially a highly destructive operation
-		ContentBrowserUtils::DisplayConfirmationPopup(
-			Prompt,
-			LOCTEXT("FolderDeleteConfirm_Yes", "Delete"),
-			LOCTEXT("FolderDeleteConfirm_No", "Cancel"),
-			ParentContentPtr.ToSharedRef(),
-			FOnClicked::CreateSP(this, &FPathContextMenu::ExecuteDeleteFolderConfirmed)
-		);
+		ExecuteDeleteFolderConfirmed();
 	}
 }
 

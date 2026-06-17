@@ -6,6 +6,8 @@ public class StandaloneRenderer : ModuleRules
 {
 	public StandaloneRenderer(ReadOnlyTargetRules Target) : base(Target)
 	{
+		bRequiresPlatformSDK = true;
+		
 		PrivateDependencyModuleNames.AddRange(
 			new string[] {
 				"Core",

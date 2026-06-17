@@ -45,7 +45,7 @@ namespace UE::DMX::GDTF
 			{
 				Result.Reset();
 
-				UE_LOG(LogDMXGDTF, Warning, TEXT("Failed to parse gamut points for %s. Failed to find three components for vector."), *Name.ToString());
+				UE_LOGF(LogDMXGDTF, Warning, "Failed to parse gamut points for %ls. Failed to find three components for vector.", *Name.ToString());
 				break;
 			}
 
@@ -60,7 +60,7 @@ namespace UE::DMX::GDTF
 			{
 				Result.Reset();
 
-				UE_LOG(LogDMXGDTF, Warning, TEXT("Failed to parse gamut points for %s. Failed to convert string to numeric value."), *Name.ToString());
+				UE_LOGF(LogDMXGDTF, Warning, "Failed to parse gamut points for %ls. Failed to convert string to numeric value.", *Name.ToString());
 				break;
 			}
 		}

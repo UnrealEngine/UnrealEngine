@@ -26,12 +26,20 @@ public:
 	//~ End IAvaEditorExtension
 
 protected:
-	void OpenRemoteControlTab() const;
+	void OpenRemoteControlTab(bool bInCreateIfNotFound) const;
 	void CloseRemoteControlTab() const;
 
 	void RegisterSignatureCustomization();
 	void UnregisterSignatureCustomization();
 
-private:
+	/** Determines whether the scene's rc preset can be deleted */
+	bool CanDeleteRemoteControlPreset() const;
+
+	/** Deletes the scene's rc preset (if any) */
+	void DeleteRemoteControlPreset();
+
+	/** Generates the sub-menu options for remote control */
+	void GenerateRemoteControlOptions(UToolMenu* InMenu);
+
 	TSharedPtr<IRCSignatureCustomization> SignatureCustomization;
 };

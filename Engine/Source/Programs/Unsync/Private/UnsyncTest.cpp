@@ -21,6 +21,40 @@ UNSYNC_THIRD_PARTY_INCLUDES_END
 
 namespace unsync {
 
+namespace test {
+
+class FTestFile : public FNativeFile
+{
+public:
+	explicit FTestFile(const FPath& Filename, EFileMode Mode = EFileMode::ReadOnly, uint64 InSize = 0)
+		: FNativeFile(Filename, Mode, InSize)
+	{
+#if UNSYNC_PLATFORM_WINDOWS
+		if (DWORD FileAttributes = GetFileAttributesW(Filename.c_str()); FileAttributes != INVALID_FILE_ATTRIBUTES)
+		{
+			FileAttributes |= FILE_ATTRIBUTE_TEMPORARY;
+			SetFileAttributesW(Filename.c_str(), FileAttributes);
+		}
+#endif
+	}
+
+	virtual ~FTestFile() override {
+		if (!Filename.empty())
+		{
+			Close();
+
+			std::error_code Error{};
+			std::filesystem::remove(Filename.native(), Error);
+			if (Error)
+			{
+				UNSYNC_ERROR("Failed to remove test file %s: %s", Filename.c_str(), Error.message().c_str());
+			}
+		}
+	}
+};
+
+} // namespace test
+
 static bool
 VerifyRandomBytes(const uint8* Data, uint64 Size, uint32 Seed)
 {
@@ -463,12 +497,17 @@ TestBuildTarget(EWeakHashAlgorithmID WeakHasher, EStrongHashAlgorithmID StrongHa
 void
 TestFiles()
 {
+	using test::FTestFile;
+
 	UNSYNC_LOG(L"TestFiles()");
 
 	// TODO: test different chunk modes
 	const EChunkingAlgorithmID ChunkingMode = EChunkingAlgorithmID::FixedBlocks;
 
 	FPath TempDirPath = std::filesystem::temp_directory_path() / "unsync_test";
+	std::error_code ErrorCode{};
+	// Whether to remove the temp dir after running file tests.
+	const bool bRemoveTempDir = !std::filesystem::exists(TempDirPath, ErrorCode);
 	CreateDirectories(TempDirPath);
 
 	bool bDirectoryExists = PathExists(TempDirPath) && IsDirectory(TempDirPath);
@@ -477,7 +516,7 @@ TestFiles()
 	FPath  TestFilename = TempDirPath / "a.bin";
 	uint64 TestFileSize = 32'489'595;
 
-	std::unique_ptr<uint8> TempBuffer = std::unique_ptr<uint8>(new uint8[TestFileSize]);
+	std::unique_ptr<uint8[]> TempBuffer = std::make_unique<uint8[]>(TestFileSize);
 
 	{
 		// overlapped file writing
@@ -492,6 +531,76 @@ TestFiles()
 
 		TestFile.Read(TempBuffer.get(), 0, TestFileSize);
 		VerifyRandomBytes(TempBuffer.get(), TestFileSize, 321);
+	}
+
+	// CloneFileRange
+	{
+		constexpr uint64 CloneFileSize = 8 * 1024 * 1024;
+		std::unique_ptr<uint8[]> CloneData = std::make_unique<uint8[]>(CloneFileSize);
+		UNSYNC_ASSERT(CloneData);
+		FTestFile InputFile(TempDirPath / "input.bin", EFileMode::CreateReadWrite, CloneFileSize);
+		UNSYNC_ASSERT(InputFile.IsValid());
+		FTestFile OutputFile(TempDirPath / "output.bin", EFileMode::CreateReadWrite, CloneFileSize);
+		UNSYNC_ASSERT(OutputFile.IsValid());
+
+		const int Seed = __COUNTER__;
+		FillRandomBytes(CloneData.get(), CloneFileSize, Seed);
+		uint64 Written = InputFile.Write(CloneData.get(), 0, CloneFileSize);
+		UNSYNC_ASSERT(Written == CloneFileSize);
+
+		// Copy the file with the 1st/2nd halves swapped.
+		{
+			const FCopyCommand Copy1{.Size = CloneFileSize / 2, .SourceOffset = 0, .TargetOffset = CloneFileSize / 2};
+			const FCopyCommand Copy2{.Size = CloneFileSize / 2, .SourceOffset = CloneFileSize / 2, .TargetOffset = 0};
+
+			if (CloneFileRange(InputFile, OutputFile, Copy1) && CloneFileRange(InputFile, OutputFile, Copy2))
+			{
+				UNSYNC_VERBOSE("Successfully cloned file contents");
+				memset(CloneData.get(), 0, CloneFileSize);
+				OutputFile.Read(CloneData.get(), CloneFileSize / 2, CloneFileSize / 2);
+				OutputFile.Read(CloneData.get() + CloneFileSize / 2, 0, CloneFileSize / 2);
+				VerifyRandomBytes(CloneData.get(), CloneFileSize, Seed);
+			}
+			else
+			{
+				UNSYNC_VERBOSE("Unable to clone file contents—probably an unsupported filesystem.");
+			}
+		}
+
+		// Non-cluster-aligned clone
+		{
+			constexpr int	   UnalignedOffset		 = 3;
+			constexpr int	   UnalignedCloneSize	 = CloneFileSize / 2 - UnalignedOffset;
+			constexpr int	   UnalignedSourceOffset = UnalignedOffset;
+			constexpr int	   UnalignedTargetOffset = CloneFileSize / 2 + UnalignedOffset;
+			const FCopyCommand CopyUnaligned{.Size		   = UnalignedCloneSize,
+											 .SourceOffset = UnalignedSourceOffset,
+											 .TargetOffset = UnalignedTargetOffset};
+			if (CloneFileRange(InputFile, OutputFile, CopyUnaligned))
+			{
+				UNSYNC_VERBOSE("Successfully cloned unaligned file contents");
+				std::unique_ptr<uint8[]> UnalignedReadData = std::make_unique<uint8[]>(UnalignedCloneSize);
+				UNSYNC_ASSERT(UnalignedReadData);
+				const uint64 ReadLen = OutputFile.Read(UnalignedReadData.get(), UnalignedTargetOffset, UnalignedCloneSize);
+				UNSYNC_ASSERT(ReadLen == UnalignedCloneSize);
+				UNSYNC_ASSERT(memcmp(UnalignedReadData.get(), CloneData.get() + UnalignedOffset, UnalignedCloneSize) == 0);
+			}
+		}
+
+		// Unaligned source/dest. Not supported on ReFS.
+		{
+			const FCopyCommand UnalignedCopy{.Size = 16384, .SourceOffset = 1, .TargetOffset = 2};
+			(void)CloneFileRange(InputFile, OutputFile, UnalignedCopy);
+		}
+
+		// Small ranges; too small to block clone on ReFS (with 4 kiB clusters)
+		// OK for clones to fail.
+		{
+			(void)CloneFileRange(InputFile, OutputFile, FCopyCommand{.Size = 100, .SourceOffset = 200, .TargetOffset = 200});
+			(void)CloneFileRange(InputFile, OutputFile, FCopyCommand{.Size = 100, .SourceOffset = 4000, .TargetOffset = 4000});
+			(void)CloneFileRange(InputFile, OutputFile, FCopyCommand{.Size = 4096, .SourceOffset = 100, .TargetOffset = 100});
+			(void)CloneFileRange(InputFile, OutputFile, FCopyCommand{.Size = 5096, .SourceOffset = 100, .TargetOffset = 100});
+		}
 	}
 
 	{
@@ -540,6 +649,15 @@ TestFiles()
 		UNSYNC_ASSERT(HashU32x4[1] == 0xe3fe0e52);
 		UNSYNC_ASSERT(HashU32x4[2] == 0xa9658163);
 		UNSYNC_ASSERT(HashU32x4[3] == 0x2c317d4b);
+	}
+
+	if (bRemoveTempDir)
+	{
+		std::filesystem::remove_all(TempDirPath, ErrorCode);
+		if (ErrorCode)
+		{
+			UNSYNC_LOG("Failed to remove TestFiles temp dir %s: %s", TempDirPath.c_str(), ErrorCode.message().c_str());
+		}
 	}
 }
 
@@ -714,6 +832,48 @@ TestBasicHash()
 		UNSYNC_ASSERT(HashMap[K1] == 1);
 		UNSYNC_ASSERT(HashMap[K2] == 2);
 		UNSYNC_ASSERT(HashMap[K3] == 3);
+	}
+
+	// ParseHashFromHexString
+	{
+		FGenericHash Parsed;
+		UNSYNC_ASSERT(ParseHashFromHexString(EStrongHashAlgorithmID::Blake3_128, "2c4c1fa09b1a3459bc56ac6af6b446c8", Parsed));
+		std::string RoundTrip = BytesToHexString(Parsed.Data, Parsed.Size());
+		UNSYNC_ASSERT(RoundTrip == "2c4c1fa09b1a3459bc56ac6af6b446c8");
+
+		UNSYNC_ASSERT(ParseHashFromHexString(EStrongHashAlgorithmID::Blake3_160, "2c4c1fa09b1a3459bc56ac6af6b446c89c784cf9", Parsed));
+		RoundTrip = BytesToHexString(Parsed.Data, Parsed.Size());
+		UNSYNC_ASSERT(RoundTrip == "2c4c1fa09b1a3459bc56ac6af6b446c89c784cf9");
+
+		// Wrong length
+		UNSYNC_ASSERT(!ParseHashFromHexString(EStrongHashAlgorithmID::Blake3_128, "2c4c1fa0", Parsed));
+		// Invalid hex char
+		UNSYNC_ASSERT(!ParseHashFromHexString(EStrongHashAlgorithmID::Blake3_128, "zz4c1fa09b1a3459bc56ac6af6b446c8", Parsed));
+	}
+
+	// ParseUint64FromHexString
+	{
+		uint64 Value = 0;
+		UNSYNC_ASSERT(ParseUint64FromHexString("0000000000000000", Value));
+		UNSYNC_ASSERT(Value == 0);
+
+		UNSYNC_ASSERT(ParseUint64FromHexString("0000000000000001", Value));
+		UNSYNC_ASSERT(Value == 1);
+
+		UNSYNC_ASSERT(ParseUint64FromHexString("ffffffffffffffff", Value));
+		UNSYNC_ASSERT(Value == UINT64_MAX);
+
+		UNSYNC_ASSERT(ParseUint64FromHexString("1584c5a558e0bc7f", Value));
+		UNSYNC_ASSERT(Value == 0x1584c5a558e0bc7f);
+
+		UNSYNC_ASSERT(ParseUint64FromHexString("ABCDEF0123456789", Value));
+		UNSYNC_ASSERT(Value == 0xABCDEF0123456789);
+
+		// Wrong length
+		UNSYNC_ASSERT(!ParseUint64FromHexString("1234", Value));
+		UNSYNC_ASSERT(!ParseUint64FromHexString("00000000000000001", Value));
+		// Invalid hex char
+		UNSYNC_ASSERT(!ParseUint64FromHexString("zzzzzzzzzzzzzzzz", Value));
 	}
 }
 

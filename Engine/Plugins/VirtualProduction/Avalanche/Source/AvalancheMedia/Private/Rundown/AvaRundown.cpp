@@ -5,6 +5,9 @@
 #include "AvaMediaSettings.h"
 #include "Broadcast/AvaBroadcast.h"
 #include "IAvaMediaModule.h"
+#include "MaterialCache/AvaMaterialCacheHelper.h"
+#include "MaterialCache/AvaMaterialCacheSettings.h"
+#include "MediaOutput.h"
 #include "Playable/AvaPlayable.h"
 #include "Playback/AvaPlaybackGraph.h"
 #include "Playback/AvaPlaybackManager.h"
@@ -20,6 +23,7 @@
 #if WITH_EDITOR
 #include "Cooker/CookEvents.h"
 #include "Editor.h"
+#include "EngineAnalytics.h"
 #endif
 
 DEFINE_LOG_CATEGORY(LogAvaRundown);
@@ -946,12 +950,12 @@ void UAvaRundown::UpdateAssetForPages(const TArray<int32>& InPageIds, bool bInRe
 		FAvaRundownPage& Page = GetPage(SelectedPageId);
 		if (!Page.IsValidPage())
 		{
-			UE_LOG(LogAvaRundown, Error, TEXT("Reimport asset failed: page id %d is not valid."), SelectedPageId);
+			UE_LOGF(LogAvaRundown, Error, "Reimport asset failed: page id %d is not valid.", SelectedPageId);
 			continue;
 		}
 		if (!Page.IsTemplate())
 		{
-			UE_LOG(LogAvaRundown, Error, TEXT("Reimport asset failed: page id %d is not a template."), SelectedPageId);
+			UE_LOGF(LogAvaRundown, Error, "Reimport asset failed: page id %d is not a template.", SelectedPageId);
 			continue;
 		}				
 		Page.UpdateAsset(Page.GetAssetPath(this), bInReimportPage);
@@ -1172,6 +1176,9 @@ TArray<UAvaRundown::FLoadedInstanceInfo> UAvaRundown::LoadPage(int32 InPageId,  
 	FString LoadOptions;
 	FAvaRundownPageCommandContext PageCommandContext = {*this, Page, ChannelName};
 
+	// Built-in Load Options:
+	LoadOptions += TEXT(" -CacheShaders");
+
 	Page.ForEachInstancedCommands(
 		[&PageCommandContext, &LoadOptions](const FAvaRundownPageCommand& InCommand, const FAvaRundownPage& InPage)
 		{
@@ -1202,16 +1209,51 @@ TArray<UAvaRundown::FLoadedInstanceInfo> UAvaRundown::LoadPage(int32 InPageId,  
 		PlaybackInstance->Recycle();
 		LoadedInstances.Add({PlaybackInstance->GetInstanceId(), AssetPath});
 	}
+
+	// Load RC Assets Async, stream them and request cache its materials
+	{
+		TSet<FSoftObjectPath> RemoteControlAssets;
+
+		const FAvaPlayableRemoteControlValues& RemoteControlValues = Page.GetRemoteControlValues();
+		FAvaPlayableRemoteControlValues::CollectReferencedAssetPaths(RemoteControlValues.ControllerValues, RemoteControlAssets);
+		FAvaPlayableRemoteControlValues::CollectReferencedAssetPaths(RemoteControlValues.EntityValues, RemoteControlAssets);
+
+		const FName ShaderProfile = GetDefault<UAvaMaterialCacheSettings>()->GetOfflineProfile();
+
+		for (const FSoftObjectPath& Asset : RemoteControlAssets)
+		{
+			if (UObject* Object = Asset.ResolveObject())
+			{
+				UE::AvaPlayback::Utils::StreamRenderAsset(Object);
+				UE::AvaPlayback::Utils::CacheObjectMaterials(Object, ShaderProfile);
+			}
+			else
+			{
+				Asset.LoadAsync(FLoadSoftObjectPathAsyncDelegate::CreateLambda(
+					[ShaderProfile](const FSoftObjectPath&, UObject* InObject)
+					{
+						if (InObject)
+						{
+							UE::AvaPlayback::Utils::StreamRenderAsset(InObject);
+							UE::AvaPlayback::Utils::CacheObjectMaterials(InObject, ShaderProfile);
+						}
+					}));
+			}
+		}
+	}
+
 	return LoadedInstances;
 }
 
-TArray<int32> UAvaRundown::PlayPages(const TArray<int32>& InPageIds, EAvaRundownPagePlayType InPlayType)
+TArray<int32> UAvaRundown::PlayPages(const TArray<int32>& InPageIds, EAvaRundownPagePlayType InPlayType, EAvaRundownPagePlaySource InSource)
 {
-	return PlayPages(InPageIds, InPlayType, UE::AvaRundown::IsPreviewPlayType(InPlayType) ? GetDefaultPreviewChannelName() : NAME_None);
+	return PlayPages(InPageIds, InPlayType, UE::AvaRundown::IsPreviewPlayType(InPlayType) ? GetDefaultPreviewChannelName() : NAME_None, InSource);
 }
 
-TArray<int32> UAvaRundown::PlayPages(const TArray<int32>& InPageIds, EAvaRundownPagePlayType InPlayType, const FName& InPreviewChannelName)
+TArray<int32> UAvaRundown::PlayPages(const TArray<int32>& InPageIds, EAvaRundownPagePlayType InPlayType, const FName& InPreviewChannelName, EAvaRundownPagePlaySource InSource)
 {
+	const bool bIsPreview = UE::AvaRundown::IsPreviewPlayType(InPlayType);
+
 	TArray<int32> PlayedPageIds;
 	PlayedPageIds.Reserve(InPageIds.Num());
 
@@ -1222,12 +1264,10 @@ TArray<int32> UAvaRundown::PlayPages(const TArray<int32>& InPageIds, EAvaRundown
 		const FAvaRundownPage& SelectedPage = GetPage(PageId);
 		if (SelectedPage.IsValidPage() && SelectedPage.IsEnabled())
 		{
-			const bool bIsPreview = UE::AvaRundown::IsPreviewPlayType(InPlayType);
-
 			FString FailureReason;
 			if (!IsChannelTypeCompatibleForRequest(SelectedPage, bIsPreview, InPreviewChannelName, &FailureReason) || !CanPlayPage(PageId, bIsPreview))
 			{
-				UE_LOG(LogAvaRundown, Error, TEXT("Page Id:%d failed to play: %s."), PageId, *FailureReason);
+				UE_LOGF(LogAvaRundown, Error, "Page Id:%d failed to play: %ls.", PageId, *FailureReason);
 				continue;
 			}
 
@@ -1238,7 +1278,19 @@ TArray<int32> UAvaRundown::PlayPages(const TArray<int32>& InPageIds, EAvaRundown
 			}
 		}
 	}
+
+	OnPlayPages(PlayedPageIds, InPlayType, InPreviewChannelName, InSource);
 	return PlayedPageIds;
+}
+
+bool UAvaRundown::PlayPage(int32 InPageId, EAvaRundownPagePlayType InPlayType, EAvaRundownPagePlaySource InSource)
+{
+	return !PlayPages({InPageId}, InPlayType, InSource).IsEmpty();
+}
+
+bool UAvaRundown::PlayPage(int32 InPageId, EAvaRundownPagePlayType InPlayType, const FName& InPreviewChannelName, EAvaRundownPagePlaySource InSource)
+{
+	return !PlayPages({InPageId}, InPlayType, InPreviewChannelName, InSource).IsEmpty();
 }
 
 bool UAvaRundown::RestorePlaySubPage(int32 InPageId, int32 InSubPageIndex, const FGuid& InExistingInstanceId, bool bInIsPreview, const FName& InPreviewChannelName)
@@ -1247,8 +1299,8 @@ bool UAvaRundown::RestorePlaySubPage(int32 InPageId, int32 InSubPageIndex, const
 	
 	auto LogError = [InPageId, InPreviewChannelName](const FString& InReason)
 	{
-		UE_LOG(LogAvaRundown, Error,
-			TEXT("%s Couldn't restore playback state of page %d on channel \"%s\": %s."),
+		UE_LOGF(LogAvaRundown, Error,
+			"%ls Couldn't restore playback state of page %d on channel \"%ls\": %ls.",
 			*GetBriefFrameInfo(), InPageId, *InPreviewChannelName.ToString(), *InReason);
 	};
 
@@ -1283,7 +1335,7 @@ bool UAvaRundown::RestorePlaySubPage(int32 InPageId, int32 InSubPageIndex, const
 		{
 			return false;
 		}
-		UE_LOG(LogAvaRundown, Verbose, TEXT("%s Restored page player for page %d."), *GetBriefFrameInfo(), InPageId);
+		UE_LOGF(LogAvaRundown, Verbose, "%ls Restored page player for page %d.", *GetBriefFrameInfo(), InPageId);
 	}
 	
 	if (const UAvaRundownPlaybackInstancePlayer* LoadedInstancePlayer = PagePlayer->LoadInstancePlayer(InSubPageIndex, InExistingInstanceId))
@@ -1677,7 +1729,7 @@ bool UAvaRundown::RemoveSubList(const FAvaRundownPageListReference& InPageListRe
 	}
 
 	using namespace UE::AvaMedia::Rundown::Private;
-	UE_LOG(LogAvaRundown, Error, TEXT("Remove SubList failed: Invalid SubList Reference: %s."), *ToString(InPageListReference));
+	UE_LOGF(LogAvaRundown, Error, "Remove SubList failed: Invalid SubList Reference: %ls.", *ToString(InPageListReference));
 	return false;
 }
 
@@ -1692,7 +1744,7 @@ bool UAvaRundown::RenameSubList(const FAvaRundownPageListReference& InPageListRe
 	}
 
 	using namespace UE::AvaMedia::Rundown::Private;
-	UE_LOG(LogAvaRundown, Error, TEXT("Rename SubList failed: Invalid SubList Reference: %s."), *ToString(InPageListReference));
+	UE_LOGF(LogAvaRundown, Error, "Rename SubList failed: Invalid SubList Reference: %ls.", *ToString(InPageListReference));
 	return false;
 }
 
@@ -2236,6 +2288,91 @@ bool UAvaRundown::IsChannelTypeCompatibleForRequest(const FAvaRundownPage& InSel
 	return true;
 }
 
+void UAvaRundown::OnPlayPages(const TArray<int32>& InPlayedPageIds, EAvaRundownPagePlayType InPlayType, FName InPreviewChannelName, EAvaRundownPagePlaySource InSource)
+{
+	if (InPlayedPageIds.IsEmpty())
+	{
+		return;
+	}
+
+#if WITH_EDITOR
+	if (FEngineAnalytics::IsAvailable())
+	{
+		const bool bIsPreview = UE::AvaRundown::IsPreviewPlayType(InPlayType);
+
+		const FAvaBroadcastProfile& Profile = UAvaBroadcast::Get().GetCurrentProfile();
+
+		int32 ChannelCount = 0;
+		FString ChannelStatuses;
+		FString MediaOutputs;
+
+		// Called before appending to the string
+		auto OnPreAppendString = [](FString& OutString, const TCHAR* InDelimiter)
+			{
+				if (!OutString.IsEmpty())
+				{
+					OutString += InDelimiter;
+				}
+			};
+
+		auto GatherChannelMediaOutputs = [&OnPreAppendString](TConstArrayView<UMediaOutput*> InMediaOutputs)
+			{
+				FString ChannelMediaOutputs;
+				for (UMediaOutput* MediaOutput : InMediaOutputs)
+				{
+					if (MediaOutput)
+					{
+						OnPreAppendString(ChannelMediaOutputs, TEXT("|"));
+						ChannelMediaOutputs += MediaOutput->GetClass()->GetName();
+					}
+				}
+				return ChannelMediaOutputs;
+			};
+
+		if (bIsPreview)
+		{
+			const FAvaBroadcastOutputChannel& PreviewChannel = Profile.GetChannel(InPreviewChannelName);
+			ChannelStatuses += StaticEnum<EAvaBroadcastChannelState>()->GetNameStringByValue(static_cast<int64>(PreviewChannel.GetState()));
+			MediaOutputs += GatherChannelMediaOutputs(PreviewChannel.GetMediaOutputs());
+			ChannelCount = 1;
+		}
+		else
+		{
+			TArray<const FAvaBroadcastOutputChannel*, TInlineAllocator<1>> Channels;
+			for (int32 PageId : InPlayedPageIds)
+			{
+				const FAvaRundownPage& SelectedPage = GetPage(PageId);
+				Channels.AddUnique(&Profile.GetChannel(SelectedPage.GetChannelName()));
+			}
+			ChannelCount = Channels.Num();
+
+			// Gather channel statuses, and the media outputs per channel.
+			// Media outputs groups are per channel and separated with ",". A media output group contain media outputs separated by "|".
+			// E.g. "MediaOutput1,MediaOutput2|MediaOutput3"
+			// Would be a setup for where there's 2 channels: 1st channel has 1 media output, 2nd channel has 2 media outputs.
+			for (const FAvaBroadcastOutputChannel* Channel : Channels)
+			{
+				OnPreAppendString(ChannelStatuses, TEXT(","));
+				ChannelStatuses += StaticEnum<EAvaBroadcastChannelState>()->GetNameStringByValue(static_cast<int64>(Channel->GetState()));
+
+				OnPreAppendString(MediaOutputs, TEXT(","));
+				MediaOutputs += GatherChannelMediaOutputs(Channel->GetMediaOutputs());
+			}
+		}
+
+		TArray<FAnalyticsEventAttribute> Attributes;
+		Attributes.Reserve(6);
+		Attributes.Emplace(TEXT("PlayType"), StaticEnum<EAvaRundownPagePlayType>()->GetNameStringByValue(static_cast<int64>(InPlayType)));
+		Attributes.Emplace(TEXT("Source"), StaticEnum<EAvaRundownPagePlaySource>()->GetNameStringByValue(static_cast<int64>(InSource)));
+		Attributes.Emplace(TEXT("PageCount"), FString::FromInt(InPlayedPageIds.Num()));
+		Attributes.Emplace(TEXT("ChannelCount"), FString::FromInt(ChannelCount));
+		Attributes.Emplace(TEXT("ChannelStatuses"), ChannelStatuses);
+		Attributes.Emplace(TEXT("MediaOutputs"), MediaOutputs);
+		FEngineAnalytics::GetProvider().RecordEvent(TEXT("Editor.Usage.MotionDesign.Rundown.Play"), Attributes);
+	}
+#endif
+}
+
 void UAvaRundown::AddPagePlayer(UAvaRundownPagePlayer* InPagePlayer)
 {
 	PagePlayers.Add(InPagePlayer);
@@ -2442,6 +2579,11 @@ bool UAvaRundown::PlayPageWithTransition(FAvaRundownPageTransitionBuilder& InBui
 		? AvaMediaSettings.bEnableComboTemplateSpecialLogic
 		: AvaMediaSettings.bEnableSingleTemplateSpecialLogic;
 
+	// Only allow reuse of instances if not doing a preview frame (or overridden in settings)
+	// See UAvaPlayableLocalTransition::Start. It kicks out all the pages at the given layer when doing PreviewFrameTransition.
+	// If the instance is re-used, it will kick that out as well.
+	const bool bAllowReuse = InPlayType != EAvaRundownPagePlayType::PreviewFromFrame || AvaMediaSettings.bAllowReuseInPreviewFrame;
+
 	TSet<FGuid> InstancesBypassingTransition;
 	TSet<FGuid> ReusedInstances;
 	
@@ -2466,7 +2608,7 @@ bool UAvaRundown::PlayPageWithTransition(FAvaRundownPageTransitionBuilder& InBui
 					InstancesBypassingTransition.Add(InstancePlayer->GetPlaybackInstanceId());
 					bUsingExistingInstancePlayer = true;
 				}
-				else if (SubTemplate.GetTransitionMode(this) == EAvaTransitionInstancingMode::Reuse)
+				else if (bAllowReuse && SubTemplate.GetTransitionMode(this) == EAvaTransitionInstancingMode::Reuse)
 				{
 					ReusedInstances.Add(InstancePlayer->GetPlaybackInstanceId());
 					bUsingExistingInstancePlayer = true;
@@ -2723,7 +2865,7 @@ int32 UAvaRundown::StopPageTransitionsByPredicate(TFunctionRef<bool(UAvaRundownP
 		// if something is wrong with the events, we double check it is indeed removed.
 		if (PageTransitions.Contains(Transition))
 		{
-			UE_LOG(LogAvaRundown, Warning, TEXT("A page transition was not properly cleaned up."));
+			UE_LOGF(LogAvaRundown, Warning, "A page transition was not properly cleaned up.");
 			PageTransitions.Remove(Transition);
 		}
 	}

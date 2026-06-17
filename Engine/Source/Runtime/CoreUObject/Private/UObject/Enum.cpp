@@ -5,6 +5,7 @@
 #include "String/ParseTokens.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/Class.h"
+#include "UObject/FortniteMainBranchObjectVersion.h"
 #include "UObject/Package.h"
 #include "UObject/MetaData.h"
 #include "UObject/PropertyHelper.h"
@@ -51,14 +52,14 @@ void UEnum::FNameData::DeleteValues()
 
 FName* UEnum::FNameData::AllocateNames(int32 InNum)
 {
-	checkfSlow(TaggedNames == 0 || ((TaggedNames & MaskPointer) == MaskPointer), TEXT("AllocateNames should only be called when names are unallocated or statically allocated"));
+	checkfSlow(TaggedNames == 0 || ((TaggedNames & MaskPointer) != TagDynamic), TEXT("AllocateNames should only be called when names are unallocated or statically allocated"));
 	FName* TmpNames = (FName*)FMemory::Malloc(sizeof(FName) * InNum);
 	TaggedNames = (UPTRINT)TmpNames | TagDynamic;
 	return TmpNames;
 }
 int64* UEnum::FNameData::AllocateValues(int32 InNum)
 {
-	checkfSlow(TaggedValues == 0 || ((TaggedValues & MaskPointer) == MaskPointer), TEXT("AllocateValues should only be called when values are unallocated or statically allocated"));
+	checkfSlow(TaggedValues == 0 || ((TaggedValues & MaskPointer) != TagDynamic), TEXT("AllocateValues should only be called when values are unallocated or statically allocated"));
 	int64* Values = (int64*)FMemory::Malloc(sizeof(int64) * InNum);
 	TaggedValues = (UPTRINT)Values | TagDynamic;
 	return Values;
@@ -194,6 +195,7 @@ UEnum::UEnum(const FObjectInitializer& ObjectInitializer)
 	: UField(ObjectInitializer)
 	, CppType()
 	, CppForm(ECppForm::Regular)
+	, UnderlyingType(EUnderlyingType::int64)
 	, EnumDisplayNameFn( nullptr )
 {
 }
@@ -206,6 +208,7 @@ UEnum::~UEnum()
 void UEnum::Serialize( FArchive& Ar )
 {
 	Ar.UsingCustomVersion(FCoreObjectVersion::GUID);
+	Ar.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
 
 	Super::Serialize(Ar);
 	if (Ar.IsLoading())
@@ -260,6 +263,13 @@ void UEnum::Serialize( FArchive& Ar )
 		uint8 EnumTypeByte = (uint8)CppForm;
 		Ar << EnumTypeByte;
 		CppForm = (ECppForm)EnumTypeByte;
+	}
+
+	if (Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID) >= FFortniteMainBranchObjectVersion::EnumUnderlyingType)
+	{
+		uint8 UnderlyingTypeByte = (uint8)UnderlyingType;
+		Ar << UnderlyingTypeByte;
+		UnderlyingType = (EUnderlyingType)UnderlyingTypeByte;
 	}
 
 	if (Ar.IsLoading() || Ar.IsSaving())
@@ -556,7 +566,7 @@ void UEnum::AddNamesToPrimaryList()
 		}
 		else if (Enum != this && Enum->GetOutermost() != GetTransientPackage())
 		{
-			UE_LOG(LogEnum, Warning, TEXT("Enum name collision: '%s' is in both '%s' and '%s'"), *Name.ToString(), *GetPathName(), *Enum->GetPathName());
+			UE_LOGF(LogEnum, Warning, "Enum name collision: '%ls' is in both '%ls' and '%ls'", *Name.ToString(), *GetPathName(), *Enum->GetPathName());
 		}
 	}
 }
@@ -693,7 +703,7 @@ int64 UEnum::LookupEnumNameSlow(FName PackageName, const TCHAR* InTestShortName,
 {
 	FReadScopeLock ScopeLock(AllEnumNamesLock);
 	FName TestName(InTestShortName);
-	FString TestShortName(FString(TEXT("::")) + InTestShortName);
+	FString TestShortName(FString("::") + InTestShortName);
 	UEnum* TheEnum = LookupAllEnumNamesWithOptions(PackageName, Options, [TestName, &TestShortName](FName EnumValueName) { return TestName == EnumValueName || EnumValueName.ToString().Contains(TestShortName); });
 
 	if (OutFoundEnum != nullptr)
@@ -879,7 +889,8 @@ FText UEnum::GetDisplayNameTextByIndex(int32 NameIndex) const
 	}
 	else
 	{
-		NativeDisplayName = FName::NameToDisplayString(RawName, false);
+		const FString AuthoredName = GetAuthoredNameStringByIndex(NameIndex);
+		NativeDisplayName = FName::NameToDisplayString(AuthoredName, false);
 	}
 
 	if (!NativeDisplayName.IsEmpty())
@@ -893,7 +904,7 @@ FText UEnum::GetDisplayNameTextByIndex(int32 NameIndex) const
 		return (*EnumDisplayNameFn)(NameIndex);
 	}
 
-	return FText::FromString(GetNameStringByIndex(NameIndex));
+	return FText::FromString(MoveTemp(RawName));
 }
 
 FText UEnum::GetDisplayNameTextByValue(int64 Value) const
@@ -1021,7 +1032,7 @@ int32 UEnum::GetIndexByNameString(const FString& InSearchString, EGetByNameFlags
 	if (!InSearchString.Equals(SearchEnumEntryString, StringComparisonMethod))
 	{
 		// There was an actual redirect, and we didn't find it
-		UE_LOG(LogEnum, Warning, TEXT("EnumRedirect for enum %s maps '%s' to invalid value '%s'!"), *GetName(), *InSearchString, *SearchEnumEntryString);
+		UE_LOGF(LogEnum, Warning, "EnumRedirect for enum %ls maps '%ls' to invalid value '%ls'!", *GetName(), *InSearchString, *SearchEnumEntryString);
 	}
 	else if (!!(Flags & EGetByNameFlags::ErrorIfNotFound) && !InSearchString.IsEmpty() && !InSearchString.Equals(FName().ToString(), StringComparisonMethod))
 	{
@@ -1032,7 +1043,7 @@ int32 UEnum::GetIndexByNameString(const FString& InSearchString, EGetByNameFlags
 			SerializedObject = LoadContext->SerializedObject;
 		}
 		const bool bIsNativeOrLoaded = (!HasAnyFlags(RF_WasLoaded) || HasAnyFlags(RF_LoadCompleted));
-		UE_LOG(LogEnum, Warning, TEXT("UEnum: In asset '%s', there is an enum property of type '%s' with an invalid value of '%s' - %s - %d"), 
+		UE_LOGF(LogEnum, Warning, "UEnum: In asset '%ls', there is an enum property of type '%ls' with an invalid value of '%ls' - %ls - %d", 
 			*GetPathNameSafe(SerializedObject ? SerializedObject : FUObjectThreadContext::Get().ConstructedObject), 
 			*GetName(), 
 			*InSearchString,
@@ -1094,7 +1105,13 @@ void UEnum::InitializeNames()
 }
 #endif // UE_WITH_CONSTINIT_UOBJECT
 
+// Deprecated
 bool UEnum::SetEnums(TArray<TPair<FName, int64>>& InNames, UEnum::ECppForm InCppForm, EEnumFlags InFlags, bool bAddMaxKeyIfMissing)
+{
+	return SetEnums(InNames, InCppForm, UEnum::EUnderlyingType::int64, InFlags, bAddMaxKeyIfMissing ? EAddMaxKeyIfMissing::Yes : EAddMaxKeyIfMissing::No);
+}
+
+bool UEnum::SetEnums(TArray<TPair<FName, int64>>& InNames, UEnum::ECppForm InCppForm, UEnum::EUnderlyingType InUnderlyingType, EEnumFlags InFlags, EAddMaxKeyIfMissing AddMaxKeyIfMissing)
 {
 #if UE_WITH_CONSTINIT_UOBJECT
 	checkf(!HasAnyInternalFlags(EInternalObjectFlags::Native), TEXT("SetEnums should not be called for compiled-in constinit enum %s"), *GetPathName());
@@ -1105,11 +1122,12 @@ bool UEnum::SetEnums(TArray<TPair<FName, int64>>& InNames, UEnum::ECppForm InCpp
 	}
 	Names.Empty();
 	CppForm   = InCppForm;
+	UnderlyingType = InUnderlyingType;
 	EnumFlags = InFlags;
-	int64 MaxEnumValue = 0;
-	if (bAddMaxKeyIfMissing)
+
+	if (AddMaxKeyIfMissing == EAddMaxKeyIfMissing::Yes)
 	{
-		MaxEnumValue = (InNames.Num() == 0) ? 0 : GetMaxEnumValue(InNames, InFlags) + 1;
+		const int64 MaxEnumValue = (InNames.Num() == 0) ? 0 : GetMaxEnumValue(InNames, InFlags) + 1;
 		Names.InitializeWithPlaceholder(InNames, MaxEnumValue);
 
 		// TODO: A MAX value for enum flags doesn't make sense, but keep generating it until we're comfortable that
@@ -1148,8 +1166,8 @@ FText UEnum::GetToolTipTextByIndex(int32 NameIndex) const
 		
 	if ( !FText::FindTextInLiveTable_Advanced( Namespace, Key, /*OUT*/LocalizedToolTip, &NativeToolTip ) )
 	{
-		static const FString DoxygenSee(TEXT("@see"));
-		static const FString TooltipSee(TEXT("See:"));
+		static const FString DoxygenSee("@see");
+		static const FString TooltipSee("See:");
 		if (NativeToolTip.ReplaceInline(*DoxygenSee, *TooltipSee) > 0)
 		{
 			NativeToolTip.TrimEndInline();
@@ -1310,7 +1328,7 @@ bool FEnumBitfieldTest::RunTest(const FString& Parameters)
 	NativePackage->SetPackageFlags(PKG_CompiledIn);
 
 	{
-		const FName BitfieldTestEnumName(TEXT("EBitfieldTestEnum"));
+		const FName BitfieldTestEnumName("EBitfieldTestEnum");
 		TArray<TPair<FName, int64>> BitfieldTestEnumValueNames =
 		{
 		 { TEXT("EBitfieldTestEnum::TestValue0"), 0 },
@@ -1321,27 +1339,27 @@ bool FEnumBitfieldTest::RunTest(const FString& Parameters)
 		};
 
 		UEnum* NativeEnum = NewObject<UEnum>(NativePackage, BitfieldTestEnumName);
-		NativeEnum->SetEnums(BitfieldTestEnumValueNames, UEnum::ECppForm::EnumClass);
+		NativeEnum->SetEnums(BitfieldTestEnumValueNames, UEnum::ECppForm::EnumClass, UEnum::EUnderlyingType::int64, EEnumFlags::None, UEnum::EAddMaxKeyIfMissing::Yes);
 		NativeEnum->SetEnumFlags(EEnumFlags::Flags);
 
 		FString BitfieldTestValueOf3 = NativeEnum->GetValueOrBitfieldAsString(3);
-		TestEqual(TEXT("Test bitfield with value 3"), BitfieldTestValueOf3, FString(TEXT("TestValue1 | TestValue2")));
+		TestEqual(TEXT("Test bitfield with value 3"), BitfieldTestValueOf3, FString("TestValue1 | TestValue2"));
 
 		FString BitfieldTestValueOf1 = NativeEnum->GetValueOrBitfieldAsString(1);
-		TestEqual(TEXT("Test bitfield with value 1"), BitfieldTestValueOf1, FString(TEXT("TestValue1")));
+		TestEqual(TEXT("Test bitfield with value 1"), BitfieldTestValueOf1, FString("TestValue1"));
 
 		FString BitfieldTestValueOf0 = NativeEnum->GetValueOrBitfieldAsString(0);
-		TestEqual(TEXT("Test bitfield with value 0"), BitfieldTestValueOf0, FString(TEXT("TestValue0")));
+		TestEqual(TEXT("Test bitfield with value 0"), BitfieldTestValueOf0, FString("TestValue0"));
 
 		FString BitfieldTestValueOf2to63 = NativeEnum->GetValueOrBitfieldAsString(1ll << 63);
-		TestEqual(TEXT("Test bitfield with value 2^63"), BitfieldTestValueOf2to63, FString(TEXT("TestValue2to63")));
+		TestEqual(TEXT("Test bitfield with value 2^63"), BitfieldTestValueOf2to63, FString("TestValue2to63"));
 
 		FString BitfieldTestValueOf8 = NativeEnum->GetValueOrBitfieldAsString(1ll << 3);
-		TestEqual(TEXT("Test bitfield with invalid value 8"), BitfieldTestValueOf8, FString(TEXT("")));
+		TestEqual(TEXT("Test bitfield with invalid value 8"), BitfieldTestValueOf8, FString());
 	}
 
 	{
-		const FName BitfieldTestStandardEnumName(TEXT("EBitfieldTestStandardEnum"));
+		const FName BitfieldTestStandardEnumName("EBitfieldTestStandardEnum");
 		TArray<TPair<FName, int64>> BitfieldTestStandardEnumValueNames =
 		{
 		 { TEXT("EBitfieldTestStandardEnum::TestValue0"), 0 },
@@ -1352,22 +1370,22 @@ bool FEnumBitfieldTest::RunTest(const FString& Parameters)
 		};
 
 		UEnum* NativeEnum = NewObject<UEnum>(NativePackage, BitfieldTestStandardEnumName);
-		NativeEnum->SetEnums(BitfieldTestStandardEnumValueNames, UEnum::ECppForm::EnumClass);
+		NativeEnum->SetEnums(BitfieldTestStandardEnumValueNames, UEnum::ECppForm::EnumClass, UEnum::EUnderlyingType::int64, EEnumFlags::None, UEnum::EAddMaxKeyIfMissing::Yes);
 
 		FString BitfieldTestValueOf3 = NativeEnum->GetValueOrBitfieldAsString(3);
-		TestEqual(TEXT("Test non bitfield with value 3"), BitfieldTestValueOf3, FString(TEXT("TestValue3")));
+		TestEqual(TEXT("Test non bitfield with value 3"), BitfieldTestValueOf3, FString("TestValue3"));
 
 		FString BitfieldTestValueOf1 = NativeEnum->GetValueOrBitfieldAsString(1);
-		TestEqual(TEXT("Test non bitfield with value 1"), BitfieldTestValueOf1, FString(TEXT("TestValue1")));
+		TestEqual(TEXT("Test non bitfield with value 1"), BitfieldTestValueOf1, FString("TestValue1"));
 
 		FString BitfieldTestValueOf0 = NativeEnum->GetValueOrBitfieldAsString(0);
-		TestEqual(TEXT("Test non bitfield with value 0"), BitfieldTestValueOf0, FString(TEXT("TestValue0")));
+		TestEqual(TEXT("Test non bitfield with value 0"), BitfieldTestValueOf0, FString("TestValue0"));
 
 		FString BitfieldTestValueOf2to63 = NativeEnum->GetValueOrBitfieldAsString(1ll << 63);
-		TestEqual(TEXT("Test non bitfield with value 2^63"), BitfieldTestValueOf2to63, FString(TEXT("TestValue2to63")));
+		TestEqual(TEXT("Test non bitfield with value 2^63"), BitfieldTestValueOf2to63, FString("TestValue2to63"));
 
 		FString BitfieldTestValueOf8 = NativeEnum->GetValueOrBitfieldAsString(8);
-		TestEqual(TEXT("Test non bitfield with bad value"), BitfieldTestValueOf8, FString(TEXT("")));
+		TestEqual(TEXT("Test non bitfield with bad value"), BitfieldTestValueOf8, FString());
 	}
 	return true;
 }

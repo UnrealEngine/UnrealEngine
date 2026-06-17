@@ -121,7 +121,7 @@ public:
 	{
 	}
 
-	virtual ~FTaskTimingTrack() {}
+	virtual ~FTaskTimingTrack() = default;
 
 	uint32 GetTimelineIndex() const { return TimelineIndex; }
 

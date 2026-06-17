@@ -4,6 +4,10 @@
 
 #include "CoreMinimal.h"
 
+#if PLATFORM_MAC
+#include "Mac/MacSystemIncludes.h"
+#endif
+
 #include <CoreVideo/CoreVideo.h>
 
 namespace ElectraVideoDecoderFormatTypesApple

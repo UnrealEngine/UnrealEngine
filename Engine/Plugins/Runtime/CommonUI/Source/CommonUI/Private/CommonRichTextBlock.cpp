@@ -125,9 +125,26 @@ public:
 			}
 		}
 
-		if (CommonUIUtils::ShouldDisplayMobileUISizes() && UE::CommonUI::CommonRichTextBlock::bApplyMobileScaleOnTextRuns)
+		if (CommonUIUtils::ShouldScaleText() && UE::CommonUI::CommonRichTextBlock::bApplyMobileScaleOnTextRuns)
 		{
-			TextStyle.SetFontSize(TextStyle.Font.Size * Owner->GetMobileTextBlockScale());
+			float Scale = 1.0f;
+			if (CommonUIUtils::ShouldDisplayMobileUISizes())
+			{
+				Scale = Owner->GetMobileTextBlockScale();
+			}
+			else if (CommonUIUtils::UISmallTextScaling > 0.0f)
+			{
+				if (TextStyle.Font.Size <= CommonUIUtils::UISmallTextScalingThresholdMax)
+				{
+					Scale = CommonUIUtils::UISmallTextScaling;
+				}
+			}
+			else
+			{
+				checkNoEntry();
+			}
+
+			TextStyle.SetFontSize(TextStyle.Font.Size * Scale);
 		}
 
 		TSharedPtr<ISlateRun> SlateRun;
@@ -252,7 +269,7 @@ private:
 	TSharedRef<SWidget> CreateIconWidget(const FInlineIconEntry& Entry, const FTextBlockStyle& TextStyle, float IconScale, bool bTintIcon)
 	{
 #if UE_BUILD_SHIPPING
-		if (!Entry.ResourceObject)
+		if (Entry.ResourceObject.IsNull())
 		{
 			// Just be blank in shipping if there's no texture
 			return SNullWidget::NullWidget;
@@ -399,7 +416,7 @@ void UCommonRichTextBlock::SetText(const FText& InText)
 	Super::SetText(InText);
 	if (MyRichTextBlock.IsValid())
 	{
-		if (CommonUIUtils::ShouldDisplayMobileUISizes())
+		if (CommonUIUtils::ShouldScaleText())
 		{
 			ApplyTextBlockScale();
 		}
@@ -526,7 +543,7 @@ void UCommonRichTextBlock::SynchronizeProperties()
 
 	if (MyRichTextBlock.IsValid())
 	{
-		if (CommonUIUtils::ShouldDisplayMobileUISizes() && DefaultTextStyleOverrideClass.GetDefaultObject() == nullptr)
+		if (CommonUIUtils::ShouldScaleText() && DefaultTextStyleOverrideClass.GetDefaultObject() == nullptr)
 		{
 			ApplyTextBlockScale();
 		}
@@ -559,7 +576,7 @@ void UCommonRichTextBlock::ApplyUpdatedDefaultTextStyle()
 {
 	Super::ApplyUpdatedDefaultTextStyle();
 
-	if (CommonUIUtils::ShouldDisplayMobileUISizes())
+	if (CommonUIUtils::ShouldScaleText())
 	{
 		ApplyTextBlockScale();
 	}
@@ -588,7 +605,23 @@ void UCommonRichTextBlock::ApplyTextBlockScale() const
 {
 	if (MyRichTextBlock.IsValid())
 	{
-		MyRichTextBlock->SetTextBlockScale(MobileTextBlockScale);
+		float Scale = 1.0f;
+		if (CommonUIUtils::ShouldDisplayMobileUISizes())
+		{
+			Scale = GetMobileTextBlockScale();
+		}
+		else if (CommonUIUtils::UISmallTextScaling > 0.0f)
+		{
+			if (GetCurrentDefaultTextStyle().Font.Size <= CommonUIUtils::UISmallTextScalingThresholdMax)
+			{
+				Scale = CommonUIUtils::UISmallTextScaling;
+			}
+		}
+		else
+		{
+			checkNoEntry();
+		}
+		MyRichTextBlock->SetTextBlockScale(Scale);
 	}
 }
 

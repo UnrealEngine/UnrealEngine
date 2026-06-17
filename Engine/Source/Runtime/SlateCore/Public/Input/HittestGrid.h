@@ -14,10 +14,24 @@
 class FArrangedChildren;
 struct FNavigationMethod;
 
+#if WITH_SLATE_DEBUGGING || WITH_SLATE_NAVIGATION_DEBUGGING
+namespace HittestGridDebuggingText
+{
+	extern SLATECORE_API const FText Valid;
+	extern SLATECORE_API const FText PreviousWidgetIsBetter;
+	extern SLATECORE_API const FText NotCompatibleWithUserIndex;
+	extern SLATECORE_API const FText DoesNotIntersect;
+	extern SLATECORE_API const FText NotADescendant;
+	extern SLATECORE_API const FText Disabled;
+	extern SLATECORE_API const FText ParentDisabled;
+	extern SLATECORE_API const FText DoesNotSuportKeyboardFocus;
+};
+#endif // WITH_SLATE_DEBUGGING || WITH_SLATE_NAVIGATION_DEBUGGING
+
 class ICustomHitTestPath
 {
 public:
-	virtual ~ICustomHitTestPath(){}
+	virtual ~ICustomHitTestPath()= default;
 
 	virtual TArray<FWidgetAndPointer> GetBubblePathAndVirtualCursors( const FGeometry& InGeometry, FVector2D DesktopSpaceCoordinate, bool bIgnoreEnabledStatus ) const = 0;
 
@@ -38,9 +52,10 @@ public:
 
 	/**
 	 * Given a Slate Units coordinate in virtual desktop space, perform a hittest
-	 * and return the path along which the corresponding event would be bubbled.
+	 * and return the path along which the corresponding event would be bubbled, optionally filtering
+	 * the hittest to widgets in a range of layers.
 	 */
-	SLATECORE_API TArray<FWidgetAndPointer> GetBubblePath(UE::Slate::FDeprecateVector2DParameter DesktopSpaceCoordinate, float CursorRadius, bool bIgnoreEnabledStatus, int32 UserIndex = INDEX_NONE);
+	SLATECORE_API TArray<FWidgetAndPointer> GetBubblePath(UE::Slate::FDeprecateVector2DParameter DesktopSpaceCoordinate, float CursorRadius, bool bIgnoreEnabledStatus, int32 UserIndex = INDEX_NONE, TInterval<int32> LayerRange = TInterval<int32>(std::numeric_limits<int32>::min(), std::numeric_limits<int32>::max()));
 
 	/**
 	 * Set the position and size of the hittest area in desktop coordinates
@@ -117,6 +132,8 @@ public:
 	/** Remove a grid that was appended. */
 	SLATECORE_API void RemoveGrid(const SWidget* OtherGridOwner);
 
+	SLATECORE_API void SetPaintToHitTestTransform(const FSlateRenderTransform& InTransform);
+
 	struct FDebuggingFindNextFocusableWidgetArgs
 	{
 		struct FWidgetResult
@@ -135,10 +152,12 @@ public:
 		TArray<FWidgetResult> IntermediateResults;
 	};
 
-#if WITH_SLATE_DEBUGGING
+#if WITH_SLATE_DEBUGGING || WITH_SLATE_NAVIGATION_DEBUGGING
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FDebuggingFindNextFocusableWidget, const FHittestGrid* /*HittestGrid*/, const FDebuggingFindNextFocusableWidgetArgs& /*Info*/);
 	static SLATECORE_API FDebuggingFindNextFocusableWidget OnFindNextFocusableWidgetExecuted;
+#endif
 
+#if WITH_SLATE_DEBUGGING
 	SLATECORE_API void LogGrid() const;
 
 	enum class EDisplayGridFlags
@@ -309,6 +328,8 @@ private:
 	TInstancedStruct<FNavigationMethod> GetNavigationMethod(const FArrangedWidget& StartingWidget);
 	TSharedPtr<SWidget> FindNextFocusableWidgetDefault(const FArrangedWidget& StartingWidget, const EUINavigation Direction, const FNavigationReply& NavigationReply, const FArrangedWidget& RuleWidget, int32 UserIndex);
 	TSharedPtr<SWidget> FindNextFocusableWidgetExperimental(const FArrangedWidget& StartingWidget, const EUINavigation Direction, const FNavigationReply& NavigationReply, const FArrangedWidget& RuleWidget, int32 UserIndex);
+	
+	bool IsWidgetDataInLayerRange(const FWidgetData& WidgetData, const TInterval<int32>& LayerRange);
 
 private:
 	/** Map of all the widgets currently in the hit test grid to their stable index. */
@@ -343,6 +364,11 @@ private:
 
 	/** The current slate user index that should be associated with any added widgets */
 	int32 CurrentUserIndex;
+
+	/** Optional delta transform applied during hit-testing.
+		Used by RetainerWidget to reconcile hittest space with the child’s paint space
+		when the retainer is non-grid aligned (i.e rotation) */
+	TOptional<FSlateRenderTransform> PaintToHitTestTransform;
 
 	/** The size in pixels of a cell */
 	static const FVector2f CellSize;

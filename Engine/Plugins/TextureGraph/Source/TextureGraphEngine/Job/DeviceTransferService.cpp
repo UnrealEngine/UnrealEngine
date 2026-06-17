@@ -16,7 +16,7 @@ DeviceTransferService::~DeviceTransferService()
 
 AsyncJobResultPtr DeviceTransferService::Tick()
 {
-	UE_LOG(LogTransfer_Svc, Verbose, TEXT("Svc_DeviceTransfer::Tick"));
+	UE_LOGF(LogTransfer_Svc, Verbose, "Svc_DeviceTransfer::Tick");
 
 	/// can only be called from the game thread
 	check(IsInGameThread());
@@ -25,7 +25,7 @@ AsyncJobResultPtr DeviceTransferService::Tick()
 	/// Then we actually engage the buffers that we've 
 	//Engine::Blobber()->UpdateDeviceTransfers();
 
-	UE_LOG(LogTransfer_Svc, Verbose, TEXT("Svc_DeviceTransfer::Tick"));
+	UE_LOGF(LogTransfer_Svc, Verbose, "Svc_DeviceTransfer::Tick");
 
 	/// Ok, we now flush upto s_maxFlush
 	int32 Count = std::min((int32)GMaxFlush, (int32)Transfers.size());
@@ -53,7 +53,7 @@ AsyncJobResultPtr DeviceTransferService::Tick()
 			{
 				FString ownerDeviceNameCurr = ThisTransferInfo.BlobObj->GetBufferRef()->GetOwnerDevice()->Name();
 
-				UE_LOG(LogTransfer_Svc, Warning, TEXT("Buffer [Name: %s, Hash: %llu] owner device changed between transfer initiation and execution. Original = %s, Current = %s [Target: %s]. Aborting transfer for this buffer ..."), 
+				UE_LOGF(LogTransfer_Svc, Warning, "Buffer [Name: %ls, Hash: %llu] owner device changed between transfer initiation and execution. Original = %ls, Current = %ls [Target: %ls]. Aborting transfer for this buffer ...", 
 					*BufferName, BufferHash->Value(), *OwnerDeviceNameOrg, *ownerDeviceNameCurr, *TargetDeviceName);
 
 				AbortThisTransfer = true;
@@ -61,7 +61,7 @@ AsyncJobResultPtr DeviceTransferService::Tick()
 			/// 2. If the timestamp has changed in betwwen this->Transfer(...) call and now then give an error ...
 			else if (ThisTransferInfo.Access.Timestamp != ThisAccessInfo.Timestamp)
 			{
-				UE_LOG(LogTransfer_Svc, Warning, TEXT("Buffer [Name: %s, Hash: %llu] timestamp changed between transfer initiation and execution. Original = %lf, Current = %lf [Device: %s => %s]. Aborting transfer for this buffer ..."), 
+				UE_LOGF(LogTransfer_Svc, Warning, "Buffer [Name: %ls, Hash: %llu] timestamp changed between transfer initiation and execution. Original = %lf, Current = %lf [Device: %ls => %ls]. Aborting transfer for this buffer ...", 
 					*BufferName, BufferHash->Value(), ThisTransferInfo.Access.Timestamp.load(), ThisAccessInfo.Timestamp.load(), *OwnerDeviceNameOrg, *TargetDeviceName);
 
 				AbortThisTransfer = true;
@@ -69,7 +69,7 @@ AsyncJobResultPtr DeviceTransferService::Tick()
 			/// Start the transfer
 			else
 			{
-				UE_LOG(LogTransfer_Svc, Verbose, TEXT("Buffer [Name: %s, Hash: %llu] starting transfer from %s => %s"), *BufferName, BufferHash->Value(), *OwnerDeviceNameOrg, *TargetDeviceName);
+				UE_LOGF(LogTransfer_Svc, Verbose, "Buffer [Name: %ls, Hash: %llu] starting transfer from %ls => %ls", *BufferName, BufferHash->Value(), *OwnerDeviceNameOrg, *TargetDeviceName);
 				Promises.push_back(ThisTransferInfo.BlobObj->TransferTo(ThisTransferInfo.TargetDevice));
 
 				CurrentTransfers.push_back(ThisTransferInfo);
@@ -148,7 +148,7 @@ void DeviceTransferService::QueueTransfer(BlobPtr blob, Device* target)
 		TransferInfo& existingTransfer = iter->second;
 		check(existingTransfer.TargetDevice == target);
 
-		UE_LOG(LogTransfer_Svc, Warning, TEXT("Buffer [Hash: %llu] has already been marked for transfer to device: %s"), hash->Value(), *target->Name());
+		UE_LOGF(LogTransfer_Svc, Warning, "Buffer [Hash: %llu] has already been marked for transfer to device: %ls", hash->Value(), *target->Name());
 
 		return;
 	}
@@ -157,7 +157,7 @@ void DeviceTransferService::QueueTransfer(BlobPtr blob, Device* target)
 	DeviceBufferRef existingBufferOnTarget = target->Find(hash->Value(), false);
 	if (existingBufferOnTarget && existingBufferOnTarget->IsValid())
 	{
-		UE_LOG(LogTransfer_Svc, Warning, TEXT("Buffer [Hash: %llu] is already cached on the target device: %s"), hash->Value(), *target->Name());
+		UE_LOGF(LogTransfer_Svc, Warning, "Buffer [Hash: %llu] is already cached on the target device: %ls", hash->Value(), *target->Name());
 		return;
 	}
 

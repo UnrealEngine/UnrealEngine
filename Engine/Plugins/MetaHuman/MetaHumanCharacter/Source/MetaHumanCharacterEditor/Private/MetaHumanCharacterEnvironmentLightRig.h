@@ -25,7 +25,7 @@ public:
 	/**
 	 * Sets the rotation of the light rig
 	 */
-	UFUNCTION(BlueprintCallable, BlueprintNativeEvent, Category = "Lighting")
+	UFUNCTION(BlueprintCallable, BlueprintNativeEvent, Category = "MetaHuman|Lighting")
 	void SetRotation(float InRotation);
 };
 
@@ -41,6 +41,6 @@ class IMetaHumanCharacterEnvironmentBackground
 
 public:
 
-	UFUNCTION(BlueprintCallable, BlueprintNativeEvent, Category = "Background")
+	UFUNCTION(BlueprintCallable, BlueprintNativeEvent, Category = "MetaHuman|Background")
 	void SetBackgroundColor(const FLinearColor& BackgroundColor);
 };

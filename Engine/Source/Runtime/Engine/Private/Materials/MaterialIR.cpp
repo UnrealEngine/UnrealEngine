@@ -13,31 +13,22 @@
 namespace MIR
 {
 
-const TCHAR* LexToString(EStage Stage)
-{
-	switch (Stage)
-	{
-		case Stage_Vertex:	return TEXT("Vertex");
-		case Stage_Pixel: 	return TEXT("Pixel");
-		case Stage_Compute: return TEXT("Compute");
-		case NumStages: UE_MIR_UNREACHABLE();
-	}
-	return nullptr;
-}
-
 const TCHAR* LexToString(EValueKind Kind)
 {
+	#define CASE(Name) case VK_##Name: return TEXT(#Name);
 	switch (Kind)
 	{
 		case VK_Poison: return TEXT("Poison");
+		case VK_AnalysisError: return TEXT("AnalysisError");
 		case VK_Constant: return TEXT("Constant");
-		case VK_ExternalInput: return TEXT("ExternalInput");
+		case VK_Builtin: return TEXT("Builtin");
 		case VK_MaterialParameterCollection: return TEXT("MaterialParameterCollection");
-		case VK_ScreenTexture: return TEXT("ScreenTexture");
 		case VK_ShadingModel: return TEXT("ShadingModel");
-		case VK_TextureObject: return TEXT("TextureObject");
-		case VK_RuntimeVirtualTextureObject: return TEXT("RuntimeVirtualTextureObject");
-		case VK_UniformParameter: return TEXT("UniformParameter");
+		case VK_PrimitiveUniform: return TEXT("PrimitiveUniform");
+		case VK_TextureUniform: return TEXT("TextureUniform");
+		case VK_VirtualTextureUniform: return TEXT("VirtualTextureUniform");
+		case VK_GetVertexInterpolator: return TEXT("GetVertexInterpolator");
+		case VK_Nop: return TEXT("Nop");
 		case VK_Composite: return TEXT("Composite");
 		case VK_SetMaterialOutput: return TEXT("SetMaterialOutput");
 		case VK_Operator: return TEXT("Operator");
@@ -46,11 +37,20 @@ const TCHAR* LexToString(EValueKind Kind)
 		case VK_Scalar: return TEXT("Scalar");
 		case VK_TextureRead: return TEXT("TextureRead");
 		case VK_VTPageTableRead: return TEXT("VTPageTableRead");
-		case VK_InlineHLSL: return TEXT("InlineHLSL");
-		case VK_PromoteSubstrateParameter: return TEXT("PromoteSubstrateParameter");
+		case VK_Extern: return TEXT("Extern");
+		case VK_SubstrateDefaultSlab: return TEXT("SubstrateDefaultSlab");
+		case VK_SubstrateSlab: return TEXT("SubstrateSlab");
+		case VK_SubstrateShadingModels: return TEXT("SubstrateShadingModel");
+		case VK_SubstrateToon: return TEXT("SubstrateToon");
+		case VK_SubstrateHorizontalMixing: return TEXT("SubstrateHorizontalMixing");
+		case VK_SubstrateVerticalLayering: return TEXT("SubstrateVerticalLayering");
+		case VK_SubstrateCoverageWeight: return TEXT("SubstrateCoverageWeight");
+		case VK_SubstrateAdd: return TEXT("SubstrateAdd");
+		case VK_SubstrateSelect: return TEXT("SubstrateSelect");
+		case VK_SubstratePromoteToOperator: return TEXT("SubstratePromoteToOperator");
 		case VK_StageSwitch: return TEXT("StageSwitch");
-		case VK_HardwarePartialDerivative: return TEXT("HardwarePartialDerivative");
-		case VK_Nop: return TEXT("Nop");
+		case VK_PartialDerivative: return TEXT("HardwarePartialDerivative");
+		case VK_SetVertexInterpolator: return TEXT("SetVertexInterpolator");
 		case VK_Call: return TEXT("Call");
 		case VK_CallParameterOutput: return TEXT("CallParameterOutput");
 		case VK_PreshaderParameter: return TEXT("PreshaderParameter");
@@ -60,6 +60,7 @@ const TCHAR* LexToString(EValueKind Kind)
 			UE_MIR_UNREACHABLE();
 	}
 	return nullptr;
+	#undef CASE
 }
 
 bool FValue::IsAnalyzed(EStage Stage) const
@@ -87,7 +88,7 @@ bool FValue::HasSubgraphProperties(EGraphProperties Properties) const
 	return (GraphProperties & Properties) == Properties;
 }
 
-void FValue::UseSubgraphProperties(EGraphProperties Properties)
+void FValue::SetSubgraphProperties(EGraphProperties Properties)
 {
 	GraphProperties |= Properties;
 }
@@ -97,14 +98,16 @@ uint32 FValue::GetSizeInBytes() const
 	switch (Kind)
 	{
 		case VK_Poison: return sizeof(FPoison);
+		case VK_AnalysisError: return sizeof(FAnalysisError);
 		case VK_Constant: return sizeof(FConstant);
-		case VK_ExternalInput: return sizeof(FExternalInput);
+		case VK_Builtin: return sizeof(FBuiltin);
 		case VK_MaterialParameterCollection: return sizeof(FMaterialParameterCollection);
-		case VK_ScreenTexture: return sizeof(FScreenTexture);
 		case VK_ShadingModel: return sizeof(FShadingModel);
-		case VK_TextureObject: return sizeof(FTextureObject);
-		case VK_RuntimeVirtualTextureObject: return sizeof(FRuntimeVirtualTextureObject);
-		case VK_UniformParameter: return sizeof(FUniformParameter);
+		case VK_PrimitiveUniform: return sizeof(FPrimitiveUniform);
+		case VK_TextureUniform: return sizeof(FTextureUniform);
+		case VK_VirtualTextureUniform: return sizeof(FVirtualTextureUniform);
+		case VK_GetVertexInterpolator: return sizeof(FGetVertexInterpolator);
+		case VK_Nop: return sizeof(FNop);
 		case VK_Composite: return sizeof(FComposite) + sizeof(FValue*) * static_cast<const FComposite*>(this)->GetComponents().Num();
 		case VK_SetMaterialOutput: return sizeof(FSetMaterialOutput);
 		case VK_Operator: return sizeof(FOperator);
@@ -113,14 +116,24 @@ uint32 FValue::GetSizeInBytes() const
 		case VK_Scalar: return sizeof(FScalar);
 		case VK_TextureRead: return sizeof(FTextureRead);
 		case VK_VTPageTableRead: return sizeof(FVTPageTableRead);
-		case VK_InlineHLSL: return sizeof(FInlineHLSL);
-		case VK_PromoteSubstrateParameter: return sizeof(FPromoteSubstrateParameter);
+		case VK_SubstrateDefaultSlab: return sizeof(FSubstrateDefaultSlab);
+		case VK_SubstrateSlab: return sizeof(FSubstrateSlab);
+		case VK_SubstrateShadingModels: return sizeof(FSubstrateShadingModels);
+		case VK_SubstrateToon: return sizeof(FSubstrateToon);
+		case VK_SubstrateHorizontalMixing: return sizeof(FSubstrateHorizontalMixing);
+		case VK_SubstrateVerticalLayering: return sizeof(FSubstrateVerticalLayering);
+		case VK_SubstrateCoverageWeight: return sizeof(FSubstrateCoverageWeight);
+		case VK_SubstrateAdd: return sizeof(FSubstrateAdd);
+		case VK_SubstrateSelect: return sizeof(FSubstrateSelect);
+		case VK_SubstratePromoteToOperator: return sizeof(FSubstratePromoteToOperator);
 		case VK_StageSwitch: return sizeof(FStageSwitch);
-		case VK_HardwarePartialDerivative: return sizeof(FHardwarePartialDerivative);
-		case VK_Nop: return sizeof(FNop);
+		case VK_PartialDerivative: return sizeof(FPartialDerivative);
+		case VK_SetVertexInterpolator: return sizeof(FSetVertexInterpolator);
 		case VK_Call: return sizeof(FCall);
 		case VK_CallParameterOutput: return sizeof(FCallParameterOutput);
 		case VK_PreshaderParameter: return sizeof(FPreshaderParameter);
+		case VK_Extern: return static_cast<const FExtern*>(this)->Impl->ByteSize;
+
 			/* invalid entries */
 		case VK_InstructionBegin:
 		case VK_InstructionEnd:
@@ -139,6 +152,12 @@ TConstArrayView<FValue*> FValue::GetUses() const
 
 	switch (Kind)
 	{
+		case VK_Nop:
+		{
+			auto This = static_cast<const FNop*>(this);
+			return { &This->Arg, FNop::NumStaticUses };
+		}
+
 		case VK_Composite:
 		{
 			auto This = static_cast<const FComposite*>(this);
@@ -178,25 +197,79 @@ TConstArrayView<FValue*> FValue::GetUses() const
 		case VK_TextureRead:
 		{
 			auto This = static_cast<const FTextureRead*>(this);
-			return { &This->TextureObject, FTextureRead::NumStaticUses };
+			return { &This->TextureUniform, FTextureRead::NumStaticUses };
 		}
 
 		case VK_VTPageTableRead:
 		{
 			auto This = static_cast<const FVTPageTableRead*>(this);
-			return { &This->TextureObject, FVTPageTableRead::NumStaticUses };
+			return { &This->VirtualTextureUniform, FVTPageTableRead::NumStaticUses };
 		}
 
-		case VK_InlineHLSL:
+		case VK_Extern:
 		{
-			auto This = static_cast<const FInlineHLSL*>(this);
-			return { This->Arguments, This->NumArguments };
+			auto This = static_cast<const FExtern*>(this);
+			return This->GetArguments();
 		}
 
-		case VK_PromoteSubstrateParameter:
+		case VK_SubstrateDefaultSlab:
 		{
-			auto This = static_cast<const FPromoteSubstrateParameter*>(this);
-			return { This->WorldSpaceTangentsAndNormals, FPromoteSubstrateParameter::NumStaticUses };
+			auto This = static_cast<const FSubstrateDefaultSlab*>(this);
+			return { &This->Dummy, FSubstrateDefaultSlab::NumStaticUses };
+		}
+
+		case VK_SubstrateSlab:
+		{
+			auto This = static_cast<const FSubstrateSlab*>(this);
+			return { &This->Normal, FSubstrateSlab::NumStaticUses };
+		}
+
+		case VK_SubstrateShadingModels:
+		{
+			auto This = static_cast<const FSubstrateShadingModels*>(this);
+			return { &This->BaseColor, FSubstrateShadingModels::NumStaticUses };
+		}
+
+		case VK_SubstrateToon:
+		{
+			auto This = static_cast<const FSubstrateToon*>(this);
+			return { &This->Normal, FSubstrateToon::NumStaticUses };
+		}
+
+		case VK_SubstrateHorizontalMixing:
+		{
+			auto This = static_cast<const FSubstrateHorizontalMixing*>(this);
+			return { &This->Background, FSubstrateHorizontalMixing::NumStaticUses };
+		}
+
+		case VK_SubstrateVerticalLayering:
+		{
+			auto This = static_cast<const FSubstrateVerticalLayering*>(this);
+			return { &This->Top, FSubstrateVerticalLayering::NumStaticUses };
+		}
+
+		case VK_SubstrateCoverageWeight:
+		{
+			auto This = static_cast<const FSubstrateCoverageWeight*>(this);
+			return { &This->A, FSubstrateCoverageWeight::NumStaticUses };
+		}
+
+		case VK_SubstrateAdd:
+		{
+			auto This = static_cast<const FSubstrateAdd*>(this);
+			return { &This->A, FSubstrateAdd::NumStaticUses };
+		}
+
+		case VK_SubstrateSelect:
+		{
+			auto This = static_cast<const FSubstrateSelect*>(this);
+			return { &This->A, FSubstrateSelect::NumStaticUses };
+		}
+
+		case VK_SubstratePromoteToOperator:
+		{
+			auto This = static_cast<const FSubstratePromoteToOperator*>(this);
+			return { &This->SubstrateDataInput, FSubstratePromoteToOperator::NumStaticUses };
 		}
 
 		case VK_StageSwitch:
@@ -205,16 +278,16 @@ TConstArrayView<FValue*> FValue::GetUses() const
 			return { This->Args, FStageSwitch::NumStaticUses * NumStages };
 		}
 
-		case VK_HardwarePartialDerivative:
+		case VK_PartialDerivative:
 		{
-			auto This = static_cast<const FHardwarePartialDerivative*>(this);
-			return { &This->Arg, FHardwarePartialDerivative::NumStaticUses };
+			auto This = static_cast<const FPartialDerivative*>(this);
+			return { &This->Arg, FPartialDerivative::NumStaticUses };
 		}
 
-		case VK_Nop:
+		case VK_SetVertexInterpolator:
 		{
-			auto This = static_cast<const FNop*>(this);
-			return { &This->Arg, FNop::NumStaticUses };
+			auto This = static_cast<const FSetVertexInterpolator*>(this);
+			return { &This->Arg, FSetVertexInterpolator::NumStaticUses };
 		}
 
 		case VK_Call:
@@ -382,6 +455,19 @@ bool FValue::AreAllNearlyOne() const
 	return false;
 }
 
+bool FValue::IsConstant() const
+{
+	if (As<FConstant>())
+	{
+		return true;
+	}
+	if (const FComposite* AsComposite = As<FComposite>())
+	{
+		return AsComposite->AreComponentsConstant();
+	}
+	return false;
+}
+
 bool FValue::Equals(const FValue* Other) const
 {
 	if (this == Other)
@@ -408,8 +494,8 @@ bool FValue::EqualsConstant(float TestValue) const
 	{
 		switch (ValueConstant->Type.GetPrimitive().ScalarKind)
 		{
-			case MIR::EScalarKind::Bool:	return ValueConstant->Boolean == !!TestValue;
-			case MIR::EScalarKind::Int:		return ValueConstant->Integer == (TInteger)TestValue;
+			case MIR::EScalarKind::Boolean:	return ValueConstant->Boolean == !!TestValue;
+			case MIR::EScalarKind::Integer:	return ValueConstant->Integer == (TInteger)TestValue;
 			case MIR::EScalarKind::Float:	return ValueConstant->Float == TestValue;
 			case MIR::EScalarKind::Double:	return ValueConstant->Double == TestValue;
 			default: UE_MIR_UNREACHABLE();
@@ -446,30 +532,30 @@ bool FValue::EqualsConstant(FVector4f TestValue) const
 
 UObject* FValue::GetTextureObject() const
 {
-	if (const FTextureObject* TextureObject = As<FTextureObject>())
+	if (const FTextureUniform* TextureObject = As<FTextureUniform>())
 	{
 		return TextureObject->Texture;
 	}
-	if (const FRuntimeVirtualTextureObject* RVTextureObject = As<FRuntimeVirtualTextureObject>())
+	if (const FVirtualTextureUniform* RVTextureObject = As<FVirtualTextureUniform>())
 	{
-		return RVTextureObject->RVTexture;
+		return RVTextureObject->VirtualTexture;
 	}
 	return nullptr;
 }
 
-int32 FValue::GetUniformParameterIndex() const
+int32 FValue::GetUniformIndex() const
 {
-	if (const MIR::FTextureObject* TextureObject = As<MIR::FTextureObject>())
+	if (const MIR::FPrimitiveUniform* Uniform = As<MIR::FPrimitiveUniform>())
 	{
-		return TextureObject->Analysis_UniformParameterIndex;
+		return Uniform->Analysis_UniformIndex;
 	}
-	if (const MIR::FRuntimeVirtualTextureObject* RVTextureObject = As<MIR::FRuntimeVirtualTextureObject>())
+	if (const MIR::FTextureUniform* Uniform = As<MIR::FTextureUniform>())
 	{
-		return RVTextureObject->Analysis_UniformParameterIndex;
+		return Uniform->Analysis_UniformIndex;
 	}
-	if (const MIR::FUniformParameter* UniformParameter = As<MIR::FUniformParameter>())
+	if (const MIR::FVirtualTextureUniform* Uniform = As<MIR::FVirtualTextureUniform>())
 	{
-		return UniformParameter->Analysis_UniformParameterIndex;
+		return Uniform->Analysis_UniformIndex;
 	}
 	return INDEX_NONE;
 }
@@ -495,189 +581,14 @@ FPoison* FPoison::Get()
 	return &Poison;
 }
 
-const TCHAR* LexToString(EExternalInput Input)
+const TCHAR* LexToString(EBuiltin ID)
 {
-	switch (Input)
+	switch (ID)
 	{
-		case EExternalInput::TexCoord0:     return TEXT("TexCoord0");
-		case EExternalInput::TexCoord1:     return TEXT("TexCoord1");
-		case EExternalInput::TexCoord2:     return TEXT("TexCoord2");
-		case EExternalInput::TexCoord3:     return TEXT("TexCoord3");
-		case EExternalInput::TexCoord4:     return TEXT("TexCoord4");
-		case EExternalInput::TexCoord5:     return TEXT("TexCoord5");
-		case EExternalInput::TexCoord6:     return TEXT("TexCoord6");
-		case EExternalInput::TexCoord7:     return TEXT("TexCoord7");
-		case EExternalInput::WorldPosition_Absolute: return TEXT("WorldPosition_Absolute");
-		case EExternalInput::WorldPosition_AbsoluteNoOffsets: return TEXT("WorldPosition_AbsoluteNoOffsets");
-		case EExternalInput::WorldPosition_CameraRelative: return TEXT("WorldPosition_CameraRelative");
-		case EExternalInput::WorldPosition_CameraRelativeNoOffsets: return TEXT("WorldPosition_CameraRelativeNoOffsets");
-		case EExternalInput::LocalPosition_Instance:			return TEXT("LocalPosition_Instance");
-		case EExternalInput::LocalPosition_InstanceNoOffsets:	return TEXT("LocalPosition_InstanceNoOffsets");
-		case EExternalInput::LocalPosition_Primitive:			return TEXT("LocalPosition_Primitive");
-		case EExternalInput::LocalPosition_PrimitiveNoOffsets:	return TEXT("LocalPosition_PrimitiveNoOffsets");
-
-		case EExternalInput::TexCoord0_Ddx: return TEXT("TexCoord0_Ddx");
-		case EExternalInput::TexCoord1_Ddx: return TEXT("TexCoord1_Ddx");
-		case EExternalInput::TexCoord2_Ddx: return TEXT("TexCoord2_Ddx");
-		case EExternalInput::TexCoord3_Ddx: return TEXT("TexCoord3_Ddx");
-		case EExternalInput::TexCoord4_Ddx: return TEXT("TexCoord4_Ddx");
-		case EExternalInput::TexCoord5_Ddx: return TEXT("TexCoord5_Ddx");
-		case EExternalInput::TexCoord6_Ddx: return TEXT("TexCoord6_Ddx");
-		case EExternalInput::TexCoord7_Ddx: return TEXT("TexCoord7_Ddx");
-		case EExternalInput::WorldPosition_Absolute_Ddx: return TEXT("WorldPosition_Absolute_Ddx");
-		case EExternalInput::WorldPosition_AbsoluteNoOffsets_Ddx: return TEXT("WorldPosition_AbsoluteNoOffsets_Ddx");
-		case EExternalInput::WorldPosition_CameraRelative_Ddx: return TEXT("WorldPosition_CameraRelative_Ddx");
-		case EExternalInput::WorldPosition_CameraRelativeNoOffsets_Ddx: return TEXT("WorldPosition_CameraRelativeNoOffsets_Ddx");
-		case EExternalInput::LocalPosition_Instance_Ddx:			return TEXT("LocalPosition_Instance_Ddx");
-		case EExternalInput::LocalPosition_InstanceNoOffsets_Ddx:	return TEXT("LocalPosition_InstanceNoOffsets_Ddx");
-		case EExternalInput::LocalPosition_Primitive_Ddx:			return TEXT("LocalPosition_Primitive_Ddx");
-		case EExternalInput::LocalPosition_PrimitiveNoOffsets_Ddx:	return TEXT("LocalPosition_PrimitiveNoOffsets_Ddx");
-
-		case EExternalInput::TexCoord0_Ddy: return TEXT("TexCoord0_Ddy");
-		case EExternalInput::TexCoord1_Ddy: return TEXT("TexCoord1_Ddy");
-		case EExternalInput::TexCoord2_Ddy: return TEXT("TexCoord2_Ddy");
-		case EExternalInput::TexCoord3_Ddy: return TEXT("TexCoord3_Ddy");
-		case EExternalInput::TexCoord4_Ddy: return TEXT("TexCoord4_Ddy");
-		case EExternalInput::TexCoord5_Ddy: return TEXT("TexCoord5_Ddy");
-		case EExternalInput::TexCoord6_Ddy: return TEXT("TexCoord6_Ddy");
-		case EExternalInput::TexCoord7_Ddy: return TEXT("TexCoord7_Ddy");
-		case EExternalInput::WorldPosition_Absolute_Ddy: return TEXT("WorldPosition_Absolute_Ddy");
-		case EExternalInput::WorldPosition_AbsoluteNoOffsets_Ddy: return TEXT("WorldPosition_AbsoluteNoOffsets_Ddy");
-		case EExternalInput::WorldPosition_CameraRelative_Ddy: return TEXT("WorldPosition_CameraRelative_Ddy");
-		case EExternalInput::WorldPosition_CameraRelativeNoOffsets_Ddy: return TEXT("WorldPosition_CameraRelativeNoOffsets_Ddy");
-		case EExternalInput::LocalPosition_Instance_Ddy:			return TEXT("LocalPosition_Instance_Ddy");
-		case EExternalInput::LocalPosition_InstanceNoOffsets_Ddy:	return TEXT("LocalPosition_InstanceNoOffsets_Ddy");
-		case EExternalInput::LocalPosition_Primitive_Ddy:			return TEXT("LocalPosition_Primitive_Ddy");
-		case EExternalInput::LocalPosition_PrimitiveNoOffsets_Ddy:	return TEXT("LocalPosition_PrimitiveNoOffsets_Ddy");
-
-		case EExternalInput::ActorPosition_Absolute: return TEXT("ActorPosition_Absolute");
-		case EExternalInput::ActorPosition_CameraRelative: return TEXT("ActorPosition_CameraRelative");
-		case EExternalInput::ObjectPosition_Absolute: return TEXT("ObjectPosition_Absolute");
-		case EExternalInput::ObjectPosition_CameraRelative: return TEXT("ObjectPosition_CameraRelative");
-		case EExternalInput::ViewMaterialTextureMipBias: return TEXT("ViewMaterialTextureMipBias");
-		case EExternalInput::ViewMaterialTextureDerivativeMultiply: return TEXT("ViewMaterialTextureDerivativeMultiply");
-		case EExternalInput::GlobalDistanceField: return TEXT("GlobalDistanceField");
-		case EExternalInput::DynamicParticleParameterIndex: return TEXT("DynamicParticleParameterIndex");
-		case EExternalInput::CompilingPreviousFrame: return TEXT("CompilingPreviousFrame");
+		case EBuiltin::TextureMipBias: return TEXT("TextureMipBias");
+		case EBuiltin::TextureDerivativeMultiply: return TEXT("TextureDerivativeMultiply");
 		default: UE_MIR_UNREACHABLE();
 	}
-}
-
-FType GetExternalInputType(EExternalInput Id)
-{
-	if (IsExternalInputTexCoordOrPartialDerivative(Id))
-	{
-		return FType::MakeFloatVector(2);
-	}
-	
-	switch (Id)
-	{
-		case EExternalInput::ViewMaterialTextureMipBias:
-		case EExternalInput::ViewMaterialTextureDerivativeMultiply:
-		case EExternalInput::GlobalDistanceField:						// Type is arbitrary, value not actually used, only as a flag for value analyzer
-			 return FType::MakeFloatScalar();
-
-		case EExternalInput::ActorPosition_Absolute:
-		case EExternalInput::ObjectPosition_Absolute:
-		case EExternalInput::WorldPosition_Absolute:
-		case EExternalInput::WorldPosition_AbsoluteNoOffsets:
-		case EExternalInput::WorldPosition_Absolute_Ddx:				// Technically these derivatives are not LWC, but the emitter needs them to be for evaluation of
-		case EExternalInput::WorldPosition_AbsoluteNoOffsets_Ddx:		// analytic derivative expressions.  So we cast them to LWC on load.  The shader compiler should
-		case EExternalInput::WorldPosition_Absolute_Ddy:				// be able to optimize the math (the tile offsets will all be zero, cancelling things out).
-		case EExternalInput::WorldPosition_AbsoluteNoOffsets_Ddy:
-			return FType::MakeDoubleVector(3);
-
-		case EExternalInput::ActorPosition_CameraRelative:
-		case EExternalInput::ObjectPosition_CameraRelative:
-		case EExternalInput::WorldPosition_CameraRelative:
-		case EExternalInput::WorldPosition_CameraRelativeNoOffsets:
-		case EExternalInput::WorldPosition_CameraRelative_Ddx:
-		case EExternalInput::WorldPosition_CameraRelativeNoOffsets_Ddx:
-		case EExternalInput::WorldPosition_CameraRelative_Ddy:
-		case EExternalInput::WorldPosition_CameraRelativeNoOffsets_Ddy:
-		case EExternalInput::LocalPosition_Instance:
-		case EExternalInput::LocalPosition_InstanceNoOffsets:
-		case EExternalInput::LocalPosition_Primitive:
-		case EExternalInput::LocalPosition_PrimitiveNoOffsets:
-		case EExternalInput::LocalPosition_Instance_Ddx:
-		case EExternalInput::LocalPosition_InstanceNoOffsets_Ddx:
-		case EExternalInput::LocalPosition_Primitive_Ddx:
-		case EExternalInput::LocalPosition_PrimitiveNoOffsets_Ddx:
-		case EExternalInput::LocalPosition_Instance_Ddy:
-		case EExternalInput::LocalPosition_InstanceNoOffsets_Ddy:
-		case EExternalInput::LocalPosition_Primitive_Ddy:
-		case EExternalInput::LocalPosition_PrimitiveNoOffsets_Ddy:
-			return FType::MakeFloatVector(3);
-
-		case EExternalInput::DynamicParticleParameterIndex:
-			return FType::MakeIntScalar();
-
-		case EExternalInput::CompilingPreviousFrame:
-			return FType::MakeBoolScalar();
-
-		default: UE_MIR_UNREACHABLE();
-	}
-}
-
-// Validate derivative related assumptions in EExternalInput enum
-static_assert(EExternalInput::WithDerivatives_First == EExternalInput::TexCoord0);
-static_assert(EExternalInput::WithDerivatives_Last == EExternalInput::WithDerivatives_LastDdy);
-static_assert((int32)EExternalInput::WithDerivatives_LastDdx - (int32)EExternalInput::WithDerivatives_LastVal == ExternalInputWithDerivativesNum);
-static_assert((int32)EExternalInput::WithDerivatives_LastDdy - (int32)EExternalInput::WithDerivatives_LastDdx == ExternalInputWithDerivativesNum);
-
-bool IsExternalInputWithDerivatives(EExternalInput Id)
-{
-	return Id >= EExternalInput::WithDerivatives_First && Id <= EExternalInput::WithDerivatives_Last;
-}
-
-EExternalInput GetExternalInputDerivative(EExternalInput Id, EDerivativeAxis Axis)
-{
-	check(IsExternalInputWithDerivatives(Id));
-
-	int32 IntId = (int32(Id) - (int32)MIR::EExternalInput::WithDerivatives_First) % ExternalInputWithDerivativesNum + (int32)MIR::EExternalInput::WithDerivatives_First;
-
-	// Add one to axis enum (X==0, Y==1) to produce a value with range 1 to 2 for computing offset to the derivative variation of a value
-	return (EExternalInput)(IntId + ((int)Axis + 1) * ExternalInputWithDerivativesNum);
-}
-
-MIR::EExternalInput TexCoordIndexToExternalInput(int32 TexCoordIndex)
-{
-	check(TexCoordIndex < TexCoordMaxNum);
-	return (MIR::EExternalInput)((int)MIR::EExternalInput::TexCoord0 + TexCoordIndex);
-}
-
-int32 ExternalInputToTexCoordIndex(EExternalInput Id)
-{
-	check(IsExternalInputTexCoordOrPartialDerivative(Id));
-	return (int32(Id) - (int32)MIR::EExternalInput::WithDerivatives_First) % ExternalInputWithDerivativesNum;
-}
-
-bool IsExternalInputTexCoord(EExternalInput Id)
-{
-	return Id >= EExternalInput::TexCoord0 && Id <= EExternalInput::TexCoord7;
-}
-
-bool IsExternalInputTexCoordDdx(EExternalInput Id)
-{
-	return Id >= EExternalInput::TexCoord0_Ddx && Id <= EExternalInput::TexCoord7_Ddx;
-}
-
-bool IsExternalInputTexCoordDdy(EExternalInput Id)
-{
-	return Id >= EExternalInput::TexCoord0_Ddy && Id <= EExternalInput::TexCoord7_Ddy;
-}
-
-bool IsExternalInputTexCoordOrPartialDerivative(EExternalInput Id)
-{
-	return IsExternalInputTexCoord(Id) || IsExternalInputTexCoordDdx(Id) || IsExternalInputTexCoordDdy(Id);
-}
-
-bool IsExternalInputWorldPosition(EExternalInput Id)
-{
-	return
-		(Id >= EExternalInput::WorldPosition_Absolute && Id <= EExternalInput::WorldPosition_CameraRelativeNoOffsets) ||
-		(Id >= EExternalInput::WorldPosition_Absolute_Ddx && Id <= EExternalInput::WorldPosition_CameraRelativeNoOffsets_Ddx) ||
-		(Id >= EExternalInput::WorldPosition_Absolute_Ddy && Id <= EExternalInput::WorldPosition_CameraRelativeNoOffsets_Ddy);
 }
 
 FBlock* FBlock::FindCommonParentWith(MIR::FBlock* Other)
@@ -743,7 +654,7 @@ bool FComposite::AreComponentsConstant() const
 {
 	for (FValue const* Component : GetComponents())
 	{
-		if (!Component->As<FConstant>())
+		if (Component && !Component->As<FConstant>())
 		{
 			return false;
 		}
@@ -768,24 +679,23 @@ FBlock* FInstruction::GetTargetBlockForUse(int32 EntryPointIndex, int32 UseIndex
 	return Linkage[EntryPointIndex].Block;
 }
 
-bool IsComparisonOperator(EOperator Op)
+FStringView FInstruction::GetName() const
 {
-	switch (Op)
+	if (const FSetMaterialOutput* SetMaterialOutput = MIR::As<FSetMaterialOutput>(this))
 	{
-		case UO_Not:
-		case UO_IsFinite:
-		case UO_IsInf:
-		case UO_IsNan:
-		case BO_Equals:
-		case BO_GreaterThan:
-		case BO_GreaterThanOrEquals:
-		case BO_LessThan:
-		case BO_LessThanOrEquals:
-		case BO_NotEquals:
-			return true;
-		default:
-			return false;
+		return SetMaterialOutput->Name;
 	}
+	return {};
+}
+
+int32 FInstruction::GetOutputPriority() const
+{
+	if (const FSetMaterialOutput* SetMaterialOutput = MIR::As<FSetMaterialOutput>(this))
+	{
+		return SetMaterialOutput->Priority;
+	}
+	// Otherwise use a large priority based on this instruction kind
+	return 1024 + Kind;
 }
 
 bool IsUnaryOperator(EOperator Op)
@@ -866,6 +776,7 @@ const TCHAR* LexToString(EOperator Op)
 		case BO_BitShiftRight: return TEXT("BitShiftRight");
 		case BO_BitwiseAnd: return TEXT("BitwiseAnd");
 		case BO_BitwiseOr: return TEXT("BitwiseOr");
+		case BO_BitwiseXor: return TEXT("BitwiseXor");
 		case BO_Cross: return TEXT("Cross");
 		case BO_Distance: return TEXT("Distance");
 		case BO_Divide: return TEXT("Divide");
@@ -900,6 +811,56 @@ const TCHAR* LexToString(EOperator Op)
 	return TEXT("???");
 }
 
+EPreshader2Opcode ToPreshader2Opcode(EOperator Op, bool& bOutIsCommutative)
+{
+	bOutIsCommutative = false;
+
+	switch (Op)
+	{
+	case UO_Abs: return EPreshader2Opcode::Abs;
+	case UO_ACos: return EPreshader2Opcode::ACos;
+	case UO_ACosFast: return EPreshader2Opcode::ACos;
+	case UO_ASin: return EPreshader2Opcode::ASin;
+	case UO_ASinFast: return EPreshader2Opcode::ASin;
+	case UO_ATan: return EPreshader2Opcode::ATan;
+	case UO_ATanFast: return EPreshader2Opcode::ATan;
+	case UO_Ceil: return EPreshader2Opcode::Ceil;
+	case UO_Cos: return EPreshader2Opcode::Cos;
+	case UO_Exponential: return EPreshader2Opcode::Exponential;
+	case UO_Exponential2: return EPreshader2Opcode::Exponential2;
+	case UO_Floor: return EPreshader2Opcode::Floor;
+	case UO_Frac: return EPreshader2Opcode::Frac;
+	case UO_Length: return EPreshader2Opcode::Length;
+	case UO_Logarithm: return EPreshader2Opcode::Logarithm;
+	case UO_Logarithm10: return EPreshader2Opcode::Logarithm10;
+	case UO_Logarithm2: return EPreshader2Opcode::Logarithm2;
+	case UO_Negate: return EPreshader2Opcode::Negate;
+	case UO_Reciprocal: return EPreshader2Opcode::Reciprocal;
+	case UO_Round: return EPreshader2Opcode::Round;
+	case UO_Saturate: return EPreshader2Opcode::Saturate;
+	case UO_Sign: return EPreshader2Opcode::Sign;
+	case UO_Sin: return EPreshader2Opcode::Sin;
+	case UO_Sqrt: return EPreshader2Opcode::Sqrt;
+	case UO_Tan: return EPreshader2Opcode::Tan;
+	case UO_Truncate: return EPreshader2Opcode::Truncate;
+
+	case BO_Add: bOutIsCommutative = true; return EPreshader2Opcode::Add;
+	case BO_ATan2: return EPreshader2Opcode::ATan2;
+	case BO_ATan2Fast: return EPreshader2Opcode::ATan2;
+	case BO_Cross: return EPreshader2Opcode::Cross;
+	case BO_Divide: return EPreshader2Opcode::Divide;
+	case BO_Dot: bOutIsCommutative = true; return EPreshader2Opcode::Dot;
+	case BO_Fmod: return EPreshader2Opcode::Fmod;
+	case BO_Max: bOutIsCommutative = true; return EPreshader2Opcode::Max;
+	case BO_Min: bOutIsCommutative = true; return EPreshader2Opcode::Min;
+	case BO_Modulo: return EPreshader2Opcode::Fmod;
+	case BO_Multiply: bOutIsCommutative = true; return EPreshader2Opcode::Multiply;
+	case BO_Subtract: return EPreshader2Opcode::Subtract;
+	}
+
+	return EPreshader2Opcode::Invalid;
+}
+
 const TCHAR* LexToString(ETextureReadMode Mode)
 {
 	switch (Mode)
@@ -924,6 +885,11 @@ void FStageSwitch::SetArgs(FValue* PixelStageArg, FValue* OtherStagesArg)
 	}
 }
 
+uint32 GetTypeHash(const FFunctionParameter& F)
+{
+	return HashCombine(GetTypeHash(F.Name), GetTypeHash(F.Type));
+}
+
 bool FFunction::Equals(const FFunction* Other) const
 {
 	return Kind == Other->Kind
@@ -932,12 +898,43 @@ bool FFunction::Equals(const FFunction* Other) const
 		&& NumInputOnlyParams == Other->NumInputOnlyParams
 		&& NumInputAndOutputParams == Other->NumInputAndOutputParams
 		&& NumParameters == Other->NumParameters
-		&& FMemory::Memcmp(Parameters, Other->Parameters, NumParameters * sizeof(FFunctionParameter)) == 0;
+		&& CompareItems(Parameters, Other->Parameters, NumParameters);
+}
+
+uint32 GetTypeHash(const FFunction& F)
+{
+	uint32 Hash = GetTypeHash(F.Name);
+	Hash = HashCombine(Hash, ::GetTypeHash((uint8)F.Kind));
+	Hash = HashCombine(Hash, ::GetTypeHash(F.NumInputOnlyParams));
+	Hash = HashCombine(Hash, ::GetTypeHash(F.NumInputAndOutputParams));
+	Hash = HashCombine(Hash, ::GetTypeHash(F.NumParameters));
+	Hash = HashCombine(Hash, GetTypeHash(F.ReturnType));
+	Hash = HashCombine(Hash, ArrayViewHash(TConstArrayView<FFunctionParameter>{ F.Parameters, F.NumParameters }));
+	return Hash;
 }
 
 bool FFunctionHLSL::Equals(const FFunctionHLSL* Other) const
 {
-	return FFunction::Equals(Other) && Code == Other->Code;
+	return FFunction::Equals(Other)
+		&& Code == Other->Code
+		&& MIR::ArrayViewEquals(Defines, Other->Defines)
+		&& MIR::ArrayViewEquals(Includes, Other->Includes);
+}
+
+uint32 GetTypeHash(const FFunctionHLSL& F)
+{
+	uint32 Hash = GetTypeHash(static_cast<const FFunction&>(F));
+	Hash = HashCombine(Hash, GetTypeHash(F.Code));
+	Hash = HashCombine(Hash, ArrayViewHash(F.Defines));
+	Hash = HashCombine(Hash, ArrayViewHash(F.Includes));
+	return Hash;
+}
+
+int32 FPrimitiveUniform::Analysis_NumComponents() const
+{
+	check(Analysis_ComponentMask);
+
+	return 32 - FMath::CountLeadingZeros(Analysis_ComponentMask);
 }
 
 } // namespace MIR

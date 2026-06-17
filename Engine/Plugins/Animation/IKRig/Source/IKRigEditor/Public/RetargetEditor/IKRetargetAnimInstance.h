@@ -60,6 +60,8 @@ public:
 		UIKRetargeter* InIKRetargetAsset,
 		TWeakObjectPtr<USkeletalMeshComponent> InSourceMeshComponent);
 
+	void SetOverrideSets(const TArray<FName>& InOverrideSets);
+
 	FIKRetargetProcessor* GetRetargetProcessor();
 	
 	const FAnimNode_RetargetPoseFromMesh& GetRetargetAnimNode();

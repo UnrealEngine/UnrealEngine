@@ -52,6 +52,9 @@ public:
 
 	UPROPERTY(EditAnywhere, Category = Viewport)
 	float WireframeOpacity = 0.2f;
+
+	UPROPERTY(EditAnywhere, Category = Viewport)
+	bool bForceGameView = true;
 };
 
 

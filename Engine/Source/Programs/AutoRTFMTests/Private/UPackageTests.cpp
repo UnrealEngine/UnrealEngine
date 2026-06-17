@@ -2,22 +2,15 @@
 
 #include "AutoRTFM.h"
 #include "AutoRTFMTestUtils.h"
-#include "AutoRTFMTesting.h"
+#include "AutoRTFM/Testing.h"
 #include "MyAutoRTFMTestObject.h"
 #include "Misc/PackageName.h"
 #include "UObject/LinkerInstancingContext.h"
 #include "UObject/Package.h"
 #include "UObject/SavePackage.h"
+#include "UObject/UObjectGlobalsInternal.h"
 
 #include "Catch2Includes.h"
-
-static void TrashPackage(UPackage* const Package)
-{
-	// TODO: If we could move the trashing logic into `UPackage` we could just call that here?
-	const FName NewName = MakeUniqueObjectName(nullptr, UPackage::StaticClass(), NAME_TrashedPackage);
-	Package->Rename(*NewName.ToString(), nullptr, REN_DontCreateRedirectors | REN_NonTransactional | REN_DoNotDirty);
-	Package->SetFlags(RF_Transient);
-}
 
 TEST_CASE("UPackage.SetPackageFlagsTo")
 {
@@ -112,13 +105,26 @@ TEST_CASE("UPackage.ClearPackageFlags")
 	}
 }
 
+static const TCHAR* ObjectName = TEXT("TestObject");
+
 // Based on `Engine\Private\Tests\Loading\AsyncLoadingTests_Shared.h`, we use similar logic
 // here to make a package that the loader will see and be able to actually load!
-struct FPackageScopedMaker final
+enum class EShouldDeferPackageCreation : bool
 {
-	FString PackagePath;
+	Yes = true,
+	No = false,
+};
 
-	FPackageScopedMaker(FString PackageName) : PackagePath(FPackageName::LongPackageNameToFilename(*PackageName, FPackageName::GetAssetPackageExtension()))
+struct AUTORTFM_DISABLE FPackageScopedMaker final
+{
+	FString PackageName;
+	FString PackagePath;
+	EShouldDeferPackageCreation ShouldDeferPackageCreation;
+
+	FPackageScopedMaker(FString InPackageName, EShouldDeferPackageCreation InShouldDeferPackageCreation = EShouldDeferPackageCreation::No) :
+		PackageName(InPackageName),
+		PackagePath(FPackageName::LongPackageNameToFilename(*InPackageName, FPackageName::GetAssetPackageExtension())),
+		ShouldDeferPackageCreation(InShouldDeferPackageCreation)
 	{
 		// We need to remove any previous package of the same name (could have occurred if a previous test ran segfaulted for instance).
 		if (FPackageName::DoesPackageExist(PackageName))
@@ -127,25 +133,33 @@ struct FPackageScopedMaker final
 			REQUIRE(IPlatformFile::GetPlatformPhysical().DeleteFile(*PackagePath));
 		}
 
+		if (ShouldDeferPackageCreation == EShouldDeferPackageCreation::No)
+		{
+			// `MakePackage` will assert that we were deferring package creation (so that if a user calls it later,
+			// they actually asked to defer package creation before hand!). So we just switch it to yes to let
+			// `MakePackage` succeed, which will switch it back anyways.
+			ShouldDeferPackageCreation = EShouldDeferPackageCreation::Yes;
+			MakePackage();
+		}
+	}
+
+	void MakePackage()
+	{
+		check(ShouldDeferPackageCreation == EShouldDeferPackageCreation::Yes);
+
 		// Ensure that async loading is done.
 		FlushAsyncLoading();
 
 		// Create a package.
 		UPackage* const Package = CreatePackage(*PackageName);
-		
-		// With at least one object in it.
-		FString ObjectName(PackageName);
-		ObjectName.Append(".TestObject");
-		UObject* const Object = NewObject<UMyAutoRTFMTestObject>(Package, *ObjectName, RF_Public | RF_Standalone);
+
+		UObject* const Object = NewObject<UMyAutoRTFMTestObject>(Package, ObjectName, RF_Public | RF_Standalone);
 
 		// Need to mark it is loaded.
 		Package->MarkAsFullyLoaded();
 
-		// Then wipe the standalone flag for reasons.
-		Object->ClearFlags(RF_Standalone);
-
 		// Save the package to the file-system.
-		REQUIRE(UPackage::SavePackage(Package, nullptr, *PackagePath, FSavePackageArgs()));
+		REQUIRE(UPackage::SavePackage(Package, Object, *PackagePath, FSavePackageArgs()));
 
 		// Make sure the package existed in our tables before.
 		REQUIRE(FindObject<UObject>(nullptr, *PackageName) != nullptr);
@@ -155,6 +169,8 @@ struct FPackageScopedMaker final
 
 		// Then make sure the package is no longer loaded in our tables after.
 		REQUIRE(FindObject<UObject>(nullptr, *PackageName) == nullptr);
+
+		ShouldDeferPackageCreation = EShouldDeferPackageCreation::No;
 	}
 };
 
@@ -415,7 +431,7 @@ TEST_CASE("UPackage.AsyncLoading")
 		UPackage* const Package = LoadPackage(nullptr, *Name, LOAD_None);
 		REQUIRE(Package);
 			
-		TrashPackage(Package);
+		TrashObject(Package);
 
 		AutoRTFM::Testing::Commit([&]
 		{
@@ -458,7 +474,7 @@ TEST_CASE("UPackage.AsyncLoading")
 			UPackage* const Package = LoadPackage(nullptr, *Name, LOAD_None);
 			REQUIRE(Package);
 			
-			TrashPackage(Package);
+			TrashObject(Package);
 
 			UPackage* const ReloadedPackage = LoadPackage(nullptr, *Name, LOAD_None);
 			REQUIRE(ReloadedPackage);
@@ -480,7 +496,7 @@ TEST_CASE("UPackage.AsyncLoading")
 			UPackage* const FoundPackage = FindObject<UPackage>(nullptr, *Name);
 			REQUIRE(Package == FoundPackage);
 			
-			TrashPackage(Package);
+			TrashObject(Package);
 
 			UPackage* const ReloadedPackage = LoadPackage(nullptr, *Name, LOAD_None);
 			REQUIRE(ReloadedPackage);
@@ -542,7 +558,7 @@ TEST_CASE("UPackage.AsyncLoading")
 				UPackage* const Package = LoadPackage(nullptr, *Name, LOAD_None);
 				REQUIRE(Package);
 
-				TrashPackage(Package);
+				TrashObject(Package);
 
 				UPackage* const ReloadedPackage = LoadPackage(nullptr, *Name, LOAD_None);
 				REQUIRE(ReloadedPackage);
@@ -582,7 +598,7 @@ TEST_CASE("UPackage.AsyncLoading")
 
 		AutoRTFM::Testing::Commit([&]
 		{
-			FName CustomName("Wowwee");
+			FName CustomName("CustomName", 1);
 
 			FLoadPackageAsyncDelegate Delegate;
 
@@ -609,9 +625,9 @@ TEST_CASE("UPackage.AsyncLoading")
 
 		AutoRTFM::Testing::Commit([&]
 		{
-			TrashPackage(Package);
+			TrashObject(Package);
 
-			FName CustomName("Wowwee");
+			FName CustomName("CustomName", 2);
 
 			FLoadPackageAsyncDelegate Delegate;
 
@@ -630,6 +646,125 @@ TEST_CASE("UPackage.AsyncLoading")
 		REQUIRE(bHit);
 	}
 
+	SECTION("Transactionally allocated shared pointer captured by value in completion delegate")
+	{
+		FString Name(FString::Printf(TEXT("/Game/%dAutoRTFMTestPackage%d"), FPlatformProcess::GetCurrentProcessId(), __LINE__));
+		FPackageScopedMaker _(Name);
+
+		AutoRTFM::Transact([&]
+		{
+			TSharedRef<bool> TransactionallyCreatedPtr = MakeShared<bool>(false);
+
+			bool bHit = false;
+			FLoadPackageAsyncDelegate CompletionDelegate;
+			CompletionDelegate.BindLambda([&bHit, TransactionallyCreatedPtr](const FName&, UPackage*, EAsyncLoadingResult::Type Type) { bHit = true; REQUIRE(Type == EAsyncLoadingResult::Succeeded); });
+
+			FlushAsyncLoading(LoadPackageAsync(FPackagePath::FromPackageNameUnchecked(*Name), NAME_None, CompletionDelegate));
+
+			REQUIRE(bHit);
+		});
+	}
+
+	SECTION("Transactionally allocated shared pointer to shared from this captured by value in completion delegate")
+	{
+		FString Name(FString::Printf(TEXT("/Game/%dAutoRTFMTestPackage%d"), FPlatformProcess::GetCurrentProcessId(), __LINE__));
+		FPackageScopedMaker _(Name);
+
+		AutoRTFM::Transact([&]
+		{
+			struct FThing final : TSharedFromThis<FThing>
+			{
+				FThing(bool bInMember) : bMember(bInMember) {}
+				bool bMember = false;
+			};
+			TSharedRef<FThing> TransactionallyCreatedPtr = MakeShared<FThing>(false);
+
+			bool bHit = false;
+			FLoadPackageAsyncDelegate CompletionDelegate;
+			CompletionDelegate.BindLambda([&bHit, TransactionallyCreatedPtr](const FName&, UPackage*, EAsyncLoadingResult::Type Type) { bHit = true; REQUIRE(Type == EAsyncLoadingResult::Succeeded); });
+
+			FlushAsyncLoading(LoadPackageAsync(FPackagePath::FromPackageNameUnchecked(*Name), NAME_None, CompletionDelegate));
+
+			REQUIRE(bHit);
+		});
+	}
+
+	SECTION("Transactionally allocated weak pointer captured by value in completion delegate")
+	{
+		FString Name(FString::Printf(TEXT("/Game/%dAutoRTFMTestPackage%d"), FPlatformProcess::GetCurrentProcessId(), __LINE__));
+		FPackageScopedMaker _(Name);
+
+		AutoRTFM::Transact([&]
+		{
+			TSharedRef<bool> TransactionallyCreatedPtr = MakeShared<bool>(false);
+
+			TWeakPtr<bool> WeakPtr = TransactionallyCreatedPtr;
+
+			bool bHit = false;
+			FLoadPackageAsyncDelegate CompletionDelegate;
+			CompletionDelegate.BindLambda([&bHit, WeakPtr](const FName&, UPackage*, EAsyncLoadingResult::Type Type) { bHit = true; REQUIRE(Type == EAsyncLoadingResult::Succeeded); });
+
+			FlushAsyncLoading(LoadPackageAsync(FPackagePath::FromPackageNameUnchecked(*Name), NAME_None, CompletionDelegate));
+
+			REQUIRE(bHit);
+		});
+	}
+
+	SECTION("Transactionally allocated weak pointer to shared from this captured by value in completion delegate")
+	{
+		FString Name(FString::Printf(TEXT("/Game/%dAutoRTFMTestPackage%d"), FPlatformProcess::GetCurrentProcessId(), __LINE__));
+		FPackageScopedMaker _(Name);
+
+		AutoRTFM::Transact([&]
+		{
+			struct FThing final : TSharedFromThis<FThing>
+			{
+				FThing(bool bInMember) : bMember(bInMember) {}
+				bool bMember = false;
+			};
+			TSharedRef<FThing> TransactionallyCreatedPtr = MakeShared<FThing>(false);
+
+			TWeakPtr<FThing> WeakPtr = TransactionallyCreatedPtr;
+
+			bool bHit = false;
+			FLoadPackageAsyncDelegate CompletionDelegate;
+			CompletionDelegate.BindLambda([&bHit, WeakPtr](const FName&, UPackage*, EAsyncLoadingResult::Type Type) { bHit = true; REQUIRE(Type == EAsyncLoadingResult::Succeeded); });
+
+			FlushAsyncLoading(LoadPackageAsync(FPackagePath::FromPackageNameUnchecked(*Name), NAME_None, CompletionDelegate));
+
+			REQUIRE(bHit);
+		});
+	}
+
+	SECTION("Transactionally allocated shared pointer captured by value in completion delegate in a child")
+	{
+		FString Name1(FString::Printf(TEXT("/Game/%dAutoRTFMTestPackage%d"), FPlatformProcess::GetCurrentProcessId(), __LINE__));
+		FPackageScopedMaker _1(Name1);
+
+		FString Name2(FString::Printf(TEXT("/Game/%dAutoRTFMTestPackage%d"), FPlatformProcess::GetCurrentProcessId(), __LINE__));
+		FPackageScopedMaker _2(Name2);
+
+		AutoRTFM::Transact([&]
+		{
+			FLoadPackageAsyncDelegate CompletionDelegate;
+			LoadPackageAsync(FPackagePath::FromPackageNameUnchecked(*Name1), NAME_None, CompletionDelegate);
+
+			AutoRTFM::Transact([&]
+			{
+				TSharedRef<bool> TransactionallyCreatedPtr = MakeShared<bool>(false);
+
+				FLoadPackageAsyncDelegate CompletionDelegate;
+				CompletionDelegate.BindLambda([TransactionallyCreatedPtr](const FName&, UPackage*, EAsyncLoadingResult::Type Type) {});
+
+				LoadPackageAsync(FPackagePath::FromPackageNameUnchecked(*Name2), NAME_None, CompletionDelegate);
+
+				AutoRTFM::AbortTransaction();
+			});
+
+			AutoRTFM::AbortTransaction();
+		});
+	}
+
 	SECTION("First Time Load Package, Second Time Don't")
 	{
 		FString Name(FString::Printf(TEXT("/Game/%dAutoRTFMTestPackage%d"), FPlatformProcess::GetCurrentProcessId(), __LINE__));
@@ -639,7 +774,7 @@ TEST_CASE("UPackage.AsyncLoading")
 
 		bool bFirst = true;
 
-		FName CustomName("Wowwee");
+		FName CustomName("CustomName", 3);
 
 		FLoadPackageAsyncDelegate Delegate;
 
@@ -659,7 +794,7 @@ TEST_CASE("UPackage.AsyncLoading")
 				return;
 			}
 
-			AutoRTFM::OnComplete([&] { bFirst = false; });
+			AutoRTFM::OnRetry([&] { bFirst = false; });
 
 			FlushAsyncLoading(LoadPackageAsync(FPackagePath::FromPackageNameUnchecked(*Name), CustomName, Delegate));
 		});
@@ -667,5 +802,199 @@ TEST_CASE("UPackage.AsyncLoading")
 		FlushAsyncLoading(LoadPackageAsync(FPackagePath::FromPackageNameUnchecked(*Name), CustomName, Delegate));
 
 		REQUIRE(bHit);
+	}
+
+	SECTION("Object is correct during trashing")
+	{
+		FString Name(FString::Printf(TEXT("/Game/%dAutoRTFMTestPackage%d"), FPlatformProcess::GetCurrentProcessId(), __LINE__));
+		FPackageScopedMaker _(Name);
+
+		UPackage* const Package = LoadPackage(nullptr, *Name, LOAD_None);
+		REQUIRE(Package);
+
+		UMyAutoRTFMTestObject* const Object = FindObject<UMyAutoRTFMTestObject>(Package, ObjectName);
+		REQUIRE(Object);
+
+		REQUIRE(Object->Value == 42);
+
+		Object->Value = 13;
+
+		AutoRTFM::Testing::Commit([&]
+		{
+			REQUIRE(Object->Value == 13);
+			TrashObject(Package);
+
+			UPackage* const ReloadedPackage = LoadPackage(nullptr, *Name, LOAD_None);
+			REQUIRE(ReloadedPackage);
+
+			UMyAutoRTFMTestObject* const ReloadedObject = FindObject<UMyAutoRTFMTestObject>(ReloadedPackage, ObjectName);
+			REQUIRE(ReloadedObject);
+
+			REQUIRE(ReloadedObject->Value == 42);
+		});
+	}
+
+	SECTION("Object has correct name")
+	{
+		FString Name(FString::Printf(TEXT("/Game/%dAutoRTFMTestPackage%d"), FPlatformProcess::GetCurrentProcessId(), __LINE__));
+		FPackageScopedMaker _(Name);
+
+		UPackage* const Package = LoadPackage(nullptr, *Name, LOAD_None);
+		REQUIRE(Package);
+
+		FString ObjectPath = Name;
+		ObjectPath.Append(TEXT("."));
+		ObjectPath.Append(ObjectName);
+
+		UMyAutoRTFMTestObject* const Object = FindObject<UMyAutoRTFMTestObject>(nullptr, ObjectPath);
+		REQUIRE(Object);
+	}
+
+	SECTION("Object has correct name in transaction")
+	{
+		FString Name(FString::Printf(TEXT("/Game/%dAutoRTFMTestPackage%d"), FPlatformProcess::GetCurrentProcessId(), __LINE__));
+		FPackageScopedMaker _(Name);
+
+		AutoRTFM::Testing::Commit([&]
+		{
+			UPackage* const Package = LoadPackage(nullptr, *Name, LOAD_None);
+			REQUIRE(Package);
+
+			FString ObjectPath = Name;
+			ObjectPath.Append(TEXT("."));
+			ObjectPath.Append(ObjectName);
+
+			UMyAutoRTFMTestObject* const Object = FindObject<UMyAutoRTFMTestObject>(nullptr, ObjectPath);
+			REQUIRE(Object);
+		});
+	}
+
+	SECTION("Create unrelated UObject's before package load")
+	{
+		FString Name(FString::Printf(TEXT("/Game/%dAutoRTFMTestPackage%d"), FPlatformProcess::GetCurrentProcessId(), __LINE__));
+		FPackageScopedMaker _(Name);
+
+		AutoRTFM::Testing::Commit([&]
+		{
+			// A completely unrelated UObject to the package.
+			UPackage* const UnrelatedPackage = NewObject<UPackage>();
+			REQUIRE(UnrelatedPackage);
+
+			UPackage* const Package = LoadPackage(nullptr, *Name, LOAD_None);
+			REQUIRE(Package);
+		});
+	}
+
+	SECTION("Flush In Child Transaction")
+	{
+		FString Name(FString::Printf(TEXT("/Game/%dAutoRTFMTestPackage%d"), FPlatformProcess::GetCurrentProcessId(), __LINE__));
+		FPackageScopedMaker _(Name);
+
+		AutoRTFM::Testing::Commit([&]
+		{
+			FLoadPackageAsyncDelegate Delegate;
+			int32 RequestId = LoadPackageAsync(*Name, Delegate);
+
+			AutoRTFM::Testing::Commit([&]
+			{
+				FlushAsyncLoading(RequestId);
+			});
+		});
+	}
+
+	SECTION("Packaged Load Fails First Time")
+	{
+		FString Name(FString::Printf(TEXT("/Game/%dAutoRTFMTestPackage%d"), FPlatformProcess::GetCurrentProcessId(), __LINE__));
+
+		FPackageScopedMaker Scope(Name, EShouldDeferPackageCreation::Yes);
+
+		{
+			bool bHit = false;
+
+			FLoadPackageAsyncDelegate CompletionDelegate;
+			CompletionDelegate.BindLambda([&](const FName&, UPackage*, EAsyncLoadingResult::Type Type) { bHit = true; REQUIRE(Type == EAsyncLoadingResult::FailedMissing); });
+
+			FlushAsyncLoading(LoadPackageAsync(FPackagePath::FromPackageNameUnchecked(*Name), NAME_None, CompletionDelegate));
+
+			REQUIRE(bHit);
+		}
+
+		Scope.MakePackage();
+
+		{
+			bool bHit = false;
+
+			FLoadPackageAsyncDelegate CompletionDelegate;
+			CompletionDelegate.BindLambda([&](const FName&, UPackage*, EAsyncLoadingResult::Type Type) { bHit = true; REQUIRE(Type == EAsyncLoadingResult::Succeeded); });
+
+			FlushAsyncLoading(LoadPackageAsync(FPackagePath::FromPackageNameUnchecked(*Name), NAME_None, CompletionDelegate));
+
+			REQUIRE(bHit);
+		}
+	}
+
+	SECTION("Packaged Load Fails First Time, Second Try in Transaction")
+	{
+		FString Name(FString::Printf(TEXT("/Game/%dAutoRTFMTestPackage%d"), FPlatformProcess::GetCurrentProcessId(), __LINE__));
+
+		FPackageScopedMaker Scope(Name, EShouldDeferPackageCreation::Yes);
+
+		{
+			bool bHit = false;
+
+			FLoadPackageAsyncDelegate CompletionDelegate;
+			CompletionDelegate.BindLambda([&](const FName&, UPackage*, EAsyncLoadingResult::Type Type) { bHit = true; REQUIRE(Type == EAsyncLoadingResult::FailedMissing); });
+
+			FlushAsyncLoading(LoadPackageAsync(FPackagePath::FromPackageNameUnchecked(*Name), NAME_None, CompletionDelegate));
+
+			REQUIRE(bHit);
+		}
+
+		Scope.MakePackage();
+
+		AutoRTFM::Transact([&]
+		{
+			bool bHit = false;
+
+			FLoadPackageAsyncDelegate CompletionDelegate;
+			CompletionDelegate.BindLambda([&](const FName&, UPackage*, EAsyncLoadingResult::Type Type) { bHit = true; REQUIRE(Type == EAsyncLoadingResult::Succeeded); });
+
+			FlushAsyncLoading(LoadPackageAsync(FPackagePath::FromPackageNameUnchecked(*Name), NAME_None, CompletionDelegate));
+
+			REQUIRE(bHit);
+		});
+	}
+
+	SECTION("Packaged Load Fails First Time In Transaction, Second Try in Transaction")
+	{
+		FString Name(FString::Printf(TEXT("/Game/%dAutoRTFMTestPackage%d"), FPlatformProcess::GetCurrentProcessId(), __LINE__));
+
+		FPackageScopedMaker Scope(Name, EShouldDeferPackageCreation::Yes);
+
+		AutoRTFM::Transact([&]
+		{
+			bool bHit = false;
+
+			FLoadPackageAsyncDelegate CompletionDelegate;
+			CompletionDelegate.BindLambda([&](const FName&, UPackage*, EAsyncLoadingResult::Type Type) { bHit = true; REQUIRE(Type == EAsyncLoadingResult::FailedMissing); });
+
+			FlushAsyncLoading(LoadPackageAsync(FPackagePath::FromPackageNameUnchecked(*Name), NAME_None, CompletionDelegate));
+
+			REQUIRE(bHit);
+		});
+
+		Scope.MakePackage();
+
+		AutoRTFM::Transact([&]
+		{
+			bool bHit = false;
+
+			FLoadPackageAsyncDelegate CompletionDelegate;
+			CompletionDelegate.BindLambda([&](const FName&, UPackage*, EAsyncLoadingResult::Type Type) { bHit = true; REQUIRE(Type == EAsyncLoadingResult::Succeeded); });
+
+			FlushAsyncLoading(LoadPackageAsync(FPackagePath::FromPackageNameUnchecked(*Name), NAME_None, CompletionDelegate));
+
+			REQUIRE(bHit);
+		});
 	}
 }

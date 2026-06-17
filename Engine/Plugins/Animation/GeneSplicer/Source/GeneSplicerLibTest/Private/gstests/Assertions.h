@@ -5,13 +5,13 @@
 
 #include "genesplicer/GeneSplicerDNAReaderImpl.h"
 #include "genesplicer/dna/Aliases.h"
-#include "genesplicer/splicedata/genepool/SingleJointBehavior.h"
 #include "genesplicer/splicedata/genepool/BlendShapeDeltas.h"
+#include "genesplicer/splicedata/genepool/SingleJointBehavior.h"
 #include "genesplicer/splicedata/rawgenes/RawGenes.h"
 #include "genesplicer/types/Aliases.h"
+#include "genesplicer/types/BlockStorage.h"
 #include "genesplicer/types/VariableWidthMatrix.h"
 #include "genesplicer/types/Vec3.h"
-#include "genesplicer/types/BlockStorage.h"
 
 namespace gs4 {
 
@@ -57,8 +57,8 @@ inline void assertNeutralMeshes(ConstArrayView<RawVector3Vector> neutralMeshes, 
     }
 }
 
-inline void assertNeutralMeshPoolData(ConstArrayView<XYZTiledMatrix<16u> > actualData,
-                                      const Vector<Matrix<XYZBlock<16u> > >& expectedData) {
+inline void assertNeutralMeshPoolData(ConstArrayView<XYZTiledMatrix<16u>> actualData,
+                                      const Vector<Matrix<XYZBlock<16u>>>& expectedData) {
     ASSERT_EQ(actualData.size(), expectedData.size());
     for (std::uint16_t meshIndex = 0; meshIndex < expectedData.size(); meshIndex++) {
         const auto& mesh = actualData[meshIndex];
@@ -103,8 +103,7 @@ inline void assertBlendShapeTargets(const VariableWidthMatrix<RawBlendShapeTarge
         auto mesh = blendShapeTargets[meshIndex];
 
         std::uint16_t expectedBlendShapeCount = expected->getBlendShapeTargetCount(meshIndex);
-        ASSERT_EQ(mesh.size(),
-                  expectedBlendShapeCount);
+        ASSERT_EQ(mesh.size(), expectedBlendShapeCount);
 
         for (std::uint16_t bsIdx = 0u; bsIdx < expectedBlendShapeCount; bsIdx++) {
             auto expectedIndices = expected->getBlendShapeTargetVertexIndices(meshIndex, bsIdx);
@@ -121,28 +120,25 @@ inline void assertBlendShapeTargets(const VariableWidthMatrix<RawBlendShapeTarge
     }
 }
 
-inline void assertBlendShapePoolVertexIndices(ConstArrayView<VariableWidthMatrix<std::uint32_t> > indices,
-                                              const Vector<Matrix<std::uint32_t> >& expectedIndices) {
+inline void assertBlendShapePoolVertexIndices(ConstArrayView<VariableWidthMatrix<std::uint32_t>> indices,
+                                              const Vector<Matrix<std::uint32_t>>& expectedIndices) {
     ASSERT_EQ(indices.size(), expectedIndices.size());
     for (std::uint16_t meshIndex = 0u; meshIndex < indices.size(); meshIndex++) {
         const auto& mesh = indices[meshIndex];
         const auto& expectedMesh = expectedIndices[meshIndex];
         auto blendShapeCount = static_cast<std::uint16_t>(mesh.rowCount());
-        ASSERT_EQ(blendShapeCount,
-                  expectedMesh.size());
+        ASSERT_EQ(blendShapeCount, expectedMesh.size());
 
         for (std::uint16_t bsIdx = 0u; bsIdx < blendShapeCount; bsIdx++) {
-            ASSERT_EQ(mesh[bsIdx],
-                      expectedMesh[bsIdx]);
+            ASSERT_EQ(mesh[bsIdx], expectedMesh[bsIdx]);
         }
     }
 }
 
 template<std::uint16_t BlockSize>
-inline void assertBlendShapePoolDeltas(const VariableWidthMatrix<AlignedVariableWidthMatrix<XYZBlock<BlockSize> > >& deltas,
-                                       const Matrix<Matrix<XYZBlock<BlockSize> > >& expectedDeltas) {
-    ASSERT_EQ(deltas.rowCount(),
-              expectedDeltas.size());
+inline void assertBlendShapePoolDeltas(const VariableWidthMatrix<AlignedVariableWidthMatrix<XYZBlock<BlockSize>>>& deltas,
+                                       const Matrix<Matrix<XYZBlock<BlockSize>>>& expectedDeltas) {
+    ASSERT_EQ(deltas.rowCount(), expectedDeltas.size());
     for (std::uint16_t meshIndex = 0; meshIndex < expectedDeltas.size(); meshIndex++) {
         auto mesh = deltas[meshIndex];
         const auto& expectedMesh = expectedDeltas[meshIndex];
@@ -165,8 +161,8 @@ inline void assertBlendShapePoolDeltas(const VariableWidthMatrix<AlignedVariable
 }
 
 template<std::uint16_t BlockSize>
-inline void assertBlendShapePoolArchDeltas(const Vector<AlignedVariableWidthMatrix<XYZBlock<BlockSize> > >& deltas,
-                                           const Vector<Matrix<XYZBlock<BlockSize> > >& expectedDeltas) {
+inline void assertBlendShapePoolArchDeltas(const Vector<AlignedVariableWidthMatrix<XYZBlock<BlockSize>>>& deltas,
+                                           const Vector<Matrix<XYZBlock<BlockSize>>>& expectedDeltas) {
     ASSERT_EQ(deltas.size(), expectedDeltas.size());
 
     for (std::uint16_t meshIndex = 0; meshIndex < expectedDeltas.size(); meshIndex++) {
@@ -188,8 +184,8 @@ inline void assertBlendShapePoolArchDeltas(const Vector<AlignedVariableWidthMatr
     }
 }
 
-inline void assertBlendShapePoolDNAIndices(const VariableWidthMatrix<VariableWidthMatrix<std::uint16_t> >& dnaIndices,
-                                           const Matrix<Matrix<std::uint16_t> >& expectedDNAIndices) {
+inline void assertBlendShapePoolDNAIndices(const VariableWidthMatrix<VariableWidthMatrix<std::uint16_t>>& dnaIndices,
+                                           const Matrix<Matrix<std::uint16_t>>& expectedDNAIndices) {
     ASSERT_EQ(dnaIndices.rowCount(), expectedDNAIndices.size());
 
     for (std::uint16_t meshIndex = 0; meshIndex < expectedDNAIndices.size(); meshIndex++) {
@@ -242,7 +238,7 @@ inline void assertNeutralJoints(const RawVector3Vector& actual, Vector<Vector3> 
     }
 }
 
-inline void assertNeutralJointPool(const XYZTiledMatrix<16u>& actual, const Matrix<XYZBlock<16u> >&  expected) {
+inline void assertNeutralJointPool(const XYZTiledMatrix<16u>& actual, const Matrix<XYZBlock<16u>>& expected) {
     std::size_t blockCount = actual.rowCount();
     ASSERT_EQ(blockCount, expected.size());
 
@@ -365,7 +361,7 @@ inline void assertSkinWeights(Reader* output, Reader* expected, float threshold)
     }
 }
 
-inline void assertSkinWeights(ConstArrayView<Vector<RawVertexSkinWeights> > skinWeights, Reader* expected) {
+inline void assertSkinWeights(ConstArrayView<Vector<RawVertexSkinWeights>> skinWeights, Reader* expected) {
     std::uint16_t expectedMeshCount = expected->getMeshCount();
     auto actualMeshCount = static_cast<std::uint16_t>(skinWeights.size());
     ASSERT_EQ(actualMeshCount, expectedMeshCount);
@@ -373,8 +369,7 @@ inline void assertSkinWeights(ConstArrayView<Vector<RawVertexSkinWeights> > skin
     for (std::uint16_t meshIdx = 0u; meshIdx < actualMeshCount; meshIdx++) {
         std::uint32_t expectedSkinWeightCount = expected->getSkinWeightsCount(meshIdx);
         auto actualSkinWeightCount = static_cast<std::uint32_t>(skinWeights[meshIdx].size());
-        ASSERT_EQ(actualSkinWeightCount,
-                  expectedSkinWeightCount);
+        ASSERT_EQ(actualSkinWeightCount, expectedSkinWeightCount);
 
         for (std::uint32_t vertexIdx = 0u; vertexIdx < expectedSkinWeightCount; vertexIdx++) {
             auto expectedValues = expected->getSkinWeightsValues(meshIdx, vertexIdx);
@@ -388,8 +383,8 @@ inline void assertSkinWeights(ConstArrayView<Vector<RawVertexSkinWeights> > skin
     }
 }
 
-inline void assertSkinWeightPoolJointIndices(ConstArrayView<VariableWidthMatrix<std::uint16_t> > indices,
-                                             const Vector<Matrix<std::uint16_t> >& expectedIndices) {
+inline void assertSkinWeightPoolJointIndices(ConstArrayView<VariableWidthMatrix<std::uint16_t>> indices,
+                                             const Vector<Matrix<std::uint16_t>>& expectedIndices) {
     ASSERT_EQ(indices.size(), expectedIndices.size());
 
     for (std::uint32_t meshIndex = 0u; meshIndex < indices.size(); meshIndex++) {
@@ -404,8 +399,8 @@ inline void assertSkinWeightPoolJointIndices(ConstArrayView<VariableWidthMatrix<
     }
 }
 
-inline void assertSkinWeightPoolValues(const VariableWidthMatrix<TiledMatrix2D<16u> >& weights,
-                                       const Matrix<Matrix<VBlock<16u> > >& expectedWeights) {
+inline void assertSkinWeightPoolValues(const VariableWidthMatrix<TiledMatrix2D<16u>>& weights,
+                                       const Matrix<Matrix<VBlock<16u>>>& expectedWeights) {
     ASSERT_EQ(weights.rowCount(), expectedWeights.size());
 
     for (std::uint16_t meshIndex = 0; meshIndex < weights.rowCount(); meshIndex++) {

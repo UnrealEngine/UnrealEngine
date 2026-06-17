@@ -3,7 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "Misc/SecureHash.h"
+#include "Hash/ShaderHash.h"
 #include "RHIDefinitions.h"
 
 class FShaderType;
@@ -43,10 +43,10 @@ class FMaterialShaderMapLayout : public FShaderMapLayout
 {
 public:
 	TArray<FMeshMaterialShaderMapLayout> MeshShaderMaps;
-	FSHAHash ShaderMapHash;
+	FShaderHash ShaderMapHash;
 #if WITH_EDITOR
 	/** Only available if AllowShaderCompiling(). Includes all of ShaderMapHash, plus hash of the shader source files. */
-	FSHAHash ShaderCompileHash;
+	FShaderHash ShaderCompileHash;
 #endif
 };
 

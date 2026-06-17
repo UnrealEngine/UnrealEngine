@@ -59,10 +59,7 @@ bool SaveDirtyPackages()
 	// bSaved can be true if the user selects to not save an asset by un-checking it and clicking "save"
 	if (bSaved)
 	{
-		TArray<UPackage*> DirtyPackages;
-		FEditorFileUtils::GetDirtyWorldPackages(DirtyPackages);
-		FEditorFileUtils::GetDirtyContentPackages(DirtyPackages);
-		bSaved = DirtyPackages.Num() == 0;
+		bSaved = !FEditorFileUtils::HasDirtyPackages();
 	}
 
 	return bSaved;
@@ -116,7 +113,7 @@ void UnlinkPackages(const TArray<FString>& InFiles)
 	}
 	if (LoadedPackages.Num() > 0)
 	{
-		UE_LOG(LogSourceControl, Log, TEXT("Reseted Loader for %d Packages"), LoadedPackages.Num());
+		UE_LOGF(LogSourceControl, Log, "Reseted Loader for %d Packages", LoadedPackages.Num());
 	}
 }
 
@@ -172,7 +169,7 @@ static TArray<UPackage*> ListPackagesToReload(const TArray<FString>& InFiles)
 			if (bNeedReloadCurrentMap)
 			{
 				LoadedPackages.Add(CurrentMapPackage);
-				UE_LOG(LogSourceControl, Log, TEXT("Reload: %s"), *CurrentMapPath);
+				UE_LOGF(LogSourceControl, Log, "Reload: %ls", *CurrentMapPath);
 			}
 		}
 	}
@@ -184,7 +181,7 @@ static TArray<UPackage*> ListPackagesToReload(const TArray<FString>& InFiles)
 // Note: Extracted from AssetViewUtils::SyncPathsFromSourceControl()
 void ReloadPackages(TArray<UPackage*>& InPackages)
 {
-	UE_LOG(LogSourceControl, Verbose, TEXT("Reloading %d Packages..."), InPackages.Num());
+	UE_LOGF(LogSourceControl, Verbose, "Reloading %d Packages...", InPackages.Num());
 
 	// Syncing may have deleted some packages, so we need to unload those rather than re-load them...
 	// Note: we will store the package using weak pointers here otherwise we might have garbage collection issues after the ReloadPackages call
@@ -227,7 +224,7 @@ void ReloadPackages(const TArray<FString>& InFiles)
 	}
 	else
 	{
-		UE_LOG(LogSourceControl, Verbose, TEXT("No package to reload"));
+		UE_LOGF(LogSourceControl, Verbose, "No package to reload");
 	}
 }
 

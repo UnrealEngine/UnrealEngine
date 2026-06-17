@@ -2,7 +2,9 @@
 
 using System;
 using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using System.Linq;
 using System.Runtime.CompilerServices;
@@ -16,52 +18,22 @@ namespace UnrealBuildBase
 	/// Represents a file on disk that is used as an input or output of a build action. FileItem instances are unique for a given path. Use FileItem.GetItemByFileReference 
 	/// to get the FileItem for a specific path.
 	/// </summary>
-	public class FileItem : IComparable<FileItem>, IEquatable<FileItem>
+	public class FileItem
 	{
 		/// <summary>
 		/// The directory containing this file
 		/// </summary>
-		Lazy<DirectoryItem> CachedDirectory;
+		Lazy<DirectoryItem> _cachedDirectory;
 
 		/// <summary>
 		/// Location of this file
 		/// </summary>
-		public readonly FileReference Location;
-
-		/// <summary>
-		/// The information about the file.
-		/// </summary>
-		Lazy<FileInfo> Info;
-
-		/// <summary>
-		/// A case-insensitive dictionary that's used to map each unique file name to a single FileItem object.
-		/// </summary>
-		static ConcurrentDictionary<FileReference, FileItem> UniqueSourceFileMap = new(-1, 100000);// [];
-
-		/// <summary>
-		/// Constructor
-		/// </summary>
-		/// <param name="Location">Location of the file</param>
-		/// <param name="Info">File info</param>
-		private FileItem(FileReference Location, FileInfo Info)
-		{
-			this.Location = Location;
-			CachedDirectory = new(() => DirectoryItem.GetItemByDirectoryReference(Location.Directory));
-
-			// For some reason we need to call an extra Refresh on Linux/Mac to not get wrong results from "Exists"
-			this.Info = OperatingSystem.IsWindows()
-				? new(Info)
-				: new(() =>
-				{
-					Info.Refresh();
-					return Info;
-				});
-		}
+		public required FileReference Location { get; init; }
 
 		/// <summary>
 		/// Name of this file
 		/// </summary>
-		public string Name => Info.Value.Name;
+		public required string Name { get; init; }
 
 		/// <summary>
 		/// Full name of this file
@@ -76,32 +48,32 @@ namespace UnrealBuildBase
 		/// <summary>
 		/// Gets the directory that this file is in
 		/// </summary>
-		public DirectoryItem Directory => CachedDirectory.Value;
+		public DirectoryItem Directory => _cachedDirectory.Value;
 
 		/// <summary>
 		/// Whether the file exists.
 		/// </summary>
-		public bool Exists => Info.Value.Exists;
+		public bool Exists => Update().Attributes != 0;
 
 		/// <summary>
 		/// Size of the file if it exists, otherwise -1
 		/// </summary>
-		public long Length => Info.Value.Length;
+		public long Length => UpdateCheckPlaceholder("Length").Length;
 
 		/// <summary>
 		/// The attributes for this file
 		/// </summary>
-		public FileAttributes Attributes => Info.Value.Attributes;
+		public FileAttributes Attributes => Update().Attributes;
 
 		/// <summary>
 		/// The last write time of the file.
 		/// </summary>
-		public DateTime LastWriteTimeUtc => Info.Value.LastWriteTimeUtc;
+		public DateTime LastWriteTimeUtc => UpdateCheckPlaceholder("LastWriteTimeUtc").LastWriteTimeUtc;
 
 		/// <summary>
 		/// The creation time of the file.
 		/// </summary>
-		public DateTime CreationTimeUtc => Info.Value.CreationTimeUtc;
+		public DateTime CreationTimeUtc => UpdateCheckPlaceholder("CreationTimeUtc").CreationTimeUtc;
 
 		/// <summary>
 		/// Determines if the file has the given extension
@@ -123,8 +95,16 @@ namespace UnrealBuildBase
 		public void UpdateCachedDirectory(DirectoryItem Directory)
 		{
 			Debug.Assert(Directory.Location == Location.Directory);
-			CachedDirectory = new(Directory);
+			if (!_cachedDirectory.IsValueCreated)
+			{
+				_cachedDirectory = new(Directory);
+			}
 		}
+
+		/// <summary>
+		/// Returns true if file is a placeholder file which can only be used to check if it exists. Length, create/write date are not valid
+		/// </summary>
+		public bool IsPlaceholder => Update().Length == long.MaxValue;
 
 		/// <summary>
 		/// Gets a FileItem corresponding to the given path
@@ -146,7 +126,7 @@ namespace UnrealBuildBase
 		/// <param name="Location">Location of the file</param>
 		/// <returns>The FileItem that represents the given a full file path.</returns>
 		public static FileItem GetItemByFileReference(FileReference Location)
-			=> UniqueSourceFileMap.GetOrAdd(Location, static loc => new FileItem(loc, loc.ToFileInfo()));
+			=> UniqueSourceFileMap.GetOrAdd(Location, static loc => new FileItem(loc, loc.GetFileName(), null, null));
 
 		/// <summary>
 		/// Deletes the file.
@@ -200,12 +180,7 @@ namespace UnrealBuildBase
 		/// </summary>
 		public void ResetCachedInfo()
 		{
-			Info = new(() =>
-			{
-				FileInfo Info = Location.ToFileInfo();
-				Info.Refresh();
-				return Info;
-			});
+			_info = null;
 		}
 
 		/// <summary>
@@ -233,67 +208,99 @@ namespace UnrealBuildBase
 		/// <returns>Absolute path to this file item</returns>
 		public override string ToString() => Location.ToString();
 
-		#region IComparable, IEquatbale
-		/// <inheritdoc/>
-		public int CompareTo(FileItem? other) => Location.CompareTo(other?.Location);
+		/// <summary>
+		/// Sort file items by full path
+		/// </summary>
+		public static readonly IComparer<FileItem?> SortByPath = new SortByPathComparer();
 
-		/// <inheritdoc/>
-		public bool Equals(FileItem? other) => Location.Equals(other?.Location);
+		/// <summary>
+		/// For debugging purposes, to know if info has been populated
+		/// </summary>
+		public bool HasInfo => _info != null;
 
-		/// <inheritdoc/>
-		public override bool Equals(object? obj)
+		[SetsRequiredMembers]
+		internal FileItem(FileReference Location, string name, Info? info, DirectoryItem? directory)
 		{
-			if (ReferenceEquals(this, obj))
+			this.Location = Location;
+			Name = name;
+			_info = info;
+
+			_cachedDirectory = directory != null
+				? new(directory)
+				: new(() => DirectoryItem.GetItemByDirectoryReference(Location.Directory));
+		}
+
+		private Info Update()
+		{
+			if (_info != null)
 			{
-				return true;
+				return _info;
 			}
 
-			if (obj is null)
+			Info newInfo = new();
+			if (DirectoryEnumerator.TryGetFileFromPath(FullName, out DirectoryEnumerator.Entry entry))
 			{
-				return false;
+				newInfo.Attributes = entry.Attributes;
+				newInfo.Length = entry.Size;
+				newInfo.LastWriteTimeUtc = entry.LastWriteTimeUtc;
+				newInfo.CreationTimeUtc = entry.CreationTimeUtc;
 			}
-
-			return Equals(obj as FileItem);
+			_info = newInfo;
+			return newInfo;
 		}
 
-		/// <inheritdoc/>
-		public override int GetHashCode() => Location.GetHashCode();
-
-		public static bool operator ==(FileItem? left, FileItem? right)
+		private Info UpdateCheckPlaceholder(string property)
 		{
-			if (left is null)
+			Info info = Update();
+			if (info.Length == long.MaxValue)
 			{
-				return right is null;
+				throw new Exception($"{property} can't be accessed, file {FullName} is placeholder");
 			}
-
-			return left.Equals(right);
+			return info;
 		}
 
-		public static bool operator !=(FileItem? left, FileItem? right)
+		internal void Update(DirectoryEnumerator.Entry entry, bool force)
 		{
-			return !(left == right);
+			if (_info == null || force)
+			{
+				_info = new() { Attributes = entry.Attributes, Length = entry.Size, LastWriteTimeUtc = entry.LastWriteTimeUtc, CreationTimeUtc = entry.CreationTimeUtc };
+			}
 		}
 
-		public static bool operator <(FileItem? left, FileItem? right)
+		/// <summary>
+		/// A case-insensitive dictionary that's used to map each unique file name to a single FileItem object.
+		/// </summary>
+		internal static ConcurrentDictionary<FileReference, FileItem> UniqueSourceFileMap = new(-1, 100000);// [];
+
+		internal class Info
 		{
-			return left is null ? right is not null : left.CompareTo(right) < 0;
+			internal FileAttributes Attributes;
+			internal long Length;
+			internal DateTime LastWriteTimeUtc;
+			internal DateTime CreationTimeUtc;
 		}
 
-		public static bool operator <=(FileItem? left, FileItem? right)
-		{
-			return left is null || left.CompareTo(right) <= 0;
-		}
+		Info? _info;
 
-		public static bool operator >(FileItem? left, FileItem? right)
+		class SortByPathComparer : IComparer<FileItem?>
 		{
-			return left is not null && left.CompareTo(right) > 0;
+			public int Compare(FileItem? a, FileItem? b)
+			{
+				if (a != null && b != null)
+				{
+					return a.Location.CompareTo(b.Location);
+				}
+				if (a == b)
+				{
+					return 0;
+				}
+				if (a is null)
+				{
+					return -1;
+				}
+				return 1;
+			}
 		}
-
-		public static bool operator >=(FileItem? left, FileItem? right)
-		{
-			return left is null ? right is null : left.CompareTo(right) >= 0;
-		}
-		#endregion
 	}
 
 	/// <summary>
@@ -332,8 +339,8 @@ namespace UnrealBuildBase
 		{
 			DirectoryItem Directory = Reader.ReadDirectoryItem()!;
 			string Name = Reader.ReadString()!;
-
-			FileItem FileItem = FileItem.GetItemByFileReference(FileReference.Combine(Directory.Location, Name));
+			FileReference fileRef = FileReference.Combine(Directory.Location, Name);
+			FileItem FileItem = FileItem.UniqueSourceFileMap.GetOrAdd(fileRef, loc => new FileItem(loc, Name, null, Directory));
 			FileItem.UpdateCachedDirectory(Directory);
 			return FileItem;
 		}

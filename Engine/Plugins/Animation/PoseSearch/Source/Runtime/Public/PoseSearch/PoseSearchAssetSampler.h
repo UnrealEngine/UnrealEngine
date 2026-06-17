@@ -35,7 +35,7 @@ struct FAnimationAssetSampler
 	// Gets the final root transformation at the end of the asset's playback time
 	POSESEARCH_API FTransform GetTotalRootTransform() const;
 
-	// Extracts pose for this asset for a given context
+	UE_DEPRECATED(5.8, "This ExtractPose signatures will be made private. Use other signatures")
 	POSESEARCH_API void ExtractPose(const FAnimExtractContext& ExtractionCtx, FAnimationPoseData& OutAnimPoseData) const;
 
 	// Extracts pose for this asset at a given Time
@@ -46,11 +46,12 @@ struct FAnimationAssetSampler
 	// sequence limits when Time is less than zero or greater than the sequence length.
 	POSESEARCH_API FTransform ExtractRootTransform(float Time) const;
 	
-	UE_DEPRECATED(5.6, "Use ExtractAnimNotifyStates instead")
-	POSESEARCH_API void ExtractPoseSearchNotifyStates(float Time, const TFunction<bool(UAnimNotifyState_PoseSearchBase*)>& ProcessPoseSearchBase) const;
-
-	// Extracts notify states present in the sequence at Time
+	// Populates FAnimNotifyContext from the animation asset at Time
+	POSESEARCH_API void ExtractAnimNotifyContext(float Time, FAnimNotifyContext& PreAllocatedNotifyContext) const;
+	// Extracts notify states present in the animation asset at Time
 	POSESEARCH_API void ExtractAnimNotifyStates(float Time, FAnimNotifyContext& PreAllocatedNotifyContext, const TFunction<bool(UAnimNotifyState*)>& ProcessAnimNotifyState) const;
+	// Extracts notify events present in the animation asset at Time
+	POSESEARCH_API void ExtractAnimNotifyEvents(float Time, FAnimNotifyContext& PreAllocatedNotifyContext, const TFunction<bool(const FAnimNotifyEvent*)>& ProcessAnimNotifyEvent) const;
 	
 	POSESEARCH_API TConstArrayView<FAnimNotifyEvent> GetAllAnimNotifyEvents() const;
 
@@ -59,6 +60,7 @@ struct FAnimationAssetSampler
 	POSESEARCH_API void Process();
 
 	POSESEARCH_API static float GetPlayLength(const UAnimationAsset* AnimAsset, const FVector& BlendParameters = FVector::ZeroVector);
+	POSESEARCH_API static float WrapOrClampTime(float Time, float PlayLength, bool bLoopable);
 
 	void SetRootTransformOrigin(const FTransform& InRootTransformOrigin) { RootTransformOrigin = InRootTransformOrigin; }
 	const FTransform& GetRootTransformOrigin() const { return RootTransformOrigin; }

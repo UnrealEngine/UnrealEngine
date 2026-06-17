@@ -122,16 +122,6 @@ public:
 	/** Method to release a target handle (Note: Unless flagged via AsyncTaskData or ImmediateTaskData this will not release implicitly) */
 	TARGETINGSYSTEM_API static void ReleaseTargetRequestHandle(FTargetingRequestHandle& Handle);
 
-	/** The handle released delegate that fires right before a handle is release so all data stores can clean up their state */
-	UE_DEPRECATED(5.4, "Use FTargetingRequestHandle::FOnTargetingRequestHandleReleased instead")
-	DECLARE_MULTICAST_DELEGATE_OneParam(FOnTargetingRequestHandleReleased, FTargetingRequestHandle)
-
-	UE_DEPRECATED(5.4, "Call FTargetingRequestHandle::GetReleaseHandleDelegate instead.")
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	TARGETINGSYSTEM_API static FTargetingRequestHandle::FOnTargetingRequestHandleReleased& ReleaseHandleDelegate();
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
-	/** Target Handle Generation Methods */
 
 	/** Targeting Request Methods */
 public:

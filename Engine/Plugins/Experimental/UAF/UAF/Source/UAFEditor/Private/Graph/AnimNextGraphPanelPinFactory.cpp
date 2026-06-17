@@ -29,7 +29,7 @@ TSharedPtr<SGraphPin> FAnimNextGraphPanelPinFactoryEditor::CreatePin(UEdGraphPin
 	if (InPin->PinType.PinCategory == UEdGraphSchema_K2::PC_Struct)
 	{
 		const UScriptStruct* Struct = Cast<UScriptStruct>(InPin->PinType.PinSubCategoryObject.Get());
-		if (Struct && (Struct->IsChildOf<FAnimNextSoftVariableReference>() || Struct->IsChildOf<FAnimNextVariableReference>()))
+		if (Struct && (Struct->IsChildOf<FAnimNextVariableReference>()))
 		{
 			return SNew(UE::UAF::Editor::SGraphPinVariableReference, InPin);
 		}

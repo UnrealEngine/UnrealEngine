@@ -33,5 +33,5 @@ public:
 public:
 
 	/** Virtual destructor. */
-	virtual ~IMediaTicker() { }
+	virtual ~IMediaTicker() = default;
 };

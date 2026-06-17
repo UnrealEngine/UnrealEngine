@@ -346,7 +346,7 @@ namespace Metasound::Engine
 				{
 #if WITH_EDITOR
 					FMetasoundFrontendNodeStyle Style = BufferOutput->GetNodeStyle();
-					Style.Display.Locations.Add(FGuid(), MonoFormatLocation);
+					Style.Display.Locations.Add(FGuid::NewGuid(), MonoFormatLocation);
 					BufferOutput->SetNodeStyle(Style);
 #endif // WITH_EDITOR
 
@@ -517,7 +517,7 @@ namespace Metasound::Engine
 				{
 #if WITH_EDITOR
 					FMetasoundFrontendNodeStyle Style = LeftBufferOutput->GetNodeStyle();
-					Style.Display.Locations.Add(FGuid(), StereoFormatLocation);
+					Style.Display.Locations.Add(FGuid::NewGuid(), StereoFormatLocation);
 					LeftBufferOutput->SetNodeStyle(Style);
 #endif // WITH_EDITOR
 
@@ -538,7 +538,7 @@ namespace Metasound::Engine
 					{
 #if WITH_EDITOR
 						FMetasoundFrontendNodeStyle Style = RightBufferOutput->GetNodeStyle();
-						Style.Display.Locations.Add(FGuid(), StereoFormatLocation + FVector2D{0, 100.f}); // TODO: How should this new output be placed?
+						Style.Display.Locations.Add(FGuid::NewGuid(), StereoFormatLocation + FVector2D{ 0, 100.f });
 						RightBufferOutput->SetNodeStyle(Style);
 #endif // WITH_EDITOR
 

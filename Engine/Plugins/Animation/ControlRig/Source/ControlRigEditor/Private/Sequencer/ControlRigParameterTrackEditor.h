@@ -15,12 +15,14 @@
 #include "Sections/MovieScene3DTransformSection.h"
 #include "AcquiredResources.h"
 #include "ContentBrowserDelegates.h"
+#include "ControlRigAssetReference.h"
 #include "MovieSceneToolHelpers.h"
 #include "MovieSceneToolsModule.h"
 #include "Engine/EngineTypes.h"
 #include "EditorUndoClient.h"
 #include "Filters/CurveEditorSmartReduceFilter.h"
 #include "ScopedTransaction.h"
+#include "IMovieSceneAnimMixerItemMenuProvider.h"
 
 class UTickableTransformConstraint;
 struct FAssetData;
@@ -30,6 +32,7 @@ class UMovieSceneControlRigParameterSection;
 class UFKControlRig;
 class FEditorModeTools;
 class FControlRigEditMode;
+struct FRigControlElement;
 struct FRigControlModifiedContext;
 struct FMovieSceneControlRigSpaceChannel;
 struct FMovieSceneChannel;
@@ -45,6 +48,9 @@ namespace UE::MovieScene
 {
 	struct FControlRigParameterValues;
 }
+
+#define UE_API CONTROLRIGEDITOR_API
+extern UE_API TAutoConsoleVariable<bool> CVarSelectChildChannels;
 
 //////////////////////////////////////////////////////////////
 /// SCollapseControlsWidget
@@ -63,7 +69,7 @@ public:
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs);
-	virtual ~SCollapseControlsWidget() override {}
+	virtual ~SCollapseControlsWidget() override = default;
 
 	FReply OpenDialog(bool bModal = true);
 	void CloseDialog();
@@ -82,11 +88,29 @@ private:
 	FCollapseControlsCB CollapseCB;
 };
 
+/** Per-control data for batched key operations. Caller fills both fields. */
+struct FControlRigKeyAddParams
+{
+	FName               RigControlName;
+	FRigControlElement* ControlElement = nullptr;
+};
+
+/** All data needed to key a single section: the controls to key and one shared key array
+ *  whose indices are set by GetControlRigKeys and consumed by AddKeysToSection. */
+struct FControlRigSectionKeyData
+{
+	TArray<FControlRigKeyAddParams> Params;
+	TSharedPtr<FGeneratedTrackKeys> GeneratedKeys; // one instance for all Params in this section
+};
+
+/** Maps each section to its key data (params + one shared GeneratedKeys). */
+using FControlRigSectionParamMap = TMap<UMovieSceneControlRigParameterSection*, FControlRigSectionKeyData>;
+
 /**
  * Tools for animation tracks
  */
 class FControlRigParameterTrackEditor : public FKeyframeTrackEditor<UMovieSceneControlRigParameterTrack>, public IMovieSceneToolsAnimationBakeHelper,
-	public FEditorUndoClient
+	public FEditorUndoClient, public IMovieSceneAnimMixerItemMenuProvider
 {
 public:
 	/**
@@ -107,20 +131,31 @@ public:
 	 */
 	static TSharedRef<ISequencerTrackEditor> CreateTrackEditor(TSharedRef<ISequencer> OwningSequencer);
 
+
+	/**
+	*
+	* Cached version of the current track editor, that lets other animaiton tools call specific functions. in particularly setting keys on
+	* current values
+	* 
+	**/
+	static FControlRigParameterTrackEditor* CurrentEditor;
 public:
 
 	// ISequencerTrackEditor interface
 	virtual FText GetDisplayName() const override;
 	virtual void OnInitialize() override;
 	virtual void OnRelease() override;
+	virtual TSharedPtr<SWidget> BuildOutlinerEditWidget(const FGuid& ObjectBinding, UMovieSceneTrack* Track, const FBuildEditWidgetParams& Params) override;
 	virtual void BuildObjectBindingContextMenu(FMenuBuilder& MenuBuilder, const TArray<FGuid>& ObjectBindings, const UClass* ObjectClass) override;
 	virtual void BuildObjectBindingTrackMenu(FMenuBuilder& MenuBuilder, const TArray<FGuid>& ObjectBindings, const UClass* ObjectClass) override;
 	virtual TSharedRef<ISequencerSection> MakeSectionInterface(UMovieSceneSection& SectionObject, UMovieSceneTrack& Track, FGuid ObjectBinding) override;
+	virtual const FSlateBrush* GetIconBrush() const override;
 	virtual bool SupportsType(TSubclassOf<UMovieSceneTrack> Type) const override;
 	virtual bool SupportsSequence(UMovieSceneSequence* InSequence) const override;
 	virtual bool HasTransformKeyBindings() const override { return true; }
 	virtual bool CanAddTransformKeysForSelectedObjects() const override;
 	virtual void OnAddTransformKeysForSelectedObjects(EMovieSceneTransformChannel Channel);
+	virtual void OnDeleteTransformKeysForSelectedObjects(EMovieSceneTransformChannel Channel) override;
 	virtual bool HasTransformKeyOverridePriority() const override;
 	virtual void ObjectImplicitlyAdded(UObject* InObject)  override;
 	virtual void ObjectImplicitlyRemoved(UObject* InObject)  override;
@@ -136,12 +171,24 @@ public:
 	virtual void PostUndo(bool bSuccess) override;
 	virtual void PostRedo(bool bSuccess) override { PostUndo(bSuccess); }
 
+	//IMovieSceneAnimMixerItemMenuProvider Interface
+	virtual const UClass* GetHandledMixerItemClass() const override;
+	virtual void PopulateAddMixerItemMenu(FMenuBuilder& MenuBuilder, TArray<FGuid> ObjectBindings, UMovieSceneTrack* Track, TSharedPtr<ISequencer> Sequencer, int32 RowIndex) override;
+	virtual int32 GetMixerItemMenuPriority() const override { return 50; }
+	virtual void PopulateObjectBindingAnimationMenu(FMenuBuilder& MenuBuilder, const TArray<FGuid>& ObjectBindings, const UClass* ObjectClass, bool bIsInsideSubmenu) override;
+
+	//function to set keys on controls
+	void SetKeysOnControls(const TMap<UControlRig*, TArray<FRigElementKey>>& Controls, EMovieSceneTransformChannel Channel);
+	
+	/** Whether the selection is currently being changed by the track editor. */
+	bool IsDoingSelection() const { return bIsDoingSelection; }
+	
 private:
 
 	void ProcessKeyOperation(UObject* ObjectToKey, UMovieSceneControlRigParameterTrack* Track, TArrayView<const UE::Sequencer::FKeySectionOperation> SectionsToKey, ISequencer& InSequencer, FFrameNumber KeyTime, TArray<UE::Sequencer::FAddKeyResult>* OutResults);
 	UE::MovieScene::FControlRigParameterValues GetRecomposedControlValues(UMovieSceneControlRigParameterTrack* Track, UMovieSceneControlRigParameterSection* Section, FFrameNumber KeyTime);
 
-	void HandleAddTrackSubMenu(FMenuBuilder& MenuBuilder, TArray<FGuid> ObjectBindings, UMovieSceneTrack* Track);
+	void HandleAddTrackSubMenu(FMenuBuilder& MenuBuilder, TArray<FGuid> ObjectBindings, UMovieSceneTrack* Track, TFunction<UMovieSceneControlRigParameterTrack*(FGuid)> InTrackCreationCallback = nullptr);
 
 	void ToggleIsAdditiveControlRig();
 	bool IsToggleIsAdditiveControlRig();
@@ -154,14 +201,14 @@ private:
 	void SelectSequencerNodeInSection(UMovieSceneControlRigParameterSection* ParamSection, const FName& ControlName, bool bSelected);
 
 	/** Control Rig Picked */
-	void AddControlRig(UClass* InClass, UObject* BoundActor, FGuid ObjectBinding);
-	void AddControlRig(const UClass* InClass, UObject* BoundActor, FGuid ObjectBinding, UControlRig* InExistingControlRig);
-	void AddControlRig(const FAssetData& InAsset, UObject* BoundActor, FGuid ObjectBinding);
-	void AddControlRig(const TArray<FAssetData>& InAssets, UObject* BoundActor, FGuid ObjectBinding);
-	void AddFKControlRig(UObject* BoundActor, FGuid ObjectBinding);
+	void AddControlRig(FControlRigAssetStrongReference InSource, UObject* BoundActor, FGuid ObjectBinding);
+	void AddControlRig(const FControlRigAssetStrongReference InSource, UObject* BoundActor, FGuid ObjectBinding, UControlRig* InExistingControlRig, TFunction<UMovieSceneControlRigParameterTrack*(FGuid)> InTrackCreationCallback = nullptr);
+	void AddControlRig(const FAssetData& InAsset, UObject* BoundActor, FGuid ObjectBinding, TFunction<UMovieSceneControlRigParameterTrack*(FGuid)> InTrackCreationCallback = nullptr);
+	void AddControlRig(const TArray<FAssetData>& InAssets, UObject* BoundActor, FGuid ObjectBinding, TFunction<UMovieSceneControlRigParameterTrack*(FGuid)> InTrackCreationCallback = nullptr);
+	void AddFKControlRig(UObject* BoundActor, FGuid ObjectBinding, TFunction<UMovieSceneControlRigParameterTrack*(FGuid)> InTrackCreationCallback = nullptr);
 	void AddControlRigFromComponent(FGuid InGuid);
 
-	bool IsControlRigAllowed(const FAssetData& AssetData, TArray<UClass*> ExistingRigs, USkeleton* Skeleton);
+	bool IsControlRigAllowed(const FAssetData& AssetData, TArray<FControlRigAssetStrongReference> ExistingRigs, USkeleton* Skeleton);
 	
 	/** Delegate for Selection Changed Event */
 	void OnSelectionChanged(TArray<UMovieSceneTrack*> InTracks);
@@ -174,13 +221,15 @@ private:
 	void OnSequencerDataChanged(EMovieSceneDataChangeType DataChangeType);
 
 	/** Delegate for when track immediately changes, so we need to do an interaction edit for things like fk/ik*/
-	void OnChannelChanged(const FMovieSceneChannelMetaData* MetaData, UMovieSceneSection* InSection);
+	void OnChannelChanged(const TArray<FFrameNumber>& Frames, const FMovieSceneChannelMetaData* MetaData, UMovieSceneSection* InSection);
 
 	/** Delegate for when bindings changed, anim layers need to get updated*/
 	void OnMovieSceneBindingsChanged();
 
 	/** Delegate for difference focused movie scene sequence*/
 	void OnActivateSequenceChanged(FMovieSceneSequenceIDRef ID);
+	FTimerHandle DeactivateModeHandle;
+	FTimerHandle ActivateModeHandle;
 
 	/** Actor Added Delegate*/
 	void HandleActorAdded(AActor* Actor, FGuid TargetObjectGuid);
@@ -253,7 +302,7 @@ private:
 	void BakeToControlRigSubMenu(FMenuBuilder& MenuBuilder, FGuid ObjectBinding, UObject* BoundObject, USkeletalMeshComponent* SkelMeshComp,USkeleton* Skeleton);
 	
 	/** Bake To Control Rig Sub Menu*/
-	void BakeToControlRig(UClass* InClass, FGuid ObjectBinding,UObject* BoundObject, USkeletalMeshComponent* SkelMeshComp, USkeleton* Skeleton);
+	void BakeToControlRig(const FControlRigAssetStrongReference& InAssetReference, FGuid ObjectBinding,UObject* BoundObject, USkeletalMeshComponent* SkelMeshComp, USkeleton* Skeleton);
 
 	/** Bake Inersion of Additive Control Rig to Rest Pose*/
 	void BakeInvertedPose(UControlRig* InControlRig, UMovieSceneControlRigParameterTrack* Track);
@@ -264,7 +313,6 @@ private:
 	/** Convert an absolute control rit to a layered control rig */
 	void ConvertIsLayered(UMovieSceneControlRigParameterTrack* Track);
 
-	
 	/** Change rig settings and recreates the rig using the new settings */
 	void RecreateControlRigWithNewSettings(UMovieSceneControlRigParameterTrack* Track);
 	
@@ -309,7 +357,7 @@ public:
 	void SetUpEditModeIfNeeded(UControlRig* ControlRig);
 
 	/** Helper functions to iterate over UMovieSceneControlRigParameterTracks in the currently focussed MovieScene*/
-	void IterateTracks(TFunctionRef<bool(UMovieSceneControlRigParameterTrack*)> Callback) const;
+	void IterateTracks(TFunctionRef<bool(UMovieSceneControlRigParameterTrack*, FGuid)> Callback) const;
 private:
 	/** Command Bindings added by the Transform Track Editor to Sequencer and curve editor. */
 	TSharedPtr<FUICommandList> CommandBindings;
@@ -329,6 +377,19 @@ public:
 	FKeyPropertyResult AddKeysToControlRigHandle(UObject* InObject, UControlRig* InControlRig,
 		FGuid ObjectHandle, FFrameNumber KeyTime, FFrameNumber EvaluateTime, FGeneratedTrackKeys& GeneratedKeys,
 		ESequencerKeyMode KeyMode, TSubclassOf<UMovieSceneTrack> TrackClass, FName ControlRigName, FName RigControlName);
+
+	/** Batched overload: groups controls by section, resolves handle/track once, keys all in one transaction. */
+	void AddControlKeys(UObject* InObject, UControlRig* InControlRig, FName ControlRigName,
+		TArray<FControlRigKeyAddParams>& InOutParams,
+		EControlRigContextChannelToKey ChannelsToKey, ESequencerKeyMode KeyMode,
+		float InLocalTime, const bool bInConstraintSpace = false);
+
+	/** Batched overload: populates GeneratedKeys for every param in a single pass over the control hierarchy. */
+	void GetControlRigKeys(UControlRig* InControlRig,
+		FControlRigSectionParamMap& InOutSectionParamMap,
+		EControlRigContextChannelToKey ChannelsToKey, ESequencerKeyMode KeyMode,
+		const bool bInConstraintSpace = false);
+
 	/**
 	 * Modify the passed in Generated Keys by the current tracks values and weight at the passed in time.
 
@@ -356,7 +417,25 @@ public:
 	static void AddConstraintToSequencer(const TSharedPtr<ISequencer>& InSequencer, UTickableTransformConstraint* InConstraint,
 		const UConstraintCreationOptions* InSequencerOptions = nullptr);
 
+	/** Whether or not the Control Element should also be selected if the parent is selected, e.g. channel, hosted channel etc*/
+	static bool ShouldBeSelected(URigHierarchy* Hierarchy, FRigControlElement* ParentElement, FRigControlElement* ChildElement); 
+
+	/** Bake the timewarp, per frame on the specified section*/
+	static bool BakeTimeWarp(TSharedPtr<ISequencer>& InSequencer, UMovieSceneControlRigParameterSection* InSection);
+
 private:
+	/** Iterates sections once each: extends bounds, one interrogation, one AddKeysToSection per section. */
+	FKeyPropertyResult AddKeysToControlRigBatch(UObject* InObject, UControlRig* InControlRig,
+		FGuid ObjectHandle, UMovieSceneControlRigParameterTrack* Track,
+		FFrameNumber KeyTime, FFrameNumber EvaluateTime,
+		FControlRigSectionParamMap& InOutSectionParamMap,
+		ESequencerKeyMode KeyMode, FName ControlRigName);
+
+	/** Batched weight-blend: one track interrogation per section; writes into SectionKeyData.GeneratedKeys. */
+	bool ModifyOurGeneratedKeysByCurrentAndWeight(UObject* Object, UControlRig* InControlRig,
+		UMovieSceneTrack* Track, UMovieSceneSection* SectionToKey, FFrameNumber EvaluateTime,
+		FControlRigSectionKeyData& InOutSectionKeyData, float Weight) const;
+
 	FDelegateHandle SelectionChangedHandle;
 	FDelegateHandle SequencerChangedHandle;
 	FDelegateHandle OnActivateSequenceChangedHandle;
@@ -372,10 +451,10 @@ private:
 	TSet<FName> DisplayedControls;
 	TSet<FName> UnDisplayedControls;
 	bool bCurveDisplayTickIsPending;
-	void BindControlRig(UControlRig* ControlRig);
+	void BindControlRig(UControlRig* ControlRig, FGuid);
 	void UnbindControlRig(UControlRig* ControlRig);
 	void UnbindAllControlRigs();
-	TArray<TWeakObjectPtr<UControlRig>> BoundControlRigs;
+	TMap<TWeakObjectPtr<UControlRig>, FGuid> BoundControlRigs;
 
 private:
 
@@ -421,11 +500,12 @@ private:
 	TSet<FDelegateHandle> ConstraintHandlesToClear;
 
 	friend class FControlRigBlueprintActions;
+	friend class FControlRigAssetActions;
 
 	/** Whether or not animation/control rig edit mode was open when we closed*/
 	static bool bControlRigEditModeWasOpen;
 	/** Previous selection if open*/
-	static TArray <TPair<UClass*, TArray<FName>>> PreviousSelectedControlRigs;
+	static TArray <TPair<FControlRigAssetStrongReference, TArray<FName>>> PreviousSelectedControlRigs;
 };
 
 
@@ -479,3 +559,6 @@ protected:
 	TWeakPtr<ISequencer> WeakSequencer;
 
 };
+
+
+#undef UE_API

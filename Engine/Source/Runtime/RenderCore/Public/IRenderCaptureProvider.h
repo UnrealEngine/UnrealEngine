@@ -17,7 +17,7 @@ public:
 	 */
 	static FName GetModularFeatureName()
 	{
-		static FName FeatureName = FName(TEXT("RenderCaptureProvider"));
+		static FName FeatureName = FName("RenderCaptureProvider");
 		return FeatureName;
 	}
 

@@ -15,7 +15,7 @@ namespace Chaos
 		template <typename... ArgTs>
 		TThreadCheckedData(ArgTs... Args) : Data(Args...) { }
 
-		~TThreadCheckedData() { }
+		~TThreadCheckedData() = default;
 
 		const T& Get() const
 		{

@@ -9,8 +9,10 @@
 #include "Engine/TextureStreamingTypes.h"
 #include "Serialization/BulkData.h"
 #include "Templates/RefCounting.h"
+#include "Streaming/SimpleStreamableAssetManagerHandle.h"
 #include "Streaming/StreamableRenderResourceState.h"
 #include "PerQualityLevelProperties.h"
+
 #include "StreamableRenderAsset.generated.h"
 
 #define STREAMABLERENDERASSET_NODEFAULT(FuncName) LowLevelFatalError(TEXT("UStreamableRenderAsset::%s has no default implementation"), TEXT(#FuncName))
@@ -29,7 +31,7 @@ enum class EStreamableRenderAssetType : uint8
 	StaticMesh,
 	SkeletalMesh,
 	LandscapeMeshMobile UE_DEPRECATED(5.1, "LandscapeMeshMobile is now deprecated and will be removed."),
-	NaniteCoarseMesh,
+	NaniteCoarseMesh UE_DEPRECATED(5.8, "NaniteCoarseMesh is now deprecated and will be removed."),
 };
 
 UCLASS(Abstract, MinimalAPI)
@@ -70,7 +72,13 @@ public:
 	ENGINE_API void CancelPendingStreamingRequest();
 
 	/** Whether a stream in / out request is pending. Only one request can exists at anytime for a streamable asset. This also includes the resource initialization! */
-	ENGINE_API bool HasPendingInitOrStreaming(bool bWaitForLODTransition = false) const;
+	ENGINE_API bool HasPendingInitOrStreaming() const;
+
+	UE_DEPRECATED(5.8, "HasPendingInitOrStreaming with the optional bool argument is deprecated. bWaitForLODTransition is unused. Remove it from the arguments list.")
+	bool HasPendingInitOrStreaming(bool /*bWaitForLODTransition*/) const
+	{
+		return HasPendingInitOrStreaming();
+	}
 
 	/** Whether there is a pending update and it is locked within an update step. Used to prevent dealocks in SuspendRenderAssetStreaming(). */
 	bool IsPendingStreamingRequestLocked() const;
@@ -133,7 +141,7 @@ public:
 	* @param bOnStreamIn Whether to get notified when the specified level is resident or evicted
 	* @param Callback The callback to call
 	*/
-	ENGINE_API void RegisterMipLevelChangeCallback(UPrimitiveComponent* Component, int32 LODIdx, float TimeoutSecs, bool bOnStreamIn, FLODStreamingCallback&& Callback);
+	ENGINE_API void RegisterMipLevelChangeCallback(IPrimitiveComponent* Component, int32 LODIdx, float TimeoutSecs, bool bOnStreamIn, FLODStreamingCallback&& Callback);
 
 	/**
 	* Register a set of callbacks to get notified when new mips/LODs start streaming in and when streaming is complete.
@@ -144,12 +152,13 @@ public:
 	* @param TimeoutDoneSecs Timeout in seconds for streaming to be done
 	* @param CallbackStreamingDone The callback to call when the desired mip/LOD level has been streamed in or when the timeout period has elapsed. This callback will not be called if the start timeout has expired.
 	*/
-	ENGINE_API void RegisterMipLevelChangeCallback(UPrimitiveComponent* Component, float TimeoutStartSecs, FLODStreamingCallback&& CallbackStreamingStart, float TimeoutDoneSecs, FLODStreamingCallback&& CallbackStreamingDone);
+	ENGINE_API void RegisterMipLevelChangeCallback(IPrimitiveComponent* Component, float TimeoutStartSecs, FLODStreamingCallback&& CallbackStreamingStart, float TimeoutDoneSecs, FLODStreamingCallback&& CallbackStreamingDone);
 
 	/**
 	* Remove mip level change callbacks registered by a component.
 	* @param Component The context component
 	*/
+	ENGINE_API void RemoveMipLevelChangeCallback(IPrimitiveComponent* Component);
 	ENGINE_API void RemoveMipLevelChangeCallback(UPrimitiveComponent* Component);
 
 	/**
@@ -190,6 +199,11 @@ public:
 	/** Whether the current asset render resource is streamable from a gamethread timeline.*/
 	inline bool RenderResourceSupportsStreaming() const { return CachedSRRState.bSupportsStreaming && CachedSRRState.MaxNumLODs > CachedSRRState.NumNonStreamingLODs; }
 
+#if !UE_BUILD_SHIPPING
+	/** Return the streaming manager's last computed WantedMips for this asset (debug visualization only). */
+	uint8 GetCachedNumWantedLODs() const { return CachedNumWantedLODs; }
+#endif
+
 	/** Whether the current asset render resource is streamable from a gamethread timeline.*/
 	inline bool IsStreamable() const { return StreamingIndex != INDEX_NONE; }
 
@@ -203,13 +217,57 @@ public:
 
 	inline int32 GetStreamingIndex() const { return StreamingIndex; }
 
+	enum class ETickStreamingFlags
+	{
+		None = 0,
+		SendCompletionEvents = 1 << 0
+	};
+	FRIEND_ENUM_CLASS_FLAGS(ETickStreamingFlags);
+
 	/** Wait for any pending operation (like InitResource and Streaming) to complete. */
-	ENGINE_API void WaitForPendingInitOrStreaming(bool bWaitForLODTransition = false, bool bSendCompletionEvents = false);
+	ENGINE_API void WaitForPendingInitOrStreaming(ETickStreamingFlags Flags = ETickStreamingFlags::None);
 
 	/** Wait for any pending operation and make sure that the asset streamer has performed requested ops on this asset. */
-	ENGINE_API void WaitForStreaming(bool bWaitForLODTransition = false, bool bSendCompletionEvents = false);
+	ENGINE_API void WaitForStreaming(ETickStreamingFlags Flags = ETickStreamingFlags::None);
 
-	void TickStreaming(bool bSendCompletionEvents = false, TArray<UStreamableRenderAsset*>* DeferredTickCBAssets = nullptr);
+	void TickStreaming(ETickStreamingFlags Flags = ETickStreamingFlags::None, TArray<UStreamableRenderAsset*>* DeferredTickCBAssets = nullptr);
+
+	UE_DEPRECATED(5.8, "WaitForPendingInitOrStreaming with a single optional bool argument is deprecated. bWaitForLODTransition is unused. Call WaitForPendingInitOrStreaming with the optional ETickStreamingFlags argument.")
+	void WaitForPendingInitOrStreaming(bool /*bWaitForLODTransition*/)
+	{
+		WaitForPendingInitOrStreaming(ETickStreamingFlags::None);
+	}
+
+	UE_DEPRECATED(5.8, "WaitForPendingInitOrStreaming with two optional bool arguments is deprecated. bWaitForLODTransition is unused. Call WaitForPendingInitOrStreaming with the optional ETickStreamingFlags argument.")
+	void WaitForPendingInitOrStreaming(bool /*bWaitForLODTransition*/, bool bSendCompletionEvents)
+	{
+		WaitForPendingInitOrStreaming(bSendCompletionEvents
+			? ETickStreamingFlags::SendCompletionEvents
+			: ETickStreamingFlags::None);
+	}
+
+	UE_DEPRECATED(5.8, "WaitForStreaming with a single optional bool argument is deprecated. bWaitForLODTransition is unused. Call WaitForStreaming with the optional ETickStreamingFlags argument.")
+	void WaitForStreaming(bool /*bWaitForLODTransition*/)
+	{
+		WaitForStreaming(ETickStreamingFlags::None);
+	}
+
+	UE_DEPRECATED(5.8, "WaitForStreaming with two optional bool arguments is deprecated. bWaitForLODTransition is unused. Call WaitForStreaming with the optional ETickStreamingFlags argument.")
+	void WaitForStreaming(bool /*bWaitForLODTransition*/, bool bSendCompletionEvents)
+	{
+		WaitForStreaming(bSendCompletionEvents
+			? ETickStreamingFlags::SendCompletionEvents
+			: ETickStreamingFlags::None);
+	}
+
+	UE_DEPRECATED(5.8, "WaitForStreaming with the optional bSendCompletionEvents bool argument is deprecated. Use the overload of TickStreaming which takes an ETickStreamingFlags argument.")
+	void TickStreaming(bool bSendCompletionEvents, TArray<UStreamableRenderAsset*>* DeferredTickCBAssets = nullptr)
+	{
+		TickStreaming(bSendCompletionEvents
+			? ETickStreamingFlags::SendCompletionEvents
+			: ETickStreamingFlags::None,
+			DeferredTickCBAssets);
+	}
 
 	virtual EStreamableRenderAssetType GetRenderAssetType() const { return EStreamableRenderAssetType::None; }
 
@@ -233,11 +291,12 @@ protected:
 	// Also returns false if the render resource is non existent, to prevent stalling on an event that will never complete.
 	virtual bool HasPendingRenderResourceInitialization() const { return false; }
 
+	UE_DEPRECATED(5.8, "HasPendingLODTransition is deprecated and no longer called. Remove any remaining uses of this function.")
 	virtual bool HasPendingLODTransition() const { return false; }
 
 	struct FLODStreamingCallbackPayload
 	{
-		UPrimitiveComponent* Component;
+		IPrimitiveComponent* Component;
 		double DeadlineStart;
 		double DeadlineDone;
 		int32 ExpectedResidentMips;
@@ -246,7 +305,7 @@ protected:
 		FLODStreamingCallback CallbackStart;
 		FLODStreamingCallback CallbackDone;
 
-		FLODStreamingCallbackPayload(UPrimitiveComponent* InComponent, double InDeadlineDone, int32 ExpectedResidentMips, bool bInOnStreamIn, FLODStreamingCallback&& InCallbackStreamingDone)
+		FLODStreamingCallbackPayload(IPrimitiveComponent* InComponent, double InDeadlineDone, int32 ExpectedResidentMips, bool bInOnStreamIn, FLODStreamingCallback&& InCallbackStreamingDone)
 			: Component(InComponent)
 			, DeadlineStart(InDeadlineDone)
 			, DeadlineDone(InDeadlineDone)
@@ -257,7 +316,7 @@ protected:
 			, CallbackDone(MoveTemp(InCallbackStreamingDone))
 		{}
 
-		FLODStreamingCallbackPayload(UPrimitiveComponent* InComponent, double InDeadlineStart, FLODStreamingCallback&& InCallbackStreamingStart, double InDeadlineDone, FLODStreamingCallback&& InCallbackStreamingDone)
+		FLODStreamingCallbackPayload(IPrimitiveComponent* InComponent, double InDeadlineStart, FLODStreamingCallback&& InCallbackStreamingStart, double InDeadlineDone, FLODStreamingCallback&& InCallbackStreamingDone)
 			: Component(InComponent)
 			, DeadlineStart(InDeadlineStart)
 			, DeadlineDone(InDeadlineDone)
@@ -293,8 +352,20 @@ protected:
 	
 	friend class FAsyncRenderAssetStreamingData;
 	friend class FSimpleStreamableAssetManager;
-	TSharedPtr<int32, ESPMode::ThreadSafe> SimpleStreamableAssetManagerIndex = MakeShared<int32, ESPMode::ThreadSafe>(INDEX_NONE);
+
+private:
+	/** SimpleStreamableAssetManager (SSAM) handle for this asset. Mutated during the asset's
+	 *  lifetime (UnregisterAsset) while workers may be concurrently reading it from
+	 *  FRegister::FRegister(const FPrimitiveSceneProxy*, ...). Private so every external reader must go 
+	 *  through GetSSAMAssetHandle(), which enforces the acquire load via the wrapper's implicit conversion. */
+	FSSAMAtomicAssetHandle SSAMAssetHandle;
+
 public:
+	/** Thread-safe SSAM handle accessor. Callable from any thread including render and worker threads. */
+	FSSAMAssetHandle GetSSAMAssetHandle() const
+	{
+		return SSAMAssetHandle;
+	}
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = LevelOfDetail, AssetRegistrySearchable, AdvancedDisplay)
 	uint8 NeverStream : 1;
 
@@ -326,7 +397,17 @@ protected:
 	/** Gamethread coherent state of the resource. Updated whenever graphic resources would from enqueued render commands. */
 	FStreamableRenderResourceState CachedSRRState;
 
+#if !UE_BUILD_SHIPPING
+	/** Cached copy of the streaming manager's computed WantedMips, mirrored for debug visualization. */
+	uint8 CachedNumWantedLODs = 0;
+#endif
+
 	friend struct FRenderAssetStreamingManager;
 	friend struct FStreamingRenderAsset;
+
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	friend class Nanite::FCoarseMeshStreamingManager;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 };
+
+ENUM_CLASS_FLAGS(UStreamableRenderAsset::ETickStreamingFlags);

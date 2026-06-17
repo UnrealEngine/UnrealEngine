@@ -5,7 +5,6 @@
 #include "Containers/StaticArray.h"
 #include "Containers/StringView.h"
 #include "Containers/UnrealString.h"
-#include "Experimental/ZenGlobals.h"
 #include "Memory/MemoryFwd.h"
 
 // if there is a platform-specific include then it must be used in the header file in case it defines CURL_STRICTER
@@ -28,9 +27,8 @@ class FCompositeBuffer;
 class FCbObjectView;
 class FCbPackage;
 
-#if UE_WITH_ZEN
-
-namespace UE::Zen {
+namespace UE::Zen
+{
 
 class FZenServiceEndpoint;
 
@@ -88,7 +86,7 @@ inline FStringView GetMimeType(EContentType Type)
 class FZenHttpRequest
 {
 public:
-	ZEN_API FZenHttpRequest(const FZenServiceEndpoint& InDomain, bool bInLogErrors, uint32 ConnectTimeoutMS = 0);
+	ZEN_API FZenHttpRequest(const FZenServiceEndpoint& InDomain, bool bInLogErrors, uint32 InConnectTimeoutMS = 0, uint32 InTimeoutMS = 0);
 	ZEN_API ~FZenHttpRequest();
 
 	/**
@@ -107,7 +105,14 @@ public:
 		return int(ResponseCode);
 	}
 
+	inline const int GetErrorCode() const
+	{
+		return int(CurlResult);
+	}
+
 	ZEN_API FAnsiStringView GetError() const;
+
+	ZEN_API FString GetDetailedResultString(FStringView Uri) const;
 
 	inline const bool GetResponseFormatValid() const
 	{
@@ -213,6 +218,8 @@ private:
 	size_t					BytesReceived = 0;
 	bool					bLogErrors = false;
 	bool					bResponseFormatValid = false;
+	uint32				ConnectTimeoutMS = 0;
+	uint32				TimeoutMS = 0;
 
 	const FCompositeBuffer*	ReadDataView = nullptr;
 	TArray64<uint8>*		WriteDataBufferPtr = nullptr;
@@ -332,5 +339,3 @@ private:
 };
 
 } // namespace UE::Zen
-
-#endif // UE_WITH_ZEN

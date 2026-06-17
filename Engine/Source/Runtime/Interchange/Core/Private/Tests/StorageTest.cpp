@@ -61,7 +61,7 @@ bool FAttributeStorageTest::RunTest(const FString& Parameters)
 {
 	using namespace UE::Interchange;
 
-	FString KeyPrefix = TEXT("TestKey");
+	FString KeyPrefix = "TestKey";
 	int32 KeySuffixCounter = 1;
 	auto CreateUniqueKey = [&KeyPrefix, &KeySuffixCounter]()->UE::Interchange::FAttributeKey
 	{
@@ -99,7 +99,7 @@ bool FAttributeStorageTest::RunTest(const FString& Parameters)
 	ADD_ATTRIBUTE_STORAGE(int64, 0x7fccabcd12345678);
 	ADD_ATTRIBUTE_STORAGE(FIntRect, FIntRect(-1,-2, 1, 2));
 	ADD_ATTRIBUTE_STORAGE(FLinearColor, FLinearColor(0.59f, 0.49f, 0.0f));
-	ADD_ATTRIBUTE_STORAGE(FName, FName(TEXT("Testing FName storage")));
+	ADD_ATTRIBUTE_STORAGE(FName, FName("Testing FName storage"));
 
 	{
 		ADD_ATTRIBUTE_STORAGE_NOCOMPARE(FRandomStream, FRandomStream(34))
@@ -108,9 +108,9 @@ bool FAttributeStorageTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("`AttributeStorage` must handle add and retrieve FRandomStream attribute"), StoredValue.ToString(), RefValue.ToString());
 	}
 	
-	ADD_ATTRIBUTE_STORAGE(FString, FString(TEXT("Testing FString storage")));
-	ADD_ATTRIBUTE_STORAGE(FString, FString(TEXT("")));
-	ADD_ATTRIBUTE_STORAGE(FString, FString(TEXT("A")));
+	ADD_ATTRIBUTE_STORAGE(FString, FString("Testing FString storage"));
+	ADD_ATTRIBUTE_STORAGE(FString, FString());
+	ADD_ATTRIBUTE_STORAGE(FString, FString("A"));
 	ADD_ATTRIBUTE_STORAGE(FTimespan, FTimespan(10, 44, 38));
 	ADD_ATTRIBUTE_STORAGE(FTwoVectors, FTwoVectors(FVector(150.0, -203.0, 4500.7), FVector(1.0, 1.0, 1.0)));
 	ADD_ATTRIBUTE_STORAGE(uint8, 0x85);
@@ -148,7 +148,7 @@ bool FAttributeStorageTest::RunTest(const FString& Parameters)
 			!FMath::IsNearlyEqual(StoredValue.ExtentZ, RefValue.ExtentZ) ||
 			!StoredValue.Center.Equals(RefValue.Center))
 		{
-			AddError(FString(TEXT("`AttributeStorage` must handle adding FOrientedBox attribute")));
+			AddError(FString("`AttributeStorage` must handle adding FOrientedBox attribute"));
 		}
 	}
 
@@ -170,7 +170,7 @@ bool FAttributeStorageTest::RunTest(const FString& Parameters)
 		TestStorage.GetAttributeHandle<FTransform3f>(Key).Get(StoredValue);
 		if (!StoredValue.Equals(RefValue))
 		{
-			AddError(FString(TEXT("`AttributeStorage` must handle adding FTransform3f attribute")));
+			AddError(FString("`AttributeStorage` must handle adding FTransform3f attribute"));
 		}
 	}
 	{
@@ -179,7 +179,7 @@ bool FAttributeStorageTest::RunTest(const FString& Parameters)
 		TestStorage.GetAttributeHandle<FTransform>(Key).Get(StoredValue);
 		if (!StoredValue.Equals(RefValue))
 		{
-			AddError(FString(TEXT("`AttributeStorage` must handle adding FTransform3d attribute")));
+			AddError(FString("`AttributeStorage` must handle adding FTransform3d attribute"));
 		}
 	}
 	ADD_ATTRIBUTE_STORAGE(FVector3f, FVector3f(150.0f, -203.0f, 4500.7f));
@@ -200,13 +200,13 @@ bool FAttributeStorageTest::RunTest(const FString& Parameters)
 		UE::Interchange::FAttributeKey Key = CreateUniqueKey();
 		if (!IsAttributeStorageResultSuccess(TestStorage.RegisterAttribute(Key, RefValue)))
 		{
-			AddError(FString(TEXT("`AttributeStorage` must handle adding FSphere3f attribute")));
+			AddError(FString("`AttributeStorage` must handle adding FSphere3f attribute"));
 		}
 		FSphere3f StoredValue;
 		TestStorage.GetAttributeHandle<FSphere3f>(Key).Get(StoredValue);
 		if (!StoredValue.Equals(RefValue))
 		{
-			AddError(FString(TEXT("`AttributeStorage` must handle adding FSphere3f attribute")));
+			AddError(FString("`AttributeStorage` must handle adding FSphere3f attribute"));
 		}
 	}
 	{
@@ -216,13 +216,13 @@ bool FAttributeStorageTest::RunTest(const FString& Parameters)
 		UE::Interchange::FAttributeKey Key = CreateUniqueKey();
 		if (!IsAttributeStorageResultSuccess(TestStorage.RegisterAttribute(Key, RefValue)))
 		{
-			AddError(FString(TEXT("`AttributeStorage` must handle adding FSphere3d attribute")));
+			AddError(FString("`AttributeStorage` must handle adding FSphere3d attribute"));
 		}
 		FSphere3d StoredValue;
 		TestStorage.GetAttributeHandle<FSphere3d>(Key).Get(StoredValue);
 		if (!StoredValue.Equals(RefValue))
 		{
-			AddError(FString(TEXT("`AttributeStorage` must handle adding FSphere attribute")));
+			AddError(FString("`AttributeStorage` must handle adding FSphere attribute"));
 		}
 	}
 
@@ -236,7 +236,7 @@ bool FAttributeStorageTest::RunTest(const FString& Parameters)
 	{
 		if (!IsAttributeStorageResultSuccess(TestStorage.RegisterAttribute(TestInt32KeyName, NegativeValueRef)))
 		{
-			AddError(FString(TEXT("`AttributeStorage` must handle adding int32 attribute")));
+			AddError(FString("`AttributeStorage` must handle adding int32 attribute"));
 		}
 		int32 StoredValue = 0;
 		TestStorage.GetAttributeHandle<int32>(TestInt32KeyName).Get(StoredValue);
@@ -252,7 +252,7 @@ bool FAttributeStorageTest::RunTest(const FString& Parameters)
 
 	//Adding FName
 	{
-		const FName ValueRef = TEXT("The magic carpet ride!");
+		const FName ValueRef = "The magic carpet ride!";
 		ADD_ATTRIBUTE_STORAGE(FName, ValueRef);
 	}
 
@@ -275,7 +275,7 @@ bool FAttributeStorageTest::RunTest(const FString& Parameters)
 
 		if (!IsAttributeStorageResultSuccess(TestStorage.RegisterAttribute(BigArrayKey, ValueRef, EAttributeProperty::NoHash)))
 		{
-			AddError(FString(TEXT("`AttributeStorage` must handle adding TArray<uint8> attribute")));
+			AddError(FString("`AttributeStorage` must handle adding TArray<uint8> attribute"));
 		}
 		TArray64<uint8> StoredValue;
 		TestStorage.GetAttributeHandle<TArray64<uint8> >(BigArrayKey).Get(StoredValue);
@@ -295,7 +295,7 @@ bool FAttributeStorageTest::RunTest(const FString& Parameters)
 		UE::Interchange::FAttributeKey Key = CreateUniqueKey();
 		if (!IsAttributeStorageResultSuccess(TestStorage.RegisterAttribute(Key, ValueRef)))
 		{
-			AddError(FString(TEXT("`AttributeStorage` must handle adding TArray<uint8> attribute")));
+			AddError(FString("`AttributeStorage` must handle adding TArray<uint8> attribute"));
 			break;
 		}
 		TArray<uint8> StoredValue;
@@ -309,7 +309,7 @@ bool FAttributeStorageTest::RunTest(const FString& Parameters)
 
 	//Store a FString
 	{
-		const FString ValueRef = TEXT("The quick brown fox jumped over the lazy dogs");
+		const FString ValueRef = "The quick brown fox jumped over the lazy dogs";
 		ADD_ATTRIBUTE_STORAGE(FString, ValueRef);
 	}
 
@@ -317,7 +317,7 @@ bool FAttributeStorageTest::RunTest(const FString& Parameters)
 	{
 		if (!IsAttributeStorageResultSuccess(TestStorage.RegisterAttribute(RandomStreamKey, RandomStream)))
 		{
-			AddError(FString(TEXT("`AttributeStorage` must handle adding FRandomStream attribute")));
+			AddError(FString("`AttributeStorage` must handle adding FRandomStream attribute"));
 		}
 		FRandomStream StoredRandomStream;
 		TestStorage.GetAttributeHandle<FRandomStream>(RandomStreamKey).Get(StoredRandomStream);
@@ -404,8 +404,8 @@ bool FAttributeStorageTest::RunTest(const FString& Parameters)
 		ADD_ATTRIBUTE_STORAGE(TArray<int64>, TArray<int64>({0x7fccabcd12345678, 456154}));
 		ADD_ATTRIBUTE_STORAGE(TArray<FIntRect>, TArray<FIntRect>({FIntRect(-1,-2, 1, 2), FIntRect(-1,-2, 1, 2), FIntRect()}));
 		ADD_ATTRIBUTE_STORAGE(TArray<FLinearColor>, TArray<FLinearColor>({FLinearColor(0.59f, 0.49f, 0.0f), FLinearColor::Red}));
-		ADD_ATTRIBUTE_STORAGE(TArray<FName>, TArray<FName>({FName(TEXT("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA")), FName(TEXT("BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB")), NAME_None}));
-		ADD_ATTRIBUTE_STORAGE(TArray<FName>, TArray<FName>({FName(TEXT("CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC")), NAME_None}));
+		ADD_ATTRIBUTE_STORAGE(TArray<FName>, TArray<FName>({FName("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"), FName("BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB"), NAME_None}));
+		ADD_ATTRIBUTE_STORAGE(TArray<FName>, TArray<FName>({FName("CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC"), NAME_None}));
 		ADD_ATTRIBUTE_STORAGE(TArray<FName>, TArray<FName>({NAME_None}));
 		ADD_ATTRIBUTE_STORAGE(TArray<FName>, TArray<FName>({}));
 		{
@@ -480,12 +480,12 @@ bool FAttributeStorageTest::RunTest(const FString& Parameters)
 		ADD_ATTRIBUTE_STORAGE(TArray<FFrameTime>, TArray<FFrameTime>({FFrameTime(29,0.5f), FFrameTime()}));
 		ADD_ATTRIBUTE_STORAGE(TArray<FMatrix44f>, TArray<FMatrix44f>({
 			(FTransform3f(FRotator3f(25.0f, 2.0f, 3.14159f), FVector3f(150.0f, -203.0f, 4500.7f), FVector3f(1.0f, 1.0f, 1.0f)).ToMatrixWithScale()),
-			(FTransform3f(FRotator3f(0.0f, -2.0f, 3.1), FVector3f(150.0f, 23.0f, 450.7f), FVector3f(2.0f, 2.0f, 2.0f)).ToMatrixWithScale()),
+			(FTransform3f(FRotator3f(0.0f, -2.0f, 3.1f), FVector3f(150.0f, 23.0f, 450.7f), FVector3f(2.0f, 2.0f, 2.0f)).ToMatrixWithScale()),
 			FMatrix44f::Identity
 		}));
 		ADD_ATTRIBUTE_STORAGE(TArray<FMatrix44d>, TArray<FMatrix44d>({
-			(FTransform3d(FRotator3d(25.0, 2.0, 3.14159), FVector3d(150.0, -203.0, 4500.7), FVector3d(1.0, 1.0, 1.0)).ToMatrixWithScale()),
-			(FTransform3d(FRotator3d(0.0, -2.0, 5), FVector3d(15.0, -2.0, 40.7), FVector3d(4.0, 4.0, 4.0)).ToMatrixWithScale()),
+			(FTransform3d(FRotator3d(25.0f, 2.0f, 3.14159f), FVector3d(150.0f, -203.0f, 4500.7f), FVector3d(1.0f, 1.0f, 1.0f)).ToMatrixWithScale()),
+			(FTransform3d(FRotator3d(0.0f, -2.0f, 5), FVector3d(15.0f, -2.0f, 40.7f), FVector3d(4.0f, 4.0f, 4.0f)).ToMatrixWithScale()),
 			FMatrix44d::Identity
 		}));
 		ADD_ATTRIBUTE_STORAGE(TArray<FPlane4f>, TArray<FPlane4f>({
@@ -517,7 +517,7 @@ bool FAttributeStorageTest::RunTest(const FString& Parameters)
 			{
 				if (!StoredValue[Index].Equals(RefValue[Index]))
 				{
-					AddError(FString(TEXT("`AttributeStorage` must handle adding TArray<FTransform3f> attribute")));
+					AddError(FString("`AttributeStorage` must handle adding TArray<FTransform3f> attribute"));
 				}
 			}
 		}
@@ -535,7 +535,7 @@ bool FAttributeStorageTest::RunTest(const FString& Parameters)
 			{
 				if (!StoredValue[Index].Equals(RefValue[Index]))
 				{
-					AddError(FString(TEXT("`AttributeStorage` must handle adding TArray<FTransform3d> attribute")));
+					AddError(FString("`AttributeStorage` must handle adding TArray<FTransform3d> attribute"));
 				}
 			}
 		}
@@ -605,7 +605,7 @@ bool FAttributeStorageTest::RunTest(const FString& Parameters)
 		FGuid HashGuidTest = TestStorage.GetStorageHash();
 		if (HashGuidRef != HashGuidTest)
 		{
-			AddError(FString(TEXT("`AttributeStorage` hash must be deterministic when calculating it twice.")));
+			AddError(FString("`AttributeStorage` hash must be deterministic when calculating it twice."));
 		}
 	}
 
@@ -613,13 +613,13 @@ bool FAttributeStorageTest::RunTest(const FString& Parameters)
 	{
 		if (!IsAttributeStorageResultSuccess(TestStorage.UnregisterAttribute(TestInt32KeyName)))
 		{
-			AddError(FString(TEXT("`AttributeStorage` must handle removing attribute")));
+			AddError(FString("`AttributeStorage` must handle removing attribute"));
 		}
 
 		//This will kick a defrag of the storage
 		if (!IsAttributeStorageResultSuccess(TestStorage.UnregisterAttribute(BigArrayKey)))
 		{
-			AddError(FString(TEXT("`AttributeStorage` must handle removing attribute with defrag")));
+			AddError(FString("`AttributeStorage` must handle removing attribute with defrag"));
 		}
 	}
 
@@ -627,7 +627,7 @@ bool FAttributeStorageTest::RunTest(const FString& Parameters)
 	{
 		if (!IsAttributeStorageResultSuccess(TestStorage.RegisterAttribute(TestInt32KeyName, NegativeValueRef)))
 		{
-			AddError(FString(TEXT("`AttributeStorage` must handle adding int32 attribute")));
+			AddError(FString("`AttributeStorage` must handle adding int32 attribute"));
 		}
 		int32 StoredValue = 0;
 		TestStorage.GetAttributeHandle<int32>(TestInt32KeyName).Get(StoredValue);
@@ -639,7 +639,7 @@ bool FAttributeStorageTest::RunTest(const FString& Parameters)
 		FGuid HashGuidTest = TestStorage.GetStorageHash();
 		if (HashGuidRef != HashGuidTest)
 		{
-			AddError(FString(TEXT("`AttributeStorage` hash must be deterministic even if the attributes order differ.")));
+			AddError(FString("`AttributeStorage` hash must be deterministic even if the attributes order differ."));
 		}
 	}
 
@@ -660,7 +660,7 @@ bool FAttributeStorageTest::RunTest(const FString& Parameters)
 
 		if (!IsAttributeStorageResultSuccess(TestInt32Handle.Set(OverrideValueRef)))
 		{
-			AddError(FString(TEXT("`AttributeStorage` must handle overriding int32 attribute")));
+			AddError(FString("`AttributeStorage` must handle overriding int32 attribute"));
 		}
 		StoredValue = 0;
 		TestInt32Handle.Get(StoredValue);
@@ -708,7 +708,7 @@ bool FAttributeStorageTest::RunTest(const FString& Parameters)
 		
 		if (ThreadError)
 		{
-			AddError(FString(TEXT("`AttributeStorage` Fail adding attributes in multi thread.")));
+			AddError(FString("`AttributeStorage` Fail adding attributes in multi thread."));
 		}
 
 		//Push the defrag ratio to 0.5 to avoid calling defrag to often		
@@ -730,7 +730,7 @@ bool FAttributeStorageTest::RunTest(const FString& Parameters)
 
 		if (ThreadError )
 		{
-			AddError(FString(TEXT("`AttributeStorage` Fail removing attributes in multi thread.")));
+			AddError(FString("`AttributeStorage` Fail removing attributes in multi thread."));
 		}
 	}
 
@@ -746,12 +746,12 @@ bool FAttributeStorageTest::RunTest(const FString& Parameters)
 			UE::Interchange::FAttributeKey Key = CreateUniqueKey();
 			if (!IsAttributeStorageResultSuccess(BaseStorage.RegisterAttribute(Key, ValueRef)))
 			{
-				AddError(FString(TEXT("`AttributeStorage` must handle adding FVector attribute")));
+				AddError(FString("`AttributeStorage` must handle adding FVector attribute"));
 				break;
 			}
 			if (!IsAttributeStorageResultSuccess(VersionStorage.RegisterAttribute(Key, ValueRef)))
 			{
-				AddError(FString(TEXT("`AttributeStorage` must handle adding FVector attribute")));
+				AddError(FString("`AttributeStorage` must handle adding FVector attribute"));
 				break;
 			}
 		}
@@ -763,12 +763,12 @@ bool FAttributeStorageTest::RunTest(const FString& Parameters)
 			UE::Interchange::FAttributeKey Key = CreateUniqueKey();
 			if (!IsAttributeStorageResultSuccess(BaseStorage.RegisterAttribute(Key, ValueRef)))
 			{
-				AddError(FString(TEXT("`AttributeStorage` must handle adding int32 attribute")));
+				AddError(FString("`AttributeStorage` must handle adding int32 attribute"));
 				break;
 			}
 			if (!IsAttributeStorageResultSuccess(VersionStorage.RegisterAttribute(Key, ValueRef)))
 			{
-				AddError(FString(TEXT("`AttributeStorage` must handle adding int32 attribute")));
+				AddError(FString("`AttributeStorage` must handle adding int32 attribute"));
 				break;
 			}
 		}
@@ -778,7 +778,7 @@ bool FAttributeStorageTest::RunTest(const FString& Parameters)
 		FAttributeStorage::CompareStorage(BaseStorage, VersionStorage, RemovedKeys, AddedKeys, ModifiedKeys);
 		if (RemovedKeys.Num() > 0 || AddedKeys.Num() > 0 || ModifiedKeys.Num() > 0)
 		{
-			AddError(FString(TEXT("`AttributeStorage` Compare storage shoukld have found no difference.")));
+			AddError(FString("`AttributeStorage` Compare storage shoukld have found no difference."));
 		}
 
 		TArray<UE::Interchange::FAttributeKey> VersionKeys;
@@ -790,7 +790,7 @@ bool FAttributeStorageTest::RunTest(const FString& Parameters)
 			UE::Interchange::FAttributeKey Key(TEXT("VersionAddedInteger"));
 			if (!IsAttributeStorageResultSuccess(VersionStorage.RegisterAttribute(Key, ValueRef)))
 			{
-				AddError(FString(TEXT("`AttributeStorage` must handle adding int32 attribute")));
+				AddError(FString("`AttributeStorage` must handle adding int32 attribute"));
 			}
 		}
 
@@ -800,7 +800,7 @@ bool FAttributeStorageTest::RunTest(const FString& Parameters)
 			const FVector ValueRef = RandomStream.VRand();
 			if (!IsAttributeStorageResultSuccess(VersionStorage.GetAttributeHandle<FVector>(VersionKeys[0]).Set(ValueRef)))
 			{
-				AddError(FString(TEXT("`AttributeStorage` must handle overriding FVector attribute")));
+				AddError(FString("`AttributeStorage` must handle overriding FVector attribute"));
 			}
 		}
 
@@ -809,14 +809,14 @@ bool FAttributeStorageTest::RunTest(const FString& Parameters)
 		{
 			if (!IsAttributeStorageResultSuccess(VersionStorage.UnregisterAttribute(VersionKeys[3])))
 			{
-				AddError(FString(TEXT("`AttributeStorage` must handle removing int32 attribute")));
+				AddError(FString("`AttributeStorage` must handle removing int32 attribute"));
 			}
 		}
 
 		FAttributeStorage::CompareStorage(BaseStorage, VersionStorage, RemovedKeys, AddedKeys, ModifiedKeys);
 		if (RemovedKeys.Num() != 1 || AddedKeys.Num() != 1 || ModifiedKeys.Num() != 1)
 		{
-			AddError(FString(TEXT("`AttributeStorage` Compare storage should have found one difference for each modify/add/remove attruibutes.")));
+			AddError(FString("`AttributeStorage` Compare storage should have found one difference for each modify/add/remove attruibutes."));
 		}
 	}
 
@@ -837,13 +837,13 @@ bool FAttributeStorageTest::RunTest(const FString& Parameters)
 
 		if(TestStorage.GetStorageHash() != FromMemoryMocked.GetStorageHash())
 		{
-			AddError(FString(TEXT("`AttributeStorage` serialization Write then Readback give different storage hash value.")));
+			AddError(FString("`AttributeStorage` serialization Write then Readback give different storage hash value."));
 		}
 		
 		FAttributeStorage::CompareStorage(TestStorage, FromMemoryMocked, RemovedKeys, AddedKeys, ModifiedKeys);
 		if (RemovedKeys.Num() != 0 || AddedKeys.Num() != 0 || ModifiedKeys.Num() != 0)
 		{
-			AddError(FString(TEXT("`AttributeStorage` Compare storage should have found no difference after a serialization write follow by a read.")));
+			AddError(FString("`AttributeStorage` Compare storage should have found no difference after a serialization write follow by a read."));
 		}
 	}
 
@@ -864,7 +864,7 @@ bool FAttributeStorageTest::RunTest(const FString& Parameters)
 			AttributeKeys[AddedIndex*2] = Key;
 			if (!IsAttributeStorageResultSuccess(TestStorage.RegisterAttribute(Key, ValueRef)))
 			{
-				AddError(FString(TEXT("`AttributeStorage` must handle adding int32 attribute")));
+				AddError(FString("`AttributeStorage` must handle adding int32 attribute"));
 				break;
 			}
 			const FVector3f VectorRef((float)AddedIndex/(float)TestCount);
@@ -872,7 +872,7 @@ bool FAttributeStorageTest::RunTest(const FString& Parameters)
 			AttributeKeys[(AddedIndex*2)+1] = Key;
 			if (!IsAttributeStorageResultSuccess(TestStorage.RegisterAttribute(Key, VectorRef)))
 			{
-				AddError(FString(TEXT("`AttributeStorage` must handle adding vector attribute")));
+				AddError(FString("`AttributeStorage` must handle adding vector attribute"));
 				break;
 			}
 		}
@@ -907,7 +907,7 @@ bool FAttributeStorageTest::RunTest(const FString& Parameters)
 		FGuid StorageHashAfter = TestStorage.GetStorageHash();
 		if (StorageHashAfter != StorageHash)
 		{
-			AddError(FString(TEXT("`AttributeStorage` hash must be deterministic even if the attributes order differ.")));
+			AddError(FString("`AttributeStorage` hash must be deterministic even if the attributes order differ."));
 		}
 	}
 	return true;

@@ -14,16 +14,22 @@ const FString UAIAssistantWebJavaScriptResultDelegate::CanceledError(
 	TEXT(R"json("canceled")json"));
 
 void UAIAssistantWebJavaScriptResultDelegate::Bind(
-	UE::AIAssistant::IWebJavaScriptDelegateBinder& WebJavaScriptDelegateBinder)
+	UE::AIAssistant::IWebJavaScriptDelegateBinder& WebJavaScriptDelegateBinder,
+	FSimpleMulticastDelegate& UnbindDelegate)
 {
 	ScopedWebJavaScriptDelegateBinder.Emplace(
 		WebJavaScriptDelegateBinder, GetName(), this, true /* bIsPermanent */);
+	OnPreExitDelegateHandle = UE::ToolsetRegistry::FDelegateHandleRaii::Create(
+		UnbindDelegate,
+		UnbindDelegate.AddUObject(
+			this, &UAIAssistantWebJavaScriptResultDelegate::Unbind));
 }
 
 void UAIAssistantWebJavaScriptResultDelegate::Unbind()
 {
 	ScopedWebJavaScriptDelegateBinder.Reset();
 	CompleteAllPendingPromises();
+	OnPreExitDelegateHandle.Reset();
 }
 
 FString UAIAssistantWebJavaScriptResultDelegate::CreateHandlerId()
@@ -36,6 +42,12 @@ void UAIAssistantWebJavaScriptResultDelegate::RegisterResultHandlerWithId(
 {
 	UE::TUniqueLock Lock(ResultHandlersByIdLock);
 	ResultHandlersById.Emplace(HandlerId, MakeShared<FResultHandler>(MoveTemp(Handler)));
+}
+
+void UAIAssistantWebJavaScriptResultDelegate::UnregisterResultHandler(const FString& HandlerId)
+{
+	UE::TUniqueLock Lock(ResultHandlersByIdLock);
+	ResultHandlersById.Remove(HandlerId);
 }
 
 FString UAIAssistantWebJavaScriptResultDelegate::RegisterResultHandler(FResultHandler&& Handler)
@@ -51,13 +63,27 @@ UAIAssistantWebJavaScriptResultDelegate::RegisterResultHandlerForFuture()
 	FString HandlerId = CreateHandlerId();
 	TFuture<FResult> Future = CreatePromiseAndGetFuture(HandlerId);
 	RegisterResultHandlerWithId(
-		[this](FResultHandlerContext&& ResultHandlerContext) mutable -> bool
+		[this](FResultHandlerContext&& ResultHandlerContext) mutable -> EHandlerStatus
 		{
 			TryCompletePendingPromise(MoveTemp(ResultHandlerContext));
-			return true;
+			return EHandlerStatus::Unregister;
 		},
 		HandlerId);
 	return TPair<FString, TFuture<FResult>>(MoveTemp(HandlerId), MoveTemp(Future));
+}
+
+FString UAIAssistantWebJavaScriptResultDelegate::RegisterResultHandlerForCallback(
+	TFunction<EHandlerStatus(FResult)> Callback)
+{
+	FString HandlerId = CreateHandlerId();
+	RegisterResultHandlerWithId(
+		[Callback=MoveTemp(Callback)](FResultHandlerContext ResultHandlerContext) mutable ->
+			UAIAssistantWebJavaScriptResultDelegate::EHandlerStatus
+		{
+			return Callback(MoveTemp(ResultHandlerContext));
+		},
+		HandlerId);
+	return HandlerId;
 }
 
 void UAIAssistantWebJavaScriptResultDelegate::HandleResult(
@@ -70,12 +96,11 @@ void UAIAssistantWebJavaScriptResultDelegate::HandleResult(
 		if (!HandlerPtrPtr) return;
 		Handler = *HandlerPtrPtr;
 	}
-	bool RemoveHandler =
+	EHandlerStatus Result =
 		(*Handler)(FResultHandlerContext{ { ResultJson, bResultJsonIsError }, HandlerId });
-	if (RemoveHandler)
+	if (Result == EHandlerStatus::Unregister)
 	{
-		UE::TUniqueLock Lock(ResultHandlersByIdLock);
-		ResultHandlersById.Remove(HandlerId);
+		UnregisterResultHandler(HandlerId);
 	}
 }
 

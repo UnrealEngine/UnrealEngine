@@ -50,11 +50,6 @@ typedef FWindowsPlatformTypes FPlatformTypes;
 
 // Base defines, must define these for the platform, there are no defaults
 #define PLATFORM_DESKTOP					1
-#if defined( _WIN64 )
-	#define PLATFORM_64BITS					1
-#else
-	#define PLATFORM_64BITS					0
-#endif
 #if defined( _MANAGED ) || defined( _M_CEE )
 	#define PLATFORM_COMPILER_COMMON_LANGUAGE_RUNTIME_COMPILATION	1
 #endif
@@ -84,7 +79,6 @@ typedef FWindowsPlatformTypes FPlatformTypes;
 
 #define PLATFORM_USE_LS_SPEC_FOR_WIDECHAR					0
 //#define PLATFORM_USE_SYSTEM_VSWPRINTF						1
-//#define PLATFORM_TCHAR_IS_4_BYTES							0
 #define PLATFORM_HAS_BSD_TIME								0
 #define PLATFORM_USE_PTHREADS								0
 #define PLATFORM_USES_UNFAIR_LOCKS							1
@@ -96,15 +90,17 @@ typedef FWindowsPlatformTypes FPlatformTypes;
 #define PLATFORM_SUPPORTS_ASYMMETRIC_FENCES					1
 
 #define PLATFORM_SUPPORTS_TBB								1
-#define PLATFORM_SUPPORTS_MIMALLOC							PLATFORM_64BITS
+#define PLATFORM_SUPPORTS_MIMALLOC							1
 #define PLATFORM_SUPPORTS_NAMED_PIPES						1
 #define PLATFORM_COMPILER_HAS_TCHAR_WMAIN					1
-#define PLATFORM_SUPPORTS_EARLY_MOVIE_PLAYBACK				(!WITH_EDITOR) // movies will start before engine is initalized
+#define PLATFORM_SUPPORTS_EARLY_MOVIE_PLAYBACK				(!WITH_EDITOR) // movies will start before engine is initialized
 #define PLATFORM_USE_GENERIC_STRING_IMPLEMENTATION			0 // Can set this to 1 if you need to debug FGenericWidePlatformString::GetVarArgs on Windows
 #define PLATFORM_SUPPORTS_VARIABLE_RATE_SHADING				1
 #define PLATFORM_SUPPORTS_MESH_SHADERS						1
 #define PLATFORM_SUPPORTS_WORKGRAPH_SHADERS					1
 #define PLATFORM_SUPPORTS_BINDLESS_RENDERING				1
+#define PLATFORM_SUPPORTS_SPECIALIZATION_CONSTANTS			1
+#define PLATFORM_USES_DYNAMIC_HDR_SETTING					1
 #define PLATFORM_USES__ALIGNED_MALLOC						1
 
 #if WITH_EDITOR
@@ -141,7 +137,7 @@ typedef FWindowsPlatformTypes FPlatformTypes;
 
 // Intrinsics for 128-bit atomics on Windows platform requires Windows 8 or higher (WINVER>=0x0602)
 // http://msdn.microsoft.com/en-us/library/windows/desktop/hh972640.aspx
-#define PLATFORM_HAS_128BIT_ATOMICS							(PLATFORM_64BITS && (WINVER >= 0x602))
+#define PLATFORM_HAS_128BIT_ATOMICS							(WINVER >= 0x602)
 
 #ifdef CDECL
 #undef CDECL

@@ -84,7 +84,7 @@ const TCHAR* GetFVECTORSpaceDelimited( const TCHAR* Stream, FVector& Value )
 
 
 	Value.X = FCString::Atof(Stream);
-	//UE_LOG(LogParamParser, Warning, TEXT("Value.X %f"), Value.X );
+	//UE_LOGF(LogParamParser, Warning, "Value.X %f", Value.X );
 	Stream = FCString::Strchr(Stream,' ');
 	if( !Stream )
 	{
@@ -93,7 +93,7 @@ const TCHAR* GetFVECTORSpaceDelimited( const TCHAR* Stream, FVector& Value )
 
 	Stream++;
 	Value.Y = FCString::Atof(Stream);
-	//UE_LOG(LogParamParser, Warning, TEXT("Value.Y %f"), Value.Y );
+	//UE_LOGF(LogParamParser, Warning, "Value.Y %f", Value.Y );
 	Stream = FCString::Strchr(Stream,' ');
 	if( !Stream )
 	{
@@ -102,7 +102,7 @@ const TCHAR* GetFVECTORSpaceDelimited( const TCHAR* Stream, FVector& Value )
 
 	Stream++;
 	Value.Z = FCString::Atof(Stream);
-	//UE_LOG(LogParamParser, Warning, TEXT("Value.Z %f"), Value.Z );
+	//UE_LOGF(LogParamParser, Warning, "Value.Z %f", Value.Z );
 	
 	return Stream;
 }
@@ -219,7 +219,7 @@ const TCHAR* GetFROTATORSpaceDelimited
 
 	Rotation = FRotator::ZeroRotator;
 	Rotation.Pitch = FCString::Atof(Stream) * ScaleFactor;
-	//UE_LOG(LogParamParser, Warning, TEXT("Rotation.Pitch %d"), Rotation.Pitch );
+	//UE_LOGF(LogParamParser, Warning, "Rotation.Pitch %d", Rotation.Pitch );
 	Stream = FCString::Strchr(Stream,' ');
 	if( !Stream )
 	{
@@ -227,7 +227,7 @@ const TCHAR* GetFROTATORSpaceDelimited
 	}
 
 	Rotation.Yaw = FCString::Atof(++Stream) * ScaleFactor;
-	//UE_LOG(LogParamParser, Warning, TEXT("Rotation.Yaw %d"), Rotation.Yaw );
+	//UE_LOGF(LogParamParser, Warning, "Rotation.Yaw %d", Rotation.Yaw );
 	Stream = FCString::Strchr(Stream,' ');
 	if( !Stream )
 	{
@@ -235,7 +235,7 @@ const TCHAR* GetFROTATORSpaceDelimited
 	}
 
 	Rotation.Roll = FCString::Atof(++Stream) * ScaleFactor;
-	//UE_LOG(LogParamParser, Warning, TEXT("Rotation.Roll %d"), Rotation.Roll );
+	//UE_LOGF(LogParamParser, Warning, "Rotation.Roll %d", Rotation.Roll );
 
 
 	return Stream;

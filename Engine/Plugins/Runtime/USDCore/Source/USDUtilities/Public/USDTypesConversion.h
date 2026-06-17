@@ -4,9 +4,6 @@
 
 #if USE_USD_SDK
 #include "UnrealUSDWrapper.h"
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_5
-#include "USDMemory.h"
-#endif	  // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_5
 #include "USDStageOptions.h"
 
 #include <string>
@@ -122,13 +119,6 @@ namespace UnrealToUsd
 	/** Assumes the input color is in sRGB space. Returns a color in linear space */
 	USDUTILITIES_API pxr::GfVec4f ConvertColor(const FColor& InValue);
 
-	UE_DEPRECATED(5.4, "Please use either ConvertVectorHalf, ConvertVectorFloat or ConvertVectorDouble.")
-	USDUTILITIES_API pxr::GfVec2f ConvertVector(const FVector2D& InValue);
-	UE_DEPRECATED(5.4, "Please use either ConvertVectorHalf, ConvertVectorFloat or ConvertVectorDouble.")
-	USDUTILITIES_API pxr::GfVec3f ConvertVector(const FVector& InValue);
-	UE_DEPRECATED(5.4, "Please use either ConvertVectorHalf, ConvertVectorFloat or ConvertVectorDouble.")
-	USDUTILITIES_API pxr::GfVec3f ConvertVector(const FUsdStageInfo& StageInfo, const FVector& InValue);
-
 	USDUTILITIES_API pxr::GfVec2h ConvertVectorHalf(const FVector2D& InValue);
 	USDUTILITIES_API pxr::GfVec2f ConvertVectorFloat(const FVector2D& InValue);
 	USDUTILITIES_API pxr::GfVec2d ConvertVectorDouble(const FVector2D& InValue);
@@ -150,9 +140,6 @@ namespace UnrealToUsd
 	USDUTILITIES_API pxr::GfMatrix2d ConvertMatrix(const FMatrix2D& Matrix);
 	USDUTILITIES_API pxr::GfMatrix3d ConvertMatrix(const FMatrix3D& Matrix);
 	USDUTILITIES_API pxr::GfMatrix4d ConvertMatrix(const FMatrix& Matrix);
-
-	UE_DEPRECATED(5.4, "Please use either ConvertQuatHalf, ConvertQuatFloat or ConvertQuatDouble.")
-	USDUTILITIES_API pxr::GfQuatf ConvertQuat(const FQuat& InValue);
 
 	USDUTILITIES_API pxr::GfQuath ConvertQuatHalf(const FQuat& InValue);
 	USDUTILITIES_API pxr::GfQuatf ConvertQuatFloat(const FQuat& InValue);

@@ -8,13 +8,14 @@
 #include "uLang/Common/Containers/SharedPointer.h"
 #include "uLang/Common/Containers/Function.h"
 #include "uLang/Common/Text/UTF8String.h"
+#include "uLang/Common/Text/UTF8StringBuilder.h"
 #include "uLang/Semantics/CaptureScope.h"
 #include "uLang/Semantics/FilteredDefinitionRange.h"
 #include "uLang/Semantics/MemberOrigin.h"
 #include "uLang/Semantics/Revision.h"
 #include "uLang/Semantics/SmallDefinitionArray.h"
 #include "uLang/Semantics/StructOrClass.h"
-#include "uLang/Semantics/VisitStamp.h"
+#include "uLang/Semantics/VisitSet.h"
 
 #define UE_API VERSECOMPILER_API
 
@@ -102,11 +103,12 @@ public:
 
     virtual SAccessLevel GetDefaultDefinitionAccessLevel() const { return SAccessLevel::EKind::Internal; }
 
-    ULANG_FORCEINLINE EKind GetKind() const { return _Kind; }
-    ULANG_FORCEINLINE CScope* GetParentScope() const { return _Parent; }
+    EKind GetKind() const { return _Kind; }
+    CScope* GetParentScope() const { return _Parent; }
     UE_API CScope* GetScopeOfKind(EKind);
     UE_API const CScope* GetScopeOfKind(EKind) const;
     using EPathMode = uLang::EPathMode;
+    UE_API void GetScopePath(uLang::CUTF8StringBuilder& OutBuilder, uLang::UTF8Char SeparatorChar = '.', EPathMode Mode = EPathMode::Default) const;
     UE_API CUTF8String GetScopePath(uLang::UTF8Char SeparatorChar = '.', EPathMode Mode = EPathMode::Default) const;
     UE_API const CModule* GetModule() const;
     UE_API CModule* GetModule();
@@ -118,23 +120,25 @@ public:
     UE_API CCaptureScope* GetCaptureScope();
     UE_API const CCaptureScope* GetCaptureScope() const;
     UE_API const TSPtr<CSymbolTable>& GetSymbols() const;
-    ULANG_FORCEINLINE CSemanticProgram& GetProgram() const { return _Program; }
+    CSemanticProgram& GetProgram() const { return _Program; }
 
     /// If this is a parametric type, get the scope of those parameters; otherwise returns this scope.
     UE_API const CScope& GetParametricTypeScope() const;
 
     /// Get the innermost logical scope that is or contains this scope.
     UE_API const CLogicalScope& GetLogicalScope() const;
-    ULANG_FORCEINLINE CLogicalScope& GetLogicalScope() { return const_cast<CLogicalScope&>(static_cast<const CScope*>(this)->GetLogicalScope()); }
+    CLogicalScope& GetLogicalScope() { return const_cast<CLogicalScope&>(static_cast<const CScope*>(this)->GetLogicalScope()); }
 
     /// Iff this scope is a logical scope, return it a pointer to it. Otherwise, return null.
     virtual const CLogicalScope* AsLogicalScopeNullable() const { return nullptr; }
     virtual CLogicalScope* AsLogicalScopeNullable() { return nullptr; }
 
-    ULANG_FORCEINLINE bool IsLogicalScope() const { return AsLogicalScopeNullable() != nullptr; }
+    bool IsLogicalScope() const { return AsLogicalScopeNullable() != nullptr; }
 
     const CLogicalScope* GetEnclosingClassOrInterface() const { return const_cast<CScope*>(this)->GetEnclosingClassOrInterface(); }
     UE_API CLogicalScope* GetEnclosingClassOrInterface();
+
+    virtual CScope* GetNegativeScope() const { return nullptr; }
 
     // Check if this module is the same or a child of another
     UE_API bool IsSameOrChildOf(const CScope* Other) const;
@@ -156,10 +160,8 @@ public:
     UE_API CEnumeration& CreateEnumeration(const CSymbol& EnumerationName);
     UE_API CInterface& CreateInterface(const CSymbol& InterfaceName, const TArray<CInterface*>& SuperInterfaces = {});
     UE_API TSRef<CFunction> CreateFunction(const CSymbol FunctionName);
-    virtual void CreateNegativeFunction(const CFunction& PositiveFunction) const {}
     UE_API TSRef<CDataDefinition> CreateDataDefinition(const CSymbol VarName);
     UE_API TSRef<CDataDefinition> CreateDataDefinition(const CSymbol VarName, const CTypeBase* Type);
-    virtual void CreateNegativeDataDefinition(const CDataDefinition& PositiveDataDefinition) const {}
     UE_API TSRef<CTypeAlias> CreateTypeAlias(const CSymbol Name);
     UE_API TSRef<CTypeVariable> CreateTypeVariable(const CSymbol Name, const CTypeBase* NegativeType, const CTypeBase* PositiveType);
     UE_API TSRef<CModuleAlias> CreateModuleAlias(const CSymbol Name);
@@ -187,9 +189,6 @@ public:
 
     UE_API TSRef<CTypeScope> CreateNestedTypeScope();
 
-    /// Generates a new stamp id
-    static UE_API VisitStampType GenerateNewVisitStamp();
-
     // Determines whether this scope was authored by Epic
     UE_API bool IsAuthoredByEpic() const;
 
@@ -197,6 +196,9 @@ public:
     // This differs from IsAuthoredByEpic by allowing packages with Scope=InternalUser to access epic-internal definitions.
     UE_API bool CanAccessEpicInternal() const;
 
+    bool _bIsParametricTypeScope = false;
+
+    mutable uint64_t _NextUniqueSymbolId = 0;
 protected:
     friend class CSemanticAnalyzerImpl;
     friend class CDefinition;
@@ -242,7 +244,7 @@ class CLogicalScope : public CScope
 {
 public:
 
-    CLogicalScope(EKind Kind, CScope* Parent, CSemanticProgram& Program) : CScope(Kind, Parent, Program), _LastVisitStamp(0) {}
+    CLogicalScope(EKind Kind, CScope* Parent, CSemanticProgram& Program) : CScope(Kind, Parent, Program) {}
     UE_API virtual ~CLogicalScope();
 
     // Delete the generated move/copy constructors so that they don't require full definitions of the types referenced by TSRefArray.
@@ -261,38 +263,61 @@ public:
 
     UE_API virtual SmallDefinitionArray FindDefinitions(
         const CSymbol& Name,
+        EMemberOrigin Origin,
+        const SQualifier& Qualifier,
+        const CAstPackage* ContextPackage,
+        CVisitSet& VisitSet) const;
+
+    SmallDefinitionArray FindDefinitions(
+        const CSymbol& Name,
         EMemberOrigin Origin = EMemberOrigin::InheritedOrOriginal,
         const SQualifier& Qualifier = SQualifier::Unknown(),
-        const CAstPackage* ContextPackage = nullptr,
-        VisitStampType VisitStamp = GenerateNewVisitStamp()) const;
+        const CAstPackage* ContextPackage = nullptr) const
+    {
+        CVisitSet VisitSet;
+        return FindDefinitions(Name, Origin, Qualifier, ContextPackage, VisitSet);
+    }
+
+    UE_API virtual void ForAllDefinitions(
+        EMemberOrigin Origin,
+        const TFunction<void(const CDefinition&)>& Functor,
+        CVisitSet& VisitSet) const;
+
+    void ForAllDefinitions(
+        EMemberOrigin Origin,
+        const TFunction<void(const CDefinition&)>& Functor) const
+    {
+        CVisitSet VisitSet;
+        ForAllDefinitions(Origin, Functor, VisitSet);
+    }
+
+    template<typename FilterClass>
+    FilterClass* FindFirstDefinitionOfKind(
+        const CSymbol& Name,
+        EMemberOrigin Origin,
+        const SQualifier& Qualifier,
+        const CAstPackage* ContextPackage,
+        CVisitSet& VisitSet) const;
 
     template<typename FilterClass>
     FilterClass* FindFirstDefinitionOfKind(
         const CSymbol& Name,
         EMemberOrigin Origin = EMemberOrigin::InheritedOrOriginal,
         const SQualifier& Qualifier = SQualifier::Unknown(),
-        const CAstPackage* ContextPackage = nullptr,
-        VisitStampType VisitStamp = GenerateNewVisitStamp()) const;
+        const CAstPackage* ContextPackage = nullptr) const
+    {
+        CVisitSet VisitSet;
+        return FindFirstDefinitionOfKind<FilterClass>(Name, Origin, Qualifier, ContextPackage, VisitSet);
+    }
 
     UE_API virtual void SetRevision(SemanticRevision Revision);
     SemanticRevision GetRevision() const { return _CumulativeRevision; }
 
-    // If this scope has the given visit stamp, return false.
-    // Otherwise, mark this scope with the visit stamp and return true.
-    // Use CScope::GenerateNewVisitStamp to get a new visit stamp.
-    ULANG_FORCEINLINE bool TryMarkVisited(VisitStampType VisitStamp) const
+    // If this scope is in the given visit set, return false.
+    // Otherwise, add this scope to the visit set and return true.
+    bool TryMarkVisited(CVisitSet& VisitSet) const
     {
-        ULANG_ASSERTF(VisitStamp >= _LastVisitStamp, "Guard against situations where this is used in a nested context.");
-
-        if (_LastVisitStamp == VisitStamp)
-        {
-            return false;
-        }
-        else
-        {
-            _LastVisitStamp = VisitStamp;
-            return true;
-        }
+        return VisitSet.TryVisit(_LastVisitKey);
     }
 
     // Allocates an ordinal for the next definition in this scope.
@@ -314,12 +339,22 @@ public:
 
     void AddDefinitionToLogicalScope(TSRef<CDefinition>&& NewDefinition);
 
+    UE_API bool HasVar() const;
+
+    UE_API void InstantiateMembers(
+        CLogicalScope& InstantiatedPositiveScope,
+        CLogicalScope& InstantiatedNegativeScope,
+        const CNormalType& InstantiatedType,
+        const TArray<STypeVariableSubstitution>& Substitutions) const;
+
+    UE_API void SetNegativeMemberTypes(CLogicalScope& InstantiatedNegativeScope) const;
+
 protected:
     /// When anything in this class (methods, data members etc.) or its subclasses was last modified/deleted
     SemanticRevision _CumulativeRevision = 1; // Initialize semantic revision to 1 to trigger full rebuild on first compile
 
     // To make sure we don't visit the same scope twice during an iteration
-    mutable VisitStampType _LastVisitStamp { 0 };
+    CVisitKey _LastVisitKey;
 
 private:
     // All definitions in this scope.
@@ -342,9 +377,9 @@ TFilteredDefinitionRange<FilterClass> CLogicalScope::GetDefinitionsOfKind() cons
 }
 
 template<typename FilterClass>
-FilterClass* CLogicalScope::FindFirstDefinitionOfKind(const CSymbol& Name, EMemberOrigin Origin, const SQualifier& Qualifier, const CAstPackage* ContextPackage, VisitStampType VisitStamp) const
+FilterClass* CLogicalScope::FindFirstDefinitionOfKind(const CSymbol& Name, EMemberOrigin Origin, const SQualifier& Qualifier, const CAstPackage* ContextPackage, CVisitSet& VisitSet) const
 {
-    SmallDefinitionArray Definitions = FindDefinitions(Name, Origin, Qualifier, ContextPackage, VisitStamp);
+    SmallDefinitionArray Definitions = FindDefinitions(Name, Origin, Qualifier, ContextPackage, VisitSet);
     for (CDefinition* Definition : Definitions)
     {
         if (FilterClass* Result = Definition->AsNullable<FilterClass>())

@@ -161,19 +161,18 @@ FSpotLightBuildInfo::FSpotLightBuildInfo(USpotLightComponent* SpotLightComponent
 	Position = SpotLightComponent->GetLightPosition();
 	Direction = SpotLightComponent->GetDirection();
 	AttenuationRadius = SpotLightComponent->AttenuationRadius;
-	InnerConeAngle = SpotLightComponent->InnerConeAngle;
-	OuterConeAngle = SpotLightComponent->OuterConeAngle;
+
+	const FVector2f ClampedConeAngles = SpotLightComponent->GetClampedConeAngles();
+	InnerConeAngle = ClampedConeAngles.X;
+	OuterConeAngle = ClampedConeAngles.Y;
 }
 
 bool FSpotLightBuildInfo::AffectsBounds(const FBoxSphereBounds& InBounds) const
 {
 	if ((InBounds.Origin - Position).SizeSquared() <= FMath::Square(AttenuationRadius + InBounds.SphereRadius))
 	{
-		float ClampedInnerConeAngle = FMath::Clamp(InnerConeAngle, 0.0f, 89.0f) * (float)PI / 180.0f;
-		float ClampedOuterConeAngle = FMath::Clamp(OuterConeAngle * (float)PI / 180.0f, ClampedInnerConeAngle + 0.001f, 89.0f * (float)PI / 180.0f + 0.001f);
-
-		float Sin = FMath::Sin(ClampedOuterConeAngle);
-		float Cos = FMath::Cos(ClampedOuterConeAngle);
+		float Sin = FMath::Sin(OuterConeAngle);
+		float Cos = FMath::Cos(OuterConeAngle);
 
 		FVector	U = Position - (InBounds.SphereRadius / Sin) * Direction;
 		FVector	D = InBounds.Origin - U;
@@ -201,10 +200,9 @@ FSpotLightRenderState::FSpotLightRenderState(USpotLightComponent* SpotLightCompo
 	Position = SpotLightComponent->GetLightPosition();
 	Direction = SpotLightComponent->GetDirection();
 	{
-		const float ClampedInnerConeAngle = FMath::Clamp(SpotLightComponent->InnerConeAngle, 0.0f, 89.0f) * (float)PI / 180.0f;
-		const float ClampedOuterConeAngle = FMath::Clamp(SpotLightComponent->OuterConeAngle * (float)PI / 180.0f, ClampedInnerConeAngle + 0.001f, 89.0f * (float)PI / 180.0f + 0.001f);
-		const float CosOuterCone = FMath::Cos(ClampedOuterConeAngle);
-		const float CosInnerCone = FMath::Cos(ClampedInnerConeAngle);
+		const FVector2f ClampedConeAngles = SpotLightComponent->GetClampedConeAngles();
+		const float CosOuterCone = FMath::Cos(ClampedConeAngles.Y);
+		const float CosInnerCone = FMath::Cos(ClampedConeAngles.X);
 		const float InvCosConeDifference = 1.0f / (CosInnerCone - CosOuterCone);
 		SpotAngles = FVector2D(CosOuterCone, InvCosConeDifference);
 	}
@@ -470,7 +468,7 @@ void FDirectionalLightRenderState::RenderStaticShadowDepthMap(FRHICommandListImm
 	
 	GraphBuilder.Execute();
 
-	RHICmdList.BlockUntilGPUIdle();
+	RHICmdList.SubmitAndBlockUntilGPUIdle();
 
 	check(DepthMapTextureReadback.IsReady());
 
@@ -582,7 +580,7 @@ void FSpotLightRenderState::RenderStaticShadowDepthMap(FRHICommandListImmediate&
 	
 	GraphBuilder.Execute();
 
-	RHICmdList.BlockUntilGPUIdle();
+	RHICmdList.SubmitAndBlockUntilGPUIdle();
 
 	check(DepthMapTextureReadback.IsReady());
 
@@ -685,7 +683,7 @@ void FPointLightRenderState::RenderStaticShadowDepthMap(FRHICommandListImmediate
 	
 	GraphBuilder.Execute();
 
-	RHICmdList.BlockUntilGPUIdle();
+	RHICmdList.SubmitAndBlockUntilGPUIdle();
 
 	check(DepthMapTextureReadback.IsReady());
 
@@ -779,7 +777,7 @@ void FRectLightRenderState::RenderStaticShadowDepthMap(FRHICommandListImmediate&
 	
 	GraphBuilder.Execute();
 
-	RHICmdList.BlockUntilGPUIdle();
+	RHICmdList.SubmitAndBlockUntilGPUIdle();
 
 	check(DepthMapTextureReadback.IsReady());
 

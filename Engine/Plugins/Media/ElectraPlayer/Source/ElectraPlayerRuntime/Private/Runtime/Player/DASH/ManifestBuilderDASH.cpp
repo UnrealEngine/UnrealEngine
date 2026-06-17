@@ -221,7 +221,7 @@ namespace DASHUrlHelpers
 		RootDocument = InMPDUrl;
 		if (!RootDocument.Parsed.Parse(RootDocument.URL))
 		{
-			UE_LOG(LogElectraPlayer, Error, TEXT("Could not parse the MPD URL when building element URL"));
+			UE_LOGF(LogElectraPlayer, Error, "Could not parse the MPD URL when building element URL");
 			return false;
 		}
 		TArray<FParsedDASHMediaURL> Base, Work;
@@ -237,7 +237,7 @@ namespace DASHUrlHelpers
 					FURL_RFC3986 nextUrl;
 					if (!nextUrl.Parse(bu->GetURL()))
 					{
-						UE_LOG(LogElectraPlayer, Error, TEXT("Could not parse a <BaseURL> element while resolving URL"));
+						UE_LOGF(LogElectraPlayer, Error, "Could not parse a <BaseURL> element while resolving URL");
 						return false;
 					}
 					FParsedDASHMediaURL& nxt(Work.Emplace_GetRef());
@@ -254,13 +254,13 @@ namespace DASHUrlHelpers
 						}
 						if (bu->GetDVBPriority().IsSet() && bu->GetDVBPriority().Value() < 0)
 						{
-							UE_LOG(LogElectraPlayer, Error, TEXT("Invalid @priority found on <BaseURL> element while resolving URL"));
+							UE_LOGF(LogElectraPlayer, Error, "Invalid @priority found on <BaseURL> element while resolving URL");
 							return false;
 						}
 						nxt.DVBpriority = bu->GetDVBPriority().GetWithDefault(1);
 						if (bu->GetDVBWeight().IsSet() && bu->GetDVBWeight().Value() < 0)
 						{
-							UE_LOG(LogElectraPlayer, Error, TEXT("Invalid @weight found on <BaseURL> element while resolving URL"));
+							UE_LOGF(LogElectraPlayer, Error, "Invalid @weight found on <BaseURL> element while resolving URL");
 							return false;
 						}
 						nxt.DVBweight = bu->GetDVBWeight().GetWithDefault(1);
@@ -279,7 +279,7 @@ namespace DASHUrlHelpers
 					}
 					else if (!Base[nI].ATOComplete.IsSet() && bu->GetAvailabilityTimeComplete().IsSet() && Base[nI].ATOComplete.Value() != bu->GetAvailabilityTimeComplete().Value())
 					{
-						UE_LOG(LogElectraPlayer, Warning, TEXT("Inconsistent @availabilityTimeComplete found on hierarchical <BaseURL> elements while resolving URL"));
+						UE_LOGF(LogElectraPlayer, Warning, "Inconsistent @availabilityTimeComplete found on hierarchical <BaseURL> elements while resolving URL");
 						// Use the child element's attribute here.
 						nxt.ATOComplete = bu->GetAvailabilityTimeComplete();
 					}
@@ -304,32 +304,17 @@ namespace DASHUrlHelpers
 
 	/**
 	 * Collects BaseURL elements beginning at the specified element up the MPD hierarchy.
-	 * At most one BaseURL per level is added to the output. If a preferred service location is specified the BaseURL element matching this will
-	 * be added. If no BaseURL on that level matching the preferred service location the first BaseURL element is used.
+	 * At most one BaseURL per level is added to the output, with only the first BaseURL element being used.
 	 * Results are added in hierarchy order, eg. MPD, Period, Adaptation, Representation.
 	 */
-	void GetAllHierarchyBaseURLs(IPlayerSessionServices* InPlayerSessionServices, TArray<TSharedPtrTS<const FDashMPD_BaseURLType>>& OutBaseURLs, TSharedPtrTS<const IDashMPDElement> StartingAt, const TCHAR* PreferredServiceLocation)
+	void GetAllHierarchyBaseURLs(IPlayerSessionServices* InPlayerSessionServices, TArray<TSharedPtrTS<const FDashMPD_BaseURLType>>& OutBaseURLs, TSharedPtrTS<const IDashMPDElement> StartingAt)
 	{
 		while(StartingAt.IsValid())
 		{
 			const TArray<TSharedPtrTS<FDashMPD_BaseURLType>>& ElementBaseURLs = StartingAt->GetBaseURLs();
-			if (PreferredServiceLocation == nullptr || *PreferredServiceLocation == TCHAR(0))
+			if (ElementBaseURLs.Num())
 			{
-				if (ElementBaseURLs.Num())
-				{
-					OutBaseURLs.Insert(ElementBaseURLs[0], 0);
-				}
-			}
-			else
-			{
-				for(int32 i=ElementBaseURLs.Num()-1; i>=0; --i)
-				{
-					if (i == 0 || ElementBaseURLs[i]->GetServiceLocation().Equals(PreferredServiceLocation))
-					{
-						OutBaseURLs.Insert(ElementBaseURLs[i], 0);
-						break;
-					}
-				}
+				OutBaseURLs.Insert(ElementBaseURLs[0], 0);
 			}
 			StartingAt = StartingAt->GetParentElement();
 		}
@@ -1056,8 +1041,6 @@ FErrorDetail FManifestBuilderDASH::BuildFromMPD(TSharedPtrTS<FManifestDASHIntern
 
 FErrorDetail FManifestDASHInternal::PrepareRemoteElementLoadRequest(TArray<TWeakPtrTS<FMPDLoadRequestDASH>>& OutRemoteElementLoadRequests, TWeakPtrTS<IDashMPDElement> InElementWithXLink, int64 RequestID)
 {
-	const TCHAR* PreferredServiceLocation = nullptr;
-
 	FErrorDetail Error;
 	TSharedPtrTS<IDashMPDElement> XElem = InElementWithXLink.Pin();
 	if (XElem.IsValid())
@@ -1100,7 +1083,7 @@ FErrorDetail FManifestDASHInternal::PrepareRemoteElementLoadRequest(TArray<TWeak
 			else
 			{
 				TArray<TSharedPtrTS<const FDashMPD_BaseURLType>> OutBaseURLs;
-				DASHUrlHelpers::GetAllHierarchyBaseURLs(PlayerSessionServices, OutBaseURLs, XElem->GetParentElement(), PreferredServiceLocation);
+				DASHUrlHelpers::GetAllHierarchyBaseURLs(PlayerSessionServices, OutBaseURLs, XElem->GetParentElement());
 				if (!DASHUrlHelpers::BuildAbsoluteElementURL(URL, UrlATO, bATOComplete, MPDRoot->GetDocumentURL(), OutBaseURLs, XlinkHRef))
 				{
 					// Not resolving to an absolute URL is very unlikely as we had to load the MPD itself from somewhere.
@@ -1198,7 +1181,6 @@ void FManifestDASHInternal::TransformIntoEpicEvent()
 		}
 		if (Params.Num())
 		{
-			OriginalPresentationDuration = GetDuration();
 			EpicEventType = bStaticStart ? EEpicEventType::Static : EEpicEventType::Dynamic;
 			// Get the event start time. This is either a Posix time in seconds since the Epoch (1/1/1970) or the special
 			// word 'now' optionally followed by a value to be added or subtracted from now.
@@ -2098,7 +2080,7 @@ void FManifestDASHInternal::PreparePeriodAdaptationSets(TSharedPtrTS<FPeriod> Pe
 				{
 					TMediaOptionalValue<bool> bTimeComplete;
 					TArray<TSharedPtrTS<const FDashMPD_BaseURLType>> BaseURLElements;
-					DASHUrlHelpers::GetAllHierarchyBaseURLs(PlayerSessionServices, BaseURLElements, MPDRepresentation, nullptr);
+					DASHUrlHelpers::GetAllHierarchyBaseURLs(PlayerSessionServices, BaseURLElements, MPDRepresentation);
 					for(auto &segTemp : SegmentTemplate)
 					{
 						if (!bTimeComplete.IsSet())

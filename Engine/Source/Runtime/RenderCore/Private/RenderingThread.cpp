@@ -17,6 +17,7 @@
 #include "Misc/CoreDelegates.h"
 #include "Misc/ScopeLock.h"
 #include "RHI.h"
+#include "RenderCommandStateStream.h"
 #include "RenderCore.h"
 #include "RenderCommandFence.h"
 #include "RenderDeferredCleanup.h"
@@ -43,7 +44,7 @@
 FCoreRenderDelegates::FOnFlushRenderingCommandsStart FCoreRenderDelegates::OnFlushRenderingCommandsStart;
 FCoreRenderDelegates::FOnFlushRenderingCommandsEnd FCoreRenderDelegates::OnFlushRenderingCommandsEnd;
 
-UE_TRACE_CHANNEL_DEFINE(RenderCommandsChannel);
+UE_TRACE_CHANNEL_DEFINE(RenderCommandsChannel, "Render thread command execution and synchronization.");
 
 RENDERCORE_API bool GIsThreadedRendering = false;
 RENDERCORE_API bool GUseThreadedRendering = false;
@@ -288,14 +289,10 @@ static void AdvanceRenderingThreadStats(int64 StatsFrame, int32 DisableChangeTag
 	}
 	FThreadStats::AddMessage(FStatConstants::AdvanceFrame.GetEncodedName(), EStatOperation::AdvanceFrameEventRenderThread, Frame);
 
-#if RHI_NEW_GPU_PROFILER
 	// Propagate the stats frame value down to the end-of-pipe thread.
 	UE::Stats::FStats::StatsFrameRT = Frame;
-#else
-	FThreadStats::AddMessage(FStatConstants::AdvanceFrame.GetEncodedName(), EStatOperation::AdvanceFrameEventEndOfPipe, Frame);
-#endif
 
-	if( IsInActualRenderingThread() )
+	if (IsInActualRenderingThread())
 	{
 		FThreadStats::ExplicitFlush();
 	}
@@ -559,6 +556,8 @@ static FString BuildRenderingThreadName( uint32 ThreadIndex )
 	return FString::Printf( TEXT( "%s %u" ), *FName( NAME_RenderThread ).GetPlainNameString(), ThreadIndex );
 }
 
+static FRunnableThread* GRenderingThread = nullptr;
+
 static void StartRenderingThread()
 {
 	check(IsInGameThread());
@@ -820,7 +819,7 @@ void CheckRenderingThreadHealth()
 	{
 		GErrorHist[0] = 0;
 		GIsCriticalError = false;
-		UE_LOG(LogRendererCore, Fatal,TEXT("Rendering thread exception:\r\n%s"),*GRenderingThreadError);
+		UE_LOGF(LogRendererCore, Fatal,"Rendering thread exception:\r\n%ls",*GRenderingThreadError);
 	}
 
 	if (IsInGameThread())
@@ -1104,7 +1103,7 @@ static void HandleRenderTaskHang(uint32 ThreadThatHung, double HangDuration)
 	}
 	
 #if !PLATFORM_WINDOWS || (PLATFORM_USE_MINIMAL_HANG_DETECTION && 1)
-	UE_LOG(LogRendererCore, Fatal, TEXT("GameThread timed out waiting for %s after %.02f secs"), *ThreadName, HangDuration);
+	UE_LOGF(LogRendererCore, Fatal, "GameThread timed out waiting for %ls after %.02f secs", *ThreadName, HangDuration);
 #else
 	// Capture the stack in the thread that hung
 	static const int32 MaxStackFrames = 100;
@@ -1123,10 +1122,10 @@ static void HandleRenderTaskHang(uint32 ThreadThatHung, double HangDuration)
 	
 	// Dump the callstack and the thread name to log
 	FString StackTrimmed;
-	UE_LOG(LogRendererCore, Error, TEXT("GameThread timed out waiting for %s after %.02f seconds:"), *ThreadName, HangDuration);
+	UE_LOGF(LogRendererCore, Error, "GameThread timed out waiting for %ls after %.02f seconds:", *ThreadName, HangDuration);
 	for (int32 Idx = 0; Idx < StackLines.Num(); Idx++)
 	{
-		UE_LOG(LogRendererCore, Error, TEXT("  %s"), *StackLines[Idx]);
+		UE_LOGF(LogRendererCore, Error, "  %ls", *StackLines[Idx]);
 		if (StackTrimmed.Len() < 512)
 		{
 			StackTrimmed += TEXT("  ");
@@ -1139,6 +1138,7 @@ static void HandleRenderTaskHang(uint32 ThreadThatHung, double HangDuration)
 		*ThreadName, HangDuration, LINE_TERMINATOR, *StackTrimmed, LINE_TERMINATOR);
 	
 	GLog->Panic();
+	FCoreDelegates::OnHandleSystemHang.Broadcast();
 	ReportHang(*ErrorMessage, StackFrames, NumStackFrames, ThreadThatHung);
 	if (FApp::CanEverRender())
 	{
@@ -1146,6 +1146,8 @@ static void HandleRenderTaskHang(uint32 ThreadThatHung, double HangDuration)
 			*NSLOCTEXT("MessageDialog", "ReportHangError_Body", "The application has hung and will now close. We apologize for the inconvenience.").ToString(),
 			*NSLOCTEXT("MessageDialog", "ReportHangError_Title", "Application Hang Detected").ToString());
 	}
+	
+	GIsCriticalError = true;
 	FPlatformMisc::RequestExit(true, TEXT("GameThreadWaitForTask"));
 #endif
 }
@@ -1172,7 +1174,7 @@ static void GameThreadWaitForTask(const UE::Tasks::FTask& Task, bool bEmptyGameT
 			NumRecursiveCalls++;
 			if (NumRecursiveCalls > 1)
 			{
-				UE_LOG(LogRendererCore,Warning,TEXT("FlushRenderingCommands called recursively! %d calls on the stack."), NumRecursiveCalls);
+				UE_LOGF(LogRendererCore,Warning,"FlushRenderingCommands called recursively! %d calls on the stack.", NumRecursiveCalls);
 			}
 			if (NumRecursiveCalls > 1 || FTaskGraphInterface::Get().IsThreadProcessingTasks(ENamedThreads::GameThread))
 			{
@@ -1228,7 +1230,7 @@ static void GameThreadWaitForTask(const UE::Tasks::FTask& Task, bool bEmptyGameT
 				bRenderThreadEnsured |= FDebug::IsEnsuring();
 
 #if !WITH_EDITOR
-#if !PLATFORM_IOS && !PLATFORM_MAC // @todo MetalMRT: Timeout isn't long enough...
+#if !PLATFORM_IOS && !PLATFORM_MAC // @todo Metal: Timeout isn't long enough...
 				// editor threads can block for quite a while... 
 				if (!bDone && !bRenderThreadEnsured)
 				{
@@ -1311,20 +1313,6 @@ void FlushRenderingCommands()
 	delete PendingCleanupObjects;
 
 	FCoreRenderDelegates::OnFlushRenderingCommandsEnd.Broadcast();
-}
-
-void FlushPendingDeleteRHIResources_GameThread()
-{
-	ENQUEUE_RENDER_COMMAND(FlushPendingDeleteRHIResources)(
-		[](FRHICommandListImmediate& RHICmdList)
-	{
-		RHICmdList.ImmediateFlush(EImmediateFlushType::FlushRHIThreadFlushResources);
-	});
-}
-
-void FlushPendingDeleteRHIResources_RenderThread()
-{
-	FRHICommandListImmediate::Get().ImmediateFlush(EImmediateFlushType::FlushRHIThreadFlushResources);
 }
 
 FRHICommandListImmediate& GetImmediateCommandList_ForRenderCommand()
@@ -1438,21 +1426,21 @@ static void HandleRHIThreadEnableChanged(const TArray<FString>& Args)
 	{
 	case 0:
 		GPendingRHIThreadMode = ERHIThreadMode::None;
-		UE_LOG(LogConsoleResponse, Display, TEXT("RHI thread will be disabled."))
+		UE_LOGF(LogConsoleResponse, Display, "RHI thread will be disabled.")
 		break;
 
 	case 1:
 		GPendingRHIThreadMode = ERHIThreadMode::DedicatedThread;
-		UE_LOG(LogConsoleResponse, Display, TEXT("RHI thread will be enabled (dedicated thread)."))
+		UE_LOGF(LogConsoleResponse, Display, "RHI thread will be enabled (dedicated thread).")
 		break;
 
 	case 2:
 		GPendingRHIThreadMode = ERHIThreadMode::Tasks;
-		UE_LOG(LogConsoleResponse, Display, TEXT("RHI thread will be enabled (task threads)."))
+		UE_LOGF(LogConsoleResponse, Display, "RHI thread will be enabled (task threads).")
 		break;
 
 	default:
-		UE_LOG(LogConsoleResponse, Display, TEXT("Usage: r.RHIThread.Enable 0=off,  1=dedicated thread,  2=task threads; Currently %d"), IsRunningRHIInSeparateThread() ? (IsRunningRHIInDedicatedThread() ? 1 : 2) : 0);
+		UE_LOGF(LogConsoleResponse, Display, "Usage: r.RHIThread.Enable 0=off,  1=dedicated thread,  2=task threads; Currently %d", IsRunningRHIInSeparateThread() ? (IsRunningRHIInDedicatedThread() ? 1 : 2) : 0);
 		break;
 	}
 }
@@ -1516,11 +1504,8 @@ void FCommandList::Release()
 
 //////////////////////////////////////////////////////////////////////////
 
-static void ExecuteCommand(FRHICommandList* RHICmdList, const FRenderCommandFunctionVariant& Function, const FRenderCommandTag& Tag)
+static void ExecuteCommand_NoMarker(FRHICommandList* RHICmdList, const FRenderCommandFunctionVariant& Function)
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE_USE_ON_CHANNEL(Tag.GetSpecId(), Tag.GetName(), EventScope, RenderCommandsChannel, true);
-	FScopeCycleCounter Scope(Tag.GetStatId(), true);
-
 	switch (Function.GetIndex())
 	{
 	case FRenderCommandFunctionVariant::IndexOfType<TUniqueFunction<void(FRHICommandListImmediate&)>>():
@@ -1536,6 +1521,20 @@ static void ExecuteCommand(FRHICommandList* RHICmdList, const FRenderCommandFunc
 		break;
 
 	default: checkNoEntry();
+	}
+}
+
+static void ExecuteCommand(FRHICommandList* RHICmdList, const FRenderCommandFunctionVariant& Function, const FRenderCommandTag& Tag)
+{
+	if (Tag.GetStatId().IsValidStat())
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE_USE_ON_CHANNEL(Tag.GetSpecId(), Tag.GetName(), EventScope, RenderCommandsChannel, !GCycleStatsShouldEmitNamedEvents);
+		FScopeCycleCounter Scope(Tag.GetStatId(), true);
+		ExecuteCommand_NoMarker(RHICmdList, Function);
+	}
+	else
+	{
+		ExecuteCommand_NoMarker(RHICmdList, Function);
 	}
 }
 
@@ -1905,6 +1904,11 @@ void FRenderThreadCommandPipe::EnqueueAndLaunch(FRenderCommandList* CommandList)
 
 void FRenderThreadCommandPipe::EnqueueAndLaunch(TUniqueFunction<void(FRHICommandListImmediate&)>&& Function, const FRenderCommandTag& Tag)
 {
+#if WITH_STATE_STREAM
+	if (RenderCommandStateStream_AddCommand(Function, Tag))
+		return;
+#endif
+
 	Mutex.Lock();
 	const bool bWasEmpty = Context->CommandList.Enqueue(FRenderCommandFunctionVariant(TInPlaceType<TUniqueFunction<void(FRHICommandListImmediate&)>>(), MoveTemp(Function)), Tag);
 	Mutex.Unlock();
@@ -2475,6 +2479,7 @@ namespace FFrameEndSync
 
 	void Sync(EFlushMode FlushMode)
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(Sync_RenderingThread);
 		static bool bRecursive = false;
 		TGuardValue<bool> RecursionGuard(bRecursive, true);
 
@@ -2496,20 +2501,6 @@ namespace FFrameEndSync
 		SCOPE_CYCLE_COUNTER(STAT_FrameSyncTime);
 
 		check(IsInGameThread());
-
-	#if !UE_BUILD_SHIPPING && PLATFORM_SUPPORTS_FLIP_TRACKING
-		// Set the FrameDebugInfo on platforms that have accurate frame tracking.
-		ENQUEUE_RENDER_COMMAND(FrameDebugInfo)(
-			[CurrentFrameCounter = GFrameCounter, CurrentInputTime = GInputTime](FRHICommandListImmediate& RHICmdList)
-		{
-			RHICmdList.EnqueueLambda(
-				[CurrentFrameCounter, CurrentInputTime](FRHICommandListImmediate&)
-			{
-				// Set the FrameCount and InputTime for input latency stats and flip debugging.
-				RHISetFrameDebugInfo(GRHIPresentCounter - 1, CurrentFrameCounter, CurrentInputTime);
-			});
-		});
-	#endif
 
 		// Always sync with the render thread (either current frame, or N-1 frame)
 		RenderThreadFences.Emplace();

@@ -22,6 +22,7 @@
 #include "Layout/Visibility.h"
 #include "Math/UnrealMathSSE.h"
 #include "Misc/Attribute.h"
+#include "Misc/InputState.h"
 #include "Rendering/DrawElements.h"
 #include "Rendering/RenderingCommon.h"
 #include "SCurveEditorPanel.h"
@@ -213,6 +214,8 @@ FReply SCurveEditorViewContainer::OnKeyDown(const FGeometry& MyGeometry, const F
 	if (!ToolReply.IsEventHandled() && 
 		IsScrubTimeKeyEvent(InKeyEvent))
 	{
+		UE::CurveEditor::InputState::SetKeyPressed(InKeyEvent.GetKey(), true);
+		UE::CurveEditor::InputState::SetScrubTimeKeyPressed(InKeyEvent.GetKey(), true);
 		bIsScrubbingTime = true;
 		return FReply::Handled();
 	}
@@ -231,6 +234,8 @@ FReply SCurveEditorViewContainer::OnKeyUp(const FGeometry& MyGeometry, const FKe
 	if (!ToolReply.IsEventHandled() && 
 		IsScrubTimeKeyEvent(InKeyEvent) && bIsScrubbingTime )
 	{
+		UE::CurveEditor::InputState::SetKeyPressed(InKeyEvent.GetKey(), false);
+		UE::CurveEditor::InputState::SetScrubTimeKeyPressed(InKeyEvent.GetKey(), false);
 		bIsScrubbingTime = false;
 		if (DragOperation.IsSet())
 		{
@@ -247,6 +252,13 @@ FReply SCurveEditorViewContainer::OnPreviewMouseButtonDown(const FGeometry& MyGe
 {
 	bCaughtMouseDown = true;
 
+	bIsScrubbingTime = UE::CurveEditor::InputState::IsScrubTimeCommandPressed(FCurveEditorCommands::Get().ScrubTime);
+
+	if (bIsScrubbingTime && MouseEvent.GetEffectingButton() == EKeys::LeftMouseButton)
+	{
+		return OnMouseButtonDown(MyGeometry, MouseEvent);
+	}
+
 	if (CurveEditor->GetCurrentTool())
 	{
 		return CurveEditor->GetCurrentTool()->OnMouseButtonDown(AsShared(), MyGeometry, MouseEvent);
@@ -257,6 +269,8 @@ FReply SCurveEditorViewContainer::OnPreviewMouseButtonDown(const FGeometry& MyGe
 
 FReply SCurveEditorViewContainer::OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 {
+	bIsScrubbingTime = UE::CurveEditor::InputState::IsScrubTimeCommandPressed(FCurveEditorCommands::Get().ScrubTime);
+
 	FVector2D MousePixel = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
 
 	// Marquee Selection or time scrub
@@ -264,6 +278,8 @@ FReply SCurveEditorViewContainer::OnMouseButtonDown(const FGeometry& MyGeometry,
 	{
 		if (bIsScrubbingTime)
 		{
+			UE::CurveEditor::InputState::SetCommandPressed(FCurveEditorCommands::Get().ScrubTime, MouseEvent.GetModifierKeys(), true);
+
 			DragOperation = FCurveEditorDelayedDrag(MousePixel, MouseEvent.GetEffectingButton());
 			DragOperation->DragImpl = MakeUnique<FCurveEditorDragOperation_ScrubTime>(CurveEditor.Get());
 		}
@@ -276,38 +292,23 @@ FReply SCurveEditorViewContainer::OnMouseButtonDown(const FGeometry& MyGeometry,
 		DragOperation->DragImpl->MouseButtonDown(InitialPosition, MyGeometry, MouseEvent);
 		return FReply::Handled();
 	}
-	// Middle Click + Alt Pan
-	else if (MouseEvent.GetEffectingButton() == EKeys::MiddleMouseButton)
+	// Alt RMB always Zoom Timeline
+	else if (MouseEvent.IsAltDown() && MouseEvent.GetEffectingButton() == EKeys::RightMouseButton)
 	{
-		if (MouseEvent.IsAltDown())
-		{
-			DragOperation = FCurveEditorDelayedDrag(MousePixel, MouseEvent.GetEffectingButton());
-			DragOperation->DragImpl = MakeUnique<FCurveEditorDragOperation_PanInput>(CurveEditor.Get());
-			const FVector2D InitialPosition = DragOperation->GetInitialPosition();
-			DragOperation->DragImpl->MouseButtonDown(InitialPosition, MyGeometry, MouseEvent);
-			return FReply::Handled();
-		}
+		DragOperation = FCurveEditorDelayedDrag(MousePixel, MouseEvent.GetEffectingButton());
+		DragOperation->DragImpl = MakeUnique<FCurveEditorDragOperation_Zoom>(CurveEditor.Get(), nullptr);
+		const FVector2D InitialPosition = DragOperation->GetInitialPosition();
+		DragOperation->DragImpl->MouseButtonDown(InitialPosition, MyGeometry, MouseEvent);
+		return FReply::Handled();
 	}
+	// Pan Timeline
 	else if (CurveEditor->GetSettings()->AllowMousePan(MouseEvent))
 	{
-		// Zoom Timeline
-		if (MouseEvent.IsAltDown())
-		{
-			DragOperation = FCurveEditorDelayedDrag(MousePixel, MouseEvent.GetEffectingButton());
-			DragOperation->DragImpl = MakeUnique<FCurveEditorDragOperation_Zoom>(CurveEditor.Get(), nullptr);
-			const FVector2D InitialPosition = DragOperation->GetInitialPosition();
-			DragOperation->DragImpl->MouseButtonDown(InitialPosition, MyGeometry, MouseEvent);
-			return FReply::Handled();
-		}
-		// Pan Timeline
-		else
-		{
-			DragOperation = FCurveEditorDelayedDrag(MousePixel, MouseEvent.GetEffectingButton());
-			DragOperation->DragImpl = MakeUnique<FCurveEditorDragOperation_PanInput>(CurveEditor.Get());
-			const FVector2D InitialPosition = DragOperation->GetInitialPosition();
-			DragOperation->DragImpl->MouseButtonDown(InitialPosition, MyGeometry, MouseEvent);
-			return FReply::Handled();
-		}
+		DragOperation = FCurveEditorDelayedDrag(MousePixel, MouseEvent.GetEffectingButton());
+		DragOperation->DragImpl = MakeUnique<FCurveEditorDragOperation_PanInput>(CurveEditor.Get());
+		const FVector2D InitialPosition = DragOperation->GetInitialPosition();
+		DragOperation->DragImpl->MouseButtonDown(InitialPosition, MyGeometry, MouseEvent);
+		return FReply::Handled();
 	}
 
 	return FReply::Unhandled();
@@ -382,6 +383,10 @@ FReply SCurveEditorViewContainer::OnMouseButtonUp(const FGeometry& MyGeometry, c
 	{
 		DragOperation->DragImpl->MouseButtonUp(MyGeometry, MouseEvent);
 	}
+	if (!Reply.IsEventHandled() && bIsScrubbingTime && MouseEvent.GetEffectingButton() == EKeys::LeftMouseButton)
+	{
+		Reply = FReply::Handled();
+	}
 	if (DragOperation.IsSet() && DragOperation->IsDragging())
 	{
 		FVector2D InitialPosition = DragOperation->GetInitialPosition();
@@ -408,6 +413,19 @@ FReply SCurveEditorViewContainer::OnMouseButtonUp(const FGeometry& MyGeometry, c
 	return Reply.ReleaseMouseCapture();
 }
 
+FReply SCurveEditorViewContainer::OnMouseWheel(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+{
+	if (TimeSliderController)
+	{
+		const FReply Reply = TimeSliderController->OnTimeSliderMouseWheel(*this, MyGeometry, MouseEvent);
+		if (Reply.IsEventHandled())
+		{
+			return Reply;
+		}
+	}
+	return FReply::Unhandled();
+}
+
 void SCurveEditorViewContainer::OnMouseCaptureLost(const FCaptureLostEvent& CaptureLostEvent)
 {
 #if WITH_EDITOR
@@ -427,6 +445,12 @@ void SCurveEditorViewContainer::OnMouseCaptureLost(const FCaptureLostEvent& Capt
 }
 FCursorReply SCurveEditorViewContainer::OnCursorQuery(const FGeometry& MyGeometry, const FPointerEvent& CursorEvent) const
 {
+	const bool bIsScrubCommand = UE::CurveEditor::InputState::IsScrubTimeCommandPressed(FCurveEditorCommands::Get().ScrubTime);
+	if (bIsScrubCommand)
+	{
+		return FCursorReply::Cursor(EMouseCursor::ResizeLeftRight);
+	}
+
 	// Override the cursor while the Marquee select is happening. Ideally we'd be able to do a "+" and "-" while holding
 	// shift and alt, but there's not built in OS cursor to do this.
 	if (DragOperation.IsSet() && DragOperation->IsDragging())
@@ -440,6 +464,8 @@ FCursorReply SCurveEditorViewContainer::OnCursorQuery(const FGeometry& MyGeometr
 
 void SCurveEditorViewContainer::OnFocusLost(const FFocusEvent& InFocusEvent)
 {
+	bIsScrubbingTime = false;
+
 	if (DragOperation.IsSet())
 	{
 		DragOperation->Cancel();

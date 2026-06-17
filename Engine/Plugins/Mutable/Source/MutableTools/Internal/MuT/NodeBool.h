@@ -26,7 +26,7 @@ namespace UE::Mutable::Private
 	protected:
 
 		/** Forbidden. Manage with the Ptr<> template. */
-		inline ~NodeBool() {}
+		inline ~NodeBool() = default;
 
 	private:
 
@@ -51,7 +51,7 @@ namespace UE::Mutable::Private
 	protected:
 
 		/** Forbidden. Manage with the Ptr<> template. */
-		~NodeBoolConstant() {}
+		~NodeBoolConstant() = default;
 
 	private:
 
@@ -80,7 +80,7 @@ namespace UE::Mutable::Private
 	protected:
 
 		/** Forbidden. Manage with the Ptr<> template. */
-		~NodeBoolParameter() {}
+		~NodeBoolParameter() = default;
 
 	private:
 
@@ -105,7 +105,7 @@ namespace UE::Mutable::Private
 	protected:
 
 		/** Forbidden. Manage with the Ptr<> template. */
-		~NodeBoolNot() {}
+		~NodeBoolNot() = default;
 
 	private:
 
@@ -131,7 +131,7 @@ namespace UE::Mutable::Private
 	protected:
 
 		/** Forbidden. Manage with the Ptr<> template. */
-		~NodeBoolAnd() {}
+		~NodeBoolAnd() = default;
 
 	private:
 

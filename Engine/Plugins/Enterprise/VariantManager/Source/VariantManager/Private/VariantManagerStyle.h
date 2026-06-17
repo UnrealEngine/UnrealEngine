@@ -15,6 +15,8 @@ public:
 		FSlateStyleRegistry::UnRegisterSlateStyle(*this);
 	}
 
+	static const FName GetAppStyleSetName();
+
 	static FVariantManagerStyle& Get()
 	{
 		static FVariantManagerStyle Inst;

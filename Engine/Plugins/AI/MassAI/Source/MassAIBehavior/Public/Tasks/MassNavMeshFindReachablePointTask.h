@@ -7,6 +7,7 @@
 #include "MassNavMeshFindReachablePointTask.generated.h"
 
 struct FAgentRadiusFragment;
+struct FAgentHeightFragment;
 struct FStateTreeExecutionContext;
 struct FTransformFragment;
 namespace UE::MassBehavior
@@ -47,4 +48,5 @@ protected:
 
 	TStateTreeExternalDataHandle<FTransformFragment> TransformHandle;
 	TStateTreeExternalDataHandle<FAgentRadiusFragment> AgentRadiusHandle;
+	TStateTreeExternalDataHandle<FAgentHeightFragment> AgentHeightHandle;
 };

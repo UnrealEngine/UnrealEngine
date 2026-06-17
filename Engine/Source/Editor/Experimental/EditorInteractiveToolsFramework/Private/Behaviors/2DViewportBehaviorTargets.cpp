@@ -80,7 +80,7 @@ void FEditor2DScrollBehaviorTarget::OnClickDrag(const FInputDeviceRay& DragPos)
 		switch (ViewportClient->GetViewportType())
 		{
 		case LVT_OrthoXY:
-			CameraDisplacement = FVector(-DX * UnitsPerPixel, -DY * UnitsPerPixel, 0.0);
+			CameraDisplacement = FVector(-DY * UnitsPerPixel, DX * UnitsPerPixel, 0.0);
 			break;
 		case LVT_OrthoXZ:
 			CameraDisplacement = FVector(-DX * UnitsPerPixel, 0.0, DY * UnitsPerPixel);
@@ -89,7 +89,7 @@ void FEditor2DScrollBehaviorTarget::OnClickDrag(const FInputDeviceRay& DragPos)
 			CameraDisplacement = FVector(0.0, -DX * UnitsPerPixel, DY * UnitsPerPixel);
 			break;
 		case LVT_OrthoNegativeXY:
-			CameraDisplacement = FVector(DX * UnitsPerPixel, -DY * UnitsPerPixel, 0.0);
+			CameraDisplacement = FVector(-DY * UnitsPerPixel, -DX * UnitsPerPixel, 0.0);
 			break;
 		case LVT_OrthoNegativeXZ:
 			CameraDisplacement = FVector(DX * UnitsPerPixel, 0.0, DY * UnitsPerPixel);

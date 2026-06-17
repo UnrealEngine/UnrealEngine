@@ -99,7 +99,7 @@ namespace AutomationTool
 		private IEnumerable<FileReference> FindSourceJsons(string Source)
 		{
 			// source is a folder
-			DirectoryReference SourceDirectory = DirectoryReference.FromString(Source);
+			DirectoryReference SourceDirectory = new(Source);
 			if (DirectoryReference.Exists(SourceDirectory))
 			{
 				return DirectoryReference.EnumerateFiles( SourceDirectory, "*.json" );
@@ -111,7 +111,7 @@ namespace AutomationTool
 
 
 			// source is a file
-			FileReference JsonFile = FileReference.FromString(Source);
+			FileReference JsonFile = new(Source);
 
 			// for multiprocess cook, additional json files may have been created alongside this one, myfile-1.json, myfile-2.json etc
 			string BaseFileName = JsonFile.GetFileNameWithoutExtension();

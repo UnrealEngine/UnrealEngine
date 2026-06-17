@@ -3,6 +3,7 @@
 #include "NiagaraDataInterfaceEmitterBinding.h"
 #include "NiagaraConstants.h"
 #include "NiagaraEmitterInstance.h"
+#include "NiagaraScriptRuntimeData.h"
 #include "NiagaraSystem.h"
 #include "NiagaraSystemInstance.h"
 
@@ -32,7 +33,12 @@ FNiagaraEmitterInstance* FNiagaraDataInterfaceEmitterBinding::Resolve(const FNia
 			{
 				if (NiagaraScript != nullptr)
 				{
-					const FNiagaraScriptResolvedDataInterfaceInfo* MatchingResolvedDataInterface = NiagaraScript->GetResolvedDataInterfaces().FindByPredicate(
+					const FNiagaraScriptRuntimeData* ScriptRuntimeData = NiagaraSystem->GetScriptRuntimeData(nullptr, *NiagaraScript).Get();
+					if (ScriptRuntimeData == nullptr)
+					{
+						continue;
+					}
+					const FNiagaraScriptResolvedDataInterfaceInfo* MatchingResolvedDataInterface = ScriptRuntimeData->GetResolvedDataInterfaces().FindByPredicate(
 						[&DataInterface](const FNiagaraScriptResolvedDataInterfaceInfo& ResolvedDataInterface) { return ResolvedDataInterface.ResolvedDataInterface == DataInterface; });
 					if (MatchingResolvedDataInterface != nullptr)
 					{
@@ -58,7 +64,7 @@ FNiagaraEmitterInstance* FNiagaraDataInterfaceEmitterBinding::Resolve(const FNia
 		}
 		if ( FNiagaraUtilities::LogVerboseWarnings() )
 		{
-			UE_LOG(LogNiagara, Warning, TEXT("EmitterBinding failed to find self emitter"));
+			UE_LOGF(LogNiagara, Warning, "EmitterBinding failed to find self emitter");
 		}
 	}
 	else
@@ -67,7 +73,7 @@ FNiagaraEmitterInstance* FNiagaraDataInterfaceEmitterBinding::Resolve(const FNia
 		{
 			if ( FNiagaraUtilities::LogVerboseWarnings() )
 			{
-				UE_LOG(LogNiagara, Warning, TEXT("EmitterName has not been set but we are in Other mode"));
+				UE_LOGF(LogNiagara, Warning, "EmitterName has not been set but we are in Other mode");
 			}
 			return nullptr;
 		}
@@ -90,7 +96,7 @@ FNiagaraEmitterInstance* FNiagaraDataInterfaceEmitterBinding::Resolve(const FNia
 
 		if (FNiagaraUtilities::LogVerboseWarnings())
 		{
-			UE_LOG(LogNiagara, Warning, TEXT("EmitterBinding failed to find emitter '%s' it might not exist or has been cooked out"), *EmitterNameString);
+			UE_LOGF(LogNiagara, Warning, "EmitterBinding failed to find emitter '%ls' it might not exist or has been cooked out", *EmitterNameString);
 		}
 	}
 	return nullptr;
@@ -128,9 +134,14 @@ const FNiagaraEmitterHandle* FNiagaraDataInterfaceEmitterBinding::ResolveHandle(
 					bool bFoundDI = false;
 					bool bIsEmitterNamespace = false;
 					EmitterData->ForEachScript(
-						[DataInterface, &bFoundDI, &bIsEmitterNamespace](const UNiagaraScript* Script)
+						[OwnerSystem, &EmitterHandle, DataInterface, &bFoundDI, &bIsEmitterNamespace](const UNiagaraScript* Script)
 						{
-							for (const FNiagaraScriptResolvedDataInterfaceInfo& ResolvedDI : Script->GetResolvedDataInterfaces())
+							const FNiagaraScriptRuntimeData* ScriptRuntimeData = OwnerSystem->GetScriptRuntimeData(&EmitterHandle, *Script).Get();
+							if (ScriptRuntimeData == nullptr)
+							{
+								return;
+							}
+							for (const FNiagaraScriptResolvedDataInterfaceInfo& ResolvedDI : ScriptRuntimeData->GetResolvedDataInterfaces())
 							{
 								if (ResolvedDI.ResolvedDataInterface == DataInterface)
 								{
@@ -152,7 +163,12 @@ const FNiagaraEmitterHandle* FNiagaraDataInterfaceEmitterBinding::ResolveHandle(
 			TArray<UNiagaraScript*> SystemScripts = { OwnerSystem->GetSystemSpawnScript(), OwnerSystem->GetSystemUpdateScript() };
 			for (UNiagaraScript* SystemScript : SystemScripts)
 			{
-				for (const FNiagaraScriptResolvedDataInterfaceInfo& ResolvedDI : SystemScript->GetResolvedDataInterfaces())
+				const FNiagaraScriptRuntimeData* ScriptRuntimeData = OwnerSystem->GetScriptRuntimeData(nullptr, *SystemScript).Get();
+				if (ScriptRuntimeData == nullptr)
+				{
+					continue;
+				}
+				for (const FNiagaraScriptResolvedDataInterfaceInfo& ResolvedDI : ScriptRuntimeData->GetResolvedDataInterfaces())
 				{
 					if (ResolvedDI.ResolvedDataInterface == DataInterface)
 					{

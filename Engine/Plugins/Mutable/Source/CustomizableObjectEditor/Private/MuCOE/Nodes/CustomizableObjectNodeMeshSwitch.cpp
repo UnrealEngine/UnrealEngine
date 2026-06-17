@@ -12,18 +12,9 @@
 
 void UCustomizableObjectNodeMeshSwitch::BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion)
 {
-	Super::BackwardsCompatibleFixup(CustomizableObjectCustomVersion);
+	PinType = UEdGraphSchema_CustomizableObject::PC_Mesh;
 	
-	if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::BugPinsSwitch)
-	{
-		OutputPinReference = FindPin(TEXT("Mesh"));	
-	}
-}
-
-
-FName UCustomizableObjectNodeMeshSwitch::GetCategory() const
-{
-	return UEdGraphSchema_CustomizableObject::PC_Mesh;
+	Super::BackwardsCompatibleFixup(CustomizableObjectCustomVersion);
 }
 
 

@@ -156,7 +156,7 @@ public:
 
 	/** Trainer file name. The name of the python file to use for training. Do NOT include the '.py' file extension. */
 	UPROPERTY(EditAnywhere, Category = "LearningAgents")
-	FString TrainerFileName = TEXT("learning_agents.train_ppo");
+	FString TrainerFileName = TEXT("learning_core.train_behavior_cloning");
 
 public:
 
@@ -168,6 +168,9 @@ public:
 
 	/** Gets the Custom Trainer Module Path  */
 	UE_API FString GetCustomTrainerModulePath() const;
+
+	/** Gets the NNE Runtime Basic CPU Python content path. Auto-discovers from the plugin if not overridden. */
+	UE_API FString GetNneCpuContentPath() const;
 };
 
 #undef UE_API

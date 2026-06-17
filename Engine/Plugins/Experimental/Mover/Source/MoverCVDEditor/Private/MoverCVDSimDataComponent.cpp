@@ -35,7 +35,7 @@ void UMoverCVDSimDataComponent::ClearData()
 	FrameSimDataArray.Reset();
 }
 
-bool UMoverCVDSimDataComponent::FindAndUnwrapSimDataForParticle(uint32 ParticleID, TSharedPtr<FMoverCVDSimDataWrapper>& OutSimDataWrapper, TSharedPtr<FMoverSyncState>& OutSyncState, TSharedPtr<FMoverInputCmdContext>& OutInputCmd, TSharedPtr<FMoverDataCollection>& OutLocalSimData)
+bool UMoverCVDSimDataComponent::FindAndUnwrapSimDataForParticle(uint32 ParticleID, TSharedPtr<FMoverCVDSimDataWrapper>& OutSimDataWrapper, TSharedPtr<FMoverSyncState>& OutSyncState, TSharedPtr<FMoverInputCmdContext>& OutInputCmd, TArray<TPair<FName, TSharedPtr<FMoverDataCollection>>>& OutLocalSimDataSections)
 {
 	// Look for a sim data corresponding to ParticleID
 	TSharedPtr<FMoverCVDSimDataWrapper>* FoundSimData = FrameSimDataArray.FindByPredicate
@@ -62,13 +62,13 @@ bool UMoverCVDSimDataComponent::FindAndUnwrapSimDataForParticle(uint32 ParticleI
 		DeserializedMoverStates = MakeShared<FDeserializedMoverStates>();
 		// This means that the SimData wasn't deserialized yet, so we do it now
 		// Otherwise we use the cached version
-		UE::MoverUtils::FMoverCVDRuntimeTrace::UnwrapSimData(*SimDataPtr, DeserializedMoverStates->InputCommand, DeserializedMoverStates->SyncState, DeserializedMoverStates->LocalSimData);
+		UE::MoverUtils::FMoverCVDRuntimeTrace::UnwrapSimData(*SimDataPtr, DeserializedMoverStates->InputCommand, DeserializedMoverStates->SyncState, DeserializedMoverStates->LocalSimDataSections);
 	}
 	if (DeserializedMoverStates)
 	{
 		OutSyncState = DeserializedMoverStates->SyncState;
 		OutInputCmd = DeserializedMoverStates->InputCommand;
-		OutLocalSimData = DeserializedMoverStates->LocalSimData;
+		OutLocalSimDataSections = DeserializedMoverStates->LocalSimDataSections;
 	}
 
 	return true;

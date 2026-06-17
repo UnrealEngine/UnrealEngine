@@ -9,10 +9,8 @@ namespace UnrealBuildTool.Rules
             PrivateDependencyModuleNames.AddRange(
                 new string[]
                 {
-					"AssetTools",
 					"ComputeFramework",
 					"Core",
-					"CoreUObject",
 					"Engine",
 					"UnrealEd",
 				}

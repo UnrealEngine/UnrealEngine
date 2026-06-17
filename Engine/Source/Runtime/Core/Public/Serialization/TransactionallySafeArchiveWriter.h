@@ -112,7 +112,7 @@ private:
 		if (bRegisteredCommitHandler)
 		{
 			// If we already have a registered commit handler, we are either within a transaction or are committing/aborting.
-			check(AutoRTFM::IsTransactional() || AutoRTFM::IsCommittingOrAborting());
+			check(!AutoRTFM::IsIdle());
 			return true;
 		}
 		else if (AutoRTFM::IsTransactional())

@@ -2,12 +2,17 @@
 
 #pragma once
 
-#include <string_view>
+#include "epic_rtc/containers/epic_rtc_array.h"
 
-namespace EpicRtc::Signalling::JoinParameters
+#pragma pack(push, 8)
+
+struct EpicRtcSignallingJoinParameters
 {
+    EpicRtcSignallingJoinOptionsArrayInterface* _options;
+    uint8_t _reservedAudioStreamsMaxPoolSize;
+    EpicRtcBool _audioOnly;
+};
 
-    inline static const std::string_view JOIN_OPTIONS = "join_options";
-    inline static const std::string_view RESERVED_AUDIO_STREAMS_MAX_POOL_SIZE = "reserved_audio_streams_max_pool_size";
+static_assert(sizeof(EpicRtcSignallingJoinParameters) == 16);  // Ensure EpicRtcSignallingJoinParameters is expected size on all platforms
 
-}  // namespace EpicRtc::Signalling::JoinParameters
+#pragma pack(pop)

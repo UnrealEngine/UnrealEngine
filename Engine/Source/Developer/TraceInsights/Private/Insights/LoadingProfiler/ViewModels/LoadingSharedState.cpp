@@ -222,7 +222,11 @@ const TCHAR* FLoadingSharedState::GetEventNameByPackageAndExportClassName(uint32
 
 const TCHAR* FLoadingSharedState::GetEventName(uint32 Depth, const TraceServices::FLoadTimeProfilerCpuEvent& Event) const
 {
-	return GetEventNameDelegate.Execute(Depth, Event);
+	if (GetEventNameDelegate.IsBound())
+	{
+		return GetEventNameDelegate.Execute(Depth, Event);
+	}
+	return TEXT("");
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -235,6 +239,7 @@ void FLoadingSharedState::SetColorSchema(int32 Schema)
 	case 1: GetEventNameDelegate = FLoadingTrackGetEventNameDelegate::CreateRaw(this, &FLoadingSharedState::GetEventNameByPackageName); break;
 	case 2: GetEventNameDelegate = FLoadingTrackGetEventNameDelegate::CreateRaw(this, &FLoadingSharedState::GetEventNameByExportClassName); break;
 	case 3: GetEventNameDelegate = FLoadingTrackGetEventNameDelegate::CreateRaw(this, &FLoadingSharedState::GetEventNameByPackageAndExportClassName); break;
+	default: GetEventNameDelegate.Unbind();
 	};
 
 	for (const auto& KV : LoadingTracks)

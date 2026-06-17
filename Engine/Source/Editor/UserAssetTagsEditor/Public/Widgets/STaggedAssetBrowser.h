@@ -17,6 +17,7 @@
 
 #define UE_API USERASSETTAGSEDITOR_API
 
+class SAssetPicker;
 class UTaggedAssetBrowserMenuContext;
 struct FAssetPickerConfig;
 
@@ -53,6 +54,9 @@ class STaggedAssetBrowser : public SCompoundWidget
 {
 public:
 	DECLARE_DELEGATE_RetVal(TArray<TSharedRef<FFrontendFilter>>, FOnGetExtraFrontendFilters)
+	DECLARE_DELEGATE_OneParam(FOnOverrideAssetPickerConfig, FAssetPickerConfig&)
+	DECLARE_DELEGATE_OneParam(FOnActiveSectionChanged, const UTaggedAssetBrowserSection*)
+	DECLARE_DELEGATE(FOnPrimaryFilterSelectionChanged)
 
 	/** Contains override names for specific menu names. By default, the ProfileName is used as suffix for all menus. */
 	struct FInterfaceOverrideProfiles
@@ -90,6 +94,13 @@ public:
 		SLATE_EVENT(FOnExtendAddFilterMenu, OnExtendAddFilterMenu)
 		/** An additional, always active filter */
 		SLATE_EVENT(FOnShouldFilterAsset, OnAdditionalShouldFilterAsset)
+
+		/**
+		 * Generic Callback for editors to customize our asset picker config before we create it. So that we don't have to update our API every time the asset picker changes.
+		 * Use with care, as we do not guarantee STaggedAssetBrowser functionality will work depending on customizations done. 
+		 * Consider capturing existing values if previous functionality may be important to you.
+		 */
+		SLATE_EVENT(FOnOverrideAssetPickerConfig, OnOverrideAssetPickerConfig)
 		
 		/** If supplied, will generate a custom tooltip when hovering over an asset. */
 		SLATE_EVENT(FOnGenerateAssetWidget, OnGenerateAssetTooltipWidget)
@@ -97,16 +108,27 @@ public:
 		/** If supplied, determines whether an asset should get a custom tooltip. Requires OnGenerateAssetTooltipWidget to be bound. */
 		SLATE_EVENT(FOnIsAssetValidForCustomToolTip, OnIsAssetValidForCustomToolTip)
 
+		/** Determines the asset selection mode; single asset selection by default. */
 		SLATE_ARGUMENT(ESelectionMode::Type, AssetSelectionMode)
+
+		/** The event that triggers when an asset has been selected. */
 		SLATE_EVENT(FOnAssetSelected, OnAssetSelected)
+
+		/** The event that triggers when an asset has been activated (double clicked, custom buttons to proceed etc.). */
 		SLATE_EVENT(FOnAssetsActivated, OnAssetsActivated)
 		
 		/** An additional widget to attach below the asset browser. */
 		SLATE_ARGUMENT(TSharedPtr<SWidget>, AdditionalBottomWidget)
+
+		/** Called when the active section changes. Fired after internal state has been updated. */
+		SLATE_EVENT(FOnActiveSectionChanged, OnActiveSectionChanged)
+
+		/** Called when the primary filter tree selection changes. */
+		SLATE_EVENT(FOnPrimaryFilterSelectionChanged, OnPrimaryFilterSelectionChanged)
 	SLATE_END_ARGS()
 
 	
-	void Construct(const FArguments& InArgs, const UTaggedAssetBrowserConfiguration& InTaggedAssetBrowserConfiguration);
+	UE_API void Construct(const FArguments& InArgs, const UTaggedAssetBrowserConfiguration& InTaggedAssetBrowserConfiguration);
 
 	UE_API STaggedAssetBrowser();
 	UE_API virtual ~STaggedAssetBrowser() override;
@@ -118,6 +140,18 @@ public:
 	UE_API TArray<UClass*> GetDisplayedAssetTypes() const;
 
 	UE_API TAttribute<const FMainMRUFavoritesList*> GetFavoritesListAttribute() const;
+
+	/** Returns the currently active section, or nullptr if no section is active. */
+	UE_API const UTaggedAssetBrowserSection* GetActiveSection() const;
+
+	/** Returns the asset picker widget inside this browser, if it exists */
+	UE_API TSharedPtr<SAssetPicker> GetAssetPicker() const;
+
+	/** Returns the currently selected primary filter items. */
+	UE_API TArray<const UTaggedAssetBrowserFilterBase*> GetSelectedPrimaryFilters() const;
+
+	/** Returns all primary filter items in the current section, regardless of selection. */
+	UE_API TArray<const UTaggedAssetBrowserFilterBase*> GetAllPrimaryFilters() const;
 
 private:
 	void InitializeValues();
@@ -133,9 +167,11 @@ private:
 	FARFilter CreateCurrentBackendFilter() const;
 	
 	bool ShouldFilterAsset(const FAssetData& AssetData) const;
+	bool NeedsCustomTabArea() const;
 
 	void PopulateSectionsSlot();
 	void PopulatePrimaryFiltersSlot();
+	void PopulateAssetBrowserSplitterSlot();
 	void PopulateAssetBrowserContentSlot();
 	void PopulateCustomTabsSlot();
 
@@ -145,7 +181,6 @@ private:
 
 	/** We initialize the duplicated filters contained in the filter root of the asset so that the filters have context available. */
 	void InitializeFilters();
-	TArray<UTaggedAssetBrowserFilterBase*> GetAllFilters() const;
 
 private:
 	/** This has to be called whenever any kind of filtering changes and refreshes the actual asset view */
@@ -185,7 +220,6 @@ private:
 
 	/** Sections functionality */
 	void OnSectionSelected(const UTaggedAssetBrowserSection* InTaggedAssetBrowserSection);
-	const UTaggedAssetBrowserSection* GetActiveSection() const;
 
 	void OnGetChildFiltersForFilter(TObjectPtr<UHierarchyElement> PrimaryFilter, TArray<TObjectPtr<UHierarchyElement>>& OutChildren) const;
 	bool OnCompareFiltersForEquality(const UTaggedAssetBrowserFilterBase& PrimaryFilterA, const UTaggedAssetBrowserFilterBase& PrimaryFilterB) const;
@@ -197,8 +231,6 @@ private:
 	TSharedPtr<SWidget> OnGetAssetContextMenu(const TArray<FAssetData>& AssetData) const;
 	TSharedRef<SToolTip> OnGetCustomAssetTooltip(FAssetData& AssetData);
 	void OnPrimaryFilterSelected(TObjectPtr<UHierarchyElement> Filter, ESelectInfo::Type Arg);
-	
-	TArray<const UTaggedAssetBrowserFilterBase*> GetSelectedFilters() const;
 
 	TArray<TSharedRef<FFrontendFilter>> OnGetExtraFrontendFilters() const;
 	
@@ -227,6 +259,9 @@ private:
 	FOnGetExtraFrontendFilters OnGetExtraFrontendFiltersDelegate;
 	FOnExtendAddFilterMenu OnExtendAddFilterMenuDelegate;
 	FOnShouldFilterAsset OnAdditionalShouldFilterAssetDelegate;
+	FOnOverrideAssetPickerConfig OnOverrideAssetPickerConfigDelegate;
+	FOnActiveSectionChanged OnActiveSectionChangedDelegate;
+	FOnPrimaryFilterSelectionChanged OnPrimaryFilterSelectionChangedDelegate;
 	ESelectionMode::Type AssetSelectionMode = ESelectionMode::Single;
 	TSharedPtr<IPropertyHandle> PropertyHandle;
 	TArray<FAssetData> AdditionalReferencingAssets;
@@ -238,8 +273,9 @@ private:
 	TSharedPtr<STreeView<TObjectPtr<UHierarchyElement>>> PrimaryFilterSelector;
 	TSharedPtr<STaggedAssetBrowserContent> AssetBrowserContent;
 
-	SHorizontalBox::FSlot* SectionsSlot = nullptr;
 	SSplitter::FSlot* PrimaryFiltersSlot = nullptr;
+	SHorizontalBox::FSlot* SectionsSlot = nullptr;
+	SHorizontalBox::FSlot* AssetBrowserAreaSplitterSlot = nullptr;
 	SSplitter::FSlot* AssetBrowserContentSlot = nullptr;
 	SSplitter::FSlot* CustomTabsSlot = nullptr;
 	SVerticalBox::FSlot* AdditionalWidgetSlot = nullptr;
@@ -292,21 +328,18 @@ public:
 
 	UE_API void Construct(const FArguments& InArgs, const UTaggedAssetBrowserConfiguration& Configuration);
 
-	UE_API STaggedAssetBrowserWindow();
-	UE_API virtual ~STaggedAssetBrowserWindow() override;
+	STaggedAssetBrowserWindow() {}
+	virtual ~STaggedAssetBrowserWindow() override {}
 	
 	UE_API bool HasSelectedAssets() const;
+	
 	UE_API TArray<FAssetData> GetSelectedAssets() const;
 	
 protected:	
-	UE_API void OnAssetsActivated(const TArray<FAssetData>& AssetData, EAssetTypeActivationMethod::Type ActivationType);
-
-	UE_API virtual void OnFocusLost(const FFocusEvent& InFocusEvent) override;
 	UE_API virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
+	
 protected:
 	TSharedPtr<STaggedAssetBrowser> AssetBrowser;
-private:
-	FOnAssetsActivated OnAssetsActivatedDelegate;
 };
 
 #undef UE_API

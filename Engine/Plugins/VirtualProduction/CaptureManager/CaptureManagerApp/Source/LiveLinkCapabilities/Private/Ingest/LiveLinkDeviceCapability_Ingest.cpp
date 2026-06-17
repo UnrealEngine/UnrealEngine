@@ -82,6 +82,18 @@ void ILiveLinkDeviceCapability_Ingest::RunIngestProcess_Implementation(UIngestCa
 	RunIngestProcess(InProcessHandle);
 }
 
+void ILiveLinkDeviceCapability_Ingest::UpdateTakeList_Implementation(UIngestCapability_UpdateTakeListCallback* InCallback)
+{
+	StopToken = StopRequester.CreateToken();
+
+	RunUpdateTakeList(InCallback);
+}
+
+void ILiveLinkDeviceCapability_Ingest::RequestAbortUpdateTakeList_Implementation()
+{
+	StopRequester.RequestStop();
+}
+
 UIngestCapability_TakeInformation* ILiveLinkDeviceCapability_Ingest::GetTakeInformation_Implementation(int32 InTakeId) const
 {
 	TOptional<FTakeMetadata> TakeMetadataOpt = GetTakeMetadata(InTakeId);
@@ -115,6 +127,17 @@ TArray<int32> ILiveLinkDeviceCapability_Ingest::GetTakeIdentifiers_Implementatio
 	TakeMetadataMap.GetKeys(TakeIdentifiers);
 
 	return TakeIdentifiers;
+}
+
+TOptional<FTakeMetadata> ILiveLinkDeviceCapability_Ingest::GetTakeMetadata(int32 InTakeId) const
+{
+	FScopeLock Lock(&TakeMetadataMutex);
+	if (const FTakeMetadata* TakeMetadata = TakeMetadataMap.Find(InTakeId))
+	{
+		return *TakeMetadata;
+	}
+
+	return {};
 }
 
 void ILiveLinkDeviceCapability_Ingest::ExecuteProcessFinishedReporter(const UIngestCapability_ProcessHandle* InProcessHandle, TValueOrError<void, FIngestCapability_Error> InMaybeError)
@@ -212,15 +235,9 @@ bool ILiveLinkDeviceCapability_Ingest::UpdateTake(int32 InTakeId, FTakeMetadata 
 	return false;
 }
 
-TOptional<FTakeMetadata> ILiveLinkDeviceCapability_Ingest::GetTakeMetadata(int32 InTakeId) const
+bool ILiveLinkDeviceCapability_Ingest::IsUpdateTakeListAbortRequested() const
 {
-	FScopeLock Lock(&TakeMetadataMutex);
-	if (const FTakeMetadata* TakeMetadata = TakeMetadataMap.Find(InTakeId))
-	{
-		return *TakeMetadata;
-	}
-
-	return {};
+	return StopToken.IsStopRequested();
 }
 
 void ILiveLinkDeviceCapability_Ingest::RunIngestProcess(const UIngestCapability_ProcessHandle* InProcessHandle)

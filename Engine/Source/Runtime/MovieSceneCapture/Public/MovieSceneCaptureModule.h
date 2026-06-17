@@ -17,7 +17,7 @@ class IMovieSceneCaptureModule : public IModuleInterface
 public:
 	static IMovieSceneCaptureModule& Get()
 	{
-		static const FName ModuleName(TEXT("MovieSceneCapture"));
+		static const FName ModuleName("MovieSceneCapture");
 		return FModuleManager::LoadModuleChecked< IMovieSceneCaptureModule >(ModuleName);
 	}
 

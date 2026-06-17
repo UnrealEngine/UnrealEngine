@@ -3,116 +3,151 @@
 #pragma once
 
 #include "Containers/ContainersFwd.h"
+#include "IREECompilerRDG.h"
+#include "Misc/SecureHash.h"
 #include "NNERuntimeIREECompiler.h"
+#include "NNERuntimeIREEMetaData.h"
 #include "NNETypes.h"
-#include "UObject/Class.h"
 
-#include "NNERuntimeIREEModelData.generated.h"
-
-/**
- * IREE model data class.
- */
-UCLASS()
-class UNNERuntimeIREEModelDataCPU : public UObject
+namespace UE::NNERuntimeIREE::CPU::Private
 {
-	GENERATED_BODY()
-
-public:
-	// UObject interface
-	virtual void Serialize(FArchive& Ar) override;
-	// End of UObject interface
-
 	/**
-	 * Check data for matching Guid and Version without deserializing everything.
+	 * IREECpu model data class.
 	 */
-	static bool IsSameGuidAndVersion(TConstArrayView64<uint8> Data, FGuid Guid, int32 Version);
+	class FModelData
+	{
+	public:
+		/**
+		 * Loads this model from Data that was produced using the Store method
+		 *
+		 * @return true if loading was successfull, false otherwise, this leaves the object in an undefined state
+		 */
+		bool Load(TConstArrayView64<uint8> Data);
 
-	/**
-	 * A Guid that uniquely identifies this IREE model data.
-	 */
-	FGuid GUID;
+		/**
+		* Serializes this model into Data
+		*
+		* @return true if storing was successfull, false otherwise
+		*/
+		bool Store(TArray64<uint8>& Data);
 
-	/**
-	 * Current version of this IREE model data.
-	 */
-	int32 Version;
+		/**
+		 * Check data for matching Guid and Version without deserializing everything.
+		 */
+		static bool IsSameGuidAndVersion(TConstArrayView64<uint8> Data, FGuid Guid, int32 Version);
 
-	/**
-	 * A Guid that uniquely identifies the model.
-	 */
-	FGuid FileId;
+		/**
+		 * A Guid that uniquely identifies this IREE model data.
+		 */
+		FGuid GUID;
 
-	/**
-	 * Serialized module meta data.
-	 */
-	TArray64<uint8> ModuleMetaData;
+		/**
+		 * Current version of this IREE model data.
+		 */
+		int32 Version;
 
-	/**
-	 * Serialized compiler output.
-	 */
-	TArray64<uint8> CompilerResult;
-};
+		/**
+		 * A Guid that uniquely identifies the model.
+		 */
+		FGuid FileId;
 
-/**
- * IREE model data header RDG struct.
- */
-USTRUCT()
-struct FNNERuntimeIREEModelDataHeaderRDG
+		/**
+		 * Module meta data.
+		 */
+		FModuleMetaData ModuleMetaData;
+
+		/**
+		 * Compiler output.
+		 */
+		FNNERuntimeIREECompilerResultCPU CompilerResult;
+
+		/**
+		* Hash of the compiler that created CompilerResult
+		*/
+		FMD5Hash CompilerHash;
+
+	private:
+		void Serialize(FArchive& Ar);
+	};
+} // UE::NNERuntimeIREE::CPU::Private
+
+
+namespace UE::NNERuntimeIREE::RDG::Private
 {
-	GENERATED_BODY()
+	/**
+	 * IREERdg model data header struct.
+	 */
+	struct FModelDataHeader
+	{
+		void Serialize(FArchive& Ar);
+
+		/**
+		 * A Guid that uniquely identifies this IREE model data.
+		 */
+		FGuid GUID;
+
+		/**
+		 * Current version of this IREE model data.
+		 */
+		int32 Version = 0;
+
+		/**
+		 * A Guid that uniquely identifies the model.
+		 */
+		FGuid FileId;
+
+		/**
+		 * List of shader platforms supported by this IREE model data.
+		 */
+		TArray<FString> ShaderPlatforms;
+
+		/**
+		* Hash of the compiler that created CompilerResult
+		*/
+		FMD5Hash CompilerHash;
+	};
 
 	/**
-	 * A Guid that uniquely identifies this IREE model data.
+	 * IREERdg model data class.
 	 */
-	UPROPERTY()
-	FGuid GUID;
+	class FModelData
+	{
+	public:
+		/**
+		 * Loads this model from Data that was produced using the Store method
+		 *
+		 * @return true if loading was successfull, false otherwise, this leaves the object in an undefined state
+		 */
+		bool Load(TConstArrayView64<uint8> Data);
 
-	/**
-	 * Current version of this IREE model data.
-	 */
-	UPROPERTY()
-	int32 Version = 0;
+		/**
+		* Serializes this model into Data
+		*
+		* @return true if storing was successfull, false otherwise
+		*/
+		bool Store(TArray64<uint8>& Data);
 
-	/**
-	 * A Guid that uniquely identifies the model.
-	 */
-	UPROPERTY()
-	FGuid FileId;
+		/**
+		 * Gets Header without loading entire ModelData and checks for matching Guid and Version
+		 */
+		static bool ReadHeaderAndIsSameGuidAndVersion(FArchive& Ar, FGuid Guid, int32 Version, FModelDataHeader& OutHeader);
 
-	/**
-	 * List of shader platforms supported by this IREE model data.
-	 */
-	UPROPERTY()
-	TArray<FString> ShaderPlatforms;
-};
+		/**
+		 * Model data header.
+		 */
+		FModelDataHeader Header;
 
-/**
- * IREE model data RDG class.
- */
-UCLASS()
-class UNNERuntimeIREEModelDataRDG : public UObject
-{
-	GENERATED_BODY()
+		/**
+		 * Module meta data.
+		 */
+		FModuleMetaData ModuleMetaData;
 
-public:
-	// UObject interface
-	virtual void Serialize(FArchive& Ar) override;
-	// End of UObject interface
+		/**
+		 * Compiler output.
+		 */
+		FIREECompilerRDGResult CompilerResult;
 
-	static FNNERuntimeIREEModelDataHeaderRDG ReadHeader(FArchive& Ar);
-
-	/**
-	 * Model data header.
-	 */
-	FNNERuntimeIREEModelDataHeaderRDG Header;
-
-	/**
-	 * Serialized module meta data.
-	 */
-	TArray64<uint8> ModuleMetaData;
-
-	/**
-	 * Serialized compiler output.
-	 */
-	TArray64<uint8> CompilerResult;
-};
+	private:
+		void Serialize(FArchive& Ar);
+	};
+} // UE::NNERuntimeIREE::RDG::Private

@@ -42,12 +42,21 @@ public:
 		Bad,
 	};
 
-	FKPIValue(FName NewCategory, FText NewDisplayCategory, FName NewName, FText NewDisplayName, float NewInitialValue, TOptional<float> NewThresholdValue, FKPIValue::ECompare NewCompare = ECompare::LessThan, FKPIValue::EDisplayType NewDisplayType=EDisplayType::Number, FKPIValue::EState NewState= NotSet):
+	enum ESeverity : uint8
+	{
+		Minor,
+		Major,
+		Critical,
+	};
+
+	FKPIValue(FName NewCategory, FText NewDisplayCategory, FName NewName, FText NewDisplayName, FKPIValue::ESeverity NewSeverity, float NewInitialValue, TOptional<float> NewThresholdValue,
+		FKPIValue::ECompare NewCompare = ECompare::LessThan, FKPIValue::EDisplayType NewDisplayType=EDisplayType::Number, FKPIValue::EState NewState=NotSet):
 		Id(FGuid::NewGuid()),
 		Category(NewCategory),
 		DisplayCategory(NewDisplayCategory),
 		Name(NewName),
 		DisplayName(NewDisplayName),
+		Severity(NewSeverity),
 		CurrentValue(NewInitialValue),
 		ThresholdValue(NewThresholdValue),
 		State(NewState),
@@ -76,6 +85,8 @@ public:
 	FText				DisplayName;
 
 	FName				Path;
+
+	ESeverity			Severity;
 
 	float				CurrentValue = 0;
 	TOptional<float>	ThresholdValue;
@@ -107,7 +118,7 @@ class FKPIHint
 public:
 	FGuid			Id;
 	FText			Message;
-	FText			URL;
+	FString			DocumentationLink;
 };
 
 typedef TMap<FGuid, FKPIHint> FKPIHints;
@@ -118,7 +129,7 @@ public:
 
 	FGuid							DeclareKPIValue(const FName Category, const FText DisplayCategory, const FName Name, const FText DisplayName, float InitialValue, TOptional<float> ThresholdValue, FKPIValue::ECompare Compare, FKPIValue::EDisplayType Type);
 	FGuid							DeclareKPIValue(const FKPIValue& Value);
-	bool							DeclareKPIHint(FGuid Id, const FText& HintMessage, const FText& HintURL);
+	bool							DeclareKPIHint(FGuid Id, const FText& HintMessage, const FString& DocumentationLink = FString());
 
 	bool							SetKPIValue(FGuid Id, float CurrentValue);
 	bool							SetKPIThreshold(FGuid Id, float ThresholdValue);

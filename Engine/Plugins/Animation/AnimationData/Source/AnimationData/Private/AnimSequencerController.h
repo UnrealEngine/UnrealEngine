@@ -6,6 +6,7 @@
 #include "Animation/AnimData/AnimDataModel.h"
 #include "Animation/AnimCurveTypes.h"
 #include "Animation/AnimData/IAnimationDataController.h"
+#include "ChangeTransactor.h"
 
 #include "AnimSequencerController.generated.h"
 
@@ -120,8 +121,10 @@ private:
 	void EnsureModelIsInitialized() const;
 
 	bool IgnoreSkeletonValidation() const;
+	virtual bool ShouldTransact(bool bInLocalShouldTransact) const override;
 private: 
 	int32 BracketDepth;
+	bool bShouldTransactBracket = false;
 
 	// UObject (typed) pointer to Model
 	UPROPERTY(transient)
@@ -133,4 +136,7 @@ private:
 	friend class FAnimDataControllerTestBase;
 	friend UE::Anim::FOpenBracketAction;
 	friend UE::Anim::FCloseBracketAction;
+
+	DECLARE_TRANSACTION_CONTROLLER
+
 };

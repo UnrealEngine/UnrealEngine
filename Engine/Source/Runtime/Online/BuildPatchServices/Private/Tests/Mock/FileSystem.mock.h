@@ -33,6 +33,12 @@ namespace BuildPatchServices
 			return Reader;
 		}
 
+		virtual TUniquePtr<FArchive> CreateFileReaderEx(const TCHAR* Filename, EReadFlags ReadFlags, IFileHandle** OutHandle) const override
+		{
+			check(OutHandle == nullptr); // The output parameter is not supported for fake implementation yet.
+			return CreateFileReader(Filename, ReadFlags);
+		}
+
 		virtual TUniquePtr<FArchive> CreateFileWriter(const TCHAR* Filename, EWriteFlags WriteFlags = EWriteFlags::None) const override
 		{
 			FScopeLock ScopeLock(&ThreadLock);
@@ -53,6 +59,18 @@ namespace BuildPatchServices
 			return false;
 		}
 
+		virtual bool LoadFileToArray(const TCHAR* Filename, TArray<uint8>& Contents) const override
+		{
+			MOCK_FUNC_NOT_IMPLEMENTED("FMockFileSystem::LoadFileToArray");
+			return false;
+		}
+
+		virtual bool SaveArrayToFile(const TCHAR* Filename, const TArray<uint8>& Contents) const override
+		{
+			MOCK_FUNC_NOT_IMPLEMENTED("FMockFileSystem::SaveArrayToFile");
+			return false;
+		}
+
 		virtual bool DirectoryExists(const TCHAR* DirectoryPath) const override
 		{
 			MOCK_FUNC_NOT_IMPLEMENTED("FMockFileSystem::DirectoryExists");
@@ -65,13 +83,19 @@ namespace BuildPatchServices
 			return false;
 		}
 
+		virtual bool DeleteDirectoryRecursively(const TCHAR* DirectoryPath) const override
+		{
+			MOCK_FUNC_NOT_IMPLEMENTED("FMockFileSystem::DeleteDirectoryRecursively");
+			return false;
+		}
+
 		virtual bool DeleteFile(const TCHAR* Filename) const override
 		{
 			MOCK_FUNC_NOT_IMPLEMENTED("FMockFileSystem::DeleteFile");
 			return false;
 		}
 
-		virtual bool MoveFile(const TCHAR* FileDest, const TCHAR* FileSource) const override
+		virtual bool MoveFile(const TCHAR* FileDest, const TCHAR* FileSource, bool bDoNotRetryOrError) const override
 		{
 			MOCK_FUNC_NOT_IMPLEMENTED("FMockFileSystem::MoveFile");
 			return false;
@@ -107,7 +131,7 @@ namespace BuildPatchServices
 
 		virtual bool GetTimeStamp(const TCHAR* Path, FDateTime& TimeStamp) const override
 		{
-			MOCK_FUNC_NOT_IMPLEMENTED("FMockFileSystem::CopyFile");
+			MOCK_FUNC_NOT_IMPLEMENTED("FMockFileSystem::GetTimeStamp");
 			return false;
 		}
 
@@ -129,6 +153,12 @@ namespace BuildPatchServices
 			return true;
 		}
 
+		virtual bool SetFileSize(const TCHAR* Filename, int64 FileSize) const override
+		{
+			MOCK_FUNC_NOT_IMPLEMENTED("FMockFileSystem::SetFileSize");
+			return false;
+		}
+
 		virtual bool FileExists(const TCHAR* Filename) const override
 		{
 			MOCK_FUNC_NOT_IMPLEMENTED("FMockFileSystem::FileExists");
@@ -141,15 +171,36 @@ namespace BuildPatchServices
 			return;
 		}
 
-		virtual void FindFilesRecursively(TArray<FString>& FoundFiles, const TCHAR* Directory, const TCHAR* FileExtension) const override
+		virtual void FindFilesRecursively(TArray<FString>& FoundFiles, const TCHAR* Directory, const TCHAR* FileExtension, bool bFollowSymlinks = true) const override
 		{
 			MOCK_FUNC_NOT_IMPLEMENTED("FMockFileSystem::FindFilesRecursively");
 			return;
 		}
 
-		virtual void ParallelFindFilesRecursively(TArray<FString>& FoundFiles, const TCHAR* Directory, const TCHAR* FileExtension = nullptr, EAsyncExecution AsyncExecution = EAsyncExecution::ThreadPool) const override
+		virtual void ParallelFindFilesRecursively(TArray<FString>& FoundFiles, const TCHAR* Directory, const TCHAR* FileExtension = nullptr, EAsyncExecution AsyncExecution = EAsyncExecution::ThreadPool, bool bFollowSymlinks = true) const override
 		{
-			FindFilesRecursively(FoundFiles, Directory, FileExtension);
+			FindFilesRecursively(FoundFiles, Directory, FileExtension, bFollowSymlinks);
+		}
+
+		virtual FFileStatData GetStatData(const TCHAR* FilenameOrDirectory) const override
+		{
+			if (!FileExists(FilenameOrDirectory))
+			{
+				return {};
+			}
+			FFileStatData Result;
+			Result.bIsDirectory = false;
+			Result.bIsValid = true;
+
+			Result.bIsValid &= GetFileSize(FilenameOrDirectory, Result.FileSize);
+			Result.bIsValid &= GetTimeStamp(FilenameOrDirectory, Result.ModificationTime);
+			Result.AccessTime = Result.ModificationTime;
+			Result.CreationTime = Result.ModificationTime;
+
+			EAttributeFlags Attributes;
+			Result.bIsValid &= GetAttributes(FilenameOrDirectory, Attributes);
+			Result.bIsReadOnly = EnumHasAllFlags(Attributes, EAttributeFlags::ReadOnly);
+			return Result;
 		}
 
 		virtual int64 GetAllowedBytesToWriteThrottledStorage(const TCHAR* DestinationPath = nullptr) const override

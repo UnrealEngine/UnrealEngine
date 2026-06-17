@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 
 namespace UnrealBuildTool
 {
@@ -12,7 +13,7 @@ namespace UnrealBuildTool
 	public class UniqueStringRegistry
 	{
 		// protect the InstanceMap
-		private object LockObject = new object();
+		private readonly Lock LockObject = new();
 
 		// holds a mapping of string name to single instance
 		private Dictionary<string, int> StringToInstanceMap = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
@@ -43,8 +44,7 @@ namespace UnrealBuildTool
 		public int FindOrAddByName(string Name)
 		{
 			// look for existing one
-			int Instance = -1;
-			if (!StringToInstanceMap.TryGetValue(Name, out Instance))
+			if (!StringToInstanceMap.TryGetValue(Name, out int Instance))
 			{
 				lock (LockObject)
 				{

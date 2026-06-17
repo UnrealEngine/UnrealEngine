@@ -57,6 +57,6 @@ protected:
 public:
 	FString ToString() const
 	{
-		return FString::Printf(TEXT("%llu:%s:%s:%s:%s"), SessionId, *Protocol, *Endpoint.ToString(), *SessionName, *NodeId.Get(TEXT("")));
+		return FString::Printf(TEXT("%llu:%s:%s:%s:%s"), SessionId, *Protocol, *Endpoint.ToString(), *SessionName, *NodeId.Get(FString()));
 	}
 };

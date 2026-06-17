@@ -111,9 +111,9 @@ ENUM_CLASS_FLAGS(EConcertDataStoreChangeNotificationOptions)
  *     FName Key(TEXT("Point"));
  *     FPoint2D Position{0, 0}
  *     GetDataStore().FetchOrAdd(Key, Position).Get();
- *     UE_LOG(MyLogCat, Display, TEXT("%d"), Session->GetDataStore().FetchAs<FPoint2D>(Key).Get().GetValue().x); // Prints 0
+ *     UE_LOGF(MyLogCat, Display, "%d", Session->GetDataStore().FetchAs<FPoint2D>(Key).Get().GetValue().x); // Prints 0
  *     GetDataStore().CompareExchange(Key, Position, Point2D{10, 20}).Get();
- *     UE_LOG(MyLogCat, Display, TEXT("%d"), Session->GetDataStore().FetchAs<FPoint2D>(Key).Get().GetValue().x); // Prints 10
+ *     UE_LOGF(MyLogCat, Display, "%d", Session->GetDataStore().FetchAs<FPoint2D>(Key).Get().GetValue().x); // Prints 10
  *
  *     // Store a shape.
  *     FShape Shape;

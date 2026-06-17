@@ -3,7 +3,7 @@
 #pragma once
 
 #include "PlainPropsTypes.h"
-#include "PlainPropsBind.h"
+#include "PlainPropsBindCtti.h"
 #include "PlainPropsBuild.h"
 #include "PlainPropsDiff.h"
 #include "PlainPropsLoadMember.h"
@@ -21,7 +21,7 @@ inline bool Track(bool bDiff, FDiffContext& Ctx, FMemberBindType Type, FMemberId
 {
 	if (bDiff)
 	{
-		Ctx.Out.Emplace(Type, ToOptional(Name), Meta, A, B);
+		Ctx.AddDiff({Type, ToOptional(Name), Meta, A, B, Ctx.LastSibling});
 	}
 	
 	return bDiff;
@@ -391,7 +391,7 @@ protected:
 	inline void AddBuiltItem(BuiltItemType Item)
 	{
 #if DO_CHECK
-		check(It < End);
+		check(It + sizeof(Item) <= End);
 #endif
 		reinterpret_cast<BuiltItemType&>(*It) = Item;
 		It += sizeof(Item);
@@ -466,5 +466,15 @@ public:
 	inline void AddItem(const FBuiltStruct* Item) {	FRangeSaverBase::AddBuiltItem(Item); }
 	using FRangeSaverBase::Finalize;
 };
+
+//////////////////////////////////////////////////////////////////////////
+
+PLAINPROPS_API void							SaveMember(FMemberBuilder& Out, const void* Struct, FMemberId Name, const FSaveContext& Ctx, FLeafMemberBinding Member);
+PLAINPROPS_API void							SaveMember(FMemberBuilder& Out, const void* Struct, FMemberId Name, const FSaveContext& Ctx, FRangeMemberBinding Member);
+PLAINPROPS_API void							SaveMember(FMemberBuilder& Out, const void* Struct, FMemberId Name, const FSaveContext& Ctx, FStructMemberBinding Member);
+
+//////////////////////////////////////////////////////////////////////////
+
+[[nodiscard]] PLAINPROPS_API FMemberSchema	CreateRangeSchema(FScratchAllocator& Scratch, FRangeMemberBinding Member);
 
 } // namespace PlainProps

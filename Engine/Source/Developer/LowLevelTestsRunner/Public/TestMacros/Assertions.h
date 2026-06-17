@@ -39,7 +39,7 @@
 			if (doEnsure && !bEncounteredEnsure) \
 				catchAssertionHandler.handleMessage( Catch::ResultWas::ExplicitFailure ,"Expected failure of `ensure` not received."); \
 		} INTERNAL_CATCH_CATCH( catchAssertionHandler ) \
-		INTERNAL_CATCH_REACT( catchAssertionHandler ) \
+		catchAssertionHandler.complete(); \
 	} while(false) \
 
 #define INTERNAL_UE_ENSURE_MSG(msg, macroName, doEnsure, resultDisposition, ensureExpr, ... ) \
@@ -52,7 +52,7 @@
 			if (doEnsure && !bEncounteredEnsure) \
 				catchAssertionHandler.handleMessage( Catch::ResultWas::ExplicitFailure, ( Catch::MessageStream() << "Expected failure of `ensure` with message '" << msg << "' not received" + ::Catch::StreamEndStop() ).m_stream.str() ); \
 		} INTERNAL_CATCH_CATCH( catchAssertionHandler ) \
-		INTERNAL_CATCH_REACT( catchAssertionHandler ) \
+		catchAssertionHandler.complete(); \
 	} while(false) \
 
 #define INTERNAL_UE_CHECK(macroName, doCheck, resultDisposition, checkExpr, ... ) \
@@ -65,7 +65,7 @@
 			if (doCheck && !bEncounteredEnsure) \
 				catchAssertionHandler.handleMessage( Catch::ResultWas::ExplicitFailure, "Expected failure of `check` not received"); \
 		} INTERNAL_CATCH_CATCH( catchAssertionHandler ) \
-		INTERNAL_CATCH_REACT( catchAssertionHandler ) \
+		catchAssertionHandler.complete(); \
 	} while(false) \
 
 #define INTERNAL_UE_CHECK_MSG(msg, macroName, doCheck, resultDisposition, checkExpr, ... ) \
@@ -78,6 +78,6 @@
 			if (doCheck && !bEncounteredEnsure) \
 				catchAssertionHandler.handleMessage( Catch::ResultWas::ExplicitFailure, ( Catch::MessageStream() << "Expected failure of `check` containing message '" << msg << "' not received" + ::Catch::StreamEndStop() ).m_stream.str() ); \
 		} INTERNAL_CATCH_CATCH( catchAssertionHandler ) \
-		INTERNAL_CATCH_REACT( catchAssertionHandler ) \
+		catchAssertionHandler.complete(); \
 	} while(false) \
 

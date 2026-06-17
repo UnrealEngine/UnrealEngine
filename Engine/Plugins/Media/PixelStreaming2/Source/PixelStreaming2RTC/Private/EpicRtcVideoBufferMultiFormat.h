@@ -25,7 +25,11 @@ namespace UE::PixelStreaming2
 		// Begin EpicRtcVideoBufferInterface
 		virtual void* GetData() override
 		{
-			unimplemented();
+			return nullptr;
+		}
+
+		virtual EpicRtcVideoBufferInterface* ToI420() override
+		{
 			return nullptr;
 		}
 
@@ -55,6 +59,8 @@ namespace UE::PixelStreaming2
 
 		virtual int GetWidth() override;
 		virtual int GetHeight() override;
+		virtual EpicRtcVideoBufferInterface* ToI420() override;
+
 
 		TRefCountPtr<FEpicRtcVideoBufferMultiFormat> GetLayer(FIntPoint Resolution) const;
 

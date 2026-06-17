@@ -30,12 +30,14 @@ class SAndroidWebBrowserWidget : public SViewport
 	SLATE_BEGIN_ARGS(SAndroidWebBrowserWidget)
 		: _InitialURL("about:blank")
 		, _UseTransparency(false)
+		, _EnablePaymentRequest(false)
 	{ }
 
 		SLATE_ARGUMENT(FString, InitialURL);
 		SLATE_ARGUMENT(bool, UseTransparency);
 		SLATE_ARGUMENT(TSharedPtr<FAndroidWebBrowserWindow>, WebBrowserWindow);
 		SLATE_ARGUMENT(FString, UserAgentApplication);
+		SLATE_ARGUMENT(bool, EnablePaymentRequest);
 
 	SLATE_END_ARGS()
 

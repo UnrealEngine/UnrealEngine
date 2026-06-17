@@ -25,6 +25,7 @@ namespace UnrealBuildTool.Rules
 				new string[]
 				{
 					"InputCore", // For ListView keyboard control
+					"Projects",
 					"Slate",
 					"SlateCore",
 					"VariantManagerContent",

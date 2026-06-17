@@ -26,6 +26,7 @@ public:
 		, Duration(FTimespan::Zero())
 		, SampleRate(0)
 		, Time(FTimespan::Zero())
+		, DecoderIndex(0)
 	{ }
 
 	/** Virtual destructor. */
@@ -38,16 +39,20 @@ public:
 	 *
 	 * @param InBuffer The sample's data buffer.
 	 * @param InSize The size of the sample buffer (in bytes).
+	 * @param InChannels The number of channels
+	 * @param InSampleRate Sampling rate
 	 * @param InTime The sample time (relative to presentation clock).
 	 * @param InDuration The duration for which the sample is valid.
+	 * @param InDecoderIndex Opaque value identifying the producing decoder
 	 */
 	void Initialize(
 		const uint8* InBuffer,
 		uint32 InSize,
 		uint32 InChannels,
 		uint32 InSampleRate,
-		FTimespan InTime,
-		FTimespan InDuration)
+		FMediaTimeStamp InTime,
+		FTimespan InDuration,
+		uint32 InDecoderIndex)
 	{
 		check(InBuffer && InSize > 0);
 
@@ -58,7 +63,12 @@ public:
 		Duration = InDuration;
 		SampleRate = InSampleRate;
 		Time = InTime;
+		DecoderIndex = InDecoderIndex;
 	}
+
+	DECLARE_DELEGATE_OneParam(FShutdownPoolableDlg, const FWebMMediaAudioSample*);
+	void SetShutdownPoolableDelegate(FShutdownPoolableDlg InDelegate)
+	{ ShutdownDelegate = MoveTemp(InDelegate); }
 
 public:
 
@@ -96,7 +106,7 @@ public:
 
 	virtual FMediaTimeStamp GetTime() const override
 	{
-		return FMediaTimeStamp(Time);
+		return Time;
 	}
 
 	const TArray<uint8>& GetDataBuffer() const
@@ -104,7 +114,14 @@ public:
 		return Buffer;
 	}
 
+	//~ IMediaPoolable interface
+	virtual void ShutdownPoolable() override
+	{ ShutdownDelegate.ExecuteIfBound(this); }
+
+	uint32 GetDecoderIndex() const
+	{ return DecoderIndex; }
 private:
+	FShutdownPoolableDlg ShutdownDelegate;
 
 	/** The sample's data buffer. */
 	TArray<uint8> Buffer;
@@ -119,7 +136,10 @@ private:
 	uint32 SampleRate;
 
 	/** Presentation time for which the sample was generated. */
-	FTimespan Time;
+	FMediaTimeStamp Time;
+
+	/** An identifier of the decoder that produced this sample */
+	uint32 DecoderIndex;
 };
 
 

@@ -14,6 +14,7 @@ class FName;
 class FNiagaraDetailSourcedArrayBuilder;
 class UNiagaraDataInterfaceSkeletalMesh;
 class USkeletalMesh;
+class USkinnedAsset;
 class SNiagaraNamePropertySelector;
 
 /** Details customization for Niagara skeletal mesh data interface. */
@@ -38,7 +39,8 @@ private:
 	TSharedPtr<SNiagaraNamePropertySelector> ExcludeBoneWidget;
 	IDetailLayoutBuilder* LayoutBuilder;
 	TWeakObjectPtr<UNiagaraDataInterfaceSkeletalMesh>  MeshInterface;
-	TWeakObjectPtr<USkeletalMesh> MeshObject;
+	TWeakObjectPtr<USkeletalMesh> SkeletalMeshObject;
+	TWeakObjectPtr<USkinnedAsset> SkinnedMeshObject;
 
 	IDetailCategoryBuilder* MeshCategory;
 	IDetailCategoryBuilder* SkelCategory;

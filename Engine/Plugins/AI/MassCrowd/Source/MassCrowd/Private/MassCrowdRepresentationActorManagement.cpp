@@ -63,7 +63,10 @@ void UMassCrowdRepresentationActorManagement::SetActorEnabled(const EMassActorEn
 	// will exclude the owner entity from being processed by puppet-specific processors (usually translators).
 	if (UMassAgentComponent* AgentComp = Actor.FindComponentByClass<UMassAgentComponent>())
 	{
-		AgentComp->PausePuppet(!bEnabled);
+		if (AgentComp->IsPuppet())
+		{
+			AgentComp->PausePuppet(!bEnabled);
+		}
 	}
 }
 

@@ -40,7 +40,7 @@ namespace Chaos::Softs
 			
 			InitColor(InParticles);
 		}
-		virtual ~FPBDAltitudeSpringConstraints() {}
+		virtual ~FPBDAltitudeSpringConstraints() = default;
 
 		TVec4<FSolverVec3> GetGradients(const FSolverParticles& InParticles, const int32 ElementIndex, const int32 ie) const
 		{

@@ -12,6 +12,12 @@
 class FGraphNodeMetaData;
 class UMaterialGraphNode_Root;
 
+template <>
+struct TWidgetTypeTraits<class SGraphNodeMaterialResult>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 class SGraphNodeMaterialResult : public SGraphNode
 {
 public:

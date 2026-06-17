@@ -34,6 +34,19 @@ TArray<AActor*> UColorGradingMixerObjectFilter::FindAssociatedActors(AActor* InA
 	return {};
 }
 
+TArray<FObjectMixerEditorActorSubObject> UColorGradingMixerObjectFilter::GetActorSubObjects(AActor* InActor) const
+{
+	if (InActor)
+	{
+		if (const IColorGradingMixerObjectHierarchyConfig* Config = FColorGradingMixerObjectFilterRegistry::GetClassHierarchyConfig(InActor->GetClass()))
+		{
+			return Config->GetActorSubObjects(InActor);
+		}
+	}
+
+	return {};
+}
+
 
 bool UColorGradingMixerObjectFilter::IsActorAssociated(AActor* Actor, AActor* AssociatedActor) const
 {

@@ -27,17 +27,6 @@ public:
 	/** Access the curve we are editing */
 	const FTransformCurve& GetTransformCurve() { return *TransformCurve; }
 
-	UE_DEPRECATED(5.3, "This function is no longer used")
-	static FText GetTransformCurveName(const TSharedRef<FAnimModel>& InModel, const FSmartName& InSmartName) { return FText::GetEmpty(); }
-
-	UE_DEPRECATED(5.3, "Please use GetFName instead.")
-	FSmartName GetName() const
-	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		return FSmartName(CurveName, 0);
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
-	
 	FName GetFName() const { return CurveName; }
 
 private:

@@ -33,6 +33,7 @@ public:
 	UE_API virtual FText GetToolTipText() const override;
 	UE_API virtual bool IsDefinedAsConstant() const override;
 	UE_API virtual bool IsDefinedAsVarying() const override;
+	UE_API virtual bool IsPure() const override;
 	UE_API virtual FName GetEventName() const override;
 	UE_API virtual bool CanOnlyExistOnce() const override;
 	UE_API virtual const TArray<FName>& GetControlFlowBlocks() const override;
@@ -104,6 +105,7 @@ protected:
 
 	UE_API virtual FText GetToolTipTextForPin(const URigVMPin* InPin) const override;
 	UE_API virtual bool ShouldInputPinComputeLazily(const URigVMPin* InPin) const override;
+	UE_API virtual bool IsPinConstant(const URigVMPin* InPin) const override;
 	UE_API virtual FString GetOriginalDefaultValueForRootPin(const URigVMPin* InRootPin) const override;
 	UE_API void EnumeratePropertiesOnHostAndStructInstance(
 		URigVMHost* InHost,

@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
-#include "AssetDefinitionDefault.h"
+#include "AssetDefinitionDefault_AudioDiffable.h"
 #include "ContentBrowserMenuContexts.h"
 
 #include "AssetDefinition_SoundBase.generated.h"
@@ -23,7 +23,7 @@ namespace UE::AudioEditor
 }
 
 UCLASS(Abstract, MinimalAPI)
-class UAssetDefinition_SoundAssetBase : public UAssetDefinitionDefault
+class UAssetDefinition_SoundAssetBase : public UAssetDefinitionDefault_AudioDiffable
 {
 	GENERATED_BODY()
 

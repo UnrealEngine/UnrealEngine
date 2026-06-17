@@ -162,8 +162,8 @@ namespace EpicGames.Horde.Storage
 				Parent = parent;
 				Name = name;
 
-				_directories = new Dictionary<string, DirectoryState>(DirectoryReference.Comparer);
-				_files = new Dictionary<string, FileState>(FileReference.Comparer);
+				_directories = new Dictionary<string, DirectoryState>(FileSystemReference.Comparer);
+				_files = new Dictionary<string, FileState>(FileSystemReference.Comparer);
 			}
 
 			public DirectoryState(DirectoryState? parent, IMemoryReader reader)
@@ -172,16 +172,16 @@ namespace EpicGames.Horde.Storage
 				Name = reader.ReadString();
 
 				int numDirectories = (int)reader.ReadUnsignedVarInt();
-				_directories = new Dictionary<string, DirectoryState>(numDirectories, DirectoryReference.Comparer);
+				_directories = new Dictionary<string, DirectoryState>(numDirectories, FileSystemReference.Comparer);
 
 				for (int idx = 0; idx < numDirectories; idx++)
 				{
-					DirectoryState subDirState = new DirectoryState(this, reader);
+					DirectoryState subDirState = new(this, reader);
 					_directories.Add(subDirState.Name, subDirState);
 				}
 
 				int numFiles = (int)reader.ReadUnsignedVarInt();
-				_files = new Dictionary<string, FileState>(numFiles, FileReference.Comparer);
+				_files = new Dictionary<string, FileState>(numFiles, FileSystemReference.Comparer);
 
 				for (int idx = 0; idx < numFiles; idx++)
 				{
@@ -324,7 +324,7 @@ namespace EpicGames.Horde.Storage
 
 			public DirectoryState AddDirectory(string name, LayerFlags layer)
 			{
-				DirectoryState dirState = new DirectoryState(this, name) { Layers = layer };
+				DirectoryState dirState = new(this, name) { Layers = layer };
 				_directories.Add(name, dirState);
 				return dirState;
 			}
@@ -345,23 +345,20 @@ namespace EpicGames.Horde.Storage
 
 			public void Unlink()
 			{
-				if (Parent != null)
-				{
-					Parent._directories.Remove(Name);
-					Parent = null;
-				}
+				Parent?._directories.Remove(Name);
+				Parent = null;
 			}
 
 			public string GetPath()
 			{
-				StringBuilder builder = new StringBuilder();
+				StringBuilder builder = new();
 				AppendPath(builder);
 				return builder.ToString();
 			}
 
 			public string GetChildPath(string name)
 			{
-				StringBuilder builder = new StringBuilder();
+				StringBuilder builder = new();
 				AppendPath(builder);
 				AppendChildPath(builder, name);
 				return builder.ToString();
@@ -387,7 +384,7 @@ namespace EpicGames.Horde.Storage
 
 			public DirectoryReference GetDirectoryReference(DirectoryReference baseDir)
 			{
-				StringBuilder builder = new StringBuilder(baseDir.FullName);
+				StringBuilder builder = new(baseDir.FullName);
 				AppendPath(builder);
 				return new DirectoryReference(builder.ToString(), DirectoryReference.Sanitize.None);
 			}
@@ -473,7 +470,7 @@ namespace EpicGames.Horde.Storage
 
 			public string GetPath()
 			{
-				StringBuilder builder = new StringBuilder();
+				StringBuilder builder = new();
 				AppendPath(builder);
 				return builder.ToString();
 			}
@@ -500,8 +497,8 @@ namespace EpicGames.Horde.Storage
 			public IoHash Hash { get; }
 			public long Length { get; }
 
-			public List<FileState> Files { get; } = new List<FileState>();
-			public List<ChunkInfo> Chunks { get; } = new List<ChunkInfo>();
+			public List<FileState> Files { get; } = [];
+			public List<ChunkInfo> Chunks { get; } = [];
 
 			public HashInfo(IoHash hash, long length)
 			{
@@ -543,8 +540,8 @@ namespace EpicGames.Horde.Storage
 		readonly DirectoryState _rootDirState;
 		readonly DirectoryState _hordeDirState;
 		readonly DirectoryState _cacheDirState;
-		readonly List<LayerState> _customLayers = new List<LayerState>();
-		readonly Dictionary<IoHash, HashInfo> _hashes = new Dictionary<IoHash, HashInfo>();
+		readonly List<LayerState> _customLayers = [];
+		readonly Dictionary<IoHash, HashInfo> _hashes = [];
 		readonly ILogger _logger;
 
 		/// <summary>
@@ -563,7 +560,7 @@ namespace EpicGames.Horde.Storage
 		/// <summary>
 		/// Layers current in this workspace
 		/// </summary>
-		public IReadOnlyList<WorkspaceLayerId> CustomLayers => _customLayers.Select(x => x.Id).ToList();
+		public IReadOnlyList<WorkspaceLayerId> CustomLayers => [.. _customLayers.Select(x => x.Id)];
 
 		/// <summary>
 		/// Constructor
@@ -609,7 +606,7 @@ namespace EpicGames.Horde.Storage
 				throw new WorkspaceException($"Workspace already exists in {rootDir}; use Open instead.");
 			}
 
-			Workspace workspace = new Workspace(rootDir, stateFile, null, logger);
+			Workspace workspace = new(rootDir, stateFile, null, logger);
 			DirectoryReference.CreateDirectory(workspace.GetDirectoryReference(workspace._cacheDirState));
 			await workspace.SaveAsync(cancellationToken);
 
@@ -646,8 +643,8 @@ namespace EpicGames.Horde.Storage
 				{
 					byte[] data = await stream.ReadAllBytesAsync(cancellationToken);
 
-					MemoryReader reader = new MemoryReader(data);
-					Workspace workspace = new Workspace(currentDir, stateFile, reader, logger);
+					MemoryReader reader = new(data);
+					Workspace workspace = new(currentDir, stateFile, reader, logger);
 
 					return workspace;
 				}
@@ -685,7 +682,7 @@ namespace EpicGames.Horde.Storage
 
 			using (FileTransactionStream stream = FileTransaction.OpenWrite(_stateFile))
 			{
-				using (ChunkedMemoryWriter writer = new ChunkedMemoryWriter(64 * 1024))
+				using (ChunkedMemoryWriter writer = new(64 * 1024))
 				{
 					Write(writer);
 					await writer.CopyToAsync(stream, cancellationToken);
@@ -761,7 +758,7 @@ namespace EpicGames.Horde.Storage
 				return hashInfo.Index == ReferencedIndex;
 			}
 
-			List<HashInfo> hashes = new List<HashInfo>(_hashes.Values);
+			List<HashInfo> hashes = [.. _hashes.Values];
 			foreach (HashInfo hashInfo in hashes)
 			{
 				hashInfo.Index = (hashInfo.Files.Count > 0) ? ReferencedIndex : UnknownIndex;
@@ -823,7 +820,7 @@ namespace EpicGames.Horde.Storage
 		// Gets the names of layers
 		List<string> GetLayerNames(LayerFlags layers)
 		{
-			List<string> names = new List<string>();
+			List<string> names = [];
 			while (layers != 0)
 			{
 				LayerFlags layer = (layers & ~(layers - 1));
@@ -866,10 +863,10 @@ namespace EpicGames.Horde.Storage
 		{
 			LayerFlags layer = GetLayerFlag(layerId);
 
-			await using (AsyncPipeline pipeline = new AsyncPipeline(cancellationToken))
+			await using (AsyncPipeline pipeline = new(cancellationToken))
 			{
-				using SemaphoreSlim semaphore = new SemaphoreSlim(1);
-				ParallelBuzHashChunker chunker = new ParallelBuzHashChunker(pipeline, LeafChunkedDataNodeOptions.Default);
+				using SemaphoreSlim semaphore = new(1);
+				ParallelBuzHashChunker chunker = new(pipeline, LeafChunkedDataNodeOptions.Default);
 
 				_ = pipeline.AddTask(token => EnumerateFilesToAddAsync(layer, files, semaphore, chunker.SourceWriter, token));
 				_ = pipeline.AddTask(chunker.OutputReader, (output, token) => RegisterChunksAsync(output, layer, semaphore, token));
@@ -905,7 +902,7 @@ namespace EpicGames.Horde.Storage
 					}
 				}
 
-				FileToAdd fileToAdd = new FileToAdd(dirState, file);
+				FileToAdd fileToAdd = new(dirState, file);
 				await chunkerSourceWriter.WriteAsync(new FileChunkerSource(file, fileToAdd), cancellationToken);
 			}
 			chunkerSourceWriter.Complete();
@@ -930,7 +927,7 @@ namespace EpicGames.Horde.Storage
 
 		void ForgetMatchingFiles(LayerFlags layer, DirectoryState dirState, string namePrefix, FileFilter filter)
 		{
-			List<FileState> removeFiles = new List<FileState>();
+			List<FileState> removeFiles = [];
 			foreach (FileState nextFile in dirState.Files)
 			{
 				if ((nextFile.Layers & layer) != 0)
@@ -947,7 +944,7 @@ namespace EpicGames.Horde.Storage
 				}
 			}
 
-			List<DirectoryState> removeDirectories = new List<DirectoryState>();
+			List<DirectoryState> removeDirectories = [];
 			foreach (DirectoryState nextDirectory in dirState.Directories)
 			{
 				if ((nextDirectory.Layers & layer) != 0)
@@ -961,7 +958,7 @@ namespace EpicGames.Horde.Storage
 							removeDirectories.Add(nextDirectory);
 						}
 					}
-					else if(filter.PossiblyMatches(nextNamePrefix))
+					else if (filter.PossiblyMatches(nextNamePrefix))
 					{
 						ForgetMatchingFiles(layer, nextDirectory, nextNamePrefix + "/", filter);
 					}
@@ -989,8 +986,8 @@ namespace EpicGames.Horde.Storage
 
 		class CleanVisitor(ILogger logger) : Visitor
 		{
-			public ConcurrentBag<FileState> RemoveFiles { get; } = new ConcurrentBag<FileState>();
-			public ConcurrentBag<DirectoryState> RemoveDirs { get; } = new ConcurrentBag<DirectoryState>();
+			public ConcurrentBag<FileState> RemoveFiles { get; } = [];
+			public ConcurrentBag<DirectoryState> RemoveDirs { get; } = [];
 
 			public override void FileAdded(string path, DirectoryState parentDir, FileInfo fileInfo)
 			{
@@ -1034,12 +1031,12 @@ namespace EpicGames.Horde.Storage
 		{
 			filter ??= new FileFilter(FileFilterType.Include);
 
-			await using (AsyncPipeline pipeline = new AsyncPipeline(cancellationToken))
+			await using (AsyncPipeline pipeline = new(cancellationToken))
 			{
 				ChannelWithRefCount<DirectoryState> queue = Channel.CreateUnbounded<DirectoryState>().WithRefCount();
 				queue.Writer.TryWrite(_rootDirState);
 
-				CleanVisitor visitor = new CleanVisitor(_logger);
+				CleanVisitor visitor = new(_logger);
 				pipeline.AddTasks(16, ctx => ScanWorkspaceAsync(visitor, filter, flags, queue, ctx));
 
 				await pipeline.WaitForCompletionAsync();
@@ -1067,8 +1064,8 @@ namespace EpicGames.Horde.Storage
 		{
 			public string Name { get; } = name;
 			public DirectoryState? State { get; set; }
-			public Dictionary<string, DirectoryToSync> Directories { get; } = new Dictionary<string, DirectoryToSync>(DirectoryReference.Comparer);
-			public Dictionary<string, FileToSync> Files { get; } = new Dictionary<string, FileToSync>(FileReference.Comparer);
+			public Dictionary<string, DirectoryToSync> Directories { get; } = new Dictionary<string, DirectoryToSync>(FileSystemReference.Comparer);
+			public Dictionary<string, FileToSync> Files { get; } = new Dictionary<string, FileToSync>(FileSystemReference.Comparer);
 
 			public DirectoryToSync? FindDirectoryExactCase(string name)
 				=> (Directories.TryGetValue(name, out DirectoryToSync? dirToSync) && Name.Equals(name, StringComparison.Ordinal)) ? dirToSync : null;
@@ -1115,9 +1112,9 @@ namespace EpicGames.Horde.Storage
 				DirectoryNode current = await contents.ReadBlobAsync(cancellationToken);
 				foreach (string fragment in basePath.Split('/').Reverse())
 				{
-					DirectoryNode next = new DirectoryNode();
+					DirectoryNode next = new();
 
-					DirectoryEntry entry = new DirectoryEntry(fragment, current.Length, hashedContents);
+					DirectoryEntry entry = new(fragment, current.Length, hashedContents);
 					next.AddDirectory(entry);
 					hashedContents = await writer.WriteBlobAsync(next, cancellationToken);
 
@@ -1170,7 +1167,7 @@ namespace EpicGames.Horde.Storage
 		// short-circuit traversal through the tree.
 		async Task<DirectoryToSync> CreateTreeToSyncAsync(string name, IBlobRef<DirectoryNode>? dirNodeRef, CancellationToken cancellationToken)
 		{
-			DirectoryToSync dirToSync = new DirectoryToSync(name);
+			DirectoryToSync dirToSync = new(name);
 
 			if (dirNodeRef != null)
 			{
@@ -1184,7 +1181,7 @@ namespace EpicGames.Horde.Storage
 
 				foreach (FileEntry fileEntry in dirNode.Files)
 				{
-					FileToSync fileToSync = new FileToSync(fileEntry);
+					FileToSync fileToSync = new(fileEntry);
 
 					HashInfo? copyFrom;
 					if (_hashes.TryGetValue(fileEntry.Hash, out copyFrom))
@@ -1497,7 +1494,7 @@ namespace EpicGames.Horde.Storage
 						long offset = 0;
 						foreach (LeafChunkedDataNodeRef chunkRef in fileToSync.Chunks!)
 						{
-							ChunkInfo chunkInfo = new ChunkInfo(hashInfo, offset, chunkRef.Length);
+							ChunkInfo chunkInfo = new(hashInfo, offset, chunkRef.Length);
 
 							HashInfo chunkHashInfo = FindOrAddHashInfo(chunkRef.Hash, chunkRef.Length);
 							chunkHashInfo.AddChunk(chunkInfo);
@@ -1515,7 +1512,7 @@ namespace EpicGames.Horde.Storage
 
 		void RemoveOldState(DirectoryState dirState, LayerFlags layer)
 		{
-			List<DirectoryState> removeDirs = new List<DirectoryState>();
+			List<DirectoryState> removeDirs = [];
 			foreach (DirectoryState subDirState in dirState.Directories)
 			{
 				RemoveOldState(subDirState, layer);
@@ -1530,8 +1527,8 @@ namespace EpicGames.Horde.Storage
 				}
 			}
 
-			List<FileState> cacheFiles = new List<FileState>();
-			List<FileState> removeFiles = new List<FileState>();
+			List<FileState> cacheFiles = [];
+			List<FileState> removeFiles = [];
 			foreach (FileState fileState in dirState.Files)
 			{
 				if ((fileState.Pending & PendingFlags.RemoveFromLayer) != 0)
@@ -1579,10 +1576,10 @@ namespace EpicGames.Horde.Storage
 			int numDecodeTasks = options.NumDecodeTasks ?? ExtractOptions.DefaultNumDecodeTasks;
 			int numWriteTasks = 16;
 
-			using BatchOutputWriter outputWriter = new BatchOutputWriter(_logger);
-			using BatchChunkReader batchReader = new BatchChunkReader(outputWriter.RequestWriter) { VerifyHashes = options.VerifyOutput };
+			using BatchOutputWriter outputWriter = new(_logger);
+			using BatchChunkReader batchReader = new(outputWriter.RequestWriter) { VerifyHashes = options.VerifyOutput };
 
-			await using (AsyncPipeline pipeline = new AsyncPipeline(cancellationToken))
+			await using (AsyncPipeline pipeline = new(cancellationToken))
 			{
 				Task[] copyTasks = pipeline.AddTasks(8, ct => CopyChunksAsync(chunkCopyRequests.Reader, outputWriter.RequestWriter, ct));
 				Task[] readTasks = batchReader.AddToPipeline(pipeline, numReadTasks, numDecodeTasks, chunkReadRequests.Reader);
@@ -1612,7 +1609,7 @@ namespace EpicGames.Horde.Storage
 				if (!fileToSync.Complete)
 				{
 					FileInfo fileInfo = FileReference.Combine(_rootDir, $"{path}{fileName}").ToFileInfo();
-					OutputFile outputFile = new OutputFile(path, fileInfo, fileToSync.Entry);
+					OutputFile outputFile = new(path, fileInfo, fileToSync.Entry);
 					fileToSync.OutputFile = outputFile;
 
 					if (fileToSync.Chunks == null)
@@ -1634,11 +1631,11 @@ namespace EpicGames.Horde.Storage
 						else if (fileToSync.CopyFrom != null)
 						{
 							FileState sourceFile = fileToSync.CopyFrom!.Files[0];
-							SourceChunk sourceChunk = new SourceChunk(sourceFile, 0, sourceFile.Length, sourceFile.Hash);
+							SourceChunk sourceChunk = new(sourceFile, 0, sourceFile.Length, sourceFile.Hash);
 
 							outputFile.IncrementRemaining();
 
-							ChunkCopyRequest copyRequest = new ChunkCopyRequest(outputFile, 0, sourceChunk);
+							ChunkCopyRequest copyRequest = new(outputFile, 0, sourceChunk);
 							await copyRequests.WriteAsync(copyRequest, cancellationToken);
 
 							stats.NumBytesReused += sourceFile.Length;
@@ -1654,14 +1651,14 @@ namespace EpicGames.Horde.Storage
 							SourceChunk? sourceChunk = TryGetSourceChunk(leafNodeRef.Hash);
 							if (sourceChunk != null)
 							{
-								ChunkCopyRequest copyRequest = new ChunkCopyRequest(outputFile, offset, sourceChunk);
+								ChunkCopyRequest copyRequest = new(outputFile, offset, sourceChunk);
 								await copyRequests.WriteAsync(copyRequest, cancellationToken);
 
 								stats.NumBytesReused += leafNodeRef.Length;
 							}
 							else
 							{
-								ChunkReadRequest readRequest = new ChunkReadRequest(outputFile, offset, leafNodeRef);
+								ChunkReadRequest readRequest = new(outputFile, offset, leafNodeRef);
 								await readRequests.WriteAsync(readRequest, cancellationToken);
 
 								stats.NumBytesDownloaded += leafNodeRef.Length;
@@ -1680,7 +1677,7 @@ namespace EpicGames.Horde.Storage
 		{
 			await foreach (ChunkCopyRequest copyRequest in copyRequests.ReadAllAsync(cancellationToken))
 			{
-				FileStreamOptions options = new FileStreamOptions
+				FileStreamOptions options = new()
 				{
 					Mode = FileMode.Open,
 					Share = FileShare.Read,
@@ -1847,8 +1844,8 @@ namespace EpicGames.Horde.Storage
 				DirectoryInfo dirInfo = GetDirectoryReference(dirState).ToDirectoryInfo();
 
 				// Enumerate everything in this directory
-				Dictionary<string, FileInfo> nameToFileInfo = new Dictionary<string, FileInfo>(StringComparer.Ordinal);
-				Dictionary<string, DirectoryInfo> nameToDirectoryInfo = new Dictionary<string, DirectoryInfo>(StringComparer.Ordinal);
+				Dictionary<string, FileInfo> nameToFileInfo = new(StringComparer.Ordinal);
+				Dictionary<string, DirectoryInfo> nameToDirectoryInfo = new(StringComparer.Ordinal);
 				foreach (FileSystemInfo fileSystemInfo in dirInfo.EnumerateFileSystemInfos())
 				{
 					if (fileSystemInfo is FileInfo fileInfo)
@@ -1975,14 +1972,14 @@ namespace EpicGames.Horde.Storage
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
 		public async Task StatusAsync(FileFilter? filter = null, WorkspaceStatusFlags flags = WorkspaceStatusFlags.Default, CancellationToken cancellationToken = default)
 		{
-			await using (AsyncPipeline pipeline = new AsyncPipeline(cancellationToken))
+			await using (AsyncPipeline pipeline = new(cancellationToken))
 			{
 				ChannelWithRefCount<DirectoryState> directoryQueue = Channel.CreateUnbounded<DirectoryState>().WithRefCount();
 				directoryQueue.Writer.TryWrite(_rootDirState);
 
 				filter ??= new FileFilter(FileFilterType.Include);
 
-				StatusVisitor visitor = new StatusVisitor();
+				StatusVisitor visitor = new();
 				pipeline.AddTasks(16, ctx => ScanWorkspaceAsync(visitor, filter, flags, directoryQueue, ctx));
 
 				await pipeline.WaitForCompletionAsync();
@@ -1993,7 +1990,7 @@ namespace EpicGames.Horde.Storage
 		{
 			public bool AnyChanges { get; private set; }
 
-			readonly object _lockObject = new object();
+			readonly Lock _lockObject = new();
 
 			public override void DirectoryAdded(string path, DirectoryState parentDir, DirectoryInfo subDirInfo)
 				=> WriteLine($"{FormatPath(path)}/ (added)", ConsoleColor.Green);
@@ -2060,10 +2057,10 @@ namespace EpicGames.Horde.Storage
 			filter ??= new FileFilter(FileFilterType.Include);
 
 			byte[] buffer = new byte[2 * 1024 * 1024];
-			await using (AsyncPipeline pipeline = new AsyncPipeline(cancellationToken))
+			await using (AsyncPipeline pipeline = new(cancellationToken))
 			{
-				using SemaphoreSlim semaphore = new SemaphoreSlim(1);
-				ParallelBuzHashChunker chunker = new ParallelBuzHashChunker(pipeline, buffer, LeafChunkedDataNodeOptions.Default);
+				using SemaphoreSlim semaphore = new(1);
+				ParallelBuzHashChunker chunker = new(pipeline, buffer, LeafChunkedDataNodeOptions.Default);
 
 				ChannelWithRefCount<DirectoryState> dirsToScan = Channel.CreateUnbounded<DirectoryState>().WithRefCount();
 				await dirsToScan.Writer.WriteAsync(_rootDirState, cancellationToken);
@@ -2097,17 +2094,17 @@ namespace EpicGames.Horde.Storage
 				DirectoryInfo dirInfo = GetDirectoryReference(dirState).ToDirectoryInfo();
 				FileSystemInfo[] fileSystemInfos = dirInfo.GetFileSystemInfos();
 
-				List<DirectoryState> addedDirectories = new List<DirectoryState>();
-				List<FileInfo> addedFiles = new List<FileInfo>();
+				List<DirectoryState> addedDirectories = [];
+				List<FileInfo> addedFiles = [];
 				using (IDisposable stateLock = await semaphore.WaitDisposableAsync(cancellationToken))
 				{
 					// Duplicate the current files and subdirectories before we add anything new
-					FileState[] files = dirState.Files.ToArray();
-					DirectoryState[] subDirStates = dirState.Directories.ToArray();
+					FileState[] files = [.. dirState.Files];
+					DirectoryState[] subDirStates = [.. dirState.Directories];
 
 					// Enumerate everything in this directory
-					Dictionary<string, FileInfo> nameToFileInfo = new Dictionary<string, FileInfo>(StringComparer.Ordinal);
-					Dictionary<string, DirectoryInfo> nameToDirectoryInfo = new Dictionary<string, DirectoryInfo>(StringComparer.Ordinal);
+					Dictionary<string, FileInfo> nameToFileInfo = new(StringComparer.Ordinal);
+					Dictionary<string, DirectoryInfo> nameToDirectoryInfo = new(StringComparer.Ordinal);
 					foreach (FileSystemInfo fileSystemInfo in fileSystemInfos)
 					{
 						if (fileSystemInfo is FileInfo fileInfo)
@@ -2205,7 +2202,7 @@ namespace EpicGames.Horde.Storage
 
 				foreach (FileInfo addedFile in addedFiles)
 				{
-					FileChunkerSource fileSource = new FileChunkerSource(addedFile, new FileToAdd(dirState, addedFile));
+					FileChunkerSource fileSource = new(addedFile, new FileToAdd(dirState, addedFile));
 					await chunker.SourceWriter.WriteAsync(fileSource, cancellationToken);
 				}
 
@@ -2219,7 +2216,7 @@ namespace EpicGames.Horde.Storage
 
 			using Blake3.Hasher hasher = Blake3.Hasher.New();
 
-			List<(IoHash, long)> chunks = new List<(IoHash, long)>();
+			List<(IoHash, long)> chunks = [];
 			while (await output.MoveNextAsync(cancellationToken))
 			{
 				IoHash chunkHash = IoHash.Compute(output.Data.Span);
@@ -2352,7 +2349,7 @@ namespace EpicGames.Horde.Storage
 
 		DirectoryReference GetDirectoryReference(DirectoryState dirState)
 		{
-			StringBuilder builder = new StringBuilder(_rootDir.FullName);
+			StringBuilder builder = new(_rootDir.FullName);
 			dirState.AppendPath(builder);
 			return new DirectoryReference(builder.ToString(), DirectoryReference.Sanitize.None);
 		}
@@ -2407,7 +2404,7 @@ namespace EpicGames.Horde.Storage
 
 		FileReference GetFileReference(FileState fileState)
 		{
-			StringBuilder builder = new StringBuilder(_rootDir.FullName);
+			StringBuilder builder = new(_rootDir.FullName);
 			fileState.AppendPath(builder);
 			return new FileReference(builder.ToString(), FileReference.Sanitize.None);
 		}

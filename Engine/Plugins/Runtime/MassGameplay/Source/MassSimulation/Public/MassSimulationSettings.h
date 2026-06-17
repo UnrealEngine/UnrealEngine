@@ -5,7 +5,9 @@
 #include "MassSettings.h"
 #include "MassSimulationSettings.generated.h"
 
-#define GET_MASSSIMULATION_CONFIG_VALUE(a) (GetMutableDefault<UMassSimulationSettings>()->a)
+#define GET_MASSSIMULATION_CONFIG_VALUE(a) \
+	UE_DEPRECATED_MACRO(5.8, "Use GetDefault<UMassSimulationSettings>() (or GetMutableDefault) directly.") \
+	(GetMutableDefault<UMassSimulationSettings>()->a)
 
 /**
  * Implements the settings for MassSimulation

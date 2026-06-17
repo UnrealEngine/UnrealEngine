@@ -34,7 +34,7 @@ public:
 
 #if SUPPORTS_VISUALIZE_TEXTURE
 	RENDERCORE_API void BeginFrameRenderThread();
-	RENDERCORE_API void BeginViewRenderThread(ERHIFeatureLevel::Type InFeatureLevel, int32 UniqueId, const TCHAR* Description, bool bIsSceneCapture);
+	RENDERCORE_API void BeginViewRenderThread(ERHIFeatureLevel::Type InFeatureLevel, int32 UniqueId, const TCHAR* Description, bool bIsSceneCapture, bool bIsReflectionCapture = false);
 	RENDERCORE_API void SetSceneTextures(const TArray<FRDGTextureRef>& InSceneTextures, FIntPoint InFamilySize, const TArray<FIntRect>& InFamilyViewRects);
 	RENDERCORE_API void EndViewRenderThread();
 	RENDERCORE_API void EndFrameRenderThread();
@@ -68,10 +68,16 @@ public:
 #endif
 	}
 
+	// Returns whether the given actor Name (from GetActorNameOrLabel()) is currently being visualized.
+	RENDERCORE_API bool IsNamedView(const TCHAR* Name) const;
+
+	// bUseConfig specifies that the active configuration settings should be used to visualize the texture.  This includes checking to
+	// make sure the texture is active in the config, and pulling settings (such as mip level) from the config.
 	static RENDERCORE_API FRDGTextureRef AddVisualizeTexturePass(
 		FRDGBuilder& GraphBuilder,
 		class FGlobalShaderMap* ShaderMap,
-		const FRDGTextureRef InputTexture);
+		const FRDGTextureRef InputTexture,
+		bool bUseConfig = false);
 
 	static RENDERCORE_API FRDGTextureRef AddVisualizeTextureAlphaPass(
 		FRDGBuilder& GraphBuilder,
@@ -244,10 +250,10 @@ extern RENDERCORE_API TGlobalResource<FVisualizeTexture> GVisualizeTexture;
 // that the compiler can't optimize out, even if the function itself was an empty inline.  This commonly includes a call to the "GetViewKey"
 // function to fetch UniqueId, which involves two function calls (one virtual), and any string formatting used to generate the Description.
 // For symmetry, a macro is also provided for EndViewRenderThread (even though for that case, an empty inline would compile out fine).
-#define VISUALIZE_TEXTURE_BEGIN_VIEW(FeatureLevel, UniqueId, Description, bIsSceneCapture) GVisualizeTexture.BeginViewRenderThread(FeatureLevel, UniqueId, Description, bIsSceneCapture)
+#define VISUALIZE_TEXTURE_BEGIN_VIEW(FeatureLevel, UniqueId, Description, bIsSceneCapture, bIsReflectionCapture) GVisualizeTexture.BeginViewRenderThread(FeatureLevel, UniqueId, Description, bIsSceneCapture, bIsReflectionCapture)
 #define VISUALIZE_TEXTURE_END_VIEW() GVisualizeTexture.EndViewRenderThread()
 
 #else
-#define VISUALIZE_TEXTURE_BEGIN_VIEW(FeatureLevel, UniqueId, Description, bIsSceneCapture) (void)0
+#define VISUALIZE_TEXTURE_BEGIN_VIEW(FeatureLevel, UniqueId, Description, bIsSceneCapture, bIsReflectionCapture) (void)0
 #define VISUALIZE_TEXTURE_END_VIEW() (void)0
 #endif

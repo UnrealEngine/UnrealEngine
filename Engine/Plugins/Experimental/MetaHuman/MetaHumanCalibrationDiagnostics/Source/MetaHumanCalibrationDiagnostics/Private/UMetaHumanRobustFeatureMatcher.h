@@ -28,7 +28,7 @@ struct FDetectedFeatures
 	int32 FrameIndex = INDEX_NONE;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "MetaHuman | Calibration Diagnostics")
-	TArray<FVector2D> Points3d;
+	TArray<FVector> Points3d;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "MetaHuman | Calibration Diagnostics")
 	TArray<FCameraPoints> CameraPoints;
@@ -59,8 +59,15 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman | Calibration Diagnostics")
 	TArray<FString> GetImagePaths(const FString& InCameraName);
 
+	UFUNCTION(BlueprintCallable, Category = "MetaHuman | Calibration Diagnostics")
+	TArray<FString> GetCameraNames() const;
+
+	UFUNCTION(BlueprintCallable, Category = "MetaHuman | Calibration Diagnostics")
+	TArray<FIntVector2> GetImageSizes() const;
+
 private:
 
 	TMap<FString, TArray<FString>> StereoPairImagePaths;
+	TMap<FString, FIntVector2> StereoPairImageSizes;
 	TSharedPtr<UE::Wrappers::FMetaHumanRobustFeatureMatcher> FeatureMatcher;
 };

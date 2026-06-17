@@ -9,9 +9,8 @@ import dashboard from "horde/backend/Dashboard";
 import { ChangeButton } from "horde/components/ChangeButton";
 import { getShortNiceTime, msecToElapsed } from "horde/base/utilities/timeUtils";
 import { getHordeTheme } from "horde/styles/theme";
-import { DashboardPreference, GetArtifactResponse } from "horde/backend/Api";
-import { isBright } from "horde/base/utilities/colors";
-import { CheckListOption, getPhaseSessionStatusColor, phaseFiltersContext, PhaseHistoryGraphWidget, PhasesStatusPie, styles } from "./testAutomationCommon";
+import { GetArtifactResponse } from "horde/backend/Api";
+import { CheckListOption, CircularList, getPhaseSessionStatusColor, phaseFiltersContext, PhaseHistoryGraphWidget, PhasesStatusPie, styles, tagColors, testViewIcons, TestViewType } from "./testAutomationCommon";
 import { projectStore } from "horde/backend/ProjectStore";
 import { JobArtifactsModal } from "horde/components/artifacts/ArtifactsModal";
 import { getJobParams, JobContext } from "./phaseCompare";
@@ -19,15 +18,23 @@ import { getEventStyling, PhaseEventsPane } from "./testAutomationEvents";
 import { comparisonContext, PhaseComparisonPane } from "./testAutomationPhaseCompare";
 import { EventEntry } from "./testEventsModel";
 
-const PhaseHistoryPane: React.FC<{ test: TestNameRef, meta?: MetadataRef, phaseKey: string, streamId?: string, sessionId?: string, handler: TestDataHandler, onClickCompare: () => void }> = memo(({test, meta, phaseKey, streamId, sessionId, handler, onClickCompare}) => {
+const PhaseHistoryPane: React.FC<{ test: TestNameRef, meta?: MetadataRef, phaseKey: string, streamId?: string, sessionId?: string, handler: TestDataHandler, onClickCompare: () => void }> = memo(observer(({test, meta, phaseKey, streamId, sessionId, handler, onClickCompare}) => {
 
     const metaStatus = !!meta && !!streamId? handler.getStatusStream(streamId)?.tests.get(test)?.sessions.get(meta) : undefined;
+    const isFromGridView = !!handler.getSearchParam('grid');
    
     return <Stack style={{ paddingLeft: 3 }} horizontal verticalAlign="end" disableShrink>
                 <Stack style={{ marginLeft: 30, marginBottom: 18, width: 10, cursor: "default" }} title="History">
-                    <FontIcon style={{ fontSize: 15 }} iconName={"History"} />
+                    <FontIcon style={{ fontSize: 15 }} iconName="Timeline" />
                 </Stack>
-                {(!metaStatus || !sessionId) && <Text style={{ marginLeft: 10,marginBottom: 21}}>No history available for this phase</Text>}
+                {(!metaStatus || !sessionId) &&
+                    <Stack style={{ marginLeft: 10, marginBottom: 21 }}>
+                        {handler.queryLoading ?
+                            <Stack horizontal verticalAlign="center" tokens={{childrenGap: 6}}><Spinner size={SpinnerSize.small} /><Text>Loading...</Text></Stack>
+                            : <Text>No history available for this phase (for preflight, open the <FontIcon style={{ fontSize: 9 , backgroundColor: "#035ca1", borderRadius: 3, padding: 5, color: 'white' }} iconName="BranchCompare" title="comparison view"/> view <FontIcon style={{fontSize: 9}} iconName="ChromeBackMirrored"/> )</Text>
+                        }
+                    </Stack>
+                }
                 {!!metaStatus && !!sessionId && <PhaseHistoryGraphWidget
                     test={test}
                     streamId={streamId!}
@@ -35,6 +42,7 @@ const PhaseHistoryPane: React.FC<{ test: TestNameRef, meta?: MetadataRef, phaseK
                     phaseKey={phaseKey}
                     meta={meta!}
                     handler={handler}
+                    reverse={isFromGridView}
                     onClick={(session) => {
                         const testSession = metaStatus?.history.find(s => s.id === session.sessionId);
                         !!testSession?.testDataId && handler.setSearchParam('session', testSession.testDataId);
@@ -49,52 +57,51 @@ const PhaseHistoryPane: React.FC<{ test: TestNameRef, meta?: MetadataRef, phaseK
                     />
                 </Stack>
             </Stack>
-});
+}));
 
-const TestPhaseExpandPane: React.FC<{ phase: TestPhaseStatus, onEventsLoaded?: (events: EventEntry[]) => void, handler: TestDataHandler }> = memo(({ phase, onEventsLoaded, handler }) => {
-    const [sessionId, setSessionId] = useState<string | undefined>();
+const TestPhaseExpandPane: React.FC<{ phase: TestPhaseStatus, onEventsLoaded?: (events: EventEntry[]) => void, handler: TestDataHandler }> = memo(observer(({ phase, onEventsLoaded, handler }) => {
+    const [loadingPhaseSession, setLoadingPhaseSession] = useState<boolean>(false);
     const [comparison, setComparison] = useState<boolean>(comparisonContext.isEnable);
 
     useEffect(() => {
         // query phase data
-        setSessionId(undefined);
-        handler.queryPhase(phase, handler.stream!).then(() => {
-            setComparison(comparisonContext.isEnable);
-            setSessionId(phase.session?.id ?? "");
-            if (!phase.session) {
-                // if no phase session associated with this phase in history, it should be a preflight.
-                // we are going to prefill the commitId in the comparison context with the preflight base commit id.
-                comparisonContext.commitId = phase.commitId;
-            }
-        });
-    }, [phase]);
+        if (!handler.queryLoading) {
+            setLoadingPhaseSession(true);
+            handler.queryPhaseSessions([phase], phase.testSession?.streamId ?? handler.stream!).then(() => {
+                if (!comparisonContext.isEnable) {
+                    // if no phase session associated with this phase in history, it should be a preflight.
+                    // we are going to prefill the commitId in the comparison context with the preflight base commit id.
+                    comparisonContext.commitId = !phase.session ? phase.commitId : undefined;
+                }
+                setComparison(comparisonContext.isEnable);
+                setLoadingPhaseSession(false);
+            });
+        }
+    }, [phase, phase.testSession, handler.queryLoading]);
 
     return <Stack style={{overflow: 'hidden'}} grow>
-                {sessionId === undefined &&
-                    <Stack horizontalAlign='center' style={{ padding: 12}} tokens={{ childrenGap: 10 }}>
-                        <Text style={styles.textSmall}>Loading Data</Text>
-                        <Spinner size={SpinnerSize.medium} />
-                    </Stack>
-                }
-                {sessionId !== undefined &&
-                    <Stack style={{margin: 3, overflow: 'hidden', height: comparison? '47%' : 'auto'}} grow>
-                        { !!phase.test && <PhaseHistoryPane
-                                                test={phase.test}
-                                                streamId={phase.testSession?.streamId ?? handler.stream}
-                                                meta={phase.testMetadata}
-                                                sessionId={phase.session?.id}
-                                                phaseKey={phase.key}
-                                                handler={handler}
-                                                onClickCompare={() => {
-                                                    if (comparison) { comparisonContext.reset() }
-                                                        else { comparisonContext.setEnable() }
-                                                    setComparison(!comparison)
-                                                }}
-                                            /> }
-                        <PhaseEventsPane phase={phase} onEventsLoaded={onEventsLoaded}/>
-                    </Stack>
-                }
-                {comparison && sessionId !== undefined && !!phase.test && 
+                <Stack style={{margin: 3, overflow: 'hidden', height: comparison? '47%' : 'auto'}} grow>
+                    { (loadingPhaseSession || handler.queryLoading) &&
+                        <Stack horizontal verticalAlign='center' style={{ marginLeft: 53, paddingBottom: 21, height: 50 }} tokens={{ childrenGap: 6 }}>
+                            <Spinner size={SpinnerSize.small} /><Text>Loading...</Text>
+                        </Stack>
+                    }
+                    { !loadingPhaseSession && !handler.queryLoading && !!phase.test && <PhaseHistoryPane
+                            test={phase.test}
+                            streamId={phase.testSession?.streamId ?? handler.stream}
+                            meta={phase.testMetadata}
+                            sessionId={phase.session?.id}
+                            phaseKey={phase.key}
+                            handler={handler}
+                            onClickCompare={() => {
+                                if (comparison) { comparisonContext.reset() }
+                                    else { comparisonContext.setEnable() }
+                                setComparison(!comparison)
+                            }}
+                        /> }
+                    <PhaseEventsPane phase={phase} onEventsLoaded={onEventsLoaded}/>
+                </Stack>
+                {comparison && !!phase.test && 
                     <Stack style={{margin: 3, overflow: 'hidden', height: '53%'}} grow>
                         <PhaseComparisonPane
                             test={phase.test}
@@ -108,7 +115,7 @@ const TestPhaseExpandPane: React.FC<{ phase: TestPhaseStatus, onEventsLoaded?: (
                     </Stack>
                 }
             </Stack>
-});
+}));
 
 const TestPhaseHeader: React.FC<{ phase: TestPhaseStatus, expanded: boolean, toggleView: (phaseKey: string) => void, onNext?: () => void, onBack?: () => void }> = memo(({ phase, expanded, toggleView, onNext, onBack }) => {
     const onClick = useCallback(() => {
@@ -130,6 +137,11 @@ const TestPhaseHeader: React.FC<{ phase: TestPhaseStatus, expanded: boolean, tog
                             <FontIcon style={{ fontSize: 12, color: color }} iconName="Square" />
                         </Stack>
                         <Text style={{fontSize: 11}}>{phase.outcome}</Text>
+                        {!!phase.tags &&
+                            <Stack horizontal verticalAlign="center" tokens={{childrenGap: 6}} style={{paddingLeft: 6}}>
+                                {phase.tags.map(tag => <Stack key={`tag-${tag}`} style={{backgroundColor: tagColors.getTagColor(tag), borderRadius: 5, padding: '0px 4px', opacity: 0.8}}><Text style={{fontSize: 11, whiteSpace: 'nowrap'}}>#{tag}</Text></Stack>)}
+                            </Stack>
+                        }
                     </Stack>
                 </Stack>
                 <Stack horizontalAlign="end" grow style={{paddingRight: 12}}>
@@ -208,10 +220,11 @@ const onRenderSuggestionsItem = (item: ITag) => {
 
 const onRenderItem = (props: IPickerItemProps<ITag>) => {
     const item = props.item;
+    const isTag = item.name.startsWith("#");
     return <Stack key={`picker_item_${item.name}`} horizontal verticalAlign="center" verticalFill={true} style={{ marginRight: 2 }}>
                 <TooltipHost content={item.name} delay={0} closeDelay={500}>
                     <FontIcon
-                        style={{ fontSize: 13, padding: 4, paddingTop: 5, cursor: 'pointer', backgroundColor: styles.defaultFilter.backgroundColor, borderRadius: 3, color: 'white'}}
+                        style={{ fontSize: 13, padding: 4, paddingTop: 5, cursor: 'pointer', backgroundColor: isTag? tagColors.getTagColor(getTextFromTag(item)) : styles.defaultFilter.backgroundColor, borderRadius: 3, color: 'white'}}
                         iconName="Filter"
                         title="Remove"
                         onClick={props.onRemoveItem} />
@@ -223,22 +236,30 @@ const getTextFromTag = (item: ITag) => item.name;
 
 const PhaseFilter: React.FC<{phases: TestPhaseStatus[], selected?: string[], onChange: (items: string[]) => void, onFocus?: () => void, onBlur?: () => void}> = ({ phases, selected, onChange, onFocus, onBlur }) => {
     const [filters, setFilters] = useState<ITag[]>([]);
+    const phaseTokens = useRef<ITag[]>();
     const phaseTags = useRef<ITag[]>();
 
     useEffect(() => {
         const tokens: ITag[] = (new Set(phases.map(p => (p.name.split('.'))).flat())).keys().map(token => ({key: token.toLowerCase(), name: token})).toArray().sort((a, b) => a.key.length - b.key.length);
-        const tags: ITag[] = phases.map(p => ({key: `@${p.name.toLowerCase()}`, name: `@${p.name}`}));
-        phaseTags.current = [...tokens, ...tags];
+        const names: ITag[] = phases.map(p => ({key: `@${p.name.toLowerCase()}`, name: `@${p.name}`}));
+        const tags: ITag[] = (new Set(phases.map(p => p.tags ?? []).flat())).keys().map(t => ({key: `#${t.toLowerCase()}`, name: `#${t}`})).toArray().sort((a, b) => a.key.length - b.key.length);
+        phaseTokens.current = [...tokens, ...names];
+        phaseTags.current = tags;
         selected && setFilters(selected.map(i => ({key: i, name: i})));
     }, [phases]);
     
     const filterSelectedTests = useCallback((filterText: string): ITag[] => {
+        filterText = filterText.trim();
         if (filterText.length < 2) return [];
         const lowerText = filterText.toLowerCase();
-        const closestTags = phaseTags.current?.values().filter((tag) => (tag.key as string).indexOf(lowerText) >= 0).take(10).toArray() ?? [];
-        const isTagExist = closestTags.find((tag) => tag.key === lowerText);
-        if (!isTagExist) closestTags.splice(0, 0, {key: lowerText, name: filterText});
-        return closestTags;
+        if (filterText.startsWith("#")) {
+            const closestTags = phaseTags.current?.values().filter((tag) => (tag.key as string).indexOf(lowerText) >= 0).take(10).toArray() ?? [];
+            return closestTags;
+        }
+        const closestTokens = phaseTokens.current?.values().filter((tag) => (tag.key as string).indexOf(lowerText) >= 0).take(10).toArray() ?? [];
+        const isTokenExist = closestTokens.find((tag) => tag.key === lowerText);
+        if (!isTokenExist) closestTokens.splice(0, 0, {key: lowerText, name: filterText});
+        return closestTokens;
     }, [phases]);
 
     return <TagPicker
@@ -254,58 +275,15 @@ const PhaseFilter: React.FC<{phases: TestPhaseStatus[], selected?: string[], onC
                 selectedItems={filters}
                 onResolveSuggestions={filterSelectedTests}
                 getTextFromItem={getTextFromTag}
-                onChange={(tags) => {
-                    let items = tags ?? [];
-                    const uniqueTags = new Set(items.map(i => i.key));
-                    items = uniqueTags.keys().map(k => items.find(i => i.key === k)!).toArray();
+                onChange={(tokens) => {
+                    let items = tokens ?? [];
+                    const uniqueTokens = new Set(items.map(i => i.key));
+                    items = uniqueTokens.keys().map(k => items.find(i => i.key === k)!).toArray();
                     setFilters(items);
                     onChange(items.map(t => t.name));
                 }}
-                inputProps={{ placeholder: "Filter names", onFocus: onFocus, onBlur: onBlur }}
+                inputProps={{ placeholder: "Filter names and #tags", onFocus: onFocus, onBlur: onBlur }}
             />
-}
-
-class CircularList<T> {
-    constructor(items: T[]) {
-        this._items = items;
-        this._cursor = -1;
-    }
-
-    setCursor(item: T | undefined): number {
-        if (item === undefined) {
-            this._cursor = -1;
-        } else {
-            this._cursor = this._items.findIndex(i => i === item);
-        }
-
-        return this._cursor;
-    }
-
-    get selected(): T | undefined {
-        if (this._cursor === -1) return;
-        return this._items[this._cursor];
-    }
-
-    next(): T {
-        if (++this._cursor === this._items.length) this._cursor = 0;
-        return this._items[this._cursor];
-    }
-
-    back(): T {
-        if (--this._cursor < 0) this._cursor = this._items.length - 1;
-        return this._items[this._cursor];
-    }
-
-    get cursor() {
-        return this._cursor;
-    }
-
-    get length() {
-        return this._items.length;
-    }
-
-    private _cursor: number;
-    private _items: T[];
 }
 
 export const TestPhasesView: React.FC<{ testDataId: string, handler: TestDataHandler, onDismiss: () => void }> = observer(({ testDataId, handler, onDismiss }) => {
@@ -319,7 +297,6 @@ export const TestPhasesView: React.FC<{ testDataId: string, handler: TestDataHan
     const warningCursor = useRef<CircularList<string>>();
     const phaseCursor = useRef<CircularList<string>>();
     const listRef = useRef<List>();
-    const jobContext = useRef<JobContext>();
 
     const phaseKey = handler.getSearchParam('phase') as string | undefined;
 
@@ -335,7 +312,7 @@ export const TestPhasesView: React.FC<{ testDataId: string, handler: TestDataHan
         interruptedCursor.current.setCursor(selectedPhase.current?.key);
         phaseCursor.current = new CircularList(phases.map((p) => p.key));
         phaseCursor.current.setCursor(selectedPhase.current?.key);
-        const warnings = phases.filter((p) => p.outcome !== TestPhaseOutcome.Success && p.hasWarning).map((p) => p.key) ?? [];
+        const warnings = phases.filter((p) => p.outcome === TestPhaseOutcome.Success && p.hasWarning).map((p) => p.key) ?? [];
         warningCursor.current = new CircularList(warnings);
         warningCursor.current.setCursor(selectedPhase.current?.key);
         setFilteredPhases(phases);
@@ -353,17 +330,28 @@ export const TestPhasesView: React.FC<{ testDataId: string, handler: TestDataHan
     }, [])
 
     useEffect(() => {
+        if (!!sessionDetails) {
+            const tagNames: string[] = (new Set(sessionDetails.phases.map(p => p.tags ?? []).flat())).keys().toArray().sort((a, b) => a.length - b.length);
+            tagColors.setTagColors(tagNames);
+        }
+    }, [sessionDetails]);
+
+    useEffect(() => {
         handler.queryTestData(testDataId).then((fetchedSessionDetails) => {
             if (fetchedSessionDetails) {
-                handler.selectStream(fetchedSessionDetails.streamId);
+                if(!handler.filterState.stream) {
+                    // Select stream only if none selected.
+                    handler.selectStream(fetchedSessionDetails.streamId);
+                }
                 setSessionDetails(fetchedSessionDetails);
                 const testId = fetchedSessionDetails.test?.id ?? testDataId;
-                updateFilter(phaseFiltersContext.filterTestPhases(testId, fetchedSessionDetails.phases));
-                jobContext.current = getJobParams(fetchedSessionDetails, handler);
+                updateFilter(phaseFiltersContext.filterTestPhases(testId, fetchedSessionDetails.phases) as TestPhaseStatus[]);
             }
         });
         setSessionDetails(undefined);
     }, [testDataId]);
+
+    const jobContext : JobContext | undefined = useMemo(() => sessionDetails ? getJobParams(sessionDetails, handler) : undefined, [sessionDetails, sessionDetails?.session]);
 
     const onPagesUpdated = useCallback(() => {
         if (!focusPhase) return;
@@ -380,8 +368,8 @@ export const TestPhasesView: React.FC<{ testDataId: string, handler: TestDataHan
     }, [focusPhase]);
 
     selectedPhase.current = useMemo(() => {
-        return filteredPhases.find((phase) => phase.key === phaseKey);
-    }, [handler.searchUpdated, filteredPhases]);
+        return sessionDetails?.phases.find((phase) => phase.key === phaseKey);
+    }, [handler.searchUpdated, sessionDetails]);
 
     useEffect(() => {
         if (phaseKey !== failureCursor.current?.selected) {
@@ -420,9 +408,9 @@ export const TestPhasesView: React.FC<{ testDataId: string, handler: TestDataHan
     const testId = sessionDetails?.test?.id ?? testDataId;
 
     return <Stack style={{width: '100%', height: '100%'}}>
-                {!!jobArtifacts && jobContext.current?.job?.id && jobContext.current?.step?.id &&
+                {!!jobArtifacts && jobContext?.job?.id && jobContext?.step?.id &&
                     <JobArtifactsModal
-                        jobId={jobContext.current.job.id} stepId={jobContext.current?.step?.id} contextType={jobArtifacts.type} artifacts={[jobArtifacts]}
+                        jobId={jobContext.job.id} stepId={jobContext?.step?.id} contextType={jobArtifacts.type} artifacts={[jobArtifacts]}
                         onClose={() => {
                             setJobArtifacts(undefined);
                             handler.removeSearchParam('artifactPath');
@@ -458,8 +446,8 @@ export const TestPhasesView: React.FC<{ testDataId: string, handler: TestDataHan
                                 <Text style={{ fontSize: 16, fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{`${sessionDetails.name} - ${metaString}`}</Text>
                                 <Stack style={{ paddingLeft: 8 }} horizontal tokens={{childrenGap: 8}}>
                                     <Text>{projectStore.streamById(sessionDetails.streamId)?.fullname ?? sessionDetails.streamId}</Text>
-                                    <ChangeButton job={jobContext.current?.job} rangeCL={jobContext.current?.rangeCL} />
-                                    <Link href={`/job/${jobContext.current?.job?.id}?step=${jobContext.current?.step?.id}`} target="_blank"><Text style={{ fontSize: 12, whiteSpace: 'nowrap', color: hordeTheme.semanticColors.link }}>View Job</Text></Link>
+                                    <ChangeButton job={jobContext?.job} rangeCL={jobContext?.rangeCL} />
+                                    <Link href={`/job/${jobContext?.job?.id}?step=${jobContext?.step?.id}`} target="_blank"><Text style={{ fontSize: 12, whiteSpace: 'nowrap', color: hordeTheme.semanticColors.link }}>View Job</Text></Link>
                                     <Text style={{whiteSpace: 'nowrap'}}><span style={styles.labelSmall}>Run on: </span><span>{getShortNiceTime(sessionDetails.start, true, true, true)}</span></Text>
                                     <Text style={{whiteSpace: 'nowrap'}}><span style={styles.labelSmall}> For: </span><span>{msecToElapsed(sessionDetails.duration * 1000, true, true)}</span></Text>
                                     <Stack horizontalAlign="end">
@@ -469,6 +457,15 @@ export const TestPhasesView: React.FC<{ testDataId: string, handler: TestDataHan
                                                 sessionDetails.artifacts?.getJobStepSavedArtifacts().then(value => setJobArtifacts(value));
                                             }}>Artifacts</DefaultButton>
                                     </Stack>
+                                    {!!sessionDetails.test && !!handler.stream &&
+                                        <Link style={{padding: '0px 5px'}} title="open test health view" onClick={() => {
+                                                handler.setSearchParam('view', TestViewType.Health);
+                                                handler.setSearchParam('health', sessionDetails.test!.id);
+                                                handler.removeSearchParam('session');
+                                            }}>
+                                            <FontIcon iconName={testViewIcons.get(TestViewType.Health)} style={{fontSize: 15, paddingRight: 4}} />
+                                        </Link>
+                                    }
                                 </Stack>
                             </Stack>
 
@@ -557,20 +554,20 @@ export const TestPhasesView: React.FC<{ testDataId: string, handler: TestDataHan
                                     <CheckListOption
                                         options={phaseFiltersContext.outcomeOptions}
                                         onChange={() => {
-                                            updateFilter(phaseFiltersContext.filterTestPhases(testId, sessionDetails.phases));
+                                            updateFilter(phaseFiltersContext.filterTestPhases(testId, sessionDetails.phases) as TestPhaseStatus[]);
                                         }}
                                     />
                                 </TooltipHost>
                             </Stack>
 
                             <Stack verticalAlign='center' style={{ height: '100%' }}>
-                                <TooltipHost content='Filter phases by name'>
+                                <TooltipHost content='Filter phases by name and tag'>
                                     <PhaseFilter
                                         phases={sessionDetails.phases}
-                                        selected={phaseFiltersContext.getFilteredNames(testId)}
+                                        selected={[...phaseFiltersContext.getFilteredNames(testId), ...phaseFiltersContext.getFilteredTags(testId)?.map(t => `#${t}`) ?? []]}
                                         onChange={(items => {
                                             phaseFiltersContext.setFilteredNames(testId, items);
-                                            updateFilter(phaseFiltersContext.filterTestPhases(testId, sessionDetails.phases));
+                                            updateFilter(phaseFiltersContext.filterTestPhases(testId, sessionDetails.phases) as TestPhaseStatus[]);
                                         })}/>
                                 </TooltipHost>
                             </Stack>

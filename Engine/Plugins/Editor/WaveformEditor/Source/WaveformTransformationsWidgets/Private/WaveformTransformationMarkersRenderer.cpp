@@ -21,7 +21,17 @@ FWaveformTransformationMarkerRenderer::FWaveformTransformationMarkerRenderer()
 	check(Settings);
 	OnSettingChangedDelegateHandle = Settings->OnSettingChanged().AddLambda([this](const FName& PropertyName, const UWaveformTransformationsWidgetsSettings* Settings)
 		{
-			check(Settings)
+			check(Settings);
+
+			if (PropertyName.IsNone())
+			{
+				MarkerColor = Settings->MarkerColor;
+				SetLoopColors(Settings->LoopColors);
+				LabelTextColor = Settings->LabelTextColor;
+				LabelFontSize = Settings->LabelFontSize;
+
+				return;
+			}
 
 			if (PropertyName == GET_MEMBER_NAME_CHECKED(UWaveformTransformationsWidgetsSettings, MarkerColor))
 			{
@@ -131,7 +141,7 @@ int32 FWaveformTransformationMarkerRenderer::DrawMarkerHandles(const FGeometry& 
 		// Highlight selection
 		if (MarkersArray->SelectedCue != INDEX_NONE && MarkersArray->SelectedCue == LoopRegion.CuePointID)
 		{
-			colorMultiplier = 0.9;
+			colorMultiplier = 0.9f;
 		}
 		
 		LoopBoxColor.A *= colorMultiplier;
@@ -315,10 +325,7 @@ void FWaveformTransformationMarkerRenderer::Tick(const FGeometry& AllottedGeomet
 		}
 	}
 
-	if (StrongMarkersTransformation->AdjustLoopPreviewIfNotAligned())
-	{
-		StrongMarkersTransformation->OnTransformationChanged.ExecuteIfBound(true);
-	}
+	StrongMarkersTransformation->AdjustLoopPreviewIfNotAligned();
 
 	//Invalidate Marker pointer if it has been removed from the array
 	if (!bIsMarkerInInteractionRangeValid)
@@ -368,6 +375,12 @@ FReply FWaveformTransformationMarkerRenderer::OnMouseButtonDown(SWidget& OwnerWi
 FReply FWaveformTransformationMarkerRenderer::OnMouseButtonUp(SWidget& OwnerWidget, const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 {
 	check(StrongMarkersTransformation);
+
+	if (MarkersArray == nullptr)
+	{
+		return FReply::Unhandled();
+	}
+
 	bool bHasTransformationChanged = false;
 
 	if (MarkersArray->SelectedCue == INDEX_NONE)
@@ -378,11 +391,6 @@ FReply FWaveformTransformationMarkerRenderer::OnMouseButtonUp(SWidget& OwnerWidg
 	{
 		PreviewSelectedLoop();
 		bHasTransformationChanged = true;
-	}
-
-	if (MarkersArray == nullptr)
-	{
-		return FReply::Unhandled();
 	}
 
 	if (MarkerInteractionType != EMarkerInteractionType::None)
@@ -401,7 +409,7 @@ FReply FWaveformTransformationMarkerRenderer::OnMouseButtonUp(SWidget& OwnerWidg
 
 		MarkerInteractionType = EMarkerInteractionType::None;
 		
-		StrongMarkersTransformation->OnTransformationChanged.ExecuteIfBound(false);
+		StrongMarkersTransformation->OnTransformationChanged.ExecuteIfBound(bHasTransformationChanged);
 		
 		return FReply::Handled().ReleaseMouseCapture();
 	}
@@ -865,16 +873,10 @@ void FWaveformTransformationMarkerRenderer::ShowConvertToLoopAtMarker(const FGeo
 		FSlateApplication::Get().OnApplicationActivationStateChanged().Remove(ApplicationActivationStateHandle);
 	}
 
-	const float ContextMenuMaxSize = 750.0f;
-	const FVector2D ContexMenuMaxPosition(LocalWindowMaxPosition.X > ContextMenuMaxSize ? LocalWindowMaxPosition.X - ContextMenuMaxSize : 0.0f
-	                                     ,LocalWindowMaxPosition.Y > ContextMenuMaxSize ? LocalWindowMaxPosition.Y - ContextMenuMaxSize : 0.0f);
-	const FVector2D ContexMenuPosition( FMath::Min(LocalCursorPosition.X, ContexMenuMaxPosition.X),
-										FMath::Min(LocalCursorPosition.Y, ContexMenuMaxPosition.Y) );
-
 	TSharedRef<SWindow> MenuWindow = SNew(SWindow)
 		.AutoCenter(EAutoCenter::None)
 		.Type(EWindowType::Menu)
-		.ScreenPosition(ContexMenuPosition)
+		.ScreenPosition(LocalCursorPosition)
 		.SizingRule(ESizingRule::Autosized)
 		.SupportsTransparency(EWindowTransparency::None)
 		.IsPopupWindow(true)
@@ -914,7 +916,9 @@ void FWaveformTransformationMarkerRenderer::ShowConvertToLoopAtMarker(const FGeo
 							if (StrongMarkersTransformation != nullptr)
 							{
 								SetActiveLoopRegion(LockedMarkers->Markers->SelectedCue);
-								StrongMarkersTransformation->OnTransformationRenderChanged.ExecuteIfBound();
+
+								constexpr bool bMarkDirty = true;
+								StrongMarkersTransformation->OnTransformationChanged.ExecuteIfBound(bMarkDirty);
 							}
 						}
 
@@ -956,7 +960,8 @@ void FWaveformTransformationMarkerRenderer::ShowConvertToLoopAtMarker(const FGeo
 
 						MarkersArray->SelectedCue = INDEX_NONE;
 
-						StrongMarkersTransformation->OnTransformationRenderChanged.ExecuteIfBound();
+						constexpr bool bMarkDirty = true;
+						StrongMarkersTransformation->OnTransformationChanged.ExecuteIfBound(bMarkDirty);
 
 						EndTransaction();
 

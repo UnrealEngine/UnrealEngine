@@ -14,6 +14,7 @@
 #include "NiagaraRendererProperties.h"
 #include "NiagaraScratchPadContainer.h"
 #include "NiagaraScript.h"
+#include "NiagaraScriptRuntimeData.h"
 #include "NiagaraScriptSourceBase.h"
 #include "NiagaraSettings.h"
 #include "NiagaraShader.h"
@@ -34,6 +35,7 @@
 #include "UObject/Package.h"
 #include "UObject/UObjectIterator.h"
 #include "WorldCollision.h"
+#include "PSOPrecacheComponent.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraEmitter)
 
@@ -44,6 +46,14 @@ const FString InitialNotSynchronizedReason("Emitter created");
 
 const FGuid UNiagaraEmitter::EmitterMergeMessageId(0xDAF26E73, 0x4D1B416B, 0x815FA6C2, 0x6D5D0A75);
 #endif
+
+static bool GNiagaraEmitterPostLoadCleanup = true;
+static FAutoConsoleVariableRef CVarRollback_NiagaraEmitterPostLoadCleanup(
+	TEXT("fx.Niagara.Rollback.NiagaraEmitterPostLoadCleanup"),
+	GNiagaraEmitterPostLoadCleanup,
+	TEXT("When true use a leaner version of post load"),
+	ECVF_Default
+);
 
 static int32 GbForceNiagaraCompileOnLoad = 0;
 static FAutoConsoleVariableRef CVarForceNiagaraCompileOnLoad(
@@ -83,7 +93,7 @@ static FAutoConsoleVariableRef CVarNiagaraEmitterComputePSOPrecacheMode(
 	GNiagaraEmitterComputePSOPrecacheMode,
 	TEXT("Controlls how PSO precaching should be done for Niagara compute shaders\n")
 	TEXT("0 = Disabled (Default).\n")
-	TEXT("1 = Enabled if r.PSOPrecaching is also enabled. Emitters are not allowed to run until they complete if r.PSOPrecache.ProxyCreationWhenPSOReady=1\n")
+	TEXT("1 = Enabled if r.PSOPrecaching is also enabled. Emitters are not allowed to run until they complete if r.PSOPrecache.ProxyCreationStrategy is not set to AlwaysCreate\n")
 	TEXT("2 = Force Enabled.\n")
 	TEXT("3 = Force Enabled, emitters are not allowed to run until they complete."),
 	ECVF_Scalability
@@ -132,7 +142,7 @@ void FNiagaraEmitterScriptProperties::InitDataSetAccess()
 
 	if (Script && Script->IsReadyToRun(ENiagaraSimTarget::CPUSim))
 	{
-		//UE_LOG(LogNiagara, Log, TEXT("InitDataSetAccess: %s %d %d"), *Script->GetPathName(), Script->ReadDataSets.Num(), Script->WriteDataSets.Num());
+		//UE_LOGF(LogNiagara, Log, "InitDataSetAccess: %ls %d %d", *Script->GetPathName(), Script->ReadDataSets.Num(), Script->WriteDataSets.Num());
 		// TODO: add event receiver and generator lists to the script properties here
 		//
 		for (FNiagaraDataSetID &ReadID : Script->GetVMExecutableData().ReadDataSets)
@@ -213,7 +223,6 @@ void FVersionedNiagaraEmitterData::CopyFrom(const FVersionedNiagaraEmitterData& 
 #if STATS
 	StatDatabase.Init();
 #endif
-	RuntimeEstimation.Init();
 }
 
 FName GetVersionedName(const FString& BaseName, const FNiagaraAssetVersion& VersionPostfix)
@@ -363,10 +372,10 @@ TArray<INiagaraMergeManager::FMergeEmitterResults> UNiagaraEmitter::MergeChanges
 		}
 		if (GbEnableEmitterChangeIdMergeLogging)
 		{
-			UE_LOG(LogNiagara, Log, TEXT("Emitter %s is merging changes from parent %s because its Change ID was updated."), *GetPathName(),
+			UE_LOGF(LogNiagara, Log, "Emitter %ls is merging changes from parent %ls because its Change ID was updated.", *GetPathName(),
 				Data.VersionedParent.Emitter != nullptr ? *Data.VersionedParent.Emitter->GetPathName() : TEXT("(null)"));
 
-			UE_LOG(LogNiagara, Log, TEXT("\nEmitter %s Id=%s \nParentAtLastMerge %s id=%s \nParent %s Id=%s."), 
+			UE_LOGF(LogNiagara, Log, "\nEmitter %ls Id=%ls \nParentAtLastMerge %ls id=%ls \nParent %ls Id=%ls.", 
 				*GetPathName(), *ChangeId.ToString(),
 				VersionedParentAtLastMerge.Emitter != nullptr ? *VersionedParentAtLastMerge.Emitter->GetPathName() : TEXT("(null)"), VersionedParentAtLastMerge.Emitter != nullptr ? *VersionedParentAtLastMerge.Emitter->GetChangeId().ToString() : TEXT("(null)"),
 				VersionedParent.Emitter != nullptr ? *VersionedParent.Emitter->GetPathName() : TEXT("(null)"), VersionedParent.Emitter != nullptr ? *VersionedParent.Emitter->GetChangeId().ToString() : TEXT("(null)"));
@@ -402,7 +411,7 @@ TArray<INiagaraMergeManager::FMergeEmitterResults> UNiagaraEmitter::MergeChanges
 		}
 		else
 		{
-			UE_LOG(LogNiagara, Warning, TEXT("Failed to merge changes for parent emitter.  Emitter: %s  Parent Emitter: %s  Error Message: %s"),
+			UE_LOGF(LogNiagara, Warning, "Failed to merge changes for parent emitter.  Emitter: %ls  Parent Emitter: %ls  Error Message: %ls",
 				*GetPathName(), VersionedParent.Emitter != nullptr ? *VersionedParent.Emitter->GetPathName() : TEXT("(null)"), *MergeResults.GetErrorMessagesString());
 		}
 
@@ -494,18 +503,18 @@ void UNiagaraEmitter::Serialize(FArchive& Ar)
 				{
 					if (!bHasTransientFlag && Stage->Script->HasAnyFlags(RF_Transient))
 					{
-						UE_LOG(LogNiagara, Error, TEXT("Emitter \"%s\" has a simulation stage with a Transient script and the emitter itself isn't transient!"), *GetPathName());
+						UE_LOGF(LogNiagara, Error, "Emitter \"%ls\" has a simulation stage with a Transient script and the emitter itself isn't transient!", *GetPathName());
 					}
 				}
 				else
 				{
-					UE_LOG(LogNiagara, Error, TEXT("Emitter \"%s\" has a simulation stage with a null Script entry!"), *GetPathName());
+					UE_LOGF(LogNiagara, Error, "Emitter \"%ls\" has a simulation stage with a null Script entry!", *GetPathName());
 				}
 
 			}
 			else
 			{
-				UE_LOG(LogNiagara, Error, TEXT("Emitter \"%s\" has a simulation stage with a null entry!"), *GetPathName());
+				UE_LOGF(LogNiagara, Error, "Emitter \"%ls\" has a simulation stage with a null entry!", *GetPathName());
 			}
 		}
 	}
@@ -700,7 +709,6 @@ void FVersionedNiagaraEmitterData::PostLoad(UNiagaraEmitter& Emitter, int32 Niag
 #if STATS
 	StatDatabase.Init();
 #endif
-	RuntimeEstimation.Init();
 
 #if WITH_EDITORONLY_DATA
 	//Force old data to not update Initial values to maintain existing behavior.
@@ -809,21 +817,23 @@ void FVersionedNiagaraEmitterData::PostLoad(UNiagaraEmitter& Emitter, int32 Niag
 			GraphSource->PostLoadFromEmitter(FVersionedNiagaraEmitter(&Emitter, Version.VersionGuid));
 		}
 
-		// Prepare for emitter inheritance.
-		if (GetParent().Emitter != nullptr)
+		if (GNiagaraEmitterPostLoadCleanup == false)
 		{
-			GetParent().Emitter->ConditionalPostLoad();
-		}
-		if (GetParentAtLastMerge().Emitter != nullptr)
-		{
-			GetParentAtLastMerge().Emitter->ConditionalPostLoad();
-		}
-
-		for (auto ParentScratchPadScript : ParentScratchPads->Scripts)
-		{
-			if (ParentScratchPadScript)
+			if (GetParent().Emitter != nullptr)
 			{
-				ParentScratchPadScript->ConditionalPostLoad();
+				GetParent().Emitter->ConditionalPostLoad();
+			}
+			if (GetParentAtLastMerge().Emitter != nullptr)
+			{
+				GetParentAtLastMerge().Emitter->ConditionalPostLoad();
+			}
+
+			for (auto ParentScratchPadScript : ParentScratchPads->Scripts)
+			{
+				if (ParentScratchPadScript)
+				{
+					ParentScratchPadScript->ConditionalPostLoad();
+				}
 			}
 		}
 
@@ -835,7 +845,7 @@ void FVersionedNiagaraEmitterData::PostLoad(UNiagaraEmitter& Emitter, int32 Niag
 			}
 		}
 
-		if (Emitter.IsSynchronizedWithParent() == false && IsRunningCommandlet())
+		if (IsRunningCommandlet() && Emitter.IsSynchronizedWithParent() == false)
 		{
 			// Modify here so that the asset will be marked dirty when using the resave commandlet.  This will be ignored during regular post load.
 			Emitter.Modify();
@@ -864,7 +874,7 @@ void FVersionedNiagaraEmitterData::PostLoad(UNiagaraEmitter& Emitter, int32 Niag
 #endif
 				SpawnScriptProps.Script->SetUsage(ENiagaraScriptUsage::ParticleSpawnScript);
 			}
-			UE_LOG(LogNiagara, Warning, TEXT("Disabling interpolated spawn because emitter flag and script type don't match. Did you adjust this value in the UI? Emitter may need recompile.. %s"), *Emitter.GetFullName());
+			UE_LOGF(LogNiagara, Warning, "Disabling interpolated spawn because emitter flag and script type don't match. Did you adjust this value in the UI? Emitter may need recompile.. %ls", *Emitter.GetFullName());
 		}
 	}
 
@@ -997,8 +1007,11 @@ void UNiagaraEmitter::GetAssetRegistryTags(FAssetRegistryTagsContext Context) co
 			{
 				for (FNiagaraScriptDataInterfaceCompileInfo& Info : Script->GetVMExecutableData().DataInterfaceInfo)
 				{
-					UNiagaraDataInterface* DefaultDataInterface = Info.GetDefaultDataInterface();
-					DataInterfaces.AddUnique(DefaultDataInterface);
+					const UNiagaraDataInterface* DefaultDataInterface = Info.GetDefaultDataInterface();
+					if (DefaultDataInterface != nullptr)
+					{
+						DataInterfaces.AddUnique(DefaultDataInterface);
+					}
 				}
 			}
 		};
@@ -1077,7 +1090,7 @@ bool UNiagaraEmitter::NeedsLoadForTargetPlatform(const ITargetPlatform* TargetPl
 
 	if (OwnerSystem && !OwnerSystem->GetScalabilityPlatformSet().IsEnabledForPlatform(TargetPlatform->IniPlatformName()))
 	{
-		UE_LOG(LogNiagara, Verbose, TEXT("Pruned emitter %s for platform %s from system scalability"), *GetFullName(), *TargetPlatform->DisplayName().ToString())
+		UE_LOGF(LogNiagara, Verbose, "Pruned emitter %ls for platform %ls from system scalability", *GetFullName(), *TargetPlatform->DisplayName().ToString())
 		return false;
 	}
 
@@ -1085,7 +1098,7 @@ bool UNiagaraEmitter::NeedsLoadForTargetPlatform(const ITargetPlatform* TargetPl
 	bool bIsEnabled = IsEnabledOnPlatform(TargetPlatform->IniPlatformName());
 	if(!bIsEnabled)
 	{
-		UE_LOG(LogNiagara, Verbose, TEXT("Pruned emitter %s for platform %s"), *GetFullName(), *TargetPlatform->DisplayName().ToString())
+		UE_LOGF(LogNiagara, Verbose, "Pruned emitter %ls for platform %ls", *GetFullName(), *TargetPlatform->DisplayName().ToString())
 	}
 	return bIsEnabled;
 }
@@ -1164,7 +1177,6 @@ void UNiagaraEmitter::PostDuplicate(EDuplicateMode::Type DuplicateMode)
 #if STATS
 		Data.StatDatabase.Init();
 #endif
-		Data.RuntimeEstimation.Init();
 	}
 }
 
@@ -1190,7 +1202,6 @@ void UNiagaraEmitter::PostEditChangeProperty(FPropertyChangedEvent& PropertyChan
 #if STATS
 		Data.StatDatabase.Init();
 #endif
-		Data.RuntimeEstimation.Init();
 		Data.UpdateDebugName(*this, nullptr);
 	}
 	UpdateChangeId(TEXT("PostEditChangeProperty"));
@@ -1224,7 +1235,7 @@ void UNiagaraEmitter::PostEditChangeVersionedProperty(FPropertyChangedEvent& Pro
 		{
 			//Recompile spawn script if we've altered the interpolated spawn property.
 			EmitterData->SpawnScriptProps.Script->SetUsage(EmitterData->UsesInterpolatedSpawning() ? ENiagaraScriptUsage::ParticleSpawnScriptInterpolated : ENiagaraScriptUsage::ParticleSpawnScript);
-			UE_LOG(LogNiagara, Log, TEXT("Updating script usage: Script->IsInterpolatdSpawn %d Emitter->bInterpolatedSpawning %d"), (int32)EmitterData->SpawnScriptProps.Script->IsInterpolatedParticleSpawnScript(), EmitterData->UsesInterpolatedSpawning());
+			UE_LOGF(LogNiagara, Log, "Updating script usage: Script->IsInterpolatdSpawn %d Emitter->bInterpolatedSpawning %d", (int32)EmitterData->SpawnScriptProps.Script->IsInterpolatedParticleSpawnScript(), EmitterData->UsesInterpolatedSpawning());
 			if (EmitterData->GraphSource != nullptr)
 			{
 				EmitterData->GraphSource->MarkNotSynchronized(TEXT("Emitter interpolated spawn changed"));
@@ -1628,7 +1639,7 @@ UNiagaraScript* FVersionedNiagaraEmitterData::GetScript(ENiagaraScriptUsage Usag
 	return nullptr;
 }
 
-void FVersionedNiagaraEmitterData::CacheFromCompiledData(const FNiagaraDataSetCompiledData* CompiledData, const UNiagaraEmitter& Emitter)
+void FVersionedNiagaraEmitterData::CacheFromCompiledData(const FNiagaraDataSetCompiledData* CompiledData, const UNiagaraEmitter& Emitter, const FGuid& EmitterHandleId)
 {
 	bIsAllowedToExecute = true;
 	bRequiresViewUniformBuffer = false;
@@ -1799,7 +1810,7 @@ void FVersionedNiagaraEmitterData::CacheFromCompiledData(const FNiagaraDataSetCo
 		}
 	}
 
-	bIsAllowedToExecute &= FNiagaraComponentSettings::IsEmitterAllowedToRun(*this, Emitter);
+	bIsAllowedToExecute &= FNiagaraComponentSettings::IsEmitterAllowedToRun(*this, Emitter, EmitterHandleId);
 }
 
 void FVersionedNiagaraEmitterData::UpdateDebugName(const UNiagaraEmitter& Emitter, const FNiagaraDataSetCompiledData* CompiledData)
@@ -1890,21 +1901,35 @@ void FVersionedNiagaraEmitterData::RebuildRendererBindings(const UNiagaraEmitter
 
 	if (bAnyRendererBindingsAdded)
 	{
-		TArray<UNiagaraScript*> TargetScripts;
-		if (UNiagaraSystem* SystemOwner = Emitter.GetTypedOuter<UNiagaraSystem>())
+		TArray<TPair<UNiagaraScript*,const FNiagaraScriptRuntimeData*>> TargetScriptPairs;
+		const FNiagaraEmitterHandle* EmitterHandle = nullptr;
+		UNiagaraSystem* SystemOwner = Emitter.GetTypedOuter<UNiagaraSystem>();
+		if (SystemOwner != nullptr)
 		{
-			TargetScripts.Add(SystemOwner->GetSystemSpawnScript());
-			TargetScripts.Add(SystemOwner->GetSystemUpdateScript());
+			TargetScriptPairs.Add(TPair<UNiagaraScript*,const FNiagaraScriptRuntimeData*>(
+				SystemOwner->GetSystemSpawnScript(), SystemOwner->GetScriptRuntimeData(nullptr, *SystemOwner->GetSystemSpawnScript()).Get()));
+			TargetScriptPairs.Add(TPair<UNiagaraScript*, const FNiagaraScriptRuntimeData*>(
+				SystemOwner->GetSystemUpdateScript(), SystemOwner->GetScriptRuntimeData(nullptr, *SystemOwner->GetSystemUpdateScript()).Get()));
+			EmitterHandle = SystemOwner->GetEmitterHandles().FindByPredicate([this]
+				(const FNiagaraEmitterHandle& EmitterHandle) { return EmitterHandle.GetInstance().GetEmitterData() == this; });
 		}
-		const int32 EmitterScriptIndex = TargetScripts.Num();
-		GetScripts(TargetScripts, false, true);
+
+		if (EmitterHandle != nullptr)
+		{
+			TArray<UNiagaraScript*> EmitterScripts;
+			GetScripts(EmitterScripts, false, true);
+			for (UNiagaraScript* EmitterScript : EmitterScripts)
+			{
+				TargetScriptPairs.Add(TPair<UNiagaraScript*, const FNiagaraScriptRuntimeData*>(EmitterScript, SystemOwner->GetScriptRuntimeData(EmitterHandle, *EmitterScript).Get()));
+			}
+		}
 
 		TArrayView<const FNiagaraVariableWithOffset> Vars = TempStore.ReadParameterVariables();
 		for (const FNiagaraVariableWithOffset& Var : Vars)
 		{
-			for (int iScript=0; iScript < TargetScripts.Num(); ++iScript)
+			for (TPair<UNiagaraScript*, const FNiagaraScriptRuntimeData*>& TargetScriptPair : TargetScriptPairs)
 			{
-				UNiagaraScript* Script = TargetScripts[iScript];
+				UNiagaraScript* Script = TargetScriptPair.Key;
 				if (Script == nullptr)
 				{
 					continue;
@@ -1915,8 +1940,9 @@ void FVersionedNiagaraEmitterData::RebuildRendererBindings(const UNiagaraEmitter
 				// Note: Most parameters are pushed in as part of the DataSet -> Parameters process
 				if (Var.GetType().IsUObject() && !Var.GetType().IsDataInterface())
 				{
-					const ENiagaraSimTarget ScriptSimTarget = iScript < EmitterScriptIndex ? ENiagaraSimTarget::CPUSim : SimTarget;
-					if (const FNiagaraScriptExecutionParameterStore* ScriptParameterStore = Script->GetExecutionReadyParameterStore(ScriptSimTarget))
+					const FNiagaraScriptExecutionParameterStore* ScriptParameterStore = TargetScriptPair.Value != nullptr
+						? TargetScriptPair.Value->GetExecutionReadyParameterStore() : nullptr;
+					if (ScriptParameterStore != nullptr)
 					{
 						if (ScriptParameterStore->IndexOf(Var) != INDEX_NONE)
 						{
@@ -1949,8 +1975,9 @@ void FVersionedNiagaraEmitterData::RebuildRendererBindings(const UNiagaraEmitter
 
 		if (RendererBindings.GetUObjects().Num() > 0)
 		{
-			for (const UNiagaraScript* Script : TargetScripts)
+			for (TPair<UNiagaraScript*, const FNiagaraScriptRuntimeData*>& TargetScriptPair : TargetScriptPairs)
 			{
+				const UNiagaraScript* Script = TargetScriptPair.Key;
 				for (const FNiagaraScriptUObjectCompileInfo& DefaultInfo : Script->GetCachedDefaultUObjects())
 				{
 					const FNiagaraVariableBase ReadVariable(DefaultInfo.Variable.GetType(), DefaultInfo.RegisteredParameterMapRead);
@@ -2025,7 +2052,18 @@ void UNiagaraEmitter::UpdateEmitterAfterLoad()
 	}
 
 	// Synchronize with definitions before merging.
-	PostLoadDefinitionsSubscriptions();
+	PostLoadDefinitionsSubscriptions(
+		MakeWeakObjectPtr(this),
+		[](UObject* ObjectOwner) -> TArray<INiagaraParameterDefinitionsSubscriber*>
+		{
+			TArray<INiagaraParameterDefinitionsSubscriber*> OutArray;
+			if (UNiagaraEmitter* Owner = Cast<UNiagaraEmitter>(ObjectOwner))
+			{
+				OutArray.Add(Owner);
+			}
+			return OutArray;
+		}
+	);
 
 	// If we're owned by another emitter then we're a VersionedParentAtLastMerge
 	if (GetOuter()->IsA<UNiagaraEmitter>())
@@ -2079,7 +2117,7 @@ void UNiagaraEmitter::UpdateEmitterAfterLoad()
 				GenerateNewChangeIdReason = TEXT("PostLoad - Force compile on load");
 				if (GEnableVerboseNiagaraChangeIdLogging)
 				{
-					UE_LOG(LogNiagara, Log, TEXT("InvalidateCachedCompileIds for %s because GbForceNiagaraCompileOnLoad = %d"), *GetPathName(), GbForceNiagaraCompileOnLoad);
+					UE_LOGF(LogNiagara, Log, "InvalidateCachedCompileIds for %ls because GbForceNiagaraCompileOnLoad = %d", *GetPathName(), GbForceNiagaraCompileOnLoad);
 				}
 			}
 		}
@@ -2091,7 +2129,7 @@ void UNiagaraEmitter::UpdateEmitterAfterLoad()
 			GenerateNewChangeIdReason = TEXT("PostLoad - Change id was invalid.");
 			if (GEnableVerboseNiagaraChangeIdLogging)
 			{
-				UE_LOG(LogNiagara, Log, TEXT("Change ID updated for emitter %s because the ID was invalid."), *GetPathName());
+				UE_LOGF(LogNiagara, Log, "Change ID updated for emitter %ls because the ID was invalid.", *GetPathName());
 			}
 		}
 
@@ -2315,7 +2353,7 @@ void FVersionedNiagaraEmitterData::OnPostCompile(const UNiagaraEmitter& InEmitte
 
 	RuntimeEstimation.RuntimeAllocations.Empty();
 	RuntimeEstimation.AllocationEstimate = 0;
-	RuntimeEstimation.IsEstimationDirty = false;
+	RuntimeEstimation.SetIsEstimationDirty(false);
 #if STATS
 	StatDatabase.Init();
 	StatDatabase.ClearStatCaptures();
@@ -2554,6 +2592,7 @@ struct FNiagaraEmitterVersionDataAccessor final : FNiagaraVersionDataAccessor
 	virtual ENiagaraPythonUpdateScriptReference& GetUpdateScriptExecutionType() override { return EmitterData->UpdateScriptExecution; }
 	virtual FString& GetPythonUpdateScript() override { return EmitterData->PythonUpdateScript; }
 	virtual FFilePath& GetScriptAsset() override { return EmitterData->ScriptAsset; }
+	virtual TSubclassOf<UNiagaraVersionUpgradeBase>& GetUpdateUtilityClass() override { return EmitterData->UpdateUtilityClass; }
 	
 	FVersionedNiagaraEmitterData* EmitterData;
 };
@@ -2729,8 +2768,6 @@ FGuid UNiagaraEmitter::AddNewVersion(int32 MajorVersion, int32 MinorVersion)
 #if STATS
 			NewVersionData.StatDatabase.Init();
 #endif
-			NewVersionData.RuntimeEstimation.Init();
-			
 			break;
 		}
 	}
@@ -3280,7 +3317,6 @@ void UNiagaraEmitter::BeginDestroy()
 			Data.GPUComputeScript->OnGPUScriptCompiled().RemoveAll(this);
 		}
 	}
-	CleanupDefinitionsSubscriptions();
 #endif
 	Super::BeginDestroy();
 }
@@ -3296,7 +3332,7 @@ void UNiagaraEmitter::UpdateChangeId(const FString& Reason)
 	ChangeId = FGuid::NewGuid();
 	if (GbEnableEmitterChangeIdMergeLogging)
 	{
-		UE_LOG(LogNiagara, Log, TEXT("Emitter %s change id updated. Reason: %s OldId: %s NewId: %s"),
+		UE_LOGF(LogNiagara, Log, "Emitter %ls change id updated. Reason: %ls OldId: %ls NewId: %ls",
 			*GetPathName(), *Reason, *OldId.ToString(), *ChangeId.ToString());
 	}
 
@@ -3387,12 +3423,12 @@ void FVersionedNiagaraEmitterData::ClearRuntimeAllocationEstimate(uint64 ReportH
 	{
 		RuntimeEstimation.AllocationEstimate = 0;
 		RuntimeEstimation.RuntimeAllocations.Empty();
-		RuntimeEstimation.IsEstimationDirty = true;
+		RuntimeEstimation.SetIsEstimationDirty(true);
 	}
 	else
 	{
 		RuntimeEstimation.RuntimeAllocations.Remove(ReportHandle);
-		RuntimeEstimation.IsEstimationDirty = true;
+		RuntimeEstimation.SetIsEstimationDirty(true);
 	}
 }
 
@@ -3403,7 +3439,7 @@ int32 FVersionedNiagaraEmitterData::AddRuntimeAllocation(uint64 ReporterHandle, 
 	if (!Estimate || *Estimate < AllocationCount)
 	{
 		RuntimeEstimation.RuntimeAllocations.Add(ReporterHandle, AllocationCount);
-		RuntimeEstimation.IsEstimationDirty = true;
+		RuntimeEstimation.SetIsEstimationDirty(true);
 
 		// Remove a random entry when there are enough logged allocations already
 		if (RuntimeEstimation.RuntimeAllocations.Num() > 10)
@@ -3424,7 +3460,7 @@ int32 FVersionedNiagaraEmitterData::GetMaxParticleCountEstimate()
 		return PreAllocationCount;
 	}
 	
-	if (RuntimeEstimation.IsEstimationDirty)
+	if (RuntimeEstimation.GetIsEstimationDirty())
 	{
 		FScopeLock lock(RuntimeEstimation.GetCriticalSection());
 		int32 EstimationCount = RuntimeEstimation.RuntimeAllocations.Num();
@@ -3443,21 +3479,21 @@ int32 FVersionedNiagaraEmitterData::GetMaxParticleCountEstimate()
 				}
 				i++;
 			}
-			RuntimeEstimation.IsEstimationDirty = false;
+			RuntimeEstimation.SetIsEstimationDirty(false);
 		}
 	}
 	return RuntimeEstimation.AllocationEstimate;
+}
+
+FMemoryRuntimeEstimation::FMemoryRuntimeEstimation()
+{
+	EstimationCriticalSection = MakeShared<FCriticalSection>();
 }
 
 FCriticalSection* FMemoryRuntimeEstimation::GetCriticalSection()
 {
 	ensure(EstimationCriticalSection.IsValid());
 	return EstimationCriticalSection.Get();
-}
-
-void FMemoryRuntimeEstimation::Init()
-{
-	EstimationCriticalSection = MakeShared<FCriticalSection>();
 }
 
 void UNiagaraEmitter::UpdateStatID() const
@@ -3482,6 +3518,10 @@ void UNiagaraEmitter::GenerateStatID() const
 #endif
 }
 
+// Register global PSO collector so compile time and tracked in the stats
+static const TCHAR* NiagaraComputePSOCollectorName = TEXT("NiagaraComputePSOCollector");
+FRegisterGlobalPSOCollectorFunction RegisterNiagaraComputePSOCollector(nullptr, NiagaraComputePSOCollectorName);
+
 FGraphEventArray FVersionedNiagaraEmitterData::PrecacheComputePSOs(const UNiagaraEmitter& NiagaraEmitter)
 {
 	FGraphEventArray PSOReadyGraphTasks;
@@ -3500,11 +3540,24 @@ FGraphEventArray FVersionedNiagaraEmitterData::PrecacheComputePSOs(const UNiagar
 	// Compute PSO can fail on some platforms even though the shader compiled successfully this path will wait for the PSO precache to complete before the emitter is allowed to run
 	if (GNiagaraEmitterComputePSOPrecacheMode == 3)
 	{
+		FPSOPrecacheRequestParams PSORequestParams;
+		PSORequestParams.InMemoryMode = EPSOPrecacheInMemoryMode::Uncached;
+		PSORequestParams.PrecachePriority = EPSOPrecachePriority::High;
+		PSORequestParams.CollectorName = NiagaraComputePSOCollectorName;
+		PSORequestParams.ResourceName = NiagaraEmitter.GetName();
+		PSORequestParams.bForcePrecache = true;
+
 		FGraphEventArray PSOPrecacheEvents;
 		for (int32 i = 0; i < ShaderScript->GetNumPermutations(); ++i)
 		{
-			FRHIComputeShader* ComputeShader = ShaderScript->GetShaderGameThread(i).GetComputeShader();
-			FPSOPrecacheRequestResult PSOPrecacheRequestResult = PipelineStateCache::PrecacheComputePipelineState(ComputeShader, TEXT("NiagaraEmitter"), true);
+			FNiagaraShaderRef ShaderRef = ShaderScript->GetShaderGameThread(i);
+			if (ShaderRef.IsValid() == false)
+			{
+				continue;
+			}
+
+			FRHIComputeShader* ComputeShader = ShaderRef.GetComputeShader();
+			FPSOPrecacheRequestResult PSOPrecacheRequestResult = PipelineStateCache::PrecacheComputePipelineState(ComputeShader, PSORequestParams);
 			if (PSOPrecacheRequestResult.AsyncCompileEvent.IsValid())
 			{
 				PSOPrecacheEvents.Add(PSOPrecacheRequestResult.AsyncCompileEvent);
@@ -3547,14 +3600,20 @@ FGraphEventArray FVersionedNiagaraEmitterData::PrecacheComputePSOs(const UNiagar
 
 				for (int32 i = 0; i < ShaderScript->GetNumPermutations(); ++i)
 				{
-					FRHIComputeShader* ComputeShader = ShaderScript->GetShaderGameThread(i).GetComputeShader();
+					FNiagaraShaderRef ShaderRef = ShaderScript->GetShaderGameThread(i);
+					if (ShaderRef.IsValid() == false)
+					{
+						continue;
+					}
+
+					FRHIComputeShader* ComputeShader = ShaderRef.GetComputeShader();
 					const EPSOPrecacheResult ShaderResult = PipelineStateCache::CheckPipelineStateInCache(ComputeShader);
 					if (ShaderResult != EPSOPrecacheResult::Complete)
 					{
 						EmitterData->PSOPrecacheResult = EPSOPrecacheResult::NotSupported;
 
 						UNiagaraSystem* NiagaraSystem = VersionedEmitter.Emitter ? VersionedEmitter.Emitter->GetTypedOuter<UNiagaraSystem>() : nullptr;
-						UE_LOG(LogNiagara, Warning, TEXT("Niagara ComputePSOPrecache Failed for Emitter(%s) System(%s), emitter will not run."), *GetNameSafe(VersionedEmitter.Emitter), *GetNameSafe(NiagaraSystem));
+						UE_LOGF(LogNiagara, Warning, "Niagara ComputePSOPrecache Failed for Emitter(%ls) System(%ls), emitter will not run.", *GetNameSafe(VersionedEmitter.Emitter), *GetNameSafe(NiagaraSystem));
 						return;
 					}
 				}
@@ -3579,15 +3638,43 @@ FGraphEventArray FVersionedNiagaraEmitterData::PrecacheComputePSOs(const UNiagar
 	// In this mode we either force them to cache or respect that precaching is enabled
 	else if (GNiagaraEmitterComputePSOPrecacheMode == 2 || PipelineStateCache::IsPSOPrecachingEnabled() )
 	{
-		static IConsoleVariable* CVarPSOProxyCreationWhenPSOReady = IConsoleManager::Get().FindConsoleVariable(TEXT("r.PSOPrecache.ProxyCreationWhenPSOReady"));
-		bool bAddToPSOReadyGraphTasks = GNiagaraEmitterComputePSOPrecacheMode == 1 && CVarPSOProxyCreationWhenPSOReady && CVarPSOProxyCreationWhenPSOReady->GetInt() != 0;
+		FPSOPrecacheDataArray PSOInitializers;
+		PSOInitializers.Reserve(ShaderScript->GetNumPermutations());
+		
+		static const int32 NiagaraEmitterPSOCollectorIndex = FGlobalPSOCollectorManager::GetIndex(NiagaraComputePSOCollectorName);
+
 		for (int32 i=0; i < ShaderScript->GetNumPermutations(); ++i)
 		{
-			FRHIComputeShader* ComputeShader = ShaderScript->GetShaderGameThread(i).GetComputeShader();
-			FPSOPrecacheRequestResult PSOPrecacheRequestResult = PipelineStateCache::PrecacheComputePipelineState(ComputeShader, TEXT("NiagaraEmitter"), true);
-			if (PSOPrecacheRequestResult.AsyncCompileEvent != nullptr && bAddToPSOReadyGraphTasks)
+			FNiagaraShaderRef ShaderRef = ShaderScript->GetShaderGameThread(i);
+			if (ShaderRef.IsValid() == false)
 			{
-				PSOReadyGraphTasks.Add(PSOPrecacheRequestResult.AsyncCompileEvent);
+				continue;
+			}
+
+			FPSOPrecacheData PSOPrecacheData;
+			PSOPrecacheData.Type = FPSOPrecacheData::EType::Compute;
+			PSOPrecacheData.ComputeInitializer = FComputePipelineStateInitializer(ShaderRef.GetComputeShader());
+			PSOPrecacheData.InMemoryMode = EPSOPrecacheInMemoryMode::Uncached;
+			PSOPrecacheData.Priority = EPSOPrecachePriority::High;
+		#if PSO_PRECACHING_VALIDATE
+			PSOPrecacheData.PSOCollectorIndex = NiagaraEmitterPSOCollectorIndex;
+			PSOPrecacheData.VertexFactoryType = nullptr;
+		#endif // PSO_PRECACHING_VALIDATE
+			PSOInitializers.Add(MoveTemp(PSOPrecacheData));
+		}
+
+		FPSOPrecacheRequestResultArray ResultArray = RequestPrecachePSOs(EPSOPrecacheType::Global, PSOInitializers);
+
+		EPSOPrecacheProxyCreationStrategy ProxyCreationStrategy = GetPSOPrecacheProxyCreationStrategy();
+		bool bAddToPSOReadyGraphTasks = GNiagaraEmitterComputePSOPrecacheMode == 1 && ProxyCreationStrategy != EPSOPrecacheProxyCreationStrategy::AlwaysCreate;
+		if (bAddToPSOReadyGraphTasks)
+		{			
+			for (FPSOPrecacheRequestResult PSOPrecacheRequestResult : ResultArray)
+			{
+				if (PSOPrecacheRequestResult.AsyncCompileEvent != nullptr && bAddToPSOReadyGraphTasks)
+				{
+					PSOReadyGraphTasks.Add(PSOPrecacheRequestResult.AsyncCompileEvent);
+				}
 			}
 		}
 	}

@@ -8,7 +8,6 @@
 #include "HAL/IConsoleManager.h"
 #include "GenericPlatform/GenericApplication.h"
 #include "GenericPlatform/IInputInterface.h"
-#include "Tasks/Task.h"
 #include "Windows/AllowWindowsPlatformTypes.h"
 	#include <Ole2.h>
 	#include <oleidl.h>
@@ -316,9 +315,6 @@ public:
 	/** Process raw mouse inputs gathered from a helper thread/window. */
 	void ProcessWorkerInputs();
 
-	/** Cache Win32 calls that can take a while. */
-	void CacheCursorInfo();
-
 	/** Virtual destructor. */
 	APPLICATIONCORE_API virtual ~FWindowsApplication();
 
@@ -380,10 +376,6 @@ public:
 	APPLICATIONCORE_API virtual bool IsGamepadAttached() const override;
 	APPLICATIONCORE_API virtual FModifierKeysState GetModifierKeys() const override;
 	APPLICATIONCORE_API virtual bool IsCursorDirectlyOverSlateWindow() const override;
-	static bool StaticGetCursorPosition(POINT& OutSursorPos);
-	bool GetCursorPosition(POINT& OutSursorPos);
-	static void StaticForceUpdateAsyncCursor();
-	void ForceUpdateAsyncCursor();
 	APPLICATIONCORE_API virtual FPlatformRect GetWorkArea( const FPlatformRect& CurrentWindow ) const override;
 	APPLICATIONCORE_API virtual void GetInitialDisplayMetrics( FDisplayMetrics& OutDisplayMetrics ) const override;
 	APPLICATIONCORE_API virtual EWindowTitleAlignment::Type GetWindowTitleAlignment() const override;
@@ -410,8 +402,8 @@ public:
 	APPLICATIONCORE_API virtual void SetForceFeedbackChannelValue (int32 ControllerId, FForceFeedbackChannelType ChannelType, float Value) override;
 	APPLICATIONCORE_API virtual void SetForceFeedbackChannelValues(int32 ControllerId, const FForceFeedbackValues &Values) override;
 	APPLICATIONCORE_API virtual void SetHapticFeedbackValues(int32 ControllerId, int32 Hand, const FHapticFeedbackValues& Values) override;
-	virtual void SetLightColor(int32 ControllerId, FColor Color) override { }
-	virtual void ResetLightColor(int32 ControllerId) override { }
+	APPLICATIONCORE_API virtual void SetLightColor(int32 ControllerId, FColor Color) override;
+	APPLICATIONCORE_API virtual void ResetLightColor(int32 ControllerId) override;
 	APPLICATIONCORE_API virtual void SetDeviceProperty(int32 ControllerId, const FInputDeviceProperty* Property) override;
 
 	// Touchpad Sensitivity
@@ -542,14 +534,6 @@ private:
 	HWND HighPrecisionMouseInputWindowHandle;
 	HWND CaptureWindowHandle;
 
-	UE::FEventCount AsyncCursorEventCount;
-	std::atomic<bool> bAsyncCursorTaskActive = false;
-	UE::Tasks::FTask AsyncCursorTask;
-	mutable FRWLock AsyncCursorRWLock;
-	BOOL bAsyncCursorPosValid{};
-	POINT AsyncCursorPos{};
-	HWND AsyncCursorWindowHandle = NULL;
-
 	bool bIsMouseAttached;
 
 	bool bForceActivateByMouse;
@@ -591,9 +575,6 @@ private:
 	int32 bAllowedToDeferMessageProcessing;
 	
 	FAutoConsoleVariableRef CVarDeferMessageProcessing;
-	
-	/** True if we are in the middle of a windows modal size loop */
-	bool bInModalSizeLoop;
 
 	FDisplayMetrics InitialDisplayMetrics;
 

@@ -14,6 +14,7 @@
 #include "InputCoreTypes.h"
 #include "InputKeyEventArgs.h"
 #include "KeyState.h"
+#include "Containers/StaticArray.h"
 #include "UObject/Object.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/ScriptMacros.h"
@@ -277,7 +278,7 @@ struct UE_DEPRECATED(5.7, "Speech mappings are deprecated. These were only used 
 
 	static FName GetKeyCategory()
 	{
-		return FName(TEXT("Speech"));
+		return FName("Speech");
 	}
 	FName GetActionName() const
 	{
@@ -411,6 +412,16 @@ struct UE_DEPRECATED(5.6, "Use FInputKeyEventArgs instead") FInputKeyParams
 
 ENGINE_API DECLARE_LOG_CATEGORY_EXTERN(LogPlayerInput, Log, All);
 
+namespace UE
+{
+	struct FTouchState
+	{
+		FInputDeviceId DeviceId = INPUTDEVICEID_NONE;
+		FVector2f ViewportRelativeLocation = FVector2f(-1.0f, -1.0f);
+		float Pressure = 0.0f;
+	};
+}
+
 /**
  * Object within PlayerController that processes player input.
  * Only exists on the client in network games.
@@ -427,9 +438,15 @@ public:
 	ENGINE_API UPlayerInput();
 
 	// NOTE: These touch vectors are calculated and set directly, they do not go through the .ini Bindings
-	// Touch locations, from 0..1 (0,0 is top left, 1,1 is bottom right), the Z component is > 0 if the touch is currently held down
 	// @todo: We have 10 touches to match the number of Touch* entries in EKeys (not easy to make this an enum or define or anything)
+	UE_DEPRECATED(5.8, "Use GetTouchStates() instead")
 	FVector Touches[EKeys::NUM_TOUCH_KEYS];
+
+	/** The most recent state reported for each finger. */
+	TArrayView<const UE::FTouchState> GetTouchStates() const
+	{
+		return TouchStates;
+	}
 
 	/** Used to store paired touch locations for event ids during the frame and flushed when processed. */
 	TMap<uint32, FVector> TouchEventLocations;
@@ -605,17 +622,22 @@ public:
 	ENGINE_API virtual bool InputKey(const FInputKeyEventArgs& Params);
 
 	/** Handles a touch input event.  Returns true. */
-	UE_DEPRECATED(5.6, "Use the version which takes a FInputDeviceId and Timestamp instead.")
-	ENGINE_API bool InputTouch(uint32 Handle, ETouchType::Type Type, const FVector2D& TouchLocation, float Force, FDateTime DeviceTimestamp, uint32 TouchpadIndex);
-	
-	/** Handles a touch input event.  Returns true. */
+	UE_DEPRECATED(5.8, "Use the overload that uses FTouchId instead")
 	ENGINE_API bool InputTouch(
 		const FInputDeviceId DeviceId,
-		uint32 Handle,
-		ETouchType::Type Type,
+		const uint32 Handle,
+		const ETouchType::Type Type,
 		const FVector2D& TouchLocation,
-		float Force,
-		uint32 TouchpadIndex,
+		const float Force,
+		const uint32 TouchpadIndex,
+		const uint64 Timestamp);
+
+	/** Handles a touch input event.  Returns true. */
+	ENGINE_API bool InputTouch(
+		const FTouchId TouchId,
+		const ETouchType::Type Type,
+		const FVector2D& TouchLocation,
+		const float Force,
 		const uint64 Timestamp);
 
 	/** Handles a motion input event.  Returns true. */
@@ -642,6 +664,9 @@ public:
 		const EInputEvent Event,
 		const float Value,
 		const uint64 Timestamp);
+
+	/** Handles a gesture input event with 2D value (e.g. pan delta). Returns true. */
+	ENGINE_API bool InputGesture(const FInputKeyEventArgs& Params);
 
 	/** Manually update the GestureRecognizer AnchorDistance using the current locations of the touches */
 	ENGINE_API void UpdatePinchStartDistance();
@@ -871,6 +896,8 @@ protected:
 
 	/** Retrieves the actions bound to the given input component which are triggered by a given key. */
 	ENGINE_API void GetActionsBoundToKey(UInputComponent* InputComponent, FKey Key, TArray<TSharedPtr<FInputActionBinding>>& Actions);
+
+	TStaticArray<UE::FTouchState, EKeys::NUM_TOUCH_KEYS> TouchStates;
 
 private:
 

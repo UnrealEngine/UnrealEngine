@@ -12,10 +12,10 @@ class FReply;
 DECLARE_DELEGATE_FourParams(FOnRerouteInputDelegate, FInputDeviceId /* InputDeviceId */, FKey /* Key */, EInputEvent /* EventType */, FReply& /* Reply */);
 DECLARE_DELEGATE_FourParams(FOnRerouteAxisDelegate, FInputDeviceId /* InputDeviceId */, FKey /* Key */, float /* Delta */, FReply& /* Reply */);
 
-UE_DEPRECATED(5.6, "Use the version which takes an FInputDeviceId instead (FOnRerouteTouchInputDelegate).")
-DECLARE_DELEGATE_FiveParams(FOnRerouteTouchDelegate, int32 /* ControllerId */, uint32 /* TouchId */, ETouchType::Type /* TouchType */, const FVector2D& /* TouchLocation */, FReply& /* Reply */);
-
+UE_DEPRECATED(5.8, "Use the version which takes an FTouchId instead (FTouchRerouteDelegate).")
 DECLARE_DELEGATE_FiveParams(FOnRerouteTouchInputDelegate, FInputDeviceId /* Deviceid */, uint32 /* TouchId */, ETouchType::Type /* TouchType */, const FVector2D& /* TouchLocation */, FReply& /* Reply */);
+
+DECLARE_DELEGATE_FourParams(FTouchRerouteDelegate, FTouchId /* TouchId */, ETouchType::Type /* TouchType */, const FVector2D& /* TouchLocation */, FReply& /* Reply */);
 
 /**
 * CommonUI Viewport to reroute input to UI first. Needed to allow CommonUI to route / handle inputs.
@@ -32,20 +32,30 @@ public:
 	// UGameViewportClient interface begin
 	UE_API virtual bool InputKey(const FInputKeyEventArgs& EventArgs) override;
 	UE_API virtual bool InputAxis(const FInputKeyEventArgs& Args) override;
-	UE_API virtual bool InputTouch(FViewport* Viewport, const FInputDeviceId DeviceId, uint32 Handle, ETouchType::Type Type, const FVector2D& TouchLocation, float Force, uint32 TouchpadIndex, const uint64 Timestamp) override;
+	UE_API virtual bool InputTouch(FViewport* const InViewport, const FTouchId TouchId, const ETouchType::Type Type, const FVector2D& TouchLocation, const float Force, const uint64 Timestamp) override;
 	UE_API virtual void MouseMove(FViewport* InViewport, int32 X, int32 Y) override;
 	UE_API virtual void CapturedMouseMove(FViewport* InViewport, int32 X, int32 Y) override;
+	UE_API virtual TOptional<TSharedRef<SWidget>> MapCursor(FViewport* Viewport, const FCursorReply& CursorReply) override;
 	// UGameViewportClient interface end
+
+	// When true, MapCursor redirects any non-None cursor type to Custom so the virtual pointer widget is always displayed.
+	void SetUseVirtualPointerCursor(bool bEnabled) { bUseVirtualPointerCursor = bEnabled; }
 
 	FOnRerouteInputDelegate& OnRerouteInput() { return RerouteInput; }
 	FOnRerouteAxisDelegate& OnRerouteAxis() { return RerouteAxis; }
-	
-	UE_DEPRECATED(5.6, "Use the version which takes a FInputDeviceId instead (OnRerouteTouchInput).")
+
+	UE_DEPRECATED(5.8, "Use GetRerouteTouchRegistration() instead.")
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	FOnRerouteTouchDelegate& OnRerouteTouch() { return RerouteTouch; }
+	FOnRerouteTouchInputDelegate& OnRerouteTouchInput()
+	{
+		return RerouteTouchInput;
+	}
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	
-	FOnRerouteTouchInputDelegate& OnRerouteTouchInput() { return RerouteTouchInput; }
+
+	FTouchRerouteDelegate::RegistrationType& GetRerouteTouchRegistration()
+	{
+		return RerouteTouchDelegate;
+	}
 
 	FOnRerouteInputDelegate& OnRerouteBlockedInput() { return RerouteBlockedInput; }
 
@@ -55,28 +65,37 @@ public:
 	/** Default Handler for Axis input. */
 	UE_API virtual void HandleRerouteAxis(FInputDeviceId DeviceId, FKey Key, float Delta, FReply& Reply);
 
+	UE_DEPRECATED(5.8, "Use the version which takes a FTouchId instead.")
+	UE_API virtual void HandleRerouteTouch(FInputDeviceId DeviceId, uint32 TouchId, ETouchType::Type TouchType, const FVector2D& TouchLocation, FReply& Reply) final;
+
 	/** Default Handler for Touch input. */
-	UE_DEPRECATED(5.6, "Use the version which takes a FInputDeviceId instead.")
-	UE_API virtual void HandleRerouteTouch(int32 ControllerId, uint32 TouchId, ETouchType::Type TouchType, const FVector2D& TouchLocation, FReply& Reply) final;
-	
-	UE_API virtual void HandleRerouteTouch(FInputDeviceId DeviceId, uint32 TouchId, ETouchType::Type TouchType, const FVector2D& TouchLocation, FReply& Reply);
+	UE_API virtual void HandleRerouteTouch(FTouchId TouchId, ETouchType::Type TouchType, const FVector2D& TouchLocation, FReply& Reply);
 
 protected:
-	
+
+	FTouchRerouteDelegate& GetRerouteTouchDelegate()
+	{
+		return RerouteTouchDelegate;
+	}
+
 	/** Console window & fullscreen shortcut have higher priority than UI */
 	UE_API virtual bool IsKeyPriorityAboveUI(const FInputKeyEventArgs& EventArgs);
 
 	FOnRerouteInputDelegate RerouteInput;
 	FOnRerouteAxisDelegate RerouteAxis;
 	
-	UE_DEPRECATED(5.6, "Use RerouteTouchInput instead.")
+	UE_DEPRECATED(5.8, "Use GetRerouteTouchDelegate() instead.")
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	FOnRerouteTouchDelegate RerouteTouch;
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	
 	FOnRerouteTouchInputDelegate RerouteTouchInput;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	FOnRerouteInputDelegate RerouteBlockedInput;
+
+private:
+
+	bool bUseVirtualPointerCursor = false;
+
+	FTouchRerouteDelegate RerouteTouchDelegate;
 };
 
 #undef UE_API

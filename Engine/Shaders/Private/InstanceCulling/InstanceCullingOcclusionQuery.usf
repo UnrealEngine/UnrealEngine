@@ -68,7 +68,7 @@ EInstanceVisibilityStatus GetInstanceDataAndVisibility(uint InstanceId, out FIns
 
 	const bool bIsOrtho = IsOrthoProjection(ResolvedView.ViewToClip);
 
-	float4x4 LocalToTranslatedWorld = DFMultiplyTranslationDemote(InstanceData.LocalToWorld, ResolvedView.PreViewTranslation);
+	float4x4 LocalToTranslatedWorld = DFMultiplyAffineTranslationDemote(InstanceData.LocalToWorld, ResolvedView.PreViewTranslation);
 
 	FFrustumCullData Cull = BoxCullFrustum(
 		BoxOrigin.xyz,

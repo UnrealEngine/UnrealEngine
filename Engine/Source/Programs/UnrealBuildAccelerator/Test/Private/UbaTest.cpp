@@ -24,8 +24,7 @@ namespace uba
 
 		u64 bytes = content.count*sizeof(tchar);
 		FileAccessor file(logger, outFile.data);
-		if (!file.CreateMemoryWrite(false, attributes, bytes))
-			return logger.Error(TC("Failed to create file for write"));
+		CHECK_TRUEF(file.CreateMemoryWrite(false, attributes, bytes), TC("Failed to create file for write"));
 		memcpy(file.GetData(), content.data, bytes);
 		return file.Close();
 	}
@@ -34,7 +33,8 @@ namespace uba
 	{
 		StringBuffer<> testFileName;
 		testFileName.Append(testRootDir).EnsureEndsWithSlash().Append(fileName).FixPathSeparators();
-		return DeleteFileW(testFileName.data);
+		CHECK_TRUEF(DeleteFileW(testFileName.data), TC("Failed to delete test file %s"), fileName.data);
+		return true;
 	}
 
 	bool FileExists(Logger& logger, StringView dir, StringView fileName)
@@ -44,10 +44,39 @@ namespace uba
 		return FileExists(logger, testFileName.data);
 	}
 
+	bool FilesEqual(Logger& logger, const tchar* file1, const tchar* file2)
+	{
+		FileAccessor f1(logger, file1);
+		CHECK_TRUE(f1.OpenMemoryRead());
+		FileAccessor f2(logger, file2);
+		CHECK_TRUE(f2.OpenMemoryRead());
+		CHECK_TRUE(f1.GetSize() == f2.GetSize());
+		return memcmp(f1.GetData(), f2.GetData(), f1.GetSize()) == 0;
+	}
+
 	bool WrappedMain(int argc, tchar* argv[])
 	{
 		AddExceptionHandler();
 		return RunTests(argc, argv);
+	}
+
+	TrackSystemUsage::TrackSystemUsage(Logger& l) : logger(l)
+	{
+		Event::ClearCache();
+		#if PLATFORM_WINDOWS
+		GetProcessHandleCount(GetCurrentProcess(), (DWORD*)&startHandleCount);
+		#endif
+	}
+
+	TrackSystemUsage::~TrackSystemUsage()
+	{
+		Event::ClearCache();
+		#if PLATFORM_WINDOWS
+		u32 endHandleCount = 0;
+		GetProcessHandleCount(GetCurrentProcess(), (DWORD*)&endHandleCount);
+		if (startHandleCount != endHandleCount)
+			logger.Error(TC("Handles were leaked while running test (%u)"), endHandleCount - startHandleCount);
+		#endif
 	}
 }
 

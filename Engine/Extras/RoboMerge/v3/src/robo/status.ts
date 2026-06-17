@@ -19,6 +19,10 @@ export class Status {
 		if (branch.bot) {
 			await branch.bot.applyStatus(status)
 		}
+		else {
+			// No running bot (e.g. preview) — set display_name from config or fall back to branch name
+			status.display_name = branch.displayName
+		}
 	}
 
 	addWarning(warning: string) {

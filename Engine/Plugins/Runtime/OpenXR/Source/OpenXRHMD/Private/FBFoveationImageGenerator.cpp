@@ -70,7 +70,7 @@ FRDGTextureRef FFBFoveationImageGenerator::GetImage(FRDGBuilder& GraphBuilder, c
 	}
 	else
 	{
-		UE_LOG(LogHMD, Error, TEXT("No valid color swapchain to get foveation images from."));
+		UE_LOGF(LogHMD, Error, "No valid color swapchain to get foveation images from.");
 		return nullptr;
 	}
 }

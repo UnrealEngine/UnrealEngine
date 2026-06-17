@@ -2,9 +2,6 @@
 
 #pragma once
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_4
-#include "CoreMinimal.h"
-#endif //UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_4
 #include "UObject/ObjectMacros.h"
 #include "UObject/Object.h"
 #include "AssetRegistry/AssetBundleData.h"
@@ -19,16 +16,20 @@
 UCLASS(abstract, MinimalAPI, Meta = (LoadBehavior = "LazyOnDemand"))
 class UDataAsset : public UObject
 {
-	GENERATED_UCLASS_BODY()
+	GENERATED_BODY()
 public:
 	// UObject interface
+	ENGINE_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
 #if WITH_EDITORONLY_DATA
 	ENGINE_API virtual void Serialize(FStructuredArchiveRecord Record) override;
 #endif
 
-private:
-	UPROPERTY(AssetRegistrySearchable)
-	TSubclassOf<UDataAsset> NativeClass;
+#if WITH_EDITOR
+	ENGINE_API virtual FText GetDisplayNameText() const;
+#endif
+
+	/** Asset registry tag NativeClass with full path in export form Class'/Script/ModuleName.ClassName' of the first found parent native class */
+	static ENGINE_API const FName NativeClassTag;
 };
 
 /**

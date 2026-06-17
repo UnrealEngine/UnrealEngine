@@ -254,14 +254,16 @@ bool FParameterSection::RequestDeleteCategory( const TArray<FName>& CategoryName
 {
 	const FScopedTransaction Transaction( LOCTEXT( "DeleteParameter", "Delete parameter" ) );
 	UMovieSceneParameterSection* ParameterSection = Cast<UMovieSceneParameterSection>( WeakSection.Get() );
-	if( ParameterSection->Modify() )
+	if (ParameterSection && ParameterSection->Modify() && !CategoryNamePath.IsEmpty())
 	{
-		const bool bVectorParameterDeleted = ParameterSection->RemoveVectorParameter(CategoryNamePath[0]);
-		const bool bColorParameterDeleted = ParameterSection->RemoveColorParameter(CategoryNamePath[0]);
-		const bool bScalarParameterDeleted = ParameterSection->RemoveScalarParameter(CategoryNamePath[0]);
-		const bool bBoolParameterDeleted = ParameterSection->RemoveBoolParameter(CategoryNamePath[0]);
-		const bool bVector2DParameterDeleted = ParameterSection->RemoveVector2DParameter(CategoryNamePath[0]);
-		const bool bTransformParameterDeleted = ParameterSection->RemoveTransformParameter(CategoryNamePath[0]);
+		const FName& ChannelName = CategoryNamePath.Last();
+
+		const bool bVectorParameterDeleted = ParameterSection->RemoveVectorParameter(ChannelName);
+		const bool bColorParameterDeleted = ParameterSection->RemoveColorParameter(ChannelName);
+		const bool bScalarParameterDeleted = ParameterSection->RemoveScalarParameter(ChannelName);
+		const bool bBoolParameterDeleted = ParameterSection->RemoveBoolParameter(ChannelName);
+		const bool bVector2DParameterDeleted = ParameterSection->RemoveVector2DParameter(ChannelName);
+		const bool bTransformParameterDeleted = ParameterSection->RemoveTransformParameter(ChannelName);
 		return bVectorParameterDeleted || bColorParameterDeleted || bScalarParameterDeleted || bBoolParameterDeleted || bVector2DParameterDeleted || bTransformParameterDeleted;
 	}
 	return false;
@@ -275,7 +277,7 @@ bool FParameterSection::RequestDeleteKeyArea( const TArray<FName>& KeyAreaNamePa
 	{
 		const FScopedTransaction Transaction(LOCTEXT("DeleteParameter", "Delete parameter"));
 		UMovieSceneParameterSection* ParameterSection = Cast<UMovieSceneParameterSection>( WeakSection.Get() );
-		if (ParameterSection->TryModify())
+		if (ParameterSection && ParameterSection->TryModify())
 		{
 			const bool bVectorParameterDeleted = ParameterSection->RemoveVectorParameter(KeyAreaNamePath[0]);
 			const bool bColorParameterDeleted = ParameterSection->RemoveColorParameter(KeyAreaNamePath[0]);

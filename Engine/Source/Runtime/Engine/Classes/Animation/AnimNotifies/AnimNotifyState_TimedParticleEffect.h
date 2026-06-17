@@ -56,13 +56,6 @@ class UAnimNotifyState_TimedParticleEffect : public UAnimNotifyState
 #if WITH_EDITOR
 	ENGINE_API virtual void PreEditChange(FProperty* PropertyAboutToChange) override;
 #endif
-
-	UE_DEPRECATED(5.0, "Please use the other NotifyBegin function instead")
-	ENGINE_API virtual void NotifyBegin(class USkeletalMeshComponent * MeshComp, class UAnimSequenceBase * Animation, float TotalDuration) override;
-	UE_DEPRECATED(5.0, "Please use the other NotifyTick function instead")
-	ENGINE_API virtual void NotifyTick(class USkeletalMeshComponent * MeshComp, class UAnimSequenceBase * Animation, float FrameDeltaTime) override;
-	UE_DEPRECATED(5.0, "Please use the other NotifyEnd function instead")
-	ENGINE_API virtual void NotifyEnd(class USkeletalMeshComponent * MeshComp, class UAnimSequenceBase * Animation) override;
 	
 	ENGINE_API virtual void NotifyBegin(class USkeletalMeshComponent * MeshComp, class UAnimSequenceBase * Animation, float TotalDuration, const FAnimNotifyEventReference& EventReference) override;
 	ENGINE_API virtual void NotifyTick(class USkeletalMeshComponent * MeshComp, class UAnimSequenceBase * Animation, float FrameDeltaTime, const FAnimNotifyEventReference& EventReference) override;

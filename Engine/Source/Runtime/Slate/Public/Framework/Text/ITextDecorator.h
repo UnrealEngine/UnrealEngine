@@ -73,7 +73,7 @@ class ITextDecorator
 {
 public:
 
-	virtual ~ITextDecorator() {}
+	virtual ~ITextDecorator() = default;
 
 	virtual bool Supports( const FTextRunParseResults& RunInfo, const FString& Text ) const = 0;
 

@@ -5,6 +5,16 @@ PipelineFileCache.cpp: Pipeline state cache implementation.
 =============================================================================*/
 
 #include "PipelineFileCache.h"
+
+#if PLATFORM_APPLE
+	#include "Apple/ScopeAutoreleasePool.h"
+#if PLATFORM_MAC
+	#include "Mac/MacSystemIncludes.h"
+	#elif PLATFORM_IOS
+	#include "IOS/IOSSystemIncludes.h"
+	#endif 
+#endif // PLATFORM_APPLE
+
 #include "Containers/List.h"
 #include "Containers/Ticker.h"
 #include "PipelineStateCache.h"
@@ -27,7 +37,7 @@ PipelineFileCache.cpp: Pipeline state cache implementation.
 #include "Misc/ScopeExit.h"
 #include <Algo/ForEach.h>
 
-static FString JOURNAL_FILE_EXTENSION(TEXT(".jnl"));
+static FString JOURNAL_FILE_EXTENSION(".jnl");
 
 // Loaded + New created
 #if STATS // If STATS are not enabled RHI_API will DLLEXPORT on an empty line
@@ -86,12 +96,13 @@ enum class EPipelineCacheFileFormatVersions : uint32
 	AddingDepthBounds = 28,
 	AddRTPSOShaderBindingLayout = 29,
 	VariableRateShading = 30,
+	PSOPrecacheResult = 31,
 };
 
 const uint64 FPipelineCacheFileFormatMagic = 0x5049504543414348; // PIPECACH
 const uint64 FPipelineCacheTOCFileFormatMagic = 0x544F435354415232; // TOCSTAR2
 const uint64 FPipelineCacheEOFFileFormatMagic = 0x454F462D4D41524B; // EOF-MARK
-const RHI_API uint32 FPipelineCacheFileFormatCurrentVersion = (uint32)EPipelineCacheFileFormatVersions::AddRTPSOShaderBindingLayout;
+const RHI_API uint32 FPipelineCacheFileFormatCurrentVersion = (uint32)EPipelineCacheFileFormatVersions::PSOPrecacheResult;
 const int32  FPipelineCacheGraphicsDescPartsNum = 67; // parser will expect this number of parts in a description string
 
 /**
@@ -123,7 +134,17 @@ static int32 GPSOExcludePrecachePSOsInFileCache = 0;
 static FAutoConsoleVariableRef CVarPSOFileCacheExcludePrecachePSO(
 														   TEXT("r.ShaderPipelineCache.ExcludePrecachePSO"),
 														   GPSOExcludePrecachePSOsInFileCache,
-														   TEXT("1 excludes saving runtime-precached graphics PSOs in the file cache, 0 (default) includes them. Excluding precached PSOs requires PSO precaching to be enabled."),
+														   TEXT("1 excludes saving runtime-precached graphics & compute PSOs in the file cache which were successfully precached, 0 includes all of them (default). Excluding precached PSOs requires PSO precaching to be enabled."),
+														   ECVF_ReadOnly
+														   );
+
+static int32 GPSOIncludeAllPrecachedPSOsInFileCache = 0;
+static FAutoConsoleVariableRef CVarPSOFileCacheIncludeAllPrecachedPSOs(
+														   TEXT("r.ShaderPipelineCache.IncludeAllPrecachedPSOs"),
+														   GPSOIncludeAllPrecachedPSOsInFileCache,
+														   TEXT("1 includes all successfully precached PSOs in the pipeline file cache even if they were never needed for rendering.\n")
+														   TEXT("Logged entries carry EPSOPrecacheResult::Active; the result is upgraded to the actual runtime outcome if the PSO is later used at draw time.\n")
+														   TEXT("Requires PSO precaching to be enabled. Default: 0 (disabled)."),
 														   ECVF_ReadOnly
 														   );
 
@@ -131,7 +152,7 @@ static int32 GPSOFileCachePrintNewPSODescriptors = 0;
 static FAutoConsoleVariableRef CVarPSOFileCachePrintNewPSODescriptors(
 														   TEXT("r.ShaderPipelineCache.PrintNewPSODescriptors"),
 														   GPSOFileCachePrintNewPSODescriptors,
-														   TEXT("1 prints descriptions for all new PSO entries to the log/console while 0 does not. 2 prints additional details about graphics PSO. Defaults to 0."),
+														   TEXT("1 prints descriptions for all new PSO entries to the log/console while 0 does not. 2 prints additional details, such as the PSO type (graphics, compute, or raytracing), usage mask and bind count. Defaults to 0."),
 														   ECVF_Default
 														   );
 
@@ -183,9 +204,8 @@ TMap<FGuid, FString> FPipelineFileCacheManager::GameGuidToCacheKey;
 TMap<uint32, FPSOUsageData> FPipelineFileCacheManager::RunTimeToPSOUsage;
 TMap<uint32, FPSOUsageData> FPipelineFileCacheManager::NewPSOUsage;
 TMap<uint32, FPipelineStateStats*> FPipelineFileCacheManager::Stats;
-TSet<FPipelineCacheFileFormatPSO> FPipelineFileCacheManager::NewPSOs;
+TMap<uint32, FPipelineCacheFileFormatPSO> FPipelineFileCacheManager::NewPSOs;
 TMpscQueue<FPipelineCacheFileFormatPSO> FPipelineFileCacheManager::NewPSOsToReport;
-TSet<uint32> FPipelineFileCacheManager::NewPSOHashes;
 uint32 FPipelineFileCacheManager::NumNewPSOs;
 FString FPipelineFileCacheManager::UserCacheKey;
 FPipelineFileCacheManager::PSOOrder FPipelineFileCacheManager::RequestedOrder = FPipelineFileCacheManager::PSOOrder::MostToLeastUsed;
@@ -217,7 +237,7 @@ FRHIShader::~FRHIShader()
 {
 	if (InUseByPSOCompilation > 0)
 	{
-		UE_LOG(LogRHI, Fatal, TEXT("FRHIShader with hash: %s and Frequency: %d still in use by PSO compilation when being destroyed"), *Hash.ToString(), Frequency);
+		UE_LOGF(LogRHI, Fatal, "FRHIShader with hash: %ls and Frequency: %d still in use by PSO compilation when being destroyed", *Hash.ToString(), Frequency);
 	}
 }
 
@@ -313,7 +333,7 @@ struct FPipelineCacheFileFormatPSOMetaData
 	uint64 FileSize;
 	FGuid FileGuid;
 	FPipelineStateStats Stats;
-	TSet<FSHAHash> Shaders;
+	TSet<FShaderHash> Shaders;
 	uint64 UsageMask;
 	int64  LastUsedUnixTime;
 	uint16 EngineFlags;
@@ -332,19 +352,19 @@ struct FPipelineCacheFileFormatPSOMetaData
 			{
 				INC_DWORD_STAT(STAT_SerializedGraphicsPipelineStateCount);
 
-				if (NewEntry.GraphicsDesc.VertexShader != FSHAHash())
+				if (NewEntry.GraphicsDesc.VertexShader != FShaderHash())
 					Shaders.Add(NewEntry.GraphicsDesc.VertexShader);
 
-				if (NewEntry.GraphicsDesc.FragmentShader != FSHAHash())
+				if (NewEntry.GraphicsDesc.FragmentShader != FShaderHash())
 					Shaders.Add(NewEntry.GraphicsDesc.FragmentShader);
 
-				if (NewEntry.GraphicsDesc.GeometryShader != FSHAHash())
+				if (NewEntry.GraphicsDesc.GeometryShader != FShaderHash())
 					Shaders.Add(NewEntry.GraphicsDesc.GeometryShader);
 
-				if (NewEntry.GraphicsDesc.MeshShader != FSHAHash())
+				if (NewEntry.GraphicsDesc.MeshShader != FShaderHash())
 					Shaders.Add(NewEntry.GraphicsDesc.MeshShader);
 
-				if (NewEntry.GraphicsDesc.AmplificationShader != FSHAHash())
+				if (NewEntry.GraphicsDesc.AmplificationShader != FShaderHash())
 					Shaders.Add(NewEntry.GraphicsDesc.AmplificationShader);
 
 				break;
@@ -479,7 +499,7 @@ void FPipelineCacheFileFormatPSO::ComputeDescriptor::FromString(const FStringVie
 
 FString FPipelineCacheFileFormatPSO::ComputeDescriptor::HeaderLine()
 {
-	return FString(TEXT("ComputeShader"));
+	return FString("ComputeShader");
 }
 
 FString FPipelineCacheFileFormatPSO::GraphicsDescriptor::ShadersToString() const
@@ -499,27 +519,27 @@ FString FPipelineCacheFileFormatPSO::GraphicsDescriptor::ShadersToString() const
 
 void FPipelineCacheFileFormatPSO::GraphicsDescriptor::AddShadersToReadableString(TReadableStringBuilder& OutBuilder) const
 {
-	if (VertexShader != FSHAHash())
+	if (VertexShader != FShaderHash())
 	{
 		OutBuilder << TEXT(" VS:");
 		OutBuilder << VertexShader;
 	}
-	if (MeshShader != FSHAHash())
+	if (MeshShader != FShaderHash())
 	{
 		OutBuilder << TEXT(" MS:");
 		OutBuilder << MeshShader;
 	}
-	if (GeometryShader != FSHAHash())
+	if (GeometryShader != FShaderHash())
 	{
 		OutBuilder << TEXT(" GS:");
 		OutBuilder << GeometryShader;
 	}
-	if (AmplificationShader != FSHAHash())
+	if (AmplificationShader != FShaderHash())
 	{
 		OutBuilder << TEXT(" AS:");
 		OutBuilder << AmplificationShader;
 	}
-	if (FragmentShader != FSHAHash())
+	if (FragmentShader != FShaderHash())
 	{
 		OutBuilder << TEXT(" PS:");
 		OutBuilder << FragmentShader;
@@ -547,7 +567,7 @@ void FPipelineCacheFileFormatPSO::GraphicsDescriptor::ShadersFromString(const FS
 
 FString FPipelineCacheFileFormatPSO::GraphicsDescriptor::ShaderHeaderLine()
 {
-	return FString(TEXT("VertexShader,FragmentShader,GeometryShader,MeshShader,AmplificationShader"));
+	return FString("VertexShader,FragmentShader,GeometryShader,MeshShader,AmplificationShader");
 }
 
 FString FPipelineCacheFileFormatPSO::GraphicsDescriptor::StateToString() const
@@ -562,7 +582,7 @@ FString FPipelineCacheFileFormatPSO::GraphicsDescriptor::StateToString() const
 	Result += FString::Printf(TEXT("%d,%d,%lld,")
 		, MSAASamples
 		, uint32(DepthStencilFormat)
-		, DepthStencilFlags
+		, uint64{EnumToUnderlyingType(DepthStencilFlags)}
 	);
 	Result += FString::Printf(TEXT("%d,%d,%d,%d,%d,")
 		, uint32(DepthLoad)
@@ -579,7 +599,7 @@ FString FPipelineCacheFileFormatPSO::GraphicsDescriptor::StateToString() const
 	{
 		Result += FString::Printf(TEXT("%d,%lld,%d,%d,")
 			, uint32(RenderTargetFormats[Index])
-			, RenderTargetFlags[Index]
+			, uint64{EnumToUnderlyingType(RenderTargetFlags[Index])}
 			, 0/*Load*/
 			, 0/*Store*/
 		);
@@ -960,7 +980,9 @@ FString FPipelineCacheFileFormatPSO::ToStringReadable() const
 	TReadableStringBuilder Builder;
 
 	Builder << TEXT("PSO hash ");
-	Builder << GetTypeHash(*this);
+	Builder << GetTypeHash(*this);	
+	Builder << TEXT(" PSOPrecacheResult ");
+	Builder << LexToString(PSOPrecacheResult);
 #if PSO_COOKONLY_DATA
 	Builder << TEXT(" mask ");
 	Builder << UsageMask;
@@ -1013,18 +1035,18 @@ bool FPipelineCacheFileFormatPSO::Verify() const
 {
 	if(Type == DescriptorType::Compute)
 	{
-		return ComputeDesc.ComputeShader != FSHAHash();
+		return ComputeDesc.ComputeShader != FShaderHash();
 	}
 	else if(Type == DescriptorType::Graphics)
 	{
-		if (GraphicsDesc.VertexShader == FSHAHash() && GraphicsDesc.MeshShader == FSHAHash())
+		if (GraphicsDesc.VertexShader == FShaderHash() && GraphicsDesc.MeshShader == FShaderHash())
 		{
 			// No vertex or mesh shader - no graphics - nothing else matters
 			return false;
 		}
 
 #if PLATFORM_SUPPORTS_MESH_SHADERS
-		if (GraphicsDesc.MeshShader != FSHAHash())
+		if (GraphicsDesc.MeshShader != FShaderHash())
 		{
 			// this check is also done in commandlets, which don't set RHI settings properly. Exempt them.
 			if (!IsRunningCommandlet() && !GRHISupportsMeshShadersTier0)
@@ -1033,7 +1055,7 @@ bool FPipelineCacheFileFormatPSO::Verify() const
 				return false;
 			}
 
-			if (GraphicsDesc.VertexShader != FSHAHash())
+			if (GraphicsDesc.VertexShader != FShaderHash())
 			{
 				// Vertex shader and mesh shader are mutually exclusive
 				return false;
@@ -1114,7 +1136,7 @@ bool FPipelineCacheFileFormatPSO::Verify() const
 	}
 	else if (Type == DescriptorType::RayTracing)
 	{
-		return RayTracingDesc.ShaderHash != FSHAHash() &&
+		return RayTracingDesc.ShaderHash != FShaderHash() &&
 			RayTracingDesc.Frequency >= SF_RayGen &&
 			RayTracingDesc.Frequency <= SF_RayCallable;
 	}
@@ -1231,7 +1253,10 @@ bool FPipelineCacheFileFormatPSO::Verify() const
 /*friend*/ FArchive& operator<<( FArchive& Ar, FPipelineCacheFileFormatPSO& Info )
 {
 	Ar << Info.Type;
-	
+	if (Ar.GameNetVer() >= (uint32)EPipelineCacheFileFormatVersions::PSOPrecacheResult)
+	{
+		Ar << Info.PSOPrecacheResult;
+	}
 #if PSO_COOKONLY_DATA
 	/* Ignore: Ar << Info.UsageMask; during serialization */
 	/* Ignore: Ar << Info.BindCoun during  serialization*/
@@ -1257,9 +1282,9 @@ bool FPipelineCacheFileFormatPSO::Verify() const
 
 			if (Ar.GameNetVer() < (uint32)EPipelineCacheFileFormatVersions::RemovingTessellationShaders)
 			{
-				FSHAHash HullShader;
+				FShaderHash HullShader;
 				Ar << HullShader;
-				FSHAHash DomainShader;
+				FShaderHash DomainShader;
 				Ar << DomainShader;
 			}
 			if (Ar.GameNetVer() >= (uint32)EPipelineCacheFileFormatVersions::AddingMeshShaders)
@@ -1410,11 +1435,13 @@ FPipelineCacheFileFormatPSO::FPipelineCacheFileFormatPSO()
 {
 }
 
-/*static*/ bool FPipelineCacheFileFormatPSO::Init(FPipelineCacheFileFormatPSO& PSO, FRHIComputeShader const* Init)
+/*static*/ bool FPipelineCacheFileFormatPSO::Init(FPipelineCacheFileFormatPSO& PSO, FComputePipelineStateInitializer const& Init, EPSOPrecacheResult PSOPrecacheResult)
 {
-	check(Init);
+	check(Init.ComputeShader != nullptr);
 
 	PSO.Type = DescriptorType::Compute;
+	PSO.PSOPrecacheResult = PSOPrecacheResult;
+
 #if PSO_COOKONLY_DATA
 	PSO.UsageMask = 0;
 	PSO.BindCount = 0;
@@ -1423,7 +1450,7 @@ FPipelineCacheFileFormatPSO::FPipelineCacheFileFormatPSO()
 	// Because of the cheat in the copy constructor - lets play this safe
 	FMemory::Memset(&PSO.ComputeDesc, 0, sizeof(ComputeDescriptor));
 	
-	PSO.ComputeDesc.ComputeShader = Init->GetHash();
+	PSO.ComputeDesc.ComputeShader = Init.ComputeShader->GetHash();
 	
 	bool bOK = true;
 	
@@ -1434,11 +1461,13 @@ FPipelineCacheFileFormatPSO::FPipelineCacheFileFormatPSO()
 	return bOK;
 }
 
-/*static*/ bool FPipelineCacheFileFormatPSO::Init(FPipelineCacheFileFormatPSO& PSO, FGraphicsPipelineStateInitializer const& Init)
+/*static*/ bool FPipelineCacheFileFormatPSO::Init(FPipelineCacheFileFormatPSO& PSO, FGraphicsPipelineStateInitializer const& Init, EPSOPrecacheResult PSOPrecacheResult)
 {
 	bool bOK = true;
 	
 	PSO.Type = DescriptorType::Graphics;
+	PSO.PSOPrecacheResult = PSOPrecacheResult;
+
 #if PSO_COOKONLY_DATA
 	PSO.UsageMask = 0;
 	PSO.BindCount = 0;
@@ -1586,6 +1615,8 @@ bool FPipelineCacheFileFormatPSO::operator==(const FPipelineCacheFileFormatPSO& 
 	{
 		bSame = Type == Other.Type;
 
+		// ignore pso precache result for equals op
+
 #if PSO_COOKONLY_DATA
 		/* Ignore: [UsageMask == UsageMask] in this test. */
 		/* Ignore: [BindCount == BindCount] in this test. */
@@ -1648,7 +1679,7 @@ bool FPipelineCacheFileFormatPSO::operator==(const FPipelineCacheFileFormatPSO& 
 }
 
 FPipelineCacheFileFormatPSO::FPipelineCacheFileFormatPSO(const FPipelineCacheFileFormatPSO& Other)
-: Type(Other.Type)
+: Type(Other.Type), PSOPrecacheResult(Other.PSOPrecacheResult)
 #if PSO_COOKONLY_DATA
 , UsageMask(Other.UsageMask)
 , BindCount(Other.BindCount)
@@ -1686,6 +1717,7 @@ FPipelineCacheFileFormatPSO& FPipelineCacheFileFormatPSO::operator=(const FPipel
 	if(this != &Other)
 	{
 		Type = Other.Type;
+		PSOPrecacheResult = Other.PSOPrecacheResult;
 #if PSO_COOKONLY_DATA
 		UsageMask = Other.UsageMask;
 		BindCount = Other.BindCount;
@@ -1734,7 +1766,7 @@ struct FPipelineCacheFileFormatTOC
 			const FPipelineCacheFileFormatPSOMetaData& dat = It.Value();
 			UE_LOG(LogRHI, VeryVerbose, TEXT("PSO hash %u - guid (%s), stats(FF %" INT64_FMT ", LF %" INT64_FMT ", bind %" INT64_FMT ")"), It.Key(), *dat.FileGuid.ToString(), dat.Stats.FirstFrameUsed, dat.Stats.LastFrameUsed, dat.Stats.TotalBindCount)
 		}
-		UE_LOG(LogRHI, VeryVerbose, TEXT("Total PSOs %d"), MetaData.Num());
+		UE_LOGF(LogRHI, VeryVerbose, "Total PSOs %d", MetaData.Num());
 	}
 
 	friend FArchive& operator<<(FArchive& Ar, FPipelineCacheFileFormatTOC& Info)
@@ -1846,7 +1878,7 @@ static bool ShouldDeleteExistingUserCache()
 	{
 		bOnce = true;
 		bCmdLineForce = FParse::Param(FCommandLine::Get(), TEXT("deleteuserpsocache")) || FParse::Param(FCommandLine::Get(), TEXT("logPSO"));
-		UE_CLOG(bCmdLineForce, LogRHI, Warning, TEXT("****************************** Deleting user-writable PSO cache as requested on command line"));
+		UE_CLOGF(bCmdLineForce, LogRHI, Warning, "****************************** Deleting user-writable PSO cache as requested on command line");
 	}
 	return bCmdLineForce;
 }
@@ -1901,10 +1933,10 @@ public:
 				check(Header.TableOffset > 0);
 				check(FileReader->TotalSize() > 0);
 				
-				UE_LOG(LogRHI, Log, TEXT("FPipelineCacheFile Header Game Version: %d"), Header.GameVersion);
-				UE_LOG(LogRHI, Log, TEXT("FPipelineCacheFile Header Engine Data Version: %d"), Header.Version);
-				UE_LOG(LogRHI, Log, TEXT("FPipelineCacheFile Header TOC Offset: %llu"), Header.TableOffset);
-				UE_LOG(LogRHI, Log, TEXT("FPipelineCacheFile File Size: %lld Bytes"), FileReader->TotalSize());
+				UE_LOGF(LogRHI, Log, "FPipelineCacheFile Header Game Version: %d", Header.GameVersion);
+				UE_LOGF(LogRHI, Log, "FPipelineCacheFile Header Engine Data Version: %d", Header.Version);
+				UE_LOGF(LogRHI, Log, "FPipelineCacheFile Header TOC Offset: %llu", Header.TableOffset);
+				UE_LOGF(LogRHI, Log, "FPipelineCacheFile File Size: %lld Bytes", FileReader->TotalSize());
 				
 				if(Header.TableOffset < (uint64)FileReader->TotalSize())
 				{
@@ -1917,7 +1949,7 @@ public:
 				
 				if(!bSuccess)
 				{
-					UE_LOG(LogRHI, Log, TEXT("FPipelineCacheFile: %s is corrupt reading TOC"), *FilePath);
+					UE_LOGF(LogRHI, Log, "FPipelineCacheFile: %ls is corrupt reading TOC", *FilePath);
 				}
 			}
 			else
@@ -1926,7 +1958,7 @@ public:
 				bool bVersionMatch = (Header.Version == FPipelineCacheFileFormatCurrentVersion);
 				bool bGameVersionMatch = (Header.GameVersion == GameVersion);
 				bool bSPMatch = (Header.Platform == ShaderPlatform);
-				UE_LOG(LogRHI, Log, TEXT("FPipelineCacheFile: skipping %s (different %s%s%s%s)"), *FilePath,
+				UE_LOGF(LogRHI, Log, "FPipelineCacheFile: skipping %ls (different %ls%ls%ls%ls)", *FilePath,
 					bMagicMatch ? TEXT("") : TEXT(" magic"),
 					bVersionMatch ? TEXT("") : TEXT(" version"),
 					bGameVersionMatch ? TEXT("") : TEXT(" gameversion"),
@@ -1947,21 +1979,21 @@ public:
 				Handle = MakeShareable(FPlatformFileManager::Get().GetPlatformFile().OpenAsyncRead(*FilePath));
 				if(Handle.IsValid())
 				{
-					UE_LOG(LogRHI, Log, TEXT("Opened FPipelineCacheFile: %s (GUID: %s) with %d entries."), *FilePath, *Header.Guid.ToString(), Content.MetaData.Num());
+					UE_LOGF(LogRHI, Log, "Opened FPipelineCacheFile: %ls (GUID: %ls) with %d entries.", *FilePath, *Header.Guid.ToString(), Content.MetaData.Num());
 					
 					Guid = Header.Guid;
 					TOCOffsetOUT = Header.TableOffset;
 				}
 				else
 				{
-					UE_LOG(LogRHI, Log, TEXT("Failed to create async read file handle to FPipelineCacheFile: %s (GUID: %s)"), *FilePath, *Header.Guid.ToString());
+					UE_LOGF(LogRHI, Log, "Failed to create async read file handle to FPipelineCacheFile: %ls (GUID: %ls)", *FilePath, *Header.Guid.ToString());
 					bSuccess = false;
 				}
 			}
 		}
 		else
 		{
-			UE_LOG(LogRHI, Log, TEXT("Could not open FPipelineCacheFile: %s"), *FilePath);
+			UE_LOGF(LogRHI, Log, "Could not open FPipelineCacheFile: %ls", *FilePath);
 		}
 		
 		return bSuccess;
@@ -1969,20 +2001,20 @@ public:
 
 	void GarbageCollectUserCache(FString const& UserCacheFilePath, const TSet<FGuid>& KnownGuids)
 	{
-		UE_LOG(LogRHI, Log, TEXT("FPipelineCacheFile: GarbageCollectUserCache() Begin"));
-		ON_SCOPE_EXIT{ UE_LOG(LogRHI, Log, TEXT("FPipelineCacheFile: GarbageCollectUserCache() End")); };
+		UE_LOGF(LogRHI, Log, "FPipelineCacheFile: GarbageCollectUserCache() Begin");
+		ON_SCOPE_EXIT{ UE_LOGF(LogRHI, Log, "FPipelineCacheFile: GarbageCollectUserCache() End"); };
 
 		int32 GCPeriodInDays = CVarPSOFileCacheUserCacheUnusedElementCheckPeriod.GetValueOnAnyThread();
 		if (GCPeriodInDays < 0)
 		{
-			UE_LOG(LogRHI, Log, TEXT("User cache GC is disabled"));
+			UE_LOGF(LogRHI, Log, "User cache GC is disabled");
 			return;
 		}
 
 		FArchive* FileReader = IFileManager::Get().CreateFileReader(*UserCacheFilePath);
 		if (!FileReader)
 		{
-			UE_LOG(LogRHI, Log, TEXT("No user cache file found"));
+			UE_LOGF(LogRHI, Log, "No user cache file found");
 			return;
 		}
 
@@ -2001,7 +2033,7 @@ public:
 
 		if (!(Header.Magic == FPipelineCacheFileFormatMagic && Header.Version == FPipelineCacheFileFormatCurrentVersion && Header.GameVersion == GameVersion && Header.Platform == ShaderPlatform))
 		{
-			UE_LOG(LogRHI, Error, TEXT("File has invalid or out of date header"));
+			UE_LOGF(LogRHI, Error, "File has invalid or out of date header");
 			return;
 		}
 
@@ -2012,7 +2044,7 @@ public:
 		{
 			const FTimespan TimespanToNextGC = FTimespan::FromSeconds(NextGCTime - UnixTime);
 			const double DaysToNextGC = TimespanToNextGC.GetTotalDays();
-			UE_LOG(LogRHI, Log, TEXT("Next GC on user cache is in %0.3f days."), DaysToNextGC);
+			UE_LOGF(LogRHI, Log, "Next GC on user cache is in %0.3f days.", DaysToNextGC);
 			return;
 		}
 
@@ -2025,7 +2057,7 @@ public:
 			// FPipelineCacheFileFormatTOC archive read can set the FArchive to error on failure
 			if (FileReader->IsError())
 			{
-				UE_LOG(LogRHI, Log, TEXT("Failed to read TOC"));
+				UE_LOGF(LogRHI, Log, "Failed to read TOC");
 				return;
 			}
 		}
@@ -2061,7 +2093,7 @@ public:
 
 		if (NumOutOfDateEntries == 0)
 		{
-			UE_LOG(LogRHI, Log, TEXT("No out of date entries."));
+			UE_LOGF(LogRHI, Log, "No out of date entries.");
 			return;
 		}
 
@@ -2074,11 +2106,11 @@ public:
 			{
 				IFileManager::Get().Delete(*UserCacheFilePath);
 			}
-			UE_LOG(LogRHI, Log, TEXT("All entries are out of date, recreating cache."));
+			UE_LOGF(LogRHI, Log, "All entries are out of date, recreating cache.");
 			return;
 		}
 
-		UE_LOG(LogRHI, Log, TEXT("%d/%d elements are out of date, performing GC."), NumOutOfDateEntries, Content.MetaData.Num());
+		UE_LOGF(LogRHI, Log, "%d/%d elements are out of date, performing GC.", NumOutOfDateEntries, Content.MetaData.Num());
 		
 		TArray<uint8> Buffer;
 		FMemoryWriter MemoryWriter(Buffer);
@@ -2123,7 +2155,7 @@ public:
 		MemoryWriter.Seek(0);
 		MemoryWriter << NewHeader;
 
-		UE_LOG(LogRHI, Log, TEXT("Deleting existing cache file"));
+		UE_LOGF(LogRHI, Log, "Deleting existing cache file");
 
 		int64 OriginalSize = FileReader->TotalSize();
 		FileReader->Close();
@@ -2137,7 +2169,7 @@ public:
 		FArchive* FileWriter = IFileManager::Get().CreateFileWriter(*UserCacheFilePath);
 		if (!FileWriter)
 		{
-			UE_LOG(LogRHI, Log, TEXT("Unable to open new cache file for writing"));
+			UE_LOGF(LogRHI, Log, "Unable to open new cache file for writing");
 			return;
 		}
 
@@ -2145,7 +2177,7 @@ public:
 		FileWriter->Serialize(Buffer.GetData(), MemoryWriter.TotalSize());
 		FileWriter->Close();
 		delete FileWriter;
-		UE_LOG(LogRHI, Log, TEXT("Rewrote cache file. Old Size %lld, new size %lld (%lld byte reduction)"), OriginalSize, NewSize, OriginalSize - NewSize);
+		UE_LOGF(LogRHI, Log, "Rewrote cache file. Old Size %lld, new size %lld (%lld byte reduction)", OriginalSize, NewSize, OriginalSize - NewSize);
 	}
 	
 	bool OpenPipelineFileCache(FString const& NameIn, EShaderPlatform Platform, FGuid& OutGameFileGuid)
@@ -2179,7 +2211,7 @@ public:
 
 		if (bGameFileOk && GRHISupportsLazyShaderCodeLoading && CVarLazyLoadShadersWhenPSOCacheIsPresent.GetValueOnAnyThread())
 		{
-			UE_LOG(LogRHI, Log, TEXT("Lazy loading from the shader code library is enabled."));
+			UE_LOGF(LogRHI, Log, "Lazy loading from the shader code library is enabled.");
 			GRHILazyShaderCodeLoading = true;
 		}
 
@@ -2198,7 +2230,7 @@ public:
                 FPipelineFileCacheManager::Stats.Add(Entry.Key, Stat);
             }
 
-			UE_CLOG(!!FPipelineFileCacheManager::NewPSOUsage.Find(Entry.Key), LogRHI, Warning, TEXT("loaded PSOFC %s contains entry (%u) previously marked as new "), *Name, (Entry.Key));
+			UE_CLOGF(!!FPipelineFileCacheManager::NewPSOUsage.Find(Entry.Key), LogRHI, Warning, "loaded PSOFC %ls contains entry (%u) previously marked as new ", *Name, (Entry.Key));
 			
 #if !UE_BUILD_SHIPPING
 			if((Entry.Value.EngineFlags & FPipelineCacheFlagInvalidPSO) != 0)
@@ -2211,15 +2243,15 @@ public:
 #if !UE_BUILD_SHIPPING
 		if(InvalidEntryCount > 0)
         {
-        	UE_LOG(LogRHI, Warning, TEXT("Found %d / %d PSO entries marked as invalid."), InvalidEntryCount, TOC.MetaData.Num());
+        	UE_LOGF(LogRHI, Warning, "Found %d / %d PSO entries marked as invalid.", InvalidEntryCount, TOC.MetaData.Num());
         }
 #endif
 		
 		INC_MEMORY_STAT_BY(STAT_FileCacheMemory, TOC.MetaData.GetAllocatedSize());
 
-		UE_LOG(LogRHI, VeryVerbose, TEXT("-- opened bundled %s cache:"), *NameIn);
+		UE_LOGF(LogRHI, VeryVerbose, "-- opened bundled %ls cache:", *NameIn);
 		TOC.DumpToLog();
-		UE_LOG(LogRHI, VeryVerbose, TEXT("-- end of dump (%s)"), *NameIn);
+		UE_LOGF(LogRHI, VeryVerbose, "-- end of dump (%ls)", *NameIn);
 
 		return bGameFileOk;
 	}
@@ -2257,12 +2289,12 @@ public:
 			RecordingFilename += FString::Printf(TEXT("%s_%s_%s.rec.upipelinecache"), *Name, *PlatformName.ToString(), *UniqueFileGuid.ToString());
 			RecordingFilename = FPaths::ProjectSavedDir() / TEXT("CollectedPSOs") / RecordingFilename;
 
-			UE_LOG(LogRHI, Log, TEXT("Base name for record PSOs is %s"), *RecordingFilename);
+			UE_LOGF(LogRHI, Log, "Base name for record PSOs is %ls", *RecordingFilename);
 			FilePath = FPaths::ProjectSavedDir() / FString::Printf(TEXT("%s_%s.upipelinecache"), *Name, *PlatformName.ToString());
 
 			if (ShouldDeleteExistingUserCache())
 			{
-				UE_LOG(LogRHI, Log, TEXT("Deleting FPipelineCacheFile: %s"), *FilePath);
+				UE_LOGF(LogRHI, Log, "Deleting FPipelineCacheFile: %ls", *FilePath);
 				if (IFileManager::Get().FileExists(*FilePath))
 				{
 					IFileManager::Get().Delete(*FilePath);
@@ -2273,7 +2305,7 @@ public:
 			bool const bJournalFileExists = IFileManager::Get().FileExists(*JournalPath);
 			if (bJournalFileExists || ShouldDeleteExistingUserCache())
 			{
-				UE_LOG(LogRHI, Log, TEXT("Deleting FPipelineCacheFile: %s"), *FilePath);
+				UE_LOGF(LogRHI, Log, "Deleting FPipelineCacheFile: %ls", *FilePath);
 				// If either of the above are true we need to dispose of this case as we consider it invalid
 				if (IFileManager::Get().FileExists(*FilePath))
 				{
@@ -2327,7 +2359,7 @@ public:
 #if !UE_BUILD_SHIPPING
 			if (InvalidEntryCount > 0)
 			{
-				UE_LOG(LogRHI, Warning, TEXT("Found %d / %d PSO entries marked as invalid."), InvalidEntryCount, TOC.MetaData.Num());
+				UE_LOGF(LogRHI, Warning, "Found %d / %d PSO entries marked as invalid.", InvalidEntryCount, TOC.MetaData.Num());
 			}
 #endif
 		}
@@ -2357,7 +2389,7 @@ public:
 		}
 	}
 	
-	bool SavePipelineFileCache(FPipelineFileCacheManager::SaveMode Mode, TMap<uint32, FPipelineStateStats*> const& Stats, TSet<FPipelineCacheFileFormatPSO>& NewEntries, FPipelineFileCacheManager::PSOOrder Order, TMap<uint32, FPSOUsageData>& NewPSOUsage)
+	bool SavePipelineFileCache(FPipelineFileCacheManager::SaveMode Mode, TMap<uint32, FPipelineStateStats*> const& Stats, TMap<uint32, FPipelineCacheFileFormatPSO>& NewEntries, FPipelineFileCacheManager::PSOOrder Order, TMap<uint32, FPSOUsageData>& NewPSOUsage)
 	{
 		check(CacheStatus == EStatus::NewUserCache || CacheStatus == EStatus::UserCacheOpened);
 		// remove from stats because this operation will modify the content and re-set the stat at the end.
@@ -2440,7 +2472,7 @@ public:
 								{
 									bool bReadOK = FFileHelper::LoadFileToArray(Bytes, *PipelineFile->FilePath);
 									UE_LOG(LogRHI, VeryVerbose, TEXT("2 Opening %s as guid %s, size %" INT64_FMT), *PipelineFile->FilePath, *PipelineFile->GetFileGuid().ToString(), FileSize);
-									UE_CLOG(!bReadOK, LogRHI, Warning, TEXT("Failed to read %lld bytes from %s while re-saving the PipelineFileCache!"), FileSize, *PipelineFile->FilePath);
+									UE_CLOGF(!bReadOK, LogRHI, Warning, "Failed to read %lld bytes from %ls while re-saving the PipelineFileCache!", FileSize, *PipelineFile->FilePath);
 								}
 								Reader = MakeUnique<FMemoryReader>(Bytes);
 								Reader->SetGameNetVer(FPipelineCacheFileFormatCurrentVersion);
@@ -2533,15 +2565,15 @@ public:
                             // Add new entries
 							for(auto It = NewEntries.CreateIterator(); It; ++It)
                             {
-								FPipelineCacheFileFormatPSO& NewEntry = *It;
+								FPipelineCacheFileFormatPSO& NewEntry = It->Value;
 
-                                uint32 PSOHash = GetTypeHash(NewEntry);
+								uint32 PSOHash = It->Key;
 								
 								bool bFound = FPipelineFileCacheManager::IsPSOEntryCached(NewEntry, nullptr);
 								if (bFound)
 								{
 									// this could happen if another PSOFC loads after the PSO was encountered, if desired we could remove things from newentries when a psofc is mounted..
-									UE_LOG(LogRHI, Display, TEXT("Incrementally saving new PSOs but entry (%u), is already cached.."), PSOHash);
+									UE_LOGF(LogRHI, Display, "Incrementally saving new PSOs but entry (%u), is already cached..", PSOHash);
 									// Not removing it as the cached item could be legit if co-owner is not always loaded.
 								}
 								FPipelineStateStats const* Stat = Stats.FindRef(PSOHash);
@@ -2571,7 +2603,7 @@ public:
 									NumNewEntries++;
 
 									It.RemoveCurrent();
-									UE_LOG(LogRHI, VeryVerbose, TEXT("Incremental save is appending new PSOs (%u)"), PSOHash);
+									UE_LOGF(LogRHI, VeryVerbose, "Incremental save is appending new PSOs (%u)", PSOHash);
 								}
                             }
 							// We're appending to the current user cache here, Our TOC is the total.
@@ -2618,15 +2650,15 @@ public:
                             for (auto& Entry : NewEntries)
                             {
                                 FPipelineCacheFileFormatPSOMetaData Meta;
-                                Meta.Stats.PSOHash = GetTypeHash(Entry);
+                                Meta.Stats.PSOHash = Entry.Key;
                                 Meta.FileOffset = 0;
                                 Meta.FileSize = 0;
                                 Meta.FileGuid = Header.Guid;
-								Meta.AddShaders(Entry);
+								Meta.AddShaders(Entry.Value);
 								check(Meta.FileGuid != FGuid());
 
                                 TempTOC.MetaData.Add(Meta.Stats.PSOHash, Meta);
-                                PSOs.Add(Meta.Stats.PSOHash, Entry);
+                                PSOs.Add(Entry.Key, Entry.Value);
                             }
 							
 							// Update TOC Metadata usage masks - don't clear NewPSOUsage as we are using a TempTOC
@@ -2760,7 +2792,7 @@ public:
 						{
 							delete FileWriter;
 							float ThisTimeMS = float(FPlatformTime::Seconds() - StartTime) * 1000.0f;
-							UE_LOG(LogRHI, Log, TEXT("FPipelineFileCacheManager skipping saving empty .upipelinecache (took %6.2fms): %s."), ThisTimeMS, *SaveFilePath);
+							UE_LOGF(LogRHI, Log, "FPipelineFileCacheManager skipping saving empty .upipelinecache (took %6.2fms): %ls.", ThisTimeMS, *SaveFilePath);
 							return false;
 						}
 					}
@@ -2786,7 +2818,7 @@ public:
 								ModeName = TEXT("BoundPSOsOnly");
 								break;
 							}
-							UE_LOG(LogRHI, Log, TEXT("FPipelineFileCacheManager %s saved %u total, %u new, %u removed, %u cons .upipelinecache (took %6.2fms): %s."), ModeName, TotalEntries, NumNewEntries, RemovedEntries, ConsolidatedEntries, ThisTimeMS, *SaveFilePath);
+							UE_LOGF(LogRHI, Log, "FPipelineFileCacheManager %ls saved %u total, %u new, %u removed, %u cons .upipelinecache (took %6.2fms): %ls.", ModeName, TotalEntries, NumNewEntries, RemovedEntries, ConsolidatedEntries, ThisTimeMS, *SaveFilePath);
 							
 							if (JournalPath.Len())
 							{
@@ -2796,7 +2828,7 @@ public:
 						else
 						{
 							float ThisTimeMS = float(FPlatformTime::Seconds() - StartTime) * 1000.0f;
-							UE_LOG(LogRHI, Error, TEXT("Failed to move .upipelinecache from %s to %s (took %6.2fms)."), *TempPath, *SaveFilePath, ThisTimeMS);
+							UE_LOGF(LogRHI, Error, "Failed to move .upipelinecache from %ls to %ls (took %6.2fms).", *TempPath, *SaveFilePath, ThisTimeMS);
 						}
 					}
                     else
@@ -2804,13 +2836,13 @@ public:
 						delete FileWriter;
 						IFileManager::Get().Delete(*TempPath);
 						float ThisTimeMS = float(FPlatformTime::Seconds() - StartTime) * 1000.0f;
-						UE_LOG(LogRHI, Error, TEXT("Failed to write .upipelinecache, (took %6.2fms): %s."), ThisTimeMS, *SaveFilePath);
+						UE_LOGF(LogRHI, Error, "Failed to write .upipelinecache, (took %6.2fms): %ls.", ThisTimeMS, *SaveFilePath);
                     }
 		 
 				}
                 else
                 {
-                    UE_LOG(LogRHI, Error, TEXT("Failed to open .upipelinecache for write: %s."), *SaveFilePath);
+                    UE_LOGF(LogRHI, Error, "Failed to open .upipelinecache for write: %ls.", *SaveFilePath);
                 }
 			}
 		}
@@ -2842,21 +2874,21 @@ public:
 		if (NewEntry.Type == FPipelineCacheFileFormatPSO::DescriptorType::Graphics)
 		{
 			// this is O(N) and potentially slow, measured timing is 10s of us.
-			TSet<FSHAHash> TempShaders;
+			TSet<FShaderHash> TempShaders;
 			TempShaders.Add(NewEntry.GraphicsDesc.VertexShader);
-			if (NewEntry.GraphicsDesc.FragmentShader != FSHAHash())
+			if (NewEntry.GraphicsDesc.FragmentShader != FShaderHash())
 			{
 				TempShaders.Add(NewEntry.GraphicsDesc.FragmentShader);
 			}
-			if (NewEntry.GraphicsDesc.GeometryShader != FSHAHash())
+			if (NewEntry.GraphicsDesc.GeometryShader != FShaderHash())
 			{
 				TempShaders.Add(NewEntry.GraphicsDesc.GeometryShader);
 			}
-			if (NewEntry.GraphicsDesc.MeshShader != FSHAHash())
+			if (NewEntry.GraphicsDesc.MeshShader != FShaderHash())
 			{
 				TempShaders.Add(NewEntry.GraphicsDesc.MeshShader);
 			}
-			if (NewEntry.GraphicsDesc.AmplificationShader != FSHAHash())
+			if (NewEntry.GraphicsDesc.AmplificationShader != FShaderHash())
 			{
 				TempShaders.Add(NewEntry.GraphicsDesc.AmplificationShader);
 			}
@@ -2951,7 +2983,7 @@ public:
 			if((Meta.EngineFlags & FPipelineCacheFlagInvalidPSO) != 0)
 			{
 				// In reality we should not get to this case as GetOrderedPSOHashes() won't pass back PSOs that have this flag set
-				UE_LOG(LogRHI, Verbose, TEXT("Encountered a PSO entry %u marked invalid - ignoring"), Entry->Hash);
+				UE_LOGF(LogRHI, Verbose, "Encountered a PSO entry %u marked invalid - ignoring", Entry->Hash);
 				Entry->bValid = false;
 				continue;
 			}
@@ -2968,14 +3000,14 @@ public:
 				}
 				else
 				{
-					UE_LOG(LogRHI, Verbose, TEXT("Encountered a PSO entry %u that has been removed from the cache file: %s "), Entry->Hash, *Meta.FileGuid.ToString());
+					UE_LOGF(LogRHI, Verbose, "Encountered a PSO entry %u that has been removed from the cache file: %ls ", Entry->Hash, *Meta.FileGuid.ToString());
 					Entry->bValid = false;
 					continue;
 				}
 			}
             else
             {
-                UE_LOG(LogRHI, Warning, TEXT("Encountered a PSO entry %u that references unknown file ID: %s"), Entry->Hash, *Meta.FileGuid.ToString());
+                UE_LOGF(LogRHI, Warning, "Encountered a PSO entry %u that references unknown file ID: %ls", Entry->Hash, *Meta.FileGuid.ToString());
                 Entry->bValid = false;
                 continue;
             }
@@ -3069,7 +3101,7 @@ bool FPipelineFileCacheManager::IsPipelineFileCacheEnabled()
 	{
 		bOnce = true;
 		bCmdLineForce = FParse::Param(FCommandLine::Get(), TEXT("psocache"));
-		UE_CLOG(bCmdLineForce, LogRHI, Warning, TEXT("****************************** Forcing PSO cache from command line"));
+		UE_CLOGF(bCmdLineForce, LogRHI, Warning, "****************************** Forcing PSO cache from command line");
 	}
 	return FileCacheEnabled && (bCmdLineForce || CVarPSOFileCacheEnabled.GetValueOnAnyThread() == 1);
 }
@@ -3082,7 +3114,7 @@ bool FPipelineFileCacheManager::LogPSOtoFileCache()
 	{
 		bOnce = true;
 		bCmdLineForce = FParse::Param(FCommandLine::Get(), TEXT("logpso"));
-		UE_CLOG(bCmdLineForce, LogRHI, Warning, TEXT("****************************** Forcing logging of PSOs from command line"));
+		UE_CLOGF(bCmdLineForce, LogRHI, Warning, "****************************** Forcing logging of PSOs from command line");
 	}
 	return (bCmdLineForce || CVarPSOFileCacheLogPSO.GetValueOnAnyThread() == 1);
 }
@@ -3095,7 +3127,7 @@ bool FPipelineFileCacheManager::ReportNewPSOs()
     {
         bOnce = true;
         bCmdLineForce = FParse::Param(FCommandLine::Get(), TEXT("reportpso"));
-        UE_CLOG(bCmdLineForce, LogRHI, Warning, TEXT("****************************** Forcing reporting of new PSOs from command line"));
+        UE_CLOGF(bCmdLineForce, LogRHI, Warning, "****************************** Forcing reporting of new PSOs from command line");
     }
 	return (bCmdLineForce || CVarPSOFileCacheReportPSO.GetValueOnAnyThread() == 1);
 }
@@ -3170,7 +3202,7 @@ void FPipelineFileCacheManager::PreCompileComplete()
 
 void FPipelineFileCacheManager::ClearOSPipelineCache()
 {
-	UE_LOG(LogTemp, Display, TEXT("Clearing the OS Cache"));
+	UE_LOGF(LogTemp, Display, "Clearing the OS Cache");
 	
 	bool bCmdLineSkip = FParse::Param(FCommandLine::Get(), TEXT("skippsoclear"));
 	if (CVarClearOSPSOFileCache.GetValueOnAnyThread() > 0 && !bCmdLineSkip)
@@ -3192,7 +3224,7 @@ void FPipelineFileCacheManager::ClearOSPipelineCache()
 				FTimespan DataTime(0, 0, FileInfo.st_atime);
 				if (ExecutableTime > DataTime)
 				{
-					UE_LOG(LogTemp, Display, TEXT("Clearing functions.data"));
+					UE_LOGF(LogTemp, Display, "Clearing functions.data");
 					unlink(TCHAR_TO_UTF8(*Result));
 				}
 			}
@@ -3202,7 +3234,7 @@ void FPipelineFileCacheManager::ClearOSPipelineCache()
 				FTimespan MapsTime(0, 0, FileInfo.st_atime);
 				if (ExecutableTime > MapsTime)
 				{
-					UE_LOG(LogTemp, Display, TEXT("Clearing functions.maps"));
+					UE_LOGF(LogTemp, Display, "Clearing functions.maps");
 					unlink(TCHAR_TO_UTF8(*Result));
 				}
 			}
@@ -3290,7 +3322,6 @@ void FPipelineFileCacheManager::Shutdown()
 		}
 		Stats.Empty();
 		NewPSOs.Empty();
-		NewPSOHashes.Empty();
         NumNewPSOs = 0;
 		
 		FileCacheMap.Empty();
@@ -3330,7 +3361,7 @@ bool FPipelineFileCacheManager::OpenPipelineFileCache(const FString& Key, const 
 			}
 			else
 			{
-				UE_LOG(LogRHI, Display, TEXT("FPipelineCacheFile[%s] opened %s, filename %s, guid %s. "), *Key, *CacheName, *NewFileCache->GetCacheFilename(), *NewFileCache->GetFileGuid().ToString());
+				UE_LOGF(LogRHI, Display, "FPipelineCacheFile[%ls] opened %ls, filename %ls, guid %ls. ", *Key, *CacheName, *NewFileCache->GetCacheFilename(), *NewFileCache->GetFileGuid().ToString());
 				FileCacheMap.Add(Key, MoveTemp(NewFileCache));
 				check(!GameGuidToCacheKey.Contains(OutGameFileGuid));
 				GameGuidToCacheKey.Add(OutGameFileGuid, Key);
@@ -3365,11 +3396,10 @@ bool FPipelineFileCacheManager::OpenUserPipelineFileCache(const FString& Key, co
 			GameGuidToCacheKey.Add(FileCache->GetFileGuid(), UserCacheKey);
 		}
 		OutGameFileGuid = FileCache->GetFileGuid();
-		UE_LOG(LogRHI, Display, TEXT("FPipelineCacheFile User cache [key:%s] opened '%s'=%d, filename %s, guid %s. "), *UserCacheKey, *CacheName, (int)bUserFileOpened, *FileCache->GetCacheFilename(), *FileCache->GetFileGuid().ToString());
+		UE_LOGF(LogRHI, Display, "FPipelineCacheFile User cache [key:%ls] opened '%ls'=%d, filename %ls, guid %ls. ", *UserCacheKey, *CacheName, (int)bUserFileOpened, *FileCache->GetCacheFilename(), *FileCache->GetFileGuid().ToString());
 
 		// User Cache now exists - these caches should be empty for this file otherwise will have false positives from any previous file caching - if not something has been caching when it should not be
 		check(NewPSOs.Num() == 0);
-		check(NewPSOHashes.Num() == 0);
 		check(RunTimeToPSOUsage.Num() == 0);
 	}
 	return bUserFileOpened;
@@ -3411,7 +3441,6 @@ void FPipelineFileCacheManager::CloseUserPipelineFileCache()
 		RunTimeToPSOUsage.Empty();
 		NewPSOUsage.Empty();
 		NewPSOs.Empty();
-		NewPSOHashes.Empty();
 		NumNewPSOs = 0;
 
 		SET_MEMORY_STAT(STAT_NewCachedPSOMemory, 0);
@@ -3448,53 +3477,54 @@ void FPipelineFileCacheManager::RegisterPSOUsageDataUpdateForNextSave(FPSOUsageD
 	CurrentEntry.EngineFlags |= UsageData.EngineFlags;
 }  
 
-void FPipelineFileCacheManager::LogNewGraphicsPSOToConsoleAndCSV(FPipelineCacheFileFormatPSO& PSO, uint32 PSOHash, bool bWasPSOPrecached)
+void FPipelineFileCacheManager::LogNewGraphicsPSOToConsoleAndCSV(FPipelineCacheFileFormatPSO& PSO, uint32 PSOHash, EPSOPrecacheResult PSOPrecacheResult)
 {
 	if (!LogNewPSOsToConsoleAndCSV)
 	{
 		return;
 	}
 
-	if (!bWasPSOPrecached)
+	// Only print if not completed by PSO precaching
+	if (PSOPrecacheResult != EPSOPrecacheResult::Complete)
 	{
 		CSV_EVENT(PSO, TEXT("Encountered new graphics PSO"));
-		UE_LOG(LogRHI, Display, TEXT("Encountered a new graphics PSO: %u"), PSOHash);
+		UE_LOGF(LogRHI, Display, "Encountered a new graphics PSO: %u (PSOPrecacheState: %ls)", PSOHash, LexToString(PSOPrecacheResult));
 		int32 LogDetailLevel = LogPSODetails() ? 2 : GPSOFileCachePrintNewPSODescriptors;
 		if (LogDetailLevel > 0)
 		{
-			UE_LOG(LogRHI, Display, TEXT("New Graphics PSO (%u)"), PSOHash);
+			UE_LOGF(LogRHI, Display, "New Graphics PSO (%u)", PSOHash);
 			if (LogDetailLevel > 1)
 			{
-				UE_LOG(LogRHI, Display, TEXT("%s"), *PSO.ToStringReadable());
+				UE_LOGF(LogRHI, Display, "%ls", *PSO.ToStringReadable());
 			}
 		}
 
 	}
 	else
 	{
-		UE_LOG(LogRHI, Verbose, TEXT("Encountered a new graphics PSO for the file cache but it was already precached at runtime: %u"), PSOHash);
+		UE_LOGF(LogRHI, Verbose, "Encountered a new graphics PSO for the file cache but it was already precached at runtime: %u", PSOHash);
 	}
 }
 
-void FPipelineFileCacheManager::LogNewComputePSOToConsoleAndCSV(FPipelineCacheFileFormatPSO& PSO, uint32 PSOHash, bool bWasPSOPrecached)
+void FPipelineFileCacheManager::LogNewComputePSOToConsoleAndCSV(FPipelineCacheFileFormatPSO& PSO, uint32 PSOHash, EPSOPrecacheResult PSOPrecacheResult)
 {
 	if (!LogNewPSOsToConsoleAndCSV)
 	{
 		return;
 	}
 
-	if (!bWasPSOPrecached)
+	if (PSOPrecacheResult != EPSOPrecacheResult::Complete)
 	{
 		CSV_EVENT(PSO, TEXT("Encountered new compute PSO"));
-		UE_LOG(LogRHI, Display, TEXT("Encountered a new compute PSO: %u"), PSOHash);
+		UE_LOGF(LogRHI, Display, "Encountered a new compute PSO: %u (PSOPrecacheState: %ls)", PSOHash, LexToString(PSOPrecacheResult));
 		if (GPSOFileCachePrintNewPSODescriptors > 0)
 		{
-			UE_LOG(LogRHI, Display, TEXT("New compute PSO (%u) Description: %s"), PSOHash, *PSO.ComputeDesc.ComputeShader.ToString());
+			UE_LOGF(LogRHI, Display, "New compute PSO (%u) Description: %ls", PSOHash, *PSO.ComputeDesc.ComputeShader.ToString());
 		}
 	}
 	else
 	{
-		UE_LOG(LogRHI, Verbose, TEXT("Encountered a new compute PSO for the file cache but it was already precached at runtime: %u"), PSOHash);
+		UE_LOGF(LogRHI, Verbose, "Encountered a new compute PSO for the file cache but it was already precached at runtime: %u", PSOHash);
 	}
 }
 
@@ -3506,10 +3536,10 @@ void FPipelineFileCacheManager::LogNewRaytracingPSOToConsole(FPipelineCacheFileF
 		return;
 	}
 
-	UE_LOG(LogRHI, Display, TEXT("Encountered a new ray tracing PSO: %u"), PSOHash);
+	UE_LOGF(LogRHI, Display, "Encountered a new ray tracing PSO: %u", PSOHash);
 	if (GPSOFileCachePrintNewPSODescriptors > 0)
 	{
-		UE_LOG(LogRHI, Display, TEXT("New ray tracing PSO (%u) Description: %s"), PSOHash, *PSO.RayTracingDesc.ToString());
+		UE_LOGF(LogRHI, Display, "New ray tracing PSO (%u) Description: %ls", PSOHash, *PSO.RayTracingDesc.ToString());
 	}
 }
 
@@ -3540,7 +3570,7 @@ void FPipelineFileCacheManager::BroadcastNewPSOsDelegate()
 	}
 }
 
-void FPipelineFileCacheManager::CacheGraphicsPSO(uint32 RunTimeHash, FGraphicsPipelineStateInitializer const& Initializer, bool bWasPSOPrecached, FPipelineStateStats** OutStats)
+void FPipelineFileCacheManager::CacheGraphicsPSO(uint32 RunTimeHash, FGraphicsPipelineStateInitializer const& Initializer, EPSOPrecacheResult PSOPrecacheResult, FPipelineStateStats** OutStats)
 {
 	if(IsPipelineFileCacheEnabled() && (LogPSOtoFileCache() || ReportNewPSOs()))
 	{
@@ -3555,7 +3585,7 @@ void FPipelineFileCacheManager::CacheGraphicsPSO(uint32 RunTimeHash, FGraphicsPi
 			if(PSOUsage == nullptr)
 			{
 				FPipelineCacheFileFormatPSO NewEntry;
-				bool bOK = FPipelineCacheFileFormatPSO::Init(NewEntry, Initializer);
+				bool bOK = FPipelineCacheFileFormatPSO::Init(NewEntry, Initializer, PSOPrecacheResult);
 				check(bOK);
 					
 				uint32 PSOHash = GetTypeHash(NewEntry);
@@ -3563,11 +3593,11 @@ void FPipelineFileCacheManager::CacheGraphicsPSO(uint32 RunTimeHash, FGraphicsPi
 
 				if (!FPipelineFileCacheManager::IsPSOEntryCached(NewEntry, &CurrentUsageData))
 				{
-					bool bActuallyNewPSO = !NewPSOHashes.Contains(PSOHash);
+					bool bActuallyNewPSO = !NewPSOs.Contains(PSOHash);
 					if (Initializer.bFromPSOFileCache)
 					{
 						// FIXME: this is a workaround. Needs proper investigation
-						UE_LOG(LogRHI, Warning, TEXT("PSO from the cache was not found in the cache! PSOHash: %u"), PSOHash);
+						UE_LOGF(LogRHI, Warning, "PSO from the cache was not found in the cache! PSOHash: %u", PSOHash);
 						bActuallyNewPSO = false;
 					}
 
@@ -3578,22 +3608,27 @@ void FPipelineFileCacheManager::CacheGraphicsPSO(uint32 RunTimeHash, FGraphicsPi
 
 					if (bActuallyNewPSO)
 					{
-						LogNewGraphicsPSOToConsoleAndCSV(NewEntry, PSOHash, bWasPSOPrecached);
-
-						if (bWasPSOPrecached)
+						// Only add PSOs which are not fully precached yet if GPSOExcludePrecachePSOsInFileCache is set (includes miss, too late, unknown, NotSupported)
+						if (PSOPrecacheResult == EPSOPrecacheResult::Complete)
 						{
 							bActuallyNewPSO = !GPSOExcludePrecachePSOsInFileCache;
+						}
+						// Only include precache-only PSOs if r.ShaderPipelineCache.IncludeAllPrecachedPSOs is enabled
+						if (PSOPrecacheResult == EPSOPrecacheResult::Active)
+						{
+							bActuallyNewPSO = GPSOIncludeAllPrecachedPSOsInFileCache != 0;
 						}
 					}
 
 					if (bActuallyNewPSO) 
-					{
+					{						
+						LogNewGraphicsPSOToConsoleAndCSV(NewEntry, PSOHash, PSOPrecacheResult);
+
 						if (LogPSOtoFileCache())
 						{
-							NewPSOs.Add(NewEntry);
+							NewPSOs.Add(PSOHash, NewEntry);
 							INC_MEMORY_STAT_BY(STAT_NewCachedPSOMemory, sizeof(FPipelineCacheFileFormatPSO) + sizeof(uint32) + sizeof(uint32));
 						}
-						NewPSOHashes.Add(PSOHash);
 
 						NumNewPSOs++;
 						INC_DWORD_STAT(STAT_NewGraphicsPipelineStateCount);
@@ -3620,6 +3655,14 @@ void FPipelineFileCacheManager::CacheGraphicsPSO(uint32 RunTimeHash, FGraphicsPi
 			{
 				PSOUsage->UsageMask |= FPipelineFileCacheManager::GameUsageMask;
 				RegisterPSOUsageDataUpdateForNextSave(*PSOUsage);
+
+				// If this PSO was previously logged as precache-only, upgrade its stored result to the
+				// real runtime outcome. The Active state itself guarantees the CVar was set when logged.
+				FPipelineCacheFileFormatPSO* Entry = NewPSOs.Find(PSOUsage->PSOHash);
+				if (Entry && Entry->PSOPrecacheResult == EPSOPrecacheResult::Active)
+				{
+					Entry->PSOPrecacheResult = PSOPrecacheResult;
+				}
 			}
 		}
 
@@ -3631,7 +3674,7 @@ void FPipelineFileCacheManager::CacheGraphicsPSO(uint32 RunTimeHash, FGraphicsPi
 	}
 }
 
-void FPipelineFileCacheManager::CacheComputePSO(uint32 RunTimeHash, FRHIComputeShader const* Initializer, bool bWasPSOPrecached, FPipelineStateStats** OutStats)
+void FPipelineFileCacheManager::CacheComputePSO(uint32 RunTimeHash, FComputePipelineStateInitializer const& Initializer, EPSOPrecacheResult PSOPrecacheResult, FPipelineStateStats** OutStats)
 {
 	if(IsPipelineFileCacheEnabled() && (LogPSOtoFileCache() || ReportNewPSOs()))
 	{
@@ -3647,7 +3690,7 @@ void FPipelineFileCacheManager::CacheComputePSO(uint32 RunTimeHash, FRHIComputeS
 				if(PSOUsage == nullptr)
 				{
 					FPipelineCacheFileFormatPSO NewEntry;
-					bool bOK = FPipelineCacheFileFormatPSO::Init(NewEntry, Initializer);
+					bool bOK = FPipelineCacheFileFormatPSO::Init(NewEntry, Initializer, PSOPrecacheResult);
 					check(bOK);
 					
 					uint32 PSOHash = GetTypeHash(NewEntry);
@@ -3655,26 +3698,30 @@ void FPipelineFileCacheManager::CacheComputePSO(uint32 RunTimeHash, FRHIComputeS
 					
 					if (!FPipelineFileCacheManager::IsPSOEntryCached(NewEntry, &CurrentUsageData))
 					{
-						bool bActuallyNewPSO = !NewPSOHashes.Contains(PSOHash);
+						bool bActuallyNewPSO = !NewPSOs.Contains(PSOHash);
 						if (bActuallyNewPSO)
 						{
-							LogNewComputePSOToConsoleAndCSV(NewEntry, PSOHash, bWasPSOPrecached);
-
-							if (bWasPSOPrecached)
+							// Only add PSOs which are not fully precached yet if GPSOExcludePrecachePSOsInFileCache is set (includes miss, too late, unknown, NotSupported)
+							if (PSOPrecacheResult == EPSOPrecacheResult::Complete)
 							{
 								bActuallyNewPSO = !GPSOExcludePrecachePSOsInFileCache;
-							}							
+							}
+							// Only include precache-only PSOs if r.ShaderPipelineCache.IncludeAllPrecachedPSOs is enabled
+							if (PSOPrecacheResult == EPSOPrecacheResult::Active)
+							{
+								bActuallyNewPSO = GPSOIncludeAllPrecachedPSOsInFileCache != 0;
+							}
 						}
 
 						if (bActuallyNewPSO)
 						{
+							LogNewComputePSOToConsoleAndCSV(NewEntry, PSOHash, PSOPrecacheResult);
+
 							if (LogPSOtoFileCache())
 							{
-								NewPSOs.Add(NewEntry);
+								NewPSOs.Add(PSOHash, NewEntry);
 								INC_MEMORY_STAT_BY(STAT_NewCachedPSOMemory, sizeof(FPipelineCacheFileFormatPSO) + sizeof(uint32) + sizeof(uint32));
 							}
-
-							NewPSOHashes.Add(PSOHash);
 
 							NumNewPSOs++;
 							INC_DWORD_STAT(STAT_NewComputePipelineStateCount);
@@ -3701,6 +3748,14 @@ void FPipelineFileCacheManager::CacheComputePSO(uint32 RunTimeHash, FRHIComputeS
 				{
 					PSOUsage->UsageMask |= FPipelineFileCacheManager::GameUsageMask;
 					RegisterPSOUsageDataUpdateForNextSave(*PSOUsage);
+
+					// If this PSO was previously logged as precache-only, upgrade its stored result to the
+					// real runtime outcome. The Active state itself guarantees the CVar was set when logged.
+					FPipelineCacheFileFormatPSO* Entry = NewPSOs.Find(PSOUsage->PSOHash);
+					if (Entry && Entry->PSOPrecacheResult == EPSOPrecacheResult::Active)
+					{
+						Entry->PSOPrecacheResult = PSOPrecacheResult;
+					}
 				}
 			}
 		}
@@ -3759,7 +3814,7 @@ void FPipelineFileCacheManager::CacheRayTracingPSO(const FRayTracingPipelineStat
 
 						if (LogPSOtoFileCache())
 						{
-							NewPSOs.Add(NewEntry);
+							NewPSOs.Add(PSOHash, NewEntry);
 							INC_MEMORY_STAT_BY(STAT_NewCachedPSOMemory, sizeof(FPipelineCacheFileFormatPSO) + sizeof(uint32) + sizeof(uint32));
 						}
 
@@ -3822,7 +3877,7 @@ void FPipelineFileCacheManager::RegisterPSOCompileFailure(uint32 RunTimeHash, FG
 			if(PSOUsage == nullptr)
 			{
 				FPipelineCacheFileFormatPSO ShouldBeExistingEntry;
-				bool bOK = FPipelineCacheFileFormatPSO::Init(ShouldBeExistingEntry, Initializer);
+				bool bOK = FPipelineCacheFileFormatPSO::Init(ShouldBeExistingEntry, Initializer, EPSOPrecacheResult::Untracked);
 				check(bOK);
 					
 				uint32 PSOHash = GetTypeHash(ShouldBeExistingEntry);
@@ -3836,7 +3891,7 @@ void FPipelineFileCacheManager::RegisterPSOCompileFailure(uint32 RunTimeHash, FG
 					RegisterPSOUsageDataUpdateForNextSave(CurrentUsageData);
 					RunTimeToPSOUsage.Add(RunTimeHash, CurrentUsageData);
 						
-					UE_LOG(LogRHI, Warning, TEXT("Graphics PSO (%u) compile failure registering to File Cache"), PSOHash);
+					UE_LOGF(LogRHI, Warning, "Graphics PSO (%u) compile failure registering to File Cache", PSOHash);
 				}
 			}
 			else if(!IsReferenceMaskSet(FPipelineCacheFlagInvalidPSO, PSOUsage->EngineFlags))
@@ -3844,21 +3899,10 @@ void FPipelineFileCacheManager::RegisterPSOCompileFailure(uint32 RunTimeHash, FG
 				PSOUsage->EngineFlags |= FPipelineCacheFlagInvalidPSO;
 				RegisterPSOUsageDataUpdateForNextSave(*PSOUsage);
 					
-				UE_LOG(LogRHI, Warning, TEXT("Graphics PSO (%u) compile failure registering to File Cache"), PSOUsage->PSOHash);
+				UE_LOGF(LogRHI, Warning, "Graphics PSO (%u) compile failure registering to File Cache", PSOUsage->PSOHash);
 			}
 		}
 	}
-}
-
-FPipelineStateStats* FPipelineFileCacheManager::RegisterPSOStats(uint32 RunTimeHash)
-{
-	if(IsPipelineFileCacheEnabled() && LogPSOtoFileCache())
-	{
-		FRWScopeLock Lock(FileCacheLock, SLT_ReadOnly);
-		return RegisterPSOStatsInternal(Lock, RunTimeHash);
-	}
-	
-	return nullptr;
 }
 
 FPipelineStateStats* FPipelineFileCacheManager::RegisterPSOStatsInternal(FRWScopeLock& Lock, uint32 RunTimeHash)
@@ -3867,7 +3911,7 @@ FPipelineStateStats* FPipelineFileCacheManager::RegisterPSOStatsInternal(FRWScop
 	FPSOUsageData* PSOUsage = RunTimeToPSOUsage.Find(RunTimeHash);
 	if (!PSOUsage)
 	{
-		UE_LOG(LogRHI, Display, TEXT("PSO (%u) missing from cache, please instead use the OutStats parameter in CacheGraphicsPSO/CacheComputePSO"), RunTimeHash);
+		UE_LOGF(LogRHI, Display, "PSO (%u) missing from cache, please instead use the OutStats parameter in CacheGraphicsPSO/CacheComputePSO", RunTimeHash);
 		return nullptr;
 	}
 
@@ -3972,7 +4016,7 @@ struct FPipelineCacheFileData
 				
 				if (FileAReader->IsError())
 				{
-                    UE_LOG(LogRHI, Error, TEXT("Failed to read: %s."), *FilePath);
+                    UE_LOGF(LogRHI, Error, "Failed to read: %ls.", *FilePath);
 					Data.Header.Magic = 0;
 				}
 				else
@@ -3990,22 +4034,22 @@ struct FPipelineCacheFileData
 								case FPipelineCacheFileFormatPSO::DescriptorType::Graphics:
 									Entry.Value.Shaders.Add(PSO.GraphicsDesc.VertexShader);
 									
-									if (PSO.GraphicsDesc.FragmentShader != FSHAHash())
+									if (PSO.GraphicsDesc.FragmentShader != FShaderHash())
 									{
 										Entry.Value.Shaders.Add(PSO.GraphicsDesc.FragmentShader);
 									}
 									
-									if (PSO.GraphicsDesc.GeometryShader != FSHAHash())
+									if (PSO.GraphicsDesc.GeometryShader != FShaderHash())
 									{
 										Entry.Value.Shaders.Add(PSO.GraphicsDesc.GeometryShader);
 									}
 									
-									if (PSO.GraphicsDesc.MeshShader != FSHAHash())
+									if (PSO.GraphicsDesc.MeshShader != FShaderHash())
 									{
 										Entry.Value.Shaders.Add(PSO.GraphicsDesc.MeshShader);
 									}
 
-									if (PSO.GraphicsDesc.AmplificationShader != FSHAHash())
+									if (PSO.GraphicsDesc.AmplificationShader != FShaderHash())
 									{
 										Entry.Value.Shaders.Add(PSO.GraphicsDesc.AmplificationShader);
 									}
@@ -4047,7 +4091,7 @@ struct FPipelineCacheFileData
 		}
         else
         {
-            UE_LOG(LogRHI, Error, TEXT("Failed to open: %s."), *FilePath);
+            UE_LOGF(LogRHI, Error, "Failed to open: %ls.", *FilePath);
         }
 		return Data;
 	}
@@ -4078,9 +4122,9 @@ uint32 FPipelineFileCacheManager::NumPSOsLogged()
 		{
 			// This can happen if the Mask was zero at some point
 			
-			for (auto& PSO : NewPSOs)
+			for (auto& PSOPair : NewPSOs)
 			{
-				FPipelineStateStats const* Stat = Stats.FindRef(GetTypeHash(PSO));
+				FPipelineStateStats const* Stat = Stats.FindRef(PSOPair.Key);
 				if (Stat && Stat->TotalBindCount > 0)
 				{
 					Result++;
@@ -4142,19 +4186,19 @@ bool FPipelineFileCacheManager::SavePipelineFileCacheFrom(uint32 GameVersion, ES
 			{
 				INC_DWORD_STAT(STAT_SerializedGraphicsPipelineStateCount);
 
-				if (Item.GraphicsDesc.VertexShader != FSHAHash())
+				if (Item.GraphicsDesc.VertexShader != FShaderHash())
 					Meta.Shaders.Add(Item.GraphicsDesc.VertexShader);
 
-				if (Item.GraphicsDesc.FragmentShader != FSHAHash())
+				if (Item.GraphicsDesc.FragmentShader != FShaderHash())
 					Meta.Shaders.Add(Item.GraphicsDesc.FragmentShader);
 
-				if (Item.GraphicsDesc.GeometryShader != FSHAHash())
+				if (Item.GraphicsDesc.GeometryShader != FShaderHash())
 					Meta.Shaders.Add(Item.GraphicsDesc.GeometryShader);
 
-				if (Item.GraphicsDesc.MeshShader != FSHAHash())
+				if (Item.GraphicsDesc.MeshShader != FShaderHash())
 					Meta.Shaders.Add(Item.GraphicsDesc.MeshShader);
 
-				if (Item.GraphicsDesc.AmplificationShader != FSHAHash())
+				if (Item.GraphicsDesc.AmplificationShader != FShaderHash())
 					Meta.Shaders.Add(Item.GraphicsDesc.AmplificationShader);
 
 				break;
@@ -4340,7 +4384,7 @@ bool FPipelineFileCacheManager::MergePipelineFileCaches(FString const& PathA, FS
 			
 			bOK = !FileWriter->IsError();
             
-            UE_CLOG(!bOK, LogRHI, Error, TEXT("Failed to write output file: %s."), *OutputPath);
+            UE_CLOGF(!bOK, LogRHI, Error, "Failed to write output file: %ls.", *OutputPath);
 			
 			FileWriter->Close();
 			
@@ -4348,20 +4392,20 @@ bool FPipelineFileCacheManager::MergePipelineFileCaches(FString const& PathA, FS
 		}
         else
         {
-            UE_LOG(LogRHI, Error, TEXT("Failed to open output file: %s."), *OutputPath);
+            UE_LOGF(LogRHI, Error, "Failed to open output file: %ls.", *OutputPath);
         }
 	}
     else if (A.Header.GameVersion != B.Header.GameVersion)
     {
-        UE_LOG(LogRHI, Error, TEXT("Incompatible game versions: %u vs. %u."), A.Header.GameVersion, B.Header.GameVersion);
+        UE_LOGF(LogRHI, Error, "Incompatible game versions: %u vs. %u.", A.Header.GameVersion, B.Header.GameVersion);
     }
     else if (A.Header.Platform != B.Header.Platform)
     {
-        UE_LOG(LogRHI, Error, TEXT("Incompatible shader platforms: %s vs. %s."), *LegacyShaderPlatformToShaderFormat(A.Header.Platform).ToString(), *LegacyShaderPlatformToShaderFormat(B.Header.Platform).ToString());
+        UE_LOGF(LogRHI, Error, "Incompatible shader platforms: %ls vs. %ls.", *LegacyShaderPlatformToShaderFormat(A.Header.Platform).ToString(), *LegacyShaderPlatformToShaderFormat(B.Header.Platform).ToString());
     }
     else if (A.Header.Version != B.Header.Version)
     {
-        UE_LOG(LogRHI, Error, TEXT("Incompatible file versions: %u vs. %u."), A.Header.Version, B.Header.Version);
+        UE_LOGF(LogRHI, Error, "Incompatible file versions: %u vs. %u.", A.Header.Version, B.Header.Version);
     }
     else
     {
@@ -4379,7 +4423,7 @@ FPipelineCacheFileFormatPSO::FPipelineFileCacheRayTracingDesc::FPipelineFileCach
 
 FString FPipelineCacheFileFormatPSO::FPipelineFileCacheRayTracingDesc::HeaderLine() const
 {
-	FString Result(TEXT("RayTracingShader,DeprecatedMaxPayloadSizeInBytes,Frequency,ShaderBindingLayout-Hash,ShaderBindingLayout-Flags,ShaderBindingLayout-NumUBEntries"));
+	FString Result("RayTracingShader,DeprecatedMaxPayloadSizeInBytes,Frequency,ShaderBindingLayout-Hash,ShaderBindingLayout-Flags,ShaderBindingLayout-NumUBEntries");
 	for (int32 Index = 0; Index < FRHIShaderBindingLayout::MaxUniformBufferEntries; Index++)
 	{
 		Result += FString::Printf(TEXT(",%s%d,%s%d,%s%d,%s%d,%s%d,%s%d")
@@ -4402,7 +4446,7 @@ FString FPipelineCacheFileFormatPSO::FPipelineFileCacheRayTracingDesc::ToString(
 		, DeprecatedMaxPayloadSizeInBytes
 		, uint32(Frequency)
 		, ShaderBindingLayout.GetHash()
-		, ShaderBindingLayout.GetFlags()
+		, uint32{EnumToUnderlyingType(ShaderBindingLayout.GetFlags())}
 		, ShaderBindingLayout.GetNumUniformBufferEntries()
 	);
 

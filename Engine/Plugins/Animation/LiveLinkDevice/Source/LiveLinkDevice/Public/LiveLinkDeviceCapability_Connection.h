@@ -26,10 +26,7 @@ class LIVELINKDEVICE_API ULiveLinkDeviceCapability_Connection : public ULiveLink
 public:
 	const FName Column_HardwareId;
 
-	ULiveLinkDeviceCapability_Connection()
-		: Column_HardwareId(RegisterTableColumn("HardwareId"))
-	{
-	}
+	ULiveLinkDeviceCapability_Connection();
 
 	//~ Begin ULiveLinkDeviceCapability interface
 	virtual SHeaderRow::FColumn::FArguments& GenerateHeaderForColumn(
@@ -42,6 +39,7 @@ public:
 		const FLiveLinkDeviceWidgetArguments& InArgs,
 		ULiveLinkDevice* InDevice
 	) override;
+
 	//~ End ULiveLinkDeviceCapability interface
 
 protected:

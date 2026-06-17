@@ -212,14 +212,6 @@ public:
 	/** Unregisters a delegate to be called when the preview mesh is clicked */
 	virtual void UnregisterOnMeshClick(FDelegateUserObject Thing) = 0;
 
-	/** Registers a delegate to be called when the currently selected bone has changed */
-	UE_DEPRECATED(5.6, "Use RegisterOnSelectedBonesChanged instead.")
-	virtual FDelegateHandle RegisterOnSelectedBoneChanged(const FOnSelectedBoneChanged& Delegate) = 0;
-
-	/** Unregisters a delegate called when the currently selected bone has changed */
-	UE_DEPRECATED(5.6, "Use UnregisterOnSelectedBonesChanged instead.")
-	virtual void UnregisterOnSelectedBoneChanged(FDelegateHandle InHandle) = 0;
-
 	/** Registers a delegate called when the bones selection has changed */
 	virtual FDelegateHandle RegisterOnSelectedBonesChanged(const FOnSelectedBonesChanged& InDelegate) = 0;
 

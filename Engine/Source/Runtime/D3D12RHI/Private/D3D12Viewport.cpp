@@ -7,10 +7,10 @@
 #include "D3D12Viewport.h"
 #include "D3D12RHIPrivate.h"
 #include "RenderCore.h"
-#include "Engine/RendererSettings.h"
 #include "HDRHelper.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "RHIUtilities.h"
+#include "ProfilingDebugging/AssetMetadataTrace.h"
 
 namespace D3D12RHI
 {
@@ -33,6 +33,14 @@ namespace D3D12RHI
 		);
 #endif
 	};
+
+	bool GUseSubmissionThreadPresent = false;
+	static FAutoConsoleVariableRef CVarD3D12SubmissionTimeout(
+		TEXT("r.D3D12.PresentOnSubmissionThread"),
+		GUseSubmissionThreadPresent,
+		TEXT("When true, Present is called on the Submission Thread instead of the RHI Thread"),
+		ECVF_RenderThreadSafe);
+
 
 	int32 GD3D12NumViewportBuffers = D3D12RHI_DEFAULT_NUM_BACKBUFFER;
 	static FAutoConsoleVariableRef CVarD3D12NumViewportBuffers(
@@ -227,6 +235,9 @@ FD3D12Viewport::~FD3D12Viewport()
 	}
 #endif // D3D12_VIEWPORT_EXPOSES_SWAP_CHAIN
 
+	//Do not destroy FD3D12Viewport if waiting for a Present
+	WaitForLastPresent();	
+
 	GetParentAdapter()->GetViewports().Remove(this);
 
 	FinalDestroyInternal();
@@ -264,40 +275,26 @@ void FD3D12Viewport::InitializeBackBufferArrays()
 	}
 }
 
-template<typename TResource, typename TSubresource = TResource>
-bool ReleaseBackBufferResource(TRefCountPtr<TResource>& Resource, const TCHAR* ErrorName, uint32 Index)
-{
-	const bool bValidReference = IsValidRef(Resource);
-	if (bValidReference)
-	{
-		// Tell the back buffer to delete immediately so that we can call resize.
-		if (Resource->GetRefCount() != 1)
-		{
-			UE_LOG(LogD3D12RHI, Log, TEXT("%s %d leaking with %d refs during Resize."), ErrorName, Index, Resource->GetRefCount());
-		}
-		check(Resource->GetRefCount() == 1);
-
-		for (TSubresource& SubResource : *Resource)
-		{
-			SubResource.GetResource()->DoNotDeferDelete();
-		}
-	}
-
-	Resource.SafeRelease();
-	check(Resource == nullptr);
-
-	return bValidReference;
-}
-
 void FD3D12Viewport::Resize(uint32 InSizeX, uint32 InSizeY, bool bInIsFullscreen, EPixelFormat PreferredPixelFormat)
 {
+	if (bResizeInProgress)
+	{
+		return;
+	}
+
+	bResizeInProgress = true;
+	ON_SCOPE_EXIT
+	{
+		bResizeInProgress = false;
+	};
+
 	FD3D12Adapter* Adapter = GetParentAdapter();
 
 #if !UE_BUILD_SHIPPING
 	if (RHIConsoleVariables::LogViewportEvents)
 	{
 		const FString& ThreadName = FThreadManager::GetThreadName(FPlatformTLS::GetCurrentThreadId());
-		UE_LOG(LogD3D12RHI, Log, TEXT("Thread %s: Resize Viewport, %s"), ThreadName.GetCharArray().GetData(), *GetStateString());
+		UE_LOGF(LogD3D12RHI, Log, "Thread %ls: Resize Viewport, %ls", ThreadName.GetCharArray().GetData(), *GetStateString());
 	}
 #endif
 
@@ -328,29 +325,29 @@ void FD3D12Viewport::Resize(uint32 InSizeX, uint32 InSizeY, bool bInIsFullscreen
 		CustomPresent->OnBackBufferResize();
 	}
 
-#if D3D12RHI_SUPPORTS_UAV_BACKBUFFER
-	bool bWaitForBackBuffersUAVDelete = false;
-
-	// Release our backbuffer reference, as required by DXGI before calling ResizeBuffers.
-	for (uint32 Index = 0; Index < NumBackBuffers; Index++)
 	{
-		bWaitForBackBuffersUAVDelete |= ReleaseBackBufferResource<FD3D12UnorderedAccessView_RHI, FD3D12UnorderedAccessView>(BackBuffers[Index].UAV, TEXT("BackBuffer UAV"), Index);
-	}
+		auto ReleaseBackBufferTexture = [](TRefCountPtr<FD3D12Texture>&Texture)
+		{
+			if (IsValidRef(Texture))
+			{
+				// Tell the back buffer to delete immediately so that we can call resize.
+				for (FD3D12Texture& SubResource : *Texture)
+				{
+					SubResource.GetResource()->DoNotDeferDelete();
+				}
+			}
 
-	if (bWaitForBackBuffersUAVDelete)
-	{
-		// The D3D12 UAV releases don't happen immediately, but are pushed to a delete queue processed on the RHI Thread. We need to ensure these are processed before releasing the swapchain buffers
-        // Calling FlushRenderingCommands is enough because it calls ImmediateFlush(EImmediateFlushType::FlushRHIThreadFlushResources) / ImmediateFlush(EImmediateFlushType::FlushRHIThread) internally
-		FlushRenderingCommands();
-	}
-#endif
+			Texture.SafeRelease();
+			check(Texture == nullptr);
+		};
 
-	for (uint32 Index = 0; Index < NumBackBuffers; Index++)
-	{
-		ReleaseBackBufferResource(BackBuffers[Index].Texture,    TEXT("BackBuffer"),     Index);
+		for (uint32 Index = 0; Index < NumBackBuffers; Index++)
+		{
+			ReleaseBackBufferTexture(BackBuffers[Index].Texture);
 #if D3D12RHI_USE_SDR_BACKBUFFER
-		ReleaseBackBufferResource(BackBuffers[Index].TextureSDR, TEXT("SDR BackBuffer"), Index);
+			ReleaseBackBufferTexture(BackBuffers[Index].TextureSDR);
 #endif
+		}
 	}
 
 	ClearPresentQueue();
@@ -442,7 +439,7 @@ void FD3D12Viewport::Resize(uint32 InSizeX, uint32 InSizeY, bool bInIsFullscreen
 
 	if (bLogEvent)
 	{
-		UE_LOG(LogD3D12RHI, Log, TEXT("Swapchain Resized:\n\tBefore: %s\n\tAfter: %s"), *OldState, *GetStateString());
+		UE_LOGF(LogD3D12RHI, Log, "Swapchain Resized:\n\tBefore: %ls\n\tAfter: %ls", *OldState, *GetStateString());
 	}
 }
 
@@ -474,10 +471,10 @@ FRHICustomPresent* FD3D12Viewport::GetCustomPresent() const
 }
 
 /** Update the expected next present GPU back buffer index from RenderThread point of view */
-void FD3D12Viewport::AdvanceExpectedBackBufferIndex_RenderThread()
+void FD3D12Viewport::AdvanceExpectedBackBufferIndex_RenderThread(bool bPresent)
 {
 	bool bNeedsNativePresent = IsValidRef(CustomPresent) ? 
-		CustomPresent->NeedsNativePresent() || CustomPresent->NeedsAdvanceBackbuffer() : true;
+		CustomPresent->NeedsNativePresent() || CustomPresent->NeedsAdvanceBackbuffer() : bPresent;
 
 	if (bNeedsNativePresent && IsPresentAllowed())
 	{
@@ -491,7 +488,7 @@ void FD3D12Viewport::AdvanceExpectedBackBufferIndex_RenderThread()
 		if (RHIConsoleVariables::LogViewportEvents)
 		{
 			const FString ThreadName(FThreadManager::Get().GetThreadName(FPlatformTLS::GetCurrentThreadId()));
-			UE_LOG(LogD3D12RHI, Log, TEXT("Thread %s: Incrementing Expected RenderThread back buffer index of viewport: %#016llx to value: %u"), ThreadName.GetCharArray().GetData(), this, ExpectedBackBufferIndex_RenderThread);
+			UE_LOGF(LogD3D12RHI, Log, "Thread %ls: Incrementing Expected RenderThread back buffer index of viewport: %#016llx to value: %u", ThreadName.GetCharArray().GetData(), this, ExpectedBackBufferIndex_RenderThread);
 		}
 #endif
 	}
@@ -516,116 +513,163 @@ static bool IsTransientPresentationError(HRESULT Result)
 }
 
 /** Presents the swap chain checking the return result. */
-bool FD3D12Viewport::PresentChecked(IRHICommandContext& RHICmdContext, int32 SyncInterval)
+void FD3D12Viewport::PresentChecked(int32 SyncInterval)
 {
-#if PLATFORM_WINDOWS
-	// We can't call Present if !bIsValid, as it waits a window message to be processed, but the main thread may not be pumping the message handler.
-	if (bIsValid && SwapChain1.IsValid())
+	static constexpr uint32 MaxPresentFailures = 5;
+
+	if (PresentBeginLatencyCallback)
 	{
-		// Check if the viewport's swap chain has been invalidated by DXGI.
-		BOOL bSwapChainFullscreenState;
-		TRefCountPtr<IDXGIOutput> SwapChainOutput;
-		SwapChain1->GetFullscreenState(&bSwapChainFullscreenState, SwapChainOutput.GetInitReference());
-		// Can't compare BOOL with bool...
-		if ( (!!bSwapChainFullscreenState)  != bIsFullscreen )
-		{
-			bFullscreenLost = true;
-			bIsValid = false;
-		}
+		PresentBeginLatencyCallback();
 	}
 
-	if (!bIsValid)
+	// Present the back buffer to the viewport window.
+	// In case presentation failures are transient, don't fault on the first one.
+	HRESULT Result = PresentInternal(SyncInterval);
+	if (SUCCEEDED(Result))
 	{
-#if WITH_MGPU
-		// Present failed so current expected GPU index will not match anymore, so patch up expected back buffer index
-		// Warning: Present is skipped for this frame but could cause a black screen for the next frame as well
-		FScopeLock Lock(&ExpectedBackBufferIndexLock);
-		SetBackBufferIndex_RenderThread((ExpectedBackBufferIndex_RenderThread == 0) ? NumBackBuffers - 1 : ExpectedBackBufferIndex_RenderThread - 1);
-#endif // WITH_MGPU
-		return false;
+		CheckedPresentFailureCounter = 0;
 	}
+	else if (!IsTransientPresentationError(Result) || ++CheckedPresentFailureCounter >= MaxPresentFailures)
+	{			
+		VERIFYD3D12RESULT_LAMBDA(Result, GetParentAdapter()->GetD3DDevice(), [this]
+		{
+			return GetStateString();
+		});
+	}
+	else
+	{
+		UE_LOGF(
+			LogD3D12RHI, Error,
+			"Swapchain presentation try %u/%u failed with HR(0x%x): %ls",
+			CheckedPresentFailureCounter, MaxPresentFailures,
+			Result, *GetStateString()
+		);
+	}
+
+	if (PresentEndLatencyCallback)
+	{
+		PresentEndLatencyCallback();
+	}
+
+#if LOG_PRESENT
+	const FString& ThreadName = FThreadManager::GetThreadName(FPlatformTLS::GetCurrentThreadId());
+	UE_LOGF(LogD3D12RHI, Log, "*** PRESENT: Thread %ls: Viewport %#016llx: BackBuffer %#016llx (SyncInterval %u) ***", ThreadName.GetCharArray().GetData(), this, GetBackBuffer_RHIThread(), SyncInterval);
 #endif
+}
+
+UE_TRACE_EVENT_BEGIN(Cpu, GetBackBufferOnRhiThread, NoSync)
+UE_TRACE_EVENT_FIELD(uint8, BackBuffer)
+UE_TRACE_EVENT_END()
+
+FD3D12Texture* FD3D12Viewport::GetBackBuffer_RHIThread(bool bWaitForLastPresent) const
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FD3D12Viewport::GetBackBuffer_RHIThread);
+
+	if (bWaitForLastPresent)
+	{
+		WaitForLastPresent();
+	}
+	
+	{
+#if CPUPROFILERTRACE_ENABLED
+		UE_TRACE_LOG_SCOPED_T(Cpu, GetBackBufferOnRhiThread, CpuChannel)
+		<< GetBackBufferOnRhiThread.BackBuffer(CurrentBackBufferIndex_RHIThread);
+#endif // CPUPROFILERTRACE_ENABLED
+	}
+
+	return CurrentBackBuffer_RHIThread->Texture;
+}
+
+
+UE_TRACE_EVENT_BEGIN(Cpu, SchedulePresent, NoSync)
+UE_TRACE_EVENT_FIELD(uint8, BackBuffer)
+UE_TRACE_EVENT_FIELD(uint64, PresentCounter)
+UE_TRACE_EVENT_FIELD(uint64, FrameCounter)
+UE_TRACE_EVENT_END()
+
+UE_TRACE_EVENT_BEGIN(Cpu, Present_SubmissionThread, NoSync)
+UE_TRACE_EVENT_FIELD(uint8, BackBuffer)
+UE_TRACE_EVENT_FIELD(uint64, PresentCounter)
+UE_TRACE_EVENT_FIELD(uint64, FrameCounter)
+UE_TRACE_EVENT_END()
+
+UE_TRACE_EVENT_BEGIN(Cpu, End_Rendering, NoSync)
+UE_TRACE_EVENT_FIELD(uint8, BackBuffer)
+UE_TRACE_EVENT_FIELD(uint64, PresentCounter)
+UE_TRACE_EVENT_FIELD(uint64, FrameCounter)
+UE_TRACE_EVENT_END()
+
+
+bool FD3D12Viewport::SchedulePresent(FD3D12CommandContextBase* BaseContext, const FRHIPresentArgs& InPresentArgs)
+{	
+#if CPUPROFILERTRACE_ENABLED
+	UE_TRACE_LOG_SCOPED_T(Cpu, SchedulePresent, CpuChannel)
+		<< SchedulePresent.BackBuffer(CurrentBackBufferIndex_RHIThread)
+		<< SchedulePresent.PresentCounter(GRHIPresentCounter)
+		<< SchedulePresent.FrameCounter(InPresentArgs.FrameCounter)
+		;
+#endif // CPUPROFILERTRACE_ENABLED
+
+	check(BaseContext->GetParentAdapter() == GetParentAdapter());
+	check(InPresentArgs.bPresent);
+
+	WaitForLastPresent();
+
+	FD3D12PresentArgs PresentArgs;
+	PresentEvent = FGraphEvent::CreateGraphEvent();
+	PresentArgs.DrawingViewport = this;
+	PresentArgs.bLockToVsync = InPresentArgs.bLockToVsync;
+	PresentArgs.FrameCounter = InPresentArgs.FrameCounter;
+	PresentArgs.PresentEvent = PresentEvent;
+
+	// MPGU Present only on first GPU context
+	FD3D12CommandContext& Context = *BaseContext->GetSingleDeviceContext(0);
+	Context.SetPresent(PresentArgs);
+
+	return true;
+}
+
+void FD3D12Viewport::PresentOnSubmissionThread(FD3D12PresentArgs& PresentArgs)
+{
+	//Idle scopes needs to know that this is a RHI related thread
+	FTaskTagScope TaskTagScope(ETaskTag::EParallelRhiThread);
+
+#if CPUPROFILERTRACE_ENABLED
+	UE_TRACE_LOG_SCOPED_T(Cpu, Present_SubmissionThread, CpuChannel)
+		<< Present_SubmissionThread.BackBuffer(CurrentBackBufferIndex_RHIThread)
+		<< Present_SubmissionThread.PresentCounter(GRHIPresentCounter)
+		<< Present_SubmissionThread.FrameCounter(PresentArgs.FrameCounter)
+		;
+#endif // CPUPROFILERTRACE_ENABLED
+	check(PresentArgs.IsValid());
+
+
+	int32 SyncInterval = PresentArgs.bLockToVsync ? RHIGetSyncInterval() : 0;
 
 	bool bNeedNativePresent = true;
+
 	if (IsValidRef(CustomPresent))
 	{
 		SCOPE_CYCLE_COUNTER(STAT_D3D12CustomPresentTime);
-		bNeedNativePresent = CustomPresent->Present(RHICmdContext, SyncInterval);
+		// CustomPresent::Present can decide to change the SyncInterval to toggle the Vsync
+		bNeedNativePresent = CustomPresent->PresentOnSubmissionThread(SyncInterval);
 	}
-
+	
 	if (bNeedNativePresent)
 	{
-		static constexpr uint32 MaxPresentFailures = 5;
-
-		// Present the back buffer to the viewport window.
-		// In case presentation failures are transient, don't fault on the first one.
-		HRESULT Result = PresentInternal(SyncInterval);
-		if (SUCCEEDED(Result))
-		{
-			CheckedPresentFailureCounter = 0;
-		}
-		else if (!IsTransientPresentationError(Result) || ++CheckedPresentFailureCounter >= MaxPresentFailures)
-		{			
-			VERIFYD3D12RESULT_LAMBDA(Result, GetParentAdapter()->GetD3DDevice(), [this]
-			{
-				return GetStateString();
-			});
-		}
-		else
-		{
-			UE_LOG(
-				LogD3D12RHI, Error,
-				TEXT("Swapchain presentation try %u/%u failed with HR(0x%x): %s"),
-				CheckedPresentFailureCounter, MaxPresentFailures,
-				Result, *GetStateString()
-			);
-		}
-
-		if (IsValidRef(CustomPresent))
-		{
-			CustomPresent->PostPresent();
-		}
-
-#if LOG_PRESENT
-		const FString& ThreadName = FThreadManager::GetThreadName(FPlatformTLS::GetCurrentThreadId());
-		UE_LOG(LogD3D12RHI, Log, TEXT("*** PRESENT: Thread %s: Viewport %#016llx: BackBuffer %#016llx (SyncInterval %u) ***"), ThreadName.GetCharArray().GetData(), this, GetBackBuffer_RHIThread(), SyncInterval);
-#endif
+		PresentChecked(SyncInterval);
 	}
 
-	return bNeedNativePresent;
-}
-
-bool FD3D12Viewport::Present(FD3D12CommandContextBase& ContextBase, bool bLockToVsync)
-{
-	if (!IsPresentAllowed())
+	if (IsValidRef(CustomPresent))
 	{
-		return false;
+		CustomPresent->PostPresent();
 	}
 
-	check(ContextBase.GetParentAdapter() == GetParentAdapter());
-	
-	for (uint32 GPUIndex : FRHIGPUMask::All())
-	{
-		FD3D12CommandContext& Context = *ContextBase.GetSingleDeviceContext(GPUIndex);
-
-		// Those are not necessarily the swap chain back buffer in case of multi-gpu
-		FD3D12Texture* DeviceBackBuffer = Context.RetrieveObject<FD3D12Texture, FRHITexture>(GetBackBuffer_RHIThread());
-
-		Context.FlushResourceBarriers();
-
-		// Currently, the swap chain Present() is called directly by the RHI thread.
-		// We need to submit the above commands and wait for the submission thread to process everything before we can continue.
-		Context.FlushCommands(ED3D12FlushFlags::WaitForSubmission);
-	}
-
-	const int32 SyncInterval = bLockToVsync ? RHIGetSyncInterval() : 0;
-	const bool bNativelyPresented = PresentChecked(ContextBase, SyncInterval);
-
-	if (bNativelyPresented || (CustomPresent && CustomPresent->NeedsAdvanceBackbuffer()))
+	if (bNeedNativePresent || (IsValidRef(CustomPresent) && CustomPresent->NeedsAdvanceBackbuffer()))
 	{
 		// Increment back buffer
 #if DXGI_MAX_SWAPCHAIN_INTERFACE >= 3
-		if (bNativelyPresented && SwapChain3)
+		if (SwapChain3)
 		{
 			SetBackBufferIndex_RHIThread(SwapChain3->GetCurrentBackBufferIndex());
 		}
@@ -639,10 +683,112 @@ bool FD3D12Viewport::Present(FD3D12CommandContextBase& ContextBase, bool bLockTo
 		if (RHIConsoleVariables::LogViewportEvents)
 		{
 			const FString& ThreadName = FThreadManager::GetThreadName(FPlatformTLS::GetCurrentThreadId());
-			UE_LOG(LogD3D12RHI, Log, TEXT("Thread %s: Incrementing RHIThread back buffer index of viewport: %#016llx to value: %u BackBuffer %#016llx"), ThreadName.GetCharArray().GetData(), this, CurrentBackBufferIndex_RHIThread, CurrentBackBuffer_RHIThread->Texture.GetReference());
+			UE_LOGF(LogD3D12RHI, Log, "Thread %ls: Incrementing RHIThread back buffer index of viewport: %#016llx to value: %u BackBuffer %#016llx", ThreadName.GetCharArray().GetData(), this, CurrentBackBufferIndex_RHIThread, CurrentBackBuffer_RHIThread->Texture.GetReference());
 		}
 #endif
 	}
+	
+	PresentArgs.PresentEvent->DispatchSubsequents();
+}
+
+void FD3D12Viewport::WaitForLastPresent() const
+{
+	FRenderThreadIdleScope Scope(ERenderThreadIdleTypes::WaitingForGPUPresent);
+
+	if ( (!PresentEvent.IsValid()) || (!PresentEvent->IsAwaitable()) || (PresentEvent->IsComplete()) ) 
+	{
+		return;
+	}
+		
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(TEXT("PresentEvent_Wait Frame"));
+		PresentEvent->Wait();
+	}
+	
+}
+
+bool FD3D12Viewport::EndRendering(FD3D12CommandContextBase& ContextBase, const FRHIPresentArgs& InPresentArgs)
+{
+	if (!IsPresentAllowed() || !InPresentArgs.bPresent )
+	{
+		bLastFramePresented = false;
+		return false;
+	}
+	
+	bLastFramePresented = true;
+
+#if CPUPROFILERTRACE_ENABLED
+	UE_TRACE_LOG_SCOPED_T(Cpu, End_Rendering, CpuChannel)
+		<< End_Rendering.BackBuffer(CurrentBackBufferIndex_RHIThread)
+		<< End_Rendering.PresentCounter(GRHIPresentCounter)
+		<< End_Rendering.FrameCounter(InPresentArgs.FrameCounter);
+#endif // CPUPROFILERTRACE_ENABLED
+
+	check(ContextBase.GetParentAdapter() == GetParentAdapter());
+
+	const bool bCustomPresent = IsValidRef(CustomPresent);
+	bool bNeedNativePresent = true;
+	bool bNativelyPresented = false;
+	FRHIPresentArgs LocalArgs = InPresentArgs;
+
+	if (CheckSwapChain())
+	{
+		if (GUseSubmissionThreadPresent)
+		{
+			SchedulePresent(&ContextBase, InPresentArgs);
+
+			// The native Present call has only been scheduled
+			bNativelyPresented = false;
+		}
+		else
+		{
+			SyncToSubmissionThread(ContextBase);
+
+			int32 SyncInterval = InPresentArgs.bLockToVsync ? RHIGetSyncInterval() : 0;
+
+			if (bCustomPresent)
+			{
+				SCOPE_CYCLE_COUNTER(STAT_D3D12CustomPresentTime);
+				// Give to the CustomPresent::Present the opportunity to use the RHIContext from the RHIThread
+				// CustomPresent::Present can decide to change the SyncInterval to toggle the Vsync
+				bNeedNativePresent = CustomPresent->Present(this, ContextBase, SyncInterval);
+			}
+
+			if (bNeedNativePresent)
+			{
+				PresentChecked(SyncInterval);
+				bNativelyPresented = true;
+			}
+
+			if (bCustomPresent)
+			{
+				CustomPresent->PostPresent();
+			}
+
+			if (bNativelyPresented || (bCustomPresent && CustomPresent->NeedsAdvanceBackbuffer()))
+			{
+				// Increment back buffer
+#if DXGI_MAX_SWAPCHAIN_INTERFACE >= 3
+				if (bNativelyPresented && SwapChain3)
+				{
+					SetBackBufferIndex_RHIThread(SwapChain3->GetCurrentBackBufferIndex());
+				}
+				else
+#endif
+				{
+					SetBackBufferIndex_RHIThread(CurrentBackBufferIndex_RHIThread + 1);
+				}
+
+#if !UE_BUILD_SHIPPING
+				if (RHIConsoleVariables::LogViewportEvents)
+				{
+					const FString& ThreadName = FThreadManager::GetThreadName(FPlatformTLS::GetCurrentThreadId());
+					UE_LOGF(LogD3D12RHI, Log, "Thread %ls: Incrementing RHIThread back buffer index of viewport: %#016llx to value: %u BackBuffer %#016llx", ThreadName.GetCharArray().GetData(), this, CurrentBackBufferIndex_RHIThread, CurrentBackBuffer_RHIThread->Texture.GetReference());
+				}
+#endif
+			}
+		}
+	} 
 
 	return bNativelyPresented;
 }
@@ -670,7 +816,7 @@ void FD3D12Viewport::IssueFrameEvent()
 	{
 		FD3D12CommandContext& Context = Device->GetDefaultCommandContext();
 
-		FD3D12SyncPointRef SyncPoint = FD3D12SyncPoint::Create(ED3D12SyncPointType::GPUAndCPU, TEXT("WaitPreviousFrameEvent"));
+		FD3D12SyncPointRef SyncPoint = FD3D12SyncPoint::Create(ED3D12SyncPointType::GPUAndCPU, UE_D3D12_STATIC_FNAME("WaitPreviousFrameEvent"));
 
 		Context.SignalSyncPoint(SyncPoint);
 		Context.Finalize(Payloads);
@@ -686,52 +832,24 @@ bool FD3D12Viewport::CheckHDRSupport()
 	return IsHDREnabled();
 }
 
-EPixelFormat GetDefaultBackBufferPixelFormat()
-{
-	static const auto CVarDefaultBackBufferPixelFormat = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.DefaultBackBufferPixelFormat"));
-	return EDefaultBackBufferPixelFormat::Convert2PixelFormat(EDefaultBackBufferPixelFormat::FromInt(CVarDefaultBackBufferPixelFormat->GetValueOnGameThread()));
-}
-
 /*==============================================================================
  *	The following RHI functions must be called from the main thread.
  *=============================================================================*/
-FViewportRHIRef FD3D12DynamicRHI::RHICreateViewport(void* WindowHandle, uint32 SizeX, uint32 SizeY, bool bIsFullscreen, EPixelFormat PreferredPixelFormat)
+FViewportRHIRef FD3D12DynamicRHI::RHICreateViewport(void* WindowHandle, uint32 SizeX, uint32 SizeY, bool bIsFullscreen, EPixelFormat PixelFormat)
 {
 	check(IsInGameThread());
 
-	if (PreferredPixelFormat == EPixelFormat::PF_Unknown)
-	{
-		PreferredPixelFormat = GetDefaultBackBufferPixelFormat();
-	}
-
 	const uint32 InNumBackBuffers = GD3D12NumViewportBuffers;
 
-	FD3D12Viewport* RenderingViewport = new FD3D12Viewport(&GetAdapter(), (HWND)WindowHandle, SizeX, SizeY, bIsFullscreen, PreferredPixelFormat, InNumBackBuffers);
+	FD3D12Viewport* RenderingViewport = new FD3D12Viewport(&GetAdapter(), (HWND)WindowHandle, SizeX, SizeY, bIsFullscreen, PixelFormat, InNumBackBuffers);
 	RenderingViewport->Init();
 	return RenderingViewport;
 }
 
-void FD3D12DynamicRHI::RHIResizeViewport(FRHIViewport* ViewportRHI, uint32 SizeX, uint32 SizeY, bool bIsFullscreen)
+void FD3D12DynamicRHI::RHIResizeViewport(FRHIViewport* ViewportRHI, uint32 SizeX, uint32 SizeY, bool bIsFullscreen, EPixelFormat PixelFormat)
 {
 	check(IsInGameThread());
-
-	FD3D12Viewport* Viewport = FD3D12DynamicRHI::ResourceCast(ViewportRHI);
-	Viewport->Resize(SizeX, SizeY, bIsFullscreen, PF_Unknown);
-}
-
-void FD3D12DynamicRHI::RHIResizeViewport(FRHIViewport* ViewportRHI, uint32 SizeX, uint32 SizeY, bool bIsFullscreen, EPixelFormat PreferredPixelFormat)
-{
-	check(IsInGameThread());
-
-	// Use a default pixel format if none was specified	
-	if (PreferredPixelFormat == EPixelFormat::PF_Unknown)
-	{
-		static const auto CVarDefaultBackBufferPixelFormat = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.DefaultBackBufferPixelFormat"));
-		PreferredPixelFormat = EDefaultBackBufferPixelFormat::Convert2PixelFormat(EDefaultBackBufferPixelFormat::FromInt(CVarDefaultBackBufferPixelFormat->GetValueOnGameThread()));
-	}
-
-	FD3D12Viewport* Viewport = FD3D12DynamicRHI::ResourceCast(ViewportRHI);
-	Viewport->Resize(SizeX, SizeY, bIsFullscreen, PreferredPixelFormat);
+	ResourceCast(ViewportRHI)->Resize(SizeX, SizeY, bIsFullscreen, PixelFormat);
 }
 
 void FD3D12DynamicRHI::RHITick(float DeltaTime)
@@ -750,69 +868,79 @@ void FD3D12DynamicRHI::RHITick(float DeltaTime)
  *	Viewport functions.
  *=============================================================================*/
 
-void FD3D12CommandContextBase::RHIEndDrawingViewport(FRHIViewport* ViewportRHI, bool bPresent, bool bLockToVsync)
+void FD3D12DynamicRHI::RHIEndDrawingViewport(FRHICommandListImmediate& RHICmdList, FRHIViewport* ViewportRHI, const FRHIPresentArgs& PresentArgs)
 {
-	FD3D12Viewport* Viewport = FD3D12DynamicRHI::ResourceCast(ViewportRHI);
+	//
+	// Make sure all prior graphics and async compute work has been submitted. This is necessary because D3D12 RHI handles the present from inside the below lambda.
+	// Since the present is not yet pipelined via payloads etc, we must ensure prior work has been handed to RHISubmitCommandLists before we translate the lambda.
+	//
+	// In future, Present() itself should be an enqueued command, and platform RHIs should never implicitly send commands to the GPU queues during RHI translation.
+	// All GPU work should be submitted via RHISubmitCommandLists.
+	//
+	// This is also why there is a task dependency between RHI translate and RHI submission tasks in RHICommandList.cpp.
+	// See GRHIGlobals.SupportsConcurrentTranslateAndSubmit
+	//
+	RHICmdList.ImmediateFlush(EImmediateFlushType::DispatchToRHIThread);
+
+	{
+		FRHICommandListScopedPipeline PipelineScope(RHICmdList, ERHIPipeline::Graphics);
+		RHICmdList.EnqueueLambda(TEXT("RHIEndDrawingViewport"), [this, ViewportRHI, PresentArgs](FRHICommandListImmediate& ExecutingCmdList)
+		{
+			FD3D12CommandContextBase& Context = FD3D12CommandContextBase::Get(ExecutingCmdList);
+
+			// Not all platforms have control on the Present Counter, correlate the information FrameCounter -> PresentCounter before Presenting the frame
+			RHIFrameInfoSetPresentCounter(PresentArgs.FrameCounter, GRHIPresentCounter);
+
+			FD3D12Viewport* Viewport = FD3D12DynamicRHI::ResourceCast(ViewportRHI);
+			SCOPE_CYCLE_COUNTER(STAT_D3D12PresentTime);
+
+		#if !UE_BUILD_SHIPPING
+			if (RHIConsoleVariables::LogViewportEvents)
+			{
+				const FString& ThreadName = FThreadManager::GetThreadName(FPlatformTLS::GetCurrentThreadId());
+				UE_LOGF(LogD3D12RHI, Log, "Thread %ls: RHIEndDrawingViewport (Viewport %#016llx: BackBuffer %#016llx: CmdList: %016llx)",
+					ThreadName.GetCharArray().GetData(),
+					Viewport,
+					Viewport->GetBackBuffer_RHIThread(),
+					Context.GetSingleDeviceContext(0)->BaseCommandList().GetNoRefCount()
+				);
+			}
+		#endif
+
+			const bool bNativelyPresented = Viewport->EndRendering(Context, PresentArgs);
+
+			if ((bNativelyPresented || GUseSubmissionThreadPresent) || (PresentArgs.bPresent == false))
+			{
+				FRenderThreadIdleScope Scope(ERenderThreadIdleTypes::WaitingForAllOtherSleep);
+				static const auto CFinishFrameVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.FinishCurrentFrame"));
+
+				int32 FinishCurrentFrame = CFinishFrameVar->GetValueOnRenderThread();
+
+				if (FinishCurrentFrame == 0)
+				{
+					// Wait for the GPU to finish rendering the previous frame before finishing this frame.
+					Viewport->WaitForFrameEventCompletion();
+					Viewport->IssueFrameEvent();
+				}
+				else if (FinishCurrentFrame > 0)
+				{
+					// Finish current frame immediately to reduce latency
+					Viewport->IssueFrameEvent();
+					Viewport->WaitForFrameEventCompletion();
+				}
+				else if (FinishCurrentFrame < 0)
+				{
+					//No frame wait
+				}
+			}
+		});
+	}
 
 #if !UE_BUILD_SHIPPING
 	if (RHIConsoleVariables::LogViewportEvents)
 	{
 		const FString& ThreadName = FThreadManager::GetThreadName(FPlatformTLS::GetCurrentThreadId());
-		UE_LOG(LogD3D12RHI, Log, TEXT("Thread %s: RHIEndDrawingViewport (Viewport %#016llx: BackBuffer %#016llx: CmdList: %016llx)"),
-			ThreadName.GetCharArray().GetData(),
-			Viewport,
-			Viewport->GetBackBuffer_RHIThread(),
-			GetSingleDeviceContext(0)->BaseCommandList().GetNoRefCount()
-		);
-	}
-#endif
-
-	SCOPE_CYCLE_COUNTER(STAT_D3D12PresentTime);
-
-	bool bNativelyPresented = true;
-	if (bPresent)
-	{
-		bNativelyPresented = Viewport->Present(*this, bLockToVsync);
-	}
-	
-	// Multi-GPU support : here each GPU wait's for it's own frame completion.
-	if (bNativelyPresented)
-	{
-		static const auto CFinishFrameVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.FinishCurrentFrame"));
-		if (!CFinishFrameVar->GetValueOnRenderThread())
-		{
-			// Wait for the GPU to finish rendering the previous frame before finishing this frame.
-			Viewport->WaitForFrameEventCompletion();
-			Viewport->IssueFrameEvent();
-		}
-		else
-		{
-			// Finish current frame immediately to reduce latency
-			Viewport->IssueFrameEvent();
-			Viewport->WaitForFrameEventCompletion();
-		}
-	}
-
-	// If the input latency timer has been triggered, block until the GPU is completely
-	// finished displaying this frame and calculate the delta time.
-	if (GInputLatencyTimer.RenderThreadTrigger)
-	{
-		Viewport->WaitForFrameEventCompletion();
-		uint32 EndTime = FPlatformTime::Cycles();
-		GInputLatencyTimer.DeltaTime = EndTime - GInputLatencyTimer.StartTime;
-		GInputLatencyTimer.RenderThreadTrigger = false;
-	}
-}
-
-void FD3D12DynamicRHI::RHIAdvanceFrameForGetViewportBackBuffer(FRHIViewport* ViewportRHI, bool bPresent)
-{
-	check(IsInRenderingThread());
-
-#if !UE_BUILD_SHIPPING
-	if (RHIConsoleVariables::LogViewportEvents)
-	{
-		const FString& ThreadName = FThreadManager::GetThreadName(FPlatformTLS::GetCurrentThreadId());
-		UE_LOG(LogD3D12RHI, Log, TEXT("Thread %s: RHIAdvanceFrameForGetViewportBackBuffer"), ThreadName.GetCharArray().GetData());
+		UE_LOGF(LogD3D12RHI, Log, "Thread %ls: RHIEndDrawingViewport", ThreadName.GetCharArray().GetData());
 	}
 #endif
 
@@ -822,8 +950,7 @@ void FD3D12DynamicRHI::RHIAdvanceFrameForGetViewportBackBuffer(FRHIViewport* Vie
 	// But advance the expected present GPU index so the next call to RHIGetViewportNextPresentGPUIndex returns the expected GPU index for the next present.
 	// Warning: when present fails or is not called on the RHIThread then this might not be in sync but RHI thread will fix up the correct state
 	//          Present doesn't happen so shouldn't matter that the index was wrong then
-	FD3D12Viewport* Viewport = FD3D12DynamicRHI::ResourceCast(ViewportRHI);
-	Viewport->AdvanceExpectedBackBufferIndex_RenderThread();
+	ResourceCast(ViewportRHI)->AdvanceExpectedBackBufferIndex_RenderThread(PresentArgs.bPresent);
 }
 
 uint32 FD3D12DynamicRHI::RHIGetViewportNextPresentGPUIndex(FRHIViewport* ViewportRHI)
@@ -852,9 +979,57 @@ FTextureRHIRef FD3D12DynamicRHI::RHIGetViewportBackBuffer(FRHIViewport* Viewport
 	if (RHIConsoleVariables::LogViewportEvents)
 	{
 		const FString& ThreadName = FThreadManager::GetThreadName(FPlatformTLS::GetCurrentThreadId());
-		UE_LOG(LogD3D12RHI, Log, TEXT("Thread %s: RHIGetViewportBackBuffer (Viewport %#016llx: BackBuffer %#016llx)"), ThreadName.GetCharArray().GetData(), Viewport, SelectedBackBuffer);
+		UE_LOGF(LogD3D12RHI, Log, "Thread %ls: RHIGetViewportBackBuffer (Viewport %#016llx: BackBuffer %#016llx)", ThreadName.GetCharArray().GetData(), Viewport, SelectedBackBuffer);
 	}
 #endif
 
 	return SelectedBackBuffer;
+}
+
+void FD3D12Viewport::SyncToSubmissionThread(FD3D12CommandContextBase& ContextBase)
+{
+	// Sync with the submission thread 
+	for (uint32 GPUIndex : FRHIGPUMask::All())
+	{
+		FD3D12CommandContext& Context = *ContextBase.GetSingleDeviceContext(GPUIndex);
+
+		Context.FlushResourceBarriers();
+
+		// Currently, the swap chain Present() is called directly by the RHI thread.
+		// We need to submit the above commands and wait for the submission thread to process everything before we can continue.
+		Context.FlushCommands(ED3D12FlushFlags::WaitForSubmission);
+	}
+}
+
+bool FD3D12Viewport::CheckSwapChain()
+{
+#if PLATFORM_WINDOWS
+	// We can't call Present if !bIsValid, as it waits a window message to be processed, but the main thread may not be pumping the message handler.
+	if (bIsValid && SwapChain1.IsValid())
+	{
+		// Check if the viewport's swap chain has been invalidated by DXGI.
+		BOOL bSwapChainFullscreenState;
+		TRefCountPtr<IDXGIOutput> SwapChainOutput;
+		SwapChain1->GetFullscreenState(&bSwapChainFullscreenState, SwapChainOutput.GetInitReference());
+		// Can't compare BOOL with bool...
+		if ((!!bSwapChainFullscreenState) != bIsFullscreen)
+		{
+			bFullscreenLost = true;
+			bIsValid = false;
+		}
+	}
+
+	if (!bIsValid)
+	{
+#if WITH_MGPU
+		// Present failed so current expected GPU index will not match anymore, so patch up expected back buffer index
+		// Warning: Present is skipped for this frame but could cause a black screen for the next frame as well
+		FScopeLock Lock(&ExpectedBackBufferIndexLock);
+		SetBackBufferIndex_RenderThread((ExpectedBackBufferIndex_RenderThread == 0) ? NumBackBuffers - 1 : ExpectedBackBufferIndex_RenderThread - 1);
+#endif // WITH_MGPU
+		return false;
+	}
+#endif
+
+	return true;
 }

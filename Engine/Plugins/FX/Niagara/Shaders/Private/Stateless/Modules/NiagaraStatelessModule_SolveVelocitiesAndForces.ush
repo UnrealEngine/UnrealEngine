@@ -1,5 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+float3	SolveVelocitiesAndForces_OwnerAccelerationScale;
+//float	SolveVelocitiesAndForces_OwnerDragScale;
+float3	SolveVelocitiesAndForces_OwnerVelocityScale;
 float	SolveVelocitiesAndForces_MassScale;
 float	SolveVelocitiesAndForces_MassBias;
 float	SolveVelocitiesAndForces_DragScale;
@@ -29,6 +32,8 @@ float3	SolveVelocitiesAndForces_PointOrigin;
 uint				SolveVelocitiesAndForces_NoiseEnabled;
 float				SolveVelocitiesAndForces_NoiseStrength;
 float				SolveVelocitiesAndForces_NoiseFrequency;
+float3				SolveVelocitiesAndForces_NoiseFieldOffsetScale;
+float3				SolveVelocitiesAndForces_NoiseFieldOffsetBias;
 float				SolveVelocitiesAndForces_NoiseLUTNormalize;
 uint				SolveVelocitiesAndForces_NoiseLUTRowMask;
 uint				SolveVelocitiesAndForces_NoiseLUTRowWidth;
@@ -43,9 +48,9 @@ struct FStatelessModule_SolveVelocitiesAndForces
 	float3 Acceleration;
 };
 
-void SolveVelocitiesAndForces_EvaluateNoise(in FStatelessModule_SolveVelocitiesAndForces ModuleData, float Lifetime, float NormalizedAge, float Age, inout float3 Position)
+void SolveVelocitiesAndForces_EvaluateNoise(in FStatelessModule_SolveVelocitiesAndForces ModuleData, float Lifetime, float NormalizedAge, float Age, float3 NoiseFieldOffset, inout float3 Position)
 {
-	const float3 SamplePosition	= Position * SolveVelocitiesAndForces_NoiseFrequency;
+	const float3 SamplePosition	= (Position + NoiseFieldOffset) * SolveVelocitiesAndForces_NoiseFrequency;
 	
 	const float fRow	= dot(abs(SamplePosition), float3(1.0f / 8.0f, 2.0f / 8.0f, 5.0f / 8.0f));
 	const uint RowA		= uint(floor(abs(fRow))) & SolveVelocitiesAndForces_NoiseLUTRowMask;
@@ -128,10 +133,17 @@ void SolveVelocitiesAndForces_Simulate(inout FStatelessParticle Particle)
 
 	if ( SolveVelocitiesAndForces_NoiseEnabled  != 0 )
 	{
-		SolveVelocitiesAndForces_EvaluateNoise(ModuleData, Particle.Lifetime, Particle.NormalizedAge, Particle.Age, Particle.Position);
-		SolveVelocitiesAndForces_EvaluateNoise(ModuleData, Particle.Lifetime, Particle.PreviousNormalizedAge, Particle.PreviousAge, Particle.PreviousPosition);
+		const float3 NosieFieldBias = RandomScaleBiasFloat(10, SolveVelocitiesAndForces_NoiseFieldOffsetScale, SolveVelocitiesAndForces_NoiseFieldOffsetBias);
+		SolveVelocitiesAndForces_EvaluateNoise(ModuleData, Particle.Lifetime, Particle.NormalizedAge, Particle.Age, NosieFieldBias, Particle.Position);
+		SolveVelocitiesAndForces_EvaluateNoise(ModuleData, Particle.Lifetime, Particle.PreviousNormalizedAge, Particle.PreviousAge, NosieFieldBias, Particle.PreviousPosition);
 	}
-	
+
+	// Apply Owner Scaling to data
+	//ModuleData.Drag			*= SolveVelocitiesAndForces_OwnerDragScale;
+	ModuleData.Velocity		*= SolveVelocitiesAndForces_OwnerVelocityScale;
+	ModuleData.Wind			*= SolveVelocitiesAndForces_OwnerAccelerationScale;
+	ModuleData.Acceleration *= SolveVelocitiesAndForces_OwnerAccelerationScale;
+
 	// Simulate
 	// Note we need to ensure velocity aligned sprites work we need to make sure Age & PreviousAge != 0.0
 	SolveVelocitiesAndForces_IntegratePosition(ModuleData, max(Particle.Age, UE_KINDA_SMALL_NUMBER), Particle.Position);

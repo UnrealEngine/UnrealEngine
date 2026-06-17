@@ -64,9 +64,13 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, TextExportTransient, Category = RuntimeVirtualTexture)
 	TObjectPtr<URuntimeVirtualTexture> VirtualTexture = nullptr;
 
-	/** Per platform overrides for enabling the virtual texture. Only affects In-Game and PIE. */
-	UPROPERTY(EditAnywhere, AdvancedDisplay, Category = RuntimeVirtualTexture)
-	FPerPlatformBool EnableInGamePerPlatform;
+	/** Set to true to enable scalability settings for the virtual texture. */
+	UPROPERTY(EditAnywhere, AdvancedDisplay, Category = RuntimeVirtualTexture, meta = (InlineEditConditionToggle))
+	bool bEnableScalability = false;
+
+	/** Group index of the scalability settings to use for the virtual texture. */
+	UPROPERTY(EditAnywhere, AdvancedDisplay, Category = RuntimeVirtualTexture, meta = (UIMin = "0", UIMax = "2", EditCondition = bEnableScalability))
+	uint32 ScalabilityGroup = 0;
 
 	/** Enable the virtual texture only when Nanite is enabled. Can be used for a Displacement virtual texture with Nanite tessellation. */
 	UPROPERTY(EditAnywhere, AdvancedDisplay, Category = RuntimeVirtualTexture)
@@ -80,13 +84,17 @@ protected:
 	UPROPERTY(EditAnywhere, AdvancedDisplay, Category = RuntimeVirtualTexture, Meta = (EditCondition = "bUseMinMaterialQuality"))
 	ERuntimeVirtualTextureMaterialQuality MinInGameMaterialQuality = ERuntimeVirtualTextureMaterialQuality::Low;
 
-	/** Set to true to enable scalability settings for the virtual texture. */
-	UPROPERTY(EditAnywhere, AdvancedDisplay, Category = RuntimeVirtualTexture, meta = (InlineEditConditionToggle))
-	bool bEnableScalability = false;
+	/** Use a minimum material quality to determine if we enable the virtual texture on mobile. */
+	UPROPERTY(EditAnywhere, AdvancedDisplay, Category = RuntimeVirtualTexture, Meta = (InlineEditConditionToggle))
+	bool bUseMinMaterialQualityMobile = false;
 
-	/** Group index of the scalability settings to use for the virtual texture. */
-	UPROPERTY(EditAnywhere, AdvancedDisplay, Category = RuntimeVirtualTexture, meta = (UIMin = "0", UIMax = "2", EditCondition = bEnableScalability))
-	uint32 ScalabilityGroup = 0;
+	/** The minimum material quality for which we enable the virtual texture on mobile. Only affects In-Game and PIE. */
+	UPROPERTY(EditAnywhere, AdvancedDisplay, Category = RuntimeVirtualTexture, Meta = (EditCondition = "bUseMinMaterialQualityMobile"))
+	ERuntimeVirtualTextureMaterialQuality MinInGameMaterialQualityMobile = ERuntimeVirtualTextureMaterialQuality::Low;
+
+	/** Per platform overrides for enabling the virtual texture. Only affects In-Game and PIE. */
+	UPROPERTY(EditAnywhere, AdvancedDisplay, Category = RuntimeVirtualTexture)
+	FPerPlatformBool EnableInGamePerPlatform;
 
 	/** Hide primitives in the main pass. Hidden primitives will be those that draw to this virtual texture with 'Draw in Main Pass' set to 'From Virtual Texture'. */
 	UPROPERTY(EditAnywhere, AdvancedDisplay, Category = RuntimeVirtualTexture)

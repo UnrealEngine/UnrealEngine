@@ -4,7 +4,9 @@
 
 #include "PCGComponent.h"
 #include "PCGModule.h"
+#include "Subsystems/PCGSubsystem.h"
 
+#include "Engine/World.h"
 #include "GameFramework/Actor.h"
 #include "HAL/IConsoleManager.h"
 #include "Misc/ScopeRWLock.h"
@@ -49,6 +51,28 @@ static TAutoConsoleVariable<bool> CVarValidateElementToCacheEntryKeys(
 	false,
 	TEXT("Validate ElementToCacheEntryKeys acceleration table (debug)."));
 
+static FAutoConsoleCommandWithWorld CResetCacheStatsCommand(
+	TEXT("pcg.Cache.ResetStats"),
+	TEXT("Resets the current cache stats"),
+	FConsoleCommandWithWorldDelegate::CreateLambda([](UWorld* InWorld)
+	{
+		if(UPCGSubsystem* PCGSubsystem = UWorld::GetSubsystem<UPCGSubsystem>(InWorld))
+		{
+			PCGSubsystem->ResetCacheStats();
+		}
+	}));
+
+static FAutoConsoleCommandWithWorld CLogCacheStatsCommand(
+	TEXT("pcg.Cache.LogStats"),
+	TEXT("Log the current cache stats"),
+	FConsoleCommandWithWorldDelegate::CreateLambda([](UWorld* InWorld)
+	{
+		if (UPCGSubsystem* PCGSubsystem = UWorld::GetSubsystem<UPCGSubsystem>(InWorld))
+		{
+			PCGSubsystem->LogCacheStats();
+		}
+	}));
+
 // Aliases for old deprecated settings.
 static TAutoConsoleVariable<bool> CVarCacheEnabled_DEPRECATED(
 	TEXT("pcg.Cache.Enabled"),
@@ -57,7 +81,7 @@ static TAutoConsoleVariable<bool> CVarCacheEnabled_DEPRECATED(
 	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* InVariable)
 	{
 		// Called when user sets cvar from console, or when this cvar is set when launching standalone build. Pushes value to new cvars.
-		UE_LOG(LogPCG, Warning, TEXT("pcg.Cache.Enabled is deprecated in 5.7. use pcg.Cache.Editor.Enabled and pcg.Cache.Runtime.Enabled instead."));
+		UE_LOGF(LogPCG, Warning, "pcg.Cache.Enabled is deprecated in 5.7. use pcg.Cache.Editor.Enabled and pcg.Cache.Runtime.Enabled instead.");
 		check(InVariable);
 		bool bNewValue = true;
 		InVariable->GetValue(bNewValue);
@@ -71,7 +95,7 @@ static TAutoConsoleVariable<int32> CVarCacheMemoryBudgetMB_DEPRECATED(
 	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* InVariable)
 	{
 		// Called when user sets cvar from console, or when this cvar is set when launching standalone build. Pushes value to new cvars.
-		UE_LOG(LogPCG, Warning, TEXT("pcg.Cache.MemoryBudgetMB is deprecated in 5.7. use pcg.Cache.Editor.MemoryBudgetMB and pcg.Cache.Runtime.MemoryBudgetMB instead."));
+		UE_LOGF(LogPCG, Warning, "pcg.Cache.MemoryBudgetMB is deprecated in 5.7. use pcg.Cache.Editor.MemoryBudgetMB and pcg.Cache.Runtime.MemoryBudgetMB instead.");
 		check(InVariable);
 		int32 NewValue = 6144;
 		InVariable->GetValue(NewValue);
@@ -81,6 +105,32 @@ static TAutoConsoleVariable<int32> CVarCacheMemoryBudgetMB_DEPRECATED(
 
 // Initial max number of entries graph cache
 static const int32 GPCGGraphCacheInitialCapacity = 65536;
+
+namespace PCGGraphCacheHelpers
+{
+	thread_local bool bIsGatheringCacheSize = false;
+
+	TAutoConsoleVariable<bool> CVarEnableTLSGatherCacheSize(
+		TEXT("pcg.Cache.EnableTLSGatherCacheSize"),
+		true,
+		TEXT("Whether we give a hint to UPCGData subclass that we are calling GetResourceSizeEx for cache purposes."));
+
+	TAutoConsoleVariable<int> CVarCacheSizeDetailLevel(
+		TEXT("pcg.Cache.CacheSizeDetailLevel"),
+		1,
+		TEXT("Controls effort put into gather memory size stats for the cache & profiling. 0 = full, 1 = approximate, 2 = light-weight."));
+}
+
+bool FPCGGraphCache::IsGatheringCacheSize()
+{
+	return PCGGraphCacheHelpers::bIsGatheringCacheSize;
+}
+
+int FPCGGraphCache::CacheSizeDetailLevel()
+{
+	// Cache size detail level only applies when in the proper scope, otherwise if it's driven by the system, we'll do a full gathering
+	return IsGatheringCacheSize() ? PCGGraphCacheHelpers::CVarCacheSizeDetailLevel.GetValueOnAnyThread() : 0;
+}
 
 FPCGGraphCache::FPCGGraphCache(bool bGameWorld)
 	: bIsGameWorld(bGameWorld)
@@ -92,6 +142,62 @@ FPCGGraphCache::FPCGGraphCache(bool bGameWorld)
 FPCGGraphCache::~FPCGGraphCache()
 {
 	ClearCache();
+}
+
+void FPCGGraphCache::ResetStats()
+{
+	Stats = FPCGCacheStats();
+}
+
+void FPCGGraphCache::LogStats()
+{
+	PCG::TScopeLock ScopedLock(CacheLock);
+	const float HitRate = Stats.GetCount > 0 ? ((float)Stats.HitCount / Stats.GetCount) * 100.f : 0.f;
+
+	UE_LOGF(LogPCG, Log, "Cache Stats : %lld Stores, %lld Hits / %lld Gets (%.2f %%), %lld Grow count / %lld Remove count / %d Entry count / %.2f Memory(MB)", 
+		Stats.StoreCount, 
+		Stats.HitCount, 
+		Stats.GetCount, 
+		HitRate, 
+		Stats.GrowCount,
+		Stats.RemoveCount,
+		CacheData.Num(),
+		TotalMemoryUsed / 1024.f / 1024.f);
+
+	struct FPerClassStats
+	{
+		int32 Instances = 0;
+		uint64 TotalMemoryUsed = 0;
+	};
+
+	TMap<UClass*, FPerClassStats> PerClassStats;
+	FPerClassStats UnknownStats;
+
+	for (const auto& [UID, MemoryRecord] : MemoryRecords)
+	{
+		if (UObject* DataPtr = MemoryRecord.Data.ResolveObjectPtr())
+		{
+			FPerClassStats& ClassStats = PerClassStats.FindOrAdd(DataPtr->GetClass());
+			++ClassStats.Instances;
+			ClassStats.TotalMemoryUsed += MemoryRecord.MemoryPerInstance;
+		}
+		else
+		{
+			// Unknown object
+			++UnknownStats.Instances;
+			UnknownStats.TotalMemoryUsed += MemoryRecord.MemoryPerInstance;
+		}
+	}
+
+	for (const auto& [ClassPtr, ClassStats] : PerClassStats)
+	{
+		UE_LOGF(LogPCG, Log, "Cache Stats: %ls : %d Instances : %.2f Memory(MB)", *ClassPtr->GetPathName(), ClassStats.Instances, ClassStats.TotalMemoryUsed / 1024.f / 1024.f);
+	}
+
+	if (UnknownStats.Instances > 0)
+	{
+		UE_LOGF(LogPCG, Log, "Cache Stats: <Unknown type> : %d Instances : %.2f Memory(MB)", UnknownStats.Instances, UnknownStats.TotalMemoryUsed / 1024.f / 1024.f);
+	}
 }
 
 bool FPCGGraphCache::IsEnabled() const
@@ -118,7 +224,7 @@ bool FPCGGraphCache::GetFromCache(const FPCGGetFromCacheParams& Params, FPCGData
 
 	if(!InDependenciesCrc.IsValid())
 	{
-		UE_LOG(LogPCG, Warning, TEXT("Invalid dependencies passed to FPCGGraphCache::GetFromCache(), lookup aborted."));
+		UE_LOGF(LogPCG, Warning, "Invalid dependencies passed to FPCGGraphCache::GetFromCache(), lookup aborted.");
 		return false;
 	}
 
@@ -126,7 +232,8 @@ bool FPCGGraphCache::GetFromCache(const FPCGGetFromCacheParams& Params, FPCGData
 
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FPCGGraphCache::GetFromCache);
-		UE::TScopeLock ScopedLock(CacheLock);
+		PCG::TScopeLock ScopedLock(CacheLock);
+		++Stats.GetCount;
 
 		FPCGCacheEntryKey CacheKey(InElement, InDependenciesCrc);
 		if (const FPCGDataCollection* Value = const_cast<FPCGGraphCache*>(this)->CacheData.FindAndTouch(CacheKey))
@@ -134,10 +241,11 @@ bool FPCGGraphCache::GetFromCache(const FPCGGetFromCacheParams& Params, FPCGData
 			if (bDebuggingEnabled)
 			{
 				// Leading spaces to align log content with warnings below - helps readability a lot.
-				UE_LOG(LogPCG, Log, TEXT("         [%s] %s\t\tCACHE HIT %u"), *InExecutionSource->GetExecutionState().GetDebugName(), *InNode->GetNodeTitle(EPCGNodeTitleType::ListView).ToString(), InDependenciesCrc.GetValue());
+				UE_LOGF(LogPCG, Log, "         [%ls] %ls\t\tCACHE HIT %u", *InExecutionSource->GetExecutionState().GetDebugName(), *InNode->GetNodeTitle(EPCGNodeTitleType::ListView).ToString(), InDependenciesCrc.GetValue());
 			}
 
 			OutOutput = *Value;
+			++Stats.HitCount;
 
 			return true;
 		}
@@ -145,7 +253,7 @@ bool FPCGGraphCache::GetFromCache(const FPCGGetFromCacheParams& Params, FPCGData
 		{
 			if (bDebuggingEnabled)
 			{
-				UE_LOG(LogPCG, Warning, TEXT("[%s] %s\t\tCACHE MISS %u"), *InExecutionSource->GetExecutionState().GetDebugName(), *InNode->GetNodeTitle(EPCGNodeTitleType::ListView).ToString(), InDependenciesCrc.GetValue());
+				UE_LOGF(LogPCG, Warning, "[%ls] %ls\t\tCACHE MISS %u", *InExecutionSource->GetExecutionState().GetDebugName(), *InNode->GetNodeTitle(EPCGNodeTitleType::ListView).ToString(), InDependenciesCrc.GetValue());
 			}
 
 			return false;
@@ -176,10 +284,12 @@ void FPCGGraphCache::StoreInCache(const FPCGStoreInCacheParams& Params, const FP
 
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FPCGGraphCache::StoreInCache);
-		UE::TScopeLock ScopedLock(CacheLock);
+		PCG::TScopeLock ScopedLock(CacheLock);
 
+		++Stats.StoreCount;
 		if (CacheData.Num() == CacheData.Max())
 		{
+			++Stats.GrowCount;
 			GrowCache_Unsafe();
 		}
 
@@ -190,7 +300,7 @@ void FPCGGraphCache::StoreInCache(const FPCGStoreInCacheParams& Params, const FP
 
 void FPCGGraphCache::ClearCache()
 {
-	UE::TScopeLock ScopedLock(CacheLock);
+	PCG::TScopeLock ScopedLock(CacheLock);
 
 	// Remove all entries
 	ClearCacheInternal(CacheData.Max(), /*bClearMemory=*/true);
@@ -216,7 +326,7 @@ bool FPCGGraphCache::EnforceMemoryBudget()
 	}
 
 	{
-		UE::TScopeLock ScopedLock(CacheLock);
+		PCG::TScopeLock ScopedLock(CacheLock);
 		const float MemoryCleanupRatio = FMath::Clamp(CVarCacheMemoryCleanupRatio.GetValueOnAnyThread(), 0.0f, 1.0f);
 		const uint64 TargetCacheMemoryUsage = static_cast<uint64>(MemoryCleanupRatio * MemoryBudget);
 
@@ -240,11 +350,11 @@ void FPCGGraphCache::CleanFromCache(const IPCGElement* InElement, const UPCGSett
 
 	if (IsDebuggingEnabled())
 	{
-		UE_LOG(LogPCG, Warning, TEXT("[] \t\tCACHE: PURGED [%s]"), InSettings ? *InSettings->GetDefaultNodeTitle().ToString() : TEXT("AnonymousElement"));
+		UE_LOGF(LogPCG, Warning, "[] \t\tCACHE: PURGED [%ls]", InSettings ? *InSettings->GetDefaultNodeTitle().ToString() : TEXT("AnonymousElement"));
 	}
 
 	{
-		UE::TScopeLock ScopedLock(CacheLock);
+		PCG::TScopeLock ScopedLock(CacheLock);
 
 		ValidateElementToCacheEntryKeys();
 
@@ -263,7 +373,7 @@ void FPCGGraphCache::CleanFromCache(const IPCGElement* InElement, const UPCGSett
 uint32 FPCGGraphCache::GetGraphCacheEntryCount(IPCGElement* InElement) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGGraphCache::GetFromCache);
-	UE::TScopeLock ScopedLock(CacheLock);
+	PCG::TScopeLock ScopedLock(CacheLock);
 
 	if (const TSet<FPCGCacheEntryKey>* ElementCacheEntryKeys = ElementToCacheEntryKeys.Find(InElement))
 	{
@@ -277,7 +387,7 @@ uint32 FPCGGraphCache::GetGraphCacheEntryCount(IPCGElement* InElement) const
 void FPCGGraphCache::AddReferencedObjects(FReferenceCollector& Collector)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGGraphCache::AddReferencedObjects);
-	UE::TScopeLock ScopedLock(CacheLock);
+	PCG::TScopeLock ScopedLock(CacheLock);
 
 	for (FPCGDataCollection& CacheEntry : CacheData)
 	{
@@ -333,6 +443,8 @@ void FPCGGraphCache::AddToCacheInternal(const FPCGCacheEntryKey& InKey, const FP
 
 void FPCGGraphCache::RemoveFromCacheInternal(const FPCGCacheEntryKey& InKey)
 {
+	++Stats.RemoveCount;
+
 	if (TSet<FPCGCacheEntryKey>* ElementCacheEntryKeys = ElementToCacheEntryKeys.Find(InKey.GetElement()))
 	{
 		ElementCacheEntryKeys->Remove(InKey);
@@ -353,25 +465,8 @@ void FPCGGraphCache::GrowCache_Unsafe()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGGraphCache::GrowCache_Unsafe);
 
-	TLruCache<FPCGCacheEntryKey, FPCGDataCollection> CacheDataCopy(CacheData.Max());
-
-	// Iteration begins from most recent, so this reverses the temporal order.
-	for (TLruCache<FPCGCacheEntryKey, FPCGDataCollection>::TIterator It(CacheData); It; ++It)
-	{
-		CacheDataCopy.Add(It.Key(), It.Value());
-	}
-
-	// Resize and flush
 	const int32 NewSize = (CacheData.Num() > 0) ? (2 * CacheData.Num()) : GPCGGraphCacheInitialCapacity;
-	ClearCacheInternal(NewSize, /*bClearMemory=*/false);
-
-	UE_LOG(LogPCG, Log, TEXT("Graph cache capacity increased to %d entries."), CacheData.Max());
-
-	// Copy back. Restore temporal order.
-	for (TLruCache<FPCGCacheEntryKey, FPCGDataCollection>::TIterator It(CacheDataCopy); It; ++It)
-	{
-		AddToCacheInternal(It.Key(), It.Value(), /*bAddToMemory=*/false);
-	}
+	CacheData.SetMaxNumElements(NewSize);
 }
 
 void FPCGGraphCache::AddDataToAccountedMemory(const FPCGDataCollection& InCollection)
@@ -391,6 +486,13 @@ void FPCGGraphCache::AddDataToAccountedMemory(const FPCGDataCollection& InCollec
 					}
 					else
 					{
+						PCGGraphCacheHelpers::bIsGatheringCacheSize = PCGGraphCacheHelpers::CVarEnableTLSGatherCacheSize.GetValueOnAnyThread();
+						ON_SCOPE_EXIT
+						{
+							PCGGraphCacheHelpers::bIsGatheringCacheSize = false;
+						};
+
+						// @todo_pcg: revisit usage of EResourceSizeMode::Exclusive instead of EResourceSizeMode::EstimatedTotals
 						FResourceSizeEx ResSize = FResourceSizeEx(EResourceSizeMode::Exclusive);
 						// Calculate data size. Function is non-const but is const-like, especially when
 						// resource mode is Exclusive. The other mode calls a function to find all outer'd
@@ -399,6 +501,7 @@ void FPCGGraphCache::AddDataToAccountedMemory(const FPCGDataCollection& InCollec
 						const SIZE_T DataSize = ResSize.GetDedicatedSystemMemoryBytes();
 
 						FCachedMemoryRecord& NewRecord = MemoryRecords.Add(Data->UID);
+						NewRecord.Data = Data;
 						NewRecord.MemoryPerInstance = DataSize;
 						NewRecord.InstanceCount = 1;
 						TotalMemoryUsed += DataSize;
@@ -484,7 +587,7 @@ static void MigrateCVarsIfNeeded()
 		CVarCacheEnabledRuntime->Set(bValue, (EConsoleVariableFlags)CacheEnabledSetBy);
 		CVarCacheEnabledEditor->Set(bValue, (EConsoleVariableFlags)CacheEnabledSetBy);
 
-		UE_LOG(LogPCG, Warning, TEXT("Cvar 'pcg.Cache.Enabled' was set from ini but is deprecated in 5.7. Migrated value to pcg.Cache.Runtime.Enabled=%d, pcg.Cache.Editor.Enabled=%d (SetBy=0x%x)."), bValue, bValue, CacheEnabledSetBy);
+		UE_LOGF(LogPCG, Warning, "Cvar 'pcg.Cache.Enabled' was set from ini but is deprecated in 5.7. Migrated value to pcg.Cache.Runtime.Enabled=%d, pcg.Cache.Editor.Enabled=%d (SetBy=0x%x).", bValue, bValue, CacheEnabledSetBy);
 	}
 
 	const uint32 CacheBudgetFlags = CVarCacheMemoryBudgetMB_DEPRECATED->GetFlags();
@@ -498,7 +601,7 @@ static void MigrateCVarsIfNeeded()
 		CVarCacheMemoryBudgetRuntimeMB->Set(Value, (EConsoleVariableFlags)CacheBudgetSetBy);
 		CVarCacheMemoryBudgetEditorMB->Set(Value, (EConsoleVariableFlags)CacheBudgetSetBy);
 
-		UE_LOG(LogPCG, Warning, TEXT("Cvar 'pcg.Cache.MemoryBudgetMB' was set from ini but is deprecated in 5.7. Migrated value to pcg.Cache.Runtime.MemoryBudgetMB=%d, pcg.Cache.Editor.MemoryBudgetMB=%d (SetBy=0x%x)."), Value, Value, CacheBudgetSetBy);
+		UE_LOGF(LogPCG, Warning, "Cvar 'pcg.Cache.MemoryBudgetMB' was set from ini but is deprecated in 5.7. Migrated value to pcg.Cache.Runtime.MemoryBudgetMB=%d, pcg.Cache.Editor.MemoryBudgetMB=%d (SetBy=0x%x).", Value, Value, CacheBudgetSetBy);
 	}
 }
 

@@ -24,6 +24,7 @@
 #		include "ISessionFrontendModule.h"
 #	endif
 #	include "ISlateReflectorModule.h"
+#	include "IMessageBusTesterEditorModule.h"
 #endif
 
 #define LOCTEXT_NAMESPACE "LiveLinkHubApplication"
@@ -80,7 +81,20 @@ void FLiveLinkHubApplication::AddLiveLinkHubApplicationMode(FName ModeName, TSha
 {
 	CachedModeInfo.Add(ModeName, FLiveLinkHubAppModeInfo{ Mode->GetModeIcon(), Mode->GetDisplayName(), Mode->IsUserLayout()});
 
-	TabManager->AddLocalWorkspaceMenuItem(Mode->GetWorkspaceMenuCategory());
+	// Modes may provide a custom Window menu section via GetCustomWindowMenuCategory().
+	// If none is provided, all tabs fall under the shared "Live Link Hub" section.
+	// The result is cached here so PushTabFactories uses the same instance that was registered.
+	TSharedPtr<FWorkspaceItem> ModeCategory = Mode->GetCustomWindowMenuCategory();
+	CachedModeWorkspaceCategories.Add(ModeName, ModeCategory);
+	if (ModeCategory.IsValid())
+	{
+		TabManager->AddLocalWorkspaceMenuItem(ModeCategory.ToSharedRef());
+	}
+	else if (!DataViewsWorkspaceCategory.IsValid())
+	{
+		DataViewsWorkspaceCategory = FWorkspaceItem::NewGroup(LOCTEXT("LiveLinkHubCategoryLabel", "Live Link Hub"));
+		TabManager->AddLocalWorkspaceMenuItem(DataViewsWorkspaceCategory.ToSharedRef());
+	}
 
 	AddApplicationMode(ModeName, MoveTemp(Mode));
 }
@@ -88,6 +102,7 @@ void FLiveLinkHubApplication::AddLiveLinkHubApplicationMode(FName ModeName, TSha
 void FLiveLinkHubApplication::RemoveLiveLinkHubApplicationMode(FName ModeName)
 {
 	CachedModeInfo.Remove(ModeName);
+	CachedModeWorkspaceCategories.Remove(ModeName);
 	RemoveApplicationMode(ModeName);
 }
 
@@ -95,16 +110,27 @@ void FLiveLinkHubApplication::PushTabFactories(const FWorkflowAllowedTabSet& Fac
 {
 	check(TabManager.IsValid());
 
+	// Use the category cached at registration time to guarantee the same instance that was
+	// registered with the tab manager is used here. Calling GetCustomWindowMenuCategory()
+	// again could return a different object if the override doesn't cache its result.
+	const TSharedPtr<FWorkspaceItem>* Cached = CachedModeWorkspaceCategories.Find(ApplicationMode->GetModeName());
+	TSharedPtr<FWorkspaceItem> Category = (Cached && Cached->IsValid()) ? *Cached : DataViewsWorkspaceCategory;
+	ensureMsgf(Category.IsValid(), TEXT("PushTabFactories called before any mode was registered. Tabs will have no workspace group in the Window menu"));
+
 	for (auto FactoryIt = FactorySetToPush.CreateConstIterator(); FactoryIt; ++FactoryIt)
 	{
-		FactoryIt.Value()->RegisterTabSpawner(TabManager.ToSharedRef(), ApplicationMode.Get());
+		FTabSpawnerEntry& SpawnerEntry = FactoryIt.Value()->RegisterTabSpawner(TabManager.ToSharedRef(), ApplicationMode.Get());
+		if (Category.IsValid())
+		{
+			SpawnerEntry.SetGroup(Category.ToSharedRef());
+		}
 	}
 }
 
 void FLiveLinkHubApplication::AddApplicationMode(FName ModeName, TSharedRef<FApplicationMode> Mode)
 {
 	// Register tabs for a mode once it's registered so that other modes have access to that tab.
-	Mode->RegisterTabFactories(TabManager);
+	Mode->RegisterTabFactoriesWithManager(TabManager);
 	FWorkflowCentricApplication::AddApplicationMode(ModeName, MoveTemp(Mode));
 }
 
@@ -132,7 +158,7 @@ void FLiveLinkHubApplication::SetCurrentMode(FName NewMode)
 			if (CurrentAppModePtr.IsValid())
 			{
 				CurrentAppModePtr->PreDeactivateMode();
-				CurrentAppModePtr->DeactivateMode(TabManager);
+				CurrentAppModePtr->DeactivateMode();
 				RemoveToolbarExtender(CurrentAppModePtr->GetToolbarExtender());
 				RemoveAllToolbarWidgets();
 			}
@@ -140,7 +166,7 @@ void FLiveLinkHubApplication::SetCurrentMode(FName NewMode)
 			CurrentAppModePtr = NewModePtr;
 
 			// Activate the new layout
-			const TSharedRef<FTabManager::FLayout> NewLayout = CurrentAppModePtr->ActivateMode(TabManager);
+			const TSharedRef<FTabManager::FLayout> NewLayout = CurrentAppModePtr->ActivateMode();
 			RestoreFromLayout(NewLayout);
 
 			// Give the new mode a chance to do init
@@ -242,7 +268,7 @@ void FLiveLinkHubApplication::LoadLayout()
 		}
 		else
 		{
-			UE_LOG(LogLiveLinkHub, Warning, TEXT("Could not load layout %s since it already exists."), *LayoutName);
+			UE_LOGF(LogLiveLinkHub, Warning, "Could not load layout %ls since it already exists.", *LayoutName);
 		}
 	}
 }
@@ -296,12 +322,12 @@ TOptional<FLiveLinkHubUserLayout> FLiveLinkHubApplication::ParseUserLayout(const
 		}
 		else
 		{
-			UE_LOG(LogLiveLinkHub, Error, TEXT("Live Link Hub Layout missing ParentNode field."));
+			UE_LOGF(LogLiveLinkHub, Error, "Live Link Hub Layout missing ParentNode field.");
 		}
 	}
 	else
 	{
-		UE_LOG(LogLiveLinkHub, Error, TEXT("Failed to parse livelinkhub layout."));
+		UE_LOGF(LogLiveLinkHub, Error, "Failed to parse livelinkhub layout.");
 	}
 
 	return UserLayout;
@@ -359,7 +385,7 @@ void FLiveLinkHubApplication::SaveLayoutToFile(const FString& SavePath, TSharedP
 		TSharedRef<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create( &LayoutAsString );
 		if (!FJsonSerializer::Serialize(LayoutJson, Writer))
 		{
-			UE_LOG(LogLiveLinkHub, Error, TEXT("Failed save layout as Json string"));
+			UE_LOGF(LogLiveLinkHub, Error, "Failed save layout as Json string");
 			return;
 		}
 
@@ -401,7 +427,7 @@ TArray<FName> FLiveLinkHubApplication::GetApplicationModes() const
 UToolMenu* FLiveLinkHubApplication::GenerateCommonActionsToolbar(FToolMenuContext& MenuContext)
 {
 	UToolMenus* ToolMenus = UToolMenus::Get();
-	FName ToolBarName = "AssetEditorToolbar.CommonActions";
+	FName ToolBarName = "AssetEditorToolbar.LiveLinkHub.CommonActions";
 
 	UToolMenu* FoundMenu = ToolMenus->FindMenu(ToolBarName);
 
@@ -429,11 +455,15 @@ void FLiveLinkHubApplication::RegisterFileMenu(UToolMenu* Menu)
 			FText::GetEmpty()
 		);
 	
+	// Explicitly bind LLHub's command list so these entries resolve correctly even when a sub-editor
+	// (e.g. Media Profile) is focused and its own command list is in the active menu context.
+	const TSharedPtr<const FUICommandList> HubCommands = FLiveLinkHub::Get()->GetCommandList();
+
 	FToolMenuSection& FileAssetSection = FileMenu->AddSection("FileOpen", LOCTEXT("FileOpenHeading", "Open"), FToolMenuInsert(NAME_None, EToolMenuInsertType::First));
 
 	{
-		FileAssetSection.AddMenuEntry(FLiveLinkHubCommands::Get().NewConfig);
-		FileAssetSection.AddMenuEntry(FLiveLinkHubCommands::Get().OpenConfig);
+		FileAssetSection.AddMenuEntryWithCommandList(FLiveLinkHubCommands::Get().NewConfig, HubCommands);
+		FileAssetSection.AddMenuEntryWithCommandList(FLiveLinkHubCommands::Get().OpenConfig, HubCommands);
 		FileAssetSection.AddSubMenu("RecentConfigs", LOCTEXT("RecentConfigsSubmenu", "Open Recent Configs"), LOCTEXT("RestoreConfigToolTip", "Restore a config that was auto-saved."),
 			FNewToolMenuChoice
 			(
@@ -492,8 +522,8 @@ void FLiveLinkHubApplication::RegisterFileMenu(UToolMenu* Menu)
 
 	FToolMenuSection& OpenAssetSection = FileMenu->AddSection("FileSave", LOCTEXT("FileSaveHeading", "Save"), FToolMenuInsert("FileOpen", EToolMenuInsertType::After));
 	{
-		OpenAssetSection.AddMenuEntry(FLiveLinkHubCommands::Get().SaveConfig);
-		OpenAssetSection.AddMenuEntry(FLiveLinkHubCommands::Get().SaveConfigAs);
+		OpenAssetSection.AddMenuEntryWithCommandList(FLiveLinkHubCommands::Get().SaveConfig, HubCommands);
+		OpenAssetSection.AddMenuEntryWithCommandList(FLiveLinkHubCommands::Get().SaveConfigAs, HubCommands);
 	}
 }
 
@@ -559,7 +589,7 @@ void FLiveLinkHubApplication::CreateToolsMenu(FMenuBuilder& MenuBuilder, UToolMe
 
 #if WITH_UNREAL_TARGET_DEVELOPER_TOOLS
 	MenuBuilder.AddMenuEntry(
-		LOCTEXT("FileMenu_Development_AutomationTools", "Automation Tools"),
+		LOCTEXT("ToolsMenu_Development_AutomationTools", "Automation Tools"),
 		FText(),
 		FSlateIcon(),
 		FExecuteAction::CreateStatic([]()
@@ -571,7 +601,7 @@ void FLiveLinkHubApplication::CreateToolsMenu(FMenuBuilder& MenuBuilder, UToolMe
 	);
 #endif // #if WITH_UNREAL_TARGET_DEVELOPER_TOOLS
 	MenuBuilder.AddMenuEntry(
-		LOCTEXT("FileMenu_Development_WidgetReflector", "Widget Reflector"),
+		LOCTEXT("ToolsMenu_Development_WidgetReflector", "Widget Reflector"),
 		FText(),
 		FSlateIcon(),
 		FExecuteAction::CreateStatic([]()
@@ -581,7 +611,19 @@ void FLiveLinkHubApplication::CreateToolsMenu(FMenuBuilder& MenuBuilder, UToolMe
 				SlateReflector.DisplayWidgetReflector();
 			})
 	);
+	MenuBuilder.AddMenuEntry(
+		LOCTEXT("ToolsMenu_Development_MesageBusTester", "Message Bus Tester"),
+		FText(),
+		FSlateIcon(),
+		FExecuteAction::CreateStatic([]()
+			{
+				IMessageBusTesterEditorModule& Module = FModuleManager::LoadModuleChecked<IMessageBusTesterEditorModule>("MessageBusTesterEditor");
+				Module.DisplayMessageBusTester();
+			})
+	);
+
 	MenuBuilder.EndSection();
+
 
 #endif /*UE_BUILD_SHIPPING*/
 }

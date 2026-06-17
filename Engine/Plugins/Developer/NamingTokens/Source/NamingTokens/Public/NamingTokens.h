@@ -96,6 +96,8 @@ public:
 	const FString& GetNamespace() const { return Namespace; }
 	/** The name of the namespace property. */
 	static FName GetNamespacePropertyName() { return GET_MEMBER_NAME_CHECKED(UNamingTokens, Namespace); }
+	/** The name of IsPrivateNamespace property. */
+	static FName GetIsPrivateNamespacePropertyName() { return GET_MEMBER_NAME_CHECKED(UNamingTokens, bIsPrivateNamespace); }
 
 	/** Retrieve the namespace's friendly display name. */
 	const FText& GetNamespaceDisplayName() const { return NamespaceDisplayName; }
@@ -110,12 +112,20 @@ public:
 	/** Retrieve the current datetime. By default, this uses shared data so results are consistent across runs. */
 	UFUNCTION(BlueprintCallable, BlueprintNativeEvent, Category = "NamingTokens")
 	UE_API FDateTime GetCurrentDateTime() const;
+
+	/** If this namespace is private. */
+	UFUNCTION(BlueprintCallable, Category = "NamingTokens")
+	UE_API bool IsPrivateNamespace() const;
 	
 protected:
 	UE_API virtual FDateTime GetCurrentDateTime_Implementation() const;
 
 public:
 	static FName GetProcessTokenTemplateFunctionName() { return GET_FUNCTION_NAME_CHECKED(UNamingTokens, ProcessTokenTemplateFunction); } 
+	
+	static FName GetOnPreEvaluateFunctionName() { return GET_FUNCTION_NAME_CHECKED(UNamingTokens, OnPreEvaluate); }
+	static FName GetOnPostEvaluateFunctionName() { return GET_FUNCTION_NAME_CHECKED(UNamingTokens, OnPostEvaluate); }
+	
 private:
 	/** Template function for us to dynamically create subclass graphs from matching this signature. */
 	UFUNCTION()
@@ -192,6 +202,13 @@ protected:
 	 */
 	UPROPERTY(EditDefaultsOnly, AssetRegistrySearchable, Category = "NamingTokens")
 	FText NamespaceDisplayName;
+
+	/**
+	 * If the namespace is considered private. This prevents this namespace from being gathered for display
+	 * or processing unless explicitly specified.
+	 */
+	UPROPERTY(AdvancedDisplay, EditDefaultsOnly, AssetRegistrySearchable, Category = "NamingTokens")
+	bool bIsPrivateNamespace = false;
 	
 #if WITH_EDITORONLY_DATA
 private:
@@ -203,8 +220,6 @@ private:
 	UPROPERTY(VisibleDefaultsOnly, Transient, Category = "NamingTokens")
 	FText TestTokenResult;
 #endif
-
-	friend class UNamingTokensFactory;
 };
 
 #undef UE_API

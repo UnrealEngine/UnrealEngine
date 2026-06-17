@@ -9,6 +9,7 @@
 #include "CoreMinimal.h"
 #include "UObject/Object.h"
 #include "AudioCompressionSettings.h"
+#include "Misc/TargetSettingsDefinitions.h"
 #include "WindowsTargetSettings.generated.h"
 
 #define UE_API WINDOWSTARGETPLATFORMSETTINGS_API
@@ -21,7 +22,9 @@ enum class ECompilerVersion : uint8
 	VisualStudio2017 = 2 UMETA(DisplayName = "Visual Studio 2017 (deprecated)"),
 	VisualStudio2019 = 3 UMETA(DisplayName = "Visual Studio 2019 (deprecated)"),
 	VisualStudio2022 = 4 UMETA(DisplayName = "Visual Studio 2022"),
-	VisualStudio2026 = 5 UMETA(DisplayName = "Visual Studio 2026 (experimental)"),
+	VisualStudio2026 = 5 UMETA(DisplayName = "Visual Studio 2026"),
+	Clang = 6 UMETA(DisplayName = "Clang"),
+	Intel = 7 UMETA(DisplayName = "Intel oneAPI"),
 };
 
 UENUM()
@@ -67,6 +70,14 @@ public:
 	UPROPERTY(config, EditAnywhere, Category = "Renderer", meta = (DisplayName = "Generate Nanite Fallback Meshes", ConfigRestartRequired = true))
 	bool bGenerateNaniteFallbackMeshes = true;
 
+	/** Deprecated use RayTracingMode instead. */
+	UPROPERTY(config, meta = (DeprecatedProperty))
+	bool bEnableRayTracing_DEPRECATED;
+
+	/** Controls the level of ray tracing support for Windows. r.RayTracing cvar also needs to be enabled. */
+	UPROPERTY(config, EditAnywhere, Category = "Renderer", meta = (DisplayName = "Hardware Ray Tracing Mode"))
+	ETargetSettingsRayTracingRuntimeMode RayTracingMode;
+	
 	/** The compiler version to use for this project. May be different to the chosen IDE. */
 	UPROPERTY(EditAnywhere, config, Category = "Toolchain", Meta = (DisplayName = "Compiler Version"))
 	ECompilerVersion Compiler;

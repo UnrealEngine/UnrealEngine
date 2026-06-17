@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreTypes.h"
+#include "HAL/CriticalSection.h"
 #include "HAL/PlatformMemory.h"
 
 #if COMPILE_FORK_PAGE_PROTECTOR

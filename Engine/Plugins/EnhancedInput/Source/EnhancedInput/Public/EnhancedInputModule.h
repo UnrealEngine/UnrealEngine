@@ -17,6 +17,7 @@ ENHANCEDINPUT_API DECLARE_LOG_CATEGORY_EXTERN(LogEnhancedInput, Log, All);
 struct FEnhancedInputKeys
 {
 	// Combo FKey that serves as the key combo triggers are automatically mapped to - is not action bindable
+	UE_DEPRECATED(5.8, "The combo trigger and key have been deprecated")
 	static UE_API const FKey ComboKey;
 };
 

@@ -3,6 +3,7 @@
 #include "Modules/ModuleManager.h"
 #include "UObject/StrongObjectPtr.h"
 #include "ContentBrowserAssetDataSource.h"
+#include "ContentBrowserAssetDataSourceCommands.h"
 
 class FContentBrowserAssetDataSourceModule : public FDefaultModuleImpl
 {
@@ -13,12 +14,18 @@ public:
 		{
 			AssetDataSource.Reset(NewObject<UContentBrowserAssetDataSource>(GetTransientPackage(), "AssetData"));
 			AssetDataSource->Initialize();
+			
+			FContentBrowserAssetDataSourceCommands::Register();
 		}
 	}
 
 	virtual void ShutdownModule() override
 	{
-		AssetDataSource.Reset();
+		if (GIsEditor && !IsRunningCommandlet())
+		{
+			AssetDataSource.Reset();
+			FContentBrowserAssetDataSourceCommands::Unregister();
+		}
 	}
 
 private:

@@ -9,6 +9,7 @@ namespace UnrealBuildTool.Rules
 	{
 		public ElectraSamples(ReadOnlyTargetRules Target) : base(Target)
 		{
+			bRequiresPlatformSDK = true;
 			bLegalToDistributeObjectCode = true;
 
 			DynamicallyLoadedModuleNames.AddRange(

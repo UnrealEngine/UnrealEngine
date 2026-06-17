@@ -184,7 +184,7 @@ class UWorldPartitionEditorSpatialHash : public UWorldPartitionEditorHash
 	};
 
 public:
-	virtual ~UWorldPartitionEditorSpatialHash() {}
+	virtual ~UWorldPartitionEditorSpatialHash() = default;
 
 	// UWorldPartitionEditorHash interface begin
 	ENGINE_API virtual void Initialize() override;
@@ -197,9 +197,6 @@ public:
 
 	ENGINE_API virtual void HashActor(FWorldPartitionHandle& InActorHandle) override;
 	ENGINE_API virtual void UnhashActor(FWorldPartitionHandle& InActorHandle) override;
-
-	UE_DEPRECATED(5.4, "Use ForEachIntersectingActor with FWorldPartitionActorDescInstance")
-	virtual int32 ForEachIntersectingActor(const FBox& Box, TFunctionRef<void(FWorldPartitionActorDesc*)> InOperation, const FForEachIntersectingActorParams& Params = FForEachIntersectingActorParams()) override { return 0;  }
 
 	ENGINE_API virtual int32 ForEachIntersectingActor(const FBox& Box, TFunctionRef<void(FWorldPartitionActorDescInstance*)> InOperation, const FForEachIntersectingActorParams& Params = FForEachIntersectingActorParams()) override;
 	// UWorldPartitionEditorHash interface end

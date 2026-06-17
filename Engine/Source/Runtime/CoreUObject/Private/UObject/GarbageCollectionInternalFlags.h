@@ -116,17 +116,9 @@ public:
 	FORCEINLINE static void SwapReachableAndMaybeUnreachable()
 	{
 		// It's important to lock the global UObjectArray so that the flag swap doesn't occur while a new object is being created
-		// as we set the GReachableObjectFlag on all newly created objects
+		// as we set the ReachableObject flag on all newly created objects
 		GUObjectArray.LockInternalArray();
-		
 		Swap(ReachableObjectFlag, MaybeUnreachableObjectFlag);
-
-		// Maintain the old flag variables for backwards compatibility
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		UE::GC::GReachableObjectFlag = ReachableObjectFlag;
-		UE::GC::GMaybeUnreachableObjectFlag = MaybeUnreachableObjectFlag;
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 		GUObjectArray.UnlockInternalArray();
 	}
 

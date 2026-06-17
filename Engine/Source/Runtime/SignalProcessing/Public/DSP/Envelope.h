@@ -170,7 +170,7 @@ namespace Audio
 	{
 	public:
 		FADEnvelope() {}
-		~FADEnvelope() {}
+		~FADEnvelope() = default;
 
 		SIGNALPROCESSING_API void Init(int32 InSampleRate);
 

@@ -28,6 +28,7 @@ namespace UnrealBuildTool.Rules
 				PrivateDependencyModuleNames.Add("SkeletalMeshUtilitiesCommon");
 				PrivateDependencyModuleNames.Add("RHI");
 				PrivateDependencyModuleNames.Add("RenderCore");
+				PrivateDependencyModuleNames.Add("AssetRegistry");
 			}
 
 			PrivateDependencyModuleNames.AddRange(
@@ -37,6 +38,23 @@ namespace UnrealBuildTool.Rules
 					"AnimGraphRuntime"
 				}
 			);
+
+			bool bDefaultHalfFloats = true;
+			if (Target.Platform == UnrealTargetPlatform.Win64
+				|| Target.Platform == UnrealTargetPlatform.Linux
+				|| Target.Platform == UnrealTargetPlatform.Mac)
+			{
+				// Desktop x86/x64 - Float by default, everything else defaults to half-floats
+				if (!Target.Architectures.Contains(UnrealArch.Arm64))
+				{
+					bDefaultHalfFloats = false;
+				}
+			}
+
+			if (bDefaultHalfFloats)
+			{
+				PrivateDefinitions.Add("RIGLOGIC_DEFAULT_HALF_FLOATS");
+			}
 		}
 	}
 }

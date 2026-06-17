@@ -19,8 +19,6 @@ namespace UE::Net::Private
 static const FName NetError_ReliableQueueFull("Reliable attachment queue full");
 static const FName NetError_InvalidSequence("Invalid sequence number");
 
-static FNetDebugName const* ReliabilityNetDebugNames[2];
-
 // ReliableNetBlobQueue
 FReliableNetBlobQueue::FReliableNetBlobQueue()
 : Sent{}
@@ -29,10 +27,6 @@ FReliableNetBlobQueue::FReliableNetBlobQueue()
 , LastSeq(0)
 , UnsentBlobCount(0)
 {
-#if UE_NET_TRACE_ENABLED
-	Private::ReliabilityNetDebugNames[0] = CreatePersistentNetDebugName(TEXT("Unreliable"));
-	Private::ReliabilityNetDebugNames[1] = CreatePersistentNetDebugName(TEXT("Reliable"));
-#endif
 }
 
 FReliableNetBlobQueue::~FReliableNetBlobQueue()
@@ -127,7 +121,7 @@ uint32 FReliableNetBlobQueue::SerializeInternal(FNetSerializationContext& Contex
 		const bool bHasData = Attachment.GetRefCount() > 0;
 		if (Writer->WriteBool(bHasData))
 		{
-			UE_NET_TRACE_NAMED_DYNAMIC_NAME_SCOPE(ReliabilityScope, Private::ReliabilityNetDebugNames[Attachment->IsReliable()], *Writer, Context.GetTraceCollector(), ENetTraceVerbosity::Verbose);
+			UE_NET_TRACE_NAMED_DYNAMIC_NAME_SCOPE(ReliabilityScope, GetReliabilityNetDebugName(Attachment->IsReliable()), *Writer, Context.GetTraceCollector(), ENetTraceVerbosity::Verbose);
 
 			// If we have exports, append them, if attachment is rolled back we will roll back any appended exports as well.
 			FNetExportContext* ExportContext = Attachment->HasExports() ? Context.GetExportContext() : nullptr;
@@ -291,7 +285,7 @@ uint32 FReliableNetBlobQueue::DeserializeInternal(FNetSerializationContext& Cont
 
 		if (!IsValidReceiveSequence(ReceivedSeq) || IsIndexAcked(Index))
 		{
-			UE_LOG(LogIris, Warning, TEXT("Invalid reliable sequence number. ReceivedSeq: %u FirstSeq: %u LastSeq: %u IsAcked: %u"), ReceivedSeq, FirstSeq, LastSeq, unsigned(IsIndexAcked(Index)));
+			UE_LOGF(LogIris, Warning, "Invalid reliable sequence number. ReceivedSeq: %u FirstSeq: %u LastSeq: %u IsAcked: %u", ReceivedSeq, FirstSeq, LastSeq, unsigned(IsIndexAcked(Index)));
 			Context.SetError(NetError_InvalidSequence);
 
 			return DeserializedCount;
@@ -300,14 +294,14 @@ uint32 FReliableNetBlobQueue::DeserializeInternal(FNetSerializationContext& Cont
 		TRefCountPtr<FNetBlob> Blob;
 		if (const bool bHasData = Reader->ReadBool())
 		{
-			UE_NET_TRACE_NAMED_DYNAMIC_NAME_SCOPE(ReliabilityScope, Private::ReliabilityNetDebugNames[0], *Reader, Context.GetTraceCollector(), ENetTraceVerbosity::Verbose);
+			UE_NET_TRACE_NAMED_DYNAMIC_NAME_SCOPE(ReliabilityScope, GetReliabilityNetDebugName(false), *Reader, Context.GetTraceCollector(), ENetTraceVerbosity::Verbose);
 
 			FNetBlobCreationInfo CreationInfo;
 			FNetBlob::DeserializeCreationInfo(Context, CreationInfo);
 			Blob = BlobReceiver->CreateNetBlob(CreationInfo);
 			if (!Blob.IsValid())
 			{
-				UE_LOG(LogIris, Warning, TEXT("%hs"), "Unable to create blob.");
+				UE_LOGF(LogIris, Warning, "%s", "Unable to create blob.");
 				Context.SetError(GNetError_UnsupportedNetBlob);
 
 				return DeserializedCount;
@@ -322,7 +316,7 @@ uint32 FReliableNetBlobQueue::DeserializeInternal(FNetSerializationContext& Cont
 				Blob->Deserialize(Context);
 			}
 
-			UE_NET_TRACE_SET_SCOPE_NAME(ReliabilityScope, Private::ReliabilityNetDebugNames[Blob->IsReliable()]);
+			UE_NET_TRACE_SET_SCOPE_NAME(ReliabilityScope, GetReliabilityNetDebugName(Blob->IsReliable()));
 		}
 		
 		bHasMoreBlobs = Reader->ReadBool();
@@ -330,7 +324,7 @@ uint32 FReliableNetBlobQueue::DeserializeInternal(FNetSerializationContext& Cont
 		// Break if something went wrong with deserialization.
 		if (Context.HasErrorOrOverflow())
 		{
-			UE_LOG(LogIris, Warning, TEXT("Failed to deserialize reliable attachments for %s"), *RefHandle.ToString());
+			UE_LOGF(LogIris, Warning, "Failed to deserialize reliable attachments for %ls", *RefHandle.ToString());
 			break;
 		}
 

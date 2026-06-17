@@ -11,6 +11,7 @@
 #include "Math/Vector.h"
 #include "Math/Vector2D.h"
 #include "Math/Box.h"
+#include "UObject/SoftObjectPath.h"
 
 #include "Chaos/ImplicitObject.h"
 #include "Chaos/BVHParticles.h"

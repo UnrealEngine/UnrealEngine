@@ -8,6 +8,8 @@
 
 #include "GameFramework/WorldSettings.h"
 
+#include "Materials/MaterialInterface.h"
+
 UPVScaleVisualizationComponent::UPVScaleVisualizationComponent()
 	: Bounds(ForceInit)
 {
@@ -16,7 +18,7 @@ UPVScaleVisualizationComponent::UPVScaleVisualizationComponent()
 	PrimaryComponentTick.bCanEverTick = true;
 	bUseEditorCompositing = true;
 	SetGenerateOverlapEvents(false);
-	bIgnoreStreamingManagerUpdate = true;
+	SetIgnoreStreamingManagerUpdate(true);
 
 	int32 ComponentIndex = 0;
 	for (TObjectPtr<UTextRenderComponent>& Component : TextRenderComponents)
@@ -76,12 +78,12 @@ void UPVScaleVisualizationComponent::UpdateScaleVisualizations()
 		FVector StartPosition = Bounds.Origin;
 		StartPosition.X -= Bounds.BoxExtent.X;
 		StartPosition.Y -= Bounds.BoxExtent.Y;
-		StartPosition.Z -= Bounds.BoxExtent.Z;
+		StartPosition.Z = 0;
 
 		FVector EndPosition = Bounds.Origin;
 		EndPosition.X += Bounds.BoxExtent.X;
 		EndPosition.Y -= Bounds.BoxExtent.Y;
-		EndPosition.Z -= Bounds.BoxExtent.Z;
+		EndPosition.Z = 0;
 
 		const double Length = (Bounds.BoxExtent.X * 2.0f) / WorldToMetersScale;
 		const TObjectPtr<UTextRenderComponent> TextRenderComponent = GetTextRenderComponent(0);
@@ -92,21 +94,22 @@ void UPVScaleVisualizationComponent::UpdateScaleVisualizations()
 		TextRenderComponent->SetHorizontalAlignment(EHTA_Left);
 		TextRenderComponent->SetVerticalAlignment(EVRTA_TextBottom);
 		TextRenderComponent->SetWorldSize(TextSize);
+		TextRenderComponent->SetMaterial(0, LoadObject<UMaterialInterface>(nullptr, TEXT("/ProceduralVegetationEditor/Materials/ScaleTextMaterial.ScaleTextMaterial")));
 		TextRenderComponent->SetText(FText::FromString(FString::Printf(TEXT("%.2fm"), Length)));
 
-		AddLine(StartPosition, EndPosition, FLinearColor::Red);
+		AddLine(StartPosition, EndPosition, FLinearColor::Red, ESceneDepthPriorityGroup::SDPG_World);
 	}
 
 	{
 		FVector StartPosition = Bounds.Origin;
 		StartPosition.X -= Bounds.BoxExtent.X;
 		StartPosition.Y -= Bounds.BoxExtent.Y;
-		StartPosition.Z -= Bounds.BoxExtent.Z;
+		StartPosition.Z = 0;
 
 		FVector EndPosition = Bounds.Origin;
 		EndPosition.X -= Bounds.BoxExtent.X;
 		EndPosition.Y += Bounds.BoxExtent.Y;
-		EndPosition.Z -= Bounds.BoxExtent.Z;
+		EndPosition.Z = 0;
 
 		const double Length = (Bounds.BoxExtent.Y * 2.0f) / WorldToMetersScale;
 		const TObjectPtr<UTextRenderComponent> TextRenderComponent = GetTextRenderComponent(1);
@@ -115,9 +118,10 @@ void UPVScaleVisualizationComponent::UpdateScaleVisualizations()
 		TextRenderComponent->SetHorizontalAlignment(EHTA_Right);
 		TextRenderComponent->SetVerticalAlignment(EVRTA_TextBottom);
 		TextRenderComponent->SetWorldSize(TextSize);
+		TextRenderComponent->SetMaterial(0, LoadObject<UMaterialInterface>(nullptr, TEXT("/ProceduralVegetationEditor/Materials/ScaleTextMaterial.ScaleTextMaterial")));
 		TextRenderComponent->SetText(FText::FromString(FString::Printf(TEXT("%.2fm"), Length)));
 
-		AddLine(StartPosition, EndPosition, FLinearColor::Green);
+		AddLine(StartPosition, EndPosition, FLinearColor::Green, ESceneDepthPriorityGroup::SDPG_World);
 	}
 
 	{
@@ -139,8 +143,9 @@ void UPVScaleVisualizationComponent::UpdateScaleVisualizations()
 		TextRenderComponent->SetHorizontalAlignment(EHTA_Center);
 		TextRenderComponent->SetVerticalAlignment(EVRTA_TextBottom);
 		TextRenderComponent->SetWorldSize(TextSize);
+		TextRenderComponent->SetMaterial(0, LoadObject<UMaterialInterface>(nullptr, TEXT("/ProceduralVegetationEditor/Materials/ScaleTextMaterial.ScaleTextMaterial")));
 		TextRenderComponent->SetText(FText::FromString(FString::Printf(TEXT("%.2fm"), Length)));
 		
-		AddLine(StartPosition, EndPosition, FLinearColor::Blue);
+		AddLine(StartPosition, EndPosition, FLinearColor::Blue, ESceneDepthPriorityGroup::SDPG_World);
 	}
 }

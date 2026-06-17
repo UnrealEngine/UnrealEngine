@@ -73,7 +73,7 @@ struct THasAddReferencedObjectForComponent
  */
 struct IComplexComponentOps
 {
-	virtual ~IComplexComponentOps() {}
+	virtual ~IComplexComponentOps() = default;
 	virtual void ConstructItems(void* Dest, int32 Num) const = 0;
 	virtual void DestructItems(void* Dest, int32 Num) const = 0;
 	virtual void CopyItems(void* Dest, const void* Src, int32 Num) const = 0;

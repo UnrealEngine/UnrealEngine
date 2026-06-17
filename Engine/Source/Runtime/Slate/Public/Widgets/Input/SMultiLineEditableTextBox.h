@@ -14,6 +14,7 @@
 #include "Styling/CoreStyle.h"
 #include "Framework/Text/IRun.h"
 #include "Framework/Text/TextLayout.h"
+#include "Framework/Text/SlateAsyncFontLoadingTypes.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SScrollBar.h"
 #include "Widgets/Text/SMultiLineEditableText.h"
@@ -25,6 +26,12 @@ class SHorizontalBox;
 enum class ETextShapingMethod : uint8;
 
 #if WITH_FANCY_TEXT
+
+template <>
+struct TWidgetTypeTraits<class SMultiLineEditableTextBox>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
 
 /**
  * Editable text box widget
@@ -74,6 +81,7 @@ public:
 		, _TextShapingMethod()
 		, _TextFlowDirection()
 		, _OverflowPolicy()
+		, _FontFacesLoadingPaintPolicy(EFontFacesLoadingPaintPolicy::DoNotPaint)
 		{}
 
 		/** The styling of the textbox */
@@ -248,6 +256,12 @@ public:
 
 		/** Determines what happens to text that is clipped and doesn't fit within the allotted area for this widget */
 		SLATE_ARGUMENT(TOptional<ETextOverflowPolicy>, OverflowPolicy)
+
+		/** The paint policy to use for text if the font faces are still async loading. */
+		SLATE_ARGUMENT(EFontFacesLoadingPaintPolicy, FontFacesLoadingPaintPolicy)
+
+		/** Called when all font faces for the text have finished loading asynchronously */
+		SLATE_EVENT(FSimpleDelegate, OnAllFontFacesFinishLoading)
 	SLATE_END_ARGS()
 	
 	/**
@@ -255,7 +269,7 @@ public:
 	 *
 	 * @param	InArgs	The declaration data for this widget
 	 */
-	SLATE_API void Construct( const FArguments& InArgs );
+	SLATE_API void Construct(const FArguments& InArgs);
 	
 	/**
 	 * Returns the text string
@@ -295,7 +309,7 @@ public:
 	 *
 	 * @param  InNewText  The new text string
 	 */
-	SLATE_API void SetText( const TAttribute< FText >& InNewText );
+	SLATE_API void SetText(TAttribute<FText> InNewText);
 
 	/**
 	 * Returns the hint text string
@@ -312,10 +326,10 @@ public:
 	 *
 	 * @param  InHintText The hint text string
 	 */
-	SLATE_API void SetHintText( const TAttribute< FText >& InHintText );
+	SLATE_API void SetHintText(TAttribute<FText> InHintText);
 
 	/** Set the text that is currently being searched for (if any) */
-	SLATE_API void SetSearchText(const TAttribute<FText>& InSearchText);
+	SLATE_API void SetSearchText(TAttribute<FText> InSearchText);
 
 	/** Get the text that is currently being searched for (if any) */
 	SLATE_API FText GetSearchText() const;
@@ -325,35 +339,35 @@ public:
 	 *
 	 * @param  InForegroundColor 	The text color and opacity
 	 */
-	SLATE_API void SetTextBoxForegroundColor(const TAttribute<FSlateColor>& InForegroundColor);
+	SLATE_API void SetTextBoxForegroundColor(TAttribute<FSlateColor> InForegroundColor);
 
 	/**
 	 * Sets the color of the background/border around the editable text (overrides Style) 
 	 *
 	 * @param  InBackgroundColor 	The background/border color
 	 */
-	SLATE_API void SetTextBoxBackgroundColor(const TAttribute<FSlateColor>& InBackgroundColor);
+	SLATE_API void SetTextBoxBackgroundColor(TAttribute<FSlateColor> InBackgroundColor);
 
 	/**
 	 * Sets the text color and opacity when read-only (overrides Style) 
 	 *
 	 * @param  InReadOnlyForegroundColor 	The read-only text color and opacity
 	 */
-	SLATE_API void SetReadOnlyForegroundColor(const TAttribute<FSlateColor>& InReadOnlyForegroundColor);
+	SLATE_API void SetReadOnlyForegroundColor(TAttribute<FSlateColor> InReadOnlyForegroundColor);
 
 	/**
 	 * Sets the maximum text length that will be accepted by the widget
 	 *
 	 * @param  InMaximumLength		Length to check for. Only values superior to 0 will be taken into account, otherwise no length check will occur.
 	 */
-	SLATE_API void SetMaximumLength(const TAttribute<int32>& InMaximumLength);
+	SLATE_API void SetMaximumLength(TAttribute<int32> InMaximumLength);
 
 	/**
 	 * Sets whether to select word on the mouse double click
 	 *
 	 * @param  InSelectWordOnMouseDoubleClick		Select word on the mouse double click
 	 */
-	SLATE_API void SetSelectWordOnMouseDoubleClick(const TAttribute<bool>& InSelectWordOnMouseDoubleClick);
+	SLATE_API void SetSelectWordOnMouseDoubleClick(TAttribute<bool> InSelectWordOnMouseDoubleClick);
 
 	/** See TextShapingMethod attribute */
 	SLATE_API void SetTextShapingMethod(const TOptional<ETextShapingMethod>& InTextShapingMethod);
@@ -362,44 +376,48 @@ public:
 	SLATE_API void SetTextFlowDirection(const TOptional<ETextFlowDirection>& InTextFlowDirection);
 
 	/** See WrapTextAt attribute */
-	SLATE_API void SetWrapTextAt(const TAttribute<float>& InWrapTextAt);
+	SLATE_API void SetWrapTextAt(TAttribute<float> InWrapTextAt);
 
 	/** See AutoWrapText attribute */
-	SLATE_API void SetAutoWrapText(const TAttribute<bool>& InAutoWrapText);
+	SLATE_API void SetAutoWrapText(TAttribute<bool> InAutoWrapText);
 
 	/** Set WrappingPolicy attribute */
-	SLATE_API void SetWrappingPolicy(const TAttribute<ETextWrappingPolicy>& InWrappingPolicy);
+	SLATE_API void SetWrappingPolicy(TAttribute<ETextWrappingPolicy> InWrappingPolicy);
 
 	/** See LineHeightPercentage attribute */
-	SLATE_API void SetLineHeightPercentage(const TAttribute<float>& InLineHeightPercentage);
+	SLATE_API void SetLineHeightPercentage(TAttribute<float> InLineHeightPercentage);
 
 	/** See ApplyLineHeightToBottomLine attribute */
-	SLATE_API void SetApplyLineHeightToBottomLine(const TAttribute<bool>& InApplyLineHeightToBottomLine);
+	SLATE_API void SetApplyLineHeightToBottomLine(TAttribute<bool> InApplyLineHeightToBottomLine);
 
 	/** See Margin attribute */
-	SLATE_API void SetMargin(const TAttribute<FMargin>& InMargin);
+	SLATE_API void SetMargin(TAttribute<FMargin> InMargin);
 
 	/** See Justification attribute */
-	SLATE_API void SetJustification(const TAttribute<ETextJustify::Type>& InJustification);
+	SLATE_API void SetJustification(TAttribute<ETextJustify::Type> InJustification);
 
 	/** Sets the overflow policy for this text block */
-	SLATE_API void SetOverflowPolicy(TOptional<ETextOverflowPolicy> InOverflowPolicy);
+	SLATE_API void SetOverflowPolicy(const TOptional<ETextOverflowPolicy>& InOverflowPolicy);
 
 	/** See the AllowContextMenu attribute */
-	SLATE_API void SetAllowContextMenu(const TAttribute< bool >& InAllowContextMenu);
+	SLATE_API void SetAllowContextMenu(TAttribute<bool> InAllowContextMenu);
 
 	/** Set the VirtualKeyboardDismissAction attribute */
-	SLATE_API void SetVirtualKeyboardDismissAction(TAttribute< EVirtualKeyboardDismissAction > InVirtualKeyboardDismissAction);
+	SLATE_API void SetVirtualKeyboardDismissAction(TAttribute<EVirtualKeyboardDismissAction> InVirtualKeyboardDismissAction);
 	
 	/** Set the ReadOnly attribute */
-	SLATE_API void SetIsReadOnly(const TAttribute< bool >& InIsReadOnly);
+	SLATE_API void SetIsReadOnly(TAttribute<bool> InIsReadOnly);
+
+	/** Set the FontFacesLoadingPaintPolicy argument */
+	SLATE_API void SetFontFacesLoadingPaintPolicy(EFontFacesLoadingPaintPolicy InFontFacesLoadingPaintPolicy);
 
 	/**
 	 * If InError is a non-empty string the TextBox will the ErrorReporting provided during construction
 	 * If no error reporting was provided, the TextBox will create a default error reporter.
 	 */
-	SLATE_API void SetError( const FText& InError );
-	SLATE_API void SetError( const FString& InError );
+	SLATE_API void SetError(const FText& InError);
+	SLATE_API void SetError(const FString& InError);
+	SLATE_API bool HasError() const;
 
 	// SWidget overrides
 	SLATE_API virtual bool SupportsKeyboardFocus() const override;
@@ -502,7 +520,7 @@ protected:
 protected:
 
 	/** Editable text widget */
-	TSharedPtr< SMultiLineEditableText > EditableText;
+	TSharedPtr<SMultiLineEditableText> EditableText;
 
 	/** Padding (overrides style) */
 	TAttribute<FMargin> PaddingOverride;
@@ -532,7 +550,7 @@ protected:
 	TAttribute<int32> MaximumLength;
 
 	/** Whether to disable the context menu */
-	TAttribute< bool > AllowContextMenu;
+	TAttribute<bool> AllowContextMenu;
 
 	/** Whether to select work on mouse double click */
 	TAttribute<bool> bSelectWordOnMouseDoubleClick;
@@ -574,12 +592,12 @@ protected:
 
 private:
 
-	SLATE_API FMargin DeterminePadding() const;
-	SLATE_API FMargin DetermineHScrollBarPadding() const;
-	SLATE_API FMargin DetermineVScrollBarPadding() const;
-	SLATE_API FSlateFontInfo DetermineFont() const;
-	SLATE_API FSlateColor DetermineBackgroundColor() const;
-	SLATE_API FSlateColor DetermineForegroundColor() const;
+	FMargin DeterminePadding() const;
+	FMargin DetermineHScrollBarPadding() const;
+	FMargin DetermineVScrollBarPadding() const;
+	FSlateFontInfo DetermineFont() const;
+	FSlateColor DetermineBackgroundColor() const;
+	FSlateColor DetermineForegroundColor() const;
 
 	/** Styling: border image to draw when not hovered or focused */
 	const FSlateBrush* BorderImageNormal;
@@ -591,7 +609,7 @@ private:
 	const FSlateBrush* BorderImageReadOnly;
 
 	/** @return Border image for the text box based on the hovered and focused state */
-	SLATE_API const FSlateBrush* GetBorderImage() const;
+	const FSlateBrush* DetermineBorderImage() const;
 
 };
 

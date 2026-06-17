@@ -3,6 +3,7 @@
 #include "OpenCVHelper.h"
 
 #include "Engine/Texture2D.h"
+#include "Misc/ScopeExit.h"
 #include "TextureResource.h"
 #include "UObject/Package.h"
 
@@ -11,6 +12,7 @@
 #include "PreOpenCVHeaders.h" // IWYU pragma: keep
 #include "opencv2/aruco.hpp"
 #include "opencv2/calib3d.hpp"
+#include "opencv2/aruco/charuco.hpp"
 #include "opencv2/imgproc.hpp"
 #include "PostOpenCVHeaders.h" // IWYU pragma: keep
 
@@ -21,6 +23,52 @@
 
 DEFINE_LOG_CATEGORY_STATIC(LogOpenCVHelper, Log, All);
 
+#if WITH_OPENCV
+namespace
+{
+	/**
+	 * Safely copies data from an OpenCV Mat to a destination buffer.
+	 * Handles both contiguous and non-contiguous Mats.
+	 * 
+	 * @param SourceMat The source OpenCV Mat to copy from
+	 * @param DestBuffer The destination buffer to copy to
+	 * @param DestBufferSize The size of the destination buffer in bytes
+	 * @return true if copy succeeded, false if buffer was too small
+	 */
+	bool SafeCopyMatToBuffer(const cv::Mat& SourceMat, void* DestBuffer, SIZE_T DestBufferSize)
+	{
+		const SIZE_T RequiredBytes = SourceMat.total() * SourceMat.elemSize();
+		
+		if (RequiredBytes > DestBufferSize)
+		{
+			UE_LOGF(LogOpenCVHelper, Error, "SafeCopyMatToBuffer: Destination buffer too small. Required: %llu bytes, Available: %llu bytes", 
+				static_cast<uint64>(RequiredBytes), static_cast<uint64>(DestBufferSize));
+			return false;
+		}
+		
+		if (SourceMat.isContinuous())
+		{
+			// Mat is contiguous, can copy entire buffer at once
+			FMemory::Memcpy(DestBuffer, SourceMat.data, RequiredBytes);
+		}
+		else
+		{
+			// Mat is not contiguous (e.g., ROI view), copy row by row
+			const SIZE_T RowSizeBytes = SIZE_T(SourceMat.cols) * SourceMat.elemSize();
+			uint8* DestPtr = static_cast<uint8*>(DestBuffer);
+			
+			for (int32 Row = 0; Row < SourceMat.rows; ++Row)
+			{
+				const uint8* SrcPtr = SourceMat.ptr<uint8>(Row);
+				FMemory::Memcpy(DestPtr, SrcPtr, RowSizeBytes);
+				DestPtr += RowSizeBytes;
+			}
+		}
+		
+		return true;
+	}
+}
+#endif // WITH_OPENCV
 
 namespace UE::Aruco::Private
 {
@@ -160,10 +208,22 @@ UTexture2D* FOpenCVHelper::TextureFromCvMat(cv::Mat& Mat, const FString* Package
 			return nullptr;
 		}
 
+		Texture->PreEditChange(nullptr);
+
 		const int32 NumSlices = 1;
 		const int32 NumMips = 1;
 
-		Texture->Source.Init(Mat.cols, Mat.rows, NumSlices, NumMips, SourceFormat, Mat.data);
+		if (Mat.isContinuous())
+		{
+			Texture->Source.Init(Mat.cols, Mat.rows, NumSlices, NumMips, SourceFormat, Mat.data);
+		}
+		else
+		{
+			// Mat is not contiguous, create a contiguous copy for the UE API
+			cv::Mat ContiguousMat;
+			Mat.copyTo(ContiguousMat);
+			Texture->Source.Init(Mat.cols, Mat.rows, NumSlices, NumMips, SourceFormat, ContiguousMat.data);
+		}
 
 		auto IsPowerOfTwo = [](int32 Value)
 		{
@@ -192,9 +252,7 @@ UTexture2D* FOpenCVHelper::TextureFromCvMat(cv::Mat& Mat, const FString* Package
 		Texture->GetPlatformData()->SizeY = Mat.rows;
 		Texture->GetPlatformData()->PixelFormat = PixelFormat;
 
-		Texture->UpdateResource();
-
-		Texture->MarkPackageDirty();
+		Texture->PostEditChange();
 	}
 	else
 #endif //WITH_EDITOR
@@ -221,14 +279,31 @@ UTexture2D* FOpenCVHelper::TextureFromCvMat(cv::Mat& Mat, const FString* Package
 		}
 
 		// Copy the pixels from the OpenCV Mat to the Texture
+		{
+			FTexture2DMipMap& Mip0 = Texture->GetPlatformData()->Mips[0];
+			void* TextureData = Mip0.BulkData.Lock(LOCK_READ_WRITE);
+			
+			ON_SCOPE_EXIT
+			{
+				if (Mip0.BulkData.IsLocked())
+				{
+					Mip0.BulkData.Unlock();
+				}
+			};
+			
+			if (!TextureData)
+			{
+				Texture->MarkAsGarbage();
+				return nullptr;
+			}
 
-		FTexture2DMipMap& Mip0 = Texture->GetPlatformData()->Mips[0];
-		void* TextureData = Mip0.BulkData.Lock(LOCK_READ_WRITE);
-
-		const int32 PixelStride = Mat.channels();
-		FMemory::Memcpy(TextureData, Mat.data, Mat.cols * Mat.rows * SIZE_T(PixelStride));
-
-		Mip0.BulkData.Unlock();
+			const SIZE_T BufferSize = Mip0.BulkData.GetBulkDataSize();
+			if (!SafeCopyMatToBuffer(Mat, TextureData, BufferSize))
+			{
+				Texture->MarkAsGarbage();
+				return nullptr;
+			}
+		}
 
 		Texture->UpdateResource();
 	}
@@ -277,14 +352,29 @@ UTexture2D* FOpenCVHelper::TextureFromCvMat(cv::Mat& Mat, UTexture2D* InTexture)
 	}
 
 	// Copy the pixels from the OpenCV Mat to the Texture
+	{
+		FTexture2DMipMap& Mip0 = InTexture->GetPlatformData()->Mips[0];
+		void* TextureData = Mip0.BulkData.Lock(LOCK_READ_WRITE);
+		
+		ON_SCOPE_EXIT
+		{
+			if (Mip0.BulkData.IsLocked())
+			{
+				Mip0.BulkData.Unlock();
+			}
+		};
+		
+		if (!TextureData)
+		{
+			return nullptr;
+		}
 
-	FTexture2DMipMap& Mip0 = InTexture->GetPlatformData()->Mips[0];
-	void* TextureData = Mip0.BulkData.Lock(LOCK_READ_WRITE);
-
-	const int32 PixelStride = Mat.channels();
-	FMemory::Memcpy(TextureData, Mat.data, Mat.cols * Mat.rows * SIZE_T(PixelStride));
-
-	Mip0.BulkData.Unlock();
+		const SIZE_T BufferSize = Mip0.BulkData.GetBulkDataSize();
+		if (!SafeCopyMatToBuffer(Mat, TextureData, BufferSize))
+		{
+			return nullptr;
+		}
+	}
 
 	InTexture->UpdateResource();
 
@@ -363,6 +453,15 @@ void FOpenCVHelper::MakeObjectVectorsFromCameraPose(const FTransform& InTransfor
 bool FOpenCVHelper::IdentifyArucoMarkers(TArray<FColor>& Image, FIntPoint ImageSize, EArucoDictionary DictionaryName, TArray<FArucoMarker>& OutMarkers)
 {
 #if WITH_OPENCV
+	// Validate buffer size matches dimensions
+	const int32 RequiredPixels = ImageSize.X * ImageSize.Y;
+	if (Image.Num() < RequiredPixels)
+	{
+		UE_LOGF(LogOpenCVHelper, Error, "IdentifyArucoMarkers: Image buffer too small. Expected %d pixels, got %d", 
+			RequiredPixels, Image.Num());
+		return false;
+	}
+
 	// Initialize an OpenCV matrix header to point at the input image data. 
 	// The format for FColor is B8G8R8A8, so the corresponding OpenCV format is CV_8UC4 (8-bit per channel, 4 channels)
 	cv::Mat ImageMat = cv::Mat(ImageSize.Y, ImageSize.X, CV_8UC4, Image.GetData());
@@ -454,24 +553,37 @@ bool FOpenCVHelper::DrawArucoMarkers(const TArray<FArucoMarker>& Markers, UTextu
 		Corners.push_back(MarkerCorners);
 	}
 
-	FTexture2DMipMap& Mip0 = DebugTexture->GetPlatformData()->Mips[0];
-	void* TextureData = Mip0.BulkData.Lock(LOCK_READ_WRITE);
+	{
+		FTexture2DMipMap& Mip0 = DebugTexture->GetPlatformData()->Mips[0];
+		void* TextureData = Mip0.BulkData.Lock(LOCK_READ_WRITE);
+		
+		ON_SCOPE_EXIT
+		{
+			if (Mip0.BulkData.IsLocked())
+			{
+				Mip0.BulkData.Unlock();
+			}
+		};
+		
+		if (!TextureData)
+		{
+			return false;
+		}
 
-	// Create a matrix header pointing to the raw texture data, copy the debug marker outlines into it, and update the texture resource
-	cv::Mat TextureMat = cv::Mat(DebugTexture->GetSizeY(), DebugTexture->GetSizeX(), CV_8UC4, TextureData);
+		// Create a matrix header pointing to the raw texture data, copy the debug marker outlines into it, and update the texture resource
+		cv::Mat TextureMat = cv::Mat(DebugTexture->GetSizeY(), DebugTexture->GetSizeX(), CV_8UC4, TextureData);
 
-	// We need to convert from RGBA to RGB temporarily because cv::aruco::drawDetectedMarkers only supports images with 1 or 3 color channels (not 4)
-	// We use a second matrix header because cvtColor will make a copy of the original data each time it changes the color format and we do not want to lose the reference to the original TextureData pointer.
-	cv::Mat DebugMat;
-	TextureMat.copyTo(DebugMat);
+		// We need to convert from RGBA to RGB temporarily because cv::aruco::drawDetectedMarkers only supports images with 1 or 3 color channels (not 4)
+		// We use a second matrix header because cvtColor will make a copy of the original data each time it changes the color format and we do not want to lose the reference to the original TextureData pointer.
+		cv::Mat DebugMat;
+		TextureMat.copyTo(DebugMat);
 
-	cv::cvtColor(DebugMat, DebugMat, cv::COLOR_RGBA2RGB);
-	cv::aruco::drawDetectedMarkers(DebugMat, Corners, MarkerIds);
-	cv::cvtColor(DebugMat, DebugMat, cv::COLOR_RGB2RGBA);
+		cv::cvtColor(DebugMat, DebugMat, cv::COLOR_RGBA2RGB);
+		cv::aruco::drawDetectedMarkers(DebugMat, Corners, MarkerIds);
+		cv::cvtColor(DebugMat, DebugMat, cv::COLOR_RGB2RGBA);
 
-	DebugMat.copyTo(TextureMat);
-
-	Mip0.BulkData.Unlock();
+		DebugMat.copyTo(TextureMat);
+	}
 
 	DebugTexture->UpdateResource();
 
@@ -490,6 +602,15 @@ bool FOpenCVHelper::IdentifyCheckerboard(TArray<FColor>& Image, FIntPoint ImageS
 bool FOpenCVHelper::IdentifyCheckerboard(TArray<FColor>& Image, FIntPoint ImageSize, FIntRect RegionOfInterest, FIntPoint CheckerboardDimensions, TArray<FVector2f>& OutCorners)
 {
 #if WITH_OPENCV
+	// Validate buffer size matches dimensions
+	const int32 RequiredPixels = ImageSize.X * ImageSize.Y;
+	if (Image.Num() < RequiredPixels)
+	{
+		UE_LOGF(LogOpenCVHelper, Error, "IdentifyCheckerboard: Image buffer too small. Expected %d pixels, got %d", 
+			RequiredPixels, Image.Num());
+		return false;
+	}
+
 	// Initialize an OpenCV matrix header to point at the input image data. 
 	// The format for FColor is B8G8R8A8, so the corresponding OpenCV format is CV_8UC4 (8-bit per channel, 4 channels)
 	const cv::Mat WholeImageMat = cv::Mat(ImageSize.Y, ImageSize.X, CV_8UC4, Image.GetData());
@@ -497,8 +618,8 @@ bool FOpenCVHelper::IdentifyCheckerboard(TArray<FColor>& Image, FIntPoint ImageS
 	// Sanitize the ROI to ensure that it lies completely within the bounds of the full size image
 	RegionOfInterest.Min.X = FMath::Clamp(RegionOfInterest.Min.X, 0, ImageSize.X);
 	RegionOfInterest.Min.Y = FMath::Clamp(RegionOfInterest.Min.Y, 0, ImageSize.Y);
-	RegionOfInterest.Max.X = FMath::Clamp(RegionOfInterest.Max.X, 0, ImageSize.X);
-	RegionOfInterest.Max.Y = FMath::Clamp(RegionOfInterest.Max.Y, 0, ImageSize.Y);
+	RegionOfInterest.Max.X = FMath::Clamp(RegionOfInterest.Max.X, RegionOfInterest.Min.X + 1, ImageSize.X);
+	RegionOfInterest.Max.Y = FMath::Clamp(RegionOfInterest.Max.Y, RegionOfInterest.Min.Y + 1, ImageSize.Y);
 
 	if ((RegionOfInterest.Width() <= 0) || (RegionOfInterest.Height() <= 0))
 	{
@@ -567,17 +688,30 @@ bool FOpenCVHelper::DrawCheckerboardCorners(const TArray<FVector2f>& Corners, FI
 
 	cv::Mat CornerMat(Corners.Num(), 1, CV_32FC2, (void*)Corners.GetData());
 
-	FTexture2DMipMap& Mip0 = DebugTexture->GetPlatformData()->Mips[0];
-	void* TextureData = Mip0.BulkData.Lock(LOCK_READ_WRITE);
+	{
+		FTexture2DMipMap& Mip0 = DebugTexture->GetPlatformData()->Mips[0];
+		void* TextureData = Mip0.BulkData.Lock(LOCK_READ_WRITE);
+		
+		ON_SCOPE_EXIT
+		{
+			if (Mip0.BulkData.IsLocked())
+			{
+				Mip0.BulkData.Unlock();
+			}
+		};
+		
+		if (!TextureData)
+		{
+			return false;
+		}
 
-	// Create a matrix header pointing to the raw texture data, draw the debug pattern, and update the texture resource
-	const FIntPoint TextureSize = FIntPoint(DebugTexture->GetSizeX(), DebugTexture->GetSizeY());
-	cv::Mat TextureMat = cv::Mat(TextureSize.Y, TextureSize.X, CV_8UC4, TextureData);
+		// Create a matrix header pointing to the raw texture data, draw the debug pattern, and update the texture resource
+		const FIntPoint TextureSize = FIntPoint(DebugTexture->GetSizeX(), DebugTexture->GetSizeY());
+		cv::Mat TextureMat = cv::Mat(TextureSize.Y, TextureSize.X, CV_8UC4, TextureData);
 
-	constexpr bool bFoundPattern = true;
-	cv::drawChessboardCorners(TextureMat, cv::Size(CheckerboardDimensions.X, CheckerboardDimensions.Y), CornerMat, bFoundPattern);
-
-	Mip0.BulkData.Unlock();
+		constexpr bool bFoundPattern = true;
+		cv::drawChessboardCorners(TextureMat, cv::Size(CheckerboardDimensions.X, CheckerboardDimensions.Y), CornerMat, bFoundPattern);
+	}
 
 	DebugTexture->UpdateResource();
 
@@ -612,7 +746,7 @@ bool FOpenCVHelper::SolvePnP(const TArray<FVector>& ObjectPoints, const TArray<F
 	constexpr int32 MinimumPoints = 6;
 	if (NumPoints < MinimumPoints)
 	{
-		UE_LOG(LogOpenCVHelper, Error, TEXT("SolvePnP requires a minimum of 6 3D/2D point correspondences, but only %d were provided"), NumPoints);
+		UE_LOGF(LogOpenCVHelper, Error, "SolvePnP requires a minimum of 6 3D/2D point correspondences, but only %d were provided", NumPoints);
 		return false;
 	}
 
@@ -904,3 +1038,467 @@ cv::Mat FOpenCVLensDistortionParametersBase::CreateOpenCVCameraMatrix(const FVec
 	return CameraMatrix;
 }
 #endif // WITH_OPENCV
+
+
+bool FOpenCVHelper::IdentifyCharucoCorners(TArray<FColor>& Image, FIntPoint ImageSize, const FCharucoBoardConfig& BoardConfig, FCharucoCorners& OutCorners, const FIntRect& ROI)
+{
+#if WITH_OPENCV
+	if (Image.IsEmpty())
+	{
+		UE_LOGF(LogOpenCVHelper, Error, "IdentifyCharucoCorners: Image is empty");
+		return false;
+	}
+
+	// Validate buffer size matches dimensions
+	const int32 RequiredPixels = ImageSize.X * ImageSize.Y;
+	if (Image.Num() < RequiredPixels)
+	{
+		UE_LOGF(LogOpenCVHelper, Error, "IdentifyCharucoCorners: Image buffer too small. Expected %d pixels, got %d", 
+			RequiredPixels, Image.Num());
+		return false;
+	}
+
+	// Validate board configuration parameters
+	if (BoardConfig.SquaresX <= 0 || BoardConfig.SquaresY <= 0)
+	{
+		UE_LOGF(LogOpenCVHelper, Error, "IdentifyCharucoCorners: Invalid board dimensions (%d x %d squares). Must be positive.", 
+			BoardConfig.SquaresX, BoardConfig.SquaresY);
+		return false;
+	}
+
+	if (BoardConfig.SquareSize <= 0.0f || BoardConfig.MarkerSize <= 0.0f)
+	{
+		UE_LOGF(LogOpenCVHelper, Error, "IdentifyCharucoCorners: Invalid sizes (SquareSize: %f, MarkerSize: %f). Must be positive.", 
+			BoardConfig.SquareSize, BoardConfig.MarkerSize);
+		return false;
+	}
+
+	if (BoardConfig.MarkerSize >= BoardConfig.SquareSize)
+	{
+		UE_LOGF(LogOpenCVHelper, Error, "IdentifyCharucoCorners: MarkerSize (%f) must be smaller than SquareSize (%f).", 
+			BoardConfig.MarkerSize, BoardConfig.SquareSize);
+		return false;
+	}
+
+	// Get ArUco dictionary
+
+	cv::Ptr<cv::aruco::Dictionary> Dictionary = UE::Aruco::Private::GetArucoDictionary(BoardConfig.Dictionary);
+
+	if (Dictionary == nullptr)
+	{
+		UE_LOGF(LogOpenCVHelper, Error, "IdentifyCharucoCorners: Invalid ArUco dictionary");
+		return false;
+	}
+
+	// Create Charuco board
+
+	cv::Ptr<cv::aruco::CharucoBoard> CharucoBoard = cv::aruco::CharucoBoard::create(
+		BoardConfig.SquaresX, 
+		BoardConfig.SquaresY, 
+		BoardConfig.SquareSize, 
+		BoardConfig.MarkerSize, 
+		Dictionary
+	);
+
+	// Convert image to OpenCV format
+
+	cv::Mat CvImage(ImageSize.Y, ImageSize.X, CV_8UC4, Image.GetData());
+	cv::Mat GrayImage;
+	cv::cvtColor(CvImage, GrayImage, cv::COLOR_BGRA2GRAY);
+
+	// Apply ROI (if any)
+
+	bool bUsingROI = (ROI.Width() > 0 && ROI.Height() > 0);
+	cv::Mat ProcessingImage = GrayImage;
+	FIntPoint ROIOffset = FIntPoint::ZeroValue;
+	
+	if (bUsingROI)
+	{
+		// Clamp ROI to image bounds
+
+		int ROILeft = FMath::Clamp(ROI.Min.X, 0, ImageSize.X - 1);
+		int ROITop = FMath::Clamp(ROI.Min.Y, 0, ImageSize.Y - 1);
+		int ROIRight = FMath::Clamp(ROI.Max.X, ROILeft + 1, ImageSize.X);
+		int ROIBottom = FMath::Clamp(ROI.Max.Y, ROITop + 1, ImageSize.Y);
+		
+		ROIOffset = FIntPoint(ROILeft, ROITop);
+		cv::Rect ROIRect(ROILeft, ROITop, ROIRight - ROILeft, ROIBottom - ROITop);
+
+		ProcessingImage = GrayImage(ROIRect);
+		
+		UE_LOGF(LogOpenCVHelper, Verbose, "IdentifyCharucoCorners: Using ROI (%d,%d) to (%d,%d), size %dx%d", 
+			ROILeft, ROITop, ROIRight, ROIBottom, ProcessingImage.cols, ProcessingImage.rows);
+	}
+
+	// First detect ArUco markers
+
+	std::vector<int> MarkerIds;
+	std::vector<std::vector<cv::Point2f>> MarkerCorners;
+	cv::Ptr<cv::aruco::DetectorParameters> Parameters = cv::aruco::DetectorParameters::create();
+
+	cv::aruco::detectMarkers(ProcessingImage, Dictionary, MarkerCorners, MarkerIds, Parameters);
+
+	// If no markers found, return false
+
+	if (MarkerIds.empty())
+	{
+		UE_LOGF(LogOpenCVHelper, Warning, "IdentifyCharucoCorners: No ArUco markers detected");
+		return false;
+	}
+
+	// Store detected ArUco markers (transform coordinates back to full image space if using ROI)
+
+	OutCorners.Markers.Empty();
+
+	for (size_t MarkerIdx = 0; MarkerIdx < MarkerIds.size(); MarkerIdx++)
+	{
+		FArucoMarker Marker;
+		Marker.MarkerID = MarkerIds[MarkerIdx];
+
+		constexpr int32 CornersPerMarker = 4;
+
+		for (int32 CornerIdx = 0; CornerIdx < CornersPerMarker; CornerIdx++)
+		{
+			const float X = MarkerCorners[MarkerIdx][CornerIdx].x + (bUsingROI ? ROIOffset.X : 0);
+			const float Y = MarkerCorners[MarkerIdx][CornerIdx].y + (bUsingROI ? ROIOffset.Y : 0);
+
+			Marker.Corners[CornerIdx] = FVector2f(X, Y);
+		}
+
+		OutCorners.Markers.Add(Marker);
+	}
+
+	// Interpolate Charuco corners
+	std::vector<cv::Point2f> CharucoCorners;
+	std::vector<int> CharucoIds;
+	
+	if (MarkerIds.size() > 0)
+	{
+		cv::aruco::interpolateCornersCharuco(MarkerCorners, MarkerIds, ProcessingImage, CharucoBoard, CharucoCorners, CharucoIds);
+	}
+
+	// If no Charuco corners found, return false
+	if (CharucoIds.empty())
+	{
+		UE_LOGF(LogOpenCVHelper, Warning, "IdentifyCharucoCorners: No Charuco corners detected");
+		return false;
+	}
+
+	// Convert to output format (transform coordinates back to full image space if using ROI)
+	OutCorners.Corners.Empty();
+	OutCorners.CornerIds.Empty();
+	
+	for (size_t CornerIdx = 0; CornerIdx < CharucoCorners.size(); CornerIdx++)
+	{
+		const float X = CharucoCorners[CornerIdx].x + (bUsingROI ? ROIOffset.X : 0);
+		const float Y = CharucoCorners[CornerIdx].y + (bUsingROI ? ROIOffset.Y : 0);
+
+		OutCorners.Corners.Add(FVector2f(X, Y));
+		OutCorners.CornerIds.Add(CharucoIds[CornerIdx]);
+	}
+
+	UE_LOGF(LogOpenCVHelper, Verbose, "IdentifyCharucoCorners: Detected %d Charuco corners and %d ArUco markers", 
+		OutCorners.Corners.Num(), OutCorners.Markers.Num());
+
+	return true;
+#else
+	UE_LOGF(LogOpenCVHelper, Error, "IdentifyCharucoCorners: OpenCV not available");
+	return false;
+#endif
+}
+
+
+bool FOpenCVHelper::DrawCharucoCorners(const FCharucoCorners& Corners, UTexture2D* DebugTexture)
+{
+#if WITH_OPENCV
+
+	if (!DebugTexture)
+	{
+		UE_LOGF(LogOpenCVHelper, Error, "DrawCharucoCorners: Invalid texture (null)");
+		return false;
+	}
+
+	FTexturePlatformData* PlatData = DebugTexture->GetPlatformData();
+	if (!PlatData || PlatData->Mips.Num() == 0)
+	{
+		UE_LOGF(LogOpenCVHelper, Error, "DrawCharucoCorners: Missing platform data or mips");
+		return false;
+	}
+
+	if (PlatData->PixelFormat != PF_B8G8R8A8)
+	{
+		UE_LOGF(LogOpenCVHelper, Error, "DrawCharucoCorners: Unsupported PixelFormat. Expected PF_B8G8R8A8, got %d", (int32)PlatData->PixelFormat);
+		return false;
+	}
+
+	const int32 Width = DebugTexture->GetSizeX();
+	const int32 Height = DebugTexture->GetSizeY();
+
+	if (Width <= 0 || Height <= 0)
+	{
+		UE_LOGF(LogOpenCVHelper, Error, "DrawCharucoCorners: Invalid texture size %dx%d", Width, Height);
+		return false;
+	}
+
+	FTexture2DMipMap& Mip = PlatData->Mips[0];
+	uint8* TextureData = static_cast<uint8*>(Mip.BulkData.Lock(LOCK_READ_WRITE));
+
+	ON_SCOPE_EXIT
+	{
+		if (Mip.BulkData.IsLocked())
+		{
+			Mip.BulkData.Unlock();
+		}
+	};
+
+	if (!TextureData)
+	{
+		UE_LOGF(LogOpenCVHelper, Error, "DrawCharucoCorners: Failed to lock texture bulk data");
+		return false;
+	}
+
+	const int32 BytesPerPixel = 4;
+
+	const SIZE_T ExpectedSize = SIZE_T(Width) * SIZE_T(Height) * SIZE_T(BytesPerPixel);
+	const SIZE_T BulkSize = Mip.BulkData.GetBulkDataSize();
+
+	if (BulkSize < ExpectedSize)
+	{
+		UE_LOGF(LogOpenCVHelper, Error, "DrawCharucoCorners: BulkData too small. Expected >= %llu, got %llu",
+			(unsigned long long)ExpectedSize, (unsigned long long)BulkSize);
+
+		Mip.BulkData.Unlock();
+		return false;
+	}
+
+	const size_t Step = size_t(Width) * size_t(BytesPerPixel);
+	cv::Mat CvImageBGRA(Height, Width, CV_8UC4, TextureData, Step);
+
+	// Convert to 3-channel BGR for OpenCV drawing, because it expects 1 or 3 channels, not e.g. 4.
+
+	cv::Mat CvImageBGR;
+	cv::cvtColor(CvImageBGRA, CvImageBGR, cv::COLOR_BGRA2BGR);
+
+	const bool bHasCharuco = !Corners.Corners.IsEmpty() && !Corners.CornerIds.IsEmpty();
+	const bool bHasMarkers = !Corners.Markers.IsEmpty();
+
+	if (!bHasCharuco && !bHasMarkers)
+	{
+		Mip.BulkData.Unlock();
+		DebugTexture->UpdateResource();
+
+		return true;
+	}
+
+	if (bHasCharuco && (Corners.Corners.Num() != Corners.CornerIds.Num()))
+	{
+		UE_LOGF(LogOpenCVHelper, Error, "DrawCharucoCorners: corners/ids size mismatch (%d vs %d)",
+			Corners.Corners.Num(), Corners.CornerIds.Num());
+
+		Mip.BulkData.Unlock();
+		return false;
+	}
+
+	std::vector<cv::Point2f> CharucoCorners;
+	std::vector<int> CharucoIds;
+
+	if (bHasCharuco)
+	{
+		CharucoCorners.reserve(Corners.Corners.Num());
+		for (const FVector2f& Corner : Corners.Corners)
+		{
+			CharucoCorners.emplace_back(Corner.X, Corner.Y);
+		}
+
+		CharucoIds.reserve(Corners.CornerIds.Num());
+		for (int32 CornerId : Corners.CornerIds)
+		{
+			CharucoIds.push_back((int)CornerId);
+		}
+	}
+
+	std::vector<std::vector<cv::Point2f>> MarkerCornerQuads;
+	std::vector<int> MarkerIds;
+
+	if (bHasMarkers)
+	{
+		MarkerCornerQuads.reserve(Corners.Markers.Num());
+		MarkerIds.reserve(Corners.Markers.Num());
+
+		for (const FArucoMarker& ArucoMarker : Corners.Markers)
+		{
+			std::vector<cv::Point2f> CornerQuad;
+
+			CornerQuad.reserve(4);
+
+			constexpr int32 CornersPerAruco = 4;
+
+			for (int32 CornerIdx = 0; CornerIdx < CornersPerAruco; ++CornerIdx)
+			{
+				const FVector2f& Corner = ArucoMarker.Corners[CornerIdx];
+				CornerQuad.emplace_back(Corner.X, Corner.Y);
+			}
+
+			MarkerCornerQuads.push_back(std::move(CornerQuad));
+			MarkerIds.push_back((int)ArucoMarker.MarkerID);
+		}
+	}
+
+	if (bHasCharuco)
+	{
+		// Draw corners as simple circles without IDs
+		for (size_t CornerIdx = 0; CornerIdx < CharucoCorners.size(); ++CornerIdx)
+		{
+			cv::circle(CvImageBGR, CharucoCorners[CornerIdx], 5, cv::Scalar(0, 255, 0), -1);
+		}
+	}
+	if (bHasMarkers)
+	{
+		// Draw marker corners without IDs
+		for (const std::vector<cv::Point2f>& MarkerCornerQuad : MarkerCornerQuads)
+		{
+			for (size_t CornerQuadIdx = 0; CornerQuadIdx < MarkerCornerQuad.size(); ++CornerQuadIdx)
+			{
+				cv::line(CvImageBGR, MarkerCornerQuad[CornerQuadIdx], MarkerCornerQuad[(CornerQuadIdx + 1) % MarkerCornerQuad.size()], cv::Scalar(255, 0, 255), 2);
+			}
+		}
+	}
+
+	// Convert back to BGRA for Unreal texture (preserve alpha channel by expanding BGR)
+	cv::cvtColor(CvImageBGR, CvImageBGRA, cv::COLOR_BGR2BGRA);
+
+	Mip.BulkData.Unlock();
+	DebugTexture->UpdateResource();
+
+	return true;
+
+#else
+
+	UE_LOGF(LogOpenCVHelper, Error, "DrawCharucoCorners: OpenCV not available (WITH_OPENCV=0)");
+	return false;
+
+#endif
+}
+
+
+UTexture2D* FOpenCVHelper::GenerateCharucoBoard(const FCharucoBoardConfig& BoardConfig, FIntPoint ImageSize, int32 MarginSize)
+{
+#if WITH_OPENCV
+
+	// Validate input parameters
+	if (ImageSize.X <= 0 || ImageSize.Y <= 0)
+	{
+		UE_LOGF(LogOpenCVHelper, Error, "GenerateCharucoBoard: Invalid image dimensions (%d x %d). Must be positive.", 
+			ImageSize.X, ImageSize.Y);
+		return nullptr;
+	}
+
+	if (BoardConfig.SquaresX <= 0 || BoardConfig.SquaresY <= 0)
+	{
+		UE_LOGF(LogOpenCVHelper, Error, "GenerateCharucoBoard: Invalid board dimensions (%d x %d squares). Must be positive.", 
+			BoardConfig.SquaresX, BoardConfig.SquaresY);
+		return nullptr;
+	}
+
+	if (BoardConfig.SquareSize <= 0.0f || BoardConfig.MarkerSize <= 0.0f)
+	{
+		UE_LOGF(LogOpenCVHelper, Error, "GenerateCharucoBoard: Invalid sizes (SquareSize: %f, MarkerSize: %f). Must be positive.", 
+			BoardConfig.SquareSize, BoardConfig.MarkerSize);
+		return nullptr;
+	}
+
+	if (BoardConfig.MarkerSize >= BoardConfig.SquareSize)
+	{
+		UE_LOGF(LogOpenCVHelper, Error, "GenerateCharucoBoard: MarkerSize (%f) must be smaller than SquareSize (%f).", 
+			BoardConfig.MarkerSize, BoardConfig.SquareSize);
+		return nullptr;
+	}
+
+	if (MarginSize < 0)
+	{
+		UE_LOGF(LogOpenCVHelper, Error, "GenerateCharucoBoard: MarginSize (%d) cannot be negative.", MarginSize);
+		return nullptr;
+	}
+
+	// Get ArUco dictionary
+
+	cv::Ptr<cv::aruco::Dictionary> Dictionary = UE::Aruco::Private::GetArucoDictionary(BoardConfig.Dictionary);
+
+	if (Dictionary == nullptr)
+	{
+		UE_LOGF(LogOpenCVHelper, Error, "GenerateCharucoBoard: Invalid ArUco dictionary");
+		return nullptr;
+	}
+
+	// Create Charuco board
+
+	cv::Ptr<cv::aruco::CharucoBoard> CharucoBoard = cv::aruco::CharucoBoard::create(
+		BoardConfig.SquaresX, 
+		BoardConfig.SquaresY, 
+		BoardConfig.SquareSize, 
+		BoardConfig.MarkerSize, 
+		Dictionary
+	);
+
+	// Generate board image
+
+	cv::Mat BoardImage;
+	CharucoBoard->draw(cv::Size(ImageSize.X, ImageSize.Y), BoardImage, MarginSize, 1);
+
+	// Convert to BGRA
+
+	cv::Mat BoardImageBGRA;
+	cv::cvtColor(BoardImage, BoardImageBGRA, cv::COLOR_GRAY2BGRA);
+
+	// Create UE texture
+
+	UTexture2D* NewTexture = UTexture2D::CreateTransient(ImageSize.X, ImageSize.Y, PF_B8G8R8A8);
+
+	if (!NewTexture)
+	{
+		UE_LOGF(LogOpenCVHelper, Error, "GenerateCharucoBoard: Failed to create texture");
+		return nullptr;
+	}
+
+	// Copy data to texture
+
+	FTexture2DMipMap& Mip = NewTexture->GetPlatformData()->Mips[0];
+
+	uint8* TextureData = static_cast<uint8*>(Mip.BulkData.Lock(LOCK_READ_WRITE));
+
+	ON_SCOPE_EXIT
+	{
+		if (Mip.BulkData.IsLocked())
+		{
+			Mip.BulkData.Unlock();
+		}
+	};
+
+	if (!TextureData)
+	{
+		UE_LOGF(LogOpenCVHelper, Error, "GenerateCharucoBoard: Failed to lock texture bulk data");
+
+		NewTexture->MarkAsGarbage();
+		return nullptr;
+	}
+	
+	const SIZE_T BufferSize = Mip.BulkData.GetBulkDataSize();
+	if (!SafeCopyMatToBuffer(BoardImageBGRA, TextureData, BufferSize))
+	{
+		NewTexture->MarkAsGarbage();
+		return nullptr;
+	}
+
+	Mip.BulkData.Unlock();
+	
+	NewTexture->UpdateResource();
+
+	UE_LOGF(LogOpenCVHelper, Log, "GenerateCharucoBoard: Generated %dx%d Charuco board with %dx%d squares", 
+		ImageSize.X, ImageSize.Y, BoardConfig.SquaresX, BoardConfig.SquaresY);
+
+	return NewTexture;
+#else
+	UE_LOGF(LogOpenCVHelper, Error, "GenerateCharucoBoard: OpenCV not available");
+	return nullptr;
+#endif
+}

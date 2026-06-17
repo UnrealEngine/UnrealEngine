@@ -88,12 +88,21 @@ namespace InstallBundleUtil
 		if (EnumHasAnyFlags(Flags, EInstallBundlePauseFlags::OnCellularNetwork))
 			return TEXT("OnCellularNetwork");
 
+		if (EnumHasAnyFlags(Flags, EInstallBundlePauseFlags::OnLimitedDataNetwork))
+			return TEXT("OnLimitedDataNetwork");
+
 		return TEXT("");
 	}
 
 	const FString& GetInstallBundleSectionPrefix()
 	{
-		static FString Prefix(TEXT("InstallBundleDefinition ")); // trailing space intentional
+		static FString Prefix("InstallBundleDefinition "); // trailing space intentional
+		return Prefix;
+	}
+
+	const FString& GetInstallBundleSubsetSectionPrefix()
+	{
+		static FString Prefix("InstallBundleSubsetDefinition "); // trailing space intentional
 		return Prefix;
 	}
 
@@ -231,18 +240,47 @@ namespace InstallBundleUtil
 
 			if (!InstallBundleConfig.GetInt(*SectionA, TEXT("Order"), BundleAOrder))
 			{
-				UE_LOG(LogInstallBundleManager, Warning, TEXT("Bundle Section %s doesn't have an order"), *SectionA);
+				UE_LOGF(LogInstallBundleManager, Warning, "Bundle Section %ls doesn't have an order", *SectionA);
 			}
 
 			if (!InstallBundleConfig.GetInt(*SectionB, TEXT("Order"), BundleBOrder))
 			{
-				UE_LOG(LogInstallBundleManager, Warning, TEXT("Bundle Section %s doesn't have an order"), *SectionB);
+				UE_LOGF(LogInstallBundleManager, Warning, "Bundle Section %ls doesn't have an order", *SectionB);
 			}
 
 			return BundleAOrder < BundleBOrder;
 		});
 
 		return BundleRegexList;
+	}
+
+	TArray<TPair<FString, TArray<FRegexPattern>>> LoadBundleSubsetRegexFromConfig(const FConfigFile& InstallBundleConfig)
+	{
+		TArray<TPair<FString, TArray<FRegexPattern>>> BundleSubsetRegexList; // BundleSubsetName -> FileRegex
+
+		for (const TPair<FString, FConfigSection>& Pair : InstallBundleConfig)
+		{
+			const FString& Section = Pair.Key;
+			if (!Section.StartsWith(InstallBundleUtil::GetInstallBundleSubsetSectionPrefix()))
+			{
+				continue;
+			}
+
+			TArray<FString> StrSearchRegexPatterns;
+			InstallBundleConfig.GetArray(*Section, TEXT("FileRegex"), StrSearchRegexPatterns);
+
+			TArray<FRegexPattern> SearchRegexPatterns;
+			SearchRegexPatterns.Reserve(StrSearchRegexPatterns.Num());
+			for (const FString& Str : StrSearchRegexPatterns)
+			{
+				SearchRegexPatterns.Emplace(Str, ERegexPatternFlags::CaseInsensitive);
+			}
+
+			const FString BundleSubsetName = Section.RightChop(InstallBundleUtil::GetInstallBundleSubsetSectionPrefix().Len());
+			BundleSubsetRegexList.Emplace(TPair<FString, TArray<FRegexPattern>>(BundleSubsetName, MoveTemp(SearchRegexPatterns)));
+		}
+
+		return BundleSubsetRegexList;
 	}
 
 	bool MatchBundleRegex(
@@ -267,6 +305,29 @@ namespace InstallBundleUtil
 		}
 
 		return false;
+	}
+
+	bool MatchBundleSubsetRegex(
+		const FString& BundleSubset,
+		const TArray<TPair<FString, TArray<FRegexPattern>>>& BundleSubsetRegexList,
+		const FString& Path)
+	{
+		const TPair<FString, TArray<FRegexPattern>>* BundleRegexPair = Algo::FindByPredicate(BundleSubsetRegexList,
+			[&BundleSubset, &Path](const TPair<FString, TArray<FRegexPattern>>& Pair)
+			{
+				if (Pair.Key != BundleSubset)
+				{
+					return false;
+				}
+
+				const TArray<FRegexPattern>& SearchRegexPatterns = Pair.Value;
+				return Algo::AnyOf(SearchRegexPatterns, [&Path](const FRegexPattern& Pattern)
+				{
+					return FRegexMatcher(Pattern, Path).FindNext();
+				});
+			});
+
+		return !!BundleRegexPair;
 	}
 
 	FName FInstallBundleManagerKeepAwake::Tag(TEXT("InstallBundleManagerKeepAwake"));
@@ -471,20 +532,20 @@ namespace InstallBundleUtil
 	{
 		const FString& LexToString(ETimingStatNames InType)
 		{
-			static const FString TotalTime_Real(TEXT("TotalTime_Real"));
-			static const FString TotalTime_FG(TEXT("TotalTime_FG"));
-			static const FString TotalTime_BG(TEXT("TotalTime_BG"));
-			static const FString ChunkDBDownloadTime_Real(TEXT("ChunkDBDownloadTime_Real"));
-			static const FString ChunkDBDownloadTime_FG(TEXT("ChunkDBDownloadTime_FG"));
-			static const FString ChunkDBDownloadTime_BG(TEXT("ChunkDBDownloadTime_BG"));
-			static const FString InstallTime_Real(TEXT("InstallTime_Real"));
-			static const FString InstallTime_FG(TEXT("InstallTime_FG"));
-			static const FString InstallTime_BG(TEXT("InstallTime_BG"));
-			static const FString PSOTime_Real(TEXT("PSOTime_Real"));
-			static const FString PSOTime_FG(TEXT("PSOTime_FG"));
-			static const FString PSOTime_BG(TEXT("PSOTime_BG"));
+			static const FString TotalTime_Real("TotalTime_Real");
+			static const FString TotalTime_FG("TotalTime_FG");
+			static const FString TotalTime_BG("TotalTime_BG");
+			static const FString ChunkDBDownloadTime_Real("ChunkDBDownloadTime_Real");
+			static const FString ChunkDBDownloadTime_FG("ChunkDBDownloadTime_FG");
+			static const FString ChunkDBDownloadTime_BG("ChunkDBDownloadTime_BG");
+			static const FString InstallTime_Real("InstallTime_Real");
+			static const FString InstallTime_FG("InstallTime_FG");
+			static const FString InstallTime_BG("InstallTime_BG");
+			static const FString PSOTime_Real("PSOTime_Real");
+			static const FString PSOTime_FG("PSOTime_FG");
+			static const FString PSOTime_BG("PSOTime_BG");
 
-			static const FString Unknown(TEXT("<Unknown PersistentStats::ETimingStatNames Value>"));
+			static const FString Unknown("<Unknown PersistentStats::ETimingStatNames Value>");
 
 			switch (InType)
 			{
@@ -522,11 +583,11 @@ namespace InstallBundleUtil
 	
 		const FString& LexToString(ECountStatNames InType)
 		{
-			static const FString NumResumedFromBackground(TEXT("NumResumedFromBackground"));
-			static const FString NumResumedFromLaunch(TEXT("NumResumedFromLaunch"));
-			static const FString NumBackgrounded(TEXT("NumBackgrounded"));
+			static const FString NumResumedFromBackground("NumResumedFromBackground");
+			static const FString NumResumedFromLaunch("NumResumedFromLaunch");
+			static const FString NumBackgrounded("NumBackgrounded");
 
-			static const FString Unknown(TEXT("<Unknown PersistentStats::ETimingStatNames Value>"));
+			static const FString Unknown("<Unknown PersistentStats::ETimingStatNames Value>");
 
 			switch (InType)
 			{

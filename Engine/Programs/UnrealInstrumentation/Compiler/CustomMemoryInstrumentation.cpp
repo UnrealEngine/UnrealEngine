@@ -33,7 +33,14 @@
 #include "llvm/Support/ModRef.h"
 #include "llvm/Support/Regex.h"
 #include "llvm/Support/SourceMgr.h"
+#if LLVM_VERSION_MAJOR >= 20
+#include "llvm/Transforms/Utils/Instrumentation.h"
+#else
 #include "llvm/Transforms/Instrumentation.h"
+#endif
+#ifdef LLVM_HAS_AUTORTFM
+#include "AutoRTFM/Constants.h"
+#endif
 #include "llvm/Transforms/Utils/BasicBlockUtils.h"
 #include "llvm/Transforms/Utils/EscapeEnumerator.h"
 #include "llvm/Transforms/Utils/Local.h"
@@ -94,6 +101,51 @@ uint32_t GetRealNumCallOperands(CallInst *Call) {
   return Call->getNumOperands() - 1;
 }
 
+// std::atomic_ref<T> instantiates the same _Atomic_storage / _Atomic_integral /
+// _Atomic_pointer / _Atomic_floating templates that std::atomic<T> uses, but
+// with a reference type (T&) as the first template argument. The _Storage
+// member is then a reference field, which at the ABI level is a pointer, so
+// the `this` argument of the resulting load/store/etc. call points at a
+// pointer to T rather than at T itself. Detect this by walking the first
+// template argument of the matched `std::_Atomic_*<...>` and checking whether
+// it ends in `&` (after stripping trailing whitespace). The walk balances
+// nested angle brackets, so atomic_ref<MyTemplate<int>> is handled correctly
+// and atomic<MyTemplate<int>> is not misclassified.
+bool IsMSVCAtomicRefCallTarget(StringRef DemangledName) {
+  auto IsAsciiSpace = [](char C) {
+    return C == ' ' || C == '\t' || C == '\n' || C == '\r';
+  };
+  auto FirstArgEndsInRef = [&](size_t Start, size_t End) {
+    while (End > Start && IsAsciiSpace(DemangledName[End - 1])) {
+      --End;
+    }
+    return End > Start && DemangledName[End - 1] == '&';
+  };
+
+  size_t NamePos = DemangledName.find("std::_Atomic_");
+  if (NamePos == StringRef::npos) {
+    return false;
+  }
+  size_t OpenAngle = DemangledName.find('<', NamePos);
+  if (OpenAngle == StringRef::npos) {
+    return false;
+  }
+  int Depth = 1;
+  for (size_t i = OpenAngle + 1; i < DemangledName.size(); ++i) {
+    char C = DemangledName[i];
+    if (C == '<') {
+      ++Depth;
+    } else if (C == '>') {
+      if (--Depth == 0) {
+        return FirstArgEndsInRef(OpenAngle + 1, i);
+      }
+    } else if (C == ',' && Depth == 1) {
+      return FirstArgEndsInRef(OpenAngle + 1, i);
+    }
+  }
+  return false;
+}
+
 bool IsRMWOpHandled(RMWBinOp Op) {
   switch (Op) {
   case RMWBinOp::Add:
@@ -134,8 +186,8 @@ FAtomicMemoryOrder MemoryOrderFromLLVMOrdering(const AtomicOrdering &Ordering) {
   case AtomicOrdering::SequentiallyConsistent:
     return MEMORY_ORDER_SEQ_CST;
   case AtomicOrdering::NotAtomic:
-  default:
     assert(false);
+    break;
   }
   llvm_unreachable("Should have a memory order.");
 }
@@ -434,7 +486,11 @@ void CustomMemoryInstrumentationPass::cacheInstrumentationFunctions(Module &M) {
     AtomicStoreInstrumentFunctions[FunctionIndexFromSize(i)] =
         M.getOrInsertFunction(
             FuncName, Attrs, Builder.getVoidTy(),     // Return void.
-            Builder.getIntNTy(i * 8)->getPointerTo(), // Atomic pointer.
+#if LLVM_VERSION_MAJOR >= 20
+            Builder.getPtrTy(),
+#else
+            Builder.getIntNTy(i * 8)->getPointerTo(),
+#endif // Atomic pointer.
             Builder.getIntNTy(i * 8),                 // Value to store.
             Builder.getInt8Ty()                       // Memory order.
         );
@@ -445,7 +501,11 @@ void CustomMemoryInstrumentationPass::cacheInstrumentationFunctions(Module &M) {
     AtomicLoadInstrumentFunctions[FunctionIndexFromSize(i)] =
         M.getOrInsertFunction(
             FuncName, Attrs, Builder.getIntNTy(i * 8), // Return loaded value.
-            Builder.getIntNTy(i * 8)->getPointerTo(),  // Atomic pointer.
+#if LLVM_VERSION_MAJOR >= 20
+            Builder.getPtrTy(),
+#else
+            Builder.getIntNTy(i * 8)->getPointerTo(),
+#endif  // Atomic pointer.
             Builder.getInt8Ty()                        // Memory order.
         );
   }
@@ -454,7 +514,11 @@ void CustomMemoryInstrumentationPass::cacheInstrumentationFunctions(Module &M) {
     AtomicExchangeInstrumentFunctions[FunctionIndexFromSize(i)] =
         M.getOrInsertFunction(
             FuncName, Attrs, Builder.getIntNTy(i * 8), // Return previous value.
-            Builder.getIntNTy(i * 8)->getPointerTo(),  // Atomic pointer.
+#if LLVM_VERSION_MAJOR >= 20
+            Builder.getPtrTy(),
+#else
+            Builder.getIntNTy(i * 8)->getPointerTo(),
+#endif  // Atomic pointer.
             Builder.getIntNTy(i * 8),                  // Value to store.
             Builder.getInt8Ty()                        // Memory order.
         );
@@ -464,8 +528,16 @@ void CustomMemoryInstrumentationPass::cacheInstrumentationFunctions(Module &M) {
     AtomicCompareExchangeInstrumentFunctions[FunctionIndexFromSize(i)] =
         M.getOrInsertFunction(
             FuncName, Attrs, Builder.getIntNTy(i * 8), // Return previous value.
-            Builder.getIntNTy(i * 8)->getPointerTo(),  // Atomic pointer.
-            Builder.getIntNTy(i * 8)->getPointerTo(),  // Expected pointer.
+#if LLVM_VERSION_MAJOR >= 20
+            Builder.getPtrTy(),
+#else
+            Builder.getIntNTy(i * 8)->getPointerTo(),
+#endif  // Atomic pointer.
+#if LLVM_VERSION_MAJOR >= 20
+            Builder.getPtrTy(),
+#else
+            Builder.getIntNTy(i * 8)->getPointerTo(),
+#endif  // Expected pointer.
             Builder.getIntNTy(i * 8),                  // Value to store.
             Builder.getInt8Ty(),                       // Success memory order.
             Builder.getInt8Ty()                        // Failure memory order.
@@ -473,7 +545,7 @@ void CustomMemoryInstrumentationPass::cacheInstrumentationFunctions(Module &M) {
   }
 
   for (size_t i = 1; i <= MAX_ATOMIC_SIZE; i *= 2) {
-    for (int b = 0; b < RMWBinOp::LAST_BINOP; ++b) {
+    for (unsigned b = 0; b < RMWBinOp::LAST_BINOP; ++b) {
       if (!IsRMWOpHandled((RMWBinOp)b)) {
         continue;
       }
@@ -488,7 +560,11 @@ void CustomMemoryInstrumentationPass::cacheInstrumentationFunctions(Module &M) {
           M.getOrInsertFunction(
               FuncName, Attrs,
               Builder.getIntNTy(i * 8),                 // Return previous value.
-              Builder.getIntNTy(i * 8)->getPointerTo(), // Atomic pointer.
+  #if LLVM_VERSION_MAJOR >= 20
+            Builder.getPtrTy(),
+#else
+            Builder.getIntNTy(i * 8)->getPointerTo(),
+#endif // Atomic pointer.
               Builder.getIntNTy(i * 8),                 // Value to add.
               Builder.getInt8Ty()                       // Memory order.
           );
@@ -509,6 +585,19 @@ void CustomMemoryInstrumentationPass::cacheInstrumentationFunctions(Module &M) {
       }
     }
   }
+
+#ifdef LLVM_HAS_AUTORTFM
+  // Mark all __Instrument_* functions as autortfm_mode_internal so that
+  // AutoRTFM does not generate or execute closed variants of these
+  // instrumentation functions.
+  for (auto &F : M) {
+    if (F.getName().starts_with("__Instrument_")) {
+      F.addFnAttr(Attribute::get(
+          M.getContext(), Attribute::AutoRTFM,
+          static_cast<uint64_t>(autortfm_mode_internal)));
+    }
+  }
+#endif
 }
 
 bool CustomMemoryInstrumentationPass::instrumentMSVCStandardLib(Module &M) {
@@ -641,9 +730,15 @@ bool CustomMemoryInstrumentationPass::instrumentModule(Module &M) {
 }
 
 bool CustomMemoryInstrumentationPass::instrumentFunctionEntry(Function &F) {
+#if LLVM_VERSION_MAJOR >= 20
+  InstrumentationIRBuilder Builder(&*F.getEntryBlock().getFirstNonPHIIt());
+  Value *ReturnAddress = Builder.CreateCall(
+      Intrinsic::getOrInsertDeclaration(F.getParent(), Intrinsic::returnaddress),
+#else
   InstrumentationIRBuilder Builder(F.getEntryBlock().getFirstNonPHI());
   Value *ReturnAddress = Builder.CreateCall(
       Intrinsic::getDeclaration(F.getParent(), Intrinsic::returnaddress),
+#endif
       Builder.getInt32(0));
   Builder.CreateCall(FuncEntryInstrumentFunction, ReturnAddress);
   return true;
@@ -675,9 +770,8 @@ CustomMemoryInstrumentationPass::getInstrumentFunctionForMSVCAtomicCallSite(
   case CALL_SITE_RMW:
     return AtomicRMWInstrumentFunctions[CallSite.RMWOp]
                                        [FunctionIndexFromSize(Size)];
-  default:
-    llvm_unreachable("Should be handled");
   }
+  llvm_unreachable("Should be handled");
 }
 
 bool CustomMemoryInstrumentationPass::instrumentMSVCAtomicCallSite(
@@ -704,9 +798,27 @@ bool CustomMemoryInstrumentationPass::instrumentMSVCAtomicCallSite(
     return false;
   }
 
+  Value *RawPtr = Inst->getArgOperand(CallSite.PtrOperand);
+
+  // For std::atomic_ref<T> (i.e. _Atomic_*<T &, ...>), the `this` pointer
+  // points at a reference field rather than at T. The reference is stored as
+  // a pointer at the ABI level, so load it once to recover the address that
+  // the atomic operation actually targets — otherwise the runtime would record
+  // accesses at the atomic_ref object's stack slot instead of at &T.
+  if (IsMSVCAtomicRefCallTarget(
+          demangle(Inst->getCalledFunction()->getName().str()))) {
+    RawPtr = Builder.CreateAlignedLoad(
+        Builder.getPtrTy(), RawPtr,
+        Align(CurrentModule->getDataLayout().getPointerSize()));
+  }
+
   Value *Ptr =
-      Builder.CreatePointerCast(Inst->getArgOperand(CallSite.PtrOperand),
+#if LLVM_VERSION_MAJOR >= 20
+      Builder.CreatePointerCast(RawPtr, Builder.getPtrTy());
+#else
+      Builder.CreatePointerCast(RawPtr,
                                 Builder.getIntNTy(Size * 8)->getPointerTo());
+#endif
 
   Value *Val = nullptr;
   if (CallSite.StoreValueOperand) {
@@ -731,9 +843,15 @@ bool CustomMemoryInstrumentationPass::instrumentMSVCAtomicCallSite(
 
   Value *Expected = nullptr;
   if (CallSite.ExpectedOperand) {
+#if LLVM_VERSION_MAJOR >= 20
+    Expected = Builder.CreatePointerCast(
+        Inst->getArgOperand(*CallSite.ExpectedOperand),
+        Builder.getPtrTy());
+#else
     Expected = Builder.CreatePointerCast(
         Inst->getArgOperand(*CallSite.ExpectedOperand),
         Builder.getIntNTy(Size * 8)->getPointerTo());
+#endif
   }
 
   Value *MemoryOrder = nullptr;

@@ -18,6 +18,8 @@
 #include "ConversionUtils/SceneComponentToDynamicMesh.h"
 #include "Data/PCGDynamicMeshData.h"
 #include "Engine/AssetManager.h"
+#include "Engine/Blueprint.h"
+#include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
 #include "GameFramework/Actor.h"
 #include "GeometryScript/MeshAssetFunctions.h"
@@ -157,7 +159,7 @@ namespace PCGMeshSampler
 				bool bIsValid = false;
 				UGeometryScriptLibrary_MeshQueryFunctions::ComputeTriangleBarycentricCoords(Context->DynamicMeshes[DataIndex], TriangleId, bIsValid, Position, Dummy1, Dummy2, Dummy3, BarycentricCoord);
 
-				Context->SetPointColorAndDensity(SetPointDensityPtr, TriangleId, BarycentricCoord, OutPoint, DataIndex);
+				Context->SetPointColorAndDensity(SetPointDensityPtr, TriangleId, BarycentricCoord, OutPoint, DataIndex, Settings->bHasDefaultColorOverride ? Settings->DefaultColorOverride : TOptional<FLinearColor>{});
 				Context->SetAttributeValues(Settings->UVChannel, TriangleId, BarycentricCoord, OutPoint.MetadataEntry, DataIndex);
 
 				OutPoint.Seed = PCGHelpers::ComputeSeedFromPosition(OutPoint.Transform.GetLocation());
@@ -210,6 +212,7 @@ namespace PCGMeshSampler
 					PointSampling.MaxSamples = Settings->SamplingOptions.MaxNumSamples;
 					PointSampling.RandomSeed = PCGHelpers::ComputeSeed(Seed, Settings->SamplingOptions.RandomSeed);
 					PointSampling.SubSampleDensity = Settings->SamplingOptions.SubSampleDensity;
+					PointSampling.SamplingMethodVersion = Settings->SamplingOptions.SamplingMethodVersion;
 
 					if (Settings->NonUniformSamplingOptions.MaxSamplingRadius > PointSampling.SampleRadius)
 					{
@@ -252,7 +255,7 @@ namespace PCGMeshSampler
 						OutPoint.Transform = Sample.ToTransform();
 						OutPoint.Steepness = Settings->PointSteepness;
 
-						Context->SetPointColorAndDensity(SetPointDensityPtr, TriangleId, BarycentricCoords, OutPoint, DataIndex);
+						Context->SetPointColorAndDensity(SetPointDensityPtr, TriangleId, BarycentricCoords, OutPoint, DataIndex, Settings->bHasDefaultColorOverride ? Settings->DefaultColorOverride : TOptional<FLinearColor>{});
 						Context->SetAttributeValues(Settings->UVChannel, TriangleId, BarycentricCoords, OutPoint.MetadataEntry, DataIndex);
 
 						OutPoint.Seed = PCGHelpers::ComputeSeedFromPosition(OutPoint.Transform.GetLocation());
@@ -330,20 +333,13 @@ void FPCGMeshSamplerContext::SetAttributeValues(int32 UVChannel, int32 TriangleI
 	}
 }
 
-void FPCGMeshSamplerContext::SetPointColorAndDensity(SetPointDensityFunc SetPointDensityFuncPtr, int32 TriangleId, const FVector& BarycentricCoord, FPCGPoint& OutPoint, int32 DataIndex)
+void FPCGMeshSamplerContext::SetPointColorAndDensity(SetPointDensityFunc SetPointDensityFuncPtr, int32 TriangleId, const FVector& BarycentricCoord, FPCGPoint& OutPoint, int32 DataIndex, TOptional<FLinearColor> DefaultColor)
 {
 	FLinearColor Color;
 	bool bValidVertexColor = false;
-	UGeometryScriptLibrary_MeshQueryFunctions::GetInterpolatedTriangleVertexColor(DynamicMeshes[DataIndex], TriangleId, BarycentricCoord, FLinearColor::White, bValidVertexColor, Color);
-	if (bValidVertexColor)
-	{
-		OutPoint.Color = Color;
-		SetPointDensityFuncPtr(Color, OutPoint);
-	}
-	else
-	{
-		OutPoint.Density = 1.0f;
-	}
+	UGeometryScriptLibrary_MeshQueryFunctions::GetInterpolatedTriangleVertexColor(DynamicMeshes[DataIndex], TriangleId, BarycentricCoord, DefaultColor ? DefaultColor.GetValue() : FLinearColor::White, bValidVertexColor, Color);
+	OutPoint.Color = Color;
+	SetPointDensityFuncPtr(Color, OutPoint);
 }
 
 UPCGMeshSamplerSettings::UPCGMeshSamplerSettings()
@@ -357,22 +353,14 @@ UPCGMeshSamplerSettings::UPCGMeshSamplerSettings()
 void UPCGMeshSamplerSettings::PostLoad()
 {
 	Super::PostLoad();
-
+	
 #if WITH_EDITOR
-	if (!StaticMeshPath_DEPRECATED.IsNull())
+	if (GetLinkerCustomVersion(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::PCGMeshSamplerDefaultColorPCGSubdivideSplineBoundsFixes)
 	{
-		StaticMesh = StaticMeshPath_DEPRECATED;
-		StaticMeshPath_DEPRECATED.Reset();
+		// For all previous nodes, we'll force this option to false. for retro-compatibility
+		bHasDefaultColorOverride = false;
 	}
-
-	if (bUseRedAsDensity_DEPRECATED)
-	{
-		// It was only available for one point per vertex before. Keep that.
-		bUseColorChannelAsDensity = (SamplingMethod == EPCGMeshSamplingMethod::OnePointPerVertex);
-		ColorChannelAsDensity = EPCGColorChannel::Red;
-		bUseRedAsDensity_DEPRECATED = false;
-	}
-#endif
+#endif // WITH_EDITOR
 }
 
 TArray<FPCGPinProperties> UPCGMeshSamplerSettings::InputPinProperties() const
@@ -406,12 +394,12 @@ FText UPCGMeshSamplerSettings::GetNodeTooltipText() const
 
 void UPCGMeshSamplerSettings::GetStaticTrackedKeys(FPCGSelectionKeyToSettingsMap& OutKeysToSettings, TArray<TObjectPtr<const UPCGGraph>>& OutVisitedGraphs) const
 {
-	if (StaticMesh.IsNull() || IsPropertyOverriddenByPin(GET_MEMBER_NAME_CHECKED(UPCGMeshSamplerSettings, StaticMesh)))
+	if (Mesh.IsNull() || IsPropertyOverriddenByPin(GET_MEMBER_NAME_CHECKED(UPCGMeshSamplerSettings, Mesh)))
 	{
 		return;
 	}
 
-	FPCGSelectionKey Key = FPCGSelectionKey::CreateFromPath(StaticMesh.ToSoftObjectPath());
+	FPCGSelectionKey Key = FPCGSelectionKey::CreateFromPath(Mesh.ToSoftObjectPath());
 
 	OutKeysToSettings.FindOrAdd(Key).Emplace(this, /*bCulling=*/false);
 }
@@ -466,12 +454,10 @@ bool FPCGMeshSamplerElement::PrepareDataInternal(FPCGContext* InContext) const
 	const UPCGMeshSamplerSettings* Settings = Context->GetInputSettings<UPCGMeshSamplerSettings>();
 	check(Settings);
 
-	const TSoftObjectPtr<UStaticMesh> StaticMeshPtr = Settings->StaticMesh;
-
 	// 1. Request load for meshes/inputs. Return false if we need to wait, otherwise continue.
 	if (!Context->WasLoadRequested())
 	{
-		const bool bNeedToWait = !Context->InitializeAndRequestLoad(PCGPinConstants::DefaultInputLabel, Settings->InputSource, { StaticMeshPtr.ToSoftObjectPath() }, /*bPersistAllData=*/false, /*bSilenceErrorOnEmptyObjectPath=*/true, Settings->bSynchronousLoad);
+		const bool bNeedToWait = !Context->InitializeAndRequestLoad(PCGPinConstants::DefaultInputLabel, Settings->InputSource, { Settings->Mesh.ToSoftObjectPath() }, /*bPersistAllData=*/false, /*bSilenceErrorOnEmptyObjectPath=*/true, Settings->bSynchronousLoad);
 
 		if (bNeedToWait)
 		{
@@ -495,80 +481,142 @@ bool FPCGMeshSamplerElement::PrepareDataInternal(FPCGContext* InContext) const
 			return true;
 		}
 
-		EGeometryScriptOutcomePins Outcome = EGeometryScriptOutcomePins::Success;
+		// For tracking purposes, keep the original object
+		const UObject* OriginalObject = Object;
+
+		// Check if the object is a Blueprint of type Actor, if so, extract the class to be read just after
+		if (const UBlueprint* Blueprint = Cast<const UBlueprint>(Object))
+		{
+			if (UClass* BlueprintClass = Blueprint->GeneratedClass.Get(); BlueprintClass && BlueprintClass->IsChildOf<AActor>())
+			{
+				Object = BlueprintClass;
+			}
+		}
+
+		TArray<UObject*> Candidates;
+
+		EGeometryScriptOutcomePins Outcome = EGeometryScriptOutcomePins::Failure;
 		Debug->Messages.Reset();
-		USceneComponent* SceneComponent = Cast<USceneComponent>(Object);
 
-		// @todo_pcg: Better support of multiple scene component on a given actor.
-		if (AActor* Actor = Cast<AActor>(Object))
+		// Check if the UObject is a class of an actor. If so, find the all scene components
+		if (UClass* Class = Cast<UClass>(Object); Class && Class->IsChildOf<AActor>())
 		{
-			SceneComponent = Actor->GetRootComponent();
+			AActor::ForEachComponentOfActorClassDefault<USceneComponent>(Class, [&Candidates](const USceneComponent* Component)
+				{ 
+					Candidates.Add(const_cast<USceneComponent*>(Component));
+					return true; // Continue until we find them all
+				});
 		}
-
-		if (SceneComponent)
+		else if (AActor* Actor = Cast<AActor>(Object))
 		{
-#if WITH_EDITOR
-			DynamicTracking.AddToTracking(FPCGSelectionKey::CreateFromPath(FSoftObjectPath(SceneComponent)), /*bIsCulled=*/false);
-#endif // WITH_EDITOR
-
-			// Adaptation of UGeometryScriptLibrary_SceneUtilityFunctions::CopyMeshFromComponent, since we don't have access to the Material list with this one.
-			Context->DynamicMeshes.Add(FPCGContext::NewObject_AnyThread<UDynamicMesh>(Context));
-			FTransform Transform;
-			FText ErrorMessage;
-			UE::Conversion::FToMeshOptions Options{};
-			Options.bWantInstanceColors = true;
-			Options.LODType = PCGGeometryHelpers::SafeConversionLODType(Settings->RequestedLODType);
-			Options.LODIndex = Settings->RequestedLODIndex;
-
-			UE::Geometry::FDynamicMesh3 TempDynMesh{};
-
-			TArray<UMaterialInterface*>* ComponentMaterialListPtr = Settings->bOutputMaterialInfo ? &Context->ComponentMaterialList.Emplace_GetRef() : nullptr;
-			TArray<UMaterialInterface*>* AssetMaterialListPtr = Settings->bOutputMaterialInfo ? &Context->AssetMaterialList.Emplace_GetRef() : nullptr;
-
-			const bool bSuccess = UE::Conversion::SceneComponentToDynamicMesh(SceneComponent, Options, /*bTransformToWorld=*/false, TempDynMesh, Transform, ErrorMessage, ComponentMaterialListPtr, AssetMaterialListPtr);
-			if (!bSuccess)
-			{
-				Outcome = EGeometryScriptOutcomePins::Failure;
-				FGeometryScriptDebugMessage DebugMessage;
-				DebugMessage.Message = std::move(ErrorMessage);
-				Debug->Messages.Emplace(std::move(DebugMessage));
-			}
-			else
-			{
-				Context->DynamicMeshes.Last()->SetMesh(std::move(TempDynMesh));
-			}
-		}
-		else if (UStaticMesh* StaticMesh = Cast<UStaticMesh>(Object))
-		{
-
-#if WITH_EDITOR
-			DynamicTracking.AddToTracking(FPCGSelectionKey::CreateFromPath(FSoftObjectPath(StaticMesh)), /*bIsCulled=*/false);
-#endif // WITH_EDITOR
-
-			const FGeometryScriptMeshReadLOD MeshReadLOD{ Settings->RequestedLODType, Settings->RequestedLODIndex };
-
-			Context->DynamicMeshes.Add(FPCGContext::NewObject_AnyThread<UDynamicMesh>(Context));
-			FGeometryScriptCopyMeshFromAssetOptions Options{};
-
-			UGeometryScriptLibrary_StaticMeshFunctions::CopyMeshFromStaticMeshV2(StaticMesh, Context->DynamicMeshes.Last(), Options, MeshReadLOD, Outcome, false, Debug);
-			if (Outcome == EGeometryScriptOutcomePins::Success && Settings->bOutputMaterialInfo)
-			{
-				TArray<FName> MaterialSlotNames;
-				UGeometryScriptLibrary_StaticMeshFunctions::GetMaterialListFromStaticMesh(StaticMesh, Context->AssetMaterialList.Emplace_GetRef(), MaterialSlotNames);
-			}
+			Actor->ForEachComponent<USceneComponent>(/*bIncludeFromChildActor=*/ false, [&Candidates](const USceneComponent* Component)
+				{
+					Candidates.Add(const_cast<USceneComponent*>(Component));
+				});
 		}
 		else
 		{
-			PCGE_LOG(Error, GraphAndLog, FText::Format(LOCTEXT("ObjectNotRightType", "Provided object '{0}' is not a supported type. Only supports StaticMesh/Actor/SceneComponent."), FText::FromString(Path.ToString())));
-			continue;
+			Candidates.Add(Object);
+		}
+
+		bool bDynMeshAdded = false;
+
+		// @todo_pcg: Better support of multiple candidates. For now, take the first valid one.
+		for (UObject* Candidate : Candidates)
+		{
+			if (USceneComponent* SceneComponent = Cast<USceneComponent>(Candidate))
+			{
+				// Adaptation of UGeometryScriptLibrary_SceneUtilityFunctions::CopyMeshFromComponent, since we don't have access to the Material list with this one.
+				Context->DynamicMeshes.Add(FPCGContext::NewObject_AnyThread<UDynamicMesh>(Context));
+				bDynMeshAdded = true;
+				FTransform Transform;
+				FText ErrorMessage;
+				UE::Conversion::FToMeshOptions Options{};
+				Options.bWantInstanceColors = true;
+				Options.LODType = PCGGeometryHelpers::SafeConversionLODType(Settings->RequestedLODType);
+				Options.LODIndex = Settings->RequestedLODIndex;
+
+				UE::Geometry::FDynamicMesh3 TempDynMesh{};
+
+				TArray<UMaterialInterface*>* ComponentMaterialListPtr = Settings->bOutputMaterialInfo ? &Context->ComponentMaterialList.Emplace_GetRef() : nullptr;
+				TArray<UMaterialInterface*>* AssetMaterialListPtr = Settings->bOutputMaterialInfo ? &Context->AssetMaterialList.Emplace_GetRef() : nullptr;
+
+				const bool bSuccess = UE::Conversion::SceneComponentToDynamicMesh(SceneComponent, Options, /*bTransformToWorld=*/false, TempDynMesh, Transform, ErrorMessage, ComponentMaterialListPtr, AssetMaterialListPtr);
+				if (!bSuccess)
+				{
+					Outcome = EGeometryScriptOutcomePins::Failure;
+					FGeometryScriptDebugMessage DebugMessage;
+					DebugMessage.Message = std::move(ErrorMessage);
+					Debug->Messages.Emplace(std::move(DebugMessage));
+				}
+				else
+				{
+					Outcome = EGeometryScriptOutcomePins::Success;
+					Context->DynamicMeshes.Last()->SetMesh(std::move(TempDynMesh));
+
+#if WITH_EDITOR
+					// Track the scene component if is it different from the original object. The original object is tracked outside of this loop.
+					if (OriginalObject != SceneComponent)
+					{
+						DynamicTracking.AddToTracking(FPCGSelectionKey::CreateFromPath(FSoftObjectPath(SceneComponent)), /*bIsCulled=*/false);
+					}
+#endif // WITH_EDITOR
+				}
+			}
+			else if (Object->IsA<UStaticMesh>() || Object->IsA<USkeletalMesh>())
+			{
+				const FGeometryScriptMeshReadLOD MeshReadLOD{ Settings->RequestedLODType, Settings->RequestedLODIndex };
+
+				Context->DynamicMeshes.Add(FPCGContext::NewObject_AnyThread<UDynamicMesh>(Context));
+				bDynMeshAdded = true;
+				FGeometryScriptCopyMeshFromAssetOptions Options{};
+
+				if (UStaticMesh* StaticMesh = Cast<UStaticMesh>(Object))
+				{
+					UGeometryScriptLibrary_StaticMeshFunctions::CopyMeshFromStaticMeshV2(StaticMesh, Context->DynamicMeshes.Last(), Options, MeshReadLOD, Outcome, /*bUseSectionMaterials=*/false, Debug);
+					
+					if (Outcome == EGeometryScriptOutcomePins::Success && Settings->bOutputMaterialInfo)
+					{
+						TArray<FName> MaterialSlotNames;
+						UGeometryScriptLibrary_StaticMeshFunctions::GetMaterialListFromStaticMesh(StaticMesh, Context->AssetMaterialList.Emplace_GetRef(), MaterialSlotNames, Debug);
+					}
+				}
+				else
+				{
+					USkeletalMesh* SkeletalMesh = CastChecked<USkeletalMesh>(Object);
+				
+					UGeometryScriptLibrary_StaticMeshFunctions::CopyMeshFromSkeletalMesh(SkeletalMesh, Context->DynamicMeshes.Last(), Options, MeshReadLOD, Outcome, Debug);
+					if (Outcome == EGeometryScriptOutcomePins::Success && Settings->bOutputMaterialInfo)
+					{
+						TArray<FName> MaterialSlotNames;
+						UGeometryScriptLibrary_StaticMeshFunctions::GetMaterialListFromSkeletalMesh(SkeletalMesh, Context->AssetMaterialList.Emplace_GetRef(), MaterialSlotNames, Debug);
+					}
+				}
+			}
+
+			// @todo_pcg: Better support of multiple candidates. For now, take the first valid one.
+			if (Outcome == EGeometryScriptOutcomePins::Success)
+			{
+				break;
+			}
 		}
 
 		if (Outcome != EGeometryScriptOutcomePins::Success)
 		{
-			PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("ObjectToDynamicMeshFailed", "Object to Dynamic mesh failed for object {0}."), FText::FromString(Path.ToString())));
+			PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("ObjectToDynamicMeshFailed", "Object to Dynamic mesh failed for object {0}. Either it is not a supported type (StaticMesh/SkeletalMesh/Actor/SceneComponent) or there was a conversion issue."), FText::FromString(Path.ToString())));
 			PCGGeometryHelpers::GeometryScriptDebugToPCGLog(Context, Debug);
-			Context->DynamicMeshes.Last()->MarkAsGarbage();
-			Context->DynamicMeshes.RemoveAtSwap(Context->DynamicMeshes.Num() - 1);
+			if (bDynMeshAdded)
+			{
+				Context->DynamicMeshes.Last()->MarkAsGarbage();
+				Context->DynamicMeshes.RemoveAtSwap(Context->DynamicMeshes.Num() - 1);
+			}
+		}
+		else
+		{
+#if WITH_EDITOR
+			// Track the object, only if the extraction worked
+			DynamicTracking.AddToTracking(FPCGSelectionKey::CreateFromPath(Path), /*bIsCulled=*/false);
+#endif // WITH_EDITOR
 		}
 	}
 
@@ -650,10 +698,19 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		{
 		case EPCGMeshSamplingMethod::OnePointPerVertex:
 		{
-			bool Dummy, Dummy2;
+			bool bHasValidColors, Dummy, Dummy2;
 			UGeometryScriptLibrary_MeshQueryFunctions::GetAllVertexPositions(DynamicMesh, Context->Positions[i], /*bSkipGaps=*/false, /*bHasVertexIDGaps=*/Dummy);
-			UGeometryScriptLibrary_MeshVertexColorFunctions::GetMeshPerVertexColors(DynamicMesh, Context->Colors[i], /*bIsValidColorSet=*/Dummy, /*bHasVertexIDGaps=*/Dummy2);
+			UGeometryScriptLibrary_MeshVertexColorFunctions::GetMeshPerVertexColors(DynamicMesh, Context->Colors[i], /*bIsValidColorSet=*/bHasValidColors, /*bHasVertexIDGaps=*/Dummy2);
 			UGeometryScriptLibrary_MeshNormalsFunctions::GetMeshPerVertexNormals(DynamicMesh, Context->Normals[i], /*bIsValidNormalSet=*/Dummy, /*bHasVertexIDGaps=*/Dummy2);
+
+			if (!bHasValidColors && Settings->bHasDefaultColorOverride)
+			{
+				for (FLinearColor& Color : *(Context->Colors[i].List))
+				{
+					Color = Settings->DefaultColorOverride;
+				}
+			}
+
 			NumIterations = Context->Positions[i].List->Num();
 			break;
 		}

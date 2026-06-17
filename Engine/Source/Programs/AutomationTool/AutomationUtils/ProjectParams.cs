@@ -307,6 +307,10 @@ namespace AutomationTool
 			this.OriginalReleaseVersion = InParams.OriginalReleaseVersion;
 			this.BasedOnReleaseVersion = InParams.BasedOnReleaseVersion;
             this.CreateReleaseVersion = InParams.CreateReleaseVersion;
+			this.ReferenceContainerGlobalFileName = InParams.ReferenceContainerGlobalFileName;
+			this.ReferenceContainerAdditionalPath = InParams.ReferenceContainerAdditionalPath;
+			this.ReferenceContainerChangesCSVFileName = InParams.ReferenceContainerChangesCSVFileName;
+			this.ReferenceContainerCryptoKeys = InParams.ReferenceContainerCryptoKeys;
             this.GeneratePatch = InParams.GeneratePatch;
 			this.AddPatchLevel = InParams.AddPatchLevel;
 			this.DLCFile = InParams.DLCFile;
@@ -338,7 +342,7 @@ namespace AutomationTool
 			this.SkipBuildEditor = InParams.SkipBuildEditor;
 			this.Run = InParams.Run;
 			this.Cook = InParams.Cook;
-			this.IterativeCooking = InParams.IterativeCooking;
+			this.IncrementalCook = InParams.IncrementalCook;
 			this.IterateSharedCookedBuild = InParams.IterateSharedCookedBuild;
 			this.IterateSharedBuildUsePrecompiledExe = InParams.IterateSharedBuildUsePrecompiledExe;
             this.CookAll = InParams.CookAll;
@@ -377,6 +381,8 @@ namespace AutomationTool
 			this.LogWindow = InParams.LogWindow;
 			this.Stage = InParams.Stage;
 			this.SkipStage = InParams.SkipStage;
+			this.RunChunkAssigner = InParams.RunChunkAssigner;
+			this.PreStaged = InParams.PreStaged;
             this.StageDirectoryParam = InParams.StageDirectoryParam;
 			this.Manifests = InParams.Manifests;
             this.CreateChunkInstall = InParams.CreateChunkInstall;
@@ -407,7 +413,6 @@ namespace AutomationTool
 			this.KeepFileOpenLog = InParams.KeepFileOpenLog;
 			this.FastCook = InParams.FastCook;
 			this.Snapshot = InParams.Snapshot;
-			this.IncrementalCook = InParams.IncrementalCook;
 			this.Devices = InParams.Devices;
 			this.DeviceNames = InParams.DeviceNames;
 			this.ServerDevice = InParams.ServerDevice;
@@ -459,11 +464,11 @@ namespace AutomationTool
 			this.ProjectDescriptor = InParams.ProjectDescriptor;
 			this.Upload = InParams.Upload;
 			this.ApplyIoStoreOnDemand = InParams.ApplyIoStoreOnDemand;
-			this.CreateDefaultOnDemandPakRule = InParams.CreateDefaultOnDemandPakRule;
+			this.OnDemandSettings = InParams.OnDemandSettings;
 			this.GenerateOptionalPakForNonChunkedBuild = InParams.GenerateOptionalPakForNonChunkedBuild;
-			this.GenerateOnDemandPakForNonChunkedBuild = InParams.GenerateOnDemandPakForNonChunkedBuild;
 			this.XcodeBuildOptions = InParams.XcodeBuildOptions;
 			this.bMakeMacNative = InParams.bMakeMacNative;
+			this.DeviceLockedTimeout = InParams.DeviceLockedTimeout;
 		}
 
 		/// <summary>
@@ -515,7 +520,7 @@ namespace AutomationTool
 			string AdditionalPakOptions = null,
 			string AdditionalIoStoreOptions = null,
 			string ForceOodleDllVersion = null,
-            bool? IterativeCooking = null,
+			bool? IncrementalCook = null,
 			string IterateSharedCookedBuild = null,
 			bool? IterateSharedBuildUsePrecompiledExe = null,
 			bool? CookAll = null,
@@ -602,7 +607,9 @@ namespace AutomationTool
 			bool? SkipPak = null,
             bool? PrePak = null,
             bool? SkipStage = null,
+			bool? RunChunkAssigner = null,
 			bool? Stage = null,
+			bool? PreStaged = null,
 			bool? Manifests = null,
             bool? CreateChunkInstall = null,
 			bool? SkipEncryption = null,
@@ -629,7 +636,6 @@ namespace AutomationTool
 			bool? IterativeDeploy = null,
 			bool? FastCook = null,
 			bool? Snapshot = null,
-			bool? IncrementalCook = null,
 			bool? IgnoreCookErrors = null,
 			bool? KeepFileOpenLog = null,
 			bool? CodeSign = null,
@@ -647,9 +653,8 @@ namespace AutomationTool
 			ParamList<string> InMapsToRebuildHLOD = null,
 			ParamList<string> TitleID = null,
 			string Upload = null,
-			bool? CreateDefaultOnDemandPakRule = null,
+			IoStoreOnDemandSettings OnDemandSettings = null,
 			bool? GenerateOptionalPakForNonChunkedBuild = null,
-			bool? GenerateOnDemandPakForNonChunkedBuild = null,
 			string XcodeBuildOptions = null,
 			bool bMakeMacNative = false
 			)
@@ -858,7 +863,7 @@ namespace AutomationTool
 			}
 			this.AdditionalIoStoreOptions = ParseParamValueIfNotSpecified(Command, AdditionalIoStoreOptions, "AdditionalIoStoreOptions");
 			this.ForceOodleDllVersion = ParseParamValueIfNotSpecified(Command, ForceOodleDllVersion, "ForceOodleDllVersion");
-			this.IterativeCooking = GetParamValueIfNotSpecified(Command, IterativeCooking, this.IterativeCooking, new string[] { "iterativecooking", "iterate" });
+			this.IncrementalCook = GetParamValueIfNotSpecified(Command, IncrementalCook, this.IncrementalCook, new string[] { "iterativecooking", "iterate", "cookincremental" });
 			this.IterateSharedCookedBuild = GetParamValueIfNotSpecified(Command, false, false, "iteratesharedcookedbuild") ? "usesyncedbuild" : null;
 			this.IterateSharedCookedBuild = ParseParamValueIfNotSpecified(Command, IterateSharedCookedBuild, "IterateSharedCookedBuild", String.Empty);
 			this.IterateSharedBuildUsePrecompiledExe = GetParamValueIfNotSpecified(Command, IterateSharedBuildUsePrecompiledExe, this.IterateSharedBuildUsePrecompiledExe, new string[] { "IterateSharedBuildUsePrecompiledExe" });
@@ -903,6 +908,17 @@ namespace AutomationTool
 			{
 				this.Stage = true;
 			}
+			this.RunChunkAssigner = GetParamValueIfNotSpecified(Command, RunChunkAssigner, this.RunChunkAssigner, "RunChunkAssigner");
+			this.PreStaged = GetParamValueIfNotSpecified(Command, PreStaged, this.PreStaged, "prestaged");
+			if (this.PreStaged)
+			{
+				this.Build = false;
+				this.Cook = true;
+				this.SkipCook = true;
+				this.Stage = true;
+				this.SkipStage = true;
+			}
+
 			this.StageDirectoryParam = ParseParamValueIfNotSpecified(Command, StageDirectoryParam, "stagingdirectory", String.Empty, true);
 			this.OptionalFileStagingDirectory = ParseParamValueIfNotSpecified(Command, OptionalFileStagingDirectory, "optionalfilestagingdirectory", String.Empty, true);
 			this.OptionalFileInputDirectory = ParseParamValueIfNotSpecified(Command, OptionalFileInputDirectory, "optionalfileinputdirectory", String.Empty, true);
@@ -993,7 +1009,7 @@ namespace AutomationTool
 			this.Snapshot = GetParamValueIfNotSpecified(Command, Snapshot, this.Snapshot, "Snapshot");
 
 			// -snapshot implies the use of -cookincremental for cooking.
-			this.IncrementalCook = this.Snapshot || GetParamValueIfNotSpecified(Command, IncrementalCook, this.IncrementalCook, "cookincremental");
+			this.IncrementalCook = this.Snapshot || this.IncrementalCook;
 			this.IgnoreCookErrors = GetParamValueIfNotSpecified(Command, IgnoreCookErrors, this.IgnoreCookErrors, "IgnoreCookErrors");
 			this.KeepFileOpenLog = GetParamValueIfNotSpecified(Command, KeepFileOpenLog, this.KeepFileOpenLog, "KeepFileOpenLog");
 
@@ -1109,10 +1125,10 @@ namespace AutomationTool
 				this.Manifests = true;
 			}
 
-			this.CreateDefaultOnDemandPakRule = GetParamValueIfNotSpecified(Command, CreateDefaultOnDemandPakRule, false, "CreateDefaultOnDemandPakRule") || this.ApplyIoStoreOnDemand;
+			this.OnDemandSettings = OnDemandSettings ?? new IoStoreOnDemandSettings(); // Make sure we have a default (OnDemand disabled) settings if none were provided.
+			this.OnDemandSettings.ReadFromCommandLine(Command);
 
 			this.GenerateOptionalPakForNonChunkedBuild = GetParamValueIfNotSpecified(Command, GenerateOptionalPakForNonChunkedBuild, false, "GenerateOptionalPakForNonChunkedBuild");
-			this.GenerateOnDemandPakForNonChunkedBuild = GetParamValueIfNotSpecified(Command, GenerateOnDemandPakForNonChunkedBuild, false, "GenerateOnDemandPakForNonChunkedBuild");
 
 			this.XcodeBuildOptions = ParseParamValueIfNotSpecified(Command, XcodeBuildOptions, "xcodebuildoptions", null);
 			this.bMakeMacNative = GetParamValueIfNotSpecified(Command, null, this.bMakeMacNative, "macnative");
@@ -1154,7 +1170,7 @@ namespace AutomationTool
                     var PortString = Command.ParseParamValue("port");
                     if (String.IsNullOrEmpty(PortString) == false)
                     {
-                        var Ports = new ParamList<string>(PortString.Split(new char[] { '+' }, StringSplitOptions.RemoveEmptyEntries));
+						ParamList<string> Ports = new ParamList<string>(PortString.Split(new char[] { '+' }, StringSplitOptions.RemoveEmptyEntries));
                         foreach (var P in Ports)
                         {
                             this.Port.Add(P);
@@ -1177,7 +1193,7 @@ namespace AutomationTool
                     var MapsString = Command.ParseParamValue("MapsToCook");
                     if (String.IsNullOrEmpty(MapsString) == false)
                     {
-                        var MapNames = new ParamList<string>(MapsString.Split(new char[] { '+' }, StringSplitOptions.RemoveEmptyEntries));
+						ParamList<string> MapNames = new ParamList<string>(MapsString.Split(new char[] { '+' }, StringSplitOptions.RemoveEmptyEntries));
                         foreach ( var M in MapNames ) 
                         {
                             this.MapsToCook.Add( M );
@@ -1199,7 +1215,7 @@ namespace AutomationTool
 					var MapsString = Command.ParseParamValue("MapIniSectionsToCook");
 					if (String.IsNullOrEmpty(MapsString) == false)
 					{
-						var MapNames = new ParamList<string>(MapsString.Split(new char[] { '+' }, StringSplitOptions.RemoveEmptyEntries));
+						ParamList<string> MapNames = new ParamList<string>(MapsString.Split(new char[] { '+' }, StringSplitOptions.RemoveEmptyEntries));
 						foreach (var M in MapNames)
 						{
 							this.MapIniSectionsToCook.Add(M);
@@ -1236,7 +1252,7 @@ namespace AutomationTool
 					var MapsString = Command.ParseParamValue("MapsToRebuildLightMaps");
 					if (String.IsNullOrEmpty(MapsString) == false)
 					{
-						var MapNames = new ParamList<string>(MapsString.Split(new char[] { '+' }, StringSplitOptions.RemoveEmptyEntries));
+						ParamList<string> MapNames = new ParamList<string>(MapsString.Split(new char[] { '+' }, StringSplitOptions.RemoveEmptyEntries));
 						foreach (var M in MapNames)
 						{
 							this.MapsToRebuildLightMaps.Add(M);
@@ -1258,7 +1274,7 @@ namespace AutomationTool
                     var MapsString = Command.ParseParamValue("MapsToRebuildHLODMaps");
                     if (String.IsNullOrEmpty(MapsString) == false)
                     {
-                        var MapNames = new ParamList<string>(MapsString.Split(new char[] { '+' }, StringSplitOptions.RemoveEmptyEntries));
+						ParamList<string> MapNames = new ParamList<string>(MapsString.Split(new char[] { '+' }, StringSplitOptions.RemoveEmptyEntries));
                         foreach (var M in MapNames)
                         {
                             this.MapsToRebuildHLODMaps.Add(M);
@@ -1280,7 +1296,7 @@ namespace AutomationTool
 					var TitleString = Command.ParseParamValue("TitleID");
 					if (String.IsNullOrEmpty(TitleString) == false)
 					{
-						var TitleIDs = new ParamList<string>(TitleString.Split(new char[] { '+' }, StringSplitOptions.RemoveEmptyEntries));
+						ParamList<string> TitleIDs = new ParamList<string>(TitleString.Split(new char[] { '+' }, StringSplitOptions.RemoveEmptyEntries));
 						foreach (var T in TitleIDs)
 						{
 							this.TitleID.Add(T);
@@ -1327,6 +1343,10 @@ namespace AutomationTool
 			else if (Command != null)
 			{
 				this.NumClients = Command.ParseParamInt("numclients");
+			}
+			if (Command != null)
+			{
+				this.DeviceLockedTimeout = Command.ParseParamInt("DeviceLockedTimeout", 120);
 			}
             if (CrashIndex.HasValue)
             {
@@ -1608,6 +1628,18 @@ namespace AutomationTool
 		/// </summary>
 		[Help("skipstage", "uses a stage directory, but assumes everything is already there, implies -stage")]
 		public bool SkipStage { private set; get; }
+
+		/// <summary>
+		/// Staging: run OplogChunkAssigner before staging to generate pak chunk manifests from the Zen oplog.
+		/// </summary>
+		[Help("RunChunkAssigner", "Run OplogChunkAssigner before staging to generate pak chunk manifests from the Zen oplog")]
+		public bool RunChunkAssigner { private set; get; }
+
+		/// <summary>
+		/// Shared: true if the staged build contains a build that may not have been created locally, command line: -prestaged (experimental)
+		/// </summary>
+		[Help("prestaged", "the staged directory contains a build that wasn't necessarily created locally, implies -skipbuild -skipcook -skipstage (experimental)")]
+		public bool PreStaged { private set; get; }
 
 		/// <summary>
 		/// Shared: true if this build is using streaming install manifests, command line: -manifests
@@ -1953,7 +1985,7 @@ namespace AutomationTool
         public bool AddPatchLevel;
 
 		/// <summary>
-		/// Name of dlc to cook and package (if this paramter is supplied cooks the dlc and packages it into the dlc directory)
+		/// Name of dlc to cook and package (if this parameter is supplied cooks the dlc and packages it into the dlc directory)
 		/// </summary>
 		public FileReference DLCFile;
 
@@ -2074,10 +2106,10 @@ namespace AutomationTool
 		public bool OptionalContent = false;
 
 		/// <summary>
-		/// Cook: Uses the iterative cooking, command line: -iterativecooking or -iterate
+		/// Cook: Cooks incrementally using previously-cooked data or a published snapshot as a base
 		/// </summary>
-		[Help( "iterativecooking", "Uses the iterative cooking, command line: -iterativecooking or -iterate" )]
-		public bool IterativeCooking;
+		[Help("cookincremental", "Cooks incrementally using previously-cooked data or a published snapshot as a base")]
+		public bool IncrementalCook;
 
 		/// <summary>
 		/// Cook: Iterate from a build on the network
@@ -2116,7 +2148,7 @@ namespace AutomationTool
 		/// <summary>
 		/// Cook: Uses the iterative deploy, command line: -iterativedeploy or -iterate
 		/// </summary>
-		[Help("iterativecooking", "Uses the iterative cooking, command line: -iterativedeploy or -iterate")]
+		[Help("IterativeDeploy", "Runs UnrealPak and targetplatform install iteratively, command line: -iterativedeploy or -iterate")]
 		public bool IterativeDeploy;
 
 		[Help("FastCook", "Uses fast cook path if supported by target")]
@@ -2127,12 +2159,6 @@ namespace AutomationTool
 		/// </summary>
 		[Help("snapshot", "Imports the most recently published project snapshot (if cooking, this forces the use of -cookincremental)")]
 		public bool Snapshot;
-
-		/// <summary>
-		/// Cook: Cooks incrementally using previously-cooked data or a published snapshot as a base
-		/// </summary>
-		[Help("cookincremental", "Cooks incrementally using previously-cooked data or a published snapshot as a base")]
-		public bool IncrementalCook;
 
 		/// <summary>
 		/// Cook: Ignores cook errors and continues with packaging etc.
@@ -2168,7 +2194,7 @@ namespace AutomationTool
 		/// true if the staging directory is to be cleaned: -cleanstage (also true if -clean is specified)
 		/// </summary>
 		[Help("nocleanstage", "skip cleaning the stage directory")]
-		public bool NoCleanStage { set { bNoCleanStage = value; } get { return SkipStage || bNoCleanStage; } }
+		public bool NoCleanStage { set { bNoCleanStage = value; } get { return SkipStage || PreStaged || bNoCleanStage; } }
 		private bool bNoCleanStage;
 
 		/// <summary>
@@ -2346,6 +2372,9 @@ namespace AutomationTool
 		[Help("numclients=n", "Start extra clients, n should be 2 or more")]
 		public int NumClients;
 
+		[Help("DeviceLockedTimeout=n", "Seconds to wait for a locked iOS device before failing deploy (default 120, 0 to disable)")]
+		public int DeviceLockedTimeout = 120;
+
 		/// <summary>
 		/// Run: Additional command line arguments to pass to the program
 		/// </summary>
@@ -2509,14 +2538,11 @@ namespace AutomationTool
 		[Help("applyiostoreondemand", "Forces IoStoreOnDemand to be enabled for the project even if it is not set up for it")]
 		public bool ApplyIoStoreOnDemand { get; }
 
-		[Help("createdefaultondemandpakrule", "Creates a default pakfile rule for OnDemand data if no other such rule exists. The default rule will include all bulkdata types.")]
-		public bool CreateDefaultOnDemandPakRule { get; }
+		[Help("ondemandsettings", "The settings for OnDemand data to apply to the project")]
+		public IoStoreOnDemandSettings OnDemandSettings { get; }
 
 		[Help("GenerateOptionalPakForNonChunkedBuild", "When true non chunked builds will attempt to generate an optional pak for optional bulk data.")]
 		public bool GenerateOptionalPakForNonChunkedBuild { get; }
-
-		[Help("GenerateOnDemandPakForNonChunkedBuild", "When true non chunked builds will attempt to generate an OnDemand pak. Will also force ApplyIoStoreOnDemand to true")]
-		public bool GenerateOnDemandPakForNonChunkedBuild { get; }
 
 		[Help("XcodeBuildOptions", "Extra options to pass to xcodebuild")]
 		public string XcodeBuildOptions { get; set; }
@@ -2557,7 +2583,7 @@ namespace AutomationTool
 			{
 				if (!AvailableTargets.Contains(DefaultTarget))
 				{
-					throw new AutomationException(string.Format($"A default {Type} target '{DefaultTarget}' was specified in engine.ini but does not exist"));
+					throw new AutomationException(string.Format($"A default {Type} target '{DefaultTarget}' was specified in engine.ini but does not exist. Available targets: {string.Join(", ", AvailableTargets)}"));
 				}
 
 				Target = DefaultTarget;
@@ -2591,7 +2617,7 @@ namespace AutomationTool
 			List<UnrealTargetPlatform> ClientTargetPlatformTypes = ClientTargetPlatforms.ConvertAll(x => x.Type).Distinct().ToList();
 			// @todo (wip) - Removing Blueprint nativization as a feature.
 			bool bRunAssetNativization = false;// this.RunAssetNativization;
-			var Properties = ProjectUtils.GetProjectProperties(RawProjectPath, ClientTargetPlatformTypes, ClientConfigsToBuild, bRunAssetNativization);
+			ProjectProperties Properties = ProjectUtils.GetProjectProperties(RawProjectPath, ClientTargetPlatformTypes, ClientConfigsToBuild, bRunAssetNativization);
 
 			bIsCodeBasedProject = Properties.bIsCodeBasedProject;
 			DetectedTargets = Properties.Targets;
@@ -2603,7 +2629,7 @@ namespace AutomationTool
 			var ServerTarget = String.Empty;
 			var ProgramTarget = String.Empty;
 
-			var ProjectType = TargetType.Game;
+			TargetType ProjectType = TargetType.Game;
 
 			if (!bIsCodeBasedProject)
 			{
@@ -2649,22 +2675,22 @@ namespace AutomationTool
 				bool bHasGameTarget = false;
 				foreach (SingleTargetProperties Target in Targets)
 				{
-					if (Target.Rules.Type == TargetType.Game)
+					if (Target.Rules.Type == TargetType.Game && !ClientCookedTargetsList.Contains(Target.TargetName))
 					{
 						ClientCookedTargetsList.Add(Target.TargetName);
 						bHasGameTarget = true;
 					}
-					else if (Target.Rules.Type == TargetType.Client)
+					else if (Target.Rules.Type == TargetType.Client && !ClientCookedTargetsList.Contains(Target.TargetName))
 					{
 						ClientCookedTargetsList.Add(Target.TargetName);
 						Client = true;
 					}
-					else if (Target.Rules.Type == TargetType.Server)
+					else if (Target.Rules.Type == TargetType.Server && !ServerCookedTargetsList.Contains(Target.TargetName))
 					{
 						ServerCookedTargetsList.Add(Target.TargetName);
 						DedicatedServer = true;
 					}
-					else
+					else if (!ProgramTargetsList.Contains(Target.TargetName))
 					{
 						ProgramTargetsList.Add(Target.TargetName);
 						ProjectType = TargetType.Program;
@@ -2820,7 +2846,7 @@ namespace AutomationTool
 				ProjectPlatformBinariesPaths = new Dictionary<UnrealTargetPlatform, DirectoryReference>();
 				ProjectExePaths = new Dictionary<UnrealTargetPlatform, FileReference>();
 
-				var ProjectClientBinariesPath = ProjectUtils.GetClientProjectBinariesRootPath(RawProjectPath, ProjectType, Properties.bIsCodeBasedProject);
+				DirectoryReference ProjectClientBinariesPath = ProjectUtils.GetClientProjectBinariesRootPath(RawProjectPath, ProjectType, Properties.bIsCodeBasedProject);
 
 				foreach (TargetPlatformDescriptor TargetPlatform in ClientTargetPlatforms)
 				{
@@ -3133,7 +3159,7 @@ namespace AutomationTool
 			get
 			{
 				List<Platform> ClientPlatformInstances = new List<Platform>();
-				foreach ( var ClientPlatform in ClientTargetPlatforms )
+				foreach (TargetPlatformDescriptor ClientPlatform in ClientTargetPlatforms )
 				{
 					ClientPlatformInstances.Add(Platform.Platforms[ClientPlatform]);
 				}
@@ -3155,7 +3181,7 @@ namespace AutomationTool
 			get
 			{
 				List<Platform> ServerPlatformInstances = new List<Platform>();
-				foreach (var ServerPlatform in ServerTargetPlatforms)
+				foreach (TargetPlatformDescriptor ServerPlatform in ServerTargetPlatforms)
 				{
 					ServerPlatformInstances.Add(Platform.Platforms[ServerPlatform]);
 				}
@@ -3320,7 +3346,7 @@ namespace AutomationTool
                 throw new AutomationException("Can't create a release version at the same time as creating dlc.");
             }
 
-            if (HasBasedOnReleaseVersion && (IterativeCooking || IterativeDeploy || HasIterateSharedCookedBuild))
+            if (HasBasedOnReleaseVersion && (IncrementalCook || IterativeDeploy || HasIterateSharedCookedBuild))
             {
                 throw new AutomationException("Can't use iterative cooking / deploy on dlc or patching or creating a release");
             }
@@ -3447,7 +3473,7 @@ namespace AutomationTool
 				Logger.LogDebug("Foreign={Foreign}", Foreign);
 				Logger.LogDebug("IsCodeBasedProject={Arg0}", IsCodeBasedProject.ToString());
 				Logger.LogDebug("IsProgramTarget={Arg0}", IsProgramTarget.ToString());
-				Logger.LogDebug("IterativeCooking={IterativeCooking}", IterativeCooking);
+				Logger.LogDebug("IncrementalCook={IncrementalCook}", IncrementalCook);
 				Logger.LogDebug("IterateSharedCookedBuild={IterateSharedCookedBuild}", IterateSharedCookedBuild);
 				Logger.LogDebug("IterateSharedBuildUsePrecompiledExe={IterateSharedBuildUsePrecompiledExe}", IterateSharedBuildUsePrecompiledExe);
 				Logger.LogDebug("CookAll={CookAll}", CookAll);

@@ -10,6 +10,7 @@ void FClothCollisionData::Reset()
 	SphereConnections.Reset();
 	Convexes.Reset();
 	Boxes.Reset();
+	ExtrudedTaperedCapsules.Reset();
 }
 
 void FClothCollisionData::Append(const FClothCollisionData& InOther)
@@ -36,6 +37,8 @@ void FClothCollisionData::Append(const FClothCollisionData& InOther)
 	Convexes.Append(InOther.Convexes);
 
 	Boxes.Append(InOther.Boxes);
+
+	ExtrudedTaperedCapsules.Append(InOther.ExtrudedTaperedCapsules);
 }
 
 void FClothCollisionData::AppendTransformed(const FClothCollisionData& InOther, const TArray<FTransform>& BoneTransforms)
@@ -43,6 +46,7 @@ void FClothCollisionData::AppendTransformed(const FClothCollisionData& InOther, 
 	const int32 NumSpheresBefore = Spheres.Num();
 	const int32 NumConvexesBefore = Convexes.Num();
 	const int32 NumBoxesBefore = Boxes.Num();
+	const int32 NumExtrudedCapsulesBefore = ExtrudedTaperedCapsules.Num();
 
 	Append(InOther);
 
@@ -54,16 +58,20 @@ void FClothCollisionData::AppendTransformed(const FClothCollisionData& InOther, 
 	for (int32 Index = NumConvexesBefore; Index < Convexes.Num(); ++Index)
 	{
 		const FTransform& Transform = BoneTransforms[Convexes[Index].BoneIndex];
-		for (FVector& SurfacePoint : Convexes[Index].SurfacePoints)
-		{
-			SurfacePoint = Transform.TransformPosition(SurfacePoint);
-		}
+		Convexes[Index].LocalPosition = Transform.TransformPosition(Convexes[Index].LocalPosition);
+		Convexes[Index].LocalRotation = Transform.TransformRotation(Convexes[Index].LocalRotation);
 	}
 	for (int32 Index = NumBoxesBefore; Index < Boxes.Num(); ++Index)
 	{
 		const FTransform& Transform = BoneTransforms[Boxes[Index].BoneIndex];
 		Boxes[Index].LocalPosition = Transform.TransformPosition(Boxes[Index].LocalPosition);
 		Boxes[Index].LocalRotation = Transform.TransformRotation(Boxes[Index].LocalRotation);
+	}
+	for (int32 Index = NumExtrudedCapsulesBefore; Index < ExtrudedTaperedCapsules.Num(); ++Index)
+	{
+		const FTransform& Transform = BoneTransforms[ExtrudedTaperedCapsules[Index].BoneIndex];
+		ExtrudedTaperedCapsules[Index].LocalPosition = Transform.TransformPosition(ExtrudedTaperedCapsules[Index].LocalPosition);
+		ExtrudedTaperedCapsules[Index].LocalRotation = Transform.TransformRotation(ExtrudedTaperedCapsules[Index].LocalRotation);
 	}
 }
 
@@ -101,5 +109,11 @@ void FClothCollisionData::AppendUnique(const FClothCollisionData& InOther)
 	for (const FClothCollisionPrim_Box& Box : InOther.Boxes)
 	{
 		Boxes.AddUnique(Box);
+	}
+
+	ExtrudedTaperedCapsules.Reserve(ExtrudedTaperedCapsules.Num() + InOther.ExtrudedTaperedCapsules.Num());
+	for (const FClothCollisionPrim_ExtrudedTaperedCapsule& Capsule : InOther.ExtrudedTaperedCapsules)
+	{
+		ExtrudedTaperedCapsules.AddUnique(Capsule);
 	}
 }

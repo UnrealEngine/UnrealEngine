@@ -79,7 +79,7 @@ FFilePath GenerateSVG(const UCSVtoSVGArugments& Arguments, const TArray<FString>
 		CmdLine += TEXT(" ") + Stat;
 	}
 
-	UE_LOG(LogCSVtoSVG, Display, TEXT("Generating SVG: %s %s"), *CSVtoSVGExe, *CmdLine);
+	UE_LOGF(LogCSVtoSVG, Display, "Generating SVG: %ls %ls", *CSVtoSVGExe, *CmdLine);
 
 	// Create a read and write pipe for the child process
 	void* PipeRead = nullptr;
@@ -102,7 +102,7 @@ FFilePath GenerateSVG(const UCSVtoSVGArugments& Arguments, const TArray<FString>
 
 		if (!CSVtoCSVOutput.IsEmpty())
 		{
-			UE_LOG(LogCSVtoSVG, Display, TEXT("%s"), *CSVtoCSVOutput);
+			UE_LOGF(LogCSVtoSVG, Display, "%ls", *CSVtoCSVOutput);
 		}
 
 		if (!CSVtoCSVOutput.Contains(TEXT("[ERROR]")))

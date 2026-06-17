@@ -32,7 +32,7 @@ TSharedRef<SWidget> FChaosClothWeightedValueCustomization::MakeChildWidget(
 		return MakeNumericWidget<float>(StructurePropertyHandle, PropertyHandle);
 	}
 
-	UE_LOG(LogChaosClothEditor, Fatal, TEXT("Weighted values part of this customization must be floating point values in the unit interval."));
+	UE_LOGF(LogChaosClothEditor, Fatal, "Weighted values part of this customization must be floating point values in the unit interval.");
 	return SNullWidget::NullWidget;
 }
 
@@ -44,7 +44,7 @@ TSharedRef<SWidget> FChaosClothWeightedValueCustomization::MakeNumericWidget(
 	TOptional<NumericType> MinValue, MaxValue, SliderMinValue, SliderMaxValue;
 	NumericType SliderExponent, Delta;
 	float ShiftMultiplier = 10.f;
-	float CtrlMultiplier = 0.1;
+	float CtrlMultiplier = 0.1f;
 	bool SupportDynamicSliderMaxValue = false;
 	bool SupportDynamicSliderMinValue = false;
 

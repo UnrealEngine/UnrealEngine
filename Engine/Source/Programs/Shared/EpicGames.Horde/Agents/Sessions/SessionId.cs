@@ -21,7 +21,7 @@ namespace EpicGames.Horde.Agents.Sessions
 		public static SessionId Empty { get; } = default;
 
 		/// <inheritdoc cref="BinaryId.Parse(System.String)"/>
-		public static SessionId Parse(string text) => new SessionId(BinaryId.Parse(text));
+		public static SessionId Parse(string text) => new(BinaryId.Parse(text));
 
 		/// <inheritdoc cref="BinaryId.TryParse(System.String, out BinaryId)"/>
 		public static bool TryParse(string text, out SessionId id)
@@ -48,7 +48,7 @@ namespace EpicGames.Horde.Agents.Sessions
 	class SessionIdConverter : BinaryIdConverter<SessionId>
 	{
 		/// <inheritdoc/>
-		public override SessionId FromBinaryId(BinaryId id) => new SessionId(id);
+		public override SessionId FromBinaryId(BinaryId id) => new(id);
 
 		/// <inheritdoc/>
 		public override BinaryId ToBinaryId(SessionId value) => value.Id;

@@ -11,13 +11,12 @@ void UGeometryMaskReadComponent::SetParameters(FGeometryMaskReadParameters& InPa
 	TryResolveCanvas();
 }
 
+bool UGeometryMaskReadComponent::ForEachUsedCanvasName(TFunctionRef<bool(FName)> InFunc) const
+{
+	return InFunc(Parameters.CanvasName);
+}
+
 bool UGeometryMaskReadComponent::TryResolveCanvas()
 {
-	const bool bResult = TryResolveNamedCanvas(Parameters.CanvasName);
-	if (bResult)
-	{
-		Parameters.ColorChannel = CanvasWeak.Get()->GetColorChannel();
-	}
-	
-	return bResult;
+	return TryResolveNamedCanvas(Parameters.CanvasName);
 }

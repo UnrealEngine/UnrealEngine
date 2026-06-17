@@ -1,20 +1,25 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "TypedElementDatabaseEnvironment.h"
+
+#include "MassCommandBuffer.h"
 #include "TypedElementDatabase.h"
 
 namespace UE::Editor::DataStorage
 {
 	FEnvironment::FEnvironment(UEditorDataStorage& InDataStorage,
 		FMassEntityManager& InMassEntityManager, FMassProcessingPhaseManager& InMassPhaseManager)
-		: DataStorage(InDataStorage)
-		, DirectDeferredCommands(*this)
+		: DirectDeferredCommands(*this)
+		, TableManager(InMassEntityManager, DynamicColumnGenerator)
 		, MappingTable(InDataStorage)
 		, Queries(DynamicColumnGenerator)
-		, MementoSystem(InDataStorage)
-		, ValueTagManager(DynamicColumnGenerator)
+		, MementoSystem(InDataStorage, TableManager)
+		, ScopeSystem(InDataStorage)
+		, ValueTagManager(InMassEntityManager, DynamicColumnGenerator)
+		, ActiveCommandQueue(CommandQueues)
 		, MassEntityManager(InMassEntityManager)
 		, MassPhaseManager(InMassPhaseManager)
+		, SharedMassCommandBuffer(MakeShared<FMassCommandBuffer>())
 	{
 		DynamicColumnGenerator.SetQueryStore(Queries);
 	}
@@ -74,6 +79,16 @@ namespace UE::Editor::DataStorage
 		return MementoSystem;
 	}
 
+	FScopeSystem& FEnvironment::GetScopeSystem()
+	{
+		return ScopeSystem;
+	}
+
+	const FScopeSystem& FEnvironment::GetScopeSystem() const
+	{
+		return ScopeSystem;
+	}
+
 	FMassEntityManager& FEnvironment::GetMassEntityManager()
 	{
 		return MassEntityManager;
@@ -94,9 +109,24 @@ namespace UE::Editor::DataStorage
 		return HierarchyInterface;
 	}
 
-	FMassArchetypeHandle FEnvironment::LookupMassArchetype(TableHandle Table) const
+	FTedsRelationAdapter& FEnvironment::GetRelationAdapter()
 	{
-		return DataStorage.LookupArchetype(Table);
+		return RelationAdapter;
+	}
+
+	const FTedsRelationAdapter& FEnvironment::GetRelationAdapter() const
+	{
+		return RelationAdapter;
+	}
+
+	FTedsHierarchicalRelationManager& FEnvironment::GetHierarchicalRelationManager()
+	{
+		return HierarchicalRelationManager;
+	}
+
+	const FTedsHierarchicalRelationManager& FEnvironment::GetHierarchicalRelationManager() const
+	{
+		return HierarchicalRelationManager;
 	}
 
 	FMassProcessingPhaseManager& FEnvironment::GetMassPhaseManager()
@@ -109,7 +139,27 @@ namespace UE::Editor::DataStorage
 		return MassPhaseManager;
 	}
 
-	const UScriptStruct* FEnvironment::FindDynamicColumn(const UScriptStruct& Template, const FName& Identifier)
+	TSharedPtr<FMassCommandBuffer> FEnvironment::GetSharedMassCommandBuffer()
+	{
+		return SharedMassCommandBuffer;
+	}
+
+	TSharedPtr<const FMassCommandBuffer> FEnvironment::GetSharedMassCommandBuffer() const
+	{
+		return SharedMassCommandBuffer;
+	}
+
+	FTableManager& FEnvironment::GetTableManager()
+	{
+		return TableManager;
+	}
+
+	const FTableManager& FEnvironment::GetTableManager() const
+	{
+		return TableManager;
+	}
+
+	const UScriptStruct* FEnvironment::FindDynamicColumn(const UScriptStruct& Template, const FName& Identifier) const
 	{
 		return DynamicColumnGenerator.FindByTemplateId(Template, Identifier);
 	}
@@ -157,16 +207,38 @@ namespace UE::Editor::DataStorage
 	void FEnvironment::PushCommands(TConstArrayView<const FEnvironmentCommand> Commands)
 	{
 		TUniqueLock<FMutex> Lock(CommandQueueMutex);
-
-		CommandQueue.Append(Commands);
+		ActiveCommandQueue->Append(Commands);
 	}
 
 	void FEnvironment::FlushCommands()
 	{
-		for (FEnvironmentCommand& Command : CommandQueue)
+		while (true)
 		{
-			Command.CommandFunction(Command.CommandData);
+			TSharedPtr<FMassCommandBuffer> MassCommandBuffer = GetSharedMassCommandBuffer();
+			bool bFlushMassCommandBuffer = MassCommandBuffer.IsValid() && MassCommandBuffer->HasPendingCommands();
+			
+			TArray<FEnvironmentCommand>* ProcessingQueue;
+			{
+				TUniqueLock<FMutex> Lock(CommandQueueMutex);
+				if (!bFlushMassCommandBuffer && ActiveCommandQueue->IsEmpty())
+				{
+					return;
+				}
+				ProcessingQueue = ActiveCommandQueue;
+				ActiveCommandQueue = (ActiveCommandQueue == &(CommandQueues[0]))
+					? &(CommandQueues[1])
+					: &(CommandQueues[0]);
+			}
+
+			if (bFlushMassCommandBuffer)
+			{
+				MassEntityManager.FlushCommands(GetSharedMassCommandBuffer());
+			}
+			for (FEnvironmentCommand& Command : *ProcessingQueue)
+			{
+				Command.CommandFunction(Command.CommandData);
+			}
+			ProcessingQueue->SetNum(0, EAllowShrinking::No);
 		}
-		CommandQueue.SetNum(0, EAllowShrinking::No);
 	}
 } // namespace UE::Editor::DataStorage

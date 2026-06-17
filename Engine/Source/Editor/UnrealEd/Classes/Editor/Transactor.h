@@ -15,7 +15,7 @@
 #include "Serialization/ArchiveSerializedPropertyChain.h"
 #include "Misc/ITransaction.h"
 #include "Misc/TransactionObjectEvent.h"
-#include "TransactionCommon.h"
+#include "Misc/TransactionCommon.h"
 #include "Algo/Find.h"
 #include <type_traits>
 #include "Transactor.generated.h"
@@ -335,9 +335,7 @@ public:
 	{
 	}
 
-	virtual ~FTransaction()
-	{
-	}
+	virtual ~FTransaction() = default;
 
 private:
 	// Non-copyable

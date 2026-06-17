@@ -151,14 +151,14 @@ namespace UE::InterchangeOpenVDBTranslator::Private
 				{
 					if (!FPaths::FileExists(Filename))
 					{
-						UE_LOG(LogInterchangeOpenVDBImport, Error, TEXT("OpenVDB file could not be found: %s"), *Filename);
+						UE_LOGF(LogInterchangeOpenVDBImport, Error, "OpenVDB file could not be found: %ls", *Filename);
 						Info->bFailed = true;
 						return nullptr;
 					}
 
 					if (!FFileHelper::LoadFileToArray(Info->FileBytes, *Filename))
 					{
-						UE_LOG(LogInterchangeOpenVDBImport, Error, TEXT("OpenVDB file could not be loaded: %s"), *Filename);
+						UE_LOGF(LogInterchangeOpenVDBImport, Error, "OpenVDB file could not be loaded: %ls", *Filename);
 						Info->bFailed = true;
 						return nullptr;
 					}
@@ -166,7 +166,7 @@ namespace UE::InterchangeOpenVDBTranslator::Private
 					const bool bCreateStrings = true;
 					if (!GetOpenVDBGridInfo(Info->FileBytes, bCreateStrings, &Info->GridInfo))
 					{
-						UE_LOG(LogInterchangeOpenVDBImport, Error, TEXT("Failed to read OpenVDB file: %s"), *Filename);
+						UE_LOGF(LogInterchangeOpenVDBImport, Error, "Failed to read OpenVDB file: %ls", *Filename);
 						Info->bFailed = true;
 						return nullptr;
 					}

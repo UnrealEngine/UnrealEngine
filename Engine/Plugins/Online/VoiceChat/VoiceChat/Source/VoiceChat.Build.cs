@@ -8,8 +8,6 @@ namespace UnrealBuildTool.Rules
 	{
 		public VoiceChat(ReadOnlyTargetRules Target) : base(Target)
 		{
-			// External so we don't build a DLL for this, it is header only.
-			Type = ModuleType.External;
 			CppCompileWarningSettings.ModuleIncludePathWarningLevel = WarningLevel.Off;
 
 			PublicIncludePaths.Add(Path.Combine(ModuleDirectory, "Public"));

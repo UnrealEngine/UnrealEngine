@@ -22,7 +22,7 @@ struct FRigUnit_UnsetCurveValue : public FRigUnitMutable
 	virtual void Execute() override;
 
 	/**
-	 * The name of the Curve to set the Value for.
+	 * The name of the Curve to unset/invalidate.
 	 */
 	UPROPERTY(meta = (Input, CustomWidget = "CurveName"))
 	FName Curve;

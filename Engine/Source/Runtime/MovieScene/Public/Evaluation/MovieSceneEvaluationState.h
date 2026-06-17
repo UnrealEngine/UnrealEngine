@@ -60,7 +60,7 @@ namespace UE::MovieScene
 	{
 		UE_DECLARE_MOVIESCENE_PLAYBACK_CAPABILITY_API(MOVIESCENE_API, IStaticBindingOverridesPlaybackCapability)
 
-		virtual ~IStaticBindingOverridesPlaybackCapability() {}
+		virtual ~IStaticBindingOverridesPlaybackCapability() = default;
 
 		/** Retrieves any override for the given operand */
 		virtual FMovieSceneEvaluationOperand* GetBindingOverride(const FMovieSceneEvaluationOperand& InOperand) = 0;

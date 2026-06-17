@@ -5,8 +5,12 @@
 #include "Components/SceneComponent.h"
 #include "Core/CameraAssetReference.h"
 #include "Core/CameraEvaluationContext.h"
+#include "Core/CameraRigInstanceID.h"
+#include "Core/CameraShakeInstanceID.h"
+#include "Engine/EngineTypes.h"
 #include "GameFramework/BlueprintCameraEvaluationDataRef.h"
 #include "GameFramework/IGameplayCameraSystemHost.h"
+#include "Services/CameraActionInstanceID.h"
 #include "UObject/ObjectMacros.h"
 
 #include "GameplayCameraComponentBase.generated.h"
@@ -15,7 +19,9 @@ class APlayerController;
 class FPrimitiveDrawInterface;
 class FSceneView;
 class FViewport;
+class UCameraAction;
 class UCameraAsset;
+class UCameraShakeAsset;
 class UCanvas;
 class UCineCameraComponent;
 struct FCameraContextDataTableAllocationInfo;
@@ -30,25 +36,11 @@ class FGameplayCameraComponentEvaluationContext;
 }  // namespace UE::Cameras
 
 /**
- * Defines how to activate a gameplay camera component.
- */
-UENUM()
-enum class EGameplayCameraComponentActivationMode : uint8
-{
-	/** Push the camera director over any existing ones. */
-	Push,
-	/** Push the camera director and try to insert any active one as a child. */
-	PushAndInsert,
-	/** Inserts the camera director as a child of the active one, or push it if there is no active one. */
-	InsertOrPush
-};
-
-/**
  * A component that can run a camera asset inside its own camera evaluation context.
  */
-UCLASS(Blueprintable, MinimalAPI, Abstract,
-		ClassGroup=Camera, 
-		HideCategories=(Mobility, Rendering, LOD), 
+UCLASS(Blueprintable, MinimalAPI, Abstract, ClassGroup=Camera,
+		HideCategories=(Object, ActorComponent, Physics, Rendering, Mobility, LOD),
+		PrioritizeCategories=(Camera, EditorCamera, Activation),
 		meta=(BlueprintSpawnableComponent))
 class UGameplayCameraComponentBase 
 	: public USceneComponent
@@ -61,11 +53,16 @@ public:
 	/** Create a new camera component. */
 	GAMEPLAYCAMERAS_API UGameplayCameraComponentBase(const FObjectInitializer& ObjectInit);
 
+public:
+
 	/** Get the camera evaluation context used by this component. */
 	GAMEPLAYCAMERAS_API TSharedPtr<const UE::Cameras::FCameraEvaluationContext> GetEvaluationContext() const;
 
 	/** Get the camera evaluation context used by this component. */
 	GAMEPLAYCAMERAS_API TSharedPtr<UE::Cameras::FCameraEvaluationContext> GetEvaluationContext();
+
+	/** Returns whether an evaluation context exists in this component. */
+	bool HasEvaluationContext() const { return EvaluationContext.IsValid(); }
 
 public:
 
@@ -78,42 +75,18 @@ public:
 	 *
 	 * @param PlayerIndex        The player to activate the camera for.
 	 * @param bSetAsViewTarget   Whether to set this component's actor as the view target for the player.
-	 * @param ActivationMode     How to activate this camera into the player's camera system. Only valid 
-	 *                           and used when the player camera manager is running the camera system.
-	 *                           Must be 'Push' otherwise, when this component runs as a standalone camera
-	 *                           system.
 	 */
 	UFUNCTION(BlueprintCallable, Category=Camera)
-	GAMEPLAYCAMERAS_API void ActivateCameraForPlayerIndex(
-			int32 PlayerIndex, 
-			bool bSetAsViewTarget = true,
-			EGameplayCameraComponentActivationMode ActivationMode = EGameplayCameraComponentActivationMode::Push);
+	GAMEPLAYCAMERAS_API void ActivateCameraForPlayerIndex(int32 PlayerIndex, bool bSetAsViewTarget = true);
 
 	/** 
 	 * Activates the camera for the given player.
 	 *
 	 * @param PlayerController   The player to activate the camera for.
 	 * @param bSetAsViewTarget   Whether to set this component's actor as the view target for the player.
-	 * @param ActivationMode     How to activate this camera into the player's camera system. Only valid 
-	 *                           and used when the player camera manager is running the camera system.
-	 *                           Must be 'Push' otherwise, when this component runs as a standalone camera
-	 *                           system.
 	 */
 	UFUNCTION(BlueprintCallable, Category=Camera)
-	GAMEPLAYCAMERAS_API void ActivateCameraForPlayerController(
-			APlayerController* PlayerController,
-			bool bSetAsViewTarget = true,
-			EGameplayCameraComponentActivationMode ActivationMode = EGameplayCameraComponentActivationMode::Push);
-
-	/** 
-	 * Deactivates the camera.
-	 *
-	 * @param bImmediately       Whether to let this component's camera rigs gracefully blend out before
-	 *                           deactivating. If true, any running camera rigs will be frozen or forcibly
-	 *                           removed from the camera system.
-	 */
-	UFUNCTION(BlueprintCallable, Category=Camera)
-	GAMEPLAYCAMERAS_API void DeactivateCamera(bool bImmediately = false);
+	GAMEPLAYCAMERAS_API void ActivateCameraForPlayerController(APlayerController* PlayerController, bool bSetAsViewTarget = true);
 
 	/** Gets the shared camera evaluation data for this component's evaluation context. */
 	UFUNCTION(BlueprintPure, Category=Camera, meta=(DisplayName="Get Shared Camera Data"))
@@ -131,97 +104,176 @@ public:
 
 	/** Activates the given camera rig prefab in the base layer. */
 	UFUNCTION(BlueprintCallable, Category="Camera")
-	void ActivatePersistentBaseCameraRig(UCameraRigAsset* CameraRig);
+	GAMEPLAYCAMERAS_API FCameraRigInstanceID ActivatePersistentBaseCameraRig(UCameraRigAsset* CameraRig);
 
 	/** Activates the given camera rig prefab in the global layer. */
 	UFUNCTION(BlueprintCallable, Category="Camera")
-	void ActivatePersistentGlobalCameraRig(UCameraRigAsset* CameraRig);
+	GAMEPLAYCAMERAS_API FCameraRigInstanceID ActivatePersistentGlobalCameraRig(UCameraRigAsset* CameraRig);
 
 	/** Activates the given camera rig prefab in the visual layer. */
 	UFUNCTION(BlueprintCallable, Category="Camera")
-	void ActivatePersistentVisualCameraRig(UCameraRigAsset* CameraRig);
+	GAMEPLAYCAMERAS_API FCameraRigInstanceID ActivatePersistentVisualCameraRig(UCameraRigAsset* CameraRig);
+
+	/** Deactivates a previously activated base, global, or visual camera rig. */
+	UFUNCTION(BlueprintCallable, Category="Camera")
+	GAMEPLAYCAMERAS_API void DeactivateCameraRig(FCameraRigInstanceID InstanceID, bool bImmediately = false);
+
+public:
+
+	/** Starts a camera modifier rig on the global layer. */
+	UFUNCTION(BlueprintCallable, Category="Camera")
+	GAMEPLAYCAMERAS_API FCameraRigInstanceID StartGlobalCameraModifierRig(const UCameraRigAsset* CameraRig, int32 OrderKey = 0);
+
+	/** Starts a camera modifier rig on the visual layer. */
+	UFUNCTION(BlueprintCallable, Category="Camera")
+	GAMEPLAYCAMERAS_API FCameraRigInstanceID StartVisualCameraModifierRig(const UCameraRigAsset* CameraRig, int32 OrderKey = 0);
+
+	/** Stops a camera modifier rig on previously started on the global or visual layer. */
+	UFUNCTION(BlueprintCallable, Category="Camera")
+	GAMEPLAYCAMERAS_API void StopCameraModifierRig(FCameraRigInstanceID InstanceID, bool bImmediately = false);
+
+public:
+
+	/** Starts a new camera shake. */
+	UFUNCTION(BlueprintCallable, Category="Camera")
+	GAMEPLAYCAMERAS_API FCameraShakeInstanceID StartCameraShakeAsset(
+			const UCameraShakeAsset* CameraShake,
+			float ShakeScale = 1.f,
+			ECameraShakePlaySpace PlaySpace = ECameraShakePlaySpace::CameraLocal,
+			FRotator UserPlaySpaceRotation = FRotator::ZeroRotator);
+
+	/** Checks if a camera shake is running. */
+	UFUNCTION(BlueprintCallable, Category="Camera")
+	GAMEPLAYCAMERAS_API bool IsCameraShakeAssetPlaying(FCameraShakeInstanceID InInstanceID) const;
+
+	/** Stops a running camera shake. */
+	UFUNCTION(BlueprintCallable, Category="Camera")
+	GAMEPLAYCAMERAS_API bool StopCameraShakeAsset(FCameraShakeInstanceID InInstanceID, bool bImmediately = false);
+
+public:
+
+	/** Starts the given camera action. */
+	UFUNCTION(BlueprintCallable, Category="Camera")
+	GAMEPLAYCAMERAS_API FCameraActionInstanceID StartAction(const UCameraAction* CameraAction);
+
+	/** Returns whether the given camera action instance is still running. */
+	UFUNCTION(BlueprintCallable, Category="Camera")
+	GAMEPLAYCAMERAS_API bool IsActionRunning(FCameraActionInstanceID InInstanceID);
+
+	/** Stops the given camera action instance. */
+	UFUNCTION(BlueprintCallable, Category="Camera")
+	GAMEPLAYCAMERAS_API bool StopAction(FCameraActionInstanceID InInstanceID);
+
+	/** Stops all camera actions of a given class. */
+	UFUNCTION(BlueprintCallable, Category="Camera")
+	GAMEPLAYCAMERAS_API bool StopAllActionsOfClass(TSubclassOf<UCameraAction> InActionClass);
 
 public:
 
 	// UActorComponent interface
-	virtual void OnRegister() override;
-	virtual void BeginPlay() override;
-	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
-	virtual void OnComponentDestroyed(bool bDestroyingHierarchy) override;
-	virtual void Activate(bool bReset = false) override;
-	virtual void Deactivate() override;
-	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction *ThisTickFunction) override;
+	GAMEPLAYCAMERAS_API virtual void OnRegister() override;
+	GAMEPLAYCAMERAS_API virtual void BeginPlay() override;
+	GAMEPLAYCAMERAS_API virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+	GAMEPLAYCAMERAS_API virtual void OnComponentDestroyed(bool bDestroyingHierarchy) override;
+	GAMEPLAYCAMERAS_API virtual void Activate(bool bReset = false) override;
+	GAMEPLAYCAMERAS_API virtual void Deactivate() override;
+	GAMEPLAYCAMERAS_API virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction *ThisTickFunction) override;
 #if WITH_EDITOR
-	virtual bool GetEditorPreviewInfo(float DeltaTime, FMinimalViewInfo& ViewOut) override;
+	GAMEPLAYCAMERAS_API virtual bool GetEditorPreviewInfo(float DeltaTime, FMinimalViewInfo& ViewOut) override;
 #endif 
 
 	// USceneComponent interface.
-	virtual void OnUpdateTransform(EUpdateTransformFlags UpdateTransformFlags, ETeleportType Teleport) override;
+	GAMEPLAYCAMERAS_API virtual void OnUpdateTransform(EUpdateTransformFlags UpdateTransformFlags, ETeleportType Teleport) override;
 
 	// UObject interface.
-	virtual void BeginDestroy() override;
+	GAMEPLAYCAMERAS_API virtual void BeginDestroy() override;
 #if WITH_EDITOR
-	virtual void PostEditChangeProperty( struct FPropertyChangedEvent& PropertyChangedEvent) override;
+	GAMEPLAYCAMERAS_API virtual void PostEditChangeProperty( struct FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
 
-	static void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
+	GAMEPLAYCAMERAS_API static void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
 
 	// IGameplayCameraSystemHost interface.
 	virtual UObject* GetAsObject() override { return this; }
 
 public:
 
-	bool CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult);
+	// Internal API
 
 #if WITH_EDITOR
 	GAMEPLAYCAMERAS_API void OnDrawVisualizationHUD(const FViewport* Viewport, const FSceneView* SceneView, FCanvas* Canvas) const;
 #endif  // WITH_EDITOR
 
+public:
+
+	// Deprecated API
+	
+	UFUNCTION(BlueprintCallable, Category="Camera", meta=(DeprecatedFunction, DeprecatedMessage="Please use Deactivate"))
+	void DeactivateCamera(bool bImmediately = false) { Deactivate(); }
+
 protected:
 
 	// UGameplayCameraComponentBase interface.
-	virtual UCameraAsset* GetCameraAsset() PURE_VIRTUAL(UGameplayCameraComponentBase::GetCameraAsset, return nullptr;)
-	virtual void OnUpdateCameraEvaluationContext(bool bForceApplyParameterOverrides) {}
+	virtual UCameraAsset* OnCreateEvaluationContext() { return nullptr; }
+	virtual void OnUpdateEvaluationContext(bool bForceApplyParameterOverrides) {}
 
-	void UpdateCameraEvaluationContext(bool bForceApplyParameterOverrides);
-	bool HasCameraEvaluationContext() const { return EvaluationContext.IsValid(); }
+	void UpdateEvaluationContext(bool bForceApplyParameterOverrides);
 
+	void GetChangedParameterOverrides(
+			const FInstancedPropertyBag& InParameterOverrides,
+			FInstancedPropertyBag& InOutCachedParameterOverrides,
+			TArray<FGuid>& OutChangedParameterGuids);
+	
 	bool IsEditorWorld() const;
 	void UpdateControlRotationIfNeeded();
 
 #if WITH_EDITOR
-	void ReinitializeCameraEvaluationContext(
+	void ReinitializeEvaluationContext(
 			const FCameraVariableTableAllocationInfo& VariableTableAllocationInfo,
 			const FCameraContextDataTableAllocationInfo& ContextDataTableAllocationInfo);
-	void RecreateEditorWorldCameraEvaluationContext();
+	void RecreateEditorWorldEvaluationContext();
+
+	void CreateCameraSpriteComponent(const FString& SpriteTexturePath);
 #endif  // WITH_EDITOR
 
 private:
 
 	bool CanRunCameraSystem() const;
-	void EnsureCameraSystemHost();
+	bool EnsureCameraSystemHostIfNeeded();
+	void DestroyCameraSystemHost();
 
-	void CreateCameraEvaluationContext(APlayerController* PlayerController);
-	void DestroyCameraEvaluationContext();
+	void EnsureEvaluationContext(APlayerController* PlayerController);
+	void DestroyEvaluationContext();
 
-	void ActivateCameraEvaluationContext(APlayerController* PlayerController, IGameplayCameraSystemHost* Host, EGameplayCameraComponentActivationMode ActivationMode);
+	void EnsureOutputCameraComponent();
 	void UpdateOutputCameraComponent();
-	void DeactivateCameraEvaluationContext(bool bImmediately);
-	void CheckPendingDeactivation();
 
 #if WITH_EDITOR
 	void AutoManageEditorPreviewEvaluator();
 	void OnEditorPreviewCameraRigIndexChanged();
+	void UpdateCameraSpriteComponent();
 #endif  // WITH_EDITOR
 
 public:
 
 	/**
-	 * If AutoActivate is set, auto-activates this component's camera for the given player.
-	 * This is equivalent to calling ActivateCameraForPlayerIndex on BeginPlay.
+	 * The player controller to bind to by default.
+	 *
+	 * Auto-activation and explicit calls to Activate will use this player, if valid. Calls to 
+	 * ActivateCameraForPlayerIndex and ActivateCameraForPlayerController will use their given player, 
+	 * but fall back to this player if they are given an invalid parameter.
 	 */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category=Activation, meta=(EditCondition="bAutoActivate"))
-	TEnumAsByte<EAutoReceiveInput::Type> AutoActivateForPlayer;
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category=Activation)
+	TEnumAsByte<EAutoReceiveInput::Type> DefaultPlayer = EAutoReceiveInput::Player0;
+
+	/**
+	 * When enabled, this camera component runs its own camera system when activated, which
+	 * makes it possible for it to run independently. When disabled, this camera component
+	 * only creates an evaluation context that must be run with an external camera system,
+	 * such as the Gameplay Cameras Player Camera Manager.
+	 */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category=Camera)
+	bool bRunStandaloneCameraSystem = true;
 
 	/**
 	 * Specifies whether this component should set the player controller's control rotation 
@@ -229,25 +281,48 @@ public:
 	 * player controller is associated with this component, and the view target is that
 	 * component.
 	 */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category=Camera)
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category=Camera, meta=(EditCondition="bRunStandaloneCameraSystem"))
 	bool bSetControlRotationWhenViewTarget = false;
+
+	/**
+	 * Enables or disables playback mode, which turns of any standalone camera system evaluation
+	 * and lets the output camera component be manipulated externally. This is useful when the
+	 * evaluated camera was recorded (e.g. with Take Recorder) and turned into keyframed animation.
+	 */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category=Camera)
+	bool bPlaybackMode = false;
 
 #if WITH_EDITORONLY_DATA
 
 	/** Whether to run this camera in editor. */
-	UPROPERTY(EditAnywhere, Category=Camera)
+	UPROPERTY(EditAnywhere, Category=EditorCamera)
 	bool bRunInEditor = true;
 
 	/** The camera rig to run in the editor. */
-	UPROPERTY(EditAnywhere, Category=Camera, meta=(EditCondition="bRunInEditor"))
+	UPROPERTY(EditAnywhere, Category=EditorCamera, meta=(EditCondition="bRunInEditor"))
 	int32 EditorPreviewCameraRigIndex = 0;
+
+	/**
+	 * When the output camera's location is within this distance of the root, hide the editor sprite.
+	 * Set this value to zero or negative to never hide the editor sprite.
+	 */
+	UPROPERTY(EditAnywhere, Category=EditorCamera)
+	float EditorSpriteHiddenWhenOutputCameraWithinDistance = 100.f;
 
 #endif  // WITH_EDITORONLY_DATA
 
 private:
 
+	/**
+	 * Camera component that receives the "output" of the hosted camera system when bRunStandaloneCameraSystem
+	 * is enabled.
+	 */
 	UPROPERTY(Transient)
 	TObjectPtr<UCineCameraComponent> OutputCameraComponent;
+
+	/** Whether the output camera component was auto-created, or obtained from the parent actor. */
+	UPROPERTY()
+	bool bIsOwnedOutputCameraComponent = false;
 
 private:
 
@@ -257,14 +332,8 @@ private:
 	/** Evaluation context. */
 	TSharedPtr<FGameplayCameraComponentEvaluationContext> EvaluationContext;
 
-	/** The camera system in which to check for running rigs before deactivating our evaluation context. */
-	TWeakPtr<FCameraSystemEvaluator> PendingDeactivateCameraSystemEvaluator;
-
 	/** Whether to force a camera cut next frame. */
 	bool bIsCameraCutNextFrame = false;
-
-	/** Whether to check for a pending deactivation. */
-	bool bIsPendingDeactivate = false;
 
 #if WITH_EDITOR
 	

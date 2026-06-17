@@ -451,7 +451,7 @@ void FUIFrameworkWidgetTree::AuthorityTest() const
 {
 	if (ReplicatedOwner == nullptr || !ReplicatedOwner->HasAuthority())
 	{
-		UE_LOG(LogUIFramework, Warning, TEXT("Can't run the WidgetTree tests on local."));
+		UE_LOGF(LogUIFramework, Warning, "Can't run the WidgetTree tests on local.");
 		return;
 	}
 
@@ -526,7 +526,7 @@ void FUIFrameworkWidgetTree::AuthorityTest() const
 			}
 		}
 	}
-	UE_LOG(LogUIFramework, Log, TEXT("Completed WidgetTree tests"));
+	UE_LOGF(LogUIFramework, Log, "Completed WidgetTree tests");
 }
 
 void FUIFrameworkWidgetTree::LogTreeInternal(const FUIFrameworkWidgetTreeEntry& ParentEntry, FString Spaces) const
@@ -536,7 +536,7 @@ void FUIFrameworkWidgetTree::LogTreeInternal(const FUIFrameworkWidgetTreeEntry& 
 	{
 		if (ParentEntry.ChildId == Entry.ParentId)
 		{
-			UE_LOG(LogUIFramework, Log, TEXT("%s%s"), *Spaces, Entry.Child ? *Entry.Child->GetName() : TEXT("<unknow>"));
+			UE_LOGF(LogUIFramework, Log, "%ls%ls", *Spaces, Entry.Child ? *Entry.Child->GetName() : TEXT("<unknow>"));
 			LogTreeInternal(Entry, Spaces);
 		}
 	}
@@ -544,13 +544,13 @@ void FUIFrameworkWidgetTree::LogTreeInternal(const FUIFrameworkWidgetTreeEntry& 
 
 void FUIFrameworkWidgetTree::LogTree() const
 {
-	UE_LOG(LogUIFramework, Log, TEXT("WidgetTree for owner '%s'."), ReplicatedOwner ? *ReplicatedOwner->GetPathName() : TEXT("<none>"));
+	UE_LOGF(LogUIFramework, Log, "WidgetTree for owner '%ls'.", ReplicatedOwner ? *ReplicatedOwner->GetPathName() : TEXT("<none>"));
 
 	for (FUIFrameworkWidgetTreeEntry Entry : Entries)
 	{
 		if (Entry.ParentId.IsRoot())
 		{
-			UE_LOG(LogUIFramework, Log, TEXT(">%s"), Entry.Child ? *Entry.Child->GetName() : TEXT("<unknow>"));
+			UE_LOGF(LogUIFramework, Log, ">%ls", Entry.Child ? *Entry.Child->GetName() : TEXT("<unknow>"));
 			LogTreeInternal(Entry, TEXT(">"));
 		}
 	}
@@ -561,7 +561,7 @@ void FUIFrameworkWidgetTree::AuthorityLogWidgetsChildrenInternal(UUIFrameworkWid
 	Spaces.AppendChar(TEXT('>'));
 	Widget->AuthorityForEachChildren([this, &Spaces](UUIFrameworkWidget* Child)
 		{
-			UE_LOG(LogUIFramework, Log, TEXT("%s%s"), *Spaces, Child ? *Child->GetName() : TEXT("<unknow>"));
+			UE_LOGF(LogUIFramework, Log, "%ls%ls", *Spaces, Child ? *Child->GetName() : TEXT("<unknow>"));
 			if (Child)
 			{
 				AuthorityLogWidgetsChildrenInternal(Child, Spaces);
@@ -578,7 +578,7 @@ void FUIFrameworkWidgetTree::LocalLogWidgetsChildrenInternal(const UWidget* UMGW
 		for (int32 Index = 0; Index < Count; ++Index)
 		{
 			UWidget* ChildWidget = UMGPanel->GetChildAt(Index);
-			UE_LOG(LogUIFramework, Log, TEXT("%s%s"), *Spaces, ChildWidget ? *ChildWidget->GetName() : TEXT("<unknow>"));
+			UE_LOGF(LogUIFramework, Log, "%ls%ls", *Spaces, ChildWidget ? *ChildWidget->GetName() : TEXT("<unknow>"));
 			if (ChildWidget)
 			{
 				LocalLogWidgetsChildrenInternal(ChildWidget, Spaces);
@@ -593,17 +593,17 @@ void FUIFrameworkWidgetTree::LogWidgetsChildren() const
 	{
 		return;
 	}
-	UE_LOG(LogUIFramework, Log, TEXT("Widgets Child for owner '%s'."), *ReplicatedOwner->GetPathName());
+	UE_LOGF(LogUIFramework, Log, "Widgets Child for owner '%ls'.", *ReplicatedOwner->GetPathName());
 
 	if (ReplicatedOwner->HasAuthority())
 	{
-		UE_LOG(LogUIFramework, Log, TEXT("== Authority =="));
+		UE_LOGF(LogUIFramework, Log, "== Authority ==");
 
 		for (FUIFrameworkWidgetTreeEntry Entry : Entries)
 		{
 			if (Entry.ParentId.IsRoot())
 			{
-				UE_LOG(LogUIFramework, Log, TEXT(">%s"), Entry.Child ? *Entry.Child->GetName() : TEXT("<unknow>"));
+				UE_LOGF(LogUIFramework, Log, ">%ls", Entry.Child ? *Entry.Child->GetName() : TEXT("<unknow>"));
 				if (Entry.Child)
 				{
 					AuthorityLogWidgetsChildrenInternal(Entry.Child, TEXT(">"));
@@ -613,7 +613,7 @@ void FUIFrameworkWidgetTree::LogWidgetsChildren() const
 	}
 	else
 	{
-		UE_LOG(LogUIFramework, Log, TEXT("== Local =="));
+		UE_LOGF(LogUIFramework, Log, "== Local ==");
 
 		for (FUIFrameworkWidgetTreeEntry Entry : Entries)
 		{
@@ -621,7 +621,7 @@ void FUIFrameworkWidgetTree::LogWidgetsChildren() const
 			{
 				UWidget* UMGWidget = Entry.Child ? Entry.Child->LocalGetUMGWidget() : nullptr;
 
-				UE_LOG(LogUIFramework, Log, TEXT(">%s"), UMGWidget ? *UMGWidget->GetName() : TEXT("<unknow>"));
+				UE_LOGF(LogUIFramework, Log, ">%ls", UMGWidget ? *UMGWidget->GetName() : TEXT("<unknow>"));
 				if (UMGWidget)
 				{
 					LocalLogWidgetsChildrenInternal(UMGWidget, TEXT(">"));

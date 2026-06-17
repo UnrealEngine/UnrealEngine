@@ -231,7 +231,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = RigVMNode)
 	virtual bool IsDefinedAsConstant() const { return false; }
 
-	// Returns true if the node is defined as non-varying
+	// Returns true if the node is defined as varying
 	UFUNCTION(BlueprintCallable, Category = RigVMNode)
 	virtual bool IsDefinedAsVarying() const { return false; }
 
@@ -300,22 +300,13 @@ public:
 	UFUNCTION(BlueprintCallable, Category = RigVMNode)
 	FName GetPreviousFName() const { return PreviousName; }
 
-	UE_DEPRECATED(5.3, "Please, use GetInstructionsForVM with Context param")
-	const TArray<int32>& GetInstructionsForVM(URigVM* InVM, const FRigVMASTProxy& InProxy = FRigVMASTProxy()) const	{ static TArray<int32> Dummy; return Dummy;	}
-
 	// Returns the indices of associated instructions for this node
 	UE_API const TArray<int32>& GetInstructionsForVM(const FRigVMExtendedExecuteContext& Context, URigVM* InVM, const FRigVMASTProxy& InProxy = FRigVMASTProxy()) const;
-
-	UE_DEPRECATED(5.3, "Please, use GetInstructionVisitedCount with Context param")
-	virtual int32 GetInstructionVisitedCount(URigVM* InVM, const FRigVMASTProxy& InProxy = FRigVMASTProxy()) const { return 0; }
 
 	// Returns the number of visited / run instructions for this node
 	UE_API virtual int32 GetInstructionVisitedCount(const FRigVMExtendedExecuteContext& Context, URigVM* InVM, const FRigVMASTProxy& InProxy = FRigVMASTProxy()) const;
 
-	UE_DEPRECATED(5.3, "Please, use GetInstructionMicroSeconds with Context param")
-	double GetInstructionMicroSeconds(URigVM* InVM, const FRigVMASTProxy& InProxy = FRigVMASTProxy()) const { return 0.0; }
-
-	// Returns the accumulated duration of all of instructions for this node 
+	// Returns the accumulated duration of all of instructions for this node
 	UE_API double GetInstructionMicroSeconds(const FRigVMExtendedExecuteContext& Context, URigVM* InVM, const FRigVMASTProxy& InProxy = FRigVMASTProxy()) const;
 
 	// return true if this node is a loop node
@@ -470,6 +461,7 @@ protected:
 	UE_API virtual FText GetToolTipTextForPin(const URigVMPin* InPin) const;
 	virtual bool AllowsLinksOn(const URigVMPin* InPin) const { return true; }
 	virtual bool ShouldInputPinComputeLazily(const URigVMPin* InPin) const { return false; }
+	virtual bool IsPinConstant(const URigVMPin* InPin) const { return false; }
 	UE_API virtual FString GetOriginalDefaultValueForRootPin(const URigVMPin* InRootPin) const;
 
 	UE_API void UpdateTraitRootPinNames();

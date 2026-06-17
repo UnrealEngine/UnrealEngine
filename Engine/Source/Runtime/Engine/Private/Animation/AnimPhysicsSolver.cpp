@@ -81,7 +81,7 @@ FAnimPhysShape FAnimPhysShape::MakeBox(const FVector& Extents)
 	// if we encounter it.
 	if (Extents.SizeSquared() <= UE_SMALL_NUMBER)
 	{
-// 		UE_LOG(LogAnimation, Warning, TEXT("AnimDynamics: Attempted to create a simulation box with 0 volume, this introduces NaNs into the simulation. Adjusting box extents to (1.0f,1.0f,1.0f)"));
+// 		UE_LOGF(LogAnimation, Warning, "AnimDynamics: Attempted to create a simulation box with 0 volume, this introduces NaNs into the simulation. Adjusting box extents to (1.0f,1.0f,1.0f)");
 		HalfExtents = FVector(0.5f);
 	}
 
@@ -488,6 +488,16 @@ void FAnimPhys::ScaleRigidBodyMass(FAnimPhysRigidBody* InOutRigidBody, float Sca
 	InOutRigidBody->AngularMomentum *= Scale;
 	InOutRigidBody->InverseWorldSpaceTensor *= 1.0f / Scale;
 	InOutRigidBody->InertiaTensor *= Scale;
+}
+
+void FAnimPhys::RigidBodyShapeScaleUpdate(FAnimPhysRigidBody* InOutRigidBody, float Scale)
+{
+	const float InertialScaleFactor = Scale * Scale;
+
+	InOutRigidBody->AngularMomentum *= InertialScaleFactor;
+	InOutRigidBody->InverseWorldSpaceTensor *= 1.0f / InertialScaleFactor;
+	InOutRigidBody->InertiaTensor *= InertialScaleFactor;
+	InOutRigidBody->InverseTensorWithoutMass *= 1.0f / InertialScaleFactor;
 }
 
 FQuat FAnimPhys::DiffQ(const FQuat& InOrientation, const FMatrix &InInverseTensor, const FVector& InAngularMomentum)

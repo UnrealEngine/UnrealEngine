@@ -43,7 +43,7 @@ UEnvQueryGenerator_BlueprintBase::UEnvQueryGenerator_BlueprintBase(const FObject
 
 	if (CallMode == ECallMode::Invalid && GetClass() != StopAtClass)
 	{
-		UE_LOG(LogEQS, Error, TEXT("Blueprint Generator class %s doesn't override DoItemGeneration or DoItemGenerationFromActors and can't generate anything."), *GetNameSafe(GetClass()));
+		UE_LOGF(LogEQS, Error, "Blueprint Generator class %ls doesn't override DoItemGeneration or DoItemGenerationFromActors and can't generate anything.", *GetNameSafe(GetClass()));
 	}
 }
 
@@ -76,7 +76,7 @@ void UEnvQueryGenerator_BlueprintBase::GenerateItems(FEnvQueryInstance& QueryIns
 	}
 	else
 	{
-		UE_LOG(LogEQS, Warning, TEXT("Blueprint generator %s with class %s doesn't override DoItemGeneration or DoItemGenerationFromActors and can't generate anything."), *GetName(), *GetNameSafe(GetClass()));
+		UE_LOGF(LogEQS, Warning, "Blueprint generator %ls with class %ls doesn't override DoItemGeneration or DoItemGenerationFromActors and can't generate anything.", *GetName(), *GetNameSafe(GetClass()));
 	}
 	CachedQueryInstance = NULL;
 }
@@ -90,7 +90,7 @@ void UEnvQueryGenerator_BlueprintBase::AddGeneratedVector(FVector Vector) const
 	}
 	else
 	{
-		UE_LOG(LogEQS, Error, TEXT("Trying to generate a Vector item while generator %s is configured to produce Actor items")
+		UE_LOGF(LogEQS, Error, "Trying to generate a Vector item while generator %ls is configured to produce Actor items"
 			, *GetName());
 	}
 }
@@ -104,7 +104,7 @@ void UEnvQueryGenerator_BlueprintBase::AddGeneratedActor(AActor* Actor) const
 	}
 	else
 	{
-		UE_LOG(LogEQS, Error, TEXT("Trying to generate an Actor item while generator %s is configured to produce Vector items. Will use Actor\'s location, but please update your BP code.")
+		UE_LOGF(LogEQS, Error, "Trying to generate an Actor item while generator %ls is configured to produce Vector items. Will use Actor\'s location, but please update your BP code."
 			, *GetName());
 		if (Actor)
 		{

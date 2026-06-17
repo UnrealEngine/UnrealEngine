@@ -9,12 +9,14 @@
 #include "Animation/Skeleton.h"
 #include "Engine/SkeletalMesh.h"
 #include "ThumbnailHelpers.h"
+#include "UObject/PackageReload.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SkeletonThumbnailRenderer)
 
 USkeletonThumbnailRenderer::USkeletonThumbnailRenderer(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
+	PackageReloadedHandle = FCoreUObjectDelegates::OnPackageReloaded.AddUObject(this, &USkeletonThumbnailRenderer::HandlePackageReloaded);
 }
 
 bool USkeletonThumbnailRenderer::CanVisualizeAsset(UObject* Object)
@@ -83,7 +85,36 @@ EThumbnailRenderFrequency USkeletonThumbnailRenderer::GetThumbnailRenderFrequenc
 
 void USkeletonThumbnailRenderer::BeginDestroy()
 {
+	FCoreUObjectDelegates::OnPackageReloaded.Remove(PackageReloadedHandle);
+
 	ThumbnailSceneCache.Clear();
 
 	Super::BeginDestroy();
+}
+
+void USkeletonThumbnailRenderer::HandlePackageReloaded(EPackageReloadPhase Phase, FPackageReloadedEvent* Event)
+{
+	if (Phase != EPackageReloadPhase::PrePackageFixup || Event == nullptr)
+	{
+		return;
+	}
+
+	for (const TPair<UObject*, UObject*>& Pair : Event->GetRepointedObjects())
+	{
+		// We use the Value to check for the new skeletal mesh because the thumbnail scene caches using the object path
+		// and during a reload the old asset package is renamed, changing its path
+		if (Pair.Value)
+		{
+			if (Pair.Value->IsA<USkeleton>())
+			{
+				ThumbnailSceneCache.RemoveThumbnailScene(Pair.Value);
+			}
+			else if (Pair.Value->IsA<USkeletalMesh>())
+			{
+				// We can't easily tell if our preview skeletal mesh is reloaded
+				// Since asset reload is rare, just clear any cached data
+				ThumbnailSceneCache.Clear();
+			}
+		}
+	}
 }

@@ -42,13 +42,13 @@ bool FDDCBackend::Initialize(const FString& ConfigEntry)
 	bool bAllowRemote = true;
 	FParse::Bool(*ConfigEntry, TEXT("RemoteStorage="), bAllowRemote);
 
-	UE_LOG(LogVirtualization, Log, TEXT("[%s] Bucket set to '%s"), *GetDebugName(), *BucketName);
-	UE_LOG(LogVirtualization, Log, TEXT("[%s] Use of local storage set to '%s"), *GetDebugName(), bAllowLocal ? TEXT("true") : TEXT("false"));
-	UE_LOG(LogVirtualization, Log, TEXT("[%s] Use of remote storage set to '%s"), *GetDebugName(), bAllowRemote ? TEXT("true") : TEXT("false"));
+	UE_LOGF(LogVirtualization, Log, "[%ls] Bucket set to '%ls", *GetDebugName(), *BucketName);
+	UE_LOGF(LogVirtualization, Log, "[%ls] Use of local storage set to '%ls", *GetDebugName(), bAllowLocal ? TEXT("true") : TEXT("false"));
+	UE_LOGF(LogVirtualization, Log, "[%ls] Use of remote storage set to '%ls", *GetDebugName(), bAllowRemote ? TEXT("true") : TEXT("false"));
 
 	if (!bAllowLocal && !bAllowRemote)
 	{
-		UE_LOG(LogVirtualization, Error, TEXT("[%s] LocalStorage and RemoteStorage cannot both be disabled"), *GetDebugName());
+		UE_LOGF(LogVirtualization, Error, "[%ls] LocalStorage and RemoteStorage cannot both be disabled", *GetDebugName());
 		return false;
 	}
 
@@ -109,7 +109,6 @@ bool FDDCBackend::PushData(TArrayView<FPushRequest> Requests, EPushFlags Flags)
 			UE::DerivedData::FCacheRecordBuilder RecordBuilder(Key);
 			RecordBuilder.AddValue(ToDerivedDataValueId(Request.GetIdentifier()), DerivedDataValue);
 
-			UE::DerivedData::FCachePutResponse Result;
 			auto Callback = [&Request, &bWasSuccess](UE::DerivedData::FCachePutResponse&& Response)
 			{
 				if (Response.Status == UE::DerivedData::EStatus::Ok)

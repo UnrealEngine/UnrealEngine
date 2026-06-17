@@ -7,6 +7,8 @@ Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "OidcToken", "OidcToken.cspr
 EndProject
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "EpicGames.OIDC", "..\Shared\EpicGames.OIDC\EpicGames.OIDC.csproj", "{0294CA43-7BF9-4DD6-8697-685D8E0137ED}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "OidcToken.Tests", "OidcToken.Tests\OidcToken.Tests.csproj", "{B2E45B9D-2819-4B5A-9CC6-1633D730DF2A}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -21,6 +23,10 @@ Global
 		{0294CA43-7BF9-4DD6-8697-685D8E0137ED}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{0294CA43-7BF9-4DD6-8697-685D8E0137ED}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{0294CA43-7BF9-4DD6-8697-685D8E0137ED}.Release|Any CPU.Build.0 = Release|Any CPU
+		{B2E45B9D-2819-4B5A-9CC6-1633D730DF2A}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{B2E45B9D-2819-4B5A-9CC6-1633D730DF2A}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{B2E45B9D-2819-4B5A-9CC6-1633D730DF2A}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{B2E45B9D-2819-4B5A-9CC6-1633D730DF2A}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

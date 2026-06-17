@@ -3,6 +3,7 @@
 #include "Retargeter/RetargetOps/FKChainsOp.h"
 
 #include "IKRigObjectVersion.h"
+#include "Retargeter/IKRetargetOpUtils.h"
 #include "Retargeter/RetargetOps/PelvisMotionOp.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(FKChainsOp)
@@ -785,26 +786,17 @@ const UClass* FIKRetargetFKChainsOpSettings::GetControllerType() const
 
 void FIKRetargetFKChainsOpSettings::CopySettingsAtRuntime(const FIKRetargetOpSettingsBase* InSettingsToCopyFrom)
 {
-	// copies everything except the ChainsToRetarget array (those are copied below, only for already existing chains)
-	const TArray<FName> PropertiesToIgnore = {"ChainsToRetarget"};
+	// copy everything except the chains
+	const TArray<FName> PropertiesToIgnore = {GET_MEMBER_NAME_CHECKED(FIKRetargetFKChainsOpSettings, ChainsToRetarget)};
 	FIKRetargetOpBase::CopyStructProperties(
 		FIKRetargetFKChainsOpSettings::StaticStruct(),
 		InSettingsToCopyFrom,
 		this,
 		PropertiesToIgnore);
-	
-	// copy settings only for chains that the op has initialized
+
+	// copy chains
 	const FIKRetargetFKChainsOpSettings* NewSettings = reinterpret_cast<const FIKRetargetFKChainsOpSettings*>(InSettingsToCopyFrom);
-	for (const FRetargetFKChainSettings& NewChainSettings : NewSettings->ChainsToRetarget)
-	{
-		for (FRetargetFKChainSettings& ChainSettings : ChainsToRetarget)
-		{
-			if (ChainSettings.TargetChainName == NewChainSettings.TargetChainName)
-			{
-				ChainSettings = NewChainSettings;
-			}
-		}
-	}
+	IKRetargetOpUtils::CopyChainSettingsAtRuntime(NewSettings->ChainsToRetarget, ChainsToRetarget);
 }
 
 bool FIKRetargetFKChainsOp::Initialize(
@@ -1164,28 +1156,17 @@ void FIKRetargetFKChainsOp::SaveDebugData(const TArray<FTransform>& OutTargetGlo
 
 void FIKRetargetFKChainsOp::ResetChainSettingsToDefault(const FName& InChainName)
 {
-	for (FRetargetFKChainSettings& ChainToRetarget : Settings.ChainsToRetarget)
-	{
-		if (ChainToRetarget.TargetChainName == InChainName)
-		{
-			ChainToRetarget = FRetargetFKChainSettings(InChainName);
-			return;
-		}
-	}
+	IKRetargetOpUtils::ResetChainSettingsToDefault(Settings.ChainsToRetarget, InChainName);
 }
 
 bool FIKRetargetFKChainsOp::AreChainSettingsAtDefault(const FName& InChainName)
 {
-	for (FRetargetFKChainSettings& ChainToRetarget : Settings.ChainsToRetarget)
-	{
-		if (ChainToRetarget.TargetChainName == InChainName)
-		{
-			FRetargetFKChainSettings DefaultSettings = FRetargetFKChainSettings();
-			return ChainToRetarget == DefaultSettings;
-		}
-	}
+	return IKRetargetOpUtils::AreChainSettingsAtDefault(Settings.ChainsToRetarget, InChainName);
+}
 
-	return true;
+uint8* FIKRetargetFKChainsOp::GetChainSettingsMemory(const FName InChainName)
+{
+	return IKRetargetOpUtils::GetChainSettingsMemory(Settings.ChainsToRetarget, InChainName);
 }
 
 #endif

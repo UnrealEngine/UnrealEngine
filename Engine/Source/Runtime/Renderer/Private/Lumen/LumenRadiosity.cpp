@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "LumenRadiosity.h"
-#include "RendererPrivate.h"
 #include "ScenePrivate.h"
 #include "SceneUtils.h"
 #include "PipelineStateCache.h"
@@ -15,6 +14,8 @@
 #include "LumenHardwareRayTracingCommon.h"
 #include "BlueNoise.h"
 #include "ShaderPrintParameters.h"
+#include "DeferredShadingRenderer.h"
+#include "Rendering/NaniteResources.h"
 
 int32 GLumenRadiosity = 1;
 FAutoConsoleVariableRef CVarLumenRadiosity(
@@ -112,20 +113,18 @@ FAutoConsoleVariableRef CVarLumenRadiosityDistanceFieldSurfaceBias(
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
-float GLumenRadiosityHardwareRayTracingSurfaceBias = 0.1f;
-FAutoConsoleVariableRef CVarLumenRadiosityHardwareRayTracingSurfaceBias(
-	TEXT("r.LumenScene.Radiosity.HardwareRayTracing.SurfaceBias"),
-	GLumenRadiosityHardwareRayTracingSurfaceBias,
-	TEXT("."),
+static TAutoConsoleVariable<float> CVarLumenRadiosityHardwareRayTracingBias(
+	TEXT("r.LumenScene.Radiosity.HardwareRayTracing.Bias"),
+	0.1f,
+	TEXT("Bias along the ray direction, useful when the Ray Tracing geometry doesn't match the GBuffer (Nanite Proxy geometry)"),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
-float GLumenRadiosityHardwareRayTracingSurfaceSlopeBias = 0.2f;
-FAutoConsoleVariableRef CVarLumenRadiosityHardwareRayTracingSlopeSurfaceBias(
-	TEXT("r.LumenScene.Radiosity.HardwareRayTracing.SlopeSurfaceBias"),
-	GLumenRadiosityHardwareRayTracingSurfaceSlopeBias,
-	TEXT("."),
-	ECVF_Scalability | ECVF_RenderThreadSafe
+static TAutoConsoleVariable<float> CVarLumenRadiosityHardwareRayTracingNormalBias(
+	TEXT("r.LumenScene.Radiosity.HardwareRayTracing.NormalBias"),
+	0.1f,
+	TEXT("Bias along the shading normal, useful when the Ray Tracing geometry doesn't match the GBuffer (Nanite Proxy geometry)"),
+	ECVF_RenderThreadSafe
 );
 
 static TAutoConsoleVariable<int32> CVarLumenRadiosityHardwareRayTracing(
@@ -263,6 +262,19 @@ uint32 LumenRadiosity::GetAtlasDownsampleFactor()
 {
 	// Must match RADIOSITY_ATLAS_DOWNSAMPLE_FACTOR
 	return 1;
+}
+
+void LumenRadiosity::ClearSurfaceCacheAtlas(FRDGBuilder& GraphBuilder, const FLumenSceneFrameTemporaries& FrameTemporaries, const FGlobalShaderMap* GlobalShaderMap)
+{
+	if (FrameTemporaries.IndirectLightingAtlas)
+	{
+		AddClearRenderTargetPass(GraphBuilder, FrameTemporaries.IndirectLightingAtlas);
+	}
+
+	if (FrameTemporaries.RadiosityNumFramesAccumulatedAtlas)
+	{
+		AddClearRenderTargetPass(GraphBuilder, FrameTemporaries.RadiosityNumFramesAccumulatedAtlas);
+	}
 }
 
 FIntPoint FLumenSceneData::GetRadiosityAtlasSize() const
@@ -405,7 +417,7 @@ class FLumenRadiosityDistanceFieldTracingCS : public FGlobalShader
 			return false;
 		}
 
-		return DoesPlatformSupportLumenGI(Parameters.Platform);
+		return DoesPlatformSupportLumenGI(Parameters.Platform) && ShouldCompileDistanceFieldShaders(Parameters.Platform);
 	}
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
@@ -429,9 +441,9 @@ class FLumenRadiosityHardwareRayTracing : public FLumenHardwareRayTracingShaderB
 		RDG_BUFFER_ACCESS(HardwareRayTracingIndirectArgs, ERHIAccess::IndirectArgs | ERHIAccess::SRVCompute)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenRadiosityTexelTraceParameters, RadiosityTexelTraceParameters)
 		SHADER_PARAMETER(uint32, NumThreadsToDispatch)
-		SHADER_PARAMETER(float, MinTraceDistance)
 		SHADER_PARAMETER(float, MaxTraceDistance)
-		SHADER_PARAMETER(float, SurfaceBias)
+		SHADER_PARAMETER(float, RayTracingBias)
+		SHADER_PARAMETER(float, RayTracingNormalBias)
 		SHADER_PARAMETER(float, HeightfieldSurfaceBias)
 		SHADER_PARAMETER(float, MaxRayIntensity)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D, RWTraceRadianceAtlas)
@@ -439,9 +451,8 @@ class FLumenRadiosityHardwareRayTracing : public FLumenHardwareRayTracingShaderB
 	END_SHADER_PARAMETER_STRUCT()
 
 	class FAvoidSelfIntersectionsMode : SHADER_PERMUTATION_ENUM_CLASS("AVOID_SELF_INTERSECTIONS_MODE", LumenHardwareRayTracing::EAvoidSelfIntersectionsMode);
-	class FSurfaceCacheAlphaMasking : SHADER_PERMUTATION_BOOL("SURFACE_CACHE_ALPHA_MASKING");
 	class FProbeOcclusion : SHADER_PERMUTATION_BOOL("PROBE_OCCLUSION");
-	using FPermutationDomain = TShaderPermutationDomain<FLumenHardwareRayTracingShaderBase::FBasePermutationDomain, FAvoidSelfIntersectionsMode, FSurfaceCacheAlphaMasking, FProbeOcclusion>;
+	using FPermutationDomain = TShaderPermutationDomain<FLumenHardwareRayTracingShaderBase::FBasePermutationDomain, FAvoidSelfIntersectionsMode, FProbeOcclusion>;
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, Lumen::ERayTracingShaderDispatchType ShaderDispatchType, FShaderCompilerEnvironment& OutEnvironment)
 	{
@@ -460,11 +471,6 @@ class FLumenRadiosityHardwareRayTracing : public FLumenHardwareRayTracingShaderB
 		FPermutationDomain PermutationVector(Parameters.PermutationId);
 				
 		if (PermutationVector.Get<FAvoidSelfIntersectionsMode>() != LumenHardwareRayTracing::GetAvoidSelfIntersectionsMode())
-		{
-			return EShaderPermutationPrecacheRequest::NotPrecached;
-		}
-
-		if (PermutationVector.Get<FSurfaceCacheAlphaMasking>() != LumenHardwareRayTracing::UseSurfaceCacheAlphaMasking())
 		{
 			return EShaderPermutationPrecacheRequest::NotPrecached;
 		}
@@ -489,7 +495,6 @@ void FDeferredShadingSceneRenderer::PrepareLumenHardwareRayTracingRadiosityLumen
 	{
 		FLumenRadiosityHardwareRayTracingRGS::FPermutationDomain PermutationVector;
 		PermutationVector.Set<FLumenRadiosityHardwareRayTracingRGS::FAvoidSelfIntersectionsMode>(LumenHardwareRayTracing::GetAvoidSelfIntersectionsMode());
-		PermutationVector.Set<FLumenRadiosityHardwareRayTracingRGS::FSurfaceCacheAlphaMasking>(LumenHardwareRayTracing::UseSurfaceCacheAlphaMasking());
 		PermutationVector.Set<FLumenRadiosityHardwareRayTracingRGS::FProbeOcclusion>(LumenRadiosity::UseProbeOcclusion());
 		TShaderRef<FLumenRadiosityHardwareRayTracingRGS> RayGenerationShader = View.ShaderMap->GetShader<FLumenRadiosityHardwareRayTracingRGS>(PermutationVector);
 		OutRayGenShaders.Add(RayGenerationShader.GetRayTracingShader());
@@ -582,7 +587,7 @@ class FLumenRadiosityIntegrateCS : public FGlobalShader
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FLumenCardScene, LumenCardScene)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenRadiosityTexelTraceParameters, RadiosityTexelTraceParameters)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D, RWRadiosityAtlas)
-		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D, RWRadiosityNumFramesAccumulatedAtlas)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<UNORM float>, RWRadiosityNumFramesAccumulatedAtlas)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, RadiosityProbeSHRedAtlas)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, RadiosityProbeSHGreenAtlas)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, RadiosityProbeSHBlueAtlas)
@@ -878,15 +883,14 @@ void LumenRadiosity::AddRadiosityPass(
 
 			const uint32 NumThreadsToDispatch = GRHIPersistentThreadGroupCount * FLumenRadiosityHardwareRayTracingRGS::GetGroupSize();
 			PassParameters->NumThreadsToDispatch = NumThreadsToDispatch;
-			PassParameters->SurfaceBias = FMath::Clamp(GLumenRadiosityHardwareRayTracingSurfaceSlopeBias, 0.0f, 1000.0f);
+			PassParameters->RayTracingBias = CVarLumenRadiosityHardwareRayTracingBias.GetValueOnRenderThread();
+			PassParameters->RayTracingNormalBias = CVarLumenRadiosityHardwareRayTracingNormalBias.GetValueOnRenderThread();
 			PassParameters->HeightfieldSurfaceBias = Lumen::GetHeightfieldReceiverBias();
 			PassParameters->MaxRayIntensity = FMath::Clamp(GLumenRadiosityMaxRayIntensity, 0.0f, 1000000.0f);
-			PassParameters->MinTraceDistance = FMath::Clamp(GLumenRadiosityHardwareRayTracingSurfaceBias, 0.0f, 1000.0f);
 			PassParameters->MaxTraceDistance = ViewOrigin.MaxTraceDistance;
 
 			FLumenRadiosityHardwareRayTracing::FPermutationDomain PermutationVector;
 			PermutationVector.Set<FLumenRadiosityHardwareRayTracing::FAvoidSelfIntersectionsMode>(LumenHardwareRayTracing::GetAvoidSelfIntersectionsMode());
-			PermutationVector.Set<FLumenRadiosityHardwareRayTracing::FSurfaceCacheAlphaMasking>(LumenHardwareRayTracing::UseSurfaceCacheAlphaMasking());
 			PermutationVector.Set<FLumenRadiosityHardwareRayTracing::FProbeOcclusion>(RadiosityFrameTemporaries.bUseProbeOcclusion);
 
 			const FIntPoint DispatchResolution = FIntPoint(NumThreadsToDispatch, 1);
@@ -1093,40 +1097,45 @@ void FDeferredShadingSceneRenderer::RenderRadiosityForLumenScene(
 
 	FLumenSceneData& LumenSceneData = *Scene->GetLumenSceneData(Views[0]);
 
-	if (LumenRadiosity::IsEnabled(ViewFamily)
-		&& LumenSceneData.bFinalLightingAtlasContentsValid
-		&& CardUpdateContext.MaxUpdateTiles > 0)
+	if (LumenRadiosity::IsEnabled(ViewFamily))
 	{
-		RDG_EVENT_SCOPE(GraphBuilder, "Radiosity");
+		if (LumenSceneData.bFinalLightingAtlasContentsValid && CardUpdateContext.MaxUpdateTiles > 0)
+		{
+			RDG_EVENT_SCOPE(GraphBuilder, "Radiosity");
 
-		FLumenCardTileUpdateContext CardTileUpdateContext;
-		const bool bRenderSkylight = Lumen::ShouldHandleSkyLight(Scene, ViewFamily);
+			FLumenCardTileUpdateContext CardTileUpdateContext;
+			const bool bRenderSkylight = Lumen::ShouldHandleSkyLight(Scene, ViewFamily);
 
-		LumenRadiosity::AddRadiosityPass(
-			GraphBuilder,
-			Scene,
-			Views,
-			bRenderSkylight,
-			LumenSceneData,
-			FrameTemporaries,
-			RadiosityFrameTemporaries,
-			CardUpdateContext,
-			CardTileUpdateContext,
-			ComputePassFlags);
+			LumenRadiosity::AddRadiosityPass(
+				GraphBuilder,
+				Scene,
+				Views,
+				bRenderSkylight,
+				LumenSceneData,
+				FrameTemporaries,
+				RadiosityFrameTemporaries,
+				CardUpdateContext,
+				CardTileUpdateContext,
+				ComputePassFlags);
 
-		// Update Final Lighting
-		Lumen::CombineLumenSceneLighting(
-			Scene,
-			Views[0],
-			GraphBuilder,
-			FrameTemporaries,
-			CardUpdateContext,
-			CardTileUpdateContext,
-			ComputePassFlags);
+			// Update Final Lighting
+			Lumen::CombineLumenSceneLighting(
+				Scene,
+				Views[0],
+				GraphBuilder,
+				FrameTemporaries,
+				CardUpdateContext,
+				CardTileUpdateContext,
+				ComputePassFlags);
+		}
 	}
 	else
 	{
-		AddClearRenderTargetPass(GraphBuilder, FrameTemporaries.IndirectLightingAtlas);
+		LumenSceneData.RadiosityTraceRadianceAtlas = nullptr;
+		LumenSceneData.RadiosityTraceHitDistanceAtlas = nullptr;
+		LumenSceneData.RadiosityProbeSHRedAtlas = nullptr;
+		LumenSceneData.RadiosityProbeSHGreenAtlas = nullptr;
+		LumenSceneData.RadiosityProbeSHBlueAtlas = nullptr;
 	}
 }
 

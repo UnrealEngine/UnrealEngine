@@ -3,7 +3,6 @@
 #include "HairStrandsComposition.h"
 #include "Shader.h"
 #include "GlobalShader.h"
-#include "ScenePrivate.h"
 #include "ShaderParameters.h"
 #include "ShaderParameterStruct.h"
 #include "ShaderParameterMacros.h"
@@ -15,6 +14,7 @@
 #include "FogRendering.h"
 #include "PostProcess/TemporalAA.h"
 #include "HairStrandsForwardRaster.h"
+#include "SingleLayerWaterRendering.h"
 
 /////////////////////////////////////////////////////////////////////////////////////////
 
@@ -24,7 +24,7 @@ static int32 GHairFastResolveVelocityThreshold = 1;
 static FAutoConsoleVariableRef CVarHairFastResolveVelocityThreshold(TEXT("r.HairStrands.VelocityThreshold"), GHairFastResolveVelocityThreshold, TEXT("Threshold value (in pixel) above which a pixel is forced to be resolve with responsive AA (in order to avoid smearing). Default is 3."));
 
 static int32 GHairWriteGBufferData = 1;
-static FAutoConsoleVariableRef CVarHairWriteGBufferData(TEXT("r.HairStrands.WriteGBufferData"), GHairWriteGBufferData, TEXT("Write hair hair material data into GBuffer before post processing run. 0: no write, 1: dummy write into GBuffer A/B (Normal/ShadingModel), 2: write into GBuffer A/B (Normal/ShadingModel). 2: Write entire GBuffer data. (default 1)."));
+static FAutoConsoleVariableRef CVarHairWriteGBufferData(TEXT("r.HairStrands.WriteGBufferData"), GHairWriteGBufferData, TEXT("Write hair hair material data into GBuffer before post processing run. 0: no write, 1: dummy write into GBuffer A/B (Normal/ShadingModel), 2: write into GBuffer A/B (Normal/ShadingModel). 3: Write entire GBuffer data. (default 1)."));
 
 static int32 GHairStrandsHoldoutMode = 1;
 static FAutoConsoleVariableRef CVarHairStrandsHoldoutMode(TEXT("r.HairStrands.HoldoutMode"), GHairStrandsHoldoutMode, TEXT("Change how sample are merged when rendering with holdout."));
@@ -49,6 +49,13 @@ enum EHairStrandsCommonPassType
 	HoldoutHair,
 };
 
+enum EHairSLWCompositionType
+{
+	All,
+	BehindWater,
+	InFrontOfWater,
+};
+
 template<typename TPassParameter, typename TPixelShader>
 void InternalCommonDrawPass(
 	FRDGBuilder& GraphBuilder, 
@@ -60,24 +67,24 @@ void InternalCommonDrawPass(
 	const bool bHasHoldout,
 	const FHairStrandsTiles& TileData,
 	TPixelShader& PixelShader,
-	TPassParameter* PassParamters)
+	TPassParameter* PassParameters)
 {
-	//ClearUnusedGraphResources(PixelShader, PassParamters);
+	//ClearUnusedGraphResources(PixelShader, PassParameters);
 
 	const FIntRect Viewport = View.ViewRect;
 	TShaderMapRef<FHairStrandsTilePassVS> TileVertexShader(View.ShaderMap);
 
 	const FHairStrandsTiles::ETileType TileType = FHairStrandsTiles::ETileType::HairAll;
 	check(TileData.IsValid());
-	PassParamters->TileData = GetHairStrandsTileParameters(View, TileData, TileType);
+	PassParameters->TileData = GetHairStrandsTileParameters(View, TileData, TileType);
 
 	GraphBuilder.AddPass(
 		Forward<FRDGEventName>(EventName),
-		PassParamters,
+		PassParameters,
 		ERDGPassFlags::Raster,
-		[PassParamters, TileVertexShader, PixelShader, Viewport, Resolution, Type, bWriteDepth, bHasHoldout, TileType](FRDGAsyncTask, FRHICommandList& RHICmdList)
+		[PassParameters, TileVertexShader, PixelShader, Viewport, Resolution, Type, bWriteDepth, bHasHoldout, TileType](FRDGAsyncTask, FRHICommandList& RHICmdList)
 	{
-		FHairStrandsTilePassVS::FParameters ParametersVS = PassParamters->TileData;
+		FHairStrandsTilePassVS::FParameters ParametersVS = PassParameters->TileData;
 
 		FGraphicsPipelineStateInitializer GraphicsPSOInit;
 		RHICmdList.ApplyCachedRenderTargets(GraphicsPSOInit);
@@ -132,7 +139,14 @@ void InternalCommonDrawPass(
 
 		if (Type == EHairStrandsCommonPassType::Composition || Type == EHairStrandsCommonPassType::HoldoutScene || Type == EHairStrandsCommonPassType::HoldoutHair)
 		{
-			GraphicsPSOInit.DepthStencilState = TStaticDepthStencilState<true, CF_DepthNearOrEqual>::GetRHI();
+			if (bWriteDepth)
+			{
+				GraphicsPSOInit.DepthStencilState = TStaticDepthStencilState<true, CF_DepthNearOrEqual>::GetRHI();
+			}
+			else
+			{
+				GraphicsPSOInit.DepthStencilState = TStaticDepthStencilState<false, CF_Always>::GetRHI();
+			}
 		}
 		else if (Type == EHairStrandsCommonPassType::DOF)
 		{
@@ -161,18 +175,18 @@ void InternalCommonDrawPass(
 		GraphicsPSOInit.BoundShaderState.VertexDeclarationRHI = GFilterVertexDeclaration.VertexDeclarationRHI;
 		GraphicsPSOInit.BoundShaderState.VertexShaderRHI = TileVertexShader.GetVertexShader();
 		GraphicsPSOInit.BoundShaderState.PixelShaderRHI = PixelShader.GetPixelShader();
-		GraphicsPSOInit.PrimitiveType = PassParamters->TileData.bRectPrimitive > 0 ? PT_RectList : PT_TriangleList;
+		GraphicsPSOInit.PrimitiveType = PassParameters->TileData.bRectPrimitive > 0 ? PT_RectList : PT_TriangleList;
 		
 		const uint32 StencilRef = (Type == EHairStrandsCommonPassType::TAAFastResolve) ? STENCIL_TEMPORAL_RESPONSIVE_AA_MASK : 0;
 
 		SetGraphicsPipelineState(RHICmdList, GraphicsPSOInit, StencilRef);
 
-		SetShaderParameters(RHICmdList, PixelShader, PixelShader.GetPixelShader(), *PassParamters);
+		SetShaderParameters(RHICmdList, PixelShader, PixelShader.GetPixelShader(), *PassParameters);
 		RHICmdList.SetViewport(Viewport.Min.X, Viewport.Min.Y, 0.0f, Viewport.Max.X, Viewport.Max.Y, 1.0f);
 
 		SetShaderParameters(RHICmdList, TileVertexShader, TileVertexShader.GetVertexShader(), ParametersVS);
 		RHICmdList.SetStreamSource(0, nullptr, 0);
-		RHICmdList.DrawPrimitiveIndirect(PassParamters->TileData.TileIndirectBuffer->GetRHI(), FHairStrandsTiles::GetIndirectDrawArgOffset(TileType));
+		RHICmdList.DrawPrimitiveIndirect(PassParameters->TileData.TileIndirectBuffer->GetRHI(), FHairStrandsTiles::GetIndirectDrawArgOffset(TileType));
 	});
 }
 
@@ -231,7 +245,6 @@ static void AddHairHoldoutPass(
 		Parameters->HairStrands = View.HairStrandsViewData.UniformBuffer;
 		Parameters->FogStruct = FogBuffer;
 		Parameters->RenderTargets[0] = FRenderTargetBinding(OutColorTexture, ERenderTargetLoadAction::ELoad);
-		Parameters->RenderTargets.DepthStencil = FDepthStencilBinding(OutDepthTexture, ERenderTargetLoadAction::ELoad, ERenderTargetLoadAction::ELoad, FExclusiveDepthStencil::DepthWrite_StencilRead);
 
 		FHairHoldoutPS::FPermutationDomain PermutationVector;
 		TShaderMapRef<FHairHoldoutPS> PixelShader(View.ShaderMap, PermutationVector);
@@ -259,7 +272,6 @@ static void AddHairHoldoutPass(
 		Parameters->HairStrands = View.HairStrandsViewData.UniformBuffer;
 		Parameters->FogStruct = FogBuffer;
 		Parameters->RenderTargets[0] = FRenderTargetBinding(OutColorTexture, ERenderTargetLoadAction::ELoad);
-		Parameters->RenderTargets.DepthStencil = FDepthStencilBinding(OutDepthTexture, ERenderTargetLoadAction::ELoad, ERenderTargetLoadAction::ELoad, FExclusiveDepthStencil::DepthWrite_StencilRead);
 
 		FHairHoldoutPS::FPermutationDomain PermutationVector;
 		TShaderMapRef<FHairHoldoutPS> PixelShader(View.ShaderMap, PermutationVector);
@@ -285,7 +297,9 @@ class FHairVisibilityComposeSamplePS : public FGlobalShader
 	SHADER_USE_PARAMETER_STRUCT(FHairVisibilityComposeSamplePS, FGlobalShader);
 
 	class FDebug : SHADER_PERMUTATION_BOOL("PERMUTATION_DEBUG");
-	using FPermutationDomain = TShaderPermutationDomain<FDebug>;
+	class FReadSLWDepth : SHADER_PERMUTATION_BOOL("PERMUTATION_READ_SLW_DEPTH");
+	class FWriteDepth : SHADER_PERMUTATION_BOOL("PERMUTATION_WRITE_DEPTH");
+	using FPermutationDomain = TShaderPermutationDomain<FDebug, FReadSLWDepth, FWriteDepth>;
 	
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, ViewUniformBuffer)
@@ -293,13 +307,15 @@ class FHairVisibilityComposeSamplePS : public FGlobalShader
 		SHADER_PARAMETER(FIntPoint, OutputResolution)
 		SHADER_PARAMETER(uint32, bComposeDofDepth)
 		SHADER_PARAMETER(uint32, bHasHoldout)
+		SHADER_PARAMETER(uint32, SLWComposeType)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FHairStrandsViewUniformParameters, HairStrands)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, HairLightingSampleBuffer)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, HairDOFDepthTexture)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, SLWDepthTexture)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<uint>, OutMetaTexture)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FFogUniformParameters, FogStruct)
 		RENDER_TARGET_BINDING_SLOTS()
-		END_SHADER_PARAMETER_STRUCT()
+	END_SHADER_PARAMETER_STRUCT()
 
 public:
 		static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters) { return IsHairStrandsSupported(EHairStrandsShaderType::Strands, Parameters.Platform); }
@@ -317,8 +333,9 @@ static void AddHairVisibilityComposeSamplePass(
 	const FViewInfo& View,
 	const FHairStrandsVisibilityData& VisibilityData,
 	const bool bHasHoldout,
+	const EHairSLWCompositionType SLWComposeType,
 	const FRDGTextureRef& HairDOFDepthTexture,
-	const FRDGTextureRef& HairTemporalAccumulationTexture,
+	const FRDGTextureRef SLWDepthTexture,
 	FRDGTextureRef& OutColorTexture,
 	FRDGTextureRef& OutDepthTexture)
 {
@@ -327,8 +344,13 @@ static void AddHairVisibilityComposeSamplePass(
 
 	TRDGUniformBufferRef<FFogUniformParameters> FogBuffer = CreateFogUniformBuffer(GraphBuilder, View);
 
+	// When bReadSLWDepth == true, the SLW copy pass has been executed, and thus the hair depth has already be written into the scene depth (no need to rewrite it again)
+	const bool bReadSLWDepth = SLWDepthTexture && SLWComposeType != EHairSLWCompositionType::All;
+	const bool bWriteDepth = !bReadSLWDepth;
+
 	FHairVisibilityComposeSamplePS::FParameters* Parameters = GraphBuilder.AllocParameters<FHairVisibilityComposeSamplePS::FParameters>();
 	Parameters->bComposeDofDepth = bDOFEnable ? 1 : 0;
+	Parameters->SLWComposeType = 0;
 	Parameters->HairLightingSampleBuffer = VisibilityData.SampleLightingTexture;
 	Parameters->HairDOFDepthTexture = bDOFEnable ? HairDOFDepthTexture : GSystemTextures.GetBlackDummy(GraphBuilder);
 	Parameters->OutputResolution = OutColorTexture->Desc.Extent;
@@ -337,19 +359,31 @@ static void AddHairVisibilityComposeSamplePass(
 	Parameters->FogStruct = FogBuffer;
 	Parameters->bHasHoldout = bHasHoldout ? 1u : 0u;
 	Parameters->RenderTargets[0] = FRenderTargetBinding(OutColorTexture, ERenderTargetLoadAction::ELoad);
-	Parameters->RenderTargets.DepthStencil = FDepthStencilBinding(OutDepthTexture, ERenderTargetLoadAction::ELoad, ERenderTargetLoadAction::ELoad, FExclusiveDepthStencil::DepthWrite_StencilRead);
+
+	if (bWriteDepth)
+	{
+		Parameters->RenderTargets.DepthStencil = FDepthStencilBinding(OutDepthTexture, ERenderTargetLoadAction::ELoad, ERenderTargetLoadAction::ELoad, FExclusiveDepthStencil::DepthWrite_StencilRead);
+	}
+
+	if (bReadSLWDepth)
+	{
+		Parameters->SLWComposeType = SLWComposeType;
+		Parameters->SLWDepthTexture = SLWDepthTexture;
+	}
 
 	const bool bDebugComposition = View.Family->EngineShowFlags.LODColoration;
 	FHairVisibilityComposeSamplePS::FPermutationDomain PermutationVector;
 	PermutationVector.Set<FHairVisibilityComposeSamplePS::FDebug>(bDebugComposition);
+	PermutationVector.Set<FHairVisibilityComposeSamplePS::FReadSLWDepth>(bReadSLWDepth);
+	PermutationVector.Set<FHairVisibilityComposeSamplePS::FWriteDepth>(bWriteDepth);
 	TShaderMapRef<FHairVisibilityComposeSamplePS> PixelShader(View.ShaderMap, PermutationVector);
 	InternalCommonDrawPass(
 		GraphBuilder,
-		RDG_EVENT_NAME("HairStrands::ComposeSample"),
+		RDG_EVENT_NAME("HairStrands::ComposeSample(WriteDepth:%s)", bWriteDepth?TEXT("1"):TEXT("0"), bReadSLWDepth?TEXT(",ReadSLW"):TEXT("")),
 		View,
 		OutColorTexture->Desc.Extent,
 		EHairStrandsCommonPassType::Composition,
-		false /*bWriteDepth*/,
+		bWriteDepth,
 		bHasHoldout,
 		VisibilityData.TileData,
 		PixelShader,
@@ -658,10 +692,10 @@ static void InternalRenderHairComposition(
 	const FViewInfo& View,
 	FRDGTextureRef SceneColorTexture,
 	FRDGTextureRef SceneDepthTexture,
-	FRDGTextureRef SceneVelocityTexture)
+	FRDGTextureRef SceneVelocityTexture,
+	FRDGTextureRef SLWDepthTexture)
 {
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, HairStrandsComposition, "HairStrandsComposition");
-	RDG_GPU_STAT_SCOPE(GraphBuilder, HairStrandsComposition);
 	SCOPED_NAMED_EVENT(HairStrandsComposition, FColor::Emerald);
 
 	if (View.HairStrandsViewData.VisibilityData.RasterizedInstanceCount > 0)
@@ -696,8 +730,6 @@ static void InternalRenderHairComposition(
 				SceneDepthTexture);
 		}
 
-		FRDGTextureRef AccumulatedColor = nullptr;
-
 		const bool bHasHoldout = HasHairFlags(View.HairStrandsViewData.Flags, HAIR_FLAGS_HOLDOUT) && View.Family->EngineShowFlags.AllowPrimitiveAlphaHoldout;
 		const bool bTemporalLayeringEnabled = false; // HAIR_TODO: remove
 
@@ -706,8 +738,9 @@ static void InternalRenderHairComposition(
 			View,
 			VisibilityData,
 			bHasHoldout,
+			EHairSLWCompositionType::InFrontOfWater,
 			DOFDepth,
-			AccumulatedColor,
+			SLWDepthTexture,
 			SceneColorTexture,
 			SceneDepthTexture);
 
@@ -787,13 +820,48 @@ static void InternalRenderHairComposition(
 	}
 }
 
+void RenderHairCompositionForSLW(
+	FRDGBuilder& GraphBuilder,
+	TArrayView<const FViewInfo> Views,
+	FRDGTextureRef SLWDepthTexture,
+	FRDGTextureRef SceneColorTexture,
+	FRDGTextureRef SceneDepthTexture)
+{
+	for (const FViewInfo& View : Views)
+	{		
+		if (View.Family && HairStrands::HasViewHairStrandsData(View))
+		{
+			const FHairStrandsVisibilityData& VisibilityData = View.HairStrandsViewData.VisibilityData;
+			const bool bHasHoldout = HasHairFlags(View.HairStrandsViewData.Flags, HAIR_FLAGS_HOLDOUT) && View.Family->EngineShowFlags.AllowPrimitiveAlphaHoldout;
+			if (!VisibilityData.CoverageTexture || bHasHoldout)
+			{
+				continue; // Automatically skip for any view not rendering hair
+			}
+
+			// When rendering hair for SLW prior to the scene color copy, compose all hair samples (in front & behind) to accomodate 
+			// UV distortion which can require more data than what is stricly needed.
+			AddHairVisibilityComposeSamplePass(
+				GraphBuilder,
+				View,
+				VisibilityData,
+				false /*bHasHoldout*/,
+				EHairSLWCompositionType::All,
+				nullptr /*DOFDepth*/,
+				SLWDepthTexture,
+				SceneColorTexture,
+				SceneDepthTexture);
+		}
+	}
+}
+
 void RenderHairComposition(
 	FRDGBuilder& GraphBuilder,
 	const TArray<FViewInfo>& Views,
 	FRDGTextureRef SceneColorTexture,
 	FRDGTextureRef SceneDepthTexture,
 	FRDGTextureRef SceneVelocityTexture,
-	FTranslucencyPassResourcesMap& TranslucencyResourceMap)
+	FTranslucencyPassResourcesMap& TranslucencyResourceMap,
+	const FSingleLayerWaterPrePassResult* SingleLayerWaterPrePassResult)
 {
 	uint32 ViewIndex = 0;
 	for (const FViewInfo& View : Views)
@@ -808,7 +876,8 @@ void RenderHairComposition(
 				View,
 				SceneColorTarget,
 				SceneDepthTexture,
-				SceneVelocityTexture);
+				SceneVelocityTexture,
+				SingleLayerWaterPrePassResult ? SingleLayerWaterPrePassResult->DepthPrepassTexture.Resolve : nullptr);
 		}
 		ViewIndex++;
 	}
@@ -819,7 +888,8 @@ void RenderHairComposition(
 	const FViewInfo& View,
 	FRDGTextureRef SceneColorTexture,
 	FRDGTextureRef SceneDepthTexture,
-	FRDGTextureRef SceneVelocityTexture)
+	FRDGTextureRef SceneVelocityTexture,
+	const FSingleLayerWaterPrePassResult* SingleLayerWaterPrePassResult)
 {
 	if (View.Family && HairStrands::HasViewHairStrandsData(View))
 	{
@@ -828,6 +898,7 @@ void RenderHairComposition(
 			View,
 			SceneColorTexture,
 			SceneDepthTexture,
-			SceneVelocityTexture);
+			SceneVelocityTexture,
+			SingleLayerWaterPrePassResult ? SingleLayerWaterPrePassResult->DepthPrepassTexture.Resolve : nullptr);
 	}
 }

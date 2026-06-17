@@ -88,7 +88,7 @@ bool FJsonSerializable::FromJson(FString&& Json)
 		Serialize(Serializer, false);
 		return true;
 	}
-	UE_LOG(LogJson, Warning, TEXT("Failed to parse Json from a string: %s"), *JsonReader->GetErrorMessage());
+	UE_LOGF(LogJson, Warning, "Failed to parse Json from a string: %ls", *JsonReader->GetErrorMessage());
 	return false;
 }
 
@@ -112,7 +112,7 @@ bool FromJsonStringView(FJsonSerializable* Serializable, TStringView<CharType> J
 		Serializable->Serialize(Serializer, false);
 		return true;
 	}
-	UE_LOG(LogJson, Warning, TEXT("Failed to parse Json from a string: %s"), *JsonReader->GetErrorMessage());
+	UE_LOGF(LogJson, Warning, "Failed to parse Json from a string: %ls", *JsonReader->GetErrorMessage());
 	return false;
 }
 

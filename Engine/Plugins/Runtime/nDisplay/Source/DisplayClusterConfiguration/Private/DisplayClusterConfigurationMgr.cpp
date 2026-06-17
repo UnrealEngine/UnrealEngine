@@ -11,6 +11,7 @@
 
 #include "DisplayClusterConfigurationLog.h"
 #include "DisplayClusterConfigurationTypes.h"
+#include "DisplayClusterConfigurationUtils.h"
 #include "DisplayClusterConfigurationVersion.h"
 
 #include "Misc/DisplayClusterHelpers.h"
@@ -53,7 +54,7 @@ UDisplayClusterConfigurationData* FDisplayClusterConfigurationMgr::LoadConfig(co
 
 	if (!FPaths::FileExists(ConfigFile))
 	{
-		UE_LOG(LogDisplayClusterConfiguration, Error, TEXT("File not found: %s"), *ConfigFile);
+		UE_LOGF(LogDisplayClusterConfiguration, Error, "File not found: %ls", *ConfigFile);
 		return nullptr;
 	}
 
@@ -76,11 +77,20 @@ UDisplayClusterConfigurationData* FDisplayClusterConfigurationMgr::LoadConfig(co
 
 	case EDisplayClusterConfigurationVersion::Unknown:
 	default:
-		UE_LOG(LogDisplayClusterConfiguration, Error, TEXT("No parser implemented for file: %s"), *ConfigFile);
+		UE_LOGF(LogDisplayClusterConfiguration, Error, "No parser implemented for file: %ls", *ConfigFile);
 		return nullptr;
 	}
 
-	return Parser->LoadData(ConfigFile);
+	// Load configuration data
+	UDisplayClusterConfigurationData* Config = Parser->LoadData(ConfigFile);
+
+	// Apply any upgrades if necessary
+	if (IsValid(Config))
+	{
+		FDisplayClusterConfigurationUtils::UpdateToLatest(Config);
+	}
+
+	return Config;
 }
 
 bool FDisplayClusterConfigurationMgr::SaveConfig(const UDisplayClusterConfigurationData* Config, const FString& FilePath)

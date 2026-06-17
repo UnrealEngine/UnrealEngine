@@ -28,7 +28,6 @@ SEditableTextBox::~SEditableTextBox() = default;
 void SEditableTextBox::Construct( const FArguments& InArgs )
 {
 	check (InArgs._Style);
-	SetStyle(InArgs._Style);
 
 	PaddingOverride = InArgs._Padding;
 	FontOverride = InArgs._Font;
@@ -40,9 +39,10 @@ void SEditableTextBox::Construct( const FArguments& InArgs )
 	OnTextChanged = InArgs._OnTextChanged;
 	OnVerifyTextChanged = InArgs._OnVerifyTextChanged;
 	OnTextCommitted = InArgs._OnTextCommitted;
+	OnCursorMovedWithSelection = InArgs._OnCursorMovedWithSelection;
 
 	SBorder::Construct( SBorder::FArguments()
-		.BorderImage( this, &SEditableTextBox::GetBorderImage )
+		.BorderImage( this, &SEditableTextBox::DetermineBorderImage )
 		.BorderBackgroundColor( this, &SEditableTextBox::DetermineBackgroundColor )
 		.ForegroundColor( this, &SEditableTextBox::DetermineForegroundColor )
 		.Padding(0.f)
@@ -76,6 +76,7 @@ void SEditableTextBox::Construct( const FArguments& InArgs )
 					.OnBeginTextEdit(InArgs._OnBeginTextEdit)
 					.OnTextChanged(this, &SEditableTextBox::OnEditableTextChanged)
 					.OnTextCommitted(this, &SEditableTextBox::OnEditableTextCommitted)
+					.OnCursorMovedWithSelection(this, &SEditableTextBox::OnEditableTextCursorMovedWithSelection)
 					.MinDesiredWidth( InArgs._MinDesiredWidth )
 					.SelectAllTextOnCommit( InArgs._SelectAllTextOnCommit )
 					.SelectWordOnMouseDoubleClick(InArgs._SelectWordOnMouseDoubleClick)
@@ -88,10 +89,14 @@ void SEditableTextBox::Construct( const FArguments& InArgs )
 					.TextShapingMethod(InArgs._TextShapingMethod)
 					.TextFlowDirection( InArgs._TextFlowDirection )
 					.OverflowPolicy(InArgs._OverflowPolicy)
+					.FontFacesLoadingPaintPolicy(InArgs._FontFacesLoadingPaintPolicy)
+					.OnAllFontFacesFinishLoading(InArgs._OnAllFontFacesFinishLoading)
 				]
 			]
 		]
 	);
+
+	SetStyle(InArgs._Style);
 
 	ErrorReporting = InArgs._ErrorReporting;
 	if ( ErrorReporting.IsValid() )
@@ -128,17 +133,12 @@ void SEditableTextBox::SetStyle(const FEditableTextBoxStyle* InStyle)
 
 void SEditableTextBox::SetTextBlockStyle(const FTextBlockStyle* InTextStyle)
 {
-	// The Construct() function will call this before EditableText exists,
-	// so we need a guard here to ignore that function call.
-	if (EditableText.IsValid())
-	{
-		EditableText->SetTextBlockStyle(InTextStyle);
-	}
+	EditableText->SetTextBlockStyle(InTextStyle);
 }
 
-void SEditableTextBox::SetText( const TAttribute< FText >& InNewText )
+void SEditableTextBox::SetText(TAttribute<FText> InNewText)
 {
-	EditableText->SetText( InNewText );
+	EditableText->SetText(MoveTemp(InNewText));
 }
 
 
@@ -151,44 +151,51 @@ void SEditableTextBox::SetError( const FText& InError )
 void SEditableTextBox::SetError( const FString& InError )
 {
 	const bool bHaveError = !InError.IsEmpty();
-	if (!bHaveError)
-	{
-		if (ErrorReporting.IsValid())
-		{
-			ErrorReporting->AsWidget()->SetVisibility(EVisibility::Collapsed);
-			ErrorReporting->SetError(FString());
-		}
 
+	if (!ErrorReporting)
+	{
+		// If we are clearing an error but none was set before, we can leave.
+		// If we have an active timer, we might have called this function previously, so we still need to register a timer
+		if (!bHaveError && !HasActiveTimers())
+		{
+			return;
+		}
+		RegisterActiveTimer( 0.f,
+			FWidgetActiveTimerDelegate::CreateLambda([this, InError](double, float)
+			{
+				if (!ErrorReporting) // SetError might have been called a few times, so ErrorReporting might be set
+				{
+					// No error reporting was specified; make a default one
+					TSharedPtr<SPopupErrorText> ErrorTextWidget;
+					Box->AddSlot()
+					.AutoWidth()
+					.Padding(3,0)
+					[
+						SAssignNew( ErrorTextWidget, SPopupErrorText )
+					];
+					ErrorReporting = ErrorTextWidget;
+				}
+				SetError(InError);
+				return EActiveTimerReturnType::Stop;
+			})
+		);
 		return;
 	}
 
-	if ( !ErrorReporting.IsValid() )
-	{
-		// No error reporting was specified; make a default one
-		TSharedPtr<SPopupErrorText> ErrorTextWidget;
-		Box->AddSlot()
-		.AutoWidth()
-		.Padding(3,0)
-		[
-			SAssignNew( ErrorTextWidget, SPopupErrorText )
-		];
-		ErrorReporting = ErrorTextWidget;
-	}
-
-	ErrorReporting->AsWidget()->SetVisibility(EVisibility::Visible);
-	ErrorReporting->SetError( InError );
+	ErrorReporting->AsWidget()->SetVisibility(bHaveError ? EVisibility::Visible : EVisibility::Collapsed);
+	ErrorReporting->SetError(InError);
 }
 
 
 void SEditableTextBox::SetOnKeyCharHandler(FOnKeyChar InOnKeyCharHandler)
 {
-	EditableText->SetOnKeyCharHandler(InOnKeyCharHandler);
+	EditableText->SetOnKeyCharHandler(MoveTemp(InOnKeyCharHandler));
 }
 
 
 void SEditableTextBox::SetOnKeyDownHandler(FOnKeyDown InOnKeyDownHandler)
 {
-	EditableText->SetOnKeyDownHandler(InOnKeyDownHandler);
+	EditableText->SetOnKeyDownHandler(MoveTemp(InOnKeyDownHandler));
 }
 
 
@@ -204,9 +211,14 @@ void SEditableTextBox::SetTextFlowDirection(const TOptional<ETextFlowDirection>&
 }
 
 
-void SEditableTextBox::SetOverflowPolicy(TOptional<ETextOverflowPolicy> InOverflowPolicy)
+void SEditableTextBox::SetOverflowPolicy(const TOptional<ETextOverflowPolicy>& InOverflowPolicy)
 {
 	EditableText->SetOverflowPolicy(InOverflowPolicy);
+}
+
+void SEditableTextBox::SetFontFacesLoadingPaintPolicy(EFontFacesLoadingPaintPolicy InFontFacesLoadingPaintPolicy)
+{
+	EditableText->SetFontFacesLoadingPaintPolicy(InFontFacesLoadingPaintPolicy);
 }
 
 bool SEditableTextBox::AnyTextSelected() const
@@ -257,7 +269,7 @@ bool SEditableTextBox::HasError() const
 	return ErrorReporting.IsValid() && ErrorReporting->HasError();
 }
 
-const FSlateBrush* SEditableTextBox::GetBorderImage() const
+const FSlateBrush* SEditableTextBox::DetermineBorderImage() const
 {
 	if ( EditableText->IsTextReadOnly() )
 	{
@@ -366,126 +378,122 @@ FSlateColor SEditableTextBox::DetermineForegroundColor() const
 	}
 }
 
-void SEditableTextBox::SetHintText(const TAttribute< FText >& InHintText)
+void SEditableTextBox::SetHintText(TAttribute<FText> InHintText)
 {
-	EditableText->SetHintText(InHintText);
+	EditableText->SetHintText(MoveTemp(InHintText));
 }
 
-
-void SEditableTextBox::SetSearchText(const TAttribute<FText>& InSearchText)
+void SEditableTextBox::SetSearchText(TAttribute<FText> InSearchText)
 {
-	EditableText->SetSearchText(InSearchText);
+	EditableText->SetSearchText(MoveTemp(InSearchText));
 }
-
 
 FText SEditableTextBox::GetSearchText() const
 {
 	return EditableText->GetSearchText();
 }
 
-
-void SEditableTextBox::SetIsReadOnly(TAttribute< bool > InIsReadOnly)
+void SEditableTextBox::SetIsReadOnly(TAttribute<bool> InIsReadOnly)
 {
-	EditableText->SetIsReadOnly(InIsReadOnly);
+	EditableText->SetIsReadOnly(MoveTemp(InIsReadOnly));
+}
+
+void SEditableTextBox::SetIsPassword(TAttribute<bool> InIsPassword)
+{
+	EditableText->SetIsPassword(MoveTemp(InIsPassword));
+}
+
+void SEditableTextBox::SetFont(TAttribute<FSlateFontInfo> InFont)
+{
+	FontOverride = MoveTemp(InFont);
+}
+
+void SEditableTextBox::SetTextBoxForegroundColor(TAttribute<FSlateColor> InForegroundColor)
+{
+	ForegroundColorOverride = MoveTemp(InForegroundColor);
+}
+
+void SEditableTextBox::SetTextBoxBackgroundColor(TAttribute<FSlateColor> InBackgroundColor)
+{
+	BackgroundColorOverride = MoveTemp(InBackgroundColor);
+}
+
+void SEditableTextBox::SetReadOnlyForegroundColor(TAttribute<FSlateColor> InReadOnlyForegroundColor)
+{
+	ReadOnlyForegroundColorOverride = MoveTemp(InReadOnlyForegroundColor);
+}
+
+void SEditableTextBox::SetFocusedForegroundColor(TAttribute<FSlateColor> InFocusedForegroundColor)
+{
+	FocusedForegroundColorOverride = MoveTemp(InFocusedForegroundColor);
+}
+
+void SEditableTextBox::SetMaximumLength(TAttribute<int32> InMaximumLength)
+{
+	MaximumLength = MoveTemp(InMaximumLength);
+}
+
+void SEditableTextBox::SetMinimumDesiredWidth(TAttribute<float> InMinimumDesiredWidth)
+{
+	EditableText->SetMinDesiredWidth(MoveTemp(InMinimumDesiredWidth));
 }
 
 
-void SEditableTextBox::SetIsPassword(TAttribute< bool > InIsPassword)
+void SEditableTextBox::SetIsCaretMovedWhenGainFocus(TAttribute<bool> InIsCaretMovedWhenGainFocus)
 {
-	EditableText->SetIsPassword(InIsPassword);
+	EditableText->SetIsCaretMovedWhenGainFocus(MoveTemp(InIsCaretMovedWhenGainFocus));
 }
 
 
-void SEditableTextBox::SetFont(const TAttribute<FSlateFontInfo>& InFont)
+void SEditableTextBox::SetSelectAllTextWhenFocused(TAttribute<bool> InSelectAllTextWhenFocused)
 {
-	FontOverride = InFont;
-}
-
-void SEditableTextBox::SetTextBoxForegroundColor(const TAttribute<FSlateColor>& InForegroundColor)
-{
-	ForegroundColorOverride = InForegroundColor;
-}
-
-void SEditableTextBox::SetTextBoxBackgroundColor(const TAttribute<FSlateColor>& InBackgroundColor)
-{
-	BackgroundColorOverride = InBackgroundColor;
-}
-
-void SEditableTextBox::SetReadOnlyForegroundColor(const TAttribute<FSlateColor>& InReadOnlyForegroundColor)
-{
-	ReadOnlyForegroundColorOverride = InReadOnlyForegroundColor;
-}
-
-void SEditableTextBox::SetFocusedForegroundColor(const TAttribute<FSlateColor>& InFocusedForegroundColor)
-{
-	FocusedForegroundColorOverride = InFocusedForegroundColor;
-}
-
-void SEditableTextBox::SetMaximumLength(const TAttribute<int32>& InMaximumLength)
-{
-	MaximumLength = InMaximumLength;
-}
-
-void SEditableTextBox::SetMinimumDesiredWidth(const TAttribute<float>& InMinimumDesiredWidth)
-{
-	EditableText->SetMinDesiredWidth(InMinimumDesiredWidth);
+	EditableText->SetSelectAllTextWhenFocused(MoveTemp(InSelectAllTextWhenFocused));
 }
 
 
-void SEditableTextBox::SetIsCaretMovedWhenGainFocus(const TAttribute<bool>& InIsCaretMovedWhenGainFocus)
+void SEditableTextBox::SetRevertTextOnEscape(TAttribute<bool> InRevertTextOnEscape)
 {
-	EditableText->SetIsCaretMovedWhenGainFocus(InIsCaretMovedWhenGainFocus);
+	EditableText->SetRevertTextOnEscape(MoveTemp(InRevertTextOnEscape));
 }
 
 
-void SEditableTextBox::SetSelectAllTextWhenFocused(const TAttribute<bool>& InSelectAllTextWhenFocused)
+void SEditableTextBox::SetClearKeyboardFocusOnCommit(TAttribute<bool> InClearKeyboardFocusOnCommit)
 {
-	EditableText->SetSelectAllTextWhenFocused(InSelectAllTextWhenFocused);
+	EditableText->SetClearKeyboardFocusOnCommit(MoveTemp(InClearKeyboardFocusOnCommit));
 }
 
 
-void SEditableTextBox::SetRevertTextOnEscape(const TAttribute<bool>& InRevertTextOnEscape)
+void SEditableTextBox::SetSelectAllTextOnCommit(TAttribute<bool> InSelectAllTextOnCommit)
 {
-	EditableText->SetRevertTextOnEscape(InRevertTextOnEscape);
+	EditableText->SetSelectAllTextOnCommit(MoveTemp(InSelectAllTextOnCommit));
 }
 
-
-void SEditableTextBox::SetClearKeyboardFocusOnCommit(const TAttribute<bool>& InClearKeyboardFocusOnCommit)
+void SEditableTextBox::SetSelectWordOnMouseDoubleClick(TAttribute<bool> InSelectWordOnMouseDoubleClick)
 {
-	EditableText->SetClearKeyboardFocusOnCommit(InClearKeyboardFocusOnCommit);
+	EditableText->SetSelectWordOnMouseDoubleClick(MoveTemp(InSelectWordOnMouseDoubleClick));
 }
 
-
-void SEditableTextBox::SetSelectAllTextOnCommit(const TAttribute<bool>& InSelectAllTextOnCommit)
+void SEditableTextBox::SetJustification(TAttribute<ETextJustify::Type> InJustification)
 {
-	EditableText->SetSelectAllTextOnCommit(InSelectAllTextOnCommit);
-}
-
-void SEditableTextBox::SetSelectWordOnMouseDoubleClick(const TAttribute<bool>& InSelectWordOnMouseDoubleClick)
-{
-	EditableText->SetSelectWordOnMouseDoubleClick(InSelectWordOnMouseDoubleClick);
-}
-
-void SEditableTextBox::SetJustification(const TAttribute<ETextJustify::Type>& InJustification)
-{
-	EditableText->SetJustification(InJustification);
+	EditableText->SetJustification(MoveTemp(InJustification));
 }
 
 
 void SEditableTextBox::SetAllowContextMenu(TAttribute<bool> InAllowContextMenu)
 {
-	EditableText->SetAllowContextMenu(InAllowContextMenu);
+	EditableText->SetAllowContextMenu(MoveTemp(InAllowContextMenu));
 }
 
 void SEditableTextBox::SetVirtualKeyboardDismissAction(TAttribute<EVirtualKeyboardDismissAction> InVirtualKeyboardDismissAction)
 {
-	EditableText->SetVirtualKeyboardDismissAction(InVirtualKeyboardDismissAction);
+	EditableText->SetVirtualKeyboardDismissAction(MoveTemp(InVirtualKeyboardDismissAction));
 }
 
 void SEditableTextBox::EnableTextInputMethodContext()
 {
 	EditableText->EnableTextInputMethodContext();
 }
+
 #if WITH_ACCESSIBILITY
 TSharedRef<FSlateAccessibleWidget> SEditableTextBox::CreateAccessibleWidget()
 {
@@ -528,7 +536,7 @@ void SEditableTextBox::OnEditableTextChanged(const FText& InText)
 void SEditableTextBox::OnEditableTextCommitted(const FText& InText, ETextCommit::Type InCommitType)
 {
 	FText OutErrorMessage;
-	if (!FTextEditHelper::VerifyTextLength(InText, OutErrorMessage, MaximumLength.Get()) ||
+	if (!FTextEditHelper::VerifyTextLength(InText, OutErrorMessage, MaximumLength.Get(0)) ||
 		(OnVerifyTextChanged.IsBound() && !OnVerifyTextChanged.Execute(InText, OutErrorMessage)))
 	{
 		// Display as an error.
@@ -543,4 +551,9 @@ void SEditableTextBox::OnEditableTextCommitted(const FText& InText, ETextCommit:
 	SetError(FText::GetEmpty());
 
 	OnTextCommitted.ExecuteIfBound(InText, InCommitType);
+}
+
+void SEditableTextBox::OnEditableTextCursorMovedWithSelection(const FTextLocation& InLocation, const FTextSelection& TextSelection)
+{
+	OnCursorMovedWithSelection.ExecuteIfBound(InLocation, TextSelection);
 }

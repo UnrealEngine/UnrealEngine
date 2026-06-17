@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Editor/Hierarchy/RigHierarchyTreeDelegates.h"
 #include "Rigs/RigHierarchy.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Input/SButton.h"
@@ -10,8 +11,10 @@
 #include "PropertyEditorDelegates.h"
 #include "UObject/StrongObjectPtrTemplates.h"
 #include "IPropertyTypeCustomization.h"
-#include "SRigHierarchyTreeView.h"
 #include "SRigConnectorTargetWidget.generated.h"
+  
+class SRigHierarchySearchableTreeView;
+struct FRigHierarchyTreeDelegates;
 
 DECLARE_DELEGATE_RetVal_OneParam(bool, FRigConnectorTargetWidget_SetTarget, FRigElementKey);
 DECLARE_DELEGATE_RetVal_OneParam(bool, FRigConnectorTargetWidget_SetTargetArray, TArray<FRigElementKey>);
@@ -35,14 +38,14 @@ public:
 	UPROPERTY(EditAnywhere, Category=NoCategory, meta=(FullyExpand=false))
 	TArray<FRigElementKey> TargetArray;
 
-	FRigTreeDelegates* GetRigTreeDelegates() const
+	FRigHierarchyTreeDelegates* GetRigTreeDelegates() const
 	{
 		return RigTreeDelegates;
 	}
 
 private:
 	
-	FRigTreeDelegates* RigTreeDelegates = nullptr;
+	FRigHierarchyTreeDelegates* RigTreeDelegates = nullptr;
 
 	friend class SRigConnectorTargetWidget;
 	friend class FRigConnectorTargetWidgetCustomization;
@@ -66,7 +69,7 @@ public:
 	SLATE_ARGUMENT(FRigElementKey, ConnectorKey)
 	SLATE_ATTRIBUTE(FRigElementKey, TargetKey)
 	SLATE_ATTRIBUTE(int32, ArrayIndex)
-	SLATE_ARGUMENT(FRigTreeDelegates, RigTreeDelegates)
+	SLATE_ARGUMENT(FRigHierarchyTreeDelegates, RigTreeDelegates)
 	SLATE_ARGUMENT(float, ButtonMinDesiredWith)
 	SLATE_EVENT(FRigConnectorTargetWidget_SetTarget, OnSetTarget)
 	SLATE_END_ARGS()
@@ -79,15 +82,15 @@ private:
 
 	void OnComboBoxOpened();
 	void PopulateButtonBox();
-	void OnConnectorTargetPicked(TSharedPtr<FRigTreeElement> Selection, ESelectInfo::Type SelectInfo);
+	void OnConnectorTargetPicked(TSharedPtr<FRigHierarchyTreeElement> Selection, ESelectInfo::Type SelectInfo);
 	
 	FRigElementKey ConnectorKey;
 	TAttribute<FRigElementKey> TargetKey;
 	TAttribute<int32> ArrayIndex;
 	FRigConnectorTargetWidget_SetTarget OnSetTarget;
 	TSharedPtr<SVerticalBox> VerticalButtonBox;
-	FRigTreeDelegates RigTreeDelegates;
-	TSharedPtr<SSearchableRigHierarchyTreeView> SearchableTreeView;
+	FRigHierarchyTreeDelegates RigTreeDelegates;
+	TSharedPtr<SRigHierarchySearchableTreeView> SearchableTreeView;
 };
 
 /** Widget allowing editing the targets of a connector */
@@ -112,7 +115,7 @@ public:
 	SLATE_EVENT(FRigConnectorTargetWidget_SetTargetArray, OnSetTargetArray)
 	SLATE_ARGUMENT(FRigConnectorTargetWidget_HandleTargetsChangedInClient*, HandleTargetsChangedInClient)
 	SLATE_ATTRIBUTE(FMargin, Padding)
-	SLATE_ARGUMENT(FRigTreeDelegates, RigTreeDelegates)
+	SLATE_ARGUMENT(FRigHierarchyTreeDelegates, RigTreeDelegates)
 	SLATE_END_ARGS()
 
 	virtual ~SRigConnectorTargetWidget() override;
@@ -133,7 +136,7 @@ private:
 	TStrongObjectPtr<URigConnectorTargetsDetailWrapper> TargetsDetailWrapper;
 	FRigConnectorTargetWidget_SetTargetArray OnSetTargetArray;
 	bool bIsArray = false;
-	FRigTreeDelegates RigTreeDelegates;
+	FRigHierarchyTreeDelegates RigTreeDelegates;
 };
 
 class FRigConnectorTargetWidgetCustomization : public IPropertyTypeCustomization

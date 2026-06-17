@@ -6,6 +6,12 @@
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Framework/MultiBox/MultiBox.h"
 
+template <>
+struct TWidgetTypeTraits<class SMenuSpacerBlock>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /**
  * Menu spacer MultiBlock, a variant of the separator block that has no drawn representation, but consumes space in the menu
  */

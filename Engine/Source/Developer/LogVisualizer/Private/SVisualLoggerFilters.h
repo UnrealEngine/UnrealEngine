@@ -2,7 +2,9 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
+#include "VisualLogger/VisualLoggerDefines.h"
+
+#if UE_DEBUG_VISUALIZER_TOOL_ENABLED
 #include "SVisualLoggerBaseWidget.h"
 #include "Widgets/SWidget.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
@@ -65,3 +67,5 @@ protected:
 
 	TMap<FName, TArray<FName> > CachedDatasPerGraph;
 };
+
+#endif // UE_DEBUG_VISUALIZER_TOOL_ENABLED

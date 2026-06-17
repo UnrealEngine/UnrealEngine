@@ -619,7 +619,7 @@ void floatTetWild::swapping(std::vector<Vector3>& input_vertices, std::vector<Ve
     }
 
     return;
-
+#if 0
     ///////////////////
 
     for (int i = 0; i < input_faces.size(); i++) {//todo go over edges!!!
@@ -718,6 +718,7 @@ void floatTetWild::swapping(std::vector<Vector3>& input_vertices, std::vector<Ve
         if (is_swapped)
             cnt++;
     }
+#endif
 }
 
 void floatTetWild::flattening(std::vector<Vector3>& input_vertices, std::vector<Vector3i>& input_faces,

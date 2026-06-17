@@ -41,7 +41,7 @@ public:
 	bool IsSingleChannel() const;
 
 	/** Sets the node buffer to a given node. */
-	void SetTexture(const BlobPtr& InBlob, FLinearColor InClearColor = FLinearColor(0.1, 0.1, 0.1, 1));
+	void SetTexture(const BlobPtr& InBlob, FLinearColor InClearColor = FLinearColor(0.1f, 0.1f, 0.1f, 1));
 	void UpdateTexture();
 
 	/** Sets the label text. */

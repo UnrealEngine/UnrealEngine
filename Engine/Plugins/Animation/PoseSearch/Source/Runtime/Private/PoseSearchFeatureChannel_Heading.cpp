@@ -20,22 +20,31 @@ UPoseSearchFeatureChannel_Heading::UPoseSearchFeatureChannel_Heading()
 	bUseBlueprintQueryOverride = Cast<UBlueprintGeneratedClass>(GetClass()) != nullptr;
 }
 
-void UPoseSearchFeatureChannel_Heading::FindOrAddToSchema(UPoseSearchSchema* Schema, float SampleTimeOffset, const FName& BoneName, const UE::PoseSearch::FRole& Role, EHeadingAxis HeadingAxis, EPermutationTimeType PermutationTimeType)
+void UPoseSearchFeatureChannel_Heading::FindOrAddToSchema(UPoseSearchSchema* Schema, float SampleTimeOffset, const FName& BoneName, const UE::PoseSearch::FRole& Role, EHeadingAxis HeadingAxis, EPermutationTimeType PermutationTimeType, bool bDefaultWithRootBone)
 {
-	if (!Schema->FindChannel([SampleTimeOffset, &BoneName, Role, HeadingAxis, PermutationTimeType](const UPoseSearchFeatureChannel* Channel) -> const UPoseSearchFeatureChannel_Heading*
+	using namespace UE::PoseSearch;
+
+	check(Schema);
+	const int8 SchemaBoneIdx = Schema->FindSchemaBoneIdx(BoneName, Role, bDefaultWithRootBone);
+	if (SchemaBoneIdx == InvalidSchemaBoneIdx)
+	{
+		UE_LOGF(LogPoseSearch, Error, "UPoseSearchFeatureChannel_Heading::FindOrAddToSchema: couldn't find SchemaBoneIdx for Bone '%ls' with Role '%ls' in UPoseSearchSchema '%ls'", *BoneName.ToString(), *Role.ToString(), *GetNameSafe(Schema));
+		return;
+	}
+
+	if (!Schema->FindChannel([SchemaBoneIdx, SampleTimeOffset, Role, HeadingAxis, PermutationTimeType](const UPoseSearchFeatureChannel* Channel) -> const UPoseSearchFeatureChannel_Heading*
 		{
 			if (const UPoseSearchFeatureChannel_Heading* Heading = Cast<UPoseSearchFeatureChannel_Heading>(Channel))
 			{
-				// @todo: channels are already finalized, so we can use SchemaBoneIdx and SchemaOriginBoneIdx instead of Bone.BoneName and OriginBone.BoneName
-				if (Heading->Bone.BoneName == BoneName &&
-					Heading->OriginBone.BoneName == NAME_None && 
+				if (Heading->SchemaBoneIdx == SchemaBoneIdx &&
+					Heading->SchemaOriginBoneIdx == RootSchemaBoneIdx &&
 					Heading->SampleTimeOffset == SampleTimeOffset &&
 					Heading->OriginTimeOffset == 0.f &&
 					Heading->HeadingAxis == HeadingAxis &&
 					Heading->PermutationTimeType == PermutationTimeType &&
 					Heading->SampleRole == Role &&
 					Heading->OriginRole == Role &&
-					Heading->bDefaultWithRootBone)
+					!Heading->bDefaultWithRootBone)
 				{
 					return Heading;
 				}
@@ -43,9 +52,12 @@ void UPoseSearchFeatureChannel_Heading::FindOrAddToSchema(UPoseSearchSchema* Sch
 			return nullptr;
 		}))
 	{
+		const TConstArrayView<FBoneReference> BoneReferences = Schema->GetBoneReferences(Role);
+
 		UPoseSearchFeatureChannel_Heading* Heading = NewObject<UPoseSearchFeatureChannel_Heading>(Schema, NAME_None, RF_Transient);
-		Heading->Bone.BoneName = BoneName;
+		Heading->Bone.BoneName = BoneReferences.IsValidIndex(SchemaBoneIdx) ? BoneReferences[SchemaBoneIdx].BoneName : NAME_None;
 		Heading->SampleRole = Role;
+		Heading->OriginBone.BoneName = BoneReferences.IsValidIndex(RootSchemaBoneIdx) ? BoneReferences[RootSchemaBoneIdx].BoneName : NAME_None;
 		Heading->OriginRole = Role;
 #if WITH_EDITORONLY_DATA
 		Heading->Weight = 0.f;
@@ -54,6 +66,8 @@ void UPoseSearchFeatureChannel_Heading::FindOrAddToSchema(UPoseSearchSchema* Sch
 		Heading->SampleTimeOffset = SampleTimeOffset;
 		Heading->HeadingAxis = HeadingAxis;
 		Heading->PermutationTimeType = PermutationTimeType;
+		Heading->bDefaultWithRootBone = false;
+
 		Schema->AddTemporaryChannel(Heading);
 	}
 }
@@ -77,12 +91,12 @@ void UPoseSearchFeatureChannel_Heading::AddDependentChannels(UPoseSearchSchema* 
 	if (Schema->bInjectAdditionalDebugChannels)
 	{
 		const EPermutationTimeType SamplePermutationTimeType = PermutationTimeType != EPermutationTimeType::UseSampleTime ? EPermutationTimeType::UseSampleToPermutationTime : EPermutationTimeType::UseSampleTime;
-		UPoseSearchFeatureChannel_Position::FindOrAddToSchema(Schema, SampleTimeOffset, Bone.BoneName, SampleRole, SamplePermutationTimeType);
+		UPoseSearchFeatureChannel_Position::FindOrAddToSchema(Schema, SampleTimeOffset, Bone.BoneName, SampleRole, SamplePermutationTimeType, bDefaultWithRootBone);
 		
-		// injecting 2 Heading channels to be able to reconstruct the Origin bone rotation
+		// injecting 2 Heading channels to be able to reconstruct the Bone rotation
 		const EPermutationTimeType OriginPermutationTimeType = PermutationTimeType == EPermutationTimeType::UsePermutationTime ? EPermutationTimeType::UseSampleToPermutationTime : EPermutationTimeType::UseSampleTime;
-		UPoseSearchFeatureChannel_Heading::FindOrAddToSchema(Schema, OriginTimeOffset, Bone.BoneName, OriginRole, EHeadingAxis::X, OriginPermutationTimeType);
-		UPoseSearchFeatureChannel_Heading::FindOrAddToSchema(Schema, OriginTimeOffset, Bone.BoneName, OriginRole, EHeadingAxis::Y, OriginPermutationTimeType);
+		UPoseSearchFeatureChannel_Heading::FindOrAddToSchema(Schema, OriginTimeOffset, Bone.BoneName, OriginRole, EHeadingAxis::X, OriginPermutationTimeType, bDefaultWithRootBone);
+		UPoseSearchFeatureChannel_Heading::FindOrAddToSchema(Schema, OriginTimeOffset, Bone.BoneName, OriginRole, EHeadingAxis::Y, OriginPermutationTimeType, bDefaultWithRootBone);
 	}
 }
 
@@ -102,23 +116,31 @@ FVector UPoseSearchFeatureChannel_Heading::GetAxis(const FQuat& Rotation) const
 	return FVector::XAxisVector;
 }
 
+FQuat UPoseSearchFeatureChannel_Heading::BP_GetWorldRotationFromContext_Implementation(FChooserEvaluationContext& Context) const
+{
+	using namespace UE::PoseSearch;
+
+	if (const UAnimInstance* AnimInstance = Cast<UAnimInstance>(GetAnimContext(&Context)))
+	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		return BP_GetWorldRotation(AnimInstance);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
+	
+	UE_LOGF(LogPoseSearch, Warning, "UPoseSearchFeatureChannel_Heading::BP_GetWorldRotationFromContext_Implementation - unsupported null UAnimInstance: WIP support for AnimNext!");
+	return FQuat::Identity;
+}
+
 void UPoseSearchFeatureChannel_Heading::BuildQuery(UE::PoseSearch::FSearchContext& SearchContext) const
 {
 	using namespace UE::PoseSearch;
 
 	if (bUseBlueprintQueryOverride)
 	{
-		if (const UAnimInstance* AnimInstance = Cast<UAnimInstance>(SearchContext.GetContext(SampleRole)->GetFirstObjectParam()))
-		{
-			const FQuat BoneRotationWorld = BP_GetWorldRotation(AnimInstance);
-			const FQuat BoneRotation = SearchContext.GetSampleRotation(SampleTimeOffset, OriginTimeOffset, SchemaBoneIdx, SchemaOriginBoneIdx, SampleRole, OriginRole, EPermutationTimeType::UseSampleTime, &BoneRotationWorld);
-			FFeatureVectorHelper::EncodeVector(SearchContext.EditFeatureVector(), ChannelDataOffset, GetAxis(BoneRotation), ComponentStripping, true);
-		}
-		else
-		{
-			// @todo: support non UAnimInstance anim contexts for AnimNext
-			UE_LOG(LogPoseSearch, Warning, TEXT("UPoseSearchFeatureChannel_Heading::BuildQuery - unsupported null UAnimInstance: WIP support for AnimNext!"));
-		}
+		FChooserEvaluationContext* ChooserContext = SearchContext.GetContext(SampleRole);
+		const FQuat BoneRotationWorld = ensure(ChooserContext) ? BP_GetWorldRotationFromContext(*ChooserContext) : FQuat::Identity;
+		const FQuat BoneRotation = SearchContext.GetSampleRotation(SampleTimeOffset, OriginTimeOffset, SchemaBoneIdx, SchemaOriginBoneIdx, SampleRole, OriginRole, EPermutationTimeType::UseSampleTime, &BoneRotationWorld);
+		FFeatureVectorHelper::EncodeVector(SearchContext.EditFeatureVector(), ChannelDataOffset, GetAxis(BoneRotation), ComponentStripping, true);
 		return;
 	}
 	
@@ -199,11 +221,13 @@ void UPoseSearchFeatureChannel_Heading::DebugDraw(const UE::PoseSearch::FDebugDr
 
 	if (bDrawInjectAdditionalDebugChannels || DrawParams.IsAnyWeightRelevant(this))
 	{
+		Super::DebugDraw(DrawParams, PoseVector);
+
 		FColor Color;
 #if WITH_EDITORONLY_DATA
 		Color = DebugColor.ToFColor(true);
 #else // WITH_EDITORONLY_DATA
-		Color = FLinearColor::White.ToFColor(true);
+		Color = FColor::White;
 #endif // WITH_EDITORONLY_DATA
 
 		float PermutationSampleTimeOffset = 0.f;

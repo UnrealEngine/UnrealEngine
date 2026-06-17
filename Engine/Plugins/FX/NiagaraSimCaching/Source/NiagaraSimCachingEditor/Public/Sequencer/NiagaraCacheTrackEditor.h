@@ -22,7 +22,7 @@ public:
 	FNiagaraCacheTrackEditor( TSharedRef<ISequencer> InSequencer );
 
 	/** Virtual destructor. */
-	virtual ~FNiagaraCacheTrackEditor() override { }
+	virtual ~FNiagaraCacheTrackEditor() override = default;
 
 	/**
 	 * Creates an instance of this class.  Called by a sequencer 

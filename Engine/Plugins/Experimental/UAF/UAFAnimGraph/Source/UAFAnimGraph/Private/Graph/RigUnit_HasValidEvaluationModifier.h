@@ -8,6 +8,7 @@
 
 #include "RigUnit_HasValidEvaluationModifier.generated.h"
 
+// Used to determine whether an evaluation modifier is valid (indicates active injection)
 USTRUCT(meta=(DisplayName="Has Valid Evaluation Modifier", Category="Animation Next Injection", NodeColor="0, 1, 1"))
 struct FRigUnit_HasValidEvaluationModifier : public FRigUnit_AnimNextBase
 {

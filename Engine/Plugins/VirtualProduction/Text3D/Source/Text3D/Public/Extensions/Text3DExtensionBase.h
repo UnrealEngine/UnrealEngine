@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Text3DTypes.h"
+#include "UObject/Object.h"
 #include "Text3DExtensionBase.generated.h"
 
 class UText3DComponent;
@@ -21,7 +22,7 @@ enum class EText3DExtensionResult : uint8
  * Extensions are piece of data and logic needed to render Text3D that can be reused by multiple renderers,
  * they execute once during every renderer update at the right moment
  */
-UCLASS(MinimalAPI, Abstract)
+UCLASS(MinimalAPI, Abstract, BlueprintType)
 class UText3DExtensionBase : public UObject
 {
 	GENERATED_BODY()
@@ -34,6 +35,11 @@ public:
 	UText3DExtensionBase(uint16 InPriority)
 		: UpdatePriority(InPriority)
 	{}
+
+	/** Prepare the extensions before a build occurs */
+	virtual void PrepareBuild(EText3DRendererFlags InUpdateFlags)
+	{
+	}
 
 	/** Perform an update of the extension behavior before renderer execute based on condition above */
 	virtual EText3DExtensionResult PreRendererUpdate(const UE::Text3D::Renderer::FUpdateParameters& InParameters)
@@ -56,7 +62,7 @@ public:
 	TEXT3D_API UText3DComponent* GetText3DComponent() const;
 
 protected:
-	void RequestUpdate(EText3DRendererFlags InFlags, bool bInImmediate = false) const;
+	void RequestUpdate(EText3DRendererFlags InFlags, bool bInImmediateUpdate=false) const;
 
 private:
 	uint16 UpdatePriority = 0;

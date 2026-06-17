@@ -91,7 +91,7 @@ public:
 	TRemoveOccludedTriangles(FDynamicMesh3* Mesh) : Mesh(Mesh)
 	{
 	}
-	virtual ~TRemoveOccludedTriangles() {}
+	virtual ~TRemoveOccludedTriangles() = default;
 
 	/**
 	 * Select the occluded triangles, considering the given occluder AABB trees (which may represent more geometry than a single mesh)

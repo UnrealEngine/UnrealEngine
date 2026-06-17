@@ -7,7 +7,7 @@
 #pragma once
 
 // Update this GUID to invalidate shader recompilation for only Vulkan shaders
-#pragma message("UESHADERMETADATA_VERSION ABC4AA8D-98C2-48FA-9403-341F12D67621")
+#pragma message("UESHADERMETADATA_VERSION 2252475E-CF8A-45F3-85D7-E06B3EDCCCFC")
 
 #define COMPILER_SUPPORTS_ULONG_TYPES 1
 #define COMPILER_SUPPORTS_UINT64_IMAGE_ATOMICS (1 && COMPILER_SUPPORTS_ULONG_TYPES)
@@ -52,6 +52,7 @@ void ImageInterlockedOrUInt64(RWTexture2D<UlongType> Dest, uint2 Coord, UlongTyp
 	#define VULKAN_SAMPLER_HEAP(Type) VULKAN_HEAP_NAME(BINDLESS_SAMPLER_ARRAY_PREFIX,Type)
 	#define VULKAN_SRV_HEAP(Type) VULKAN_HEAP_NAME(BINDLESS_SRV_ARRAY_PREFIX,Type)
 	#define VULKAN_UAV_HEAP(Type) VULKAN_HEAP_NAME(BINDLESS_UAV_ARRAY_PREFIX,Type)
+	#define VULKAN_CBV_HEAP(Type) VULKAN_HEAP_NAME(BINDLESS_CBV_ARRAY_PREFIX,Type)
 
 	#if (RAYCALLABLESHADER || RAYHITGROUPSHADER || RAYGENSHADER || RAYMISSSHADER)
 		#define VULKAN_HEAP_ACCESS(BindlessIndex) NonUniformResourceIndex(BindlessIndex)
@@ -61,10 +62,12 @@ void ImageInterlockedOrUInt64(RWTexture2D<UlongType> Dest, uint2 Coord, UlongTyp
 
 	#define UE_BINDLESS_SRV_HEAP_DECL(Type) Type VULKAN_SRV_HEAP(Type)[];
 	#define UE_BINDLESS_UAV_HEAP_DECL(Type) Type VULKAN_UAV_HEAP(Type)[];
+	#define UE_BINDLESS_CBV_HEAP_DECL(Type) Type VULKAN_CBV_HEAP(Type)[];
 	#define UE_BINDLESS_SAMPLER_HEAP_DECL(Type) Type VULKAN_SAMPLER_HEAP(Type)[];
 
 	#define GetSRVFromHeap(Type, Index) VULKAN_SRV_HEAP(Type)[VULKAN_HEAP_ACCESS(Index)]
 	#define GetUAVFromHeap(Type, Index) VULKAN_UAV_HEAP(Type)[VULKAN_HEAP_ACCESS(Index)]
+	#define GetCBVFromHeap(Type, Index) VULKAN_CBV_HEAP(Type)[VULKAN_HEAP_ACCESS(Index)]
 	#define GetSamplerFromHeap(Type, Index) VULKAN_SAMPLER_HEAP(Type)[VULKAN_HEAP_ACCESS(Index)]
 #endif
 
@@ -133,6 +136,11 @@ void ImageInterlockedOrUInt64(RWTexture2D<UlongType> Dest, uint2 Coord, UlongTyp
 	#define MESH_SHADER_WRITE_PRIMITIVE(InPrimitiveIndex, Value) OutPrimitives[InPrimitiveIndex] = Value;
 #endif
 
+// Pixel shaders fed by a mesh shaders must have matching PerPrimitiveEXT (5271) decoration, which requires adding the MeshShadingEXT (5283) capability
+#if PIXELSHADER
+	#define MESH_SHADING_PER_PRIMITIVE_ATTRIBUTE [[vk::ext_decorate(5271)]]
+	#define MESH_SHADING_COMPATIBLE_PS_ENTRY_POINT [[vk::ext_extension("SPV_EXT_mesh_shader")]] [[vk::ext_capability(5283)]]
+#endif
 
 // Types of Global Samplers (see Common.ush for types)
 // Must match GetGlobalSamplerType() in SpirVShaderCompiler.inl
@@ -166,4 +174,10 @@ struct FVulkanPushConstants
 	uint StaticUniformBufferBindings[8];  // keep in sync with FRHIShaderBindingLayout::MaxUniformBufferEntries
 };
 [[vk::push_constant]] ConstantBuffer<FVulkanPushConstants> VulkanPushConstants;
+#endif
+
+// Specialization constant support
+#if PLATFORM_SUPPORTS_SPECIALIZATION_CONSTANTS && ENABLE_SPECIALIZATION_CONSTANTS
+#define UE_DECL(Name) [[vk::constant_id(Name##_INDEX)]] const int Name = 0
+#define UE_EVAL(Name) Name
 #endif

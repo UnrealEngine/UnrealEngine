@@ -153,9 +153,16 @@ void FReadbackManager::QueueReadback(FRDGBuilder& GraphBuilder)
 	const uint32 WriteBufferIndex = (NextReadBufferIndex + NumPendingBuffers) % NumBuffers;
 	FReadbackBuffer& ReadbackBuffer = ReadbackBuffers[WriteBufferIndex];
 
-	// Intentionally create a new FRHIGPUBufferReadback so its state is reset to !Ready to prevent a race with LockLatest
-	// TODO: Optimize this
-	ReadbackBuffer.Buffer = MakeUnique<FRHIGPUBufferReadback>(TEXT("Nanite.StreamingRequestReadback"));
+	if (ReadbackBuffer.Buffer.IsValid())
+	{
+		// Reset ready state so it will not appear ready until the RDG pass below gets executed.
+		check(ReadbackBuffer.Buffer->IsReady());
+		ReadbackBuffer.Buffer->ResetReady();
+	}
+	else
+	{
+		ReadbackBuffer.Buffer = MakeUnique<FRHIGPUBufferReadback>(TEXT("Nanite.StreamingRequestReadback"));
+	}
 	
 	ReadbackBuffer.NumElements = RequestsBuffer->Desc.NumElements;
 

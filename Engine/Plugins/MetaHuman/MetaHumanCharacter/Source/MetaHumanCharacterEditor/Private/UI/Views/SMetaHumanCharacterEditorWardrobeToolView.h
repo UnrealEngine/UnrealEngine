@@ -13,13 +13,15 @@ struct FMetaHumanCharacterAssetViewItem;
 struct FMetaHumanCharacterAssetViewStatus;
 struct FMetaHumanCharacterAssetViewsPanelStatus;
 struct FMetaHumanObserverChanges;
+struct FMetaHumanPipelineSlotSelection;
+struct FMetaHumanPipelineSlotSelectionData;
 class FReply;
 class FUICommandList;
 class IDetailsView;
 class SMetaHumanCharacterEditorAssetViewsPanel;
 class UMetaHumanCharacter;
 class UMetaHumanCharacterEditorWardrobeTool;
-class UMetaHumanCharacterPipelineSpecification;
+class UMetaHumanCharacterEditorPipelineSpecification;
 
 /** View for displaying the Wardrobe Tool in the MetahHumanCharacter editor */
 class SMetaHumanCharacterEditorWardrobeToolView
@@ -87,7 +89,7 @@ private:
 	TArray<FMetaHumanCharacterAssetViewItem> GetWardrobeIndividualAssets(const FName& SlotName) const;
 
 	/** Gets the sections array for the wardrobe asset views panel. */
-	TArray<FMetaHumanCharacterAssetsSection> GetWardrobeAssetViewsSections(const UMetaHumanCharacter* InCharacter, const UMetaHumanCharacterPipelineSpecification* InSpec) const;
+	TArray<FMetaHumanCharacterAssetsSection> GetWardrobeAssetViewsSections(const UMetaHumanCharacter* InCharacter, const UMetaHumanCharacterEditorPipelineSpecification* InSpec) const;
 
 	/** True if item is considered valid to be applied in the character */
 	bool IsItemValid(TSharedPtr<FMetaHumanCharacterAssetViewItem> Item) const;
@@ -147,8 +149,20 @@ private:
 	/** Tries to apply wear state to the given items. Returns true if collection was updated, false otherwise */
 	bool ApplyWearRequest(const TArray<TSharedPtr<FMetaHumanCharacterAssetViewItem>>& Items, EWearRequest WearRequest);
 
-	/** Builds and assembles the collection */
-	void BuildCollection();
+	/** Updates character model settings */
+	void UpdateAdditionalCharacterSettings(const FName& SlotName, TSharedPtr<FMetaHumanCharacterAssetViewItem> Item, bool bUnwear = false);
+
+	/** 
+	 * Must be called when the collection or its default instance have been modified.
+	 * 
+	 * If the modifications are part of a transaction, this function must be called within the 
+	 * scope of the transaction, so that the edits to the Character's collection are also captured
+	 * (not just the preview collection).
+	 */
+	void OnCollectionModified();
+
+	/** Rebuild the preview collection to update the preview viewport */
+	void RebuildPreviewCollection();
 
 	/** Prepares the asset in the given asset item, if valid. */
 	void PrepareAsset(TSharedPtr<FMetaHumanCharacterAssetViewItem> Item);
@@ -173,6 +187,9 @@ private:
 
 	/** Called to open accessory properties. */
 	void OnOpenAccessoryProperties();
+
+	/** Extracts the SlotSelectionItem for a give ItemPath regardless of SlotName */
+	void GetSlotSelectionItemForGivenItemPath(const FSoftObjectPath& ItemPath, const TArray<FMetaHumanPipelineSlotSelectionData>& InSlotSelectionData, FMetaHumanPipelineSlotSelection& InOutSlotSelectionItem) const;
 
 	/** Reference to this view command list. */
 	TSharedPtr<FUICommandList> CommandList;

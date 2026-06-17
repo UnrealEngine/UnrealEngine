@@ -15,8 +15,11 @@
 #include "HttpModule.h"
 #include "Http.h"
 #include "PlatformHttp.h"
+#include "ProfilingDebugging/CsvProfiler.h"
 #include "Stats/Stats.h"
 #include "Templates/UnrealTemplate.h"
+
+CSV_DEFINE_CATEGORY(HttpRequest, true);
 
 TAutoConsoleVariable<int32> CVarHttpMaxConcurrentRequests(
 	TEXT("http.MaxConcurrentRequests"),
@@ -37,6 +40,42 @@ TAutoConsoleVariable<bool> CVarHttpRequestPriorityEnabled(
 	TEXT("Whether to enable http request priority in the queue when max requests limit reached."),
 	ECVF_SaveForNextBoot
 );
+
+TAutoConsoleVariable<bool> CVarHttpCsvRegions(
+	TEXT("http.csvRegions"),
+	false,
+	TEXT("Add CSV regions for requests"),
+	ECVF_Default
+);
+
+static void CsvRegion(const FHttpRequestCommon* Request, bool bBegin)
+{
+#if CSV_PROFILER_STATS && !UE_BUILD_SHIPPING
+	if (CVarHttpCsvRegions.GetValueOnAnyThread(true) && FCsvProfiler::Get()->IsCategoryEnabled(CSV_CATEGORY_INDEX(HttpRequest)))
+	{
+		// Trim the https:// and anything passed via URL params
+		FString Name = Request->GetURL();
+		if (Name.StartsWith(TEXT("https://")))
+		{
+			Name.RightChopInline(8);
+		}
+		int32 Index;
+		if (Name.FindChar(TCHAR('?'), Index))
+		{
+			Name.MidInline(0, Index);
+		}
+		Name = FString::Printf(TEXT("%s (%s)"), *Name, *Request->GetVerb());
+		if (bBegin)
+		{
+			CSV_REGION_BEGIN(HttpRequest, *Name);
+		}
+		else
+		{
+			CSV_REGION_END(HttpRequest, *Name);
+		}
+	}
+#endif
+}
 
 extern TAutoConsoleVariable<bool> CVarHttpRemoveRequestUsingHttpThreadPolicyOnHttpThread;
 
@@ -104,7 +143,7 @@ FHttpThreadBase::FHttpThreadBase()
 	, CurrentThreadPriority(EThreadPriority::TPri_Num)
 	, MaxConcurrentRequests(CVarHttpMaxConcurrentRequests.GetValueOnAnyThread())
 {
-	UE_LOG(LogInit, Log, TEXT("Creating http thread with maximum %d concurrent requests"), MaxConcurrentRequests);
+	UE_LOGF(LogInit, Log, "Creating http thread with maximum %d concurrent requests", MaxConcurrentRequests);
 }
 
 FHttpThreadBase::~FHttpThreadBase()
@@ -148,7 +187,7 @@ void FHttpThreadBase::UpdateThreadPriorityIfNeeded()
 		EThreadPriority DesiredThreadPriority = (EThreadPriority)GHttpThreadPriorities[ThreadPriorityIndex];
 		if (DesiredThreadPriority != CurrentThreadPriority)
 		{
-			UE_LOG(LogHttp, Display, TEXT("Updating HTTP thread priority to %s"), GHttpThreadPriortyNames[ThreadPriorityIndex]);
+			UE_LOGF(LogHttp, Display, "Updating HTTP thread priority to %ls", GHttpThreadPriortyNames[ThreadPriorityIndex]);
 			FPlatformProcess::SetThreadPriority(DesiredThreadPriority);
 			CurrentThreadPriority = DesiredThreadPriority;
 		}
@@ -170,6 +209,7 @@ void FHttpThreadBase::StopThread()
 
 void FHttpThreadBase::AddRequest(FHttpRequestCommon* Request)
 {
+	QUICK_SCOPE_CYCLE_COUNTER(STAT_FHttpThreadBase_AddRequest);
 	NewThreadedRequests.Enqueue(Request);
 }
 
@@ -274,7 +314,7 @@ void FHttpThreadBase::ConsumeCanceledRequestsAndNewRequests(TArray<FHttpRequestC
 		else
 		{
 			// Don't make this a warning as these events can happen frequently when HTTP request timeouts are expected to happen
-			UE_LOG(LogHttp, Log, TEXT("Unable to find request (%p) in HttpThread"), Request);
+			UE_LOGF(LogHttp, Log, "Unable to find request (%p) in HttpThread", Request);
 		}
 	}
 }
@@ -325,20 +365,21 @@ void FHttpThreadBase::StartRequestsWaitingInQueue(TArray<FHttpRequestCommon*>& R
 			FHttpRequestCommon* ReadyThreadedRequest = RateLimitedThreadedRequests[0];
 			RateLimitedThreadedRequests.RemoveAt(0);
 
-			float DurationInQueue = FPlatformTime::Seconds() - ReadyThreadedRequest->GetTimeStartedWaitingInQueue();
-			UE_CLOG(!FApp::IsUnattended() && DurationInQueue > CVarHttpDurationInQueueToWarnInSeconds.GetValueOnAnyThread(), LogHttp, Warning, TEXT("Request (%p) %s %s waited in queue for %.2fs before starting"), ReadyThreadedRequest, *ReadyThreadedRequest->GetVerb(), *ReadyThreadedRequest->GetURL(), DurationInQueue);
-			float StartImmediately = 0.01f;
+			const double DurationInQueue = FPlatformTime::Seconds() - ReadyThreadedRequest->GetTimeStartedWaitingInQueue();
+			UE_CLOGF(!FApp::IsUnattended() && DurationInQueue > CVarHttpDurationInQueueToWarnInSeconds.GetValueOnAnyThread(), LogHttp, Warning, "Request (%p) %ls %ls waited in queue for %.2fs before starting", ReadyThreadedRequest, *ReadyThreadedRequest->GetVerb(), *ReadyThreadedRequest->GetURL(), DurationInQueue);
+			constexpr float StartImmediately = 0.01f;
 			if (DurationInQueue > StartImmediately)
 			{
 				HttpManager.RecordMaxTimeToWaitInQueue(DurationInQueue);
 			}
 
+			CsvRegion(ReadyThreadedRequest, true);
 			if (StartThreadedRequest(ReadyThreadedRequest))
 			{
 				RunningThreadedRequestsCounter++;
 				RunningThreadedRequests.Add(ReadyThreadedRequest);
 				ReadyThreadedRequest->TickThreadedRequest(0.0f);
-				UE_LOG(LogHttp, Verbose, TEXT("Started http request in thread (%p). Waited in queue for (%.2fs) Running threaded requests (%d) Rate limited threaded requests (%d)"), 
+				UE_LOGF(LogHttp, Verbose, "Started http request in thread (%p). Waited in queue for (%.2fs) Running threaded requests (%d) Rate limited threaded requests (%d)", 
 					ReadyThreadedRequest, DurationInQueue, RunningThreadedRequests.Num(), RateLimitedThreadedRequests.Num());
 			}
 			else
@@ -390,7 +431,7 @@ void FHttpThreadBase::MoveCompletingRequestsToCompletedRequests(TArray<FHttpRequ
 			RequestsToComplete.AddUnique(Request);
 			RunningThreadedRequests.RemoveAtSwap(Index);
 			--Index;
-			UE_LOG(LogHttp, Verbose, TEXT("Threaded request (%p) completed. Running threaded requests (%d)"), Request, RunningThreadedRequests.Num());
+			UE_LOGF(LogHttp, Verbose, "Threaded request (%p) completed. Running threaded requests (%d)", Request, RunningThreadedRequests.Num());
 		}
 	}
 }
@@ -403,6 +444,7 @@ void FHttpThreadBase::FinishRequestsFromHttpThreadWithCallbacks(TArray<FHttpRequ
 		{
 			SCOPE_CYCLE_COUNTER(STAT_HTTPThread_CompleteThreadedRequest);
 
+			CsvRegion(Request, false);
 			CompleteThreadedRequest(Request);
 
 			FHttpRequestRef RequestRef = Request->AsShared();
@@ -453,7 +495,7 @@ FLegacyHttpThread::FLegacyHttpThread()
 	HttpThreadIdleFrameTimeInSeconds = FHttpModule::Get().GetHttpThreadIdleFrameTimeInSeconds();
 	HttpThreadIdleMinimumSleepTimeInSeconds = FHttpModule::Get().GetHttpThreadIdleMinimumSleepTimeInSeconds();
 
-	UE_LOG(LogHttp, Log, TEXT("HTTP thread active frame time %.1f ms. Minimum active sleep time is %.1f ms. HTTP thread idle frame time %.1f ms. Minimum idle sleep time is %.1f ms."), HttpThreadActiveFrameTimeInSeconds * 1000.0, HttpThreadActiveMinimumSleepTimeInSeconds * 1000.0, HttpThreadIdleFrameTimeInSeconds * 1000.0, HttpThreadIdleMinimumSleepTimeInSeconds * 1000.0);
+	UE_LOGF(LogHttp, Log, "HTTP thread active frame time %.1f ms. Minimum active sleep time is %.1f ms. HTTP thread idle frame time %.1f ms. Minimum idle sleep time is %.1f ms.", HttpThreadActiveFrameTimeInSeconds * 1000.0, HttpThreadActiveMinimumSleepTimeInSeconds * 1000.0, HttpThreadIdleFrameTimeInSeconds * 1000.0, HttpThreadIdleMinimumSleepTimeInSeconds * 1000.0);
 }
 
 FLegacyHttpThread::~FLegacyHttpThread()

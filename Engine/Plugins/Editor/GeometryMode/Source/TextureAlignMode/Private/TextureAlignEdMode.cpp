@@ -133,7 +133,7 @@ bool FEdModeTexture::GetCustomInputCoordinateSystem( FMatrix& InMatrix, void* In
 
 EAxisList::Type FEdModeTexture::GetWidgetAxisToDraw( UE::Widget::EWidgetMode InWidgetMode ) const
 {
-	switch( InWidgetMode ) //-V719
+	switch( InWidgetMode )
 	{
 	case UE::Widget::WM_Translate:
 	case UE::Widget::WM_Scale:

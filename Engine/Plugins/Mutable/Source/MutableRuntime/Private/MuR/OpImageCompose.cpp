@@ -40,15 +40,12 @@ namespace UE::Mutable::Private
 			MUTABLE_CPUPROFILER_SCOPE(ImageCompose_SubBlock_Fix);
 			EImageFormat UncompressedFormat = GetUncompressedFormat(OriginalFormat);
 			constexpr int32 Quality = 0;
-			TSharedPtr<FImage> TempBase = ImagePixelFormat(Quality, Base, UncompressedFormat);
-			TSharedPtr<FImage> TempBlock = ImagePixelFormat(Quality, Block, UncompressedFormat);
+			TManagedPtr<FImage> TempBase = ImagePixelFormat(Quality, Base, UncompressedFormat);
+			TManagedPtr<FImage> TempBlock = ImagePixelFormat(Quality, Block, UncompressedFormat);
 			ImageCompose(TempBase.Get(), TempBlock.Get(), Rect);
-			ReleaseImage(TempBlock);
-			TSharedPtr<FImage> NewBase = ImagePixelFormat(Quality, TempBase.Get(), OriginalFormat);
-			ReleaseImage(TempBase);
+			TManagedPtr<FImage> NewBase = ImagePixelFormat(Quality, TempBase.Get(), OriginalFormat);
 			// ImageCompose above may have reduced the LODs because of the block lods.
 			Base->CopyMove(NewBase.Get());
-			ReleaseImage(NewBase);
 			return;
 		}
 		else
@@ -69,7 +66,7 @@ namespace UE::Mutable::Private
 			int32 DoneMips = 0;
 			for (; DoneMips < Base->GetLODCount() && DoneMips < Block->GetLODCount(); ++DoneMips)
 			{
-				//UE_LOG(LogMutableCore, Warning, "Block Mip Pos : %d, %d", blockMipPos[0], blockMipPos[1]);
+				//UE_LOGF(LogMutableCore, Warning, "Block Mip Pos : %d, %d", blockMipPos[0], blockMipPos[1]);
 
 				// Sizes of a row in bytes
 				int32 BaseRowSize = FormatInfo.BytesPerBlock * BaseMipSize[0];

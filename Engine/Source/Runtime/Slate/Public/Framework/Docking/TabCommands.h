@@ -15,9 +15,7 @@ public:
 	{
 	}
 
-	virtual ~FTabCommands()
-	{
-	}
+	virtual ~FTabCommands() = default;
 
 	SLATE_API virtual void RegisterCommands() override;
 

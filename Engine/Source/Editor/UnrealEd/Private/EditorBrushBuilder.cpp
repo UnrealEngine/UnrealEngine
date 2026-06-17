@@ -58,8 +58,11 @@ bool UEditorBrushBuilder::EndBrush( UWorld* InWorld, ABrush* InBrush )
 		return false;
 	}
 
-	check( InWorld != nullptr );
-	ABrush* BuilderBrush = (InBrush != nullptr) ? InBrush : InWorld->GetDefaultBrush();
+	ABrush* BuilderBrush = (InBrush != nullptr) ? InBrush : (InWorld != nullptr) ? InWorld->GetDefaultBrush() : nullptr;
+	if (!ensure(BuilderBrush))
+	{
+		return false;
+	}
 
 	// Ensure the builder brush is unhidden.
 	BuilderBrush->SetHidden(false);

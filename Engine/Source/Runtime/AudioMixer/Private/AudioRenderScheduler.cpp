@@ -11,13 +11,13 @@
 DEFINE_LOG_CATEGORY(LogAudioRenderScheduler);
 
 // If MixerDevice is null, don't check the thread. This is used in unit tests.
-#define AUDIO_RENDER_SCHEDULER_CHECK_THREAD() check(MixerDevice == nullptr || MixerDevice->IsAudioRenderingThread())
+#define AUDIO_RENDER_SCHEDULER_CHECK_THREAD() ensure(MixerDevice == nullptr || MixerDevice->IsAudioRenderingThread())
 
 namespace Audio
 {
-	FAudioRenderStepId FAudioRenderStepId::FromTransmitterID(const uint64 TransmitterID)
+	FAudioRenderStepId FAudioRenderStepId::FromWaveInstancePlayOrder(const uint32 PlayOrder)
 	{
-		return TransmitterID;
+		return PlayOrder | (uint64(1) << 63);
 	}
 
 	FAudioRenderStepId FAudioRenderStepId::FromAudioBusKey(const FAudioBusKey BusKey)
@@ -86,12 +86,23 @@ namespace Audio
 		check(Id.IsValid() && Step != nullptr);
 		FInternalIndex Index = GetInternalIndex(Id);
 		FStepEntry& Entry = Steps[Index];
-		if (ensureMsgf(Entry.StepInterface == nullptr, TEXT("Duplicate render step added to audio render scheduler")))
+		if (Entry.StepInterface == nullptr)
 		{
-			UE_LOGFMT(LogAudioRenderScheduler, Verbose, "Adding render step '{Name}' with id {Id}", Step->GetRenderStepName(), Id.GetRawValue());
+			UE_LOGFMT(LogAudioRenderScheduler, Verbose, "Adding render step '{Name}' with id {Id}",
+				("Name", Step->GetRenderStepName()),
+				("Id", Id.GetRawValue()));
 			Entry.StepInterface = Step;
 			Entry.ReferenceCount++;
 			bDirty = true;
+		}
+		else
+		{
+			UE_LOGFMT(LogAudioRenderScheduler, Error, "Tried to add duplicate render step '{Name}' with id {Id}",
+				("Name", Step->GetRenderStepName()),
+				("Id", Id.GetRawValue()));
+#if ENABLE_AUDIO_DEBUG
+			DumpOnError();
+#endif
 		}
 	}
 
@@ -102,12 +113,22 @@ namespace Audio
 		check(Id.IsValid());
 		FInternalIndex Index = GetInternalIndex(Id);
 		FStepEntry& Entry = Steps[Index];
-		if (ensureMsgf(Entry.StepInterface != nullptr, TEXT("Unknown render step removed from audio render scheduler")))
+		if (Entry.StepInterface != nullptr)
 		{
-			UE_LOGFMT(LogAudioRenderScheduler, Verbose, "Removing render step '{Name}' with id {Id}", Entry.StepInterface->GetRenderStepName(), Id.GetRawValue());
+			UE_LOGFMT(LogAudioRenderScheduler, Verbose, "Removing render step '{Name}' with id {Id}",
+				("Name", Entry.StepInterface->GetRenderStepName()),
+				("Id", Id.GetRawValue()));
 			Entry.StepInterface = nullptr;
 			RemoveReference(Index);
 			bDirty = true;
+		}
+		else
+		{
+			UE_LOGFMT(LogAudioRenderScheduler, Error, "Tried to remove unknown render step with id {Id}",
+				("Id", Id.GetRawValue()));
+#if ENABLE_AUDIO_DEBUG
+			DumpOnError();
+#endif
 		}
 	}
 
@@ -145,10 +166,19 @@ namespace Audio
 		const FInternalIndex FirstIndex = GetInternalIndex(FirstStep);
 		const FInternalIndex SecondIndex = GetInternalIndex(SecondStep);
 
-		if (ensureMsgf(Steps[SecondIndex].Prerequisites.RemoveSingleSwap(FirstIndex), TEXT("Unknown dependency removed from audio render scheduler")))
+		if (Steps[SecondIndex].Prerequisites.RemoveSingleSwap(FirstIndex))
 		{
 			RemoveReference(FirstIndex);
 			RemoveReference(SecondIndex);
+		}
+		else
+		{
+			UE_LOGFMT(LogAudioRenderScheduler, Error, "Unknown dependency removed from audio render scheduler: {Id1} -> {Id2}",
+				("Id1", FirstStep.GetRawValue()),
+				("Id2", SecondStep.GetRawValue()));
+#if ENABLE_AUDIO_DEBUG
+			DumpOnError();
+#endif
 		}
 
 		bDirty = true;
@@ -172,6 +202,14 @@ namespace Audio
 
 			Task.Wait();
 		}
+
+#if ENABLE_AUDIO_DEBUG
+		if (bShouldDumpSteps)
+		{
+			DumpStepsInternal();
+			bShouldDumpSteps = false;
+		}
+#endif
 	}
 
 	void FAudioRenderScheduler::ScheduleAll(const bool bSingleThreaded)
@@ -338,7 +376,9 @@ namespace Audio
 			if (VisitedIndices.Contains(PrerequisiteStep))
 			{
 				// The link between CurrentStep and PrerequisiteStep is part of a cycle, so we'll break it.
-				UE_LOGFMT(LogAudioRenderScheduler, Verbose, "Breaking cycle between step {Id1} and step {Id2}", Steps[CurrentStep].StepId.GetRawValue(), Steps[PrerequisiteStep].StepId.GetRawValue());
+				UE_LOGFMT(LogAudioRenderScheduler, Display, "Breaking cycle between step {Id1} and step {Id2}",
+					("Id1", Steps[CurrentStep].StepId.GetRawValue()),
+					("Id2", Steps[PrerequisiteStep].StepId.GetRawValue()));
 				BreakLink(PrerequisiteStep, CurrentStep);
 				BrokenLinks.Add(TPair<FInternalIndex, FInternalIndex>{PrerequisiteStep, CurrentStep});
 				return;
@@ -407,4 +447,40 @@ namespace Audio
 
 		return false;
 	}
+
+#if ENABLE_AUDIO_DEBUG
+	void FAudioRenderScheduler::DumpSteps()
+	{
+		bShouldDumpSteps = true;
+	}
+
+	void FAudioRenderScheduler::DumpStepsInternal()
+	{
+		for (const FStepEntry& Step : Steps)
+		{
+			if (Step.ReferenceCount == 0)
+			{
+				continue;
+			}
+
+			UE_LOGFMT(LogAudioRenderScheduler, Display, "Index: {Index} Id: {Id} Name: '{Name}' Prerequisites: {Prerequisites}",
+				("Index", int(&Step - &Steps[0])),
+				("Id", Step.StepId.GetRawValue()),
+				("Name", Step.StepInterface ? Step.StepInterface->GetRenderStepName() : TEXT("(Empty)")),
+				("Prerequisites", Step.Prerequisites));
+		}
+
+		UE_LOGFMT(LogAudioRenderScheduler, Display, "Step ordering: {Steps}", ("Steps", ActiveSteps));
+	}
+
+	void FAudioRenderScheduler::DumpOnError()
+	{
+		// Only do this once so we don't spam in a persistent error state.
+		if (!bDidDumpOnError)
+		{
+			bDidDumpOnError = true;
+			bShouldDumpSteps = true;
+		}
+	}
+#endif
 }

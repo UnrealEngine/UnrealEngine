@@ -57,7 +57,7 @@ FLiveLinkOpenVRSource::FLiveLinkOpenVRSource(const FLiveLinkOpenVRConnectionSett
 	vr::IVRSystem* VrSystem = Module.GetVrSystem();
 	if (!VrSystem)
 	{
-		UE_LOG(LogLiveLinkOpenVR, Error, TEXT("LiveLinkOpenVRSource: Couldn't get IVRSystem"));
+		UE_LOGF(LogLiveLinkOpenVR, Error, "LiveLinkOpenVRSource: Couldn't get IVRSystem");
 		return;
 	}
 

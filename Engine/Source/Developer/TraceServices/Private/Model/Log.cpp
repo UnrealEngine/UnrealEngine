@@ -41,6 +41,18 @@ FLogProvider::FLogProvider(IAnalysisSession& InSession)
 		AddColumn(&FLogMessageInternal::Message, TEXT("Message"));
 }
 
+FLogProvider::~FLogProvider()
+{
+	for (const auto& KV : MissingLogPoints)
+	{
+		if (KV.Value.FormatArgs)
+		{
+			FMemory::Free(KV.Value.FormatArgs);
+		}
+	}
+	MissingLogPoints.Reset();
+}
+
 uint64 FLogProvider::RegisterCategory()
 {
 	static uint64 IdGenerator = 0;
@@ -50,9 +62,10 @@ uint64 FLogProvider::RegisterCategory()
 FLogCategoryInfo& FLogProvider::GetCategory(uint64 CategoryPointer)
 {
 	Session.WriteAccessCheck();
-	if (CategoryMap.Contains(CategoryPointer))
+	FLogCategoryInfo** FoundCategory = CategoryMap.Find(CategoryPointer);
+	if (FoundCategory)
 	{
-		return *CategoryMap[CategoryPointer];
+		return **FoundCategory;
 	}
 	else
 	{
@@ -67,9 +80,10 @@ FLogCategoryInfo& FLogProvider::GetCategory(uint64 CategoryPointer)
 FLogMessageSpec& FLogProvider::GetMessageSpec(uint64 LogPoint)
 {
 	Session.WriteAccessCheck();
-	if (SpecMap.Contains(LogPoint))
+	FLogMessageSpec** FoundMessageSpec = SpecMap.Find(LogPoint);
+	if (FoundMessageSpec)
 	{
-		return *SpecMap[LogPoint];
+		return **FoundMessageSpec;
 	}
 	else
 	{
@@ -117,9 +131,44 @@ void FLogProvider::UpdateMessageSpec(uint64 LogPoint, uint64 InCategoryPointer, 
 	LogMessageSpec.File = InFile;
 	LogMessageSpec.Line = InLine;
 	LogMessageSpec.Verbosity = InVerbosity;
+	UpdateMessageSpec(LogPoint);
 }
 
-FLogMessageInternal& FLogProvider::AppendMessageInternal(double Time)
+void FLogProvider::UpdateMessageSpec(uint64 LogPoint)
+{
+	Session.WriteAccessCheck();
+
+	if (!MissingLogPoints.Contains(LogPoint))
+	{
+		return;
+	}
+
+	FLogMessageSpec** FoundMessageSpec = SpecMap.Find(LogPoint);
+	if (!FoundMessageSpec)
+	{
+		return;
+	}
+	const FLogMessageSpec* Spec = *FoundMessageSpec;
+	check(Spec != nullptr);
+
+	TArray<FMissingMessage> MissingMessages;
+	MissingLogPoints.MultiFind(LogPoint, MissingMessages, false);
+	for (const FMissingMessage& MissingMessage : MissingMessages)
+	{
+		check(MissingMessage.Index < Messages.Num());
+		FLogMessageInternal& InternalMessage = Messages[MissingMessage.Index];
+		check(InternalMessage.Spec == Spec);
+		FFormatArgsHelper::Format(FormatBuffer, FormatBufferSize - 1, TempBuffer, FormatBufferSize - 1, Spec->FormatString, MissingMessage.FormatArgs);
+		InternalMessage.Message = Session.StoreString(FormatBuffer);
+		if (MissingMessage.FormatArgs)
+		{
+			FMemory::Free(MissingMessage.FormatArgs);
+		}
+	}
+	MissingLogPoints.Remove(LogPoint);
+}
+
+FLogMessageInternal& FLogProvider::AppendMessageInternal(double Time, uint64* OutIndex)
 {
 	// Performs binary search, resulting in position of the first log message with time > provided time value.
 	uint64 Index = TraceServices::PagedArrayAlgo::UpperBoundBy(Messages, Time,
@@ -128,6 +177,19 @@ FLogMessageInternal& FLogProvider::AppendMessageInternal(double Time)
 	if (Index < Messages.Num())
 	{
 		++NumInserts;
+	}
+
+	for (auto& KV : MissingLogPoints)
+	{
+		if (KV.Value.Index >= Index)
+		{
+			KV.Value.Index++;
+		}
+	}
+
+	if (OutIndex)
+	{
+		*OutIndex = Index;
 	}
 
 	FLogMessageInternal& InternalMessage = Messages.Insert(Index);
@@ -152,14 +214,14 @@ void FLogProvider::AppendUnknownMessageInternal(uint64 LogPoint, double Time, co
 void FLogProvider::AppendMessage(uint64 LogPoint, double Time, const uint8* FormatArgs)
 {
 	Session.WriteAccessCheck();
-	FLogMessageSpec** FindSpec = SpecMap.Find(LogPoint);
-	if (FindSpec)
+	FLogMessageSpec* Spec = SpecMap.FindRef(LogPoint);
+	if (Spec)
 	{
-		if ((*FindSpec)->Verbosity != ELogVerbosity::SetColor)
+		if (Spec->Verbosity != ELogVerbosity::SetColor)
 		{
 			FLogMessageInternal& InternalMessage = AppendMessageInternal(Time);
-			InternalMessage.Spec = *FindSpec;
-			FFormatArgsHelper::Format(FormatBuffer, FormatBufferSize - 1, TempBuffer, FormatBufferSize - 1, InternalMessage.Spec->FormatString, FormatArgs);
+			InternalMessage.Spec = Spec;
+			FFormatArgsHelper::Format(FormatBuffer, FormatBufferSize - 1, TempBuffer, FormatBufferSize - 1, Spec->FormatString, FormatArgs);
 			InternalMessage.Message = Session.StoreString(FormatBuffer);
 		}
 	}
@@ -171,36 +233,85 @@ void FLogProvider::AppendMessage(uint64 LogPoint, double Time, const uint8* Form
 	Session.UpdateDurationSeconds(Time);
 }
 
-void FLogProvider::AppendMessage(uint64 LogPoint, double Time, const TCHAR* Text)
+void FLogProvider::AppendMessage(uint64 LogPoint, double Time, TArrayView<const uint8> FormatArgsView)
 {
 	Session.WriteAccessCheck();
-	FLogMessageSpec** FindSpec = SpecMap.Find(LogPoint);
-	if (FindSpec)
+
+	FLogMessageSpec* Spec = SpecMap.FindRef(LogPoint);
+	if (Spec)
 	{
-		if ((*FindSpec)->Verbosity != ELogVerbosity::SetColor)
+		if (Spec->Verbosity != ELogVerbosity::SetColor)
 		{
 			FLogMessageInternal& InternalMessage = AppendMessageInternal(Time);
-			InternalMessage.Spec = *FindSpec;
-			InternalMessage.Message = Text;
-		}
-		else
-		{
-			AppendUnknownMessageInternal(LogPoint, Time, FStringView(Text));
+			InternalMessage.Spec = Spec;
+			FFormatArgsHelper::Format(FormatBuffer, FormatBufferSize - 1, TempBuffer, FormatBufferSize - 1, Spec->FormatString, FormatArgsView.GetData());
+			InternalMessage.Message = Session.StoreString(FormatBuffer);
 		}
 	}
+	else
+	{
+		Spec = &GetMessageSpec(LogPoint);
+		FLogCategoryInfo& Category = GetCategory(~0ull);
+		Spec->Category = &Category;
+		Spec->Line = 0;
+		Spec->Verbosity = ELogVerbosity::Error;
+		Spec->FormatString = TEXT("%s");
+
+		uint64 Index = 0;
+		FLogMessageInternal& InternalMessage = AppendMessageInternal(Time, &Index);
+		InternalMessage.Spec = Spec;
+		FFormatArgsHelper::Format(FormatBuffer, FormatBufferSize - 1, TempBuffer, FormatBufferSize - 1, TEXT("%s"), FormatArgsView.GetData());
+		FStringView Message(FormatBuffer);
+		InternalMessage.Message = Session.StoreString(*FString::Printf(TEXT("Unknown log message spec (LogPoint=0x%llX)! Message: \"%.*s\""), LogPoint, Message.Len(), Message.GetData()));
+		uint8* FormatArgs = nullptr;
+		if (FormatArgsView.Num() > 0)
+		{
+			FormatArgs = (uint8*)FMemory::Malloc(FormatArgsView.Num());
+			FMemory::Memcpy(FormatArgs, FormatArgsView.GetData(), FormatArgsView.Num());
+		}
+		MissingLogPoints.Add(LogPoint, { Index, FormatArgs });
+		++NumUnknownSpecs;
+	}
+
+	Session.UpdateDurationSeconds(Time);
+}
+
+void FLogProvider::AppendMessage(uint64 LogPoint, double Time, const TCHAR* StoredText)
+{
+	Session.WriteAccessCheck();
+
+	FLogMessageSpec* Spec = SpecMap.FindRef(LogPoint);
+	if (!Spec)
+	{
+		Spec = &GetMessageSpec(LogPoint);
+		FLogCategoryInfo& Category = GetCategory(~0ull);
+		Spec->Category = &Category;
+		Spec->Line = 0;
+		Spec->Verbosity = ELogVerbosity::Error;
+		Spec->FormatString = TEXT("%s");
+	}
+
+	if (Spec->Verbosity != ELogVerbosity::SetColor)
+	{
+		FLogMessageInternal& InternalMessage = AppendMessageInternal(Time);
+		InternalMessage.Spec = Spec;
+		InternalMessage.Message = StoredText;
+	}
+
 	Session.UpdateDurationSeconds(Time);
 }
 
 void FLogProvider::AppendMessage(uint64 LogPoint, double Time, const FStringView Message)
 {
 	Session.WriteAccessCheck();
-	FLogMessageSpec** FindSpec = SpecMap.Find(LogPoint);
-	if (FindSpec)
+
+	FLogMessageSpec* Spec = SpecMap.FindRef(LogPoint);
+	if (Spec)
 	{
-		if ((*FindSpec)->Verbosity != ELogVerbosity::SetColor)
+		if (Spec->Verbosity != ELogVerbosity::SetColor)
 		{
 			FLogMessageInternal& InternalMessage = AppendMessageInternal(Time);
-			InternalMessage.Spec = *FindSpec;
+			InternalMessage.Spec = Spec;
 			InternalMessage.Message = Session.StoreString(Message);
 		}
 	}
@@ -208,6 +319,7 @@ void FLogProvider::AppendMessage(uint64 LogPoint, double Time, const FStringView
 	{
 		AppendUnknownMessageInternal(LogPoint, Time, Message);
 	}
+
 	Session.UpdateDurationSeconds(Time);
 }
 
@@ -343,7 +455,7 @@ uint64 FLogProvider::BinarySearchClosestByTime(double Time) const
 	return TraceServices::PagedArrayAlgo::BinarySearchClosestBy(Messages, Time,
 		[](const FLogMessageInternal& Item) { return Item.Time; });
 }
-	
+
 bool FLogProvider::ConstructMessage(const FLogMessageInternal& InternalMessage, uint64 Index, TFunctionRef<void(const FLogMessageInfo&)> Callback) const
 {
 	FLogMessageInfo Message;

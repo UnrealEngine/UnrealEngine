@@ -128,17 +128,8 @@ namespace Audio
 		// Useful as a metric more human-centric than CPU utilization.
 		float GetRelativeRenderCost() const;
 
-		// Mixes the dry and wet buffer audio into the given buffers.
-		void MixOutputBuffers(int32 InNumChannels, const float SendLevel, EMixerSourceSubmixSendStage InSubmixSendStage, FAlignedFloatBuffer& OutWetBuffer) const;
-
-		// For soundfield conversions, get the encoded audio.
-		const ISoundfieldAudioPacket* GetEncodedOutput(const FSoundfieldEncodingKey& InKey) const;
-
-		// This will return the listener rotation used for this source voice.
-		const FQuat GetListenerRotationForVoice() const;
-
-		// Sets the submix send levels
-		void SetSubmixSendInfo(FMixerSubmixWeakPtr Submix, const float SendLevel, const EMixerSourceSubmixSendStage SendStage = EMixerSourceSubmixSendStage::PostDistanceAttenuation);
+		// Sets the send level and optional filter for a single submix send
+		void SetSubmixSendInfo(FMixerSubmixWeakPtr Submix, const float SendLevel, const EMixerSourceSubmixSendStage SendStage = EMixerSourceSubmixSendStage::PostDistanceAttenuation, const FSendFilterSettings& InFilter = FSendFilterSettings{});
 
 		// Clears the submix send to the given submix
 		void ClearSubmixSendInfo(FMixerSubmixWeakPtr Submix);
@@ -150,7 +141,7 @@ namespace Audio
 		void SetEnablement(bool bInEnableBusSendRouting, bool bInEnableMainSubmixOutput, bool bInEnableSubmixSendRouting);
 
 		// Set the source bus send levels
-		void SetAudioBusSendInfo(EBusSendType InBusSendType, uint32 AudioBusId, float BusSendLevel, const FString& InBusName);
+		void SetAudioBusSendInfo(EBusSendType InBusSendType, uint32 AudioBusId, float BusSendLevel, const FString& InBusName, const FSendFilterSettings& InFilter = FSendFilterSettings{});
 
 	private:
 
@@ -179,6 +170,7 @@ namespace Audio
 		uint16 bEnableBusSends : 1;
 		uint16 bEnableBaseSubmix : 1;
 		uint16 bEnableSubmixSends : 1;
+		uint16 bHasAttenuationSubmixSends : 1;
 
 		bool IsRenderingToSubmixes() const;
 	};

@@ -31,7 +31,7 @@ void SFilterBarClippingHorizontalBox::OnArrangeChildren(const FGeometry& InAllot
 	}
 
 	const TSharedPtr<SComboButton> WrapButton = WeakWrapButton.Pin();
-	constexpr int32 ParentReductionSize = 20; // Arbitrary size to make things look nice
+	constexpr int32 ParentReductionSize = 10; // Arbitrary size to make things look nice
 
 	LastClippedIndex = ClippedIndex;
 
@@ -78,9 +78,9 @@ void SFilterBarClippingHorizontalBox::OnArrangeChildren(const FGeometry& InAllot
 			const FArrangedWidget& ChildWidget = ArrangedChildren[ChildIndex];
 
 			const int32 ChildRightX = FMath::TruncToInt(ChildWidget.Geometry.AbsolutePosition.X + ChildWidget.Geometry.GetLocalSize().X * ChildWidget.Geometry.Scale);
-			const int32 ParentSizeX = FMath::TruncToInt(InAllottedGeometry.GetLocalSize().X * InAllottedGeometry.Scale);
+			const int32 ParentSizeX = FMath::TruncToInt(InAllottedGeometry.GetAbsolutePosition().X + InAllottedGeometry.GetLocalSize().X * InAllottedGeometry.Scale);
 
-			if (ChildRightX > ParentSizeX + ParentReductionSize)
+			if (ChildRightX > ParentSizeX - ParentReductionSize)
 			{
 				++NumClippedChildren;
 				ArrangedChildren.Remove(ChildIndex);

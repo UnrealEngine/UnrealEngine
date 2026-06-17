@@ -19,6 +19,7 @@
 #include "K2Node_FunctionEntry.h"
 #include "K2Node_FunctionResult.h"
 #include "K2Node_VariableGet.h"
+#include "Kismet2/Kismet2NameValidators.h"
 #include "MVVMBlueprintInstancedViewModel.h"
 #include "MVVMBlueprintView.h"
 #include "MVVMBlueprintViewConversionFunction.h"
@@ -285,7 +286,7 @@ FGuid UMVVMEditorSubsystem::AddViewModel(UWidgetBlueprint* WidgetBlueprint, cons
 			FMVVMBlueprintViewModelContext Context = FMVVMBlueprintViewModelContext(ViewModelClass, *ViewModelName);
 			if (Context.IsValid())
 			{
-				Context.Resolver = Context.CreateDefaultResolver(WidgetBlueprint->GetPackage());
+				Context.Resolver = Context.CreateDefaultResolver(WidgetBlueprint);
 				Context.bUseAsInterface = bCanAddAsInterface;
 
 				const FScopedTransaction Transaction(LOCTEXT("AddViewModel", "Add viewmodel"));
@@ -540,7 +541,9 @@ void UMVVMEditorSubsystem::SetSourceToDestinationConversionFunction(UWidgetBluep
 		if (NewConversionFunction.GetType() == EMVVMBlueprintFunctionReferenceType::Function)
 		{
 			const UFunction* NewFunction = NewConversionFunction.GetFunction(WidgetBlueprint);
-			if (!IsValidConversionFunction(WidgetBlueprint, NewFunction, Binding.SourcePath, Binding.DestinationPath))
+
+			// The new source path will be the conversion function, only validate whether the conversion's return type matches the destination
+			if (!IsValidConversionFunction(WidgetBlueprint, NewFunction, FMVVMBlueprintPropertyPath(), Binding.DestinationPath))
 			{
 				NewConversionFunction = FMVVMBlueprintFunctionReference();
 			}
@@ -599,7 +602,8 @@ void UMVVMEditorSubsystem::SetDestinationToSourceConversionFunction(UWidgetBluep
 		if (NewConversionFunction.GetType() == EMVVMBlueprintFunctionReferenceType::Function)
 		{
 			const UFunction* NewFunction = NewConversionFunction.GetFunction(WidgetBlueprint);
-			if (!IsValidConversionFunction(WidgetBlueprint, NewFunction, Binding.DestinationPath, Binding.SourcePath))
+			// The new destination path will be the conversion function, only validate whether the conversion's return type matches the destination
+			if (!IsValidConversionFunction(WidgetBlueprint, NewFunction, Binding.SourcePath, FMVVMBlueprintPropertyPath()))
 			{
 				NewConversionFunction = FMVVMBlueprintFunctionReference();
 			}
@@ -1389,6 +1393,66 @@ TArray<UE::MVVM::FConversionFunctionValue> UMVVMEditorSubsystem::GetConversionFu
 	}
 
 	return TArray<UE::MVVM::FConversionFunctionValue>();
+}
+
+TArray<FMVVMBlueprintPinId> UMVVMEditorSubsystem::GetConversionFunctionPins(const UWidgetBlueprint* WidgetBlueprint, const UE::MVVM::FConversionFunctionValue& Function, const FProperty* ExpectedArgumentType) const
+{
+	TArray<FMVVMBlueprintPinId> OutPins;
+	if (Function.IsFunction())
+	{
+		TValueOrError<TArray<const FProperty*>, FText> ArgumentsResult = UE::MVVM::BindingHelper::TryGetArgumentsForConversionFunction(Function.GetFunction());
+		if (ArgumentsResult.HasError())
+		{
+			return OutPins;
+		}
+		for (const FProperty* ArgumentProperty : ArgumentsResult.GetValue())
+		{
+			if (UE::MVVM::BindingHelper::ArePropertiesCompatible(ExpectedArgumentType, ArgumentProperty))
+			{
+				TArray<FName> Names = { ArgumentProperty->GetFName() };
+				OutPins.Add(FMVVMBlueprintPinId(MoveTemp(Names)));
+			}
+		}
+
+		return OutPins;
+	}
+	else if (Function.IsNode())
+	{
+		FEdGraphPinType SourcePinType;
+		if (!GetDefault<UEdGraphSchema_K2>()->ConvertPropertyToPinType(ExpectedArgumentType, SourcePinType))
+		{
+			return OutPins;
+		}
+
+		UEdGraph* TempGraph = NewObject<UEdGraph>(GetTransientPackage(), UEdGraph::StaticClass());
+		TempGraph->Schema = UEdGraphSchema_K2::StaticClass();
+
+		// Setup input pins
+		UK2Node* Node = NewObject<UK2Node>(TempGraph, Function.GetNode());
+		Node->CreateNewGuid();
+		Node->PostPlacedNewNode();
+		Node->AllocateDefaultPins();
+
+		TArray<UEdGraphPin*> InputPins = UE::MVVM::ConversionFunctionHelper::FindInputPins(Node);
+		if (InputPins.Num() == 0)
+		{
+			return OutPins;
+		}
+
+		UClass* CallingContext = UE::MVVM::Private::GetCallingContext(WidgetBlueprint);
+
+		bool bAnyCompatible = false;
+		for (const UEdGraphPin* ArgumentPin : InputPins)
+		{
+			bool bIgnoreArray = true;
+			if (GetDefault<UEdGraphSchema_K2>()->ArePinTypesCompatible(SourcePinType, ArgumentPin->PinType, CallingContext, bIgnoreArray))
+			{
+				TArray<FName> Names = { ArgumentPin->GetFName() };
+				OutPins.Add(FMVVMBlueprintPinId(Names));
+			}
+		}
+	}
+	return OutPins;
 }
 
 FMVVMBlueprintPropertyPath UMVVMEditorSubsystem::GetPathForConversionFunctionArgument(const UWidgetBlueprint* WidgetBlueprint, const FMVVMBlueprintViewBinding& Binding,  const FMVVMBlueprintPinId& ParameterId, bool bSourceToDestination) const

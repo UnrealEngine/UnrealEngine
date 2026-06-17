@@ -75,8 +75,8 @@ int32 CVarLevelEditorToolbarSettingsValue = 0;
 static FAutoConsoleVariableRef CVarToolMenusViewportToolbars(
 	TEXT("LevelEditorToolbarSettings"),
 	UE::Editor::Private::CVarLevelEditorToolbarSettingsValue,
-	TEXT("Control whether the level editor Settings menu is visible in the toolbar. Set to 1 (default) to show it and "
-		 "0 to hide it."),
+	TEXT("Control whether the level editor Settings menu is visible in the toolbar. Set to 1 to show it and "
+		 "0 (default) to hide it."),
 	ECVF_Default
 );
 
@@ -100,13 +100,13 @@ namespace PreviewModeFunctionality
 		FText FriendlyNamePreviewOff = FDataDrivenShaderPlatformInfo::GetFriendlyName(GMaxRHIShaderPlatform);
 		FText FriendlyNamePreviewOn = GEditor->PreviewPlatform.GetFriendlyName();
 		{
-			const FText& RenderingAsPlatformName = GEditor->PreviewPlatform.bPreviewFeatureLevelActive ? FriendlyNamePreviewOn : FriendlyNamePreviewOff;
-			const FText& SwitchToPlatformName = GEditor->PreviewPlatform.bPreviewFeatureLevelActive ? FriendlyNamePreviewOff : FriendlyNamePreviewOn;
+			const FText& RenderingAsPlatformName = GEditor->PreviewPlatform.bPreviewShaderPlatformActive ? FriendlyNamePreviewOn : FriendlyNamePreviewOff;
+			const FText& SwitchToPlatformName = GEditor->PreviewPlatform.bPreviewShaderPlatformActive ? FriendlyNamePreviewOff : FriendlyNamePreviewOn;
 			if (PreviewShaderPlatform == GMaxRHIShaderPlatform)
 			{
 				return FText::Format(LOCTEXT("PreviewModeViewingAs", "Viewing {0}."), RenderingAsPlatformName);
 			}
-			else if (GEditor->IsFeatureLevelPreviewActive())
+			else if (GEditor->IsPreviewPlatformActive())
 			{
 				return FText::Format(LOCTEXT("PreviewModeViewingAsSwitchTo", "Viewing {0}. Click to preview {1}."), RenderingAsPlatformName, SwitchToPlatformName);
 			}
@@ -126,7 +126,7 @@ namespace PreviewModeFunctionality
 			});
 		if (Item)
 		{
-			return FSlateIcon(FAppStyle::GetAppStyleSetName(), GEditor->IsFeatureLevelPreviewActive() ? Item->ActiveIconName : Item->InactiveIconName);
+			return FSlateIcon(FAppStyle::GetAppStyleSetName(), GEditor->IsPreviewPlatformActive() ? Item->ActiveIconName : Item->InactiveIconName);
 		}
 
 		EShaderPlatform ShaderPlatform = FDataDrivenShaderPlatformInfo::GetShaderPlatformFromName(GEditor->PreviewPlatform.PreviewShaderPlatformName);
@@ -139,11 +139,11 @@ namespace PreviewModeFunctionality
 		{
 		case ERHIFeatureLevel::ES3_1:
 		{
-			return FSlateIcon(FAppStyle::GetAppStyleSetName(), GEditor->IsFeatureLevelPreviewActive() ? "LevelEditor.PreviewMode.Enabled" : "LevelEditor.PreviewMode.Disabled");
+			return FSlateIcon(FAppStyle::GetAppStyleSetName(), GEditor->IsPreviewPlatformActive() ? "LevelEditor.PreviewMode.Enabled" : "LevelEditor.PreviewMode.Disabled");
 		}
 		default:
 		{
-			return FSlateIcon(FAppStyle::GetAppStyleSetName(), GEditor->IsFeatureLevelPreviewActive() ? "LevelEditor.PreviewMode.Enabled" : "LevelEditor.PreviewMode.Disabled");
+			return FSlateIcon(FAppStyle::GetAppStyleSetName(), GEditor->IsPreviewPlatformActive() ? "LevelEditor.PreviewMode.Enabled" : "LevelEditor.PreviewMode.Disabled");
 		}
 		}
 	}
@@ -151,7 +151,7 @@ namespace PreviewModeFunctionality
 	LEVELEDITOR_API void AddPreviewToggleButton(FToolMenuSection& Section)
 	{
 		Section.AddEntry(FToolMenuEntry::InitToolBarButton(
-			FLevelEditorCommands::Get().ToggleFeatureLevelPreview,
+			FLevelEditorCommands::Get().TogglePreviewPlatform,
 			TAttribute<FText>::Create(&GetPreviewModeText),
 			TAttribute<FText>::Create(&GetPreviewModeTooltip),
 			TAttribute<FSlateIcon>::Create(&GetPreviewModeIcon)
@@ -282,7 +282,7 @@ namespace LevelEditorActionHelpers
 			if (bFileFound)
 			{
 				const FString AbsoluteHeaderPath = IFileManager::Get().ConvertToAbsolutePathForExternalAppForRead(*NativeParentClassHeaderPath);
-				FSourceCodeNavigation::OpenSourceFile( AbsoluteHeaderPath );
+				FSourceCodeNavigation::OpenSourceFileAsync( AbsoluteHeaderPath );
 			}
 		}
 	}
@@ -1381,7 +1381,7 @@ void FLevelEditorToolBar::RegisterLevelEditorToolBar( const TSharedRef<FUIComman
 								TSharedPtr<FUICommandInfo> EditorModeCommand =
 									FInputBindingManager::Get().FindCommandInContext(Commands.GetContextName(), EditorModeCommandName);
 
-								if (Mode.IsVisible())
+								if (Mode.IsVisible() && EditorModeCommand.IsValid())
 								{
 									CommandInfos.Add(EditorModeCommand);
 								}

@@ -3,6 +3,7 @@
 #include "AnimNextStateTree_EditorData.h"
 
 #include "AnimGraphUncookedOnlyUtils.h"
+#include "UAFCompilationScope.h"
 #include "AnimNextStateTree.h"
 #include "AnimNextStateTreeEditorData.h"
 #include "AnimNextStateTreeEditorOnlyTypes.h"
@@ -14,6 +15,7 @@
 #include "StateTreeCompilerLog.h"
 #include "StateTreeEditingSubsystem.h"
 #include "StateTreeEditorData.h"
+#include "StateTreeState.h"
 #include "Entries/AnimNextVariableEntry.h"
 #include "Entries/AnimNextAnimationGraphEntry.h"
 #include "Graph/AnimNextAnimationGraphSchema.h"
@@ -30,6 +32,7 @@
 #include "Entries/AnimNextSharedVariablesEntry.h"
 #include "Traits/BlendStackTrait.h"
 #include "Traits/BlendSmoother.h"
+#include "Traits/BlendSmootherPerBoneTraitData.h"
 
 TSubclassOf<UAssetUserData> UAnimNextStateTree_EditorData::GetAssetUserDataClass() const
 {
@@ -38,7 +41,7 @@ TSubclassOf<UAssetUserData> UAnimNextStateTree_EditorData::GetAssetUserDataClass
 
 void UAnimNextStateTree_EditorData::RecompileVM()
 {
-	UAnimNextAnimationGraph_EditorData::RecompileVM();
+	UUAFAnimGraph_EditorData::RecompileVM();
 
 	// Skip further state tree compilation if we had errors in regular asset compilation. It can create spurious errors
 	if (bErrorsDuringCompilation)
@@ -47,22 +50,29 @@ void UAnimNextStateTree_EditorData::RecompileVM()
 	}
 
 	UAnimNextStateTree* AnimationStateTree = UE::UAF::UncookedOnly::FUtils::GetAsset<UAnimNextStateTree>(this);
+	UE::UAF::UncookedOnly::FCompilationScope CompileScope(AnimationStateTree);
 
 	UStateTree* InnerStateTree = AnimationStateTree->StateTree;
 
 	// Recompile ST as we just updated our variables propertybag. It may have changed from an external shared variables update.
 	FStateTreeCompilerLog Log;
-	bool bCompileSucceeded = UStateTreeEditingSubsystem::CompileStateTree(InnerStateTree, Log);
-	ensureMsgf(bCompileSucceeded, TEXT("Failed to compile state tree after data update: %s"), *InnerStateTree->GetFName().ToString());
+	UStateTreeEditingSubsystem::CompileStateTree(InnerStateTree, Log);
+
+	FCompilerResultsLog& CompileLog = UE::UAF::UncookedOnly::FCompilationScope::GetLogForObject(AnimationStateTree);
+	TArray<TSharedRef<FTokenizedMessage>> Messages = Log.ToTokenizedMessages();
+	for (const TSharedRef<FTokenizedMessage>& Message : Messages)
+	{
+		CompileLog.AddTokenizedMessage(Message);
+	}
 }
 
-TConstArrayView<TSubclassOf<UAnimNextRigVMAssetEntry>> UAnimNextStateTree_EditorData::GetEntryClasses() const
+TConstArrayView<TSubclassOf<UUAFRigVMAssetEntry>> UAnimNextStateTree_EditorData::GetEntryClasses() const
 {
-	static const TSubclassOf<UAnimNextRigVMAssetEntry> Classes[] =
+	static const TSubclassOf<UUAFRigVMAssetEntry> Classes[] =
 {
 		UAnimNextVariableEntry::StaticClass(),
 		UAnimNextAnimationGraphEntry::StaticClass(),
-		UAnimNextSharedVariablesEntry::StaticClass(),
+		UUAFSharedVariablesEntry::StaticClass(),
 	};
 
 	return Classes;
@@ -93,7 +103,26 @@ void UAnimNextStateTree_EditorData::BuildFunctionHeadersContext(const FRigVMComp
 					Desc.DataSource = EStateTreeBindableStructSource::Condition;
 
 					// Graph gen isn't const since we need to cache generated names in the node
-					const_cast<FAnimNextStateTreeRigVMConditionBase*>(Condition)->GetProgrammaticFunctionHeaders(ProgrammaticFunctionHeaderParams, &State, Desc);
+					const_cast<FAnimNextStateTreeRigVMConditionBase*>(Condition)->GetProgrammaticFunctionHeaders(ProgrammaticFunctionHeaderParams, &State, Node.GetInstance(), Desc);
+				}
+			}
+
+			for (const FStateTreeTransition& Transition : State.Transitions)
+			{
+				for (const FStateTreeEditorNode& Node : Transition.Conditions)
+				{
+					// Manually check for each child node type, UStruct's do not reflect interfaces so we can't use an interface here.
+					if (const FAnimNextStateTreeRigVMConditionBase* Condition = Node.Node.GetPtr<FAnimNextStateTreeRigVMConditionBase>())
+					{
+						FStateTreeBindableStructDesc Desc;
+						Desc.Struct = Condition->GetInstanceDataType();
+						Desc.Name = Node.GetName();
+						Desc.ID = Node.ID;
+						Desc.DataSource = EStateTreeBindableStructSource::Transition;
+
+						// Graph gen isn't const since we need to cache generated names in the node
+						const_cast<FAnimNextStateTreeRigVMConditionBase*>(Condition)->GetProgrammaticFunctionHeaders(ProgrammaticFunctionHeaderParams, &State, Node.GetInstance(), Desc);
+					}
 				}
 			}
 
@@ -110,7 +139,7 @@ void UAnimNextStateTree_EditorData::BuildFunctionHeadersContext(const FRigVMComp
 					Desc.DataSource = EStateTreeBindableStructSource::Task;
 
 					// Graph gen isn't const since we need to cache generated names in the node
-					const_cast<FAnimNextStateTreeRigVMTaskBase*>(Condition)->GetProgrammaticFunctionHeaders(ProgrammaticFunctionHeaderParams, &State, Desc);
+					const_cast<FAnimNextStateTreeRigVMTaskBase*>(Condition)->GetProgrammaticFunctionHeaders(ProgrammaticFunctionHeaderParams, &State, Node.GetInstance(), Desc);
 				}
 			}
 
@@ -183,6 +212,14 @@ void UAnimNextStateTree_EditorData::OnPreCompileGetProgrammaticGraphs(const FRig
 		if (SmootherTraitName == NAME_None)
 		{
 			InSettings.ReportError(TEXT("Failed to add Blend Smoother Core trait to node"));
+			return;
+		}
+					
+		const FName SmootherPerBoneTraitName = Controller->AddTraitStruct(TraitStackNode, TInstancedStruct<FAnimNextBlendSmootherPerBoneCoreTraitSharedData>::Make(), INDEX_NONE, false, false);
+
+		if (SmootherPerBoneTraitName == NAME_None)
+		{
+			InSettings.ReportError(TEXT("Failed to add Blend Smoother Per Bone Core trait to node"));
 			return;
 		}
 

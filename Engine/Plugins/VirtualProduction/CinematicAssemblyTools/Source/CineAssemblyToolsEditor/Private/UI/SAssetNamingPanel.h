@@ -4,8 +4,8 @@
 
 #include "Widgets/SCompoundWidget.h"
 
+#include "SNamingTokensEditableTextBox.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
-#include "Widgets/Text/SInlineEditableTextBlock.h"
 #include "Widgets/Views/SListView.h"
 
 /** Data to display in a row in the asset naming list view */
@@ -39,6 +39,10 @@ public:
 	/** Creates the widget for this row for the specified column */
 	virtual TSharedRef<SWidget> GenerateWidgetForColumn(const FName& ColumnName) override;
 
+public:
+	/** The text box where the user can type the default asset name */
+	TSharedPtr<SNamingTokensEditableTextBox> EditableTextBlock;
+
 private:
 	/** Set the asset class for this row widget */
 	void SetAssetClass(const UClass* SelectedClass);
@@ -58,9 +62,6 @@ private:
 private:
 	/** The underlying asset naming data, used to properly display the class picker and default naming for that class */
 	TSharedPtr<FAssetNamingRowData> AssetNaming;
-
-	/** The text box where the user can type the default asset name */
-	TSharedPtr<SInlineEditableTextBlock> EditableTextBlock;
 
 	/** Delegate to execute when a row is deleted from the list */
 	FOnDeleteRow OnDeleteRow;
@@ -83,6 +84,9 @@ public:
 private:
 	/** Generates a row displaying asset naming data */
 	TSharedRef<ITableRow> OnGenerateAssetNamingRow(TSharedPtr<FAssetNamingRowData> InAssetNaming, const TSharedRef<STableViewBase>& OwnerTable);
+
+	/** Handle double clicks on rows in the list view */
+	void OnListViewDoubleClick(TSharedPtr<FAssetNamingRowData> InAssetNaming);
 
 	/** Update the list view with the asset naming properties of the current active production */
 	void UpdateAssetNamingList();

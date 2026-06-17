@@ -212,8 +212,7 @@ void FNiagaraScriptToolkit::Initialize( const EToolkitMode::Type Mode, const TSh
 
 	ParametersHierarchyViewModel = NewObject<UNiagaraScriptParametersHierarchyViewModel>();
 	ParametersHierarchyViewModel->Initialize(ScriptViewModel.ToSharedRef());
-	ParametersHierarchyViewModel->OnHierarchyChanged().AddSP(this, &FNiagaraScriptToolkit::OnHierarchyChanged);
-	ParametersHierarchyViewModel->OnHierarchyPropertiesChanged().AddSP(this, &FNiagaraScriptToolkit::OnHierarchyPropertiesChanged);
+	ParametersHierarchyViewModel->GetOnHierarchyChangedDelegate().AddSP(this, &FNiagaraScriptToolkit::OnHierarchyChanged);
 	
 	ParameterPanelViewModel = MakeShareable(new FNiagaraScriptToolkitParameterPanelViewModel(ScriptViewModel));
 	ParameterDefinitionsPanelViewModel = MakeShareable(new FNiagaraScriptToolkitParameterDefinitionsPanelViewModel(ScriptViewModel));
@@ -497,14 +496,9 @@ void FNiagaraScriptToolkit::OnVMScriptCompiled(UNiagaraScript*, const FGuid&)
 	}
 }
 
-void FNiagaraScriptToolkit::OnHierarchyChanged()
+void FNiagaraScriptToolkit::OnHierarchyChanged(const TInstancedStruct<FHierarchyChangedPayload>& Payload)
 {
 	ScriptViewModel->GetStandaloneScript().GetScriptData()->GetSource()->MarkNotSynchronized("Input Hierarchy Changed");
-}
-
-void FNiagaraScriptToolkit::OnHierarchyPropertiesChanged()
-{
-	ScriptViewModel->GetStandaloneScript().GetScriptData()->GetSource()->MarkNotSynchronized("Input Hierarchy Properties Changed");
 }
 
 TSharedRef<SDockTab> FNiagaraScriptToolkit::SpawnTabScriptDetails(const FSpawnTabArgs& Args)
@@ -963,7 +957,7 @@ void FNiagaraScriptToolkit::OnApply()
 	if(GetOpenMethod() == EAssetOpenMethod::Edit)
 	{
 		SCOPE_CYCLE_COUNTER(STAT_NiagaraEditor_ScriptToolkit_OnApply);
-		UE_LOG(LogNiagaraEditor, Log, TEXT("Applying Niagara Script %s"), *GetEditingObjects()[0]->GetName());
+		UE_LOGF(LogNiagaraEditor, Log, "Applying Niagara Script %ls", *GetEditingObjects()[0]->GetName());
 		UpdateOriginalNiagaraScript();
 		FNiagaraEditorModule::Get().ScriptApplied(OriginalNiagaraScript.Script, OriginalNiagaraScript.Version);
 	}
@@ -1046,7 +1040,7 @@ void FNiagaraScriptToolkit::GetSaveableObjects(TArray<UObject*>& OutObjects) con
 
 void FNiagaraScriptToolkit::SaveAsset_Execute()
 {
-	UE_LOG(LogNiagaraEditor, Log, TEXT("Saving and Compiling NiagaraScript %s"), *GetEditingObjects()[0]->GetName());
+	UE_LOGF(LogNiagaraEditor, Log, "Saving and Compiling NiagaraScript %ls", *GetEditingObjects()[0]->GetName());
 
 	if(IsEditScriptDifferentFromOriginalScript())
 	{
@@ -1058,7 +1052,7 @@ void FNiagaraScriptToolkit::SaveAsset_Execute()
 
 void FNiagaraScriptToolkit::SaveAssetAs_Execute()
 {
-	UE_LOG(LogNiagaraEditor, Log, TEXT("Saving and Compiling NiagaraScript %s"), *GetEditingObjects()[0]->GetName());
+	UE_LOGF(LogNiagaraEditor, Log, "Saving and Compiling NiagaraScript %ls", *GetEditingObjects()[0]->GetName());
 
 	if(IsEditScriptDifferentFromOriginalScript())
 	{

@@ -59,7 +59,7 @@ protected:
 // CArenaAllocator Inline Methods
 //=======================================================================================
 
-ULANG_FORCEINLINE void * CArenaAllocator::Allocate(uint32_t NumBytes)
+inline void * CArenaAllocator::Allocate(uint32_t NumBytes)
 {
     NumBytes = AlignUp(NumBytes, Alignment);
 

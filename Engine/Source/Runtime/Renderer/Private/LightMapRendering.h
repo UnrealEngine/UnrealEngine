@@ -298,6 +298,52 @@ public:
 	static void ModifyCompilationEnvironment(const FMaterialShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment);
 };
 
+/** Mobile Specific: SLW rendering */
+class FMobileSingleLayerWaterPolicy
+{
+public:
+	FMobileSingleLayerWaterPolicy();
+
+	typedef FRHIUniformBuffer* ElementDataType;
+
+	class VertexParametersType
+	{
+		DECLARE_INLINE_TYPE_LAYOUT(VertexParametersType, NonVirtual);
+	public:
+		void Bind(const FShaderParameterMap& ParameterMap) {}
+		void Serialize(FArchive& Ar) {}
+	};
+
+	class PixelParametersType
+	{
+		DECLARE_INLINE_TYPE_LAYOUT(PixelParametersType, NonVirtual);
+	public:
+		void Bind(const FShaderParameterMap& ParameterMap) {}
+		void Serialize(FArchive& Ar) {}
+	};
+
+
+	static RENDERER_API bool ShouldCompilePermutation(const FMeshMaterialShaderPermutationParameters& Parameters);
+	static RENDERER_API void ModifyCompilationEnvironment(const FMaterialShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment);
+
+	static RENDERER_API void GetVertexShaderBindings(
+		const FPrimitiveSceneProxy* PrimitiveSceneProxy,
+		const ElementDataType& ShaderElementData,
+		const VertexParametersType* VertexShaderParameters,
+		FMeshDrawSingleShaderBindings& ShaderBindings);
+
+	static RENDERER_API void GetPixelShaderBindings(
+		const FPrimitiveSceneProxy* PrimitiveSceneProxy,
+		const ElementDataType& ShaderElementData,
+		const PixelParametersType* PixelShaderParameters,
+		FMeshDrawSingleShaderBindings& ShaderBindings);
+
+	friend bool operator==(const FMobileSingleLayerWaterPolicy A, const FMobileSingleLayerWaterPolicy B)
+	{
+		return true;
+	}
+};
+
 enum ELightMapPolicyType
 {
 	LMP_NO_LIGHTMAP,

@@ -79,9 +79,6 @@ public:
 public:
 	FAnimationActiveTransitionEntry();
 	FAnimationActiveTransitionEntry(int32 NextStateID, float ExistingWeightOfNextState, int32 PreviousStateID, const FAnimationTransitionBetweenStates& ReferenceTransitionInfo, float CrossfadeTimeAdjustment);
-	
-	UE_DEPRECATED(5.1, "Please use FAnimationActiveTransitionEntry constructor with different signature")
-	FAnimationActiveTransitionEntry(int32 NextStateID, float ExistingWeightOfNextState, FAnimationActiveTransitionEntry* ExistingTransitionForNextState, int32 PreviousStateID, const FAnimationTransitionBetweenStates& ReferenceTransitionInfo, const FAnimationPotentialTransition& PotentialTransition);
 
 	void InitializeCustomGraphLinks(const FAnimationUpdateContext& Context, const FBakedStateExitTransition& TransitionRule);
 
@@ -312,18 +309,6 @@ protected:
 	float GetRelevantAnimTimeRemainingFraction(const FAnimationUpdateContext& Context, int32 StateIndex) const
 	{
 		return GetRelevantAnimTimeRemainingFraction(Context.AnimInstanceProxy, StateIndex);
-	}
-
-	UE_DEPRECATED(5.1, "Please use GetRelevantAssetPlayerInterfaceFromState")
-	const FAnimNode_AssetPlayerBase* GetRelevantAssetPlayerFromState(const FAnimInstanceProxy* InAnimInstanceProxy, const FBakedAnimationState& StateInfo) const
-	{
-		return nullptr;
-	}
-
-	UE_DEPRECATED(5.1, "Please use GetRelevantAssetPlayerInterfaceFromState")
-	const FAnimNode_AssetPlayerBase* GetRelevantAssetPlayerFromState(const FAnimationUpdateContext& Context, const FBakedAnimationState& StateInfo) const
-	{
-		return nullptr;
 	}
 
 	ENGINE_API const FAnimNode_AssetPlayerRelevancyBase* GetRelevantAssetPlayerInterfaceFromState(const FAnimInstanceProxy* InAnimInstanceProxy, const FBakedAnimationState& StateInfo) const;

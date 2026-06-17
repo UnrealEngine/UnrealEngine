@@ -3,7 +3,7 @@
 #pragma once
 
 #include "PCGSettings.h"
-#include "Compute/IPCGNodeSourceTextProvider.h"
+#include "Compute/IPCGCodeEditorTextProvider.h"
 
 #include "Compute/PCGPinPropertiesGPU.h"
 
@@ -11,6 +11,7 @@
 
 class UPCGComputeKernel;
 class UPCGComputeSource;
+class UPCGNode;
 class UPCGPin;
 
 class UComputeSource;
@@ -25,6 +26,9 @@ enum class EPCGKernelType : uint8
 	TextureGenerator UMETA(Tooltip = "Kernel executes for each texel in a fixed size texture, configurable on node."),
 	Custom UMETA(Tooltip = "Execution thread counts and output buffer sizes configurable on node. All data read/write indices must be manually bounds checked."),
 	AttributeSetProcessor UMETA(Tooltip = "Kernel executes on each element of the attribute sets in the first input pin."),
+	AttributeSetGenerator UMETA(Tooltip = "Kernel executes on an attribute set with a fixed number of elements, configurable on node."),
+	TextureArrayGenerator UMETA(Tooltip = "Kernel executes for each texel-slice in a fixed size Texture2DArray, configurable on node."),
+	TextureArrayProcessor UMETA(Tooltip = "Kernel executes on each texel-slice in the first input Texture2DArray pin."),
 };
 
 /** Total number of threads that will be dispatched for this kernel. */
@@ -40,7 +44,7 @@ enum class EPCGDispatchThreadCount : uint8
 UCLASS(MinimalAPI, BlueprintType, ClassGroup = (Procedural))
 class UPCGCustomHLSLSettings
 	: public UPCGSettings
-	, public IPCGNodeSourceTextProvider
+	, public IPCGCodeEditorTextProvider
 {
 	GENERATED_BODY()
 
@@ -65,7 +69,7 @@ public:
 	virtual FText GetDefaultNodeTitle() const override { return NSLOCTEXT("PCGCustomHLSLElement", "NodeTitle", "Custom HLSL"); }
 	virtual FText GetNodeTooltipText() const override { return NSLOCTEXT("PCGCustomHLSLElement", "NodeTooltip", "Produces a HLSL compute shader which will be executed on the GPU."); }
 	virtual EPCGSettingsType GetType() const override { return EPCGSettingsType::GPU; }
-	void CreateKernels(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter, TArray<UPCGComputeKernel*>& OutKernels, TArray<FPCGKernelEdge>& OutEdges) const override;
+	virtual void CreateKernels(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter, const UPCGNode* InNode, TArray<UPCGComputeKernel*>& OutKernels, TArray<FPCGKernelEdge>& OutEdges) const override;
 
 	virtual TArray<FPCGPreConfiguredSettingsInfo> GetPreconfiguredInfo() const override;
 	virtual bool OnlyExposePreconfiguredSettings() const override { return true; }
@@ -80,19 +84,26 @@ protected:
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	virtual EPCGChangeType GetChangeTypeForProperty(const FName& InPropertyName) const override;
 #endif
+	virtual bool IsPinUsedByNodeExecution(const UPCGPin* InPin) const override;
 	virtual FPCGElementPtr CreateElement() const override;
 	//~End UPCGSettings interface
 
 public:
 #if WITH_EDITOR
-	//~Begin IPCGNodeSourceTextProvider interface
-	FString GetShaderText() const override;
+	//~Begin IPCGCodeEditorTextProvider interface
+	FString GetSourceText() const override;
 	FString GetDeclarationsText() const override;
-	FString GetShaderFunctionsText() const override;
-	void SetShaderFunctionsText(const FString& NewFunctionsText) override;
-	void SetShaderText(const FString& NewText) override;
-	bool IsShaderTextReadOnly() const override;
-	//~End IPCGNodeSourceTextProvider interface
+	FString GetFunctionsText() const override;
+	void SetFunctionsText(const FString& InText) override;
+	void SetSourceText(const FString& InText) override;
+	bool IsReadOnly() const override;
+	//~End IPCGCodeEditorTextProvider interface
+
+	/** Sets the kernel type and updates pin settings and declarations. */
+	void SetKernelType(EPCGKernelType InKernelType);
+
+	/** Sets bPerPinAttributeCreationSettings. When false (default), authored CreatedKernelAttributeKeys are ignored and only HLSL inference applies. */
+	void SetPerPinAttributeCreationSettings(bool bInValue) { bPerPinAttributeCreationSettings = bInValue; }
 #endif
 
 #if WITH_EDITOR
@@ -138,20 +149,55 @@ protected:
 	/** Will the ThreadCountMultiplier value be applied when calculating the dispatch thread count. */
 	bool IsThreadCountMultiplierInUse() const { return KernelType == EPCGKernelType::Custom && DispatchThreadCount != EPCGDispatchThreadCount::Fixed; }
 
-	bool IsProcessorKernel() const { return KernelType == EPCGKernelType::PointProcessor || KernelType == EPCGKernelType::TextureProcessor || KernelType == EPCGKernelType::AttributeSetProcessor; }
-	bool IsGeneratorKernel() const { return KernelType == EPCGKernelType::PointGenerator || KernelType == EPCGKernelType::TextureGenerator; }
-	bool IsTextureKernel() const { return KernelType == EPCGKernelType::TextureProcessor || KernelType == EPCGKernelType::TextureGenerator; }
-	bool IsPointKernel() const { return KernelType == EPCGKernelType::PointProcessor || KernelType == EPCGKernelType::PointGenerator; }
+	bool IsProcessorKernel() const { return KernelType == EPCGKernelType::PointProcessor || KernelType == EPCGKernelType::TextureProcessor || KernelType == EPCGKernelType::AttributeSetProcessor || KernelType == EPCGKernelType::TextureArrayProcessor; }
+	bool IsGeneratorKernel() const { return KernelType == EPCGKernelType::PointGenerator || KernelType == EPCGKernelType::TextureGenerator || KernelType == EPCGKernelType::AttributeSetGenerator || KernelType == EPCGKernelType::TextureArrayGenerator; }
 
-public:
+	/** The dimensionality of the kernels processing. Custom kernel type is 1D. */
+	EPCGElementDimension GetElementDimension() const;
+
+	/** Primary element data type of the kernel, if there is one (returns None for Custom kernel type). */
+	FPCGDataTypeIdentifier GetElementType() const;
+
+	bool IsTextureKernel() const { return KernelType == EPCGKernelType::TextureGenerator || KernelType == EPCGKernelType::TextureProcessor || KernelType == EPCGKernelType::TextureArrayGenerator || KernelType == EPCGKernelType::TextureArrayProcessor; }
+	bool IsPointKernel() const { return GetElementType() == EPCGDataType::Point; }
+	bool IsAttributeSetKernel() const { return GetElementType() == EPCGDataType::Param; }
+	bool IsCustomKernel() const { return KernelType == EPCGKernelType::Custom; }
+
+	UFUNCTION()
+	bool DisplayNumElements1D() const { return IsGeneratorKernel() && GetElementDimension() == EPCGElementDimension::One; }
+	UFUNCTION()
+	bool DisplayNumElements2D() const { return IsGeneratorKernel() && GetElementDimension() == EPCGElementDimension::Two; }
+	UFUNCTION()
+	bool DisplayNumElements3D() const { return IsGeneratorKernel() && GetElementDimension() == EPCGElementDimension::Three; }
+
+protected:
 	UPROPERTY(EditAnywhere, Category = "Settings")
 	EPCGKernelType KernelType = EPCGKernelType::PointProcessor;
 
-	UPROPERTY(EditAnywhere, Category = "Settings", meta = (EditCondition = "KernelType == EPCGKernelType::PointGenerator", EditConditionHides, PCG_OverridableCPUAndGPUWithReadback))
+public:
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (EditCondition = "DisplayNumElements1D()", EditConditionHides, PCG_OverridableCPUAndGPUWithReadback))
 	int NumElements = 256;
 
-	UPROPERTY(EditAnywhere, DisplayName = "Num Elements", Category = "Settings", meta = (EditCondition = "KernelType == EPCGKernelType::TextureGenerator", EditConditionHides))
-	FIntPoint NumElements2D = FIntPoint(64, 64);
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (EditCondition = "DisplayNumElements2D() || DisplayNumElements3D()", EditConditionHides, PCG_OverridableCPUAndGPUWithReadback))
+	int NumElementsX = 64;
+
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (EditCondition = "DisplayNumElements2D() || DisplayNumElements3D()", EditConditionHides, PCG_OverridableCPUAndGPUWithReadback))
+	int NumElementsY = 64;
+
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (EditCondition = "DisplayNumElements3D()", EditConditionHides, PCG_OverridableCPUAndGPUWithReadback))
+	int NumElementsZ = 1;
+
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (EditCondition = "KernelType == EPCGKernelType::TextureGenerator || KernelType == EPCGKernelType::TextureArrayGenerator", EditConditionHides, PCG_OverridableCPUAndGPUWithReadback))
+	EPCGRenderTargetFormat TextureFormat = EPCGRenderTargetFormat::RGBA16f;
+
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (EditCondition = "KernelType == EPCGKernelType::TextureGenerator || KernelType == EPCGKernelType::TextureArrayGenerator", EditConditionHides, PCG_OverridableCPUAndGPUWithReadback))
+	EPCGTextureFilter TextureFilter = EPCGTextureFilter::Bilinear;
+
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (EditCondition = "KernelType == EPCGKernelType::TextureGenerator || KernelType == EPCGKernelType::TextureArrayGenerator", EditConditionHides))
+	bool bOverrideTextureTransform = false;
+
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (EditCondition = "(KernelType == EPCGKernelType::TextureGenerator || KernelType == EPCGKernelType::TextureArrayGenerator) && bOverrideTextureTransform", EditConditionHides))
+	FTransform TextureTransform = FTransform::Identity;
 
 	UPROPERTY(EditAnywhere, Category = "Settings|Thread Count", meta = (EditCondition = "KernelType == EPCGKernelType::Custom", EditConditionHides))
 	EPCGDispatchThreadCount DispatchThreadCount = EPCGDispatchThreadCount::FromFirstOutputPin;
@@ -172,8 +218,8 @@ public:
 	TArray<FPCGPinPropertiesGPU> OutputPins = { FPCGPinPropertiesGPU(PCGPinConstants::DefaultOutputLabel, FPCGDataTypeIdentifier{EPCGDataType::Point}) };
 
 #if WITH_EDITOR
-	/** Holds input pin labels from PreEditChange, used in PostEditPropertyChange to update any references in output pin setup. */
-	TArray<FName> InputPinLabelsPreEditChange;
+	/** Snapshot of input pins from PreEditChange, used in PostEditPropertyChange to diff label and type changes. */
+	TArray<FPCGPinProperties> InputPinsPreEditChange;
 #endif
 
 protected:
@@ -190,6 +236,18 @@ protected:
 	/** Mute uninitialized data errors. */
 	UPROPERTY(EditAnywhere, Category = "Settings")
 	bool bMuteUnwrittenPinDataErrors = false;
+
+	/** Expose a per-pin "Attributes to Create" array so attributes can be manually specified. Attributes written via Set calls in HLSL (e.g. Out_SetFloat) are now inferred automatically, so this is no longer required. */
+	UPROPERTY(EditAnywhere, AdvancedDisplay, Category = "Settings")
+	bool bPerPinAttributeCreationSettings = false;
+
+public:
+	bool GetUseLegacyDataCollectionAPI() const { return bUseLegacyDataCollectionAPI; }
+
+protected:
+	/** Use the legacy data collection API where every pin direction exposes the full set of getter and setter functions regardless of pin direction. */
+	UPROPERTY()
+	bool bUseLegacyDataCollectionAPI = true;
 
 #if WITH_EDITORONLY_DATA
 	// Shader source and declarations are entirely editor-only, and should never be serialized outside of the editor.
@@ -216,9 +274,13 @@ protected:
 
 	UPROPERTY()
 	int PointCount_DEPRECATED = 0;
+
+	UPROPERTY()
+	FIntPoint NumElements2D_DEPRECATED = FIntPoint(0, 0);
 #endif
 
 	friend class UPCGCustomHLSLKernel;
+	friend struct FPCGCustomHLSLSettingsTestHelper;
 };
 
 class FPCGCustomHLSLElement : public IPCGElement

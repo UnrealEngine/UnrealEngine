@@ -3,7 +3,7 @@
 #include "MetaHumanDefaultEditorPipelineActor.h"
 
 #include "MetaHumanCharacter.h"
-#include "MetaHumanCharacterInstance.h"
+#include "MetaHumanInstance.h"
 #include "MetaHumanDefaultPipeline.h"
 #include "MetaHumanDefaultEditorPipelineLog.h"
 #include "Item/MetaHumanSkeletalMeshPipeline.h"
@@ -70,7 +70,7 @@ AMetaHumanDefaultEditorPipelineActor::AMetaHumanDefaultEditorPipelineActor()
 }
 
 void AMetaHumanDefaultEditorPipelineActor::InitializeMetaHumanCharacterEditorActor(
-	TNotNull<const UMetaHumanCharacterInstance*> InCharacterInstance,
+	TNotNull<const UMetaHumanInstance*> InCharacterInstance,
 	TNotNull<UMetaHumanCharacter*> InCharacter,
 	TNotNull<USkeletalMesh*> InFaceMesh,
 	TNotNull<USkeletalMesh*> InBodyMesh,
@@ -83,7 +83,9 @@ void AMetaHumanDefaultEditorPipelineActor::InitializeMetaHumanCharacterEditorAct
 	SetUseCardsOnGroomComponents(InCharacter->ViewportSettings.bAlwaysUseHairCards);
 	OnInstanceUpdated();
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	CharacterInstance->OnInstanceUpdatedNative.AddUObject(this, &AMetaHumanDefaultEditorPipelineActor::OnInstanceUpdated);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 void AMetaHumanDefaultEditorPipelineActor::SetHairVisibilityState(EMetaHumanHairVisibilityState State)
@@ -232,7 +234,7 @@ void AMetaHumanDefaultEditorPipelineActor::SetClothingVisibilityState(EMetaHuman
 
 void AMetaHumanDefaultEditorPipelineActor::OnInstanceUpdated()
 {
-	if (!CharacterInstance->GetAssemblyOutput().GetPtr<FMetaHumanDefaultAssemblyOutput>())
+	if (!CharacterInstance->GetExistingAssemblyOutput().GetPtr<FMetaHumanDefaultAssemblyOutput>())
 	{
 		// No assembly output yet
 		return;
@@ -248,7 +250,7 @@ void AMetaHumanDefaultEditorPipelineActor::OnInstanceUpdated()
 	SetHairVisibilityState(EMetaHumanHairVisibilityState::Shown);
 	SetClothingVisibilityState(EMetaHumanClothingVisibilityState::Shown);	
 
-	const FMetaHumanDefaultAssemblyOutput& AssemblyOutput = CharacterInstance->GetAssemblyOutput().Get<FMetaHumanDefaultAssemblyOutput>();
+	const FMetaHumanDefaultAssemblyOutput& AssemblyOutput = CharacterInstance->GetExistingAssemblyOutput().Get<FMetaHumanDefaultAssemblyOutput>();
 
 	UMetaHumanGroomPipeline::ApplyGroomAssemblyOutputToGroomComponent(AssemblyOutput.Hair, HairComponent);
 	UMetaHumanGroomPipeline::ApplyGroomAssemblyOutputToGroomComponent(AssemblyOutput.Eyebrows, EyebrowsComponent);

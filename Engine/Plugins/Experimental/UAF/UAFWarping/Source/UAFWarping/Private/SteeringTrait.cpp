@@ -2,7 +2,6 @@
 
 #include "SteeringTrait.h"
 
-#include "AnimNextAnimGraphSettings.h"
 #include "AnimNextWarpingLog.h"
 #include "Animation/AnimRootMotionProvider.h"
 #include "Animation/AnimSequenceBase.h"
@@ -12,7 +11,8 @@
 #include "TraitInterfaces/IGraphFactory.h"
 #include "TraitInterfaces/ITimeline.h"
 #include "VisualLogger/VisualLogger.h"
-#include "Animation/SpringMath.h"
+#include "Math/SpringMath.h"
+#include "TraitInterfaces/IHierarchy.h"
 
 bool bAnimNextSteeringTraitEnabled = true;
 static FAutoConsoleVariableRef CVarAnimNextSteeringTraitEnabled(
@@ -59,18 +59,21 @@ namespace UE::UAF
 		// Get Current Anim Asset
 		{
 			TTraitBinding<IAttributeProvider> AttributeTrait;
-			if (Binding.GetStackInterface(AttributeTrait))
+			FTraitStackBinding StackBinding;
+			if (IHierarchy::GetForwardedStackInterface<IAttributeProvider>(Context, Binding, StackBinding, AttributeTrait))
 			{
-				InstanceData->OnExtractRootMotionAttribute = AttributeTrait.GetOnExtractRootMotionAttribute(Context);
+  				InstanceData->OnExtractRootMotionAttribute = AttributeTrait.GetOnExtractRootMotionAttribute(Context);
 			}
 		}
 
 		// Get Current Anim Asset Time
 		{
 			TTraitBinding<ITimeline> TimelineTrait;
-			if (Binding.GetStackInterface(TimelineTrait))
+			FTimelineState TimelineState;
+			FTraitStackBinding StackBinding;
+			if (IHierarchy::GetForwardedStackInterface<ITimeline>(Context, Binding, StackBinding, TimelineTrait) && TimelineTrait.GetState(Context, TimelineState))
 			{
-				InstanceData->CurrentAnimAssetTime = TimelineTrait.GetState(Context).GetPosition();
+				InstanceData->CurrentAnimAssetTime = TimelineState.GetPosition();
 			}
 			else
 			{
@@ -108,6 +111,12 @@ void FAnimNextSteeringTask::Execute(UE::UAF::FEvaluationVM& VM) const
 {
 	using namespace UE::UAF;
 
+	if (VM.GetActiveNamedSet())
+	{
+		// TODO: Implement with new attribute runtime
+		return;
+	}
+
 	// Execute Steering
 	if (InstanceData->DeltaTime > 0.f)
 	{
@@ -116,7 +125,7 @@ void FAnimNextSteeringTask::Execute(UE::UAF::FEvaluationVM& VM) const
 			const UE::Anim::IAnimRootMotionProvider* RootMotionProvider = UE::Anim::IAnimRootMotionProvider::Get();
 			if (!RootMotionProvider)
 			{
-				UE_LOG(LogAnimNextWarping, Error, TEXT("FAnimNextSteeringTask::Execute, missing RootMotionProvider"));
+				UE_LOGF(LogAnimNextWarping, Error, "FAnimNextSteeringTask::Execute, missing RootMotionProvider");
 				return;
 			}
 

@@ -55,6 +55,7 @@ private:
 		RouteId_ChaosVDNetworkTickOffset,
 		RouteId_ChaosVDRolledBackDataID,
 		RouteId_ChaosVDUsesAutoRTFM,
+		RouteId_ChaosVDMiscHeaderData,
 	};
 
 	TraceServices::IAnalysisSession& Session;

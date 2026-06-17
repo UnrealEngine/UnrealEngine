@@ -32,7 +32,7 @@ using StdOutCharType = WIDECHAR;
 
 static void WriteLineToStdOut(FUtf8StringBuilderBase& Line)
 {
-	printf("%s", (const char*)*Line);
+	fwrite(Line.GetData(), 1, Line.Len(), stdout);
 	fflush(stdout);
 }
 
@@ -199,7 +199,9 @@ FOutputDeviceStdOutput::FOutputDeviceStdOutput()
 
 	if (stdout == nullptr)
 	{
+		PRAGMA_DISABLE_UNREACHABLE_CODE_WARNINGS
 		AllowedLogVerbosity = ELogVerbosity::NoLogging;
+		PRAGMA_RESTORE_UNREACHABLE_CODE_WARNINGS
 	}
 }
 
@@ -260,6 +262,10 @@ FORCENOINLINE void FOutputDeviceStdOutput::SerializeAsJson(const TCHAR* V, ELogV
 	TCbWriter<1024> Writer;
 	Writer.BeginObject();
 	Writer.AddDateTime(ANSITEXTVIEW("time"), FDateTime::UtcNow());
+	if (const uint64 Frame = GFrameCounter)
+	{
+		Writer.AddInteger(ANSITEXTVIEW("frame"), Frame);
+	}
 	Writer.AddString(ANSITEXTVIEW("level"), GetLevel(Verbosity));
 	AddMessage(Writer, V, Verbosity, Category, bShowCategory, bShowVerbosity);
 	if (bShowCategory || bShowVerbosity)
@@ -286,6 +292,10 @@ FORCENOINLINE void FOutputDeviceStdOutput::SerializeRecordAsJson(const UE::FLogR
 	TCbWriter<1024> Writer;
 	Writer.BeginObject();
 	Writer.AddDateTime(ANSITEXTVIEW("time"), Record.GetTime().GetUtcTime());
+	if (const uint64 Frame = GFrameCounter)
+	{
+		Writer.AddInteger(ANSITEXTVIEW("frame"), Frame);
+	}
 	Writer.AddString(ANSITEXTVIEW("level"), GetLevel(Record.GetVerbosity()));
 	AddMessage(Writer, Record, bShowCategory, bShowVerbosity);
 	if (bShowCategory || bShowVerbosity || Record.GetFields())

@@ -8,9 +8,9 @@
 
 class UAbstractSkeletonLabelBinding;
 
-#define LOCTEXT_NAMESPACE "UE::UAF::Labels::FBoneDragDropOp"
+#define LOCTEXT_NAMESPACE "UE::UAF::Editor::FBoneDragDropOp"
 
-namespace UE::UAF::Labels
+namespace UE::UAF::Editor
 {
 	class FBoneDragDropOp : public FDecoratedDragDropOp
 	{

@@ -3,42 +3,12 @@
 //
 
 #include "ResonanceAudioSpatializationSourceSettingsFactory.h"
+#include "AssetTypeCategories.h"
 #include "ResonanceAudioSpatializationSourceSettings.h"
-#include "ResonanceAudioConstants.h"
 
 #include "AudioAnalytics.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ResonanceAudioSpatializationSourceSettingsFactory)
-
-FText FAssetTypeActions_ResonanceAudioSpatializationSourceSettings::GetName() const
-{
-	return NSLOCTEXT("AssetTypeActions", "AssetTypeActions_ResonanceAudioSpatializationSourceSettings", "Resonance Audio Spatialization Settings");
-}
-
-FColor FAssetTypeActions_ResonanceAudioSpatializationSourceSettings::GetTypeColor() const
-{
-	return ResonanceAudio::ASSET_COLOR;
-}
-
-UClass* FAssetTypeActions_ResonanceAudioSpatializationSourceSettings::GetSupportedClass() const
-{
-	return UResonanceAudioSpatializationSourceSettings::StaticClass();
-}
-
-uint32 FAssetTypeActions_ResonanceAudioSpatializationSourceSettings::GetCategories()
-{
-	return EAssetTypeCategories::Sounds;
-}
-
-const TArray<FText>& FAssetTypeActions_ResonanceAudioSpatializationSourceSettings::GetSubMenus() const
-{
-	static const TArray<FText> SubMenus
-	{
-		NSLOCTEXT("AssetTypeActions", "AssetTypeActions_AssetSoundResonanceSubMenu", "Resonance")
-	};
-
-	return SubMenus;
-}
 
 UResonanceAudioSpatializationSourceSettingsFactory::UResonanceAudioSpatializationSourceSettingsFactory(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)

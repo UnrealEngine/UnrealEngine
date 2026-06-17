@@ -268,18 +268,18 @@ D3D12_GPU_DESCRIPTOR_HANDLE FD3D12DescriptorCache::BuildUAVTable(EShaderFrequenc
 
 void FD3D12DescriptorCache::SetUAVTable(EShaderFrequency ShaderStage, const FD3D12RootSignature* RootSignature, FD3D12UnorderedAccessViewCache& Cache, uint32 SlotsNeeded, const D3D12_GPU_DESCRIPTOR_HANDLE& BindDescriptor)
 {
-	check(ShaderStage == SF_Compute || ShaderStage == SF_Pixel || ShaderStage == SF_Vertex);
+	check(D3D12DoesShaderFrequencySupportUAV(ShaderStage));
 	const uint32 RootParameterIndex = RootSignature->UAVRDTBindSlot(ShaderStage);
 
 	check(FD3D12RootSignature::IsValidBindSlot(RootParameterIndex));
 
-	if (ShaderStage == SF_Pixel || ShaderStage == SF_Vertex)
+	if (ShaderStage == SF_Compute)
 	{
-		Context.GraphicsCommandList()->SetGraphicsRootDescriptorTable(RootParameterIndex, BindDescriptor);
+		Context.GraphicsCommandList()->SetComputeRootDescriptorTable(RootParameterIndex, BindDescriptor);
 	}
 	else
 	{
-		Context.GraphicsCommandList()->SetComputeRootDescriptorTable(RootParameterIndex, BindDescriptor);
+		Context.GraphicsCommandList()->SetGraphicsRootDescriptorTable(RootParameterIndex, BindDescriptor);
 	}
 
 	// We changed the descriptor table, so all resources bound to slots outside of the table's range are now dirty.
@@ -464,7 +464,7 @@ D3D12_GPU_DESCRIPTOR_HANDLE FD3D12DescriptorCache::BuildSRVTable(EShaderFrequenc
 			FD3D12RayTracingScene* RayTracingScene = SRV->GetRayTracingScene();
 			if (RayTracingScene)
 			{
-				RayTracingScene->UpdateResidency(Context);
+				RayTracingScene->UpdateResidency(Context, true);
 			}
 #endif
 		}
@@ -521,7 +521,7 @@ void FD3D12DescriptorCache::PrepareBindlessViews(EShaderFrequency ShaderStage, T
 			FD3D12RayTracingScene* RayTracingScene = SRV->GetRayTracingScene();
 			if (RayTracingScene)
 			{
-				RayTracingScene->UpdateResidency(Context);
+				RayTracingScene->UpdateResidency(Context, true);
 			}
 #endif
 		}
@@ -596,7 +596,7 @@ void FD3D12DescriptorCache::SetConstantBufferViews(EShaderFrequency ShaderStage,
 		}
 		else
 		{
-			UE_LOG(LogD3D12RHI, Error, TEXT("SetComputeRootDescriptorTable call exceed max 64 slots: %d "), RDTIndex);
+			UE_LOGF(LogD3D12RHI, Error, "SetComputeRootDescriptorTable call exceed max 64 slots: %d ", RDTIndex);
 		}
 	}
 	else
@@ -610,7 +610,7 @@ void FD3D12DescriptorCache::SetConstantBufferViews(EShaderFrequency ShaderStage,
 		}
 		else
 		{
-			UE_LOG(LogD3D12RHI, Error, TEXT("SetGraphicsRootDescriptorTable call exceed max 64 slots: %d "), RDTIndex);
+			UE_LOGF(LogD3D12RHI, Error, "SetGraphicsRootDescriptorTable call exceed max 64 slots: %d ", RDTIndex);
 		}
 	}
 
@@ -636,17 +636,17 @@ static FString GetPipelineShaderHashList(FD3D12GraphicsPipelineState* GraphicsPS
 		return ShaderHashList;
 	}
 
-	FSHA1 PipelineHasher;
+	uint64 CombinedHash = 0;
 
-	const auto AddShaderHash = [&PipelineHasher, &ShaderHashList](const FRHIShader* Shader)
+	const auto AddShaderHash = [&CombinedHash, &ShaderHashList](const FRHIShader* Shader)
 		{
-			FSHAHash ShaderHash;
+			FShaderHash ShaderHash;
 			if (Shader)
 			{
 				ShaderHash = Shader->GetHash();
 				ShaderHashList.Appendf(TEXT("%s: %s, "), GetShaderFrequencyString(Shader->GetFrequency(), false), *ShaderHash.ToString());
 			}
-			PipelineHasher.Update(&ShaderHash.Hash[0], sizeof(FSHAHash));
+			CombinedHash += ShaderHash.Hash;
 		};
 
 	AddShaderHash(GraphicsPSO->GetVertexShader());
@@ -655,9 +655,8 @@ static FString GetPipelineShaderHashList(FD3D12GraphicsPipelineState* GraphicsPS
 	AddShaderHash(GraphicsPSO->GetPixelShader());
 	AddShaderHash(GraphicsPSO->GetGeometryShader());
 
-	PipelineHasher.Final();
-	FSHAHash PipelineHash;
-	PipelineHasher.GetHash(&PipelineHash.Hash[0]);
+	FShaderHash PipelineHash;
+	PipelineHash.Hash = CombinedHash;
 
 	ShaderHashList.Appendf(TEXT("Pipeline: %s"), *PipelineHash.ToString());
 
@@ -710,7 +709,7 @@ void FD3D12DescriptorCache::SetRootConstantBuffers(EShaderFrequency ShaderStage,
 			// The shader should never be null if we got here, but check anyway because we don't want to crash while crashing.
 			if (Shader == nullptr)
 			{
-				UE_LOG(LogD3D12RHI, Fatal, TEXT("Missing uniform buffer at slot %u, stage %s and no shader is bound."), SlotIndex, GetShaderFrequencyString(ShaderStage));
+				UE_LOGF(LogD3D12RHI, Fatal, "Missing uniform buffer at slot %u, stage %ls and no shader is bound.", SlotIndex, GetShaderFrequencyString(ShaderStage));
 				// The above call terminates the process, but static analysis tools don't know that so let's make this easy for them.
 				return;
 			}
@@ -730,7 +729,7 @@ void FD3D12DescriptorCache::SetRootConstantBuffers(EShaderFrequency ShaderStage,
 					ShaderHashList = GetPipelineShaderHashList(StateCache->GetGraphicsPipelineState());
 				}
 
-				UE_LOG(LogD3D12RHI, Fatal, TEXT("Missing uniform buffer at slot %u, stage %s. Please check the high level drawing code. Hashes: %s."), SlotIndex, GetShaderFrequencyString(ShaderStage), *ShaderHashList);
+				UE_LOGF(LogD3D12RHI, Fatal, "Missing uniform buffer at slot %u, stage %ls. Please check the high level drawing code. Hashes: %ls.", SlotIndex, GetShaderFrequencyString(ShaderStage), *ShaderHashList);
 				return;
 			}
 		}
@@ -748,7 +747,7 @@ void FD3D12DescriptorCache::SetRootConstantBuffers(EShaderFrequency ShaderStage,
 		}
 		else
 		{
-			UE_LOG(LogD3D12RHI, Error, TEXT("%s call exceed max 64 slots: %d "), (ShaderStage == SF_Compute) ? TEXT("SetComputeRootConstantBufferView") : TEXT("SetGraphicsRootConstantBufferView"), BaseIndex + SlotIndex);
+			UE_LOGF(LogD3D12RHI, Error, "%ls call exceed max 64 slots: %d ", (ShaderStage == SF_Compute) ? TEXT("SetComputeRootConstantBufferView") : TEXT("SetGraphicsRootConstantBufferView"), BaseIndex + SlotIndex);
 		}
 
 		// Update residency is the slot is used.
@@ -771,7 +770,7 @@ bool FD3D12DescriptorCache::SwitchToContextLocalViewHeap()
 
 	if (LocalViewHeap == nullptr)
 	{
-		UE_LOG(LogD3D12RHI, Log, TEXT("This should only happen in the Editor where it doesn't matter as much. If it happens in game you should increase the device global heap size!"));
+		UE_LOGF(LogD3D12RHI, Log, "This should only happen in the Editor where it doesn't matter as much. If it happens in game you should increase the device global heap size!");
 		
 		// Allocate the heap lazily
 		LocalViewHeap = new FD3D12LocalOnlineHeap(*this, Context);
@@ -903,6 +902,11 @@ FD3D12OnlineHeap::FD3D12OnlineHeap(FD3D12Device* Device, bool CanLoopAround)
 }
 
 FD3D12OnlineHeap::~FD3D12OnlineHeap() = default;
+
+void FD3D12OnlineHeap::CleanupResources()
+{
+	Heap.SafeRelease();
+}
 
 /**
 Check if requested number of slots still fit the heap
@@ -1047,7 +1051,7 @@ bool FD3D12GlobalOnlineSamplerHeap::RollOver()
 {
 	// No rollover supported
 	check(false);
-	UE_LOG(LogD3D12RHI, Fatal, TEXT("Global Descriptor heaps can't roll over!"));
+	UE_LOGF(LogD3D12RHI, Fatal, "Global Descriptor heaps can't roll over!");
 	return false;
 }
 
@@ -1160,7 +1164,7 @@ bool FD3D12SubAllocatedOnlineHeap::AllocateBlock()
 	{
 		// Notify parent that we have run out of sub allocations
 		// This should *never* happen but we will handle it and revert to local heaps to be safe
-		UE_LOG(LogD3D12RHI, Warning, TEXT("Descriptor cache ran out of sub allocated descriptor blocks! Moving to Context local View heap strategy"));
+		UE_LOGF(LogD3D12RHI, Warning, "Descriptor cache ran out of sub allocated descriptor blocks! Moving to Context local View heap strategy");
 		DescriptorCache.SwitchToContextLocalViewHeap();
 	}
 
@@ -1233,7 +1237,7 @@ bool FD3D12LocalOnlineHeap::RollOver()
 	}
 	else
 	{
-		UE_LOG(LogD3D12RHI, Log, TEXT("OnlineHeap RollOver Detected. Increase the heap size to prevent creation of additional heaps"));
+		UE_LOGF(LogD3D12RHI, Log, "OnlineHeap RollOver Detected. Increase the heap size to prevent creation of additional heaps");
 
 		//LLM_SCOPE(ELLMTag::DescriptorCache);
 

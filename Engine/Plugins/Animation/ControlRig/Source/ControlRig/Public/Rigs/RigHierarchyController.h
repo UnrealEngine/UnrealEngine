@@ -1150,9 +1150,9 @@ private:
 	TFunction<void(EMessageSeverity::Type,const FString&)> LogFunction = nullptr;
 
 	template<typename T>
-	T* MakeElement(bool bAllocateStorage = false)
+	T* MakeElement(bool bAllocateStorage = false, bool bUpdateAllElementsStorage = false)
 	{
-		T* Element = GetHierarchy()->NewElement<T>(1, bAllocateStorage);
+		T* Element = GetHierarchy()->NewElement<T>(1, bAllocateStorage, bUpdateAllElementsStorage);
 		Element->CreatedAtInstructionIndex = CurrentInstructionIndex;
 		return Element;
 	}

@@ -767,9 +767,9 @@ namespace uba
 
 		u64 totalCasSize = 0;
 
-		struct CasFileInfo { CasFileInfo(u32 s = 0) : size(s) {} u32 size; Atomic<bool> isUsed; }; // These are compressed cas, should never be over 4gb
+		struct CasFileInfo { CasFileInfo(u32 s = 0) : size(s) {} u32 size; Atomic<bool> isUsed = false; }; // These are compressed cas, should never be over 4gb
 
-		MemoryBlock existingCasMemoryBlock;
+		MemoryBlock existingCasMemoryBlock(TC("ExistingCasMemoryBlock"));
 		HashMap<CasKey, CasFileInfo> existingCas;
 
 
@@ -843,14 +843,14 @@ namespace uba
 		u32 workerCountToUse = workerCount > 0 ? workerCount - 1 : 0;
 		u32 workerCountToUseForBuckets = Min(workerCountToUse, u32(m_buckets.size()));
 
-		Atomic<u64> totalEntryCount;
-		Atomic<u64> deleteEntryCount;
-		Atomic<u64> expiredEntryCount;
-		Atomic<u64> overflowedEntryCount;
-		Atomic<u64> missingOutputEntryCount;
-		Atomic<u64> missingInputEntryCount;
+		Atomic<u64> totalEntryCount = 0;
+		Atomic<u64> deleteEntryCount = 0;
+		Atomic<u64> expiredEntryCount = 0;
+		Atomic<u64> overflowedEntryCount = 0;
+		Atomic<u64> missingOutputEntryCount = 0;
+		Atomic<u64> missingInputEntryCount = 0;
 
-		Atomic<u64> activeDropCount;
+		Atomic<u64> activeDropCount = 0;
 		auto dropCasGuard = MakeGuard([&]() { while (activeDropCount != 0) Sleep(1); });
 
 		auto EnsureBucketContextInitialized = [&](Bucket& bucket)
@@ -882,7 +882,7 @@ namespace uba
 				Bucket& bucket = **it;
 				auto context = bucket.m_maintenanceContext;
 				if (!context)
-					context = bucket.m_maintenanceContext = new Bucket::MaintenanceContext;
+					context = bucket.m_maintenanceContext = new Bucket::MaintenanceContext(TC("MaintenanceContext"));
 
 				// Traverse all deleted cas files and create a bit table which has the bit of caskeytable offset set to true if deleted
 				// This is created to make fast lookup further down
@@ -1134,7 +1134,7 @@ namespace uba
 					bucket.m_cacheEntryLookup.erase(key);
 
 				totalEntryCount += bucket.totalEntryCount;
-			}, TCV("ParallelForBucket1"), true);
+			}, TCV("ParallelForBucket1"), WorkPriority_High);
 
 			// Reset deleted cas files and update it again..
 			deletedCasFiles.clear();
@@ -1204,8 +1204,8 @@ namespace uba
 
 		bool shouldSave = allowSave && (entriesAdded || deletedCasCount || deleteEntryCount || forceAllSteps);
 
-		Event saveCasEvent(true);
-		Event saveDbEvent(true);
+		Event saveCasEvent(EventResetType_Manual);
+		Event saveDbEvent(EventResetType_Manual);
 		if (shouldSave)
 		{
 			m_server.AddWork([&](const WorkContext&) { m_storage.SaveCasTable(false, false); saveCasEvent.Set(); }, 1, TC("SaveCas"));
@@ -1368,8 +1368,7 @@ namespace uba
 					auto compressor = OodleLZ_Compressor_Kraken;
 					auto compressionLevel = OodleLZ_CompressionLevel_SuperFast;
 					u64 toCompress = Min(memLeft, u64(256*1024 - 128));
-					auto compressedBlockSize = OodleLZ_Compress(compressor, mem, (OO_SINTa)toCompress, buffer, compressionLevel);
-					(void)compressedBlockSize;
+					OodleLZ_Compress(compressor, mem, (OO_SINTa)toCompress, buffer, compressionLevel);
 					memLeft -= toCompress;
 				}
 				#endif
@@ -1388,7 +1387,7 @@ namespace uba
 			if (bucket.oldestUsedTime)
 				longestUnusedSeconds = GetFileTimeAsSeconds(now - m_creationTime - bucket.oldestUsedTime);
 			m_logger.Info(TC("    Bucket %u Done (%s). CacheEntries: %s (%s) PathTable: %s CasTable: %s LongestUnused: %s"), bucket.index, TimeToText(GetTime() - bucketStartTime).str, CountToText(bucket.totalEntryCount).str, BytesToText(bucket.totalEntrySize).str, BytesToText(bucket.m_pathTable.GetSize()).str, BytesToText(bucket.m_casKeyTable.GetSize()).str, TimeToText(MsToTime(longestUnusedSeconds*1000), true).str);
-		}, TCV("ParallelForBucket2"), true);
+		}, TCV("ParallelForBucket2"), WorkPriority_High);
 
 		// Need to make sure all cas entries are dropped before saving cas table
 		u64 dropStartTime = GetTime();
@@ -1499,7 +1498,7 @@ namespace uba
 	UBA_NOINLINE bool CacheServer::HandleMessage(const ConnectionInfo& connectionInfo, u8 messageType, BinaryReader& reader, BinaryWriter& writer)
 	{
 		if (messageType != CacheMessageType_Connect && m_isRunningMaintenance)
-			return m_logger.Debug(TC("Can't handle network message %s while running maintenance mode"), ToString(CacheMessageType(messageType))).ToFalse();
+			return m_logger.Debug(TC("Can't handle network message %s while running maintenance mode"), ToString(CacheMessageType(messageType)).data).ToFalse();
 
 		switch (messageType)
 		{
@@ -1880,8 +1879,10 @@ namespace uba
 		else
 		{
 			SCOPED_FUTEX(connectionBucket.deferredCacheEntryLookupLock, lock3);
-			bool res = connectionBucket.deferredCacheEntryLookup.try_emplace(cmdKey, std::move(newEntry)).second;
-			UBA_ASSERT(res);(void)res;
+			auto& deferredEntry = connectionBucket.deferredCacheEntryLookup[cmdKey];
+			if (deferredEntry.id != 0)
+				return m_logger.Warning(TC("Client %u %s adding deferred entry that already exists"), clientId);
+			deferredEntry = std::move(newEntry);
 		}
 
 		//m_logger.Info(TC("Added new cache entry (%u inputs and %u outputs)"), u32(inputs.size()), outputCount);
@@ -2496,7 +2497,7 @@ namespace uba
 		else if (command.Equals(TCV("updateentries")))
 		{
 			HashMap2<u32, u32> oldToNewCasKeyOffset;
-			MemoryBlock memory(64*1024);
+			MemoryBlock memory(TC("UpdateEntries"), 64*1024);
 			oldToNewCasKeyOffset.Init(memory, 1);
 			Vector<u32> temp;
 			Vector<u8> temp2;

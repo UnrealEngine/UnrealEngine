@@ -336,7 +336,7 @@ void FNativeClassHierarchy::PopulateHierarchy()
 		AddClass(CurrentClass, GameModules, ClassChanges);
 	}
 
-	UE_LOG(LogNativeClassHierarchy, Verbose, TEXT("Native class hierarchy populated in %0.4f seconds. Added %d classes and %d folders."), FPlatformTime::Seconds() - StartTime, ClassChanges.ClassesModified.Num(), ClassChanges.FoldersModified.Num());
+	UE_LOGF(LogNativeClassHierarchy, Verbose, "Native class hierarchy populated in %0.4f seconds. Added %d classes and %d folders.", FPlatformTime::Seconds() - StartTime, ClassChanges.ClassesModified.Num(), ClassChanges.FoldersModified.Num());
 
 	if (!ClassChanges.FoldersModified.IsEmpty())
 	{
@@ -365,7 +365,7 @@ void FNativeClassHierarchy::AddClassesForModule(const FName& InModuleName)
 	TSet<FName> GameModules = GetGameModules();
 	
 	TArray<UObject*> PackageObjects;
-	GetObjectsWithOuter(ClassPackage, PackageObjects, false);
+	GetObjectsWithOuter(ClassPackage, PackageObjects, EGetObjectsFlags::None);
 	ClassChanges.ClassesModified.Reserve(PackageObjects.Num());
 
 	for(UObject* Object : PackageObjects)
@@ -377,7 +377,7 @@ void FNativeClassHierarchy::AddClassesForModule(const FName& InModuleName)
 		}
 	}
 
-	UE_LOG(LogNativeClassHierarchy, Verbose, TEXT("Native class hierarchy updated for '%s' in %0.4f seconds. Added %d classes and %d folders."), *InModuleName.ToString(), FPlatformTime::Seconds() - StartTime, ClassChanges.ClassesModified.Num(), ClassChanges.FoldersModified.Num());
+	UE_LOGF(LogNativeClassHierarchy, Verbose, "Native class hierarchy updated for '%ls' in %0.4f seconds. Added %d classes and %d folders.", *InModuleName.ToString(), FPlatformTime::Seconds() - StartTime, ClassChanges.ClassesModified.Num(), ClassChanges.FoldersModified.Num());
 
 	if (!ClassChanges.FoldersModified.IsEmpty())
 	{

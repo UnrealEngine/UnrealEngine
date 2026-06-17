@@ -48,7 +48,7 @@ public:
 	{ }
 
 	/** Virtual destructor. */
-	virtual ~FIntegralCurve() { }
+	virtual ~FIntegralCurve() = default;
 	
 	/** Get number of keys in curve. */
 	virtual int32 GetNumKeys() const override final { return Keys.Num(); }

@@ -210,7 +210,7 @@ FLinearColor UAnimationGraphSchema::GetPinTypeColor(const FEdGraphPinType& PinTy
 	{
 		if (bAdditive) 
 		{
-			return FLinearColor(0.12, 0.60, 0.10);
+			return FLinearColor(0.12f, 0.60f, 0.10f);
 		}
 		else
 		{
@@ -222,7 +222,7 @@ FLinearColor UAnimationGraphSchema::GetPinTypeColor(const FEdGraphPinType& PinTy
 		//@TODO: Pick better colors
 		if (bAdditive) 
 		{
-			return FLinearColor(0.12, 0.60, 0.60);
+			return FLinearColor(0.12f, 0.60f, 0.60f);
 		}
 		else
 		{
@@ -531,19 +531,6 @@ FReply UAnimationGraphSchema::BeginGraphDragAction(TSharedPtr<FEdGraphSchemaActi
 	}
 	
 	return FReply::Unhandled();
-}
-
-bool UAnimationGraphSchema::SearchForAutocastFunction(const FEdGraphPinType& OutputPinType, const FEdGraphPinType& InputPinType, FName& TargetFunction, /*out*/ UClass*& FunctionOwner) const
-{
-	TOptional<UEdGraphSchema_K2::FSearchForAutocastFunctionResults> Result = SearchForAutocastFunction(OutputPinType, InputPinType);
-	if (Result)
-	{
-		TargetFunction = Result->TargetFunction;
-		FunctionOwner = Result->FunctionOwner;
-		return true;
-	}
-
-	return false;
 }
 
 TOptional<UEdGraphSchema_K2::FSearchForAutocastFunctionResults> UAnimationGraphSchema::SearchForAutocastFunction(const FEdGraphPinType& OutputPinType, const FEdGraphPinType& InputPinType) const

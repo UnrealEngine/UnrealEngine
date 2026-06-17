@@ -23,13 +23,13 @@ FShaderValidator::FShaderValidator(const FName& InNameId, const FSubmitToolParam
 {
 }
 
-void FShaderValidator::StartAsyncWork(const FString& InCLDescription, const TArray<FSourceControlStateRef>& InFilteredFilesInCL, const TArray<const FTag*>& InTags)
+void FShaderValidator::StartAsyncWork(const FString& InCLDescription, const TArray<FSCFileRef>& InFilteredFilesInCL, const TArray<const FTag*>& InTags)
 {
 	/*this->StartAsyncTask([this, InFilteredFilesInCL](const UE::Tasks::FCancellationToken& InCancellationToken) -> bool
 	{
 		bool bValid = true;
 
-		for (const FSourceControlStateRef& File : InFilteredFilesInCL)
+		for (const FSCFileRef& File : InFilteredFilesInCL)
 		{
 			if (InCancellationToken.IsCanceled())
 			{

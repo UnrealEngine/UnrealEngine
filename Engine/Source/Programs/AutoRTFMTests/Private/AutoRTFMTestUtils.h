@@ -3,9 +3,10 @@
 #pragma once
 
 #include "AutoRTFM.h"
-#include "AutoRTFMDefines.h"
+#include "AutoRTFM/Defines.h"
 #include "Containers/StringConv.h"
 #include "HAL/Platform.h"
+#include "Logging/StructuredLog.h"
 #include "Misc/FeedbackContext.h"
 
 #include <algorithm>
@@ -66,6 +67,20 @@ public:
 	}
 
 	UE_AUTORTFM_ALWAYS_OPEN
+	void SerializeRecord(const UE::FLogRecord& Record) override
+	{
+		if (Record.GetVerbosity() == ELogVerbosity::Warning)
+		{
+			// Skip FFeedbackContext and allow the base impl to turn the record into a string so we can store it
+			FOutputDevice::SerializeRecord(Record);
+		}
+		else
+		{
+			OldContext->SerializeRecord(Record);
+		}
+	}
+
+	UE_AUTORTFM_ALWAYS_OPEN
 	const std::vector<std::string>& GetWarnings() const
 	{
 		return Warnings;
@@ -97,51 +112,48 @@ private:
 	std::vector<std::string> Warnings;
 };
 
-// A helper class that temporarily changes the memory validation level for the lifetime of the
-// object, restoring the original level on destruction.
-class ScopedMemoryValidationLevel
+#if AUTORTFM_SANITIZER
+// A helper class that temporarily changes the AutoRTFM sanitizer mode for the
+// lifetime of the object, restoring the original level on destruction.
+class FScopedSanitizerMode
 {
 public:
-	ScopedMemoryValidationLevel(AutoRTFM::EMemoryValidationLevel NewLevel)
-		: PrevLevel(AutoRTFM::ForTheRuntime::GetMemoryValidationLevel())
+	FScopedSanitizerMode(AutoRTFM::Sanitizer::EMode NewMode)
+		: PrevMode(AutoRTFM::Sanitizer::GetMode())
 	{
-		AutoRTFM::ForTheRuntime::SetMemoryValidationLevel(NewLevel);
+		AutoRTFM::Sanitizer::SetMode(NewMode);
 	}
 
-	~ScopedMemoryValidationLevel()
+	~FScopedSanitizerMode()
 	{
-		AutoRTFM::ForTheRuntime::SetMemoryValidationLevel(PrevLevel);
+		AutoRTFM::Sanitizer::SetMode(PrevMode);
 	}
 private:
-	ScopedMemoryValidationLevel(const ScopedMemoryValidationLevel&) = delete;
-	ScopedMemoryValidationLevel& operator = (const ScopedMemoryValidationLevel&) = delete;
+	FScopedSanitizerMode(const FScopedSanitizerMode&) = delete;
+	FScopedSanitizerMode& operator = (const FScopedSanitizerMode&) = delete;
 
-	const AutoRTFM::EMemoryValidationLevel PrevLevel;
+	const AutoRTFM::Sanitizer::EMode PrevMode;
 };
+#endif // AUTORTFM_SANITIZER
 
-#define AUTORTFM_SCOPED_DISABLE_MEMORY_VALIDATION() \
-	AutoRTFMTestUtils::ScopedMemoryValidationLevel DisableMemoryValidation \
-		{AutoRTFM::EMemoryValidationLevel::Disabled}; \
-	static_assert(true) /* require semicolon */
+#define AUTORTFM_SCOPED_DISABLE_RETRY() \
+	AutoRTFMTestUtils::FScopedRetry ScopedDisableRetry \
+		{AutoRTFM::ForTheRuntime::NoRetry}
 
-#define AUTORTFM_SCOPED_ENABLE_MEMORY_VALIDATION_AS_WARNING() \
-	AutoRTFMTestUtils::ScopedMemoryValidationLevel EnableMemoryValidationAsWarning \
-		{AutoRTFM::EMemoryValidationLevel::Warn}; \
-	static_assert(true) /* require semicolon */
+#if AUTORTFM_SANITIZER
+#define AUTORTFM_SCOPED_SANITIZER_MODE_DISABLE() \
+	AutoRTFMTestUtils::FScopedSanitizerMode ScopedSanitizerModeWarning \
+		{AutoRTFM::Sanitizer::EMode::Disabled}
+#define AUTORTFM_SCOPED_SANITIZER_MODE_WARN() \
+	AutoRTFMTestUtils::FScopedSanitizerMode ScopedSanitizerModeWarning \
+		{AutoRTFM::Sanitizer::EMode::Warn}
+#else
+#define AUTORTFM_SCOPED_SANITIZER_MODE_DISABLE() static_assert(true) /* require semicolon */
+#endif
 
 static constexpr const std::string_view kMemoryModifiedInOpenWarning =
-	"Memory modified in a transaction was also modified in an call to AutoRTFM::Open().\n"
 	"This may lead to memory corruption if the transaction is aborted.";
 
-static constexpr const std::string_view kMemoryModifiedInAbortHandlerWarning =
-	"Memory modified in a transaction was also modified in the on-abort handler:";
-
-static constexpr const std::string_view kMemoryModifiedInAbortHandlerDtorWarning =
-	"Memory modified in a transaction was also modified in the destructor of the on-abort handler:";
-
-static constexpr const std::string_view kMemoryModifiedInCommitHandlerDtorWarning =
-	"Memory modified in a transaction was also modified in the destructor of the on-commit handler:";
-	
 class FScopedEnsureOnInternalAbort final
 {
 public:

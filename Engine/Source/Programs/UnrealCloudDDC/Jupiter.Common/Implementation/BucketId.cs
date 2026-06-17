@@ -8,7 +8,7 @@ using System.Text.Json.Serialization;
 using EpicGames.Core;
 using EpicGames.Serialization;
 
-namespace EpicGames.Horde.Storage
+namespace Jupiter.Common
 {
 	/// <summary>
 	/// Identifier for a storage bucket

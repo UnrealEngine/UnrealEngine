@@ -374,10 +374,7 @@ FDMXPixelMappingComponentReference SDMXPixelMappingPreviewView::GetSelectedCompo
 	// Only return a selected widget when we have only a single item selected.
 	if (SelectedComponents.Num() == 1)
 	{
-		for (TSet<FDMXPixelMappingComponentReference>::TConstIterator SetIt(SelectedComponents); SetIt; ++SetIt)
-		{
-			return *SetIt;
-		}
+		return *(SelectedComponents.FindArbitraryElement());
 	}
 
 	return FDMXPixelMappingComponentReference();

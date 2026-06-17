@@ -40,7 +40,6 @@
 #include "AssetTypeActions/AssetTypeActions_AnimBoneCompressionSettings.h"
 #include "AssetTypeActions/AssetTypeActions_AnimCurveCompressionSettings.h"
 #include "AssetTypeActions/AssetTypeActions_VariableFrameStrippingSettings.h"
-#include "AssetTypeActions/AssetTypeActions_PhysicalMaterialMask.h"
 #include "AssetTypeActions/AssetTypeActions_DeletedObjectPlaceholder.h"
 #include "WorldPartition/WorldPartition.h"
 #include "SDiscoveringAssetsDialog.h"
@@ -457,8 +456,8 @@ namespace UE::AssetTools::Private
 		FConsoleCommandWithArgsDelegate::CreateLambda(
 			[](const TArray<FString>& Args)
 			{
-				UE_LOG(LogAssetTools, Log, TEXT("Folder Read Permissions:\n%s"), *IAssetTools::Get().GetFolderPermissionList()->ToString());
-				UE_LOG(LogAssetTools, Log, TEXT("Folder Write Permissions:\n%s"), *IAssetTools::Get().GetWritableFolderPermissionList()->ToString());
+				UE_LOGF(LogAssetTools, Log, "Folder Read Permissions:\n%ls", *IAssetTools::Get().GetFolderPermissionList()->ToString());
+				UE_LOGF(LogAssetTools, Log, "Folder Write Permissions:\n%ls", *IAssetTools::Get().GetWritableFolderPermissionList()->ToString());
 			}));
 
 	static bool bEnablePublicAssetFeature = false;
@@ -468,11 +467,11 @@ namespace UE::AssetTools::Private
 		TEXT("Enables the Experimental Public Asset Feature (False: disabled, True:enabled")
 	);
 
-	static bool bEnableEpicInternalAssetFeature = true;
+	static bool bEnableEpicInternalAssetFeature = false;
 	static FAutoConsoleVariableRef CVarEnableEpicInternalAssetFeature(
 		TEXT("AssetTools.EnableEpicInternalAssetFeature"),
 		bEnableEpicInternalAssetFeature,
-		TEXT("Enables the Experimental Epic Internal Asset Feature UI (False: disabled, True: enabled")
+		TEXT("Enables the Epic Internal Asset Feature UI (False: disabled, True: enabled")
 	);
 
 	/** 
@@ -575,9 +574,9 @@ namespace UE::AssetTools::Private
 				}
 				else
 				{
-					UE_LOG(LogAssetTools
+					UE_LOGF(LogAssetTools
 						, Error
-						, TEXT("{%s} does not appear to be a game Content folder. Migrated content only work if placed in a Content folder. Aborting the Migration.")
+						, "{%ls} does not appear to be a game Content folder. Migrated content only work if placed in a Content folder. Aborting the Migration."
 						, *DestinationFolder
 					);
 				}
@@ -1221,8 +1220,8 @@ namespace UE::AssetTools::Private
 
 			for (UPackage* Package : ExistingPackageToClean)
 			{
-				const ERenameFlags PkgRenameFlags = REN_ForceNoResetLoaders | REN_DoNotDirty | REN_DontCreateRedirectors | REN_NonTransactional | REN_SkipGeneratedClasses;
-				check(Package->Rename(*MakeUniqueObjectName(nullptr, UPackage::StaticClass(), *FString::Printf(TEXT("%s_DEADFROMMIGRATION"), *Package->GetName())).ToString(), nullptr, PkgRenameFlags));
+				const ERenameFlags PkgRenameFlags = REN_AllowPackageLinkerMismatch | REN_DoNotDirty | REN_DontCreateRedirectors | REN_NonTransactional | REN_SkipGeneratedClasses;
+				verify(Package->Rename(*MakeUniqueObjectName(nullptr, UPackage::StaticClass(), *FString::Printf(TEXT("%s_DEADFROMMIGRATION"), *Package->GetName())).ToString(), nullptr, PkgRenameFlags));
 				(*PurgeObject)(Package);
 				ForEachObjectWithOuter(Package, *PurgeObject);
 			}
@@ -1369,7 +1368,7 @@ UAssetToolsImpl::UAssetToolsImpl(const FObjectInitializer& ObjectInitializer)
 				FTopLevelAssetPath TypePath = UClass::TryConvertShortTypeNameToPathName<UStruct>(Type, ELogVerbosity::Warning, TEXT("AssetToolsImpl"));
 				if (TypePath.IsNull())
 				{
-					UE_LOG(LogAssetTools, Warning, TEXT("Failed to convert short type name \"%s\" to path name. Please update SupportedAssetTypes entries in [AssetTools] ini section"), *Type);
+					UE_LOGF(LogAssetTools, Warning, "Failed to convert short type name \"%ls\" to path name. Please update SupportedAssetTypes entries in [AssetTools] ini section", *Type);
 				}
 				else
 				{
@@ -1422,7 +1421,6 @@ UAssetToolsImpl::UAssetToolsImpl(const FObjectInitializer& ObjectInitializer)
 	RegisterAssetTypeActions(MakeShareable(new FAssetTypeActions_AnimBoneCompressionSettings));
 	RegisterAssetTypeActions(MakeShareable(new FAssetTypeActions_AnimCurveCompressionSettings));
 	RegisterAssetTypeActions(MakeShareable(new FAssetTypeActions_VariableFrameStrippingSettings));
-	RegisterAssetTypeActions(MakeShareable(new FAssetTypeActions_PhysicalMaterialMask));
 	RegisterAssetTypeActions(MakeShareable(new FAssetTypeActions_DeletedObjectPlaceholder));
 
 	// Note: Please don't add any more actions here!  They belong in an editor-only module that is more tightly
@@ -1490,8 +1488,35 @@ void UAssetToolsImpl::SyncAssetTypesToAssetDefinitions()
 				const TSoftClassPtr<UObject> AssetClass = AssetDefinition->GetAssetClass();
 				const bool ActionDefinitionAlreadyProxied = 
 					Algo::AnyOf(AssetTypeActionsList, [AssetClass](const TSharedRef<IAssetTypeActions>& Actions){ return Actions->GetSupportedClass() == AssetClass; });
-			
-				if (!ActionDefinitionAlreadyProxied)
+
+				// If an asset definition is already registered check that the new one doesn't take precedence over the old one
+				if (ActionDefinitionAlreadyProxied)
+				{
+					if (const int* Index = AssetTypeActionsLookup.Find(AssetClass.Get()))
+					{
+						TWeakPtr<IAssetTypeActions> TypeActions = AssetTypeActionsList[*Index];
+						if (const TSharedPtr<IAssetTypeActions>& ActionPtr = TypeActions.Pin())
+						{
+							if (ActionPtr->IsAssetDefinitionInDisguise())
+							{
+								const TSharedPtr<FAssetDefinitionProxy>& ProxyAction = StaticCastSharedPtr<FAssetDefinitionProxy>(ActionPtr);
+								if (const UAssetDefinition* ProxyAssetDefinition = ProxyAction->GetAssetDefinition())
+								{
+									// If the old one can't be registered statically, but the new one can, we should remove the old in favor of the new one
+									if (!ProxyAssetDefinition->CanRegisterStatically() && AssetDefinition->CanRegisterStatically())
+									{
+										// Unregister the old one in favor of the one that can be registered statically
+										UnregisterAssetTypeActions(ProxyAction.ToSharedRef());
+										TSharedRef<FAssetDefinitionProxy> Proxy = MakeShared<FAssetDefinitionProxy>(AssetDefinition);
+										// Cache the asset definition proxy.
+										RegisterAssetTypeActions(Proxy);
+									}
+								}
+							}
+						}
+					}	
+				}
+				else
 				{
 					TSharedRef<FAssetDefinitionProxy> Proxy = MakeShared<FAssetDefinitionProxy>(AssetDefinition);
 					// Cache the asset definition proxy.
@@ -1638,7 +1663,7 @@ EAssetTypeCategories::Type UAssetToolsImpl::RegisterAdvancedAssetCategory(FName 
 			Result = (EAssetTypeCategories::Type)NextUserCategoryBit;
 			AllocatedCategoryBits.Add(CategoryKey, FAdvancedAssetCategory(Result, CategoryDisplayName));
 
-			UE_LOG(LogAssetTools, Verbose, TEXT("RegisterAssetTypeCategory(\"%s\", \"%s\") used up bit 0x%x, Offset: %d"), *CategoryKey.ToString(), *CategoryDisplayName.ToString(), NextUserCategoryBit, FMath::FloorLog2(Result));
+			UE_LOGF(LogAssetTools, Verbose, "RegisterAssetTypeCategory(\"%ls\", \"%ls\") used up bit 0x%x, Offset: %d", *CategoryKey.ToString(), *CategoryDisplayName.ToString(), NextUserCategoryBit, FMath::FloorLog2(Result));
 
 			// Advance to the next bit, or store that we're out
 			if (NextUserCategoryBit == EAssetTypeCategories::LastUser)
@@ -1652,7 +1677,7 @@ EAssetTypeCategories::Type UAssetToolsImpl::RegisterAdvancedAssetCategory(FName 
 		}
 		else
 		{
-			UE_LOG(LogAssetTools, Warning, TEXT("RegisterAssetTypeCategory(\"%s\", \"%s\") failed as all user bits have been exhausted (placing into the Misc category instead)"), *CategoryKey.ToString(), *CategoryDisplayName.ToString());
+			UE_LOGF(LogAssetTools, Warning, "RegisterAssetTypeCategory(\"%ls\", \"%ls\") failed as all user bits have been exhausted (placing into the Misc category instead)", *CategoryKey.ToString(), *CategoryDisplayName.ToString());
 		}
 	}
 
@@ -1715,7 +1740,7 @@ TWeakPtr<IClassTypeActions> UAssetToolsImpl::GetClassTypeActionsForClass( UClass
 	return MostDerivedClassTypeActions;
 }
 
-UObject* UAssetToolsImpl::CreateAsset(const FString& AssetName, const FString& PackagePath, UClass* AssetClass, UFactory* Factory, FName CallingContext)
+UObject* UAssetToolsImpl::CreateAsset(const FString& AssetName, const FString& PackagePath, UClass* AssetClass, UFactory* Factory, FName CallingContext, bool bOverwriteExisting)
 {
 	FGCObjectScopeGuard DontGCFactory(Factory);
 
@@ -1745,7 +1770,7 @@ UObject* UAssetToolsImpl::CreateAsset(const FString& AssetName, const FString& P
 	const FString PackageName = UPackageTools::SanitizePackageName(PackagePath + TEXT("/") + AssetName);
 
 	// Make sure we can create the asset without conflicts
-	if ( !CanCreateAsset(AssetName, PackageName, LOCTEXT("CreateANewObject", "Create a new object")) )
+	if ( !CanCreateAsset(AssetName, PackageName, LOCTEXT("CreateANewObject", "Create a new object"), bOverwriteExisting) )
 	{
 		return nullptr;
 	}
@@ -1781,8 +1806,7 @@ UObject* UAssetToolsImpl::CreateAsset(const FString& AssetName, const FString& P
 	return NewObj;
 }
 
-bool UAssetToolsImpl::CreateAssetAsync(const FString& AssetName, const FString& PackagePath, UClass* AssetClass, UFactory* Factory,
-	FAssetCreateComplete OnComplete, FAssetCreateCancelled OnCancelled, FName CallingContext)
+bool UAssetToolsImpl::CreateAssetAsync(const FString& AssetName, const FString& PackagePath, UClass* AssetClass, UFactory* Factory, FAssetCreateComplete OnComplete, FAssetCreateCancelled OnCancelled, FName CallingContext, bool bOverwriteExisting)
 {
 	// Verify the factory class
 	if (!ensure(AssetClass && Factory))
@@ -1811,7 +1835,7 @@ bool UAssetToolsImpl::CreateAssetAsync(const FString& AssetName, const FString& 
 	const FString PackageName = UPackageTools::SanitizePackageName(PackagePath + TEXT("/") + AssetName);
 
 	// Make sure we can create the asset without conflicts
-	if (!CanCreateAsset(AssetName, PackageName, LOCTEXT("CreateANewObject", "Create a new object")))
+	if (!CanCreateAsset(AssetName, PackageName, LOCTEXT("CreateANewObject", "Create a new object"), bOverwriteExisting))
 	{
 		OnCancelled.ExecuteIfBound(Factory);
 		return false;
@@ -1827,9 +1851,9 @@ bool UAssetToolsImpl::CreateAssetAsync(const FString& AssetName, const FString& 
 	TStrongObjectPtr<UPackage> DontGCPackage(Pkg);
 
 	return Factory->ConfigurePropertiesAsync(
-		FFactoryConfigurePropertiesComplete::CreateUObject(this, &UAssetToolsImpl::CreateAssetAsync_OnComplete, DontGCPackage, ClassToUse, 
+		FOnFactoryConfigurePropertiesAsyncComplete::CreateUObject(this, &UAssetToolsImpl::CreateAssetAsync_OnComplete, DontGCPackage, ClassToUse, 
 			AssetName, Flags, CallingContext, PackageName, OnComplete, OnCancelled),
-		FFactoryConfigurePropertiesCancelled()
+		FOnFactoryConfigurePropertiesAsyncCancelled()
 	);
 }
 
@@ -1842,9 +1866,9 @@ void UAssetToolsImpl::CreateAssetsFrom(TConstArrayView<UObject*> SourceObjects, 
 			if (UFactory* Factory = FactoryConstructor(SourceObject))
 			{
 				// Create an appropriate and unique name 
-				const TOptional<FString> DefaultAssetName = GetDefaultAssetNameForClass(CreateAssetType);
+				TOptional<FString> DefaultAssetName = GetDefaultAssetNameForClass(CreateAssetType, Factory, SourceObject);
 
-				const FString BasePackageName = DefaultAssetName.IsSet() ? DefaultAssetName.GetValue() : SourceObject->GetName();
+				const FString BasePackageName = DefaultAssetName.Get(SourceObject->GetName());
 				const FString Suffix = DefaultAssetName.IsSet() ? FString() : DefaultSuffix;
 
 				const FString PackagePath = FPackageName::GetLongPackagePath(SourceObject->GetPackage()->GetName());
@@ -1869,9 +1893,9 @@ void UAssetToolsImpl::CreateAssetsFrom(TConstArrayView<UObject*> SourceObjects, 
 				if (UFactory* Factory = FactoryConstructor(SourceObject))
 				{
 					// Determine an appropriate name
-					const TOptional<FString> DefaultAssetName = GetDefaultAssetNameForClass(CreateAssetType);
+					TOptional<FString> DefaultAssetName = GetDefaultAssetNameForClass(CreateAssetType, Factory, SourceObject);
 
-					const FString BasePackageName = DefaultAssetName.IsSet() ? DefaultAssetName.GetValue() : SourceObject->GetName();
+					const FString BasePackageName = DefaultAssetName.Get(SourceObject->GetName());
 					const FString Suffix = DefaultAssetName.IsSet() ? FString() : DefaultSuffix;
 
 					const FString PackagePath = FPackageName::GetLongPackagePath(SourceObject->GetPackage()->GetName());
@@ -1937,8 +1961,8 @@ UObject* UAssetToolsImpl::CreateAssetWithDialog(UClass* AssetClass, UFactory* Fa
 		}
 
 		// Determine an appropriate name
-		const TOptional<FString> DefaultAssetName = GetDefaultAssetNameForClass(AssetClass);
-		const FString BaseAssetName = DefaultAssetName.IsSet() ? DefaultAssetName.GetValue() : Factory->GetDefaultNewAssetName();
+		TOptional<FString> DefaultAssetName = GetDefaultAssetNameForClass(AssetClass, Factory, nullptr);
+		const FString BaseAssetName = DefaultAssetName.Get(Factory->GetDefaultNewAssetName());
 
 		FString PackageName;
 		FString AssetName;
@@ -2022,9 +2046,13 @@ bool UAssetToolsImpl::CreateAssetWithDialogAsync(UClass* AssetClass, UFactory* F
 		AssetPath = TEXT("/Game");
 	}
 
+	// Determine an appropriate name
+	const TOptional<FString> DefaultAssetName = GetDefaultAssetNameForClass(AssetClass, Factory, nullptr);
+	const FString BaseAssetName = DefaultAssetName.Get(Factory->GetDefaultNewAssetName());
+
 	FString PackageName;
 	FString AssetName;
-	CreateUniqueAssetName(AssetPath / Factory->GetDefaultNewAssetName(), TEXT(""), PackageName, AssetName);
+	CreateUniqueAssetName(AssetPath / BaseAssetName, TEXT(""), PackageName, AssetName);
 
 	return CreateAssetWithDialogAsync(AssetName, AssetPath, AssetClass, Factory, OnComplete, OnCancelled, CallingContext);
 }
@@ -2078,9 +2106,9 @@ bool UAssetToolsImpl::CreateAssetWithDialogAsync(const FString& AssetName, const
 	FEditorDelegates::OnConfigureNewAssetProperties.Broadcast(Factory);
 
 	return Factory->ConfigurePropertiesAsync(
-		FFactoryConfigurePropertiesComplete::CreateUObject(this, &UAssetToolsImpl::CreateAssetWithDialogAsync_OnComplete,
+		FOnFactoryConfigurePropertiesAsyncComplete::CreateUObject(this, &UAssetToolsImpl::CreateAssetWithDialogAsync_OnComplete,
 			AssetClass, CallingContext, SaveObjectPath, OnComplete, OnCancelled),
-		FFactoryConfigurePropertiesCancelled()
+		FOnFactoryConfigurePropertiesAsyncCancelled()
 	);
 }
 
@@ -2147,7 +2175,7 @@ UObject* UAssetToolsImpl::PerformDuplicateAsset(const FString& AssetName, const 
 	const FString PackageName = PackagePath / AssetName;
 
 	// Make sure we can create the asset without conflicts
-	if ( !CanCreateAsset(AssetName, PackageName, LOCTEXT("DuplicateAnObject", "Duplicate an object")) )
+	if ( !CanCreateAsset(AssetName, PackageName, LOCTEXT("DuplicateAnObject", "Duplicate an object"), false) )
 	{
 		return nullptr;
 	}
@@ -2939,7 +2967,7 @@ void UAssetToolsImpl::ImportAssetTasks(const TArray<UAssetImportTask*>& ImportTa
 	{
 		if (!ImportTask)
 		{
-			UE_LOG(LogAssetTools, Warning, TEXT("ImportAssetTasks() supplied an empty task"));
+			UE_LOGF(LogAssetTools, Warning, "ImportAssetTasks() supplied an empty task");
 			continue;
 		}
 
@@ -2989,7 +3017,7 @@ void UAssetToolsImpl::ExportAssets(const TArray<FString>& AssetsToExport, const 
 		}
 		else
 		{
-			UE_LOG(LogAssetTools, Error, TEXT("Could not load asset '%s' to export it"), *AssetStr);
+			UE_LOGF(LogAssetTools, Error, "Could not load asset '%ls' to export it", *AssetStr);
 		}
 	}
 
@@ -3032,7 +3060,7 @@ void UAssetToolsImpl::ExportAssetsWithDialog(const TArray<FString>& AssetsToExpo
 		}
 		else
 		{
-			UE_LOG(LogAssetTools, Error, TEXT("Could not load asset '%s' to export it"), *AssetStr);
+			UE_LOGF(LogAssetTools, Error, "Could not load asset '%ls' to export it", *AssetStr);
 		}
 	}
 
@@ -3288,7 +3316,7 @@ void UAssetToolsImpl::DiffAssets(UObject* OldAsset, UObject* NewAsset, const str
 {
 	if (OldAsset == nullptr && NewAsset == nullptr)
 	{
-		UE_LOG(LogAssetTools, Warning, TEXT("DiffAssets: Both of the supplied assets were nullptr."));
+		UE_LOGF(LogAssetTools, Warning, "DiffAssets: Both of the supplied assets were nullptr.");
 		return;
 	}
 
@@ -3323,7 +3351,7 @@ void UAssetToolsImpl::DiffAssets(UObject* OldAsset, UObject* NewAsset, const str
 	}
 	else
 	{
-		UE_LOG(LogAssetTools, Warning, TEXT("DiffAssets: Classes were not the same."));
+		UE_LOGF(LogAssetTools, Warning, "DiffAssets: Classes were not the same.");
 	}
 }
 
@@ -3354,7 +3382,7 @@ FString UAssetToolsImpl::DumpAssetToTempFile(UObject* Asset) const
 	// Save text into temp file
 	if( !FFileHelper::SaveStringToFile( Archive, *AbsoluteTempFileName ) )
 	{
-		//UE_LOG(LogAssetTools, Warning, TEXT("DiffAssets: Could not write %s"), *AbsoluteTempFileName);
+		//UE_LOGF(LogAssetTools, Warning, "DiffAssets: Could not write %ls", *AbsoluteTempFileName);
 		return TEXT("");
 	}
 	else
@@ -3439,24 +3467,40 @@ void UAssetToolsImpl::MigratePackages(const TArray<FName>& PackageNamesToMigrate
 
 void UAssetToolsImpl::MigratePackages(const TArray<FName>& PackageNamesToMigrate, const FString& DestinationPath, const struct FMigrationOptions& Options) const
 {
+	MigratePackages(PackageNamesToMigrate, DestinationPath, TSet<FName>(), TSet<FName>(), Options);
+}
+
+void UAssetToolsImpl::MigratePackages(const TArray<FName>& PackageNamesToMigrate, const FString& DestinationPath, TSet<FName> AllDependenciesToMigrate, TSet<FName> ExcludedDependencies, const struct FMigrationOptions& Options) const
+{
 	// Packages must be saved for the migration to work
 	const bool bPromptUserToSave = CanShowDialogs() && Options.bPrompt;
 	const bool bSaveMapPackages = true;
 	const bool bSaveContentPackages = true;
 	if (FEditorFileUtils::SaveDirtyPackages(bPromptUserToSave, bSaveMapPackages, bSaveContentPackages))
 	{
+		auto RunMigratePackages = [this, PackageNamesToMigrate, DestinationPath, Options, AllDependenciesToMigrate = MoveTemp(AllDependenciesToMigrate), ExcludedDependencies = MoveTemp(ExcludedDependencies)]() mutable
+			{
+				bool bSanitizeInputs = true;
+				if (AllDependenciesToMigrate.IsEmpty() && ExcludedDependencies.IsEmpty())
+				{
+					BuildMigrateDependencies(PackageNamesToMigrate, AllDependenciesToMigrate, ExcludedDependencies);
+					bSanitizeInputs = false;
+				}
+				PerformMigratePackages(PackageNamesToMigrate, DestinationPath, Options, AllDependenciesToMigrate, ExcludedDependencies, bSanitizeInputs);
+			};
+		
 		FAssetRegistryModule& AssetRegistryModule = FModuleManager::Get().LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
 		if (AssetRegistryModule.Get().IsLoadingAssets())
 		{
 			// Open a dialog asking the user to wait while assets are being discovered
 			SDiscoveringAssetsDialog::OpenDiscoveringAssetsDialog(
-				SDiscoveringAssetsDialog::FOnAssetsDiscovered::CreateUObject(this, &UAssetToolsImpl::PerformMigratePackages, PackageNamesToMigrate, DestinationPath, Options)
+				SDiscoveringAssetsDialog::FOnAssetsDiscovered::CreateLambda(RunMigratePackages)
 			);
 		}
 		else
 		{
 			// Assets are already discovered, perform the migration now
-			PerformMigratePackages(PackageNamesToMigrate, DestinationPath, Options);
+			RunMigratePackages();
 		}
 	}
 }
@@ -3768,8 +3812,8 @@ TArray<UObject*> UAssetToolsImpl::ImportAssetsInternal(const TArray<FString>& Fi
 				FMessageDialog::Open(EAppMsgType::Ok, Message);
 			}
 
-			UE_LOG(LogAssetTools, Warning, TEXT("%s"), *ErrorMsg);
-			UE_LOG(LogAssetTools, Warning, TEXT("%s"), *Message.ToString());
+			UE_LOGF(LogAssetTools, Warning, "%ls", *ErrorMsg);
+			UE_LOGF(LogAssetTools, Warning, "%ls", *Message.ToString());
 
 			continue;
 		}
@@ -3783,8 +3827,8 @@ TArray<UObject*> UAssetToolsImpl::ImportAssetsInternal(const TArray<FString>& Fi
 				FMessageDialog::Open(EAppMsgType::Ok, Message);
 			}
 
-			UE_LOG(LogAssetTools, Warning, TEXT("%s"), *ErrorMsg);
-			UE_LOG(LogAssetTools, Warning, TEXT("%s"), *Message.ToString());
+			UE_LOGF(LogAssetTools, Warning, "%ls", *ErrorMsg);
+			UE_LOGF(LogAssetTools, Warning, "%ls", *Message.ToString());
 
 			continue;
 		}
@@ -3871,8 +3915,9 @@ TArray<UObject*> UAssetToolsImpl::ImportAssetsInternal(const TArray<FString>& Fi
 
 							const IConsoleVariable* Var = IConsoleManager::Get().FindConsoleVariable(TEXT("Interchange.FeatureFlags.Import.SyncToBrowser")); // Declared in InterchangeEditorModule.cpp
 
-							// If the CVar is found, it overrides the passed value.
-							const bool bResolvedSyncToBrowser = Var ? Var->GetBool() : bSyncToBrowser;
+							// Content Browser sync is editor-only behavior and must stay disabled in commandlets.
+                            // In non-commandlet contexts, the CVar overrides the passed value when available.
+                            const bool bResolvedSyncToBrowser = IsRunningCommandlet() ? false : (Var ? Var->GetBool() : bSyncToBrowser);
 							
 							if (bResolvedSyncToBrowser)
 							{
@@ -3982,7 +4027,7 @@ TArray<UObject*> UAssetToolsImpl::ImportAssetsInternal(const TArray<FString>& Fi
 							// we found a second factory for this type
 							if ( Factory->ImportPriority == TestFactory->ImportPriority )
 							{
-								UE_LOG(LogAssetTools, Warning, TEXT("Two factories registered with same priority : %s and %s"), *Factory->GetName(), *TestFactory->GetName() );
+								UE_LOGF(LogAssetTools, Warning, "Two factories registered with same priority : %ls and %ls", *Factory->GetName(), *TestFactory->GetName() );
 							}
 							break;
 						}
@@ -4001,7 +4046,7 @@ TArray<UObject*> UAssetToolsImpl::ImportAssetsInternal(const TArray<FString>& Fi
 					
 					Factory = Factories[0];
 					
-					UE_LOG(LogAssetTools, Warning, TEXT("Factory did not pass FactoryCanImport, trying anyway : %s"), *Factory->GetName());
+					UE_LOGF(LogAssetTools, Warning, "Factory did not pass FactoryCanImport, trying anyway : %ls", *Factory->GetName());
 				}
 			}
 		}
@@ -4023,7 +4068,7 @@ TArray<UObject*> UAssetToolsImpl::ImportAssetsInternal(const TArray<FString>& Fi
 			Info.bUseSuccessFailIcons = true;
 			FSlateNotificationManager::Get().AddNotification(Info)->SetCompletionState(SNotificationItem::CS_Fail);
 
-			UE_LOG(LogAssetTools, Warning, TEXT("%s"), *Message.ToString());
+			UE_LOGF(LogAssetTools, Warning, "%ls", *Message.ToString());
 		}
 
 		if(Factory != nullptr)
@@ -4066,7 +4111,7 @@ TArray<UObject*> UAssetToolsImpl::ImportAssetsInternal(const TArray<FString>& Fi
 				{
 					FMessageDialog::Open(EAppMsgType::Ok, Message);
 				}
-				UE_LOG(LogAssetTools, Warning, TEXT("%s"), *Message.ToString());
+				UE_LOGF(LogAssetTools, Warning, "%ls", *Message.ToString());
 				OnNewImportRecord(ImportAssetType, FileExtension, bImportSucceeded, bImportWasCancelled, ImportStartTime);
 				continue;
 			}
@@ -4206,7 +4251,7 @@ TArray<UObject*> UAssetToolsImpl::ImportAssetsInternal(const TArray<FString>& Fi
 								// Original object couldn't be deleted
 								const FText Message = FText::Format(LOCTEXT("ImportDeleteFailed", "Failed to delete '{0}'. The asset is referenced by other content."), FText::FromString(PackageName));
 								FMessageDialog::Open(EAppMsgType::Ok, Message);
-								UE_LOG(LogAssetTools, Warning, TEXT("%s"), *Message.ToString());
+								UE_LOGF(LogAssetTools, Warning, "%ls", *Message.ToString());
 								OnNewImportRecord(ImportAssetType, FileExtension, bImportSucceeded, bImportWasCancelled, ImportStartTime);
 								continue;
 							}
@@ -4271,7 +4316,7 @@ TArray<UObject*> UAssetToolsImpl::ImportAssetsInternal(const TArray<FString>& Fi
 					{
 						FMessageDialog::Open(EAppMsgType::Ok, Message);
 					}
-					UE_LOG(LogAssetTools, Warning, TEXT("%s"), *Message.ToString());
+					UE_LOGF(LogAssetTools, Warning, "%ls", *Message.ToString());
 				}
 			}
 
@@ -4287,7 +4332,7 @@ TArray<UObject*> UAssetToolsImpl::ImportAssetsInternal(const TArray<FString>& Fi
 		bImportWasCancelled |= SlowTask.ShouldCancel();
 		if (bImportWasCancelled)
 		{
-			UE_LOG(LogAssetTools, Log, TEXT("The import task was canceled."));
+			UE_LOGF(LogAssetTools, Log, "The import task was canceled.");
 		}
 	}
 
@@ -4578,7 +4623,7 @@ void UAssetToolsImpl::ExportAssetsInternal(const TArray<UObject*>& ObjectsToExpo
 				SaveFileName /= ObjectToExport->GetName();
 			}
 			SaveFileName += FString::Printf(TEXT(".%s"), *FirstExtension);
-			UE_LOG(LogAssetTools, Log, TEXT("Exporting \"%s\" to \"%s\""), *ObjectToExport->GetPathName(), *SaveFileName);
+			UE_LOGF(LogAssetTools, Log, "Exporting \"%ls\" to \"%ls\"", *ObjectToExport->GetPathName(), *SaveFileName);
 		}
 
 		// Create the path, then make sure the target file is not read-only.
@@ -4790,7 +4835,7 @@ bool UAssetToolsImpl::CheckForDeletedPackage(const UPackage* Package) const
 	return true;
 }
 
-bool UAssetToolsImpl::CanCreateAsset(const FString& AssetName, const FString& PackageName, const FText& OperationText) const
+bool UAssetToolsImpl::CanCreateAsset(const FString& AssetName, const FString& PackageName, const FText& OperationText, bool bOverwriteExisting) const
 {
 	// @todo: These 'reason' messages are not localized strings!
 	FText Reason;
@@ -4841,28 +4886,32 @@ bool UAssetToolsImpl::CanCreateAsset(const FString& AssetName, const FString& Pa
 	{
 		// Object already exists in either the specified package or another package.
 
-		if (!CanShowDialogs())
+		if (!CanShowDialogs() && !bOverwriteExisting)
 		{
-			UE_LOG(LogAssetTools, Error, TEXT("The asset '%s' already exists in package '%s'. CanCreateAsset cannot ask the user as the application is running unattended and will return false"), *AssetName, *PackageName);
+			UE_LOGF(LogAssetTools, Error, "The asset '%ls' already exists in package '%ls'. CanCreateAsset cannot ask the user as the application is running unattended and will return false", *AssetName, *PackageName);
 			return false;
 		}
 		
-		// Check to see if the user wants to replace the object.
-		TSharedRef<SMessageDialog> ConfirmDialog = SNew(SMessageDialog)
-			.Icon(FAppStyle::Get().GetBrush("Icons.WarningWithColor.Large"))
-			.Title(FText(NSLOCTEXT("UnrealEd", "ReplaceExistingObjectInPackageConfirmation_Title", "Overwrite Existing Object")))
-			.Message(FText::Format(NSLOCTEXT("UnrealEd", "ReplaceExistingObjectInPackageConfirmation_Message", "An object already exists with this name.\n\n\tName: {0}\n\tClass: {1}\n\tAsset path: {2}\n\nOverwrite the existing object?"),
-				FText::FromString(AssetName),
-				FText::FromString(ExistingObject->GetClass()->GetName()),
-				FText::FromString(PackageName)))
-			.Buttons({
-				SCustomDialog::FButton(NSLOCTEXT("UnrealEd", "ReplaceExistingObjectInPackageConfirmation_ButtonOverwrite", "Overwrite")).SetPrimary(true),
-				SCustomDialog::FButton(NSLOCTEXT("UnrealEd", "ReplaceExistingObjectInPackageConfirmation_ButtonCancel", "Cancel")),
-				})
-			.ContentMinWidth(300.0f);
-		uint32 ConfirmationResult = ConfirmDialog->ShowModal();
+		bool bWantReplace = bOverwriteExisting;
+		if (!bWantReplace)
+		{
+			// Check to see if the user wants to replace the object.
+			TSharedRef<SMessageDialog> ConfirmDialog = SNew(SMessageDialog)
+				.Icon(FAppStyle::Get().GetBrush("Icons.WarningWithColor.Large"))
+				.Title(FText(NSLOCTEXT("UnrealEd", "ReplaceExistingObjectInPackageConfirmation_Title", "Overwrite Existing Object")))
+				.Message(FText::Format(NSLOCTEXT("UnrealEd", "ReplaceExistingObjectInPackageConfirmation_Message", "An object already exists with this name.\n\n\tName: {0}\n\tClass: {1}\n\tAsset path: {2}\n\nOverwrite the existing object?"),
+					FText::FromString(AssetName),
+					FText::FromString(ExistingObject->GetClass()->GetName()),
+					FText::FromString(PackageName)))
+				.Buttons({
+					SCustomDialog::FButton(NSLOCTEXT("UnrealEd", "ReplaceExistingObjectInPackageConfirmation_ButtonOverwrite", "Overwrite")).SetPrimary(true),
+					SCustomDialog::FButton(NSLOCTEXT("UnrealEd", "ReplaceExistingObjectInPackageConfirmation_ButtonCancel", "Cancel")),
+					})
+					.ContentMinWidth(300.0f);
+			uint32 ConfirmationResult = ConfirmDialog->ShowModal();
 
-		bool bWantReplace = ConfirmationResult == 0;
+			bWantReplace = ConfirmationResult == 0;
+		}
 
 		if( bWantReplace )
 		{
@@ -4907,12 +4956,12 @@ bool UAssetToolsImpl::CanCreateAsset(const FString& AssetName, const FString& Pa
 	return true;
 }
 
-void UAssetToolsImpl::PerformMigratePackages(TArray<FName> PackageNamesToMigrate, const FString DestinationPath, const FMigrationOptions Options) const
+void UAssetToolsImpl::BuildMigrateDependencies(const TArray<FName>& PackageNamesToMigrate, TSet<FName>& OutAllDependenciesToMigrate, TSet<FName>& OutExcludedDependencies) const
 {
 	// Form a full list of packages to move by including the dependencies of the supplied packages
-	TSet<FName> AllPackageNamesToMove;
+	OutAllDependenciesToMigrate.Reset();
 	TSet<FString> ExternalObjectsPaths;
-	TSet<FName> ExcludedDependencies;
+	OutExcludedDependencies.Reset();
 	{
 		FScopedSlowTask SlowTask(static_cast<float>(PackageNamesToMigrate.Num()), LOCTEXT( "MigratePackages_GatheringDependencies", "Gathering Dependencies..." ) );
 		SlowTask.MakeDialog();
@@ -4923,14 +4972,42 @@ void UAssetToolsImpl::PerformMigratePackages(TArray<FName> PackageNamesToMigrate
 		{
 			SlowTask.EnterProgressFrame();
 
-			if ( !AllPackageNamesToMove.Contains(*PackageIt) )
+			if (!OutAllDependenciesToMigrate.Contains(*PackageIt) )
 			{
-				AllPackageNamesToMove.Add(*PackageIt);
-				RecursiveGetDependencies(*PackageIt, AllPackageNamesToMove, ExternalObjectsPaths, ExcludedDependencies, ShouldExcludePackage);
+				OutAllDependenciesToMigrate.Add(*PackageIt);
+				RecursiveGetDependencies(*PackageIt, OutAllDependenciesToMigrate, ExternalObjectsPaths, OutExcludedDependencies, ShouldExcludePackage);
 			}
 		}
 	}
+}
 
+void UAssetToolsImpl::PerformMigratePackages(const TArray<FName>& PackageNamesToMigrate, const FString& DestinationPath, const FMigrationOptions& Options, TSet<FName> AllDependenciesToMigrate, TSet<FName> ExcludedDependencies, bool bSanitizeInputs) const
+{
+	if (bSanitizeInputs)
+	{
+		TSet<FName> VerifiedAllPackageNamesToMove;
+		TSet<FName> VerifiedExcludedDependencies;
+		BuildMigrateDependencies(PackageNamesToMigrate, VerifiedAllPackageNamesToMove, VerifiedExcludedDependencies);
+		
+		// Don't allow migration of packages that are not in the allowed list of verified packages 
+		for (auto It = AllDependenciesToMigrate.CreateIterator(); It; ++It)
+		{
+			if (!VerifiedAllPackageNamesToMove.Contains(*It))
+			{
+				It.RemoveCurrent();
+			}
+		}
+		
+		// Don't allow migration of dependencies that have been excluded in verified list
+		for (const FName& Ex : VerifiedExcludedDependencies)
+		{
+			if (!ExcludedDependencies.Contains(Ex))
+			{
+				ExcludedDependencies.Add(Ex);
+			}
+		}
+	}
+	
 	// Fetch the enabled plugins and their mount points
 	TMap<FName, EPluginLoadedFrom> EnabledPluginToLoadedFrom;
 	TArray<TSharedRef<IPlugin>> EnabledPlugins = IPluginManager::Get().GetEnabledPluginsWithContent();
@@ -4943,7 +5020,7 @@ void UAssetToolsImpl::PerformMigratePackages(TArray<FName> PackageNamesToMigrate
 	TSet<FName> ShouldMigratePackage;
 	bool bShouldShowEngineContent = GetDefault<UContentBrowserSettings>()->GetDisplayEngineFolder();
 	TMap<FName, TSet<FName>> PackageToExternalObjectPackages;
-		
+	TMap<FName, FName> ExternalObjectPackageToParentPackage;
 	{
 		FAssetRegistryModule& AssetRegistryModule = FModuleManager::Get().LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
 		const bool bOnlyIncludeOnDiskAssets = true;
@@ -4951,7 +5028,7 @@ void UAssetToolsImpl::PerformMigratePackages(TArray<FName> PackageNamesToMigrate
 		// This is the new list to prompt for migration
 		TSet<FName> FilteredPackageNamesToMove;
 
-		for (const FName& PackageName : AllPackageNamesToMove)
+		for (const FName& PackageName : AllDependenciesToMigrate)
 		{
 			// Associate External Packages to Level Packages
 			FString PackageNameStr = PackageName.ToString();
@@ -4964,7 +5041,13 @@ void UAssetToolsImpl::PerformMigratePackages(TArray<FName> PackageNamesToMigrate
 					{
 						if (!AssetData.GetOptionalOuterPathName().IsNone())
 						{
-							PackageToExternalObjectPackages.FindOrAdd(FSoftObjectPath(AssetData.GetOptionalOuterPathName().ToString()).GetLongPackageFName()).Add(PackageName);
+							const FName OuterPackageName = FSoftObjectPath(AssetData.GetOptionalOuterPathName().ToString()).GetLongPackageFName();
+							PackageToExternalObjectPackages.FindOrAdd(OuterPackageName).Add(PackageName);
+							
+							if (bSanitizeInputs)
+							{
+								ExternalObjectPackageToParentPackage.Add(PackageName, OuterPackageName);
+							}
 						}
 					}
 				}
@@ -5040,11 +5123,11 @@ void UAssetToolsImpl::PerformMigratePackages(TArray<FName> PackageNamesToMigrate
 			}
 		}
 
-		AllPackageNamesToMove = FilteredPackageNamesToMove;
+		AllDependenciesToMigrate = FilteredPackageNamesToMove;
 	}
 
 	// Confirm that there is at least one package to move 
-	if (AllPackageNamesToMove.Num() == 0)
+	if (AllDependenciesToMigrate.Num() == 0)
 	{
 		if (CanShowDialogs())
 		{
@@ -5053,12 +5136,40 @@ void UAssetToolsImpl::PerformMigratePackages(TArray<FName> PackageNamesToMigrate
 		return;
 	}
 
+	TSet<FName> SelectedParents;
 	TSharedPtr<TArray<ReportPackageData>> ReportPackages = MakeShareable(new TArray<ReportPackageData>);
-	for (auto PackageIt = AllPackageNamesToMove.CreateConstIterator(); PackageIt; ++PackageIt)
+	for (auto PackageIt = AllDependenciesToMigrate.CreateConstIterator(); PackageIt; ++PackageIt)
 	{
-		bool bShouldMigratePackage = ShouldMigratePackage.Find(*PackageIt) != nullptr;
-		ReportPackages.Get()->Add({ (*PackageIt).ToString(), bShouldMigratePackage });
+		const FName PackageName = *PackageIt;
+		bool bShouldMigratePackage = ShouldMigratePackage.Find(PackageName) != nullptr;
+		
+		if (bSanitizeInputs && bShouldMigratePackage)
+		{
+			// For each external object/actor if their parent is not being migrated, then they shouldn't either
+			if (const FName* ParentPackageName = ExternalObjectPackageToParentPackage.Find(PackageName))
+			{
+				if (!ShouldMigratePackage.Contains(*ParentPackageName))
+				{
+					bShouldMigratePackage = false;
+				}
+			}
+		}
+		
+		ReportPackages.Get()->Add({ PackageName.ToString(), bShouldMigratePackage });
 	}
+	
+	if (bSanitizeInputs)
+	{
+		// Clean PackageToExternalObjectPackages to keep only the selected Package parents
+		for (auto It = PackageToExternalObjectPackages.CreateIterator(); It; ++It)
+		{
+			if (!ShouldMigratePackage.Contains(It.Key()))
+			{
+				It.RemoveCurrent();
+			}
+		}
+	}
+	
 	// Prompt the user displaying all assets that are going to be migrated
 	if(CanShowDialogs() && Options.bPrompt)
 	{
@@ -5079,7 +5190,7 @@ void UAssetToolsImpl::MigratePackages_ReportConfirmed(TSharedPtr<TArray<ReportPa
 	{
 		if(DestinationPath.IsEmpty())
 		{
-			UE_LOG(LogAssetTools, Error, TEXT("Migration Destination path cannot be empty."));
+			UE_LOGF(LogAssetTools, Error, "Migration Destination path cannot be empty.");
 			return;
 		}
 
@@ -5216,7 +5327,7 @@ void UAssetToolsImpl::MigratePackages_ReportConfirmed(TSharedPtr<TArray<ReportPa
 				{
 					if (!WritableFolderPermissionList->PassesFilter(MountPointRootPath))
 					{
-						UE_LOG(LogAssetTools, Error, TEXT("Migration Destination path is not a writable folder."));
+						UE_LOGF(LogAssetTools, Error, "Migration Destination path is not a writable folder.");
 						return;
 					}
 				}
@@ -5535,7 +5646,7 @@ void UAssetToolsImpl::MigratePackages_ReportConfirmed(TSharedPtr<TArray<ReportPa
 				}
 				else
 				{
-					UE_LOG(LogAssetTools, Error, TEXT("%s"), *Message.ToString());
+					UE_LOGF(LogAssetTools, Error, "%ls", *Message.ToString());
 				}
 				return;
 			}
@@ -5700,7 +5811,7 @@ void UAssetToolsImpl::MigratePackages_ReportConfirmed(TSharedPtr<TArray<ReportPa
 				if (!FPackageName::DoesPackageExist(PackageName, &SrcFilename))
 				{
 					const FText ErrorMessage = FText::Format(LOCTEXT("MigratePackages_PackageMissing", "{0} does not exist on disk."), FText::FromString(PackageName));
-					UE_LOG(LogAssetTools, Warning, TEXT("%s"), *ErrorMessage.ToString());
+					UE_LOGF(LogAssetTools, Warning, "%ls", *ErrorMessage.ToString());
 					CopyErrors += ErrorMessage.ToString() + LINE_TERMINATOR;
 				}
 				else if (SrcFilename.Contains(FPaths::EngineContentDir()))
@@ -5779,7 +5890,7 @@ void UAssetToolsImpl::MigratePackages_ReportConfirmed(TSharedPtr<TArray<ReportPa
 						}
 						else
 						{
-							UE_LOG(LogAssetTools, Warning, TEXT("Failed to copy %s to %s while migrating assets"), *SrcFilename, *DestFilename);
+							UE_LOGF(LogAssetTools, Warning, "Failed to copy %ls to %ls while migrating assets", *SrcFilename, *DestFilename);
 							CopyErrors += SrcFilename + LINE_TERMINATOR;
 						}
 					}
@@ -5809,7 +5920,7 @@ void UAssetToolsImpl::MigratePackages_ReportConfirmed(TSharedPtr<TArray<ReportPa
 
 			if (!IFileManager::Get().DeleteDirectory(*SrcDiskFolderFilename, /*RequireExists =*/ false, /*Tree =*/ true))
 			{
-				UE_LOG(LogAssetTools, Warning, TEXT("Failed to delete temporary directory %s while migrating assets"), *SrcDiskFolderFilename);
+				UE_LOGF(LogAssetTools, Warning, "Failed to delete temporary directory %ls while migrating assets", *SrcDiskFolderFilename);
 				CopyErrors += SrcDiskFolderFilename + LINE_TERMINATOR;
 			}
 		}
@@ -6271,17 +6382,17 @@ bool UAssetToolsImpl::IsAssetClassSupported(const UClass* AssetClass) const
 	TWeakPtr<IAssetTypeActions> AssetTypeActions = GetAssetTypeActionsForClass(AssetClass);
 	if (AssetTypeActions.IsValid())
 	{
-		bool bSupported = false;
-		if (const UClass* SupportedClass = AssetTypeActions.Pin()->GetSupportedClass())
+		const TSharedRef<FPathPermissionList>& CreateAssetPermissionList = GetAssetClassPathPermissionList(EAssetClassAction::CreateAsset);
+		if (CreateAssetPermissionList->HasFiltering())
 		{
-			bSupported = GetAssetClassPathPermissionList(EAssetClassAction::CreateAsset)->PassesFilter(SupportedClass->GetClassPathName().ToString());
+			// Use the Real AssetClass passed from the Factory and not the one from AssetDefinition.
+			// This way we avoid issue where the real AssetClass falls back to use the AssetDefinition of its parent.
+			FNameBuilder AssetClassPath;
+			AssetClass->GetClassPathName().AppendString(AssetClassPath);
+			return CreateAssetPermissionList->PassesFilter(AssetClassPath.ToView());	
 		}
-		//else
-		//{
-		//	bSupported = !AssetTypeActions.Pin()->GetFilterName().IsNone();
-		//}
 
-		return bSupported;
+		return true;
 	}
 	
 	return false;
@@ -7083,18 +7194,43 @@ void UAssetToolsImpl::UnregisterSanitizeNameDelegate(const FName OwnerName)
 	SanitizeNameDelegates.Remove(OwnerName);
 }
 
-TOptional<FString> UAssetToolsImpl::GetDefaultAssetNameForClass(const UClass* Class)
+TOptional<FString> UAssetToolsImpl::GetDefaultAssetNameForClass(const UClass* Class, const UFactory* Factory, const UObject* SourceObject)
 {
+	FString DefaultAssetName;
 	if (FString* AssetName = DefaultNewAssetNames.Find(Class))
 	{
-		FString DefaultAssetName = *AssetName;
-		SanitizeName(DefaultAssetName);
-
-		FString SantizedDefaultName = ObjectTools::SanitizeInvalidChars(DefaultAssetName, INVALID_LONGPACKAGE_CHARACTERS INVALID_OBJECTNAME_CHARACTERS);
-		return SantizedDefaultName;
+		DefaultAssetName = *AssetName;
 	}
 
-	return TOptional<FString>();
+	if (const FAssetNamingConventionEntry* NamingConvention = GetDefault<UAssetToolsEditorSettings>()->AssetNamingConventionOverrides.Find(Class))
+	{
+		DefaultAssetName = FString::Format(TEXT("{0}{1}{2}"),
+			{
+				NamingConvention->Prefix.Get(TEXT("")),
+				DefaultAssetName.IsEmpty() ? NamingConvention->AssetName.Get(Factory ? Factory->GetDefaultNewAssetName() : TEXT("")) : DefaultAssetName,
+				NamingConvention->Suffix.Get(TEXT(""))
+			});
+	}
+
+	if (DefaultAssetName.IsEmpty())
+	{
+		return TOptional<FString>();
+	}
+
+	DefaultAssetName = DefaultAssetName.Replace(TEXT("{source}"), SourceObject ? *SourceObject->GetName() : TEXT(""), ESearchCase::IgnoreCase);
+
+	SanitizeName(DefaultAssetName);
+
+	FString SanitizedDefaultName = ObjectTools::SanitizeInvalidChars(DefaultAssetName, INVALID_LONGPACKAGE_CHARACTERS INVALID_OBJECTNAME_CHARACTERS);
+
+	FText ErrorText;
+	if (!FFileHelper::IsFilenameValidForSaving(SanitizedDefaultName, ErrorText))
+	{
+		UE_LOGF(LogAssetTools, Warning, "The default name '%ls' for class '%ls' is invalid: %ls", *SanitizedDefaultName, *Class->GetName(), *ErrorText.ToString());
+		return TOptional<FString>();
+	}
+
+	return SanitizedDefaultName;
 }
 
 void UAssetToolsImpl::RegisterDefaultAssetNameForClass(const UClass* Class, const FString& DefaultName)
@@ -7117,13 +7253,13 @@ void UAssetToolsImpl::UnregisterCanMigrateAsset(const FName OwnerName)
 	CanMigrateAssetDelegates.Remove(OwnerName);
 }
 
-bool UAssetToolsImpl::CanAssetBePublic(FStringView AssetPath) const
+bool UAssetToolsImpl::CanAssetBePublic(FStringView AssetPath, FText* DisallowReason) const
 {
 	for (const TPair<FName, UE::AssetTools::FCanAssetBePublic>& Pair : CanAssetBePublicDelegates)
 	{
 		if (Pair.Value.IsBound())
 		{
-			if (!Pair.Value.Execute(AssetPath))
+			if (!Pair.Value.Execute(AssetPath, DisallowReason))
 			{
 				return false;
 			}

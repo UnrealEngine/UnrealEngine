@@ -26,6 +26,10 @@
 			"Enabled": true
 		},
 		{
+			"Name": "UAFAnimNode",
+			"Enabled": true
+		},
+		{
 			"Name": "Chooser",
 			"Enabled": true
 		},
@@ -39,6 +43,16 @@
 		{
 			"Name" : "UAFChooser",
 			"Type" : "Runtime",
+			"LoadingPhase" : "Default"
+		},
+		{
+			"Name" : "UAFChooserEditor",
+			"Type" : "Editor",
+			"LoadingPhase" : "Default"
+		},
+		{
+			"Name" : "UAFChooserUncookedOnly",
+			"Type" : "UncookedOnly",
 			"LoadingPhase" : "Default"
 		}
 	]

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using AutomationTool;
+using EpicGames.Core;
 using System;
 using System.IO;
 using UnrealBuildTool;
@@ -19,17 +20,24 @@ namespace Gauntlet
 	{
 		private string ProjectName;
 		private string Flavor;
+		private FileReference ProjectFile;
 		private UnrealTargetPlatform Platform;
 		private UnrealTargetConfiguration Configuration;
 		private UnrealTargetRole Role;
 
-		public OverlayExecutable(UnrealSessionRole SessionRole, string ProjectName)
+		public OverlayExecutable(UnrealSessionRole SessionRole, string ProjectName, FileReference ProjectFile)
+			: this(SessionRole.Platform.Value, SessionRole.Configuration, SessionRole.RoleType, ProjectName, ProjectFile, SessionRole.RequiredFlavor)
+		{ }
+
+		public OverlayExecutable(UnrealTargetPlatform Platform, UnrealTargetConfiguration Configuration, UnrealTargetRole RoleType,
+			string ProjectName, FileReference ProjectFile, string Flavor = "")
 		{
 			this.ProjectName = ProjectName;
-			this.Configuration = SessionRole.Configuration;
-			this.Role = SessionRole.RoleType;
-			this.Platform = SessionRole.Platform.Value;
-			this.Flavor = SessionRole.RequiredFlavor;
+			this.Configuration = Configuration;
+			this.Role = RoleType;
+			this.Platform = Platform;
+			this.Flavor = Flavor;
+			this.ProjectFile = ProjectFile;
 		}
 
 		/// <summary>
@@ -55,19 +63,50 @@ namespace Gauntlet
 				throw new AutomationException("Overlay Error: Could not find base executable {0}.", BaseExecutable);
 			}
 
+			// If this is a custom module, search for those executables instead
+			string ModuleName = ProjectName;
+			string ExecutableModule = Path.GetFileNameWithoutExtension(BaseExecutable);
+			if (UnrealHelpers.CustomModules.TryGetValue(ExecutableModule, out _))
+			{
+				ModuleName = ExecutableModule;
+			}
+
 			// Ex. /UnrealGame/Binaries/Win64/UnrealClient.exe
-			string PlatformBinariesDirectory = Path.Combine(Environment.CurrentDirectory, ProjectName, "Binaries", Platform.ToString());
-			string ExecutableName = UnrealHelpers.GetExecutableName(ProjectName, Platform, Configuration, Role, Flavor, string.Empty);
+			string PlatformBinariesDirectory = Path.Combine(ProjectFile.Directory.FullName, "Binaries", Platform.ToString());
 			string ExecutableExtension = string.IsNullOrEmpty(ExtensionOverride) ? Path.GetExtension(BaseExecutable) : ExtensionOverride;
+
+			string ExecutableName = UnrealHelpers.GetExecutableName(ModuleName, Platform, Configuration, Role, Flavor, string.Empty);
+			string PreflightExecutableName = ExecutableName + "-Preflight";
+
 			string LocalExecutable = Path.Combine(PlatformBinariesDirectory, ExecutableName + ExecutableExtension);
+			string LocalPreflightExecutable = Path.Combine(PlatformBinariesDirectory, PreflightExecutableName + ExecutableExtension);
+
+			bool bIsNewer = File.GetLastWriteTime(LocalPreflightExecutable) > File.GetLastWriteTime(BaseExecutable);
+
+			// Prioritize using -Preflight executables, if they exist
+			if ((File.Exists(LocalPreflightExecutable) || Directory.Exists(LocalPreflightExecutable)) && (bIsNewer || CommandUtils.IsBuildMachine))
+			{
+				Log.Info("Applying newer preflight executable as overlay {PreflightExecutable}", LocalPreflightExecutable);
+				OverlayExecutable = LocalPreflightExecutable;
+				return true;
+			}
 
 			if (!File.Exists(LocalExecutable) && !Directory.Exists(LocalExecutable))
 			{
-				Log.Verbose("No local executable for {Platform} exists. Skipping overlay for this role", Platform);
+				if (CommandUtils.IsBuildMachine)
+				{
+					throw new AutomationException("Overlay Error: No local executable for {0} exists. Skipping overlay for this role", Platform);
+				}
+				else
+				{
+					Log.Verbose("No local executable for {Platform} exists. Skipping overlay for this role", Platform);
+				}
 				return false;
 			}
 
-			if (File.GetLastWriteTime(BaseExecutable) > File.GetLastWriteTime(LocalExecutable))
+			bIsNewer = File.GetLastWriteTime(LocalExecutable) > File.GetLastWriteTime(BaseExecutable);
+
+			if (!bIsNewer && !CommandUtils.IsBuildMachine)
 			{
 				Log.Verbose("Local executable for {Platform} is not newer than base executable. Skipping overlay for this role", Platform);
 				return false;

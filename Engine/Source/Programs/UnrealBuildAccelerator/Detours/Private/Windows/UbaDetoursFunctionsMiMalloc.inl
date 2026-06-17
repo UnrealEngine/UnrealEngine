@@ -229,7 +229,7 @@ void* Detoured__recalloc_base(void* memblock, size_t num, size_t size)
 	return mi_recalloc(memblock, num, size);
 }
 
-#if defined(DETOURED_INCLUDE_DEBUG)
+#if DETOURED_INCLUDE_DEBUG
 
 size_t Detoured__aligned_msize(void* p, size_t alignment, size_t offset)
 {
@@ -247,5 +247,5 @@ size_t Detoured__aligned_msize(void* p, size_t alignment, size_t offset)
 //}
 
 #endif
-
+#define TRACK_UCRT_ALLOC_ENABLED 0
 #endif

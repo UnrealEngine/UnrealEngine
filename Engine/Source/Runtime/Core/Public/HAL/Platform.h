@@ -67,6 +67,34 @@
 	#define PLATFORM_MICROSOFT 0
 #endif
 
+#if !defined(UE_PLATFORM_WINDOWS)
+	#define UE_PLATFORM_WINDOWS 0
+#endif
+#if !defined(UE_PLATFORM_MAC)
+	#define UE_PLATFORM_MAC 0
+#endif
+#if !defined(UE_PLATFORM_IOS)
+	#define UE_PLATFORM_IOS 0
+#endif
+#if !defined(UE_PLATFORM_TVOS)
+	#define UE_PLATFORM_TVOS 0
+#endif
+#if !defined(UE_PLATFORM_ANDROID)
+	#define UE_PLATFORM_ANDROID 0
+#endif
+#if !defined(UE_PLATFORM_APPLE)
+	#define UE_PLATFORM_APPLE 0
+#endif
+#if !defined(UE_PLATFORM_LINUX)
+	#define UE_PLATFORM_LINUX 0
+#endif
+#if !defined(UE_PLATFORM_UNIX)
+	#define UE_PLATFORM_UNIX 0
+#endif
+#if !defined(UE_PLATFORM_MICROSOFT)
+	#define UE_PLATFORM_MICROSOFT 0
+#endif
+
 // Platform specific compiler pre-setup.
 #include "PreprocessorHelpers.h"
 #include COMPILED_PLATFORM_HEADER(PlatformCompilerPreSetup.h)
@@ -141,6 +169,18 @@
 	#define USING_HW_ADDRESS_SANITISER 0
 #endif
 
+#ifndef USING_THREAD_SANITISER
+	#define USING_THREAD_SANITISER 0
+#endif
+
+#ifndef USING_UNDEFINED_BEHAVIOR_SANITISER
+	#define USING_UNDEFINED_BEHAVIOR_SANITISER 0
+#endif
+
+#ifndef USING_MEMORY_SANITISER
+	#define USING_MEMORY_SANITISER 0
+#endif
+
 #ifndef PLATFORM_HAS_ASAN_INCLUDE
 	#define PLATFORM_HAS_ASAN_INCLUDE __has_include(<sanitizer/asan_interface.h>)
 #endif
@@ -158,9 +198,6 @@
 // Base defines, must define these for the platform, there are no defaults
 #ifndef PLATFORM_DESKTOP
 	#error "PLATFORM_DESKTOP must be defined"
-#endif
-#ifndef PLATFORM_64BITS
-	#error "PLATFORM_64BITS must be defined"
 #endif
 
 // Base defines, these have defaults
@@ -238,11 +275,7 @@
 		#define PLATFORM_HAS_CPUID				0
 	#endif
 #endif
-#ifndef PLATFORM_ENABLE_POPCNT_INTRINSIC
-	// PC is disabled by default, but linux and mac are enabled
-	// if your min spec is an AMD cpu mid-2007 or Intel 2008, you should enable this
-	#define PLATFORM_ENABLE_POPCNT_INTRINSIC 0
-#endif
+#define PLATFORM_ENABLE_POPCNT_INTRINSIC UE_DEPRECATED_MACRO(5.8, "PLATFORM_ENABLE_POPCNT_INTRINSIC has been deprecated and should be replaced with 1.") 1
 #ifndef PLATFORM_ENABLE_VECTORINTRINSICS_NEON
 	#define PLATFORM_ENABLE_VECTORINTRINSICS_NEON	0
 #endif
@@ -276,23 +309,12 @@
 	#define PLATFORM_COMPILER_HAS_GENERATED_COMPARISON_OPERATORS (__cplusplus >= 202002L)
 #endif
 // Feature test macro for constexpr __builtin_FILE() and __builtin_LINE()
-#define PLATFORM_COMPILER_SUPPORTS_CONSTEXPR_BUILTIN_FILE_AND_LINE 1 UE_DEPRECATED_MACRO(5.7, "PLATFORM_COMPILER_SUPPORTS_CONSTEXPR_BUILTIN_FILE_AND_LINE has been deprecated and should be replaced with 1.")
+#define PLATFORM_COMPILER_SUPPORTS_CONSTEXPR_BUILTIN_FILE_AND_LINE UE_DEPRECATED_MACRO(5.7, "PLATFORM_COMPILER_SUPPORTS_CONSTEXPR_BUILTIN_FILE_AND_LINE has been deprecated and should be replaced with 1.") 1
 #ifndef PLATFORM_COMPILER_SUPPORTS_BUILTIN_BITCAST
 	#error PLATFORM_COMPILER_SUPPORTS_BUILTIN_BITCAST should have been defined by now
 #endif
-#ifndef PLATFORM_COMPILER_SUPPORTS_CONSTRAINED_DESTRUCTORS
-	// Disable support for constrained destructors on MSVC until this internal compile error gets fixed:
-	//
-	// https://developercommunity.visualstudio.com/t/Internal-compile-error-when-returning-a/10650542
-	#if defined(__cpp_concepts) && __cpp_concepts >= 202002L && (defined(__clang__) || defined(__GNUC__) || !defined(_MSC_VER) || _MSC_VER >= 1942)
-		#define PLATFORM_COMPILER_SUPPORTS_CONSTRAINED_DESTRUCTORS 1
-	#else
-		#define PLATFORM_COMPILER_SUPPORTS_CONSTRAINED_DESTRUCTORS 0
-	#endif
-#endif
-#ifndef PLATFORM_TCHAR_IS_4_BYTES
-	#define PLATFORM_TCHAR_IS_4_BYTES			0
-#endif
+#define PLATFORM_COMPILER_SUPPORTS_CONSTRAINED_DESTRUCTORS UE_DEPRECATED_MACRO(5.8, "PLATFORM_COMPILER_SUPPORTS_CONSTRAINED_DESTRUCTORS has been deprecated and should be replaced with 1.") 1
+#define PLATFORM_TCHAR_IS_4_BYTES UE_DEPRECATED_MACRO(5.8, "PLATFORM_TCHAR_IS_4_BYTES has been deprecated and should be replaced with 0.") 0
 #ifndef PLATFORM_WCHAR_IS_4_BYTES
 	#define PLATFORM_WCHAR_IS_4_BYTES			0
 #endif
@@ -412,6 +434,14 @@
 
 #ifndef PLATFORM_SUPPORTS_BINDLESS_RENDERING
 	#define PLATFORM_SUPPORTS_BINDLESS_RENDERING 0
+#endif
+
+#ifndef PLATFORM_SUPPORTS_SPECIALIZATION_CONSTANTS 
+	#define PLATFORM_SUPPORTS_SPECIALIZATION_CONSTANTS 0
+#endif
+
+#ifndef PLATFORM_SUPPORT_SPLIT_PLAYERS_RT
+	#define PLATFORM_SUPPORT_SPLIT_PLAYERS_RT 0
 #endif
 
 #ifndef PLATFORM_BUILTIN_VERTEX_HALF_FLOAT
@@ -570,6 +600,13 @@
 	#define	PLATFORM_ALLOW_ALLOCATIONS_IN_FASYNCWRITER_SERIALIZEBUFFERTOARCHIVE 1
 #endif
 
+// Our  LowLevelMemTracker wants to store data about an allocation in the high bits, so it assumes high bits are 0.
+// Some platforms store data about an allocation of their own in the high bits. Let LLM know that on those platforms 
+// it is okay to discard those bits when storing a copy of the pointer for reference.
+#if !defined(PLATFORM_STORES_DATA_IN_POINTER_HIGH_BITS)
+	#define PLATFORM_STORES_DATA_IN_POINTER_HIGH_BITS 0
+#endif
+
 #ifndef PLATFORM_HAS_FPlatformVirtualMemoryBlock
 	#define	PLATFORM_HAS_FPlatformVirtualMemoryBlock 1
 #endif
@@ -592,6 +629,14 @@
 
 #ifndef PLATFORM_USES_FIXED_HDR_SETTING
 	#define PLATFORM_USES_FIXED_HDR_SETTING 0
+#endif
+
+#ifndef PLATFORM_USES_DYNAMIC_HDR_SETTING
+	#define PLATFORM_USES_DYNAMIC_HDR_SETTING 0
+#endif
+
+#ifndef PLATFORM_PROVIDES_HDR_PAPER_WHITE
+	#define PLATFORM_PROVIDES_HDR_PAPER_WHITE 0
 #endif
 
 #ifndef PLATFORM_MANAGES_HDR_SETTING
@@ -666,6 +711,10 @@
 	#define PLATFORM_BREAK_IS_EXPRESSION 0
 #endif
 
+#ifndef PLATFORM_THREAD_LOCAL_IS_UNSAFE_IN_MODULES
+	#define PLATFORM_THREAD_LOCAL_IS_UNSAFE_IN_MODULES 0
+#endif
+
 // deprecated, do not use
 #define PLATFORM_HAS_THREADSAFE_RHIGetRenderQueryResult	#
 #define PLATFORM_SUPPORTS_RHI_THREAD #
@@ -678,11 +727,14 @@
 #define MOBILE (#)
 #define PLATFORM_CONSOLE (#)
 
-// These is computed, not predefined
-#define PLATFORM_32BITS					(!PLATFORM_64BITS)
-#if !PLATFORM_64BITS
-	#error "UE only supports 64-bit platforms"
+#ifdef PLATFORM_32BITS
+	#error PLATFORM_32BITS should not be defined.
 #endif
+#ifdef PLATFORM_64BITS
+	#error PLATFORM_64BITS should not be defined.
+#endif
+#define PLATFORM_32BITS UE_DEPRECATED_MACRO(5.8, "PLATFORM_32BITS is deprecated as UE only supports 64-bit.") 0
+#define PLATFORM_64BITS UE_DEPRECATED_MACRO(5.8, "PLATFORM_64BITS is deprecated as UE only supports 64-bit.") 1
 
 // not supported by the platform system yet or maybe ever
 #define PLATFORM_VTABLE_AT_END_OF_CLASS 0
@@ -938,6 +990,11 @@
 	#define PLATFORM_CACHE_LINE_SIZE	64
 #endif
 
+// Disable UBSan on a given function
+#ifndef UE_DISABLE_UBSAN
+	#define UE_DISABLE_UBSAN
+#endif
+
 // Compile-time warnings and errors. Use these as "#pragma COMPILE_WARNING("XYZ")". GCC does not expand macro parameters to _Pragma, so we can't wrap the #pragma part.
 #ifdef _MSC_VER
 	#define MSC_FORMAT_DIAGNOSTIC_HELPER_2(x) #x
@@ -1064,6 +1121,14 @@ int32 tchar_main(int32 ArgC, TCHAR* ArgV[])
 #	define UE_NO_PROFILE_SVE_BUG
 #endif
 
+// By default we assume that platforms require us to not have `nullptr` as arguments to
+// memory operations (like `memcpy`, `memset`, `memmove`, etc). `n3322` will define that
+// having `nullptr` as arguments to these functions with a size of 0 is ok, rather than
+// the UB it caused previously.
+#ifndef UE_PLATFORM_REQUIRES_NONNULL_MEMOP_ARGS
+#	define UE_PLATFORM_REQUIRES_NONNULL_MEMOP_ARGS 1
+#endif
+
 //--------------------------------------------------------------------------------------------
 // POD types refactor for porting old code:
 //
@@ -1167,9 +1232,7 @@ namespace TypeTests
 	template <typename T>
 	inline constexpr bool TAreTypesEqual_V<T, T> = true;
 
-#if PLATFORM_TCHAR_IS_4_BYTES
-	static_assert(sizeof(TCHAR) == 4, "TCHAR size must be 4 bytes.");
-#elif PLATFORM_TCHAR_IS_UTF8CHAR
+#if PLATFORM_TCHAR_IS_UTF8CHAR
 	static_assert(sizeof(TCHAR) == 1, "TCHAR size must be 1 byte.");
 #else
 	static_assert(sizeof(TCHAR) == 2, "TCHAR size must be 2 bytes.");
@@ -1178,10 +1241,7 @@ namespace TypeTests
 	static_assert(!PLATFORM_WCHAR_IS_4_BYTES || sizeof(wchar_t) == 4, "wchar_t size must be 4 bytes.");
 	static_assert(PLATFORM_WCHAR_IS_4_BYTES || sizeof(wchar_t) == 2, "wchar_t size must be 2 bytes.");
 
-	static_assert(PLATFORM_32BITS || PLATFORM_64BITS, "Type tests pointer size failed.");
-	static_assert(PLATFORM_32BITS != PLATFORM_64BITS, "Type tests pointer exclusive failed.");
-	static_assert(!PLATFORM_64BITS || sizeof(void*) == 8, "Pointer size is 64bit, but pointers are short.");
-	static_assert(PLATFORM_64BITS || sizeof(void*) == 4, "Pointer size is 32bit, but pointers are long.");
+	static_assert(sizeof(void*) == 8, "Pointer size must be 64-bit.");
 
 	static_assert(char(-1) < char(0), "Unsigned char type test failed.");
 
@@ -1287,7 +1347,7 @@ namespace UE::Core::Private
 #define UTF16TEXT(x) UTF16TEXT_PASTE(x)
 #define WIDETEXT(str) WIDETEXT_PASTE(str)
 
-// Expands out to x, TEXT(x) or UTF8TEXT(x) depending on CharType
+// Expands out to x, TEXT(x), WIDETEXT(x) or UTF8TEXT(x) depending on CharType
 #define CHARTEXT(CharType, x) \
 	( \
 		[]() -> decltype(auto) \
@@ -1301,6 +1361,10 @@ namespace UE::Core::Private
 			else if constexpr (std::is_same_v<UnqualifiedCharType, TCHAR>) \
 			{ \
 				return TEXT(x); \
+			} \
+			else if constexpr (std::is_same_v<UnqualifiedCharType, WIDECHAR>) \
+			{ \
+				return WIDETEXT(x); \
 			} \
 			else if constexpr (std::is_same_v<UnqualifiedCharType, UTF8CHAR>) \
 			{ \
@@ -1316,3 +1380,4 @@ namespace UE::Core::Private
 	)
 
 // IWYU pragma: end_exports
+

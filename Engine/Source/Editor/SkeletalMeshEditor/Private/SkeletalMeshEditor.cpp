@@ -64,10 +64,16 @@
 #include "IAssetTools.h"
 #include "IMorphTargetViewer.h"
 #include "SkeletalMeshEditorContextMenuContext.h"
+#include "SkeletalMeshClothingSystemUtilities.h"
 #include "Styling/AppStyle.h"
 #include "InterchangeAssetImportData.h"
 #include "InterchangeManager.h"
 #include "SkeletalMeshEditorModeUILayer.h"
+#include "EditorDragTools/FrustumSelectInteraction.h"
+#include "Tools/EdModeInteractiveToolsContext.h"
+#include "ViewportInteractions/ViewportInteractionsBehaviorSource.h"
+#include "ViewportInteractions/ViewportInteractionsUtilities.h"
+#include "ViewportInteractions/ViewportOrbitInteraction.h"
 
 const FName SkeletalMeshEditorAppIdentifier = FName(TEXT("SkeletalMeshEditorApp"));
 
@@ -101,6 +107,11 @@ FSkeletalMeshEditor::FSkeletalMeshEditor()
 
 FSkeletalMeshEditor::~FSkeletalMeshEditor()
 {
+	if (FReimportManager::Instance())
+	{
+		FReimportManager::Instance()->OnPostReimport().RemoveAll(this);
+	}
+
 	UEditorEngine* Editor = Cast<UEditorEngine>(GEngine);
 	if (Editor != nullptr)
 	{
@@ -151,7 +162,11 @@ bool IsReductionParentBaseLODUseSkeletalMeshBuildWorkflow(USkeletalMesh* Skeleta
 
 bool FSkeletalMeshEditor::OnRequestClose(EAssetEditorCloseReason InCloseReason)
 {
-	bool bAllowClose = true;
+	bool bAllowClose = GetEditorModeManager().OnRequestClose();
+	if (!bAllowClose)
+	{
+		return false;
+	}
 
 	if (PersonaToolkit.IsValid() && SkeletalMesh)
 	{
@@ -191,7 +206,7 @@ bool FSkeletalMeshEditor::OnRequestClose(EAssetEditorCloseReason InCloseReason)
 
 		if (bHaveModifiedLOD && InCloseReason != EAssetEditorCloseReason::AssetForceDeleted)
 		{
-			// find out the user wants to do with this dirty material
+			// find out what the user wants to do with this dirty material
 			EAppReturnType::Type OkCancelReply = FMessageDialog::Open(
 				EAppMsgType::OkCancel,
 				FText::Format(LOCTEXT("SkeletalMeshEditorShouldApplyLODChanges", "We have to apply level of detail changes to {0} before exiting the skeletal mesh editor."), FText::FromString(PersonaToolkit->GetMesh()->GetName()))
@@ -213,6 +228,7 @@ bool FSkeletalMeshEditor::OnRequestClose(EAssetEditorCloseReason InCloseReason)
 			}
 		}
 	}
+
 	return bAllowClose;
 }
 
@@ -244,6 +260,12 @@ void FSkeletalMeshEditor::InitSkeletalMeshEditor(const EToolkitMode::Type Mode, 
 {
 	SkeletalMesh = InSkeletalMesh;
 
+	// Catch re-imports triggered outside this editor (Content Browser, scripted, etc.).
+	if (FReimportManager::Instance())
+	{
+		FReimportManager::Instance()->OnPostReimport().AddRaw(this, &FSkeletalMeshEditor::HandlePostReimport);
+	}
+
 	FPersonaToolkitArgs PersonaToolkitArgs;
 	PersonaToolkitArgs.OnPreviewSceneSettingsCustomized = FOnPreviewSceneSettingsCustomized::FDelegate::CreateSP(this, &FSkeletalMeshEditor::HandleOnPreviewSceneSettingsCustomized);
 	
@@ -260,6 +282,7 @@ void FSkeletalMeshEditor::InitSkeletalMeshEditor(const EToolkitMode::Type Mode, 
 	SkeletonTreeArgs.OnSelectionChanged = FOnSkeletonTreeSelectionChanged::CreateSP(this, &FSkeletalMeshEditor::HandleSelectionChanged);
 	SkeletonTreeArgs.PreviewScene = PreviewScene;
 	SkeletonTreeArgs.ContextName = GetToolkitFName();
+	SkeletonTreeArgs.bAllowInvisibleItemSelection = true;
 
 	ISkeletonEditorModule& SkeletonEditorModule = FModuleManager::GetModuleChecked<ISkeletonEditorModule>("SkeletonEditor");
 	SkeletonTree = SkeletonEditorModule.CreateSkeletonTree(PersonaToolkit->GetSkeleton(), SkeletonTreeArgs);
@@ -269,6 +292,11 @@ void FSkeletalMeshEditor::InitSkeletalMeshEditor(const EToolkitMode::Type Mode, 
 	const bool bCreateDefaultStandaloneMenu = true;
 	const bool bCreateDefaultToolbar = true;
 	FAssetEditorToolkit::InitAssetEditor(Mode, InitToolkitHost, SkeletalMeshEditorAppIdentifier, FTabManager::FLayout::NullLayout, bCreateDefaultStandaloneMenu, bCreateDefaultToolbar, InSkeletalMesh);
+	
+	if (UModeManagerInteractiveToolsContext* ToolsContext = GetEditorModeManager().GetInteractiveToolsContext())
+	{
+		ToolsContext->SetViewportInteractionsEnabled(true);
+	}
 	
 	TSharedPtr<class IToolkitHost> PinnedToolkitHost = ToolkitHost.Pin();
 	check(PinnedToolkitHost.IsValid());
@@ -297,6 +325,15 @@ void FSkeletalMeshEditor::InitSkeletalMeshEditor(const EToolkitMode::Type Mode, 
 	for (const auto& PostInitDelegate : PostInitDelegates)
 	{
 		PostInitDelegate.ExecuteIfBound(SharedThis<ISkeletalMeshEditor>(this));
+	}
+}
+
+void FSkeletalMeshEditor::OnBuildViewportInteractions(UViewportInteractionsBehaviorSource* Source)
+{
+	ISkeletalMeshEditor::OnBuildViewportInteractions(Source);
+	if (Source)
+	{
+		Source->AddInteraction<UFrustumSelectInteraction>();
 	}
 }
 
@@ -996,92 +1033,34 @@ void FSkeletalMeshEditor::ApplyClothing(UClothingAssetBase* InAsset, int32 InLod
 {
 	USkeletalMesh* Mesh = GetPersonaToolkit()->GetPreviewMesh();
 
-	if (Mesh == nullptr || Mesh->GetImportedModel() == nullptr || !Mesh->GetImportedModel()->LODModels.IsValidIndex(InLodIndex))
+	if (Mesh == nullptr)
 	{
 		return;
 	}
-
-	FSkeletalMeshLODModel& LODModel = Mesh->GetImportedModel()->LODModels[InLodIndex];
-	const FSkelMeshSection& Section = LODModel.Sections[InSectionIndex];
 	FScopedSuspendAlternateSkinWeightPreview ScopedSuspendAlternateSkinnWeightPreview(Mesh);
 	{
-		FScopedSkeletalMeshPostEditChange ScopedPostEditChange(Mesh);
-		FScopedTransaction Transaction(LOCTEXT("SkeletalMeshEditorApplyClothingTransaction", "Persona editor: Apply Section Cloth"));
-		Mesh->Modify();
-
-		FSkelMeshSourceSectionUserData& OriginalSectionData = LODModel.UserSectionsData.FindOrAdd(Section.OriginalDataSectionIndex);
-		auto ClearOriginalSectionUserData = [&OriginalSectionData]()
-		{
-			OriginalSectionData.CorrespondClothAssetIndex = INDEX_NONE;
-			OriginalSectionData.ClothingData.AssetGuid = FGuid();
-			OriginalSectionData.ClothingData.AssetLodIndex = INDEX_NONE;
-		};
 		if (InAsset)
 		{
-			InAsset->Modify();
-
-			// Look for a currently bound asset an unbind it if necessary first
-			if (UClothingAssetBase* CurrentAsset = Mesh->GetSectionClothingAsset(InLodIndex, InSectionIndex))
-			{
-				CurrentAsset->Modify();
-				CurrentAsset->UnbindFromSkeletalMesh(Mesh, InLodIndex);
-				ClearOriginalSectionUserData();
-			}
-
-			if (InAsset->BindToSkeletalMesh(Mesh, InLodIndex, InSectionIndex, InClothingLod))
-			{
-				//Successful bind so set the SectionUserData
-				int32 AssetIndex = INDEX_NONE;
-				verify(Mesh->GetMeshClothingAssets().Find(InAsset, AssetIndex));
-				OriginalSectionData.CorrespondClothAssetIndex = static_cast<int16>(AssetIndex);
-				OriginalSectionData.ClothingData.AssetGuid = InAsset->GetAssetGuid();
-				OriginalSectionData.ClothingData.AssetLodIndex = InClothingLod;
-			}
+			FSkeletalMeshClothingSystemUtilities::AssignClothingToSection(Mesh, InAsset, InLodIndex, InSectionIndex, InClothingLod, nullptr);
 		}
-		else if (Mesh)
+		else
 		{
-			//User set none, so unbind anything that is bind
-			if (UClothingAssetBase* CurrentAsset = Mesh->GetSectionClothingAsset(InLodIndex, InSectionIndex))
-			{
-				CurrentAsset->Modify();
-				CurrentAsset->UnbindFromSkeletalMesh(Mesh, InLodIndex);
-				ClearOriginalSectionUserData();
-			}
+			FSkeletalMeshClothingSystemUtilities::RemoveClothingFromSection(Mesh, InLodIndex, InSectionIndex, nullptr);
 		}
 	}
 }
 
 void FSkeletalMeshEditor::RemoveClothing(int32 InLodIndex, int32 InSectionIndex)
 {
-	USkeletalMesh* Mesh = GetPersonaToolkit()->GetPreviewMesh();
+	USkeletalMesh* const Mesh = GetPersonaToolkit()->GetPreviewMesh();
 
-	if (Mesh->GetImportedModel() == nullptr || !Mesh->GetImportedModel()->LODModels.IsValidIndex(InLodIndex))
+	if (!Mesh)
 	{
 		return;
 	}
-
-	FSkeletalMeshLODModel& LODModel = Mesh->GetImportedModel()->LODModels[InLodIndex];
-	const FSkelMeshSection& Section = LODModel.Sections[InSectionIndex];
 	FScopedSuspendAlternateSkinWeightPreview ScopedSuspendAlternateSkinnWeightPreview(Mesh);
 	{
-		FScopedSkeletalMeshPostEditChange ScopedPostEditChange(Mesh);
-		FScopedTransaction Transaction(LOCTEXT("SkeletalMeshEditorRemoveClothingTransaction", "Persona editor: Remove Section Cloth"));
-		Mesh->Modify();
-
-		FSkelMeshSourceSectionUserData& OriginalSectionData = LODModel.UserSectionsData.FindOrAdd(Section.OriginalDataSectionIndex);
-		auto ClearOriginalSectionUserData = [&OriginalSectionData]()
-		{
-			OriginalSectionData.CorrespondClothAssetIndex = INDEX_NONE;
-			OriginalSectionData.ClothingData.AssetGuid = FGuid();
-			OriginalSectionData.ClothingData.AssetLodIndex = INDEX_NONE;
-		};
-		// Look for a currently bound asset an unbind it if necessary first
-		if (UClothingAssetBase* CurrentAsset = Mesh->GetSectionClothingAsset(InLodIndex, InSectionIndex))
-		{
-			CurrentAsset->Modify();
-			CurrentAsset->UnbindFromSkeletalMesh(Mesh, InLodIndex);
-			ClearOriginalSectionUserData();
-		}
+		FSkeletalMeshClothingSystemUtilities::RemoveClothingFromSection(Mesh, InLodIndex, InSectionIndex, nullptr);
 	}
 }
 
@@ -1270,6 +1249,8 @@ void FSkeletalMeshEditor::HandleObjectSelected(UObject* InObject)
 
 void FSkeletalMeshEditor::HandleSelectionChanged(const TArrayView<TSharedPtr<ISkeletonTreeItem>>& InSelectedItems, ESelectInfo::Type InSelectInfo)
 {
+	RouteTreeSelectionToModeManager(InSelectedItems);
+
 	if (DetailsView.IsValid())
 	{
 		TArray<UObject*> Objects;
@@ -1404,6 +1385,22 @@ void FSkeletalMeshEditor::HandleReimportMesh(const FReimportParameters ReimportP
 	TSharedPtr<FScopedSuspendAlternateSkinWeightPreview> ScopedSuspendAlternateSkinnWeightPreview = MakeShared<FScopedSuspendAlternateSkinWeightPreview>(SkeletalMesh);
 	TSharedPtr<FScopedSkeletalMeshReregisterContexts> ScopedReregisterComponents = MakeShared<FScopedSkeletalMeshReregisterContexts>(SkeletalMesh);
 	HandleReimportMeshInternal(ReimportParameters).Then([ScopedSuspendAlternateSkinnWeightPreview, ScopedReregisterComponents](TFuture<bool> ReimportResult) {});
+}
+
+void FSkeletalMeshEditor::HandlePostReimport(UObject* InObject, bool bSuccess)
+{
+	// OnPostReimport is a global broadcast for every reimport in the editor session —
+	// only react if it's the asset this editor instance is currently editing.
+	if (!bSuccess || InObject != SkeletalMesh)
+	{
+		return;
+	}
+
+	if (SkeletonTree.IsValid())
+	{
+		SkeletonTree->DeselectAll();
+		SkeletonTree->Refresh();
+	}
 }
 
 TFuture<bool> ReimportLodInChain(USkeletalMesh* SkeletalMesh
@@ -1699,6 +1696,7 @@ void FSkeletalMeshEditorNotifier::HandleNotification(const TArray<FName>& BoneNa
 		}
 		break;
 	case ESkeletalMeshNotifyType::HierarchyChanged:
+		SkeletonTree->DeselectAll();
 		SkeletonTree->Refresh();
 		break;
 	}

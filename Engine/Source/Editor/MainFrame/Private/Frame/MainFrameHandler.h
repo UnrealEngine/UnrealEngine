@@ -58,7 +58,7 @@ public:
 	{
 		if ( IsEngineExitRequested() )
 		{
-			UE_LOG(LogMainFrame, Warning, TEXT("MainFrame: Shutdown already in progress when CanCloseTab was queried, approve tab for closure."));
+			UE_LOGF(LogMainFrame, Warning, "MainFrame: Shutdown already in progress when CanCloseTab was queried, approve tab for closure.");
 			return true;
 		}
 		return CanCloseEditor();
@@ -94,7 +94,7 @@ public:
 			// Cannot exit right now.
 			return false;
 		}
-		else if (GIsSavingPackage || IsGarbageCollecting() || IsLoading() || GIsSlowTask)
+		else if (UE::IsSavingPackage() || IsGarbageCollecting() || IsLoading() || GIsSlowTask)
 		{
 			// Saving / Loading / GC / Slow Task path.  It is all unsafe to do that here.
 
@@ -192,6 +192,14 @@ public:
 
 	void CloseRootWindowOverride( const TSharedRef<SWindow>& WindowBeingClosed )
 	{
+		// Save the visual state of the editor before we even
+		// ask whether we can shut down.
+		TSharedRef<FGlobalTabmanager> GlobalTabManager = FGlobalTabmanager::Get();
+		if (GlobalTabManager->CanSavePersistentLayouts())
+		{
+			GlobalTabManager->SaveAllVisualState();
+		}
+
 		if (CanCloseEditor())
 		{
 			ShutDownEditor();

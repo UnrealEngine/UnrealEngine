@@ -12,6 +12,8 @@
 class SAudioMaterialButton;
 struct FAudioMaterialButtonStyle;
 
+DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnButtonMouseCaptureBeginEvent);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnButtonMouseCaptureEndEvent);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnButtonPressedChangedEvent, bool, bIsPressed);
 
 
@@ -62,6 +64,14 @@ public:
 	UPROPERTY(BlueprintAssignable, Category = "Widget Event")
 	FOnButtonPressedChangedEvent OnButtonPressedChangedEvent;
 
+	/** Called when mouse capture begins. */
+	UPROPERTY(BlueprintAssignable, Category = "Widget Event")
+	FOnButtonMouseCaptureBeginEvent OnMouseCaptureBegin;
+
+	/** Called when mouse capture ends (mouse release or any other capture loss). */
+	UPROPERTY(BlueprintAssignable, Category = "Widget Event")
+	FOnButtonMouseCaptureEndEvent OnMouseCaptureEnd;
+
 protected:
 
 	// UWidget
@@ -69,6 +79,8 @@ protected:
 	// End of UWidget
 
 	UE_API void HandleOnPressedValueChanged(bool InPressedSate);
+	UE_API void HandleOnMouseCaptureBegin();
+	UE_API void HandleOnMouseCaptureEnd();
 
 private:
 

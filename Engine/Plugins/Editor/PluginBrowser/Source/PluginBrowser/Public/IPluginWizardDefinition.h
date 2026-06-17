@@ -12,7 +12,7 @@ class IPluginWizardDefinition : public TSharedFromThis<IPluginWizardDefinition>
 {
 public:
 
-	virtual ~IPluginWizardDefinition() {}
+	virtual ~IPluginWizardDefinition() = default;
 
 	/** Returns the plugin templates available to this definition */
 	virtual const TArray<TSharedRef<FPluginTemplateDescription>>& GetTemplatesSource() const = 0;

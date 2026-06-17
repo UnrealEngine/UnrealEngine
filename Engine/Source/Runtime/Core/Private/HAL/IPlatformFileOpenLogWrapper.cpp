@@ -60,7 +60,7 @@ bool FPlatformFileOpenLog::Initialize(IPlatformFile* Inner, const TCHAR* Command
 #if WITH_EDITOR
 			LogFilePath = FPaths::Combine(*LogFileDirectory, TEXT("EditorOpenOrder.log"));
 #else 
-			FString OrderSuffix = TEXT("");
+			FString OrderSuffix;
 			FParse::Value(CommandLineParam, TEXT("FooSuffix="), OrderSuffix);
 
 			FString GameOpenOrderFileName = FString::Printf(TEXT("GameOpenOrder%s.log"), *OrderSuffix);
@@ -72,7 +72,7 @@ bool FPlatformFileOpenLog::Initialize(IPlatformFile* Inner, const TCHAR* Command
 			{
 				LogOutput.Add(FileHandle);
 			}
-			UE_LOG(LogFileOpenOrder, Log, TEXT("Initialized file open order log : %s"), *LogFilePath);
+			UE_LOGF(LogFileOpenOrder, Log, "Initialized file open order log : %ls", *LogFilePath);
 		}
 	}
 	else
@@ -96,7 +96,7 @@ bool FPlatformFileOpenLog::Initialize(IPlatformFile* Inner, const TCHAR* Command
 		{
 			LogOutput.Add(FileHandle);
 		}
-		UE_LOG(LogFileOpenOrder, Log, TEXT("Initialized file open order log : %s"), *LogFilePath);
+		UE_LOGF(LogFileOpenOrder, Log, "Initialized file open order log : %ls", *LogFilePath);
 	}
 
 	// Log duplicates if requested. This can be used for debugging/analysis purposes to log file access order but shouldn't be used to generate a pak/iostore ordering
@@ -111,6 +111,11 @@ FOpenMappedResult FPlatformFileOpenLog::OpenMappedEx(const TCHAR* Filename, EOpe
 	return LowerLevel->OpenMappedEx(Filename, OpenOptions, MaximumSize);
 }
 
+FOpenMappedResult FPlatformFileOpenLog::OpenMappedEx2(const TCHAR* Filename, EOpenMappedFlags OpenOptions, int64 MaximumSize)
+{
+	return LowerLevel->OpenMappedEx2(Filename, OpenOptions, MaximumSize);
+}
+
 void FPlatformFileOpenLog::AddLabelInternal(const TCHAR* Fmt, ...)
 {
 	if (GPlatformFileOpenLog)
@@ -120,7 +125,7 @@ void FPlatformFileOpenLog::AddLabelInternal(const TCHAR* Fmt, ...)
 		Buffer[255] = '\0';
 		GPlatformFileOpenLog->AddLabelToOpenLog(Buffer);
 
-		UE_LOG(LogFileOpenOrder, Log, TEXT("Label: %s"), Buffer);
+		UE_LOGF(LogFileOpenOrder, Log, "Label: %ls", Buffer);
 	}
 }
 

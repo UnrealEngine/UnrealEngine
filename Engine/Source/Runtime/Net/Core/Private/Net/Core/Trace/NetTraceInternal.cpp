@@ -4,6 +4,7 @@
 #include "Containers/ArrayView.h"
 #include "Containers/Map.h"
 #include "Containers/Ticker.h"
+#include "Misc/TransactionallySafeCriticalSection.h"
 #include "Net/Core/Trace/NetDebugName.h"
 #include "Net/Core/Trace/Reporters/NetTraceReporter.h"
 #include "Hash/CityHash.h"
@@ -53,7 +54,10 @@ struct FNetTraceInternal
 	{
 		TMap<uint32, FConnection> Connections;
 		TMap<uint64, FNetObject> Objects;
+		TSet<uint64> ObjectsTraced;
+		TMap<uint64, FNetObject> SharedNewObjects; //Thread-safe, only used to track objects that were added during this frame
 		FString Name;
+		uint32 Id;//Same as the index of the owning GameInstances TMap
 		bool bIsServer;
 	};
 
@@ -86,6 +90,7 @@ struct FNetTraceInternal
 
 	static uint32 GetCurrentTraceId();
 
+	static TUniquePtr<FNetTraceInternal::FThreadBuffer>& GetThreadBufferUniquePtr();
 	static inline FThreadBuffer& GetThreadBuffer();
 
 	static constexpr ENetTraceVersion NetTraceVersion = ENetTraceVersion::ENetTraceVersion_DebugNameIndexIs32Bits;
@@ -93,16 +98,51 @@ struct FNetTraceInternal
 
 static std::atomic<uint32> CurrentTraceId(0);
 static std::atomic<UE::Net::FNetDebugNameId> NextNameId(1);
-static thread_local TUniquePtr<FNetTraceInternal::FThreadBuffer> ThreadBuffer;
 static FDelegateHandle OnTraceConnectedHandle;
 static FDelegateHandle OnTraceStoppedHandle;
-static TMap<uint32, FNetTraceInternal::FGameInstance> GameInstances;
+static FTransactionallySafeCriticalSection NewObjectsCS;
 
-FNetTrace::FOnResetPersistentNetDebugNames FNetTrace::OnResetPersistentNetDebugNames;
+// Container for GameInstances map which ensures each is set up with an Id, allowing
+// trace internals to pass FGameInstance around and avoid double map lookups
+class FGameInstanceContainer
+{
+public:
+	typedef TMap<uint32, FNetTraceInternal::FGameInstance> MapType;
+
+	FNetTraceInternal::FGameInstance& FindOrAdd(const uint32 GameInstanceId)
+	{
+		FNetTraceInternal::FGameInstance& GameInstance = GameInstances.FindOrAdd(GameInstanceId);
+		GameInstance.Id = GameInstanceId;
+		return GameInstance;
+	}
+
+	const MapType& GetGameInstances() const
+	{
+		return GameInstances;
+	}
+
+	void Remove(uint32 GameInstanceId)
+	{
+		GameInstances.Remove(GameInstanceId);
+	}
+
+private:
+	MapType GameInstances;
+};
+
+static FGameInstanceContainer GameInstanceContainer;
+
 FNetTrace::FOnNetTraceStarted FNetTrace::OnNetTraceStarted;
+
+TUniquePtr<FNetTraceInternal::FThreadBuffer>& FNetTraceInternal::GetThreadBufferUniquePtr()
+{
+	UE_AUTORTFM_DECLARE_THREAD_LOCAL_VAR(TUniquePtr<FNetTraceInternal::FThreadBuffer>, ThreadBuffer);
+	return ThreadBuffer;
+}
 
 FNetTraceInternal::FThreadBuffer& FNetTraceInternal::GetThreadBuffer()
 {
+	TUniquePtr<FNetTraceInternal::FThreadBuffer>& ThreadBuffer = GetThreadBufferUniquePtr();
 	FNetTraceInternal::FThreadBuffer* ThreadBufferPtr = ThreadBuffer.Get();
 	uint32 TraceId = GetCurrentTraceId();
 	if (!ThreadBufferPtr || ThreadBufferPtr->TraceId != TraceId)
@@ -127,19 +167,22 @@ UE_AUTORTFM_ALWAYS_OPEN uint32 FNetTraceInternal::GetCurrentTraceId()
 	return CurrentTraceId;
 }
 
+void FNetTrace::SetupInstanceForNetTraceId(uint32 InNetTraceId)
+{
+	GameInstanceContainer.FindOrAdd(InNetTraceId);
+}
+
 void FNetTrace::OnTraceConnected()
 {
 	++CurrentTraceId;
-	NextNameId = 1;
-	UE::Net::ResetPersistentNetDebugNameIds();
-	OnResetPersistentNetDebugNames.Broadcast();
+	//We no longer reset NextNameId or PersistentNetDebugNames as that is incompatible with the Trace Tail Buffer which is always capturing
 
 	FNetTraceInternal::Reporter::ReportInitEvent(FNetTraceInternal::NetTraceVersion);
 
-	for (TPair<uint32, FNetTraceInternal::FGameInstance>& InstanceIter : GameInstances)
+	for (const TPair<uint32, FNetTraceInternal::FGameInstance>& InstanceIter : GameInstanceContainer.GetGameInstances())
 	{
 		const uint32 GameInstanceId = InstanceIter.Key;
-		FNetTraceInternal::FGameInstance& GameInstance = InstanceIter.Value;
+		const FNetTraceInternal::FGameInstance& GameInstance = InstanceIter.Value;
 
 		FNetTraceInternal::Reporter::ReportInstanceUpdated(GameInstanceId, GameInstance.bIsServer, *GameInstance.Name);
 
@@ -159,9 +202,10 @@ void FNetTrace::OnTraceConnected()
 
 void FNetTrace::OnTraceStopped(FTraceAuxiliary::EConnectionType /*TraceType*/, const FString& /*TraceDestination*/)
 {
-	if (ThreadBuffer)
+	TUniquePtr<FNetTraceInternal::FThreadBuffer>& ThreadBufferUniquePtr = FNetTraceInternal::GetThreadBufferUniquePtr();
+	if (ThreadBufferUniquePtr)
 	{
-		ThreadBuffer.Reset();
+		ThreadBufferUniquePtr.Reset();
 	}
 }
 
@@ -207,7 +251,7 @@ void FNetTrace::SetTraceVerbosity(uint32 Verbosity)
 
 void FNetTrace::TraceEndSession(uint32 GameInstanceId)
 {
-	GameInstances.Remove(GameInstanceId);
+	GameInstanceContainer.Remove(GameInstanceId);
 
 	if (GNetTraceRuntimeVerbosity)
 	{
@@ -217,7 +261,7 @@ void FNetTrace::TraceEndSession(uint32 GameInstanceId)
 
 void FNetTrace::TraceInstanceUpdated(uint32 GameInstanceId, bool bIsServer, const TCHAR* Name)
 {
-	FNetTraceInternal::FGameInstance& Instance = GameInstances.FindOrAdd(GameInstanceId);
+	FNetTraceInternal::FGameInstance& Instance = GameInstanceContainer.FindOrAdd(GameInstanceId);
 	Instance.Name = Name;
 	Instance.bIsServer = bIsServer;
 
@@ -433,7 +477,7 @@ void FNetTrace::EndBunch(FNetTraceCollector& DstCollector, UE::Net::FNetDebugNam
 	// Mark the last bunch event
 	DstCollector.LastBunchEventIndex = BunchEventIndex;
 
-	//UE_LOG(LogTemp, Display, TEXT("FNetTrace::EndBunch BunchBits: %u, EventCount: %u, BunchEventCount: %u"), BunchBits, DstCollector.EventCount, BunchEventCount);
+	//UE_LOGF(LogTemp, Display, "FNetTrace::EndBunch BunchBits: %u, EventCount: %u, BunchEventCount: %u", BunchBits, DstCollector.EventCount, BunchEventCount);
 
 	++DstCollector.EventCount;
 
@@ -496,7 +540,7 @@ void FNetTrace::PopSendBunch(FNetTraceCollector& Collector)
 	check(BunchHeaderEvent.EventType == (uint8)ENetTracePacketContentEventType::BunchHeaderEvent);
 #endif
 
-	//UE_LOG(LogTemp, Display, TEXT("FNetTrace::PopSendBunch EventCount: %u"),  Collector.EventCount);
+	//UE_LOGF(LogTemp, Display, "FNetTrace::PopSendBunch EventCount: %u",  Collector.EventCount);
 	BunchHeaderEvent.EndPos = 0U;
 }
 
@@ -512,11 +556,25 @@ static UE::Net::FNetDebugNameId& GetOrCreateDebugNameIdInLocalMap(const UE::Net:
 	return *NameIdPtr;
 }
 
-static void TraceExistingObject(uint32 GameInstanceId, const TMap<uint64, FNetTraceInternal::FNetObject>& Objects, TSet<uint64>& ObjectsTraced, uint64 NetObjectId)
+static void TraceExistingObject(FNetTraceInternal::FGameInstance& GameInstance, const TMap<uint64, FNetTraceInternal::FNetObject>& Objects, TSet<uint64>& ObjectsTraced, uint64 NetObjectId)
 {
 	if (!ObjectsTraced.Contains(NetObjectId))
 	{
+		//Try to look up object in the Objects list, otherwise fall back to the SharedNewObjects List which can be accessed from any thread
 		const FNetTraceInternal::FNetObject* NetObject = Objects.Find(NetObjectId);
+		FNetTraceInternal::FNetObject CachedNetObject;//Conditionally used for data in SharedNewObjects to avoid locking NewObjectsCS for the whole function
+		if (!NetObject)
+		{
+			UE::TScopeLock CondScopeLock(NewObjectsCS);
+			const FNetTraceInternal::FNetObject* TempNetObjectPtr = GameInstance.SharedNewObjects.Find(NetObjectId);
+			if(TempNetObjectPtr)
+			{
+				//Copy data into CachedNetObject, in case another thread modifies SharedNewObjects and TempNetObjectPtr becomes invalid
+				CachedNetObject = *TempNetObjectPtr;
+				NetObject = &CachedNetObject;
+			}
+		}
+		
 		if (NetObject)
 		{
 			ObjectsTraced.Add(NetObjectId);
@@ -526,17 +584,17 @@ static void TraceExistingObject(uint32 GameInstanceId, const TMap<uint64, FNetTr
 				FNetTraceInternal::FThreadBuffer& LocalThreadBuffer = FNetTraceInternal::GetThreadBuffer();
 				const UE::Net::FNetDebugNameId DebugNameId = GetOrCreateDebugNameIdInLocalMap(NetObject->DebugName, LocalThreadBuffer);
 					
-				FNetTraceInternal::Reporter::ReportObjectExists(GameInstanceId, NetObjectId, DebugNameId, NetObject->TypeIdentifier, NetObject->OwnerId);
+				FNetTraceInternal::Reporter::ReportObjectExists(GameInstance.Id, NetObjectId, DebugNameId, NetObject->TypeIdentifier, NetObject->OwnerId);
 			}
 			else
 			{
-				FNetTraceInternal::Reporter::ReportObjectExists(GameInstanceId, NetObjectId, FNetTrace::TraceName(NetObject->Name), NetObject->TypeIdentifier, NetObject->OwnerId);
+				FNetTraceInternal::Reporter::ReportObjectExists(GameInstance.Id, NetObjectId, FNetTrace::TraceName(NetObject->Name), NetObject->TypeIdentifier, NetObject->OwnerId);
 			}
 
 			if (NetObject->ParentNetObjectId != uint64(-1))
 			{
-				TraceExistingObject(GameInstanceId, Objects, ObjectsTraced, NetObject->ParentNetObjectId);
-				FNetTraceInternal::Reporter::ReportSubObject(GameInstanceId, NetObject->ParentNetObjectId, NetObjectId);
+				TraceExistingObject(GameInstance, Objects, ObjectsTraced, NetObject->ParentNetObjectId);
+				FNetTraceInternal::Reporter::ReportSubObject(GameInstance.Id, NetObject->ParentNetObjectId, NetObjectId);
 			}
 		}
 	}
@@ -550,12 +608,12 @@ void FNetTrace::TraceCollectedEvents(FNetTraceCollector& Collector, uint32 GameI
 	PacketInfo.PacketSequenceNumber = 0;
 	PacketInfo.PacketType = PacketType;
 
-	FNetTraceInternal::FGameInstance& GameInstance = GameInstances.FindOrAdd(GameInstanceId);
+	FNetTraceInternal::FGameInstance& GameInstance = GameInstanceContainer.FindOrAdd(GameInstanceId);
 	FNetTraceInternal::FThreadBuffer& LocalThreadBuffer = FNetTraceInternal::GetThreadBuffer();
 	FNetTraceInternal::FObjectTraceCounter& ObjectTraceData = LocalThreadBuffer.GameInstanceToObjectTraceCounterMap.FindOrAdd(GameInstanceId);
 	for (uint64 NetObjectId : Collector.ReferencedObjectIds)
 	{
-		TraceExistingObject(GameInstanceId, GameInstance.Objects, ObjectTraceData.ObjectsTraced, NetObjectId);
+		TraceExistingObject(GameInstance, GameInstance.Objects, ObjectTraceData.ObjectsTraced, NetObjectId);
 	}
 
 	// Trace all collected events
@@ -588,7 +646,7 @@ void FNetTrace::TracePacket(uint32 GameInstanceId, uint32 ConnectionId, uint32 P
 		PacketInfo.PacketSequenceNumber = PacketSequenceNumber;
 		PacketInfo.PacketType = PacketType;
 
-		//UE_LOG(LogTemp, Display, TEXT("FNetTrace::TracePacket GameInstance: %u, ConnectionId: %u Seq: %u NumBits: %u IsSend: %u"),  GameInstanceId, ConnectionId, PacketSequenceNumber, PacketBits, PacketType == ENetTracePacketType::Outgoing ? 1U : 0U);
+		//UE_LOGF(LogTemp, Display, "FNetTrace::TracePacket GameInstance: %u, ConnectionId: %u Seq: %u NumBits: %u IsSend: %u",  GameInstanceId, ConnectionId, PacketSequenceNumber, PacketBits, PacketType == ENetTracePacketType::Outgoing ? 1U : 0U);
 
 		FNetTraceInternal::Reporter::ReportPacket(PacketInfo, PacketBits);
 	}
@@ -596,18 +654,20 @@ void FNetTrace::TracePacket(uint32 GameInstanceId, uint32 ConnectionId, uint32 P
 
 void FNetTrace::TraceObjectCreated(uint32 GameInstanceId, uint64 NetObjectId, const UE::Net::FNetDebugName* DebugName, uint64 TypeIdentifier, uint32 OwnerId)
 {
-	FNetTraceInternal::FGameInstance& GameInstance = GameInstances.FindOrAdd(GameInstanceId);
-	FNetTraceInternal::FThreadBuffer& LocalThreadBuffer = FNetTraceInternal::GetThreadBuffer();
-	FNetTraceInternal::FObjectTraceCounter& ObjectTraceData = LocalThreadBuffer.GameInstanceToObjectTraceCounterMap.FindOrAdd(GameInstanceId);
+	FNetTraceInternal::FGameInstance& GameInstance = GameInstanceContainer.FindOrAdd(GameInstanceId);
 
-	GameInstance.Objects.Emplace(NetObjectId, { .Name = NAME_None, .DebugName = DebugName, .TypeIdentifier = TypeIdentifier, .ParentNetObjectId = uint64(-1), .OwnerId = OwnerId });
+	{
+		UE::TScopeLock NewObjectsScopeLock(NewObjectsCS);
+		GameInstance.SharedNewObjects.Emplace(NetObjectId, { .Name = NAME_None, .DebugName = DebugName, .TypeIdentifier = TypeIdentifier, .ParentNetObjectId = uint64(-1), .OwnerId = OwnerId });
+	}
 
 	if (!GNetTraceRuntimeVerbosity)
 	{
 		return;
 	}
 
-	ensureMsgf(IsInGameThread(), TEXT("TraceObjectCreated running on parallel thread - this is not yet supported"));
+	FNetTraceInternal::FThreadBuffer& LocalThreadBuffer = FNetTraceInternal::GetThreadBuffer();
+	FNetTraceInternal::FObjectTraceCounter& ObjectTraceData = LocalThreadBuffer.GameInstanceToObjectTraceCounterMap.FindOrAdd(GameInstanceId);
 
 	ObjectTraceData.ObjectsTraced.Add(NetObjectId);
 
@@ -620,16 +680,19 @@ void FNetTrace::TraceObjectCreated(uint32 GameInstanceId, uint64 NetObjectId, co
 
 void FNetTrace::TraceObjectCreated(uint32 GameInstanceId, uint64 NetObjectId, const FName ObjectName, uint64 TypeIdentifier, uint32 OwnerId)
 {
-	FNetTraceInternal::FGameInstance& GameInstance = GameInstances.FindOrAdd(GameInstanceId);
-	FNetTraceInternal::FThreadBuffer& LocalThreadBuffer = FNetTraceInternal::GetThreadBuffer();
-	FNetTraceInternal::FObjectTraceCounter& ObjectTraceData = LocalThreadBuffer.GameInstanceToObjectTraceCounterMap.FindOrAdd(GameInstanceId);
-
-	GameInstance.Objects.Emplace(NetObjectId, { .Name = ObjectName, .DebugName = nullptr, .TypeIdentifier = TypeIdentifier, .ParentNetObjectId = uint64(-1), .OwnerId = OwnerId });
+	FNetTraceInternal::FGameInstance& GameInstance = GameInstanceContainer.FindOrAdd(GameInstanceId);
+	{
+		UE::TScopeLock NewObjectsScopeLock(NewObjectsCS);
+		GameInstance.SharedNewObjects.Emplace(NetObjectId, { .Name = ObjectName, .DebugName = nullptr, .TypeIdentifier = TypeIdentifier, .ParentNetObjectId = uint64(-1), .OwnerId = OwnerId });
+	}
 	
 	if (!GNetTraceRuntimeVerbosity)
 	{
 		return;
 	}
+
+	FNetTraceInternal::FThreadBuffer& LocalThreadBuffer = FNetTraceInternal::GetThreadBuffer();
+	FNetTraceInternal::FObjectTraceCounter& ObjectTraceData = LocalThreadBuffer.GameInstanceToObjectTraceCounterMap.FindOrAdd(GameInstanceId);
 
 	ObjectTraceData.ObjectsTraced.Add(NetObjectId);
 
@@ -638,7 +701,7 @@ void FNetTrace::TraceObjectCreated(uint32 GameInstanceId, uint64 NetObjectId, co
 
 void FNetTrace::TraceObjectDestroyed(uint32 GameInstanceId, uint64 NetObjectId)
 {
-	FNetTraceInternal::FGameInstance& GameInstance = GameInstances.FindOrAdd(GameInstanceId);
+	FNetTraceInternal::FGameInstance& GameInstance = GameInstanceContainer.FindOrAdd(GameInstanceId);
 	FNetTraceInternal::FThreadBuffer& LocalThreadBuffer = FNetTraceInternal::GetThreadBuffer();
 	FNetTraceInternal::FObjectTraceCounter& ObjectTraceData = LocalThreadBuffer.GameInstanceToObjectTraceCounterMap.FindOrAdd(GameInstanceId);
 
@@ -655,7 +718,7 @@ void FNetTrace::TraceObjectDestroyed(uint32 GameInstanceId, uint64 NetObjectId)
 void FNetTrace::TraceConnectionCreated(uint32 GameInstanceId, uint32 ConnectionId)
 {
 	// TraceConnectionStateUpdated can be called before this, so use FindOrAdd
-	GameInstances.FindOrAdd(GameInstanceId).Connections.FindOrAdd(ConnectionId);
+	GameInstanceContainer.FindOrAdd(GameInstanceId).Connections.FindOrAdd(ConnectionId);
 
 	if (GNetTraceRuntimeVerbosity)
 	{
@@ -665,7 +728,7 @@ void FNetTrace::TraceConnectionCreated(uint32 GameInstanceId, uint32 ConnectionI
 
 void FNetTrace::TraceConnectionStateUpdated(uint32 GameInstanceId, uint32 ConnectionId, uint8 ConnectionStateValue)
 {
-	GameInstances.FindOrAdd(GameInstanceId).Connections.FindOrAdd(ConnectionId).State = ConnectionStateValue;
+	GameInstanceContainer.FindOrAdd(GameInstanceId).Connections.FindOrAdd(ConnectionId).State = ConnectionStateValue;
 
 	if (GNetTraceRuntimeVerbosity)
 	{
@@ -675,7 +738,7 @@ void FNetTrace::TraceConnectionStateUpdated(uint32 GameInstanceId, uint32 Connec
 
 void FNetTrace::TraceConnectionUpdated(uint32 GameInstanceId, uint32 ConnectionId, const TCHAR* AddressString, const TCHAR* OwningActor)
 {
-	FNetTraceInternal::FConnection& Connection = GameInstances.FindOrAdd(GameInstanceId).Connections.FindOrAdd(ConnectionId);
+	FNetTraceInternal::FConnection& Connection = GameInstanceContainer.FindOrAdd(GameInstanceId).Connections.FindOrAdd(ConnectionId);
 	Connection.Address = AddressString;
 	Connection.OwningActor = OwningActor;
 
@@ -806,11 +869,11 @@ UE::Net::FNetDebugNameId FNetTrace::TraceName(const UE::Net::FNetDebugName* Debu
 void FNetTrace::TraceObjectPolled(uint32 GameInstanceId, uint64 NetObjectId, uint64 Cycles, bool bIsWaste)
 {
 	// not rechecking GNetTraceRuntimeVerbosity here as it's already checked to be == VeryVerbose to have got this far
-	FNetTraceInternal::FGameInstance& GameInstance = GameInstances.FindOrAdd(GameInstanceId);
+	FNetTraceInternal::FGameInstance& GameInstance = GameInstanceContainer.FindOrAdd(GameInstanceId);
 	FNetTraceInternal::FThreadBuffer& LocalThreadBuffer = FNetTraceInternal::GetThreadBuffer();
 	FNetTraceInternal::FObjectTraceCounter& ObjectTraceData = LocalThreadBuffer.GameInstanceToObjectTraceCounterMap.FindOrAdd(GameInstanceId);
 	
-	TraceExistingObject(GameInstanceId, GameInstance.Objects, ObjectTraceData.ObjectsTraced, NetObjectId);
+	TraceExistingObject(GameInstance, GameInstance.Objects, ObjectTraceData.ObjectsTraced, NetObjectId);
 	
 	FNetTraceInternal::Reporter::ReportObjectPolled(GameInstanceId, NetObjectId, Cycles, bIsWaste);
 }
@@ -818,11 +881,11 @@ void FNetTrace::TraceObjectPolled(uint32 GameInstanceId, uint64 NetObjectId, uin
 void FNetTrace::TraceObjectQuantized(uint32 GameInstanceId, uint64 NetObjectId, uint64 Cycles)
 {
 	// not rechecking GNetTraceRuntimeVerbosity here as it's already checked to be == VeryVerbose to have got this far
-	FNetTraceInternal::FGameInstance& GameInstance = GameInstances.FindOrAdd(GameInstanceId);
+	FNetTraceInternal::FGameInstance& GameInstance = GameInstanceContainer.FindOrAdd(GameInstanceId);
 	FNetTraceInternal::FThreadBuffer& LocalThreadBuffer = FNetTraceInternal::GetThreadBuffer();
 	FNetTraceInternal::FObjectTraceCounter& ObjectTraceData = LocalThreadBuffer.GameInstanceToObjectTraceCounterMap.FindOrAdd(GameInstanceId);
 
-	TraceExistingObject(GameInstanceId, GameInstance.Objects, ObjectTraceData.ObjectsTraced, NetObjectId);
+	TraceExistingObject(GameInstance, GameInstance.Objects, ObjectTraceData.ObjectsTraced, NetObjectId);
 
 	FNetTraceInternal::Reporter::ReportObjectQuantized(GameInstanceId, NetObjectId, Cycles);
 }
@@ -830,18 +893,18 @@ void FNetTrace::TraceObjectQuantized(uint32 GameInstanceId, uint64 NetObjectId, 
 void FNetTrace::TraceObjectWritten(uint32 GameInstanceId, uint64 NetObjectId, uint64 Cycles)
 {
 	// not rechecking GNetTraceRuntimeVerbosity here as it's already checked to be == VeryVerbose to have got this far
-	FNetTraceInternal::FGameInstance& GameInstance = GameInstances.FindOrAdd(GameInstanceId);
+	FNetTraceInternal::FGameInstance& GameInstance = GameInstanceContainer.FindOrAdd(GameInstanceId);
 	FNetTraceInternal::FThreadBuffer& LocalThreadBuffer = FNetTraceInternal::GetThreadBuffer();
 	FNetTraceInternal::FObjectTraceCounter& ObjectTraceData = LocalThreadBuffer.GameInstanceToObjectTraceCounterMap.FindOrAdd(GameInstanceId);
 
-	TraceExistingObject(GameInstanceId, GameInstance.Objects, ObjectTraceData.ObjectsTraced, NetObjectId);
+	TraceExistingObject(GameInstance, GameInstance.Objects, ObjectTraceData.ObjectsTraced, NetObjectId);
 
 	FNetTraceInternal::Reporter::ReportObjectWritten(GameInstanceId, NetObjectId, Cycles);
 }
 
 void FNetTrace::TraceSubObject(uint32 GameInstanceId, uint64 ParentNetObjectId, uint64 SubObjectNetObjectId)
 {
-	FNetTraceInternal::FGameInstance& GameInstance = GameInstances.FindOrAdd(GameInstanceId);
+	FNetTraceInternal::FGameInstance& GameInstance = GameInstanceContainer.FindOrAdd(GameInstanceId);
 	FNetTraceInternal::FThreadBuffer& LocalThreadBuffer = FNetTraceInternal::GetThreadBuffer();
 	if (FNetTraceInternal::FNetObject* SubObject = GameInstance.Objects.Find(SubObjectNetObjectId))
 	{
@@ -852,6 +915,22 @@ void FNetTrace::TraceSubObject(uint32 GameInstanceId, uint64 ParentNetObjectId, 
 	{
 		FNetTraceInternal::Reporter::ReportSubObject(GameInstanceId, ParentNetObjectId, SubObjectNetObjectId);
 	}	
+}
+
+void FNetTrace::FinishConnectionTick(const uint32 GameInstanceId)
+{
+	FNetTraceInternal::FGameInstance& GameInstance = GameInstanceContainer.FindOrAdd(GameInstanceId);
+
+	//Combine the SharedNewObjects into the Objects list, and wipe it, ready for the next frame
+	for (const TPair<uint64, FNetTraceInternal::FNetObject>& KVP : GameInstance.SharedNewObjects)
+	{
+		if (!GameInstance.Objects.Find(KVP.Key))
+		{
+			GameInstance.Objects.Add(KVP.Key, { .Name = KVP.Value.Name, .DebugName = KVP.Value.DebugName, .TypeIdentifier = KVP.Value.TypeIdentifier, .ParentNetObjectId = KVP.Value.ParentNetObjectId, .OwnerId = KVP.Value.OwnerId });
+		}
+	}
+
+	GameInstance.SharedNewObjects.Empty();
 }
 
 static FAutoConsoleCommand NeTraceSetVerbosityCmd = FAutoConsoleCommand(

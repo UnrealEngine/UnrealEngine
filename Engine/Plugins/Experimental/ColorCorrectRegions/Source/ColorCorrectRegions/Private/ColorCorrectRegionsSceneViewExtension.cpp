@@ -19,9 +19,6 @@
 // Set this to 1 to clip pixels outside of bounding box.
 #define CLIP_PIXELS_OUTSIDE_AABB 1
 
-//Set this to 1 to see the clipping region.
-#define ColorCorrectRegions_SHADER_DISPLAY_BOUNDING_RECT 0
-
 DECLARE_GPU_STAT_NAMED(ColorCorrectRegion, TEXT("ColorCorrectRegion"));
 
 namespace
@@ -172,7 +169,7 @@ namespace
 		else if (!bNotifiedOfClippingPlaneError)
 		{
 			bNotifiedOfClippingPlaneError = true;
-			UE_LOG(ColorCorrectRegions, Error, TEXT("Couldn't find a correct near clipping plane in View Frustrum"));
+			UE_LOGF(ColorCorrectRegions, Error, "Couldn't find a correct near clipping plane in View Frustrum");
 		}
 
 		if (Points.Num() == 0)
@@ -324,7 +321,6 @@ namespace
 		, FRHIBlendState* DefaultBlendState)
 	{
 		RDG_EVENT_SCOPE_STAT(GraphBuilder, ColorCorrectRegion, "ColorCorrectRegion");
-		RDG_RHI_GPU_STAT_SCOPE(GraphBuilder, ColorCorrectRegion);
 
 		FRHIDepthStencilState* DepthStencilState = FScreenPassPipelineState::FDefaultDepthStencilState::GetRHI();
 
@@ -519,8 +515,8 @@ namespace
 			// Set advanced 
 			if (bIsAdvanced)
 			{
-				const float GammaMin = 0.02;
-				const float GammaMax = 10.;
+				const float GammaMin = 0.02f;
+				const float GammaMax = 10.f;
 				//clamp(ExternalExpressions.ColorGammaHighlights, 0.02, 10.)
 				CCShadows.ColorSaturation = (FVector4f)RegionState->ColorGradingSettings.Shadows.Saturation;
 				CCShadows.ColorContrast = (FVector4f)RegionState->ColorGradingSettings.Shadows.Contrast;
@@ -698,16 +694,10 @@ void FColorCorrectRegionsSceneViewExtension::PrePostProcessPass_RenderThread(FRD
 
 	const FSceneViewFamily& ViewFamily = *View.Family;
 
-	// We need to make sure to take Windows and Scene scale into account.
-	float ScreenPercentage = ViewFamily.SecondaryViewFraction;
-
-	if (ViewFamily.GetScreenPercentageInterface())
-	{
-		DynamicRenderScaling::TMap<float> UpperBounds = ViewFamily.GetScreenPercentageInterface()->GetResolutionFractionsUpperBound();
-		ScreenPercentage *= UpperBounds[GDynamicPrimaryResolutionFraction];
-	}
-
 	const FIntRect PrimaryViewRect = UE::FXRenderingUtils::GetRawViewRectUnsafe(View);
+
+	// Take viewport scaling into account
+	const float ScreenPercentage = (View.UnscaledViewRect.Width() > 0) ? static_cast<float>(PrimaryViewRect.Width()) / static_cast<float>(View.UnscaledViewRect.Width()) : ViewFamily.SecondaryViewFraction;
 
 	FScreenPassTexture SceneColor((*Inputs.SceneTextures)->SceneColorTexture, PrimaryViewRect);
 

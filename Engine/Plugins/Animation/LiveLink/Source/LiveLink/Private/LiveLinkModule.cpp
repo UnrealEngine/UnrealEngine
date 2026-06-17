@@ -114,10 +114,10 @@ void FLiveLinkModule::CreateStyle()
 
 	StyleSet->Set("LiveLinkIcon", new FSlateImageBrush((ContentDir / TEXT("LiveLink_16x")) + TEXT(".png"), Icon16x16));
 
-	const FSlateColor ValidColor = FSlateColor(FLinearColor(0.0146, 0.7874, 0.0736));
-	const FSlateColor InvalidColor = FSlateColor(FLinearColor(1.0, 0.4654, 0.0));
-	const FSlateColor ErrorColor = FSlateColor(FLinearColor(0.8524, 0.0372, 0.0372));
-	const FSlateColor PausedColor = FSlateColor(FLinearColor(0.2159, 0.2159, 0.2159));
+	const FSlateColor ValidColor = FSlateColor(FLinearColor(0.0146f, 0.7874f, 0.0736f));
+	const FSlateColor InvalidColor = FSlateColor(FLinearColor(1.0f, 0.4654f, 0.0f));
+	const FSlateColor ErrorColor = FSlateColor(FLinearColor(0.8524f, 0.0372f, 0.0372f));
+	const FSlateColor PausedColor = FSlateColor(FLinearColor(0.2159f, 0.2159f, 0.2159f));
 
 
 	StyleSet->Set("LiveLink.Color.Valid", ValidColor);

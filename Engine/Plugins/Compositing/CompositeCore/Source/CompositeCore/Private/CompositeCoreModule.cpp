@@ -3,6 +3,7 @@
 #include "CompositeCoreModule.h"
 
 #include "Interfaces/IPluginManager.h"
+#include "HAL/IConsoleManager.h"
 #include "HDRHelper.h"
 #include "Misc/ConfigUtilities.h"
 #include "Misc/Paths.h"
@@ -22,7 +23,7 @@ void FCompositeCoreModule::StartupModule()
 
 	if (IsHDREnabled())
 	{
-		UE_LOG(LogCompositeCore, Warning, TEXT("Composite pipeline disabled: HDR mode is not currently supported."));
+		UE_LOGF(LogCompositeCore, Warning, "Composite pipeline disabled: HDR mode is not currently supported.");
 	}
 }
 

@@ -160,6 +160,7 @@ protected:
 
 	virtual bool ClearMesh() override;
 	virtual bool CreateMesh(FAvaShapeMesh& InMesh) override;
+	virtual bool CanUpdateMeshInAnyThread() const override;
 
 	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Setter, Getter, Category="Shape", meta=(ClampMin="0.0",ClampMax="1.0", AllowPrivateAccess="true"))
 	float GlobalBevelSize = 0.f;

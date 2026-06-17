@@ -372,9 +372,7 @@ namespace Audio
 				}
 			}
 
-			virtual ~TSlidingWindow()
-			{
-			}
+			virtual ~TSlidingWindow() = default;
 
 			/**
 			 * Creates STL like iterator which slides over samples.

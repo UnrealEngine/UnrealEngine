@@ -81,6 +81,12 @@
 | `UpdateBisectTask` | Ability to update a bisect task |
 | `ViewBisectTask` | Ability to view a bisect task |
 
+## BuildHealth
+
+| Name | Description |
+| ---- | ----------- |
+| `AddUpdateDeleteBuildHealthFilter` | Ability to add, update, and delete build health filters. |
+
 ## Devices
 
 | Name | Description |
@@ -149,6 +155,13 @@
 | `ViewChanges` | View changes submitted to a stream. NOTE: this returns responses from the server's Perforce account, which may be a priviledged user. |
 | `ViewTemplate` | View template associated with a stream |
 
+## TestData
+
+| Name | Description |
+| ---- | ----------- |
+| `TestHealthRead` | Ability to read test health |
+| `TestHealthWrite` | Ability to write test health |
+
 ## Accounts
 
 | Name | Description |
@@ -186,6 +199,12 @@
 | `CreateBisectTask` |  |
 | `UpdateBisectTask` |  |
 | `ViewBisectTask` |  |
+
+## BuildHealth
+
+| Name | Description |
+| ---- | ----------- |
+| `AddUpdateDeleteBuildHealthFilter` |  |
 
 ## Compute
 
@@ -307,6 +326,13 @@
 | `ViewChanges` |  |
 | `ViewTemplate` |  |
 
+## TestData
+
+| Name | Description |
+| ---- | ----------- |
+| `TestHealthRead` |  |
+| `TestHealthWrite` |  |
+
 ## Accounts
 
 | Name | Description |
@@ -345,6 +371,12 @@
 | `UpdateBisectTask` |  |
 | `ViewBisectTask` |  |
 
+## BuildHealth
+
+| Name | Description |
+| ---- | ----------- |
+| `AddUpdateDeleteBuildHealthFilter` |  |
+
 ## Compute
 
 | Name | Description |
@@ -353,19 +385,6 @@
 | `GetComputeTasks` |  |
 | `UbaCacheRead` |  |
 | `UbaCacheWrite` |  |
-
-## Ddc
-
-| Name | Description |
-| ---- | ----------- |
-| `DdcReadObject` | General read access to refs / blobs and so on |
-| `DdcWriteObject` | General write access to upload refs / blobs etc |
-| `DdcDeleteObject` | Access to delete blobs / refs etc |
-| `DdcDeleteBucket` | Access to delete a particular bucket |
-| `DdcDeleteNamespace` | Access to delete a whole namespace |
-| `DdcReadTransactionLog` | Access to read the transaction log |
-| `DdcWriteTransactionLog` | Access to write the transaction log |
-| `DdcAdminAction` | Access to perform administrative task |
 
 ## Devices
 
@@ -478,6 +497,13 @@
 | `ViewChanges` |  |
 | `ViewTemplate` |  |
 
+## TestData
+
+| Name | Description |
+| ---- | ----------- |
+| `TestHealthRead` |  |
+| `TestHealthWrite` |  |
+
 ## Accounts
 
 | Name | Description |
@@ -516,6 +542,12 @@
 | `UpdateBisectTask` |  |
 | `ViewBisectTask` |  |
 
+## BuildHealth
+
+| Name | Description |
+| ---- | ----------- |
+| `AddUpdateDeleteBuildHealthFilter` |  |
+
 ## Compute
 
 | Name | Description |
@@ -524,19 +556,6 @@
 | `GetComputeTasks` |  |
 | `UbaCacheRead` |  |
 | `UbaCacheWrite` |  |
-
-## Ddc
-
-| Name | Description |
-| ---- | ----------- |
-| `DdcReadObject` |  |
-| `DdcWriteObject` |  |
-| `DdcDeleteObject` |  |
-| `DdcDeleteBucket` |  |
-| `DdcDeleteNamespace` |  |
-| `DdcReadTransactionLog` |  |
-| `DdcWriteTransactionLog` |  |
-| `DdcAdminAction` |  |
 
 ## Devices
 
@@ -649,6 +668,13 @@
 | `ViewChanges` |  |
 | `ViewTemplate` |  |
 
+## TestData
+
+| Name | Description |
+| ---- | ----------- |
+| `TestHealthRead` |  |
+| `TestHealthWrite` |  |
+
 ## Accounts
 
 | Name | Description |
@@ -687,6 +713,12 @@
 | `UpdateBisectTask` |  |
 | `ViewBisectTask` |  |
 
+## BuildHealth
+
+| Name | Description |
+| ---- | ----------- |
+| `AddUpdateDeleteBuildHealthFilter` |  |
+
 ## Compute
 
 | Name | Description |
@@ -695,19 +727,6 @@
 | `GetComputeTasks` |  |
 | `UbaCacheRead` |  |
 | `UbaCacheWrite` |  |
-
-## Ddc
-
-| Name | Description |
-| ---- | ----------- |
-| `DdcReadObject` |  |
-| `DdcWriteObject` |  |
-| `DdcDeleteObject` |  |
-| `DdcDeleteBucket` |  |
-| `DdcDeleteNamespace` |  |
-| `DdcReadTransactionLog` |  |
-| `DdcWriteTransactionLog` |  |
-| `DdcAdminAction` |  |
 
 ## Devices
 
@@ -826,6 +845,13 @@
 | `ViewChanges` |  |
 | `ViewTemplate` |  |
 
+## TestData
+
+| Name | Description |
+| ---- | ----------- |
+| `TestHealthRead` |  |
+| `TestHealthWrite` |  |
+
 ## Accounts
 
 | Name | Description |
@@ -864,6 +890,12 @@
 | `UpdateBisectTask` |  |
 | `ViewBisectTask` |  |
 
+## BuildHealth
+
+| Name | Description |
+| ---- | ----------- |
+| `AddUpdateDeleteBuildHealthFilter` |  |
+
 ## Compute
 
 | Name | Description |
@@ -872,19 +904,6 @@
 | `GetComputeTasks` |  |
 | `UbaCacheRead` |  |
 | `UbaCacheWrite` |  |
-
-## Ddc
-
-| Name | Description |
-| ---- | ----------- |
-| `DdcReadObject` |  |
-| `DdcWriteObject` |  |
-| `DdcDeleteObject` |  |
-| `DdcDeleteBucket` |  |
-| `DdcDeleteNamespace` |  |
-| `DdcReadTransactionLog` |  |
-| `DdcWriteTransactionLog` |  |
-| `DdcAdminAction` |  |
 
 ## Devices
 
@@ -1016,6 +1035,13 @@
 | `ViewChanges` |  |
 | `ViewTemplate` |  |
 
+## TestData
+
+| Name | Description |
+| ---- | ----------- |
+| `TestHealthRead` |  |
+| `TestHealthWrite` |  |
+
 ## Accounts
 
 | Name | Description |
@@ -1054,6 +1080,12 @@
 | `UpdateBisectTask` |  |
 | `ViewBisectTask` |  |
 
+## BuildHealth
+
+| Name | Description |
+| ---- | ----------- |
+| `AddUpdateDeleteBuildHealthFilter` |  |
+
 ## Compute
 
 | Name | Description |
@@ -1062,19 +1094,6 @@
 | `GetComputeTasks` |  |
 | `UbaCacheRead` |  |
 | `UbaCacheWrite` |  |
-
-## Ddc
-
-| Name | Description |
-| ---- | ----------- |
-| `DdcReadObject` |  |
-| `DdcWriteObject` |  |
-| `DdcDeleteObject` |  |
-| `DdcDeleteBucket` |  |
-| `DdcDeleteNamespace` |  |
-| `DdcReadTransactionLog` |  |
-| `DdcWriteTransactionLog` |  |
-| `DdcAdminAction` |  |
 
 ## Devices
 
@@ -1212,6 +1231,13 @@
 | ---- | ----------- |
 | `ReadSymbols` | Ability to download symbols |
 
+## TestData
+
+| Name | Description |
+| ---- | ----------- |
+| `TestHealthRead` |  |
+| `TestHealthWrite` |  |
+
 ## Accounts
 
 | Name | Description |
@@ -1250,6 +1276,12 @@
 | `UpdateBisectTask` |  |
 | `ViewBisectTask` |  |
 
+## BuildHealth
+
+| Name | Description |
+| ---- | ----------- |
+| `AddUpdateDeleteBuildHealthFilter` |  |
+
 ## Compute
 
 | Name | Description |
@@ -1258,19 +1290,6 @@
 | `GetComputeTasks` |  |
 | `UbaCacheRead` |  |
 | `UbaCacheWrite` |  |
-
-## Ddc
-
-| Name | Description |
-| ---- | ----------- |
-| `DdcReadObject` |  |
-| `DdcWriteObject` |  |
-| `DdcDeleteObject` |  |
-| `DdcDeleteBucket` |  |
-| `DdcDeleteNamespace` |  |
-| `DdcReadTransactionLog` |  |
-| `DdcWriteTransactionLog` |  |
-| `DdcAdminAction` |  |
 
 ## Devices
 
@@ -1407,6 +1426,13 @@
 | Name | Description |
 | ---- | ----------- |
 | `ReadSymbols` |  |
+
+## TestData
+
+| Name | Description |
+| ---- | ----------- |
+| `TestHealthRead` |  |
+| `TestHealthWrite` |  |
 
 ## Tools
 
@@ -1453,6 +1479,12 @@
 | `UpdateBisectTask` |  |
 | `ViewBisectTask` |  |
 
+## BuildHealth
+
+| Name | Description |
+| ---- | ----------- |
+| `AddUpdateDeleteBuildHealthFilter` |  |
+
 ## Compute
 
 | Name | Description |
@@ -1461,19 +1493,6 @@
 | `GetComputeTasks` |  |
 | `UbaCacheRead` |  |
 | `UbaCacheWrite` |  |
-
-## Ddc
-
-| Name | Description |
-| ---- | ----------- |
-| `DdcReadObject` |  |
-| `DdcWriteObject` |  |
-| `DdcDeleteObject` |  |
-| `DdcDeleteBucket` |  |
-| `DdcDeleteNamespace` |  |
-| `DdcReadTransactionLog` |  |
-| `DdcWriteTransactionLog` |  |
-| `DdcAdminAction` |  |
 
 ## Devices
 
@@ -1610,6 +1629,13 @@
 | Name | Description |
 | ---- | ----------- |
 | `ReadSymbols` |  |
+
+## TestData
+
+| Name | Description |
+| ---- | ----------- |
+| `TestHealthRead` |  |
+| `TestHealthWrite` |  |
 
 ## Tools
 

@@ -29,7 +29,3 @@ protected:
 
 	TSharedPtr< IPropertyHandle > SimplificationMethodPropertyHandle;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_5
-#include "GameFramework/WorldSettings.h"
-#endif

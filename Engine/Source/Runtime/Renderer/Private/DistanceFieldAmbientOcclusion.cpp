@@ -11,7 +11,7 @@
 #include "OneColorShader.h"
 #include "GlobalDistanceField.h"
 #include "FXSystem.h"
-#include "RendererModule.h"
+#include "LogRenderer.h"
 #include "PipelineStateCache.h"
 #include "VisualizeTexture.h"
 #include "RayTracing/RaytracingOptions.h"
@@ -136,6 +136,16 @@ FAutoConsoleVariableRef CVarAOGlobalDistanceFieldDetailedCheck(
 	TEXT("r.AOGlobalDistanceField.DetailedNecessityCheck"),
 	GAOGlobalDistanceFieldDetailedNecessityCheck,
 	TEXT("Whether to perform detailed necessity check in FSceneRenderer::ShouldPrepareGlobalDistanceField()."),
+	ECVF_RenderThreadSafe
+);
+
+// if the detailed necessity check (bShouldPrepareForMaterialsOrNiagara) succeeds, this cvar can be used
+// to control whether the GDF is prepared, regardless of whether DFAO is being used
+int32 GGlobalDistanceFieldDetailedNecessitySufficient = 0;
+FAutoConsoleVariableRef CVarGlobalDistanceFieldDetailedSufficient(
+	TEXT("r.GlobalDistanceField.DetailedNecessitySufficient"),
+	GGlobalDistanceFieldDetailedNecessitySufficient,
+	TEXT("Whether detailed necessity checks in FSceneRenderer::ShouldPrepareGlobalDistanceField() is sufficient to enabled GDF."),
 	ECVF_RenderThreadSafe
 );
 
@@ -334,7 +344,7 @@ FAutoConsoleCommandWithWorld ListMeshDistanceFieldsMemoryConsoleCommand(
 
 bool ShouldCompileDFNormalShaders(EShaderPlatform ShaderPlatform)
 {
-	return ShouldCompileDistanceFieldShaders(ShaderPlatform);
+	return ShouldCompileDistanceFieldAOShaders(ShaderPlatform);
 }
 
 class FComputeDistanceFieldNormalPS : public FGlobalShader
@@ -541,7 +551,7 @@ void GenerateBestSpacedVectors()
 
 		for (int32 i = 0; i < UE_ARRAY_COUNT(OriginalSpacedVectors9); i++)
 		{
-			UE_LOG(LogDistanceField, Log, TEXT("FVector(%f, %f, %f),"), OriginalSpacedVectors9[i].X, OriginalSpacedVectors9[i].Y, OriginalSpacedVectors9[i].Z);
+			UE_LOGF(LogDistanceField, Log, "FVector(%f, %f, %f),", OriginalSpacedVectors9[i].X, OriginalSpacedVectors9[i].Y, OriginalSpacedVectors9[i].Z);
 		}
 
 		int32 temp = 0;
@@ -672,11 +682,11 @@ void AllocateTileIntersectionBuffers(
 void ListDistanceFieldLightingMemory(const FScene* Scene, FSceneRenderer& SceneRenderer)
 {
 #if !NO_LOGGING
-	UE_LOG(LogRenderer, Log, TEXT("Shared GPU memory (excluding render targets)"));
+	UE_LOGF(LogRenderer, Log, "Shared GPU memory (excluding render targets)");
 
 	if (Scene->DistanceFieldSceneData.NumObjectsInBuffer > 0)
 	{
-		UE_LOG(LogRenderer, Log, TEXT("   Scene Object data %.3fMb"), Scene->DistanceFieldSceneData.GetCurrentObjectBuffers()->GetSizeBytes() / 1024.0f / 1024.0f);
+		UE_LOGF(LogRenderer, Log, "   Scene Object data %.3fMb", Scene->DistanceFieldSceneData.GetCurrentObjectBuffers()->GetSizeBytes() / 1024.0f / 1024.0f);
 	}
 #endif // !NO_LOGGING
 }
@@ -687,8 +697,6 @@ bool SupportsDistanceFieldAO(ERHIFeatureLevel::Type FeatureLevel, EShaderPlatfor
 		// Pre-GCN AMD cards have a driver bug that prevents the global distance field from being generated correctly
 		// Better to disable entirely than to display garbage
 		&& !GRHIDeviceIsAMDPreGCNArchitecture
-		// In case of iGPU we use the maximum feature level to differentiate between older and newer more capable iGPU
-		&& (!GRHIDeviceIsIntegrated || GMaxRHIFeatureLevel >= ERHIFeatureLevel::SM6)
 		&& DoesPlatformSupportDistanceFieldAO(ShaderPlatform)
 		&& IsUsingDistanceFields(ShaderPlatform);
 }
@@ -774,6 +782,11 @@ bool ShouldPrepareGlobalDistanceField(const FSceneRenderer* Renderer)
 		return bShouldPrepareForMaterialsOrNiagara;
 	}
 
+	if (GGlobalDistanceFieldDetailedNecessitySufficient && bShouldPrepareForMaterialsOrNiagara)
+	{
+		return true;
+	}
+
 	if (SupportsDistanceFieldAO(Renderer->FeatureLevel, Renderer->ShaderPlatform) && (bShouldPrepareForMaterialsOrNiagara || ShouldPrepareForDistanceFieldAO(Scene, ViewFamily, Renderer->AnyViewHasGIMethodSupportingDFAO())))
 	{
 		return true;
@@ -804,12 +817,6 @@ bool ShouldPrepareDistanceFieldScene(const FSceneRenderUpdateInputs& SceneUpdate
 
 	if (!DoesProjectSupportDistanceFields())
 	{
-		return false;
-	}
-
-	if (GRHIDeviceIsIntegrated && GMaxRHIFeatureLevel < ERHIFeatureLevel::SM6)
-	{
-		// In case of iGPU we use the maximum feature level to differentiate between older and newer more capable iGPU
 		return false;
 	}
 
@@ -874,7 +881,7 @@ void FDeferredShadingSceneRenderer::RenderDFAOAsIndirectShadowing(
 	const FSceneTextures& SceneTextures,
 	TArray<FRDGTextureRef>& DynamicBentNormalAOTextures)
 {
-	if (GDistanceFieldAOApplyToStaticIndirect && ShouldRenderDistanceFieldAO(Views, ViewFamily.EngineShowFlags) && ShouldRenderDistanceFieldLighting(Scene->DistanceFieldSceneData, Views))
+	if (GDistanceFieldAOApplyToStaticIndirect && ShouldRenderDistanceFieldAO(Views, ViewFamily.EngineShowFlags, AnyViewHasGIMethodSupportingDFAO()) && ShouldRenderDistanceFieldLighting(Scene->DistanceFieldSceneData, Views))
 	{
 		// Use the skylight's max distance if there is one, to be consistent with DFAO shadowing on the skylight
 		const float OcclusionMaxDistance = Scene->SkyLight && !Scene->SkyLight->bWantsStaticShadowing ? Scene->SkyLight->OcclusionMaxDistance : Scene->DefaultMaxDistanceFieldOcclusionDistance;
@@ -982,7 +989,7 @@ void FSceneRenderer::RenderDistanceFieldLighting(
 	}
 }
 
-bool ShouldRenderDistanceFieldAO(TConstArrayView<FViewInfo> Views, const FEngineShowFlags& EngineShowFlags)
+bool ShouldRenderDistanceFieldAO(TConstArrayView<FViewInfo> Views, const FEngineShowFlags& EngineShowFlags, bool bAnyViewHasGIMethodSupportingDFAO)
 {
 	bool bShouldRenderRTAO = false;
 	for (int ViewIndex = 0; ViewIndex < Views.Num(); ++ViewIndex)
@@ -991,6 +998,7 @@ bool ShouldRenderDistanceFieldAO(TConstArrayView<FViewInfo> Views, const FEngine
 	}
 
 	return EngineShowFlags.DistanceFieldAO
+		&& bAnyViewHasGIMethodSupportingDFAO
 		&& !bShouldRenderRTAO
 		&& !EngineShowFlags.VisualizeDistanceFieldAO
 		&& !EngineShowFlags.VisualizeMeshDistanceFields

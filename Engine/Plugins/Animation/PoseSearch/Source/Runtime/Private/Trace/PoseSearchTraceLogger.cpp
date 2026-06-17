@@ -4,13 +4,15 @@
 #include "Animation/AnimInstanceProxy.h"
 #include "Animation/AnimNodeBase.h"
 #include "Components/SkeletalMeshComponent.h"
-#include "PoseSearch/PoseSearchCustomVersion.h"
 #include "PoseSearch/PoseSearchDatabase.h"
+#include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
 #include "Trace/Trace.inl"
 #include "TraceFilter.h"
 
-UE_TRACE_CHANNEL_DEFINE(PoseSearchChannel);
+UE_TRACE_CHANNEL_DEFINE(PoseSearchChannel, "Traces motion matching animation state data for the PoseSearch system. Captures serialized pose data, \
+velocities, search costs, database information, and real-time animation search operations for debugging animation \
+matching decisions.");
 
 // No custom versions applied when loading.
 UE_TRACE_EVENT_BEGIN(PoseSearch, MotionMatchingState)
@@ -92,6 +94,23 @@ FArchive& operator<<(FArchive& Ar, FTraceMotionMatchingStateMessage& State)
 	return Ar;
 }
 
+void FTraceMotionMatchingStateMessage::Input(FPoseSearchCustomVersion::Type CustomVersionType, TConstArrayView<uint8> Data)
+{
+	FCustomVersionContainer CustomVersionContainer;
+
+	FMemoryReaderView Archive(Data);
+	if (CustomVersionType != FPoseSearchCustomVersion::BeforeCustomVersionWasAdded)
+	{
+		// Ensure we have the version that matches this RouteId event.
+		CustomVersionContainer.SetVersion(FPoseSearchCustomVersion::GUID, CustomVersionType, TEXT("Dev-PoseSearch-Version"));
+	}
+
+	Archive.SetCustomVersions(CustomVersionContainer);
+	// setting SetFilterEditorOnly to have archived data sharable between game and editor
+	Archive.SetFilterEditorOnly(true);
+	Archive << *this;
+}
+
 void FTraceMotionMatchingStateMessage::Output()
 {
 #if OBJECT_TRACE_ENABLED
@@ -102,7 +121,8 @@ void FTraceMotionMatchingStateMessage::Output()
 	FCustomVersionContainer CustomVersionContainer;
 	CustomVersionContainer.SetVersion(FPoseSearchCustomVersion::GUID, FPoseSearchCustomVersion::LatestVersion, TEXT("Dev-PoseSearch-Version"));
 	Archive.SetCustomVersions(CustomVersionContainer);
-	
+	// setting SetFilterEditorOnly to have archived data sharable between game and editor
+	Archive.SetFilterEditorOnly(true);
 	Archive << *this;
 	UE_TRACE_LOG(PoseSearch, MotionMatchingState3, PoseSearchChannel) << MotionMatchingState3.Data(ArchiveData.GetData(), ArchiveData.Num());
 #endif
@@ -138,80 +158,6 @@ const FTraceMotionMatchingStatePoseEntry* FTraceMotionMatchingStateMessage::GetC
 	}
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	return nullptr;
-}
-
-FText FTraceMotionMatchingStateMessage::GenerateSearchName() const
-{
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	TStringBuilder<256> StringBuilder;
-	bool bAddDatabasesSeparator = false;
-	for (const FTraceMotionMatchingStateDatabaseEntry& DbEntry : DatabaseEntries)
-	{
-		if (bAddDatabasesSeparator)
-		{
-			StringBuilder.Append(" - ");
-		}
-
-		if (const UPoseSearchDatabase* Database = GetObjectFromId<UPoseSearchDatabase>(DbEntry.DatabaseId))
-		{
-			StringBuilder.Append(Database->GetName());
-		}
-		else
-		{
-			StringBuilder.Append("Unknown");
-		}
-		
-		bAddDatabasesSeparator = true;
-	}
-
-	if (Roles.Num() > 1)
-	{
-		if (Roles.Num() != SkeletalMeshComponentIds.Num())
-		{
-			StringBuilder.Append("Error!");
-		}
-		else
-		{
-			StringBuilder.Append(" [");
-
-			bool bAddRolesSeparator = false;
-
-			for (int32 RoleIndex = 0; RoleIndex < Roles.Num(); ++RoleIndex)
-			{
-				if (bAddRolesSeparator)
-				{
-					StringBuilder.Append(" - ");
-				}
-
-				StringBuilder.Append(Roles[RoleIndex].ToString());
-
-				StringBuilder.Append(": ");
-
-				if (const USkeletalMeshComponent* SkeletalMeshComponent = GetObjectFromId<USkeletalMeshComponent>(SkeletalMeshComponentIds[RoleIndex]))
-				{
-					if (const AActor* Actor = SkeletalMeshComponent->GetOwner())
-					{
-						StringBuilder.Append(Actor->GetName());
-					}
-					else
-					{
-						StringBuilder.Append("Error!");
-					}
-				}
-				else
-				{
-					StringBuilder.Append("Error!");
-				}
-
-				bAddRolesSeparator = true;
-			}
-
-			StringBuilder.Append("]");
-		}
-	}
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
-	return FText::FromString(StringBuilder.ToString());
 }
 
 } // namespace UE::PoseSearch

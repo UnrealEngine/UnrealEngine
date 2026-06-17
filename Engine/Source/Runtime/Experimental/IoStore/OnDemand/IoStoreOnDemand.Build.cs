@@ -9,6 +9,7 @@ public class IoStoreOnDemand : ModuleRules
 		PublicDependencyModuleNames.Add("Core");
 		PublicDependencyModuleNames.Add("IoStoreOnDemandCore");
 		PublicDependencyModuleNames.Add("TraceLog");
+		PublicDependencyModuleNames.Add("DownlinkBandwidthManager");
 		PrivateDependencyModuleNames.AddRange(
 			new string[] {
 				"Analytics",

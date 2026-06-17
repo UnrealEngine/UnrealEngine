@@ -11,6 +11,7 @@
 #include "Mac/MacPlatformProperties.h"
 
 #if WITH_ENGINE
+#include "RHI.h"
 #include "TextureResource.h"
 #include "StaticMeshResources.h"
 #endif // WITH_ENGINE
@@ -55,6 +56,33 @@ public:
 		if (Feature == ETargetPlatformFeatures::CanCookPackages)
 		{
 			return HAS_EDITOR_DATA;
+		}
+		
+		if(Feature == ETargetPlatformFeatures::MobileRendering)
+		{
+			static bool bEnableMobileRenderingFeatureOnMac = false;
+
+#if WITH_ENGINE
+			static bool bHasCachedValue = false;
+			if (!bHasCachedValue)
+			{
+				TArray<FName> TargetedShaderFormats;
+				GetAllTargetedShaderFormats(TargetedShaderFormats);
+
+				for (const FName& Format : TargetedShaderFormats)
+				{
+					if (IsMobilePlatform(ShaderFormatToLegacyShaderPlatform(Format)))
+					{
+						bEnableMobileRenderingFeatureOnMac = true;
+						break;
+					}
+				}
+				
+				bHasCachedValue = true;
+			}
+#endif
+			
+			return bEnableMobileRenderingFeatureOnMac;
 		}
 
 		return TSuper::SupportsFeature(Feature);
@@ -117,11 +145,6 @@ public:
 
 #endif //WITH_ENGINE
 
-	static FORCEINLINE bool SupportsRayTracing()
-	{
-		return true;
-	}
-
 	virtual bool UsesRayTracing() const override
 	{
 		bool bEnableRayTracing = false;
@@ -129,8 +152,25 @@ public:
 	 
 		return bEnableRayTracing;
 	}
+	
+	virtual ERayTracingRuntimeMode GetRayTracingMode() const override
+	{
+		if (!TTargetPlatformSettingsBase<TProperties>::UsesRayTracing())
+		{
+			return ERayTracingRuntimeMode::Disabled;
+		}
+
+		return TTargetPlatformSettingsBase<TProperties>::ParseRuntimeRayTracingMode(TEXT("/Script/MacTargetPlatform.MacTargetSettings"));
+	}
+
 	//~ End ITargetPlatform Interface
 
+
+	virtual bool IsRunningPlatform() const override
+	{
+		// Must be Mac platform as editor for this to be considered a running platform
+		return PLATFORM_MAC && !UE_SERVER && !UE_GAME && WITH_EDITOR && HAS_EDITOR_DATA;
+	}
 private:
 
 #if WITH_ENGINE

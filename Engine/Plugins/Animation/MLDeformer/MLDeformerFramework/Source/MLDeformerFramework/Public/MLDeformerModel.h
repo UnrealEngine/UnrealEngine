@@ -61,18 +61,8 @@ enum class EMLDeformerSkinningMode : int8
 
 namespace UE::MLDeformer
 {
-	/** The memory usage request flags, which you pass UMLDeformer::GetMemUsageInBytes method. */
-	enum class EMemUsageRequestFlags : uint8
-	{
-		/** Get the uncooked memory, so inside the editor. */
-		Uncooked,
-
-		/** Get the memory usage as we if are cooked. */
-		Cooked
-	};
-
 	/**
-	 * The vertex map, but in a GPU buffer. 
+	 * The vertex map, but in a GPU buffer.
 	 * This map basically has a DCC vertex number for every render vertex.
 	 * So if a cube requires 32 render vertices, there will be 32 ints inside this buffer, and each item in this buffer
 	 * will in this specific example case contain a value between 0 and 7, as a cube has only 8 vertices.
@@ -118,8 +108,6 @@ class UMLDeformerModel
 	GENERATED_BODY()
 
 public:
-	DECLARE_MULTICAST_DELEGATE(FNeuralNetworkModifyDelegate);
-
 	/** Delegate used to signal that the UMLDeformerModelInstance should be reinitialized. The ML Deformer component will connect to this to be informed about needing to reinit the instance. */
 	DECLARE_MULTICAST_DELEGATE(FMLDeformerReinitModelInstancesDelegate)
 
@@ -179,16 +167,6 @@ public:
 	 * @return Returns true if LOD is supported, otherwise false is returned, which means it only works on LOD0.
 	 */
 	virtual bool DoesSupportLOD() const						{ return false; }
-
-	/**
-	 * Does this model support deformer quality levels?
-	 * For example Morph based models can disable certain morph targets based on this quality level.
-	 * On default this is disabled for models. You can override this method and make it return true to support it.
-	 * Morph based models on enable this on default.
-	 * @return Returns true when Deformer Quality is supported, otherwise false is returned.
-	 */
-	UE_DEPRECATED(5.4, "This method will be removed.")
-	virtual bool DoesSupportQualityLevels() const			{ return false; }
 
 	/**
 	 * Check whether the neural network of this model should run on the GPU or not.
@@ -318,14 +296,6 @@ public:
 	UE_API bool IsMemUsageInvalidated() const;
 
 	/**
-	 * Get the memory usage for this model.
-	 * @param Flags The memory request flags.
-	 * @return The number of bytes that this model uses.
-	 */
-	UE_DEPRECATED(5.4, "This method will be removed.")
-	uint64 GetMemUsageInBytes(UE::MLDeformer::EMemUsageRequestFlags Flags) const { return 0; }
-
-	/**
 	 * Get the estimated size of the asset on disk. This is the uncooked asset, which is larger than the cooked one.
 	 * @return The size in bytes.
 	 */
@@ -361,8 +331,6 @@ public:
 	UE_API virtual void BeginDestroy() override;
 	UE_API virtual bool IsReadyForFinishDestroy() override;
 	UE_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
-	UE_DEPRECATED(5.4, "Implement the version that takes FAssetRegistryTagsContext instead.")
-	UE_API virtual void GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const override;
 	// ~END UObject overrides.
 
 	// IBoneReferenceSkeletonProvider overrides.
@@ -419,14 +387,6 @@ public:
 	const UE::MLDeformer::FVertexMapBuffer& GetVertexMapBuffer() const	{ return VertexMapBuffer; }
 
 	/**
-	 * Get the neural network modified delegate.
-	 * This triggers when the neural network pointers changes.
-	 * @return A reference to the delegate.
-	 */
-	UE_DEPRECATED(5.2, "This delegate will be removed.")
-	FNeuralNetworkModifyDelegate& GetNeuralNetworkModifyDelegate()				{ return NeuralNetworkModifyDelegate_DEPRECATED; }
-
-	/**
 	 * Get the delegate which will be called when to inform when the model instance needs to be reinitialized.
 	 * The ML Deformer component will hook into this for example. This is broadcast when something changes in the structure, such as when
 	 * training finished and the neural network changed.
@@ -475,37 +435,6 @@ public:
 	UE_API void InitVertexMap();
 
 	/**
-	 * Check whether we should include bone transforms as input to the model during training or not.
-	 * @return Returns true when bone transformations should be a part of the network inputs, during the training process.
-	 */
-	UE_DEPRECATED(5.3, "This method and property has been removed and shouldn't be used anymore.")
-	bool ShouldIncludeBonesInTraining() const					{ PRAGMA_DISABLE_DEPRECATION_WARNINGS; return bIncludeBones_DEPRECATED; PRAGMA_ENABLE_DEPRECATION_WARNINGS; }
-
-	/**
-	 * Set whether we want to include bones during training or not.
-	 * This will make bone transforms part of the neural network inputs.
-	 * @param bInclude Set to true if you wish bone transforms to be included during training and at inference time.
-	 */
-	UE_DEPRECATED(5.3, "This method and property has been removed and shouldn't be used anymore.")
-	void SetShouldIncludeBonesInTraining(bool bInclude)			{ PRAGMA_DISABLE_DEPRECATION_WARNINGS; bIncludeBones_DEPRECATED = bInclude; PRAGMA_ENABLE_DEPRECATION_WARNINGS; }
-
-	/**
-	 * Check whether we should include curve values as input to the model during training or not.
-	 * Curve values are single floats.
-	 * @return Returns true when curve values should be a part of the network inputs, during the training process.
-	 */
-	UE_DEPRECATED(5.3, "This method and property has been removed and shouldn't be used anymore.")
-	bool ShouldIncludeCurvesInTraining() const					{ PRAGMA_DISABLE_DEPRECATION_WARNINGS; return bIncludeCurves_DEPRECATED; PRAGMA_ENABLE_DEPRECATION_WARNINGS; }
-
-	/**
-	 * Set whether we want to include curves during training.
-	 * This will make curves part of the neural network inputs.
-	 * @param bInclude Set to true to include curves during training and inference time.
-	 */
-	UE_DEPRECATED(5.3, "This method and property has been removed and shouldn't be used anymore.")
-	void SetShouldIncludeCurvesInTraining(bool bInclude)		{ PRAGMA_DISABLE_DEPRECATION_WARNINGS; bIncludeCurves_DEPRECATED = bInclude; PRAGMA_ENABLE_DEPRECATION_WARNINGS; }
-
-	/**
 	 * The delegate that gets fired when a property value changes.
 	 * @return A reference to the delegate.
 	 */
@@ -537,25 +466,6 @@ public:
 	 *         the UMLDeformerVizSettings base class. This never return a nullptr.
 	 */
 	UMLDeformerVizSettings* GetVizSettings() const				{ return VizSettings; }
-
-	/**
-	 * Get the animation sequence that is used during training.
-	 * Each frame of this anim sequence will contain a training pose.
-	 * @return A pointer to the animation sequence used for training.
-	 */
-	UE_DEPRECATED(5.4, "This method will be removed. Please look at FMLDeformerEditorModel::GetActiveTrainingInputAnimIndex().")
-	const UAnimSequence* GetAnimSequence() const				{ return nullptr; }
-
-	UE_DEPRECATED(5.4, "This method will be removed. Please look at FMLDeformerEditorModel::GetActiveTrainingInputAnimIndex().")
-	UAnimSequence* GetAnimSequence()							{ return nullptr; }
-
-	/**
-	 * Set the animation sequence object to use for training.
-	 * Keep in mind that the editor still needs to handle a change of this property for things to be initialized correctly.
-	 * @param AnimSeq The animation sequence to use for training.
-	 */
-	UE_DEPRECATED(5.4, "This method will be removed.")
-	void SetAnimSequence(UAnimSequence* AnimSeq)				{}
 
 	/**
 	 * Get the maximum number of training frames to use during training.
@@ -604,7 +514,6 @@ public:
 
 	/**
 	 * Set the list of bones that should be included during training.
-	 * This list is ignored if ShouldIncludeBonesInTraining() returns false.
 	 * If the list is empty, all bones will be included.
 	 * @param List The list of bones to include.
 	 */
@@ -625,29 +534,10 @@ public:
 
 	/**
 	 * Set the list of curves that should be included during training.
-	 * This list is ignored if ShouldIncludeCurvesInTraining() returns false.
 	 * If the list is empty, all curves will be included.
 	 * @param List The list of curves to include.
 	 */
 	void SetCurveIncludeList(const TArray<FMLDeformerCurveReference>& List)	{ CurveIncludeList = List; }
-
-	/**
-	 * Get the delta cutoff length. Deltas that have a length larger than this length will be set to zero.
-	 * This can be useful when there are some vertices that due to incorrect data have a very long length.
-	 * Skipping those deltas will prevent issues.
-	 * @return The length after which deltas will be ignored. So anything delta length larger than this value will be ignored.
-	 */
-	UE_DEPRECATED(5.5, "The delta cutoff length has been removed and it not used anymore.")
-	float GetDeltaCutoffLength() const										{ return 100000.0f; }
-
-	/**
-	 * Set the delta cutoff length. Deltas that are larger than this length will be set to zero.
-	 * This can be useful when there are some vertices that due to incorrect data have a very long length.
-	 * Skipping those deltas will prevent issues.
-	 * @param Length The new delta cutoff length.
-	 */
-	UE_DEPRECATED(5.5, "The delta cutoff length has been removed and it not used anymore.")
-	void SetDeltaCutoffLength(float Length)									{ }
 
 	/**
 	 * Set the visualization settings object.
@@ -670,9 +560,6 @@ public:
 	void SetTrainingDataProcessorSettings(UMLDeformerTrainingDataProcessorSettings* Settings)	{ TrainingDataProcessorSettings = Settings; }
 
 	// Get property names.
-	UE_DEPRECATED(5.4, "This method will be removed.")
-	static FName GetAnimSequencePropertyName()			{ return GET_MEMBER_NAME_CHECKED(UMLDeformerModel, AnimSequence_DEPRECATED); }
-
 	static FName GetSkeletalMeshPropertyName()			{ return GET_MEMBER_NAME_CHECKED(UMLDeformerModel, SkeletalMesh); }
 	static FName GetAlignmentTransformPropertyName()	{ return GET_MEMBER_NAME_CHECKED(UMLDeformerModel, AlignmentTransform); }
 	static FName GetBoneIncludeListPropertyName()		{ return GET_MEMBER_NAME_CHECKED(UMLDeformerModel, BoneIncludeList); }
@@ -680,15 +567,6 @@ public:
 	static FName GetMaxTrainingFramesPropertyName()		{ return GET_MEMBER_NAME_CHECKED(UMLDeformerModel, MaxTrainingFrames); }
 	static FName GetMaxNumLODsPropertyName()			{ return GET_MEMBER_NAME_CHECKED(UMLDeformerModel, MaxNumLODs); }
 	static FName GetTrainingDevicePropertyName()		{ return GET_MEMBER_NAME_CHECKED(UMLDeformerModel, TrainingDevice); }
-
-	UE_DEPRECATED(5.3, "This property has been removed and shouldn't be used anymore.")
-	static FName GetShouldIncludeBonesPropertyName()	{ PRAGMA_DISABLE_DEPRECATION_WARNINGS; return GET_MEMBER_NAME_CHECKED(UMLDeformerModel, bIncludeBones_DEPRECATED); PRAGMA_ENABLE_DEPRECATION_WARNINGS; }
-
-	UE_DEPRECATED(5.3, "This property has been removed and shouldn't be used anymore.")
-	static FName GetShouldIncludeCurvesPropertyName()	{ PRAGMA_DISABLE_DEPRECATION_WARNINGS; return GET_MEMBER_NAME_CHECKED(UMLDeformerModel, bIncludeCurves_DEPRECATED); PRAGMA_ENABLE_DEPRECATION_WARNINGS; }
-
-	UE_DEPRECATED(5.5, "The delta cutoff length has been removed and it not used anymore.")
-	static FName GetDeltaCutoffLengthPropertyName()		{ PRAGMA_DISABLE_DEPRECATION_WARNINGS; return GET_MEMBER_NAME_CHECKED(UMLDeformerModel, DeltaCutoffLength_DEPRECATED); PRAGMA_ENABLE_DEPRECATION_WARNINGS; }
 #endif	// #if WITH_EDITORONLY_DATA
 
 protected:
@@ -731,10 +609,6 @@ protected:
 	/** Estimated main memory usage. */
 	uint64 MemUsageInBytes = 0;
 
-	/** The cooked memory usage. */
-	UE_DEPRECATED(5.4, "This member will be removed. You most likely want to store this value inside the CookedAssetSize member.")
-	uint64 CookedMemUsageInBytes = 0;
-
 	/** Estimated editor asset size. */
 	uint64 EditorAssetSizeInBytes = 0;
 
@@ -775,9 +649,6 @@ private:
 
 	/** Fence used in render thread cleanup on destruction. */
 	FRenderCommandFence RenderResourceDestroyFence;
-
-	/** Delegate that will be called immediately before the NeuralNetwork is changed. */
-	FNeuralNetworkModifyDelegate NeuralNetworkModifyDelegate_DEPRECATED;
 
 	/** Delegate used to trigger reinitialization of the model instance. */
 	FMLDeformerReinitModelInstancesDelegate ReinitModelInstanceDelegate;
@@ -828,14 +699,6 @@ private:
 	/** The skeletal mesh that represents the linear skinned mesh. */
 	UPROPERTY(EditAnywhere, Category = "Base Mesh")
 	TObjectPtr<USkeletalMesh> SkeletalMesh;
-
-	/** The number of floats per bone in network input. */
-	UE_DEPRECATED(5.3, "This will be removed")
-	static constexpr int32 NumFloatsPerBone = 6;
-
-	/** The number of floats per curve in network input. */
-	UE_DEPRECATED(5.3, "This will be removed")
-	static constexpr int32 NumFloatsPerCurve = 1;
 
 #if WITH_EDITORONLY_DATA
 	UPROPERTY()

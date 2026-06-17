@@ -46,7 +46,7 @@ private:
 
 	bool IsTagHandleSelected(FAvaTagHandle InTagHandle) const;
 
-	void OnTagHandleSelectionChanged(const FAvaTagHandle& InTagHandle, bool bInIsSelected);
+	DLLEXPORT void OnTagHandleSelectionChanged(const FAvaTagHandle& InTagHandle, bool bInIsSelected);
 
 	FText GetValueDisplayText() const;
 
@@ -70,4 +70,6 @@ private:
 	TArray<TSharedPtr<FAvaTagHandle>> TagOptions;
 
 	bool bRequestOpenTagCollectionPicker = false;
+
+	friend class UAvaTagCollectionHelper;
 };

@@ -14,6 +14,8 @@ FExternalUIEOSGS::FExternalUIEOSGS(FOnlineServicesEpicCommon& InServices)
 {
 }
 
+FExternalUIEOSGS::~FExternalUIEOSGS() = default;
+
 void FExternalUIEOSGS::Initialize()
 {
 	Super::Initialize();
@@ -74,9 +76,13 @@ TOnlineAsyncOpHandle<FExternalUIProcessDisplaySettingsUpdatedImp> FExternalUIEOS
 	{
 		const FExternalUIProcessDisplaySettingsUpdatedImp::Params& Params = InAsyncOp.GetParams();
 
-		UE_LOG(LogOnlineServices, Log, TEXT("[FExternalUIEOSGS::ProcessDisplaySettingsUpdatedImplOp] Display settings changed notification received. bIsVisible: %s, bIsExclusiveInput: %s"), *::LexToString(Params.bIsVisible), *::LexToString(Params.bIsExclusiveInput));
+		UE_LOGF(LogOnlineServices, Log, "[FExternalUIEOSGS::ProcessDisplaySettingsUpdatedImplOp] Display settings changed notification received. bIsVisible: %ls, bIsExclusiveInput: %ls", *::LexToString(Params.bIsVisible), *::LexToString(Params.bIsExclusiveInput));
 
-		OnExternalUIStatusChangedEvent.Broadcast(FExternalUIStatusChanged{ Params.bIsExclusiveInput });
+		if (Params.bIsExclusiveInput != bLastReportedExclusiveInput)
+		{
+			bLastReportedExclusiveInput = Params.bIsExclusiveInput;
+			OnExternalUIStatusChangedEvent.Broadcast(FExternalUIStatusChanged{ Params.bIsExclusiveInput });
+		}
 
 		InAsyncOp.SetResult(FExternalUIProcessDisplaySettingsUpdatedImp::Result{});
 	})

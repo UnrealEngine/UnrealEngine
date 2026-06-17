@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CompositeLayerBase.h"
+#include "CompositeSpawnableBinding.h"
 
 #include "CompositeLayerSceneCapture.generated.h"
 
@@ -10,11 +11,12 @@
 
 class AActor;
 class UPrimitiveComponent;
-class FEditPropertyChain;
+class USceneCaptureComponent2D;
 
 /**
-* Layer for scene capture (or custom render pass) render integration.
-*/
+ * Layer that renders selected primitives through a scene capture (or inlined custom render pass) and merges the result.
+ * By default, registered primitives are hidden from the main render so they are rendered exclusively into this capture.
+ */
 UCLASS(MinimalAPI, BlueprintType, Blueprintable, EditInlineNew, CollapseCategories, meta = (DisplayName = "Scene Capture"))
 class UCompositeLayerSceneCapture : public UCompositeLayerBase
 {
@@ -27,20 +29,25 @@ public:
 	/** Destructor. */
 	UE_API virtual ~UCompositeLayerSceneCapture();
 	
-	UE_API virtual void OnRemoved(const UWorld* World) override;
+	UE_API virtual void OnRemoved(ACompositeActor* LastOwner) override;
 
 	//~ Begin UObject Interface
 	UE_API virtual void BeginDestroy() override;
 
 #if WITH_EDITOR
+	UE_API virtual void PreEditChange(FProperty* PropertyAboutToChange) override;
 	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	UE_API virtual void PreEditUndo() override;
 	UE_API virtual void PostEditUndo() override;
+	UE_API virtual void PostTransacted(const FTransactionObjectEvent& TransactionEvent) override;
 #endif
 	//~ End UObject Interface
 
-	/** Getter function to override, returning pass layer proxies to be passed to the render thread. (Proxy objects should be allocated from the provided allocator.) */
-	UE_API virtual bool GetProxy(FTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator, FCompositeCorePassProxy*& OutProxy) const override;
+	/** End-of-frame update callback. */
+	UE_API virtual void OnEndOfFrameUpdate(UWorld* InWorld) override;
+
+	UE_API virtual bool GetIsActive() const override;
+	UE_API virtual FCompositeCorePassProxy* GetProxy(const UE::CompositeCore::FPassInputDecl& InputDecl, FCompositeTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator) const override;
 
 	/** Get reflection & shadow caster actors. */
 	UFUNCTION(BlueprintGetter)
@@ -66,47 +73,52 @@ public:
 	UFUNCTION(BlueprintSetter)
 	UE_API void SetVisibleInSceneCaptureOnly(bool bInVisible);
 
-	/** Sub-passes applied during post-processing. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Instanced, Category = "", meta = (DisallowedClasses = "/Script/Composite.CompositePassDistortion", DisplayAfter = "bCustomRenderPass"))
-	TArray<TObjectPtr<UCompositePassBase>> LayerPasses;
+	/** Get the render target resolution for the scene capture. */
+	UFUNCTION(BlueprintGetter)
+	UE_API FIntPoint GetRenderTargetResolution() const { return RenderTargetResolution; }
+
+	/** Set the render target resolution for the scene capture. */
+	UFUNCTION(BlueprintSetter)
+	UE_API void SetRenderTargetResolution(FIntPoint InRenderTargetResolution);
 
 private:
+
 	/** Convenience function to access the actor-managed scene capture component. */
 	class UCompositeSceneCapture2DComponent* GetSceneCaptureComponent() const;
 
 	/** Update scene capture visibility on registered mesh actors primitives. */
-	void UpdatePrimitiveVisibilityState();
-	
+	void UpdatePrimitiveVisibilityState(bool bInVisibleInSceneCaptureOnly) const;
+
 	/** Restore scene capture visibility on registered mesh actors primitives. */
-	void RestorePrimitiveVisibilityState();
+	void RestorePrimitiveVisibilityState()  const;
 
-	/** Update scene capture show only components. */
-	void UpdateSceneCaptureComponents(USceneCaptureComponent2D& SceneCaptureComponent) const;
-
-	/** 5.7 hotfix: End of frame callback. */
-	void OnEndOfFrameUpdate(UWorld* InWorld);
-
-#if WITH_EDITOR
-	/** 5.7 hotfix: Replacement for PreEditChange which can't be override in a hotfix. */
-	void OnObjectPreEditChange(UObject* Object, const FEditPropertyChain& EditPropertyChain);
-#endif
+	/** Apply actor-change side effects (visibility, scene capture update) without touching spawnable bindings. */
+	void SetActorsInternal(TArray<TSoftObjectPtr<AActor>> InActors);
 
 	/**
 	 * List of actors to be rendered from the scene capture.
-	 * 
+	 *
 	 * Automatically sets the scene capture's ShowOnlyComponents when updated.
 	*/
-	UPROPERTY(EditAnywhere, BlueprintGetter = GetActors, BlueprintSetter = SetActors, Category = "", meta = (AllowPrivateAccess = true))
+	UPROPERTY(EditAnywhere, BlueprintGetter = GetActors, BlueprintSetter = SetActors, Category = "Composite", meta = (AllowPrivateAccess = true))
 	TArray<TSoftObjectPtr<AActor>> Actors;
 
+	/** Parallel spawnable binding data for the Actors array. */
+	UPROPERTY()
+	FCompositeSpawnableBindings SpawnableBindings;
+
 #if WITH_EDITORONLY_DATA
-	UE_DEPRECATED(5.7, "CachedVisibilityInSceneCapture has been deprecated in the 5.7.2 hotfix.")
-	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "CachedVisibilityInSceneCapture has been deprecated in the 5.7.2 hotfix."))
+	UE_DEPRECATED(5.8, "CachedVisibilityInSceneCapture is now deprecated.")
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "CachedVisibilityInSceneCapture is now deprecated."))
 	TMap<TWeakObjectPtr<UPrimitiveComponent>, bool> CachedVisibilityInSceneCapture;
 #endif
 
+	/** Render target resolution for the scene capture. */
+	UPROPERTY(EditAnywhere, BlueprintGetter = GetRenderTargetResolution, BlueprintSetter = SetRenderTargetResolution, Interp, Category = "Composite", meta = (AllowPrivateAccess = true))
+	FIntPoint RenderTargetResolution;
+
 	/** Visibility setting applied to registered actors. By default, registered meshes will only be visible in scene captures and no longer in the main render. */
-	UPROPERTY(EditAnywhere, BlueprintGetter = IsVisibleInSceneCaptureOnly, BlueprintSetter = SetVisibleInSceneCaptureOnly, Category = "", meta = (AllowPrivateAccess = true))
+	UPROPERTY(EditAnywhere, BlueprintGetter = IsVisibleInSceneCaptureOnly, BlueprintSetter = SetVisibleInSceneCaptureOnly, Category = "Composite", meta = (AllowPrivateAccess = true))
 	bool bVisibleInSceneCaptureOnly;
 
 	/**
@@ -114,7 +126,7 @@ private:
 	 * 
 	 * Automatically sets the scene capture's CaptureSource, bRenderInMainRenderer & bIgnoreScreenPercentage when updated.
 	 */
-	UPROPERTY(EditAnywhere, BlueprintGetter = IsCustomRenderPass, BlueprintSetter = SetCustomRenderPass, Category = "", meta = (AllowPrivateAccess = true))
+	UPROPERTY(EditAnywhere, BlueprintGetter = IsCustomRenderPass, BlueprintSetter = SetCustomRenderPass, Category = "Composite", meta = (AllowPrivateAccess = true))
 	bool bCustomRenderPass;
 
 	friend class FCompositeLayerSceneCaptureCustomization;

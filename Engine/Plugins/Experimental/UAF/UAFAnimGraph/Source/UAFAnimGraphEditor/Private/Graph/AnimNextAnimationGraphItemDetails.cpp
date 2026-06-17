@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AnimNextAnimationGraphItemDetails.h"
 
@@ -6,7 +6,6 @@
 #include "ClassIconFinder.h"
 #include "Toolkits/AssetEditorToolkitMenuContext.h"
 #include "Entries/AnimNextAnimationGraphEntry.h"
-#include "InstancedStruct.h"
 #include "WorkspaceItemMenuContext.h"
 #include "IWorkspaceEditor.h"
 #include "ScopedTransaction.h"

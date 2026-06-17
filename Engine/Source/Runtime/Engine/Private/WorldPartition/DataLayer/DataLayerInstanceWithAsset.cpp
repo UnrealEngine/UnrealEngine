@@ -61,7 +61,6 @@ TSubclassOf<UDataLayerInstanceWithAsset> UDataLayerInstanceWithAsset::GetDataLay
 void UDataLayerInstanceWithAsset::OnCreated(const UDataLayerAsset* Asset)
 {
 	checkf(Asset->IsA<UExternalDataLayerAsset>() == this->IsA<UExternalDataLayerInstance>(), TEXT("Only ExternalDataLayerInstance can reference ExternalDataLayerAsset"));
-	check(!GetDirectOuterWorldDataLayers()->HasDeprecatedDataLayers() || IsRunningCommandlet());
 
 	Modify(/*bAlwaysMarkDirty*/false);
 
@@ -209,7 +208,10 @@ void UDataLayerInstanceWithAsset::PostEditChangeProperty(FPropertyChangedEvent& 
 
 	if (PropertyName == GET_MEMBER_NAME_CHECKED(UDataLayerInstanceWithAsset, DataLayerAsset))
 	{
-		GetOuterWorldDataLayers()->ResolveActorDescContainers();
+		if (AWorldDataLayers* WorldDataLayers = GetOuterWorldDataLayers())
+		{
+			WorldDataLayers->ResolveActorDescContainers();
+		}
 	}
 }
 

@@ -9,8 +9,6 @@
 #include "RHI.h"
 #include "DataDrivenShaderPlatformInfo.h"
 
-DEFINE_LOG_CATEGORY_STATIC(LogRDG, Log, All);
-
 #define RDG_DUMP_GRAPH_PRODUCERS 1
 #define RDG_DUMP_GRAPH_RESOURCES 2
 #define RDG_DUMP_GRAPH_TRACKS 3
@@ -35,22 +33,22 @@ extern int32 GRDGDebugDisableTransientResources;
 extern int32 GRDGTransitionLog;
 extern int32 GRDGImmediateMode;
 extern int32 GRDGOverlapUAVs;
-extern bool  GRDGAllowRHIAccess;
-extern bool  GRDGAllowRHIAccessAsync;
+extern std::atomic<bool> GRDGAllowRHIAccess;
+extern std::atomic<bool> GRDGAllowRHIAccessAsync;
 
 class FRDGAllowRHIAccessScope
 {
 public:
 	FRDGAllowRHIAccessScope()
 	{
-		check(!GRDGAllowRHIAccess);
-		GRDGAllowRHIAccess = true;
+		check(!GRDGAllowRHIAccess.load(std::memory_order_relaxed));
+		GRDGAllowRHIAccess.store(true, std::memory_order_relaxed);
 	}
 
 	~FRDGAllowRHIAccessScope()
 	{
-		check(GRDGAllowRHIAccess);
-		GRDGAllowRHIAccess = false;
+		check(GRDGAllowRHIAccess.load(std::memory_order_relaxed));
+		GRDGAllowRHIAccess.store(false, std::memory_order_relaxed);
 	}
 };
 
@@ -140,7 +138,7 @@ extern int32 GRDGStatTransientTextureCount;
 extern int32 GRDGStatTransientBufferCount;
 extern int32 GRDGStatTransitionCount;
 extern int32 GRDGStatAliasingCount;
-extern int32 GRDGStatTransitionBatchCount;
+extern std::atomic_int32_t GRDGStatTransitionBatchCount;
 extern int32 GRDGStatMemoryWatermark;
 #endif
 
@@ -232,7 +230,7 @@ FORCEINLINE bool IsAsyncComputeSupported(EShaderPlatform ShaderPlatform)
 {
 	// Render pass merging and async compute are mutually exclusive since they are mutually dependent on each other (i.e. we can't
 	// merge render passes that involve async compute fences, since transitions would be relocated to the ends of the merged region).
-	return GRDGAsyncCompute > 0 && !IsImmediateMode() && !IsRenderPassMergeEnabled(ShaderPlatform) && GSupportsEfficientAsyncCompute && GRHISupportsSeparateDepthStencilCopyAccess && !GTriggerGPUProfile;
+	return GRDGAsyncCompute > 0 && !IsImmediateMode() && !IsRenderPassMergeEnabled(ShaderPlatform) && GSupportsEfficientAsyncCompute && GRHISupportsSeparateDepthStencilCopyAccess;
 }
 
 extern bool IsParallelExecuteEnabled(EShaderPlatform ShaderPlatform);

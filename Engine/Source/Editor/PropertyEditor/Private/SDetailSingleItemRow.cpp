@@ -26,6 +26,7 @@
 #include "Styling/StyleColors.h"
 #include "UObject/Field.h"
 #include "UserInterface/PropertyEditor/PropertyEditorConstants.h"
+#include "Widgets/Colors/SColorBlock.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SComboButton.h"
@@ -676,7 +677,18 @@ void SDetailSingleItemRow::Construct( const FArguments& InArgs, FDetailLayoutCus
 						if (PropertyPath->IsValid())
 						{
 							FConstructPropertyUpdatedWidgetBuilderArgs Args;
-							Args.ResetToDefaultAction = FExecuteAction::CreateSP(this, &SDetailSingleItemRow::OnResetToDefaultClicked);
+							Args.ResetToDefaultAction =	FExecuteAction::CreateSPLambda(this, [this]
+							{
+								this->OnResetToDefaultClicked();
+
+								if (TSharedPtr<FDetailTreeNode> OwnerTreeNodePinned = OwnerTreeNode.Pin())
+								{
+									if (TSharedPtr<IDetailsViewPrivate> DetailsView = OwnerTreeNodePinned->GetDetailsViewSharedPtr())
+									{
+										DetailsView->RequestForceRefresh();
+									}
+								}
+							});
 							Args.Objects = &Objects;
 							Args.PropertyPath = PropertyPath;
 							Args.Category = Category.IsValid() ? Category->GetCategoryName() : NAME_None;
@@ -814,26 +826,24 @@ void SDetailSingleItemRow::Construct( const FArguments& InArgs, FDetailLayoutCus
 	}
 	else
 	{
-		this->ChildSlot
-		[
-			SNew( SBorder )
+		TSharedRef<SWidget> ContentBorder = SNew(SBorder)
 			.BorderImage(FAppStyle::Get().GetBrush("DetailsView.GridLine"))
-			.Padding(FMargin(0.0f,0.0f,0.0f,1.0f))
+			.Padding(FMargin(0.0f, 0.0f, 0.0f, 1.0f))
 			.Clipping(EWidgetClipping::ClipToBounds)
 			[
 				SNew(SBox)
 				.MinDesiredHeight(PropertyEditorConstants::PropertyRowHeight)
 				[
-					SNew( SHorizontalBox )
+					SNew(SHorizontalBox)
 					+ SHorizontalBox::Slot()
 					.HAlign(HAlign_Fill)
 					.VAlign(VAlign_Fill)
 					[
-						SNew( SBorder )
+						SNew(SBorder)
 						.BorderImage(FAppStyle::Get().GetBrush("DetailsView.Highlight"))
 						.Padding_Lambda(GetHighlightBorderPadding)
 						[
-							SNew( SBorder )
+							SNew(SBorder)
 							.BorderImage(FAppStyle::Get().GetBrush("DetailsView.CategoryMiddle"))
 							.BorderBackgroundColor(this, &SDetailSingleItemRow::GetOuterBackgroundColor)
 							.Padding(0.0f)
@@ -843,8 +853,35 @@ void SDetailSingleItemRow::Construct( const FArguments& InArgs, FDetailLayoutCus
 						]
 					]
 				]
-			]
-		];
+			];
+
+		if (Category.IsValid() && Category->GetColor().IsSet())
+		{
+			this->ChildSlot
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot()
+				.Padding(0.f)
+				.MaxWidth(2.f)
+				[
+					SNew(SColorBlock)
+					.Color(Category->GetColor().GetValue())
+				]
+				+ SHorizontalBox::Slot()
+				.Padding(0.f)
+				.FillContentWidth(1.0f)
+				[
+					ContentBorder
+				]
+			];
+		}
+		else
+		{
+			this->ChildSlot
+			[
+				ContentBorder
+			];
+		}
 	}
 
 	STableRow< TSharedPtr< FDetailTreeNode > >::ConstructInternal(
@@ -856,6 +893,30 @@ void SDetailSingleItemRow::Construct( const FArguments& InArgs, FDetailLayoutCus
 			.OnCanAcceptDrop(CanAcceptDropDelegate),
 		InOwnerTableView
 	);
+}
+
+void SDetailSingleItemRow::SetPropertyColorationTarget(bool bSelectActors /*=false*/)
+{
+	const TSharedPtr<FPropertyNode> PropertyNode = GetPropertyNode();
+	const TSharedPtr<IPropertyHandle> PropertyHandle = GetPropertyHandle();		
+
+	if (PropertyNode.IsValid() && PropertyHandle.IsValid())
+	{
+		TSharedPtr<IDetailsViewPrivate> DetailsView = OwnerTreeNode.Pin()->GetDetailsViewSharedPtr();
+		TSharedPtr<IPropertyHandle> Handle = PropertyEditorHelpers::GetPropertyHandle(PropertyNode.ToSharedRef(), DetailsView->GetNotifyHook(), DetailsView->GetPropertyUtilities());
+
+		FString Value;
+		if (Handle->GetValueAsFormattedString(Value, PPF_Copy) == FPropertyAccess::Success)
+		{
+			FProperty* Property = PropertyHandle->GetProperty();
+
+			TSharedRef<FEditPropertyChain> PropertyChain = PropertyNode->BuildPropertyChain(Property);
+			check(PropertyChain.IsUnique());
+
+			FProperty* TopProperty = PropertyChain->GetHead()->GetValue();
+			GEditor->SetPropertyColorationTarget(GWorld, Value, Property, TopProperty->GetOwnerClass(), &PropertyChain, bSelectActors);
+		}
+	}
 }
 
 FReply SDetailSingleItemRow::OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
@@ -890,26 +951,7 @@ FReply SDetailSingleItemRow::OnMouseButtonUp(const FGeometry& MyGeometry, const 
 	}
 	else if (MouseEvent.GetModifierKeys().IsControlDown() && GEditor && GWorld)
 	{
-		const TSharedPtr<FPropertyNode> PropertyNode = GetPropertyNode();
-		const TSharedPtr<IPropertyHandle> PropertyHandle = GetPropertyHandle();		
-
-		if (PropertyNode.IsValid() && PropertyHandle.IsValid())
-		{
-			TSharedPtr<IDetailsViewPrivate> DetailsView = OwnerTreeNode.Pin()->GetDetailsViewSharedPtr();
-			TSharedPtr<IPropertyHandle> Handle = PropertyEditorHelpers::GetPropertyHandle(PropertyNode.ToSharedRef(), DetailsView->GetNotifyHook(), DetailsView->GetPropertyUtilities());
-
-			FString Value;
-			if (Handle->GetValueAsFormattedString(Value, PPF_Copy) == FPropertyAccess::Success)
-			{
-				FProperty* Property = PropertyHandle->GetProperty();
-
-				TSharedRef<FEditPropertyChain> PropertyChain = PropertyNode->BuildPropertyChain(Property);
-				check(PropertyChain.IsUnique());
-
-				FProperty* TopProperty = PropertyChain->GetHead()->GetValue();
-				GEditor->SetPropertyColorationTarget(GWorld, Value, Property, TopProperty->GetOwnerClass(), &PropertyChain);
-			}
-		}
+		SetPropertyColorationTarget();
 	}
 
 	return SDetailTableRowBase::OnMouseButtonUp(MyGeometry, MouseEvent);
@@ -1029,10 +1071,10 @@ void SDetailSingleItemRow::OnCopyGroup()
 
 		if (!PropertiesNotCopied.IsEmpty())
 		{
-			UE_LOG(
+			UE_LOGF(
 				LogPropertyNode,
 				Warning,
-				TEXT("One or more of the properties in group \"%s\" was not copied:\n%s"),
+				"One or more of the properties in group \"%ls\" was not copied:\n%ls",
 				*GetRowNameText(),
 				*FString::Join(PropertiesNotCopied, TEXT("\n")));
 		}
@@ -1089,10 +1131,10 @@ void SDetailSingleItemRow::OnPasteGroup()
 		
 			if (!PropertiesNotPasted.IsEmpty())
 			{
-				UE_LOG(
+				UE_LOGF(
 					LogPropertyNode,
 					Warning,
-					TEXT("One or more of the properties in group \"%s\" was not pasted:\n%s"),
+					"One or more of the properties in group \"%ls\" was not pasted:\n%ls",
 					*GetRowNameText(),
 					*FString::Join(PropertiesNotPasted, TEXT("\n")));
 			}
@@ -1204,13 +1246,25 @@ void SDetailSingleItemRow::PopulateContextMenu(UToolMenu* ToolMenu)
 					Label = NSLOCTEXT("PropertyView", "CopyProperty", "Copy");
 					ToolTip = NSLOCTEXT("PropertyView", "CopyProperty_ToolTip", "Copy this property value");
 				}
+				
+				// Used to trigger animation after a copy
+				FUIAction WrappedCopyAction(CopyAction);
+				WrappedCopyAction.ExecuteAction = FExecuteAction::CreateSPLambda(this, 
+					[this]()
+					{
+						if (CopyAction.Execute())
+						{
+							PulseAnimation.Play(SharedThis(this));
+						}
+					}
+				);
 
 				FToolMenuEntry& CopyMenuEntry = EditSection.AddMenuEntry(
 					TEXT("Copy"),
 					Label,
 					ToolTip,
 					FSlateIcon(FCoreStyle::Get().GetStyleSetName(), "GenericCommands.Copy"),
-					CopyAction);
+					WrappedCopyAction);
 
 				CopyMenuEntry.InputBindingLabel = FInputChord(EModifierKey::Shift, EKeys::RightMouseButton).GetInputText(bLongDisplayName);
 			}
@@ -1239,13 +1293,25 @@ void SDetailSingleItemRow::PopulateContextMenu(UToolMenu* ToolMenu)
 						Label = NSLOCTEXT("PropertyView", "PasteProperty", "Paste");
 						ToolTip = NSLOCTEXT("PropertyView", "PasteProperty_ToolTip", "Paste the copied value here");	
 					}
+					
+					// Used to trigger animation after a paste
+					FUIAction WrappedPasteAction(PasteAction);
+					WrappedPasteAction.ExecuteAction = FExecuteAction::CreateSPLambda(this, 
+						[this]()
+						{
+							if (PasteAction.Execute())
+							{
+								PulseAnimation.Play(SharedThis(this));
+							}
+						}
+					);
 																
 					FToolMenuEntry& PasteMenuEntry = EditSection.AddMenuEntry(
 						TEXT("Paste"),
 						Label,
 						ToolTip,
 						FSlateIcon(FCoreStyle::Get().GetStyleSetName(), "GenericCommands.Paste"),
-						PasteAction);
+						WrappedPasteAction);
 
 					PasteMenuEntry.InputBindingLabel = FInputChord(EModifierKey::Shift, EKeys::LeftMouseButton).GetInputText(bLongDisplayName);	
 				}
@@ -1282,32 +1348,19 @@ void SDetailSingleItemRow::PopulateContextMenu(UToolMenu* ToolMenu)
 				CopyInternalNameAction);
 		}
 
-		// Favorite
+		// Select By Property
 		{
-			if (OwnerTreeNode.Pin()->GetDetailsViewSharedPtr()->IsFavoritingEnabled())
-			{
-				FUIAction FavoriteAction;
-				FavoriteAction.ExecuteAction = FExecuteAction::CreateSP(this, &SDetailSingleItemRow::OnFavoriteMenuToggle);
-				FavoriteAction.CanExecuteAction = FCanExecuteAction::CreateSP(this, &SDetailSingleItemRow::CanFavorite);
+			FUIAction SelectByPropertyAction = FExecuteAction::CreateSP(this, &SDetailSingleItemRow::SetPropertyColorationTarget, true);
+			SelectByPropertyAction.IsActionVisibleDelegate = FIsActionButtonVisible::CreateSP(this, &SDetailSingleItemRow::CanSelectByProperty);
 
-				FText FavoriteText = NSLOCTEXT("PropertyView", "FavoriteProperty", "Add to Favorites");
-				FText FavoriteTooltipText = NSLOCTEXT("PropertyView", "FavoriteProperty_ToolTip", "Add this property to your favorites.");
-				FName FavoriteIcon = "DetailsView.PropertyIsFavorite";
+			static const FTextFormat TooltipFormat = NSLOCTEXT("PropertyView_Single", "SelectActorsByProperty_ToolTip", "Select all actors with the same value for the property named:\n{0}");
 
-				if (IsFavorite())
-				{
-					FavoriteText = NSLOCTEXT("PropertyView", "RemoveFavoriteProperty", "Remove from Favorites");
-					FavoriteTooltipText = NSLOCTEXT("PropertyView", "RemoveFavoriteProperty_ToolTip", "Remove this property from your favorites.");
-					FavoriteIcon = "DetailsView.PropertyIsNotFavorite";
-				}
-
-				EditSection.AddMenuEntry(
-					TEXT("ToggleFavorite"),
-					FavoriteText,
-					FavoriteTooltipText,
-					FSlateIcon(FAppStyle::Get().GetStyleSetName(), FavoriteIcon),
-					FavoriteAction);
-			}
+			EditSection.AddMenuEntry(
+				TEXT("SelectByProperty"),
+				NSLOCTEXT("PropertyView", "SelectActorsByProperty", "Select Actors by Property"),
+				FText::Format(TooltipFormat, GetPropertyDisplayName()),
+				FSlateIcon(FCoreStyle::Get().GetStyleSetName(), "GenericCommands.SelectAll"),
+				SelectByPropertyAction);
 		}
 
 		if (FPropertyEditorPermissionList::Get().ShouldShowMenuEntries())
@@ -1398,6 +1451,81 @@ TSharedPtr<IPropertyHandle> SDetailSingleItemRow::GetPrimaryPropertyHandle() con
 	}
 
 	return nullptr;
+}
+
+bool SDetailSingleItemRow::CanFavoriteRow(bool bInAddToFavorite)
+{
+	if (bInAddToFavorite == IsFavorite())
+	{
+		return false;		
+	}
+
+	if (Customization->HasPropertyNode())
+	{
+		return true;
+	}
+
+	if (Customization->HasCustomBuilder())
+	{
+		const TSharedPtr<IPropertyHandle> PropertyHandle = Customization->CustomBuilderRow->GetPropertyHandle();
+		const FString& OriginalPath = Customization->CustomBuilderRow->GetOriginalPath();
+		return PropertyHandle.IsValid() || !OriginalPath.IsEmpty();
+	}
+
+	return false;
+}
+
+void SDetailSingleItemRow::OnFavoriteRow(bool bInAddToFavorite)
+{
+	const TSharedPtr<FDetailTreeNode> OwnerTreeNodePinned = OwnerTreeNode.Pin();
+	if (!OwnerTreeNodePinned.IsValid())
+	{
+		return;
+	}
+
+	const TSharedPtr<IDetailsViewPrivate> DetailsView = OwnerTreeNodePinned->GetDetailsViewSharedPtr();
+	if (!DetailsView)
+	{
+		return;
+	}
+
+	if (Customization->HasPropertyNode())
+	{
+		const TSharedPtr<FPropertyNode> PropertyNode = Customization->GetPropertyNode();
+		PropertyNode->SetFavorite(bInAddToFavorite);
+	}
+	else if (Customization->HasCustomBuilder())
+	{
+		const TSharedPtr<IPropertyHandle> PropertyHandle = Customization->CustomBuilderRow->GetPropertyHandle();
+		const FString& OriginalPath = Customization->CustomBuilderRow->GetOriginalPath();
+
+		if (PropertyHandle.IsValid())
+		{
+			StaticCastSharedPtr<FPropertyHandleBase>(PropertyHandle)->GetPropertyNode()->SetFavorite(bInAddToFavorite); 
+		}
+		else if (!OriginalPath.IsEmpty())
+		{
+			DetailsView->SetCustomBuilderFavorite(OriginalPath, bInAddToFavorite);
+		}
+	}
+
+	// Calculate the scrolling offset (by item) to make sure the mouse stay over the same property
+	int32 ExpandSize = 0;
+	if (OwnerTreeNodePinned->ShouldBeExpanded())
+	{
+		SDetailSingleItemRow_Helper::RecursivelyGetItemShow(OwnerTreeNodePinned.ToSharedRef(), ExpandSize);
+	}
+	else
+	{
+		// if the item is not expand count is 1
+		ExpandSize = 1;
+	}
+
+	// Apply the calculated offset
+	DetailsView->MoveScrollOffset(bInAddToFavorite ? ExpandSize : -ExpandSize);
+
+	// Refresh the tree
+	ForceRefresh();
 }
 
 void SDetailSingleItemRow::OnCopyProperty()
@@ -1491,6 +1619,11 @@ void SDetailSingleItemRow::OnCopyPropertyInternalName()
 bool SDetailSingleItemRow::CanCopyPropertyInternalName()
 {
 	return !GetPropertyInternalName().IsEmpty();
+}
+
+bool SDetailSingleItemRow::CanSelectByProperty()
+{
+	return GEditor && GEditor->IsPropertyColorationModeActive();
 }
 
 bool SDetailSingleItemRow::CanPasteProperty() const
@@ -1734,12 +1867,12 @@ void SDetailSingleItemRow::OnToggleAllowList() const
 		if (IsAllowListChecked())
 		{
 			FPropertyEditorPermissionList::Get().RemoveFromAllowList(ExactStruct, Owner->GetNodeName(), OwnerName);
-			UE_LOG(LogPropertyEditorPermissionList, Log, TEXT("Removing %s from AllowList"), *GetRowNameText());
+			UE_LOGF(LogPropertyEditorPermissionList, Log, "Removing %ls from AllowList", *GetRowNameText());
 		}
 		else
 		{
 			FPropertyEditorPermissionList::Get().AddToAllowList(ExactStruct, Owner->GetNodeName(), OwnerName);
-			UE_LOG(LogPropertyEditorPermissionList, Log, TEXT("Adding %s to AllowList"), *GetRowNameText());
+			UE_LOGF(LogPropertyEditorPermissionList, Log, "Adding %ls to AllowList", *GetRowNameText());
 		}
 	}
 }
@@ -1764,12 +1897,12 @@ void SDetailSingleItemRow::OnToggleDenyList() const
 		if (IsDenyListChecked())
 		{
 			FPropertyEditorPermissionList::Get().RemoveFromDenyList(ExactStruct, Owner->GetNodeName(), OwnerName);
-			UE_LOG(LogPropertyEditorPermissionList, Log, TEXT("Removing %s from DenyList"), *GetRowNameText());
+			UE_LOGF(LogPropertyEditorPermissionList, Log, "Removing %ls from DenyList", *GetRowNameText());
 		}
 		else
 		{
 			FPropertyEditorPermissionList::Get().AddToDenyList(ExactStruct, Owner->GetNodeName(), OwnerName);
-			UE_LOG(LogPropertyEditorPermissionList, Log, TEXT("Adding %s to DenyList"), *GetRowNameText());
+			UE_LOGF(LogPropertyEditorPermissionList, Log, "Adding %ls to DenyList", *GetRowNameText());
 		}
 	}
 }
@@ -1801,24 +1934,6 @@ void SDetailSingleItemRow::PopulateExtensionWidget()
 			}
 		}
 	}
-}
-
-bool SDetailSingleItemRow::CanFavorite() const
-{
-	if (Customization->HasPropertyNode())
-	{
-		return true;
-	}
-
-	if (Customization->HasCustomBuilder())
-	{
-		TSharedPtr<IPropertyHandle> PropertyHandle = Customization->CustomBuilderRow->GetPropertyHandle();
-		const FString& OriginalPath = Customization->CustomBuilderRow->GetOriginalPath();
-		
-		return PropertyHandle.IsValid() || !OriginalPath.IsEmpty();
-	}
-
-	return false;
 }
 
 bool SDetailSingleItemRow::IsFavorite() const
@@ -1854,62 +1969,6 @@ bool SDetailSingleItemRow::IsFavorite() const
 	}
 
 	return false;
-}
-
-void SDetailSingleItemRow::OnFavoriteMenuToggle()
-{
-	if (!CanFavorite())
-	{
-		return; 
-	}
-
-	TSharedPtr<FDetailTreeNode> OwnerTreeNodePinned = OwnerTreeNode.Pin();
-	if (!OwnerTreeNodePinned.IsValid())
-	{
-		return;
-	}
-
-	TSharedPtr<IDetailsViewPrivate> DetailsView = OwnerTreeNodePinned->GetDetailsViewSharedPtr();
-
-	bool bNewValue = !IsFavorite();
-	if (Customization->HasPropertyNode())
-	{
-		TSharedPtr<FPropertyNode> PropertyNode = Customization->GetPropertyNode();
-		PropertyNode->SetFavorite(bNewValue);
-	}
-	else if (Customization->HasCustomBuilder())
-	{
-		TSharedPtr<IPropertyHandle> PropertyHandle = Customization->CustomBuilderRow->GetPropertyHandle();
-		const FString& OriginalPath = Customization->CustomBuilderRow->GetOriginalPath();
-
-		if (PropertyHandle.IsValid())
-		{
-			StaticCastSharedPtr<FPropertyHandleBase>(PropertyHandle)->GetPropertyNode()->SetFavorite(bNewValue); 
-		}
-		else if (!OriginalPath.IsEmpty())
-		{		
-			bNewValue = !DetailsView->IsCustomBuilderFavorite(OriginalPath);
-			DetailsView->SetCustomBuilderFavorite(OriginalPath, bNewValue);
-		}
-	}
-
-	// Calculate the scrolling offset (by item) to make sure the mouse stay over the same property
-	int32 ExpandSize = 0;
-	if (OwnerTreeNodePinned->ShouldBeExpanded())
-	{
-		SDetailSingleItemRow_Helper::RecursivelyGetItemShow(OwnerTreeNodePinned.ToSharedRef(), ExpandSize);
-	}
-	else
-	{
-		// if the item is not expand count is 1
-		ExpandSize = 1;
-	}
-
-	// Apply the calculated offset
-	DetailsView->MoveScrollOffset(bNewValue ? ExpandSize : -ExpandSize);
-
-	// Refresh the tree
-	ForceRefresh();
 }
 
 void SDetailSingleItemRow::CreateGlobalExtensionWidgets(TArray<FPropertyRowExtensionButton>& OutExtensions) const

@@ -153,6 +153,8 @@ class USubmixEffectReverbPreset : public USoundEffectSubmixPreset
 public:
 	EFFECT_PRESET_METHODS(SubmixEffectReverb)
 
+	AUDIOMIXER_API virtual void PostInitProperties() override;
+
 	UFUNCTION(BlueprintCallable, Category = "Audio|Effects")
 	AUDIOMIXER_API void SetSettings(const FSubmixEffectReverbSettings& InSettings);
 

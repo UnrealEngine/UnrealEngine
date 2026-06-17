@@ -182,7 +182,7 @@ void UE::Geometry::SplineUtil::ProjectSplineToSurface(FInterpCurveVector& Output
 	const UE::Geometry::FDynamicMeshAABBTree3& SurfaceAABBTree, 
 	const FTransform& SplineTransform, 
 	const FTransform& MeshTransform, 
-	double RelativeErrorThreshold,
+	double DistanceThreshold,
 	int32 MaxNewPoints)
 {
 	if (InputSpline.Points.Num() == 0)
@@ -221,18 +221,21 @@ void UE::Geometry::SplineUtil::ProjectSplineToSurface(FInterpCurveVector& Output
 		ProjectedPoint.OutVal = SplineNearestPoint;
 		ProjectedPoint.InterpMode = InterpMode;
 
-		// Spline point tangent = spline derivative projected onto the tangent plane of the surface
-		const FVector3d SplineDerivative = Spline.EvalDerivative(SplinePointT, FVector3d(0));
-		const FVector3d TriangleNormal = SurfaceAABBTree.GetMesh()->GetTriNormal(NearestTriangleID);
-		const FVector3d Tangent = SplineDerivative - SplineDerivative.Dot(TriangleNormal) * TriangleNormal;
-		ProjectedPoint.ArriveTangent = 0.5 * Tangent;
-		ProjectedPoint.LeaveTangent = 0.5 * Tangent;
+		if (ensure(SurfaceAABBTree.GetMesh()->IsTriangle(NearestTriangleID)))
+		{
+			// Spline point tangent = spline derivative projected onto the tangent plane of the surface
+			const FVector3d SplineDerivative = Spline.EvalDerivative(SplinePointT, FVector3d(0));
+			const FVector3d TriangleNormal = SurfaceAABBTree.GetMesh()->GetTriNormal(NearestTriangleID);
+			const FVector3d Tangent = SplineDerivative - SplineDerivative.Dot(TriangleNormal) * TriangleNormal;
+			ProjectedPoint.ArriveTangent = 0.5 * Tangent;
+			ProjectedPoint.LeaveTangent = 0.5 * Tangent;
+		}
 
 		return ProjectedPoint;
 	};
 
 
-	// Sample the full spline and find the furthest point from the surface
+	// Sample the full spline and finds the point with greatest error (distance to surface)
 	auto ApproximationError = [&SplineTransform, &MeshTransform, &SurfaceAABBTree, GetNearestPointOnSurface](const FInterpCurveVector& Spline, int32 NumSamplesPerSegment = 10) -> TPair<double, double>
 	{
 		NumSamplesPerSegment = FMath::Max(NumSamplesPerSegment, 1);
@@ -253,12 +256,12 @@ void UE::Geometry::SplineUtil::ProjectSplineToSurface(FInterpCurveVector& Output
 				const double T = MinT + DeltaT * (SampleIndex + 1);
 				const FVector SplinePoint = Spline.Eval(T, FVector(0));
 				const FVector3d SplineNearestPoint = GetNearestPointOnSurface(Spline, T);
-				const double Dist = FVector3d::Distance(SplineNearestPoint, SplinePoint);
+				const double Error = FVector3d::Distance(SplineNearestPoint, SplinePoint);
 
-				if (MaxError < Dist)
+				if (MaxError < Error)
 				{
 					MaxErrorT = T;
-					MaxError = Dist;
+					MaxError = Error;
 				}
 			}
 		}
@@ -267,7 +270,7 @@ void UE::Geometry::SplineUtil::ProjectSplineToSurface(FInterpCurveVector& Output
 	};
 
 
-	// Initialize OutputSpline using intput points
+	// Initialize OutputSpline using input points
 
 	const double MaxT = InputSpline.Points.Last().InVal;
 	double AvgSegmentLength = 0.0;
@@ -276,16 +279,6 @@ void UE::Geometry::SplineUtil::ProjectSplineToSurface(FInterpCurveVector& Output
 		const FInterpCurvePointVector& Point = InputSpline.Points[PointIndex];
 		const FInterpCurvePointVector ProjectedPoint = ProjectToSurface(InputSpline, Point.InVal, Point.InterpMode);
 		OutputSpline.Points.Add(ProjectedPoint);
-
-		if (PointIndex > 0)
-		{
-			AvgSegmentLength += FVector3d::Distance(InputSpline.Points[PointIndex].OutVal, InputSpline.Points[PointIndex - 1].OutVal);
-		}
-	}
-
-	if (InputSpline.Points.Num() > 1)
-	{
-		AvgSegmentLength /= (double)(InputSpline.Points.Num() - 1);
 	}
 
 	// Now iteratively insert points at the max-error sample along the spline
@@ -294,11 +287,9 @@ void UE::Geometry::SplineUtil::ProjectSplineToSurface(FInterpCurveVector& Output
 	double MaxErrorT = TAndError.Key;
 	double MaxError = TAndError.Value;
 
-	const double ErrorThreshold = 0.1 * AvgSegmentLength;
-
 	for (int32 InsertIteration = 0; InsertIteration < MaxNewPoints; ++InsertIteration)
 	{
-		if (MaxError < ErrorThreshold)
+		if (MaxError < DistanceThreshold)
 		{
 			break;
 		}

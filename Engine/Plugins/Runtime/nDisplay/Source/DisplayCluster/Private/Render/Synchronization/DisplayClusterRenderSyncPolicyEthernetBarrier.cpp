@@ -10,10 +10,10 @@ FName FDisplayClusterRenderSyncPolicyEthernetBarrier::GetName() const
 	return Policy;
 }
 
-bool FDisplayClusterRenderSyncPolicyEthernetBarrier::SynchronizeClusterRendering(int32& InOutSyncInterval)
+bool FDisplayClusterRenderSyncPolicyEthernetBarrier::SynchronizeClusterRendering(FRHIViewport* ViewportRHI, int32& InOutSyncInterval)
 {
 	// Wait unless the frame is rendered
-	WaitForFrameCompletion();
+	WaitForFrameCompletion(ViewportRHI);
 	// Sync on the network barrier
 	SyncOnBarrier();
 	// Ask engine to present the frame

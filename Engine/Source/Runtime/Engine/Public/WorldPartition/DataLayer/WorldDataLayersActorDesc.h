@@ -8,6 +8,8 @@
 #include "WorldPartition/DataLayer/DataLayerType.h"
 #include "Misc/Optional.h"
 
+enum class EDataLayerRuntimeState : uint8;
+
 class FDataLayerInstanceDesc
 {
 public:
@@ -24,6 +26,7 @@ public:
 	ENGINE_API EDataLayerType GetDataLayerType() const;
 	ENGINE_API FString GetShortName() const;
 	bool IsIncludedInActorFilterDefault() const { return bIsIncludedInActorFilterDefault; }
+	ENGINE_API EDataLayerRuntimeState GetInitialRuntimeState() const;
 	ENGINE_API bool SupportsActorFilters() const;
 
 private:
@@ -43,6 +46,8 @@ private:
 	bool bIsIncludedInActorFilterDefault;
 	// DataLayer Asset is Private
 	bool bIsPrivate;
+	// Initial runtime state of this data layer instance.
+	EDataLayerRuntimeState InitialRuntimeState;
 	//~ End UDataLayerInstance
 
 	// If DataLayer Asset is Private store the SupportsActorFilter() flag

@@ -246,6 +246,8 @@ public:
 	TObjectPtr<UMaterialInstanceConstant> MICMaterial;
 #endif
 
+	int32 GetWidthSegmentationCount() const { return FMath::Clamp(WidthSegmentationCount, 1, 16); }
+
 	/** Use the UMaterialInterface bound to this user variable if it is set to a valid value. If this is bound to a valid value and Material is also set, UserParamBinding wins.*/
 	UPROPERTY(EditAnywhere, Category = "Ribbon Rendering")
 	FNiagaraUserParameterBinding MaterialUserParamBinding;
@@ -337,7 +339,7 @@ public:
 	The component controls if shadows are enabled, this flag allows you to disable the renderer casting shadows.
 	*/
 	UPROPERTY(EditAnywhere, Category = "Rendering")
-	uint8 bCastShadows : 1 = 1; //-V570
+	uint8 bCastShadows : 1 = 1;
 
 #if WITH_EDITORONLY_DATA
 	/**

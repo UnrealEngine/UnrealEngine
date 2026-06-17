@@ -180,7 +180,7 @@ namespace UnrealGameSync
 				if (String.Equals(projectNodes[idx].FullName, _selectedProjectFile, StringComparison.OrdinalIgnoreCase))
 				{
 					ProjectTreeView.SelectedNode = node;
-					for (TreeNode parentNode = node.Parent; parentNode != rootNode; parentNode = parentNode.Parent)
+					for (TreeNode? parentNode = node.Parent; parentNode != null && parentNode != rootNode; parentNode = parentNode.Parent)
 					{
 						parentNode.Expand();
 					}

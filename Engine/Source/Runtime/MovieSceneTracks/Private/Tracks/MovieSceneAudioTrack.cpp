@@ -25,6 +25,8 @@ UMovieSceneAudioTrack::UMovieSceneAudioTrack( const FObjectInitializer& ObjectIn
 	TrackTint = FColor(93, 95, 136);
 	RowHeight = 50;
 #endif
+
+	bAutoExpandToKeyframes = false;
 }
 
 const TArray<UMovieSceneSection*>& UMovieSceneAudioTrack::GetAllSections() const

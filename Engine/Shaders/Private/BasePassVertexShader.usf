@@ -29,10 +29,14 @@
 #endif
 
 /** Entry point for the base pass vertex shader. */
+#if MESHSHADER
+void Main_Inner(
+#else
 void Main(
+#endif
 	FVertexFactoryInput Input,
 	out FBasePassVSOutput Output
-#if USE_GLOBAL_CLIP_PLANE
+#if USE_GLOBAL_CLIP_PLANE && !MESHSHADER
 	, out float OutGlobalClipPlaneDistance : SV_ClipDistance
 #endif
 	)
@@ -62,8 +66,8 @@ void Main(
 #if MATERIAL_IS_SKY
 		if (IsOrthoProjection())
 		{
-			//Ortho rendering doesn't stretch to LWC typically, so clamp the sky to as close to the reverse-z far plane as possible unless the dome is already closer to the camera.
-			if(ConvertFromDeviceZ(ClipSpacePosition.z) > ResolvedView.OrthoFarPlane)
+			// Ortho rendering doesn't stretch to LWC typically, so clamp the sky to as close to the reverse-z far plane as possible unless the dome is already closer to the camera.
+			if (ConvertFromDeviceZ(ClipSpacePosition.z) > ResolvedView.OrthoFarPlane)
 			{
 				ClipSpacePosition.z = FarDepthValue;
 			}
@@ -75,11 +79,15 @@ void Main(
 #if USE_GLOBAL_CLIP_PLANE
 	OutGlobalClipPlaneDistance = dot(ResolvedView.GlobalClippingPlane, float4(WorldPosition.xyz, 1));
 #endif
-	#if USE_WORLD_POSITION_EXCLUDING_SHADER_OFFSETS
+	#if USE_WORLD_POSITION_EXCLUDING_SHADER_OFFSETS && !IS_NANITE_PASS
 		Output.BasePassInterpolants.PixelPositionExcludingWPO = WorldPositionExcludingWPO.xyz;
 	#endif
 
 	Output.FactoryInterpolants = VertexFactoryGetInterpolants(Input, VFIntermediates, VertexParameters);
+
+#if STORE_CLIP_ZW_IN_INTERPOLATOR
+	Output.FactoryInterpolants.ClipZW = Output.Position.zw;
+#endif
 
 // Calculate the fog needed for translucency
 #if NEEDS_BASEPASS_VERTEX_FOGGING
@@ -264,3 +272,58 @@ void Main(
 	}
 #endif	// WRITES_VELOCITY_TO_GBUFFER
 }
+
+#if MESHSHADER
+MESH_SHADER_TRIANGLE_ATTRIBUTES(BASEPASS_MESH_SHADER_TG_SIZE)
+void Main(
+	uint GroupThreadID : SV_GroupThreadID,
+	uint3 GroupID : SV_GroupID,
+	MESH_SHADER_VERTEX_EXPORT(FBasePassVSOutput, 32),
+	MESH_SHADER_TRIANGLE_EXPORT(32)
+	)
+{
+	uint LaneVertIndex = 0;
+
+	FVertexFactoryMeshShaderIntermediates MSIntermediates;
+	MSIntermediates = VertexFactoryMeshShaderGetIntermediates(GroupThreadID, GroupID);
+
+	VertexFactoryDedupMeshShaderVertIndexes(MSIntermediates, GroupThreadID, LaneVertIndex);
+
+	uint UniqueVertexCount;
+	uint TriangleCount;
+	VertexFactoryGetMeshShaderOutputCount(MSIntermediates, UniqueVertexCount, TriangleCount);
+
+	SetMeshOutputCounts(UniqueVertexCount, TriangleCount);
+
+	BRANCH
+	if (VertexFactoryMeshShaderIsValidIndex(MSIntermediates))
+	{
+		uint PrimExportIndex = GroupThreadID;
+		if (VertexFactoryMeshShaderIsPrimitiveValid(MSIntermediates, PrimExportIndex))
+		{
+			MESH_SHADER_WRITE_TRIANGLE(PrimExportIndex, MSIntermediates.VertIndexes);
+		}
+
+		uint VertExportIndex = GroupThreadID;
+		if (VertexFactoryMeshShaderIsVertexValid(MSIntermediates, VertExportIndex))
+		{
+			FVertexFactoryInput VertexInput = VertexFactoryMeshShaderGetInput(MSIntermediates, LaneVertIndex);
+			FBasePassVSOutput VertexOutput = (FBasePassVSOutput)0;
+			Main_Inner(VertexInput, VertexOutput);
+			MESH_SHADER_WRITE_VERTEX(VertExportIndex, VertexOutput);
+		}
+
+	#if BASEPASS_MESH_SHADER_TG_SIZE == 128
+		VertExportIndex += 128;
+		LaneVertIndex += 128;
+		if (VertexFactoryMeshShaderIsVertexValid(MSIntermediates, VertExportIndex))
+		{
+			FVertexFactoryInput VertexInput = VertexFactoryMeshShaderGetInput(MSIntermediates, LaneVertIndex);
+			FBasePassVSOutput VertexOutput = (FBasePassVSOutput)0;
+			Main_Inner(VertexInput, VertexOutput);
+			MESH_SHADER_WRITE_VERTEX(VertExportIndex, VertexOutput);
+		}
+	#endif
+	}
+}
+#endif

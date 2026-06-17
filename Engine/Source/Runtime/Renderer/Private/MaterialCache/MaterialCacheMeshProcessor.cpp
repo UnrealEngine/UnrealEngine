@@ -1,7 +1,7 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MaterialCache/MaterialCacheMeshProcessor.h"
-#include "RendererModule.h"
+#include "LogRenderer.h"
 #include "MeshPassUtils.h"
 #include "NaniteSceneProxy.h"
 #include "NaniteVertexFactory.h"
@@ -126,7 +126,7 @@ bool CreateMaterialCacheComputeLayerShadingCommand(
 
 	if (!MaterialProxy)
 	{
-		UE_LOG(LogRenderer, Error, TEXT("Failed to get material cache fallback proxy"));
+		UE_LOGF(LogRenderer, Error, "Failed to get material cache fallback proxy");
 		return false;
 	}
 
@@ -192,7 +192,7 @@ bool LoadMaterialCacheNaniteShadingPipeline(
 
 	if (!MaterialProxy)
 	{
-		UE_LOG(LogRenderer, Error, TEXT("Failed to get material cache fallback proxy"));
+		UE_LOGF(LogRenderer, Error, "Failed to get material cache fallback proxy");
 		return false;
 	}
 
@@ -215,7 +215,7 @@ bool LoadMaterialCacheNaniteShadingPipeline(
 	ShadingPipeline.bIsTwoSided       = Section.MaterialRelevance.bTwoSided;
 	ShadingPipeline.bIsMasked         = Section.MaterialRelevance.bMasked;
 	ShadingPipeline.bNoDerivativeOps  = Nanite::HasNoDerivativeOps(ShadingPipeline.ComputeShader);
-	ShadingPipeline.MaterialBitFlags  = Nanite::PackMaterialBitFlags(*ShadingPipeline.Material, ShadingPipeline.BoundTargetMask, ShadingPipeline.bNoDerivativeOps, false);
+	ShadingPipeline.MaterialBitFlags  = Nanite::PackMaterialBitFlags(*ShadingPipeline.Material, ShadingPipeline.BoundTargetMask, ShadingPipeline.bNoDerivativeOps, false, false);
 	ShadingPipeline.MaterialCacheData = MakePimpl<FNaniteMaterialCacheData, EPimplPtrMode::DeepCopy>();
 	ShadingPipeline.ShaderBindings    = MakePimpl<FMeshDrawShaderBindings, EPimplPtrMode::DeepCopy>();
 	
@@ -474,7 +474,7 @@ bool CreateMaterialCacheStaticLayerDrawCommand(
 
 	// TODO[MP]: Fixed function blending is a developmental thing
 	FMeshPassProcessorRenderState PassState;
-	PassState.SetDepthStencilState(TStaticDepthStencilState<false, CF_Always>::GetRHI());
+	PassState.SetDepthStencilState(TStaticDepthStencilState<true, CF_DepthNearOrEqual, true, CF_Always, SO_Keep, SO_Replace, SO_Replace, false, CF_Always, SO_Keep, SO_Keep, SO_Keep, 255, 1>::GetRHI());
 	PassState.SetBlendState(TStaticBlendState<CW_RGBA, BO_Add, BF_One, BF_One>::GetRHI());
 
 	// Process the command

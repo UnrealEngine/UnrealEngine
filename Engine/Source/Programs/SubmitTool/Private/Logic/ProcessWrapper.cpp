@@ -42,7 +42,8 @@ bool FProcessWrapper::Start(bool bWaitForExit)
 		return false;
 	}
 	
-	OutputRemainder = FString();
+	OutputRemainder.Reset();
+	StdErrOutputRemainder.Reset();
 	ExecutingTime = 0;
 
 	if (!Pipes->Create())
@@ -67,7 +68,8 @@ bool FProcessWrapper::Start(bool bWaitForExit)
 		0,
 		WorkingDir.Len() ? *WorkingDir : nullptr,
 		Pipes->GetStdOutForProcess(),
-		Pipes->GetStdInForProcess())
+		Pipes->GetStdInForProcess(),
+		Pipes->GetStdErrForProcess())
 	);
 
 	if (!ProcessHandle->IsValid())
@@ -119,30 +121,29 @@ bool FProcessWrapper::OnTick(float Delta)
 		return false;
 	}
 
-	if(FPlatformProcess::IsProcRunning(*ProcessHandle))
-	{
-		ReadOutput(false);
-		ExecutingTime += Delta;
-		return true;
-	}
-
+	bool bIsProcessRunning = FPlatformProcess::IsProcRunning(*ProcessHandle);
 	ExecutingTime += Delta;
 
-	// Flush output
-	ReadOutput(true);	
-	FPlatformProcess::GetProcReturnCode(*ProcessHandle, &ExitCode);
-	bIsComplete = true;
+	// Flush output	only if process is finished
+	ReadOutput(!bIsProcessRunning);
 
-	OutputLine(FString::Printf(TEXT("Completed running process %s. Process took %s and exited with code %d"), *ProcessName, *FGenericPlatformTime::PrettyTime(ExecutingTime), ExitCode), EProcessOutputType::ProcessInfo);
-
-	Cleanup();
-
-	if(OnCompleted.IsBound())
+	if(!bIsProcessRunning)
 	{
-		OnCompleted.ExecuteIfBound(ExitCode);
+		FPlatformProcess::GetProcReturnCode(*ProcessHandle, &ExitCode);
+		bIsComplete = true;
+
+		OutputLine(FString::Printf(TEXT("Completed running process %s. Process took %s and exited with code %d"), *ProcessName, *FGenericPlatformTime::PrettyTime(ExecutingTime), ExitCode), EProcessOutputType::ProcessInfo);
+
+		Cleanup();
+
+		if(OnCompleted.IsBound())
+		{
+			OnCompleted.ExecuteIfBound(ExitCode);
+		}
 	}
 
-	return false;
+	// Requeue Tick
+	return bIsProcessRunning;
 }
 
 void FProcessWrapper::Cleanup()
@@ -160,35 +161,61 @@ void FProcessWrapper::ReadOutput(bool FlushOutput)
 	{
 		return;
 	}
-	
-	FString NewOutput = OutputRemainder + FPlatformProcess::ReadPipe(Pipes->GetStdOutForReading());
 
-	if(!NewOutput.IsEmpty() && (NewOutput.Contains(TEXT("\n")) || FlushOutput))
+	//STDOut
+	ProcessLines(FlushOutput, false);
+
+	//STDErr
+	ProcessLines(FlushOutput, true);
+}
+
+void FProcessWrapper::ProcessLines(bool bFlushOutput, bool bIsStdErr)
+{
+	FString OutputLines;
+	if (bIsStdErr)
 	{
-		// Find the last line, which may be truncated
-		if(!FlushOutput)
+		OutputLines = StdErrOutputRemainder + FPlatformProcess::ReadPipe(Pipes->GetStdErrForReading());
+	}
+	else
+	{
+		OutputLines = OutputRemainder + FPlatformProcess::ReadPipe(Pipes->GetStdOutForReading());
+	}
+
+	if (!bFlushOutput)
+	{
+		FString& OutputRemainderRef = bIsStdErr ? StdErrOutputRemainder : OutputRemainder;
+		if (!OutputLines.Contains(TEXT("\n")))
 		{
-			int32 Position;
-			NewOutput.FindLastChar('\n', Position);
-			OutputRemainder = NewOutput.Mid(Position + 1);
-			NewOutput.RemoveFromEnd(OutputRemainder);
+			// If we're not flushing and we only have a partial line, exit here and keep everything as remainder
+			OutputRemainderRef = OutputLines;
+			return;
 		}
 
-		TArray<FString> Lines;
-		const TCHAR* Separators[] = { TEXT("\n"), TEXT("\r") };
-		NewOutput.ParseIntoArray(Lines, Separators, UE_ARRAY_COUNT(Separators));
+		// Find the last line, which may be truncated and store it in the output remainder for the next processline
+		int32 Position;
+		OutputLines.FindLastChar('\n', Position);
+		OutputRemainderRef = OutputLines.Mid(Position + 1);
+		OutputLines.RemoveFromEnd(OutputRemainderRef);
+	}
+	else
+	{
+		// if we've flushed, empty previous output remainder
+		FString& OutputRemainderRef = bIsStdErr ? StdErrOutputRemainder : OutputRemainder;
+		OutputRemainderRef.Empty();
+	}
 
-		for(const FString& Line : Lines)
-		{
-			OutputLine(Line, EProcessOutputType::SDTOutput);
-		}
+	// Parse into lines and fire line events
+	TArray<FString> Lines;
+	const TCHAR* Separators[] = { TEXT("\n"), TEXT("\r") };
+	OutputLines.ParseIntoArray(Lines, Separators, UE_ARRAY_COUNT(Separators));
+
+	for (FString& Line : Lines)
+	{
+		OutputLine(MoveTemp(Line), bIsStdErr ? EProcessOutputType::STDErr : EProcessOutputType::STDOutput);
 	}
 }
 
-void FProcessWrapper::OutputLine(const FString OutputLine, const EProcessOutputType& OutputType)
+void FProcessWrapper::OutputLine(FString&& OutputLine, const EProcessOutputType& OutputType)
 {
-	if(OnOutputLine.IsBound())
-	{
-		OnOutputLine.ExecuteIfBound(OutputLine, OutputType);
-	}
+	OnOutputLine.ExecuteIfBound(MoveTemp(OutputLine), OutputType);
 }

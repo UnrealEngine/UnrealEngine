@@ -70,11 +70,6 @@ struct FSimSpaceSettings
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Settings, meta = (ClampMin = "0.0", ClampMax = "1.0"))
 	float WorldAlpha;
 
-#if WITH_EDITORONLY_DATA
-	UE_DEPRECATED(5.1, "This property has been deprecated. Please, use WorldAlpha.")
-	float MasterAlpha = 0.f;
-#endif // WITH_EDITORONLY_DATA
-
 	// Multiplier on the Z-component of velocity and acceleration that is passed to the simulation. Usually from 0.0 to 1.0 to 
 	// reduce the effects of jumping and crouching on the simulation, but it can be higher than 1.0 if you need to exaggerate this motion for some reason.
 	// Should probably have been called "WorldAlphaScaleZ".
@@ -264,7 +259,7 @@ public:
 	 * Increasing this may improve performance, but overlaps may not work as well.
 	 * (A value of 1.0 effectively disables cached bounds).
 	 */
-	UPROPERTY(EditAnywhere, Category = Settings, meta = (ClampMin="1.0", ClampMax="2.0"))
+	UPROPERTY(EditAnywhere, Category = CollisionSettings, meta = (ClampMin="1.0", ClampMax="2.0"))
 	float CachedBoundsScale;
 
 	/** Matters if SimulationSpace is BaseBone */
@@ -272,7 +267,7 @@ public:
 	FBoneReference BaseBoneRef;
 
 	/** The channel we use to find static geometry to collide with */
-	UPROPERTY(EditAnywhere, Category = Settings, meta = (editcondition = "bEnableWorldGeometry"))
+	UPROPERTY(EditAnywhere, Category = CollisionSettings, meta = (editcondition = "bEnableWorldGeometry"))
 	TEnumAsByte<ECollisionChannel> OverlapChannel;
 
 	/** What space to simulate the bodies in. This affects how velocities are generated */
@@ -280,11 +275,11 @@ public:
 	ESimulationSpace SimulationSpace;
 
 	/** Whether to allow collisions between two bodies joined by a constraint  */
-	UPROPERTY(EditAnywhere, Category = Settings)
+	UPROPERTY(EditAnywhere, Category = CollisionSettings)
 	bool bForceDisableCollisionBetweenConstraintBodies;
 
 	/** If true, kinematic objects will be added to the simulation at runtime to represent any cloth colliders defined for the parent object. */
-	UPROPERTY(EditAnywhere, Category = Settings)
+	UPROPERTY(EditAnywhere, Category = CollisionSettings)
 	bool bUseExternalClothCollision;
 
 private:
@@ -320,6 +315,14 @@ public:
 	uint8 bClampLinearTranslationLimitToRefPose : 1;
 
 	/**
+		Allow / Prevent bone transform scales denfined in the input pose from being passed to the output pose. This setting is true by default 
+		but will only have an effect if bone scale propagation is enabled project wide with the p.RigidBodyNode.EnablePoseScalePropagation 
+		console variable. The details pannel checkbox will be hidden if the feature is not enabled.
+	*/
+	UPROPERTY(EditAnywhere, Category = Settings)
+	uint8 bAllowPoseScalePropagation : 1;
+
+	/**
 		For world-space simulations, if the magnitude of the component's 3D scale is less than WorldSpaceMinimumScale, do not update the node.
 	*/
 	UPROPERTY(EditAnywhere, Category = Settings)
@@ -331,6 +334,27 @@ public:
 	*/
 	UPROPERTY(EditAnywhere, Category = Settings)
 	float EvaluationResetTime;
+
+	/**
+	 * Expands the shape bounds to detect potentially active contacts when moving. Increasing this
+	 * (typically up to 1) will increase the number of inactive contacts, which will reduce the
+	 * likelihood of penetration, but will also increase solver cost.
+	 */
+	UPROPERTY(EditAnywhere, Category = CollisionSettings, meta = (ClampMin = 0))
+	float BoundsVelocityMultiplier = 0.0f;
+
+	/**
+	 * The maximum margin added due to movement. Reducing this can prevent excessive numbers of inactive
+	 * contacts being generated.
+	 */
+	UPROPERTY(EditAnywhere, Category = CollisionSettings, meta = (ClampMin = 0))
+	float MaxVelocityBoundsExpansion = 0.0f;
+
+	/**
+	 * Allows the solver to use the EnableCCD setting on the bodies
+	 */
+	UPROPERTY(EditAnywhere, Category = CollisionSettings)
+	bool bAllowCCD = false;
 
 private:
 	uint8 bEnabled : 1;
@@ -373,7 +397,8 @@ private:
 		FVector& SpaceLinearAcc,
 		FVector& SpaceAngularAcc);
 
-	// Gather cloth collision sources from the supplied Skeltal Mesh and add a kinematic actor representing each one of them to the sim.
+	// Gather cloth collision sources from the supplied Skeletal Mesh and add a kinematic actor
+	// representing each one of them to the sim.
 	ANIMGRAPHRUNTIME_API void CollectClothColliderObjects(const USkeletalMeshComponent* SkeletalMeshComp);
 	
 	// Remove all cloth collider objects from the sim.
@@ -473,8 +498,15 @@ private:
 	struct FWorldObject
 	{
 		FWorldObject() : ActorHandle(nullptr), LastSeenTick(0), bExpired(false), bNew(true) {}
-		FWorldObject(ImmediatePhysics::FActorHandle* InActorHandle, int32 InLastSeenTick) : ActorHandle(InActorHandle), LastSeenTick(InLastSeenTick), bExpired(false), bNew(true) {}
+		FWorldObject(
+			ImmediatePhysics::FActorHandle*     InActorHandle, 
+			int32                               InLastSeenTick,
+			TWeakObjectPtr<UPrimitiveComponent> InComponent) 
+			: Component(InComponent), ActorHandle(InActorHandle), LastSeenTick(InLastSeenTick)
+			, bExpired(false), bNew(true) {
+		}
 
+		TWeakObjectPtr<UPrimitiveComponent> Component;
 		ImmediatePhysics::FActorHandle* ActorHandle;
 		int32 LastSeenTick;
 		uint8 bExpired : 1;
@@ -508,6 +540,10 @@ private:
 	// List of actors in the sim that represent objects collected from other parts of this character.
 	TArray<FClothCollider> ClothColliders; 
 	
+	// List of actors in the sim that represent objects collected from the world. Note that the key
+	// should never be dereferenced, as it is not a smart pointer, and might have been deleted.
+	// Instead it should just be used for comparisons, and the actual pointer to the component is
+	// stored in the WorldObject.
 	TMap<const UPrimitiveComponent*, FWorldObject> ComponentsInSim;
 	int32 ComponentsInSimTick;
 
@@ -599,9 +635,9 @@ inline FVector WorldPositionToSpace(
 }
 
 inline FTransform ConvertCSTransformToSimSpace(
-	ESimulationSpace Space, const FTransform& InCSTransform, const FTransform& ComponentToWorld, const FTransform& BaseBoneTM)
+	ESimulationSpace SimSpace, const FTransform& InCSTransform, const FTransform& ComponentToWorld, const FTransform& BaseBoneTM)
 {
-	switch (Space)
+	switch (SimSpace)
 	{
 	case ESimulationSpace::ComponentSpace: return InCSTransform;
 	case ESimulationSpace::WorldSpace:  return InCSTransform * ComponentToWorld;
@@ -609,3 +645,29 @@ inline FTransform ConvertCSTransformToSimSpace(
 	default: ensureMsgf(false, TEXT("Unsupported Simulation Space")); return InCSTransform;
 	}
 }
+
+inline FVector ConvertCSVectorToSimSpace(
+	ESimulationSpace SimSpace, const FVector& InCSVector, const FTransform& ComponentToWorld, const FTransform& BaseBoneTM)
+{
+	switch (SimSpace)
+	{
+	case ESimulationSpace::ComponentSpace: return InCSVector;
+	case ESimulationSpace::WorldSpace:  return ComponentToWorld.TransformVectorNoScale(InCSVector);
+	case ESimulationSpace::BaseBoneSpace: return BaseBoneTM.InverseTransformVectorNoScale(InCSVector); break;
+	default: ensureMsgf(false, TEXT("Unsupported Simulation Space")); return InCSVector;
+	}
+}
+
+inline FVector ConvertCSPositionToSimSpace(
+	ESimulationSpace SimSpace, const FVector& InCSPosition, const FTransform& ComponentToWorld, const FTransform& BaseBoneTM)
+{
+	switch (SimSpace)
+	{
+	case ESimulationSpace::ComponentSpace: return InCSPosition;
+	case ESimulationSpace::WorldSpace:  return ComponentToWorld.TransformPosition(InCSPosition);
+	case ESimulationSpace::BaseBoneSpace: return BaseBoneTM.InverseTransformPosition(InCSPosition); break;
+	default: ensureMsgf(false, TEXT("Unsupported Simulation Space")); return InCSPosition;
+	}
+}
+
+ANIMGRAPHRUNTIME_API bool RigidBodyNodeIsPoseScalePropagationEnabledGlobally();

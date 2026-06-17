@@ -211,7 +211,7 @@ int32 FEngineShowFlags::FindIndexByName(const TCHAR* Name, const TCHAR* CommaSep
 		// search through all defined show flags.
 		FString Search = Name;
 
-		#define SHOWFLAG_ALWAYS_ACCESSIBLE(a,...) if(Search == PREPROCESSOR_TO_STRING(a)) { return (int32)SF_##a; }
+		#define SHOWFLAG_ALWAYS_ACCESSIBLE(a,...) if(Search == UE_STRINGIZE(a)) { return (int32)SF_##a; }
 
 		#include "ShowFlagsValues.inl" // IWYU pragma: keep
 
@@ -259,7 +259,7 @@ FString FEngineShowFlags::FindNameByIndex(uint32 InIndex)
 {
 	FString Name;
 
-	#define SHOWFLAG_ALWAYS_ACCESSIBLE(a,...) case SF_##a: Name = PREPROCESSOR_TO_STRING(a); break;
+	#define SHOWFLAG_ALWAYS_ACCESSIBLE(a,...) case SF_##a: Name = UE_STRINGIZE(a); break;
 
 	switch (InIndex)
 	{
@@ -275,7 +275,7 @@ END_FUNCTION_BUILD_OPTIMIZATION
 
 void FEngineShowFlags::AddNameByIndex(uint32 InIndex, FString& Out)
 {
-	#define SHOWFLAG_ALWAYS_ACCESSIBLE(a,...) case SF_##a: Out += PREPROCESSOR_TO_STRING(a); break;
+	#define SHOWFLAG_ALWAYS_ACCESSIBLE(a,...) case SF_##a: Out += UE_STRINGIZE(a); break;
 	switch (InIndex)
 	{
 		#include "ShowFlagsValues.inl" // IWYU pragma: keep
@@ -311,9 +311,11 @@ void ApplyViewMode(EViewModeIndex ViewModeIndex, bool bPerspective, FEngineShowF
 		case VMI_Lit_DetailLighting:
 			bPostProcessing = true;
 			break;
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		case VMI_Lit_Wireframe:
 			bPostProcessing = true;
 			break;
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		case VMI_LightingOnly:
 			bPostProcessing = true;
 			break;
@@ -330,6 +332,10 @@ void ApplyViewMode(EViewModeIndex ViewModeIndex, bool bPerspective, FEngineShowF
 		case VMI_LODColoration:
 		case VMI_HLODColoration:
 		case VMI_VisualizeActorColoration:
+		case VMI_StreamingTextureDeficit:
+		case VMI_StreamingTextureResidency:
+		case VMI_StreamingMeshLODDeficit:
+		case VMI_StreamingMeshLODResidency:
 			bPostProcessing = false;
 			break;
 		case VMI_StationaryLightOverlap:
@@ -348,6 +354,9 @@ void ApplyViewMode(EViewModeIndex ViewModeIndex, bool bPerspective, FEngineShowF
 			bPostProcessing = true;
 			break;
 		case VMI_VisualizeLumen:
+			bPostProcessing = true;
+			break;
+		case VMI_VisualizeMegaLights:
 			bPostProcessing = true;
 			break;
 		case VMI_VisualizeSubstrate:
@@ -397,6 +406,7 @@ void ApplyViewMode(EViewModeIndex ViewModeIndex, bool bPerspective, FEngineShowF
 	EngineShowFlags.SetVisualizeBuffer(ViewModeIndex == VMI_VisualizeBuffer);
 	EngineShowFlags.SetVisualizeNanite(ViewModeIndex == VMI_VisualizeNanite);
 	EngineShowFlags.SetVisualizeLumen(ViewModeIndex == VMI_VisualizeLumen);
+	EngineShowFlags.SetVisualizeMegaLights(ViewModeIndex == VMI_VisualizeMegaLights);
 	EngineShowFlags.SetVisualizeSubstrate(ViewModeIndex == VMI_VisualizeSubstrate);
 	EngineShowFlags.SetVisualizeGroom(ViewModeIndex == VMI_VisualizeGroom);
 	EngineShowFlags.SetVisualizeVirtualShadowMap(ViewModeIndex == VMI_VisualizeVirtualShadowMap);
@@ -419,12 +429,15 @@ void ApplyViewMode(EViewModeIndex ViewModeIndex, bool bPerspective, FEngineShowF
 	EngineShowFlags.SetCollisionVisibility(ViewModeIndex == VMI_CollisionVisibility);
 	EngineShowFlags.SetLODColoration(ViewModeIndex == VMI_LODColoration);
 	EngineShowFlags.SetHLODColoration(ViewModeIndex == VMI_HLODColoration);
+	EngineShowFlags.SetStreamingTextureDeficit(ViewModeIndex == VMI_StreamingTextureDeficit);
+	EngineShowFlags.SetStreamingTextureResidency(ViewModeIndex == VMI_StreamingTextureResidency);
+	EngineShowFlags.SetStreamingMeshLODDeficit(ViewModeIndex == VMI_StreamingMeshLODDeficit);
+	EngineShowFlags.SetStreamingMeshLODResidency(ViewModeIndex == VMI_StreamingMeshLODResidency);
 	EngineShowFlags.SetRayTracingDebug(ViewModeIndex == VMI_RayTracingDebug);
 	EngineShowFlags.SetPathTracing(ViewModeIndex == VMI_PathTracing);
 	EngineShowFlags.SetVisualizeGPUSkinCache(ViewModeIndex == VMI_VisualizeGPUSkinCache);
 	EngineShowFlags.SetVisualizeLWCComplexity(ViewModeIndex == VMI_LWCComplexity);
 	EngineShowFlags.SetVisualizeShadowCasters(ViewModeIndex == VMI_ShadowCasters);
-	EngineShowFlags.SetMeshEdges(ViewModeIndex == VMI_Lit_Wireframe);
 	EngineShowFlags.SetActorColoration(ViewModeIndex == VMI_VisualizeActorColoration);
 	EngineShowFlags.SetClay(ViewModeIndex == VMI_Clay);
 	EngineShowFlags.SetZebra(ViewModeIndex == VMI_Zebra);
@@ -565,27 +578,22 @@ void EngineShowFlagOverride(EShowFlagInitMode ShowFlagInitMode, EViewModeIndex V
 			ViewModeIndex == VMI_VisualizeGPUSkinCache ||
 			ViewModeIndex == VMI_LWCComplexity ||
 			ViewModeIndex == VMI_LightmapDensity ||
-			ViewModeIndex == VMI_ShadowCasters)
+			ViewModeIndex == VMI_ShadowCasters ||
+			ViewModeIndex == VMI_StreamingTextureDeficit ||
+			ViewModeIndex == VMI_StreamingTextureResidency ||
+			ViewModeIndex == VMI_StreamingMeshLODDeficit ||
+			ViewModeIndex == VMI_StreamingMeshLODResidency)
 		{
 			EngineShowFlags.SetLighting(false);
 			EngineShowFlags.SetAtmosphere(false);
 			EngineShowFlags.SetFog(false);
 		}
 
-
-		static TOptional<bool> NanitePreviousValue;
-		static const auto ICNaniteVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Nanite"));
-
 		if (ViewModeIndex == VMI_Clay ||
 			ViewModeIndex == VMI_Zebra ||
 			ViewModeIndex == VMI_FrontBackFace ||
 			ViewModeIndex == VMI_RandomColor)
 		{
-			static const auto ICVar = IConsoleManager::Get().FindTConsoleVariableDataBool(TEXT("r.GeometryInspection.DrawWireframe"));
-			const bool bDrawWireframe = (ICVar && ICVar->GetValueOnGameThread());
-
-			EngineShowFlags.SetMeshEdges(bDrawWireframe);
-
 			EngineShowFlags.SetLighting(false);
 			EngineShowFlags.SetCapsuleShadows(false);
 			EngineShowFlags.SetContactShadows(false);
@@ -593,21 +601,7 @@ void EngineShowFlagOverride(EShowFlagInitMode ShowFlagInitMode, EViewModeIndex V
 
 			EngineShowFlags.SetAtmosphere(false);
 			EngineShowFlags.SetFog(false);
-
-			if (ICNaniteVar)
-			{
-				if (!NanitePreviousValue.IsSet())
-				{
-					NanitePreviousValue = ICNaniteVar->GetBool();
-				}
-				ICNaniteVar->Set(false);
-			}
 		}
-		else if (ICNaniteVar && NanitePreviousValue.IsSet())
-		{
-			ICNaniteVar->Set(NanitePreviousValue.GetValue());
-		}
-
 
 		if (ViewModeIndex == VMI_ShadowCasters)
 		{
@@ -616,7 +610,9 @@ void EngineShowFlagOverride(EShowFlagInitMode ShowFlagInitMode, EViewModeIndex V
 		}
 
 		if( ViewModeIndex == VMI_Lit ||
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			ViewModeIndex == VMI_Lit_Wireframe ||
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			ViewModeIndex == VMI_LightingOnly ||
 			ViewModeIndex == VMI_LitLightmapDensity ||
 			ViewModeIndex == VMI_VisualizeVirtualShadowMap )
@@ -648,10 +644,13 @@ void EngineShowFlagOverride(EShowFlagInitMode ShowFlagInitMode, EViewModeIndex V
 			EngineShowFlags.SetFog(false);
 		}
 
-		if (ViewModeIndex == VMI_LODColoration || 
+		if (ViewModeIndex == VMI_LODColoration ||
 			ViewModeIndex == VMI_HLODColoration ||
-			ViewModeIndex == VMI_VisualizeGPUSkinCache)
-
+			ViewModeIndex == VMI_VisualizeGPUSkinCache ||
+			ViewModeIndex == VMI_StreamingTextureDeficit ||
+			ViewModeIndex == VMI_StreamingTextureResidency ||
+			ViewModeIndex == VMI_StreamingMeshLODDeficit ||
+			ViewModeIndex == VMI_StreamingMeshLODResidency)
 		{
 			EngineShowFlags.SetDecals(false); // Decals require the use of FDebugPSInLean.
 		}
@@ -684,6 +683,13 @@ void EngineShowFlagOverride(EShowFlagInitMode ShowFlagInitMode, EViewModeIndex V
 				EngineShowFlags.SetTonemapper(false);
 			}*/
 		}
+		
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		if (ViewModeIndex == VMI_Lit_Wireframe)
+		{
+			EngineShowFlags.SetMeshEdges(true);
+		}
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	// Disable AA in full screen GBuffer visualization or calibration material visualization
@@ -706,6 +712,18 @@ void EngineShowFlagOverride(EShowFlagInitMode ShowFlagInitMode, EViewModeIndex V
 		EngineShowFlags.SetTemporalAA(false);
 		EngineShowFlags.SetMotionBlur(false);
 		EngineShowFlags.SetBloom(false);
+	}
+
+	if (EngineShowFlags.VisualizeColorGrading)
+	{
+		EngineShowFlags.SetCompositeEditorPrimitives(false);
+		EngineShowFlags.SetCompositeDebugPrimitives(false);
+		EngineShowFlags.SetAudioRadius(false);
+		EngineShowFlags.SetEditor(false);
+		EngineShowFlags.SetGrid(false);
+		EngineShowFlags.SetSplines(false);
+		EngineShowFlags.SetSelection(false);
+		EngineShowFlags.SetLightRadius(false);
 	}
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
@@ -793,6 +811,10 @@ EViewModeIndex FindViewMode(const FEngineShowFlags& EngineShowFlags)
 	{
 		return VMI_VisualizeLumen;
 	}
+	else if (EngineShowFlags.VisualizeMegaLights)
+	{
+		return VMI_VisualizeMegaLights;
+	}
 	else if (EngineShowFlags.VisualizeSubstrate)
 	{
 		return VMI_VisualizeSubstrate;
@@ -869,10 +891,6 @@ EViewModeIndex FindViewMode(const FEngineShowFlags& EngineShowFlags)
 	{
 		return VMI_ReflectionOverride;
 	}
-	else if (EngineShowFlags.MeshEdges)
-	{
-		return VMI_Lit_Wireframe;
-	}
 	else if (EngineShowFlags.Wireframe)
 	{
 		if (EngineShowFlags.Brushes)
@@ -903,6 +921,22 @@ EViewModeIndex FindViewMode(const FEngineShowFlags& EngineShowFlags)
 	else if (EngineShowFlags.HLODColoration)
 	{
 		return VMI_HLODColoration;
+	}
+	else if (EngineShowFlags.StreamingTextureDeficit)
+	{
+		return VMI_StreamingTextureDeficit;
+	}
+	else if (EngineShowFlags.StreamingTextureResidency)
+	{
+		return VMI_StreamingTextureResidency;
+	}
+	else if (EngineShowFlags.StreamingMeshLODDeficit)
+	{
+		return VMI_StreamingMeshLODDeficit;
+	}
+	else if (EngineShowFlags.StreamingMeshLODResidency)
+	{
+		return VMI_StreamingMeshLODResidency;
 	}
 	else if (EngineShowFlags.PathTracing)
 	{
@@ -954,7 +988,9 @@ const TCHAR* GetViewModeName(EViewModeIndex ViewModeIndex)
 		case VMI_Unlit:						return TEXT("Unlit");
 		case VMI_Lit:						return TEXT("Lit");
 		case VMI_Lit_DetailLighting:		return TEXT("Lit_DetailLighting");
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		case VMI_Lit_Wireframe:				return TEXT("Lit_Wireframe");
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		case VMI_LightingOnly:				return TEXT("LightingOnly");
 		case VMI_LightComplexity:			return TEXT("LightComplexity");
 		case VMI_ShaderComplexity:			return TEXT("ShaderComplexity");
@@ -971,6 +1007,7 @@ const TCHAR* GetViewModeName(EViewModeIndex ViewModeIndex)
 		case VMI_VisualizeBuffer:			return TEXT("VisualizeBuffer");
 		case VMI_VisualizeNanite:			return TEXT("VisualizeNanite");
 		case VMI_VisualizeLumen:			return TEXT("VisualizeLumen");
+		case VMI_VisualizeMegaLights:		return TEXT("VisualizeMegaLights");
 		case VMI_VisualizeSubstrate:		return TEXT("VisualizeSubstrate");
 		case VMI_VisualizeGroom:			return TEXT("VisualizeGroom");
 		case VMI_VisualizeVirtualShadowMap:	return TEXT("VisualizeVirtualShadowMap");
@@ -988,6 +1025,10 @@ const TCHAR* GetViewModeName(EViewModeIndex ViewModeIndex)
 		case VMI_Zebra:						return TEXT("Zebra");
 		case VMI_FrontBackFace:				return TEXT("FrontBackFace");
 		case VMI_RandomColor:				return TEXT("RandomColor");
+		case VMI_StreamingTextureDeficit:	return TEXT("StreamingTextureDeficit");
+		case VMI_StreamingTextureResidency:	return TEXT("StreamingTextureResidency");
+		case VMI_StreamingMeshLODDeficit:	return TEXT("StreamingMeshLODDeficit");
+		case VMI_StreamingMeshLODResidency:	return TEXT("StreamingMeshLODResidency");
 	}
 	return TEXT("");
 }

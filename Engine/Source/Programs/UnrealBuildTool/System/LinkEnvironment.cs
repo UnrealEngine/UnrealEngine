@@ -330,9 +330,9 @@ namespace UnrealBuildTool
 		public List<FileItem> DefaultResourceFiles = [];
 
 		/// <summary>
-		/// Resource files which should be compiled into every binary
+		/// The default resource file to link in to every dynamic if a custom one is not provided (converted to obj)
 		/// </summary>
-		public List<FileItem> CommonResourceFiles = [];
+		public List<FileItem> DefaultConvertedResourceFiles = [];
 
 		/// <summary>
 		/// List of functions that should be exported from this module
@@ -438,7 +438,7 @@ namespace UnrealBuildTool
 			InstallName = Other.InstallName;
 			InputFiles.AddRange(Other.InputFiles);
 			DefaultResourceFiles.AddRange(Other.DefaultResourceFiles);
-			CommonResourceFiles.AddRange(Other.CommonResourceFiles);
+			DefaultConvertedResourceFiles.AddRange(Other.DefaultConvertedResourceFiles);
 			IncludeFunctions.AddRange(Other.IncludeFunctions);
 			DebuggerVisualizerFiles.AddRange(Other.DebuggerVisualizerFiles);
 			ModuleDefinitionFile = Other.ModuleDefinitionFile;
@@ -467,7 +467,8 @@ namespace UnrealBuildTool
 
 			IntermediateDirectory = new DirectoryReference(Other.IntermediateDirectory!.FullName.Replace(
 				ArchConfig.GetFolderNameForArchitectures(Other.Architectures),
-				ArchConfig.GetFolderNameForArchitecture(OverrideArchitecture)));
+				ArchConfig.GetFolderNameForArchitecture(OverrideArchitecture),
+				StringComparison.Ordinal));
 
 			if (DependenciesToSkipPerArchitecture.Count > 0)
 			{

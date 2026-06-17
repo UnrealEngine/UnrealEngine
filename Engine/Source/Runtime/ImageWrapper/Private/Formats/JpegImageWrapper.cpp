@@ -309,7 +309,7 @@ void FJpegImageWrapper::Uncompress(const ERGBFormat InFormat, int32 InBitDepth)
 	}
 	else
 	{
-		UE_LOG(LogImageWrapper, Error, TEXT("JPEG Decompress Error"));
+		UE_LOGF(LogImageWrapper, Error, "JPEG Decompress Error");
 		RawData.Empty();
 	}
 #endif
@@ -341,7 +341,7 @@ bool FJpegImageWrapper::SetCompressedTurbo(const void* InCompressedData, int64 I
 
 	if (ColorSpace == TJCS_CMYK || ColorSpace == TJCS_YCCK)
 	{
-		UE_LOG(LogImageWrapper, Error, TEXT("Unsupported CMYK colorspace for JPEG, only Grayscale and RGB are supported"));
+		UE_LOGF(LogImageWrapper, Error, "Unsupported CMYK colorspace for JPEG, only Grayscale and RGB are supported");
 		return false;
 	}
 
@@ -451,7 +451,7 @@ void FJpegImageWrapper::UncompressTurbo(const ERGBFormat InFormat, int32 InBitDe
 
 	if (tjDecompress2(Decompressor, CompressedData.GetData(), CompressedData.Num(), RawData.GetData(), Width, 0, Height, PixelFormat, Flags) != 0)
 	{
-		UE_LOG(LogImageWrapper, Error, TEXT("JPEG Decompress Error - %s"), ANSI_TO_TCHAR(tj3GetErrorStr(Decompressor)));
+		UE_LOGF(LogImageWrapper, Error, "JPEG Decompress Error - %ls", ANSI_TO_TCHAR(tj3GetErrorStr(Decompressor)));
 		SetError(TEXT("tjDecompress2 failed"));
 		RawData.Empty();
 		return;

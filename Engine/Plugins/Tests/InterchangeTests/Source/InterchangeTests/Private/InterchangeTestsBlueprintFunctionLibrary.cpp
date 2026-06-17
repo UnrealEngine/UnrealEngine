@@ -86,7 +86,7 @@ namespace UE::Interchange::Tests::Private
 					// Save the settings if the referenced pipeline is a subobject of ours
 					if (SubPipeline->IsInOuter(Pipeline))
 					{
-						UE_LOG(LogTemp, Display, TEXT("Pipeline: %s -> SubPipeline: %s"), *Pipeline->GetName(), *PropertyName);
+						UE_LOGF(LogTemp, Display, "Pipeline: %ls -> SubPipeline: %ls", *Pipeline->GetName(), *PropertyName);
 						//Go recursive with subObject, like if they are part of the same object
 						GetPipelinePropertiesRecursive(Writer, SubPipeline);
 					}

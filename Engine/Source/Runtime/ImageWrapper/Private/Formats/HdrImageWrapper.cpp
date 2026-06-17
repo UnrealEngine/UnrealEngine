@@ -100,7 +100,7 @@ bool FHdrImageWrapper::SetCompressedFromView(TArrayView64<const uint8> Data)
 		// If we don't like the resolution line (our parser is very strict), log what it was
 		// as a breadcrumb for debugging.
 		FString BadResolutionLine(Line);
-		UE_LOG(LogImageWrapper, Display, TEXT("HDR bad resolution line was: \"%s\""), *BadResolutionLine);
+		UE_LOGF(LogImageWrapper, Display, "HDR bad resolution line was: \"%ls\"", *BadResolutionLine);
 
 		SetAndLogError(LOCTEXT("InvalidSizeError", "The HDR image specifies an invalid size."));
 		FreeCompressedData();
@@ -146,13 +146,13 @@ bool FHdrImageWrapper::SetRaw(const void* InRawData, int64 InRawSize, const int3
 {
 	if ( ! CanSetRawFormat(InFormat,InBitDepth) )
 	{
-		UE_LOG(LogImageWrapper, Warning, TEXT("ImageWrapper unsupported format; check CanSetRawFormat; %d x %d"), (int)InFormat,InBitDepth);
+		UE_LOGF(LogImageWrapper, Warning, "ImageWrapper unsupported format; check CanSetRawFormat; %d x %d", (int)InFormat,InBitDepth);
 		return false;
 	}
 
 	if (InWidth <= 0 || InHeight <= 0)
 	{
-		UE_LOG(LogImageWrapper, Warning, TEXT("ImageWrapper HDR unsupported size %d x %d"), InWidth, InHeight);
+		UE_LOGF(LogImageWrapper, Warning, "ImageWrapper HDR unsupported size %d x %d", InWidth, InHeight);
 		return false;
 	}
 
@@ -273,7 +273,7 @@ const FText& FHdrImageWrapper::GetErrorMessage() const
 void FHdrImageWrapper::SetAndLogError(const FText& InText)
 {
 	ErrorMessage = InText;
-	UE_LOG(LogImageWrapper, Error, TEXT("%s"), *InText.ToString());
+	UE_LOGF(LogImageWrapper, Error, "%ls", *InText.ToString());
 }
 
 bool FHdrImageWrapper::FailHeaderParsing()

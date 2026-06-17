@@ -170,7 +170,7 @@ void UAnimStreamable::Serialize(FArchive& Ar)
 
 	if (FPlatformProperties::RequiresCookedData() && !bCooked && Ar.IsLoading())
 	{
-		UE_LOG(LogAnimation, Fatal, TEXT("This platform requires cooked packages, and animation data was not cooked into %s."), *GetFullName());
+		UE_LOGF(LogAnimation, Fatal, "This platform requires cooked packages, and animation data was not cooked into %ls.", *GetFullName());
 	}
 
 #if WITH_EDITORONLY_DATA
@@ -351,7 +351,7 @@ void UAnimStreamable::GetAnimationPose(FAnimationPoseData& OutAnimationPoseData,
 #if WITH_EDITOR
 			CurveCompressedDataChunk = StreamableAnimData.Chunks[0].CompressedAnimSequence;
 #else
-			UE_LOG(LogAnimation, Warning, TEXT("Failed to get streamed compressed data Time: %.2f, ChunkIndex:%i, Anim: %s"), ExtractionContext.CurrentTime, 0, *GetFullName());
+			UE_LOGF(LogAnimation, Warning, "Failed to get streamed compressed data Time: %.2f, ChunkIndex:%i, Anim: %ls", ExtractionContext.CurrentTime, 0, *GetFullName());
 			return;
 #endif
 		}
@@ -375,14 +375,14 @@ void UAnimStreamable::GetAnimationPose(FAnimationPoseData& OutAnimationPoseData,
 				if (FallbackChunkIndex == ChunkIndex)
 				{
 					//Cannot get fallback
-					UE_LOG(LogAnimation, Warning, TEXT("Failed to get ANY streamed compressed data Time: %.2f, ChunkIndex:%i, Anim: %s"), ExtractionContext.CurrentTime, ChunkIndex, *GetFullName());
+					UE_LOGF(LogAnimation, Warning, "Failed to get ANY streamed compressed data Time: %.2f, ChunkIndex:%i, Anim: %ls", ExtractionContext.CurrentTime, ChunkIndex, *GetFullName());
 					return;
 				}
 				CompressedData = StreamingManager.GetLoadedChunk(this, FallbackChunkIndex, false);
 				ChunkCurrentTime = StreamableAnimData.Chunks[FallbackChunkIndex].SequenceLength;
 			}
 
-			UE_LOG(LogAnimation, Warning, TEXT("Failed to get streamed compressed data Time: %.2f, ChunkIndex:%i - Using Chunk %i Anim: %s"), ExtractionContext.CurrentTime, ChunkIndex, FallbackChunkIndex, *GetFullName());
+			UE_LOGF(LogAnimation, Warning, "Failed to get streamed compressed data Time: %.2f, ChunkIndex:%i - Using Chunk %i Anim: %ls", ExtractionContext.CurrentTime, ChunkIndex, FallbackChunkIndex, *GetFullName());
 #endif
 		}
 
@@ -597,13 +597,6 @@ void UAnimStreamable::RequestCompressedData(const ITargetPlatform* Platform)
 
 	const FString BaseDDCKey = GetBaseDDCKey(NumChunks, Platform);
 
-	const bool bInAllowAlternateCompressor = false;
-	const bool bInOutput				   = false;
-
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	TSharedRef<FAnimCompressContext> CompressContext = MakeShared<FAnimCompressContext>(bInAllowAlternateCompressor, bInOutput);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 	for (uint32 ChunkIndex = 0; ChunkIndex < NumChunks; ++ChunkIndex)
 	{
 		FString ChunkDDCKey = GetChunkDDCKey(BaseDDCKey, ChunkIndex);
@@ -612,7 +605,7 @@ void UAnimStreamable::RequestCompressedData(const ITargetPlatform* Platform)
 		const uint32 FrameStart = ChunkIndex * FramesPerChunk;
 		const uint32 FrameEnd = bLastChunk ? NumFramesToChunk : (ChunkIndex + 1) * FramesPerChunk;
 
-		RequestCompressedDataForChunk(ChunkDDCKey, PlatformData.Chunks[ChunkIndex], ChunkIndex, FrameStart, FrameEnd, CompressContext, Platform);
+		RequestCompressedDataForChunk(ChunkDDCKey, PlatformData.Chunks[ChunkIndex], ChunkIndex, FrameStart, FrameEnd, Platform);
 	}
 
 	if (bIsRunningPlatform)
@@ -634,7 +627,7 @@ float UAnimStreamable::GetChunkSizeSeconds(const ITargetPlatform* Platform) cons
 		}
 	}
 	
-	//UE_LOG(LogAnimation, Log, TEXT("Anim Chunk Size for platform %s : %.2f\n"), *Platform->DisplayName().ToString(), CVarPlatformChunkSizeSeconds);
+	//UE_LOGF(LogAnimation, Log, "Anim Chunk Size for platform %ls : %.2f\n", *Platform->DisplayName().ToString(), CVarPlatformChunkSizeSeconds);
 	return CVarPlatformChunkSizeSeconds;
 }
 
@@ -657,11 +650,7 @@ void MakeKeyChunk(const TArray<KeyInType>& SrcKeys, TArray<KeyOutType>& DestKeys
 	}
 }
 
-void UAnimStreamable::RequestCompressedDataForChunk(const FString& ChunkDDCKey, FAnimStreamableChunk& Chunk, const int32 ChunkIndex, const uint32 FrameStart, const uint32 FrameEnd,
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	TSharedRef<FAnimCompressContext> CompressContext,
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	const ITargetPlatform* Platform)
+void UAnimStreamable::RequestCompressedDataForChunk(const FString& ChunkDDCKey, FAnimStreamableChunk& Chunk, const int32 ChunkIndex, const uint32 FrameStart, const uint32 FrameEnd, const ITargetPlatform* Platform)
 {
 	// Need to unify with Anim Sequence!
 
@@ -670,7 +659,7 @@ void UAnimStreamable::RequestCompressedDataForChunk(const FString& ChunkDDCKey, 
 		COOK_STAT(auto Timer = AnimStreamableCookStats::UsageStats.TimeSyncWork());
 
 		bool bNeedToCleanUpAnimCompressor = true;
-		FDerivedDataAnimationCompression* AnimCompressor = new FDerivedDataAnimationCompression(TEXT("StreamAnim"), ChunkDDCKey, CompressContext);
+		FDerivedDataAnimationCompression* AnimCompressor = new FDerivedDataAnimationCompression(TEXT("StreamAnim"), ChunkDDCKey);
 
 		const FString FinalDDCKey = FDerivedDataCacheInterface::BuildCacheKey(AnimCompressor->GetPluginName(), AnimCompressor->GetVersionString(), *AnimCompressor->GetPluginSpecificCacheKeySuffix());
 

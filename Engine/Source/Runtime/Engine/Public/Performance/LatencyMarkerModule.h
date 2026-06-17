@@ -10,7 +10,7 @@ class ILatencyMarkerModule : public IModularFeature
 public:
 	static FName GetModularFeatureName()
 	{
-		static FName FeatureName = FName(TEXT("LatencyMarker"));
+		static FName FeatureName = FName("LatencyMarker");
 		return FeatureName;
 	}
 

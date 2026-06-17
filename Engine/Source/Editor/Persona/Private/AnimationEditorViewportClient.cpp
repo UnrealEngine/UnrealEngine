@@ -254,6 +254,8 @@ FAnimationViewportClient::FAnimationViewportClient(const TSharedRef<IPersonaPrev
 		check(AudioConfigOption);
 		AudioConfigOption->SetUseAudioAttenuation(true);
 	}
+	
+	SetAudioFocus();
 }
 
 FAnimationViewportClient::~FAnimationViewportClient()
@@ -387,6 +389,12 @@ void FAnimationViewportClient::SetCameraFollowMode(EAnimationViewportCameraFollo
 		bCanFollow = PreviewMeshComponent->GetBoneIndex(InBoneName) != INDEX_NONE;
 	}
 
+	// When switching out of bone as camera we want to reset our coordinate system to something sensible
+	if (InCameraFollowMode != EAnimationViewportCameraFollowMode::BoneAsCamera && CameraFollowMode == EAnimationViewportCameraFollowMode::BoneAsCamera)
+	{
+		EnableCameraLock(true);
+	}
+
 	if(bCanFollow && InCameraFollowMode != EAnimationViewportCameraFollowMode::None)
 	{
 		ConfigOption->SetViewCameraFollow(AssetEditorToolkitPtr.Pin()->GetEditorName(), InCameraFollowMode, InBoneName, ViewportIndex);
@@ -395,13 +403,14 @@ void FAnimationViewportClient::SetCameraFollowMode(EAnimationViewportCameraFollo
 		CameraFollowBoneName = InBoneName;
 
 		bCameraLock = true;
-		bUsingOrbitCamera = true;
+		bUsingOrbitCamera = InCameraFollowMode != EAnimationViewportCameraFollowMode::BoneAsCamera;
+		bDisableInput = InCameraFollowMode == EAnimationViewportCameraFollowMode::BoneAsCamera;
 
 		if (PreviewMeshComponent != nullptr)
 		{
 			FVector LookAtLocation = LastLookAtLocation;
 
-			switch(CameraFollowMode)
+			switch (CameraFollowMode)
 			{
 			case EAnimationViewportCameraFollowMode::Bounds:
 				{
@@ -420,13 +429,19 @@ void FAnimationViewportClient::SetCameraFollowMode(EAnimationViewportCameraFollo
 					LookAtLocation = PreviewMeshComponent->GetBoneLocation(InBoneName);
 				}
 				break;
+				case EAnimationViewportCameraFollowMode::BoneAsCamera:
+				{
+					SetViewLocation(PreviewMeshComponent->GetBoneLocation(CameraFollowBoneName));
+					SetViewRotation(PreviewMeshComponent->GetBoneQuaternion(CameraFollowBoneName).Rotator());
+				}
+				break;
 			}
-
+		
 			OrbitRotation = FQuat::Identity;
-			SetLookAtLocation(LookAtLocation, true);
+			SetLookAtLocation(LookAtLocation, bUsingOrbitCamera);
 			LastLookAtLocation = LookAtLocation;
-			bUsingOrbitCamera = true;
 		}
+
 	}
 	else
 	{
@@ -436,6 +451,7 @@ void FAnimationViewportClient::SetCameraFollowMode(EAnimationViewportCameraFollo
 		CameraFollowBoneName = NAME_None;
 
 		OrbitRotation = FQuat::Identity;
+		bDisableInput = false;
 		EnableCameraLock(false);
 		FocusViewportOnPreviewMesh(false);
 		Invalidate();
@@ -479,6 +495,55 @@ EAnimationViewportCameraFollowMode FAnimationViewportClient::GetCameraFollowMode
 FName FAnimationViewportClient::GetCameraFollowBoneName() const
 {
 	return CameraFollowBoneName;
+}
+
+EAxis::Type FAnimationViewportClient::GetBoneAsCameraAxis(EDirection Direction) const
+{
+	if (Direction == EDirection::Forward)
+	{
+		return BoneAsCameraForward;
+	}
+	if (Direction == EDirection::Right)
+	{
+		return BoneAsCameraRight;
+	}
+	return BoneAsCameraUp;
+}
+
+UE::Math::TVector<double> FAnimationViewportClient::GetBoneAsCameraPositionOffset() const
+{
+	return BoneAsCameraPositionOffset;
+}
+
+FRotator FAnimationViewportClient::GetBoneAsCameraRotationOffset() const
+{
+	return BoneAsCameraRotationOffset;
+}
+
+void FAnimationViewportClient::SetBoneAsCameraAxis(EDirection Direction, EAxis::Type Axis)
+{
+	if (Direction == EDirection::Forward)
+	{
+		BoneAsCameraForward = Axis;
+	}
+	else if (Direction == EDirection::Right)
+	{
+		BoneAsCameraRight = Axis;
+	}
+	else
+	{
+		BoneAsCameraUp = Axis;
+	}
+}
+
+void FAnimationViewportClient::SetBoneAsCameraPositionOffset(UE::Math::TVector<double> Offset)
+{
+	BoneAsCameraPositionOffset = Offset;
+}
+
+void FAnimationViewportClient::SetBoneAsCameraRotationOffset(const FRotator& Offset)
+{
+	BoneAsCameraRotationOffset = Offset;
 }
 
 void FAnimationViewportClient::JumpToDefaultCamera()
@@ -896,6 +961,27 @@ void FAnimationViewportClient::HandlePreviewScenePostTick()
 					{
 						SetCameraFollowMode(EAnimationViewportCameraFollowMode::None);
 						return;
+					}
+				}
+				break;
+			case EAnimationViewportCameraFollowMode::BoneAsCamera:
+				{
+					const int32 BoneIndex = PreviewMeshComponent->GetBoneIndex(CameraFollowBoneName);
+					if (BoneIndex != INDEX_NONE)
+					{
+						FTransform BoneTransform = PreviewMeshComponent->GetBoneTransform(CameraFollowBoneName);
+
+						FViewportCameraTransform& ViewTransform = GetViewTransform();
+
+						const FVector Forward = BoneTransform.GetUnitAxis(BoneAsCameraForward);
+						const FVector Right = BoneTransform.GetUnitAxis(BoneAsCameraRight);
+						const FVector Up = BoneTransform.GetUnitAxis(BoneAsCameraUp);
+						const FVector Origin = BoneTransform.GetTranslation() + BoneAsCameraPositionOffset;
+						FTransform NewViewTransform = FTransform(Forward, Right, Up, Origin);
+						NewViewTransform.SetRotation(BoneAsCameraRotationOffset.Quaternion() * NewViewTransform.Rotator().Quaternion());
+
+						ViewTransform.SetLocation(NewViewTransform.GetLocation());
+						ViewTransform.SetRotation(NewViewTransform.GetRotation().Rotator());
 					}
 				}
 				break;
@@ -1396,21 +1482,25 @@ FText FAnimationViewportClient::GetDisplayInfo(bool bDisplayAllInfo) const
 		if (const IClothingSimulationInterface* const ClothingSimulation = ClothingSimulationInstance.GetClothingSimulation())
 		{
 			// Cloth stats
+			if (ClothingSimulationInstances.Num() > 1)
+			{
+				TextValue = ConcatenateLine(TextValue, FText::Format(LOCTEXT("SimulationInstance", "--- Simulation #{0} ---"), Index));
+			}
 			if (const int32 NumActiveCloths = ClothingSimulation->GetNumCloths())
 			{
-				TextValue = ConcatenateLine(TextValue, FText::Format(LOCTEXT("NumActiveCloths", "{0}>Active Cloths: {1}"), Index, NumActiveCloths));
+				TextValue = ConcatenateLine(TextValue, FText::Format(LOCTEXT("NumActiveCloths", "Active Cloths: {0}"), NumActiveCloths));
 			}
 			if (const int32 NumKinematicParticles = ClothingSimulation->GetNumKinematicParticles())
 			{
-				TextValue = ConcatenateLine(TextValue, FText::Format(LOCTEXT("NumKinematicParticles", "{0}>Kinematic Particles: {1}"), Index, NumKinematicParticles));
+				TextValue = ConcatenateLine(TextValue, FText::Format(LOCTEXT("NumKinematicParticles", "Kinematic Particles: {0}"), NumKinematicParticles));
 			}
 			if (const int32 NumDynamicParticles = ClothingSimulation->GetNumDynamicParticles())
 			{
-				TextValue = ConcatenateLine(TextValue, FText::Format(LOCTEXT("NumDynamicParticles", "#{0}>Dynamic Particles: {1}"), Index, NumDynamicParticles));
+				TextValue = ConcatenateLine(TextValue, FText::Format(LOCTEXT("NumDynamicParticles", "Dynamic Particles : {0}"), NumDynamicParticles));
 			}
 			if (const int32 NumIterations = ClothingSimulation->GetNumIterations())
 			{
-				TextValue = ConcatenateLine(TextValue, FText::Format(LOCTEXT("NumIterations", "{0}:>Iterations: {1}"), Index, NumIterations));
+				TextValue = ConcatenateLine(TextValue, FText::Format(LOCTEXT("NumIterations", "Iterations: {0}"), NumIterations));
 			}
 			if (const float SimulationTime = ClothingSimulation->GetSimulationTime())
 			{
@@ -1422,11 +1512,11 @@ FText FAnimationViewportClient::GetDisplayInfo(bool bDisplayAllInfo) const
 				NumberFormatOptions.MaximumIntegralDigits = 6;
 				NumberFormatOptions.MinimumFractionalDigits = 2;
 				NumberFormatOptions.MaximumFractionalDigits = 2;
-				TextValue = ConcatenateLine(TextValue, FText::Format(LOCTEXT("SimulationTime", "{0}>Simulation Time: {1}ms"), Index, FText::AsNumber(SimulationTime, &NumberFormatOptions)));
+				TextValue = ConcatenateLine(TextValue, FText::Format(LOCTEXT("SimulationTime", "Simulation Time: {0}ms"), FText::AsNumber(SimulationTime, &NumberFormatOptions)));
 			}
 			if (ClothingSimulation->IsTeleported())
 			{
-				TextValue = ConcatenateLine(TextValue, FText::Format(LOCTEXT("IsTeleported", "{0}>Simulation Teleport Activated"), Index));
+				TextValue = ConcatenateLine(TextValue, LOCTEXT("IsTeleported", "Simulation Teleport Activated"));
 			}
 		}
 	}
@@ -1594,6 +1684,20 @@ bool FAnimationViewportClient::InputAxis(const FInputKeyEventArgs& EventArgs)
 	}
 
 	return bResult;
+}
+
+void FAnimationViewportClient::ReceivedFocus(FViewport* InViewport)
+{
+	FEditorViewportClient::ReceivedFocus(InViewport);
+	
+	UpdateAudioListener();
+	SetAudioFocus();
+}
+
+void FAnimationViewportClient::LostFocus(FViewport* InViewport)
+{
+	ClearAudioFocus();
+	FEditorViewportClient::LostFocus(InViewport);
 }
 
 void FAnimationViewportClient::SetLocalAxesMode(ELocalAxesMode::Type AxesMode)
@@ -2436,6 +2540,11 @@ void FAnimationViewportClient::FocusViewportOnPreviewMesh(bool bUseCustomCamera)
 		bFocusUsingCustomCamera = bUseCustomCamera;
 		return;
 	}
+	
+	if (bHasAudioFocus)
+	{
+		UpdateAudioListener();
+	}
 
 	if (UDebugSkelMeshComponent* const PreviewMeshComponent = GetAnimPreviewScene()->GetPreviewMeshComponent())
 	{
@@ -2619,42 +2728,6 @@ int32 FAnimationViewportClient::GetShowMeshStats() const
 	return ConfigOption->ShowMeshStats;
 }
 
-void FAnimationViewportClient::SetPlaybackSpeedMode(EAnimationPlaybackSpeeds::Type InMode)
-{
-	if (FAnimationEditorPreviewScene* AnimationEditorPreviewScene = GetAnimPreviewScenePtr().Get())
-	{
-		AnimationEditorPreviewScene->SetAnimationPlaybackSpeedMode(InMode);
-	}
-}
-
-EAnimationPlaybackSpeeds::Type FAnimationViewportClient::GetPlaybackSpeedMode() const
-{
-	if (FAnimationEditorPreviewScene* AnimationEditorPreviewScene = GetAnimPreviewScenePtr().Get())
-	{
-		return AnimationEditorPreviewScene->GetAnimationPlaybackSpeedMode();
-	}
-
-	return EAnimationPlaybackSpeeds::Type::Normal;
-}
-
-void FAnimationViewportClient::SetCustomAnimationSpeed(const float InCustomAnimationSpeed)
-{
-	if (FAnimationEditorPreviewScene* AnimationEditorPreviewScene = GetAnimPreviewScenePtr().Get())
-	{
-		AnimationEditorPreviewScene->SetCustomAnimationSpeed(InCustomAnimationSpeed);
-	}
-}
-
-float FAnimationViewportClient::GetCustomAnimationSpeed() const
-{
-	if (FAnimationEditorPreviewScene* AnimationEditorPreviewScene = GetAnimPreviewScenePtr().Get())
-	{
-		return AnimationEditorPreviewScene->GetCustomAnimationSpeed();
-	}
-
-	return 0.0f;
-}
-
 TSharedPtr<class FAnimationEditorPreviewScene> FAnimationViewportClient::GetAnimPreviewScenePtr() const
 {
 	return StaticCastSharedPtr<FAnimationEditorPreviewScene>(PreviewScenePtr);
@@ -2665,9 +2738,14 @@ TSharedRef<FAnimationEditorPreviewScene> FAnimationViewportClient::GetAnimPrevie
 	return StaticCastSharedRef<FAnimationEditorPreviewScene>(GetPreviewScene());
 }
 
-IPersonaEditorModeManager* FAnimationViewportClient::GetPersonaModeManager() const
+void FAnimationViewportClient::PerspectiveCameraMoved()
 {
-	return ModeTools->GetInteractiveToolsContext()->ContextObjectStore->FindContext<UPersonaEditorModeManagerContext>()->GetPersonaEditorModeManager();
+	FEditorViewportClient::PerspectiveCameraMoved();
+	
+	if (bHasAudioFocus)
+	{
+		UpdateAudioListener();
+	}
 }
 
 void FAnimationViewportClient::HandleInvalidateViews()
@@ -2687,6 +2765,11 @@ bool FAnimationViewportClient::CanCycleWidgetMode() const
 }
 
 void FAnimationViewportClient::UpdateAudioListener(const FSceneView& View)
+{
+	UpdateAudioListener();
+}
+
+void FAnimationViewportClient::UpdateAudioListener() const
 {
 	UWorld* ViewportWorld = GetWorld();
 
@@ -2708,11 +2791,6 @@ void FAnimationViewportClient::UpdateAudioListener(const FSceneView& View)
 void FAnimationViewportClient::SetupViewForRendering( FSceneViewFamily& ViewFamily, FSceneView& View )
 {
 	FEditorViewportClient::SetupViewForRendering( ViewFamily, View );
-
-	if(bHasAudioFocus)
-	{
-		UpdateAudioListener(View);
-	}
 
 	// Cache screen size
 	const UDebugSkelMeshComponent* PreviewMeshComponent = GetAnimPreviewScene()->GetPreviewMeshComponent();

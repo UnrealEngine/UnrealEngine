@@ -79,6 +79,22 @@ def get_allocation_data(Allocator, ElementType):
 	return Data.cast(ElementType.pointer())
 
 # ------------------------------------------------------------------------------
+# ContainerPrinterHelper - used to wrap another container but just adjust the results slightly
+#
+class ContainerPrinterHelper:
+	def __init__(self, container):
+		self.Container = gdb.default_visualizer(container)
+
+	def to_string(self):
+		return self.Container.to_string()
+
+	def children(self):
+		return self.Container.children()
+
+	def display_hint(self):
+		return self.Container.display_hint()
+
+# ------------------------------------------------------------------------------
 #
 #  Custom pretty printers.
 #
@@ -123,7 +139,7 @@ class TBitArrayPrinter:
 		return 'array'
 	
 	def get_value(self, index):
-		return ((self.Data[index/32] >> index) & 1) != 0
+		return (self.Data[index//32] >> (index % 32) & 1) != 0
 		
 	def is_valid(self, index):
 		return index < self.ArrayMax
@@ -264,11 +280,9 @@ class TSparseArrayPrinter:
 		return self.AllocationFlags.get_value(index)
 
 # ------------------------------------------------------------------------------
-# TSet
+# TSparseSet - Printer for only sparse type maps
 #
-class TSparseSetPrinter(TSparseArrayPrinter):
-	"Print TSparseSet"
-
+class TSparseSetPrinter(ContainerPrinterHelper):
 	def __init__(self, val):
 		super().__init__(val['Elements'])
 
@@ -277,18 +291,36 @@ class TSparseSetPrinter(TSparseArrayPrinter):
 			yield (Str, Element['Value'])
 
 # ------------------------------------------------------------------------------
-# TSparseMap
+# TCompactSet - Printer for only compact type maps
+#
+class TCompactSetPrinter(TArrayPrinter):
+	def __init__(self, val):
+		self.Value = val
+		self.ArrayNum = self.Value['NumElements']
+		self.ArrayMax = self.Value['MaxElements']
+		self.Data = get_allocation_data(self.Value['Elements'], self.Value.type.template_argument(0))
+
+# ------------------------------------------------------------------------------
+# TSet - Resolve to either sparse or compact depending on the definition of the type by determing what properties are available
+#
+class TSetPrinter(ContainerPrinterHelper):
+	def __init__(self, val):
+		if gdb.types.has_field(val.type, "NumElements"):
+			self.Container = TCompactSetPrinter(val)
+		else:
+			self.Container = TSparseSetPrinter(val)
+
+# ------------------------------------------------------------------------------
+# TMap - Printer for all formats of maps
 #
 
-class TSparseMapPrinter(TSparseSetPrinter):
-	"Print TSparseMap"
-
+class TMapPrinter(ContainerPrinterHelper):
 	def __init__(self, val):
 		super().__init__(val['Pairs'])
 
 	def children(self):
 		for Str, Pair in super().children():
-			yield (f'[{Pair['Key']}] = {Pair['Value'].type}', Pair['Value'])
+			yield (f"[{Pair['Key']}] = {Pair['Value'].type}", Pair['Value'])
 
 # ------------------------------------------------------------------------------
 # TWeakObjectPtr
@@ -515,6 +547,27 @@ def register_ue_printers(objfile):
 	gdb.printing.register_pretty_printer(objfile, build_ue_pretty_printer(), True)
 	print("Registered pretty printers for UE classes")
 
+def add_container_printers(pp):
+	pp.add_printer("TArray", '^TArray<.+,.+>$', TArrayPrinter)
+	pp.add_printer("TBitArray", '^TBitArray<.+>$', TBitArrayPrinter)
+	pp.add_printer("TChunkedArray", '^TChunkedArray<.+>$', TChunkedArrayPrinter)
+	pp.add_printer("TSparseArray", '^TSparseArray<.+>$', TSparseArrayPrinter)
+
+	pp.add_printer("TSet", '^TSet<.+>$', TSetPrinter)
+	pp.add_printer("TSparseSet", '^TSparseSet<.+>$', TSparseSetPrinter)
+	pp.add_printer("TCompactSet", '^TCompactSet<.+>$', TCompactSetPrinter)
+
+	if (True): # useful to remove all map matching if you need to debug set printer or below
+		pp.add_printer("TMapBase", '^TMapBase<.+,.+,.+,.+>$', TMapPrinter)
+		pp.add_printer("TSortableMapBase", '^TSortableMapBase<.+,.+,.+,.+>$', TMapPrinter)
+		pp.add_printer("TMap", '^TMap<.+,.+,.+,.+>$', TMapPrinter)
+		pp.add_printer("TSparseMapBase", '^TSparseMapBase<.+,.+,.+,.+>$', TMapPrinter)
+		pp.add_printer("TSortableSparseMapBase", '^TSortableSparseMapBase<.+,.+,.+,.+>$', TMapPrinter)
+		pp.add_printer("TSparseMap", '^TSparseMap<.+,.+,.+,.+>$', TMapPrinter)
+		pp.add_printer("TCompactMapBase", '^TCompactMapBase<.+,.+,.+,.+>$', TMapPrinter)
+		pp.add_printer("TSortableCompactMapBase", '^TSortableCompactMapBase<.+,.+,.+,.+>$', TMapPrinter)
+		pp.add_printer("TCompactMap", '^TCompactMap<.+,.+,.+,.+>$', TMapPrinter)
+
 def build_ue_pretty_printer():
 	# add a random numeric suffix to the printer name so we can reload printers during the same session for iteration
 	pp = gdb.printing.RegexpCollectionPrettyPrinter("UnrealEngine")
@@ -523,23 +576,14 @@ def build_ue_pretty_printer():
 	pp.add_printer("FNameEntryId", '^FNameEntryId$', FNameEntryIdPrinter)
 	pp.add_printer("FName", '^FName$', make_fname_printer)
 	pp.add_printer("FMinimalName", '^FMinimalName$', make_fminimalname_printer)
-	pp.add_printer("TArray", '^TArray<.+,.+>$', TArrayPrinter)
-	pp.add_printer("TBitArray", '^TBitArray<.+>$', TBitArrayPrinter)
-	pp.add_printer("TChunkedArray", '^TChunkedArray<.+>$', TChunkedArrayPrinter)
-	pp.add_printer("TSparseArray", '^TSparseArray<.+>$', TSparseArrayPrinter)
-	pp.add_printer("TSet", '^TSet<.+>$', TSparseSetPrinter)
-	pp.add_printer("TSparseSet", '^TSparseSet<.+>$', TSparseSetPrinter)
 	pp.add_printer("FBitReference", '^FBitReference$', FBitReferencePrinter)
-	pp.add_printer("TMapBase", '^TMapBase<.+,.+,.+,.+>$', TSparseMapPrinter)
-	pp.add_printer("TSortableMapBase", '^TSortableMapBase<.+,.+,.+,.+>$', TSparseMapPrinter)
-	pp.add_printer("TMap", '^TMap<.+,.+,.+,.+>$', TSparseMapPrinter)
-	pp.add_printer("TSparseMapBase", '^TSparseMapBase<.+,.+,.+,.+>$', TSparseMapPrinter)
-	pp.add_printer("TSortableSparseMapBase", '^TSortableSparseMapBase<.+,.+,.+,.+>$', TSparseMapPrinter)
-	pp.add_printer("TSparseMap", '^TSparseMap<.+,.+,.+,.+>$', TSparseMapPrinter)
 	pp.add_printer("TPair", '^TPair<.+,.+>$', TPairPrinter)
 	pp.add_printer("TTuple", '^TTuple<.+,.+>$', TPairPrinter)
 	pp.add_printer("TWeakObjectPtr", '^TWeakObjectPtr<.+>$', TWeakObjectPtrPrinter)
 	pp.add_printer("FPrimaryAssetId", '^FPrimaryAssetId$', FPrimaryAssetIdPrinter)
+
+	add_container_printers(pp)
+
 	return pp
 
 register_ue_printers(None)

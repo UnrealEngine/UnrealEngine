@@ -14,6 +14,11 @@
 
 #include "GizmoInterfaces.generated.h"
 
+namespace UE::GizmoRenderingUtil
+{
+	class IViewBasedTransformAdjuster;
+}
+
 class IToolsContextRenderAPI;
 class UObject;
 struct FFrame;
@@ -141,6 +146,12 @@ public:
 	 */
 	UFUNCTION()
 	virtual void UpdateSubdueState(bool bSubdued) = 0;
+
+	/** Sets the optional transform adjuster to apply to the tested geometry. */
+	virtual void SetTransformAdjuster(const TSharedPtr<UE::GizmoRenderingUtil::IViewBasedTransformAdjuster>& InAdjuster) { /** Empty default implementation. */ }
+
+	/** Get the (optional) transform adjuster applied to this Target. */
+	virtual TSharedPtr<UE::GizmoRenderingUtil::IViewBasedTransformAdjuster> GetTransformAdjuster() const { return nullptr; /** No adjuster by default. */ }
 };
 
 UINTERFACE(MinimalAPI)
@@ -201,6 +212,12 @@ public:
 	 */
 	UFUNCTION()
 	virtual void UpdateHittableState(bool bHittable, uint32 InPartIdentifier) = 0;
+
+	/** Sets the optional transform adjuster to apply to the tested geometry. */
+	virtual void SetTransformAdjuster(const TSharedPtr<UE::GizmoRenderingUtil::IViewBasedTransformAdjuster>& InAdjuster) { /** Empty default implementation. */ }
+
+	/** Get the (optional) transform adjuster applied to this Target. */
+	virtual TSharedPtr<UE::GizmoRenderingUtil::IViewBasedTransformAdjuster> GetTransformAdjuster() const { return nullptr; /** No adjuster by default. */ }
 };
 
 
@@ -283,6 +300,12 @@ public:
 	 */
 	UFUNCTION()
 	virtual void EndUpdate() = 0;
+
+	/**
+	 * CancelUpdate is called when a gizmo cancels and reverts the changes to a parameter (via a ParameterSource)
+	 */
+	UFUNCTION()
+	virtual void CancelUpdate() = 0;
 };
 
 

@@ -8,13 +8,19 @@
 
 #define UE_API CONTROLRIG_API
 
-USTRUCT(meta = (Abstract, NodeColor="0.462745, 1,0, 0.329412", Category = "Hierarchy"))
+/*
+ * Base class for all pure hierarchy nodes
+ */
+USTRUCT(meta = (Abstract, NodeColor="0.462745, 1,0, 0.329412", Category = "Hierarchy", DocumentationPolicy = "Strict"))
 struct FRigUnit_HierarchyBase : public FRigUnit
 {
 	GENERATED_BODY()
 };
 
-USTRUCT(meta = (Abstract, NodeColor="0.462745, 1,0, 0.329412", Category = "Hierarchy"))
+/*
+ * Base class for all mutable hierarchy nodes
+ */
+USTRUCT(meta = (Abstract, NodeColor="0.462745, 1,0, 0.329412", Category = "Hierarchy", DocumentationPolicy = "Strict"))
 struct FRigUnit_HierarchyBaseMutable : public FRigUnitMutable
 {
 	GENERATED_BODY()
@@ -38,13 +44,15 @@ struct FRigUnit_HierarchyGetParent : public FRigUnit_HierarchyBase
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
 
+	// The child to look up the parent for
 	UPROPERTY(meta = (Input, ExpandByDefault))
 	FRigElementKey Child;
 
-	/** When true, it will return the default parent, regardless of whether the parent incluences the element or not  */
+	/** When true, it will return the default parent, regardless of whether the parent influences the element or not  */
 	UPROPERTY(meta = (Input))
 	bool bDefaultParent;
 
+	// The resulting parent of the input child
 	UPROPERTY(meta = (Output))
 	FRigElementKey Parent;
 
@@ -77,15 +85,19 @@ struct FRigUnit_HierarchyGetParents : public FRigUnit_HierarchyBase
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
 
+	// The child to look up all parents for
 	UPROPERTY(meta = (Input, ExpandByDefault))
 	FRigElementKey Child;
 
+	// If True the child will be included in the list of results
 	UPROPERTY(meta = (Input))
 	bool bIncludeChild;
 
+	// If True the parents list will be reversed
 	UPROPERTY(meta = (Input))
 	bool bReverse;
 
+	// The resulting array of parents
 	UPROPERTY(meta = (Output))
 	FRigElementKeyCollection Parents;
 
@@ -122,18 +134,23 @@ struct FRigUnit_HierarchyGetParentsItemArray : public FRigUnit_HierarchyBase
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
 
+	// The child to look up the parents for
 	UPROPERTY(meta = (Input, ExpandByDefault))
 	FRigElementKey Child;
 
+	// If True the child will be included in the list of results
 	UPROPERTY(meta = (Input))
 	bool bIncludeChild;
 
+	// If True the list of results will be reversed
 	UPROPERTY(meta = (Input))
 	bool bReverse;
 
+	/** When true, it will return the default parent, regardless of whether the parent influences the element or not  */
 	UPROPERTY(meta = (Input))
 	bool bDefaultParent;
 
+	// The resulting array of parents
 	UPROPERTY(meta = (Output))
 	TArray<FRigElementKey> Parents;
 
@@ -251,9 +268,11 @@ struct FRigUnit_HierarchyGetSiblingsItemArray : public FRigUnit_HierarchyBase
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
 
+	// The item to find the siblings for
 	UPROPERTY(meta = (Input, ExpandByDefault))
 	FRigElementKey Item;
 
+	// If True the input item will be included in the list of results
 	UPROPERTY(meta = (Input))
 	bool bIncludeItem;
 
@@ -262,6 +281,7 @@ struct FRigUnit_HierarchyGetSiblingsItemArray : public FRigUnit_HierarchyBase
 	UPROPERTY(meta = (Input))
 	bool bDefaultSiblings;
 
+	// The resulting array of siblings of the input item
 	UPROPERTY(meta = (Output))
 	TArray<FRigElementKey> Siblings;
 
@@ -294,21 +314,27 @@ struct FRigUnit_HierarchyGetChainItemArray : public FRigUnit_HierarchyBase
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
 
+	// The first element of the chain
 	UPROPERTY(meta = (Input, ExpandByDefault))
 	FRigElementKey Start;
 
+	// The last element of the chain
 	UPROPERTY(meta = (Input, ExpandByDefault))
 	FRigElementKey End;
 
+	// If True the list of results will include the first element
 	UPROPERTY(meta = (Input))
 	bool bIncludeStart;
 
+	// If True the list of results will include the last element
 	UPROPERTY(meta = (Input))
 	bool bIncludeEnd;
 
+	// If True the list of results will be reversed
 	UPROPERTY(meta = (Input))
 	bool bReverse;
-	
+
+	// The resulting array of elements on the chain
 	UPROPERTY(meta = (Output))
 	TArray<FRigElementKey> Chain;
 
@@ -379,9 +405,11 @@ struct FRigUnit_HierarchyGetPoseItemArray : public FRigUnit_HierarchyBase
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
 
+	// If True the pose will use the initial transforms
 	UPROPERTY(meta = (Input))
 	bool Initial;
 
+	// The element type to retrieve the pose for 
 	UPROPERTY(meta = (Input))
 	ERigElementType ElementType;
 
@@ -389,6 +417,7 @@ struct FRigUnit_HierarchyGetPoseItemArray : public FRigUnit_HierarchyBase
 	UPROPERTY(meta = (Input))
 	TArray<FRigElementKey> ItemsToGet;
 
+	// The resulting pose
 	UPROPERTY(meta = (Output))
 	FRigPose Pose;
 };
@@ -453,12 +482,15 @@ struct FRigUnit_HierarchySetPoseItemArray : public FRigUnit_HierarchyBaseMutable
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
 
+	// The pose to apply to the hierarchy
 	UPROPERTY(meta = (Input))
 	FRigPose Pose;
 
+	// The types of element to apply the pose for
 	UPROPERTY(meta = (Input))
 	ERigElementType ElementType;
 
+	// The space to use to apply the pose in
 	UPROPERTY(meta = (Input))
 	ERigVMTransformSpace Space;
 
@@ -466,6 +498,7 @@ struct FRigUnit_HierarchySetPoseItemArray : public FRigUnit_HierarchyBaseMutable
 	UPROPERTY(meta = (Input))
 	TArray<FRigElementKey> ItemsToSet;
 
+	// The weight to use when applying the transforms
 	UPROPERTY(meta = (Input))
 	float Weight;
 };
@@ -487,9 +520,11 @@ struct FRigUnit_PoseIsEmpty : public FRigUnit_HierarchyBase
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
 
+	// The pose to check
 	UPROPERTY(meta = (Input))
 	FRigPose Pose;
 
+	// True if the pose is empty
 	UPROPERTY(meta = (Output))
 	bool IsEmpty;
 };
@@ -542,12 +577,15 @@ struct FRigUnit_PoseGetItemsItemArray : public FRigUnit_HierarchyBase
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
 
+	// The pose to retrieve the items from
 	UPROPERTY(meta = (Input))
 	FRigPose Pose;
 
+	// The type of items to retrieve
 	UPROPERTY(meta = (Input))
 	ERigElementType ElementType;
 
+	// The resulting items in the pose
 	UPROPERTY(meta = (Output))
 	TArray<FRigElementKey> Items;
 };
@@ -574,9 +612,11 @@ struct FRigUnit_PoseGetDelta : public FRigUnit_HierarchyBase
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
 
+	// The first pose to compare
 	UPROPERTY(meta = (Input))
 	FRigPose PoseA;
 
+	// The second pose to compare
 	UPROPERTY(meta = (Input))
 	FRigPose PoseB;
 
@@ -596,6 +636,7 @@ struct FRigUnit_PoseGetDelta : public FRigUnit_HierarchyBase
 	UPROPERTY(meta = (Input))
 	float CurveThreshold;
 
+	// The type of elements to compare
 	UPROPERTY(meta = (Input))
 	ERigElementType ElementType;
 	
@@ -607,9 +648,11 @@ struct FRigUnit_PoseGetDelta : public FRigUnit_HierarchyBase
 	UPROPERTY(meta = (Input))
 	FRigElementKeyCollection ItemsToCompare;
 
+	// True if the poses A and B are equal
 	UPROPERTY(meta = (Output))
 	bool PosesAreEqual;
 
+	// An array of items with a difference in them between poses A and B
 	UPROPERTY(meta = (Output))
 	FRigElementKeyCollection ItemsWithDelta;
 
@@ -657,9 +700,11 @@ struct FRigUnit_PoseGetTransform : public FRigUnit_HierarchyBase
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
 
+	// The pose to retrieve the transform from
 	UPROPERTY(meta = (Input))
 	FRigPose Pose;
 
+	// The item to retrieve the transform for
 	UPROPERTY(meta = (Input))
 	FRigElementKey Item;
 
@@ -669,12 +714,15 @@ struct FRigUnit_PoseGetTransform : public FRigUnit_HierarchyBase
 	UPROPERTY(meta = (Input))
 	ERigVMTransformSpace Space;
 
+	// True if the transform retrieved is valid
 	UPROPERTY(meta = (Output))
 	bool Valid;
-	
+
+	// The resulting transform
 	UPROPERTY(meta = (Output))
 	FTransform Transform;
 
+	// The value of the curve (in case the pose entry was a curve)
 	UPROPERTY(meta = (Output))
 	float CurveValue;
 
@@ -704,6 +752,7 @@ struct FRigUnit_PoseGetTransformArray : public FRigUnit_HierarchyBase
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
 
+	// The pose to retrieve the transform from
 	UPROPERTY(meta = (Input))
 	FRigPose Pose;
 
@@ -713,9 +762,11 @@ struct FRigUnit_PoseGetTransformArray : public FRigUnit_HierarchyBase
 	UPROPERTY(meta = (Input))
 	ERigVMTransformSpace Space;
 
+	// True if the transforms has been retrieved successfully
 	UPROPERTY(meta = (Output))
 	bool Valid;
-	
+
+	// The resulting array of transforms
 	UPROPERTY(meta = (Output))
 	TArray<FTransform> Transforms;
 };
@@ -740,15 +791,19 @@ struct FRigUnit_PoseGetCurve : public FRigUnit_HierarchyBase
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
 
+	// The pose to retrieve the curve value from
 	UPROPERTY(meta = (Input))
 	FRigPose Pose;
 
+	// The name of the curve to retrieve
 	UPROPERTY(meta = (Input, CustomWidget = "CurveName"))
 	FName Curve;
 
+	// True if the curve value has been retrieved successfully
 	UPROPERTY(meta = (Output))
 	bool Valid;
-	
+
+	// The resulting curve value
 	UPROPERTY(meta = (Output))
 	float CurveValue;
 
@@ -780,11 +835,13 @@ struct FRigUnit_PoseLoop : public FRigUnit_HierarchyBaseMutable
 	}
 
 	// FRigVMStruct overrides
+#if WITH_EDITORONLY_DATA
 	virtual const TArray<FName>& GetControlFlowBlocks_Impl() const override
 	{
 		static const TArray<FName> Blocks = {ExecutePinName, ForLoopCompletedPinName};
 		return Blocks;
 	}
+#endif
 	virtual const bool IsControlFlowBlockSliced(const FName& InBlockName) const { return InBlockName == ExecutePinName; }
 	virtual int32 GetNumSlices() const override { return Count; }
 
@@ -794,24 +851,31 @@ struct FRigUnit_PoseLoop : public FRigUnit_HierarchyBaseMutable
 	UPROPERTY(meta = (Singleton))
 	FName BlockToRun;
 
+	// The pose to loop over
 	UPROPERTY(meta = (Input))
 	FRigPose Pose;
 
+	// The item for the current pose entry
 	UPROPERTY(meta = (Singleton, Output))
 	FRigElementKey Item;
 
+	// The global transform for the current pose entry
 	UPROPERTY(meta = (Singleton, Output))
 	FTransform GlobalTransform;
 
+	// The local transform for the current pose entry
 	UPROPERTY(meta = (Singleton, Output))
 	FTransform LocalTransform;
 
+	// The curve value for the current pose entry
 	UPROPERTY(meta = (Singleton, Output))
 	float CurveValue;
 
+	// The index of the current pose entry
 	UPROPERTY(meta = (Singleton, Output))
 	int32 Index;
 
+	// The overall count of entries in the pose
 	UPROPERTY(meta = (Singleton, Output))
 	int32 Count;
 
@@ -823,6 +887,7 @@ struct FRigUnit_PoseLoop : public FRigUnit_HierarchyBaseMutable
 	UPROPERTY(meta = (Singleton, Output))
 	float Ratio;
 
+	// The branch to run when the loop has completed
 	UPROPERTY(meta = (Output))
 	FControlRigExecuteContext Completed;
 };
@@ -885,6 +950,7 @@ struct FRigUnit_HierarchyCreatePoseItemArray : public FRigUnit_HierarchyBase
 	UPROPERTY(meta = (Input))
 	TArray<FRigUnit_HierarchyCreatePoseItemArray_Entry> Entries;
 
+	// The resulting pose
 	UPROPERTY(meta = (Output))
 	FRigPose Pose;
 };

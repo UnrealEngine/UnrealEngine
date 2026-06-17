@@ -77,13 +77,15 @@ public:
 	CUSTOMIZABLEOBJECT_API bool IsReadCompleted(FOperationID) override;
 	CUSTOMIZABLEOBJECT_API bool EndRead(FOperationID) override;
 
-protected:
-
+private:
 	struct FReadRequest
 	{
 		TSharedPtr<IBulkDataIORequest> BulkReadRequest;
+		TSharedPtr<IAsyncReadFileHandle> FileHandle;
 		TSharedPtr<IAsyncReadRequest> FileReadRequest;
 		TSharedPtr<FAsyncFileCallBack> FileCallback;
+
+		uint32 FileId = 0;
 
 #if WITH_EDITORONLY_DATA
 		TSharedPtr<FDDCReadRequest> DDCReadRequest;
@@ -97,14 +99,13 @@ protected:
 
 		FString BulkFilePrefix;
 		TMap<FOperationID, FReadRequest> CurrentReadRequests;
-		TMap<uint32, TSharedPtr<IAsyncReadFileHandle>> ReadFileHandles;
 
 		TWeakPtr<FModelStreamableBulkData> ModelStreamableBulkData;
 	};
 
 	TArray<FObjectData> Objects;
-
-	FCriticalSection FileHandlesCritical;
+	
+	mutable FCriticalSection CriticalSection;
 
 	/** This is used to generate unique ids for read requests. */
 	FOperationID LastOperationID = 0;

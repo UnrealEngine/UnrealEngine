@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "dna/DataLayer.h"
+#include "dna/Configuration.h"
 #include "dna/utils/ScopedEnumEx.h"
 
 namespace dna {

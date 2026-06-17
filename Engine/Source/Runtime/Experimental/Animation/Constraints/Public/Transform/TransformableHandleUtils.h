@@ -27,11 +27,22 @@ namespace TransformableHandleUtils
 	 */
 	CONSTRAINTS_API void MarkComponentForEvaluation(const USceneComponent* InSceneComponent, const bool bRecursive = false);
 
-	/**
-	 * Returns the global transform of the scene component (composed with a socket component transform if InSocketName is not none).
-	 * If any of the component's parent is a skeletal mesh and has a valid evaluator, then it will be used to compose the final transform.  
-	 */
+	UE_DEPRECATED(5.8, "Use TransformableHandleUtils::EvaluateGlobalTransform instead")
 	CONSTRAINTS_API FTransform GetGlobalTransform(USceneComponent* InSceneComponent, const FName InSocketName);
+	
+	/**
+	 * Evaluates the global transform of the scene component (composed with a socket component transform if InSocketName is not none).
+	 * If any of the component's parent is a skeletal mesh and has a valid evaluator, then it will be used to compose the final transform.
+	 * Note that this function will update invalid evaluators if needed.
+	 */
+	CONSTRAINTS_API FTransform EvaluateGlobalTransform(USceneComponent* InSceneComponent, const FName InSocketName);
+	
+	/**
+	* Returns the global transform of the scene component (composed with a socket component transform if InSocketName is not none).
+	* If the component or one of its parents is a skeletal mesh component and has an invalid evaluator, this function will return the equivalent
+	* of USceneComponent::GetSocketTransform. Otherwise, the evaluators will be used to compose the final transform.
+	*/
+	CONSTRAINTS_API FTransform GetGlobalTransform(const USceneComponent* InSceneComponent, const FName InSocketName);
 	
 	/** Returns an updated version of InSceneComponent's animation evaluator. */
 	CONSTRAINTS_API const UE::Anim::FAnimationEvaluator& EvaluateComponent(USceneComponent* InSceneComponent);

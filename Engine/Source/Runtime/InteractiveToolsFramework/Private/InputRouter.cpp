@@ -53,6 +53,8 @@ void UInputRouter::RegisterSource(IInputBehaviorSource* Source)
 
 void UInputRouter::DeregisterSource(IInputBehaviorSource* Source)
 {
+	ForceTerminateSource(Source);
+
 	ActiveInputBehaviors->RemoveBySource(Source);
 }
 
@@ -66,9 +68,10 @@ bool UInputRouter::PostInputEvent(const FInputDeviceState& Input)
 
 	if (Input.IsFromDevice(EInputDevices::Mouse))
 	{
+		const bool bHadMouseCapture = HasActiveMouseCapture();
 		PostInputEvent_Mouse(Input);
 		LastMouseInputState = Input;
-		return HasActiveMouseCapture();
+		return HasActiveMouseCapture() || bHadMouseCapture;
 	}
 	else if (Input.IsFromDevice(EInputDevices::Keyboard))
 	{
@@ -292,6 +295,9 @@ void UInputRouter::CheckForMouseCaptures(const FInputDeviceState& Input)
 
 	CaptureRequests.StableSort();
 
+	// end outstanding hover
+	TerminateHover(EInputCaptureSide::Left);
+
 	bool bAccepted = false;
 	for (int i = 0; i < CaptureRequests.Num() && bAccepted == false; ++i)
 	{
@@ -299,9 +305,6 @@ void UInputRouter::CheckForMouseCaptures(const FInputDeviceState& Input)
 			CaptureRequests[i].Source->BeginCapture(Input, EInputCaptureSide::Left);
 		if (Result.State == EInputCaptureState::Begin)
 		{
-			// end outstanding hover
-			TerminateHover(EInputCaptureSide::Left);
-
 			ActiveLeftCapture = Result.Source;
 			ActiveLeftCaptureOwner = CaptureRequests[i].Owner;
 			ActiveLeftCaptureData = Result.Data;
@@ -399,7 +402,7 @@ void UInputRouter::TerminateHover(EInputCaptureSide Side)
 	{
 		ActiveLeftHoverCapture->EndHoverCapture();
 		ActiveLeftHoverCapture = nullptr;
-		ActiveLeftCaptureOwner = nullptr;
+		ActiveLeftHoverCaptureOwner = nullptr;
 	}
 }
 

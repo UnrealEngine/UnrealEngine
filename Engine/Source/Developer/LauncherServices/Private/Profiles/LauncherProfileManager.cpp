@@ -4,6 +4,7 @@
 #include "HAL/FileManager.h"
 #include "Misc/FileHelper.h"
 #include "Misc/ConfigCacheIni.h"
+#include "Misc/ConfigContext.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 #include "Launcher/LauncherProjectPath.h"
@@ -18,7 +19,7 @@ LAUNCHERSERVICES_API bool HasPromotedTarget(const TCHAR* BaseDir, const TCHAR* T
 	const FString ReceiptPath = FTargetReceipt::GetDefaultPath(BaseDir, TargetName, Platform, Configuration, Architecture);
 	if (!FPaths::FileExists(ReceiptPath))
 	{
-		UE_LOG(LogLauncherProfile, Log, TEXT("Unable to use promoted target - %s does not exist."), *ReceiptPath);
+		UE_LOGF(LogLauncherProfile, Log, "Unable to use promoted target - %ls does not exist.", *ReceiptPath);
 		return false;
 	}
 
@@ -26,14 +27,14 @@ LAUNCHERSERVICES_API bool HasPromotedTarget(const TCHAR* BaseDir, const TCHAR* T
 	FTargetReceipt Receipt;
 	if (!Receipt.Read(ReceiptPath))
 	{
-		UE_LOG(LogLauncherProfile, Log, TEXT("Unable to use promoted target - cannot read %s"), *ReceiptPath);
+		UE_LOGF(LogLauncherProfile, Log, "Unable to use promoted target - cannot read %ls", *ReceiptPath);
 		return false;
 	}
 
 	// Check the receipt is for a promoted build
 	if (!Receipt.Version.IsPromotedBuild)
 	{
-		UE_LOG(LogLauncherProfile, Log, TEXT("Unable to use promoted target - receipt %s is not for a promoted target"), *ReceiptPath);
+		UE_LOGF(LogLauncherProfile, Log, "Unable to use promoted target - receipt %ls is not for a promoted target", *ReceiptPath);
 		return false;
 	}
 
@@ -42,12 +43,12 @@ LAUNCHERSERVICES_API bool HasPromotedTarget(const TCHAR* BaseDir, const TCHAR* T
 	FEngineVersion CurrentVersion = FEngineVersion::Current();
 	if (!ReceiptVersion.ExactMatch(CurrentVersion))
 	{
-		UE_LOG(LogLauncherProfile, Log, TEXT("Unable to use promoted target - receipt version (%s) is not exact match with current engine version (%s)"), *ReceiptVersion.ToString(), *CurrentVersion.ToString());
+		UE_LOGF(LogLauncherProfile, Log, "Unable to use promoted target - receipt version (%ls) is not exact match with current engine version (%ls)", *ReceiptVersion.ToString(), *CurrentVersion.ToString());
 		return false;
 	}
 
 	// Print the matching target info
-	UE_LOG(LogLauncherProfile, Log, TEXT("Found promoted target with matching version at %s"), *ReceiptPath);
+	UE_LOGF(LogLauncherProfile, Log, "Found promoted target with matching version at %ls", *ReceiptPath);
 	return true;
 }
 
@@ -56,6 +57,8 @@ LAUNCHERSERVICES_API bool HasPromotedTarget(const TCHAR* BaseDir, const TCHAR* T
 
 FLauncherProfileManager::FLauncherProfileManager()
 {
+	ConfigFileName = FPaths::EngineSavedDir() / TEXT("Config") / TEXT("ProjectLauncher") / TEXT("UserSettings.ini");
+	FConfigContext::ReadSingleIntoGConfig().Load(*ConfigFileName);
 }
 
 /* ILauncherProfileManager interface
@@ -152,7 +155,8 @@ ILauncherProfileRef FLauncherProfileManager::AddNewProfile()
 	}
 
 	// create and add the profile
-	ILauncherProfileRef NewProfile = MakeShareable(new FLauncherProfile(AsShared(), FGuid::NewGuid(), ProfileName));
+	TSharedRef<FLauncherProfile> NewProfile = MakeShared<FLauncherProfile>(AsShared(), FGuid::NewGuid(), ProfileName);
+	NewProfile->SetDefaults();
 
 	AddProfile(NewProfile);
 
@@ -164,7 +168,8 @@ ILauncherProfileRef FLauncherProfileManager::AddNewProfile()
 ILauncherProfileRef FLauncherProfileManager::CreateUnsavedProfile(FString ProfileName)
 {
 	// create and return the profile
-	ILauncherProfileRef NewProfile = MakeShareable(new FLauncherProfile(AsShared(), FGuid(), ProfileName));
+	TSharedRef<FLauncherProfile> NewProfile = MakeShared<FLauncherProfile>(AsShared(), FGuid(), ProfileName);
+	NewProfile->SetDefaults();
 	
 	AllProfiles.Add(NewProfile);
 	
@@ -184,9 +189,12 @@ void FLauncherProfileManager::AddProfile( const ILauncherProfileRef& Profile )
 			RemoveProfile(ExistingProfile.ToSharedRef());
 		}
 
-		if (!Profile->GetDeployedDeviceGroup().IsValid())
+		for (const ILauncherProfileBuildCookRunRef& BuildCookRun : Profile->GetBuildCookRunCommands())
 		{
-			Profile->SetDeployedDeviceGroup(AddNewDeviceGroup());
+			if (!BuildCookRun->GetDeployedDeviceGroup().IsValid())
+			{
+				BuildCookRun->SetDeployedDeviceGroup(AddNewDeviceGroup());
+			}
 		}
 
 		// add the new profile
@@ -260,18 +268,24 @@ ILauncherProfilePtr FLauncherProfileManager::GetProfile( const FGuid& ProfileId 
 
 ILauncherProfilePtr FLauncherProfileManager::LoadProfile( FArchive& Archive )
 {
-	FLauncherProfile* Profile = new FLauncherProfile(AsShared());
+	TSharedRef<FLauncherProfile> Profile = MakeShared<FLauncherProfile>(AsShared());
+	Profile->SetDefaults();
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	if (Profile->Serialize(Archive))
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
-		ILauncherDeviceGroupPtr DeviceGroup = GetDeviceGroup(Profile->GetDeployedDeviceGroupId());
-		if (!DeviceGroup.IsValid())
+		for (const ILauncherProfileBuildCookRunRef& BuildCookRun : Profile->GetBuildCookRunCommands())
 		{
-			DeviceGroup = AddNewDeviceGroup();	
+			ILauncherDeviceGroupPtr DeviceGroup = BuildCookRun->GetDeployedDeviceGroup();
+			if (!DeviceGroup.IsValid())
+			{
+				DeviceGroup = AddNewDeviceGroup();	
+			}
+			BuildCookRun->SetDeployedDeviceGroup(DeviceGroup);
 		}
-		Profile->SetDeployedDeviceGroup(DeviceGroup);
 
-		return MakeShareable(Profile);
+		return Profile;
 	}
 
 	return nullptr;
@@ -292,18 +306,22 @@ ILauncherProfilePtr FLauncherProfileManager::LoadJSONProfile(FString ProfileFile
 		return nullptr;
 	}
 
-	FLauncherProfile* Profile = new FLauncherProfile(AsShared());
+	TSharedRef<FLauncherProfile> Profile = MakeShared<FLauncherProfile>(AsShared());
+	Profile->SetDefaults();
 
 	if (Profile->Load(*(Object.Get())))
 	{
-		ILauncherDeviceGroupPtr DeviceGroup = GetDeviceGroup(Profile->GetDeployedDeviceGroupId());
-		if (!DeviceGroup.IsValid())
+		for (const ILauncherProfileBuildCookRunRef& BuildCookRun : Profile->GetBuildCookRunCommands())
 		{
-			DeviceGroup = AddNewDeviceGroup();
+			ILauncherDeviceGroupPtr DeviceGroup = GetDeviceGroup(BuildCookRun->GetDeployedDeviceGroupId());
+			if (!DeviceGroup.IsValid())
+			{
+				DeviceGroup = AddNewDeviceGroup();
+			}
+			BuildCookRun->SetDeployedDeviceGroup(DeviceGroup);
 		}
-		Profile->SetDeployedDeviceGroup(DeviceGroup);
 
-		return MakeShareable(Profile);
+		return Profile;
 	}
 
 	return nullptr;
@@ -368,7 +386,9 @@ bool FLauncherProfileManager::SaveProfile(const ILauncherProfileRef& Profile)
 
 		if (ProfileFileWriter != nullptr)
 		{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			Profile->Serialize(*ProfileFileWriter);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 			delete ProfileFileWriter;
 
@@ -432,7 +452,7 @@ const TArray<ILauncherProfileWizardPtr>& FLauncherProfileManager::GetProfileWiza
 
 void FLauncherProfileManager::SaveSettings( )
 {
-	SaveDeviceGroups();
+	SaveDeviceGroups(true);
 	SaveSimpleProfiles();
 	SaveProfiles();
 }
@@ -457,12 +477,8 @@ void FLauncherProfileManager::SetProjectPath(const FString& InProjectPath)
 	if (ProjectPath != InProjectPath)
 	{
 		ProjectPath = InProjectPath;
-		ExplicitBuildTargets = FGameProjectHelper::GetExplicitBuildTargetsForProject(ProjectPath);
 
-		if (!BuildTarget.IsEmpty() && !ExplicitBuildTargets.Contains(BuildTarget))
-		{
-			SetBuildTarget(FString());
-		}
+		SetBuildTarget(FString());
 
 		for (ILauncherProfilePtr Profile : AllProfiles)
 		{
@@ -496,9 +512,9 @@ void FLauncherProfileManager::SetBuildTarget( const FString& InBuildTarget )
 	}
 }
 
-const TArray<FString>& FLauncherProfileManager::GetAllExplicitBuildTargetNames() const
+const TArray<FString> FLauncherProfileManager::GetAllExplicitBuildTargetNames() const
 {
-	return ExplicitBuildTargets;
+	return FGameProjectHelper::GetExplicitBuildTargetsForProject(ProjectPath);
 }
 
 
@@ -506,16 +522,26 @@ void FLauncherProfileManager::LoadDeviceGroups( )
 {
 	if (GConfig != nullptr)
 	{
-		const FConfigSection* LoadedDeviceGroups = GConfig->GetSection(TEXT("Launcher.DeviceGroups"), false, GEngineIni);
-
-		if (LoadedDeviceGroups != nullptr)
+		for (int Pass = 0; Pass < 2; Pass++)
 		{
-			// parse the configuration file entries into device groups
-			for (FConfigSection::TConstIterator It(*LoadedDeviceGroups); It; ++It)
+			const FConfigSection* LoadedDeviceGroups = (Pass == 0)
+				? GConfig->GetSection(TEXT("Launcher.DeviceGroups"), false, GEngineIni)     // legacy location (differs per-project & per-program)
+				: GConfig->GetSection(TEXT("Launcher.DeviceGroups"), false, ConfigFileName) // new location (common)
+			;
+
+			if (LoadedDeviceGroups != nullptr)
 			{
-				if (It.Key() == TEXT("DeviceGroup"))
+				// parse the configuration file entries into device groups
+				for (FConfigSection::TConstIterator It(*LoadedDeviceGroups); It; ++It)
 				{
-					DeviceGroups.Add(ParseDeviceGroup(It.Value().GetValue()));
+					if (It.Key() == TEXT("DeviceGroup"))
+					{
+						ILauncherDeviceGroupPtr DeviceGroup = ParseDeviceGroup(It.Value().GetValue());
+						if (DeviceGroup.IsValid())
+						{
+							DeviceGroups.Add(DeviceGroup);
+						}
+					}
 				}
 			}
 		}
@@ -537,6 +563,7 @@ void FLauncherProfileManager::LoadProfiles( )
 
 			if (ProfileFileReader != nullptr)
 			{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 				ILauncherProfilePtr LoadedProfile = LoadProfile(*ProfileFileReader);
 				delete ProfileFileReader;
 
@@ -545,6 +572,7 @@ void FLauncherProfileManager::LoadProfiles( )
 				{
 					SaveProfile(LoadedProfile.ToSharedRef());
 				}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 				//delete legacy profile.
 				IFileManager::Get().Delete(*ProfileFilePath);				
@@ -564,8 +592,10 @@ void FLauncherProfileManager::LoadProfiles( )
 
 			if (ProfileFileReader != nullptr)
 			{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 				ILauncherProfilePtr LoadedProfile = LoadProfile(*ProfileFileReader);
 				delete ProfileFileReader;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 				//re-save profile to the new format
 				if (LoadedProfile.IsValid())
@@ -604,7 +634,7 @@ void FLauncherProfileManager::LoadProfiles( )
 			}
 			else
 			{
-				IFileManager::Get().Delete(*ProfileFilePath);
+				UE_LOGF(LogLauncherProfile, Warning, "could not load %ls - ignoring", *ProfileFilePath);
 			}
 		}
 	}
@@ -635,7 +665,7 @@ ILauncherDeviceGroupPtr FLauncherProfileManager::ParseDeviceGroup( const FString
 		Result = MakeShareable(new FLauncherDeviceGroup(GroupId, GroupName));
 
 		TArray<FString> DeviceList;
-		DevicesString.ParseIntoArray(DeviceList, TEXT(", "), false);
+		DevicesString.ParseIntoArray(DeviceList, TEXT(", "), true);
 
 		for (int32 Index = 0; Index < DeviceList.Num(); ++Index)
 		{
@@ -647,18 +677,38 @@ ILauncherDeviceGroupPtr FLauncherProfileManager::ParseDeviceGroup( const FString
 }
 
 
-void FLauncherProfileManager::SaveDeviceGroups( )
+void FLauncherProfileManager::SaveDeviceGroups( bool bTrimUnused )
 {
 	if (GConfig != nullptr)
 	{
-		GConfig->EmptySection(TEXT("Launcher.DeviceGroups"), GEngineIni);
+		TSet<FGuid> ActiveDeviceGroupIds;
+		for ( const ILauncherProfilePtr& LauncherProfile : SavedProfiles )
+		{
+			for (const ILauncherProfileBuildCookRunRef& BuildCookRun : LauncherProfile->GetBuildCookRunCommands())
+			{
+				const ILauncherDeviceGroupPtr& Group = BuildCookRun->GetDeployedDeviceGroup(false);
+				if (Group.IsValid())
+				{
+					ActiveDeviceGroupIds.Add( Group->GetId() );
+				}
+			}
+		}
+
+
+		GConfig->EmptySection(TEXT("Launcher.DeviceGroups"), ConfigFileName);
 
 		TArray<FString> DeviceGroupStrings;
+
 
 		// create a string representation of all groups and their devices
 		for (int32 GroupIndex = 0; GroupIndex < DeviceGroups.Num(); ++GroupIndex)
 		{
 			const ILauncherDeviceGroupPtr& Group = DeviceGroups[GroupIndex];
+			if (bTrimUnused && !ActiveDeviceGroupIds.Contains(Group->GetId()))
+			{
+				continue; // trim out unused groups when saving
+			}
+
 			const TArray<FString>& Devices = Group->GetDeviceIDs();
 
 			FString DeviceListString;
@@ -679,8 +729,8 @@ void FLauncherProfileManager::SaveDeviceGroups( )
 		}
 
 		// save configuration
-		GConfig->SetArray(TEXT("Launcher.DeviceGroups"), TEXT("DeviceGroup"), DeviceGroupStrings, GEngineIni);
-		GConfig->Flush(false, GEngineIni);
+		GConfig->SetArray(TEXT("Launcher.DeviceGroups"), TEXT("DeviceGroup"), DeviceGroupStrings, ConfigFileName);
+		GConfig->Flush(false, ConfigFileName);
 	}
 }
 

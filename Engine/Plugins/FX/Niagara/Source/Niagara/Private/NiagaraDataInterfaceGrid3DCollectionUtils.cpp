@@ -118,6 +118,65 @@ bool FGrid3DCollectionAttributeHlslWriter::WriteGetHLSL(EGridAttributeRetrievalM
 	return true;
 }
 
+bool FGrid3DCollectionAttributeHlslWriter::WriteGetOutputGridHLSL(EGridAttributeRetrievalMode AttributeStorage, const FNiagaraDataInterfaceGeneratedFunction& FunctionInfo, FString& OutHLSL)
+{
+	const FName* AttributeName = FunctionInfo.FindSpecifierValue(UNiagaraDataInterfaceRWBase::NAME_Attribute);
+	if (AttributeName == nullptr)
+	{
+		return false;
+	}
+
+	const FNiagaraDataInterfaceRWAttributeHelper::FAttributeInfo* AttributeInfo = AttributeHelper.FindAttributeInfo(*AttributeName);
+	if (AttributeInfo == nullptr)
+	{
+		return false;
+	}
+
+	// Read from OutputGrid UAV instead of Grid SRV
+	const FString OutputGridNameHLSL = ParamInfo.DataInterfaceHLSLSymbol + UNiagaraDataInterfaceGrid3DCollection::OutputGridName;
+
+	if (AttributeStorage == EGridAttributeRetrievalMode::RGBAGrid)
+	{
+		FString NumChannelsString;
+		FString AttrGridChannels;
+
+		AttributeHelper.GetChannelStrings(AttributeInfo, NumChannelsString, AttrGridChannels);
+
+		OutHLSL.Appendf(TEXT("void %s(int IndexX, int IndexY, int IndexZ, out float%s Value)\n"), *FunctionInfo.InstanceName, *NumChannelsString);
+		OutHLSL.Appendf(TEXT("{\n"));
+		OutHLSL.Appendf(TEXT("	Value = %s[int3(IndexX, IndexY, IndexZ)].%s;\n"), *OutputGridNameHLSL, *AttrGridChannels);
+		OutHLSL.Appendf(TEXT("}\n"));
+	}
+	else
+	{
+		if (AttributeInfo->NumChannels == 1)
+		{
+			OutHLSL.Appendf(TEXT("void %s(int IndexX, int IndexY, int IndexZ, out float Value)\n"), *FunctionInfo.InstanceName);
+			OutHLSL.Appendf(TEXT("{\n"));
+			OutHLSL.Appendf(TEXT("	int AttributeIndex = %s;\n"), *AttributeHelper.GetAttributeIndex(AttributeInfo));
+			OutHLSL.Appendf(TEXT("	int3 PixelOffset = int3(IndexX, IndexY, IndexZ) + %s;\n"), *GetPerAttributePixelOffset());
+			OutHLSL.Appendf(TEXT("	Value = %s[PixelOffset];\n"), *OutputGridNameHLSL);
+			OutHLSL.Appendf(TEXT("}\n"));
+		}
+		else
+		{
+			OutHLSL.Appendf(TEXT("void %s(int IndexX, int IndexY, int IndexZ, out float%d Value)\n"), *FunctionInfo.InstanceName, AttributeInfo->NumChannels);
+			OutHLSL.Appendf(TEXT("{\n"));
+			for (int32 i = 0; i < AttributeInfo->NumChannels; ++i)
+			{
+				OutHLSL.Appendf(TEXT("	{\n"));
+				OutHLSL.Appendf(TEXT("		int AttributeIndex = %s;\n"), *AttributeHelper.GetAttributeIndex(AttributeInfo, i));
+				OutHLSL.Appendf(TEXT("		int3 PixelOffset = int3(IndexX, IndexY, IndexZ) + %s;\n"), *GetPerAttributePixelOffset());
+				OutHLSL.Appendf(TEXT("		Value[%d] = %s[PixelOffset];\n"), i, *OutputGridNameHLSL);
+				OutHLSL.Appendf(TEXT("	}\n"));
+			}
+			OutHLSL.Appendf(TEXT("}\n"));
+		}
+	}
+
+	return true;
+}
+
 bool FGrid3DCollectionAttributeHlslWriter::WriteGetAtIndexHLSL(EGridAttributeRetrievalMode AttributeStorage, const FNiagaraDataInterfaceGeneratedFunction& FunctionInfo, int NumChannels, FString& OutHLSL)
 {
 	FString NumChannelsString;

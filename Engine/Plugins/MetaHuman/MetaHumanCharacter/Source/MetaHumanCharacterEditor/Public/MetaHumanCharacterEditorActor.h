@@ -16,7 +16,7 @@ enum class EMetaHumanCharacterSkinPreviewMaterial : uint8;
  * as a fallback if the implementation specified by the Character Pipeline is invalid.
  * 
  * Since it's used as a fallback for any pipeline, it can't rely on any pipeline-specific data in
- * the passed-in Character Instance.
+ * the passed-in Instance.
  */
 UCLASS(Transient, NotPlaceable, Blueprintable)
 class METAHUMANCHARACTEREDITOR_API AMetaHumanCharacterEditorActor : public AActor, public IMetaHumanCharacterEditorActorInterface
@@ -34,7 +34,7 @@ public:
 
 	// Begin IMetaHumanCharacterEditorActorInterface
 	virtual void InitializeMetaHumanCharacterEditorActor(
-		TNotNull<const UMetaHumanCharacterInstance*> InCharacterInstance,
+		TNotNull<const UMetaHumanInstance*> InCharacterInstance,
 		TNotNull<UMetaHumanCharacter*> InCharacter,
 		TNotNull<USkeletalMesh*> InFaceMesh,
 		TNotNull<USkeletalMesh*> InBodyMesh,
@@ -68,7 +68,7 @@ public:
 protected:
 
 	/** Any hair components should be set to the given visibility state */
-	UFUNCTION(BlueprintImplementableEvent, Category = "Character", meta = (DisplayName = "SetHairVisibilityState"))
+	UFUNCTION(BlueprintImplementableEvent, Category = "MetaHuman|Character", meta = (DisplayName = "SetHairVisibilityState"))
 	void Blueprint_SetHairVisibilityState(EMetaHumanHairVisibilityState State);
 
 	/** 
@@ -78,7 +78,7 @@ protected:
 	 * 
 	 * The original materials should be restored on the next time the state is changed.
 	 */
-	UFUNCTION(BlueprintImplementableEvent, Category = "Character", meta = (DisplayName = "SetClothingVisibilityState"))
+	UFUNCTION(BlueprintImplementableEvent, Category = "MetaHuman|Character", meta = (DisplayName = "SetClothingVisibilityState"))
 	void Blueprint_SetClothingVisibilityState(EMetaHumanClothingVisibilityState State, UMaterialInterface* OverrideMaterial);
 
 	/**
@@ -87,7 +87,7 @@ protected:
 	void OnRiggingStateChanged();
 
 	UPROPERTY(BlueprintReadOnly, Category = "Character")
-	TObjectPtr<const class UMetaHumanCharacterInstance> CharacterInstance;
+	TObjectPtr<const class UMetaHumanInstance> CharacterInstance;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character")
 	TObjectPtr<class UDebugSkelMeshComponent> BodyComponent;
@@ -119,4 +119,7 @@ private:
 	 */
 	UPROPERTY()
 	TObjectPtr<class UMetaHumanCharacter> Character;
+
+	/** Apply pending component render-state changes now instead of waiting for the next world tick. */
+	void FlushPendingRenderStateUpdates() const;
 };

@@ -14,6 +14,7 @@
 #include "NiagaraSceneComponentUtils.h"
 #include "NiagaraStats.h"
 #include "NiagaraParameterCollection.h"
+#include "NiagaraParameterCollectionResolver.h"
 #include "NiagaraSystemSimulation.h"
 #include "NiagaraWorldManager.h"
 #include "NiagaraComponent.h"
@@ -113,7 +114,7 @@ FNiagaraSystemInstance::FNiagaraSystemInstance(UWorld& InWorld, UNiagaraSystem& 
 	  , World(&InWorld)
 	  , System(&InSystem)
 	  , OverrideParameters(InOverrideParameters)
-	  , AttachComponent(InAttachComponent)
+	  , WeakAttachComponent(InAttachComponent)
 	  , Age(0.0f)
 	  , LastRenderTime(0.0f)
 	  , TickCount(0)
@@ -190,7 +191,7 @@ void FNiagaraSystemInstance::SetEmitterEnable(FName EmitterName, bool bNewEnable
 
 	if (FNiagaraUtilities::LogVerboseWarnings())
 	{
-		UE_LOG(LogNiagara, Warning, TEXT("SetEmitterEnable: Failed to find Emitter(%s) System(%s) Component(%s)"), *EmitterName.ToString(), *GetNameSafe(System), *GetFullNameSafe(AttachComponent.Get()));
+		UE_LOGF(LogNiagara, Warning, "SetEmitterEnable: Failed to find Emitter(%ls) System(%ls) Component(%ls)", *EmitterName.ToString(), *GetNameSafe(System), *GetFullNameSafe(GetAttachComponent()));
 	}
 }
 
@@ -224,7 +225,7 @@ void FNiagaraSystemInstance::SetRequestedExecutionState(ENiagaraExecutionState I
 	if (RequestedExecutionState != InState && RequestedExecutionState != ENiagaraExecutionState::Disabled)
 	{
 		/*const UEnum* EnumPtr = FNiagaraTypeDefinition::GetExecutionStateEnum();
-		UE_LOG(LogNiagara, Log, TEXT("Component \"%s\" System \"%s\" requested change state: %s to %s, actual %s"), *GetComponent()->GetName(), *GetSystem()->GetName(), *EnumPtr->GetNameStringByValue((int64)RequestedExecutionState),
+		UE_LOGF(LogNiagara, Log, "Component \"%ls\" System \"%ls\" requested change state: %ls to %ls, actual %ls", *GetComponent()->GetName(), *GetSystem()->GetName(), *EnumPtr->GetNameStringByValue((int64)RequestedExecutionState),
 			*EnumPtr->GetNameStringByValue((int64)InState), *EnumPtr->GetNameStringByValue((int64)ActualExecutionState));
 		*/
 		if (InState == ENiagaraExecutionState::Disabled)
@@ -244,7 +245,7 @@ void FNiagaraSystemInstance::SetActualExecutionState(ENiagaraExecutionState InSt
 	if (ActualExecutionState != InState && ActualExecutionState != ENiagaraExecutionState::Disabled)
 	{
 		/*const UEnum* EnumPtr = FNiagaraTypeDefinition::GetExecutionStateEnum();
-		UE_LOG(LogNiagara, Log, TEXT("Component \"%s\" System \"%s\" actual change state: %s to %s"), *GetComponent()->GetName(), *GetSystem()->GetName(), *EnumPtr->GetNameStringByValue((int64)ActualExecutionState),
+		UE_LOGF(LogNiagara, Log, "Component \"%ls\" System \"%ls\" actual change state: %ls to %ls", *GetComponent()->GetName(), *GetSystem()->GetName(), *EnumPtr->GetNameStringByValue((int64)ActualExecutionState),
 			*EnumPtr->GetNameStringByValue((int64)InState));
 		*/
 		ActualExecutionState = InState;
@@ -334,7 +335,7 @@ bool FNiagaraSystemInstance::RequestCapture(const FGuid& RequestId)
 		return false;
 	}
 
-	UE_LOG(LogNiagara, Warning, TEXT("Capture requested!"));
+	UE_LOGF(LogNiagara, Warning, "Capture requested!");
 
 	bWasSoloPriorToCaptureRequest = bSolo;
 	SetSolo(true);
@@ -486,8 +487,7 @@ void FNiagaraSystemInstance::SetSolo(bool bInSolo)
 		if (bInSolo)
 		{
 			TSharedPtr<FNiagaraSystemSimulation, ESPMode::ThreadSafe> NewSoloSim = MakeShared<FNiagaraSystemSimulation, ESPMode::ThreadSafe>();
-			NewSoloSim->Init(System, World, true, TG_MAX);
-
+			NewSoloSim->Init(System, World, true, TG_MAX, FNiagaraParameterCollectionResolver(Cast<UNiagaraComponent>(GetAttachComponent()), System, World));
 			NewSoloSim->TransferInstance(this);
 		}
 		else
@@ -519,7 +519,7 @@ void FNiagaraSystemInstance::SetGpuComputeDebug(bool bEnableDebug)
 	if (bEnableDebug)
 	{
 		FString SystemName = System->GetName();
-		if (USceneComponent* Owner = AttachComponent.Get())
+		if (USceneComponent* Owner = GetAttachComponent())
 		{
 			SystemName.Append(TEXT("/"));
 			if (AActor* Actor = Owner->GetTypedOuter<AActor>())
@@ -567,7 +567,7 @@ void FNiagaraSystemInstance::SetWarmupSettings(int32 InWarmupTickCount, float In
 
 UActorComponent* FNiagaraSystemInstance::GetPrereqComponent() const
 {
-	UActorComponent* PrereqComponent = AttachComponent.Get();
+	UActorComponent* PrereqComponent = GetAttachComponent();
 
 	// This is to maintain legacy behavior (and perf benefit) of ticking in PrePhysics with unattached UNiagaraComponents that have no DI prereqs
 	// NOTE: This means that the system likely ticks with frame-behind transform if the component is moved, but likely doesn't manifest as an issue with local-space emitters
@@ -678,7 +678,7 @@ void FNiagaraSystemInstance::Complete(bool bExternalCompletion)
 	// Only notify others if have yet to complete
 	bool bNeedToNotifyOthers = bNotifyOnCompletion;
 
-	//UE_LOG(LogNiagara, Log, TEXT("FNiagaraSystemInstance::Complete { %p"), this);
+	//UE_LOGF(LogNiagara, Log, "FNiagaraSystemInstance::Complete { %p", this);
 
 	if (SystemInstanceIndex != INDEX_NONE)
 	{
@@ -734,6 +734,7 @@ void FNiagaraSystemInstance::OnPooledReuse(UWorld& NewWorld)
 {
 	World = &NewWorld;
 
+	WorldTransform = FTransform();
 	FixedBounds_GT.Init();
 	FixedBounds_CNC.Init();
 	PreviousLocation.Reset();
@@ -819,11 +820,16 @@ void FNiagaraSystemInstance::Reset(EResetMode Mode)
 		}
 	}
 
-	// Set tile for LWC offset
+	// Update LWC Tile & WorldTransform as it may be used when data interaces create instance data
 	LWCTile = FVector3f::ZeroVector;
-	if (AttachComponent.IsValid() && GetSystem()->SupportsLargeWorldCoordinates())
+	if (USceneComponent* AttachComponent = GetAttachComponent())
 	{
-		LWCTile = FLargeWorldRenderScalar::GetTileFor(AttachComponent->GetComponentLocation());
+		WorldTransform = AttachComponent->GetComponentToWorld();
+		if (GetSystem()->SupportsLargeWorldCoordinates())
+		{
+			LWCTile = FLargeWorldRenderScalar::GetTileFor(AttachComponent->GetComponentLocation());
+			WorldTransform.AddToTranslation(FVector(LWCTile) * -FLargeWorldRenderScalar::GetTileSize());
+		}
 	}
 
 	// Depending on the rest mode we may need to bind or can possibly skip it
@@ -831,18 +837,18 @@ void FNiagaraSystemInstance::Reset(EResetMode Mode)
 	bool bBindParams = IsComplete();
 	if (Mode == EResetMode::ResetSystem)
 	{
-		//UE_LOG(LogNiagara, Log, TEXT("FNiagaraSystemInstance::Reset false"));
+		//UE_LOGF(LogNiagara, Log, "FNiagaraSystemInstance::Reset false");
 		ResetInternal(false);
 	}
 	else if (Mode == EResetMode::ResetAll)
 	{
-		//UE_LOG(LogNiagara, Log, TEXT("FNiagaraSystemInstance::Reset true"));
+		//UE_LOGF(LogNiagara, Log, "FNiagaraSystemInstance::Reset true");
 		ResetInternal(true);
 		bBindParams = !IsDisabled();
 	}
 	else if (Mode == EResetMode::ReInit)
 	{
-		//UE_LOG(LogNiagara, Log, TEXT("FNiagaraSystemInstance::ReInit"));
+		//UE_LOGF(LogNiagara, Log, "FNiagaraSystemInstance::ReInit");
 		ReInitInternal();
 		bBindParams = !IsDisabled();
 	}
@@ -944,6 +950,7 @@ void FNiagaraSystemInstance::ResetInternal(bool bResetSimulations)
 	check(World);
 	if (OverrideParameters && World->WorldType == EWorldType::Editor)
 	{
+		BindParameters();
 		InitDataInterfaces();
 	}
 #endif
@@ -957,7 +964,7 @@ void FNiagaraSystemInstance::ResetInternal(bool bResetSimulations)
 	if (!System->IsValid())
 	{
 		SetRequestedExecutionState(ENiagaraExecutionState::Disabled);
-		UE_LOG(LogNiagara, Warning, TEXT("Failed to activate Niagara System due to invalid asset! System(%s) Component(%s)"), *System->GetName(), *GetFullNameSafe(AttachComponent.Get()));
+		UE_LOGF(LogNiagara, Warning, "Failed to activate Niagara System due to invalid asset! System(%ls) Component(%ls)", *System->GetName(), *GetFullNameSafe(GetAttachComponent()));
 		return;
 	}
 
@@ -967,14 +974,14 @@ void FNiagaraSystemInstance::ResetInternal(bool bResetSimulations)
 	}
 
 #if WITH_EDITOR
-	//UE_LOG(LogNiagara, Log, TEXT("OnResetInternal %p"), this);
+	//UE_LOGF(LogNiagara, Log, "OnResetInternal %p", this);
 	OnResetDelegate.Broadcast();
 #endif
 }
 
-UNiagaraParameterCollectionInstance* FNiagaraSystemInstance::GetParameterCollectionInstance(UNiagaraParameterCollection* Collection)
+const FNiagaraParameterCollectionResolver FNiagaraSystemInstance::CreateParameterCollectionResolver() const
 {
-	return SystemSimulation->GetParameterCollectionInstance(Collection);
+	return FNiagaraParameterCollectionResolver(Cast<UNiagaraComponent>(GetAttachComponent()), System, World);
 }
 
 void FNiagaraSystemInstance::AdvanceSimulation(int32 TickCountToSimulate, float TickDeltaSeconds)
@@ -1075,7 +1082,7 @@ void FNiagaraSystemInstance::ReInitInternal()
 		SetRequestedExecutionState(ENiagaraExecutionState::Disabled);
 		if ( Emitters.Num() != 0 )
 		{
-			UE_LOG(LogNiagara, Warning, TEXT("Failed to activate Niagara System due to invalid asset! System(%s) Component(%s)"), *System->GetName(), *GetFullNameSafe(AttachComponent.Get()));
+			UE_LOGF(LogNiagara, Warning, "Failed to activate Niagara System due to invalid asset! System(%ls) Component(%ls)", *System->GetName(), *GetFullNameSafe(GetAttachComponent()));
 		}
 		return;
 	}
@@ -1085,7 +1092,7 @@ void FNiagaraSystemInstance::ReInitInternal()
 		if (!SystemSimulation.IsValid())
 		{
 			SystemSimulation = MakeShared<FNiagaraSystemSimulation, ESPMode::ThreadSafe>();
-			SystemSimulation->Init(System, World, true, TG_MAX);
+			SystemSimulation->Init(System, World, true, TG_MAX, FNiagaraParameterCollectionResolver(Cast<UNiagaraComponent>(GetAttachComponent()), System, World));
 		}
 	}
 	else
@@ -1109,7 +1116,7 @@ void FNiagaraSystemInstance::ReInitInternal()
 	TickInstanceParameters_Concurrent();
 
 #if WITH_EDITOR
-	//UE_LOG(LogNiagara, Log, TEXT("OnResetInternal %p"), this);
+	//UE_LOGF(LogNiagara, Log, "OnResetInternal %p", this);
 	OnResetDelegate.Broadcast();
 #endif
 
@@ -1139,7 +1146,7 @@ void FNiagaraSystemInstance::ResetParameters()
 
 FNiagaraSystemInstance::~FNiagaraSystemInstance()
 {
-	//UE_LOG(LogNiagara, Log, TEXT("~FNiagaraSystemInstance %p"), this);
+	//UE_LOGF(LogNiagara, Log, "~FNiagaraSystemInstance %p", this);
 
 	//FlushRenderingCommands();
 
@@ -1180,22 +1187,6 @@ void FNiagaraSystemInstance::Cleanup()
 	ClearEventDataSets();
 }
 
-//Unsure on usage of this atm. Possibly useful in future.
-// void FNiagaraSystemInstance::RebindParameterCollection(UNiagaraParameterCollectionInstance* OldInstance, UNiagaraParameterCollectionInstance* NewInstance)
-// {
-// 	OldInstance->GetParameterStore().Unbind(&InstanceParameters);
-// 	NewInstance->GetParameterStore().Bind(&InstanceParameters);
-//
-// 	for (FNiagaraEmitterInstanceRef& Simulation : Emitters)
-// 	{
-// 		Simulation->RebindParameterCollection(OldInstance, NewInstance);
-// 	}
-//
-// 	//Have to re init the instance data for data interfaces.
-// 	//This is actually lots more work than absolutely needed in some cases so we can improve it a fair bit.
-// 	InitDataInterfaces();
-// }
-
 void FNiagaraSystemInstance::BindParameters()
 {
 	if (OverrideParameters != nullptr)
@@ -1208,7 +1199,7 @@ void FNiagaraSystemInstance::BindParameters()
 	}
 	else
 	{
-		UE_LOG(LogNiagara, Warning, TEXT("OverrideParameters is null.  Component(%s) System(%s)"), *GetFullNameSafe(AttachComponent.Get()), *GetFullNameSafe(GetSystem()));
+		UE_LOGF(LogNiagara, Warning, "OverrideParameters is null.  Component(%ls) System(%ls)", *GetFullNameSafe(GetAttachComponent()), *GetFullNameSafe(GetSystem()));
 	}
 
 	for (const FNiagaraEmitterInstanceRef& Emitter : Emitters)
@@ -1240,6 +1231,40 @@ void FNiagaraSystemInstance::UnbindParameters(bool bFromComplete)
 	for (const FNiagaraEmitterInstanceRef& Emitter : Emitters)
 	{
 		Emitter->UnbindParameters(bFromComplete);
+	}
+}
+
+void FNiagaraSystemInstance::RebindParameterCollection(UNiagaraParameterCollectionInstance* OldCollection, UNiagaraParameterCollectionInstance* NewCollection)
+{
+	check(OldCollection && NewCollection);
+	check(OldCollection->GetParent() == NewCollection->GetParent());
+
+	WaitForConcurrentTickDoNotFinalize(true);
+
+	// Rebind the system simulation parameter collection
+	if (ensure(IsSolo()))
+	{
+		UNiagaraParameterCollection* CollectionParent = OldCollection->GetParent();
+		for (FNiagaraScriptExecutionContextBase* ScriptExecutionContext : { SystemSimulation->GetSpawnExecutionContext() , SystemSimulation->GetUpdateExecutionContext() })
+		{
+			if (ScriptExecutionContext->Script->GetCachedParameterCollectionReferences().Contains(CollectionParent))
+			{
+				OldCollection->GetParameterStore().Unbind(&ScriptExecutionContext->Parameters);
+				NewCollection->GetParameterStore().Bind(&ScriptExecutionContext->Parameters);
+			}
+		}
+	}
+
+ 	for (FNiagaraEmitterInstanceRef& Simulation : Emitters)
+ 	{
+ 		Simulation->RebindParameterCollection(OldCollection, NewCollection);
+ 	}
+
+	// If we have data interfaces inside the collections we may need to initialize them again
+	//-OPT: We could look to see if any of them are actually bound, this plays is safe
+	if (NewCollection->GetParameterStore().GetDataInterfaces().Num() > 0)
+	{
+		InitDataInterfaces();
 	}
 }
 
@@ -1328,7 +1353,7 @@ void FNiagaraSystemInstance::UpdateLWCTile(const FVector3f& InLWCTile, FNiagaraD
 	{
 		if (TickCount > 1)
 		{
-			UE_LOG(LogNiagara, Warning, TEXT("NiagaraComponent(%s - %s) required LWC tile recache and was reset."), *GetFullNameSafe(GetAttachComponent()), *GetFullNameSafe(System));
+			UE_LOGF(LogNiagara, Warning, "NiagaraComponent(%ls - %ls) required LWC tile recache and was reset.", *GetFullNameSafe(GetAttachComponent()), *GetFullNameSafe(System));
 		}
 		Reset(FNiagaraSystemInstance::EResetMode::ResetAll);
 		return;
@@ -1602,7 +1627,7 @@ void FNiagaraSystemInstance::InitDataInterfaces()
 						auto* ExistingInstanceDataOffset = DataInterfaceInstanceDataOffsets.FindByPredicate([&](auto& Pair) { return Pair.Key.Get() == Interface; });
 						if (!ExistingInstanceDataOffset)//Don't add instance data for interfaces we've seen before.
 						{
-							//UE_LOG(LogNiagara, Log, TEXT("Adding DI %p %s %s"), Interface, *Interface->GetClass()->GetName(), *Interface->GetPathName());
+							//UE_LOGF(LogNiagara, Log, "Adding DI %p %ls %ls", Interface, *Interface->GetClass()->GetName(), *Interface->GetPathName());
 							auto& NewPair = DataInterfaceInstanceDataOffsets.AddDefaulted_GetRef();
 							NewPair.Key = Interface;
 							NewPair.Value = InstanceDataSize;
@@ -1628,8 +1653,7 @@ void FNiagaraSystemInstance::InitDataInterfaces()
 						Interface->SetUsedWithGPUScript(true);
 						if(FNiagaraDataInterfaceProxy* Proxy = Interface->GetProxy())
 						{
-							// We need to store the name of each DI source variable here so that we can look it up later when looking for the iteration interface.
-							Proxy->SourceDIName = Var.GetName();
+							Proxy->SetSourceDIName(Var.GetName());
 						}
 					}
 					else if (bIsCPUScript)
@@ -1719,12 +1743,12 @@ void FNiagaraSystemInstance::InitDataInterfaces()
 			bDataInterfacesInitialized &= bResult;
 			if (!bResult)
 			{
-				UE_LOG(LogNiagara, Error, TEXT("Error initializing data interface \"%s\" for system. %s"), *Interface->GetPathName(), *GetNameSafe(System));
+				UE_LOGF(LogNiagara, Error, "Error initializing data interface \"%ls\" for system. %ls", *Interface->GetPathName(), *GetNameSafe(System));
 			}
 		}
 		else
 		{
-			UE_LOG(LogNiagara, Error, TEXT("A data interface currently in use by an System has been destroyed."));
+			UE_LOGF(LogNiagara, Error, "A data interface currently in use by '%ls' has been destroyed.", *GetNameSafe(System));
 			bDataInterfacesInitialized = false;
 		}
 	}
@@ -1732,7 +1756,7 @@ void FNiagaraSystemInstance::InitDataInterfaces()
 	if (!bDataInterfacesInitialized && (!IsComplete() && !IsPendingSpawn()))
 	{
 		//Some error initializing the data interfaces so disable until we're explicitly reinitialized.
-		UE_LOG(LogNiagara, Error, TEXT("Error initializing data interfaces. Completing system. %s"), *GetNameSafe(System));
+		UE_LOGF(LogNiagara, Error, "Error initializing data interfaces. Completing system. %ls", *GetNameSafe(System));
 		Complete(true);
 		return;
 	}
@@ -1748,7 +1772,7 @@ void FNiagaraSystemInstance::InitDataInterfaces()
 		if (!bSuccess)
 		{
 			//Some error initializing the per instance function tables.
-			UE_LOG(LogNiagara, Error, TEXT("Error initializing data interfaces. Completing system. %s"), *GetNameSafe(System));
+			UE_LOGF(LogNiagara, Error, "Error initializing data interfaces. Completing system. %ls", *GetNameSafe(System));
 			Complete(true);
 			return;
 		}
@@ -1772,8 +1796,8 @@ void FNiagaraSystemInstance::InitDataInterfaces()
 
 	//Initialize our DI Tick Stage handlers for the system spawn and update scripts.
 	//If needed, the system script execution will use these to perform per instance pre and post tick operations on our DIs.
-	SystemSpawnDIStageTickHandler.Init(SystemSimulation->GetSpawnExecutionContext()->Script, this);
-	SystemUpdateDIStageTickHandler.Init(SystemSimulation->GetUpdateExecutionContext()->Script, this);
+	SystemSpawnDIStageTickHandler.Init(ENiagaraScriptUsage::SystemSpawnScript, System->GetScriptRuntimeData(FGuid(), ENiagaraScriptUsage::SystemSpawnScript, FGuid()).Get(), this);
+	SystemUpdateDIStageTickHandler.Init(ENiagaraScriptUsage::SystemUpdateScript, System->GetScriptRuntimeData(FGuid(), ENiagaraScriptUsage::SystemUpdateScript, FGuid()).Get(), this);
 	for (const FNiagaraEmitterInstanceRef& EmitterRef : Emitters)
 	{
 		//-TODO:Stateless: Avoid Casting
@@ -1789,11 +1813,14 @@ void FNiagaraSystemInstance::InitDataInterfaces()
 void FNiagaraSystemInstance::ResolveUserDataInterfaceBindings()
 {
 	const TArray<UNiagaraDataInterface*>& InstanceParameterDataInterfaces = InstanceParameters.GetDataInterfaces();
-	auto ResolveUserDIs = [&InstanceParameterDataInterfaces](FNiagaraParameterStore& TargetParameterStore, const UNiagaraScript* TargetScript)
+	auto ResolveUserDIs = [&InstanceParameterDataInterfaces](FNiagaraParameterStore& TargetParameterStore, const FNiagaraScriptRuntimeData* ScriptRuntimeData)
 	{
-		TArrayView<const FNiagaraResolvedUserDataInterfaceBinding> ResolvedUserDataInterfaceBindings = TargetScript->GetResolvedUserDataInterfaceBindings();
+		if (ScriptRuntimeData == nullptr)
+		{
+			return;
+		}
 		const TArray<UNiagaraDataInterface*>& TargetDataInterfaces = TargetParameterStore.GetDataInterfaces();
-		for (const FNiagaraResolvedUserDataInterfaceBinding& ResolvedUserDIBinding : ResolvedUserDataInterfaceBindings)
+		for (const FNiagaraResolvedUserDataInterfaceBinding& ResolvedUserDIBinding : ScriptRuntimeData->GetResolvedUserDataInterfaceBindings())
 		{
 			if (ResolvedUserDIBinding.UserParameterStoreDataInterfaceIndex != INDEX_NONE &&
 				ResolvedUserDIBinding.UserParameterStoreDataInterfaceIndex < InstanceParameterDataInterfaces.Num() &&
@@ -1807,6 +1834,10 @@ void FNiagaraSystemInstance::ResolveUserDataInterfaceBindings()
 		}
 	};
 	
+	// NOTE: We do not resolve the system/emitter script user parameters here because they are handled differently.  There
+	// is only one execution parameter store for all system instances, and each system instance can have different user
+	// data interfaces, so the derived system script execution context handles these bindings by parameter name, rather than
+	// by using the index mapping.
 	for (const FNiagaraEmitterInstanceRef& EmitterRef : Emitters)
 	{
 		//-TODO:Stateless: Avoid Casting
@@ -1816,24 +1847,15 @@ void FNiagaraSystemInstance::ResolveUserDataInterfaceBindings()
 			continue;
 		}
 
-		if (Emitter->GetSpawnExecutionContext().Script != nullptr)
+		ResolveUserDIs(Emitter->GetSpawnExecutionContext().Parameters, Emitter->GetSpawnExecutionContext().GetScriptRuntimeData());
+		ResolveUserDIs(Emitter->GetUpdateExecutionContext().Parameters, Emitter->GetUpdateExecutionContext().GetScriptRuntimeData());
+		if (Emitter->GetGPUContext() != nullptr)
 		{
-			ResolveUserDIs(Emitter->GetSpawnExecutionContext().Parameters, Emitter->GetSpawnExecutionContext().Script);
-		}
-		if (Emitter->GetUpdateExecutionContext().Script != nullptr)
-		{
-			ResolveUserDIs(Emitter->GetUpdateExecutionContext().Parameters, Emitter->GetUpdateExecutionContext().Script);
-		}
-		if (Emitter->GetGPUContext() != nullptr && Emitter->GetGPUContext()->GPUScript != nullptr)
-		{
-			ResolveUserDIs(Emitter->GetGPUContext()->CombinedParamStore, Emitter->GetGPUContext()->GPUScript);
+			ResolveUserDIs(Emitter->GetGPUContext()->CombinedParamStore, Emitter->GetGPUContext()->GetScriptRuntimeData());
 		}
 		for (FNiagaraScriptExecutionContext& EventContext : Emitter->GetEventExecutionContexts())
 		{
-			if (EventContext.Script != nullptr)
-			{
-				ResolveUserDIs(EventContext.Parameters, EventContext.Script);
-			}
+			ResolveUserDIs(EventContext.Parameters, EventContext.GetScriptRuntimeData());
 		}
 	}
 }
@@ -1915,7 +1937,7 @@ void FNiagaraSystemInstance::TickDataInterfaces(float DeltaSeconds, bool bPostSi
 			if (!bSuccess)
 			{
 				// Some error initializing the per instance function tables.
-				UE_LOG(LogNiagara, Error, TEXT("Error rebinding VM functions after re-initializing data interface(s). Completing system. %s"), *GetNameSafe(System));
+				UE_LOGF(LogNiagara, Error, "Error rebinding VM functions after re-initializing data interface(s). Completing system. %ls", *GetNameSafe(System));
 				Complete(true);
 			}
 		}
@@ -2008,7 +2030,7 @@ ETickingGroup FNiagaraSystemInstance::CalculateTickGroup() const
 			if(NewMinTickGroup > NewMaxTickGroup)
 			{
 				static UEnum* TGEnum = StaticEnum<ETickingGroup>();
-				UE_LOG(LogNiagara, Warning, TEXT("Niagara Component has DIs with conflicting Tick Group Dependencies. This may lead to some incorrect behavior.\nSystem:%s\nMinTickGroup:%s\nMaxTickGroup:%s")
+				UE_LOGF(LogNiagara, Warning, "Niagara Component has DIs with conflicting Tick Group Dependencies. This may lead to some incorrect behavior.\nSystem:%ls\nMinTickGroup:%ls\nMaxTickGroup:%ls"
 				, *System->GetName()
 				, *TGEnum->GetDisplayNameTextByValue((int32)NewMinTickGroup).ToString()
 				, *TGEnum->GetDisplayNameTextByValue((int32)NewMaxTickGroup).ToString());
@@ -2019,7 +2041,7 @@ ETickingGroup FNiagaraSystemInstance::CalculateTickGroup() const
 			break;
 
 		case ENiagaraTickBehavior::UseComponentTickGroup:
-			if (USceneComponent* Component = AttachComponent.Get())
+			if (USceneComponent* Component = GetAttachComponent())
 			{
 				NewMinTickGroup = FMath::Clamp((ETickingGroup)Component->PrimaryComponentTick.TickGroup, NiagaraFirstTickGroup, NiagaraLastTickGroup);
 			}
@@ -2039,7 +2061,7 @@ ETickingGroup FNiagaraSystemInstance::CalculateTickGroup() const
 	}
 
 
-	//UE_LOG(LogNiagara, Log, TEXT("TickGroup: %s %d %d"), *Component->GetPathName(), (int32)TickBehavior, (int32)NewTickGroup);
+	//UE_LOGF(LogNiagara, Log, "TickGroup: %ls %d %d", *Component->GetPathName(), (int32)TickBehavior, (int32)NewTickGroup);
 
 	return NewMinTickGroup;
 }
@@ -2060,7 +2082,7 @@ void FNiagaraSystemInstance::SetTickBehavior(ENiagaraTickBehavior NewTickBehavio
 void FNiagaraSystemInstance::TickInstanceParameters_GameThread(float DeltaSeconds)
 {
 	// If we're associated with a scene component, update our cached transform (otherwise, assume it was previously set externally)
-	if (AttachComponent.IsValid())
+	if (USceneComponent* AttachComponent = GetAttachComponent())
 	{
 		WorldTransform = AttachComponent->GetComponentToWorld();
 		WorldTransform.AddToTranslation(FVector(LWCTile) * -FLargeWorldRenderScalar::GetTileSize());
@@ -2399,7 +2421,7 @@ void FNiagaraSystemInstance::SimCacheTick_GameThread(UNiagaraSimCache* SimCache,
 	}
 
 	TOptional<FTransform> OwnerTransform;
-	if (USceneComponent* TransformComponent = AttachComponent.Get())
+	if (USceneComponent* AttachComponent = GetAttachComponent())
 	{
 		OwnerTransform = AttachComponent->GetComponentToWorld();
 		OwnerTransform->AddToTranslation(FVector(LWCTile) * -FLargeWorldRenderScalar::GetTileSize());
@@ -2469,9 +2491,9 @@ void FNiagaraSystemInstance::DumpStalledInfo()
 	Builder.Appendf(TEXT("ConcurrentTickBatchGraphEvent Complete (%d)\n"), ConcurrentTickBatchGraphEvent ? ConcurrentTickBatchGraphEvent->IsComplete() : true);
 	Builder.Appendf(TEXT("FinalizePending (%d)\n"), FinalizeRef.IsPending());
 	Builder.Appendf(TEXT("SystemInstanceIndex (%d)\n"), SystemInstanceIndex);
-	Builder.Appendf(TEXT("SystemInstanceState (%d)\n"), SystemInstanceState);
+	Builder.Appendf(TEXT("SystemInstanceState (%d)\n"), uint32{EnumToUnderlyingType(SystemInstanceState)});
 
-	UE_LOG(LogNiagara, Fatal, TEXT("FNiagaraSystemInstance is stalled.\n%s"), Builder.ToString());
+	UE_LOGF(LogNiagara, Fatal, "FNiagaraSystemInstance is stalled.\n%ls", Builder.ToString());
 }
 
 void FNiagaraSystemInstance::WaitForConcurrentTickDoNotFinalize(bool bEnsureComplete)
@@ -2522,7 +2544,7 @@ void FNiagaraSystemInstance::WaitForConcurrentTickDoNotFinalize(bool bEnsureComp
 		if ((GWaitForAsyncStallWarnThresholdMS > 0.0f) && (StallTimeMS > GWaitForAsyncStallWarnThresholdMS))
 		{
 			//-TODO: This should be put back to a warning once EngineTests no longer cause it show up.  The reason it's triggered is because we pause in latent actions right after a TG running Niagara sims.
-			UE_LOG(LogNiagara, Log, TEXT("Niagara Effect stalled GT for %g ms. Component(%s) System(%s)"), StallTimeMS, *GetFullNameSafe(AttachComponent.Get()), *GetFullNameSafe(GetSystem()));
+			UE_LOGF(LogNiagara, Log, "Niagara Effect stalled GT for %g ms. Component(%ls) System(%ls)", StallTimeMS, *GetFullNameSafe(GetAttachComponent()), *GetFullNameSafe(GetSystem()));
 		}
 	}
 
@@ -2551,7 +2573,7 @@ bool FNiagaraSystemInstance::HandleCompletion()
 	bool bCompletedAlready = IsComplete();
 	if (bCompletedAlready || bEmittersCompleteOrDisabled || World->bIsTearingDown)
 	{
-		//UE_LOG(LogNiagara, Log, TEXT("Completion Achieved"));
+		//UE_LOGF(LogNiagara, Log, "Completion Achieved");
 		Complete(false);
 		return true;
 	}
@@ -2604,6 +2626,17 @@ void FNiagaraSystemInstance::Tick_GameThread(float DeltaSeconds)
 
 	Age += DeltaSeconds;
 	TickCount += 1;
+	
+#if UE_WITH_PSO_PRECACHING
+	for (const FNiagaraEmitterInstanceRef& EmitterRef : Emitters)
+	{
+		//TODO (mga) add a flag to the system instance to skip iterating over the emitters if they are all done with PSOs
+		if (EmitterRef->IsWaitingForPSOCaching())
+		{
+			EmitterRef->UpdatePSOStatus();
+		}
+	}
+#endif
 	
 #if WITH_EDITOR
 	// We need to tick the rapid iteration parameters when in the editor
@@ -2835,7 +2868,7 @@ void FNiagaraSystemInstance::FinalizeTick_GameThread(bool bEnqueueGPUTickIfNeede
 		FNiagaraSystemSimulation* Sim = SystemSimulation.Get();
 		checkf(Sim != nullptr,
 			TEXT("SystemSimulation is nullptr during Finalize and the System(%s) AttachComponent(%s) ActualExecutionState(%d) SystemInstanceIndex(%d) SystemInstanceState(%s)"),
-			*GetFullNameSafe(System), *GetFullNameSafe(AttachComponent.Get()), ActualExecutionState, SystemInstanceIndex,
+			*GetFullNameSafe(System), *GetFullNameSafe(GetAttachComponent()), EnumToUnderlyingType(ActualExecutionState), SystemInstanceIndex,
 			*StaticEnum<ENiagaraSystemInstanceState>()->GetValueAsString(SystemInstanceState)
 		);
 		
@@ -2892,11 +2925,11 @@ void FNiagaraSystemInstance::InitGPUTick(FNiagaraGPUSystemTick& OutTick)
 	//{
 	//	uint8* BasePointer = (uint8*)GPUTick.DIInstanceData->PerInstanceDataForRT;
 
-	//	//UE_LOG(LogNiagara, Log, TEXT("GT Testing (dipacket) %p (baseptr) %p"), GPUTick.DIInstanceData, BasePointer);
+	//	//UE_LOGF(LogNiagara, Log, "GT Testing (dipacket) %p (baseptr) %p", GPUTick.DIInstanceData, BasePointer);
 	//	for (auto& Pair : GPUTick.DIInstanceData->InterfaceProxiesToOffsets)
 	//	{
 	//		FNiagaraDataInterfaceProxy* Proxy = Pair.Key;
-	//		UE_LOG(LogNiagara, Log, TEXT("\tGT (proxy) %p (size) %u"), Proxy, Proxy->PerInstanceDataPassedToRenderThreadSize());
+	//		UE_LOGF(LogNiagara, Log, "\tGT (proxy) %p (size) %u", Proxy, Proxy->PerInstanceDataPassedToRenderThreadSize());
 	//	}
 	//}
 }
@@ -3002,7 +3035,7 @@ void FNiagaraSystemInstance::SetEmitterFixedBounds(FName EmitterName, const FBox
 	}
 
 	// Failed to find emitter
-	UE_LOG(LogNiagara, Warning, TEXT("SetEmitterFixedBounds: Failed to find Emitter(%s) System(%s) Component(%s)"), *EmitterName.ToString(), *GetNameSafe(System), *GetFullNameSafe(AttachComponent.Get()));
+	UE_LOGF(LogNiagara, Warning, "SetEmitterFixedBounds: Failed to find Emitter(%ls) System(%ls) Component(%ls)", *EmitterName.ToString(), *GetNameSafe(System), *GetFullNameSafe(GetAttachComponent()));
 }
 
 FBox FNiagaraSystemInstance::GetEmitterFixedBounds(FName EmitterName) const
@@ -3016,7 +3049,7 @@ FBox FNiagaraSystemInstance::GetEmitterFixedBounds(FName EmitterName) const
 	}
 
 	// Failed to find emitter
-	UE_LOG(LogNiagara, Warning, TEXT("GetEmitterFixedBounds: Failed to find Emitter(%s) System(%s) Component(%s)"), *EmitterName.ToString(), *GetNameSafe(System), *GetFullNameSafe(AttachComponent.Get()));
+	UE_LOGF(LogNiagara, Warning, "GetEmitterFixedBounds: Failed to find Emitter(%ls) System(%ls) Component(%ls)", *EmitterName.ToString(), *GetNameSafe(System), *GetFullNameSafe(GetAttachComponent()));
 	return FBox(ForceInit);
 }
 
@@ -3106,15 +3139,16 @@ const FString& FNiagaraSystemInstance::GetCrashReporterTag()const
 {
 	if(CrashReporterTag.IsEmpty())
 	{
-		UNiagaraSystem* Sys = GetSystem();
-		UNiagaraComponent* Component = Cast<UNiagaraComponent>(AttachComponent.Get());
-		USceneComponent* AttachParent = Component ? Component->GetAttachParent() : AttachComponent.Get();
+		UNiagaraComponent* AttachComponent = Cast<UNiagaraComponent>(GetAttachComponent());
+		USceneComponent* AttachParent = AttachComponent ? AttachComponent->GetAttachParent() : nullptr;
 
-		const FString& CompName = GetFullNameSafe(Component);
-		const FString& SystemName = GetFullNameSafe(Sys);
-		const FString& AttachName = GetFullNameSafe(AttachParent);
-
-		CrashReporterTag = FString::Printf(TEXT("SystemInstance | System: %s | bSolo: %s | Component: %s | AttachedTo: %s |"), *SystemName, IsSolo() ? TEXT("true") : TEXT("false"), *CompName, *AttachName);
+		CrashReporterTag = FString::Printf(
+			TEXT("SystemInstance | System: %s | bSolo: %s | Component: %s | AttachedTo: %s |"),
+			*GetFullNameSafe(GetSystem()),
+			IsSolo() ? TEXT("true") : TEXT("false"),
+			*GetFullNameSafe(AttachComponent),
+			*GetFullNameSafe(AttachParent)
+		);
 	}
 	return CrashReporterTag;
 }

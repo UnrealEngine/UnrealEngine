@@ -12,7 +12,7 @@
 
 namespace NativeFuncs
 {
-	const FString ExecuteMethodCommand = TEXT("ExecuteUObjectMethod");
+	const FString ExecuteMethodCommand = "ExecuteUObjectMethod";
 
 	typedef TSharedRef<TJsonWriter<>> FJsonWriterRef;
 
@@ -253,7 +253,7 @@ FString FNativeJSScripting::ConvertObject(UObject* Object)
 	UClass* Class = Object->GetClass();
 
 	bool first = true;
-	FString Result = TEXT("(function(){ return Object.create({");
+	FString Result = "(function(){ return Object.create({";
 	for (TFieldIterator<UFunction> FunctionIt(Class, EFieldIteratorFlags::IncludeSuper); FunctionIt; ++FunctionIt)
 	{
 		UFunction* Function = *FunctionIt;
@@ -478,6 +478,21 @@ bool FNativeJSScripting::HandleExecuteUObjectMethodMessage(const TArray<FString>
 			InvokeJSFunction(ResultCallbackId, 0, nullptr, false);
 		}
 	}
+
+	if (Params.Num() > 0)
+	{
+		// Invoke the parameters destructors as needed before Params itself gets released
+		for (TFieldIterator<FProperty> It(Function); It && It->HasAnyPropertyFlags(CPF_Parm); ++It)
+		{
+			if (It->HasAnyPropertyFlags(CPF_NoDestructor) || !It->IsInContainer(Function->GetStructureSize()))
+			{
+				continue;
+			}
+
+			It->DestroyValue_InContainer(Params.GetData());
+		}
+	}
+	
 	return true;
 }
 

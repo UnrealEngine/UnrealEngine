@@ -111,19 +111,15 @@ FloatDeriv4 ConstructFloatDeriv4(float4 InValue, float4 InDdx, float4 InDdy)
 #define KILOMETER_TO_CENTIMETER	(KILOMETER_TO_METER * METER_TO_CENTIMETER)
 #define CENTIMETER_TO_KILOMETER	(1.0f / KILOMETER_TO_CENTIMETER)
 
-#define NearDepthValue (HAS_INVERTED_Z_BUFFER ? 1.0f : 0.0f)
-#define FarDepthValue  (HAS_INVERTED_Z_BUFFER ? 0.0f : 1.0f)
+#define NearDepthValue 1.0f
+#define FarDepthValue  0.0f
 
 float NearestDeviceDepth(float DepthA, 
                          float DepthB,
                          float DepthC = FarDepthValue
 )
 {
-#if HAS_INVERTED_Z_BUFFER
 	return max3(DepthA, DepthB, DepthC);
-#else
-	return min3(DepthA, DepthB, DepthC);
-#endif
 }
 
 float FarthestDeviceDepth(float DepthA, 
@@ -131,11 +127,7 @@ float FarthestDeviceDepth(float DepthA,
                           float DepthC = NearDepthValue
 )
 {
-#if HAS_INVERTED_Z_BUFFER
 	return min3(DepthA, DepthB, DepthC);
-#else
-	return max3(DepthA, DepthB, DepthC);
-#endif
 }
 
 const static MaterialFloat PI = 3.1415926535897932f;
@@ -997,20 +989,20 @@ float2 ConvertTangentUnormToSnorm16(float2 Input)
 {
 	int2 IntVal = int2(round(Input * 65535.0f));
 	//negate
-	IntVal = select(IntVal > 32767, IntVal | 0xFFFFFF80, IntVal);
+	IntVal = select(IntVal > 32767, IntVal | 0xFFFF8000, IntVal);
 	return clamp(IntVal / 32767.0f, -1, 1);
 }
 float3 ConvertTangentUnormToSnorm16(float3 Input)
 {
 	int3 IntVal = int3(round(Input * 65535.0f));
-	IntVal = select(IntVal > 32767, IntVal | 0xFFFFFF80, IntVal);
+	IntVal = select(IntVal > 32767, IntVal | 0xFFFF8000, IntVal);
 	return clamp(IntVal / 32767.0f, -1, 1);
 }
 float4 ConvertTangentUnormToSnorm16(float4 Input)
 {
 	int4 IntVal = int4(round(Input * 65535.0f));
 	//negate
-	IntVal = select(IntVal > 32767, IntVal | 0xFFFFFF80, IntVal);
+	IntVal = select(IntVal > 32767, IntVal | 0xFFFF8000, IntVal);
 	return clamp(IntVal / 32767.0f, -1, 1);
 }
 float ConvertTangentSnormToUnorm8(float Input)
@@ -1358,6 +1350,7 @@ float IsOrthoProjectionFloat()
 // inverse operation of ConvertFromDeviceZ()
 // @param SceneDepth (linear in world units, W)
 // @return DeviceZ (Z/W)
+// WARNING: InvDeviceZToWorldZTransform has a tiny fudge factor added to the projection matrix in order to prevent divide by zero and will cause mismatches with real DeviceZ very far away from camera
 float ConvertToDeviceZ(float SceneDepth)
 {
 	FLATTEN
@@ -1376,6 +1369,7 @@ float ConvertToDeviceZ(float SceneDepth)
 // also see ConvertToDeviceZ()
 // @param DeviceZ value that is stored in the depth buffer (Z/W)
 // @return SceneDepth (linear in world units, W)
+// WARNING: InvDeviceZToWorldZTransform has a tiny fudge factor added to the projection matrix in order to prevent divide by zero and will cause mismatches with real SceneDepth very far away from camera
 float ConvertFromDeviceZ(float DeviceZ)
 {
 	// Supports ortho and perspective, see CreateInvDeviceZToWorldZTransform()
@@ -1390,16 +1384,11 @@ float2 AdjustClipToPrevClipForProjectionType(float2 Velocity, float DeviceZ)
 		* Motion vectors on far distance planes are greatly influenced by slight rotations in camera angle
 		* And with Orthographic cameras, this magnifies the velocities over large distances.
 		* As a result, we need to counter this by reducing the speed with the DeviceZ
-		*/
-#if HAS_INVERTED_Z_BUFFER
-		/**
+		*
 		* Because this is ClipToPrevClip rather than velocity, we use the non - linear device z which works better than linear depth,
 		* however if adjusting velocity directly, linear depth should be used instead. 
 		*/
 		Velocity *= DeviceZ;
-#else
-		Velocity *= 1.0f - DeviceZ;
-#endif
 	}
 	return Velocity;
 }
@@ -1634,15 +1623,20 @@ float2 SvPositionToViewportUV(float4 SvPosition)
 
 float2 BufferUVToViewportUV(float2 BufferUV)
 {
+#if INSTANCED_STEREO || MOBILE_MULTI_VIEW
+	float2 PixelPos = BufferUV.xy * ResolvedView.BufferSizeAndInvSize.xy - ResolvedView.ViewRectMin.xy;
+	return PixelPos.xy * ResolvedView.ViewSizeAndInvSize.zw;
+#else
 	float2 PixelPos = BufferUV.xy * View.BufferSizeAndInvSize.xy - View.ViewRectMin.xy;
 	return PixelPos.xy * View.ViewSizeAndInvSize.zw;
+#endif
 }
 
 float2 ViewportUVToBufferUV(float2 ViewportUV)
 {
-#if INSTANCED_STEREO && !MOBILE_MULTI_VIEW
+#if INSTANCED_STEREO || MOBILE_MULTI_VIEW
 	float2 PixelPos = ViewportUV * ResolvedView.ViewSizeAndInvSize.xy;
-	return (PixelPos + ResolvedView.ViewRectMin.xy) * View.BufferSizeAndInvSize.zw;
+	return (PixelPos + ResolvedView.ViewRectMin.xy) * ResolvedView.BufferSizeAndInvSize.zw;
 #else
 	float2 PixelPos = ViewportUV * View.ViewSizeAndInvSize.xy;
 	return (PixelPos + View.ViewRectMin.xy) * View.BufferSizeAndInvSize.zw;
@@ -1714,6 +1708,16 @@ MaterialFloat4 UnpackNormalMap( MaterialFloat4 TextureSample )
 	NormalXY = NormalXY * MaterialFloat2(2.0f,2.0f) - MaterialFloat2(1.0f,1.0f);
 	MaterialFloat NormalZ = sqrt( saturate( 1.0f - dot( NormalXY, NormalXY ) ) );
 	return MaterialFloat4( NormalXY.xy, NormalZ, 1.0f );
+}
+
+MaterialFloat4 UnpackNormalMapVT(MaterialFloat4 TextureSample)
+{
+	// UnpackNormalMap expects a specific channel layout, which may differ between regular and virtual textures on certain platforms (e.g., ASTC LA)
+#if LA_NORMALMAPS
+	return UnpackNormalMap(TextureSample.rggg);
+#else
+	return UnpackNormalMap(TextureSample);
+#endif
 }
 
 // Antialiased version of a binary comparison between ThresholdConst and a texture channel.
@@ -2385,6 +2389,11 @@ uint ZOrder3DEncode(uint3 Coord, const uint SizeLog2)
     return Index;
 }
 
+uint RoundUpToPowerOfTwo(uint Val)
+{
+	return Val > 1 ? 1u << (firstbithigh(Val - 1) + 1) : 1;
+}
+
 uint DivideAndRoundUp(uint Dividend, uint Divisor)
 {
 	return (Dividend + Divisor - 1) / Divisor;
@@ -2403,7 +2412,7 @@ uint DivideAndRoundUp(uint Dividend, uint Divisor, uint DivisorAsBitShift)
 #define DivideAndRoundUp32(Dividend) DivideAndRoundUp((Dividend),  32u,  5u)
 #define DivideAndRoundUp64(Dividend) DivideAndRoundUp((Dividend),  64u,  6u)
 #define DivideAndRoundUp128(Dividend) DivideAndRoundUp((Dividend), 128u, 7u)
-#define DivideAndRoundUp128(Dividend) DivideAndRoundUp((Dividend), 256u, 8u)
+#define DivideAndRoundUp256(Dividend) DivideAndRoundUp((Dividend), 256u, 8u)
 
 float UNorm16ToF32(uint UNorm)
 {
@@ -2517,3 +2526,15 @@ float4 GatherDepth(Texture2D Texture, float2 UV)
 #endif
 
 #endif // SUPPORTS_INDEPENDENT_SAMPLERS
+
+// ---------------------------------------------------- Ubershader
+
+#ifndef UBERSHADER
+#define UBERSHADER 0
+#endif
+
+#if UBERSHADER
+#define IF_UBERSHADER(X) if(X)
+#else
+#define IF_UBERSHADER(X)
+#endif

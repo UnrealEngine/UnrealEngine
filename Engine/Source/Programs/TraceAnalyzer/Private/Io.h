@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include "CoreTypes.h"
+
 #if PLATFORM_DESKTOP
 
 #if PLATFORM_WINDOWS

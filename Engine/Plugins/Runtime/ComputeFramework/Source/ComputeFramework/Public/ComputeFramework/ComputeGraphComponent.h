@@ -8,13 +8,11 @@
 
 #define UE_API COMPUTEFRAMEWORK_API
 
-class UComputeGraph;
-
 /** 
  * Component which holds a context for a UComputeGraph.
- * This object binds the graph to its data providers, and queues the execution. 
+ * This object creates the graph data providers, and queues the execution. 
  */
-UCLASS(MinimalAPI, Blueprintable, meta = (BlueprintSpawnableComponent))
+UCLASS(MinimalAPI, Blueprintable, Category = ComputeFramework, meta = (BlueprintSpawnableComponent))
 class UComputeGraphComponent : public UActorComponent
 {
 	GENERATED_BODY()
@@ -22,35 +20,38 @@ class UComputeGraphComponent : public UActorComponent
 public:
 	UE_API UComputeGraphComponent();
 
-	/** The Compute Graph asset. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Compute")
-	TObjectPtr<UComputeGraph> ComputeGraph = nullptr;
-
-	/** Create all the Data Provider objects for a given binding object of the ComputeGraph. */
-	UFUNCTION(BlueprintCallable, Category = "Compute")
-	UE_API void CreateDataProviders(int32 InBindingIndex, UObject* InBindingObject);
-
-	/** Destroy all associated DataProvider objects. */
-	UFUNCTION(BlueprintCallable, Category = "Compute")
-	UE_API void DestroyDataProviders();
+	/** Initialize a Data Provider object for the ComputeGraph. */
+	UFUNCTION(BlueprintNativeEvent, Category = "Compute")
+	UE_API void InitializeProvider(int32 InDataInterfaceIndex, UObject* InOutDataProvider);
 
 	/** Queue the graph for execution at the next render update. */
 	UFUNCTION(BlueprintCallable, Category = "Compute")
 	UE_API void QueueExecute();
 
 protected:
+	/** The Compute Graph asset. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Compute")
+	TObjectPtr<UComputeGraph> ComputeGraph = nullptr;
+
+	/** Get the binding object for the ComputeGraph. */
+	UFUNCTION(BlueprintNativeEvent, Category = "Compute")
+	UObject* GetBindingObject(int32 InBindingIndex);
+
+	/** Serialized data provider properties. */
+	UPROPERTY(EditAnywhere, Category = "Compute", Instanced, NoClear, meta = (ShowOnlyInnerProperties))
+	TArray<TObjectPtr<UComputeDataProvider>> DataProviderTemplates;
+
+	/** The Instance with associated per instance settings. */
+	UPROPERTY()
+	FComputeGraphInstance ComputeGraphInstance;
+
 	//~ Begin UActorComponent Interface
 	void OnRegister() override;
 	void OnUnregister() override;
-	void TickComponent(float DeltaTime, enum ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 	void SendRenderDynamicData_Concurrent() override;
 	void DestroyRenderState_Concurrent() override;
 	bool ShouldCreateRenderState() const override { return true; }
 	//~ End UActorComponent Interface
-
-private:
-	UPROPERTY()
-	FComputeGraphInstance ComputeGraphInstance;
 };
 
 #undef UE_API

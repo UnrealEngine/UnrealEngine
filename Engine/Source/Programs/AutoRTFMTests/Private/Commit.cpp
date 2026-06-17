@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "AutoRTFMTesting.h"
+#include "AutoRTFM/Testing.h"
 #include "Catch2Includes.h"
 
 #include <map>
@@ -70,7 +70,7 @@ TEST_CASE("Commit.Large")
             m[i + j].push_back(i + j);
         }
     }
-    AutoRTFM::Commit([&]
+    AutoRTFM::Testing::Commit([&]
     {
         for (unsigned i = 0; i < 10000; ++i)
         {
@@ -137,7 +137,7 @@ TEST_CASE("Commit.PushOnCommitHandler_WithPop_NoAbort")
 
 TEST_CASE("Commit.PushOnCommitHandler_WithPopAll_NoAbort")
 {
-	AutoRTFM::Commit([&]
+	AutoRTFM::Testing::Commit([&]
 	{
 		AutoRTFM::PushOnCommitHandler(&SCommitKey, []() { FAIL("Unreachable!"); });
 		AutoRTFM::PopAllOnCommitHandlers(&SCommitKey);
@@ -430,7 +430,7 @@ TEST_CASE("Commit.PushOnCommitHandler_Order")
 // This is to test for FORT-823033
 TEST_CASE("Commit.LargeStruct")
 {
-	struct FLargeStruct
+	struct AUTORTFM_ENABLE FLargeStruct
 	{
 		int Ints[32];
 

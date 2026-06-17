@@ -12,7 +12,7 @@ public class AVEncoder : ModuleRules
 	{
 		// Without these two compilation fails on VS2017 with D8049: command line is too long to fit in debug record.
 		bLegacyPublicIncludePaths = false;
-		DefaultBuildSettings = BuildSettingsVersion.V2;
+		DefaultBuildSettings = BuildSettingsVersion.Latest;
 
 		// PCHUsage = PCHUsageMode.NoPCHs;
 
@@ -33,15 +33,15 @@ public class AVEncoder : ModuleRules
 
 		if (Target.IsInPlatformGroup(UnrealPlatformGroup.Windows) || Target.IsInPlatformGroup(UnrealPlatformGroup.Unix))
 		{
-			PublicIncludePathModuleNames.Add("Vulkan");
+			PublicIncludePathModuleNames.Add("VulkanRHI");
 		}
 
 		if (Target.IsInPlatformGroup(UnrealPlatformGroup.Windows))
 		{
-			PrivateDependencyModuleNames.AddRange(new string[] {
+			PublicIncludePathModuleNames.AddRange([
 				"D3D11RHI",
 				"D3D12RHI"
-			});
+			]);
 
 			AddEngineThirdPartyPrivateStaticDependencies(Target, "DX11", "DX12");
 

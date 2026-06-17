@@ -9,6 +9,7 @@
 #include "Serialization/LargeMemoryData.h"
 #include "Templates/RefCounting.h"
 #include "UObject/UObjectThreadContext.h"
+#include "VerseVM/VVMDuplication.h"
 
 /*----------------------------------------------------------------------------
 	FDuplicateDataReader.
@@ -21,7 +22,8 @@ class FDuplicateDataReader : public FArchiveUObject
 {
 private:
 
-	class FUObjectAnnotationSparse<FDuplicatedObject,false>&	DuplicatedObjectAnnotation;
+	FDuplicatedObjectAnnotation&			DuplicatedObjectAnnotation;
+	Verse::FDuplicationContext*				DuplicatedCells;
 	const FLargeMemoryData&					ObjectData;
 	int64									Offset;
 
@@ -29,13 +31,16 @@ private:
 
 	virtual FArchive& operator<<(FName& N) override;
 	virtual FArchive& operator<<(UObject*& Object) override;
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+	virtual FArchive& operator<<(Verse::VCell*& Cell) override;
+#endif
 	virtual FArchive& operator<<(FObjectPtr& Object) override;
 	virtual FArchive& operator<<(FLazyObjectPtr& LazyObjectPtr) override;
 	virtual FArchive& operator<<(FSoftObjectPath& SoftObjectPath) override;
 	
 	void SerializeFail();
 
-	virtual void Serialize(void* Data,int64 Num)
+	virtual void Serialize(void* Data,int64 Num) override
 	{
 		if (ObjectData.Read(Data, Offset, Num))
 		{
@@ -47,12 +52,12 @@ private:
 		}
 	}
 
-	virtual void Seek(int64 InPos)
+public:
+	virtual void Seek(int64 InPos) override
 	{
 		Offset = InPos;
 	}
 
-public:
 	/**
 	 * Returns the name of the Archive.  Useful for getting the name of the package a struct or object
 	 * is in when a loading error occurs.
@@ -76,5 +81,6 @@ public:
 	 * @param	InDuplicatedObjectAnnotation		Annotation for storing a mapping from source to duplicated object
 	 * @param	InObjectData					Object data to read from
 	 */
-	FDuplicateDataReader( FUObjectAnnotationSparse<FDuplicatedObject,false>& InDuplicatedObjectAnnotation, const FLargeMemoryData& InObjectData, uint32 InPortFlags, UObject* InDestOuter );
+	FDuplicateDataReader(FDuplicatedObjectAnnotation& InDuplicatedObjectAnnotation, const FLargeMemoryData& InObjectData, uint32 InPortFlags, UObject* InDestOuter);
+	void SetDuplicatedCells(Verse::FDuplicationContext &InDuplicatedCells);
 };

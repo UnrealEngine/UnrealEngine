@@ -61,7 +61,7 @@ void UPixelStreamingBlueprints::SendFile(FString FilePath, FString MimeType, FSt
 	}
 	else
 	{
-		UE_LOG(LogPixelStreaming, Error, TEXT("FileHelper failed to load file data"));
+		UE_LOGF(LogPixelStreaming, Error, "FileHelper failed to load file data");
 	}
 }
 
@@ -86,7 +86,7 @@ void UPixelStreamingBlueprints::StreamerSendFile(FString StreamerId, FString Fil
 	}
 	else
 	{
-		UE_LOG(LogPixelStreaming, Error, TEXT("FileHelper failed to load file data"));
+		UE_LOGF(LogPixelStreaming, Error, "FileHelper failed to load file data");
 	}
 }
 

@@ -46,7 +46,7 @@ public:
         @return
             Array of CameraModel objects.
      */
-    std::vector<TITAN_NAMESPACE::MetaShapeCamera<real_t> > getCameras();
+    std::vector<TITAN_NAMESPACE::MetaShapeCamera<real_t> >& getCameras();
 
     size_t getFeatureNumThreshold();
 

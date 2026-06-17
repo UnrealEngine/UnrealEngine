@@ -11,11 +11,32 @@
 #include "StructUtils/InstancedStruct.h"
 #include "EvaluationVM/EvaluationTask.h"
 #include "AnimSequencerInstanceProxy.h"
+#include "MovieSceneAnimMixerBlendProvider.h"
 #include "Systems/MovieSceneRootMotionSystem.h"
+#include "Channels/MovieSceneInterpolation.h"
 
 enum class EMovieSceneRootMotionDestination : uint8;
 
 struct FMovieSceneAnimMixerEntry;
+
+class UMovieSceneAnimationMixerLayer;
+
+// Builder for layer-level blend tasks. Stored as an ECS component on entities
+// produced by blend type systems (e.g., the mask system). Called by the mixer
+// at evaluation time with the computed layer weight.
+struct FLayerBlendTaskBuilder
+{
+	TFunction<TSharedPtr<FAnimNextEvaluationTask>(double LayerWeight)> BuildTask;
+
+	// Maximum mask passthrough across all bones in the layer's accumulated mask, in [0,1].
+	// 1.0 = at least one bone fully exposes the layer (or no mask at all); 0.0 = fully masked out.
+	// Used by the mixer's anim-notify exposure pass to decide how much a layer suppresses notifies
+	// from lower layers.
+	float MaskMaxBoneWeight = 1.0f;
+
+	bool IsValid() const { return static_cast<bool>(BuildTask); }
+	TSharedPtr<FAnimNextEvaluationTask> Build(double LayerWeight) const { return BuildTask ? BuildTask(LayerWeight) : nullptr; }
+};
 
 namespace UE::MovieScene
 {
@@ -35,17 +56,36 @@ namespace UE::MovieScene
 		TComponentTypeID<TInstancedStruct<FMovieSceneMixedAnimationTarget>> Target;
 		TComponentTypeID<TSharedPtr<FAnimNextEvaluationTask>> Task;
 		TComponentTypeID<TSharedPtr<FAnimNextEvaluationTask>> MixerTask;
+		TComponentTypeID<TInstancedStruct<FMovieSceneAnimMixerBlendProviderData>> BlendProviderData;
 		TComponentTypeID<TSharedPtr<FMovieSceneAnimMixerEntry>> MixerEntry;
 		TComponentTypeID<FMovieSceneRootMotionSettings> RootMotionSettings;
 		TComponentTypeID<EMovieSceneRootMotionDestination> RootDestination;
 		TComponentTypeID<FObjectComponent> MeshComponent;
 		TComponentTypeID<TSharedPtr<FMovieSceneMixerRootMotionComponentData>> MixerRootMotion;
+		TComponentTypeID<TObjectPtr<UMovieSceneAnimationMixerLayer>> MixerLayer;
+		TComponentTypeID<TObjectPtr<UMirrorDataTable>> MirrorTable;
+
+		TComponentTypeID<FTransform> BoneMatchTransform;
+		TComponentTypeID<EMovieSceneRootMotionGapBehavior> GapBehavior;
+
+		// The object (section or track) that owns/created this entity
+		TComponentTypeID<FObjectKey> EntityOwner;
+
+		// Layer-level blend task builder. Provided by mask system or simple blend decorations.
+		// Entities with this + MixerLayer + BoundObjectKey define how a layer blends with layers below.
+		// The builder is called with the computed layer weight and returns the blend task.
+		TComponentTypeID<FLayerBlendTaskBuilder> LayerBlendTask;
+
+		// Bus name for bus sections. Identifies which named bus this section reads from.
+		TComponentTypeID<FName> BusName;
 
 		struct
 		{
-			FComponentTypeID RequiresBlending;
+			FComponentTypeID Transition;
+			FComponentTypeID SkipPoseWeight;
+			FComponentTypeID LayerWeight;
+			FComponentTypeID PreBakeRootMotion;
 		} Tags;
-
 
 	private:
 		FAnimMixerComponentTypes();

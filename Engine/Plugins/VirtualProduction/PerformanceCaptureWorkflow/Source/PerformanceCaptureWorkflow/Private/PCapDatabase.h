@@ -11,7 +11,6 @@
 #include "Engine/DataTable.h"
 #include "Engine/DataAsset.h"
 #include "Misc/DateTime.h"
-#include "UObject/ConstructorHelpers.h"
 #include "PCapDatabase.generated.h"
 
 class UPCapPropDataAsset;
@@ -90,8 +89,14 @@ public:
 	UPROPERTY(Transient, BlueprintReadWrite, Category="Flag")
 	bool bFlag = false;
 	
+	/** The date and time the sequence was recorded. This is the local machine
+	 * UTC at the moment recording is finalised
+	 */
+	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category="Performance Capture Take")
+	FDateTime DateTimeCreated;
+	
 	/** The level sequence recorded. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Performance Capture Take")
+	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category="Performance Capture Take")
 	TSoftObjectPtr<ULevelSequence> RecordedTake;
 	
 	/** Seconds Duration. */
@@ -115,7 +120,7 @@ public:
 	FTimecode EndTimecode;
 
 	/** Transform of the stage root when this recording was made. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Performance Capture Take")
+	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category="Performance Capture Take")
 	FTransform MocapStageRootTransform;
 
 	/** Status of Take - Thumbs Up, Thumbs Down or None. */
@@ -191,6 +196,10 @@ public:
 	/** The content browser path to this session record's character data. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category="Performance Capture Session", meta = (DisplayName = "Character Folder", ContentDir))
 	FString CharacterPath;
+	
+	/** The content browser path to this session record's ingest data. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category="Performance Capture Session", meta = (DisplayName = "Ingest Folder", ContentDir))
+	FString IngestPath;
 
 	/** The content browser path to this session record's recorded takes data. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category="Performance Capture Session", meta = (DisplayName = "Takes Folder", ContentDir))
@@ -214,7 +223,7 @@ public:
 
 	/** Reference to the Takes datatable created for and used by this session record. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category="Performance Capture Session")
-	TSoftObjectPtr<UDataTable> TakesDataTable;
+	TSoftObjectPtr<UPCapDataTable> TakesDataTable;
 
 	/** Array of soft-refs to Performers spawned during this session. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category="Performance Capture Session")

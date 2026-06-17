@@ -25,7 +25,6 @@ class FGenericDataDrivenShaderPlatformInfo
 	FName ShaderFormat;
 	uint32 ShaderPropertiesHash;
 	uint32 bIsMobile : 1;
-	uint32 bIsMetalMRT : 1;
 	uint32 bIsPC : 1;
 	uint32 bIsConsole : 1;
 	uint32 bIsAndroidOpenGLES : 1;
@@ -48,6 +47,7 @@ class FGenericDataDrivenShaderPlatformInfo
 	uint32 bSupportsRayTracing : 1;
 	uint32 bSupportsRayTracingCallableShaders : 1;
 	uint32 bSupportsRayTracingProceduralPrimitive : 1;
+	uint32 bSupportsRayTracingLinearSweptSpheres : 1;
 	uint32 bSupportsRayTracingTraversalStatistics : 1;
 	uint32 bSupportsRayTracingIndirectInstanceData : 1; // Whether instance transforms can be copied from the GPU to the TLAS instances buffer
 	uint32 bSupportsRayTracingClusterOps : 1; // Accelerated building and ray tracing of Nanite clusters
@@ -69,6 +69,7 @@ class FGenericDataDrivenShaderPlatformInfo
 	uint32 MaximumWaveSize : 8;
 	uint32 bSupportsIntrinsicWaveOnce : 1;
 	uint32 bSupportsConservativeRasterization : 1;
+	uint32 bStripNaniteVertexShaders : 1;
 	uint32 bRequiresExplicit128bitRT : 1;
 	uint32 bSupportsGen5TemporalAA : 1;
 	uint32 bTargetsTiledGPU : 1;
@@ -86,7 +87,6 @@ class FGenericDataDrivenShaderPlatformInfo
 	uint32 MaxMeshShaderThreadGroupSize : 10;
 	uint32 bRequiresUnwrappedMeshShaderArgs : 1;
 	uint32 bSupportsPerPixelDBufferMask : 1;
-	uint32 bIsHlslcc : 1;
 	uint32 bSupportsDxc : 1; // Whether DirectXShaderCompiler (DXC) is supported
 	uint32 bIsSPIRV : 1;
 	uint32 bSupportsVariableRateShading : 1;
@@ -110,6 +110,7 @@ class FGenericDataDrivenShaderPlatformInfo
 	uint32 bSupportsRayTracingShaders : 1;
 	uint32 bSupportsVertexShaderLayer : 1;
 	uint32 bSupportsBindless : 1;
+	uint32 bSupportsDescriptorRange : 1;
 	uint32 StaticShaderBindingLayoutSupport : int32(ERHIStaticShaderBindingLayoutSupport::NumBits);
 	uint32 bSupportsVolumeTextureAtomics : 1;
 	uint32 bSupportsROV : 1;
@@ -133,6 +134,7 @@ class FGenericDataDrivenShaderPlatformInfo
 	uint32 bSupportsWorkGraphsTier1_1 : 1;
 	uint32 bSupportsDLSSShaders : 1;
 	uint32 bSupportsAdaptiveGBuffer : 1;
+	uint32 bSupportsSpecializationConstants : 1;
 
 	// NOTE: When adding fields, you must also add to ParseDataDrivenShaderInfo!
 	uint32 bContainsValidPlatformInfo : 1;
@@ -233,10 +235,14 @@ public:
 		return Infos[Platform].bIsMobile;
 	}
 
-	static inline const bool GetIsMetalMRT(const FStaticShaderPlatform Platform)
+	static inline const bool GetIsMetalMobileSM5(const FStaticShaderPlatform Platform)
 	{
-		check(IsValid(Platform));
-		return Infos[Platform].bIsMetalMRT;
+		return Platform == SP_METAL_SM5_IOS;
+	}
+
+	static inline const bool GetIsMetalMobileSM6(const FStaticShaderPlatform Platform)
+	{
+		return Platform == SP_METAL_SM6_IOS;
 	}
 
 	static inline const bool GetIsPC(const FStaticShaderPlatform Platform)
@@ -368,6 +374,7 @@ public:
 	static inline const bool GetSupportsRayTracingShaders(const FStaticShaderPlatform Platform)
 	{
 		check(IsValid(Platform));
+
 		return Infos[Platform].bSupportsRayTracing && Infos[Platform].bSupportsRayTracingShaders;
 	}
 
@@ -393,6 +400,12 @@ public:
 	{
 		check(IsValid(Platform));
 		return Infos[Platform].bSupportsRayTracing && Infos[Platform].bSupportsRayTracingProceduralPrimitive;
+	}
+
+	static inline const bool GetSupportsRayTracingLinearSweptSpheres(const FStaticShaderPlatform Platform)
+	{
+		check(IsValid(Platform));
+		return Infos[Platform].bSupportsRayTracing && Infos[Platform].bSupportsRayTracingLinearSweptSpheres;
 	}
 
 	static inline const bool GetSupportsRayTracingTraversalStatistics(const FStaticShaderPlatform Platform)
@@ -495,6 +508,12 @@ public:
 	{
 		check(IsValid(Platform));
 		return Infos[Platform].bRequiresExplicit128bitRT;
+	}
+
+	static inline const bool GetStripNaniteVertexShaders(const FStaticShaderPlatform Platform)
+	{
+		check(IsValid(Platform));
+		return Infos[Platform].bStripNaniteVertexShaders;
 	}
 
 	static inline const bool GetSupportsPrimitiveShaders(const FStaticShaderPlatform Platform)
@@ -623,10 +642,10 @@ public:
 		return Infos[Platform].bSupportsPerPixelDBufferMask;
 	}
 
+	UE_DEPRECATED(5.8, "GetIsHlslcc is always false so it will be removed.")
 	static inline const bool GetIsHlslcc(const FStaticShaderPlatform Platform)
 	{
-		check(IsValid(Platform));
-		return Infos[Platform].bIsHlslcc;
+		return false;
 	}
 
 	static inline const bool GetSupportsDxc(const FStaticShaderPlatform Platform)
@@ -747,6 +766,12 @@ public:
 	{
 		check(IsValid(Platform));
 		return Infos[Platform].bSupportsBindless;
+	}
+
+	static inline const bool GetSupportsDescriptorRange(const FStaticShaderPlatform Platform)
+	{
+		check(IsValid(Platform));
+		return Infos[Platform].bSupportsDescriptorRange;
 	}
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -876,6 +901,12 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		return Infos[Platform].bSupportsAdaptiveGBuffer;
 	}
 	
+	static inline const bool GetSupportsSpecializationConstants(const FStaticShaderPlatform Platform)
+	{
+		check(IsValid(Platform));
+		return Infos[Platform].bSupportsSpecializationConstants;
+	}
+
 	static inline const bool IsValid(const FStaticShaderPlatform Platform)
 	{
 		return Infos[Platform].bContainsValidPlatformInfo;
@@ -883,10 +914,11 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 #if WITH_EDITOR
 	RHI_API static void UpdatePreviewPlatforms();
-	RHI_API static FText GetFriendlyName(const FStaticShaderPlatform Platform, FName DeviceProfileName = NAME_None);
-	RHI_API static const EShaderPlatform GetPreviewShaderPlatformParent(const FStaticShaderPlatform Platform);
-	RHI_API static const bool CanUseForMaterialValidation(const FStaticShaderPlatform Platform);
-	RHI_API static FName GetPreferredShaderCodeFormat(const FStaticShaderPlatform Platform);
+	RHI_API static FText GetFriendlyName(EShaderPlatform Platform, FName DeviceProfileName = NAME_None);
+	RHI_API static const EShaderPlatform GetPreviewShaderPlatformParent(EShaderPlatform Platform);
+	RHI_API static const EShaderPlatform GetPreviewRuntimePlatform(EShaderPlatform Platform);
+	RHI_API static const bool CanUseForMaterialValidation(EShaderPlatform Platform);
+	RHI_API static FName GetPreferredShaderCodeFormat(EShaderPlatform Platform);
 
 	RHI_API static TMap<FString, TFunction<bool(const FStaticShaderPlatform Platform)>> PropertyToShaderPlatformFunctionMap;
 #endif
@@ -946,9 +978,14 @@ inline bool IsMetalMobilePlatform(const FStaticShaderPlatform Platform)
 		&& FDataDrivenShaderPlatformInfo::GetIsMobile(Platform);
 }
 
-inline bool IsMetalMRTPlatform(const FStaticShaderPlatform Platform)
+inline bool IsMetalMobileSM5Platform(const FStaticShaderPlatform Platform)
 {
-	return FDataDrivenShaderPlatformInfo::GetIsMetalMRT(Platform);
+	return FDataDrivenShaderPlatformInfo::GetIsMetalMobileSM5(Platform);
+}
+
+inline bool IsMetalMobileSM6Platform(const FStaticShaderPlatform Platform)
+{
+	return FDataDrivenShaderPlatformInfo::GetIsMetalMobileSM6(Platform);
 }
 
 inline bool IsMetalSM5Platform(const FStaticShaderPlatform Platform)
@@ -988,15 +1025,6 @@ inline bool IsVulkanMobileSM5Platform(const FStaticShaderPlatform Platform)
 	// 		&& FDataDrivenShaderPlatformInfo::GetIsMobile(Platform);
 }
 
-// @todo: data drive uses of this function
-inline bool IsMetalMobileSM5Platform(const FStaticShaderPlatform Platform)
-{
-	return Platform == SP_METAL_SM5_IOS;
-	// 	return FDataDrivenShaderPlatformInfo::GetIsLanguageMetal(Platform)
-	// 		&& FDataDrivenShaderPlatformInfo::GetMaxFeatureLevel(Platform) == ERHIFeatureLevel::SM5
-	// 		&& FDataDrivenShaderPlatformInfo::GetIsMobile(Platform);
-}
-
 inline bool IsAndroidOpenGLESPlatform(const FStaticShaderPlatform Platform)
 {
 	return FDataDrivenShaderPlatformInfo::GetIsAndroidOpenGLES(Platform);
@@ -1015,9 +1043,10 @@ inline bool IsD3DPlatform(const FStaticShaderPlatform Platform)
 	return FDataDrivenShaderPlatformInfo::GetIsLanguageD3D(Platform);
 }
 
+UE_DEPRECATED(5.8, "IsHlslccShaderPlatform is always false so it will be removed.")
 inline bool IsHlslccShaderPlatform(const FStaticShaderPlatform Platform)
 {
-	return IsOpenGLPlatform(Platform) || FDataDrivenShaderPlatformInfo::GetIsHlslcc(Platform);
+	return false;
 }
 
 inline FStaticFeatureLevel GetMaxSupportedFeatureLevel(const FStaticShaderPlatform InShaderPlatform)
@@ -1087,7 +1116,7 @@ inline bool RHISupportsShaderPipelines(const FStaticShaderPlatform Platform)
 inline bool RHISupportsDualSourceBlending(const FStaticShaderPlatform Platform)
 {
 	// Check if the platform supports dual src blending from DDPI
-	return FDataDrivenShaderPlatformInfo::GetSupportsDualSourceBlending(Platform) && !FDataDrivenShaderPlatformInfo::GetIsHlslcc(Platform);
+	return FDataDrivenShaderPlatformInfo::GetSupportsDualSourceBlending(Platform);
 }
 
 // helper to check that the shader platform supports creating a UAV off an index buffer.

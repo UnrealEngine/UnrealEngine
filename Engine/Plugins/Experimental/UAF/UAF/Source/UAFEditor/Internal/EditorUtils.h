@@ -5,11 +5,10 @@
 #include "CoreMinimal.h"
 #include "Param/ParamType.h"
 #include "EdGraphSchema_K2.h"
-#include "StructView.h"
 
 struct FAnimNextVariableBindingData;
-class UAnimNextModule;
-class UAnimNextRigVMAssetEditorData;
+class UUAFSystem;
+class UUAFRigVMAssetEditorData;
 struct FAnimNextParamType;
 class URigVMController;
 struct FAnimNextWorkspaceAssetRegistryExports;
@@ -19,6 +18,7 @@ struct FRigVMFunction;
 struct FGraphContextMenuBuilder;
 
 struct FAnimNextAssetRegistryExports;
+class UAnimNextVariableEntry;
 
 namespace UE::UAF::Editor
 {
@@ -27,7 +27,7 @@ struct FUtils
 {
 	static UAFEDITOR_API FName ValidateName(const UObject* InObject, const FString& InName);
 
-	static UAFEDITOR_API void GetAllEntryNames(const UAnimNextRigVMAssetEditorData* InEditorData, TSet<FName>& OutNames);
+	static UAFEDITOR_API void GetAllEntryNames(const UUAFRigVMAssetEditorData* InEditorData, TSet<FName>& OutNames);
 
 	static UAFEDITOR_API FAnimNextParamType GetParameterTypeFromMetaData(const FStringView& InStringView);
 
@@ -36,6 +36,8 @@ struct FUtils
 	static UAFEDITOR_API bool IsValidParameterNameString(FStringView InStringView, FText& OutErrorText);
 
 	static UAFEDITOR_API bool IsValidParameterName(const FName InName, FText& OutErrorText);
+	
+	static UAFEDITOR_API bool IsValidParameterNameForEntry(const UAnimNextVariableEntry* Entry, const FText& InNewName, FText& OutErrorText);
 
 	static UAFEDITOR_API bool AddSchemaRigUnitAction(const TSubclassOf<URigVMUnitNode>& UnitNodeClass, UScriptStruct* Struct, const FRigVMFunction& Function, FGraphContextMenuBuilder& InContexMenuBuilder);
 

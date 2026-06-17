@@ -12,7 +12,7 @@ class IDetailLayoutBuilder;
 class IDetailPropertyExtensionHandler
 {
 public:
-	virtual ~IDetailPropertyExtensionHandler(){ }
+	virtual ~IDetailPropertyExtensionHandler()= default;
 
 	virtual bool IsPropertyExtendable(const UClass* InObjectClass, const IPropertyHandle& PropertyHandle) const = 0;
 

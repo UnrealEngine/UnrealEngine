@@ -5,48 +5,59 @@
 #include "Algo/AnyOf.h"
 #include "EditorModeManager.h"
 #include "EdMode.h"
+#include "Engine/TextureRenderTarget2D.h"
+#include "Features/IModularFeatures.h"
 #include "IDetailsView.h"
-#include "Framework/Application/SlateApplication.h"
+#include "MetaHumanCharacterAnalytics.h"
+#include "MetaHumanCharacterEditorMode.h"
+#include "MetaHumanCharacterEditorModule.h"
 #include "MetaHumanCharacterEditorCommands.h"
 #include "MetaHumanCharacterEditorStyle.h"
 #include "MetaHumanCharacterEditorToolkitBuilder.h"
 #include "MetaHumanCharacterEditorViewportClient.h"
+#include "Misc/MessageDialog.h"
 #include "Modules/ModuleManager.h"
 #include "PropertyEditorModule.h"
-#include "ScopedTransaction.h"
+#include "SMetaHumanOverlayWidget.h"
 #include "SPrimaryButton.h"
+#include "STrackerImageViewer.h"
 #include "Toolkits/AssetEditorModeUILayer.h"
 #include "Tools/EdModeInteractiveToolsContext.h"
-#include "Tools/MetaHumanCharacterEditorBodyConformTool.h"
 #include "Tools/MetaHumanCharacterEditorBodyEditingTools.h"
-#include "Tools/MetaHumanCharacterEditorConformTool.h"
 #include "Tools/MetaHumanCharacterEditorCostumeTools.h"
 #include "Tools/MetaHumanCharacterEditorEyesTool.h"
 #include "Tools/MetaHumanCharacterEditorFaceEditingTools.h"
 #include "Tools/MetaHumanCharacterEditorHeadModelTool.h"
+#include "Tools/MetaHumanCharacterEditorImportTools.h"
 #include "Tools/MetaHumanCharacterEditorMakeupTool.h"
+#include "Tools/MetaHumanCharacterEditorMeshImportTool.h"
 #include "Tools/MetaHumanCharacterEditorPresetsTool.h"
 #include "Tools/MetaHumanCharacterEditorSkinTool.h"
 #include "Tools/MetaHumanCharacterEditorSubTools.h"
+#include "Tools/MetaHumanCharacterEditorTextureMaterialOverrideTool.h"
 #include "Tools/MetaHumanCharacterEditorPipelineTools.h"
+#include "Tools/MetaHumanCharacterEditorExportToolBase.h"
 #include "Tools/MetaHumanCharacterEditorWardrobeTools.h"
+#include "Tools/MetaHumanImportToolFeature.h"
+#include "UI/Viewport/SMetaHumanCharacterEditorViewport.h"
 #include "UI/Views/SMetaHumanCharacterEditorBlendToolView.h"
 #include "UI/Views/SMetaHumanCharacterEditorBodyModelToolView.h"
-#include "UI/Views/SMetaHumanCharacterEditorConformToolView.h"
-#include "UI/Views/SMetaHumanCharacterEditorBodyConformToolView.h"
+#include "UI/Views/SMetaHumanCharacterEditorImportToolView.h"
+#include "UI/Views/SMetaHumanCharacterEditorExternalImportToolView.h"
 #include "UI/Views/SMetaHumanCharacterEditorCostumeToolView.h"
 #include "UI/Views/SMetaHumanCharacterEditorEyesToolView.h"
 #include "UI/Views/SMetaHumanCharacterEditorFaceToolView.h"
 #include "UI/Views/SMetaHumanCharacterEditorHeadMaterialsToolView.h"
 #include "UI/Views/SMetaHumanCharacterEditorHeadModelToolView.h"
 #include "UI/Views/SMetaHumanCharacterEditorMakeupToolView.h"
+#include "UI/Views/SMetaHumanCharacterEditorMeshImportToolView.h"
 #include "UI/Views/SMetaHumanCharacterEditorPipelineToolView.h"
+#include "UI/Views/SMetaHumanCharacterEditorExportToolView.h"
 #include "UI/Views/SMetaHumanCharacterEditorPresetsToolView.h"
 #include "UI/Views/SMetaHumanCharacterEditorSkinToolView.h"
+#include "UI/Views/SMetaHumanCharacterEditorTextureMaterialOverrideToolView.h"
 #include "UI/Views/SMetaHumanCharacterEditorToolView.h"
 #include "UI/Views/SMetaHumanCharacterEditorWardrobeToolView.h"
-#include "Widgets/Images/SImage.h"
-#include "Widgets/Input/SButton.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SSpacer.h"
@@ -131,19 +142,21 @@ TSharedPtr<SWidget> FMetaHumanCharacterEditorModeToolkit::GetInlineContent() con
 	return ToolkitWidget.ToSharedRef();
 }
 
-void FMetaHumanCharacterEditorModeToolkit::OnToolStarted(UInteractiveToolManager* Manager, UInteractiveTool* Tool)
+void FMetaHumanCharacterEditorModeToolkit::OnToolStarted(UInteractiveToolManager* InManager, UInteractiveTool* InTool)
 {
-	FModeToolkit::OnToolStarted(Manager, Tool);
+	FModeToolkit::OnToolStarted(InManager, InTool);
 
-	ActiveToolName = Tool->GetToolInfo().ToolDisplayName;
-
+	ActiveToolName = InTool->GetToolInfo().ToolDisplayName;
+	
 	// Update last selected tool
-	HandleLastToolActivation(Tool);
+	HandleLastToolActivation(InTool);
 
 	// Builds the name of the active tool icon based on the active tool name.
 	// Its important to have the tool identifiers used registering tools to match
 	// the command names so we can build the correct icon name here
 	FString ActiveToolIdentifier = GetScriptableEditorMode()->GetToolManager()->GetActiveToolName(EToolSide::Mouse);
+	UE::MetaHuman::Analytics::RecordOnToolStartEvent(Cast<UMetaHumanCharacterEditorMode>(OwningEditorMode), ToolkitBuilder.Get(), ActiveToolIdentifier);
+	
 	ActiveToolIdentifier.InsertAt(0, ".");
 	FName ActiveToolIconName = ISlateStyle::Join(FMetaHumanCharacterEditorToolCommands::Get().GetContextName(), TCHAR_TO_ANSI(*ActiveToolIdentifier));
 	ActiveToolIcon = FMetaHumanCharacterEditorStyle::Get().GetOptionalBrush(ActiveToolIconName);
@@ -154,6 +167,7 @@ void FMetaHumanCharacterEditorModeToolkit::OnToolStarted(UInteractiveToolManager
 	// Sorting order matters. First we need to activate optional subtools, then to create the tool widget.
 	UpdateSubToolsToolbar();
 	UpdateActiveToolViewWidget();
+	UpdateViewport(InTool);
 }
 
 void FMetaHumanCharacterEditorModeToolkit::OnToolEnded(UInteractiveToolManager* InManager, UInteractiveTool* InTool)
@@ -165,6 +179,7 @@ void FMetaHumanCharacterEditorModeToolkit::OnToolEnded(UInteractiveToolManager* 
 
 	UpdateSubToolsToolbar();
 	UpdateActiveToolViewWidget();
+	UpdateViewport(InTool, /* bOnToolEnded */ true);
 
 	InTool->OnPropertySetsModified.RemoveAll(this);
 }
@@ -210,6 +225,53 @@ void FMetaHumanCharacterEditorModeToolkit::ClearWarning()
 	CustomWarning = FText();
 }
 
+void FMetaHumanCharacterEditorModeToolkit::UpdateWarningText()
+{
+	UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = UMetaHumanCharacterEditorSubsystem::Get();
+	UMetaHumanCharacterEditorMode* MHCEdMode = CastChecked<UMetaHumanCharacterEditorMode>(OwningEditorMode);
+	TObjectPtr<UMetaHumanCharacter> Character = MHCEdMode->GetCharacter();
+	if (MetaHumanCharacterSubsystem && IsValid(Character))
+	{
+		EMetaHumanCharacterRigState RiggingState = MetaHumanCharacterSubsystem->GetRiggingState(Character);
+		bool bIsDownloadingTextures = MetaHumanCharacterSubsystem->IsRequestingHighResolutionTextures(Character);
+		bool bIsAsyncConformPending = MetaHumanCharacterSubsystem->IsAsyncConformPending(Character);
+
+		static const TArray<FName, TInlineAllocator<3>> PalettesToExclude = { "LoadHairAndClothingTools", "LoadPipelineTools", "LoadExportTools" };
+		const bool bIsPaletteToExclude = PalettesToExclude.Contains( ToolkitBuilder->GetActivePaletteName());
+
+		if (RiggingState == EMetaHumanCharacterRigState::Rigged && !bIsPaletteToExclude)
+		{
+			PostWarning(LOCTEXT("RiggingStateChangedRigged", "The Asset you're editing is rigged. Preset selection and Modelling operations require that the rig is deleted to unlock editing."));
+		}
+		else if (RiggingState == EMetaHumanCharacterRigState::RigPending && !bIsAsyncConformPending && !bIsPaletteToExclude)
+		{
+			PostWarning(LOCTEXT("RiggingStateChangedRigPending", "The Asset you're editing is rig-pending. Preset selection and Modelling operations require that the rig is deleted to unlock editing."));
+		}
+		else if (bIsDownloadingTextures)
+		{
+			PostWarning(LOCTEXT("DownloadingTexturesWarning", "The Asset you're editing is downloading high resolution textures. \nPreset selection is unavailable while textures are downloading."));
+		}
+		else
+		{
+			ClearWarning();
+		}
+	}
+}
+
+TSharedPtr<SEditorViewport> FMetaHumanCharacterEditorModeToolkit::GetEditorViewport() const
+{
+	TSharedPtr<SEditorViewport> ViewportWidget = nullptr;
+	UInteractiveToolManager* ToolManager = GetScriptableEditorMode()->GetToolManager();
+	FViewport* Viewport = ToolManager && ToolManager->GetContextQueriesAPI() ? ToolManager->GetContextQueriesAPI()->GetFocusedViewport() : nullptr;
+	FMetaHumanCharacterViewportClient* MHCViewportClient = Viewport ? static_cast<FMetaHumanCharacterViewportClient*>(Viewport->GetClient()) : nullptr;
+	if (MHCViewportClient)
+	{
+		ViewportWidget = MHCViewportClient->GetEditorViewportWidget();
+	}
+
+	return ViewportWidget;
+}
+
 EVisibility FMetaHumanCharacterEditorModeToolkit::GetCustomWarningVisibility() const
 {
 	if (CustomWarning.IsEmpty())
@@ -222,12 +284,19 @@ EVisibility FMetaHumanCharacterEditorModeToolkit::GetCustomWarningVisibility() c
 	}
 }
 
+bool FMetaHumanCharacterEditorModeToolkit::IsViewportModeVisible() const
+{
+	UInteractiveToolManager* ToolManager = GetScriptableEditorMode()->GetToolManager();
+	const UMetaHumanCharacterEditorMeshImportTool* MeshImportTool = ToolManager ? Cast<UMetaHumanCharacterEditorMeshImportTool>(ToolManager->GetActiveTool(EToolSide::Mouse)) : nullptr;
+	return MeshImportTool != nullptr;
+}
+
 FText FMetaHumanCharacterEditorModeToolkit::GetCustomWarning() const
 {
 	return CustomWarning;
 }
 
-TSharedRef<SWidget> FMetaHumanCharacterEditorModeToolkit::CreateSubToolsToolbar(TNotNull<UInteractiveTool*> Tool) const
+TSharedRef<SWidget> FMetaHumanCharacterEditorModeToolkit::CreateSubToolsToolbar(TNotNull<UInteractiveTool*> Tool, bool bUseLabel) const
 {
 	const UMetaHumanCharacterEditorToolWithSubTools* ToolWithSubTools = Cast<UMetaHumanCharacterEditorToolWithSubTools>(Tool);
 	const UMetaHumanCharacterEditorSubToolsProperties* SubTools = IsValid(ToolWithSubTools) ? ToolWithSubTools->GetSubTools() : nullptr;
@@ -285,6 +354,7 @@ TSharedRef<SWidget> FMetaHumanCharacterEditorModeToolkit::CreateSubToolsToolbar(
 		[
 			SNew(SBorder)
 			.BorderImage(FAppStyle::GetBrush("DetailsView.CategoryTop"))
+			.Visibility(bUseLabel ? EVisibility::Visible : EVisibility::Collapsed)
 			.VAlign(VAlign_Center)
 			.HAlign(HAlign_Left)
 			.Padding(16.f, 4.f)
@@ -309,9 +379,21 @@ TSharedRef<SWidget> FMetaHumanCharacterEditorModeToolkit::CreateToolView(UIntera
 	{
 		return SNew(SMetaHumanCharacterEditorPresetsToolView, PresetsTool);
 	}
-	else if (UMetaHumanCharacterEditorFaceBlendTool* FaceBlendTool = Cast<UMetaHumanCharacterEditorFaceBlendTool>(Tool))
+	else if (UMetaHumanCharacterEditorImportFromDNATool* ImportFromDNATool = Cast<UMetaHumanCharacterEditorImportFromDNATool>(Tool))
 	{
-		return SNew(SMetaHumanCharacterEditorHeadBlendToolView, FaceBlendTool);
+		return SNew(SMetaHumanCharacterEditorImportFromDNAToolView, ImportFromDNATool);
+	}
+	else if (UMetaHumanCharacterEditorImportFromIdentityTool* ImportFromIdentityTool = Cast<UMetaHumanCharacterEditorImportFromIdentityTool>(Tool))
+	{
+		return SNew(SMetaHumanCharacterEditorImportFromIdentityToolView, ImportFromIdentityTool);
+	}
+	else if (UMetaHumanCharacterEditorImportFromTemplateTool* ImportFromTemplateTool = Cast<UMetaHumanCharacterEditorImportFromTemplateTool>(Tool))
+	{
+		return SNew(SMetaHumanCharacterEditorImportFromTemplateToolView, ImportFromTemplateTool);
+	}
+	else if (UMetaHumanCharacterEditorMeshImportTool* ImportFromCustomMeshTool = Cast<UMetaHumanCharacterEditorMeshImportTool>(Tool))
+	{
+		return SNew(SMetaHumanCharacterEditorMeshImportToolView, ImportFromCustomMeshTool);
 	}
 	else if (UMetaHumanCharacterEditorFaceSculptTool* FaceSculptTool = Cast<UMetaHumanCharacterEditorFaceSculptTool>(Tool))
 	{
@@ -321,17 +403,9 @@ TSharedRef<SWidget> FMetaHumanCharacterEditorModeToolkit::CreateToolView(UIntera
 	{
 		return SNew(SMetaHumanCharacterEditorFaceMoveToolView, FaceMoveTool);
 	}
-	else if (UMetaHumanCharacterEditorBodyBlendTool* BodyBlendTool = Cast<UMetaHumanCharacterEditorBodyBlendTool>(Tool))
+	else if (UMetaHumanCharacterEditorHeadAndBodyBlendTool* BlendTool = Cast<UMetaHumanCharacterEditorHeadAndBodyBlendTool>(Tool))
 	{
-		return SNew(SMetaHumanCharacterEditorBodyBlendToolView, BodyBlendTool);
-	}
-	else if (UMetaHumanCharacterEditorConformTool* ConformTool = Cast<UMetaHumanCharacterEditorConformTool>(Tool))
-	{
-		return SNew(SMetaHumanCharacterEditorConformToolView, ConformTool);
-	}
-	else if (UMetaHumanCharacterEditorBodyConformTool* BodyConformTool = Cast<UMetaHumanCharacterEditorBodyConformTool>(Tool))
-	{
-		return SNew(SMetaHumanCharacterEditorBodyConformToolView, BodyConformTool);
+		return SNew(SMetaHumanCharacterEditorBlendToolView, BlendTool);
 	}
 	else if (UMetaHumanCharacterEditorBodyModelTool* BodyModelTool = Cast<UMetaHumanCharacterEditorBodyModelTool>(Tool))
 	{
@@ -357,6 +431,10 @@ TSharedRef<SWidget> FMetaHumanCharacterEditorModeToolkit::CreateToolView(UIntera
 	{
 		return SNew(SMetaHumanCharacterEditorSkinToolView, SkinTool);
 	}
+	else if (UMetaHumanCharacterEditorTextureMaterialOverrideTool* TextureMaterialOverrideTool = Cast<UMetaHumanCharacterEditorTextureMaterialOverrideTool>(Tool))
+	{
+		return SNew(SMetaHumanCharacterEditorTextureMaterialOverrideToolView, TextureMaterialOverrideTool);
+	}
 	else if (UMetaHumanCharacterEditorWardrobeTool* WardrobeTool = Cast<UMetaHumanCharacterEditorWardrobeTool>(Tool))
 	{
 		return SNew(SMetaHumanCharacterEditorWardrobeToolView, WardrobeTool);
@@ -369,11 +447,27 @@ TSharedRef<SWidget> FMetaHumanCharacterEditorModeToolkit::CreateToolView(UIntera
 	{
 		return SNew(SMetaHumanCharacterEditorPipelineToolView, PipelineTool);
 	}
-	else
+	else if (UMetaHumanCharacterEditorExportToolBase* ExportTool = Cast<UMetaHumanCharacterEditorExportToolBase>(Tool))
 	{
-		bHasToolView = false;
-		return CreateToolDetailsView(Tool);
+		return SNew(SMetaHumanCharacterEditorExportToolView, ExportTool);
 	}
+	else if (UMetaHumanCharacterExternalImportTool* ExtTool = Cast<UMetaHumanCharacterExternalImportTool>(Tool))
+	{
+		// Check externally-contributed import tools before falling back to the generic details view
+		for (IMetaHumanImportToolFeature* Feature :
+			IModularFeatures::Get().GetModularFeatureImplementations<IMetaHumanImportToolFeature>(
+				IMetaHumanImportToolFeature::GetModularFeatureName()))
+		{
+			if (Feature->GetToolClass() && ExtTool->IsA(Feature->GetToolClass()))
+			{
+				TSharedRef<SWidget> Content = Feature->CreateContent(ExtTool);
+				return SNew(SMetaHumanCharacterEditorExternalImportToolView, Content, ExtTool);
+			}
+		}
+	}
+
+	bHasToolView = false;
+	return CreateToolDetailsView(Tool);
 }
 
 TSharedRef<IDetailsView> FMetaHumanCharacterEditorModeToolkit::CreateToolDetailsView(UInteractiveTool* Tool) const
@@ -400,14 +494,14 @@ TSharedRef<SWidget> FMetaHumanCharacterEditorModeToolkit::MakeCustomWarningsWidg
 {
 	return
 		SNew(SBox)
-			.Padding(4.f)
-			[
-				SNew(SWarningOrErrorBox)
-				.AutoWrapText(true)
-				.MessageStyle(EMessageStyle::Warning)
-				.Visibility(this, &FMetaHumanCharacterEditorModeToolkit::GetCustomWarningVisibility)
-				.Message_Lambda([this] { return GetCustomWarning(); })
-			];
+		.Padding(4.f)
+		[
+			SNew(SWarningOrErrorBox)
+			.AutoWrapText(true)
+			.MessageStyle(EMessageStyle::Warning)
+			.Visibility(this, &FMetaHumanCharacterEditorModeToolkit::GetCustomWarningVisibility)
+			.Message_Lambda([this] { return GetCustomWarning(); })
+		];
 }
 
 
@@ -448,57 +542,164 @@ void FMetaHumanCharacterEditorModeToolkit::RegisterPalettes()
 	ToolkitBuilderArgs.ToolkitSections = ToolkitSections;
 	ToolkitBuilderArgs.SelectedCategoryTitleVisibility = EVisibility::Visible;
 
-	ToolkitBuilder = MakeShared<FMetaHumanCharacterEditorToolkitBuilder>(ToolkitBuilderArgs);
+	const TSharedRef<FMetaHumanCharacterEditorToolkitBuilder> MetaHumanToolkitBuilder = MakeShared<FMetaHumanCharacterEditorToolkitBuilder>(ToolkitBuilderArgs);
+	ToolkitBuilder = MetaHumanToolkitBuilder;
 
 	const TArray<TSharedPtr<FUICommandInfo>> PresetsCommands =
 	{
 		Commands.BeginPresetsTool
 	};
-	ToolkitBuilder->AddPalette(MakeShared<FToolPalette>(Commands.LoadPresetsTools, PresetsCommands));
+	MetaHumanToolkitBuilder->AddPaletteCustom(MakeShared<FToolPalette>(Commands.LoadPresetsTools, PresetsCommands));
 
+	TArray<TSharedPtr<FUICommandInfo>> MeshImportCommands =
+	{
+		Commands.BeginImportFromCustomMeshTool,
+		Commands.BeginImportFromTemplateTool,
+		Commands.BeginImportFromIdentityTool,
+		Commands.BeginImportFromDNATool
+	};
+
+	TArray<IMetaHumanImportToolFeature*> ImportToolFeatures = IModularFeatures::Get().GetModularFeatureImplementations<IMetaHumanImportToolFeature>(IMetaHumanImportToolFeature::GetModularFeatureName());
+	for (IMetaHumanImportToolFeature* Feature : ImportToolFeatures)
+	{
+		if (TSharedPtr<FUICommandInfo> Command = Feature->GetCommand())
+		{
+			MeshImportCommands.Add(Command);
+		}
+	}
+	TSharedRef<FToolPalette> ImportPalette = MakeShared<FToolPalette>(Commands.LoadMeshImportTools, MeshImportCommands);
+	for (IMetaHumanImportToolFeature* Feature : ImportToolFeatures)
+	{
+		TSharedPtr<FUICommandInfo> Command = Feature->GetCommand();
+		FSlateIcon Icon = Feature->GetIcon();
+		if (Command && Icon.IsSet())
+		{
+			TSharedRef<FButtonArgs>* Button = ImportPalette->PaletteActions.FindByPredicate(
+				[&Command](const TSharedRef<FButtonArgs>& B) { return B->Command == Command; });
+			if (Button)
+			{
+				(*Button)->IconOverride = Icon;
+			}
+		}
+	}
+	MetaHumanToolkitBuilder->AddPaletteCustom(ImportPalette);
+	
 	const TArray<TSharedPtr<FUICommandInfo>> BodyCommands =
 	{
-		Commands.BeginBodyBlendTool,
-		Commands.BeginBodyConformTools,
-		Commands.BeginBodyModelTool
-	};
-	ToolkitBuilder->AddPalette(MakeShared<FToolPalette>(Commands.LoadBodyTools, BodyCommands));
-
-	const TArray<TSharedPtr<FUICommandInfo>> HeadToolsCommand =
-	{
-		Commands.BeginFaceBlendTool,
-		Commands.BeginConformTools,
+		Commands.BeginHeadAndBodyBlendTool,
+		Commands.BeginBodyModelTool,
 		Commands.BeginFaceMoveTool,
 		Commands.BeginFaceSculptTool,
 		Commands.BeginHeadModelTools
 	};
-	ToolkitBuilder->AddPalette(MakeShared<FToolPalette>(Commands.LoadHeadTools, HeadToolsCommand));
+	MetaHumanToolkitBuilder->AddPaletteCustom(MakeShared<FToolPalette>(Commands.LoadHeadAndBodyTools, BodyCommands));
 
 	const TArray<TSharedPtr<FUICommandInfo>> MaterialsCommands =
 	{
 		Commands.BeginSkinTool,
 		Commands.BeginEyesTool,
 		Commands.BeginMakeupTool,
+		Commands.BeginTextureMaterialOverrideTool,
 		Commands.BeginHeadMaterialsTools,
 	};
-	ToolkitBuilder->AddPalette(MakeShared<FToolPalette>(Commands.LoadMaterialsTools, MaterialsCommands));
+	MetaHumanToolkitBuilder->AddPaletteCustom(MakeShared<FToolPalette>(Commands.LoadMaterialsTools, MaterialsCommands));
 
 	const TArray<TSharedPtr<FUICommandInfo>> HairAndClothingCommands =
 	{
 		Commands.BeginWardrobeSelectionTool,
 		Commands.BeginCostumeDetailsTool,
 	};
-	ToolkitBuilder->AddPalette(MakeShared<FToolPalette>(Commands.LoadHairAndClothingTools, HairAndClothingCommands));
+	MetaHumanToolkitBuilder->AddPaletteCustom(MakeShared<FToolPalette>(Commands.LoadHairAndClothingTools, HairAndClothingCommands));
+
+	const TArray<TSharedPtr<FUICommandInfo>> ExportCommands =
+	{
+		Commands.BeginDCCExportTool,
+		Commands.BeginDNAExportTool,
+		Commands.BeginGeometryExportTool,
+		Commands.BeginMaterialsExportTool,
+	};
+	MetaHumanToolkitBuilder->AddPaletteCustom(MakeShared<FToolPalette>(Commands.LoadExportTools, ExportCommands));
 
 	const TArray<TSharedPtr<FUICommandInfo>> PipelineCommands =
 	{
 		Commands.BeginPipelineTool
 	};
-	ToolkitBuilder->AddPalette(MakeShared<FToolPalette>(Commands.LoadPipelineTools, PipelineCommands));
+	MetaHumanToolkitBuilder->AddPaletteCustom(MakeShared<FToolPalette>(Commands.LoadPipelineTools, PipelineCommands));
 
-
-	ToolkitBuilder->SetActivePaletteOnLoad(Commands.LoadHeadTools.Get());
+	ToolkitBuilder->SetActivePaletteOnLoad(Commands.LoadHeadAndBodyTools.Get());
 	ToolkitBuilder->UpdateWidget();
+}
+
+void FMetaHumanCharacterEditorModeToolkit::InitializeViewport()
+{
+	const TSharedPtr<SMetaHumanCharacterEditorViewport> Viewport = StaticCastSharedPtr<SMetaHumanCharacterEditorViewport>(GetEditorViewport());
+	if(!Viewport.IsValid())
+	{
+			return;
+	}
+
+	if (!Viewport->OnViewportSizeChangedDelegate.IsBoundToObject(this))
+	{
+		Viewport->OnViewportSizeChangedDelegate.BindSP(this, &FMetaHumanCharacterEditorModeToolkit::OnViewportResized);
+	}
+
+	Viewport->SetViewportModeVisible(TAttribute<bool>::CreateSP(this, &FMetaHumanCharacterEditorModeToolkit::IsViewportModeVisible));
+}
+
+void FMetaHumanCharacterEditorModeToolkit::UpdateViewport(UInteractiveTool* Tool, bool bOnToolEnded)
+{
+	TSharedPtr<SMetaHumanCharacterEditorViewport> Viewport = StaticCastSharedPtr<SMetaHumanCharacterEditorViewport>(GetEditorViewport());
+	if (!Viewport.IsValid())
+	{
+		return;
+	}
+
+	InitializeViewport();
+
+	TSharedPtr<FMetaHumanCharacterViewportClient> MHCViewportClient = StaticCastSharedPtr<FMetaHumanCharacterViewportClient>(Viewport->GetViewportClient());
+
+	TSharedRef<SMetaHumanOverlayWidget<STrackerImageViewer>> TrackerImageViewer = Viewport->GetTrackerImageViewer();
+	if (bOnToolEnded)
+	{
+		TrackerImageViewer->SetDataControllerForCurrentFrame(nullptr);
+		TrackerImageViewer->ResetView();
+		TrackerImageViewer->SetVisibility(EVisibility::Hidden);
+		return;
+	}
+
+	if (UMetaHumanCharacterEditorMeshImportTool* MeshImportTool = Cast<UMetaHumanCharacterEditorMeshImportTool>(Tool))
+	{
+		if (!Viewport->OnShouldDrawTrackingPointsDelegate.IsBoundToObject(this))
+		{
+			Viewport->OnShouldDrawTrackingPointsDelegate.BindSP(this, &FMetaHumanCharacterEditorModeToolkit::ShouldDrawTrackingPointsOnViewport);
+		}
+
+		if (!Viewport->OnTrackerImageVisibilityChangedDelegate.IsBoundToObject(this))
+		{
+			Viewport->OnTrackerImageVisibilityChangedDelegate.BindSP(this, &FMetaHumanCharacterEditorModeToolkit::OnTrackerImageVisibilityChanged);
+		}
+
+		if (!MeshImportTool->OnGetTrackerImageSizeDelegate.IsBoundToObject(this))
+		{
+			MeshImportTool->OnGetTrackerImageSizeDelegate.BindSP(this, &FMetaHumanCharacterEditorModeToolkit::GetTrackerViewerImageSize);
+		}
+
+		if (!MeshImportTool->OnUpdateFacialTrackingCurvesDelegate.IsBoundToObject(this))
+		{
+			MeshImportTool->OnUpdateFacialTrackingCurvesDelegate.AddSP(this, &FMetaHumanCharacterEditorModeToolkit::UpdateTrackerImageViewer);
+		}
+
+		MeshImportTool->SetViewportClient(MHCViewportClient);
+
+		const UMetaHumanCharacterEditorMeshImportToolProperties* MeshImportProperties = MeshImportTool->GetMeshImportProperties();
+		if (MeshImportProperties)
+		{
+			const bool bIsTrackerVisible = false;
+			OnTrackerImageVisibilityChanged(bIsTrackerVisible);
+		}
+
+		TrackerImageViewer->ResetTrackerImageScreenRect();
+	}
 }
 
 void FMetaHumanCharacterEditorModeToolkit::UpdateActiveToolViewWidget()
@@ -565,8 +766,9 @@ void FMetaHumanCharacterEditorModeToolkit::UpdateSubToolsToolbar()
 
 	if (bIsToolInActivePalette)
 	{
+		const bool bUseLabel = ActivePalette->PaletteActions.Num() > 1;
 		UInteractiveTool* ActiveTool = ToolManager->GetActiveTool(EToolSide::Mouse);
-		const TSharedRef<SWidget> SubToolsToolbar = CreateSubToolsToolbar(ActiveTool);
+		const TSharedRef<SWidget> SubToolsToolbar = CreateSubToolsToolbar(ActiveTool, bUseLabel);
 		SubToolsToolbarBox->AddSlot()
 			.AutoHeight()
 			[
@@ -606,8 +808,7 @@ void FMetaHumanCharacterEditorModeToolkit::UpdateActiveToolViewStatus()
 			WardrobeToolView->SetAssetViewsStatus(StatusArray);
 		}
 	}
-	else if (ActiveToolView->GetType() == SMetaHumanCharacterEditorHeadBlendToolView::StaticWidgetClass().GetWidgetType() ||
-			 ActiveToolView->GetType() == SMetaHumanCharacterEditorBodyBlendToolView::StaticWidgetClass().GetWidgetType())
+	else if (ActiveToolView->GetType() == SMetaHumanCharacterEditorBlendToolView::StaticWidgetClass().GetWidgetType())
 	{
 		const TSharedPtr<SMetaHumanCharacterEditorBlendToolView> BlendToolView = StaticCastSharedPtr<SMetaHumanCharacterEditorBlendToolView>(ActiveToolView);
 		if (BlendToolView.IsValid() && ToolViewNameToStatusMap.Contains(BlendToolView->GetToolViewNameID()))
@@ -627,9 +828,54 @@ void FMetaHumanCharacterEditorModeToolkit::UpdateActiveToolViewStatus()
 	}
 }
 
+void FMetaHumanCharacterEditorModeToolkit::UpdateTrackerImageViewer()
+{
+	const TSharedPtr<SMetaHumanCharacterEditorViewport> Viewport = StaticCastSharedPtr<SMetaHumanCharacterEditorViewport>(GetEditorViewport());
+	UInteractiveToolManager* ToolManager = GetScriptableEditorMode()->GetToolManager();
+	const UMetaHumanCharacterEditorMeshImportTool* MeshImportTool = ToolManager ? Cast<UMetaHumanCharacterEditorMeshImportTool>(ToolManager->GetActiveTool(EToolSide::Mouse)) : nullptr;
+	UObject* WorldContextObject = GetScriptableEditorMode()->GetWorld();
+	if (!Viewport.IsValid() || !MeshImportTool || !WorldContextObject)
+	{
+		return;
+	}
+
+	UTexture* TrackingImageTexture = MeshImportTool->GetTrackingImageTexture();
+	const FIntPoint TrackingImageSize = MeshImportTool->GetTrackingImageSize();
+	const FVector2D ViewportSize = Viewport->GetCurrentViewportGeometry().GetLocalSize();
+
+	UTextureRenderTarget2D* NewTexture = Viewport->GetOrCreateTrackingTexture(WorldContextObject, TrackingImageTexture, TrackingImageSize, FIntPoint(ViewportSize.X, ViewportSize.Y));
+	Viewport->SetTrackerImageTexture(NewTexture, TrackingImageSize);
+
+	const TSharedRef<SMetaHumanOverlayWidget<STrackerImageViewer>> TrackerImageViewer = Viewport->GetTrackerImageViewer();
+	const UMetaHumanCharacterEditorMeshImportToolProperties* MeshImportProperties = MeshImportTool->GetMeshImportProperties();
+	if (MeshImportProperties)
+	{
+		TrackerImageViewer->SetEditCurvesAndPointsEnabled(MeshImportProperties->bEditFacialCurves);
+		TrackerImageViewer->SetCurvesColor(MeshImportProperties->TrackingCurvesColor);
+		TrackerImageViewer->SetPointsColor(MeshImportProperties->TrackingPointsColor);
+		TrackerImageViewer->SetPointsSize(MeshImportProperties->TrackingPointsSize);
+
+		const EVisibility Visibility = MeshImportProperties->bShowFacialTracking ? EVisibility::Visible : EVisibility::Hidden;
+		if (TrackerImageViewer->GetVisibility() != Visibility)
+		{
+			TrackerImageViewer->SetVisibility(Visibility);
+		}
+	}
+
+	const TSharedPtr<FMetaHumanCurveDataController> CurveDataController = MeshImportTool->GetCurveDataController();
+	TrackerImageViewer->SetDataControllerForCurrentFrame(CurveDataController);
+	TrackerImageViewer->ResetTrackerImageScreenRect(FBox2D(FVector2D::ZeroVector, ViewportSize));
+}
+
 void FMetaHumanCharacterEditorModeToolkit::HandleAutoActivatingTools()
 {
 	if (!ToolkitBuilder.IsValid() || !ToolkitBuilder->ActivePalette.IsValid())
+	{
+		return;
+	}
+
+	// If the last active tool in the palette requires a body state check, ensure that we can activate it before trying to execute the command.
+	if (!CanActivateToolAfterBodyStateCheck())
 	{
 		return;
 	}
@@ -707,8 +953,7 @@ void FMetaHumanCharacterEditorModeToolkit::HandleToolShutdown()
 			ToolViewNameToStatusArrayMap.Add(WardrobeToolView->GetToolViewNameID(), WardrobeToolView->GetAssetViewsStatusArray());
 		}
 	}
-	else if (ActiveToolView->GetType() == SMetaHumanCharacterEditorHeadBlendToolView::StaticWidgetClass().GetWidgetType() ||
-			 ActiveToolView->GetType() == SMetaHumanCharacterEditorBodyBlendToolView::StaticWidgetClass().GetWidgetType())
+	else if (ActiveToolView->GetType() == SMetaHumanCharacterEditorBlendToolView::StaticWidgetClass().GetWidgetType())
 	{
 		const TSharedPtr<SMetaHumanCharacterEditorBlendToolView> BlendToolView = StaticCastSharedPtr<SMetaHumanCharacterEditorBlendToolView>(ActiveToolView);
 		if (BlendToolView.IsValid())
@@ -728,10 +973,52 @@ void FMetaHumanCharacterEditorModeToolkit::HandleToolShutdown()
 	}
 }
 
+bool FMetaHumanCharacterEditorModeToolkit::CanActivateToolAfterBodyStateCheck()
+{
+	if (!ToolkitBuilder.IsValid() || !ToolkitBuilder->ActivePalette.IsValid())
+	{
+		return false;
+	}
+
+	const FName PaletteName = ToolkitBuilder->GetActivePaletteName();
+	const FName LastActiveToolName = ModeNameToLastActiveToolNameMap.Contains(PaletteName) ? ModeNameToLastActiveToolNameMap.FindChecked(PaletteName) : NAME_None;
+
+	// If the user is activating the Custom Mesh tool, check if we need to show a warning about losing unsaved mesh edits, as those won't be transferred to the new tool.
+	if (LastActiveToolName == FMetaHumanCharacterEditorToolCommands::Get().BeginImportFromCustomMeshTool->GetCommandName())
+	{
+		const UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = UMetaHumanCharacterEditorSubsystem::Get();
+		const UMetaHumanCharacterEditorMode* MHCEdMode = CastChecked<UMetaHumanCharacterEditorMode>(OwningEditorMode);
+		const TObjectPtr<UMetaHumanCharacter> Character = MHCEdMode ? MHCEdMode->GetCharacter() : nullptr;
+		if (!Character || !MetaHumanCharacterSubsystem)
+		{
+			return false;
+		}
+
+		if (!MetaHumanCharacterSubsystem->IsBodyStateMatchingTargetPosedState(Character, Character->LastTargetMeshKey))
+		{
+			EAppReturnType::Type Result =
+				FMessageDialog::Open
+				(
+					EAppMsgType::OkCancel,
+					FText::FromString(TEXT("Warning! We detect that you have done mesh edits outside of From Custom Mesh. If you proceed further, you will loose those mesh edits. Please make sure to save your preset or it will be lost. Proceed?"))
+				);
+
+			if (Result == EAppReturnType::Cancel)
+			{
+				ModeNameToLastActiveToolNameMap.Add(PaletteName, NAME_None);
+				return false;
+			}
+		}
+	}
+
+	return true;
+}
+
 void FMetaHumanCharacterEditorModeToolkit::OnActivePaletteChanged()
 {
 	UpdateSubToolsToolbar();
 	UpdateActiveToolViewWidget();
+	UpdateWarningText();
 
 	GetScriptableEditorMode()->GetInteractiveToolsContext()->EndTool(EToolShutdownType::Completed);
 	
@@ -746,11 +1033,8 @@ void FMetaHumanCharacterEditorModeToolkit::OnActivePaletteChanged()
 	FViewport* Viewport = ToolsContext->ToolManager->GetContextQueriesAPI()->GetFocusedViewport();
 	FMetaHumanCharacterViewportClient* MHCViewportClient = static_cast<FMetaHumanCharacterViewportClient*>(Viewport->GetClient());
 	const FName PaletteName = ToolkitBuilder->GetActivePaletteName();
-	if (PaletteName == FMetaHumanCharacterEditorToolCommands::Get().LoadHeadTools->GetCommandName())
-	{
-		MHCViewportClient->SetAutoFocusToSelectedFrame(EMetaHumanCharacterCameraFrame::Face, /*bInRotate*/false);
-	}
-	else if (PaletteName == FMetaHumanCharacterEditorToolCommands::Get().LoadBodyTools->GetCommandName())
+	
+	if (PaletteName == FMetaHumanCharacterEditorToolCommands::Get().LoadHeadAndBodyTools->GetCommandName())
 	{
 		MHCViewportClient->SetAutoFocusToSelectedFrame(EMetaHumanCharacterCameraFrame::Body, /*bInRotate*/false);
 	}
@@ -764,6 +1048,70 @@ void FMetaHumanCharacterEditorModeToolkit::OnSubToolPropertySetsModified(UIntera
 	{
 		ToolNameToLastActiveSubToolNameMap.Add(ToolName, SubTools->GetActiveSubToolName());
 	}
+}
+
+void FMetaHumanCharacterEditorModeToolkit::OnViewportResized(FVector2D InSize)
+{
+	TSharedPtr<SMetaHumanCharacterEditorViewport> Viewport = StaticCastSharedPtr<SMetaHumanCharacterEditorViewport>(GetEditorViewport());
+	UInteractiveToolManager* ToolManager = GetScriptableEditorMode()->GetToolManager();
+	const UMetaHumanCharacterEditorMeshImportTool* MeshImportTool = ToolManager ? Cast<UMetaHumanCharacterEditorMeshImportTool>(ToolManager->GetActiveTool(EToolSide::Mouse)) : nullptr;
+	if (!Viewport.IsValid() || !MeshImportTool)
+	{
+		return;
+	}
+
+	UObject* WorldContextObject = GetScriptableEditorMode()->GetWorld(); 
+	UTexture* TrackingImageTexture = MeshImportTool->GetTrackingImageTexture();
+	const FIntPoint TrackingImageSize = MeshImportTool->GetTrackingImageSize();
+	if (!WorldContextObject || !TrackingImageTexture || TrackingImageSize.X <= 0 || TrackingImageSize.Y <= 0)
+	{
+		return;
+	}
+
+	UTextureRenderTarget2D* NewTexture = Viewport->GetOrCreateTrackingTexture(WorldContextObject, TrackingImageTexture, TrackingImageSize, FIntPoint(InSize.X, InSize.Y));
+	if (NewTexture)
+	{
+		Viewport->SetTrackerImageTexture(NewTexture, TrackingImageSize);
+
+		const TSharedRef<SMetaHumanOverlayWidget<STrackerImageViewer>> TrackerImageViewer = Viewport->GetTrackerImageViewer();
+		TrackerImageViewer->ResetTrackerImageScreenRect(FBox2D(FVector2D::ZeroVector, InSize));
+	}
+}
+
+void FMetaHumanCharacterEditorModeToolkit::OnTrackerImageVisibilityChanged(bool bIsVisible)
+{
+	UInteractiveToolManager* ToolManager = GetScriptableEditorMode()->GetToolManager();
+	const UMetaHumanCharacterEditorMeshImportTool* MeshImportTool = ToolManager ? Cast<UMetaHumanCharacterEditorMeshImportTool>(ToolManager->GetActiveTool(EToolSide::Mouse)) : nullptr;
+	UMetaHumanCharacterEditorMeshImportToolProperties* MeshImportProperties = MeshImportTool ? MeshImportTool->GetMeshImportProperties() : nullptr;
+	if (MeshImportProperties)
+	{
+		FProperty* Property = UMetaHumanCharacterEditorMeshImportToolProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorMeshImportToolProperties, bShowFacialTracking));
+		MeshImportProperties->PreEditChange(Property);
+
+		MeshImportProperties->bShowFacialTracking = bIsVisible;
+
+		FPropertyChangedEvent PropertyChangedEvent(Property, EPropertyChangeType::ValueSet);
+		MeshImportProperties->PostEditChangeProperty(PropertyChangedEvent);
+	}
+}
+
+FVector2D FMetaHumanCharacterEditorModeToolkit::GetTrackerViewerImageSize() const
+{
+	const TSharedPtr<SMetaHumanCharacterEditorViewport> Viewport = StaticCastSharedPtr<SMetaHumanCharacterEditorViewport>(GetEditorViewport());
+	if (Viewport.IsValid())
+	{
+		return Viewport->GetCurrentViewportGeometry().GetLocalSize();
+	}
+
+	return FVector2D::ZeroVector;
+}
+
+bool FMetaHumanCharacterEditorModeToolkit::ShouldDrawTrackingPointsOnViewport() const
+{
+	UInteractiveToolManager* ToolManager = GetScriptableEditorMode()->GetToolManager();
+	const UMetaHumanCharacterEditorMeshImportTool* MeshImportTool = ToolManager ? Cast<UMetaHumanCharacterEditorMeshImportTool>(ToolManager->GetActiveTool(EToolSide::Mouse)) : nullptr;
+	const UMetaHumanCharacterEditorMeshImportToolProperties* MeshImportProperties = MeshImportTool ? MeshImportTool->GetMeshImportProperties() : nullptr;
+	return MeshImportProperties && MeshImportProperties->bShowFacialTracking && MeshImportProperties->bEditFacialCurves;
 }
 
 #undef LOCTEXT_NAMESPACE

@@ -3,6 +3,7 @@
 #include "Graph/Nodes/MovieGraphGlobalGameOverrides.h"
 
 #include "Graph/MovieGraphPipeline.h"
+#include "MoviePipelineTelemetry.h"
 #include "MoviePipelineUtils.h"
 #include "Styling/AppStyle.h"
 
@@ -23,7 +24,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	, bFlushGrassStreaming(false)
 	, bFlushStreamingManagers(false)
 	, VirtualTextureFeedbackFactor(1)
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	, bRebuildLumenSceneBetweenRenderLayers(false)
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 {
 }
 
@@ -74,14 +77,6 @@ void UMovieGraphGlobalGameOverridesNode::BuildNewProcessCommandLineArgsImpl(TArr
 		InOutDeviceProfileCvars.AddUnique(TEXT("r.Streaming.SyncStatesWhenBlocking=1"));
 	}
 
-	if (bRebuildLumenSceneBetweenRenderLayers)
-	{
-		InOutDeviceProfileCvars.AddUnique(TEXT("r.LumenScene.Radiosity.UpdateFactor=1"));
-		InOutDeviceProfileCvars.AddUnique(TEXT("r.LumenScene.SurfaceCache.CardCaptureFactor=1"));
-		InOutDeviceProfileCvars.AddUnique(TEXT("r.LumenScene.SurfaceCache.Feedback=0"));
-		InOutDeviceProfileCvars.AddUnique(TEXT("r.LumenScene.SurfaceCache.RecaptureEveryFrame=1"));
-	}
-
 	// Like the extra cvars applied in ApplySettings(), the below are applied to allow MRQ to function correctly.
 
 #if WITH_EDITOR
@@ -97,7 +92,6 @@ void UMovieGraphGlobalGameOverridesNode::BuildNewProcessCommandLineArgsImpl(TArr
 	InOutDeviceProfileCvars.AddUnique(FString::Printf(TEXT("r.VolumetricRenderTarget.Mode=%d"), 3));
 	InOutDeviceProfileCvars.AddUnique(FString::Printf(TEXT("wp.Runtime.BlockOnSlowStreaming=%d"), 0));
 	InOutDeviceProfileCvars.AddUnique(FString::Printf(TEXT("p.Chaos.ImmPhys.MinStepTime=%d"), 0));
-	InOutDeviceProfileCvars.AddUnique(FString::Printf(TEXT("r.SkipRedundantTransformUpdate=%d"), 0));
 	InOutDeviceProfileCvars.AddUnique(FString::Printf(TEXT("p.ChaosCloth.UseTimeStepSmoothing=%d"), 0));
 	InOutDeviceProfileCvars.AddUnique(FString::Printf(TEXT("r.Water.SkipWaterInfoTextureRenderWhenWorldRenderingDisabled=%d"), 0));
 	InOutDeviceProfileCvars.AddUnique(FString::Printf(TEXT("Slate.bAllowThrottling=%d"), 0));
@@ -109,6 +103,7 @@ void UMovieGraphGlobalGameOverridesNode::BuildNewProcessCommandLineArgsImpl(TArr
 	}
 
 	InOutDeviceProfileCvars.AddUnique(FString::Printf(TEXT("r.PostProcessing.PropagateAlpha=%d"), UE::MoviePipeline::GetAlphaOutputOverride() ? 1 : 0));
+	InOutDeviceProfileCvars.AddUnique(FString::Printf(TEXT("r.LUT.Size=%d"), 64));
 }
 
 void UMovieGraphGlobalGameOverridesNode::PostLoad()
@@ -125,6 +120,11 @@ void UMovieGraphGlobalGameOverridesNode::PostLoad()
 		bOverride_GameModeOverride = false;
 	}
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+}
+
+void UMovieGraphGlobalGameOverridesNode::UpdateTelemetry(FMoviePipelineShotRenderTelemetry* InTelemetry) const
+{
+	InTelemetry->ScalabilityQualityLevel = StaticEnum<EMovieGraphScalabilityQualityLevel>()->GetNameStringByValue(static_cast<int64>(ScalabilityQualityLevel));
 }
 
 void UMovieGraphGlobalGameOverridesNode::ApplySettings(const bool bOverrideValues, UWorld* InWorld)
@@ -185,16 +185,6 @@ void UMovieGraphGlobalGameOverridesNode::ApplySettings(const bool bOverrideValue
 		MOVIEPIPELINE_STORE_AND_OVERRIDE_CVAR_INT(NodeCDO->PreviousStreamingManagerSyncState, TEXT("r.Streaming.SyncStatesWhenBlocking"), 1, bOverrideValues);
 	}
 
-	if (bRebuildLumenSceneBetweenRenderLayers)
-	{
-		MOVIEPIPELINE_STORE_AND_OVERRIDE_CVAR_INT(NodeCDO->PreviousLumenRadiosityUpdateFactor, TEXT("r.LumenScene.Radiosity.UpdateFactor"), 1, bOverrideValues);
-		MOVIEPIPELINE_STORE_AND_OVERRIDE_CVAR_INT(NodeCDO->PreviousLumenSurfaceCacheCardCaptureFactor, TEXT("r.LumenScene.SurfaceCache.CardCaptureFactor"), 1, bOverrideValues);
-		MOVIEPIPELINE_STORE_AND_OVERRIDE_CVAR_INT(NodeCDO->PreviousLumenSurfaceCacheFeedback, TEXT("r.LumenScene.SurfaceCache.Feedback"), 0, bOverrideValues);
-		MOVIEPIPELINE_STORE_AND_OVERRIDE_CVAR_INT(NodeCDO->PreviousLumenSurfaceCacheRecaptureEveryFrame, TEXT("r.LumenScene.SurfaceCache.RecaptureEveryFrame"), 1, bOverrideValues);
-	}
-
-	MOVIEPIPELINE_STORE_AND_OVERRIDE_CVAR_BOOL(NodeCDO->PreviousAlphaOutput, TEXT("r.PostProcessing.PropagateAlpha"), UE::MoviePipeline::GetAlphaOutputOverride(), bOverrideValues);
-
 	// Set cvars that allow MRQ to run correctly. These are not exposed as properties on the node, but the chance of a
 	// user needing to customize these (or be aware of them) is very low.
 	{
@@ -220,11 +210,6 @@ void UMovieGraphGlobalGameOverridesNode::ApplySettings(const bool bOverrideValue
 		// Remove any minimum delta time requirements from Chaos Physics to ensure accuracy at high Temporal Sample counts
 		MOVIEPIPELINE_STORE_AND_OVERRIDE_CVAR_FLOAT(NodeCDO->PreviousChaosImmPhysicsMinStepTime, TEXT("p.Chaos.ImmPhys.MinStepTime"), 0, bOverrideValues);
 
-		// MRQ's 0 -> 0.99 -> 0 evaluation for motion blur emulation can occasionally cause it to be detected as a redundant update and thus never updated
-		// which causes objects to render in the wrong position on the first frame (and without motion blur). This disables an optimization that detects
-		// the redundant updates so the update will get sent through anyways even though it thinks it's a duplicate (but it's not).
-		MOVIEPIPELINE_STORE_AND_OVERRIDE_CVAR_INT(NodeCDO->PreviousSkipRedundantTransformUpdate, TEXT("r.SkipRedundantTransformUpdate"), 0, bOverrideValues);
-
 		// Cloth's time step smoothing messes up the change in number of simulation substeps that fixes the cloth simulation behavior when using Temporal Samples.
 		MOVIEPIPELINE_STORE_AND_OVERRIDE_CVAR_INT(NodeCDO->PreviousChaosClothUseTimeStepSmoothing, TEXT("p.ChaosCloth.UseTimeStepSmoothing"), 0, bOverrideValues);
 
@@ -243,6 +228,11 @@ void UMovieGraphGlobalGameOverridesNode::ApplySettings(const bool bOverrideValue
 			MOVIEPIPELINE_STORE_AND_OVERRIDE_CVAR_INT(NodeCDO->PreviousNaniteVSMInvalidateOnLODDelta, TEXT("r.Nanite.VSMInvalidateOnLODDelta"), 1, bOverrideValues);
 		}
 
+		// Enable the alpha channel throughout the renderer
+		MOVIEPIPELINE_STORE_AND_OVERRIDE_CVAR_BOOL(NodeCDO->PreviousAlphaOutput, TEXT("r.PostProcessing.PropagateAlpha"), UE::MoviePipeline::GetAlphaOutputOverride(), bOverrideValues);
+
+		// Improve (combined) LUT precision to avoid quantization errors, especially with multi-sample accumulation
+		MOVIEPIPELINE_STORE_AND_OVERRIDE_CVAR_INT(NodeCDO->PreviousLUTSize, TEXT("r.LUT.Size"), 64, bOverrideValues);
 	}
 	
 	// Must come after the above cvars so that if one of those cvars is also specified by the scalability level, then we
@@ -276,6 +266,11 @@ TSubclassOf<AGameModeBase> UMovieGraphGlobalGameOverridesNode::GetGameModeOverri
 			return GameOverridesNode ? GameOverridesNode->SoftGameModeOverride.LoadSynchronous() : nullptr;
 		}
 	}
+	else if (InJob->IsUsingBasicConfiguration())
+	{
+		// Basic configuration does not support game mode overrides.
+		return nullptr;
+	}
 	else
 	{
 		TArray<UMoviePipelineSetting*> AllSettings = InJob->GetConfiguration()->GetAllSettings();
@@ -283,7 +278,7 @@ TSubclassOf<AGameModeBase> UMovieGraphGlobalGameOverridesNode::GetGameModeOverri
 		{
 			return InSetting->GetClass() == UMoviePipelineGameOverrideSetting::StaticClass();
 		});
-		
+
 		if (GameOverridesPtr)
 		{
 			if (UMoviePipelineSetting* Setting = *GameOverridesPtr)

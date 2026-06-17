@@ -14,6 +14,16 @@
 #include "Templates/EnableIf.h"
 #include "Internationalization/Text.h"
 
+#if !defined(UE_WITH_CVAR_HELP_TEXT)
+	#define UE_WITH_CVAR_HELP_TEXT 1
+#endif
+
+#if UE_WITH_CVAR_HELP_TEXT
+	#define UE_CVAR_HELP_TEXT_PARAM(HelpText) HelpText
+#else
+	#define UE_CVAR_HELP_TEXT_PARAM(HelpText) nullptr
+#endif
+
 #define TRACK_CONSOLE_FIND_COUNT !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 
 #if DO_CHECK && (!UE_BUILD_SHIPPING) && !defined(__clang_analyzer__) // Disable even if checks in shipping are enabled.
@@ -171,8 +181,10 @@ enum EConsoleVariableFlags
 	ECVF_SetByCommandline =			0x0D000000,
 	// Used for high priority temporary debugging or operation modes
 	ECVF_SetByCode =				0x0E000000,
+	// Used for temporarily replacing a variable.  THIS IS AN ARRAY TYPE meaning multiple vales with this SetBy are stored in the history
+	ECVF_SetByTemp =                0x0F000000,
 	// Highest priority used via editor UI or or game/editor interactive console
-	ECVF_SetByConsole =				0x0F000000,
+	ECVF_SetByConsole =				0x10000000,
 
 
 	// ------------------------------------------------
@@ -194,6 +206,7 @@ enum EConsoleVariableFlags
 	op(Preview) \
 	op(Commandline) \
 	op(Code) \
+	op(Temp) \
 	op(Console)
 
 
@@ -394,8 +407,9 @@ public:
 #endif
 	{}
 
-	virtual ~IConsoleObject() {}
+	virtual ~IConsoleObject() = default;
 
+#if UE_WITH_CVAR_HELP_TEXT
 	/**
 	 *  @return never 0, can be multi line ('\n')
 	 */
@@ -405,14 +419,6 @@ public:
 	 */
 	virtual void SetHelp(const TCHAR* Value) = 0;
 	/**
-	 * Get the internal state of the flags.
-	 */
-	virtual EConsoleVariableFlags GetFlags() const = 0;
-	/**
-	 * Sets the internal flag state to the specified value.
-	 */
-	virtual void SetFlags(const EConsoleVariableFlags Value) = 0;
-	/** 
 	 *  @return a (potentially) more detailed help than GetHelp (e.g. current value for console variables)
 	 */
 	virtual FText GetDetailedHelp() const
@@ -420,6 +426,20 @@ public:
 		// By default, just return the standard help message :
 		return FText::FromString(GetHelp());
 	}
+#else
+	const TCHAR* GetHelp() const { return TEXT(""); }
+	void SetHelp(const TCHAR*) {}
+	FText GetDetailedHelp() const { return FText::FromString(TEXT("")); }
+#endif
+
+	/**
+	 * Get the internal state of the flags.
+	 */
+	virtual EConsoleVariableFlags GetFlags() const = 0;
+	/**
+	 * Sets the internal flag state to the specified value.
+	 */
+	virtual void SetFlags(const EConsoleVariableFlags Value) = 0;
 
 	// Convenience methods -------------------------------------
 
@@ -666,16 +686,12 @@ public:
 	 **/
 	virtual void SetOnChangedCallback(const FConsoleVariableDelegate& Callback) = 0;
 
-	virtual FConsoleVariableMulticastDelegate& OnChangedDelegate() = 0;
-
 	/**
-	 * Get the saved off default value, in a cvar variable, if one was created
+	 * Remove the callback function set to this console variable.
 	 */
-	UE_DEPRECATED(5.4, "Use GetDefaultValue() instead")
-	virtual IConsoleVariable* GetDefaultValueVariable()
-	{
-		return nullptr;
-	}
+	virtual void ClearOnChangedCallback(){}
+
+	virtual FConsoleVariableMulticastDelegate& OnChangedDelegate() = 0;
 
 	/**
 	 * Get the value this CVar was constructed with
@@ -885,7 +901,7 @@ public:
 	 */
 	static FName ModularFeatureName()
 	{
-		static const FName Name = TEXT("ConsoleCommandExecutor");
+		static const FName Name = "ConsoleCommandExecutor";
 		return Name;
 	}
 
@@ -913,12 +929,6 @@ public:
 	* Get the list of auto-complete suggestions for the given command.
 	*/
 	virtual void GetSuggestedCompletions(const TCHAR* Input, TArray<FConsoleSuggestion>& Out) = 0;
-
-	/**
-	* Get the list of auto-complete suggestions for the given command.
-	*/
-	UE_DEPRECATED(5.5, "Use GetSuggestedCompletions instead")
-	virtual void GetAutoCompleteSuggestions(const TCHAR* Input, TArray<FString>& Out){};
 
 	/**
 	 * Get the list of commands that this executor has recently processed.
@@ -1029,6 +1039,39 @@ struct IConsoleManager
 	* @param Flags bitmask combined from EConsoleVariableFlags
 	*/
 	virtual IConsoleVariable* RegisterConsoleVariableRef(const TCHAR* Name, FName& RefValue, const TCHAR* Help, uint32 Flags = ECVF_Default) = 0;
+
+	/**
+	* Create a console variable that delegates get/set to external functions.
+	* The Getter is called on every read; the Setter is called on every write.
+	* ECVF_RenderThreadSafe is NOT supported with delegate variables.
+	*
+	* @param Name must not be 0, must not be empty, must not contain spaces
+	* @param DefaultValue initial value passed to Setter during registration
+	* @param Getter called to read the current value
+	* @param Setter called to write a new value
+	* @param Help must not be 0, must not be empty
+	* @param Flags bitmask combined from EConsoleVariableFlags
+	*/
+	virtual IConsoleVariable* RegisterDelegatedConsoleVariable(
+		const TCHAR* Name, int32 DefaultValue,
+		TFunction<int32()> Getter, TFunction<void(const int32&)> Setter,
+		const TCHAR* Help, uint32 Flags = ECVF_Default) = 0;
+
+	virtual IConsoleVariable* RegisterDelegatedConsoleVariable(
+		const TCHAR* Name, float DefaultValue,
+		TFunction<float()> Getter, TFunction<void(const float&)> Setter,
+		const TCHAR* Help, uint32 Flags = ECVF_Default) = 0;
+
+	virtual IConsoleVariable* RegisterDelegatedConsoleVariable(
+		const TCHAR* Name, bool DefaultValue,
+		TFunction<bool()> Getter, TFunction<void(const bool&)> Setter,
+		const TCHAR* Help, uint32 Flags = ECVF_Default) = 0;
+
+	virtual IConsoleVariable* RegisterDelegatedConsoleVariable(
+		const TCHAR* Name, const FString& DefaultValue,
+		TFunction<FString()> Getter, TFunction<void(const FString&)> Setter,
+		const TCHAR* Help, uint32 Flags = ECVF_Default) = 0;
+
 	/**
 	 * Create a reference to a show flag variable
 	 * @param CVarName must not be 0, e.g. "Show.PostProcessing"
@@ -1219,6 +1262,18 @@ struct IConsoleManager
 		return P ? P->AsVariableFloat() : 0; 
 	}
 
+	/**
+	 * Find a typed console variable (faster access to the value, no virtual function call)
+	 * @param Name must not be 0
+	 * @return 0 if the object wasn't found
+	 */
+	TConsoleVariableData<FString>* FindTConsoleVariableDataString(const TCHAR* Name) const
+	{
+		IConsoleVariable* P = FindConsoleVariable(Name);
+
+		return P ? P->AsVariableString() : 0;
+	}
+
 
 	/**
 	 *  Iterate in O(n), not case sensitive, does not guarantee that UnregisterConsoleObject() will work in the loop
@@ -1331,7 +1386,7 @@ struct IConsoleManager
 	virtual FConsoleObjectWithNameMulticastDelegate& OnConsoleObjectUnregistered() = 0;
 
 protected:
-	virtual ~IConsoleManager() { }
+	virtual ~IConsoleManager() = default;
 
 private:
 	/** Singleton for the console manager **/
@@ -1351,20 +1406,22 @@ struct TGuardConsoleVariable
 {
 	T PreviousValue;
 	IConsoleVariable* ConsoleVariable;
-
-	TGuardConsoleVariable(const TCHAR* ConsoleVariableName, const T& NewValue)
-		: TGuardConsoleVariable(IConsoleManager::Get().FindConsoleVariable(ConsoleVariableName), NewValue)
+	IConsoleVariable::FSetContext SetContext;
+	
+	TGuardConsoleVariable(const TCHAR* ConsoleVariableName, const T& NewValue, EConsoleVariableFlags Flags = ECVF_SetByCode, FName Tag = NAME_None)
+		: TGuardConsoleVariable(IConsoleManager::Get().FindConsoleVariable(ConsoleVariableName), NewValue, Flags, Tag)
 	{
 		ensureMsgf(ConsoleVariable, TEXT("TGuardConsoleVariable: Trying to set console variable \"%s\" but it doesn't exist"), ConsoleVariableName);
 	}
 
-	TGuardConsoleVariable(IConsoleVariable* ConsoleVariable, const T& NewValue)
+	TGuardConsoleVariable(IConsoleVariable* ConsoleVariable, const T& NewValue, EConsoleVariableFlags Flags = ECVF_SetByCode, FName Tag = NAME_None)
 		: ConsoleVariable(ConsoleVariable)
+		, SetContext(Flags, Tag)
 	{
 		if (ConsoleVariable)
 		{
 			ConsoleVariable->GetValue(PreviousValue);
-			ConsoleVariable->Set(NewValue);
+			ConsoleVariable->Set(NewValue, SetContext);
 		}
 	}
 
@@ -1385,7 +1442,7 @@ struct TGuardConsoleVariable
 	{
 		if (ConsoleVariable)
 		{
-			ConsoleVariable->Set(PreviousValue);
+			ConsoleVariable->Set(PreviousValue, SetContext);
 		}
 	}
 };
@@ -1397,18 +1454,22 @@ class FAutoConsoleVariableSink
 {
 public:
 	/** Constructor, saves the argument for future removal from the console variable system **/
+	FAutoConsoleVariableSink(FConsoleCommandDelegate&& InCommand)
+		: Command(MoveTemp(InCommand))
+	{
+		Handle = IConsoleManager::Get().RegisterConsoleVariableSink_Handle(Command);
+	}
+
+	/** Constructor, saves the argument for future removal from the console variable system **/
 	FAutoConsoleVariableSink(const FConsoleCommandDelegate& InCommand)
 		: Command(InCommand)
 	{
 		Handle = IConsoleManager::Get().RegisterConsoleVariableSink_Handle(Command);
 	}
 	/** Destructor, removes the console variable sink **/
-	virtual ~FAutoConsoleVariableSink()
-	{
-//disabled for now, destruction order makes this not always working		IConsoleManager::Get().UnregisterConsoleVariableSink_Handle(Handle);
-	}
+	virtual ~FAutoConsoleVariableSink() = default;
 
-	const FConsoleCommandDelegate& Command;
+	FConsoleCommandDelegate Command;
 	FConsoleVariableSinkHandle Handle;
 };
 
@@ -1439,7 +1500,15 @@ protected:
 	}
 public:
 	/** Destructor, removes the console object **/
-	CORE_API virtual ~FAutoConsoleObject();
+	virtual ~FAutoConsoleObject()
+	{
+#if UE_MERGED_MODULES
+		const bool bKeepCVarObject = false; // do not keep the console object in memory, as it may cause crashes if we reload the object later
+#else
+		const bool bKeepCVarObject = true; // do not delete console objects by default as some existing code assumes they're kept
+#endif
+		IConsoleManager::Get().UnregisterConsoleObject(Target, bKeepCVarObject);
+	}
 
 	static CORE_API TArray<const FAutoConsoleObject*>& AccessGeneralShaderChangeCvars();
 	static CORE_API TArray<const FAutoConsoleObject*>& AccessMobileShaderChangeCvars();
@@ -1469,6 +1538,14 @@ private:
  */
 class FAutoConsoleVariable : private FAutoConsoleObject
 {
+	CORE_API FAutoConsoleVariable(uint32 Flags, const TCHAR* Name, bool DefaultValue, const TCHAR* Help);
+	CORE_API FAutoConsoleVariable(uint32 Flags, const TCHAR* Name, int32 DefaultValue, const TCHAR* Help);
+	CORE_API FAutoConsoleVariable(uint32 Flags, const TCHAR* Name, float DefaultValue, const TCHAR* Help);
+	CORE_API FAutoConsoleVariable(uint32 Flags, const TCHAR* Name, const TCHAR* DefaultValue, const TCHAR* Help);
+	CORE_API FAutoConsoleVariable(uint32 Flags, const TCHAR* Name, bool DefaultValue, const TCHAR* Help, const FConsoleVariableDelegate& Callback);
+	CORE_API FAutoConsoleVariable(uint32 Flags, const TCHAR* Name, int32 DefaultValue, const TCHAR* Help, const FConsoleVariableDelegate& Callback);
+	CORE_API FAutoConsoleVariable(uint32 Flags, const TCHAR* Name, float DefaultValue, const TCHAR* Help, const FConsoleVariableDelegate& Callback);
+	CORE_API FAutoConsoleVariable(uint32 Flags, const TCHAR* Name, const TCHAR* DefaultValue, const TCHAR* Help, const FConsoleVariableDelegate& Callback);
 public:
 	/**
 	 * Create a bool console variable
@@ -1476,29 +1553,32 @@ public:
 	 * @param Help must not be 0
 	 * @param Flags bitmask combined from EConsoleVariableFlags
 	 */
-	CORE_API FAutoConsoleVariable(const TCHAR* Name, bool DefaultValue, const TCHAR* Help, uint32 Flags = ECVF_Default);
+	FORCEINLINE FAutoConsoleVariable(const TCHAR* Name, bool DefaultValue, const TCHAR* Help, uint32 Flags = ECVF_Default)
+		: FAutoConsoleVariable(Flags, Name, DefaultValue, UE_CVAR_HELP_TEXT_PARAM(Help)) {}
 	/**
 	 * Create a int console variable
 	 * @param Name must not be 0
 	 * @param Help must not be 0
 	 * @param Flags bitmask combined from EConsoleVariableFlags
 	 */
-	CORE_API FAutoConsoleVariable(const TCHAR* Name, int32 DefaultValue, const TCHAR* Help, uint32 Flags = ECVF_Default);
+	FORCEINLINE FAutoConsoleVariable(const TCHAR* Name, int32 DefaultValue, const TCHAR* Help, uint32 Flags = ECVF_Default)
+		: FAutoConsoleVariable(Flags, Name, DefaultValue, UE_CVAR_HELP_TEXT_PARAM(Help)) {}
 	/**
 	 * Create a float console variable
 	 * @param Name must not be 0
 	 * @param Help must not be 0
 	 * @param Flags bitmask combined from EConsoleVariableFlags
 	 */
-	CORE_API FAutoConsoleVariable(const TCHAR* Name, float DefaultValue, const TCHAR* Help, uint32 Flags = ECVF_Default);
+	FORCEINLINE FAutoConsoleVariable(const TCHAR* Name, float DefaultValue, const TCHAR* Help, uint32 Flags = ECVF_Default)
+		: FAutoConsoleVariable(Flags, Name, DefaultValue, UE_CVAR_HELP_TEXT_PARAM(Help)) {}
 	/**
 	 * Create a string console variable
 	 * @param Name must not be 0
 	 * @param Help must not be 0
 	 * @param Flags bitmask combined from EConsoleVariableFlags
 	 */
-	CORE_API FAutoConsoleVariable(const TCHAR* Name, const TCHAR* DefaultValue, const TCHAR* Help, uint32 Flags = ECVF_Default);
-
+	FORCEINLINE FAutoConsoleVariable(const TCHAR* Name, const TCHAR* DefaultValue, const TCHAR* Help, uint32 Flags = ECVF_Default)
+		: FAutoConsoleVariable(Flags, Name, DefaultValue, UE_CVAR_HELP_TEXT_PARAM(Help)) {}
 	/**
 	 * Create a bool console variable
 	 * @param Name must not be 0
@@ -1506,8 +1586,8 @@ public:
 	 * @param Callback Delegate called when the variable changes. @see IConsoleVariable::SetOnChangedCallback
 	 * @param Flags bitmask combined from EConsoleVariableFlags
 	 */
-	CORE_API FAutoConsoleVariable(const TCHAR* Name, bool DefaultValue, const TCHAR* Help, const FConsoleVariableDelegate& Callback, uint32 Flags = ECVF_Default);
-	
+	FORCEINLINE FAutoConsoleVariable(const TCHAR* Name, bool DefaultValue, const TCHAR* Help, const FConsoleVariableDelegate& Callback, uint32 Flags = ECVF_Default)
+		: FAutoConsoleVariable(Flags, Name, DefaultValue, UE_CVAR_HELP_TEXT_PARAM(Help), Callback) {}
 	/**
 	 * Create a int console variable
 	 * @param Name must not be 0
@@ -1515,8 +1595,8 @@ public:
 	 * @param Callback Delegate called when the variable changes. @see IConsoleVariable::SetOnChangedCallback
 	 * @param Flags bitmask combined from EConsoleVariableFlags
 	 */
-	CORE_API FAutoConsoleVariable(const TCHAR* Name, int32 DefaultValue, const TCHAR* Help, const FConsoleVariableDelegate& Callback, uint32 Flags = ECVF_Default);
-
+	FORCEINLINE FAutoConsoleVariable(const TCHAR* Name, int32 DefaultValue, const TCHAR* Help, const FConsoleVariableDelegate& Callback, uint32 Flags = ECVF_Default)
+		: FAutoConsoleVariable(Flags, Name, DefaultValue, UE_CVAR_HELP_TEXT_PARAM(Help), Callback) {}
 	/**
 	 * Create a float console variable
 	 * @param Name must not be 0
@@ -1524,8 +1604,8 @@ public:
 	 * @param Callback Delegate called when the variable changes. @see IConsoleVariable::SetOnChangedCallback
 	 * @param Flags bitmask combined from EConsoleVariableFlags
 	 */
-	CORE_API FAutoConsoleVariable(const TCHAR* Name, float DefaultValue, const TCHAR* Help, const FConsoleVariableDelegate& Callback, uint32 Flags = ECVF_Default);
-
+	FORCEINLINE FAutoConsoleVariable(const TCHAR* Name, float DefaultValue, const TCHAR* Help, const FConsoleVariableDelegate& Callback, uint32 Flags = ECVF_Default)
+		: FAutoConsoleVariable(Flags, Name, DefaultValue, UE_CVAR_HELP_TEXT_PARAM(Help), Callback) {}
 	/**
 	 * Create a string console variable
 	 * @param Name must not be 0
@@ -1533,7 +1613,10 @@ public:
 	 * @param Callback Delegate called when the variable changes. @see IConsoleVariable::SetOnChangedCallback
 	 * @param Flags bitmask combined from EConsoleVariableFlags
 	 */
-	CORE_API FAutoConsoleVariable(const TCHAR* Name, const TCHAR* DefaultValue, const TCHAR* Help, const FConsoleVariableDelegate& Callback, uint32 Flags = ECVF_Default);
+	FORCEINLINE FAutoConsoleVariable(const TCHAR* Name, const TCHAR* DefaultValue, const TCHAR* Help, const FConsoleVariableDelegate& Callback, uint32 Flags = ECVF_Default)
+		: FAutoConsoleVariable(Flags, Name, DefaultValue, UE_CVAR_HELP_TEXT_PARAM(Help), Callback) {}
+
+	virtual ~FAutoConsoleVariable() {}
 
 	/** Dereference back to a console variable**/
 	UE_FORCEINLINE_HINT IConsoleVariable& operator*()
@@ -1572,12 +1655,76 @@ public:
 };
 #endif
 
+
+enum class EShadowCVarBehavior : uint8
+{
+	// skip all messaging
+	NoMessaging,
+	// log a warning on first usage
+	Warn,
+	// log an error on first usage
+	Error,
+	// throw an ensure on first usage
+	Ensure,
+	// throw an assertion on first usage
+	Assert,
+};
+
+/**
+ * Disable deprecation warnings for access to cvars for the duration of the current scope, enabling internal use of deprecated cvars without generating warnings / ensures.
+ * Analogous to the use case for the pragmas for deprecated code.
+ */
+struct FCVarDisableDeprecationWarningScope
+{
+	/**
+	 * if bInCondition is false, the scope does nothing such that it can be conditionally used.
+	 */
+	CORE_API FCVarDisableDeprecationWarningScope(bool bInCondition = true);
+	CORE_API ~FCVarDisableDeprecationWarningScope();
+
+	CORE_API static bool IsDisabled();
+
+private:
+	const bool bCondition = true;
+};
+
+struct FCVarDeprecationArgs
+{
+	// The first UE version when this was deprecated
+	const TCHAR* Version = TEXT("");
+	// How to handle uses of the deprecated cvar  - defaults to ensure
+	EShadowCVarBehavior UsageBehavior = EShadowCVarBehavior::Ensure;
+	 // Optional deprecation message - defaults to empty / auto-generated.
+	const TCHAR* Message = TEXT("");
+};
+
+
 #if !NO_CVARS
 /**
  * Autoregistering float, int, bool, FString REF variable class...this changes that value when the console variable is changed. 
  */
 class FAutoConsoleVariableRef : private FAutoConsoleObject
 {
+	CORE_API FAutoConsoleVariableRef(uint32 Flags, const TCHAR* Name, int32& RefValue, const TCHAR* Help);
+	CORE_API FAutoConsoleVariableRef(uint32 Flags, const TCHAR* Name, float& RefValue, const TCHAR* Help);
+	CORE_API FAutoConsoleVariableRef(uint32 Flags, const TCHAR* Name, bool& RefValue, const TCHAR* Help);
+	CORE_API FAutoConsoleVariableRef(uint32 Flags, const TCHAR* Name, FString& RefValue, const TCHAR* Help);
+	CORE_API FAutoConsoleVariableRef(uint32 Flags, const TCHAR* Name, FName& RefValue, const TCHAR* Help);
+	CORE_API FAutoConsoleVariableRef(uint32 Flags, const TCHAR* Name, int32& RefValue, const TCHAR* Help, const FConsoleVariableDelegate& Callback);
+	CORE_API FAutoConsoleVariableRef(uint32 Flags, const TCHAR* Name, float& RefValue, const TCHAR* Help, const FConsoleVariableDelegate& Callback);
+	CORE_API FAutoConsoleVariableRef(uint32 Flags, const TCHAR* Name, bool& RefValue, const TCHAR* Help, const FConsoleVariableDelegate& Callback);
+	CORE_API FAutoConsoleVariableRef(uint32 Flags, const TCHAR* Name, FString& RefValue, const TCHAR* Help, const FConsoleVariableDelegate& Callback);
+
+	CORE_API FAutoConsoleVariableRef(const FCVarDeprecationArgs& DeprecationArgs, const TCHAR* Name, int32& RefValue, uint32 Flags);
+	CORE_API FAutoConsoleVariableRef(const FCVarDeprecationArgs& DeprecationArgs, const TCHAR* Name, float& RefValue, uint32 Flags);
+	CORE_API FAutoConsoleVariableRef(const FCVarDeprecationArgs& DeprecationArgs, const TCHAR* Name, bool& RefValue, uint32 Flags);
+	CORE_API FAutoConsoleVariableRef(const FCVarDeprecationArgs& DeprecationArgs, const TCHAR* Name, FString& RefValue, uint32 Flags);
+	CORE_API FAutoConsoleVariableRef(const FCVarDeprecationArgs& DeprecationArgs, const TCHAR* Name, FName& RefValue, uint32 Flags);
+	CORE_API FAutoConsoleVariableRef(const FCVarDeprecationArgs& DeprecationArgs, const TCHAR* Name, int32& RefValue, const FConsoleVariableDelegate& Callback, uint32 Flags);
+	CORE_API FAutoConsoleVariableRef(const FCVarDeprecationArgs& DeprecationArgs, const TCHAR* Name, float& RefValue, const FConsoleVariableDelegate& Callback, uint32 Flags);
+	CORE_API FAutoConsoleVariableRef(const FCVarDeprecationArgs& DeprecationArgs, const TCHAR* Name, bool& RefValue, const FConsoleVariableDelegate& Callback, uint32 Flags);
+	CORE_API FAutoConsoleVariableRef(const FCVarDeprecationArgs& DeprecationArgs, const TCHAR* Name, FString& RefValue, const FConsoleVariableDelegate& Callback, uint32 Flags);
+
 public:
 	/**
 	 * Create a reference to a int console variable
@@ -1585,28 +1732,42 @@ public:
 	 * @param Help must not be 0
 	 * @param Flags bitmask combined from EConsoleVariableFlags
 	 */
-	CORE_API FAutoConsoleVariableRef(const TCHAR* Name, int32& RefValue, const TCHAR* Help, uint32 Flags = ECVF_Default);
+	FORCEINLINE FAutoConsoleVariableRef(const TCHAR* Name, int32& RefValue, const TCHAR* Help, uint32 Flags = ECVF_Default)
+		: FAutoConsoleVariableRef(Flags, Name, RefValue, UE_CVAR_HELP_TEXT_PARAM(Help)) {}
+	FORCEINLINE FAutoConsoleVariableRef(const FCVarDeprecationArgs& DeprecationArgs, const TCHAR* Name, int32& RefValue, const TCHAR* Help, uint32 Flags = ECVF_Default)
+		: FAutoConsoleVariableRef(DeprecationArgs, Name, RefValue, Flags) {}
+
 	/**
 	 * Create a reference to a float console variable
 	 * @param Name must not be 0
 	 * @param Help must not be 0
 	 * @param Flags bitmask combined from EConsoleVariableFlags
 	 */
-	CORE_API FAutoConsoleVariableRef(const TCHAR* Name, float& RefValue, const TCHAR* Help, uint32 Flags = ECVF_Default);
+	FORCEINLINE FAutoConsoleVariableRef(const TCHAR* Name, float& RefValue, const TCHAR* Help, uint32 Flags = ECVF_Default)
+		: FAutoConsoleVariableRef(Flags, Name, RefValue, UE_CVAR_HELP_TEXT_PARAM(Help)) {}
+	FORCEINLINE FAutoConsoleVariableRef(const FCVarDeprecationArgs& DeprecationArgs, const TCHAR* Name, float& RefValue, const TCHAR* Help, uint32 Flags = ECVF_Default)
+		: FAutoConsoleVariableRef(DeprecationArgs, Name, RefValue, Flags) {}
+
 	/**
 	 * Create a reference to a bool console variable
 	 * @param Name must not be 0
 	 * @param Help must not be 0
 	 * @param Flags bitmask combined from EConsoleVariableFlags
 	 */
-	CORE_API FAutoConsoleVariableRef(const TCHAR* Name, bool& RefValue, const TCHAR* Help, uint32 Flags = ECVF_Default);
+	FORCEINLINE FAutoConsoleVariableRef(const TCHAR* Name, bool& RefValue, const TCHAR* Help, uint32 Flags = ECVF_Default)
+		: FAutoConsoleVariableRef(Flags, Name, RefValue, UE_CVAR_HELP_TEXT_PARAM(Help)) {}
+	FORCEINLINE FAutoConsoleVariableRef(const FCVarDeprecationArgs& DeprecationArgs, const TCHAR* Name, bool& RefValue, const TCHAR* Help, uint32 Flags = ECVF_Default)
+		: FAutoConsoleVariableRef(DeprecationArgs, Name, RefValue, Flags) {}
 	/**
 	 * Create a reference to a FString console variable
 	 * @param Name must not be 0
 	 * @param Help must not be 0
 	 * @param Flags bitmask combined from EConsoleVariableFlags
 	 */
-	CORE_API FAutoConsoleVariableRef(const TCHAR* Name, FString& RefValue, const TCHAR* Help, uint32 Flags = ECVF_Default);
+	FORCEINLINE FAutoConsoleVariableRef(const TCHAR* Name, FString& RefValue, const TCHAR* Help, uint32 Flags = ECVF_Default)
+		: FAutoConsoleVariableRef(Flags, Name, RefValue, UE_CVAR_HELP_TEXT_PARAM(Help)) {}
+	FORCEINLINE FAutoConsoleVariableRef(const FCVarDeprecationArgs& DeprecationArgs, const TCHAR* Name, FString& RefValue, const TCHAR* Help, uint32 Flags = ECVF_Default)
+		: FAutoConsoleVariableRef(DeprecationArgs, Name, RefValue, Flags) {}
 
 	/**
 	 * Create a reference to a FName console variable
@@ -1614,7 +1775,10 @@ public:
 	 * @param Help must not be 0
 	 * @param Flags bitmask combined from EConsoleVariableFlags
 	 */
-	CORE_API FAutoConsoleVariableRef(const TCHAR* Name, FName& RefValue, const TCHAR* Help, uint32 Flags = ECVF_Default);
+	FORCEINLINE FAutoConsoleVariableRef(const TCHAR* Name, FName& RefValue, const TCHAR* Help, uint32 Flags = ECVF_Default)
+		: FAutoConsoleVariableRef(Flags, Name, RefValue, UE_CVAR_HELP_TEXT_PARAM(Help)) {}
+	FORCEINLINE FAutoConsoleVariableRef(const FCVarDeprecationArgs& DeprecationArgs, const TCHAR* Name, FName& RefValue, const TCHAR* Help, uint32 Flags = ECVF_Default)
+		: FAutoConsoleVariableRef(DeprecationArgs, Name, RefValue, Flags) {}
 
 	/**
 	 * Create a reference to a int console variable
@@ -1623,7 +1787,10 @@ public:
 	 * @param Callback Delegate called when the variable changes. @see IConsoleVariable::SetOnChangedCallback
 	 * @param Flags bitmask combined from EConsoleVariableFlags
 	 */
-	CORE_API FAutoConsoleVariableRef(const TCHAR* Name, int32& RefValue, const TCHAR* Help, const FConsoleVariableDelegate& Callback, uint32 Flags = ECVF_Default);
+	FORCEINLINE FAutoConsoleVariableRef(const TCHAR* Name, int32& RefValue, const TCHAR* Help, const FConsoleVariableDelegate& Callback, uint32 Flags = ECVF_Default)
+		: FAutoConsoleVariableRef(Flags, Name, RefValue, UE_CVAR_HELP_TEXT_PARAM(Help), Callback) {}
+	FORCEINLINE FAutoConsoleVariableRef(const FCVarDeprecationArgs& DeprecationArgs, const TCHAR* Name, int32& RefValue, const TCHAR* Help, const FConsoleVariableDelegate& Callback, uint32 Flags = ECVF_Default)
+		: FAutoConsoleVariableRef(DeprecationArgs, Name, RefValue, Callback, Flags) {}
 
 	/**
 	 * Create a reference to a float console variable
@@ -1632,7 +1799,10 @@ public:
 	 * @param Callback Delegate called when the variable changes. @see IConsoleVariable::SetOnChangedCallback
 	 * @param Flags bitmask combined from EConsoleVariableFlags
 	 */
-	CORE_API FAutoConsoleVariableRef(const TCHAR* Name, float& RefValue, const TCHAR* Help, const FConsoleVariableDelegate& Callback, uint32 Flags = ECVF_Default);
+	FORCEINLINE FAutoConsoleVariableRef(const TCHAR* Name, float& RefValue, const TCHAR* Help, const FConsoleVariableDelegate& Callback, uint32 Flags = ECVF_Default)
+		: FAutoConsoleVariableRef(Flags, Name, RefValue, UE_CVAR_HELP_TEXT_PARAM(Help), Callback) {}
+	FORCEINLINE FAutoConsoleVariableRef(const FCVarDeprecationArgs& DeprecationArgs, const TCHAR* Name, float& RefValue, const TCHAR* Help, const FConsoleVariableDelegate& Callback, uint32 Flags = ECVF_Default)
+		: FAutoConsoleVariableRef(DeprecationArgs, Name, RefValue, Callback, Flags) {}
 
 	/**
 	 * Create a reference to a bool console variable
@@ -1641,7 +1811,10 @@ public:
 	 * @param Callback Delegate called when the variable changes. @see IConsoleVariable::SetOnChangedCallback
 	 * @param Flags bitmask combined from EConsoleVariableFlags
 	 */
-	CORE_API FAutoConsoleVariableRef(const TCHAR* Name, bool& RefValue, const TCHAR* Help, const FConsoleVariableDelegate& Callback, uint32 Flags = ECVF_Default);
+	FORCEINLINE FAutoConsoleVariableRef(const TCHAR* Name, bool& RefValue, const TCHAR* Help, const FConsoleVariableDelegate& Callback, uint32 Flags = ECVF_Default)
+		: FAutoConsoleVariableRef(Flags, Name, RefValue, UE_CVAR_HELP_TEXT_PARAM(Help), Callback) {}
+	FORCEINLINE FAutoConsoleVariableRef(const FCVarDeprecationArgs& DeprecationArgs, const TCHAR* Name, bool& RefValue, const TCHAR* Help, const FConsoleVariableDelegate& Callback, uint32 Flags = ECVF_Default)
+		: FAutoConsoleVariableRef(DeprecationArgs, Name, RefValue, Callback, Flags) {}
 
 	/**
 	 * Create a reference to a FString console variable
@@ -1650,11 +1823,16 @@ public:
 	 * @param Callback Delegate called when the variable changes. @see IConsoleVariable::SetOnChangedCallback
 	 * @param Flags bitmask combined from EConsoleVariableFlags
 	 */
-	CORE_API FAutoConsoleVariableRef(const TCHAR* Name, FString& RefValue, const TCHAR* Help, const FConsoleVariableDelegate& Callback, uint32 Flags = ECVF_Default);
+	FORCEINLINE FAutoConsoleVariableRef(const TCHAR* Name, FString& RefValue, const TCHAR* Help, const FConsoleVariableDelegate& Callback, uint32 Flags = ECVF_Default)
+		: FAutoConsoleVariableRef(Flags, Name, RefValue, UE_CVAR_HELP_TEXT_PARAM(Help), Callback) {}
+	FORCEINLINE FAutoConsoleVariableRef(const FCVarDeprecationArgs& DeprecationArgs, const TCHAR* Name, FString& RefValue, const TCHAR* Help, const FConsoleVariableDelegate& Callback, uint32 Flags = ECVF_Default)
+		: FAutoConsoleVariableRef(DeprecationArgs, Name, RefValue, Callback, Flags) {}
 
 	virtual ~FAutoConsoleVariableRef()
 	{
+		AsVariable()->ClearOnChangedCallback();
 	}
+
 	/** Dereference back to a variable**/
 	UE_FORCEINLINE_HINT IConsoleVariable& operator*()
 	{
@@ -1790,6 +1968,30 @@ private: // ----------------------------------------------------
 template <class T>
 class TAutoConsoleVariable : public FAutoConsoleObject
 {
+	FORCENOINLINE TAutoConsoleVariable(uint32 Flags, const TCHAR* Name, const T& DefaultValue, const TCHAR* Help)
+		: TAutoConsoleVariable(IConsoleManager::Get().RegisterConsoleVariable(Name, DefaultValue, Help, Flags))
+	{
+	}
+
+	CORE_API TAutoConsoleVariable(const FCVarDeprecationArgs& DeprecationArgs, const TCHAR* Name, const T& DefaultValue, uint32 Flags);
+
+	FORCENOINLINE TAutoConsoleVariable(uint32 Flags, const TCHAR* Name, const T& DefaultValue, const TCHAR* Help, const FConsoleVariableDelegate& Callback)
+		: TAutoConsoleVariable(Flags, Name, DefaultValue, Help)
+	{
+		AsVariable()->SetOnChangedCallback(Callback);
+	}
+
+	FORCENOINLINE TAutoConsoleVariable(const FCVarDeprecationArgs& DeprecationArgs, const TCHAR* Name, const T& DefaultValue, const FConsoleVariableDelegate& Callback, uint32 Flags)
+		: TAutoConsoleVariable(DeprecationArgs, Name, DefaultValue, Flags)
+	{
+		AsVariable()->SetOnChangedCallback(Callback);
+	}
+
+	FORCENOINLINE TAutoConsoleVariable(uint32 Flags, const TCHAR* Name, const T& DefaultValue, TFunction<T()> Getter, TFunction<void(const T&)> Setter, const TCHAR* Help)
+		: TAutoConsoleVariable(IConsoleManager::Get().RegisterDelegatedConsoleVariable(Name, DefaultValue, MoveTemp(Getter), MoveTemp(Setter), Help, Flags))
+	{
+	}
+
 public:
 
 	TAutoConsoleVariable(IConsoleVariable* ExistingObject)
@@ -1823,11 +2025,16 @@ public:
 	 * @param Help must not be 0
 	 * @param Flags bitmask combined from EConsoleVariableFlags
 	 */
-	FORCENOINLINE TAutoConsoleVariable(const TCHAR* Name, const T& DefaultValue, const TCHAR* Help, uint32 Flags = ECVF_Default)
-		: TAutoConsoleVariable(IConsoleManager::Get().RegisterConsoleVariable(Name, DefaultValue, Help, Flags))
+	FORCEINLINE TAutoConsoleVariable(const TCHAR* Name, const T& DefaultValue, const TCHAR* Help, uint32 Flags = ECVF_Default)
+		: TAutoConsoleVariable(Flags, Name, DefaultValue, UE_CVAR_HELP_TEXT_PARAM(Help))
 	{
 	}
 
+	FORCEINLINE TAutoConsoleVariable(const FCVarDeprecationArgs& DeprecationArgs, const TCHAR* Name, const T& DefaultValue, const TCHAR* Help, uint32 Flags = ECVF_Default)
+		: TAutoConsoleVariable(DeprecationArgs, Name, DefaultValue, Flags)
+	{
+	}
+	
 	/**
 	 * Create a float, int or string console variable
 	 * @param Name must not be 0
@@ -1835,25 +2042,69 @@ public:
 	 * @param Callback Delegate called when the variable changes. @see IConsoleVariable::SetOnChangedCallback
 	 * @param Flags bitmask combined from EConsoleVariableFlags
 	 */
-	FORCENOINLINE TAutoConsoleVariable(const TCHAR* Name, const T& DefaultValue, const TCHAR* Help, const FConsoleVariableDelegate& Callback, uint32 Flags = ECVF_Default)
-		: TAutoConsoleVariable(Name, DefaultValue, Help, Flags)
+	FORCEINLINE TAutoConsoleVariable(const TCHAR* Name, const T& DefaultValue, const TCHAR* Help, const FConsoleVariableDelegate& Callback, uint32 Flags = ECVF_Default)
+		: TAutoConsoleVariable(Flags, Name, DefaultValue, UE_CVAR_HELP_TEXT_PARAM(Help), Callback)
 	{
-		AsVariable()->SetOnChangedCallback(Callback);
+	}
+
+	FORCEINLINE TAutoConsoleVariable(const FCVarDeprecationArgs& DeprecationArgs, const TCHAR* Name, const T& DefaultValue, const TCHAR* Help, const FConsoleVariableDelegate& Callback, uint32 Flags = ECVF_Default)
+		: TAutoConsoleVariable(DeprecationArgs, Name, DefaultValue, Callback, Flags)
+	{
+	}
+
+	/**
+	 * Create a console variable that delegates get/set to external functions.
+	 * The Getter is called on every read; the Setter is called on every write.
+	 * ECVF_RenderThreadSafe is NOT supported with delegate variables.
+	 *
+	 * @param Name must not be 0
+	 * @param DefaultValue initial value; the Getter is authoritative after construction
+	 * @param Getter called to read the current value
+	 * @param Setter called to write a new value
+	 * @param Help must not be 0
+	 * @param Flags bitmask combined from EConsoleVariableFlags
+	 */
+	FORCEINLINE TAutoConsoleVariable(const TCHAR* Name, const T& DefaultValue, TFunction<T()> Getter, TFunction<void(const T&)> Setter, const TCHAR* Help, uint32 Flags = ECVF_Default)
+		: TAutoConsoleVariable(Flags, Name, DefaultValue, MoveTemp(Getter), MoveTemp(Setter), UE_CVAR_HELP_TEXT_PARAM(Help))
+	{
+	}
+
+	virtual ~TAutoConsoleVariable()
+	{
+		AsVariable()->ClearOnChangedCallback();
 	}
 
 	T GetValueOnGameThread() const
 	{
-		return Ref->GetValueOnGameThread();
+		if (Ref)
+		{
+			return Ref->GetValueOnGameThread();
+		}
+		T Result;
+		AsVariable()->GetValue(Result);
+		return Result;
 	}
 
 	T GetValueOnRenderThread() const
 	{
-		return Ref->GetValueOnRenderThread();
+		if (Ref)
+		{
+			return Ref->GetValueOnRenderThread();
+		}
+		T Result;
+		AsVariable()->GetValue(Result);
+		return Result;
 	}
 
 	T GetValueOnAnyThread(bool bForceGameThread = false) const
 	{
-		return Ref->GetValueOnAnyThread(bForceGameThread);
+		if (Ref)
+		{
+			return Ref->GetValueOnAnyThread(bForceGameThread);
+		}
+		T Result;
+		AsVariable()->GetValue(Result);
+		return Result;
 	}
 	
 	/** Dereference back to a variable**/
@@ -1875,7 +2126,7 @@ public:
 		return AsVariable();
 	}
 private:
-	TConsoleVariableData<T>* Ref;
+	TConsoleVariableData<T>* Ref = nullptr;
 };
 
 #else
@@ -1936,20 +2187,22 @@ public:
 	virtual FString		GetString()		const override	{ return GetImpl<FString>(); }
 	virtual bool		GetBool()		const override { return GetImpl<bool>(); }
 
+#if UE_WITH_CVAR_HELP_TEXT
 	virtual const TCHAR* GetHelp() const override
 	{
 		return TEXT("NO_CVARS, no help");
-	}
-
-	virtual FText GetDetailedHelp() const override
-	{
-		return INVTEXT("NO_CVARS, no help");
 	}
 
 	virtual void SetHelp(const TCHAR* InHelp) override
 	{
 		check(false);
 	}
+
+	virtual FText GetDetailedHelp() const override
+	{
+		return INVTEXT("NO_CVARS, no help");
+	}
+#endif
 
 	virtual void Release() override
 	{
@@ -2024,6 +2277,12 @@ private:
  */
 class FAutoConsoleCommand : private FAutoConsoleObject
 {
+	CORE_API FAutoConsoleCommand(uint32 Flags, const TCHAR* Name, const TCHAR* Help, const FConsoleCommandDelegate& Command);
+	CORE_API FAutoConsoleCommand(uint32 Flags, const TCHAR* Name, const TCHAR* Help, const FConsoleCommandWithArgsDelegate& Command);
+	CORE_API FAutoConsoleCommand(uint32 Flags, const TCHAR* Name, const TCHAR* Help, const FConsoleCommandWithOutputDeviceDelegate& Command);
+	CORE_API FAutoConsoleCommand(uint32 Flags, const TCHAR* Name, const TCHAR* Help, const FConsoleCommandWithArgsAndOutputDeviceDelegate& Command);
+	CORE_API FAutoConsoleCommand(uint32 Flags, const TCHAR* Name, const TCHAR* Help, const FConsoleCommandWithWorldDelegate& Command);
+	CORE_API FAutoConsoleCommand(uint32 Flags, const TCHAR* Name, const TCHAR* Help, const FConsoleCommandWithWorldArgsAndOutputDeviceDelegate& Command);
 public:
 	/**
 	 * Register a console command that takes no arguments
@@ -2033,7 +2292,8 @@ public:
 	 * @param	Command		The user function to call when this command is executed
 	 * @param	Flags		Optional flags bitmask
 	 */
-	CORE_API FAutoConsoleCommand(const TCHAR* Name, const TCHAR* Help, const FConsoleCommandDelegate& Command, uint32 Flags = ECVF_Default);
+	FORCEINLINE FAutoConsoleCommand(const TCHAR* Name, const TCHAR* Help, const FConsoleCommandDelegate& Command, uint32 Flags = ECVF_Default)
+		: FAutoConsoleCommand(Flags, Name, UE_CVAR_HELP_TEXT_PARAM(Help), Command) {}
 
 	/**
 	 * Register a console command that takes arguments
@@ -2043,7 +2303,8 @@ public:
 	 * @param	Command		The user function to call when this command is executed
 	 * @param	Flags		Optional flags bitmask
 	 */
-	CORE_API FAutoConsoleCommand(const TCHAR* Name, const TCHAR* Help, const FConsoleCommandWithArgsDelegate& Command, uint32 Flags = ECVF_Default);
+	FORCEINLINE FAutoConsoleCommand(const TCHAR* Name, const TCHAR* Help, const FConsoleCommandWithArgsDelegate& Command, uint32 Flags = ECVF_Default)
+		: FAutoConsoleCommand(Flags, Name, UE_CVAR_HELP_TEXT_PARAM(Help), Command) {}
 
 	/**
 	* Register a console command that takes an output device
@@ -2053,7 +2314,8 @@ public:
 	* @param	Command		The user function to call when this command is executed
 	* @param	Flags		Optional flags bitmask
 	*/
-	CORE_API FAutoConsoleCommand(const TCHAR* Name, const TCHAR* Help, const FConsoleCommandWithOutputDeviceDelegate& Command, uint32 Flags = ECVF_Default);
+	FORCEINLINE FAutoConsoleCommand(const TCHAR* Name, const TCHAR* Help, const FConsoleCommandWithOutputDeviceDelegate& Command, uint32 Flags = ECVF_Default)
+		: FAutoConsoleCommand(Flags, Name, UE_CVAR_HELP_TEXT_PARAM(Help), Command) {}
 
     /**
     * Register a console command that takes an output device
@@ -2063,7 +2325,8 @@ public:
     * @param	Command		The user function to call when this command is executed
     * @param	Flags		Optional flags bitmask
     */
-    CORE_API FAutoConsoleCommand(const TCHAR* Name, const TCHAR* Help, const FConsoleCommandWithArgsAndOutputDeviceDelegate& Command, uint32 Flags = ECVF_Default);
+	FORCEINLINE FAutoConsoleCommand(const TCHAR* Name, const TCHAR* Help, const FConsoleCommandWithArgsAndOutputDeviceDelegate& Command, uint32 Flags = ECVF_Default)
+		: FAutoConsoleCommand(Flags, Name, UE_CVAR_HELP_TEXT_PARAM(Help), Command) {}
 
 	/**
 	* Register a console command that takes a world argument
@@ -2073,7 +2336,8 @@ public:
 	* @param	Command		The user function to call when this command is executed
 	* @param	Flags		Optional flags bitmask
 	*/
-	CORE_API FAutoConsoleCommand(const TCHAR* Name, const TCHAR* Help, const FConsoleCommandWithWorldDelegate& Command, uint32 Flags = ECVF_Default);
+	FORCEINLINE FAutoConsoleCommand(const TCHAR* Name, const TCHAR* Help, const FConsoleCommandWithWorldDelegate& Command, uint32 Flags = ECVF_Default)
+		: FAutoConsoleCommand(Flags, Name, UE_CVAR_HELP_TEXT_PARAM(Help), Command) {}
 
 	/**
 	* Register a console command that takes arguments, a world argument and an output device
@@ -2083,7 +2347,10 @@ public:
 	* @param	Command		The user function to call when this command is executed
 	* @param	Flags		Optional flags bitmask
 	*/
-	CORE_API FAutoConsoleCommand(const TCHAR* Name, const TCHAR* Help, const FConsoleCommandWithWorldArgsAndOutputDeviceDelegate& Command, uint32 Flags = ECVF_Default);
+	FORCEINLINE FAutoConsoleCommand(const TCHAR* Name, const TCHAR* Help, const FConsoleCommandWithWorldArgsAndOutputDeviceDelegate& Command, uint32 Flags = ECVF_Default)
+		: FAutoConsoleCommand(Flags, Name, UE_CVAR_HELP_TEXT_PARAM(Help), Command) {}
+
+	virtual ~FAutoConsoleCommand() {}
 };
 #else
 class FAutoConsoleCommand
@@ -2122,6 +2389,7 @@ public:
  */
 class FAutoConsoleCommandWithWorld : private FAutoConsoleObject
 {
+	CORE_API FAutoConsoleCommandWithWorld(uint32 Flags, const TCHAR* Name, const TCHAR* Help, const FConsoleCommandWithWorldDelegate& Command);
 public:
 	/**
 	 * Register a console command that takes a world argument
@@ -2131,12 +2399,10 @@ public:
 	 * @param	Command		The user function to call when this command is executed
 	 * @param	Flags		Optional flags bitmask
 	 */
-	FAutoConsoleCommandWithWorld(const TCHAR* Name, const TCHAR* Help, const FConsoleCommandWithWorldDelegate& Command, uint32 Flags = ECVF_Default)
-		: FAutoConsoleObject(IConsoleManager::Get().RegisterConsoleCommand(Name, Help, Command, Flags))
-	{
-	}
+	FORCEINLINE FAutoConsoleCommandWithWorld(const TCHAR* Name, const TCHAR* Help, const FConsoleCommandWithWorldDelegate& Command, uint32 Flags = ECVF_Default)
+		: FAutoConsoleCommandWithWorld(Flags, Name, UE_CVAR_HELP_TEXT_PARAM(Help), Command) {}
 
-	
+	virtual ~FAutoConsoleCommandWithWorld() {}
 };
 
 /**
@@ -2144,6 +2410,7 @@ public:
  */
 class FAutoConsoleCommandWithWorldAndArgs : private FAutoConsoleObject
 {
+	CORE_API FAutoConsoleCommandWithWorldAndArgs(uint32 Flags, const TCHAR* Name, const TCHAR* Help, const FConsoleCommandWithWorldAndArgsDelegate& Command);
 public:	
 	/**
 	 * Register a console command that takes arguments and a world argument
@@ -2153,10 +2420,10 @@ public:
 	 * @param	Command		The user function to call when this command is executed
 	 * @param	Flags		Optional flags bitmask
 	 */
-	FAutoConsoleCommandWithWorldAndArgs(const TCHAR* Name, const TCHAR* Help, const FConsoleCommandWithWorldAndArgsDelegate& Command, uint32 Flags = ECVF_Default)
-		: FAutoConsoleObject(IConsoleManager::Get().RegisterConsoleCommand(Name, Help, Command, Flags))
-	{
-	}
+	FORCEINLINE FAutoConsoleCommandWithWorldAndArgs(const TCHAR* Name, const TCHAR* Help, const FConsoleCommandWithWorldAndArgsDelegate& Command, uint32 Flags = ECVF_Default)
+		: FAutoConsoleCommandWithWorldAndArgs(Flags, Name, UE_CVAR_HELP_TEXT_PARAM(Help), Command) {}
+
+	virtual ~FAutoConsoleCommandWithWorldAndArgs() {}
 };
 
 /**
@@ -2164,12 +2431,13 @@ public:
  */
 class FAutoConsoleCommandWithArgsAndOutputDevice : private FAutoConsoleObject
 {
+	CORE_API FAutoConsoleCommandWithArgsAndOutputDevice(uint32 Flags, const TCHAR* Name, const TCHAR* Help, const FConsoleCommandWithArgsAndOutputDeviceDelegate& Command);
 public:
 	
-	FAutoConsoleCommandWithArgsAndOutputDevice(const TCHAR* Name, const TCHAR* Help, const FConsoleCommandWithArgsAndOutputDeviceDelegate& Command, uint32 Flags = ECVF_Default)
-		: FAutoConsoleObject(IConsoleManager::Get().RegisterConsoleCommand(Name, Help, Command, Flags))
-	{
-	}
+	FORCEINLINE FAutoConsoleCommandWithArgsAndOutputDevice(const TCHAR* Name, const TCHAR* Help, const FConsoleCommandWithArgsAndOutputDeviceDelegate& Command, uint32 Flags = ECVF_Default)
+		: FAutoConsoleCommandWithArgsAndOutputDevice(Flags, Name, UE_CVAR_HELP_TEXT_PARAM(Help), Command) {}
+
+	virtual ~FAutoConsoleCommandWithArgsAndOutputDevice() {}
 };
 
 /**
@@ -2177,6 +2445,7 @@ public:
  */
 class FAutoConsoleCommandWithOutputDevice : private FAutoConsoleObject
 {
+	CORE_API FAutoConsoleCommandWithOutputDevice(uint32 Flags, const TCHAR* Name, const TCHAR* Help, const FConsoleCommandWithOutputDeviceDelegate& Command);
 public:
 	/**
 	 * Register a console command that takes an output device
@@ -2186,10 +2455,10 @@ public:
 	 * @param	Command		The user function to call when this command is executed
 	 * @param	Flags		Optional flags bitmask
 	 */
-	FAutoConsoleCommandWithOutputDevice(const TCHAR* Name, const TCHAR* Help, const FConsoleCommandWithOutputDeviceDelegate& Command, uint32 Flags = ECVF_Default)
-		: FAutoConsoleObject(IConsoleManager::Get().RegisterConsoleCommand(Name, Help, Command, Flags))
-	{
-	}
+	FORCEINLINE FAutoConsoleCommandWithOutputDevice(const TCHAR* Name, const TCHAR* Help, const FConsoleCommandWithOutputDeviceDelegate& Command, uint32 Flags = ECVF_Default)
+		: FAutoConsoleCommandWithOutputDevice(Flags, Name, UE_CVAR_HELP_TEXT_PARAM(Help), Command) {}
+
+	virtual ~FAutoConsoleCommandWithOutputDevice() {}
 };
 
 /**
@@ -2197,6 +2466,7 @@ public:
  */
 class FAutoConsoleCommandWithWorldArgsAndOutputDevice : private FAutoConsoleObject
 {
+	CORE_API FAutoConsoleCommandWithWorldArgsAndOutputDevice(uint32 Flags, const TCHAR* Name, const TCHAR* Help, const FConsoleCommandWithWorldArgsAndOutputDeviceDelegate& Command);
 public:
 	/**
 	 * Register a console command that takes an output device
@@ -2206,10 +2476,10 @@ public:
 	 * @param	Command		The user function to call when this command is executed
 	 * @param	Flags		Optional flags bitmask
 	 */
-	FAutoConsoleCommandWithWorldArgsAndOutputDevice(const TCHAR* Name, const TCHAR* Help, const FConsoleCommandWithWorldArgsAndOutputDeviceDelegate& Command, uint32 Flags = ECVF_Default)
-		: FAutoConsoleObject(IConsoleManager::Get().RegisterConsoleCommand(Name, Help, Command, Flags))
-	{
-	}
+	FORCEINLINE FAutoConsoleCommandWithWorldArgsAndOutputDevice(const TCHAR* Name, const TCHAR* Help, const FConsoleCommandWithWorldArgsAndOutputDeviceDelegate& Command, uint32 Flags = ECVF_Default)
+		: FAutoConsoleCommandWithWorldArgsAndOutputDevice(Flags, Name, UE_CVAR_HELP_TEXT_PARAM(Help), Command) {}
+
+	virtual ~FAutoConsoleCommandWithWorldArgsAndOutputDevice() {}
 };
 
 #else
@@ -2240,20 +2510,6 @@ public:
 
 #endif
 
-
-enum class EShadowCVarBehavior : uint8
-{
-	// skip all messaging
-	NoMessaging,
-	// log a warning on first usage
-	Warn,
-	// log an error on first usage
-	Error,
-	// throw an ensure on first usage
-	Ensure,
-	// throw an assertion on first usage
-	Assert,
-};
 
 /**
  * A class that can be used to shadow (alias) a CVar, where both names are valid to use.
@@ -2314,6 +2570,46 @@ public:
 	CORE_API FAutoConsoleCommandDeprecated(const TCHAR* Name, const TCHAR* CVarToShadow, const TCHAR* DeprecatedAtVersion, EShadowCVarBehavior UsageBehavior = EShadowCVarBehavior::Ensure, EShadowCVarBehavior LookupFailureBehavior = EShadowCVarBehavior::Ensure, const TCHAR* DeprecationMessage = TEXT(""));
 };
 
+/**
+ * A class that can be used to deprecate a cvar, but without making a new one to replace it.
+ */
+template <typename T>
+class TAutoConsoleVariableDeprecated_NoReplace
+{
+public:
+	/**
+	 * @param Name The name of this cvar
+	 * @param DefaultValue The value this cvar has by default
+	 * @param DeprecatedAtVersion The first UE version when this was deprecated
+	 * @param UsageBehavior How to handle uses of the deprecated cvar  - defaults to ensure
+	 * @param DeprecationMessage Optional deprecation message - defaults to empty, auto-generated.
+	 */
+	CORE_API TAutoConsoleVariableDeprecated_NoReplace(const TCHAR* Name, const T& DefaultValue, const TCHAR* DeprecatedAtVersion, EShadowCVarBehavior UsageBehavior=EShadowCVarBehavior::Ensure, const TCHAR* DeprecationMessage = TEXT(""));
+};
+
+/**
+ * A class that can be used to deprecate a ConsoleCommand, but without making a new one to replace it.
+ */
+class FAutoConsoleCommandDeprecated_NoReplace
+{
+public:
+	/**
+	 * @param Name The name of this command
+	 * @param Command The user function to call when this command is executed
+	 * @param DeprecatedAtVersion The first UE version when this was deprecated
+	 * @param UsageBehavior How to handle uses of the deprecated cvar  - defaults to ensure
+	 * @param DeprecationMessage Optional deprecation message - defaults to empty, auto-generated.
+	 */
+	CORE_API FAutoConsoleCommandDeprecated_NoReplace(const TCHAR* Name, const TCHAR* DeprecatedAtVersion, EShadowCVarBehavior UsageBehavior = EShadowCVarBehavior::Ensure, const TCHAR* DeprecationMessage = TEXT(""));
+	CORE_API FAutoConsoleCommandDeprecated_NoReplace(const TCHAR* Name, const FConsoleCommandDelegate& Command, const TCHAR* DeprecatedAtVersion, EShadowCVarBehavior UsageBehavior = EShadowCVarBehavior::Ensure, const TCHAR* DeprecationMessage = TEXT(""));
+	CORE_API FAutoConsoleCommandDeprecated_NoReplace(const TCHAR* Name, const FConsoleCommandWithArgsDelegate& Command, const TCHAR* DeprecatedAtVersion, EShadowCVarBehavior UsageBehavior = EShadowCVarBehavior::Ensure, const TCHAR* DeprecationMessage = TEXT(""));
+	CORE_API FAutoConsoleCommandDeprecated_NoReplace(const TCHAR* Name, const FConsoleCommandWithOutputDeviceDelegate& Command, const TCHAR* DeprecatedAtVersion, EShadowCVarBehavior UsageBehavior = EShadowCVarBehavior::Ensure, const TCHAR* DeprecationMessage = TEXT(""));
+	CORE_API FAutoConsoleCommandDeprecated_NoReplace(const TCHAR* Name, const FConsoleCommandWithArgsAndOutputDeviceDelegate& Command, const TCHAR* DeprecatedAtVersion, EShadowCVarBehavior UsageBehavior = EShadowCVarBehavior::Ensure, const TCHAR* DeprecationMessage = TEXT(""));
+	CORE_API FAutoConsoleCommandDeprecated_NoReplace(const TCHAR* Name, const FConsoleCommandWithWorldDelegate& Command, const TCHAR* DeprecatedAtVersion, EShadowCVarBehavior UsageBehavior = EShadowCVarBehavior::Ensure, const TCHAR* DeprecationMessage = TEXT(""));
+	CORE_API FAutoConsoleCommandDeprecated_NoReplace(const TCHAR* Name, const FConsoleCommandWithWorldArgsAndOutputDeviceDelegate& Command, const TCHAR* DeprecatedAtVersion, EShadowCVarBehavior UsageBehavior = EShadowCVarBehavior::Ensure, const TCHAR* DeprecationMessage = TEXT(""));
+	CORE_API FAutoConsoleCommandDeprecated_NoReplace(const TCHAR* Name, const FConsoleCommandWithWorldAndArgsDelegate& Command, const TCHAR* DeprecatedAtVersion, EShadowCVarBehavior UsageBehavior = EShadowCVarBehavior::Ensure, const TCHAR* DeprecationMessage = TEXT(""));
+};
+
 
 /**
  * A class to create a ranged console variable. The min and max can be changed with <name>.min and <name.max>
@@ -2321,8 +2617,10 @@ public:
 template<typename T>
 class TAutoRangedConsoleVariable : public TAutoConsoleVariable<T>
 {
+	CORE_API TAutoRangedConsoleVariable(IConsoleVariable* Parent, const TCHAR* Name, T DefaultValue, T MinValue, T MaxValue, const TCHAR* Help, uint32 Flags);
 public:
-	CORE_API TAutoRangedConsoleVariable(const TCHAR* Name, T DefaultValue, T MinValue, T MaxValue, const TCHAR* Help, uint32 Flags = ECVF_Default, IConsoleVariable* Parent = nullptr);
+	FORCEINLINE TAutoRangedConsoleVariable(const TCHAR* Name, T DefaultValue, T MinValue, T MaxValue, const TCHAR* Help, uint32 Flags = ECVF_Default, IConsoleVariable* Parent = nullptr)
+		: TAutoRangedConsoleVariable(Parent, Name, Forward(DefaultValue), Forward(MinValue), Forward(MaxValue), UE_CVAR_HELP_TEXT_PARAM(Help), Flags) {}
 };
 
 

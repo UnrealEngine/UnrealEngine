@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
+#include "AutoRTFM/ReturnFromOpenMode.h"
 #include "CoreTypes.h"
 #include "CoreGlobals.h"
 #include "Misc/Build.h"
@@ -18,6 +19,9 @@
 
 struct TStatId
 {
+	// TStatId can be returned from AutoRTFM::Open() via a copy-construction in the closed.
+	static constexpr AutoRTFM::EReturnFromOpenMode AutoRTFMReturnFromOpenMode = AutoRTFM::EReturnFromOpenMode::CopyConstructInClosed;
+
 	const PROFILER_CHAR* StatString;
 
 	FORCEINLINE constexpr TStatId()
@@ -48,11 +52,6 @@ struct TStatId
 	FORCEINLINE constexpr bool operator!=(TStatId Other) const
 	{
 		return StatString != Other.StatString;
-	}
-
-	static void AutoRTFMAssignFromOpenToClosed(TStatId& Closed, const TStatId& Open)
-	{
-		Closed = Open;
 	}
 };
 
@@ -409,14 +408,16 @@ namespace UE::Stats::Private
 #define UE_INTERNAL_GET_QUICK_STAT_WITH_GROUP_IF_ENABLED(Stat, Group)\
 	UE::Stats::Private::GetStatIfEnabled<UE_INTERNAL_GET_STATDATA_ALLOW_DEFAULT(Stat), UE_INTERNAL_GET_STATGROUP_TYPE(Group)>(ANSI_TO_PROFILING(#Stat), UE_STATS_HASH_NAME(Stat), UE_STATS_HASH_NAME(Group))
 
-
 #elif !STATS // UE_USE_LIGHTWEIGHT_STATS
 
 struct TStatId
 {
-	static void AutoRTFMAssignFromOpenToClosed(TStatId& Closed, const TStatId& Open)
+	// TStatId can be returned from AutoRTFM::Open() via a copy-construction in the closed.
+	static constexpr AutoRTFM::EReturnFromOpenMode AutoRTFMReturnFromOpenMode = AutoRTFM::EReturnFromOpenMode::CopyConstructInClosed;
+
+	inline constexpr bool IsValidStat() const
 	{
-		Closed = Open;
+		return false;
 	}
 };
 
@@ -430,4 +431,5 @@ public:
 	{
 	}
 };
+
 #endif // UE_USE_LIGHTWEIGHT_STATS

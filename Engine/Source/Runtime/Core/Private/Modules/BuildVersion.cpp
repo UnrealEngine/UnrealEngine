@@ -197,7 +197,7 @@ bool FBuildVersion::TryReadFromString(const FString& Text, FBuildVersion& OutVer
 		}
 		else
 		{
-			UE_LOG(LogCore, Warning, TEXT("Unknown field '%s' found when serializing FBuildVersion"), *Field);
+			UE_LOGF(LogCore, Warning, "Unknown field '%ls' found when serializing FBuildVersion", *Field);
 			return false;
 		}
 

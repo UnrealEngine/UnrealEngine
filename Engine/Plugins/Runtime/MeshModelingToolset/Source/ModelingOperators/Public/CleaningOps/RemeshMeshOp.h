@@ -52,7 +52,7 @@ class FRemesher;
 class FRemeshMeshOp : public FDynamicMeshOperator
 {
 public:
-	virtual ~FRemeshMeshOp() {}
+	virtual ~FRemeshMeshOp() = default;
 
 	// inputs
 	TSharedPtr<FDynamicMesh3, ESPMode::ThreadSafe> OriginalMesh;
@@ -69,6 +69,8 @@ public:
 	double TargetEdgeLength = 1.0f;
 	ERemeshSmoothingType SmoothingType;
 	bool bDiscardAttributes = false;
+	// Note: if bDiscardAttributes and bNeedsWeightMaps are both true, the weight map attributes will be kept through remeshing (but other attributes will be discarded)
+	bool bNeedsWeightMaps = false;
 	bool bPreserveSharpEdges = true;
 	bool bFlips = true;
 	bool bSplits = true;
@@ -135,7 +137,7 @@ public:
 
 protected:
 
-	UE_API TUniquePtr<FRemesher> CreateRemesher(ERemeshType Type, FDynamicMesh3* TargetMesh);
+	UE_API virtual TUniquePtr<FRemesher> CreateRemesher(ERemeshType Type, FDynamicMesh3* TargetMesh);
 
 private:
 

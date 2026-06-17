@@ -339,7 +339,7 @@ struct FFrameMetrics
 /** Interface that defines when to capture or drop frames */
 struct ICaptureStrategy
 {
-	virtual ~ICaptureStrategy(){}
+	virtual ~ICaptureStrategy()= default;
 
 	virtual void OnInitialize() = 0;
 	virtual void OnStop() = 0;

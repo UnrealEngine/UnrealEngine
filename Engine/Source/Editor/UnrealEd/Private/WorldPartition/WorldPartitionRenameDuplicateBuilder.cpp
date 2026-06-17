@@ -121,7 +121,7 @@ static bool DeleteExistingMapPackages(const FString& ExistingPackageName, FPacka
 
 				if (!bSuccess)
 				{
-					UE_LOG(LogWorldPartitionRenameDuplicateBuilder, Error, TEXT("Failed to iterate existing external actors path: %s"), *ExternalPackagesPath);
+					UE_LOGF(LogWorldPartitionRenameDuplicateBuilder, Error, "Failed to iterate existing external actors path: %ls", *ExternalPackagesPath);
 					return false;
 				}
 			}
@@ -145,13 +145,13 @@ bool UWorldPartitionRenameDuplicateBuilder::RunInternal(UWorld* World, const FCe
 	UWorldPartition* WorldPartition = World->GetWorldPartition();
 	if (!WorldPartition)
 	{
-		UE_LOG(LogWorldPartitionRenameDuplicateBuilder, Error, TEXT("Failed to retrieve WorldPartition."));
+		UE_LOGF(LogWorldPartitionRenameDuplicateBuilder, Error, "Failed to retrieve WorldPartition.");
 		return false;
 	}
 
 	if (WorldPartition->GetActorDescContainerCount() > 1)
 	{
-		UE_LOG(LogWorldPartitionRenameDuplicateBuilder, Warning, TEXT("Actors coming from containers outside of %s will not be duplicated"), *WorldPartition->GetActorDescContainerInstance()->GetExternalActorPath());
+		UE_LOGF(LogWorldPartitionRenameDuplicateBuilder, Warning, "Actors coming from containers outside of %ls will not be duplicated", *WorldPartition->GetActorDescContainerInstance()->GetExternalActorPath());
 	}
 
 	// Build actor clusters
@@ -170,7 +170,7 @@ bool UWorldPartitionRenameDuplicateBuilder::RunInternal(UWorld* World, const FCe
 			}
 			else
 			{
-				UE_LOG(LogWorldPartitionRenameDuplicateBuilder, Warning, TEXT("Invalid reference %s of actor %s skipped"), *Reference.ToString(EGuidFormats::DigitsWithHyphensInBraces), *ActorDescInstance->GetActorPackage().ToString());
+				UE_LOGF(LogWorldPartitionRenameDuplicateBuilder, Warning, "Invalid reference %ls of actor %ls skipped", *Reference.ToString(EGuidFormats::DigitsWithHyphensInBraces), *ActorDescInstance->GetActorPackage().ToString());
 			}
 		}
 
@@ -204,14 +204,14 @@ bool UWorldPartitionRenameDuplicateBuilder::RunInternal(UWorld* World, const FCe
 	// Delete destination if it exists
 	if (!DeleteExistingMapPackages(NewPackageName, PackageHelper))
 	{
-		UE_LOG(LogWorldPartitionRenameDuplicateBuilder, Error, TEXT("Failed to delete existing destination package."));
+		UE_LOGF(LogWorldPartitionRenameDuplicateBuilder, Error, "Failed to delete existing destination package.");
 		return false;
 	}
 				
 	UPackage* NewPackage = CreatePackage(*NewPackageName);
 	if (!NewPackage)
 	{
-		UE_LOG(LogWorldPartitionRenameDuplicateBuilder, Error, TEXT("Failed to create destination package."));
+		UE_LOGF(LogWorldPartitionRenameDuplicateBuilder, Error, "Failed to create destination package.");
 		return false;
 	}
 
@@ -284,19 +284,19 @@ bool UWorldPartitionRenameDuplicateBuilder::RunInternal(UWorld* World, const FCe
 					UPackage* PreviousActorPackage = Actor->GetExternalPackage();
 
 					// Rename Actor first so new package gets created
-					Actor->Rename(nullptr, NewWorld->PersistentLevel, REN_NonTransactional | REN_DontCreateRedirectors | REN_DoNotDirty);
+					Actor->Rename(nullptr, NewWorld->PersistentLevel, REN_NonTransactional | REN_DontCreateRedirectors | REN_DoNotDirty | REN_AllowPackageLinkerMismatch);
 
 					TArray<UObject*> DependantObjects;
 					ForEachObjectWithPackage(PreviousActorPackage, [&DependantObjects](UObject* Object)
 					{
 						DependantObjects.Add(Object);
 						return true;
-					}, false);
+					}, EGetObjectsFlags::None);
 
 					// Move dependant objects into the new actor package
 					for (UObject* DependantObject : DependantObjects) //-V1078
 					{
-						DependantObject->Rename(nullptr, Actor->GetExternalPackage(), REN_NonTransactional | REN_DontCreateRedirectors | REN_DoNotDirty);
+						DependantObject->Rename(nullptr, Actor->GetExternalPackage(), REN_NonTransactional | REN_DontCreateRedirectors | REN_DoNotDirty | REN_AllowPackageLinkerMismatch);
 					}
 
 					// Releases file handle so it can be deleted
@@ -313,13 +313,13 @@ bool UWorldPartitionRenameDuplicateBuilder::RunInternal(UWorld* World, const FCe
 					ActorPackages.Add(Actor->GetPackage());
 				}
 
-				UE_LOG(LogWorldPartitionRenameDuplicateBuilder, Display, TEXT("Saving %d actor(s)"), ActorPackages.Num());
+				UE_LOGF(LogWorldPartitionRenameDuplicateBuilder, Display, "Saving %d actor(s)", ActorPackages.Num());
 				if (!UWorldPartitionBuilder::SavePackages(ActorPackages, PackageHelper))
 				{
-					UE_LOG(LogWorldPartitionRenameDuplicateBuilder, Error, TEXT("Failed to save actor packages:"));
+					UE_LOGF(LogWorldPartitionRenameDuplicateBuilder, Error, "Failed to save actor packages:");
 					for (UPackage* ActorPackage : ActorPackages)
 					{
-						UE_LOG(LogWorldPartitionRenameDuplicateBuilder, Error, TEXT("    Package: %s"), *ActorPackage->GetName());
+						UE_LOGF(LogWorldPartitionRenameDuplicateBuilder, Error, "    Package: %ls", *ActorPackage->GetName());
 					}
 					return false;
 				}
@@ -332,19 +332,19 @@ bool UWorldPartitionRenameDuplicateBuilder::RunInternal(UWorld* World, const FCe
 					AActor* Actor = ActorReference.GetActor();
 					UPackage* NewActorPackage = Actor->GetExternalPackage();
 					check(Actor);
-					Actor->Rename(nullptr, World->PersistentLevel, REN_NonTransactional | REN_DontCreateRedirectors | REN_DoNotDirty);
+					Actor->Rename(nullptr, World->PersistentLevel, REN_NonTransactional | REN_DontCreateRedirectors | REN_DoNotDirty | REN_AllowPackageLinkerMismatch);
 
 					TArray<UObject*> DependantObjects;
 					ForEachObjectWithPackage(NewActorPackage, [&DependantObjects](UObject* Object)
 					{
 						DependantObjects.Add(Object);
 						return true;
-					}, false);
+					}, EGetObjectsFlags::None);
 
 					// Move back dependant objects into the previous actor package
 					for (UObject* DependantObject : DependantObjects) //-V1078
 					{
-						DependantObject->Rename(nullptr, Actor->GetExternalPackage(), REN_NonTransactional | REN_DontCreateRedirectors | REN_DoNotDirty);
+						DependantObject->Rename(nullptr, Actor->GetExternalPackage(), REN_NonTransactional | REN_DontCreateRedirectors | REN_DoNotDirty | REN_AllowPackageLinkerMismatch);
 					}
 				}
 				ActorReferences.Empty();
@@ -355,7 +355,7 @@ bool UWorldPartitionRenameDuplicateBuilder::RunInternal(UWorld* World, const FCe
 			TArray<FWorldPartitionReference> ActorReferences;
 			for (const TArray<FGuid>& ActorCluster : ActorClusters)
 			{
-				UE_LOG(LogWorldPartitionRenameDuplicateBuilder, Display, TEXT("Processing cluster with %d actor(s)"), ActorCluster.Num());
+				UE_LOGF(LogWorldPartitionRenameDuplicateBuilder, Display, "Processing cluster with %d actor(s)", ActorCluster.Num());
 				for (const FGuid& ActorGuid : ActorCluster)
 				{
 					// Duplicated actors don't need to be processed
@@ -415,13 +415,13 @@ bool UWorldPartitionRenameDuplicateBuilder::RunInternal(UWorld* World, const FCe
 				const FWorldPartitionActorDescInstance* NewActorDescInstance = NewWorld->GetWorldPartition()->GetActorDescInstance(DuplicatedGuid ? *DuplicatedGuid : SourceActorDescInstance->GetGuid());
 				if (!NewActorDescInstance)
 				{
-					UE_LOG(LogWorldPartitionRenameDuplicateBuilder, Warning, TEXT("Failed to find source actor for Actor: %s"), *SourceActorDescInstance->GetActorSoftPath().ToString());
+					UE_LOGF(LogWorldPartitionRenameDuplicateBuilder, Warning, "Failed to find source actor for Actor: %ls", *SourceActorDescInstance->GetActorSoftPath().ToString());
 				}
 				else
 				{
 					if (NewActorDescInstance->GetReferences().Num() != SourceActorDescInstance->GetReferences().Num())
 					{
-						UE_LOG(LogWorldPartitionRenameDuplicateBuilder, Warning, TEXT("Actor: %s and Source Actor: %s have mismatching reference count"), *NewActorDescInstance->GetActorSoftPath().ToString(), *SourceActorDescInstance->GetActorSoftPath().ToString());
+						UE_LOGF(LogWorldPartitionRenameDuplicateBuilder, Warning, "Actor: %ls and Source Actor: %ls have mismatching reference count", *NewActorDescInstance->GetActorSoftPath().ToString(), *SourceActorDescInstance->GetActorSoftPath().ToString());
 					}
 					else
 					{
@@ -430,7 +430,7 @@ bool UWorldPartitionRenameDuplicateBuilder::RunInternal(UWorld* World, const FCe
 							FGuid* DuplicateReferenceGuid = DuplicatedActorGuids.Find(ReferenceGuid);
 							if (!NewActorDescInstance->GetReferences().Contains(DuplicateReferenceGuid ? *DuplicateReferenceGuid : ReferenceGuid))
 							{
-								UE_LOG(LogWorldPartitionRenameDuplicateBuilder, Warning, TEXT("Actor: %s and Source Actor: %s have mismatching reference"), *NewActorDescInstance->GetActorSoftPath().ToString(), *SourceActorDescInstance->GetActorSoftPath().ToString());
+								UE_LOGF(LogWorldPartitionRenameDuplicateBuilder, Warning, "Actor: %ls and Source Actor: %ls have mismatching reference", *NewActorDescInstance->GetActorSoftPath().ToString(), *SourceActorDescInstance->GetActorSoftPath().ToString());
 							}
 						}
 					}
@@ -446,13 +446,13 @@ bool UWorldPartitionRenameDuplicateBuilder::RunInternal(UWorld* World, const FCe
 	{
 		UE_SCOPED_TIMER(TEXT("Delete source packages (-rename switch)"), LogWorldPartitionRenameDuplicateBuilder, Display);
 		
-		UE_LOG(LogWorldPartitionRenameDuplicateBuilder, Display, TEXT("Deleting %d packages"), PackagesToDelete.Num());
+		UE_LOGF(LogWorldPartitionRenameDuplicateBuilder, Display, "Deleting %d packages", PackagesToDelete.Num());
 		if (!PackageHelper.Delete(PackagesToDelete.Array()))
 		{
-			UE_LOG(LogWorldPartitionRenameDuplicateBuilder, Error, TEXT("Failed to delete source packages:"));
+			UE_LOGF(LogWorldPartitionRenameDuplicateBuilder, Error, "Failed to delete source packages:");
 			for (const FString& PackageToDelete : PackagesToDelete)
 			{
-				UE_LOG(LogWorldPartitionRenameDuplicateBuilder, Error, TEXT("    Package: %s"), *PackageToDelete);
+				UE_LOGF(LogWorldPartitionRenameDuplicateBuilder, Error, "    Package: %ls", *PackageToDelete);
 			}
 			return false;
 		}
@@ -492,7 +492,7 @@ bool UWorldPartitionRenameDuplicateBuilder::PostWorldTeardown(FPackageSourceCont
 		UE_SCOPED_TIMER(TEXT("Saving new redirector"), LogWorldPartitionRenameDuplicateBuilder, Display);
 		if (!UWorldPartitionBuilder::SavePackages({ RedirectorPackage }, PackageHelper))
 		{
-			UE_LOG(LogWorldPartitionRenameDuplicateBuilder, Error, TEXT("Failed to save redirector package: %s"), *RedirectorPackage->GetName());
+			UE_LOGF(LogWorldPartitionRenameDuplicateBuilder, Error, "Failed to save redirector package: %ls", *RedirectorPackage->GetName());
 			return false;
 		}
 
@@ -502,14 +502,14 @@ bool UWorldPartitionRenameDuplicateBuilder::PostWorldTeardown(FPackageSourceCont
 		{
 			Object->ClearFlags(RF_Standalone);
 			return true;
-		}, false);
+		}, EGetObjectsFlags::None);
 		FWorldPartitionHelpers::DoCollectGarbage();
 		check(!FindPackage(nullptr, *OriginalPackageName));
 
 		UWorld* RedirectedWorld = CastChecked<UWorld>(RedirectorPath.TryLoad());
 		if (!RedirectedWorld)
 		{
-			UE_LOG(LogWorldPartitionRenameDuplicateBuilder, Error, TEXT("Failed to validate redirector package: %s"), *RedirectorPackage->GetName());
+			UE_LOGF(LogWorldPartitionRenameDuplicateBuilder, Error, "Failed to validate redirector package: %ls", *RedirectorPackage->GetName());
 			return false;
 		}
 	}

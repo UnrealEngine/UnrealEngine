@@ -36,7 +36,7 @@ struct FChooserColumnBase
 	GENERATED_BODY()
 
 public:
-	virtual ~FChooserColumnBase() {}
+	virtual ~FChooserColumnBase() = default;
 	virtual void PostLoad() {}
 
 	virtual void Filter(FChooserEvaluationContext& Context, const FChooserIndexArray& IndexListIn, FChooserIndexArray& IndexListOut) const {}
@@ -75,6 +75,7 @@ public:
 
 	virtual void SetTestValue(TArrayView<const uint8> Value) {}
 	virtual FChooserParameterBase* GetInputValue() { return nullptr; }
+	virtual FInstancedStruct* GetInputValuePtr() { return nullptr; }
 
 	// Experimental, this feature might be removed without warning, not for production use
 	virtual int32 GetScratchAreaSize() const { return 0; }
@@ -88,7 +89,7 @@ public:
 	
 	virtual FName RowValuesPropertyName() { return FName(); }
 	virtual void SetNumRows(int32 NumRows) {}
-	virtual void DeleteRows(const TArray<uint32> & RowIndices) {}
+	virtual void DeleteRows(TArrayView<int> RowIndices) {}
 	virtual void MoveRow(int SourceIndex, int TargetIndex) {}
 	virtual void InsertRows(int Index, int Count) {}
 	virtual void CopyRow(FChooserColumnBase& SourceColumn, int SourceIndex, int TargetIndex) {}
@@ -97,6 +98,12 @@ public:
 	virtual UScriptStruct* GetInputBaseType() const { return nullptr; }
 	virtual const UScriptStruct* GetInputType() const { return nullptr; }
 	virtual void SetInputType(const UScriptStruct* Type) { }
+	virtual void InputValueChanged() {};
+
+	virtual bool HasPrimaryInput()
+	{
+		return true;
+	}
 
 	// random columns must go last, and get a special icon
 	// using a virtual fucntion to identify them (rather than hard coding a specific type) to potentially support multiple varieties of randomization column.
@@ -110,6 +117,8 @@ public:
 
 	virtual void AddToDetails(FInstancedPropertyBag& PropertyBag, int32 ColumnIndex, int32 RowIndex) {}
 	virtual void SetFromDetails(FInstancedPropertyBag& PropertyBag, int32 ColumnIndex, int32 RowIndex) {}
+
+	virtual void ReplaceReferences(UObject* ReferenceToReplace, UObject* ReplaceWith) {}
 #endif
 
 #if WITH_EDITORONLY_DATA
@@ -145,11 +154,14 @@ enum {  ChooserColumn_SpecialIndex_Fallback = -2 };
 			RowValuesProperty.Insert(DefaultRowValue, Index);\
 		}\
 	}\
-	virtual void DeleteRows(const TArray<uint32> & RowIndices ) override\
+	virtual void DeleteRows(TArrayView<int> RowIndices ) override\
 	{\
-		for(uint32 Index : RowIndices)\
+		for(int32 Index : RowIndices)\
 		{\
-			RowValuesProperty.RemoveAt(Index);\
+			if (RowValuesProperty.IsValidIndex(Index)) \
+			{\
+				RowValuesProperty.RemoveAt(Index);\
+			}\
 		}\
 	}\
 	virtual void MoveRow(int SourceRowIndex, int TargetRowIndex) override\
@@ -161,11 +173,15 @@ enum {  ChooserColumn_SpecialIndex_Fallback = -2 };
 	}\
 	virtual void CopyRow(FChooserColumnBase& SourceColumn, int SourceRowIndex, int TargetRowIndex) override\
 	{\
-		RowValuesProperty[TargetRowIndex]=static_cast<decltype(this)>(&SourceColumn)->RowValuesProperty[SourceRowIndex];\
+		if (RowValuesProperty.IsValidIndex(TargetRowIndex) && static_cast<decltype(this)>(&SourceColumn)->RowValuesProperty.IsValidIndex(SourceRowIndex)) \
+		{\
+			RowValuesProperty[TargetRowIndex]=static_cast<decltype(this)>(&SourceColumn)->RowValuesProperty[SourceRowIndex];\
+		}\
 	}\
 	virtual UScriptStruct* GetInputBaseType() const override { return ParameterType::StaticStruct(); };\
 	virtual const UScriptStruct* GetInputType() const override { return InputValue.IsValid() ? InputValue.GetScriptStruct() : nullptr; };\
 	virtual FChooserParameterBase* GetInputValue() override { return InputValue.GetMutablePtr<FChooserParameterBase>(); };\
+	virtual FInstancedStruct* GetInputValuePtr() override { return &InputValue; };\
 	virtual void SetInputType(const UScriptStruct* Type) override { InputValue.InitializeAs(Type); };
 
 #else

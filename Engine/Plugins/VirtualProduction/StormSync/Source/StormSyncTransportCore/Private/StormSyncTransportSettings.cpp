@@ -65,8 +65,8 @@ FString UStormSyncTransportSettings::GetServerEndpoint() const
 	// Report the previous error if we end up using the address from the settings.
 	if (bReportUdpSettingError)
 	{
-		UE_LOG(LogStormSyncTransportCore, Display,
-			TEXT("UStormSyncTransportSettings::GetServerEndpoint - Was unable to get UnicastEndpoint from UDPMessagingSettings, using \"%s\" instead.")
+		UE_LOGF(LogStormSyncTransportCore, Display,
+			"UStormSyncTransportSettings::GetServerEndpoint - Was unable to get UnicastEndpoint from UDPMessagingSettings, using \"%ls\" instead."
 			, *ServerAddress);
 	}
 

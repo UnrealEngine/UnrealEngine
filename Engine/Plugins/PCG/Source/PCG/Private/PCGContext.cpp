@@ -20,6 +20,7 @@
 #include "Metadata/Accessors/IPCGAttributeAccessor.h"
 #include "Metadata/Accessors/PCGAttributeAccessorKeys.h"
 #include "Metadata/Accessors/PCGAttributeAccessorHelpers.h"
+#include "Metadata/Accessors/PCGContainerAccessor.h"
 
 #include "GameFramework/Actor.h"
 #include "UObject/Package.h"
@@ -157,9 +158,17 @@ AActor* FPCGContext::GetTargetActor(const UPCGSpatialData* InSpatialData) const
 	{
 		return InSpatialData->TargetActor.Get();
 	}
-	else if (UPCGComponent* PCGComponent = Cast<UPCGComponent>(ExecutionSource.Get()))
+	else
 	{
-		return PCGComponent->GetOwner();
+		return GetTypedExecutionTarget<AActor>();
+	}
+}
+
+UObject* FPCGContext::GetExecutionTarget() const
+{
+	if (IPCGGraphExecutionSource* ExecutionSourcePtr = ExecutionSource.Get())
+	{
+		return ExecutionSourcePtr->GetExecutionState().GetTarget();
 	}
 	else
 	{
@@ -243,16 +252,41 @@ void FPCGContext::InitializeSettings(bool bSkipPostLoad)
 							continue;
 						}
 
-						FSoftObjectPath ObjectPath;
-						if (PCGAttributeAccessorHelpers::GetOverrideParamValue(*AttributeAccessor, ObjectPath))
+						// If we have a container on the param, we have to get all the paths
+						TArray<FSoftObjectPath> ObjectPaths;
+						if (ensure(Param.NumContainers <= 1))
 						{
-							FGCScopeGuard GCScope;
-							if (!ObjectPath.ResolveObject())
+							if (Param.NumContainers == 1 && ensure(AccessorResult.Keys.IsValid()))
 							{
-								// We have an override value that is not loaded. We need to schedule the task on the main thread.
-								bOverrideSettingsOnMainThread = true;
-								break;
+								ObjectPaths.SetNum(AccessorResult.Keys->GetNum());
+								if (!AttributeAccessor->GetRange<FSoftObjectPath>(ObjectPaths, 0, *AccessorResult.Keys, EPCGAttributeAccessorFlags::AllowBroadcastAndConstructible))
+								{
+									continue;
+								}
 							}
+							else
+							{
+								if (!PCGAttributeAccessorHelpers::GetOverrideParamValue(*AttributeAccessor, ObjectPaths.Emplace_GetRef()))
+								{
+									continue;
+								}
+							}
+
+							FGCScopeGuard GCScope;
+							for (const FSoftObjectPath& ObjectPath : ObjectPaths)
+							{
+								if (!ObjectPath.ResolveObject())
+								{
+									// We have an override value that is not loaded. We need to schedule the task on the main thread.
+									RequestToRunOnMainThread();
+									break;
+								}
+							}
+						}
+
+						if (CanExecuteOnlyOnMainThread())
+						{
+							break;
 						}
 					}
 				}
@@ -309,8 +343,8 @@ void FPCGContext::OverrideSettings()
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGContext::OverrideSettings);
 
 	// If we have to be on the main thread check it there. It is necessary for overrides of hard references that are not yet loaded. We can reset the flag afterwards.
-	check(!bOverrideSettingsOnMainThread || IsInGameThread());
-	bOverrideSettingsOnMainThread = false;
+	check(!bMustRunOnMainThread || IsInGameThread());
+	bMustRunOnMainThread = false;
 
 	// Use original settings to avoid recomputing OverridableParams() everytime
 	const UPCGSettings* OriginalSettings = GetOriginalSettings<UPCGSettings>();
@@ -339,14 +373,25 @@ void FPCGContext::OverrideSettings()
 		if (!SettingsWithOverride->GetClass()->IsChildOf(Param.PropertyClass))
 		{
 			UObject* ObjectPtr = GetExternalContainerForOverridableParam(Param);
+
 			if (ObjectPtr && ObjectPtr->IsA(Param.Properties[0]->GetOwnerClass()))
 			{
 				Container = ObjectPtr;
 			}
 			else if (!ObjectPtr)
 			{
-				// It's the responsability of the callee to make sure we have a valid memory space to read from.
-				Container = GetUnsafeExternalContainerForOverridableParam(Param);
+				FStructView StructView = GetExternalStructContainerForOverridableParam(Param);
+				if (StructView.IsValid() && StructView.GetScriptStruct() == Param.Properties[0]->GetOwnerStruct())
+				{
+					Container = StructView.GetMemory();
+				}
+				else if (!StructView.IsValid())
+				{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+					// It's the responsability of the callee to make sure we have a valid memory space to read from.
+					Container = GetUnsafeExternalContainerForOverridableParam(Param);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+				}
 			}
 		}
 		else
@@ -397,92 +442,55 @@ void FPCGContext::OverrideSettings()
 				PCGE_LOG_C(Warning, GraphAndLog, this, FText::Format(LOCTEXT("HasMultipleAttributeSetsOnOverridePin", "Multiple attribute sets were found on the {0}. We will use the first one."), OverridePinText));
 			}
 
-			if (AccessorResult.bHasMultipleDataInAttributeSet)
+			if (AccessorResult.bHasMultipleDataInAttributeSet && Param.NumContainers == 0)
 			{
 				PCGE_LOG_C(Warning, GraphAndLog, this, FText::Format(LOCTEXT("HasMultipleDataInAttributeSet", "Multi entry attribute set was found on the {0}. We will only use the first entry to override."), OverridePinText));
 			}
 		}
-
-		TUniquePtr<IPCGAttributeAccessor> PropertyAccessor = PCGAttributeAccessorHelpers::CreatePropertyChainAccessor(TArray<const FProperty*>(Param.Properties));
-		check(PropertyAccessor.IsValid());
-
-		const bool bParamOverridden = PCGMetadataAttribute::CallbackWithRightType(PropertyAccessor->GetUnderlyingType(), [this, &AttributeAccessor, &PropertyAccessor, &Param, &AttributeName, Container](auto Dummy) -> bool
+		
+		if (Param.NumContainers > 1)
 		{
-			using PropertyType = decltype(Dummy);
+			PCGLog::LogWarningOnGraph(FText::Format(LOCTEXT("TooManyContainers", "Property {0} is within multiple containers (i.e. array of array) which is not supported."), FText::FromName(Param.Label)), this);
+			continue;
+		}
+		
+		FPCGAttributeAccessorKeysSingleObjectPtr PropertyObjectKey(Container);
 
-			// Override were using the first entry (0) by default.
-			FPCGAttributeAccessorKeysEntries FirstEntry(PCGFirstEntryKey);
-					
-			PropertyType Value{};
-			if (!PCGAttributeAccessorHelpers::GetOverrideParamValue(*AttributeAccessor, Value))
-			{
-				PCGE_LOG_C(Warning, GraphAndLog, this, FText::Format(LOCTEXT("ConversionFailed", "Parameter '{0}' ({1}) cannot be converted from attribute '{2}' ({3})"),
-					FText::FromName(Param.Label), 
-					PCG::Private::GetTypeNameText(PCG::Private::MetadataTypes<PropertyType>::Id),
-					FText::FromName(AttributeName),
-					PCG::Private::GetTypeNameText(AttributeAccessor->GetUnderlyingType())));
-				
-				return false;
-			}
-
-			// Setting properties (ex: FSoftObjectPath) can end up doing StaticFindObject which needs to be protected from running at same time as GC
-			FGCScopeGuard GCScope;
-			FPCGAttributeAccessorKeysSingleObjectPtr PropertyObjectKey(Container);
-			PropertyAccessor->Set<PropertyType>(Value, PropertyObjectKey);
-
-			// Add some validation on Object Ptr overrides, to make sure that the object/class stored there has the right class
-			if constexpr (std::is_base_of_v<FSoftObjectPath, PropertyType>)
-			{
-				if (const FObjectPropertyBase* ObjectProperty = CastField<const FObjectPropertyBase>(Param.Properties.Last()))
-				{
-					if (PropertyAccessor->Get<PropertyType>(Value, PropertyObjectKey))
-					{
-						bool bInvalid = false;
-						if constexpr (std::is_same_v<FSoftObjectPath, PropertyType>)
-						{
-							if (const UObject* Object = Value.ResolveObject())
-							{
-								bInvalid = ObjectProperty->PropertyClass && Object->GetClass() && !Object->GetClass()->IsChildOf(ObjectProperty->PropertyClass);
-							}
-						}
-						else if constexpr (std::is_same_v<FSoftClassPath, PropertyType>)
-						{
-							UClass* Subclass = nullptr;
-							if (const FClassProperty* ClassProp = CastField<const FClassProperty>(Param.Properties.Last()))
-							{
-								Subclass = ClassProp->MetaClass;
-							}
-							else if (const FSoftClassProperty* SoftClassProp = CastField<const FSoftClassProperty>(Param.Properties.Last()))
-							{
-								Subclass = SoftClassProp->MetaClass;
-							}
-							else
-							{
-								// TODO: should we use prop -> GetOwnerProperty()->GetClassMetadata(TEXT("MetaClass")) ?
-								bInvalid = true;
-							}
-
-							const UClass* ValueClass = (bInvalid ? nullptr : Cast<UClass>(Value.ResolveObject()));
-
-							if (ValueClass)
-							{
-								bInvalid = !Subclass || !ValueClass->IsChildOf(Subclass);
-							}
-						}
-
-						if (bInvalid)
-						{
-							PCGE_LOG_C(Error, GraphAndLog, this, FText::Format(LOCTEXT("WrongObjectClass", "Parameter '{0}' was set with an attribute that is not a child class. It will be nulled out."), FText::FromName(Param.Label)));
-							PropertyAccessor->Set<PropertyType>(PropertyType{}, PropertyObjectKey);
-						}
-					}
-				}
-			}
-
-			return true;
-		});
-
-		if (bParamOverridden)
+		// To support old flows, use the old accessors to access the attribute, only in single value and if the descriptors don't match.
+		const FPCGMetadataAttributeDesc PropertyDesc = FPCGMetadataAttributeDesc::CreateFromProperty(Param.Properties.Last());
+		const bool bDescriptorsMatch = PropertyDesc.IsSameType(AttributeAccessor->GetUnderlyingDesc());
+		const bool bUseGenericAccessors = PropertyDesc.IsValid() && (!AttributeAccessor->GetUnderlyingDesc().IsSingleValue() || bDescriptorsMatch);
+		
+		TUniquePtr<IPCGAttributeAccessor> PropertyAccessor;
+		
+		if (PCGAttributeAccessorHelpers::IsPropertyAccessorSupported(Param.Properties.Last(), bUseGenericAccessors))
+		{
+			PropertyAccessor = Param.NumContainers == 1
+				? PCGContainerAccessorHelpers::MakeContainerAccessor(Param.Properties, bUseGenericAccessors)
+				: PCGAttributeAccessorHelpers::CreatePropertyChainAccessor(TArray<const FProperty*>(Param.Properties), bUseGenericAccessors);
+		}
+		
+		if (!PropertyAccessor.IsValid() || (Param.NumContainers == 1 && !AccessorResult.Keys))
+		{
+			continue;
+		}
+		
+		FPCGAttributeAccessorKeysEntries FirstEntry(PCGFirstEntryKey);
+		// If we are converting single value attribute to array attribute we need to use the keys, otherwise it is the first entry and a count of 1
+		const bool bSingleValueToArrayConversion = AttributeAccessor->GetUnderlyingDesc().IsSingleValue() && Param.NumContainers == 1 && AccessorResult.Keys;
+		const int32 Count = bSingleValueToArrayConversion ? AccessorResult.Keys->GetNum() : 1;
+		const IPCGAttributeAccessorKeys& AttributeKeys = bSingleValueToArrayConversion ? *AccessorResult.Keys : FirstEntry;
+		
+		const bool bParamOverridden = AttributeAccessor->CopyTo(AttributeKeys, *PropertyAccessor, PropertyObjectKey, /*Index=*/ 0, /*Count=*/ Count, EPCGAttributeAccessorFlags::AllowBroadcastAndConstructible | EPCGAttributeAccessorFlags::AllowRangeOfValuesIntoSingleContainer);
+		if (!bParamOverridden)
+		{
+			PCGE_LOG_C(Warning, GraphAndLog, this, FText::Format(LOCTEXT("ConversionFailed", "Parameter '{0}' ({1}) cannot be converted from attribute '{2}' ({3})"),
+				FText::FromName(Param.Label), 
+				PropertyAccessor->GetUnderlyingDesc().GetTypeText(),
+				FText::FromName(AttributeName),
+				AttributeAccessor->GetUnderlyingDesc().GetTypeText()));
+		}
+		else
 		{
 			OverriddenParams.Add(&Param);
 		}
@@ -547,7 +555,24 @@ bool FPCGContext::IsExecutingGraphInspected() const
 	const FPCGStack* StackPtr = GetStack();
 	const UPCGGraph* Graph = StackPtr ? StackPtr->GetGraphForCurrentFrame() : nullptr;
 
-	return Graph && Graph->IsInspecting() && Graph->GetInspectedStack() == *StackPtr;
+	return Graph && Graph->IsSameInspectedStack(*StackPtr);
+}
+
+AActor* FPCGContext::GetDebugDisplayActor() const
+{
+	if (AActor* Actor = GetTypedExecutionTarget<AActor>())
+	{
+		return Actor;
+	}
+	else if (IPCGGraphExecutionSource* ExecutionSourcePtr = ExecutionSource.Get())
+	{
+		if (UPCGSubsystem* PCGSubsystem = Cast<UPCGSubsystem>(ExecutionSource->GetExecutionState().GetSubsystem()))
+		{
+			return PCGSubsystem->GetOrCreateDebugActor();
+		}
+	}
+
+	return nullptr;
 }
 #endif // WITH_EDITOR
 
@@ -645,6 +670,18 @@ void FPCGContext::InitializeGraphExecutor(FPCGContext* InContext)
 	InContext->GraphExecutor = GraphExecutor;
 }
 
+bool FPCGContext::IsCacheEnabled()
+{
+	IPCGGraphExecutionSource* Source = ExecutionSource.IsValid() ? ExecutionSource.Get() : nullptr;
+	if (Source && !Source->GetExecutionState().IsCacheEnabled())
+	{
+		return false;
+	}
+
+	TSharedPtr<FPCGGraphExecutor> Executor = GraphExecutor.Pin();
+	return Executor && Executor->GetCache().IsEnabled();
+}
+
 void FPCGContext::StoreInCache(const FPCGStoreInCacheParams& Params, const FPCGDataCollection& InOutput)
 {
 	if (TSharedPtr<FPCGGraphExecutor> Executor = GraphExecutor.Pin())
@@ -663,6 +700,42 @@ bool FPCGContext::GetFromCache(const FPCGGetFromCacheParams& Params, FPCGDataCol
 	{
 		return false;
 	}
+}
+
+
+namespace PCGContext
+{
+	thread_local FPCGContext* ThisThreadContext = nullptr;
+}
+
+FPCGContext* FPCGContext::GetContextForThread()
+{
+	return PCGContext::ThisThreadContext;
+}
+
+FPCGSourceDataContainer* FPCGContext::GetSourceDataContainer()
+{
+	IPCGGraphExecutionSource* Source = ExecutionSource.IsValid() ? ExecutionSource.Get() : nullptr;
+	return Source ? Source->GetExecutionState().GetSourceDataContainer() : nullptr;
+}
+
+const FPCGSourceDataContainer* FPCGContext::GetSourceDataContainer() const
+{
+	const IPCGGraphExecutionSource* Source = ExecutionSource.IsValid() ? ExecutionSource.Get() : nullptr;
+	return Source ? Source->GetExecutionState().GetSourceDataContainer() : nullptr;
+}
+
+FPCGContextScope::FPCGContextScope(FPCGContext* InContext)
+{
+	PreviousContext = PCGContext::ThisThreadContext;
+	ThisContext = InContext;
+	PCGContext::ThisThreadContext = InContext;
+}
+
+FPCGContextScope::~FPCGContextScope()
+{
+	checkf(PCGContext::ThisThreadContext == ThisContext, TEXT("Multiple scope are destroyed in the wrong order"));
+	PCGContext::ThisThreadContext = PreviousContext;
 }
 
 #undef LOCTEXT_NAMESPACE

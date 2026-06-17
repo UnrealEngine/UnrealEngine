@@ -9,7 +9,7 @@
 #include "MuT/ASTOpSwitch.h"
 #include "MuT/ASTOpMeshAddMetadata.h"
 #include "MuT/ASTOpMeshProject.h"
-#include "MuR/ModelPrivate.h"
+#include "MuR/Model.h"
 #include "MuR/RefCounted.h"
 #include "MuR/Types.h"
 #include "Containers/Map.h"
@@ -80,16 +80,18 @@ namespace UE::Mutable::Private
 
 
 	//-------------------------------------------------------------------------------------------------
-	uint64 ASTOpImageRasterMesh::Hash() const
+	uint32 ASTOpImageRasterMesh::Hash() const
 	{
-		uint64 res = std::hash<EOpType>()(GetOpType());
-		hash_combine(res, mesh.child().get());
-		hash_combine(res, image.child().get());
-		hash_combine(res, angleFadeProperties.child().get());
-		hash_combine(res, mask.child().get());
-		hash_combine(res, projector.child().get());
-		hash_combine(res, BlockId);
-		return res;
+		uint32 Result = GetTypeHash(GetOpType());
+		
+		Result = HashCombineFast(Result, GetTypeHash(mesh));
+		Result = HashCombineFast(Result, GetTypeHash(image));
+		Result = HashCombineFast(Result, GetTypeHash(angleFadeProperties));
+		Result = HashCombineFast(Result, GetTypeHash(mask));
+		Result = HashCombineFast(Result, GetTypeHash(projector));
+		Result = HashCombineFast(Result, GetTypeHash(BlockId));
+		
+		return Result;
 	}
 
 
@@ -132,12 +134,12 @@ namespace UE::Mutable::Private
 
 
 	//-------------------------------------------------------------------------------------------------
-	void ASTOpImageRasterMesh::Link(FProgram& program, FLinkerOptions*)
+	void ASTOpImageRasterMesh::Link(FProgram& Program, FLinkerOptions*)
 	{
 		// Already linked?
-		if (!linkedAddress)
+		if (!LinkedAddress)
 		{
-			OP::ImageRasterMeshArgs Args;
+			FOperation::ImageRasterMeshArgs Args;
 			FMemory::Memzero(Args);
 
 			Args.BlockId = BlockId;
@@ -155,35 +157,55 @@ namespace UE::Mutable::Private
 			Args.SamplingMethod = static_cast<uint8>(SamplingMethod);
 			Args.MinFilterMethod = static_cast<uint8>(MinFilterMethod);
 
-			if (mesh) Args.mesh = mesh->linkedAddress;
-			if (image) Args.image = image->linkedAddress;
-			if (angleFadeProperties) Args.angleFadeProperties = angleFadeProperties->linkedAddress;
-			if (mask) Args.mask = mask->linkedAddress;
-			if (projector) Args.projector = projector->linkedAddress;
+			if (mesh) 
+			{
+				Args.mesh = mesh->LinkedAddress;
+			}
 
-			linkedAddress = (OP::ADDRESS)program.OpAddress.Num();
-			program.OpAddress.Add((uint32)program.ByteCode.Num());
-			AppendCode(program.ByteCode, GetOpType());
-			AppendCode(program.ByteCode, Args);
+			if (image) 
+			{
+				Args.image = image->LinkedAddress;
+			}
+
+			if (angleFadeProperties) 
+			{
+				Args.angleFadeProperties = angleFadeProperties->LinkedAddress;
+			}
+
+			if (mask) 
+			{
+				Args.mask = mask->LinkedAddress;
+			}
+
+			if (projector) 
+			{
+				Args.projector = projector->LinkedAddress;
+			}
+
+			++Program.NumOps;
+			LinkedAddress = MakeProgramAddress(GetOpType(), Program.ByteCode.Num());
+			
+			AppendCode(Program.ByteCode, GetOpType());
+			AppendCode(Program.ByteCode, Args);
 		}
 	}
 
 
 	//-------------------------------------------------------------------------------------------------
-	FImageDesc ASTOpImageRasterMesh::GetImageDesc(bool returnBestOption, FGetImageDescContext* context) const 
+	FImageDesc ASTOpImageRasterMesh::GetImageDesc(bool returnBestOption, FGetImageDescContext* Context) const
 	{
-		FImageDesc res;
+		FImageDesc Result;
 
 		// Local context in case it is necessary
-		FGetImageDescContext localContext;
-		if (!context)
+		FGetImageDescContext LocalContext;
+		if (!Context)
 		{
-			context = &localContext;
+			Context = &LocalContext;
 		}
 		else
 		{
 			// Cached result?
-			FImageDesc* PtrValue = context->m_results.Find(this);
+			FImageDesc* PtrValue = Context->m_results.Find(this);
 			if (PtrValue)
 			{
 				return *PtrValue;
@@ -193,19 +215,16 @@ namespace UE::Mutable::Private
 		// Actual work
 		if (image)
 		{
-			res = image->GetImageDesc( returnBestOption, context);
-			res.m_size[0] = SizeX;
-			res.m_size[1] = SizeY;
+			Result = image->GetImageDesc( returnBestOption, Context);
+			Result.m_size[0] = SizeX;
+			Result.m_size[1] = SizeY;
 		}
 
 
 		// Cache the result
-		if (context)
-		{
-			context->m_results.Add(this, res);
-		}
+		Context->m_results.Add(this, Result);
 
-		return res;
+		return Result;
 	}
 
 

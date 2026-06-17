@@ -2,6 +2,8 @@
 
 #include "CrashDebugHelperMac.h"
 #include "Misc/EngineVersion.h"
+#include "Apple/AppleStringUtils.h"
+#include "Apple/ScopeAutoreleasePool.h"
 #include "Apple/ApplePlatformSymbolication.h"
 #include "CrashReporter.h"
 #include "CrashDebugHelperPrivate.h"
@@ -287,13 +289,21 @@ static int32 ParseExceptionCode(TCHAR const* CrashLog, uint32& OutExceptionCode)
 			{
 				OutExceptionCode = SIGTRAP;
 			}
+			else if(Buffer.Find(TEXT("SIGUSR1")) != INDEX_NONE)
+			{
+				OutExceptionCode = SIGUSR1;
+			}
+			else if(Buffer.Find(TEXT("SIGUSR2")) != INDEX_NONE)
+			{
+				OutExceptionCode = SIGUSR2;
+			}
 			else if(Buffer.IsNumeric())
 			{
 				Found = swscanf(TCHAR_TO_WCHAR(*Buffer), WTEXT("%u"), &OutExceptionCode);
 			}
 			else
 			{
-				ensure(false);
+				UE_LOGF(LogCrashDebugHelper, Warning, "Unrecognized exception code: %ls", *Buffer);
 				OutExceptionCode = SIGUSR1;
 			}
 		}
@@ -567,7 +577,7 @@ bool FCrashDebugHelperMac::ParseCrashDump(const FString& InCrashDumpName, FCrash
 
 	if (bInitialized == false)
 	{
-		UE_LOG(LogCrashDebugHelper, Warning, TEXT("ParseCrashDump: CrashDebugHelper not initialized"));
+		UE_LOGF(LogCrashDebugHelper, Warning, "ParseCrashDump: CrashDebugHelper not initialized");
 		return false;
 	}
 	
@@ -587,6 +597,7 @@ bool FCrashDebugHelperMac::ParseCrashDump(const FString& InCrashDumpName, FCrash
 			// Replace the binary PLCrashReporter file with an easily readable text dump
 			FFileHelper::SaveStringToFile(CrashDump, *InCrashDumpName);
 		}
+		[CrashLog release];
 	}
 	
 	if ( !CrashDump.IsEmpty() || FFileHelper::LoadFileToString( CrashDump, *InCrashDumpName ) )
@@ -647,6 +658,7 @@ bool FCrashDebugHelperMac::CreateMinidumpDiagnosticReport( const FString& InCras
 				// Replace the binary PLCrashReporter file with an easily readable text dump
 				FFileHelper::SaveStringToFile(CrashDump, *InCrashDumpName);
             }
+			[CrashLog release];
         }
     }
 	

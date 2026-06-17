@@ -2,6 +2,7 @@
 #pragma once
 
 #include "Containers/Map.h"
+#include "Delegates/IDelegateInstance.h"
 #include "Interfaces/MetasoundOutputFormatInterfaces.h"
 #include "MetasoundDocumentInterface.h"
 #include "MetasoundDynamicOperatorTransactor.h"
@@ -183,7 +184,7 @@ public:
 	// Adds transaction listener which allows objects to respond to when certain graph operations are applied from anywhere (adding or removing nodes, edges, pages, etc.)
 	// Currently there is no guarantee all transactions will be represented until the Controller API is fully deprecated! (ex. if a node or edge is added or removed via a
 	// controller API call, the transaction will be missed). OnBuilderReloaded is however guaranteed to be called on mutable controller creation.
-	UE_API void AddTransactionListener(TSharedRef<Metasound::Frontend::IDocumentBuilderTransactionListener> BuilderListener);
+	UE_API FDelegateHandle AddTransactionListener(TSharedRef<Metasound::Frontend::IDocumentBuilderTransactionListener> BuilderListener);
 
 #if WITH_EDITOR
 	UE_API bool ClearMemberMetadata(const FGuid& InMemberID);
@@ -323,7 +324,14 @@ public:
 	// Returns output's parent node if the input is valid, otherwise returns invalid node handle.
 	UFUNCTION(BlueprintCallable, Category = "Audio|MetaSound|Builder", meta = (ExpandEnumAsExecs = "OutResult"))
 	UE_API UPARAM(DisplayName = "Node Class Version") FMetasoundFrontendVersion FindNodeClassVersion(const FMetaSoundNodeHandle& NodeHandle, EMetaSoundBuilderResult& OutResult);
-	
+
+	// Returns copy of the builder's template. Returns success if the builder has a template set, fails if not.
+	UFUNCTION(BlueprintCallable, Category = "Audio|MetaSound|Builder", meta = (ExpandEnumAsExecs = "OutResult"))
+	UE_API TInstancedStruct<FMetaSoundFrontendDocumentTemplate> GetDocumentTemplate(EMetaSoundBuilderResult& OutResult) const;
+
+	UFUNCTION(BlueprintCallable, Category = "Audio|MetaSound|Builder", meta = (DeprecatedFunction, DeprecationMessage = "5.8 - Use GetDocumentTemplate instead", ExpandEnumAsExecs = "OutResult"))
+	TInstancedStruct<FMetaSoundFrontendDocumentTemplate> GetConfiguration(EMetaSoundBuilderResult& OutResult) const { return GetDocumentTemplate(OutResult); }
+
 	// Gets names of all graph inputs. 
 	UFUNCTION(BlueprintCallable, Category = "Audio|MetaSound|Builder", meta = (ExpandEnumAsExecs = "OutResult"))
 	UE_API UPARAM(DisplayName = "Graph Inputs") TArray<FName> GetGraphInputNames(EMetaSoundBuilderResult& OutResult) const;
@@ -333,8 +341,9 @@ public:
 	UE_API UPARAM(DisplayName = "Graph Outputs") TArray<FName> GetGraphOutputNames(EMetaSoundBuilderResult& OutResult) const;
 	
 	// Gets the graph input's default literal value.
-	UFUNCTION(BlueprintCallable, Category = "Audio|MetaSound|Builder", meta = (ExpandEnumAsExecs = "OutResult"))
-	UE_API UPARAM(DisplayName = "Literal Value") FMetasoundFrontendLiteral GetGraphInputDefault(FName InputName, EMetaSoundBuilderResult& OutResult) const;
+	//  @param PageName	If the page name is not specified or not found, the builder's current build page will be used (which can be set in the MetaSound editor).
+	UFUNCTION(BlueprintCallable, Category = "Audio|MetaSound|Builder", meta = (ExpandEnumAsExecs = "OutResult", AdvancedDisplay = "PageName"))
+	UE_API UPARAM(DisplayName = "Literal Value") FMetasoundFrontendLiteral GetGraphInputDefault(FName InputName, EMetaSoundBuilderResult& OutResult, FName PageName = FName()) const;
 
 	// Gets the graph variable's default literal value.
 	UFUNCTION(BlueprintCallable, Category = "Audio|MetaSound|Builder", meta = (ExpandEnumAsExecs = "OutResult"))
@@ -343,6 +352,10 @@ public:
 	// Returns the MetaSound asset's graph class name (used by the MetaSound Node Class Registry)
 	UFUNCTION(BlueprintCallable, Category = "Audio|MetaSound|Builder|Advanced", meta = (DisplayName = "Get MetaSound Class Name"))
 	UE_API UPARAM(DisplayName = "Class Name") FMetasoundFrontendClassName GetRootGraphClassName() const;
+
+	// Returns the interface to the MetaSound the builder is acting on.
+	UFUNCTION(BlueprintCallable, Category = "Audio|MetaSound|Builder")
+	UE_API UPARAM(DisplayName = "MetaSound") TScriptInterface<IMetaSoundDocumentInterface> GetMetaSound() const;
 
 	// Returns node input's data if valid (including things like name and datatype).
 	UFUNCTION(BlueprintCallable, Category = "Audio|MetaSound|Builder", meta = (ExpandEnumAsExecs = "OutResult"))
@@ -396,10 +409,15 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Audio|MetaSound|Builder", meta = (ExpandEnumAsExecs = "OutResult"))
 	UE_API void ConvertFromPreset(EMetaSoundBuilderResult& OutResult);
 
-	// Convert this builder to a MetaSound source preset with the given referenced source builder 
+	// Convert this builder to a MetaSound preset using the given MetaSoundDocumentInterface as its parent.
 	UFUNCTION(BlueprintCallable, Category = "Audio|MetaSound|Builder", meta = (ExpandEnumAsExecs = "OutResult"))
-	UE_API void ConvertToPreset(const TScriptInterface<IMetaSoundDocumentInterface>& ReferencedNodeClass, EMetaSoundBuilderResult& OutResult);
+	UE_API void ConvertToPreset(UPARAM(DisplayName = "Parent Node Class") const TScriptInterface<IMetaSoundDocumentInterface>& ReferencedNodeClass, EMetaSoundBuilderResult& OutResult);
 
+	// Removes input literal defaults for all pages if set, reverting the value to the class defaults
+	// Returns success if values reset, false if not (i.e. wasn't set to begin with).
+	UFUNCTION(BlueprintCallable, Category = "Audio|MetaSound|Builder", meta = (ExpandEnumAsExecs = "OutResult"))
+	UE_API void ResetGraphInputDefaults(FName Name, EMetaSoundBuilderResult& OutResult);
+	
 #if WITH_EDITORONLY_DATA
 	// Removes all graph pages except the default.  If bClearDefaultPage is true, clears the default graph page implementation.
 	UE_API void ResetGraphPages(bool bClearDefaultPage);
@@ -409,6 +427,12 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Audio|MetaSound|Builder", meta = (ExpandEnumAsExecs = "OutResult"))
 	UE_API void RemoveGraphInput(FName Name, EMetaSoundBuilderResult& OutResult);
 
+	// Removes graph input literal default if set, reverting the value to the class default
+	// @param PageName If the page name is not specified or not found, the builder's current build page will be used (which can be set in the MetaSound editor).
+	// Returns success if value was removed, false if not removed (i.e. wasn't set to begin with).
+	UFUNCTION(BlueprintCallable, Category = "Audio|MetaSound|Builder", meta = (ExpandEnumAsExecs = "OutResult", AdvancedDisplay = "PageName"))
+	UE_API void RemoveGraphInputDefault(FName Name, EMetaSoundBuilderResult& OutResult, FName PageName = FName());
+	
 	// Removes output from all paged graphs if it exists; sets result to succeeded if it was removed and failed if it was not.
 	UFUNCTION(BlueprintCallable, Category = "Audio|MetaSound|Builder", meta = (ExpandEnumAsExecs = "OutResult"))
 	UE_API void RemoveGraphOutput(FName Name, EMetaSoundBuilderResult& OutResult);
@@ -457,6 +481,32 @@ public:
 	UE_API void SetAuthor(const FString& InAuthor);
 #endif // WITH_EDITOR
 
+	// Sets the given builder's template and immediately configures the MetaSound.
+	UFUNCTION(BlueprintCallable, Category = "Audio|MetaSound|Builder")
+	UE_API void SetTemplate(TInstancedStruct<FMetaSoundFrontendDocumentTemplate> Configuration);
+
+	UFUNCTION(BlueprintCallable, Category = "Audio|MetaSound|Builder", meta = (DeprecatedFunction, DeprecationMessage = "5.8 - Use SetTemplate instead"))
+	void SetConfiguration(TInstancedStruct<FMetaSoundFrontendDocumentTemplate> Configuration) { SetTemplate(MoveTemp(Configuration)); }
+
+	// Passes view of struct along for mutating properties, firing OnDocumentTemplateChanged on completion and immediately reconfigures the MetaSound.
+	UE_API void SetTemplateProperties(TFunctionRef<void(TStructView<FMetaSoundFrontendDocumentTemplate>)> SetPropertiesFunction);
+
+	UE_DEPRECATED(5.8, "Use SetTemplateProperties() instead")
+	void SetConfigurationProperties(TFunctionRef<void(TStructView<FMetaSoundFrontendDocumentTemplate>)> SetPropertiesFunction) { SetTemplateProperties(SetPropertiesFunction); }
+
+	template <typename TConfig>
+	bool SetTemplateProperties(TFunctionRef<void(TConfig&)> SetPropertyFunction)
+	{
+		const bool bConfigUpdated = GetBuilder().SetTemplateProperties(SetPropertyFunction);
+		if (bConfigUpdated)
+		{
+			PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+			GetBuilder().ConfigureDocument();
+			PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+		}
+		return bConfigUpdated;
+	}
+
 	// Sets the node's input default value (used if no connection to the given node input is present)
 	UFUNCTION(BlueprintCallable, Category = "Audio|MetaSound|Builder", meta = (ExpandEnumAsExecs = "OutResult"))
 	UE_API void SetNodeInputDefault(const FMetaSoundBuilderNodeInputHandle& NodeInputHandle, const FMetasoundFrontendLiteral& Literal, EMetaSoundBuilderResult& OutResult);
@@ -485,10 +535,12 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Audio|MetaSound|Builder", meta = (ExpandEnumAsExecs = "OutResult"))
 	UE_API void SetGraphInputDataType(FName InputName, FName DataType, EMetaSoundBuilderResult& OutResult);
 
-	// Sets the input node's default value, overriding the default provided by the referenced graph if the graph is a preset.
-	UFUNCTION(BlueprintCallable, Category = "Audio|MetaSound|Builder", meta = (ExpandEnumAsExecs = "OutResult"))
-	UE_API void SetGraphInputDefault(FName InputName, const FMetasoundFrontendLiteral& Literal, EMetaSoundBuilderResult& OutResult);
-	
+	/* Sets the input node's default value, overriding the default provided by the referenced graph if the graph is a preset.
+	*  @param PageName	If the page name is not specified or not found, the builder's current build page will be used (which can be set in the MetaSound editor).
+	*/
+	UFUNCTION(BlueprintCallable, Category = "Audio|MetaSound|Builder", meta = (ExpandEnumAsExecs = "OutResult", AdvancedDisplay = "PageName"))
+	UE_API void SetGraphInputDefault(FName InputName, const FMetasoundFrontendLiteral& Literal, EMetaSoundBuilderResult& OutResult, FName PageName = FName());	
+
 	// Sets the given graph input's name to the new name. 
 	// Result succeeds if the name was successfully changed or the new name is the same as the old name, and fails if the given input name doesn't exist.
 	UFUNCTION(BlueprintCallable, Category = "Audio|MetaSound|Builder", meta = (ExpandEnumAsExecs = "OutResult"))
@@ -574,20 +626,13 @@ public:
 
 	// Initializes builder given an existing document interface 
 	UE_API void Initialize(TScriptInterface<IMetaSoundDocumentInterface>& DocInterface);
-
-
+	
 protected:
 	virtual void BuildAndOverwriteMetaSoundInternal(TScriptInterface<IMetaSoundDocumentInterface> ExistingMetaSound, bool bForceUniqueClassName) const PURE_VIRTUAL(UMetaSoundBuilderBase::BuildAndOverwriteMetaSoundInternal, ;);
 	UE_API virtual void InitDelegates(Metasound::Frontend::FDocumentModifyDelegates& OutDocumentDelegates);
 
 	virtual void OnAssetReferenceAdded(TScriptInterface<IMetaSoundDocumentInterface> DocInterface) PURE_VIRTUAL(UMetaSoundBuilderBase::OnAssetReferenceAdded, );
 	virtual void OnRemovingAssetReference(TScriptInterface<IMetaSoundDocumentInterface> DocInterface) PURE_VIRTUAL(UMetaSoundBuilderBase::OnRemovingAssetReference, );
-
-	UE_DEPRECATED(5.5, "Moved to internal implementation")
-	virtual void CreateTransientBuilder() { };
-
-	UE_DEPRECATED(5.5, "Moved to 'Reload', to enforce generation of new delegates")
-	UE_API void InvalidateCache(bool bPrimeCache = false);
 
 	// Runs build, conforming the document and corresponding object data on a MetaSound UObject to that managed by this builder.
 	template <typename UClassType>
@@ -646,12 +691,9 @@ protected:
 			MetaSound->UpdateAndRegisterForExecution(RegOptions);
 		}
 
-		UE_LOG(LogMetaSound, VeryVerbose, TEXT("MetaSound '%s' built from '%s'"), *BuilderOptions.Name.ToString(), *GetFullName());
+		UE_LOGF(LogMetaSound, VeryVerbose, "MetaSound '%ls' built from '%ls'", *BuilderOptions.Name.ToString(), *GetFullName());
 		return *MetaSound;
 	}
-
-	UE_DEPRECATED(5.4, "Use UMetaSoundBuilderDocument::Create instead")
-	UE_API UMetaSoundBuilderDocument* CreateTransientDocumentObject() const;
 
 	// Only registers provided MetaSound's graph class and referenced graphs recursively if
 	// it has yet to be registered or if it has an attached builder reporting outstanding

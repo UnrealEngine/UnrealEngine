@@ -209,7 +209,7 @@ class UMovieSceneTrack
 public:
 
 	MOVIESCENE_API UMovieSceneTrack(const FObjectInitializer& InInitializer);
-	~UMovieSceneTrack() {};
+	~UMovieSceneTrack() = default;
 
 public:
 
@@ -223,9 +223,16 @@ public:
 	FMovieSceneTrackDisplayOptions DisplayOptions;
 #endif
 
+	/* Parent track for this track. If a parent track is set, the track won't show up under the object binding. */
+	UPROPERTY()
+	TObjectPtr<UMovieSceneTrack> ParentTrack = nullptr;
+
 	/** Optional dynamic condition for whether this track/any of the sections on this track evaluates at runtime. */
 	UPROPERTY(EditAnywhere, Category = "Track")
 	FMovieSceneConditionContainer ConditionContainer;
+
+	UPROPERTY()
+	bool bAutoExpandToKeyframes = true;
 
 	/**
 	 * Gets what kind of blending is supported by this section
@@ -479,6 +486,9 @@ public:
 	 * @return Whether this track supports this section class type
 	 */
 	virtual bool SupportsType(TSubclassOf<UMovieSceneSection> SectionClass) const PURE_VIRTUAL(UMovieSceneTrack::SupportsType, return false;);
+
+	/** The decoration container associated with the given row, or null if this track has no per-row containers. */
+	virtual UMovieSceneDecorationContainerObject* GetDecorationContainerForRow(int32 RowIndex) const { return nullptr; }
 
 	// Parameter structs that only exist to differentiate overloads from IMovieSceneTrackVirtualAPI
 	struct FSectionParameter

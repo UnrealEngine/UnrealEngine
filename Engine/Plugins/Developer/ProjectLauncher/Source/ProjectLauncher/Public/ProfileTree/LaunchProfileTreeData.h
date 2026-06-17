@@ -53,10 +53,10 @@ namespace ProjectLauncher
 		bool IsSet() const;
 
 		/* Returns true if the given profile has one of the associated errors. */
-		bool HasError( ILauncherProfileRef Profile ) const;
+		bool HasError( ILauncherProfileRef Profile, ILauncherProfileUATCommandPtr UATCommand ) const;
 
 		/* Collects error text from the profile for display. */
-		void GetErrorText( ILauncherProfileRef Profile, TArray<FString>& ErrorLines ) const;
+		void GetErrorText( ILauncherProfileRef Profile, ILauncherProfileUATCommandPtr UATCommand, TArray<FString>& ErrorLines ) const;
 
 	private:
 		bool bIsSet = false;                                             // whether this validation has been configured
@@ -109,7 +109,7 @@ namespace ProjectLauncher
 			FGetBool IsEnabled = nullptr;
 			FValidation Validation;
 		};
-		UE_API FLaunchProfileTreeNode& AddBoolean( FText InName, FBooleanCallbacks&& BooleanCallbacks );
+		UE_API FLaunchProfileTreeNode& AddBoolean( FText InName, FBooleanCallbacks&& BooleanCallbacks, FText ToolTipText = FText::FromString(""));
 
 		/* String-specific callbacks. */
 		struct FStringCallbacks
@@ -121,10 +121,10 @@ namespace ProjectLauncher
 			FGetBool IsEnabled = nullptr;
 			FValidation Validation;
 		};
-		UE_API FLaunchProfileTreeNode& AddString( FText InName, FStringCallbacks&& StringCallbacks );
-		UE_API FLaunchProfileTreeNode& AddDirectoryString(FText InName, FStringCallbacks&& StringCallbacks);
+		UE_API FLaunchProfileTreeNode& AddString( FText InName, FStringCallbacks&& StringCallbacks, FText ToolTipText = FText::FromString(""), FText HintText = FText::FromString(""));
+		UE_API FLaunchProfileTreeNode& AddDirectoryString(FText InName, FStringCallbacks&& StringCallbacks, bool InMakeRelative = true, FText ToolTipText = FText::FromString(""));
 		UE_API FLaunchProfileTreeNode& AddFileString(FText InName, FStringCallbacks&& StringCallbacks, FString FileFilter = TEXT("All files (*.*)|*.*"));
-		UE_API FLaunchProfileTreeNode& AddCommandLineString( FText InName, FStringCallbacks&& StringCallbacks );
+		UE_API FLaunchProfileTreeNode& AddCommandLineString( FText InName, FStringCallbacks&& StringCallbacks, const TCHAR* InType = nullptr ); // defaults to "Launch" cmdline extensions
 
 		/* Generic value callbacks. */
 		template<typename T>
@@ -145,12 +145,25 @@ namespace ProjectLauncher
 		UE_API FLaunchProfileTreeNode& AddInteger( FText InName, TTypeCallbacks<int32>&& TypeCallbacks, FInt32Interval Range = FInt32Interval(), bool bShowSpinner = false );
 		UE_API FLaunchProfileTreeNode& AddFloat( FText InName, TTypeCallbacks<float>&& TypeCallbacks, FFloatInterval Range = FFloatInterval(), bool bShowSpinner = false );
 
+		UE_API FLaunchProfileTreeNode& AddSubHeading(const TCHAR* InName, FText InDisplayName, int32 SortOrder = 0);
+		UE_API FLaunchProfileTreeNode& GetSubHeading(const TCHAR* InName) const;
+
+		UE_API FLaunchProfileTreeNode& FindOrAddSubHeading(ILauncherProfileUATCommandRef UATCommand);
+
+		UE_API bool ContainsNodeRecursive( const FLaunchProfileTreeNodePtr& TargetNode ) const;
+
 		/* Node details */
-		FText Name;                                 // label for the node
-		TSharedPtr<SWidget> Widget;                 // UI widget
-		FCallbacks Callbacks;                       // generic callbacks
-		TArray<FLaunchProfileTreeNodePtr> Children; // child nodes
+		FText Name;													// label for the node
+		int32 SortOrder;											// sort order for headings
+		int32 Depth = 0;											// tree depth
+		TSharedPtr<SWidget> Widget;									// UI widget
+		ILauncherProfileUATCommandPtr UATCommand;					// option UAT command associated with this node
+		FCallbacks Callbacks;										// generic callbacks
+		TArray<FLaunchProfileTreeNodePtr> Children;					// child nodes
+		TMap<FString,FLaunchProfileTreeNodePtr> SubHeadingNodes;    // named subheadings
+
 		const FLaunchProfileTreeData* GetTreeData() const { return TreeData; }
+		FLaunchProfileTreeData* GetTreeData() { return TreeData; }
 
 	protected:
 		/* Notify parent tree that a property has changed. */
@@ -171,8 +184,11 @@ namespace ProjectLauncher
 		UE_API ~FLaunchProfileTreeData();
 
 		/* Add or retrieve top-level headings. */
-		UE_API FLaunchProfileTreeNode& AddHeading(const TCHAR* InName, FText InDisplayName);
+		UE_API FLaunchProfileTreeNode& AddHeading(const TCHAR* InName, FText InDisplayName, int32 SortOrder = 0);
 		UE_API FLaunchProfileTreeNode& GetHeading(const TCHAR* InName) const;
+
+		UE_API FLaunchProfileTreeNode& FindOrAddHeading(ILauncherProfileUATCommandRef UATCommand, bool bIsPrimaryHeading);
+		UE_API void SortNodes();
 
 		/* Invoke extension instances to build their UI. */
 		UE_API void CreateExtensionsUI();
@@ -180,6 +196,9 @@ namespace ProjectLauncher
 		/* Notify of property changes and refresh requests. */
 		UE_API void OnPropertyChanged();
 		UE_API void RequestTreeRefresh();
+		UE_API void RequestFullTreeRebuild();
+		UE_API void OnCommandLineFieldCreated( FLaunchProfileTreeNode& InNode, const FLaunchProfileTreeNode::FStringCallbacks& InStringCallbacks, const FString& InTypeName );
+		UE_API void OnLaunchExtensionToggle( const TSharedRef<class FLaunchExtensionInstance>& ExtensionInstance, bool bAdded );
 
 		/* Member variables */
 		ILauncherProfilePtr Profile;                                     // associated profile
@@ -188,7 +207,24 @@ namespace ProjectLauncher
 		TMap<FString,FLaunchProfileTreeNodePtr> HeadingNodes;            // named top-level headings
 		ILaunchProfileTreeBuilder* TreeBuilder;                          // UI builder interface
 		TArray<TSharedPtr<FLaunchExtensionInstance>> ExtensionInstances; // extension instances attached
+		TSet<FLaunchProfileTreeNodePtr> RequestExpandHeadings;           // headings to expand
+		TSet<FLaunchProfileTreeNodePtr> UATCommandHeadings;              // headings that have additional controls for modifying the command
 		bool bRequestTreeRefresh = false;                                // request to refresh tree UI
+		bool bRequestTreeFullRebuild = false;                            // request to fully recreate the profile tree
+
+		/* Constants */
+		UE_API static const TCHAR* GeneralSettingsSectionName;
+		UE_API static const int32 GeneralSettingsSortOrder;
+		UE_API static const int32 DefaultSortOrder;
+
+	private:
+		struct FCommandLineField
+		{
+			FLaunchProfileTreeNode::FGetString GetValue = nullptr;
+			FLaunchProfileTreeNode::FSetString SetValue = nullptr;
+			FString TypeName;
+		};
+		TArray<FCommandLineField> AllCommandLineFields;
 	};
 
 
@@ -203,7 +239,6 @@ namespace ProjectLauncher
 		FCallbacks WidgetCallbacks
 		{
 			.IsVisible = TypeCallbacks.IsVisible,
-			.IsEnabled = TypeCallbacks.IsEnabled,
 			.Validation = TypeCallbacks.Validation,
 		};
 		if (TypeCallbacks.GetDefaultValue != nullptr)
@@ -243,6 +278,11 @@ namespace ProjectLauncher
 			return TypeCallbacks.GetValue();
 		};
 
+		auto IsEnabled = [TypeCallbacks]()
+		{
+			return !TypeCallbacks.IsEnabled.IsSet() || TypeCallbacks.IsEnabled();
+		};
+
 		if (Range.IsValid())
 		{
 			return AddWidget( InName,
@@ -254,6 +294,7 @@ namespace ProjectLauncher
 				.MinValue(Range.Min)
 				.MaxValue(Range.Max)
 				.EnableSlider(bShowSpinner)
+				.IsEnabled_Lambda(IsEnabled)
 			);
 		}
 		else
@@ -264,6 +305,7 @@ namespace ProjectLauncher
 				.Value_Lambda(GetValue)
 				.OnValueCommitted_Lambda(SetValue)
 				.EnableSlider(false)
+				.IsEnabled_Lambda(IsEnabled)
 			);
 		}
 	}

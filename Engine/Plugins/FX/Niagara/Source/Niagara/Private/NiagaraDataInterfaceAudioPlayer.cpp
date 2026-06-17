@@ -612,7 +612,7 @@ void UNiagaraDataInterfaceAudioPlayer::GetVMExternalFunction(const FVMExternalFu
 	}
 	else
 	{
-		UE_LOG(LogNiagara, Display, TEXT("Could not find data interface external function in %s. Expected Name: %s  Actual Name: %s"), *GetPathNameSafe(this), *PlayAudioName.ToString(), *BindingInfo.Name.ToString());
+		UE_LOGF(LogNiagara, Display, "Could not find data interface external function in %ls. Expected Name: %ls  Actual Name: %ls", *GetPathNameSafe(this), *PlayAudioName.ToString(), *BindingInfo.Name.ToString());
 	}
 }
 
@@ -987,7 +987,7 @@ void UNiagaraDataInterfaceAudioPlayer::PlayOneShotAudio(FVectorVMExternalFunctio
 #if WITH_EDITOR
 	if (InstData->SoundToPlay.IsValid() && !InstData->bValidOneShotSound)
 	{
-		UE_LOG(LogNiagara, Warning, TEXT("Suppressing Niagara one-shot sound %s, because it's a looping sound. Use the 'play persistent audio' module instead. Source: %s"), *InstData->SoundToPlay->GetPathName(), *GetPathNameSafe(this));
+		UE_LOGF(LogNiagara, Warning, "Suppressing Niagara one-shot sound %ls, because it's a looping sound. Use the 'play persistent audio' module instead. Source: %ls", *InstData->SoundToPlay->GetPathName(), *GetPathNameSafe(this));
 	}
 #endif
 

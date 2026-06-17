@@ -3,6 +3,7 @@
 #include "NiagaraGPUProfiler.h"
 #include "HAL/IConsoleManager.h"
 #include "RHICommandList.h"
+#include "NiagaraTrace.h"
 
 bool GNiagaraGpuProfilingEnabled = true;
 static FAutoConsoleVariableRef CVarNiagaraGpuProfilingEnabled(
@@ -54,7 +55,8 @@ void FNiagaraGPUProfiler::BeginFrame(FRHICommandList& RHICmdList)
 	// If we are not enabled nothing to profile
 	static const auto CSVStatsEnabledCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("fx.DetailedCSVStats"));
 	const bool bCsvCollecting = CSVStatsEnabledCVar && CSVStatsEnabledCVar->GetBool();
-	if ( !GNiagaraGpuProfilingEnabled || ((NumReaders == 0) && !bCsvCollecting) )
+	const bool bInsightsTraceCollecting = FNiagaraInsights::IsChannelActive();
+	if ( !GNiagaraGpuProfilingEnabled || ((NumReaders == 0) && !bCsvCollecting && !bInsightsTraceCollecting) )
 	{
 		return;
 	}

@@ -127,8 +127,7 @@ TArray<FText> FNavigationToolFilterCollection::GetFilterDisplayNames() const
 	return OutDisplayNames;
 }
 
-TArray<TSharedRef<FNavigationToolFilter>> FNavigationToolFilterCollection::GetAllFilters(const bool bInCheckSupportsSequence
-	, const TArray<TSharedRef<FFilterCategory>>& InCategories) const
+TArray<TSharedRef<FNavigationToolFilter>> FNavigationToolFilterCollection::GetAllFilters(const TArray<TSharedRef<FFilterCategory>>& InCategories) const
 {
 	TArray<TSharedRef<FNavigationToolFilter>> OutFilters;
 

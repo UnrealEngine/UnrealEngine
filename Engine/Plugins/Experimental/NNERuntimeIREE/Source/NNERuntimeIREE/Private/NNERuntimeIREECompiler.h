@@ -3,10 +3,12 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "NNERuntimeIREEMetaData.h"
 #include "Serialization/JsonSerializerMacros.h"
+#include "Misc/SecureHash.h"
 
 #include "NNERuntimeIREECompiler.generated.h"
+
+struct FNNERuntimeIREECpuCompilerSettings;
 
 USTRUCT()
 struct FNNERuntimeIREEArchitectureInfoCPU
@@ -15,6 +17,9 @@ struct FNNERuntimeIREEArchitectureInfoCPU
 
 	UPROPERTY()
 	FString Architecture;
+
+	UPROPERTY()
+	TArray<FString> X86Features;
 
 	UPROPERTY()
 	FString RelativeDirPath;
@@ -36,6 +41,11 @@ struct FNNERuntimeIREECompilerResultCPU
 
 	UPROPERTY()
 	TArray<FNNERuntimeIREEArchitectureInfoCPU> ArchitectureInfos;
+
+	void Reset()
+	{
+		ArchitectureInfos.Reset();
+	}
 };
 
 #ifdef WITH_NNE_RUNTIME_IREE
@@ -45,12 +55,16 @@ namespace UE::NNERuntimeIREE::CPU
 {
 	struct FBuildTarget : public FJsonSerializable
 	{
+		FString Name;
 		FString Architecture;
+		TArray<FString> X86Features;
 		FString CompilerArguments;
 		FString LinkerArguments;
 
 		BEGIN_JSON_SERIALIZER
+			JSON_SERIALIZE("Name", Name);
 			JSON_SERIALIZE("Architecture", Architecture);
+			JSON_SERIALIZE_ARRAY("X86Features", X86Features);
 			JSON_SERIALIZE("CompilerArguments", CompilerArguments);
 			JSON_SERIALIZE("LinkerArguments", LinkerArguments);
 		END_JSON_SERIALIZER
@@ -78,15 +92,16 @@ namespace UE::NNERuntimeIREE::CPU
 	class FCompiler
 	{
 	private:
-		FCompiler(const FString& InImporterCommand, const FString& InImporterArguments, const FString& InCompilerCommand, const FString& InLinkerCommand, const FString& InSharedLibExt, TConstArrayView<FBuildTarget> InBuildTargets);
+		FCompiler(const FString& InImporterCommand, const FString& InImporterArguments, const FString& InCompilerCommand, const FString& InLinkerCommand, const FString& InSharedLibExt, TConstArrayView<FBuildTarget> InBuildTargets, const FMD5Hash& InHash);
 
 	public:
 		~FCompiler() {};
-		static TUniquePtr<FCompiler> Make(const FString& InTargetPlatformName);
+		static TUniquePtr<FCompiler> Make(const FString& InTargetPlatformName, const FNNERuntimeIREECpuCompilerSettings& CompilerSettings);
 
 	public:
+		const FMD5Hash& GetHash() const { return Hash; }
 		bool ImportOnnx(TConstArrayView<uint8> InFileData, const FString& InModelName, const FString& InOutputDir, TArray64<uint8>& OutMlirData);
-		bool CompileMlir(TConstArrayView<uint8> InFileData, const FString& InModelName, const FString& InOutputDir, FNNERuntimeIREECompilerResultCPU& OutCompilerResult, UNNERuntimeIREEModuleMetaData& ModuleMetaData);
+		bool CompileMlir(TConstArrayView<uint8> InFileData, const FString& InModelName, const FString& InOutputDir, FNNERuntimeIREECompilerResultCPU& OutCompilerResult);
 
 	private:
 		FString ImporterCommand;
@@ -95,6 +110,7 @@ namespace UE::NNERuntimeIREE::CPU
 		FString LinkerCommand;
 		FString SharedLibExt;
 		TArray<FBuildTarget> BuildTargets;
+		const FMD5Hash Hash;
 	};
 } // UE::NNERuntimeIREE::CPU
 

@@ -74,7 +74,7 @@ FNavigationToolFilterBar::~FNavigationToolFilterBar()
 void FNavigationToolFilterBar::Init()
 {
 	CommonFilters->OnChanged().AddSP(this, &FNavigationToolFilterBar::RequestFilterUpdate);
-	TextFilter->OnChanged().AddSP(this, &FNavigationToolFilterBar::RequestFilterUpdate);
+	TextFilter->OnChanged().AddSP(this, &FNavigationToolFilterBar::HandleTextFilterChanged);
 	//SelectedFilter->OnChanged().AddSP(this, &FNavigationToolFilterBar::RequestFilterUpdate);
 
 	CreateDefaultFilters();
@@ -295,6 +295,7 @@ void FNavigationToolFilterBar::MuteFilters(const bool bInMute)
 		FilterBarWidget->SetMuted(bFiltersMuted);
 	}
 
+	MuteFiltersChangedEvent.Broadcast(bFiltersMuted);
 	RequestFilterUpdate();
 }
 
@@ -561,6 +562,14 @@ void FNavigationToolFilterBar::EnableAllFilters(const bool bInEnable, const TArr
 	EnableCustomTextFilters(bInEnable, ExceptionCustomTextFilters);
 }
 
+void FNavigationToolFilterBar::GetCommonFiltersImpl(TArray<TSharedPtr<void>>& OutTypeErasedFilters) const
+{
+	for (const TSharedRef<FNavigationToolFilter>& Filter : CommonFilters->GetAllFilters())
+	{
+		OutTypeErasedFilters.Add(Filter);
+	}
+}
+
 void FNavigationToolFilterBar::ActivateCommonFilters(const bool bInActivate, const TArray<FString>& InExceptionFilterNames)
 {
 	TArray<TSharedRef<FNavigationToolFilter>> ExceptionFilters;
@@ -689,18 +698,10 @@ void FNavigationToolFilterBar::ActivateAllEnabledFilters(const bool bInActivate,
 		}
 	}
 
-	if (bInActivate)
+	// Broadcast state change if any filter is active, or all filters are being deactivated.
+	if (!bInActivate || HasAnyFilterActive(false, false, true, true, true))
 	{
-		// Broadcast state change if any filter is active
-		if (HasAnyFilterActive(false, false, true, true, true))
-		{
-			BroadcastStateChanged();
-		}
-	}
-	else
-	{
-		// Broadcast state change if all filters are being deactivated
-		BroadcastStateChanged();
+		ActivationStateChangedEvent.Broadcast();
 	}
 }
 
@@ -940,7 +941,7 @@ int32 FNavigationToolFilterBar::GetFilteredDisplayNodeCount() const
 
 TArray<TSharedRef<FNavigationToolFilter>> FNavigationToolFilterBar::GetCommonFilters(const TArray<TSharedRef<FFilterCategory>>& InCategories) const
 {
-	return CommonFilters->GetAllFilters(true, InCategories);
+	return CommonFilters->GetAllFilters(InCategories);
 }
 
 bool FNavigationToolFilterBar::AnyCustomTextFilterActive() const
@@ -1245,6 +1246,32 @@ TArray<TSharedRef<ISequencerTextFilterExpressionContext>> FNavigationToolFilterB
 	return TextFilter->GetTextFilterExpressionContexts();
 }
 
+FString FNavigationToolFilterBar::GenerateTextFilterStringFromEnabledFilters() const
+{
+	TArray<TSharedRef<FNavigationToolFilter>> FiltersToSave;
+
+	FiltersToSave.Append(GetCommonFilters());
+
+	for (const TSharedRef<FNavigationToolFilter_CustomText>& Filter : CustomTextFilters)
+	{
+		FiltersToSave.Add(Filter);
+	}
+
+	FString GeneratedFilterString = TextFilter->GetRawFilterText().ToString();
+
+	for (const TSharedRef<FNavigationToolFilter>& Filter : FiltersToSave)
+	{
+		if (IsFilterActive(Filter) && IsFilterEnabled(Filter))
+		{
+			const FString AndAddString = GeneratedFilterString.IsEmpty() ? TEXT("") : TEXT(" AND ");
+			const FString ThisFilterGeneratedString = FString::Format(TEXT("{0}{1}==TRUE"), { AndAddString, *Filter->GetName() });
+			GeneratedFilterString.Append(ThisFilterGeneratedString);
+		}
+	}
+
+	return GeneratedFilterString;
+}
+
 bool FNavigationToolFilterBar::FilterNodesRecursive(INavigationToolView& InToolView
 	, const UNavigationToolSettings& InSettings
 	, const bool bInHasActiveFilter
@@ -1309,37 +1336,11 @@ bool FNavigationToolFilterBar::FilterNodesRecursive(INavigationToolView& InToolV
 	return false;
 }
 
-FString FNavigationToolFilterBar::GenerateTextFilterStringFromEnabledFilters() const
-{
-	TArray<TSharedRef<FNavigationToolFilter>> FiltersToSave;
-
-	FiltersToSave.Append(GetCommonFilters());
-
-	for (const TSharedRef<FNavigationToolFilter_CustomText>& Filter : CustomTextFilters)
-	{
-		FiltersToSave.Add(Filter);
-	}
-
-	FString GeneratedFilterString = TextFilter->GetRawFilterText().ToString();
-
-	for (const TSharedRef<FNavigationToolFilter>& Filter : FiltersToSave)
-	{
-		if (IsFilterActive(Filter) && IsFilterEnabled(Filter))
-		{
-			const FString AndAddString = GeneratedFilterString.IsEmpty() ? TEXT("") : TEXT(" AND ");
-			const FString ThisFilterGeneratedString = FString::Format(TEXT("{0}{1}==TRUE"), { AndAddString, *Filter->GetName() });
-			GeneratedFilterString.Append(ThisFilterGeneratedString);
-		}
-	}
-
-	return GeneratedFilterString;
-}
-
 TArray<TSharedRef<FNavigationToolFilter>> FNavigationToolFilterBar::GetFilterList(const bool bInIncludeCustomTextFilters) const
 {
 	TArray<TSharedRef<FNavigationToolFilter>> AllFilters;
 
-	AllFilters.Append(CommonFilters->GetAllFilters(true));
+	AllFilters.Append(CommonFilters->GetAllFilters());
 
 	AllFilters.Add(TextFilter);
 
@@ -1462,10 +1463,8 @@ void FNavigationToolFilterBar::ToggleFilterBarVisibility()
 	}
 
 	const bool bNewVisibility = !ToolSettings->IsFilterBarVisible();
-
 	ToolSettings->SetFilterBarVisible(bNewVisibility);
-
-	StateChangedEvent.Broadcast(bNewVisibility, ToolSettings->GetFilterBarLayout());
+	VisibilityChangedEvent.Broadcast(bNewVisibility);
 }
 
 bool FNavigationToolFilterBar::IsFilterBarLayout(const EFilterBarLayout InLayout) const
@@ -1486,8 +1485,7 @@ void FNavigationToolFilterBar::SetToVerticalLayout()
 	}
 
 	ToolSettings->SetFilterBarLayout(EFilterBarLayout::Vertical);
-
-	StateChangedEvent.Broadcast(IsFilterBarVisible(), ToolSettings->GetFilterBarLayout());
+	LayoutChangedEvent.Broadcast(ToolSettings->GetFilterBarLayout());
 }
 
 void FNavigationToolFilterBar::SetToHorizontalLayout()
@@ -1499,8 +1497,7 @@ void FNavigationToolFilterBar::SetToHorizontalLayout()
 	}
 
 	ToolSettings->SetFilterBarLayout(EFilterBarLayout::Horizontal);
-
-	StateChangedEvent.Broadcast(IsFilterBarVisible(), ToolSettings->GetFilterBarLayout());
+	LayoutChangedEvent.Broadcast(ToolSettings->GetFilterBarLayout());
 }
 
 void FNavigationToolFilterBar::ToggleFilterBarLayout()
@@ -1641,6 +1638,12 @@ bool FNavigationToolFilterBar::TryDeleteCustomTextFilter(const FString& InFilter
 	return true;
 }
 
+void FNavigationToolFilterBar::HandleTextFilterChanged()
+{
+	TextFilterTextChangedEvent.Broadcast();
+	RequestFilterUpdate();
+}
+
 bool FNavigationToolFilterBar::TryModifyCustomTextFilter(const FCustomTextFilterData& InFilterData, const FString& InOldFilterName, FText& OutErrorText)
 {
 	UNavigationToolSettings* const ToolSettings = GetMutableDefault<UNavigationToolSettings>();
@@ -1724,13 +1727,6 @@ void FNavigationToolFilterBar::OnSearchTextSaved(const FText& InFilterText)
 	CreateWindow_AddCustomTextFilter(CustomTextFilterData);
 }
 
-void FNavigationToolFilterBar::BroadcastStateChanged()
-{
-	const UNavigationToolSettings* const ToolSettings = GetDefault<UNavigationToolSettings>();
-	const EFilterBarLayout Layout = ToolSettings ? ToolSettings->GetFilterBarLayout() : EFilterBarLayout::Horizontal;
-	StateChangedEvent.Broadcast(IsFilterBarVisible(), Layout);
-}
-
 void FNavigationToolFilterBar::BroadcastFiltersChanged(const TSharedRef<FNavigationToolFilter>& InFilter, const ENavigationToolFilterChange InChangeType)
 {
 	FiltersChangedEvent.Broadcast(InChangeType, InFilter);
@@ -1772,7 +1768,8 @@ void FNavigationToolFilterBar::OpenTextExpressionHelp()
 	FFilterExpressionHelpDialogConfig Config;
 	Config.IdentifierName = TEXT("NavigationToolCustomTextFilterHelp");
 	Config.DialogTitle = LOCTEXT("CustomTextFilterHelp", "Sequence Navigator Custom Text Filter Help");
-	Config.TextFilterExpressionContexts = GetTextFilterExpressionContexts();
+	Config.AddCommonFilterHelpEntries<FNavigationToolFilter>(SharedThis(this));
+
 	SFilterExpressionHelpDialog::Open(MoveTemp(Config));
 }
 
@@ -1786,6 +1783,65 @@ void FNavigationToolFilterBar::CreateNewTextFilter()
 {
 	const FText NewFilterString = FText::FromString(GetTextFilterString());
 	CreateWindow_AddCustomTextFilter(DefaultNewCustomTextFilterData(NewFilterString));
+}
+
+bool FNavigationToolFilterBar::DoesCommonFilterPass(const TViewModelPtr<FViewModel>& InViewModel, const FString& InFilterName) const
+{
+	bool bAnyPassed = false;
+
+	CommonFilters->ForEachFilter([this, &bAnyPassed, &InViewModel, &InFilterName]
+		(const TSharedRef<FNavigationToolFilter>& InFilter)
+		{
+			if (InFilter->GetName().Equals(InFilterName, ESearchCase::IgnoreCase)
+				&& InFilter->PassesFilter(InViewModel.ImplicitCast()))
+			{
+				bAnyPassed = true;
+				return false; // Stop looping
+			}
+			return true;
+		});
+
+	return bAnyPassed;
+}
+
+void FNavigationToolFilterBar::GetCommonFilterKeySuggestions(TArray<FSequencerFilterSuggestion>& OutSuggestions) const
+{
+	for (const TSharedRef<FNavigationToolFilter>& CommonFilter : CommonFilters->GetAllFilters())
+	{
+		FSequencerFilterSuggestion NewSuggestion;
+		NewSuggestion.Suggestion = CommonFilter->GetName();
+		NewSuggestion.DisplayName = CommonFilter->GetDisplayName();
+		NewSuggestion.Description = CommonFilter->GetDefaultToolTipText();
+
+		OutSuggestions.AddUnique(NewSuggestion);
+	}
+}
+
+void FNavigationToolFilterBar::GetCommonFilterValueSuggestions(const FString& InKey, TArray<FSequencerFilterSuggestion>& OutSuggestions) const
+{
+	for (const TSharedRef<FNavigationToolFilter>& CommonFilter : CommonFilters->GetAllFilters())
+	{
+		if (InKey.Equals(CommonFilter->GetName(), ESearchCase::IgnoreCase))
+		{
+			// Suggestions for common filters text expressions will always be boolean for turning on/off
+			FSequencerFilterSuggestion::MakeBooleanSuggestions(OutSuggestions);
+			break;
+		}
+	}
+}
+
+bool FNavigationToolFilterBar::IsCommonFilterName(const FString& InFilterName) const
+{
+	bool bFoundFilter = false;
+
+	CommonFilters->ForEachFilter([&InFilterName, &bFoundFilter](const TSharedRef<FNavigationToolFilter>& InFilter)
+		{
+			bFoundFilter = InFilter->GetName().Equals(InFilterName, ESearchCase::IgnoreCase);
+			const bool bContinue = !bFoundFilter;
+			return bContinue;
+		});
+
+	return bFoundFilter;
 }
 
 } // namespace UE::SequenceNavigator

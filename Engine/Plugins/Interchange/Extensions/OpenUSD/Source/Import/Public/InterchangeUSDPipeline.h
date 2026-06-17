@@ -27,7 +27,8 @@ public:
 	FString PipelineDisplayName;
 
 	/** Only import translated nodes from imageable prims (Xforms, Meshes, etc.) with these specific purposes from the USD file */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "USD", meta = (Bitmask, BitmaskEnum = "/Script/UnrealUSDWrapper.EUsdPurpose"))
+	UE_DEPRECATED(5.8, "This option has moved back to the USD translator settings")
+	UPROPERTY(meta = (Bitmask, BitmaskEnum = "/Script/UnrealUSDWrapper.EUsdPurpose"))
 	int32 GeometryPurpose;
 
 	/** Setting to tell what primvars have to be attached to the MeshDescription */
@@ -38,7 +39,7 @@ public:
 	 * Subdivision level to use for all subdivision meshes on the opened stage. 0 means "don't subdivide".
 	 * The maximum level of subdivision allowed can be configured via the 'USD.Subdiv.MaxSubdivLevel' cvar.
 	 */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "USD")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "USD", meta = (ClampMin = "0", ClampMax = "6", UIMin = "0", UIMax = "6"))
 	int32 SubdivisionLevel;
 
 	/**
@@ -61,6 +62,8 @@ public:
 public:
 
 	virtual void ExecutePostFactoryPipeline(const UInterchangeBaseNodeContainer* BaseNodeContainer, const FString& NodeKey, UObject* CreatedAsset, bool bIsAReimport) override;
+
+	virtual void AdjustSettingsForContext(const FInterchangePipelineContextParams& ContextParams) override;
 
 protected:
 	virtual void ExecutePipeline(

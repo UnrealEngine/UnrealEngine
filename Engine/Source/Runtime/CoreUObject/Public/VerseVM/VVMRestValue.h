@@ -10,8 +10,20 @@
 
 namespace Verse
 {
+struct FTrail;
 struct VFrame;
 
+/// A Verse value "at rest" in a local variable, object field, array element, etc.
+///
+/// Logically these locations hold unification variables, which are initialized to unbound placeholders.
+/// Most of these placeholders are immediately unified with a concrete value before they are used, so we
+/// want to avoid the cost of allocating them in the first place.
+///
+/// Similarly, the VM generally follows placeholders when reading them from these "at rest" locations,
+/// rather than proliferating redundant calls to Follow everywhere that handles VValues.
+///
+/// VRestValue thus represents either a fresh unbound placeholder encoded as a VValue::Root, which it will
+/// convert into an allocated VPlaceholder on-demand, or some other VValue, which it will follow on-demand.
 struct VRestValue
 {
 	VRestValue(const VRestValue&) = default;
@@ -32,14 +44,27 @@ struct VRestValue
 		SetNonCellNorPlaceholder(VValue::Root(SplitDepth));
 	}
 
-	void ResetTransactionally(FAllocationContext Context, uint16 SplitDepth)
+	void ResetTransactionally(uint16 SplitDepth)
 	{
-		SetNonCellNorPlaceholderTransactionally(Context, VValue::Root(SplitDepth));
+		SetNonCellNorPlaceholderTransactionally(VValue::Root(SplitDepth));
 	}
 
-	void ResetTrailed(FAllocationContext Context, uint16 SplitDepth)
+	void ResetTrailed(FAllocationContext Context, FTrail& Trail, uint16 SplitDepth)
 	{
-		SetNonCellNorPlaceholderTrailed(Context, VValue::Root(SplitDepth));
+		SetNonCellNorPlaceholderTrailed(Context, Trail, VValue::Root(SplitDepth));
+	}
+
+	template <EWriteMode WriteMode>
+	AUTORTFM_DISABLE void Set(FAccessContext Context, VValue NewValue)
+	{
+		if constexpr (WriteMode == EWriteMode::Transactional)
+		{
+			SetTransactionally(Context, NewValue);
+		}
+		else
+		{
+			Set(Context, NewValue);
+		}
 	}
 
 	void Set(FAccessContext Context, VValue NewValue)
@@ -48,23 +73,23 @@ struct VRestValue
 		Value.Set(Context, NewValue);
 	}
 
-	void SetTransactionally(FAllocationContext, VValue);
+	void SetTransactionally(FAccessContext, VValue);
 
-	void SetTrailed(FAllocationContext, VValue);
+	void SetTrailed(FAllocationContext, FTrail&, VValue);
 
 	constexpr void SetNonCellNorPlaceholder(VValue NewValue)
 	{
 		Value.SetNonCellNorPlaceholder(NewValue);
 	}
 
-	void SetNonCellNorPlaceholderTransactionally(FAllocationContext Context, VValue NewValue)
+	void SetNonCellNorPlaceholderTransactionally(VValue NewValue)
 	{
-		Value.SetNonCellNorPlaceholderTransactionally(Context, NewValue);
+		Value.SetNonCellNorPlaceholderTransactionally(NewValue);
 	}
 
-	void SetNonCellNorPlaceholderTrailed(FAllocationContext Context, VValue NewValue)
+	void SetNonCellNorPlaceholderTrailed(FAllocationContext Context, FTrail& Trail, VValue NewValue)
 	{
-		Value.SetNonCellNorPlaceholderTrailed(Context, NewValue);
+		Value.SetNonCellNorPlaceholderTrailed(Context, Trail, NewValue);
 	}
 
 	bool IsRoot() const
@@ -84,11 +109,11 @@ struct VRestValue
 		return Value.Get();
 	}
 
-	COREUOBJECT_API VValue GetSlow(FAllocationContext Context);
+	AUTORTFM_DISABLE COREUOBJECT_API VValue GetSlow(FAllocationContext Context);
 
 	VValue GetTransactionally(FAllocationContext Context);
 
-	COREUOBJECT_API VValue GetSlowTransactionally(FAllocationContext Context);
+	AUTORTFM_DISABLE COREUOBJECT_API VValue GetSlowTransactionally(FAllocationContext Context);
 
 	bool IsUninitialized() const
 	{
@@ -97,9 +122,9 @@ struct VRestValue
 
 	bool operator==(const VRestValue& Other) const;
 
-	COREUOBJECT_API void AppendToString(FAllocationContext Context, FUtf8StringBuilderBase& Builder, EValueStringFormat Format, TSet<const void*>& VisitedObjects, uint32 RecursionDepth = 0) const;
+	AUTORTFM_DISABLE COREUOBJECT_API void AppendToString(FAllocationContext Context, FUtf8StringBuilderBase& Builder, EValueStringFormat Format, TSet<const void*>& VisitedObjects, uint32 RecursionDepth = 0) const;
 	COREUOBJECT_API FUtf8String ToString(FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth = 0) const;
-	COREUOBJECT_API TSharedPtr<FJsonValue> ToJSON(FRunningContext Context, EValueJSONFormat Format, TMap<const void*, EVisitState>& VisitedObjects, const VerseVMToJsonCallback& Callback, uint32 RecursionDepth = 0, FJsonObject* Defs = nullptr) const;
+	AUTORTFM_DISABLE COREUOBJECT_API TSharedPtr<FJsonValue> ToJSON(FRunningContext, EValueJSONFormat, TMap<const void*, EVisitState>& VisitedObjects, FToJsonCallback, uint32 RecursionDepth = 0, FJsonObject* Defs = nullptr) const;
 
 	template <typename TVisitor>
 	friend void Visit(TVisitor& Visitor, VRestValue& InValue)

@@ -39,7 +39,7 @@ UE::ChaosCachingUSD::NewStage(const FString& StageName, UE::FUsdStage& UsdStage)
 {
 	if (FPaths::FileExists(StageName))
 	{
-		UE_LOG(LogUsd, Error, TEXT("Cannot clobber existing file: '%s'"), *StageName);
+		UE_LOGF(LogUsd, Error, "Cannot clobber existing file: '%ls'", *StageName);
 		return false;
 	}
 
@@ -67,8 +67,8 @@ UE::ChaosCachingUSD::NewStage(const FString& StageName, UE::FUsdStage& UsdStage)
 			if (i < SupportedFormats.Num() - 1) Formats.AppendChar(' ');
 		}
 
-		UE_LOG(LogUsd, Error, 
-			TEXT("Failed to create new USD stage: '%s', file format '%s' is not native to USD. Supported formats: '%s'"),
+		UE_LOGF(LogUsd, Error, 
+			"Failed to create new USD stage: '%ls', file format '%ls' is not native to USD. Supported formats: '%ls'",
 			*StageName, *FileFormat, *Formats);
 		return false;
 	}
@@ -78,7 +78,7 @@ UE::ChaosCachingUSD::NewStage(const FString& StageName, UE::FUsdStage& UsdStage)
 	UsdStage = UnrealUSDWrapper::NewStage(*StageName);
 	if (!UsdStage)
 	{
-		UE_LOG(LogUsd, Error, TEXT("Failed to create new USD stage: '%s'"), *StageName);
+		UE_LOGF(LogUsd, Error, "Failed to create new USD stage: '%ls'", *StageName);
 		return false;
 	}
 
@@ -97,7 +97,7 @@ UE::ChaosCachingUSD::OpenStage(const FString& StageName, UE::FUsdStage& UsdStage
 		IPlatformFile& PlatformFile = FileManager.GetPlatformFile();
 		if (!PlatformFile.FileExists(*StageName))
 		{
-			UE_LOG(LogUsd, Error, TEXT("File not found: '%s'"), *StageName);
+			UE_LOGF(LogUsd, Error, "File not found: '%ls'", *StageName);
 			return false;
 		}
 	}
@@ -111,7 +111,7 @@ UE::ChaosCachingUSD::OpenStage(const FString& StageName, UE::FUsdStage& UsdStage
 			false);							// force reload from disk
 	if (!UsdStage)
 	{
-		UE_LOG(LogUsd, Error, TEXT("Failed to open USD stage: '%s'"), *StageName);
+		UE_LOGF(LogUsd, Error, "Failed to open USD stage: '%ls'", *StageName);
 		return false;
 	}
 	return true;
@@ -138,17 +138,17 @@ UE::ChaosCachingUSD::SaveStage(UE::FUsdStage& Stage, const double FirstFrame, co
 	}
 	if (UE::FSdfLayer RootLayer = Stage.GetRootLayer())
 	{
-		UE_LOG(LogUsd, Log, TEXT("Saving USD file: '%s'"), *RootLayer.GetRealPath());
+		UE_LOGF(LogUsd, Log, "Saving USD file: '%ls'", *RootLayer.GetRealPath());
 		if (!RootLayer.Save())
 		{
-			UE_LOG(LogUsd, Error, TEXT("Failed to save USD file: '%s'"), *RootLayer.GetRealPath());
+			UE_LOGF(LogUsd, Error, "Failed to save USD file: '%ls'", *RootLayer.GetRealPath());
 			return false;
 		}
 		return true;
 	}
 	else
 	{
-		UE_LOG(LogUsd, Error, TEXT("USD Stage has no root layer."));
+		UE_LOGF(LogUsd, Error, "USD Stage has no root layer.");
 		return false;
 	}
 }
@@ -403,7 +403,7 @@ UE::ChaosCachingUSD::WriteTetMesh(
 		if (!VertexStart->IsValidIndex(StructureIndex) ||
 			!VertexCount->IsValidIndex(StructureIndex))
 		{
-			UE_LOG(LogUsd, Error, TEXT("Invalid vertex index: %d, valid range [0, %d)."), StructureIndex, VertexStart->Num());
+			UE_LOGF(LogUsd, Error, "Invalid vertex index: %d, valid range [0, %d).", StructureIndex, VertexStart->Num());
 			return false;
 		}
 		VertStart = (*VertexStart)[StructureIndex];
@@ -411,7 +411,7 @@ UE::ChaosCachingUSD::WriteTetMesh(
 		if (!TetrahedronStart->IsValidIndex(StructureIndex) ||
 			!TetrahedronCount->IsValidIndex(StructureIndex))
 		{
-			UE_LOG(LogUsd, Error, TEXT("Invalid tet mesh index: %d, valid range [0, %d)."), StructureIndex, TetrahedronStart->Num());
+			UE_LOGF(LogUsd, Error, "Invalid tet mesh index: %d, valid range [0, %d).", StructureIndex, TetrahedronStart->Num());
 			return false;
 		}
 		TetMeshStart = (*TetrahedronStart)[StructureIndex];
@@ -420,7 +420,7 @@ UE::ChaosCachingUSD::WriteTetMesh(
 			!FacesCount->IsValidIndex(StructureIndex))
 		{
 			// Not a deal breaker, but highly unusual.
-			UE_LOG(LogUsd, Warning, TEXT("Invalid tet mesh faces index: %d, valid range [0, %d),"), StructureIndex, FacesStart->Num());
+			UE_LOGF(LogUsd, Warning, "Invalid tet mesh faces index: %d, valid range [0, %d),", StructureIndex, FacesStart->Num());
 		}
 		else
 		{
@@ -428,7 +428,7 @@ UE::ChaosCachingUSD::WriteTetMesh(
 			TriMeshCount = (*FacesCount)[StructureIndex];
 		}
 
-		UE_LOG(LogUsd, Log, TEXT("Extracting tetrahedral mesh %d of %d from collection; vertex range [%d, %d), tet [%d, %d), tri [%d, %d)."),
+		UE_LOGF(LogUsd, Log, "Extracting tetrahedral mesh %d of %d from collection; vertex range [%d, %d), tet [%d, %d), tri [%d, %d).",
 			StructureIndex, VertexStart->Num(),
 			VertStart, VertStart + VertCount,
 			TetMeshStart, TetMeshStart + TetMeshCount,
@@ -440,7 +440,7 @@ UE::ChaosCachingUSD::WriteTetMesh(
 	// Author a UsdGeomPointBased override prim.
 	if (!UE::ChaosCachingUSD::WritePoints(Stage, PrimPath, -TNumericLimits<double>::Max(), Collection, StructureIndex))
 	{
-		UE_LOG(LogUsd, Error, TEXT("Failed to create UsdGeomPointBased at path: '%s' on USD stage: '%s'."),
+		UE_LOGF(LogUsd, Error, "Failed to create UsdGeomPointBased at path: '%ls' on USD stage: '%ls'.",
 			*PrimPath, *Stage.GetRootLayer().GetRealPath());
 		return false;
 	}
@@ -467,7 +467,7 @@ UE::ChaosCachingUSD::WriteTetMesh(
 	}
 	else
 	{
-		UE_LOG(LogUsd, Warning, TEXT("Failed to create UsdGeomMesh at path: '%s' on USD stage: '%s'."),
+		UE_LOGF(LogUsd, Warning, "Failed to create UsdGeomMesh at path: '%ls' on USD stage: '%ls'.",
 			*PrimPath, *Stage.GetRootLayer().GetRealPath());
 	}
 
@@ -495,7 +495,7 @@ UE::ChaosCachingUSD::WriteTetMesh(
 	}
 	else
 	{
-		UE_LOG(LogUsd, Warning, TEXT("Failed to create UEUsdGeomTetMesh at path: '%s' on USD stage: '%s'."),
+		UE_LOGF(LogUsd, Warning, "Failed to create UEUsdGeomTetMesh at path: '%ls' on USD stage: '%ls'.",
 			*PrimPath, *Stage.GetRootLayer().GetRealPath());
 	}
 
@@ -568,7 +568,7 @@ UE::ChaosCachingUSD::WritePoints(
 		if (!VertexStart->IsValidIndex(StructureIndex) ||
 			!VertexCount->IsValidIndex(StructureIndex))
 		{
-			UE_LOG(LogUsd, Error, TEXT("Invalid vertex index: %d, valid range [0, %d)."), StructureIndex, VertexStart->Num());
+			UE_LOGF(LogUsd, Error, "Invalid vertex index: %d, valid range [0, %d).", StructureIndex, VertexStart->Num());
 			return false;
 		}
 		VertStart = (*VertexStart)[StructureIndex];
@@ -704,13 +704,13 @@ UE::ChaosCachingUSD::ReadTimeSamples(
 	UE::FUsdPrim Prim = Stage.GetPrimAtPath(Path);
 	if (!Prim)
 	{
-		UE_LOG(LogUsd, Error, TEXT("No prim found at path '%s'."), *PrimPath);
+		UE_LOGF(LogUsd, Error, "No prim found at path '%ls'.", *PrimPath);
 		return false;
 	}
 	UE::FUsdAttribute Attr = Prim.GetAttribute(*AttrName);
 	if (!Attr)
 	{
-		UE_LOG(LogUsd, Error, TEXT("No attribute '%s' found on prim '%s'."), *AttrName, *PrimPath);
+		UE_LOGF(LogUsd, Error, "No attribute '%ls' found on prim '%ls'.", *AttrName, *PrimPath);
 		return false;
 	}
 	Attr.GetTimeSamples(TimeSamples);
@@ -727,13 +727,13 @@ UE::ChaosCachingUSD::GetNumTimeSamples(
 	UE::FUsdPrim Prim = Stage.GetPrimAtPath(Path);
 	if (!Prim)
 	{
-		UE_LOG(LogUsd, Error, TEXT("No prim found at path '%s'."), *PrimPath);
+		UE_LOGF(LogUsd, Error, "No prim found at path '%ls'.", *PrimPath);
 		return 0;
 	}
 	UE::FUsdAttribute Attr = Prim.GetAttribute(*AttrName);
 	if (!Attr)
 	{
-		UE_LOG(LogUsd, Error, TEXT("No attribute '%s' found on prim '%s'."), *AttrName, *PrimPath);
+		UE_LOGF(LogUsd, Error, "No attribute '%ls' found on prim '%ls'.", *AttrName, *PrimPath);
 		return 0;
 	}
 	return Attr.GetNumTimeSamples();
@@ -777,13 +777,13 @@ UE::ChaosCachingUSD::GetBracketingTimeSamples(
 	UE::FUsdPrim Prim = Stage.GetPrimAtPath(Path);
 	if (!Prim)
 	{
-		UE_LOG(LogUsd, Error, TEXT("No prim found at path '%s'."), *PrimPath);
+		UE_LOGF(LogUsd, Error, "No prim found at path '%ls'.", *PrimPath);
 		return false;
 	}
 	UE::FUsdAttribute Attr = Prim.GetAttribute(*AttrName);
 	if (!Attr)
 	{
-		UE_LOG(LogUsd, Error, TEXT("No attribute '%s' found on prim '%s'."), *AttrName, *PrimPath);
+		UE_LOGF(LogUsd, Error, "No attribute '%ls' found on prim '%ls'.", *AttrName, *PrimPath);
 		return false;
 	}
 
@@ -806,13 +806,13 @@ UE::ChaosCachingUSD::ReadPoints(
 	UE::FUsdPrim Prim = Stage.GetPrimAtPath(Path);
 	if (!Prim)
 	{
-		UE_LOG(LogUsd, Error, TEXT("No prim found at path '%s'."), *PrimPath);
+		UE_LOGF(LogUsd, Error, "No prim found at path '%ls'.", *PrimPath);
 		return false;
 	}
 	UE::FUsdAttribute Attr = Prim.GetAttribute(*AttrName);
 	if (!Attr)
 	{
-		UE_LOG(LogUsd, Error, TEXT("No attribute '%s' found on prim '%s'."), *AttrName, *PrimPath);
+		UE_LOGF(LogUsd, Error, "No attribute '%ls' found on prim '%ls'.", *AttrName, *PrimPath);
 		return false;
 	}
 
@@ -884,7 +884,7 @@ UE::ChaosCachingUSD::ReadMuscleActivation(
 	UE::FUsdPrim Prim = Stage.GetPrimAtPath(Path);
 	if (!Prim)
 	{
-		UE_LOG(LogUsd, Error, TEXT("No prim found at path '%s'."), *PrimPath);
+		UE_LOGF(LogUsd, Error, "No prim found at path '%ls'.", *PrimPath);
 		return false;
 	}
 	UE::FUsdAttribute Attr = Prim.GetAttribute(*AttrName);

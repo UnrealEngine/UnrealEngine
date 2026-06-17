@@ -646,6 +646,12 @@ namespace Chaos
 			return (MMin.X == TNumericLimits<T>::Max());
 		}
 
+		// AABB is valid if it doesn't contain nan and it's non empty (min <= max)
+		FORCEINLINE_DEBUGGABLE bool IsValid() const
+		{
+			return MMin <= MMax && !MMin.ContainsNaN() && !MMax.ContainsNaN();
+		}
+
 		// Shrink this AABB to being empty
 		FORCEINLINE void Clear()
 		{

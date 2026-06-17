@@ -161,9 +161,9 @@ bool FPCGCollisionWrapper::GetShapeArray(FBodyInstance* Body, EPCGCollisionQuery
 			continue;
 		}
 
-		FCollisionFilterData ShapeFilter = Shape.Shape->GetQueryData();
-		const bool bShapeIsComplex = (ShapeFilter.Word3 & EPDF_ComplexCollision) != 0;
-		const bool bShapeIsSimple = (ShapeFilter.Word3 & EPDF_SimpleCollision) != 0;
+		const Chaos::Filter::FShapeFilterData& ShapeFilter = Shape.Shape->GetShapeFilterData();
+		const bool bShapeIsComplex = ShapeFilter.HasFlag(Chaos::EFilterFlags::ComplexCollision);
+		const bool bShapeIsSimple = ShapeFilter.HasFlag(Chaos::EFilterFlags::SimpleCollision);
 
 		if ((bShapeIsSimple && (QueryFlag == EPCGCollisionQueryFlag::Simple || QueryFlag == EPCGCollisionQueryFlag::SimpleFirst)) ||
 			(bShapeIsComplex && (QueryFlag == EPCGCollisionQueryFlag::Complex || QueryFlag == EPCGCollisionQueryFlag::ComplexFirst)))

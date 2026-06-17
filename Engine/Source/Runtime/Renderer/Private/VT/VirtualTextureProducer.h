@@ -66,12 +66,27 @@ public:
 	void ReleaseProducer(FVirtualTextureSystem* System, const FVirtualTextureProducerHandle& Handle);
 	bool TryReleaseProducer(FVirtualTextureSystem* System, const FVirtualTextureProducerHandle& Handle);
 	
+	/**
+	 * Record that a page at MipLevel was sampled for the producer identified by PackedProducerHandle.
+	 * Only updates producers that were registered with bTrackSamplingHistory=true.
+	 */
+	void UpdateSamplingHistory(uint32 PackedProducerHandle, uint8 MipLevel, uint32 Frame);
+
+	/**
+	 * Returns the LastFramePerMip array for the given producer, or an empty view if not tracking.
+	 * Entry [i] is the last frame mip i was sampled; 0 means never sampled.
+	 */
+	TConstArrayView<uint32> GetLastFramePerMip(const FVirtualTextureProducerHandle& Handle) const;
+	
 	void AddDestroyedCallback(const FVirtualTextureProducerHandle& Handle, FVTProducerDestroyedFunction* Function, void* Baton);
 	uint32 RemoveAllCallbacks(const void* Baton);
 	void CallPendingCallbacks();
 	bool HasPendingCallbacks() const;
 
-	/** Notify producers marked as "continous notify" that all requests have been completed. */
+	/** 
+	 * Notify producers that all requests have been completed. 
+	 * Only notifies when r.VT.EnableNotifyCompleted=1 and for producers with bNotifyCompleted=true.
+	 */
 	void NotifyRequestsCompleted();
 
 	/**
@@ -91,6 +106,9 @@ private:
 		uint32 NextIndex = 0u;
 		uint32 PrevIndex = 0u;
 		uint16 Magic = 0u;
+
+		/** Per-mip last-sampled frame. Empty when bTrackSamplingHistory was not set at registration; otherwise sized to MaxLevel+1. */
+		TArray<uint32> LastFramePerMip;
 	};
 
 	struct FCallbackEntry
@@ -118,6 +136,7 @@ private:
 		CallbackList_Count,
 	};
 
+	FProducerEntry const* GetEntry(const FVirtualTextureProducerHandle& Handle) const;
 	FProducerEntry* GetEntry(const FVirtualTextureProducerHandle& Handle);
 
 	void RemoveEntryFromList(uint32 Index)

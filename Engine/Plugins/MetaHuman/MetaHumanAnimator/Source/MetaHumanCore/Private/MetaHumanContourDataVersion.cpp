@@ -25,11 +25,9 @@ FString FMetaHumanContourDataVersion::GetContourDataVersionString()
 
 	if (FJsonSerializer::Deserialize(JsonReader, JsonObject) && JsonObject.IsValid())
 	{
-		TMap<FString, TSharedPtr<FJsonValue>> TopLevelValues = JsonObject->Values;
-
-		if (TSharedPtr<FJsonValue>* ConfigDataEntry = TopLevelValues.Find("version"))
+		if (const TSharedPtr<FJsonValue> ConfigDataEntry = JsonObject->GetFieldUntyped(TEXT("version")); ConfigDataEntry.IsValid())
 		{
-			TSharedPtr<FJsonObject> CurrentObject = (*ConfigDataEntry)->AsObject();
+			TSharedPtr<FJsonObject> CurrentObject = ConfigDataEntry->AsObject();
 			uint16 MajorVersion = 0; uint16 MinorVersion = 0;
 			
 			CurrentObject->TryGetNumberField(TEXT("major"), MajorVersion);
@@ -40,7 +38,7 @@ FString FMetaHumanContourDataVersion::GetContourDataVersionString()
 		}
 		else
 		{
-			UE_LOG(LogMetaHumanCore, Error, TEXT("Unable to retrieve a version from curves_config.json. The config does not contain the version filed"));
+			UE_LOGF(LogMetaHumanCore, Error, "Unable to retrieve a version from curves_config.json. The config does not contain the version filed");
 		}
 	}
 

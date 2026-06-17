@@ -69,6 +69,15 @@ namespace Metasound
 
 		/** Whether or not to show input literals in visual layout. */
 		bool bShowLiterals = true;
+
+		/** Name of the Slate style associated with node (color, icon). */
+		FName StyleSet;
+
+		/** Name of the node's icon defined in Style. */
+		FName Icon;
+
+		/** Name of the color defined in Style. */
+		FName Color;
 	};
 
 	/** Name of a node class.
@@ -144,13 +153,13 @@ namespace Metasound
 		UE_API FNodeClassMetadata(const FNodeClassMetadata& InOther);
 		UE_API FNodeClassMetadata(
 			FNodeClassName InClassName,
-			int32 InMajorVersion = -1,
-			int32 InMinorVersion = -1,
+			int32 InMajorVersion,
+			int32 InMinorVersion,
 			FText InDisplayName = { },
 			FText InDescription = { },
 			FString InAuthor = { },
 			FText InPromptIfMissing = { },
-			FVertexInterface InDefaultInterface = { },
+			FClassInterface InDefaultInterface = { },
 			TArray<FText> InCategoryHierarchy = { },
 			TArray<FText> InKeywords = { },
 			FNodeDisplayStyle InDisplayStyle = { });
@@ -184,8 +193,8 @@ namespace Metasound
 		/** Human readable prompt for acquiring plugin in case node is not loaded. */
 		FText PromptIfMissing;
 
-		/** Default vertex interface for the node */
-		FVertexInterface DefaultInterface;
+		/** Default class interface for the node. */
+		FClassInterface DefaultInterface;
 
 		/** Hierarchy of categories for displaying node. */
 		TArray<FText> CategoryHierarchy;
@@ -241,24 +250,6 @@ namespace Metasound
 			UE_EXPERIMENTAL(5.6, "Node operator data is still under development")
 			virtual METASOUNDGRAPHCORE_API TSharedPtr<const IOperatorData> GetOperatorData() const;
 #endif
-
-			/** Set the vertex interface. If the vertex was successfully changed, returns true. 
-			 *
-			 * @param InInterface - New interface for node. 
-			 *
-			 * @return True on success, false otherwise.
-			 */
-			UE_DEPRECATED(5.6, "INodeBase will not expose dynamic FVertexInterface operations")
-			virtual bool SetVertexInterface(const FVertexInterface& InInterface) { return false; }
-
-			/** Expresses whether a specific vertex interface is supported.
-			 *
-			 * @param InInterface - New interface. 
-			 *
-			 * @return True if the interface is supported, false otherwise. 
-			 */
-			UE_DEPRECATED(5.6, "INodeBase will not expose dynamic FVertexInterface operations")
-			virtual bool IsVertexInterfaceSupported(const FVertexInterface& InInterface) const { return false; }
 	};
 
 	// Forward declare
@@ -281,7 +272,7 @@ namespace Metasound
 	class INode : public INodeBase
 	{
 		public:
-			virtual ~INode() {}
+			virtual ~INode() = default;
 
 			/** Return a reference to the default operator factory. */
 			virtual FOperatorFactorySharedRef GetDefaultOperatorFactory() const = 0;
@@ -397,7 +388,7 @@ namespace Metasound
 	class IGraph : public INode
 	{
 		public:
-			virtual ~IGraph() {}
+			virtual ~IGraph() = default;
 
 			/** Returns path to graph's authoring content (invalid if generated dynamically). */
 			virtual const FTopLevelAssetPath& GetAssetPath() const = 0;

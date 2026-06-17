@@ -9,11 +9,16 @@
 namespace Metasound::Frontend
 {
 	FDocumentModifyDelegates::FDocumentModifyDelegates()
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		: OnPresetStateChanged()
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 	}
 
 	FDocumentModifyDelegates::FDocumentModifyDelegates(const FMetasoundFrontendDocument& Document)
-		: FDocumentModifyDelegates()
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		: OnPresetStateChanged()
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 		Document.RootGraph.IterateGraphPages([this](const FMetasoundFrontendGraph& Graph)
 		{
@@ -24,7 +29,7 @@ namespace Metasound::Frontend
 		// Modify delegates may register when a builder is constructed prior to a document
 		// being versioned. In this legacy case, add the default page ID delegates as the
 		// default page is the only version that exists on legacy documents.
-		if (Document.Metadata.Version.Number < Frontend::GetPageMigrationVersion())
+		if (Document.Metadata.Version.Number < FVersioningManager::GetPageMigrationVersion())
 		{
 			if (Document.RootGraph.GetConstGraphPages().IsEmpty())
 			{

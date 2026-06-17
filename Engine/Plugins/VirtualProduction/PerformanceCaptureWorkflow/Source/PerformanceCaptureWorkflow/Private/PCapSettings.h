@@ -11,6 +11,7 @@
 #include "UObject/Object.h"
 #include "PCapSettings.generated.h"
 
+class UPCapWorkflowCustomization;
 class APerformanceCaptureStageRoot;
 class UPCapSessionTemplate;
 class UDataTable;
@@ -64,6 +65,17 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Config, Category="UI", meta = (MetaClass = "/Script/Blutility.EditorUtilityWidgetBlueprint"))
 	TSoftObjectPtr<UEditorUtilityWidgetBlueprint> MocapManagerUI;
 
+	/** Default Workflow UI panels to use in the Mocap Manager panel. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Config, Category="UI", DisplayName = "Default Workflows", meta = ( tooltip="This Data Asset defines the UI panels you wish to have available in Mocap Manager"))
+	TSoftObjectPtr<UPCapWorkflowCustomization> MocapManagerDefaultWorkflow;
+
+	/** 
+	 * Editor Utility Widget class that will be used for each of the phase UI panels. Note this is not editable in the settings.
+	 * It can only be modified in the DefaultPerformanceCaptureWorkflow.ini
+	 */
+	UPROPERTY(BlueprintReadOnly, Config, NoClear, Category="UI", meta = (MetaClass = "/Script/Blutility.EditorUtilityWidgetBlueprint"))
+	TSoftClassPtr<UEditorUtilityWidget> WorkflowPhaseUIBaseClass;
+
 	/** Default session template to use when starting the Mocap Manager panel. */
 	UPROPERTY(BlueprintReadOnly, Config, EditDefaultsOnly, Category="Database", DisplayName = "Default Session Template", meta = ( tooltip="This Asset defines the folder structure and settings used in a performance capture session"))
 	TSoftObjectPtr<UPCapSessionTemplate> DefaultSessionTemplate;
@@ -76,7 +88,7 @@ public:
 	UPROPERTY(BlueprintReadOnly, Config, EditDefaultsOnly, Category = "Database|Internal Database Tables", DisplayName = "Session DataTable", meta = (RequiredAssetDataTags = "RowStructure=/Script/PerformanceCaptureWorkflow.PCapSessionRecord"))
 	TSoftObjectPtr<UPCapDataTable> SessionTable;
 
-	/** Proint to the datatable Mocap Manager will use for recording production data. */
+	/** Pointer to the datatable Mocap Manager will use for recording production data. */
 	UPROPERTY(BlueprintReadOnly, Config, EditDefaultsOnly, Category="Database|Internal Database Tables", DisplayName = "Production DataTable", meta = (RequiredAssetDataTags = "RowStructure=/Script/PerformanceCaptureWorkflow.PCapProductionRecord"))
 	TSoftObjectPtr<UPCapDataTable> ProductionTable;
 

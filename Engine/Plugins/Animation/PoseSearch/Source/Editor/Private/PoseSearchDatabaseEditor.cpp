@@ -2,13 +2,13 @@
 
 #include "PoseSearchDatabaseEditor.h"
 #include "AdvancedPreviewSceneModule.h"
+#include "Animation/AnimSequenceBase.h"
 #include "Framework/Application/SlateApplication.h"
 #include "GameFramework/WorldSettings.h"
 #include "IStructureDetailsView.h"
-#include "StructUtils/InstancedStruct.h"
-#include "PoseSearchDatabaseAssetBrowser.h"
 #include "Modules/ModuleManager.h"
 #include "PoseSearch/PoseSearchDerivedData.h"
+#include "PoseSearchDatabaseAssetBrowser.h"
 #include "PoseSearchDatabaseAssetTree.h"
 #include "PoseSearchDatabaseDataDetails.h"
 #include "PoseSearchDatabaseEditorCommands.h"
@@ -18,6 +18,7 @@
 #include "PoseSearchEditor.h"
 #include "PropertyEditorModule.h"
 #include "SPoseSearchDatabaseViewport.h"
+#include "StructUtils/InstancedStruct.h"
 #include "Styling/AppStyle.h"
 #include "Widgets/Docking/SDockTab.h"
 #include "Widgets/Input/SButton.h"
@@ -315,6 +316,23 @@ namespace UE::PoseSearch
 
 	FDatabaseEditor::~FDatabaseEditor()
 	{
+		if (UObjectInitialized())
+		{
+			for (TWeakObjectPtr<UObject>& Reflection : SelectionWidget.SelectedReflections)
+			{
+				if (Reflection.IsValid())
+				{
+					Reflection->RemoveFromRoot();
+				}
+			}
+		}
+		
+		if (CachedStatistics && UObjectInitialized())
+		{
+			CachedStatistics->RemoveFromRoot();
+			CachedStatistics = nullptr;
+		}
+		
 		if (ViewModel)
 		{
 			if (UPoseSearchDatabase* DatabaseAsset = ViewModel->GetPoseSearchDatabase())
@@ -541,6 +559,50 @@ namespace UE::PoseSearch
 	
 	void FDatabaseEditor::OnFinishedChangingSelectionProperties(const FPropertyChangedEvent& PropertyChangedEvent)
 	{
+		if (UPoseSearchDatabase* Database = GetPoseSearchDatabase())
+		{
+			if (IsValid(Database))
+			{
+				bool bModified = false;
+				for (TWeakObjectPtr<UObject>& SelectedReflectionPtr : SelectionWidget.SelectedReflections)
+				{
+					if (UPoseSearchDatabaseAnimationAssetReflection* SelectionReflection = Cast<UPoseSearchDatabaseAnimationAssetReflection>(SelectedReflectionPtr.Pin().Get()))
+					{
+						// adding some edit constraints to SelectionReflection
+						if (UObject* AnimationAsset = SelectionReflection->DatabaseAnimationAsset.GetAnimationAsset())
+						{
+							if (AnimationAsset->IsA<UAnimSequenceBase>())
+							{
+								const float PlayLength = SelectionReflection->DatabaseAnimationAsset.GetPlayLength(FVector::ZeroVector);
+								const FFloatInterval ClampedSamplingRange(FMath::Clamp(SelectionReflection->DatabaseAnimationAsset.SamplingRange.Min, 0.0f, PlayLength), FMath::Clamp(SelectionReflection->DatabaseAnimationAsset.SamplingRange.Max, 0.0f, PlayLength));
+								if (ClampedSamplingRange != SelectionReflection->DatabaseAnimationAsset.SamplingRange)
+								{
+									SelectionReflection->DatabaseAnimationAsset.SamplingRange = ClampedSamplingRange;
+								}
+							}
+						}
+
+						if (const FPoseSearchDatabaseAnimationAsset* DatabaseAnimationAssetPtr = Database->GetDatabaseAnimationAsset(SelectionReflection->SourceAssetIdx))
+						{
+							if (*DatabaseAnimationAssetPtr != SelectionReflection->DatabaseAnimationAsset)
+							{
+								if (!bModified)
+								{
+									Database->Modify();
+									bModified = true;
+								}
+								Database->SetAnimationAssetAt(SelectionReflection->DatabaseAnimationAsset, SelectionReflection->SourceAssetIdx);
+							}
+						}
+					}
+				}
+
+				if (bModified)
+				{
+					Database->PostEditChange();
+				}
+			}
+		}
 	}
 
 	void FDatabaseEditor::OnAssetTreeSelectionChanged(
@@ -548,6 +610,13 @@ namespace UE::PoseSearch
 		ESelectInfo::Type SelectionType)
 	{
 		// Reset selected objects on the selection widget
+		for (TWeakObjectPtr<UObject>& Reflection : SelectionWidget.SelectedReflections)
+		{
+			if (Reflection.IsValid())
+			{
+				Reflection->RemoveFromRoot();
+			}
+		}
 		SelectionWidget.SelectedReflections.Reset();
 
 		const UPoseSearchDatabase* PoseSearchDatabase = GetPoseSearchDatabase();
@@ -562,7 +631,7 @@ namespace UE::PoseSearch
 						UPoseSearchDatabaseAnimationAssetReflection* NewSelectionReflection = NewObject<UPoseSearchDatabaseAnimationAssetReflection>();
 						NewSelectionReflection->AddToRoot();
 						NewSelectionReflection->DatabaseAnimationAsset = *DatabaseAnimationAsset;
-						NewSelectionReflection->SetSourceLink(SelectedItem, AssetTreeWidget);
+						NewSelectionReflection->SourceAssetIdx = SelectedItem->SourceAssetIdx;
 						NewSelectionReflection->SetFlags(RF_Transactional);
 
 						GetInitializedSelectionWidget().SelectedReflections.Add(NewSelectionReflection);
@@ -624,10 +693,15 @@ namespace UE::PoseSearch
 
 	void FDatabaseEditor::RefreshStatisticsWidgetInformation()
 	{
-		UPoseSearchDatabaseStatistics* Statistics = NewObject<UPoseSearchDatabaseStatistics>();
-		Statistics->AddToRoot();
-		Statistics->Initialize(GetPoseSearchDatabase());
-		StatisticsOverviewWidget->SetObject(Statistics);
+		if (CachedStatistics)
+		{
+			CachedStatistics->RemoveFromRoot();
+		}
+		
+		CachedStatistics = NewObject<UPoseSearchDatabaseStatistics>();
+		CachedStatistics->AddToRoot();
+		CachedStatistics->Initialize(GetPoseSearchDatabase());
+		StatisticsOverviewWidget->SetObject(CachedStatistics);
 	}
 
 	void FDatabaseEditor::RefreshEditor()

@@ -21,7 +21,7 @@ namespace UE::Interchange
 		class FPayloadContextBase
 		{
 		public:
-			virtual ~FPayloadContextBase() {}
+			virtual ~FPayloadContextBase() = default;
 			virtual FString GetPayloadType() const { return FString(); }
 			virtual bool FetchPayloadToFile(FFbxParser& Parser, const FString& PayloadFilepath) { return false; }
 			virtual bool FetchMeshPayloadToFile(FFbxParser& Parser, const FTransform& MeshGlobalTransform, const FString& PayloadFilepath) { return false; }

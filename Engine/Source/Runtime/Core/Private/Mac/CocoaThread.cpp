@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Mac/CocoaThread.h"
+#include "Apple/ScopeAutoreleasePool.h"
+
 #include "Containers/LockFreeList.h"
 #include "HAL/IConsoleManager.h"
 #include "Templates/RefCounting.h"
@@ -484,26 +486,32 @@ void GameThreadCall(dispatch_block_t Block, bool const bWait, NSArray* SendModes
 	}
 }
 
+void RegisterCurrentThreadAsMain()
+{
+	GMacMainThreadId = FPlatformTLS::GetCurrentThreadId();
+#if MAC_SEPARATE_GAME_THREAD
+	FCocoaRunLoopSource::RegisterMainRunLoop(CFRunLoopGetCurrent());
+#endif
+}
+
 void RunGameThread(id Target, SEL Selector)
 {
 	SCOPED_AUTORELEASE_POOL;
-	
+
 	// @todo: Proper support for sudden termination (OS termination of application without any events, notifications or signals) - which presently can assert, crash or corrupt. At present we can't deal with this and we need to ensure that we don't permit the system to kill us without warning by disabling & enabling support around operations which must be committed to disk atomically.
 	[[NSProcessInfo processInfo] disableSuddenTermination];
-	
-	GMacMainThreadId = FPlatformTLS::GetCurrentThreadId();
-	
+
+	RegisterCurrentThreadAsMain();
+
 #if MAC_SEPARATE_GAME_THREAD
-	// Register main run loop source
-	FCocoaRunLoopSource::RegisterMainRunLoop(CFRunLoopGetCurrent());
-	
 	// Create a separate game thread and set it to the stack size to be the same as the main thread default of 8MB ( http://developer.apple.com/library/mac/#qa/qa1419/_index.html )
 	FCocoaGameThread* GameThread = [[FCocoaGameThread alloc] initWithTarget:Target selector:Selector object:nil];
 	[GameThread setStackSize:GAME_THREAD_STACK_SIZE];
 	[GameThread start];
+	[GameThread setName:@"GameThread"];
 #else
 	[Target performSelector:Selector withObject:nil];
-	
+
 	if (IsEngineExitRequested())
 	{
 		[NSApp replyToApplicationShouldTerminate:YES];

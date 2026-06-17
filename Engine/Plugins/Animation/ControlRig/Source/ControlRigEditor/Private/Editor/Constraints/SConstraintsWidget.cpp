@@ -162,7 +162,8 @@ namespace UE::Private
 		InOutConstrainable.Object = InActor;
 	
 		// gather sub components with sockets
-		const TInlineComponentArray<USceneComponent*> Components(InActor);
+		const TInlineComponentArray<USceneComponent*> Components = InActor->IsA<AControlRigShapeActor>() ?
+			TInlineComponentArray<USceneComponent*>() : TInlineComponentArray<USceneComponent*>(InActor);
 		const TArray<USceneComponent*> ComponentsWithSockets = Components.FilterByPredicate([](const USceneComponent* Component)
 		{
 			return Component->HasAnySockets();
@@ -307,6 +308,8 @@ namespace UE::Private
 		
 		return true;
 	}
+	
+	const TCHAR* HandleLabelDelimiter = TEXT("|");
 }
 
 /**
@@ -648,7 +651,8 @@ void SConstraintMenuEntry::OnParentPicked(
 	};
 
 	// gather sub components with sockets
-	const TInlineComponentArray<USceneComponent*> Components(InParent);
+	const TInlineComponentArray<USceneComponent*> Components = InParent->IsA<AControlRigShapeActor>() ?
+		TInlineComponentArray<USceneComponent*>() : TInlineComponentArray<USceneComponent*>(InParent);
 	const TArray<USceneComponent*> ComponentsWithSockets = Components.FilterByPredicate([](const USceneComponent* Component)
 	{
 		return Component->HasAnySockets();
@@ -777,7 +781,7 @@ void SEditableConstraintItem::Construct(
 	FString ParentFullLabel = ParentLabel, ChildFullLabel = ChildLabel;
 	if (IsValid(Constraint.Get()))
 	{
-		Constraint->GetFullLabel().Split(TEXT("."), &ParentFullLabel, &ChildFullLabel);
+		Constraint->GetFullLabel().Split(HandleLabelDelimiter, &ParentFullLabel, &ChildFullLabel);
 	}
 
 	// widgets
@@ -831,17 +835,17 @@ void SEditableConstraintItem::Construct(
 				.Padding(0)
 				[
 					SNew( STextBlock )
-					.Text_Lambda( [Constraint, ParentLabel, ChildLabel,World]()
+					.Text_Lambda( [Constraint, ParentLabel, ChildLabel]()
 					{
-							FString CurrentParentLabel = ParentLabel, CurrentChildLabel = ChildLabel;
-							if (Constraint.IsValid() && IsValid(Constraint.Get()) && Constraint->IsValid())
-							{
-								FString Label = Constraint->GetLabel();
-								Label.Split(TEXT("."), &CurrentParentLabel, &CurrentChildLabel);
-							}
-							static constexpr TCHAR LabelFormat[] = TEXT("%s <-- %s");
-							const FString Label = FString::Printf(LabelFormat, *CurrentParentLabel, *CurrentChildLabel);
-							return FText::FromString(Label);
+						FString CurrentParentLabel = ParentLabel, CurrentChildLabel = ChildLabel;
+						if (Constraint.IsValid() && IsValid(Constraint.Get()) && Constraint->IsValid())
+						{
+							FString Label = Constraint->GetLabel();
+							Label.Split(HandleLabelDelimiter, &CurrentParentLabel, &CurrentChildLabel);
+						}
+						static constexpr TCHAR LabelFormat[] = TEXT("%s <-- %s");
+						const FString Label = FString::Printf(LabelFormat, *CurrentParentLabel, *CurrentChildLabel);
+						return FText::FromString(Label);
 					})
 					.Font_Lambda([Constraint]()
 					{
@@ -1015,12 +1019,14 @@ void FBaseConstraintListWidget::RegisterNotifications()
 			OnSelectionChangedHandle.Reset();
 		}
 		
+
 		// register
 		OnSelectionChangedHandle = ActorSelectionChangedEvent.AddRaw(this, &FBaseConstraintListWidget::OnActorSelectionChanged);
 	}
 	
+
 	// constraints controller updated
- 	{
+	{
 		if (ConstraintsNotificationHandle.IsValid())
 		{
 			FConstraintsManagerController::GetNotifyDelegate().Remove(ConstraintsNotificationHandle);
@@ -2334,7 +2340,7 @@ void SBakeConstraintItem::Construct(
 	FString ParentFullLabel = ParentLabel, ChildFullLabel = ChildLabel;
 	if (IsValid(Constraint.Get()))
 	{
-		Constraint->GetFullLabel().Split(TEXT("."), &ParentFullLabel, &ChildFullLabel);
+		Constraint->GetFullLabel().Split(HandleLabelDelimiter, &ParentFullLabel, &ChildFullLabel);
 	}
 
 	// widgets
@@ -2383,10 +2389,10 @@ void SBakeConstraintItem::Construct(
 						.Text_Lambda([Constraint, ParentLabel, ChildLabel]()
 							{
 								FString CurrentParentLabel = ParentLabel, CurrentChildLabel = ChildLabel;
-								if (Constraint.IsValid() && IsValid(Constraint.Get()))
+								if (Constraint.IsValid() && IsValid(Constraint.Get()) && Constraint->IsValid())
 								{
 									FString Label = Constraint->GetLabel();
-									Label.Split(TEXT("."), &CurrentParentLabel, &CurrentChildLabel);
+									Label.Split(HandleLabelDelimiter, &CurrentParentLabel, &CurrentChildLabel);
 								}
 								static constexpr TCHAR LabelFormat[] = TEXT("%s <-- %s");
 								const FString Label = FString::Printf(LabelFormat, *CurrentParentLabel, *CurrentChildLabel);

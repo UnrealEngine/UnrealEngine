@@ -91,7 +91,7 @@ namespace EAndroidInstallLocation
 }
 
 /** The target Oculus Mobile device for application packaging */
-UENUM()
+UENUM(meta = (Deprecated = "5.8", DeprecationMessage = "EOculusMobileDevice is no longer used."))
 namespace EOculusMobileDevice
 {
 	enum Type : int
@@ -191,7 +191,7 @@ namespace EAndroidAudio
 UENUM()
 namespace EAndroidGraphicsDebugger
 {
-	enum Type : int
+	enum UE_DEPRECATED(5.8, "Please don't use") Type : int
 	{
 		None = 0 UMETA(DisplayName = "None"),
 		Mali = 1 UMETA(DisplayName = "Mali Graphics Debugger", ToolTip = "Configure for Mali Graphics Debugger."),
@@ -402,11 +402,11 @@ public:
 	UPROPERTY(GlobalConfig, EditAnywhere, Category = "Advanced APK Packaging", Meta = (DisplayName = "Add support for multicast Wi-Fi traffic (CHANGE_WIFI_MULTICAST_STATE)"))
 	bool bEnableMulticastSupport;
 
-	// Package for an Oculus Mobile device
-	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Use the \"Package for Meta Quest devices\" checkbox instead"))
-	TArray<TEnumAsByte<EOculusMobileDevice::Type>> PackageForOculusMobile;
-
-	// Package for Oculus Mobile devices. When enabled, it will enable build support for arm64 and vulkan, and disable build support for x86_64, Vulkan Desktop, and OpenGL.
+	// Package for Android OpenXR. This will result in changes to the android manifest and some runtime behavior changes related to XR applications.  Do not query this setting at runtime in a game, use AndroidThunkCpp_IsXRImmersiveHMDApplication() or AndroidThunkCpp_IsOpenXRImmersiveHMDApplication(). 
+	UPROPERTY(GlobalConfig, EditAnywhere, Category = "Advanced APK Packaging", Meta = (DisplayName = "Package for OpenXR Immersive devices in general."))
+	bool bPackageForOpenXRImmersive;
+	
+	// Package for Oculus Mobile devices. When enabled, it will enable build support for arm64 and vulkan, and disable build support for x86_64, Vulkan Desktop, and OpenGL.  Also manifest changes and some runtime behavior changes.  Do not query this setting at runtime in a game, use AndroidThunkCpp_IsXRImmersiveHMDApplication() or AndroidThunkCpp_IsOculusMobileApplication().
 	UPROPERTY(GlobalConfig, EditAnywhere, Category = "Advanced APK Packaging", Meta = (DisplayName = "Package for Meta Quest devices."))
 	bool bPackageForMetaQuest;
 
@@ -451,11 +451,11 @@ public:
 	bool bBuildForArm64;
 
 	// Enable x86-64 support? [CURRENTLY FOR FULL SOURCE GAMES ONLY]
-	UPROPERTY(GlobalConfig, EditAnywhere, Category = Build, meta = (DisplayName = "Support x86_64 [aka x64]", EditCondition = "!bPackageForMetaQuest"))
+	UPROPERTY(GlobalConfig, EditAnywhere, Category = Build, meta = (DisplayName = "Support x86_64 [aka x64]"))
 	bool bBuildForX8664;
 
 	// Include shaders for devices supporting OpenGL ES 3.2 and above (default)
-	UPROPERTY(GlobalConfig, EditAnywhere, Category = Build, meta = (DisplayName = "Support OpenGL ES3.2", EditCondition = "!bPackageForMetaQuest"))
+	UPROPERTY(GlobalConfig, EditAnywhere, Category = Build, meta = (DisplayName = "Support OpenGL ES3.2"))
 	bool bBuildForES31;
 
 	// Support the Vulkan RHI and include Vulkan shaders
@@ -463,7 +463,7 @@ public:
 	bool bSupportsVulkan;
 
 	// Enable Vulkan SM5 rendering support
-	UPROPERTY(GlobalConfig, EditAnywhere, Category = Build, meta = (DisplayName = "Support Vulkan Desktop [Experimental]", EditCondition = "!bPackageForMetaQuest"))
+	UPROPERTY(GlobalConfig, EditAnywhere, Category = Build, meta = (DisplayName = "Support Vulkan Desktop [Experimental]"))
 	bool bSupportsVulkanSM5;
 
 	/** Directory for Debug Vulkan Layers to package */
@@ -683,12 +683,16 @@ public:
 	UPROPERTY(GlobalConfig)
 	float AutoStreamingThreshold;
 
-	// Several Android graphics debuggers require configuration changes to be made to your application in order to operate. Choosing an option from this menu will configure your project to work with that graphics debugger. 
-	UPROPERTY(GlobalConfig, EditAnywhere, Category = GraphicsDebugger)
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	/** DEPRECATED 5.8 */ 
+	UE_DEPRECATED(5.8, "This option has been removed, please don't use")
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "This option has been removed, please don't use"))
 	TEnumAsByte<EAndroidGraphicsDebugger::Type> AndroidGraphicsDebugger;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-	/** The path to your Mali Graphics Debugger installation (eg C:/Program Files/ARM/Mali Developer Tools/Mali Graphics Debugger v4.2.0) */
-	UPROPERTY(GlobalConfig, EditAnywhere, Category = GraphicsDebugger)
+	/** DEPRECATED 5.8 */
+	UE_DEPRECATED(5.8, "This option has been removed, please don't use")
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "This option has been removed, please don't use"))
 	FDirectoryPath MaliGraphicsDebuggerPath;
 
 	// If checked, this will disable the security.perf_harden flag on the Android device when launching or installing your app via the generated batch file.
@@ -759,7 +763,9 @@ private:
 	UE_API virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
 	UE_API virtual void PostInitProperties() override;
 	UE_API void HandlesRGBHWSupport();
-	UE_API void HandleMetaQuestSupport();
+	UE_DEPRECATED(5.8, "HandleMetaQuestSupport deprecated and replaced by HandleXRSupport()")
+	UE_API void HandleMetaQuestSupport() { HandleXRSupport(); }
+	UE_API void HandleXRSupport();
 	UE_API void RemoveExtraApplicationTag(FString TagToRemove);
 	
 	// End of UObject interface

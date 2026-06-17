@@ -38,6 +38,7 @@ FToolMenuEntry CreateShowStatsSubmenu(
 	bool bInAddToggleStatsCheckbox = false, TAttribute<FText> InLabelOverride = TAttribute<FText>()
 );
 #endif
+FToolMenuEntry CreateDynamicChannelsSubmenu();
 FToolMenuEntry CreateShowVolumesSubmenu();
 FToolMenuEntry CreateShowSubmenu();
 FToolMenuEntry CreatePIEShowSubmenu();

@@ -17,22 +17,22 @@ FRigVMStructUpgradeInfo FRigVMFunction_MathFloatMake::GetUpgradeInfo() const
 
 FRigVMFunction_MathFloatConstPi_Execute()
 {
-	Value = PI;
+	// nothing to do here - value is assigned in the constructor
 }
 
 FRigVMFunction_MathFloatConstHalfPi_Execute()
 {
-	Value = HALF_PI;
+	// nothing to do here - value is assigned in the constructor
 }
 
 FRigVMFunction_MathFloatConstTwoPi_Execute()
 {
-	Value = PI * 2.f;
+	// nothing to do here - value is assigned in the constructor
 }
 
 FRigVMFunction_MathFloatConstE_Execute()
 {
-	Value = EULERS_NUMBER;
+	// nothing to do here - value is assigned in the constructor
 }
 
 FRigVMFunction_MathFloatAdd_Execute()
@@ -108,6 +108,11 @@ FRigVMFunction_MathFloatAbs_Execute()
 	Result = FMath::Abs(Value);
 }
 
+FRigVMFunction_MathFloatOneMinus_Execute()
+{
+	Result = 1.0f - Value;
+}
+
 FRigVMFunction_MathFloatFloor_Execute()
 {
 	Result = FMath::FloorToFloat(Value);
@@ -144,6 +149,11 @@ FRigVMFunction_MathFloatSign_Execute()
 FRigVMFunction_MathFloatClamp_Execute()
 {
 	Result = FMath::Clamp<float>(Value, Minimum, Maximum);
+}
+
+FRigVMFunction_MathFloatWrap_Execute()
+{
+	Result = FMath::Wrap<float>(Value, Minimum, Maximum);
 }
 
 FRigVMFunction_MathFloatLerp_Execute()

@@ -1,9 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-
 #pragma once
-
-#include "StructUtils/StructUtilsMacros.h"
-
-#ifndef WITH_MASSENTITY_DEBUG
-#define WITH_MASSENTITY_DEBUG (!(UE_BUILD_SHIPPING || UE_BUILD_SHIPPING_WITH_EDITOR || UE_BUILD_TEST) && WITH_STRUCTUTILS_DEBUG && 1)
-#endif
+// HEADER_UNIT_SKIP - Deprecated
+#include "Misc/CoreMiscDefines.h"
+UE_DEPRECATED_HEADER(5.8, "MassEntityMacros.h has moved to the MassCore module and been renamed to Mass/EntityMacros.h. "
+    "Include Mass/EntityMacros.h from MassCore and add a MassCore dependency to your .Build.cs.")
+#include "Mass/EntityMacros.h"

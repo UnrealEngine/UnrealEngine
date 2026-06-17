@@ -25,11 +25,7 @@ void UPCGEngineSubsystem::AddReferencedObjects(UObject* InThis, FReferenceCollec
 
 	UPCGEngineSubsystem* This = Cast<UPCGEngineSubsystem>(InThis);
 	check(This);
-
-	for (FGraphExecution& GraphExecution : This->GraphExecutions)
-	{
-		Collector.AddReferencedObject(GraphExecution.ExecutionSource);
-	}
+	This->IPCGBaseSubsystem::AddReferencedObjects(Collector);
 }
 
 void UPCGEngineSubsystem::Initialize(FSubsystemCollectionBase& Collection)
@@ -51,18 +47,6 @@ void UPCGEngineSubsystem::Deinitialize()
 	Super::Deinitialize();
 }
 
-UPCGDefaultExecutionSource* UPCGEngineSubsystem::CreateExecutionSource(const FPCGDefaultExecutionSourceParams& InParams)
-{
-	if (!InParams.GraphInterface)
-	{
-		return nullptr;
-	}
-
-	UPCGDefaultExecutionSource* NewSource = NewObject<UPCGDefaultExecutionSource>(this);
-	NewSource->Initialize(InParams);
-	return NewSource;
-}
-
 void UPCGEngineSubsystem::NotifyGraphChanged(UPCGGraph* InGraph, EPCGChangeType ChangeType)
 {
 	if (IPCGEditorModule* PCGEditorModule = IPCGEditorModule::Get())
@@ -73,57 +57,29 @@ void UPCGEngineSubsystem::NotifyGraphChanged(UPCGGraph* InGraph, EPCGChangeType 
 	IPCGBaseSubsystem::NotifyGraphChanged(InGraph, ChangeType);
 }
 
-void UPCGEngineSubsystem::OnPCGSourceGenerationDone(IPCGGraphExecutionSource* InExecutionSource, EPCGGenerationStatus InStatus)
-{
-	IPCGBaseSubsystem::OnPCGSourceGenerationDone(InExecutionSource, InStatus);
-
-	UPCGDefaultExecutionSource* ExecutionSource = Cast<UPCGDefaultExecutionSource>(InExecutionSource);
-	if (!ExecutionSource)
-	{
-		return;
-	}
-
-	const int32 Index = GraphExecutions.IndexOfByPredicate([ExecutionSource](const FGraphExecution& GraphExecution) { return ExecutionSource == GraphExecution.ExecutionSource.Get(); });
-
-	if (Index != INDEX_NONE)
-	{
-		FGraphExecution& GraphExecution = GraphExecutions[Index];
-		GraphExecution.GenerationParams.GenerationCallback.ExecuteIfBound(ExecutionSource, InStatus);
-		GraphExecutions.RemoveAtSwap(Index);
-
-		if (IPCGEditorModule* PCGEditorModule = IPCGEditorModule::Get())
-		{
-			PCGEditorModule->ClearExecutionMetadata(ExecutionSource);
-		}
-
-		// Mark source as invalid, request GC (non-blocking)
-		ExecutionSource->MarkAsGarbage();
-		GEngine->ForceGarbageCollection(true);
-	}
-}
-
 void UPCGEngineSubsystem::GenerateGraph(const FPCGGenerateGraphParams& InParams)
 {
 	if (!InParams.Graph)
 	{
-		UE_LOG(LogPCG, Error, TEXT("GenerateGraph called without valid graph"));
+		UE_LOGF(LogPCG, Error, "GenerateGraph called without valid graph");
 		InParams.GenerationCallback.ExecuteIfBound(nullptr, EPCGGenerationStatus::Aborted);
 		return;
 	}
 
 	if (!InParams.Graph->IsStandaloneGraph())
 	{
-		UE_LOG(LogPCG, Error, TEXT("GenerateGraph called with non standalone graph"));
+		UE_LOGF(LogPCG, Error, "GenerateGraph called with non standalone graph");
 		InParams.GenerationCallback.ExecuteIfBound(nullptr, EPCGGenerationStatus::Aborted);
 		return;
 	}
 
-	UPCGDefaultExecutionSource* ExecutionSource = CreateExecutionSource({ InParams.Graph, InParams.Seed });
-	if (ExecutionSource)
-	{
-		GraphExecutions.Add({ ExecutionSource, InParams });
-		ExecutionSource->Generate();
-	}
+	IPCGBaseSubsystem::CreateExecutionSource<UPCGDefaultExecutionSource>({ InParams.Graph, InParams.Seed, /*bFireAndForget=*/true, InParams.GenerationCallback });
+}
+
+// deprecated
+UPCGDefaultExecutionSource* UPCGEngineSubsystem::CreateExecutionSource(const FPCGDefaultExecutionSourceParams& InParams)
+{
+	return IPCGBaseSubsystem::CreateExecutionSource<UPCGDefaultExecutionSource>(InParams);
 }
 
 #endif // WITH_EDITOR

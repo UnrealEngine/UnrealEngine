@@ -178,14 +178,14 @@ bool UNiagaraStatelessEmitter::NeedsLoadForTargetPlatform(const ITargetPlatform*
 
 	if (OwnerSystem && !OwnerSystem->GetScalabilityPlatformSet().IsEnabledForPlatform(TargetPlatform->IniPlatformName()))
 	{
-		UE_LOG(LogNiagara, Verbose, TEXT("Pruned emitter %s for platform %s from system scalability"), *GetFullName(), *TargetPlatform->DisplayName().ToString());
+		UE_LOGF(LogNiagara, Verbose, "Pruned emitter %ls for platform %ls from system scalability", *GetFullName(), *TargetPlatform->DisplayName().ToString());
 		return false;
 	}
 
 	const bool bIsEnabled = Platforms.IsEnabledForPlatform(TargetPlatform->IniPlatformName());
 	if (!bIsEnabled)
 	{
-		UE_LOG(LogNiagara, Verbose, TEXT("Pruned emitter %s for platform %s"), *GetFullName(), *TargetPlatform->DisplayName().ToString())
+		UE_LOGF(LogNiagara, Verbose, "Pruned emitter %ls for platform %ls", *GetFullName(), *TargetPlatform->DisplayName().ToString())
 	}
 	return bIsEnabled;
 }
@@ -249,6 +249,71 @@ void UNiagaraStatelessEmitter::HandleVariableRemoved(const FNiagaraVariable& InO
 	//{
 	//	FNiagaraSystemUpdateContext UpdateCtx(FVersionedNiagaraEmitter(this, EmitterVersion), true);
 	//}
+}
+
+void UNiagaraStatelessEmitter::GatherSimulationAttributeReferences(const FNiagaraStatelessSpawnInfo& SpawnInfo, TFunction<void(FName, const FNiagaraVariableBase&, bool, bool)> ReferenceFound) const
+{
+	FNiagaraDistributionBase::ForEachParameterBinding(
+		FNiagaraStatelessSpawnInfo::StaticStruct(),
+		&SpawnInfo,
+		[&ReferenceFound, &SpawnInfo](const FNiagaraVariableBase& Variable)
+		{
+			const UEnum* SpawnTypeEnum = StaticEnum<ENiagaraStatelessSpawnInfoType>();
+			const FName SpawnTypeName(*SpawnTypeEnum->GetDisplayNameTextByValue(int64(SpawnInfo.Type)).ToString());
+			ReferenceFound(SpawnTypeName, Variable, true, false);
+		}
+	);
+}
+
+void UNiagaraStatelessEmitter::GatherSimulationAttributeReferences(const UNiagaraStatelessModule* Module, TFunction<void(FName, const FNiagaraVariableBase&, bool, bool)> ReferenceFound) const
+{
+	if (StatelessEmitterData == nullptr || !StatelessEmitterData->ParticleDataSetCompiledData.IsValid() || !Module || !Module->IsModuleEnabled())
+	{
+		return;
+	}
+
+	FNiagaraDistributionBase::ForEachParameterBinding(
+		Module,
+		[this, Module, &ReferenceFound](const FNiagaraVariableBase& Variable)
+		{
+			const FText ModuleDisplayText = Module->GetClass()->GetDisplayNameText();
+			ReferenceFound(FName(*ModuleDisplayText.ToString()), Variable, true, false);
+		}
+	);
+
+	// Gather particle data read / writes
+	TArray<FNiagaraVariableBase> ModuleOutputVariables;
+	Module->GetOutputVariables(ModuleOutputVariables, UNiagaraStatelessModule::EVariableFilter::Used);
+
+	for (const FNiagaraVariableBase& DataSetVariable : StatelessEmitterData->ParticleDataSetCompiledData->Variables)
+	{
+		if (!ModuleOutputVariables.Contains(DataSetVariable))
+		{
+			continue;
+		}
+
+		FNameBuilder VariableNameBuilder;
+		FNiagaraConstants::ParticleAttributeNamespace.ToString(VariableNameBuilder);
+		VariableNameBuilder.AppendChar('.');
+		DataSetVariable.GetName().AppendString(VariableNameBuilder);
+
+		const FNiagaraVariableBase ParticleVariable(DataSetVariable.GetType(), FName(VariableNameBuilder.ToString()));
+		const FText ModuleDisplayText = Module->GetClass()->GetDisplayNameText();
+		ReferenceFound(FName(*ModuleDisplayText.ToString()), ParticleVariable, false, true);
+	}
+}
+
+void UNiagaraStatelessEmitter::GatherSimulationAttributeReferences(TFunction<void(FName, const FNiagaraVariableBase&, bool, bool)> ReferenceFound) const
+{
+	for (const FNiagaraStatelessSpawnInfo& SpawnInfo : SpawnInfos)
+	{
+		GatherSimulationAttributeReferences(SpawnInfo, ReferenceFound);
+	}
+
+	for (const UNiagaraStatelessModule* Module : Modules)
+	{
+		GatherSimulationAttributeReferences(Module, ReferenceFound);
+	}
 }
 #endif
 
@@ -379,7 +444,7 @@ void UNiagaraStatelessEmitter::CacheFromCompiledData()
 	if (StatelessEmitterData->FeatureMask == ENiagaraStatelessFeatureMask::None)
 	{
 		StatelessEmitterData->bCanEverExecute = false;
-		UE_LOG(LogNiagara, Log, TEXT("Stateless Emitter (%s) can not execute on any available path and will be disabled."), *GetFullName());
+		UE_LOGF(LogNiagara, Log, "Stateless Emitter (%ls) can not execute on any available path and will be disabled.", *GetFullName());
 	}
 
 	// Compute the simulation target
@@ -440,15 +505,7 @@ void UNiagaraStatelessEmitter::CacheFromCompiledData()
 			StatelessEmitterData->ParticleSimExecData = new NiagaraStateless::FParticleSimulationExecData(*StatelessEmitterData->ParticleDataSetCompiledData.Get());
 		}
 
-		FNiagaraStatelessEmitterDataBuildContext EmitterBuildContext(
-			*StatelessEmitterData->ParticleDataSetCompiledData.Get(),
-			StatelessEmitterData->RendererBindings,
-			StatelessEmitterData->Expressions,
-			StatelessEmitterData->BuiltData,
-			StatelessEmitterData->StaticDataBufferCpu,
-			StatelessEmitterData->ParticleSimExecData
-		);
-
+		FNiagaraStatelessEmitterDataBuildContext EmitterBuildContext(*StatelessEmitterData);
 		FNiagaraStatelessShaderParametersBuilder ShaderParametersBuilder;
 		ShaderParametersBuilder.AddParameterNestedStruct<NiagaraStateless::FCommonShaderParameters>();
 
@@ -459,14 +516,6 @@ void UNiagaraStatelessEmitter::CacheFromCompiledData()
 			Module->BuildEmitterData(EmitterBuildContext);
 		}
 		StatelessEmitterData->bModulesHaveRendererBindings = StatelessEmitterData->RendererBindings.Num() > 0;
-
-		// Make sure our static data buffer allows us to sample the max size in one chunk without having to worry about overflow
-		constexpr int MinSafeBufferSize = 16;
-		if (StatelessEmitterData->StaticDataBufferCpu.Num() < MinSafeBufferSize)
-		{
-			StatelessEmitterData->StaticDataBufferCpu.AddZeroed(MinSafeBufferSize - StatelessEmitterData->StaticDataBufferCpu.Num());
-		}
-		StatelessEmitterData->InitRenderResources();
 
 		// Gather the parameter collections we need to bind to
 	#if WITH_EDITOR
@@ -578,7 +627,7 @@ void UNiagaraStatelessEmitter::BuildCompiledDataSet()
 			{
 				if (!ShaderOutputVariables.Contains(*it))
 				{
-					UE_LOG(LogNiagara, Log, TEXT("Removed variable '%s' for emitter '%s' as it's not part of the output components"), *it->GetName().ToString(), *GetFullName());
+					UE_LOGF(LogNiagara, Log, "Removed variable '%ls' for emitter '%ls' as it's not part of the output components", *it->GetName().ToString(), *GetFullName());
 					it.RemoveCurrent();
 				}
 			}
@@ -696,6 +745,8 @@ NiagaraStateless::FCommonShaderParameters* UNiagaraStatelessEmitter::AllocateSha
 		SpaceTransforms,
 		RendererBindings.GetParameterDataArray(),
 		StatelessEmitterData->BuiltData,
+		StatelessEmitterData->SharedBuiltData,
+		StatelessEmitterData->SharedBuiltDataOffsets,
 		ShaderParametersMetadata,
 		static_cast<uint8*>(UntypedShaderParameters)
 	);
@@ -745,9 +796,7 @@ void UNiagaraStatelessEmitter::AddRenderer(UNiagaraRendererProperties* Renderer,
 	Renderer->OuterEmitterVersion = EmitterVersion;
 	RendererProperties.Add(Renderer);
 #if WITH_EDITOR
-	// When pasting a renderer from stateful they can come with bindings which are not supported for stateless
-	// temporarily we reset them to default values.  We will need to upgrade all these calls to take in an adapter to be able to
-	// interop between different emitter types, or introduce a base emitter type.
+	// LWE does not support Emitter namespace so reset any bindings that point to emitter parameters
 	if (UNiagaraRendererProperties* RendererCDO = Renderer->GetClass()->GetDefaultObject<UNiagaraRendererProperties>())
 	{
 		for (TFieldIterator<FStructProperty> PropIt(Renderer->GetClass()); PropIt; ++PropIt)
@@ -758,8 +807,11 @@ void UNiagaraStatelessEmitter::AddRenderer(UNiagaraRendererProperties* Renderer,
 				continue;
 			}
 			FNiagaraVariableAttributeBinding* ParameterBinding = StructProp->ContainerPtrToValuePtr<FNiagaraVariableAttributeBinding>(Renderer);
-			FNiagaraVariableAttributeBinding* ParameterBindingDefault = StructProp->ContainerPtrToValuePtr<FNiagaraVariableAttributeBinding>(RendererCDO);
-			*ParameterBinding = *ParameterBindingDefault;
+			if ( ParameterBinding->GetBindingSourceMode() == ENiagaraBindingSource::ExplicitEmitter )
+			{
+				FNiagaraVariableAttributeBinding* ParameterBindingDefault = StructProp->ContainerPtrToValuePtr<FNiagaraVariableAttributeBinding>(RendererCDO);
+				*ParameterBinding = *ParameterBindingDefault;
+			}
 		}
 	}
 

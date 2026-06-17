@@ -26,7 +26,7 @@ public:
 	FCurveAssetEditor()
 	{}
 
-	virtual ~FCurveAssetEditor() {}
+	virtual ~FCurveAssetEditor() = default;
 
 	virtual void RegisterTabSpawners(const TSharedRef<class FTabManager>& TabManager) override;
 	virtual void UnregisterTabSpawners(const TSharedRef<class FTabManager>& TabManager) override;

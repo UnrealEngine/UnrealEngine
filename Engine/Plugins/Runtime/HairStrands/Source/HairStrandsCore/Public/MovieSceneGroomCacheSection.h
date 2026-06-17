@@ -56,7 +56,7 @@ public:
 	FMovieSceneGroomCacheParams Params;
 
 	/** Get Frame Time as Animation Time*/
-	virtual float MapTimeToAnimation(float ComponentDuration, FFrameTime InPosition, FFrameRate InFrameRate) const;
+	virtual float MapTimeToAnimation(float ComponentDuration, FFrameTime InPosition, FFrameRate InTickResolution) const;
 
 protected:
 	//~ UMovieSceneSection interface

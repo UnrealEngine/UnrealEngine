@@ -12,17 +12,29 @@ namespace Geometry
 {
 
 /**
- * Find the first FDynamicMeshPolygroupAttribute with the given FName in a the AttributeSet of a Mesh.
+ * Find the first FDynamicMeshPolygroupAttribute with the given FName in the AttributeSet of a Mesh.
  * @return nullptr if no Polygroup layer is found
  */
 DYNAMICMESH_API FDynamicMeshPolygroupAttribute* FindPolygroupLayerByName(FDynamicMesh3& Mesh, FName Name);
 
 /**
- * Find the first FDynamicMeshPolygroupAttribute with the given FName in a the AttributeSet of a Mesh.
+ * Find the first FDynamicMeshPolygroupAttribute with the given FName in the AttributeSet of a Mesh.
  * @return nullptr if no Polygroup layer is found
  */
 DYNAMICMESH_API const FDynamicMeshPolygroupAttribute* FindPolygroupLayerByName(const FDynamicMesh3& Mesh, FName Name);
 
+/**
+ * Find the FDynamicMeshTriangleLabelAttribute with the given FName in the AttributeSet of a Mesh.
+ * @return nullptr if no triangle label layer is found.
+ */
+DYNAMICMESH_API FDynamicMeshTriangleLabelAttribute* FindTriangleLabelLayerByName(FDynamicMesh3& Mesh, const FName Name);
+
+/**
+ * Find the FDynamicMeshTriangleLabelAttribute with the given FName in the AttributeSet of a Mesh.
+ * @return nullptr if no triangle label layer is found.
+ */
+DYNAMICMESH_API const FDynamicMeshTriangleLabelAttribute* FindTriangleLabelLayerByName(const FDynamicMesh3& Mesh, FName Name);
+	
 /**
  * @return index of the first Layer with the given FName in Mesh AttributeSet, or -1 if not found
  */

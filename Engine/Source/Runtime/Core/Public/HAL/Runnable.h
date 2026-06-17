@@ -72,5 +72,5 @@ public:
 	}
 
 	/** Virtual destructor */
-	virtual ~FRunnable() { }
+	virtual ~FRunnable() = default;
 };

@@ -3,8 +3,10 @@
 #pragma once
 
 #include "Logging/TokenizedMessage.h"
+#include "MuCOE/CustomizableObjectEditor.h"
 
 class UCustomizableObjectNode;
+class UCustomizableObject;
 
 class FCustomizableObjectEditorLogger;
 class FName;
@@ -55,6 +57,8 @@ public:
 	FLogParameters& FixNotification(bool FixNotification = true);
 
 	FLogParameters& SpamBin(ELoggerSpamBin SpamBin);
+
+	FLogParameters& CustomizableObject(UCustomizableObject* Object = nullptr);
 	
 	/** Actually display the log. */
 	void Log();
@@ -87,6 +91,8 @@ private:
 	bool bParamNotification = true;
 
 	bool bParamFixNotification = false;
+
+	TWeakObjectPtr<UCustomizableObject> ParamCustomizableObject;
 };
 
 

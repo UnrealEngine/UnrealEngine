@@ -14,6 +14,7 @@ public class RivermaxMediaEditor : ModuleRules
 
 		PrivateDependencyModuleNames.AddRange(
 			new string[] {
+				"AssetDefinition",
 				"AssetTools",
 				"Core",
 				"CoreUObject",
@@ -24,6 +25,7 @@ public class RivermaxMediaEditor : ModuleRules
 				"MediaAssets",
 				"MediaIOCore",
 				"MediaIOEditor",
+				"MediaPlayerEditor",
 				"RivermaxCore",
 				"RivermaxEditor",
 				"RivermaxMedia",

@@ -15,7 +15,7 @@ enum class ELinkerResult
     Link_Skipped_ByInjection,
     Link_Skipped_ByEmptyPass
 };
-ULANG_FORCEINLINE bool operator! (ELinkerResult E) { return !(int32_t)E; }
+inline bool operator! (ELinkerResult E) { return !(int32_t)E; }
 
 
 class IAssemblerPass : public TModularFeature<IAssemblerPass>

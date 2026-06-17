@@ -78,7 +78,7 @@ public:
 
 	UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID_API(UE_API, ISortableExtension)
 
-	virtual ~ISortableExtension(){}
+	virtual ~ISortableExtension()= default;
 
 	/** Called when the model should sort its immediate children */
 	virtual void SortChildren() = 0;

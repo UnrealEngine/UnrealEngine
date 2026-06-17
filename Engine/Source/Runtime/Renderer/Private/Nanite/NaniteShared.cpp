@@ -5,9 +5,11 @@
 #include "RenderUtils.h"
 #include "SceneUtils.h"
 #include "ScenePrivate.h"
+#include "SceneViewState.h"
 #include "Rendering/NaniteStreamingManager.h"
 #include "SceneRelativeViewMatrices.h"
 #include "UnrealEngine.h"
+#include "Nanite/NaniteFeedback.h"
 
 DEFINE_LOG_CATEGORY(LogNanite);
 DEFINE_GPU_STAT(NaniteDebug);
@@ -81,11 +83,114 @@ FAutoConsoleVariableRef CVarNaniteMaxVisibleAssemblyParts(
 	ECVF_RenderThreadSafe
 );
 
-#define MAX_CLUSTERS	(16 * 1024 * 1024)
+static float GNaniteCurveSubdivisionThreshold = 2.f;
+static FAutoConsoleVariableRef CVarNaniteCurveSubdivisionThreshold(
+	TEXT("r.Nanite.Curve.SubdivisionThreshold"),
+	GNaniteCurveSubdivisionThreshold,
+	TEXT("Curve segment subdivision Threshold in pixels"),
+	ECVF_RenderThreadSafe
+);
 
+static int32 GNaniteCurveSubdivisionMaxSegments = 16;
+static FAutoConsoleVariableRef CVarNaniteCurveSubdivisionMaxSegments(
+	TEXT("r.Nanite.Curve.SubdivisionMaxSegments"),
+	GNaniteCurveSubdivisionMaxSegments,
+	TEXT("Max number of segements in which a curve portion is subdivided into segment"),
+	ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<int32> CVarNaniteMeshShaderRasterization(
+	TEXT("r.Nanite.MeshShaderRasterization"),
+	1,
+	TEXT("If available, use mesh shaders for hardware rasterization."),
+	ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<int32> CVarNanitePrimShaderRasterization(
+	TEXT("r.Nanite.PrimShaderRasterization"),
+	1,
+	TEXT("If available, use primitive shaders for hardware rasterization."),
+	ECVF_RenderThreadSafe
+);
+
+#define MAX_CLUSTERS	(16 * 1024 * 1024)
 
 namespace Nanite
 {
+
+bool UseMeshShader(EShaderPlatform ShaderPlatform, Nanite::ERasterPipeline Pipeline)
+{
+	if (!FDataDrivenShaderPlatformInfo::GetSupportsMeshShadersTier1(ShaderPlatform))
+	{
+		return false;
+	}
+
+	if (!NaniteMeshShadersSupported(ShaderPlatform))
+	{
+		return false;
+	}
+
+	// Disable mesh shaders if global clip planes are enabled and the platform cannot support MS with clip distance output
+	static const auto AllowGlobalClipPlaneVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.AllowGlobalClipPlane"));
+	static const bool bAllowGlobalClipPlane = (AllowGlobalClipPlaneVar && AllowGlobalClipPlaneVar->GetValueOnAnyThread() != 0);
+	const bool bMSSupportsClipDistance = FDataDrivenShaderPlatformInfo::GetSupportsMeshShadersWithClipDistance(ShaderPlatform);
+
+	// We require tier1 support to utilize primitive attributes
+	const bool bSupported = CVarNaniteMeshShaderRasterization.GetValueOnAnyThread() != 0 && GRHISupportsMeshShadersTier1 && (!bAllowGlobalClipPlane || bMSSupportsClipDistance);
+	return bSupported;
+}
+
+bool UsePrimitiveShader()
+{
+	return CVarNanitePrimShaderRasterization.GetValueOnAnyThread() != 0 && GRHISupportsPrimitiveShaders;
+}
+
+bool IsMeshShaderRasterPath(const ERasterHardwarePath HardwarePath)
+{
+	return
+	(
+		HardwarePath == ERasterHardwarePath::MeshShader ||
+		HardwarePath == ERasterHardwarePath::MeshShaderNV ||
+		HardwarePath == ERasterHardwarePath::MeshShaderWrapped
+	);
+}
+
+ERasterHardwarePath GetRasterHardwarePath(EShaderPlatform ShaderPlatform, Nanite::ERasterPipeline Pipeline)
+{
+	ERasterHardwarePath HardwarePath = ERasterHardwarePath::VertexShader;
+	
+	if (UseMeshShader(ShaderPlatform, Pipeline))
+	{
+		// TODO: Cleaner detection later
+		const bool bNVExtension = FDataDrivenShaderPlatformInfo::GetMaxMeshShaderThreadGroupSize(ShaderPlatform) == 32u;
+
+		if (bNVExtension)
+		{
+			HardwarePath = ERasterHardwarePath::MeshShaderNV;
+		}
+		else if (FDataDrivenShaderPlatformInfo::GetRequiresUnwrappedMeshShaderArgs(ShaderPlatform))
+		{
+			HardwarePath = ERasterHardwarePath::MeshShader;
+		}
+		else
+		{
+			HardwarePath = ERasterHardwarePath::MeshShaderWrapped;
+		}
+	}
+	else if (UsePrimitiveShader())
+	{
+		HardwarePath = ERasterHardwarePath::PrimitiveShader;
+	}
+
+	if (FDataDrivenShaderPlatformInfo::GetStripNaniteVertexShaders(ShaderPlatform))
+	{
+		checkf(HardwarePath != ERasterHardwarePath::VertexShader,
+			   TEXT("Vertex shaders are not compiled in for Nanite, which is a fatal error when disabling mesh or primitive shaders. Set bStripNaniteVertexShaders=false in DDPI and recook.")
+			   );
+	}
+
+	return HardwarePath;
+}
 
 void FPackedView::UpdateLODScales(const float NaniteMaxPixelsPerEdge, const float MinPixelsPerEdgeHW)
 {
@@ -104,15 +209,22 @@ void SetCullingViewOverrides(FViewInfo const* InCullingView, Nanite::FPackedView
 		// Culling uses main view for distance and screen size.
 		InOutParams.bUseCullingViewOverrides = true;
 		InOutParams.CullingViewOrigin = InCullingView->ViewMatrices.GetViewOrigin();
-		// We bake the view lod scales into ScreenMultiple since the two things are always used together.
-		const float LODDistanceScale = GetCachedScalabilityCVars().StaticMeshLODDistanceScale * InCullingView->LODDistanceFactor;
-		InOutParams.CullingViewScreenMultipleSq = FMath::Square(FMath::Max(InCullingView->ViewMatrices.GetProjectionMatrix().M[0][0], InCullingView->ViewMatrices.GetProjectionMatrix().M[1][1]) / LODDistanceScale);
+		InOutParams.CullingViewScreenMultipleSq = CalcStaticMeshLODScreenMultipleForRadiusSquared(InCullingView->ViewMatrices.GetViewToClip(), InCullingView->LODDistanceFactor);
 		InOutParams.CullingViewMinRadiusTestFactorSq = FMath::Square(InCullingView->LODDistanceFactor * InOutParams.MinBoundsRadius);
 		InOutParams.SceneRendererPrimaryViewId = InCullingView->SceneRendererPrimaryViewId;
+		SetViewFrameIndex(InCullingView, InOutParams);
 	}
 	else
 	{
 		InOutParams.bUseCullingViewOverrides = false;
+	}
+}
+
+void SetViewFrameIndex(FViewInfo const* InView, Nanite::FPackedViewParams& InOutParams)
+{
+	if (InView != nullptr)
+	{
+		InOutParams.FrameIndex = InView->ViewState? InView->ViewState->FrameIndex : 0u;
 	}
 }
 
@@ -134,16 +246,13 @@ FPackedView CreatePackedView( const FPackedViewParams& Params )
 	const float NaniteMinPixelsPerEdgeHW = CVarNaniteMinPixelsPerEdgeHW.GetValueOnRenderThread();
 	
 	const FVector CullingViewOrigin = Params.bUseCullingViewOverrides ? Params.CullingViewOrigin : Params.ViewMatrices.GetViewOrigin();
-	// We bake the view lod scales into ScreenMultiple since the two things are always used together.
-	const float ViewDistanceLODScale = GetCachedScalabilityCVars().StaticMeshLODDistanceScale * Params.ViewLODDistanceFactor;
-	const float ScreenMultiple = FMath::Max(Params.ViewMatrices.GetProjectionMatrix().M[0][0], Params.ViewMatrices.GetProjectionMatrix().M[1][1]) / ViewDistanceLODScale;
-	const float CullingViewScreenMultipleSq = Params.bUseCullingViewOverrides && Params.CullingViewScreenMultipleSq > 0.f ? Params.CullingViewScreenMultipleSq : FMath::Square(ScreenMultiple);
+	const float CullingViewScreenMultipleSq = Params.bUseCullingViewOverrides && Params.CullingViewScreenMultipleSq > 0.f ? Params.CullingViewScreenMultipleSq : CalcStaticMeshLODScreenMultipleForRadiusSquared(Params.ViewMatrices.GetViewToClip(), Params.ViewLODDistanceFactor);
 
 	const FDFVector3 PrevPreViewTranslation(Params.PrevViewMatrices.GetPreViewTranslation());
 
 	FPackedView PackedView;
 	PackedView.TranslatedWorldToView		= FMatrix44f(Params.ViewMatrices.GetOverriddenTranslatedViewMatrix());	// LWC_TODO: Precision loss? (and below)
-	PackedView.TranslatedWorldToClip		= FMatrix44f(Params.ViewMatrices.GetTranslatedViewProjectionMatrix());
+	PackedView.TranslatedWorldToClip		= FMatrix44f(Params.ViewMatrices.GetTranslatedWorldToClip());
 	PackedView.ViewToClip					= RelativeMatrices.ViewToClip;
 	PackedView.ClipToRelativeWorld			= RelativeMatrices.ClipToRelativeWorld;
 	PackedView.PreViewTranslationHigh		= AbsolutePreViewTranslation.High;
@@ -160,8 +269,8 @@ FPackedView CreatePackedView( const FPackedViewParams& Params )
 	PackedView.CullingViewMinRadiusTestFactorSq	= Params.bUseCullingViewOverrides ? Params.CullingViewMinRadiusTestFactorSq : FMath::Square(Params.ViewLODDistanceFactor * Params.MinBoundsRadius);
 
 	PackedView.PrevTranslatedWorldToView	= FMatrix44f(Params.PrevViewMatrices.GetOverriddenTranslatedViewMatrix()); // LWC_TODO: Precision loss? (and below)
-	PackedView.PrevTranslatedWorldToClip	= FMatrix44f(Params.PrevViewMatrices.GetTranslatedViewProjectionMatrix());
-	PackedView.PrevViewToClip				= FMatrix44f(Params.PrevViewMatrices.GetProjectionMatrix());
+	PackedView.PrevTranslatedWorldToClip	= FMatrix44f(Params.PrevViewMatrices.GetTranslatedWorldToClip());
+	PackedView.PrevViewToClip				= FMatrix44f(Params.PrevViewMatrices.GetViewToClip());
 	PackedView.PrevClipToRelativeWorld		= RelativeMatrices.PrevClipToRelativeWorld;
 	PackedView.PrevPreViewTranslationHigh	= PrevPreViewTranslation.High;
 	PackedView.PrevPreViewTranslationLow	= PrevPreViewTranslation.Low;
@@ -196,7 +305,7 @@ FPackedView CreatePackedView( const FPackedViewParams& Params )
 		FMatrix(FPlane(Mx, 0, 0, 0),
 			FPlane(0, My, 0, 0),
 			FPlane(0, 0, 1, 0),
-			FPlane(Ax, Ay, 0, 1)) * Params.ViewMatrices.GetInvTranslatedViewProjectionMatrix());
+			FPlane(Ax, Ay, 0, 1)) * Params.ViewMatrices.GetClipToTranslatedWorld());
 	PackedView.ViewToTranslatedWorld = FMatrix44f(Params.ViewMatrices.GetOverriddenInvTranslatedViewMatrix());	
 
 	check(Params.StreamingPriorityCategory <= NANITE_STREAMING_PRIORITY_CATEGORY_MASK);
@@ -218,22 +327,29 @@ FPackedView CreatePackedView( const FPackedViewParams& Params )
 		((uint8)(Params.bUseLightingChannelMask ? 0b1000 : 0)) | // 4th bit is toggle
 		((uint8)(Params.LightingChannelMask & 0b0111)); // 3 first bits are mask
 
-	const FMatrix& FirstPersonTransform = Params.ViewMatrices.GetFirstPersonTransform();
-	PackedView.FirstPersonTransformRowsExceptRow2Z.X =	uint32(FFloat16(FirstPersonTransform.M[0][0]).Encoded) | (uint32(FFloat16(FirstPersonTransform.M[0][1]).Encoded) << 16u);	// Row0 XY
-	PackedView.FirstPersonTransformRowsExceptRow2Z.Y =	uint32(FFloat16(FirstPersonTransform.M[0][2]).Encoded) | (uint32(FFloat16(FirstPersonTransform.M[1][0]).Encoded) << 16u);	// Row0 Z and Row1 X
-	PackedView.FirstPersonTransformRowsExceptRow2Z.Z =	uint32(FFloat16(FirstPersonTransform.M[1][1]).Encoded) | (uint32(FFloat16(FirstPersonTransform.M[1][2]).Encoded) << 16u);	// Row1 YZ
-	PackedView.FirstPersonTransformRowsExceptRow2Z.W =	uint32(FFloat16(FirstPersonTransform.M[2][0]).Encoded) | (uint32(FFloat16(FirstPersonTransform.M[2][1]).Encoded) << 16u);	// Row2 XY
-	PackedView.FirstPersonTransformRow2Z =				uint32(FFloat16(FirstPersonTransform.M[2][2]).Encoded);																		// Row2 Z
+	const FMatrix& FirstPersonTransform = Params.ViewMatrices.GetWorldToFirstPerson();
+	PackedView.FirstPersonTransform0 = FVector4f(FirstPersonTransform.M[0][0], FirstPersonTransform.M[0][1], FirstPersonTransform.M[0][2], FirstPersonTransform.M[1][0]);
+	PackedView.FirstPersonTransform1 = FVector4f(FirstPersonTransform.M[1][1], FirstPersonTransform.M[1][2], FirstPersonTransform.M[2][0], FirstPersonTransform.M[2][1]);
+	PackedView.FirstPersonTransform2 = FirstPersonTransform.M[2][2];
 
-	const FMatrix& PrevFirstPersonTransform = Params.PrevViewMatrices.GetFirstPersonTransform();
-	PackedView.PrevFirstPersonTransformRowsExceptRow2Z.X = uint32(FFloat16(PrevFirstPersonTransform.M[0][0]).Encoded) | (uint32(FFloat16(PrevFirstPersonTransform.M[0][1]).Encoded) << 16u);	// Row0 XY
-	PackedView.PrevFirstPersonTransformRowsExceptRow2Z.Y = uint32(FFloat16(PrevFirstPersonTransform.M[0][2]).Encoded) | (uint32(FFloat16(PrevFirstPersonTransform.M[1][0]).Encoded) << 16u);	// Row0 Z and Row1 X
-	PackedView.PrevFirstPersonTransformRowsExceptRow2Z.Z = uint32(FFloat16(PrevFirstPersonTransform.M[1][1]).Encoded) | (uint32(FFloat16(PrevFirstPersonTransform.M[1][2]).Encoded) << 16u);	// Row1 YZ
-	PackedView.PrevFirstPersonTransformRowsExceptRow2Z.W = uint32(FFloat16(PrevFirstPersonTransform.M[2][0]).Encoded) | (uint32(FFloat16(PrevFirstPersonTransform.M[2][1]).Encoded) << 16u);	// Row2 XY
-	PackedView.PrevFirstPersonTransformRow2Z = uint32(FFloat16(PrevFirstPersonTransform.M[2][2]).Encoded);																						// Row2 Z
-	
+	const FMatrix& PrevFirstPersonTransform = Params.PrevViewMatrices.GetWorldToFirstPerson();
+	PackedView.PrevFirstPersonTransform0 = FVector4f(PrevFirstPersonTransform.M[0][0], PrevFirstPersonTransform.M[0][1], PrevFirstPersonTransform.M[0][2], PrevFirstPersonTransform.M[1][0]);
+	PackedView.PrevFirstPersonTransform1 = FVector4f(PrevFirstPersonTransform.M[1][1], PrevFirstPersonTransform.M[1][2], PrevFirstPersonTransform.M[2][0], PrevFirstPersonTransform.M[2][1]);
+	PackedView.PrevFirstPersonTransform2 = PrevFirstPersonTransform.M[2][2];
+
+	const FMatrix& InvFirstPersonTransform = Params.ViewMatrices.GetFirstPersonToWorld();
+	PackedView.InvFirstPersonTransform0 = FVector4f(InvFirstPersonTransform.M[0][0], InvFirstPersonTransform.M[0][1], InvFirstPersonTransform.M[0][2], InvFirstPersonTransform.M[1][0]);
+	PackedView.InvFirstPersonTransform1 = FVector4f(InvFirstPersonTransform.M[1][1], InvFirstPersonTransform.M[1][2], InvFirstPersonTransform.M[2][0], InvFirstPersonTransform.M[2][1]);
+	PackedView.InvFirstPersonTransform2 = InvFirstPersonTransform.M[2][2];
+
 	PackedView.SceneRendererPrimaryViewId = Params.SceneRendererPrimaryViewId;
 	PackedView.DynamicDepthCullRange = Params.DynamicDepthCullRange;
+
+	PackedView.FrameIndex = Params.FrameIndex;
+
+	PackedView.Pad0 = 0.0f;
+	PackedView.Pad1 = 0.0f;
+
 	return PackedView;
 
 }
@@ -293,7 +409,7 @@ FPackedViewParams CreateViewParamsFromViewInfo
 	Params.MaxPixelsPerEdgeMultipler = MaxPixelsPerEdgeMultipler;
 	Params.GlobalClippingPlane = View.GlobalClippingPlane;
 	Params.SceneRendererPrimaryViewId = View.SceneRendererPrimaryViewId;
-
+	SetViewFrameIndex(&View, Params);
 	return Params;
 }
 
@@ -320,7 +436,7 @@ FPackedView CreatePackedViewFromViewInfo
 bool ShouldDrawSceneViewsInOneNanitePass(const FViewInfo& View)
 {
 	static const TConsoleVariableData<int32>* CVarDrawSceneViewsInOneNanitePass = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.Nanite.MultipleSceneViewsInOnePass"));
-	return View.bIsMultiViewportEnabled && CVarDrawSceneViewsInOneNanitePass && (CVarDrawSceneViewsInOneNanitePass->GetValueOnRenderThread() > 0);
+	return View.IsInstancedStereo() && CVarDrawSceneViewsInOneNanitePass && (CVarDrawSceneViewsInOneNanitePass->GetValueOnRenderThread() > 0);
 }
 
 void FGlobalResources::InitRHI(FRHICommandListBase& RHICmdList)
@@ -405,10 +521,23 @@ uint32 FGlobalResources::GetMaxVisibleAssemblyParts()
 	return FMath::Min(GNaniteMaxVisibleAssemblyParts, NANITE_MAX_ASSEMBLY_TRANSFORMS);
 }
 
+float FGlobalResources::GetCurveSubdivisionThreshold()
+{
+	return FMath::Clamp(GNaniteCurveSubdivisionThreshold, 0.01f, 32.f);
+}
+
+uint32 FGlobalResources::GetCurveSubdivisionMaxSegments()
+{
+	return FMath::Clamp(GNaniteCurveSubdivisionMaxSegments, 1, 32);
+}
+
 uint32 FGlobalResources::GetFixedFunctionBinMask()
 {
 	// NOTE: This must match NANITE_FIXED_FUNCTION_BIN_MASK in shaders!
-	return NaniteVoxelsSupported() ? 0x1Fu : 0xFu;
+	uint32 Out = 0xFu;
+	Out |= NaniteVoxelsSupported() ? 0x10u : 0u;
+	Out |= NaniteCurvesSupported() ? 0x20u : 0u;
+	return Out;
 }
 
 bool FGlobalResources::UseExtendedClusterSize()

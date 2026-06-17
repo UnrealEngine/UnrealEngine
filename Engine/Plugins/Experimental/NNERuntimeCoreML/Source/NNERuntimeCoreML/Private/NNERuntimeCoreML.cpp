@@ -7,12 +7,13 @@
 #include "CoreMinimal.h"
 #include "NNE.h"
 #include "NNEModelData.h"
+#include "NNERuntimeCoreMLLog.h"
 #include "NNERuntimeCoreMLModel.h"
+#include "NNERuntimeCoreMLModelData.h"
 #include "NNERuntimeCoreMLNPUHelper.h"
-#include "Serialization/MemoryWriter.h"
 
 FGuid UNNERuntimeCoreML::GUID = FGuid((int32)'C', (int32)'O', (int32)'M', (int32)'L');
-int32 UNNERuntimeCoreML::Version = 0x00000001;
+int32 UNNERuntimeCoreML::Version = 0x00000002;
 
 namespace UE::NNERuntimeCoreML::Private::Details
 {
@@ -20,52 +21,66 @@ namespace UE::NNERuntimeCoreML::Private::Details
 	{
 		check(ModelData != nullptr);
 
-		constexpr int32 GuidSize = sizeof(UNNERuntimeCoreML::GUID);
-		constexpr int32 VersionSize = sizeof(UNNERuntimeCoreML::Version);
 		const TSharedPtr<UE::NNE::FSharedModelData> SharedData = ModelData->GetModelData(RuntimeName);
-
 		if (!SharedData.IsValid())
 		{
 			return CanCreateModelStatus::Fail;
 		}
 
-		TConstArrayView64<uint8> Data = SharedData->GetView();
-
-		if (Data.Num() <= GuidSize + VersionSize)
+		FModelData CoreMLModelData;
+		if (!CoreMLModelData.Load(SharedData->GetView()) || !CoreMLModelData.CheckGUIDAndVersion(UNNERuntimeCoreML::GUID, UNNERuntimeCoreML::Version))
 		{
 			return CanCreateModelStatus::Fail;
 		}
 
-		bool bResult = FGenericPlatformMemory::Memcmp(&(Data[0]), &(UNNERuntimeCoreML::GUID), GuidSize) == 0;
-		bResult &= FGenericPlatformMemory::Memcmp(&(Data[GuidSize]), &(UNNERuntimeCoreML::Version), VersionSize) == 0;
-
-		return bResult ? CanCreateModelStatus::Ok : CanCreateModelStatus::Fail;
+		return CanCreateModelStatus::Ok;
 	}
 } // UE::NNERuntimeCoreML::Private::Details
 
 UNNERuntimeCoreML::ECanCreateModelDataStatus UNNERuntimeCoreML::CanCreateModelData(const FString& FileType, TConstArrayView64<uint8> FileData, const TMap<FString, TConstArrayView64<uint8>>& AdditionalFileData, const FGuid& FileId, const ITargetPlatform* TargetPlatform) const
 {
-	return (!FileData.IsEmpty() && FileType.Compare("mlmodel", ESearchCase::IgnoreCase) == 0) ? ECanCreateModelDataStatus::Ok : ECanCreateModelDataStatus::FailFileIdNotSupported;
+	if (FileData.IsEmpty())
+	{
+		return ECanCreateModelDataStatus::Fail;
+	}
+
+	const bool bIsMLModel = FileType.Compare("mlmodel", ESearchCase::IgnoreCase) == 0;
+	const bool bIsMLPackage = FileType.Compare("mlpackage", ESearchCase::IgnoreCase) == 0;
+	if (!bIsMLModel && !bIsMLPackage)
+	{
+		return ECanCreateModelDataStatus::FailFileIdNotSupported;
+	}
+
+	return ECanCreateModelDataStatus::Ok;
 }
 
 TSharedPtr<UE::NNE::FSharedModelData> UNNERuntimeCoreML::CreateModelData(const FString& FileType, TConstArrayView64<uint8> FileData, const TMap<FString, TConstArrayView64<uint8>>& AdditionalFileData, const FGuid& FileId, const ITargetPlatform* TargetPlatform)
 {
-	using namespace UE::NNERuntimeCoreML::Private;
+	using namespace UE::NNERuntimeCoreML;
 
 	if (CanCreateModelData(FileType, FileData, AdditionalFileData, FileId, TargetPlatform) != ECanCreateModelDataStatus::Ok)
 	{
-		UE_LOG(LogNNERuntimeCoreML, Error, TEXT("Cannot create the model data with id %s (Filetype: %s)"), *FileId.ToString(EGuidFormats::Digits).ToLower(), *FileType);
+		UE_LOGF(LogNNERuntimeCoreML, Error, "Cannot create the model data with id %ls (Filetype: %ls)", *FileId.ToString(EGuidFormats::Digits).ToLower(), *FileType);
 		return {};
 	}
-
 	//Note: here the model should be optimized and the related mlmodelc binary blob saved instead of source model
-
+	
+	const bool bIsMLModel = FileType.Compare("mlmodel", ESearchCase::IgnoreCase) == 0;
+	
+	FModelData ModelData
+	{
+		.GUID = UNNERuntimeCoreML::GUID,
+		.Version = UNNERuntimeCoreML::Version,
+		.ModelType = bIsMLModel ? EModelType::MLModel : EModelType::MLPackage,
+		.FileDataView = FileData
+	};
+	
 	TArray64<uint8> Result;
-	FMemoryWriter64 Writer(Result, /*bIsPersitent =*/ true);
-	Writer << UNNERuntimeCoreML::GUID;
-	Writer << UNNERuntimeCoreML::Version;
-
-	Writer.Serialize(const_cast<uint8*>(FileData.GetData()), FileData.Num());
+	if (!ModelData.Store(Result))
+	{
+		UE_LOGF(LogNNERuntimeCoreML, Error, "Model data serialization failed");
+		return {};
+	}
 
 	return MakeShared<UE::NNE::FSharedModelData>(MakeSharedBufferFromArray(MoveTemp(Result)), 0);
 }
@@ -103,7 +118,7 @@ TSharedPtr<UE::NNE::IModelCPU> UNNERuntimeCoreMLCpuGpu::CreateModelCPU(const TOb
 	check(ModelData != nullptr);
 	if (CanCreateModelCPU(ModelData) != ECanCreateModelCPUStatus::Ok)
 	{
-		UE_LOG(LogNNERuntimeCoreML, Error, TEXT("Cannot create a CPU model from the model data with id %s"), *ModelData->GetFileId().ToString(EGuidFormats::Digits));
+		UE_LOGF(LogNNERuntimeCoreML, Error, "Cannot create a CPU model from the model data with id %ls", *ModelData->GetFileId().ToString(EGuidFormats::Digits));
 		return TSharedPtr<UE::NNE::IModelCPU>();
 	}
 
@@ -117,7 +132,7 @@ TSharedPtr<UE::NNE::IModelGPU> UNNERuntimeCoreMLCpuGpu::CreateModelGPU(const TOb
 	check(ModelData != nullptr);
 	if (CanCreateModelGPU(ModelData) != ECanCreateModelGPUStatus::Ok)
 	{
-		UE_LOG(LogNNERuntimeCoreML, Error, TEXT("Cannot create a GPU model from the model data with id %s"), *ModelData->GetFileId().ToString(EGuidFormats::Digits));
+		UE_LOGF(LogNNERuntimeCoreML, Error, "Cannot create a GPU model from the model data with id %ls", *ModelData->GetFileId().ToString(EGuidFormats::Digits));
 		return TSharedPtr<UE::NNE::IModelGPU>();
 	}
 
@@ -131,7 +146,7 @@ TSharedPtr<UE::NNE::IModelNPU> UNNERuntimeCoreMLCpuGpuNpu::CreateModelNPU(const 
 	check(ModelData != nullptr);
 	if (CanCreateModelNPU(ModelData) != ECanCreateModelNPUStatus::Ok)
 	{
-		UE_LOG(LogNNERuntimeCoreML, Error, TEXT("Cannot create a NPU model from the model data with id %s"), *ModelData->GetFileId().ToString(EGuidFormats::Digits));
+		UE_LOGF(LogNNERuntimeCoreML, Error, "Cannot create a NPU model from the model data with id %ls", *ModelData->GetFileId().ToString(EGuidFormats::Digits));
 		return TSharedPtr<UE::NNE::IModelNPU>();
 	}
 

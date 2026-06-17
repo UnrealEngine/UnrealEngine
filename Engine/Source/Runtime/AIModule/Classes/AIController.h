@@ -7,9 +7,6 @@
 #include "UObject/UObjectGlobals.h"
 #include "Templates/SubclassOf.h"
 #include "EngineDefines.h"
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_4
-#include "NavFilters/NavigationQueryFilter.h"
-#endif
 #include "AITypes.h"
 #include "GameplayTaskOwnerInterface.h"
 #include "GameplayTask.h"
@@ -125,6 +122,10 @@ public:
 	/** Copy Pawn rotation to ControlRotation, if there is no focus point. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = AI)
 	uint32 bSetControlRotationFromPawnOrientation:1;
+
+	/** If true, the RootComponent's transform will not be updated when SetControlRotation() is called. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = AI)
+	uint32 bSkipRootComponentUpdate:1;
 
 private:
 
@@ -259,6 +260,10 @@ public:
 	/** Starts executing behavior tree. */
 	UFUNCTION(BlueprintCallable, Category = "AI")
 	AIMODULE_API virtual bool RunBehaviorTree(UBehaviorTree* BTAsset);
+
+	/** Set the control rotation. The RootComponent's rotation will also be updated to match
+	  * if bSkipRootComponentUpdate is false and RootComponent->bAbsoluteRotation is true. */
+	AIMODULE_API virtual void SetControlRotation(const FRotator& NewRotation) override;
 
 protected:
 	AIMODULE_API virtual void CleanupBrainComponent();

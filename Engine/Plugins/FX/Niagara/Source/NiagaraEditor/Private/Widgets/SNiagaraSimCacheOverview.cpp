@@ -148,27 +148,14 @@ void SNiagaraSimCacheOverview::RebuildMainWidget()
 					// Tree View
 					TreeViewWidget.ToSharedRef()
 				]
-			
 			];
 	}
 }
 
 TSharedRef<ITableRow> SNiagaraSimCacheOverview::OnGenerateRowForItem(TSharedRef<FNiagaraSimCacheOverviewItem> Item, const TSharedRef<STableViewBase>& Owner)
 {
-	static const char* ItemStyles[] =
-	{
-		"NiagaraEditor.SimCache.SystemItem",
-		"NiagaraEditor.SimCache.EmitterItem",
-		"NiagaraEditor.SimCache.ComponentItem",
-		"NiagaraEditor.SimCache.DataInterfaceItem",
-		"NiagaraEditor.SimCache.DebugData",
-	};
-	static_assert(UE_ARRAY_COUNT(ItemStyles) == int(ENiagaraSimCacheOverviewItemType::MAX), "Mismatch on style count");
-
-	ENiagaraSimCacheOverviewItemType StyleType = Item->GetType();
-	
 	return SNew(STableRow<TSharedRef<FNiagaraSimCacheOverviewItem>>, Owner)
-	.Style(FNiagaraEditorStyle::Get(), ItemStyles[static_cast<int32>(StyleType)])
+	.Style(FNiagaraEditorStyle::Get(), "NiagaraEditor.SimCache.ComponentItem")
 	.Padding(1.0f)
 	[
 		SNew(SNiagaraSimCacheBufferItem)

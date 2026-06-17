@@ -7,9 +7,11 @@
 #include "BaseBehaviors/BehaviorTargetInterfaces.h"
 #include "InteractiveTool.h"
 #include "InteractiveToolBuilder.h"
+#include "BaseTools/SingleSelectionMeshEditingTool.h"
 #include "InteractiveToolChange.h"
 #include "ToolContextInterfaces.h" // FViewCameraState
 #include "TransactionUtil.h"
+#include "DynamicMesh/DynamicMeshAABBTree3.h"
 
 #include "DrawSplineTool.generated.h"
 
@@ -173,6 +175,18 @@ public:
 	UPROPERTY(EditAnywhere, Category = RaycastTargets, meta = (DisplayName = "Ground Planes"))
 	bool bHitGroundPlanes = true;
 
+	/** Whether to fit the spline to the selected surface. The spline will be subdivided and projected to reduce the distance between the spline and the surface */
+	UPROPERTY(EditAnywhere, Category = RaycastTargets, meta = (EditCondition = bMeshSelected, HideEditConditionToggle))
+	bool bFitToSurface = false;
+
+	/** The maximum number of times the spline will be subdivided in order to fit the surface */
+	UPROPERTY(EditAnywhere, Category = RaycastTargets, meta = (EditCondition = "bFitToSurface && bMeshSelected", ClampMin = 0, UIMax = 100))
+	int32 MaxNewPoints = 100;
+
+	/** The threshold for spline subdivision. New points are iteratively added where the distance from the spline to the surface is greater than this value */
+	UPROPERTY(EditAnywhere, Category = RaycastTargets, meta = (EditCondition = "bFitToSurface && bMeshSelected", ClampMin = 0, UIMax = 100))
+	double DistanceThreshold = 1.0;
+
 	/**
 	 * If modifying a blueprint actor, whether to run the construction script while dragging
 	 * or only at the end of a drag. Can be toggled off for expensive construction scripts.
@@ -180,10 +194,14 @@ public:
 	UPROPERTY(EditAnywhere, Category = Spline, AdvancedDisplay, meta = (
 		EditCondition = "OutputMode != EDrawSplineOutputMode::EmptyActor"))
 	bool bRerunConstructionScriptOnDrag = true;
+
+	// Hidden property set by the tool
+	UPROPERTY()
+	bool bMeshSelected = false;
 };
 
 UCLASS(MinimalAPI)
-class UDrawSplineTool : public UInteractiveTool
+class UDrawSplineTool : public USingleSelectionMeshEditingTool
 	, public IClickBehaviorTarget
 	, public IClickDragBehaviorTarget
 {
@@ -248,6 +266,8 @@ private:
 	bool bFreeDrawPlacedPreviewPoint = false;
 	int32 FreeDrawStrokeStartIndex = 0;
 
+	void RefitToSurface();
+
 	UE_API bool Raycast(const FRay& WorldRay, FVector3d& HitLocationOut, FVector3d& HitNormalOut, double& HitTOut);
 	UE_API void AddSplinePoint(const FVector3d& HitLocation, const FVector3d& UpVector);
 	UE_API FVector3d GetUpVectorToUse(const FVector3d& HitLocation, const FVector3d& HitNormal, int32 NumSplinePointsBeforehand);
@@ -270,6 +290,12 @@ private:
 
 	FViewCameraState CameraState;
 
+	TUniquePtr<UE::Geometry::FDynamicMeshAABBTree3> ProjectionTarget;
+	TUniquePtr<UE::Geometry::FDynamicMesh3> ProjectionTargetMesh;
+	FTransform MeshTargetTransform;
+	TWeakObjectPtr<USplineComponent> ProjectionSpline = nullptr;
+
+
 private:
 	UE::TransactionUtil::FLongTransactionTracker LongTransactions;
 
@@ -291,14 +317,16 @@ public:
 
 
 UCLASS(MinimalAPI, Transient)
-class UDrawSplineToolBuilder : public UInteractiveToolBuilder
+class UDrawSplineToolBuilder : public USingleSelectionMeshEditingToolBuilder
 {
 	GENERATED_BODY()
 
 public:
 	UE_API virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
 
-	UE_API virtual UInteractiveTool* BuildTool(const FToolBuilderState& SceneState) const override;
+	UE_API virtual USingleSelectionMeshEditingTool* CreateNewTool(const FToolBuilderState& SceneState) const override;
+
+	UE_API virtual void InitializeNewTool(USingleSelectionMeshEditingTool* Tool, const FToolBuilderState& SceneState) const override;
 };
 
 #undef UE_API

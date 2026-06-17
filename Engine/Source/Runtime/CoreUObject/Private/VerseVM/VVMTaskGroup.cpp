@@ -20,7 +20,7 @@ void VTaskGroup::ConductCensusImpl()
 {
 	FCellUniqueLock Lock(Mutex);
 
-	for (TSet<TWeakBarrier<VTask>>::TIterator Iter = ActiveTasks.CreateIterator(); Iter; ++Iter)
+	for (auto Iter = ActiveTasks.CreateIterator(); Iter; ++Iter)
 	{
 		// If the cell that the VTask is allocated in is not marked (i.e. non-live) during GC marking,
 		// the weak reference will be removed; thus, we can remove the task from our group.
@@ -37,7 +37,7 @@ int64 VTaskGroup::GetNumActive() const
 	FCellUniqueLock Lock(Mutex);
 
 	int64 Num = 0;
-	for (TSet<TWeakBarrier<VTask>>::TConstIterator Iter = ActiveTasks.CreateConstIterator(); Iter; ++Iter)
+	for (auto Iter = ActiveTasks.CreateConstIterator(); Iter; ++Iter)
 	{
 		if (VTask* RootTask = Iter->Get())
 		{
@@ -83,10 +83,10 @@ bool VTaskGroup::AddTaskTransactionally(FAllocationContext, VTask& Task)
 
 	FCellUniqueLock Lock(Mutex);
 
-	AutoRTFM::EContextStatus ContextStatus = AutoRTFM::Close([this, &Task] {
+	AutoRTFM::ETransactionStatus ContextStatus = AutoRTFM::Close([this, &Task] {
 		ActiveTasks.Emplace(InPlace, Task);
 	});
-	V_DIE_UNLESS(ContextStatus == AutoRTFM::EContextStatus::OnTrack);
+	V_DIE_UNLESS(ContextStatus == AutoRTFM::ETransactionStatus::Executing);
 
 	return true;
 }
@@ -105,10 +105,10 @@ bool VTaskGroup::RemoveTaskTransactionally(FAllocationContext, VTask& Task)
 	FCellUniqueLock Lock(Mutex);
 
 	bool bFoundTask = false;
-	AutoRTFM::EContextStatus ContextStatus = AutoRTFM::Close([this, &Task, &bFoundTask] {
+	AutoRTFM::ETransactionStatus ContextStatus = AutoRTFM::Close([this, &Task, &bFoundTask] {
 		bFoundTask = ActiveTasks.Remove(TWeakBarrier<VTask>(Task)) > 0;
 	});
-	V_DIE_UNLESS(ContextStatus == AutoRTFM::EContextStatus::OnTrack);
+	V_DIE_UNLESS(ContextStatus == AutoRTFM::ETransactionStatus::Executing);
 
 	return bFoundTask;
 }

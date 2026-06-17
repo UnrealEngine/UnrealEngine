@@ -3,6 +3,7 @@
 
 #include "DynamicMesh/DynamicMesh3.h"
 #include "GeometryCollection/GeometryCollection.h"
+#include "PlanarCut.h"
 #include "Spatial/PointHashGrid3.h"
 
 namespace UE::Geometry { enum class EEdgeRefineFlags; }
@@ -74,9 +75,7 @@ struct FCellMeshes
 	int32 NumUVLayers = 1;
 
 	// Noise Offsets, to randomize where perlin noise is sampled
-	FVector NoiseOffsetX;
-	FVector NoiseOffsetY;
-	FVector NoiseOffsetZ;
+	FNoiseOffsets NoiseOffsets;
 
 	void SetNumCells(int32 NumMeshes)
 	{
@@ -103,10 +102,6 @@ struct FCellMeshes
 
 	void RemeshForNoise(UE::Geometry::FDynamicMesh3& Mesh, UE::Geometry::EEdgeRefineFlags EdgeFlags, double TargetEdgeLen);
 
-	float OctaveNoise(const FVector& V, const FNoiseSettings& Settings);
-
-	FVector NoiseVector(const FVector& Pos, const FNoiseSettings& Settings);
-
 	FVector3d NoiseDisplacement(const FVector3d& Pos, const FNoiseSettings& Settings);
 
 	void ApplyNoise(UE::Geometry::FDynamicMesh3& Mesh, FVector3d Normal, const FNoiseSettings& Settings, bool bProjectBoundariesToNormal = false);
@@ -131,9 +126,7 @@ struct FCellMeshes
 
 	void InitEmpty(FRandomStream& RandomStream)
 	{
-		NoiseOffsetX = RandomStream.VRand() * 100;
-		NoiseOffsetY = RandomStream.VRand() * 100;
-		NoiseOffsetZ = RandomStream.VRand() * 100;
+		NoiseOffsets.SetOffsets(RandomStream);
 		OutsideCellIndex = -1;
 	}
 
@@ -263,7 +256,7 @@ struct FDynamicMeshCollection
 		const TArrayView<const FPlane>& Planes,
 		double Grout,
 		double CollisionSampleSpacing,
-		bool bSplitIslands,
+		const FIslandSplitSettings& IslandSplitSettings,
 		int32 RandomSeed,
 		FGeometryCollection* Collection,
 		FInternalSurfaceMaterials& InternalSurfaceMaterials,
@@ -282,7 +275,7 @@ struct FDynamicMeshCollection
 	 * @param CollisionSampleSpacing If > 0, new geometry will have collision samples added (vertices not on any triangles) to fill any gaps greater than the this size
 	 * @return Index of the first created geometry
 	 */
-	int32 CutWithCellMeshes(const FInternalSurfaceMaterials& InternalSurfaceMaterials, const TArray<TPair<int32, int32>>& CellConnectivity, FCellMeshes& CellMeshes, bool bSplitIslands, FGeometryCollection* Collection, bool bSetDefaultInternalMaterialsFromCollection, double CollisionSampleSpacing);
+	int32 CutWithCellMeshes(const FInternalSurfaceMaterials& InternalSurfaceMaterials, const TArray<TPair<int32, int32>>& CellConnectivity, FCellMeshes& CellMeshes, const FIslandSplitSettings& IslandSplitSettings, FGeometryCollection* Collection, bool bSetDefaultInternalMaterialsFromCollection, double CollisionSampleSpacing);
 
 
 	/**
@@ -292,7 +285,7 @@ struct FDynamicMeshCollection
 	 * @param CollisionSampleSpacing If > 0, new geometry will have collision samples added (vertices not on any triangles) to fill any gaps greater than the this size
 	 * @return Index of the first created geometry, or -1 if nothing was split
 	 */
-	int32 SplitAllIslands(FGeometryCollection* Collection, double CollisionSampleSpacing);
+	int32 SplitAllIslands(FGeometryCollection* Collection, double CollisionSampleSpacing, const FIslandSplitSettings& IslandSplitSettings = FIslandSplitSettings());
 
 	static void SetVisibility(FGeometryCollection& Collection, int32 GeometryIdx, bool bVisible)
 	{
@@ -304,7 +297,7 @@ struct FDynamicMeshCollection
 	}
 
 	// Split mesh into connected components, including implicit connections by co-located vertices
-	bool SplitIslands(UE::Geometry::FDynamicMesh3& Source, TArray<UE::Geometry::FDynamicMesh3>& SeparatedMeshes, double ToleranceDistance = 1e-3);
+	bool SplitIslands(UE::Geometry::FDynamicMesh3& Source, TArray<TUniquePtr<UE::Geometry::FDynamicMesh3>>& SeparatedMeshes, const FIslandSplitSettings& IslandSplitSettings = FIslandSplitSettings());
 
 	FString GetBoneName(FGeometryCollection& Output, int TransformParent, int SubPartIndex)
 	{

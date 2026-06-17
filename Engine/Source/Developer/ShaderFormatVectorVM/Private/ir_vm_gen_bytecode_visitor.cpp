@@ -661,7 +661,7 @@ struct op_base
 							temp_registers[j] = component->last_read;
 							CompilationOutput.MaxTempRegistersUsed = FMath::Max((int32)j, CompilationOutput.MaxTempRegistersUsed);
 #if VM_VERBOSE_LOGGING
-							UE_LOG(LogVVMBackend, Log, TEXT("OP:%d | Comp:%p allocated Reg: %d | Last Read: %d |"), op_idx, component, j, component->last_read);
+							UE_LOGF(LogVVMBackend, Log, "OP:%d | Comp:%p allocated Reg: %d | Last Read: %d |", op_idx, component, j, component->last_read);
 #endif
 							break;
 						}
@@ -674,7 +674,7 @@ struct op_base
 						CompilationOutput.MaxTempRegistersUsed = FMath::Max(temp_registers.Num(), CompilationOutput.MaxTempRegistersUsed);
 						temp_registers.Add(component->last_read);
 #if VM_VERBOSE_LOGGING
-						UE_LOG(LogVVMBackend, Log, TEXT("OP:%d | Comp:%p allocated Reg: %d | Last Read: %d |"), op_idx, component, temp_registers.Num() - 1, component->last_read);
+						UE_LOGF(LogVVMBackend, Log, "OP:%d | Comp:%p allocated Reg: %d | Last Read: %d |", op_idx, component, temp_registers.Num() - 1, component->last_read);
 #endif
 					}
  
@@ -725,7 +725,7 @@ struct op_hook : public op_base
 #if WITH_EDITOR
 		Args.Add(VectorVM::GetOpName(op_code));
 #else
-		Args.Add(FString::Printf(TEXT("__OP__%d"), op_code));
+		Args.Add(FString::Printf(TEXT("__OP__%d"), EnumToUnderlyingType(op_code)));
 #endif
 
 		if(source_component)
@@ -791,7 +791,7 @@ struct op_standard : public op_base
 #if WITH_EDITOR
 		Args.Add(VectorVM::GetOpName(op_code));
 #else
-		Args.Add(FString::Printf(TEXT("__OP__%d"), op_code));
+		Args.Add(FString::Printf(TEXT("__OP__%d"), EnumToUnderlyingType(op_code)));
 #endif
 
 		Args.Add(get_location_string(dest_component->owner->location));
@@ -2333,7 +2333,7 @@ class ir_gen_vvm_visitor : public ir_hierarchical_visitor
 		TArray<uint32> temp_registers;
 		temp_registers.Reserve(100);
 #if VM_VERBOSE_LOGGING
-		UE_LOG(LogVVMBackend, Log, TEXT("\n-------------------------------\nTemporary Allocations\n------------------------------\n"));
+		UE_LOGF(LogVVMBackend, Log, "\n-------------------------------\nTemporary Allocations\n------------------------------\n");
 #endif
 		TArray<op_base*> stripped_ops;
 		stripped_ops.Reserve(ordered_ops.Num());
@@ -2449,7 +2449,7 @@ class ir_gen_vvm_visitor : public ir_hierarchical_visitor
 		OpStr += TEXT("-------------------------------\n");
 
 #if VM_VERBOSE_LOGGING
-		UE_LOG(LogVVMBackend, Log, TEXT("\n%s"), *OpStr);
+		UE_LOGF(LogVVMBackend, Log, "\n%ls", *OpStr);
 #endif
 		return OpStr;
 	}

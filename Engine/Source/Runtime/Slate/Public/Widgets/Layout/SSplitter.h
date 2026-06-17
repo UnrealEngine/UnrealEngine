@@ -37,13 +37,21 @@ namespace ESplitterResizeMode
 }
 
 class FLayoutGeometry;
+
+
+template <>
+struct TWidgetTypeTraits<class SSplitter>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /**
  * SSplitter divides its allotted area into N segments, where N is the number of children it has.
  * It allows the users to resize the children along the splitters axis: that is, horizontally or vertically.
  */
 class SSplitter : public SPanel
 {
-
+	SLATE_DECLARE_WIDGET_API(SSplitter, SPanel, SLATE_API)
 public:
 	/** How should a child's size be determined */
 	enum ESizeRule
@@ -62,44 +70,36 @@ public:
 	DECLARE_DELEGATE_RetVal_OneParam(FVector2D, FOnGetMaxSlotSize, int32);
 
 public:
-	class FSlot : public TSlotBase<FSlot>
+	class FSlot : public TWidgetSlotWithAttributeSupport<FSlot>
 	{
 	public:		
-		FSlot()
-			: TSlotBase<FSlot>()
-			, SizingRule( FractionOfParent )
-			, SizeValue( 1 )
-			, MinSizeValue( 0 )
-		{
-		}
+		FSlot();
 
-		SLATE_SLOT_BEGIN_ARGS(FSlot, TSlotBase<FSlot>)
+		SLATE_SLOT_BEGIN_ARGS(FSlot, TWidgetSlotWithAttributeSupport<FSlot>)
 			/** The size rule used by the slot. */
 			SLATE_ATTRIBUTE(ESizeRule, SizeRule)
-			/** When the RuleSize is set to FractionOfParent, the size of the slot is the Value percentage of its parent size. */
+			/** When the SizeRule is set to FractionOfParent, the size of the slot is the Value percentage of its parent size. */
 			SLATE_ATTRIBUTE(float, Value)
 			/** Minimum slot size when resizing. */
 			SLATE_ATTRIBUTE(float, MinSize)
-			/** Can the slot be resize by the user. */
+			/** Can the slot be resized by the user. */
 			SLATE_ARGUMENT(TOptional<bool>, Resizable)
 			/** Callback when the slot is resized. */
 			SLATE_EVENT(FOnSlotResized, OnSlotResized)
 		SLATE_SLOT_END_ARGS()
 
 		UE_API void Construct(const FChildren& SlotOwner, FSlotArguments&& InArgs);
+		static UE_API void RegisterAttributes(FSlateWidgetSlotAttributeInitializer& AttributeInitializer);
 
-		/** When the RuleSize is set to FractionOfParent, the size of the slot is the Value percentage of its parent size. */
-		void SetSizeValue( TAttribute<float> InValue )
-		{
-			SizeValue = MoveTemp(InValue);
-		}
+		/** When the SizeRule is set to FractionOfParent, the size of the slot is the Value percentage of its parent size. */
+		UE_API void SetSizeValue( TAttribute<float> InValue );
 		float GetSizeValue() const
 		{
 			return SizeValue.Get();
 		}
 
 		/**
-		 * Can the slot be resize by the user.
+		 * Can the slot be resized by the user.
 		 * @see CanBeResized()
 		 */
 		void SetResizable(bool bInIsResizable)
@@ -112,13 +112,10 @@ public:
 		}
 
 		/** Minimum slot size when resizing. */
-		void SetMinSize(float InMinSize)
-		{
-			MinSizeValue = InMinSize;
-		}
+		UE_API void SetMinSize( TAttribute<float> InMinSize );
 		float GetMinSize() const
 		{
-			return MinSizeValue.Get(0.f);
+			return MinSizeValue.Get();
 		}
 		
 		/**
@@ -135,10 +132,7 @@ public:
 		}
 
 		/** The size rule used by the slot. */
-		void SetSizingRule( TAttribute<ESizeRule> InSizeRule ) 
-		{
-			SizingRule = MoveTemp(InSizeRule);
-		}
+		UE_API void SetSizingRule( TAttribute<ESizeRule> InSizeRule ); 
 		ESizeRule GetSizingRule() const
 		{
 			return SizingRule.Get();
@@ -149,9 +143,10 @@ public:
 		UE_API bool CanBeResized() const;
 
 	private:
-		TAttribute<ESizeRule> SizingRule;
-		TAttribute<float> SizeValue;
-		TAttribute<float> MinSizeValue;
+		TSlateSlotAttribute<ESizeRule> SizingRule;
+		TSlateSlotAttribute<float> SizeValue;
+		TSlateSlotAttribute<float> MinSizeValue;
+
 		FOnSlotResized OnSlotResized_Handler;
 		TOptional<bool> bIsResizable;
 	};

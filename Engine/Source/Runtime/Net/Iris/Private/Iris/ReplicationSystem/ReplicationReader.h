@@ -15,6 +15,7 @@
 
 // Forward declaration
 class UObjectReplicationBridge;
+class FRPCDoSDetection;
 
 enum class EIrisAsyncLoadingPriority : uint8;
 
@@ -32,6 +33,8 @@ namespace UE::Net
 		class FResolveAndCollectUnresolvedAndResolvedReferenceCollector;
 		class FNetBlobHandlerManager;
 		class FNetRefHandleManager;
+
+		enum class EInternalDetachReason : uint8;
 	}
 }
 
@@ -57,6 +60,8 @@ public:
 	void Init(const FReplicationParameters& Parameters);
 	void Deinit();
 
+	void SetRPCDoS(FRPCDoSDetection* InRPCDoS) { RPCDoS = InRPCDoS; }
+
 	// Read incoming replication data
 	void Read(FNetSerializationContext& Context);
 	
@@ -67,6 +72,18 @@ public:
 	void ProcessQueuedBatches();
 
 	[[nodiscard]] FString PrintObjectInfo(FInternalNetRefIndex ObjectIndex, FNetRefHandle NetRefHandle) const;
+
+	// Get the number of unresolved handles we are tracking
+	uint32 GetNumTrackedUnresolvedHandleToDependents() const
+	{
+		return UnresolvedHandleToDependents.Num();
+	}
+
+	// Get the number of resolved dynamic handles we are tracking
+	uint32 GetNumTrackedResolvedDynamicHandleToDependents() const
+	{
+		return ResolvedDynamicHandleToDependents.Num();
+	}
 
 private:
 	// ChangeMaskOffset -> FNetRefHandle
@@ -155,8 +172,7 @@ private:
 	void ReadStreamDebugFeatures(FNetSerializationContext& Context);
 	// Read objects pending destroy. This will call ReadObjectsAndSubObjectsPendingDestroy or ReadRootObjectsPendingDestroy depending on sending side settings.
 	uint32 ReadObjectsPendingDestroy(FNetSerializationContext& Context);
-	// Receive both objects and subobject destruction. Legacy Iris behavior.
-	uint32 ReadObjectsAndSubObjectsPendingDestroy(FNetSerializationContext& Context);
+
 	// Receive only root object destruction and destroy all existing subobjects with them atomically.
 	uint32 ReadRootObjectsPendingDestroy(FNetSerializationContext& Context);
 
@@ -166,8 +182,8 @@ private:
 	// Process a single huge object attachment
 	void ProcessHugeObjectAttachment(FNetSerializationContext& Context, const TRefCountPtr<FNetBlob>& Attachment);
 
-	// Assemble and deserialize huge object if present
-	void ProcessHugeObject(FNetSerializationContext& Context);
+	// Assemble and deserialize huge object if present for the given attachmenttype.
+	void ProcessHugeObject(FNetSerializationContext& Context, ENetObjectAttachmentType AttachmentType);
 
 	// Resolve and dispatch unresolved references
 	void ResolveAndDispatchUnresolvedReferencesForObject(FNetSerializationContext& Context, uint32 InternalIndex);
@@ -188,7 +204,7 @@ private:
 	FReplicatedObjectInfo& StartReplication(uint32 InternalIndex);
 
 	// Remove tracking info for the object with InternalIndex
-	void EndReplication(FInternalNetRefIndex InternalIndex, bool bTearOff, bool bDestroyInstance);
+	void EndReplication(FInternalNetRefIndex InternalIndex, EInternalDetachReason DetachReason);
 
 	// Free any data allocated per object
 	void CleanupObjectData(FReplicatedObjectInfo& ObjectInfo);
@@ -198,9 +214,6 @@ private:
 	const FReplicatedObjectInfo* GetReplicatedObjectInfo(uint32 InternalIndex) const;
 
 	// Update reference tracking maps for the current object
-	void UpdateObjectReferenceTracking(FReplicatedObjectInfo* ReplicationInfo, FNetBitArrayView ChangeMask, bool bIncludeInitState, FResolvedNetRefHandlesArray& OutNewResolvedRefHandles, const FObjectReferenceTracker& NewUnresolvedReferences, const FObjectReferenceTracker& NewMappedDynamicReferences);
-	
-	// An optimized version of UpdateObjectReferenceTracking().
 	void UpdateObjectReferenceTracking_Fast(FReplicatedObjectInfo* ReplicationInfo, FNetBitArrayView ChangeMask, bool bIncludeInitState, FResolvedNetRefHandlesArray& OutNewResolvedRefHandles, const FObjectReferenceTracker& NewUnresolvedReferences, const FObjectReferenceTracker& NewMappedDynamicReferences);
 
 	// Remove all references for object
@@ -226,7 +239,7 @@ private:
 
 	// If we are queuing data for a batch we must also defer calls to EndReplication
 	// This method writes this method in the form of a QueuedChunk
-	bool EnqueueEndReplication(FPendingBatchData* PendingBatchData, bool bShouldDestroyInstance, bool bShouldProcessHierarchy, FNetRefHandle NetRefHandleToEndReplication);
+	bool EnqueueEndReplication(FPendingBatchData* PendingBatchData, FNetRefHandle NetRefHandleToEndReplication, EInternalDetachReason DetachReason);
 
 	// Remove a handle from the hot and cold unresolved caches used by ResolveAndDispatchUnresolvedReferences(). If this handle is marked as unresolved
 	// again, it will be added to the hot cache.
@@ -291,6 +304,9 @@ private:
 	// Used during receive and processing of pending batches
 	TArray<FNetRefHandle> TempMustBeMappedReferences;
 
+	// Used during receive to track objects read from hugeobject path
+	TArray<FNetRefHandle> ObjectsReadFromHugeObjects;
+
 	// Preallocate the arrays used by BuildUnresolvedChangeMaskAndUpdateObjectReferenceTracking() to 
 	// avoid memory allocations during the frame.
 	FObjectReferenceTracker UnresolvedReferencesCache;
@@ -305,8 +321,13 @@ private:
 	IConsoleVariable const* DelayAttachmentsWithUnresolvedReferences;
 	uint32 NumHandlesPendingResolveLastUpdate = 0U;
 
+
+	uint32 DebugTraceOffset = 0U;
+
 	// Features that can aid in tracking down bitstream errors etc.
 	EReplicationDataStreamDebugFeatures StreamDebugFeatures = EReplicationDataStreamDebugFeatures::None;
+
+	FRPCDoSDetection* RPCDoS = nullptr;
 };
 
 }

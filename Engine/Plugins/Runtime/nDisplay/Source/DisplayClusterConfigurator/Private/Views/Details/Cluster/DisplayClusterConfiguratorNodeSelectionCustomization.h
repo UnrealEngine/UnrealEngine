@@ -14,7 +14,7 @@ class SWidget;
 
 /**
  * Helper class used to construct and manage a custom array property widget that displays for each element a dropdown containing
- * a list of the display cluster's cluster nodes or viewports to select from.
+ * a list of the display cluster's cluster nodes, viewports, or ICVFX cameras to select from.
  */
 class FDisplayClusterConfiguratorNodeSelection : public TSharedFromThis<FDisplayClusterConfiguratorNodeSelection>
 {
@@ -26,7 +26,8 @@ public:
 	enum EOperationMode
 	{
 		Viewports,
-		ClusterNodes
+		ClusterNodes,
+		ICVFXCameras
 	};
 
 	FDisplayClusterConfiguratorNodeSelection(EOperationMode InMode, ADisplayClusterRootActor* InRootActor, FDisplayClusterConfiguratorBlueprintEditor* InToolkitPtr);
@@ -53,12 +54,13 @@ public:
 		return *this;
 	}
 
-	/** Inspects the specified property's metadata to determine if the node selection array should show cluster nodes or viewports in its dropdown lists */
+	/** Inspects the specified property's metadata to determine if the node selection array should show cluster nodes or viewports or icvfx cameras in its dropdown lists */
 	static EOperationMode GetOperationModeFromProperty(FProperty* Property);
 
-protected:
 	/** Generates a widget to display the currently selected cluster item for the specified element in the array widget and adds it to the details panel */
 	void GenerateSelectionWidget(TSharedRef<IPropertyHandle> PropertyHandle, int32 ArrayIndex, IDetailChildrenBuilder& ChildrenBuilder);
+
+protected:
 
 	/** Resets the list of cluster items to display in the dropdown lists for each element of the array widget */
 	void ResetOptions();
@@ -88,7 +90,7 @@ private:
 	/** A weak reference to the current display cluster root actor that is being edited by the details panel */
 	TWeakObjectPtr<ADisplayClusterRootActor> RootActorPtr;
 
-	/** The operation mode which indicates whether to display cluster nodes or viewports in each element's combo box */
+	/** The operation mode which indicates whether to display cluster nodes, viewports, or ICVFX cameras in each element's combo box */
 	EOperationMode OperationMode = ClusterNodes;
 };
 

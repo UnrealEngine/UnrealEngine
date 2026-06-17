@@ -17,8 +17,8 @@
 #include "MetaHumanConformer.h"
 #include "MetaHumanFaceTrackerInterface.h"
 
+#include "DNA.h"
 #include "DNAReader.h"
-#include "DNAAsset.h"
 #include "DNAUtils.h"
 #include "SkelMeshDNAUtils.h"
 #include "DNAToSkelMeshMap.h"
@@ -35,6 +35,7 @@
 #include "MeshDescriptionToDynamicMesh.h"
 #include "UDynamicMesh.h"
 #include "DynamicMesh/MeshNormals.h"
+#include "VectorUtil.h"
 #include "MeshDescription.h"
 #include "DynamicMeshToMeshDescription.h"
 #include "StaticMeshAttributes.h"
@@ -432,6 +433,9 @@ void UMetaHumanIdentityFace::PostEditChangeProperty(struct FPropertyChangedEvent
 			if (DefaultSolver)
 			{
 				DefaultSolver->OnInternalsChanged().AddUObject(this, &UMetaHumanIdentityFace::UpdateCaptureDataConfigName);
+
+				// update the predictive solvers and face fitting solver
+				LoadDefaultFaceFittingSolvers();
 			}
 		}
 	}
@@ -679,6 +683,7 @@ EIdentityErrorCode UMetaHumanIdentityFace::Conform(EConformType InConformType)
 			const FScopedDurationTimer Timer{ ConformDuration };
 
 			bIsConformed = false;
+			float FractionLandmarksInBrowRegion = 0;
 
 			const TArray<UMetaHumanIdentityPromotedFrame*> PromotedFrames = NeutralPose->GetValidContourDataFramesFrontFirst();
 
@@ -689,7 +694,7 @@ EIdentityErrorCode UMetaHumanIdentityFace::Conform(EConformType InConformType)
 				if (PromotedFrame->bIsFrontView)
 				{
 					TArray<uint8> BrowsBuffer;
-					bIsConformed = Conformer.GenerateBrowMeshLandmarks(CombineFrameNameAndCameraViewName(GetFrameNameForConforming(PromotedFrame, FrameIndex), NeutralPose->Camera), BrowsBuffer);
+					bIsConformed = Conformer.GenerateBrowMeshLandmarks(CombineFrameNameAndCameraViewName(GetFrameNameForConforming(PromotedFrame, FrameIndex), NeutralPose->Camera), BrowsBuffer, FractionLandmarksInBrowRegion);
 
 					// Ensure valid, non-empty, results. 1000 is arbitrary value chosen to ensure buffer contains the expect
 					// amount of data, ie its not an empty json string like "{}" but actually contains the tracking data.
@@ -709,9 +714,16 @@ EIdentityErrorCode UMetaHumanIdentityFace::Conform(EConformType InConformType)
 			{
 				return EIdentityErrorCode::BrowsFailed;
 			}
+
+			if (FractionLandmarksInBrowRegion < (1.0f - MaximumInvalidBrowAnnotations / 100.0f) && ! bSkipDiagnostics)
+			{
+				UE_LOGF(LogMetaHumanIdentity, Warning, "%f%% of tracked brow landmarks were not projected onto the face mesh, which is above the allowed threshold of %f%%; please consider editing the brow landmarks to correct this.", 
+					100.0f - FractionLandmarksInBrowRegion * 100.0f, MaximumInvalidBrowAnnotations);
+				return EIdentityErrorCode::BrowsProjectionWarning;
+			}
 		}
 
-		UE_LOG(LogMetaHumanIdentity, Display, TEXT("Conforming took %lf seconds"), ConformDuration);
+		UE_LOGF(LogMetaHumanIdentity, Display, "Conforming took %lf seconds", ConformDuration);
 
 		return EIdentityErrorCode::None;
 	}
@@ -771,7 +783,8 @@ EIdentityErrorCode UMetaHumanIdentityFace::ApplyCombinedDNAToRig(TSharedPtr<clas
 		return EIdentityErrorCode::InvalidDNA;
 	}
 
-	const TArray<uint8> RawDNABuffer = ReadStreamFromDNA(InDNAReader.Get(), EDNADataLayer::All);
+	TArray<uint8> RawDNABuffer;
+	SaveDNAToBuffer(InDNAReader.Get(), EDNADataLayer::All, RawDNABuffer);
 
 	SetRawDNABuffer(RawDNABuffer);
 	// RawDNABuffer from the new AR Service is already DNA and Delta DNA combined
@@ -818,12 +831,10 @@ bool UMetaHumanIdentityFace::CheckRigCompatible() const
 bool UMetaHumanIdentityFace::CheckRigCompatible(FString& OutCompatibilityMsg) const
 {
 	if (RigComponent != nullptr && RigComponent->GetSkeletalMeshAsset() != nullptr)
-	{
-		if (UDNAAsset* SkelMeshDnaAsset = USkelMeshDNAUtils::GetMeshDNA(RigComponent->GetSkeletalMeshAsset()))
+	{	
+		if(TSharedPtr<IDNAReader> DNAReader = USkelMeshDNAUtils::GetDNAReader(RigComponent->GetSkeletalMeshAsset()))
 		{
-			FSkelMeshDNAReader SkelMeshDnaReader{ SkelMeshDnaAsset };
-
-			return CheckDNACompatible(&SkelMeshDnaReader, OutCompatibilityMsg);
+			return CheckDNACompatible(DNAReader.Get(), OutCompatibilityMsg);
 		}
 	}
 
@@ -1109,7 +1120,7 @@ static TArray<uint8> GetBulkDataPayload(const UE::Serialization::FEditorBulkData
 
 		if (PayloadFuture.Get().GetSize() > TNumericLimits<int32>::Max()) // Blocking call. Max that can be stored in a TArray
 		{
-			UE_LOG(LogMetaHumanIdentity, Fatal, TEXT("Payload size too large"));
+			UE_LOGF(LogMetaHumanIdentity, Fatal, "Payload size too large");
 			return PayloadData;
 		}
 
@@ -1470,11 +1481,10 @@ void UMetaHumanIdentityFace::ApplyDNAToRigComponent(TSharedPtr<class IDNAReader>
 		DNAToSkelMeshMap->MapJoints(InDNAReader.Get());
 		DNAToSkelMeshMap->MapMorphTargets(InDNAReader.Get());
 
-		// Set the Behavior part of DNA in skeletal mesh AssetUserData
-		UDNAAsset* DNAAsset = NewObject<UDNAAsset>(RigComponent->GetSkeletalMeshAsset());
-		DNAAsset->SetBehaviorReader(InDNAReader);
-		DNAAsset->SetGeometryReader(InDNAReader);
-		RigComponent->GetSkeletalMeshAsset()->AddAssetUserData(DNAAsset);
+		// Set the DNA in skeletal mesh AssetUserData
+		FInterchangeDnaModule::GetModule().CreateAndAttachDNAToSkeletalMesh(
+			RigComponent->GetSkeletalMeshAsset(),
+			InDNAReader);
 
 		UpdateJoints(RigComponent->GetSkeletalMeshAsset(), InDNAReader.Get(), DNAToSkelMeshMap);
 		USkelMeshDNAUtils::UpdateBaseMesh(RigComponent->GetSkeletalMeshAsset(), InDNAReader.Get(), DNAToSkelMeshMap, ELodUpdateOption::All);
@@ -1520,7 +1530,7 @@ void UMetaHumanIdentityFace::ApplyDNAToRigComponent(TSharedPtr<class IDNAReader>
 		RigComponent->GetSkeletalMeshAsset()->PostEditChange();
 
 		Timer.Stop();
-		UE_LOG(LogMetaHumanIdentity, Display, TEXT("Apply DNA To Rig took %lf seconds"), ApplyDNADuration);
+		UE_LOGF(LogMetaHumanIdentity, Display, "Apply DNA To Rig took %lf seconds", ApplyDNADuration);
 	}
 }
 
@@ -1538,7 +1548,10 @@ EIdentityErrorCode UMetaHumanIdentityFace::ApplyDNAToRig(TSharedPtr<class IDNARe
 
 	// It is presumed that DNA user manually applies is final (Autorigged DNA with deltas included) and ready for solver training.
 	bIsAutoRigged = true;
-	SetDNABuffer(ReadStreamFromDNA(InDNAReader.Get(), EDNADataLayer::All));
+
+	TArray<uint8> RawDNABuffer;
+	SaveDNAToBuffer(InDNAReader.Get(), EDNADataLayer::All, RawDNABuffer);
+	SetDNABuffer(MoveTemp(RawDNABuffer));
 
 	return Finalize();
 }
@@ -1556,21 +1569,30 @@ bool UMetaHumanIdentityFace::GetPredictiveSolversTaskConfig(FPredictiveSolversTa
 	FString ConfigurationJson = DefaultSolver->FaceAnimationSolver->GetSolverConfigData(CaptureData);
 	FString TemplateDescriptionJson = DefaultSolver->FaceAnimationSolver->GetSolverTemplateData(CaptureData);
 
-	TWeakObjectPtr<UDNAAsset> DNAAsset = USkelMeshDNAUtils::GetMeshDNA(RigComponent->GetSkeletalMeshAsset());
+	TSharedPtr<IDNAReader> DNAReader = USkelMeshDNAUtils::GetDNAReader(RigComponent->GetSkeletalMeshAsset());
 
-	if (DNAAsset.IsExplicitlyNull() || !DNAAsset.IsValid())
+	if (!DNAReader.IsValid())
 	{
-		UE_LOG(LogMetaHumanIdentity, Error, TEXT("Face Skeletal Mesh doesn't have DNA asset attached."));
+		UE_LOGF(LogMetaHumanIdentity, Error, "Face Skeletal Mesh doesn't have DNA asset attached.");
 		return false;
 	}
 
 	OutConfig = {};
 	OutConfig.TemplateDescriptionJson = TemplateDescriptionJson;
 	OutConfig.ConfigurationJson = ConfigurationJson;
-	OutConfig.DNAAsset = DNAAsset;
-	OutConfig.PredictiveSolverTrainingData = DefaultSolver->PredictiveSolver->GetPredictiveTrainingData();
-	OutConfig.PredictiveSolverGlobalTeethTrainingData = DefaultSolver->PredictiveSolver->GetPredictiveGlobalTeethTrainingData();
+	OutConfig.DNAReader = DNAReader;
 	OutConfig.bTrainPreviewSolvers = CVarTrainPreviewSolvers.GetValueOnAnyThread();
+
+	if (DefaultSolver->PredictiveSolver)
+	{
+		OutConfig.PredictiveSolverTrainingData = DefaultSolver->PredictiveSolver->GetPredictiveTrainingData();
+		OutConfig.PredictiveSolverGlobalTeethTrainingData = DefaultSolver->PredictiveSolver->GetPredictiveGlobalTeethTrainingData();
+	}
+	else
+	{
+		UE_LOG(LogMetaHumanIdentity, Warning, TEXT("PredictiveSolver not available. Skipping predictive solver training data."));
+		return false;
+	}
 
 	return true;
 }
@@ -1579,7 +1601,7 @@ bool UMetaHumanIdentityFace::RunPredictiveSolverTraining()
 {
 	if (!IModularFeatures::Get().IsModularFeatureAvailable(IPredictiveSolverInterface::GetModularFeatureName()))
 	{
-		UE_LOG(LogMetaHumanIdentity, Error, TEXT("Unable to prepare Identity for Performance. Please make sure Depth Processing plugin is enabled. (Available on Fab)"));
+		UE_LOGF(LogMetaHumanIdentity, Error, "Unable to prepare Identity for Performance. Please make sure Depth Processing plugin is enabled. (Available on Fab)");
 		return false;
 	}
 
@@ -1685,8 +1707,14 @@ void UMetaHumanIdentityFace::LoadDefaultFaceFittingSolvers()
 		{
 			DefaultSolver->LoadPredictiveSolver();
 		}
-		
-		check(DefaultSolver->PredictiveSolver)
+
+		// PredictiveSolver is optional - it is only required for "Prepare for Performance" solver training,
+		// and may not be available in commandlet or headless contexts. Log a warning rather than check()
+		// so that DDC fill and other non-interactive workflows can proceed.
+		if (!DefaultSolver->PredictiveSolver)
+		{
+			UE_LOG(LogMetaHumanIdentity, Warning, TEXT("PredictiveSolver not available. Predictive solver training will be unavailable."));
+		}
 	}
 
 	check(DefaultSolver->FaceAnimationSolver);
@@ -1796,7 +1824,7 @@ void UMetaHumanIdentityFace::CopyMeshVerticesFromExistingMesh(UCaptureData* Capt
 			}
 			else
 			{
-				UE_LOG(LogMetaHumanIdentity, Error, TEXT("Mismatch in number of vertices when setting mesh for neutral pose. %d vertices provided but %d are expected"), NewMesh.VertexCount(), ConformalMeshRef.VertexCount());
+				UE_LOGF(LogMetaHumanIdentity, Error, "Mismatch in number of vertices when setting mesh for neutral pose. %d vertices provided but %d are expected", NewMesh.VertexCount(), ConformalMeshRef.VertexCount());
 			}
 		}
 	}
@@ -1821,6 +1849,31 @@ ETargetTemplateCompatibility UMetaHumanIdentityFace::CheckTargetTemplateMesh(con
 	}
 
 	int32 ExpectedVertexCount = ArchetypeDnaReader->GetVertexPositionCount(Template2MHLODIndex);
+
+	auto HasDegenerateTriangles = [](const FMeshDescription* InMeshDescription) -> bool
+	{
+		if (!InMeshDescription)
+		{
+			return false;
+		}
+		const FStaticMeshConstAttributes Attributes(*InMeshDescription);
+		TVertexAttributesConstRef<FVector3f> VertexPositions = Attributes.GetVertexPositions();
+		for (const FTriangleID TriangleID : InMeshDescription->Triangles().GetElementIDs())
+		{
+			TConstArrayView<FVertexID> TriVerts = InMeshDescription->GetTriangleVertices(TriangleID);
+			const float Area = UE::Geometry::VectorUtil::Area<float>(
+				VertexPositions[TriVerts[0]],
+				VertexPositions[TriVerts[1]],
+				VertexPositions[TriVerts[2]]);
+			if (FMath::IsNearlyZero(Area, FMathf::ZeroTolerance))
+			{
+				return true;
+			}
+		}
+		return false;
+	};
+
+	bool bHasDegenerateTriangles = false;
 
 	// Load the input mesh to check against the archetype
 	if (const USkeletalMesh* SkelMesh = Cast<const USkeletalMesh>(InAsset))
@@ -1870,18 +1923,29 @@ ETargetTemplateCompatibility UMetaHumanIdentityFace::CheckTargetTemplateMesh(con
 			{
 				return ETargetTemplateCompatibility::MismatchNumVertices;
 			}
-		}		
+		}
+
+		bHasDegenerateTriangles = HasDegenerateTriangles(MeshDescription);
 	}
 	else if (const UStaticMesh* StaticMesh = Cast<const UStaticMesh>(InAsset))
 	{
+		const FMeshDescription* MeshDescription = StaticMesh->GetMeshDescription(Template2MHHeadMeshIndex);
+
 		FDynamicMesh3 ImportedMesh;
 		FMeshDescriptionToDynamicMesh DynamicMeshConverter;
-		DynamicMeshConverter.Convert(StaticMesh->GetMeshDescription(Template2MHHeadMeshIndex), ImportedMesh);
+		DynamicMeshConverter.Convert(MeshDescription, ImportedMesh);
 		// Check expected number of vertices against the dynamic mesh since dynamic mesh is used as a template.
 		if (ExpectedVertexCount != ImportedMesh.VertexCount())
 		{
 			return ETargetTemplateCompatibility::MismatchNumVertices;
 		}
+
+		bHasDegenerateTriangles = HasDegenerateTriangles(MeshDescription);
+	}
+
+	if (bHasDegenerateTriangles)
+	{
+		return ETargetTemplateCompatibility::PotentialDegenerateTriangles;
 	}
 
 	return ETargetTemplateCompatibility::Valid;
@@ -1940,9 +2004,11 @@ USkeletalMesh* UMetaHumanIdentityFace::CreateFaceArchetypeSkelmesh(const FString
 	{
 		TSharedPtr<IDNAReader> FaceDnaReader = ReadDNAFromBuffer(&DNADataAsBuffer, EDNADataLayer::All);
 		USkeleton* FaceSkel = LoadObject<USkeleton>(nullptr, FMetaHumanCommonDataUtils::GetAnimatorPluginFaceSkeletonPath());
-		if (USkeletalMesh* SkelMeshAsset = DNAImportModule.ImportSync(InNewRigAssetName, InNewRigPath, FaceDnaReader, FaceSkel))
+		FDNAConfig DNAConfig = FDNAConfig::Legacy(ECoordinateSystemTransformPolicy::Transform);
+
+		if (USkeletalMesh* SkelMeshAsset = DNAImportModule.ImportSync(InNewRigAssetName, InNewRigPath, FaceDnaReader, FaceSkel, DNAConfig))
 		{
-			DNAImportModule.SetSkelMeshDNAData(SkelMeshAsset, FaceDnaReader);
+			DNAImportModule.CreateAndAttachDNAToSkeletalMesh(SkelMeshAsset, FaceDnaReader);
 			FMetaHumanCommonDataUtils::SetPostProcessAnimBP(SkelMeshAsset, FMetaHumanCommonDataUtils::GetAnimatorPluginFacePostProcessABPPath());
 			SetSkeletalMeshMaterials(SkelMeshAsset);
 			return SkelMeshAsset;
@@ -1978,7 +2044,7 @@ EIdentityErrorCode UMetaHumanIdentityFace::InitializeRig()
 
 		// Set the FaceBoard ControlRig as the default 
 		{
-			TSoftObjectPtr<UObject> FaceboardControlRigAsset = FMetaHumanCommonDataUtils::GetDefaultFaceControlRig(FMetaHumanCommonDataUtils::GetAnimatorPluginFaceControlRigPath());
+			TSoftObjectPtr<UObject> FaceboardControlRigAsset = FMetaHumanCommonDataUtils::GetDefaultControlRigFromRegistry(FMetaHumanCommonDataUtils::GetAnimatorPluginFaceControlRigPath());
 			if (!FaceboardControlRigAsset.IsNull())
 			{
 				RigSkeletalMesh->SetDefaultAnimatingRig(FaceboardControlRigAsset);
@@ -1992,6 +2058,16 @@ EIdentityErrorCode UMetaHumanIdentityFace::InitializeRig()
 		// Get rid of the physics asset as it interferes with how bounding boxes are calculated
 		RigSkeletalMesh->SetPhysicsAsset(nullptr);
 
+		if (UDNA* DNAAsset = USkelMeshDNAUtils::GetMeshDNAAsset(RigSkeletalMesh))
+		{
+			DNAAsset->RestoreLegacyUEMHCCompatibility();
+		}
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		else if (UDNAAsset* OldDNAAsset = USkelMeshDNAUtils::GetMeshDNA(RigSkeletalMesh))
+		{
+			OldDNAAsset->RestoreLegacyUEMHCCompatibility();
+		}
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		RigComponent->SetSkeletalMesh(RigSkeletalMesh);
 		RigComponent->UpdateBounds();
 
@@ -2007,10 +2083,10 @@ EIdentityErrorCode UMetaHumanIdentityFace::InitializeRig()
 
 		SetBrowsBuffer(BrowsBuffer);
 
-		UDNAAsset* DNAAsset = USkelMeshDNAUtils::GetMeshDNA(RigComponent->GetSkeletalMeshAsset());
-		if (DNAAsset)
+		TSharedPtr<IDNAReader> DNAReader = USkelMeshDNAUtils::GetDNAReader(RigComponent->GetSkeletalMeshAsset());
+		if (DNAReader)
 		{
-			SetDNABuffer(UE::Wrappers::FMetaHumanConformer::DNAToBuffer(DNAAsset));
+			SetDNABuffer(UE::Wrappers::FMetaHumanConformer::DNAToBuffer(DNAReader));
 
 			RigSkeletalMesh->MarkPackageDirty();
 			RigSkeletalMesh->PostEditChange();
@@ -2387,7 +2463,7 @@ bool UMetaHumanIdentityFace::SetConformerDepthInputData(const UMetaHumanIdentity
 					{
 						const FString DepthImagePath = FramePathResolver->ResolvePath(FootageFrame->FrameNumber);
 
-						UE_LOG(LogMetaHumanIdentity, Log, TEXT("Resolved promoted frame (%d) to depth path %s"), FootageFrame->FrameNumber, *DepthImagePath);
+						UE_LOGF(LogMetaHumanIdentity, Log, "Resolved promoted frame (%d) to depth path %ls", FootageFrame->FrameNumber, *DepthImagePath);
 
 						TArray<uint8> ImageData;
 
@@ -2425,12 +2501,12 @@ bool UMetaHumanIdentityFace::SetConformerDepthInputData(const UMetaHumanIdentity
 						}
 						else
 						{				
-							UE_LOG(LogMetaHumanIdentity, Warning, TEXT("Could not resolve depth frame path for promoted frame (%s) during MetaHuman Identity Solve"), *DepthImagePath);
+							UE_LOGF(LogMetaHumanIdentity, Warning, "Could not resolve depth frame path for promoted frame (%ls) during MetaHuman Identity Solve", *DepthImagePath);
 						}
 					}
 					else
 					{
-						UE_LOG(LogMetaHumanIdentity, Warning, TEXT("Could not resolve depth frame path for promoted frame number (%d) during MetaHuman Identity Solve"), FootageFrame->FrameNumber);
+						UE_LOGF(LogMetaHumanIdentity, Warning, "Could not resolve depth frame path for promoted frame number (%d) during MetaHuman Identity Solve", FootageFrame->FrameNumber);
 					}
 				}
 			}
@@ -2451,7 +2527,7 @@ bool UMetaHumanIdentityFace::SaveDebuggingData(UMetaHumanIdentityPose* InPose, U
 		bool bCreatedFolder = PlatformFile.CreateDirectory(*DebuggingFolderBase);
 		if (!bCreatedFolder)
 		{
-			UE_LOG(LogMetaHumanIdentity, Warning, TEXT("Failed to create folder to save debugging data during mesh fitting"));
+			UE_LOGF(LogMetaHumanIdentity, Warning, "Failed to create folder to save debugging data during mesh fitting");
 			return false;
 		}
 	}
@@ -2461,7 +2537,7 @@ bool UMetaHumanIdentityFace::SaveDebuggingData(UMetaHumanIdentityPose* InPose, U
 		bool bCreatedFolder = PlatformFile.CreateDirectory(*DebuggingFolder);
 		if (!bCreatedFolder)
 		{
-			UE_LOG(LogMetaHumanIdentity, Warning, TEXT("Failed to create folder to save debugging data during mesh fitting"));
+			UE_LOGF(LogMetaHumanIdentity, Warning, "Failed to create folder to save debugging data during mesh fitting");
 			return false;
 		}
 	}
@@ -2475,7 +2551,7 @@ bool UMetaHumanIdentityFace::SaveDebuggingData(UMetaHumanIdentityPose* InPose, U
 			bool bCreatedFolder = PlatformFile.CreateDirectory(*ImageFolder);
 			if (!bCreatedFolder)
 			{
-				UE_LOG(LogMetaHumanIdentity, Warning, TEXT("Failed to save debugging data (images) during mesh fitting"));
+				UE_LOGF(LogMetaHumanIdentity, Warning, "Failed to save debugging data (images) during mesh fitting");
 				return false;
 			}
 		}
@@ -2498,7 +2574,7 @@ bool UMetaHumanIdentityFace::SaveDebuggingData(UMetaHumanIdentityPose* InPose, U
 				bool bGetImageNames = FImageSequenceUtils::GetImageSequencePathAndFilesFromAsset(ImageSequence, ImagesPath, ImageNames);
 				if (!bGetImageNames)
 				{
-					UE_LOG(LogMetaHumanIdentity, Warning, TEXT("Failed to save debugging data (images) during mesh fitting"));
+					UE_LOGF(LogMetaHumanIdentity, Warning, "Failed to save debugging data (images) during mesh fitting");
 					return false;
 				}
 				int32 FrameNumber = 0;
@@ -2517,7 +2593,7 @@ bool UMetaHumanIdentityFace::SaveDebuggingData(UMetaHumanIdentityPose* InPose, U
 						bool bCopied = PlatformFile.CopyFile(*ImageFileDest, *ImageFileSrc);
 						if (!bCopied)
 						{
-							UE_LOG(LogMetaHumanIdentity, Warning, TEXT("Failed to save debugging data (images) during mesh fitting"));
+							UE_LOGF(LogMetaHumanIdentity, Warning, "Failed to save debugging data (images) during mesh fitting");
 							return false;
 						}
 					}
@@ -2531,7 +2607,7 @@ bool UMetaHumanIdentityFace::SaveDebuggingData(UMetaHumanIdentityPose* InPose, U
 			bool bCreatedFolder = PlatformFile.CreateDirectory(*DepthMapFolder);
 			if (!bCreatedFolder)
 			{
-				UE_LOG(LogMetaHumanIdentity, Warning, TEXT("Failed to save debugging data (depth-maps) during mesh fitting"));
+				UE_LOGF(LogMetaHumanIdentity, Warning, "Failed to save debugging data (depth-maps) during mesh fitting");
 				return false;
 			}
 		}
@@ -2547,7 +2623,7 @@ bool UMetaHumanIdentityFace::SaveDebuggingData(UMetaHumanIdentityPose* InPose, U
 				bool bGetDepthNames = FImageSequenceUtils::GetImageSequencePathAndFilesFromAsset(DepthSequence, DepthMapPath, DepthMapNames);
 				if (!bGetDepthNames)
 				{
-					UE_LOG(LogMetaHumanIdentity, Warning, TEXT("Failed to save debugging data (depth maps) during mesh fitting"));
+					UE_LOGF(LogMetaHumanIdentity, Warning, "Failed to save debugging data (depth maps) during mesh fitting");
 					return false;
 				}
 
@@ -2568,7 +2644,7 @@ bool UMetaHumanIdentityFace::SaveDebuggingData(UMetaHumanIdentityPose* InPose, U
 						bool bCopied = PlatformFile.CopyFile(*DepthMapFileDest, *DepthMapFileSrc);
 						if (!bCopied)
 						{
-							UE_LOG(LogMetaHumanIdentity, Warning, TEXT("Failed to save debugging data (depth-maps) during mesh fitting"));
+							UE_LOGF(LogMetaHumanIdentity, Warning, "Failed to save debugging data (depth-maps) during mesh fitting");
 							return false;
 						}
 					}
@@ -2650,7 +2726,7 @@ EIdentityErrorCode UMetaHumanIdentityFace::RunMeshConformer(UMetaHumanIdentityPo
 	}
 	else
 	{
-		UE_LOG(LogMetaHumanIdentity, Error, TEXT("Unable to fit the mesh"));
+		UE_LOGF(LogMetaHumanIdentity, Error, "Unable to fit the mesh");
 		bIsConformed = false;
 	}
 

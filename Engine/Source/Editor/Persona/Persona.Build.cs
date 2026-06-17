@@ -2,6 +2,7 @@
 
 using UnrealBuildTool;
 
+[SupportedTargetTypes(TargetType.Editor, TargetType.Program)]
 public class Persona : ModuleRules
 {
     public Persona(ReadOnlyTargetRules Target) : base(Target)
@@ -19,6 +20,7 @@ public class Persona : ModuleRules
             new string[] {
                 "AdvancedPreviewScene",
                 "AnimationEditMode",
+				"EditorInteractiveToolsFramework"
             }
         );
 
@@ -75,6 +77,7 @@ public class Persona : ModuleRules
 				"NaniteUtilities",
 				"ToolMenus",
                 "CurveEditor",
+                "MirrorDataTableEditor",
 				"SequencerWidgets",
 				"TimeManagement",
                 "Sequencer",
@@ -83,6 +86,7 @@ public class Persona : ModuleRules
 				"InteractiveToolsFramework",
 				"ContentBrowser",
 	            "SkeletalMeshDescription",
+	            "TypedElementRuntime"
             }
         );
 

@@ -46,7 +46,7 @@ public:
 	CHAOS_API void DestroyOnGameThread();
 	CHAOS_API void DestroyOnPhysicsThread(FPBDRigidsSolver* InSolver);
 
-	CHAOS_API void UpdateTargetOnPhysicsThread(FPBDRigidsSolver* InSolver, const FVector& TargetPos, const FVector& Normal, bool Enabled);
+	CHAOS_API void UpdateTargetOnPhysicsThread(FPBDRigidsSolver* InSolver, const FVector& TargetPos, const IPhysicsProxyBase* GroundProxy, const FVector& Normal, bool Enabled);
 
 
 	//

@@ -4,6 +4,8 @@
 
 #include "CoreMinimal.h"
 #include "RigHierarchyElements.h"
+#include "UObject/SoftObjectPath.h"
+#include "ControlRigAssetReference.h"
 #include "RigModuleDefines.generated.h"
 
 #define UE_API CONTROLRIG_API
@@ -18,6 +20,11 @@ struct FModularRigSettings
 	// Whether or not to autoresolve secondary connectors once the primary connector is resolved
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = ModularRig)
 	bool bAutoResolve = true;
+	
+	bool operator==(const FModularRigSettings& InOther) const
+	{
+		return bAutoResolve == InOther.bAutoResolve;
+	}
 };
 
 USTRUCT(BlueprintType)
@@ -39,6 +46,11 @@ struct FRigModuleIdentifier
 	FString Type;
 
 	bool IsValid() const { return !Name.IsEmpty(); }
+	
+	bool operator==(const FRigModuleIdentifier& InOther) const
+	{
+		return Name == InOther.Name && Type == InOther.Type;
+	}
 };
 
 USTRUCT(BlueprintType)
@@ -83,6 +95,16 @@ struct FRigModuleSettings
 		{
 			return Connector.IsPrimary();
 		});
+	}
+	
+	bool operator==(const FRigModuleSettings& InOther) const
+	{
+		return Identifier == InOther.Identifier
+			&& Icon.ToString() == InOther.Icon.ToString()
+			&& Category == InOther.Category
+			&& Keywords == InOther.Keywords
+			&& Description == InOther.Description
+			&& ExposedConnectors == InOther.ExposedConnectors;
 	}
 
 	// The identifier used to retrieve the module in the module library
@@ -141,12 +163,31 @@ public:
 	FModuleReferenceData(){}
 
 	UE_API FModuleReferenceData(const FRigModuleReference* InModule);
+	
+	bool operator==(const FModuleReferenceData& InOther) const
+	{
+		return ModulePath == InOther.ModulePath && ReferencedModuleAsset == InOther.ReferencedModuleAsset;
+	}
+	
+	UE_API void PostSerialize(const FArchive& Ar);
 
 	UPROPERTY()
 	FString ModulePath;
 
+	UPROPERTY(meta=(DeprecatedProperty))
+	FSoftClassPath ReferencedModule_DEPRECATED;
+	
 	UPROPERTY()
-	FSoftClassPath ReferencedModule;
+	FControlRigAssetSoftReference ReferencedModuleAsset;
+};
+
+template<>
+struct TStructOpsTypeTraits<FModuleReferenceData> : public TStructOpsTypeTraitsBase2<FModuleReferenceData>
+{
+	enum
+	{
+		WithPostSerialize = true,
+	};
 };
 
 #undef UE_API

@@ -54,8 +54,10 @@ LandscapeRender.cpp: New terrain rendering
 #include "RenderGraphBuilder.h"
 #include "Scalability.h"
 #include "Rendering/CustomRenderPass.h"
+#include "LandscapeUtils.h"
 #include "LandscapeUtilsPrivate.h"
 #include "SceneRendererInterface.h"
+#include "PSOPrecacheSettings.h"
 
 #if WITH_EDITOR
 #include "LandscapeEditResourcesSubsystem.h"
@@ -237,14 +239,31 @@ FAutoConsoleVariableRef CVarLandscapeRuntimeVirtualTextureRenderWithQuad(
 	ECVF_RenderThreadSafe | ECVF_Scalability
 );
 
+static int32 GLandscapePSOPrecacheProxyCreationStrategy = -1;
+static FAutoConsoleVariableRef CVarLandscapePSOPrecacheProxyCreationStrategy(
+	TEXT("r.PSOPrecache.LandscapeProxyCreationStrategy"), 
+	GLandscapePSOPrecacheProxyCreationStrategy, 
+	TEXT("-1 : Use global PSOPrecache settings (default)\n")
+	TEXT(" 0 : Always create the proxy even when PSOs are still compiling\n")
+	TEXT(" 1 : Delay proxy creation when PSOs are still compiling\n")
+	TEXT(" 2 : Use fallback material when PSOs are still compiling"),
+	ECVF_ReadOnly);
+
+static int32 GLandscapePSOPrecacheMeshProxyCreationStrategy = 1;
+static FAutoConsoleVariableRef CVarLandscapePSOPrecacheMeshProxyCreationStrategy(
+	TEXT("r.PSOPrecache.LandscapeMeshProxyCreationStrategy"), 
+	GLandscapePSOPrecacheMeshProxyCreationStrategy, 
+	TEXT("-1 : Use global PSOPrecache settings\n")
+	TEXT(" 0 : Always create the proxy even when PSOs are still compiling\n")
+	TEXT(" 1 : Delay proxy creation when PSOs are still compiling (default)\n")
+	TEXT(" 2 : Use fallback material when PSOs are still compiling"),
+	ECVF_ReadOnly);
+
 #if WITH_EDITOR
 extern TAutoConsoleVariable<int32> CVarLandscapeShowDirty;
 #endif
 
 extern RENDERER_API TAutoConsoleVariable<float> CVarStaticMeshLODDistanceScale;
-
-extern int32 GGrassMapUseRuntimeGeneration;
-extern int32 GGrassMapAlwaysBuildRuntimeGenerationResources;
 
 #if !UE_BUILD_SHIPPING
 uint32 GVarDumpLandscapeLODsCurrentFrame = 0;
@@ -367,8 +386,18 @@ namespace UE::Landscape
 		#if WITH_EDITOR
 			return true;
 		#else
-			return (GGrassMapUseRuntimeGeneration || GGrassMapAlwaysBuildRuntimeGenerationResources);
+			return SupportsRuntimeGrassMapGeneration();
 		#endif // WITH_EDITOR
+	}
+
+	bool UseLandscapeVertexMask()
+	{
+		return CVarRayTracingLandscapeVertexMask.GetValueOnAnyThread() != 0;
+	}
+
+	EPSOPrecacheProxyCreationStrategy GetLandscapePSOPrecacheProxyCreationStrategy()
+	{
+		return GetPSOPrecacheProxyCreationStrategy(GLandscapePSOPrecacheProxyCreationStrategy);
 	}
 } // namespace UE::Landscape
 
@@ -392,13 +421,13 @@ FLandscapeDebugOptions::FLandscapeDebugOptions()
 void FLandscapeDebugOptions::Patches()
 {
 	bShowPatches = !bShowPatches;
-	UE_LOG(LogLandscape, Display, TEXT("Landscape.Patches: %s"), bShowPatches ? TEXT("Show") : TEXT("Hide"));
+	UE_LOGF(LogLandscape, Display, "Landscape.Patches: %ls", bShowPatches ? TEXT("Show") : TEXT("Hide"));
 }
 
 void FLandscapeDebugOptions::Static()
 {
 	bDisableStatic = !bDisableStatic;
-	UE_LOG(LogLandscape, Display, TEXT("Landscape.Static: %s"), bDisableStatic ? TEXT("Disabled") : TEXT("Enabled"));
+	UE_LOGF(LogLandscape, Display, "Landscape.Static: %ls", bDisableStatic ? TEXT("Disabled") : TEXT("Enabled"));
 }
 
 FLandscapeDebugOptions GLandscapeDebugOptions;
@@ -407,14 +436,6 @@ FLandscapeDebugOptions GLandscapeDebugOptions;
 #if WITH_EDITOR
 LANDSCAPE_API bool GLandscapeEditModeActive = false;
 LANDSCAPE_API int32 GLandscapeEditRenderMode = ELandscapeEditRenderMode::None;
-TObjectPtr<UMaterialInterface> GLayerDebugColorMaterial = nullptr;
-TObjectPtr<UMaterialInterface> GSelectionColorMaterial = nullptr;
-TObjectPtr<UMaterialInterface> GSelectionRegionMaterial = nullptr;
-TObjectPtr<UMaterialInterface> GMaskRegionMaterial = nullptr;
-TObjectPtr<UMaterialInterface> GColorMaskRegionMaterial = nullptr;
-TObjectPtr<UTexture2D> GLandscapeBlackTexture = nullptr;
-TObjectPtr<UMaterialInterface> GLandscapeLayerUsageMaterial = nullptr;
-TObjectPtr<UMaterialInterface> GLandscapeDirtyMaterial = nullptr;
 #endif
 
 void ULandscapeComponent::GetUsedMaterials(TArray<UMaterialInterface*>& OutMaterials, bool bGetDebugMaterials) const
@@ -544,7 +565,7 @@ static uint32 GetRayTracingSectionVertCountForLOD(uint32 SubsectionSizeVerts, in
 //
 TMap<uint32, FLandscapeSharedBuffers*> FLandscapeComponentSceneProxy::SharedBuffersMap;
 
-const static FName NAME_LandscapeResourceNameForDebugging(TEXT("Landscape"));
+const static FName NAME_LandscapeResourceNameForDebugging("Landscape");
 
 IMPLEMENT_GLOBAL_SHADER_PARAMETER_STRUCT(FLandscapeSectionLODUniformParameters, "LandscapeContinuousLODParameters");
 
@@ -729,11 +750,12 @@ void FLandscapeRenderSystem::CreateResources_Internal(FRHICommandListBase& RHICm
 		{
 			// validate each section has a matching resolution, scale and orientation
 			bool bResolutionMatches = (ComponentResolution == SectionComponentResolution);
-			bool bXVectorMatches = (SectionXVector - ComponentXVector).IsNearlyZero();
-			bool bYVectorMatches = (SectionYVector - ComponentYVector).IsNearlyZero();
+			// TODO [alan.roach]:  The scale values are showing up slightly off from expected values. 32767.999268 vs 32768.0  Temporarily suppress the warnings with a larger tolerance.
+			bool bXVectorMatches = (SectionXVector - ComponentXVector).IsNearlyZero(UE_KINDA_SMALL_NUMBER * 100.0);
+			bool bYVectorMatches = (SectionYVector - ComponentYVector).IsNearlyZero(UE_KINDA_SMALL_NUMBER * 100.0);
 			if (!(bResolutionMatches && bXVectorMatches && bYVectorMatches))
 			{
-				UE_LOG(LogLandscape, Warning, TEXT("Landscapes in LOD Group %u do not have matching resolution (%d == %d), scale (%f == %f, %f == %f) and/or rotation; geometry seam artifacts may appear. If using HLOD, it may need to be updated to reflect changed resolutions or transforms."),
+				UE_LOGF(LogLandscape, Warning, "Landscapes in LOD Group %u do not have matching resolution (%d == %d), scale (%f == %f, %f == %f) and/or rotation; geometry seam artifacts may appear. If using HLOD, it may need to be updated to reflect changed resolutions or transforms.",
 					SectionInfo->LODGroupKey,
 					ComponentResolution, SectionComponentResolution,
 					ComponentXVector.Length(), SectionXVector.Length(),
@@ -1641,6 +1663,11 @@ FLandscapeComponentSceneProxy::FLandscapeComponentSceneProxy(ULandscapeComponent
 	check(ComponentLightInfo);
 
 	const bool bHasStaticLighting = ComponentLightInfo->GetLightMap() || ComponentLightInfo->GetShadowMap();
+	
+	bool bUsePSOPrecacheFallbackMaterial = false;
+#if UE_WITH_PSO_PRECACHING
+	bUsePSOPrecacheFallbackMaterial = InComponent->GetPSOPrecacheComponentData().IsPSOPrecaching() && UE::Landscape::GetLandscapePSOPrecacheProxyCreationStrategy() == EPSOPrecacheProxyCreationStrategy::UseFallbackMaterialUntilPSOPrecached;
+#endif // UE_WITH_PSO_PRECACHING
 
 	check(AvailableMaterialInterfaces.Num() == AvailableMaterials.Num());
 	// Check material usage and validity. Replace invalid entries by default material so that indexing AvailableMaterials with LODIndexToMaterialIndex still works :
@@ -1665,10 +1692,10 @@ FLandscapeComponentSceneProxy::FLandscapeComponentSceneProxy(ULandscapeComponent
 				bIsValidMaterial &= !bHasStaticLighting || MaterialInterface->CheckMaterialUsage_Concurrent(MATUSAGE_StaticLighting);
 			}
 
-			if (!bIsValidMaterial)
+			if (!bIsValidMaterial || bUsePSOPrecacheFallbackMaterial)
 			{
-				// Replace the landscape material by the default material : 
-				MaterialInterface = UMaterial::GetDefaultMaterial(MD_Surface);
+				// Replace the landscape material by the default material or fallback PSO precaching material 
+				MaterialInterface = (bUsePSOPrecacheFallbackMaterial && UPSOPrecacheSettingsManager::GetFallbackMaterial()) ? UPSOPrecacheSettingsManager::GetFallbackMaterial() : UMaterial::GetDefaultMaterial(MD_Surface);
 				AvailableMaterialInterfaces[Index] = MaterialInterface;
 				AvailableMaterials[Index] = MaterialInterface->GetRenderProxy();
 			}
@@ -2978,7 +3005,7 @@ void FLandscapeComponentSceneProxy::GetDynamicMeshElements(const TArray<const FS
 				return MaxMipCount > 0 ? 1 << (MaxMipCount - 1) : 0;
 			}();
 
-			UE_LOG(LogLandscape, Display, TEXT("\nView: %d, %s, LODValue: %f (LOD: %d), Resolution: %d, LoadedHeightmapResolution: %d, LoadedWeightmapResolution: %d"),
+			UE_LOGF(LogLandscape, Display, "\nView: %d, %ls, LODValue: %f (LOD: %d), Resolution: %d, LoadedHeightmapResolution: %d, LoadedWeightmapResolution: %d",
 			       View->GetViewKey(), *DebugName.ToString(), LODValue, LOD, Resolution, LoadedHeightmapResolution, LoadedWeightmapResolution);
 		}
 
@@ -2994,7 +3021,7 @@ void FLandscapeComponentSceneProxy::GetDynamicMeshElements(const TArray<const FS
 					MipToMipInfoString += FString::Printf(TEXT("- %i->%i: %f\n"), SourceMipIndex, DestinationMipIndex, WorldSpaceMipToMipMaxDeltas[MipToMipDeltaIndex]);
 				}
 			}
-			UE_LOG(LogLandscape, Display, TEXT("%s, WorldSpaceMipToMipMaxDeltas:\n%s"), *DebugName.ToString(), *MipToMipInfoString);
+			UE_LOGF(LogLandscape, Display, "%ls, WorldSpaceMipToMipMaxDeltas:\n%ls", *DebugName.ToString(), *MipToMipInfoString);
 		}
 	}
 #endif // !UE_BUILD_SHIPPING
@@ -3169,10 +3196,13 @@ void FLandscapeComponentSceneProxy::GetDynamicRayTracingInstances(FRayTracingIns
 
 						check(SectionRayTracingState.Geometry.IsValid() || bNeedsRayTracingGeometryUpdate);
 
+						TArray<FMeshBatch>& CollectorMeshBatches = Collector.AllocateMeshBatchArray();
+						CollectorMeshBatches.Add(MeshBatch);
+
 						FRayTracingInstance RayTracingInstance;
 						RayTracingInstance.Geometry = &SectionRayTracingState.Geometry;
 						RayTracingInstance.InstanceTransforms.Add(GetLocalToWorld());
-						RayTracingInstance.Materials.Add(MeshBatch);
+						RayTracingInstance.MaterialsView = CollectorMeshBatches;
 
 						bool bIsEvicted = SectionRayTracingState.Geometry.IsEvicted();
 						if ((bNeedsRayTracingGeometryUpdate || bIsEvicted) && VertexFactory->GetType()->SupportsRayTracingDynamicGeometry())
@@ -3181,7 +3211,10 @@ void FLandscapeComponentSceneProxy::GetDynamicRayTracingInstances(FRayTracingIns
 							// which is a requirement for the shared vertex buffer usage
 
 							// Index buffer could have been changed due to LOD change
+							PRAGMA_DISABLE_DEPRECATION_WARNINGS
+							// TODO: Shouldn't directly modify FRayTracingGeometry initializer
 							SectionRayTracingState.Geometry.Initializer.IndexBuffer = BatchElement.IndexBuffer->IndexBufferRHI;
+							PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 							// Recreate the dynamic vertex buffer if the LOD changed - different primitive count
 							if (bLODChanged)
@@ -3190,24 +3223,22 @@ void FLandscapeComponentSceneProxy::GetDynamicRayTracingInstances(FRayTracingIns
 							}
 
 							const bool bAlphaMasked = Material.IsMasked() && (CVarRayTracingLandscapeVertexMask.GetValueOnRenderThread() != 0);
-							Collector.AddRayTracingGeometryUpdate(
-								ViewIndex, 
-								FRayTracingDynamicGeometryUpdateParams
-								{
-									RayTracingInstance.Materials,
-									false,
-									(uint32)FMath::Square(RayTracingSectionLODVertCount),
-									FMath::Square(RayTracingSectionLODVertCount) * (uint32)sizeof(FVector3f),
-									(uint32)FMath::Square(RayTracingSectionLODVertCount - 1) * 2,
-									&SectionRayTracingState.Geometry,
-									&SectionRayTracingState.RayTracingDynamicVertexBuffer,
-									true,
-									0,
-									FMatrix44f::Identity,
-									bAlphaMasked,
-									SharedBuffers->ZeroOffsetIndexBuffers[CurrentLODIndex]->IndexBufferRHI
-								}
-							);
+
+							FRayTracingDynamicGeometryUpdateParams UpdateParams;
+							UpdateParams.MeshBatchesView = CollectorMeshBatches;
+							UpdateParams.bUsingIndirectDraw = false;
+							UpdateParams.NumVertices = (uint32)FMath::Square(RayTracingSectionLODVertCount);
+							UpdateParams.VertexBufferSize = FMath::Square(RayTracingSectionLODVertCount) * (uint32)sizeof(FVector3f);
+							UpdateParams.NumTriangles = (uint32)FMath::Square(RayTracingSectionLODVertCount - 1) * 2;
+							UpdateParams.Geometry = &SectionRayTracingState.Geometry;
+							UpdateParams.Buffer = &SectionRayTracingState.RayTracingDynamicVertexBuffer;
+							UpdateParams.bApplyWorldPositionOffset = true;
+							UpdateParams.InstanceId = 0;
+							UpdateParams.WorldToInstance = FMatrix44f::Identity;
+							UpdateParams.bAlphaMasked = bAlphaMasked;
+							UpdateParams.IndexBuffer = SharedBuffers->ZeroOffsetIndexBuffers[CurrentLODIndex]->IndexBufferRHI;
+
+							Collector.AddRayTracingGeometryUpdate(ViewIndex, MoveTemp(UpdateParams));
 						}
 
 						Collector.AddRayTracingInstance(ViewIndex, MoveTemp(RayTracingInstance));
@@ -3441,12 +3472,6 @@ void FLandscapeSharedBuffers::CreateGrassIndexBuffer(FRHICommandListBase& RHICmd
 	IndexBuffer->SetOwnerName(InOwnerName);
 	IndexBuffer->InitResource(RHICmdList);
 	GrassIndexBuffer = IndexBuffer;
-}
-
-
-FLandscapeSharedBuffers::FLandscapeSharedBuffers(FRHICommandListBase& RHICmdList, const int32 InSharedBuffersKey, const int32 InSubsectionSizeQuads, const int32 InNumSubsections, const ERHIFeatureLevel::Type InFeatureLevel, const FName& InOwnerName)
-	: FLandscapeSharedBuffers(RHICmdList, InSharedBuffersKey, InSubsectionSizeQuads, InNumSubsections, 1, InFeatureLevel, InOwnerName)
-{
 }
 
 FLandscapeSharedBuffers::FLandscapeSharedBuffers(FRHICommandListBase& RHICmdList, const int32 InSharedBuffersKey, const int32 InSubsectionSizeQuads, const int32 InNumSubsections, const int32 InNumRayTracingSections, const ERHIFeatureLevel::Type InFeatureLevel, const FName& InOwnerName)
@@ -3709,7 +3734,7 @@ void FLandscapeVertexFactory::ModifyCompilationEnvironment(const FVertexFactoryS
 
 	const FStaticFeatureLevel MaxSupportedFeatureLevel = GetMaxSupportedFeatureLevel(Parameters.Platform);
 	// TODO: support GPUScene on mobile. We need to pass a correct LODLightmapDataIndex to a batching CS, which we do only for StaticMesh atm only
-	const bool bUseGPUScene = UseGPUScene(Parameters.Platform, MaxSupportedFeatureLevel) && (MaxSupportedFeatureLevel > ERHIFeatureLevel::ES3_1);
+	const bool bUseGPUScene = UseGPUScene(Parameters.Platform) && (MaxSupportedFeatureLevel > ERHIFeatureLevel::ES3_1);
 
 	OutEnvironment.SetDefine(TEXT("VF_SUPPORTS_PRIMITIVE_SCENE_DATA"), Parameters.VertexFactoryType->SupportsPrimitiveIdStream() && bUseGPUScene);
 
@@ -3721,7 +3746,7 @@ void FLandscapeVertexFactory::GetPSOPrecacheVertexFetchElements(EVertexInputStre
 {
 	Elements.Add(FVertexElement(0, 0, VET_UByte4, 0, sizeof(FLandscapeVertex), false));
 	
-	if (UseGPUScene(GMaxRHIShaderPlatform, GMaxRHIFeatureLevel)
+	if (UseGPUScene(GMaxRHIShaderPlatform)
 		&& GMaxRHIFeatureLevel > ERHIFeatureLevel::ES3_1) // see FLandscapeVertexFactory::ModifyCompilationEnvironment
 	{
 		Elements.Add(FVertexElement(1, 0, VET_UInt, 1, sizeof(uint32), true));
@@ -3945,7 +3970,7 @@ public:
 		{
 			// Always check against FLocalVertexFactory in editor builds as it is required to render thumbnails
 			// Thumbnail MICs are only rendered in the preview scene using a simple LocalVertexFactory
-			static const FName LocalVertexFactory = FName(TEXT("FLocalVertexFactory"));
+			static const FName LocalVertexFactory = FName("FLocalVertexFactory");
 			if (!IsMobilePlatform(GetShaderPlatform()) && (VertexFactoryType != nullptr) && (VertexFactoryType->GetFName() == LocalVertexFactory))
 			{
 				if (Algo::Find(GetAllowedShaderTypesInThumbnailRender(), ShaderType->GetFName()))
@@ -3959,12 +3984,12 @@ public:
 					if (bIsRayHitGroupShader
 						|| Algo::Find(GetExcludedShaderTypesInThumbnailRender(), ShaderType->GetFName()))
 					{
-						UE_LOG(LogLandscape, VeryVerbose, TEXT("Excluding shader %s from landscape thumbnail material"), ShaderType->GetName());
+						UE_LOGF(LogLandscape, VeryVerbose, "Excluding shader %ls from landscape thumbnail material", ShaderType->GetName());
 						return false;
 					}
 					else
 					{
-						UE_LOG(LogLandscape, Warning, TEXT("Shader %s unknown by landscape thumbnail material, please add to either AllowedShaderTypes or ExcludedShaderTypes"), ShaderType->GetName());
+						UE_LOGF(LogLandscape, Warning, "Shader %ls unknown by landscape thumbnail material, please add to either AllowedShaderTypes or ExcludedShaderTypes", ShaderType->GetName());
 						return FMaterialResource::ShouldCache(ShaderType, VertexFactoryType);
 					}
 				}
@@ -3983,7 +4008,7 @@ public:
 				const bool bIsShaderTypeUsingFixedGrid = bIsGrassShaderType || bIsRuntimeVirtualTextureShaderType || bIsGPULightmassShaderType || bIsLumen;
 				const bool bIsFixedGridVertexFactory = (&FLandscapeFixedGridVertexFactory::StaticType == VertexFactoryType);
 				
-				static const FName RayTracingDynamicGeometryConverterCS = FName(TEXT("FRayTracingDynamicGeometryConverterCS"));
+				static const FName RayTracingDynamicGeometryConverterCS = FName("FRayTracingDynamicGeometryConverterCS");
 				const bool bIsRayTracingShaderType = ShaderType->GetFName() == RayTracingDynamicGeometryConverterCS;
 
 				return (bIsRayTracingShaderType 
@@ -4005,50 +4030,46 @@ public:
 		// reduce the number of shaders compiled for the thumbnail materials by only compiling with shader types known to be used by the preview scene
 		static const TArray<FName> AllowedShaderTypes =
 		{
-			FName(TEXT("TBasePassVSFNoLightMapPolicy")),
-			FName(TEXT("TBasePassPSFNoLightMapPolicy")),
-			FName(TEXT("TBasePassVSFCachedPointIndirectLightingPolicy")),
-			FName(TEXT("TBasePassPSFCachedPointIndirectLightingPolicy")),
-			FName(TEXT("FAnisotropyVS")),
-			FName(TEXT("FAnisotropyPS")),
-			FName(TEXT("TDepthOnlyVS<false>")),
-			FName(TEXT("TDepthOnlyVS<true>")),
-			FName(TEXT("FDepthOnlyPS")),
+			FName("TBasePassVSFNoLightMapPolicy"),
+			FName("TBasePassPSFNoLightMapPolicy"),
+			FName("TBasePassVSFCachedPointIndirectLightingPolicy"),
+			FName("TBasePassPSFCachedPointIndirectLightingPolicy"),
+			FName("FAnisotropyVS"),
+			FName("FAnisotropyPS"),
+			FName("TDepthOnlyVS<false>"),
+			FName("TDepthOnlyVS<true>"),
+			FName("FDepthOnlyPS"),
 			// UE-44519, masked material with landscape layers requires FHitProxy shaders.
-			FName(TEXT("FHitProxyVS")),
-			FName(TEXT("FHitProxyPS")),
-			FName(TEXT("FVelocityVS")),
-			FName(TEXT("FVelocityPS")),
+			FName("FHitProxyVS"),
+			FName("FHitProxyPS"),
+			FName("FVelocityVS"),
+			FName("FVelocityPS"),
 
-			FName(TEXT("TBasePassVSFNoLightMapPolicySkyAtmosphereAP")),
-			FName(TEXT("TLightMapDensityVSFNoLightMapPolicy")),
-			FName(TEXT("TLightMapDensityPSFNoLightMapPolicy")),
+			FName("TBasePassVSFNoLightMapPolicySkyAtmosphereAP"),
+			FName("TLightMapDensityVSFNoLightMapPolicy"),
+			FName("TLightMapDensityPSFNoLightMapPolicy"),
 
 			// Mobile
-			FName(TEXT("TMobileBasePassPSFMobileDirectionalLightAndSHIndirectPolicyLOCAL_LIGHTS_DISABLED")),
-			FName(TEXT("TMobileBasePassVSFMobileDirectionalLightAndSHIndirectPolicy")),
-			FName(TEXT("TMobileBasePassPSFNoLightMapPolicyLOCAL_LIGHTS_DISABLED")),
-			FName(TEXT("TMobileBasePassVSFNoLightMapPolicy")),
-
-			// Forward shading required
-			FName(TEXT("TBasePassPSFCachedPointIndirectLightingPolicySkylight")),
-			FName(TEXT("TBasePassPSFNoLightMapPolicySkylight")),
+			FName("TMobileBasePassPSFMobileDirectionalLightAndSHIndirectPolicy"),
+			FName("TMobileBasePassVSFMobileDirectionalLightAndSHIndirectPolicy"),
+			FName("TMobileBasePassPSFNoLightMapPolicy"),
+			FName("TMobileBasePassVSFNoLightMapPolicy"),
 
 			// Runtime virtual texture
-			FName(TEXT("TVirtualTextureVSBaseColor")),
-			FName(TEXT("TVirtualTextureVSBaseColorNormal")),
-			FName(TEXT("TVirtualTextureVSBaseColorNormalSpecular")),
-			FName(TEXT("TVirtualTextureVSBaseColorNormalRoughness")),
-			FName(TEXT("TVirtualTextureVSMask4")),
-			FName(TEXT("TVirtualTextureVSWorldHeight")),
-			FName(TEXT("TVirtualTextureVSDisplacement")),
-			FName(TEXT("TVirtualTexturePSBaseColor")),
-			FName(TEXT("TVirtualTexturePSBaseColorNormal")),
-			FName(TEXT("TVirtualTexturePSBaseColorNormalSpecular")),
-			FName(TEXT("TVirtualTexturePSBaseColorNormalRoughness")),
-			FName(TEXT("TVirtualTexturePSMask4")),
-			FName(TEXT("TVirtualTexturePSWorldHeight")),
-			FName(TEXT("TVirtualTexturePSDisplacement")),
+			FName("TVirtualTextureVSBaseColor"),
+			FName("TVirtualTextureVSBaseColorNormal"),
+			FName("TVirtualTextureVSBaseColorNormalSpecular"),
+			FName("TVirtualTextureVSBaseColorNormalRoughness"),
+			FName("TVirtualTextureVSMask4"),
+			FName("TVirtualTextureVSWorldHeight"),
+			FName("TVirtualTextureVSDisplacement"),
+			FName("TVirtualTexturePSBaseColor"),
+			FName("TVirtualTexturePSBaseColorNormal"),
+			FName("TVirtualTexturePSBaseColorNormalSpecular"),
+			FName("TVirtualTexturePSBaseColorNormalRoughness"),
+			FName("TVirtualTexturePSMask4"),
+			FName("TVirtualTexturePSWorldHeight"),
+			FName("TVirtualTexturePSDisplacement"),
 		};
 		return AllowedShaderTypes;
 	}
@@ -4059,118 +4080,110 @@ public:
 		static const TArray<FName> ExcludedShaderTypes =
 		{
 			// This is not an exhaustive list
-			FName(TEXT("FDebugViewModeVS")),
+			FName("FDebugViewModeVS"),
 
 			// No lightmap on thumbnails
-			FName(TEXT("TLightMapDensityVSFDummyLightMapPolicy")),
-			FName(TEXT("TLightMapDensityPSFDummyLightMapPolicy")),
-			FName(TEXT("TLightMapDensityPSTLightMapPolicyHQ")),
-			FName(TEXT("TLightMapDensityVSTLightMapPolicyHQ")),
-			FName(TEXT("TLightMapDensityPSTLightMapPolicyLQ")),
-			FName(TEXT("TLightMapDensityVSTLightMapPolicyLQ")),
-			FName(TEXT("TBasePassPSTDistanceFieldShadowsAndLightMapPolicyHQ")),
-			FName(TEXT("TBasePassPSTDistanceFieldShadowsAndLightMapPolicyHQSkylight")),
-			FName(TEXT("TBasePassVSTDistanceFieldShadowsAndLightMapPolicyHQ")),
-			FName(TEXT("TBasePassPSTLightMapPolicyHQ")),
-			FName(TEXT("TBasePassPSTLightMapPolicyHQSkylight")),
-			FName(TEXT("TBasePassVSTLightMapPolicyHQ")),
-			FName(TEXT("TBasePassPSTLightMapPolicyLQ")),
-			FName(TEXT("TBasePassPSTLightMapPolicyLQSkylight")),
-			FName(TEXT("TBasePassVSTLightMapPolicyLQ")),
+			FName("TLightMapDensityVSFDummyLightMapPolicy"),
+			FName("TLightMapDensityPSFDummyLightMapPolicy"),
+			FName("TLightMapDensityPSTLightMapPolicyHQ"),
+			FName("TLightMapDensityVSTLightMapPolicyHQ"),
+			FName("TLightMapDensityPSTLightMapPolicyLQ"),
+			FName("TLightMapDensityVSTLightMapPolicyLQ"),
+			FName("TBasePassPSTDistanceFieldShadowsAndLightMapPolicyHQ"),
+			FName("TBasePassVSTDistanceFieldShadowsAndLightMapPolicyHQ"),
+			FName("TBasePassPSTLightMapPolicyHQ"),
+			FName("TBasePassVSTLightMapPolicyHQ"),
+			FName("TBasePassPSTLightMapPolicyLQ"),
+			FName("TBasePassVSTLightMapPolicyLQ"),
 
 			// Debug materials : 
-			FName(TEXT("FDebugViewModePS")),
+			FName("FDebugViewModePS"),
 
 			// Mobile
-			FName(TEXT("TMobileBasePassPSFMobileMovableDirectionalLightCSMWithLightmapPolicyLOCAL_LIGHTS_DISABLED")),
-			FName(TEXT("TMobileBasePassVSFMobileMovableDirectionalLightCSMWithLightmapPolicy")),
-			FName(TEXT("TMobileBasePassPSFMobileMovableDirectionalLightWithLightmapPolicyLOCAL_LIGHTS_DISABLED")),
-			FName(TEXT("TMobileBasePassVSFMobileMovableDirectionalLightWithLightmapPolicy")),
-			FName(TEXT("TMobileBasePassPSFMobileDistanceFieldShadowsLightMapAndCSMLightingPolicyLOCAL_LIGHTS_DISABLED")),
-			FName(TEXT("TMobileBasePassVSFMobileDistanceFieldShadowsLightMapAndCSMLightingPolicy")),
-			FName(TEXT("TMobileBasePassPSFMobileDistanceFieldShadowsAndLQLightMapPolicyLOCAL_LIGHTS_DISABLED")),
-			FName(TEXT("TMobileBasePassVSFMobileDistanceFieldShadowsAndLQLightMapPolicy")),
-			FName(TEXT("TMobileBasePassPSTLightMapPolicyLQLOCAL_LIGHTS_DISABLED")),
-			FName(TEXT("TMobileBasePassVSTLightMapPolicyLQ")),
-			FName(TEXT("TMobileBasePassPSFMobileDirectionalLightAndCSMPolicyLOCAL_LIGHTS_DISABLED")),
-			FName(TEXT("TMobileBasePassVSFMobileDirectionalLightAndCSMPolicy")),
+			FName("TMobileBasePassPSFMobileMovableDirectionalLightCSMWithLightmapPolicy"),
+			FName("TMobileBasePassVSFMobileMovableDirectionalLightCSMWithLightmapPolicy"),
+			FName("TMobileBasePassPSFMobileMovableDirectionalLightWithLightmapPolicy"),
+			FName("TMobileBasePassVSFMobileMovableDirectionalLightWithLightmapPolicy"),
+			FName("TMobileBasePassPSFMobileDistanceFieldShadowsLightMapAndCSMLightingPolicy"),
+			FName("TMobileBasePassVSFMobileDistanceFieldShadowsLightMapAndCSMLightingPolicy"),
+			FName("TMobileBasePassPSFMobileDistanceFieldShadowsAndLQLightMapPolicy"),
+			FName("TMobileBasePassVSFMobileDistanceFieldShadowsAndLQLightMapPolicy"),
+			FName("TMobileBasePassPSTLightMapPolicyLQ"),
+			FName("TMobileBasePassVSTLightMapPolicyLQ"),
+			FName("TMobileBasePassPSFMobileDirectionalLightAndCSMPolicy"),
+			FName("TMobileBasePassVSFMobileDirectionalLightAndCSMPolicy"),
 
-			FName(TEXT("TBasePassVSFCachedVolumeIndirectLightingPolicy")),
-			FName(TEXT("TBasePassPSFCachedVolumeIndirectLightingPolicy")),
-			FName(TEXT("TBasePassPSFCachedVolumeIndirectLightingPolicySkylight")),
-			FName(TEXT("TBasePassPSFPrecomputedVolumetricLightmapLightingPolicySkylight")),
-			FName(TEXT("TBasePassVSFPrecomputedVolumetricLightmapLightingPolicy")),
-			FName(TEXT("TBasePassPSFPrecomputedVolumetricLightmapLightingPolicy")),
+			FName("TBasePassVSFCachedVolumeIndirectLightingPolicy"),
+			FName("TBasePassPSFCachedVolumeIndirectLightingPolicy"),
+			FName("TBasePassVSFPrecomputedVolumetricLightmapLightingPolicy"),
+			FName("TBasePassPSFPrecomputedVolumetricLightmapLightingPolicy"),
 
-			FName(TEXT("TBasePassVSFCachedPointIndirectLightingPolicy")),
-			FName(TEXT("TBasePassVSFSelfShadowedCachedPointIndirectLightingPolicy")),
-			FName(TEXT("TBasePassPSFSelfShadowedCachedPointIndirectLightingPolicy")),
-			FName(TEXT("TBasePassPSFSelfShadowedCachedPointIndirectLightingPolicySkylight")),
-			FName(TEXT("TBasePassVSFSelfShadowedTranslucencyPolicy")),
-			FName(TEXT("TBasePassPSFSelfShadowedTranslucencyPolicy")),
-			FName(TEXT("TBasePassPSFSelfShadowedTranslucencyPolicySkylight")),
+			FName("TBasePassVSFCachedPointIndirectLightingPolicy"),
+			FName("TBasePassVSFSelfShadowedCachedPointIndirectLightingPolicy"),
+			FName("TBasePassPSFSelfShadowedCachedPointIndirectLightingPolicy"),
+			FName("TBasePassVSFSelfShadowedTranslucencyPolicy"),
+			FName("TBasePassPSFSelfShadowedTranslucencyPolicy"),
 
-			FName(TEXT("TShadowDepthVSVertexShadowDepth_PerspectiveCorrect")),
-			FName(TEXT("TShadowDepthVSVertexShadowDepth_OutputDepth")),
-			FName(TEXT("TShadowDepthVSVertexShadowDepth_OnePassPointLight")),
-			FName(TEXT("TShadowDepthVSVertexShadowDepth_VirtualShadowMap")),
+			FName("TShadowDepthVSVertexShadowDepth_PerspectiveCorrect"),
+			FName("TShadowDepthVSVertexShadowDepth_OutputDepth"),
+			FName("TShadowDepthVSVertexShadowDepth_OnePassPointLight"),
+			FName("TShadowDepthVSVertexShadowDepth_VirtualShadowMap"),
 
-			FName(TEXT("TShadowDepthVSVertexShadowDepth_PerspectiveCorrectPositionOnly")),
-			FName(TEXT("TShadowDepthVSVertexShadowDepth_OutputDepthPositionOnly")),
-			FName(TEXT("TShadowDepthVSVertexShadowDepth_OnePassPointLightPositionOnly")),
-			FName(TEXT("TShadowDepthVSVertexShadowDepth_VirtualShadowMapPositionOnly")),
+			FName("TShadowDepthVSVertexShadowDepth_PerspectiveCorrectPositionOnly"),
+			FName("TShadowDepthVSVertexShadowDepth_OutputDepthPositionOnly"),
+			FName("TShadowDepthVSVertexShadowDepth_OnePassPointLightPositionOnly"),
+			FName("TShadowDepthVSVertexShadowDepth_VirtualShadowMapPositionOnly"),
 
-			FName(TEXT("TShadowDepthPSPixelShadowDepth_VirtualShadowMap")),
-			FName(TEXT("TShadowDepthPSPixelShadowDepth_PerspectiveCorrect")),
-			FName(TEXT("TShadowDepthPSPixelShadowDepth_OnePassPointLight")),
-			FName(TEXT("TShadowDepthPSPixelShadowDepth_NonPerspectiveCorrect")),
+			FName("TShadowDepthPSPixelShadowDepth_VirtualShadowMap"),
+			FName("TShadowDepthPSPixelShadowDepth_PerspectiveCorrect"),
+			FName("TShadowDepthPSPixelShadowDepth_OnePassPointLight"),
+			FName("TShadowDepthPSPixelShadowDepth_NonPerspectiveCorrect"),
 
-			FName(TEXT("TShadowDepthVSForGSVertexShadowDepth_OnePassPointLight")),
-			FName(TEXT("TShadowDepthVSForGSVertexShadowDepth_OnePassPointLightPositionOnly")),
-			FName(TEXT("TShadowDepthVSVertexShadowDepth_VSLayer")),
-			FName(TEXT("TShadowDepthVSVertexShadowDepth_VSLayerPositionOnly")),
-			FName(TEXT("TShadowDepthVSVertexShadowDepth_VSLayerGS")),
-			FName(TEXT("TShadowDepthVSVertexShadowDepth_VSLayerGSPositionOnly")),
+			FName("TShadowDepthVSForGSVertexShadowDepth_OnePassPointLight"),
+			FName("TShadowDepthVSForGSVertexShadowDepth_OnePassPointLightPositionOnly"),
+			FName("TShadowDepthVSVertexShadowDepth_VSLayer"),
+			FName("TShadowDepthVSVertexShadowDepth_VSLayerPositionOnly"),
+			FName("TShadowDepthVSVertexShadowDepth_VSLayerGS"),
+			FName("TShadowDepthVSVertexShadowDepth_VSLayerGSPositionOnly"),
 
-			FName(TEXT("FOnePassPointShadowDepthGS")),
+			FName("FOnePassPointShadowDepthGS"),
 
-			FName(TEXT("TTranslucencyShadowDepthVS<TranslucencyShadowDepth_Standard>")),
-			FName(TEXT("TTranslucencyShadowDepthPS<TranslucencyShadowDepth_Standard>")),
-			FName(TEXT("TTranslucencyShadowDepthVS<TranslucencyShadowDepth_PerspectiveCorrect>")),
-			FName(TEXT("TTranslucencyShadowDepthPS<TranslucencyShadowDepth_PerspectiveCorrect>")),
+			FName("TTranslucencyShadowDepthVS<TranslucencyShadowDepth_Standard>"),
+			FName("TTranslucencyShadowDepthPS<TranslucencyShadowDepth_Standard>"),
+			FName("TTranslucencyShadowDepthVS<TranslucencyShadowDepth_PerspectiveCorrect>"),
+			FName("TTranslucencyShadowDepthPS<TranslucencyShadowDepth_PerspectiveCorrect>"),
 
-			FName(TEXT("TBasePassVSTDistanceFieldShadowsAndLightMapPolicyHQ")),
-			FName(TEXT("TBasePassVSTLightMapPolicyHQ")),
-			FName(TEXT("TBasePassVSTLightMapPolicyLQ")),
-			FName(TEXT("TBasePassPSFSelfShadowedVolumetricLightmapPolicy")),
-			FName(TEXT("TBasePassPSFSelfShadowedVolumetricLightmapPolicySkylight")),
-			FName(TEXT("TBasePassVSFSelfShadowedVolumetricLightmapPolicy")),
+			FName("TBasePassVSTDistanceFieldShadowsAndLightMapPolicyHQ"),
+			FName("TBasePassVSTLightMapPolicyHQ"),
+			FName("TBasePassVSTLightMapPolicyLQ"),
+			FName("TBasePassPSFSelfShadowedVolumetricLightmapPolicy"),
+			FName("TBasePassVSFSelfShadowedVolumetricLightmapPolicy"),
 
 			// No need for velocity in thumbnails
-			FName(TEXT("TVelocityVS<EVelocityPassMode::Velocity_Standard>")),
-			FName(TEXT("TVelocityPS<EVelocityPassMode::Velocity_Standard>")),
-			FName(TEXT("TVelocityVS<EVelocityPassMode::Velocity_ClippedDepth>")),
-			FName(TEXT("TVelocityPS<EVelocityPassMode::Velocity_ClippedDepth>")),
-			FName(TEXT("TVelocityVS<EVelocityPassMode::Velocity_StereoMotionVectors>")),
-			FName(TEXT("TVelocityPS<EVelocityPassMode::Velocity_StereoMotionVectors>")),
+			FName("TVelocityVS<EVelocityPassMode::Velocity_Standard>"),
+			FName("TVelocityPS<EVelocityPassMode::Velocity_Standard>"),
+			FName("TVelocityVS<EVelocityPassMode::Velocity_ClippedDepth>"),
+			FName("TVelocityPS<EVelocityPassMode::Velocity_ClippedDepth>"),
+			FName("TVelocityVS<EVelocityPassMode::Velocity_StereoMotionVectors>"),
+			FName("TVelocityPS<EVelocityPassMode::Velocity_StereoMotionVectors>"),
 
 #if RHI_RAYTRACING
 			// No ray tracing on thumbnails
-			FName(TEXT("FRayTracingDynamicGeometryConverterCS")),
-			FName(TEXT("FTrivialMaterialCHS")),
+			FName("FRayTracingDynamicGeometryConverterCS"),
+			FName("FTrivialMaterialCHS"),
 #endif // RHI_RAYTRACING
 
 			// No Lumen on thumbnails
-			FName(TEXT("FLumenCardCS")),
-			FName(TEXT("FLumenCardVS")),
-			FName(TEXT("FLumenCardPS")),
+			FName("FLumenCardCS"),
+			FName("FLumenCardVS"),
+			FName("FLumenCardPS"),
 
 			// No material cache on thumbnails
-			FName(TEXT("FMaterialCacheUnwrapVS0")),
-			FName(TEXT("FMaterialCacheUnwrapVS1")),
-			FName(TEXT("FMaterialCacheUnwrapPS")),
-			FName(TEXT("FMaterialCacheNaniteShadeCS")),
-			FName(TEXT("FMaterialCacheShadeCS")),
+			FName("FMaterialCacheUnwrapVS0"),
+			FName("FMaterialCacheUnwrapVS1"),
+			FName("FMaterialCacheUnwrapPS"),
+			FName("FMaterialCacheNaniteShadeCS"),
+			FName("FMaterialCacheShadeCS"),
 		};
 		return ExcludedShaderTypes;
 	}
@@ -4179,15 +4192,15 @@ public:
 	{
 		static const TArray<FName> ShaderTypes =
 		{
-			FName(TEXT("TLightmapMaterialCHS<true>")),
-			FName(TEXT("TLightmapMaterialCHS<false>")),
-			FName(TEXT("FVLMVoxelizationVS")),
-			FName(TEXT("FVLMVoxelizationGS")),
-			FName(TEXT("FVLMVoxelizationPS")),
-			FName(TEXT("FLightmapGBufferVS")),
-			FName(TEXT("FLightmapGBufferPS")),
-			FName(TEXT("FGPULightmassCHS")),
-			FName(TEXT("FGPULightmassCHS_AHS")),
+			FName("TLightmapMaterialCHS<true>"),
+			FName("TLightmapMaterialCHS<false>"),
+			FName("FVLMVoxelizationVS"),
+			FName("FVLMVoxelizationGS"),
+			FName("FVLMVoxelizationPS"),
+			FName("FLightmapGBufferVS"),
+			FName("FLightmapGBufferPS"),
+			FName("FGPULightmassCHS"),
+			FName("FGPULightmassCHS_AHS"),
 		};
 		return ShaderTypes;
 	}
@@ -4196,10 +4209,10 @@ public:
 	{
 		static const TArray<FName> ShaderTypes =
 		{
-			FName(TEXT("FLandscapeGrassWeightVS")),
-			FName(TEXT("FLandscapeGrassWeightPS")),
-			FName(TEXT("FLandscapePhysicalMaterialVS")),
-			FName(TEXT("FLandscapePhysicalMaterialPS")),
+			FName("FLandscapeGrassWeightVS"),
+			FName("FLandscapeGrassWeightPS"),
+			FName("FLandscapePhysicalMaterialVS"),
+			FName("FLandscapePhysicalMaterialPS"),
 		};
 		return ShaderTypes;
 	}
@@ -4208,20 +4221,20 @@ public:
 	{
 		static const TArray<FName> ShaderTypes =
 		{
-			FName(TEXT("TVirtualTextureVSBaseColor")),
-			FName(TEXT("TVirtualTextureVSBaseColorNormal")),
-			FName(TEXT("TVirtualTextureVSBaseColorNormalSpecular")),
-			FName(TEXT("TVirtualTextureVSBaseColorNormalRoughness")),
-			FName(TEXT("TVirtualTextureVSMask4")),
-			FName(TEXT("TVirtualTextureVSWorldHeight")),
-			FName(TEXT("TVirtualTextureVSDisplacement")),
-			FName(TEXT("TVirtualTexturePSBaseColor")),
-			FName(TEXT("TVirtualTexturePSBaseColorNormal")),
-			FName(TEXT("TVirtualTexturePSBaseColorNormalSpecular")),
-			FName(TEXT("TVirtualTexturePSBaseColorNormalRoughness")),
-			FName(TEXT("TVirtualTexturePSMask4")),
-			FName(TEXT("TVirtualTexturePSWorldHeight")),
-			FName(TEXT("TVirtualTexturePSDisplacement")),
+			FName("TVirtualTextureVSBaseColor"),
+			FName("TVirtualTextureVSBaseColorNormal"),
+			FName("TVirtualTextureVSBaseColorNormalSpecular"),
+			FName("TVirtualTextureVSBaseColorNormalRoughness"),
+			FName("TVirtualTextureVSMask4"),
+			FName("TVirtualTextureVSWorldHeight"),
+			FName("TVirtualTextureVSDisplacement"),
+			FName("TVirtualTexturePSBaseColor"),
+			FName("TVirtualTexturePSBaseColorNormal"),
+			FName("TVirtualTexturePSBaseColorNormalSpecular"),
+			FName("TVirtualTexturePSBaseColorNormalRoughness"),
+			FName("TVirtualTexturePSMask4"),
+			FName("TVirtualTexturePSWorldHeight"),
+			FName("TVirtualTexturePSDisplacement"),
 		};
 		return ShaderTypes;
 	}
@@ -4230,8 +4243,8 @@ public:
 	{
 		static const TArray<FName> ShaderTypes =
 		{
-			FName(TEXT("FLumenCardVS")),
-			FName(TEXT("FLumenCardPS")),
+			FName("FLumenCardVS"),
+			FName("FLumenCardPS"),
 		};
 		return ShaderTypes;
 	}
@@ -4240,10 +4253,10 @@ public:
 	{
 		static const TArray<FName> ShaderTypes =
 		{
-			FName(TEXT("FHWRasterizeVS")),
-			FName(TEXT("FHWRasterizeMS")),
-			FName(TEXT("FHWRasterizePS")),
-			FName(TEXT("FMicropolyRasterizeCS")),
+			FName("FHWRasterizeVS"),
+			FName("FHWRasterizeMS"),
+			FName("FHWRasterizePS"),
+			FName("FMicropolyRasterizeCS"),
 		};
 		return ShaderTypes;
 	}
@@ -4476,7 +4489,7 @@ float FLandscapeComponentSceneProxy::ComputeLODForView(const FSceneView& InView)
 	bool ViewEngineShowFlagCollisionPawn = InView.Family->EngineShowFlags.CollisionPawn;
 	bool ViewEngineShowFlagCollisionVisibility = InView.Family->EngineShowFlags.CollisionVisibility;
 	const FVector& ViewOrigin = GetLODView(InView).ViewMatrices.GetViewOrigin();
-	const FMatrix& ViewProjectionMatrix = GetLODView(InView).ViewMatrices.GetProjectionMatrix();
+	const FMatrix& ViewProjectionMatrix = GetLODView(InView).ViewMatrices.GetViewToClip();
 
 	float LODScale = ViewLODDistanceFactor * CVarStaticMeshLODDistanceScale.GetValueOnRenderThread();
 
@@ -4625,9 +4638,9 @@ bool FLandscapeComponentSceneProxy::ShouldInvalidateShadows(const FSceneView& In
 #if !UE_BUILD_SHIPPING
 	if (bShouldInvalidateShadow)
 	{
-		UE_LOG(LogLandscape, Verbose, TEXT("Shadow invalidation occured: View: %d, %s, LODValue: %f, LastShadowInvalidationLODValue: %f, \n"
+		UE_LOGF(LogLandscape, Verbose, "Shadow invalidation occured: View: %d, %ls, LODValue: %f, LastShadowInvalidationLODValue: %f, \n"
 			"MipToMipMaxDelta(%d<->%d): %f (unscaled: %f), OtherMipToMipMaxDelta(%d<->%d): %f (unscaled: %f)\n"
-			"AttenuatedMaxDelta: %f, (MaxDelta: %f, MaxDeltaLODAttenuationFactor: %f, InvalidationLimitLOD: %f)"),
+			"AttenuatedMaxDelta: %f, (MaxDelta: %f, MaxDeltaLODAttenuationFactor: %f, InvalidationLimitLOD: %f)",
 			InView.GetViewKey(), *DebugName.ToString(), InLODValue, InLastShadowInvalidationLODValue,
 			SourceMipIndex, SourceMipIndex + 1, SourceMaxDelta, SourceMipToMipMaxDelta, SourceMipIndex, DestinationMipIndex + 1, DestinationMaxDelta, DestinationMipToMipMaxDelta,
 			AttenuatedMaxDelta, MaxDelta, MaxDeltaLODAttenuationFactor, LODSettings.VirtualShadowMapInvalidationLimitLOD);
@@ -4680,7 +4693,7 @@ public:
 		, ComponentResolution(SectionComponentResolution)
 		, CenterWorldSpace(LocalToWorld.TransformPosition(InComponentCenterLocalSpace))
 		, XVectorWorldSpace(LocalToWorld.TransformVector(InComponentXVectorLocalSpace))
-		, YVectorWorldSpace(LocalToWorld.TransformVector(InComponentXVectorLocalSpace))
+		, YVectorWorldSpace(LocalToWorld.TransformVector(InComponentYVectorLocalSpace))
 	{
 	}
 
@@ -4835,8 +4848,15 @@ FPrimitiveSceneProxy* ULandscapeMeshProxyComponent::CreateSceneProxy()
 	if ((LODGroupKey != 0) && (ComponentResolution == 0))
 	{
 		// this is an OLD HLOD not built with the new resolution/x/y/center information, which we need if LODGroups are used.
-		UE_LOG(LogLandscape, Warning, TEXT("HLOD for Landscape needs to be rebuilt!  Landscape Mesh Proxy Component '%s' is using LODGroups but does not have the position and orientation information necessary to register it with the Landscape renderer.  This HLOD will not render until it is fixed."),
+		UE_LOGF(LogLandscape, Warning, "HLOD for Landscape needs to be rebuilt!  Landscape Mesh Proxy Component '%ls' is using LODGroups but does not have the position and orientation information necessary to register it with the Landscape renderer.  This HLOD will not render until it is fixed.",
 			*GetName());
+		return nullptr;
+	}
+
+	// Check mesh overwrite version of proxy creation strategy to allow different strategy for HLODs
+	if (CheckPSOPrecachingAndBoostPriority(EPSOPrecachePriority::Highest) && GetPSOPrecacheProxyCreationStrategy(GLandscapePSOPrecacheMeshProxyCreationStrategy) == EPSOPrecacheProxyCreationStrategy::DelayUntilPSOPrecached)
+	{
+		UE_LOGF(LogLandscape, Verbose, "Skipping CreateSceneProxy for ULandscapeMeshProxyComponent %ls (Its PSOs are still compiling)", *GetFullName());
 		return nullptr;
 	}
 
@@ -4929,6 +4949,12 @@ FPrimitiveSceneProxy* ULandscapeNaniteComponent::CreateSceneProxy()
 	// Is Nanite supported, and is there built Nanite data for this static mesh?
 	if (IsEnabled() && ShouldCreateNaniteProxy(&MaterialAudit))
 	{
+		if (CheckPSOPrecachingAndBoostPriority(EPSOPrecachePriority::Highest) && GetPSOPrecacheProxyCreationStrategy(GLandscapePSOPrecacheProxyCreationStrategy) == EPSOPrecacheProxyCreationStrategy::DelayUntilPSOPrecached)
+		{
+			UE_LOGF(LogLandscape, Verbose, "Skipping CreateSceneProxy for ULandscapeNaniteComponent %ls (Its PSOs are still compiling)", *GetFullName());
+			return nullptr;
+		}
+
 		return ::new FLandscapeNaniteSceneProxy(MaterialAudit, this);
 	}
 

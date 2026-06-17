@@ -164,7 +164,7 @@ private:
 
 		if (!bStructured && !GPixelFormats[Format].Supported)
 		{
-			UE_LOG(LogRHIUnitTestCommandlet, Display, TEXT("Test skipped. \"%s\". Unsupported format."), *TestName);
+			UE_LOGF(LogRHIUnitTestCommandlet, Display, "Test skipped. \"%ls\". Unsupported format.", *TestName);
 			return true;
 		}
 
@@ -206,7 +206,7 @@ private:
         }
         if (!bStructured)
         {
-			checkf(uint32(RHIGetMinimumAlignmentForBufferBackedSRV(Format)) < BufferSize, TEXT("Minimum aligned buffer size is %d, buffer size is %d, PixelFormat: %d"), RHIGetMinimumAlignmentForBufferBackedSRV(Format), BufferSize, (uint32_t)Format);
+			checkf(uint32(RHIGetMinimumAlignmentForBufferBackedSRV(Format)) < BufferSize, TEXT("Minimum aligned buffer size is %lld, buffer size is %d, PixelFormat: %d"), RHIGetMinimumAlignmentForBufferBackedSRV(Format), BufferSize, (uint32_t)Format);
 			
             TestOffset = FMath::Max(TestOffset, uint32(RHIGetMinimumAlignmentForBufferBackedSRV(Format)));
         }

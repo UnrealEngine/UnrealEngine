@@ -22,7 +22,7 @@ class TSpatialHash
 		Init();
 	}
 
-	~TSpatialHash() {}
+	~TSpatialHash() = default;
 
 	void Update(const TArray<TVec3<T>>& Particles, const T Radius);
 	void Update(const TArray<TVec3<T>>& Particles);

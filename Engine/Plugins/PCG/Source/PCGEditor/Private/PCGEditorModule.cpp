@@ -3,12 +3,17 @@
 #include "PCGEditorModule.h"
 
 #include "PCGComponent.h"
+#include "PCGComponentVisualizer.h"
 #include "PCGEngineSettings.h"
+#include "PCGGraph.h"
 #include "PCGGraphExecutionStateInterface.h"
 #include "PCGModule.h"
+#include "PCGNode.h"
 #include "PCGParamData.h"
+#include "PCGSettings.h"
 #include "PCGSubsystem.h"
 #include "PCGVolumeFactory.h"
+#include "PCGWorldActor.h"
 #include "Data/PCGCollisionShapeData.h"
 #include "Data/PCGCollisionWrapperData.h"
 #include "Data/PCGDynamicMeshData.h"
@@ -20,12 +25,15 @@
 #include "Data/PCGSpatialData.h"
 #include "Data/PCGSplineData.h"
 #include "Data/PCGStaticMeshResourceData.h"
+#include "Data/PCGTexture2DArrayData.h"
 #include "Data/PCGTextureData.h"
 #include "Data/PCGVirtualTextureData.h"
 #include "Data/PCGVolumeData.h"
+#include "Elements/IO/PCGLoadAssetElement.h"
 #include "Grid/PCGPartitionActor.h"
 #include "WorldPartitionBuilder/PCGWorldPartitionBuilder.h"
 
+#include "PCGEditor.h"
 #include "PCGEditorCommands.h"
 #include "PCGEditorGraph.h"
 #include "PCGEditorMenuUtils.h"
@@ -33,14 +41,32 @@
 #include "PCGEditorSettings.h"
 #include "PCGEditorStyle.h"
 #include "PCGEditorUtils.h"
+#include "AssetEditorMode/PCGAssetEditorToolRegistry.h"
+#include "AssetEditorMode/Tools/PCGAssetEditorInteractiveTool.h"
+#include "ChangeTracking/PCGActorTracker.h"
+#include "ChangeTracking/PCGComponentChangeHandler.h"
+#include "ChangeTracking/PCGLandscapeTracker.h"
+#include "ChangeTracking/PCGMiscTracker.h"
+#include "ChangeTracking/PCGRuntimeGenChangeHandler.h"
+#include "Compute/Data/PCGRawBufferData.h"
+#include "Data/DataView/PCGDataViewData.h"
 #include "DataVisualizations/PCGBaseTextureDataVisualization.h"
+#include "DataVisualizations/PCGDataViewVisualization.h"
 #include "DataVisualizations/PCGLandscapeDataVisualization.h"
 #include "DataVisualizations/PCGParamDataVisualization.h"
+#include "DataVisualizations/PCGRawBufferDataVisualization.h"
 #include "DataVisualizations/PCGPolygon2DDataVisualization.h"
 #include "DataVisualizations/PCGSpatialDataVisualization.h"
 #include "DataVisualizations/PCGSplineDataVisualization.h"
 #include "DataVisualizations/PCGStaticMeshDataVisualization.h"
+#include "DataVisualizations/PCGTexture2DArrayDataVisualization.h"
 #include "DataVisualizations/PCGVolumeDataVisualization.h"
+#include "DeltaViewportExtensions/PCGPointDeletionViewportExtension.h"
+#include "DeltaViewportExtensions/PCGPointInsertionViewportExtension.h"
+#include "DeltaViewportExtensions/PCGPointTransformOffsetViewportExtension.h"
+#include "DeltaViewportExtensions/PCGPointTransformViewportExtension.h"
+#include "DeltaVisualizations/PCGDeltaBaseVisualization.h"
+#include "DeltaVisualizations/PCGDeltaPointVisualization.h"
 #include "Details/EnumSelectorDetails.h"
 #include "Details/PCGAttributePropertySelectorDetails.h"
 #include "Details/PCGBlueprintSettingsDetails.h"
@@ -52,11 +78,18 @@
 #include "Details/PCGGraphDetails.h"
 #include "Details/PCGGraphInstanceDetails.h"
 #include "Details/PCGInstancedPropertyBagOverrideDetails.h"
-#include "Details/PCGVolumeDetails.h"
 #include "Details/PCGInteractiveToolSettingsDetails.h"
+#include "Details/PCGRaycastFilterRuleCollectionDetails.h"
+#include "Details/PCGVolumeDetails.h"
+#include "EditorMode/PCGEdMode.h"
+#include "EditorMode/Tools/PCGInteractiveToolSettings.h"
+#include "Graph/DataOverride/PCGDataOverridePoints.h"
 #include "Nodes/PCGEditorGraphNodeFactory.h"
+#include "PCGManualEditPanelManager.h"
 #include "Schema/PCGEditorGraphSchema.h"
+#include "Schema/PCGGraphParametersSchema.h"
 
+#include "ComponentVisualizers.h"
 #include "ContentBrowserMenuContexts.h"
 #include "ContentBrowserModule.h"
 #include "Editor.h"
@@ -69,15 +102,21 @@
 #include "LevelEditorMenuContext.h"
 #include "PropertyEditorModule.h"
 #include "ScopedTransaction.h"
+#include "Selection.h"
+#include "SEnumCombo.h"
+#include "SLevelViewport.h"
+#include "ToolMenuEntry.h"
 #include "ToolMenus.h"
-#include "Details/PCGRaycastFilterRuleCollectionDetails.h"
+#include "UnrealEdGlobals.h"
+#include "Editor/UnrealEdEngine.h"
 #include "Editor/SceneOutliner/Public/ISceneOutliner.h"
-#include "EditorMode/PCGEdMode.h"
-#include "EditorMode/Tools/PCGInteractiveToolSettings.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Framework/Notifications/NotificationManager.h"
+#include "HierarchyEditor/PropertyBagHierarchyViewModel.h"
+#include "Subsystems/AssetEditorSubsystem.h"
 #include "UObject/ObjectSaveContext.h"
-#include "Widgets/SPCGNodeSourceTextBox.h"
+#include "UObject/UObjectHash.h"
+#include "Widgets/SPCGCodeEditorTextBox.h"
 
 #define LOCTEXT_NAMESPACE "FPCGEditorModule"
 
@@ -100,14 +139,22 @@ void FPCGEditorModule::StartupModule()
 	RegisterDetailsCustomizations();
 	RegisterSettings();
 	RegisterPCGDataVisualizations();
+	RegisterDeltaVisualizations();
+	RegisterDeltaViewportExtensions();
 	RegisterPinColorAndIcons();
+	RegisterTrackerFactories();
+
+	LoadDataAssetChangeTracker = MakeUnique<FPCGLoadDataAssetChangeTracker>();
 
 	UToolMenus::RegisterStartupCallback(FSimpleMulticastDelegate::FDelegate::CreateRaw(this, &FPCGEditorModule::RegisterMenuExtensions));
 
 	FPCGEditorStyle::Register();
 	FPCGEditorCommands::Register();
 	FPCGEditorSpawnNodeCommands::Register();
-	FPCGNodeSourceEditorTextBoxCommands::Register();
+
+	FEditorDelegates::OnEditorInitialized.AddRaw(this, &FPCGEditorModule::OnEditorInitialized);
+
+	FPCGCodeEditorTextBoxCommands::Register();
 
 	UPCGEditorMode::RegisterEditorMode();
 
@@ -134,6 +181,8 @@ void FPCGEditorModule::StartupModule()
 
 	IPCGEditorModule::SetEditorModule(this);
 
+	FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FPCGEditorModule::OnPostEngineInit);
+
 	// Register onto the PreExit, because we need the class/struct to be still valid to remove them from the mapping
 	FCoreDelegates::OnPreExit.AddRaw(this, &FPCGEditorModule::OnPreExit);
 }
@@ -144,6 +193,13 @@ void FPCGEditorModule::ShutdownModule()
 
 	IPCGEditorModule::SetEditorModule(nullptr);
 
+	LoadDataAssetChangeTracker.Reset();
+
+	ManualEditPanelManager.Reset();
+
+	UnregisterTrackerFactories();
+	UnregisterDeltaViewportExtensions();
+	UnregisterDeltaVisualizations();
 	UnregisterPCGDataVisualizations();
 	UnregisterSettings();
 	UnregisterDetailsCustomizations();
@@ -151,10 +207,12 @@ void FPCGEditorModule::ShutdownModule()
 
 	UPCGEditorMode::UnregisterEditorMode();
 
-	FPCGNodeSourceEditorTextBoxCommands::Unregister();
+	FPCGCodeEditorTextBoxCommands::Unregister();
 	FPCGEditorSpawnNodeCommands::Unregister();
 	FPCGEditorCommands::Unregister();
 	FPCGEditorStyle::Unregister();
+
+	FPCGAssetEditorToolRegistry::TearDown();
 
 	FEdGraphUtilities::UnregisterVisualNodeFactory(GraphNodeFactory);
 
@@ -170,27 +228,104 @@ void FPCGEditorModule::ShutdownModule()
 		GEditor->OnSceneMaterialsModifiedEvent().RemoveAll(this);
 	}
 
+	if (GUnrealEd)
+	{
+		for (const FName& Name : VisualizersToUnregisterOnShutdown)
+		{
+			GUnrealEd->UnregisterComponentVisualizer(Name);
+		}
+		VisualizersToUnregisterOnShutdown.Empty();
+	}
+
 	if (FModuleManager::Get().IsModuleLoaded("LevelEditor"))
 	{
 		FLevelEditorModule& LevelEditorModule = FModuleManager::GetModuleChecked<FLevelEditorModule>("LevelEditor");
 		LevelEditorModule.OnLevelEditorCreated().RemoveAll(this);
-
-		if (!IsEngineExitRequested())
-		{
-			if (TSharedPtr<ILevelEditor> FirstLevelEditor = LevelEditorModule.GetFirstLevelEditor())
-			{
-				FirstLevelEditor->GetEditorModeManager().OnEditorModeIDChanged().RemoveAll(this);
-			}
-		}
 	}
 
 	FEditorBuildUtils::UnregisterCustomBuildType(PCGEditorModule::PCGBuildType);
+	
+	FEditorDelegates::OnEditorInitialized.RemoveAll(this);
+
+	FCoreDelegates::GetOnPostEngineInit().RemoveAll(this);
+}
+
+void FPCGEditorModule::ExtendShowFlagsMenu()
+{
+	check(GEditor);
+
+	UToolMenu* const Menu = UToolMenus::Get()->ExtendMenu("LevelEditor.ViewportToolbar.Show");
+	if (!Menu)
+	{
+		return;
+	}
+	
+	FToolMenuSection& AllShowFlagsSection = Menu->FindOrAddSection("AllShowFlags");
+
+	AllShowFlagsSection.AddEntry(FToolMenuEntry::InitSubMenu(
+		"ShowFlagsPCG",
+		LOCTEXT("ShowFlagsPCGMenu", "PCG"),
+		LOCTEXT("ShowFlagsPCGMenu_ToolTip", "PCG Specific show flags"),
+		FNewToolMenuDelegate::CreateLambda(
+			[](UToolMenu* Submenu)
+			{
+				TSharedPtr<::SLevelViewport> Viewport = ULevelViewportContext::GetLevelViewport(Submenu);
+				if (!Viewport)
+				{
+					return;
+				}
+
+				if (!Viewport->GetWorld())
+				{
+					return;
+				}
+
+				{
+					FToolMenuSection& Section = Submenu->AddSection("ShowFlagsRuntimePCG", LOCTEXT("ShowFlagsRuntimePCGLabel", "Runtime"));
+
+					auto CreateTreatViewportAsGenerationSourceWidget = []()
+					{
+						return SNew(SEnumComboBox, StaticEnum<EPCGTreatViewportAsGenerationSource>())
+								.CurrentValue_Static(&FPCGEditorModule::GetTreatEditorViewportAsGenerationSourceValue)
+								.OnEnumSelectionChanged_Static(&FPCGEditorModule::OnTreatEditorViewportAsGenerationSourceValueChanged);
+					};
+
+					FToolMenuEntry TreatEditorViewportAsGenerationSourceMenuEntry = FToolMenuEntry::InitWidget(
+						"TreatEditorViewportAsGenerationSource",
+						CreateTreatViewportAsGenerationSourceWidget(),
+						LOCTEXT("TreatEditorViewportAsGenerationSourceLabel", "Treat Editor Viewport as Generation Source")
+					);
+					Section.AddEntry(TreatEditorViewportAsGenerationSourceMenuEntry);
+				}
+			}
+		),
+		false,
+		FSlateIcon(FPCGEditorStyle::Get().GetStyleSetName(), "PCG.EditorIcon")
+	));
+}
+
+int32 FPCGEditorModule::GetTreatEditorViewportAsGenerationSourceValue()
+{
+	EPCGTreatViewportAsGenerationSource Value = EPCGTreatViewportAsGenerationSource::PCGWorldActor;
+	if (const UPCGEditorSettings* EditorSettings = GetDefault<UPCGEditorSettings>())
+	{
+		Value = EditorSettings->TreatViewportAsGenerationSource;
+	}
+	return (int32)Value;
+}
+
+void FPCGEditorModule::OnTreatEditorViewportAsGenerationSourceValueChanged(int32 Value, ESelectInfo::Type SelectInfo)
+{
+	EPCGTreatViewportAsGenerationSource NewValue = static_cast<EPCGTreatViewportAsGenerationSource>(Value);
+	if (UPCGEditorSettings* EditorSettings = GetMutableDefault<UPCGEditorSettings>())
+	{
+		EditorSettings->TreatViewportAsGenerationSource = NewValue;
+		EditorSettings->SaveConfig();
+	}
 }
 
 void FPCGEditorModule::OnLevelEditorCreated(TSharedPtr<ILevelEditor> InLevelEditor)
 {
-	RegisterOnEditorModeChange();
-
 	if (GEditor)
 	{
 		// Factory should be auto-discovered by UEditorEngine::InitEditor
@@ -203,6 +338,13 @@ void FPCGEditorModule::OnLevelEditorCreated(TSharedPtr<ILevelEditor> InLevelEdit
 		}
 
 		GEditor->OnSceneMaterialsModifiedEvent().AddRaw(this, &FPCGEditorModule::OnSceneMaterialsModified);
+
+		ExtendShowFlagsMenu();
+
+		if (!IsRunningCommandlet())
+		{
+			ManualEditPanelManager = MakeUnique<FPCGManualEditPanelManager>();
+		}
 	}
 }
 
@@ -219,15 +361,58 @@ bool FPCGEditorModule::ShouldDisableCPUThrottling()
 	return false;
 }
 
-void FPCGEditorModule::OnEditorModeIDChanged(const FEditorModeID& EditorModeID, bool bIsEntering)
+bool FPCGEditorModule::ShouldTreatViewportAsGenerationSourceInternal(const APCGWorldActor* InPCGWorldActor) const
 {
-	if (EditorModeID == FBuiltinEditorModes::EM_Landscape && !bIsEntering)
+	EPCGTreatViewportAsGenerationSource Value = EPCGTreatViewportAsGenerationSource::PCGWorldActor;
+
+	if (const UPCGEditorSettings* EditorSettings = GetDefault<UPCGEditorSettings>())
 	{
-		if (UPCGSubsystem* PCGSubsystem = UPCGSubsystem::GetSubsystemForCurrentWorld())
+		Value = EditorSettings->TreatViewportAsGenerationSource;
+	}
+
+	switch (Value)
+	{
+		case EPCGTreatViewportAsGenerationSource::PCGWorldActor:
+			return InPCGWorldActor && InPCGWorldActor->bTreatEditorViewportAsGenerationSource;
+		case EPCGTreatViewportAsGenerationSource::Always:
+			return true;
+		case EPCGTreatViewportAsGenerationSource::Never:
+			return false;
+		default:
+			check(false);
+	}
+
+	return false;
+}
+
+void FPCGEditorModule::OnEditorInitialized(double Duration)
+{
+	TArray<UClass*> DerivedToolClasses;
+	GetDerivedClasses(UPCGAssetEditorInteractiveTool::StaticClass(), DerivedToolClasses, /*bRecursive=*/true);
+
+	FPCGAssetEditorToolRegistry& ToolRegistry = FPCGAssetEditorToolRegistry::Get();
+	for (UClass* ToolClass : DerivedToolClasses)
+	{
+		if (ToolClass->HasAnyClassFlags(CLASS_Abstract))
 		{
-			PCGSubsystem->NotifyLandscapeEditModeExited();
+			continue;
+		}
+		const UPCGAssetEditorInteractiveTool* ToolCDO = ToolClass->GetDefaultObject<UPCGAssetEditorInteractiveTool>();
+		for (UClass* SettingsClass : ToolCDO->GetSupportedSettingsClasses())
+		{
+			if (SettingsClass)
+			{
+				ToolRegistry.RegisterTool(SettingsClass, ToolClass);
+			}
 		}
 	}
+}
+
+void FPCGEditorModule::OnPostEngineInit()
+{
+	FComponentVisualizersModule& VisualisersModule = FModuleManager::LoadModuleChecked<FComponentVisualizersModule>("ComponentVisualizers");
+	VisualisersModule.RegisterComponentVisualizer(UPCGComponent::StaticClass()->GetFName(), MakeShared<FPCGComponentVisualizer>());
+	VisualizersToUnregisterOnShutdown.Add(UPCGComponent::StaticClass()->GetFName());
 }
 
 void FPCGEditorModule::OnPreExit()
@@ -235,20 +420,25 @@ void FPCGEditorModule::OnPreExit()
 	UnregisterPinColorAndIcons();
 }
 
+void FPCGEditorModule::UpdateManualEditPanelVisibility()
+{
+	if (ManualEditPanelManager)
+	{
+		ManualEditPanelManager->UpdateManualEditPanelVisibility();
+	}
+}
+
+TSharedPtr<SPCGManualEditPanel> FPCGEditorModule::GetManualEditPanel() const
+{
+	return ManualEditPanelManager ? ManualEditPanelManager->GetManualEditPanel() : nullptr;
+}
+
 void FPCGEditorModule::OnSceneMaterialsModified()
 {
-	if (!GetDefault<UPCGEditorProjectSettings>()->bAutoRefreshGPUStaticMeshSpawners)
-	{
-		return;
-	}
-
 	// Currently, there is no explicit persistence of instance data in the GPU scene and procedural instances are lost when the GPU Scene is flushed.
-	// TODO: This function is a stop gap that refreshes PCG Components owning procedural instances, and should be removed later.
 	if (UPCGSubsystem* Subsystem = UPCGSubsystem::GetSubsystemForCurrentWorld())
 	{
-		Subsystem->RefreshAllComponentsFiltered(
-			[](UPCGComponent* InComponent) { return InComponent->AreProceduralInstancesInUse(); },
-			EPCGChangeType::Structural);
+		Subsystem->DirtyRuntimeGenExecutionSources(EPCGChangeType::None, ERuntimeGenRefreshReason::RenderStateRefresh);
 	}
 }
 
@@ -302,13 +492,50 @@ bool FPCGEditorModule::CanSelectPartitionActors() const
 	return GetDefault<UPCGEditorSettings>()->bCanSelectPartitionActors;
 }
 
-void FPCGEditorModule::RegisterOnEditorModeChange()
+void FPCGEditorModule::SetPermissionMode(EPCGEditorPermissionMode InPermissionMode)
 {
-	// Have a callback that catches changes in the Editor modes, to catch when we exit the landscape edit mode.
-	FLevelEditorModule& LevelEditorModule = FModuleManager::GetModuleChecked<FLevelEditorModule>("LevelEditor");
-	if (TSharedPtr<ILevelEditor> FirstLevelEditor = LevelEditorModule.GetFirstLevelEditor())
+	if (InPermissionMode == PermissionMode)
 	{
-		FirstLevelEditor->GetEditorModeManager().OnEditorModeIDChanged().AddRaw(this, &FPCGEditorModule::OnEditorModeIDChanged);
+		return;
+	}
+
+	PermissionMode = InPermissionMode;
+	PermissionModeChangedEvent.Broadcast(PermissionMode);
+}
+
+void FPCGEditorModule::TransferPropertyBagMetadataIntoHierarchy(UPCGGraph* Graph) const
+{
+	if (!Graph || !Graph->UserParameterHierarchyRoot || !Graph->UserParameterHierarchyRoot->IsA<UPropertyBagHierarchyRoot>())
+	{
+		return;
+	}
+	
+	GetDefault<UPCGGraphParametersSchema>()->TransferPropertyBagMetadataIntoHierarchy(Graph->UserParameters, *Cast<UPropertyBagHierarchyRoot>(Graph->UserParameterHierarchyRoot));
+}
+
+UObject* FPCGEditorModule::CreatePropertyBagHierarchyRootObject(UPCGGraph* Graph) const
+{
+	return NewObject<UPropertyBagHierarchyRoot>(Graph, TEXT("UserParametersHierarchyRoot"));
+}
+
+void FPCGEditorModule::ConnectPropertyBagHierarchyRootObjectModifyDelegate(UPCGGraph* Graph) const
+{
+	check(Graph);
+	if (UPropertyBagHierarchyRoot* PropertyBagHierarchyRootObject = Cast<UPropertyBagHierarchyRoot>(Graph->UserParameterHierarchyRoot))
+	{
+		if (!PropertyBagHierarchyRootObject->OnHierarchyModified.IsBoundToObject(Graph))
+		{
+			PropertyBagHierarchyRootObject->OnHierarchyModified.AddUObject(Graph, &UPCGGraph::OnUserParameterHierarchyModified);
+		}
+	}
+}
+
+void FPCGEditorModule::GraphIsBeingDestroyed(UPCGGraph* Graph) const
+{
+	check(Graph);
+	if (UPropertyBagHierarchyRoot* PropertyBagHierarchyRootObject = Cast<UPropertyBagHierarchyRoot>(Graph->UserParameterHierarchyRoot))
+	{
+		PropertyBagHierarchyRootObject->OnHierarchyModified.RemoveAll(Graph);
 	}
 }
 
@@ -758,7 +985,7 @@ void FPCGEditorModule::PopulateMenuActions(FMenuBuilder& MenuBuilder)
 			{
 				if (UPCGSubsystem* PCGSubsystem = UPCGSubsystem::GetSubsystemForCurrentWorld())
 				{
-					PCGSubsystem->RefreshAllRuntimeGenComponents(EPCGChangeType::GenerationGrid);
+					PCGSubsystem->RefreshAllRuntimeGenExecutionSources(EPCGChangeType::GenerationGrid);
 				}
 			})),
 		NAME_None);
@@ -818,6 +1045,25 @@ void FPCGEditorModule::PopulateMenuActions(FMenuBuilder& MenuBuilder)
 			}
 		})),
 	NAME_None);
+
+	MenuBuilder.AddMenuEntry(
+	LOCTEXT("ClearPCGLinkForAllComponents", "Clear link for all PCG components"),
+	LOCTEXT("ClearPCGLinkForAllComponents_Tooltip", "Clear PCG Link for all loaded PCG Components. Note that all components will be cleaned up after that."),
+	FSlateIcon(),
+	FUIAction(
+		FExecuteAction::CreateLambda([]()
+		{
+			PCGEditorUtils::OpenConfirmationDialog(LOCTEXT("ClearPCGLinkForAllComponents_Confirmation", "This will clear the link for ALL loaded PCG components. It's a destructive operation. Are you sure?"),
+			[]()
+			{
+				if (UPCGSubsystem* PCGSubsystem = UPCGSubsystem::GetSubsystemForCurrentWorld())
+				{
+					PCGSubsystem->ClearLinkForAllPCGComponents(FPCGMoveResourceParams{.TemplateTargetClass=AActor::StaticClass()});
+				}
+			},
+			[](){});
+		})),
+	NAME_None);
 }
 
 void FPCGEditorModule::RegisterSettings()
@@ -851,14 +1097,86 @@ void FPCGEditorModule::RegisterPCGDataVisualizations()
 	DataVisRegistry.InternalRegistry.Add(UPCGCollisionWrapperData::StaticClass(), MakeUnique<const FPCGCollisionWrapperDataVisualization>());
 	DataVisRegistry.InternalRegistry.Add(UPCGLandscapeData::StaticClass(), MakeUnique<const IPCGLandscapeDataVisualization>());
 	DataVisRegistry.InternalRegistry.Add(UPCGStaticMeshResourceData::StaticClass(), MakeUnique<const IPCGStaticMeshDataVisualization>());
-	DataVisRegistry.InternalRegistry.Add(UPCGBaseTextureData::StaticClass(), MakeUnique<const FPCGBaseTextureDataVisualization>());
+	DataVisRegistry.InternalRegistry.Add(UPCGTexture2DSingleBaseData::StaticClass(), MakeUnique<const FPCGBaseTextureDataVisualization>());
+	DataVisRegistry.InternalRegistry.Add(UPCGTexture2DArrayData::StaticClass(), MakeUnique<const FPCGTexture2DArrayDataVisualization>());
 	DataVisRegistry.InternalRegistry.Add(UPCGPolygon2DData::StaticClass(), MakeUnique<const FPCGPolygon2DDataVisualization>());
 	DataVisRegistry.InternalRegistry.Add(UPCGPolygon2DInteriorSurfaceData::StaticClass(), MakeUnique<const FPCGPolygon2DDataVisualization>());
+	DataVisRegistry.InternalRegistry.Add(UPCGDataViewData::StaticClass(), MakeUnique<const FPCGDataViewVisualization>());
+	DataVisRegistry.InternalRegistry.Add(UPCGRawBufferData::StaticClass(), MakeUnique<const FPCGRawBufferDataVisualization>());
 }
 
 void FPCGEditorModule::UnregisterPCGDataVisualizations()
 {
 	FPCGModule::GetMutablePCGDataVisualizationRegistry().InternalRegistry.Empty();
+}
+
+void FPCGEditorModule::RegisterDeltaVisualizations()
+{
+	DeltaVisualizationRegistry.InternalRegistry.Add(FPCGDeltaBase::StaticStruct(), MakeUnique<const FPCGDeltaBaseVisualization>());
+	DeltaVisualizationRegistry.InternalRegistry.Add(FPCGPointTransformDelta::StaticStruct(), MakeUnique<const FPCGPointTransformDeltaVisualization>());
+	DeltaVisualizationRegistry.InternalRegistry.Add(FPCGPointTransformOffsetDelta::StaticStruct(), MakeUnique<const FPCGPointTransformOffsetDeltaVisualization>());
+	DeltaVisualizationRegistry.InternalRegistry.Add(FPCGPointDeletionDelta::StaticStruct(), MakeUnique<const FPCGPointDeletionDeltaVisualization>());
+	DeltaVisualizationRegistry.InternalRegistry.Add(FPCGPointInsertionDelta::StaticStruct(), MakeUnique<const FPCGPointInsertionDeltaVisualization>());
+}
+
+void FPCGEditorModule::UnregisterDeltaVisualizations()
+{
+	DeltaVisualizationRegistry.InternalRegistry.Empty();
+}
+
+const FPCGDeltaVisualizationRegistry& FPCGEditorModule::GetConstDeltaVisualizationRegistry()
+{
+	return FModuleManager::GetModuleChecked<FPCGEditorModule>("PCGEditor").DeltaVisualizationRegistry;
+}
+
+FPCGDeltaVisualizationRegistry& FPCGEditorModule::GetMutableDeltaVisualizationRegistry()
+{
+	return FModuleManager::GetModuleChecked<FPCGEditorModule>("PCGEditor").DeltaVisualizationRegistry;
+}
+
+void FPCGEditorModule::RegisterDeltaViewportExtensions()
+{
+	DeltaViewportExtensionRegistry.RegisterInternalExtension(FPCGPointTransformDelta::StaticStruct(), MakeUnique<FPCGPointTransformViewportExtension>());
+	DeltaViewportExtensionRegistry.RegisterInternalExtension(FPCGPointTransformOffsetDelta::StaticStruct(), MakeUnique<FPCGPointTransformOffsetViewportExtension>());
+	DeltaViewportExtensionRegistry.RegisterInternalExtension(FPCGPointDeletionDelta::StaticStruct(), MakeUnique<FPCGPointDeletionViewportExtension>());
+	DeltaViewportExtensionRegistry.RegisterInternalExtension(FPCGPointInsertionDelta::StaticStruct(), MakeUnique<FPCGPointInsertionViewportExtension>());
+}
+
+void FPCGEditorModule::UnregisterDeltaViewportExtensions()
+{
+	DeltaViewportExtensionRegistry.UnregisterAllInternalExtensions();
+}
+
+const FPCGDeltaViewportExtensionRegistry& FPCGEditorModule::GetConstDeltaViewportExtensionRegistry()
+{
+	return FModuleManager::GetModuleChecked<FPCGEditorModule>("PCGEditor").DeltaViewportExtensionRegistry;
+}
+
+FPCGDeltaViewportExtensionRegistry& FPCGEditorModule::GetMutableDeltaViewportExtensionRegistry()
+{
+	return FModuleManager::GetModuleChecked<FPCGEditorModule>("PCGEditor").DeltaViewportExtensionRegistry;
+}
+
+void FPCGEditorModule::RegisterTrackerFactories()
+{
+	FPCGChangeTrackingRegistry& TrackingRegistry = FPCGModule::GetMutableChangeTrackingRegistry();
+	TrackingRegistry.RegisterTrackerFactory(FPCGActorTracker::GetName(), FPCGCreateTrackerInstance::CreateStatic(&FPCGActorTracker::MakeInstance));
+	TrackingRegistry.RegisterTrackerFactory(FPCGLandscapeTracker::GetName(), FPCGCreateTrackerInstance::CreateStatic(&FPCGLandscapeTracker::MakeInstance));
+	TrackingRegistry.RegisterTrackerFactory(FPCGMiscTracker::GetName(), FPCGCreateTrackerInstance::CreateStatic(&FPCGMiscTracker::MakeInstance));
+
+	TrackingRegistry.RegisterHandlerFactory(FPCGComponentChangeHandler::GetName(), FPCGCreateHandlerInstance::CreateStatic(&FPCGComponentChangeHandler::MakeInstance));
+	TrackingRegistry.RegisterHandlerFactory(FPCGRuntimeGenChangeHandler::GetName(), FPCGCreateHandlerInstance::CreateStatic(&FPCGRuntimeGenChangeHandler::MakeInstance));
+}
+
+void FPCGEditorModule::UnregisterTrackerFactories()
+{
+	FPCGChangeTrackingRegistry& TrackingRegistry = FPCGModule::GetMutableChangeTrackingRegistry();
+	TrackingRegistry.UnregisterTrackerFactory(FPCGActorTracker::GetName());
+	TrackingRegistry.UnregisterTrackerFactory(FPCGLandscapeTracker::GetName());
+	TrackingRegistry.UnregisterTrackerFactory(FPCGMiscTracker::GetName());
+
+	TrackingRegistry.UnregisterHandlerFactory(FPCGComponentChangeHandler::GetName());
+	TrackingRegistry.UnregisterHandlerFactory(FPCGRuntimeGenChangeHandler::GetName());
 }
 
 void FPCGEditorModule::RegisterPinColorAndIcons()
@@ -883,7 +1201,7 @@ void FPCGEditorModule::RegisterPinColorAndIcons()
 	InRegistry.RegisterPinColorFunction(FPCGDataTypeInfoPolygon2D::AsId(), [](const FPCGDataTypeIdentifier&) { return GetDefault<UPCGEditorSettings>()->Polygon2DDataPinColor; });
 	InRegistry.RegisterPinColorFunction(FPCGDataTypeInfoPolyline::AsId(), [](const FPCGDataTypeIdentifier&) { return GetDefault<UPCGEditorSettings>()->PolyLineDataPinColor; });
 	InRegistry.RegisterPinColorFunction(FPCGDataTypeInfoLandscape::AsId(), [](const FPCGDataTypeIdentifier&) { return GetDefault<UPCGEditorSettings>()->LandscapeDataPinColor; });
-	InRegistry.RegisterPinColorFunction(FPCGDataTypeInfoBaseTexture2D::AsId(), [](const FPCGDataTypeIdentifier&) { return GetDefault<UPCGEditorSettings>()->BaseTextureDataPinColor; });
+	InRegistry.RegisterPinColorFunction(FPCGDataTypeInfoTexture2DSingleBase::AsId(), [](const FPCGDataTypeIdentifier&) { return GetDefault<UPCGEditorSettings>()->BaseTextureDataPinColor; });
 	InRegistry.RegisterPinColorFunction(FPCGDataTypeInfoTexture2D::AsId(), [](const FPCGDataTypeIdentifier&) { return GetDefault<UPCGEditorSettings>()->TextureDataPinColor; });
 	InRegistry.RegisterPinColorFunction(FPCGDataTypeInfoRenderTarget2D::AsId(), [](const FPCGDataTypeIdentifier&) { return GetDefault<UPCGEditorSettings>()->RenderTargetDataPinColor; });
 	InRegistry.RegisterPinColorFunction(FPCGDataTypeInfoVirtualTexture::AsId(), [](const FPCGDataTypeIdentifier&) { return GetDefault<UPCGEditorSettings>()->VirtualTextureDataPinColor; });
@@ -893,6 +1211,8 @@ void FPCGEditorModule::RegisterPinColorAndIcons()
 	InRegistry.RegisterPinColorFunction(FPCGDataTypeInfoDynamicMesh::AsId(), [](const FPCGDataTypeIdentifier&) { return GetDefault<UPCGEditorSettings>()->DynamicMeshPinColor; });
 	InRegistry.RegisterPinColorFunction(FPCGDataTypeInfoSpatial::AsId(), [](const FPCGDataTypeIdentifier&) { return GetDefault<UPCGEditorSettings>()->SpatialDataPinColor; });
 	InRegistry.RegisterPinColorFunction(FPCGDataTypeInfoStaticMeshResource::AsId(), [](const FPCGDataTypeIdentifier&) { return GetDefault<UPCGEditorSettings>()->StaticMeshResourcePinColor; });
+	InRegistry.RegisterPinColorFunction(FPCGDataTypeInfoRawBuffer::AsId(), [](const FPCGDataTypeIdentifier&) { return GetDefault<UPCGEditorSettings>()->RawBufferPinColor; });
+	InRegistry.RegisterPinColorFunction(FPCGDataTypeInfoDataView::AsId(), [](const FPCGDataTypeIdentifier&) { return GetDefault<UPCGEditorSettings>()->DataViewPinColor; });
 	InRegistry.RegisterPinColorFunction(FPCGDataTypeInfoOther::AsId(), [](const FPCGDataTypeIdentifier&) { return GetDefault<UPCGEditorSettings>()->UnknownDataPinColor; });
 	InRegistry.RegisterPinColorFunction(FPCGDataTypeInfo::AsId(), [](const FPCGDataTypeIdentifier&) { return GetDefault<UPCGEditorSettings>()->DefaultPinColor; });
 
@@ -971,13 +1291,14 @@ void FPCGEditorModule::UnregisterPinColorAndIcons()
 	InRegistry.UnregisterPinColorFunction(FPCGDataTypeInfoVirtualTexture::AsId());
 	InRegistry.UnregisterPinColorFunction(FPCGDataTypeInfoRenderTarget2D::AsId());
 	InRegistry.UnregisterPinColorFunction(FPCGDataTypeInfoTexture2D::AsId());
-	InRegistry.UnregisterPinColorFunction(FPCGDataTypeInfoBaseTexture2D::AsId());
+	InRegistry.UnregisterPinColorFunction(FPCGDataTypeInfoTexture2DSingleBase::AsId());
 	InRegistry.UnregisterPinColorFunction(FPCGDataTypeInfoLandscape::AsId());
 	InRegistry.UnregisterPinColorFunction(FPCGDataTypeInfoPolyline::AsId());
 	InRegistry.UnregisterPinColorFunction(FPCGDataTypeInfoPolygon2D::AsId());
 	InRegistry.UnregisterPinColorFunction(FPCGDataTypeInfoConcrete::AsId());
 	InRegistry.UnregisterPinColorFunction(FPCGDataTypeInfoPoint::AsId());
 	InRegistry.UnregisterPinColorFunction(FPCGDataTypeInfoParam::AsId());
+	InRegistry.UnregisterPinColorFunction(FPCGDataTypeInfoDataView::AsId());
 
 	// PinIcons. Just have catch all as most of it will be the same icons.
 	InRegistry.UnregisterPinIconsFunction(FPCGDataTypeInfo::AsId());
@@ -1009,7 +1330,7 @@ void FPCGEditorModule::OnScheduleGraph(const FPCGStackContext& StackContext)
 	// Record executed stacks.
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(UPCGSubsystem::OnScheduleGraph::RecordExecutedStacks);
-		FWriteScopeLock Lock(ExecutedStacksLock);
+		PCG::TUniqueScopeLock WriteLock(ExecutedStacksLock);
 
 		for (const FPCGStack& ExecutedStack : StackContext.GetStacks())
 		{
@@ -1038,6 +1359,11 @@ void FPCGEditorModule::OnGraphPreSave(UPCGGraph* Graph, FObjectPreSaveContext Ob
 	// No need to do it on cooking
 	if (!ObjectSaveContext.IsProceduralSave())
 	{
+		if (TSharedPtr<FPCGEditor> PCGEditor = Graph->PCGEditorGraph->GetEditor().Pin())
+		{
+			PCGEditor->OnGraphPreSave(Graph);
+		}
+
 		Graph->PCGEditorGraph->ReplicateExtraNodes();
 	}
 }
@@ -1058,7 +1384,7 @@ void FPCGEditorModule::ClearExecutedStacks(const IPCGGraphExecutionSource* InRoo
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGEditorModule::ClearExecutedStacksWithComponent);
 	if (InRootSource)
 	{
-		FWriteScopeLock Lock(ExecutedStacksLock);
+		PCG::TUniqueScopeLock WriteLock(ExecutedStacksLock);
 
 		if (TSet<FPCGStackSharedPtr>* AllStackForComponent = ExecutedStacksPerSource.Find(InRootSource))
 		{
@@ -1081,14 +1407,14 @@ void FPCGEditorModule::ClearExecutedStacks(const UPCGGraph* InContainingGraph)
 		return;
 	}
 
-	FWriteScopeLock Lock(ExecutedStacksLock);
+	PCG::TUniqueScopeLock WriteLock(ExecutedStacksLock);
 	for (auto Iterator = ExecutedStacks.CreateIterator(); Iterator; ++Iterator)
 	{
 		FPCGStackSharedPtr StackPtr = *Iterator;
 
 		if (StackPtr->HasObject(InContainingGraph))
 		{
-			ExecutedStacks.Remove(StackPtr);
+			Iterator.RemoveCurrent();
 
 			if (TSet<FPCGStackSharedPtr>* StacksForComponent = ExecutedStacksPerSource.Find(StackPtr->GetRootSource()))
 			{
@@ -1103,7 +1429,7 @@ TArray<FPCGStackSharedPtr> FPCGEditorModule::GetExecutedStacksPtrs(const FPCGSta
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGEditorModule::GetExecutedStacksPtrsWithBeginning);
 	TArray<FPCGStackSharedPtr> MatchingStacks;
 
-	FReadScopeLock Lock(ExecutedStacksLock);
+	PCG::TSharedScopeLock ReadLock(ExecutedStacksLock);
 	TSet<FPCGStackSharedPtr>* StacksToTest = ExecutedStacksPerSource.Find(BeginningWithStack.GetRootSource());
 
 	// Stack doesn't have a root component (unlikely), we'll check everything then
@@ -1127,7 +1453,7 @@ TArray<FPCGStackSharedPtr> FPCGEditorModule::GetExecutedStacksPtrs(const IPCGGra
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGEditorModule::GetExecutedStacksPtrs);
 	TArray<FPCGStackSharedPtr> MatchingStacks;
-	FReadScopeLock Lock(ExecutedStacksLock);
+	PCG::TSharedScopeLock ReadLock(ExecutedStacksLock);
 
 	TSet<FPCGStackSharedPtr>* ComponentSet = nullptr;
 	TSet<FPCGStackSharedPtr>* GraphSet = nullptr;

@@ -87,7 +87,6 @@ public:
 	ENGINE_API FRDGBuffer* GetStreamingRequestsBuffer(FRDGBuilder& GraphBuilder) const;
 	ENGINE_API FRDGBufferSRV* GetHierarchySRV(FRDGBuilder& GraphBuilder) const;
 	ENGINE_API FRDGBufferSRV* GetClusterPageDataSRV(FRDGBuilder& GraphBuilder) const;
-	ENGINE_API FRDGBufferSRV* GetImposterDataSRV(FRDGBuilder& GraphBuilder) const;
 
 	ENGINE_API uint32 GetStreamingRequestsBufferVersion() const;
 	
@@ -96,9 +95,14 @@ public:
 		return QualityScaleFactor;
 	}
 	
-	uint32 GetMaxStreamingPages() const	
+	uint32 GetMaxStreamingPages() const
 	{
 		return MaxStreamingPages;
+	}
+
+	uint32 GetMaxRootPages() const
+	{
+		return MaxRootPages;
 	}
 
 	uint32 GetMaxHierarchyLevels() const
@@ -116,11 +120,19 @@ public:
 		return MoveTemp(ModifiedResources);
 	}
 
-	ENGINE_API void		PrefetchResource(const FResources* Resource, uint32 NumFramesUntilRender);
-	ENGINE_API void		RequestNanitePages(TArrayView<uint32> RequestData);
+	void GetAndClearModifiedPages(TSet<FPageInfo>& OutInstalledPages, TSet<FPageInfo>& OutUninstalledPages)
+	{
+		OutInstalledPages = MoveTemp(InstalledPages);
+		OutUninstalledPages = MoveTemp(UninstalledPages);
+	}
+
+	ENGINE_API void	PrefetchResource(const FResources* Resource, uint32 NumFramesUntilRender);
+	ENGINE_API void RequestNanitePages(TArray<uint32>&& InRequestStream);
+
 #if WITH_EDITOR
-	ENGINE_API uint64	GetRequestRecordBuffer(TArray<uint32>& OutRequestData);
-	ENGINE_API void		SetRequestRecordBuffer(uint64 Handle);
+	ENGINE_API uint64		GetRequestRecordBuffer(TMap<uint64, uint32>& OutRequestData);
+	ENGINE_API void			SetRequestRecordBuffer(uint64 Handle);
+	ENGINE_API static void	PackRequestsToStream(TMap<uint64, uint32> const& InPageIdAndPriorities, TArray<uint32>& OutRequestStream);
 #endif
 
 private:
@@ -145,8 +157,9 @@ private:
 
 	struct FPendingPage
 	{
-#if WITH_EDITOR
+	#if WITH_EDITOR
 		FSharedBuffer			SharedBuffer;
+		std::atomic<bool>		DCCRequestCompleted{false};
 		enum class EState
 		{
 			None,
@@ -155,16 +168,38 @@ private:
 			DDC_Failed,
 			Memory,
 			Disk,
-		} State = EState::None;
-#endif
+		} State;
+	#endif
 		FIoBuffer				RequestBuffer;
 		FBulkDataBatchReadRequest Request;
 
-		uint32					GPUPageIndex = INDEX_NONE;
+		uint32					GPUPageIndex;
 		FPageKey				InstallKey;
-		uint32					RingBufferAllocationSize = 0;
-		uint32					BytesLeftToStream = 0;
-		uint32					RetryCount = 0;
+		uint32					RingBufferAllocationSize;
+		uint32					BytesLeftToStream;
+		uint32					RetryCount;
+
+		FPendingPage()
+		{
+			Reset();
+		}
+
+		void Reset()
+		{
+		#if WITH_EDITOR
+			SharedBuffer.Reset();
+			DCCRequestCompleted.store(false, std::memory_order_relaxed);
+			State = EState::None;
+		#endif
+			RequestBuffer = FIoBuffer();
+			Request.Reset();
+
+			GPUPageIndex = INDEX_NONE;
+			InstallKey = FPageKey();
+			RingBufferAllocationSize = 0;
+			BytesLeftToStream = 0;
+			RetryCount = 0;
+		}
 	};
 
 	struct FHeapBuffer
@@ -239,7 +274,6 @@ private:
 	
 	FHeapBuffer				ClusterPageData;	// FPackedCluster*, GeometryData { Index, Position, TexCoord, TangentX, TangentZ }*
 	FHeapBuffer				Hierarchy;
-	FHeapBuffer				ImposterData;
 
 	TPimplPtr<class FOrderedScatterUpdater>	ClusterScatterUpdates;
 	TPimplPtr<class FOrderedScatterUpdater>	HierarchyScatterUpdates;
@@ -277,6 +311,8 @@ private:
 	TMultiMap<uint32, FResources*>		PersistentHashResourceMap;			// TODO: MultiMap to handle potential collisions and issues with there temporarily being two meshes with the same hash because of unordered add/remove.
 	
 	TMap<uint32, uint32>				ModifiedResources;					// Key = RuntimeResourceID, Value = NumResidentClusters
+	TSet<FPageInfo>						InstalledPages;
+	TSet<FPageInfo>						UninstalledPages;
 
 	FSpanAllocator						VirtualPageAllocator;
 	TArray<FRegisteredVirtualPage>		RegisteredVirtualPages;

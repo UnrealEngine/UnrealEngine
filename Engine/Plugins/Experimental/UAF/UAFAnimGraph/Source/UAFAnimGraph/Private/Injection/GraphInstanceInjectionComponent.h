@@ -15,8 +15,7 @@ USTRUCT()
 struct FGraphInstanceInjectionComponent : public FUAFGraphInstanceComponent
 {
 	GENERATED_BODY()
-
-	FGraphInstanceInjectionComponent();
+	DECLARE_UAF_ASSET_INSTANCE_COMPONENT()
 
 	const UE::UAF::FInjectionInfo& GetInjectionInfo() const
 	{
@@ -24,5 +23,8 @@ struct FGraphInstanceInjectionComponent : public FUAFGraphInstanceComponent
 	}
 
 private:
+	// FUAFAssetInstanceComponent interface
+	virtual void OnBindToInstance() override;
+	
 	UE::UAF::FInjectionInfo InjectionInfo;
 };

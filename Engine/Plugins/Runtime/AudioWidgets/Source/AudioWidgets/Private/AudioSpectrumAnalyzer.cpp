@@ -316,25 +316,34 @@ namespace AudioWidgets
 
 	void FAudioSpectrumAnalyzer::Teardown()
 	{
-		if (SpectrumAnalyzer.IsValid() && SpectrumAnalyzer->IsValidLowLevel())
+		if (UObjectInitialized())
 		{
-			if (ActiveAnalyzerType == EAudioSpectrumAnalyzerType::FFT)
+			if (SpectrumAnalyzer.IsValid() && SpectrumAnalyzer->IsValidLowLevel())
 			{
-				SpectrumAnalyzer->StopAnalyzing();
+				if (ActiveAnalyzerType == EAudioSpectrumAnalyzerType::FFT)
+				{
+					SpectrumAnalyzer->StopAnalyzing();
+				}
+
+				ReleaseSynesthesiaSpectrumAnalyzer();
 			}
 
-			ReleaseSynesthesiaSpectrumAnalyzer();
-		}
-
-		if (ConstantQAnalyzer.IsValid() && ConstantQAnalyzer->IsValidLowLevel())
-		{
-			if (ActiveAnalyzerType == EAudioSpectrumAnalyzerType::CQT)
+			if (ConstantQAnalyzer.IsValid() && ConstantQAnalyzer->IsValidLowLevel())
 			{
-				ConstantQAnalyzer->StopAnalyzing();
-			}
+				if (ActiveAnalyzerType == EAudioSpectrumAnalyzerType::CQT)
+				{
+					ConstantQAnalyzer->StopAnalyzing();
+				}
 
-			ReleaseConstantQAnalyzer();
+				ReleaseConstantQAnalyzer();
+			}
 		}
+
+		SpectrumResultsDelegateHandle.Reset();
+		SpectrumAnalyzer.Reset();
+
+		ConstantQResultsDelegateHandle.Reset();
+		ConstantQAnalyzer.Reset();
 
 		ActiveAnalyzerType.Reset();
 		PrevTimeStamp.Reset();

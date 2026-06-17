@@ -46,6 +46,7 @@ static uint32							GPoolMaxSize		= ~0; // Starts unlimited, written by initiali
 T_ALIGN static FWriteBuffer* volatile	GPoolFreeList;		// = nullptr;
 T_ALIGN static UPTRINT volatile			GPoolFutex;			// = 0
 T_ALIGN static FPoolPage* volatile		GPoolPageList;		// = nullptr;
+static const uint32						GPoolLimitTimeoutMs	= 4 * 1000;
 #undef T_ALIGN
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -89,6 +90,7 @@ static FPoolBlockList Writer_AllocateBlockList(uint32 PageSize, uint32& OutBlock
 	{
 		auto* Buffer = (FWriteBuffer*)Block;
 		Buffer->Size = uint16(BufferSize);
+		Buffer->CursorMaskInv = 0;
 		if (i >= n)
 		{
 			break;
@@ -110,6 +112,34 @@ static FPoolBlockList Writer_AllocateBlockList(uint32 PageSize, uint32& OutBlock
 	GPoolPageList = PageListNode;
 
 	return { NextBuffer, (FWriteBuffer*)Block };
+}
+
+////////////////////////////////////////////////////////////////////////////////
+FWriteBuffer* Writer_GetPanicPool()
+{
+	static FWriteBuffer* SPanicBuffer = []()
+	{
+		uint8 *Allocation = (uint8 *)Writer_MemoryAllocate(
+			GPoolBlockSize, PLATFORM_CACHE_LINE_SIZE);
+#if TRACE_PRIVATE_STATISTICS
+		AtomicAddRelaxed(&GTraceStatistics.BlockPoolAllocated, uint64(GPoolBlockSize));
+#endif
+		uint32 BufferSize = GPoolBlockSize - sizeof(FWriteBuffer);
+		FWriteBuffer* PanicBuffer = (FWriteBuffer *)(Allocation + BufferSize);
+		static_assert(GPoolBlockSize < UINT16_MAX);
+		PanicBuffer->CursorMaskInv = 0;
+		PanicBuffer->Size = uint16(BufferSize);
+		PanicBuffer->NextBuffer = nullptr;
+		PanicBuffer->NextThread = nullptr;
+		PanicBuffer->SetCursor(Allocation);
+		PanicBuffer->Reaped = Allocation;
+		PanicBuffer->EtxOffset = 0 - int32(sizeof(FWriteBuffer));
+		// This mask will cause the cursor to stay at the start of
+		// the buffer, without ever increasing
+		PanicBuffer->CursorMaskInv = ~0;
+		return PanicBuffer;
+	}();
+	return SPanicBuffer;
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -160,9 +190,21 @@ FWriteBuffer* Writer_AllocateBlockFromPool()
 
 		// If we have hit the pool limit, continue looping until the worker
 		// thread has had time write out and give back free buffers.
-		if (AtomicLoadAcquire(&GPoolTotalAllocated) >= GPoolMaxSize)
+		
+		if ((AtomicLoadAcquire(&GPoolTotalAllocated) >= GPoolMaxSize))
 		{
-			StallStart = StallStart ? StallStart : TimeGetRelativeTimestamp();
+			const uint64 Ts = TimeGetRelativeTimestamp();
+			StallStart = StallStart ? StallStart : Ts;
+			uint32 DurationMs = uint32(1000.f*(float(Ts - StallStart) / float(TimeGetFrequency())));
+			if (DurationMs > GPoolLimitTimeoutMs)
+			{
+				// At this point we have timed out waiting for a free block.
+				// This likely means the worker thread cannot keep up with
+				// tracing bandwidth or that I/O is stalled.
+				Panic();
+				Ret = Writer_GetPanicPool();
+				break;
+			}
 			continue;
 		}
 

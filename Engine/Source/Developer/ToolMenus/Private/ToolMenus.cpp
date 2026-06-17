@@ -10,6 +10,7 @@
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/MultiBox/SToolBarButtonBlock.h"
+#include "Framework/MultiBox/SToolBarComboButtonBlock.h"
 #include "Internationalization/Internationalization.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 
@@ -195,7 +196,7 @@ public:
 		else if (Block.SubMenuData.ConstructMenu.NewToolMenuWidget.IsBound() || Block.SubMenuData.ConstructMenu.OnGetContent.IsBound())
 		{
 			// Full replacement of the widget shown when submenu is opened
-			FOnGetContent OnGetContent = UToolMenus::Get()->ConvertWidgetChoice(Block.SubMenuData.ConstructMenu, MenuData->Context);
+			FOnGetContent OnGetContent = UToolMenus::Get()->ConvertWidgetChoice(Block.SubMenuData.ConstructMenu, MenuData->Context, Block);
 			if (OnGetContent.IsBound())
 			{
 				MenuBuilder.AddWrapperSubMenu(
@@ -216,7 +217,7 @@ public:
 			}
 			else
 			{
-				UE_LOG(LogToolMenus, Warning, TEXT("Submenu that has no name is missing required delegate: %s"), *MenuData->MenuName.ToString());
+				UE_LOGF(LogToolMenus, Warning, "Submenu that has no name is missing required delegate: %ls", *MenuData->MenuName.ToString());
 			}
 		}
 		else
@@ -328,7 +329,7 @@ public:
 			}
 			else
 			{
-				UE_LOG(LogToolMenus, Error, TEXT("UI command not found for menu entry: %s[%s], menu: %s"),
+				UE_LOGF(LogToolMenus, Error, "UI command not found for menu entry: %ls[%ls], menu: %ls",
 					*BlockNameOverride.ToString(), 
 					**FTextInspector::GetSourceString(LabelToDisplay.Get()),
 					*MenuData->MenuName.ToString());
@@ -419,12 +420,6 @@ public:
 			EntryWidgetContext.StyleName = MultiBox->GetStyleName();
 			Widget = Block.MakeCustomWidget.Execute(MenuData->Context, EntryWidgetContext);
 		}
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		else if (Block.MakeWidget.IsBound())
-		{
-			Widget = Block.MakeWidget.Execute(MenuData->Context);
-		}
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		LabelToDisplay = Block.Label;
 		if (bIsEditing && (!Block.Label.IsSet() || Block.Label.Get().IsEmpty()))
@@ -481,7 +476,7 @@ public:
 		}
 		else
 		{
-			UE_LOG(LogToolMenus, Warning, TEXT("Menu '%s', item '%s', Menus do not support: %s"), *MenuData->MenuName.ToString(), *BlockNameOverride.ToString(), *UEnum::GetValueAsString(Block.Type));
+			UE_LOGF(LogToolMenus, Warning, "Menu '%ls', item '%ls', Menus do not support: %ls", *MenuData->MenuName.ToString(), *BlockNameOverride.ToString(), *UEnum::GetValueAsString(Block.Type));
 		}
 	};
 
@@ -624,13 +619,13 @@ TArray<UToolMenu*> UToolMenus::CollectHierarchy(const FName InName, const TMap<F
 		UToolMenu* Current = FindMenu(AdjustedMenuName);
 		if (!Current)
 		{
-			UE_LOG(LogToolMenus, Warning, TEXT("Failed to find menu: %s for %s"), *AdjustedMenuName.ToString(), *InName.ToString());
+			UE_LOGF(LogToolMenus, Warning, "Failed to find menu: %ls for %ls", *AdjustedMenuName.ToString(), *InName.ToString());
 			return TArray<UToolMenu*>();
 		}
 
 		if (Result.Contains(Current))
 		{
-			UE_LOG(LogToolMenus, Warning, TEXT("Infinite loop detected in tool menu: %s"), *InName.ToString());
+			UE_LOGF(LogToolMenus, Warning, "Infinite loop detected in tool menu: %ls", *InName.ToString());
 			return TArray<UToolMenu*>();
 		}
 
@@ -686,7 +681,7 @@ void UToolMenus::AssembleMenuSection(UToolMenu* GeneratedMenu, const UToolMenu* 
 {
 	if (!DestSection)
 	{
-		UE_LOG(LogToolMenus, Warning, TEXT("Trying to add to invalid section for menu: %s, section: %s. Default section info will be used instead."), *OtherSection.Owner.TryGetName().ToString(), *OtherSection.Name.ToString());
+		UE_LOGF(LogToolMenus, Warning, "Trying to add to invalid section for menu: %ls, section: %ls. Default section info will be used instead.", *OtherSection.Owner.TryGetName().ToString(), *OtherSection.Name.ToString());
 	}
 	// Build list of blocks in expected order including blocks created by construct delegates
 	TArray<FToolMenuEntry> RemainingBlocks;
@@ -742,7 +737,7 @@ void UToolMenus::AssembleMenuSection(UToolMenu* GeneratedMenu, const UToolMenu* 
 					{
 						MenuName = Other->MenuName;
 					}
-					UE_LOG(LogToolMenus, Warning, TEXT("Possible infinite loop for menu: %s, section: %s, block: %s"), *MenuName.ToString(), *OtherSection.Name.ToString(), *Block.Name.ToString());
+					UE_LOGF(LogToolMenus, Warning, "Possible infinite loop for menu: %ls, section: %ls, block: %ls", *MenuName.ToString(), *OtherSection.Name.ToString(), *Block.Name.ToString());
 					break;
 				}
 				
@@ -859,7 +854,7 @@ void UToolMenus::AssembleMenuSection(UToolMenu* GeneratedMenu, const UToolMenu* 
 				FToolMenuEntry& Block = RemainingBlocks[0];
 				if ((Block.InsertPosition.Fallback & EToolMenuInsertFallback::Log) == EToolMenuInsertFallback::Log)
 				{
-					UE_LOG(LogToolMenus, Warning, TEXT("Menu item not found: '%s' for insert: '%s'"), *Block.InsertPosition.Name.ToString(), *Block.Name.ToString());
+					UE_LOGF(LogToolMenus, Warning, "Menu item not found: '%ls' for insert: '%ls'", *Block.InsertPosition.Name.ToString(), *Block.Name.ToString());
 				}
 				if ((Block.InsertPosition.Fallback & EToolMenuInsertFallback::Insert) == EToolMenuInsertFallback::Insert)
 				{
@@ -910,7 +905,7 @@ void UToolMenus::AssembleMenu(UToolMenu* GeneratedMenu, const UToolMenu* Other)
 			{
 				if (NumIterations++ > 5000)
 				{
-					UE_LOG(LogToolMenus, Warning, TEXT("Possible infinite loop for menu: %s, section: %s"), *Other->MenuName.ToString(), *OtherSection.Name.ToString());
+					UE_LOGF(LogToolMenus, Warning, "Possible infinite loop for menu: %ls, section: %ls", *Other->MenuName.ToString(), *OtherSection.Name.ToString());
 					break;
 				}
 
@@ -1010,7 +1005,7 @@ void UToolMenus::AssembleMenu(UToolMenu* GeneratedMenu, const UToolMenu* Other)
 		{
 			for (const FToolMenuSection& RemainingSection : RemainingSections)
 			{
-				UE_LOG(LogToolMenus, Warning, TEXT("Menu section not found: '%s' for insert: '%s'"), *RemainingSection.InsertPosition.Name.ToString(), *RemainingSection.Name.ToString());
+				UE_LOGF(LogToolMenus, Warning, "Menu section not found: '%ls' for insert: '%ls'", *RemainingSection.InsertPosition.Name.ToString(), *RemainingSection.Name.ToString());
 			}
 			break;
 		}
@@ -1178,7 +1173,7 @@ void UToolMenus::ApplyCustomizationAndProfiles(UToolMenu* GeneratedMenu)
 			}
 			else
 			{
-				UE_LOG(LogToolMenus, Verbose, TEXT("Menu Profile %s for menu %s not found!"), *ActiveProfile.ToString(), *GeneratedMenu->GetMenuName().ToString());
+				UE_LOGF(LogToolMenus, Verbose, "Menu Profile %ls for menu %ls not found!", *ActiveProfile.ToString(), *GeneratedMenu->GetMenuName().ToString());
 
 			}
 		}
@@ -1605,7 +1600,7 @@ void UToolMenus::PopulateMenuBuilder(FMenuBuilder& MenuBuilder, UToolMenu* MenuD
 void UToolMenus::ExtractChildBlocksFromSubMenu(UToolMenu* ParentMenu, FToolMenuEntry& InBlock, TArray<UE::ToolMenus::FSubBlockReference>& SubMenuBlocks)
 {
 	const bool bBuiltViaDelegate =
-		ConvertWidgetChoice(InBlock.ToolBarData.ComboButtonContextMenuGenerator, ParentMenu->Context).IsBound();
+		ConvertWidgetChoice(InBlock.ToolBarData.ComboButtonContextMenuGenerator, ParentMenu->Context, InBlock).IsBound();
 
 	const bool bHasChildren = (InBlock.Type == EMultiBlockType::ToolBarComboButton
 								  || (InBlock.Type == EMultiBlockType::MenuEntry && InBlock.IsSubMenu()))
@@ -1660,8 +1655,8 @@ void UToolMenus::PopulateToolBarBuilderWithTopLevelChildren(FToolBarBuilder& Too
 		// Keep track of how many blocks we've visited to ensure we don't loop indefinitely.
 		if (++NumIterations > 5000)
 		{
-			UE_LOG(LogToolMenus, Warning,
-				TEXT("Possible infinite loop for menu with section menu. parent menu: %s, menu: %s, block: %s"),
+			UE_LOGF(LogToolMenus, Warning,
+				"Possible infinite loop for menu with section menu. parent menu: %ls, menu: %ls, block: %ls",
 				*ParentMenu->MenuName.ToString(), *SubMenu->MenuName.ToString(), *Block->Name.ToString());
 			break;
 		}
@@ -1984,7 +1979,7 @@ void UToolMenus::PopulateToolBarBuilderWithEntry(
 			}
 			else
 			{
-				UE_LOG(LogToolMenus, Verbose, TEXT("UI command not found for toolbar entry: %s, toolbar: %s"),
+				UE_LOGF(LogToolMenus, Verbose, "UI command not found for toolbar entry: %ls, toolbar: %ls",
 					*Block.Name.ToString(), *MenuData->MenuName.ToString());
 			}
 
@@ -2061,7 +2056,7 @@ void UToolMenus::PopulateToolBarBuilderWithEntry(
 		if (Block.ToolBarData.OptionsDropdownData.IsValid())
 		{
 			FOnGetContent OnGetContent = ConvertWidgetChoice(
-				Block.ToolBarData.OptionsDropdownData->MenuContentGenerator, MenuData->Context);
+				Block.ToolBarData.OptionsDropdownData->MenuContentGenerator, MenuData->Context, Block);
 			ToolBarBuilder.AddComboButton(
 				Block.ToolBarData.OptionsDropdownData->Action,
 				OnGetContent,
@@ -2081,12 +2076,12 @@ void UToolMenus::PopulateToolBarBuilderWithEntry(
 	else if (Block.Type == EMultiBlockType::ToolBarComboButton || (Block.Type == EMultiBlockType::MenuEntry && Block.IsSubMenu()))
 	{
 		bool bCouldHaveChildren = false;
-		FOnGetContent OnGetContent = ConvertWidgetChoice(Block.ToolBarData.ComboButtonContextMenuGenerator, MenuData->Context);
+		FOnGetContent OnGetContent = ConvertWidgetChoice(Block.ToolBarData.ComboButtonContextMenuGenerator, MenuData->Context, Block);
 		
 		// Allow non-tool-menu-creating choices to be applied
 		if (!OnGetContent.IsBound() && !Block.SubMenuData.ConstructMenu.NewToolMenu.IsBound())
 		{
-			OnGetContent = ConvertWidgetChoice(Block.SubMenuData.ConstructMenu, MenuData->Context);
+			OnGetContent = ConvertWidgetChoice(Block.SubMenuData.ConstructMenu, MenuData->Context, Block);
 		}
 		
 		if (!OnGetContent.IsBound())
@@ -2104,7 +2099,7 @@ void UToolMenus::PopulateToolBarBuilderWithEntry(
 			bCouldHaveChildren = true;
 		}
 		
-		ToolBarBuilder.AddComboButton(
+		TSharedPtr<FToolBarComboButtonBlock> ComboButtonBlock = ToolBarBuilder.AddComboButton(
 			UIAction,
 			OnGetContent,
 			Block.Label,
@@ -2119,6 +2114,21 @@ void UToolMenus::PopulateToolBarBuilderWithEntry(
 			ActualResizeParams
 		);
 			
+		if (ComboButtonBlock.IsValid() && Block.MakeCustomWidget.IsBound())
+		{
+			TSharedRef<FMultiBox> MultiBox = ToolBarBuilder.GetMultiBox();
+
+			FToolMenuCustomWidgetContext EntryWidgetContext;
+			EntryWidgetContext.StyleSet = MultiBox->GetStyleSet();
+			EntryWidgetContext.StyleName = MultiBox->GetStyleName();
+
+			TSharedPtr<SWidget> CustomWidget = Block.MakeCustomWidget.Execute(MenuData->Context, EntryWidgetContext);
+			if (CustomWidget.IsValid())
+			{
+				ComboButtonBlock->SetCustomWidget(CustomWidget);
+			}
+		}
+
 		// Also add any top-level flagged children to the toolbar.
 		if (bCouldHaveChildren && !bIsRaisingToTopLevel)
 		{
@@ -2141,12 +2151,6 @@ void UToolMenus::PopulateToolBarBuilderWithEntry(
 			EntryWidgetContext.StyleName = MultiBox->GetStyleName();
 			Widget = Block.MakeCustomWidget.Execute(MenuData->Context, EntryWidgetContext);
 		}
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		else if (Block.MakeWidget.IsBound())
-		{
-			Widget = Block.MakeWidget.Execute(MenuData->Context);
-		}
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		FMenuEntryStyleParams StyleParams = Block.WidgetData.StyleParams;
 		StyleParams.HorizontalAlignment = HAlign_Fill;
@@ -2160,7 +2164,7 @@ void UToolMenus::PopulateToolBarBuilderWithEntry(
 	}
 	else
 	{
-		UE_LOG(LogToolMenus, Warning, TEXT("Toolbar '%s', item '%s', Toolbars do not support: %s"),
+		UE_LOGF(LogToolMenus, Warning, "Toolbar '%ls', item '%ls', Toolbars do not support: %ls",
 			*MenuData->MenuName.ToString(), *Block.Name.ToString(), *UEnum::GetValueAsString(Block.Type));
 	}
 
@@ -2169,6 +2173,8 @@ void UToolMenus::PopulateToolBarBuilderWithEntry(
 
 void UToolMenus::PopulateToolBarBuilder(FToolBarBuilder& ToolBarBuilder, UToolMenu* MenuData)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(UToolMenus::PopulateToolBarBuilder);
+
 	if (GetEditMenusMode() && !MenuData->IsEditing() && EditMenuDelegate.IsBound())
 	{
 		TWeakObjectPtr<UToolMenu> WeakMenuPtr = MenuData;
@@ -2359,7 +2365,7 @@ void UToolMenus::PopulateMenuBarBuilder(FMenuBarBuilder& MenuBarBuilder, UToolMe
 	AddReferencedContextObjects(MenuBarBuilder.GetMultiBox(), MenuData);
 }
 
-FOnGetContent UToolMenus::ConvertWidgetChoice(const FNewToolMenuChoice& Choice, const FToolMenuContext& Context) const
+FOnGetContent UToolMenus::ConvertWidgetChoice(const FNewToolMenuChoice& Choice, const FToolMenuContext& Context, const FToolMenuEntry& Block) const
 {
 	if (Choice.NewToolMenuWidget.IsBound())
 	{
@@ -2390,11 +2396,11 @@ FOnGetContent UToolMenus::ConvertWidgetChoice(const FNewToolMenuChoice& Choice, 
 	}
 	else if (Choice.NewMenuLegacy.IsBound())
 	{
-		return FOnGetContent::CreateLambda([ToCall = Choice.NewMenuLegacy, Context]()
+		return FOnGetContent::CreateLambda([ToCall = Choice.NewMenuLegacy, Context, bShouldCloseWindowAfterMenuSelection = Block.bShouldCloseWindowAfterMenuSelection]()
 		{
 			if (ToCall.IsBound())
 			{
-				FMenuBuilder MenuBuilder(true, Context.CommandList, Context.GetAllExtenders());
+				FMenuBuilder MenuBuilder(bShouldCloseWindowAfterMenuSelection, Context.CommandList, Context.GetAllExtenders());
 				ToCall.Execute(MenuBuilder);
 				return MenuBuilder.MakeWidget();
 			}
@@ -2606,7 +2612,7 @@ void UToolMenus::ExecuteStringCommand(const FToolMenuStringCommand StringCommand
 		}
 		else
 		{
-			UE_LOG(LogToolMenus, Warning, TEXT("Unknown string command handler type: '%s'"), *TypeName.ToString());
+			UE_LOGF(LogToolMenus, Warning, "Unknown string command handler type: '%ls'", *TypeName.ToString());
 		}
 
 		ToolMenus->OnStringCommandExecuted.Broadcast(MenuName, TypeName);
@@ -3271,7 +3277,7 @@ UToolMenu* UToolMenus::RegisterMenu(const FName InName, const FName InParent, EM
 		}
 		else if (bWarnIfAlreadyRegistered)
 		{
-			UE_LOG(LogToolMenus, Warning, TEXT("Menu already registered : %s"), *InName.ToString());
+			UE_LOGF(LogToolMenus, Warning, "Menu already registered : %ls", *InName.ToString());
 		}
 
 		return Found;
@@ -3545,7 +3551,7 @@ FDelegateHandle UToolMenus::RegisterStartupCallback(const FSimpleMulticastDelega
 
 		if (!InternalStartupCallbackHandle.IsSet())
 		{
-			InternalStartupCallbackHandle = FCoreDelegates::OnPostEngineInit.Add(FSimpleMulticastDelegate::FDelegate::CreateStatic(&UToolMenus::PrivateStartupCallback));
+			InternalStartupCallbackHandle = FCoreDelegates::GetOnPostEngineInit().Add(FSimpleMulticastDelegate::FDelegate::CreateStatic(&UToolMenus::PrivateStartupCallback));
 		}
 
 		return Result;
@@ -3582,7 +3588,7 @@ void UToolMenus::UnregisterPrivateStartupCallback()
 		FDelegateHandle& Handle = InternalStartupCallbackHandle.GetValue();
 		if (Handle.IsValid())
 		{
-			FCoreDelegates::OnPostEngineInit.Remove(Handle);
+			FCoreDelegates::GetOnPostEngineInit().Remove(Handle);
 			Handle.Reset();
 		}
 	}

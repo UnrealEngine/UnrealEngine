@@ -24,6 +24,7 @@
 #include "RenderGraphBuilder.h"
 #include "MeshPaintVisualize.h"
 #include "SceneView.h"
+#include "PSOPrecacheSettings.h"
 
 #if RHI_RAYTRACING
 #include "RayTracingInstance.h"
@@ -54,6 +55,13 @@ static_assert(sizeof(ispc::FMatrix44f) == sizeof(FMatrix44f), "sizeof(ispc::FMat
 static_assert(sizeof(ispc::FVector3f) == sizeof(FVector3f), "sizeof(ispc::FVector3f) != sizeof(FVector3f)");
 #endif
 
+static bool GGeometryCollectionUseCachedMDCs = true;
+static FAutoConsoleVariableRef CVarGeometryCollectionUseCachedMDCs(
+	TEXT("r.GeometryCollection.UseCachedMDCs"),
+	GGeometryCollectionUseCachedMDCs,
+	TEXT("Whether geometry collections will take the cached MDC path."),
+	ECVF_RenderThreadSafe);
+
 static int32 GParallelGeometryCollectionBatchSize = 1024;
 static TAutoConsoleVariable<int32> CVarParallelGeometryCollectionBatchSize(
 	TEXT("r.ParallelGeometryCollectionBatchSize"),
@@ -75,6 +83,10 @@ FAutoConsoleVariableRef CVarRayTracingGeometryCollection(
 	TEXT("r.RayTracing.Geometry.GeometryCollection"),
 	GRayTracingGeometryCollection,
 	TEXT("Include geometry collection proxy meshes in ray tracing effects (default = 0 (Geometry collection meshes disabled in ray tracing))"),
+	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* InVariable)
+		{
+			FGlobalComponentRecreateRenderStateContext Context;
+		}),
 	ECVF_RenderThreadSafe
 );
 
@@ -83,6 +95,10 @@ static FAutoConsoleVariableRef CVarRayTracingGeometryCollectionWPO(
 	TEXT("r.RayTracing.Geometry.GeometryCollection.WPO"),
 	GRayTracingGeometryCollectionWPO,
 	TEXT("Whether to update geometry collection ray tracing representation based on material World Position Offset."),
+	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* InVariable)
+		{
+			FGlobalComponentRecreateRenderStateContext Context;
+		}),
 	ECVF_RenderThreadSafe
 );
 
@@ -99,6 +115,10 @@ static TAutoConsoleVariable<int32> CVarRayTracingGeometryCollectionCombinedBLAS(
 	TEXT("Whether to always use a combined BLAS instead of one instance per collection part.\n")
 	TEXT("A combined BLAS needs to be fully rebuilt whenever any transform changes.\n")
 	TEXT("This is automatically enabled for geometry collections using WPO since BLAS must be updated anyway."),
+	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* InVariable)
+		{
+			FGlobalComponentRecreateRenderStateContext Context;
+		}),
 	ECVF_RenderThreadSafe
 );
 
@@ -120,6 +140,7 @@ DEFINE_LOG_CATEGORY_STATIC(FGeometryCollectionSceneProxyLogging, Log, All);
 FGeometryCollectionDynamicDataPool GDynamicDataPool;
 
 static void UpdateLooseParameter(
+	FRHICommandListBase& RHICmdList,
 	FGeometryCollectionVertexFactory& VertexFactory,
 	FRHIShaderResourceView* BoneTransformSRV,
 	FRHIShaderResourceView* BonePrevTransformSRV,
@@ -131,30 +152,8 @@ static void UpdateLooseParameter(
 	LooseParameters.VertexFetch_BonePrevTransformBuffer = BonePrevTransformSRV;
 	LooseParameters.VertexFetch_BoneMapBuffer = BoneMapSRV;
 
-	EUniformBufferUsage UniformBufferUsage = VertexFactory.EnableLooseParameter ? UniformBuffer_SingleFrame : UniformBuffer_MultiFrame;
-
-	VertexFactory.LooseParameterUniformBuffer = FGCBoneLooseParametersRef::CreateUniformBufferImmediate(LooseParameters, UniformBufferUsage);
+	RHICmdList.UpdateUniformBuffer(VertexFactory.LooseParameterUniformBuffer, &LooseParameters);
 }
-
-
-class FGeometryCollectionMeshCollectorResources : public FOneFrameResource
-{
-public:
-	FGeometryCollectionVertexFactory VertexFactory;
-	
-	FGeometryCollectionMeshCollectorResources(ERHIFeatureLevel::Type InFeatureLevel)
-		: VertexFactory(InFeatureLevel,true)
-	{
-	}
-
-	virtual ~FGeometryCollectionMeshCollectorResources()
-	{
-		VertexFactory.ReleaseResource();
-	}
-
-	virtual FGeometryCollectionVertexFactory& GetVertexFactory() { return VertexFactory; }
-};
-
 
 FGeometryCollectionSceneProxyBase::FGeometryCollectionSceneProxyBase(UGeometryCollectionComponent* Component, bool bInIsNanite)
 	: bIsNanite(bInIsNanite)
@@ -165,7 +164,8 @@ FGeometryCollectionSceneProxyBase::FGeometryCollectionSceneProxyBase(UGeometryCo
 	, bUseShaderBoneTransform(VertexFactory.UseShaderBoneTransform(Component->GetScene()->GetShaderPlatform()))
 	, bSupportsTripleBufferVertexUpload(GRHISupportsMapWriteNoOverwrite)
 #if RHI_RAYTRACING
-	, bHasRayTracingRepresentation(IsRayTracingEnabled() && Component->GetRestCollection()->RenderData->bHasMeshData && Component->GetRestCollection()->RenderData->MeshDescription.NumVertices != 0)
+	, bHasRayTracingRepresentation(GRayTracingGeometryCollection && IsRayTracingEnabled() && Component->GetRestCollection()->bSupportRayTracing && Component->GetRestCollection()->RenderData->MeshDescription.NumVertices > 0)
+	, RayTracingResources(Component->GetRestCollection()->RenderData->RayTracingResource)
 #endif
 {
 	if (!bIsNanite || bHasRayTracingRepresentation)
@@ -186,6 +186,10 @@ FGeometryCollectionSceneProxyBase::FGeometryCollectionSceneProxyBase(UGeometryCo
 			{
 				Materials[MaterialIndex] = UMaterial::GetDefaultMaterial(MD_Surface);
 			}
+			else if (Component->GetPSOPrecacheComponentData().UsePSOPrecacheFallbackMaterial())
+			{
+				Materials[MaterialIndex] = UPSOPrecacheSettingsManager::GetFallbackMaterial() ? UPSOPrecacheSettingsManager::GetFallbackMaterial() : UMaterial::GetDefaultMaterial(MD_Surface);
+			}
 		}
 	}
 
@@ -205,6 +209,14 @@ FGeometryCollectionSceneProxyBase::~FGeometryCollectionSceneProxyBase()
 
 void FGeometryCollectionSceneProxyBase::CreateRenderThreadResources(FRHICommandListBase& RHICmdList)
 {
+#if RHI_RAYTRACING
+	if (IsRayTracingAllowed() && bHasRayTracingRepresentation)
+	{
+		// copy RayTracingGeometryGroupHandle from FGeometryCollectionRayTracingResources since FGeometryCollectionRenderData can be released before the proxy is destroyed
+		RayTracingGeometryGroupHandle = RayTracingResources.GroupHandle;
+	}
+#endif
+
 	if (!bIsNanite || bHasRayTracingRepresentation)
 	{
 		if (bUseShaderBoneTransform)
@@ -260,12 +272,6 @@ void FGeometryCollectionSceneProxyBase::DestroyRenderThreadResources()
 #if RHI_RAYTRACING
 	if (bHasRayTracingRepresentation)
 	{
-		for (FRayTracingGeometry& PartRayTracingGeometry : PartRayTracingGeometries)
-		{
-			PartRayTracingGeometry.ReleaseResource();
-		}
-		PartRayTracingGeometries.Empty();
-
 		RayTracingGeometry.ReleaseResource();
 		RayTracingDynamicVertexBuffer.Release();
 	}
@@ -340,8 +346,8 @@ void FGeometryCollectionSceneProxyBase::SetDynamicData_RenderThread(FRHICommandL
 
 			if (bLocalGeometryCollectionTripleBufferUploads && TransformBuffers.Num() == 1)
 			{
-				TransformBuffers.AddDefaulted(2);
-				check(TransformBuffers.Num() == 3);
+				TransformBuffers.AddDefaulted(3);
+				check(TransformBuffers.Num() == 4);
 
 				for (int32 i = 1; i < TransformBuffers.Num(); i++)
 				{
@@ -364,7 +370,7 @@ void FGeometryCollectionSceneProxyBase::SetDynamicData_RenderThread(FRHICommandL
 
 				TransformBuffer.UpdateDynamicData(RHICmdList, DynamicData->Transforms, LockMode);
 
-				UpdateLooseParameter(VertexFactory, TransformBuffer.VertexBufferSRV, PrevTransformBuffer.VertexBufferSRV, MeshResource.BoneMapVertexBuffer.GetSRV());
+				UpdateLooseParameter(RHICmdList, VertexFactory, TransformBuffer.VertexBufferSRV, PrevTransformBuffer.VertexBufferSRV, MeshResource.BoneMapVertexBuffer.GetSRV());
 			}
 		}
 		else
@@ -454,6 +460,61 @@ void FGeometryCollectionSceneProxyBase::UpdateSkinnedPositions(FRHICommandListBa
 	RHICmdList.UnlockBuffer(SkinnedPositionVertexBuffer.VertexBufferRHI);
 }
 
+TConstArrayView<FGeometryCollectionMeshElement> FGeometryCollectionSceneProxyBase::GetSectionArray(bool bUsesSubSections, bool bRemoveInternalFaces) const
+{
+	return bUsesSubSections
+		? MeshDescription.SubSections
+		: bRemoveInternalFaces ? MeshDescription.SectionsNoInternal : MeshDescription.Sections;
+}
+
+void FGeometryCollectionSceneProxyBase::GetMeshElement(
+	int32 LODIndex,
+	int32 SectionIndex,
+	const FGeometryCollectionMeshElement& Section,
+	const FVertexFactory* InVertexFactory,
+	FMaterialRenderProxy* MaterialProxy,
+	uint8 InDepthPriorityGroup,
+	FRHIUniformBuffer* UniformBuffer,
+	bool bWireframe,
+	bool bReverseCulling,
+	FMeshBatch& OutMeshBatch) const
+{
+	OutMeshBatch.bWireframe = bWireframe;
+	OutMeshBatch.SegmentIndex = SectionIndex;
+	OutMeshBatch.VertexFactory = InVertexFactory;
+	OutMeshBatch.MaterialRenderProxy = MaterialProxy;
+	OutMeshBatch.ReverseCulling = bReverseCulling;
+	OutMeshBatch.LODIndex = LODIndex;
+	OutMeshBatch.Type = PT_TriangleList;
+	OutMeshBatch.DepthPriorityGroup = InDepthPriorityGroup;
+
+	FMeshBatchElement& BatchElement = OutMeshBatch.Elements[0];
+	BatchElement.IndexBuffer = &MeshResource.IndexBuffer;
+	BatchElement.PrimitiveUniformBuffer = UniformBuffer;
+	BatchElement.FirstIndex = Section.TriangleStart * 3;
+	BatchElement.NumPrimitives = Section.TriangleCount;
+	BatchElement.MinVertexIndex = Section.VertexStart;
+	BatchElement.MaxVertexIndex = Section.VertexEnd;
+}
+
+void FGeometryCollectionSceneProxyBase::GetSectionMaterialProxies(TConstArrayView<FGeometryCollectionMeshElement> InSectionArray, FMaterialArrayType& OutMaterialProxies) const
+{
+	// Grab the material proxies we'll be using for each section
+	for (int32 SectionIndex = 0; SectionIndex < InSectionArray.Num(); ++SectionIndex)
+	{
+		const FGeometryCollectionMeshElement& Section = InSectionArray[SectionIndex];
+
+		FMaterialRenderProxy* MaterialProxy = Materials.IsValidIndex(Section.MaterialIndex) ? Materials[Section.MaterialIndex]->GetRenderProxy() : nullptr;
+
+		if (MaterialProxy == nullptr)
+		{
+			MaterialProxy = UMaterial::GetDefaultMaterial(MD_Surface)->GetRenderProxy();
+		}
+
+		OutMaterialProxies.Add(MaterialProxy);
+	}
+}
+
 #if RHI_RAYTRACING
 void FGeometryCollectionSceneProxyBase::UpdatingRayTracingGeometry_RenderingThread(FRHICommandListBase& RHICmdList, TConstArrayView<FGeometryCollectionMeshElement> InSectionArray, bool bRayTracingGeometryPerSection)
 {
@@ -463,56 +524,14 @@ void FGeometryCollectionSceneProxyBase::UpdatingRayTracingGeometry_RenderingThre
 	{
 		// release combined geometry since will use part geometries
 		RayTracingGeometry.ReleaseResource();
-
-		// TODO: Combine sections using the same transform into a single BLAS
-
-		if (PartRayTracingGeometries.IsEmpty())
-		{
-			PartRayTracingGeometries.SetNum(InSectionArray.Num());
-
-			for (int32 SectionIndex = 0; SectionIndex < InSectionArray.Num(); ++SectionIndex)
-			{
-				FRayTracingGeometryInitializer Initializer;
-				Initializer.DebugName = FDebugName(FName(TEXT("GeometryCollectionPart")), SectionIndex);
-				Initializer.GeometryType = RTGT_Triangles;
-				Initializer.bFastBuild = true;
-				Initializer.bAllowUpdate = false;
-				Initializer.TotalPrimitiveCount = 0;
-				Initializer.IndexBuffer = MeshResource.IndexBuffer.IndexBufferRHI;
-
-				{
-					const FGeometryCollectionMeshElement& Section = InSectionArray[SectionIndex];
-
-					FRayTracingGeometrySegment Segment;
-					Segment.FirstPrimitive = Section.TriangleStart;
-					Segment.VertexBuffer = MeshResource.PositionVertexBuffer.VertexBufferRHI;
-					Segment.NumPrimitives = Section.TriangleCount;
-					Segment.MaxVertices = Section.VertexEnd;
-
-					Initializer.Segments.Add(Segment);
-
-					Initializer.TotalPrimitiveCount += Section.TriangleCount;
-				}
-
-				PartRayTracingGeometries[SectionIndex].SetInitializer(MoveTemp(Initializer));
-				PartRayTracingGeometries[SectionIndex].InitResource(RHICmdList);
-			}
-		}
 	}
 	else
 	{
-		// release part geometries since will use combined geometry
-		for (FRayTracingGeometry& PartRayTracingGeometry : PartRayTracingGeometries)
-		{
-			PartRayTracingGeometry.ReleaseResource();
-		}
-		PartRayTracingGeometries.Empty();
-
 		// initialize combined geometry if necessary
 		if (!RayTracingGeometry.IsInitialized())
 		{
 			FRayTracingGeometryInitializer Initializer;
-			Initializer.DebugName = FName(TEXT("GeometryCollection"));
+			Initializer.DebugName = FName("GeometryCollection");
 			Initializer.GeometryType = RTGT_Triangles;
 			Initializer.bFastBuild = true;
 			Initializer.bAllowUpdate = false;
@@ -532,7 +551,7 @@ void FGeometryCollectionSceneProxyBase::UpdatingRayTracingGeometry_RenderingThre
 				Segment.FirstPrimitive = Section.TriangleStart;
 				Segment.VertexBuffer = MeshResource.PositionVertexBuffer.VertexBufferRHI;
 				Segment.NumPrimitives = Section.TriangleCount;
-				Segment.MaxVertices = Section.VertexEnd;
+				Segment.MaxVertices = Section.VertexEnd + 1;
 
 				Initializer.Segments.Add(Segment);
 
@@ -550,11 +569,6 @@ void FGeometryCollectionSceneProxyBase::UpdatingRayTracingGeometry_RenderingThre
 void FGeometryCollectionSceneProxyBase::GetDynamicRayTracingInstances(FRayTracingInstanceCollector& Collector, const FMatrix& LocalToWorld, FRHIUniformBuffer* UniformBuffer, bool bAnyMaterialHasWorldPositionOffset)
 {
 	checkf(bHasRayTracingRepresentation, TEXT("Shouldn't try to get ray tracing instances from proxy that doesn't have a ray tracing representation."));
-
-	if (GRayTracingGeometryCollection == 0)
-	{
-		return;
-	}
 
 	if (MeshDescription.Sections.IsEmpty())
 	{
@@ -580,79 +594,45 @@ void FGeometryCollectionSceneProxyBase::GetDynamicRayTracingInstances(FRayTracin
 
 	const uint32 LODIndex = 0;
 	const bool bWireframe = false;
-
-	//Loose parameter needs to be updated every frame
-	FGeometryCollectionMeshCollectorResources* CollectorResources;
-	CollectorResources = &Collector.AllocateOneFrameResource<FGeometryCollectionMeshCollectorResources>(FeatureLevel);
-	FGeometryCollectionVertexFactory& GeometryCollectionVertexFactory = CollectorResources->GetVertexFactory();
-
-	SetupVertexFactory(Collector.GetRHICommandList(), GeometryCollectionVertexFactory);
+	const bool bReverseCulling = false; // DXR doesn't need the flipping implied by the transform
 
 	const bool bUseSubSections = MeshDescription.SubSections.Num() && !bAnyMaterialHasWorldPositionOffset && CVarRayTracingGeometryCollectionCombinedBLAS.GetValueOnRenderThread() == 0;
 
-	TArray<FGeometryCollectionMeshElement> const& SectionArray = bUseSubSections ? MeshDescription.SubSections : MeshDescription.Sections;
+	TConstArrayView<FGeometryCollectionMeshElement> SectionArray = GetSectionArray(bUseSubSections, false);
 
 	UpdatingRayTracingGeometry_RenderingThread(Collector.GetRHICommandList(), SectionArray, bUseSubSections);
 
 	// Grab the material proxies we'll be using for each section
-	TArray<FMaterialRenderProxy*, TInlineAllocator<32>> MaterialProxies;
-
-	for (int32 SectionIndex = 0; SectionIndex < SectionArray.Num(); ++SectionIndex)
-	{
-		const FGeometryCollectionMeshElement& Section = SectionArray[SectionIndex];
-
-		//TODO: Add BoneColor support in Path/Ray tracing?
-		FMaterialRenderProxy* MaterialProxy = Materials[Section.MaterialIndex]->GetRenderProxy();
-
-		if (MaterialProxy == nullptr)
-		{
-			MaterialProxy = UMaterial::GetDefaultMaterial(MD_Surface)->GetRenderProxy();
-		}
-
-		MaterialProxies.Add(MaterialProxy);
-	}
+	// TODO: Add BoneColor support in Path/Ray tracing?
+	FMaterialArrayType MaterialProxies;
+	GetSectionMaterialProxies(SectionArray, MaterialProxies);
 
 	if (RayTracingGeometry.IsValid())
 	{
+		check(!bUseSubSections);
+
 		// Render dynamic objects
-		if (!GeometryCollectionVertexFactory.GetType()->SupportsRayTracingDynamicGeometry())
+		if (!VertexFactory.GetType()->SupportsRayTracingDynamicGeometry())
 		{
 			return;
+		}
+
+		TArray<FMeshBatch>& CollectorMeshBatches = Collector.AllocateMeshBatchArray();
+
+		for (int32 SectionIndex = 0; SectionIndex < SectionArray.Num(); ++SectionIndex)
+		{
+			const FGeometryCollectionMeshElement& Section = SectionArray[SectionIndex];
+
+			FMeshBatch& Mesh = CollectorMeshBatches.AddDefaulted_GetRef();
+			GetMeshElement(LODIndex, SectionIndex, Section, &VertexFactory, MaterialProxies[SectionIndex], SDPG_World, UniformBuffer, bWireframe, bReverseCulling, Mesh);
+
+			//#TODO: bone color, bone selection and render bound?
 		}
 
 		FRayTracingInstance RayTracingInstance;
 		RayTracingInstance.Geometry = &RayTracingGeometry;
 		RayTracingInstance.InstanceTransforms.Emplace(LocalToWorld);
-
-		uint32 MaxVertexIndex = 0;
-		for (int32 SectionIndex = 0; SectionIndex < SectionArray.Num(); ++SectionIndex)
-		{
-			const FGeometryCollectionMeshElement& Section = SectionArray[SectionIndex];
-
-			FMeshBatch& Mesh = RayTracingInstance.Materials.AddDefaulted_GetRef();
-			Mesh.bWireframe = bWireframe;
-			Mesh.SegmentIndex = SectionIndex;
-			Mesh.VertexFactory = &GeometryCollectionVertexFactory;
-			Mesh.MaterialRenderProxy = MaterialProxies[SectionIndex];
-			Mesh.LODIndex = LODIndex;
-			Mesh.bDisableBackfaceCulling = true;
-			Mesh.Type = PT_TriangleList;
-			Mesh.DepthPriorityGroup = SDPG_World;
-			Mesh.bCanApplyViewModeOverrides = true;
-
-			FMeshBatchElement& BatchElement = Mesh.Elements[0];
-			BatchElement.IndexBuffer = &MeshResource.IndexBuffer;
-			BatchElement.PrimitiveUniformBuffer = UniformBuffer;
-			BatchElement.FirstIndex = Section.TriangleStart * 3;
-			BatchElement.NumPrimitives = Section.TriangleCount;
-			BatchElement.MinVertexIndex = Section.VertexStart;
-			BatchElement.MaxVertexIndex = Section.VertexEnd;
-			BatchElement.NumInstances = 1;
-
-			MaxVertexIndex = std::max(Section.VertexEnd, MaxVertexIndex);
-
-			//#TODO: bone color, bone selection and render bound?
-		}
+		RayTracingInstance.MaterialsView = CollectorMeshBatches;
 
 		const bool bAlwaysUpdate = bAnyMaterialHasWorldPositionOffset || (CVarRayTracingGeometryCollectionForceUpdate.GetValueOnRenderThread() != 0);
 		const bool bNeedsUpdate = bAlwaysUpdate
@@ -671,21 +651,17 @@ void FGeometryCollectionSceneProxyBase::GetDynamicRayTracingInstances(FRayTracin
 
 		if (bNeedsUpdate)
 		{
-			const uint32 VertexCount = MaxVertexIndex + 1;
-			Collector.AddRayTracingGeometryUpdate(
-				FirstActiveViewIndex,
-				FRayTracingDynamicGeometryUpdateParams
-				{
-					RayTracingInstance.Materials,
-					false,
-					VertexCount,
-					VertexCount * (uint32)sizeof(FVector3f),
-					RayTracingGeometry.Initializer.TotalPrimitiveCount,
-					&RayTracingGeometry,
-					VertexBuffer,
-					true
-				}
-			);
+			FRayTracingDynamicGeometryUpdateParams UpdateParams;
+			UpdateParams.MeshBatchesView = CollectorMeshBatches;
+			UpdateParams.bUsingIndirectDraw = false;
+			UpdateParams.NumVertices = MeshDescription.NumVertices;
+			UpdateParams.VertexBufferSize = MeshDescription.NumVertices * (uint32)sizeof(FVector3f);
+			UpdateParams.NumTriangles = RayTracingGeometry.GetInitializer().TotalPrimitiveCount;
+			UpdateParams.Geometry = &RayTracingGeometry;
+			UpdateParams.Buffer = VertexBuffer;
+			UpdateParams.bApplyWorldPositionOffset = true;
+
+			Collector.AddRayTracingGeometryUpdate(FirstActiveViewIndex, MoveTemp(UpdateParams));
 		}
 
 		for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
@@ -698,69 +674,133 @@ void FGeometryCollectionSceneProxyBase::GetDynamicRayTracingInstances(FRayTracin
 			Collector.AddRayTracingInstance(ViewIndex, RayTracingInstance);
 		}
 	}
-
-	for (int32 SectionIndex = 0; SectionIndex < PartRayTracingGeometries.Num(); ++SectionIndex)
+	else
 	{
-		const FGeometryCollectionMeshElement& Section = SectionArray[SectionIndex];
+		check(bUseSubSections);
+		checkf(!bIsNanite, TEXT("Nanite geometry collections are expected to use static ray tracing instances."));
 
-		FRayTracingInstance RayTracingInstance;
-		RayTracingInstance.Geometry = &PartRayTracingGeometries[SectionIndex];
-		RayTracingInstance.InstanceTransforms.Emplace(FMatrix(DynamicData->Transforms[Section.TransformIndex]) * LocalToWorld);
+		TArray<FMatrix, SceneRenderingAllocator>& PartInstanceTransforms = Collector.AllocateOneFrameResource<TArray<FMatrix, SceneRenderingAllocator>>();
+		PartInstanceTransforms.AddUninitialized(DynamicData->Transforms.Num());
 
+		for (int32 TransformIndex = 0; TransformIndex < DynamicData->Transforms.Num(); ++TransformIndex)
 		{
-			FMeshBatch& Mesh = RayTracingInstance.Materials.AddDefaulted_GetRef();
-			Mesh.bWireframe = bWireframe;
-			Mesh.SegmentIndex = 0;
-			Mesh.VertexFactory = &GeometryCollectionVertexFactory;
-			Mesh.MaterialRenderProxy = MaterialProxies[SectionIndex];
-			Mesh.LODIndex = LODIndex;
-			Mesh.bDisableBackfaceCulling = true;
-			Mesh.Type = PT_TriangleList;
-			Mesh.DepthPriorityGroup = SDPG_World;
-			Mesh.bCanApplyViewModeOverrides = true;
-
-			FMeshBatchElement& BatchElement = Mesh.Elements[0];
-			BatchElement.IndexBuffer = &MeshResource.IndexBuffer;
-			BatchElement.PrimitiveUniformBuffer = UniformBuffer;
-			BatchElement.FirstIndex = Section.TriangleStart * 3;
-			BatchElement.NumPrimitives = Section.TriangleCount;
-			BatchElement.MinVertexIndex = Section.VertexStart;
-			BatchElement.MaxVertexIndex = Section.VertexEnd;
-			BatchElement.NumInstances = 1;
-
-			//#TODO: bone color, bone selection and render bound?
+			PartInstanceTransforms[TransformIndex] = FMatrix(DynamicData->Transforms[TransformIndex]) * LocalToWorld;
 		}
 
-		for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
-		{
-			if ((VisibilityMap & (1 << ViewIndex)) == 0)
-			{
-				continue;
-			}
+		bool bInstanceMaskAndFlagsDirty = false;
 
-			Collector.AddRayTracingInstance(ViewIndex, RayTracingInstance);
+		if (SectionArray.Num() != CachedPartRayTracingMaterials.Num())
+		{
+			bInstanceMaskAndFlagsDirty = true;
+
+			CachedPartRayTracingMaterials.Reset();
+			CachedPartRayTracingMaterials.Reserve(SectionArray.Num());
+
+			for (int32 SectionIndex = 0; SectionIndex < SectionArray.Num(); ++SectionIndex)
+			{
+				const FGeometryCollectionMeshElement& Section = SectionArray[SectionIndex];
+
+				FMeshBatch& Mesh = CachedPartRayTracingMaterials.AddDefaulted_GetRef();
+				GetMeshElement(LODIndex, 0, Section, &VertexFactory, MaterialProxies[SectionIndex], SDPG_World, UniformBuffer, bWireframe, bReverseCulling, Mesh);
+
+				// #TODO: bone color, bone selection and render bound?
+			}
+		}
+
+		checkf(RayTracingResources.PartGeometries.Num() == SectionArray.Num(), TEXT("Expected to have one part per section (%d vs %d)."), RayTracingResources.PartGeometries.Num(), SectionArray.Num());
+
+		for (int32 SectionIndex = 0; SectionIndex < RayTracingResources.PartGeometries.Num(); ++SectionIndex)
+		{
+			const FGeometryCollectionMeshElement& Section = SectionArray[SectionIndex];
+
+			FRayTracingInstance RayTracingInstance;
+			RayTracingInstance.Geometry = &RayTracingResources.PartGeometries[SectionIndex];
+			RayTracingInstance.InstanceTransformsView = MakeConstArrayView(&PartInstanceTransforms[Section.TransformIndex], 1);
+			RayTracingInstance.MaterialsView = MakeConstArrayView(&CachedPartRayTracingMaterials[SectionIndex], 1);
+			RayTracingInstance.bInstanceMaskAndFlagsDirty = bInstanceMaskAndFlagsDirty;
+
+			for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
+			{
+				if ((VisibilityMap & (1 << ViewIndex)) == 0)
+				{
+					continue;
+				}
+
+				Collector.AddRayTracingInstance(ViewIndex, RayTracingInstance);
+			}
 		}
 	}
 }
+
+void FGeometryCollectionSceneProxyBase::GetStaticRayTracingInstances(FStaticRayTracingInstances& OutRayTracingInstances, FRHIUniformBuffer* UniformBuffer)
+{
+	checkf(bHasRayTracingRepresentation, TEXT("Shouldn't try to get ray tracing instances from proxy that doesn't have a ray tracing representation."));
+
+	const uint32 LODIndex = 0;
+	const bool bWireframe = false;
+	const bool bReverseCulling = false; // DXR doesn't need the flipping implied by the transform
+	const bool bUseSubSections = true;
+
+	TConstArrayView<FGeometryCollectionMeshElement> SectionArray = GetSectionArray(bUseSubSections, false);
+
+	// Grab the material proxies we'll be using for each section
+	// TODO: Add BoneColor support in Path/Ray tracing?
+	FMaterialArrayType MaterialProxies;
+	GetSectionMaterialProxies(SectionArray, MaterialProxies);
+
+	checkf(RayTracingResources.PartGeometries.Num() == SectionArray.Num(), TEXT("Expected to have one part per section (%d vs %d)."), RayTracingResources.PartGeometries.Num(), SectionArray.Num());
+
+	PrimitiveInstanceIndices.Reset();
+	PrimitiveInstanceIndices.SetNumUninitialized(RayTracingResources.PartGeometries.Num());
+
+	// One ray tracing LOD with N instances (one per part)
+
+	FStaticRayTracingInstancesLOD& StaticRayTracingInstancesLOD = OutRayTracingInstances.LODs.AddDefaulted_GetRef();
+
+	for (int32 SectionIndex = 0; SectionIndex < RayTracingResources.PartGeometries.Num(); ++SectionIndex)
+	{
+		if (!RayTracingResources.PartGeometries[SectionIndex].IsValid() || RayTracingResources.PartGeometries[SectionIndex].IsEvicted())
+		{
+			continue;
+		}
+
+		const FGeometryCollectionMeshElement& Section = SectionArray[SectionIndex];
+
+		const int32 InstanceIndex = TransformToInstanceMapping[Section.TransformIndex];
+
+		if (InstanceIndex < 0)
+		{
+			continue;
+		}
+
+		PrimitiveInstanceIndices[SectionIndex] = InstanceIndex;
+
+		FRayTracingInstance& RayTracingInstance = StaticRayTracingInstancesLOD.Instances.AddDefaulted_GetRef();
+		RayTracingInstance.Geometry = &RayTracingResources.PartGeometries[SectionIndex];
+		RayTracingInstance.NumTransforms = 1;
+		RayTracingInstance.PrimitiveInstanceIndicesView = MakeConstArrayView(&PrimitiveInstanceIndices[SectionIndex], 1); // parts are stored in GPU Scene as instances
+
+		FMeshBatch& Mesh = RayTracingInstance.Materials.AddDefaulted_GetRef();
+		GetMeshElement(LODIndex, 0, Section, &VertexFactory, MaterialProxies[SectionIndex], SDPG_World, UniformBuffer, bWireframe, bReverseCulling, Mesh);
+	}
+}
+
+RayTracing::FGeometryGroupHandle FGeometryCollectionSceneProxyBase::GetRayTracingGeometryGroupHandle() const
+{
+	check(IsInRenderingThread() || IsInParallelRenderingThread());
+	return RayTracingGeometryGroupHandle;
+}
+
 #endif
 
 uint32 FGeometryCollectionSceneProxyBase::GetAllocatedSize() const
 {
-#if RHI_RAYTRACING
-	uint32 RayTracingGeometryAllocatedSize = RayTracingGeometry.RawData.GetAllocatedSize();
-
-	for (const FRayTracingGeometry& PartRayTracingGeometry : PartRayTracingGeometries)
-	{
-		RayTracingGeometryAllocatedSize += PartRayTracingGeometry.RawData.GetAllocatedSize();
-	}
-#endif
-
 	return Materials.GetAllocatedSize()
 		+ MeshDescription.Sections.GetAllocatedSize()
 		+ MeshDescription.SubSections.GetAllocatedSize()
 		+ (SkinnedPositionVertexBuffer.GetAllowCPUAccess() ? SkinnedPositionVertexBuffer.GetStride() * SkinnedPositionVertexBuffer.GetNumVertices() : 0)
 #if RHI_RAYTRACING
-		+ RayTracingGeometryAllocatedSize
+		+ RayTracingGeometry.RawData.GetAllocatedSize()
 #endif
 		;
 }
@@ -916,7 +956,7 @@ void FGeometryCollectionSceneProxy::SetDynamicData_RenderThread(FRHICommandListB
 		{
 			VertexFactoryDebugColor.SetBoneTransformSRV(TransformBuffer.VertexBufferSRV);
 			VertexFactoryDebugColor.SetBonePrevTransformSRV(PrevTransformBuffer.VertexBufferSRV);
-			UpdateLooseParameter(VertexFactoryDebugColor, TransformBuffer.VertexBufferSRV, PrevTransformBuffer.VertexBufferSRV, MeshResource.BoneMapVertexBuffer.GetSRV());
+			UpdateLooseParameter(RHICmdList, VertexFactoryDebugColor, TransformBuffer.VertexBufferSRV, PrevTransformBuffer.VertexBufferSRV, MeshResource.BoneMapVertexBuffer.GetSRV());
 		}
 #endif
 	}
@@ -996,6 +1036,9 @@ void FGeometryCollectionSceneProxy::GetDynamicMeshElements(const TArray<const FS
 	const bool bDrawOnlyCollisionMeshes = EngineShowFlags.CollisionPawn || EngineShowFlags.CollisionVisibility;
 	const bool bDrawWireframeCollision = EngineShowFlags.Collision && IsCollisionEnabled();
 
+	const uint32 LODIndex = 0;
+	const bool bReverseCulling = IsLocalToWorldDeterminantNegative();
+
 	auto SetDebugMaterial = [this, &Collector, &EngineShowFlags, bProxyIsSelected](FMeshBatch& Mesh) -> void
 	{
 #if UE_ENABLE_DEBUG_DRAWING
@@ -1022,6 +1065,16 @@ void FGeometryCollectionSceneProxy::GetDynamicMeshElements(const TArray<const FS
 
 	if (bDrawGeometryCollectionMesh)
 	{
+		// If hiding geometry in editor then we don't remove hidden faces.
+		const bool bRemoveInternalFaces = false;
+
+#if GEOMETRYCOLLECTION_EDITOR_SELECTION
+		// If using subsections then use the subsection array. 
+		TConstArrayView<FGeometryCollectionMeshElement> SectionArray = GetSectionArray(bUsesSubSections, bRemoveInternalFaces);
+#else
+		TConstArrayView<FGeometryCollectionMeshElement> SectionArray = GetSectionArray(false, bRemoveInternalFaces);
+#endif
+
 		for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
 		{
 			if ((VisibilityMap & (1 << ViewIndex)) == 0)
@@ -1029,20 +1082,8 @@ void FGeometryCollectionSceneProxy::GetDynamicMeshElements(const TArray<const FS
 				continue;
 			}
 
-			// If hiding geometry in editor then we don't remove hidden faces.
-			const bool bRemoveInternalFaces = false;
-
-#if GEOMETRYCOLLECTION_EDITOR_SELECTION
-			// If using subsections then use the subsection array. 
-			TArray<FGeometryCollectionMeshElement> const& SectionArray = bUsesSubSections
-				? MeshDescription.SubSections
-				: bRemoveInternalFaces ? MeshDescription.SectionsNoInternal : MeshDescription.Sections;
-#else
-			TArray<FGeometryCollectionMeshElement> const& SectionArray = bRemoveInternalFaces ? MeshDescription.SectionsNoInternal : MeshDescription.Sections;
-#endif
-
 			// Grab the material proxies we'll be using for each section.
-			TArray<FMaterialRenderProxy*, TInlineAllocator<32>> MaterialProxies;
+			FMaterialArrayType MaterialProxies;
 			for (int32 SectionIndex = 0; SectionIndex < SectionArray.Num(); ++SectionIndex)
 			{
 				const FGeometryCollectionMeshElement& Section = SectionArray[SectionIndex];
@@ -1056,22 +1097,9 @@ void FGeometryCollectionSceneProxy::GetDynamicMeshElements(const TArray<const FS
 				const FGeometryCollectionMeshElement& Section = SectionArray[SectionIndex];
 
 				FMeshBatch& Mesh = Collector.AllocateMesh();
-				Mesh.bWireframe = bWireframe;
-				Mesh.VertexFactory = GetVertexFactory();
-				Mesh.MaterialRenderProxy = MaterialProxies[SectionIndex];
-				Mesh.ReverseCulling = IsLocalToWorldDeterminantNegative();
-				Mesh.Type = PT_TriangleList;
-				Mesh.DepthPriorityGroup = SDPG_World;
+				GetMeshElement(LODIndex, SectionIndex, Section, GetVertexFactory(), MaterialProxies[SectionIndex], SDPG_World, GetUniformBuffer(), bWireframe, bReverseCulling, Mesh);
 				Mesh.bCanApplyViewModeOverrides = true;
 				SetDebugMaterial(Mesh);
-
-				FMeshBatchElement& BatchElement = Mesh.Elements[0];
-				BatchElement.IndexBuffer = &MeshResource.IndexBuffer;
-				BatchElement.PrimitiveUniformBuffer = GetUniformBuffer();
-				BatchElement.FirstIndex = Section.TriangleStart * 3;
-				BatchElement.NumPrimitives = Section.TriangleCount;
-				BatchElement.MinVertexIndex = Section.VertexStart;
-				BatchElement.MaxVertexIndex = Section.VertexEnd;
 
 				Collector.AddMesh(ViewIndex, Mesh);
 			}
@@ -1137,10 +1165,37 @@ void FGeometryCollectionSceneProxy::GetDynamicMeshElements(const TArray<const FS
 
 FPrimitiveViewRelevance FGeometryCollectionSceneProxy::GetViewRelevance(const FSceneView* View) const
 {
+	const FEngineShowFlags& EngineShowFlags = View->Family->EngineShowFlags;
+	const bool bWireframe = AllowDebugViewmodes() && EngineShowFlags.Wireframe;
+	const bool bProxyIsSelected = IsSelected();
+	const bool bDrawOnlyCollisionMeshes = EngineShowFlags.CollisionPawn || EngineShowFlags.CollisionVisibility;
+	const bool bDrawWireframeCollision = EngineShowFlags.Collision && IsCollisionEnabled();
+
+	const bool bDynamic = !GGeometryCollectionUseCachedMDCs
+		|| HasViewDependentDPG()
+#if WITH_EDITOR
+		|| bShowBoneColors
+#endif
+#if GEOMETRYCOLLECTION_EDITOR_SELECTION
+		|| bEnableBoneSelection
+#endif
+		|| bWireframe
+		|| bProxyIsSelected
+		|| bDrawOnlyCollisionMeshes
+		|| bDrawWireframeCollision
+		|| View->Family->EngineShowFlags.Bounds;
+
 	FPrimitiveViewRelevance Result;
 	Result.bDrawRelevance = IsShown(View);
 	Result.bShadowRelevance = IsShadowCast(View);
-	Result.bDynamicRelevance = true;
+	if (bDynamic)
+	{
+		Result.bDynamicRelevance = true;
+	}
+	else
+	{
+		Result.bStaticRelevance = true;
+	}
 	Result.bRenderInMainPass = ShouldRenderInMainPass();
 	Result.bUsesLightingChannels = GetLightingChannelMask() != GetDefaultLightingChannelMask();
 	Result.bRenderCustomDepth = ShouldRenderCustomDepth();
@@ -1160,6 +1215,48 @@ HHitProxy* FGeometryCollectionSceneProxy::CreateHitProxies(UPrimitiveComponent* 
 	return DefaultHitProxy;
 }
 #endif
+
+void FGeometryCollectionSceneProxy::DrawStaticElements(FStaticPrimitiveDrawInterface* PDI)
+{
+	checkSlow(IsInParallelRenderingThread());
+
+	if (HasViewDependentDPG())
+	{
+		return;
+	}
+
+	// Determine the DPG the primitive should be drawn in.
+	ESceneDepthPriorityGroup PrimitiveDPG = GetStaticDepthPriorityGroup();
+
+	const uint32 LODIndex = 0;
+	const bool bReverseCulling = IsLocalToWorldDeterminantNegative();
+	const bool bWireframe = false;
+
+	// If hiding geometry in editor then we don't remove hidden faces.
+	const bool bRemoveInternalFaces = false;
+
+#if GEOMETRYCOLLECTION_EDITOR_SELECTION
+	// If using subsections then use the subsection array. 
+	TConstArrayView<FGeometryCollectionMeshElement> SectionArray = GetSectionArray(bUsesSubSections, bRemoveInternalFaces);
+#else
+	TConstArrayView<FGeometryCollectionMeshElement> SectionArray = GetSectionArray(false, bRemoveInternalFaces);
+#endif
+
+	// Grab the material proxies we'll be using for each section.
+	FMaterialArrayType MaterialProxies;
+	GetSectionMaterialProxies(SectionArray, MaterialProxies);
+
+	// Draw the meshes.
+	for (int32 SectionIndex = 0; SectionIndex < SectionArray.Num(); ++SectionIndex)
+	{
+		const FGeometryCollectionMeshElement& Section = SectionArray[SectionIndex];
+
+		FMeshBatch Mesh;
+		GetMeshElement(LODIndex, SectionIndex, Section, GetVertexFactory(), MaterialProxies[SectionIndex], PrimitiveDPG, GetUniformBuffer(), bWireframe, bReverseCulling, Mesh);
+
+		PDI->DrawMesh(Mesh, 1.0f);
+	}
+}
 
 void FGeometryCollectionSceneProxy::GetPreSkinnedLocalBounds(FBoxSphereBounds& OutBounds) const
 {
@@ -1192,7 +1289,7 @@ FNaniteGeometryCollectionSceneProxy::FNaniteGeometryCollectionSceneProxy(UGeomet
 	LLM_SCOPE_BYTAG(Nanite);
 
 	// Nanite requires GPUScene
-	checkSlow(UseGPUScene(GMaxRHIShaderPlatform, GetScene().GetFeatureLevel()));
+	checkSlow(UseGPUScene(GetScene().GetShaderPlatform()));
 	checkSlow(DoesPlatformSupportNanite(GMaxRHIShaderPlatform));
 	checkSlow(GeometryCollection->HasNaniteData());
 
@@ -1248,10 +1345,9 @@ FNaniteGeometryCollectionSceneProxy::FNaniteGeometryCollectionSceneProxy(UGeomet
 		{
 			if (MaterialInterface)
 			{
-				UE_LOG
-				(
+				UE_LOGF(
 					LogStaticMesh, Warning,
-					TEXT("Invalid material [%s] used on Nanite geometry collection [%s] - forcing default material instead. Only opaque blend mode and a shading model that is not SingleLayerWater is currently supported, [%s] blend mode and [%s] shading model was specified."),
+					"Invalid material [%ls] used on Nanite geometry collection [%ls] - forcing default material instead. Only opaque blend mode and a shading model that is not SingleLayerWater is currently supported, [%ls] blend mode and [%ls] shading model was specified.",
 					*MaterialInterface->GetName(),
 					*GeometryCollection->GetName(),
 					*GetBlendModeString(MaterialInterface->GetBlendMode()),
@@ -1264,6 +1360,10 @@ FNaniteGeometryCollectionSceneProxy::FNaniteGeometryCollectionSceneProxy(UGeomet
 		{
 			// force default material 
 			MaterialInterface = UMaterial::GetDefaultMaterial(MD_Surface);
+		}		
+		else if (Component->GetPSOPrecacheComponentData().UsePSOPrecacheFallbackMaterial())
+		{
+			MaterialInterface = UPSOPrecacheSettingsManager::GetFallbackMaterial() ? UPSOPrecacheSettingsManager::GetFallbackMaterial() : UMaterial::GetDefaultMaterial(MD_Surface);
 		}
 
 		// Should never be null here
@@ -1358,6 +1458,13 @@ FNaniteGeometryCollectionSceneProxy::FNaniteGeometryCollectionSceneProxy(UGeomet
 	CollisionResponse = Component->GetCollisionResponseToChannels();
 
 	UpdateInstanceSceneDataBuffers(Component->GetRenderMatrix());
+
+#if RHI_RAYTRACING
+	if (HasRayTracingRepresentation())
+	{
+		bUseStaticRayTracingInstances = !MeshDescription.SubSections.IsEmpty() && (!bAnyMaterialHasWorldPositionOffset || !GRayTracingGeometryCollectionWPO) && CVarRayTracingGeometryCollectionCombinedBLAS.GetValueOnGameThread() == 0;
+	}
+#endif
 }
 
 FNaniteGeometryCollectionSceneProxy::~FNaniteGeometryCollectionSceneProxy()
@@ -1417,8 +1524,6 @@ FPrimitiveViewRelevance FNaniteGeometryCollectionSceneProxy::GetViewRelevance(co
 	Result.bEditorStaticSelectionRelevance = (IsSelected() || IsHovered());
 #endif
 
-	bool bSetDynamicRelevance = false;
-
 	Result.bOpaque = true;
 
 	MaterialRelevance.SetPrimitiveViewRelevance(Result);
@@ -1458,6 +1563,7 @@ Nanite::FResourceMeshInfo FNaniteGeometryCollectionSceneProxy::GetResourceMeshIn
 	OutInfo.NumNodes = NaniteResources.HierarchyNodes.Num();
 	OutInfo.NumVertices = NaniteResources.NumInputVertices;
 	OutInfo.NumTriangles = NaniteResources.NumInputTriangles;
+	OutInfo.NumCurves = NaniteResources.NumInputCurves;
 	OutInfo.NumMaterials = MaterialMaxIndex + 1;
 	OutInfo.DebugName = GeometryCollection->GetFName();
 
@@ -1499,9 +1605,13 @@ void FNaniteGeometryCollectionSceneProxy::UpdateInstanceSceneDataBuffers(const F
 	check(TransformCount == TransformToGeometryIndices.Num());
 	check(TransformCount == TransformChildren.Num());
 
+	TransformToInstanceMapping.Reset(TransformCount);
+
 	// set the prev by copying the last current
 	ProxyData.PrevInstanceToPrimitiveRelative = ProxyData.InstanceToPrimitiveRelative;
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	bCanSkipRedundantTransformUpdates = false; // should we compare the transform to better decide about this ? 
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	ProxyData.InstanceToPrimitiveRelative.Reset(TransformCount);
 	ProxyData.InstanceLocalBounds.Reset(TransformCount);
@@ -1520,8 +1630,11 @@ void FNaniteGeometryCollectionSceneProxy::UpdateInstanceSceneDataBuffers(const F
 		const int32 TransformToGeometryIndex = TransformToGeometryIndices[TransformIndex];
 		if (SimulationType[TransformIndex] != FGeometryCollection::ESimulationTypes::FST_Rigid)
 		{
+			TransformToInstanceMapping.Add(-1);
 			continue;
 		}
+
+		TransformToInstanceMapping.Add(ProxyData.InstanceToPrimitiveRelative.Num());
 
 		const FGeometryNaniteData& NaniteData = GeometryNaniteData[TransformToGeometryIndex];
 		const FRenderTransform& InstanceToPrimitiveRelative = ProxyData.InstanceToPrimitiveRelative.Emplace_GetRef(InstanceSceneDataBuffersImpl.ComputeInstanceToPrimitiveRelative(DynamicData->Transforms[TransformIndex], AccessTag));
@@ -1542,7 +1655,9 @@ void FNaniteGeometryCollectionSceneProxy::UpdateInstanceSceneDataBuffers(const F
 	if (ProxyData.PrevInstanceToPrimitiveRelative.Num() != ProxyData.InstanceToPrimitiveRelative.Num())
 	{
 		ProxyData.PrevInstanceToPrimitiveRelative = ProxyData.InstanceToPrimitiveRelative;
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		bCanSkipRedundantTransformUpdates = true;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	InstanceSceneDataBuffersImpl.EndWriteAccess(AccessTag);
@@ -1553,20 +1668,6 @@ void FNaniteGeometryCollectionSceneProxy::SetDynamicData_RenderThread(FRHIComman
 	FGeometryCollectionSceneProxyBase::SetDynamicData_RenderThread(RHICmdList, NewDynamicData);
 
 	UpdateInstanceSceneDataBuffers(PrimitiveLocalToWorld);
-}
-
-void FNaniteGeometryCollectionSceneProxy::ResetPreviousTransforms_RenderThread()
-{
-	FInstanceSceneDataBuffers::FAccessTag AccessTag(PointerHash(this));
-	FInstanceSceneDataBuffers::FWriteView ProxyData = InstanceSceneDataBuffersImpl.BeginWriteAccess(AccessTag);
-	// Reset previous transforms to avoid locked motion vectors
-	// TODO: we should be able to just turn off & delete the prev transforms instead.
-	check(ProxyData.InstanceToPrimitiveRelative.Num() == ProxyData.PrevInstanceToPrimitiveRelative.Num()); // Sanity check, should always have matching associated arrays
-	for (int32 InstanceIndex = 0; InstanceIndex < ProxyData.InstanceToPrimitiveRelative.Num(); ++InstanceIndex)
-	{
-		ProxyData.PrevInstanceToPrimitiveRelative[InstanceIndex] = ProxyData.InstanceToPrimitiveRelative[InstanceIndex];
-	}
-	InstanceSceneDataBuffersImpl.EndWriteAccess(AccessTag);
 }
 
 void FNaniteGeometryCollectionSceneProxy::FlushGPUSceneUpdate_GameThread()
@@ -1641,6 +1742,33 @@ void FNaniteGeometryCollectionSceneProxy::GetDynamicMeshElements(const TArray<co
 	}
 }
 
+#if RHI_RAYTRACING
+ERayTracingPrimitiveFlags FNaniteGeometryCollectionSceneProxy::GetRayTracingPrimitiveFlags()
+{
+	if (!bUseStaticRayTracingInstances)
+	{
+		return Super::GetRayTracingPrimitiveFlags();
+	}
+
+	if (!(IsVisibleInRayTracing() && ShouldRenderInMainPass() && (IsDrawnInGame() || AffectsIndirectLightingWhileHidden() || CastsHiddenShadow())) && !IsRayTracingFarField())
+	{
+		return ERayTracingPrimitiveFlags::Exclude;
+	}
+
+	if (!HasRayTracingRepresentation())
+	{
+		return ERayTracingPrimitiveFlags::Exclude;
+	}
+
+	if (IsFirstPerson())
+	{
+		// First person primitives are currently not supported in raytracing as this kind of geometry only makes sense from the camera's point of view.
+		return ERayTracingPrimitiveFlags::Exclude;
+	}
+
+	return ERayTracingPrimitiveFlags::CacheInstances;
+}
+#endif // RHI_RAYTRACING
 
 FGeometryCollectionDynamicDataPool::FGeometryCollectionDynamicDataPool()
 {

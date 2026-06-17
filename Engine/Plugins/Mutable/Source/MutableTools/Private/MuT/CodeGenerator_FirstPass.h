@@ -7,44 +7,58 @@
 #include "MuT/AST.h"
 #include "MuT/Compiler.h"
 #include "MuT/Node.h"
-#include "MuT/NodeComponentEdit.h"
+#include "MuT/NodeModifierSkeletalMeshMerge.h"
 #include "MuT/NodeComponentNew.h"
 #include "MuT/NodeComponentSwitch.h"
 #include "MuT/NodeComponentVariation.h"
 #include "MuT/NodeLOD.h"
-#include "MuT/NodeModifier.h"
-#include "MuT/NodeModifierMeshClipDeform.h"
-#include "MuT/NodeModifierMeshClipMorphPlane.h"
-#include "MuT/NodeModifierMeshClipWithMesh.h"
-#include "MuT/NodeModifierMeshClipWithUVMask.h"
-#include "MuT/NodeModifierSurfaceEdit.h"
+#include "MuT/NodeSurfaceModifier.h"
+#include "MuT/NodeSurfaceModifierMeshClipDeform.h"
+#include "MuT/NodeSurfaceModifierMeshClipMorphPlane.h"
+#include "MuT/NodeSurfaceModifierMeshClipWithMesh.h"
+#include "MuT/NodeSurfaceModifierMeshClipWithUVMask.h"
+#include "MuT/NodeSurfaceModifierSurfaceEdit.h"
 #include "MuT/NodeObjectGroup.h"
 #include "MuT/NodeObjectNew.h"
 #include "MuT/NodeSurfaceNew.h"
 #include "MuT/NodeSurfaceVariation.h"
 #include "MuT/NodeSurfaceSwitch.h"
-#include "MuT/NodeMeshParameter.h"
-#include "MuT/NodeMaterialParameter.h"
+#include "MuT/NodeMeshSkeletalMeshObjectBreak.h"
 #include "MuT/ASTOpParameter.h"
 #include "MuT/ErrorLog.h"
 #include "Async/Mutex.h"
 
+#include "MuR/ManagedPointer.h"
+#include "MuT/NodeSkeletalMeshSwitch.h"
+#include "MuT/NodeSkeletalMeshVariation.h"
+#include "MuT/NodeSkeletalMeshConvert.h"
+
 namespace UE::Mutable::Private
 {
+	class NodeMaterialVariation;
+	class NodeMaterialSwitch;
+	class NodeMaterialSkeletalMeshBreak;
+	class NodeMaterialModify;
+	class NodeSkeletalMeshModify;
+	class NodeSkeletalMeshObjectConvert;
+	class NodeSkeletalMeshObjectSwitch;
+	class NodeSkeletalMeshTransform;
+	class NodeSkeletalMeshTransformWithBone;
+	class NodeSkeletalMeshModify;
+	class NodeSkeletalMeshClipWithSkeletalMesh;
 	class FLayout;
+	class NodeSkeletalMeshMerge;
+	class NodeSkeletalMeshMorph;
+	class NodeSkeletalMeshReshape;
 	struct FObjectState;
 
 	/** */
 	struct FGeneratedLayout
 	{
-		TSharedPtr<const FLayout> Layout;
+		TManagedPtr<const FLayout> Layout;
 		Ptr<const NodeLayout> Source;
 
-		FORCEINLINE bool operator==(const FGeneratedLayout& Other) const
-		{
-			return Layout == Other.Layout
-				&& Source == Other.Source;
-		}
+		friend bool operator==(const FGeneratedLayout&, const FGeneratedLayout&) = default;
 	};
 
 	/** Store the results of the code generation of a mesh. */
@@ -70,29 +84,62 @@ namespace UE::Mutable::Private
 			TArray<FGeneratedLayout> GeneratedLayouts;
 			Ptr<ASTOp> Condition;
 			Ptr<ASTOp> MeshFragment;
+
+			friend bool operator==(const FExtraLayouts&, const FExtraLayouts&) = default;
 		};
 		TArray<FExtraLayouts> ExtraMeshLayouts;
+
+		friend bool operator==(const FMeshGenerationResult&, const FMeshGenerationResult&) = default;
 	};
+
+	
+
 
 	using FMeshTask = UE::Tasks::TTask<FMeshGenerationResult>;
 
 	struct FSurfaceGenerationResult
 	{
-		Ptr<ASTOp> SurfaceOp;
+		Ptr<ASTOp> MaterialOp;
 		FGuid SharedSurfaceGuid;
 	};
 
 	using FSurfaceTask = UE::Tasks::TTask<FSurfaceGenerationResult>;
-
+	
+	struct FLODGenerationResult
+	{
+		Ptr<ASTOp> LODOp;
+		
+		struct FMaterialSlot
+		{
+			Ptr<ASTOp> Material;
+			FName SlotName;
+			uint32 Id = 0;
+			uint32 ExternalId = 0;
+		};
+		TArray<FMaterialSlot> MaterialSlots;
+	};
+	
+	using FLODTask = UE::Tasks::TTask<FLODGenerationResult>;
 
 	struct FGenericGenerationResult
 	{
 		Ptr<ASTOp> Op;
 	};
-
-	using FLODTask = UE::Tasks::TTask<FGenericGenerationResult>;
+	
+	using FSkeletalMeshTask = UE::Tasks::TTask<FGenericGenerationResult>;
 	using FComponentTask = UE::Tasks::TTask<FGenericGenerationResult>;
 
+	struct FExternalGenerationResult
+	{
+		Ptr<ASTOp> Op;
+    		
+		// If set, at least one of the external operation inputs is a mesh
+		TOptional<FMeshGenerationResult> MeshGenerationResult;
+	};
+	
+	using FExternalTask = UE::Tasks::TTask<FExternalGenerationResult>;
+
+	
 	/** First pass of the code generation process.
 	 * It collects data about the object hierarchy, the conditions for each object and the global modifiers.
 	 */
@@ -107,17 +154,36 @@ namespace UE::Mutable::Private
 	private:
 
 		void Generate_Generic(const Node*);
-		void Generate_Modifier(const NodeModifier*);
+		void Generate_SurfaceModifier(const NodeSurfaceModifier*);
 		void Generate_SurfaceNew(const NodeSurfaceNew*);
 		void Generate_SurfaceSwitch(const NodeSurfaceSwitch*);
 		void Generate_SurfaceVariation(const NodeSurfaceVariation*);
 		void Generate_ComponentNew(const NodeComponentNew*);
-		void Generate_ComponentEdit(const NodeComponentEdit*);
+		void Generate_ModifierSkeletalMeshMerge(const NodeModifierSkeletalMeshMerge*);
 		void Generate_ComponentSwitch(const NodeComponentSwitch*);
 		void Generate_ComponentVariation(const NodeComponentVariation*);
+		void Generate_SkeletalMeshNew(const NodeSkeletalMeshNew*);
+		void Generate_SkeletalMeshConvert(const NodeSkeletalMeshConvert*);
+		void Generate_SkeletalMeshMerge(const NodeSkeletalMeshMerge*);
+		void Generate_SkeletalMeshSwitch(const NodeSkeletalMeshSwitch*);
+		void Generate_SkeletalMeshVariation(const NodeSkeletalMeshVariation*);
+		void Generate_SkeletalMeshTransform(const NodeSkeletalMeshTransform*);
+		void Generate_SkeletalMeshMorph(const NodeSkeletalMeshMorph*);
+		void Generate_SkeletalMeshReshape(const NodeSkeletalMeshReshape*);
+		void Generate_SkeletalMeshModify(const NodeSkeletalMeshModify*);
+		void Generate_SkeletalMeshTransformWithBone(const NodeSkeletalMeshTransformWithBone*);
 		void Generate_LOD(const NodeLOD*);
 		void Generate_ObjectNew(const NodeObjectNew*);
 		void Generate_ObjectGroup(const NodeObjectGroup*);
+		void Generate_SkeletalMeshObjectConvert(const NodeSkeletalMeshObjectConvert*);
+		void Generate_SkeletalMeshObjectSwitch(const NodeSkeletalMeshObjectSwitch*);
+		void Generate_SkeletalMeshClipSkeletalMesh(const NodeSkeletalMeshClipWithSkeletalMesh*);
+		void Generate_MaterialModify(const NodeMaterialModify*);
+		void Generate_MaterialSwitch(const NodeMaterialSwitch*);
+		void Generate_MaterialVariation(const NodeMaterialVariation*);
+		void Generate_MaterialSkeletalMeshBreak(const NodeMaterialSkeletalMeshBreak*);
+
+		void AddSkeletalMeshDataForNode(const NodeSkeletalMesh*);
 
 	public:
 
@@ -131,6 +197,22 @@ namespace UE::Mutable::Private
             Ptr<ASTOp> Condition;
 		};
 		TArray<FObject> Objects;
+
+		struct FSkeletalMeshData
+		{
+			const NodeSkeletalMesh* SkeletalMeshNode = nullptr;
+			
+			FName ParentSkeletalMeshName;
+
+			bool bIsEntryPoint = true;
+			
+			Ptr<ASTOp> ObjectCondition;
+
+			TArray<TArray<int32>> SurfacesPerLOD;
+		};
+		TArray<FSkeletalMeshData> SkeletalMeshes;
+
+		bool bIsSkeletalMeshEntryPoint = true;
 
         //! Type used to represent the activation conditions regarding states
         //! This is the state mask for the states in which this surface must be added. If it
@@ -186,6 +268,7 @@ namespace UE::Mutable::Private
 			// This conditions is the condition of the object defining this surface which may not
 			// be the parent object where this surface will be added.
             Ptr<ASTOp> ObjectCondition;
+            Ptr<ASTOp> MeshCondition;
 
             // This is filled in the first pass.
             StateCondition StateCondition;
@@ -205,7 +288,7 @@ namespace UE::Mutable::Private
 		//! Store the conditions that enable every modifier.
 		struct FModifier
 		{
-            const NodeModifier* Node = nullptr;
+            const NodeSurfaceModifier* Node = nullptr;
 
             // List of tags that are required to apply this modifier
 			TArray<FString> PositiveTags;
@@ -258,19 +341,25 @@ namespace UE::Mutable::Private
 
 			/** Cache for generic parameters. */
 			TMap< Ptr<const Node>, Ptr<ASTOpParameter> > GenericParametersCache;
-
-			/** For mesh parameters we generate a different result for each LOD. */
-			TMap< Ptr<const NodeMeshParameter>, TArray<TPair<Ptr<ASTOpParameter>, FMeshGenerationResult>> > MeshParametersCache;
 		};
 		FSafeParameterNodes ParameterNodes;
 
 	private:
 
-        struct FConditionContext
-        {
-            Ptr<ASTOp> ObjectCondition;
-        };
-		TArray< FConditionContext > CurrentCondition;
+		struct FConditionContext
+		{
+			void Push(Ptr<ASTOp> InCurrentCondition, bool bStartLocalPath = false);
+			void Pop();
+
+			void GetCurrent(Ptr<ASTOp>& OutPathCondition, Ptr<ASTOp>& OutLocalPathCondition);
+
+		private:
+
+			TArray<Ptr<ASTOp>> PathConditions;
+			TArray<Ptr<ASTOp>> LocalPathConditions;
+
+		};
+		FConditionContext ConditionContext;
 
         //!
 		TArray< StateCondition > CurrentStateCondition;
@@ -278,6 +367,8 @@ namespace UE::Mutable::Private
 		/** When processing surfaces, this is the parent component the surfaces may be added to. */
         const NodeComponentNew* CurrentComponent = nullptr;
 
+		FName CurrentSkeletalMeshName;
+		
         //! Current relevant tags so far. Used during traversal.
 		TArray<FString> CurrentPositiveTags;
 		TArray<FString> CurrentNegativeTags;

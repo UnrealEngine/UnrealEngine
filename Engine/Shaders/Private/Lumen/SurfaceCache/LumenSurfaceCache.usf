@@ -28,9 +28,8 @@ float TexelCullingHeightBias;
 
 #define SURFACE_LAYER_DEPTH 0
 #define SURFACE_LAYER_ALBEDO 1
-#define SURFACE_LAYER_OPACITY 2
-#define SURFACE_LAYER_NORMAL 3
-#define SURFACE_LAYER_EMISSIVE 4
+#define SURFACE_LAYER_NORMAL 2
+#define SURFACE_LAYER_EMISSIVE 3
 
 void LumenCardCopyPS(
 	float4 Position : SV_POSITION,
@@ -115,21 +114,6 @@ void LumenCardCopyPS(
 		}
 		#endif
 	}
-	#elif SURFACE_LAYER == SURFACE_LAYER_OPACITY
-	{
-		#if COMPRESS
-		{
-			float BlockTexels[16];
-			ReadBlockAlpha(SourceAlbedoAtlas, GlobalPointClampedSampler, AtlasUV - OneOverSourceAtlasSize, OneOverSourceAtlasSize, BlockTexels);
-			RWAtlasBlock2[WriteCoord] = CompressBC4Block(BlockTexels);
-		}
-		#else
-		{
-			float Opacity = Texture2DSampleLevel(SourceAlbedoAtlas, GlobalPointClampedSampler, AtlasUV, 0).w;
-			OutColor0 = float4(Opacity, 0.0f, 0.0f, 0.0f);
-		}
-		#endif
-	}
 	#elif SURFACE_LAYER == SURFACE_LAYER_NORMAL
 	{
 		#if COMPRESS
@@ -164,7 +148,6 @@ void LumenCardCopyPS(
 	#endif
 }
 
-Texture2D SourceOpacityAtlas;
 Buffer<uint4> SourceCardData;
 
 void LumenCardResamplePS(
@@ -231,11 +214,10 @@ void LumenCardResamplePS(
 
 				float Depth = dot(TexelDepths, TexelWeights);
 				float3 Albedo = SampleSurfaceCacheAtlas(SourceAlbedoAtlas, CardSample.PhysicalAtlasUV, TexelWeights);
-				float Opacity = SampleSurfaceCacheAtlas(SourceOpacityAtlas, CardSample.PhysicalAtlasUV, TexelWeights).x;
 				float2 Normal = SampleSurfaceCacheAtlas(SourceNormalAtlas, CardSample.PhysicalAtlasUV, TexelWeights).xy;
 				float3 Emissive = SampleSurfaceCacheAtlas(SourceEmissiveAtlas, CardSample.PhysicalAtlasUV, TexelWeights);
 
-				OutAlbedoOpacity = float4(Albedo, Opacity);
+				OutAlbedoOpacity = float4(Albedo, /*Opacity*/ 1.0f);
 				OutNormal = float4(Normal, 0.0f, 1.0f);
 				OutEmissive = float4(Emissive, 0.0f);
 				OutDepth = 1.0f - Depth;
@@ -282,15 +264,6 @@ void ClearCompressedAtlasCS(
 				BlockTexels[TexelIndex] = ClearValue;
 			}
 			RWAtlasBlock4[WriteCoord] = CompressBC7Block(BlockTexels);
-		}
-		#elif SURFACE_LAYER == SURFACE_LAYER_OPACITY
-		{
-			float BlockTexels[16];
-			for (uint TexelIndex = 0; TexelIndex < 16; ++TexelIndex)
-			{
-				BlockTexels[TexelIndex] = ClearValue.x;
-			}
-			RWAtlasBlock2[WriteCoord] = CompressBC4Block(BlockTexels);
 		}
 		#elif SURFACE_LAYER == SURFACE_LAYER_NORMAL
 		{

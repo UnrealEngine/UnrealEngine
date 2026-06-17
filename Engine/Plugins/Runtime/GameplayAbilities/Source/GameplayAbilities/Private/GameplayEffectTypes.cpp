@@ -44,19 +44,17 @@ static FAutoConsoleVariableRef CVarWarnIfTryingToReplicateNotSupportedActorRefer
 }
 #endif
 
-static bool bUseMultiplyCompoundFix = true;
-static FAutoConsoleVariableRef CVarUseMultiplyCompoundFix(
-	TEXT("AbilitySystem.UseMultiplyCompundFix"),
-	bUseMultiplyCompoundFix,
-	TEXT("True/False - Add proper logic for compound multiplication in stackable GEs."),
-	ECVF_Default);
-
 TAutoConsoleVariable<bool> CVarReplicateTagCountContainerWithIris(
 		TEXT("AbilitySystem.Fix.ReplicateTagCountContainerWithIris"),
 		false,
-		TEXT("Default: True.  When true will use Iris serialization for Gameplay Tag Count Container enabling tag rep state promotion with iris."),
+		TEXT("Default: False.  When true will use Iris serialization for Gameplay Tag Count Container enabling tag rep state promotion with iris."),
 		ECVF_Default);
 
+TAutoConsoleVariable<bool> CVarGESimOnlyTags(
+		TEXT("AbilitySystem.Fix.GESimOnlyTags"),
+		true,
+		TEXT("Default: True.  When active GE's will use the SimOnly tag replication state so that owning client lets the GEs manage their own tags"),
+		ECVF_Default);
 
 FGameplayModEvaluationChannelSettings::FGameplayModEvaluationChannelSettings()
 {
@@ -141,16 +139,9 @@ float GameplayEffectUtilities::ComputeStackedModifierMagnitude(float BaseCompute
 	if (ModOp != EGameplayModOp::Override)
 	{
 		StackMag -= OperationBias;
-		if (bUseMultiplyCompoundFix)
+		if (ModOp == EGameplayModOp::MultiplyCompound)
 		{
-			if (ModOp == EGameplayModOp::MultiplyCompound)
-			{
-				StackMag = FMath::Pow(StackMag, StackCount);
-			}
-			else
-			{
-				StackMag *= StackCount;
-			}
+			StackMag = FMath::Pow(StackMag, StackCount);
 		}
 		else
 		{
@@ -537,18 +528,26 @@ public:
 bool FGameplayTagCountContainer::NetDeltaSerialize(FNetDeltaSerializeInfo & DeltaParams)
 {
 	bool bPackCount = false;
-	
-	if (DeltaParams.Writer)
+
+	// Determine if we are replicating as a NetOwner
+	bool bNetOwner = false;
+	if (DeltaParams.Connection)
 	{
-		bool bIsOwner = false;
-		if (AActor* OwnerActor = Cast<UActorComponent>(DeltaParams.Object)->GetOwner())
+		AActor* OwnerActor = nullptr;
+		if (UActorComponent* ParentComponent = Cast<UActorComponent>(DeltaParams.Object))
 		{
-			if (UNetConnection* OwnerNetConnection = OwnerActor->GetNetConnection())
-			{
-				bIsOwner = OwnerNetConnection == DeltaParams.Connection;
-			}
+			OwnerActor = ParentComponent->GetOwner();
 		}
-		
+		else
+		{
+			OwnerActor = Cast<AActor>(DeltaParams.Object);
+		}
+
+		bNetOwner = OwnerActor && (OwnerActor->GetNetConnection() == DeltaParams.Connection);
+	}
+
+	if (DeltaParams.Writer)
+	{		
 		FBitWriter& Writer = *DeltaParams.Writer;
 
 		FNetGameplayTagCountContainerState* OldState = static_cast<FNetGameplayTagCountContainerState*>(DeltaParams.OldState);
@@ -580,13 +579,19 @@ bool FGameplayTagCountContainer::NetDeltaSerialize(FNetDeltaSerializeInfo & Delt
 				});
 
 			// Warn if the ReplicationState ever changed; it's an indication that the code that uses it has conflicting tag count requirements
-			UE_CLOG(OldItem && OldItem->ReplicationState > CountItem.ReplicationState, LogAbilitySystem, Warning,
-				TEXT("Existing tag: %s with \"%s\" replication state now serializing with state \"%s\""), 
+			UE_CLOGF(OldItem && OldItem->ReplicationState > CountItem.ReplicationState, LogAbilitySystem, Warning,
+				"Existing tag: %ls with \"%ls\" replication state now serializing with state \"%ls\"", 
 				*CountItem.Tag.ToString(), *UEnum::GetDisplayValueAsText(OldItem->ReplicationState).ToString(), *UEnum::GetDisplayValueAsText(CountItem.ReplicationState).ToString());
 
 			if (CountItem.ReplicationState == EGameplayTagReplicationState::None)
 			{
 				// We don't replicate this tag, so don't save its state
+				continue;
+			}
+			
+			// if the state is SimulatedOnly we want to skip sending this tag to the owner
+			if (CVarGESimOnlyTags.GetValueOnAnyThread() && CountItem.ReplicationState == EGameplayTagReplicationState::SimulatedTagOnly && bNetOwner)
+			{
 				continue;
 			}
 
@@ -595,7 +600,7 @@ bool FGameplayTagCountContainer::NetDeltaSerialize(FNetDeltaSerializeInfo & Delt
 			NewItem.Tag = CountItem.Tag;
 			NewItem.ReplicationState = CountItem.ReplicationState;
 
-			bPackCount = CountItem.ReplicationState >= (bIsOwner ? EGameplayTagReplicationState::CountToOwner : EGameplayTagReplicationState::TagAndCountToAll);
+			bPackCount = CountItem.ReplicationState >= (bNetOwner ? EGameplayTagReplicationState::CountToOwner : EGameplayTagReplicationState::TagAndCountToAll);
 			NewItem.Count = bPackCount ? CountItem.Count : 1;
 			
 			if (!OldItem)
@@ -613,7 +618,16 @@ bool FGameplayTagCountContainer::NetDeltaSerialize(FNetDeltaSerializeInfo & Delt
 
 			Removals.RemoveSingleSwap(*OldItem);
 		}
-
+		
+		for (int idx = 0; idx < Removals.Num(); idx++)
+		{
+			// if the state is SimulatedOnly we want to skip sending this tag removal to the owner
+			if (CVarGESimOnlyTags.GetValueOnAnyThread() && Removals[idx].ReplicationState == EGameplayTagReplicationState::SimulatedTagOnly && bNetOwner)
+			{
+				Removals.RemoveAtSwap(idx, EAllowShrinking::No);
+				--idx;
+			}
+		}
 		uint32 NumRemovals = Removals.Num();
 
 		// If there's no changes between the states we can just leave
@@ -651,7 +665,7 @@ bool FGameplayTagCountContainer::NetDeltaSerialize(FNetDeltaSerializeInfo & Delt
 		{
 			FNetGameplayTagCountContainerState::FGameplayTagCountStateItem& NewItem = NewState->TagStates[Idx];
 			// only pack count if we're sending to the correct client for the replication state.
-			bPackCount = NewItem.ReplicationState >= (bIsOwner ? EGameplayTagReplicationState::CountToOwner : EGameplayTagReplicationState::TagAndCountToAll);
+			bPackCount = NewItem.ReplicationState >= (bNetOwner ? EGameplayTagReplicationState::CountToOwner : EGameplayTagReplicationState::TagAndCountToAll);
 			NewItem.Tag.NetSerialize(Writer, DeltaParams.Map, bTagSuccess);
 			Writer.SerializeBits(&bPackCount, 1);
 			if (bPackCount)
@@ -694,13 +708,28 @@ bool FGameplayTagCountContainer::NetDeltaSerialize(FNetDeltaSerializeInfo & Delt
 			{
 				NewCount = 1;
 				UpdatedItem.Tag.NetSerialize(Reader, DeltaParams.Map, bTagSuccess);
+
+				// We need to reconstruct the ReplicationState because of the MultiServerProxy which needs to pass this
+				// data along (and thus it needs to know what to Serialize). We start by assuming it's TagOnly.
+				EGameplayTagReplicationState InferredReplicationState = EGameplayTagReplicationState::TagOnly;
+
 				Reader.SerializeBits(&bPackCount, 1);
 				if (bPackCount)
 				{
+					FGameplayTagCountItem* ExistingItem = Items.FindByPredicate(
+						[&UpdatedItem](const FGameplayTagCountItem& ExistingItem)
+						{
+							return ExistingItem.Tag == UpdatedItem.Tag;
+						});
+
+					// If we're receiving a count, then we are at least CountToOwner, and possibly TagAndCountToAll if we ever receive this on a non-owning connection.
+					InferredReplicationState = bNetOwner ? EGameplayTagReplicationState::CountToOwner : EGameplayTagReplicationState::TagAndCountToAll;
+					InferredReplicationState = ExistingItem ? FMath::Max(ExistingItem->ReplicationState, InferredReplicationState) : InferredReplicationState;
+
 					Reader.SerializeIntPacked(NewCount);
 				}
 
-				SetTagCount(UpdatedItem.Tag, NewCount, EGameplayTagReplicationState::None);
+				SetTagCount(UpdatedItem.Tag, NewCount, InferredReplicationState);
 			}
 		}
 	}
@@ -808,7 +837,7 @@ bool FGameplayTagCountContainer::UpdateExplicitTags(const FGameplayTag& Tag, con
 	}
 	else
 	{
-		ABILITY_LOG(Warning, TEXT("Attempted to remove tag: %s from tag count container, but it is not explicitly in the container!"), *Tag.ToString());
+		ABILITY_LOG(Verbose, TEXT("Attempted to remove tag: %s from tag count container, but it is not explicitly in the container!"), *Tag.ToString());
 		return false;
 	}
 
@@ -1735,13 +1764,15 @@ void FMinimalReplicationTagCountMap::UpdateOwnerTagMap()
 
 	if (Owner)
 	{
-		for (auto It = TagMap.CreateIterator(); It; ++It)
+		// We need to copy the TagMap since changing a tag count can cause side effects such as adding or removing other tags
+		TMap<FGameplayTag,int32> TagMapCopy = TagMap;
+		for (auto It = TagMapCopy.CreateConstIterator(); It; ++It)
 		{
 			const FGameplayTag Tag = It->Key;
 			const int32 NewValue = It->Value;
 
 			Owner->SetTagMapCount(Tag, NewValue);
-			UE_CLOG((NewValue != It->Value), LogAbilitySystem, Warning, TEXT("Callback for SetTagMapCount(%s, %d) caused its own TagCount to change to %d (likely an unwanted recursion in your registered TagChanged Listeners)"), *Tag.ToString(), NewValue, It->Value);
+			UE_CLOGF((NewValue != It->Value), LogAbilitySystem, Warning, "Callback for SetTagMapCount(%ls, %d) caused its own TagCount to change to %d (likely an unwanted recursion in your registered TagChanged Listeners)", *Tag.ToString(), NewValue, It->Value);
 		}
 
 		for (auto It = TagMap.CreateIterator(); It; ++It)
@@ -1757,4 +1788,3 @@ void FMinimalReplicationTagCountMap::UpdateOwnerTagMap()
 }
 
 #undef LOCTEXT_NAMESPACE
-

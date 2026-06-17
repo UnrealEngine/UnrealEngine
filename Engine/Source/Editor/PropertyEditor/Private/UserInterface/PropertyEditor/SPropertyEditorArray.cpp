@@ -59,23 +59,8 @@ void SPropertyEditorArray::GetDesiredWidth(float& OutMinDesiredWidth, float& Out
 
 FText SPropertyEditorArray::GetArrayTextValue() const
 {
-	void* ValueAddress;
-	FPropertyAccess::Result GetValResult = PropertyEditor->GetPropertyHandle()->GetValueData(ValueAddress);
-
-	if (GetValResult == FPropertyAccess::MultipleValues)
-	{
-		return PropertyEditorConstants::DefaultUndeterminedText;
-	}
-
-	const int32 NumChildNodes = PropertyEditor->GetPropertyNode()->GetNumChildNodes();
-	if (NumChildNodes <= 1)
-	{
-		return FText::Format(LOCTEXT("SingleArrayItemFmt", "{0} Array element"), FText::AsNumber(NumChildNodes));
-	}
-	else
-	{
-		return FText::Format(LOCTEXT("NumArrayItemsFmt", "{0} Array elements"), FText::AsNumber(NumChildNodes));
-	}
+	check(PropertyEditor.IsValid());
+	return PropertyEditorHelpers::GetNumElementsText(LOCTEXT("ArrayText", "Array"), *PropertyEditor.Get());
 }
 
 bool SPropertyEditorArray::CanEdit() const

@@ -16,9 +16,7 @@ public:
 
 	FGenericPlatformSoftwareCursor();
 
-	virtual ~FGenericPlatformSoftwareCursor()
-	{
-	}
+	virtual ~FGenericPlatformSoftwareCursor() = default;
 
 	virtual FVector2D GetPosition() const override
 	{

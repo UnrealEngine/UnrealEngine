@@ -7,18 +7,6 @@
 #include "Misc/CString.h"
 #include "Misc/ScopeExit.h"
 
-static inline uint64_t NextPowerOfTwo(uint64_t x)
-{
-	x -= 1;
-	x |= (x >> 1);
-	x |= (x >> 2);
-	x |= (x >> 4);
-	x |= (x >> 8);
-	x |= (x >> 16);
-
-	return x + 1;
-}
-
 template <typename C>
 TStringBuilderBase<C>::~TStringBuilderBase()
 {
@@ -36,7 +24,7 @@ void TStringBuilderBase<C>::Extend(SIZE_T ExtraCapacity)
 		SIZE_T(CurPos - Base), SIZE_T(End - Base), ExtraCapacity);
 
 	const SIZE_T OldCapacity = End - Base;
-	const SIZE_T NewCapacity = FPlatformMath::Max<SIZE_T>(NextPowerOfTwo(OldCapacity + ExtraCapacity), 32);
+	const SIZE_T NewCapacity = FPlatformMath::Max<SIZE_T>(FMath::RoundUpToPowerOfTwo64(OldCapacity + ExtraCapacity), 32);
 
 	C* NewBase = (C*)AllocBuffer(NewCapacity);
 
@@ -74,22 +62,27 @@ TStringBuilderBase<C>& TStringBuilderBase<C>::AppendV(const C* Fmt, va_list Args
 {
 	for (;;)
 	{
-		if (const int32 RemainingSize = (int32)(End - CurPos))
-		{
-			va_list ArgPack;
-			va_copy(ArgPack, Args);
-			const int32 Result = TCString<C>::GetVarArgs(CurPos, RemainingSize, Fmt, ArgPack);
-			va_end(ArgPack);
+		const int32 RemainingSize = (int32)(End - CurPos);
 
-			if (Result >= 0 && Result < RemainingSize)
-			{
-				CurPos += Result;
-				return *this;
-			}
+		va_list ArgPack;
+		va_copy(ArgPack, Args);
+		const int32 RequiredSize = TCString<C>::FormatV(CurPos, RemainingSize, Fmt, ArgPack);
+		va_end(ArgPack);
+
+		if (RequiredSize < 0)
+		{
+			UE_DEBUG_BREAK();
+			return *this;
 		}
 
-		// Total size will be rounded up to the next power of two. Start with at least 64.
-		Extend(64);
+		if (RequiredSize < RemainingSize)
+		{
+			CurPos += RequiredSize;
+			return *this;
+		}
+
+		// Total size will be rounded up to the next power of two.
+		Extend(RequiredSize - RemainingSize + 1);
 	}
 }
 

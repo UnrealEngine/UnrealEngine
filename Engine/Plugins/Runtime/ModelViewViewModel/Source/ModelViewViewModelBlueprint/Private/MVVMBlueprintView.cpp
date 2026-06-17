@@ -12,6 +12,7 @@
 #include "WidgetBlueprint.h"
 #include "UObject/AssetRegistryTagsContext.h"
 #include "UObject/FortniteMainBranchObjectVersion.h"
+#include "View/MVVMViewModelContextResolver.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MVVMBlueprintView)
 
@@ -416,6 +417,11 @@ TArray<FText> UMVVMBlueprintView::GetBindingMessages(FGuid Id, UE::MVVM::EBindin
 	return Results;
 }
 
+bool UMVVMBlueprintView::HasBindingMessage(FGuid Id) const
+{
+	return BindingMessages.Find(Id) != nullptr;
+}
+
 bool UMVVMBlueprintView::HasBindingMessage(FGuid Id, UE::MVVM::EBindingMessageType InMessageType) const
 {
 	if (const TArray<UE::MVVM::FBindingMessage>* FoundBindingMessages = BindingMessages.Find(Id))
@@ -639,11 +645,11 @@ void UMVVMBlueprintView::PostLoad()
 
 	GetOuterUMVVMWidgetBlueprintExtension_View()->ConditionalPostLoad();
 	GetOuterUMVVMWidgetBlueprintExtension_View()->GetWidgetBlueprint()->ConditionalPostLoad();
+	UWidgetBlueprint* ThisWidgetBlueprint = GetOuterUMVVMWidgetBlueprintExtension_View()->GetWidgetBlueprint();
 
 	// Make sure all bindings uses the skeletal class
 	if (GetLinkerCustomVersion(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::MVVMConvertPropertyPathToSkeletalClass)
 	{
-		const UWidgetBlueprint* ThisWidgetBlueprint = GetOuterUMVVMWidgetBlueprintExtension_View()->GetWidgetBlueprint();
 		for (FMVVMBlueprintViewBinding& Binding : Bindings)
 		{
 			for (const FMVVMBlueprintFieldPath& FieldPath : Binding.SourcePath.GetFieldPaths())
@@ -664,7 +670,6 @@ void UMVVMBlueprintView::PostLoad()
 
 	if (GetLinkerCustomVersion(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::MVVMPropertyPathSelf)
 	{
-		const UWidgetBlueprint* ThisWidgetBlueprint = GetOuterUMVVMWidgetBlueprintExtension_View()->GetWidgetBlueprint();
 		auto DeprecateSelfPath = [ThisWidgetBlueprint](FMVVMBlueprintPropertyPath& Path) -> bool
 		{
 			Path.GetSource(ThisWidgetBlueprint);
@@ -672,10 +677,64 @@ void UMVVMBlueprintView::PostLoad()
 		};
 		UE::MVVM::Private::ForEachPropertyPath_Update(this, DeprecateSelfPath, false);
 	}
+
+	for (FMVVMBlueprintViewModelContext& ViewModelContext : AvailableViewModels)
+	{
+		if (UMVVMViewModelContextResolver* ResolverObject = ViewModelContext.Resolver)
+		{
+			if (!ResolverObject->HasAnyFlags(RF_Public))
+			{
+				ResolverObject->SetFlags(RF_Public);
+			}
+			if (ResolverObject->GetOuter() == ThisWidgetBlueprint->GetPackage())
+			{
+				ResolverObject->Rename(nullptr, ThisWidgetBlueprint, REN_DontCreateRedirectors | REN_NonTransactional);
+			}
+			else
+			{
+				// We need to explicitly clear up resolver redirectors, they were created when the resolver was moved to the correct package. 
+				// Now REN_DontCreateRedirectors flag is added to ensure these redirectors are not created. But we still need to clear the existing ones.
+				// Redirectors are not needed here because the resolver was not RF_Public before, it's only being made public at the same time as the package change.
+				UObjectRedirector* FoundResolverRedirector = nullptr;
+				ForEachObjectWithPackage(ThisWidgetBlueprint->GetPackage(), [ResolverObject, &FoundResolverRedirector](UObject* Object)
+					{
+						if (UObjectRedirector* Redirector = Cast<UObjectRedirector>(Object))
+						{
+							if (Redirector->DestinationObject == ResolverObject)
+							{
+								Redirector->ClearFlags(RF_Public | RF_Standalone);
+								Redirector->DestinationObject = nullptr;
+								return false;
+							}
+						}
+						return true;
+					}, EGetObjectsFlags::None);
+			}
+		}
+	}
 }
 
 void UMVVMBlueprintView::PreSave(FObjectPreSaveContext Context)
 {
+	// Cleanup Event and Conditions to prevent BP compilation issues
+	for (int32 EventIndex = Conditions.Num() - 1; EventIndex >= 0; --EventIndex)
+	{
+		UMVVMBlueprintViewCondition* Condition = Conditions[EventIndex];
+		if (Condition == nullptr)
+		{
+			Conditions.RemoveAt(EventIndex);
+		}
+	}
+
+	for (int32 ConditionIndex = Events.Num() - 1; ConditionIndex >= 0; --ConditionIndex)
+	{
+		UMVVMBlueprintViewEvent* Event = Events[ConditionIndex];
+		if (Event == nullptr)
+		{
+			Events.RemoveAt(ConditionIndex);
+		}
+	}
+
 	UWidgetBlueprint* WidgetBlueprint = GetOuterUMVVMWidgetBlueprintExtension_View()->GetWidgetBlueprint();
 	for (FMVVMBlueprintViewBinding& Binding : Bindings)
 	{

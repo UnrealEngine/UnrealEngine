@@ -142,7 +142,7 @@ TEST_CASE_NAMED(FParsingUnitTests, "System::Core::Math::Unit Parsing", "[Applica
 		TValueOrError<FNumericUnit<double>, FText> Result = UnitConversion::TryParseExpression(Test.Expression, Test.UnderlyingUnit, ExistingValue);
 		if (Result.IsValid())
 		{
-			const bool IsEqual = IsRoughlyEqual(Result.GetValue().ConvertTo(Test.UnderlyingUnit).GetValue().Value, Test.ExpectedValue, 1e-6);
+			const bool IsEqual = IsRoughlyEqual(Result.GetValue().ConvertTo(Test.UnderlyingUnit).GetValue().Value, Test.ExpectedValue, 1e-6f);
 			CHECK_MESSAGE(FString::Printf(TEXT("Parsing of expression \"%s\" failed. Expected %f but got %f."),
 					Test.Expression,
 					Test.ExpectedValue,

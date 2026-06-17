@@ -392,7 +392,7 @@ export const ToolView: React.FC = () => {
 
    return <Stack className={hordeClasses.horde}>
       <TopNav />
-      <Breadcrumbs items={[{ text: 'Tools' }]} />
+      <Breadcrumbs items={[{ text: 'Tools' }, { text: 'Downloads' }]} />
       <ToolViewInner />
    </Stack>
 };

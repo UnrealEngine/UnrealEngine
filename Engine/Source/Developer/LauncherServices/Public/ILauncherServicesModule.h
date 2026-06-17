@@ -75,7 +75,7 @@ public:
 public:
 
 	/** Virtual destructor. */
-	virtual ~ILauncherServicesModule( ) { }
+	virtual ~ILauncherServicesModule( ) = default;
 
 public:
 	/**

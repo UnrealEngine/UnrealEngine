@@ -25,10 +25,10 @@ public:
 #endif
 
 	/** Return the PresetSaveDir path relative to the project. */
-	FString GetResolvedPresetSaveDir() const;
+	TAKERECORDER_API FString GetResolvedPresetSaveDir() const;
 
 	/** Sets the default location for the present saved directory. */
-	void SetPresetSaveDir(const FString& InPath);
+	TAKERECORDER_API void SetPresetSaveDir(const FString& InPath);
 
 	/** User settings that should be passed to a recorder instance */
 	UPROPERTY(config, EditAnywhere, BlueprintReadOnly, Category="User Settings", meta=(ShowOnlyInnerProperties))

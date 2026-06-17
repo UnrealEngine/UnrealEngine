@@ -120,6 +120,7 @@ private:
 	LAYOUT_FIELD(TMemoryImageArray<FShaderUniformBufferParameter>, ParameterCollectionUniformBuffers);
 
 	LAYOUT_FIELD(FShaderUniformBufferParameter, MaterialUniformBuffer);
+	LAYOUT_FIELD(FShaderUniformBufferParameter, MaterialUniformBufferVS);
 
 	// Only needed to avoid unbound parameter error
 	// This texture is bound as an UAV (RWTexture) and so it must be bound together with any RT. So it actually bound but not as part of the material

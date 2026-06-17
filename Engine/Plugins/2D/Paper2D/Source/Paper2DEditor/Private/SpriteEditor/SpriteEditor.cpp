@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SpriteEditor/SpriteEditor.h"
+
+#include "EditorModeManager.h"
 #include "Framework/Commands/UICommandList.h"
 #include "Widgets/Text/STextBlock.h"
 #include "IDetailsView.h"
@@ -566,6 +568,12 @@ void FSpriteEditor::CreateEditorModeManager()
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	ViewportClient->TakeOwnershipOfModeManager(EditorModeManager);
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	if (FEditorModeTools* const ModeTools = ViewportClient->GetModeTools())
+	{
+		// Opt out of new ITF gizmos and viewport inputs for now
+		ModeTools->SetSupportsViewportITF(false);
+	}
 }
 
 void FSpriteEditor::SetSpriteBeingEdited(UPaperSprite* NewSprite)

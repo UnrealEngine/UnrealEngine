@@ -4,7 +4,7 @@
 #include "MuT/ASTOpMeshAddMetadata.h"
 #include "MuT/ASTOpSwitch.h"
 #include "MuT/ASTOpMeshPrepareLayout.h"
-#include "MuR/ModelPrivate.h"
+#include "MuR/Model.h"
 #include "MuR/RefCounted.h"
 #include "MuR/Types.h"
 #include "HAL/PlatformMath.h"
@@ -38,10 +38,13 @@ namespace UE::Mutable::Private
 	}
 
 
-	uint64 ASTOpMeshMaskDiff::Hash() const
+	uint32 ASTOpMeshMaskDiff::Hash() const
 	{
-		uint64 Result = std::hash<void*>()(Source.child().get());
-		hash_combine(Result, Fragment.child().get());
+		uint32 Result = GetTypeHash(GetOpType());
+
+		Result = HashCombineFast(Result, GetTypeHash(Source));
+		Result = HashCombineFast(Result, GetTypeHash(Fragment));
+		
 		return Result;
 	}
 
@@ -65,16 +68,24 @@ namespace UE::Mutable::Private
 	void ASTOpMeshMaskDiff::Link(FProgram& Program, FLinkerOptions*)
 	{
 		// Already linked?
-		if (!linkedAddress)
+		if (!LinkedAddress)
 		{
-			OP::MeshMaskDiffArgs Args;
+			FOperation::MeshMaskDiffArgs Args;
 			FMemory::Memzero(Args);
 
-			if (Source) Args.Source = Source->linkedAddress;
-			if (Fragment) Args.Fragment = Fragment->linkedAddress;
+			if (Source) 
+			{
+				Args.Source = Source->LinkedAddress;
+			}
 
-			linkedAddress = (OP::ADDRESS)Program.OpAddress.Num();
-			Program.OpAddress.Add(Program.ByteCode.Num());
+			if (Fragment) 
+			{
+				Args.Fragment = Fragment->LinkedAddress;
+			}
+
+			++Program.NumOps;
+			LinkedAddress = MakeProgramAddress(GetOpType(), Program.ByteCode.Num());
+			
 			AppendCode(Program.ByteCode, GetOpType());
 			AppendCode(Program.ByteCode, Args);
 		}
@@ -148,7 +159,7 @@ namespace UE::Mutable::Private
 		}
 
 		// If we didn't optimize the fragment, see ifg we can optimize the source.
-		if (!ResultOp)
+		if (!ResultOp && Source)
 		{
 			EOpType SourceType = Source->GetOpType();
 			switch (SourceType)

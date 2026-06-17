@@ -6,17 +6,11 @@
 
 #include "PVEditorSettings.generated.h"
 
-UENUM()
-enum class EPVExportType
-{
-	Selection	UMETA(DisplayName = "Selected output(s) node"),
-	BatchExport UMETA(DisplayName = "Batch export")
-};
-
 UCLASS(MinimalAPI, config=EditorPerProjectUserSettings, meta = (DisplayName = "Procedural Vegetation Editor Settings"))
 class UPVEditorSettings : public UObject
 {
 	GENERATED_BODY()
+
 public:
 	/** Color used for data pins of type GrowthData */
 	UPROPERTY(EditAnywhere, config, Category = Node, meta = (HideAlphaChannel))
@@ -40,8 +34,17 @@ public:
 	bool bShowScaleVisualization = false;
 
 	UPROPERTY(EditAnywhere, config, Category = Export)
+	bool bShowStats = true;
+
+	UPROPERTY(EditAnywhere, config, Category = Export)
 	bool bAutoFocusViewport = false;
 
-	UPROPERTY(EditAnywhere, config, Category = Settings)
-	EPVExportType ExportType = EPVExportType::Selection;
+	UPROPERTY(EditAnywhere, config, Category = Viewport)
+	bool bUseMeshSkeletonPreview = false;
+	
+	UPROPERTY(EditAnywhere, config, Category = Viewport, meta = (UIMin=0.0f, ClampMin=0.0f))
+	float PointScaleBias = 1.2f;
+	
+	UPROPERTY(EditAnywhere, config, Category = Viewport)
+	FLinearColor SkeletonDefaultColor = FLinearColor::White;
 };

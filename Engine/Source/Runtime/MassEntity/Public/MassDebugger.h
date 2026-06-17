@@ -19,12 +19,14 @@
 class FOutputDevice;
 class FStructOnScope;
 class UMassProcessor;
+class UWorld;
 struct FMassEntityQuery;
 struct FMassEntityManager;
 struct FMassArchetypeHandle;
 struct FMassArchetypeChunk;
 struct FMassFragmentRequirements;
 struct FMassFragmentRequirementDescription;
+struct FMassExecutionContext;
 enum class EMassFragmentAccess : uint8;
 enum class EMassFragmentPresence : uint8;
 #endif // WITH_MASSENTITY_DEBUG
@@ -40,12 +42,18 @@ namespace UE::Mass::Debug
 		int32 EntitiesCountPerChunk = 0;
 		/** Number of allocated chunks. */
 		int32 ChunksCount = 0;
-		/** Total amount of memory taken by this archetype */
+		/** Total amount of memory taken by this archetype. Includes SparseElementsBookkeepingSize. */
 		SIZE_T AllocatedSize = 0;
 		/** How much memory allocated for entities is being unused */
 		SIZE_T WastedEntityMemory = 0;
 		/** Total amount of memory needed by a single entity */
 		SIZE_T BytesPerEntity = 0;
+		/**
+		 * Memory used by per-chunk sparse element bookkeeping (FChunkSparseElements). Reported as a subset
+		 * of AllocatedSize so it can be displayed separately. Will be zero for archetypes whose chunks
+		 * carry no sparse elements.
+		 */
+		SIZE_T SparseElementsBookkeepingSize = 0;
 	};
 
 	using FProcessorProviderFunction = TFunction<void(TArray<const UMassProcessor*>&)>;
@@ -124,9 +132,16 @@ namespace UE::Mass::Debug
 	MASSENTITY_API extern bool IsDebuggingEntity(FMassEntityHandle Entity, FColor* OutEntityColor = nullptr);
 	MASSENTITY_API extern FColor GetEntityDebugColor(FMassEntityHandle Entity);
 
+	/**
+	 * Fetches the right world to draw the debug drawing in, depending on the state of mass.debug.ServerPIEDebugDrawMode.
+	 * Makes sense only in PIE, nop for other cases. Will return nullptr if drawing shouldn't be attempted,
+	 * for example when mass.debug.ServerPIEDebugDrawMode = 1 and the call is on client.
+	 */
+	MASSENTITY_API extern UWorld* GetDebugDrawWorld(const FMassExecutionContext& Context);
+
 	inline EMessageSeverity::Type MassSeverityToMessageSeverity(EMessageSeverity::Type OriginalSeverity, EMassDebugMessageSeverity MassSeverity)
 	{
-		static constexpr EMessageSeverity::Type ConversionMap[int(EMassDebugMessageSeverity::MAX)] =
+		static constexpr EMessageSeverity::Type ConversionMap[static_cast<int32>(EMassDebugMessageSeverity::MAX)] =
 		{
 			/*EMassDebugMessageSeverity::Error=*/EMessageSeverity::Error,
 			/*EMassDebugMessageSeverity::Warning=*/EMessageSeverity::Warning,
@@ -134,7 +149,7 @@ namespace UE::Mass::Debug
 		};
 		return MassSeverity == EMassDebugMessageSeverity::Default 
 			? OriginalSeverity
-			: ConversionMap[int(MassSeverity)];
+			: ConversionMap[static_cast<int32>(MassSeverity)];
 	}
 } // namespace UE::Mass::Debug
 
@@ -165,7 +180,10 @@ struct FMassDebugger
 		explicit FEnvironment(FMassEntityManager& InEntityManager);
 		~FEnvironment();
 
-		bool IsValid() const { return EntityManager.IsValid(); }
+		bool IsValid() const
+		{
+			return EntityManager.IsValid();
+		}
 
 		void ClearBreakpoints();
 	};
@@ -187,7 +205,8 @@ struct FMassDebugger
 
 	static MASSENTITY_API void ForEachArchetype(const FMassEntityManager& EntityManager, const UE::Mass::Debug::FArchetypeFunction& Function);
 	static MASSENTITY_API TArray<FMassArchetypeHandle> GetAllArchetypes(const FMassEntityManager& EntityManager);
-	static MASSENTITY_API const FMassArchetypeCompositionDescriptor& GetArchetypeComposition(const FMassArchetypeHandle& ArchetypeHandle);
+	static MASSENTITY_API FMassArchetypeCompositionDescriptor GetArchetypeComposition(const FMassArchetypeHandle& ArchetypeHandle);
+	static MASSENTITY_API FMassElementBitSet GetArchetypeSparseElementsBitset(const FMassArchetypeHandle& ArchetypeHandle);
 
 	static MASSENTITY_API uint64 GetArchetypeTraceID(const FMassArchetypeData& ArchetypeData);
 	static MASSENTITY_API uint64 GetArchetypeTraceID(const FMassArchetypeHandle& ArchetypeHandle);
@@ -199,7 +218,7 @@ struct FMassDebugger
 	static MASSENTITY_API const FMassArchetypeData* GetArchetypeData(const FMassArchetypeHandle& ArchetypeHandle);
 	static MASSENTITY_API void EnumerateChunks(const FMassArchetypeData& Archetype, TFunctionRef<void(const FMassArchetypeChunk&)> Fn);
 
-	static MASSENTITY_API void GetArchetypeEntityStats(const FMassArchetypeHandle & ArchetypeHandle, UE::Mass::Debug::FArchetypeStats & OutStats);
+	static MASSENTITY_API void GetArchetypeEntityStats(const FMassArchetypeHandle& ArchetypeHandle, UE::Mass::Debug::FArchetypeStats& OutStats);
 	static MASSENTITY_API const TConstArrayView<FName> GetArchetypeDebugNames(const FMassArchetypeHandle& ArchetypeHandle);
 	static MASSENTITY_API TArray<FMassEntityHandle> GetEntitiesOfArchetype(const FMassArchetypeHandle& ArchetypeHandle);
 
@@ -209,7 +228,11 @@ struct FMassDebugger
 	static MASSENTITY_API FString GetSingleRequirementDescription(const FMassFragmentRequirementDescription& Requirement);
 	static MASSENTITY_API FString GetRequirementsDescription(const FMassFragmentRequirements& Requirements);
 	static MASSENTITY_API FString GetArchetypeRequirementCompatibilityDescription(const FMassFragmentRequirements& Requirements, const FMassArchetypeHandle& ArchetypeHandle);
-	static MASSENTITY_API FString GetArchetypeRequirementCompatibilityDescription(const FMassFragmentRequirements& Requirements, const FMassArchetypeCompositionDescriptor& ArchetypeComposition);
+	static MASSENTITY_API FString GetArchetypeRequirementCompatibilityDescription(const FMassFragmentRequirements& Requirements, const FMassElementBitSet& ArchetypeCompositionBitSet);
+	static FString GetArchetypeRequirementCompatibilityDescription(const FMassFragmentRequirements& Requirements, const FMassArchetypeCompositionDescriptor& ArchetypeComposition)
+	{
+		return GetArchetypeRequirementCompatibilityDescription(Requirements, ArchetypeComposition.GetElementsBitSet());
+	}
 
 	static MASSENTITY_API void OutputArchetypeDescription(FOutputDevice& Ar, const FMassArchetypeHandle& Archetype);
 	static MASSENTITY_API void OutputEntityDescription(FOutputDevice& Ar, const FMassEntityManager& EntityManager, const int32 EntityIndex, const TCHAR* InPrefix = TEXT(""));
@@ -264,7 +287,10 @@ struct FMassDebugger
 	 */
 	static MASSENTITY_API void RegisterProcessorDataProvider(FName ProviderName, const TSharedRef<FMassEntityManager>& EntityManager, const UE::Mass::Debug::FProcessorProviderFunction& ProviderFunction);
 
-	static TConstArrayView<FEnvironment> GetEnvironments() { return ActiveEnvironments; }
+	static TConstArrayView<FEnvironment> GetEnvironments()
+	{
+		return ActiveEnvironments;
+	}
 	static MASSENTITY_API FEnvironment* FindEnvironmentForEntityManager(const FMassEntityManager& EntityManager);
 
 	/**
@@ -436,14 +462,32 @@ struct FMassArchetypeHandle;
 struct FMassFragmentRequirements;
 struct FMassFragmentRequirementDescription;
 struct FMassArchetypeCompositionDescriptor;
+struct FMassExecutionContext;
 
 struct FMassDebugger
 {
-	static FString GetSingleRequirementDescription(const FMassFragmentRequirementDescription&) { return TEXT("[no debug information]"); }
-	static FString GetRequirementsDescription(const FMassFragmentRequirements&) { return TEXT("[no debug information]"); }
-	static FString GetArchetypeRequirementCompatibilityDescription(const FMassFragmentRequirements&, const FMassArchetypeHandle&) { return TEXT("[no debug information]"); }
-	static FString GetArchetypeRequirementCompatibilityDescription(const FMassFragmentRequirements&, const FMassArchetypeCompositionDescriptor&) { return TEXT("[no debug information]"); }
+	static FString GetSingleRequirementDescription(const FMassFragmentRequirementDescription&)
+	{
+		return TEXT("[no debug information]");
+	}
+	static FString GetRequirementsDescription(const FMassFragmentRequirements&)
+	{
+		return TEXT("[no debug information]");
+	}
+	static FString GetArchetypeRequirementCompatibilityDescription(const FMassFragmentRequirements&, const FMassArchetypeHandle&)
+	{
+		return TEXT("[no debug information]");
+	}
+	static FString GetArchetypeRequirementCompatibilityDescription(const FMassFragmentRequirements&, const FMassArchetypeCompositionDescriptor&)
+	{
+		return TEXT("[no debug information]");
+	}
 };
+
+namespace UE::Mass::Debug
+{
+	MASSENTITY_API extern UWorld* GetDebugDrawWorld(const FMassExecutionContext& Context);
+} // namespace UE::Mass::Debug
 
 #define MASS_IF_ENTITY_DEBUGGED(a, b) false
 #define MASS_BREAK_IF_ENTITY_DEBUGGED(a, b)

@@ -73,7 +73,7 @@ bool UMidiFileFactory::CanReimport(UObject* Obj, TArray<FString>& OutFilenames)
 		FString FilePath = AsMidiFile->GetImportedSrcFilePath();
 		if (FilePath.IsEmpty())
 		{
-			UE_LOG(LogHarmonixMidiEditor, Warning, TEXT("Couldn't find source path for %s!"), *AsMidiFile->GetPathName());
+			UE_LOGF(LogHarmonixMidiEditor, Warning, "Couldn't find source path for %ls!", *AsMidiFile->GetPathName());
 			return false;
 		}
 
@@ -81,7 +81,7 @@ bool UMidiFileFactory::CanReimport(UObject* Obj, TArray<FString>& OutFilenames)
 		// if the file has the same name but a different extension, don't import it!
 		if (!PreferredReimportPath.IsEmpty() && !IsSupportedFileExtension(PreferredReimportPath))
 		{
-			UE_LOG(LogHarmonixMidiEditor, Warning, TEXT("%s: Failed to reimport with new file. Invalid extension: %s"), *AsMidiFile->GetPathName(), *FPaths::GetExtension(PreferredReimportPath));
+			UE_LOGF(LogHarmonixMidiEditor, Warning, "%ls: Failed to reimport with new file. Invalid extension: %ls", *AsMidiFile->GetPathName(), *FPaths::GetExtension(PreferredReimportPath));
 			return false;
 		}
 		
@@ -108,7 +108,7 @@ EReimportResult::Type UMidiFileFactory::Reimport(UObject* Obj)
 	FString ReimportPath = AsMidiFile->GetImportedSrcFilePath();
 	if (ReimportPath.IsEmpty())
 	{
-		UE_LOG(LogHarmonixMidiEditor, Warning, TEXT("Failed to reimport MIDI file: %s"), *AsMidiFile->GetFullName());
+		UE_LOGF(LogHarmonixMidiEditor, Warning, "Failed to reimport MIDI file: %ls", *AsMidiFile->GetFullName());
 		return EReimportResult::Failed;
 	}
 
@@ -132,12 +132,12 @@ EReimportResult::Type UMidiFileFactory::Reimport(UObject* Obj)
 	}
 	else if (OutCanceled)
 	{
-		UE_LOG(LogHarmonixMidiEditor, Warning, TEXT("import canceled"));
+		UE_LOGF(LogHarmonixMidiEditor, Warning, "import canceled");
 		return EReimportResult::Cancelled;
 	}
 	else
 	{
-		UE_LOG(LogHarmonixMidiEditor, Warning, TEXT("import failed"));
+		UE_LOGF(LogHarmonixMidiEditor, Warning, "import failed");
 		return EReimportResult::Failed;
 	}
 	

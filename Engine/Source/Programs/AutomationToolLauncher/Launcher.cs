@@ -1,51 +1,48 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+using EpicGames.Core;
 using System;
-using System.Reflection;
-using System.IO;
-using System.Linq;
 using System.Diagnostics;
-using System.Dynamic;
+using System.Threading.Tasks;
+using UnrealBuildBase;
 
-namespace AutomationToolLauncher
+namespace AutomationToolLauncher;
+
+class Launcher
 {
-	class Launcher
+	static async Task<int> Main(string[] arguments)
 	{
-		static int Main(string[] Arguments)
+		FileReference uatPath = GetUatPath();
+
+		if (!FileReference.Exists(uatPath))
 		{
-			return Run(Arguments);
-
-		}
-		static int Run(string[] Arguments)
-		{
-
-			string ApplicationBase = Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location);
-			string UATExecutable = Path.Combine(ApplicationBase, "..\\AutomationTool", "AutomationTool.exe");
-
-			if (!File.Exists(UATExecutable))
-			{
-				Console.WriteLine(string.Format("AutomationTool does not exist at: {0}", UATExecutable));
-				return -1;
-			}
-
-			try
-			{
-				ProcessStartInfo StartInfo = new ProcessStartInfo(UATExecutable);
-				foreach (string s in Arguments)
-				{
-					StartInfo.ArgumentList.Add(s);
-				}
-				Process uatProcess = Process.Start(StartInfo);
-				uatProcess.WaitForExit();
-				Environment.Exit(uatProcess.ExitCode);
-			}
-			catch (Exception Ex)
-			{
-				Console.WriteLine(Ex.Message);
-				Console.WriteLine(Ex.StackTrace);
-			}
-
+			Console.WriteLine($"AutomationTool does not exist at: {uatPath}");
 			return -1;
-
 		}
+
+		try
+		{
+			ProcessStartInfo psi = new(Unreal.DotnetPath.FullName);
+			psi.ArgumentList.Add(uatPath.FullName);
+			foreach (string arg in arguments)
+			{
+				psi.ArgumentList.Add(arg);
+			}
+			using Process uatProcess = Process.Start(psi) ?? throw new InvalidOperationException("Failed to start AutomationTool process.");
+			await uatProcess.WaitForExitAsync();
+			return uatProcess.ExitCode;
+		}
+		catch (Exception ex)
+		{
+			Console.WriteLine(ex.Message);
+			Console.WriteLine(ex.StackTrace);
+		}
+
+		return -1;
+	}
+
+	static FileReference GetUatPath()
+	{
+		DirectoryReference applicationBase = new DirectoryReference(AppContext.BaseDirectory);
+		return FileReference.Combine(applicationBase, "..", "AutomationTool", "AutomationTool.dll");
 	}
 }

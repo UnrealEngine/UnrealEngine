@@ -135,9 +135,9 @@ public:
         // Load networking dependency
 		if (!FModuleManager::Get().LoadModule(TEXT("Networking")))
         {
-            UE_LOG(LogQuicMessaging, Error,
-				TEXT("The required module 'Networking' failed to load."
-				"Plug-in 'QUIC Messaging' cannot be used."));
+            UE_LOGF(LogQuicMessaging, Error,
+				"The required module 'Networking' failed to load."
+				"Plug-in 'QUIC Messaging' cannot be used.");
 
 			return;
         }
@@ -145,8 +145,8 @@ public:
 		// Initiate MsQuicRuntime (loads the DLLs)
 		if (!FMsQuicRuntimeModule::InitRuntime())
 		{
-			UE_LOG(LogQuicMessaging, Error,
-				TEXT("[QuicMessagingModule] Could not initialize MsQuicRuntime."));
+			UE_LOGF(LogQuicMessaging, Error,
+				"[QuicMessagingModule] Could not initialize MsQuicRuntime.");
 
 			return;
 		}
@@ -411,8 +411,8 @@ public:
 
 		if (!Transport.IsValid())
 		{
-			UE_LOG(LogQuicMessaging, Error,
-				TEXT("[QuicMessagingAPI::GetNodeId] Transport pointer not valid."));
+			UE_LOGF(LogQuicMessaging, Error,
+				"[QuicMessagingAPI::GetNodeId] Transport pointer not valid.");
 
 			return TOptional<FGuid>();
 		}
@@ -421,8 +421,8 @@ public:
 
 		if (!FIPv4Endpoint::Parse(RemoteEndpoint, ParsedRemoteEndpoint))
 		{
-			UE_LOG(LogQuicMessaging, Error,
-				TEXT("[QuicMessagingAPI::GetNodeId] Endpoint string could not be parsed."));
+			UE_LOGF(LogQuicMessaging, Error,
+				"[QuicMessagingAPI::GetNodeId] Endpoint string could not be parsed.");
 
 			return TOptional<FGuid>();
 		}
@@ -436,9 +436,9 @@ public:
 
 		if (!Transport.IsValid())
 		{
-			UE_LOG(LogQuicMessaging, Error,
-				TEXT("[QuicMessagingAPI::SetMaxAuthenticationMessageSize] "
-				"Transport pointer not valid."));
+			UE_LOGF(LogQuicMessaging, Error,
+				"[QuicMessagingAPI::SetMaxAuthenticationMessageSize] "
+				"Transport pointer not valid.");
 
 			return;
 		}
@@ -452,8 +452,8 @@ public:
 
 		if (!Transport.IsValid())
 		{
-			UE_LOG(LogQuicMessaging, Error,
-				TEXT("[QuicMessagingAPI::IsNodeAuthenticated] Transport pointer not valid."));
+			UE_LOGF(LogQuicMessaging, Error,
+				"[QuicMessagingAPI::IsNodeAuthenticated] Transport pointer not valid.");
 
 			return false;
 		}
@@ -467,8 +467,8 @@ public:
 
 		if (!Transport.IsValid())
 		{
-			UE_LOG(LogQuicMessaging, Error,
-				TEXT("[QuicMessagingAPI::SetNodeAuthenticated] Transport pointer not valid."));
+			UE_LOGF(LogQuicMessaging, Error,
+				"[QuicMessagingAPI::SetNodeAuthenticated] Transport pointer not valid.");
 
 			return;
 		}
@@ -482,8 +482,8 @@ public:
 
 		if (!Transport.IsValid())
 		{
-			UE_LOG(LogQuicMessaging, Error,
-				TEXT("[QuicMessagingAPI::DisconnectNode] Transport pointer not valid."));
+			UE_LOGF(LogQuicMessaging, Error,
+				"[QuicMessagingAPI::DisconnectNode] Transport pointer not valid.");
 
 			return;
 		}
@@ -499,8 +499,8 @@ public:
 
 		if (!Transport.IsValid())
 		{
-			UE_LOG(LogQuicMessaging, Error,
-				TEXT("[QuicMessagingAPI::SetConnectionCooldown] Transport pointer not valid."));
+			UE_LOGF(LogQuicMessaging, Error,
+				"[QuicMessagingAPI::SetConnectionCooldown] Transport pointer not valid.");
 
 			return;
 		}
@@ -517,8 +517,8 @@ public:
 
 		if (!Transport.IsValid())
 		{
-			UE_LOG(LogQuicMessaging, Error,
-				TEXT("[QuicMessagingAPI::TransportAuthMessage] Transport pointer not valid."));
+			UE_LOGF(LogQuicMessaging, Error,
+				"[QuicMessagingAPI::TransportAuthMessage] Transport pointer not valid.");
 
 			return false;
 		}
@@ -534,9 +534,9 @@ public:
 
 		if (!Transport.IsValid())
 		{
-			UE_LOG(LogQuicMessaging, Error,
-				TEXT("[QuicMessagingAPI::TransportAuthResponseMessage]"
-					"Transport pointer not valid."));
+			UE_LOGF(LogQuicMessaging, Error,
+				"[QuicMessagingAPI::TransportAuthResponseMessage]"
+					"Transport pointer not valid.");
 
 			return false;
 		}
@@ -550,8 +550,8 @@ public:
 
 		if (!Transport.IsValid())
 		{
-			UE_LOG(LogQuicMessaging, Fatal,
-				TEXT("[QuicMessagingAPI::OnQuicMetaMessageReceived] Transport pointer not valid."));
+			UE_LOGF(LogQuicMessaging, Fatal,
+				"[QuicMessagingAPI::OnQuicMetaMessageReceived] Transport pointer not valid.");
 		}
 
 		return Transport->OnMetaMessageReceived();
@@ -563,8 +563,8 @@ public:
 
 		if (!Transport.IsValid())
 		{
-			UE_LOG(LogQuicMessaging, Fatal,
-				TEXT("[QuicMessagingAPI::OnQuicClientConnectionChanged] Transport pointer not valid."));
+			UE_LOGF(LogQuicMessaging, Fatal,
+				"[QuicMessagingAPI::OnQuicClientConnectionChanged] Transport pointer not valid.");
 		}
 
 		return Transport->OnClientConnectionChanged();
@@ -599,9 +599,9 @@ protected:
 		{
 			if (!Settings->UnicastEndpoint.IsEmpty())
 			{
-				UE_LOG(LogQuicMessaging, Warning,
-					TEXT("Invalid setting for UnicastEndpoint '%s' - "
-					"binding to all local network adapters instead"),
+				UE_LOGF(LogQuicMessaging, Warning,
+					"Invalid setting for UnicastEndpoint '%ls' - "
+					"binding to all local network adapters instead",
 					*Settings->UnicastEndpoint);
 			}
 
@@ -623,8 +623,8 @@ protected:
 			}
 			else
 			{
-				UE_LOG(LogQuicMessaging, Warning,
-					TEXT("Invalid QUIC Messaging Static Endpoint '%s'"), *StaticEndpoint);
+				UE_LOGF(LogQuicMessaging, Warning,
+					"Invalid QUIC Messaging Static Endpoint '%ls'", *StaticEndpoint);
 			}
 		}
 
@@ -633,8 +633,8 @@ protected:
             Settings->SaveConfig();
         }
     	
-		UE_LOG(LogQuicMessaging, Log,
-			TEXT("Initialized bridge on interface %s"), *UnicastEndpoint.ToString());
+		UE_LOGF(LogQuicMessaging, Log,
+			"Initialized bridge on interface %ls", *UnicastEndpoint.ToString());
 
 		const TSharedRef<FQuicEndpointConfig> EndpointConfig = (Settings->bIsClient)
 			? GetClientConfig(Settings) : GetServerConfig(Settings);
@@ -746,8 +746,8 @@ protected:
 
 		if (!InSettings)
 		{
-			UE_LOG(LogQuicMessaging, Fatal,
-				TEXT("[QuicMessagingModule::GetClientConfig] Pointer to settings not valid."));
+			UE_LOGF(LogQuicMessaging, Fatal,
+				"[QuicMessagingModule::GetClientConfig] Pointer to settings not valid.");
 		}
 
 		ClientEndpointConfig.ClientVerificationMode = (InSettings->bClientVerificationEnabled)
@@ -764,8 +764,8 @@ protected:
 
 		if (!InSettings)
 		{
-			UE_LOG(LogQuicMessaging, Fatal,
-				TEXT("[QuicMessagingModule::GetServerConfig] Pointer to settings not valid."));
+			UE_LOGF(LogQuicMessaging, Fatal,
+				"[QuicMessagingModule::GetServerConfig] Pointer to settings not valid.");
 		}
 
 		ServerEndpointConfig.Certificate = InSettings->QuicServerCertificate;
@@ -842,8 +842,8 @@ private:
     /** Callback for when the settings were saved. */
     bool HandleSettingsSaved()
     {
-		UE_LOG(LogQuicMessaging, Display,
-			TEXT("QUIC settings saved, restarting services..."));
+		UE_LOGF(LogQuicMessaging, Display,
+			"QUIC settings saved, restarting services...");
 
         RestartServices();
 
@@ -867,9 +867,9 @@ private:
         }
         else
         {
-			UE_LOG(LogQuicMessaging, Error,
-				TEXT("QUIC messaging encountered an error. "
-				"Please restart the service for proper functionality"));
+			UE_LOGF(LogQuicMessaging, Error,
+				"QUIC messaging encountered an error. "
+				"Please restart the service for proper functionality");
         }
     }
 
@@ -910,9 +910,9 @@ private:
 			
         }), 1.0f);
 
-		UE_LOG(LogQuicMessaging, Warning,
-			TEXT("QUIC messaging encountered an error. "
-			"Auto repair routine started for reinitialization"));
+		UE_LOGF(LogQuicMessaging, Warning,
+			"QUIC messaging encountered an error. "
+			"Auto repair routine started for reinitialization");
     }
 
     void StopAutoRepairRoutine() const

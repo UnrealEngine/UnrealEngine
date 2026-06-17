@@ -93,6 +93,12 @@ namespace JobDriver.Tests
 			return Wrap(new RpcGetStepResponse());
 		}
 
+		public override AsyncUnaryCall<RpcUpdateAgentWorkspacesResponse> UpdateAgentWorkspacesAsync(RpcUpdateAgentWorkspacesRequest request, CallOptions options)
+		{
+			RpcUpdateAgentWorkspacesResponse res = new () { Retry = false };
+			return Wrap(res);
+		}
+
 		public static AsyncUnaryCall<T> Wrap<T>(T res)
 		{
 			return new AsyncUnaryCall<T>(Task.FromResult(res), Task.FromResult(Metadata.Empty),

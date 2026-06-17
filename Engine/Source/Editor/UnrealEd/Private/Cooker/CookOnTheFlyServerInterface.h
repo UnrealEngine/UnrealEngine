@@ -47,7 +47,7 @@ struct FRecompileShaderRequest
 class ICookOnTheFlyServer
 {
 public:
-	virtual ~ICookOnTheFlyServer() {}
+	virtual ~ICookOnTheFlyServer() = default;
 
 	/** Returns the cooker sandbox directory path. */
 	virtual FString GetSandboxDirectory() const = 0;
@@ -98,7 +98,7 @@ public:
 class ICookOnTheFlyRequestManager
 {
 public:
-	virtual ~ICookOnTheFlyRequestManager() {}
+	virtual ~ICookOnTheFlyRequestManager() = default;
 
 	/** Initialze the request manager. */
 	virtual bool Initialize() = 0;

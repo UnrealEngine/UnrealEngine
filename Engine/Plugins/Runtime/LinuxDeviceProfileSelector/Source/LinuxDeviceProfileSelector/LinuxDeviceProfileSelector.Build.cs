@@ -7,20 +7,19 @@ namespace UnrealBuildTool.Rules
         public LinuxDeviceProfileSelector(ReadOnlyTargetRules Target) : base(Target)
 		{
 			PublicDependencyModuleNames.AddRange(
-				new string[]
-				{
+				new string[] {
 					"Core",
 				}
-				);
+			);
 
 			PrivateDependencyModuleNames.AddRange(
-				new string[]
-				{
+				new string[] {
 				    "Core",
 				    "CoreUObject",
 				    "Engine",
+					"HeadMountedDisplay",
 				}
-				);
+			);
 		}
 	}
 }

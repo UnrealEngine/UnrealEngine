@@ -593,6 +593,21 @@ namespace Chaos
 			}
 		}
 
+		inline void SetManifoldPointPositionSolveEnabled(const int32 ManifoldPointIndex, bool bInEnabled)
+		{
+			ManifoldPoints[ManifoldPointIndex].Flags.bDisablePositionSolve = !bInEnabled;
+		}
+
+		inline void SetManifoldPointVelocitySolveEnabled(const int32 ManifoldPointIndex, bool bInEnabled)
+		{
+			ManifoldPoints[ManifoldPointIndex].Flags.bDisableVelocitySolve = !bInEnabled;
+		}
+
+		inline void SetManifoldPointFrictionEnabled(const int32 ManifoldPointIndex, bool bInEnabled)
+		{
+			ManifoldPoints[ManifoldPointIndex].Flags.bDisableFriction = !bInEnabled;
+		}
+
 		CHAOS_API void AddIncrementalManifoldContact(const FContactPoint& ContactPoint);
 
 		// @todo(chaos): remove this and use SetOneShotManifoldContacts
@@ -945,7 +960,7 @@ namespace Chaos
 				uint16 bDisabled : 1;					// Is this contact disabled (by the user or because cull distance is exceeded)
 				uint16 bUseManifold : 1;				// Should we use contact manifolds or single points (faster but poor behaviour)
 				uint16 bUseIncrementalManifold : 1;		// Do we need to run incremental collision detection (only LavelSets now)
-				uint16 bCanRestoreManifold : 1;			// Can we try to restore the manifold this frame (set folowing narrowphase, cleared when reset for some reason)
+				uint16 bCanRestoreManifold : 1;			// Can we try to restore the manifold this frame (set following narrowphase, cleared when reset for some reason)
 				uint16 bWasManifoldRestored : 1;		// Did we restore the manifold this frame
 				uint16 bIsQuadratic0 : 1;				// Is the first shape a sphere or capsule
 				uint16 bIsQuadratic1 : 1;				// Is the second shape a sphere or capsule

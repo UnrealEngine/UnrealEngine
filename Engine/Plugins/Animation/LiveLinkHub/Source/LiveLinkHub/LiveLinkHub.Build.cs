@@ -12,6 +12,7 @@ public class LiveLinkHub : ModuleRules
 			{
 				"Core",
 				"CoreUObject",
+				"LiveLinkInterface" // Can be removed in 5.10. This dependency was added because some headers were moved to LiveLinkInterface module.
 			});
 
 		PrivateDependencyModuleNames.AddRange(
@@ -33,6 +34,9 @@ public class LiveLinkHub : ModuleRules
 				"LiveLinkHubMessaging",
 				"LiveLinkInterface",
 				"LiveLinkMessageBusFramework",
+				"MediaAssets",
+				"MediaIOCore",
+				"MediaProfile",
 				"Messaging",
 				"ProjectSettingsViewer",
 				"SharedSettingsWidgets",
@@ -48,6 +52,7 @@ public class LiveLinkHub : ModuleRules
 				"UnrealEd",
 				"OutputLog",
 				"NamingTokens",
+				"MessageBusTesterEditor"
 			});
 
 		if (Target.Configuration != UnrealTargetConfiguration.Shipping)

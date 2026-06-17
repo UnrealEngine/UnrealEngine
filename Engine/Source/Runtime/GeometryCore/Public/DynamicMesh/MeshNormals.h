@@ -49,6 +49,14 @@ public:
 
 	const TArray<FVector3d>& GetNormals() const { return Normals; }
 
+	/*
+	 * @return the normals array by a move
+	 */
+	TArray<FVector3d>&& MoveNormals()
+	{ 
+		return MoveTemp(Normals); 
+	}
+
 	FVector3d& operator[](int i) { return Normals[i]; }
 	const FVector3d& operator[](int i) const { return Normals[i]; }
 
@@ -65,6 +73,21 @@ public:
 	{
 		Compute_FaceAvg(bWeightByArea, bWeightByAngle);
 	}
+	
+	// Method to use when copying split normals to per-vertex normals
+	enum class ECombineSplitNormalsMethod
+	{
+		// Average the split normals
+		Average,
+		// Arbitrarily choose one of the normals to exactly copy
+		CopyAny
+	};
+
+	/**
+	 * Fill in per-vertex normals in the FMeshNormals::Normals array by copying normals from the overlay
+	 * @param CombineSplitNormals Method to use when copying split normals to per-vertex normals.
+	 */
+	GEOMETRYCORE_API void GetVertexNormalsFromOverlayNormals(ECombineSplitNormalsMethod CombineSplitNormals = ECombineSplitNormalsMethod::Average);
 
 	/**
 	 * Compute per-triangle normals

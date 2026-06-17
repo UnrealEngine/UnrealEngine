@@ -33,12 +33,12 @@ FPCGInteractiveToolSettingsDetails::~FPCGInteractiveToolSettingsDetails()
 
 void FPCGInteractiveToolSettingsDetails::RegisterDelegates()
 {
-	FCoreUObjectDelegates::OnPostObjectPropertyChanged.AddSP(this, &FPCGInteractiveToolSettingsDetails::Rebuild);
+	FCoreUObjectDelegates::OnObjectPropertyChanged.AddSP(this, &FPCGInteractiveToolSettingsDetails::Rebuild);
 }
 
 void FPCGInteractiveToolSettingsDetails::UnregisterDelegates()
 {
-	FCoreUObjectDelegates::OnPostObjectPropertyChanged.RemoveAll(this);
+	FCoreUObjectDelegates::OnObjectPropertyChanged.RemoveAll(this);
 }
 
 void FPCGInteractiveToolSettingsDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuilder)
@@ -119,11 +119,11 @@ void FPCGInteractiveToolSettingsDetails::CustomizeDetails(const TSharedPtr<IDeta
 	IDetailCustomization::CustomizeDetails(DetailBuilder);
 }
 
-void FPCGInteractiveToolSettingsDetails::Rebuild(UObject* Object, const FPropertyChangedChainEvent& PropertyChangedChainEvent)
+void FPCGInteractiveToolSettingsDetails::Rebuild(UObject* Object, FPropertyChangedEvent& PropertyChangedEvent)
 {
 	if(Object == ToolSettings)
 	{
-		if(PropertyChangedChainEvent.Property && PropertyChangedChainEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(UPCGInteractiveToolSettings, ToolGraph))
+		if(PropertyChangedEvent.Property && PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(UPCGInteractiveToolSettings, ToolGraph))
 		{
 			if(DetailLayoutBuilder.IsValid())
 			{

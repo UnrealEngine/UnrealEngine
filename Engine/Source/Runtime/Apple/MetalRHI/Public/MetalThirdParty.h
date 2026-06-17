@@ -5,6 +5,10 @@
 // Need CoreMinimal to avoid collisions
 #include "CoreMinimal.h"
 
+#if PLATFORM_MAC
+#include "Mac/MacSystemIncludes.h"
+#endif
+
 // Metal C++ wrapper
 THIRD_PARTY_INCLUDES_START
     #include <Metal/Metal.h>

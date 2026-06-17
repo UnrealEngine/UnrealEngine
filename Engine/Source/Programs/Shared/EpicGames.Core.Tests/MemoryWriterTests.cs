@@ -47,11 +47,11 @@ namespace EpicGames.Core.Tests
 		[TestMethod]
 		public void RefCountedMemoryWriter()
 		{
-			TestAllocator allocator = new TestAllocator();
+			TestAllocator allocator = new();
 			Assert.AreEqual(0, allocator.AllocatedSize);
 			Assert.AreEqual(0, allocator.AllocatedCount);
 
-			using (RefCountedMemoryWriter writer = new RefCountedMemoryWriter(allocator, 4096))
+			using (RefCountedMemoryWriter writer = new(allocator, 4096))
 			{
 				writer.WriteString("Hello world");
 				Assert.IsTrue(allocator.AllocatedSize > 0);
@@ -65,14 +65,14 @@ namespace EpicGames.Core.Tests
 		[TestMethod]
 		public void RefCountedMemoryWriterSequence()
 		{
-			TestAllocator allocator = new TestAllocator();
+			TestAllocator allocator = new();
 			Assert.AreEqual(0, allocator.AllocatedSize);
 			Assert.AreEqual(0, allocator.AllocatedCount);
 
 			IRefCountedHandle<ReadOnlyMemory<byte>> memory;
 			IRefCountedHandle<ReadOnlySequence<byte>> sequence;
 
-			using (RefCountedMemoryWriter writer = new RefCountedMemoryWriter(allocator, 10))
+			using (RefCountedMemoryWriter writer = new(allocator, 10))
 			{
 				writer.WriteString("This should be written to a single buffer and the original buffer should be freed");
 				int allocatedSize1 = allocator.AllocatedSize;
@@ -106,14 +106,14 @@ namespace EpicGames.Core.Tests
 		[TestMethod]
 		public void RefCountedMemoryWriterSequence2()
 		{
-			TestAllocator allocator = new TestAllocator();
+			TestAllocator allocator = new();
 			Assert.AreEqual(0, allocator.AllocatedSize);
 			Assert.AreEqual(0, allocator.AllocatedCount);
 
 			int allocatedSize1;
 			IRefCountedHandle<ReadOnlySequence<byte>> sequence;
 
-			using (RefCountedMemoryWriter writer = new RefCountedMemoryWriter(allocator, 10))
+			using (RefCountedMemoryWriter writer = new(allocator, 10))
 			{
 				writer.WriteString("This should be written to a single buffer and the original buffer should be freed");
 				allocatedSize1 = allocator.AllocatedSize;

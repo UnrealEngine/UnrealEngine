@@ -5,6 +5,7 @@
 #include "Engine/Engine.h"
 #include "Features/IModularFeatures.h"
 #include "HAL/IConsoleManager.h"
+#include "LiveLinkCompression.h"
 #include "LiveLinkHubLog.h"
 #include "LiveLinkHubModule.h"
 #include "LiveLinkUAssetRecordingPlayer.h"
@@ -13,6 +14,7 @@
 #include "Modules/ModuleManager.h"
 #include "Recording/LiveLinkHubPlaybackController.h"
 #include "Recording/LiveLinkRecordingRangeHelpers.h"
+#include "Roles/LiveLinkAnimationTypes.h"
 #include "Serialization/LargeMemoryReader.h"
 #include "Serialization/ObjectAndNameAsStringProxyArchive.h"
 #include "UObject/Package.h"
@@ -20,6 +22,44 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(LiveLinkUAssetRecording)
 
 #define LIVELINKHUB_FRAME_DEBUG 0
+
+namespace UE::LiveLinkHub::Compression
+{
+	static const FName CompressionAlgo = NAME_Oodle;
+
+	/** Compress data with a bias for memory. */
+	void Compress(TArray<uint8>& InBytes)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(ULiveLinkUAssetRecording::Compress);
+
+		TArray<uint8> OutCompressedData;
+		ECompressionFlags CompressFlags = COMPRESS_BiasMemory;
+		int32 CompressedSize = FCompression::CompressMemoryBound(CompressionAlgo, InBytes.Num(), CompressFlags);
+		OutCompressedData.SetNumUninitialized(CompressedSize);
+
+		if (FCompression::CompressMemory(CompressionAlgo, OutCompressedData.GetData(), CompressedSize, InBytes.GetData(), InBytes.Num(), CompressFlags))
+		{
+			OutCompressedData.SetNum(CompressedSize, EAllowShrinking::No);
+			InBytes = MoveTemp(OutCompressedData);
+		}
+		else
+		{
+			ensureAlways(false);
+		}
+	}
+
+	/** Decompress data. */
+	TArray<uint8> Decompress(FName InCompressionMethod, TArray<uint8>& InBytes, int32 UncompressedSize)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(ULiveLinkUAssetRecording::Decompress);
+
+		TArray<uint8> UncompressedData;
+		UncompressedData.SetNumUninitialized(UncompressedSize);
+
+		ensure(FCompression::UncompressMemory(InCompressionMethod, UncompressedData.GetData(), UncompressedData.Num(), InBytes.GetData(), InBytes.Num(), COMPRESS_BiasMemory));
+		return UncompressedData;
+	}
+}
 
 ULiveLinkUAssetRecording::~ULiveLinkUAssetRecording()
 {
@@ -87,7 +127,7 @@ void ULiveLinkUAssetRecording::LoadEntireRecording()
 		const int32 SavedMaxFrames = GetMaxFrames();
 		if (SavedMaxFrames <= 0)
 		{
-			UE_LOG(LogLiveLinkHub, Warning, TEXT("Could not load the recording because the max frame size is 0."));
+			UE_LOGF(LogLiveLinkHub, Warning, "Could not load the recording because the max frame size is 0.");
 			return;
 		}
 		// Start from a clean state.
@@ -180,7 +220,7 @@ void ULiveLinkUAssetRecording::LoadRecordingData(int32 InInitialFrame, int32 InN
 		// Signal to the async thread we're changing the desired frames, so it will restart itself using
 		// the most up-to-date requested frame. 
 		StreamingFrameChangeFromFrame = InitialFrameToStream;
-		UE_LOG(LogLiveLinkHub, Verbose, TEXT("Stream initial frame changed from: %d to %d "), InInitialFrame, InitialFrameToStream);
+		UE_LOGF(LogLiveLinkHub, Verbose, "Stream initial frame changed from: %d to %d ", InInitialFrame, InitialFrameToStream);
 	}
 	
 	InitialFrameToStream = InInitialFrame;
@@ -217,7 +257,7 @@ void ULiveLinkUAssetRecording::UnloadRecordingData()
 	const UPackage* Package = (GetOuter() == nullptr) ? nullptr : GetPackage();
 	if (IsSavingRecordingData() || (Package && Package->HasAnyPackageFlags(PKG_IsSaving)))
 	{
-		UE_LOG(LogLiveLinkHub, Warning, TEXT("Attempted to unload %s while the package was still being saved"), *GetName());
+		UE_LOGF(LogLiveLinkHub, Warning, "Attempted to unload %ls while the package was still being saved", *GetName());
 		return;
 	}
 
@@ -288,7 +328,7 @@ bool ULiveLinkUAssetRecording::WaitForBufferedFrames(int32 InMinFrame, int32 InM
 				UnloadRecordingData();
 				return false;
 			}
-			FPlatformProcess::Sleep(0.002);
+			FPlatformProcess::Sleep(0.002f);
 		}
 
 		const int32 EndFrame = FMath::Clamp(GetLastFrameTime().Time.RoundToFrame().Value, 0, RecordingMaxFrames - 1);
@@ -317,7 +357,7 @@ bool ULiveLinkUAssetRecording::WaitForBufferedFrames(int32 InMinFrame, int32 InM
 			// if it has changed. Doing so would require both allowing it to change at this point (this is all done from the game thread)
 			// and another mechanism for ensuring the requested frame(s) we are blocking for are still delivered once loaded.
 			
-			FPlatformProcess::Sleep(0.002);
+			FPlatformProcess::Sleep(0.002f);
 		}
 	}
 
@@ -530,7 +570,7 @@ void ULiveLinkUAssetRecording::SaveFrameData(FArchive* InFileWriter, const FLive
 
 	if (NumFrames == 0)
 	{
-		UE_LOG(LogLiveLinkHub, Error, TEXT("No frames recorded."));
+		UE_LOGF(LogLiveLinkHub, Error, "No frames recorded.");
 		return;
 	}
 	
@@ -552,7 +592,10 @@ void ULiveLinkUAssetRecording::SaveFrameData(FArchive* InFileWriter, const FLive
 
 	// Store all timestamps in a block.
 	*InFileWriter << InBaseDataContainer.Timestamps;
-	
+
+	FString CompressionMethod = UE::LiveLinkHub::Compression::CompressionAlgo.ToString();
+	*InFileWriter << CompressionMethod;
+
 	// Write the frame header size.
 	{
 		const uint64 CurrentPosition = InFileWriter->Tell();
@@ -564,7 +607,10 @@ void ULiveLinkUAssetRecording::SaveFrameData(FArchive* InFileWriter, const FLive
 	}
 
 	int64 RelativeStartPosition = 0;
-	
+
+	// Memory used for the intermediate step of serializing data before compressing it.
+	TArray<uint8> Backing;
+
 	for (int32 FrameIdx = 0; FrameIdx < NumFrames; ++FrameIdx)
 	{
 		TSharedPtr<FInstancedStruct>& Frame = InBaseDataContainer.RecordedData[FrameIdx];
@@ -576,9 +622,21 @@ void ULiveLinkUAssetRecording::SaveFrameData(FArchive* InFileWriter, const FLive
 		// Write the frame index for streaming frames when loading.
 		*InFileWriter << FrameIdx;
 			
-		// Write the entire frame data.
-		FObjectAndNameAsStringProxyArchive StructAr(*InFileWriter, false);
+		// Write the entire frame data to memory
+		FMemoryWriter MemoryWriter{ Backing, true };
+		FObjectAndNameAsStringProxyArchive StructAr(MemoryWriter, false);
+
 		Frame->Serialize(StructAr);
+
+		int32 UncompressedSize = Backing.Num();
+		*InFileWriter << UncompressedSize;
+
+		// Then compress it and write it to the file. 
+		// Note: We compress every frame independently to make it easier for the loading code to stream the data.
+		UE::LiveLinkHub::Compression::Compress(Backing);
+		InFileWriter->Serialize(Backing.GetData(), Backing.Num());
+
+		Backing.Reset();
 
 		// Store the serialized frame size, so we can write it once later.
 		{
@@ -626,7 +684,7 @@ void ULiveLinkUAssetRecording::LoadRecordingAsync(int32 InStartFrame, int32 InCu
 	InCurrentFrame = FMath::Clamp(InCurrentFrame, 0, MaxPossibleFrame);
 	const int32 EndFrame = InStartFrame + InNumFramesToLoad;
 
-	UE_LOG(LogLiveLinkHub, Verbose, TEXT("Loading recording StartFrame: %d, CurrentFrame: %d, EndFrame: %d "), InStartFrame, InCurrentFrame, EndFrame);
+	UE_LOGF(LogLiveLinkHub, Verbose, "Loading recording StartFrame: %d, CurrentFrame: %d, EndFrame: %d ", InStartFrame, InCurrentFrame, EndFrame);
 	
 	ON_SCOPE_EXIT
 	{
@@ -663,7 +721,7 @@ void ULiveLinkUAssetRecording::LoadRecordingAsync(int32 InStartFrame, int32 InCu
 		// If we modify the RecordingVersion we can perform import logic here.
 		if (LoadedRecordingVersion != CurrentRecordingVersion)
 		{
-			UE_LOG(LogLiveLinkHub, Log, TEXT("Converting version %d to %d"), LoadedRecordingVersion, CurrentRecordingVersion);
+			UE_LOGF(LogLiveLinkHub, Log, "Converting version %d to %d", LoadedRecordingVersion, CurrentRecordingVersion);
 		}
 			
 		RecordingVersionBeingLoaded = LoadedRecordingVersion;
@@ -683,7 +741,7 @@ void ULiveLinkUAssetRecording::LoadRecordingAsync(int32 InStartFrame, int32 InCu
 				bCancelStream = true;
 				return;
 			}
-				
+
 			FLiveLinkRecordingStaticDataContainer& DataContainer = RecordingData.StaticData.FindChecked(*TemporaryFrameData.FrameDataSubjectKey.Get());
 			LoadFrameData(TemporaryFrameData, DataContainer, 0, 0, TemporaryFrameData.MaxFrames, /* bForceSequential */ true);
 
@@ -745,7 +803,7 @@ void ULiveLinkUAssetRecording::LoadRecordingAsync(int32 InStartFrame, int32 InCu
 				}
 				else
 				{
-					UE_LOG(LogLiveLinkHub, Error, TEXT("FrameDataSubjectKey is missing for recording %s."), *GetName());
+					UE_LOGF(LogLiveLinkHub, Error, "FrameDataSubjectKey is missing for recording %ls.", *GetName());
 					CompletedTasks++;
 				}
 			}
@@ -840,7 +898,7 @@ bool ULiveLinkUAssetRecording::LoadInitialFrameData(UE::LiveLinkHub::FrameData::
 			OutFrameData.LoadedStruct = FindObject<UScriptStruct>(nullptr, *StructTypeName, EFindObjectFlags::ExactClass);
 			if (!OutFrameData.LoadedStruct.IsValid())
 			{
-				UE_LOG(LogLiveLinkHub, Error, TEXT("Script struct type '%s' not found."), *StructTypeName);
+				UE_LOGF(LogLiveLinkHub, Error, "Script struct type '%ls' not found.", *StructTypeName);
 				return false;
 			}
 
@@ -891,6 +949,14 @@ bool ULiveLinkUAssetRecording::LoadInitialFrameData(UE::LiveLinkHub::FrameData::
 		else
 		{
 			Reader->GetMemoryReader() << OutFrameData.Timestamps;
+		}
+
+		if (RecordingVersionBeingLoaded >= UE::LiveLinkHub::Private::RecordingVersions::CompressionSupport)
+		{
+			FString CompressionMethodName;
+			Reader->GetMemoryReader() << CompressionMethodName;
+
+			OutFrameData.CompressionMethodName = *CompressionMethodName;
 		}
 	}
 
@@ -1206,6 +1272,7 @@ void ULiveLinkUAssetRecording::LoadFrameData(UE::LiveLinkHub::FrameData::Private
 			RawFramesRightBatch.Count = FMath::Max(RightBatchSize, 0);
 		}
 
+		TRACE_CPUPROFILER_EVENT_SCOPE(ULiveLinkUAssetRecording::LoadFrames)
 		// Iterate through the entire range, loading frames from cache or disk. This runs until a batch cycle has completed
 		// or the entire range is loaded.
 		int32 FramesLoaded = 0;
@@ -1362,6 +1429,7 @@ bool ULiveLinkUAssetRecording::LoadFrameFromDisk(const int32 InFrame,
 	TSharedPtr<FInstancedStruct>& OutFrame, double& OutTimestamp,
 	const TSharedPtr<FLiveLinkHubBulkData::FScopedBulkDataMemoryReader>& InMemory)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(ULiveLinkUAssetRecording::LoadFrameFromDisk);
 	DECLARE_SCOPE_CYCLE_COUNTER(TEXT("ULiveLinkUAssetRecording::LoadFrameFromDisk"), STAT_ULiveLinkUAssetRecording_LoadFrameFromDisk, STATGROUP_LiveLinkHub);
 	OutTimestamp = 0.0;
 
@@ -1385,7 +1453,7 @@ bool ULiveLinkUAssetRecording::LoadFrameFromDisk(const int32 InFrame,
 	// Ensure the parsed frame index matches the expected frame
 	if (!ensure(ParsedFrameIdx == InFrame))
 	{
-		UE_LOG(LogLiveLinkHub, Error, TEXT("Frame index mismatch: expected %d, got %d"), InFrame, ParsedFrameIdx);
+		UE_LOGF(LogLiveLinkHub, Error, "Frame index mismatch: expected %d, got %d", InFrame, ParsedFrameIdx);
 		return false;
 	}
 			
@@ -1404,16 +1472,52 @@ bool ULiveLinkUAssetRecording::LoadFrameFromDisk(const int32 InFrame,
 	UScriptStruct* LoadedStruct = InFrameData.LoadedStruct.Get();
 	if (LoadedStruct == nullptr)
 	{
-		UE_LOG(LogLiveLinkHub, Error, TEXT("Script struct type not found."));
+		UE_LOGF(LogLiveLinkHub, Error, "Script struct type not found.");
 		return false;
 	}
 
 	{
 		DECLARE_SCOPE_CYCLE_COUNTER(TEXT("ULiveLinkUAssetRecording::LoadFrameFromDisk::SerializeFrame"),
 			STAT_ULiveLinkUAssetRecording_LoadFrameFromDisk_SerializeFrame, STATGROUP_LiveLinkHub);
-		FObjectAndNameAsStringProxyArchive StructAr(Reader->GetMemoryReader(), true);
-		OutFrame = MakeShared<FInstancedStruct>(LoadedStruct);
-		OutFrame->Serialize(StructAr);
+
+
+		if (RecordingVersionBeingLoaded < UE::LiveLinkHub::Private::RecordingVersions::CompressionSupport)
+		{
+			FObjectAndNameAsStringProxyArchive StructAr(Reader->GetMemoryReader(), true);
+			OutFrame = MakeShared<FInstancedStruct>(LoadedStruct);
+			OutFrame->Serialize(StructAr);
+		}
+		else
+		{
+			int32 FrameSize = InFrameData.FrameDiskSizes[InFrame].Get<1>();
+			int32 UncompressedSize = 0;
+
+			Reader->GetMemoryReader() << UncompressedSize;
+
+			const int32 HeaderSize = sizeof(FrameSize) + sizeof(UncompressedSize);
+
+			// We've already read the header, so substract that amount from the frame size we're going to read next.
+			FrameSize -= HeaderSize;
+			check(FrameSize > 0);
+
+			TArray<uint8> CompressedData;
+			CompressedData.AddZeroed(FrameSize);
+
+			{
+				TRACE_CPUPROFILER_EVENT_SCOPE(ULiveLinkUAssetRecording::ReadCompressedData);
+				Reader->GetMemoryReader().Serialize(CompressedData.GetData(), FrameSize);
+			}
+
+			TArray<uint8> UncompressedData = UE::LiveLinkHub::Compression::Decompress(InFrameData.CompressionMethodName, CompressedData, UncompressedSize);
+
+			FMemoryReader UncompressedReader{ UncompressedData };
+
+			FObjectAndNameAsStringProxyArchive StructAr(UncompressedReader, true);
+			OutFrame = MakeShared<FInstancedStruct>(LoadedStruct);
+
+			TRACE_CPUPROFILER_EVENT_SCOPE(ULiveLinkUAssetRecording::DeserializeFrame);
+			OutFrame->Serialize(StructAr);
+		}
 	}
 	
 	OutTimestamp = Timestamp;
@@ -1436,7 +1540,7 @@ bool ULiveLinkUAssetRecording::LoadTimestampFromDisk(const int32 InFrame, const 
 	// Ensure the parsed frame index matches the expected frame
 	if (ParsedFrameIdx != InFrame)
 	{
-		UE_LOG(LogLiveLinkHub, Error, TEXT("Frame index mismatch: expected %d, got %d"), InFrame, ParsedFrameIdx);
+		UE_LOGF(LogLiveLinkHub, Error, "Frame index mismatch: expected %d, got %d", InFrame, ParsedFrameIdx);
 		return false;
 	}
 			
@@ -1682,7 +1786,7 @@ void ULiveLinkUAssetRecording::FLiveLinkStreamAsyncTask::DoWork()
 		else
 		{
 			LiveLinkRecording->WaitIfPaused_AsyncThread();
-			FPlatformProcess::Sleep(0.002);
+			FPlatformProcess::Sleep(0.002f);
 		}
 	}
 }

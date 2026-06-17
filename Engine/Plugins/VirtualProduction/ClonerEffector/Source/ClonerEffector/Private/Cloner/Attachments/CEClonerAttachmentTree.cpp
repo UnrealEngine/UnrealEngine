@@ -24,12 +24,18 @@ void FCEClonerAttachmentTree::SetBehaviorImplementation(const TSharedRef<ICEClon
 {
 	if (BehaviorImplementation.IsValid())
 	{
-		ForEachAttachment([this](AActor* InActor, FCEClonerAttachmentItem& InAttachment)
+		TArray<AActor*> ActorsToDetach;
+		ForEachAttachment([this, &ActorsToDetach](AActor* InActor, FCEClonerAttachmentItem& InAttachment)
 		{
-			DetachItem(InActor);
+			ActorsToDetach.Add(InActor);
 			return true;
 		});
-		
+
+		for (AActor* const Actor : ActorsToDetach)
+		{
+			DetachItem(Actor);
+		}
+
 		BehaviorImplementation->OnDeactivation(*this);
 	}
 
@@ -95,7 +101,7 @@ bool FCEClonerAttachmentTree::UpdateAttachments(bool bInReset)
 		return false;
 	}
 
-	UE_LOG(LogCECloner, Log, TEXT("%s : updating attachment tree"), *AttachmentRoot->GetActorNameOrLabel())
+	UE_LOGF(LogCECloner, Verbose, "%ls : updating attachment tree", *AttachmentRoot->GetActorNameOrLabel())
 
 	Status = ECEClonerAttachmentStatus::Updating;
 	const bool bResult = UpdateAttachmentsInternal();

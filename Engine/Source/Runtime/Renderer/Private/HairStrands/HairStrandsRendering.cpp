@@ -8,6 +8,8 @@
 #include "RenderGraphUtils.h"
 #include "HairStrands/HairStrandsMacroGroup.h"
 #include "RenderCurveSceneExtension.h"
+#include "MegaLights/MegaLightsInternal.h"
+#include "SceneViewState.h"
 
 /////////////////////////////////////////////////////////////////////////////////////////
 
@@ -17,6 +19,8 @@ void AddRenderCurveRasterPipeline(
 	const TArray<FViewInfo>& Views,
 	FRDGTextureRef SceneColorTexture,
 	FRDGTextureRef SceneDepthTexture);
+
+bool IsHairVisibilityUpdateSceneHZBEnabled();
 
 /////////////////////////////////////////////////////////////////////////////////////////
 
@@ -91,7 +95,6 @@ static TRDGUniformBufferRef<FHairStrandsViewUniformParameters> InternalCreateHai
 
 IMPLEMENT_GLOBAL_SHADER_PARAMETER_STRUCT(FHairStrandsViewUniformParameters, "HairStrands");
 
-bool GetHairStrandsSkyLightingDebugEnable();
 void AddMeshDrawTransitionPass(
 	FRDGBuilder& GraphBuilder,
 	const FViewInfo& ViewInfo,
@@ -200,7 +203,8 @@ void RenderHairBasePass(
 	FScene* Scene,
 	const FSceneTextures& SceneTextures,
 	TArray<FViewInfo>& Views,
-	FInstanceCullingManager& InstanceCullingManager)
+	FInstanceCullingManager& InstanceCullingManager,
+	TSharedPtr<FMegaLightsFrameTemporaries> MegaLightsContext)
 {
 	for (FViewInfo& View : Views)
 	{
@@ -220,12 +224,6 @@ void RenderHairBasePass(
 				SceneTextures.Depth.Resolve,
 				SceneTextures.Velocity,
 				InstanceCullingManager);
-
-			const bool bDebugSamplingEnable = GetHairStrandsSkyLightingDebugEnable();
-			if (bDebugSamplingEnable)
-			{
-				View.HairStrandsViewData.DebugData.PlotData = FHairStrandsDebugData::CreatePlotData(GraphBuilder);
-			}
 		}
 		
 		if (View.HairStrandsViewData.VisibilityData.CoverageTexture)
@@ -238,6 +236,22 @@ void RenderHairBasePass(
 			View.HairStrandsViewData.UniformBuffer = InternalCreateHairStrandsViewUniformBuffer(GraphBuilder, nullptr);
 			View.HairStrandsViewData.bIsValid = false;
 		}
+
+		// Late composition of hair into to custom depth (avoid extra rasterization by reusing primary raster outputs)
+		if (SceneTextures.CustomDepth.Depth && EnumHasAllFlags(SceneTextures.SetupMode, ESceneTextureSetupMode::CustomDepth))
+		{
+			if (HairStrands::HasViewHairStrandsData(View))
+			{
+				HairStrands::DrawCustomDepth(GraphBuilder, View, View.ViewRect, SceneTextures.CustomDepth.Depth);
+			}
+		}
+	}
+
+	// Megalights registers early Scene.HZB / Scene.ClosestHZB into FMegaLightsParameters. When IsHairVisibilityUpdateSceneHZBEnabled() is enabled, 
+	// new scene HZB textures are created. The Megalights context needs to be patched with these new HZB texture
+	if (MegaLightsContext && IsHairVisibilityUpdateSceneHZBEnabled())
+	{
+		MegaLightsContext->UpdateHZB();
 	}
 }
 
@@ -301,7 +315,7 @@ bool FHairStrandsViewStateData::ReadPositionsChanged()
 namespace HairStrands
 {
 
-TRDGUniformBufferRef<FHairStrandsViewUniformParameters> CreateDefaultHairStrandsViewUniformBuffer(FRDGBuilder& GraphBuilder, FViewInfo& View)
+TRDGUniformBufferRef<FHairStrandsViewUniformParameters> CreateDefaultHairStrandsViewUniformBuffer(FRDGBuilder& GraphBuilder)
 {
 	return InternalCreateHairStrandsViewUniformBuffer(GraphBuilder, nullptr);
 }
@@ -309,6 +323,51 @@ TRDGUniformBufferRef<FHairStrandsViewUniformParameters> CreateDefaultHairStrands
 TRDGUniformBufferRef<FHairStrandsViewUniformParameters> BindHairStrandsViewUniformParameters(const FViewInfo& View)
 {
 	return View.HairStrandsViewData.UniformBuffer;
+}
+
+TRDGUniformBufferRef<FVirtualVoxelParameters> CreateDefaultHairStrandsVoxelUniformBuffer(FRDGBuilder& GraphBuilder)
+{
+	FRDGBufferSRVRef DummyBuffer = GraphBuilder.CreateSRV(GSystemTextures.GetDefaultBuffer(GraphBuilder, 4u, 0u), PF_R32_UINT);
+	FRDGBufferSRVRef DummyNodeDescBuffer = GraphBuilder.CreateSRV(GSystemTextures.GetDefaultStructuredBuffer(GraphBuilder, sizeof(FPackedVirtualVoxelNodeDesc), 0u));
+
+	FVirtualVoxelParameters* Out = GraphBuilder.AllocParameters<FVirtualVoxelParameters>();
+	Out->Common.PageCountResolution = FIntVector::ZeroValue;
+	Out->Common.CPUMinVoxelWorldSize = 0.f;
+	Out->Common.PageTextureResolution = FIntVector::ZeroValue;
+	Out->Common.PageCount = 0;
+	Out->Common.PageResolution = 0;
+	Out->Common.PageResolutionLog2 = 0;
+	Out->Common.PageIndexCount = 0;
+	Out->Common.IndirectDispatchGroupSize = 0;
+	Out->Common.NodeDescCount = 0;
+	Out->Common.JitterMode = 0;
+	Out->Common.DensityScale = 0;
+	Out->Common.DensityScale_AO = 0;
+	Out->Common.DensityScale_Shadow = 0;
+	Out->Common.DensityScale_Transmittance = 0;
+	Out->Common.DensityScale_Environment = 0;
+	Out->Common.DensityScale_Raytracing = 0;
+	Out->Common.DepthBiasScale_Shadow = 0;
+	Out->Common.DepthBiasScale_Transmittance = 0;
+	Out->Common.DepthBiasScale_Environment = 0;
+	Out->Common.SteppingScale_Shadow = 0;
+	Out->Common.SteppingScale_Transmittance = 0;
+	Out->Common.SteppingScale_Environment = 0;
+	Out->Common.SteppingScale_Raytracing = 0;
+	Out->Common.HairCoveragePixelRadiusAtDepth1 = 0;
+	Out->Common.Raytracing_ShadowOcclusionThreshold = 0;
+	Out->Common.Raytracing_SkyOcclusionThreshold = 0;
+	Out->Common.TranslatedWorldOffset = FVector3f::ZeroVector;
+	Out->Common.TranslatedWorldOffsetStereoCorrection = FVector3f::ZeroVector;
+	Out->Common.AllocationFeedbackEnable = 0;
+	Out->Common.AllocatedPageCountBuffer = DummyBuffer;
+	Out->Common.PageIndexBuffer = DummyBuffer;
+	Out->Common.PageIndexCoordBuffer = DummyBuffer;
+	Out->Common.NodeDescBuffer = DummyNodeDescBuffer;
+	Out->Common.CurrGPUMinVoxelSize = DummyBuffer;
+	Out->Common.NextGPUMinVoxelSize = DummyBuffer;
+	Out->PageTexture = GSystemTextures.GetVolumetricBlackDummy(GraphBuilder);
+	return GraphBuilder.CreateUniformBuffer(Out);
 }
 
 TRDGUniformBufferRef<FVirtualVoxelParameters> BindHairStrandsVoxelUniformParameters(const FViewInfo& View)
@@ -340,7 +399,7 @@ bool HasViewHairStrandsData(const TArray<FViewInfo>& Views)
 	return false;
 }
 
-bool HasHairStrandsVisible(const TArray<FViewInfo>& Views)
+bool HasHairStrandsVisible(TArrayView<const FViewInfo> Views)
 {
 	for (const FViewInfo& View : Views)
 	{

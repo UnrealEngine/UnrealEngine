@@ -6,6 +6,7 @@
 
 #include "PCGCommon.h"
 
+enum class EPCGPinDirection : uint8;
 struct FOverlayBrushInfo;
 
 class UPCGEditorGraphNodeBase;
@@ -17,7 +18,6 @@ public:
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs, UPCGEditorGraphNodeBase* InNode);
-	void CreateAddPinButtonWidget();
 
 	//~ Begin SGraphNode Interface
 	virtual void UpdateGraphNode() override;
@@ -25,9 +25,11 @@ public:
 	virtual void RequestRenameOnSpawn() override { /* Empty to avoid the default behavior to rename on node spawn */ }
 	virtual void AddPin(const TSharedRef<SGraphPin>& PinToAdd) override;
 	virtual TSharedRef<SWidget> CreateTitleWidget(TSharedPtr<SNodeTitle> InNodeTitle) override;
+	virtual TSharedRef<SWidget> CreateTitleRightWidget() override;
 	virtual TSharedPtr<SGraphPin> CreatePinWidget(UEdGraphPin* Pin) const override;
 	virtual EVisibility IsAddPinButtonVisible() const override;
 	virtual FReply OnAddPin() override;
+	virtual void CreateBelowPinControls(TSharedPtr<SVerticalBox> MainBox) override;
 	//~ End SGraphNode Interface
 
 	//~ Begin SNodePanel::SNode Interface
@@ -47,8 +49,13 @@ protected:
 	/** Will add the debug brush to the node. */
 	virtual bool UsesDebugBrush() const;
 
+	void CreateDynamicPinButton(EPCGPinDirection Direction);
+	FReply OnAddDynamicPin(EPCGPinDirection Direction);
+	EVisibility IsDynamicPinButtonVisible(EPCGPinDirection Direction) const;
+	void OnRequestPinRename(UEdGraphPin* InPin);
+
 private:
-	static FLinearColor GetGridLabelColor(EPCGHiGenGrid NodeGrid);
+	FLinearColor GetGridLabelColor(uint32 NodeGrid) const;
 
 	/** Adds the Hierarchical Generation overlay to the array, displaying the HiGen grid size on the node. */
 	void AddHiGenOverlayWidget(TArray<FOverlayWidgetInfo>& OverlayWidgets) const;
@@ -66,7 +73,25 @@ private:
 	* Get the border brush for the given combination of grid sizes and enabled state. All a big workaround for FSlateRoundedBoxBrush not respecting
 	* the tint colour.
 	*/
-	const FSlateBrush* GetBorderBrush(EPCGHiGenGrid InspectedGrid, EPCGHiGenGrid NodeGrid) const;
+	const FSlateBrush* GetBorderBrush(uint32 InspectedGrid, uint32 NodeGrid) const;
+
+	/**
+	 * Creates the interact button widget displayed in the node's title area, providing access to node-specific interaction actions.
+	 */
+	TSharedRef<SWidget> CreateNodeToolButtonWidget();
+
+	/** Creates the pencil button that opens the Data Overrides panel and inspects this node. */
+	TSharedRef<SWidget> CreateDataOverrideButton() const;
+
+	/** Creates the wrench button that selects the parent actor and focuses the level viewport. */
+	TSharedRef<SWidget> CreateManualEditButton() const;
 
 	UPCGEditorGraphNodeBase* PCGEditorGraphNode = nullptr;
+
+	/**
+	* Stable widget instances for GPU transfer indicators. Must be the same pointer across GetOverlayWidgets() calls (Paint vs OnArrangeChildren) so that Slate
+	* can track hover state and show tooltips.
+	*/
+	TSharedPtr<SWidget> GPUUploadIndicatorWidget;
+	TSharedPtr<SWidget> GPUReadbackIndicatorWidget;
 };

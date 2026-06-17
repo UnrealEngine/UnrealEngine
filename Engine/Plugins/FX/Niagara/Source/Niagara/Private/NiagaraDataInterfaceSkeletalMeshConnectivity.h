@@ -7,7 +7,7 @@
 #include "UObject/WeakObjectPtr.h"
 
 class FSkeletalMeshLODRenderData;
-class USkeletalMesh;
+class USkinnedAsset;
 struct FSkeletalMeshConnectivityUsage;
 
 struct FSkeletalMeshConnectivity;
@@ -40,17 +40,17 @@ struct FSkeletalMeshConnectivity
 {
 	FSkeletalMeshConnectivity() = delete;
 	FSkeletalMeshConnectivity(const FSkeletalMeshConnectivity&) = delete;
-	FSkeletalMeshConnectivity(TWeakObjectPtr<USkeletalMesh> InMeshObject, int32 InLodIndex);
+	FSkeletalMeshConnectivity(TWeakObjectPtr<USkinnedAsset> InMeshObject, int32 InLodIndex);
 	~FSkeletalMeshConnectivity();
 
 	bool IsUsed() const;
 	bool CanBeDestroyed() const;
 	void RegisterUser(FSkeletalMeshConnectivityUsage Usage, bool bNeedsDataImmediately);
 	void UnregisterUser(FSkeletalMeshConnectivityUsage Usage);
-	bool CanBeUsed(const TWeakObjectPtr<USkeletalMesh>& InMeshObject, int32 InLodIndex) const;
+	bool CanBeUsed(const TWeakObjectPtr<USkinnedAsset>& InMeshObject, int32 InLodIndex) const;
 	const FSkeletalMeshConnectivityProxy* GetProxy() const;
 
-	static bool IsValidMeshObject(TWeakObjectPtr<USkeletalMesh>& MeshObject, int32 InLodIndex);
+	static bool IsValidMeshObject(TWeakObjectPtr<USkinnedAsset>& MeshObject, int32 InLodIndex);
 
 	int32 GetAdjacentTriangleIndex(int32 VertexIndex, int32 AdjacencyIndex) const;
 	void GetTriangleVertices(int32 TriangleIndex, int32& OutVertex0, int32& OutVertex1, int32& OutVertex2) const;
@@ -60,11 +60,11 @@ struct FSkeletalMeshConnectivity
 	const int32 LodIndex;
 
 private:
-	static const FSkeletalMeshLODRenderData* GetLodRenderData(const USkeletalMesh& Mesh, int32 LodIndex);
+	static const FSkeletalMeshLODRenderData* GetLodRenderData(const USkinnedAsset& Mesh, int32 LodIndex);
 
 	void Release();
 
-	TWeakObjectPtr<USkeletalMesh> MeshObject;
+	TWeakObjectPtr<USkinnedAsset> MeshObject;
 	TUniquePtr<FSkeletalMeshConnectivityProxy> Proxy;
 
 	std::atomic<int32> GpuUserCount;

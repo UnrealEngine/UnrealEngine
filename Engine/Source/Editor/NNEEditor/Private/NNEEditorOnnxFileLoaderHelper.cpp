@@ -49,7 +49,7 @@ namespace UE::NNEEditor::Internal::OnnxFileLoaderHelper
 		TArray64<uint8> OnnxData;
 		if (!FFileHelper::LoadFileToArray(OnnxData, *Filename))
 		{
-			UE_LOG(LogNNE, Error, TEXT("Failed to load file '%s'"), *Filename);
+			UE_LOGF(LogNNE, Error, "Failed to load file '%ls'", *Filename);
 			return false;
 		}
 
@@ -65,7 +65,7 @@ namespace UE::NNEEditor::Internal::OnnxFileLoaderHelper
 		{
 			if (!UE::NNEEditor::Private::OnnxModelInspectorHelper::GetExternalDataFilePaths(OnnxData, ExternalDataRelativeFilePaths))
 			{
-				UE_LOG(LogNNE, Warning, TEXT("Could not parse the input model as ONNX ModelProto, model external data won't be imported if any."));
+				UE_LOGF(LogNNE, Warning, "Could not parse the input model as ONNX ModelProto, model external data won't be imported if any.");
 			}
 		}
 
@@ -87,7 +87,7 @@ namespace UE::NNEEditor::Internal::OnnxFileLoaderHelper
 				int64 FileSize = IFileManager::Get().FileSize(*DataFilePath);
 				if (FileSize < 0)
 				{
-					UE_LOG(LogNNE, Error, TEXT("Failed to find file size for external data file '%s' for Onnx Model '%s'"), *DataFilePath, *Filename);
+					UE_LOGF(LogNNE, Error, "Failed to find file size for external data file '%ls' for Onnx Model '%ls'", *DataFilePath, *Filename);
 					return false;
 				}
 
@@ -102,12 +102,12 @@ namespace UE::NNEEditor::Internal::OnnxFileLoaderHelper
 
 				if (!Details::AppendFileToArray(DataFilePath, OnnxExternalDataBytesBuffer))
 				{
-					UE_LOG(LogNNE, Error, TEXT("Failed to load external data file '%s' for Onnx Model '%s'"), *DataFilePath, *Filename);
+					UE_LOGF(LogNNE, Error, "Failed to load external data file '%ls' for Onnx Model '%ls'", *DataFilePath, *Filename);
 					return false;
 				}
 
 				//Uncomment to trace loading of external onnx data from files.
-				//UE_LOG(LogNNE, Display, TEXT("Loaded external data file '%s' while importing Onnx Model '%s'."), *DataFilePath, *Filename);
+				//UE_LOGF(LogNNE, Display, "Loaded external data file '%ls' while importing Onnx Model '%ls'.", *DataFilePath, *Filename);
 			}
 			check(OnnxExternalDataBytesBuffer.Num() == TotalFileSize);
 

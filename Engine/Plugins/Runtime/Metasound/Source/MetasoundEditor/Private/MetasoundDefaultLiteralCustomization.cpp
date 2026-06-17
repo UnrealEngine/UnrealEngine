@@ -11,7 +11,7 @@
 #include "MetasoundNodeDetailCustomization.h"
 #include "MetasoundSettings.h"
 #include "PropertyCustomizationHelpers.h"
-#include "SSearchableComboBox.h"
+#include "Widgets/Input/SSearchableComboBox.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 
 #define LOCTEXT_NAMESPACE "MetaSoundEditor"
@@ -19,7 +19,7 @@
 
 namespace Metasound::Editor
 {
-	namespace LiteralCustomizationPrivate
+	namespace LiteralCustomization
 	{
 		FGuid GetGuidPropertyValue(TSharedPtr<IPropertyHandle> GuidProperty)
 		{
@@ -49,7 +49,7 @@ namespace Metasound::Editor
 				GetGuidUInt(GET_MEMBER_NAME_CHECKED(FGuid, D))
 			);
 		}
-	} // namespace LiteralCustomizationPrivate
+	} // namespace LiteralCustomization
 
 	FMetasoundDefaultLiteralCustomizationBase::FMetasoundDefaultLiteralCustomizationBase(IDetailCategoryBuilder& InDefaultCategoryBuilder)
 		: DefaultCategoryBuilder(&InDefaultCategoryBuilder)
@@ -257,7 +257,7 @@ namespace Metasound::Editor
 		}
 
 		// Can't delete the default page, so only show remove page field if non-default/project defined page.
-		const FGuid PageID = LiteralCustomizationPrivate::GetGuidPropertyValue(ElementProperty->GetChildHandle(GET_MEMBER_NAME_CHECKED(FMetasoundEditorMemberPageDefault, PageID)));
+		const FGuid PageID = LiteralCustomization::GetGuidPropertyValue(ElementProperty->GetChildHandle(GET_MEMBER_NAME_CHECKED(FMetasoundEditorMemberPageDefault, PageID)));
 		if (PageID != Frontend::DefaultPageID)
 		{
 			TWeakObjectPtr<UMetasoundEditorGraphMemberDefaultLiteral> LiteralPtr(&Literal);
@@ -293,7 +293,7 @@ namespace Metasound::Editor
 				LiteralPtr->RemoveDefault(PageID);
 
 				constexpr bool bPostTransaction = false;
-				Member->UpdateFrontendDefaultLiteral(bPostTransaction);
+				Member->UpdateFrontendDefaultLiteral(bPostTransaction, /*InPageID=*/nullptr, EMetaSoundLiteralChangeType::Remove);
 
 				FMetasoundAssetBase& MetasoundAsset = Editor::FGraphBuilder::GetOutermostMetaSoundChecked(*LiteralPtr);
 				MetasoundAsset.GetModifyContext().AddMemberIDsModified({ Member->GetMemberID() });
@@ -380,9 +380,8 @@ namespace Metasound::Editor
 			if (DefaultValueArray.IsValid())
 			{
 				DefaultValueArray->GetNumElements(NumElements);
-				const bool bHasProjectPageValues = NumElements > 1; // 1 value is only the default
-				constexpr bool bPresetCanEditPageValues = true;
-				const bool bShowPageModifiers = Editor::PageEditorEnabled(Member->GetFrontendBuilderChecked(), bHasProjectPageValues, bPresetCanEditPageValues);
+				const bool bHasLocalPageValues = NumElements > 1; // 1 value is only the default
+				const bool bShowPageModifiers = Editor::IsInputPageEditingEnabled(Member->GetFrontendBuilderChecked(), bHasLocalPageValues);
 				if (bIsPagedDefault && bShowPageModifiers)
 				{
 					BuildPageDefaultComboBox(InLiteral, DefaultPageArrayHandle->GetPropertyDisplayName());
@@ -428,6 +427,10 @@ namespace Metasound::Editor
 					// Value widget
 					BuildDefaultValueWidget(ValueRow, ValueProperty);
 					ValueRow.IsEnabled(GetEnabled());
+					if (ResetOverride.IsSet())
+					{
+						ValueRow.OverrideResetToDefault(ResetOverride.GetValue());
+					}
 				}
 			}
 		}

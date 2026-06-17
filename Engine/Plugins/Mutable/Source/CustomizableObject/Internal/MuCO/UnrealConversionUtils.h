@@ -8,30 +8,35 @@
 #define MUTABLE_VERTEXBUFFER_TEXCOORDS	2
 
 #include "MuR/Ptr.h"
+#include "MuR/ManagedPointer.h"
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
 #include "Containers/Map.h"
 #include "Tasks/Task.h"
 
-class FBoneNames;
+
+class UPhysicsAsset;
 struct FClothBufferIndexMapping;
 struct FMeshToMeshVertData;
 struct FCustomizableObjectMeshToMeshVertData;
-struct FClothingMeshData;
 struct FMorphTargetMeshData;
 
 namespace UE::Mutable::Private
 {
+	class FPhysicsBody;
 	class FMesh;
+	class FSkeletalMesh;
 	class FMeshBufferSet;
-	struct FBoneName;
+	class FPhysicsBody;
 }
 struct FReferenceSkeleton;
-struct FMutableSurfaceMetadata;
+struct FSkelMeshRenderSection;
 class UModelResources;
 class FSkeletalMeshLODRenderData;
 class USkeletalMesh;
 class USkeleton;
+class USkeletalBodySetup;
+class FMorphTargetVertexInfoBuffers;
 
 namespace UnrealConversionUtils
 {
@@ -60,14 +65,14 @@ namespace UnrealConversionUtils
 	 * @param InBoneMap - Bones to be set as part of the sections.
 	 * @param InFirstBoneMapIndex - Index to the first BoneMap bone that belongs to this LODResource.
 	 * @param SectionMetadata - Section metadata for each surface in InMutableMesh. 
+	 * @return True if the operation was succesfull, false otherwise.
 	 */
-	CUSTOMIZABLEOBJECT_API void SetupRenderSections(
+	CUSTOMIZABLEOBJECT_API bool SetupRenderSections(
 		FSkeletalMeshLODRenderData& LODResource,
 		const UE::Mutable::Private::FMesh* InMutableMesh,
-		const TArray<UE::Mutable::Private::FBoneName>& InBoneMap,
-		const TMap<UE::Mutable::Private::FBoneName, TPair<FName, uint16>>& BoneInfoMap,
-		const int32 InFirstBoneMapIndex,
-		const TArray<const FMutableSurfaceMetadata*>& SectionMetadata);
+		const FReferenceSkeleton& InRefSkeleton,
+		const TArray<FName>& InBoneMap,
+		const int32 InFirstBoneMapIndex);
 
 
 	/** Initializes the LODResource's VertexBuffers with dummy data to prepare it for streaming.
@@ -104,13 +109,15 @@ namespace UnrealConversionUtils
 	 *Performs a copy of the data found on the index buffers on the mutable mesh to the buffers of the skeletal mesh
 	 * @param LODResource - LODRenderData to be updated.
 	 * @param InMutableMesh - The mutable mesh whose index buffers you want to work with
+	 * @param bOutMarkRenderStateDirty
+	 * @param RenderToMutableSectionIndexMap - Map form RenderSection Index to MutableSection Index. In case the optional is not set, the identity is used.
 	 * @return True if the operation could be performed successfully, false if not.
 	 */
 	CUSTOMIZABLEOBJECT_API bool CopyMutableIndexBuffers(
 		FSkeletalMeshLODRenderData& LODResource,
 		const UE::Mutable::Private::FMesh* InMutableMesh,
-		const TArray<uint32>& SurfaceIDs,
-		bool& bOutMarkRenderStateDirty);
+		bool& bOutMarkRenderStateDirty,
+		TOptional<TConstArrayView<int32>> RenderToMutableSectionIndexMap = {});
 	
 
 	/**
@@ -119,14 +126,12 @@ namespace UnrealConversionUtils
 	 * @param Owner - Outer mesh of the LODResource. 
 	 * @param LODIndex - LOD Index of the LODResource.
 	 * @param InMutableMesh - Mutable mesh to be used to initialize the SkinWeightProfilesBuffers.
-	 * @param InActiveProfiles - Profiles to initialize. Values are ProfileID and ProfileName.
 	 */
 	CUSTOMIZABLEOBJECT_API void CopyMutableSkinWeightProfilesBuffers(
 		FSkeletalMeshLODRenderData& LODResource,
 		USkeletalMesh& Owner,
 		int32 LODIndex,
-		const UE::Mutable::Private::FMesh* InMutableMesh,
-		const TArray<TPair<uint32, FName>>& InActiveProfiles
+		const UE::Mutable::Private::FMesh* InMutableMesh
 		);
 
 
@@ -154,16 +159,48 @@ namespace UnrealConversionUtils
 		FSkeletalMeshLODRenderData& LODResource
 	);
 
-	void MorphTargetVertexInfoBuffers(FSkeletalMeshLODRenderData& LODResource, const USkeletalMesh& Owner, const UE::Mutable::Private::FMesh& MutableMesh, const TMap<uint32, FMorphTargetMeshData>& MorphTargetMeshData, int32 LODIndex);
+	void MorphTargetVertexInfoBuffers(
+			FSkeletalMeshLODRenderData& LODResource, 
+			const USkeletalMesh& Owner, 
+			const UE::Mutable::Private::FMesh& MutableMesh, 
+			int32 LODIndex, 
+			bool bGenerateCPUMorphTargets,
+			TOptional<TConstArrayView<int32>> RenderToMutableSectionIndexMap = {});
 
-	CUSTOMIZABLEOBJECT_API UE::Tasks::FTask ConvertSkeletalMeshFromRuntimeData(USkeletalMesh* SkeletalMesh, int32 LODIndex, int32 SectionIndex, TSharedPtr<UE::Mutable::Private::FMesh> Result, const TSharedRef<FBoneNames>& BoneNames);
 
-	void GetSectionClothData(const UE::Mutable::Private::FMesh& MutableMesh, int32 LODIndex, const TMap<uint32, FClothingMeshData>& ClothingMeshData, TArray<FSectionClothData>& SectionsClothData, int32& NumClothingDataNotFound);
+	CUSTOMIZABLEOBJECT_API void SetMorphData(
+			TNotNull<UE::Mutable::Private::FMesh*> Result, 
+			TNotNull<const USkeletalMesh*> SkeletalMesh,
+			int32 LODIndex, int32 SectionIndex, 
+			uint32 SourceSectionBaseVertexIndex, uint32 SourceSectionNumVertices, uint32 SourceMeshNumVertices, 
+			FMorphTargetVertexInfoBuffers* OptionalMorphTargetVertexBuffer);
+
+	CUSTOMIZABLEOBJECT_API UE::Tasks::FTask ConvertSkeletalMeshFromRuntimeData(USkeletalMesh* SkeletalMesh, int32 LODIndex, int32 SectionIndex, uint8 ConversionFlags, UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FMesh> Result);
+
+	/**
+	 * Converts a LOD range of a USkeletalMesh to a FSkeletalMesh.
+	 * @param SkeletalMesh - USkeletalMesh to convert.
+	 * @param LODBegin - Begin of the LOD range to load.
+	 * @param LODEnd - End of the LOD range to load.
+	 * @param GeometryLODBegin - Begin of the LOD range for which the geometry will be loaded.
+	 * @param GeometryLODEnd - End of the LOD rnage for which the geometry will be loaded.
+	 * @param ConversionFlags - Flags used in the conversion to discard or modify some of the data. 
+	 * @param Result - Result FSkeletalMesh.
+	 * @return The task which upon completion Result will contain the conversion result.
+	 */
+	CUSTOMIZABLEOBJECT_API UE::Tasks::FTask ConvertSkeletalMeshFromRuntimeData(USkeletalMesh* SkeletalMesh, int32 LODBegin, int32 LODEnd, int32 GeometryLODBegin, int32 GeometryLODEnd, uint8 ConversionFlags, UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FSkeletalMesh> Result);
+
+	TSharedPtr<UE::Mutable::Private::FPhysicsBody> MakePhysicsBodyFromAsset(UPhysicsAsset* Asset, const TArray<uint8>& BodySetupRelevancyMap);
 	
-	void CopyMeshToMeshClothData(TArray<FSectionClothData>& SectionsClothData);
-
-	/** Based on FSkeletalMeshLODModel::GetClothMappingData() */
-	void CreateClothMapping(const FSectionClothData& SectionClothData, TArray<FMeshToMeshVertData>& MappingData, TArray<FClothBufferIndexMapping>& ClothIndexMapping);
 	
-	void ClothVertexBuffers(FSkeletalMeshLODRenderData& LODResource, const UE::Mutable::Private::FMesh& MutableMesh, const TMap<uint32, FClothingMeshData>& ClothingMeshData, int32 LODIndex);
+	void ClothVertexBuffers(
+			FSkeletalMeshLODRenderData& LODResource, 
+			const UE::Mutable::Private::FMesh& MutableMesh,
+			TOptional<TConstArrayView<int32>> RenderToMutableSectionIndexMap = {});
+
+	CUSTOMIZABLEOBJECT_API void PropagateBoneUsageFlagsThroughMeshPose(UE::Mutable::Private::FMesh& Mesh);
+
+	CUSTOMIZABLEOBJECT_API UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FPhysicsBody> CreatePhysicsBodyForMesh(
+		const UPhysicsAsset& PhysicsAsset,
+		const UE::Mutable::Private::FMesh& Mesh);
 }

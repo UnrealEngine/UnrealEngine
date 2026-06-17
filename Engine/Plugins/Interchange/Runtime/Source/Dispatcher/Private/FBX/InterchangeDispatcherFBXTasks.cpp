@@ -11,6 +11,7 @@ namespace UE::Interchange
 	const TCHAR* FJsonFBXLoadSourceCmd::ForceFrontXAxisJsonKey = TEXT("ForceFrontXAxis");
 	const TCHAR* FJsonFBXLoadSourceCmd::ConvertSceneUnitJsonKey = TEXT("ConvertSceneUnit");
 	const TCHAR* FJsonFBXLoadSourceCmd::KeepFbxNamespaceJsonKey = TEXT("KeepFbxNamespace");
+	const TCHAR* FJsonFBXLoadSourceCmd::UseFbxClustersForBindPoseMatricesJsonKey = TEXT("UseFbxClustersForBindPoseMatrices");
 
 	TSharedPtr<FJsonObject> FJsonFBXLoadSourceCmd::GetActionDataObject() const
 	{
@@ -19,6 +20,7 @@ namespace UE::Interchange
 		ActionDataObject->SetBoolField(ForceFrontXAxisJsonKey, bForceFrontXAxis);
 		ActionDataObject->SetBoolField(ConvertSceneUnitJsonKey, bConvertSceneUnit);
 		ActionDataObject->SetBoolField(KeepFbxNamespaceJsonKey, bKeepFbxNamespace);
+		ActionDataObject->SetBoolField(UseFbxClustersForBindPoseMatricesJsonKey, bConsiderClusterBeforePoseForMeshBindPose);
 
 		return ActionDataObject;
 	}
@@ -38,6 +40,11 @@ namespace UE::Interchange
 			return false;
 		}
 		if (!(ActionDataObject.TryGetBoolField(KeepFbxNamespaceJsonKey, bKeepFbxNamespace)))
+		{
+			return false;
+		}
+
+		if (!(ActionDataObject.TryGetBoolField(UseFbxClustersForBindPoseMatricesJsonKey, bConsiderClusterBeforePoseForMeshBindPose)))
 		{
 			return false;
 		}

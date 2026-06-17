@@ -19,7 +19,11 @@ void SDraggableBoxOverlay::Construct(const FArguments& InArgs)
 {
 	HorizontalAlignment = InArgs._HAlign;
 	VerticalAlignment = InArgs._VAlign;
-
+	MinimumBoxWidth = InArgs._MinimumBoxWidth;
+	MinimumBoxHeight = InArgs._MinimumBoxHeight;
+	MaximumBoxWidth = InArgs._MaximumBoxWidth;
+	MaximumBoxHeight = InArgs._MaximumBoxHeight;
+	
 	ChildSlot
 	[
 		SAssignNew(Container, SBox)
@@ -27,8 +31,13 @@ void SDraggableBoxOverlay::Construct(const FArguments& InArgs)
 		.VAlign(VerticalAlignment)
 		[
 			SAssignNew(DraggableBox, SDraggableBox, SharedThis(this))
-			.IsDraggable(InArgs._IsDraggable)
+			.Draggable(InArgs._Draggable)
+			.DragOverridesCenterAlignment(InArgs._DragOverridesCenterAlignment)
 			.OnUserDraggedToNewPosition(InArgs._OnUserDraggedToNewPosition)
+			.Resizable(InArgs._Resizable)
+			.ResizeHandleThickness(InArgs._ResizeHandleThickness)
+			.OnUserResized(InArgs._OnUserResized)
+			.Clipping(EWidgetClipping::ClipToBounds)
 			[
 				InArgs._Content.Widget
 			]
@@ -36,6 +45,8 @@ void SDraggableBoxOverlay::Construct(const FArguments& InArgs)
 	];
 
 	SetBoxAlignmentOffset(InArgs._InitialAlignmentOffset, false);
+	SetWidthOverride(InArgs._WidthOverride);
+	SetHeightOverride(InArgs._HeightOverride);
 }
 
 FVector2f SDraggableBoxOverlay::GetBoxAlignmentOffset() const
@@ -97,6 +108,13 @@ void SDraggableBoxOverlay::SetBoxAlignmentOffset(const FVector2f& InOffset, bool
 		Padding.Left = 0.f;
 		Padding.Right = ConstrainedOffset.X;
 		break;
+		
+	case EHorizontalAlignment::HAlign_Center:
+	case EHorizontalAlignment::HAlign_Fill:
+		// Clear out any padding from prior alignments (Left/Right).
+		Padding.Left = 0.f;
+		Padding.Right = 0.f;
+		break;
 
 	default: break;
 	}
@@ -111,6 +129,13 @@ void SDraggableBoxOverlay::SetBoxAlignmentOffset(const FVector2f& InOffset, bool
 	case EVerticalAlignment::VAlign_Bottom:
 		Padding.Top = 0.f;
 		Padding.Bottom = ConstrainedOffset.Y;
+		break;
+		
+	case EVerticalAlignment::VAlign_Center:
+	case EVerticalAlignment::VAlign_Fill:
+		// Clear out any padding from prior alignments (Left/Right).
+		Padding.Top = 0.f;
+		Padding.Bottom = 0.f;
 		break;
 
 	default: break;
@@ -220,7 +245,7 @@ FToolWidget_DragBoxPosition SDraggableBoxOverlay::GetDragBoxPosition() const
 	return FToolWidget_DragBoxPosition{ GetBoxAlignmentOffset(), HorizontalAlignment, VerticalAlignment };
 }
 
-void SDraggableBoxOverlay::RestoreFromDragBoxPosition(const FToolWidget_DragBoxPosition& InWidgetPosition)
+void SDraggableBoxOverlay::SetDragBoxPosition(const FToolWidget_DragBoxPosition& InWidgetPosition)
 {
 	SetBoxHorizontalAlignment(InWidgetPosition.HAlign);
 	SetBoxVerticalAlignment(InWidgetPosition.VAlign);
@@ -229,5 +254,76 @@ void SDraggableBoxOverlay::RestoreFromDragBoxPosition(const FToolWidget_DragBoxP
 	// If the user now increases the size of the viewport, the widget should stay anchored to the same corner as when it was saved.
 	constexpr bool bRecomputeAnchors = false;
 	SetBoxAlignmentOffset(InWidgetPosition.RelativeOffset, bRecomputeAnchors);
+}
+	
+void SDraggableBoxOverlay::RestoreFromDragBoxPosition(const FToolWidget_DragBoxPosition& InWidgetPosition)
+{
+	SetDragBoxPosition(InWidgetPosition);
+}
+
+TOptional<float> SDraggableBoxOverlay::GetWidthOverride() const
+{
+	return WidthOverride;
+}
+
+void SDraggableBoxOverlay::SetWidthOverride(const TOptional<float>& NewWidth)
+{
+	WidthOverride = NewWidth;
+	if (WidthOverride.IsSet())
+	{
+		TOptional<float> MinBoxWidth = MinimumBoxWidth.Get();
+		if (MinBoxWidth.IsSet())
+		{
+			WidthOverride = FMath::Max(WidthOverride.GetValue(), MinBoxWidth.GetValue());
+		}
+		TOptional<float> MaxBoxWidth = MaximumBoxWidth.Get();
+		if (MaxBoxWidth.IsSet())
+		{
+			WidthOverride = FMath::Min(WidthOverride.GetValue(), MaxBoxWidth.GetValue());
+		}
+	}
+}
+
+TOptional<float> SDraggableBoxOverlay::GetHeightOverride() const
+{
+	return HeightOverride;
+}
+
+void SDraggableBoxOverlay::SetHeightOverride(const TOptional<float>& NewHeight)
+{
+	HeightOverride = NewHeight;
+	if (HeightOverride.IsSet())
+	{
+		TOptional<float> MinBoxHeight = MinimumBoxHeight.Get();
+		if (MinBoxHeight.IsSet())
+		{
+			HeightOverride = FMath::Max(HeightOverride.GetValue(), MinBoxHeight.GetValue());
+		}
+		TOptional<float> MaxBoxHeight = MaximumBoxHeight.Get();
+		if (MaxBoxHeight.IsSet())
+		{
+			HeightOverride = FMath::Min(HeightOverride.GetValue(), MaxBoxHeight.GetValue());
+		}
+	}
+}
+	
+TOptional<float> SDraggableBoxOverlay::GetMinimumBoxWidth() const
+{
+	return MinimumBoxWidth.Get();
+}
+
+TOptional<float> SDraggableBoxOverlay::GetMaximumBoxWidth() const
+{
+	return MaximumBoxWidth.Get();
+}
+	
+TOptional<float> SDraggableBoxOverlay::GetMinimumBoxHeight() const
+{
+	return MinimumBoxHeight.Get();
+}
+
+TOptional<float> SDraggableBoxOverlay::GetMaximumBoxHeight() const
+{
+	return MaximumBoxHeight.Get();
 }
 }

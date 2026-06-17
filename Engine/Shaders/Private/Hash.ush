@@ -31,3 +31,19 @@ uint PCGHash(uint Input)
     uint Word = ((State >> ((State >> 28u) + 4u)) ^ State) * 277803737u;
     return (Word >> 22u) ^ Word;
 }
+
+// A bit slower but higher quality than PCGHash
+// https://github.com/Cyan4973/xxHash
+uint XXHash32(uint Input)
+{
+	const uint PRIME32_2 = 2246822519U;
+	const uint PRIME32_3 = 3266489917U;
+	const uint PRIME32_4 = 668265263U;
+	const uint PRIME32_5 = 374761393U;
+
+	uint Hash = Input + PRIME32_5;
+	Hash = PRIME32_4 * ((Hash << 17) | (Hash >> (32 - 17)));
+    Hash = PRIME32_2 * (Hash ^ (Hash >> 15));
+    Hash = PRIME32_3 * (Hash ^ (Hash >> 13));
+    return Hash ^ (Hash >> 16);
+}

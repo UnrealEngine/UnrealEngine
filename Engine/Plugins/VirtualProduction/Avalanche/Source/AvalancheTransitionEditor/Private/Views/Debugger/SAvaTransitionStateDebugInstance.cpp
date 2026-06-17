@@ -1,8 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#if WITH_STATETREE_DEBUGGER
-
 #include "SAvaTransitionStateDebugInstance.h"
+
+#if UE_AVA_WITH_TRANSITION_DEBUG
 #include "Debugger/AvaTransitionStateDebugInstance.h"
 #include "Styling/AvaTransitionEditorStyle.h"
 #include "ViewModels/State/AvaTransitionStateViewModel.h"
@@ -117,4 +117,4 @@ int32 SAvaTransitionStateDebugInstance::GetWidgetIndex() const
 	return 0;
 }
 
-#endif // WITH_STATETREE_DEBUGGER
+#endif // UE_AVA_WITH_TRANSITION_DEBUG

@@ -10,6 +10,7 @@ namespace UnrealBuildTool.Rules
 				new string[]
 				{
 					"Core",
+					"DeveloperSettings",
 					"CoreUObject",
 					"Engine",
 					"ControlRig",
@@ -21,18 +22,32 @@ namespace UnrealBuildTool.Rules
 					"PropertyEditor",
 					"SlateCore",
 					"ApplicationCore",
+					"ToolMenus",
+					"ContentBrowser",
+					"ContentBrowserData",
+					"AssetDefinition",
 					"Slate",
 					"InputCore",
 					"EditorWidgets",
-					"DesktopPlatform"
+					"DesktopPlatform",
+					"AssetTools",
+					"DetailCustomizations"
+				}
+			);
+
+			PrivateDependencyModuleNames.AddRange(
+				new string[]
+				{
+					"AssetRegistry",
+					"SourceControl"
 				}
 			);
 
 			PrivateIncludePathModuleNames.AddRange(
 				new string[]
 				{
-					"AssetTools",
-					"Settings"
+					"Settings",
+					"UnrealEd"
 				}
 			);
 		}

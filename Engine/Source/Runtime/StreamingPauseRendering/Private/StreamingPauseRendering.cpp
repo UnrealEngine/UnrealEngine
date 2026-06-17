@@ -8,6 +8,7 @@
 #include "Modules/ModuleManager.h"
 #include "EngineGlobals.h"
 #include "CanvasTypes.h"
+#include "DummyViewport.h"
 #include "Rendering/RenderingCommon.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SViewport.h"
@@ -125,9 +126,10 @@ void FStreamingPauseRenderingModule::BeginStreamingPause( FViewport* GameViewpor
 
 		if(SizeXY.X > 0 && SizeXY.Y > 0 && bRenderLastFrame)
 		{
-			FViewportClient* ViewportClient = GameViewport->GetClient();
+			const TStrongPtrVariant<FViewportClient>& ViewportClientVariant = GameViewport->GetClientPtr();
+			FViewportClient* const ViewportClient = ViewportClientVariant.Get();
 
-			SceneViewport = MakeShareable(new FSceneViewport(ViewportClient, ViewportWidget));
+			SceneViewport = MakeShared<FSceneViewport>(ViewportWidget);
 
 			SceneViewport->UpdateViewportRHI(false, SizeXY.X, SizeXY.Y, EWindowMode::Fullscreen, PF_Unknown);
 
@@ -139,12 +141,7 @@ void FStreamingPauseRenderingModule::BeginStreamingPause( FViewport* GameViewpor
 			}
 			Canvas.Flush_GameThread();
 
-			FViewport* Viewport = SceneViewport.Get();
-			ENQUEUE_RENDER_COMMAND(EndDrawingCommand)(
-				[Viewport](FRHICommandListImmediate& RHICmdList)
-				{
-					Viewport->EndRenderFrame(RHICmdList, false, false);
-				});
+			SceneViewport->EnqueueEndRenderFrame(false, false);
 
 			BackgroundView = MakeShareable(new FBackgroundView(SceneViewport->GetRenderTargetTexture(), SizeXY));
 			ViewportWidget->SetViewportInterface(BackgroundView.ToSharedRef());

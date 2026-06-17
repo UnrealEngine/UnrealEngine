@@ -42,7 +42,7 @@ struct FSoftDataRegistryOrTable
 			const UDataRegistry* DataRegistry = GetDataRegistry();
 			if (!DataRegistry)
 			{
-				UE_LOG(LogDataRegistry, Warning, TEXT("[%hs] No Registry found (%s)  Registry:%s"), __FUNCTION__, *ContextString, *RegistryType.GetName().ToString());
+				UE_LOGF(LogDataRegistry, Warning, "[%s] No Registry found (%ls)  Registry:%ls", __FUNCTION__, *ContextString, *RegistryType.GetName().ToString());
 				return;
 			}
 
@@ -52,7 +52,7 @@ struct FSoftDataRegistryOrTable
 		{
 			if (!Table)
 			{
-				UE_LOG(LogDataRegistry, Warning, TEXT("[%hs] No Data Table found (%s)"), __FUNCTION__, *ContextString);
+				UE_LOGF(LogDataRegistry, Warning, "[%s] No Data Table found (%ls)", __FUNCTION__, *ContextString);
 				return;
 			}
 
@@ -69,7 +69,7 @@ struct FSoftDataRegistryOrTable
 			const UDataRegistry* DataRegistry = GetDataRegistry();
 			if (!DataRegistry)
 			{
-				UE_LOG(LogDataRegistry, Warning, TEXT("[%hs] No Registry found (%s)  Registry:%s"), __FUNCTION__, ContextString, *RegistryType.GetName().ToString());
+				UE_LOGF(LogDataRegistry, Warning, "[%s] No Registry found (%ls)  Registry:%ls", __FUNCTION__, ContextString, *RegistryType.GetName().ToString());
 				return;
 			}
 
@@ -79,7 +79,7 @@ struct FSoftDataRegistryOrTable
 		{
 			if (!Table)
 			{
-				UE_LOG(LogDataRegistry, Warning, TEXT("[%hs] No Data Table found (%s)"), __FUNCTION__, ContextString);
+				UE_LOGF(LogDataRegistry, Warning, "[%s] No Data Table found (%ls)", __FUNCTION__, ContextString);
 				return;
 			}
 
@@ -102,7 +102,7 @@ struct FSoftDataRegistryOrTable
 			const UDataRegistry* DataRegistry = GetDataRegistry();
 			if (!DataRegistry)
 			{
-				UE_LOG(LogDataRegistry, Warning, TEXT("[%hs] No Registry found  Registry:%s"), __FUNCTION__, *RegistryType.GetName().ToString());
+				UE_LOGF(LogDataRegistry, Warning, "[%s] No Registry found  Registry:%ls", __FUNCTION__, *RegistryType.GetName().ToString());
 				return;
 			}
 
@@ -112,7 +112,7 @@ struct FSoftDataRegistryOrTable
 		{
 			if (!Table)
 			{
-				UE_LOG(LogDataRegistry, Warning, TEXT("[%hs] No Data Table found"), __FUNCTION__);
+				UE_LOGF(LogDataRegistry, Warning, "[%s] No Data Table found", __FUNCTION__);
 				return;
 			}
 
@@ -151,6 +151,11 @@ struct FSoftDataRegistryOrTable
 	 * @param DelegateToCall		Delegate to call when load finishes. Will be called on the next tick if asset is already loaded, or many seconds later
 	 */
 	DATAREGISTRY_API void LoadAsync(FStreamableDelegate DelegateToCall);	
+
+	/**
+	 * Returns the script struct used by this data registry or table
+	 */
+	DATAREGISTRY_API const UScriptStruct* GetStruct() const;
 
 	/** Method to get a FDataRegistryOrTableRow from the given row name */
 	DATAREGISTRY_API FDataRegistryOrTableRow GetRegistryOrTableRow(FName RowName) const;
@@ -207,7 +212,7 @@ struct FDataRegistryOrTableRow
 			const UDataRegistry* EventRegistry = GetDataRegistry();
 			if (!EventRegistry)
 			{
-				UE_LOG(LogDataRegistry, Warning, TEXT("[%hs] No Registry found  Registry:%s"), __FUNCTION__, *DataRegistryId.RegistryType.GetName().ToString());
+				UE_LOGF(LogDataRegistry, Warning, "[%s] No Registry found  Registry:%ls", __FUNCTION__, *DataRegistryId.RegistryType.GetName().ToString());
 				return nullptr;
 			}
 

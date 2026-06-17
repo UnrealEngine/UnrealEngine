@@ -63,6 +63,7 @@ void FInsightsSettings::ResetToDefaults()
 	AutoScrollViewportOffsetPercent = Defaults.AutoScrollViewportOffsetPercent;
 	AutoScrollMinDelay = Defaults.AutoScrollMinDelay;
 	ThreadsToUseRatio = Defaults.ThreadsToUseRatio;
+	bShowFormatInTimerNames = Defaults.bShowFormatInTimerNames;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -122,6 +123,9 @@ void FInsightsSettings::LoadFromConfig()
 	GConfig->GetBool(TEXT("Insights.TimingProfiler"), TEXT("bAutoHideEmptyTracks"), bAutoHideEmptyTracks, SettingsIni);
 	GConfig->GetBool(TEXT("Insights.TimingProfiler"), TEXT("bAllowPanningOnScreenEdges"), bAllowPanningOnScreenEdges, SettingsIni);
 	GConfig->GetDouble(TEXT("Insights.TimingProfiler"), TEXT("ThreadsToUseRatio"), ThreadsToUseRatio, SettingsIni);
+	GConfig->GetBool(TEXT("Insights.TimingProfiler"), TEXT("bShowFormatInTimerNames"), bShowFormatInTimerNames, SettingsIni);
+	GConfig->GetInt(TEXT("Insights.TimingProfiler"), TEXT("TimingTrackDepthLimit.Min"), TimingTrackDepthLimitMin, SettingsIni);
+	GConfig->GetInt(TEXT("Insights.TimingProfiler"), TEXT("TimingTrackDepthLimit.Max"), TimingTrackDepthLimitMax, SettingsIni);
 
 	// Auto-scroll options
 	GConfig->GetBool(TEXT("Insights.TimingProfiler"), TEXT("bAutoScroll"), bAutoScroll, SettingsIni);
@@ -219,7 +223,7 @@ void FInsightsSettings::LoadFromConfig()
 	GConfig->GetArray(TEXT("Insights.TimingProfiler.TimersView"), TEXT("GameFrameColumns"), TimersViewGameFrameVisibleColumns, SettingsIni);
 	GConfig->GetArray(TEXT("Insights.TimingProfiler.TimersView"), TEXT("RenderingFrameColumns"), TimersViewRenderingFrameVisibleColumns, SettingsIni);
 
-	GConfig->GetInt(TEXT("Insights.TimingProfiler.TimersView"), TEXT("Mode"), TimersViewMode, SettingsIni);
+	GConfig->GetInt(TEXT("Insights.TimingProfiler.TimersView"), TEXT("AggregationMode"), TimersViewAggregationMode, SettingsIni);
 
 	GConfig->GetInt(TEXT("Insights.TimingProfiler.TimersView"), TEXT("GroupingMode"), TimersViewGroupingMode, SettingsIni);
 	GConfig->GetBool(TEXT("Insights.TimingProfiler.TimersView"), TEXT("ShowGpuTimers"), bTimersViewShowGpuTimers, SettingsIni);
@@ -227,6 +231,26 @@ void FInsightsSettings::LoadFromConfig()
 	GConfig->GetBool(TEXT("Insights.TimingProfiler.TimersView"), TEXT("ShowCpuTimers"), bTimersViewShowCpuTimers, SettingsIni);
 	GConfig->GetBool(TEXT("Insights.TimingProfiler.TimersView"), TEXT("ShowCpuSamplingTimers"), bTimersViewShowCpuSamplingTimers, SettingsIni);
 	GConfig->GetBool(TEXT("Insights.TimingProfiler.TimersView"), TEXT("ShowZeroCountTimers"), bTimersViewShowZeroCountTimers, SettingsIni);
+
+	//////////////////////////////////////////////////
+	// [Insights.GoToFrame]
+
+	{
+		int32 FrameTypeInt = (int32)GoToFrameType;
+		GConfig->GetInt(TEXT("Insights.GoToFrame"), TEXT("FrameType"), FrameTypeInt, SettingsIni);
+		GoToFrameType = (ETraceFrameType)FrameTypeInt;
+	}
+	GConfig->GetInt64(TEXT("Insights.GoToFrame"), TEXT("FrameNumber"), GoToFrameFrameNumber, SettingsIni);
+	GConfig->GetBool(TEXT("Insights.GoToFrame"), TEXT("bZoomTimingView"), bGoToFrameZoomTimingView, SettingsIni);
+	GConfig->GetBool(TEXT("Insights.GoToFrame"), TEXT("bSelectTimeRange"), bGoToFrameSelectTimeRange, SettingsIni);
+
+	//////////////////////////////////////////////////
+	// [Insights.GoToTime]
+
+	GConfig->GetDouble(TEXT("Insights.GoToTime"), TEXT("Time"), GoToTimeTime, SettingsIni);
+	GConfig->GetDouble(TEXT("Insights.GoToTime"), TEXT("TimeRangeDuration"), GoToTimeTimeRangeDuration, SettingsIni);
+	GConfig->GetBool(TEXT("Insights.GoToTime"), TEXT("bZoomTimingView"), bGoToTimeZoomTimingView, SettingsIni);
+	GConfig->GetBool(TEXT("Insights.GoToTime"), TEXT("bSelectTimeRange"), bGoToTimeSelectTimeRange, SettingsIni);
 
 	//////////////////////////////////////////////////
 	// [Insights]
@@ -298,6 +322,9 @@ void FInsightsSettings::SaveToConfig()
 	GConfig->SetBool(TEXT("Insights.TimingProfiler"), TEXT("bAutoHideEmptyTracks"), bAutoHideEmptyTracks, SettingsIni);
 	GConfig->SetBool(TEXT("Insights.TimingProfiler"), TEXT("bAllowPanningOnScreenEdges"), bAllowPanningOnScreenEdges, SettingsIni);
 	GConfig->SetDouble(TEXT("Insights.TimingProfiler"), TEXT("ThreadsToUseRatio"), ThreadsToUseRatio, SettingsIni);
+	GConfig->SetBool(TEXT("Insights.TimingProfiler"), TEXT("bShowFormatInTimerNames"), bShowFormatInTimerNames, SettingsIni);
+	GConfig->SetInt(TEXT("Insights.TimingProfiler"), TEXT("TimingTrackDepthLimit.Min"), TimingTrackDepthLimitMin, SettingsIni);
+	GConfig->SetInt(TEXT("Insights.TimingProfiler"), TEXT("TimingTrackDepthLimit.Max"), TimingTrackDepthLimitMax, SettingsIni);
 
 	// Auto-scroll options
 	GConfig->SetBool(TEXT("Insights.TimingProfiler"), TEXT("bAutoScroll"), bAutoScroll, SettingsIni);
@@ -355,7 +382,7 @@ void FInsightsSettings::SaveToConfig()
 	GConfig->SetArray(TEXT("Insights.TimingProfiler.TimersView"), TEXT("GameFrameColumns"), TimersViewGameFrameVisibleColumns, SettingsIni);
 	GConfig->SetArray(TEXT("Insights.TimingProfiler.TimersView"), TEXT("RenderingFrameColumns"), TimersViewRenderingFrameVisibleColumns, SettingsIni);
 
-	GConfig->SetInt(TEXT("Insights.TimingProfiler.TimersView"), TEXT("Mode"), TimersViewMode, SettingsIni);
+	GConfig->SetInt(TEXT("Insights.TimingProfiler.TimersView"), TEXT("AggregationMode"), TimersViewAggregationMode, SettingsIni);
 
 	GConfig->SetInt(TEXT("Insights.TimingProfiler.TimersView"), TEXT("GroupingMode"), TimersViewGroupingMode, SettingsIni);
 	GConfig->SetBool(TEXT("Insights.TimingProfiler.TimersView"), TEXT("ShowGpuTimers"), bTimersViewShowGpuTimers, SettingsIni);
@@ -363,6 +390,22 @@ void FInsightsSettings::SaveToConfig()
 	GConfig->SetBool(TEXT("Insights.TimingProfiler.TimersView"), TEXT("ShowCpuTimers"), bTimersViewShowCpuTimers, SettingsIni);
 	GConfig->SetBool(TEXT("Insights.TimingProfiler.TimersView"), TEXT("ShowCpuSamplingTimers"), bTimersViewShowCpuSamplingTimers, SettingsIni);
 	GConfig->SetBool(TEXT("Insights.TimingProfiler.TimersView"), TEXT("ShowZeroCountTimers"), bTimersViewShowZeroCountTimers, SettingsIni);
+
+	//////////////////////////////////////////////////
+	// [Insights.GoToFrame]
+
+	GConfig->SetInt(TEXT("Insights.GoToFrame"), TEXT("FrameType"), (int32)GoToFrameType, SettingsIni);
+	GConfig->SetString(TEXT("Insights.GoToFrame"), TEXT("FrameNumber"), *FString::Printf(TEXT("%lld"), GoToFrameFrameNumber), SettingsIni);
+	GConfig->SetBool(TEXT("Insights.GoToFrame"), TEXT("bZoomTimingView"), bGoToFrameZoomTimingView, SettingsIni);
+	GConfig->SetBool(TEXT("Insights.GoToFrame"), TEXT("bSelectTimeRange"), bGoToFrameSelectTimeRange, SettingsIni);
+
+	//////////////////////////////////////////////////
+	// [Insights.GoToTime]
+
+	GConfig->SetDouble(TEXT("Insights.GoToTime"), TEXT("Time"), GoToTimeTime, SettingsIni);
+	GConfig->SetDouble(TEXT("Insights.GoToTime"), TEXT("TimeRangeDuration"), GoToTimeTimeRangeDuration, SettingsIni);
+	GConfig->SetBool(TEXT("Insights.GoToTime"), TEXT("bZoomTimingView"), bGoToTimeZoomTimingView, SettingsIni);
+	GConfig->SetBool(TEXT("Insights.GoToTime"), TEXT("bSelectTimeRange"), bGoToTimeSelectTimeRange, SettingsIni);
 
 	//////////////////////////////////////////////////
 	// [Insights]

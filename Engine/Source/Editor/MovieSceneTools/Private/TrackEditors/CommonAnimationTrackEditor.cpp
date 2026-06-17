@@ -1,11 +1,17 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "TrackEditors/CommonAnimationTrackEditor.h"
+#include "TrackEditors/DefaultLinkedAnimTrackProvider.h"
 #include "EditModes/SkeletalAnimationTrackEditMode.h"
 #include "Tracks/MovieSceneCommonAnimationTrack.h"
+#include "Tracks/MovieSceneSkeletalAnimationTrack.h"
+#include "Tracks/MovieScene3DAttachTrack.h"
+#include "Tracks/MovieScene3DPathTrack.h"
+#include "Tracks/MovieScene3DTransformTrack.h"
 #include "Rendering/DrawElements.h"
 #include "Widgets/SBoxPanel.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
+#include "Features/IModularFeatures.h"
 #include "GameFramework/Actor.h"
 #include "AssetRegistry/AssetData.h"
 #include "Animation/AnimSequenceBase.h"
@@ -55,6 +61,9 @@
 #include "Engine/Blueprint.h"
 
 #include "Subsystems/AssetEditorSubsystem.h"
+
+#include "Baker/SequencerBakerSubsystem.h"
+#include "Baker/AnimSequenceBaker.h"
 #include "Editor.h"
 
 #include "ClassViewerFilter.h"
@@ -80,7 +89,12 @@
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SUniformGridPanel.h"
 #include "Widgets/Input/SButton.h"
+#include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Input/SComboBox.h"
+#include "Widgets/Images/SImage.h"
+#include "MVVM/ViewModels/OutlinerColumns/OutlinerColumnTypes.h"
+#include "MVVM/ViewModels/ObjectBindingModel.h"
+#include "MVVM/Selection/Selection.h"
 #include "Exporters/AnimSeqExportOption.h"
 
 #include "EditModes/SkeletalAnimationTrackEditMode.h"
@@ -95,6 +109,10 @@
 #include "TimeToPixel.h"
 #include "SequencerUtilities.h"
 #include "SequencerAnimationOverride.h"
+#include "MVVM/ViewModels/ViewModelIterators.h"
+#include "Features/IModularFeatures.h"
+#include "IMovieSceneAnimSequenceBakeScope.h"
+#include "Misc/ScopeExit.h"
 
 #define LOCTEXT_NAMESPACE "FCommonAnimationTrackEditor"
 
@@ -102,6 +120,8 @@ namespace UE::Sequencer
 {
 
 int32 FCommonAnimationTrackEditor::NumberActive = 0;
+
+static FDefaultLinkedAnimTrackProvider GDefaultLinkedAnimTrackProvider;
 
 namespace CommonAnimationEditorConstants
 {
@@ -1021,6 +1041,11 @@ void FCommonAnimationSection::BuildSectionContextMenu(FMenuBuilder& MenuBuilder,
 			);
 	};
 
+	if (!ShouldShowLegacyBoneMatching())
+	{
+		return;
+	}
+
 	MenuBuilder.BeginSection(NAME_None, LOCTEXT("MotionBlendingOptions", "Motion Blending Options"));
 	{
 		MenuBuilder.AddSubMenu(
@@ -1262,6 +1287,48 @@ void FCommonAnimationSection::BuildSectionContextMenu(FMenuBuilder& MenuBuilder,
 	MenuBuilder.EndSection();
 }
 
+bool FCommonAnimationTrackEditor::AcquireAllBoundSkeletalMeshObjectsFromObjectGuid(const FGuid& Guid, TSharedPtr<ISequencer> SequencerPtr, TArray<USkeletalMeshComponent*>& OutSkelMeshComponents,
+	TArray<FGuid>& OutBindingIds)
+{
+	UObject* BoundObject = SequencerPtr.IsValid() ? SequencerPtr->FindSpawnedObjectOrTemplate(Guid) : nullptr;
+	if (AActor* Actor = Cast<AActor>(BoundObject))
+	{
+		TArray<USkeletalMeshComponent*> ActorSkelMeshComps;
+		Actor->GetComponents(ActorSkelMeshComps);
+
+		if (ActorSkelMeshComps.Num() == 1)
+		{
+			OutSkelMeshComponents.Add(ActorSkelMeshComps[0]);
+			OutBindingIds.Add(Guid);
+		}
+		else
+		{
+			constexpr bool bCreateHandleIfMissing = false;
+			for (USkeletalMeshComponent* Component : ActorSkelMeshComps)
+			{
+				if (Component)
+				{
+					FGuid ObjectHandle = SequencerPtr->GetHandleToObject(Component, bCreateHandleIfMissing);
+					if (ObjectHandle.IsValid())
+					{
+						OutSkelMeshComponents.Add(Component);
+						OutBindingIds.Add(ObjectHandle);
+					}
+				}
+			}
+		}
+	}
+	else if (USkeletalMeshComponent* SkeletalMeshComponent = Cast<USkeletalMeshComponent>(BoundObject))
+	{
+		if (SkeletalMeshComponent->GetSkeletalMeshAsset())
+		{
+			OutSkelMeshComponents.Add(SkeletalMeshComponent);
+			OutBindingIds.Add(Guid);
+		}
+	}
+	return OutSkelMeshComponents.Num() > 0;
+}
+
 USkeletalMeshComponent* FCommonAnimationTrackEditor::AcquireSkeletalMeshFromObjectGuid(const FGuid& Guid, TSharedPtr<ISequencer> SequencerPtr)
 {
 	UObject* BoundObject = SequencerPtr.IsValid() ? SequencerPtr->FindSpawnedObjectOrTemplate(Guid) : nullptr;
@@ -1400,18 +1467,27 @@ void FCommonAnimationTrackEditor::OnInitialize()
 
 	++FCommonAnimationTrackEditor::NumberActive;
 
-	// Activate the default mode in case FEditorModeTools::Tick isn't run before here. 
-	// This can be removed once a general fix for UE-143791 has been implemented.
-	GLevelEditorModeTools().ActivateDefaultMode();
-
-	GLevelEditorModeTools().ActivateMode(FSkeletalAnimationTrackEditMode::ModeName);
-	FSkeletalAnimationTrackEditMode* EditMode = static_cast<FSkeletalAnimationTrackEditMode*>(GLevelEditorModeTools().GetActiveMode(FSkeletalAnimationTrackEditMode::ModeName));
-	if (EditMode)
+	if (FCommonAnimationTrackEditor::NumberActive == 1)
 	{
-		EditMode->SetSequencer(GetSequencer());
+		IModularFeatures::Get().RegisterModularFeature(
+			IMovieSceneLinkedAnimTrackProvider::GetModularFeatureName(), &GDefaultLinkedAnimTrackProvider);
 	}
 
+	if (ShouldActivateSkeletalAnimEditMode())
+	{
+		// Activate the default mode in case FEditorModeTools::Tick isn't run before here.
+		// This can be removed once a general fix for UE-143791 has been implemented.
+		GLevelEditorModeTools().ActivateDefaultMode();
+
+		GLevelEditorModeTools().ActivateMode(FSkeletalAnimationTrackEditMode::ModeName);
+		FSkeletalAnimationTrackEditMode* EditMode = static_cast<FSkeletalAnimationTrackEditMode*>(GLevelEditorModeTools().GetActiveMode(FSkeletalAnimationTrackEditMode::ModeName));
+		if (EditMode)
+		{
+			EditMode->SetSequencer(GetSequencer());
+		}
+	}
 }
+
 void FCommonAnimationTrackEditor::OnRelease()
 {
 	--FCommonAnimationTrackEditor::NumberActive;
@@ -1431,9 +1507,11 @@ void FCommonAnimationTrackEditor::OnRelease()
 	}
 	if (FCommonAnimationTrackEditor::NumberActive == 0)
 	{
+		IModularFeatures::Get().UnregisterModularFeature(
+			IMovieSceneLinkedAnimTrackProvider::GetModularFeatureName(), &GDefaultLinkedAnimTrackProvider);
+
 		GLevelEditorModeTools().DeactivateMode(FSkeletalAnimationTrackEditMode::ModeName);
 	}
-
 }
 
 void FCommonAnimationTrackEditor::AddReferencedObjects(FReferenceCollector& Collector)
@@ -1495,29 +1573,224 @@ void FCommonAnimationTrackEditor::BuildObjectBindingContextMenu(FMenuBuilder& Me
 		ConstructObjectBindingTrackMenu(MenuBuilder, ObjectBindings);
 	}
 }
-void FCommonAnimationTrackEditor::OnSequencerSaved(ISequencer& )
+
+void FCommonAnimationTrackEditor::SaveAnimSequenceLink(FLevelSequenceAnimSequenceLinkItem& Item)
 {
 	TSharedPtr<ISequencer> SequencerPtr = GetSequencer();
 	if (!SequencerPtr.IsValid())
 	{
 		return;
 	}
-	ULevelSequence* LevelSequence = Cast<ULevelSequence>(SequencerPtr->GetFocusedMovieSceneSequence());
-	if (LevelSequence && LevelSequence->GetClass()->ImplementsInterface(UInterface_AssetUserData::StaticClass()))
+	UAnimSequence* AnimSequence = Item.ResolveAnimSequence();
+	if (AnimSequence == nullptr)
 	{
-		if (IInterface_AssetUserData* AssetUserDataInterface = Cast< IInterface_AssetUserData >(LevelSequence))
-		{
-			ULevelSequenceAnimSequenceLink* LevelAnimLink = AssetUserDataInterface->GetAssetUserData< ULevelSequenceAnimSequenceLink >();
-			if (LevelAnimLink && LevelAnimLink->AnimSequenceLinks.Num() > 0)
-			{
+		return;
+	}
+	ULevelSequence* LevelSequence = Cast<ULevelSequence>(SequencerPtr->GetFocusedMovieSceneSequence());
+	UMovieSceneSequence* MovieSceneSequence = SequencerPtr->GetFocusedMovieSceneSequence();
+	UMovieSceneSequence* RootMovieSceneSequence = SequencerPtr->GetRootMovieSceneSequence();
+	FMovieSceneSequenceIDRef Template = SequencerPtr->GetFocusedTemplateID();
+	FMovieSceneSequenceTransform RootToLocalTransform = SequencerPtr->GetFocusedMovieSceneSequenceTransformUnwarped();
 
-				UMovieSceneSequence* MovieSceneSequence = SequencerPtr->GetFocusedMovieSceneSequence();
-				UMovieSceneSequence* RootMovieSceneSequence = SequencerPtr->GetRootMovieSceneSequence();
-				FMovieSceneSequenceIDRef Template = SequencerPtr->GetFocusedTemplateID();
-				FMovieSceneSequenceTransform RootToLocalTransform = SequencerPtr->GetFocusedMovieSceneSequenceTransform();
-				//if in subsquence and we want to, turn on ShouldEvaluateSubSequencesInIsolation, use the following object for that
+	if (IInterface_AssetUserData* AnimAssetUserData = Cast< IInterface_AssetUserData >(AnimSequence))
+	{
+		UAnimSequenceLevelSequenceLink* AnimLevelLink = AnimAssetUserData->GetAssetUserData< UAnimSequenceLevelSequenceLink >();
+		if (!AnimLevelLink)
+		{
+			AnimLevelLink = NewObject<UAnimSequenceLevelSequenceLink>(AnimSequence, NAME_None, RF_Public | RF_Transactional);
+			AnimAssetUserData->AddAssetUserData(AnimLevelLink);
+		}
+		AnimLevelLink->SetLevelSequence(LevelSequence);
+		AnimLevelLink->SkelTrackGuid = Item.SkelTrackGuid;
+	}
+	USkeletalMeshComponent* SkelMeshComp = UE::Sequencer::FCommonAnimationTrackEditor::AcquireSkeletalMeshFromObjectGuid(Item.SkelTrackGuid, GetSequencer());
+	if (AnimSequence && SkelMeshComp && AnimSeqExportOption)
+	{
+		const bool bSavedSetRetargetSourceAsset = AnimSeqExportOption->bSetRetargetSourceAsset;
+		const bool bSavedExportMorphTargets = AnimSeqExportOption->bExportMorphTargets;
+		const bool bSavedExportAttributeCurves = AnimSeqExportOption->bExportAttributeCurves;
+		const bool bSavedExportMaterialCurves = AnimSeqExportOption->bExportMaterialCurves;
+		const bool bSavedSkipCurvesWithZeroValue = AnimSeqExportOption->bSkipCurvesWithZeroValue;
+		const bool bSavedExportTransforms = AnimSeqExportOption->bExportTransforms;
+		const bool bSavedIncludeComponentTransform = AnimSeqExportOption->bRecordInWorldSpace;
+		const bool bSavedEvaluateAllSkeletalMeshComponents = AnimSeqExportOption->bEvaluateAllSkeletalMeshComponents;
+		const EAnimInterpolationType SavedInterpolationType = AnimSeqExportOption->Interpolation;
+		const ERichCurveInterpMode SavedCurveInterpolationType = AnimSeqExportOption->CurveInterpolation;
+		const TArray<FString> SavedIncludeAnimationNames = AnimSeqExportOption->IncludeAnimationNames;
+		const TArray<FString> SavedExcludeAnimationNames = AnimSeqExportOption->ExcludeAnimationNames;
+		const bool bSavedRemoveExcludedCurves = AnimSeqExportOption->bRemoveExcludedCurves;
+		const FFrameNumber SavedWarmUpFrames = AnimSeqExportOption->WarmUpFrames;
+		const FFrameNumber SavedDelayBeforeStart = AnimSeqExportOption->DelayBeforeStart;
+		const bool bSavedUseCustomTimeRange = AnimSeqExportOption->bUseCustomTimeRange;
+		const FFrameNumber SavedCustomStartFrame = AnimSeqExportOption->CustomStartFrame;
+		const FFrameNumber SavedCustomEndFrame = AnimSeqExportOption->CustomEndFrame;
+		const FFrameRate SavedCustomDisplayRate = AnimSeqExportOption->CustomDisplayRate;
+		const bool bSavedUseCustomFrameRate = AnimSeqExportOption->bUseCustomFrameRate;
+		const FFrameRate SavedCustomFrameRate = AnimSeqExportOption->CustomFrameRate;
+
+		//If the asset cleared the retarget source asset we don't want to set it!
+		if (Item.bSetRetargetSourceAsset)
+		{
+			if (AnimSequence->GetRetargetSourceAsset().IsNull() == true)
+			{
+				AnimSeqExportOption->bSetRetargetSourceAsset = false;
+			}
+			else
+			{
+				AnimSeqExportOption->bSetRetargetSourceAsset = true;
+			}
+		}
+		else
+		{
+			AnimSeqExportOption->bSetRetargetSourceAsset = false;
+		}
+		AnimSeqExportOption->bExportMorphTargets = Item.bExportMorphTargets;
+		AnimSeqExportOption->bExportAttributeCurves = Item.bExportAttributeCurves;
+		AnimSeqExportOption->bExportMaterialCurves = Item.bExportMaterialCurves;
+		AnimSeqExportOption->bSkipCurvesWithZeroValue = Item.bSkipCurvesWithZeroValue;
+
+		AnimSeqExportOption->bExportTransforms = Item.bExportTransforms;
+		AnimSeqExportOption->bRecordInWorldSpace = Item.bRecordInWorldSpace;
+		AnimSeqExportOption->bEvaluateAllSkeletalMeshComponents = Item.bEvaluateAllSkeletalMeshComponents;
+		AnimSeqExportOption->Interpolation = Item.Interpolation;
+		AnimSeqExportOption->CurveInterpolation = Item.CurveInterpolation;
+
+		AnimSeqExportOption->IncludeAnimationNames = Item.IncludeAnimationNames;
+		AnimSeqExportOption->ExcludeAnimationNames = Item.ExcludeAnimationNames;
+		AnimSeqExportOption->bRemoveExcludedCurves = Item.bRemoveExcludedCurves;
+		AnimSeqExportOption->WarmUpFrames = Item.WarmUpFrames;
+		AnimSeqExportOption->DelayBeforeStart = Item.DelayBeforeStart;
+		AnimSeqExportOption->bUseCustomTimeRange = Item.bUseCustomTimeRange;
+		AnimSeqExportOption->CustomStartFrame = Item.CustomStartFrame;
+		AnimSeqExportOption->CustomEndFrame = Item.CustomEndFrame;
+		AnimSeqExportOption->CustomDisplayRate = Item.CustomDisplayRate;
+		AnimSeqExportOption->bUseCustomFrameRate = Item.bUseCustomFrameRate;
+		AnimSeqExportOption->CustomFrameRate = Item.CustomFrameRate;
+
+		TGuardValue<bool> TransactionOptionGuard(AnimSeqExportOption->bTransactRecording, false);
+		FAnimExportSequenceParameters AESP;
+		AESP.Player = SequencerPtr.Get();
+		AESP.RootToLocalTransform = RootToLocalTransform;
+		AESP.MovieSceneSequence = MovieSceneSequence;
+		AESP.RootMovieSceneSequence = RootMovieSceneSequence;
+		AESP.bForceUseOfMovieScenePlaybackRange = SequencerPtr.Get()->GetSequencerSettings()->ShouldEvaluateSubSequencesInIsolation();
+		//make sure all spanwables are present
+		SequencerPtr->ForceEvaluate();
+
+		// Let plugins bracket the recorder playback (e.g. AnimMixer forces mixer root
+		// motion onto the root bone so it's captured by the skel-mesh recorder instead
+		// of being applied to the actor).
+		TArray<IMovieSceneAnimSequenceBakeScope*> BakeScopes =
+			IModularFeatures::Get().GetModularFeatureImplementations<IMovieSceneAnimSequenceBakeScope>(
+				IMovieSceneAnimSequenceBakeScope::GetModularFeatureName());
+		for (IMovieSceneAnimSequenceBakeScope* Scope : BakeScopes) { if (Scope) { Scope->BeginBakeScope(); } }
+		ON_SCOPE_EXIT { for (IMovieSceneAnimSequenceBakeScope* Scope : BakeScopes) { if (Scope) { Scope->EndBakeScope(); } } };
+
+		bool bResult = MovieSceneToolHelpers::ExportToAnimSequence(AnimSequence, AnimSeqExportOption, AESP, SkelMeshComp);
+
+		AnimSeqExportOption->bSetRetargetSourceAsset = bSavedSetRetargetSourceAsset;
+		AnimSeqExportOption->bExportMorphTargets = bSavedExportMorphTargets;
+		AnimSeqExportOption->bExportAttributeCurves = bSavedExportAttributeCurves;
+		AnimSeqExportOption->bExportMaterialCurves = bSavedExportMaterialCurves;
+		AnimSeqExportOption->bSkipCurvesWithZeroValue = bSavedSkipCurvesWithZeroValue;
+		AnimSeqExportOption->bExportTransforms = bSavedExportTransforms;
+		AnimSeqExportOption->bRecordInWorldSpace = bSavedIncludeComponentTransform;
+		AnimSeqExportOption->bEvaluateAllSkeletalMeshComponents = bSavedEvaluateAllSkeletalMeshComponents;
+		AnimSeqExportOption->Interpolation = SavedInterpolationType;
+		AnimSeqExportOption->CurveInterpolation = SavedCurveInterpolationType;
+
+		AnimSeqExportOption->IncludeAnimationNames = SavedIncludeAnimationNames;
+		AnimSeqExportOption->ExcludeAnimationNames = SavedExcludeAnimationNames;
+		AnimSeqExportOption->bRemoveExcludedCurves = bSavedRemoveExcludedCurves;
+		AnimSeqExportOption->WarmUpFrames = SavedWarmUpFrames;
+		AnimSeqExportOption->DelayBeforeStart = SavedDelayBeforeStart;
+		AnimSeqExportOption->bUseCustomTimeRange = bSavedUseCustomTimeRange;
+		AnimSeqExportOption->CustomStartFrame = SavedCustomStartFrame;
+		AnimSeqExportOption->CustomEndFrame = SavedCustomEndFrame;
+		AnimSeqExportOption->CustomDisplayRate = SavedCustomDisplayRate;
+		AnimSeqExportOption->bUseCustomFrameRate = bSavedUseCustomFrameRate;
+		AnimSeqExportOption->CustomFrameRate = SavedCustomFrameRate;
+		//save the anim sequence to disk to make sure they are in sync
+		UPackage* const Package = AnimSequence->GetOutermost();
+		FString const PackageName = Package->GetName();
+		FString const PackageFileName = FPackageName::LongPackageNameToFilename(PackageName, FPackageName::GetAssetPackageExtension());
+
+		FSavePackageArgs SaveArgs;
+		SaveArgs.TopLevelFlags = RF_Standalone;
+		SaveArgs.SaveFlags = SAVE_NoError;
+		UPackage::SavePackage(Package, NULL, *PackageFileName, SaveArgs);
+	}
+}
+
+void FCommonAnimationTrackEditor::UpdateLinkedAnimSectionRange(const TWeakPtr<ISequencer>& InSequencer, FGuid BindingID)
+{
+	if (IMovieSceneLinkedAnimTrackProvider* Provider = FindProviderForBinding(InSequencer, BindingID))
+	{
+		Provider->UpdateLinkedAnimSectionRange(InSequencer, BindingID);
+	}
+}
+
+TAutoConsoleVariable<bool> CVarUseOldSaveLinkedAnims(TEXT("Sequencer.UseOldSaveLinkedAnimsWhenSaving"), false, TEXT("When true use old system when saving linked anims, if false use new, faster system (default false) "));
+
+void FCommonAnimationTrackEditor::OnSequencerSaved(ISequencer& )
+{
+	
+	TSharedPtr<ISequencer> SequencerPtr = GetSequencer();
+	if (!SequencerPtr.IsValid())
+	{
+		return;
+	}
+	if (CVarUseOldSaveLinkedAnims->GetBool())
+	{
+
+		ULevelSequence* LevelSequence = Cast<ULevelSequence>(SequencerPtr->GetFocusedMovieSceneSequence());
+		if (LevelSequence && LevelSequence->GetClass()->ImplementsInterface(UInterface_AssetUserData::StaticClass()))
+		{
+			if (IInterface_AssetUserData* AssetUserDataInterface = Cast< IInterface_AssetUserData >(LevelSequence))
+			{
+				ULevelSequenceAnimSequenceLink* LevelAnimLink = AssetUserDataInterface->GetAssetUserData< ULevelSequenceAnimSequenceLink >();
+				if (LevelAnimLink && LevelAnimLink->AnimSequenceLinks.Num() > 0)
 				{
-					UE::Sequencer::FSequencerBakingSetupRestore RestoreBaking(SequencerPtr);
+
+					//if in subsquence and we want to, turn on ShouldEvaluateSubSequencesInIsolation, use the following object for that
+					{
+						UE::Sequencer::FSequencerBakingSetupRestore RestoreBaking(SequencerPtr);
+						for (int32 Index = LevelAnimLink->AnimSequenceLinks.Num() - 1; Index >= 0; --Index)
+						{
+							FLevelSequenceAnimSequenceLinkItem& Item = LevelAnimLink->AnimSequenceLinks[Index];
+							UAnimSequence* AnimSequence = Item.ResolveAnimSequence();
+							if (AnimSequence == nullptr)
+							{
+								LevelAnimLink->AnimSequenceLinks.RemoveAt(Index);
+								continue;
+							}
+							SaveAnimSequenceLink(Item);
+						}
+					}//restore bake settings
+
+					//re-evaluate at current frame
+					SequencerPtr->ForceEvaluate();
+				}
+			}
+		}
+	}
+	else
+	{
+
+		ULevelSequence* LevelSequence = Cast<ULevelSequence>(SequencerPtr->GetFocusedMovieSceneSequence());
+		if (LevelSequence && LevelSequence->GetClass()->ImplementsInterface(UInterface_AssetUserData::StaticClass()))
+		{
+			USequencerBakeSubsystem* SequencerBakeSubsystem = GEditor->GetEditorSubsystem<USequencerBakeSubsystem>();
+			TSharedPtr<UE::Sequencer::FSequencerBaker> SequencerBaker = SequencerBakeSubsystem ? SequencerBakeSubsystem->GetSequencerBaker(SequencerPtr) : nullptr;
+			//ones not linked up to do smart baking, still add them to system
+			TArray<TPair<UAnimSequence*, FGuid>> TempsToSave;
+			UE::Sequencer::FSequencerBakingSetupRestore RestoreBaking(SequencerPtr);
+
+			if (IInterface_AssetUserData* AssetUserDataInterface = Cast< IInterface_AssetUserData >(LevelSequence))
+			{
+				ULevelSequenceAnimSequenceLink* LevelAnimLink = AssetUserDataInterface->GetAssetUserData< ULevelSequenceAnimSequenceLink >();
+				if (LevelAnimLink && LevelAnimLink->AnimSequenceLinks.Num() > 0)
+				{
 					for (int32 Index = LevelAnimLink->AnimSequenceLinks.Num() - 1; Index >= 0; --Index)
 					{
 						FLevelSequenceAnimSequenceLinkItem& Item = LevelAnimLink->AnimSequenceLinks[Index];
@@ -1527,89 +1800,47 @@ void FCommonAnimationTrackEditor::OnSequencerSaved(ISequencer& )
 							LevelAnimLink->AnimSequenceLinks.RemoveAt(Index);
 							continue;
 						}
-						if (IInterface_AssetUserData* AnimAssetUserData = Cast< IInterface_AssetUserData >(AnimSequence))
+						if (Item.bAutoBake && SequencerBaker.IsValid())
 						{
-							UAnimSequenceLevelSequenceLink* AnimLevelLink = AnimAssetUserData->GetAssetUserData< UAnimSequenceLevelSequenceLink >();
-							if (!AnimLevelLink)
+							if (SequencerBaker->FindRecorder(Item.SkelTrackGuid, AnimSequence) == nullptr)
 							{
-								AnimLevelLink = NewObject<UAnimSequenceLevelSequenceLink>(AnimSequence, NAME_None, RF_Public | RF_Transactional);
-								AnimAssetUserData->AddAssetUserData(AnimLevelLink);
+								TPair<UAnimSequence*, FGuid> Pair;
+								Pair.Key = AnimSequence;
+								Pair.Value = Item.SkelTrackGuid;
+								TempsToSave.Add(Pair);
 							}
-							AnimLevelLink->SetLevelSequence(LevelSequence);
-							AnimLevelLink->SkelTrackGuid = Item.SkelTrackGuid;
 						}
-						USkeletalMeshComponent* SkelMeshComp = UE::Sequencer::FCommonAnimationTrackEditor::AcquireSkeletalMeshFromObjectGuid(Item.SkelTrackGuid, GetSequencer());
-						if (AnimSequence && SkelMeshComp)
+						else
 						{
-							const bool bSavedExportMorphTargets = AnimSeqExportOption->bExportMorphTargets;
-							const bool bSavedExportAttributeCurves = AnimSeqExportOption->bExportAttributeCurves;
-							const bool bSavedExportMaterialCurves = AnimSeqExportOption->bExportMaterialCurves;
-							const bool bSavedExportTransforms = AnimSeqExportOption->bExportTransforms;
-							const bool bSavedIncludeComponentTransform = AnimSeqExportOption->bRecordInWorldSpace;
-							const bool bSavedEvaluateAllSkeletalMeshComponents = AnimSeqExportOption->bEvaluateAllSkeletalMeshComponents;
-							const EAnimInterpolationType SavedInterpolationType = AnimSeqExportOption->Interpolation;
-							const ERichCurveInterpMode SavedCurveInterpolationType = AnimSeqExportOption->CurveInterpolation;
-							const TArray<FString> SavedIncludeAnimationNames = AnimSeqExportOption->IncludeAnimationNames;
-							const TArray<FString> SavedExcludeAnimationNames = AnimSeqExportOption->ExcludeAnimationNames;
-							const FFrameNumber SavedWarmUpFrames = AnimSeqExportOption->WarmUpFrames;
-							const FFrameNumber SavedDelayBeforeStart = AnimSeqExportOption->DelayBeforeStart;
-							const bool bSavedUseCustomTimeRange = AnimSeqExportOption->bUseCustomTimeRange;
-							const FFrameNumber SavedCustomStartFrame = AnimSeqExportOption->CustomStartFrame;
-							const FFrameNumber SavedCustomEndFrame = AnimSeqExportOption->CustomEndFrame;
-							const FFrameRate SavedCustomDisplayRate = AnimSeqExportOption->CustomDisplayRate;
-							const bool bSavedUseCustomFrameRate = AnimSeqExportOption->bUseCustomFrameRate;
-							const FFrameRate SavedCustomFrameRate = AnimSeqExportOption->CustomFrameRate;
+							//mz todo and test
+							//	TSharedPtr<ISequencerBakeRecorder> Recorder = MakeShared<UE::Sequencer::FAnimSequenceBakeRecorder>(*SequencerBaker, Item.SkelTrackGuid, AnimSequence, Item);
+							//Add to extra recordes and use that system.
+							SaveAnimSequenceLink(Item);
+						}
+					}
+					if (SequencerBaker)
+					{
+						//bake it all out
+						SequencerBaker->AddAllRecordersToBake();
+						SequencerBaker->BakeFullRange();
 
-							AnimSeqExportOption->bExportMorphTargets = Item.bExportMorphTargets;
-							AnimSeqExportOption->bExportAttributeCurves = Item.bExportAttributeCurves;
-							AnimSeqExportOption->bExportMaterialCurves = Item.bExportMaterialCurves;
-							AnimSeqExportOption->bExportTransforms = Item.bExportTransforms;
-							AnimSeqExportOption->bRecordInWorldSpace = Item.bRecordInWorldSpace;
-							AnimSeqExportOption->bEvaluateAllSkeletalMeshComponents = Item.bEvaluateAllSkeletalMeshComponents;
-							AnimSeqExportOption->Interpolation = Item.Interpolation;
-							AnimSeqExportOption->CurveInterpolation = Item.CurveInterpolation;
+						//now make sure it's all good
+						for (TPair<UAnimSequence*, FGuid>& Pair : TempsToSave)
+						{
+							UAnimSequence* AnimSequence = Pair.Key;
 
-							AnimSeqExportOption->IncludeAnimationNames = Item.IncludeAnimationNames;
-							AnimSeqExportOption->ExcludeAnimationNames = Item.ExcludeAnimationNames;
-							AnimSeqExportOption->WarmUpFrames = Item.WarmUpFrames;
-							AnimSeqExportOption->DelayBeforeStart = Item.DelayBeforeStart;
-							AnimSeqExportOption->bUseCustomTimeRange = Item.bUseCustomTimeRange;
-							AnimSeqExportOption->CustomStartFrame = Item.CustomStartFrame;
-							AnimSeqExportOption->CustomEndFrame = Item.CustomEndFrame;
-							AnimSeqExportOption->CustomDisplayRate = Item.CustomDisplayRate;
-							AnimSeqExportOption->bUseCustomFrameRate = Item.bUseCustomFrameRate;
-							AnimSeqExportOption->CustomFrameRate = Item.CustomFrameRate;
+							if (IInterface_AssetUserData* AnimAssetUserData = Cast< IInterface_AssetUserData >(AnimSequence))
+							{
+								UAnimSequenceLevelSequenceLink* AnimLevelLink = AnimAssetUserData->GetAssetUserData< UAnimSequenceLevelSequenceLink >();
+								if (!AnimLevelLink)
+								{
+									AnimLevelLink = NewObject<UAnimSequenceLevelSequenceLink>(AnimSequence, NAME_None, RF_Public | RF_Transactional);
+									AnimAssetUserData->AddAssetUserData(AnimLevelLink);
+								}
+								AnimLevelLink->SetLevelSequence(LevelSequence);
+								AnimLevelLink->SkelTrackGuid = Pair.Value;
+							}
 
-							TGuardValue<bool> TransactionOptionGuard(AnimSeqExportOption->bTransactRecording, false);
-							FAnimExportSequenceParameters AESP;
-							AESP.Player = SequencerPtr.Get();
-							AESP.RootToLocalTransform = RootToLocalTransform;
-							AESP.MovieSceneSequence = MovieSceneSequence;
-							AESP.RootMovieSceneSequence = RootMovieSceneSequence;
-							AESP.bForceUseOfMovieScenePlaybackRange = SequencerPtr.Get()->GetSequencerSettings()->ShouldEvaluateSubSequencesInIsolation();
-							//make sure all spanwables are present
-							SequencerPtr->ForceEvaluate();
-							bool bResult = MovieSceneToolHelpers::ExportToAnimSequence(AnimSequence, AnimSeqExportOption, AESP, SkelMeshComp);
-
-							AnimSeqExportOption->bExportMorphTargets = bSavedExportMorphTargets;
-							AnimSeqExportOption->bExportAttributeCurves = bSavedExportAttributeCurves;
-							AnimSeqExportOption->bExportMaterialCurves = bSavedExportMaterialCurves;
-							AnimSeqExportOption->bExportTransforms = bSavedExportTransforms;
-							AnimSeqExportOption->bRecordInWorldSpace = bSavedIncludeComponentTransform;
-							AnimSeqExportOption->bEvaluateAllSkeletalMeshComponents = bSavedEvaluateAllSkeletalMeshComponents;
-							AnimSeqExportOption->Interpolation = SavedInterpolationType;
-							AnimSeqExportOption->CurveInterpolation = SavedCurveInterpolationType;
-
-							AnimSeqExportOption->IncludeAnimationNames = SavedIncludeAnimationNames;
-							AnimSeqExportOption->ExcludeAnimationNames = SavedExcludeAnimationNames;
-							AnimSeqExportOption->WarmUpFrames = SavedWarmUpFrames;
-							AnimSeqExportOption->DelayBeforeStart = SavedDelayBeforeStart;
-							AnimSeqExportOption->bUseCustomTimeRange = bSavedUseCustomTimeRange;
-							AnimSeqExportOption->CustomStartFrame = SavedCustomStartFrame;
-							AnimSeqExportOption->CustomEndFrame = SavedCustomEndFrame;
-							AnimSeqExportOption->CustomDisplayRate = SavedCustomDisplayRate;
-							AnimSeqExportOption->bUseCustomFrameRate = bSavedUseCustomFrameRate;
-							AnimSeqExportOption->CustomFrameRate = SavedCustomFrameRate;
 							//save the anim sequence to disk to make sure they are in sync
 							UPackage* const Package = AnimSequence->GetOutermost();
 							FString const PackageName = Package->GetName();
@@ -1621,10 +1852,7 @@ void FCommonAnimationTrackEditor::OnSequencerSaved(ISequencer& )
 							UPackage::SavePackage(Package, NULL, *PackageFileName, SaveArgs);
 						}
 					}
-				}//restore bake settings
-				
-				//re-evaluate at current frame
-				SequencerPtr->ForceEvaluate();
+				}
 			}
 		}
 	}
@@ -1673,7 +1901,7 @@ bool FCommonAnimationTrackEditor::CreateAnimationSequence(const TArray<UObject*>
 	if (NewAssets.Num() > 0)
 	{
 		UAnimSequence* AnimSequence = Cast<UAnimSequence>(NewAssets[0]);
-		if (AnimSequence)
+		if (AnimSequence && GetSequencer().IsValid())
 		{
 			UObject* NewAsset = NewAssets[0];
 			TSharedPtr<SWindow> ParentWindow;
@@ -1705,7 +1933,7 @@ bool FCommonAnimationTrackEditor::CreateAnimationSequence(const TArray<UObject*>
 				TSharedPtr<ISequencer> ParentSequencer = GetSequencer();
 				UMovieSceneSequence* MovieSceneSequence = ParentSequencer->GetFocusedMovieSceneSequence();
 				UMovieSceneSequence* RootMovieSceneSequence = ParentSequencer->GetRootMovieSceneSequence();
-				FMovieSceneSequenceTransform RootToLocalTransform = ParentSequencer->GetFocusedMovieSceneSequenceTransform();
+				FMovieSceneSequenceTransform RootToLocalTransform = ParentSequencer->GetFocusedMovieSceneSequenceTransformUnwarped();
 				//if in subsquence and we want to, turn on ShouldEvaluateSubSequencesInIsolation, use the following object for that
 				{
 					UE::Sequencer::FSequencerBakingSetupRestore RestoreBaking(ParentSequencer);
@@ -1719,6 +1947,14 @@ bool FCommonAnimationTrackEditor::CreateAnimationSequence(const TArray<UObject*>
 					AESP.RootMovieSceneSequence = RootMovieSceneSequence;
 					AESP.bForceUseOfMovieScenePlaybackRange = ParentSequencer->GetSequencerSettings()->ShouldEvaluateSubSequencesInIsolation();
 					AnimSeqExportOption->CustomDisplayRate = ParentSequencer->GetFocusedDisplayRate();
+
+					// Let plugins bracket the recorder playback (see other site for details).
+					TArray<IMovieSceneAnimSequenceBakeScope*> BakeScopes =
+						IModularFeatures::Get().GetModularFeatureImplementations<IMovieSceneAnimSequenceBakeScope>(
+							IMovieSceneAnimSequenceBakeScope::GetModularFeatureName());
+					for (IMovieSceneAnimSequenceBakeScope* Scope : BakeScopes) { if (Scope) { Scope->BeginBakeScope(); } }
+					ON_SCOPE_EXIT { for (IMovieSceneAnimSequenceBakeScope* Scope : BakeScopes) { if (Scope) { Scope->EndBakeScope(); } } };
+
 					bResult = MovieSceneToolHelpers::ExportToAnimSequence(AnimSequence, AnimSeqExportOption, AESP, SkelMeshComp);
 				}
 				//re-evaluate at current frame
@@ -1775,9 +2011,11 @@ bool FCommonAnimationTrackEditor::CreateAnimationSequence(const TArray<UObject*>
 									}
 								}
 								LevelAnimLinkItem.PathToAnimSequence = FSoftObjectPath(AnimSequence);
+								LevelAnimLinkItem.bSetRetargetSourceAsset = AnimSeqExportOption->bSetRetargetSourceAsset;
 								LevelAnimLinkItem.bExportMorphTargets = AnimSeqExportOption->bExportMorphTargets;
 								LevelAnimLinkItem.bExportAttributeCurves = AnimSeqExportOption->bExportAttributeCurves;
 								LevelAnimLinkItem.bExportMaterialCurves = AnimSeqExportOption->bExportMaterialCurves;
+								LevelAnimLinkItem.bSkipCurvesWithZeroValue = AnimSeqExportOption->bSkipCurvesWithZeroValue;
 								LevelAnimLinkItem.bExportTransforms = AnimSeqExportOption->bExportTransforms;
 								LevelAnimLinkItem.bRecordInWorldSpace = AnimSeqExportOption->bRecordInWorldSpace;
 								LevelAnimLinkItem.bEvaluateAllSkeletalMeshComponents = AnimSeqExportOption->bEvaluateAllSkeletalMeshComponents;
@@ -1785,6 +2023,7 @@ bool FCommonAnimationTrackEditor::CreateAnimationSequence(const TArray<UObject*>
 								LevelAnimLinkItem.CurveInterpolation = AnimSeqExportOption->CurveInterpolation;
 								LevelAnimLinkItem.IncludeAnimationNames = AnimSeqExportOption->IncludeAnimationNames;
 								LevelAnimLinkItem.ExcludeAnimationNames = AnimSeqExportOption->ExcludeAnimationNames;
+								LevelAnimLinkItem.bRemoveExcludedCurves = AnimSeqExportOption->bRemoveExcludedCurves;
 								LevelAnimLinkItem.WarmUpFrames = AnimSeqExportOption->WarmUpFrames;
 								LevelAnimLinkItem.DelayBeforeStart = AnimSeqExportOption->DelayBeforeStart;
 								LevelAnimLinkItem.bUseCustomTimeRange = AnimSeqExportOption->bUseCustomTimeRange;
@@ -1807,9 +2046,11 @@ bool FCommonAnimationTrackEditor::CreateAnimationSequence(const TArray<UObject*>
 						FLevelSequenceAnimSequenceLinkItem LevelAnimLinkItem;
 						LevelAnimLinkItem.SkelTrackGuid = Binding;
 						LevelAnimLinkItem.PathToAnimSequence = FSoftObjectPath(AnimSequence);
+						LevelAnimLinkItem.bSetRetargetSourceAsset = AnimSeqExportOption->bSetRetargetSourceAsset;
 						LevelAnimLinkItem.bExportMorphTargets = AnimSeqExportOption->bExportMorphTargets;
 						LevelAnimLinkItem.bExportAttributeCurves = AnimSeqExportOption->bExportAttributeCurves;
 						LevelAnimLinkItem.bExportMaterialCurves = AnimSeqExportOption->bExportMaterialCurves;
+						LevelAnimLinkItem.bSkipCurvesWithZeroValue = AnimSeqExportOption->bSkipCurvesWithZeroValue;
 						LevelAnimLinkItem.bExportTransforms = AnimSeqExportOption->bExportTransforms;
 						LevelAnimLinkItem.bRecordInWorldSpace = AnimSeqExportOption->bRecordInWorldSpace;
 						LevelAnimLinkItem.bEvaluateAllSkeletalMeshComponents = AnimSeqExportOption->bEvaluateAllSkeletalMeshComponents;
@@ -1817,6 +2058,7 @@ bool FCommonAnimationTrackEditor::CreateAnimationSequence(const TArray<UObject*>
 						LevelAnimLinkItem.CurveInterpolation = AnimSeqExportOption->CurveInterpolation;
 						LevelAnimLinkItem.IncludeAnimationNames = AnimSeqExportOption->IncludeAnimationNames;
 						LevelAnimLinkItem.ExcludeAnimationNames = AnimSeqExportOption->ExcludeAnimationNames;
+						LevelAnimLinkItem.bRemoveExcludedCurves = AnimSeqExportOption->bRemoveExcludedCurves;
 						LevelAnimLinkItem.WarmUpFrames = AnimSeqExportOption->WarmUpFrames;
 						LevelAnimLinkItem.DelayBeforeStart = AnimSeqExportOption->DelayBeforeStart;
 						LevelAnimLinkItem.bUseCustomTimeRange = AnimSeqExportOption->bUseCustomTimeRange;
@@ -1944,6 +2186,413 @@ void FCommonAnimationTrackEditor::OpenLinkedAnimSequence(FGuid Binding)
 	}
 }
 
+IMovieSceneLinkedAnimTrackProvider* FCommonAnimationTrackEditor::FindProviderForBinding(const TWeakPtr<ISequencer>& InSequencer, FGuid BindingID)
+{
+	TArray<IMovieSceneLinkedAnimTrackProvider*> Providers =
+		IModularFeatures::Get().GetModularFeatureImplementations<IMovieSceneLinkedAnimTrackProvider>(
+			IMovieSceneLinkedAnimTrackProvider::GetModularFeatureName());
+
+	Providers.Sort([](const IMovieSceneLinkedAnimTrackProvider& A, const IMovieSceneLinkedAnimTrackProvider& B)
+	{
+		return A.GetLinkedAnimTrackPriority() < B.GetLinkedAnimTrackPriority();
+	});
+
+	for (IMovieSceneLinkedAnimTrackProvider* Provider : Providers)
+	{
+		if (Provider->CanHandleBinding(InSequencer, BindingID))
+		{
+			return Provider;
+		}
+	}
+	return nullptr;
+}
+
+UMovieSceneSkeletalAnimationTrack* FCommonAnimationTrackEditor::FindEmptyAnimationTrack(FGuid BindingID)
+{
+	TSharedPtr<ISequencer> SequencerPtr = GetSequencer();
+	if (!SequencerPtr.IsValid() || SequencerPtr->GetFocusedMovieSceneSequence() == nullptr ||
+		SequencerPtr->GetFocusedMovieSceneSequence()->GetMovieScene() == nullptr)
+	{
+		return nullptr;
+	}
+	UMovieScene* MovieScene = SequencerPtr->GetFocusedMovieSceneSequence()->GetMovieScene();
+	//todo handle multiples
+	TArray<UMovieSceneTrack*> AllTracks = MovieScene->FindTracks(UMovieSceneSkeletalAnimationTrack::StaticClass(), BindingID, NAME_None);
+	for (UMovieSceneTrack* Track : AllTracks)
+	{
+		if (UMovieSceneSkeletalAnimationTrack* AnimTrack = Cast<UMovieSceneSkeletalAnimationTrack>(Track))
+		{
+			if (AnimTrack->GetAllSections().Num() == 0)
+			{
+				return AnimTrack;
+			}
+		}
+	}
+	return nullptr;
+}
+
+void FCommonAnimationTrackEditor::CreateLinkedAnimationSequence(USkeletalMeshComponent* SkelMeshComp, USkeleton* Skeleton, FGuid Binding, bool bCreateSoftLink)
+{
+	HandleCreateAnimationSequence(SkelMeshComp, Skeleton, Binding, bCreateSoftLink);
+}
+
+TArray<FLevelSequenceAnimSequenceLinkItem*> FCommonAnimationTrackEditor::GetLinkedAnimSequences(const TWeakPtr<ISequencer>& InSequencer, FGuid Binding)
+{
+	TArray<FLevelSequenceAnimSequenceLinkItem*> LinkedItems;
+	TSharedPtr<ISequencer> SequencerPtr = InSequencer.Pin();
+	if (!SequencerPtr.IsValid())
+	{
+		return LinkedItems;
+	}
+	ULevelSequence* LevelSequence = Cast<ULevelSequence>(SequencerPtr->GetFocusedMovieSceneSequence());
+	if (LevelSequence && LevelSequence->GetClass()->ImplementsInterface(UInterface_AssetUserData::StaticClass()))
+	{
+		if (IInterface_AssetUserData* AssetUserDataInterface = Cast< IInterface_AssetUserData >(LevelSequence))
+		{
+			ULevelSequenceAnimSequenceLink* LevelAnimLink = AssetUserDataInterface->GetAssetUserData< ULevelSequenceAnimSequenceLink >();
+			if (LevelAnimLink)
+			{
+				for (FLevelSequenceAnimSequenceLinkItem& Item : LevelAnimLink->AnimSequenceLinks)
+				{
+					if (Item.SkelTrackGuid == Binding)
+					{
+						if (UAnimSequence* AnimSequence = Item.ResolveAnimSequence())
+						{
+							LinkedItems.Add(&Item);
+						}
+					}
+				}
+			}
+		}
+	}
+	return LinkedItems;
+
+}
+
+
+static bool IsObjectEnabled(UMovieSceneSignedObject* Object)
+{
+	if (UMovieSceneTrack* Track = Cast<UMovieSceneTrack>(Object))
+	{
+		if (Track->GetMaxRowIndex() == 0)
+		{
+			return !Track->IsEvalDisabled();
+		}
+		for (int32 RowIndex = 0; RowIndex <= Track->GetMaxRowIndex(); ++RowIndex)
+		{
+			if (!Track->IsRowEvalDisabled(RowIndex))
+			{
+				return true;
+			}
+		}
+
+	}
+	else if (UMovieSceneSection* Section = Cast<UMovieSceneSection>(Object))
+	{
+		if (UMovieSceneTrack* ParentTrack = Section->GetTypedOuter<UMovieSceneTrack>())
+		{
+			if (ParentTrack->GetMaxRowIndex() == 0)
+			{
+				return !ParentTrack->IsEvalDisabled();
+			}
+			else
+			{
+				const int32 SectionRowIndex = Section->GetRowIndex();
+				for (int32 RowIndex = 0; RowIndex <= ParentTrack->GetMaxRowIndex(); ++RowIndex)
+				{
+					if (SectionRowIndex == RowIndex && !ParentTrack->IsRowEvalDisabled(RowIndex))
+					{
+						return true;
+					}
+				}
+			}
+		}
+	}
+	return false;
+}
+
+namespace
+{
+	// Look up the real FCommonAnimationTrackEditor instance owned by the Sequencer. The provider's
+	// create-track flow calls AsShared() via CreateSP, so the TrackEditor reference passed in must
+	// be held by a TSharedPtr (which the editors in FSequencer::TrackEditors are).
+	TSharedPtr<FCommonAnimationTrackEditor> FindSharedCommonAnimationTrackEditor(const TSharedRef<ISequencer>& InSequencer)
+	{
+		UMovieSceneSkeletalAnimationTrack* LookupTrack = NewObject<UMovieSceneSkeletalAnimationTrack>(GetTransientPackage());
+		TSharedPtr<ISequencerTrackEditor> AbstractEditor = InSequencer->GetTrackEditor(LookupTrack);
+		return StaticCastSharedPtr<FCommonAnimationTrackEditor>(AbstractEditor);
+	}
+}
+
+UMovieSceneTrack* FCommonAnimationTrackEditor::GetOrCreateLinkedAnimTrack(
+	const TWeakPtr<ISequencer>& InSequencer, FGuid BindingID)
+{
+	TSharedPtr<ISequencer> SequencerPtr = InSequencer.Pin();
+	if (!SequencerPtr.IsValid())
+	{
+		return nullptr;
+	}
+	IMovieSceneLinkedAnimTrackProvider* Provider = FindProviderForBinding(InSequencer, BindingID);
+	if (!Provider)
+	{
+		return nullptr;
+	}
+	TSharedPtr<FCommonAnimationTrackEditor> RealTrackEditor = FindSharedCommonAnimationTrackEditor(SequencerPtr.ToSharedRef());
+	if (!RealTrackEditor.IsValid())
+	{
+		return nullptr;
+	}
+	return Provider->GetOrCreateLinkedAnimTrack(InSequencer, BindingID, *RealTrackEditor);
+}
+
+bool FCommonAnimationTrackEditor::IsolateLinkedAnimTrack(const TWeakPtr<ISequencer>& InSequencer, FGuid BindingID, bool bIsolate)
+{
+	if (IMovieSceneLinkedAnimTrackProvider* Provider = FindProviderForBinding(InSequencer, BindingID))
+	{
+		if (UMovieSceneTrack* Track = Provider->GetLinkedAnimTrack(InSequencer, BindingID))
+		{
+			Track->MarkAsChanged();
+		}
+		return Provider->IsolateLinkedAnimTrack(InSequencer, BindingID, bIsolate);
+	}
+	return false;
+}
+
+UMovieSceneTrack* FCommonAnimationTrackEditor::GetLinkedAnimTrack(FGuid Binding, bool bCreateIfMissing)
+{
+	TSharedPtr<ISequencer> SequencerPtr = GetSequencer();
+	if (!SequencerPtr.IsValid())
+	{
+		return nullptr;
+	}
+	if (IMovieSceneLinkedAnimTrackProvider* Provider = FindProviderForBinding(SequencerPtr, Binding))
+	{
+		if (bCreateIfMissing == false)
+		{
+			return Provider->GetLinkedAnimTrack(SequencerPtr,Binding);
+		}
+		else
+		{
+			return Provider->GetOrCreateLinkedAnimTrack(SequencerPtr, Binding, *this);
+		}
+	}
+	return nullptr;
+}
+
+void FCommonAnimationTrackEditor::ConfigureAutoBake(const TWeakPtr<ISequencer>& InSequencer, TArray<FGuid> Bindings)
+{
+	TSharedPtr<ISequencer> SequencerPtr = InSequencer.Pin();
+	if (!SequencerPtr.IsValid())
+	{
+		return;
+	}
+	FScopedTransaction MatchSection(LOCTEXT("StartAutoBake_Transaction", "Set Up LinkedAutoBakes"));
+	for (FGuid& Binding : Bindings)
+	{
+		FCommonAnimationTrackEditor::GetOrCreateLinkedAnimTrack(SequencerPtr, Binding);
+		ULevelSequence* LevelSequence = Cast<ULevelSequence>(SequencerPtr->GetFocusedMovieSceneSequence());
+		if (LevelSequence && LevelSequence->GetMovieScene() && LevelSequence->GetClass()->ImplementsInterface(UInterface_AssetUserData::StaticClass()))
+		{
+			UMovieScene* MovieScene = SequencerPtr->GetFocusedMovieSceneSequence()->GetMovieScene();
+			if (IInterface_AssetUserData* AssetUserDataInterface = Cast< IInterface_AssetUserData >(LevelSequence))
+			{
+				ULevelSequenceAnimSequenceLink* LevelAnimLink = AssetUserDataInterface->GetAssetUserData< ULevelSequenceAnimSequenceLink >();
+				if (LevelAnimLink)
+				{
+					for (FLevelSequenceAnimSequenceLinkItem& Item : LevelAnimLink->AnimSequenceLinks)
+					{
+						if (Item.SkelTrackGuid == Binding && Item.bAutoBake == true)
+						{
+							UAnimSequence* AnimSequence = Item.ResolveAnimSequence();
+
+							USkeletalMeshComponent* SkelMeshComp = AcquireSkeletalMeshFromObjectGuid(Binding, SequencerPtr);
+							if (AnimSequence && SkelMeshComp)
+							{
+								if (USequencerBakeSubsystem* SequencerBakeSubsystem = GEditor->GetEditorSubsystem<USequencerBakeSubsystem>())
+								{
+									if (TSharedPtr<UE::Sequencer::FSequencerBaker> SequencerBaker = SequencerBakeSubsystem->GetSequencerBaker(SequencerPtr))
+									{
+										if (SequencerBaker->FindRecorder(Binding, AnimSequence) == nullptr)
+										{
+											LevelSequence->Modify();
+											TSharedPtr<ISequencerBakeRecorder> Recorder = FAnimSequenceBakeRecorder::CreateRecorderAndAddToBaker(SequencerBaker, Binding, AnimSequence, Item);
+											SequencerBaker->AddRecorderToBake(Recorder);
+										}
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+}
+
+bool FCommonAnimationTrackEditor::IsolateLinkedAnimTracks(const TWeakPtr<ISequencer>& InSequencer, TArray<FGuid> Bindings, bool bIsolate)
+{
+	TSharedPtr<ISequencer> SequencerPtr = InSequencer.Pin();
+	if (!SequencerPtr.IsValid())
+	{
+		return false;
+	}
+	if (bIsolate)
+	{
+		if (USequencerBakeSubsystem* SequencerBakeSubsystem = GEditor->GetEditorSubsystem<USequencerBakeSubsystem>())
+		{
+			if (TSharedPtr<UE::Sequencer::FSequencerBaker> SequencerBaker = SequencerBakeSubsystem->GetSequencerBaker(SequencerPtr))
+			{
+				SequencerBaker->BakeFullRange();
+			}
+		}
+	}
+	FScopedTransaction MatchSection(LOCTEXT("IsolateLinkedAnimTracks", "Isolate Linked Anim Tracks"));
+
+	bool bAnyChanged = false;
+	for (FGuid& Binding : Bindings)
+	{
+		if (FCommonAnimationTrackEditor::IsolateLinkedAnimTrack(SequencerPtr, Binding, bIsolate))
+		{
+			bAnyChanged = true;
+		}
+	}
+
+	if (bAnyChanged)
+	{
+		SequencerPtr->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::TrackValueChanged);
+	}
+
+	return bAnyChanged;
+}
+
+bool FCommonAnimationTrackEditor::HasNoLinkedTracks(TArray<FGuid> Bindings)
+{
+	TSharedPtr<ISequencer> SequencerPtr = GetSequencer();
+	if (!SequencerPtr.IsValid())
+	{
+		return true;
+	}
+
+	for (FGuid& Binding : Bindings)
+	{
+		if (GetLinkedAnimTrack(Binding, false))
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+bool FCommonAnimationTrackEditor::HasAutoBakedLinkedTracks(TArray<FGuid> Bindings)
+{
+	return !HasNoLinkedTracks(Bindings);
+}
+
+ECheckBoxState FCommonAnimationTrackEditor::IsLinkedAnimTrackIsolated(FGuid ObjectGuid) const
+{
+	TSharedPtr<ISequencer> SequencerPtr = GetSequencer();
+	if (!SequencerPtr.IsValid())
+	{
+		return ECheckBoxState::Unchecked;
+	}
+	if (IMovieSceneLinkedAnimTrackProvider* Provider = FindProviderForBinding(SequencerPtr, ObjectGuid))
+	{
+		if (UMovieSceneTrack* Track = Provider->GetLinkedAnimTrack(SequencerPtr, ObjectGuid))
+		{
+			return IsObjectEnabled(Track) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+
+		}
+	}
+	return ECheckBoxState::Unchecked;
+}
+
+void FCommonAnimationTrackEditor::OnIsolateAnimTrackClicked(ECheckBoxState NewState, FGuid ObjectGuid)
+{
+	TSharedPtr<ISequencer> SequencerPtr = GetSequencer();
+	if (!SequencerPtr.IsValid())
+	{
+		return;
+	}
+	const bool bIsolate = (NewState == ECheckBoxState::Checked);
+	TArray<FGuid> SelectedObjects;
+
+	for (TViewModelPtr<FObjectBindingModel> ObjectBindingNode : SequencerPtr->GetViewModel()->GetSelection()->Outliner.Filter<FObjectBindingModel>())
+	{
+		FGuid Guid = ObjectBindingNode->GetObjectGuid();
+		SelectedObjects.Add(Guid);
+	}
+	if (SelectedObjects.Contains(ObjectGuid) == false)
+	{
+		SelectedObjects.Add(ObjectGuid);
+	}
+	IsolateLinkedAnimTracks(SequencerPtr,SelectedObjects, bIsolate);
+}
+
+void FCommonAnimationTrackEditor::BuildObjectBindingColumnWidgets(
+	TFunctionRef<TSharedRef<SHorizontalBox>()> GetEditBox,
+	const UE::Sequencer::TViewModelPtr<UE::Sequencer::FObjectBindingModel>& ObjectBinding,
+	const UE::Sequencer::FCreateOutlinerViewParams& InParams,
+	const FName& InColumnName)
+{
+	using namespace UE::Sequencer;
+
+	FGuid ObjectGuid = ObjectBinding->GetObjectGuid();
+	if (HasNoLinkedTracks({ObjectGuid}))
+	{
+		return;
+	}
+
+	bool bIsolateAnim = false;
+	if (InColumnName == FCommonOutlinerNames::Nav)
+	{
+		bIsolateAnim = true;
+	}
+	else if (InColumnName == FCommonOutlinerNames::KeyFrame)
+	{
+		bIsolateAnim = InParams.TreeViewRow->IsColumnVisible(FCommonOutlinerNames::Nav) == false;
+	}
+	else if (InColumnName == FCommonOutlinerNames::Edit)
+	{
+		bIsolateAnim = InParams.TreeViewRow->IsColumnVisible(FCommonOutlinerNames::Nav) == false &&
+			InParams.TreeViewRow->IsColumnVisible(FCommonOutlinerNames::KeyFrame) == false;
+	}
+
+	if (bIsolateAnim)
+	{
+		const bool bEditColumn = InColumnName == FCommonOutlinerNames::Edit;
+		GetEditBox()->AddSlot()
+		.VAlign(VAlign_Center)
+		.HAlign(bEditColumn ? HAlign_Left : HAlign_Center)
+		.Padding(bEditColumn ? FMargin(4.f, 0.f) : FMargin(0.f))
+		.AutoWidth()
+		[
+			SNew(SCheckBox)
+			.Style(FAppStyle::Get(), "Sequencer.Outliner.ToggleButton")
+			.Type(ESlateCheckBoxType::ToggleButton)
+			.IsFocusable(false)
+			.IsChecked(this, &FCommonAnimationTrackEditor::IsLinkedAnimTrackIsolated, ObjectGuid)
+			.OnCheckStateChanged(this, &FCommonAnimationTrackEditor::OnIsolateAnimTrackClicked, ObjectGuid)
+			.ToolTipText(LOCTEXT("IsolateAnimTrack", "Isolate the Baked Anim Track or not"))
+			[
+				SNew(SImage)
+				.Image(FAppStyle::GetBrush("Sequencer.Bake"))
+			]
+		];
+	}
+}
+
+bool FCommonAnimationTrackEditor::CanOpenLinkedAnimSequences(TArray<FGuid> Bindings)
+{
+	for (FGuid& Binding : Bindings)
+	{
+		if (CanOpenLinkedAnimSequence(Binding))
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
 bool FCommonAnimationTrackEditor::CanOpenLinkedAnimSequence(FGuid Binding)
 {
 
@@ -1978,8 +2627,188 @@ bool FCommonAnimationTrackEditor::CanOpenLinkedAnimSequence(FGuid Binding)
 	return false;
 }
 
+bool FCommonAnimationTrackEditor::CanDeleteLinkedAnimSequence(FGuid Binding)
+{
+	return CanOpenLinkedAnimSequence(Binding);
+}
+
+void FCommonAnimationTrackEditor::HandleDeleteLinkedAnimSequence(FGuid Binding)
+{
+	TSharedPtr<ISequencer> SequencerPtr = GetSequencer();
+	if (!SequencerPtr.IsValid())
+	{
+		return;
+	}
+	ULevelSequence* LevelSequence = Cast<ULevelSequence>(SequencerPtr->GetFocusedMovieSceneSequence());
+	if (LevelSequence && LevelSequence->GetClass()->ImplementsInterface(UInterface_AssetUserData::StaticClass()))
+	{
+		if (IInterface_AssetUserData* AssetUserDataInterface = Cast<IInterface_AssetUserData>(LevelSequence))
+		{
+			ULevelSequenceAnimSequenceLink* LevelAnimLink = AssetUserDataInterface->GetAssetUserData<ULevelSequenceAnimSequenceLink>();
+			if (LevelAnimLink)
+			{
+				for (FLevelSequenceAnimSequenceLinkItem& Item : LevelAnimLink->AnimSequenceLinks)
+				{
+					if (Item.SkelTrackGuid == Binding)
+					{
+						if (UAnimSequence* AnimSequence = Item.ResolveAnimSequence())
+						{
+							UnlinkLinkedAnimSequence(AnimSequence);
+						}
+						break;
+					}
+				}
+			}
+		}
+	}
+}
+
+bool FCommonAnimationTrackEditor::UnlinkLinkedAnimSequence(UAnimSequence* AnimSequence)
+{
+	bool bDidUnlink = false;
+	if (IInterface_AssetUserData* AnimAssetUserData = Cast<IInterface_AssetUserData>(AnimSequence))
+	{
+		UAnimSequenceLevelSequenceLink* AnimLevelLink = AnimAssetUserData->GetAssetUserData<UAnimSequenceLevelSequenceLink>();
+		if (AnimLevelLink)
+		{
+			ULevelSequence* LevelSequence = AnimLevelLink->ResolveLevelSequence();
+			if (LevelSequence)
+			{
+				if (IInterface_AssetUserData* LevelSequenceUserData = Cast<IInterface_AssetUserData>(LevelSequence))
+				{
+					ULevelSequenceAnimSequenceLink* LevelAnimLink = LevelSequenceUserData->GetAssetUserData<ULevelSequenceAnimSequenceLink>();
+					if (LevelAnimLink)
+					{
+						LevelAnimLink->Modify();
+						for (int32 Index = 0; Index < LevelAnimLink->AnimSequenceLinks.Num(); ++Index)
+						{
+							if (LevelAnimLink->AnimSequenceLinks[Index].ResolveAnimSequence() == AnimSequence)
+							{
+								LevelAnimLink->AnimSequenceLinks.RemoveAtSwap(Index);
+								bDidUnlink = true;
+								break;
+							}
+						}
+					}
+				}
+			}
+			AnimAssetUserData->RemoveUserDataOfClass(UAnimSequenceLevelSequenceLink::StaticClass());
+		}
+	}
+	return bDidUnlink;
+}
+
+void FCommonAnimationTrackEditor::HandleRemoveAutoBake(TArray<FGuid> Bindings)
+{
+	TSharedPtr<ISequencer> SequencerPtr = GetSequencer();
+	if (!SequencerPtr.IsValid())
+	{
+		return;
+	}
+	if(ULevelSequence* LevelSequence = Cast<ULevelSequence>(SequencerPtr->GetFocusedMovieSceneSequence()))
+	{
+		FScopedTransaction Transaction(LOCTEXT("RemoveAutoBake_Transaction", "Remove AutoBake"));
+		LevelSequence->Modify();
+		for (const FGuid& Binding : Bindings)
+		{
+			DeleteLinkedAnimTrackForBinding(SequencerPtr, Binding, /*bOnlyAutoBaked=*/true);
+		}
+	}
+}
+
+bool FCommonAnimationTrackEditor::DeleteLinkedAnimTrackForBinding(
+	const TWeakPtr<ISequencer>& InSequencer, FGuid BindingID, bool bOnlyAutoBaked)
+{
+	TSharedPtr<ISequencer> SequencerPtr = InSequencer.Pin();
+	if (!SequencerPtr.IsValid())
+	{
+		return false;
+	}
+	ULevelSequence* LevelSequence = Cast<ULevelSequence>(SequencerPtr->GetFocusedMovieSceneSequence());
+	if (!LevelSequence)
+	{
+		return false;
+	}
+	USequencerBakeSubsystem* SequencerBakeSubsystem = GEditor->GetEditorSubsystem<USequencerBakeSubsystem>();
+	TSharedPtr<UE::Sequencer::FSequencerBaker> SequencerBaker = SequencerBakeSubsystem ? SequencerBakeSubsystem->GetSequencerBaker(SequencerPtr) : nullptr;
+
+	// Collect matching anim sequences before unlinking to avoid mutating the array during iteration
+	TArray<UAnimSequence*> SequencesToUnlink;
+	if (IInterface_AssetUserData* AssetUserDataInterface = Cast<IInterface_AssetUserData>(LevelSequence))
+	{
+		ULevelSequenceAnimSequenceLink* LevelAnimLink = AssetUserDataInterface->GetAssetUserData<ULevelSequenceAnimSequenceLink>();
+		if (LevelAnimLink)
+		{
+			for (FLevelSequenceAnimSequenceLinkItem& Item : LevelAnimLink->AnimSequenceLinks)
+			{
+				if (Item.SkelTrackGuid == BindingID && (!bOnlyAutoBaked || Item.bAutoBake))
+				{
+					if (UAnimSequence* AnimSequence = Item.ResolveAnimSequence())
+					{
+						SequencesToUnlink.Add(AnimSequence);
+						//we can remove the bakers here though
+						if(SequencerBaker.IsValid())
+						{
+							if (TSharedPtr<ISequencerBakeRecorder>* Recorder = SequencerBaker->FindRecorder(BindingID, AnimSequence))
+							{
+								SequencerBaker->RemoveRecorder(*Recorder);
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+
+	bool bRemovedTrack = false;
+	if (IMovieSceneLinkedAnimTrackProvider* Provider = FindProviderForBinding(InSequencer, BindingID))
+	{
+		bRemovedTrack = Provider->DeleteLinkedAnimTrack(InSequencer, BindingID);
+	}
+
+	if(SequencesToUnlink.Num() >0)
+	{
+		for (UAnimSequence* AnimSequence : SequencesToUnlink)
+		{
+			UnlinkLinkedAnimSequence(AnimSequence);
+		}
+	}
+
+	return bRemovedTrack;
+}
+
 void FCommonAnimationTrackEditor::ConstructObjectBindingTrackMenu(FMenuBuilder& MenuBuilder, TArray<FGuid> ObjectBindings)
 {
+
+	auto AddAutoBakedMenus = [&MenuBuilder,this](const TArray<FGuid>& InObjectBindings)
+	{
+		MenuBuilder.AddSeparator();
+		MenuBuilder.AddMenuEntry(
+			LOCTEXT("StartAutoBake", "Add AutoBake"),
+			LOCTEXT("StartAutoBakeTooltip", "Setup linked and automatic baked Anim Sequences"),
+			FSlateIcon(),
+			FUIAction(
+				FExecuteAction::CreateLambda([WeakSequencer = TWeakPtr<ISequencer>(GetSequencer()), InObjectBindings]()
+				{
+					FCommonAnimationTrackEditor::ConfigureAutoBake(WeakSequencer, InObjectBindings);
+				}),
+				FCanExecuteAction::CreateRaw(this, &FCommonAnimationTrackEditor::HasNoLinkedTracks, InObjectBindings)
+			),
+			NAME_None,
+			EUserInterfaceActionType::Button);
+
+		MenuBuilder.AddMenuEntry(
+			LOCTEXT("RemoveAutoBake", "Remove AutoBake"),
+			LOCTEXT("RemoveAutoBakeTooltip", "Remove the auto-baked Animation Sequence link and delete the linked animation track for this binding."),
+			FSlateIcon(),
+			FUIAction(
+				FExecuteAction::CreateRaw(this, &FCommonAnimationTrackEditor::HandleRemoveAutoBake, InObjectBindings),
+				FCanExecuteAction::CreateRaw(this, &FCommonAnimationTrackEditor::HasAutoBakedLinkedTracks, InObjectBindings)
+			),
+			NAME_None,
+			EUserInterfaceActionType::Button);
+	};
+
 	if(ObjectBindings.Num() > 0)
 	{
 		USkeletalMeshComponent* SkelMeshComp = AcquireSkeletalMeshFromObjectGuid(ObjectBindings[0], GetSequencer());
@@ -2000,6 +2829,17 @@ void FCommonAnimationTrackEditor::ConstructObjectBindingTrackMenu(FMenuBuilder& 
 				EUserInterfaceActionType::Button);
 
 			MenuBuilder.AddMenuEntry(
+				LOCTEXT("DeleteLinkAnimSequence", "Delete Linked Animation Sequence"),
+				LOCTEXT("DeleteLinkAnimSequenceTooltip", "Remove the link between this track and its owned Animation Sequence."),
+				FSlateIcon(),
+				FUIAction(
+					FExecuteAction::CreateRaw(this, &FCommonAnimationTrackEditor::HandleDeleteLinkedAnimSequence, ObjectBindings[0]),
+					FCanExecuteAction::CreateRaw(this, &FCommonAnimationTrackEditor::CanDeleteLinkedAnimSequence, ObjectBindings[0])
+				),
+				NAME_None,
+				EUserInterfaceActionType::Button);
+
+			MenuBuilder.AddMenuEntry(
 				LOCTEXT("OpenAnimSequence", "Open Linked Animation Sequence"),
 				LOCTEXT("OpenAnimSequenceTooltip", "Open Animation Sequence that this Animation Track is Driving."),
 				FSlateIcon(),
@@ -2009,7 +2849,12 @@ void FCommonAnimationTrackEditor::ConstructObjectBindingTrackMenu(FMenuBuilder& 
 				),
 				NAME_None,
 				EUserInterfaceActionType::Button);
-
+			
+			MenuBuilder.AddSeparator();
+		
+				AddAutoBakedMenus(ObjectBindings);
+	
+			MenuBuilder.AddSeparator();
 			MenuBuilder.AddMenuEntry(
 				LOCTEXT("CreateAnimSequence", "Bake Animation Sequence"),
 				LOCTEXT("PasteCreateAnimSequenceTooltip", "Bake an Animation Sequence for this Skeletal Mesh. Note it will create it based upon the Sequencer Display Range and Display Frame Rate"),
@@ -2031,41 +2876,78 @@ void FCommonAnimationTrackEditor::ConstructObjectBindingTrackMenu(FMenuBuilder& 
 
 			MenuBuilder.EndSection();
 		}
-	}
-}
-
-void FCommonAnimationTrackEditor::BuildObjectBindingTrackMenu(FMenuBuilder& MenuBuilder, const TArray<FGuid>& ObjectBindings, const UClass* ObjectClass)
-{
-	if (ObjectClass->IsChildOf(USkeletalMeshComponent::StaticClass()) || ObjectClass->IsChildOf(AActor::StaticClass()) || ObjectClass->IsChildOf(UChildActorComponent::StaticClass()))
-	{
-		const TSharedPtr<ISequencer> ParentSequencer = GetSequencer();
-
-		USkeleton* Skeleton = AcquireSkeletonFromObjectGuid(ObjectBindings[0], GetSequencer());
-
-		if (Skeleton)
+		else
 		{
-			// Load the asset registry module
-			FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
-
-			// Collect a full list of assets with the specified class
-			TArray<FAssetData> AssetDataList;
-			AssetRegistryModule.Get().GetAssetsByClass(UAnimSequenceBase::StaticClass()->GetClassPathName(), AssetDataList, true);
-
-			if (AssetDataList.Num())
+			//maybe topmost actor that has multiple skel mesh components so still do stuff
+			TArray<USkeletalMeshComponent*> SkelMeshComponents;
+			TArray<FGuid> BindingIds;
+			if(AcquireAllBoundSkeletalMeshObjectsFromObjectGuid(ObjectBindings[0], GetSequencer(),SkelMeshComponents, BindingIds))
 			{
-				UMovieSceneTrack* Track = nullptr;
-
-				MenuBuilder.AddSubMenu(
-					LOCTEXT("AddAnimation", "Animation"), NSLOCTEXT("Sequencer", "AddAnimationTooltip", "Adds an animation track."),
-					FNewMenuDelegate::CreateRaw(this, &FCommonAnimationTrackEditor::AddAnimationSubMenu, ObjectBindings, Skeleton, Track)
-				);
+				AddAutoBakedMenus(BindingIds);
 			}
 		}
 	}
 }
 
-TSharedRef<SWidget> FCommonAnimationTrackEditor::BuildAddAnimationSubMenu(FGuid ObjectBinding, USkeleton* Skeleton, UE::Sequencer::TWeakViewModelPtr<UE::Sequencer::ITrackExtension> WeakTrackModel)
+void FCommonAnimationTrackEditor::BuildObjectBindingTrackMenu(FMenuBuilder& MenuBuilder, const TArray<FGuid>& ObjectBindings, const UClass* ObjectClass)
 {
+	if (!ObjectClass || (!ObjectClass->IsChildOf(USkeletalMeshComponent::StaticClass()) && !ObjectClass->IsChildOf(AActor::StaticClass()) && !ObjectClass->IsChildOf(UChildActorComponent::StaticClass())))
+	{
+		return;
+	}
+
+	// Collect all animation menu providers and sort by priority
+	TArray<IMovieSceneAnimMixerItemMenuProvider*> Providers = IModularFeatures::Get().GetModularFeatureImplementations<IMovieSceneAnimMixerItemMenuProvider>(IMovieSceneAnimMixerItemMenuProvider::GetModularFeatureName());
+	Providers.Sort([](IMovieSceneAnimMixerItemMenuProvider& A, IMovieSceneAnimMixerItemMenuProvider& B)
+	{
+		return A.GetObjectBindingAnimationMenuPriority() < B.GetObjectBindingAnimationMenuPriority();
+	});
+
+	// Check if the Animation Mixer plugin is enabled
+	const bool bAnimationMixerEnabled = FModuleManager::Get().IsModuleLoaded(TEXT("MovieSceneAnimMixerEditor"));
+
+	if (bAnimationMixerEnabled)
+	{
+		// Create an "Animation" submenu containing all animation-related track options
+		MenuBuilder.AddSubMenu(
+			LOCTEXT("AddAnimationSubmenu", "Animation"),
+			NSLOCTEXT("Sequencer", "AddAnimationSubmenuTooltip", "Add animation-related tracks."),
+			FNewMenuDelegate::CreateLambda([Providers, ObjectBindings, ObjectClass](FMenuBuilder& SubMenuBuilder)
+			{
+				for (IMovieSceneAnimMixerItemMenuProvider* Provider : Providers)
+				{
+					Provider->PopulateObjectBindingAnimationMenu(SubMenuBuilder, ObjectBindings, ObjectClass, /*bIsInsideSubmenu=*/ true);
+				}
+			})
+		);
+	}
+	else
+	{
+		// Add animation menu entries directly to the top-level menu
+		for (IMovieSceneAnimMixerItemMenuProvider* Provider : Providers)
+		{
+			Provider->PopulateObjectBindingAnimationMenu(MenuBuilder, ObjectBindings, ObjectClass, /*bIsInsideSubmenu=*/ false);
+		}
+	}
+}
+
+TSharedRef<SWidget> FCommonAnimationTrackEditor::BuildAddAnimationSubMenu(FGuid ObjectBinding, USkeleton* Skeleton, UE::Sequencer::TWeakViewModelPtr<UE::Sequencer::FViewModel> WeakViewModel)
+{
+	TViewModelPtr<FViewModel> ViewModel = WeakViewModel.Pin();
+	if (!ViewModel)
+	{
+		return SNullWidget::NullWidget;
+	}
+
+	TViewModelPtr<ITrackExtension> TrackModel = ViewModel->FindAncestorOfType<ITrackExtension>(true);
+
+	if (!TrackModel)
+	{
+		return SNullWidget::NullWidget;
+	}
+
+	UMovieSceneTrack* Track = TrackModel->GetTrack();
+
 	FMenuBuilder MenuBuilder(true, nullptr);
 
 	TArray<FGuid> ObjectBindings;
@@ -2074,14 +2956,14 @@ TSharedRef<SWidget> FCommonAnimationTrackEditor::BuildAddAnimationSubMenu(FGuid 
 
 	MenuBuilder.BeginSection(NAME_None, LOCTEXT("TimeWarp_Label", "Time Warp"));
 	{
-		FSequencerUtilities::MakeTimeWarpMenuEntry(MenuBuilder, WeakTrackModel);
+		FSequencerUtilities::MakeTimeWarpMenuEntry(MenuBuilder, WeakViewModel);
 	}
 	MenuBuilder.EndSection();
 
 
 	MenuBuilder.BeginSection(NAME_None, LOCTEXT("AddAnimation_Label", "Add Animation"));
 	{
-		AddAnimationSubMenu(MenuBuilder, ObjectBindings, Skeleton, WeakTrackModel.Pin()->GetTrack());
+		AddAnimationSubMenu(MenuBuilder, ObjectBindings, Skeleton, Track);
 	}
 	MenuBuilder.EndSection();
 
@@ -2118,15 +3000,15 @@ bool FCommonAnimationTrackEditor::ShouldFilterAsset(const FAssetData& AssetData)
 	return ((EAdditiveAnimationType)AdditiveTypeEnum->GetValueByName(*EnumString) == AAT_RotationOffsetMeshSpace);
 }
 
-void FCommonAnimationTrackEditor::AddAnimationSubMenu(FMenuBuilder& MenuBuilder, TArray<FGuid> ObjectBindings, USkeleton* Skeleton, UMovieSceneTrack* Track)
+void FCommonAnimationTrackEditor::AddAnimationSubMenu(FMenuBuilder& MenuBuilder, TArray<FGuid> ObjectBindings, USkeleton* Skeleton, UMovieSceneTrack* Track, int32 RowIndex)
 {
 	TSharedPtr<ISequencer> SequencerPtr = GetSequencer();
 	UMovieSceneSequence* Sequence = SequencerPtr.IsValid() ? SequencerPtr->GetFocusedMovieSceneSequence() : nullptr;
 
 	FAssetPickerConfig AssetPickerConfig;
 	{
-		AssetPickerConfig.OnAssetSelected = FOnAssetSelected::CreateRaw( this, &FCommonAnimationTrackEditor::OnAnimationAssetSelected, ObjectBindings, Track);
-		AssetPickerConfig.OnAssetEnterPressed = FOnAssetEnterPressed::CreateRaw( this, &FCommonAnimationTrackEditor::OnAnimationAssetEnterPressed, ObjectBindings, Track);
+		AssetPickerConfig.OnAssetSelected = FOnAssetSelected::CreateRaw(this, &FCommonAnimationTrackEditor::OnAnimationAssetSelected, ObjectBindings, Track, RowIndex);
+		AssetPickerConfig.OnAssetEnterPressed = FOnAssetEnterPressed::CreateRaw(this, &FCommonAnimationTrackEditor::OnAnimationAssetEnterPressed, ObjectBindings, Track, RowIndex);
 		AssetPickerConfig.bAllowNullSelection = false;
 		AssetPickerConfig.bAddFilterUI = true;
 		AssetPickerConfig.bShowTypeInColumnView = false;
@@ -2168,7 +3050,7 @@ bool FCommonAnimationTrackEditor::FilterAnimSequences(const FAssetData& AssetDat
 	return false;
 }
 
-void FCommonAnimationTrackEditor::OnAnimationAssetSelected(const FAssetData& AssetData, TArray<FGuid> ObjectBindings, UMovieSceneTrack* Track)
+void FCommonAnimationTrackEditor::OnAnimationAssetSelected(const FAssetData& AssetData, TArray<FGuid> ObjectBindings, UMovieSceneTrack* Track, int32 RowIndex)
 {
 	FSlateApplication::Get().DismissAllMenus();
 
@@ -2184,17 +3066,16 @@ void FCommonAnimationTrackEditor::OnAnimationAssetSelected(const FAssetData& Ass
 		for (FGuid ObjectBinding : ObjectBindings)
 		{
 			UObject* Object = SequencerPtr->FindSpawnedObjectOrTemplate(ObjectBinding);
-			int32 RowIndex = INDEX_NONE;
 			AnimatablePropertyChanged(FOnKeyProperty::CreateRaw(this, &FCommonAnimationTrackEditor::AddKeyInternal, Object, AnimSequence, Track, RowIndex));
 		}
 	}
 }
 
-void FCommonAnimationTrackEditor::OnAnimationAssetEnterPressed(const TArray<FAssetData>& AssetData, TArray<FGuid> ObjectBindings, UMovieSceneTrack* Track)
+void FCommonAnimationTrackEditor::OnAnimationAssetEnterPressed(const TArray<FAssetData>& AssetData, TArray<FGuid> ObjectBindings, UMovieSceneTrack* Track, int32 RowIndex)
 {
 	if (AssetData.Num() > 0)
 	{
-		OnAnimationAssetSelected(AssetData[0].GetAsset(), ObjectBindings, Track);
+		OnAnimationAssetSelected(AssetData[0].GetAsset(), ObjectBindings, Track, RowIndex);
 	}
 }
 
@@ -2265,7 +3146,7 @@ TSharedPtr<SWidget> FCommonAnimationTrackEditor::BuildOutlinerEditWidget(const F
 
 	if (Skeleton)
 	{
-		FOnGetContent HandleGetAddButtonContent = FOnGetContent::CreateSP(this, &FCommonAnimationTrackEditor::BuildAddAnimationSubMenu, ObjectBinding, Skeleton, Params.TrackModel.AsWeak());
+		FOnGetContent HandleGetAddButtonContent = FOnGetContent::CreateSP(this, &FCommonAnimationTrackEditor::BuildAddAnimationSubMenu, ObjectBinding, Skeleton, Params.ViewModel.AsWeak());
 		return UE::Sequencer::MakeAddButton(LOCTEXT("AnimationText", "Animation"), HandleGetAddButtonContent, Params.ViewModel);
 	}
 	else

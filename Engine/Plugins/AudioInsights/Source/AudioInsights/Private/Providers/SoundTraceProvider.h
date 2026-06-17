@@ -28,14 +28,12 @@ namespace UE::Audio::Insights
 
 		virtual UE::Trace::IAnalyzer* ConstructAnalyzer(TraceServices::IAnalysisSession& InSession) override;
 
-#if !WITH_EDITOR
-		virtual void InitSessionCachedMessages(TraceServices::IAnalysisSession& InSession) override;
-#endif // !WITH_EDITOR
-
 		virtual bool ProcessMessages() override;
 		virtual bool ProcessManuallyUpdatedEntries() override;
 
 		void SetDashboardTimeoutTime(const double InTimeOutTime) { DashboardTimeoutTime = InTimeOutTime; }
+
+		bool HasCachedPinnedEntries() const { return !PinnedSoundEntries.IsEmpty(); }
 
 		DECLARE_MULTICAST_DELEGATE(FOnProcessPlotData);
 		FOnProcessPlotData OnProcessPlotData;
@@ -52,18 +50,13 @@ namespace UE::Audio::Insights
 		virtual void OnTimingViewTimeMarkerChanged(double TimeMarker) override;
 		virtual void OnTimeControlMethodReset() override;
 
-#if WITH_EDITOR
 		void CollectParamsForTimestamp(const FAudioInsightsCacheManager& CacheManager, const double TimeMarker);
-#else
-		void CollectParamsForTimestamp(const double TimeMarker);
-#endif // WITH_EDITOR
 
 		void CacheIsPlottingFlagRecursive(const TSharedPtr<IDashboardDataTreeViewEntry>& Entry);
+		void CachePinnedFlagRecursive(const TSharedPtr<IDashboardDataTreeViewEntry>& Entry);
 		void ResetDataBuffersRecursive(const TSharedPtr<IDashboardDataTreeViewEntry>& Entry);
 
-#if !WITH_EDITOR
-		TUniquePtr<FSoundSessionCachedMessages> SessionCachedMessages;
-#endif // !WITH_EDITOR
+		void RestoreCachedStateForEntry(FSoundDashboardEntry& OutEntry);
 
 		FSoundMessages TraceMessages;
 
@@ -83,6 +76,8 @@ namespace UE::Audio::Insights
 		TArray<SoundMessageIDs> EntriesTimingOut;
 		TSet<uint32> SoundsStoppedBeforeStart;
 		TSet<uint64> PlottingSoundEntries;
+		TMap<uint64, FLinearColor> PlottingEntryColors;
+		TSet<uint64> PinnedSoundEntries;
 
 		double DashboardTimeoutTime = 3.0;
 

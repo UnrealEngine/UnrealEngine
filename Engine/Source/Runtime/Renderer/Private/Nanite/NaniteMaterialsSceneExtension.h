@@ -30,7 +30,7 @@ public:
 	public:
 		FUpdater(FMaterialsSceneExtension& InSceneData);
 		virtual void End();
-		virtual void PreSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePreUpdateChangeSet& ChangeSet, FSceneUniformBuffer& SceneUniforms) override;
+		virtual void PreSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePreUpdateChangeSet& ChangeSet) override;
 		virtual void PostSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePostUpdateChangeSet& ChangeSet) override;
 		
 		void PostCacheNaniteMaterialBins(
@@ -64,9 +64,15 @@ public:
 
 	static bool ShouldCreateExtension(FScene& InScene);
 
+	virtual ~FMaterialsSceneExtension();
+
 	virtual void InitExtension(FScene& InScene) override;
 	virtual ISceneExtensionUpdater* CreateUpdater() override;
 	virtual ISceneExtensionRenderer* CreateRenderer(FSceneRendererBase& InSceneRenderer, const FEngineShowFlags& EngineShowFlags) override;
+
+	TSharedPtr<bool> AddPendingRequestStaticMeshUpdate(const FPrimitiveSceneInfo* PrimitiveSceneInfo);
+	void ClearPendingRequestStaticMeshUpdate(const FPrimitiveSceneInfo* PrimitiveSceneInfo);	
+	bool HasPendingRequestStaticMeshUpdate(const FPrimitiveSceneInfo* PrimitiveSceneInfo);
 
 #if WITH_EDITOR
 	FRDGBufferRef CreateHitProxyIDBuffer(FRDGBuilder& GraphBuilder) const;
@@ -152,7 +158,7 @@ private:
 	class FUploader
 	{
 	public:
-		static constexpr int32 MaterialScatterStride = 2;
+		static constexpr int32 MaterialScatterStride = 4;
 		TByteAddressBufferScatterUploader<FPackedPrimitiveData> PrimitiveDataUploader;
 		TByteAddressBufferScatterUploader<uint32, MaterialScatterStride> MaterialDataUploader;
 	};
@@ -178,6 +184,9 @@ private:
 	TArray<FNaniteMaterialDebugViewInfo> DebugViewData;
 #endif
 	TStaticArray<UE::Tasks::FTask, NumTasks> TaskHandles;
+
+	FCriticalSection PrimitivesWithPendingRequestStaticMeshUpdateCS;
+	TMap<const FPrimitiveSceneInfo*, TSharedPtr<bool>> PrimitivesWithPendingRequestStaticMeshUpdate;
 };
 
 } // namespace Nanite

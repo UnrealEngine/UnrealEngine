@@ -16,7 +16,7 @@
 
 #if !defined(UE_MEMORY_TRACE_ENABLED) && UE_TRACE_ENABLED
 #	if UE_MEMORY_TRACE_AVAILABLE
-#		if !PLATFORM_USES_FIXED_GMalloc_CLASS && PLATFORM_64BITS
+#		if !PLATFORM_USES_FIXED_GMalloc_CLASS
 #			define UE_MEMORY_TRACE_ENABLED !UE_BUILD_SHIPPING
 #		endif
 #	endif
@@ -97,7 +97,7 @@ class FMalloc* MemoryTrace_Create(class FMalloc* InMalloc);
 void MemoryTrace_Initialize();
 
 /**
- * Returns the untracked allocator used to initalize memory tracing. Only internally used.
+ * Returns the untracked allocator used to initialize memory tracing. Only internally used.
  * @return A valid allocator if exists, nullptr otherwise.
  */
 class FMalloc* MemoryTrace_GetAllocator();

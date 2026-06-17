@@ -66,7 +66,7 @@ void InitializeBrickData(FRHICommandListBase& RHICmdList, FIntVector BrickDataDi
 	TotalSize += GPixelFormats[BrickData.DirectionalLightShadowing.Format].BlockBytes;
 	TotalSize *= BrickDataDimensions.X * BrickDataDimensions.Y * BrickDataDimensions.Z;
 	
-	UE_LOG(LogGPULightmass, Log, TEXT("Allocated %.2fMB for volumetric lightmap %s brick data"), TotalSize / 1024.0f / 1024.0f, bForAccumulation ? TEXT("accumulation") : TEXT("display"));
+	UE_LOGF(LogGPULightmass, Log, "Allocated %.2fMB for volumetric lightmap %ls brick data", TotalSize / 1024.0f / 1024.0f, bForAccumulation ? TEXT("accumulation") : TEXT("display"));
 }
 
 void ReleaseBrickData(FVolumetricLightmapBrickData& BrickData)
@@ -131,7 +131,7 @@ BEGIN_SHADER_PARAMETER_STRUCT(FSortBrickRequestsPassParameters, )
 	SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, BrickRequestSortedIndicesUAV2)
 END_SHADER_PARAMETER_STRUCT()
 	
-void FVolumetricLightmapRenderer::VoxelizeScene()
+void FVolumetricLightmapRenderer::VoxelizeScene(FRHICommandListImmediate& RHICmdList)
 {
 	FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(Scene->FeatureLevel);
 
@@ -146,7 +146,7 @@ void FVolumetricLightmapRenderer::VoxelizeScene()
 	ReleaseBrickData(VolumetricLightmapData.BrickData);
 	ReleaseBrickData(AccumulationBrickData);
 
-	FRHICommandListExecutor::GetImmediateCommandList().ImmediateFlush(EImmediateFlushType::FlushRHIThreadFlushResources);
+	RHICmdList.ImmediateFlush(EImmediateFlushType::FlushRHIThreadFlushResources);
 
 	VolumeMin = Scene->CombinedImportanceVolume.Min;
 
@@ -169,8 +169,6 @@ void FVolumetricLightmapRenderer::VoxelizeScene()
 
 	VoxelizationVolumeMips.Empty();
 
-	FRHICommandListImmediate& RHICmdList = FRHICommandListExecutor::GetImmediateCommandList();
-
 	{
 		FRDGBuilder GraphBuilder(RHICmdList);
 		ON_SCOPE_EXIT{ GraphBuilder.Execute(); };
@@ -188,7 +186,7 @@ void FVolumetricLightmapRenderer::VoxelizeScene()
 			IndirectionTexture = GraphBuilder.ConvertToExternalTexture(Texture);
 			IndirectionTextureUAV = GraphBuilder.CreateUAV(Texture);
 
-			UE_LOG(LogGPULightmass, Log, TEXT("Allocated %.2fMB for volumetric lightmap indirection texture"),
+			UE_LOGF(LogGPULightmass, Log, "Allocated %.2fMB for volumetric lightmap indirection texture",
 				IndirectionTextureDimensions.X * IndirectionTextureDimensions.Y * IndirectionTextureDimensions.Z * GPixelFormats[Desc.Format].BlockBytes / 1024.0f / 1024.0f);
 		}
 
@@ -422,12 +420,12 @@ void FVolumetricLightmapRenderer::VoxelizeScene()
 	{
 		FRHIGPUBufferReadback NumBricksReadback(TEXT("NumBricksReadback"));
 		NumBricksReadback.EnqueueCopy(RHICmdList, BrickAllocatorParameters.Buffer);
-		RHICmdList.BlockUntilGPUIdle();
+		RHICmdList.SubmitAndBlockUntilGPUIdle();
 		check(NumBricksReadback.IsReady());
 
 		int32* Buffer = (int32*)NumBricksReadback.Lock(8);
 		NumTotalBricks = Buffer[0];
-		UE_LOG(LogGPULightmass, Log, TEXT("Volumetric lightmap NumTotalBricks = %d"), NumTotalBricks);
+		UE_LOGF(LogGPULightmass, Log, "Volumetric lightmap NumTotalBricks = %d", NumTotalBricks);
 		NumBricksReadback.Unlock();
 	}
 
@@ -479,7 +477,7 @@ void FVolumetricLightmapRenderer::VoxelizeScene()
 
 		AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(ValidityMask), 0u);
 
-		UE_LOG(LogGPULightmass, Log, TEXT("Allocated %.2fMB for volumetric lightmap validity mask"),
+		UE_LOGF(LogGPULightmass, Log, "Allocated %.2fMB for volumetric lightmap validity mask",
 			VolumetricLightmapData.BrickDataDimensions.X * VolumetricLightmapData.BrickDataDimensions.Y * VolumetricLightmapData.BrickDataDimensions.Z * GPixelFormats[PF_R8_UINT].BlockBytes / 1024.0f / 1024.0f);
 		
 		FRDGTextureUAV* IndirectionTextureUAV = GraphBuilder.CreateUAV(GraphBuilder.RegisterExternalTexture(IndirectionTexture));
@@ -716,7 +714,7 @@ struct FVolumetricLightmapBrickDataRDG
 	}
 };
 	
-void FVolumetricLightmapRenderer::BackgroundTick()
+void FVolumetricLightmapRenderer::BackgroundTick(FRHICommandListImmediate& RHICmdList)
 {
 	if (NumTotalBricks == 0)
 	{
@@ -730,7 +728,7 @@ void FVolumetricLightmapRenderer::BackgroundTick()
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(FVolumetricLightmapRenderer::BackgroundTick);
 
-	FRDGBuilder GraphBuilder(FRHICommandListExecutor::GetImmediateCommandList());
+	FRDGBuilder GraphBuilder(RHICmdList);
 	FSceneUniformBuffer SceneUniforms {};
 	
 	if (IsRayTracingEnabled())

@@ -5,6 +5,7 @@
 #include "Containers/Array.h"
 #include "CoreTypes.h"
 #include "HAL/CriticalSection.h"
+#include "ILiveLinkClient.h"
 #include "ILiveLinkSubject.h"
 #include "LiveLinkFrameTranslator.h"
 #include "LiveLinkTypes.h"
@@ -91,6 +92,9 @@ public:
 	{
 		return SubjectKey.SubjectName;
 	}
+
+	/** Get the state of the virtual subject. */
+	LIVELINKINTERFACE_API virtual ELiveLinkSubjectState GetState() const;
 
 public:
 	/** If set, the virtual subject will only update and transmit data when the sync subject receives new data. */

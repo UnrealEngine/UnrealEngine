@@ -6,26 +6,52 @@
 #include "Elements/Columns/TypedElementMiscColumns.h"
 #include "Elements/Framework/TypedElementQueryBuilder.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
+#include "HAL/IConsoleManager.h"
 #include "TedsAlertsFactory.h"
 
 namespace UE::Editor::DataStorage::Alerts
 {
+	static TAutoConsoleVariable<bool> CVarEnableTedsAlerts(
+		TEXT("Teds.Feature.Alerts"),
+		true,
+		TEXT("Enable adding alerts to rows in TEDS"),
+		ECVF_Default
+	);
+
 	void AddAlert(ICoreProvider& DataStorage, RowHandle TargetRow, const FName& Name, FText Message, 
-		Columns::FAlertColumnType Type, uint8 Priority, Columns::FAlertActionCallback Action)
+		Columns::FAlertColumnType Type, uint8 Priority, Columns::FAlertActionCallback Action, const FName& HierarchyName)
 	{
 		using namespace UE::Editor::DataStorage::Columns;
 
-		// Add the new alert to the unsorted alert chain table and let TEDS sort is out at an appropriate time.
-		if (const UTedsAlertsFactory* AlertsFactory = DataStorage.FindFactory<UTedsAlertsFactory>())
+		if (!CVarEnableTedsAlerts.GetValueOnGameThread())
 		{
+			return;
+		}
+
+		// Add the new alert to the unsorted alert chain table and let TEDS sort is out at an appropriate time.
+		if (UTedsAlertsFactory* AlertsFactory = DataStorage.FindFactory<UTedsAlertsFactory>())
+		{
+			// To prevent duplicates, if there is already an alert with this name on the row remove and re-add it, which acts like an overwrite.
+			RemoveAlert(DataStorage, TargetRow, Name);
+			
 			// Add a placeholder alert to be filled in later.
 			if (!DataStorage.HasColumns<FAlertColumn>(TargetRow))
 			{
 				DataStorage.AddColumn<FAlertColumn>(TargetRow);
 			}
-			
+
+			FHierarchyHandle HierarchyHandle = DataStorage.FindHierarchyByName(HierarchyName);
+
+			if (DataStorage.IsValidHierarchyHandle(HierarchyHandle))
+			{
+				checkf(DataStorage.GetParentChangedColumnType(HierarchyHandle),
+						TEXT("Alerts with hierarchies require a parent changed column to properly detect changes. This can be specified on hierarchy registration."));
+				
+				AlertsFactory->RegisterAlertHierarchy(DataStorage, HierarchyName);
+			}
+
 			DataStorage.AddRow(AlertsFactory->GetUnsortedAlertChainTable(),
-				[&DataStorage, TargetRow, Name, Message = MoveTemp(Message), Type, Priority, Action = MoveTemp(Action)]
+				[&DataStorage, TargetRow, Name, Message = MoveTemp(Message), Type, Priority, Action = MoveTemp(Action), HierarchyHandle]
 				(RowHandle Row) mutable
 				{
 					DataStorage.AddColumn(Row, FAlertColumn
@@ -36,6 +62,9 @@ namespace UE::Editor::DataStorage::Alerts
 							.AlertType = Type,
 							.Priority = Priority
 						});
+					
+					DataStorage.AddColumn(Row, FAlertHierarchyColumn{.HierarchyHandle =  HierarchyHandle});
+
 					if (Action)
 					{
 						DataStorage.AddColumn(Row, FAlertActionColumn
@@ -48,15 +77,15 @@ namespace UE::Editor::DataStorage::Alerts
 	}
 
 	void AddAlert(IQueryContext& Context, RowHandle TargetRow, const FName& Name, FText Message,
-		Columns::FAlertColumnType Type, uint8 Priority, Columns::FAlertActionCallback Action)
+		Columns::FAlertColumnType Type, uint8 Priority, Columns::FAlertActionCallback Action, const FName& HierarchyName)
 	{
 		using namespace UE::Editor::DataStorage;
 		
-		Context.PushCommand([TargetRow, Name, Message = MoveTemp(Message), Type, Priority, Action = MoveTemp(Action)]() mutable
+		Context.PushCommand([TargetRow, Name, Message = MoveTemp(Message), Type, Priority, Action = MoveTemp(Action), HierarchyName]() mutable
 			{
 				if (ICoreProvider* DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
 				{
-					AddAlert(*DataStorage, TargetRow, Name, MoveTemp(Message), Type, Priority, MoveTemp(Action));
+					AddAlert(*DataStorage, TargetRow, Name, MoveTemp(Message), Type, Priority, MoveTemp(Action), HierarchyName);
 				}
 			});
 	}
@@ -138,7 +167,7 @@ namespace UE::Editor::DataStorage::Alerts
 	{
 		using namespace UE::Editor::DataStorage::Columns;
 		using namespace UE::Editor::DataStorage::Queries;
-
+		
 		FAlertColumn* PreviousAlert = DataStorage.GetColumn<FAlertColumn>(TargetRow);
 		FAlertColumn* Alert = nullptr;
 		

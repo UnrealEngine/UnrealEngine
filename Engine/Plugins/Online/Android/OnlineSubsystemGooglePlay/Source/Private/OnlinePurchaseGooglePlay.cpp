@@ -210,8 +210,11 @@ void FOnlinePurchaseGooglePlay::Init()
 
 	GConfig->GetBool(TEXT("OnlineSubsystemGooglePlay.Store"), TEXT("bDisableLocalAcknowledgeAndConsume"), bDisableLocalAcknowledgeAndConsume, GEngineIni);
 
-	extern void AndroidThunkCpp_Iap_SetupIapService(const FString&);
-	AndroidThunkCpp_Iap_SetupIapService(GooglePlayLicenseKey);
+	bool EnableAlternativeBillingOnly = false;
+	GConfig->GetBool(TEXT("OnlineSubsystemGooglePlay.Store"), TEXT("EnableAlternativeBillingOnly"), EnableAlternativeBillingOnly, GEngineIni);
+
+	extern void AndroidThunkCpp_Iap_SetupIapService(const FString&, bool);
+	AndroidThunkCpp_Iap_SetupIapService(GooglePlayLicenseKey, EnableAlternativeBillingOnly);
 }
 
 bool FOnlinePurchaseGooglePlay::IsSubscriptionProductId(const FString& ProductId)
@@ -221,9 +224,21 @@ bool FOnlinePurchaseGooglePlay::IsSubscriptionProductId(const FString& ProductId
 
 bool FOnlinePurchaseGooglePlay::IsAllowedToPurchase(const FUniqueNetId& UserId)
 {
-	UE_LOG_ONLINE_PURCHASE(Verbose, TEXT("FOnlinePurchaseGooglePlay::IsAllowedToPurchase"));
+	return true;
+}
+
+bool FOnlinePurchaseGooglePlay::IsAllowedToPurchase(const FUniqueNetId& UserId, FOnlineError& Error)
+{
+	Error =  FOnlineError(EOnlineErrorResult::Success);
+	return true;
+}
+
+bool FOnlinePurchaseGooglePlay::IsBillingClientConnected()
+{
 	extern bool AndroidThunkCpp_Iap_IsAllowedToMakePurchases();
-	return AndroidThunkCpp_Iap_IsAllowedToMakePurchases();
+	bool bIsBillingClientConnected = AndroidThunkCpp_Iap_IsAllowedToMakePurchases();
+	UE_LOG_ONLINE_PURCHASE(Verbose, TEXT("FOnlinePurchaseGooglePlay::IsBillingClientConnected: %d"), bIsBillingClientConnected);
+	return bIsBillingClientConnected;
 }
 
 void FOnlinePurchaseGooglePlay::Checkout(const FUniqueNetId& UserId, const FPurchaseCheckoutRequest& CheckoutRequest, const FOnPurchaseCheckoutComplete& Delegate)
@@ -233,13 +248,13 @@ void FOnlinePurchaseGooglePlay::Checkout(const FUniqueNetId& UserId, const FPurc
 
 	if (InProgressTransaction != nullptr)
 	{
-		UE_LOG_ONLINE_PURCHASE(Warning, TEXT("Previous purchase finished without notification"));			
+		UE_LOG_ONLINE_PURCHASE(Warning, TEXT("Previous purchase finished without notification"));
 		InProgressTransaction.Reset();
 	}
 
 	TSharedPtr<FOnlinePurchaseInProgressTransaction> RequestedTransaction = MakeShared<FOnlinePurchaseInProgressTransaction>(CheckoutRequest, UserId, EPurchaseTransactionState::NotStarted, Delegate);
 
-	if (IsAllowedToPurchase(UserId))
+	if (IsBillingClientConnected())
 	{
 		int32 NumOffers = CheckoutRequest.PurchaseOffers.Num();
 		if (NumOffers > 0)
@@ -261,6 +276,7 @@ void FOnlinePurchaseGooglePlay::Checkout(const FUniqueNetId& UserId, const FPurc
 			else
 			{
 				UE_LOG_ONLINE_PURCHASE(Display, TEXT("Failed to create a transaction."));
+				ErrorMessage = NSLOCTEXT("GooglePlayPurchase", "ErrorFailedToBeginPurchase", "Failed to checkout, failed to begin the purchase.");
 				RequestedTransaction->PurchaseInfo.TransactionState = EPurchaseTransactionState::Failed;
 			}
 		}
@@ -272,7 +288,7 @@ void FOnlinePurchaseGooglePlay::Checkout(const FUniqueNetId& UserId, const FPurc
 	}
 	else
 	{
-		ErrorMessage = NSLOCTEXT("GooglePlayPurchase", "ErrorPurchaseNotAllowed", "Failed to checkout, user not allowed to purchase.");
+		ErrorMessage = NSLOCTEXT("GooglePlayPurchase", "ErrorBillingClientNotConnected", "Failed to checkout, the billing client is not connected.");
 		RequestedTransaction->PurchaseInfo.TransactionState = EPurchaseTransactionState::Failed;
 	}
 
@@ -396,6 +412,65 @@ void FOnlinePurchaseGooglePlay::GetReceipts(const FUniqueNetId& UserId, TArray<F
 	UE_LOG_ONLINE_PURCHASE(Log, TEXT("FOnlinePurchaseGooglePlay::GetReceipts - Final Number of OutReceipts - %d"), OutReceipts.Num());
 }
 
+void FOnlinePurchaseGooglePlay::ShowAlternativeBillingInformationDialog(const FOnShowAlternativeBillingInformationDialogComplete& Delegate)
+{
+	UE_LOG_ONLINE_PURCHASE(Verbose, TEXT("FOnlinePurchaseGooglePlay::ShowAlternativeBillingOnlyInformationDialog"));
+
+	if (!bRequestedAlternativeBillingOnlyInformationDialog)
+	{
+		bRequestedAlternativeBillingOnlyInformationDialog = true;
+		AlternativeBillingOnlyInformationDialogComplete = Delegate;
+
+		extern bool AndroidThunkJava_IapShowAlternativeBillingOnlyInformationDialog();
+		if (!AndroidThunkJava_IapShowAlternativeBillingOnlyInformationDialog())
+		{
+			UE_LOG_ONLINE_PURCHASE(Verbose, TEXT("FOnlinePurchaseGooglePlay::ShowAlternativeBillingInformationDialog failed to start dialog"));
+
+			Subsystem->ExecuteNextTick([this]() {
+				FOnlineError Result(EOnlineErrorResult::RequestFailure);
+				AlternativeBillingOnlyInformationDialogComplete.ExecuteIfBound(Result);
+				AlternativeBillingOnlyInformationDialogComplete.Unbind();
+				bRequestedAlternativeBillingOnlyInformationDialog = false;
+			});
+		}
+	}
+	else
+	{
+
+		UE_LOG_ONLINE_PURCHASE(Verbose, TEXT("FOnlinePurchaseGooglePlay::ShowAlternativeBillingInformationDialog already in progress."));
+
+		Subsystem->ExecuteNextTick([Delegate = Delegate]() mutable {
+			FOnlineError Result(false);
+			Delegate.ExecuteIfBound(Result);
+		});
+	}
+}
+
+void FOnlinePurchaseGooglePlay::OnAlternativeBillingOnlyInformationDialogComplete(EGooglePlayBillingResponseCode InResponseCode)
+{
+	UE_LOG_ONLINE_PURCHASE(Log, TEXT("FOnlinePurchaseGooglePlay::OnAlternativeBillingOnlyInformationDialogComplete %s"), LexToString(InResponseCode));
+
+	if (bRequestedAlternativeBillingOnlyInformationDialog)
+	{
+		bool bSuccess = (InResponseCode == EGooglePlayBillingResponseCode::Ok);
+		FOnlineError Result(bSuccess);
+
+		if (!bSuccess)
+		{
+			Result.SetFromErrorCode(LexToString(InResponseCode));
+			UE_LOG_ONLINE_PURCHASE(Log, TEXT("OnAlternativeBillingOnlyInformationDialogComplete failed %s"), LexToString(InResponseCode));
+		}
+
+		AlternativeBillingOnlyInformationDialogComplete.ExecuteIfBound(Result);
+		AlternativeBillingOnlyInformationDialogComplete.Unbind();
+		bRequestedAlternativeBillingOnlyInformationDialog = false;
+	}
+	else
+	{
+		UE_LOG_ONLINE_PURCHASE(Warning, TEXT("FOnlinePurchaseGooglePlay::OnAlternativeBillingOnlyInformationDialogComplete unexpected call %s"), LexToString(InResponseCode));
+	}
+}
+
 void FOnlinePurchaseGooglePlay::OnTransactionCompleteResponse(EGooglePlayBillingResponseCode InResponseCode, const FGoogleTransactionData& InTransactionData)
 {
 	UE_LOG_ONLINE_PURCHASE(Log, TEXT("FOnlinePurchaseGooglePlay::OnTransactionCompleteResponse %s. Transaction: %s"), LexToString(InResponseCode), *InTransactionData.ToDebugString());
@@ -419,8 +494,12 @@ void FOnlinePurchaseGooglePlay::OnTransactionCompleteResponse(EGooglePlayBilling
 		switch (Result)
 		{
 			case EPurchaseTransactionState::Failed:
-				FinalResult.SetFromErrorCode(TEXT("com.epicgames.purchase.failure"));
+				FinalResult.SetFromErrorCode(FString::Printf(TEXT("com.epicgames.purchase.googleplay.failure[%d:%s]"), EnumToUnderlyingType(InResponseCode), LexToString(InResponseCode)));
 				FinalResult.ErrorMessage = !ErrorStr.IsEmpty() ? FText::FromString(ErrorStr) : LOCTEXT("GooglePlayTransactionFailed", "Transaction Failed");
+				if (InResponseCode == EGooglePlayBillingResponseCode::BillingUnavailable)
+				{
+					FinalResult.SetErrorRaw(FString::Printf(TEXT("%s.noDelayedRedeemAndError"), *FinalResult.GetErrorCode()));
+				}
 				break;
 			case EPurchaseTransactionState::Canceled:
 				FinalResult.SetFromErrorCode(TEXT("com.epicgames.catalog_helper.user_cancelled"));
@@ -434,7 +513,7 @@ void FOnlinePurchaseGooglePlay::OnTransactionCompleteResponse(EGooglePlayBilling
 				FinalResult.ErrorMessage = !ErrorStr.IsEmpty() ? FText::FromString(ErrorStr) : LOCTEXT("GooglePlayTransactionDeferred", "Transaction Deferred");
 				break;
 			case EPurchaseTransactionState::Invalid:
-				FinalResult.SetFromErrorCode(TEXT("com.epicgames.purchase.invalid"));
+				FinalResult.SetFromErrorCode(FString::Printf(TEXT("com.epicgames.purchase.googleplay.invalid[%d:%s]"), EnumToUnderlyingType(InResponseCode), LexToString(InResponseCode)));
 				FinalResult.ErrorMessage = !ErrorStr.IsEmpty() ? FText::FromString(ErrorStr) : LOCTEXT("GooglePlayInvalidState", "Invalid purchase result");
 				break;
 			default:
@@ -597,6 +676,22 @@ void JNICALL UE::Jni::FGooglePlayStoreHelper::NativeAcknowledgeComplete(JNIEnv* 
 	FString PurchaseToken = FJavaHelper::FStringFromParam(jenv, JavaPurchaseToken);;
 	EGooglePlayBillingResponseCode EGPResponse = (EGooglePlayBillingResponseCode)JavaResponseCode;
 	UE_LOG_ONLINE_PURCHASE(Verbose, TEXT("NativeAcknowledgeComplete received response code: %s. PurchaseToken: %s\n"), LexToString(EGPResponse), *PurchaseToken);
+}
+
+void JNICALL UE::Jni::FGooglePlayStoreHelper::NativeAlternativeBillingOnlyInformationDialogComplete(JNIEnv* jenv, jobject /*Thiz*/, jint JavaResponseCode)
+{
+	EGooglePlayBillingResponseCode EGPResponse = (EGooglePlayBillingResponseCode)JavaResponseCode;
+
+	UE_LOG_ONLINE_PURCHASE(Verbose, TEXT("NativeAlternativeBillingOnlyInformationDialogComplete received response code: %s\n"), LexToString(EGPResponse));
+
+	if (auto OnlineSubGP = static_cast<FOnlineSubsystemGooglePlay* const>(IOnlineSubsystem::Get(GOOGLEPLAY_SUBSYSTEM)))
+	{
+		OnlineSubGP->ExecuteNextTick([OnlineSubGP, EGPResponse]()
+		{
+			TSharedPtr<FOnlinePurchaseGooglePlay> PurchaseInt = StaticCastSharedPtr<FOnlinePurchaseGooglePlay>(OnlineSubGP->GetPurchaseInterface());
+			PurchaseInt->OnAlternativeBillingOnlyInformationDialogComplete(EGPResponse);
+		});
+	}
 }
 
 #undef LOCTEXT_NAMESPACE

@@ -19,7 +19,7 @@ class UFactory;
 class IImportSubsystemTask
 {
 public:
-	virtual ~IImportSubsystemTask() { }
+	virtual ~IImportSubsystemTask() = default;
 
 	virtual void Run() = 0;
 };

@@ -1,6 +1,6 @@
 /*
   Simple DirectMedia Layer
-  Copyright (C) 1997-2025 Sam Lantinga <slouken@libsdl.org>
+  Copyright (C) 1997-2026 Sam Lantinga <slouken@libsdl.org>
 
   This software is provided 'as-is', without any express or implied
   warranty.  In no event will the authors be held liable for any damages
@@ -86,6 +86,8 @@ typedef bool (SDLCALL *SDL_WindowsMessageHook)(void *userdata, MSG *msg);
  * \param callback the SDL_WindowsMessageHook function to call.
  * \param userdata a pointer to pass to every iteration of `callback`.
  *
+ * \threadsafety This function should only be called on the main thread.
+ *
  * \since This function is available since SDL 3.2.0.
  *
  * \sa SDL_WindowsMessageHook
@@ -169,9 +171,70 @@ typedef bool (SDLCALL *SDL_X11EventHook)(void *userdata, XEvent *xevent);
  * \param callback the SDL_X11EventHook function to call.
  * \param userdata a pointer to pass to every iteration of `callback`.
  *
+ * \threadsafety This function should only be called on the main thread.
+ *
  * \since This function is available since SDL 3.2.0.
  */
 extern SDL_DECLSPEC void SDLCALL SDL_SetX11EventHook(SDL_X11EventHook callback, void *userdata);
+
+/* EG BEGIN */
+/**
+ * A callback to be used with SDL_SetX11ErrorHandler.
+ *
+ * Epic Games only extension to SDL3 to set the X11 error handler
+ * call back functions
+ *
+ * These params are all extracted from the native X11 XErrorEvent and passed as native types to avoid having to have X11 headers
+ * \param errortext     a temp buffer containing the X11 error text, only valid during the callback
+ * \param error_code    the XErrorEvent error_code
+ * \param request_code  the XErrorEvent request_code
+ * \param minor_code    the XErrorEvent minor_code
+ * \param userdata      a pointer to pass to every iteration of `callback`.
+ *
+ * \returns return value is actually ignored by X11
+ *
+ * \threadsafety X11 can call this on any thread.
+  *
+ * \since Epic Games only function available since 3.2.10
+ *
+ * \sa SDL_X11ErrorCallback
+ */
+typedef int (SDLCALL *SDL_X11ErrorCallback)(const char *errortext, int error_code, int request_code, int minor_code, void *userdata);
+
+/**
+ * A callback to be used with SDL_SetX11ErrorHandler.
+ *
+ * Epic Games only extension to SDL3 to set the X11 error handler
+ * call back functions
+ *
+ * IO errors are generally fatal but this callback should let the app cleanly exit instead of having X11 call exit() directly
+ *
+ * \param userdata a pointer to pass to every iteration of `callback`.
+ * 
+ * \returns return value is actually ignored by X11.  Callback should normally force an exit for X11 IO errors if it does return exit() will be called
+ *
+ * \threadsafety X11 can call this on any thread.
+ *
+ * \since Epic Games only function available since 3.2.10
+ *
+ * \sa SDL_X11IOErrorCallback
+ */
+typedef int (SDLCALL *SDL_X11IOErrorCallback)(void *userdata);
+
+/**
+ * Set a callback for X11 errors.  Only one global callback can be registered via SDL at a time.
+ *
+ * \param callbackerror         The SDL_X11ErrorCallback to call.    Passing null clears the callback
+ * \param callbackerrordata     a pointer to pass to every iteration of error callback. 
+ * \param callbackioerror       The SDL_X11IOErrorCallback to call.  Passing null clears the callback
+ * \param callbackioerrordata   a pointer to pass to every iteration of error callback. 
+ 
+ * \since Epic Games only function available since 3.2.10* 
+ *
+ * \sa SDL_SetX11ErrorHandler
+ */
+extern SDL_DECLSPEC void SDLCALL SDL_SetX11ErrorHandler(SDL_X11ErrorCallback callbackerror, void *callbackerrordata, SDL_X11IOErrorCallback callbackioerror, void *callbackioerrordata);
+/* EG END */
 
 /* Platform specific functions for Linux*/
 #ifdef SDL_PLATFORM_LINUX
@@ -185,6 +248,8 @@ extern SDL_DECLSPEC void SDLCALL SDL_SetX11EventHook(SDL_X11EventHook callback, 
  * \param priority the new, Unix-specific, priority value.
  * \returns true on success or false on failure; call SDL_GetError() for more
  *          information.
+ *
+ * \threadsafety It is safe to call this function from any thread.
  *
  * \since This function is available since SDL 3.2.0.
  */
@@ -201,6 +266,8 @@ extern SDL_DECLSPEC bool SDLCALL SDL_SetLinuxThreadPriority(Sint64 threadID, int
  *                    SCHED_OTHER, etc...).
  * \returns true on success or false on failure; call SDL_GetError() for more
  *          information.
+ *
+ * \threadsafety It is safe to call this function from any thread.
  *
  * \since This function is available since SDL 3.2.0.
  */
@@ -247,14 +314,14 @@ typedef void (SDLCALL *SDL_iOSAnimationCallback)(void *userdata);
  *
  * For more information see:
  *
- * https://wiki.libsdl.org/SDL3/README/ios
+ * https://wiki.libsdl.org/SDL3/README-ios
  *
  * Note that if you use the "main callbacks" instead of a standard C `main`
  * function, you don't have to use this API, as SDL will manage this for you.
  *
  * Details on main callbacks are here:
  *
- * https://wiki.libsdl.org/SDL3/README/main-functions
+ * https://wiki.libsdl.org/SDL3/README-main-functions
  *
  * \param window the window for which the animation callback should be set.
  * \param interval the number of frames after which **callback** will be
@@ -263,6 +330,8 @@ typedef void (SDLCALL *SDL_iOSAnimationCallback)(void *userdata);
  * \param callbackParam a pointer that is passed to `callback`.
  * \returns true on success or false on failure; call SDL_GetError() for more
  *          information.
+ *
+ * \threadsafety This function should only be called on the main thread.
  *
  * \since This function is available since SDL 3.2.0.
  *
@@ -276,6 +345,8 @@ extern SDL_DECLSPEC bool SDLCALL SDL_SetiOSAnimationCallback(SDL_Window *window,
  * This function is only available on Apple iOS.
  *
  * \param enabled true to enable the event pump, false to disable it.
+ *
+ * \threadsafety This function should only be called on the main thread.
  *
  * \since This function is available since SDL 3.2.0.
  *
@@ -370,6 +441,8 @@ extern SDL_DECLSPEC void * SDLCALL SDL_GetAndroidActivity(void);
  *
  * \returns the Android API level.
  *
+ * \threadsafety It is safe to call this function from any thread.
+ *
  * \since This function is available since SDL 3.2.0.
  */
 extern SDL_DECLSPEC int SDLCALL SDL_GetAndroidSDKVersion(void);
@@ -379,6 +452,8 @@ extern SDL_DECLSPEC int SDLCALL SDL_GetAndroidSDKVersion(void);
  *
  * \returns true if this is a Chromebook, false otherwise.
  *
+ * \threadsafety It is safe to call this function from any thread.
+ *
  * \since This function is available since SDL 3.2.0.
  */
 extern SDL_DECLSPEC bool SDLCALL SDL_IsChromebook(void);
@@ -387,6 +462,8 @@ extern SDL_DECLSPEC bool SDLCALL SDL_IsChromebook(void);
  * Query if the application is running on a Samsung DeX docking station.
  *
  * \returns true if this is a DeX docking station, false otherwise.
+ *
+ * \threadsafety It is safe to call this function from any thread.
  *
  * \since This function is available since SDL 3.2.0.
  */
@@ -605,6 +682,8 @@ extern SDL_DECLSPEC bool SDLCALL SDL_SendAndroidMessage(Uint32 command, int para
  *
  * \returns true if the device is a tablet, false otherwise.
  *
+ * \threadsafety It is safe to call this function from any thread.
+ *
  * \since This function is available since SDL 3.2.0.
  */
 extern SDL_DECLSPEC bool SDLCALL SDL_IsTablet(void);
@@ -615,6 +694,8 @@ extern SDL_DECLSPEC bool SDLCALL SDL_IsTablet(void);
  * If SDL can't determine this, it will return false.
  *
  * \returns true if the device is a TV, false otherwise.
+ *
+ * \threadsafety It is safe to call this function from any thread.
  *
  * \since This function is available since SDL 3.2.0.
  */

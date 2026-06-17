@@ -91,8 +91,10 @@ void USoundEffectSourcePresetChain::PostEditChangeProperty(FPropertyChangedEvent
 {
 	if (GEngine)
 	{
-		FAudioDeviceManager* AudioDeviceManager = GEngine->GetAudioDeviceManager();
-		AudioDeviceManager->UpdateSourceEffectChain(GetUniqueID(), Chain, bPlayEffectChainTails);
+		if (FAudioDeviceManager* AudioDeviceManager = GEngine->GetAudioDeviceManager())
+		{
+			AudioDeviceManager->UpdateSourceEffectChain(GetUniqueID(), Chain, bPlayEffectChainTails);
+		}
 	}
 }
 #endif // WITH_EDITORONLY_DATA

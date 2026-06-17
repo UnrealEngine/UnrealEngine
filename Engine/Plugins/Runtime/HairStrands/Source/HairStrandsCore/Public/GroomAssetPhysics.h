@@ -333,35 +333,35 @@ struct FHairSimulationConstraints
 
 	/** Damping for the bend constraint between 0 and 1 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Interp, AdvancedDisplay, Category = "BendConstraint", meta = (ToolTip = "Damping for the bend constraint between 0 and 1"))
-	float BendDamping = 0.001;
+	float BendDamping = 0.001f;
 
 	/** Stiffness for the bend constraint in GPa */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Interp, Category = "BendConstraint", meta = (ToolTip = "Stiffness for the bend constraint in GPa"))
-	float BendStiffness = 0.01;
+	float BendStiffness = 0.01f;
 
 	/** Damping for the stretch constraint between 0 and 1 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Interp, AdvancedDisplay, Category = "StretchConstraint", meta = (ToolTip = "Damping for the stretch constraint between 0 and 1"))
-	float StretchDamping = 0.001;
+	float StretchDamping = 0.001f;
 
 	/** Stiffness for the stretch constraint in GPa */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Interp, Category = "StretchConstraint", meta = (ToolTip = "Stiffness for the stretch constraint in GPa"))
-	float StretchStiffness = 1.0;
+	float StretchStiffness = 1.0f;
 
 	/** Static friction used for collision against the physics asset */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Interp, AdvancedDisplay, Category = "Collision Constraint", meta = (ToolTip = "Static friction used for collision against the physics asset"))
-	float StaticFriction = 0.1;
+	float StaticFriction = 0.1f;
 
 	/** Kinetic friction used for collision against the physics asset*/
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Interp, AdvancedDisplay, Category = "CollisionConstraint", meta = (ToolTip = "Kinetic friction used for collision against the physics asset"))
-	float KineticFriction = 0.1;
+	float KineticFriction = 0.1f;
 
 	/** Viscosity parameter between 0 and 1 that will be used for self collision */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Interp, Category = "CollisionConstraint", meta = (ToolTip = "Viscosity parameter between 0 and 1 that will be used for self collision"))
-	float StrandsViscosity = 1.0;
+	float StrandsViscosity = 1.0f;
 
 	/** Radius that will be used for the collision detection against the physics asset */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Interp, Category = "CollisionConstraint", meta = (ToolTip = "Radius that will be used for the collision detection against the physics asset"))
-	float CollisionRadius = 0.001;
+	float CollisionRadius = 0.001f;
 };
 
 USTRUCT(BlueprintType)

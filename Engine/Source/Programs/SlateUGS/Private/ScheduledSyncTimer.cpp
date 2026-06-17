@@ -59,7 +59,7 @@ uint32 ScheduledSyncTimer::Run()
 			// Increment our next sync 1 day from now
 			ScheduledTime += FTimespan(1, 0, 0, 0);
 
-			UE_LOG(LogSlateUGS, Log, TEXT("Schedule: Started ScheduleTimer for %s (%s remaining)"),
+			UE_LOGF(LogSlateUGS, Log, "Schedule: Started ScheduleTimer for %ls (%ls remaining)",
 				*ScheduledTime.ToString(TEXT("%Y/%m/%d at %h:%M%a")),
 				*(ScheduledTime - Now).ToString(TEXT("%h hours and %m minutes")));
 		}

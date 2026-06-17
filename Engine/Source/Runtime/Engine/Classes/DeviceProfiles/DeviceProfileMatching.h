@@ -64,7 +64,7 @@ USTRUCT()
 struct FDPMatchingRulestructBase
 {
 	GENERATED_USTRUCT_BODY()
-	virtual ~FDPMatchingRulestructBase() {};
+	virtual ~FDPMatchingRulestructBase() = default;
 
 	UPROPERTY()
 	FString RuleName;

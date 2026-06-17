@@ -104,7 +104,18 @@ public:
 
 	TSharedPtr<FUICommandInfo> SaveGeneratedLODs;
 
-	/**
+	// Viewport Aspect Ratio Commands
+
+	TSharedPtr<FUICommandInfo> SetAspectRatio_Free;
+	TSharedPtr<FUICommandInfo> SetAspectRatio_Platform;
+	TSharedPtr<FUICommandInfo> SetAspectRatio_6_13;
+	TSharedPtr<FUICommandInfo> SetAspectRatio_13_6;
+	TSharedPtr<FUICommandInfo> SetAspectRatio_1_1;
+	TSharedPtr<FUICommandInfo> SetAspectRatio_4_3;
+	TSharedPtr<FUICommandInfo> SetAspectRatio_16_10;
+	TSharedPtr<FUICommandInfo> SetAspectRatio_16_9;
+	
+	 /**
 	 * Initialize commands
 	 */
 	virtual void RegisterCommands() override;

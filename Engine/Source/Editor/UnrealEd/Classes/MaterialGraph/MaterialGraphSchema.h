@@ -13,6 +13,11 @@ class UEdGraph;
 class UMaterialExpression;
 struct FToolMenuContext;
 
+namespace UE::Shader
+{
+	enum class EValueType : uint8;
+}
+
 /** Action to add an expression node to the graph */
 USTRUCT()
 struct FMaterialGraphSchemaAction_NewNode : public FEdGraphSchemaAction
@@ -197,8 +202,6 @@ class UMaterialGraphSchema : public UEdGraphSchema
 	UNREALED_API static const FName PC_Optional;
 	UNREALED_API static const FName PC_MaterialInput;
 	UNREALED_API static const FName PC_Exec;
-	UNREALED_API static const FName PC_Void;
-	UNREALED_API static const FName PC_ValueType;
 
 	// Common PinType.PinSubCategory values
 	UNREALED_API static const FName PSC_Red;
@@ -220,6 +223,9 @@ class UMaterialGraphSchema : public UEdGraphSchema
 	UNREALED_API static const FLinearColor ActivePinColor;
 	UNREALED_API static const FLinearColor InactivePinColor;
 	UNREALED_API static const FLinearColor AlphaPinColor;
+
+	/** Gathers Named Reroute Declaration actions from the given graph into the action list */
+	UNREALED_API static void GetNamedRerouteActionsForGraph(FGraphActionListBuilderBase& OutAllActions, const UEdGraph* Graph);
 
 	/**
 	 * Connect a pin to one of the Material Function's outputs
@@ -267,11 +273,16 @@ class UMaterialGraphSchema : public UEdGraphSchema
 	virtual const FPinConnectionResponse CanCreateConnection(const UEdGraphPin* A, const UEdGraphPin* B) const override;
 	virtual bool TryCreateConnection(UEdGraphPin* A, UEdGraphPin* B) const override;
 	virtual FLinearColor GetPinTypeColor(const FEdGraphPinType& PinType) const override;
+	virtual FLinearColor GetPinColor(const UEdGraphPin* InPin) const override;
+
+	/** Get the color for a connection based on its resolved shader value type (from material insights) */
+	UNREALED_API static FLinearColor GetColorForConnectionType(UE::Shader::EValueType ConnectionType);
 	virtual void BreakNodeLinks(UEdGraphNode& TargetNode) const override;
 	virtual void BreakPinLinks(UEdGraphPin& TargetPin, bool bSendsNodeNotifcation) const override;
 	virtual void BreakSinglePinLink(UEdGraphPin* SourcePin, UEdGraphPin* TargetPin) const override;
 	virtual bool CanEncapuslateNode(UEdGraphNode const& TestNode) const override;
 	virtual void DroppedAssetsOnGraph(const TArray<struct FAssetData>& Assets, const FVector2f& GraphPosition, UEdGraph* Graph) const override;
+	virtual void DroppedAssetsOnNode(const TArray<struct FAssetData>& Assets, const FVector2f& GraphPosition, UEdGraphNode* Node) const override;
 	virtual int32 GetNodeSelectionCount(const UEdGraph* Graph) const override;
 	virtual TSharedPtr<FEdGraphSchemaAction> GetCreateCommentAction() const override;
 	virtual bool IsCacheVisualizationOutOfDate(int32 InVisualizationCacheID) const override;
@@ -280,6 +291,7 @@ class UMaterialGraphSchema : public UEdGraphSchema
 	virtual void OnPinConnectionDoubleCicked(UEdGraphPin* PinA, UEdGraphPin* PinB, const FVector2f& GraphPosition) const override;
 	virtual bool SafeDeleteNodeFromGraph(UEdGraph* Graph, UEdGraphNode* NodeToDelete) const override;
 	virtual void GetAssetsGraphHoverMessage(const TArray<FAssetData>& Assets, const UEdGraph* HoverGraph, FString& OutTooltipText, bool& OutOkIcon) const;
+	virtual void GetAssetsNodeHoverMessage(const TArray<struct FAssetData>& Assets, const UEdGraphNode* HoverNode, FString& OutTooltipText, bool& OutOkIcon) const override;
 #if WITH_EDITORONLY_DATA
 	virtual float GetActionFilteredWeight(const FEdGraphSchemaAction& InCurrentAction, const TArray<FString>& InFilterTerms, const TArray<FString>& InSanitizedFilterTerms, const TArray<UEdGraphPin*>& DraggedFromPins) const override;
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS

@@ -23,7 +23,7 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AsyncNavWalkingMode)
 
-#if ENABLE_VISUAL_LOG
+#if UE_DEBUG_RECORDING_ENABLED
 static const FName AsyncWalkModeLogCategory = FName("AsyncNavWalkingMode");
 #endif
 
@@ -56,7 +56,7 @@ UAsyncNavWalkingMode::UAsyncNavWalkingMode()
 	GameplayTags.AddTag(Mover_IsNavWalking);
 }
 
-void UAsyncNavWalkingMode::GenerateMove_Implementation(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const
+void UAsyncNavWalkingMode::GenerateMove_Implementation(const FMoverSimContext& SimContext, const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const
 {
 	if (!CommonLegacySettings.IsValid())
 	{
@@ -239,7 +239,7 @@ void UAsyncNavWalkingMode::SimulationTick_Implementation(const FSimulationTickPa
 	if (bDeltaMoveNearlyZero && bSameNavLocation)
 	{
 		DestNavLocation = CachedNavLocation;
-		UE_LOG(LogMover, VeryVerbose, TEXT("%s using cached navmesh location! (bProjectNavMeshWalking = %d)"), *GetNameSafe(GetMoverComponent()->GetOwner()), bProjectNavMeshWalking);
+		UE_LOGF(LogMover, VeryVerbose, "%ls using cached navmesh location! (bProjectNavMeshWalking = %d)", *GetNameSafe(GetMoverComponent()->GetOwner()), bProjectNavMeshWalking);
 	}
 	else
 	{
@@ -297,7 +297,7 @@ void UAsyncNavWalkingMode::SimulationTick_Implementation(const FSimulationTickPa
 			{
 				default:	// fall through
 				case EOffNavMeshBehavior::SwitchToWalking:
-					UE_LOG(LogMover, Verbose, TEXT("%s could not find valid navigation data at location %s. Switching to walking mode."), *GetNameSafe(MoverComp->GetOwner()), *TargetFeetLocation.ToCompactString());
+					UE_LOGF(LogMover, Verbose, "%ls could not find valid navigation data at location %ls. Switching to walking mode.", *GetNameSafe(MoverComp->GetOwner()), *TargetFeetLocation.ToCompactString());
 					OutputState.MovementEndState.NextModeName = DefaultModeNames::Walking;
 					OutputState.MovementEndState.RemainingMs = Params.TimeStep.StepMs;
 					MoveRecord.SetDeltaSeconds(0.0f);
@@ -311,7 +311,7 @@ void UAsyncNavWalkingMode::SimulationTick_Implementation(const FSimulationTickPa
 					break;
 
 				case EOffNavMeshBehavior::DoNotMove:
-					UE_LOG(LogMover, Verbose, TEXT("%s could not find valid navigation data at location %s. Cannot move."), *GetNameSafe(MoverComp->GetOwner()), *TargetFeetLocation.ToCompactString());
+					UE_LOGF(LogMover, Verbose, "%ls could not find valid navigation data at location %ls. Cannot move.", *GetNameSafe(MoverComp->GetOwner()), *TargetFeetLocation.ToCompactString());
 					// nothing to be done
 					break;
 
@@ -411,9 +411,9 @@ void UAsyncNavWalkingMode::SetTurnGeneratorClass(TSubclassOf<UObject> TurnGenera
 	}
 }
 
-void UAsyncNavWalkingMode::Activate()
+void UAsyncNavWalkingMode::Activate(const FMoverEventContext& Context, FName PrevModeName, const FMoverSimContext& SimContext, const FMoverTickStartData& StartState, FMoverSyncState* OutSyncState, FMoverAuxStateContext* OutAuxState)
 {
-	Super::Activate();
+	Super::Activate(Context, PrevModeName, SimContext, StartState, OutSyncState, OutAuxState);
 	
 	if (UMoverComponent* MoverComp = GetMoverComponent())
 	{
@@ -435,11 +435,17 @@ const INavigationDataInterface* UAsyncNavWalkingMode::GetNavData() const
 
 	if (const UWorld* World = GetWorld())
 	{
-		const UNavigationSystemV1* NavSys = Cast<UNavigationSystemV1>(World->GetNavigationSystem());
-		if (NavSys && NavMoverComponent.IsValid())
+		if (const UNavigationSystemV1* NavSys = Cast<UNavigationSystemV1>(World->GetNavigationSystem()))
 		{
-			const FNavAgentProperties& AgentProps = NavMoverComponent->GetNavAgentPropertiesRef();
-			NavData = NavSys->GetNavDataForProps(AgentProps, NavMoverComponent->GetNavLocation());
+			if (NavMoverComponent.IsValid())
+			{
+				const FNavAgentProperties& AgentProps = NavMoverComponent->GetNavAgentPropertiesRef();
+				NavData = NavSys->GetNavDataForProps(AgentProps, NavMoverComponent->GetNavLocation());
+			}
+		}
+		else
+		{
+			NavWalkingUtils::CheckClientSideNavigationSettings(GetMoverComponent());
 		}
 	}
 
@@ -468,20 +474,10 @@ void UAsyncNavWalkingMode::FindBestNavMeshLocation(const FVector& TraceStart, co
 
 		FORCEINLINE bool operator()(const FHitResult& TestHit) const
 		{
-			UPrimitiveComponent* PrimComp = TestHit.GetComponent();
-			// Prefer using primitive component if valid
-			if (IPhysicsBodyInstanceOwner* BodyInstanceOwner = !PrimComp ? IPhysicsBodyInstanceOwner::GetPhysicsBodyInstandeOwnerFromHitResult(TestHit) : nullptr)
-			{
-				const bool bBlockOnWorldStatic = (BodyInstanceOwner->GetCollisionResponseToChannel(ECC_WorldStatic) == ECR_Block);
-				const bool bBlockOnWorldDynamic = (BodyInstanceOwner->GetCollisionResponseToChannel(ECC_WorldDynamic) == ECR_Block);
-				return !bBlockOnWorldStatic && (!bBlockOnWorldDynamic || bCheckOnlyWorldStatic);
-			}
-			else
-			{
-				const bool bBlockOnWorldStatic = PrimComp && (PrimComp->GetCollisionResponseToChannel(ECC_WorldStatic) == ECR_Block);
-				const bool bBlockOnWorldDynamic = PrimComp && (PrimComp->GetCollisionResponseToChannel(ECC_WorldDynamic) == ECR_Block);
-				return !bBlockOnWorldStatic && (!bBlockOnWorldDynamic || bCheckOnlyWorldStatic);
-			}
+			const IPhysicsBodyInstanceOwner* BodyInstanceOwner = IPhysicsBodyInstanceOwner::GetPhysicsBodyInstanceOwnerFromHitResult(TestHit);
+			const bool bBlockOnWorldStatic = BodyInstanceOwner && (BodyInstanceOwner->GetCollisionResponseToChannel(ECC_WorldStatic) == ECR_Block);
+			const bool bBlockOnWorldDynamic = BodyInstanceOwner && (BodyInstanceOwner->GetCollisionResponseToChannel(ECC_WorldDynamic) == ECR_Block);
+			return !bBlockOnWorldStatic && (!bBlockOnWorldDynamic || bCheckOnlyWorldStatic);
 		}
 
 		bool bCheckOnlyWorldStatic;
@@ -490,18 +486,31 @@ void UAsyncNavWalkingMode::FindBestNavMeshLocation(const FVector& TraceStart, co
 	MultiTraceHits.RemoveAllSwap(FRemoveNotBlockingResponseNavMeshTrace(!bProjectNavMeshOnBothWorldChannels), EAllowShrinking::No);
 	if (MultiTraceHits.Num() > 0)
 	{
-		FVector UpDirection = GetMoverComponent()->GetUpDirection();
-		MultiTraceHits.Sort([UpDirection](const FHitResult& A, const FHitResult& B)
+		if (ProjectNavMeshToGeometryBehavior == EProjectNavMeshToGeometryBehavior::UseTopGeometry)
 		{
-			return A.ImpactPoint.Dot(UpDirection) > B.ImpactPoint.Dot(UpDirection);
-		});
+			FVector UpDirection = (TraceStart - TraceEnd).GetSafeNormal();
+			MultiTraceHits.Sort([UpDirection](const FHitResult& A, const FHitResult& B)
+			{
+				return A.ImpactPoint.Dot(UpDirection) > B.ImpactPoint.Dot(UpDirection);
+			});
+		}
+		else if (ProjectNavMeshToGeometryBehavior == EProjectNavMeshToGeometryBehavior::UseClosestGeometry)
+		{
+			// Sort the hits by the closest to our origin.
+			MultiTraceHits.Sort([TargetNavLocation](const FHitResult& A, const FHitResult& B)
+			{
+				const float ADistSqr = (TargetNavLocation - A.ImpactPoint).SizeSquared();
+				const float BDistSqr = (TargetNavLocation - B.ImpactPoint).SizeSquared();
 
-		// Cache the closest hit and treat it as a blocking hit (we used an overlap to get all the world static hits so we could sort them ourselves)
+				return (ADistSqr < BDistSqr);	
+			});
+		}
+
 		OutHitResult = MultiTraceHits[0];
 		OutHitResult.bBlockingHit = true;
 	}
 
-#if ENABLE_VISUAL_LOG
+#if UE_DEBUG_RECORDING_ENABLED
 	const float DebugNormalLength = 50.0f;
 	UE_VLOG_SEGMENT(GetMoverComponent(), AsyncWalkModeLogCategory, Display, TraceStart, TraceEnd, FColor::Green, TEXT(""));
 	for (int i = 0; i < MultiTraceHits.Num(); i++)
@@ -509,7 +518,7 @@ void UAsyncNavWalkingMode::FindBestNavMeshLocation(const FVector& TraceStart, co
 		UE_VLOG_SPHERE(GetMoverComponent(), "AsyncNavWalkingMode", Display, MultiTraceHits[i].ImpactPoint, i == 0 ? 5.0f : 2.5f, i == 0 ? FColor::Red : FColor::Yellow, TEXT("%i"), i);
 		UE_VLOG_ARROW(GetMoverComponent(), "AsyncNavWalkingMode", Display, MultiTraceHits[i].ImpactPoint, (MultiTraceHits[i].ImpactPoint + DebugNormalLength * MultiTraceHits[i].ImpactNormal), i == 0 ? FColor::Red : FColor::Yellow, TEXT(""));
 	}
-#endif // ENABLE_VISUAL_LOG
+#endif // UE_DEBUG_RECORDING_ENABLED
 
 	if (AsyncWalkingModeCVars::bUseNavMeshNormal && CachedNavLocation.HasNodeRef() && MultiTraceHits.Num() > 0)
 	{
@@ -556,7 +565,7 @@ FVector UAsyncNavWalkingMode::ProjectLocationFromNavMesh(float DeltaSeconds, con
 	{
 		if (!bCachedLocationStillValid)
 		{
-			UE_LOG(LogMover, VeryVerbose, TEXT("ProjectLocationFromNavMesh(): %s interval: %.3f [SKIP TRACE]"), *GetNameSafe(GetMoverComponent()->GetOwner()), NavMeshProjectionInterval);
+			UE_LOGF(LogMover, VeryVerbose, "ProjectLocationFromNavMesh(): %ls interval: %.3f [SKIP TRACE]", *GetNameSafe(GetMoverComponent()->GetOwner()), NavMeshProjectionInterval);
 
 			FHitResult HitResult;
 			FindBestNavMeshLocation(TraceStart, TraceEnd, CurrentFeetLocation, TargetNavLocation, HitResult);
@@ -584,7 +593,7 @@ FVector UAsyncNavWalkingMode::ProjectLocationFromNavMesh(float DeltaSeconds, con
 		}
 		else
 		{
-			UE_LOG(LogMover, VeryVerbose, TEXT("ProjectLocationFromNavMesh(): %s interval: %.3f [SKIP TRACE]"), *GetNameSafe(GetMoverComponent()->GetOwner()), NavMeshProjectionInterval);
+			UE_LOGF(LogMover, VeryVerbose, "ProjectLocationFromNavMesh(): %ls interval: %.3f [SKIP TRACE]", *GetNameSafe(GetMoverComponent()->GetOwner()), NavMeshProjectionInterval);
 		}
 
 		// Wrap around to maintain same relative offset to tick time changes.
@@ -633,9 +642,9 @@ FVector UAsyncNavWalkingMode::ProjectLocationFromNavMesh(float DeltaSeconds, con
 	return NewLocation;
 }
 
-void UAsyncNavWalkingMode::OnRegistered(const FName ModeName)
+void UAsyncNavWalkingMode::OnRegistered(const FName ModeName, const FMoverSimContext& SimContext)
 {
-	Super::OnRegistered(ModeName);
+	Super::OnRegistered(ModeName, SimContext);
 
 	UMoverComponent* MoverComponent = GetMoverComponent();
 	CommonLegacySettings = MoverComponent->FindSharedSettings<UCommonLegacyMovementSettings>();
@@ -648,25 +657,23 @@ void UAsyncNavWalkingMode::OnRegistered(const FName ModeName)
 
 	if (!NavMoverComponent.IsValid())
 	{
-		UE_LOG(LogMover, Warning, TEXT("NavWalkingMode on %s could not find a valid NavMoverComponent and will not function properly."), *GetNameSafe(GetMoverComponent()->GetOwner()));
+		UE_LOGF(LogMover, Warning, "NavWalkingMode on %ls could not find a valid NavMoverComponent and will not function properly.", *GetNameSafe(GetMoverComponent()->GetOwner()));
 	}
 }
 
-void UAsyncNavWalkingMode::OnUnregistered()
+void UAsyncNavWalkingMode::OnUnregistered(const FMoverSimContext& SimContext)
 {
 	CommonLegacySettings = nullptr;
 	NavMoverComponent = nullptr;
 	NavDataInterface = nullptr;
 
-	Super::OnUnregistered();
+	Super::OnUnregistered(SimContext);
 }
 
 void UAsyncNavWalkingMode::CaptureOutputState(const FMoverDefaultSyncState& StartSyncState, const FVector& FinalLocation, const FRotator& FinalRotation, const FMovementRecord& Record, const FVector& AngularVelocityDegrees, FMoverDefaultSyncState& OutputSyncState, FMoverTickEndData& TickEndData) const
 {
 	UMoverBlackboard* SimBlackboard = GetMoverComponent()->GetSimBlackboard_Mutable();
 
-	// If we're on a dynamic base and we're not trying to move, keep using the same relative actor location. This prevents slow relative 
-	//  drifting that can occur from repeated floor sampling as the base moves through the world.
 	SimBlackboard->Invalidate(CommonBlackboard::LastFoundDynamicMovementBase);
 
 	OutputSyncState.SetTransforms_WorldSpace(FinalLocation,

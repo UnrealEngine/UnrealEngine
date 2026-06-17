@@ -139,13 +139,13 @@ void FVirtualScoutingOpenXRExtension::PostCreateInstance(XrInstance InInstance)
 
 			if (XR_ENSURE(PfnXrCreateDebugUtilsMessengerEXT(Instance, &DebugMessengerCreateInfo, &Messenger)))
 			{
-				UE_LOG(LogVirtualScoutingOpenXRDebug, Log, TEXT("XR_EXT_debug_utils messenger ACTIVE"));
+				UE_LOGF(LogVirtualScoutingOpenXRDebug, Log, "XR_EXT_debug_utils messenger ACTIVE");
 				return;
 			}
 		}
 	}
 
-	UE_LOG(LogVirtualScoutingOpenXRDebug, Log, TEXT("XR_EXT_debug_utils messenger DISABLED"));
+	UE_LOGF(LogVirtualScoutingOpenXRDebug, Log, "XR_EXT_debug_utils messenger DISABLED");
 }
 
 
@@ -224,7 +224,7 @@ TOptional<FName> FVirtualScoutingOpenXRExtension::TryGetHmdDeviceType()
 		return FName("SteamVR");
 	}
 
-	UE_LOG(LogVirtualScoutingOpenXR, Error, TEXT("Unsupported interaction profile: '%S'"), PathBuf);
+	UE_LOGF(LogVirtualScoutingOpenXR, Error, "Unsupported interaction profile: '%s'", PathBuf);
 	return FName();
 }
 
@@ -259,7 +259,7 @@ XrBool32 XRAPI_CALL FVirtualScoutingOpenXRExtension::XrDebugUtilsMessengerCallba
 		case XR_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT: Verbosity = ELogVerbosity::Warning; break;
 		case XR_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT:   Verbosity = ELogVerbosity::Error;   break;
 		default:
-			ensureMsgf(false, TEXT("Unhandled XrDebugUtilsMessageSeverityFlagsEXT: %X"), InMessageSeverity);
+			ensureMsgf(false, TEXT("Unhandled XrDebugUtilsMessageSeverityFlagsEXT: %llX"), InMessageSeverity);
 			Verbosity = ELogVerbosity::Error;
 			break;
 	}

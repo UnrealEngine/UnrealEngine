@@ -223,7 +223,7 @@ void UMotoSynthSource::RegisterSourceData()
 	}
 	else
 	{
-		UE_LOG(LogMotoSynth, Error, TEXT("No RPM curve data loaded for moto synth source %s"), *GetName());
+		UE_LOGF(LogMotoSynth, Error, "No RPM curve data loaded for moto synth source %ls", *GetName());
 	}
 }
 
@@ -457,13 +457,13 @@ void UMotoSynthSource::BuildGrainTableByRPMEstimation()
 
 	if (!AnalysisBuffer.Num())
 	{
-		UE_LOG(LogMotoSynth, Error, TEXT("No analysis buffer to build grain table from."));
+		UE_LOGF(LogMotoSynth, Error, "No analysis buffer to build grain table from.");
 		return;
 	}
 
 	if (SourceSampleRate <= 0)
 	{
-		UE_LOG(LogMotoSynth, Error, TEXT("Unable to build grain table for moto synth soruce, source sample rate is invalid (%d)"), SourceSampleRate);
+		UE_LOGF(LogMotoSynth, Error, "Unable to build grain table for moto synth soruce, source sample rate is invalid (%d)", SourceSampleRate);
 		return;
 	}
 
@@ -510,7 +510,7 @@ void UMotoSynthSource::BuildGrainTableByRPMEstimation()
 		GrainTable.Add(NewGrain);
 	}
 
-	UE_LOG(LogMotoSynth, Log, TEXT("Grain Table Built Using RPM Estimation: %d Grains"), GrainTable.Num());
+	UE_LOGF(LogMotoSynth, Log, "Grain Table Built Using RPM Estimation: %d Grains", GrainTable.Num());
 }
 
 void UMotoSynthSource::WriteDebugDataToWaveFiles()

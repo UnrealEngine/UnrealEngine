@@ -23,7 +23,7 @@ public:
 	//~ End UStateTreeEditorData overrides
 
 protected:
-	void HandleStateTreeAssetChanges(UAnimNextRigVMAssetEditorData* InEditorData, EAnimNextEditorDataNotifType InType, UObject* InSubject) const;
+	void HandleStateTreeAssetChanges(UUAFRigVMAssetEditorData* InEditorData, EAnimNextEditorDataNotifType InType, UObject* InSubject) const;
 
 	friend class UAnimNextStateTree_EditorData;
 };

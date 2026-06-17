@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MetalShaderFormat.h"
+#include "DXCWrapper.h"
 #include "Modules/ModuleInterface.h"
 #include "Modules/ModuleManager.h"
 #include "Interfaces/IShaderFormat.h"
@@ -8,11 +9,11 @@
 #include "ShaderCore.h"
 #include "ShaderCodeArchive.h"
 #include "ShaderPreprocessTypes.h"
-#include "hlslcc.h"
 #include "MetalShaderResources.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformFileManager.h"
 #include "Serialization/Archive.h"
+#include "Misc/CommandLine.h"
 #include "Misc/ConfigCacheIni.h"
 #include "MetalBackend.h"
 #include "Misc/FileHelper.h"
@@ -20,6 +21,11 @@
 #include "FileUtilities/ZipArchiveWriter.h"
 #include "MetalShaderCompiler.h"
 #include "DataDrivenShaderPlatformInfo.h"
+#include "ShaderPlatformConfig.h"
+#include "RHIStrings.h"
+#include "Containers/ArrayView.h"
+#include "Templates/Sorting.h"
+#include "ir_version.h"
 
 DEFINE_LOG_CATEGORY(LogMetalCompilerSetup)
 DEFINE_LOG_CATEGORY(LogMetalShaderCompiler)
@@ -35,22 +41,34 @@ static FAutoConsoleVariableRef CVarCheckCompilerToolChainSetup(
 	ECVF_Default
 );
 
+static TAutoConsoleVariable<int32> CVarNumShadersPerLibrary(
+	TEXT("Metal.NumShadersPerLibrary"), 10000,
+	TEXT("Set the maximum number of shaders per library."),
+	ECVF_Default);
+
+static TAutoConsoleVariable<int32> CVarNumShadersPerLibraryBindlessWithSymbols(
+	TEXT("Metal.NumShadersPerLibraryBindlessWithSymbols"), 1000,
+	TEXT("Set the maximum number of shaders per bindless library when symbols are enabled."),
+	ECVF_Default);
 
 extern bool PreprocessMetalShader(const FShaderCompilerInput& Input, const FShaderCompilerEnvironment& Environment, FShaderPreprocessOutput& PreprocessOutput);
 extern void CompileMetalShader(const FShaderCompilerInput& Input, const FShaderPreprocessOutput& InPreprocessOutput, FShaderCompilerOutput& Output);
 extern void OutputMetalDebugData(const FShaderCompilerInput& Input, const FShaderPreprocessOutput& PreprocessOutput, const FShaderCompilerOutput& Output);
 
 extern bool StripShader_Metal(TArray<uint8>& Code, class FString const& DebugPath, bool const bNative);
-extern uint64 AppendShader_Metal(class FString const& ArchivePath, const FSHAHash& Hash, TArray<uint8>& Code);
-extern bool FinalizeLibrary_Metal(class FName const& Format, class FString const& ArchivePath, class FString const& LibraryPath, TSet<uint64> const& Shaders, class FString const& DebugOutputDir, bool bStripLibs);
+extern uint64 AppendShader_Metal(class FString const& ArchivePath, const FShaderHash& Hash, TArray<uint8>& Code);
+extern bool FinalizeLibrary_Metal(class FName const& Format, class FString const& ArchivePath, class FString const& LibraryPath, TArrayView<const uint64> Shaders, class FString const& DebugOutputDir, bool bStripLibs);
 
 /** Version for shader format, this becomes part of the DDC key. */
 static const FGuid UE_SHADER_METAL_VER = FGuid("B0DC25EF-C34D-437A-94E5-5E5146AF1B9A");
 
 class FMetalShaderFormat : public UE::ShaderCompilerCommon::FBaseShaderFormat 
 {
+	const uint32 ShaderConductorVersionHash;
+
 public:
-	FMetalShaderFormat()
+	FMetalShaderFormat(uint32 InShaderConductorVersionHash)
+		: ShaderConductorVersionHash(InShaderConductorVersionHash)
 	{
 		FMetalCompilerToolchain::CreateAndInit();
 	}
@@ -95,8 +113,17 @@ public:
 
 		uint32 Result = GetTypeHash(HashValue);
 
-		Result = HashCombine(Result, GetTypeHash(HLSLCC_VersionMinor));
 		Result = HashCombine(Result, GetTypeHash(UE_SHADER_METAL_VER));
+		Result = HashCombine(Result, GetTypeHash(ShaderConductorVersionHash));
+
+		// Read bindless configuration directly from config using the shader format name
+		// TODO: Replace this in 5.9+ to enable for all platforms
+		if (ShaderPlatform == SP_METAL_SM6)
+		{
+			Result = HashCombine(Result, GetTypeHash(IR_VERSION_MAJOR));
+			Result = HashCombine(Result, GetTypeHash(IR_VERSION_MINOR));
+			Result = HashCombine(Result, GetTypeHash(IR_VERSION_PATCH));
+		}
 
 		return Result;
 	}
@@ -105,6 +132,7 @@ public:
 	{
 		OutFormats.Add(NAME_SF_METAL_ES3_1_IOS);
 		OutFormats.Add(NAME_SF_METAL_SM5_IOS);
+		OutFormats.Add(NAME_SF_METAL_SM6_IOS);
 		OutFormats.Add(NAME_SF_METAL_ES3_1_TVOS);
 		OutFormats.Add(NAME_SF_METAL_SM5_TVOS);
 		OutFormats.Add(NAME_SF_METAL_SM5);
@@ -117,6 +145,7 @@ public:
 	{
 		check(Format == NAME_SF_METAL_ES3_1_IOS
 			|| Format == NAME_SF_METAL_SM5_IOS
+			|| Format == NAME_SF_METAL_SM6_IOS
 			|| Format == NAME_SF_METAL_ES3_1_TVOS
 			|| Format == NAME_SF_METAL_SM5_TVOS
 			|| Format == NAME_SF_METAL_SM5
@@ -137,8 +166,7 @@ public:
 	virtual void CompilePreprocessedShader(
 		const FShaderCompilerInput& Input,
 		const FShaderPreprocessOutput& PreprocessOutput,
-		FShaderCompilerOutput& Output,
-		const FString& WorkingDirectory) const override final
+		FShaderCompilerOutput& Output) const override final
 	{
 		CheckShaderFormat(Input.ShaderFormat);
 		CompileMetalShader(Input, PreprocessOutput, Output);
@@ -159,7 +187,8 @@ public:
 		return CanCompileBinaryShaders();
 	}
 
-	virtual bool CreateShaderArchive(FString const& LibraryName,
+	virtual bool CreateShaderArchive(
+		FString const& LibraryName,
 		FName ShaderFormatAndShaderPlatformName,
 		const FString& WorkingDirectory,
 		const FString& OutputDir,
@@ -168,8 +197,8 @@ public:
 		const TArray<FSharedBuffer>& ShaderCode,
 		TArray<FString>* OutputFiles) const override final
 	{
-		int32 NumShadersPerLibrary = 10000;
-		
+		int32 NumShadersPerLibrary = CVarNumShadersPerLibrary.GetValueOnAnyThread();
+
 		check(LibraryName.Len() > 0);
 
 		TArray<FString> Components;
@@ -178,18 +207,26 @@ public:
 		check(Components.Num() == 2);
 		FName ShaderFormatName(Components[0]);
 
-		check(ShaderFormatName == NAME_SF_METAL_ES3_1_IOS || ShaderFormatName == NAME_SF_METAL_SM5_IOS || ShaderFormatName == NAME_SF_METAL_ES3_1_TVOS || ShaderFormatName == NAME_SF_METAL_SM5_TVOS || ShaderFormatName == NAME_SF_METAL_SM5 || ShaderFormatName == NAME_SF_METAL_SM6 || ShaderFormatName == NAME_SF_METAL_SIM || ShaderFormatName == NAME_SF_METAL_ES3_1);
+		check(ShaderFormatName == NAME_SF_METAL_ES3_1_IOS ||
+			  ShaderFormatName == NAME_SF_METAL_SM5_IOS ||
+			  ShaderFormatName == NAME_SF_METAL_SM6_IOS ||
+			  ShaderFormatName == NAME_SF_METAL_ES3_1_TVOS ||
+			  ShaderFormatName == NAME_SF_METAL_SM5_TVOS ||
+			  ShaderFormatName == NAME_SF_METAL_SM5 ||
+			  ShaderFormatName == NAME_SF_METAL_SM6 ||
+			  ShaderFormatName == NAME_SF_METAL_SIM ||
+			  ShaderFormatName == NAME_SF_METAL_ES3_1);
 
-		// Bindless needs a lower limit of shaders per library as the packing process takes a significant amount of RAM
+		// Bindless needs a lower limit of shaders per library as the packing process takes a significant amount of RAM when symbols are enabled
 		const EShaderPlatform Platform = FMetalCompilerToolchain::MetalShaderFormatToLegacyShaderPlatform(ShaderFormatName);
 		if(FDataDrivenShaderPlatformInfo::GetSupportsBindless(Platform)
-		   && UE::ShaderCompiler::GetBindlessConfiguration(Platform) != ERHIBindlessConfiguration::Disabled
-		   && ShouldGenerateShaderSymbolsInfo(ShaderFormatName))
+		   && FShaderPlatformConfig::GetBindlessConfiguration(Platform) != ERHIBindlessConfiguration::Disabled
+		   && ShouldGenerateShaderSymbols(ShaderFormatName))
 		{
-			NumShadersPerLibrary = 1000;
+			NumShadersPerLibrary = CVarNumShadersPerLibraryBindlessWithSymbols.GetValueOnAnyThread();
 		}
 		
-		const FString ArchivePath = (WorkingDirectory / ShaderFormatAndShaderPlatformName.GetPlainNameString());
+		const FString ArchivePath = (WorkingDirectory / ShaderFormatAndShaderPlatformName.ToString());
 		IFileManager::Get().DeleteDirectory(*ArchivePath, false, true);
 		IFileManager::Get().MakeDirectory(*ArchivePath);
 
@@ -199,7 +236,8 @@ public:
 		TArray<uint8> StrippedShaderCode;
 		TArray<uint8> TempShaderCode;
 
-		TArray<TSet<uint64>> SubLibraries;
+		TArray<uint64> AllShaders;
+		AllShaders.SetNumUninitialized(SerializedShaders.GetNumShaders());
 
 		for (int32 ShaderIndex = 0; ShaderIndex < SerializedShaders.GetNumShaders(); ++ShaderIndex)
 		{
@@ -207,35 +245,92 @@ public:
 			StripShader_Metal(TempShaderCode, DebugOutputDir, true);
 
 			uint64 ShaderId = AppendShader_Metal(ArchivePath, SerializedShaders.ShaderHashes[ShaderIndex], TempShaderCode);
-			uint32 LibraryIndex = ShaderIndex / NumShadersPerLibrary;
-
-			if (ShaderId)
-			{
-				if (SubLibraries.Num() <= (int32)LibraryIndex)
-				{
-					SubLibraries.Add(TSet<uint64>());
-				}
-				SubLibraries[LibraryIndex].Add(ShaderId);
-			}
+			AllShaders[ShaderIndex] = ShaderId;
 
 			FShaderCodeEntry& ShaderEntry = SerializedShaders.ShaderEntries[ShaderIndex];
 			ShaderEntry.Size = TempShaderCode.Num();
-			ShaderEntry.UncompressedSize = TempShaderCode.Num();
 
 			StrippedShaderCode.Append(TempShaderCode);
 		}
+		// SerializedShaders archive is finalized later, when we sort out
+		// the duplicated entries.
 
+		// This is used later to lookup the shader code entry by the
+		// original shader index.
+		TArray<uint64> UnsortedAllShaders(AllShaders);
+
+		// Gives us stable ordering, while also clumping all
+		// duplicates together, if any.
+		RadixSort64(AllShaders.GetData(), AllShaders.Num());
+
+		//
+		// As we throw away duplicates, we need to re-calculate
+		// each shader index in the library. That index is serialized
+		// per shader code entry and is used during runtime loading.
+		//
+		// The loop below does both operations.
+		//
+
+		TMap<uint64, uint32> ShaderIdToIndexInLibrary;
+		ShaderIdToIndexInLibrary.Reserve(AllShaders.Num());
+
+		TArray<uint64> UniqueShaders;
+		UniqueShaders.Reserve(AllShaders.Num());
+		{
+			uint64 LastShader = 0;
+			for (uint64 Shader : AllShaders)
+			{
+				if (Shader == LastShader)
+				{
+					continue;
+				}
+				LastShader = Shader;
+
+				ShaderIdToIndexInLibrary.Add(Shader, UniqueShaders.Num());
+				UniqueShaders.Add(Shader);
+			}
+
+			UE_LOGF(LogShaders, Display, "Metallib %ls has %d shaders (%d unique)", *LibraryName, AllShaders.Num(), UniqueShaders.Num());
+			AllShaders.Empty();
+		}
+
+		for (int32 ShaderIndex = 0; ShaderIndex < SerializedShaders.GetNumShaders(); ++ShaderIndex)
+		{
+			uint64 ShaderId = UnsortedAllShaders[ShaderIndex];
+			FShaderCodeEntry& ShaderEntry = SerializedShaders.ShaderEntries[ShaderIndex];
+			ShaderEntry.SetLibraryIndex(ShaderIdToIndexInLibrary[ShaderId]);
+		}
 		SerializedShaders.Finalize();
 
+		TArrayView<const uint64> Workset = MakeArrayView(UniqueShaders.GetData(), UniqueShaders.Num());
+		TArray<TArrayView<const uint64>> SubLibraries;
+		
+		int32 CurrentSubLibrarySize = 0;
+		for (uint64 Shader : UniqueShaders)
+		{
+			++CurrentSubLibrarySize;
+			if (CurrentSubLibrarySize == NumShadersPerLibrary)
+			{
+				SubLibraries.Add(Workset.Left(CurrentSubLibrarySize));
+				Workset.RightChopInline(CurrentSubLibrarySize);
+				CurrentSubLibrarySize = 0;
+			}
+		}
+		if (!Workset.IsEmpty())
+		{
+			SubLibraries.Add(Workset);
+		}
+
 		bool bOK = false;
-		FString LibraryPlatformName = FString::Printf(TEXT("%s_%s"), *LibraryName, *ShaderFormatAndShaderPlatformName.GetPlainNameString());
+		FString LibraryPlatformName = FString::Printf(TEXT("%s_%s"), *LibraryName, *ShaderFormatAndShaderPlatformName.ToString());
+
 		LibraryPlatformName.ToLowerInline();
 		volatile int32 CompiledLibraries = 0;
-		TArray<FGraphEventRef> Tasks;
+		FGraphEventArray Tasks;
 
-		for (uint32 Index = 0; Index < (uint32)SubLibraries.Num(); Index++)
+		for (int32 Index = 0; Index < SubLibraries.Num(); ++Index)
 		{
-			TSet<uint64>& PartialShaders = SubLibraries[Index];
+			const TArrayView<const uint64>& PartialShaders = SubLibraries[Index];
 
 			FString LibraryPath = (OutputDir / LibraryPlatformName) + FString::Printf(TEXT(".%d"), Index) + FMetalCompilerToolchain::MetalLibraryExtension;
 			if (OutputFiles)
@@ -249,7 +344,9 @@ public:
 					static const auto CVarSymbols = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Shaders.Symbols"));
 					static const auto CVarExtraData = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Shaders.ExtraData"));
 				
-					bool bStripLibrary = FDataDrivenShaderPlatformInfo::GetIsMobile(Platform) && CVarSymbols->GetInt() == 0 && CVarExtraData->GetInt() == 0;
+					bool bStripLibrary = (FDataDrivenShaderPlatformInfo::GetIsMobile(Platform) || FDataDrivenShaderPlatformInfo::GetSupportsBindless(Platform)) &&
+											CVarSymbols->GetInt() == 0 &&
+											CVarExtraData->GetInt() == 0;
 				
 					if (FinalizeLibrary_Metal(ShaderFormatName, ArchivePath, LibraryPath, PartialShaders, DebugOutputDir, bStripLibrary))
 					{
@@ -286,7 +383,7 @@ public:
 					IFileManager::Get().FindFilesRecursive(FilesToArchive, *DebugOutputDir, TEXT("*.metal"), true, false, false);
 
 					//Write the local file names into the target file
-					const FString DebugDir = DebugOutputDir / *ShaderFormatAndShaderPlatformName.GetPlainNameString();
+					const FString DebugDir = DebugOutputDir / *ShaderFormatAndShaderPlatformName.ToString();
 
 					for (FString FileName : FilesToArchive)
 					{
@@ -302,17 +399,13 @@ public:
 				}
 				else
 				{
-					UE_LOG(LogShaders, Error, TEXT("Failed to create Metal debug .zip output file \"%s\". Debug .zip export will be disabled."), *CompressedPath);
+					UE_LOGF(LogShaders, Error, "Failed to create Metal debug .zip output file \"%ls\". Debug .zip export will be disabled.", *CompressedPath);
 				}
 			}, TStatId(), NULL, ENamedThreads::AnyThread);
 		Tasks.Add(DebugDataCompletionFence);
 #endif // WITH_ENGINE
 
-		// Wait for tasks
-		for (auto& Task : Tasks)
-		{
-			FTaskGraphInterface::Get().WaitUntilTaskCompletes(Task);
-		}
+		FTaskGraphInterface::Get().WaitUntilTasksComplete(Tasks);
 
 		if (CompiledLibraries == SubLibraries.Num())
 		{
@@ -377,33 +470,38 @@ public:
 		{
 			Input.Environment.SetDefine(TEXT("METAL_SM5_PROFILE"), 1);
 		}
-		else if (Input.ShaderFormat == NAME_SF_METAL_SM6)
+		else if (Input.ShaderFormat == NAME_SF_METAL_SM6 || Input.ShaderFormat == NAME_SF_METAL_SM6_IOS)
 		{
 			Input.Environment.SetDefine(TEXT("METAL_SM6_PROFILE"), 1);
+			Input.Environment.SetDefine(TEXT("PLATFORM_SUPPORTS_CALLABLE_SHADERS"), true);
 		}
 
 		Input.Environment.SetDefine(TEXT("COMPILER_HLSLCC"), 2);
-#if UE_METAL_USE_METAL_SHADER_CONVERTER
-		const bool bUseMetalShaderConverter = FDataDrivenShaderPlatformInfo::GetSupportsBindless(Input.Target.GetPlatform());
+		const bool bUseMetalShaderConverter = FDataDrivenShaderPlatformInfo::GetSupportsBindless((EShaderPlatform)Input.Target.Platform)
+												&& FShaderPlatformConfig::GetBindlessConfiguration((EShaderPlatform)Input.Target.Platform) != ERHIBindlessConfiguration::Disabled;
 		
 		if (bUseMetalShaderConverter)
 		{
+			Input.Environment.SetDefine(TEXT("PLATFORM_SUPPORTS_STATIC_SAMPLERS"), 1);
 			Input.Environment.SetDefine(TEXT("COMPILER_METAL_SHADER_CONVERTER"), 1);
 		}
-#endif
 		
-#if !UE_METAL_USE_METAL_SHADER_CONVERTER
-		if (Input.Environment.FullPrecisionInPS || (IsValidRef(Input.SharedEnvironment) && Input.SharedEnvironment->FullPrecisionInPS))
+		if (!bUseMetalShaderConverter)
 		{
-			Input.Environment.SetDefine(TEXT("FORCE_FLOATS"), (uint32)1);
+			if (Input.Environment.FullPrecisionInPS || (IsValidRef(Input.SharedEnvironment) && Input.SharedEnvironment->FullPrecisionInPS))
+			{
+				Input.Environment.SetDefine(TEXT("FORCE_FLOATS"), (uint32)1);
+			}
 		}
-#else
-		// We can use 16bits types with Msc (since we do not use the frontend).
-		if (Input.Environment.CompilerFlags.Contains(CFLAG_AllowRealTypes))
+		else
 		{
-			Input.Environment.SetDefine(TEXT("PLATFORM_SUPPORTS_REAL_TYPES"), 1);
+			// We can use 16bits types with Msc (since we do not use the frontend).
+			if (Input.Environment.CompilerFlags.Contains(CFLAG_AllowRealTypes))
+			{
+				Input.Environment.SetDefine(TEXT("PLATFORM_SUPPORTS_REAL_TYPES"), 1);
+			}
 		}
-#endif
+		
 		if (Input.Environment.CompilerFlags.Contains(CFLAG_AvoidFlowControl)
 			|| Input.Environment.CompilerFlags.Contains(CFLAG_PreferFlowControl))
 		{
@@ -421,6 +519,7 @@ public:
 		}
 
 		Input.Environment.SetDefine(TEXT("COMPILER_SUPPORTS_DUAL_SOURCE_BLENDING_SLOT_DECORATION"), (uint32)1);
+		Input.Environment.SetDefine(TEXT("PLATFORM_SUPPORTS_CONSTANTBUFFER_OBJECT"), true);
 	}
 	
 	virtual bool CanCompileBinaryShaders() const override final
@@ -443,12 +542,11 @@ public:
 
 static IShaderFormat* Singleton = nullptr;
 
-class FMetalShaderFormatModule : public IShaderFormatModule
+class FMetalShaderFormatModule : public IShaderFormatModule, public FShaderConductorModuleWrapper
 {
 public:
 	virtual ~FMetalShaderFormatModule()
 	{
-		
 		Singleton = nullptr;
 	}
 
@@ -459,13 +557,16 @@ public:
 
 	virtual void StartupModule() override
 	{
-		Singleton = new FMetalShaderFormat();
+		Singleton = new FMetalShaderFormat(FShaderConductorModuleWrapper::GetModuleVersionHash());
 	}
 
 	virtual void ShutdownModule() override
 	{
-		delete Singleton;
-		Singleton = nullptr;
+		if (Singleton != nullptr)
+		{
+			delete Singleton;
+			Singleton = nullptr;
+		}
 	}
 };
 
@@ -518,9 +619,9 @@ static FMetalCompilerToolchain::EMetalToolchainStatus ParseCompilerVersionAndTar
 #endif
 		if (NumResults != 4)
 		{
-			UE_LOG(LogMetalCompilerSetup, Warning, TEXT("Metal version string format unrecoginzed"));
-			UE_LOG(LogMetalCompilerSetup, Warning, TEXT("Expecting: Apple LLVM version 902.11 (metalfe-902.11.1)"));
-			UE_LOG(LogMetalCompilerSetup, Warning, TEXT("Obtained: %s"), *Version);
+			UE_LOGF(LogMetalCompilerSetup, Warning, "Metal version string format unrecoginzed");
+			UE_LOGF(LogMetalCompilerSetup, Warning, "Expecting: Apple LLVM version 902.11 (metalfe-902.11.1)");
+			UE_LOGF(LogMetalCompilerSetup, Warning, "Obtained: %ls", *Version);
 		}
 		
 		OutPackedVersionNumber.Major = Major;
@@ -633,15 +734,19 @@ void FMetalCompilerToolchain::CreateAndInit()
 
 void FMetalCompilerToolchain::Destroy()
 {
-	Singleton->Teardown();
-	delete Singleton;
-	Singleton = nullptr;
+	if (Singleton != nullptr)
+	{
+		Singleton->Teardown();
+		delete Singleton;
+		Singleton = nullptr;
+	}
 }
 
 EShaderPlatform FMetalCompilerToolchain::MetalShaderFormatToLegacyShaderPlatform(FName ShaderFormat)
 {
 	if (ShaderFormat == NAME_SF_METAL_ES3_1_IOS)	return SP_METAL_ES3_1_IOS;
 	if (ShaderFormat == NAME_SF_METAL_SM5_IOS)		return SP_METAL_SM5_IOS;
+	if (ShaderFormat == NAME_SF_METAL_SM6_IOS)		return SP_METAL_SM6_IOS;
 	if (ShaderFormat == NAME_SF_METAL_ES3_1_TVOS)	return SP_METAL_ES3_1_TVOS;
 	if (ShaderFormat == NAME_SF_METAL_SM5_TVOS)		return SP_METAL_SM5_TVOS;
 	if (ShaderFormat == NAME_SF_METAL_SM5)			return SP_METAL_SM5;
@@ -698,7 +803,7 @@ void FMetalCompilerToolchain::Init()
 	{
 		if (GCheckCompilerToolChainSetup > 0)
 		{
-			UE_LOG(LogMetalCompilerSetup, Warning, TEXT("Metal compiler not found. Shaders will be stored as text."));
+			UE_LOGF(LogMetalCompilerSetup, Warning, "Metal compiler not found. Shaders will be stored as text.");
 		}
 		bToolchainAvailable = false;
 	}
@@ -708,14 +813,14 @@ void FMetalCompilerToolchain::Init()
 
 		if (Result != EMetalToolchainStatus::Success)
 		{
-			UE_LOG(LogMetalCompilerSetup, Log, TEXT("Could not parse compiler version."));
+			UE_LOGF(LogMetalCompilerSetup, Log, "Could not parse compiler version.");
 		}
 
 		Result = FetchMetalStandardLibraryPath();
 
 		if (Result != EMetalToolchainStatus::Success)
 		{
-			UE_LOG(LogMetalCompilerSetup, Warning, TEXT("Could not parse metal_stdlib path. Will not use PCH."));
+			UE_LOGF(LogMetalCompilerSetup, Warning, "Could not parse metal_stdlib path. Will not use PCH.");
 			bSkipPCH = true;
 			// This is not really an error since we can compile without the PCH just fine.
 			Result = EMetalToolchainStatus::Success;
@@ -734,22 +839,22 @@ void FMetalCompilerToolchain::Init()
 		if (Result == EMetalToolchainStatus::Success)
 		{
 			check(IsCompilerAvailable());
-			UE_LOG(LogMetalCompilerSetup, Log, TEXT("Metal toolchain setup complete."));
-			UE_LOG(LogMetalCompilerSetup, Log, TEXT("Using Local Metal compiler"));
+			UE_LOGF(LogMetalCompilerSetup, Log, "Metal toolchain setup complete.");
+			UE_LOGF(LogMetalCompilerSetup, Log, "Using Local Metal compiler");
 			if (!MetalFrontendBinaryCommand[AppleSDKMac].IsEmpty())
 			{
-				UE_LOG(LogMetalCompilerSetup, Log, TEXT("Mac metalfe found at %s"), *MetalFrontendBinaryCommand[AppleSDKMac]);
+				UE_LOGF(LogMetalCompilerSetup, Log, "Mac metalfe found at %ls", *MetalFrontendBinaryCommand[AppleSDKMac]);
 			}
 			if (!MetalFrontendBinaryCommand[AppleSDKMobile].IsEmpty())
 			{
-				UE_LOG(LogMetalCompilerSetup, Log, TEXT("Mobile metalfe found at %s"), *MetalFrontendBinaryCommand[AppleSDKMobile]);
+				UE_LOGF(LogMetalCompilerSetup, Log, "Mobile metalfe found at %ls", *MetalFrontendBinaryCommand[AppleSDKMobile]);
 			}
-			UE_LOG(LogMetalCompilerSetup, Log, TEXT("Mac metalfe version %s"), *MetalCompilerVersionString[AppleSDKMac]);
-			UE_LOG(LogMetalCompilerSetup, Log, TEXT("Mobile metalfe version %s"), *MetalCompilerVersionString[AppleSDKMobile]);
+			UE_LOGF(LogMetalCompilerSetup, Log, "Mac metalfe version %ls", *MetalCompilerVersionString[AppleSDKMac]);
+			UE_LOGF(LogMetalCompilerSetup, Log, "Mobile metalfe version %ls", *MetalCompilerVersionString[AppleSDKMobile]);
 		}
 		else
 		{
-			UE_LOG(LogMetalCompilerSetup, Warning, TEXT("Failed to set up Metal toolchain. See log above. Shaders will not be compiled offline."));
+			UE_LOGF(LogMetalCompilerSetup, Warning, "Failed to set up Metal toolchain. See log above. Shaders will not be compiled offline.");
 		}
 	}
 }
@@ -770,7 +875,7 @@ void FMetalCompilerToolchain::Teardown()
 	bool bSuccess = IFileManager::Get().DeleteDirectory(*this->LocalTempFolder, false, true);
 	if (!bSuccess)
 	{
-		UE_LOG(LogMetalCompilerSetup, Warning, TEXT("Could not delete temporary %s"), *this->LocalTempFolder);
+		UE_LOGF(LogMetalCompilerSetup, Warning, "Could not delete temporary %ls", *this->LocalTempFolder);
 	}
 }
 
@@ -862,7 +967,7 @@ FMetalCompilerToolchain::EMetalToolchainStatus FMetalCompilerToolchain::DoMacNat
 			const bool bIsFrontendPresent = FPaths::FileExists(MetalFrontendBinaryCommand[AppleSDKMac]) && FPaths::FileExists(MetalFrontendBinaryCommand[AppleSDKMobile]);
 			if (!bIsFrontendPresent)
 			{
-				UE_LOG(LogMetalCompilerSetup, Warning, TEXT("Missing Metal frontend in %s."), *ToolchainBase);
+				UE_LOGF(LogMetalCompilerSetup, Warning, "Missing Metal frontend in %ls.", *ToolchainBase);
 				return EMetalToolchainStatus::ToolchainNotFound;
 			}
 
@@ -888,7 +993,7 @@ FMetalCompilerToolchain::EMetalToolchainStatus FMetalCompilerToolchain::DoMacNat
 				!FPaths::FileExists(MetalStripBinaryCommand[AppleSDKMac]) ||
 				!FPaths::FileExists(MetalStripBinaryCommand[AppleSDKMobile]))
 			{
-				UE_LOG(LogMetalCompilerSetup, Warning, TEXT("Missing toolchain binaries in %s."), *ToolchainBase);
+				UE_LOGF(LogMetalCompilerSetup, Warning, "Missing toolchain binaries in %ls.", *ToolchainBase);
 				return EMetalToolchainStatus::ToolchainNotFound;
 			}
 
@@ -904,7 +1009,7 @@ FMetalCompilerToolchain::EMetalToolchainStatus FMetalCompilerToolchain::DoMacNat
 	bSuccess |= FPaths::FileExists(StdOut);
 	if(!bSuccess || ReturnCode > 0)
 	{
-		UE_LOG(LogMetalCompilerSetup, Warning, TEXT("Missing Mac Metal toolchain (macos SDK not found)."));
+		UE_LOGF(LogMetalCompilerSetup, Warning, "Missing Mac Metal toolchain (macos SDK not found).");
 		return EMetalToolchainStatus::ToolchainNotFound;
 	}
 	
@@ -912,7 +1017,7 @@ FMetalCompilerToolchain::EMetalToolchainStatus FMetalCompilerToolchain::DoMacNat
 	bSuccess |= FPaths::FileExists(StdOut);
 	if(!bSuccess || ReturnCode > 0)
 	{
-		UE_LOG(LogMetalCompilerSetup, Warning, TEXT("Missing Mobile Metal toolchain (iphoneos SDK not found)."));
+		UE_LOGF(LogMetalCompilerSetup, Warning, "Missing Mobile Metal toolchain (iphoneos SDK not found).");
 		return EMetalToolchainStatus::ToolchainNotFound;
 	}
 
@@ -925,6 +1030,22 @@ FMetalCompilerToolchain::EMetalToolchainStatus FMetalCompilerToolchain::DoMacNat
 #if PLATFORM_WINDOWS
 FMetalCompilerToolchain::EMetalToolchainStatus FMetalCompilerToolchain::DoWindowsSetup()
 {
+	FString TargetPlatform;
+	if (FParse::Value(FCommandLine::Get(), TEXT("TargetPlatform="), TargetPlatform))
+	{
+		if (!TargetPlatform.StartsWith(TEXT("IOS"), ESearchCase::IgnoreCase) && 
+		    !TargetPlatform.StartsWith(TEXT("Mac"), ESearchCase::IgnoreCase) &&
+		    !TargetPlatform.StartsWith(TEXT("tvOS"), ESearchCase::IgnoreCase))
+		{
+			FPlatformMisc::SetEnvironmentVar(TEXT("NO_METAL"),TEXT("PLEASE"));
+			return EMetalToolchainStatus::ToolchainNotFound;
+		}
+	}
+	else if (FPlatformMisc::GetEnvironmentVariable(TEXT("NO_METAL")) == TEXT("PLEASE"))
+	{
+		return EMetalToolchainStatus::ToolchainNotFound;
+	}
+
 	int32 Result = 0;
 	
 	FString ToolchainBase;
@@ -975,8 +1096,8 @@ FMetalCompilerToolchain::EMetalToolchainStatus FMetalCompilerToolchain::DoWindow
 	{
 		if (GCheckCompilerToolChainSetup > 0)
 		{
-			UE_LOG(LogMetalCompilerSetup, Display, TEXT("Searching for Metal toolchain, but it doesn't appear to be installed."));
-			UE_LOG(LogMetalCompilerSetup, Display, TEXT("Searched for %s and %s"), *MetalFrontendBinaryCommand[AppleSDKMac], *MetalFrontendBinaryCommand[AppleSDKMobile]);
+			UE_LOGF(LogMetalCompilerSetup, Display, "Searching for Metal toolchain, but it doesn't appear to be installed.");
+			UE_LOGF(LogMetalCompilerSetup, Display, "Searched for %ls and %ls", *MetalFrontendBinaryCommand[AppleSDKMac], *MetalFrontendBinaryCommand[AppleSDKMobile]);
 		}
 		return EMetalToolchainStatus::ToolchainNotFound;
 	}
@@ -1004,7 +1125,7 @@ FMetalCompilerToolchain::EMetalToolchainStatus FMetalCompilerToolchain::DoWindow
 	{
 		if (GCheckCompilerToolChainSetup > 0)
 		{
-			UE_LOG(LogMetalCompilerSetup, Warning, TEXT("Missing toolchain binaries."))
+			UE_LOGF(LogMetalCompilerSetup, Warning, "Missing toolchain binaries.")
 		}
 		return EMetalToolchainStatus::ToolchainNotFound;
 	}
@@ -1083,8 +1204,8 @@ bool FMetalCompilerToolchain::ExecMetalAr(EAppleSDKType SDK, const TCHAR* Script
 #endif
 	if (!bSuccess)
 	{
-		UE_LOG(LogMetalShaderCompiler, Error, TEXT("Error creating .metalar. %s."), **OutStdOut);
-		UE_LOG(LogMetalShaderCompiler, Error, TEXT("Error creating .metalar. %s."), **OutStdErr);
+		UE_LOGF(LogMetalShaderCompiler, Error, "Error creating .metalar. %ls.", **OutStdOut);
+		UE_LOGF(LogMetalShaderCompiler, Error, "Error creating .metalar. %ls.", **OutStdErr);
 	}
 	return bSuccess;
 }
@@ -1194,9 +1315,9 @@ bool FMetalCompilerToolchain::CompileMetalShader(FMetalShaderBytecodeJob& Job, F
 	}
 
 	// At this point we have an .air file and a .metallib file
-	if (Job.bRetainObjectFile)
+	if (Job.bUseNativeShaderLibrary)
 	{
-		// Retain the .air. This usually means we are using shared native libraries.
+		// Retain the .air.
 		bool bSuccess = FFileHelper::LoadFileToArray(Output.ObjectFile, *LocalOutputMetalAIRFilePath);
 		
 		// Clean up the .air file
@@ -1212,6 +1333,16 @@ bool FMetalCompilerToolchain::CompileMetalShader(FMetalShaderBytecodeJob& Job, F
 	{
 		// Clean up the .air file
 		IFileManager::Get().Delete(*LocalOutputMetalAIRFilePath);
+		
+		// For non-native shader library we need to strip the metallib now
+		if (Job.bStripIndividualMetalLibs)
+		{
+			if (!StripMetalLib(SDK, LocalOutputMetalLibFilePath, LocalOutputMetalLibFilePath, true))
+			{
+				Job.Message = FString::Printf(TEXT("Failed to strip metallib %s"), *LocalOutputMetalLibFilePath);
+				return false;
+			}
+		}
 	}
 
 	{
@@ -1229,5 +1360,35 @@ bool FMetalCompilerToolchain::CompileMetalShader(FMetalShaderBytecodeJob& Job, F
 		}
 	}
 
+	return true;
+}
+
+bool FMetalCompilerToolchain::StripMetalLib(EAppleSDKType SDK, const FString& InMetalLibFilePath, const FString& OutMetalLibFilePath, const bool bStripTypes) const
+{
+	UE_LOGF(LogMetalShaderCompiler, Display, "Stripping lib %ls Size: %lld", *InMetalLibFilePath, IFileManager::Get().FileSize(*InMetalLibFilePath));
+	
+	FString StripTypesArg = bStripTypes ? FString(TEXT("-T")) : FString(); 
+	
+	// Strip
+	FString MetalStripParams = FString::Printf(TEXT("-S %s -o=\"%s\" \"%s\""), *StripTypesArg, *OutMetalLibFilePath, *InMetalLibFilePath);
+	
+	int32 ReturnCode = 0;
+	FString Results;
+	FString Errors;
+	bool bSuccess = this->ExecMetalStrip(SDK, *MetalStripParams, &ReturnCode, &Results, &Errors);
+	
+	if (!bSuccess || ReturnCode != 0)
+	{
+		UE_LOGF(LogShaders, Error, "Stripping failed: metallib failed with code %d: %ls %ls", ReturnCode, *Results, *Errors);
+		return false;
+	}
+	
+	int64 FileSize = IFileManager::Get().FileSize(*OutMetalLibFilePath);
+	if (FileSize <= 0)
+	{
+		UE_LOGF(LogShaders, Error, "Stripping failed: metallib size == %lld: %ls", FileSize, *OutMetalLibFilePath);
+		return false;
+	}
+	UE_LOGF(LogMetalShaderCompiler, Display, "Stripped size of %ls Size: %lld", *OutMetalLibFilePath, FileSize);
 	return true;
 }

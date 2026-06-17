@@ -21,9 +21,7 @@ struct FAndroidCrashContext : public FGenericCrashContext
 
 	CORE_API FAndroidCrashContext(ECrashContextType InType, const TCHAR* InErrorMessage);
 
-	~FAndroidCrashContext()
-	{
-	}
+	~FAndroidCrashContext() = default;
 
 	/**
 	 * Inits the crash context from data provided by a signal handler.
@@ -42,6 +40,7 @@ struct FAndroidCrashContext : public FGenericCrashContext
 
 	CORE_API virtual void GetPortableCallStack(const uint64* StackFrames, int32 NumStackFrames, TArray<FCrashStackFrame>& OutCallStack) const override;
 	CORE_API virtual void AddPlatformSpecificProperties() const override;
+	CORE_API virtual bool ShouldIncludeInPortableCallStackHash(const FCrashStackFrame& Frame) const override;
 
 	CORE_API void CaptureCrashInfo();
 	CORE_API void StoreCrashInfo(bool bWriteLog) const;

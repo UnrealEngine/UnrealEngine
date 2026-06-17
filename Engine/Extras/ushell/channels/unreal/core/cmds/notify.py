@@ -5,7 +5,7 @@ import unrealcmd
 import ctypes
 
 class Notify(unrealcmd.Cmd):
-    """ Flash the console window (if possible) to get the users attention """
+    """ Flash the console window (if possible) to get the user's attention """
 
     def main(self):
         if os.name == "nt":

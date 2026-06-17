@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SVariantValueView.h"
+#include "Common/ProviderLock.h"
 #include "Widgets/Input/SSearchBox.h"
 #include "TraceServices/Model/AnalysisSession.h"
 #include "GameplayProvider.h"
@@ -156,35 +157,40 @@ TSharedRef<SWidget> SVariantValueView::MakeVariantValueWidget(const TraceService
 		const FGameplayProvider* GameplayProvider = InAnalysisSession.ReadProvider<FGameplayProvider>(FGameplayProvider::ProviderName);
 		if(GameplayProvider)
 		{
-			TraceServices::FAnalysisSessionReadScope SessionReadScope(InAnalysisSession);
-
-			const FObjectInfo& ObjectInfo = GameplayProvider->GetObjectInfo(InValue.Object.Value);
+			FString ObjectName;
+			FString ObjectPathName;
+			{
+				TraceServices::FProviderReadScopeLock ProviderReadScope(*GameplayProvider);
+				const FObjectInfo& ObjectInfo = GameplayProvider->GetObjectInfo(InValue.Object.Value);
+				ObjectName = ObjectInfo.Name;
+				ObjectPathName = ObjectInfo.PathName;
+			}
 #if WITH_EDITOR
-			return 
+			return
 				SNew(SHyperlink)
-				.Text(FText::FromString(ObjectInfo.Name))
+				.Text(FText::FromString(ObjectName))
 				.TextStyle(&FCoreStyle::Get().GetWidgetStyle<FTextBlockStyle>("SmallText"))
-				.ToolTipText(FText::Format(LOCTEXT("AssetHyperlinkTooltipFormat", "Open asset '{0}'"), FText::FromString(ObjectInfo.PathName)))
-				.OnNavigate_Lambda([ObjectInfo, InValue]()
+				.ToolTipText(FText::Format(LOCTEXT("AssetHyperlinkTooltipFormat", "Open asset '{0}'"), FText::FromString(ObjectPathName)))
+				.OnNavigate_Lambda([ObjectPathName, InValue]()
 				{
 					UObject* Asset = nullptr;
-					
-					FString PackagePathString = FPackageName::ObjectPathToPackageName(FString(ObjectInfo.PathName));
+
+					FString PackagePathString = FPackageName::ObjectPathToPackageName(ObjectPathName);
 
 					UPackage* Package = LoadPackage(NULL, ToCStr(PackagePathString), LOAD_NoRedirects);
 					if (Package)
 					{
 						Package->FullyLoad();
-                
-						FString AssetName = FPaths::GetBaseFilename(ObjectInfo.PathName);
+
+						FString AssetName = FPaths::GetBaseFilename(ObjectPathName);
 						Asset = FindObject<UObject>(Package, *AssetName);
 					}
 					else
 					{
 						// fallback for unsaved assets
-						Asset = FindObject<UObject>(nullptr, ObjectInfo.PathName);
+						Asset = FindObject<UObject>(nullptr, *ObjectPathName);
 					}
-                    	
+
 					if (Asset != nullptr)
 					{
 						if (UAssetEditorSubsystem* AssetEditorSS = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>())
@@ -205,11 +211,11 @@ TSharedRef<SWidget> SVariantValueView::MakeVariantValueWidget(const TraceService
 					}
 				});
 #else
-			return 
+			return
 				SNew(STextBlock)
 				.Font(FCoreStyle::Get().GetFontStyle("SmallFont"))
-				.Text(FText::FromString(ObjectInfo.Name))
-				.ToolTipText(FText::FromString(ObjectInfo.PathName))
+				.Text(FText::FromString(ObjectName))
+				.ToolTipText(FText::FromString(ObjectPathName))
 				.HighlightText(InHighlightText);
 #endif
 		}
@@ -221,18 +227,23 @@ TSharedRef<SWidget> SVariantValueView::MakeVariantValueWidget(const TraceService
 		const FGameplayProvider* GameplayProvider = InAnalysisSession.ReadProvider<FGameplayProvider>(FGameplayProvider::ProviderName);
 		if(GameplayProvider)
 		{
-			TraceServices::FAnalysisSessionReadScope SessionReadScope(InAnalysisSession);
-
-			const FClassInfo& ClassInfo = GameplayProvider->GetClassInfo(InValue.Class.Value);
+			FString ClassName;
+			FString ClassPathName;
+			{
+				TraceServices::FProviderReadScopeLock ProviderReadScope(*GameplayProvider);
+				const FClassInfo& ClassInfo = GameplayProvider->GetClassInfo(InValue.Class.Value);
+				ClassName = ClassInfo.Name;
+				ClassPathName = ClassInfo.PathName;
+			}
 #if WITH_EDITOR
-			return 
+			return
 				SNew(SHyperlink)
-				.Text(FText::FromString(ClassInfo.Name))
+				.Text(FText::FromString(ClassName))
 				.TextStyle(&FCoreStyle::Get().GetWidgetStyle<FTextBlockStyle>("SmallText"))
-				.ToolTipText(FText::Format(LOCTEXT("ClassHyperlinkTooltipFormat", "Open class '{0}'"), FText::FromString(ClassInfo.PathName)))
-				.OnNavigate_Lambda([ClassInfo]()
+				.ToolTipText(FText::Format(LOCTEXT("ClassHyperlinkTooltipFormat", "Open class '{0}'"), FText::FromString(ClassPathName)))
+				.OnNavigate_Lambda([ClassName, ClassPathName]()
 				{
-					if (UClass* FoundClass = UClass::TryFindTypeSlow<UClass>(ClassInfo.Name))
+					if (UClass* FoundClass = UClass::TryFindTypeSlow<UClass>(ClassName))
 					{
 						if (FoundClass->IsNative())
 						{
@@ -242,16 +253,16 @@ TSharedRef<SWidget> SVariantValueView::MakeVariantValueWidget(const TraceService
 					}
 
 					// for non-native classes, try opening the asset
-					GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(ClassInfo.PathName);
+					GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(ClassPathName);
 				});
 #else
-			return 
+			return
 				SNew(STextBlock)
 				.Font(FCoreStyle::Get().GetFontStyle("SmallFont"))
-				.Text(FText::FromString(ClassInfo.Name))
-				.ToolTipText(FText::FromString(ClassInfo.PathName))
+				.Text(FText::FromString(ClassName))
+				.ToolTipText(FText::FromString(ClassPathName))
 				.HighlightText(InHighlightText);
-#endif			
+#endif
 		}
 	}
 
@@ -262,24 +273,37 @@ TSharedRef<SWidget> SVariantValueView::MakeVariantValueWidget(const TraceService
 
 		if (GameplayProvider && AnimationProvider)
 		{
-			TraceServices::FAnalysisSessionReadScope SessionReadScope(InAnalysisSession);
+			FString AnimNodeName;
+			int32 AnimNodeId = INDEX_NONE;
+			FString AnimInstanceClassPathName;
+			{
+				TraceServices::FProviderReadScopeLock AnimationProviderReadScope(*AnimationProvider);
+				TraceServices::FProviderReadScopeLock GameplayProviderReadScope(*GameplayProvider);
 
-			const FAnimNodeInfo* AnimNodeInfo = AnimationProvider->FindAnimNodeInfo(InValue.AnimNode.Value, InValue.AnimNode.AnimInstanceId);
-			const FObjectInfo* ObjectInfo = GameplayProvider->FindObjectInfo(InValue.AnimNode.AnimInstanceId);
-			const FClassInfo* AnimInstanceClassInfo = ObjectInfo ? GameplayProvider->FindClassInfo(ObjectInfo->ClassId) : nullptr;
+				const FAnimNodeInfo* AnimNodeInfo = AnimationProvider->FindAnimNodeInfo(InValue.AnimNode.Value, InValue.AnimNode.AnimInstanceId);
+				const FObjectInfo* ObjectInfo = GameplayProvider->FindObjectInfo(InValue.AnimNode.AnimInstanceId);
+				const FClassInfo* AnimInstanceClassInfo = ObjectInfo ? GameplayProvider->FindClassInfo(ObjectInfo->ClassId) : nullptr;
 
-			if (AnimNodeInfo && ObjectInfo && AnimInstanceClassInfo)
+				if (AnimNodeInfo && ObjectInfo && AnimInstanceClassInfo)
+				{
+					AnimNodeName = AnimNodeInfo->Name;
+					AnimNodeId = AnimNodeInfo->Id;
+					AnimInstanceClassPathName = AnimInstanceClassInfo->PathName;
+				}
+			}
+
+			if (AnimNodeId != INDEX_NONE)
 			{
 #if WITH_EDITOR
 				return
 					SNew(SHyperlink)
-					.Text(FText::FromString(AnimNodeInfo->Name))
+					.Text(FText::FromString(AnimNodeName))
 					.TextStyle(&FCoreStyle::Get().GetWidgetStyle<FTextBlockStyle>("SmallText"))
-					.ToolTipText(FText::Format(LOCTEXT("NodeHyperlinkTooltipFormat", "Open node '{0}'"), FText::FromString(AnimNodeInfo->Name)))
-					.OnNavigate_Lambda([ObjectInfo, AnimNodeInfo, AnimInstanceClassInfo, InValue]()
+					.ToolTipText(FText::Format(LOCTEXT("NodeHyperlinkTooltipFormat", "Open node '{0}'"), FText::FromString(AnimNodeName)))
+					.OnNavigate_Lambda([AnimNodeId, AnimInstanceClassPathName, InValue]()
 					{
 						TSoftObjectPtr<UAnimBlueprintGeneratedClass> InstanceClass;
-						InstanceClass = FSoftObjectPath(AnimInstanceClassInfo->PathName);
+						InstanceClass = FSoftObjectPath(AnimInstanceClassPathName);
 
 						if (InstanceClass.LoadSynchronous())
 						{
@@ -289,7 +313,7 @@ TSharedRef<SWidget> SVariantValueView::MakeVariantValueWidget(const TraceService
 
 								if (IAnimationBlueprintEditor* AnimBlueprintEditor = static_cast<IAnimationBlueprintEditor*>(GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->FindEditorForAsset(AnimBlueprint, true)))
 								{
-									int32 AnimNodeIndex = InstanceClass.Get()->GetAnimNodeProperties().Num() - AnimNodeInfo->Id - 1;
+									int32 AnimNodeIndex = InstanceClass.Get()->GetAnimNodeProperties().Num() - AnimNodeId - 1;
 									TWeakObjectPtr<const UEdGraphNode>* GraphNode = InstanceClass.Get()->AnimBlueprintDebugData.NodePropertyIndexToNodeMap.Find(AnimNodeIndex);
 									if (GraphNode != nullptr && GraphNode->Get())
 									{
@@ -303,8 +327,8 @@ TSharedRef<SWidget> SVariantValueView::MakeVariantValueWidget(const TraceService
 				return
 					SNew(STextBlock)
 					.Font(FCoreStyle::Get().GetFontStyle("SmallFont"))
-					.Text(FText::FromString(AnimNodeInfo->Name))
-					.ToolTipText(FText::FromString(AnimNodeInfo->Name))
+					.Text(FText::FromString(AnimNodeName))
+					.ToolTipText(FText::FromString(AnimNodeName))
 					.HighlightText(InHighlightText);
 #endif
 			}

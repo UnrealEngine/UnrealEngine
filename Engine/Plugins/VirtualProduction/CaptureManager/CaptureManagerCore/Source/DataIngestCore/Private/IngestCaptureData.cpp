@@ -18,7 +18,7 @@ DEFINE_LOG_CATEGORY_STATIC(LogIngestCaptureData, Log, All);
 	if (!(Condition))																     \
 	{                                                                                    \
 		FText ErrorMessage = FText::Format(FText::FromString(TEXT("{0}")), Message);     \
-		UE_LOG(LogIngestCaptureData, Error, TEXT("%s"), *ErrorMessage.ToString());       \
+		UE_LOGF(LogIngestCaptureData, Error, "%ls", *ErrorMessage.ToString());       \
 		return MakeError(MoveTemp(ErrorMessage));                                        \
 	}
 
@@ -379,6 +379,29 @@ TOptional<FText> Serialize(const FString& InFilePath, const FString& InFileName,
 	return {};
 }
 
+}
+
+void FIngestCaptureData::MakePathsAbsolute(const FString& InBasePath)
+{
+	for (FVideo& VideoEntry : Video)
+	{
+		VideoEntry.Path = FPaths::ConvertRelativePathToFull(InBasePath, VideoEntry.Path);
+	}
+
+	for (FVideo& DepthEntry : Depth)
+	{
+		DepthEntry.Path = FPaths::ConvertRelativePathToFull(InBasePath, DepthEntry.Path);
+	}
+
+	for (FAudio& AudioEntry : Audio)
+	{
+		AudioEntry.Path = FPaths::ConvertRelativePathToFull(InBasePath, AudioEntry.Path);
+	}
+
+	for (FCalibration& CalibrationEntry : Calibration)
+	{
+		CalibrationEntry.Path = FPaths::ConvertRelativePathToFull(InBasePath, CalibrationEntry.Path);
+	}
 }
 
 #undef LOCTEXT_NAMESPACE

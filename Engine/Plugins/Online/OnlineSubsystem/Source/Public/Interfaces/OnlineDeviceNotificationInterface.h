@@ -29,7 +29,7 @@ DECLARE_DELEGATE_OneParam(FOnUnregisterDeviceByChannelTypeComplete, const FOnlin
 class IOnlineDeviceNotification
 {
 public:
-	virtual ~IOnlineDeviceNotification() {}
+	virtual ~IOnlineDeviceNotification() = default;
 
 	/**
 	 * Initiate the create/register device process

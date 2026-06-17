@@ -5,20 +5,23 @@
 #include "CoreTypes.h"
 #include "IOS/IOSPlatformCompilerSetup.h"
 
+#pragma push_macro("FVector")
 #define FVector FVectorWorkaround
 #ifdef __OBJC__
 #import <UIKit/UIKit.h>
 #import <CoreData/CoreData.h>
+#include <CoreFoundation/CoreFoundation.h>
 #else //@todo - zombie - iOS should always have Obj-C to function. This definition guard may be unnecessary. -astarkey
 #error "Objective C is undefined."
 #endif
+
+#pragma push_macro("check")
+#pragma push_macro("verify")
 #undef check
 #undef verify
 #undef FVector
 
 #undef TYPE_BOOL
-
-#include <CoreFoundation/CoreFoundation.h>
 
 #include <string.h>
 #include <alloca.h>
@@ -60,14 +63,7 @@
 #include <xmmintrin.h>
 #endif
 
-struct tagRECT
-{
-	int32 left;
-	int32 top;
-	int32 right;
-	int32 bottom;
-};
-typedef struct tagRECT RECT;
+#include "Apple/AppleTagRect.h"
 
 /*----------------------------------------------------------------------------
  Memory. On Mac OS X malloc allocates memory aligned to 16 bytes.
@@ -76,3 +72,8 @@ typedef struct tagRECT RECT;
 #define _aligned_realloc(Ptr,Size,Align) realloc(Ptr,Size)
 #define _aligned_free(Ptr) free(Ptr)
 #define _aligned_msize(Ptr,Align,Offset) malloc_size(Ptr)
+
+#pragma pop_macro("check")
+#pragma pop_macro("verify")
+#pragma pop_macro("FVector")
+

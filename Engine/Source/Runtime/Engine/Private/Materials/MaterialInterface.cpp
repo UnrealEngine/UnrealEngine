@@ -5,6 +5,7 @@
 =============================================================================*/
 
 #include "Materials/MaterialInterface.h"
+#include "Misc/ScopeRWLock.h"
 
 #include "MeshUVChannelInfo.h"
 #include "RenderingThread.h"
@@ -26,9 +27,11 @@
 #include "Engine/SubsurfaceProfile.h"
 #include "Engine/SpecularProfile.h"
 #include "Engine/NeuralProfile.h"
+#include "Engine/ToonProfile.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "Components/PrimitiveComponent.h"
 #include "ContentStreaming.h"
+#include "Streaming/SimpleStreamableAssetManager.h"
 #include "MeshBatch.h"
 #include "Engine/Scene.h"
 #include "RenderUtils.h"
@@ -48,12 +51,17 @@
 #include "UnrealEngine.h"
 #include "UObject/ObjectEditorOptionalSupport.h"
 #include "UObject/ICookInfo.h"
+#include "Async/UniqueLock.h"
+#include "Engine/TextureCollection.h"
 
 #if WITH_EDITOR
 #include "ObjectCacheEventSink.h"
+#include "Misc/PackageName.h"
 #endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialInterface)
+
+DECLARE_CYCLE_STAT(TEXT("MaterialInterface StripUnusedDefaultTextures"), STAT_MaterialInterface_StripUnusedDefaultTextures, STATGROUP_Shaders);
 
 #define LOCTEXT_NAMESPACE "MaterialInterface"
 
@@ -64,11 +72,22 @@
  */
 #define MATERIAL_TEXTURE_STREAMING_DATA_VERSION 1
 
+ENGINE_API extern bool bEnableRestrictiveMaterialMode;
+
 //////////////////////////////////////////////////////////////////////////
 
 UEnum* UMaterialInterface::SamplerTypeEnum = nullptr;
 
 //////////////////////////////////////////////////////////////////////////
+
+#if WITH_EDITOR
+static bool GShouldStripUnusedDefaultTextures = true;
+static FAutoConsoleVariableRef CVarStripUnusedDefaultTextures(
+	TEXT("r.Material.StripUnusedDefaultTextures"),
+	GShouldStripUnusedDefaultTextures,
+	TEXT("If enabled, unused Default textures will be discarded at cook time.\n"),
+	ECVF_ReadOnly);
+#endif
 
 bool IsHairStrandsGeometrySupported(const EShaderPlatform Platform)
 {
@@ -123,11 +142,11 @@ static bool SafeRenameEditorOnlyData(UMaterialInterface* MaterialInterface, cons
 	{
 		if (EditorOnlyWithIncorrectName->IsRooted())
 		{
-			UE_LOG(LogMaterial, Warning, TEXT("MaterialInterface '%s' editor only data ('%s') could not be marked for garbage bacause it was rooted. Please resave this material."), *MaterialInterface->GetName(), *EditorOnlyWithIncorrectName->GetName());
+			UE_LOGF(LogMaterial, Warning, "MaterialInterface '%ls' editor only data ('%ls') could not be marked for garbage bacause it was rooted. Please resave this material.", *MaterialInterface->GetName(), *EditorOnlyWithIncorrectName->GetName());
 			return false;
 		}
 		FName UniqueDummyName = MakeUniqueObjectName(GetTransientPackage(), UMaterialInterfaceEditorOnlyData::StaticClass());
-		EditorOnlyWithIncorrectName->Rename(*UniqueDummyName.ToString(), GetTransientPackage(), REN_NonTransactional | REN_DontCreateRedirectors);
+		EditorOnlyWithIncorrectName->Rename(*UniqueDummyName.ToString(), GetTransientPackage(), REN_NonTransactional | REN_DontCreateRedirectors | REN_AllowPackageLinkerMismatch);
 		EditorOnlyWithIncorrectName->MarkAsGarbage();
 	}
 
@@ -135,7 +154,7 @@ static bool SafeRenameEditorOnlyData(UMaterialInterface* MaterialInterface, cons
 	{
 		if (bLogMessageIfRenamed)
 		{
-			UE_LOG(LogMaterial, Display, TEXT("MaterialInterface %s has a incorrectly name EditorOnlyData '%s'. This may cause issues when running the editor on cooked data. Trying to rename it to the correct name '%s'."), *MaterialInterface->GetName(), *EditorOnlyCurrent->GetName(), *EditorOnlyDataName);
+			UE_LOGF(LogMaterial, Display, "MaterialInterface %ls has a incorrectly name EditorOnlyData '%ls'. This may cause issues when running the editor on cooked data. Trying to rename it to the correct name '%ls'.", *MaterialInterface->GetName(), *EditorOnlyCurrent->GetName(), *EditorOnlyDataName);
 		}
 
 		return EditorOnlyCurrent->Rename(*EditorOnlyDataName, nullptr, REN_NonTransactional | REN_DontCreateRedirectors);
@@ -185,13 +204,8 @@ UMaterialInterface::UMaterialInterface(const FObjectInitializer& ObjectInitializ
 	if (!HasAnyFlags(RF_ClassDefaultObject))
 	{
 		MaterialDomainString(MD_Surface); // find the enum for this now before we start saving
-#if USE_EVENT_DRIVEN_ASYNC_LOAD_AT_BOOT_TIME
-		if (!GIsInitialLoad || !GEventDrivenLoaderEnabled)
-#endif
-		{
-			InitDefaultMaterials();
-			AssertDefaultMaterialsExist();
-		}
+
+		InitDefaultMaterials();
 
 		if (SamplerTypeEnum == nullptr)
 		{
@@ -213,6 +227,13 @@ void UMaterialInterface::Serialize(FArchive& Ar)
 		// Mark whether this material is part of the base game or of a DLC shipped with the base game.
 		// This provides information on whether it is safe to be used as a parent safely in child modules.
 		bIncludedInBaseGame = Ar.GetCookContext()->GetCookingDLC() == UE::Cook::ECookingDLC::No;
+
+		// Make sure we are not cooking materials with the new translator flag enabled as it is still experimental.
+		const UMaterial* Material = GetMaterial_Concurrent();
+		if (Material && Material->IsUsingNewHLSLGenerator())
+		{
+			UE_LOGF(LogMaterial, Display, "Material '%ls' is marked to use the new material translator. Please refrain from submitting materials using the new translator as it is still experimental.", *GetName());
+		}
 	}
 #endif
 
@@ -266,12 +287,8 @@ void UMaterialInterface::Serialize(FArchive& Ar)
 void UMaterialInterface::PostLoad()
 {
 	Super::PostLoad();
-#if USE_EVENT_DRIVEN_ASYNC_LOAD_AT_BOOT_TIME
-	if (!GEventDrivenLoaderEnabled)
-#endif
-	{
-		PostLoadDefaultMaterials();
-	}
+	
+	PostLoadDefaultMaterials();
 
 #if WITH_EDITORONLY_DATA
 	if (TextureStreamingDataVersion != MATERIAL_TEXTURE_STREAMING_DATA_VERSION)
@@ -295,10 +312,37 @@ const FMaterialCachedExpressionData& UMaterialInterface::GetCachedExpressionData
 	return LocalData ? *LocalData : FMaterialCachedExpressionData::EmptyData;
 }
 
+#if WITH_EDITORONLY_DATA
+int32 UMaterialInterface::GetDefaultTextureIdx(UObject* InTexture) const
+{
+	const FMaterialCachedExpressionData& UsedCachedData = GetCachedExpressionData();
+	return UsedCachedData.GetDefaultTextureIdx(InTexture);
+}
+
+bool UMaterialInterface::ContainsDefaultTexture(UObject* InTexture) const
+{
+	return GetDefaultTextureIdx(InTexture) != INDEX_NONE;
+}
+
+const TArray<TObjectPtr<UObject>>& UMaterialInterface::GetDefaultTextures() const
+{
+	const FMaterialCachedExpressionData& UsedCachedData = GetCachedExpressionData();
+
+	// Can happen inside a Material with bLoadedCachedExpressionData and no EditorOnlyData
+	if (UsedCachedData.EditorOnlyData->EditorReferencedDefaultTextures.Num() == 0)
+	{
+		return ReferencedDefaultTextures;
+	}
+
+	return UsedCachedData.EditorOnlyData->EditorReferencedDefaultTextures;
+}
+
+#endif // WITH_EDITORONLY_DATA
+
 bool UMaterialInterface::IsUsingNewHLSLGenerator() const
 {
 	static const auto CVar = IConsoleManager::Get().FindTConsoleVariableDataBool(TEXT("r.Material.Translator.EnableNew"));
-	if (!CVar->GetValueOnAnyThread())
+	if (bEnableRestrictiveMaterialMode || !CVar->GetValueOnAnyThread())
 	{
 		return false;
 	}
@@ -308,7 +352,7 @@ bool UMaterialInterface::IsUsingNewHLSLGenerator() const
 
 bool UMaterialInterface::IsUsingNewTranslatorPrototype() const
 {
-	return IsUsingNewHLSLGenerator() && IsUsingNewMaterialTranslatorPrototype();
+	return IsUsingNewHLSLGenerator();
 }
 
 const FSubstrateCompilationConfig& UMaterialInterface::GetSubstrateCompilationConfig() const
@@ -371,7 +415,11 @@ void UMaterialInterface::GetQualityLevelUsage(TArray<bool, TInlineAllocator<EMat
 
 TArrayView<const TObjectPtr<UObject>> UMaterialInterface::GetReferencedTextures() const
 {
-	return GetCachedExpressionData().ReferencedTextures;
+#if WITH_EDITORONLY_DATA
+	return GetDefaultTextures();
+#else
+	return ReferencedDefaultTextures;
+#endif
 }
 
 TConstArrayView<TObjectPtr<UTextureCollection>> UMaterialInterface::GetReferencedTextureCollections() const
@@ -382,7 +430,8 @@ TConstArrayView<TObjectPtr<UTextureCollection>> UMaterialInterface::GetReference
 #if WITH_EDITOR
 void UMaterialInterface::GetReferencedTexturesAndOverrides(TSet<const UTexture*>& InOutTextures) const
 {
-	for (UObject* UsedObject : GetCachedExpressionData().ReferencedTextures)
+	const TArray<TObjectPtr<UObject>> Textures = GetDefaultTextures();
+	for (UObject* UsedObject : Textures)
 	{
 		if (const UTexture* UsedTexture = Cast<UTexture>(UsedObject))
 		{
@@ -402,6 +451,96 @@ void UMaterialInterface::GetUsedTexturesAndIndices(TArray<UTexture*>& OutTexture
 {
 	GetUsedTextures(OutTextures, QualityLevel, InShaderPlatform);
 	OutIndices.AddDefaulted(OutTextures.Num());
+}
+
+void UMaterialInterface::GetTextureExpressionValues(const FMaterialResource* MaterialResource, TArray<UTexture*>& OutTextures, TArray<TArray<int32>>* OutIndices, bool bIncludeTextureCollections, bool bAllowOverrides) const
+{
+	check(MaterialResource);
+	const FUniformExpressionSet& UniformExpressions = MaterialResource->GetUniformExpressions();
+
+	// Pre-allocate array
+	if (OutIndices) 
+	{
+		uint32 NumTextures = 0u;
+		for (uint32 TypeIndex = 0u; TypeIndex < NumMaterialTextureParameterTypes; ++TypeIndex)
+		{
+			NumTextures += UniformExpressions.GetNumTextures((EMaterialTextureParameterType)TypeIndex);
+		}
+		OutIndices->Empty(NumTextures);
+	}
+
+	for (int32 TypeIndex = 0; TypeIndex < NumMaterialTextureParameterTypes; ++TypeIndex)
+	{
+		// Iterate over each of the material's texture expressions.
+		for (int32 TextureIndex = 0; TextureIndex < UniformExpressions.GetNumTextures((EMaterialTextureParameterType)TypeIndex); TextureIndex++)
+		{
+			// Evaluate the expression in terms of this material instance.
+			UTexture* Texture = nullptr;
+			UniformExpressions.GetGameThreadTextureValue((EMaterialTextureParameterType)TypeIndex, TextureIndex, this, *MaterialResource, Texture, bAllowOverrides);
+
+			if (Texture)
+			{
+				const int32 InsertIndex = OutTextures.AddUnique(Texture);
+
+				if (OutIndices)
+				{
+					if (InsertIndex >= OutIndices->Num())
+					{
+						OutIndices->AddDefaulted(InsertIndex - OutIndices->Num() + 1);
+					}
+
+					const FMaterialTextureParameterInfo& Parameter = UniformExpressions.GetTextureParameter((EMaterialTextureParameterType)TypeIndex, TextureIndex);
+					(*OutIndices)[InsertIndex].Add(Parameter.TextureIndex);
+				}
+			}
+		}
+	}
+
+	if (bIncludeTextureCollections)
+	{
+		checkf(OutIndices == nullptr, TEXT("Texture Collections don't work with Texture Indices."));
+
+		for (int32 TextureCollectionIndex = 0; TextureCollectionIndex < UniformExpressions.GetNumTextureCollections(); TextureCollectionIndex++)
+		{
+			UTextureCollection* TextureCollection = nullptr;
+			UniformExpressions.GetGameThreadTextureCollectionValue(TextureCollectionIndex, this, *MaterialResource, TextureCollection);
+
+			if (TextureCollection)
+			{
+				for (UTexture* Texture : TextureCollection->Textures)
+				{
+					if (Texture)
+					{
+						OutTextures.AddUnique(Texture);
+					}
+				}
+			}
+		}
+	}
+}
+
+TArray<const FMaterialResource*, TInlineAllocator<4>> UMaterialInterface::GetMaterialResources(const UMaterialInterface* InMaterial, const FInt32Range InQualityLevelRange, const FInt32Range InShaderPlatformRange)
+{
+	TArray<const FMaterialResource*, TInlineAllocator<4>> MatchedResources;
+	// Parse all relevant quality and feature levels.
+	for (int32 QualityLevelIndex = InQualityLevelRange.GetLowerBoundValue(); QualityLevelIndex <= InQualityLevelRange.GetUpperBoundValue(); ++QualityLevelIndex)
+	{
+		for (int32 ShaderPlatformIndex = InShaderPlatformRange.GetLowerBoundValue(); ShaderPlatformIndex <= InShaderPlatformRange.GetUpperBoundValue(); ++ShaderPlatformIndex)
+		{
+			if (!FDataDrivenShaderPlatformInfo::IsValid((EShaderPlatform)ShaderPlatformIndex))
+			{
+				continue;
+			}
+
+			const FMaterialResource* CurrentResource = InMaterial->GetMaterialResource((EShaderPlatform)ShaderPlatformIndex, (EMaterialQualityLevel::Type)QualityLevelIndex);
+			if (CurrentResource)
+			{
+				MatchedResources.AddUnique(CurrentResource);
+			}
+		}
+	}
+
+	return MatchedResources;
 }
 
 #if WITH_EDITORONLY_DATA
@@ -441,6 +580,12 @@ bool UMaterialInterface::IsUsingWorldPositionOffset_Concurrent(ERHIFeatureLevel:
 
 bool UMaterialInterface::IsUsingWorldPositionOffset_Concurrent(EShaderPlatform InShaderPlatform) const
 {
+#if !WITH_EDITOR
+	if (const FCachedMaterialRelevance* Cached = CachedMaterialRelevance.TryGet())
+	{
+		return Cached->Relevance.bUsesWorldPositionOffset;
+	}
+#endif
 	if (const UMaterial* Material = GetMaterial_Concurrent())
 	{
 		const FMaterialResource* MaterialResource = GetMaterialResource(InShaderPlatform);
@@ -458,6 +603,12 @@ bool UMaterialInterface::IsUsingWorldPositionOffset_Concurrent(EShaderPlatform I
 
 bool UMaterialInterface::IsUsingMotionVectorWorldOffset_Concurrent(EShaderPlatform InShaderPlatform) const
 {
+#if !WITH_EDITOR
+	if (const FCachedMaterialRelevance* Cached = CachedMaterialRelevance.TryGet())
+	{
+		return Cached->bUsesMotionVectorWorldOffset;
+	}
+#endif
 	if (const UMaterial* Material = GetMaterial_Concurrent())
 	{
 		const FMaterialResource* MaterialResource = GetMaterialResource(InShaderPlatform);
@@ -475,6 +626,12 @@ bool UMaterialInterface::IsUsingMotionVectorWorldOffset_Concurrent(EShaderPlatfo
 
 bool UMaterialInterface::IsUsingTemporalResponsiveness_Concurrent(EShaderPlatform InShaderPlatform) const
 {
+#if !WITH_EDITOR
+	if (const FCachedMaterialRelevance* Cached = CachedMaterialRelevance.TryGet())
+	{
+		return Cached->bUsesTemporalResponsiveness;
+	}
+#endif
 	if (const UMaterial* Material = GetMaterial_Concurrent())
 	{
 		const FMaterialResource* MaterialResource = GetMaterialResource(InShaderPlatform);
@@ -520,11 +677,12 @@ FMaterialRelevance UMaterialInterface::GetRelevance_Internal(const UMaterial* Ma
 
 	const bool bIsMobile = IsMobilePlatform(InShaderPlatform);
 	const bool bUsesSingleLayerWaterMaterial = MaterialResource->GetShadingModels().HasShadingModel(MSM_SingleLayerWater);
-	const bool bIsSinglePassWaterTranslucent = bIsMobile && bUsesSingleLayerWaterMaterial && !MobileSupportsSM5MaterialNodes(InShaderPlatform);
+	const bool bIsSinglePassWaterTranslucent = bIsMobile && bUsesSingleLayerWaterMaterial && IsUsingSingleLayerWaterFallback(InShaderPlatform);
 
 	// Note that even though XX_GameThread() api is called, this function can be called on non game thread via 
 	// GetRelevance_Concurrent()
-	bool bUsesAnisotropy = MaterialResource->GetShadingModels().HasAnyShadingModel({ MSM_DefaultLit, MSM_ClearCoat }) && 
+	static const TArray<EMaterialShadingModel> AnisoShadingModels = { MSM_DefaultLit, MSM_ClearCoat };
+	bool bUsesAnisotropy = MaterialResource->GetShadingModels().HasAnyShadingModel(AnisoShadingModels) && 
 		MaterialResource->MaterialUsesAnisotropy_GameThread();
 
 	const EBlendMode BlendMode = (EBlendMode)GetBlendMode();
@@ -537,6 +695,14 @@ FMaterialRelevance UMaterialInterface::GetRelevance_Internal(const UMaterial* Ma
 	FMaterialRelevance MaterialRelevance;
 
 	MaterialRelevance.ShadingModelMask = GetShadingModels().GetShadingModelField();
+
+	if ((uint16(MaterialResource->MaterialGetSubstrateMaterialBsdfFeatures_GameThread()) & uint16(ESubstrateBsdfFeature::Toon)) > 0)
+	{
+		// Add the Substrate shading model to the ShadingModelMask so that we detect on mobile that is it not only DefaultLit material in the scene.
+		// So that the base pass write the correct stencil values for the toon shading model to be schedule during the "all shading models" pass.
+		MaterialRelevance.ShadingModelMask |= EMaterialShadingModel::MSM_Strata;
+	}
+
 	MaterialRelevance.CustomDepthStencilUsageMask = MaterialResource->GetCustomDepthStencilUsageMask_GameThread();
 	MaterialRelevance.bDecal = bDecal;
 
@@ -576,7 +742,7 @@ FMaterialRelevance UMaterialInterface::GetRelevance_Internal(const UMaterial* Ma
 	MaterialRelevance.bTranslucencyModulate = bMaterialSeparateModulation;
 	MaterialRelevance.bPostMotionBlurTranslucency = (TranslucencyPass == MTP_AfterMotionBlur);
 	MaterialRelevance.bNormalTranslucency = bIsTranslucent && (TranslucencyPass == MTP_BeforeDOF);
-	MaterialRelevance.bDisableDepthTest = bIsTranslucent && Material->bDisableDepthTest;		
+	MaterialRelevance.bDisableDepthTest = bIsTranslucent && Material->bDisableDepthTest;
 	MaterialRelevance.bUsesSceneColorCopy = bIsTranslucent && MaterialResource->RequiresSceneColorCopy_GameThread();
 	MaterialRelevance.bOutputsTranslucentVelocity = MaterialResource->IsTranslucencyWritingVelocity();
 	MaterialRelevance.bUsesGlobalDistanceField = MaterialResource->UsesGlobalDistanceField_GameThread();
@@ -589,7 +755,7 @@ FMaterialRelevance UMaterialInterface::GetRelevance_Internal(const UMaterial* Ma
 	MaterialRelevance.bHasVolumeMaterialDomain = MaterialResource->IsVolumetricPrimitive();
 	MaterialRelevance.bUsesDistanceCullFade = MaterialResource->MaterialUsesDistanceCullFade_GameThread();
 	MaterialRelevance.bUsesSkyMaterial = Material->bIsSky;
-	MaterialRelevance.bUsesSingleLayerWaterMaterial = bUsesSingleLayerWaterMaterial;
+	MaterialRelevance.bUsesSingleLayerWaterMaterial = (bUsesSingleLayerWaterMaterial && !bIsSinglePassWaterTranslucent);
 	MaterialRelevance.bUsesAnisotropy = bUsesAnisotropy;
 	MaterialRelevance.bUsesCustomizedUVs = MaterialResource->GetNumCustomizedUVs() > 0;
 	MaterialRelevance.bUsesVertexInterpolator = MaterialResource->HasVertexInterpolator();
@@ -635,6 +801,12 @@ FMaterialRelevance UMaterialInterface::GetRelevance(ERHIFeatureLevel::Type InFea
 
 FMaterialRelevance UMaterialInterface::GetRelevance(EShaderPlatform InShaderPlatform) const
 {
+#if !WITH_EDITOR
+	if (const FCachedMaterialRelevance* Cached = CachedMaterialRelevance.TryGet())
+	{
+		return Cached->Relevance;
+	}
+#endif
 	// Find the interface's concrete material.
 	const UMaterial* Material = GetMaterial();
 	return GetRelevance_Internal(Material, InShaderPlatform);
@@ -648,10 +820,31 @@ FMaterialRelevance UMaterialInterface::GetRelevance_Concurrent(ERHIFeatureLevel:
 
 FMaterialRelevance UMaterialInterface::GetRelevance_Concurrent(EShaderPlatform InShaderPlatform) const
 {
+#if !WITH_EDITOR
+	if (const FCachedMaterialRelevance* Cached = CachedMaterialRelevance.TryGet())
+	{
+		return Cached->Relevance;
+	}
+#endif
 	// Find the interface's concrete material.
 	const UMaterial* Material = GetMaterial_Concurrent();
 	return GetRelevance_Internal(Material, InShaderPlatform);
 }
+
+#if !WITH_EDITOR
+void UMaterialInterface::WarmRelevanceCache(EShaderPlatform InShaderPlatform)
+{
+	if (!CachedMaterialRelevance.TryGet())
+	{
+		check(IsInGameThread());
+		FCachedMaterialRelevance Cache;
+		Cache.Relevance = GetRelevance_Concurrent(InShaderPlatform);
+		Cache.bUsesMotionVectorWorldOffset = IsUsingMotionVectorWorldOffset_Concurrent(InShaderPlatform);
+		Cache.bUsesTemporalResponsiveness = IsUsingTemporalResponsiveness_Concurrent(InShaderPlatform);
+		CachedMaterialRelevance.Set(Cache);
+	}
+}
+#endif // !WITH_EDITOR
 
 int32 UMaterialInterface::GetWidth() const
 {
@@ -809,7 +1002,68 @@ void UMaterialInterface::AddReferencedObjects(UObject* InThis, FReferenceCollect
 	{
 		This->CachedExpressionData->AddReferencedObjects(Collector);
 	}
+
+	{
+		// Snapshot the TSharedPtr under the read lock and release the lock before invoking the
+		// collector. The TSharedPtr keeps the cache alive past lock release, and writers
+		// (CacheTexturesSamplingInfo) don't have to wait on the per-texture collector callbacks.
+		TSharedPtr<FMaterialCachedTexturesSamplingInfo> CachedSnapshot;
+		{
+			UE::TReadScopeLock<FCacheRWLock> ReadLock(This->CachedTexturesSamplingInfoLock);
+			CachedSnapshot = This->CachedTexturesSamplingInfo;
+		}
+		if (CachedSnapshot)
+		{
+			CachedSnapshot->AddReferencedObjects(Collector);
+		}
+	}
+
 	Super::AddReferencedObjects(This, Collector);
+}
+
+void FMaterialCachedTexturesSamplingInfo::AddReferencedObjects(FReferenceCollector& Collector)
+{
+	for (FTextureSamplingInfo& Info : TextureSamplingInfos)
+	{
+		Collector.AddReferencedObject(Info.Texture);
+	}
+}
+
+void FMaterialCachedTexturesSamplingInfo::GetStreamingRenderAssetPrimitiveInfo(
+	const FBoxSphereBounds& ComponentBounds, const float ComponentScaling, const FMeshUVChannelInfo& InUVChannelData,
+	const EMaterialQualityLevel::Type& MaterialQualityLevel, TArray<FStreamingRenderAssetPrimitiveInfo>& OutStreamingTextures) const
+{
+	const TArray<uint16>& Mapping = ShaderPlatformMapping.QualityMapping[MaterialQualityLevel];
+
+	for (const uint16& SamplingInfoIndex : Mapping)
+	{
+		check(TextureSamplingInfos.IsValidIndex(SamplingInfoIndex));
+		const FTextureSamplingInfo& TextureSamplingInfo = TextureSamplingInfos[SamplingInfoIndex];
+		check(TextureSamplingInfo.Texture);
+
+		const float TextureDensity = [&]
+		{
+			const float MaterialDensity = TextureSamplingInfo.GetTextureDensity(InUVChannelData);
+			// fallback based on FStreamingTextureLevelContext::ProcessMaterial
+			if (!MaterialDensity)
+			{
+				return InUVChannelData.LocalUVDensities[0];
+			}
+			return MaterialDensity;
+		}();
+
+		FStreamingRenderAssetPrimitiveInfo& Info = OutStreamingTextures.AddDefaulted_GetRef();
+		Info.RenderAsset = TextureSamplingInfo.Texture;
+		Info.TexelFactor = TextureDensity * ComponentScaling;
+		Info.PackedRelativeBox = PackedRelativeBox_Identity;
+		UnpackRelativeBox(ComponentBounds, Info.PackedRelativeBox, Info.Bounds);
+
+		// checkSlow rather than ensure: this runs per-texture-per-primitive on every SSAM registration.
+		// The invariant is that TextureDensity (from the cache or UV fallback) and ComponentScaling are finite;
+		// non-finite values imply an upstream bug worth catching in Debug builds, not worth the per-call cost
+		// in Development/Test/Shipping.
+		checkSlow(FMath::IsFinite(Info.TexelFactor));
+	}
 }
 
 void UMaterialInterface::PostInitProperties()
@@ -920,6 +1174,10 @@ void UMaterialInterface::AppendToClassSchema(FAppendToClassSchemaContext& Contex
 	Super::AppendToClassSchema(Context);
 
 	UE::MaterialInterface::Private::HashMaterialStaticClassDependenciesForCook(Context);
+
+	const bool bStripUnusedDefaultTextures = ShouldStripUnusedDefaultTextures();
+	const uint8 Byte = bStripUnusedDefaultTextures ? 1 : 0;
+	Context.Update(&Byte, sizeof(Byte));
 }
 #endif
 
@@ -1567,6 +1825,11 @@ bool UMaterialInterface::IsPostProcessMaterial() const
 	return false;
 }
 
+bool UMaterialInterface::IsLightFunctionMaterial() const
+{
+	return false;
+}
+
 bool UMaterialInterface::GetCastDynamicShadowAsMasked() const
 {
 	return false;
@@ -1637,6 +1900,16 @@ USpecularProfile* UMaterialInterface::GetSpecularProfileOverride_Internal() cons
 	return nullptr;
 }
 
+UToonProfile* UMaterialInterface::GetToonProfile_Internal(uint32 Index) const
+{
+	return nullptr;
+}
+
+UToonProfile* UMaterialInterface::GetToonProfileOverride_Internal() const
+{
+	return nullptr;
+}
+
 UNeuralProfile* UMaterialInterface::GetNeuralProfile_Internal() const
 {
 	return nullptr;
@@ -1648,6 +1921,11 @@ uint32 UMaterialInterface::NumSubsurfaceProfileRoot_Internal() const
 }
 
 uint32 UMaterialInterface::NumSpecularProfile_Internal() const
+{
+	return 0u;
+}
+
+uint32 UMaterialInterface::NumToonProfile_Internal() const
 {
 	return 0u;
 }
@@ -1894,8 +2172,169 @@ void UMaterialInterface::UpdateMaterialRenderProxy(FMaterialRenderProxy& Proxy)
 				InProxy->SetSubsurfaceProfileRT(SubsurfaceProfileOverride);
 			});
 		}
+
+		// Toon profiles
+		{
+			struct FEntry
+			{
+				UToonProfile* Profile = nullptr;
+				FToonProfileStruct Settings;
+				FGuid Guid;
+			};
+			TArray<FEntry> Entries;
+			for (int32 It = 0, Count = NumToonProfile_Internal(); It < Count; ++It)
+			{
+				FEntry& Entry = Entries.AddDefaulted_GetRef();
+				Entry.Profile = GetToonProfile_Internal(It);
+				if (Entry.Profile)
+				{
+					Entry.Settings = Entry.Profile->Settings;
+					Entry.Guid = Entry.Profile->Guid;
+				}
+			}
+
+			UToonProfile* ToonProfileOverride = GetToonProfileOverride_Internal();
+			if (Entries.Num() > 0 || ToonProfileOverride)
+			{
+				ENQUEUE_RENDER_COMMAND(UpdateMaterialRenderProxyToon)(
+					[InProxy, Entries, ToonProfileOverride](FRHICommandListImmediate& RHICmdList)
+					{
+						for (const FEntry& Entry : Entries)
+						{
+							if (Entry.Profile)
+							{
+								const uint32 AllocationId = ToonProfile::AddOrUpdateProfile(Entry.Profile, Entry.Guid, Entry.Settings);
+								check(AllocationId >= 0 && AllocationId < MAX_TOON_PROFILE_COUNT);
+							}
+							InProxy->AddToonProfileRT(Entry.Profile);
+						}
+
+						if (ToonProfileOverride)
+						{
+							ToonProfile::AddOrUpdateProfile(ToonProfileOverride, ToonProfileOverride->Guid, ToonProfileOverride->Settings);
+						}
+
+						// Set the Toon profile override using the default ToonProfile pointer.
+						InProxy->SetToonProfileOverrideRT(ToonProfileOverride);
+					});
+			}
+		}
 	}
 }
+
+#if WITH_EDITOR
+bool UMaterialInterface::ShouldStripUnusedDefaultTextures()
+{
+	return GShouldStripUnusedDefaultTextures;
+}
+
+TArray<const FMaterialResource*, TInlineAllocator<4>> UMaterialInterface::GetCookedCacheMaterialResources() const
+{
+	TArray<const FMaterialResource*, TInlineAllocator<4>> CookedResources;
+	for (const auto& KVP : CachedMaterialResourcesForCooking)
+	{
+		const TArray<FMaterialResourceForCooking>& PlatformResources = KVP.Value;
+
+		for (const FMaterialResourceForCooking& ResForCooking : PlatformResources)
+		{
+			if (ResForCooking.Resource)
+			{
+				CookedResources.Add(ResForCooking.Resource);
+			}
+		}
+	}
+
+	return CookedResources;
+}
+
+void UMaterialInterface::StripUnusedDefaultTextures(const bool bInKeepProjectPrivateTextures)
+{
+	SCOPE_CYCLE_COUNTER(STAT_MaterialInterface_StripUnusedDefaultTextures);
+
+	if (!ShouldStripUnusedDefaultTextures())
+	{
+		static bool bWarnedOnce = false;
+		if (!bWarnedOnce)
+		{
+			UE_LOGF(LogMaterial, Warning, "Calling StripUnusedDefaultTextures even though ShouldStripUnusedDefaultTextures returns false.");
+			bWarnedOnce = true;
+		}
+
+		return;
+	}
+
+	TArray<TObjectPtr<UObject>> UsedTextures;
+	const bool bValidUsedTextures = TryGetUsedTexturesInCookCache(UsedTextures);
+
+	if (!bValidUsedTextures)
+	{
+		if (!bInKeepProjectPrivateTextures)
+		{
+			// Textures will be kept in Parent material
+			ReferencedDefaultTextures.Empty();
+		}
+
+		return;
+	}
+
+	for (int32 Idx = 0; Idx < ReferencedDefaultTextures.Num(); ++Idx)
+	{
+		const TObjectPtr<UObject> CurrentTexture = ReferencedDefaultTextures[Idx];
+
+		if (!CurrentTexture)
+		{
+			continue;
+		}
+
+		// Check for project private textures (PKC_NotExternallyReferenceable)
+		const UPackage* TexturePackage = CurrentTexture->GetPackage();
+		const UPackage* OwnPackage = GetPackage();
+
+		if (!TexturePackage || !OwnPackage)
+		{
+			continue;
+		}
+
+		const bool bUsedTexture = UsedTextures.Contains(CurrentTexture);
+		bool bRemoveTexture = !bUsedTexture;
+		const bool bIsPackagePrivate = TexturePackage->GetAssetAccessSpecifier() == EAssetAccessSpecifier::Private;
+
+		if (!bInKeepProjectPrivateTextures)
+		{
+			// We are in a Material Instance, check for private package and mount points
+			if (bIsPackagePrivate)
+			{
+				const FName OwnMountPointName = FPackageName::GetPackageMountPoint(FNameBuilder(OwnPackage->GetFName()).ToView());
+				const FName TextureMountPointName = FPackageName::GetPackageMountPoint(FNameBuilder(TexturePackage->GetFName()).ToView());
+
+				if (!OwnMountPointName.IsNone() && !TextureMountPointName.IsNone())
+				{
+					if (OwnMountPointName != TextureMountPointName)
+					{
+						// Private package, different mount points -> remove texture
+						bRemoveTexture = true;
+					}
+				}
+				else
+				{
+					// Private package and None mount points -> remove texture
+					bRemoveTexture = true;
+				}
+			}
+		}
+		else
+		{
+			// We are in a Material, we only remove if the package is not private
+			bRemoveTexture &= !bIsPackagePrivate;
+		}
+
+		if (bRemoveTexture)
+		{
+			ReferencedDefaultTextures[Idx] = nullptr;
+		}
+	}
+}
+#endif // WITH_EDITOR
 
 bool FMaterialTextureInfo::IsValid(bool bCheckTextureIndex) const
 { 
@@ -1911,6 +2350,8 @@ bool FMaterialTextureInfo::IsValid(bool bCheckTextureIndex) const
 void UMaterialInterface::SortTextureStreamingData(bool bForceSort, bool bFinalSort)
 {
 #if WITH_EDITOR
+	UE::TUniqueLock Lock(TextureStreamingDataMutex);
+
 	// In cook that was already done in the save.
 	if (!bTextureStreamingDataSorted || bForceSort)
 	{
@@ -1974,6 +2415,10 @@ extern 	TAutoConsoleVariable<int32> CVarStreamingUseMaterialData;
 
 bool UMaterialInterface::FindTextureStreamingDataIndexRange(FName TextureName, int32& LowerIndex, int32& HigherIndex) const
 {
+#if WITH_EDITOR
+	UE::TUniqueLock Lock(TextureStreamingDataMutex);
+#endif
+
 #if WITH_EDITORONLY_DATA
 	// Because of redirectors (when textures are renammed), the texture names might be invalid and we need to udpate the data at every load.
 	// Normally we would do that in the post load, but since the process needs to resolve the SoftObjectPaths, this is forbidden at that place.
@@ -2007,6 +2452,10 @@ bool UMaterialInterface::FindTextureStreamingDataIndexRange(FName TextureName, i
 
 void UMaterialInterface::SetTextureStreamingData(const TArray<FMaterialTextureInfo>& InTextureStreamingData)
 {
+#if WITH_EDITOR
+	UE::TUniqueLock Lock(TextureStreamingDataMutex);
+#endif
+
 	TextureStreamingData = InTextureStreamingData;
 #if WITH_EDITORONLY_DATA
 	bTextureStreamingDataSorted = false;
@@ -2016,27 +2465,23 @@ void UMaterialInterface::SetTextureStreamingData(const TArray<FMaterialTextureIn
 	SortTextureStreamingData(true, false);
 }
 
-#if !WITH_EDITOR
-float UMaterialInterface::GetTextureDensityWithCache(const FTextureSamplingInfo& TextureSamplingInfo, const FMeshUVChannelInfo& UVChannelData) const
+float FTextureSamplingInfo::GetTextureDensity(const FMeshUVChannelInfo& UVChannelData) const
 {
-	if (TextureSamplingInfo.bIsValid)
+	float TextureDensity = 0.0f;
+	for (int32 Index = 0; Index < MAX_TEXCOORDS; ++Index)
 	{
-		check(CachedTexturesSamplingInfo && Algo::FindByPredicate(CachedTexturesSamplingInfo->TextureSamplingInfos, [&TextureSamplingInfo](const FTextureSamplingInfo& Info) { return &Info == &TextureSamplingInfo; }));
-		float TextureDensity = 0;
-		for (int32 Index = 0; Index < MAX_TEXCOORDS; ++Index)
-		{
-			const float SamplingScale = TextureSamplingInfo.ChannelMinSamplingScale[Index];
-			TextureDensity = FMath::Max<float>(UVChannelData.LocalUVDensities[Index] / SamplingScale, TextureDensity);
-		}
-		// Here we behave like GetTextureDensity and make sure to return exactly 0 when nearly zero as the calling code can do a bool conversion with the result
-		return FMath::IsNearlyZero(TextureDensity) ? 0 : TextureDensity;
+		const float SamplingScale = ChannelMinSamplingScale[Index];
+		TextureDensity = FMath::Max<float>(UVChannelData.LocalUVDensities[Index] / SamplingScale, TextureDensity);
 	}
-	return 0;
+	return FMath::IsNearlyZero(TextureDensity) ? 0.0f : TextureDensity;
 }
-#endif
 
 float UMaterialInterface::GetTextureDensity(FName TextureName, const FMeshUVChannelInfo& UVChannelData) const
 {
+#if WITH_EDITOR
+	UE::TUniqueLock Lock(TextureStreamingDataMutex);
+#endif
+
 	ensure(UVChannelData.bInitialized);
 
 	int32 LowerIndex = INDEX_NONE;
@@ -2193,6 +2638,48 @@ void UMaterialInterface::FilterOutPlatformShadingModels(const EShaderPlatform In
 	}
 }
 
+FInt32Range UMaterialInterface::BuildQualityLevelRange(TOptional<EMaterialQualityLevel::Type>  InQualityLevel)
+{
+	FInt32Range QualityLevelRange(0, EMaterialQualityLevel::Num - 1);
+
+	if (InQualityLevel.IsSet())
+	{
+		EMaterialQualityLevel::Type QualityLevel = InQualityLevel.GetValue();
+		ensure(QualityLevel != EMaterialQualityLevel::Num);
+
+		if (QualityLevel == EMaterialQualityLevel::Num)
+		{
+			QualityLevel = GetCurrentMaterialQualityLevelChecked();
+		}
+		QualityLevelRange = FInt32Range(QualityLevel, QualityLevel);
+	}
+
+	return QualityLevelRange;
+}
+
+FInt32Range UMaterialInterface::BuildShaderPlatformRange(TOptional<EShaderPlatform> InShaderPlatform)
+{
+#if WITH_EDITOR
+	FInt32Range ShaderPlatformRange(0, EShaderPlatform::SP_NumPlatforms - 1);
+
+	if (InShaderPlatform.IsSet())
+	{
+		EShaderPlatform ShaderPlatform = InShaderPlatform.GetValue();
+		ensure(ShaderPlatform != EShaderPlatform::SP_NumPlatforms);
+
+		if (ShaderPlatform == EShaderPlatform::SP_NumPlatforms)
+		{
+			ShaderPlatform = GetMaxShaderPlatformChecked();
+		}
+		ShaderPlatformRange = FInt32Range(ShaderPlatform, ShaderPlatform);
+	}
+#else
+	FInt32Range ShaderPlatformRange(GMaxRHIShaderPlatform, GMaxRHIShaderPlatform);
+#endif
+
+	return ShaderPlatformRange;
+}
+
 #if WITH_EDITORONLY_DATA
 
 
@@ -2223,55 +2710,171 @@ namespace UE::Private
 	static FAutoConsoleVariableRef CVarEnableTexturesSamplingStreamingCache(
 		TEXT("r.Streaming.EnableTexturesSamplingStreamingCache"),
 		GEnableTexturesSamplingStreamingCache,
-		TEXT("Enables caching of material texture sampling (only used by texture streaming in a cooked build)."),
-		ECVF_Default);
+		TEXT("Enables caching of material texture sampling. Used by FSimpleStreamableAssetManager's primary gather path (FStaticMeshSceneProxy / Nanite::FSceneProxy GetStreamableRenderAssetInfo) and by texture streaming in a cooked build. The cache is automatically enabled when FSimpleStreamableAssetManager is enabled.\n")
+		TEXT("Read-only - must be set before the first UMaterialInterface is constructed, because the per-material lock guarding the cache is only allocated when this is enabled."),
+		ECVF_ReadOnly);
 }
 
-#if !WITH_EDITOR
+bool UMaterialInterface::IsTexturesSamplingCacheGloballyEnabled()
+{
+	/* During cooking we do not need a cache, and we cannot relay on GetMaxShaderPlatformChecked
+	 * It should be possible to cache the data during the cooking, but we have to do it for TargetPlatform */
+	if (IsRunningCookCommandlet())
+	{
+		return false;
+	}
+	return UE::Private::GEnableTexturesSamplingStreamingCache || FSimpleStreamableAssetManager::IsEnabled();
+}
 
 bool UMaterialInterface::CanCacheTexturesSamplingInfo() const
 {
-	return UE::Private::GEnableTexturesSamplingStreamingCache;
+	return IsTexturesSamplingCacheGloballyEnabled();
+}
+
+TSharedPtr<FMaterialCachedTexturesSamplingInfo> UMaterialInterface::ComputeCachedTexturesSamplingInfo() const
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UMaterialInterface::ComputeCachedTexturesSamplingInfo);
+
+	check(IsInGameThread() || IsInParallelGameThread());
+
+	TSharedPtr<FMaterialCachedTexturesSamplingInfo> Cache = MakeShared<FMaterialCachedTexturesSamplingInfo>();
+
+	const EShaderPlatform ShaderPlatform = GetMaxShaderPlatformChecked();
+	FMaterialCachedTexturesSamplingInfo::FShaderPlatformMapping& ShaderPlatformMapping = Cache->ShaderPlatformMapping;
+
+	// TextureToInfoIndex dedups FTextureSamplingInfo entries across quality levels. CalculateTexturesSamplingInfo
+	// is quality-level-independent so the same UTexture* always yields the same Info; keying dedup on the
+	// texture pointer avoids the O(n^2) TArray::AddUnique walk for materials with many textures.
+	TMap<const UTexture*, int32> TextureToInfoIndex;
+
+	for (EMaterialQualityLevel::Type QualityLevel = EMaterialQualityLevel::Low; QualityLevel < EMaterialQualityLevel::Num; QualityLevel = static_cast<EMaterialQualityLevel::Type>(QualityLevel + 1))
+	{
+		TArray<uint16>& Mapping = ShaderPlatformMapping.QualityMapping[QualityLevel];
+		TArray<UTexture*> Textures;
+		GetUsedTextures(Textures, QualityLevel, ShaderPlatform);
+
+		for (UTexture* Texture : Textures)
+		{
+			/* We will only cache the sampling information for Textures that support streaming
+			 * to avoid timing issue instead of relying on dynamic IsStreamable that uses registration status of asset
+			 * we will rely on RenderResourceSupportsStreaming that is based on asset properties
+			 */
+			if (!Texture->RenderResourceSupportsStreaming())
+			{
+				continue;
+			}
+
+			int32 Index = INDEX_NONE;
+			if (const int32* ExistingIndex = TextureToInfoIndex.Find(Texture))
+			{
+				Index = *ExistingIndex;
+			}
+			else
+			{
+				// If the texture is referenced but not sampled it will not have an entry
+				FTextureSamplingInfo Info{Texture};
+				if (!CalculateTexturesSamplingInfo(Texture, Info))
+				{
+					continue;
+				}
+				Index = Cache->TextureSamplingInfos.Add(MoveTemp(Info));
+				check(Index < TNumericLimits<uint16>::Max());
+				TextureToInfoIndex.Add(Texture, Index);
+			}
+
+			Mapping.AddUnique(Index);
+		}
+	}
+	return Cache;
 }
 
 void UMaterialInterface::CacheTexturesSamplingInfo()
 {
-	if (CanCacheTexturesSamplingInfo())
+	check(IsInGameThread() || IsInParallelGameThread());
+
+	if (!CanCacheTexturesSamplingInfo())
 	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(UMaterialInterface::CacheTexturesSamplingInfo);
-
-		TArray<UTexture*> Textures;
-		GetUsedTextures(Textures, GetCachedScalabilityCVars().MaterialQualityLevel, GetMaxShaderPlatformChecked());
-
-		FMaterialCachedTexturesSamplingInfo Cache;
-		for (UTexture* Texture : Textures)
-		{
-			Cache.TextureSamplingInfos.Add(CalculateTexturesSamplingInfo(Texture));
-		}
-
-		check(!CachedTexturesSamplingInfo.IsSet());
-		CachedTexturesSamplingInfo = MoveTemp(Cache);
+		return;
 	}
+
+	// Compute outside the lock; holding the write lock across GetUsedTextures would stall every reader.
+	TSharedPtr<FMaterialCachedTexturesSamplingInfo> NewCache = ComputeCachedTexturesSamplingInfo();
+
+	UE::TWriteScopeLock<FCacheRWLock> WriteLock(CachedTexturesSamplingInfoLock);
+	CachedTexturesSamplingInfo = MoveTemp(NewCache);
 }
 
-FTextureSamplingInfo UMaterialInterface::CalculateTexturesSamplingInfo(UTexture* Texture)
+TSharedPtr<const FMaterialCachedTexturesSamplingInfo> UMaterialInterface::GetCachedTexturesSamplingInfo() const
 {
-	FTextureSamplingInfo SamplingInfo(Texture);
+	// Cache disabled via cvar or in a cook commandlet. Callers tolerate null -- typically by omitting the
+	// material from their OutStreamableRenderAssets report, gated with a once-only ensure at the callsite.
+	if (!CanCacheTexturesSamplingInfo())
+	{
+		return nullptr;
+	}
+
+	// Fast path: cache already populated. Copy the shared pointer out under the read lock and return.
+	{
+		UE::TReadScopeLock<FCacheRWLock> ReadLock(CachedTexturesSamplingInfoLock);
+		if (CachedTexturesSamplingInfo)
+		{
+			return CachedTexturesSamplingInfo;
+		}
+	}
+
+	// Slow path: populate on demand. Populating walks GetUsedTextures + CalculateTexturesSamplingInfo,
+	// which are safe on GT/parallel-GT but not on a generic worker. A worker that arrives here before
+	// PostLoad / UpdateCachedData has proactively populated the cache falls through to nullptr and
+	// the caller omits this material from its streaming report.
+	if (!(IsInGameThread() || IsInParallelGameThread()))
+	{
+		return nullptr;
+	}
+
+	TSharedPtr<FMaterialCachedTexturesSamplingInfo> NewCache = ComputeCachedTexturesSamplingInfo();
+
+	// Double-check-locked publish. A parallel-GT caller may have populated while we computed; in that
+	// case keep the existing cache and discard the one we just built.
+	UE::TWriteScopeLock<FCacheRWLock> WriteLock(CachedTexturesSamplingInfoLock);
+	if (!CachedTexturesSamplingInfo)
+	{
+		CachedTexturesSamplingInfo = MoveTemp(NewCache);
+	}
+	return CachedTexturesSamplingInfo;
+}
+
+bool UMaterialInterface::CalculateTexturesSamplingInfo(UTexture* Texture, FTextureSamplingInfo& OutTextureSamplingInfo) const
+{
+	OutTextureSamplingInfo = FTextureSamplingInfo(Texture);
 	int32 LowerIndex = INDEX_NONE;
 	int32 UpperIndex = INDEX_NONE;
+
+	bool bIsSampled = false;
+
 	if (FindTextureStreamingDataIndexRange(Texture->GetFName(), LowerIndex, UpperIndex))
 	{
 		for (int32 Index = LowerIndex; Index <= UpperIndex; ++Index)
 		{
 			const FMaterialTextureInfo& Info = TextureStreamingData[Index];
-			SamplingInfo.ChannelMinSamplingScale[Info.UVChannelIndex] = FMath::Min<float>(Info.SamplingScale, SamplingInfo.ChannelMinSamplingScale[Info.UVChannelIndex]);
-			SamplingInfo.bIsValid |= true;
+
+			// Reject non-finite or non-positive sampling scales at source. NaN propagating into
+			// ChannelMinSamplingScale would make FTextureSamplingInfo::operator==(default) report
+			// distinct for every copy (NaN != NaN bitwise). A zero or near-zero scale would survive
+			// IsFinite but produce divide-by-zero (LocalUVDensities[i] / 0.0f -> +Inf) inside
+			// FTextureSamplingInfo::GetTextureDensity, tainting Info.TexelFactor with Inf and
+			// failing the checkSlow in FMaterialCachedTexturesSamplingInfo::GetStreamingRenderAssetPrimitiveInfo.
+			// Predicate matches FMaterialTextureInfo::IsValid()'s SamplingScale > UE_SMALL_NUMBER.
+			if (!FMath::IsFinite(Info.SamplingScale) || Info.SamplingScale <= UE_SMALL_NUMBER)
+			{
+				continue;
+			}
+
+			OutTextureSamplingInfo.ChannelMinSamplingScale[Info.UVChannelIndex] = FMath::Min<float>(Info.SamplingScale, OutTextureSamplingInfo.ChannelMinSamplingScale[Info.UVChannelIndex]);
+			bIsSampled = true;
 		}
 	}
-	return SamplingInfo;
+	return bIsSampled;
 }
-
-#endif
 
 UMaterialInterfaceEditorOnlyData::UMaterialInterfaceEditorOnlyData()
 {
@@ -2330,5 +2933,141 @@ void UMaterialInterface::SetMarkTextureAsEditorStreamingPool(bool bInMarkAsEdito
 	}
 }
 #endif
+
+FString UMaterialInterface::GetUsageName(EMaterialUsage Usage)
+{
+	FString UsageName;
+	switch (Usage)
+	{
+	case MATUSAGE_SkeletalMesh: UsageName = TEXT("SkeletalMesh"); break;
+	case MATUSAGE_ParticleSprites: UsageName = TEXT("ParticleSprites"); break;
+	case MATUSAGE_BeamTrails: UsageName = TEXT("BeamTrails"); break;
+	case MATUSAGE_MeshParticles: UsageName = TEXT("MeshParticles"); break;
+	case MATUSAGE_NiagaraSprites: UsageName = TEXT("NiagaraSprites"); break;
+	case MATUSAGE_NiagaraRibbons: UsageName = TEXT("NiagaraRibbons"); break;
+	case MATUSAGE_NiagaraMeshParticles: UsageName = TEXT("NiagaraMeshParticles"); break;
+	case MATUSAGE_StaticLighting: UsageName = TEXT("StaticLighting"); break;
+	case MATUSAGE_MorphTargets: UsageName = TEXT("MorphTargets"); break;
+	case MATUSAGE_SplineMesh: UsageName = TEXT("SplineMeshes"); break;
+	case MATUSAGE_InstancedStaticMeshes: UsageName = TEXT("InstancedStaticMeshes"); break;
+	case MATUSAGE_GeometryCollections: UsageName = TEXT("GeometryCollections"); break;
+	case MATUSAGE_Clothing: UsageName = TEXT("Clothing"); break;
+	case MATUSAGE_GeometryCache: UsageName = TEXT("GeometryCache"); break;
+	case MATUSAGE_Water: UsageName = TEXT("Water"); break;
+	case MATUSAGE_HairStrands: UsageName = TEXT("HairStrands"); break;
+	case MATUSAGE_LidarPointCloud: UsageName = TEXT("LidarPointCloud"); break;
+	case MATUSAGE_VirtualHeightfieldMesh: UsageName = TEXT("VirtualHeightfieldMesh"); break;
+	case MATUSAGE_Nanite: UsageName = TEXT("Nanite"); break;
+	case MATUSAGE_Voxels: UsageName = TEXT("Voxels"); break;
+	case MATUSAGE_Curves: UsageName = TEXT("Curves"); break;
+	case MATUSAGE_VolumetricCloud: UsageName = TEXT("VolumetricCloud"); break;
+	case MATUSAGE_HeterogeneousVolumes: UsageName = TEXT("HeterogeneousVolumes"); break;
+	case MATUSAGE_StaticMesh: UsageName = TEXT("StaticMesh"); break;
+	case MATUSAGE_EditorCompositing: UsageName = TEXT("EditorCompositing"); break;
+	case MATUSAGE_NeuralNetworks: UsageName = TEXT("NeuralNetworks"); break;
+	case MATUSAGE_MeshDeformer: UsageName = TEXT("MeshDeformer"); break;
+	case MATUSAGE_InstancedSkinnedMesh: UsageName = TEXT("InstancedSkinnedMesh"); break;
+	default: UE_LOGF(LogMaterial, Fatal, "Unknown material usage: %u", (int32)Usage);
+	};
+	return UsageName;
+}
+
+bool UMaterialInterface::CheckMaterialUsage(EMaterialUsage Usage)
+{
+	check(IsInGameThread());
+	return SetMaterialUsage(Usage);
+}
+
+bool UMaterialInterface::CheckMaterialUsage_Concurrent(EMaterialUsage Usage) const
+{
+	const uint32 UsageFlagBit = (1u << Usage);
+
+	bool bUsageSetSuccessfully = false;
+	if (NeedsSetMaterialUsage_Concurrent(bUsageSetSuccessfully, Usage))
+	{
+		if (IsInGameThread())
+		{
+			bUsageSetSuccessfully = const_cast<UMaterialInterface*>(this)->CheckMaterialUsage(Usage);
+		}
+		else
+		{
+			const uint32 PrevCacheMissMask = std::atomic_fetch_or(&UsageFlagCacheMiss, UsageFlagBit);
+			if ((PrevCacheMissMask & UsageFlagBit) == 0u)
+			{
+				struct FCallSMU
+				{
+					UMaterialInterface* Material;
+					EMaterialUsage Usage;
+
+					FCallSMU(UMaterialInterface* InMaterial, EMaterialUsage InUsage)
+						: Material(InMaterial)
+						, Usage(InUsage)
+					{
+					}
+
+					void Task()
+					{
+						Material->CheckMaterialUsage(Usage);
+					}
+				};
+				UE_LOGF(LogMaterial, Log, "Had to pass SMU back to game thread. Please fix material usage flag %ls on %ls", *GetUsageName(Usage), *GetPathNameSafe(this));
+
+				TSharedRef<FCallSMU, ESPMode::ThreadSafe> CallSMU = MakeShareable(new FCallSMU(const_cast<UMaterialInterface*>(this), Usage));
+
+				DECLARE_CYCLE_STAT(TEXT("FSimpleDelegateGraphTask.CheckMaterialUsage"),
+					STAT_FSimpleDelegateGraphTask_CheckMaterialUsage,
+					STATGROUP_TaskGraphTasks);
+
+				FSimpleDelegateGraphTask::CreateAndDispatchWhenReady(
+					FSimpleDelegateGraphTask::FDelegate::CreateThreadSafeSP(CallSMU, &FCallSMU::Task),
+					GET_STATID(STAT_FSimpleDelegateGraphTask_CheckMaterialUsage), NULL, ENamedThreads::GameThread_Local
+				);
+			}
+		}
+	}
+	else if ((UsageFlagCacheMiss.load(std::memory_order_relaxed) & UsageFlagBit) != 0u)
+	{
+		std::atomic_fetch_and(&UsageFlagCacheMiss, ~UsageFlagBit);
+	}
+
+	return bUsageSetSuccessfully;
+}
+
+bool UMaterialInterface::NeedsSetMaterialUsage_Concurrent(bool& bOutHasUsage, EMaterialUsage Usage) const
+{
+	bOutHasUsage = false;
+
+	// Material usage is only relevant for materials that can be applied onto a mesh / use with different vertex factories.
+	UMaterial const* BaseMaterial = GetMaterial_Concurrent();
+	if (BaseMaterial == nullptr)
+	{
+		return false;
+	}
+
+	const EMaterialDomain MaterialDomain = BaseMaterial->MaterialDomain;
+	if (MaterialDomain != MD_Surface && MaterialDomain != MD_DeferredDecal && MaterialDomain != MD_Volume && MaterialDomain != MD_UI)
+	{
+		return false;
+	}
+
+	// Check that the material has been flagged for use with the given usage flag.
+	if (!GetUsageByFlag(Usage) && !BaseMaterial->bUsedAsSpecialEngineMaterial)
+	{
+		const uint32 UsageFlagBit = (1u << Usage);
+		if ((UsageFlagWarnings & UsageFlagBit) == 0)
+		{
+			// This will be overwritten later by SetMaterialUsage, since we are saying that it needs to be called with the return value
+			return true;
+		}
+		else
+		{
+			// We have already warned about this, so we aren't going to warn or compile or set anything this time
+			return false;
+		}
+	}
+	
+	bOutHasUsage = true;
+	return false;
+}
 
 #undef LOCTEXT_NAMESPACE 

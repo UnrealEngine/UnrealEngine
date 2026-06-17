@@ -2,12 +2,16 @@
 
 #include "Materials/MaterialIREmitter.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialExpressionUtils.h"
 #include "Materials/MaterialIRModule.h"
 #include "Materials/MaterialIRModuleBuilder.h"
 #include "Materials/MaterialIRInternal.h"
 #include "Materials/MaterialExpressionTextureBase.h"
 #include "Materials/MaterialExternalCodeRegistry.h"
 #include "Materials/MaterialAggregate.h"
+#include "Materials/MaterialInterface.h"
+#include "Materials/MaterialIRExtern.h"
+#include "Shader/Preshader2.h"
 #include "Shader/ShaderTypes.h"
 #include "MaterialShared.h"
 #include "MaterialSharedPrivate.h"
@@ -16,6 +20,8 @@
 #include "Engine/Texture2D.h"
 #include "TextureResource.h"
 #include "RenderUtils.h"
+#include "Materials/SubstrateTranslatorCommon.h"
+#include "MaterialDomain.h"
 
 #if WITH_EDITOR
 
@@ -23,6 +29,13 @@ static TAutoConsoleVariable<bool> CVarMaterialIRDebugBreakOnPoison(
 	TEXT("r.Material.Translator.DebugBreakOnPoison"),
 	0,
 	TEXT("Whether the material translator break in the debugger when hitting a poison value in the IR.\n"),
+	ECVF_Default);
+
+static bool GAllowPreshaderOperators = true;
+static FAutoConsoleVariableRef CVarAllowPreshaderOperators(
+	TEXT("r.Material.Translator.AllowPreshaderOperators"),
+	GAllowPreshaderOperators,
+	TEXT("Chicken switch to disable preshader operator support, in case of stability issues."),
 	ECVF_Default);
 
 namespace MIR
@@ -85,11 +98,6 @@ FSwizzleMask::FSwizzleMask(bool bMaskX, bool bMaskY, bool bMaskZ, bool bMaskW)
 	}
 }
 
-FSwizzleMask FSwizzleMask::XYZ()
-{
-	return { EVectorComponent::X, EVectorComponent::Y, EVectorComponent::Z };
-}
-
 void FSwizzleMask::Append(EVectorComponent Component)
 {
 	check(NumComponents < 4);
@@ -125,14 +133,14 @@ struct FEmitter::FPrivate
 	// Registers a new value in the module.
 	static void PushValueToModule(FEmitter& Emitter, FValue* Value)
 	{
-		Emitter.Module->Values.Add(Value);
+		Emitter.Module->AddValue(Value);
 		Emitter.ValueSet.Add(Value);
 	}
 };
 
 // Creates a copy of specified array using the Module allocator and returns it.
 template <typename T>
-TConstArrayView<T> MakeArrayCopy(FEmitter& Emitter, TConstArrayView<T> Array)
+static TConstArrayView<T> MakeArrayCopy(FEmitter& Emitter, TConstArrayView<T> Array)
 {
 	T* Data = (T*)FEmitter::FPrivate::Allocate(Emitter, sizeof(T) * Array.Num(), alignof(T));
 	FMemory::Memcpy(Data, Array.GetData(), sizeof(T) * Array.Num());
@@ -169,6 +177,29 @@ static FComposite* MakeCompositePrototype(FEmitter& Emitter, FType Type, int Num
 	FMemory::Memzero(Value, SizeInBytes);
 	Value->Kind = VK_Composite;
 	Value->Type = Type;
+	if (Type.IsPrimitive() && !Type.IsDouble())
+	{
+		Value->SetSubgraphProperties(EGraphProperties::Uniform);
+	}
+
+	return Value;
+}
+
+// Emits a new value into the module, performing no de-duplication with existing values in the module.
+// NOTE: This function should **only** be used when emitting a "terminal" instruction that is known
+// to not have duplicates, condition checked externally by the caller.
+template <typename T>
+static T* EmitNew(FEmitter& Emitter, FType Type)
+{
+	// Otherwise, create a new value allocating the necessary memory in the module's arena.
+	T* Value = (T*)FEmitter::FPrivate::Allocate(Emitter, sizeof(T), alignof(T));
+	FMemory::Memzero(Value, sizeof(T));
+
+	// Set up the basics
+	Value->Kind = T::TypeKind;
+	Value->Type = Type;
+
+	FEmitter::FPrivate::PushValueToModule(Emitter, Value);
 
 	return Value;
 }
@@ -266,9 +297,9 @@ FValueRef FValueRef::ToPoison() const
 	return To(FPoison::Get());
 }
 
-/*--------------------------------- FFunctionHLSLDesc ---------------------------------*/
+/*----------------------------------- FFunctionDesc -----------------------------------*/
 
-bool FFunctionHLSLDesc::PushInputOnlyParameter(FName InName, FType InType)
+bool FFunctionDesc::PushInputOnlyParameter(FName InName, FType InType)
 {
 	// You must input-only parameters first, before the others.
 	check(!NumInputOutputParams && !NumOutputOnlyParams);
@@ -282,7 +313,7 @@ bool FFunctionHLSLDesc::PushInputOnlyParameter(FName InName, FType InType)
 	return true;
 }
 	
-bool FFunctionHLSLDesc::PushInputOutputParameter(FName InName, FType InType)
+bool FFunctionDesc::PushInputOutputParameter(FName InName, FType InType)
 {
 	checkf(!NumOutputOnlyParams, TEXT("You must input-output parameters before you push any output-only parameters."));
 
@@ -296,7 +327,7 @@ bool FFunctionHLSLDesc::PushInputOutputParameter(FName InName, FType InType)
 	return true;
 }
 	
-bool FFunctionHLSLDesc::PushOutputOnlyParameter(FName InName, FType InType)
+bool FFunctionDesc::PushOutputOnlyParameter(FName InName, FType InType)
 {
 	if (GetNumParameters() == MIR::MaxNumFunctionParameters)
 	{
@@ -323,13 +354,22 @@ void FEmitter::Error(FStringView Message)
 	Error.Expression = Expression;
 
 	// Add the node type to the error message
-	const int32 ChopCount = FCString::Strlen(TEXT("MaterialExpression"));
-	const FString& ErrorClassName = Expression->GetClass()->GetName();
-	
-	Error.Message.Appendf(TEXT("(Node %s) %s"), *ErrorClassName + ChopCount, Message.GetData());
+	if (Expression)
+	{
+		const int32 ChopCount = FCString::Strlen(TEXT("MaterialExpression"));
+		const FString& ErrorClassName = Expression->GetClass()->GetName();
+
+		Error.Message.Appendf(TEXT("(Node %s) %s"), *ErrorClassName + ChopCount, Message.GetData());
+	}
+	else
+	{
+		// Error without any associated expression being built.
+		Error.Message.Appendf(TEXT("%s"), Message.GetData());
+	}
 	
 	Module->Errors.Push(Error);
-	bCurrentExpressionHasErrors = true;
+
+	State = EState::Error;
 }
 
 /*--------------------------------- Type handling ----------------------------------*/
@@ -371,7 +411,7 @@ FType FEmitter::TryGetCommonType(FType A, FType B)
 
 FType FEmitter::GetCommonType(FType A, FType B)
 {
-	if (FType CommonType = TryGetCommonType(A, B))
+	if (FType CommonType = TryGetCommonType(A, B); !CommonType.IsPoison())
 	{
 		return CommonType;
 	}
@@ -468,20 +508,22 @@ FType FEmitter::GetMaterialAggregateAttributeType(const UMaterialAggregate* Aggr
 
 	switch (Aggregate->Attributes[AttributeIndex].Type)
 	{
-		case EMaterialAggregateAttributeType::Bool1: return FType::MakeVector(EScalarKind::Bool, 1);
-		case EMaterialAggregateAttributeType::Bool2: return FType::MakeVector(EScalarKind::Bool, 2);
-		case EMaterialAggregateAttributeType::Bool3: return FType::MakeVector(EScalarKind::Bool, 3);
-		case EMaterialAggregateAttributeType::Bool4: return FType::MakeVector(EScalarKind::Bool, 4);
-		case EMaterialAggregateAttributeType::ShadingModel: return FType::MakeShadingModel();
-		case EMaterialAggregateAttributeType::UInt1: return FType::MakeVector(EScalarKind::Int, 1);
-		case EMaterialAggregateAttributeType::UInt2: return FType::MakeVector(EScalarKind::Int, 2);
-		case EMaterialAggregateAttributeType::UInt3: return FType::MakeVector(EScalarKind::Int, 3);
-		case EMaterialAggregateAttributeType::UInt4: return FType::MakeVector(EScalarKind::Int, 4);
+		case EMaterialAggregateAttributeType::Bool1: return FType::MakeVector(EScalarKind::Boolean, 1);
+		case EMaterialAggregateAttributeType::Bool2: return FType::MakeVector(EScalarKind::Boolean, 2);
+		case EMaterialAggregateAttributeType::Bool3: return FType::MakeVector(EScalarKind::Boolean, 3);
+		case EMaterialAggregateAttributeType::Bool4: return FType::MakeVector(EScalarKind::Boolean, 4);
+		case EMaterialAggregateAttributeType::ShadingModel: return FType::MakeIntScalar();
+		case EMaterialAggregateAttributeType::UInt1: return FType::MakeVector(EScalarKind::Integer, 1);
+		case EMaterialAggregateAttributeType::UInt2: return FType::MakeVector(EScalarKind::Integer, 2);
+		case EMaterialAggregateAttributeType::UInt3: return FType::MakeVector(EScalarKind::Integer, 3);
+		case EMaterialAggregateAttributeType::UInt4: return FType::MakeVector(EScalarKind::Integer, 4);
 		case EMaterialAggregateAttributeType::Float1: return FType::MakeVector(EScalarKind::Float, 1);
 		case EMaterialAggregateAttributeType::Float2: return FType::MakeVector(EScalarKind::Float, 2);
+		case EMaterialAggregateAttributeType::Normal:
 		case EMaterialAggregateAttributeType::Float3: return FType::MakeVector(EScalarKind::Float, 3);
 		case EMaterialAggregateAttributeType::Float4: return FType::MakeVector(EScalarKind::Float, 4);
-		case EMaterialAggregateAttributeType::MaterialAttributes: return FType::MakeAggregate(UMaterialAggregate::GetMaterialAttributes());
+		case EMaterialAggregateAttributeType::MaterialAttributes: return FType::MakeAggregate(MaterialAttributesAggregate::Get());
+		case EMaterialAggregateAttributeType::SubstrateData: return FType::MakeSubstrateData();
 		case EMaterialAggregateAttributeType::Aggregate: return FType::MakeAggregate(Aggregate->Attributes[AttributeIndex].Aggregate.Get());
 		default: UE_MIR_UNREACHABLE();
 	}
@@ -491,7 +533,14 @@ FType FEmitter::GetMaterialAggregateAttributeType(const UMaterialAggregate* Aggr
 
 FValueRef FEmitter::TryInput(const FExpressionInput* InInput)
 {
-	return FValueRef{ Internal::FetchValueFromExpressionInput(BuilderImpl, InInput), InInput };
+	TOptional<FValue*> Result = Internal::RequestInputValue(BuilderImpl, InInput);
+	if (!Result.IsSet())
+	{
+		check(bExpressionRequestsInputsOnDemand);
+		State = EState::Pending;
+		return { FPoison::Get(), InInput };
+	}
+	return FValueRef{ Result.GetValue(), InInput };
 }
 
 FValueRef FEmitter::Input(const FExpressionInput* InInput)
@@ -559,9 +608,15 @@ FValueRef FEmitter::InputDefaultFloat4(const FExpressionInput* Input, UE::Math::
 	return Value ? Value : Value.To(ConstantFloat4(Default));
 }
 
+FValueRef FEmitter::InputDefault(const FExpressionInput* Input, FValueRef Default)
+{
+	FValueRef Value = TryInput(Input);
+	return Value ? Value : Default;
+}
+
 FValueRef FEmitter::CheckTypeIsKind(FValueRef Value, ETypeKind Kind)
 {
-	if (Value.IsValid() && Value->Type.Is(Kind))
+	if (Value.IsValid() && !Value->Type.Is(Kind))
 	{
 		Errorf(Value, TEXT("Expected a '%s' value, got a '%s' instead."), TypeKindToString(Kind), *Value->Type.GetSpelling());
 		return Value.ToPoison();
@@ -629,6 +684,28 @@ FValueRef FEmitter::CheckIsVector(FValueRef Value)
 	return Value;
 }
 
+FValueRef FEmitter::CheckIsVector(FValueRef Value, int32 MinNumComponents, int32 MaxNumComponents)
+{
+	Value = CheckIsVector(Value);
+	if (Value.IsValid())
+	{
+		int32 NumComponents = Value->Type.AsPrimitive()->NumComponents();
+		if (NumComponents < MinNumComponents)
+		{
+			(MinNumComponents == MaxNumComponents) 
+			? Errorf(Value, TEXT("Expected a vector value of exactly %d components, got a '%s' instead."), MinNumComponents, *Value->Type.GetSpelling())
+			: Errorf(Value, TEXT("Expected a vector value of at least %d components, got a '%s' instead."), MinNumComponents, *Value->Type.GetSpelling());
+			return Value.ToPoison();
+		}
+		if (NumComponents > MaxNumComponents)
+		{
+			Errorf(Value, TEXT("Expected a vector value of at most %d components, got a '%s' instead."), MaxNumComponents, *Value->Type.GetSpelling());
+			return Value.ToPoison();
+		}
+	}
+	return Value;
+}
+
 FValueRef FEmitter::CheckIsScalarOrVector(FValueRef Value)
 {
 	if (Value.IsValid() && (!Value->Type.AsPrimitive() || Value->Type.GetPrimitive().IsMatrix()))
@@ -678,6 +755,50 @@ FValueRef FEmitter::CheckIsAggregate(FValueRef Value, const UMaterialAggregate* 
 	return Value;
 }
 
+void FEmitter::CheckMaterialDomainIsAnyOf(TConstArrayView<EMaterialDomain> Domains)
+{
+	if (Domains.Contains(BaseMaterial->MaterialDomain))
+	{
+		return;
+	}
+
+	// Report the error message.
+	FString ErrorMessage = TEXT("Expression does not support material domain '");
+	ErrorMessage += StaticEnum<EMaterialDomain>()->GetValueAsString(BaseMaterial->MaterialDomain);
+	ErrorMessage += TEXTVIEW("' (supported are ");
+
+	for (int32 i = 0; i < Domains.Num(); ++i)
+	{
+		if (i > 0)
+		{
+			ErrorMessage += TEXTVIEW(", ");
+		}
+		ErrorMessage += StaticEnum<EMaterialDomain>()->GetValueAsString(Domains[i]);
+	}
+	ErrorMessage += TEXTVIEW(")");
+
+	Error(ErrorMessage);
+}
+
+void FEmitter::CheckMaterialHasUsageFlag(EMaterialUsage UsageFlag)
+{
+	if (!MaterialInterface->GetUsageByFlag(UsageFlag))
+	{
+		Errorf(TEXT("This expression requires the material to enable usage flags %s."), *StaticEnum<EMaterialUsage>()->GetValueAsString(UsageFlag));
+	}
+}
+
+void FEmitter::CheckFeatureLevelIsAtLeast(ERHIFeatureLevel::Type MinFeatureLevel)
+{
+	if (GetFeatureLevel() < MinFeatureLevel)
+	{
+		FString FeatureLevelName, MinFeatureLevelName;
+		GetFeatureLevelName(GetFeatureLevel(), FeatureLevelName);
+		GetFeatureLevelName(MinFeatureLevel, MinFeatureLevelName);
+		Errorf(TEXT("Expression not supported with feature level %s. %s or higher required."), *FeatureLevelName, *MinFeatureLevelName);
+	}
+}
+
 bool FEmitter::ToConstantBool(FValueRef Value)
 {
 	if (!Value.IsValid())
@@ -702,15 +823,9 @@ bool FEmitter::ToConstantBool(FValueRef Value)
 
 FEmitter& FEmitter::Output(int32 OutputIndex, FValueRef Value)
 {
-	Output(Expression->GetOutput(OutputIndex), Value);
-	return *this;
-}
-
-FEmitter& FEmitter::Output(const FExpressionOutput* ExpressionOutput, FValueRef Value)
-{
-	if (Value)
+	if (Value.IsValid())
 	{
-		Internal::BindValueToExpressionOutput(BuilderImpl, ExpressionOutput, Value);
+		Output(Expression->GetOutput(OutputIndex), Value);
 	}
 	return *this;
 }
@@ -737,15 +852,64 @@ static MIR::FSwizzleMask GetSwizzleMaskFromExpressionOutputMask(const FExpressio
 	return SwizzleMask;
 }
 
-FEmitter& FEmitter::Outputs(const TConstArrayView<FExpressionOutput>& ExpressionOutputs, FValueRef Value)
+FEmitter& FEmitter::Output(const FExpressionOutput* ExpressionOutput, FValueRef Value)
 {
-	for (const FExpressionOutput& CurrentOutput : ExpressionOutputs)
+	if (Value.IsValid())
 	{
-		// Apply component swizzling for each expression output but use unmodified input value if swizzling is redundant (i.e. XYZW vector)
-		const MIR::FSwizzleMask SwizzleMask = GetSwizzleMaskFromExpressionOutputMask(CurrentOutput);
-		Output(&CurrentOutput, SwizzleMask.IsXYZW() ? Value : Swizzle(Value, SwizzleMask));
+		Internal::BindValueToExpressionOutput(BuilderImpl, ExpressionOutput, Value);
 	}
 	return *this;
+}
+
+FEmitter& FEmitter::OutputsWithComponentMask(FValueRef Value)
+{
+	for (const FExpressionOutput& ExpressionOutput : Expression->GetOutputs())
+	{
+		// Get the swizzle mask from this expression output component mask
+		FSwizzleMask SwizzleMask = GetSwizzleMaskFromExpressionOutputMask(ExpressionOutput);
+
+		// Apply the output's swizzle mask to the value
+		FValueRef OutputValue = SwizzleMask.NumComponents > 0 ? Swizzle(Value, SwizzleMask) : Value;
+
+		// Bind the resulting value to the output
+		Output(&ExpressionOutput, OutputValue);
+	}
+	return *this;
+}
+
+/*------------------------------- Subgraph management ------------------------------*/
+
+void FEmitter::Subgraph(int32 NumInputs, TArrayView<FSubgraphOutputMapping> Outputs)
+{
+	Internal::DeclareSubgraph(BuilderImpl, NumInputs, Outputs);
+}
+
+FValueRef FEmitter::TrySubgraphInput(int32 InputIndex)
+{
+	TOptional<FValue*> Result = Internal::RequestSubgraphInputValue(BuilderImpl, InputIndex);
+	if (!Result.IsSet())
+	{
+		check(bExpressionRequestsInputsOnDemand);
+		State = EState::Pending;
+		return { FPoison::Get(), nullptr };
+	}
+	return FValueRef{ Result.GetValue(), nullptr };
+}
+
+FValueRef FEmitter::SubgraphInput(int32 InputIndex)
+{
+	FValueRef Value = TrySubgraphInput(InputIndex);
+	if (!Value)
+	{
+		Errorf(TEXT("Missing subgraph input %d."), InputIndex);
+		return Value.ToPoison();
+	}
+	return Value;
+}
+
+UMaterialExpression* FEmitter::GetSubgraphExpression()
+{
+	return Internal::GetSubgraphExpression(BuilderImpl);
 }
 
 /*------------------------------- Constants emission -------------------------------*/
@@ -809,8 +973,8 @@ FValueRef FEmitter::ConstantZero(EScalarKind Kind)
 {
 	switch (Kind)
 	{
-		case EScalarKind::Bool: return ConstantFalse();
-		case EScalarKind::Int: return ConstantInt(0);
+		case EScalarKind::Boolean: return ConstantFalse();
+		case EScalarKind::Integer: return ConstantInt(0);
 		case EScalarKind::Float: return ConstantFloat(0.0f);
 		case EScalarKind::Double: return ConstantDouble(0.0);
 		default: UE_MIR_UNREACHABLE();
@@ -821,8 +985,8 @@ FValueRef FEmitter::ConstantOne(EScalarKind Kind)
 {
 	switch (Kind)
 	{
-		case EScalarKind::Bool: return ConstantTrue();
-		case EScalarKind::Int: return ConstantInt(1);
+		case EScalarKind::Boolean: return ConstantTrue();
+		case EScalarKind::Integer: return ConstantInt(1);
 		case EScalarKind::Float: return ConstantFloat(1.0f);
 		case EScalarKind::Double: return ConstantDouble(1.0);
 		default: UE_MIR_UNREACHABLE();
@@ -833,8 +997,8 @@ FValueRef FEmitter::ConstantScalar(EScalarKind Kind, TDouble Value)
 {
 	switch (Kind)
 	{
-		case EScalarKind::Bool: return ConstantBool(Value != 0.0f);
-		case EScalarKind::Int: return ConstantInt(TInteger(Value));
+		case EScalarKind::Boolean: return ConstantBool(Value != 0.0f);
+		case EScalarKind::Integer: return ConstantInt(TInteger(Value));
 		case EScalarKind::Float: return ConstantFloat(TFloat(Value));
 		case EScalarKind::Double: return ConstantDouble(Value);
 		default: UE_MIR_UNREACHABLE();
@@ -882,7 +1046,7 @@ FValueRef FEmitter::ConstantBool4(bool InX, bool InY, bool InZ, bool InW)
 
 FValueRef FEmitter::ConstantInt(TInteger InX)
 {
-	FConstant Scalar = MakePrototype<FConstant>(FType::MakeScalar(EScalarKind::Int));
+	FConstant Scalar = MakePrototype<FConstant>(FType::MakeScalar(EScalarKind::Integer));
 	Scalar.Integer = InX;
 	return EmitPrototype(*this, Scalar);
 }
@@ -915,6 +1079,7 @@ FValueRef FEmitter::ConstantFloat(TFloat InX)
 {
 	FConstant Scalar = MakePrototype<FConstant>(FType::MakeScalar(EScalarKind::Float));
 	Scalar.Float = InX;
+	Scalar.SetSubgraphProperties(EGraphProperties::Uniform);
 	return EmitPrototype(*this, Scalar);
 }
 
@@ -949,6 +1114,30 @@ FValueRef FEmitter::ConstantDouble(TDouble InX)
 	return EmitPrototype(*this, Scalar);
 }
 
+FValueRef FEmitter::ConstantDouble2(UE::Math::TVector2<TDouble> InValue)
+{
+	FValueRef X = ConstantDouble(InValue.X);
+	FValueRef Y = ConstantDouble(InValue.Y);
+	return Vector2(X, Y);
+}
+
+FValueRef FEmitter::ConstantDouble3(UE::Math::TVector<TDouble> InValue)
+{
+	FValueRef X = ConstantDouble(InValue.X);
+	FValueRef Y = ConstantDouble(InValue.Y);
+	FValueRef Z = ConstantDouble(InValue.Z);
+	return Vector3(X, Y, Z);
+}
+
+FValueRef FEmitter::ConstantDouble4(UE::Math::TVector4<TDouble> InValue)
+{
+	FValueRef X = ConstantDouble(InValue.X);
+	FValueRef Y = ConstantDouble(InValue.Y);
+	FValueRef Z = ConstantDouble(InValue.Z);
+	FValueRef W = ConstantDouble(InValue.W);
+	return Vector4(X, Y, Z, W);
+}
+
 /*--------------------- Other non-instruction values emission ---------------------*/
 
 FValueRef FEmitter::Poison()
@@ -960,11 +1149,19 @@ FValueRef FEmitter::Poison()
 	return FPoison::Get();
 }
 
-FValueRef FEmitter::ExternalInput(EExternalInput Id, uint32 UserData)
+FValueRef FEmitter::AnalysisError(FType Type, FStringView Message)
 {
-	FExternalInput Prototype = MakePrototype<FExternalInput>(GetExternalInputType(Id));
+	FAnalysisError* Error = EmitNew<FAnalysisError>(*this, Type);
+	Error->Expression = Expression;
+	Error->Message = Module->InternString(Message);
+	return Error;
+}
+
+FValueRef FEmitter::Builtin(EBuiltin Id)
+{
+	FType Type = FType::MakeFloatScalar();
+	FBuiltin Prototype = MakePrototype<FBuiltin>(Type);
 	Prototype.Id = Id;
-	Prototype.UserData = UserData;
 	return EmitPrototype(*this, Prototype);
 }
 
@@ -975,34 +1172,65 @@ FValueRef FEmitter::MaterialParameterCollection(UMaterialParameterCollection* Co
 	return EmitPrototype(*this, Prototype);
 }
 
-FValueRef FEmitter::ShadingModel(EMaterialShadingModel Id)
+FValueRef FEmitter::NamedPrimitiveUniform(FName Name, FValueRef DefaultConstant)
 {
-	// If the shading model is masked out, fallback to default shading model
-	uint32 PlatformShadingModelsMask = GetPlatformShadingModelsMask(GetShaderPlatform());
-	if ((PlatformShadingModelsMask & (1u << (uint32)Id)) == 0)
+	if (!DefaultConstant->Type.AsPrimitive())
 	{
-		Id = MSM_DefaultLit;
+		Error(TEXT("Default value must have primitive type."));
+		return Poison();
 	}
 
-	FShadingModel Prototype = MakePrototype<FShadingModel>(FType::MakeShadingModel());
-	Prototype.Id = Id;
-	return EmitPrototype(*this, Prototype);
+	FPrimitive Primitive = DefaultConstant->Type.GetPrimitive();
+	if (Primitive.IsMatrix())
+	{
+		Error(TEXT("Matrix primitive uniforms are unsupported."));
+		return Poison();
+	}
+
+	if (!DefaultConstant->IsConstant())
+	{
+		Error(TEXT("Default value is expected to be constant."));
+		return Poison();
+	}
+
+	FPrimitiveUniform Proto = MakePrototype<FPrimitiveUniform>(DefaultConstant->Type);
+	Proto.Name = FScriptName{ Name };
+	Proto.DefaultConstant = DefaultConstant; 
+	Proto.Analysis_UniformIndex = -1;
+	Proto.SetSubgraphProperties(EGraphProperties::HasParameter | EGraphProperties::Uniform);
+
+	return EmitPrototype(*this, Proto);
 }
 
-FValueRef FEmitter::TextureObject(UTexture* Texture, EMaterialSamplerType SamplerType)
+FValueRef FEmitter::TextureUniform(FName Name, UTexture* Texture, EMaterialSamplerType SamplerType)
 {
 	check(Texture);
+
+	// @massimo.tristano move this to ExpressionsIR.cpp
 	FString SamplerTypeError;
-	if (!UMaterialExpressionTextureBase::VerifySamplerType(GetShaderPlatform(), GetTargetPlatform(), Texture, SamplerType, SamplerTypeError))
+	if (!MaterialExpressionUtils::VerifySamplerType(GetShaderPlatform(), GetTargetPlatform(), Texture, SamplerType, SamplerTypeError))
 	{
 		Errorf(TEXT("%s"), *SamplerTypeError);
 		return Poison();
 	}
 
-	FTextureObject Proto = MakePrototype<FTextureObject>(FType::MakeTexture());
+	// When virtual texturing is disabled we need to fall back to texture 2D.
+	FType TextureType = FType::FromMaterialValueType(Texture->GetMaterialType());
+	if (TextureType.IsVirtualTexture() && !UseVirtualTexturing(GetShaderPlatform()))
+	{
+		TextureType = FType::MakeTexture2D();
+	}
+
+	FTextureUniform Proto = MakePrototype<FTextureUniform>(TextureType);
+	Proto.Name = FScriptName{ Name };
 	Proto.Texture = Texture;
 	Proto.SamplerType = SamplerType;
-	Proto.Analysis_UniformParameterIndex = INDEX_NONE;
+	Proto.Analysis_UniformIndex = INDEX_NONE;
+	
+	// This needs to flagged as Uniform, because it may be referenced as a child of FPreshaderParameter, which we want to be Uniform.
+	// Uniform status on a graph node requires all children of the node to also be Uniformn.
+	Proto.SetSubgraphProperties(EGraphProperties::Uniform);
+	
 	return EmitPrototype(*this, Proto);
 }
 
@@ -1038,212 +1266,37 @@ static EMaterialSamplerType DemoteSamplerTypeFromVTtoST(EMaterialSamplerType InS
 	return InSamplerType;
 }
 
-static bool IsVirtualTexture(FValueRef Texture)
+FValueRef FEmitter::VirtualTextureUniform(FName Name, URuntimeVirtualTexture* VirtualTexture, int32 VTLayerIndex, int32 VTPageTableIndex)
 {
-	if (FUniformParameter* UniformParameter = Texture->As<FUniformParameter>())
-	{
-		return IsVirtualSamplerType(UniformParameter->SamplerType);
-	}
-	if (FTextureObject* TextureObject = Texture->As<FTextureObject>())
-	{
-		return (TextureObject->Texture->GetMaterialType() & MCT_TextureVirtual) != 0;
-	}
-	if (Texture->IsA(VK_RuntimeVirtualTextureObject))
-	{
-		return true;
-	}
-	return false;
-}
+	check(VirtualTexture);
+	check(VTLayerIndex >= INT16_MIN && VTLayerIndex <= INT16_MAX);
+	check(VTPageTableIndex >= 0 && VTPageTableIndex <= UINT16_MAX);
 
-// Returns this value's texture sampler type if it has one (SAMPLERTYPE_MAX otherwise).
-static EMaterialSamplerType GetValueMaterialSamplerType(FValueRef Value)
-{
-	if (MIR::FTextureObject* TextureObject = MIR::As<MIR::FTextureObject>(Value))
-	{
-		return TextureObject->SamplerType;
-	}
-	if (MIR::FRuntimeVirtualTextureObject* RVTextureObject = MIR::As<MIR::FRuntimeVirtualTextureObject>(Value))
-	{
-		return RVTextureObject->SamplerType;
-	}
-	if (MIR::FUniformParameter* UniformParameter = MIR::As<MIR::FUniformParameter>(Value))
-	{
-		return UniformParameter->SamplerType;
-	}
-	return SAMPLERTYPE_MAX;
-}
+	FVirtualTextureUniform Proto = MakePrototype<FVirtualTextureUniform>(FType::MakeRuntimeVirtualTexture());
+	Proto.Name = FScriptName{ Name };
+	Proto.VirtualTexture = VirtualTexture;
+	Proto.VTLayerIndex = VTLayerIndex;
+	Proto.VTPageTableIndex = VTPageTableIndex;
+	Proto.Analysis_UniformIndex = INDEX_NONE;
 
-static EMaterialSamplerType MapSamplerTypeForTexture(FValueRef InTexture, EMaterialSamplerType InSamplerType)
-{
-	// Can't sample with virtual texturing if input texture is not a virtual texture
-	if (InSamplerType == SAMPLERTYPE_MAX)
-	{
-		InSamplerType = GetValueMaterialSamplerType(InTexture);
-	}
-	return IsVirtualTexture(InTexture) ? PromoteSamplerTypeFromSTtoVT(InSamplerType) : DemoteSamplerTypeFromVTtoST(InSamplerType);
-}
+	// This needs to flagged as Uniform, because it may be referenced as a child of FPreshaderParameter, which we want to be Uniform.
+	// Uniform status on a graph node requires all children of the node to also be Uniformn.
+	Proto.SetSubgraphProperties(EGraphProperties::Uniform);
 
-static FValueRef VTPageTableLoadFromSamplerSource(
-	FEmitter& Em, FValueRef Texture, const FTextureSampleBaseAttributes& BaseAttributes, FValueRef TexCoord,
-	FValueRef TexCoordDdx = {}, FValueRef TexCoordDdy = {}, ETextureMipValueMode MipValueMode = TMVM_None, FValueRef MipValue = {})
-{
-	// Cast input texture to UTexture. If it's a URuntimeVirtualTexture, we accept the cast to be null when passed to GetTextureAddressForSamplerSource().
-	TextureAddress StaticAddressX = TA_Wrap;
-	TextureAddress StaticAddressY = TA_Wrap;
-	TextureAddress StaticAddressZ = TA_Wrap;
-	UE::MaterialTranslatorUtils::GetTextureAddressForSamplerSource(Cast<UTexture>(Texture->GetTextureObject()), BaseAttributes.SamplerSourceMode, StaticAddressX, StaticAddressY, StaticAddressZ);
-
-	return Em.VTPageTableLoad(Texture, StaticAddressX, StaticAddressY, TexCoord, TexCoordDdx, TexCoordDdy, BaseAttributes.bEnableFeedback, BaseAttributes.bIsAdaptive, MipValueMode, MipValue);
-}
-
-FValueRef FEmitter::RuntimeVirtualTextureObject(URuntimeVirtualTexture* RVTexture, EMaterialSamplerType SamplerType, int32 VTLayerIndex, int32 VTPageTableIndex)
-{
-	check(RVTexture);
-	check(IsVirtualSamplerType(SamplerType));
-
-	FRuntimeVirtualTextureObject Prototype = MakePrototype<FRuntimeVirtualTextureObject>(FType::MakeRuntimeVirtualTexture());
-	Prototype.RVTexture = RVTexture;
-	Prototype.SamplerType = PromoteSamplerTypeFromSTtoVT(SamplerType);
-	Prototype.VTLayerIndex = VTLayerIndex;
-	Prototype.VTPageTableIndex = VTPageTableIndex;
-	Prototype.Analysis_UniformParameterIndex = INDEX_NONE;
-	return EmitPrototype(*this, Prototype);
-}
-
-FValueRef FEmitter::Parameter(FName Name, FMaterialParameterMetadata& Metadata, EMaterialSamplerType SamplerType, int32 VTLayerIndex, int32 VTPageTableIndex)
-{
-	// Helper local function that register a parameter (info and metadata) to the module, and returns some uint32 ID.
-	auto RegisterParameter = [] (FMaterialIRModule* InModule, FMaterialParameterInfo InInfo, const FMaterialParameterMetadata& InMetadata) -> uint32
-	{
-		uint32 Id;
-		if (Internal::Find(InModule->ParameterInfoToId, InInfo, Id))
-		{
-			check(InModule->ParameterIdToData[Id].Get<FMaterialParameterMetadata>().Value == InMetadata.Value);
-			return Id;
-		}
-
-		Id = InModule->ParameterIdToData.Num();
-		InModule->ParameterInfoToId.Add(InInfo, Id);
-		InModule->ParameterIdToData.Push({ InInfo, InMetadata });
-		return Id;
-	};
-
-	auto MakeUniformParameter = [this, &RegisterParameter](
-		FType Type, FMaterialParameterInfo InInfo, const FMaterialParameterMetadata& InMetadata,
-		EMaterialSamplerType InSamplerType = SAMPLERTYPE_Color, int32 VTLayerIndex = INDEX_NONE, int32 VTPageTableIndex = INDEX_NONE) -> FValueRef
-	{
-		FUniformParameter Prototype = MakePrototype<FUniformParameter>(MoveTemp(Type));
-		Prototype.ParameterIdInModule = RegisterParameter(Module, MoveTemp(InInfo), InMetadata);
-		Prototype.SamplerType = InSamplerType;
-		Prototype.VTLayerIndex = VTLayerIndex;
-		Prototype.VTPageTableIndex = VTPageTableIndex;
-		Prototype.Analysis_UniformParameterIndex = INDEX_NONE;
-		return EmitPrototype(*this, Prototype);
-	};
-
-	FMaterialParameterInfo Info{ Name };
-
-	switch (Metadata.Value.Type)
-	{
-		case EMaterialParameterType::Scalar:
-		{
-			if (Metadata.PrimitiveDataIndex != INDEX_NONE)
-			{
-				return CustomPrimitiveData(Metadata.PrimitiveDataIndex);
-			}
-			return MakeUniformParameter(FType::MakeFloatScalar(), Info, Metadata);
-		}
-
-		case EMaterialParameterType::Vector:
-		case EMaterialParameterType::DoubleVector:
-		{
-			if (Metadata.PrimitiveDataIndex != INDEX_NONE)
-			{
-				FValue* X = CustomPrimitiveData(Metadata.PrimitiveDataIndex + 0);
-				FValue* Y = CustomPrimitiveData(Metadata.PrimitiveDataIndex + 1);
-				FValue* Z = CustomPrimitiveData(Metadata.PrimitiveDataIndex + 2);
-				FValue* W = CustomPrimitiveData(Metadata.PrimitiveDataIndex + 3);
-				return Vector4(X, Y, Z, W);
-			}
-
-			const EScalarKind ScalarKind = Metadata.Value.Type == EMaterialParameterType::Vector ? EScalarKind::Float : EScalarKind::Double;
-			return MakeUniformParameter(FType::MakeVector(ScalarKind, 4), Info, Metadata);
-		}
-
-		case EMaterialParameterType::Texture:
-		case EMaterialParameterType::Font:
-		{
-			return MakeUniformParameter(FType::MakeTexture(), Info, Metadata, SamplerType);
-		}
-
-		case EMaterialParameterType::RuntimeVirtualTexture:
-		{
-			return MakeUniformParameter(FType::MakeRuntimeVirtualTexture(), Info, Metadata, PromoteSamplerTypeFromSTtoVT(SamplerType), VTLayerIndex, VTPageTableIndex);
-		}
-
-		case EMaterialParameterType::StaticSwitch:
-		{
-			// Apply eventual parameter override
-			for (const FStaticSwitchParameter& Param : StaticParameterSet->GetRuntime().StaticSwitchParameters)
-			{
-				if (Param.IsOverride() && Param.ParameterInfo.Name == Name)
-				{
-					Metadata.Value.Bool[0] = Param.Value;
-					break;
-				}
-			}
-			return ConstantBool(Metadata.Value.Bool[0]);
-		}
-
-		case EMaterialParameterType::StaticComponentMask:
-		{
-			// Apply eventual parameter override
-			for (const FStaticComponentMaskParameter& Param : StaticParameterSet->EditorOnly.StaticComponentMaskParameters)
-			{
-				if (Param.IsOverride() && Param.ParameterInfo.Name == Name)
-				{
-					Metadata.Value.Bool[0] = Param.R;
-					Metadata.Value.Bool[1] = Param.G;
-					Metadata.Value.Bool[2] = Param.B;
-					Metadata.Value.Bool[3] = Param.A;
-					break;
-				}
-			}
-
-			return ConstantBool4(Metadata.Value.Bool[0], Metadata.Value.Bool[1], Metadata.Value.Bool[2], Metadata.Value.Bool[3]);
-		}
-
-		default:
-			UE_MIR_TODO();
-	}
-}
-
-UObject* FEmitter::GetTextureFromValue(MIR::FValueRef Texture)
-{
-	if (!Texture)
-	{
-		return nullptr;
-	}
-	// Handle case for uniform parameters here because their metadata is stored in the IR module, which the emitter has access to.
-	if (FUniformParameter* UniformParameter = Texture->As<FUniformParameter>())
-	{
-		const FMaterialParameterMetadata& ParameterMetadata = Module->GetParameterMetadata(UniformParameter->ParameterIdInModule);
-		return ParameterMetadata.Value.AsTextureObject();
-	}
-	return Texture->GetTextureObject();
+	return EmitPrototype(*this, Proto);
 }
 
 // For now, only a small subset of opcodes are supported: TextureSize, TexelSize, and RuntimeVirtualTextureUniform.
-FValueRef FEmitter::PreshaderParameter(FType Type, UE::Shader::EPreshaderOpcode Opcode, FValueRef SourceParameter, FPreshaderParameterPayload Payload)
+FValueRef FEmitter::PreshaderParameter(FType Type, EPreshader2Opcode Opcode, FValueRef SourceParameter, FPreshaderParameterPayload Payload)
 {
 	checkf(
-		Opcode == UE::Shader::EPreshaderOpcode::TextureSize ||
-		Opcode == UE::Shader::EPreshaderOpcode::TexelSize ||
-		Opcode == UE::Shader::EPreshaderOpcode::RuntimeVirtualTextureUniform,
+		Opcode == EPreshader2Opcode::TextureSize ||
+		Opcode == EPreshader2Opcode::TexelSize ||
+		Opcode == EPreshader2Opcode::RuntimeVirtualTextureUniform,
 		TEXT("Preshader opcode (0x%X) not supported for parameters in new material translator"), (int32)Opcode
 	);
 
-	UObject* SourceParameterTexture = GetTextureFromValue(SourceParameter);
+	UObject* SourceParameterTexture = SourceParameter->GetTextureObject();
 	if (!SourceParameterTexture)
 	{
 		Error(TEXT("Missing default texture from source parameter"));
@@ -1253,8 +1306,10 @@ FValueRef FEmitter::PreshaderParameter(FType Type, UE::Shader::EPreshaderOpcode 
 	FPreshaderParameter Prototype = MakePrototype<FPreshaderParameter>(Type);
 	Prototype.SourceParameter = SourceParameter;
 	Prototype.Opcode = Opcode;
-	Prototype.TextureIndex = Material->GetReferencedTextures().Find(SourceParameterTexture);
+	Prototype.TextureIndex = MaterialInterface->GetDefaultTextureIdx(SourceParameterTexture);
 	Prototype.Payload = MoveTemp(Payload);
+	Prototype.SetSubgraphProperties(EGraphProperties::HasParameter | EGraphProperties::Uniform);
+
 	return EmitPrototype(*this, Prototype);
 }
 
@@ -1264,239 +1319,262 @@ FValueRef FEmitter::CustomPrimitiveData(uint32 PrimitiveDataIndex)
 	return {};
 }
 
-FValueRef FEmitter::SceneTexture(ESceneTextureId SceneTextureId)
-{
-	FScreenTexture Proto = MakePrototype<FScreenTexture>(MIR::FType::MakeIntScalar());
-	Proto.TextureKind = EScreenTexture::SceneTexture;
-	Proto.Id = SceneTextureId;
-	return EmitPrototype(*this, Proto);
-}
-
-FValueRef FEmitter::UserSceneTexture(FName UserSceneTexture)
-{
-	FScreenTexture Proto = MakePrototype<FScreenTexture>(MIR::FType::MakeIntScalar());
-	Proto.TextureKind = EScreenTexture::UserSceneTexture;
-	Proto.Id = PPI_UserSceneTexture0;				// Actual ID determined later during MIR lowering
-	Proto.UserSceneTexture = UserSceneTexture;
-	return EmitPrototype(*this, Proto);
-}
-
-FValueRef FEmitter::DBufferTexture(EDBufferTextureId DBufferId)
-{
-	FScreenTexture Proto = MakePrototype<FScreenTexture>(MIR::FType::MakeIntScalar());
-	Proto.TextureKind = EScreenTexture::DBufferTexture;
-	Proto.DBufferId = DBufferId;
-	return EmitPrototype(*this, Proto);
-}
-
-FValueRef FEmitter::ScreenTexture(EScreenTexture TextureKind)
-{
-	check(TextureKind != EScreenTexture::SceneTexture && TextureKind != EScreenTexture::UserSceneTexture && TextureKind != EScreenTexture::DBufferTexture);
-	FScreenTexture Proto = MakePrototype<FScreenTexture>(MIR::FType::MakeIntScalar());
-	Proto.TextureKind = TextureKind;
-	Proto.Id = PPI_SceneColor;					// Ignored
-	return EmitPrototype(*this, Proto);
-}
-
 /*------------------------------ Instruction emission ------------------------------*/
 
-FSetMaterialOutput* FEmitter::SetMaterialOutput(EMaterialProperty InProperty, FValue* Arg)
+// Helper function to create a single SetMaterialOutput instruction. It is used to create
+// the final instruction for both base material attributes and custom outputs.
+static FSetMaterialOutput* CreateSetMaterialOutput(FEmitter& Em, FMaterialIRModule* Module, FStringView Name, EMaterialProperty Property, EMaterialOutputFrequency Frequency, FValueRef Arg)
 {
-	FSetMaterialOutput Proto = MakePrototype<FSetMaterialOutput>(FType::MakeVoid());
-	Proto.Property           = InProperty;
-	Proto.Arg                = Arg;
-	
-	FSetMaterialOutput* Instr = static_cast<FSetMaterialOutput*>(EmitPrototype(*this, Proto).Value);
+	// Material attributes is not a real material attribute, the translator should never create a SetMaterialOutput on this property.
+	check(Property != MP_MaterialAttributes); 
+
+	// Create the set material output instruction.
+	FSetMaterialOutput* Instr = EmitNew<FSetMaterialOutput>(Em, FType::MakeVoid());
+	Instr->Property           = Property;
+	Instr->Frequency	      = Frequency;
+	Instr->Name               = Module->InternString(Name);
+	Instr->Arg                = Arg;
+
+	// Set the instruction priority according to this output property.
+	Instr->Priority = Property == MP_Normal ? 0 		// Normal goes first
+                    : Property == MP_CustomOutput ? 2 	// Custom outputs go last
+                    : 1; 								// All other attributes (BaseColor, Emissive, etc)
 
 	// Add the instruction to list of outputs of the stages it is evaluated in.
-	if (InProperty == MP_WorldPositionOffset)
+	if (Frequency == EMaterialOutputFrequency::PerVertex)
 	{
-		Module->GetEntryPoint(MIR::Stage_Vertex).Outputs[0] = Instr;
+		Module->GetEntryPoint(MIR::Stage_Vertex).Outputs.Push(Instr);
 	}
 	else
 	{
-		int32 StageOutputIndex = UMaterialAggregate::MaterialPropertyToAttributeIndex(InProperty);
-		check(StageOutputIndex != -1);
-		Module->GetEntryPoint(MIR::Stage_Pixel).Outputs[StageOutputIndex] = Instr;
-		Module->GetEntryPoint(MIR::Stage_Compute).Outputs[StageOutputIndex] = Instr;
+		Module->GetEntryPoint(MIR::Stage_Pixel).Outputs.Push(Instr);
+		Module->GetEntryPoint(MIR::Stage_Compute).Outputs.Push(Instr);
 	}
 
 	return Instr;
 }
 
-FValueRef FEmitter::Vector2(FValueRef InX, FValueRef InY)
+static bool IsVertexStageMaterialProperty(EMaterialProperty Property)
 {
-	if (IsAnyNotValid(InX, InY))
+	return Property == MP_WorldPositionOffset
+		|| (Property >= MP_CustomizedUVs0 && Property <= MP_LastCustomizedUVs);
+}
+
+void FEmitter::Private_SetMaterialOutput(EMaterialProperty Property, FValueRef Arg)
+{
+	checkf(Property != MP_CustomOutput, TEXT("This API does not support CustomOutputs, use SetCustomOutput() instead."));
+
+	const FString Name          	 	= MaterialAttributesAggregate::GetAttribute(Property)->Name.ToString();
+	const EMaterialOutputFrequency Freq = IsVertexStageMaterialProperty(Property) ? MIR::EMaterialOutputFrequency::PerVertex : MIR::EMaterialOutputFrequency::PerPixel;
+
+	CreateSetMaterialOutput(*this, Module, Name, Property, Freq, Arg);
+}
+
+void FEmitter::SetCustomOutputs(FStringView Name, TConstArrayView<FValueRef> Args, EMaterialOutputFrequency Frequency)
+{
+	// If this is a custom output, check that its name is unique.
+	for (const FMaterialIRModule::FCustomOutputGroup& Group : Module->GetCustomOutputGroups())
 	{
-		return Poison();
+		if (Group.Name == Name)
+		{
+			Errorf(TEXT("A custom output with name '%.*s' already exists."), Name.Len(), Name.GetData());
+			return;
+		}
 	}
 
-	// TODO: replace these checks with casts instead
-	check(InX->Type.IsScalar());
-	check(InX->Type == InY->Type);
+	// Avoid work if some error occurred.
+	if (IsInvalid() || IsAnyNotValid(Args))
+	{
+		return;
+	}
 
-	TComposite<2> Vector = MakePrototype<TComposite<2>>(FType::MakeVector(InX->Type.GetPrimitive().ScalarKind, 2));
+	// Declare a new custom output group to include all generated individual outputs
+	Module->BeginCustomOutputGroup(Module->InternString(Name), Args.Num());
 
-	TArrayView<FValue*> Components = Vector.GetMutableComponents();
-	Components[0] = InX;
-	Components[1] = InY;
+	// Allocate a small buffer to make room for the custom output name plus index
+	MIR::TTemporaryArray<TCHAR> TempNameBuffer{ Name.Len() + 8 };
 
-	FValueRef Value = EmitPrototype(*this, Vector);
+	// Copy the custom output base name to the temp buffer. 
+	FCString::Snprintf(TempNameBuffer.GetData(), TempNameBuffer.Num(), TEXT("%.*s"), Name.Len(), Name.GetData());
+
+	// Iterate over all the arguments and create a custom output SetMaterialOutput for each
+	for (int32 i = 0; i < Args.Num(); ++i)
+	{
+		// Append the index to the base name to make this custom output name, e.g. "TangentOutput0"
+		int32 NameLen = Name.Len() + FCString::Snprintf(TempNameBuffer.GetData() + Name.Len(), TempNameBuffer.Num() - Name.Len(), TEXT("%d"), i);
+
+		// Create the SetMaterialOutput instruction
+		FSetMaterialOutput* Instr = CreateSetMaterialOutput(*this, Module, { TempNameBuffer.GetData(), NameLen }, MP_CustomOutput, Frequency, Args[i]);
 	
-	// If all components source inputs match, refer to the same input in the vector value too (for debugging purposes).
-	if (InX.Input == InY.Input)
-	{
-		Value.Input = InX.Input;
+		// Push the instruction to the custom outputs in the module
+		Module->AddCustomOutput(Instr);
 	}
-
-	return Value;
 }
 
-FValueRef FEmitter::Vector3(FValueRef InXY, FValueRef InZ)
+void FEmitter::SetCustomOutputs(FStringView Name, TConstArrayView<FValueRef> Args, EMaterialOutputFrequency Frequency, TFunctionRef<void(FMaterialIRModule&)> Func)
 {
-	if (IsAnyNotValid(InXY, InZ))
+	SetCustomOutputs(Name, Args, Frequency);
+	Func(*Module);
+}
+
+static void InvalidVectorConstructionError(FEmitter& Em, int32 DesiredVectorDimensions, FValueRef A, FValueRef B, FValueRef C = {}, FValueRef D = {})
+{
+	if (C.IsValid() && D.IsValid())
+	{
+		Em.Errorf(TEXT("Cannot construct a %dD vector from concatenating primitive values of %d, %d, %d and %d dimensions"), DesiredVectorDimensions,
+				  A->Type.GetPrimitive().NumComponents(), 
+				  B->Type.GetPrimitive().NumComponents(), 
+				  C->Type.GetPrimitive().NumComponents(), 
+				  D->Type.GetPrimitive().NumComponents());
+	}
+	else if (C.IsValid())
+	{
+		Em.Errorf(TEXT("Cannot construct a %dD vector from concatenating primitive values of %d, %d and %d dimensions"), DesiredVectorDimensions,
+				  A->Type.GetPrimitive().NumComponents(), 
+				  B->Type.GetPrimitive().NumComponents(), 
+				  C->Type.GetPrimitive().NumComponents());
+	}
+	else
+	{
+		Em.Errorf(TEXT("Cannot construct a %dD vector from concatenating primitive values of %d and %d dimensions"), DesiredVectorDimensions,
+				  A->Type.GetPrimitive().NumComponents(), 
+				  B->Type.GetPrimitive().NumComponents());
+	}
+}
+
+FValueRef FEmitter::Vector2(FValueRef X, FValueRef Y)
+{
+	// Vector2 has only one constructor from two scalars, for better error reporting, check arguments are scalars first.
+	X = CheckIsScalar(X);
+	Y = CheckIsScalar(Y);
+
+	FValueRef Result = Vector(X, Y);
+	if (Result.IsValid() && Result->Type.AsPrimitive()->NumComponents() != 2)
+	{
+		InvalidVectorConstructionError(*this, 2, X, Y);
+		return Poison();
+	}
+	return Result;
+}
+
+FValueRef FEmitter::Vector3(FValueRef A, FValueRef B, FValueRef C)
+{
+	FValueRef Result = Vector(A, B, C);
+	if (Result.IsValid() && Result->Type.AsPrimitive()->NumComponents() != 3)
+	{
+		InvalidVectorConstructionError(*this, 3, A, B, C);
+		return Poison();
+	}
+	return Result;
+}
+
+FValueRef FEmitter::Vector4(FValueRef A, FValueRef B, FValueRef C, FValueRef D)
+{
+	FValueRef Result = Vector(A, B, C, D);
+	if (Result.IsValid() && Result->Type.AsPrimitive()->NumComponents() != 4)
+	{
+		InvalidVectorConstructionError(*this, 4, A, B, C, D);
+		return Poison();
+	}
+	return Result;
+}
+
+FValueRef FEmitter::Vector(FValueRef A, FValueRef B, FValueRef C, FValueRef D)
+{
+	check(!D || C); // If D is provided, then C must be provided too.
+
+	// First verify that all given arguments are scalars or vectors
+	if (CheckIsScalarOrVector(A).IsPoison() || CheckIsScalarOrVector(B).IsPoison() || CheckIsScalarOrVector(C).IsPoison() || CheckIsScalarOrVector(D).IsPoison())
 	{
 		return Poison();
 	}
 
-	// TODO: replace these checks with casts instead
-	check(InXY->Type.IsVector() && InXY->Type.GetPrimitive().NumComponents() == 2);
-	check(InZ->Type.IsPrimitive() && InZ->Type.GetPrimitive().ScalarKind == InXY->Type.GetPrimitive().ScalarKind);
+	FPrimitive APrimType = *A->Type.AsPrimitive();
+	FPrimitive BPrimType = *B->Type.AsPrimitive();
+	TOptional<FPrimitive> CPrimType = C.IsValid() ? C->Type.AsPrimitive() : TOptional<FPrimitive>{};
+	TOptional<FPrimitive> DPrimType = D.IsValid() ? D->Type.AsPrimitive() : TOptional<FPrimitive>{};
 
-	TComposite<3> Vector = MakePrototype<TComposite<3>>(FType::MakeVector(InXY->Type.GetPrimitive().ScalarKind, 3));
-	TArrayView<FValue*> Components = Vector.GetMutableComponents();
-	Components[0] = Subscript(InXY, 0);
-	Components[1] = Subscript(InXY, 1);
-	Components[2] = InZ;
-
-	FValueRef Value = EmitPrototype(*this, Vector);
-
-	// If all components source inputs match, refer to the same input in the vector value too (for debugging purposes).
-	if (InXY.Input == InZ.Input )
+	// Then compute the common scalar kind
+	EScalarKind CommonScalarKind = GetCommonScalarKind(APrimType.ScalarKind, BPrimType.ScalarKind);
+	if (CPrimType)
 	{
-		Value.Input = InXY.Input;
+		CommonScalarKind = GetCommonScalarKind(CommonScalarKind, CPrimType->ScalarKind);
+		if (DPrimType)
+		{
+			CommonScalarKind = GetCommonScalarKind(CommonScalarKind, DPrimType->ScalarKind);
+		}
 	}
 
-	return Value;
-}
+	// Cast all given arguments to the common scalar kind
+	A = CastToScalarKind(A, CommonScalarKind);
+	B = CastToScalarKind(B, CommonScalarKind);
+	C = CastToScalarKind(C, CommonScalarKind);
+	D = CastToScalarKind(D, CommonScalarKind);
 
-FValueRef FEmitter::Vector3(FValueRef InX, FValueRef InY, FValueRef InZ)
-{
-	if (IsAnyNotValid(InX, InY, InZ))
+	if (A.IsPoison() || B.IsPoison() || C.IsPoison() || D.IsPoison())
 	{
 		return Poison();
+	}
+
+	int32 NumComponents = APrimType.NumComponents() + BPrimType.NumComponents();
+	if (CPrimType)
+	{
+		NumComponents += CPrimType->NumComponents();
+		if (DPrimType)
+		{
+			NumComponents += DPrimType->NumComponents();
+		}
 	}
 	
-	// TODO: replace these checks with casts instead
-	check(InX->Type.IsScalar());
-	check(InX->Type == InY->Type);
-	check(InY->Type == InZ->Type);
-
-	TComposite<3> Vector = MakePrototype<TComposite<3>>(FType::MakeVector(InX->Type.GetPrimitive().ScalarKind, 3));
-	TArrayView<FValue*> Components = Vector.GetMutableComponents();
-	Components[0] = InX;
-	Components[1] = InY;
-	Components[2] = InZ;
-
-	FValueRef Value = EmitPrototype(*this, Vector);
-
-	// If all components source inputs match, refer to the same input in the vector value too (for debugging purposes).
-	if (InX.Input == InY.Input && InX.Input == InZ.Input)
+	if (NumComponents > 4)
 	{
-		Value.Input = InX.Input;
-	}
-
-	return Value;
-}
-
-FValueRef FEmitter::Vector4(FValueRef InXYZ, FValueRef InW)
-{
-	if (IsAnyNotValid(InXYZ, InW))
-	{
+		Errorf(TEXT("Cannot create a vector of more than 4 components (%d provided)"), NumComponents);
 		return Poison();
 	}
 
-	// TODO: replace these checks with casts instead
-	check(InXYZ->Type.IsVector() && InXYZ->Type.GetPrimitive().NumComponents() == 3);
-	check(InW->Type.IsPrimitive() && InW->Type.GetPrimitive().ScalarKind == InXYZ->Type.GetPrimitive().ScalarKind);
+	// Make the result vector
+	FType ResultType = FType::MakeVector(CommonScalarKind, NumComponents);
 
-	TComposite<4> Vector = MakePrototype<TComposite<4>>(FType::MakeVector(InXYZ->Type.GetPrimitive().ScalarKind, 4));
-	TArrayView<FValue*> Components = Vector.GetMutableComponents();
-	Components[0] = Subscript(InXYZ, 0);
-	Components[1] = Subscript(InXYZ, 1);
-	Components[2] = Subscript(InXYZ, 2);
-	Components[3] = InW;
+	// Allocate the result composite prototype
+	FComposite* Result = MakeCompositePrototype(*this, ResultType, NumComponents);
 
-	FValueRef Value = EmitPrototype(*this, Vector);
-
-	// If all components source inputs match, refer to the same input in the vector value too (for debugging purposes).
-	if (InXYZ.Input == InW.Input)
+	// Copy arguments components over to the result composite
+	int32 ComponentIndex = 0;
+	for (int32 i = 0; i < APrimType.NumComponents(); ++i)
 	{
-		Value.Input = InXYZ.Input;
+		Result->GetMutableComponents()[ComponentIndex++] = Subscript(A, i);
+	}
+	
+	for (int32 i = 0; i < BPrimType.NumComponents(); ++i)
+	{
+		Result->GetMutableComponents()[ComponentIndex++] = Subscript(B, i);
 	}
 
-	return Value;
-}
-
-FValueRef FEmitter::Vector4(FValueRef InXY, FValueRef InZ, FValueRef InW)
-{
-	if (IsAnyNotValid(InXY, InZ, InW))
+	if (C.IsValid())
 	{
-		return Poison();
+		for (int32 i = 0; i < CPrimType->NumComponents(); ++i)
+		{
+			Result->GetMutableComponents()[ComponentIndex++] = Subscript(C, i);
+		}
+		if (D.IsValid())
+		{
+			for (int32 i = 0; i < DPrimType->NumComponents(); ++i)
+			{
+				Result->GetMutableComponents()[ComponentIndex++] = Subscript(D, i);
+			}
+		}
+
 	}
 
-	// TODO: replace these checks with casts instead
-	check(InXY->Type.IsVector() && InXY->Type.GetPrimitive().NumComponents() == 2);
-	check(InZ->Type.IsPrimitive() && InZ->Type.GetPrimitive().ScalarKind == InXY->Type.GetPrimitive().ScalarKind);
-	check(InW->Type.IsPrimitive() && InW->Type.GetPrimitive().ScalarKind == InXY->Type.GetPrimitive().ScalarKind);
+	FValueRef ResultRef = EmitPrototype(*this, *Result);
 
-	TComposite<4> Vector = MakePrototype<TComposite<4>>(FType::MakeVector(InXY->Type.GetPrimitive().ScalarKind, 4));
-	TArrayView<FValue*> Components = Vector.GetMutableComponents();
-	Components[0] = Subscript(InXY, 0);
-	Components[1] = Subscript(InXY, 1);
-	Components[2] = InZ;
-	Components[3] = InW;
-
-	FValueRef Value = EmitPrototype(*this, Vector);
-
-	// If all components source inputs match, refer to the same input in the vector value too (for debugging purposes).
-	if (InXY.Input == InZ.Input && InXY.Input == InW.Input)
+	// If all arguments come from the same expression input, propagate the input to the result value ref.
+	if (A.Input == B.Input && (!C || A.Input == C.Input) && (!D || A.Input == D.Input))
 	{
-		Value.Input = InXY.Input;
+		ResultRef.Input = A.Input;
 	}
 
-	return Value;
-}
-
-FValueRef FEmitter::Vector4(FValueRef InX, FValueRef InY, FValueRef InZ, FValueRef InW)
-{
-	if (IsAnyNotValid(InX, InY, InZ, InW))
-	{
-		return Poison();
-	}
-
-	// TODO: replace these checks with casts instead
-	check(InX->Type.IsScalar());
-	check(InX->Type == InY->Type);
-	check(InY->Type == InZ->Type);
-	check(InZ->Type == InW->Type);
-
-	TComposite<4> Vector = MakePrototype<TComposite<4>>(FType::MakeVector(InX->Type.GetPrimitive().ScalarKind, 4));
-	TArrayView<FValue*> Components = Vector.GetMutableComponents();
-	Components[0] = InX;
-	Components[1] = InY;
-	Components[2] = InZ;
-	Components[3] = InW;
-
-	FValueRef Value = EmitPrototype(*this, Vector);
-
-	// If all components source inputs match, refer to the same input in the vector value too (for debugging purposes).
-	if (InX.Input == InY.Input && InX.Input == InZ.Input && InX.Input == InW.Input)
-	{
-		Value.Input = InX.Input;
-	}
-
-	return Value;
+	return ResultRef;
 }
 
 FValueRef FEmitter::Aggregate(const UMaterialAggregate* InAggregate)
@@ -1504,25 +1582,41 @@ FValueRef FEmitter::Aggregate(const UMaterialAggregate* InAggregate)
 	return Aggregate(InAggregate, {}, TConstArrayView<FValueRef>{});
 }
 
-static FValueRef EmitAttributeDefaultValue(FEmitter& Emitter, const UMaterial* Material, const FMaterialAggregateAttribute& Attribute)
+// This is a necessary, sad special case. See 'EMaterialAggregateAttributeType::Normal' for more info.
+static FValueRef EmitNormalDefaultValue(FEmitter& Em)
+{
+	if (Em.GetBaseMaterial()->bTangentSpaceNormal)
+	{
+		return Em.ConstantFloat3({ 0.0f, 0.f, 1.f });
+	}
+	else
+	{
+		static const FName NAME_VertexNormal = TEXT("VertexNormal");
+		return Em.Extern<MIR::FExternFromMaterialDecl>(NAME_VertexNormal);
+	}
+}
+
+static FValueRef EmitAttributeDefaultValue(FEmitter& Em, UMaterialInterface* Material, const FMaterialAggregateAttribute& Attribute)
 {
 	switch (Attribute.Type)
 	{
-		case EMaterialAggregateAttributeType::Bool1: return Emitter.ConstantBool((bool)Attribute.DefaultValue.X);
-		case EMaterialAggregateAttributeType::Bool2: return Emitter.ConstantBool2((bool)Attribute.DefaultValue.X, (bool)Attribute.DefaultValue.Y);
-		case EMaterialAggregateAttributeType::Bool3: return Emitter.ConstantBool3((bool)Attribute.DefaultValue.X, (bool)Attribute.DefaultValue.Y, (bool)Attribute.DefaultValue.Z);
-		case EMaterialAggregateAttributeType::Bool4: return Emitter.ConstantBool4((bool)Attribute.DefaultValue.X, (bool)Attribute.DefaultValue.Y, (bool)Attribute.DefaultValue.Z, (bool)Attribute.DefaultValue.W);
-		case EMaterialAggregateAttributeType::UInt1: return Emitter.ConstantInt((TInteger)Attribute.DefaultValue.X);
-		case EMaterialAggregateAttributeType::UInt2: return Emitter.ConstantInt2({ (TInteger)Attribute.DefaultValue.X, (TInteger)Attribute.DefaultValue.Y });
-		case EMaterialAggregateAttributeType::UInt3: return Emitter.ConstantInt3({ (TInteger)Attribute.DefaultValue.X, (TInteger)Attribute.DefaultValue.Y, (TInteger)Attribute.DefaultValue.Z });
-		case EMaterialAggregateAttributeType::UInt4: return Emitter.ConstantInt4({ (TInteger)Attribute.DefaultValue.X, (TInteger)Attribute.DefaultValue.Y, (TInteger)Attribute.DefaultValue.Z, (TInteger)Attribute.DefaultValue.W });
-		case EMaterialAggregateAttributeType::Float1: return Emitter.ConstantFloat((TFloat)Attribute.DefaultValue.X);
-		case EMaterialAggregateAttributeType::Float2: return Emitter.ConstantFloat2({ (TFloat)Attribute.DefaultValue.X, (TFloat)Attribute.DefaultValue.Y });
-		case EMaterialAggregateAttributeType::Float3: return Emitter.ConstantFloat3({ (TFloat)Attribute.DefaultValue.X, (TFloat)Attribute.DefaultValue.Y, (TFloat)Attribute.DefaultValue.Z });
-		case EMaterialAggregateAttributeType::Float4: return Emitter.ConstantFloat4(UE::Math::TVector4<TFloat>{ Attribute.DefaultValue.X, Attribute.DefaultValue.Y, Attribute.DefaultValue.Z, Attribute.DefaultValue.W });
-		case EMaterialAggregateAttributeType::ShadingModel: return Emitter.ShadingModel(Material->GetShadingModels().GetFirstShadingModel());
-		case EMaterialAggregateAttributeType::MaterialAttributes: return Emitter.Aggregate(UMaterialAggregate::GetMaterialAttributes());
-		case EMaterialAggregateAttributeType::Aggregate: return Emitter.Aggregate(Attribute.Aggregate);
+		case EMaterialAggregateAttributeType::Bool1: return Em.ConstantBool((bool)Attribute.DefaultValue.X);
+		case EMaterialAggregateAttributeType::Bool2: return Em.ConstantBool2((bool)Attribute.DefaultValue.X, (bool)Attribute.DefaultValue.Y);
+		case EMaterialAggregateAttributeType::Bool3: return Em.ConstantBool3((bool)Attribute.DefaultValue.X, (bool)Attribute.DefaultValue.Y, (bool)Attribute.DefaultValue.Z);
+		case EMaterialAggregateAttributeType::Bool4: return Em.ConstantBool4((bool)Attribute.DefaultValue.X, (bool)Attribute.DefaultValue.Y, (bool)Attribute.DefaultValue.Z, (bool)Attribute.DefaultValue.W);
+		case EMaterialAggregateAttributeType::UInt1: return Em.ConstantInt((TInteger)Attribute.DefaultValue.X);
+		case EMaterialAggregateAttributeType::UInt2: return Em.ConstantInt2({ (TInteger)Attribute.DefaultValue.X, (TInteger)Attribute.DefaultValue.Y });
+		case EMaterialAggregateAttributeType::UInt3: return Em.ConstantInt3({ (TInteger)Attribute.DefaultValue.X, (TInteger)Attribute.DefaultValue.Y, (TInteger)Attribute.DefaultValue.Z });
+		case EMaterialAggregateAttributeType::UInt4: return Em.ConstantInt4({ (TInteger)Attribute.DefaultValue.X, (TInteger)Attribute.DefaultValue.Y, (TInteger)Attribute.DefaultValue.Z, (TInteger)Attribute.DefaultValue.W });
+		case EMaterialAggregateAttributeType::Float1: return Em.ConstantFloat((TFloat)Attribute.DefaultValue.X);
+		case EMaterialAggregateAttributeType::Float2: return Em.ConstantFloat2({ (TFloat)Attribute.DefaultValue.X, (TFloat)Attribute.DefaultValue.Y });
+		case EMaterialAggregateAttributeType::Float3: return Em.ConstantFloat3({ (TFloat)Attribute.DefaultValue.X, (TFloat)Attribute.DefaultValue.Y, (TFloat)Attribute.DefaultValue.Z });
+		case EMaterialAggregateAttributeType::Float4: return Em.ConstantFloat4(UE::Math::TVector4<TFloat>{ Attribute.DefaultValue.X, Attribute.DefaultValue.Y, Attribute.DefaultValue.Z, Attribute.DefaultValue.W });
+		case EMaterialAggregateAttributeType::Normal: return EmitNormalDefaultValue(Em);
+		case EMaterialAggregateAttributeType::ShadingModel: return Em.ConstantInt((TInteger)Material->GetShadingModels().GetFirstShadingModel());
+		case EMaterialAggregateAttributeType::MaterialAttributes: return Em.Aggregate(MaterialAttributesAggregate::Get());
+		case EMaterialAggregateAttributeType::SubstrateData: return Em.SubstrateDefaultSlab();
+		case EMaterialAggregateAttributeType::Aggregate: return Em.Aggregate(Attribute.Aggregate);
 		default: UE_MIR_UNREACHABLE();
 	}
 }
@@ -1561,7 +1655,7 @@ FValueRef FEmitter::Aggregate(const UMaterialAggregate* InAggregate, FValueRef I
 		else
 		{
 			// ...otherwise construct the default value as indicated in the attribute.
-			Components[i] = EmitAttributeDefaultValue(*this, Material, InAggregate->Attributes[i]);
+			Components[i] = EmitAttributeDefaultValue(*this, MaterialInterface, InAggregate->Attributes[i]);
 		}
 	}
 
@@ -1599,24 +1693,25 @@ FValueRef FEmitter::Aggregate(const UMaterialAggregate* InAggregate, FValueRef I
 }
 
 /*--------------------------------- Operator emission ---------------------------------*/
+	
+template <typename T>
+static bool FoldFloatToBoolOperatorScalar(EOperator Operator, T A)
+{
+	static_assert(std::is_floating_point_v<T>);
+	switch (Operator)
+	{
+		case UO_IsFinite: return FGenericPlatformMath::IsFinite(A);
+		case UO_IsInf:    return !FGenericPlatformMath::IsFinite(A);
+		case UO_IsNan:    return FGenericPlatformMath::IsNaN(A);
+		default: UE_MIR_UNREACHABLE();
+	}
+}
 
 template <typename T>
 static bool FoldComparisonOperatorScalar(EOperator Operator, T A, T B)
 {
-	if constexpr (std::is_floating_point_v<T>)
-	{
-		switch (Operator)
-		{
-			case UO_IsFinite: return FGenericPlatformMath::IsFinite(A);
-			case UO_IsInf: return !FGenericPlatformMath::IsFinite(A);
-			case UO_IsNan: return FGenericPlatformMath::IsNaN(A);
-			default: break;
-		}
-	}
-
 	switch (Operator)
 	{
-		case UO_Not: return !A;
 		case BO_GreaterThan: return A > B;
 		case BO_GreaterThanOrEquals: return A >= B;
 		case BO_LessThan: return A < B;
@@ -1690,7 +1785,7 @@ static T FoldScalarOperator(FEmitter& Emitter, EOperator Operator, T A, T B, T C
 				}
 			case UO_Frac:
 			{
-				return FGenericPlatformMath::Fractional(A);
+				return FGenericPlatformMath::Frac(A);
 			}
 			case UO_Logarithm:
 			case UO_Logarithm2:
@@ -1748,6 +1843,7 @@ static T FoldScalarOperator(FEmitter& Emitter, EOperator Operator, T A, T B, T C
 			case BO_Or: return A | B;
 			case BO_BitwiseAnd: return A & B;
 			case BO_BitwiseOr: return A | B;
+			case BO_BitwiseXor: return A ^ B;
 			case BO_BitShiftLeft: return A << B;
 			case BO_BitShiftRight: return A >> B;
 			case BO_Modulo: return A % B;
@@ -1831,9 +1927,9 @@ static FValueRef TrySimplifyOperator(FEmitter& Emitter, EOperator& Op, FValueRef
 			{
 				return Emitter.Negate(B);
 			}
-			else if (A->Equals(B))
+			else if (A == B)
 			{
-				return Emitter.ConstantZero(A->Type.GetPrimitive().ScalarKind);
+				return Emitter.ConstantZero(ResultType.GetPrimitive().ScalarKind);
 			}
 			break;
 
@@ -1863,19 +1959,19 @@ static FValueRef TrySimplifyOperator(FEmitter& Emitter, EOperator& Op, FValueRef
 			{
 				return A;
 			}
-			else if (A->Equals(B))
+			else if (A == B)
 			{
-				return Emitter.ConstantOne(A->Type.GetPrimitive().ScalarKind);
+				return Emitter.ConstantOne(ResultType.GetPrimitive().ScalarKind);
 			}
 			break;
 
 		case BO_Modulo:
 			if (A->AreAllNearlyZero() || B->AreAllNearlyOne())
 			{
-				return Emitter.ConstantZero(A->Type.GetPrimitive().ScalarKind);
+				return Emitter.ConstantZero(ResultType.GetPrimitive().ScalarKind);
 			}
 			break;
-
+			
 		case BO_BitwiseAnd:
 			if (A->AreAllExactlyZero())
 			{
@@ -1884,6 +1980,10 @@ static FValueRef TrySimplifyOperator(FEmitter& Emitter, EOperator& Op, FValueRef
 			else if (B->AreAllExactlyZero())
 			{
 				return B;
+			}
+			else if (A == B)
+			{
+				return A;
 			}
 			break;
 
@@ -1895,6 +1995,25 @@ static FValueRef TrySimplifyOperator(FEmitter& Emitter, EOperator& Op, FValueRef
 			else if (B->AreAllExactlyZero())
 			{
 				return A;
+			}
+			else if (A == B)
+			{
+				return A;
+			}
+			break;
+
+		case BO_BitwiseXor:
+			if (A->AreAllExactlyZero())
+			{
+				return B;
+			}
+			else if (B->AreAllExactlyZero())
+			{
+				return A;
+			}
+			else if (A == B)
+			{
+				return Emitter.ConstantZero(ResultType.GetPrimitive().ScalarKind);
 			}
 			break;
 
@@ -1928,7 +2047,7 @@ static FValueRef TrySimplifyOperator(FEmitter& Emitter, EOperator& Op, FValueRef
 			else if (B->AreAllNearlyZero())
 			{
 				// If the exponent is 0.
-				return Emitter.ConstantOne(A->Type.GetPrimitive().ScalarKind);
+				return Emitter.ConstantOne(ResultType.GetPrimitive().ScalarKind);
 			}
 			else if (B->AreAllExactlyOne())
 			{
@@ -1944,7 +2063,7 @@ static FValueRef TrySimplifyOperator(FEmitter& Emitter, EOperator& Op, FValueRef
 				B = {};
 				C = {};
 			}
-			else if (B->Equals(C))
+			else if (B == C)
 			{
 				return B;
 			}
@@ -1959,7 +2078,7 @@ static FValueRef TrySimplifyOperator(FEmitter& Emitter, EOperator& Op, FValueRef
 			{
 				return B;
 			}
-			else if (A->Equals(B))
+			else if (A == B)
 			{
 				return A;
 			}
@@ -1974,7 +2093,7 @@ static FValueRef TrySimplifyOperator(FEmitter& Emitter, EOperator& Op, FValueRef
 			{
 				return C;
 			}
-			else if (B->Equals(C))
+			else if (B == C)
 			{
 				return B;
 			}
@@ -1985,6 +2104,37 @@ static FValueRef TrySimplifyOperator(FEmitter& Emitter, EOperator& Op, FValueRef
 	}
 
 	return {};
+}
+
+// Whether the given operator is unary and returns a boolean.
+static bool IsUnaryOperatorToBool(EOperator Op)
+{
+	switch (Op)
+	{
+		case UO_IsFinite:
+		case UO_IsInf:
+		case UO_IsNan:
+			return true;
+		default:
+			return false;
+	}
+}
+
+// Whether the given operator identifies a comparison operation (e.g., ">=", "==").
+static bool IsComparisonOperator(EOperator Op)
+{
+	switch (Op)
+	{
+		case BO_Equals:
+		case BO_GreaterThan:
+		case BO_GreaterThanOrEquals:
+		case BO_LessThan:
+		case BO_LessThanOrEquals:
+		case BO_NotEquals:
+			return true;
+		default:
+			return false;
+	}
 }
 
 // Tries to fold (statically evaluate) the operator, assuming that the arguments are all scalar.
@@ -2015,12 +2165,34 @@ static FValueRef TryFoldOperatorScalar(FEmitter& Emitter, EOperator Op, FValueRe
 	}
 
 	// Call the appropriate helper function depending on what type of operator this is
-	if (IsComparisonOperator(Op))
+	if (Op == UO_Not)
+	{
+		return Emitter.ConstantBool(!AConstant->Boolean);
+	}
+	else if (IsUnaryOperatorToBool(Op))
 	{
 		bool Result;
 		switch (PrimitiveType->ScalarKind)
 		{
-			case EScalarKind::Int:
+			case EScalarKind::Float:
+				Result = FoldFloatToBoolOperatorScalar<TFloat>(Op, AConstant->Float);
+				break;
+
+			case EScalarKind::Double:
+				Result = FoldFloatToBoolOperatorScalar<TDouble>(Op, AConstant->Double);
+				break;
+			
+			default:
+				UE_MIR_UNREACHABLE();
+		}
+		return Emitter.ConstantBool(Result);
+	}
+	else if (IsComparisonOperator(Op))
+	{
+		bool Result;
+		switch (PrimitiveType->ScalarKind)
+		{
+			case EScalarKind::Integer:
 				Result = FoldComparisonOperatorScalar<TInteger>(Op, AConstant->Integer, BConstant->Integer);
 				break;
 
@@ -2041,13 +2213,13 @@ static FValueRef TryFoldOperatorScalar(FEmitter& Emitter, EOperator Op, FValueRe
 	{
 		switch (PrimitiveType->ScalarKind)
 		{
-			case EScalarKind::Bool:
+			case EScalarKind::Boolean:
 			{
 				bool Result = FoldScalarOperator<TInteger>(Emitter, Op, AConstant->Boolean, BConstant ? BConstant->Boolean : 0, 0) & 0x1;
 				return Emitter.ConstantBool(Result);
 			}
 
-			case EScalarKind::Int:
+			case EScalarKind::Integer:
 			{
 				TInteger Result = FoldScalarOperator<TInteger>(Emitter, Op, AConstant->Integer, BConstant ? BConstant->Integer : 0, CConstant ? CConstant->Integer : 0);
 				return Emitter.ConstantInt(Result);
@@ -2113,27 +2285,48 @@ enum EOperatorResult
 	OR_MatrixMultiplyResult,				// The result type of the matrix multiplication of first two arguments
 };
 
+enum EOperatorUniform
+{
+	OU_False = 0,							// Operator does not support uniform evaluation
+	OU_True = 1,							// Operator does support uniform evaluation
+};
+
 // The signature of an operator consisting of its parameter and return type information.
 struct FOperatorSignature
 {
 	EOperatorParameterFlags ParameterFlags[3] = { OPF_Unknown, OPF_Unknown, OPF_Unknown };
 	EOperatorResult 		Result = OR_Unknown;
+	EOperatorUniform		Uniform = OU_False;
 };
 
 // Returns the signature of an operator.
 static const FOperatorSignature* GetOperatorSignature(EOperator Op)
 {
+	// For reference, these Preshader2 ops are not supported in MIR:
+	//		Fractional, Normalize
+	//		NOTE:  Fractional is slightly different than Frac, in that it returns signed fractions for negative numbers.
+	// 
+	// And these MIR ops are not supported in Preshader2:
+	//		UO_Rsqrt, TO_Clamp == good candidates to add support for, used in existing preshaders.  Clamp would be min plus max ops.
+	//		BO_Distance, BO_Pow, BO_Step
+	//		Bitwise ops, hyperbolics, logical ops, number categorizers, comparisons, ternary ops
+	//
+	// Cast is supported by Preshader2, but not implemented yet.
+	//
+
 	static const FOperatorSignature* Signatures = [] ()
 	{
 		const FOperatorSignature UnaryFloat = { { OPF_CheckIsArithmetic | OPF_CastToAnyFloat }, OR_FirstArgumentType };
-		const FOperatorSignature UnaryFloatOrDouble = { { OPF_CheckIsArithmetic | OPF_CastToAnyFloat | OPF_AllowDouble }, OR_FirstArgumentTypeAllowDouble };
-		const FOperatorSignature UnaryFloatLWCDemote = { { OPF_CheckIsArithmetic | OPF_CastToAnyFloat | OPF_AllowDouble }, OR_FirstArgumentType };
+		const FOperatorSignature UnaryFloatUniform = { { OPF_CheckIsArithmetic | OPF_CastToAnyFloat }, OR_FirstArgumentType, OU_True };
+		const FOperatorSignature UnaryFloatOrDouble = { { OPF_CheckIsArithmetic | OPF_CastToAnyFloat | OPF_AllowDouble }, OR_FirstArgumentTypeAllowDouble, OU_True };
+		const FOperatorSignature UnaryFloatLWCDemote = { { OPF_CheckIsArithmetic | OPF_CastToAnyFloat | OPF_AllowDouble }, OR_FirstArgumentType, OU_True };
 		const FOperatorSignature UnaryFloatToBoolean = { { OPF_CheckIsArithmetic | OPF_CastToAnyFloat }, OR_BooleanWithFirstArgumentDimensions };
 		const FOperatorSignature BinaryArithmetic = { { OPF_CastToCommonArithmeticType, OPF_CastToCommonArithmeticType }, OR_FirstArgumentType };
-		const FOperatorSignature BinaryArithmeticAllowDouble = { { OPF_CastToCommonArithmeticTypeAllowDouble, OPF_CastToCommonArithmeticTypeAllowDouble }, OR_FirstArgumentTypeAllowDouble };
+		const FOperatorSignature BinaryArithmeticAllowDouble = { { OPF_CastToCommonArithmeticTypeAllowDouble, OPF_CastToCommonArithmeticTypeAllowDouble }, OR_FirstArgumentTypeAllowDouble, OU_True };
 		const FOperatorSignature BinaryArithmeticLWCDemote = { { OPF_CastToCommonArithmeticTypeAllowDouble, OPF_CastToCommonArithmeticTypeAllowDouble }, OR_FirstArgumentType };
 		const FOperatorSignature BinaryInteger = { { OPF_CheckIsInteger | OPF_CastToCommonArithmeticType, OPF_CheckIsInteger | OPF_CastToCommonArithmeticType }, OR_FirstArgumentType };
 		const FOperatorSignature BinaryFloat = { { OPF_CastToCommonFloatType, OPF_CastToCommonFloatType }, OR_FirstArgumentType };
+		const FOperatorSignature BinaryFloatUniform = { { OPF_CastToCommonFloatType, OPF_CastToCommonFloatType }, OR_FirstArgumentType, OU_True };
 		const FOperatorSignature BinaryArithmeticComparisonAllowDouble = { { OPF_CastToCommonArithmeticType | OPF_AllowDouble, OPF_CastToCommonArithmeticType | OPF_AllowDouble }, OR_BooleanWithFirstArgumentDimensions };
 		const FOperatorSignature BinaryLogical = { { OPF_CheckIsBoolean | OPF_CastToCommonType, OPF_CheckIsBoolean | OPF_CastToCommonType }, OR_FirstArgumentType };
 		const FOperatorSignature TernaryArithmeticDouble = { { OPF_CastToCommonArithmeticTypeAllowDouble, OPF_CastToCommonArithmeticTypeAllowDouble, OPF_CastToCommonArithmeticTypeAllowDouble }, OR_FirstArgumentTypeAllowDouble };
@@ -2143,40 +2336,40 @@ static const FOperatorSignature* GetOperatorSignature(EOperator Op)
 
 		/* unary operators */
 		S[UO_BitwiseNot] 				= { { OPF_CheckIsInteger }, OR_FirstArgumentType };
-		S[UO_Negate] 					= { { OPF_CheckIsArithmetic | OPF_AllowDouble }, OR_FirstArgumentTypeAllowDouble };
+		S[UO_Negate] 					= { { OPF_CheckIsArithmetic | OPF_AllowDouble }, OR_FirstArgumentTypeAllowDouble, OU_True };
 		S[UO_Not] 						= { { OPF_CheckIsBoolean }, OR_FirstArgumentType };
 
 		S[UO_Abs] 						= UnaryFloatOrDouble;
 		S[UO_ACos] 						= UnaryFloatLWCDemote;
-		S[UO_ACosFast]					= UnaryFloat;
+		S[UO_ACosFast]					= UnaryFloatUniform;
 		S[UO_ACosh] 					= { { OPF_CheckIsArithmetic | OPF_CastToAnyFloat | OPF_CheckIsOneOrGreaterFloatConst }, OR_FirstArgumentType };
 		S[UO_ASin] 						= UnaryFloatLWCDemote;
-		S[UO_ASinFast]					= UnaryFloat;
+		S[UO_ASinFast]					= UnaryFloatUniform;
 		S[UO_ASinh] 					= UnaryFloat;
 		S[UO_ATan] 						= UnaryFloatLWCDemote;
-		S[UO_ATanFast]					= UnaryFloat;
+		S[UO_ATanFast]					= UnaryFloatUniform;
 		S[UO_ATanh] 					= { { OPF_CheckIsArithmetic | OPF_CastToAnyFloat | OPF_CheckIsBetweenMinusOneAndPlusOneFloatConst }, OR_FirstArgumentType };
 		S[UO_Ceil] 						= UnaryFloatOrDouble;
 		S[UO_Cos] 						= UnaryFloatLWCDemote;
-		S[UO_Exponential]				= UnaryFloat;
-		S[UO_Exponential2]				= UnaryFloat;
+		S[UO_Exponential]				= UnaryFloatUniform;
+		S[UO_Exponential2]				= UnaryFloatUniform;
 		S[UO_Floor] 					= UnaryFloatOrDouble;
 		S[UO_Frac]						= UnaryFloatLWCDemote;
 		S[UO_IsFinite]					= UnaryFloatToBoolean;
 		S[UO_IsInf]						= UnaryFloatToBoolean;
 		S[UO_IsNan]						= UnaryFloatToBoolean;
-		S[UO_Length]					= { { OPF_CheckIsArithmetic | OPF_CheckIsNotMatrix | OPF_CastToAnyFloat | OPF_AllowDouble }, OR_FirstArgumentTypeToScalarLWC };
-		S[UO_Logarithm] 				= { { OPF_CheckIsArithmetic | OPF_CheckIsNonZeroFloatConst | OPF_CheckIsNonNegativeFloatConst | OPF_CastToAnyFloat }, OR_FirstArgumentType };
-		S[UO_Logarithm10]				= { { OPF_CheckIsArithmetic | OPF_CheckIsNonZeroFloatConst | OPF_CheckIsNonNegativeFloatConst | OPF_CastToAnyFloat }, OR_FirstArgumentType };
-		S[UO_Logarithm2] 				= { { OPF_CheckIsArithmetic | OPF_CheckIsNonZeroFloatConst | OPF_CheckIsNonNegativeFloatConst | OPF_CastToAnyFloat }, OR_FirstArgumentType };
+		S[UO_Length]					= { { OPF_CheckIsArithmetic | OPF_CheckIsNotMatrix | OPF_CastToAnyFloat | OPF_AllowDouble }, OR_FirstArgumentTypeToScalarLWC, OU_True };
+		S[UO_Logarithm] 				= { { OPF_CheckIsArithmetic | OPF_CheckIsNonZeroFloatConst | OPF_CheckIsNonNegativeFloatConst | OPF_CastToAnyFloat }, OR_FirstArgumentType, OU_True };
+		S[UO_Logarithm10]				= { { OPF_CheckIsArithmetic | OPF_CheckIsNonZeroFloatConst | OPF_CheckIsNonNegativeFloatConst | OPF_CastToAnyFloat }, OR_FirstArgumentType, OU_True };
+		S[UO_Logarithm2] 				= { { OPF_CheckIsArithmetic | OPF_CheckIsNonZeroFloatConst | OPF_CheckIsNonNegativeFloatConst | OPF_CastToAnyFloat }, OR_FirstArgumentType, OU_True };
 		S[UO_LWCTile]					= { };		// UNUSED
-		S[UO_Reciprocal]				= { { OPF_CheckIsArithmetic | OPF_CheckIsNonZeroFloatConst | OPF_CastToAnyFloat }, OR_FirstArgumentType };
+		S[UO_Reciprocal]				= { { OPF_CheckIsArithmetic | OPF_CheckIsNonZeroFloatConst | OPF_CastToAnyFloat }, OR_FirstArgumentType, OU_True };
 		S[UO_Round] 					= UnaryFloatOrDouble;
 		S[UO_Rsqrt]						= { { OPF_CheckIsArithmetic | OPF_CheckIsNonZeroFloatConst | OPF_CastToAnyFloat }, OR_FirstArgumentType };
 		S[UO_Saturate]					= UnaryFloatLWCDemote;
 		S[UO_Sign]						= UnaryFloatLWCDemote;
 		S[UO_Sin] 						= UnaryFloatLWCDemote;
-		S[UO_Sqrt]						= { { OPF_CheckIsArithmetic | OPF_CheckIsNonNegativeFloatConst | OPF_CastToAnyFloat | OPF_AllowDouble }, OR_FirstArgumentType };
+		S[UO_Sqrt]						= { { OPF_CheckIsArithmetic | OPF_CheckIsNonNegativeFloatConst | OPF_CastToAnyFloat | OPF_AllowDouble }, OR_FirstArgumentType, OU_True };
 		S[UO_Tan] 						= UnaryFloatLWCDemote;
 		S[UO_Tanh] 						= UnaryFloat;
 		S[UO_Truncate]					= UnaryFloatOrDouble;
@@ -2199,16 +2392,17 @@ static const FOperatorSignature* GetOperatorSignature(EOperator Op)
 		S[BO_Modulo] 					= BinaryArithmetic;
 		S[BO_BitwiseAnd]				= BinaryInteger;
 		S[BO_BitwiseOr]					= BinaryInteger;
+		S[BO_BitwiseXor]				= BinaryInteger;
 		S[BO_BitShiftLeft]				= BinaryInteger;
 		S[BO_BitShiftRight]				= BinaryInteger;
 
 
-		S[BO_ATan2]						= BinaryFloat;
-		S[BO_ATan2Fast]					= BinaryFloat;
-		S[BO_Cross] 					= { { OPF_CheckIsArithmetic | OPF_CheckIsVector3, OPF_CastToFirstArgumentType }, OR_FirstArgumentType };
+		S[BO_ATan2]						= BinaryFloatUniform;
+		S[BO_ATan2Fast]					= BinaryFloatUniform;
+		S[BO_Cross] 					= { { OPF_CheckIsArithmetic | OPF_CheckIsVector3, OPF_CastToFirstArgumentType }, OR_FirstArgumentType, OU_True };
 		S[BO_Distance]					= { { OPF_CastToCommonFloatType | OPF_AllowDouble, OPF_CastToCommonFloatType | OPF_AllowDouble }, OR_FirstArgumentTypeToScalarLWC };
-		S[BO_Dot] 						= { { OPF_CheckIsArithmetic | OPF_CheckIsNotMatrix | OPF_AllowDouble, OPF_CastToFirstArgumentType | OPF_AllowDouble }, OR_FirstArgumentTypeToScalarLWC };
-		S[BO_Fmod] 						= { { OPF_CastToCommonFloatType | OPF_AllowDouble, OPF_CastToCommonFloatType }, OR_FirstArgumentType };		// First input can be LWC, but second and output are always demoted
+		S[BO_Dot] 						= { { OPF_CheckIsArithmetic | OPF_CheckIsNotMatrix | OPF_AllowDouble, OPF_CastToFirstArgumentType | OPF_AllowDouble }, OR_FirstArgumentTypeToScalarLWC, OU_True };
+		S[BO_Fmod] 						= { { OPF_CastToCommonFloatType | OPF_AllowDouble, OPF_CastToCommonFloatType }, OR_FirstArgumentType, OU_True };		// First input can be LWC, but second and output are always demoted
 
 		S[BO_Max] 						= BinaryArithmeticAllowDouble;
 		S[BO_Min] 						= BinaryArithmeticAllowDouble;
@@ -2406,7 +2600,7 @@ static FType ValidateOperatorAndGetResultType(FEmitter& Emitter, EOperator Op, F
 		int32 MaxNumComponents = FMath::Max3(FirstArgumentType.GetPrimitive().NumComponents(), BPrimitiveType.NumComponents(), CPrimitiveType.NumComponents());
 
 		// Cast the first argument (the boolean condition) to a bool vector of the maximum number of components.
-		Arguments[0] = Emitter.Cast(Arguments[0], FType::MakeVector(EScalarKind::Bool, MaxNumComponents));
+		Arguments[0] = Emitter.Cast(Arguments[0], FType::MakeVector(EScalarKind::Boolean, MaxNumComponents));
 
 		// Compute the common type between the second and third argument types with a number of components equal to the max of all three.
 		FType CommonTypeBetweenSecondAndThirdArguments = Emitter.TryGetCommonType(
@@ -2414,7 +2608,7 @@ static FType ValidateOperatorAndGetResultType(FEmitter& Emitter, EOperator Op, F
 			FType::MakeVector(CPrimitiveType.ScalarKind, MaxNumComponents));
 		
 		// Getting the common type should always be possible.
-		check(CommonTypeBetweenSecondAndThirdArguments);
+		check(!CommonTypeBetweenSecondAndThirdArguments.IsPoison());
 
 		// Cast second and third arguments to their common type.
 		Arguments[1] = Emitter.Cast(Arguments[1], CommonTypeBetweenSecondAndThirdArguments);
@@ -2435,7 +2629,7 @@ static FType ValidateOperatorAndGetResultType(FEmitter& Emitter, EOperator Op, F
 			}
 		}
 
-		EScalarKind ArgumentsCommonScalarKind = EScalarKind::Bool;
+		EScalarKind ArgumentsCommonScalarKind = EScalarKind::Boolean;
 		if (bRequiresArgumentsCommonScalarKind)
 		{
 			for (int32 i = 0; Arguments[i]; ++i)
@@ -2491,7 +2685,7 @@ static FType ValidateOperatorAndGetResultType(FEmitter& Emitter, EOperator Op, F
 			return Arguments[0]->Type;
 
 		case OR_BooleanWithFirstArgumentDimensions:
-			return FType::MakePrimitive(EScalarKind::Bool, FirstArgumentPrimitiveType.NumRows, FirstArgumentPrimitiveType.NumColumns);
+			return FType::MakePrimitive(EScalarKind::Boolean, FirstArgumentPrimitiveType.NumRows, FirstArgumentPrimitiveType.NumColumns);
 
  		case OR_FirstArgumentTypeToScalarLWC:
 			return FirstArgumentPrimitiveType.ToScalar();
@@ -2532,6 +2726,19 @@ static FType ValidateOperatorAndGetResultType(FEmitter& Emitter, EOperator Op, F
 	}
 
 	UE_MIR_UNREACHABLE();
+}
+
+// Conditionally mark the given operator as uniform if it's supported in preshaders.
+static void MarkUniformIfSupportedPreshaderOperator(FOperator& Proto)
+{
+	// Only allow operators on float types now -- need to implement casting logic for other types to work, but it's low priority,
+	// given that 99.9% of preshaders use purely float math.  There is currently no user facing integer parameter type, and math
+	// on doubles is rarely uniform, because interesting double typed values (such as camera, world, or object position) are all
+	// non-uniform.
+	if (GAllowPreshaderOperators && GetOperatorSignature(Proto.Op)->Uniform && Proto.AArg->Type.IsFloat() && (!Proto.BArg || Proto.BArg->Type.IsFloat()))
+	{
+		Proto.SetSubgraphProperties(EGraphProperties::Uniform);
+	}
 }
 
 // Returns whether the operator supports componentwise application. In other words, if the following is true:
@@ -2631,6 +2838,9 @@ static FValue* TryFoldComponentwiseOperator(FEmitter& Emitter, EOperator Op, FVa
 				Proto.AArg = Emitter.Subscript(A, i);
 				Proto.BArg = B ? Emitter.Subscript(B, i).Value : nullptr;
 				Proto.CArg = C ? Emitter.Subscript(C, i).Value : nullptr;
+
+				MarkUniformIfSupportedPreshaderOperator(Proto);
+
 				ResultComponents[i] = EmitPrototype(Emitter, Proto);
 			}
 		}
@@ -2795,7 +3005,7 @@ FValueRef FEmitter::Operator(EOperator Op, FValueRef A, FValueRef B, FValueRef C
 
 	// Validate the operation and retrieve the result type.
 	FType ResultType = ValidateOperatorAndGetResultType(*this, Op, A, B, C);
-	if (!ResultType)
+	if (ResultType.IsPoison())
 	{
 		return Poison();
 	}
@@ -2815,6 +3025,8 @@ FValueRef FEmitter::Operator(EOperator Op, FValueRef A, FValueRef B, FValueRef C
 		Proto.AArg = A;
 		Proto.BArg = B;
 		Proto.CArg = C;
+
+		MarkUniformIfSupportedPreshaderOperator(Proto);
 
 		Result = EmitPrototype(*this, Proto);
 	}
@@ -2842,7 +3054,7 @@ FValueRef FEmitter::Branch(FValueRef Condition, FValueRef True, FValueRef False)
 	if (!Condition)
 	{
 		return Poison();
-	}	
+	}
 
 	// If the condition is a scalar constant, then simply evaluate the result now.
 	if (const FConstant* ConstCondition = As<FConstant>(Condition))
@@ -2853,7 +3065,7 @@ FValueRef FEmitter::Branch(FValueRef Condition, FValueRef True, FValueRef False)
 	// If the condition is not static, make both true and false arguments have the same type,
 	// by casting false argument into the true's type.
 	FType CommonType = GetCommonType({ True, False });
-	if (!CommonType)
+	if (CommonType.IsPoison())
 	{
 		return Poison();
 	}
@@ -2865,65 +3077,172 @@ FValueRef FEmitter::Branch(FValueRef Condition, FValueRef True, FValueRef False)
 		return Poison();
 	}
 
-	// Create the branch instruction.
+	// Constants don't require deferred evaluation inside scoped blocks. If so instead emit a lighter "select" instead.
+	if (CommonType.IsPrimitive() && True->IsConstant() && False->IsConstant())
+	{
+		return Select(Condition, True, False);
+	}
+	
+	// Create the branch instruction. For aggregate types, if both branches share some identical
+	// attribute values (pointer-equal due to deduplication), we can extract those directly and only
+	// branch on the attributes that actually differ. When the branch result is an aggregate, since branch
+	// instruction emission is deferred, it is skipped entirely when all aggregate attributes are identical.
 	FBranch Proto = MakePrototype<FBranch>(CommonType);
 	Proto.ConditionArg = Condition;
 	Proto.TrueArg = True;
 	Proto.FalseArg = False;
+
+	// When both branches are composite aggregates, build an aggregate result where identical
+	// attributes are extracted directly (bypassing the branch) and differing attributes are
+	// subscripted from the branch result.
+	if (const UMaterialAggregate* Aggregate = CommonType.AsAggregate())
+	{
+		const MIR::FComposite* TrueAsComposite = True->As<MIR::FComposite>();
+		const MIR::FComposite* FalseAsComposite = False->As<MIR::FComposite>();
+		if (TrueAsComposite && FalseAsComposite)
+		{
+			const int32 NumAttributes = Aggregate->Attributes.Num();
+			TConstArrayView<FValue*> TrueComponents = TrueAsComposite->GetComponents();
+			TConstArrayView<FValue*> FalseComponents = FalseAsComposite->GetComponents();
+
+			// First pass: check if any attribute can be collapsed.
+			bool bHasCollapsed = false;
+			for (int32 i = 0; i < NumAttributes; ++i)
+			{
+				if (TrueComponents[i] == FalseComponents[i])
+				{
+					bHasCollapsed = true;
+					break;
+				}
+			}
+
+			if (bHasCollapsed)
+			{
+				// Create stripped composites for TrueArg/FalseArg: null out identical
+				// attributes so the translator skips them, emitting only what differs.
+				FComposite* StrippedTrue = MakeCompositePrototype(*this, CommonType, NumAttributes);
+				FComposite* StrippedFalse = MakeCompositePrototype(*this, CommonType, NumAttributes);
+				TArrayView<FValue*> StrippedTrueComponents = StrippedTrue->GetMutableComponents();
+				TArrayView<FValue*> StrippedFalseComponents = StrippedFalse->GetMutableComponents();
+
+				TTemporaryArray<FValueRef> AttributeValues(NumAttributes);
+
+				for (int32 i = 0; i < NumAttributes; ++i)
+				{
+					if (TrueComponents[i] == FalseComponents[i])
+					{
+						// Both branches produce the same value — use it directly.
+						AttributeValues[i] = TrueComponents[i];
+					}
+					else
+					{
+						StrippedTrueComponents[i] = TrueComponents[i];
+						StrippedFalseComponents[i] = FalseComponents[i];
+					}
+				}
+
+				// Replace the branch args with the stripped composites.
+				Proto.TrueArg = EmitPrototype(*this, *StrippedTrue);
+				Proto.FalseArg = EmitPrototype(*this, *StrippedFalse);
+
+				// Emit the branch, then build the result aggregate.
+				FValue* BranchResult = EmitPrototype(*this, Proto);
+				for (int32 i = 0; i < NumAttributes; ++i)
+				{
+					if (TrueComponents[i] != FalseComponents[i])
+					{
+						AttributeValues[i] = Subscript(BranchResult, i);
+					}
+				}
+
+				return this->Aggregate(Aggregate, FValueRef(), AttributeValues);
+			}
+		}
+	}
 
 	return EmitPrototype(*this, Proto);
 }
 
 FValueRef FEmitter::Subscript(FValueRef Value, int32 Index)
 {
+	check(Index >= 0);
+
 	if (!Value.IsValid())
 	{
 		return Value;
 	}
-	
+
 	// Subscripting a composite by index is always possible and simply yields the i-th component.
 	if (FComposite* Composite = As<FComposite>(Value))
 	{
 		check(Index < Composite->GetComponents().Num());
 		return Value.To(Composite->GetComponents()[Index]);
 	}
-	
-	// Other operations supported if value is primitive. Check it first.
-	TOptional<FPrimitive> PrimitiveType = Value->Type.AsPrimitive();
-	if (!PrimitiveType)
+
+	// The final value of the subscript instruction should it be emitted 
+	FType SubscriptType;
+
+	if (const UMaterialAggregate* Aggregate = Value->Type.AsAggregate())
+	{
+		// Make sure the attribute index is valid
+		if (!Aggregate->Attributes.IsValidIndex(Index))
+		{
+			Errorf(Value, TEXT("Attribute index %d is out of range for material aggregate '%s'."), Index, *Aggregate->GetName());
+			return Value.ToPoison();
+		}
+
+		// Get the type of the material 
+		SubscriptType = GetMaterialAggregateAttributeType(Aggregate, Index);
+	}
+	else if (TOptional<FPrimitive> PrimitiveType = Value->Type.AsPrimitive())
+	{
+		SubscriptType = PrimitiveType->ToScalar();
+
+		// Getting first component and Value is already a scalar, just return itself.
+		if (Index == 0 && PrimitiveType->IsScalar())
+		{
+			return Value;
+		}
+
+		if (Index >= PrimitiveType->NumComponents())
+		{
+			Errorf(Value, TEXT("Value of type '%s' has fewer dimensions than subscript index `%d`."), *Value->Type.GetSpelling(), Index);
+			return Value.ToPoison();
+		}
+
+		if (PrimitiveType->IsMatrix() && PrimitiveType->IsDouble())
+		{
+			Errorf(Value, TEXT("Cannot subscript a double-precision matrix."));
+			return Value.ToPoison();
+		}
+
+		// Avoid double subscripting a primitive value (e.g. no value.xy.x)
+		if (FSubscript* Subscript = As<FSubscript>(Value); Subscript && Subscript->Arg->Type.AsPrimitive())
+		{
+			Value = Value.To(Subscript->Arg);
+		}
+	}
+	else
 	{
 		Errorf(Value, TEXT("Value of type '%s' cannot be subscripted."), *Value->Type.GetSpelling());
 		return Value.ToPoison();
 	}
 
-	// Getting first component and Value is already a scalar, just return itself.
-	if (Index == 0 && PrimitiveType->IsScalar())
-	{
-		return Value;
-	}
-
-	if (Index >= PrimitiveType->NumComponents())
-	{
-		Errorf(Value, TEXT("Value of type '%s' has fewer dimensions than subscript index `%d`."), *Value->Type.GetSpelling(), Index);
-		return Value.ToPoison();
-	}
-
-	if (PrimitiveType->IsMatrix() && PrimitiveType->IsDouble())
-	{
-		Errorf(Value, TEXT("Cannot subscript a double-precision matrix."));
-		return Value.ToPoison();
-	}
-
-	// Avoid subscripting a subscript (e.g. no value.xy.x)
-	if (FSubscript* Subscript = As<FSubscript>(Value))
-	{
-		Value = Value.To(Subscript->Arg);
-	}
-
 	// We can't resolve it at compile time: emit subscript value.
-	FSubscript Prototype = MakePrototype<FSubscript>(PrimitiveType->ToScalar());
+	FSubscript Prototype = MakePrototype<FSubscript>(SubscriptType);
 	Prototype.Arg = Value;
 	Prototype.Index = Index;
+
+	// Don't allow preshader code to be generated for subscripts of double types.  These must be accessed from the original
+	// full source vector, and subscripted on the GPU, since the data format is Structure of Arrays.  High and low components
+	// of values are not interleaved, and thus there's no way to encode an offset to a specific component without the full
+	// context of the size of vector it came from, which adds major complexity.  We currently don't support Preshader math
+	// on doubles anyway, so this works fine, but if we do want to support it, we will need to change the new translator to
+	// use AoS, so subsets or components of a vector can be trivially addressed.
+	if (!Value->Type.IsDouble())
+	{
+		Prototype.SetSubgraphProperties(EGraphProperties::Uniform);
+	}
 
 	return Value.To(EmitPrototype(*this, Prototype));
 }
@@ -3047,22 +3366,22 @@ static FValue* CastConstant(FEmitter& Emitter, FConstant* Constant, EScalarKind 
 
 	switch (ConstantScalarKind)
 	{
-		case EScalarKind::Bool:
+		case EScalarKind::Boolean:
 		{
 			switch (TargetKind)
 			{
-				case EScalarKind::Int: return Emitter.ConstantInt(Constant->Boolean ? 1 : 0);
+				case EScalarKind::Integer: return Emitter.ConstantInt(Constant->Boolean ? 1 : 0);
 				case EScalarKind::Float: return Emitter.ConstantFloat(Constant->Boolean ? 1.0f : 0.0f);
 				case EScalarKind::Double: return Emitter.ConstantDouble(Constant->Boolean ? 1.0 : 0.0);
 				default: UE_MIR_UNREACHABLE();
 			}
 		}
 
-		case EScalarKind::Int:
+		case EScalarKind::Integer:
 		{
 			switch (TargetKind)
 			{
-				case EScalarKind::Bool: return Emitter.ConstantBool(Constant->Integer != 0);
+				case EScalarKind::Boolean: return Emitter.ConstantBool(Constant->Integer != 0);
 				case EScalarKind::Float: return Emitter.ConstantFloat((TFloat)Constant->Integer);
 				case EScalarKind::Double: return Emitter.ConstantDouble(Constant->Integer);
 				default: UE_MIR_UNREACHABLE();
@@ -3073,8 +3392,8 @@ static FValue* CastConstant(FEmitter& Emitter, FConstant* Constant, EScalarKind 
 		{
 			switch (TargetKind)
 			{
-				case EScalarKind::Bool: return Emitter.ConstantBool(Constant->Float != 0.0f);
-				case EScalarKind::Int: return Emitter.ConstantInt((int32)Constant->Float);
+				case EScalarKind::Boolean: return Emitter.ConstantBool(Constant->Float != 0.0f);
+				case EScalarKind::Integer: return Emitter.ConstantInt((int32)Constant->Float);
 				case EScalarKind::Double: return Emitter.ConstantDouble(Constant->Float);
 				default: UE_MIR_UNREACHABLE();
 			}
@@ -3084,8 +3403,8 @@ static FValue* CastConstant(FEmitter& Emitter, FConstant* Constant, EScalarKind 
 		{
 			switch (TargetKind)
 			{
-				case EScalarKind::Bool: return Emitter.ConstantBool(Constant->Double != 0.0);
-				case EScalarKind::Int: return Emitter.ConstantInt((int32)Constant->Double);
+				case EScalarKind::Boolean: return Emitter.ConstantBool(Constant->Double != 0.0);
+				case EScalarKind::Integer: return Emitter.ConstantInt((int32)Constant->Double);
 				case EScalarKind::Float: return Emitter.ConstantFloat((float)Constant->Double);
 				default: UE_MIR_UNREACHABLE();
 			}
@@ -3132,6 +3451,7 @@ static FValueRef CastToPrimitive(FEmitter& Emitter, FValueRef Value, FType Targe
 			// Otherwise emit a cast instruction of the subscript value to the target type.
 			FScalar Prototype = MakePrototype<FScalar>(TargetType);
 			Prototype.Arg = Value;
+			// Prototype.SetSubgraphProperties(EGraphProperties::Uniform);		// TODO:  Add preshader cast support
 			return EmitPrototype(Emitter, Prototype);
 		}
 	}
@@ -3277,12 +3597,12 @@ FValueRef FEmitter::CastToScalarKind(FValueRef Value, EScalarKind ToScalarKind)
 
 FValueRef FEmitter::CastToBoolKind(FValueRef Value)
 {
-	return CastToScalarKind(Value, EScalarKind::Bool);
+	return CastToScalarKind(Value, EScalarKind::Boolean);
 }
 
 FValueRef FEmitter::CastToIntKind(FValueRef Value)
 {
-	return CastToScalarKind(Value, EScalarKind::Int);
+	return CastToScalarKind(Value, EScalarKind::Integer);
 }
 
 FValueRef FEmitter::CastToFloatKind(FValueRef Value)
@@ -3292,12 +3612,12 @@ FValueRef FEmitter::CastToFloatKind(FValueRef Value)
 
 FValueRef FEmitter::CastToBool(FValueRef Value, int NumColumns)
 {
-	return Cast(Value, FType::MakeVector(EScalarKind::Bool, NumColumns));
+	return Cast(Value, FType::MakeVector(EScalarKind::Boolean, NumColumns));
 }
 
 FValueRef FEmitter::CastToInt(FValueRef Value, int NumColumns)
 {
-	return Cast(Value, FType::MakeVector(EScalarKind::Int, NumColumns));
+	return Cast(Value, FType::MakeVector(EScalarKind::Integer, NumColumns));
 }
 
 FValueRef FEmitter::CastToFloat(FValueRef Value, int NumColumns)
@@ -3312,6 +3632,12 @@ FValueRef FEmitter::StageSwitch(FType Type, TConstArrayView<FValueRef> ValuePerS
 	for (int i = 0; i < ValuePerStage.Num(); ++i)
 	{
 		Prototype.Args[i] = ValuePerStage[i];
+
+		// If no value was specified for this stage, create an analysis error so that if used, it will report an error accordingly.
+		if (!Prototype.Args[i])
+		{
+			Prototype.Args[i] = AnalysisError(Type, FString::Printf(TEXT("This operation is not supported in shader stage '%s'."), Module->GetEntryPoint(i).Name.GetData()));
+		}
 	}
 	return EmitPrototype(*this, Prototype);
 }
@@ -3332,19 +3658,97 @@ FValueRef FEmitter::Nop(FValueRef Arg)
 	return EmitPrototype(*this, Prototype);
 }
 
-FValueRef FEmitter::TextureGather(FValueRef Texture, FValueRef TexCoord, ETextureReadMode GatherMode, const FTextureSampleBaseAttributes& BaseAttributes)
+static EMaterialSamplerType MapSamplerTypeForTexture(FValueRef TextureValue, EMaterialSamplerType InSamplerType, EShaderPlatform ShaderPlatform)
+{
+	// Can't sample with virtual texturing if input texture is not a virtual texture
+	if (InSamplerType == SAMPLERTYPE_MAX)
+	{
+		if (MIR::FTextureUniform* TextureUniform = MIR::As<MIR::FTextureUniform>(TextureValue))
+		{
+			InSamplerType = TextureUniform->SamplerType;
+		}
+		else if (MIR::As<MIR::FVirtualTextureUniform>(TextureValue))
+		{
+			InSamplerType = SAMPLERTYPE_VirtualMasks;
+		}
+	}
+
+	const bool bIsVirtualTexture = TextureValue->Type.IsRuntimeVirtualTexture() || TextureValue->Type.IsVirtualTexture();
+	return (bIsVirtualTexture && UseVirtualTexturing(ShaderPlatform)) ? PromoteSamplerTypeFromSTtoVT(InSamplerType) : DemoteSamplerTypeFromVTtoST(InSamplerType);
+}
+
+static FValueRef VTPageTableLoadFromSamplerSource(FEmitter& Em, FValueRef Texture, const FTextureSampleAttributes& BaseAttributes, FValueRef TexCoord,
+	FValueRef TexCoordDdx = {}, FValueRef TexCoordDdy = {}, ETextureMipValueMode MipValueMode = TMVM_None, FValueRef MipValue = {})
+{
+	// Cast input texture to UTexture. If it's a URuntimeVirtualTexture, we accept the cast to be null when passed to GetTextureAddressForSamplerSource().
+	TextureAddress StaticAddressX = TA_Wrap;
+	TextureAddress StaticAddressY = TA_Wrap;
+	TextureAddress StaticAddressZ = TA_Wrap;
+	UE::MaterialTranslatorUtils::GetTextureAddressForSamplerSource(Cast<UTexture>(Texture->GetTextureObject()), BaseAttributes.SamplerSourceMode, StaticAddressX, StaticAddressY, StaticAddressZ);
+
+	// Emits the virtual texture page load instruction. VT stack and layer indices are initializes during IR analysis
+	FVTPageTableRead Prototype = MakePrototype<FVTPageTableRead>(FType::MakeVTPageTableResult());
+	Prototype.VirtualTextureUniform = Texture;
+	Prototype.TexCoord = TexCoord;
+	Prototype.TexCoordDdx = TexCoordDdx;
+	Prototype.TexCoordDdy = TexCoordDdy;
+	Prototype.MipValue = MipValue;
+	Prototype.AddressU = StaticAddressX;
+	Prototype.AddressV = StaticAddressY;
+	Prototype.MipValueMode = MipValueMode;
+	Prototype.bEnableFeedback = BaseAttributes.bEnableFeedback;
+	Prototype.bIsAdaptive = BaseAttributes.bIsAdaptive;
+
+	float AspectRatio = 1.0f;
+	if (UTexture* TextureObj = Cast<UTexture>(Texture->GetTextureObject()))
+	{
+		const int32 SizeX = TextureObj->Source.GetSizeX();
+		const int32 SizeY = TextureObj->Source.GetSizeY();
+		if (SizeX > 0 && SizeY > 0)
+		{
+			AspectRatio = (float)SizeX / (float)SizeY;
+		}
+	}
+	Prototype.AspectRatio = AspectRatio;
+
+	return EmitPrototype(Em, Prototype);
+}
+
+// Cast the given texture coordinate to the type necessary for sampling given texture.
+static void CastTexCoord(FEmitter& Em, FValueRef Texture, FValueRef& TexCoord)
+{
+	if (IsAnyNotValid(Texture, TexCoord))
+	{
+		return;
+	}
+
+	MIR::ETypeKind Kind = Texture->Type.GetKind();
+	if (Kind == MIR::ETypeKind::TextureCube || Kind == MIR::ETypeKind::Texture2DArray || Kind == MIR::ETypeKind::TextureCubeArray || Kind == MIR::ETypeKind::Texture3D)
+	{
+		TexCoord = Em.CastToFloat(TexCoord, 3);
+	}
+	else
+	{
+		TexCoord = Em.CastToFloat(TexCoord, 2);
+	}
+}
+
+FValueRef FEmitter::TextureGather(FValueRef Texture, FValueRef TexCoord, ETextureReadMode GatherMode, const FTextureSampleAttributes& BaseAttributes)
 {
 	check(GatherMode >= ETextureReadMode::GatherRed && GatherMode <= ETextureReadMode::GatherAlpha);
 
+	// Cast the texture coordinate to the type necessary for sampling given texture.
+	CastTexCoord(*this, Texture, TexCoord);
+	
 	if (IsAnyNotValid(Texture, TexCoord))
 	{
 		return Poison();
 	}
 
-	const EMaterialSamplerType SamplerType = MapSamplerTypeForTexture(Texture, BaseAttributes.SamplerType);
+	const EMaterialSamplerType SamplerType = MapSamplerTypeForTexture(Texture, BaseAttributes.SamplerType, GetShaderPlatform());
 
 	FTextureRead Prototype = MakePrototype<FTextureRead>(FType::MakeFloatVector(4));
-	Prototype.TextureObject = Texture;
+	Prototype.TextureUniform = Texture;
 	Prototype.TexCoord = TexCoord;
 	Prototype.Mode = GatherMode;
 	Prototype.SamplerSourceMode = BaseAttributes.SamplerSourceMode;
@@ -3358,17 +3762,20 @@ FValueRef FEmitter::TextureGather(FValueRef Texture, FValueRef TexCoord, ETextur
 	return EmitPrototype(*this, Prototype);
 }
 
-FValueRef FEmitter::TextureSample(FValueRef Texture, FValueRef TexCoord, bool bAutomaticViewMipBias, const FTextureSampleBaseAttributes& BaseAttributes)
+FValueRef FEmitter::TextureSample(FValueRef Texture, FValueRef TexCoord, bool bAutomaticViewMipBias, const FTextureSampleAttributes& BaseAttributes)
 {
+	// Cast the texture coordinate to the type necessary for sampling given texture.
+	CastTexCoord(*this, Texture, TexCoord);
+	
 	if (IsAnyNotValid(Texture, TexCoord))
 	{
 		return Poison();
 	}
 
-	const EMaterialSamplerType SamplerType = MapSamplerTypeForTexture(Texture, BaseAttributes.SamplerType);
+	const EMaterialSamplerType SamplerType = MapSamplerTypeForTexture(Texture, BaseAttributes.SamplerType, GetShaderPlatform());
 
 	FTextureRead PrototypePixel = MakePrototype<FTextureRead>(FType::MakeFloatVector(4));
-	PrototypePixel.TextureObject = Texture;
+	PrototypePixel.TextureUniform = Texture;
 	PrototypePixel.TexCoord = TexCoord;
 	PrototypePixel.Mode = ETextureReadMode::MipAuto;
 	PrototypePixel.SamplerSourceMode = BaseAttributes.SamplerSourceMode;
@@ -3385,7 +3792,7 @@ FValueRef FEmitter::TextureSample(FValueRef Texture, FValueRef TexCoord, bool bA
 
 	if (bAutomaticViewMipBias)
 	{
-		FValueRef ViewMaterialTextureMipBias = ExternalInput(EExternalInput::ViewMaterialTextureMipBias);
+		FValueRef ViewMaterialTextureMipBias = Builtin(EBuiltin::TextureMipBias);
 		PrototypePixel.Mode = ETextureReadMode::MipBias;
 		PrototypePixel.MipValue = ViewMaterialTextureMipBias;
 
@@ -3396,9 +3803,9 @@ FValueRef FEmitter::TextureSample(FValueRef Texture, FValueRef TexCoord, bool bA
 
 	if (IsVirtualSamplerType(SamplerType))
 	{
-		PrototypePixel.VTPageTable = VTPageTableLoadFromSamplerSource(*this, Texture, BaseAttributes, PrototypePixel.TexCoord);
+		PrototypePixel.VTPageTable   = VTPageTableLoadFromSamplerSource(*this, Texture, BaseAttributes, PrototypePixel.TexCoord);
 		PrototypeCompute.VTPageTable = VTPageTableLoadFromSamplerSource(*this, Texture, BaseAttributes, PrototypeCompute.TexCoord, PrototypeCompute.TexCoordDdx, PrototypeCompute.TexCoordDdy);
-		PrototypeVertex.VTPageTable = VTPageTableLoadFromSamplerSource(*this, Texture, BaseAttributes, PrototypeVertex.TexCoord);
+		PrototypeVertex.VTPageTable  = VTPageTableLoadFromSamplerSource(*this, Texture, BaseAttributes, PrototypeVertex.TexCoord);
 	}
 
 	FStageSwitch StageSwitch = MakePrototype<FStageSwitch>(PrototypePixel.Type);
@@ -3409,17 +3816,20 @@ FValueRef FEmitter::TextureSample(FValueRef Texture, FValueRef TexCoord, bool bA
 	return EmitPrototype(*this, StageSwitch);
 }
 
-FValueRef FEmitter::TextureSampleLevel(FValueRef Texture, FValueRef TexCoord, FValueRef MipLevel, bool bAutomaticViewMipBias, const FTextureSampleBaseAttributes& BaseAttributes)
+FValueRef FEmitter::TextureSampleLevel(FValueRef Texture, FValueRef TexCoord, FValueRef MipLevel, bool bAutomaticViewMipBias, const FTextureSampleAttributes& BaseAttributes)
 {
-	if (IsAnyNotValid(Texture, TexCoord, MipLevel))
+	// Cast the texture coordinate to the type necessary for sampling given texture.
+	CastTexCoord(*this, Texture, TexCoord);
+	
+	if (IsAnyNotValid(Texture, TexCoord))
 	{
 		return Poison();
 	}
 
-	const EMaterialSamplerType SamplerType = MapSamplerTypeForTexture(Texture, BaseAttributes.SamplerType);
+	const EMaterialSamplerType SamplerType = MapSamplerTypeForTexture(Texture, BaseAttributes.SamplerType, GetShaderPlatform());
 
 	FTextureRead Prototype = MakePrototype<FTextureRead>(FType::MakeFloatVector(4));
-	Prototype.TextureObject = Texture;
+	Prototype.TextureUniform = Texture;
 	Prototype.TexCoord = TexCoord;
 	Prototype.MipValue = MipLevel;
 	Prototype.Mode = ETextureReadMode::MipLevel;
@@ -3428,7 +3838,7 @@ FValueRef FEmitter::TextureSampleLevel(FValueRef Texture, FValueRef TexCoord, FV
 
 	if (bAutomaticViewMipBias)
 	{
-		Prototype.MipValue = Operator(BO_Add, MipLevel, ExternalInput(EExternalInput::ViewMaterialTextureMipBias));
+		Prototype.MipValue = Operator(BO_Add, MipLevel, Builtin(EBuiltin::TextureMipBias));
 	}
 
 	if (IsVirtualSamplerType(SamplerType))
@@ -3439,22 +3849,25 @@ FValueRef FEmitter::TextureSampleLevel(FValueRef Texture, FValueRef TexCoord, FV
 	return EmitPrototype(*this, Prototype);
 }
 
-FValueRef FEmitter::TextureSampleBias(FValueRef Texture, FValueRef TexCoord, FValueRef MipBias, bool bAutomaticViewMipBias, const FTextureSampleBaseAttributes& BaseAttributes)
+FValueRef FEmitter::TextureSampleBias(FValueRef Texture, FValueRef TexCoord, FValueRef MipBias, bool bAutomaticViewMipBias, const FTextureSampleAttributes& BaseAttributes)
 {
-	if (IsAnyNotValid(Texture, TexCoord, MipBias))
+	// Cast the texture coordinate to the type necessary for sampling given texture.
+	CastTexCoord(*this, Texture, TexCoord);
+	
+	if (IsAnyNotValid(Texture, TexCoord))
 	{
 		return Poison();
 	}
 
 	if (bAutomaticViewMipBias)
 	{
-		MipBias = Operator(BO_Add, MipBias, ExternalInput(EExternalInput::ViewMaterialTextureMipBias));
+		MipBias = Operator(BO_Add, MipBias, Builtin(EBuiltin::TextureMipBias));
 	}
 
-	const EMaterialSamplerType SamplerType = MapSamplerTypeForTexture(Texture, BaseAttributes.SamplerType);
+	const EMaterialSamplerType SamplerType = MapSamplerTypeForTexture(Texture, BaseAttributes.SamplerType, GetShaderPlatform());
 
 	FTextureRead PrototypePixel = MakePrototype<FTextureRead>(FType::MakeFloatVector(4));
-	PrototypePixel.TextureObject = Texture;
+	PrototypePixel.TextureUniform = Texture;
 	PrototypePixel.TexCoord = TexCoord;
 	PrototypePixel.MipValue = MipBias;
 	PrototypePixel.Mode = ETextureReadMode::MipBias;
@@ -3468,40 +3881,34 @@ FValueRef FEmitter::TextureSampleBias(FValueRef Texture, FValueRef TexCoord, FVa
 	PrototypeCompute.TexCoordDdx = Operator(BO_Multiply, AnalyticalPartialDerivative(TexCoord, EDerivativeAxis::X), Exp2MipBias);
 	PrototypeCompute.TexCoordDdy = Operator(BO_Multiply, AnalyticalPartialDerivative(TexCoord, EDerivativeAxis::Y), Exp2MipBias);
 
-	// We throw a deliberate error downstream for this expression if referenced from a vertex shader.  We use the hardware
-	// derivative value type (disallowed in vertex shader, already tracked by the value analyzer) to communicate the error.
-	// We could alternately make a one-off type just to communicate this error, but this works, and is somewhat logical,
-	// given the root cause of this sampler type not working is due to missing derivative support in vertex shaders.
-	FHardwarePartialDerivative PrototypeVertex = MakePrototype<FHardwarePartialDerivative>(PrototypePixel.Type);
-	PrototypeVertex.Arg = ConstantFloat(0.0f);
-	PrototypeVertex.Axis = EDerivativeAxis::X;
-	PrototypeVertex.Source = EDerivativeSource::TextureSampleBias;
-
 	if (IsVirtualSamplerType(SamplerType))
 	{
-		PrototypePixel.VTPageTable = VTPageTableLoadFromSamplerSource(*this, Texture, BaseAttributes, PrototypePixel.TexCoord, {}, {}, TMVM_MipBias, PrototypePixel.MipValue);
+		PrototypePixel.VTPageTable   = VTPageTableLoadFromSamplerSource(*this, Texture, BaseAttributes, PrototypePixel.TexCoord, {}, {}, TMVM_MipBias, PrototypePixel.MipValue);
 		PrototypeCompute.VTPageTable = VTPageTableLoadFromSamplerSource(*this, Texture, BaseAttributes, PrototypeCompute.TexCoord, PrototypeCompute.TexCoordDdx, PrototypeCompute.TexCoordDdy, TMVM_MipBias, PrototypeCompute.MipValue);
 	}
 
 	FStageSwitch StageSwitch = MakePrototype<FStageSwitch>(PrototypePixel.Type);
-	StageSwitch.Args[Stage_Vertex] = EmitPrototype(*this, PrototypeVertex);
+	StageSwitch.Args[Stage_Vertex] = AnalysisError(PrototypePixel.Type, TEXTVIEW("TextureSampleMipBias is only supported in the pixel shader"));
 	StageSwitch.Args[Stage_Pixel] = EmitPrototype(*this, PrototypePixel);
 	StageSwitch.Args[Stage_Compute] = EmitPrototype(*this, PrototypeCompute);
 
 	return EmitPrototype(*this, StageSwitch);
 }
 
-FValueRef FEmitter::TextureSampleGrad(FValueRef Texture, FValueRef TexCoord, FValueRef TexCoordDdx, FValueRef TexCoordDdy, bool bAutomaticViewMipBias, const FTextureSampleBaseAttributes& BaseAttributes)
+FValueRef FEmitter::TextureSampleGrad(FValueRef Texture, FValueRef TexCoord, FValueRef TexCoordDdx, FValueRef TexCoordDdy, bool bAutomaticViewMipBias, const FTextureSampleAttributes& BaseAttributes)
 {
-	if (IsAnyNotValid(Texture, TexCoord, TexCoordDdx, TexCoordDdy))
+	// Cast the texture coordinate to the type necessary for sampling given texture.
+	CastTexCoord(*this, Texture, TexCoord);
+	
+	if (IsAnyNotValid(Texture, TexCoord))
 	{
 		return Poison();
 	}
 
-	const EMaterialSamplerType SamplerType = MapSamplerTypeForTexture(Texture, BaseAttributes.SamplerType);
+	const EMaterialSamplerType SamplerType = MapSamplerTypeForTexture(Texture, BaseAttributes.SamplerType, GetShaderPlatform());
 
 	FTextureRead Prototype = MakePrototype<FTextureRead>(FType::MakeFloatVector(4));
-	Prototype.TextureObject = Texture;
+	Prototype.TextureUniform = Texture;
 	Prototype.TexCoord = TexCoord;
 	Prototype.TexCoordDdx = TexCoordDdx;
 	Prototype.TexCoordDdy = TexCoordDdy;
@@ -3511,7 +3918,7 @@ FValueRef FEmitter::TextureSampleGrad(FValueRef Texture, FValueRef TexCoord, FVa
 
 	if (bAutomaticViewMipBias)
 	{
-		FValueRef ViewMaterialTextureDerivativeMultiply = ExternalInput(EExternalInput::ViewMaterialTextureDerivativeMultiply);
+		FValueRef ViewMaterialTextureDerivativeMultiply = Builtin(EBuiltin::TextureDerivativeMultiply);
 		Prototype.TexCoordDdx = Operator(BO_Multiply, Prototype.TexCoordDdx, ViewMaterialTextureDerivativeMultiply);
 		Prototype.TexCoordDdy = Operator(BO_Multiply, Prototype.TexCoordDdy, ViewMaterialTextureDerivativeMultiply);
 	}
@@ -3521,25 +3928,6 @@ FValueRef FEmitter::TextureSampleGrad(FValueRef Texture, FValueRef TexCoord, FVa
 		Prototype.VTPageTable = VTPageTableLoadFromSamplerSource(*this, Texture, BaseAttributes, Prototype.TexCoord, Prototype.TexCoordDdx, Prototype.TexCoordDdy, TMVM_Derivative);
 	}
 
-	return EmitPrototype(*this, Prototype);
-}
-
-FValueRef FEmitter::VTPageTableLoad(
-	FValueRef Texture, TextureAddress AddressU, TextureAddress AddressV, FValueRef TexCoord,
-	FValueRef TexCoordDdx, FValueRef TexCoordDdy, bool bEnableFeedback, bool bIsAdaptive, ETextureMipValueMode MipValueMode, FValueRef MipValue)
-{
-	// VT stack and layer indices are initializes during IR analysis
-	FVTPageTableRead Prototype = MakePrototype<FVTPageTableRead>(FType::MakeVTPageTableResult());
-	Prototype.TextureObject = Texture;
-	Prototype.TexCoord = TexCoord;
-	Prototype.TexCoordDdx = TexCoordDdx;
-	Prototype.TexCoordDdy = TexCoordDdy;
-	Prototype.MipValue = MipValue;
-	Prototype.AddressU = AddressU;
-	Prototype.AddressV = AddressV;
-	Prototype.MipValueMode = MipValueMode;
-	Prototype.bEnableFeedback = bEnableFeedback;
-	Prototype.bIsAdaptive = bIsAdaptive;
 	return EmitPrototype(*this, Prototype);
 }
 
@@ -3559,10 +3947,10 @@ FValueRef FEmitter::PartialDerivative(FValueRef Value, EDerivativeAxis Axis)
 	}
 
 	// Make the hardware derivative instruction.
-	FHardwarePartialDerivative HwDerivativeProto = MakePrototype<FHardwarePartialDerivative>(Value->Type);
+	FPartialDerivative HwDerivativeProto = MakePrototype<FPartialDerivative>(Value->Type);
 	HwDerivativeProto.Arg = Value;
 	HwDerivativeProto.Axis = Axis;
-	HwDerivativeProto.Source = EDerivativeSource::Derivative;
+	HwDerivativeProto.bHardwareDerivative = true;
 	FValueRef HwDerivative = EmitPrototype(*this, HwDerivativeProto);
 
 	// Compute the analytical derivative for stages that don't support hardware derivatives.
@@ -3577,18 +3965,6 @@ FValueRef FEmitter::PartialDerivative(FValueRef Value, EDerivativeAxis Axis)
 		StageValues[i] = (i == Stage_Compute) ? AnalyticalDerivative : HwDerivative;
 	}
 	return StageSwitch(Value->Type, StageValues);
-}
-
-static FValue* DifferentiateExternalInput(FEmitter& Emitter, FExternalInput* ExternalInput, EDerivativeAxis Axis)
-{
-	// External inputs with derivatives have their own matching DDX/DDY inputs.
-	if (IsExternalInputWithDerivatives(ExternalInput->Id))
-	{
-		return Emitter.ExternalInput(GetExternalInputDerivative(ExternalInput->Id, Axis));
-	}
-
-	// All other inputs are assumed constant.
-	return Emitter.Cast(Emitter.ConstantZero(ExternalInput->Type.GetPrimitive().ScalarKind), ExternalInput->Type);
 }
 
 static FValue* DifferentiateOperator(FEmitter& E, FOperator* Op, EDerivativeAxis Axis)
@@ -3734,7 +4110,7 @@ static FValue* DifferentiateOperator(FEmitter& E, FOperator* Op, EDerivativeAxis
 		case UO_Floor:
 		case UO_Round:
 		case UO_Truncate:
-			return Zero();
+			return E.Cast(Zero(), Op->Type);
 
 		// d/dx (f(x) + g(x)) = f'(x) + g'(x)
 		case BO_Add:
@@ -3814,7 +4190,7 @@ static FValue* DifferentiateOperator(FEmitter& E, FOperator* Op, EDerivativeAxis
 					   E.Add(E.Multiply(dH, E.Subtract(G, F)), 
 						   E.Multiply(H, E.Subtract(dG, dF))));
 
-		// d/dx select(F, g(x), h(x)) ˜ select(F, g'(x), h'(x))
+		// d/dx select(F, g(x), h(x)) = select(F, g'(x), h'(x))
 		case TO_Select:
 			return E.Select(F, dG, dH);
 
@@ -3837,10 +4213,11 @@ static FValue* DifferentiateOperator(FEmitter& E, FOperator* Op, EDerivativeAxis
 		case BO_Modulo:
 		case BO_BitwiseAnd:
 		case BO_BitwiseOr:
+		case BO_BitwiseXor:
 		case BO_BitShiftLeft:
 		case BO_BitShiftRight:
 		case BO_Step:
-			return Zero();
+			return E.Cast(Zero(), Op->Type);
 
 		default:
 			UE_MIR_UNREACHABLE();
@@ -3864,8 +4241,10 @@ FValueRef FEmitter::AnalyticalPartialDerivative(FValueRef Value, EDerivativeAxis
 
 	switch (Value->Kind)
 	{
-		case VK_ExternalInput:
-			return DifferentiateExternalInput(*this, Value->As<FExternalInput>(), Axis);
+		case VK_Builtin:
+		{
+			return Cast(ConstantZero(Value->Type.GetPrimitive().ScalarKind), Value->Type);
+		}
 
 		case VK_Composite:
 		{
@@ -3920,28 +4299,42 @@ FValueRef FEmitter::AnalyticalPartialDerivative(FValueRef Value, EDerivativeAxis
 			return Subscript(AnalyticalPartialDerivative(AsSubscript->Arg, Axis), AsSubscript->Index);
 		}
 
-		case VK_Scalar:
+		case VK_Scalar: 
 		{
 			FScalar* AsScalar = Value->As<FScalar>();
 			return Cast(AnalyticalPartialDerivative(AsScalar->Arg, Axis), AsScalar->Type);
 		}
 
-		case VK_InlineHLSL:
+		case VK_Extern:
 		{
-			FInlineHLSL* AsInlineHLSL = Value->As<FInlineHLSL>();
-			if (!EnumHasAnyFlags(AsInlineHLSL->Flags, EValueFlags::HasDynamicHLSLCode) && AsInlineHLSL->ExternalCodeDeclaration->Derivative == EDerivativeStatus::Valid)
+			FExtern* AsExtern = Value->As<FExtern>();
+			const FExternInfo& Info = AsExtern->GetInfo();
+			const FType DerivativeType = !Info.DifferentialType.IsPoison() ? Info.DifferentialType : Info.Type;
+
+			if ((Info.Flags & MIR::EExternFlags::ZeroDifferentials) != MIR::EExternFlags::None)
 			{
-				TArray<FValueRef> Arguments(TArrayView<FValue*>(AsInlineHLSL->Arguments, AsInlineHLSL->NumArguments));
-				return InlineHLSL(AsInlineHLSL->ExternalCodeDeclaration, Arguments, Axis == EDerivativeAxis::X ? EValueFlags::DerivativeDDX : EValueFlags::DerivativeDDY);
+				return ConstantDefault(DerivativeType);
 			}
-			return Cast(ConstantZero(Value->Type.GetPrimitive().ScalarKind), Value->Type);
+			else if ((Info.Flags & MIR::EExternFlags::NoDifferentials) != MIR::EExternFlags::None)
+			{
+				Errorf(TEXT("Extern '%s' does not support analytical partial derivatives."), Info.Name.GetData());
+				return Value.ToPoison();
+			}
+
+			FPartialDerivative DerivativeProto = MakePrototype<FPartialDerivative>(DerivativeType);
+			DerivativeProto.Arg = Value;
+			DerivativeProto.Axis = Axis;
+
+			return EmitPrototype(*this, DerivativeProto);
 		}
 
-		// These values are uniform (constant), thus their value is always zero.
-		case VK_Constant:
-		case VK_UniformParameter:
-		case VK_PreshaderParameter:
-			return Cast(ConstantZero(Value->Type.GetPrimitive().ScalarKind), Value->Type);
+		case VK_GetVertexInterpolator:
+		{
+			FPartialDerivative DerivativeProto = MakePrototype<FPartialDerivative>(Value->Type);
+			DerivativeProto.Arg = Value;
+			DerivativeProto.Axis = Axis;
+			return EmitPrototype(*this, DerivativeProto);
+		}
 
 		// These values don't work with analytic derivatives, and force hardware derivatives (or zero if the shader model doesn't support compute shader derivatives).
 		case VK_TextureRead:
@@ -3949,12 +4342,11 @@ FValueRef FEmitter::AnalyticalPartialDerivative(FValueRef Value, EDerivativeAxis
 		{
 			if (GetFeatureLevel() >= ERHIFeatureLevel::Type::SM6)
 			{
-				// Make the hardware derivative instruction.
-				FHardwarePartialDerivative HwDerivativeProto = MakePrototype<FHardwarePartialDerivative>(Value->Type);
-				HwDerivativeProto.Arg = Value;
-				HwDerivativeProto.Axis = Axis;
-				HwDerivativeProto.Source = EDerivativeSource::AnalyticDerivative;
-				return EmitPrototype(*this, HwDerivativeProto);
+				FPartialDerivative DerivativeProto = MakePrototype<FPartialDerivative>(Value->Type);
+				DerivativeProto.Arg = Value;
+				DerivativeProto.Axis = Axis;
+				DerivativeProto.bHardwareDerivative = true;
+				return EmitPrototype(*this, DerivativeProto);
 			}
 			else
 			{
@@ -3962,98 +4354,68 @@ FValueRef FEmitter::AnalyticalPartialDerivative(FValueRef Value, EDerivativeAxis
 			}
 		}
 
+		// Finally, these values are uniform (constant) or their differential is not provided, thus their value is always zero.
+		case VK_Constant:
+		case VK_PrimitiveUniform:
+		case VK_PreshaderParameter:
+		case VK_PartialDerivative:
+			return Cast(ConstantZero(Value->Type.GetPrimitive().ScalarKind), Value->Type);
+
 		default:
 			UE_MIR_UNREACHABLE();
 	}
 }
 
-static FValueRef EmitInlineHLSL(FEmitter& Emitter, FType Type, const FMaterialExternalCodeDeclaration* InExternalCodeDeclaration, FStringView Code, TConstArrayView<FValueRef> InputValues, EValueFlags ValueFlags, EGraphProperties UsedGraphProperties)
+FValueRef FEmitter::VertexInterpolator(FValueRef VertexValue)
 {
-	FInlineHLSL Prototype = MakePrototype<FInlineHLSL>(Type);
-	Prototype.Type = Type;
-	Prototype.Flags = ValueFlags;
-	Prototype.GraphProperties = UsedGraphProperties;
-	
-	if (InExternalCodeDeclaration)
+	// Cast the incoming vertex value to a float scalar or vector
+	VertexValue = CastToFloatKind(CheckIsScalarOrVector(VertexValue));
+	if (!VertexValue.IsValid())
 	{
-		check(Code.IsEmpty());
-		Prototype.ExternalCodeDeclaration = InExternalCodeDeclaration;
-	}
-	else
-	{
-		Prototype.Code = Code;
+		return VertexValue;
 	}
 
-	if (!InputValues.IsEmpty())
-	{
-		checkf(InputValues.Num() < FInlineHLSL::MaxNumArguments, TEXT("Number of arguments for inline-HLSL out of bounds: %d was specified, but upper bound is %d"), InputValues.Num(), FInlineHLSL::MaxNumArguments);
-		Prototype.NumArguments = InputValues.Num();
-		for (int32 i = 0; i < InputValues.Num(); ++i)
-		{
-			checkf(InputValues[i], TEXT("InputValues[%d] must not be null when InlineHLSL-instruction is emitted"), i);
-			Prototype.Arguments[i] = InputValues[i];
-		}
-	}
+	// Create the set/get pair of vertex interpolator instructions
+	FSetVertexInterpolator SetInstrProto = MakePrototype<FSetVertexInterpolator>(FType::MakeVoid());
+	SetInstrProto.Arg = VertexValue;
 
-	return EmitPrototype(Emitter, Prototype);
+	FGetVertexInterpolator GetInstrProto = MakePrototype<FGetVertexInterpolator>(VertexValue->Type);
+	GetInstrProto.SetSubgraphProperties(EGraphProperties::PixelStageOnly);
+	GetInstrProto.SetInstr = EmitPrototype(*this, SetInstrProto)->As<FSetVertexInterpolator>();
+
+	return EmitPrototype(*this, GetInstrProto);
 }
 
-FValueRef FEmitter::InlineHLSL(FType Type, FStringView Code, TConstArrayView<FValueRef> InputValues, EValueFlags ValueFlags, EGraphProperties UsedGraphProperties)
+static void SetFunctionFromDesc(FFunction& Function, FFunctionKind Kind, const FFunctionDesc& Desc)
 {
-	if (IsAnyNotValid(InputValues))
+	Function.Kind = Kind;
+	Function.Name = Desc.Name;
+	Function.NumInputOnlyParams = Desc.NumInputOnlyParams;
+	Function.NumInputAndOutputParams = Desc.NumInputOnlyParams + Desc.NumInputOutputParams;
+	Function.NumParameters = Function.NumInputAndOutputParams + Desc.NumOutputOnlyParams;
+	Function.ReturnType = Desc.ReturnType;
+
+	// Copy over the parameter declarations from the description to the function prototype
+	for (uint32 i = 0; i < Function.NumParameters; ++i)
 	{
-		return Poison();
-	}
-	
-	return EmitInlineHLSL(*this, Type, nullptr, Module->InternString(Code), InputValues, ValueFlags | EValueFlags::HasDynamicHLSLCode, UsedGraphProperties);
+		Function.Parameters[i] = Desc.Parameters[i];
+	} 
 }
 
-FValueRef FEmitter::InlineHLSL(const FMaterialExternalCodeDeclaration* InExternalCodeDeclaration, TConstArrayView<FValueRef> InputValues, EValueFlags ValueFlags, EGraphProperties UsedGraphProperties)
-{
-	if (IsAnyNotValid(InputValues))
-	{
-		return Poison();
-	}
-
-	check(InExternalCodeDeclaration != nullptr);
-	FType ReturnType = FType::FromMaterialValueType(InExternalCodeDeclaration->GetReturnTypeValue());
-	return EmitInlineHLSL(*this, ReturnType, InExternalCodeDeclaration, {}, InputValues, ValueFlags, UsedGraphProperties);
-}
-
-FValueRef FEmitter::PromoteSubstrateParameter()
-{
-	FPromoteSubstrateParameter Prototype = MakePrototype<FPromoteSubstrateParameter>(FType::MakeSubstrateData());
-	return EmitPrototype(*this, Prototype);
-}
-
-const FFunction* FEmitter::FunctionHLSL(const FFunctionHLSLDesc& Desc)
+FFunction* FEmitter::FunctionHLSL(const FFunctionHLSLDesc& Desc)
 {
 	check(Desc.GetNumParameters() <= MIR::MaxNumFunctionParameters);
 
 	FFunctionHLSL Prototype = {};
-	Prototype.Name = Desc.Name;
-	Prototype.ReturnType = Desc.ReturnType;
+	SetFunctionFromDesc(Prototype, FFunctionKind::HLSL, Desc);
 	Prototype.Code = Desc.Code;
-	Prototype.NumInputOnlyParams = Desc.NumInputOnlyParams;
-	Prototype.NumInputAndOutputParams = Desc.NumInputOnlyParams + Desc.NumInputOutputParams;
-	Prototype.NumParameters = Prototype.NumInputAndOutputParams + Desc.NumOutputOnlyParams;
-	Prototype.UniqueId = Module->FunctionHLSLs.Num();
 	Prototype.Defines = Desc.Defines;
 	Prototype.Includes = Desc.Includes;
 
-	// Copy over the parameter declarations from the description to the function prototype
-	for (uint32 i = 0; i < Prototype.NumParameters; ++i)
+	// Return existing function if an equivalent one was already emitted.
+	if (FFunctionHLSL* const* Found = FunctionHLSLSet.Find(&Prototype))
 	{
-		Prototype.Parameters[i] = Desc.Parameters[i];
-	}
-
-	// TODO: Optimize the lookup to be constant
-	for (const FFunctionHLSL* Function : Module->FunctionHLSLs)
-	{
-		if (Function->Equals(&Prototype))
-		{
-			return Function;
-		}
+		return *Found;
 	}
 
 	// Create the new MIR HLSL function instance and set it up
@@ -4063,13 +4425,16 @@ const FFunction* FEmitter::FunctionHLSL(const FFunctionHLSLDesc& Desc)
 	Function->Defines = MakeArrayCopy(*this, Desc.Defines);
 	Function->Includes = MakeArrayCopy(*this, Desc.Includes);
 
-	// Add it to the module list
-	Module->FunctionHLSLs.Push(Function);
-
+	FunctionHLSLSet.Add(Function);
 	return Function;
 }
 
-FValueRef FEmitter::Call(const FFunction* Function, TConstArrayView<FValueRef> InputArguments)
+uint32 FEmitter::FFunctionHLSLKeyFuncs::GetKeyHash(const FFunctionHLSL* Key)
+{
+	return GetTypeHash(*Key);
+}
+
+FValueRef FEmitter::Call(FFunction* Function, TConstArrayView<FValueRef> InputArguments)
 {
 	if (!Function)
 	{
@@ -4121,16 +4486,306 @@ FValueRef FEmitter::CallParameterOutput(FValueRef InCall, uint32 ParameterIndex)
 	return EmitPrototype(*this, Proto);
 }
 
-void FEmitter::Initialize()
+FValueRef FEmitter::SubstrateDefaultSlab()
 {
-	// Create and reference the true/false constants.
-	FConstant Temp = MakePrototype<FConstant>(FType::MakeBoolScalar());
+	FSubstrateDefaultSlab Prototype = MakePrototype<FSubstrateDefaultSlab>(FType::MakeSubstrateData());
+	Prototype.Dummy = nullptr;
+	return EmitPrototype(*this, Prototype);
+}
 
-	Temp.Boolean = true;
-	TrueConstant = EmitPrototype(*this, Temp);
+FValueRef FEmitter::SubstratePromoteToOperator(FValueRef SubstrateData, FValueRef OperatorIndex, FValueRef BSDFIndex, FValueRef LayerDepth, FValueRef bIsBottom)
+{
+	FSubstratePromoteToOperator Prototype = MakePrototype<FSubstratePromoteToOperator>(FType::MakeSubstrateData());
+	Prototype.SubstrateDataInput = SubstrateData;
+	Prototype.OperatorIndex = OperatorIndex;
+	Prototype.BSDFIndex = BSDFIndex;
+	Prototype.LayerDepth = LayerDepth;
+	Prototype.bIsBottom = bIsBottom;
+	Prototype.bFullySimplifiedInstruction = SubstrateTranslatorData->CurrentSubstrateCompilationContext == Substrate::ESubstrateCompilationContext::SCC_FullySimplified;
+	return EmitPrototype(*this, Prototype);
+}
 
-	Temp.Boolean = false;
-	FalseConstant = EmitPrototype(*this, Temp);
+FValueRef FEmitter::SubstrateShadingModels(const FSubstrateShadingModelsDesc Desc)
+{
+	FSubstrateShadingModels Prototype = MakePrototype<FSubstrateShadingModels>(FType::MakeSubstrateData());
+
+	Prototype.BaseColor = Desc.BaseColor;
+	Prototype.Specular = Desc.Specular;
+	Prototype.Metallic = Desc.Metallic;
+	Prototype.Roughness = Desc.Roughness;
+	Prototype.Anisotropy = Desc.Anisotropy;
+	Prototype.SubSurfaceColor = Desc.SubSurfaceColor;
+	Prototype.SubSurfaceProfileId = Desc.SubSurfaceProfileId;
+	Prototype.ClearCoat = Desc.ClearCoat;
+	Prototype.ClearCoatRoughness = Desc.ClearCoatRoughness;
+	Prototype.EmissiveColor = Desc.EmissiveColor;
+	Prototype.Opacity = Desc.Opacity;
+	Prototype.ThinTranslucentTransmittanceColor = Desc.ThinTranslucentTransmittanceColor;
+	Prototype.ThinTranslucentSurfaceCoverage = Desc.ThinTranslucentSurfaceCoverage;
+	Prototype.WaterScatteringCoefficients = Desc.WaterScatteringCoefficients;
+	Prototype.WaterAbsorptionCoefficients = Desc.WaterAbsorptionCoefficients;
+	Prototype.WaterPhaseG = Desc.WaterPhaseG;
+	Prototype.ColorScaleBehindWater = Desc.ColorScaleBehindWater;
+	Prototype.ShadingModel = Desc.ShadingModel;
+	Prototype.Normal = Desc.Normal;
+	Prototype.Tangent = Desc.Tangent;
+	Prototype.ClearCoatNormal = Desc.ClearCoatNormal;
+	Prototype.CustomTangent = Desc.CustomTangent;
+	Prototype.BasisIndexMacro = Desc.BasisIndexMacro;
+	Prototype.ClearCoat_BasisIndexMacro = Desc.ClearCoat_BasisIndexMacro;
+
+	Prototype.bHasDynamicShadingModels = Desc.bHasDynamicShadingModels;
+	Prototype.bFullySimplifiedInstruction = SubstrateTranslatorData->CurrentSubstrateCompilationContext == Substrate::ESubstrateCompilationContext::SCC_FullySimplified;
+
+	return EmitPrototype(*this, Prototype);
+}
+
+FValueRef FEmitter::SubstrateSlab(const FSubstrateSlabDesc& Desc)
+{
+	FSubstrateSlab Prototype = MakePrototype<FSubstrateSlab>(FType::MakeSubstrateData());
+	
+	Prototype.Normal = Desc.Normal;
+	Prototype.DiffuseAlbedo = Desc.DiffuseAlbedo;
+	Prototype.F0 = Desc.F0;
+	Prototype.F90 = Desc.F90;
+	Prototype.Roughness = Desc.Roughness;
+	Prototype.Anisotropy = Desc.Anisotropy;
+	Prototype.SSSProfileId = Desc.SSSProfileId;
+	Prototype.SSSMFP = Desc.SSSMFP;
+	Prototype.SSSMFPScale = Desc.SSSMFPScale;
+	Prototype.SSSPhaseAniso = Desc.SSSPhaseAniso;
+	Prototype.SSSType = Desc.SSSType;
+	Prototype.EmissiveColor = Desc.EmissiveColor;
+	Prototype.SecondRoughness = Desc.SecondRoughness;
+	Prototype.SecondRoughnessWeight = Desc.SecondRoughnessWeight;
+	Prototype.SecondRoughnessAsSimpleClearCoat = Desc.SecondRoughnessAsSimpleClearCoat;
+	Prototype.ClearCoatUseSecondNormal = Desc.ClearCoatUseSecondNormal;
+	Prototype.ClearCoatBottomNormal = Desc.ClearCoatBottomNormal;
+	Prototype.FuzzAmount = Desc.FuzzAmount;
+	Prototype.FuzzColor = Desc.FuzzColor;
+	Prototype.FuzzRoughness = Desc.FuzzRoughness;
+	Prototype.GlintValue = Desc.GlintValue;
+	Prototype.GlintUV = Desc.GlintUV;
+	Prototype.SpecularProfileId = Desc.SpecularProfileId;
+	Prototype.Thickness = Desc.Thickness;
+	Prototype.IsThin = Desc.IsThin;
+	Prototype.IsAtBottom = Desc.IsAtBottom;
+	Prototype.LocalBasisIndex = Desc.LocalBasisIndex;
+
+	Prototype.bFullySimplifiedInstruction = SubstrateTranslatorData->CurrentSubstrateCompilationContext == Substrate::ESubstrateCompilationContext::SCC_FullySimplified;
+	return EmitPrototype(*this, Prototype);
+}
+
+FValueRef FEmitter::SubstrateToon(const FSubstrateToonDesc& Desc)
+{
+	FSubstrateToon Prototype = MakePrototype<FSubstrateToon>(FType::MakeSubstrateData());
+
+	Prototype.Normal = Desc.Normal;
+	Prototype.ToonProfileId = Desc.ToonProfileId;
+	Prototype.BaseColor = Desc.BaseColor;
+	Prototype.Metallic = Desc.Metallic;
+	Prototype.Specular = Desc.Specular;
+	Prototype.Roughness = Desc.Roughness;
+	Prototype.EmissiveColor = Desc.EmissiveColor;
+	Prototype.PatternUVs = Desc.PatternUVs;
+	Prototype.IsAtBottom = Desc.IsAtBottom;
+	Prototype.LocalBasisIndex = Desc.LocalBasisIndex;
+
+	Prototype.bFullySimplifiedInstruction = SubstrateTranslatorData->CurrentSubstrateCompilationContext == Substrate::ESubstrateCompilationContext::SCC_FullySimplified;
+	return EmitPrototype(*this, Prototype);
+}
+
+FValueRef FEmitter::SubstrateHorizontalMixing(FValueRef Background, FValueRef Foreground, FValueRef Mix, FValueRef OperatorIndex, FValueRef MaxDistanceFromLeaves)
+{
+	FSubstrateHorizontalMixing Prototype = MakePrototype<FSubstrateHorizontalMixing>(FType::MakeSubstrateData());
+	Prototype.Background = Background;
+	Prototype.Foreground = Foreground;
+	Prototype.Mix = Mix;
+
+	// ParameterBlending = 0
+	Prototype.OperatorIndex = OperatorIndex;
+	Prototype.MaxDistanceFromLeaves = MaxDistanceFromLeaves;
+
+	// ParameterBlending = 1
+	Prototype.NormalMix = nullptr;
+	Prototype.SharedLocalBasisIndexMacro = nullptr;
+	Prototype.BackgroundNoV = nullptr;
+	Prototype.ForegroundNoV = nullptr;
+
+	// Settings
+	Prototype.bParameterBlendingEnabled = false;
+	Prototype.bFullySimplifiedInstruction = SubstrateTranslatorData->CurrentSubstrateCompilationContext == Substrate::ESubstrateCompilationContext::SCC_FullySimplified;
+
+	return EmitPrototype(*this, Prototype);
+}
+
+FValueRef FEmitter::SubstrateHorizontalMixingParameterBlending(FValueRef Background, FValueRef Foreground, FValueRef Mix, FValueRef NormalMix, FValueRef SharedLocalBasisIndexMacro, FValueRef BackgroundNoV, FValueRef ForegroundNoV)
+{
+	FSubstrateHorizontalMixing Prototype = MakePrototype<FSubstrateHorizontalMixing>(FType::MakeSubstrateData());
+	Prototype.Background = Background;
+	Prototype.Foreground = Foreground;
+	Prototype.Mix = Mix;
+
+	// ParameterBlending = 0
+	Prototype.OperatorIndex = nullptr;
+	Prototype.MaxDistanceFromLeaves = nullptr;
+
+	// ParameterBlending = 1
+	Prototype.NormalMix = NormalMix;
+	Prototype.SharedLocalBasisIndexMacro = SharedLocalBasisIndexMacro;
+	Prototype.BackgroundNoV = BackgroundNoV;
+	Prototype.ForegroundNoV = ForegroundNoV;
+
+	// Settings
+	Prototype.bParameterBlendingEnabled = true;
+	Prototype.bFullySimplifiedInstruction = SubstrateTranslatorData->CurrentSubstrateCompilationContext == Substrate::ESubstrateCompilationContext::SCC_FullySimplified;
+
+	return EmitPrototype(*this, Prototype);
+}
+
+FValueRef FEmitter::SubstrateVerticalLayering(FValueRef Top, FValueRef Base, FValueRef OperatorIndex, FValueRef MaxDistanceFromLeaves)
+{
+	FSubstrateVerticalLayering Prototype = MakePrototype<FSubstrateVerticalLayering>(FType::MakeSubstrateData());
+	Prototype.Top = Top;
+	Prototype.Base = Base;
+
+	// ParameterBlending = 0
+	Prototype.OperatorIndex = OperatorIndex;
+	Prototype.MaxDistanceFromLeaves = MaxDistanceFromLeaves;
+
+	// ParameterBlending = 1
+	Prototype.SharedLocalBasisIndexMacro = nullptr;
+	Prototype.TopNoV = nullptr;
+	Prototype.BaseNoV = nullptr;
+
+	// Settings
+	Prototype.bParameterBlendingEnabled = false;
+	Prototype.bFullySimplifiedInstruction = SubstrateTranslatorData->CurrentSubstrateCompilationContext == Substrate::ESubstrateCompilationContext::SCC_FullySimplified;
+
+	return EmitPrototype(*this, Prototype);
+}
+
+FValueRef FEmitter::SubstrateVerticalLayeringParameterBlending(FValueRef Top, FValueRef Base, FValueRef SharedLocalBasisIndexMacro, FValueRef TopNoV, FValueRef BaseNoV)
+{
+	FSubstrateVerticalLayering Prototype = MakePrototype<FSubstrateVerticalLayering>(FType::MakeSubstrateData());
+	Prototype.Top = Top;
+	Prototype.Base = Base;
+
+	// ParameterBlending = 0
+	Prototype.OperatorIndex = nullptr;
+	Prototype.MaxDistanceFromLeaves = nullptr;
+
+	// ParameterBlending = 1
+	Prototype.SharedLocalBasisIndexMacro = SharedLocalBasisIndexMacro;
+	Prototype.TopNoV = TopNoV;
+	Prototype.BaseNoV = BaseNoV;
+
+	// Settings
+	Prototype.bParameterBlendingEnabled = true;
+	Prototype.bFullySimplifiedInstruction = SubstrateTranslatorData->CurrentSubstrateCompilationContext == Substrate::ESubstrateCompilationContext::SCC_FullySimplified;
+
+	return EmitPrototype(*this, Prototype);
+}
+
+FValueRef FEmitter::SubstrateCoverageWeight(FValueRef A, FValueRef Weight, FValueRef OperatorIndex, FValueRef MaxDistanceFromLeaves)
+{
+	FSubstrateCoverageWeight Prototype = MakePrototype<FSubstrateCoverageWeight>(FType::MakeSubstrateData());
+	Prototype.A = A;
+	Prototype.Weight = Weight;
+
+	// ParameterBlending = 0
+	Prototype.OperatorIndex = OperatorIndex;
+	Prototype.MaxDistanceFromLeaves = MaxDistanceFromLeaves;
+
+	// Settings
+	Prototype.bParameterBlendingEnabled = false;
+	Prototype.bFullySimplifiedInstruction = SubstrateTranslatorData->CurrentSubstrateCompilationContext == Substrate::ESubstrateCompilationContext::SCC_FullySimplified;
+
+	return EmitPrototype(*this, Prototype);
+}
+
+FValueRef FEmitter::SubstrateCoverageWeightParameterBlending(FValueRef A, FValueRef Weight)
+{
+	FSubstrateCoverageWeight Prototype = MakePrototype<FSubstrateCoverageWeight>(FType::MakeSubstrateData());
+	Prototype.A = A;
+	Prototype.Weight = Weight;
+
+	// ParameterBlending = 0
+	Prototype.OperatorIndex = nullptr;
+	Prototype.MaxDistanceFromLeaves = nullptr;
+
+	// Settings
+	Prototype.bParameterBlendingEnabled = true;
+	Prototype.bFullySimplifiedInstruction = SubstrateTranslatorData->CurrentSubstrateCompilationContext == Substrate::ESubstrateCompilationContext::SCC_FullySimplified;
+
+	return EmitPrototype(*this, Prototype);
+}
+
+FValueRef FEmitter::SubstrateAdd(FValueRef A, FValueRef B, FValueRef OperatorIndex, FValueRef MaxDistanceFromLeaves)
+{
+	FSubstrateAdd Prototype = MakePrototype<FSubstrateAdd>(FType::MakeSubstrateData());
+	Prototype.A = A;
+	Prototype.B = B;
+
+	// ParameterBlending = 0
+	Prototype.OperatorIndex = OperatorIndex;
+	Prototype.MaxDistanceFromLeaves = MaxDistanceFromLeaves;
+
+	// ParameterBlending = 1
+	Prototype.NormalMix = nullptr;
+	Prototype.SharedLocalBasisIndexMacro = nullptr;
+	Prototype.ANoV = nullptr;
+	Prototype.BNoV = nullptr;
+
+	// Settings
+	Prototype.bParameterBlendingEnabled = false;
+	Prototype.bFullySimplifiedInstruction = SubstrateTranslatorData->CurrentSubstrateCompilationContext == Substrate::ESubstrateCompilationContext::SCC_FullySimplified;
+
+	return EmitPrototype(*this, Prototype);
+}
+
+FValueRef FEmitter::SubstrateAddParameterBlending(FValueRef A, FValueRef B, FValueRef NormalMix, FValueRef SharedLocalBasisIndexMacro, FValueRef ANoV, FValueRef BNoV)
+{
+	FSubstrateAdd Prototype = MakePrototype<FSubstrateAdd>(FType::MakeSubstrateData());
+	Prototype.A = A;
+	Prototype.B = B;
+
+	// ParameterBlending = 0
+	Prototype.OperatorIndex = nullptr;
+	Prototype.MaxDistanceFromLeaves = nullptr;
+
+	// ParameterBlending = 1
+	Prototype.NormalMix = NormalMix;
+	Prototype.SharedLocalBasisIndexMacro = SharedLocalBasisIndexMacro;
+	Prototype.ANoV = ANoV;
+	Prototype.BNoV = BNoV;
+
+	// Settings
+	Prototype.bParameterBlendingEnabled = true;
+	Prototype.bFullySimplifiedInstruction = SubstrateTranslatorData->CurrentSubstrateCompilationContext == Substrate::ESubstrateCompilationContext::SCC_FullySimplified;
+
+	return EmitPrototype(*this, Prototype);
+}
+
+FValueRef FEmitter::SubstrateSelectParameterBlending(FValueRef A, FValueRef B, FValueRef SelectValue, FValueRef SharedLocalBasisIndexMacro)
+{
+	FSubstrateSelect Prototype = MakePrototype<FSubstrateSelect>(FType::MakeSubstrateData());
+	Prototype.A = A;
+	Prototype.B = B;
+	Prototype.SelectValue = SelectValue;
+
+	// ParameterBlending = 0
+	Prototype.OperatorIndex = nullptr;
+	Prototype.MaxDistanceFromLeaves = nullptr;
+
+	// ParameterBlending = 1
+	Prototype.SharedLocalBasisIndexMacro = SharedLocalBasisIndexMacro;
+
+	// Settings
+	Prototype.bParameterBlendingEnabled = true;
+	Prototype.bFullySimplifiedInstruction = SubstrateTranslatorData->CurrentSubstrateCompilationContext == Substrate::ESubstrateCompilationContext::SCC_FullySimplified;
+
+	return EmitPrototype(*this, Prototype);
 }
 
 EShaderPlatform FEmitter::GetShaderPlatform() const
@@ -4153,6 +4808,28 @@ EMaterialQualityLevel::Type FEmitter::GetQualityLevel() const
 	return Module->GetQualityLevel();
 }
 
+Substrate::FSubstrateTranslatorData* FEmitter::GetSubstrateTranslatorData() const
+{
+	return SubstrateTranslatorData;
+}
+
+void FEmitter::Initialize()
+{
+	// Create and reference the true/false constants.
+	FConstant Temp = MakePrototype<FConstant>(FType::MakeBoolScalar());
+
+	Temp.Boolean = true;
+	TrueConstant = EmitPrototype(*this, Temp);
+
+	Temp.Boolean = false;
+	FalseConstant = EmitPrototype(*this, Temp);
+}
+
+FValueRef FEmitter::EmitPrototype_Internal(const FValue& Value)
+{
+	return EmitPrototype(*this, Value);
+}
+
 bool FEmitter::FValueKeyFuncs::Matches(KeyInitType A, KeyInitType B)
 {
 	return A->Equals(B);
@@ -4160,7 +4837,7 @@ bool FEmitter::FValueKeyFuncs::Matches(KeyInitType A, KeyInitType B)
 
 uint32 FEmitter::FValueKeyFuncs::GetKeyHash(KeyInitType Key)
 {
-	return Internal::HashBytes(Key, Key->GetSizeInBytes());
+	return MIR::HashBytes(Key, Key->GetSizeInBytes());
 }
 
 } // namespace MIR

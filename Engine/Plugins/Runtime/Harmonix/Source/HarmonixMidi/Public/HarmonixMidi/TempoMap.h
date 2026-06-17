@@ -68,7 +68,7 @@ public:
 	FTempoMap() 
 		: TicksPerQuarterNote(Harmonix::Midi::Constants::GTicksPerQuarterNoteInt)
 	{}
-	virtual ~FTempoMap() {}
+	virtual ~FTempoMap() = default;
 
 	UE_API bool operator==(const FTempoMap& Other) const;
 

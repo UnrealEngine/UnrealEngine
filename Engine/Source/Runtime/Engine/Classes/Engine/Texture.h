@@ -29,6 +29,48 @@
 
 #include "Texture.generated.h"
 
+/**
+
+Some important rules and guidelines when working with UTexture :
+
+1. All changes to Texture properties must be wrapped in PreEditChange/PostEditChange , eg :
+
+  Texture->PreEditChange(nullptr);
+  Texture->SRGB = true;
+  Texture->PostEditChange();
+
+  The PostEditChange will automatically UpdateResource when needed, you should generally not call
+  Modify or UpdateResource manually, Pre/PostEdit will do that for you.
+
+  Changes to Texture->Source should be inside a PreEdit/PostEdit in the same way.
+
+  If possible, do all your changes inside a single PreEdit/PostEdit scope.
+
+2. Before doing anything that relies on a texture having its PlatformData async build finished, you should call
+
+  Texture->BlockOnAnyAsyncChange();
+
+  (use this instead of FinishCompilation or calling to the FTextureCompilingManager directly)
+
+  In some cases you might need to also call WaitForPendingInitOrStreaming.
+
+3. When creating or filling a texture with new data, call :
+
+  SetModernSettingsForNewOrChangedTexture();
+
+  Basically, do this any time the texture is fresh data and you don't need to try to keep the bits identical
+  to old data because you are hoping to keep patches small.  The UTexture default constructor sets things up
+  with legacy values that we don't recommend, they are just that way to avoid unnecessary patches.
+  Whenever posible, use SetModernSettingsForNewOrChangedTexture.
+
+  If a texture is freshly imported, use ApplyDefaultsForNewlyImportedTextures which calls SetModernSettingsForNewOrChangedTexture
+  and also sets up other typical defaults for imported textures.
+
+4. When possible use the more modern APIs for working with pixel data in UTexture, such as FMipLock and FImage
+  rather than raw arrays of U8.  For pixel format conversions, resizes, etc. use FImageCore.
+
+**/
+
 namespace FOodleDataCompression {enum class ECompressor : uint8; enum class ECompressionLevel : int8; }
 enum class EVTProducerPriority : uint8;
 
@@ -1189,19 +1231,19 @@ struct FTextureSourceColorSettings
 	ETextureColorSpace ColorSpace;
 
 	/** Red chromaticity coordinate of the source color space. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = ColorManagement, meta = (EditCondition = "ColorSpace == ETextureColorSpace::TCS_Custom"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = ColorManagement, meta = (EditCondition = "ColorSpace == ETextureColorSpace::TCS_Custom", EditConditionHides))
 	FVector2D RedChromaticityCoordinate;
 
 	/** Green chromaticity coordinate of the source color space. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = ColorManagement, meta = (EditCondition = "ColorSpace == ETextureColorSpace::TCS_Custom"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = ColorManagement, meta = (EditCondition = "ColorSpace == ETextureColorSpace::TCS_Custom", EditConditionHides))
 	FVector2D GreenChromaticityCoordinate;
 
 	/** Blue chromaticity coordinate of the source color space. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = ColorManagement, meta = (EditCondition = "ColorSpace == ETextureColorSpace::TCS_Custom"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = ColorManagement, meta = (EditCondition = "ColorSpace == ETextureColorSpace::TCS_Custom", EditConditionHides))
 	FVector2D BlueChromaticityCoordinate;
 
 	/** White chromaticity coordinate of the source color space. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = ColorManagement, meta = (EditCondition = "ColorSpace == ETextureColorSpace::TCS_Custom"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = ColorManagement, meta = (EditCondition = "ColorSpace == ETextureColorSpace::TCS_Custom", EditConditionHides))
 	FVector2D WhiteChromaticityCoordinate;
 
 	/** Chromatic adaption method applied if the source white point differs from the working color space white point. */
@@ -1752,6 +1794,18 @@ public:
 		return false;
 	}
 
+	/**
+	 * Returns true when the texture's SRGB state is determined at runtime rather than
+	 * being authored on the asset (e.g. UMediaTexture, which adopts the currently playing
+	 * sample's sRGB flag). When true, material sampler type validation should accept
+	 * Color and LinearColor variants interchangeably, since the asset's serialized SRGB
+	 * may not reflect what will be sampled at runtime.
+	 */
+	virtual bool HasRuntimeVariableSRGB() const
+	{
+		return false;
+	}
+
 	/** Returns the type of streaming the texture is currently using on the current platform. (None/Streamed/Virtual) **/	
 	UFUNCTION(BlueprintCallable, Category = Texture)
 	ENGINE_API ETextureStreamingMethod GetTextureStreamingMethod() const;
@@ -1917,7 +1971,12 @@ public:
 	ENGINE_API void GetDefaultFormatSettings(FTextureFormatSettings& OutSettings) const;
 	
 	ENGINE_API ETextureEncodeSpeed GetDesiredEncodeSpeed() const;
-		
+
+	/** Returns the minimum size that width/height/depth will be clamped to when generating this texture. */
+	ENGINE_API int32 GetMinTextureSize() const;
+	/** Returns the maximum size that width/height/depth will be clamped to when generating this texture. */
+	int32 GetMaxTextureSize() const { return MaxTextureSize; }
+
 	/** Ensure settings are valid after import or edit; this is called by PostEditChange. */
 	ENGINE_API virtual void ValidateSettingsAfterImportOrEdit(bool * pRequiresNotifyMaterials = nullptr);
 
@@ -2009,6 +2068,9 @@ public:
 	UE_DEPRECATED(5.4, "Implement the version that takes FAssetRegistryTagsContext instead.")
 	ENGINE_API virtual void GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const override;
 #endif
+#if WITH_EDITOR
+	ENGINE_API virtual void GetAssetRegistryTagMetadata(TMap<FName, FAssetRegistryTagMetadata>& OutMetadata) const override;
+#endif
 	ENGINE_API virtual bool IsPostLoadThreadSafe() const override;
 	//~ End UObject Interface.
 
@@ -2018,7 +2080,6 @@ public:
 	ENGINE_API virtual FIoFilenameHash GetMipIoFilenameHash(const int32 MipIndex) const final override;
 	ENGINE_API virtual bool DoesMipDataExist(const int32 MipIndex) const final override;
 	ENGINE_API virtual bool HasPendingRenderResourceInitialization() const final override;
-	ENGINE_API virtual bool HasPendingLODTransition() const final override;
 	ENGINE_API virtual void InvalidateLastRenderTimeForStreaming() final override;
 	ENGINE_API virtual float GetLastRenderTimeForStreaming() const final override;
 	ENGINE_API virtual bool ShouldMipLevelsBeForcedResident() const final override;

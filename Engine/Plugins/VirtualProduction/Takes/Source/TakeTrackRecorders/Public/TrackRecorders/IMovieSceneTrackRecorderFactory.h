@@ -7,6 +7,7 @@
 #include "Features/IModularFeature.h"
 
 class ISequencer;
+class IMovieSceneTrackRecorderHost;
 class ULevelSequence;
 class IMovieSceneCachedTrack;
 class UMovieSceneTrackRecorderSettings;
@@ -79,7 +80,17 @@ public:
 	virtual bool IsSerializable() const { return false; }
 
 	/**
-	*  Unique Name that's stored in the serialized manifest when it's recoreded
+	*  Unique Name that's stored in the serialized manifest when it's recorded
 	*/
 	virtual FName GetSerializedType() const { return FName(); }
+	
+	/**
+	 * Allow a factory to handle individual properties on an object, regardless of the property name.
+	 */
+	virtual bool CanHandlePropertyInstance() const { return false; }
+	
+	/**
+	 * Allows a factory to determine if it wants to be created for a given host.
+	 */
+	virtual bool CanCreateTrackRecorderForHost(const IMovieSceneTrackRecorderHost* Host, UObject* ObjectToRecord) const { return true; }
 };

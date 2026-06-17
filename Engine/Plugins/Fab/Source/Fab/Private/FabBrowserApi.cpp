@@ -16,6 +16,7 @@
 #include "Workflows/QuixelImportWorkflow.h"
 #include "Workflows/GenericDragDropWorkflow.h"
 #include "Workflows/MetaHumanImportWorkflow.h"
+#include "Workflows/PluginInstallWorkflow.h"
 #include "Workflows/QuixelDragDropWorkflow.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(FabBrowserApi)
@@ -35,6 +36,43 @@ void UFabBrowserApi::CompleteWorkflow(const FString& Id)
 	this->ActiveWorkflows.Remove(CompletedWorkflow);
 }
 
+void UFabBrowserApi::RegisterCallbacks(const FFabCallbacks& Callbacks)
+{
+	OnLogoutDelegate.Unbind();
+	OnLoginDelegate.Unbind();
+	OnLogEventDelegate.Unbind();
+
+	if (Callbacks.OnLogout.IsValid())
+	{
+		OnLogoutDelegate.BindLambda(Callbacks.OnLogout);
+	}
+
+	if (Callbacks.OnLogin.IsValid())
+	{
+		OnLoginDelegate.BindLambda(Callbacks.OnLogin);
+	}
+
+	if (Callbacks.OnLogEvent.IsValid())
+	{
+		OnLogEventDelegate.BindLambda(Callbacks.OnLogEvent);
+	}
+}
+
+void UFabBrowserApi::ExecuteOnLogoutCallback() const
+{
+	OnLogoutDelegate.ExecuteIfBound(0);
+}
+
+void UFabBrowserApi::ExecuteOnLoginCallback(const FString& AccessToken) const
+{
+	OnLoginDelegate.ExecuteIfBound(AccessToken);
+}
+
+void UFabBrowserApi::ExecuteOnLogEventCallback(const FString& JSONPayload) const
+{
+	OnLogEventDelegate.ExecuteIfBound(JSONPayload);
+}
+
 void UFabBrowserApi::AddToProject(const FString& DownloadUrl, const FFabAssetMetadata& AssetMetadata)
 {
 	// Check if the listing is already being downloaded
@@ -47,16 +85,22 @@ void UFabBrowserApi::AddToProject(const FString& DownloadUrl, const FFabAssetMet
 		}
 	}
 
-	FAB_LOG("Asset Type = %s", *AssetMetadata.AssetType);
-	FAB_LOG("Is Quixel = %d", AssetMetadata.IsQuixel);
+	FAB_LOG("Add listing to project - %s", *AssetMetadata.AssetId);
+	FAB_LOG("Listing type - %s", *AssetMetadata.AssetType);
 
 	if (AssetMetadata.AssetType == "unreal-engine")
 	{
 		const FString BaseUrls = FString::Join(AssetMetadata.DistributionPointBaseUrls, TEXT(","));
 		FAB_LOG("Base Url %s", *BaseUrls);
 
+		FString FinalDownloadUrl = DownloadUrl;
+		if (DownloadUrl.StartsWith(TEXT("\\\\")))
+		{
+			FinalDownloadUrl = DownloadUrl.Replace(TEXT("\\\\"), TEXT("file://"));
+		}
+
 		const TSharedPtr<FPackImportWorkflow> PackImportWorkflow = MakeShared<FPackImportWorkflow>(
-			AssetMetadata.AssetId, AssetMetadata.AssetName, DownloadUrl, BaseUrls);
+			AssetMetadata.AssetId, AssetMetadata.AssetName, FinalDownloadUrl, BaseUrls);
 		PackImportWorkflow->OnFabWorkflowComplete().BindLambda(
 			[this, AssetId = AssetMetadata.AssetId]()
 			{
@@ -165,6 +209,82 @@ void UFabBrowserApi::AddToProject(const FString& DownloadUrl, const FFabAssetMet
 	FAB_LOG_ERROR("Asset type not handled %s", *AssetMetadata.AssetType);
 }
 
+void UFabBrowserApi::InstallToProject(const FString& DownloadUrl, const FFabAssetMetadata& AssetMetadata)
+{
+	for (const TSharedPtr<IFabWorkflow>& ActiveWorkflow : this->ActiveWorkflows)
+	{
+		if (ActiveWorkflow->AssetId == AssetMetadata.AssetId)
+		{
+			FAB_LOG("The Plugin with Id %s is already being processed.", *AssetMetadata.AssetId);
+			return;
+		}
+	}
+
+	FAB_LOG("Install plugin to project - %s", *AssetMetadata.AssetId);
+
+	FString FinalDownloadUrl = DownloadUrl;
+	if (DownloadUrl.StartsWith(TEXT("\\\\")))
+	{
+		FinalDownloadUrl = DownloadUrl.Replace(TEXT("\\\\"), TEXT("file://"));
+	}
+
+	const FString BaseUrls = FString::Join(AssetMetadata.DistributionPointBaseUrls, TEXT(","));
+	const TSharedPtr<FPluginInstallWorkflow> PluginInstallWorkflow = MakeShared<FPluginInstallWorkflow>(AssetMetadata.AssetId, AssetMetadata.AssetName, FinalDownloadUrl, BaseUrls, false);
+	PluginInstallWorkflow->OnFabWorkflowComplete().BindLambda(
+		[this, AssetId = AssetMetadata.AssetId]()
+		{
+			CompleteWorkflow(AssetId);
+		}
+	);
+	PluginInstallWorkflow->OnFabWorkflowCancel().BindLambda(
+		[this, AssetId = AssetMetadata.AssetId]()
+		{
+			CompleteWorkflow(AssetId);
+		}
+	);
+
+	PluginInstallWorkflow->Execute();
+	this->ActiveWorkflows.Add(PluginInstallWorkflow);
+}
+
+void UFabBrowserApi::InstallToEngine(const FString& DownloadUrl, const FFabAssetMetadata& AssetMetadata)
+{
+	for (const TSharedPtr<IFabWorkflow>& ActiveWorkflow : this->ActiveWorkflows)
+	{
+		if (ActiveWorkflow->AssetId == AssetMetadata.AssetId)
+		{
+			FAB_LOG("The Plugin with Id %s is already being processed.", *AssetMetadata.AssetId);
+			return;
+		}
+	}
+
+	FAB_LOG("Install plugin to engine - %s", *AssetMetadata.AssetId);
+
+	FString FinalDownloadUrl = DownloadUrl;
+	if (DownloadUrl.StartsWith(TEXT("\\\\")))
+	{
+		FinalDownloadUrl = DownloadUrl.Replace(TEXT("\\\\"), TEXT("file://"));
+	}
+
+	const FString BaseUrls = FString::Join(AssetMetadata.DistributionPointBaseUrls, TEXT(","));
+	const TSharedPtr<FPluginInstallWorkflow> PluginInstallWorkflow = MakeShared<FPluginInstallWorkflow>(AssetMetadata.AssetId, AssetMetadata.AssetName, FinalDownloadUrl, BaseUrls, true);
+	PluginInstallWorkflow->OnFabWorkflowComplete().BindLambda(
+		[this, AssetId = AssetMetadata.AssetId]()
+		{
+			CompleteWorkflow(AssetId);
+		}
+	);
+	PluginInstallWorkflow->OnFabWorkflowCancel().BindLambda(
+		[this, AssetId = AssetMetadata.AssetId]()
+		{
+			CompleteWorkflow(AssetId);
+		}
+	);
+
+	PluginInstallWorkflow->Execute();
+	this->ActiveWorkflows.Add(PluginInstallWorkflow);
+}
+
 void UFabBrowserApi::DragStart(const FFabAssetMetadata& AssetMetadata)
 {
 	// Check if the listing is already being downloaded
@@ -177,8 +297,9 @@ void UFabBrowserApi::DragStart(const FFabAssetMetadata& AssetMetadata)
 		}
 	}
 
-	FAB_LOG("Listing Type = %s", *AssetMetadata.ListingType);
-	FAB_LOG("Is Quixel = %d", AssetMetadata.IsQuixel);
+	FAB_LOG("Drag listing to project - %s", *AssetMetadata.AssetId);
+	FAB_LOG("Listing type - %s", *AssetMetadata.AssetType);
+
 	if (AssetMetadata.IsQuixel)
 	{
 		const TSharedPtr<FQuixelDragDropWorkflow> QuixelDragDropWorkflow = MakeShared<FQuixelDragDropWorkflow>(
@@ -253,6 +374,7 @@ void UFabBrowserApi::Login()
 void UFabBrowserApi::Logout()
 {
 	FabAuthentication::DeletePersistentAuth();
+	FFabBrowser::NotifyAllTabsLogout();
 }
 
 void UFabBrowserApi::OpenPluginSettings()
@@ -324,7 +446,7 @@ FFabApiVersion UFabBrowserApi::GetApiVersion()
 	const uint16 MinorVersion = EngineVersion.GetMinor();
 
 	ApiVersion.ue = FString::FromInt(MajorVersion) + "." + FString::FromInt(MinorVersion);
-	ApiVersion.api = "1.0.0";
+	ApiVersion.api = "1.1.0";
 
 	if (const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin("Fab"); Plugin.IsValid())
 	{
@@ -336,11 +458,24 @@ FFabApiVersion UFabBrowserApi::GetApiVersion()
 
 	ApiVersion.platform = UGameplayStatics::GetPlatformName();
 
+	// Supported features
+	FFabSupportedFeatures SupportedFeatures;
+	SupportedFeatures.banners = true;
+
+	ApiVersion.supportedfeatures = SupportedFeatures;
+
 	return ApiVersion;
+}
+
+void UFabBrowserApi::OpenInNewTab(const FString& Url)
+{
+	FAB_LOG("OpenInNewTab %s", *Url);
+	FFabBrowser::OpenInNewTab(Url);
 }
 
 void UFabBrowserApi::OpenUrlInBrowser(const FString& Url)
 {
+	FAB_LOG("OpenUrlInBrowser %s", *Url);
 	FPlatformProcess::LaunchURL(*Url, nullptr, nullptr);
 }
 

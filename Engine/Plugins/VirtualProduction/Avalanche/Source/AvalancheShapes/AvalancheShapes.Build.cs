@@ -11,8 +11,10 @@ public class AvalancheShapes : ModuleRules
 		PublicDependencyModuleNames.AddRange(
 			new string[]
 			{
+				"AvalancheCore",
 				"Avalanche",
 				"AvalancheInteractiveToolsRuntime",
+				"AvalancheMaterial",
 				"Core",
 				"CoreUObject",
 				"Engine",
@@ -23,6 +25,7 @@ public class AvalancheShapes : ModuleRules
 			new string[]
 			{
 				"ActorModifierCore",
+				"DeveloperSettings",
 				"DynamicMaterial",
 				"DynamicMesh",
 				"GeometryCore",

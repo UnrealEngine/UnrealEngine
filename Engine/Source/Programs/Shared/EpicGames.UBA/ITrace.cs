@@ -10,6 +10,11 @@ namespace EpicGames.UBA
 	public interface ITrace : IBaseInterface
 	{
 		/// <summary>
+		/// The path to the trace file on disk, if any.
+		/// </summary>
+		public abstract string? Path { get; }
+
+		/// <summary>
 		/// Begin task. Will create a bar in uba visualizer
 		/// </summary>
 		/// <param name="description">Description showing on bar in visualizer</param>
@@ -18,7 +23,7 @@ namespace EpicGames.UBA
 		public abstract uint TaskBegin(string description, string details);
 
 		/// <summary>
-		/// Add hint to task.. will show with milliseconds since start or previous hint
+		/// Add hint to task. will show with milliseconds since start or previous hint
 		/// </summary>
 		/// <param name="taskId">Task id returned by TaskBegin</param>
 		/// <param name="hint">Hint text</param>
@@ -41,17 +46,32 @@ namespace EpicGames.UBA
 		public abstract void UpdateStatus(uint statusRow, uint statusColumn, string statusText, LogEntryType statusType, string? statusLink = null);
 
 		/// <summary>
-		/// Writes trace to file. Only works if created with ITrace.Create
-		/// </summary>
-		public abstract void CloseAndWrite(string traceFileName);
-
-		/// <summary>
 		/// Creates a new trace
 		/// </summary>
-		public static ITrace Create(string? name = null)
+		/// <param name="name">Name of trace</param>
+		/// <param name="traceFile">File to write trace to</param>
+		/// <param name="makeGlobal">Set this trace as the one to be used by all sessions</param>
+		/// <param name="channel">Set which channel this trace should be visible to</param>
+		public static ITrace Create(string? name = null, string? traceFile = null, bool makeGlobal = false, string? channel = "Default")
 		{
-			return new TraceImpl(name);
+			if (name != null)
+			{
+				try
+				{
+					return new TraceImpl(name, traceFile, makeGlobal, channel);
+				}
+				catch
+				{
+				}
+			}
+
+			return new TraceNull();
 		}
+
+		/// <summary>
+		/// Get the global trace if there is one
+		/// </summary>
+		public static ITrace? GlobalTrace => TraceImpl.GlobalTraceImpl;
 	}
 
 	/// <summary>

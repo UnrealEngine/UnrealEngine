@@ -48,11 +48,7 @@ int32 SAudioMeterWidget::OnPaint(const FPaintArgs& Args, const FGeometry& Allott
  	const int32 DecibelsPerHash = Style->DecibelsPerHash;
  
  	int32 MinValueDb = FMath::Min(static_cast<int32>(Style->ValueRangeDb.X), static_cast<int32>(Style->ValueRangeDb.Y));
- 	int32 MaxValueDb = FMath::Max(static_cast<int32>(Style->ValueRangeDb.Y), static_cast<int32>(Style->ValueRangeDb.Y));
- 
- 	// Snap the min/max values to the nearest hash 
- 	MaxValueDb -= MaxValueDb % DecibelsPerHash;
- 	MinValueDb -= MinValueDb % DecibelsPerHash;
+ 	int32 MaxValueDb = FMath::Max(static_cast<int32>(Style->ValueRangeDb.X), static_cast<int32>(Style->ValueRangeDb.Y));
  
  	const float ValueDeltaDb = MaxValueDb - MinValueDb;
 
@@ -99,16 +95,31 @@ int32 SAudioMeterWidget::OnPaint(const FPaintArgs& Args, const FGeometry& Allott
 	}
 	++LayerId;
 
+	if (ValueDeltaDb == 0.0f)
+	{
+		// ValueRangeDb is zero, don't draw any values.
+		return LayerId;
+	}
+
 	// Draw the meter value
 	for (int32 ChannelIndex = 0; ChannelIndex < NumChannels; ++ChannelIndex)
 	{
 		const float ChannelMeterValueDb = ChannelInfos[ChannelIndex].MeterValue;
 		const float ChannelMeterValue = FMath::Clamp((ChannelMeterValueDb - MinValueDb) / ValueDeltaDb, 0.0f, 1.0f);
 
-		const FVector2D MeterValueTopLeft(Style->MeterPadding.X, 
+		const float ChannelMeterValueBarStartDb = ChannelInfos[ChannelIndex].MeterValueBarStart.Get(MinValueDb);
+		const float ChannelMeterValueBarStart = FMath::Clamp((ChannelMeterValueBarStartDb - MinValueDb) / ValueDeltaDb, 0.0f, 1.0f);
+
+		const FFloatInterval MeterValueBarInterval(
+			FMath::Min(ChannelMeterValueBarStart, ChannelMeterValue),
+			FMath::Max(ChannelMeterValueBarStart, ChannelMeterValue));
+
+		const float AllottedWidthMinusPadding = AllottedWidth - 2.0f * Style->MeterPadding.X;
+
+		const FVector2D MeterValueTopLeft(Style->MeterPadding.X + MeterValueBarInterval.Min * AllottedWidthMinusPadding,
 									Style->MeterPadding.Y + ScaleOffset + Style->MeterValuePadding + ChannelIndex * (Style->MeterSize.Y + Style->MeterPadding.Y));
 		
-		const FVector2D MeterValueSize(ChannelMeterValue * (AllottedWidth - 2.0f * Style->MeterPadding.X), 
+		const FVector2D MeterValueSize(MeterValueBarInterval.Size() * AllottedWidthMinusPadding,
 								 Style->MeterSize.Y - 2.0f * Style->MeterValuePadding);
  
 		FSlateDrawElement::MakeBox(
@@ -147,6 +158,35 @@ int32 SAudioMeterWidget::OnPaint(const FPaintArgs& Args, const FGeometry& Allott
 	}
 	++LayerId;
 
+	// Draw the meter clipping value
+	const FLinearColor ClippingColor = MeterClippingColor.Get().GetColor(InWidgetStyle) * InWidgetStyle.GetColorAndOpacityTint();
+	if (ClippingColor.A > 0.0f)
+	{
+		for (int32 ChannelIndex = 0; ChannelIndex < NumChannels; ++ChannelIndex)
+		{
+			const float ChannelClippingValueDb = ChannelInfos[ChannelIndex].ClippingValue;
+			const float ChannelClippingValue   = FMath::Clamp((ChannelClippingValueDb - MinValueDb) / ValueDeltaDb, 0.0f, 1.0f);
+
+			const float ClippingPixel = ChannelClippingValue * (AllottedWidth - 2.0f * Style->MeterPadding.X);
+
+			const FVector2D ClippingValueTopLeft(Style->MeterPadding.X + ClippingPixel - 0.5f * Style->ClippingValueWidth,
+												 Style->MeterPadding.Y + ScaleOffset + Style->MeterValuePadding + ChannelIndex * (Style->MeterSize.Y + Style->MeterPadding.Y));
+
+			const FVector2D ClippingValueSize(Style->ClippingValueWidth,
+											  Style->MeterSize.Y - 2.0f * Style->MeterValuePadding);
+
+			FSlateDrawElement::MakeBox(
+				OutDrawElements,
+				LayerId,
+				MeterGeometry.ToPaintGeometry(ClippingValueSize, FSlateLayoutTransform(ClippingValueTopLeft)),
+				&Style->MeterClippingImage,
+				ESlateDrawEffect::None,
+				Style->MeterClippingImage.GetTint(InWidgetStyle) * ClippingColor
+			);
+		}
+	}
+	++LayerId;
+
 	// Draw the scale hash
 	if (Style->bShowScale)
 	{
@@ -167,7 +207,8 @@ int32 SAudioMeterWidget::OnPaint(const FPaintArgs& Args, const FGeometry& Allott
 
 		const int32 ValueDelta = MaxValueDb - MinValueDb;
 
-		int32 CurrentHashValue = MaxValueDb;
+		// Round down MaxValueDb to find the first hash mark to draw:
+		int32 CurrentHashValue = DecibelsPerHash * FMath::FloorToInt32(float(MaxValueDb) / float(DecibelsPerHash));
 		while (CurrentHashValue >= MinValueDb)
 		{
 			// Get the fractional value for hash mark

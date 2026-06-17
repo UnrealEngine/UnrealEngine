@@ -4,19 +4,14 @@
 
 #include "CoreMinimal.h"
 #include "ILauncherWorker.h"
+#include "LauncherTaskChainState.h"
 #include "HAL/PlatformProcess.h"
 #include "HAL/Runnable.h"
+#include "HAL/RunnableThread.h"
 
 class FLauncherTask;
 class ITargetDeviceProxyManager;
 class ITargetDeviceProxy;
-
-struct FCommandDesc
-{
-	FString Name;
-	FString Desc;
-	FString EndText;
-};
 
 /**
  * Implements the launcher's worker thread.
@@ -30,15 +25,27 @@ public:
 	/**
 	 * Creates and initializes a new instance.
 	 *
-	 * @param InProfile The profile to process.
 	 * @param InDeviceProxyManager The target device proxy manager to use.
+	 * @param InProfile The profile to process.
+	 * @param InWorkerName The name of the worker thread.
 	 */
-	FLauncherWorker(const TSharedRef<ITargetDeviceProxyManager>& InDeviceProxyManager, const ILauncherProfileRef& InProfile);
+	FLauncherWorker(const TSharedRef<ITargetDeviceProxyManager>& InDeviceProxyManager, const ILauncherProfileRef& InProfile, const TCHAR* InWorkerName);
 
-	~FLauncherWorker()
+	virtual ~FLauncherWorker() override
 	{
+		if (Thread)
+		{
+			Thread->WaitForCompletion();
+		}
+
 		TaskChain.Reset();
 		DisableDeviceDiscoveryListener();
+	}
+	
+	/** Returns whether the worker is valid to run. */
+	bool IsValid() const
+	{
+		return bool(Thread);
 	}
 
 public:
@@ -57,9 +64,9 @@ public:
 
 	virtual void CancelAndWait( ) override;
 
-	virtual ELauncherWorkerStatus::Type GetStatus( ) const  override
+	virtual ELauncherWorkerStatus::Type GetStatus() const override
 	{
-		return Status;
+		return Status.load(std::memory_order_relaxed);
 	}
 
 	virtual int32 GetTasks( TArray<ILauncherTaskPtr>& OutTasks ) const override;
@@ -95,7 +102,7 @@ public:
 	}
 
 	/** Callback for when a device proxy has been removed from the device proxy manager. */
-	void HandleDeviceProxyManagerProxyRemoved(const TSharedRef<ITargetDeviceProxy>& RemovedProxy);
+	void HandleDeviceProxyManagerProxyRemoved(const TSharedRef<ITargetDeviceProxy>& RemovedProxy, ILauncherProfileUATCommandPtr UnifiedUATCommand);
 
 	/**
 	 * Set the app id running on the device
@@ -120,16 +127,26 @@ protected:
 	 */
 	void CreateAndExecuteTasks( const ILauncherProfileRef& InProfile );
 
-	void OnTaskStarted(const FString& TaskName);
+	void OnTaskStarted(const FString& TaskName, ILauncherProfileUATCommandPtr UnifiedUATCommand);
 	void OnTaskCompleted(const FString& TaskName);
 
-	FString CreateUATCommand( const ILauncherProfileRef& InProfile, const TArray<FString>& InPlatforms, TArray<FCommandDesc>& OutCommands, FString& CommandStart, bool bForTurnkeyCustomBuild = false );
+	struct FCommandAdjustments
+	{
+		bool bDisableRun = false;
+		bool bPreferCookedPlatforms = false;
+	};
+	FString CreateUATCommandForBuildCookRun( const ILauncherProfileBuildCookRunRef& InBuildCookRun, const ILauncherProfileRef& InProfile, TArray<FCommandDesc>& OutCommands, FString& OutCommandStart, const FCommandAdjustments& Adjustments, bool bForTurnkeyCustomBuild = false );
 
-	FString CreateUATCommandForAutomatedTests( const ILauncherProfileRef& InProfile, const TArray<FString>& InPlatforms, TArray<FCommandDesc>& OutCommands, FString& OutCommandStart );
-	FString CreateUATCommandForAutomatedTest( const ILauncherProfileAutomatedTestRef& InAutomatedTest, const ILauncherProfileRef& InProfile, const TArray<FString>& InPlatforms, TArray<FCommandDesc>& OutCommands, FString& OutCommandStart );
+	FString CreateUATCommand( const ILauncherProfileUATCommandRef& InUATCommand, const ILauncherProfileRef& InProfile, const TArray<FString>& InPlatforms, TArray<FCommandDesc>& OutCommands, FString& OutCommandStart, const FCommandAdjustments& Adjustments );
+
+	FString CreateUATCommandForAutomatedTest( const ILauncherProfileAutomatedTestRef& InAutomatedTest, const ILauncherProfileRef& InProfile, const TArray<FString>& InPlatforms, TArray<FCommandDesc>& OutCommands, FString& OutCommandStart, const FCommandAdjustments& Adjustments );
+
+	ILauncherProfileUATCommandPtr MakeTemporaryUnifiedRunCommand(const ILauncherProfileRef& InProfile);
+	TArray<FString> FinalizePlatforms( const TArray<FString>& CookPlatforms, const ILauncherDeviceGroupPtr& DeviceGroup, bool bPreferCookedPlatforms ) const;
+	FString FinalizeCommandLine( const FString& CommandLine ) const;
 
 	//start listening to the device discovery routine
-	void EnableDeviceDiscoveryListener();
+	void EnableDeviceDiscoveryListener(ILauncherProfileUATCommandPtr UnifiedUATCommand);
 
 	//stop listening to the device discovery routine
 	void DisableDeviceDiscoveryListener();
@@ -152,15 +169,17 @@ private:
 	ILauncherProfilePtr Profile;
 
 	// Holds the worker's current status.
-	volatile ELauncherWorkerStatus::Type Status = ELauncherWorkerStatus::Busy;
+	std::atomic<ELauncherWorkerStatus::Type> Status = ELauncherWorkerStatus::Busy;
 
 	// Holds the first task in the task chain.
 	TSharedPtr<FLauncherTask> TaskChain;
+	FLauncherTaskChainState ChainState;
 
-	// holds the read and write pipes and the running UAT process
-	void* ReadPipe = nullptr;
-	void* WritePipe = nullptr;
-	FProcHandle ProcHandle;
+	TUniquePtr<FRunnableThread> Thread;
+
+	// Holds the input pipe and the running UAT process.
+	UE::HAL::FInputPipe InputPipe;
+	UE::HAL::FProcess Process;
 
 	double StageStartTime = 0.0;
 	double LaunchStartTime = 0.0;

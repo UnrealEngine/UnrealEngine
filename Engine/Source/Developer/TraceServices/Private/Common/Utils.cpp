@@ -1,11 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Utils.h"
-#include "TraceServices/Utils.h"
-#include "Common/FormatArgs.h"
-#include "TraceServices/Containers/Tables.h"
-#include "Templates/SharedPointer.h"
+
 #include "HAL/FileManager.h"
+#include "Templates/SharedPointer.h"
+
+// TraceServices
+#include "Common/FormatArgs.h"
+#include "TraceServices/Utils.h"
+#include "TraceServices/Containers/Tables.h"
 
 DEFINE_LOG_CATEGORY(LogTraceServices);
 

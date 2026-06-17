@@ -7,7 +7,7 @@
 #include "MuR/MutableTrace.h"
 #include "MuR/Operations.h"
 #include "MuR/Parameters.h"
-#include "MuR/ParametersPrivate.h"
+#include "MuR/Parameters.h"
 #include "MuR/Platform.h"
 #include "MuR/Ptr.h"
 #include "MuR/RefCounted.h"
@@ -26,17 +26,18 @@
 #include "MuT/CodeGenerator_FirstPass.h"
 #include "MuT/ErrorLog.h"
 #include "MuT/Node.h"
-#include "MuT/NodeColour.h"
-#include "MuT/NodeColourArithmeticOperation.h"
-#include "MuT/NodeColourConstant.h"
-#include "MuT/NodeColourFromScalars.h"
-#include "MuT/NodeColourMaterialBreak.h"
-#include "MuT/NodeColourParameter.h"
-#include "MuT/NodeColourSampleImage.h"
-#include "MuT/NodeColourSwitch.h"
-#include "MuT/NodeColourTable.h"
-#include "MuT/NodeColourVariation.h"
+#include "MuT/NodeColor.h"
+#include "MuT/NodeColorArithmeticOperation.h"
+#include "MuT/NodeColorConstant.h"
+#include "MuT/NodeColorFromScalars.h"
+#include "MuT/NodeColorMaterialBreak.h"
+#include "MuT/NodeColorParameter.h"
+#include "MuT/NodeColorSampleImage.h"
+#include "MuT/NodeColorSwitch.h"
+#include "MuT/NodeColorTable.h"
+#include "MuT/NodeColorVariation.h"
 #include "MuT/NodeColorToSRGB.h"
+#include "MuT/NodeColorExternal.h"
 #include "MuT/NodeImage.h"
 #include "MuT/NodeImageProject.h"
 #include "MuT/NodeMeshTable.h"
@@ -52,7 +53,7 @@ namespace UE::Mutable::Private
 
 
 	//-------------------------------------------------------------------------------------------------
-	void CodeGenerator::GenerateColor(FColorGenerationResult& Result, const FGenericGenerationOptions& Options, const Ptr<const NodeColour>& Untyped)
+	void CodeGenerator::GenerateColor(FColorGenerationResult& Result, const FGenericGenerationOptions& Options, const Ptr<const NodeColor>& Untyped)
 	{
 		if (!Untyped)
 		{
@@ -75,39 +76,39 @@ namespace UE::Mutable::Private
 		}
 
 		// Generate for each different type of node
-		if (Untyped->GetType()==NodeColourConstant::GetStaticType())
+		if (Untyped->GetType()==NodeColorConstant::GetStaticType())
 		{
-			const NodeColourConstant* Constant = static_cast<const NodeColourConstant*>(Untyped.get());
+			const NodeColorConstant* Constant = static_cast<const NodeColorConstant*>(Untyped.get());
 			GenerateColor_Constant(Result, Options, Constant);
 		}
-		else if (Untyped->GetType() == NodeColourParameter::GetStaticType())
+		else if (Untyped->GetType() == NodeColorParameter::GetStaticType())
 		{
-			const NodeColourParameter* Param = static_cast<const NodeColourParameter*>(Untyped.get());
+			const NodeColorParameter* Param = static_cast<const NodeColorParameter*>(Untyped.get());
 			GenerateColor_Parameter(Result, Options, Param);
 		}
-		else if (Untyped->GetType() == NodeColourSwitch::GetStaticType())
+		else if (Untyped->GetType() == NodeColorSwitch::GetStaticType())
 		{
-			const NodeColourSwitch* Switch = static_cast<const NodeColourSwitch*>(Untyped.get());
+			const NodeColorSwitch* Switch = static_cast<const NodeColorSwitch*>(Untyped.get());
 			GenerateColor_Switch(Result, Options, Switch);
 		}
-		else if (Untyped->GetType() == NodeColourSampleImage::GetStaticType())
+		else if (Untyped->GetType() == NodeColorSampleImage::GetStaticType())
 		{
-			const NodeColourSampleImage* Sample = static_cast<const NodeColourSampleImage*>(Untyped.get());
+			const NodeColorSampleImage* Sample = static_cast<const NodeColorSampleImage*>(Untyped.get());
 			GenerateColor_SampleImage(Result, Options, Sample);
 		}
-		else if (Untyped->GetType() == NodeColourFromScalars::GetStaticType())
+		else if (Untyped->GetType() == NodeColorFromScalars::GetStaticType())
 		{
-			const NodeColourFromScalars* From = static_cast<const NodeColourFromScalars*>(Untyped.get());
+			const NodeColorFromScalars* From = static_cast<const NodeColorFromScalars*>(Untyped.get());
 			GenerateColor_FromScalars(Result, Options, From);
 		}
-		else if (Untyped->GetType() == NodeColourArithmeticOperation::GetStaticType())
+		else if (Untyped->GetType() == NodeColorArithmeticOperation::GetStaticType())
 		{
-			const NodeColourArithmeticOperation* Arithmetic = static_cast<const NodeColourArithmeticOperation*>(Untyped.get());
+			const NodeColorArithmeticOperation* Arithmetic = static_cast<const NodeColorArithmeticOperation*>(Untyped.get());
 			GenerateColor_Arithmetic(Result, Options, Arithmetic);
 		}
-		else if (Untyped->GetType() == NodeColourVariation::GetStaticType())
+		else if (Untyped->GetType() == NodeColorVariation::GetStaticType())
 		{
-			const NodeColourVariation* Variation = static_cast<const NodeColourVariation*>(Untyped.get());
+			const NodeColorVariation* Variation = static_cast<const NodeColorVariation*>(Untyped.get());
 			GenerateColor_Variation(Result, Options, Variation);
 		}
 		else if (Untyped->GetType() == NodeColorToSRGB::GetStaticType())
@@ -115,15 +116,20 @@ namespace UE::Mutable::Private
 			const NodeColorToSRGB* ToSRGB = static_cast<const NodeColorToSRGB*>(Untyped.get());
 			GenerateColor_ToSRGB(Result, Options, ToSRGB);
 		}
-		else if (Untyped->GetType() == NodeColourTable::GetStaticType())
+		else if (Untyped->GetType() == NodeColorTable::GetStaticType())
 		{
-			const NodeColourTable* Table = static_cast<const NodeColourTable*>(Untyped.get());
+			const NodeColorTable* Table = static_cast<const NodeColorTable*>(Untyped.get());
 			GenerateColor_Table(Result, Options, Table);
 		}
-		else if (Untyped->GetType() == NodeColourMaterialBreak::GetStaticType())
+		else if (Untyped->GetType() == NodeColorMaterialBreak::GetStaticType())
 		{
-			const NodeColourMaterialBreak* Table = static_cast<const NodeColourMaterialBreak*>(Untyped.get());
+			const NodeColorMaterialBreak* Table = static_cast<const NodeColorMaterialBreak*>(Untyped.get());
 			GenerateColor_MaterialBreak(Result, Options, Table);
+		}
+		else if (Untyped->GetType() == NodeColorExternal::GetStaticType())
+		{
+			const NodeColorExternal* Node = static_cast<const NodeColorExternal*>(Untyped.get());
+			GenerateColor_External(Result, Options, Node);
 		}
 		else
 		{
@@ -139,9 +145,9 @@ namespace UE::Mutable::Private
 
 
 	//-------------------------------------------------------------------------------------------------
-	void CodeGenerator::GenerateColor_Constant(FColorGenerationResult& result, const FGenericGenerationOptions& Options, const Ptr<const NodeColourConstant>& Typed)
+	void CodeGenerator::GenerateColor_Constant(FColorGenerationResult& result, const FGenericGenerationOptions& Options, const Ptr<const NodeColorConstant>& Typed)
 	{
-		const NodeColourConstant& node = *Typed;
+		const NodeColorConstant& node = *Typed;
 
 		Ptr<ASTOpConstantColor> Op = new ASTOpConstantColor;
 		Op->Value = node.Value;
@@ -151,9 +157,9 @@ namespace UE::Mutable::Private
 
 
 	//-------------------------------------------------------------------------------------------------
-	void CodeGenerator::GenerateColor_Parameter(FColorGenerationResult& result, const FGenericGenerationOptions& Options, const Ptr<const NodeColourParameter>& Typed)
+	void CodeGenerator::GenerateColor_Parameter(FColorGenerationResult& result, const FGenericGenerationOptions& Options, const Ptr<const NodeColorParameter>& Typed)
 	{
-		const NodeColourParameter& node = *Typed;
+		const NodeColorParameter& node = *Typed;
 
 		Ptr<ASTOpParameter> op;
 
@@ -206,16 +212,16 @@ namespace UE::Mutable::Private
 
 
 	//-------------------------------------------------------------------------------------------------
-	void CodeGenerator::GenerateColor_Switch(FColorGenerationResult& result, const FGenericGenerationOptions& Options, const Ptr<const NodeColourSwitch>& Typed)
+	void CodeGenerator::GenerateColor_Switch(FColorGenerationResult& result, const FGenericGenerationOptions& Options, const Ptr<const NodeColorSwitch>& Typed)
 	{
-		const NodeColourSwitch& node = *Typed;
+		const NodeColorSwitch& node = *Typed;
 
-		MUTABLE_CPUPROFILER_SCOPE(NodeColourSwitch);
+		MUTABLE_CPUPROFILER_SCOPE(NodeColorSwitch);
 
 		if (node.Options.Num() == 0)
 		{
 			// No options in the switch!
-			Ptr<ASTOp> missingOp = GenerateMissingColourCode(TEXT("Switch option"), Typed->GetMessageContext());
+			Ptr<ASTOp> missingOp = GenerateMissingColorCode(TEXT("Switch option"), Typed->GetMessageContext());
 			result.op = missingOp;
 			return;
 		}
@@ -249,7 +255,7 @@ namespace UE::Mutable::Private
 			else
 			{
 				// This argument is required
-				branch = GenerateMissingColourCode(TEXT("Switch option"), Typed->GetMessageContext());
+				branch = GenerateMissingColorCode(TEXT("Switch option"), Typed->GetMessageContext());
 			}
 			op->Cases.Emplace((int16)OptionIndex, op, branch);
 		}
@@ -259,17 +265,17 @@ namespace UE::Mutable::Private
 
 
 	//-------------------------------------------------------------------------------------------------
-	void CodeGenerator::GenerateColor_Variation(FColorGenerationResult& result, const FGenericGenerationOptions& Options, const Ptr<const NodeColourVariation>& Typed)
+	void CodeGenerator::GenerateColor_Variation(FColorGenerationResult& result, const FGenericGenerationOptions& Options, const Ptr<const NodeColorVariation>& Typed)
 	{
-		const NodeColourVariation& node = *Typed;
+		const NodeColorVariation& node = *Typed;
 
 		Ptr<ASTOp> currentOp;
 
 		// Default case
-		if (node.DefaultColour)
+		if (node.DefaultColor)
 		{
 			FColorGenerationResult BranchResults;
-			GenerateColor(BranchResults, Options, node.DefaultColour);
+			GenerateColor(BranchResults, Options, node.DefaultColor);
 			currentOp = BranchResults.op;
 		}
 
@@ -294,16 +300,16 @@ namespace UE::Mutable::Private
 			}
 
 			Ptr<ASTOp> variationOp;
-			if (node.Variations[t].Colour)
+			if (node.Variations[t].Color)
 			{
 				FColorGenerationResult BranchResults;
-				GenerateColor(BranchResults,Options,node.Variations[t].Colour);
+				GenerateColor(BranchResults,Options,node.Variations[t].Color);
 				variationOp = BranchResults.op;
 			}
 			else
 			{
 				// This argument is required
-				variationOp = GenerateMissingColourCode(TEXT("Variation option"), Typed->GetMessageContext());
+				variationOp = GenerateMissingColorCode(TEXT("Variation option"), Typed->GetMessageContext());
 			}
 
 
@@ -321,9 +327,9 @@ namespace UE::Mutable::Private
 
 
 	//-------------------------------------------------------------------------------------------------
-	void CodeGenerator::GenerateColor_SampleImage(FColorGenerationResult& result, const FGenericGenerationOptions& Options, const Ptr<const NodeColourSampleImage>& Typed)
+	void CodeGenerator::GenerateColor_SampleImage(FColorGenerationResult& result, const FGenericGenerationOptions& Options, const Ptr<const NodeColorSampleImage>& Typed)
 	{
-		const NodeColourSampleImage& node = *Typed;
+		const NodeColorSampleImage& node = *Typed;
 
 		// Generate the code
 		Ptr<ASTOpColorSampleImage> op = new ASTOpColorSampleImage();
@@ -332,8 +338,8 @@ namespace UE::Mutable::Private
 		int32 ComponentId = -1; // TODO.
 		int32 LODIndex = 0; // TODO.
 		FImageGenerationOptions ImageOptions(ComponentId, LODIndex);
-		ImageOptions.State = Options.State;
-		ImageOptions.ActiveTags = Options.ActiveTags;
+		ImageOptions.GenericOptions.State = Options.State;
+		ImageOptions.GenericOptions.ActiveTags = Options.ActiveTags;
 
 		Ptr<ASTOp> base;
 		if (node.Image)
@@ -392,9 +398,9 @@ namespace UE::Mutable::Private
 
 
 	//-------------------------------------------------------------------------------------------------
-	void CodeGenerator::GenerateColor_FromScalars(FColorGenerationResult& result, const FGenericGenerationOptions& Options, const Ptr<const NodeColourFromScalars>& Typed)
+	void CodeGenerator::GenerateColor_FromScalars(FColorGenerationResult& result, const FGenericGenerationOptions& Options, const Ptr<const NodeColorFromScalars>& Typed)
 	{
-		const NodeColourFromScalars& node = *Typed;
+		const NodeColorFromScalars& node = *Typed;
 
 		Ptr<ASTOpColorFromScalars> op = new ASTOpColorFromScalars();
 
@@ -460,47 +466,46 @@ namespace UE::Mutable::Private
 	}
 
 
-	//-------------------------------------------------------------------------------------------------
-	void CodeGenerator::GenerateColor_Arithmetic(FColorGenerationResult& result, const FGenericGenerationOptions& Options, const Ptr<const NodeColourArithmeticOperation>& Typed)
+	void CodeGenerator::GenerateColor_Arithmetic(FColorGenerationResult& result, const FGenericGenerationOptions& Options, const Ptr<const NodeColorArithmeticOperation>& Typed)
 	{
-		const NodeColourArithmeticOperation& node = *Typed;
+		const NodeColorArithmeticOperation& node = *Typed;
 
 		Ptr<ASTOpColorArithmetic> op = new ASTOpColorArithmetic;
 
 		switch (node.Operation)
 		{
-		case NodeColourArithmeticOperation::EOperation::Add: op->Operation = OP::ArithmeticArgs::ADD; break;
-		case NodeColourArithmeticOperation::EOperation::Subtract: op->Operation = OP::ArithmeticArgs::SUBTRACT; break;
-		case NodeColourArithmeticOperation::EOperation::Multiply: op->Operation = OP::ArithmeticArgs::MULTIPLY; break;
-		case NodeColourArithmeticOperation::EOperation::Divide: op->Operation = OP::ArithmeticArgs::DIVIDE; break;
+		case NodeColorArithmeticOperation::EOperation::Add: op->Operation = FOperation::ArithmeticArgs::ADD; break;
+		case NodeColorArithmeticOperation::EOperation::Subtract: op->Operation = FOperation::ArithmeticArgs::SUBTRACT; break;
+		case NodeColorArithmeticOperation::EOperation::Multiply: op->Operation = FOperation::ArithmeticArgs::MULTIPLY; break;
+		case NodeColorArithmeticOperation::EOperation::Divide: op->Operation = FOperation::ArithmeticArgs::DIVIDE; break;
 		default:
 			checkf(false, TEXT("Unknown arithmetic operation."));
-			op->Operation = OP::ArithmeticArgs::NONE;
+			op->Operation = FOperation::ArithmeticArgs::NONE;
 			break;
 		}
 
 		FColorGenerationResult ChildResult;
 
 		// A
-		if (NodeColour* pA = node.A.get())
+		if (NodeColor* pA = node.A.get())
 		{
 			GenerateColor(ChildResult, Options, pA );
 			op->A = ChildResult.op;
 		}
 		else
 		{
-			op->A = GenerateMissingColourCode(TEXT("ColourArithmetic A"), Typed->GetMessageContext());
+			op->A = GenerateMissingColorCode(TEXT("ColorArithmetic A"), Typed->GetMessageContext());
 		}
 
 		// B
-		if (NodeColour* pB = node.B.get())
+		if (NodeColor* pB = node.B.get())
 		{
 			GenerateColor(ChildResult, Options, pB);
 			op->B = ChildResult.op;
 		}
 		else
 		{
-			op->B = GenerateMissingColourCode(TEXT("ColourArithmetic B"), Typed->GetMessageContext());
+			op->B = GenerateMissingColorCode(TEXT("ColorArithmetic B"), Typed->GetMessageContext());
 		}
 
 		result.op = op;
@@ -523,23 +528,23 @@ namespace UE::Mutable::Private
 
 
 	//-------------------------------------------------------------------------------------------------
-	void CodeGenerator::GenerateColor_Table(FColorGenerationResult& result, const FGenericGenerationOptions& Options, const Ptr<const NodeColourTable>& Typed)
+	void CodeGenerator::GenerateColor_Table(FColorGenerationResult& result, const FGenericGenerationOptions& Options, const Ptr<const NodeColorTable>& Typed)
 	{
-		const NodeColourTable& node = *Typed;
+		const NodeColorTable& node = *Typed;
 
-		result.op = GenerateTableSwitch<NodeColourTable, ETableColumnType::Color, EOpType::CO_SWITCH>(node,
-			[this, &Options](const NodeColourTable& node, int32 colIndex, int32 row, FErrorLog*)
+		result.op = GenerateTableSwitch<NodeColorTable, ETableColumnType::Color, EOpType::CO_SWITCH>(node,
+			[this, &Options](const NodeColorTable& node, int32 colIndex, int32 row, FErrorLog*)
 			{
-				Ptr<NodeColourConstant> CellData = new NodeColourConstant();
-				FVector4f Colour = node.Table->GetPrivate()->Rows[row].Values[colIndex].Color;
+				Ptr<NodeColorConstant> CellData = new NodeColorConstant();
+				FVector4f Color = node.Table->GetPrivate()->Rows[row].Values[colIndex].Color;
 
 				// Break the NaN codification for colors that will end up generating an image
 				if (Options.bIsImage && FMath::IsNaN(node.Table->GetPrivate()->Rows[row].Values[colIndex].Color[0]))
 				{
-					Colour = FVector4f(0.0f, 0.0f, 0.0f, 1.0f);
+					Color = FVector4f(0.0f, 0.0f, 0.0f, 1.0f);
 				}
 
-				CellData->Value = Colour;
+				CellData->Value = Color;
 				FColorGenerationResult BranchResults;
 				GenerateColor(BranchResults, Options, CellData );
 				return BranchResults.op;
@@ -548,12 +553,12 @@ namespace UE::Mutable::Private
 
 
 	//-------------------------------------------------------------------------------------------------
-	void CodeGenerator::GenerateColor_MaterialBreak(FColorGenerationResult& Result, const FGenericGenerationOptions& Options, const Ptr<const NodeColourMaterialBreak>& Typed)
+	void CodeGenerator::GenerateColor_MaterialBreak(FColorGenerationResult& Result, const FGenericGenerationOptions& Options, const Ptr<const NodeColorMaterialBreak>& Typed)
 	{
 		Ptr<ASTOpMaterialBreak> MaterialOp = new ASTOpMaterialBreak();
 
-		// Set the parameter name that this break node will generate
-		MaterialOp->ParameterName = Typed->ParameterName;
+		// Set the key that identifies the break node parameter
+		MaterialOp->ParameterKey = Typed->ParameterKey;
 
 		// Generate Material Source
 		FMaterialGenerationOptions MaterialSourceOptions;
@@ -567,15 +572,27 @@ namespace UE::Mutable::Private
 	}
 
 
+	void CodeGenerator::GenerateColor_External(FColorGenerationResult& Result, const FGenericGenerationOptions& InOptions, const Ptr<const NodeColorExternal>& InNode)
+	{
+		FExternalGenerationOptions Options;
+		Options.ColorOptions = InOptions;
+					
+		FExternalTask ExtensionResult = GenerateExternal(Options, InNode->Node);
+		WaitTask(ExtensionResult);
+		
+		Result.op = ExtensionResult.GetResult().Op;
+	}
+
+
 	//---------------------------------------------------------------------------------------------
-	UE::Mutable::Private::Ptr<ASTOp> CodeGenerator::GenerateMissingColourCode(const TCHAR* StrWhere, const void* ErrorContext)
+	UE::Mutable::Private::Ptr<ASTOp> CodeGenerator::GenerateMissingColorCode(const TCHAR* StrWhere, const void* ErrorContext)
 	{
 		// Log a warning
 		FString Msg = FString::Printf(TEXT("Required connection not found: %s"), StrWhere);
 		ErrorLog->Add(Msg, ELMT_ERROR, ErrorContext);
 
-		// Create a constant colour node
-		Ptr<NodeColourConstant> pNode = new NodeColourConstant();
+		// Create a constant color node
+		Ptr<NodeColorConstant> pNode = new NodeColorConstant();
 		pNode->Value = FVector4f(1, 1, 0, 1);
 
 		FColorGenerationResult Result;

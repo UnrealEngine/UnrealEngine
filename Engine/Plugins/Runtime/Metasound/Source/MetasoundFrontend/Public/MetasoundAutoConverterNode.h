@@ -37,7 +37,23 @@ namespace Metasound
 
 		METASOUNDFRONTEND_API FVertexInterface CreateVertexInterface(const FConvertDataTypeInfo& InInfo);
 
+		METASOUNDFRONTEND_API FNodeClassName CreateAutoConverterNodeClassName(const FName& InFromDataType, const FName& InToDataType);
+		METASOUNDFRONTEND_API Frontend::FNodeClassRegistryKey CreateAutoConverterNodeClassRegistryKey(const FName& InFromDataType, const FName& InToDataType);
 		METASOUNDFRONTEND_API FNodeClassMetadata CreateAutoConverterNodeMetadata(const FConvertDataTypeInfo& InInfo);
+
+		template<typename FromDataType, typename ToDataType>
+		FConvertDataTypeInfo MakeConvertDataTypeInfo()
+		{
+			return FConvertDataTypeInfo
+			{
+				GetMetasoundDataTypeName<FromDataType>(),
+				GetMetasoundDataTypeDisplayText<FromDataType>(),
+				GetMetasoundDataTypeName<ToDataType>(),
+				GetMetasoundDataTypeDisplayText<ToDataType>(),
+				TEnumTraits<FromDataType>::bIsEnum,
+				TEnumTraits<ToDataType>::bIsEnum
+			};
+		}
 	}
 
 	// Determines whether an auto converter node will be registered to convert 
@@ -61,19 +77,6 @@ namespace Metasound
 	{
 		static_assert(TIsAutoConvertible<FromDataType, ToDataType>::Value,
 		"Tried to create an auto converter node between two types we can't static_cast between.");
-
-		static AutoConverterNodePrivate::FConvertDataTypeInfo GetConverterDataTypeInfo()
-		{
-			return AutoConverterNodePrivate::FConvertDataTypeInfo
-			{
-				GetMetasoundDataTypeName<FromDataType>(),
-				GetMetasoundDataTypeDisplayText<FromDataType>(),
-				GetMetasoundDataTypeName<ToDataType>(),
-				GetMetasoundDataTypeDisplayText<ToDataType>(),
-				TEnumTraits<FromDataType>::bIsEnum,
-				TEnumTraits<ToDataType>::bIsEnum
-			};
-		}
 		
 	public:
 		static const FVertexName& GetInputName()
@@ -91,13 +94,13 @@ namespace Metasound
 		static FVertexInterface DeclareVertexInterface()
 		{
 			using namespace AutoConverterNodePrivate;
-			return CreateVertexInterface(GetConverterDataTypeInfo());
+			return CreateVertexInterface(MakeConvertDataTypeInfo<FromDataType, ToDataType>());
 		}
 
 		static const FNodeClassMetadata& GetAutoConverterNodeMetadata()
 		{
 			using namespace AutoConverterNodePrivate;
-			static const FNodeClassMetadata Info = CreateAutoConverterNodeMetadata(GetConverterDataTypeInfo());
+			static const FNodeClassMetadata Info = CreateAutoConverterNodeMetadata(MakeConvertDataTypeInfo<FromDataType, ToDataType>());
 
 			return Info;
 		}
@@ -117,7 +120,7 @@ namespace Metasound
 				Execute();
 			}
 
-			virtual ~FConverterOperator() {}
+			virtual ~FConverterOperator() = default;
 
 			virtual void BindInputs(FInputVertexInterfaceData& InVertexData) override
 			{
@@ -158,7 +161,7 @@ namespace Metasound
 					{
 						if (!bHasLoggedInvalidEnum)
 						{
-							UE_LOG(LogMetaSound, Warning, TEXT("Cannot convert int32 value '%d' to enum type '%s'. No valid corresponding enum value exists, so returning enum default value instead."), FromInt, *GetMetasoundDataTypeDisplayText<ToDataType>().ToString());
+							UE_LOGF(LogMetaSound, Warning, "Cannot convert int32 value '%d' to enum type '%ls'. No valid corresponding enum value exists, so returning enum default value instead.", FromInt, *GetMetasoundDataTypeDisplayText<ToDataType>().ToString());
 							bHasLoggedInvalidEnum = true;
 						}
 						*ToData = static_cast<ToDataType>(TEnumTraits<ToDataType>::DefaultValue);

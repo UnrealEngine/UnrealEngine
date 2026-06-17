@@ -46,6 +46,23 @@ FPhysicsReplicationCache::~FPhysicsReplicationCache()
 
 const FRigidBodyState* FPhysicsReplicationCache::GetStateFromReplicationCache(UPrimitiveComponent* RootComponent, int32& OutSolverFrame)
 {
+	OutSolverFrame = 0;
+
+	if (!RootComponent)
+	{
+		return nullptr;
+	}
+
+	if (Chaos::FPhysicsObjectHandle PhysicsObject = RootComponent->GetPhysicsObjectByName(NAME_None))
+	{
+		return GetStateFromReplicationCache(PhysicsObject, OutSolverFrame);
+	}
+
+	return nullptr;
+}
+
+const FRigidBodyState* FPhysicsReplicationCache::GetStateFromReplicationCache(Chaos::FPhysicsObjectHandle PhysicsObject, int32& OutSolverFrame)
+{
 	FRigidBodyState* ReplicationState = nullptr;
 	OutSolverFrame = 0;
 
@@ -58,7 +75,7 @@ const FRigidBodyState* FPhysicsReplicationCache::GetStateFromReplicationCache(UP
 	ProcessAsyncOutput();
 
 	// Get the state for specified component or register for replication cache
-	if (Chaos::FPhysicsObjectHandle PhysicsObject = RootComponent->GetPhysicsObjectByName(NAME_None))
+	if (PhysicsObject)
 	{
 		if (FPhysicsReplicationCacheAsyncInput* AsyncInput = AsyncPhysicsReplicationCache->GetProducerInputData_External())
 		{
@@ -240,8 +257,8 @@ void FPhysicsReplicationCacheAsync::PopulateReplicationCache_Internal()
 		if (ReplicationCacheData.GetAccessTime() < (RigidSolver->GetSolverTime() - ReplicationCacheCvars::LingerForSeconds))
 		{
 			// Unregister physics object from caching state
-			It.RemoveCurrent();
-		
+			PendingDeleteFromReplicationCache_Internal.Add(It.Key());
+
 			// Set empty entry in output since it's already allocated
 			AsyncOutput.ReplicationCache_Key_Marshal[MarshalIndex] = nullptr;
 			MarshalIndex++;
@@ -270,6 +287,12 @@ void FPhysicsReplicationCacheAsync::PopulateReplicationCache_Internal()
 			}
 		}
 	}
+
+	for (Chaos::FConstPhysicsObjectHandle& PhysicsObject : PendingDeleteFromReplicationCache_Internal)
+	{
+		ReplicationCache_Internal.Remove(PhysicsObject);
+	}
+	PendingDeleteFromReplicationCache_Internal.Reset();
 
 	bUpdateAfterRemoval = false;
 

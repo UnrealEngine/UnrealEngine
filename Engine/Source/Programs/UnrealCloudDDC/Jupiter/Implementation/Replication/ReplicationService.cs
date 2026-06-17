@@ -5,7 +5,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
-using EpicGames.Horde.Storage;
+using Jupiter.Common;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -107,6 +107,13 @@ namespace Jupiter.Implementation
 						{
 							// we log the error but avoid raising it to make sure all replicators actually get to run even if there is a faulting one
 							_logger.LogError(replicationTask.Exception, "Unhandled exception in replicator {Name}", replicator.Info.ReplicatorName);
+							continue;
+						}
+
+						if (replicationTask.IsCanceled)
+						{
+							// Similarly, we check for cancellations but make sure all replicators get to run
+							_logger.LogWarning("Replicator {Name} was canceled", replicator.Info.ReplicatorName);
 							continue;
 						}
 

@@ -6,6 +6,13 @@
 
 const FMetaHumanPaletteItemPath FMetaHumanPaletteItemPath::Collection;
 
+FMetaHumanPaletteItemPath::FMetaHumanPaletteItemPath() = default;
+FMetaHumanPaletteItemPath::~FMetaHumanPaletteItemPath() = default;
+FMetaHumanPaletteItemPath::FMetaHumanPaletteItemPath(const FMetaHumanPaletteItemPath&) = default;
+FMetaHumanPaletteItemPath::FMetaHumanPaletteItemPath(FMetaHumanPaletteItemPath&&) = default;
+FMetaHumanPaletteItemPath& FMetaHumanPaletteItemPath::operator=(const FMetaHumanPaletteItemPath&) = default;
+FMetaHumanPaletteItemPath& FMetaHumanPaletteItemPath::operator=(FMetaHumanPaletteItemPath&&) = default;
+
 FMetaHumanPaletteItemPath::FMetaHumanPaletteItemPath(const FMetaHumanPaletteItemKey& InItem)
 	: Item(InItem)
 {
@@ -152,7 +159,7 @@ int32 FMetaHumanPaletteItemPath::Compare(const FMetaHumanPaletteItemPath& Other)
 
 	if (ThisNumEntries > OtherNumEntries)
 	{
-		// Shorter paths are always "less" than longer paths
+		// This path is longer and therefore "more" than the Other path
 		return 1;
 	}
 
@@ -181,7 +188,7 @@ int32 FMetaHumanPaletteItemPath::Compare(const FMetaHumanPaletteItemPath& Other)
 	// The two paths are equal up to ThisNumEntries.
 	//
 	// If they're the same length, the paths are equal. Otherwise, the Other path must be longer
-	// and is therefore "more" than this path.
+	// and therefore this path is "less".
 	
 	if (ThisNumEntries == OtherNumEntries)
 	{
@@ -189,7 +196,7 @@ int32 FMetaHumanPaletteItemPath::Compare(const FMetaHumanPaletteItemPath& Other)
 	}
 	else
 	{
-		return 1;
+		return -1;
 	}
 }
 
@@ -197,3 +204,9 @@ bool operator<(const FMetaHumanPaletteItemPath& A, const FMetaHumanPaletteItemPa
 {
 	return A.Compare(B) < 0;
 }
+
+uint32 GetTypeHash(const FMetaHumanPaletteItemPath& ItemKey)
+{
+	return HashCombineFast(GetTypeHash(ItemKey.ParentItems), GetTypeHash(ItemKey.Item));
+}
+

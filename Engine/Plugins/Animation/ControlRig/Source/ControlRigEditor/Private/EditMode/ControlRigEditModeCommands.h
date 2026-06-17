@@ -56,20 +56,14 @@ public:
 	/** Frame selected elements */
 	TSharedPtr<FUICommandInfo> FrameSelection;
 
-	/** Increase Shape Size */
-	TSharedPtr< FUICommandInfo > IncreaseControlShapeSize;
-
-	/** Decrease Shape Size */
-	TSharedPtr< FUICommandInfo > DecreaseControlShapeSize;
-
-	/** Reset Shape Size */
-	TSharedPtr< FUICommandInfo > ResetControlShapeSize;
-
 	/** Toggle Shape Transform Edit*/
 	TSharedPtr< FUICommandInfo > ToggleControlShapeTransformEdit;
 
 	/** Sets Passthrough Key on selected anim layers */
 	TSharedPtr< FUICommandInfo > SetAnimLayerPassthroughKey;
+
+	/** Select weight channel on selected anim layers */
+	TSharedPtr< FUICommandInfo > SelectAnimLayerWeightChannel;
 
 	/** Select mirrored Controls on current selection*/
 	TSharedPtr< FUICommandInfo > SelectMirroredControls;
@@ -140,7 +134,21 @@ public:
 	/** Opens the snapper tab in the constrain window. */
 	TSharedPtr< FUICommandInfo > OpenSnapperTab;
 
+	/** Cycle to the next direct manipulation target on the selected node */
+	TSharedPtr< FUICommandInfo > CycleDirectManipulationTargetNext;
+
+	/** Cycle to the previous direct manipulation target on the selected node */
+	TSharedPtr< FUICommandInfo > CycleDirectManipulationTargetPrev;
+
+	/** Isolate linked anim tracks for every binding in the current Sequencer */
+	TSharedPtr< FUICommandInfo > IsolateLinkedAnimTracks;
+
+	/** Un-isolate linked anim tracks for every binding in the current Sequencer */
+	TSharedPtr< FUICommandInfo > UnIsolateLinkedAnimTracks;
 	
+	/** Binding used to validate the click-and-drag pre-click functionality. */
+	TSharedPtr< FUICommandInfo > ClickAndDrag;
+
 	/**
 	 * Initialize commands
 	 */

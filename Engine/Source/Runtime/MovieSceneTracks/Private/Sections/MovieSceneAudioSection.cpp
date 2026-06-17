@@ -4,8 +4,16 @@
 #include "Decorations/MovieSceneLanguagePreviewDecoration.h"
 #include "Decorations/MovieSceneSectionAnchorsDecoration.h"
 #include "Tracks/MovieSceneAudioTrack.h"
+#include "Async/Async.h"
 #include "Sound/SoundBase.h"
+#include "Sound/SoundCue.h"
+#include "Sound/SoundNode.h"
+#include "Sound/SoundNodeBranch.h"
+#include "Sound/SoundNodeRandom.h"
+#include "Sound/SoundNodeWavePlayer.h"
+#include "Sound/SoundWave.h"
 #include "UObject/SequencerObjectVersion.h"
+#include "UObject/UE5ReleaseStreamObjectVersion.h"
 #include "Channels/MovieSceneChannelProxy.h"
 #include "GameFramework/Actor.h"
 #include "MovieScene.h"
@@ -14,9 +22,59 @@
 #include "Misc/GeneratedTypeName.h"
 #include "Misc/PackageName.h"
 #include "EntitySystem/BuiltInComponentTypes.h"
+#include "Evaluation/MovieSceneEvaluationField.h"
 #include "MovieSceneTracksComponentTypes.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneAudioSection)
+
+static bool bUseRepeatingForAudioSectionsCVar = true;
+
+void UMovieSceneAudioSection::OnUseRepeatingCVarChanged(IConsoleVariable*)
+{
+	check(IsInGameThread());
+
+	ForEachObjectOfClass(UMovieSceneAudioSection::StaticClass(), [](UObject* Object)
+	{
+		CastChecked<UMovieSceneAudioSection>(Object)->UpdateCompletionMode();
+	});
+}
+
+FAutoConsoleVariableRef CVarUseRepeatingForAudioSections(
+	TEXT("Sequencer.Audio.UseRepeating"),
+	bUseRepeatingForAudioSectionsCVar,
+	TEXT("When enabled, audio sections use 'Repeating' instead of legacy 'Looping'."),
+	FConsoleVariableDelegate::CreateStatic(&UMovieSceneAudioSection::OnUseRepeatingCVarChanged),
+	ECVF_Default);
+
+// Enables the new bPlayUntilFinished UI/runtime path, hides the legacy "When Finished" (CompletionMode) dropdown, and switches UpdateCompletionMode() to always RestoreState.
+static bool bUsePlayUntilFinishedForAudioSectionsCVar = false;
+
+void UMovieSceneAudioSection::OnUsePlayUntilFinishedCVarChanged(IConsoleVariable*)
+{
+	check(IsInGameThread());
+
+	ForEachObjectOfClass(UMovieSceneAudioSection::StaticClass(), [](UObject* Object)
+	{
+		UMovieSceneAudioSection* Section = CastChecked<UMovieSceneAudioSection>(Object);
+		Section->Modify();
+		Section->UpdateCompletionMode();
+		Section->MarkAsChanged();
+	});
+}
+
+FAutoConsoleVariableRef CVarUsePlayUntilFinishedForAudioSections(
+	TEXT("Sequencer.Audio.UsePlayUntilFinished"),
+	bUsePlayUntilFinishedForAudioSectionsCVar,
+	TEXT("When enabled, audio sections expose 'Play Until Finished' and hide the 'When Finished' (CompletionMode) UI."),
+	FConsoleVariableDelegate::CreateStatic(&UMovieSceneAudioSection::OnUsePlayUntilFinishedCVarChanged),
+	ECVF_Default);
+
+static float DefaultStreamingPreRollSecondsCVar = 1.0f;
+FAutoConsoleVariableRef CVarDefaultStreamingPreRollSeconds(
+	TEXT("Sequencer.Audio.DefaultStreamingPreRollSeconds"),
+	DefaultStreamingPreRollSecondsCVar,
+	TEXT("Seconds of automatic preroll added to audio sections containing streaming sounds when PreRollFrames is not manually configured. Set to 0 to disable.\n"),
+	ECVF_Default);
 
 #if WITH_EDITOR
 
@@ -50,9 +108,13 @@ namespace UE::MovieScene
 // Built-in float channels used by audio tracks
 enum class EBuiltinFloatChannel : uint8 { VolumeChannel, PitchChannel, Count };
 
+// User float inputs claim the float-channel slots left over after the built-in volume and pitch slots.
+constexpr int32 NumUniqueFloatChannelsPerEntity = FMovieSceneAudioInputData::NumFloatChannels - static_cast<int32>(EBuiltinFloatChannel::Count);
+static_assert(NumUniqueFloatChannelsPerEntity > 0, "FMovieSceneAudioInputData::NumFloatChannels must leave room for at least one user float input after the built-in volume and pitch channels.");
+
 /* 
- * Entity IDs are an encoded type and index, with the upper bit being the type (scalar iputs vs audio trigger),
- * and the lower 31 bits as the entity index
+ * Entity IDs are an encoded type and index, with the upper byte being the type (scalar inputs vs audio trigger),
+ * and the lower 24 bits as the entity index
  */
 enum class EAudioSectionEntityType : uint8 { MainEntity, InputsEntity, TriggerEntity };
 
@@ -77,22 +139,70 @@ UMovieSceneAudioSection::UMovieSceneAudioSection( const FObjectInitializer& Obje
 	AudioStartTime_DEPRECATED = AudioDeprecatedMagicNumber;
 	AudioDilationFactor_DEPRECATED = AudioDeprecatedMagicNumber;
 	AudioVolume_DEPRECATED = AudioDeprecatedMagicNumber;
-	bLooping = true;
+	bLooping = true; // for legacy compatibility, this must default to true, updated only for new content or edits via SetSoundInternal()
+	bRepeating = false;
 	bSuppressSubtitles = false;
 	bOverrideAttenuation = false;
 	BlendType = EMovieSceneBlendType::Absolute;
 
 	EvalOptions.EnableAndSetCompletionMode
-		(GetLinkerCustomVersion(FSequencerObjectVersion::GUID) < FSequencerObjectVersion::WhenFinishedDefaultsToProjectDefault ? 
-			EMovieSceneCompletionMode::RestoreState : 
+		(GetLinkerCustomVersion(FSequencerObjectVersion::GUID) < FSequencerObjectVersion::WhenFinishedDefaultsToProjectDefault ?
+			EMovieSceneCompletionMode::RestoreState :
 			EMovieSceneCompletionMode::ProjectDefault);
+	CachedCompletionMode = EvalOptions.CompletionMode;
 
 	SoundVolume.SetDefault(1.f);
 	PitchMultiplier.SetDefault(1.f);
+
+	UpdateCompletionMode();
 }
 
 namespace MovieSceneAudioSectionPrivate
 {
+	// Returns true when the cue's node tree has a deterministic playback duration. False if any
+	// Random/Branch node is present: USoundNode::GetDuration() returns the MAX of all branches,
+	// so the runtime branch may finish earlier than PUF's extension expects.
+	static bool IsDeterministic(const USoundNode* Node)
+	{
+		if (!Node)
+		{
+			return true;
+		}
+
+		if (Node->IsA<USoundNodeRandom>() || Node->IsA<USoundNodeBranch>())
+		{
+			return false;
+		}
+
+		for (const USoundNode* Child : Node->ChildNodes)
+		{
+			if (!IsDeterministic(Child))
+			{
+				return false;
+			}
+		}
+
+		return true;
+	}
+
+	static bool IsPlayUntilFinishedCompatible(const USoundBase* Sound)
+	{
+		if (!Sound || !Sound->IsOneShot())
+		{
+			return false;
+		}
+
+		if (Sound->IsA<USoundCue>())
+		{
+			const USoundCue* Cue = CastChecked<USoundCue>(Sound);
+
+			return IsDeterministic(Cue->FirstNode);
+		}
+
+		// Sound is a OneShot
+		return true;
+	}
+
 	template<typename ChannelType, typename ValueType>
 	void AddInputChannels(UMovieSceneAudioSection* InSection, FMovieSceneChannelProxyData& InChannelProxyData)
 	{
@@ -290,6 +400,170 @@ void UMovieSceneAudioSection::SetupSoundInputParameters(USoundBase* InSoundBase)
 	}
 }
 
+void UMovieSceneAudioSection::SetLooping(bool bInLooping)
+{
+	bLooping = bInLooping;
+	UpdateCompletionMode();
+}
+
+void UMovieSceneAudioSection::SetRepeating(bool bInRepeating)
+{
+	bRepeating = bInRepeating;
+	UpdateCompletionMode();
+}
+
+bool UMovieSceneAudioSection::IsRepeating() const
+{
+	return bUseRepeatingForAudioSectionsCVar ? bRepeating : bLooping;
+}
+
+bool UMovieSceneAudioSection::IsSoundLoopingAsset() const
+{
+	return Sound && !Sound->IsOneShot();
+}
+
+bool UMovieSceneAudioSection::IsLoopingOrRepeating() const
+{
+	if (IsSoundLoopingAsset())
+	{
+		return true;
+	}
+
+	return IsRepeating();
+}
+
+bool UMovieSceneAudioSection::IsRepeatingCVarEnabled()
+{
+	return bUseRepeatingForAudioSectionsCVar;
+}
+
+bool UMovieSceneAudioSection::IsPlayUntilFinishedEditable() const
+{
+	return bUsePlayUntilFinishedForAudioSectionsCVar && bSoundIsPlayUntilFinishedCompatible;
+}
+
+bool UMovieSceneAudioSection::IsPlayUntilFinishedActive() const
+{
+	return bUsePlayUntilFinishedForAudioSectionsCVar && bPlayUntilFinished;
+}
+
+void UMovieSceneAudioSection::SetPlayUntilFinished(bool bInPlayUntilFinished)
+{
+	if (bPlayUntilFinished == bInPlayUntilFinished)
+	{
+		return;
+	}
+
+	Modify();
+	bPlayUntilFinished = bInPlayUntilFinished;
+	MarkAsChanged();
+}
+
+TOptional<FFrameNumber> UMovieSceneAudioSection::ComputeDeterministicSoundEndFrame() const
+{
+	if (!Sound || !Sound->IsOneShot() || Sound->IsProcedurallyGenerated() || !HasStartFrame())
+	{
+		return TOptional<FFrameNumber>();
+	}
+
+	const UMovieScene* MovieScene = GetTypedOuter<UMovieScene>();
+	if (!MovieScene)
+	{
+		return TOptional<FFrameNumber>();
+	}
+
+	const float SoundDuration = MovieSceneHelpers::GetSoundDuration(Sound);
+	if (SoundDuration <= 0.f || SoundDuration == INDEFINITELY_LOOPING_DURATION)
+	{
+		return TOptional<FFrameNumber>();
+	}
+
+	const FFrameRate FrameRate = MovieScene->GetTickResolution();
+	return GetInclusiveStartFrame() + (SoundDuration * FrameRate).FloorToFrame() - StartFrameOffset;
+}
+
+void UMovieSceneAudioSection::UpdateCompletionMode()
+{
+	EvalOptions.bCanEditCompletionMode = !bUsePlayUntilFinishedForAudioSectionsCVar;
+
+	if (bUsePlayUntilFinishedForAudioSectionsCVar)
+	{
+		// PlayUntilFinished: cleanup is driven by the (possibly extended) evaluation range, never KeepState.
+		EvalOptions.CompletionMode = EMovieSceneCompletionMode::RestoreState;
+		return;
+	}
+
+	// All looping/repeating sounds are set to restore state to prevent "stuck on" sounds
+	if (IsLoopingOrRepeating())
+	{
+		EvalOptions.CompletionMode = EMovieSceneCompletionMode::RestoreState;
+	}
+	else
+	{
+		EvalOptions.CompletionMode = CachedCompletionMode;
+	}
+}
+
+void UMovieSceneAudioSection::RefreshPlayUntilFinishedCompatibilityAndMigrate()
+{
+	bSoundIsPlayUntilFinishedCompatible = MovieSceneAudioSectionPrivate::IsPlayUntilFinishedCompatible(Sound);
+
+	if (GetLinkerCustomVersion(FUE5ReleaseStreamObjectVersion::GUID)
+		< FUE5ReleaseStreamObjectVersion::AudioSectionPlayUntilFinished)
+	{
+		// PlayUntilFinished compatible sections previously saved with KeepState were effectively asking for "play until finished" semantics and are set to true. 
+		// Non-PlayUntilFinished compatible sections or sections with RestoreState or ProjectDefault migrate to false.
+		// Part of a property change, therefore doesn't need to use SetPlayUntilFinished() to modify the property and mark as changed
+		bPlayUntilFinished = (Sound && bSoundIsPlayUntilFinishedCompatible && EvalOptions.CompletionMode == EMovieSceneCompletionMode::KeepState);
+	}
+
+	UpdateCompletionMode();
+}
+
+TRange<FFrameNumber> UMovieSceneAudioSection::ComputePlayUntilFinishedRange() const
+{
+	if (!bUsePlayUntilFinishedForAudioSectionsCVar
+		|| !bPlayUntilFinished
+		|| !bSoundIsPlayUntilFinishedCompatible
+		|| !HasStartFrame()
+		|| !HasEndFrame())
+	{
+		return GetRange();
+	}
+
+	const UMovieScene* MovieScene = GetTypedOuter<UMovieScene>();
+	if (!MovieScene)
+	{
+		return GetRange();
+	}
+
+	FFrameNumber ExtendedEnd = GetExclusiveEndFrame();
+
+	if (Sound && !Sound->IsProcedurallyGenerated())
+	{
+		// Deterministic duration (one-shot SoundWave or non-branching one-shot SoundCue):
+		// extend to SectionStart + GetDuration().
+		// Limitation: PitchMultiplier != 1.0 changes effective playback duration but the
+		// extension uses unscaled SoundDuration; section sits silent for the surplus tail.
+		if (TOptional<FFrameNumber> SoundEndFrame = ComputeDeterministicSoundEndFrame())
+		{
+			ExtendedEnd = FMath::Max(ExtendedEnd, *SoundEndFrame);
+		}
+	}
+	else
+	{
+		// One-shot MetaSound: Extend to playback range end; the MetaSound fires OnFinished when done
+		// and the audio system idles. RestoreState cleans up at the extended end.
+		const TRange<FFrameNumber> PlaybackRange = MovieScene->GetPlaybackRange();
+		if (PlaybackRange.HasUpperBound())
+		{
+			ExtendedEnd = FMath::Max(ExtendedEnd, PlaybackRange.GetUpperBoundValue());
+		}
+	}
+
+	return TRange<FFrameNumber>(GetInclusiveStartFrame(), ExtendedEnd);
+}
+
 TOptional<FFrameTime> UMovieSceneAudioSection::GetOffsetTime() const
 {
 	return TOptional<FFrameTime>(StartFrameOffset);
@@ -302,6 +576,12 @@ void UMovieSceneAudioSection::MigrateFrameTimes(FFrameRate SourceRate, FFrameRat
 		FFrameNumber NewStartFrameOffset = ConvertFrameTime(FFrameTime(StartFrameOffset), SourceRate, DestinationRate).FloorToFrame();
 		StartFrameOffset = NewStartFrameOffset;
 	}
+}
+
+void UMovieSceneAudioSection::Serialize(FArchive& Ar)
+{
+	Ar.UsingCustomVersion(FUE5ReleaseStreamObjectVersion::GUID);
+	Super::Serialize(Ar);
 }
 
 void UMovieSceneAudioSection::PostLoad()
@@ -350,7 +630,77 @@ void UMovieSceneAudioSection::PostLoad()
 
 		StartFrameOffset = ConvertFrameTime(FFrameTime::FromDecimal(DisplayRate.AsDecimal() * StartOffsetToUpgrade.GetValue()), DisplayRate, TickResolution).FrameNumber;
 	}
+
+	if (GetLinkerCustomVersion(FUE5ReleaseStreamObjectVersion::GUID)
+		< FUE5ReleaseStreamObjectVersion::AudioSectionRepeating)
+	{
+		// bLooping = true was using "repeating" behavior - transfer intent
+		bRepeating = bLooping;
+	}
+
+	if (Sound && !IsInGameThread())
+	{
+		// IsPlayUntilFinishedCompatible calls IsOneShot, which can drive ConditionalPostLoad on child
+		// nodes for certain USoundBase subclasses (e.g. USoundCue) - unsafe under async loading.
+		// Defer the whole refresh-and-migrate step to the game thread.
+		TWeakObjectPtr<UMovieSceneAudioSection> WeakThis(this);
+		AsyncTask(ENamedThreads::GameThread, [WeakThis]()
+		{
+			if (TStrongObjectPtr<UMovieSceneAudioSection> Section = WeakThis.Pin())
+			{
+				Section->RefreshPlayUntilFinishedCompatibilityAndMigrate();
+			}
+		});
+	}
+	else
+	{
+		RefreshPlayUntilFinishedCompatibilityAndMigrate();
+	}
 }
+
+#if WITH_EDITOR
+void UMovieSceneAudioSection::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+{
+	Super::PostEditChangeProperty(PropertyChangedEvent);
+
+
+	if (PropertyChangedEvent.MemberProperty)
+	{
+		const FName PropertyName = PropertyChangedEvent.MemberProperty->GetFName();
+		const FName EvalOptionsName = GET_MEMBER_NAME_CHECKED(UMovieSceneSection, EvalOptions);
+		if (PropertyName == EvalOptionsName)
+		{
+			// Cache user intended changes to the completion mode
+			CachedCompletionMode = EvalOptions.CompletionMode;
+		}
+	}
+
+	// Update completion Mode to prevent looping sounds from playing indefinitely.
+	// Also, if the sound is changed, invalidate channel proxy to regenerate input tracks.
+	// This needs to be done even if Sound is nullptr.
+	// Also called for undo via UMovieSceneSignedObject::PostEditUndo, where PropertyChangedEvent.MemberProperty is nullptr.
+	const bool bIsSoundProperty = PropertyChangedEvent.MemberProperty && PropertyChangedEvent.MemberProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UMovieSceneAudioSection, Sound);
+	const bool bInvalidateChannelProxy = ( !PropertyChangedEvent.MemberProperty || bIsSoundProperty );
+	SetSoundInternal(Sound, bInvalidateChannelProxy, bIsSoundProperty); // calls UpdateCompletionMode() to prevent looping sounds from using Keep State
+
+	if (Sound)
+	{
+		// Clamp the StartOffset to the length of the SoundWave when not looping
+		// Setting the StartOffset to the size of the SoundWave will result in silence, irrespective of the size of the section
+		UMovieScene* MovieScene = GetTypedOuter<UMovieScene>();
+		const bool bHasDeterministicDuration = !IsRepeating() && !Sound->IsProcedurallyGenerated() && Sound->IsOneShot() && MovieScene;
+		if (bHasDeterministicDuration)
+		{
+			// SoundDuration is local-specifc, meaning it can vary based on the value of GetCurrentLanguage()
+			const float SoundDuration = MovieSceneHelpers::GetSoundDuration(Sound);
+			const FFrameRate FrameRate = MovieScene->GetTickResolution();
+			const FFrameNumber MaxFrame = (SoundDuration * FrameRate).FloorToFrame();
+
+			StartFrameOffset = FMath::Min(StartFrameOffset, MaxFrame);
+		}
+	}
+}
+#endif // WITH_EDITOR
 	
 TOptional<TRange<FFrameNumber> > UMovieSceneAudioSection::GetAutoSizeRange() const
 {
@@ -389,12 +739,31 @@ void UMovieSceneAudioSection::TrimSection(FQualifiedFrameTime TrimTime, bool bTr
 
 	if (TryModify())
 	{
+		// Capture pre-trim end so the PlayUntilFinished auto-disable below can detect the threshold transition.
+		const FFrameNumber PreTrimEnd = HasEndFrame() ? GetExclusiveEndFrame() : FFrameNumber(MAX_int32);
+
 		if (bTrimLeft)
 		{
 			StartFrameOffset = HasStartFrame() ? GetStartOffsetAtTrimTime(TrimTime, StartFrameOffset, GetInclusiveStartFrame()) : 0;
 		}
 
 		Super::TrimSection(TrimTime, bTrimLeft, bDeleteKeys);
+
+		// Auto-disable PlayUntilFinished only when this trim crosses the section below the sound's natural duration.
+		// Trims of an already-too-short section (e.g. user re-enabled PUF manually) leave it alone.
+		// ComputeDeterministicSoundEndFrame() is shared with ComputePlayUntilFinishedRange so the
+		// auto-disable threshold matches the extension threshold exactly.
+		if (!bTrimLeft && bPlayUntilFinished && HasEndFrame())
+		{
+			if (TOptional<FFrameNumber> SoundEndFrame = ComputeDeterministicSoundEndFrame())
+			{
+				if (PreTrimEnd >= *SoundEndFrame && GetExclusiveEndFrame() < *SoundEndFrame)
+				{
+					// Part of a property change, therefore doesn't need to use SetPlayUntilFinished() to modify the property and mark as changed
+					bPlayUntilFinished = false;
+				}
+			}
+		}
 	}
 }
 
@@ -419,17 +788,54 @@ UMovieSceneSection* UMovieSceneAudioSection::SplitSection(FQualifiedFrameTime Sp
 
 void UMovieSceneAudioSection::SetSound(USoundBase* InSound)
 {
+	SetSoundInternal(InSound, true, true); // For new sections, it's called from UMovieSceneAudioTrack::AddNewSoundOnRow().
+}
+
+void UMovieSceneAudioSection::SetSoundInternal(USoundBase* InSound, const bool bInvalidateChannelProxy, const bool bSoundChanged)
+{
+	// Sound is a UPROPERTY and can be set directly via FObjectPropertyBase::SetObjectPtrPropertyValue
+	// This function is called after that fact via PostEditChangeProperty().
+	// For new sections, it's called from UMovieSceneAudioTrack::AddNewSoundOnRow().
+
 	Sound = InSound;
 
-	// For a procedurally generated sound, only have the section loop if it's specifically a looping sound
-	// this is because there's no way to determine a duration for the sound so the user has no way of
-	// now when to end the region to avoid retriggering the one-shot procedural asset.
-	if (Sound->IsProcedurallyGenerated())
+	// Cache PlayUntilFinished-compatibility now while we're already paying for the SoundCue node walk -- IsPlayUntilFinishedEditable()
+	// is called per-tick by the property grid and ComputePlayUntilFinishedRange() runs every evaluation cycle.
+	bSoundIsPlayUntilFinishedCompatible = MovieSceneAudioSectionPrivate::IsPlayUntilFinishedCompatible(Sound);
+
+	if (bSoundChanged && InSound)
 	{
+		// Derive looping/repeating state from the new sound asset.
+		// Only do this when the sound itself changes to prevent user edits to bLooping/bRepeating
+		// from being overwritten (e.g. on undo of unrelated properties like StartFrameOffset).
 		bLooping = !Sound->IsOneShot();
+
+		// Default Play Until Finished from sound type so an asset swap from one-shot to looping
+		// auto-clears the bool (the EditCondition then greys the checkbox).
+		if (bUsePlayUntilFinishedForAudioSectionsCVar)
+		{
+			// Part of a property change, therefore doesn't need to use SetPlayUntilFinished() to modify the property and mark as changed
+			bPlayUntilFinished &= bSoundIsPlayUntilFinishedCompatible;
+		}
+
+		// We don't alter bRepeating here to preserve existing intent for the track
 	}
 
-	InvalidateChannelProxy();
+	if (bInvalidateChannelProxy)
+	{
+		InvalidateChannelProxy();
+	}
+
+	UpdateCompletionMode();
+}
+
+void UMovieSceneAudioSection::SetDefaultActorKey(const FMovieSceneObjectBindingID& NewBinding)
+{
+	Modify();
+	FMovieSceneActorReferenceKey Key = AttachActorData.GetDefault();
+	Key.Object = NewBinding;
+
+	AttachActorData.SetDefault(Key);
 }
 
 USceneComponent* UMovieSceneAudioSection::GetAttachComponent(const AActor* InParentActor, const FMovieSceneActorReferenceKey& Key) const
@@ -481,16 +887,65 @@ bool UMovieSceneAudioSection::PopulateEvaluationFieldImpl(const TRange<FFrameNum
 {
 	using namespace UE::MovieScene;
 
-	int32 MetaDataIndex = OutFieldBuilder->AddMetaData(InMetaData);
+	// For sections containing streaming sounds, opt into sub-sequence preroll so the
+	// entity ledger won't cull this section when an outer sequence prerolls into it.
+	FMovieSceneEvaluationFieldEntityMetaData MetaData = InMetaData;
+	if (!MetaData.bEvaluateInSequencePreRoll)
+	{
+		MetaData.bEvaluateInSequencePreRoll = true;
+	}
+
+	int32 MetaDataIndex = OutFieldBuilder->AddMetaData(MetaData);
+
+	// When PlayUntilFinished is on, extend the main + inputs entity range past the visual section
+	// end so the AudioComponent stays under sequencer control until the sound finishes naturally.
+	// Trigger entities continue to use EffectiveRange below so triggers don't re-fire during the tail.
+	const TRange<FFrameNumber> ExtendedRange = ComputePlayUntilFinishedRange();
+	
+	const bool bIsATrailingSegment = TRangeBound<FFrameNumber>::MaxUpper(EffectiveRange.GetUpperBound(), ExtendedRange.GetUpperBound())  == ExtendedRange.GetUpperBound();
+	const bool bExtendsThisSegment = ExtendedRange.GetUpperBound() != EffectiveRange.GetUpperBound() && bIsATrailingSegment
+				&& IsPlayUntilFinishedActive();
+
+	const TRange<FFrameNumber> MainEntityRange = bExtendsThisSegment
+		? TRange<FFrameNumber>(EffectiveRange.GetLowerBound(), ExtendedRange.GetUpperBound())
+		: EffectiveRange;
 
 	// Add the default entity first.
 	int32 MainEntityIndex = OutFieldBuilder->FindOrAddEntity(this, EncodeEntityID(0, EAudioSectionEntityType::MainEntity));
-	OutFieldBuilder->AddPersistentEntity(EffectiveRange, MainEntityIndex, MetaDataIndex);
+	OutFieldBuilder->AddPersistentEntity(MainEntityRange, MainEntityIndex, MetaDataIndex);
 
-	// See how many additional entities we need to store the audio input data.
-	// We can pack 9 float channels per entity, but we can only have one string/bool/int/audio-trigger
-	// channel per entity.
-	int32 NumInputDataEntities = Inputs_Float.Num() % 9;
+	// Preroll for streaming sounds: register the main entity for a window before the section start, 
+	// so the audio system primes the first streaming chunk before Play() is called.
+	// Only add this when PreRollFrames hasn't been set manually by the designer.
+	if (DefaultStreamingPreRollSecondsCVar > 0.f
+		&& !EnumHasAnyFlags(InMetaData.Flags, ESectionEvaluationFlags::PreRoll)
+		&& GetPreRollFrames() == 0
+		&& HasStartFrame())
+	{
+		if (const UMovieScene* MovieScene = GetTypedOuter<UMovieScene>())
+		{
+			const FFrameRate TickResolution = MovieScene->GetTickResolution();
+			const FFrameNumber PreRollDuration = (DefaultStreamingPreRollSecondsCVar * TickResolution).FloorToFrame();
+			if (PreRollDuration.Value > 0)
+			{
+				const FFrameNumber SectionStart = GetInclusiveStartFrame();
+				const TRange<FFrameNumber> AutoPreRollRange(
+					TRangeBound<FFrameNumber>::Inclusive(SectionStart - PreRollDuration),
+					TRangeBound<FFrameNumber>::Exclusive(SectionStart));
+
+				FMovieSceneEvaluationFieldEntityMetaData PreRollMetaData = MetaData;
+				PreRollMetaData.Flags |= ESectionEvaluationFlags::PreRoll;
+
+				const int32 PreRollMetaDataIndex = OutFieldBuilder->AddMetaData(PreRollMetaData);
+				OutFieldBuilder->AddPersistentEntity(AutoPreRollRange, MainEntityIndex, PreRollMetaDataIndex);
+			}
+		}
+	}
+
+	// Each InputsEntity packs up to NumUniqueFloatChannelsPerEntity user float inputs (slots reserved for
+	// SoundVolume and PitchMultiplier do not count) plus at most one string/bool/int channel per entity,
+	// so the entity count must cover the largest of those four input maps.
+	int32 NumInputDataEntities = FMath::DivideAndRoundUp(Inputs_Float.Num(), NumUniqueFloatChannelsPerEntity);
 	NumInputDataEntities = FMath::Max(NumInputDataEntities, Inputs_String.Num());
 	NumInputDataEntities = FMath::Max(NumInputDataEntities, Inputs_Bool.Num());
 	NumInputDataEntities = FMath::Max(NumInputDataEntities, Inputs_Int.Num());
@@ -499,7 +954,7 @@ bool UMovieSceneAudioSection::PopulateEvaluationFieldImpl(const TRange<FFrameNum
 	for (int32 InputDataEntity = 0; InputDataEntity < NumInputDataEntities; ++InputDataEntity)
 	{
 		int32 EntityIndex = OutFieldBuilder->FindOrAddEntity(this, EncodeEntityID(InputDataEntity, EAudioSectionEntityType::InputsEntity));
-		OutFieldBuilder->AddPersistentEntity(EffectiveRange, EntityIndex, MetaDataIndex);
+		OutFieldBuilder->AddPersistentEntity(MainEntityRange, EntityIndex, MetaDataIndex);
 	}
 
 	// Audio triggers are added differently, as one-shot entities.
@@ -545,6 +1000,9 @@ void UMovieSceneAudioSection::ImportEntityImpl(UMovieSceneEntitySystemLinker* En
 
 	if (EntityType == EAudioSectionEntityType::MainEntity)
 	{
+		const bool bHasSectionPreRoll = Params.EntityMetaData && EnumHasAnyFlags(Params.EntityMetaData->Flags, ESectionEvaluationFlags::PreRoll);
+		const bool bInPreRoll = bHasSectionPreRoll;
+
 		// Default entity... we add the main audio component data, plus the volume and pitch channels.
 		OutImportedEntity->AddBuilder(
 			FEntityBuilder()
@@ -553,6 +1011,7 @@ void UMovieSceneAudioSection::ImportEntityImpl(UMovieSceneEntitySystemLinker* En
 			.Add(TrackComponents->Audio, FMovieSceneAudioComponentData{ this })
 			.Add(BuiltInComponents->FloatChannel[static_cast<int32>(EBuiltinFloatChannel::VolumeChannel)], &SoundVolume)
 			.Add(BuiltInComponents->FloatChannel[static_cast<int32>(EBuiltinFloatChannel::PitchChannel)], &PitchMultiplier)
+			.AddTagConditional(BuiltInComponents->Tags.PreRoll, bInPreRoll)
 		);
 	}
 	else if (EntityType == EAudioSectionEntityType::InputsEntity)
@@ -561,16 +1020,8 @@ void UMovieSceneAudioSection::ImportEntityImpl(UMovieSceneEntitySystemLinker* En
 		TArray<FName> InputNames;
 		FMovieSceneAudioInputData InputData;
 
-		// There are up to 9 float channels per entity, and we know that all entities are fully packed
-		// until the last one. So add as many as we can for the given entity we're building.
-
-		// In addition, there are two float channels allocated for SoundVolume and PitchMultiplier for each section, and we need to not
-		// overwrite those channels with float inputs, therefore each entity can only have 9 - 2 = 7 unique float channels per entity and
-		// they must be written in the slots 2 - 8 (ex. FloatInputs[9] = {"", "", "In0", "In1", "In2", "In3", "In4", "In5", "In6"}
-
-		constexpr int32 NumFloatChannelsPerEntity = 9;
-		constexpr int32 NumUniqueFloatChannelsPerEntity = NumFloatChannelsPerEntity - static_cast<int32>(EBuiltinFloatChannel::Count);
-
+		// Slot 0 and slot 1 are reserved for SoundVolume and PitchMultiplier on the MainEntity, so user float
+		// inputs are written into slots [Count..NumFloatChannels) and packed across InputsEntity records.
 		int32 FloatInputStartIndex = EntityIndex * NumUniqueFloatChannelsPerEntity;
 		if (FloatInputStartIndex < Inputs_Float.Num())
 		{
@@ -612,7 +1063,7 @@ void UMovieSceneAudioSection::ImportEntityImpl(UMovieSceneEntitySystemLinker* En
 			.Add(TrackComponents->Audio, FMovieSceneAudioComponentData{ this })
 			.Add(TrackComponents->AudioInputs, InputData)
 		);
-		for (int32 Index = static_cast<int32>(EBuiltinFloatChannel::Count); Index < NumFloatChannelsPerEntity; ++Index)
+		for (int32 Index = static_cast<int32>(EBuiltinFloatChannel::Count); Index < FMovieSceneAudioInputData::NumFloatChannels; ++Index)
 		{
 			FName InputName = InputData.FloatInputs[Index];
 			if (!InputName.IsNone())

@@ -12,7 +12,7 @@
 #include "IndexTypes.h"
 #include "MuR/MutableTrace.h"
 #include "MuR/Operations.h"
-#include "Spatial/MeshAABBTree3.h"
+#include "MuR/GeometryUtils.h"
 
 #include "PackedNormal.h"
 
@@ -27,86 +27,13 @@
 
 // TODO: Support multiple binding sets, to have different shapes deformations at once.
 
-// TODO: Deformation mask, to select the intensisty of the deformation per-vertex.
+// TODO: Deformation mask, to select the intensity of the deformation per-vertex.
 
 // TODO: This is a reference implementation with ample roof for optimization.
 
 namespace UE::Mutable::Private
 {
-	template<class PositionCompType, class NormalCompType>
-	struct FShapeMeshDescriptor
-	{
-		TArray<UE::Math::TVector<PositionCompType>> Positions;
-		TArray<UE::Math::TVector<NormalCompType>> Normals;
-		TArrayView<const UE::Geometry::FIndex3i> Triangles;
-	};
-
-	using FShapeMeshDescriptorBind = FShapeMeshDescriptor<double, float>;
-
-	struct FShapeMeshAdapter
-	{
-		const FShapeMeshDescriptorBind& Mesh;
-
-		FShapeMeshAdapter(const FShapeMeshDescriptorBind& InMesh ) 
-			: Mesh(InMesh)
-		{}
-
-		int32 MaxTriangleID() const
-		{
-			return Mesh.Triangles.Num();
-		}
-
-		int32 MaxVertexID() const
-		{
-			return Mesh.Positions.Num();
-		}
-
-		bool IsTriangle(int32 Index) const
-		{
-			return Mesh.Triangles.IsValidIndex(Index);
-		}
-
-		bool IsVertex(int32 Index) const
-		{
-			return Mesh.Positions.IsValidIndex(Index);
-		}
-
-		int32 TriangleCount() const
-		{
-			return Mesh.Triangles.Num();
-		}
-
-		FORCEINLINE int32 VertexCount() const
-		{
-			return Mesh.Positions.Num();
-		}
-
-		FORCEINLINE uint64 GetChangeStamp() const
-		{
-			return 1;
-		}
-
-		FORCEINLINE UE::Geometry::FIndex3i GetTriangle(int32 Index) const
-		{
-			return Mesh.Triangles[Index];
-		}
-
-		FORCEINLINE FVector3d GetVertex(int32 Index) const
-		{
-			return Mesh.Positions[Index];
-		}
-
-		FORCEINLINE void GetTriVertices(int32 TriIndex, FVector3d& V0, FVector3d& V1, FVector3d& V2) const
-		{
-			const UE::Geometry::FIndex3i& Indices = Mesh.Triangles[TriIndex];
-
-			V0 = Mesh.Positions[Indices.A];
-			V1 = Mesh.Positions[Indices.B];
-			V2 = Mesh.Positions[Indices.C];
-		}
-	};
-
-	using FShapeMeshTree = UE::Geometry::TMeshAABBTree3<const FShapeMeshAdapter>;
+	using FShapeMeshTree = UE::Geometry::TMeshAABBTree3<GeometryUtils::FMeshAdapter>;
 
 	struct FReshapeVertexBindingData
 	{
@@ -328,7 +255,7 @@ namespace UE::Mutable::Private
 			const float ValidityTolerance = UE_KINDA_SMALL_NUMBER)
 	{
 
-		const FShapeMeshDescriptorBind& ShapeMesh = ShapeMeshTree.GetMesh()->Mesh;
+		const GeometryUtils::FMeshGeometry& ShapeMesh = ShapeMeshTree.GetMesh()->Mesh;
 	
 		FMemory::Memzero(OutBindData);
 
@@ -407,7 +334,7 @@ namespace UE::Mutable::Private
 	
     //---------------------------------------------------------------------------------------------
     //! Find mesh clusters.
-	//! Colour {1,1,1,1} is reserved for the non rigid cluster
+	//! Color {1,1,1,1} is reserved for the non rigid cluster
     //---------------------------------------------------------------------------------------------
 	
 	inline void FindRigidClusters(const FMesh* Mesh, const FMeshBindColorChannelUsageMasks& ColorUsageMasks, TArray<TArray<int32>>& OutClusters, int32& OutNonRigidClusterIdx)
@@ -459,7 +386,7 @@ namespace UE::Mutable::Private
 			}
 
 			// Cluster id 0xFFFFFFFF is reserved for the nonrigid cluster. The choice if this value is not arbitrary,
-			// meshes without colour will get white as default.
+			// meshes without color will get white as default.
 			const int32* NonRigidClusterIdxFound = ClusterSet.Find(NonRigidId);
 
 			// If not found, add an empty cluster for the non rigid id.
@@ -488,7 +415,7 @@ namespace UE::Mutable::Private
 
 		if (OutBindingData.IsValidBinding())
 		{
-			const FShapeMeshDescriptorBind& ShapeMesh = ShapeMeshTree.GetMesh()->Mesh;
+			const GeometryUtils::FMeshGeometry& ShapeMesh = ShapeMeshTree.GetMesh()->Mesh;
 			UE::Geometry::FIndex3i Triangle = ShapeMesh.Triangles[OutBindingData.GetTriangleIndex()];
 
 			FVector3f TriangleA = (FVector3f)ShapeMesh.Positions[Triangle.A];
@@ -506,8 +433,8 @@ namespace UE::Mutable::Private
 	}
 
 	inline TTuple<TArray<FReshapePointBindingData>, TArray<int32>, TArray<int32>> BindPhysicsBodies( 
-			TArray<const FPhysicsBody*> PhysicsBodies, FShapeMeshTree& ShapeMeshTree, const FMesh* pMesh, 
-			const TArray<FBoneName>& PhysicsToDeform )
+			TArray<const FPhysicsBody*> PhysicsBodies, FShapeMeshTree& ShapeMeshTree, const FMesh& Mesh, const FSkeleton& Skeleton, 
+			TConstArrayView<FName> PhysicsToDeform, bool bInvertSelection)
 	{
 		TTuple<TArray<FReshapePointBindingData>, TArray<int32>, TArray<int32>> ReturnValue;
 
@@ -527,7 +454,8 @@ namespace UE::Mutable::Private
 				const int32 NumBodies = PhysicsBodies[PhysicsBodyIndex]->GetBodyCount();
 				for (int32 BodyIndex = 0; BodyIndex < NumBodies; ++BodyIndex)
 				{
-					if (PhysicsToDeform.Contains(Body->GetBodyBoneId(BodyIndex)))
+					const bool bContains = PhysicsToDeform.Contains(Body->GetBodyBoneName(BodyIndex));
+					if (bInvertSelection != bContains)
 					{
 						BodiesToDeformIndices.Add(BodyIndex);
 					}
@@ -593,12 +521,13 @@ namespace UE::Mutable::Private
 
 			for (const int32 B : BodyIndices)
 			{
-				int32 BoneIndex = pMesh->FindBonePose(Body->GetBodyBoneId(B));
+				const int32 BoneIndex = Skeleton.BoneNames.Find(Body->GetBodyBoneName(B));
+				int32 PoseIndex = Mesh.FindBonePoseByBoneIndex(BoneIndex);
 
 				FTransform3f T = FTransform3f::Identity;
-				if (BoneIndex > 0)
+				if (PoseIndex > 0)
 				{
-					pMesh->GetBonePoseTransform(BoneIndex, T);
+					Mesh.GetBonePoseTransform(PoseIndex, T);
 				}
 
 				const int32 SphereCount = Body->GetSphereCount(B);
@@ -1014,7 +943,7 @@ namespace UE::Mutable::Private
 
 
 	inline TTuple<TArray<FReshapePointBindingData>, TArray<int32>> BindPose(
-			const FMesh* Mesh, FShapeMeshTree& ShapeMeshTree, const TArray<FBoneName>& BonesToDeform )
+			const FMesh& Mesh, const FSkeleton& Skeleton, FShapeMeshTree& ShapeMeshTree, TConstArrayView<FName> BonesToDeform, bool bInvertSelection)
 	{
 		UE::Geometry::FAxisAlignedBox3d ShapeAABBox = ShapeMeshTree.GetBoundingBox();
 
@@ -1027,27 +956,28 @@ namespace UE::Mutable::Private
 		TArray<FReshapePointBindingData>& SkeletonBindDataArray = ReturnValue.Get<0>();
 		TArray<int32>& BoneIndices = ReturnValue.Get<1>();
 
-		const int32 BoneCount = Mesh->GetBonePoseCount();
+		const int32 BoneCount = Mesh.GetBonePoseCount();
 		SkeletonBindDataArray.Reserve(BoneCount);
 		BoneIndices.Reserve(BoneCount);
 
 		for (int32 BoneIndex = 0; BoneIndex < BoneCount; ++BoneIndex)
 		{
-			const EBoneUsageFlags BoneUsageFlags = Mesh->BonePoses[BoneIndex].BoneUsageFlags;
+			const EBoneUsageFlags BoneUsageFlags = Mesh.BonePoses[BoneIndex].BoneUsageFlags;
 
 			if (EnumHasAnyFlags(BoneUsageFlags, EBoneUsageFlags::Root))
 			{
 				continue;
 			}
 
-			if (!BonesToDeform.Contains(Mesh->BonePoses[BoneIndex].BoneId))
+			const bool bContains = bInvertSelection != BonesToDeform.Contains(Skeleton.BoneNames[Mesh.BonePoses[BoneIndex].BoneId.Index]);
+			if (!bContains)
 			{
 				continue;
 			}
 
 			FReshapeVertexBindingData BindData;
 			constexpr float MaskWeight = 1.0f;
-			BindReshapePoint(ShapeMeshTree, Mesh->BonePoses[BoneIndex].BoneTransform.GetLocation(), FVector3f::ZAxisVector, MaskWeight, BindData, BindValidityTolerance);
+			BindReshapePoint(ShapeMeshTree, Mesh.BonePoses[BoneIndex].BoneTransform.GetLocation(), FVector3f::ZAxisVector, MaskWeight, BindData, BindValidityTolerance);
 
 			// Only add binding if there is a chance of the bone moving.
 			if (BindData.Weight > UE_SMALL_NUMBER && BindData.IsValidBinding())
@@ -1089,7 +1019,7 @@ namespace UE::Mutable::Private
 		check(Masks.MaskWeight == 0 ||
 			FMath::CountLeadingZeros(Masks.MaskWeight) + FMath::CountTrailingZeros(Masks.MaskWeight) == 32 - 8);
 		
-		// No overlaped channels.
+		// No overlapped channels.
 		check((Masks.ClusterId & Masks.MaskWeight) == 0);
 
 		return Masks;
@@ -1099,16 +1029,15 @@ namespace UE::Mutable::Private
     //! Generate the mesh-shape binding data
     //---------------------------------------------------------------------------------------------
     inline void MeshBindShapeReshape(
-			FMesh* Result,
-			const FMesh* BaseMesh, const FMesh* ShapeMesh, 
-			const TArray<FBoneName>& BonesToDeform, const TArray<FBoneName>& PhysicsToDeform,
+			FMesh* Result, UE::Geometry::TMeshAABBTree3<GeometryUtils::FMeshAdapter>& ShapeMeshTree,
+			TConstArrayView<FName> BonesToDeform, TConstArrayView<FName> PhysicsToDeform,
 			EMeshBindShapeFlags BindFlags, FMeshBindColorChannelUsages ColorChannelUsages,
 			bool& bOutSuccess)
     {
 		MUTABLE_CPUPROFILER_SCOPE(MeshBindShape);
 		bOutSuccess = true;
 
-		if (!BaseMesh)
+		if (!Result)
 		{
 			bOutSuccess = false;
 			return;
@@ -1120,13 +1049,15 @@ namespace UE::Mutable::Private
 		const bool bApplyLaplacian    = EnumHasAnyFlags(BindFlags, EMeshBindShapeFlags::ApplyLaplacian);
 		const bool bReshapeSkeleton   = EnumHasAnyFlags(BindFlags, EMeshBindShapeFlags::ReshapeSkeleton);
 		const bool bReshapePhysics    = EnumHasAnyFlags(BindFlags, EMeshBindShapeFlags::ReshapePhysicsVolumes);
+		const bool bReshapeSkeletonInvertSelection = EnumHasAnyFlags(BindFlags, EMeshBindShapeFlags::ReshapeSkeletonInvertSelection);
+		const bool bReshapePhysicsVolumesInvertSelection = EnumHasAnyFlags(BindFlags, EMeshBindShapeFlags::ReshapePhysicsVolumesInvertSelection);
 
 		const FMeshBindColorChannelUsageMasks ColorUsagesMasks = MakeColorChannelUsageMasks(ColorChannelUsages);
 
-		// Early out if nothing will be modified and the vertices discarted. return null in this
+		// Early out if nothing will be modified and the vertices discarded. return null in this
 		// case indicating nothing has modified so the Base Mesh can be reused.
-		const bool bSkeletonModification = BaseMesh->GetSkeleton() && bReshapeSkeleton;
-		const bool bPhysicsModification = (BaseMesh->GetPhysicsBody() || BaseMesh->AdditionalPhysicsBodies.Num()) && bReshapePhysics;
+		const bool bSkeletonModification = Result->GetSkeleton() && bReshapeSkeleton;
+		const bool bPhysicsModification = (Result->GetPhysicsBody() || Result->AdditionalPhysicsBodies.Num()) && bReshapePhysics;
 
 		if (!bReshapeVertices && !bSkeletonModification && !bPhysicsModification)
 		{
@@ -1134,95 +1065,10 @@ namespace UE::Mutable::Private
 			return;
 		}
 
-		if (!ShapeMesh)
-		{
-			bOutSuccess = false;
-			return;
-		}
-	
-		int32 ShapeVertexCount = ShapeMesh->GetVertexCount();
-		int32 ShapeTriangleCount = ShapeMesh->GetFaceCount();
-		if (!ShapeVertexCount || !ShapeTriangleCount)
-		{
-			bOutSuccess = false;
-			return;
-		}	
-
-		FShapeMeshDescriptorBind ShapeMeshDescriptor;
-		{
-			MUTABLE_CPUPROFILER_SCOPE(GenerateVertexQueryData);	
-
-			ShapeMeshDescriptor.Positions.SetNum(ShapeVertexCount);
-			ShapeMeshDescriptor.Normals.SetNum(ShapeVertexCount);
-
-			// \TODO: Simple but inefficient
-			const UntypedMeshBufferIteratorConst ItPosition(ShapeMesh->GetVertexBuffers(), EMeshBufferSemantic::Position);
-			const UntypedMeshBufferIteratorConst ItNormal(ShapeMesh->GetVertexBuffers(), EMeshBufferSemantic::Normal);
-			for (int32 ShapeVertexIndex = 0; ShapeVertexIndex < ShapeVertexCount; ++ShapeVertexIndex)
-			{
-				FVector3f Position = (ItPosition + ShapeVertexIndex).GetAsVec3f();
-				ShapeMeshDescriptor.Positions[ShapeVertexIndex] = static_cast<FVector3d>(Position);
-				
-				FVector3f Normal = (ItNormal + ShapeVertexIndex).GetAsVec3f();
-				ShapeMeshDescriptor.Normals[ShapeVertexIndex] = Normal;
-			}
-		}
-		// Generate the temp face query data for the shape
-		TArray<UE::Geometry::FIndex3i> FormattedTriangles;
-
-		{
-			const UntypedMeshBufferIteratorConst ItIndices(ShapeMesh->GetIndexBuffers(), EMeshBufferSemantic::VertexIndex);
-			if (ItIndices.GetFormat() == EMeshBufferFormat::UInt32 || ItIndices.GetFormat() == EMeshBufferFormat::Int32)
-			{
-				ShapeMeshDescriptor.Triangles = TArrayView<const UE::Geometry::FIndex3i>(reinterpret_cast<const UE::Geometry::FIndex3i*>(ItIndices.ptr()), ShapeTriangleCount);
-			}
-			else
-			{
-				FormattedTriangles.SetNumUninitialized(ShapeTriangleCount);
-				for (int32 TriangleIndex = 0; TriangleIndex < ShapeTriangleCount; ++TriangleIndex)
-				{
-					UE::Geometry::FIndex3i Triangle;
-					Triangle.A = int32((ItIndices + TriangleIndex * 3 + 0).GetAsUINT32());
-					Triangle.B = int32((ItIndices + TriangleIndex * 3 + 1).GetAsUINT32());
-					Triangle.C = int32((ItIndices + TriangleIndex * 3 + 2).GetAsUINT32());
-
-					FormattedTriangles[TriangleIndex] = Triangle;
-				}
-				ShapeMeshDescriptor.Triangles = TArrayView<const UE::Geometry::FIndex3i>(FormattedTriangles);
-			}
-		}
-
-		FShapeMeshAdapter ShapeMeshAdapter(ShapeMeshDescriptor);
-
-		constexpr bool bAutoBuildTree = false;
-		FShapeMeshTree ShapeMeshTree(&ShapeMeshAdapter, bAutoBuildTree);	
-		{	
-			MUTABLE_CPUPROFILER_SCOPE(BuildShapeTree);
-			
-			ShapeMeshTree.Build();
-		}
-	
-		// If no vertices are needed, it is assumed we only want to reshape physics or skeleton.
-		// In that case, remove everything except physics bodies, the skeleton and pose.
-		if (!bReshapeVertices)
-		{
-			constexpr EMeshCopyFlags CopyFlags = 
-				EMeshCopyFlags::WithSkeleton    | 
-				EMeshCopyFlags::WithPhysicsBody | 
-				EMeshCopyFlags::WithPoses |
-				EMeshCopyFlags::WithAdditionalPhysics;
-
-			Result->CopyFrom(*BaseMesh, CopyFlags);
-		}
-		else
-		{	
-			Result->CopyFrom(*BaseMesh);
-		}
-
 		int32 BindingDataIndex = 0;
 		if (bReshapeVertices)
 		{
-			TArray<FReshapeVertexBindingData> VerticesBindData = BindVerticesReshape(BaseMesh, ShapeMeshTree, ColorUsagesMasks);
+			TArray<FReshapeVertexBindingData> VerticesBindData = BindVerticesReshape(Result, ShapeMeshTree, ColorUsagesMasks);
 			
 			// Add the binding information to the mesh
 			// \TODO: Check that there is no other binding data.
@@ -1243,12 +1089,12 @@ namespace UE::Mutable::Private
 
 		// Bind the skeleton bones
 		// \TODO: Build bind data only for actually modified bones?
-		if (bReshapeSkeleton && BonesToDeform.Num())
+		if (bReshapeSkeleton && Result->GetSkeleton())
 		{
 			MUTABLE_CPUPROFILER_SCOPE(BindSkeleton);
 
 			TTuple<TArray<FReshapePointBindingData>, TArray<int32>> SkeletonBindingData = 
-					BindPose(Result, ShapeMeshTree, BonesToDeform);
+					BindPose(*Result, *Result->GetSkeleton(), ShapeMeshTree, BonesToDeform, bReshapeSkeletonInvertSelection);
 			const TArray<FReshapePointBindingData>& SkeletonBindDataArray = SkeletonBindingData.Get<0>();
 			const TArray<int32>& BoneIndices = SkeletonBindingData.Get<1>();
 
@@ -1279,25 +1125,25 @@ namespace UE::Mutable::Private
 		}
 
 		const FPhysicsBody* ResultPhysicsBody = Result->PhysicsBody.Get();
-		if (bReshapePhysics && (ResultPhysicsBody || Result->AdditionalPhysicsBodies.Num()) && PhysicsToDeform.Num())
+		if (bReshapePhysics && Result->GetSkeleton() && (ResultPhysicsBody || Result->AdditionalPhysicsBodies.Num()))
 		{
 			MUTABLE_CPUPROFILER_SCOPE(BindPhysicsBody);
 
-			// Gather bodies respecting order, firts main physics body then additional bodies.
-			// Null entries are need to be able to mantin that order.  
+			// Gather bodies respecting order, first main physics body then additional bodies.
+			// Null entries are need to be able to maintain that order.  
 			TArray<const FPhysicsBody*> PhysicsBodiesToBind;
 			{
 				PhysicsBodiesToBind.Reserve(Result->AdditionalPhysicsBodies.Num() + 1);
 
 				PhysicsBodiesToBind.Add(ResultPhysicsBody);
-				for (const TSharedPtr<const FPhysicsBody>& Body : Result->AdditionalPhysicsBodies)
+				for (const TManagedPtr<const FPhysicsBody>& Body : Result->AdditionalPhysicsBodies)
 				{
 					PhysicsBodiesToBind.Add(Body.Get());
 				}
 			}
 
 			TTuple<TArray<FReshapePointBindingData>, TArray<int32>, TArray<int32>> PhysicsBindingData = 
-					BindPhysicsBodies(PhysicsBodiesToBind, ShapeMeshTree, Result, PhysicsToDeform);
+					BindPhysicsBodies(PhysicsBodiesToBind, ShapeMeshTree, *Result, *Result->GetSkeleton(), PhysicsToDeform, bReshapePhysicsVolumesInvertSelection);
 
 			const TArray<FReshapePointBindingData>& PhysicsBindDataArray = PhysicsBindingData.Get<0>();
 			const TArray<int32>& DeformedBodyIndices = PhysicsBindingData.Get<1>();
@@ -1339,7 +1185,7 @@ namespace UE::Mutable::Private
 			FShapeMeshTree& ShapeMeshTree,
 			const FVector3f& Point, FClipDeformVertexBindingData& OutBindData, float ValidityTolerance )
 	{
-		const FShapeMeshDescriptorBind& ShapeMesh = ShapeMeshTree.GetMesh()->Mesh;
+		const GeometryUtils::FMeshGeometry& ShapeMesh = ShapeMeshTree.GetMesh()->Mesh;
 		
 		OutBindData.S = 0.0f;
 		OutBindData.T = 0.0f;
@@ -1410,7 +1256,7 @@ namespace UE::Mutable::Private
        		const FShapeMeshTree& ShapeMeshTree, 
 			const FVector3f& Point, FClipDeformVertexBindingData& OutBindData)
 	{
-		const FShapeMeshDescriptorBind& ShapeMesh = ShapeMeshTree.GetMesh()->Mesh;
+		const GeometryUtils::FMeshGeometry& ShapeMesh = ShapeMeshTree.GetMesh()->Mesh;
 		
 		OutBindData.S = 0.0f;
 		OutBindData.T = 0.0f;
@@ -1431,9 +1277,9 @@ namespace UE::Mutable::Private
 
 		UE::Geometry::FIndex3i Triangle = ShapeMesh.Triangles[FoundTriIndex];
 		UE::Geometry::FTriangle3d NearestShapeTriangle { 
-				ShapeMesh.Positions[Triangle.A], 
-				ShapeMesh.Positions[Triangle.B], 
-				ShapeMesh.Positions[Triangle.C] };
+				(FVector3d)ShapeMesh.Positions[Triangle.A], 
+				(FVector3d)ShapeMesh.Positions[Triangle.B], 
+				(FVector3d)ShapeMesh.Positions[Triangle.C] };
 	
 		UE::Geometry::FDistPoint3Triangle3d Dist(P, NearestShapeTriangle);
 		Dist.ComputeResult();
@@ -1451,7 +1297,7 @@ namespace UE::Mutable::Private
        		const FShapeMeshTree& ShapeMeshTree,
 			const FVector3f& Point, const FVector3f& Normal, FClipDeformVertexBindingData& OutBindData)
 	{
-		const FShapeMeshDescriptorBind& ShapeMesh = ShapeMeshTree.GetMesh()->Mesh;
+		const GeometryUtils::FMeshGeometry& ShapeMesh = ShapeMeshTree.GetMesh()->Mesh;
 
 		OutBindData.S = 0.0f;
 		OutBindData.T = 0.0f;
@@ -1472,9 +1318,9 @@ namespace UE::Mutable::Private
 		
 		UE::Geometry::FIndex3i ShapeTriangleIndices = ShapeMesh.Triangles[TriangleIndex];
 		UE::Geometry::FTriangle3d HitShapeTriangle {
-				ShapeMesh.Positions[ShapeTriangleIndices.A],
-				ShapeMesh.Positions[ShapeTriangleIndices.B],
-				ShapeMesh.Positions[ShapeTriangleIndices.C] };
+				(FVector3d)ShapeMesh.Positions[ShapeTriangleIndices.A],
+				(FVector3d)ShapeMesh.Positions[ShapeTriangleIndices.B],
+				(FVector3d)ShapeMesh.Positions[ShapeTriangleIndices.C] };
 	
 		OutBindData.S = float(RayHitBarycenticCoords.Y);
 		OutBindData.T = float(RayHitBarycenticCoords.Z);
@@ -1553,88 +1399,19 @@ namespace UE::Mutable::Private
 		return BindData;
 	}
 
-    inline void MeshBindShapeClipDeform(FMesh* Result, const FMesh* BaseMesh, const FMesh* ShapeMesh, EShapeBindingMethod BindingMethod, bool& bOutSuccess)
+    inline void MeshBindShapeClipDeform(FMesh* Result, UE::Geometry::TMeshAABBTree3<GeometryUtils::FMeshAdapter>& ShapeTree, EShapeBindingMethod BindingMethod, bool& bOutSuccess)
     {
 		MUTABLE_CPUPROFILER_SCOPE(MeshBindShapeClipDeform);
 	
 		bOutSuccess = true;
 
-		if (!BaseMesh)
+		if (!Result)
 		{
 			bOutSuccess = false;
 			return;
 		}
 
-		if (!ShapeMesh)
-		{
-			bOutSuccess = false;
-			return;
-		}
-	
-		int32 ShapeVertexCount = ShapeMesh->GetVertexCount();
-		int ShapeTriangleCount = ShapeMesh->GetFaceCount();
-		if (!ShapeVertexCount || !ShapeTriangleCount)
-		{
-			bOutSuccess = false;
-			return;
-		}	
-
-		FShapeMeshDescriptorBind ShapeMeshDescriptor;
-		{
-			MUTABLE_CPUPROFILER_SCOPE(GenerateVertexQueryData);	
-
-			ShapeMeshDescriptor.Positions.SetNum(ShapeVertexCount);
-			ShapeMeshDescriptor.Normals.SetNum(ShapeVertexCount);
-
-			// \TODO: Simple but inefficient
-			UntypedMeshBufferIteratorConst ItPosition(ShapeMesh->GetVertexBuffers(), EMeshBufferSemantic::Position);
-			UntypedMeshBufferIteratorConst ItNormal(ShapeMesh->GetVertexBuffers(), EMeshBufferSemantic::Normal);
-			for (int32 ShapeVertexIndex = 0; ShapeVertexIndex < ShapeVertexCount; ++ShapeVertexIndex)
-			{
-				FVector3f Position = (ItPosition + ShapeVertexIndex).GetAsVec3f();
-				ShapeMeshDescriptor.Positions[ShapeVertexIndex] = static_cast<FVector3d>(Position);
-				
-				FVector3f Normal = (ItNormal + ShapeVertexIndex).GetAsVec3f();
-				ShapeMeshDescriptor.Normals[ShapeVertexIndex] = Normal;
-			}
-		}
-		// Generate the temp face query data for the shape
-		TArray<UE::Geometry::FIndex3i> FormattedTriangles;
-
-		{
-			const UntypedMeshBufferIteratorConst ItIndices(ShapeMesh->GetIndexBuffers(), EMeshBufferSemantic::VertexIndex);
-			if (ItIndices.GetFormat() == EMeshBufferFormat::UInt32 || ItIndices.GetFormat() == EMeshBufferFormat::Int32)
-			{
-				ShapeMeshDescriptor.Triangles = TArrayView<const UE::Geometry::FIndex3i>(reinterpret_cast<const UE::Geometry::FIndex3i*>(ItIndices.ptr()), ShapeTriangleCount);
-			}
-			else
-			{
-				FormattedTriangles.SetNumUninitialized(ShapeTriangleCount);
-				for (int32 TriangleIndex = 0; TriangleIndex < ShapeTriangleCount; ++TriangleIndex)
-				{
-					UE::Geometry::FIndex3i Triangle;
-					Triangle.A = int32((ItIndices + TriangleIndex * 3 + 0).GetAsUINT32());
-					Triangle.B = int32((ItIndices + TriangleIndex * 3 + 1).GetAsUINT32());
-					Triangle.C = int32((ItIndices + TriangleIndex * 3 + 2).GetAsUINT32());
-
-					FormattedTriangles[TriangleIndex] = Triangle;
-				}
-				ShapeMeshDescriptor.Triangles = TArrayView<const UE::Geometry::FIndex3i>(FormattedTriangles);
-			}
-		}
-
-		FShapeMeshAdapter ShapeMeshAdapter(ShapeMeshDescriptor);
-
-		constexpr bool bAutoBuildTree = false;
-		FShapeMeshTree ShapeMeshTree(&ShapeMeshAdapter, bAutoBuildTree);	
-		{	
-			MUTABLE_CPUPROFILER_SCOPE(BuildShapeTree);
-			
-			ShapeMeshTree.Build();
-		}
-	
-		Result->CopyFrom(*BaseMesh);
-		TArray<FClipDeformVertexBindingData> VerticesBindData = BindVerticesClipDeform(BaseMesh, ShapeMeshTree, BindingMethod);
+		TArray<FClipDeformVertexBindingData> VerticesBindData = BindVerticesClipDeform(Result, ShapeTree, BindingMethod);
 			
 		// Add the binding information to the mesh
 		// \TODO: Check that there is no other binding data.

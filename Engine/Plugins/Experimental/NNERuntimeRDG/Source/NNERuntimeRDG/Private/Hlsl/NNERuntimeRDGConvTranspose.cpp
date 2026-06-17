@@ -76,17 +76,17 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 
 			if (Input.GetShape().Rank() < 2)
 			{
-				UE_LOG(LogNNERuntimeRDGHlsl, Warning, TEXT("ConvTranspose: First input should be at least of rank 2"));
+				UE_LOGF(LogNNERuntimeRDGHlsl, Warning, "ConvTranspose: First input should be at least of rank 2");
 				return false;
 			}
 			if (Weights.GetShape().Rank() != Input.GetShape().Rank())
 			{
-				UE_LOG(LogNNERuntimeRDGHlsl, Warning, TEXT("ConvTranspose: First and second inputs should be of same ranks"));
+				UE_LOGF(LogNNERuntimeRDGHlsl, Warning, "ConvTranspose: First and second inputs should be of same ranks");
 				return false;
 			}
 			if (Output.GetShape().Rank() != Input.GetShape().Rank())
 			{
-				UE_LOG(LogNNERuntimeRDGHlsl, Warning, TEXT("ConvTranspose: First input and output should be of same ranks"));
+				UE_LOGF(LogNNERuntimeRDGHlsl, Warning, "ConvTranspose: First input and output should be of same ranks");
 				return false;
 			}
 
@@ -167,7 +167,6 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 			TShaderMapRef<FConvTransposeCS> ComputeShader(GetGlobalShaderMap(GMaxRHIFeatureLevel), PermutationVector);
 
 			RDG_EVENT_SCOPE_STAT(GraphBuilder, FNNEOperatorConvTranspose, "NNE.Operator.Hlsl.ConvTranspose");
-			RDG_GPU_STAT_SCOPE(GraphBuilder, FNNEOperatorConvTranspose);
 
 			FComputeShaderUtils::AddPass(
 				GraphBuilder,

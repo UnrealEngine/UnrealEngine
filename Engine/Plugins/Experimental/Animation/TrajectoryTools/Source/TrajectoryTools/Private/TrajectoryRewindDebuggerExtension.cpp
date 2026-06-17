@@ -2,11 +2,13 @@
 
 #include "TrajectoryRewindDebuggerExtension.h"
 
+#include "Common/ProviderLock.h"
 #include "ToolMenus.h"
 #include "IAnimationProvider.h"
 #include "IGameplayProvider.h"
 #include "Debug/DebugDrawService.h"
 #include "DrawDebugHelpers.h"
+#include "IRewindDebuggerModule.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/Canvas.h"
 #include "SceneView.h"
@@ -18,8 +20,30 @@
 #include "Animation/AnimSequence.h"
 #include "Widgets/Input/SButton.h"
 #include "Logging/StructuredLog.h"
+#include "Styling/SlateIconFinder.h"
+#include "Styling/ToolBarStyle.h"
+#include "Widgets/Images/SImage.h"
 
 #define LOCTEXT_NAMESPACE "RewindDebuggerTrajectory"
+
+FRewindDebuggerTrajectory::~FRewindDebuggerTrajectory()
+{
+	if (UToolMenus* Menus = UToolMenus::Get())
+	{
+		if (const IRewindDebuggerModule* RewindDebuggerModule = FModuleManager::GetModulePtr<IRewindDebuggerModule>("RewindDebugger"))
+		{
+			if (UToolMenu* Menu = Menus->FindMenu(RewindDebuggerModule->GetMainToolbarName()))
+			{
+				Menu->RemoveSection("TrajectoryWorkflows");
+			}
+			
+			if (UToolMenu* PreviewMenu = Menus->FindMenu(RewindDebuggerModule->GetPreviewMenuName()))
+			{
+				PreviewMenu->RemoveSection("PreviewTrajectories");
+			}
+		}
+	}
+}
 
 FRewindDebuggerTrajectory::FRewindDebuggerTrajectory()
 {
@@ -73,7 +97,7 @@ void FRewindDebuggerTrajectory::Reset()
 void FRewindDebuggerTrajectory::Update(float DeltaTime, IRewindDebugger* RewindDebugger)
 {
 	check(RewindDebugger);
-	
+
 	// Early out.
 	if (RewindDebugger->IsPIESimulating() || RewindDebugger->GetRecordingDuration() == 0)
 	{
@@ -94,13 +118,13 @@ void FRewindDebuggerTrajectory::Update(float DeltaTime, IRewindDebugger* RewindD
 	check(State.Trajectories.Num() == State.ObjectInfos.Num());
 }
 
-void FRewindDebuggerTrajectory::RecordingStarted(IRewindDebugger* RewindDebugger)
+void FRewindDebuggerTrajectory::AnalysisSessionOpened(IRewindDebugger* RewindDebugger)
 {
 	// Clear up any cached state / variables.
 	Reset();
 }
 
-void FRewindDebuggerTrajectory::RecordingStopped(IRewindDebugger* RewindDebugger)
+void FRewindDebuggerTrajectory::AnalysisSessionClosed(IRewindDebugger* RewindDebugger)
 {
 	
 }
@@ -122,8 +146,8 @@ void FRewindDebuggerTrajectory::UpdateState(IRewindDebugger* RewindDebugger)
 
 		if (GameplayProvider && AnimationProvider)
 		{
-			TraceServices::FAnalysisSessionReadScope AnalysisSessionReadScope(*Session);
-			
+			TraceServices::FProviderReadScopeLock GameplayProviderReadScope(*GameplayProvider);
+
 			// Note that recording index is always zero since RewindDebugger starts a new trace for every recording.
 			if (const IGameplayProvider::RecordingInfoTimeline* Recording = GameplayProvider->GetRecordingInfo(0))
 			{
@@ -145,8 +169,11 @@ void FRewindDebuggerTrajectory::UpdateState(IRewindDebugger* RewindDebugger)
 			}
 			
 			BuildTrajectoryOwnersList(RewindDebugger, GameplayProvider, State.Extract.TraceStarTime, State.Extract.TraceEndTime, State.ObjectInfos);
-			BuildTrajectorySkeletalMeshInfoList(GameplayProvider, AnimationProvider, State.Extract.TraceStarTime, State.Extract.TraceEndTime, State.ObjectInfos, State.SkelMeshInfos);
-			BuildTrajectories(GameplayProvider, AnimationProvider, State.Extract.TraceStarTime, State.Extract.TraceEndTime, State.ObjectInfos, State.Trajectories);
+			{
+				TraceServices::FProviderReadScopeLock AnimationProviderReadScope(*AnimationProvider);
+				BuildTrajectorySkeletalMeshInfoList(GameplayProvider, AnimationProvider, State.Extract.TraceStarTime, State.Extract.TraceEndTime, State.ObjectInfos, State.SkelMeshInfos);
+				BuildTrajectories(GameplayProvider, AnimationProvider, State.Extract.TraceStarTime, State.Extract.TraceEndTime, State.ObjectInfos, State.Trajectories);
+			}
 			UpdateDebugInfos(GameplayProvider, State.ObjectInfos, State.DebugInfos);
 		}
 	}
@@ -159,69 +186,105 @@ void FRewindDebuggerTrajectory::UpdateState(IRewindDebugger* RewindDebugger)
 
 void FRewindDebuggerTrajectory::GenerateMenu()
 {
-	if (UToolMenu* Menu = UToolMenus::Get()->FindMenu("RewindDebugger.ToolBar"))
+	const IRewindDebuggerModule* RewindDebuggerModule = FModuleManager::GetModulePtr<IRewindDebuggerModule>("RewindDebugger");
+	if (!ensure(RewindDebuggerModule))
 	{
-		FToolMenuSection& Section = Menu->AddSection("TrajectoryWorkflows", LOCTEXT("Trajectory Tools","Trajectory Tools"));
-		
+		return;
+	}
+
+	// Export button lives in the main toolbar's TrajectoryWorkflows section
+	if (UToolMenu* Menu = UToolMenus::Get()->FindMenu(RewindDebuggerModule->GetMainToolbarName()))
+	{
+		FToolMenuSection& Section = Menu->FindOrAddSection("TrajectoryWorkflows", LOCTEXT("Trajectory Tools", "Trajectory Tools"));
 		Section.AddSeparator("TrajectoryWorkflows");
-		{
-			static const FName Name = "Trajectories";
-			static const FText Label = LOCTEXT("TrajectoriesMenuLabel", "Trajectories");
-			static const FText ToolTip = LOCTEXT("TrajectoriesMenuTooltip", "Toggle trajectories to display in viewport");
-			
-			Section.AddSubMenu(Name, Label, ToolTip, FNewToolMenuDelegate::CreateLambda([this](UToolMenu* InMenu)
-			{
-				FToolMenuSection& Section = InMenu->AddSection(NAME_None);
-				Section.AddDynamicEntry("Trajectories", FNewToolMenuSectionDelegate::CreateRaw(this, &FRewindDebuggerTrajectory::MakeTrajectoriesMenu));
-			}));
-		}
+
+		static const FName ExportButtonName = "ExportToolbarMenu";
+		static const FText ExportLabel = LOCTEXT("ExportTrajectoriesLabel", "Export");
+		static const FText ExportTooltip = LOCTEXT("ExportTrajectoriesTooltip", "Export recording/trajectory into a standalone asset");
+
+		const FToolBarStyle& ToolBarStyle = FAppStyle::Get().GetWidgetStyle<FToolBarStyle>("SlimToolBar");
+
+		TSharedRef<SWidget> CustomButton = SNew(SButton)
+			.ButtonStyle(&ToolBarStyle.ButtonStyle)
+			.ToolTipText(ExportTooltip)
+			.IsEnabled_Lambda([]()
+				{
+					IRewindDebugger* RewindDebugger = IRewindDebugger::Instance();
+					return RewindDebugger ? !RewindDebugger->IsPIESimulating() || !RewindDebugger->IsRecording() : false;
+				})
+			.OnClicked_Lambda([this]()
+				{
+					ShowBakeOutTrajectoryWindow();
+					return FReply::Handled();
+				})
+			[
+				SNew(SHorizontalBox)
+
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				.Padding(0.f, 0.f, 6.f, 0.f)
+				[
+					SNew(SImage)
+					.Image(FAppStyle::GetBrush("Icons.Toolbar.Export"))
+				]
+
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				[
+					SNew(STextBlock)
+					.Text(ExportLabel)
+					.TextStyle(&ToolBarStyle.LabelStyle)
+				]
+			];
+
+		Section.AddEntry(FToolMenuEntry::InitWidget(ExportButtonName, CustomButton, ExportLabel, false, true, false, ExportTooltip));
 	}
-}
 
-void FRewindDebuggerTrajectory::MakeTrajectoriesMenu(FToolMenuSection& InSection)
-{
-	// Toggle trajectory drawing
+	// Trajectories preview lives under Preview → Trajectories in the named preview menu
 	{
-		static const FName Name = "ToggleDebugDrawComboButton";
-		static const FText Label = LOCTEXT("ToggleDebugDrawTrajectoriesLabel", "Toggle debug draw");
-		static const FText ToolTip = LOCTEXT("ToggleDebugDrawTrajectoriesTooltip", "Toggle trajectories to display in viewport");
-
-		InSection.AddSubMenu(Name, Label, ToolTip, FNewToolMenuDelegate::CreateRaw(this, &FRewindDebuggerTrajectory::MakeToggleDebugDrawMenu), false, FSlateIcon(), false);
-	}
-
-	// Bake out trajectories
-	{
-		FUIAction UIAction;
-		UIAction.ExecuteAction = FExecuteAction::CreateLambda([this](){ ShowBakeOutTrajectoryWindow(); });
-		UIAction.CanExecuteAction = FCanExecuteAction::CreateLambda([this]()
-		{
-			IRewindDebugger* RewindDebugger = IRewindDebugger::Instance();
-			return RewindDebugger ? !RewindDebugger->IsPIESimulating() : false;
-		});
-		
-		static const FName Name = "BakeOutSubMenu"; 
-		static const FText Label = LOCTEXT("BakeOutTrajectoriesLabel", "Bake out...");
-		static const FText Tooltip = LOCTEXT("BakeOutTrajectoriesTooltip", "Bake a trajectory into a standalone asset");
-		
-		InSection.AddMenuEntry(Name, Label, Tooltip, FSlateIcon(), UIAction);
+		UToolMenu* PreviewMenu = UToolMenus::Get()->ExtendMenu(RewindDebuggerModule->GetPreviewMenuName());
+		FToolMenuSection& Section = PreviewMenu->FindOrAddSection("PreviewTrajectories", LOCTEXT("OverlaysSectionLabel", "Overlays"));
+		Section.AddSubMenu(
+			"Trajectories",
+			LOCTEXT("ToggleDebugDrawTrajectoriesLabel", "Trajectories"),
+			LOCTEXT("ToggleDebugDrawTrajectoriesTooltip", "Toggle recorded trajectories to display in viewport"),
+			FNewToolMenuDelegate::CreateRaw(this, &FRewindDebuggerTrajectory::MakeToggleDebugDrawMenu),
+			false,
+			FSlateIcon(),
+			false
+		);
 	}
 }
 
 void FRewindDebuggerTrajectory::MakeToggleDebugDrawMenu(UToolMenu* InMenu)
 {
+	// Prepare trajectories to preview.
+	if (IRewindDebugger* RewindDebugger = IRewindDebugger::Instance())
+	{
+		UpdateState(RewindDebugger);
+	}
+	
 	FToolMenuSection& Section = InMenu->FindOrAddSection("ToggleDebugDrawOptions");
 
-	for (FExtensionState::FDebugInfo& DebugInfoEntry : State.DebugInfos)
+	for (int i = 0; i < State.Trajectories.Num(); ++i)
 	{
+		FExtensionState::FDebugInfo& DebugInfoEntry = State.DebugInfos[i];
+		
 		FUIAction UIAction;
 		{
 			// @todo: For safety, this should probably just copy the component id and try to find it, then toggle it.
 			UIAction.ExecuteAction = FExecuteAction::CreateLambda([&DebugInfoEntry](){ DebugInfoEntry.bShouldDraw = !DebugInfoEntry.bShouldDraw; });
 			UIAction.GetActionCheckState = FGetActionCheckState::CreateLambda([&DebugInfoEntry] { return DebugInfoEntry.bShouldDraw ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; });
+			UIAction.CanExecuteAction = FCanExecuteAction::CreateLambda([this, i]()
+				{
+					const bool bHasAnyData = !State.Trajectories[i].Samples.IsEmpty() && !State.Trajectories[i].Poses.IsEmpty();
+					return bHasAnyData;
+				});
 		}
 
-		// @todo: Add an actor icon for the trajectory picker. Similar to RewindDebugger's.
-		Section.AddMenuEntry(DebugInfoEntry.Name, FText::FromName(DebugInfoEntry.Name), FText::FromName(DebugInfoEntry.Name), FSlateIcon(), UIAction, EUserInterfaceActionType::Check);
+		Section.AddMenuEntry(DebugInfoEntry.Name, FText::FromName(DebugInfoEntry.Name), FText::FromName(DebugInfoEntry.Name), FSlateIconFinder::FindIconForClass(USkeletalMeshComponent::StaticClass(), TEXT("SCS.Component")), UIAction, EUserInterfaceActionType::Check);
 	}
 }
 
@@ -236,7 +299,7 @@ void FRewindDebuggerTrajectory::EnsureDebugDrawDelegateExists()
 void FRewindDebuggerTrajectory::DebugDraw(UCanvas* InCanvas, APlayerController* InController)
 {
 	// @todo: Only draw object ids which are part of the target object.
-	if (IsValid(WorldToVisualize) && !State.Trajectories.IsEmpty())
+	if (WorldToVisualize.IsValid() && !State.Trajectories.IsEmpty())
 	{
 		for (int TrajectoryIndex = 0; TrajectoryIndex < State.Trajectories.Num(); ++TrajectoryIndex)
 		{
@@ -248,29 +311,19 @@ void FRewindDebuggerTrajectory::DebugDraw(UCanvas* InCanvas, APlayerController* 
 				for (int SampleIndex = 0; SampleIndex < DebugTrajectoryPair.Samples.Num(); ++SampleIndex)
 				{
 					const FGameplayTrajectory::FSample& Sample = DebugTrajectoryPair.Samples[SampleIndex];
-
+					
+					// Draw trajectory
 					if (SampleIndex + 1 < DebugTrajectoryPair.Samples.Num())
 					{
 						const FGameplayTrajectory::FSample& FutureSample = DebugTrajectoryPair.Samples[SampleIndex + 1];
 
-						DrawDebugLine(WorldToVisualize, Sample.Position, FutureSample.Position, DebugDrawColorForTrajectory);
+						DrawDebugLine(WorldToVisualize.Get(), Sample.Position, FutureSample.Position, DebugDrawColorForTrajectory);
 					}
 
-					// TODO: Determine when to draw text. AKA every second, every X frames, etc.
-					if (SampleIndex % 10 == 0)
+					// Draw sections at every second
+					if (SampleIndex % 20 == 0)
 					{
-						FVector2D SamplePositionOnScreen;
-					
-						if (InCanvas->SceneView->WorldToPixel(Sample.Position, SamplePositionOnScreen))
-						{
-							FFontRenderInfo Info;
-							Info.bEnableShadow = true;
-					
-							SamplePositionOnScreen.X = FMath::RoundToFloat(SamplePositionOnScreen.X);
-							SamplePositionOnScreen.Y = FMath::RoundToFloat(SamplePositionOnScreen.Y);
-						
-							InCanvas->DrawText(GEngine->GetTinyFont(), FString::SanitizeFloat(Sample.Time), SamplePositionOnScreen.X, SamplePositionOnScreen.Y, 1, 1, Info);
-						}
+						DrawDebugPoint(WorldToVisualize.Get(), Sample.Position, 5, DebugDrawColorForTrajectory);
 					}
 				}
 			}
@@ -293,7 +346,7 @@ void FRewindDebuggerTrajectory::ShowBakeOutTrajectoryWindow()
 	
 	// Custom window to setup bake out settings and execute the action
 	SAssignNew(BakeOutWindow, SWindow)
-	.Title(LOCTEXT("BakeOutTrajectoryWindowTitle", "Bake Out Trajectories"))
+	.Title(LOCTEXT("BakeOutTrajectoryWindowTitle", "Export Recording / Trajectories"))
 	.SizingRule(ESizingRule::UserSized)
 	.SupportsMaximize(true)
 	.SupportsMinimize(true)
@@ -345,7 +398,12 @@ void FRewindDebuggerTrajectory::BuildTrajectoryOwnersList(const IRewindDebugger*
 	
 	// Used to filter which objects we can use to build our trajectory.
 	const FClassInfo* SkelMeshCmpClassInfo = InGameplayProvider->FindClassInfo(*USkeletalMeshComponent::StaticClass()->GetPathName());
-	check(SkelMeshCmpClassInfo)
+	
+	// Not a single actor with a skeletal mesh component was traced, safe to early out.
+	if (SkelMeshCmpClassInfo == nullptr)
+	{
+		return;
+	}
 	
 	// Query target actor of the trace file / session.
 	InGameplayProvider->EnumerateObjects(InTraceStartTime, InTraceEndTime, [&OutObjectInfos,InGameplayProvider, SkelMeshCmpClassInfo, InRewindDebugger](const FObjectInfo& InObjectInfo)
@@ -355,10 +413,11 @@ void FRewindDebuggerTrajectory::BuildTrajectoryOwnersList(const IRewindDebugger*
 		{
 			InGameplayProvider->EnumerateSubobjects(InObjectInfo.GetId(), [&OutObjectInfos, InGameplayProvider, SkelMeshCmpClassInfo](const RewindDebugger::FObjectId& InSubObjectId)
 			{
+				const bool bIsSubObjectValid = InSubObjectId.IsSet();
 				const FObjectInfo& SubObjectInfo = InGameplayProvider->GetObjectInfo(InSubObjectId);
 
 				const bool bIsSubObjectASkelMesh = SubObjectInfo.ClassId == SkelMeshCmpClassInfo->Id || InGameplayProvider->IsSubClassOf(SubObjectInfo.ClassId, SkelMeshCmpClassInfo->Id);
-				if (bIsSubObjectASkelMesh)
+				if (bIsSubObjectValid && bIsSubObjectASkelMesh)
 				{
 					OutObjectInfos.Push(SubObjectInfo);
 				}
@@ -366,8 +425,9 @@ void FRewindDebuggerTrajectory::BuildTrajectoryOwnersList(const IRewindDebugger*
 		}
 		else
 		{
+			const bool bIsObjectValid = InObjectInfo.GetId().IsSet();
 			const bool bIsObjectASkelMesh = InObjectInfo.ClassId == SkelMeshCmpClassInfo->Id || InGameplayProvider->IsSubClassOf(InObjectInfo.ClassId, SkelMeshCmpClassInfo->Id);
-			if (bIsObjectASkelMesh)
+			if (bIsObjectValid && bIsObjectASkelMesh)
 			{
 				const bool bHasOwningActor = InRewindDebugger->FindTypedOuterInfo<AActor>(InGameplayProvider, InObjectInfo.GetUObjectId()) != nullptr;
 				if (bHasOwningActor)
@@ -448,7 +508,12 @@ void FRewindDebuggerTrajectory::BuildTrajectories(const IGameplayProvider* InGam
 
 	// Used to filter which objects we can use to build our trajectory.
 	const FClassInfo* SkelMeshCmpClassInfo = InGameplayProvider->FindClassInfo(*USkeletalMeshComponent::StaticClass()->GetPathName());
-	check(SkelMeshCmpClassInfo)
+
+	// Not a single actor with a skeletal mesh component was traced, safe to early out.
+	if (SkelMeshCmpClassInfo == nullptr)
+	{
+		return;
+	}
 
 	// Build trajectory from pose's root transform over time.
 	for (const FObjectInfo& ObjectInfo : InObjectInfos)
@@ -587,16 +652,18 @@ FName FRewindDebuggerTrajectory::GetFullNameForDebugInfoOwner(const IGameplayPro
 			Result.Prepend(TEXTVIEW(" - "));
 			Result.Prepend(ObjectInfo.Name);
 
+			// Add world context
+			Result.Append(TEXTVIEW(" ("));
 			const FWorldInfo* WorldInfo = InGameplayProvider->FindWorldInfoFromObject(ObjectId);
 			if (WorldInfo)
 			{
-				bool bIsServer = WorldInfo->NetMode == FWorldInfo::ENetMode::DedicatedServer;
-
-				if (bIsServer)
-				{
-					Result.Append(TEXTVIEW(" (Server)"));
-				}
+				Result.Append(GetDebugInfoOwnerWorldPostFix(*WorldInfo).ToString());
 			}
+			else
+			{
+				Result.Append(TEXTVIEW("Unknown"));
+			}
+			Result.Append(TEXTVIEW(")"));
 			
 			return FName(Result.ToView());
 		}
@@ -615,9 +682,68 @@ FName FRewindDebuggerTrajectory::GetFullNameForDebugInfoOwner(const IGameplayPro
 			}
 			else
 			{
-				return NAME_None;
+				// Add world context
+				Result.Append(TEXTVIEW(" ("));
+				const FWorldInfo* WorldInfo = InGameplayProvider->FindWorldInfoFromObject(ObjectId);
+				if (WorldInfo)
+				{
+					Result.Append(GetDebugInfoOwnerWorldPostFix(*WorldInfo).ToString());
+				}
+				else
+				{
+					Result.Append(TEXTVIEW("Unknown"));
+				}
+				Result.Append(TEXTVIEW(")"));
+				
+				return FName(Result.ToView());
 			}
 		}
+	}
+}
+
+// copied from FGameplayTrack::GetWorldPostFix()
+FText FRewindDebuggerTrajectory::GetDebugInfoOwnerWorldPostFix(const FWorldInfo& InWorldInfo)
+{
+	switch (InWorldInfo.Type)
+	{
+		default:
+			return LOCTEXT("Unknown", "Unknown");
+		
+		case FWorldInfo::EType::None:
+			return LOCTEXT("None", "None");
+		
+		case FWorldInfo::EType::PIE:
+			{
+				switch (InWorldInfo.NetMode)
+				{
+				case FWorldInfo::ENetMode::Client:
+					return FText::Format(LOCTEXT("ClientIndexFormat", "Client {0}"), InWorldInfo.PIEInstanceId - 1);
+					
+				case FWorldInfo::ENetMode::DedicatedServer:
+					return LOCTEXT("ServerPostfix", "Server");
+					
+				case FWorldInfo::ENetMode::ListenServer:
+					return LOCTEXT("ListenServerPostfix", "Listen Server");
+					
+				case FWorldInfo::ENetMode::Standalone:
+					return InWorldInfo.bIsSimulating ? LOCTEXT("SimulateInEditorPostfix", "Simulate") : LOCTEXT("PlayInEditorPostfix", "PIE");
+					
+				default: 
+					return LOCTEXT("UnknownNetModePIEPostFix", "PIE");
+				}
+			}
+		
+		case FWorldInfo::EType::Editor:
+		case FWorldInfo::EType::EditorPreview:
+			return LOCTEXT("EditorPostfix", "Editor");
+		
+		case FWorldInfo::EType::Game:
+		case FWorldInfo::EType::GamePreview:
+		case FWorldInfo::EType::GameRPC:
+			return LOCTEXT("GamePostfix", "Game");
+		
+		case FWorldInfo::EType::Inactive:
+			return LOCTEXT("InactivePostfix", "Inactive");
 	}
 }
 

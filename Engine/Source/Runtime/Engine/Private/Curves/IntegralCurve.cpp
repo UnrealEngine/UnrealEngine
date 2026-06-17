@@ -180,7 +180,7 @@ FKeyHandle FIntegralCurve::FindKey(float KeyTime, float KeyTimeTolerance) const
 		}
 	}
 
-	return FKeyHandle();
+	return FKeyHandle::Invalid();
 }
 
 FKeyHandle FIntegralCurve::FindKeyBeforeOrAt(float KeyTime) const
@@ -188,7 +188,7 @@ FKeyHandle FIntegralCurve::FindKeyBeforeOrAt(float KeyTime) const
 	// If there are no keys or the time is before the first key return an invalid handle.
 	if (Keys.Num() == 0 || KeyTime < Keys[0].Time)
 	{
-		return FKeyHandle();
+		return FKeyHandle::Invalid();
 	}
 
 	// If the time is after or at the last key return the last key.

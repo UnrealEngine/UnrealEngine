@@ -1,10 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using AutomationTool;
+using EpicGames.Core;
 using System;
 using System.IO;
 using System.Text.RegularExpressions;
 using UnrealBuildTool;
+using Log = Gauntlet.Log;
 
 namespace Gauntlet
 {
@@ -36,6 +38,7 @@ namespace Gauntlet
 			string[] PGCFiles = Directory.GetFiles(PGODir, "*.pgc");
 			if (PGCFiles.Length == 0)
 			{
+				Log.Error(KnownLogEvents.Gauntlet, "No .pgc files were generated. Make sure that you are using a build with PGO instrumentation.");
 				throw new AutomationException("no .pgc files were found in {0}", PGODir );
 			}
 			Log.Info("Found {0} .pgc files in \"{1}\"", PGCFiles.Length, PGODir);
@@ -80,8 +83,14 @@ namespace Gauntlet
 		{
 			string PGODir = Path.Combine(ArtifactPath, "PGO");
 
-			if (File.Exists(ExpectedProfrawFileName)) 
+			if (File.Exists(ExpectedProfrawFileName))
 			{
+				FileInfo Info = new FileInfo(ExpectedProfrawFileName);
+				if (Info.Length == 0)
+				{
+					throw new AutomationException($"file has zero length, probably crashed - {ExpectedProfrawFileName}");
+				}
+
 				Log.Info("Clang format profiling files detected");
 				GatherResultsClang();
 			}

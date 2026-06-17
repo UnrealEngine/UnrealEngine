@@ -33,7 +33,6 @@ namespace uba
 	void TraceView::Session::GetFullName(StringBufferBase& out)
 	{
 		out.Append(name);
-		out.Append(TCV(" ("));
 		u32 infoIndex = 0;
 		for (auto& info : infos)
 		{
@@ -65,6 +64,7 @@ namespace uba
 		strings.clear();
 		statusMap.clear();
 		cacheWrites.clear();
+		tables.clear();
 		activeProcessCounts.clear();
 		maxActiveProcessCount = 0;
 		startTime = 0;
@@ -75,6 +75,7 @@ namespace uba
 		progressProcessesDone = 0;
 		progressErrorCount = 0;
 		lastKillProcessTime = 0;
+		lastKillReason = nullptr;
 		lastSpawningDelayStartTime = 0;
 		lastSpawningDelayEndTime = 0;
 		remoteExecutionDisabled = false;
@@ -93,11 +94,9 @@ namespace uba
 		Unmap();
 	}
 
-#if PLATFORM_WINDOWS
-
 	u64 ConvertTime(const TraceView& view, u64 time)
 	{
-		return time * GetFrequency() / view.frequency;
+		return u64(double(time) * view.timeMultiplier);
 	}
 
 	bool TraceReader::ReadFile(TraceView& out, const tchar* fileName, bool replay)
@@ -112,15 +111,15 @@ namespace uba
 		if (!uba::GetFileSizeEx(fileSize, readHandle))
 			return false;
 
-		m_memoryHandle = uba::CreateFileMappingW(m_logger, readHandle, PAGE_READONLY, 0, fileName);
+		m_memoryHandle = FileMapping_CreateFromFile(m_logger, readHandle, PAGE_READONLY, 0, fileName);
 		if (!m_memoryHandle.IsValid())
 			return false;
-		auto closeFileMapping = MakeGuard([&]() { CloseFileMapping(m_logger, m_memoryHandle, fileName); m_memoryHandle = {}; });
+		auto closeFileMapping = MakeGuard([&]() { FileMapping_Close(m_logger, m_memoryHandle, fileName); m_memoryHandle = {}; });
 
-		m_memoryBegin = MapViewOfFile(m_logger, m_memoryHandle, FILE_MAP_READ, 0, 0);
+		m_memoryBegin = FileMapping_Map(m_logger, m_memoryHandle, FILE_MAP_READ, 0, fileSize);
 		if (!m_memoryBegin)
 			return false;
-		auto closeView = MakeGuard([&]() { UnmapViewOfFile(m_logger, m_memoryBegin, 0, TC("TraceReader")); m_memoryBegin = nullptr; m_memoryPos = nullptr; m_memoryEnd = nullptr; });
+		auto closeView = MakeGuard([&]() { FileMapping_Unmap(m_logger, m_memoryBegin, fileSize, TC("TraceReader")); m_memoryBegin = nullptr; m_memoryPos = nullptr; m_memoryEnd = nullptr; });
 
 		m_memoryPos = m_memoryBegin;
 		m_memoryEnd = m_memoryBegin + fileSize;
@@ -141,6 +140,7 @@ namespace uba
 			out.frequency = reader.Read7BitEncoded();
 		else
 			out.frequency = GetFrequency();
+		out.timeMultiplier = double(GetFrequency()) / double(out.frequency);
 
 		out.realStartTime = reader.Read7BitEncoded();
 
@@ -196,10 +196,10 @@ namespace uba
 		Reset(out);
 
 		u32 traceMemSize = 128 * 1024 * 1024;
-		m_memoryHandle = CreateMemoryMappingW(m_logger, PAGE_READWRITE, traceMemSize, 0, TC("NetworkClient"));
+		m_memoryHandle = FileMapping_Create(m_logger, PAGE_READWRITE, traceMemSize, 0, TC("NetworkClient"));
 		if (!m_memoryHandle.IsValid())
 			return false;
-		m_memoryBegin = MapViewOfFile(m_logger, m_memoryHandle, FILE_MAP_ALL_ACCESS, 0, traceMemSize);
+		m_memoryBegin = FileMapping_Map(m_logger, m_memoryHandle, FILE_MAP_ALL_ACCESS, 0, traceMemSize);
 		m_memoryPos = m_memoryBegin;
 		m_memoryEnd = m_memoryBegin;
 
@@ -240,6 +240,12 @@ namespace uba
 
 	bool TraceReader::UpdateReceiveClient(NetworkClient& client)
 	{
+		if (!m_memoryBegin)
+			return true;
+
+		bool hasLock = false;
+		auto lg = MakeGuard([&]() { if (hasLock) m_memoryFutex.Leave(); });
+
 		while (true)
 		{
 			u32 pos = u32(m_memoryEnd - m_memoryBegin);
@@ -253,7 +259,12 @@ namespace uba
 			u64 remotePos = reader.ReadU32();(void)remotePos;
 			u32 left = u32(reader.GetLeft());
 
-			SCOPED_FUTEX(m_memoryFutex, lock);
+			if (!hasLock)
+			{
+				m_memoryFutex.Enter();
+				hasLock = true;
+			}
+
 			reader.ReadBytes(m_memoryEnd, left);
 			pos += left;
 			m_memoryEnd += left;
@@ -272,16 +283,34 @@ namespace uba
 
 		if (*namedTrace && m_namedTrace != namedTrace)
 		{
-			m_memoryHandle.mh = ::OpenFileMappingW(PAGE_READWRITE, false, namedTrace);
+#if PLATFORM_WINDOWS
+			u64 traceCapacity = 0;
+			m_memoryHandle.internal = u64(::OpenFileMappingW(PAGE_READWRITE, false, namedTrace));
+#else
+			u64 traceCapacity = 128 * 1024 * 1024;
+			int oflags = O_RDONLY | O_NOFOLLOW;
+			m_memoryHandle.shmFd = shm_open(namedTrace, oflags, S_IRUSR | S_IWUSR);
+			m_memoryHandle.internal = ~0ull;
+
+			// We don't want to unlink
+			//if (m_memoryHandle.shmFd != -1)
+			//	m_memoryHandle.uid = atoi(strchr(namedTrace, '_') + 1);
+			//printf("%s: %i\n", namedTrace, m_memoryHandle.shmFd);
+#endif
+
 			if (!m_memoryHandle.IsValid())
 			{
 				if (!silentFail)
 					m_logger.Error(TC("OpenFileMappingW - Failed to open file mapping %s (%s)"), namedTrace, LastErrorToText().data);
 				return false;
 			}
-			m_memoryBegin = MapViewOfFile(m_logger, m_memoryHandle, FILE_MAP_READ, 0, 0);
+			m_memoryBegin = FileMapping_Map(m_logger, m_memoryHandle, FILE_MAP_READ, 0, traceCapacity);
 			if (!m_memoryBegin)
+			{
+				if (!silentFail)
+					m_logger.Error(TC("MapViewOfFile - Failed to map file mapping %s (%s)"), namedTrace, LastErrorToText().data);
 				return false;
+			}
 		}
 
 		m_namedTrace = namedTrace;
@@ -302,7 +331,12 @@ namespace uba
 		m_memoryEnd = m_memoryBegin + *(u32*)m_memoryBegin;
 		outChanged = !m_activeProcesses.empty() || m_memoryPos != m_memoryEnd;
 		bool keepRunning = ReadMemory(out, true, maxTime);
+
+#if PLATFORM_WINDOWS
 		if (m_hostProcess && WaitForSingleObject(m_hostProcess, 0) != WAIT_TIMEOUT)
+#else
+		if (m_hostProcess && kill(m_hostProcess, 0) != 0)
+#endif
 		{
 			StopAllActive(out, GetTime() - out.realStartTime);
 			keepRunning = false;
@@ -314,9 +348,9 @@ namespace uba
 		// Move memory to local mapping in case we want to replay
 		u64 traceMemSize = m_memoryEnd - m_memoryBegin;
 		u8* memoryBegin = nullptr;
-		FileMappingHandle memoryHandle = CreateMemoryMappingW(m_logger, PAGE_READWRITE, traceMemSize, nullptr, TC("UpdateReadNamed"));
+		FileMappingHandle memoryHandle = FileMapping_Create(m_logger, PAGE_READWRITE, traceMemSize, nullptr, TC("UpdateReadNamed"));
 		if (memoryHandle.IsValid())
-			if ((memoryBegin = MapViewOfFile(m_logger, memoryHandle, FILE_MAP_ALL_ACCESS, 0, traceMemSize)) != nullptr)
+			if ((memoryBegin = FileMapping_Map(m_logger, memoryHandle, FILE_MAP_ALL_ACCESS, 0, traceMemSize)) != nullptr)
 				memcpy(memoryBegin, m_memoryBegin, traceMemSize);
 
 		u64 pos = m_memoryPos - m_memoryBegin;
@@ -355,7 +389,13 @@ namespace uba
 			u32 hostProcessId = traceReader.ReadU32();
 			m_hostProcess = 0;
 			if (trackHost && !replay)
+			{
+#if PLATFORM_WINDOWS
 				m_hostProcess = OpenProcess(SYNCHRONIZE, FALSE, hostProcessId);
+#else
+				m_hostProcess = hostProcessId;
+#endif
+			}
 			u64 traceSystemStartTimeUs = 0;
 
 			if (version < TraceReadCompatibilityVersion || version > TraceVersion)
@@ -367,6 +407,7 @@ namespace uba
 				out.frequency = traceReader.Read7BitEncoded();
 			else
 				out.frequency = GetFrequency();
+			out.timeMultiplier = double(GetFrequency()) / double(out.frequency);
 
 			out.realStartTime = traceReader.Read7BitEncoded();
 			if (traceSystemStartTimeUs)
@@ -834,12 +875,16 @@ namespace uba
 			auto& process2 = processes.back();
 			active.processIndex = u32(processes.size() - 1);
 			process2.id = processId;
-			process2.description = reason.data;
 			process2.breadcrumbs = breadcrumbs;
 			process2.start = time;
 			process2.stop = ~u64(0);
 			process2.exitCode = ~0u;
 			process2.isRemote = isRemote;
+
+			if (reason.Equals(TCV("IDLE")))
+				process2.isIdle = true;
+			else
+				process2.description = reason.data;
 
 			++session.processExitedCount;
 			++out.totalProcessExitedCount;
@@ -878,6 +923,23 @@ namespace uba
 			process.stop = time;
 			process.returnedReason = reason;
 			process.bitmapDirty = true;
+			break;
+		}
+		case TraceType_ProcessRace:
+		{
+			u32 id = reader.ReadU32();
+			u32 remoteId = reader.ReadU32();(void)remoteId;
+
+			auto findIt = m_activeProcesses.find(id);
+			if (findIt != m_activeProcesses.end())
+			{
+				TraceView::ProcessLocation& active = findIt->second;
+				auto& session = GetSession(out, active.sessionIndex);
+
+				auto& processes = session.processors[active.processorIndex].processes;
+				TraceView::Process& process = processes[active.processIndex];
+				process.isRacing = true;
+			}
 			break;
 		}
 		case TraceType_FileFetchBegin:
@@ -1262,6 +1324,29 @@ namespace uba
 
 			break;
 		}
+		case TraceType_StatusUpdate2:
+		{
+			u64 row = reader.Read7BitEncoded();
+			u64 column = reader.Read7BitEncoded();
+			u64 key = (row << 32) | column;
+			auto& status = out.statusMap[key];
+			u64 stringIndex = reader.Read7BitEncoded();
+			status.text = out.strings[stringIndex];
+			status.type = LogEntryType_Info;
+			break;
+		}
+		case TraceType_TableUpdate:
+		{
+			u32 name = u32(reader.Read7BitEncoded());
+			TraceView::Table& table = out.tables[name];
+			table.rowCharWidth = u32(reader.Read7BitEncoded());
+			table.rowMaxCount = u32(reader.Read7BitEncoded());
+			u32 itemCount = u32(reader.Read7BitEncoded());
+			table.items.resize(itemCount);
+			for (u32 i = 0; i != itemCount; ++i)
+				table.items[i] = out.strings[reader.Read7BitEncoded()];
+			break;
+		}
 		case TraceType_ProcessBreadcrumbs:
 		{
 			u32 processId = reader.ReadU32();
@@ -1439,7 +1524,20 @@ namespace uba
 		case TraceType_SchedulerKillProcess:
 		{
 			u32 processId = reader.ReadU32();(void)processId;
+
+			const tchar* killReason = nullptr;
+			if (out.version >= 52)
+				killReason = out.strings[reader.Read7BitEncoded()];
 			out.lastKillProcessTime = time;
+			out.lastKillReason = killReason;
+
+			auto findIt = m_activeProcesses.find(processId);
+			if (findIt != m_activeProcesses.end())
+			{
+				auto& active = findIt->second;
+				TraceView::Process& process = GetSession(out, active.sessionIndex).processors[active.processorIndex].processes[active.processIndex];
+				process.killReason = killReason;
+			}
 			break;
 		}
 		default:
@@ -1482,14 +1580,20 @@ namespace uba
 
 	void TraceReader::Unmap()
 	{
+#if PLATFORM_WINDOWS
+		u64 unmapSize = 0;
 		if (m_hostProcess)
 			CloseHandle(m_hostProcess);
+#else
+		u64 unmapSize = 128 * 1024 * 1024;
+#endif
 		m_hostProcess = 0;
+
 		if (m_memoryBegin)
-			UnmapViewOfFile(m_logger, m_memoryBegin, 0, TC("TraceReader"));
+			FileMapping_Unmap(m_logger, m_memoryBegin, unmapSize, TC("TraceReader"));
 		m_memoryBegin = nullptr;
 		if (m_memoryHandle.IsValid())
-			CloseFileMapping(m_logger, m_memoryHandle, TC("TraceReader"));
+			FileMapping_Close(m_logger, m_memoryHandle, TC("TraceReader"));
 		m_memoryHandle = {};
 		m_namedTrace.clear();
 	}
@@ -1630,6 +1734,4 @@ namespace uba
 		}
 		return { info.data, hyperlink };
 	}
-
-#endif // PLATFORM_WINDOWS
 }

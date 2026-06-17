@@ -53,8 +53,8 @@ void USoundCueContainer::OnRebuildGraph(USoundCue& SoundCue) const
 
 	if (TemplateSettings->GetQualityLevelSettingsNum() != AudioSettings->GetQualityLevelSettingsNum())
 	{
-		UE_LOG(SoundCueTemplates, Warning, TEXT("Rebuild SoundCueTemplate 'SoundCueContainer' failed: "
-			"Quality settings mismatch between Audio Settings & SoundCueTemplate settings."))
+		UE_LOGF(SoundCueTemplates, Warning, "Rebuild SoundCueTemplate 'SoundCueContainer' failed: "
+			"Quality settings mismatch between Audio Settings & SoundCueTemplate settings.")
 		return;
 	}
 

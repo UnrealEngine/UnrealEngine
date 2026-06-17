@@ -30,6 +30,24 @@ namespace EpicGames.UHT.Types
 			PropertyCaps |= UhtPropertyCaps.CanExposeOnSpawn | UhtPropertyCaps.IsParameterSupportedByBlueprint | UhtPropertyCaps.IsMemberSupportedByBlueprint | UhtPropertyCaps.SupportsVerse;
 		}
 
+		/// <summary>
+		/// Construct a type from the cache
+		/// </summary>
+		/// <param name="reader">Reader</param>
+		/// <param name="outer">Outer type</param>
+		public UhtInt64Property(UhtInputCacheReader reader, UhtType outer) : base(reader, outer)
+		{
+		}
+
+		/// <summary>
+		/// Write the output type
+		/// </summary>
+		/// <param name="writer"></param>
+		public override void Write(UhtInputCacheWriter writer)
+		{
+			base.Write(writer);
+		}
+
 		/// <inheritdoc/>
 		public override StringBuilder AppendText(StringBuilder builder, UhtPropertyTextType textType, bool isTemplateArgument = false)
 		{
@@ -45,18 +63,10 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <inheritdoc/>
-		public override StringBuilder AppendMemberDecl(StringBuilder builder, IUhtPropertyMemberContext context, string name, string nameSuffix, int tabs)
-		{
-			return AppendMemberDecl(builder, context, name, nameSuffix, tabs, "FInt64PropertyParams");
-		}
+		protected override string CodeGenParamsStruct => "FInt64PropertyParams";
 
 		/// <inheritdoc/>
-		public override StringBuilder AppendMemberDef(StringBuilder builder, IUhtPropertyMemberContext context, string name, string nameSuffix, string? offset, int tabs)
-		{
-			AppendMemberDefStart(builder, context, name, nameSuffix, offset, tabs, "FInt64PropertyParams", "UECodeGen_Private::EPropertyGenFlags::Int64");
-			AppendMemberDefEnd(builder, context, name, nameSuffix);
-			return builder;
-		}
+		protected override string CodeGenParamsFlags => "UECodeGen_Private::EPropertyGenFlags::Int64";
 
 		/// <inheritdoc/>
 		public override bool SanitizeDefaultValue(IUhtTokenReader defaultValueReader, StringBuilder innerDefaultValue)
@@ -75,7 +85,7 @@ namespace EpicGames.UHT.Types
 		[UhtPropertyType(Keyword = "int64", Options = UhtPropertyTypeOptions.Simple | UhtPropertyTypeOptions.Immediate)]
 		[SuppressMessage("CodeQuality", "IDE0051:Remove unused private members", Justification = "Attribute accessed method")]
 		[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Attribute accessed method")]
-		private static UhtProperty? Int64Property(UhtPropertyResolveArgs args)
+		private static UhtInt64Property? Int64Property(UhtPropertyResolveArgs args)
 		{
 			return new UhtInt64Property(args.PropertySettings);
 		}

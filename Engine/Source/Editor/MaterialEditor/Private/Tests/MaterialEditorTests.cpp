@@ -58,21 +58,21 @@ namespace MaterialEditorPromotionTestUtils
 		UMaterialExpressionTextureSample* NewTextureSampleExpression = Cast<UMaterialExpressionTextureSample>(CurrentMaterialEditor->CreateNewMaterialExpression(UMaterialExpressionTextureSample::StaticClass(), FVector2D(100.f, 200.f), true, true));
 		if (NewTextureSampleExpression)
 		{
-			UE_LOG(LogEditorMaterialEditorPromotionTests, Display, TEXT("Created a new texture sample expression"));
+			UE_LOGF(LogEditorMaterialEditorPromotionTests, Display, "Created a new texture sample expression");
 			NewTextureSampleExpression->Texture = InNormalTexture;
 			NewTextureSampleExpression->SamplerType = EMaterialSamplerType::SAMPLERTYPE_Normal;
-			UE_LOG(LogEditorMaterialEditorPromotionTests, Display, TEXT("Assigned the normal map texture to the new node"));
+			UE_LOGF(LogEditorMaterialEditorPromotionTests, Display, "Assigned the normal map texture to the new node");
 			UMaterial* EditorMaterial = Cast<UMaterial>(CurrentMaterialEditor->GetMaterialInterface());
 			UMaterialGraph* MaterialGraph = EditorMaterial->MaterialGraph;
 			EditorMaterial->GetEditorOnlyData()->Normal.Connect(0, NewTextureSampleExpression);
-			UE_LOG(LogEditorMaterialEditorPromotionTests, Display, TEXT("Connected the new node to the normal pin"));
+			UE_LOGF(LogEditorMaterialEditorPromotionTests, Display, "Connected the new node to the normal pin");
 			MaterialGraph->LinkGraphNodesFromMaterial();
 
 			return true;
 		}
 		else
 		{
-			UE_LOG(LogEditorMaterialEditorPromotionTests, Error, TEXT("Could not add a texture sample to %s"), *InMaterial->GetName());
+			UE_LOGF(LogEditorMaterialEditorPromotionTests, Error, "Could not add a texture sample to %ls", *InMaterial->GetName());
 			return true;
 		}
 	}
@@ -151,7 +151,7 @@ namespace MaterialEditorPromotionTestHelper
 			FString DiffuseTexturePackagePath = MaterialEditorPromotionTestUtils::TestSettings().DefaultDiffuseTexture.FilePath;
 			if (!(DiffuseTexturePackagePath.Len() > 0))
 			{
-				UE_LOG(LogEditorMaterialEditorPromotionTests, Warning, TEXT("Skipping material creation test: No texture asset defined."));
+				UE_LOGF(LogEditorMaterialEditorPromotionTests, Warning, "Skipping material creation test: No texture asset defined.");
 				return true;
 			}
 			DiffuseTexture = MaterialEditorPromotionTestUtils::GetAssetFromPackagePath<UTexture>(DiffuseTexturePackagePath);
@@ -162,19 +162,19 @@ namespace MaterialEditorPromotionTestHelper
 				CreatedMaterial = FEditorPromotionTestUtilities::CreateMaterialFromTexture(DiffuseTexture);
 				if (CreatedMaterial)
 				{
-					UE_LOG(LogEditorMaterialEditorPromotionTests, Display, TEXT("Created new material (%s) from texture (%s)"), *CreatedMaterial->GetName(), *DiffuseTexture->GetName());
+					UE_LOGF(LogEditorMaterialEditorPromotionTests, Display, "Created new material (%ls) from texture (%ls)", *CreatedMaterial->GetName(), *DiffuseTexture->GetName());
 					// @TODO: Break out TEST 2: Open a material
 					GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(CreatedMaterial);
-					UE_LOG(LogEditorMaterialEditorPromotionTests, Display, TEXT("Opened the material editor"));
+					UE_LOGF(LogEditorMaterialEditorPromotionTests, Display, "Opened the material editor");
 				}
 				else
 				{
-					UE_LOG(LogEditorMaterialEditorPromotionTests, Error, TEXT("Failed to create material fom texture"));
+					UE_LOGF(LogEditorMaterialEditorPromotionTests, Error, "Failed to create material fom texture");
 				}
 			}
 			else
 			{
-				UE_LOG(LogEditorMaterialEditorPromotionTests, Error, TEXT("Failed to load texture asset"));
+				UE_LOGF(LogEditorMaterialEditorPromotionTests, Error, "Failed to load texture asset");
 			}
 
 			return true;
@@ -191,7 +191,7 @@ namespace MaterialEditorPromotionTestHelper
 				FString NormalTexturePackagePath = MaterialEditorPromotionTestUtils::TestSettings().DefaultNormalTexture.FilePath;
 				if (!(NormalTexturePackagePath.Len() > 0))
 				{
-					UE_LOG(LogEditorMaterialEditorPromotionTests, Warning, TEXT("Skipping material change test: No normal texture asset defined."));
+					UE_LOGF(LogEditorMaterialEditorPromotionTests, Warning, "Skipping material change test: No normal texture asset defined.");
 					return true;
 				}
 				NormalTexture = MaterialEditorPromotionTestUtils::GetAssetFromPackagePath<UTexture>(NormalTexturePackagePath);
@@ -208,19 +208,19 @@ namespace MaterialEditorPromotionTestHelper
 						// @TODO: Break out TEST 4: Compile a material
 						MaterialEditor->UpdateMaterialAfterGraphChange();
 						MaterialEditor->bMaterialDirty = false; // Remove dirty flag so window closes without prompt
-						UE_LOG(LogEditorMaterialEditorPromotionTests, Display, TEXT("Compiled the new material"));
+						UE_LOGF(LogEditorMaterialEditorPromotionTests, Display, "Compiled the new material");
 						MaterialEditor->CloseWindow(EAssetEditorCloseReason::AssetEditorHostClosed);
 
 					}
 				}
 				else
 				{
-					UE_LOG(LogEditorMaterialEditorPromotionTests, Error, TEXT("Failed to load normal texture asset"));
+					UE_LOGF(LogEditorMaterialEditorPromotionTests, Error, "Failed to load normal texture asset");
 				}
 			}
 			else
 			{
-				UE_LOG(LogEditorMaterialEditorPromotionTests, Warning, TEXT("Skipping material change test: Previous test step either did not run, or did not succeed."));
+				UE_LOGF(LogEditorMaterialEditorPromotionTests, Warning, "Skipping material change test: Previous test step either did not run, or did not succeed.");
 			}
 
 			return true;

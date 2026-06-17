@@ -27,6 +27,7 @@ namespace UnrealBuildTool.Rules
 					"MeshDescription",
 					"DynamicMesh",
 					"SkeletalMeshDescription",
+					"SkeletalMeshUtilitiesCommon",
 					"StaticMeshDescription",
 					"Slate",
 					"SlateCore",

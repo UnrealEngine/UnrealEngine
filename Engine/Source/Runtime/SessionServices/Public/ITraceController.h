@@ -33,6 +33,7 @@ struct FTraceStatus
 		Available,
 		TracingToServer,
 		TracingToFile,
+		TracingToSecureNetwork,
 		TracingToCustomRelay,
 
 		NumValues,
@@ -51,6 +52,11 @@ struct FTraceStatus
 		FString ChannelList;
 		bool bIsReadOnly;
 	};
+
+	struct FCapability
+	{
+		FString Name;
+	};
 	
 	struct FSettings
 	{
@@ -62,6 +68,8 @@ struct FTraceStatus
 		uint32 TailSizeBytes;
 		/** The channel presets defined by the process. */
 		TArray<FChannelPreset> ChannelPresets;
+		/** Capabilities of the target */
+		TArray<FCapability> Capabilities;
 	};
 
 	struct FChannel
@@ -138,6 +146,14 @@ struct FTraceStatus
 
 ENUM_CLASS_FLAGS(FTraceStatus::EUpdateType);
 
+struct FSecureConnection
+{
+	FString Host;
+	uint16 Port;
+	TArray<uint8> AuthorizationToken;
+	TArray<uint8> CertificateAuthority;
+	FString Identity;
+};
 
 /**
  * Interface for monitoring known trace service instances. ITraceController is a singleton which tracks
@@ -179,34 +195,52 @@ public:
 	/**
 	 * Request update of the status from all sessions and instances.
 	 */
+	// UE_DEPRECATED(5.8, "Use the version from ITraceControllerCommands as this one can cause high traffic when used used in large networks.")
 	virtual void SendStatusUpdateRequest() = 0;
 
 	/**
 	 * Request update of channel status from all sessions and instances.
 	 */
+	// UE_DEPRECATED(5.8, "Use the version from ITraceControllerCommands as this one can cause high traffic when used used in large networks.")
 	virtual void SendChannelUpdateRequest() = 0;
 
 	/**
 	 * Request update of setting state from all sessions and instances.
 	 */
+	// UE_DEPRECATED(5.8, "Use the version from ITraceControllerCommands as this one can cause high traffic when used used in large networks.")
 	virtual void SendSettingsUpdateRequest() = 0;
 
 	/**
 	 * Generic event for updates of status
 	 */
-	DECLARE_EVENT_ThreeParams(ITraceController, FStatusRecievedEvent, const FTraceStatus&, FTraceStatus::EUpdateType, ITraceControllerCommands&);
+	DECLARE_EVENT_ThreeParams(ITraceController, FStatusReceivedEvent, const FTraceStatus&, FTraceStatus::EUpdateType, ITraceControllerCommands&);
 
 	/**
 	 * Event triggered whenever status is updated for any known session. 
 	 * A reference to the status and what has changed is provided along with a 
 	 * structure to issue commands.
 	 */
-	virtual FStatusRecievedEvent& OnStatusReceived() = 0;
+	virtual FStatusReceivedEvent& OnStatusReceived() = 0;
+
+
+	DECLARE_EVENT_TwoParams(ITraceController, FSecureResponseEvent, const FTraceStatus&, const FSecureConnection&)
+
+	/**
+	 * Event triggered when a response to a secure connection request has been made.
+	 */
+	virtual FSecureResponseEvent& OnSecureResponse() = 0;
 
 	/**
 	 * Return true if an instance with the provided Id exists and has been discovered.
 	 */
 	virtual bool HasAvailableInstance(const FGuid& InstanceId) = 0;
+
+	/**
+	 * Returns true if the last message received for a specific instance is newer than TimeoutSec.
+	 * @param InstanceId The id of the instance to check.
+	 * @param TimeoutSec The maximum number of seconds that must have passed since the last message for it to be considered active.
+	 */
+	virtual bool IsActive(FGuid InstanceId, double TimeoutSec = 5.0f) const = 0;
 
 	typedef TFunction<void(const FTraceStatus&, ITraceControllerCommands&)> FCallback;
 
@@ -216,6 +250,15 @@ public:
 	 * @param Func Functor to execute
 	 */
 	virtual void WithInstance(FGuid InstanceId, FCallback Func) = 0;
+
+
+	/**
+	 * Queries a session about a specific capability.
+	 * @param InstanceId InstanceId to query
+	 * @param Name Name of capability
+	 * @return True if session lists capability, false otherwise
+	 */
+	virtual bool HasCapability(FGuid InstanceId, FStringView Name) = 0;
 
 	/**
 	 * Create an instance using a custom message bus

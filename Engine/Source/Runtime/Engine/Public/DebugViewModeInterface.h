@@ -41,13 +41,13 @@ public:
 	FDebugViewModeInterface()
 	{}
 
-	virtual ~FDebugViewModeInterface() {}
+	virtual ~FDebugViewModeInterface() = default;
 
 	virtual void AddShaderTypes(ERHIFeatureLevel::Type InFeatureLevel,
 		const FVertexFactoryType* InVertexFactoryType,
 		FMaterialShaderTypes& OutShaderTypes) const = 0;
 
-	ENGINE_API virtual void SetDrawRenderState(EDebugViewShaderMode DebugViewMode, EBlendMode BlendMode, FRenderState& DrawRenderState, bool bHasDepthPrepassForMaskedMaterial) const;
+	ENGINE_API virtual void SetDrawRenderState(EDebugViewShaderMode DebugViewMode, EBlendMode BlendMode, FRenderState& DrawRenderState, bool bHasDepthPrepassForMaskedMaterial, bool bDitheredLODTransition = false) const;
 
 	virtual void GetDebugViewModeShaderBindings(
 		const FDebugViewModePS& Shader,

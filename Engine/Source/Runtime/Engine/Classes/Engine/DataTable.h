@@ -2,9 +2,6 @@
 
 #pragma once
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_4
-#include "CoreMinimal.h"
-#endif //UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_4
 #include "UObject/ObjectMacros.h"
 #include "UObject/Object.h"
 #include "UObject/Class.h"
@@ -38,7 +35,7 @@ struct FTableRowBase
 	GENERATED_USTRUCT_BODY()
 
 	FTableRowBase() { }
-	virtual ~FTableRowBase() { }
+	virtual ~FTableRowBase() = default;
 
 	/** 
 	 * Can be overridden by subclasses; Called whenever the owning data table is imported or re-imported.
@@ -81,7 +78,7 @@ class UDataTable
 {
 	GENERATED_UCLASS_BODY()
 
-	DECLARE_MULTICAST_DELEGATE(FOnDataTableChanged);
+	DECLARE_TS_MULTICAST_DELEGATE(FOnDataTableChanged);
 	DECLARE_MULTICAST_DELEGATE(FOnDataTableImport);
 	
 	friend FDataTableEditorUtils;
@@ -154,8 +151,6 @@ public:
 #if WITH_EDITORONLY_DATA
 	ENGINE_API FTopLevelAssetPath GetRowStructPathName() const;
 	ENGINE_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
-	UE_DEPRECATED(5.4, "Implement the version that takes FAssetRegistryTagsContext instead.")
-	ENGINE_API virtual void GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const override;
 	ENGINE_API virtual void PostInitProperties() override;
 	ENGINE_API virtual void PostLoad() override;
 	//~ End UObject Interface
@@ -272,6 +267,40 @@ public:
 		}
 
 		return *RowDataPtr;
+	}
+
+	/** 
+	 * Get the value in the datatable at the given row and column. 
+	 * The provided function should get the value from the property type and the cell data
+	 */
+	template<typename TPropertyType, typename TReturnType>
+	const TReturnType* GetCellValue(const FName& RowName, const FName& ColumnName, TFunction<const TReturnType*(const TPropertyType*, const uint8*)> GetPropertyValueFromCell)
+	{
+		const FProperty* Property = FindTableProperty(ColumnName);
+		if (!Property)
+		{
+			return nullptr;
+		}
+		
+		const TPropertyType* PropertyType = CastField<TPropertyType>(Property);
+		if (!PropertyType)
+		{
+			return nullptr;
+		}
+		
+		const uint8* RowData = FindRowUnchecked(RowName);
+		if (!RowData)
+		{
+			return nullptr;
+		}
+
+		const uint8* CellData = Property->ContainerPtrToValuePtr<uint8>(RowData, 0);
+		if (!CellData)
+		{
+			return nullptr;
+		}
+
+		return GetPropertyValueFromCell(PropertyType, CellData);
 	}
 
 	/** Empty the table info (will not clear RowStruct) */
@@ -425,7 +454,7 @@ struct FDataTableRowHandle
 		{
 			if (RowName != NAME_None)
 			{
-				UE_LOG(LogDataTable, Warning, TEXT("FDataTableRowHandle::GetRow : No DataTable for row %s (%s)."), *RowName.ToString(), ContextString);
+				UE_LOGF(LogDataTable, Warning, "FDataTableRowHandle::GetRow : No DataTable for row %ls (%ls).", *RowName.ToString(), ContextString);
 			}
 			return nullptr;
 		}
@@ -496,7 +525,7 @@ struct FDataTableCategoryHandle
 		{
 			if (RowContents != NAME_None)
 			{
-				UE_LOG(LogDataTable, Warning, TEXT("FDataTableCategoryHandle::GetRows : No DataTable for row %s (%s)."), *RowContents.ToString(), *ContextString);
+				UE_LOGF(LogDataTable, Warning, "FDataTableCategoryHandle::GetRows : No DataTable for row %ls (%ls).", *RowContents.ToString(), *ContextString);
 			}
 
 			return;
@@ -506,7 +535,7 @@ struct FDataTableCategoryHandle
 		{
 			if (RowContents != NAME_None)
 			{
-				UE_LOG(LogDataTable, Warning, TEXT("FDataTableCategoryHandle::GetRows : No Column selected for row %s (%s)."), *RowContents.ToString(), *ContextString);
+				UE_LOGF(LogDataTable, Warning, "FDataTableCategoryHandle::GetRows : No Column selected for row %ls (%ls).", *RowContents.ToString(), *ContextString);
 			}
 
 			return;

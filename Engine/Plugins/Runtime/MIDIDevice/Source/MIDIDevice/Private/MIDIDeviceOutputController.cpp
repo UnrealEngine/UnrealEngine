@@ -26,13 +26,13 @@ void UMIDIDeviceOutputController::StartupDevice(const int32 InitDeviceID, const 
 		// Is the device already in use?  If so, spit out a warning
 		if(PMDeviceInfo->opened != 0)
 		{
-			UE_LOG(LogMIDIDevice, Warning, TEXT("Failed to bind to MIDI device '%s' (ID: %i): Device is already in use"), ANSI_TO_TCHAR(PMDeviceInfo->name), PMDeviceID);
+			UE_LOGF(LogMIDIDevice, Warning, "Failed to bind to MIDI device '%ls' (ID: %i): Device is already in use", ANSI_TO_TCHAR(PMDeviceInfo->name), PMDeviceID);
 			return;
 		}
 
 		if(PMDeviceInfo->output == 0)
 		{
-			UE_LOG(LogMIDIDevice, Warning, TEXT("Failed to bind to MIDI device '%s' (ID: %i): Device not setup to receive MIDI"), ANSI_TO_TCHAR(PMDeviceInfo->name), PMDeviceID);
+			UE_LOGF(LogMIDIDevice, Warning, "Failed to bind to MIDI device '%ls' (ID: %i): Device not setup to receive MIDI", ANSI_TO_TCHAR(PMDeviceInfo->name), PMDeviceID);
 			return;
 		}
 
@@ -52,12 +52,12 @@ void UMIDIDeviceOutputController::StartupDevice(const int32 InitDeviceID, const 
 		{
 			this->PMMIDIStream = nullptr;
 			const FString ErrorText = MIDIDeviceInternal::ParsePmError(PMError);
-			UE_LOG(LogMIDIDevice, Error, TEXT("Unable to open output connection to MIDI device ID %i (%s) (PortMidi error: %s)."), PMDeviceID, ANSI_TO_TCHAR(PMDeviceInfo->name), *ErrorText);
+			UE_LOGF(LogMIDIDevice, Error, "Unable to open output connection to MIDI device ID %i (%ls) (PortMidi error: %ls).", PMDeviceID, ANSI_TO_TCHAR(PMDeviceInfo->name), *ErrorText);
 		}
 	}
 	else
 	{
-		UE_LOG(LogMIDIDevice, Error, TEXT("Unable to query information about MIDI device (PortMidi device ID: %i)."), PMDeviceID);
+		UE_LOGF(LogMIDIDevice, Error, "Unable to query information about MIDI device (PortMidi device ID: %i).", PMDeviceID);
 	}
 }
 
@@ -69,7 +69,7 @@ void UMIDIDeviceOutputController::ShutdownDevice()
 		if (PMError != pmNoError)
 		{
 			const FString ErrorText = MIDIDeviceInternal::ParsePmError(PMError);
-			UE_LOG(LogMIDIDevice, Error, TEXT("Encounter an error when closing the output connection to MIDI device ID %i (%s) (PortMidi error: %s)."), this->DeviceID, *this->DeviceName, *ErrorText);
+			UE_LOGF(LogMIDIDevice, Error, "Encounter an error when closing the output connection to MIDI device ID %i (%ls) (PortMidi error: %ls).", this->DeviceID, *this->DeviceName, *ErrorText);
 		}
 
 		this->PMMIDIStream = nullptr;

@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CycleFunctionController.h"
+#include "MoveSliderByHotkeyController.h"
 #include "Templates/SharedPointerFwd.h"
 #include "TweenMouseSlidingController.h"
 #include "TweenToolbarController.h"
@@ -24,6 +25,9 @@ struct FTweenControllers
 
 	/** Allows indirect movement of the slider by using u + Move Mouse */
 	FTweenMouseSlidingController MouseSlidingController;
+	
+	/** Allows moving the slider via hotkeys. */
+	FMoveSliderByHotkeyController MoveSliderByHotkeyController;
 
 	/**
 	 * @param InCommandList The command list to bind commands to
@@ -35,6 +39,9 @@ struct FTweenControllers
 		const TSharedRef<ITweenModelContainer>& InTweenModels,
 		FName UserPreferredFunctionContext = NAME_None
 		);
+	
+	/** @return The current slider override position that may be driven by one of the subsytems, like MouseSlidingController. Range [-1,1]. */
+	UE_API TOptional<float> GetCurrentSliderPosition() const;
 };
 }
 

@@ -55,6 +55,14 @@
 #define SC_API SC_SYMBOL_IMPORT
 #endif
 
+#if PLATFORM_WINDOWS
+#include "Windows/AllowWindowsPlatformTypes.h"
+#include <objidl.h>
+#include "Windows/HideWindowsPlatformTypes.h"
+#else
+struct IMalloc;
+#endif
+
 namespace ShaderConductor
 {
     enum class ShaderStage : uint32_t
@@ -303,7 +311,11 @@ namespace ShaderConductor
         // UE Change Begin: Allow to manually shutdown compiler to avoid dangling mutex on Linux.
         static void Shutdown();
         // UE Change End: Allow to manually shutdown compiler to avoid dangling mutex on Linux.
-    };
+
+		// UE Change Begin: Override allocator
+		static void OverrideAllocator(IMalloc* Allocator);
+		// UE Change End: Override allocator
+	};
 } // namespace ShaderConductor
 
 #endif // SHADER_CONDUCTOR_HPP

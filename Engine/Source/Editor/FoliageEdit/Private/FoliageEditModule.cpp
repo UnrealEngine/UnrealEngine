@@ -86,6 +86,8 @@ public:
 		// Register thumbnail renderer
 		UThumbnailManager::Get().RegisterCustomRenderer(UFoliageType_InstancedStaticMesh::StaticClass(), UFoliageType_ISMThumbnailRenderer::StaticClass());
 		UThumbnailManager::Get().RegisterCustomRenderer(UFoliageType_Actor::StaticClass(), UFoliageType_ActorThumbnailRenderer::StaticClass());
+
+		IFoliageEditModuleBase::SetFoliageEditModulePtr(this);
 	}
 
 	/**
@@ -93,6 +95,8 @@ public:
 	 */
 	virtual void ShutdownModule() override
 	{
+		IFoliageEditModuleBase::SetFoliageEditModulePtr(nullptr);
+
 		if (GUnrealEd)
 		{
 			GUnrealEd->UnregisterComponentVisualizer(UProceduralFoliageComponent::StaticClass()->GetFName());
@@ -245,8 +249,35 @@ public:
 		return FoliageMode->CanMoveSelectedFoliageToLevel(InTargetLevel);
 	}
 
+	virtual void RegisterComponentBaseIDClassToIgnore(TSubclassOf<UActorComponent> InClassToIgnore) override
+	{
+		ComponentBaseIDClassesToIgnore.Add(InClassToIgnore.Get());
+	}
+
+	virtual void UnregisterComponentBaseIDClassToIgnore(TSubclassOf<UActorComponent> InClassToUnregister) override
+	{
+		ComponentBaseIDClassesToIgnore.Remove(InClassToUnregister.Get());
+	}
+
+	virtual bool ShouldIgnoreComponentForBaseID(UActorComponent* InComponent) const
+	{
+		for (TSoftObjectPtr<UClass> ClassToCheckPtr : ComponentBaseIDClassesToIgnore)
+		{
+			if (UClass* ClassToCheck = ClassToCheckPtr.Get())
+			{
+				if (InComponent->IsA(ClassToCheck))
+				{
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+
 	FDelegateHandle OnLevelActorDeletedDelegateHandle;
 	FDelegateHandle OnExperimentalSettingChangedDelegateHandle;
+
+	TSet<TSoftObjectPtr<UClass>> ComponentBaseIDClassesToIgnore;
 #endif
 };
 

@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "DynamicWindFactory.h"
-#include "DynamicWindProvider.h"
 #include "DynamicWindData.h"
 
 UDynamicWindDataFactory::UDynamicWindDataFactory(const FObjectInitializer& ObjectInitializer)

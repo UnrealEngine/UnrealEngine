@@ -6,6 +6,12 @@
 #include "SourceControlHelpers.h"
 #include "SceneOutlinerTreeItemSCC.h"
 
+template<>
+struct TWidgetTypeTraits<class SSourceControlWidget>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 class SSourceControlWidget : public SLayeredImage
 {
 public:

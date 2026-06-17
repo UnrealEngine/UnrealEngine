@@ -102,6 +102,12 @@ void UNavArea::CopyFrom(TSubclassOf<UNavArea> AreaClass)
 }
 
 #if WITH_EDITOR
+void UNavArea::PostCDOCompiled(const FPostCDOCompiledContext& Context)
+{
+	Super::PostCDOCompiled(Context);
+	RegisterArea();
+}
+
 void UNavArea::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
 	static const FName NAME_DefaultCost = GET_MEMBER_NAME_CHECKED(UNavArea, DefaultCost);

@@ -31,9 +31,7 @@ void JointFilter::apply(RawDefinition& dest) {
     }
     // Fix indices so they match the same elements as earlier (but their
     // actual position changed with the deletion of the unneeded entries)
-    dest.lodJointMapping.mapIndices([this](std::uint16_t value) {
-            return remappedIndices.at(value);
-        });
+    dest.lodJointMapping.mapIndices([this](std::uint16_t value) { return remappedIndices.at(value); });
     // Delete elements that are not referenced by the new subset of LODs
     extd::filter(dest.jointNames, extd::byPosition(passingIndices));
     extd::filter(dest.jointHierarchy, extd::byPosition(passingIndices));
@@ -63,9 +61,8 @@ void JointFilter::apply(RawBehavior& dest) {
     for (auto& jointGroup : dest.joints.jointGroups) {
         if (option == Option::All) {
             // Remove joint index from joint group and remap joint indices
-            extd::filter(jointGroup.jointIndices, [this](std::uint16_t jntIdx, std::size_t  /*unused*/) {
-                    return passes(jntIdx);
-                });
+            extd::filter(jointGroup.jointIndices,
+                         [this](std::uint16_t jntIdx, std::size_t /*unused*/) { return passes(jntIdx); });
             for (auto& jntIdx : jointGroup.jointIndices) {
                 jntIdx = remapped(jntIdx);
             }
@@ -74,13 +71,13 @@ void JointFilter::apply(RawBehavior& dest) {
         UnorderedSet<std::size_t> rowsToDelete(memRes);
         // Remove output indices belonging to the deletable joint
         extd::filter(jointGroup.outputIndices, [this, &rowsToDelete](std::uint16_t outputIndex, std::size_t rowIndex) {
-                const auto jointIndex = static_cast<std::uint16_t>(outputIndex / jointAttributeCount);
-                if (!passes(jointIndex)) {
-                    rowsToDelete.insert(rowIndex);
-                    return false;
-                }
-                return true;
-            });
+            const auto jointIndex = static_cast<std::uint16_t>(outputIndex / jointAttributeCount);
+            if (!passes(jointIndex)) {
+                rowsToDelete.insert(rowIndex);
+                return false;
+            }
+            return true;
+        });
 
         if (option == Option::All) {
             // Remap the rest of output indices
@@ -98,10 +95,10 @@ void JointFilter::apply(RawBehavior& dest) {
         }
 
         // Remove joint deltas associated with the removed output indices
-        extd::filter(jointGroup.values, [&rowsToDelete, jointGroupColumnCount](float  /*unused*/, std::size_t index) {
-                const std::uint16_t rowIndex = static_cast<std::uint16_t>(index / jointGroupColumnCount);
-                return (rowsToDelete.find(rowIndex) == rowsToDelete.end());
-            });
+        extd::filter(jointGroup.values, [&rowsToDelete, jointGroupColumnCount](float /*unused*/, std::size_t index) {
+            const std::uint16_t rowIndex = static_cast<std::uint16_t>(index / jointGroupColumnCount);
+            return (rowsToDelete.find(rowIndex) == rowsToDelete.end());
+        });
         // Recompute LODs
         for (auto& lod : jointGroup.lods) {
             std::uint16_t decrementBy = {};
@@ -185,70 +182,70 @@ void JointFilter::apply(RawTwistSwingBehavior& dest) {
     }
 
     auto filterTwists = [this](RawTwistSwingBehavior& tsbh) {
-            auto& twists = tsbh.twists;
-            const auto twistCount = static_cast<std::uint16_t>(twists.size());
-            std::uint16_t di = {};
-            for (std::uint16_t ti = {}; ti < twistCount; ++ti) {
-                const auto& src = twists[ti];
-                auto& dst = twists[di];
+        auto& twists = tsbh.twists;
+        const auto twistCount = static_cast<std::uint16_t>(twists.size());
+        std::uint16_t di = {};
+        for (std::uint16_t ti = {}; ti < twistCount; ++ti) {
+            const auto& src = twists[ti];
+            auto& dst = twists[di];
 
-                dst.twistAxis = src.twistAxis;
-                dst.twistInputControlIndices = src.twistInputControlIndices;
+            dst.twistAxis = src.twistAxis;
+            dst.twistInputControlIndices = src.twistInputControlIndices;
 
-                const auto outputIndicesCount = static_cast<std::uint16_t>(src.twistOutputJointIndices.size());
-                dst.twistOutputJointIndices.resize(outputIndicesCount);
-                dst.twistBlendWeights.resize(outputIndicesCount);
-                std::uint16_t doi = {};
-                for (std::uint16_t soi = {}; soi < outputIndicesCount; ++soi) {
-                    const auto srcJointIndex = src.twistOutputJointIndices[soi];
-                    if (passes(srcJointIndex)) {
-                        dst.twistOutputJointIndices[doi] = remapped(srcJointIndex);
-                        dst.twistBlendWeights[doi] = src.twistBlendWeights[soi];
-                        doi++;
-                    }
-                }
-
-                if (doi != 0u) {
-                    dst.twistBlendWeights.resize(doi);
-                    dst.twistOutputJointIndices.resize(doi);
-                    di++;
+            const auto outputIndicesCount = static_cast<std::uint16_t>(src.twistOutputJointIndices.size());
+            dst.twistOutputJointIndices.resize(outputIndicesCount);
+            dst.twistBlendWeights.resize(outputIndicesCount);
+            std::uint16_t doi = {};
+            for (std::uint16_t soi = {}; soi < outputIndicesCount; ++soi) {
+                const auto srcJointIndex = src.twistOutputJointIndices[soi];
+                if (passes(srcJointIndex)) {
+                    dst.twistOutputJointIndices[doi] = remapped(srcJointIndex);
+                    dst.twistBlendWeights[doi] = src.twistBlendWeights[soi];
+                    doi++;
                 }
             }
-            twists.resize(di, RawTwist{memRes});
-        };
+
+            if (doi != 0u) {
+                dst.twistBlendWeights.resize(doi);
+                dst.twistOutputJointIndices.resize(doi);
+                di++;
+            }
+        }
+        twists.resize(di, RawTwist{memRes});
+    };
 
     auto filterSwings = [this](RawTwistSwingBehavior& tsbh) {
-            auto& swings = tsbh.swings;
-            const auto swingCount = static_cast<std::uint16_t>(swings.size());
-            std::uint16_t di = {};
-            for (std::uint16_t si = {}; si < swingCount; ++si) {
-                const auto& src = swings[si];
-                auto& dst = swings[di];
+        auto& swings = tsbh.swings;
+        const auto swingCount = static_cast<std::uint16_t>(swings.size());
+        std::uint16_t di = {};
+        for (std::uint16_t si = {}; si < swingCount; ++si) {
+            const auto& src = swings[si];
+            auto& dst = swings[di];
 
-                dst.twistAxis = src.twistAxis;
-                dst.swingInputControlIndices = src.swingInputControlIndices;
+            dst.twistAxis = src.twistAxis;
+            dst.swingInputControlIndices = src.swingInputControlIndices;
 
-                const auto outputIndicesCount = static_cast<std::uint16_t>(src.swingOutputJointIndices.size());
-                dst.swingOutputJointIndices.resize(outputIndicesCount);
-                dst.swingBlendWeights.resize(outputIndicesCount);
-                std::uint16_t doi = {};
-                for (std::uint16_t soi = {}; soi < outputIndicesCount; ++soi) {
-                    const auto srcJointIndex = src.swingOutputJointIndices[soi];
-                    if (passes(srcJointIndex)) {
-                        dst.swingOutputJointIndices[doi] = remapped(srcJointIndex);
-                        dst.swingBlendWeights[doi] = src.swingBlendWeights[soi];
-                        doi++;
-                    }
-                }
-
-                if (doi != 0u) {
-                    dst.swingBlendWeights.resize(doi);
-                    dst.swingOutputJointIndices.resize(doi);
-                    di++;
+            const auto outputIndicesCount = static_cast<std::uint16_t>(src.swingOutputJointIndices.size());
+            dst.swingOutputJointIndices.resize(outputIndicesCount);
+            dst.swingBlendWeights.resize(outputIndicesCount);
+            std::uint16_t doi = {};
+            for (std::uint16_t soi = {}; soi < outputIndicesCount; ++soi) {
+                const auto srcJointIndex = src.swingOutputJointIndices[soi];
+                if (passes(srcJointIndex)) {
+                    dst.swingOutputJointIndices[doi] = remapped(srcJointIndex);
+                    dst.swingBlendWeights[doi] = src.swingBlendWeights[soi];
+                    doi++;
                 }
             }
-            swings.resize(di, RawSwing{memRes});
-        };
+
+            if (doi != 0u) {
+                dst.swingBlendWeights.resize(doi);
+                dst.swingOutputJointIndices.resize(doi);
+                di++;
+            }
+        }
+        swings.resize(di, RawSwing{memRes});
+    };
 
     filterTwists(dest);
     filterSwings(dest);

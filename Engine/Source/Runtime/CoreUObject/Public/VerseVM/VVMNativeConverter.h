@@ -4,6 +4,8 @@
 
 #if !WITH_VERSE_BPVM || defined(__INTELLISENSE__)
 
+// IWYU pragma: begin_exports
+
 #include "HAL/Platform.h"
 #include "Templates/EnableIf.h"
 #include "Templates/NonNullPointer.h"
@@ -40,6 +42,7 @@
 #include "VerseVM/VVMUnreachable.h"
 #include "VerseVM/VVMValue.h"
 #include "VerseVM/VVMVerseClass.h"
+#include "VerseVM/VVMVerseEnum.h"
 
 enum class EVerseFalse : uint8;
 enum class EVerseTrue : uint8;
@@ -49,6 +52,8 @@ template <typename FunctionType>
 struct TVerseFunction;
 template <typename InterfaceProxyType>
 struct TInterfaceInstance;
+
+// IWYU pragma: end_exports
 
 namespace Verse
 {
@@ -303,6 +308,7 @@ struct AUTORTFM_DISABLE FNativeConverter
 	static FOpResult FromVValue(FAllocationContext Context, const VValue Value, TFromVValue<EVerseTrue>& OutNative)
 	{
 		V_REQUIRE_CONCRETE(Value);
+		OutNative.Value = EVerseTrue::Value;
 		return {FOpResult::Return};
 	}
 
@@ -376,9 +382,19 @@ struct AUTORTFM_DISABLE FNativeConverter
 	{
 		V_REQUIRE_CONCRETE(Value);
 		V_DIE_UNLESS(Value.IsCellOfType<VArrayBase>());
+		VArrayBase& Array = Value.StaticCast<VArrayBase>();
 		// TODO: Error on invalid UTF-8 and interior nuls.
-		OutNative.Value = Value.StaticCast<VArrayBase>().AsStringView();
-		return {FOpResult::Return};
+		if (TOptional<FUtf8StringView> View = Array.AsOptionalStringView())
+		{
+			OutNative.Value = *View;
+			return {FOpResult::Return};
+		}
+		if (TOptional<FUtf8String> String = Array.AsOptionalUtf8String())
+		{
+			OutNative.Value = MoveTemp(*String);
+			return {FOpResult::Return};
+		}
+		V_DIE("Unable to convert array to string");
 	}
 
 	static FOpResult FromVValue(FAllocationContext Context, const VValue Value, TFromVValue<UTF8CHAR>& OutNative)
@@ -555,5 +571,18 @@ struct AUTORTFM_DISABLE FNativeConverter
 };
 
 } // namespace Verse
+
+template <typename NativeType>
+NativeType FVRestValueProperty::GetVersePropertyValue_InContainer(const void* Container) const
+{
+	return AutoRTFM::Open([this, Container] {
+		Verse::FRunningContext Context = Verse::FRunningContextPromise{};
+		Verse::VRestValue* RestValue = const_cast<Verse::VRestValue*>(GetPropertyValuePtr_InContainer(Container));
+		Verse::TFromVValue<NativeType> NativeValue;
+		Verse::FOpResult Result = Verse::FNativeConverter::FromVValue(Context, RestValue->Get(Context), NativeValue);
+		V_DIE_UNLESS(Result.IsReturn());
+		return NativeValue.GetValue();
+	});
+}
 
 #endif // !WITH_VERSE_BPVM || defined(__INTELLISENSE__)

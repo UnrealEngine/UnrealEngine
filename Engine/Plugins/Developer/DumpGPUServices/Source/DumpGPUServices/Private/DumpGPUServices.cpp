@@ -48,7 +48,7 @@ void FDumpGPUServices::StartupModule()
 	if (UploadProvider)
 	{
 		IDumpGPUUploadServiceProvider::GProvider = UploadProvider;
-		UE_LOG(LogDumpGPUServices, Display, TEXT("DumpGPU upload service set up with %s"), *UploadURLPattern);
+		UE_LOGF(LogDumpGPUServices, Display, "DumpGPU upload service set up with %ls", *UploadURLPattern);
 	}
 }
 

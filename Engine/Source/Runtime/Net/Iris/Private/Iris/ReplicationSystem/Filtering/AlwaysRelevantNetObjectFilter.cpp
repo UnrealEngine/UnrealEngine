@@ -12,12 +12,12 @@ void UAlwaysRelevantNetObjectFilter::OnDeinit()
 {
 }
 
-bool UAlwaysRelevantNetObjectFilter::AddObject(uint32 ObjectIndex, FNetObjectFilterAddObjectParams& Params)
+bool UAlwaysRelevantNetObjectFilter::AddObject(UE::Net::FInternalNetRefIndex ObjectIndex, FNetObjectFilterAddObjectParams& Params)
 {
 	return true;
 }
 
-void UAlwaysRelevantNetObjectFilter::RemoveObject(uint32 ObjectIndex, const FNetObjectFilteringInfo& Info)
+void UAlwaysRelevantNetObjectFilter::RemoveObject(UE::Net::FInternalNetRefIndex ObjectIndex, const FNetObjectFilteringInfo& Info)
 {
 }
 
@@ -31,7 +31,7 @@ void UAlwaysRelevantNetObjectFilter::Filter(FNetObjectFilteringParams& Params)
 	Params.OutAllowedObjects.SetAllBits();
 }
 
-void UAlwaysRelevantNetObjectFilter::OnMaxInternalNetRefIndexIncreased(uint32 NewMaxInternalIndex)
+void UAlwaysRelevantNetObjectFilter::OnMaxInternalNetRefIndexIncreased(UE::Net::FInternalNetRefIndex NewMaxInternalIndex)
 {
 }
 

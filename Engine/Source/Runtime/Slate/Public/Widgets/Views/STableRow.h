@@ -87,6 +87,8 @@ class STableRow : public ITableRow, public SBorder
 {
 	static_assert(TIsValidListItem<ItemType>::Value, "Item type T must be UObjectBase*, TObjectPtr<>, TWeakObjectPtr<>, TSharedRef<>, or TSharedPtr<>.");
 
+	SLATE_DECLARE_WIDGET(STableRow, SBorder)
+	static inline SLATE_IMPLEMENT_WIDGET(STableRow)
 public:
 	/** Delegate signature for querying whether this FDragDropEvent will be handled by the drop target of type ItemType. */
 	DECLARE_DELEGATE_RetVal_ThreeParams(TOptional<EItemDropZone>, FOnCanAcceptDrop, const FDragDropEvent&, EItemDropZone, ItemType);
@@ -356,15 +358,15 @@ public:
 	}
 	int32 PaintDropIndicator( const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled ) const
 	{
-		if (ItemDropZone.IsSet())
+		if (GetItemDropZone().IsSet())
 		{
 			if (PaintDropIndicatorEvent.IsBound())
 			{
-				return PaintDropIndicatorEvent.Execute(ItemDropZone.GetValue(), Args, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId, InWidgetStyle, bParentEnabled);
+				return PaintDropIndicatorEvent.Execute(GetItemDropZone().GetValue(), Args, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId, InWidgetStyle, bParentEnabled);
 			}
 			else
 			{
-				return OnPaintDropIndicator(ItemDropZone.GetValue(), Args, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId, InWidgetStyle, bParentEnabled);
+				return OnPaintDropIndicator(GetItemDropZone().GetValue(), Args, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId, InWidgetStyle, bParentEnabled);
 			}
 		}
 
@@ -737,7 +739,7 @@ public:
 
 	virtual void OnDragLeave(FDragDropEvent const& DragDropEvent) override
 	{
-		ItemDropZone = TOptional<EItemDropZone>();
+		SetItemDropZone(TOptional<EItemDropZone>());
 
 		if (OnDragLeave_Handler.IsBound())
 		{
@@ -774,7 +776,7 @@ public:
 			const FVector2f LocalPointerPos = MyGeometry.AbsoluteToLocal(DragDropEvent.GetScreenSpacePosition());
 			const EItemDropZone ItemHoverZone = ZoneFromPointerPosition(LocalPointerPos, MyGeometry.GetLocalSize(), OwnerTable->Private_GetOrientation());
 
-			ItemDropZone = [ItemHoverZone, DragDropEvent, this]()
+			SetItemDropZone([ItemHoverZone, DragDropEvent, this]()
 			{
 				TSharedRef< ITypedTableView<ItemType> > OwnerTable = OwnerTablePtr.Pin().ToSharedRef();
 				if (const TObjectPtrWrapTypeOf<ItemType>* MyItemPtr = GetItemForThis(OwnerTable))
@@ -783,7 +785,7 @@ public:
 				}
 
 				return TOptional<EItemDropZone>();
-			}();
+			}());
 
 			return FReply::Handled();
 		}
@@ -803,7 +805,7 @@ public:
 				const TSharedRef< ITypedTableView<ItemType> > OwnerTable = OwnerTablePtr.Pin().ToSharedRef();
 
 				// A drop finishes the drag/drop operation, so we are no longer providing any feedback.
-				ItemDropZone = TOptional<EItemDropZone>();
+				SetItemDropZone(TOptional<EItemDropZone>());
 
 				// Find item associated with this widget.
 				if (const TObjectPtrWrapTypeOf<ItemType>* MyItemPtr = GetItemForThis(OwnerTable))
@@ -1127,7 +1129,8 @@ public:
 		: IndexInList(0)
 		, bShowSelection(true)
 		, SignalSelectionMode( ETableRowSignalSelectionMode::Deferred )
-	{ 
+		, ItemDropZoneAttribute(*this, TOptional<EItemDropZone>())
+	{
 #if WITH_ACCESSIBILITY
 		// As the contents of table rows could be anything,
 		// Ideally, somebody would assign a custom label to each table row with non-accessible content.
@@ -1235,6 +1238,14 @@ protected:
 	}
 
 protected:
+	const TOptional<EItemDropZone>& GetItemDropZone() const { return ItemDropZoneAttribute.Get(); }
+	void SetItemDropZone(TOptional<EItemDropZone> InItemDropZone) { ItemDropZoneAttribute.Assign(*this, MoveTemp(InItemDropZone)); }
+	TSlateAttributeRef<TOptional<EItemDropZone>> GetItemDropZoneAttribute() const
+	{
+		return TSlateAttributeRef<TOptional<EItemDropZone>>{SharedThis(this), ItemDropZoneAttribute};
+	}
+
+protected:
 
 	/** The list that owns this Selectable */
 	TWeakPtr< ITypedTableView<ItemType> > OwnerTablePtr;
@@ -1266,8 +1277,11 @@ protected:
 	/** Optional delegate for painting drop indicators */
 	FOnPaintDropIndicator PaintDropIndicatorEvent;
 
+#if WITH_EDITORONLY_DATA
 	/** Are we currently dragging/dropping over this item? */
+	UE_DEPRECATED(5.8, "Use GetItemDropZone / SetItemDropZone / GetItemDropZoneAttribute.")
 	TOptional<EItemDropZone> ItemDropZone;
+#endif
 
 	/** Delegate triggered when a user starts to drag a list item */
 	FOnDragDetected OnDragDetected_Handler;
@@ -1299,7 +1313,16 @@ protected:
 
 private:
 	bool bShowWires;
+
+	/** Are we currently dragging/dropping over this item? */
+	TSlateAttribute<TOptional<EItemDropZone>> ItemDropZoneAttribute;
 };
+
+template<typename ItemType>
+inline void STableRow<ItemType>::PrivateRegisterAttributes(FSlateAttributeInitializer& AttributeInitializer)
+{
+	SLATE_ADD_MEMBER_ATTRIBUTE_DEFINITION(AttributeInitializer, ItemDropZoneAttribute, EInvalidateWidgetReason::Paint);
+}
 
 
 template<typename ItemType>

@@ -37,7 +37,7 @@ public:
 	FIoStatus Resolve(TConstArrayView<FString> HostUrls);
 	
 	void Connect(int32 HostIndex);
-	void Disconnect();
+	bool Disconnect();
 
 	enum class EReconnectionResult : uint8
 	{
@@ -46,7 +46,7 @@ public:
 		FailedToConnect,
 	};
 
-	EReconnectionResult AttemptReconnection(uint32 TimeoutMs, std::atomic_bool& CancellationToken);
+	EReconnectionResult AttemptReconnection(bool bForce, uint32 TimeoutMs, std::atomic_bool& CancellationToken);
 
 	void OnSuccessfulResponse();
 	bool OnFailedResponse();
@@ -58,12 +58,13 @@ public:
 
 	TConstArrayView<FAnsiString> GetHostUrls() const;
 private:
+	friend class FHostGroupManager;
 	FIASHostGroup(FSharedImpl&& Impl);
 
 	void SetPrimaryHost(int32 Index) const;
+	void TrySetTestPath(FAnsiStringView TestPath);
 
 	FSharedImpl Impl;
-	
 };
 
 class FHostGroupManager final
@@ -82,6 +83,10 @@ public:
 	TIoStatusOr<FIASHostGroup> Register(FName Name, TConstArrayView<FAnsiString> HostUrls); // <- Resolved
 
 	FIASHostGroup Find(FName Name);
+	void TrySetTestPath(FName Name, FAnsiStringView TestPath);
+
+	/** Returns true if we have tried to resolve at least one hostgroup and false if there are currently no hostgroups */
+	bool ResolveInitialConnection(uint32 TimeoutMs, std::atomic_bool& CancellationToken);
 
 	void ForEachHostGroup(TFunctionRef<void (const FIASHostGroup&)> Callback) const;
 

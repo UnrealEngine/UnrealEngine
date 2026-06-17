@@ -3,11 +3,95 @@
 #pragma once 
 
 #include "AutoRTFM.h"
+#include "CoreGlobals.h"
 #include "HAL/ThreadSafeCounter.h"
 #include "PrimitiveComponentId.h"
+#include "Templates/RefCounting.h"
 
 class FPrimitiveSceneProxy;
 struct FActorLastRenderTime;
+
+// An attachment counter is a thread-safe counter that is only ever
+// incremented on the game thread, and decremented on the rendering
+// thread.
+//
+// It also supports transactions, and will undo any increments on the
+// game thread if a transaction aborts.
+struct FAttachmentCounter final
+{
+	UE_NONCOPYABLE(FAttachmentCounter);
+
+	AUTORTFM_OPEN FAttachmentCounter() = default;
+
+#if UE_AUTORTFM
+	void Increment()
+	{
+		// TODO: should we `check(IsInGameThread());`?
+
+		UE_AUTORTFM_OPEN
+		{
+			Payload->Payload++;
+		};
+
+		UE_AUTORTFM_ONABORT(this)
+		{
+			Payload->Payload--;
+		};
+	}
+
+	void Decrement()
+	{
+		// TODO: should we `check(IsInRenderingThread());`?
+		AutoRTFM::UnreachableIfClosed("Should only be decremented on the render thread in the open");
+		Payload->Payload--;
+	}
+
+	int32 GetValue() const
+	{
+		int32 Result = 0;
+
+		UE_AUTORTFM_OPEN
+		{
+			Result = Payload->Payload;
+		};
+
+		return Result;
+	}
+private:
+
+	// Under AutoRTFM because we are creating and *sometimes* destroying
+	// `FAttachmentCounter`'s in the same transaction, we need it to be
+	// heap allocated, so that the memory doesn't just instantly go away
+	// and our on-abort handlers would then use-after-free.
+	struct FPayload final : public UE::Private::FQueryableRefCountedObject
+	{
+		std::atomic<int32> Payload = 0;
+	};
+
+	TRefCountPtr<FPayload> Payload = new FPayload();
+
+#else
+
+	void Increment()
+	{
+		// TODO: should we `check(IsInGameThread());`?
+		Payload++;
+	}
+
+	void Decrement()
+	{
+		// TODO: should we `check(IsInRenderingThread());`?
+		Payload--;
+	}
+
+	int32 GetValue() const
+	{
+		return Payload;
+	}
+private:
+	std::atomic<int32> Payload = 0;
+#endif
+};
 
 /*
  * All the necessary information for scene primitive to component feedback 
@@ -22,10 +106,12 @@ struct FPrimitiveSceneInfoData
 	 * from the render thread, which is up to a frame behind the game thread, so you should allow this time to
 	 * be at least a frame behind the game thread's world time before you consider the actor non-visible.
 	 */
-	mutable float LastRenderTime = -1000.0f;
+	UE_DEPRECATED(5.8, "Use GetLastRenderTime/SetLastRenderTime instead.")
+	mutable std::atomic<float> LastRenderTime = -1000.0f;
 
 	/** Same as LastRenderTime but only updated if the component is on screen. Used by the texture streamer. */
-	mutable float LastRenderTimeOnScreen = -1000.0f;
+	UE_DEPRECATED(5.8, "Use GetLastRenderTimeOnScreen/SetLastRenderTimeOnScreen instead.")
+	mutable std::atomic<float> LastRenderTimeOnScreen = -1000.0f;
 
 	/**
 	* Incremented by the main thread before being attached to the scene, decremented
@@ -47,7 +133,7 @@ struct FPrimitiveSceneInfoData
 	*                             for AttachmentCounter to be larger than 1, e.g.
 	*                             during reattachment.
 	*/
-	FThreadSafeCounter AttachmentCounter;
+	FAttachmentCounter AttachmentCounter;
 
 	/** Used by the renderer, to identify a primitive across re-registers. */
 	FPrimitiveComponentId PrimitiveSceneId;
@@ -72,6 +158,34 @@ struct FPrimitiveSceneInfoData
 
 	ENGINE_API void SetLastRenderTime(float InLastRenderTime, bool bUpdateLastRenderTimeOnScreen) const;
 
+	float GetLastRenderTime() const
+	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		return LastRenderTime.load(std::memory_order_relaxed);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
+
+	void SetLastRenderTime(float InTime) const
+	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		LastRenderTime.store(InTime, std::memory_order_relaxed);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
+
+	float GetLastRenderTimeOnScreen() const
+	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		return LastRenderTimeOnScreen.load(std::memory_order_relaxed);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
+
+	void SetLastRenderTimeOnScreen(float InTime) const
+	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		LastRenderTimeOnScreen.store(InTime, std::memory_order_relaxed);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
+
 protected:
 
 	/** Next id to be used by a component. */
@@ -85,7 +199,3 @@ public:
 		PrimitiveSceneId.PrimIDValue = AutoRTFM::Open([] { return NextPrimitiveId.Increment(); });
 	}
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_5
-#include "RendererInterface.h"
-#endif

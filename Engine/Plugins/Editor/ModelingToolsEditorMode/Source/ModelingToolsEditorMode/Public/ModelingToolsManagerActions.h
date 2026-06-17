@@ -203,6 +203,7 @@ public:
 	TSharedPtr<FUICommandInfo> SelectionMeshTypes_StaticMeshes;
 	TSharedPtr<FUICommandInfo> SelectionLocking;
 	TSharedPtr<FUICommandInfo> SelectionHitBackFaces;
+	TSharedPtr<FUICommandInfo> SelectionEnableSoftSelection;
 
 	TSharedPtr<FUICommandInfo> AddToFavorites;
 	TSharedPtr<FUICommandInfo> RemoveFromFavorites;

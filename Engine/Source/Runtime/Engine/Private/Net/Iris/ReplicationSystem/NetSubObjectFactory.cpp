@@ -31,7 +31,7 @@ namespace UE::Net::Private
 		TEXT("Log a warning when a subobject's original outer is not found on the client and replaced with the RootObject.")
 	);
 
-	static FName SubObjectFactoryName(TEXT("NetSubObjectFactory"));
+	static FName SubObjectFactoryName("NetSubObjectFactory");
 }
 
 FName UNetSubObjectFactory::GetFactoryName()
@@ -89,7 +89,7 @@ bool UNetSubObjectFactory::FillDynamicHeader(UE::Net::FNetDynamicSubObjectCreati
 
 		if (!DynamicHeader->TemplateReference.GetRefHandle().IsStatic())
 		{
-			UE_LOG(LogIris, Error, TEXT("Archetype %s for subobject %s (%s) should be a stable name otherwise the client can't use it"), *GetNameSafe(Archetype), *Bridge->PrintObjectFromNetRefHandle(Handle), *GetNameSafe(SubObject->GetClass()->GetAuthoritativeClass()));
+			UE_LOGF(LogIris, Error, "Archetype %ls for subobject %ls (%ls) should be a stable name otherwise the client can't use it", *GetNameSafe(Archetype), *Bridge->PrintObjectFromNetRefHandle(Handle), *GetNameSafe(SubObject->GetClass()->GetAuthoritativeClass()));
 			return false;
 		}
 	}
@@ -117,7 +117,7 @@ bool UNetSubObjectFactory::FillDynamicHeader(UE::Net::FNetDynamicSubObjectCreati
 			// If the Outer is not net-referenceable, use the RootObject instead
 			if (!DynamicHeader->OuterReference.IsValid())
 			{
-				UE_CLOG(bWarnWhenOuterIsReplaced, LogIris, Warning, TEXT("UNetSubObjectFactory::CreateAndFillHeader subobject: %s has an Outer: %s that is not stable or replicated. Clients will use RootObject: %s as the Outer instead"), 
+				UE_CLOGF(bWarnWhenOuterIsReplaced, LogIris, Warning, "UNetSubObjectFactory::CreateAndFillHeader subobject: %ls has an Outer: %ls that is not stable or replicated. Clients will use RootObject: %ls as the Outer instead", 
 					*Bridge->PrintObjectFromNetRefHandle(Handle), 
 					*GetNameSafe(OuterObject),
 					*GetNameSafe(RootObject));
@@ -167,12 +167,19 @@ UNetSubObjectFactory::FInstantiateResult UNetSubObjectFactory::InstantiateReplic
 
 		if (!SubObject)
 		{
-			UE_LOG(LogIris, Error, TEXT("UNetSubObjectFactory::InstantiateReplicatedObjectFromHeader %s: Failed to find static or stable name object referenced by SubObject: %s, Owner: %s, RootObject: %s"), 
-			*Context.Handle.ToString(), *Bridge->DescribeObjectReference(SubObjectHeader->ObjectReference, Context.ResolveContext), *Bridge->PrintObjectFromNetRefHandle(Context.RootObjectOfSubObject), *GetPathNameSafe(Bridge->GetReplicatedObject(Context.RootObjectOfSubObject)));
-			return FInstantiateResult();
+			FInstantiateResult InstantiateResult;
+			if (UE_LOG_ACTIVE(LogIris, Error))
+			{
+				const FString SubObjectReferenceStr = Bridge->DescribeObjectReference(SubObjectHeader->ObjectReference, Context.ResolveContext);
+				const FString OwnerStr = Bridge->PrintObjectFromNetRefHandle(Context.RootObjectOfSubObject);
+				const FString RootObjectStr = GetPathNameSafe(Bridge->GetReplicatedObject(Context.RootObjectOfSubObject));
+				UE_LOGF(LogIris, Error, "UNetSubObjectFactory::InstantiateReplicatedObjectFromHeader %ls: Failed to find static or stable name object referenced by SubObject: %ls, Owner: %ls, RootObject: %ls", *Context.Handle.ToString(), *SubObjectReferenceStr, *OwnerStr, *RootObjectStr);
+				InstantiateResult.FailureDiagnosticMessage = FString::Printf(TEXT("Static subobject not found. SubObjectReference: %s, Owner: %s, RootObject: %s"), *SubObjectReferenceStr, *OwnerStr, *RootObjectStr);
+			}
+			return InstantiateResult;
 		}
 
-		UE_LOG(LogIris, Verbose, TEXT("UNetSubObjectFactory::InstantiateReplicatedObjectFromHeader %s: Found static or stable name SubObject using path %s"), *Context.Handle.ToString(), ToCStr(SubObject->GetPathName()));
+		UE_LOGF(LogIris, Verbose, "UNetSubObjectFactory::InstantiateReplicatedObjectFromHeader %ls: Found static or stable name SubObject using path %ls", *Context.Handle.ToString(), ToCStr(SubObject->GetPathName()));
 
 		return FInstantiateResult{ .Instance = SubObject };
 	}
@@ -187,9 +194,17 @@ UNetSubObjectFactory::FInstantiateResult UNetSubObjectFactory::InstantiateReplic
 	UObject* Template = Bridge->ResolveObjectReference(SubObjectHeader->TemplateReference, Context.ResolveContext);
 	if (!Template)
 	{
-		UE_LOG(LogIris, Error, TEXT("UNetSubObjectFactory::InstantiateReplicatedObjectFromHeader Unable to resolve template: %s, cannot instantiate dynamic subobject %s"), *Bridge->DescribeObjectReference(SubObjectHeader->TemplateReference, Context.ResolveContext), *Context.Handle.ToString());
+		FInstantiateResult InstantiateResult;
+		if (UE_LOG_ACTIVE(LogIris, Error))
+		{
+			const FString TemplateReferenceStr = Bridge->DescribeObjectReference(SubObjectHeader->TemplateReference, Context.ResolveContext);
+			UE_LOGF(LogIris, Error, "UNetSubObjectFactory::InstantiateReplicatedObjectFromHeader Unable to resolve template: %ls, cannot instantiate dynamic subobject %ls", *TemplateReferenceStr, *Context.Handle.ToString());
+			InstantiateResult.FailureDiagnosticMessage = FString::Printf(TEXT("Dynamic subobject template not found. TemplateReference: %s"), *TemplateReferenceStr);
+		}
+
 		ensure(Template);
-		return FInstantiateResult();
+
+		return InstantiateResult;
 	}
 			
 	// Find the proper Outer
@@ -211,7 +226,7 @@ UNetSubObjectFactory::FInstantiateResult UNetSubObjectFactory::InstantiateReplic
 			// Fallback to the rootobject instead
 			OuterObject = RootObject;
 
-			UE_CLOG(bWarnWhenOuterIsReplaced, LogIris, Warning, TEXT("UNetSubObjectFactory::InstantiateReplicatedObjectFromHeader Failed to find Outer %s for dynamic subobject %s (template: %s). Original outer will be replaced with %s instead."), *Bridge->DescribeObjectReference(SubObjectHeader->OuterReference, Context.ResolveContext), *Context.Handle.ToString(), *GetNameSafe(Template), *GetNameSafe(RootObject));
+			UE_CLOGF(bWarnWhenOuterIsReplaced, LogIris, Warning, "UNetSubObjectFactory::InstantiateReplicatedObjectFromHeader Failed to find Outer %ls for dynamic subobject %ls (template: %ls). Original outer will be replaced with %ls instead.", *Bridge->DescribeObjectReference(SubObjectHeader->OuterReference, Context.ResolveContext), *Context.Handle.ToString(), *GetNameSafe(Template), *GetNameSafe(RootObject));
 		}
 	}
 
@@ -232,7 +247,7 @@ UNetSubObjectFactory::FInstantiateResult UNetSubObjectFactory::InstantiateReplic
 		.Template = Template, // Force the template to be used as the default init state source. It's possible GetArchetype() will be different then the template
 	};
 
-	// We must defer call OnSubObjectCreatedFromReplication after the state has been applied to the owning actor in order to behave like old system.
+	// Call OnSubObjectCreatedFromReplication after the state has been applied to the owning actor
 	Result.Flags |= EReplicationBridgeCreateNetRefHandleResultFlags::ShouldCallSubObjectCreatedFromReplication;
 
 	// Created objects may be destroyed.
@@ -258,37 +273,44 @@ void UNetSubObjectFactory::SubObjectCreatedFromReplication(UE::Net::FNetRefHandl
 	ensureMsgf(false, TEXT("NetSubObjectFactory::SubObjectCreatedFromReplication should never be called since subobjects cannot have their own subobject list. RootObject: %s, SubObjectCreated: %s"), *Bridge->PrintObjectFromNetRefHandle(RootObject), *Bridge->PrintObjectFromNetRefHandle(SubObjectCreated));
 }
 
-void UNetSubObjectFactory::DetachedFromReplication(const FDestroyedContext& Context)
+void UNetSubObjectFactory::DetachedFromReplication(const FDetachContext& Context, const TOptional<FSubObjectDetachContext>& SubObjectContext)
 {
-	// If the SubObject is being torn off it is up to owning actor to clean it up properly
-	if (Context.DestroyReason == EReplicationBridgeDestroyInstanceReason::TearOff)
+	using namespace UE::Net;
+
+	UObject* DetachedSubObject = Context.DetachedInstance;
+	if (!DetachedSubObject)
 	{
+		// The instance has already been detached, nothing else to do here
 		return;
 	}
 
-	if (Context.DestroyReason == EReplicationBridgeDestroyInstanceReason::DoNotDestroy)
+	if (Context.Reason == EDetachReason::TornOff)
+	{
+		// If the SubObject is being torn off it is up to owning actor to clean it up properly
+		return;
+	}
+
+	if (!SubObjectContext.IsSet())
+	{
+		ensureMsgf(false, TEXT("The SubObjectContext should always exist for the NetSubObjectFactory"));
+		return;
+	}
+
+	const bool bIsStableSubObject = DetachedSubObject->IsNameStableForNetworking();
+
+	//TODO: Handle StaticDestroyed reason
+	const bool bCanBeDestroyed = !bIsStableSubObject;
+
+	//TODO: Decide if there are conditions where we could do things differently here when looking at the root object detach reason...
+
+	if (!bCanBeDestroyed)
 	{
 		// Nothing to do if the subobject shouldn't be destroyed
 		return;
 	}
 
-	if (!EnumHasAnyFlags(Context.DestroyFlags, EReplicationBridgeDestroyInstanceFlags::AllowDestroyInstanceFromRemote))
-	{
-		return;
-	}
-
-	// Find the subobject owner and trigger the callback. 
-    // TODO: This should be moved to NetFactorFactory::SubObjectDetachedFromReplication
-	if (AActor* ActorOwner = Cast<AActor>(Context.RootObject))
-	{
-		if (ensureMsgf(IsValid(ActorOwner) && !ActorOwner->IsUnreachable(), TEXT("UEngineReplicationBridge::DestroyInstanceFromRemote Destroyed subobject: %s has an invalid owner: %s"), *GetNameSafe(Context.DestroyedInstance), *GetPathNameSafe(Context.RootObject)))
-		{
-			ActorOwner->OnSubobjectDestroyFromReplication(Context.DestroyedInstance);
-		}
-	}
-
-	Context.DestroyedInstance->PreDestroyFromReplication();
-	Context.DestroyedInstance->MarkAsGarbage();
+	DetachedSubObject->PreDestroyFromReplication();
+	DetachedSubObject->MarkAsGarbage();
 }
 
 TOptional<UNetObjectFactory::FWorldInfoData> UNetSubObjectFactory::GetWorldInfo(const FWorldInfoContext& Context) const
@@ -297,10 +319,9 @@ TOptional<UNetObjectFactory::FWorldInfoData> UNetSubObjectFactory::GetWorldInfo(
 	return NullOpt;
 }
 
-float UNetSubObjectFactory::GetPollFrequency(UE::Net::FNetRefHandle RootObjectHandle, UObject* RootObjectInstance)
+void UNetSubObjectFactory::FillRootObjectReplicationParams(const UE::Net::FRootObjectReplicationParamsContext& Context, UE::Net::FRootObjectReplicationParams&)
 {
-	ensureMsgf(false, TEXT("UNetSubObjectFactory::GetPollFrequency called but subobjects should never support this. Instance: %s, NetRefHandle: %s"), *GetNameSafe(RootObjectInstance), *Bridge->PrintObjectFromNetRefHandle(RootObjectHandle));
-	return 100.0f;
+	ensureMsgf(false, TEXT("UNetSubObjectFactory::FillRootObjectReplicationParams called but subobjects should never support this. Instance: %s"), *GetNameSafe(Context.Object));
 }
 
 //------------------------------------------------------------------------

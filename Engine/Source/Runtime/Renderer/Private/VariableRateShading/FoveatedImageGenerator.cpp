@@ -12,6 +12,7 @@
 #include "IEyeTracker.h"
 #include "IHeadMountedDisplay.h"
 #include "SceneRendering.h"
+#include "UnrealEngine.h"
 
 /* CVar values used to control generator behavior */
 
@@ -253,8 +254,9 @@ bool FFoveatedImageGenerator::IsEnabled() const
 
 bool FFoveatedImageGenerator::IsSupportedByView(const FSceneView& View) const
 {
-	// Only used for XR views
-	return true; // IStereoRendering::IsStereoEyeView(View);
+	// On desktop, we always use palette rates, but may want this available for Software VRS even if DataType == VRSImage_Unsupported
+	// On mobile, we may use palette or fractional rates, and this generator currently only supports palette rates
+	return !IsMobilePlatform(View.GetShaderPlatform()) || GRHIVariableRateShadingImageDataType == VRSImage_Palette;
 }
 
 FVariableRateShadingImageManager::EVRSSourceType FFoveatedImageGenerator::GetType() const

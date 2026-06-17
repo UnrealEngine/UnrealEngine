@@ -66,7 +66,7 @@ namespace UE::VCamCoreEditor
 			Widget->UpdateConnectionTargets(NewConnectionTargets, bReinitializeOnSuccess, Result);
 		}
 		
-		UE_CLOG(Result == EConnectionUpdateResult::NoConnectionsUpdated, LogVCamEditor, Warning, TEXT("Failed to update connection %s"), *ConnectionName.ToString());
+		UE_CLOGF(Result == EConnectionUpdateResult::NoConnectionsUpdated, LogVCamEditor, Warning, "Failed to update connection %ls", *ConnectionName.ToString());
 	}
 }
 

@@ -42,7 +42,6 @@
 	#define CONFIG_GATHER_INPUT_LAYOUT (GATHER_INPUT_LAYOUT_RGB_COC)
 #endif
 
-#define CONFIG_WAVE_BROADCAST_REDUCTION 0
 
 // Configures the neighborhood analysis method to use for slight out of focus early out.
 #if COMPILER_SUPPORTS_WAVE_BIT_ORAND && (COMPILER_PSSL || XBOXONE_PROFILE)
@@ -62,11 +61,10 @@
 
 //------------------------------------------------------- PARAMETERS
 
-uint4 ViewportRect;
+uint2 PassViewSize;
 float4 ScatteringViewportSize;
 float ScatteringScaling;
 uint MaxScatteringGroupCount;
-float2 MaxInputBufferUV;
 float MinScatteringCocRadius;
 float PreProcessingToProcessingCocRadiusFactor;
 float BokehGatherDistinctionLimit;
@@ -78,11 +76,13 @@ float BarrelRadius;
 float BarrelLength;
 uint4 MatteBoxPlanes[MAX_MATTE_BOX_FLAGS];
 
-float4 GatherInputSize;
+float4 GatherInputExtentAndInvExtent;
+float4 GatherInputViewRectUV;
 Texture2D GatherInput_SceneColor;
 Texture2D GatherInput_SeparateCoc;
 
-float4 QuarterResGatherInputSize;
+float4 QuarterResGatherInputExtentAndInvExtent;
+float4 QuarterResGatherInputViewRectUV;
 Texture2D QuarterResGatherInput_SceneColor;
 
 
@@ -133,12 +133,23 @@ groupshared float4 GroupSharedArray[THREADGROUP_TOTALSIZE];
 
 //------------------------------------------------------- FUNCTIONS
 
-// Reduce using GroupSharedArray
-void ReduceOperator(FCocDownsampleParams DownsampleParams, uint OutId, uint ReduceBankSize)
+struct FReductionInput
 {
-	// Gather the 4 imput samples. Eaches samples are on banks of size <ReduceBankSize> for coherent LDS memory access.
 	float4 Colors[4];
 	float CocRadii[4];
+};
+
+struct FReductionOutput
+{
+	float4 Color;
+	float CocRadius;
+};
+
+FReductionInput ReadReductionInputFromLDS(uint OutId, uint ReduceBankSize)
+{
+	FReductionInput Result;
+
+	// Gather the 4 input samples. Eaches samples are on banks of size <ReduceBankSize> for coherent LDS memory access.
 	UNROLL
 	for (uint i = 0; i < 4; i++)
 	{
@@ -146,36 +157,47 @@ void ReduceOperator(FCocDownsampleParams DownsampleParams, uint OutId, uint Redu
 		
 		#if CONFIG_GATHER_INPUT_LAYOUT == GATHER_INPUT_LAYOUT_RGB_ALPHA_COC
 		{
-			Colors[i] = GroupSharedArray[InSharedId];
-			CocRadii[i] = GroupSharedArray2[InSharedId];
+			Result.Colors[i] = GroupSharedArray[InSharedId];
+			Result.CocRadii[i] = GroupSharedArray2[InSharedId];
 		}
 		#else
 		{
-			Colors[i] = GroupSharedArray[InSharedId];
-			CocRadii[i] = Colors[i].a;
+			Result.Colors[i] = GroupSharedArray[InSharedId];
+			Result.CocRadii[i] = Result.Colors[i].a;
 		}
 		#endif
 	}
 
-	// Downsample the 4 sample to one according to Coc.
-	float4 OutColor;
-	float OutCocRadius;
-	DownsampleSceneColorWithCoc(DownsampleParams, Colors, CocRadii, OutColor, OutCocRadius); 
-	
-	// Technically need a barrier, but in practice with a warp size >= 32, no need.
-	// GroupMemoryBarrierWithGroupSync();
-		
+	return Result;
+}
+
+void WriteReductionOutputToLDS(FReductionOutput Output, uint OutId)
+{
 	// Output to shared memory.
 	#if CONFIG_GATHER_INPUT_LAYOUT == GATHER_INPUT_LAYOUT_RGB_ALPHA_COC
 	{
-		GroupSharedArray[OutId] = OutColor;
-		GroupSharedArray2[OutId] = OutCocRadius;
+		GroupSharedArray[OutId] = Output.Color;
+		GroupSharedArray2[OutId] = Output.CocRadius;
 	}
 	#else
 	{
-		GroupSharedArray[OutId] = float4(OutColor.rgb, OutCocRadius);
+		GroupSharedArray[OutId] = float4(Output.Color.rgb, Output.CocRadius);
 	}
 	#endif
+}
+
+FReductionOutput ReduceOperator(FReductionInput Input, FCocDownsampleParams DownsampleParams, uint OutId)
+{
+	// Downsample the 4 sample to one according to Coc.
+	float4 OutColor;
+	float OutCocRadius;
+	DownsampleSceneColorWithCoc(DownsampleParams, Input.Colors, Input.CocRadii, OutColor, OutCocRadius); 
+
+	FReductionOutput Output;
+	Output.Color = OutColor;
+	Output.CocRadius = OutCocRadius;
+
+	return Output;
 }
 
 // Output buffer.
@@ -307,6 +329,8 @@ void ReduceCS(
 	uint2 GroupId : SV_GroupID,
 	uint GroupThreadIndex : SV_GroupIndex) 
 {
+	ResolvedView = ResolveView();
+
 	// Init LDS.
 	#if (DIM_HYBRID_SCATTER_FGD || DIM_HYBRID_SCATTER_BGD) && SCATTER_ALLOC_METHOD == SCATTER_ALLOC_METHOD_ATOMIC
 	{
@@ -338,11 +362,11 @@ void ReduceCS(
 
 	uint2 DispatchThreadId = THREADGROUP_TILE_SIZE * GroupId + GroupThreadId;
 	
-	float2 BufferUV = (DispatchThreadId + 0.5) * GatherInputSize.zw;
-
-	if (true)
+	float2 BufferUV;
 	{
-		BufferUV = min(BufferUV, MaxInputBufferUV);
+		float2 PixelPosition = DispatchThreadId + 0.5;
+		BufferUV = GatherInputViewRectUV.xy + (PixelPosition * GatherInputExtentAndInvExtent.zw);
+		BufferUV = clamp(BufferUV, GatherInputViewRectUV.xy, GatherInputViewRectUV.zw);
 	}
 
 	// Fetch scene color.
@@ -381,16 +405,26 @@ void ReduceCS(
 		// is getting close to viewport edge.
 		float ScatterFactor;
 		{
+			float2 QuarterResBufferUV;
+			{
+				float2 FullResViewRectPixelSize = (GatherInputViewRectUV.zw - GatherInputViewRectUV.xy) * GatherInputExtentAndInvExtent.xy;
+				float2 QuarterResViewRectPixelSize = (QuarterResGatherInputViewRectUV.zw - QuarterResGatherInputViewRectUV.xy) * QuarterResGatherInputExtentAndInvExtent.xy;
+				float2 Rescale = QuarterResViewRectPixelSize / FullResViewRectPixelSize;
+
+				float2 PixelPosition = (BufferUV - GatherInputViewRectUV.xy) * GatherInputExtentAndInvExtent.xy * Rescale;
+				QuarterResBufferUV = QuarterResGatherInputViewRectUV.xy + (PixelPosition * QuarterResGatherInputExtentAndInvExtent.zw);
+			}
+
 			FHybridScatterInputs Parameters;
 			Parameters.NeighborhoodComparisonBuffer = QuarterResGatherInput_SceneColor;
-			Parameters.NeighborhoodComparisonBufferInvSize = QuarterResGatherInputSize.zw;
-			Parameters.NeighborhoodComparisonMaxBufferUV = MaxInputBufferUV;
+			Parameters.NeighborhoodComparisonBufferInvExtent = QuarterResGatherInputExtentAndInvExtent.zw;
+			Parameters.NeighborhoodComparisonViewRectUV = QuarterResGatherInputViewRectUV;
 
 			Parameters.FrameExposureScale = FrameExposureScale;
 
 			Parameters.Color = GatheredColor;
 			Parameters.CocRadius = ScatterCocRadius;
-			Parameters.BufferUV = BufferUV;
+			Parameters.BufferUV = QuarterResBufferUV;
 
 			ScatterFactor = ComputeLuminanceOnlyBasedScatterFactor(Parameters);
 
@@ -416,7 +450,7 @@ void ReduceCS(
 
 				float ClosestBorderDistance = float(min(
 					min(SvPosition.x, SvPosition.y),
-					min(ViewportRect.z - SvPosition.x, ViewportRect.w - SvPosition.y)));
+					min(PassViewSize.x - SvPosition.x, PassViewSize.y - SvPosition.y)));
 	
 				ScatterFactor *= saturate(ClosestBorderDistance - abs(ScatterCocRadius));
 			}
@@ -649,91 +683,42 @@ void ReduceCS(
 	DownsampleParams.FrameExposureScale = FrameExposureScale;
 	DownsampleParams.bDoColorBasedWeighting = false;
 
-	#if CONFIG_WAVE_BROADCAST_REDUCTION
+	// Store initial values to LDS to prepare for first reduction round
 	{
-		UNROLL
-		for (uint i = 0; i < (DIM_REDUCE_MIP_COUNT - 1); i++)
+		FReductionOutput ReductionInit;
+		ReductionInit.Color = GatheredColor;
+		ReductionInit.CocRadius = CocRadius;
+		WriteReductionOutputToLDS(ReductionInit, GroupThreadIndex);
+	}
+
+	// Output mip > 0 of the gathering pass.
+	UNROLL
+	for (int MipLevel = 1; MipLevel < DIM_REDUCE_MIP_COUNT; MipLevel++)
+	{
+		// Multiplier that needs to be applied on Coc computation to be resolution independent.
+		const uint TileSize = THREADGROUP_TILE_SIZE / (1u << MipLevel);
+		const uint ReduceBankSize = TileSize * TileSize;
+
+		DownsampleParams.CocRadiusMultiplier = 0.5 / float(1u << (MipLevel - 1));
+		
+		GroupMemoryBarrierWithGroupSync();
+
+		FReductionOutput ReductionOutput = (FReductionOutput)0;
+		if (GroupThreadIndex < ReduceBankSize)
 		{
-			// Multiplier that needs to be applied on Coc computation to be resolution independent.
-			DownsampleParams.CocRadiusMultiplier = 0.5 / float(1u << (i));
+			FReductionInput ReductionInput = ReadReductionInputFromLDS(GroupThreadIndex, ReduceBankSize);
+			ReductionOutput = ReduceOperator(ReductionInput, DownsampleParams, GroupThreadIndex);
+		}
+			
+		GroupMemoryBarrierWithGroupSync();
 
-			// Scale of the reduction within the 8x8 tile.
-			const uint ReductionScale = 1u << i;
-			
-			// Chooses output CoC across lanes.
-			float OutputCocRadius = DownsampleCoc_Wave8x8(CocRadius, ReductionScale);
-			
-			// Compute the sample's bilateral weight.
-			float SampleBilateralWeight = ComputeDownsamplingBilateralWeight(DownsampleParams, OutputCocRadius, CocRadius, GatheredColor.rgb);
-
-			// Weight sum the color across the lanes.
-			GatheredColor.r = Sum2x2WithinWave8x8(GatheredColor.r * SampleBilateralWeight, ReductionScale);
-			GatheredColor.g = Sum2x2WithinWave8x8(GatheredColor.g * SampleBilateralWeight, ReductionScale);
-			GatheredColor.b = Sum2x2WithinWave8x8(GatheredColor.b * SampleBilateralWeight, ReductionScale);
-			GatheredColor.a = Sum2x2WithinWave8x8(GatheredColor.a * SampleBilateralWeight, ReductionScale);
-			
-			// Compute normalising weight across lanes.
-			float InvTotalWeight = rcp(Sum2x2WithinWave8x8(SampleBilateralWeight, ReductionScale));
-			
-			// Normalize the color.
-			GatheredColor *= InvTotalWeight;
-			CocRadius = OutputCocRadius;
+		if (GroupThreadIndex < ReduceBankSize)
+		{
+			WriteReductionOutputToLDS(ReductionOutput, GroupThreadIndex);
 
 			// Output mip map.
 			OutputPixelId = OutputPixelId >> 1;
-			BRANCH
-			if (((DispatchThreadId.x | DispatchThreadId.y) & ((2u << i) - 1)) == 0)
-			{
-				OutputMipLevel(/* MipLevel = */ i + 1, OutputPixelId, GatheredColor, CocRadius);
-			}
+			OutputMipLevel(MipLevel, OutputPixelId, ReductionOutput.Color, ReductionOutput.CocRadius);
 		}
 	}
-	#else // !CONFIG_WAVE_BROADCAST_REDUCTION
-	{
-		// Store color to LDS for reduction.
-		#if CONFIG_GATHER_INPUT_LAYOUT == GATHER_INPUT_LAYOUT_RGB_ALPHA_COC
-		{
-			GroupSharedArray[GroupThreadIndex] = GatheredColor;
-			GroupSharedArray2[GroupThreadIndex] = CocRadius;
-		}
-		#else
-		{
-			GroupSharedArray[GroupThreadIndex] = float4(GatheredColor.rgb, CocRadius);
-		}
-		#endif
-
-		// Output mip > 0 of the gathering pass.
-		UNROLL
-		for (uint i = 0; i < (DIM_REDUCE_MIP_COUNT - 1); i++)
-		{
-			// Multiplier that needs to be applied on Coc computation to be resolution independent.
-			const uint TileSize = THREADGROUP_TILE_SIZE / (1u << (i + 1));
-			const uint ReduceBankSize = TileSize * TileSize;
-		
-			// GroupSharedArray has been written before.
-			GroupMemoryBarrierWithGroupSync();
-		
-			if (GroupThreadIndex < ReduceBankSize)
-			{
-				DownsampleParams.CocRadiusMultiplier = 0.5 / float(1u << (i));
-
-				// Reduce.
-				ReduceOperator(DownsampleParams, GroupThreadIndex, ReduceBankSize);
-
-				// Read LDS (compiler are generally smart here to actualy keep value on VGPR.
-				#if CONFIG_GATHER_INPUT_LAYOUT == GATHER_INPUT_LAYOUT_RGB_ALPHA_COC
-					float4 Color = GroupSharedArray[GroupThreadIndex];
-					float OutCocRadius = GroupSharedArray2[GroupThreadIndex];
-				#else
-					float4 Color = GroupSharedArray[GroupThreadIndex];
-					float OutCocRadius = GroupSharedArray[GroupThreadIndex].a;
-				#endif
-			
-				// Output mip map.
-				OutputPixelId = OutputPixelId >> 1;
-				OutputMipLevel(/* MipLevel = */ i + 1, OutputPixelId, Color, OutCocRadius);
-			}
-		}
-	}
-	#endif // !CONFIG_WAVE_BROADCAST_REDUCTION
 }

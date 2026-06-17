@@ -44,7 +44,8 @@ bool FDerivedDataGeometryCollectionCooker::Build(TArray<uint8>& OutData)
 		GeometryCollection.CacheMaterialDensity();
 		Collection->Serialize(ChaosAr);
 
-		if (false && ErrorReporter.EncounteredAnyErrors())
+		#if 0
+		if (ErrorReporter.EncounteredAnyErrors())
 		{
 			bool bAllErrorsHandled = !ErrorReporter.ContainsUnhandledError();
 			ErrorReporter.ReportError(*FString::Printf(TEXT("Could not cook content for Collection:%s"), *GeometryCollection.GetPathName()));
@@ -54,6 +55,7 @@ bool FDerivedDataGeometryCollectionCooker::Build(TArray<uint8>& OutData)
 			}
 			return false;	//Don't save into DDC if any errors found
 		}
+		#endif
 
 		return true;
 	}
@@ -63,7 +65,7 @@ bool FDerivedDataGeometryCollectionCooker::Build(TArray<uint8>& OutData)
 
 const TCHAR* FDerivedDataGeometryCollectionCooker::GetVersionString() const
 {
-	const TCHAR* VersionString = TEXT("3162920A8AD047C1B4E498CB16681696");
+	const TCHAR* VersionString = TEXT("315169AFDF0046FBB2A69B70E42378E9");
 	return VersionString;
 }
 
@@ -113,7 +115,8 @@ bool FDerivedDataGeometryCollectionRenderDataCooker::Build(TArray<uint8>& OutDat
 		TUniquePtr<FGeometryCollectionRenderData> RenderData = FGeometryCollectionRenderData::Create(*Collection, CreateDesc);
 		RenderData->Serialize(ChaosAr, GeometryCollection);
 
-		if (false && ErrorReporter.EncounteredAnyErrors())
+		#if 0
+		if (ErrorReporter.EncounteredAnyErrors())
 		{
 			bool bAllErrorsHandled = !ErrorReporter.ContainsUnhandledError();
 			ErrorReporter.ReportError(*FString::Printf(TEXT("Could not cook content for Collection:%s"), *GeometryCollection.GetPathName()));
@@ -123,6 +126,7 @@ bool FDerivedDataGeometryCollectionRenderDataCooker::Build(TArray<uint8>& OutDat
 			}
 			return false;	//Don't save into DDC if any errors found
 		}
+		#endif
 
 		return true;
 	}

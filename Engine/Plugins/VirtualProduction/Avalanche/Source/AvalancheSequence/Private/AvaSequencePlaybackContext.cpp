@@ -210,8 +210,8 @@ void FAvaSequencePlaybackContext::JumpToSelf()
 
 	// Add a Small Offset to Target Frame when Jumping to Self so as not to evaluate anything that starts directly on that frame
 	TargetFrame += bPlayingForwards
-		? -FFrameTime(0, UE::AvaSequence::SmallSubFrame)
-		: FFrameTime(0, UE::AvaSequence::SmallSubFrame);
+		? -FFrameTime(0, static_cast<float>(UE::AvaSequence::SmallSubFrame))
+		: FFrameTime(0, static_cast<float>(UE::AvaSequence::SmallSubFrame));
 
 	JumpTo(TargetFrame, bEvaluateJumpedFrames);
 

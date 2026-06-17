@@ -36,6 +36,7 @@ from switchboard.devices.unreal.plugin_unreal import ProgramStartQueueItem, Unre
 
 from .ndisplay_monitor_ui import nDisplayMonitorUI
 from .ndisplay_monitor import nDisplayMonitor
+from .ndisplay_tools_ui import nDisplayToolsUI
 
 
 class PackagingClientConfig(Enum):
@@ -712,10 +713,24 @@ class DevicenDisplay(DeviceUnreal):
             show_ui=True if sys.platform in ('win32', 'linux') else False,  # Gpu Clocker is available in select platforms
             category="GPU/CPU Settings",
         ),
+        'cluster_exec_history': StringListSetting(
+            attr_name='cluster_exec_history',
+            nice_name='Cluster exec console command history',
+            value=[],
+            show_ui=False,
+        ),
+        'custom_exec_commands': StringListSetting(
+            attr_name='custom_exec_commands',
+            nice_name='Custom Exec Commands',
+            value=[],
+            show_ui=False,
+            tool_tip='List of custom exec commands for the nDisplay Tools UI'
+        )
     }
 
     ndisplay_monitor_ui = None
     ndisplay_monitor = None
+    ndisplay_tools_ui = None
 
     def __init__(self, name, address, **kwargs):
         super().__init__(name, address, **kwargs)
@@ -1014,7 +1029,12 @@ class DevicenDisplay(DeviceUnreal):
 
         # normalize path if not empty
         if uproject != "":
-            uproject = os.path.normpath(uproject)
+            # Skip normpath when the remote isn't Windows: on a Windows
+            # host it would flip the Linux/Mac remote's forward slashes
+            # to backslashes and break the launch.
+            # (It's not obvious why we do it on Windows, either.)
+            if self._remote_path_uses_windows_separators():
+                uproject = os.path.normpath(uproject)
             uproject = f'"{uproject}"'
 
         # Extra arguments specified in settings
@@ -1272,6 +1292,13 @@ class DevicenDisplay(DeviceUnreal):
             args.extend([
                 '-CONCERTRETRYAUTOCONNECTONERROR',
                 '-CONCERTAUTOCONNECT'])
+
+        if CONFIG.MUSERVER_FILESHARING_ENABLED.get_value() and CONFIG.MUSERVER_FILESHARING_SRV.get_value():
+            filesharing = CONFIG.MUSERVER_FILESHARING_SRV.get_value()
+            args.extend([
+                '-CONCERTFILESHARINGENABLED=1',
+                f'-CONCERTFILESHAREPATH={filesharing}'])
+
         mu_server = switchboard_application.get_multi_user_server_instance()
         args.extend([
             f'-CONCERTSERVER="{mu_server.configured_server_name()}"',
@@ -1898,11 +1925,24 @@ class DevicenDisplay(DeviceUnreal):
 
         # Create Monitor UI if it doesn't exist
         if not cls.ndisplay_monitor_ui:
-            cls.ndisplay_monitor_ui = nDisplayMonitorUI(
-                parent=tabs, monitor=cls.ndisplay_monitor)
+            cls.ndisplay_monitor_ui = nDisplayMonitorUI(parent=tabs, monitor=cls.ndisplay_monitor)
+            cls.ndisplay_monitor_ui.replace_exec_history(DevicenDisplay.csettings['cluster_exec_history'].get_value())
+            cls.ndisplay_monitor_ui.signal_exec_history_changed.connect(lambda: cls._handle_exec_history_changed())
 
-        # Add our monitor UI to the main tabs in the UI
+        # Create Tools UI if it doesn't exist
+        if not cls.ndisplay_tools_ui:
+            cls.ndisplay_tools_ui = nDisplayToolsUI(
+                parent=tabs, plugin_ndisplay=cls)
+
+        # Add our UIs to the main tabs in the UI
         tabs.addTab(cls.ndisplay_monitor_ui, 'nDisplay &Monitor')
+        tabs.addTab(cls.ndisplay_tools_ui, 'nDisplay &Tools')
+
+    @classmethod
+    def _handle_exec_history_changed(cls):
+        if cls.ndisplay_monitor_ui:
+            DevicenDisplay.csettings['cluster_exec_history'].update_value(
+                list(cls.ndisplay_monitor_ui.exec_history.values()))
 
     @classmethod
     def added_device(cls, device):

@@ -10,20 +10,20 @@
 
 namespace Metasound::Editor
 {
-	void FMetaSoundNodeConfigurationDataDetails::OnChildRowAdded(IDetailPropertyRow& ChildRow)
+	void FMetaSoundNodeConfigurationCustomization::OnChildRowAdded(IDetailPropertyRow& ChildRow)
 	{
 		FInstancedStructDataDetails::OnChildRowAdded(ChildRow);
 
 		TSharedPtr<IPropertyHandle> ChildHandle = ChildRow.GetPropertyHandle();
 		if (ChildHandle)
 		{
-			TDelegate<void(const FPropertyChangedEvent&)> OnValueChangedDelegate = TDelegate<void(const FPropertyChangedEvent&)>::CreateSP(this, &FMetaSoundNodeConfigurationDataDetails::OnChildPropertyChanged);
+			TDelegate<void(const FPropertyChangedEvent&)> OnValueChangedDelegate = TDelegate<void(const FPropertyChangedEvent&)>::CreateSP(this, &FMetaSoundNodeConfigurationCustomization::OnChildPropertyChanged);
 			ChildHandle->SetOnPropertyValueChangedWithData(OnValueChangedDelegate);
 			ChildHandle->SetOnChildPropertyValueChangedWithData(OnValueChangedDelegate);
 		}
 	}
 
-	void FMetaSoundNodeConfigurationDataDetails::OnChildPropertyChanged(const FPropertyChangedEvent& InPropertyChangedEvent)
+	void FMetaSoundNodeConfigurationCustomization::OnChildPropertyChanged(const FPropertyChangedEvent& InPropertyChangedEvent)
 	{
 		if (GraphNode.IsValid())
 		{

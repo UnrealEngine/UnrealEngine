@@ -5,23 +5,29 @@
 #include "Containers/Array.h"
 #include "Containers/StaticArray.h"
 #include "Containers/UnrealString.h"
-#include "DynamicRenderScaling.h"
 #include "HAL/Platform.h"
 #include "HAL/PlatformCrt.h"
 #include "Misc/AssertionMacros.h"
 #include "MultiGPU.h"
 #include "ProfilingDebugging/CsvProfiler.h"
+#include "GpuProfilerTrace.h"
+#include "RHIFwd.h"
+#include "RHICommandList.h"
+#include "RenderGraphAllocator.h"
+#include "RenderGraphDefinitions.h"
+#include "Templates/UnrealTemplate.h"
+#include "Misc/TVariant.h"
+#include "UObject/NameTypes.h"
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
+#include "DynamicRenderScaling.h"
 #include "ProfilingDebugging/CsvProfilerConfig.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "ProfilingDebugging/RealtimeGPUProfiler.h"
 #include "RHI.h"
-#include "RHICommandList.h"
-#include "RenderGraphAllocator.h"
-#include "RenderGraphDefinitions.h"
 #include "RendererInterface.h"
 #include "Stats/Stats.h"
-#include "Templates/UnrealTemplate.h"
-#include "UObject/NameTypes.h"
+#endif //UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
 
 //////////////////////////////////////////////////////////////////////////
 //
@@ -30,6 +36,11 @@
 //////////////////////////////////////////////////////////////////////////
 
 class FRDGScopeState;
+
+namespace DynamicRenderScaling
+{
+	class FBudget;
+}
 
 /** Stores a GPU event name for the render graph. Draw events can be compiled out entirely from
  *  a release build for performance.
@@ -84,34 +95,6 @@ enum class ERDGScopeFlags : uint8
 	Stat = 1 << 2,
 };
 ENUM_CLASS_FLAGS(ERDGScopeFlags);
-
-#if HAS_GPU_STATS && (RHI_NEW_GPU_PROFILER == 0)
-// Scope type for the legacy "realtime" GPU profiler and draw call counter stats
-struct FRDGScope_GPU
-{
-	FRealtimeGPUProfilerQuery StartQuery;
-	FRealtimeGPUProfilerQuery StopQuery;
-
-	FName StatName;
-	TStatId StatId;
-	FString StatDescription;
-
-	TOptional<FRHIDrawStatsCategory const*> PreviousCategory {};
-	FRHIDrawStatsCategory const* CurrentCategory  = nullptr;
-	bool bEmitDuringExecute;
-
-	inline FRDGScope_GPU(FRDGScopeState& State, FRHIGPUMask GPUMask, const FName& CsvStatName, const TStatId& Stat, const TCHAR* Description, FRHIDrawStatsCategory const& Category);
-	inline ~FRDGScope_GPU();
-
-	inline void ImmediateEnd(FRDGScopeState& State);
-
-	inline void BeginCPU(FRHIComputeCommandList& RHICmdList, bool bPreScope);
-	inline void EndCPU  (FRHIComputeCommandList& RHICmdList, bool bPreScope);
-
-	inline void BeginGPU(FRHIComputeCommandList& RHICmdList);
-	inline void EndGPU  (FRHIComputeCommandList& RHICmdList);
-};
-#endif // HAS_GPU_STATS && (RHI_NEW_GPU_PROFILER == 0)
 
 #if CSV_PROFILER_STATS
 struct FRDGScope_CSVExclusive
@@ -286,9 +269,6 @@ struct FRDGScope
 		  FRDGScope_Budget
 #if RDG_EVENTS
 		, FRDGScope_RHI
-#endif
-#if HAS_GPU_STATS && (RHI_NEW_GPU_PROFILER == 0)
-		, FRDGScope_GPU
 #endif
 #if CSV_PROFILER_STATS
 		, FRDGScope_CSVExclusive
@@ -473,9 +453,9 @@ private:
 		} while (false)
 
 	#define RDG_EVENT_SCOPE_IMPL(GraphBuilder, Condition, ScopeFlags, GPUStatArgs, StaticName, FormatString, ...)	\
-		TOptional<TRDGEventScopeGuard<FRDGScope_RHI>> PREPROCESSOR_JOIN(__RDG_ScopeRef_, __LINE__);					\
+		TOptional<TRDGEventScopeGuard<FRDGScope_RHI>> UE_JOIN(__RDG_ScopeRef_, __LINE__);							\
 		RDG_EVENT_SCOPE_CONSTRUCT(																					\
-			  PREPROCESSOR_JOIN(__RDG_ScopeRef_, __LINE__)															\
+			  UE_JOIN(__RDG_ScopeRef_, __LINE__)																	\
 			, GraphBuilder																							\
 			, Condition																								\
 			, ScopeFlags																							\
@@ -537,16 +517,11 @@ private:
 
 #endif
 
-#if HAS_GPU_STATS && (RHI_NEW_GPU_PROFILER == 0)
-	#define RDG_GPU_STAT_SCOPE(GraphBuilder, StatName)                      TRDGEventScopeGuard<FRDGScope_GPU> PREPROCESSOR_JOIN(__RDG_GPUStatEvent_##StatName,__LINE__) ((GraphBuilder), ERDGScopeFlags::AlwaysEnable, (GraphBuilder).RHICmdList.GetGPUMask(), CSV_STAT_FNAME(StatName), GET_STATID(Stat_GPU_##StatName), nullptr    , DrawcallCountCategory_##StatName);
-	#define RDG_GPU_STAT_SCOPE_VERBOSE(GraphBuilder, StatName, Description) TRDGEventScopeGuard<FRDGScope_GPU> PREPROCESSOR_JOIN(__RDG_GPUStatEvent_##StatName,__LINE__) ((GraphBuilder), ERDGScopeFlags::AlwaysEnable, (GraphBuilder).RHICmdList.GetGPUMask(), CSV_STAT_FNAME(StatName), GET_STATID(Stat_GPU_##StatName), Description, DrawcallCountCategory_##StatName);
-#else
-	#define RDG_GPU_STAT_SCOPE(GraphBuilder, StatName)
-	#define RDG_GPU_STAT_SCOPE_VERBOSE(GraphBuilder, StatName, Description)
-#endif
+#define RDG_GPU_STAT_SCOPE(GraphBuilder, StatName)                          UE_DEPRECATED_MACRO(5.8, "The legacy GPU profiler has been removed from the engine. RDG_GPU_STAT_SCOPE"      " has been deprecated, and now does nothing. GPU stats are handled via the _STAT versions of RDG_EVENT_SCOPE macros, e.g. RDG_EVENT_SCOPE_STAT.")
+#define RDG_GPU_STAT_SCOPE_VERBOSE(GraphBuilder, StatName, Description)     UE_DEPRECATED_MACRO(5.8, "The legacy GPU profiler has been removed from the engine. RDG_GPU_STAT_SCOPE_VERBOSE has been deprecated, and now does nothing. GPU stats are handled via the _STAT versions of RDG_EVENT_SCOPE macros, e.g. RDG_EVENT_SCOPE_STAT.")
 
 #if CSV_PROFILER_STATS
-	#define RDG_CSV_STAT_EXCLUSIVE_SCOPE(GraphBuilder, StatName) TRDGEventScopeGuard<FRDGScope_CSVExclusive> PREPROCESSOR_JOIN(__RDG_CSVStat_##StatName,__LINE__) ((GraphBuilder), ERDGScopeFlags::AlwaysEnable, #StatName);
+	#define RDG_CSV_STAT_EXCLUSIVE_SCOPE(GraphBuilder, StatName) TRDGEventScopeGuard<FRDGScope_CSVExclusive> UE_JOIN(__RDG_CSVStat_##StatName,__LINE__) ((GraphBuilder), ERDGScopeFlags::AlwaysEnable, #StatName);
 #else
 	#define RDG_CSV_STAT_EXCLUSIVE_SCOPE(GraphBuilder, StatName)
 #endif
@@ -554,7 +529,9 @@ private:
  /** Injects a scope onto both the RDG and RHI timeline. */
 #define RDG_RHI_EVENT_SCOPE(     GraphBuilder, Name)       RDG_EVENT_SCOPE(GraphBuilder, #Name);            RHI_BREADCRUMB_EVENT(GraphBuilder.RHICmdList, #Name)
 #define RDG_RHI_EVENT_SCOPE_STAT(GraphBuilder, Stat, Name) RDG_EVENT_SCOPE_STAT(GraphBuilder, Stat, #Name); RHI_BREADCRUMB_EVENT_STAT(GraphBuilder.RHICmdList, Stat, #Name)
-#define RDG_RHI_GPU_STAT_SCOPE(  GraphBuilder, StatName)   RDG_GPU_STAT_SCOPE(GraphBuilder, StatName);      SCOPED_GPU_STAT(GraphBuilder.RHICmdList, StatName);
+#define RDG_RHI_EVENT_SCOPE_CONDITIONAL_STAT(GraphBuilder, Stat, Name, Condition) RDG_EVENT_SCOPE_CONDITIONAL_STAT(GraphBuilder, Condition, Stat, #Name); RHI_BREADCRUMB_EVENT_CONDITIONAL_STAT(GraphBuilder.RHICmdList, Stat, Condition, #Name)
+
+#define RDG_RHI_GPU_STAT_SCOPE(  GraphBuilder, StatName)   UE_DEPRECATED_MACRO(5.8, "The legacy GPU profiler has been removed from the engine. RDG_RHI_GPU_STAT_SCOPE has been deprecated, and now does nothing. Use RDG_RHI_EVENT_SCOPE_STAT instead.")
 
 namespace DynamicRenderScaling
 {
@@ -670,9 +647,6 @@ public:
 	template <typename TScopeType>
 	friend class TRDGEventScopeGuard;
 	friend FRDGScope_Budget;
-#if HAS_GPU_STATS && (RHI_NEW_GPU_PROFILER == 0)
-	friend FRDGScope_GPU;
-#endif
 #if RDG_EVENTS
 	friend FRDGScope_RHI;
 #endif

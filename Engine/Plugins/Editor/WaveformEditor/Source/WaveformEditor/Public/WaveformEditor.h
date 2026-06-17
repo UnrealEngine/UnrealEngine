@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Containers/Ticker.h"
 #include "EditorUndoClient.h"
 #include "IWaveformTransformation.h"
 #include "Misc/NotifyHook.h"
@@ -31,6 +32,7 @@ public:
 	UE_API virtual ~FWaveformEditor();
 
 	/** FAssetEditorToolkit interface */
+	UE_API virtual bool CloseWindow(EAssetEditorCloseReason InCloseReason) override;
 	UE_API virtual void RegisterTabSpawners(const TSharedRef<FTabManager>& TabManager) override;
 	UE_API virtual void UnregisterTabSpawners(const TSharedRef<FTabManager>& TabManager) override;
 	UE_API virtual FName GetEditorName() const override;
@@ -52,7 +54,14 @@ public:
 	UE_API bool MatchesContext(const FTransactionContext& InContext, const TArray<TPair<UObject*, FTransactionObjectEvent>>& TransactionObjectContexts) const override;
 	UE_API virtual void InitToolMenuContext(FToolMenuContext& MenuContext) override;
 
-	UE_API void ExportWaveform(bool bPromptUserToSave);
+	UE_API void ExportWaveform(bool bIsAsync);
+
+	// Skips the playhead to the next marker
+	UE_API void SkipToNextMarker();
+	UE_API void ResetPlaybackToStart();
+
+	TSharedPtr<class FSparseSampledSequenceTransportCoordinator> GetTransportCoordinator() { return TransportCoordinator; }
+	const int64 GetPlayheadFramePosition() const { return WaveformView.ViewWidget.IsValid() ? WaveformView.ViewWidget->GetPlayheadFramePosition() : 0; }
 
 	static UE_API const double EndTimeInvalid;
 
@@ -64,7 +73,6 @@ private:
 	UE_API bool SetUpAssetReimport();
 	UE_API void ExecuteReimport();
 	UE_API void ExecuteOverwriteTransformations();
-	UE_API void ResetPlaybackToStart();
 
 	/**	Sets the wave editor layout */
 	UE_API const TSharedRef<FTabManager::FLayout> SetupStandaloneLayout();
@@ -129,8 +137,7 @@ private:
 	UE_API bool CanFadeOut();
 	UE_API void CreateMarker(bool bIsLoopRegion);
 	UE_API void DeleteMarker();
-	// Skips the playhead to the next marker
-	UE_API void SkipToNextMarker();
+	UE_API void SkipToNextZeroCrossing();
 	UE_API void RegenerateTransformations();
 	UE_API void UpdateTransformations(bool bMarkDirty = true);
 	UE_API void UpdateRenderElements();
@@ -138,8 +145,12 @@ private:
 
 #if WITH_EDITOR
 	// Update SoundWave LUFS and SamplePeak values
-	UE_API void UpdateSoundWaveProperties();
+	UE_API void UpdateSoundWaveProperties(); 
 #endif //WITH_EDITOR
+
+	// SoundWave->PostEditChange() calls UpdateAsset() which kills all playback of the sound asset.
+	// Calling SoundWave->PostEditChangeProperty(PropertyChangedEvent) with a valid property event avoids this.
+	UE_API void NotifySoundWavePostEditChangeProperty(const FName& PropertyName, const EPropertyChangeType::Type PropertyChangeType = EPropertyChangeType::ValueSet);
 
 	UE_API void ModifyMarkerLoopRegion(ELoopModificationControls Modification);
 	UE_API void CycleMarkerLoopRegion(ELoopModificationControls Modification);
@@ -181,6 +192,10 @@ private:
 	bool bWasPlayingBeforeScrubbing = false;
 	bool bIsInteractingWithTransformations = false;
 	bool bWasPlayingBeforeChange = false;
+	// Defer UpdateRenderElements onto a single ticker fire so heavy regen doesn't run every mouse-move.
+	bool bDeferredRenderUpdatePending = false;
+	// Handle to the in-flight one-shot ticker, kept so a non-interactive supersede or the destructor can cancel the pending fire.
+	FTSTicker::FDelegateHandle DeferredRenderTickerHandle;
 	float LastReceivedPlaybackPercent = 0.f;
 	EAudioComponentPlayState TransformInteractionPlayState = EAudioComponentPlayState::Stopped;
 	float PlaybackTimeBeforeTransformInteraction = 0.f;
@@ -189,11 +204,11 @@ private:
 
 	static constexpr float DefaultFadeInAmount = 0.5f;
 	float CachedFadeInAmount = 0.f;
-	TSubclassOf<UFadeFunction> FadeInType = UWaveformTransformationTrimFade::FadeModeToFadeFunctionMap[EWaveEditorFadeMode::Exponential];
+	TSubclassOf<UTransformationFadeFunction> FadeInType = UWaveformTransformationFade::FadeModeToFadeFunctionMap[EWaveEditorTransformationFadeMode::Exponential];
 
 	static constexpr float DefaultFadeOutAmount = 0.5f;
 	float CachedFadeOutAmount = 0.f;
-	TSubclassOf<UFadeFunction> FadeOutType = UWaveformTransformationTrimFade::FadeModeToFadeFunctionMap[EWaveEditorFadeMode::Exponential];
+	TSubclassOf<UTransformationFadeFunction> FadeOutType = UWaveformTransformationFade::FadeModeToFadeFunctionMap[EWaveEditorTransformationFadeMode::Exponential];
 
 	// Tracking bool to ensure we detect wave cue changes and regenerate transformations
 	// Checking the event is bound may have issues if other systems need to subscribe for wave cue array changes
@@ -215,6 +230,10 @@ private:
 	TSharedPtr<SNotificationItem> ChangeCuePointOriginNotificationItem = nullptr;
 	
 	bool bMarkerTransformationIsActive = false;
+
+	/** Set to true when the editor is being closed because the SoundWave asset is being deleted or invalidated.
+	 *  Guards against unsafe SoundWave modification in the destructor cleanup path. */
+	bool bSoundWaveBeingDeleted = false;
 };
 
 #undef UE_API

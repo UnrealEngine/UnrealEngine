@@ -20,6 +20,10 @@ protected:
 	virtual void AllocateCharacters(uint16 InCount) override;
 	//~ End UText3DGeometryExtensionBase
 
+	//~ Begin UObject
+	virtual void PostLoad() override;
+	//~ End UObject
+
 	/** Allocate character data by using pool or creating new object */
 	void AllocateTextCharacters(uint16 InCharacterCount);
 

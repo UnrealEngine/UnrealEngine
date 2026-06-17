@@ -33,20 +33,25 @@ struct FAddRequestedTilesParameters;
 struct FGatherRequestsParameters;
 struct FPageUpdateBuffer;
 class ISceneRenderer;
+class FViewFamilyInfo;
 
 struct FVirtualTextureUpdateSettings
 {
 	FVirtualTextureUpdateSettings();
+	FVirtualTextureUpdateSettings(FViewFamilyInfo const& ViewFamily);
 
 	/** Force settings so that throttling page uploads is effectively disabled. */
 	FVirtualTextureUpdateSettings& EnableThrottling(bool bEnable)
 	{
 		if (!bEnable)
 		{
+			bSyncProduceAllTiles = true;
 			MaxRVTPageUploads = 99999;
 			MaxSVTPageUploads = 99999;
 			MaxPagesProduced = 99999;
-			bForceSyncPageUpdate = true;
+			MaxGatherTime = 0.0f;
+			MaxSubmitTime = 0.0f;
+			MinSubmitAsyncEarlyOutTime = 0.0f;
 		}
 		return *this;
 	}
@@ -65,21 +70,30 @@ struct FVirtualTextureUpdateSettings
 		return *this;
 	}
 
-	bool bEnableAsyncTasks = true;
+	/** Optionally disable feedback. */
+	FVirtualTextureUpdateSettings& EnableFeedback(bool bEnable = true)
+	{
+		bEnableFeedback = bEnable;
+		bEnableFeedbackProduce = bEnable;
+		return *this;
+	}
+
 	bool bEnablePageRequests = true;
-	bool bEnableFeedback;
-	bool bEnableFeedbackProduce;
-	bool bEnablePlayback;
-	bool bParallelFeedbackTasks;
-	bool bForceContinuousUpdate;
-	bool bForceSyncPageUpdate;
-	int32 NumFeedbackTasks;
-	int32 NumGatherTasks;
-	int32 MaxGatherPagesBeforeFlush;
-	int32 MaxRVTPageUploads;
-	int32 MaxSVTPageUploads;
-	int32 MaxPagesProduced;
-	int32 MaxContinuousUpdates;
+	bool bEnableFeedback = true;
+	bool bEnableFeedbackProduce = true;
+	bool bEnablePlayback = true;
+	bool bForceContinuousUpdate = false;
+	bool bSyncProduceAllTiles = false;
+	bool bSyncProduceLockedTiles = false;
+	bool bEnableAsyncTasks = true;
+	int32 MaxRVTPageUploads = 0;
+	int32 MaxSVTPageUploads = 0;
+	int32 MaxPagesProduced = 0;
+	int32 MaxContinuousUpdates = 0;
+	float MaxGatherTime = 0.0f;
+	float MaxSubmitTime = 0.0f;
+	float MinSubmitAsyncEarlyOutTime = 0.0f;
+	FIntPoint PlaybackViewSize = FIntPoint(0, 0);
 };
 
 class FVirtualTextureUpdater
@@ -159,10 +173,11 @@ public:
 	void SetMipLevelToLock(FVirtualTextureProducerHandle ProducerHandle, int32 InMipLevel);
 
 #if WITH_EDITOR
-	void SetVirtualTextureRequestRecordBuffer(uint64 Handle);
-	uint64 GetVirtualTextureRequestRecordBuffer(TSet<uint64>& OutPageRequests);
+	void SetRequestRecordBuffer(uint64 Handle);
+	uint64 GetRequestRecordBuffer(TMap<uint64, uint32>& OutRequestData);
+	static void PackRequestsToStream(TMap<uint64, uint32> const& InPageIdAndPriorities, TArray<uint32>& OutRequestStream);
 #endif
-	void RequestRecordedTiles(TArray<uint64>&& InPageRequests);
+	void RequestRecordedTiles(TArray<uint32>&& InRequestStream, FIntPoint const& InCaptureResolution);
 
 	void FlushCache();
 	void FlushCache(FVirtualTextureProducerHandle const& ProducerHandle, int32 SpaceID, FIntRect const& TextureRegion, uint32 MaxLevelToEvict, uint32 MaxAgeToKeepMapped, EVTInvalidatePriority InvalidatePriority);
@@ -171,6 +186,15 @@ public:
 
 	bool IsPendingRootPageMap(IAllocatedVirtualTexture* AllocatedVT) const;
 
+	bool HasAllocatedVirtualTextures() const { return AllocatedVTs.Num() > 0; }
+
+	/**
+	 * Returns the finest (lowest index) mip level at which the given AllocatedVT was sampled
+	 * within the last FrameWindow frames, or 0xFF if no tracking data is available within that window.
+	 * Only producers registered with bTrackSamplingHistory contribute.
+	 */
+	uint8 GetFinestSampledMipInLastNFrames(const FAllocatedVirtualTexture* AllocatedVT, uint32 FrameWindow) const;
+	
 private:
 	friend class FFeedbackAnalysisTask;
 	friend class FAddRequestedTilesTask;
@@ -182,6 +206,7 @@ private:
 	friend class FTexturePageMap;
 	friend class FTexturePagePool;
 	friend class FRendererModule;
+	friend class FMaterialCacheVirtualTextureAllocator;
 
 	FVirtualTextureSystem();
 	~FVirtualTextureSystem();
@@ -224,11 +249,11 @@ private:
 	};
 
 	void SubmitThrottledRequests(FRHICommandList& RHICmdList, FVirtualTextureUpdater* Updater, EUpdatePhase UpdatePhase);
-	void SubmitRequests(FRHICommandList& RHICmdList, ERHIFeatureLevel::Type FeatureLevel, FConcurrentLinearBulkObjectAllocator& Allocator, FVirtualTextureUpdateSettings const& Settings, FUniqueRequestList* RequestList, bool bAsync);
+	void SubmitRequests(FRHICommandList& RHICmdList, ERHIFeatureLevel::Type FeatureLevel, FConcurrentLinearBulkObjectAllocator& Allocator, FVirtualTextureUpdateSettings const& Settings, FUniqueRequestList* RequestList);
 
 	void GatherRequests(FUniqueRequestList* MergedRequestList, const FUniquePageList* UniquePageList, uint32 FrameRequested, FConcurrentLinearBulkObjectAllocator& Allocator, FVirtualTextureUpdateSettings const& Settings);
 
-	void AddPageUpdate(FPageUpdateBuffer* Buffers, uint32 FlushCount, uint32 PhysicalSpaceID, uint16 pAddress);
+	void AddPageUpdate(uint32 PhysicalSpaceID, uint16 pAddress, uint8 vLevelOffset, uint32 CurrentFrame);
 
 	void FeedbackAnalysisTask(const FFeedbackAnalysisParameters& Parameters);
 	void AddRequestedTilesTask(const FAddRequestedTilesParameters& Parameters);
@@ -240,7 +265,7 @@ private:
 	void GrowPhysicalPools() const;
 
 #if WITH_EDITOR
-	void RecordPageRequests(FUniquePageList const* UniquePageList, TSet<uint64>& OutPages);
+	void RecordPageRequests(FUniquePageList const* UniquePageList, TMap<uint64, uint32>& OutPages);
 #endif
 
 	uint32	Frame;
@@ -295,9 +320,10 @@ private:
 
 #if WITH_EDITOR
 	uint64 PageRequestRecordHandle;
-	TSet<uint64> PageRequestRecordBuffer;
+	TMap<uint64, uint32> PageRequestRecordBuffer;
 #endif
-	TArray<uint64> PageRequestPlaybackBuffer;
+	TArray<uint32> PageRequestPlaybackBuffer;
+	FIntPoint PageRequestCaptureResolution = FIntPoint::ZeroValue;
 
 #if !UE_BUILD_SHIPPING
 	void GetOnScreenMessages(FCoreDelegates::FSeverityMessageMap& OutMessages);

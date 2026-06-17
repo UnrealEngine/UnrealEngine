@@ -5,7 +5,7 @@
 #include "EpicRtcVideoBufferI420.h"
 #include "EpicRtcVideoBufferMultiFormat.h"
 #include "EpicRtcVideoBufferRHI.h"
-#include "EpicRtcVideoCommon.h"
+#include "EpicRtcContainers.h"
 #include "Logging.h"
 #include "PixelCaptureBufferFormat.h"
 #include "PixelCaptureOutputFrameI420.h"
@@ -249,7 +249,7 @@ namespace UE::PixelStreaming2
 
 			if (!Encoder)
 			{
-				UE_LOGFMT(LogPixelStreaming2RTC, Error, "TEpicRtcVideoEncoder<{0}>::SetConfig: Unable to create {1} encoder!", PREPROCESSOR_TO_STRING(TVideoResource), ToString(CodecInfo->GetCodec()));
+				UE_LOGFMT(LogPixelStreaming2RTC, Error, "TEpicRtcVideoEncoder<{0}>::SetConfig: Unable to create {1} encoder!", UE_STRINGIZE(TVideoResource), ToString(CodecInfo->GetCodec()));
 				return EpicRtcMediaResult::Error;
 			}
 
@@ -324,7 +324,7 @@ namespace UE::PixelStreaming2
 		}
 		else
 		{
-			UE_LOGFMT(LogPixelStreaming2RTC, Error, "VideoResource isn't a compatible type! Expected either a FVideoResourceRHI or FVideoResourceCPU. Received: {0}", PREPROCESSOR_TO_STRING(TVideoResource));
+			UE_LOGFMT(LogPixelStreaming2RTC, Error, "VideoResource isn't a compatible type! Expected either a FVideoResourceRHI or FVideoResourceCPU. Received: {0}", UE_STRINGIZE(TVideoResource));
 			return EpicRtcMediaResult::Error;
 		}
 
@@ -372,7 +372,7 @@ namespace UE::PixelStreaming2
 		}
 		else
 		{
-			UE_LOGFMT(LogPixelStreaming2RTC, Error, "VideoResource isn't a compatible type! Expected either a FVideoResourceRHI or FVideoResourceCPU. Received: {0}", PREPROCESSOR_TO_STRING(TVideoResource));
+			UE_LOGFMT(LogPixelStreaming2RTC, Error, "VideoResource isn't a compatible type! Expected either a FVideoResourceRHI or FVideoResourceCPU. Received: {0}", UE_STRINGIZE(TVideoResource));
 			return EpicRtcMediaResult::Error;
 		}
 

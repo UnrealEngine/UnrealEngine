@@ -46,7 +46,7 @@ FHeightfieldSample SampleHeightfield(FDFVector3 PreViewTranslation, FDFVector3 V
 
 	for (uint HeightfieldIndex = 0; HeightfieldIndex < NumHeightfields; HeightfieldIndex++)
 	{
-		float3 LocalPosition = DFMultiplyDemote(VoxelWorldCenter, GetWorldToLocal(HeightfieldIndex));
+		float3 LocalPosition = DFMultiplyAffineDemote(VoxelWorldCenter, GetWorldToLocal(HeightfieldIndex));
 		float4 MinMaxHeightfieldUV;
 		float2 HeightfieldUV = GetHeightfieldUV(HeightfieldIndex, LocalPosition.xy, MinMaxHeightfieldUV);
 
@@ -59,7 +59,7 @@ FHeightfieldSample SampleHeightfield(FDFVector3 PreViewTranslation, FDFVector3 V
 
 	if (Sample.HeightfieldIndex < NumHeightfields)
 	{
-		float3 LocalPosition = DFMultiplyDemote(VoxelWorldCenter, GetWorldToLocal(Sample.HeightfieldIndex));
+		float3 LocalPosition = DFMultiplyAffineDemote(VoxelWorldCenter, GetWorldToLocal(Sample.HeightfieldIndex));
 		float4 MinMaxHeightfieldUV;
 		float2 HeightfieldUV = GetHeightfieldUV(Sample.HeightfieldIndex, LocalPosition.xy, MinMaxHeightfieldUV);
 

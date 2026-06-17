@@ -50,25 +50,27 @@ struct FRigUnit_DebugHierarchy : public FRigVMFunction_DebugBase
 	UPROPERTY(meta = (Input))
 	TArray<FRigElementKey> Items;
 
+	// The scale to apply to the drawn transform
 	UPROPERTY(meta = (Input))
 	float Scale;
 
+	// The color to use when drawing
 	UPROPERTY(meta = (Input))
 	FLinearColor Color;
 
+	// The line thickness to use when drawing
 	UPROPERTY(meta = (Input))
 	float Thickness;
 
+	// The world offset to pre-multiply the drawn transform with
 	UPROPERTY(meta = (Input))
 	FTransform WorldOffset;
 
+	// If set to False the debug drawing will be skipped
 	UPROPERTY(meta = (Input))
 	bool bEnabled;
 
 	static UE_API void DrawHierarchy(const FRigVMExecuteContext& InContext, const FTransform& WorldOffset, URigHierarchy* Hierarchy, EControlRigDrawHierarchyMode::Type Mode, float Scale, const FLinearColor& Color, float Thickness, const FRigPose* InPose, const TArrayView<const FRigElementKey>* InItems, const FRigVMDebugDrawSettings& DebugDrawSettings);
-	
-	UE_DEPRECATED(5.5, "Please use DrawHierarchy with DrawDebugSettings")
-	static void DrawHierarchy(const FRigVMExecuteContext& InContext, const FTransform& WorldOffset, URigHierarchy* Hierarchy, EControlRigDrawHierarchyMode::Type Mode, float Scale, const FLinearColor& Color, float Thickness, const FRigPose* InPose, const TArrayView<const FRigElementKey>* InItems) {}
 };
 
 /**
@@ -94,6 +96,7 @@ struct FRigUnit_DebugPose : public FRigVMFunction_DebugBase
 	UPROPERTY(DisplayName = "Execute", Transient, meta = (Input, Output))
 	FRigVMExecutePin ExecutePin;
 
+	// The input pose to draw
 	UPROPERTY(meta = (Input))
 	FRigPose Pose;
 
@@ -102,18 +105,23 @@ struct FRigUnit_DebugPose : public FRigVMFunction_DebugBase
 	UPROPERTY(meta = (Input))
 	TArray<FRigElementKey> Items;
 
+	// The scale to apply to the drawn transform
 	UPROPERTY(meta = (Input))
 	float Scale;
 
+	// The color to use when drawing
 	UPROPERTY(meta = (Input))
 	FLinearColor Color;
 
+	// The line thickness to use when drawing
 	UPROPERTY(meta = (Input))
 	float Thickness;
 
+	// The world offset to pre-multiply the drawn transform with
 	UPROPERTY(meta = (Input))
 	FTransform WorldOffset;
 
+	// If set to False the debug drawing will be skipped
 	UPROPERTY(meta = (Input))
 	bool bEnabled;
 };

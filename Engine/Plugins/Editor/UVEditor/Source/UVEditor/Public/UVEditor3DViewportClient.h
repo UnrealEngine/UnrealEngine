@@ -27,7 +27,7 @@ public:
 	UE_API FUVEditor3DViewportClient(FEditorModeTools* InModeTools, FPreviewScene* InPreviewScene = nullptr,
 		const TWeakPtr<SEditorViewport>& InEditorViewportWidget = nullptr, UUVToolViewportButtonsAPI* ViewportButtonsAPI = nullptr);
 
-	virtual ~FUVEditor3DViewportClient() {}
+	virtual ~FUVEditor3DViewportClient() = default;
 
 	// FEditorViewportClient
 	UE_API virtual bool ShouldOrbitCamera() const override;

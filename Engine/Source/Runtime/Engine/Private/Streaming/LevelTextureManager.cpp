@@ -14,6 +14,7 @@
 #include "Streaming/StreamingManagerTexture.h"
 #include "Async/ParallelFor.h"
 #include "Materials/MaterialInterface.h"
+#include "Algo/ForEach.h"
 
 FLevelRenderAssetManager::FLevelRenderAssetManager(ULevel* InLevel, RenderAssetInstanceTask::FDoWorkTask& AsyncTask)
 	: Level(InLevel)
@@ -31,22 +32,24 @@ FLevelRenderAssetManager::FLevelRenderAssetManager(ULevel* InLevel, RenderAssetI
 
 void FLevelRenderAssetManager::Remove(FRemovedRenderAssetArray* RemovedRenderAssets)
 { 
-	TArray<const UPrimitiveComponent*> ReferencedComponents;
-	StaticInstances.GetReferencedComponents(ReferencedComponents);
-	ReferencedComponents.Append(UnprocessedComponents);
-	ReferencedComponents.Append(PendingComponents);
-	for (const UPrimitiveComponent* Component : ReferencedComponents)
+	auto DetachComponent = [](const IPrimitiveComponent* PrimitiveComponent)
 	{
-		if (Component)
+		if (PrimitiveComponent)
 		{
-			check(Component->IsValidLowLevelFast()); // Check that this component was not already destroyed.
+			// Check that this component was not already destroyed.
+			check(!PrimitiveComponent->GetUObject() || PrimitiveComponent->GetUObject()->IsValidLowLevelFast());
+
 			// Don't check as there can be duplicates in PendingComponents
-			// check(Component->bAttachedToStreamingManagerAsStatic);  
+			//check(PrimitiveComponent->IsAttachedToStreamingManagerAsStatic());
 
 			// A component can only be referenced in one level, so if it was here, we can clear the flag
-			Component->bAttachedToStreamingManagerAsStatic = false;
+			PrimitiveComponent->GetStreamingState().SetAttachedToStreamingManagerAsStatic(false);
 		}
-	}
+	};
+
+	StaticInstances.ForEachReferencedComponent(DetachComponent);
+	Algo::ForEach(UnprocessedComponents, DetachComponent);
+	Algo::ForEach(PendingComponents, DetachComponent);
 
 	// Mark all static textures/meshes for removal.
 	if (RemovedRenderAssets)
@@ -74,11 +77,13 @@ float FLevelRenderAssetManager::GetWorldTime() const
 	return Level ? FRenderAssetStreamingManagerHelper::GetWorldTime(Level->GetWorld()) : 0.f;
 }
 
-void FLevelRenderAssetManager::SetAsStatic(FDynamicRenderAssetInstanceManager& DynamicComponentManager, const UPrimitiveComponent* Primitive, bool bIsConcurrent)
+void FLevelRenderAssetManager::SetAsStatic(FDynamicRenderAssetInstanceManager& DynamicComponentManager, const IPrimitiveComponent* Primitive, bool bIsConcurrent)
 {
 	check(Primitive);
-	Primitive->bAttachedToStreamingManagerAsStatic = true;
-	if (Primitive->bHandledByStreamingManagerAsDynamic)
+	FRenderAssetOwnerStreamingState& StreamingState = Primitive->GetStreamingState();
+
+	StreamingState.SetAttachedToStreamingManagerAsStatic(true);
+	if (StreamingState.IsHandledByStreamingManagerAsDynamic())
 	{
 		if (bIsConcurrent)
 		{
@@ -90,16 +95,18 @@ void FLevelRenderAssetManager::SetAsStatic(FDynamicRenderAssetInstanceManager& D
 		{
 			DynamicComponentManager.Remove(Primitive, nullptr);
 		}
-		Primitive->bHandledByStreamingManagerAsDynamic = false;
+		StreamingState.SetHandledByStreamingManagerAsDynamic(false);
 	}
 }
 
 
-void FLevelRenderAssetManager::SetAsDynamic(FDynamicRenderAssetInstanceManager& DynamicComponentManager, FStreamingTextureLevelContext& LevelContext, const UPrimitiveComponent* Primitive, bool bIsConcurrent)
+void FLevelRenderAssetManager::SetAsDynamic(FDynamicRenderAssetInstanceManager& DynamicComponentManager, FStreamingTextureLevelContext& LevelContext, const IPrimitiveComponent* Primitive, bool bIsConcurrent)
 {
 	check(Primitive);
-	Primitive->bAttachedToStreamingManagerAsStatic = false;
-	if (!Primitive->bHandledByStreamingManagerAsDynamic)
+	FRenderAssetOwnerStreamingState& StreamingState = Primitive->GetStreamingState();
+
+	StreamingState.SetAttachedToStreamingManagerAsStatic(false);
+	if (!StreamingState.IsHandledByStreamingManagerAsDynamic())
 	{
 		if (bIsConcurrent)
 		{
@@ -148,7 +155,7 @@ void FLevelRenderAssetManager::IncrementalBuild(FDynamicRenderAssetInstanceManag
 
 		struct FProcessActorContext
 		{
-			TArray<const UPrimitiveComponent*> UnprocessedComponents{};
+			TArray<const IPrimitiveComponent*> UnprocessedComponents{};
 			int32 NumSteps = 0;
 		};
 		
@@ -161,16 +168,17 @@ void FLevelRenderAssetManager::IncrementalBuild(FDynamicRenderAssetInstanceManag
 			{
 				int32 NumSteps = 0;
 				const bool bIsStaticActor = Actor->IsRootComponentStatic();
-				Actor->ForEachComponent<UPrimitiveComponent>(false, [this, &DynamicComponentManager, &Context, &LevelContext, &NumSteps, &bIsStaticActor, bIsParallelForAllowed](UPrimitiveComponent* Primitive)
+				Actor->ForEachComponent<UPrimitiveComponent>(false, [this, &DynamicComponentManager, &Context, &LevelContext, &NumSteps, &bIsStaticActor, bIsParallelForAllowed]
+				(UPrimitiveComponent* Primitive)
 				{
 					if (bIsStaticActor && Primitive->Mobility == EComponentMobility::Static)
 					{
-						SetAsStatic(DynamicComponentManager, Primitive, bIsParallelForAllowed);
-						Context.UnprocessedComponents.Push(Primitive);
+						SetAsStatic(DynamicComponentManager, Primitive->GetPrimitiveComponentInterface(), bIsParallelForAllowed);
+						Context.UnprocessedComponents.Push(Primitive->GetPrimitiveComponentInterface());
 					}
 					else
 					{
-						SetAsDynamic(DynamicComponentManager, LevelContext, Primitive, bIsParallelForAllowed);
+						SetAsDynamic(DynamicComponentManager, LevelContext, Primitive->GetPrimitiveComponentInterface(), bIsParallelForAllowed);
 					}
 					++NumSteps;
 				});
@@ -210,7 +218,7 @@ void FLevelRenderAssetManager::IncrementalBuild(FDynamicRenderAssetInstanceManag
 				ParallelFor(TEXT("PreAddComponents"), ToProcessComponentCount, MinBatchSize, [&](int32 Index)
 				{
 					FTaskTagScope Scope(ETaskTag::EParallelGameThread);
-					const UPrimitiveComponent* Primitive = UnprocessedComponents[UnprocessedComponentCount - Index - 1];
+					const IPrimitiveComponent* Primitive = UnprocessedComponents[UnprocessedComponentCount - Index - 1];
 					FRenderAssetInstanceState::PreAddComponent(Primitive, LevelContext, MaxTextureUVDensity, Payloads[Index]);
 				});
 				LevelContext.SetForceNoUseBuiltData(false);
@@ -238,7 +246,7 @@ void FLevelRenderAssetManager::IncrementalBuild(FDynamicRenderAssetInstanceManag
 		{
 			while ((bForceCompletion || NumStepsLeft > 0) && UnprocessedComponents.Num())
 			{
-				const UPrimitiveComponent* Primitive = UnprocessedComponents.Pop(EAllowShrinking::No);
+				const IPrimitiveComponent* Primitive = UnprocessedComponents.Pop(EAllowShrinking::No);
 
 				const EAddComponentResult AddResult = StaticInstances.Add(Primitive, LevelContext, MaxTextureUVDensity);
 				if (AddResult == EAddComponentResult::Fail && !bLevelIsVisible)
@@ -285,9 +293,9 @@ void FLevelRenderAssetManager::IncrementalBuild(FDynamicRenderAssetInstanceManag
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(FLevelRenderAssetManager::IncrementalBuild_WaitForRegistration);
 			// Remove unregistered component and resolve the bounds using the packed relative boxes.
-			TArray<const UPrimitiveComponent*> RemovedPrimitives;
+			TArray<const IPrimitiveComponent*> RemovedPrimitives;
 			NumStepsLeft -= (int64)StaticInstances.CheckRegistrationAndUnpackBounds(RemovedPrimitives);
-			for (const UPrimitiveComponent* Primitive : RemovedPrimitives)
+			for (const IPrimitiveComponent* Primitive : RemovedPrimitives)
 			{
 				SetAsDynamic(DynamicComponentManager, LevelContext, Primitive);
 			}
@@ -322,7 +330,7 @@ void FLevelRenderAssetManager::IncrementalBuild(FDynamicRenderAssetInstanceManag
 			{
 				while (PendingComponents.Num())
 				{
-					const UPrimitiveComponent* Primitive = PendingComponents.Pop(EAllowShrinking::No);
+					const IPrimitiveComponent* Primitive = PendingComponents.Pop(EAllowShrinking::No);
 
 					if (StaticInstances.Add(Primitive, LevelContext, MaxTextureUVDensity) != EAddComponentResult::Success)
 					{

@@ -2,96 +2,71 @@
 
 #pragma once
 
-#include "UbaNetworkClient.h"
-#include "UbaThread.h"
 #include "UbaTraceReader.h"
+#include "UbaVisualizerBackend.h"
+#include "UbaVisualizerConfig.h"
 
 namespace uba
 {
-	class Config;
-
-	#define UBA_VISUALIZER_FLAGS1 \
-		UBA_VISUALIZER_FLAG(Progress, true, L"progress") \
-		UBA_VISUALIZER_FLAG(Status, true, L"status") \
-		UBA_VISUALIZER_FLAG(ActiveProcesses, false, L"active processes") \
-		UBA_VISUALIZER_FLAG(TitleBars, true, L"instance title bars") \
-		UBA_VISUALIZER_FLAG(DetailedData, false, L"detailed data (use -UbaDetailedTrace for even more)") \
-		UBA_VISUALIZER_FLAG(CpuMemStats, true, L"cpu/mem stats") \
-		UBA_VISUALIZER_FLAG(NetworkStats, true, L"network stats") \
-		UBA_VISUALIZER_FLAG(DriveStats, true, L"drive stats") \
-		UBA_VISUALIZER_FLAG(ActiveProcessGraph, false, L"graph of active processes over time") \
-		UBA_VISUALIZER_FLAG(ProcessBars, true, L"process bars") \
-		UBA_VISUALIZER_FLAG(FinishedProcesses, true, L"finished process bars") \
-		UBA_VISUALIZER_FLAG(Timeline, true, L"timeline") \
-		UBA_VISUALIZER_FLAG(Workers, false, L"workers (threads on host taking care of requests from helpers)") \
-		UBA_VISUALIZER_FLAG(CursorLine, false, L"cursor (vertical line)") \
-
-	#define UBA_VISUALIZER_FLAGS2 \
-		UBA_VISUALIZER_FLAG(ShowProcessText, true, L"Show text in process bars") \
-		UBA_VISUALIZER_FLAG(ShowReadWriteColors, true, L"Show colors for read/write times in process bars") \
-		UBA_VISUALIZER_FLAG(ScaleHorizontalWithScrollWheel, false, L"Use scroll wheel to scale horizontally") \
-		UBA_VISUALIZER_FLAG(DarkMode, false, L"Use dark mode to draw visualizer") \
-		UBA_VISUALIZER_FLAG(AutoSaveSettings, true, L"Auto save Position/Settings on close") \
-		UBA_VISUALIZER_FLAG(ShowAllTraces, true, L"Show all traces started on channel") \
-		UBA_VISUALIZER_FLAG(SortActiveRemoteSessions, true, L"Sort active sessions on top") \
-		UBA_VISUALIZER_FLAG(AutoScaleHorizontal, true, L"Automatically scale horizontally to fit processes") \
-		UBA_VISUALIZER_FLAG(LockTimelineToBottom, true, L"Lock timeline to always paint at bottom") \
-
-	struct VisualizerConfig
-	{
-		VisualizerConfig(const tchar* filename);
-
-		bool Load(Logger& logger);
-		bool Save(Logger& logger);
-
-		TString filename;
-
-		int x = 100;
-		int y = 100;
-		u32 width = 1500;
-		u32 height = 1500;
-		u32 fontSize = 13;
-		TString fontName;
-		u32 maxActiveVisible = 5;
-		u32 maxActiveProcessHeight = 16;
-
-		#define UBA_VISUALIZER_FLAG(name, defaultValue, desc) bool show##name = defaultValue;
-		UBA_VISUALIZER_FLAGS1
-		#undef UBA_VISUALIZER_FLAG
-
-		#define UBA_VISUALIZER_FLAG(name, defaultValue, desc) bool name = defaultValue;
-		UBA_VISUALIZER_FLAGS2
-		#undef UBA_VISUALIZER_FLAG
-
-		u64 parent = 0;
-	};
+	////////////////////////////////////////////////////////////////////////////////////////////////////
 
 	class Visualizer
 	{
 	public:
-		Visualizer(VisualizerConfig& config, Logger& logger);
-		~Visualizer();
+		Visualizer(VisualizerConfig& config, Logger& logger, VisualizerBackend& backend);
+		void InitBrushes();
 
-		bool ShowUsingListener(const wchar_t* channelName);
-		bool ShowUsingNamedTrace(const wchar_t* namedTrace);
-		bool ShowUsingSocket(NetworkBackend& backend, const wchar_t* host, u16 port = DefaultPort);
-		bool ShowUsingFile(const wchar_t* fileName, u32 replay);
+		u64 GetPlayTime();
+		int GetTimelineHeight();
+		int GetTimelineTop();
+		StringBufferBase& GetTitlePrefix(StringBufferBase& out);
+		StringBuffer<128> GetWorldTime(u64 time);
+		StringBuffer<128> GetWorldTime(float seconds);
+		bool ActiveProcessesShouldFillHeight();
 
-		bool HasWindow();
-		HWND GetHwnd();
-		void Lock(bool lock);
+		using Font = VisualizerBackend::Font;
+		using PaintContext = VisualizerBackend::PaintContext;
+		struct HitTestResult;
 
-	private:
-		bool StartHwndThread();
-		bool Unselect();
-		void Reset();
-		void PaintClient(const Function<void(HDC hdc, HDC memDC, RECT& clientRect)>& paintFunc);
-		void PaintAll(HDC hdc, const RECT& clientRect);
-		void PaintActiveProcesses(int& posY, const RECT& clientRect, const Function<void(TraceView::ProcessLocation&, u32, bool)>& drawProcess);
-		void PaintProcessRect(TraceView::Process& process, HDC hdc, RECT rect, const RECT& progressRect, bool selected, bool writingBitmap, HBRUSH& lastSelectedBrush);
-		void PaintTimeline(HDC hdc, const RECT& clientRect);
+		void HitTest(HitTestResult& outResult, PaintContext& context, const POINT& pos);
+		void PaintAll(PaintContext& context, const RECT& clientRect);
+		void PaintProcessRect(PaintContext& context, TraceView::Process& process, RECT rect, const RECT& progressRect, bool selected, bool writingBitmap);
+		void PaintActiveProcesses(PaintContext& context, int& posY, const Function<void(TraceView::ProcessLocation&, u32, bool)>& drawProcess);
+		void PaintTimeline(PaintContext& context);
 		using DrawTextFunc = Function<void(const StringBufferBase& text, RECT& rect, u32* outWidth)>;
-		void PaintDetailedStats(int& posY, const RECT& progressRect, TraceView::Session& session, bool isRemote, u64 playTime, const DrawTextFunc& drawTextFunc);
+		void PaintDetailedStats(PaintContext& context, int& posY, const RECT& progressRect, TraceView::Session& session, bool isRemote, u64 playTime, const DrawTextFunc& drawTextFunc);
+		void PrintCacheWriteStats(Logger& logger, u32 processId);
+		void WriteProcessStats(Logger& out, const TraceView::Process& process);
+		void WriteWorkStats(Logger& out, const TraceView::WorkRecord& record);
+
+		virtual void PaintEmptyScreen(PaintContext& context);
+		virtual void FinishIncompatible();
+		virtual void Redraw(bool now);
+		virtual void UpdateScrollbars(bool redraw);
+		virtual void PostNewTitle(const StringView& title);
+		virtual bool UpdateSelection();
+		virtual void StopUpdate();
+		virtual void GetFontMetrics(int& outFh, int& outOffset, int height);
+
+		bool NewTrace(u32 replay, bool paused);
+		bool UpdateTrace();
+		bool UpdateAutoscroll();
+		void Reset();
+		bool Unselect();
+		void UpdateFont(Font& font, int height, bool createUnderline);
+		void UpdateDefaultFont();
+		void UpdateProcessFont();
+		void DirtyBitmaps(bool full);
+		bool UpdateSelection(POINT pos);
+		void UnselectAndRedraw();
+
+		enum VisualizerFlag
+		{
+			#define UBA_VISUALIZER_FLAG(name, defaultValue, desc) VisualizerFlag_##name,
+			UBA_VISUALIZER_FLAGS1
+			#undef UBA_VISUALIZER_FLAG
+			VisualizerFlag_Count
+		};
 
 		struct Stats
 		{
@@ -103,16 +78,19 @@ namespace uba
 			u64 recvBytes = 0;
 			u64 sendBytes = 0;
 			u64 procActive = 0;
-			u16 connectionCount = 0;
 			float cpuLoad = 0;
+			u16 connectionCount = 0;
+
 			struct Drive
 			{
 				u8 busyPercent;
-				u64 readPerSecond = 0;
-				u64 writePerSecond = 0;
+				u32 readPerSecond = 0;
+				u32 writePerSecond = 0;
 			};
 			Map<char, Drive> drives;
+			bool operator==(const Stats& o) const;
 		};
+
 		struct HitTestResult
 		{
 			u32 section = ~0u;
@@ -131,73 +109,46 @@ namespace uba
 			u16 activeProcessCount = 0u;
 			TString hyperLink;
 		};
-		u64 GetPlayTime();
-		int GetTimelineHeight();
-		int GetTimelineTop(const RECT& clientRect);
-		void HitTest(HitTestResult& outResult, const POINT& pos);
-
-		void WriteProcessStats(Logger& out, const TraceView::Process& process);
-		void WriteWorkStats(Logger& out, const TraceView::WorkRecord& record);
-		void CopyTextToClipboard(const TString& str);
-		void UnselectAndRedraw();
-		bool UpdateAutoscroll();
-		bool UpdateSelection();
-		void UpdateScrollbars(bool redraw);
-		StringBufferBase& GetTitlePrefix(StringBufferBase& out);
-		void InitBrushes();
-		void ThreadLoop();
-		void Pause(bool pause);
-		void StartDragToScroll(const POINT& anchor);
-		void StopDragToScroll();
-		void SaveSettings();
-		void DirtyBitmaps(bool full);
-		void PrintCacheWriteStats(Logger& logger, u32 processId);
-
-		struct Font
-		{
-			HFONT handle = 0;
-			HFONT handleUnderlined = 0;
-			int height = 0;
-			int offset = 0;
-		};
-
-		void UpdateFont(Font& font, int height, bool createUnderline);
-		void UpdateDefaultFont();
-		void UpdateProcessFont();
-		void ChangeFontSize(int offset);
-		void Redraw(bool now);
-		void SetActiveFont(const Font& font);
-		void UpdateTheme();
-		bool ActiveProcessesShouldFillHeight();
-		StringBuffer<128> GetWorldTime(u64 time);
-		StringBuffer<128> GetWorldTime(float seconds);
-
-		StringBuffer<256> m_namedTrace;
-		StringBuffer<256> m_fileName;
-		u32 m_replay = 0;
-		u64 m_startTime = 0;
-		u64 m_pauseTime = 0;
-
-		u64 m_lastPaintTimeMs;
 
 		struct ProcessBrushes
 		{
-			HBRUSH inProgress = 0;
-			HBRUSH success = 0;
-			HBRUSH error = 0;
-			HBRUSH returned = 0;
-			HBRUSH recv = 0;
-			HBRUSH send = 0;
-			HBRUSH cacheFetchTest = 0;
-			HBRUSH cacheFetchDownload = 0;
-			HBRUSH warning = 0;
+			BrushHandle inProgress = 0;
+			BrushHandle inProgressRace = 0;
+			BrushHandle success = 0;
+			BrushHandle error = 0;
+			BrushHandle returned = 0;
+			BrushHandle recv = 0;
+			BrushHandle send = 0;
+			BrushHandle cacheFetchTest = 0;
+			BrushHandle cacheFetchDownload = 0;
+			BrushHandle cacheMiss = 0;
+			BrushHandle warning = 0;
+			BrushHandle idle = 0;
 		};
+
+		Logger& m_logger;
+		VisualizerConfig m_config;
+		TraceReader m_trace;
+		TraceView m_traceView;
+		VisualizerBackend& m_backend;
+
+		StringBuffer<256> m_namedTrace;
+		StringBuffer<256> m_fileName;
+		NetworkClient* m_client = nullptr;
+		Event m_clientDisconnect;
+		Event m_listenTimeout;
+		StringBuffer<256>m_listenChannel;
+		StringBuffer<256> m_newTraceName;
+		bool m_usingNamed = false;
+
+
+		int m_clientWidth;
+		int m_clientHeight;
 
 		ProcessBrushes m_processBrushes[2]; // Non-selected and selected
 
-		Atomic<bool> m_looping;
-		HWND m_hwnd = 0;
-		HWND m_parentHwnd = 0;
+		static constexpr int GraphHeight = 30;
+
 		COLORREF m_textColor = {};
 		COLORREF m_textWarningColor = {};
 		COLORREF m_textErrorColor = {};
@@ -207,67 +158,48 @@ namespace uba
 		COLORREF m_memColor = {};
 		COLORREF m_driveColor = {};
 		COLORREF m_activeProcColor = {};
-		HBRUSH m_backgroundBrush = 0;
-		HBRUSH m_tooltipBackgroundBrush = 0;
-		HPEN m_textPen = 0;
-		HPEN m_separatorPen = 0;
-		HPEN m_sendPen = 0;
-		HPEN m_recvPen = 0;
-		HPEN m_cpuPen = 0;
-		HPEN m_memPen = 0;
-		HPEN m_drivePen = 0;
-		HPEN m_activeProcPen = 0;
-		HPEN m_processUpdatePen = 0;
-		HPEN m_checkboxPen = 0;
-		int m_boxHeight = 12;
+		BrushHandle m_backgroundBrush = 0;
+		BrushHandle m_tooltipBackgroundBrush = 0;
+		PenHandle m_textPen = 0;
+		PenHandle m_separatorPen = 0;
+		PenHandle m_sendPen = 0;
+		PenHandle m_recvPen = 0;
+		PenHandle m_cpuPen = 0;
+		PenHandle m_memPen = 0;
+		PenHandle m_drivePen = 0;
+		PenHandle m_activeProcPen = 0;
+		PenHandle m_processUpdatePen = 0;
+		PenHandle m_checkboxPen = 0;
 		int m_sessionStepY = 0;
+
+		int m_processFontOffsetY = 0;
 
 		Font m_defaultFont;
 		Font m_processFont;
 		Font m_timelineFont;
 		Font m_popupFont;
 
-		int m_processFontOffsetY = 0;
-
 		Font m_activeProcessFont[32];
 		u32 m_activeProcessCountHistory[5];
 		u32 m_activeProcessCountHistoryIterator = 0;
 
-		HDC m_activeHdc = 0;
-		Font m_activeFont;
+		bool m_autoScroll = true;
+		bool m_paused = false;
+		u32 m_replay = 0;
+		u64 m_startTime = 0;
+		u64 m_pauseTime = 0;
+		u64 m_pauseStart = 0;
+
+		bool m_mouseOverWindow = false;
 
 		int m_progressRectLeft = 30;
-
-		Logger& m_logger;
-		VisualizerConfig m_config;
-		TraceReader m_trace;
-		TraceView m_traceView;
-
-		NetworkClient* m_client = nullptr;
-		Event m_clientDisconnect;
-
-		StringBuffer<256>m_listenChannel;
-		StringBuffer<256> m_newTraceName;
-		Event m_listenTimeout;
-
 		int m_contentWidth = 0;
 		int m_contentHeight = 0;
-
-		int m_contentWidthWhenThumbTrack = 0;
 
 		float m_scrollPosX = 0;
 		float m_scrollPosY = 0;
 		float m_zoomValue = 0.5f;
 		float m_horizontalScaleValue = 0.5f;
-		bool m_autoScroll = true;
-		bool m_paused = false;
-		u64 m_pauseStart = 0;
-
-		bool m_isInPaint = false;
-
-		static constexpr int BitmapCacheHeight = 1024*1024;
-		HBITMAP m_lastBitmap = 0;
-		int m_lastBitmapOffset = BitmapCacheHeight;
 
 		u32 m_activeSection = ~0u;
 		TraceView::ProcessLocation m_processSelectedLocation;
@@ -282,39 +214,17 @@ namespace uba
 		u32 m_fetchedFilesSelected = ~0u;
 		TString m_hyperLinkSelected;
 
+		TString m_filterString;
+
+		UnorderedMap<Color, BrushHandle> m_coloredBrushes;
+
 		bool m_workSelected = false;
 		u32 m_workTrack = ~0u;
 		u32 m_workIndex = ~0u;
-		
-		bool m_usingNamed = false;
-		bool m_mouseOverWindow = false;
-		bool m_showPopup = false;
-		bool m_locked = false;
-		bool m_handlingTimer = false;
 
-		HBITMAP m_cachedBitmap = 0;
-		RECT m_cachedBitmapRect = { INT_MIN, INT_MIN, INT_MIN, INT_MIN };
-
-		Vector<HBITMAP> m_textBitmaps;
-
-		POINT m_mouseAnchor = {};
-		float m_scrollAtAnchorX = 0;
-		float m_scrollAtAnchorY = 0;
-		int m_dragToScrollCounter = 0;
-
-		bool m_horizontalScrollBarEnabled = true;
-		bool m_verticalScrollBarEnabled = true;
-
-		TString m_filterString;
-
-		Thread m_thread;
-
-		UnorderedMap<Color, HBRUSH> m_coloredBrushes;
-
-		void PostNewTrace(u32 replay, bool paused);
-		void PostNewTitle(const StringView& title);
-		void PostQuit();
-		LRESULT WinProc(HWND hWnd, UINT Msg, WPARAM wParam, LPARAM lParam);
-		static LRESULT CALLBACK StaticWinProc(HWND hWnd, UINT Msg, WPARAM wParam, LPARAM lParam);
+		struct DrawTextLogger;
+		void DrawCenteredText(VisualizerBackend::PaintContext& context, const StringBuffer<>* rows, u32 rowCount, BrushHandle backgroundBrush);
 	};
+
+	////////////////////////////////////////////////////////////////////////////////////////////////////
 }

@@ -969,7 +969,7 @@ public:
 	 */
 	[[nodiscard]] FString ToString() const
 	{
-		FString Text(TEXT("0x"));
+		FString Text("0x");
 		int32 WordIndex;
 		for (WordIndex = NumWords - 1; WordIndex > 0; --WordIndex)
 		{

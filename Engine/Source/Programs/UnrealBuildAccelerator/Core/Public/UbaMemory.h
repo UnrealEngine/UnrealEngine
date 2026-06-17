@@ -3,18 +3,10 @@
 #pragma once
 
 #include "UbaSynchronization.h"
-#include <list>
-#include <map>
-#include <set>
-#include <string>
-#include <unordered_map>
-#include <unordered_set>
-#include <vector>
-#include <functional>
+#include <memory>
 
 #if UBA_USE_MIMALLOC
 #include <mimalloc.h>
-//#include <mimalloc-override.h>
 #endif
 
 #if PLATFORM_WINDOWS && !defined(aligned_alloc)
@@ -48,6 +40,7 @@ namespace uba
 
 		value_type* allocate(u64 n) { return (value_type*)mi_malloc_aligned(sizeof(value_type)*n, alignof(value_type)); }
 		void deallocate(value_type* p, u64 n) { mi_free_size_aligned(p, sizeof(value_type)*n, alignof(value_type)); }
+		bool try_grow_in_place(value_type* p, u64 /*oldCount*/, u64 newCount) { return mi_expand(p, sizeof(value_type) * newCount) != nullptr; }
 		u64 max_size() const { return static_cast<size_t>(-1) / sizeof(value_type); }
 	};
 	#elif 0
@@ -67,51 +60,55 @@ namespace uba
 		void deallocate(value_type* p, u64 n) { free(p); }
 		u64 max_size() const { return static_cast<size_t>(-1) / sizeof(value_type); }
 	};
+	#elif UBA_STUB_BUILD
+	// Freestanding stub Allocator. UnorderedMap's internal NodeAlloc /
+	// BucketAlloc are plain Allocator<T>, so this needs real allocate()
+	// bodies. Uses a tiny first-fit-from-fresh-mmap scheme — pages are
+	// allocated on demand and never freed (the process exits when the
+	// detour is done). Plenty fast for DirectoryTable's ~hundreds of
+	// small nodes.
+	void* StubAllocatorAllocate(u64 bytes, u64 alignment);
+	template<typename Type>
+	class Allocator {
+	public:
+		using value_type = Type;
+		Allocator() = default;
+		template <class _Other> constexpr Allocator(const Allocator<_Other>&) noexcept {}
+		constexpr bool operator==(const Allocator&) const noexcept { return true; }
+		Type* allocate(u64 n) { return (Type*)StubAllocatorAllocate(sizeof(Type) * n, alignof(Type)); }
+		void deallocate(Type*, u64) {}
+	};
 	#else
 	template<typename Type>
 	using Allocator = std::allocator<Type>;
 	#endif
 
-	using TString = std::basic_string<tchar, std::char_traits<tchar>, Allocator<tchar>>;
-
-	template<class T> using Function = std::function<T>;
-
-	template<typename Key, typename Value, typename Hash = std::hash<Key>, typename EqualTo = std::equal_to<Key>>
-	using UnorderedMap = std::unordered_map<Key, Value, Hash, EqualTo, Allocator<std::pair<const Key, Value>>>;
-	template<typename Key, typename Hash = std::hash<Key>, typename EqualTo = std::equal_to<Key>>
-	using UnorderedSet = std::unordered_set<Key, Hash, EqualTo, Allocator<Key>>;
-	template<typename Key, typename Value, typename Less = std::less<Key>>
-	using MultiMap = std::multimap<Key, Value, Less, Allocator<std::pair<const Key, Value>>>;
-	template<typename Value, typename Alloc = Allocator<Value>>
-	using Vector = std::vector<Value, Alloc>;
-	template<typename Value, typename Alloc = Allocator<Value>>
-	using List = std::list<Value, Alloc>;
-	template<typename Key, typename Value, typename Less = std::less<Key>>
-	using Map = std::map<Key, Value, Less, Allocator<std::pair<const Key, Value>>>;
-	template<typename Key, typename Less = std::less<Key>>
-	using Set = std::set<Key, Less, Allocator<Key>>;
-
 	struct MemoryBlock
 	{
-		MemoryBlock(u64 reserveSize_, void* baseAddress_ = nullptr);
-		MemoryBlock(u8* baseAddress_ = nullptr);
+		MemoryBlock(const tchar* name_, u64 reserveSize_, void* baseAddress_ = nullptr);
+		MemoryBlock(const tchar* name_, u8* baseAddress_ = nullptr);
 		~MemoryBlock();
 		bool Init(u64 reserveSize_, void* baseAddress_ = nullptr, bool useHugePages = false);
 		void Deinit();
 		void* Allocate(u64 bytes, u64 alignment, const tchar* hint);
-		void* AllocateNoLock(u64 bytes, u64 alignment, const tchar* hint);
+		void* AllocateNoLock(u64 bytes, u64 alignment, const tchar* hint, bool lockMemory = false);
 		void* CommitNoLock(u64 bytes, const tchar* hint);
+		// Grow the allocation ending at (p + oldBytes) to newBytes in place. Only succeeds if
+		// that allocation sits at the current bump tail; otherwise returns false and the caller
+		// must allocate + copy. Used by Vector::reserve to avoid the copy when growing alone.
+		bool TryGrowTail(void* p, u64 oldBytes, u64 newBytes);
+		bool TryGrowTailNoLock(void* p, u64 oldBytes, u64 newBytes);
 		void Free(void* p);
 		StringView Strdup(const StringView& str);
 		tchar* Strdup(const tchar* str);
 		void Swap(MemoryBlock& other);
 		
-
 		Futex lock;
 		u8* memory;
 		u64 reserveSize = 0;
 		u64 writtenSize = 0;
 		u64 committedSize = 0;
+		const tchar* name;
 	};
 
 
@@ -139,11 +136,17 @@ namespace uba
 			m_block->Free(p);
 		}
 
+		// Extend in place if `p` is still at the bump tail. Lets Vector grow without copy+leak.
+		bool try_grow_in_place(value_type* p, u64 oldCount, u64 newCount)
+		{
+			return m_block->TryGrowTail(p, oldCount * sizeof(value_type), newCount * sizeof(value_type));
+		}
+
 		u64 max_size() const
 		{
 			return static_cast<size_t>(-1) / sizeof(value_type);
 		}
-	
+
 		bool operator==(const GrowingAllocator& o) const { return m_block == o.m_block; }
 
 		MemoryBlock* m_block;
@@ -171,6 +174,11 @@ namespace uba
 		{
 		}
 
+		bool try_grow_in_place(value_type* p, u64 oldCount, u64 newCount)
+		{
+			return m_block->TryGrowTailNoLock(p, oldCount * sizeof(value_type), newCount * sizeof(value_type));
+		}
+
 		u64 max_size() const
 		{
 			return static_cast<size_t>(-1) / sizeof(value_type);
@@ -180,16 +188,6 @@ namespace uba
 
 		MemoryBlock* m_block;
 	};
-
-	template<typename Key, typename Value, typename Hash = std::hash<Key>, typename EqualTo = std::equal_to<Key>>
-	using GrowingUnorderedMap = std::unordered_map<Key, Value, Hash, EqualTo, GrowingAllocator<std::pair<const Key, Value>>>;
-	template<typename Key, typename Hash = std::hash<Key>, typename EqualTo = std::equal_to<Key>>
-	using GrowingUnorderedSet = std::unordered_set<Key, Hash, EqualTo, GrowingAllocator<Key>>;
-
-	template<typename Key, typename Value, typename Hash = std::hash<Key>, typename EqualTo = std::equal_to<Key>>
-	using GrowingNoLockUnorderedMap = std::unordered_map<Key, Value, Hash, EqualTo, GrowingAllocatorNoLock<std::pair<const Key, Value>>>;
-	template<typename Key, typename Hash = std::hash<Key>, typename EqualTo = std::equal_to<Key>>
-	using GrowingNoLockUnorderedSet = std::unordered_set<Key, Hash, EqualTo, GrowingAllocatorNoLock<Key>>;
 
 	template<typename Type>
 	struct BlockAllocator
@@ -315,32 +313,6 @@ namespace uba
 		v++;
 		return v;
 	}
-
-	#if 0
-	template<typename Key, typename Value, typename Hash = std::hash<Key>, typename EqualTo = std::equal_to<Key>>
-	struct SafeUnorderedMap
-	{
-		using InternalMap = UnorderedMap<Key, Value, Hash, EqualTo>;
-
-		template <typename... Args>
-		Value& GetOrCreate(const Key& key, Args&&... args)
-		{
-			SCOPED_READ_LOCK(lock, read);
-			auto findIt = map.find(key);
-			if (findIt != map.end())
-				return findIt->second;
-			read.Leave();
-			SCOPED_WRITE_LOCK(lock, write);
-			return map.try_emplace(key, std::forward<Args>(args)...).first->second;
-		}
-
-		InternalMap::iterator find(const Key& key) { return map.find(key); }
-		InternalMap::iterator end() { return map.end(); }
-
-		ReaderWriterLock lock;
-		InternalMap map;
-	};
-	#endif
 
 	bool SupportsHugePages();
 	u64 GetHugePageCount();

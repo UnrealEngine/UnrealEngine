@@ -2,7 +2,7 @@
 
 #include "FastGeoMeshComponent.h"
 
-const FFastGeoElementType FFastGeoMeshComponent::Type(&FFastGeoMeshComponent::Type);
+const FFastGeoElementType FFastGeoMeshComponent::Type(&FFastGeoPrimitiveComponent::Type);
 
 FFastGeoMeshComponent::FFastGeoMeshComponent(int32 InComponentIndex, FFastGeoElementType InType)
 	: Super(InComponentIndex, InType)

@@ -151,11 +151,13 @@ struct FMassReplicatedAgentData
 		Handle.Invalidate();
 		LastUpdateTime = 0.;
 		LOD = EMassLOD::Off;
+		bPendingDestruction = false;
 	}
 
 	FMassReplicatedAgentHandle Handle;
 	double LastUpdateTime = 0.;
 	EMassLOD::Type LOD = EMassLOD::Off;
+	bool bPendingDestruction = false;
 };
 
 #if UE_REPLICATION_COMPILE_CLIENT_CODE

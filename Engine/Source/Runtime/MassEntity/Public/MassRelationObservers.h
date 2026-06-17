@@ -12,7 +12,7 @@ namespace UE::Mass::Relations
 {
 	struct FRelationTypeTraits;
 	enum class ERelationRole : uint8;
-}
+} // namespace UE::Mass::Relations
 
 UCLASS(MinimalAPI)
 class UMassRelationObserver : public UMassObserverProcessor
@@ -33,7 +33,7 @@ protected:
 
 	FMassEntityQuery EntityQuery;
 	UE::Mass::FTypeHandle RelationTypeHandle;
-	/** Relevant only when ObservedType is a fragment */
+	/** Relevant only when the primary observed type is a fragment */
 	EMassFragmentAccess ObservedTypeAccess = EMassFragmentAccess::ReadWrite;
 	EMassFragmentAccess RelationFragmentAccessType = EMassFragmentAccess::ReadWrite;
 	bool bAutoAddRelationFragmentRequirement = true;

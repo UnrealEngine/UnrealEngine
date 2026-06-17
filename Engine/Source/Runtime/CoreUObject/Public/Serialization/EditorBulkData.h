@@ -27,10 +27,6 @@ struct FPackageFileVersion;
 
 namespace UE::BulkDataRegistry { enum class ERegisterResult : uint8; }
 
-// When enabled it will be possible for specific editor bulkdata objects to opt out of being virtualized
-// This is a development feature and not expected to be used!
-#define UE_ENABLE_VIRTUALIZATION_TOGGLE 1
-
 //TODO: At some point it might be a good idea to uncomment this to make sure that FEditorBulkData is
 //		never used at runtime (requires a little too much reworking of some assets for now though)
 //#if WITH_EDITORONLY_DATA
@@ -198,13 +194,19 @@ public:
 		return PayloadSize; 
 	}
 
-	/** Returns true if the bulkdata object contains a valid payload greater than zero bytes in size. */
+	/** Returns true if the bulkdata object specifies a valid payload greater than zero bytes in size. */
 	bool HasPayloadData() const
 	{ 
 		return PayloadSize > 0; 
 	}
 
-	/** Returns if the payload would require loading in order to be accessed. Returns false if the payload is already in memory or of zero length */
+	/**
+	 * Returns whether the payload is loaded in memory and we have a pointer to it.
+	 * If true, calling GetPayload will return immediately with the value (unless modified inbetween).
+	 */
+	COREUOBJECT_API bool IsPayloadLoaded() const;
+
+	/** Returns if the payload would require loading in order to be accessed. Returns false if IsPayloadLoaded or GetPayloadSize() == 0. */
 	COREUOBJECT_API bool DoesPayloadNeedLoading() const;
 
 	/** Returns an immutable FCompressedBuffer reference to the payload data. */
@@ -307,9 +309,6 @@ public:
 	 */
 	COREUOBJECT_API void SetCompressionOptions(ECompressedBufferCompressor Compressor, ECompressedBufferCompressionLevel CompressionLevel);
 
-	UE_DEPRECATED(5.1, "Call GetBulkDataVersions instead.")
-	COREUOBJECT_API FCustomVersionContainer GetCustomVersions(FArchive& InlineArchive);
-
 	/**
 	 * Get the versions used in the file containing the payload.
 	 *
@@ -360,11 +359,6 @@ public:
 	 * The Owner information is lost and this function must be called again if the BulkData's payload information is modified.
 	 */
 	COREUOBJECT_API void UpdateRegistrationOwner(UObject* Owner);
-
-#if UE_ENABLE_VIRTUALIZATION_TOGGLE
-	UE_DEPRECATED(5.0, "SetVirtualizationOptOut is an internal feature for development and will be removed without warning!")
-	COREUOBJECT_API void SetVirtualizationOptOut(bool bOptOut);
-#endif //UE_ENABLE_VIRTUALIZATION_TOGGLE
 
 protected:
 	enum class ETornOff {};
@@ -551,7 +545,7 @@ private:
 	 */
 	static COREUOBJECT_API void ValidatePackageTrailerBuilder(const FLinkerSave* LinkerSave, const FIoHash& Id, EFlags PayloadFlags);
 
-	/** Returns true if we should use legacy serialization instead of the FPackageTrailer system. This can be removed when UE_ENABLE_VIRTUALIZATION_TOGGLE is removed. */
+	/** Returns true if we should use legacy serialization instead of the FPackageTrailer system. */
 	COREUOBJECT_API bool ShouldUseLegacySerialization(const FLinkerSave* LinkerSave) const;
 
 	/** Unique identifier for the bulkdata object itself */
@@ -582,10 +576,6 @@ private:
 
 	// Use of IBulkDataRegistry requires a recursive mutex
 	mutable FRecursiveMutex Mutex;
-
-#if UE_ENABLE_VIRTUALIZATION_TOGGLE
-	bool bSkipVirtualization = false;
-#endif //UE_ENABLE_VIRTUALIZATION_TOGGLE
 
 	/** 
 	 * Compression settings to be applied to the payload when the package is next saved. The settings will be reset if

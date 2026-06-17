@@ -14,6 +14,7 @@
 #if WITH_EDITOR
 #include "Framework/Application/SlateApplication.h"
 #include "Editor.h"
+#include "EditorViewportClient.h"
 #include "SPixWinPluginEditorExtension.h"
 #endif
 
@@ -173,14 +174,14 @@ void FPixWinPluginModule::StartupModule()
 			TEXT("Captures the rendering commands of the next frame."),
 			FConsoleCommandDelegate::CreateRaw(this, &FPixWinPluginModule::CaptureFrame));
 
-		FCoreDelegates::OnPostEngineInit.AddRaw(this, &FPixWinPluginModule::OnPostEngineInit);
+		FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FPixWinPluginModule::OnPostEngineInit);
 
-		UE_LOG(PixWinPlugin, Log, TEXT("PIX capture plugin is ready!"));
+		UE_LOGF(PixWinPlugin, Log, "PIX capture plugin is ready!");
 	}
 	else
 #endif
 	{
-		UE_LOG(PixWinPlugin, Log, TEXT("PIX capture plugin failed to initialize! Check that the process is launched from PIX."));
+		UE_LOGF(PixWinPlugin, Log, "PIX capture plugin failed to initialize! Check that the process is launched from PIX.");
 	}
 }
 
@@ -204,7 +205,7 @@ void FPixWinPluginModule::ShutdownModule()
 
 TSharedPtr<IInputDevice> FPixWinPluginModule::CreateInputDevice(const TSharedRef<FGenericApplicationMessageHandler>& InMessageHandler)
 {
-	UE_LOG(PixWinPlugin, Log, TEXT("Creating dummy input device (for intercepting engine ticks)"));
+	UE_LOGF(PixWinPlugin, Log, "Creating dummy input device (for intercepting engine ticks)");
 	return MakeShared<Impl::FPixDummyInputDevice>(this);
 }
 
@@ -221,7 +222,7 @@ void FPixWinPluginModule::BeginCapture(FRHICommandListImmediate* InRHICommandLis
 #if PIX_PLUGIN_ENABLED
 	CurrentCaptureDestFileName = MakeWinPixCaptureFilePath(InDestFileName);
 	CurrentCaptureFlags = InFlags;
-	InRHICommandList->SubmitCommandsAndFlushGPU();
+	InRHICommandList->SubmitAndBlockUntilGPUIdle();
 	InRHICommandList->EnqueueLambda([Pix = PixGraphicsAnalysisInterface, DestFileName = CurrentCaptureDestFileName](FRHICommandListImmediate& RHICommandList)
 	{
 		Pix->BeginCapture(nullptr, DestFileName);
@@ -232,7 +233,7 @@ void FPixWinPluginModule::BeginCapture(FRHICommandListImmediate* InRHICommandLis
 void FPixWinPluginModule::EndCapture(FRHICommandListImmediate* InRHICommandList)
 {
 #if PIX_PLUGIN_ENABLED
-	InRHICommandList->SubmitCommandsAndFlushGPU();
+	InRHICommandList->SubmitAndBlockUntilGPUIdle();
 	InRHICommandList->EnqueueLambda(
 		[Pix = PixGraphicsAnalysisInterface, 
 		Flags = CurrentCaptureFlags, 
@@ -318,6 +319,14 @@ void FPixWinPluginModule::DoFrameCaptureCurrentViewport(FViewport* InViewport, u
 		// (this has something to do with the 'active' editor viewport when the UI
 		// button is clicked versus the one which the console is attached to)
 		Viewport = GEditor->GetActiveViewport();
+		if (!Viewport)
+		{
+			const TArray<class FEditorViewportClient*>& ViewportClients = GEditor->GetAllViewportClients();
+			if (ViewportClients.Num() > 0)
+			{
+				Viewport = ViewportClients[0]->Viewport;
+			}
+		}
 	}
 #endif // WITH_EDITOR
 
@@ -335,7 +344,7 @@ void FPixWinPluginModule::DoFrameCaptureCurrentViewport(FViewport* InViewport, u
 void FPixWinPluginModule::BeginFrameCapture(void* HWnd, const FString& DestFileName)
 {
 #if PIX_PLUGIN_ENABLED
-	UE_LOG(PixWinPlugin, Log, TEXT("Capturing a frame in PIX"));
+	UE_LOGF(PixWinPlugin, Log, "Capturing a frame in PIX");
 
 	Impl::FPixGraphicsAnalysisInterface* Pix = PixGraphicsAnalysisInterface;
 	HWND WindowHandle = HWnd ? (HWND)HWnd : GetActiveWindow();
@@ -360,7 +369,7 @@ void FPixWinPluginModule::EndFrameCapture(uint32 InFlags, const FString& DestFil
 		{
 			if (Pix && Pix->IsValid())
 			{
-				RHICommandList.SubmitCommandsAndFlushGPU();
+				RHICommandList.SubmitAndBlockUntilGPUIdle();
 				Pix->EndCapture();
 
 				// If we're already attached, don't open a new PIX instance

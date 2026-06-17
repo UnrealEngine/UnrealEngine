@@ -135,7 +135,7 @@ public:
 	
 	virtual FSlateIcon GetIconAndTint(FLinearColor& OutColor) const override
 	{
-		static const FSlateIcon ImageSequenceIcon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "ClassIcon.Texture2D");
+		static const FSlateIcon ImageSequenceIcon = FSlateIcon(FName("MovieRenderPipelineStyle"), "MovieRenderPipeline.Graph.Icon.RenderSequenceOutput");
 
 		OutColor = FLinearColor::White;
 		return ImageSequenceIcon;
@@ -153,6 +153,9 @@ public:
 public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
 	uint8 bOverride_Compression : 1;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
+	uint8 bOverride_CompressionLevel : 1;
 	
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
 	uint8 bOverride_LosslessCompression : 1;
@@ -177,6 +180,16 @@ public:
 	EEXRCompressionFormat Compression;
 
 	/**
+	 * The DWA quality level to use when the compression type is DWAA or DWAB.
+	 * 
+	 * 0 - Visually lossless and maximum file size.
+	 * 45 - Perceptually lossless.
+	 * 100+ - Maximum compression and minimum file size.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, meta=(EditCondition="bOverride_CompressionLevel", ClampMin="0", ClampMax="500", UIMin="0", UIMax="500"), Category = "EXR")
+	int32 CompressionLevel = 45;
+
+	/**
 	 * The type of lossless compression that should be used when a render pass is either forced to use lossless (eg, Object ID), or when the pass
 	 * has been flagged to need lossless (eg, Post Process Material passes can opt-in to lossless).
 	 */
@@ -196,7 +209,7 @@ public:
 	bool bCompositeOntoFinalImage = true;
 
 	/** The file name format used for writing out the burn-in image (if not composited). */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Burn In", meta = (EditCondition = "bOverride_BurnInFileNameFormat"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Burn In", meta = (EditCondition = "bOverride_BurnInFileNameFormat", MrgTokenAutocomplete))
 	FString BurnInFileNameFormat = TEXT("{sequence_name}.{layer_name}.BurnIn.{frame_number}");
 
 protected:
@@ -207,7 +220,8 @@ protected:
 	UE_API TUniquePtr<FEXRImageWriteTask> CreateImageWriteTask(
 		FString InFileName,
 		EEXRCompressionFormat InCompression,
-		bool bMultiPart = false
+		bool bMultiPart = false,
+		int32 InCompressionLevel = 45
 	) const;
 	
 	/** Convenience function to prepare the image write task's global file metadata. */
@@ -264,6 +278,11 @@ public:
 		static const FText EXRSequenceNodeName = NSLOCTEXT("MovieGraph", "NodeName_EXRSequenceMultilayer", ".exr Sequence (Multilayer)");
 		return EXRSequenceNodeName;
 	}
+	
+	virtual FText GetBasicConfigShortDisplayName() const override
+	{
+		return NSLOCTEXT("MovieGraph", "BasicConfigShortName_EXR", "EXR");
+	}
 
 	virtual FText GetKeywords() const override
 	{
@@ -278,7 +297,7 @@ public:
 
 	virtual FSlateIcon GetIconAndTint(FLinearColor& OutColor) const override
 	{
-		static const FSlateIcon ImageSequenceIcon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "ClassIcon.Texture2D");
+		static const FSlateIcon ImageSequenceIcon = FSlateIcon(FName("MovieRenderPipelineStyle"), "MovieRenderPipeline.Graph.Icon.RenderSequenceOutput");
 
 		OutColor = FLinearColor::White;
 		return ImageSequenceIcon;
@@ -379,6 +398,11 @@ public:
 		return NSLOCTEXT("MovieGraph", "ImgSequenceBMPSetting_NodeTitleShort", ".bmp Sequence");
 	}
 
+	virtual FText GetBasicConfigShortDisplayName() const override
+	{
+		return NSLOCTEXT("MovieGraph", "BasicConfigShortName_BMP", "BMP");
+	}
+
 	virtual FText GetKeywords() const override
 	{
 		static const FText Keywords = NSLOCTEXT("MovieGraph", "ImageSequenceOutputNode_BMP_Keywords", "bmp image");
@@ -392,7 +416,7 @@ public:
 	
 	virtual FSlateIcon GetIconAndTint(FLinearColor& OutColor) const override
 	{
-		static const FSlateIcon ImageSequenceIcon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "ClassIcon.Texture2D");
+		static const FSlateIcon ImageSequenceIcon = FSlateIcon(FName("MovieRenderPipelineStyle"), "MovieRenderPipeline.Graph.Icon.RenderSequenceOutput");
 
 		OutColor = FLinearColor::White;
 		return ImageSequenceIcon;
@@ -433,7 +457,7 @@ public:
 	bool bCompositeOntoFinalImage = true;
 
 	/** The file name format used for writing out the burn-in image (if not composited). */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Burn In", meta = (EditCondition = "bOverride_BurnInFileNameFormat"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Burn In", meta = (EditCondition = "bOverride_BurnInFileNameFormat", MrgTokenAutocomplete))
 	FString BurnInFileNameFormat = TEXT("{sequence_name}.{layer_name}.BurnIn.{frame_number}");
 };
 
@@ -471,6 +495,11 @@ public:
 		return Keywords;
 	}
 	
+	virtual FText GetBasicConfigShortDisplayName() const override
+	{
+		return NSLOCTEXT("MovieGraph", "BasicConfigShortName_JPG", "JPG");
+	}
+
 	virtual FLinearColor GetNodeTitleColor() const override
 	{
 		return FLinearColor(0.047f, 0.654f, 0.537f);
@@ -478,7 +507,7 @@ public:
 	
 	virtual FSlateIcon GetIconAndTint(FLinearColor& OutColor) const override
 	{
-		static const FSlateIcon ImageSequenceIcon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "ClassIcon.Texture2D");
+		static const FSlateIcon ImageSequenceIcon = FSlateIcon(FName("MovieRenderPipelineStyle"), "MovieRenderPipeline.Graph.Icon.RenderSequenceOutput");
 
 		OutColor = FLinearColor::White;
 		return ImageSequenceIcon;
@@ -519,7 +548,7 @@ public:
 	bool bCompositeOntoFinalImage = true;
 
 	/** The file name format used for writing out the burn-in image (if not composited). */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Burn In", meta = (EditCondition = "bOverride_BurnInFileNameFormat"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Burn In", meta = (EditCondition = "bOverride_BurnInFileNameFormat", MrgTokenAutocomplete))
 	FString BurnInFileNameFormat = TEXT("{sequence_name}.{layer_name}.BurnIn.{frame_number}");
 };
 
@@ -558,6 +587,11 @@ public:
 		return Keywords;
 	}
 	
+	virtual FText GetBasicConfigShortDisplayName() const override
+	{
+		return NSLOCTEXT("MovieGraph", "BasicConfigShortName_PNG", "PNG");
+	}
+
 	virtual FLinearColor GetNodeTitleColor() const override
 	{
 		return FLinearColor(0.047f, 0.654f, 0.537f);
@@ -565,7 +599,7 @@ public:
 	
 	virtual FSlateIcon GetIconAndTint(FLinearColor& OutColor) const override
 	{
-		static const FSlateIcon ImageSequenceIcon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "ClassIcon.Texture2D");
+		static const FSlateIcon ImageSequenceIcon = FSlateIcon(FName("MovieRenderPipelineStyle"), "MovieRenderPipeline.Graph.Icon.RenderSequenceOutput");
 
 		OutColor = FLinearColor::White;
 		return ImageSequenceIcon;
@@ -606,7 +640,7 @@ public:
 	bool bCompositeOntoFinalImage = true;
 
 	/** The file name format used for writing out the burn-in image (if not composited). */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Burn In", meta = (EditCondition = "bOverride_BurnInFileNameFormat"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Burn In", meta = (EditCondition = "bOverride_BurnInFileNameFormat", MrgTokenAutocomplete))
 	FString BurnInFileNameFormat = TEXT("{sequence_name}.{layer_name}.BurnIn.{frame_number}");
 };
 

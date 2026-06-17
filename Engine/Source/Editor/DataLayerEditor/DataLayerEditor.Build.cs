@@ -2,6 +2,7 @@
 
 using UnrealBuildTool;
 
+[SupportedTargetTypes(TargetType.Editor, TargetType.Program)]
 public class DataLayerEditor : ModuleRules
 {
 	public DataLayerEditor(ReadOnlyTargetRules Target) : base(Target)
@@ -25,5 +26,9 @@ public class DataLayerEditor : ModuleRules
 				"ContentBrowserData"
 			}
 		);
+
+		// This module needs AutoRTFM so disable the auto disable since its in a plugin.
+		// The call to the delegate `OnObjectPropertyChanged` calls into here.
+		bDisableAutoRTFMInstrumentation = false;
 	}
 }

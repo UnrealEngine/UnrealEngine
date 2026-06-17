@@ -82,7 +82,7 @@ namespace UnrealVS
 	{
 		/** Constants */
 
-		private const string VersionString = "v1.84";
+		private const string VersionString = "v1.87";
 		private const string UnrealSolutionFileNamePrefix = "UE";
 		private const string ExtensionName = "UnrealVS";
 		private const string CommandLineOptionKey = ExtensionName + "CommandLineMRU";
@@ -284,14 +284,22 @@ namespace UnrealVS
 			// Create the project menu quick builder
 			QuickBuilder = new QuickBuild();
 
+			BuildAndProfile = new BuildAndProfile();
+
 			// Create 'Perforce menu' instance
 			P4CommandsGroup = new P4Commands();
 
 			// Create 'FileBrowser' instance
 			FileBrowser = new FileBrowser();
 
+			// Create 'CycleRelatedFiles' instance
+			CycleRelatedFiles = new CycleRelatedFiles();
+
 			// Create 'UbaVisualizer' instance
 			UbaVisualizer = new UbaVisualizer();
+
+			// Create 'CopyIncludePath' instance
+			CopyIncludePath = new CopyIncludePath();
 
 			// Call parent implementation
 			base.Initialize();
@@ -445,12 +453,17 @@ namespace UnrealVS
 			StartupProjectSelector = null;
 			BatchBuilder = null;
 			QuickBuilder = null;
+			BuildAndProfile?.Dispose();
+			BuildAndProfile = null;
 
 			CompileSingleFile?.Dispose();
 			CompileSingleFile = null;
 
 			P4CommandsGroup?.Dispose();
 			P4CommandsGroup = null;
+
+			CopyIncludePath?.Dispose();
+			CopyIncludePath = null;
 
 			CommandLineEditor?.Dispose();
 			CommandLineEditor = null;
@@ -1103,17 +1116,26 @@ namespace UnrealVS
 		/// FileBrowser feature
 		private FileBrowser FileBrowser;
 
+		/// CycleRelatedFiles feature
+		private CycleRelatedFiles CycleRelatedFiles;
+
 		/// UbaVisualizer feature
 		private UbaVisualizer UbaVisualizer;
 
 		/// CompileSingleFile feature
 		private CompileSingleFile CompileSingleFile;
 
+		/// Our Build and Profile component
+		private BuildAndProfile BuildAndProfile;
+
 		/// Project file generator button
 		private GenerateProjectFiles GenerateProjectFiles;
 
 		/// Batch Builder button/command handler
 		private BatchBuilder BatchBuilder = new BatchBuilder();
+
+		/// CopyIncludePath feature
+		private CopyIncludePath CopyIncludePath;
 
 		/// Perforce features
 		private P4Commands P4CommandsGroup;

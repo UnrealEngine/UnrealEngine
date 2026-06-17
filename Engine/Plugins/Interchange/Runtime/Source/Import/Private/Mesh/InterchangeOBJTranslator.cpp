@@ -25,6 +25,8 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(InterchangeOBJTranslator)
 
+DEFINE_LOG_CATEGORY_STATIC(LogInterchangeObjImport, Log, All);
+
 #define LOCTEXT_NAMESPACE "InterchangeOBJTranslator"
 
 static bool GInterchangeEnableOBJImport = true;
@@ -45,7 +47,7 @@ static FAutoConsoleVariableRef CCvarInterchangeEnableOBJLevelImport(
 #define INTERCHANGE_OBJ_TRANSLATOR_LOG_ONCE(Verbosity, Format, ...) \
 { \
 	static bool bLogged = false; \
-	UE_CLOG(!bLogged, Verbosity, Format, ##__VA_ARGS__); \
+	UE_CLOG(!bLogged, LogInterchangeObjImport, Verbosity, Format, ##__VA_ARGS__); \
 	bLogged = true; \
 }
 /**
@@ -83,9 +85,10 @@ struct FObjData
 		/** Return the FVertexData of this face which contains the given vertex index */
 		const FVertexData& GetVertexDataContainingVertexIndex(int32 VertexIndex) const
 		{
+			static FVertexData InvalidVertexData { INDEX_NONE, INDEX_NONE, INDEX_NONE };
+
 			const FVertexData* VertexData = Algo::FindBy(Vertices, VertexIndex, &FVertexData::VertexIndex);
-			check(VertexData);
-			return *VertexData;
+			return ensure(VertexData) ? *VertexData : InvalidVertexData;
 		}
 	};
 
@@ -145,16 +148,16 @@ struct FObjData
 		FTextureParameter BumpmapTexture;
 		FTextureParameter NormalmapTexture;
 
-		float ClearCoatThickness;
-		float ClearCoatRoughness;
-		float Anisotropy;
+		float ClearCoatThickness = -1.f;
+		float ClearCoatRoughness = -1.f;
+		float Anisotropy = -1.f;
 	};
 
 	/** All the materials defined by the .obj */
 	TMap<FString, FMaterialData> Materials;
 
 	/** This is the current group name being parsed */
-	FString CurrentGroup;
+	FString CurrentGroup = TEXT("Default");
 
 	/** This is the current material name being parsed */
 	FString MaterialBeingDefined;
@@ -221,7 +224,7 @@ TArray<int32> FObjData::GetUVIndicesUsedByGroup(const FGroupData& GroupData) con
 		{
 			for (const FVertexData& VertexData : FaceData.Vertices)
 			{
-				if (VertexData.UVIndex != INDEX_NONE)
+				if (ensure(UVs.IsValidIndex(VertexData.UVIndex)))
 				{
 					UVIndexSet.Add(VertexData.UVIndex);
 				}
@@ -254,7 +257,7 @@ FBox FObjData::GetGroupBoundingBox(const FString& GroupName) const
 		}
 		else
 		{
-			INTERCHANGE_OBJ_TRANSLATOR_LOG_ONCE(LogTemp, Warning, TEXT("FObjData::GetGroupBoundingBox: One or more Position index were invalid, skipping those position to compute the bounding box"));
+			INTERCHANGE_OBJ_TRANSLATOR_LOG_ONCE(Warning, TEXT("FObjData::GetGroupBoundingBox: One or more Position index were invalid, skipping those position to compute the bounding box"));
 		}
 	}
 
@@ -293,6 +296,8 @@ int32 FObjData::GetGroupPolygonCount(const FString& GroupName) const
 
 FMeshDescription FObjData::MakeMeshDescriptionForGroup(const FString& GroupName, const FTransform& MeshGlobalTransform) const
 {
+	static FString DefaultMaterialName = UMaterial::GetDefaultMaterial(MD_Surface)->GetName();
+
 	FMeshDescription MeshDescription;
 
 	const FGroupData* GroupDataPtr = Groups.Find(GroupName);
@@ -351,7 +356,7 @@ FMeshDescription FObjData::MakeMeshDescriptionForGroup(const FString& GroupName,
 		}
 		else
 		{
-			INTERCHANGE_OBJ_TRANSLATOR_LOG_ONCE(LogTemp, Warning, TEXT("FObjData::MakeMeshDescriptionForGroup: One or more vertex position index are not valid, skipping those vertex position"));
+			INTERCHANGE_OBJ_TRANSLATOR_LOG_ONCE(Warning, TEXT("FObjData::MakeMeshDescriptionForGroup: One or more vertex position index are not valid, skipping those vertex position"));
 		}
 		
 	}
@@ -375,8 +380,7 @@ FMeshDescription FObjData::MakeMeshDescriptionForGroup(const FString& GroupName,
 		
 		// Create polygon group
 		FPolygonGroupID PolygonGroupIndex = MeshDescription.CreatePolygonGroup();
-		const FString MaterialName = FaceGroup.MaterialName.IsEmpty() ? UMaterial::GetDefaultMaterial(MD_Surface)->GetName() : FaceGroup.MaterialName;
-		ensure(!MaterialName.IsEmpty());
+		const FString MaterialName = FaceGroup.MaterialName.IsEmpty() ? DefaultMaterialName : FaceGroup.MaterialName;
 		Attributes.GetPolygonGroupMaterialSlotNames()[PolygonGroupIndex] = FName(MaterialName);
 
 		// Create faces.
@@ -394,23 +398,29 @@ FMeshDescription FObjData::MakeMeshDescriptionForGroup(const FString& GroupName,
 			for (const FVertexData& VertexData : FaceData.Vertices)
 			{
 				FVertexID VertexID = Algo::BinarySearch(VertexIndexMapping, VertexData.VertexIndex);
-				FVertexInstanceID VertexInstanceID = MeshDescription.CreateVertexInstance(VertexID);
-				VertexInstanceIDs.Add(VertexInstanceID);
-
-				if (VertexData.NormalIndex != INDEX_NONE && Normals.IsValidIndex(VertexData.NormalIndex))
+				if (ensure(VertexID != INDEX_NONE))
 				{
-					FVector3f& Normal = Attributes.GetVertexInstanceNormals()[VertexInstanceID];
-					Normal = PositionToUEBasis(Normals[VertexData.NormalIndex]);
-					TransformPosition(TotalMatrixForNormal, Normal);
-				}
+					FVertexInstanceID VertexInstanceID = MeshDescription.CreateVertexInstance(VertexID);
+					VertexInstanceIDs.Add(VertexInstanceID);
 
-				if (VertexData.UVIndex != INDEX_NONE && UVs.IsValidIndex(VertexData.UVIndex))
-				{
-					Attributes.GetVertexInstanceUVs()[VertexInstanceID] = UVToUEBasis(UVs[VertexData.UVIndex]);
+					if (Normals.IsValidIndex(VertexData.NormalIndex))
+					{
+						FVector3f& Normal = Attributes.GetVertexInstanceNormals()[VertexInstanceID];
+						Normal = PositionToUEBasis(Normals[VertexData.NormalIndex]);
+						TransformPosition(TotalMatrixForNormal, Normal);
+					}
+
+					if (UVs.IsValidIndex(VertexData.UVIndex))
+					{
+						Attributes.GetVertexInstanceUVs()[VertexInstanceID] = UVToUEBasis(UVs[VertexData.UVIndex]);
+					}
 				}
 			}
 
-			Polygons.Add(MeshDescription.CreatePolygon(PolygonGroupIndex, VertexInstanceIDs), &FaceData);
+			if (ensure(VertexInstanceIDs.Num() > 2))
+			{
+				Polygons.Add(MeshDescription.CreatePolygon(PolygonGroupIndex, VertexInstanceIDs), &FaceData);
+			}
 		}
 	}
 
@@ -441,6 +451,10 @@ FMeshDescription FObjData::MakeMeshDescriptionForGroup(const FString& GroupName,
 					// For the vertex we are considering, look at the first face adjacent to the edge, and find the vertex data which includes it
 					// This is a baseline we will use to compare all the other adjacent faces
 					const FVertexData& VertexData = Polygons[EdgePolygonIDs[0]]->GetVertexDataContainingVertexIndex(ObjVertexIndex);
+					if (VertexData.NormalIndex == INDEX_NONE)
+					{
+						continue;
+					}
 
 					for (int32 Index = 1; Index < EdgePolygonIDs.Num(); Index++)
 					{
@@ -448,7 +462,7 @@ FMeshDescription FObjData::MakeMeshDescriptionForGroup(const FString& GroupName,
 						// If the normal index is not the same as the baseline, we know this must be a hard edge.
 						const FVertexData& VertexDataToCompare = Polygons[EdgePolygonIDs[Index]]->GetVertexDataContainingVertexIndex(ObjVertexIndex);
 
-						if (VertexData.NormalIndex != VertexDataToCompare.NormalIndex)
+						if (VertexDataToCompare.NormalIndex != INDEX_NONE && VertexData.NormalIndex != VertexDataToCompare.NormalIndex)
 						{
 							bAllNormalsEqual = false;
 							break;
@@ -633,7 +647,7 @@ namespace ObjParserUtils
 			// @todo: emit warning through Interchange results container
 			// @todo: get new API working through InterchangeManager (keyed multiple times on translator, pipeline, factory objects)
 			// We have a pointer to the Translator inside the FObjData, so we can get the results container from there.
-			INTERCHANGE_OBJ_TRANSLATOR_LOG_ONCE(LogTemp, Warning, TEXT("Interchange Obj translator: Unexpected extra arguments on v keyword"));
+			INTERCHANGE_OBJ_TRANSLATOR_LOG_ONCE(Warning, TEXT("Interchange Obj translator: Unexpected extra arguments on v keyword"));
 		}
 
 		return bSuccess;
@@ -649,7 +663,7 @@ namespace ObjParserUtils
 
 		if (!Line.IsEmpty())
 		{
-			INTERCHANGE_OBJ_TRANSLATOR_LOG_ONCE(LogTemp, Warning, TEXT("Interchange Obj translator: Unexpected extra arguments on vt keyword"));
+			INTERCHANGE_OBJ_TRANSLATOR_LOG_ONCE(Warning, TEXT("Interchange Obj translator: Unexpected extra arguments on vt keyword"));
 		}
 
 		return bSuccess;
@@ -665,7 +679,7 @@ namespace ObjParserUtils
 
 		if (!Line.IsEmpty())
 		{
-			INTERCHANGE_OBJ_TRANSLATOR_LOG_ONCE(LogTemp, Warning, TEXT("Interchange Obj translator: Unexpected extra arguments on vn keyword"));
+			INTERCHANGE_OBJ_TRANSLATOR_LOG_ONCE(Warning, TEXT("Interchange Obj translator: Unexpected extra arguments on vn keyword"));
 		}
 
 		return bSuccess;
@@ -693,11 +707,16 @@ namespace ObjParserUtils
 					else
 					{
 						// Indices start at one, so adjust for zero-base
-						Index--;
+						--Index;
+					}
+
+					if (Index >= 0 && Index < NumElements)
+					{
+						return Index;
 					}
 				}
 
-				return Index;
+				return static_cast<int32>(INDEX_NONE);
 			};
 
 			int32 VertexIndex = GetFaceIndex(FaceToken, ObjData.Positions.Num());
@@ -721,7 +740,7 @@ namespace ObjParserUtils
 		}
 		else
 		{
-			INTERCHANGE_OBJ_TRANSLATOR_LOG_ONCE(LogTemp, Warning, TEXT("Interchange Obj translator: Too few vertices on f keyword"));
+			INTERCHANGE_OBJ_TRANSLATOR_LOG_ONCE(Warning, TEXT("Interchange Obj translator: Too few vertices on f keyword"));
 			return false;
 		}
 
@@ -735,12 +754,12 @@ namespace ObjParserUtils
 
 		if (MaterialName.IsEmpty())
 		{
-			INTERCHANGE_OBJ_TRANSLATOR_LOG_ONCE(LogTemp, Warning, TEXT("Interchange Obj translator: Missing material name on usemtl keyword"));
+			INTERCHANGE_OBJ_TRANSLATOR_LOG_ONCE(Warning, TEXT("Interchange Obj translator: Missing material name on usemtl keyword"));
 		}
 
 		if (!Line.IsEmpty())
 		{
-			INTERCHANGE_OBJ_TRANSLATOR_LOG_ONCE(LogTemp, Warning, TEXT("Interchange Obj translator: Unexpected extra arguments on newmtl keyword"));
+			INTERCHANGE_OBJ_TRANSLATOR_LOG_ONCE(Warning, TEXT("Interchange Obj translator: Unexpected extra arguments on usemtl keyword"));
 		}
 
 		ObjData.CurrentMaterial = FString(MaterialName);
@@ -753,13 +772,17 @@ namespace ObjParserUtils
 		FStringView ObjectName = GetToken(Line);
 		if (ObjectName.IsEmpty())
 		{
-			INTERCHANGE_OBJ_TRANSLATOR_LOG_ONCE(LogTemp, Warning, TEXT("Interchange Obj translator: Missing object name on o keyword"));
+			INTERCHANGE_OBJ_TRANSLATOR_LOG_ONCE(Warning, TEXT("Interchange Obj translator: Missing object name on o keyword"));
 		}
 
 		if (!Line.IsEmpty())
 		{
-			INTERCHANGE_OBJ_TRANSLATOR_LOG_ONCE(LogTemp, Warning, TEXT("Interchange Obj translator: Unexpected extra arguments on o keyword"));
+			INTERCHANGE_OBJ_TRANSLATOR_LOG_ONCE(Warning, TEXT("Interchange Obj translator: Unexpected extra arguments on o keyword"));
 		}
+
+		// Use Object Name as Current Group and if there is no Group underneath 
+		// all Data will be in that default group
+		ObjData.CurrentGroup = ObjectName;
 
 		//We do not do anything yet with the object name.
 		return true;
@@ -770,12 +793,12 @@ namespace ObjParserUtils
 		FStringView GroupName = GetToken(Line);
 		if (GroupName.IsEmpty())
 		{
-			INTERCHANGE_OBJ_TRANSLATOR_LOG_ONCE(LogTemp, Warning, TEXT("Interchange Obj translator: Missing group name on g keyword"));
+			INTERCHANGE_OBJ_TRANSLATOR_LOG_ONCE(Warning, TEXT("Interchange Obj translator: Missing group name on g keyword"));
 		}
 
 		if (!Line.IsEmpty())
 		{
-			INTERCHANGE_OBJ_TRANSLATOR_LOG_ONCE(LogTemp, Warning, TEXT("Interchange Obj translator: Unexpected extra arguments on g keyword"));
+			INTERCHANGE_OBJ_TRANSLATOR_LOG_ONCE(Warning, TEXT("Interchange Obj translator: Unexpected extra arguments on g keyword"));
 		}
 
 		ObjData.CurrentGroup = GroupName;
@@ -784,9 +807,6 @@ namespace ObjParserUtils
 
 	static bool ParseLine(FObjData& ObjData, FStringView Line, const FKeywordMap& KeywordMap)
 	{
-		//Issue unknown keyword only once per keyword
-		static TArray<FString> UnknownKeywords;
-
 		// Dispatch by keyword to appropriate parsing function
 		FString Keyword = FString(GetToken(Line));
 		if (Keyword.IsEmpty())
@@ -798,11 +818,10 @@ namespace ObjParserUtils
 		{
 			return (*Handler)(ObjData, Line);
 		}
-		else if (!UnknownKeywords.Contains(Keyword))
+		else
 		{
-			// Unknown keyword, report it once
-			UE_LOG(LogTemp, Display, TEXT("Interchange Obj translator: Unknown keyword: %s"), *Keyword);
-			UnknownKeywords.Add(Keyword);
+			// Unknown keyword
+			UE_LOGF(LogInterchangeObjImport, Warning, "Interchange Obj translator: Unknown keyword: %ls", *Keyword);
 		}
 
 		return true;
@@ -835,12 +854,12 @@ namespace ObjParserUtils
 
 		if (MaterialName.IsEmpty())
 		{
-			INTERCHANGE_OBJ_TRANSLATOR_LOG_ONCE(LogTemp, Warning, TEXT("Interchange Obj translator: Missing material name on newmtl keyword"));
+			INTERCHANGE_OBJ_TRANSLATOR_LOG_ONCE(Warning, TEXT("Interchange Obj translator: Missing material name on newmtl keyword"));
 		}
 
 		if (!Line.IsEmpty())
 		{
-			INTERCHANGE_OBJ_TRANSLATOR_LOG_ONCE(LogTemp, Warning, TEXT("Interchange Obj translator: Unexpected extra arguments on newmtl keyword"));
+			INTERCHANGE_OBJ_TRANSLATOR_LOG_ONCE(Warning, TEXT("Interchange Obj translator: Unexpected extra arguments on newmtl keyword"));
 		}
 
 		ObjData.Materials.Add(FString(MaterialName));
@@ -866,14 +885,14 @@ namespace ObjParserUtils
 			}
 			else
 			{
-				INTERCHANGE_OBJ_TRANSLATOR_LOG_ONCE(LogTemp, Warning, TEXT("Interchange Obj translator: Missing newmtl keyword"));
+				INTERCHANGE_OBJ_TRANSLATOR_LOG_ONCE(Warning, TEXT("Interchange Obj translator: Missing newmtl keyword"));
 				return false;
 			}
 		}
 
 		if (!Line.IsEmpty())
 		{
-			INTERCHANGE_OBJ_TRANSLATOR_LOG_ONCE(LogTemp, Warning, TEXT("Interchange Obj translator: Unexpected extra arguments on material property"));
+			INTERCHANGE_OBJ_TRANSLATOR_LOG_ONCE(Warning, TEXT("Interchange Obj translator: Unexpected extra arguments on material property"));
 		}
 
 		return true;
@@ -885,7 +904,7 @@ namespace ObjParserUtils
 	{
 		if (Line.IsEmpty())
 		{
-			INTERCHANGE_OBJ_TRANSLATOR_LOG_ONCE(LogTemp, Warning, TEXT("Interchange Obj translator: Expecting more parameters(including texture filename) on a map keyword"));
+			INTERCHANGE_OBJ_TRANSLATOR_LOG_ONCE(Warning, TEXT("Interchange Obj translator: Expecting more parameters(including texture filename) on a map keyword"));
 		}
 
 		if (FObjData::FMaterialData* MaterialData = ObjData.Materials.Find(ObjData.MaterialBeingDefined))
@@ -894,7 +913,7 @@ namespace ObjParserUtils
 		}
 		else
 		{
-			INTERCHANGE_OBJ_TRANSLATOR_LOG_ONCE(LogTemp, Warning, TEXT("Interchange Obj translator: Missing newmtl keyword"));
+			INTERCHANGE_OBJ_TRANSLATOR_LOG_ONCE(Warning, TEXT("Interchange Obj translator: Missing newmtl keyword"));
 			return false;
 		}
 
@@ -906,7 +925,7 @@ namespace ObjParserUtils
 	{
 		if (Line.IsEmpty())
 		{
-			INTERCHANGE_OBJ_TRANSLATOR_LOG_ONCE(LogTemp, Warning, TEXT("Interchange Obj translator: Expecting more parameters(including texture filename) on a map keyword"));
+			INTERCHANGE_OBJ_TRANSLATOR_LOG_ONCE(Warning, TEXT("Interchange Obj translator: Expecting more parameters(including texture filename) on a map keyword"));
 		}
 
 		if (FObjData::FMaterialData* MaterialData = ObjData.Materials.Find(ObjData.MaterialBeingDefined))
@@ -937,11 +956,22 @@ namespace ObjParserUtils
 				}
 			}
 
-			Parameter.Path = FPaths::GetPath(ObjData.ObjFilename) / FString(FileName);
+			if (!FileName.IsEmpty())
+			{
+				Parameter.Path = FPaths::GetPath(ObjData.ObjFilename) / FString(FileName);
+
+				FString NormalizedTexturePath(Parameter.Path);
+				FPaths::NormalizeFilename(NormalizedTexturePath);
+				if (!FPaths::FileExists(NormalizedTexturePath))
+				{
+					Parameter.Path = FString();
+					UE_LOGF(LogInterchangeObjImport, Warning, "Interchange Obj translator: Cannot find texture %ls", *NormalizedTexturePath);
+				}
+			}
 		}
 		else
 		{
-			INTERCHANGE_OBJ_TRANSLATOR_LOG_ONCE(LogTemp, Warning, TEXT("Interchange Obj translator: Missing newmtl keyword"));
+			INTERCHANGE_OBJ_TRANSLATOR_LOG_ONCE(Warning, TEXT("Interchange Obj translator: Missing newmtl keyword"));
 			return false;
 		}
 
@@ -992,7 +1022,7 @@ namespace ObjParserUtils
 		FStringView MtlFilename = Line; // (instead of GetToken(Line);)
 		if (MtlFilename.IsEmpty())
 		{
-			INTERCHANGE_OBJ_TRANSLATOR_LOG_ONCE(LogTemp, Warning, TEXT("Interchange Obj translator: Missing filename on mtllib keyword"));
+			INTERCHANGE_OBJ_TRANSLATOR_LOG_ONCE(Warning, TEXT("Interchange Obj translator: Missing filename on mtllib keyword"));
 		}
 
 		// Parse the file referenced by the .obj
@@ -1001,14 +1031,14 @@ namespace ObjParserUtils
 
 		bool bSuccess = true;
 
+		// Only .mtl material files are supported
 		if (FPaths::GetExtension(FileToParse).Equals(TEXT("mtl"), ESearchCase::IgnoreCase))
 		{
 			bSuccess &= ParseFile(ObjData, *FileToParse, MtlKeywordMap);
 		}
 		else
 		{
-			//We support only .mtl material file
-			UE_LOG(LogTemp, Warning, TEXT("Interchange Obj translator: Unsupported material file: %s"), *FileToParse);
+			UE_LOGF(LogInterchangeObjImport, Warning, "Interchange Obj translator: Unsupported material file extension: %ls", *FileToParse);
 		}
 
 		// After parsing, clear the current material name
@@ -1073,7 +1103,7 @@ namespace ObjTranslatorUtils
 	static const UInterchangeTexture2DNode* CreateTexture2DNode(UInterchangeBaseNodeContainer& BaseNodeContainer, const FString& TexturePath, FString& InOutTextureName) 
 	{
 		FString TextureName = InOutTextureName;
-		for (int32 Index = 0;;Index ++)
+		for (int32 Index = 0;; ++Index)
 		{
 			FString NormalizedTexturePath(TexturePath);
 			FPaths::NormalizeFilename(NormalizedTexturePath);
@@ -1083,7 +1113,7 @@ namespace ObjTranslatorUtils
 			UInterchangeTexture2DNode* TextureNode = const_cast<UInterchangeTexture2DNode*>(Cast<const UInterchangeTexture2DNode>(BaseNodeContainer.GetNode(TextureNodeUid)));
 			if (!TextureNode)
 			{
-				TextureNode = UInterchangeTexture2DNode::Create(&BaseNodeContainer, TextureName);
+				TextureNode = UInterchangeTexture2DNode::Create(&BaseNodeContainer, TextureNodeUid, TextureName);
 				TextureNode->SetPayLoadKey(NormalizedTexturePath);
 
 				InOutTextureName = TextureName;
@@ -1098,7 +1128,7 @@ namespace ObjTranslatorUtils
 			}
 
 			// Generate different texture name(and therefore NodeUid)
-			TextureName  = InOutTextureName + FString::FromInt(Index);
+			TextureName = InOutTextureName + FString::FromInt(Index);
 		}
 	}
 
@@ -1110,6 +1140,7 @@ namespace ObjTranslatorUtils
 			FString TextureName = MakeTextureNodeName(FPaths::GetBaseFilename(TextureParameter.Path));
 			TextureNode = CreateTexture2DNode(BaseNodeContainer, TextureParameter.Path, TextureName);
 		}
+
 		return TextureNode;
 	}
 
@@ -1119,7 +1150,11 @@ namespace ObjTranslatorUtils
 		if (const UInterchangeTexture2DNode* TextureNode = CreateTexture2DNode(BaseNodeContainer, TexturePath))
 		{
 			const FString InputNameLabel = InputName + TEXT("Map");
-			return MaterialInstanceNode->AddTextureParameterValue(InputNameLabel, TextureNode->GetUniqueID());
+			if (MaterialInstanceNode->AddTextureParameterValue(InputNameLabel, TextureNode->GetUniqueID()))
+			{
+				MaterialInstanceNode->AddScalarParameterValue(InputNameLabel + TEXT("Weight"), 1.0f);
+				return true;
+			}
 		}
 		else if (IsColorInitialized(Color))
 		{
@@ -1135,11 +1170,9 @@ namespace ObjTranslatorUtils
 		bool bResult = false;
 		if (const UInterchangeTexture2DNode* TextureNode = CreateTexture2DNode(BaseNodeContainer, TexturePath))
 		{
-			const FString InputNameLabel = InputName + TEXT("MapWeight");
+			const FString InputNameLabel = InputName + TEXT("Map");
 			bResult |= MaterialInstanceNode->AddTextureParameterValue(InputNameLabel, TextureNode->GetUniqueID());
-
-			const float WeightValue = IsScalarInitialized(Weight) ? Weight : 1.0f;
-            bResult |= MaterialInstanceNode->AddScalarParameterValue(InputName, Weight);
+            bResult |= MaterialInstanceNode->AddScalarParameterValue(InputNameLabel + TEXT("Weight"), 1.0f);
 		}
 		else if (IsScalarInitialized(Weight))
 		{
@@ -1285,7 +1318,7 @@ bool UInterchangeOBJTranslator::Translate(UInterchangeBaseNodeContainer& BaseNod
 			UInterchangeSceneNode* InterchangeSceneNode = NewObject<UInterchangeSceneNode>(&BaseNodeContainer);
 			BaseNodeContainer.SetupNode(InterchangeSceneNode, ActorNodeUid, GroupName, EInterchangeNodeContainerType::TranslatedScene, SceneNodeUid);
 			InterchangeSceneNode->SetCustomAssetInstanceUid(MeshNodeUid);
-			
+
 			UInterchangeMeshNode* MeshNode = NewObject<UInterchangeMeshNode>(&BaseNodeContainer);
 			BaseNodeContainer.SetupNode(MeshNode, MeshNodeUid, GroupName, EInterchangeNodeContainerType::TranslatedAsset);
 
@@ -1428,7 +1461,7 @@ bool UInterchangeOBJTranslator::Translate(UInterchangeBaseNodeContainer& BaseNod
 
 							float SpecularExponentScale = (IsScalarInitialized(MaterialData.SpecularExponent) ? MaterialData.SpecularExponent : 1.0f) * SpecularExponentToShininessFactor;
 							MaterialInstanceNode->AddTextureParameterValue(ShininessParameterName + TEXT("Map"), SpecularExponentTextureNode->GetUniqueID());
-							MaterialInstanceNode->AddScalarParameterValue(ShininessParameterName, SpecularExponentScale);
+							MaterialInstanceNode->AddScalarParameterValue(ShininessParameterName + TEXT("MapWeight"), SpecularExponentScale);
 						}
 						else if (IsScalarInitialized(MaterialData.SpecularExponent))
 						{
@@ -1455,7 +1488,10 @@ bool UInterchangeOBJTranslator::Translate(UInterchangeBaseNodeContainer& BaseNod
                 if (const UInterchangeTexture2DNode* TransparencyTextureNode = CreateTexture2DNode(BaseNodeContainer, MaterialData.TransparencyTexture))
 				{
 					bOpacity = true;
-                    MaterialInstanceNode->AddTextureParameterValue(OpacityInputName + TEXT("Map"), TransparencyTextureNode->GetUniqueID());
+					if (MaterialInstanceNode->AddTextureParameterValue(OpacityInputName + TEXT("Map"), TransparencyTextureNode->GetUniqueID()))
+					{
+						MaterialInstanceNode->AddScalarParameterValue(OpacityInputName + TEXT("MapWeight"), 1.0f);
+					}
 				}
 				// Opacity texture is weighted by scalar opacity("d")
 				else if (!AddTexturedWeightedInput(BaseNodeContainer, MaterialInstanceNode, OpacityInputName, MaterialData.Opacity, MaterialData.OpacityTexture))
@@ -1553,13 +1589,7 @@ TOptional<UE::Interchange::FMeshPayloadData> UInterchangeOBJTranslator::GetMeshP
 
 TOptional<UE::Interchange::FImportImage> UInterchangeOBJTranslator::GetTexturePayloadData(const FString& PayLoadKey, TOptional<FString>& AlternateTexturePath) const
 {
-	// @TODO: API design
-	// This method is copied verbatim from InterchangeFBXTranslator.
-	// We need a better way of allowing a translator to delegate translation to other translator.
-	// Here, we have a texture source referenced by the .obj which is ideally handled by the existing texture translators.
-	// In this case, we can just implement the texture payload interface here and use a temporary texture translator instance
-	// to generate the payload, but what if the translator needed to do non-trivial work during the Translate() phase?
-	UE::Interchange::Private::FScopedTranslator ScopedTranslator(PayLoadKey, Results, AnalyticsHelper);
+	UE::Interchange::Private::FScopedTranslator ScopedTranslator(PayLoadKey, Results, AnalyticsHandler);
 	const IInterchangeTexturePayloadInterface* TextureTranslator = ScopedTranslator.GetPayLoadInterface<IInterchangeTexturePayloadInterface>();
 	if (!ensure(TextureTranslator))
 	{

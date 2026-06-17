@@ -13,7 +13,7 @@
 namespace UE::TypedElementFramework::Private
 {
 	// Return true if the selection set is invalid
-	bool CheckForInvalidSelectionSet(UTypedElementSelectionSet* SelectionSet)
+	inline bool CheckForInvalidSelectionSet(UTypedElementSelectionSet* SelectionSet)
 	{
 		if (!SelectionSet)
 		{

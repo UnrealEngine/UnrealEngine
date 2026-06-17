@@ -19,7 +19,7 @@ FHairSolverSettings::FHairSolverSettings()
 FHairExternalForces::FHairExternalForces()
 {
 	GravityVector = FVector(0.0, 0.0, -981.0);
-	AirDrag = 0.1;
+	AirDrag = 0.1f;
 	AirVelocity = FVector(0, 0, 0);
 }
 
@@ -27,8 +27,8 @@ FHairBendConstraint::FHairBendConstraint()
 {
 	SolveBend = true;
 	ProjectBend = false;
-	BendDamping = 0.005;
-	BendStiffness = 0.01;
+	BendDamping = 0.005f;
+	BendStiffness = 0.01f;
 
 	BendScale.GetRichCurve()->SetKeyInterpMode(BendScale.GetRichCurve()->AddKey(0.f, 1.f), ERichCurveInterpMode::RCIM_Cubic);
 	BendScale.GetRichCurve()->SetKeyInterpMode(BendScale.GetRichCurve()->AddKey(1.f, 1.f), ERichCurveInterpMode::RCIM_Cubic);
@@ -38,8 +38,8 @@ FHairStretchConstraint::FHairStretchConstraint()
 {
 	SolveStretch = true;
 	ProjectStretch = false;
-	StretchDamping = 0.005;
-	StretchStiffness = 1.0;
+	StretchDamping = 0.005f;
+	StretchStiffness = 1.0f;
 
 	StretchScale.GetRichCurve()->SetKeyInterpMode(StretchScale.GetRichCurve()->AddKey(0.f, 1.f), ERichCurveInterpMode::RCIM_Cubic);
 	StretchScale.GetRichCurve()->SetKeyInterpMode(StretchScale.GetRichCurve()->AddKey(1.f, 1.f), ERichCurveInterpMode::RCIM_Cubic);
@@ -49,10 +49,10 @@ FHairCollisionConstraint::FHairCollisionConstraint()
 {
 	SolveCollision = true;
 	ProjectCollision = true;
-	KineticFriction = 0.1;
-	StaticFriction = 0.1;
-	StrandsViscosity = 1.0;
-	CollisionRadius = 0.1;
+	KineticFriction = 0.1f;
+	StaticFriction = 0.1f;
+	StrandsViscosity = 1.0f;
+	CollisionRadius = 0.1f;
 	GridDimension = FIntVector(30,30,30);
 
 	RadiusScale.GetRichCurve()->SetKeyInterpMode(RadiusScale.GetRichCurve()->AddKey(0.f, 1.0f), ERichCurveInterpMode::RCIM_Cubic);
@@ -69,9 +69,9 @@ FHairMaterialConstraints::FHairMaterialConstraints()
 FHairStrandsParameters::FHairStrandsParameters()
 {
 	StrandsSize = EGroomStrandsSize::Size8;
-	StrandsDensity = 1.0;
-	StrandsSmoothing = 0.1;
-	StrandsThickness = 0.01;
+	StrandsDensity = 1.0f;
+	StrandsSmoothing = 0.1f;
+	StrandsThickness = 0.01f;
 
 	ThicknessScale.GetRichCurve()->SetKeyInterpMode(ThicknessScale.GetRichCurve()->AddKey(0.f, 1.0f), ERichCurveInterpMode::RCIM_Cubic);
 	ThicknessScale.GetRichCurve()->SetKeyInterpMode(ThicknessScale.GetRichCurve()->AddKey(1.f, 1.0f), ERichCurveInterpMode::RCIM_Cubic);

@@ -32,7 +32,7 @@ namespace PluginReferenceViewerUtils
 		}
 		else
 		{
-			UE_LOG(LogPluginReferenceViewerUtils, Error, TEXT("Invalid plugin names argument. Expect plugin names seperated by ',' as the first argument. e.g a,b,c"));
+			UE_LOGF(LogPluginReferenceViewerUtils, Error, "Invalid plugin names argument. Expect plugin names separated by ',' as the first argument. e.g a,b,c");
 			return;
 		}
 
@@ -53,7 +53,7 @@ namespace PluginReferenceViewerUtils
 	{
 		if (InArgs.Num() < 2)
 		{
-			UE_LOG(LogPluginReferenceViewerUtils, Error, TEXT("Invalid arguments. Expected: [plugin name] [reference name] (optional)[filename.csv]"));
+			UE_LOGF(LogPluginReferenceViewerUtils, Error, "Invalid arguments. Expected: [plugin name] [reference name] (optional)[filename.csv]");
 			return;
 		}
 
@@ -72,6 +72,30 @@ namespace PluginReferenceViewerUtils
 
 		FPluginReferenceViewerUtils::ExportReference(PluginName, ReferenceName, Filename);
 	}
+	
+	void ExportAssetReference(const TArray<FString>& InArgs)
+    	{
+    		if (InArgs.Num() < 2)
+    		{
+    			UE_LOGF(LogPluginReferenceViewerUtils, Error, "Invalid arguments. Expected: [plugin name] [reference name] (optional)[filename.csv]");
+    			return;
+    		}
+    
+    		FString PluginName = InArgs[0];
+    		FString ReferenceName = InArgs[1];
+    
+    		FString Filename;
+    		if (InArgs.Num() >= 3)
+    		{
+    			Filename = InArgs[2];
+    		}
+    		else
+    		{
+    			Filename = FPaths::ProjectSavedDir() / FPaths::SetExtension(FString::Printf(TEXT("%s-%s"), *PluginName, *ReferenceName), TEXT("csv"));
+    		}
+    
+    		FPluginReferenceViewerUtils::ExportAssetReference(PluginName, ReferenceName, Filename);
+    	}
 
 	void ExportDirectory(const TArray<FString>& InArgs)
 	{
@@ -89,13 +113,13 @@ namespace PluginReferenceViewerUtils
 			}
 			else
 			{
-				UE_LOG(LogPluginReferenceViewerUtils, Error, TEXT("Directory does not exist %s"), *SearchDirectory);
+				UE_LOGF(LogPluginReferenceViewerUtils, Error, "Directory does not exist %ls", *SearchDirectory);
 				return;
 			}
 		}
 		else
 		{
-			UE_LOG(LogPluginReferenceViewerUtils, Error, TEXT("Invalid arguments. Expected directory path"));
+			UE_LOGF(LogPluginReferenceViewerUtils, Error, "Invalid arguments. Expected directory path");
 			return;
 		}
 
@@ -139,7 +163,7 @@ namespace PluginReferenceViewerUtils
 		const TSharedPtr<IPlugin> PluginPtr = IPluginManager::Get().FindPlugin(StartPluginName);
 		if (!PluginPtr.IsValid())
 		{
-			UE_LOG(LogPluginReferenceViewerUtils, Error, TEXT("Plugin `%s` could not be found!"), *StartPluginName);
+			UE_LOGF(LogPluginReferenceViewerUtils, Error, "Plugin `%ls` could not be found!", *StartPluginName);
 			return false;
 		}
 
@@ -147,7 +171,7 @@ namespace PluginReferenceViewerUtils
 		GetPluginDependenciesRecursive(StartPluginName, ChildToParent);
 		if (!ChildToParent.Contains(EndPluginName))
 		{
-			UE_LOG(LogPluginReferenceViewerUtils, Display, TEXT("No paths from plugin `%s` to plugin '%s' was found!"), *StartPluginName, *EndPluginName);
+			UE_LOGF(LogPluginReferenceViewerUtils, Display, "No paths from plugin `%ls` to plugin '%ls' was found!", *StartPluginName, *EndPluginName);
 			return false;
 		}
 
@@ -161,11 +185,11 @@ namespace PluginReferenceViewerUtils
 		}
 		Algo::Reverse(ReversePath); // Now correct path
 
-		FStringBuilderBase PathString;
-		PathString.Append(FString::Format(TEXT("Found dependency path of length {0} : "), { ReversePath.Num() }));
-		PathString.Append(FString::Join(ReversePath, TEXT(" -> ")));
-		FoundPathToEndPlugin = PathString.ToString();
-		UE_LOG(LogPluginReferenceViewerUtils, Display, TEXT("%s"), *FoundPathToEndPlugin);
+		TStringBuilder<256> PathString;
+		PathString.Appendf(TEXT("Found dependency path of length %d : "), ReversePath.Num());
+		PathString.Join(ReversePath, TEXTVIEW(" -> "));
+		FoundPathToEndPlugin = PathString;
+		UE_LOGF(LogPluginReferenceViewerUtils, Display, "%ls", *FoundPathToEndPlugin);
 		return true;
 	}
 
@@ -178,7 +202,7 @@ namespace PluginReferenceViewerUtils
 		}
 		else
 		{
-			UE_LOG(LogPluginReferenceViewerUtils, Error, TEXT("Invalid arguments. Expected plugin name as 1st arg"));
+			UE_LOGF(LogPluginReferenceViewerUtils, Error, "Invalid arguments. Expected plugin name as 1st arg");
 			return;
 		}
 
@@ -189,7 +213,7 @@ namespace PluginReferenceViewerUtils
 		}
 		else
 		{
-			UE_LOG(LogPluginReferenceViewerUtils, Error, TEXT("Invalid arguments. Expected plugin name as 2nd arg"));
+			UE_LOGF(LogPluginReferenceViewerUtils, Error, "Invalid arguments. Expected plugin name as 2nd arg");
 			return;
 		}
 
@@ -203,11 +227,21 @@ namespace PluginReferenceViewerCVars
 	static FAutoConsoleCommand ExportPlugins(
 		TEXT("PluginReferenceViewer.ExportPlugins"),
 		TEXT("Exports to .csv the number of references (by type) that a plugin has for each of it's dependencies.\n"
-			"1st arg: single plugin name or multiple names seperated with ','.\n"
+			"1st arg: single plugin name or multiple names separated with ','.\n"
 			"2nd arg (optional): output filename.\n"
 			"Example: PluginReferenceViewer.ExportPlugins PluginA,PluginB,PluginC PluginReport.csv"),
 		FConsoleCommandWithArgsDelegate::CreateStatic(PluginReferenceViewerUtils::ExportPlugins)
 	);
+	
+	static FAutoConsoleCommand ExportAssetReference(
+    		TEXT("PluginReferenceViewer.ExportAssetReference"),
+    		TEXT("Exports to .csv the list of asset references that exist between a plugin and one of it's dependencies, including which asset has the reference.\n"
+    				"1st arg: plugin name.\n"
+    				"2nd arg: reference name.\n"
+    				"3rd arg (optional): output filename.\n"
+    				"Example: PluginReferenceViewer.ExportAssetReference PluginName ReferenceName PluginReport.csv"),
+    		FConsoleCommandWithArgsDelegate::CreateStatic(PluginReferenceViewerUtils::ExportAssetReference)
+    	);
 
 	static FAutoConsoleCommand ExportReference(
 		TEXT("PluginReferenceViewer.ExportReference"),
@@ -236,6 +270,36 @@ namespace PluginReferenceViewerCVars
 			"Example: PluginReferenceViewer.TracePath PluginX PluginY"),
 		FConsoleCommandWithArgsDelegate::CreateStatic(PluginReferenceViewerUtils::TracePath)
 	);
+}
+
+/*static*/TMap<FAssetIdentifier, TArray<FAssetIdentifier>> FPluginReferenceViewerUtils::GetAssetDependencyMap(const TSharedRef<IPlugin>& InPlugin)
+{
+	IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry").Get();
+
+	TMap<FAssetIdentifier, TArray<FAssetIdentifier>> AssetDependencies;
+
+	FARFilter Filter;
+	Filter.bRecursivePaths = true;
+	Filter.PackagePaths.Add(FName(InPlugin->GetMountedAssetPath()));
+
+	TArray<FAssetData> AssetsInPlugin;
+	AssetRegistry.GetAssets(Filter, AssetsInPlugin);
+
+	TSet<FAssetIdentifier> UniqueDependencies;
+
+	for (const FAssetData& AssetData : AssetsInPlugin)
+	{
+		TArray<FAssetIdentifier> AssetReferencers;
+		AssetRegistry.GetDependencies(AssetData.PackageName, AssetReferencers);
+		AssetDependencies.Add(FAssetIdentifier(AssetData.PackageName), AssetReferencers);
+
+		for (const FAssetIdentifier& AssetReferencer : AssetReferencers)
+		{
+			UniqueDependencies.Add(AssetReferencer);
+		}
+	}
+
+	return AssetDependencies;
 }
 
 /*static*/TArray<FAssetIdentifier> FPluginReferenceViewerUtils::GetAssetDependencies(const TSharedRef<IPlugin>& InPlugin)
@@ -356,7 +420,7 @@ namespace PluginReferenceViewerCVars
 			}
 			else
 			{
-				UE_LOG(LogPluginReferenceViewerUtils, Display, TEXT("Skipping package '%s' due to missing asset data. Package may no longer exist!"), *AssetIdentifier.PackageName.ToString());
+				UE_LOGF(LogPluginReferenceViewerUtils, Display, "Skipping package '%ls' due to missing asset data. Package may no longer exist!", *AssetIdentifier.PackageName.ToString());
 			}
 		}
 	}
@@ -376,13 +440,13 @@ namespace PluginReferenceViewerCVars
 
 	if (Plugins.IsEmpty())
 	{
-		UE_LOG(LogPluginReferenceViewerUtils, Error, TEXT("Plugin names array is empty"), *InFilename);
+		UE_LOGF(LogPluginReferenceViewerUtils, Error, "Plugin names array is empty");
 		return;
 	}
 
 	if (FPaths::GetExtension(InFilename) != TEXT("csv"))
 	{
-		UE_LOG(LogPluginReferenceViewerUtils, Error, TEXT("Invalid filename extenstion '%s'. Expected .csv"), *InFilename);
+		UE_LOGF(LogPluginReferenceViewerUtils, Error, "Invalid filename extension '%ls'. Expected .csv", *InFilename);
 		return;
 	}
 
@@ -465,17 +529,78 @@ namespace PluginReferenceViewerCVars
 	ExportFileHandle->Flush();
 
 
-	FStringBuilderBase ConcatenatePluginNames;
-	for (int32 Index = 0; Index < InPluginNames.Num(); ++Index)
+	TStringBuilder<256> ConcatenatePluginNames;
+	ConcatenatePluginNames.Join(InPluginNames, TEXTVIEW(", "));
+	UE_LOGF(LogPluginReferenceViewerUtils, Display, "Exported plugins; '%ls' to '%ls'", *ConcatenatePluginNames, *FPaths::ConvertRelativePathToFull(InFilename));
+}
+
+/*static*/ void FPluginReferenceViewerUtils::ExportAssetReference(const FString& InPlugin, const FString& InReference, const FString& InFilename)
+{
+	const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(InPlugin);
+	if (!Plugin.IsValid())
 	{
-		ConcatenatePluginNames.Append(InPluginNames[Index]);
-		if (Index < InPluginNames.Num() - 1)
-		{
-			ConcatenatePluginNames.Append(TEXT(", "));
-		}
+		UE_LOGF(LogPluginReferenceViewerUtils, Error, "Plugin %ls was not found!", *InPlugin);
+		return;
 	}
 
-	UE_LOG(LogPluginReferenceViewerUtils, Display, TEXT("Exported plugins; '%s' to '%s'"), *ConcatenatePluginNames, *FPaths::ConvertRelativePathToFull(InFilename));
+	const FPluginReferenceDescriptor* Found = Plugin->GetDescriptor().Plugins.FindByPredicate([=](const FPluginReferenceDescriptor& Item) { return Item.Name == InReference; });
+	if (Found == nullptr)
+	{
+		UE_LOGF(LogPluginReferenceViewerUtils, Error, "Plugin reference %ls was not found!", *InReference);
+		return;
+	}
+
+	if (FPaths::GetExtension(InFilename) != TEXT("csv"))
+	{
+		UE_LOGF(LogPluginReferenceViewerUtils, Error, "Invalid filename extenstion '%ls'. Expected .csv", *InFilename);
+		return;
+	}
+
+	IAssetRegistry* AssetRegistry = IAssetRegistry::Get();
+	AssetRegistry->WaitForCompletion();
+
+	TUniquePtr<IFileHandle> ExportFileHandle(FPlatformFileManager::Get().GetPlatformFile().OpenWrite(*InFilename));
+	if (!ExportFileHandle.IsValid())
+	{
+		return;
+	}
+
+	UTF16CHAR BOM = UNICODE_BOM;
+	ExportFileHandle->Write((uint8*)&BOM, sizeof(UTF16CHAR));
+
+	constexpr TCHAR Separator = TEXT(',');
+	constexpr TCHAR LineEnd = TEXT('\n');
+
+	TStringBuilder<1024> StringBuilder;
+
+	const TMap<FAssetIdentifier, TArray<FAssetIdentifier>> AllDependencies = FPluginReferenceViewerUtils::GetAssetDependencyMap(Plugin.ToSharedRef());
+	for (const TPair<FAssetIdentifier, TArray<FAssetIdentifier>>& AssetDependency : AllDependencies)
+	{
+		const TMap<FString, TArray<FAssetIdentifier>> PluginAssetMap = FPluginReferenceViewerUtils::SplitByPlugins(Plugin.ToSharedRef(), AssetDependency.Value);
+    
+    	// There might not be any asset references in the plugin dependency.
+    	const TArray<FAssetIdentifier>* PluginAssets = PluginAssetMap.Find(InReference);
+    	if (PluginAssets != nullptr)
+    	{
+    		TArray<FAssetIdentifier> AssetReferences, ScriptReferences, NameReferences;
+    		FPluginReferenceViewerUtils::SplitByReferenceType(*PluginAssets, AssetReferences, ScriptReferences, NameReferences);
+    
+    		for (TArray<FAssetIdentifier>* AssetList : { &AssetReferences, &ScriptReferences, &NameReferences })
+    		{
+    			for (const FAssetIdentifier& Identifier : *AssetList)
+    			{
+    				StringBuilder.Reset();
+    				StringBuilder.Append(AssetDependency.Key.ToString());
+    				StringBuilder.AppendChar(Separator);
+    				StringBuilder.Append(Identifier.ToString());
+    				StringBuilder.AppendChar(LineEnd);
+    				ExportFileHandle->Write((const uint8*)StringBuilder.ToString(), StringBuilder.Len() * sizeof(TCHAR));
+    			}
+    		}
+    	}
+	}
+
+	ExportFileHandle->Flush();
 }
 
 /*static*/ void FPluginReferenceViewerUtils::ExportReference(const FString& InPlugin, const FString& InReference, const FString& InFilename)
@@ -483,20 +608,20 @@ namespace PluginReferenceViewerCVars
 	const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(InPlugin);
 	if (!Plugin.IsValid())
 	{
-		UE_LOG(LogPluginReferenceViewerUtils, Error, TEXT("Plugin %s was not found!"), *InPlugin);
+		UE_LOGF(LogPluginReferenceViewerUtils, Error, "Plugin %ls was not found!", *InPlugin);
 		return;
 	}
 
 	const FPluginReferenceDescriptor* Found = Plugin->GetDescriptor().Plugins.FindByPredicate([=](const FPluginReferenceDescriptor& Item) { return Item.Name == InReference; });
 	if (Found == nullptr)
 	{
-		UE_LOG(LogPluginReferenceViewerUtils, Error, TEXT("Plugin reference %s was not found!"), *InReference);
+		UE_LOGF(LogPluginReferenceViewerUtils, Error, "Plugin reference %ls was not found!", *InReference);
 		return;
 	}
 
 	if (FPaths::GetExtension(InFilename) != TEXT("csv"))
 	{
-		UE_LOG(LogPluginReferenceViewerUtils, Error, TEXT("Invalid filename extenstion '%s'. Expected .csv"), *InFilename);
+		UE_LOGF(LogPluginReferenceViewerUtils, Error, "Invalid filename extenstion '%ls'. Expected .csv", *InFilename);
 		return;
 	}
 

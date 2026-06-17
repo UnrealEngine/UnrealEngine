@@ -37,6 +37,9 @@ private:
 	/** Called in response to the user wanting to pick a new font file. */
 	FReply OnBrowseFontPath();
 
+	/** Called in response to the user wanting to export the font to a file. */
+	FReply OnExportFont();
+
 	/** Called in response to a new font file being picked. */
 	void OnFontPathPicked(const FString& InNewFontFilename);
 

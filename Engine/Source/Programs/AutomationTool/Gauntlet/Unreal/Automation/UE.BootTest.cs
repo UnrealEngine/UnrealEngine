@@ -67,7 +67,6 @@ namespace UE
 			{
 				kTimeOutDuration = logIdleTimeout;
 			}
-
 			return Config;
 		}
 
@@ -165,6 +164,7 @@ namespace UE
 			{
 				if (!string.IsNullOrEmpty(GetCompletionString()) && !DidDetectLaunch)
 				{
+					Gauntlet.Horde.UpdateStepMessage(Gauntlet.Horde.GauntletHordeStepMessage.FailedToStart);
 					ReportError("Failed to detect completion of launch");
 				}
 				else
@@ -177,6 +177,7 @@ namespace UE
 						if (!File.Exists(RoleResult.Artifacts.LogPath))
 						{
 							MissingLogs = true;
+							Gauntlet.Horde.UpdateStepMessage(Gauntlet.Horde.GauntletHordeStepMessage.MissingArtifacts);
 							ReportError("No log files found for {0}. Were they not retrieved from the device?", RoleResult.Artifacts.SessionRole);
 						}
 					}

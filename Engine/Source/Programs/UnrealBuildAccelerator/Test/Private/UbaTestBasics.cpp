@@ -2,7 +2,9 @@
 
 #include "UbaBinaryParser.h"
 #include "UbaBinaryReaderWriter.h"
+#include "UbaDefinitions.h"
 #include "UbaFileAccessor.h"
+#include "UbaFileMappingBuffer.h"
 #include "UbaPathUtils.h"
 #include "UbaPlatform.h"
 #include "UbaProcessUtils.h"
@@ -10,6 +12,7 @@
 #include "UbaFile.h"
 #include "UbaLogger.h"
 #include "UbaRootPaths.h"
+#include "UbaSharedMemoryAllocator.h"
 #include "UbaTest.h"
 #include "UbaThread.h"
 #include "UbaTimer.h"
@@ -39,18 +42,15 @@ namespace uba
 
 		u64 v = 0;
 		buf.Clear().AppendBase62(v);
-		if (v != StringToValueBase62(buf.data, buf.count))
-			return false;
+		CHECK_TRUE(v == StringToValueBase62(buf.data, buf.count));
 
 		v = 5473789457;
 		buf.Clear().AppendBase62(v);
-		if (v != StringToValueBase62(buf.data, buf.count))
-			return false;
+		CHECK_TRUE(v == StringToValueBase62(buf.data, buf.count));
 
 		v = ~u64(0);
 		buf.Clear().AppendBase62(v);
-		if (v != StringToValueBase62(buf.data, buf.count))
-			return false;
+		CHECK_TRUE(v == StringToValueBase62(buf.data, buf.count));
 		return true;
 	}
 
@@ -79,62 +79,82 @@ namespace uba
 
 		u64 totalTime;
 		u64 maxTime;
-		if (!GetCpuTime(totalTime, maxTime))
-			return logger.Error(TC("GetCpuTime failed"));
+		CHECK_TRUEF(GetCpuTime(totalTime, maxTime), TC("GetCpuTime failed"));
 
 		return true;
 	}
 
 	template<class EventType>
-	bool TestEventsImpl(LoggerWithWriter& logger, const StringBufferBase& rootDir)
+	bool TestEventsImpl(LoggerWithWriter& logger, const StringBufferBase& rootDir, EventType& ev, EventType& ev2)
 	{
-		EventType ev;
-		if (!ev.Create(true))
-			return logger.Error(TC("Failed to create event"));
-
 		Thread t([&]()
 			{
 				Sleep(500);
 				//logger.Info(TC("Setting event"));
-				ev.Set();
+				ev2.Set();
 				Sleep(500);
 				return true;
 			});
 
-		if (ev.IsSet(1))
-			return logger.Error(TC("Event was set after 1ms timeout where it should take 500ms"));
+		CHECK_TRUEF(!ev.IsSet(1), TC("Event was set after 1ms timeout where it should take 500ms"));
 
-		if (ev.IsSet(0))
-			return logger.Error(TC("Event was set after no timeout where it should take 500ms"));
+		CHECK_TRUEF(!ev.IsSet(0), TC("Event was set after no timeout where it should take 500ms"));
 
 		//logger.Info(TC("Waiting for event"));
-		if (!ev.IsSet(2000))
-			return logger.Error(TC("Event was not set after 2000ms where it should take 500ms"));
+		CHECK_TRUEF(ev.IsSet(2000), TC("Event was not set after 2000ms where it should take 500ms"));
 		//logger.Info(TC("Event was set"));
 
-		if (t.Wait(0))
-			return logger.Error(TC("Thread wait timed out. Should already be done after 2000ms"));
+		CHECK_TRUEF(!t.Wait(0), TC("Thread wait timed out. Should already be done after 2000ms"));
 
-		if (!t.Wait(2000))
-			return logger.Error(TC("Thread wait did not timed out should be done after 2000ms"));
+		CHECK_TRUEF(t.Wait(2000), TC("Thread wait did not timed out should be done after 2000ms"));
 
 		#if 0 // Long time test... disabled by default
 		u64 time = GetTime();
-		EventType ev2(true);
-		ev2.IsSet(10 * 60 * 1000);
-		if (TimeToMs((GetTime() - time) < 9 * 60 * 1000))
-			return logger.Error(TC("Event timeout was way too fast"));
+		EventType longEv(true);
+		longEv.IsSet(10 * 60 * 1000);
+		CHECK_TRUEF(!TimeToMs((GetTime() - time) < 9 * 60 * 1000), TC("Event timeout was way too fast"));
 		#endif
 		return true;
 	}
 
 	bool TestEvents(LoggerWithWriter& logger, const StringBufferBase& rootDir)
 	{
-		if (!TestEventsImpl<Event>(logger, rootDir))
-			return false;
+		Event ev;
+		CHECK_TRUEF(ev.Create(EventResetType_Manual), TC("Failed to create event"));
+		CHECK_TRUE(TestEventsImpl(logger, rootDir, ev, ev));
+		return true;
+	}
+
+	bool TestSharedEvents(LoggerWithWriter& logger, const StringBufferBase& rootDir)
+	{
 		#if !PLATFORM_WINDOWS
-		if (!TestEventsImpl<SharedEvent>(logger, rootDir))
-			return false;
+		if (IsRunningDarling()) // bug in darling, this does not work
+			return true;
+		FileMappingBackend backend;
+		SharedMemoryAllocator allocator(logger, backend);
+		allocator.Init(1024 * 1024);
+		FileMappingBuffer mappingBuffer(logger, allocator);
+		mappingBuffer.Init(TC(""), 64*1024, 64 * 1024);
+		MappedView view = mappingBuffer.AllocAndMapView(1024, 1, TC("Foo"));
+		SharedEvent* ev = new (view.memory) SharedEvent();
+		CHECK_TRUEF(ev->Create(EventResetType_Manual), TC("Failed to create event"));
+		CHECK_TRUE(TestEventsImpl(logger, rootDir, *ev, *ev));
+		ev->~SharedEvent();
+		mappingBuffer.UnmapView(view, TC("Foo"));
+		#endif
+		return true;
+	}
+
+	bool TestSharedEvents2(LoggerWithWriter& logger, const StringBufferBase& rootDir)
+	{
+		#if !PLATFORM_WINDOWS
+		SharedEvent ev;
+		ev.Create(TCV("uba_tse"), true);
+		StringBuffer<64> tmp;
+		ev.ToString(tmp);
+		SharedEvent ev2;
+		ev2.Create(tmp, false);
+		CHECK_TRUE(TestEventsImpl(logger, rootDir, ev, ev2));
 		#endif
 		return true;
 	}
@@ -145,36 +165,42 @@ namespace uba
 		tchar buffer[1024];
 		u32 lengthResult;
 
-		auto TestPath = [&](const tchar* path) { return FixPath2(path, workingDir, TStrlen(workingDir), buffer, sizeof_array(buffer), &lengthResult); };
+		auto TestPath = [&](const tchar* path) { return FixPath2(path, ~0u, workingDir, TStrlen(workingDir), buffer, sizeof_array(buffer), &lengthResult); };
 
 #if PLATFORM_WINDOWS
-		if (!FixPath2(TC("\"e:\\temp\""), workingDir, TStrlen(workingDir), buffer, sizeof_array(buffer), &lengthResult))
-			return logger.Error(TC("FixPath2 (1) failed"));
+		CHECK_TRUEF(FixPath2(TC("\"e:\\temp\""), ~0u, workingDir, TStrlen(workingDir), buffer, sizeof_array(buffer), &lengthResult), TC("FixPath2 (1) failed"));
+		CHECK_TRUEF(!(!FixPath2(TC("\\??\\c:\\windows:::"), 14, workingDir, TStrlen(workingDir), buffer, sizeof_array(buffer), &lengthResult) || lengthResult != 10 || TStrlen(buffer) != 10), TC("FixPath2 (2) failed"));
+		CHECK_TRUEF(!(!FixPath2(TC("Z:/UEVFS/Root/Engine/Binaries/Win64/UnrealEditor-InterchangeCore-Win64-Debug.pdb::"), 80, workingDir, TStrlen(workingDir), buffer, sizeof_array(buffer), &lengthResult) || lengthResult != 80 || TStrlen(buffer) != 80), TC("FixPath2 (2) failed"));
+		CHECK_TRUEF(!FixPath2(TC("'Small vector' optimization: store up to a small number of items on the stack"), ~0u, workingDir, TStrlen(workingDir), buffer, sizeof_array(buffer), &lengthResult), TC("FixPath2 (2) failed"));
+		#if 0
+		const tchar longPath[] = TC("c:\\Program Files (x86)\\Microsoft Visual Studio\\Shared\\Entity Framework Tools\\NuGet Packages");
+		tchar shortPath[MAX_PATH];
+		DWORD len = GetShortPathNameW(longPath, shortPath, MAX_PATH);
+		CHECK_TRUEF(!(len == 0 || len >= sizeof_array(longPath)), TC("GetShortPathNameW failed"));
+		CHECK_TRUEF(!(!FixPath2(shortPath, len, workingDir, TStrlen(workingDir), buffer, sizeof_array(buffer), &lengthResult) || lengthResult != sizeof_array(longPath) - 1), TC("FixPath2 for short path failed"));
+		#endif
+
+
 #else
 
-		if (!TestPath(TC("/..")))
-			return logger.Error(TC("FixPath2 should have failed"));
+		CHECK_TRUEF(TestPath(TC("/..")), TC("FixPath2 should have failed"));
 		UBA_TEST_CHECK(Equals(buffer, TC("/")), "Should not contain ..");
 
-		if (!FixPath2(TC("/../Foo"), workingDir, TStrlen(workingDir), buffer, sizeof_array(buffer), &lengthResult))
-			return logger.Error(TC("FixPath2 should have failed"));
+		CHECK_TRUEF(FixPath2(TC("/../Foo"), ~0u, workingDir, TStrlen(workingDir), buffer, sizeof_array(buffer), &lengthResult), TC("FixPath2 should have failed"));
 		UBA_TEST_CHECK(Equals(buffer, TC("/Foo")), "Should not contain ..");
 
-		if (!FixPath2(TC("/usr/bin//clang++"), workingDir, TStrlen(workingDir), buffer, sizeof_array(buffer), &lengthResult))
+		if (!FixPath2(TC("/usr/bin//clang++"), ~0u, workingDir, TStrlen(workingDir), buffer, sizeof_array(buffer), &lengthResult))
 			return logger.Error(TC("FixPath2 should have failed"));
 		UBA_TEST_CHECK(!Contains(buffer, TC("//")), "Should not contain //");
 #endif
 
-		if (!FixPath2(TC("../Foo"), workingDir, TStrlen(workingDir), buffer, sizeof_array(buffer), &lengthResult))
-			return logger.Error(TC("FixPath2 (1) failed"));
+		CHECK_TRUEF(FixPath2(TC("../Foo"), ~0u, workingDir, TStrlen(workingDir), buffer, sizeof_array(buffer), &lengthResult), TC("FixPath2 (1) failed"));
 		UBA_TEST_CHECK(!Contains(buffer, TC("..")), "Should not contain ..");
 
-		if (!FixPath2(TC("@../Foo"), workingDir, TStrlen(workingDir), buffer, sizeof_array(buffer), &lengthResult))
-			return logger.Error(TC("FixPath2 (1) failed"));
+		CHECK_TRUEF(FixPath2(TC("@../Foo"), ~0u, workingDir, TStrlen(workingDir), buffer, sizeof_array(buffer), &lengthResult), TC("FixPath2 (1) failed"));
 		UBA_TEST_CHECK(Contains(buffer, TC("..")), "Should contain ..");
 
-		if (!FixPath2(TC("..@/Foo"), workingDir, TStrlen(workingDir), buffer, sizeof_array(buffer), &lengthResult))
-			return logger.Error(TC("FixPath2 (1) failed"));
+		CHECK_TRUEF(FixPath2(TC("..@/Foo"), ~0u, workingDir, TStrlen(workingDir), buffer, sizeof_array(buffer), &lengthResult), TC("FixPath2 (1) failed"));
 		UBA_TEST_CHECK(Contains(buffer, TC("..")), "Should contain ..");
 
 		return true;
@@ -186,23 +212,18 @@ namespace uba
 		testFileName.Append(TCV("UbaTestFile"));
 
 		FileAccessor fileHandle(logger, testFileName.data);
-		if (!fileHandle.CreateWrite())
-			return logger.Error(TC("Failed to create file for write"));
+		CHECK_TRUEF(fileHandle.CreateWrite(), TC("Failed to create file for write"));
 
 		u8 byte = 'H';
-		if (!fileHandle.Write(&byte, 1))
-			return false;
+		CHECK_TRUE(fileHandle.Write(&byte, 1));
 
-		if (!fileHandle.Close())
-			return false;
+		CHECK_TRUE(fileHandle.Close());
 
 		FileHandle fileHandle2;
-		if (!OpenFileSequentialRead(logger, testFileName.data, fileHandle2))
-			return logger.Error(TC("Failed to create file for read"));
+		CHECK_TRUEF(OpenFileSequentialRead(logger, testFileName.data, fileHandle2), TC("Failed to create file for read"));
 
 		u64 writeTime = 0;
-		if (!GetFileLastWriteTime(writeTime, fileHandle2))
-			return logger.Error(TC("Failed to get last written time"));
+		CHECK_TRUEF(GetFileLastWriteTime(writeTime, fileHandle2), TC("Failed to get last written time"));
 
 		u64 writeTime2 = 0;
 		TraverseDir(logger, rootDir, [&](const DirectoryEntry& de)
@@ -211,85 +232,65 @@ namespace uba
 					writeTime2 = de.lastWritten;
 			});
 
-		if (writeTime != writeTime2)
-			return logger.Error(TC("GetFileLastWriteTime and TraverseDir are returning different last write time for same file"));
+		CHECK_TRUEF(!(writeTime != writeTime2), TC("GetFileLastWriteTime and TraverseDir are returning different last write time for same file"));
 
 		u64 systemTime = GetSystemTimeAsFileTime();
-		if (systemTime < writeTime)
-			return logger.Error(TC("System time is lower than last written time"));
-		if (GetFileTimeAsSeconds(systemTime) - GetFileTimeAsSeconds(writeTime) > 3)
-			return logger.Error(TC("System time or last written time is wrong (system: %llu, write: %llu, diffInSec: %llu)"), systemTime, writeTime, GetFileTimeAsSeconds(systemTime) - GetFileTimeAsSeconds(writeTime));
+		CHECK_TRUEF(!(systemTime < writeTime), TC("System time is lower than last written time"));
+		CHECK_TRUEF(!(GetFileTimeAsSeconds(systemTime) - GetFileTimeAsSeconds(writeTime) > 3), TC("System time or last written time is wrong (system: %llu, write: %llu, diffInSec: %llu)"), systemTime, writeTime, GetFileTimeAsSeconds(systemTime) - GetFileTimeAsSeconds(writeTime));
 
 
 		u8 byte2 = 0;
-		if (!ReadFile(logger, testFileName.data, fileHandle2, &byte2, 1))
-			return false;
+		CHECK_TRUE(ReadFile(logger, testFileName.data, fileHandle2, &byte2, 1));
 
-		if (!CloseFile(testFileName.data, fileHandle2))
-			return false;
+		CHECK_TRUE(CloseFile(testFileName.data, fileHandle2));
 
 		FileHandle fileHandle3;
-		if (!OpenFileSequentialRead(logger, TC("NonExistingFile"), fileHandle3, false))
-			return logger.Error(TC("OpenFileSequentialRead failed with non existing file"));
-		if (fileHandle3 != InvalidFileHandle)
-			return logger.Error(TC("OpenFileSequentialRead found file that doesn't exist"));
+		CHECK_TRUEF(OpenFileSequentialRead(logger, TC("NonExistingFile"), fileHandle3, false), TC("OpenFileSequentialRead failed with non existing file"));
+		CHECK_TRUEF(!(fileHandle3 != InvalidFileHandle), TC("OpenFileSequentialRead found file that doesn't exist"));
 
-		if (RemoveDirectoryW(TC("TestDir")))
-			return logger.Error(TC("Did not fail to remove non-existing TestDir (or were things not cleaned before test)"));
-		else if (GetLastError() != ERROR_FILE_NOT_FOUND)
-			return logger.Error(TC("GetLastError did not return correct error failing to remove non-existing directory TestDir"));
+		CHECK_TRUEF(!RemoveDirectoryW(TC("TestDir")), TC("Did not fail to remove non-existing TestDir (or were things not cleaned before test)"));
+		CHECK_TRUEF(GetLastError() == ERROR_FILE_NOT_FOUND, TC("GetLastError did not return correct error failing to remove non-existing directory TestDir"));
 
-		if (!CreateDirectoryW(TC("TestDir")))
-			return logger.Error(TC("Failed to create dir"));
+		CHECK_TRUEF(CreateDirectoryW(TC("TestDir")), TC("Failed to create dir"));
+
+		CHECK_TRUEF(!CreateDirectoryW(TC("TestDir")), TC("Did not fail to create existing dir"));
 
 		FileHandle fileHandle4;
-		if (OpenFileSequentialRead(logger, TC("TestDir"), fileHandle4))
-			return logger.Error(TC("This should return fail"));
+		CHECK_TRUEF(!OpenFileSequentialRead(logger, TC("TestDir"), fileHandle4), TC("This should return fail"));
 
-		if (!RemoveDirectoryW(TC("TestDir")))
-			return logger.Error(TC("Fail to remove TestDir"));
+		CHECK_TRUEF(RemoveDirectoryW(TC("TestDir")), TC("Fail to remove TestDir"));
 
 		u64 size = 0;
-		if (!FileExists(logger, testFileName.data, &size) || size != 1)
-			return logger.Error(TC("UbaTestFile not found"));
+		CHECK_TRUEF(FileExists(logger, testFileName.data, &size) || size != 1, TC("UbaTestFile not found"));
 
 		StringBuffer<> testFileName2(rootDir);
 		testFileName2.Append(TCV("UbaTestFile2"));
 
 		DeleteFileW(testFileName2.data);
 
-		if (DeleteFileW(testFileName2.data))
-			return logger.Error(TC("Did not fail to delete non-existing UbaTestFile2 (or were things not cleaned before test)"));
-		else if (GetLastError() != ERROR_FILE_NOT_FOUND)
-			return logger.Error(TC("GetLastError did not return correct error failing to delete non-existing file UbaTestFile2"));
+		CHECK_TRUEF(!DeleteFileW(testFileName2.data), TC("Did not fail to delete non-existing UbaTestFile2 (or were things not cleaned before test)"));
+		CHECK_TRUEF(GetLastError() == ERROR_FILE_NOT_FOUND, TC("GetLastError did not return correct error failing to delete non-existing file UbaTestFile2"));
 
-		if (!CreateHardLinkW(testFileName2.data, testFileName.data))
-			return logger.Error(TC("Failed to create hardlink from UbaTestFile to UbaTestFile2"));
+		CHECK_TRUEF(CreateHardLinkW(testFileName2.data, testFileName.data), TC("Failed to create hardlink from UbaTestFile to UbaTestFile2"));
 
-		if (!DeleteFileW(testFileName.data))
-			return logger.Error(TC("Failed to delete UbaTestFile"));
+		CHECK_TRUEF(DeleteFileW(testFileName.data), TC("Failed to delete UbaTestFile"));
 
-		if (FileExists(logger, testFileName.data))
-			return logger.Error(TC("Found non-existing file UbaTestFile"));
+		CHECK_TRUEF(!FileExists(logger, testFileName.data), TC("Found non-existing file UbaTestFile"));
 
 		// CreateHardLinkW is a symbolic link on non-windows.. need to revisit
 		#if PLATFORM_WINDOWS
-		if (!FileExists(logger, testFileName2.data))
-			return logger.Error(TC("Failed to find file UbaTestFile2"));
+		CHECK_TRUEF(FileExists(logger, testFileName2.data), TC("Failed to find file UbaTestFile2"));
 
 		StringBuffer<> currentDir;
-		if (!GetCurrentDirectoryW(currentDir))
-			return logger.Error(TC("GetCurrentDirectoryW failed"));
+		CHECK_TRUEF(GetCurrentDirectoryW(currentDir), TC("GetCurrentDirectoryW failed"));
 
 		bool foundFile = false;
 		if (!TraverseDir(logger, rootDir, [&](const DirectoryEntry& de) { foundFile |= TStrcmp(de.name, TC("UbaTestFile2")) == 0; }, true))
 			return logger.Error(TC("Failed to TraverseDir '.'"));
 
-		if (!foundFile)
-			return logger.Error(TC("Did not find UbaTestFile2 with TraverseDir"));
+		CHECK_TRUEF(foundFile, TC("Did not find UbaTestFile2 with TraverseDir"));
 
-		if (!DeleteFileW(testFileName2.data))
-			return false;
+		CHECK_TRUE(DeleteFileW(testFileName2.data));
 		#endif
 
 		return true;
@@ -328,14 +329,16 @@ namespace uba
 
 	bool TestOverlappedIO(LoggerWithWriter& logger, const StringBufferBase& rootDir)
 	{
+		if (!EventIsNative)
+			return true;
+
 		StringBuffer<> testFileName(rootDir);
 		testFileName.Append(TCV("UbaTestFile"));
 
 		u64 left = 2*1024*1024;
 
 		FileAccessor fileHandle(logger, testFileName.data);
-		if (!fileHandle.CreateWrite(false, DefaultAttributes() | FILE_FLAG_OVERLAPPED, left))
-			return logger.Error(TC("Failed to create file for write"));
+		CHECK_TRUEF(fileHandle.CreateWrite(false, DefaultAttributes() | FILE_FLAG_OVERLAPPED, left), TC("Failed to create file for write"));
 
 		constexpr u64 oddSize = 277872ull;
 		u8 buffer[oddSize];
@@ -343,19 +346,17 @@ namespace uba
 		while (left)
 		{
 			u64 toWrite = Min(left, oddSize);
-			if (!fileHandle.Write(buffer, toWrite))
-				return logger.Error(TC("Failed to create file for write"));
+			CHECK_TRUEF(fileHandle.Write(buffer, toWrite), TC("Failed to create file for write"));
 			left -= toWrite;
 		}
-		if (!fileHandle.Close())
-			return false;
+		CHECK_TRUE(fileHandle.Close());
 		return true;
 	}
 
 	bool TestMemoryBlock(LoggerWithWriter& logger, const StringBufferBase& rootDir)
 	{
 		{
-			MemoryBlock block(1024 * 1024);
+			MemoryBlock block(TC("TestMemoryBlock"), 1024 * 1024);
 			u64* mem = (u64*)block.Allocate(8, 1, TC("Foo"));
 			*mem = 0x1234;
 			block.Free(mem);
@@ -363,9 +364,8 @@ namespace uba
 
 		if (GetHugePageCount())
 		{
-			MemoryBlock block;
-			if (!block.Init(1024 * 1024, nullptr, true))
-				return logger.Error(TC("Failed to allocate huge pages even though system says they exists"));
+			MemoryBlock block(TC("TestHugePage"));
+			CHECK_TRUEF(block.Init(1024 * 1024, nullptr, true), TC("Failed to allocate huge pages even though system says they exists"));
 			u64* mem = (u64*)block.Allocate(8, 1, TC("Foo"));
 			*mem = 0x1234;
 			block.Free(mem);
@@ -430,11 +430,22 @@ namespace uba
 		UBA_TEST_CHECK(arguments10.size() == 2, "ParseArguments 10 failed");
 		UBA_TEST_CHECK(Equals(arguments10[1].data(), TC("\"foo\"")), "ParseArguments 10 failed");
 
+		#if PLATFORM_WINDOWS
 		Vector<TString> arguments11;
 		ParseArguments(arguments11, TC("\\\"a\\\\b\\\" \\\"c\\\\d\\\" meh"));
 		UBA_TEST_CHECK(arguments11.size() == 3, "ParseArguments 11 failed");
 		UBA_TEST_CHECK(Equals(arguments11[1].data(), TC("\"c\\\\d\"")), "ParseArguments 11 failed");
 		UBA_TEST_CHECK(Equals(arguments11[2].data(), TC("meh")), "ParseArguments 11 failed");
+		#else
+		// POSIX: backslash-escaped apostrophe outside quotes is literal, must not toggle single-quote mode.
+		// Regression for UbaNinja truncating Chromium rustc env args at d\'Antras.
+		Vector<TString> arguments12;
+		ParseArguments(arguments12, TC("--env CARGO=Alex\\ d\\'Antras FOO=bar"));
+		UBA_TEST_CHECK(arguments12.size() == 3, "ParseArguments 12 failed (size=%llu)", arguments12.size());
+		UBA_TEST_CHECK(Equals(arguments12[0].data(), TC("--env")), "ParseArguments 12 failed");
+		UBA_TEST_CHECK(Equals(arguments12[1].data(), TC("CARGO=Alex d'Antras")), "ParseArguments 12 failed");
+		UBA_TEST_CHECK(Equals(arguments12[2].data(), TC("FOO=bar")), "ParseArguments 12 failed");
+		#endif
 		return true;
 	}
 
@@ -447,39 +458,33 @@ namespace uba
 			writer.WriteString(str);
 			BinaryReader reader(mem);
 			TString s = reader.ReadString();
-			if (s.size() != TStrlen(str))
-				return logger.Error(TC("Serialized string '%s' has wrong strlen"), str);
-			if (s != str)
-				return logger.Error(TC("Serialized string '%s' is different from source"), str);
+			CHECK_TRUEF(!(s.size() != TStrlen(str)), TC("Serialized string '%s' has wrong strlen"), str);
+			CHECK_TRUEF(!(s != str), TC("Serialized string '%s' is different from source"), str);
 			return true;
 		};
 
-		if (!testString(TC("Foo")))
-			return false;
+		CHECK_TRUE(testString(TC("Foo")));
 
 		#if PLATFORM_WINDOWS
 		tchar str1[] = { 54620, 44544, 0 };
-		if (!testString(str1))
-			return false;
+		CHECK_TRUE(testString(str1));
 		tchar str2[] = { 'f', 54620, 'o', 44544, 0 };
-		if (!testString(str2))
-			return false;
+		CHECK_TRUE(testString(str2));
 		#endif
 
-		#if !UBA_DEBUG
-		u8 mem[1024];
-		BinaryWriter writer(mem);
-		writer.WriteString(TC("Foo"));
-		writer.WriteString(TC("Bar"));
-		BinaryReader reader(mem);
-		StringBuffer<3> str;
-		reader.ReadString(str);
-		if (!str.Equals(TC("Fo")))
-			return false;
-		reader.ReadString(str.Clear());
-		if (!str.Equals(TC("Ba")))
-			return false;
-		#endif
+		if (!IsDebug)
+		{
+			u8 mem[1024];
+			BinaryWriter writer(mem);
+			writer.WriteString(TC("Foo"));
+			writer.WriteString(TC("Bar"));
+			BinaryReader reader(mem);
+			StringBuffer<3> str;
+			reader.ReadString(str);
+			CHECK_TRUE(str.Equals(TC("Fo")));
+			reader.ReadString(str.Clear());
+			CHECK_TRUE(str.Equals(TC("Ba")));
+		}
 
 		return true;
 	}
@@ -488,10 +493,8 @@ namespace uba
 	bool TestKnownSystemFiles(LoggerWithWriter& logger, const StringBufferBase& rootDir)
 	{
 		for (auto systemFile : g_knownSystemFiles)
-			if (!IsKnownSystemFile(systemFile))
-				return logger.Error(TC("IsKnownSystemFile returned false for %s which is a system file"), systemFile);
-		if (IsKnownSystemFile(TC("Fooo.dll")))
-			return logger.Error(TC("IsKnownSystemFile returned true for Fooo.dll which is not a system file"));
+			CHECK_TRUEF(IsKnownSystemFile(systemFile), TC("IsKnownSystemFile returned false for %s which is a system file"), systemFile);
+		CHECK_TRUEF(!IsKnownSystemFile(TC("Fooo.dll")), TC("IsKnownSystemFile returned true for Fooo.dll which is not a system file"));
 		return true;
 	}
 	#endif
@@ -509,10 +512,8 @@ namespace uba
 		#endif
 
 		RootPaths paths;
-		if (!paths.RegisterRoot(logger, root1))
-			return false;
-		if (!paths.RegisterRoot(logger, root2))
-			return false;
+		CHECK_TRUE(paths.RegisterRoot(logger, root1));
+		CHECK_TRUE(paths.RegisterRoot(logger, root2));
 
 		bool success = true;
 		StringBuffer<> temp;
@@ -535,16 +536,13 @@ namespace uba
 				}
 			}, false, TC(""));
 
-		if (!res)
-			return false;
-		if (!success)
-			return false;
+		CHECK_TRUE(res);
+		CHECK_TRUE(success);
 
 		StringBuffer<> newStr;
 		auto& root = paths.GetRoot(rootPos - RootPaths::RootStartByte);
 		newStr.Append(root.c_str()).Append(temp);
-		if (!newStr.Equals(str))
-			return false;
+		CHECK_TRUE(newStr.Equals(str));
 
 		#if PLATFORM_WINDOWS
 		const tchar str2[] = TC("file://e:/temp/");
@@ -564,8 +562,7 @@ namespace uba
 				}
 
 			}, false, TC(""));
-		if (!res || !foundPath || !success)
-			return false;
+		CHECK_TRUE(res && foundPath && success);
 		#endif
 
 		return true;
@@ -597,12 +594,11 @@ namespace uba
 		bool importKernel = false;
 		StringBuffer<> error;
 		BinaryInfo info;
-		ParseBinary(path, {}, info, [&](const tchar* import, bool isKnown, const char* const* importLoaderPaths)
+		ParseBinary(path, {}, info, [&](const tchar* import, bool isKnown, const tchar* const* importLoaderPaths)
 		{
 			importKernel |= isKnown && Contains(import, TC("KERNEL32.dll"));
 		}, error);
-		if (!importKernel)
-			return logger.Error(TC("Failed to find Kernel32 as import"));
+		CHECK_TRUEF(importKernel, TC("Failed to find Kernel32 as import"));
 #elif PLATFORM_MAC
 		//StringBuffer<> error;
 		//FindImportsMac(TC("/Users/henrik.karlsson/p4/fn/Engine/Binaries/Mac/ShaderCompileWorker"), LogImports, error);
@@ -613,8 +609,7 @@ namespace uba
 	bool TestVolumeCache(LoggerWithWriter& logger, const StringBufferBase& rootDir)
 	{
 		VolumeCache cache;
-		if (!cache.Init(logger))
-			return false;
+		CHECK_TRUE(cache.Init(logger));
 		return true;
 	}
 
@@ -626,9 +621,9 @@ namespace uba
 
 	bool TestThreads(LoggerWithWriter& logger, const StringBufferBase& rootDir)
 	{
-		Event traverseDone(true);
+		Event traverseDone(EventResetType_Manual);
 
-		Event ev1(true);
+		Event ev1(EventResetType_Manual);
 		Thread t1([&]()
 			{
 				TestFunctionForThread(ev1, traverseDone);
@@ -636,7 +631,7 @@ namespace uba
 			});
 		ev1.IsSet();
 
-		Event ev2(true);
+		Event ev2(EventResetType_Manual);
 		Thread t2([&]()
 			{
 				TestFunctionForThread(ev2, traverseDone);

@@ -86,7 +86,7 @@ public:
 	{
 	}
 
-	virtual ~FAnimTimelineTrack() {}
+	virtual ~FAnimTimelineTrack() = default;
 
 	/** Get the children of this object */
 	const TArray<TSharedRef<FAnimTimelineTrack>>& GetChildren() { return Children; }

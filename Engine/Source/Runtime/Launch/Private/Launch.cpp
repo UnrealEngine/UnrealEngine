@@ -174,7 +174,7 @@ int32 GuardedMain( const TCHAR* CmdLine )
 	}
 
 	double EngineInitializationTime = FPlatformTime::Seconds() - GStartTime;
-	UE_LOG(LogLoad, Log, TEXT("(Engine Initialization) Total time: %.2f seconds"), EngineInitializationTime);
+	UE_LOGF(LogLoad, Log, "(Engine Initialization) Total time: %.2f seconds", EngineInitializationTime);
 
 	ACCUM_LOADTIME(TEXT("EngineInitialization"), EngineInitializationTime);
 

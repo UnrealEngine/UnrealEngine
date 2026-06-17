@@ -24,7 +24,6 @@ public:
 	virtual void StartupModule() override
 	{       
         TFunction<bool(TSharedRef<FAVDevice> const&, const TCHAR*)> CheckCodecSupport = [](TSharedRef<FAVDevice> const& Device, const TCHAR* Codec) {
-			CFStringRef TargetCodec = CFStringCreateWithCString(kCFAllocatorDefault, TCHAR_TO_ANSI(Codec), kCFStringEncodingUTF8);
             CFArrayRef EncoderList = NULL;
             bool bSupportsHardware = false;
 
@@ -34,6 +33,16 @@ public:
                 return false;
             }
 
+			CFStringRef TargetCodec = CFStringCreateWithCString(kCFAllocatorDefault, TCHAR_TO_ANSI(Codec), kCFStringEncodingUTF8);
+			if (!TargetCodec)
+			{
+				if (EncoderList) 
+				{
+					CFRelease(EncoderList);
+				}
+				return false;
+			}
+			
             CFIndex EncoderCount = CFArrayGetCount(EncoderList);
             for (CFIndex i = 0; i < EncoderCount; i++) 
             {
@@ -41,7 +50,13 @@ public:
                 if (EncoderDict)
                 {
 					CFStringRef EncoderCodec = (CFStringRef)CFDictionaryGetValue(EncoderDict, kVTVideoEncoderList_CodecName);
-		 			if (EncoderCodec != TargetCodec)
+					if (!EncoderCodec)
+					{
+						continue;
+					}
+
+					CFComparisonResult CompareResult = CFStringCompare(EncoderCodec, TargetCodec, 0);
+		 			if (CompareResult != kCFCompareEqualTo)
 					{
 						continue;
 					}
@@ -56,7 +71,7 @@ public:
                 CFRelease(EncoderList);
             }
 			
-			if(TargetCodec)
+			if (TargetCodec)
 			{
 				CFRelease(TargetCodec);
 			}
@@ -69,7 +84,7 @@ public:
             ::And<FVideoEncoderConfigVT, FVideoEncoderConfigH264>(
                 [CheckCodecSupport](TSharedRef<FAVDevice> const& NewDevice, TSharedRef<FAVInstance> const& NewInstance)
                 {
-					static bool bSupportsCodec = FAPI::Get<FVT>().IsValid() && CheckCodecSupport(NewDevice, TEXT("H.264"));
+					static bool bSupportsCodec = FAPI::Get<FVT>().IsValid() && (CheckCodecSupport(NewDevice, TEXT("H.264")) || CheckCodecSupport(NewDevice, TEXT("avc1")));
 
 					return bSupportsCodec;
                 });
@@ -84,7 +99,10 @@ public:
 					return bSupportsCodec;
                 });
 
+#if PLATFORM_MAC
+		// TODO(Eden.Harris) VTRegisterSupplementalVideoDecoderIfAvailable is only available on mac
         VTRegisterSupplementalVideoDecoderIfAvailable(kCMVideoCodecType_VP9);
+#endif
 
 		FVideoDecoder::RegisterPermutationsOf<FVideoDecoderVT>
 			::With<FVideoResourceMetal>

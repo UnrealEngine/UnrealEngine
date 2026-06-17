@@ -170,7 +170,7 @@ bool UGeometryCacheTrackAbcFile::SetSourceFile(const FString& FilePath, UAbcImpo
 				FailureMessage = LOCTEXT("OpenFailureReason_InvalidRoot", "Alembic file has no valid root node");
 				break;
 			}
-			UE_LOG(LogGeometryCacheAbcFile, Warning, TEXT("Failed to open %s: %s"), *Filename, *FailureMessage.ToString());
+			UE_LOGF(LogGeometryCacheAbcFile, Warning, "Failed to open %ls: %ls", *Filename, *FailureMessage.ToString());
 
 			return false;
 		}
@@ -211,7 +211,7 @@ bool UGeometryCacheTrackAbcFile::SetSourceFile(const FString& FilePath, UAbcImpo
 			{
 				FailureMessage = Messages[0]->ToText();
 			}
-			UE_LOG(LogGeometryCacheAbcFile, Warning, TEXT("Failed to load %s: %s"), *Filename, *FailureMessage.ToString());
+			UE_LOGF(LogGeometryCacheAbcFile, Warning, "Failed to load %ls: %ls", *Filename, *FailureMessage.ToString());
 
 			ShowNotification(FText::Format(LOCTEXT("LoadErrorNotification", "{0} could not be loaded. See Output Log for details."), FText::FromString(Filename)));
 

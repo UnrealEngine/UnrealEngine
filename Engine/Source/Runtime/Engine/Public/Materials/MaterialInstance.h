@@ -668,6 +668,10 @@ class UMaterialInstance : public UMaterialInterface
 	UPROPERTY()
 	TObjectPtr<class USpecularProfile> SpecularProfileOverride;
 
+	/** Defines ToonProfile override used by this instance. If not set, it uses the parent ones. */
+	UPROPERTY()
+	TObjectPtr<class UToonProfile> ToonProfileOverride;
+
 	/**
 	 * Indicates whether the instance has static permutation resources (which are required when static parameters are present) 
 	 * Read directly from the rendering thread, can only be modified with the use of a FMaterialUpdateContext.
@@ -684,6 +688,10 @@ class UMaterialInstance : public UMaterialInterface
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = MaterialInstance)
 	uint8 bOverrideSpecularProfile:1;
 
+	/** Defines if ToonProfile from this instance is used or it uses the parent one. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = MaterialInstance)
+	uint8 bOverrideToonProfile:1;
+
 	/** For post process materials, use BlendableLocationOverride. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = MaterialInstance)
 	uint8 bOverrideBlendableLocation:1;
@@ -691,6 +699,10 @@ class UMaterialInstance : public UMaterialInterface
 	/** For post process materials, use BlendablePriorityOverride. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = MaterialInstance)
 	uint8 bOverrideBlendablePriority : 1;
+
+	/** Defines if PhysMaterial from this instance is used or if the parent one is used. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = MaterialInstance)
+	uint8 bOverridePhysMaterial : 1;
 
 	uint8 TwoSided : 1;
 	uint8 bIsThinSurface : 1;
@@ -704,8 +716,8 @@ class UMaterialInstance : public UMaterialInterface
 	uint8 bCompatibleWithLumenCardSharing : 1;
 protected:
 	uint8 bLoadedCachedData : 1;
-public:
 
+public:
 	TEnumAsByte<EBlendMode> BlendMode;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = MaterialInstance)
@@ -716,6 +728,13 @@ public:
 
 	FMaterialShadingModelField ShadingModels;
 
+private:
+	/** This instance resource has been created and is still alive (the render thread hasn't destroyed it yet). */
+	mutable bool bResourceCreated = false;
+	/** This instance is caching uniform expressions (the render thread hasn't canceled its creation). */
+	mutable bool bCachingUniformExpressions = false;
+
+public:
 	//Cached copies of the base property overrides or the value from the parent to avoid traversing the parent chain for each access.
 	float OpacityMaskClipValue;
 
@@ -724,6 +743,10 @@ public:
 
 	float MaxWorldPositionOffsetDisplacement;
 
+protected:
+	uint32 UsageFlags = 0;
+
+public:
 	inline bool GetReentrantFlag(bool bIsInGameThread = IsInGameThread()) const
 	{
 #if WITH_EDITOR
@@ -805,18 +828,15 @@ public:
 	bool bDisallowStaticParameterPermutations;
 #endif
 
-	/** 
-	 * FMaterialRenderProxy derivative that represent this material instance to the renderer, when the renderer needs to fetch parameter values. 
-	 */
-	class FMaterialInstanceResource* Resource;
+	UE_DEPRECATED(5.8, "Exposed public Instance Render Proxy derivative has been moved to protected. Please use either GetRenderProxy or GetInstanceRenderProxy.")
+	class FMaterialInstanceRenderProxy* Resource;
 
 #if WITH_EDITOR
 	ENGINE_API virtual void OnCookEvent(UE::Cook::ECookEvent CookEvent, UE::Cook::FCookEventContext& CookContext) override;
 #endif
 	ENGINE_API virtual float GetTextureDensity(FName TextureName, const struct FMeshUVChannelInfo& UVChannelData) const override;
-#if !WITH_EDITOR
-	ENGINE_API virtual FTextureSamplingInfo CalculateTexturesSamplingInfo(UTexture* Texture) override;
-#endif
+	ENGINE_API virtual bool CalculateTexturesSamplingInfo(UTexture* Texture, FTextureSamplingInfo& OutTextureSamplingInfo) const override;
+
 
 	ENGINE_API bool Equivalent(const UMaterialInstance* CompareTo) const;
 
@@ -842,6 +862,11 @@ private:
 #endif // WITH_EDITORONLY_DATA
 
 protected:
+	/**
+	 * FMaterialRenderProxy derivative that represent this material instance to the renderer, when the renderer needs to fetch parameter values.
+	 */
+	class FMaterialInstanceRenderProxy* RenderProxy;
+
 	TUniquePtr<FMaterialInstanceCachedData> CachedData;
 
 private:
@@ -856,17 +881,7 @@ private:
 	 * For example the material instance needs to support being rendered at different quality levels and feature levels within the same process.
 	 */
 	TArray<FMaterialResource*> StaticPermutationMaterialResources;
-#if WITH_EDITOR
-	/** Material resources being cached for cooking. */
-	TMap<const ITargetPlatform*, TArray<FMaterialResourceForCooking>> CachedMaterialResourcesForCooking;
-#endif
 
-	/** This instance resource has been created and is still alive (the render thread hasn't destroyed it yet). */
-	mutable bool bResourceCreated = false;
-
-	/** This instance is caching uniform expressions (the render thread hasn't canceled its creation). */
-	mutable bool bCachingUniformExpressions = false;
-	
 #if WITH_EDITOR
 	struct FTextureParameterOverride
 	{
@@ -909,13 +924,17 @@ public:
 	virtual ENGINE_API void OverrideTexture(const UTexture* InTextureToOverride, UTexture* OverrideTexture, ERHIFeatureLevel::Type InFeatureLevel) override;
 	virtual ENGINE_API void SetNumericParameterDefault(EMaterialParameterType Type, const FHashedMaterialParameterInfo& ParameterInfo, const UE::Shader::FValue& Value,EShaderPlatform InShaderPlatform) override;
 	virtual ENGINE_API void ClearNumericParameterDefault(EMaterialParameterType Type, const FHashedMaterialParameterInfo& ParameterInfo, EShaderPlatform InShaderPlatform) override;
-	virtual ENGINE_API bool CheckMaterialUsage(const EMaterialUsage Usage) override;
-	virtual ENGINE_API bool CheckMaterialUsage_Concurrent(const EMaterialUsage Usage) const override;
+	virtual ENGINE_API uint32 GetUsageFlags() const override;
+	virtual ENGINE_API bool GetUsageByFlag(const EMaterialUsage Usage) const override;
+	virtual ENGINE_API bool SetMaterialUsage(EMaterialUsage Usage) override;
 	virtual ENGINE_API bool GetMaterialLayers(FMaterialLayersFunctions& OutLayers, TMicRecursionGuard RecursionGuard = TMicRecursionGuard()) const override;
 	virtual ENGINE_API bool IsDependent(UMaterialInterface* TestDependency) override;
 	virtual ENGINE_API bool IsDependent_Concurrent(UMaterialInterface* TestDependency, TMicRecursionGuard RecursionGuard) override;
 	virtual ENGINE_API void GetDependencies(TSet<UMaterialInterface*>& Dependencies) override;
+
 	virtual ENGINE_API FMaterialRenderProxy* GetRenderProxy() const override;
+	inline FMaterialInstanceRenderProxy* GetInstanceRenderProxy() const { return RenderProxy; }
+
 	virtual ENGINE_API UPhysicalMaterial* GetPhysicalMaterial() const override;
 	virtual ENGINE_API UPhysicalMaterialMask* GetPhysicalMaterialMask() const override;
 	virtual ENGINE_API UPhysicalMaterial* GetPhysicalMaterialFromMap(int32 Index) const override;
@@ -967,6 +986,7 @@ public:
 	ENGINE_API virtual bool IsDeferredDecal() const override;
 	ENGINE_API virtual bool IsUIMaterial() const override;
 	ENGINE_API virtual bool IsPostProcessMaterial() const override;
+	ENGINE_API virtual bool IsLightFunctionMaterial() const override;
 	ENGINE_API virtual bool HasVertexInterpolator() const override;
 	ENGINE_API virtual bool HasCustomizedUVs() const override;
 	ENGINE_API virtual bool HasPixelAnimation() const override;
@@ -978,6 +998,9 @@ public:
 	ENGINE_API virtual uint32 NumSpecularProfile_Internal() const override;
 	ENGINE_API virtual USpecularProfile* GetSpecularProfile_Internal(uint32 Index) const override;
 	ENGINE_API virtual USpecularProfile* GetSpecularProfileOverride_Internal() const override;
+	ENGINE_API virtual uint32 NumToonProfile_Internal() const override;
+	ENGINE_API virtual UToonProfile* GetToonProfile_Internal(uint32 Index) const override;
+	ENGINE_API virtual UToonProfile* GetToonProfileOverride_Internal() const override;
 	ENGINE_API virtual bool CastsRayTracedShadows() const override;
 	ENGINE_API virtual bool IsTessellationEnabled() const override;
 	ENGINE_API virtual bool HasSubstrateRoughnessTracking() const override;
@@ -988,6 +1011,10 @@ public:
 #if WITH_EDITOR
 	/** Allows material properties to be compiled with the option of being overridden by the material attributes input. */
 	ENGINE_API virtual int32 CompilePropertyEx(class FMaterialCompiler* Compiler, const FGuid& AttributeID) override;
+
+	/* returns whether valid compilation output exists. Outputs all default textures used by the material, based on the compilation output. */
+	ENGINE_API virtual bool TryGetUsedTexturesInCookCache(TArray<TObjectPtr<UObject>>& OutTextures) override;
+
 #endif // WITH_EDITOR
 	//~ End UMaterialInterface Interface.
 
@@ -1022,6 +1049,16 @@ public:
 	 * Can also trigger recompile based on new set of FMaterialInstanceBasePropertyOverrides 
 	 */
 	ENGINE_API void UpdateStaticPermutation(const FStaticParameterSet& NewParameters, FMaterialInstanceBasePropertyOverrides& NewBasePropertyOverrides, const bool bForceStaticPermutationUpdate = false, FMaterialUpdateContext* MaterialUpdateContext = nullptr);
+	/** Updates all default textures of this material instance, based on permutations and Parent Material. */
+	ENGINE_API void UpdateReferencedDefaultTextures();
+
+	/**
+	* Set just the permutation parameters, without triggering any shader compilation.
+	* This is useful for operations which require the Material Instance to have the right data
+	* but it will be invalid for rendering until UpdateStaticPermutation() is called.
+	*/
+	ENGINE_API void SetPermutationParameters(const FStaticParameterSet& InParameters, FMaterialInstanceBasePropertyOverrides& InBasePropertyOverrides);
+
 	/**
 	* Sets new static parameter overrides on the instance and recompiles the static permutation resources if needed.
 	* Can be passed either a minimal parameter set (overridden parameters only) or the entire set generated by GetStaticParameterValues().
@@ -1080,6 +1117,7 @@ public:
 #if WITH_EDITORONLY_DATA
 
 	ENGINE_API void SetStaticSwitchParameterValueEditorOnly(const FMaterialParameterInfo& ParameterInfo, bool Value);
+	ENGINE_API void SetStaticComponentMaskParameterValueEditorOnly(const FMaterialParameterInfo& ParameterInfo, FStaticComponentMaskValue Value);
 #endif // WITH_EDITORONLY_DATA
 
 	ENGINE_API virtual void GetAllParametersOfType(EMaterialParameterType Type, TMap<FMaterialParameterInfo, FMaterialParameterMetadata>& OutParameters) const override;
@@ -1100,8 +1138,14 @@ public:
 	ENGINE_API virtual void UpdateCachedData();
 #endif
 
-	void GetBasePropertyOverridesHash(FSHAHash& OutHash)const;
-	ENGINE_API virtual bool HasOverridenBaseProperties()const;
+	UE_DEPRECATED(5.8, "Use parameterless version returning a uint64; SHA1 hashes are no longer used")
+	inline void GetBasePropertyOverridesHash(FSHAHash& OutHash) const
+	{
+		uint64 NewHash = GetBasePropertyOverridesHash();
+		OutHash = FSHA1::HashBuffer(&NewHash, sizeof(NewHash));
+	}
+	ENGINE_API uint64 GetBasePropertyOverridesHash() const;
+	ENGINE_API virtual bool HasOverridenBaseProperties() const;
 
 #if WITH_EDITOR
 	ENGINE_API FString GetBasePropertyOverrideString() const;
@@ -1138,6 +1182,14 @@ public:
 	 *	@param	OutGuids			The list of all resource guids affecting the precomputed lighting system and texture streamer.
 	 */
 	ENGINE_API virtual void GetLightingGuidChain(bool bIncludeTextures, TArray<FGuid>& OutGuids) const override;
+
+	/**
+	 * Looks through this Instance and all its parents for the relevant texture.
+	 * At editor time, it looks through all default textures. 
+	 * At runtime, it has access to default textures based on cook output, if ShouldStripUnusedDefaultTextures returns true.
+	 * @return The default texture that is relevant to the given Idx or nullptr if not present.
+	 */
+	ENGINE_API virtual TObjectPtr<UObject> GetDefaultTextureAtIdx(const int32 InIdx, TMicRecursionGuard RecursionGuard = TMicRecursionGuard()) override;
 
 	ENGINE_API virtual void DumpDebugInfo(FOutputDevice& OutputDevice) const override;
 	void SaveShaderStableKeys(const class ITargetPlatform* TP);
@@ -1181,9 +1233,13 @@ protected:
 	 */
 	bool UpdateParameters();
 
+	/** Directly set the usage flags. Should only be called from within SetMaterialUsage(). */
+	void SetUsageByFlag(EMaterialUsage Usage, bool NewValue);
+
 	ENGINE_API bool SetParentInternal(class UMaterialInterface* NewParent, bool RecacheShaders);
 
-	void GetTextureExpressionValues(const FMaterialResource* MaterialResource, TArray<UTexture*>& OutTextures, TArray<TArray<int32>>* OutIndices = nullptr, bool bIncludeTextureCollections = false) const;
+	/** Returns the textures which are used by the Uniform Expressions of the given Material Resource, along with any existing transient overrides. */
+	ENGINE_API virtual void GetTextureExpressionValues(const FMaterialResource* MaterialResource, TArray<UTexture*>& OutTextures, TArray<TArray<int32>>* OutIndices = nullptr, bool bIncludeTextureCollections = false, bool bAllowOverrides = false) const override;
 	void GetTextureCollectionExpressionValues(const FMaterialResource* MaterialResource, TArray<UTextureCollection*>& OutTextureCollections) const;
 
 #if WITH_EDITOR
@@ -1247,7 +1303,7 @@ protected:
 	void PropagateDataToMaterialProxy();
 
 	/** Allow resource to access private members. */
-	friend class FMaterialInstanceResource;
+	friend class FMaterialInstanceRenderProxy;
 	/** Editor-only access to private members. */
 	friend class UMaterialEditingLibrary;
 	/** Class that knows how to update MI's */

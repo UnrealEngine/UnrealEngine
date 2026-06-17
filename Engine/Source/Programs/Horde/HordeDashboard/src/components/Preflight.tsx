@@ -55,8 +55,9 @@ export const PreflightRedirector: React.FC = () => {
    }
 
    const cl = parseInt(change);
+   const isNumericChange = !isNaN(cl);
 
-   if (isNaN(cl)) {
+   if (!isNumericChange && !/^[a-f0-9]+$/i.test(change)) {
       setError(`Bad change in preflight ${change}`);
       return null;
    }
@@ -67,6 +68,7 @@ export const PreflightRedirector: React.FC = () => {
    }
 
    let stream = projectStore.streamByFullname(streamName);
+   let resolvedAlias: string | undefined;
 
    if (!stream) {
 
@@ -74,6 +76,14 @@ export const PreflightRedirector: React.FC = () => {
 
       if (!stream) {
          stream = projectStore.streamByFullname(streamName + "-VS");
+      }
+
+      // Check if the stream name matches a stream alias
+      if (!stream) {
+         stream = projectStore.streamByAliasName(streamName);
+         if (stream) {
+            resolvedAlias = streamName;
+         }
       }
 
    }
@@ -105,36 +115,8 @@ export const PreflightRedirector: React.FC = () => {
 
       console.log(`Redirecting preflight: ${window.location.href}`);
 
-      backend.getJobs({ filter: "id,streamId", count: 1, preflightChange: cl }).then(result => {
-
-         if (result && result.length === 1) {
-
-            if (stream.id === result[0].streamId) {
-               
-               let url = `/job/${result[0].id}?newbuild=true&allowtemplatechange=true&shelvedchange=${change}&p4v=true`;
-
-               if (autosubmit === "true") {
-                  url += "&autosubmit=true";
-               }
-   
-               if (templateId) {
-                  url += `&templateId=${templateId}`;
-               }
-   
-               if (parameters.length) {
-                  url += ("&" + parameters.join("&"));
-               }
-   
-               if (version === "2") {
-                  url += "&newbuildversion=2"
-               }
-   
-               navigate(url, { replace: true });
-               return;   
-            } 
-         }
-
-         let url = `/stream/${stream!.id}?tab=${tab}&newbuild=true&shelvedchange=${change}&p4v=true`;
+      const buildRedirectUrl = (basePath: string) => {
+         let url = `${basePath}?newbuild=true&shelvedchange=${encodeURIComponent(change)}&p4v=true`;
 
          if (autosubmit === "true") {
             url += "&autosubmit=true";
@@ -152,8 +134,29 @@ export const PreflightRedirector: React.FC = () => {
             url += "&newbuildversion=2"
          }
 
-         navigate(url, { replace: true });
+         if (resolvedAlias) {
+            url += `&alias=${encodeURIComponent(resolvedAlias)}`;
+         }
 
+         return url;
+      };
+
+      // For numeric CLs, check if there's an existing job to redirect to
+      const jobLookup = isNumericChange
+         ? backend.getJobs({ filter: "id,streamId", count: 1, preflightChange: cl })
+         : Promise.resolve([]);
+
+      jobLookup.then(result => {
+
+         if (result && result.length === 1) {
+
+            if (stream.id === result[0].streamId) {
+               navigate(buildRedirectUrl(`/job/${result[0].id}`) + "&allowtemplatechange=true", { replace: true });
+               return;
+            }
+         }
+
+         navigate(buildRedirectUrl(`/stream/${stream!.id}`) + `&tab=${tab}`, { replace: true });
 
       }).catch(reason => {
          console.error(`Error getting job for preflight: `, reason);

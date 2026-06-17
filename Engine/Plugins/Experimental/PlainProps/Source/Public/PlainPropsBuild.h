@@ -62,13 +62,24 @@ public:
 		return Out;
 	}
 
-	template<typename T>
-	inline T* AllocateArray(uint64 Num)
+	template<typename T, typename... Ts>
+	inline T* AllocateArray(uint64 Num, Ts... ConstructorParams)
 	{
 		T* Out = static_cast<T*>(Allocate(Num * sizeof(T), alignof(T)));
 		for (uint64 Idx = 0; Idx < Num; ++Idx)
 		{
-			new (Out + Idx) T;
+			new (Out + Idx) T(ConstructorParams...);
+		}
+		return Out;
+	}
+	
+	template<typename T>
+	inline T* CloneArray(uint64 Num, const T* In)
+	{
+		T* Out = static_cast<T*>(Allocate(Num * sizeof(T), alignof(T)));
+		for (uint64 Idx = 0; Idx < Num; ++Idx)
+		{
+			new (Out + Idx) T(In[Idx]);
 		}
 		return Out;
 	}
@@ -116,6 +127,13 @@ inline bool operator==(FMemberSchema A, FMemberSchema B)
 }
 //////////////////////////////////////////////////////////////////////////
 
+template<Arithmetic T>
+inline T Normalize(T Value)					{ return Value; }
+inline float Normalize(float Value)			{ return Value; } // todo
+inline double Normalize(double Value)		{ return Value; } // todo
+
+//////////////////////////////////////////////////////////////////////////
+
 inline uint64 ValueCast(bool Value)			{ return static_cast<uint64>(Value); }
 inline uint64 ValueCast(int8 Value)			{ return static_cast<uint8>(Value); }
 inline uint64 ValueCast(int16 Value)		{ return static_cast<uint16>(Value); }
@@ -149,6 +167,12 @@ template<Arithmetic T, typename SizeType>
 FMemberSchema MakeLeafRangeSchema()
 {
 	return MakeLeafRangeSchema<T>(RangeSizeOf(SizeType{}));
+}
+
+template<UnsignedIntegral T>
+FMemberSchema MakeHexRangeSchema(ESizeType MaxSize)
+{
+	return { FMemberType(MaxSize), FMemberType(ELeafType::Hex, ReflectArithmetic<T>.Width), 1, NoId, nullptr };
 }
 
 template<Enumeration T>
@@ -213,6 +237,18 @@ template<Arithmetic T, typename SizeType>
 [[nodiscard]] FTypedRange BuildLeafRange(FScratchAllocator& Scratch, TConstArrayView<T, SizeType> Values)
 {
 	return BuildLeafRange(Scratch, RangeSizeOf(SizeType{}), Values.GetData(), Values.Num());
+}
+
+template<UnsignedIntegral T, typename SizeType>
+[[nodiscard]] FTypedRange BuildHexRange(FScratchAllocator& Scratch, TConstArrayView<T, SizeType> Values)
+{
+	return { MakeHexRangeSchema<T>(RangeSizeOf(SizeType{})), CloneLeaves(Scratch, Values.Num(), Values.GetData(), sizeof(T)) };
+}
+
+template<UnsignedIntegral T>
+[[nodiscard]] FTypedRange BuildHexRange(FScratchAllocator& Scratch, ESizeType SizeType, TConstArrayView<T> Values)
+{
+	return { MakeHexRangeSchema<T>(SizeType), CloneLeaves(Scratch, Values.Num(), Values.GetData(), sizeof(T)) };
 }
 
 template<Enumeration T, typename SizeType>
@@ -391,7 +427,7 @@ private:
 
 inline void* operator new(std::size_t Size, PlainProps::FScratchAllocator& Scratch)
 {
-	return Scratch.Allocate(Size, 8);
+	return Scratch.Allocate(Size, MIN_ALIGNMENT);
 }
 
 inline void* operator new(std::size_t Size, std::align_val_t Align, PlainProps::FScratchAllocator& Scratch)

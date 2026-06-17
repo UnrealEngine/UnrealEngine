@@ -442,7 +442,7 @@ int32 UObjectLibrary::LoadBlueprintAssetDataFromPaths(const TArray<FString>& Pat
 		SearchClassNames.Add(ObjectBaseClass->GetFName());
 		AssetRegistry.GetDerivedClassNames(SearchClassNames, ExcludedClassNames, DerivedClassNames);
 
-		const FName GeneratedClassName = FName(TEXT("GeneratedClass"));
+		const FName GeneratedClassName = FName("GeneratedClass");
 		for ( auto DerivedClassIt = DerivedClassNames.CreateConstIterator(); DerivedClassIt; ++DerivedClassIt )
 		{
 			ARFilter.TagsAndValues.Add(GeneratedClassName, (*DerivedClassIt).ToString());
@@ -534,7 +534,7 @@ int32 UObjectLibrary::LoadAssetsFromAssetData()
 
 			if (!LoadedObject)
 			{
-				UE_LOG(LogEngine, Warning, TEXT("Failed to load %s referenced in %s"), *Data.PackageName.ToString(), ObjectBaseClass ? *ObjectBaseClass->GetName() : TEXT("Unnamed"));
+				UE_LOGF(LogEngine, Warning, "Failed to load %ls referenced in %ls", *Data.PackageName.ToString(), ObjectBaseClass ? *ObjectBaseClass->GetName() : TEXT("Unnamed"));
 			}
 		}
 		else

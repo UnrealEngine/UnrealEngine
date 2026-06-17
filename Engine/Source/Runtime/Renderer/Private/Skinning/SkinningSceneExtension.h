@@ -14,13 +14,17 @@
 #include "Matrix3x4.h"
 #include "Delegates/DelegateCombinations.h"
 #include "Delegates/Delegate.h"
+#include "SkeletalMeshUpdater.h"
+#include "SceneRendering.h"
 
 class FSkinningSceneParameters;
+struct FGPUSceneWriteDelegateParams;
 
 class FSkinnedSceneProxy;
 class FSkinningSceneExtension : public ISceneExtension
 {
 	DECLARE_SCENE_EXTENSION(RENDERER_API, FSkinningSceneExtension);
+	struct FHeaderData;
 
 public:
 	class FUpdater : public ISceneExtensionUpdater
@@ -31,19 +35,27 @@ public:
 		FUpdater(FSkinningSceneExtension& InSceneData);
 
 		virtual void End();
-		virtual void PreSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePreUpdateChangeSet& ChangeSet, FSceneUniformBuffer& SceneUniforms) override;
+		virtual void PreSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePreUpdateChangeSet& ChangeSet) override;
 		virtual void PostSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePostUpdateChangeSet& ChangeSet) override;
-		
-		void PostMeshUpdate(FRDGBuilder& GraphBuilder, const TConstArrayView<FPrimitiveSceneInfo*>& SceneInfosWithStaticDrawListUpdate);
+
+		void PreGPUSceneUpdate(FRDGBuilder& GraphBuilder, const FGameTime* CurrentTime);
+
+		void ResolveAttachments(FRDGBuilder& GraphBuilder, const FGPUSceneWriteDelegateParams& Params);
+
+		void PostMeshUpdate(FRDGBuilder& GraphBuilder, const TConstArrayView<FPrimitiveSceneInfo*>& SceneInfosWithStaticDrawListUpdate, const FSkeletalMeshUpdater::FSubmitData* SkeletalMeshSubmitData);
 
 	private:
+		void AddHeaderUpdate(FHeaderData& HeaderData, int32 PrimitiveIndex);
+
 		FSkinningSceneExtension* SceneData = nullptr;
 		TConstArrayView<FPrimitiveSceneInfo*> AddedList;
-		TConstArrayView<FPrimitiveSceneInfo*> UpdateList;
-		TArray<int32, FSceneRenderingArrayAllocator> DirtyPrimitiveList;
+		TArray<int32, FSceneRenderingArrayAllocator> AllocationUpdateList;
+		TArray<int32, FSceneRenderingArrayAllocator> HeaderDataUpdateList;
 		const bool bEnableAsync = true;
 		bool bForceFullUpload = false;
 		bool bDefragging = false;
+
+		friend FSkinningSceneExtension;
 	};
 
 	class FRenderer : public ISceneExtensionRenderer
@@ -51,7 +63,11 @@ public:
 		DECLARE_SCENE_EXTENSION_RENDERER(FRenderer, FSkinningSceneExtension);
 	
 	public:
-		FRenderer(FSceneRendererBase& InSceneRenderer, FSkinningSceneExtension& InSceneData) : ISceneExtensionRenderer(InSceneRenderer), SceneData(&InSceneData) {}
+		FRenderer(FSceneRendererBase& InSceneRenderer, FSkinningSceneExtension& InSceneData)
+			: ISceneExtensionRenderer(InSceneRenderer)
+			, SceneData(&InSceneData)
+			, ViewFamily(*InSceneRenderer.GetViewFamily())
+		{}
 
 		virtual void UpdateViewData(FRDGBuilder& GraphBuilder, const FRendererViewDataManager& ViewDataManager) override;
 
@@ -59,6 +75,7 @@ public:
 
 	private:
 		FSkinningSceneExtension* SceneData = nullptr;
+		const FSceneViewFamily& ViewFamily;
 	};
 
 	friend class FUpdater;
@@ -76,13 +93,14 @@ public:
 	RENDERER_API void GetSkinnedPrimitives(TArray<FPrimitiveSceneInfo*>& OutPrimitives) const;
 
 	RENDERER_API static const FSkinningTransformProvider::FProviderId& GetRefPoseProviderId();
-	RENDERER_API static const FSkinningTransformProvider::FProviderId& GetAnimRuntimeProviderId();
+	RENDERER_API static const FSkinningTransformProvider::FProviderId& GetMeshObjectProviderId();
 
 private:
 	enum ETask : uint32
 	{
 		FreeBufferSpaceTask,
 		InitHeaderDataTask,
+		InitUpdateListTask,
 		AllocBufferSpaceTask,
 		UploadHeaderDataTask,
 		UploadHierarchyDataTask,
@@ -94,33 +112,47 @@ private:
 	struct FHeaderData
 	{
 		FPrimitiveSceneInfo* PrimitiveSceneInfo	= nullptr;
-		FSkinningSceneExtensionProxy* Proxy      = nullptr;
+		FSkinningSceneExtensionProxy* Proxy     = nullptr;
+		const FSkeletalMeshObject* MeshObject   = nullptr;
 		FGuid ProviderId;
-		uint32 InstanceSceneDataOffset			= 0;
-		uint32 NumInstanceSceneDataEntries		= 0;
-		uint32 ObjectSpaceBufferOffset			= INDEX_NONE;
-		uint32 ObjectSpaceBufferCount			= 0;
-		uint32 HierarchyBufferOffset			= INDEX_NONE;
-		uint32 HierarchyBufferCount				= 0;
-		uint32 TransformBufferOffset			= INDEX_NONE;
-		uint32 TransformBufferCount				= 0;
-		uint16 MaxTransformCount				= 0;
-		uint16 MaxHierarchyCount				= 0;
-		uint16 MaxObjectSpaceCount				= 0;
-		uint8  MaxInfluenceCount				= 0;
-		uint8  UniqueAnimationCount				= 1;
-		uint8  bHasScale : 1					= false;
-		uint8  bIsBatched : 1					= false;
+		uint32 UpdateCounter                     = 0;
+		uint32 InstanceSceneDataOffset           = 0;
+		uint32 NumInstanceSceneDataEntries       = 0;
+		uint32 BoneMapBufferOffset               = INDEX_NONE;
+		uint32 BoneMapBufferCount                = 0;
+		uint32 ObjectSpaceBufferOffset           = INDEX_NONE;
+		uint32 ObjectSpaceBufferCount            = 0;
+		uint32 HierarchyBufferOffset             = INDEX_NONE;
+		uint32 HierarchyBufferCount              = 0;
+		uint32 TransformBufferOffset             = INDEX_NONE;
+		uint32 TransformBufferCount              = 0;
+		uint32 PreviousTransformBufferOffset     = INDEX_NONE;
+		uint32 PreviousTransformBufferCount      = 0;
+		uint32 UniqueAnimationCount              = 1;
+		uint16 MaxTransformCount                 = 0;
+		uint16 MaxBoneMapCount                   = 0;
+		uint16 MaxBoneHierarchyCount             = 0;
+		uint16 MaxObjectSpaceCount               = 0;
+		EDirtyBoneTransforms DirtyBoneTransforms = EDirtyBoneTransforms::All;
+		uint8  MaxInfluenceCount                 = 0;
+		uint8  bHasScale : 1                     = false;
+		uint8  bIsBatched : 1                    = false;
+		uint8  bIsInstanced : 1                  = false;
+		uint8  bIsRefPose : 1                    = false;
+		uint8  bVertexFactoryDirty : 1           = false;
+		uint8  bIsNanite : 1                     = false;
+		uint8  CurrentTransformSlot : 1          = 0;
+
+		bool IsFirstUpdate() const
+		{
+			return UpdateCounter == 0;
+		}
+
+		FSkeletonBatchKey GetSkeletonBatchKey() const;
 
 		FSkinningHeader Pack() const
 		{
-			// Verify that values all fit within the encoded range prior to packing
-			check(
-				HierarchyBufferOffset	<= SKINNING_BUFFER_OFFSET_MAX &&
-				TransformBufferOffset	<= SKINNING_BUFFER_OFFSET_MAX &&
-				(ObjectSpaceBufferOffset == INDEX_NONE || ObjectSpaceBufferOffset <= SKINNING_BUFFER_OFFSET_MAX) &&
-				MaxInfluenceCount		<= SKINNING_BUFFER_INFLUENCE_MAX
-			);
+			Validate();
 
 			FSkinningHeader Output;
 			Output.HierarchyBufferOffset	= HierarchyBufferOffset;
@@ -128,9 +160,18 @@ private:
 			Output.ObjectSpaceBufferOffset	= ObjectSpaceBufferOffset != INDEX_NONE ? ObjectSpaceBufferOffset : 0;
 			Output.MaxTransformCount		= MaxTransformCount;
 			Output.MaxInfluenceCount		= MaxInfluenceCount;
-			Output.UniqueAnimationCount		= UniqueAnimationCount;
 			Output.bHasScale				= bHasScale;
+			Output.bIsRefPose				= bIsRefPose;
+			Output.CurrentTransformSlot		= CurrentTransformSlot;
 			return Output;
+		}
+
+		void Validate() const
+		{
+			check(TransformBufferOffset	<= SKINNING_BUFFER_TRANSFORM_OFFSET_MAX);
+			check(HierarchyBufferOffset == INDEX_NONE || HierarchyBufferOffset <= SKINNING_BUFFER_HIERARCHY_OFFSET_MAX);
+			check(ObjectSpaceBufferOffset == INDEX_NONE || ObjectSpaceBufferOffset <= SKINNING_BUFFER_OBJECT_SPACE_OFFSET_MAX);
+			check(MaxInfluenceCount		<= SKINNING_BUFFER_INFLUENCE_MAX);
 		}
 	};
 
@@ -140,18 +181,22 @@ private:
 		FBuffers();
 
 		TPersistentByteAddressBuffer<FSkinningHeader> HeaderDataBuffer;
+		TPersistentByteAddressBuffer<uint32> BoneMapBuffer;
 		TPersistentByteAddressBuffer<uint32> BoneHierarchyBuffer;
 		TPersistentByteAddressBuffer<float> BoneObjectSpaceBuffer;
-		TPersistentByteAddressBuffer<FCompressedBoneTransform> TransformDataBuffer;
+		FPersistentCompressedBoneTransformBuffer TransformDataBuffer;
+		FRHIBuffer* TransformDataBufferRHI = nullptr;
+		TRefCountPtr<FRHIShaderResourceView> TransformDataBufferSRV;
 	};
 	
 	class FUploader
 	{
 	public:
 		TByteAddressBufferScatterUploader<FSkinningHeader> HeaderDataUploader;
+		TByteAddressBufferScatterUploader<uint32> BoneMapUploader;
 		TByteAddressBufferScatterUploader<uint32> BoneHierarchyUploader;
 		TByteAddressBufferScatterUploader<float> BoneObjectSpaceUploader;
-		TByteAddressBufferScatterUploader<FCompressedBoneTransform> TransformDataUploader;
+		FCompressedBoneTransformBufferScatterUploader TransformDataUploader;
 	};
 	
 	bool IsEnabled() const { return Buffers.IsValid(); }
@@ -160,13 +205,17 @@ private:
 
 	void FinishSkinningBufferUpload(
 		FRDGBuilder& GraphBuilder,
-		FSkinningSceneParameters* OutParams = nullptr
+		FSkinningSceneParameters* OutParams = nullptr,
+		bool bUpdateStats = false
 	);
 
 	void PerformSkinning(
 		FSkinningSceneParameters& Parameters,
-		FRDGBuilder& GraphBuilder
+		FRDGBuilder& GraphBuilder,
+		const FGameTime& CurrentTime
 	);
+
+	void ResolveAttachments(FRDGBuilder& GraphBuilder, const FGPUSceneWriteDelegateParams& Params);
 
 	bool ProcessBufferDefragmentation();
 
@@ -175,22 +224,40 @@ private:
 	// Wait for tasks that modify HeaderData - after this the size and main fields do not change.
 	void WaitForHeaderDataUpdateTasks() const;
 
+	bool HasUpdatedThisFrame() const
+	{
+		return LastUpdateFrameNumber == GFrameNumberRenderThread;
+	}
+
 private:
+	bool GetHeaderFromMeshObject(const FSkeletalMeshObject* MeshObject, FHeaderData*& OutHeaderData, int32& OutPrimitiveIndex);
+
+	FSpanAllocator BoneMapAllocator;
+	FSpanAllocator BoneHierarchyAllocator;
 	FSpanAllocator ObjectSpaceAllocator;
-	FSpanAllocator HierarchyAllocator;
 	FSpanAllocator TransformAllocator;
-	TSparseArray<FHeaderData> HeaderData;
-	TSet<int32> HeaderDataIndices;
-	TMap<FSkeletonBatchKey, FHeaderData> BatchHeaderData;
+	TSparseArray<FHeaderData> HeaderDatas;
+	TSet<int32> AllocatedHeaderDataIndices;
+	TSet<int32> InstancedHeaderDataIndices;
+	struct FBatchHeaderEntry
+	{
+		FHeaderData HeaderData;
+		uint32 RefCount = 0;
+	};
+	TMap<FSkeletonBatchKey, FBatchHeaderEntry> BatchHeaderDatas;
 	TUniquePtr<FBuffers> Buffers;
 	TUniquePtr<FUploader> Uploader;
 	TStaticArray<UE::Tasks::FTask, NumTasks> TaskHandles;
+	uint32 UpdateCounter = 0;
+	uint32 LastUpdateFrameNumber = 0;
+	int32 VertexFactoryUpdateRequests = 0;
+	TArray<int32> VertexFactoryUpdateList;
+	bool bVertexFactoryFullUpload = false;
 
 	bool Tick(float DeltaTime);
 
-	struct FTickState : public FRefCountBase
+	struct FTickState : public FRefCountedObject
 	{
-		float DeltaTime = 0.0f;
 		FVector CameraLocation = FVector::ZeroVector;
 	};
 
@@ -201,5 +268,5 @@ private:
 
 public:
 	RENDERER_API static void ProvideRefPoseTransforms(FSkinningTransformProvider::FProviderContext& Context);
-	RENDERER_API static void ProvideAnimRuntimeTransforms(FSkinningTransformProvider::FProviderContext& Context);
+	RENDERER_API static void ProvideMeshObjectTransforms(FSkinningTransformProvider::FProviderContext& Context);
 };

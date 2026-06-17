@@ -11,6 +11,7 @@
 
 #define UE_API GAMEPLAYCAMERAS_API
 
+class UGameplayCameraComponentBase;
 struct FCameraRigInstanceID;
 
 namespace UE::Cameras
@@ -21,6 +22,18 @@ class FCameraSystemEvaluator;
 class FViewTargetContextReferencerService;
 
 }  // namespace UE::Cameras
+
+/**
+ * Defines how to activate a gameplay camera component.
+ */
+UENUM()
+enum class EGameplayCameraComponentActivationMode : uint8
+{
+	/** Push the camera director over any existing ones. */
+	Push,
+	/** Inserts the camera director as a child of the active one, or push it if there is no active one. */
+	InsertOrPush
+};
 
 /**
  * Defines how the GameplayCamerasPlayerCameraManager should handle the player's view rotation.
@@ -83,37 +96,51 @@ public:
 
 public:
 
+	/** Activates the given component inside the manager's camera system. */
+	UFUNCTION(BlueprintCallable, Category="Camera")
+	UE_API void ActivateGameplayCamera(UGameplayCameraComponentBase* GameplayCamera, EGameplayCameraComponentActivationMode ActivationMode = EGameplayCameraComponentActivationMode::Push);
+
+	/** Deactivates a previously activated component. */
+	UFUNCTION(BlueprintCallable, Category="Camera")
+	UE_API void DeactivateGameplayCamera(UGameplayCameraComponentBase* GameplayCamera, bool bDeactivateAllCameraRigs = false);
+
+public:
+
 	/** Activates the given camera rig prefab in the base layer. */
 	UFUNCTION(BlueprintCallable, Category="Camera")
-	void ActivatePersistentBaseCameraRig(UCameraRigAsset* CameraRig);
+	UE_API FCameraRigInstanceID ActivatePersistentBaseCameraRig(UCameraRigAsset* CameraRig);
 
 	/** Activates the given camera rig prefab in the global layer. */
 	UFUNCTION(BlueprintCallable, Category="Camera")
-	void ActivatePersistentGlobalCameraRig(UCameraRigAsset* CameraRig);
+	UE_API FCameraRigInstanceID ActivatePersistentGlobalCameraRig(UCameraRigAsset* CameraRig);
 
 	/** Activates the given camera rig prefab in the visual layer. */
 	UFUNCTION(BlueprintCallable, Category="Camera")
-	void ActivatePersistentVisualCameraRig(UCameraRigAsset* CameraRig);
+	UE_API FCameraRigInstanceID ActivatePersistentVisualCameraRig(UCameraRigAsset* CameraRig);
+
+	/** Deactivates a previously activated base, global, or visual camera rig. */
+	UFUNCTION(BlueprintCallable, Category="Camera")
+	UE_API void DeactivateCameraRig(FCameraRigInstanceID InstanceID, bool bImmediately = false);
 
 public:
 
 	/** Starts a camera modifier rig on the global layer. */
 	UFUNCTION(BlueprintCallable, Category="Camera")
-	FCameraRigInstanceID StartGlobalCameraModifierRig(const UCameraRigAsset* CameraRig, int32 OrderKey = 0);
+	UE_API FCameraRigInstanceID StartGlobalCameraModifierRig(const UCameraRigAsset* CameraRig, int32 OrderKey = 0);
 
 	/** Starts a camera modifier rig on the visual layer. */
 	UFUNCTION(BlueprintCallable, Category="Camera")
-	FCameraRigInstanceID StartVisualCameraModifierRig(const UCameraRigAsset* CameraRig, int32 OrderKey = 0);
+	UE_API FCameraRigInstanceID StartVisualCameraModifierRig(const UCameraRigAsset* CameraRig, int32 OrderKey = 0);
 
 	/** Stops a camera modifier rig on previously started on the global or visual layer. */
 	UFUNCTION(BlueprintCallable, Category="Camera")
-	void StopCameraModifierRig(FCameraRigInstanceID InstanceID, bool bImmediately = false);
+	UE_API void StopCameraModifierRig(FCameraRigInstanceID InstanceID, bool bImmediately = false);
 
 public:
 
 	/** Starts a new camera shake. */
 	UFUNCTION(BlueprintCallable, Category="Camera")
-	FCameraShakeInstanceID StartCameraShakeAsset(
+	UE_API FCameraShakeInstanceID StartCameraShakeAsset(
 			const UCameraShakeAsset* CameraShake,
 			float ShakeScale = 1.f,
 			ECameraShakePlaySpace PlaySpace = ECameraShakePlaySpace::CameraLocal,
@@ -121,11 +148,11 @@ public:
 
 	/** Checks if a camera shake is running. */
 	UFUNCTION(BlueprintCallable, Category="Camera")
-	bool IsCameraShakeAssetPlaying(FCameraShakeInstanceID InInstanceID) const;
+	UE_API bool IsCameraShakeAssetPlaying(FCameraShakeInstanceID InInstanceID) const;
 
 	/** Stops a running camera shake. */
 	UFUNCTION(BlueprintCallable, Category="Camera")
-	bool StopCameraShakeAsset(FCameraShakeInstanceID InInstanceID, bool bImmediately = false);
+	UE_API bool StopCameraShakeAsset(FCameraShakeInstanceID InInstanceID, bool bImmediately = false);
 
 public:
 

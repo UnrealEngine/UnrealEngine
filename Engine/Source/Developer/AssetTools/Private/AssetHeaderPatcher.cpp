@@ -17,8 +17,10 @@
 #include "Misc/PathViews.h"
 #include "Misc/RedirectCollector.h"
 #include "Serialization/LargeMemoryReader.h"
+#include "Serialization/ImportTypeHierarchy.h"
 #include "UObject/CoreRedirects.h"
 #include "UObject/CoreRedirects/CoreRedirectsContext.h"
+#include "UObject/FortniteMainBranchObjectVersion.h"
 #include "UObject/Linker.h"
 #include "UObject/NameTypes.h"
 #include "UObject/ObjectResource.h"
@@ -154,7 +156,7 @@ FAssetHeaderPatcher::FContext::FContext(
 			const FString* DstFile = InSrcAndDstFilePaths.Find(SrcFile);
 			if (!DstFile)
 			{
-				UE_LOG(LogAssetHeaderPatcher, Warning, TEXT("No remapping for file %s was provided when patching. This file will not be patched."), *SrcFile);
+				UE_LOGF(LogAssetHeaderPatcher, Warning, "No remapping for file %ls was provided when patching. This file will not be patched.", *SrcFile);
 			}
 			else
 			{
@@ -209,7 +211,7 @@ void FAssetHeaderPatcher::FContext::GenerateFilePathsFromPackagePaths(const TArr
 			{
 				if (!InFilePathsToPatch->Contains(SrcPackageName))
 				{
-					UE_LOG(LogAssetHeaderPatcher, Warning, TEXT("No remapping for package %s was provided. This package will not be patched."), *SrcPackageName);
+					UE_LOGF(LogAssetHeaderPatcher, Warning, "No remapping for package %ls was provided. This package will not be patched.", *SrcPackageName);
 				}
 				else
 				{
@@ -224,7 +226,7 @@ void FAssetHeaderPatcher::FContext::GenerateFilePathsFromPackagePaths(const TArr
 		}
 		else
 		{
-			UE_LOG(LogAssetHeaderPatcher, Warning, TEXT("{%s} package does not exist, and will not be patched."), *SrcPackageName);
+			UE_LOGF(LogAssetHeaderPatcher, Warning, "{%ls} package does not exist, and will not be patched.", *SrcPackageName);
 		}
 	}
 }
@@ -303,8 +305,8 @@ void FAssetHeaderPatcher::FContext::GatherDependentPackages()
 			FString* RemappedRoot = StringMountReplacements.FindByHash(SrcPackageRootHash, SrcPackageRoot);
 			if (RemappedRoot)
 			{
-				UE_CLOG(DstPackageRoot != *RemappedRoot, LogAssetHeaderPatcher, Warning,
-					TEXT("Found conflicting mountpoint remapping: /%s/ -> /%s/ and /%s/ -> /%s/. The second mapping will be used to overwrite the first."),
+				UE_CLOGF(DstPackageRoot != *RemappedRoot, LogAssetHeaderPatcher, Warning,
+					"Found conflicting mountpoint remapping: /%ls/ -> /%ls/ and /%ls/ -> /%ls/. The second mapping will be used to overwrite the first.",
 					*FString(SrcPackageRoot), **RemappedRoot,
 					*FString(SrcPackageRoot), *FString(DstPackageRoot));
 			}
@@ -629,10 +631,6 @@ void FAssetHeaderPatcher::FContext::GenerateAdditionalRemappings()
 		const FCoreRedirectObjectName& SrcName = Redirect.OldName;
 		const FCoreRedirectObjectName& DstName = Redirect.NewName;
 
-		// Do not include Src->Dst ObjectName mappings since it's too likely that we will incorrectly rename when dealing with string data
-		StringReplacements.Add(SrcName.PackageName.ToString(), DstName.PackageName.ToString());
-		StringReplacements.Add(SrcName.ToString(), DstName.ToString());
-
 		// Tag data can contain VersePaths which are like Top-Level Asset Paths
 		// but with a mountpoint prefix and only '/' delimiters
 		for (FString& VerseMount : VerseMountPoints)
@@ -650,7 +648,7 @@ void FAssetHeaderPatcher::FContext::GenerateAdditionalRemappings()
 			DstName.PackageName.AppendString(DstNameBuilder);
 			DstNameBuilder.AppendChar(TEXT('/'));
 			DstName.ObjectName.AppendString(DstNameBuilder);
-			StringReplacements.Add(SrcNameBuilder.ToString(), DstNameBuilder.ToString());
+			VerseStringReplacements.Add(SrcNameBuilder.ToString(), DstNameBuilder.ToString());
 		}
 	}
 
@@ -740,6 +738,7 @@ enum class EPatchedSection
 	ImportTable,
 	ExportTable,
 	SoftPackageReferencesTable,
+	ImportTypeHierarchyMap,
 	ThumbnailTable,
 	AssetRegistryData,
 	AssetRegistryDependencyData,
@@ -765,6 +764,7 @@ enum class ESummaryOffset
 	DependsTable,
 	SoftPackageReferenceList,
 	SearchableNamesMap,
+	ImportTypeHierarchyMap,
 	ThumbnailTable,
 	AssetRegistryData,
 	WorldTileInfoData,
@@ -876,6 +876,7 @@ void PatchSummaryOffsets(FPackageFileSummary& Dst, int64 OffsetFrom, int64 Offse
 				{ UE_POPULATE_OFFSET_INFO(DependsOffset) },
 				{ UE_POPULATE_OFFSET_INFO(SoftPackageReferencesOffset) },
 				{ UE_POPULATE_OFFSET_INFO(SearchableNamesOffset) },
+				{ UE_POPULATE_OFFSET_INFO(ImportTypeHierarchiesOffset) },
 				{ UE_POPULATE_OFFSET_INFO(ThumbnailTableOffset) },
 				{ UE_POPULATE_OFFSET_INFO(AssetRegistryDataOffset) },
 				{ UE_POPULATE_OFFSET_INFO(BulkDataStartOffset) },
@@ -923,10 +924,10 @@ public:
 		int32 FileOffset = 0;
 	};
 
-	FAssetHeaderPatcherInner(const FString& InSrcAsset, const FString& InDstAsset, const TMap<FString, FString>& InStringReplacements, const TMap<FString, FString>& InStringMountPointReplacements, FArchive* InDstArchive = nullptr)
+	FAssetHeaderPatcherInner(const FString& InSrcAsset, const FString& InDstAsset, const TMap<FString, FString>& InVerseStringReplacements, const TMap<FString, FString>& InStringMountPointReplacements, FArchive* InDstArchive = nullptr)
 		: SrcAsset(InSrcAsset)
 		, DstAsset(InDstAsset)
-		, StringReplacements(InStringReplacements)
+		, VerseStringReplacements(InVerseStringReplacements)
 		, StringMountPointReplacements(InStringMountPointReplacements)
 		, DstArchive(InDstArchive)
 		, bPatchPrimaryAssetTag(false)
@@ -957,6 +958,7 @@ public:
 		SoftObjectPathTable.Empty();
 		SoftPackageReferencesTable.Empty();
 		Summary = FPackageFileSummary();
+		ImportTypeHierarchyMap.Empty();
 		ThumbnailTable.Empty();
 		UnchangedNames.Empty();
 	}
@@ -967,6 +969,7 @@ public:
 	bool DoPatch(FTopLevelAssetPath& InOutPath);
 	bool DoPatch(FGatherableTextData& InOutGatherablerTextData);
 	bool DoPatch(FThumbnailEntry& InOutThumbnailEntry);
+	bool DoPatch(UE::Serialization::Private::FTypeResource& InOutTypeResource);
 	bool RemapFName(FName SrcName, FName DstName);
 	bool AddFName(FName DstName);
 	bool ShouldReplaceMountPoint(const FStringView InPath, FStringView& OutSrcMountPoint, FStringView& OutDstMountPoint);
@@ -1006,7 +1009,7 @@ public:
 
 	const FString& SrcAsset;
 	const FString& DstAsset;
-	const TMap<FString, FString>& StringReplacements;
+	const TMap<FString, FString>& VerseStringReplacements;
 	const TMap<FString, FString>& StringMountPointReplacements;
 	FArchive* DstArchive = nullptr;
 	TUniquePtr<FArchive> DstArchiveOwner;
@@ -1024,6 +1027,7 @@ public:
 		int64 SoftPackageReferencesListSize = -1;
 		int64 ThumbnailTableSize = -1;
 		int64 SearchableNamesMapSize = -1;
+		int64 ImportTypeHierarchiesMapSize = -1;
 		int64 AssetRegistryDataSize = -1;
 		int64 PackageTrailerSize = -1;
 	};
@@ -1055,6 +1059,7 @@ public:
 	TArray<FName> SoftPackageReferencesTable;
 	TMap<FPackageIndex, TArray<FName>> SearchableNamesMap;
 	TArray<FThumbnailEntry> ThumbnailTable;
+	TMap<FPackageIndex, UE::Serialization::Private::FImportTypeHierarchy> ImportTypeHierarchyMap;
 
 	// Asset registry data information
 	struct FAssetRegistryObjectData
@@ -1078,10 +1083,10 @@ public:
 
 FAssetHeaderPatcher::EResult FAssetHeaderPatcher::DoPatch(const FString& InSrcAsset, const FString& InDstAsset, const FContext& InContext)
 {
-	FAssetHeaderPatcherInner Inner(InSrcAsset, InDstAsset, InContext.StringReplacements, InContext.StringMountReplacements);
+	FAssetHeaderPatcherInner Inner(InSrcAsset, InDstAsset, InContext.VerseStringReplacements, InContext.StringMountReplacements);
 	if (!FFileHelper::LoadFileToArray(Inner.SrcBuffer, *Inner.SrcAsset))
 	{
-		UE_LOG(LogAssetHeaderPatcher, Error, TEXT("Failed to load %s"), *Inner.SrcAsset);
+		UE_LOGF(LogAssetHeaderPatcher, Error, "Failed to load %ls", *Inner.SrcAsset);
 		return FAssetHeaderPatcherInner::EResult::ErrorFailedToLoadSourceAsset;
 	}
 	else
@@ -1284,7 +1289,7 @@ FAssetHeaderPatcher::EResult FAssetHeaderPatcherInner::PatchHeader_Deserialize()
 		int32 Pos = Path.Find(ContentDir, ESearchCase::IgnoreCase);
 		if (Pos <= 0)
 		{
-			UE_LOG(LogAssetHeaderPatcher, Error, TEXT("Cannot patch '%s': Package header is missing a 'PackageName' string, nor could a PackageName be deduced."), *SrcAsset);
+			UE_LOGF(LogAssetHeaderPatcher, Error, "Cannot patch '%ls': Package header is missing a 'PackageName' string, nor could a PackageName be deduced.", *SrcAsset);
 			return FAssetHeaderPatcher::EResult::ErrorEmptyRequireSection;
 		}
 		
@@ -1292,7 +1297,7 @@ FAssetHeaderPatcher::EResult FAssetHeaderPatcherInner::PatchHeader_Deserialize()
 		TStringView LeftPath(Path.GetData(), Pos);
 		if (!LeftPath.FindLastChar(TEXT('/'), MountNamePos))
 		{
-			UE_LOG(LogAssetHeaderPatcher, Error, TEXT("Cannot patch '%s': Package header is missing a 'PackageName' string, nor could a PackageName be deduced."), *SrcAsset);
+			UE_LOGF(LogAssetHeaderPatcher, Error, "Cannot patch '%ls': Package header is missing a 'PackageName' string, nor could a PackageName be deduced.", *SrcAsset);
 			return FAssetHeaderPatcher::EResult::ErrorEmptyRequireSection;
 		}
 
@@ -1300,7 +1305,7 @@ FAssetHeaderPatcher::EResult FAssetHeaderPatcherInner::PatchHeader_Deserialize()
 		TStringView RightPath(Path.GetData() + Pos + ContentDir.Len());
 		if (!RightPath.FindLastChar(TEXT('.'), ExtensionPos))
 		{
-			UE_LOG(LogAssetHeaderPatcher, Error, TEXT("Cannot patch '%s': Package header is missing a 'PackageName' string, nor could a PackageName be deduced."), *SrcAsset);
+			UE_LOGF(LogAssetHeaderPatcher, Error, "Cannot patch '%ls': Package header is missing a 'PackageName' string, nor could a PackageName be deduced.", *SrcAsset);
 			return FAssetHeaderPatcher::EResult::ErrorEmptyRequireSection;
 		}
 
@@ -1342,14 +1347,14 @@ FAssetHeaderPatcher::EResult FAssetHeaderPatcherInner::PatchHeader_Deserialize()
 			FStringView PackageRoot(Summary.PackageName);
 			if (!PackageRoot.FindChar(TEXT('/'), SlashPos) || SlashPos != 0)
 			{
-				UE_LOG(LogAssetHeaderPatcher, Error, TEXT("Cannot patch '%s': PackageName is malformed."), *SrcAsset);
+				UE_LOGF(LogAssetHeaderPatcher, Error, "Cannot patch '%ls': PackageName is malformed.", *SrcAsset);
 				return FAssetHeaderPatcher::EResult::ErrorFailedToDeserializeSourceAsset;
 			}
 
 			PackageRoot.RightChopInline(1); // Drop the first slash
 			if (!PackageRoot.FindChar(TEXT('/'), SlashPos))
 			{
-				UE_LOG(LogAssetHeaderPatcher, Error, TEXT("Cannot patch '%s': PackageName is malformed."), *SrcAsset);
+				UE_LOGF(LogAssetHeaderPatcher, Error, "Cannot patch '%ls': PackageName is malformed.", *SrcAsset);
 				return FAssetHeaderPatcher::EResult::ErrorFailedToDeserializeSourceAsset;
 			}
 
@@ -1380,12 +1385,12 @@ FAssetHeaderPatcher::EResult FAssetHeaderPatcherInner::PatchHeader_Deserialize()
 	if (Summary.DataResourceOffset > 0)
 	{
 		// Should only be set in cooked data. If that changes, we need to add code to patch it
-		UE_LOG(LogAssetHeaderPatcher, Error, TEXT("Asset %s has an unexpected DataResourceOffset"), *SrcAsset);
+		UE_LOGF(LogAssetHeaderPatcher, Error, "Asset %ls has an unexpected DataResourceOffset", *SrcAsset);
 		return EResult::ErrorUnexpectedSectionOrder;
 	}
 	if (Summary.CellExportCount > 0 || Summary.CellImportCount > 0)
 	{
-		UE_LOG(LogAssetHeaderPatcher, Error, TEXT("Asset %s contains unexpected VCells"), *SrcAsset);
+		UE_LOGF(LogAssetHeaderPatcher, Error, "Asset %ls contains unexpected VCells", *SrcAsset);
 		return EResult::ErrorUnexpectedSectionOrder;
 	}
 
@@ -1437,7 +1442,7 @@ FAssetHeaderPatcher::EResult FAssetHeaderPatcherInner::PatchHeader_Deserialize()
 	}
 	else
 	{
-		UE_LOG(LogAssetHeaderPatcher, Error, TEXT("Asset '%s' is too old to be used with AssetHeaderPatching. Please resave the file before trying to patch again."), *SrcAsset);
+		UE_LOGF(LogAssetHeaderPatcher, Error, "Asset '%ls' is too old to be used with AssetHeaderPatching. Please resave the file before trying to patch again.", *SrcAsset);
 		return EResult::ErrorUnkownSection;
 	}
 
@@ -1463,7 +1468,7 @@ FAssetHeaderPatcher::EResult FAssetHeaderPatcherInner::PatchHeader_Deserialize()
 	{											\
 		if (EXP)								\
 		{										\
-			UE_LOG(LogAssetHeaderPatcher, Log, TEXT("Asset %s fails %s"), *SrcAsset, TEXT(#EXP));	\
+			UE_LOGF(LogAssetHeaderPatcher, Log, "Asset %ls fails %ls", *SrcAsset, TEXT(#EXP));	\
 			return EResult::ErrorBadOffset;		\
 		}										\
 	}											\
@@ -1540,6 +1545,15 @@ FAssetHeaderPatcher::EResult FAssetHeaderPatcherInner::PatchHeader_Deserialize()
 		HeaderInformation.SearchableNamesMapSize = MemAr.Tell() - Summary.SearchableNamesOffset;
 	}
 
+	if (Summary.ImportTypeHierarchiesOffset)
+	{
+		MemAr.Seek(Summary.ImportTypeHierarchiesOffset);
+
+		MemAr << ImportTypeHierarchyMap;
+
+		HeaderInformation.ImportTypeHierarchiesMapSize = MemAr.Tell() - Summary.ImportTypeHierarchiesOffset;
+	}
+
 	if (Summary.ThumbnailTableOffset)
 	{
 		MemAr.Seek(Summary.ThumbnailTableOffset);
@@ -1567,7 +1581,7 @@ FAssetHeaderPatcher::EResult FAssetHeaderPatcherInner::PatchHeader_Deserialize()
 		UE::AssetRegistry::EReadPackageDataMainErrorCode ErrorCode;
 		if (!AssetRegistryData.PkgData.DoSerialize(MemAr, Summary, ErrorCode))
 		{
-			UE_LOG(LogAssetHeaderPatcher, Error, TEXT("Failed to deserialize asset registry data for %s"), *SrcAsset);
+			UE_LOGF(LogAssetHeaderPatcher, Error, "Failed to deserialize asset registry data for %ls", *SrcAsset);
 			return EResult::ErrorFailedToDeserializeSourceAsset;
 		}
 
@@ -1577,7 +1591,7 @@ FAssetHeaderPatcher::EResult FAssetHeaderPatcherInner::PatchHeader_Deserialize()
 			FAssetRegistryObjectData& ObjData = AssetRegistryData.ObjectData.Emplace_GetRef();
 			if (!ObjData.ObjectData.DoSerialize(MemAr, ErrorCode))
 			{
-				UE_LOG(LogAssetHeaderPatcher, Error, TEXT("Failed to deserialize asset registry data for %s"), *SrcAsset);
+				UE_LOGF(LogAssetHeaderPatcher, Error, "Failed to deserialize asset registry data for %ls", *SrcAsset);
 				return EResult::ErrorFailedToDeserializeSourceAsset;
 			}
 
@@ -1586,7 +1600,7 @@ FAssetHeaderPatcher::EResult FAssetHeaderPatcherInner::PatchHeader_Deserialize()
 			{
 				if (!ObjData.TagData.Emplace_GetRef().DoSerialize(MemAr, ErrorCode))
 				{
-					UE_LOG(LogAssetHeaderPatcher, Error, TEXT("Failed to deserialize asset registry data for %s"), *SrcAsset);
+					UE_LOGF(LogAssetHeaderPatcher, Error, "Failed to deserialize asset registry data for %ls", *SrcAsset);
 					return EResult::ErrorFailedToDeserializeSourceAsset;
 				}
 			}
@@ -1603,15 +1617,15 @@ FAssetHeaderPatcher::EResult FAssetHeaderPatcherInner::PatchHeader_Deserialize()
 
 		if (!UE::AssetRegistry::ReadPackageDataDependencies(DependenciesArgs))
 		{
-			UE_LOG(LogAssetHeaderPatcher, Error, TEXT("Failed to deserialize asset registry data for %s"), *SrcAsset);
+			UE_LOGF(LogAssetHeaderPatcher, Error, "Failed to deserialize asset registry data for %ls", *SrcAsset);
 			return EResult::ErrorFailedToDeserializeSourceAsset;
 		}
 
 		if (DependenciesArgs.ImportUsedInGame.Num() != Summary.ImportCount ||
 			DependenciesArgs.SoftPackageUsedInGame.Num() != Summary.SoftPackageReferencesCount)
 		{
-			UE_LOG(LogAssetHeaderPatcher, Error,
-				TEXT("Failed to deserialize asset registry data for %s. ReadPackageDataDependencies internal error: (%d != %d || %d != %d)."),
+			UE_LOGF(LogAssetHeaderPatcher, Error,
+				"Failed to deserialize asset registry data for %ls. ReadPackageDataDependencies internal error: (%d != %d || %d != %d).",
 				*SrcAsset, DependenciesArgs.ImportUsedInGame.Num(), Summary.ImportCount,
 				DependenciesArgs.SoftPackageUsedInGame.Num(), Summary.SoftPackageReferencesCount);
 			return EResult::ErrorFailedToDeserializeSourceAsset;
@@ -1670,15 +1684,37 @@ bool FAssetHeaderPatcherInner::ShouldReplaceMountPoint(const FStringView InPath,
 // error-prone and should be avoided.
 bool FAssetHeaderPatcherInner::DoPatch(FString& InOutString)
 {
-	// Attempt a direct replacement
-	{
-		// Find a Path, change a Path.
-		FStringView MaybeReplacement = Find(StringReplacements, InOutString);
-		if (!MaybeReplacement.IsEmpty())
+	auto RedirectString = [this](const FStringView InMaybePath, FString& OutRedirectedString)
 		{
-			InOutString = MaybeReplacement;
-			return true;
-		}
+			// Strings we will redirect can be made of Package, Outer and Object FNames so we can't handle anything larger than 3 x NAME_SIZE
+			if (InMaybePath.Len() >= (NAME_SIZE*3))
+			{
+				return false;
+			}
+
+			FCoreRedirectObjectName SrcName = FString(InMaybePath);
+			FCoreRedirectObjectName DstName = FCoreRedirects::GetRedirectedName(ECoreRedirectFlags::Type_AllMask, SrcName, ECoreRedirectMatchFlags::DisallowPartialLHSMatch);
+			if (SrcName != DstName)
+			{
+				OutRedirectedString = DstName.ToString();
+				return true;
+			}
+			else
+			{
+				FStringView MaybeReplacement = Find(VerseStringReplacements, InMaybePath);
+				if (!MaybeReplacement.IsEmpty())
+				{
+					OutRedirectedString = MaybeReplacement;
+					return true;
+				}
+			}
+			return false;
+		};
+
+	// Attempt a direct replacement
+	if (RedirectString(InOutString, InOutString))
+	{
+		return true;
 	}
 
 	// Direct replacement failed so now try substring replacements
@@ -1740,9 +1776,9 @@ bool FAssetHeaderPatcherInner::DoPatch(FString& InOutString)
 
 			FStringView SrcMountPoint;
 			FStringView DstMountPoint;
-			FStringView ObjectPath(PathView.GetData() + LastPathDelimiterPos, ColonPos - LastPathDelimiterPos);
-			FStringView MaybeReplacement = Find(StringReplacements, ObjectPath);
-			if (!MaybeReplacement.IsEmpty())
+			FStringView MaybePath(PathView.GetData() + LastPathDelimiterPos, ColonPos - LastPathDelimiterPos);
+			FString MaybeReplacement;
+			if (RedirectString(MaybePath, MaybeReplacement))
 			{
 				FStringView LeftPart(*InOutString, int32(PathView.GetData() - *InOutString) + LastPathDelimiterPos);
 				FStringView RightPart(PathView.GetData() + ColonPos);
@@ -1758,7 +1794,7 @@ bool FAssetHeaderPatcherInner::DoPatch(FString& InOutString)
 				// Keep searching until the path is depleted since there might be more than one path to replace
 				PathView = FStringView(*InOutString + LeftPart.Len() + MaybeReplacement.Len() + 1);
 			}
-			else if (ShouldReplaceMountPoint(ObjectPath, SrcMountPoint, DstMountPoint))
+			else if (ShouldReplaceMountPoint(MaybePath, SrcMountPoint, DstMountPoint))
 			{
 				FStringView LeftPart(*InOutString, int32(PathView.GetData() - *InOutString) + LastPathDelimiterPos);
 				FStringView RightPart(PathView.GetData() + LastPathDelimiterPos + SrcMountPoint.Len());
@@ -1786,7 +1822,7 @@ bool FAssetHeaderPatcherInner::DoPatch(FString& InOutString)
 	{
 		// Patch quoted paths.
 		// Path occurs to the right of the first "'" or """ 
-		auto PatchQuotedPath = [this, &DstStringBuilder](FString& StringToPatch, FStringView Quote)
+		auto PatchQuotedPath = [this, &DstStringBuilder, &RedirectString](FString& StringToPatch, FStringView Quote)
 			{
 				int32 FirstQuotePos = INDEX_NONE;
 				bool bFoundReplacement = false;
@@ -1802,9 +1838,9 @@ bool FAssetHeaderPatcherInner::DoPatch(FString& InOutString)
 
 					FStringView SrcMountPoint;
 					FStringView DstMountPoint;
-					FStringView StrippedQuotedPath = FStringView(PathView.GetData() + FirstQuotePos + 1, SecondQuotePos - FirstQuotePos - 1); // +1 and -1 are to skip the quotes
-					FStringView MaybeReplacement = Find(StringReplacements, StrippedQuotedPath);
-					if (!MaybeReplacement.IsEmpty())
+					FStringView MaybePath = FStringView(PathView.GetData() + FirstQuotePos + 1, SecondQuotePos - FirstQuotePos - 1); // +1 and -1 are to skip the quotes
+					FString MaybeReplacement;
+					if (RedirectString(MaybePath, MaybeReplacement))
 					{
 						FStringView LeftPart(*StringToPatch, int32(PathView.GetData() - *StringToPatch) + FirstQuotePos + 1); // +1 to ensure we include the quote
 						FStringView RightPart(PathView.GetData() + SecondQuotePos);
@@ -1820,7 +1856,7 @@ bool FAssetHeaderPatcherInner::DoPatch(FString& InOutString)
 						// Keep searching until the path is depleted since there might be more than one path to replace
 						PathView = FStringView(*StringToPatch + LeftPart.Len() + MaybeReplacement.Len() + 1);
 					}
-					else if (ShouldReplaceMountPoint(StrippedQuotedPath, SrcMountPoint, DstMountPoint))
+					else if (ShouldReplaceMountPoint(MaybePath, SrcMountPoint, DstMountPoint))
 					{
 						FStringView LeftPart(*StringToPatch, int32(PathView.GetData() - *StringToPatch) + FirstQuotePos + 1); // +1 to ensure we include the quote
 						FStringView RightPart(PathView.GetData() + FirstQuotePos + SrcMountPoint.Len() + 1); // +1 to ensure we skip the first quote
@@ -1835,7 +1871,7 @@ bool FAssetHeaderPatcherInner::DoPatch(FString& InOutString)
 
 						// Keep searching until the path is depleted since there might be more than one path to replace
 						// Skip to the end quote since we know we didn't have any matches within the quotes beyond the mount
-						PathView = FStringView(*StringToPatch + SecondQuotePos + 1 +(DstMountPoint.Len() - SrcMountPoint.Len())); // Dst - Src to account for new SecondQuotePos after replacement
+						PathView = FStringView(*StringToPatch + SecondQuotePos + 1 + (DstMountPoint.Len() - SrcMountPoint.Len())); // Dst - Src to account for new SecondQuotePos after replacement
 					}
 					else
 					{
@@ -2559,6 +2595,58 @@ bool FAssetHeaderPatcherInner::DoPatch(FThumbnailEntry& InThumbnailEntry)
 	return bPatched;
 }
 
+bool FAssetHeaderPatcherInner::DoPatch(UE::Serialization::Private::FTypeResource& InOutTypeResource)
+{
+	auto PatchObjectName = [](FName& Name, const FCoreRedirectObjectName& Src, const FCoreRedirectObjectName& Dst, FAssetHeaderPatcherInner& Patcher) -> bool
+	{
+		if (Patcher.RemapFName(Src.ObjectName, Dst.ObjectName))
+		{
+			Name = Dst.ObjectName;
+			return true;
+		}
+		else
+		{
+			Name = Src.ObjectName;
+			return false;
+		}
+	};
+
+	auto PatchPackageName = [](FName& Name, const FCoreRedirectObjectName& Src, const FCoreRedirectObjectName& Dst, FAssetHeaderPatcherInner& Patcher) -> bool
+	{
+		if (Patcher.RemapFName(Src.PackageName, Dst.PackageName))
+		{
+			Name = Dst.PackageName;
+			return true;
+		}
+		else
+		{
+			Name = Src.PackageName;
+			return false;
+		}
+	};
+
+	bool bDidPatch = false;
+
+	// Note that even though we are patching the super types stored in the type hierarchy, the *actual* type hierarchy
+	// might be different (because e.g., types have moved). Note however, that the type hierarchy itself is a snapshot
+	// of what the import types looked liked at the point the asset was saved. For this reason, we don't attempt to
+	// create the type hierarchy again here. This will be done the next type the patched asset is saved.
+
+	const FCoreRedirectObjectName SrcClass(InOutTypeResource.ClassName, NAME_None, InOutTypeResource.ClassPackageName);
+	const FCoreRedirectObjectName DstClass = FCoreRedirects::GetRedirectedName(ECoreRedirectFlags::Type_Class | ECoreRedirectFlags::Type_Package, SrcClass, ECoreRedirectMatchFlags::DisallowPartialLHSMatch);
+
+	bDidPatch |= PatchObjectName(InOutTypeResource.ClassName, SrcClass, DstClass, *this);
+	bDidPatch |= PatchPackageName(InOutTypeResource.ClassPackageName, SrcClass, DstClass, *this);
+
+	const FCoreRedirectObjectName SrcObj(InOutTypeResource.TypeName, NAME_None, InOutTypeResource.PackageName);
+	const FCoreRedirectObjectName DstObj = FCoreRedirects::GetRedirectedName(ECoreRedirectFlags::Type_Object | ECoreRedirectFlags::Type_Package, SrcObj, ECoreRedirectMatchFlags::DisallowPartialLHSMatch);
+
+	bDidPatch |= PatchObjectName(InOutTypeResource.TypeName, SrcObj, DstObj, *this);
+	bDidPatch |= PatchPackageName(InOutTypeResource.PackageName, SrcObj, DstObj, *this);
+
+	return bDidPatch;
+}
+
 FAssetHeaderPatcher::EResult FAssetHeaderPatcherInner::PatchHeader_PatchSections()
 {
 	// Package Summary
@@ -2628,6 +2716,21 @@ FAssetHeaderPatcher::EResult FAssetHeaderPatcherInner::PatchHeader_PatchSections
 		for (FName& Name : Names)
 		{
 			DoPatch(Name);
+		}
+	}
+
+	// ImportTypeHierarchy Map
+	for (auto& Pair : ImportTypeHierarchyMap)
+	{
+		UE::Serialization::Private::FImportTypeHierarchy& Entry = Pair.Value;
+
+		const TArray<UE::Serialization::Private::FTypeResource>& SuperTypes = Entry.GetSuperTypes();
+
+		for (const UE::Serialization::Private::FTypeResource& SuperType : SuperTypes)
+		{
+			UE::Serialization::Private::FTypeResource& WritableSuperType = const_cast<UE::Serialization::Private::FTypeResource&>(SuperType);
+
+			DoPatch(WritableSuperType);
 		}
 	}
 
@@ -2836,6 +2939,7 @@ FAssetHeaderPatcher::EResult FAssetHeaderPatcherInner::PatchHeader_WriteDestinat
 		{ EPatchedSection::ExportTable,					Summary.ExportOffset,					HeaderInformation.ExportTableSize,					true	},
 		{ EPatchedSection::SoftPackageReferencesTable,	Summary.SoftPackageReferencesOffset,	HeaderInformation.SoftPackageReferencesListSize,	false	},
 		{ EPatchedSection::SearchableNamesMap,			Summary.SearchableNamesOffset,			HeaderInformation.SearchableNamesMapSize,			false	},
+		{ EPatchedSection::ImportTypeHierarchyMap,		Summary.ImportTypeHierarchiesOffset,	HeaderInformation.ImportTypeHierarchiesMapSize,		false	},
 		{ EPatchedSection::ThumbnailTable,				Summary.ThumbnailTableOffset,			HeaderInformation.ThumbnailTableSize,				false	},
 		{ EPatchedSection::AssetRegistryData,			Summary.AssetRegistryDataOffset,		AssetRegistryData.SectionSize,						true	},
 		{ EPatchedSection::AssetRegistryDependencyData,	AssetRegistryData.PkgData.DependencyDataOffset,	AssetRegistryData.DependencyDataSectionSize,		false	},
@@ -2864,7 +2968,7 @@ FAssetHeaderPatcher::EResult FAssetHeaderPatcherInner::PatchHeader_WriteDestinat
 		const FSectionData& SourceSection = SourceSections[SectionIdx];
 		if (SourceSection.bRequired && SourceSection.Size <= 0)
 		{
-			UE_LOG(LogAssetHeaderPatcher, Error, TEXT("Unexpected missing required section for %s: %d is required but has zero size."),
+			UE_LOGF(LogAssetHeaderPatcher, Error, "Unexpected missing required section for %ls: %d is required but has zero size.",
 				*SrcAsset, SectionIdx);
 			return EResult::ErrorEmptyRequireSection;
 		}
@@ -2876,7 +2980,7 @@ FAssetHeaderPatcher::EResult FAssetHeaderPatcherInner::PatchHeader_WriteDestinat
 		TUniquePtr<FArchive> FileWriter(IFileManager::Get().CreateFileWriter(*DstAsset, FILEWRITE_EvenIfReadOnly));
 		if (!FileWriter)
 		{
-			UE_LOG(LogAssetHeaderPatcher, Error, TEXT("Failed to open %s for write"), *DstAsset);
+			UE_LOGF(LogAssetHeaderPatcher, Error, "Failed to open %ls for write", *DstAsset);
 			return EResult::ErrorFailedToOpenDestinationFile;
 		}
 		DstArchiveOwner = MoveTemp(FileWriter);
@@ -2884,7 +2988,8 @@ FAssetHeaderPatcher::EResult FAssetHeaderPatcherInner::PatchHeader_WriteDestinat
 	}
 
 	FNamePatchingWriter Writer(*DstArchive, NameToIndexMap);
-
+	Writer.SetShouldSkipUpdateCustomVersion(true);
+	
 	// set version numbers so components branch correctly
 	Writer.SetUEVer(Summary.GetFileVersionUE());
 	Writer.SetLicenseeUEVer(Summary.GetFileVersionLicenseeUE());
@@ -2893,6 +2998,11 @@ FAssetHeaderPatcher::EResult FAssetHeaderPatcherInner::PatchHeader_WriteDestinat
 	if (Summary.GetPackageFlags() & PKG_FilterEditorOnly)
 	{
 		Writer.SetFilterEditorOnly(true);
+	}
+
+	if (Writer.GetCustomVersions().GetVersion(FFortniteMainBranchObjectVersion::GUID) == nullptr)
+	{
+		const_cast<FCustomVersionContainer&>(Writer.GetCustomVersions()).SetVersion(FFortniteMainBranchObjectVersion::GUID, -1, "");
 	}
 
 	int64 LastSectionEndedAt = 0;
@@ -3070,6 +3180,22 @@ FAssetHeaderPatcher::EResult FAssetHeaderPatcherInner::PatchHeader_WriteDestinat
 			break;
 		}
 
+		case EPatchedSection::ImportTypeHierarchyMap:
+		{
+			const int64 MapStartOffset = Writer.Tell();
+			Writer << ImportTypeHierarchyMap;
+
+			checkf(!Writer.IsCriticalError(), TEXT("Issue writing %s"), *Writer.GetErrorMessage());
+
+			const int64 MapSize = Writer.Tell() - MapStartOffset;
+			const int64 Delta = MapSize - SourceSection.Size;
+			checkf(Delta == 0, TEXT("Delta should be Zero. is %d"), (int)Delta);
+			check(Summary.ImportTypeHierarchiesCount == ImportTypeHierarchyMap.Num());
+			check(Summary.ImportTypeHierarchiesOffset == MapStartOffset);
+
+			break;
+		}
+
 		case EPatchedSection::ThumbnailTable:
 		{
 			const int64 ThumbnailTableStartOffset = Writer.Tell();
@@ -3089,7 +3215,7 @@ FAssetHeaderPatcher::EResult FAssetHeaderPatcherInner::PatchHeader_WriteDestinat
 			const int64 Delta = ThumbnailTableSize - SourceSection.Size;
 			PatchSummaryOffsets(Summary, ThumbnailTableStartOffset, Delta);
 			Summary.TotalHeaderSize += (int32)Delta;
-			checkf(ThumbnailTableStartOffset == Summary.ThumbnailTableOffset, TEXT("%" INT64_FMT " == %" INT64_FMT),
+			checkf(ThumbnailTableStartOffset == Summary.ThumbnailTableOffset, TEXT("%" INT64_FMT " == %d"),
 				ThumbnailTableStartOffset, Summary.ThumbnailTableOffset);
 
 			break;
@@ -3098,7 +3224,7 @@ FAssetHeaderPatcher::EResult FAssetHeaderPatcherInner::PatchHeader_WriteDestinat
 		case EPatchedSection::AssetRegistryData:
 		{
 			const int64 AssetRegistryDataStartOffset = Writer.Tell();
-			checkf(AssetRegistryDataStartOffset == Summary.AssetRegistryDataOffset, TEXT("%" INT64_FMT " == %" INT64_FMT),
+			checkf(AssetRegistryDataStartOffset == Summary.AssetRegistryDataOffset, TEXT("%" INT64_FMT " == %d"),
 				AssetRegistryDataStartOffset, Summary.AssetRegistryDataOffset);
 
 			// Code to write this section copied and modified from UE::AssetRegistry::WritePackageData.
@@ -3147,7 +3273,7 @@ FAssetHeaderPatcher::EResult FAssetHeaderPatcherInner::PatchHeader_WriteDestinat
 			Writer << AssetRegistryDependencyDataStartOffset;
 			if (Writer.IsError())
 			{
-				UE_LOG(LogAssetHeaderPatcher, Error, TEXT("Failed to write to %s"), *DstAsset);
+				UE_LOGF(LogAssetHeaderPatcher, Error, "Failed to write to %ls", *DstAsset);
 				return EResult::ErrorFailedToWriteToDestinationFile;
 			}
 			Writer.Seek(AssetRegistryDependencyDataStartOffset);
@@ -3193,13 +3319,13 @@ FAssetHeaderPatcher::EResult FAssetHeaderPatcherInner::PatchHeader_WriteDestinat
 		}
 
 		default:
-			UE_LOG(LogAssetHeaderPatcher, Error, TEXT("Unexpected section for %s"), *SrcAsset);
+			UE_LOGF(LogAssetHeaderPatcher, Error, "Unexpected section for %ls", *SrcAsset);
 			return EResult::ErrorUnkownSection;
 		}
 
 		if (Writer.IsError())
 		{
-			UE_LOG(LogAssetHeaderPatcher, Error, TEXT("Failed to write to %s"), *DstAsset);
+			UE_LOGF(LogAssetHeaderPatcher, Error, "Failed to write to %ls", *DstAsset);
 			return EResult::ErrorFailedToWriteToDestinationFile;
 		}
 	}
@@ -3213,7 +3339,7 @@ FAssetHeaderPatcher::EResult FAssetHeaderPatcherInner::PatchHeader_WriteDestinat
 
 	if (Writer.IsError())
 	{
-		UE_LOG(LogAssetHeaderPatcher, Error, TEXT("Failed to write to %s"), *DstAsset);
+		UE_LOGF(LogAssetHeaderPatcher, Error, "Failed to write to %ls", *DstAsset);
 		return EResult::ErrorFailedToWriteToDestinationFile;
 	}
 
@@ -3235,7 +3361,7 @@ FAssetHeaderPatcher::EResult FAssetHeaderPatcherInner::PatchHeader_WriteDestinat
 
 	if (Writer.IsError())
 	{
-		UE_LOG(LogAssetHeaderPatcher, Error, TEXT("Failed to write to %s"), *DstAsset);
+		UE_LOGF(LogAssetHeaderPatcher, Error, "Failed to write to %ls", *DstAsset);
 		return EResult::ErrorFailedToWriteToDestinationFile;
 	}
 
@@ -3471,6 +3597,44 @@ void FAssetHeaderPatcherInner::DumpState(FStringView OutputDirectory)
 	Builder.RemoveSuffix(1);
 	Builder.Append(TEXT("\n\t],\n"));
 
+	Builder.Append(TEXT("\t\"ImportTypeHierarchyMap\":[ "));
+	for (TPair<FPackageIndex, UE::Serialization::Private::FImportTypeHierarchy> Pair : ImportTypeHierarchyMap)
+	{
+		Builder.Append(TEXT("\n\t\t{\n"));
+		Builder.Append(TEXT("\t\t\t\"Super types\": ["));
+
+		const TArray<UE::Serialization::Private::FTypeResource>& SuperTypes = Pair.Value.GetSuperTypes();
+
+		for (const UE::Serialization::Private::FTypeResource& SuperType : SuperTypes)
+		{
+			Builder.Append(TEXT("\n\t\t\t\t{"));
+
+			Builder.Append(TEXT("\n\t\t\t\t\t\"TypeName\": \""));
+			Builder.Append(GetDebugFNameString(SuperType.TypeName));
+			Builder.Append(TEXT("\","));
+
+			Builder.Append(TEXT("\n\t\t\t\t\t\"PackageName\": \""));
+			Builder.Append(GetDebugFNameString(SuperType.PackageName));
+			Builder.Append(TEXT("\","));
+
+			Builder.Append(TEXT("\n\t\t\t\t\t\"ClassName\": \""));
+			Builder.Append(GetDebugFNameString(SuperType.ClassName));
+			Builder.Append(TEXT("\","));
+
+			Builder.Append(TEXT("\n\t\t\t\t\t\"ClassPackageName\": \""));
+			Builder.Append(GetDebugFNameString(SuperType.ClassPackageName));
+			Builder.Append(TEXT("\","));
+
+			Builder.Append(TEXT("\n\t\t\t\t},"));
+		}
+
+		Builder.RemoveSuffix(1);
+		Builder.Append(TEXT("\n\t\t\t]"));
+		Builder.Append(TEXT("\n\t\t},"));
+	}
+	Builder.RemoveSuffix(1);
+	Builder.Append(TEXT("\n\t],\n"));
+
 	Builder.Append(TEXT("\t\"ThumbnailTable\":[ "));
 	for (const FThumbnailEntry& ThumbnailEntry : ThumbnailTable)
 	{
@@ -3698,9 +3862,9 @@ TEST_CASE_NAMED(FAssetHeaderPatcherTests, "AssetHeaderPatcher", "[AssetHeaderPat
 	struct FTestPatcherContext : FAssetHeaderPatcher::FContext
 	{
 		FTestPatcherContext(TMap<FString, FString> PackageRenameMap, bool bGatherDependentPackages = true) : FAssetHeaderPatcher::FContext(PackageRenameMap, bGatherDependentPackages) {}
-		const TMap<FString, FString>& GetStringReplacements()
+		const TMap<FString, FString>& GetVerseStringReplacements()
 		{
-			return StringReplacements;
+			return VerseStringReplacements;
 		}
 
 		void GenerateRemappings()
@@ -4006,11 +4170,17 @@ TEST_CASE_NAMED(FAssetHeaderPatcherTests, "AssetHeaderPatcher", "[AssetHeaderPat
 	ON_SCOPE_EXIT{ FCoreRedirectsContext::SetThreadContext(OriginalContext); };
 
 	FTestPatcherContext Context(PackageRenameMap, false /*bGatherDependentPackages*/);
-	const TMap<FString, FString>& StringReplacements = Context.GetStringReplacements();
-	CHECK(StringReplacements.Num() > PackageRenameMap.Num()); // Ensure we generated more mappings off of the PackageRenameMap
+	const TMap<FString, FString>& VerseStringReplacements = Context.GetVerseStringReplacements();
+	CHECK(VerseStringReplacements.Num() > PackageRenameMap.Num()); // Ensure we generated more mappings off of the PackageRenameMap
 	CHECK(FCoreRedirects::AddRedirectList(Context.GetRedirects(), TEXT("Asset Header Patcher Tests")));
 
-	FAssetHeaderPatcherInner Patcher(DummySrcDstAsset, DummySrcDstAsset, StringReplacements, MountPointReplacementMap);
+	// Add Global CoreRedirects (scoped within the test context)
+	{
+		FCoreRedirect TagClassRedirect(ECoreRedirectFlags::Type_Class, TEXT("/Script/VerseGameplayTags.VerseTagMarkupComponent"), TEXT("/Script/VerseTags.VerseTagMarkupComponent"));
+		FCoreRedirects::AddRedirectList({ TagClassRedirect }, TEXT("Asset Header Patcher Tests - Additional Redirects"));
+	}
+
+	FAssetHeaderPatcherInner Patcher(DummySrcDstAsset, DummySrcDstAsset, VerseStringReplacements, MountPointReplacementMap);
 
 	auto AddToNameTable = [&Patcher](FName Name)
 		{
@@ -4442,6 +4612,15 @@ TEST_CASE_NAMED(FAssetHeaderPatcherTests, "AssetHeaderPatcher", "[AssetHeaderPat
 					CHECK(Patcher.DoPatch(Actual));
 					CHECK_EQUALS(TEXT("Patch substring with quoted package, object and sub-object paths. No non-fully-qualified ObjectNames are patched."), Actual, Expected);
 				}
+
+				// Relies on the TagClassRedirect defined above
+				{
+					FString Actual(TEXT(R"(CacheVersion=1,AllowedClassReferences=("/Script/VerseGameplayTags.VerseTagMarkupComponent"))"));
+					FString Expected(TEXT(R"(CacheVersion=1,AllowedClassReferences=("/Script/VerseTags.VerseTagMarkupComponent"))"));
+					CHECK(Patcher.DoPatch(Actual));
+					CHECK_EQUALS(TEXT("Patch substring with quoted package, object and sub-object paths. No non-fully-qualified ObjectNames are patched."), Actual, Expected);
+					
+				}
 			}
 		}
 
@@ -4726,6 +4905,37 @@ TEST_CASE_NAMED(FAssetHeaderPatcherTests, "AssetHeaderPatcher", "[AssetHeaderPat
 			CHECK_EQUALS(TEXT("FGatherableTextData patching updates NameTable entry"), Patcher.NameTable[0], SrcPackagePathFName);
 			CHECK_EQUALS(TEXT("FGatherableTextData patching doesn't implicitly update the NameTable"), Patcher.NameTable[2], SrcAssetFName);
 		}
+	}
+
+	SECTION("DoPatch(FTypeResource)")
+	{
+		ResetPatcher();
+		TArray<FCoreRedirect> ImportTypeHierarchyRedirects =
+		{
+			{ ECoreRedirectFlags::Type_Package, TEXT("/Engine/SrcClassPackage"),                           TEXT("/Engine/DstClassPackage")},
+			{ ECoreRedirectFlags::Type_Class,   TEXT("/Engine/SrcClassPackage.SrcClass"),                  TEXT("/Engine/DstClassPackage.DstClass")},
+			{ ECoreRedirectFlags::Type_Package, TEXT("/Module/_Verse/VerseAsset"),                         TEXT("/Module/_Verse") },
+			{ ECoreRedirectFlags::Type_Object,  TEXT("/Module/_Verse/VerseAsset.some_verse_class"),        TEXT("/Module/_Verse.VerseAsset-some_verse_class") },
+		};
+		CHECK(FCoreRedirects::AddRedirectList(ImportTypeHierarchyRedirects, TEXT("Asset Header Patcher Tests - FTypeResource Patching")));
+
+		UE::Serialization::Private::FTypeResource Actual;
+		Actual.TypeName = SrcVerseImportObjectName;
+		Actual.PackageName = SrcVerseAssetName;
+		Actual.ClassName = SrcImportClassName;
+		Actual.ClassPackageName = SrcImportClassPackage;
+
+		UE::Serialization::Private::FTypeResource Expected;
+		Expected.TypeName = DstVerseImportObjectName;
+		Expected.PackageName = DstVerseAssetName;
+		Expected.ClassName = DstImportClassName;
+		Expected.ClassPackageName = DstImportClassPackage;
+
+		CHECK(Patcher.DoPatch(Actual));
+		CHECK_EQUALS(TEXT("FTypeResource patching doesn't update TypeName"), Actual.TypeName, Expected.TypeName);
+		CHECK_EQUALS(TEXT("FTypeResource patching doesn't update PackageName"), Actual.PackageName, Expected.PackageName);
+		CHECK_EQUALS(TEXT("FTypeResource patching doesn't update ClassName"), Actual.ClassName, Expected.ClassName);
+		CHECK_EQUALS(TEXT("FTypeResource patching doesn't update ClassPackageName"), Actual.ClassPackageName, Expected.ClassPackageName);
 	}
 
 	// Import Test Breakdown

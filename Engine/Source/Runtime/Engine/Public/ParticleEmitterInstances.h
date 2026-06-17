@@ -1419,9 +1419,7 @@ void CheckAllIndices(){}
 	}
 
 	/** Destructor	*/
-	virtual ~FParticleTrailsEmitterInstance_Base()
-	{
-	}
+	virtual ~FParticleTrailsEmitterInstance_Base() = default;
 
 	virtual void Init() override;
 	virtual void InitParameters(UParticleEmitter* InTemplate) override;

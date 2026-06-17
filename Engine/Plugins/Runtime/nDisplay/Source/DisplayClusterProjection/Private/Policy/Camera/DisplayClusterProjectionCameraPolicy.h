@@ -6,9 +6,6 @@
 #include "Containers/DisplayClusterProjectionCameraPolicySettings.h"
 #include "Misc/DisplayClusterObjectRef.h"
 
-class UCameraComponent;
-
-
 /**
  * Camera projection policy implementation
  */
@@ -44,14 +41,11 @@ public:
 	}
 
 	virtual EDisplayClusterProjectionPolicyFlags GetProjectionPolicyFlags(const IDisplayClusterViewport* InViewport, const uint32 InContextNum) const override;
-
+	virtual UCameraComponent* GetCameraComponent() const override;
 	//~ End IDisplayClusterProjectionPolicy
 
 public:
 	void SetCamera(UCameraComponent* const NewCamera, const FDisplayClusterProjectionCameraPolicySettings& InCameraSettings);
-
-	/** Returns the camera component that is currently in use. */
-	UCameraComponent* GetCameraComponent() const;
 
 private:
 	bool ImplSetupProjectionViewPoint(IDisplayClusterViewport* InViewport, const float InDeltaTime, FMinimalViewInfo& InOutViewInfo, float* OutCustomNearClippingPlane = nullptr) const;

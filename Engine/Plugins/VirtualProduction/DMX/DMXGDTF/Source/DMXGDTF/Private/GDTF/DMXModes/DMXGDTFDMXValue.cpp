@@ -59,23 +59,25 @@ namespace UE::DMX::GDTF
 
 	uint32 FDMXGDTFDMXValue::GetChecked(const TSharedRef<FDMXGDTFDMXChannel>& InDMXChannel) const
 	{
-		check(IsSet());
+		if (IsSet())
+		{
+			const uint8 WordSize = InDMXChannel->Offset.Num();
 
-		const uint8 WordSize = InDMXChannel->Offset.Num();
-
-		if (WordSize == NumBytes)
-		{
-			return Value;
+			if (WordSize == NumBytes)
+			{
+				return Value;
+			}
+			else if (bByteMirroring)
+			{
+				return static_cast<uint64>(Value) * GetMax(WordSize) / GetMax(NumBytes);
+			}
+			else
+			{
+				// Byte shift
+				return Value << NumBytes * 8;
+			}
 		}
-		else if (bByteMirroring)
-		{
-			return static_cast<uint64>(Value) * GetMax(WordSize) / GetMax(NumBytes);
-		}
-		else
-		{
-			// Byte shift
-			return Value << NumBytes * 8;
-		}
+		return 0;
 	}
 
 	FString FDMXGDTFDMXValue::AsString() const

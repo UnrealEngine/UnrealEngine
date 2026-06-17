@@ -2,6 +2,7 @@
 
 #include "Mac/MacPlatformInput.h"
 #include "Misc/ConfigCacheIni.h"	// For GConfig
+#include "Mac/MacSystemIncludes.h"
 
 uint32 FMacPlatformInput::GetKeyMap( uint32* KeyCodes, FString* KeyNames, uint32 MaxMappings )
 {

@@ -5,122 +5,238 @@
 =============================================================================*/
 
 #include "SceneRendering.h"
-#include "ProfilingDebugging/ProfilingHelpers.h"
-#include "ProfilingDebugging/CpuProfilerTrace.h"
-#include "StateStreamManagerImpl.h"
-#include "UObject/UObjectHash.h"
-#include "UObject/UObjectIterator.h"
-#include "EngineGlobals.h"
+#include "CoreMinimal.h"
+#include "Async/Mutex.h"
+#include "Async/TaskGraphInterfaces.h"
+#include "BatchedElements.h"
+#include "BlueNoise.h"
 #include "CanvasItem.h"
-#include "Components/ReflectionCaptureComponent.h"
-#include "Components/SceneCaptureComponent2D.h"
-#include "Components/SceneCaptureComponentCube.h"
-#include "SceneCapture/SceneCaptureInternal.h"
-#include "DeferredShadingRenderer.h"
-#include "DumpGPU.h"
-#include "DynamicPrimitiveDrawing.h"
-#include "RendererModule.h"
-#include "ScenePrivate.h"
-#include "SceneProxies/SkyAtmosphereSceneProxy.h"
-#include "SceneProxies/SkyLightSceneProxy.h"
-#include "PostProcess/DiaphragmDOF.h"
-#include "PostProcess/SceneFilterRendering.h"
-#include "PostProcess/PostProcessEyeAdaptation.h"
-#include "PostProcess/PostProcessSubsurface.h"
-#include "PostProcess/TemporalAA.h"
-#include "PostProcess/PostProcessUpscale.h"
-#include "PostProcess/PostProcessing.h"
-#include "PostProcess/PostProcessTonemap.h"
-#include "CompositionLighting/CompositionLighting.h"
-#include "LegacyScreenPercentageDriver.h"
-#include "SceneViewExtension.h"
-#include "ShadowRendering.h"
+#include "CanvasTypes.h"
+#include "CommonRenderResources.h"
 #include "ComponentRecreateRenderStateContext.h"
-#include "PostProcess/PostProcessSubsurface.h"
-#include "PhysicsField/PhysicsFieldComponent.h"
-#include "HdrCustomResolveShaders.h"
-#include "WideCustomResolveShaders.h"
-#include "PipelineStateCache.h"
-#include "GPUSkinCache.h"
-#include "PrecomputedVolumetricLightmap.h"
-#include "RenderUtils.h"
-#include "SceneUtils.h"
-#include "ResolveShader.h"
-#include "DeviceProfiles/DeviceProfileManager.h"
+#include "Components/ReflectionCaptureComponent.h"
+#include "Containers/AllowShrinking.h"
+#include "Containers/ArrayView.h"
+#include "Containers/ChunkedArray.h"
+#include "Containers/IndirectArray.h"
+#include "Containers/SetUtilities.h"
+#include "Containers/SparseSet.h"
+#include "Containers/StaticArray.h"
+#include "ContentStreaming.h"
+#include "CustomRenderPassSceneCapture.h"
+#include "DataDrivenShaderPlatformInfo.h"
+#include "DebugViewModeHelpers.h"
+#include "DecalRenderingShared.h"
+#include "DepthRendering.h"
 #include "DeviceProfiles/DeviceProfile.h"
-#include "PostProcess/PostProcessing.h"
-#include "VirtualTextureEnum.h"
-#include "VirtualTexturing.h"
-#include "VisualizeTexturePresent.h"
+#include "DeviceProfiles/DeviceProfileManager.h"
+#include "DistanceFieldLightingShared.h"
+#include "DumpGPU.h"
+#include "DynamicBufferAllocator.h"
+#include "DynamicPrimitiveDrawing.h"
+#include "DynamicRenderScaling.h"
+#include "DynamicResolutionState.h"
+#include "DynamicRHI.h"
+#include "Engine/Engine.h"
+#include "Engine/EngineBaseTypes.h"
+#include "Engine/EngineTypes.h"
+#include "Engine/Font.h"
+#include "Engine/Scene.h"
+#include "Engine/SpecularProfile.h"
+#include "Engine/StreamableRenderAsset.h"
+#include "Engine/SubsurfaceProfile.h"
+#include "Engine/Texture.h"
+#include "Engine/Texture2D.h"
+#include "Engine/TextureDefines.h"
+#include "Engine/TextureLODSettings.h"
+#include "Engine/ToonProfile.h"
+#include "Engine/VolumeTexture.h"
+#include "Engine/World.h"
+#include "EnvironmentComponentsFlags.h"
+#include "Experimental/ConcurrentLinearAllocator.h"
+#include "Field/FieldSystemTypes.h"
+#include "FinalPostProcessSettings.h"
+#include "FrontLayerTranslucency.h"
+#include "Froxel/FroxelGridUtils.h"
+#include "FXSystem.h"
+#include "GameTime.h"
+#include "GlobalDistanceFieldParameters.h"
+#include "GlobalRenderResources.h"
+#include "GlobalShader.h"
 #include "GPUScene.h"
-#include "TranslucentRendering.h"
-#include "VisualizeTexture.h"
-#include "VisualizeTexturePresent.h"
-#include "MeshDrawCommands.h"
-#include "HAL/LowLevelMemTracker.h"
-#include "IXRTrackingSystem.h"
-#include "IXRCamera.h"
-#include "IHeadMountedDisplay.h"
-#include "PostProcess/DiaphragmDOF.h" 
-#include "SingleLayerWaterRendering.h"
-#include "HairStrands/HairStrandsVisibility.h"
-#include "SystemTextures.h"
-#include "VirtualShadowMaps/VirtualShadowMapClipmap.h"
-#include "VirtualShadowMaps/VirtualShadowMapCacheManager.h"
-#include "Misc/AutomationTest.h"
-#include "Engine/TextureCube.h"
+#include "GPUSkinCache.h"
 #include "GPUSkinCacheVisualizationData.h"
+#include "GroomVisualizationData.h"
+#include "HairStrands/HairStrandsRendering.h"
+#include "HairStrands/HairStrandsVisibility.h"
+#include "HairStrandsInterface.h"
+#include "HAL/CriticalSection.h"
+#include "HAL/IConsoleManager.h"
+#include "HAL/LowLevelMemTracker.h"
+#include "HdrCustomResolveShaders.h"
+#include "HitProxies.h"
+#include "IESTextureManager.h"
+#include "IHeadMountedDisplay.h"
+#include "InstanceCulling/InstanceCullingContext.h"
+#include "InstanceCulling/InstanceCullingManager.h"
+#include "IXRCamera.h"
+#include "IXRTrackingSystem.h"
+#include "LegacyScreenPercentageDriver.h"
+#include "LightFunctionAtlas.h"
+#include "LightSceneInfo.h"
+#include "LightSceneProxy.h"
+#include "LocalFogVolumeRendering.h"
+#include "Logging/LogMacros.h"
+#include "LogRenderer.h"
+#include "Lumen/Lumen.h"
+#include "MaterialCache/MaterialCacheTagProvider.h"
+#include "Materials/MaterialRenderProxy.h"
+#include "MaterialShared.h"
+#include "Math/Color.h"
+#include "Math/DoubleFloat.h"
+#include "Math/SHMath.h"
+#include "Math/UnrealPlatformMathSSE.h"
+#include "MegaFiltersInterface.h"
+#include "MegaLights/MegaLights.h"
+#include "MeshBatch.h"
+#include "MeshDrawCommands.h"
+#include "MeshDrawCommandStats.h"
+#include "MeshMaterialShader.h"
+#include "MeshPassProcessor.h"
+#include "Misc/AutomationTest.h"
+#include "Misc/AlignedElement.h"
+#include "Misc/App.h"
+#include "Misc/LargeWorldCoordinates.h"
+#include "Misc/NotNull.h"
+#include "Misc/ScopeLock.h"
+#include "MultiGPU.h"
+#include "Nanite/NaniteRayTracing.h"
+#include "Nanite/NaniteShared.h"
+#include "NaniteVisualizationData.h"
+#include "OIT/OIT.h"
+#include "PathTracing.h"
+#include "PhysicsField/PhysicsFieldComponent.h"
+#include "PipelineStateCache.h"
+#include "PostProcess/DiaphragmDOF.h"
+#include "PostProcess/LensDistortion.h"
+#include "PostProcess/PostProcessEyeAdaptation.h"
+#include "PostProcess/PostProcessing.h"
+#include "PostProcess/PostProcessSubsurface.h"
+#include "PostProcess/PostProcessTonemap.h"
+#include "PostProcess/PostProcessUpscale.h"
+#include "PostProcess/SceneFilterRendering.h"
+#include "PrecomputedVolumetricLightmap.h"
+#include "PrimitiveSceneInfo.h"
+#include "PrimitiveSceneProxy.h"
+#include "PrimitiveSceneShaderData.h"
+#include "PrimitiveViewRelevance.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
+#include "ProfilingDebugging/CsvProfiler.h"
+#include "ProfilingDebugging/ProfilingHelpers.h"
+#include "ProfilingDebugging/TagTrace.h"
+#include "Quantization.h"
+#include "RayTracing/RayTracing.h"
+#include "RayTracing/RaytracingOptions.h"
+#include "RayTracing/RayTracingScene.h"
+#include "RayTracingGeometryManagerInterface.h"
+#include "ReadOnlyCVARCache.h"
+#include "RectLightTextureManager.h"
+#include "ReflectionEnvironment.h"
+#include "RenderCommandTag.h"
+#include "RenderCore.h"
+#include "RenderCounters.h"
+#include "Renderer/ViewSnapshotCache.h"
+#include "RendererInterface.h"
+#include "RendererModule.h"
+#include "RendererOnScreenNotification.h"
+#include "RendererUtils.h"
+#include "RenderGraphBuilder.h"
+#include "RenderGraphUtils.h"
+#include "Rendering/CustomRenderPass.h"
+#include "Rendering/NaniteCoarseMeshStreamingManager.h"
+#include "Rendering/NaniteResources.h"
+#include "Rendering/NaniteStreamingManager.h"
+#include "Rendering/SkyAtmosphereCommonData.h"
 #if WITH_EDITOR
 #include "Rendering/StaticLightingSystemInterface.h"
 #endif
-#include "RayTracing/RayTracing.h"
-#include "RayTracing/RayTracingScene.h"
-#include "Rendering/RayTracingGeometryManager.h"
-#include "FXSystem.h"
-#include "Lumen/Lumen.h"
-#include "Nanite/Nanite.h"
-#include "Nanite/NaniteRayTracing.h"
-#include "DistanceFieldLightingShared.h"
-#include "RendererOnScreenNotification.h"
-#include "Rendering/NaniteCoarseMeshStreamingManager.h"
-#include "Rendering/NaniteStreamingManager.h"
-#include "RectLightTextureManager.h"
-#include "IESTextureManager.h"
-#include "DynamicResolutionState.h"
-#include "NaniteVisualizationData.h"
+#include "RenderingThread.h"
+#include "RenderResource.h"
+#include "RenderUtils.h"
+#include "RenderViewportFeedback.h"
+#include "ResolveShader.h"
+#include "RHI.h"
+#include "RHIBreadcrumbs.h"
+#include "RHICommandList.h"
+#include "RHIContext.h"
+#include "RHIPipeline.h"
+#include "RHIResources.h"
+#include "RHIShaderParameters.h"
+#include "RHIStaticStates.h"
+#include "RHIUtilities.h"
+#include "SceneCapture/SceneCaptureInternal.h"
+#include "SceneCore.h"
+#include "SceneCulling/SceneCullingRenderer.h"
+#include "SceneExtensions.h"
+#include "SceneInterface.h"
+#include "SceneManagement.h"
+#include "ScenePrivate.h"
+#include "SceneProxies/SkyAtmosphereSceneProxy.h"
+#include "SceneProxies/SkyLightSceneProxy.h"
+#include "SceneRenderBuilder.h"
+#include "SceneRenderBuilderInterface.h"
+#include "SceneRendererInterface.h"
+#include "SceneTextures.h"
+#include "SceneTexturesConfig.h"
+#include "SceneUniformBuffer.h"
+#include "SceneUtils.h"
+#include "SceneView.h"
+#include "SceneViewExtension.h"
+#include "SceneVisibility.h"
+#include "ScreenPass.h"
+#include "Shader.h"
+#include "ShaderCompiler.h"
+#include "ShaderParameterMacros.h"
+#include "ShaderParameterUtils.h"
+#include "ShaderPrintParameters.h"
+#include "ShadingEnergyConservation.h"
+#include "ShadowRendering.h"
 #include "Shadows/ShadowSceneRenderer.h"
-#include "TextureResource.h"
-#include "RenderCounters.h"
-#include "RenderCore.h"
+#include "ShowFlags.h"
+#include "SingleLayerWaterRendering.h"
 #include "SkyAtmosphereRendering.h"
+#include "Stats/Stats.h"
+#include "StereoRendering.h"
+#include "Substrate/Glint/GlintShadingLUTs.h"
+#include "Substrate/Substrate.h"
+#include "SystemTextures.h"
+#include "Tasks/Task.h"
+#include "TemporalUpscaler.h"
+#include "TextureFallbacks.h"
+#include "TextureResource.h"
+#include "TranslucentLighting.h"
+#include "UniformBuffer.h"
+#include "UnrealClient.h"
+#include "UObject/ObjectPtr.h"
+#include "VirtualShadowMaps/VirtualShadowMapArray.h"
+#include "VirtualShadowMaps/VirtualShadowMapCacheManager.h"
+#include "VirtualShadowMaps/VirtualShadowMapClipmap.h"
+#include "VirtualTextureEnum.h"
+#include "VirtualTexturing.h"
+#include "VisualizeTexturePresent.h"
+#include "VolumetricCloudProxy.h"
 #include "VolumetricCloudRendering.h"
 #include "VolumetricFog.h"
-#include "PrimitiveSceneShaderData.h"
-#include "Engine/SpecularProfile.h"
-#include "Engine/VolumeTexture.h"
-#include "GPUDebugCrashUtils.h"
-#include "MeshDrawCommandStats.h"
-#include "LocalFogVolumeRendering.h"
-#include "OIT/OIT.h"
-#include "TranslucentLighting.h"
-#include "Rendering/CustomRenderPass.h"
-#include "Stats/ThreadIdleStats.h"
-#include "CustomRenderPassSceneCapture.h"
-#include "LightFunctionAtlas.h"
-#include "EnvironmentComponentsFlags.h"
-#include "Math/RotationMatrix.h"
-#include "VolumetricCloudProxy.h"
+#include "VolumetricRenderTargetViewStateData.h"
 #include "VT/VirtualTextureFeedbackResource.h"
+#include "VT/VirtualTextureProducer.h"
 #include "VT/VirtualTextureScalability.h"
 #include "VT/VirtualTextureSystem.h"
-#include "SceneRenderBuilder.h"
+#include "WideCustomResolveShaders.h"
+#include "SceneViewState.h"
 #include <type_traits>
-#include "BlueNoise.h"
-#include "Renderer/ViewSnapshotCache.h"
-#include "ShaderCompiler.h"
-#include "Quantization.h"
-#include "MaterialCache/MaterialCacheTagProvider.h"
-#include "RenderViewportFeedback.h"
+#include "MaterialCache/IMaterialCacheVirtualTextureAllocation.h"
+#include "MaterialCache/MaterialCacheVirtualTextureAllocator.h"
 
 /*-----------------------------------------------------------------------------
 	Globals
@@ -189,7 +305,7 @@ FAutoConsoleVariableRef CVarEnableSceneCaptureLogging(
 bool IsDynamicInstancingEnabled(ERHIFeatureLevel::Type FeatureLevel)
 {
 	return CVarMeshDrawCommandsDynamicInstancing.GetValueOnRenderThread() > 0
-		&& UseGPUScene(GMaxRHIShaderPlatform, FeatureLevel);
+		&& UseGPUScene(GShaderPlatformForFeatureLevel[FeatureLevel]);
 }
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -236,6 +352,20 @@ static TAutoConsoleVariable<int32> CVarRefractionQuality(
 	TEXT("  2: normal quality (default)\n")
 	TEXT("  3: high quality (e.g. color fringe, not yet implemented)"),
 	ECVF_Scalability | ECVF_RenderThreadSafe);
+
+// HZB reallocate it's RT when dynamic resolution changes. While this behaviour needs to be addressed we don't want to pay the allocation cost on some platforms keeping the size fixed.
+#if PLATFORM_DESKTOP
+static constexpr int32 GHZBUseUpperBoundViewRectDefault = 1;
+#else
+static constexpr int32 GHZBUseUpperBoundViewRectDefault = 0;
+#endif
+
+static TAutoConsoleVariable<int32> CVarHZBUseUpperBoundViewRect(
+	TEXT("r.HZB.UseUpperBoundViewRect"),
+	GHZBUseUpperBoundViewRectDefault,
+	TEXT(" 0: HZB sized to View.ViewRect (variable, smaller HZB, reallocation cost).\n")
+	TEXT(" 1: HZB sized to View.UpperBoundViewRect (fixed, larger HZB, no reallocation cost).\n"),
+	ECVF_RenderThreadSafe);
 
 static TAutoConsoleVariable<int32> CVarInstancedStereo(
 	TEXT("vr.InstancedStereo"),
@@ -296,12 +426,6 @@ static TAutoConsoleVariable<int32> CVarViewHasTileOffsetData(
 	TEXT("r.ViewHasTileOffsetData"),
 	1,
 	TEXT("1 to upload lower-precision tileoffset view data to gpu, 0 to use only higher-precision double float.\n"),
-	ECVF_ReadOnly | ECVF_RenderThreadSafe);
-
-static TAutoConsoleVariable<int32> CVarPrimitiveHasTileOffsetData(
-	TEXT("r.PrimitiveHasTileOffsetData"),
-	1,
-	TEXT("1 to upload lower-precision tileoffset primitive data to gpu, 0 to use higher-precision double float.\n"),
 	ECVF_ReadOnly | ECVF_RenderThreadSafe);
 
 static TAutoConsoleVariable<bool> CVarPrimitiveAlphaHoldoutSupport(
@@ -475,13 +599,6 @@ static TAutoConsoleVariable<int32> CVarCrossGPUTransferOption(
 	TEXT(" 1: optimized push transfer (source GPU runs copy, with deferred fence wait on destination GPU)\n")
 	TEXT(" 2: optimized pull transfer (destination GPU runs copy, with transfers delayed to last view's render); (default)"),
 	ECVF_Default);
-
-static TAutoConsoleVariable<float> CVarSkyLightRealTimeReflectionCapturePreExposure(
-	TEXT("r.SkyLight.RealTimeReflectionCapture.PreExposure"),
-	8.0f,
-	TEXT("Fixed pre-exposure value for real time sky light capture in EV. Default 8 means [-8;24] EV representable range, which should cover physically based lighting range."),
-	ECVF_Scalability | ECVF_RenderThreadSafe
-);
 
 FOcclusionSubmittedFenceState FSceneRenderer::OcclusionSubmittedFence[FOcclusionQueryHelpers::MaxBufferedOcclusionFrames];
 
@@ -948,8 +1065,6 @@ void FViewInfo::Init()
 	SkyAtmosphereCameraAerialPerspectiveVolumeRayOnly = nullptr;
 	SkyAtmosphereUniformShaderParameters = nullptr;
 
-	VolumetricCloudSkyAO = nullptr;
-
 	bUseDirectionalInscattering = false;
 	DirectionalInscatteringExponent = 0;
 	DirectionalInscatteringStartDistance = 0;
@@ -963,7 +1078,11 @@ void FViewInfo::Init()
 		TranslucencyLightingVolumeSize[CascadeIndex] = FVector(0);
 	}
 
-	const int32 MaxMobileShadowCascadeCount = MAX_MOBILE_SHADOWCASCADES / FMath::Max(Family->Views.Num(), 1);
+	const bool bCubeShareCascades = bIsSceneCaptureCube && IsSceneCaptureCubeShareCascadesEnabled(GetShaderPlatform());
+
+	// When cascade shadows are shared across all cube faces, we only need a single shadow atlas regardless of the number of views,
+	// so the view count is ignored for this calculation of the number of cascade shadows that can be rendered.
+	const int32 MaxMobileShadowCascadeCount = MAX_MOBILE_SHADOWCASCADES / (bCubeShareCascades ? 1 : FMath::Max(Family->Views.Num(), 1));
 	const int32 MaxShadowCascadeCountUpperBound = GetFeatureLevel() >= ERHIFeatureLevel::SM5 ? 10 : MaxMobileShadowCascadeCount;
 
 	MaxShadowCascades = FMath::Clamp<int32>(CVarMaxShadowCascades.GetValueOnAnyThread(), 0, MaxShadowCascadeCountUpperBound);
@@ -980,6 +1099,7 @@ void FViewInfo::Init()
 	bUsesCustomDepth = false;
 	bUsesCustomStencil = false;
 	bUsesMotionVectorWorldOffset = false;
+	bSLWUsesMotionVectorWorldOffset = false;
 
 	// Sky dome, or any emissive, materials can result in high luminance values, e.g. the sun disk. 
 	// This Min here is to we make sure pre-exposed luminance remains within the boundaries of fp10 and not cause NaN on some platforms.
@@ -1033,6 +1153,17 @@ void FViewInfo::Init()
 
 	// Filled in by FDeferredShadingSceneRenderer::UpdateLumenScene
 	ViewLumenSceneData = nullptr;
+
+	VolumetricCloudSkyAO = nullptr;
+	for (int LightIndex = 0; LightIndex < NUM_ATMOSPHERE_LIGHTS; ++LightIndex)
+	{
+		VolumetricCloudShadowRenderTarget[LightIndex] = nullptr;
+		VolumetricCloudShadowExtractedRenderTarget[LightIndex] = nullptr;
+		if (ViewState != nullptr)
+		{
+			ViewState->VolumetricCloudShadowRenderTarget[LightIndex].Reset();
+		}
+	}
 }
 
 FParallelMeshDrawCommandPass* FViewInfo::CreateMeshPass(EMeshPass::Type MeshPass)
@@ -1120,6 +1251,16 @@ FRDGBufferUAVRef FViewInfo::GetRayTracingInstanceHitCountUAV(FRDGBuilder& GraphB
 		}
 	}	
 	return nullptr;
+}
+
+const FRayTracingScene::FViewHandle& FViewInfo::GetRayTracingSceneViewHandle() const
+{
+	if (UNLIKELY(IStereoRendering::IsStereoEyePass(StereoPass) && IStereoRendering::IsASecondaryPass(StereoPass)))
+	{
+		return GetPrimaryView()->RayTracingSceneViewHandle;
+	}
+
+	return RayTracingSceneViewHandle;
 }
 
 #endif // RHI_RAYTRACING
@@ -1226,10 +1367,16 @@ void SetupPhysicsFieldUniformBufferParameters(const FScene* Scene, FEngineShowFl
 		if (FieldResource->FieldInfos.bBuildClipmap)
 		{
 			ViewUniformShaderParameters.PhysicsFieldClipmapBuffer = FieldResource->ClipmapBuffer.SRV.GetReference();
+			ViewUniformShaderParameters.PhysicsFieldNodesParams = FieldResource->NodesParams.SRV.GetReference();
+			ViewUniformShaderParameters.PhysicsFieldNodesOffsets = FieldResource->NodesOffsets.SRV.GetReference();
+			ViewUniformShaderParameters.PhysicsFieldTargetsOffsets = FieldResource->TargetsOffsets.SRV.GetReference();
 		}
 		else
 		{
 			ViewUniformShaderParameters.PhysicsFieldClipmapBuffer = GWhiteVertexBufferWithSRV->ShaderResourceViewRHI;
+			ViewUniformShaderParameters.PhysicsFieldNodesParams = GWhiteVertexBufferWithSRV->ShaderResourceViewRHI;
+			ViewUniformShaderParameters.PhysicsFieldNodesOffsets = GWhiteVertexBufferWithSRV->ShaderResourceViewRHI;
+			ViewUniformShaderParameters.PhysicsFieldTargetsOffsets = GWhiteVertexBufferWithSRV->ShaderResourceViewRHI;
 		}
 		ViewUniformShaderParameters.PhysicsFieldClipmapCenter = (FVector3f)FieldResource->FieldInfos.ClipmapCenter;
 		ViewUniformShaderParameters.PhysicsFieldClipmapDistance = FieldResource->FieldInfos.ClipmapDistance;
@@ -1237,18 +1384,31 @@ void SetupPhysicsFieldUniformBufferParameters(const FScene* Scene, FEngineShowFl
 		ViewUniformShaderParameters.PhysicsFieldClipmapExponent = FieldResource->FieldInfos.ClipmapExponent;
 		ViewUniformShaderParameters.PhysicsFieldClipmapCount = FieldResource->FieldInfos.ClipmapCount;
 		ViewUniformShaderParameters.PhysicsFieldTargetCount = FieldResource->FieldInfos.TargetCount;
+
+		const TArray<EFieldPhysicsType> VectorTypes = GetFieldTargetTypes(EFieldOutputType::Field_Output_Vector);
+		const TArray<EFieldPhysicsType> ScalarTypes = GetFieldTargetTypes(EFieldOutputType::Field_Output_Scalar);
+		const TArray<EFieldPhysicsType> IntegerTypes = GetFieldTargetTypes(EFieldOutputType::Field_Output_Integer);
+
 		for (int32 Index = 0; Index < MAX_PHYSICS_FIELD_TARGETS; ++Index)
 		{
 			ViewUniformShaderParameters.PhysicsFieldTargets[Index].X = FieldResource->FieldInfos.VectorTargets[Index];
 			ViewUniformShaderParameters.PhysicsFieldTargets[Index].Y = FieldResource->FieldInfos.ScalarTargets[Index];
 			ViewUniformShaderParameters.PhysicsFieldTargets[Index].Z = FieldResource->FieldInfos.IntegerTargets[Index];
 			ViewUniformShaderParameters.PhysicsFieldTargets[Index].W = 0; // Padding
+
+			ViewUniformShaderParameters.PhysicsFieldTargetMappings[Index].X = Index < VectorTypes.Num() ? VectorTypes[Index] : 0;
+			ViewUniformShaderParameters.PhysicsFieldTargetMappings[Index].Y = Index < ScalarTypes.Num() ? ScalarTypes[Index] : 0;
+			ViewUniformShaderParameters.PhysicsFieldTargetMappings[Index].Z = Index < IntegerTypes.Num() ? IntegerTypes[Index] : 0;
+			ViewUniformShaderParameters.PhysicsFieldTargetMappings[Index].W = 0;
 		}
 	}
 	else
 	{
 		TStaticArray<UE::Core::TAlignedElement<FIntVector4, 16>, MAX_PHYSICS_FIELD_TARGETS> EmptyTargets = {};
 		ViewUniformShaderParameters.PhysicsFieldClipmapBuffer = GWhiteVertexBufferWithSRV->ShaderResourceViewRHI;
+		ViewUniformShaderParameters.PhysicsFieldNodesParams = GWhiteVertexBufferWithSRV->ShaderResourceViewRHI;
+		ViewUniformShaderParameters.PhysicsFieldNodesOffsets = GWhiteVertexBufferWithSRV->ShaderResourceViewRHI;
+		ViewUniformShaderParameters.PhysicsFieldTargetsOffsets = GWhiteVertexBufferWithSRV->ShaderResourceViewRHI;
 		ViewUniformShaderParameters.PhysicsFieldClipmapCenter = FVector3f::ZeroVector;
 		ViewUniformShaderParameters.PhysicsFieldClipmapDistance = 1.0;
 		ViewUniformShaderParameters.PhysicsFieldClipmapResolution = 2;
@@ -1256,9 +1416,9 @@ void SetupPhysicsFieldUniformBufferParameters(const FScene* Scene, FEngineShowFl
 		ViewUniformShaderParameters.PhysicsFieldClipmapCount = 1;
 		ViewUniformShaderParameters.PhysicsFieldTargetCount = 0;
 		ViewUniformShaderParameters.PhysicsFieldTargets = EmptyTargets;
+		ViewUniformShaderParameters.PhysicsFieldTargetMappings = EmptyTargets;
 	}
 }
-
 
 FIntPoint FViewInfo::GetSecondaryViewRectSize() const
 {
@@ -1305,7 +1465,7 @@ void FViewInfo::SetupUniformBufferParameters(
 	// Create the view's uniform buffer.
 
 	// Mobile multi-view is not side by side
-	const FIntRect EffectiveViewRect = (bIsMobileMultiViewEnabled) ? FIntRect(0, 0, ViewRect.Width(), ViewRect.Height()) : ViewRect;
+	const FIntRect EffectiveViewRect = GetMultiViewCount() > 1 ? FIntRect(0, 0, ViewRect.Width(), ViewRect.Height()) : ViewRect;
 
 	// Scene render targets may not be created yet; avoids NaNs.
 	FIntPoint EffectiveBufferSize = SceneTexturesConfig.Extent;
@@ -1649,7 +1809,7 @@ void FViewInfo::SetupUniformBufferParameters(
 		ViewUniformShaderParameters.VolumetricFogPrevResourceGridSize = FVector3f(ViewState->VolumetricFogPrevResourceGridSize);
 	}
 	ViewUniformShaderParameters.VolumetricFogScreenToResourceUV = FVector2f(VolumetricFogViewGridSize.X, VolumetricFogViewGridSize.Y) / FVector2f(VolumetricFogResourceGridSize.X, VolumetricFogResourceGridSize.Y);
-	ViewUniformShaderParameters.VolumetricFogUVMax = GetVolumetricFogUVMaxForSampling(ViewRectSize, VolumetricFogResourceGridSize, VolumetricFogResourceGridPixelSize);
+	ViewUniformShaderParameters.VolumetricFogUVMax = GetFroxelGridUVMaxForSampling(ViewRectSize, VolumetricFogResourceGridSize, VolumetricFogResourceGridPixelSize);
 
 	SetupPrecomputedVolumetricLightmapUniformBufferParameters(Scene, Family->EngineShowFlags, ViewUniformShaderParameters);
 
@@ -1749,6 +1909,15 @@ void FViewInfo::SetupUniformBufferParameters(
 
 	{
 		float ResolutionFraction = float(ViewRect.Width()) / float(UnscaledViewRect.Width());
+		
+		// When the primary upscaler is not temporal AA, the resolution is the same between the rendering pass
+		// and the post processing pass after upscaling. No need to modify the ResolutionFractionAndInv.
+		// When ResolutionFraction > 1.0, it is used for other purpose, e.g., in Shadow. 
+		if (PrimaryScreenPercentageMethod != EPrimaryScreenPercentageMethod::TemporalUpscale
+			&& ResolutionFraction < 1.0f)
+		{
+			ResolutionFraction = 1.0f;
+		}
 
 		ViewUniformShaderParameters.ResolutionFractionAndInv.X = ResolutionFraction;
 		ViewUniformShaderParameters.ResolutionFractionAndInv.Y = 1.0f / ResolutionFraction;
@@ -1800,7 +1969,7 @@ void FViewInfo::SetupUniformBufferParameters(
 
 	// Subsurface
 	{
-		ViewUniformShaderParameters.bSubsurfacePostprocessEnabled = IsSubsurfaceEnabled() ? 1.0f : 0.0f;
+		ViewUniformShaderParameters.bSubsurfacePostprocessEnabled = IsSubsurfaceEnabled(Family->EngineShowFlags) ? 1.0f : 0.0f;
 
 		// Subsurface shading model
 		{
@@ -1836,6 +2005,22 @@ void FViewInfo::SetupUniformBufferParameters(
 		ViewUniformShaderParameters.SpecularProfileTextureSizeAndInvSize = FVector4f(TextureSize.X, TextureSize.Y, 1.0f / TextureSize.X, 1.0f / TextureSize.Y);
 		ViewUniformShaderParameters.SpecularProfileTexture = Texture;
 		ViewUniformShaderParameters.SpecularProfileSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
+	}
+
+	// Toon Profiles
+	{
+		FRHITexture* Texture = ToonProfile::GetToonProfileTextureAtlasWithFallback();
+		FIntVector TextureSize = Texture->GetSizeXYZ();
+		ViewUniformShaderParameters.ToonProfileTextureSizeAndInvSize = FVector4f(TextureSize.X, TextureSize.Y, 1.0f / TextureSize.X, 1.0f / TextureSize.Y);
+
+		// See ToonProfile.usf for the baking/sampling description.
+		const float  ToonProfileDitherPatternFullResolution = ViewUniformShaderParameters.ToonProfileTextureSizeAndInvSize.X;
+		const float  ToonProfileDitherPatternBakeResolution = ToonProfileDitherPatternFullResolution - 2.0f;
+		const float  ToonProfileDitherPatternBakeResolutionInv = 1.0f / ToonProfileDitherPatternBakeResolution;
+		ViewUniformShaderParameters.ToonProfileDitherPatternSizeAndInvSize = FVector2f(ToonProfileDitherPatternBakeResolution, ToonProfileDitherPatternBakeResolutionInv);
+
+		ViewUniformShaderParameters.ToonProfileTexture = Texture;
+		ViewUniformShaderParameters.ToonProfileSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
 	}
 
 	{
@@ -1888,8 +2073,7 @@ void FViewInfo::SetupUniformBufferParameters(
 
 	ViewUniformShaderParameters.RenderingReflectionCaptureMask = bIsReflectionCapture ? 1.0f : 0.0f;
 	ViewUniformShaderParameters.RealTimeReflectionCapture = 0.0f;
-	const float RealTimeReflectionCapturePreExposureInv = FMath::Exp2(CVarSkyLightRealTimeReflectionCapturePreExposure.GetValueOnAnyThread());
-	ViewUniformShaderParameters.RealTimeReflectionCapturePreExposure = 1.0f / RealTimeReflectionCapturePreExposureInv;
+	ViewUniformShaderParameters.RealTimeReflectionCapturePreExposure = EyeAdaptation::GetCachedLightingPreExposure();
 
 	ViewUniformShaderParameters.bPrimitiveAlphaHoldoutEnabled = IsPrimitiveAlphaHoldoutEnabled(*this);
 
@@ -1907,14 +2091,14 @@ void FViewInfo::SetupUniformBufferParameters(
 		float SkyPreExposureInv = 1.0f;
 		if (SkyLight->bRealTimeCaptureEnabled)
 		{
-			SkyPreExposureInv = RealTimeReflectionCapturePreExposureInv;
+			SkyPreExposureInv = 1.0f / EyeAdaptation::GetCachedLightingPreExposure();
 		}
 
 		// Setup the sky color mulitpler, and use it to nullify the sky contribution in case SkyLighting is disabled.
 		// Note: we cannot simply select the base pass shader permutation skylight=0 because we would need to trigger bScenesPrimitivesNeedStaticMeshElementUpdate.
 		// However, this would need to be done per view (showflag is per view) and this is not possible today as it is selected within the scene. 
 		// So we simply nullify the sky light diffuse contribution. Reflection are handled by the indirect lighting render pass.
-		ViewUniformShaderParameters.SkyLightColor = Family->EngineShowFlags.SkyLighting ? SkyLight->GetEffectiveLightColor() * SkyPreExposureInv : FLinearColor::Black;
+		ViewUniformShaderParameters.SkyLightColor = Family->EngineShowFlags.SkyLighting ? SkyLight->GetEffectiveLightColor() * SkyPreExposureInv * SkylightScale : FLinearColor::Black;
 
 		bool bApplyPrecomputedBentNormalShadowing = 
 			SkyLight->bCastShadows 
@@ -2125,11 +2309,13 @@ void FViewInfo::SetupUniformBufferParameters(
 		ViewUniformShaderParameters.bShadingEnergyConservation		= ShadingEnergyConservationData.bEnergyConservation ? 1u : 0u;
 		ViewUniformShaderParameters.bShadingEnergyPreservation		= ShadingEnergyConservationData.bEnergyPreservation ? 1u : 0u;
 		ViewUniformShaderParameters.ShadingEnergyGGXSpecTexture		= ShadingEnergyConservationData.GGXSpecEnergyTexture ? ShadingEnergyConservationData.GGXSpecEnergyTexture->GetRHI() : nullptr;
+		ViewUniformShaderParameters.ShadingEnergyGGXMaxSpecTexture	= ShadingEnergyConservationData.GGXMaxSpecEnergyTexture ? ShadingEnergyConservationData.GGXMaxSpecEnergyTexture->GetRHI() : nullptr;
 		ViewUniformShaderParameters.ShadingEnergyGGXGlassTexture	= ShadingEnergyConservationData.GGXGlassEnergyTexture ?ShadingEnergyConservationData.GGXGlassEnergyTexture->GetRHI() : nullptr;
 		ViewUniformShaderParameters.ShadingEnergyClothSpecTexture	= ShadingEnergyConservationData.ClothEnergyTexture ?   ShadingEnergyConservationData.ClothEnergyTexture->GetRHI() : nullptr;
 		ViewUniformShaderParameters.ShadingEnergyDiffuseTexture		= ShadingEnergyConservationData.DiffuseEnergyTexture ? ShadingEnergyConservationData.DiffuseEnergyTexture->GetRHI() : nullptr;
 	}
 	ViewUniformShaderParameters.ShadingEnergyGGXSpecTexture		 = OrBlack2DIfNull(ViewUniformShaderParameters.ShadingEnergyGGXSpecTexture);
+	ViewUniformShaderParameters.ShadingEnergyGGXMaxSpecTexture	 = OrBlack2DIfNull(ViewUniformShaderParameters.ShadingEnergyGGXMaxSpecTexture);
 	ViewUniformShaderParameters.ShadingEnergyGGXGlassTexture	 = OrBlack3DIfNull(ViewUniformShaderParameters.ShadingEnergyGGXGlassTexture);
 	ViewUniformShaderParameters.ShadingEnergyClothSpecTexture	 = OrBlack2DIfNull(ViewUniformShaderParameters.ShadingEnergyClothSpecTexture);
 	ViewUniformShaderParameters.ShadingEnergyDiffuseTexture		 = OrBlack2DIfNull(ViewUniformShaderParameters.ShadingEnergyDiffuseTexture);
@@ -2270,7 +2456,7 @@ extern TSet<IPersistentViewUniformBufferExtension*> PersistentViewUniformBufferE
 
 FIntRect FViewInfo::GetFamilyViewRect() const
 {
-	if (bIsMultiViewportEnabled)
+	if (IsInstancedStereo())
 	{
 		return ViewRectWithSecondaryViews;
 	}
@@ -2290,7 +2476,7 @@ FIntRect FViewInfo::GetUnscaledFamilyViewRect() const
 	{
 		FamilyRect.Union(static_cast<const FViewInfo*>(Family->Views[ViewIdx])->UnscaledViewRect);
 
-		if (bIsMultiViewportEnabled)
+		if (IsInstancedStereo())
 		{
 			for (const FSceneView* SecondaryView : GetSecondaryViews())
 			{
@@ -2337,9 +2523,9 @@ const FViewInfo* FViewInfo::GetPrimaryView() const
 
 extern TUniformBufferRef<FMobileDirectionalLightShaderParameters>& GetNullMobileDirectionalLightShaderParameters();
 
-FViewInfo* FViewInfo::CreateSnapshot() const
+FViewInfo* FViewInfo::CreateSnapshot(EViewSnapshotType Type) const
 {
-	return ViewSnapshotCache::Create(this);
+	return ViewSnapshotCache::Create(this, Type);
 }
 
 FInt32Range FViewInfo::GetDynamicMeshElementRange(uint32 PrimitiveIndex) const
@@ -2465,14 +2651,33 @@ IPooledRenderTarget* FViewInfo::GetTonemappingLUT() const
 	return nullptr;
 };
 
-IPooledRenderTarget* FViewInfo::GetTonemappingLUT(FRHICommandList& RHICmdList, const int32 LUTSize, const bool bUseVolumeLUT, const bool bNeedUAV, const bool bNeedFloatOutput) const 
+IPooledRenderTarget* FViewInfo::GetTonemappingLUT(FRHICommandList& RHICmdList, const int32 LUTSize, const bool bNeedFloatOutput) const 
 {
 	FSceneViewState* EffectiveViewState = GetEyeAdaptationViewState();
 	if (EffectiveViewState)
 	{
-		return EffectiveViewState->GetTonemappingLUT(RHICmdList, LUTSize, bUseVolumeLUT, bNeedUAV, bNeedFloatOutput);
+		return EffectiveViewState->GetTonemappingLUT(RHICmdList, LUTSize, bNeedFloatOutput);
 	}
 	return nullptr;
+}
+
+IPooledRenderTarget* FViewInfo::GetInnerTonemappingLUT(FRHICommandList& RHICmdList, const int32 LUTSize, const bool bNeedFloatOutput) const
+{
+	FSceneViewState* EffectiveViewState = GetEyeAdaptationViewState();
+	if (EffectiveViewState)
+	{
+		return EffectiveViewState->GetInnerTonemappingLUT(RHICmdList, LUTSize, bNeedFloatOutput);
+	}
+	return nullptr;
+}
+
+void FViewInfo::ClearInnerTonemappingLUT() const
+{
+	FSceneViewState* EffectiveViewState = GetEyeAdaptationViewState();
+	if (EffectiveViewState)
+	{
+		EffectiveViewState->ClearInnerTonemappingLUT();
+	}
 }
 
 bool FViewInfo::RequiresDebugMaterials() const
@@ -2536,7 +2741,7 @@ static bool PreparePostProcessSettingTextureForRenderer(const FViewInfo& View, U
 	{
 		if ((View.Family->FrameNumber % FramesPerWarning) == 0)
 		{
-			UE_LOG(LogRenderer, Warning, TEXT("The %s texture is not streamed in."), TextureUsageName);
+			UE_LOGF(LogRenderer, Warning, "The %ls texture is not streamed in.", TextureUsageName);
 		}
 
 		bIsValid = false;
@@ -2546,7 +2751,7 @@ static bool PreparePostProcessSettingTextureForRenderer(const FViewInfo& View, U
 	{
 		if ((View.Family->FrameNumber % FramesPerWarning) == 0)
 		{
-			UE_LOG(LogRenderer, Warning, TEXT("The %s texture has pending update."), TextureUsageName);
+			UE_LOGF(LogRenderer, Warning, "The %ls texture has pending update.", TextureUsageName);
 		}
 
 		bIsValid = false;
@@ -2560,7 +2765,7 @@ static bool PreparePostProcessSettingTextureForRenderer(const FViewInfo& View, U
 	{
 		if ((View.Family->FrameNumber % FramesPerWarning) == 0)
 		{
-			UE_LOG(LogRenderer, Warning, TEXT("The %s texture is still using the default texture proxy."), TextureUsageName);
+			UE_LOGF(LogRenderer, Warning, "The %ls texture is still using the default texture proxy.", TextureUsageName);
 		}
 
 		bIsValid = false;
@@ -2642,6 +2847,11 @@ FSceneRendererBase* FSceneRendererBase::GetActiveInstance(FRDGBuilder& GraphBuil
 	return nullptr;
 }
 
+FIntRect FSceneRendererBase::GetHZBViewRect(const FViewInfo& View)
+{
+	return CVarHZBUseUpperBoundViewRect.GetValueOnRenderThread() != 0 ? View.UpperBoundViewRect : View.ViewRect;
+}
+
 FSceneRenderer::FSceneRenderer(const FSceneViewFamily* InViewFamily, FHitProxyConsumer* HitProxyConsumer)
 :	FSceneRendererBase(*CheckPointer(CheckPointer(CheckPointer(InViewFamily)->Scene)->GetRenderScene()))
 ,	DepthPass(GetDepthPassInfo(Scene))
@@ -2695,8 +2905,8 @@ FSceneRenderer::FSceneRenderer(const FSceneViewFamily* InViewFamily, FHitProxyCo
 			FMatrix Rotation = FRotationMatrix::Make(Rotate);
 
 			FViewMatrices::FMinimalInitializer NewMatrices;
-			NewMatrices.ViewRotationMatrix  = CurrentMatrices.GetViewMatrix().RemoveTranslation() * Rotation;
-			NewMatrices.ProjectionMatrix    = CurrentMatrices.GetProjectionMatrix();
+			NewMatrices.ViewRotationMatrix  = CurrentMatrices.GetWorldToView().RemoveTranslation() * Rotation;
+			NewMatrices.ProjectionMatrix    = CurrentMatrices.GetViewToClip();
 			NewMatrices.ViewOrigin          = CurrentMatrices.GetViewOrigin();
 			NewMatrices.ConstrainedViewRect = ViewInfo->CameraConstrainedViewRect;
 			NewMatrices.CameraToViewTarget  = CurrentMatrices.GetCameraToViewTarget();
@@ -2745,6 +2955,7 @@ FSceneRenderer::FSceneRenderer(const FSceneViewFamily* InViewFamily, FHitProxyCo
 			IsTranslucencyLightingVolumeUsingBlueNoise() ||
 			GetSubstrateEnabledUseRoughRefraction();
 		GEngine->LoadBlueNoiseTexture(LoadVector2BlueNoiseTexture);
+		GEngine->LoadHairLUTTextures();
 
 		if (Substrate::IsGlintEnabled(ViewInfo->GetShaderPlatform()))
 		{
@@ -2855,6 +3066,12 @@ FSceneRenderer::FSceneRenderer(const FSceneViewFamily* InViewFamily, FHitProxyCo
 			}
 		}
 
+		if (ViewFamily.MegaFiltersInterface)
+		{
+			ViewFamily.MegaFiltersInterface = nullptr;
+			ViewFamily.SetMegaFiltersInterface(InViewFamily->MegaFiltersInterface->Fork_GameThread(ViewFamily));
+		}
+
 		if (ViewFamily.PrimarySpatialUpscalerInterface)
 		{
 			ViewFamily.PrimarySpatialUpscalerInterface = nullptr;
@@ -2922,6 +3139,9 @@ FSceneRenderer::FSceneRenderer(const FSceneViewFamily* InViewFamily, FHitProxyCo
 	// Prepare custom render passes and their views:
 	CustomRenderPassInfos.Empty(Scene->CustomRenderPassRendererInputs.Num());
 
+	// If multiple CRPs are in use with MSAA active, we share the non-MSAA version of scene textures across them.
+	FCustomRenderPassInfo* CustomRenderPassInfoNoMSAA = nullptr;
+
 	int32 NumAdditionalViews = 0;
 	int32 IncrementIfNotRemoved = 1;
 	for (int32 i = 0; i < Scene->CustomRenderPassRendererInputs.Num(); i+=IncrementIfNotRemoved)
@@ -2962,19 +3182,25 @@ FSceneRenderer::FSceneRenderer(const FSceneViewFamily* InViewFamily, FHitProxyCo
 		// The GetDefaultMSAACount call below must match the logic that initializes NumSamples in FSceneTexturesConfig::Init.  Downstream
 		// code uses NumSamples to detect MSAA, after the config has been initialized.
 		FCustomRenderPassInfo* CustomRenderPassInfo;
-		if (GetDefaultMSAACount(Scene->GetFeatureLevel(), GDynamicRHI->RHIGetPlatformTextureMaxSampleCount()) > 1)
+		if (SceneCaptureUserData.bExcludeFromSceneTextureExtents)
+		{
+			// If excluded from scene texture extents, generate its own scene textures struct, by not passing a source view family.
+			CustomRenderPassInfo = &CustomRenderPassInfos.Emplace_GetRef(FamilyCVS);
+		}
+		else if (GetDefaultMSAACount(Scene->GetFeatureLevel(), GDynamicRHI->RHIGetPlatformTextureMaxSampleCount()) > 1)
 		{
 			// If main pass is MSAA, create a view family with its own FSceneTextures, by calling the constructor that doesn't accept another view family.
 			// MSAA isn't supported for custom render passes, so we'll initialize this one without MSAA (see FSceneRenderer::OnRenderBegin, where we set
 			// NumSamples to 1 for Custom Render Pass scene texture configs).  First custom render pass gets its own, subsequent custom render passes share
 			// with the first custom render pass.
-			if (CustomRenderPassInfos.Num() == 0)
+			if (!CustomRenderPassInfoNoMSAA)
 			{
 				CustomRenderPassInfo = &CustomRenderPassInfos.Emplace_GetRef(FamilyCVS);
+				CustomRenderPassInfoNoMSAA = CustomRenderPassInfo;
 			}
 			else
 			{
-				CustomRenderPassInfo = &CustomRenderPassInfos.Emplace_GetRef(FamilyCVS, CustomRenderPassInfos[0].ViewFamily);
+				CustomRenderPassInfo = &CustomRenderPassInfos.Emplace_GetRef(FamilyCVS, CustomRenderPassInfoNoMSAA->ViewFamily);
 			}
 		}
 		else
@@ -2985,6 +3211,8 @@ FSceneRenderer::FSceneRenderer(const FSceneViewFamily* InViewFamily, FHitProxyCo
 
 		CustomRenderPassInfo->CustomRenderPass = CustomRenderPass;
 		CustomRenderPassInfo->ViewFamily.Time = ViewFamily.Time;
+		CustomRenderPassInfo->ViewFamily.FrameNumber = ViewFamily.FrameNumber;
+		CustomRenderPassInfo->ViewFamily.FrameCounter = ViewFamily.FrameCounter;
 		CustomRenderPassInfo->ViewFamily.SetSceneRenderer(this);
 		CustomRenderPassInfo->ViewFamily.bIsSceneTextureSizedCapture = SceneCaptureUserData.bMainViewResolution;
 
@@ -2999,6 +3227,7 @@ FSceneRenderer::FSceneRenderer(const FSceneViewFamily* InViewFamily, FHitProxyCo
 		ViewInitOptions.ViewActor = PassInput.ViewActor;
 		ViewInitOptions.ShowOnlyPrimitives = PassInput.ShowOnlyPrimitives;
 		ViewInitOptions.HiddenPrimitives = PassInput.HiddenPrimitives;
+		ViewInitOptions.bExcludeFromSceneTextureExtents = SceneCaptureUserData.bExcludeFromSceneTextureExtents;
 
 		FSceneView NewView(ViewInitOptions);
 		FViewInfo* ViewInfo = &CustomRenderPassInfo->Views.Emplace_GetRef(&NewView);
@@ -3113,7 +3342,7 @@ FSceneRenderer::FSceneRenderer(const FSceneViewFamily* InViewFamily, FHitProxyCo
 }
 
 // static
-FIntPoint FSceneRenderer::ApplyResolutionFraction(const FSceneViewFamily& ViewFamily, const FIntPoint& UnscaledViewSize, float ResolutionFraction)
+FIntPoint FSceneRenderer::ApplyResolutionFraction(const FIntPoint& UnscaledViewSize, float ResolutionFraction)
 {
 	FIntPoint ViewSize;
 
@@ -3130,19 +3359,30 @@ FIntPoint FSceneRenderer::ApplyResolutionFraction(const FSceneViewFamily& ViewFa
 FIntPoint FSceneRenderer::QuantizeViewRectMin(const FIntPoint& ViewRectMin)
 {
 	FIntPoint Out;
-
-	// Some code paths of Nanite require that view rect is aligned on 8x8 boundary.
-	static const auto EnableNaniteCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Nanite"));
-	const bool bNaniteEnabled = (EnableNaniteCVar != nullptr) ? (EnableNaniteCVar->GetInt() != 0) : true;
-	const int kMinimumNaniteDivisor = 8;	// HTILE size
-
-	QuantizeSceneBufferSize(ViewRectMin, Out, bNaniteEnabled ? kMinimumNaniteDivisor : 0);
+	// some features (e.g. Nanite, Substrate, Lumen, MegaLights) require that view rect is aligned on 8x8 boundary.
+	QuantizeSceneBufferSize(ViewRectMin, Out, 8);
 	return Out;
 }
 
 // static
 FIntPoint FSceneRenderer::GetDesiredInternalBufferSize(const FSceneViewFamily& ViewFamily)
 {
+	// If this function is called for a CustomRenderPass view family, it means it is getting its own scene textures,
+	// separate from the main renderer, and only its own views should be counted, not AllViews.
+	if (ViewFamily.Views[0]->CustomRenderPass)
+	{
+		FIntPoint FamilySizeUpperBound(0, 0);
+		for (const FSceneView* View : ViewFamily.Views)
+		{
+			FamilySizeUpperBound.X = FMath::Max(FamilySizeUpperBound.X, View->UnscaledViewRect.Max.X);
+			FamilySizeUpperBound.Y = FMath::Max(FamilySizeUpperBound.Y, View->UnscaledViewRect.Max.Y);
+		}
+
+		FIntPoint DesiredBufferSize;
+		QuantizeSceneBufferSize(FamilySizeUpperBound, DesiredBufferSize);
+		return DesiredBufferSize;
+	}
+
 	// If not supporting screen percentage, bypass all computation.
 	// This bypasses not only resolution scaling, but also quantizing the buffer size.
 	// The only configurations that do not support screen percentage are Forward Mobile non-HDR and Forward Mobile w/ Tonemap Subpass.
@@ -3153,6 +3393,12 @@ FIntPoint FSceneRenderer::GetDesiredInternalBufferSize(const FSceneViewFamily& V
 
 		for (const FSceneView* View : ViewFamily.AllViews)
 		{
+			// If a custom render pass has bExcludeFromSceneTextureExtents set, it will get its own scene textures, and shouldn't be counted in the main view family.
+			if (View->CustomRenderPass && View->bExcludeFromSceneTextureExtents)
+			{
+				continue;
+			}
+
 			FamilySizeUpperBound.X = FMath::Max(FamilySizeUpperBound.X, View->UnscaledViewRect.Max.X);
 			FamilySizeUpperBound.Y = FMath::Max(FamilySizeUpperBound.Y, View->UnscaledViewRect.Max.Y);
 		}
@@ -3188,6 +3434,12 @@ FIntPoint FSceneRenderer::GetDesiredInternalBufferSize(const FSceneViewFamily& V
 	float MaxOverscanResolutionFraction = 1.0f;
 	for (const FSceneView* View : ViewFamily.AllViews)
 	{
+		// If a custom render pass has bExcludeFromSceneTextureExtents set, it will get its own scene textures, and shouldn't be counted in the main view family.
+		if (View->CustomRenderPass && View->bExcludeFromSceneTextureExtents)
+		{
+			continue;
+		}
+
 		MaxOverscanResolutionFraction = FMath::Max(MaxOverscanResolutionFraction, View->SceneViewInitOptions.OverscanResolutionFraction);
 	}
 
@@ -3195,10 +3447,16 @@ FIntPoint FSceneRenderer::GetDesiredInternalBufferSize(const FSceneViewFamily& V
 	
 	for (const FSceneView* View : ViewFamily.AllViews)
 	{
+		// If a custom render pass has bExcludeFromSceneTextureExtents set, it will get its own scene textures, and shouldn't be counted in the main view family.
+		if (View->CustomRenderPass && View->bExcludeFromSceneTextureExtents)
+		{
+			continue;
+		}
+
 		// Note: This ensures that custom passes (rendered with the main renderer) ignore screen percentage, like regular scene captures.
 		const float AdjustedResolutionFractionUpperBounds = View->CustomRenderPass ? 1.0f : (View->SceneViewInitOptions.OverridePrimaryResolutionFraction > 0.0 ? (View->SceneViewInitOptions.OverridePrimaryResolutionFraction * ViewFamily.SecondaryViewFraction)  : ResolutionFractionUpperBound);
 		
-		FIntPoint ViewSize = ApplyResolutionFraction(ViewFamily, View->UnconstrainedViewRect.Size(), AdjustedResolutionFractionUpperBounds);
+		FIntPoint ViewSize = ApplyResolutionFraction(View->UnconstrainedViewRect.Size(), AdjustedResolutionFractionUpperBounds);
 		FIntPoint ViewRectMin = QuantizeViewRectMin(FIntPoint(
 			FMath::CeilToInt(View->UnconstrainedViewRect.Min.X * AdjustedResolutionFractionUpperBounds),
 			FMath::CeilToInt(View->UnconstrainedViewRect.Min.Y * AdjustedResolutionFractionUpperBounds)));
@@ -3290,7 +3548,7 @@ void FSceneRenderer::PrepareViewRectsForRendering()
 	// If not supporting screen percentage, bypass all computation.
 	// This bypasses not only resolution scaling, but also quantizing the ViewRect and shifting letterboxed ViewRects to the top left for post-processing.
 	// The only configurations that do not support screen percentage are Forward Mobile non-HDR and Forward Mobile w/ Tonemap Subpass.
-	// These configurations do not support post-processing or any features that require ViewRect quantization (e.g. Nanite, Substrate), so it's safe to skip.
+	// These configurations do not support post-processing or any features that require ViewRect quantization (e.g. Nanite, Substrate, Lumen, MegaLights), so it's safe to skip.
 	if (!ViewFamily.SupportsScreenPercentage())
 	{
 		DynamicResolutionFractions[GDynamicPrimaryResolutionFraction] = 1.0f;
@@ -3298,7 +3556,7 @@ void FSceneRenderer::PrepareViewRectsForRendering()
 		// The base pass have to respect FSceneView::UnscaledViewRect.
 		for (FViewInfo& View : Views)
 		{
-			View.ViewRect = View.UnscaledViewRect;
+			View.ViewRect = View.UpperBoundViewRect = View.UnscaledViewRect;
 		}
 
 		ComputeFamilySize();
@@ -3306,7 +3564,8 @@ void FSceneRenderer::PrepareViewRectsForRendering()
 		return;
 	}
 
-	float PrimaryResolutionFraction = DynamicResolutionFractions[GDynamicPrimaryResolutionFraction];
+	const float PrimaryResolutionFraction = DynamicResolutionFractions[GDynamicPrimaryResolutionFraction];
+	const float PrimaryMaxResolutionFraction = DynamicResolutionUpperBounds[GDynamicPrimaryResolutionFraction];
 	{
 		// Ensure screen percentage show flag is respected. Prefer to check() rather rendering at a differen screen percentage
 		// to make sure the renderer does not lie how a frame as been rendering to a dynamic resolution heuristic.
@@ -3340,28 +3599,49 @@ void FSceneRenderer::PrepareViewRectsForRendering()
 	}
 	
 	// Compute final resolution fraction.
-	float ResolutionFraction = PrimaryResolutionFraction * ViewFamily.SecondaryViewFraction * LensDistortionResolutionFraction;
+	const float ResolutionFraction = PrimaryResolutionFraction * ViewFamily.SecondaryViewFraction * LensDistortionResolutionFraction;
+	const float ResolutionMaxFraction = PrimaryMaxResolutionFraction * ViewFamily.SecondaryViewFraction * LensDistortionResolutionFraction;
 
 	// Checks that view rects are correctly initialized.
 	for (int32 i = 0; i < Views.Num(); i++)
 	{
 		FViewInfo& View = Views[i];
 
-		float ViewResolutionFraction = View.SceneViewInitOptions.OverridePrimaryResolutionFraction > 0.0 ? (View.SceneViewInitOptions.OverridePrimaryResolutionFraction * ViewFamily.SecondaryViewFraction) : ResolutionFraction;
+		auto InitViewRect = [&View, &MaxOverscanResolutionFraction, ViewFamilySecondaryViewFraction = ViewFamily.SecondaryViewFraction](float PositionResFraction, float SizeResFraction)
+			{
+				auto GetViewResFraction = [&](float Fraction)
+				{
+					return View.SceneViewInitOptions.OverridePrimaryResolutionFraction > 0.0 ? (View.SceneViewInitOptions.OverridePrimaryResolutionFraction * ViewFamilySecondaryViewFraction) : Fraction;
+				};
 
-		FIntPoint ViewSize = ApplyResolutionFraction(ViewFamily, View.UnscaledViewRect.Size(), ViewResolutionFraction * View.SceneViewInitOptions.OverscanResolutionFraction);
-		FIntPoint ViewRectMin = QuantizeViewRectMin(FIntPoint(
-			FMath::CeilToInt(View.UnscaledViewRect.Min.X * ViewResolutionFraction * MaxOverscanResolutionFraction),
-			FMath::CeilToInt(View.UnscaledViewRect.Min.Y * ViewResolutionFraction * MaxOverscanResolutionFraction)));
+				const float ViewPositionFraction = GetViewResFraction(PositionResFraction);
+				const float ViewSizeFraction = GetViewResFraction(SizeResFraction);
 
-		// Use the bottom-left view rect if requested, instead of top-left
-		if (CVarViewRectUseScreenBottom.GetValueOnRenderThread())
+				FIntPoint ViewSize = ApplyResolutionFraction(View.UnscaledViewRect.Size(), ViewSizeFraction * View.SceneViewInitOptions.OverscanResolutionFraction);
+				FIntPoint ViewRectMin = QuantizeViewRectMin(FIntPoint(
+					FMath::CeilToInt(View.UnscaledViewRect.Min.X * ViewPositionFraction * MaxOverscanResolutionFraction),
+					FMath::CeilToInt(View.UnscaledViewRect.Min.Y * ViewPositionFraction * MaxOverscanResolutionFraction)));
+
+				// Use the bottom-left view rect if requested, instead of top-left
+				if (CVarViewRectUseScreenBottom.GetValueOnRenderThread())
+				{
+					ViewRectMin.Y = FMath::CeilToInt(View.UnscaledViewRect.Max.Y * ViewFamilySecondaryViewFraction) - ViewSize.Y;
+				}
+
+				return FIntRect(ViewRectMin, ViewRectMin + ViewSize);
+			};
+
+		if (Views.Num() > 1)
 		{
-			ViewRectMin.Y = FMath::CeilToInt( View.UnscaledViewRect.Max.Y * ViewFamily.SecondaryViewFraction ) - ViewSize.Y;
+			// In split-screen, multiple views share a depth buffer.  Use ResolutionMaxFraction for position so that adjacent views' UpperBoundViewRects don't overlap. 
+			View.ViewRect = InitViewRect(ResolutionMaxFraction, ResolutionFraction);
+			View.UpperBoundViewRect = InitViewRect(ResolutionMaxFraction, ResolutionMaxFraction);
 		}
-
-		View.ViewRect.Min = ViewRectMin;
-		View.ViewRect.Max = ViewRectMin + ViewSize;
+		else
+		{
+			View.ViewRect = InitViewRect(ResolutionFraction, ResolutionFraction);
+			View.UpperBoundViewRect = InitViewRect(ResolutionMaxFraction, ResolutionMaxFraction);
+		}
 
 		#if !UE_BUILD_SHIPPING
 		// For testing purpose, override the screen percentage method.
@@ -3388,6 +3668,7 @@ void FSceneRenderer::PrepareViewRectsForRendering()
 		}
 
 		check(View.ViewRect.Area() != 0);
+		check(View.UpperBoundViewRect.Area() != 0);
 #if DO_CHECK || USING_CODE_ANALYSIS
 		check(View.VerifyMembersChecks());
 #endif
@@ -3395,6 +3676,8 @@ void FSceneRenderer::PrepareViewRectsForRendering()
 		if (!ViewFamily.EngineShowFlags.HitProxies)
 		{
 			FIntPoint SecondaryViewRect = View.GetSecondaryViewRectSize();
+
+			const float ViewResolutionFraction = View.SceneViewInitOptions.OverridePrimaryResolutionFraction > 0.0 ? (View.SceneViewInitOptions.OverridePrimaryResolutionFraction * ViewFamily.SecondaryViewFraction) : ResolutionFraction;
 			GPixelRenderCounters.AddViewStatistics(ViewResolutionFraction, View.ViewRect.Size(), SecondaryViewRect.X * SecondaryViewRect.Y);
 		}
 	}
@@ -3411,6 +3694,7 @@ void FSceneRenderer::PrepareViewRectsForRendering()
 		for (int32 i = 0; i < Views.Num(); i++)
 		{
 			Views[i].ViewRect -= TopLeftShift;
+			Views[i].UpperBoundViewRect -= TopLeftShift;
 		}
 	}
 
@@ -3446,7 +3730,10 @@ void FSceneRenderer::PrepareViewRectsForRendering()
 				case 5: NewViewRectMin = FIntPoint(2 * Offset.X, 2 * Offset.Y); break;
 				}
 
-				View.ViewRect += QuantizeViewRectMin(NewViewRectMin) - View.ViewRect.Min;
+				const FIntPoint NewOffset = QuantizeViewRectMin(NewViewRectMin) - View.ViewRect.Min;
+
+				View.ViewRect += NewOffset;
+				View.UpperBoundViewRect += NewOffset;
 
 #if DO_CHECK || USING_CODE_ANALYSIS
 				check(View.VerifyMembersChecks());
@@ -3482,11 +3769,11 @@ void FSceneRenderer::PrepareViewRectsForRendering()
 						View.TemporalSourceView = &Views[0];
 					}
 				}
-				View.UnconstrainedViewRect = View.ViewRect;
+				View.UpperBoundViewRect = View.UnconstrainedViewRect = View.ViewRect;
 			}
 			else
 			{
-				View.ViewRect = View.UnscaledViewRect;
+				View.UpperBoundViewRect = View.ViewRect = View.UnscaledViewRect;
 			}
 		}	
 	}
@@ -3595,7 +3882,7 @@ struct FCrossGPUTarget
 	TArray<FCrossGPUTransfer> Transfers;
 };
 
-class FCrossGPUTransfersDeferred : public FRefCountBase
+class FCrossGPUTransfersDeferred : public UE::Private::FQueryableRefCountedObject
 {
 public:
 	TArray<FCrossGPUTarget> Targets;
@@ -3707,7 +3994,6 @@ void FSceneRenderer::DoCrossGPUTransfers(FRDGBuilder& GraphBuilder, FRDGTextureR
 	// Must be all GPUs because context redirector only supports single or all GPUs
 	RDG_GPU_MASK_SCOPE(GraphBuilder, FRHIGPUMask::All());
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, CrossGPUTransfers, "CrossGPUTransfers");
-	RDG_GPU_STAT_SCOPE(GraphBuilder, CrossGPUTransfers);
 
 	// Need to use this structure as an intermediate, because the RHI texture reference isn't available yet,
 	// and must be fetched inside the pass.
@@ -3825,7 +4111,6 @@ void FSceneRenderer::FlushCrossGPUFences(FRDGBuilder& GraphBuilder)
 	if (CrossGPUTransferFencesWait.Num() > 0)
 	{
 		RDG_EVENT_SCOPE_STAT(GraphBuilder, CrossGPUSync, "CrossGPUSync");
-		RDG_GPU_STAT_SCOPE(GraphBuilder, CrossGPUSync);
 
 		AddPass(GraphBuilder, RDG_EVENT_NAME("CrossGPUTransferSync"),
 			[LocalFenceDatas = MoveTemp(CrossGPUTransferFencesWait)](FRDGAsyncTask, FRHICommandList& RHICmdList)
@@ -3877,7 +4162,7 @@ void FSceneRenderer::ComputeFamilySize()
 		MaxFamilyY = FMath::Max(MaxFamilyY, FinalViewMaxY);
 
 		View.ViewRectWithSecondaryViews = View.ViewRect;
-		if (View.bIsMultiViewportEnabled)
+		if (View.IsInstancedStereo())
 		{
 			for (const FSceneView* SecondaryView : View.GetSecondaryViews())
 			{
@@ -3968,7 +4253,15 @@ IVisibilityTaskData* FSceneRenderer::OnRenderBegin(FRDGBuilder& GraphBuilder, co
 				// needs to be copied.  The FSceneTextures structure itself is pointer shared, and doesn't need to be copied.
 				for (FCustomRenderPassInfo& CustomRenderPass : Renderer->CustomRenderPassInfos)
 				{
-					CustomRenderPass.ViewFamily.SceneTexturesConfig = Renderer->ViewFamily.SceneTexturesConfig;
+					// If this is excluded from scene texture extents, it computes its own scene texture config, rather than copying.
+					if (CustomRenderPass.ViewFamily.Views[0]->bExcludeFromSceneTextureExtents)
+					{
+						InitializeSceneTexturesConfig(CustomRenderPass.ViewFamily.SceneTexturesConfig, CustomRenderPass.ViewFamily);
+					}
+					else
+					{
+						CustomRenderPass.ViewFamily.SceneTexturesConfig = Renderer->ViewFamily.SceneTexturesConfig;
+					}
 
 					// Custom Render Passes don't support MSAA.  If MSAA is enabled, the first Custom Render Pass will allocate a separate non-MSAA
 					// FSceneTextures, initialized using this config (see logic in the FSceneRenderer constructor that fills in CustomRenderPassInfos).
@@ -4021,6 +4314,9 @@ IVisibilityTaskData* FSceneRenderer::OnRenderBegin(FRDGBuilder& GraphBuilder, co
 			}
 		}
 
+		// This must be done after ViewExtension->PreRenderView_RenderThread performs any updates to the camera position
+		PrepareViewStatePrevFrameViewInfo();
+
 		if (ViewFamily.EngineShowFlags.LensDistortion && FPaniniProjectionConfig::IsEnabledByCVars())
 		{
 			const FPaniniProjectionConfig PaniniProjection = FPaniniProjectionConfig::ReadCVars();
@@ -4048,12 +4344,21 @@ IVisibilityTaskData* FSceneRenderer::OnRenderBegin(FRDGBuilder& GraphBuilder, co
 				}
 			}
 		}
+
+		// Notify the atmosphere system to update lights that are needed for this scene and all its renders.
+		SkyAtmosphereOnRenderBegin(*Scene, ViewFamily.EngineShowFlags);
 	
 		// Lighting is skipped when running ERendererOutput::DepthPrepassOnly
 		if (GetRendererOutput() == ERendererOutput::FinalSceneColor)
 		{
 			LightFunctionAtlas::OnRenderBegin(LightFunctionAtlas, *Scene, Views, ViewFamily);
 		}
+
+		// Notify the volumetric fog system that we start a new frame, deal with its state, etc.
+		VolumetricFogOnRenderBegin(*Scene, Views);
+
+		// Allow scene extensions to set up data that may be needed in the visibility task processing.
+		GetSceneExtensionsRenderers().PreVisibilityTasks(GraphBuilder);
 
 		VisibilityTaskData = LaunchVisibilityTasks(GraphBuilder.RHICmdList, *this, StaticMeshUpdateTask);
 
@@ -4184,13 +4489,12 @@ void FSceneRenderer::OnRenderFinish(FRDGBuilder& GraphBuilder, FRDGTextureRef Vi
 		const bool bRealTimeSkyCaptureButNothingToCapture = Scene->SkyLight && Scene->SkyLight->bRealTimeCaptureEnabled && (!Scene->HasSkyAtmosphere() && !Scene->HasVolumetricCloud() && (Views.Num() > 0 && !Views[0].bSceneHasSkyMaterial));
 
 		// Point light shadows are disabled by default on mobile platforms.
-		const bool bShowPointLightWarning = !IsMobilePlatform(ShaderPlatform) ? UsedWholeScenePointLightNames.Num() > 0 && !FReadOnlyCVARCache::EnablePointLightShadows(ShaderPlatform) : false;
+		const bool bShowPointLightWarning = !IsMobilePlatform(ShaderPlatform) ? bUsedPointLightWholeSceneShadow && !FReadOnlyCVARCache::EnablePointLightShadows(ShaderPlatform) : false;
 		const bool bShowShadowedLightOverflowWarning = Scene->OverflowingDynamicShadowedLights.Num() > 0;
 
 		const bool bLocalFogVolumeInSceneButProjectDisabled = Scene->HasAnyLocalFogVolume() && !ProjectSupportsLocalFogVolumes();
 		
 		const bool bLumenHasWarnings = Lumen::WriteWarnings(Scene, ViewFamily.EngineShowFlags, Views, /*FScreenMessageWriter*/ nullptr);
-		const bool bMegaLightsHasWarning = MegaLights::HasWarning(ViewFamily);
 
 		bool bNaniteEnabledButDisabledInProject = false;
 		bool bLocalExposureEnabledOnAnyView = false;
@@ -4284,7 +4588,7 @@ void FSceneRenderer::OnRenderFinish(FRDGBuilder& GraphBuilder, FRDGTextureRef Vi
 			|| bMobileMissingSkyMaterial || bSingleLayerWaterWarning || bLightFunctionAtlasOutOfSlotWarning || bShowDFDisabledWarning || bShowNoSkyAtmosphereComponentWarning || bFxDebugDraw
 			|| bLumenHasWarnings || bNaniteEnabledButNoAtomics || bNaniteEnabledButDisabledInProject || bNaniteDisabledButNoFallbackMeshes
 			|| bRealTimeSkyCaptureButNothingToCapture || bShowWaitingSkylight || bExpenssiveSkyLightRealTimeCaptureWithCloud
-			|| bShowLocalExposureDisabledWarning || bHasDelegateWarnings || bContactShadowIntensityCvarUsed || bLocalFogVolumeInSceneButProjectDisabled || bMegaLightsHasWarning
+			|| bShowLocalExposureDisabledWarning || bHasDelegateWarnings || bContactShadowIntensityCvarUsed || bLocalFogVolumeInSceneButProjectDisabled
 			;
 
 		for(int32 ViewIndex = 0;ViewIndex < Views.Num();ViewIndex++)
@@ -4300,6 +4604,8 @@ void FSceneRenderer::OnRenderFinish(FRDGBuilder& GraphBuilder, FRDGTextureRef Vi
 				bool bLocked = View.bIsLocked;
 				const bool bStereoView = IStereoRendering::IsStereoEyeView(View);
 				const bool bGPUSkinCacheVisualzationMode = SkinCache && ViewFamily.EngineShowFlags.VisualizeGPUSkinCache && View.CurrentGPUSkinCacheVisualizationMode != NAME_None;
+				const bool bMegaLightsHasWarning = MegaLights::HasWarning(View);
+				const bool bEyeAdaptationHasWarning = EyeAdaptation::WriteWarnings(Scene, View, /*Writer*/ nullptr);
 
 				// display a warning if an ambient cubemap uses non-angular mipmap filtering
 				bool bShowAmbientCubemapMipGenSettingsWarning = false;
@@ -4317,14 +4623,22 @@ void FSceneRenderer::OnRenderFinish(FRDGBuilder& GraphBuilder, FRDGTextureRef Vi
 					}
 				}
 #endif
-				if ((GAreScreenMessagesEnabled && !GEngine->bSuppressMapWarnings) && (bIsFrozen || bLocked || bStereoView || bShowAmbientCubemapMipGenSettingsWarning || bAnyWarning || bGPUSkinCacheVisualzationMode))
+				const bool bViewHasWarnings = bAnyWarning
+					|| bIsFrozen
+					|| bLocked
+					|| bStereoView
+					|| bShowAmbientCubemapMipGenSettingsWarning
+					|| bGPUSkinCacheVisualzationMode
+					|| bMegaLightsHasWarning
+					|| bEyeAdaptationHasWarning;
+
+				if ((GAreScreenMessagesEnabled && !GEngine->bSuppressMapWarnings) && bViewHasWarnings)
 				{
 					RDG_EVENT_SCOPE_CONDITIONAL(GraphBuilder, Views.Num() > 1, "View%d", ViewIndex);
 
 					const bool bPrimaryStereoView = IStereoRendering::IsAPrimaryView(View);
-					const bool bIsInstancedStereoEnabled = View.bIsInstancedStereoEnabled;
-					const bool bIsMultiViewportEnabled = View.bIsMultiViewportEnabled;
-					const bool bIsMobileMultiViewEnabled = View.bIsMobileMultiViewEnabled;
+					const bool bIsInstancedStereo = View.IsInstancedStereo();
+					const bool bIsMobileMultiViewEnabled = View.UsesMobileMultiViewShaders();
 
 					AddDrawCanvasPass(GraphBuilder, {}, View, Output,
 						[this, &View, SkinCache, bGPUSkinCacheVisualzationMode, ViewState,
@@ -4333,8 +4647,8 @@ void FSceneRenderer::OnRenderFinish(FRDGBuilder& GraphBuilder, FRDGTextureRef Vi
 						bShowMobileLowQualityLightmapWarning, bShowMobileDynamicCSMWarning, bMobileMissingSkyMaterial, 
 						bSingleLayerWaterWarning, bLightFunctionAtlasOutOfSlotWarning, bShowNoSkyAtmosphereComponentWarning, bFxDebugDraw, FXInterface,
 						bShowLocalExposureDisabledWarning, bNaniteEnabledButNoAtomics, bNaniteEnabledButDisabledInProject, bNaniteDisabledButNoFallbackMeshes, bRealTimeSkyCaptureButNothingToCapture, bShowWaitingSkylight,
-						bShowAmbientCubemapMipGenSettingsWarning, bLocalFogVolumeInSceneButProjectDisabled, bLumenHasWarnings, bMegaLightsHasWarning,
-						bStereoView, bPrimaryStereoView, bIsInstancedStereoEnabled, bIsMultiViewportEnabled, bIsMobileMultiViewEnabled, bContactShadowIntensityCvarUsed, bExpenssiveSkyLightRealTimeCaptureWithCloud]
+						bShowAmbientCubemapMipGenSettingsWarning, bLocalFogVolumeInSceneButProjectDisabled, bLumenHasWarnings, bMegaLightsHasWarning, bEyeAdaptationHasWarning,
+						bStereoView, bPrimaryStereoView, bIsInstancedStereo, bIsMobileMultiViewEnabled, bContactShadowIntensityCvarUsed, bExpenssiveSkyLightRealTimeCaptureWithCloud]
 						(FCanvas& Canvas)
 					{
 						// so it can get the screen size
@@ -4343,7 +4657,7 @@ void FSceneRenderer::OnRenderFinish(FRDGBuilder& GraphBuilder, FRDGTextureRef Vi
 						if (bIsFrozen)
 						{
 							static const FText StateText = NSLOCTEXT("SceneRendering", "RenderingFrozen", "Rendering frozen...");
-							Writer.DrawLine(StateText, 10, FLinearColor(0.8, 1.0, 0.2, 1.0));
+							Writer.DrawLine(StateText, 10, FLinearColor(0.8f, 1.0f, 0.2f, 1.0f));
 						}
 						if (bShowPrecomputedVisibilityWarning)
 						{
@@ -4392,12 +4706,8 @@ void FSceneRenderer::OnRenderFinish(FRDGBuilder& GraphBuilder, FRDGTextureRef Vi
 						}
 						if (bShowPointLightWarning)
 						{
-							static const FText Message = NSLOCTEXT("Renderer", "PointLight", "PROJECT DOES NOT SUPPORT WHOLE SCENE POINT LIGHT SHADOWS: ");
+							static const FText Message = NSLOCTEXT("Renderer", "PointLight", "A shadow casting point light is present but the project does not support whole scene point light shadows");
 							Writer.DrawLine(Message);
-							for (const FString& LightName : UsedWholeScenePointLightNames)
-							{
-								Writer.DrawLine(FText::FromString(LightName), 35);
-							}
 						}
 						if (bShowShadowedLightOverflowWarning)
 						{
@@ -4442,7 +4752,7 @@ void FSceneRenderer::OnRenderFinish(FRDGBuilder& GraphBuilder, FRDGTextureRef Vi
 						if (bLocked)
 						{
 							static const FText Message = NSLOCTEXT("Renderer", "ViewLocked", "VIEW LOCKED");
-							Writer.DrawLine(Message, 10, FLinearColor(0.8, 1.0, 0.2, 1.0));
+							Writer.DrawLine(Message, 10, FLinearColor(0.8f, 1.0f, 0.2f, 1.0f));
 						}
 
 						if (bSingleLayerWaterWarning)
@@ -4463,12 +4773,17 @@ void FSceneRenderer::OnRenderFinish(FRDGBuilder& GraphBuilder, FRDGTextureRef Vi
 
 						if (bMegaLightsHasWarning)
 						{
-							MegaLights::WriteWarnings(ViewFamily, Writer);
+							MegaLights::WriteWarnings(View, Writer);
+						}
+
+						if (bEyeAdaptationHasWarning)
+						{
+							EyeAdaptation::WriteWarnings(Scene, View, &Writer);
 						}
 
 						if (bNaniteEnabledButNoAtomics)
 						{
-							FString NaniteError = TEXT("Nanite is used in the scene but not supported by your graphics hardware and/or driver. Meshes will not render using Nanite.");
+							FString NaniteError = "Nanite is used in the scene but not supported by your graphics hardware and/or driver. Meshes will not render using Nanite.";
 							Writer.DrawLine(FText::FromString(NaniteError));
 						}
 
@@ -4511,28 +4826,18 @@ void FSceneRenderer::OnRenderFinish(FRDGBuilder& GraphBuilder, FRDGTextureRef Vi
 #if !UE_BUILD_SHIPPING
 						if (bStereoView)
 						{
-							const TCHAR* SecondaryOrInstanced = bIsInstancedStereoEnabled ? TEXT("Instanced") : TEXT("Secondary");
+							const TCHAR* SecondaryOrInstanced = bIsInstancedStereo || bIsMobileMultiViewEnabled ? TEXT("Instanced") : TEXT("Secondary");
 							FString ViewIdString = FString::Printf(TEXT("StereoView: %s"), bPrimaryStereoView ? TEXT("Primary") : SecondaryOrInstanced);
 							Writer.DrawLine(FText::FromString(ViewIdString));
 
-							// display information (in the primary view only) about the particular method used
+							// Display information (in the primary view only) about the particular method used
 							if (bPrimaryStereoView)
 							{
 								const TCHAR* Technique = TEXT("Splitscreen-like");
-								if (bIsInstancedStereoEnabled)
+
+								if (bIsInstancedStereo)
 								{
-									if (bIsMultiViewportEnabled)
-									{
-										Technique = TEXT("Multi-viewport");
-									}
-									else if (bIsMobileMultiViewEnabled)
-									{
-										Technique = TEXT("Multi-view (mobile, fallback)");
-									}
-									else
-									{
-										Technique = TEXT("Instanced, clip planes (deprecated, if you see this, it must be a bug)");
-									}
+									Technique = TEXT("Instanced-Stereo");
 								}
 								else if (bIsMobileMultiViewEnabled)
 								{
@@ -4551,7 +4856,7 @@ void FSceneRenderer::OnRenderFinish(FRDGBuilder& GraphBuilder, FRDGTextureRef Vi
 						{
 							const FLinearColor OrangeColor = FColor::Orange;
 
-							FString String = TEXT("Sky Light waiting on ");
+							FString String = "Sky Light waiting on ";
 							bool bAddComma = false;
 							if (SkyLight->bCubemapSkyLightWaitingForCubeMapTexture)
 							{
@@ -4707,6 +5012,7 @@ void FSceneRenderer::SetupMeshPass(FViewInfo& View, FExclusiveDepthStencil::Type
 	TRACE_CPUPROFILER_EVENT_SCOPE(FSceneRenderer::SetupMeshPass);
 
 	const EShadingPath ShadingPath = GetFeatureLevelShadingPath(Scene->GetFeatureLevel());
+	FSceneCullingRenderer* SceneCullingRenderer = GetSceneExtensionsRenderers().GetRendererPtr<FSceneCullingRenderer>();
 
 	for (int32 PassIndex = 0; PassIndex < EMeshPass::Num; PassIndex++)
 	{
@@ -4758,7 +5064,7 @@ void FSceneRenderer::SetupMeshPass(FViewInfo& View, FExclusiveDepthStencil::Type
 			// Only apply instancing for ISR to main view passes
 			const bool bIsMainViewPass = (FPassProcessorManager::GetPassFlags(ShadingPath, PassType) & EMeshPassFlags::MainView) != EMeshPassFlags::None;
 
-			EInstanceCullingMode InstanceCullingMode = bIsMainViewPass && View.IsInstancedStereoPass() ? EInstanceCullingMode::Stereo : EInstanceCullingMode::Normal;
+			EInstanceCullingMode InstanceCullingMode = bIsMainViewPass && View.IsInstancedStereo() ? EInstanceCullingMode::Stereo : EInstanceCullingMode::Normal;
 			if (InstanceCullingMode == EInstanceCullingMode::Stereo)
 			{
 				check(View.GetInstancedView() != nullptr);
@@ -4767,13 +5073,21 @@ void FSceneRenderer::SetupMeshPass(FViewInfo& View, FExclusiveDepthStencil::Type
 			
 			EInstanceCullingFlags CullingFlags = EInstanceCullingFlags::None;
 
+#if WITH_EDITOR
+			if (PassType == EMeshPass::EditorSelection)
+			{
+				CullingFlags |= EInstanceCullingFlags::DrawOnlySelected;
+			}
+#endif
+
 			// TODO: Maybe this should be configured somewhere else?
 			const bool bAllowInstanceOcclusionCulling = PassType != EMeshPass::CustomDepth;
 
+			FSceneCullingRendererHierarchicalCullingQuery* HierarchicalCullingQuery = SceneCullingRenderer ? SceneCullingRenderer->GetPrimaryViewHierarchicalCullingQuery(View.SceneRendererPrimaryViewId) : nullptr;
 			Pass.DispatchPassSetup(
 				Scene,
 				View,
-				FInstanceCullingContext(GetMeshPassName(PassType), ShaderPlatform, &InstanceCullingManager, ViewIds, bAllowInstanceOcclusionCulling ? View.PrevViewInfo.HZB : nullptr, InstanceCullingMode, CullingFlags),
+				FInstanceCullingContext(GetMeshPassName(PassType), ShaderPlatform, &InstanceCullingManager, ViewIds, bAllowInstanceOcclusionCulling ? View.PrevViewInfo.HZB : nullptr, InstanceCullingMode, CullingFlags, EBatchProcessingMode::UnCulled, HierarchicalCullingQuery),
 				PassType,
 				BasePassDepthStencilAccess,
 				MeshPassProcessor,
@@ -4869,6 +5183,12 @@ void FSceneRenderer::UpdatePrimitiveIndirectLightingCacheBuffers(FRHICommandList
 /*-----------------------------------------------------------------------------
 	FRendererModule
 -----------------------------------------------------------------------------*/
+
+TRDGUniformBufferRef<FSceneUniformParameters> GetSceneUniformBufferRef(FRDGBuilder& GraphBuilder, const FSceneView& View)
+{
+	ISceneRenderer* SceneRender = View.Family ? View.Family->GetSceneRenderer() : nullptr;
+	return SceneRender ? SceneRender->GetSceneUniformBufferRef(GraphBuilder) : nullptr;
+}
 
 UE::Renderer::Private::IShadowInvalidatingInstances *FSceneRenderer::GetShadowInvalidatingInstancesInterface(const FSceneView *SceneView)
 {
@@ -5232,17 +5552,11 @@ void FRendererModule::PostRenderAllViewports()
 	++GFrameNumber;
 
 #if RHI_RAYTRACING
-	// Update the resource state after all viewports are done with rendering - all info collected for all views
-	Nanite::FCoarseMeshStreamingManager* CoarseMeshSM = IStreamingManager::Get().GetNaniteCoarseMeshStreamingManager();
+	UE::RenderCommandPipe::FSyncScope SyncScope;
 
 	ENQUEUE_RENDER_COMMAND(PostRenderAllViewports_RenderThread)(
- 		[CoarseMeshSM](FRHICommandListImmediate& RHICmdList)
+ 		[](FRHICommandListImmediate& RHICmdList)
  		{
-			if (CoarseMeshSM)
-			{
-				CoarseMeshSM->UpdateResourceStates();
-			}
-
  			GRayTracingGeometryManager->Tick(RHICmdList);
  		});
 #endif //#if RHI_RAYTRACING
@@ -5324,8 +5638,8 @@ void FRendererModule::RenderPostOpaqueExtensions(
 
 			check(IsInRenderingThread());
 			FPostOpaqueRenderParameters RenderParameters;
-			RenderParameters.ViewMatrix = View.ViewMatrices.GetViewMatrix();
-			RenderParameters.ProjMatrix = View.ViewMatrices.GetProjectionMatrix();
+			RenderParameters.ViewMatrix = View.ViewMatrices.GetWorldToView();
+			RenderParameters.ProjMatrix = View.ViewMatrices.GetViewToClip();
 			RenderParameters.ColorTexture = SceneTextures.Color.Target;
 			RenderParameters.DepthTexture = SceneTextures.Depth.Target;
 			RenderParameters.NormalTexture = SceneTextures.GBufferA;
@@ -5362,8 +5676,8 @@ void FRendererModule::RenderOverlayExtensions(
 			RDG_GPU_MASK_SCOPE(GraphBuilder, View.GPUMask);
 
 			FPostOpaqueRenderParameters RenderParameters;
-			RenderParameters.ViewMatrix = View.ViewMatrices.GetViewMatrix();
-			RenderParameters.ProjMatrix = View.ViewMatrices.GetProjectionMatrix();
+			RenderParameters.ViewMatrix = View.ViewMatrices.GetWorldToView();
+			RenderParameters.ProjMatrix = View.ViewMatrices.GetViewToClip();
 			RenderParameters.ColorTexture = SceneTextures.Color.Target;
 			RenderParameters.DepthTexture = SceneTextures.Depth.Target;
 			RenderParameters.SmallDepthTexture = SceneTextures.SmallDepth;
@@ -5389,7 +5703,7 @@ void FRendererModule::RenderPostResolvedSceneColorExtension(FRDGBuilder& GraphBu
 class FScenePrimitiveRenderingContext : public IScenePrimitiveRenderingContext
 {
 public:
-	FScenePrimitiveRenderingContext(FRDGBuilder& InGraphBuilder, FScene& Scene, FSceneViewFamily* InViewFamily = nullptr) :
+	FScenePrimitiveRenderingContext(FRDGBuilder& InGraphBuilder, FScene& Scene, FSceneViewFamily* InViewFamily = nullptr, EBeginScenePrimitiveRenderingFlags BeginScenePrimitiveRenderingFlags = EBeginScenePrimitiveRenderingFlags::All) :
 		GraphBuilder(InGraphBuilder),
 		GPUScene(Scene.GPUScene),
 		GPUSceneDynamicContext(GPUScene),
@@ -5402,7 +5716,11 @@ public:
 			ViewFamily->SetSceneRenderer(&Renderer);
 		}
 
-		Scene.UpdateAllPrimitiveSceneInfos(GraphBuilder);
+		if (EnumHasAllFlags(BeginScenePrimitiveRenderingFlags, EBeginScenePrimitiveRenderingFlags::UpdateScenePrimitives))
+		{
+			Scene.UpdateAllPrimitiveSceneInfos(GraphBuilder);
+		}
+		
 		GPUScene.BeginRender(GraphBuilder, GPUSceneDynamicContext);
 
 		GPUScene.FillSceneUniformBuffer(GraphBuilder, Renderer.GetSceneUniforms());
@@ -5434,24 +5752,24 @@ public:
 };
 
 
-IScenePrimitiveRenderingContext* FRendererModule::BeginScenePrimitiveRendering(FRDGBuilder &GraphBuilder, FSceneViewFamily* ViewFamily)
+IScenePrimitiveRenderingContext* FRendererModule::BeginScenePrimitiveRendering(FRDGBuilder &GraphBuilder, FSceneViewFamily* ViewFamily, EBeginScenePrimitiveRenderingFlags BeginScenePrimitiveRenderingFlags)
 {
 	check(ViewFamily);
 	check(ViewFamily->Scene);
 	FScene* Scene = ViewFamily->Scene->GetRenderScene();
 	check(Scene);
 
-	FScenePrimitiveRenderingContext* ScenePrimitiveRenderingContext = new FScenePrimitiveRenderingContext(GraphBuilder, *Scene, ViewFamily);
+	FScenePrimitiveRenderingContext* ScenePrimitiveRenderingContext = new FScenePrimitiveRenderingContext(GraphBuilder, *Scene, ViewFamily, BeginScenePrimitiveRenderingFlags);
 
 	return ScenePrimitiveRenderingContext;
 }
 
-IScenePrimitiveRenderingContext* FRendererModule::BeginScenePrimitiveRendering(FRDGBuilder &GraphBuilder, FSceneInterface& InScene)
+IScenePrimitiveRenderingContext* FRendererModule::BeginScenePrimitiveRendering(FRDGBuilder &GraphBuilder, FSceneInterface& InScene, EBeginScenePrimitiveRenderingFlags BeginScenePrimitiveRenderingFlags)
 {
 	FScene* Scene = InScene.GetRenderScene();
 	check(Scene);
 
-	FScenePrimitiveRenderingContext* ScenePrimitiveRenderingContext = new FScenePrimitiveRenderingContext(GraphBuilder, *Scene);
+	FScenePrimitiveRenderingContext* ScenePrimitiveRenderingContext = new FScenePrimitiveRenderingContext(GraphBuilder, *Scene, nullptr, BeginScenePrimitiveRenderingFlags);
 
 	return ScenePrimitiveRenderingContext;
 }
@@ -5459,6 +5777,11 @@ IScenePrimitiveRenderingContext* FRendererModule::BeginScenePrimitiveRendering(F
 IMaterialCacheTagProvider* FRendererModule::GetMaterialCacheTagProvider()
 {
 	return &FMaterialCacheTagProvider::Get();
+}
+
+IMaterialCacheVirtualTextureAllocator* FRendererModule::GetMaterialCacheVirtualTextureAllocator()
+{
+	return &FMaterialCacheVirtualTextureAllocator::Get();
 }
 
 IAllocatedVirtualTexture* FRendererModule::AllocateVirtualTexture(FRHICommandListBase& RHICmdList, const FAllocatedVTDescription& Desc)
@@ -5546,22 +5869,31 @@ void FRendererModule::LockVirtualTextureTiles(FVirtualTextureProducerHandle Prod
 void FRendererModule::SetVirtualTextureRequestRecordBuffer(uint64 Handle)
 {
 #if WITH_EDITOR
-	FVirtualTextureSystem::Get().SetVirtualTextureRequestRecordBuffer(Handle);
+	FVirtualTextureSystem::Get().SetRequestRecordBuffer(Handle);
 #endif
 }
 
-uint64 FRendererModule::GetVirtualTextureRequestRecordBuffer(TSet<uint64>& OutPageRequests)
+uint64 FRendererModule::GetVirtualTextureRequestRecordBuffer(TMap<uint64, uint32>& OutRequestData)
 {
 #if WITH_EDITOR
-	return FVirtualTextureSystem::Get().GetVirtualTextureRequestRecordBuffer(OutPageRequests);
+	return FVirtualTextureSystem::Get().GetRequestRecordBuffer(OutRequestData);
 #else
 	return (uint64)-1;
 #endif
 }
 
-void FRendererModule::RequestVirtualTextureTiles(TArray<uint64>&& InPageRequests)
+void FRendererModule::PackVirtualTextureRequestsToStream(TMap<uint64, uint32> const& InPageRequests, TArray<uint32>& OutRequestStream)
 {
-	FVirtualTextureSystem::Get().RequestRecordedTiles(MoveTemp(InPageRequests));
+#if WITH_EDITOR
+	FVirtualTextureSystem::PackRequestsToStream(InPageRequests, OutRequestStream);
+#else
+	OutRequestStream.Reset();
+#endif
+}
+
+void FRendererModule::RequestVirtualTextureTiles(TArray<uint32>&& InRequestStream, FIntPoint const& InCaptureResolution)
+{
+	FVirtualTextureSystem::Get().RequestRecordedTiles(MoveTemp(InRequestStream), InCaptureResolution);
 }
 
 void FRendererModule::FlushVirtualTextureCache()
@@ -5599,7 +5931,7 @@ void FRendererModule::SyncVirtualTextureUpdates(FRHICommandListImmediate& RHICmd
 	GraphBuilder.Execute();
 }
 
-uint64 FRendererModule::GetNaniteRequestRecordBuffer(TArray<uint32>& OutPageRequests)
+uint64 FRendererModule::GetNaniteRequestRecordBuffer(TMap<uint64, uint32>& OutPageRequests)
 {
 #if WITH_EDITOR
 	return Nanite::GStreamingManager.GetRequestRecordBuffer(OutPageRequests);
@@ -5615,9 +5947,18 @@ void FRendererModule::SetNaniteRequestRecordBuffer(uint64 Handle)
 #endif
 }
 
-void FRendererModule::RequestNanitePages(TArrayView<uint32> RequestData)
+void FRendererModule::PackNaniteRequestsToStream(TMap<uint64, uint32> const& InPageRequests, TArray<uint32>& OutRequestStream)
 {
-	Nanite::GStreamingManager.RequestNanitePages(RequestData);
+#if WITH_EDITOR
+	Nanite::FStreamingManager::PackRequestsToStream(InPageRequests, OutRequestStream);
+#else
+	OutRequestStream.Reset();
+#endif 
+}
+
+void FRendererModule::RequestNanitePages(TArray<uint32>&& InRequestStream)
+{
+	Nanite::GStreamingManager.RequestNanitePages(MoveTemp(InRequestStream));
 }
 
 void FRendererModule::PrefetchNaniteResource(const Nanite::FResources* Resource, uint32 NumFramesUntilRender)
@@ -5790,7 +6131,7 @@ static void DisplayInternals(FRDGBuilder& GraphBuilder, FViewInfo& InView)
 
 			CANVAS_HEADER(TEXT("View:"))
 			CANVAS_LINE(false, TEXT("  TemporalJitter: %.2f/%.2f"), ViewInfo.TemporalJitterPixels.X, ViewInfo.TemporalJitterPixels.Y)
-			CANVAS_LINE(false, TEXT("  ViewProjectionMatrix Hash: %x"), InView.ViewMatrices.GetViewProjectionMatrix().ComputeHash())
+			CANVAS_LINE(false, TEXT("  ViewProjectionMatrix Hash: %x"), InView.ViewMatrices.GetWorldToClip().ComputeHash())
 			CANVAS_LINE(false, TEXT("  ViewLocation: %s"), *InView.ViewLocation.ToString())
 			CANVAS_LINE(false, TEXT("  ViewRotation: %s"), *InView.ViewRotation.ToString())
 			CANVAS_LINE(false, TEXT("  ViewRect: %s"), *ViewInfo.ViewRect.ToString())
@@ -5825,26 +6166,19 @@ TSharedRef<ISceneViewExtension, ESPMode::ThreadSafe> GetRendererViewExtension()
 
 void FSceneRenderer::SetStereoViewport(FRHICommandList& RHICmdList, const FViewInfo& View, float ViewportScale)
 {
-	if (View.IsInstancedStereoPass())
+	if (View.IsInstancedStereo() && IStereoRendering::IsAPrimaryView(View))
 	{
-		if (View.bIsMultiViewportEnabled)
-		{
-			const FViewInfo& LeftView = View;
-			const uint32 LeftMinX = LeftView.ViewRect.Min.X * ViewportScale;
-			const uint32 LeftMaxX = LeftView.ViewRect.Max.X * ViewportScale;
-			const uint32 LeftMaxY = LeftView.ViewRect.Max.Y * ViewportScale;
+		const FViewInfo& LeftView = View;
+		const uint32 LeftMinX = LeftView.ViewRect.Min.X * ViewportScale;
+		const uint32 LeftMaxX = LeftView.ViewRect.Max.X * ViewportScale;
+		const uint32 LeftMaxY = LeftView.ViewRect.Max.Y * ViewportScale;
 
-			const FViewInfo& RightView = static_cast<const FViewInfo&>(*View.GetInstancedView());
-			const uint32 RightMinX = RightView.ViewRect.Min.X * ViewportScale;
-			const uint32 RightMaxX = RightView.ViewRect.Max.X * ViewportScale;
-			const uint32 RightMaxY = RightView.ViewRect.Max.Y * ViewportScale;
+		const FViewInfo& RightView = static_cast<const FViewInfo&>(*View.GetInstancedView());
+		const uint32 RightMinX = RightView.ViewRect.Min.X * ViewportScale;
+		const uint32 RightMaxX = RightView.ViewRect.Max.X * ViewportScale;
+		const uint32 RightMaxY = RightView.ViewRect.Max.Y * ViewportScale;
 
-			RHICmdList.SetStereoViewport(LeftMinX, RightMinX, 0, 0, 0.0f, LeftMaxX, RightMaxX, LeftMaxY, RightMaxY, 1.0f);
-		}
-		else
-		{
-			RHICmdList.SetViewport(View.ViewRectWithSecondaryViews.Min.X * ViewportScale, View.ViewRectWithSecondaryViews.Min.Y * ViewportScale, 0.0f, View.ViewRectWithSecondaryViews.Max.X * ViewportScale, View.ViewRectWithSecondaryViews.Max.Y * ViewportScale, 1.0f);
-		}
+		RHICmdList.SetStereoViewport(LeftMinX, RightMinX, 0, 0, 0.0f, LeftMaxX, RightMaxX, LeftMaxY, RightMaxY, 1.0f);
 	}
 	else
 	{
@@ -6288,6 +6622,12 @@ void CreateQuarterResolutionDepthMinAndMaxFromDepthTexture(FRDGBuilder& GraphBui
 		const FScreenPassRenderTarget QuarterResDepthTexture(OutQuarterResMinMax, GetDownscaledRect(GetDownscaledRect(View.ViewRect, DownscaleFactor), DownscaleFactor), View.DecayLoadAction(ERenderTargetLoadAction::ENoAction));
 		AddDownsampleDepthPass(GraphBuilder, View, HalfResDepthPassTexture, QuarterResDepthTexture, EDownsampleDepthFilter::MinAndMaxDepthFromMinAndMaxDepth);
 	}
+}
+
+bool IsDeferredPrimitiveAlphaHoldoutSupported()
+{
+	// Read-only cvar is expected to match SUPPORT_PRIMITIVE_ALPHA_HOLDOUT shader definition
+	return CVarPrimitiveAlphaHoldoutSupport.GetValueOnRenderThread();
 }
 
 bool IsPrimitiveAlphaHoldoutEnabled(const FViewInfo& View)

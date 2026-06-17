@@ -28,9 +28,9 @@ namespace
 		
 		TSharedRef<TJsonWriter<TCHAR>> JsonWriter = TJsonWriterFactory<TCHAR>::Create(&JsonStr);
 		TSharedRef<FJsonObject> JsonObject = MakeShareable(new FJsonObject);;
-		JsonObject->SetField("width", MakeShared<FJsonValueNumber>(InDataResolution.Width));
-		JsonObject->SetField("height", MakeShared<FJsonValueNumber>(InDataResolution.Height));
-		JsonObject->SetField("bpp", MakeShared<FJsonValueNumber>(InBitsPerPixel));
+		JsonObject->SetField(TEXT("width"), MakeShared<FJsonValueNumber>(InDataResolution.Width));
+		JsonObject->SetField(TEXT("height"), MakeShared<FJsonValueNumber>(InDataResolution.Height));
+		JsonObject->SetField(TEXT("bpp"), MakeShared<FJsonValueNumber>(InBitsPerPixel));
 
 		if (FJsonSerializer::Serialize<TCHAR>(JsonObject, JsonWriter))
 		{

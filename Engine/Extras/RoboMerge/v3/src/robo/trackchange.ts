@@ -2,7 +2,7 @@
 
 import { ContextualLogger } from '../common/logger';
 import { DescribeResult, isExecP4Error, PerforceContext } from '../common/perforce';
-import { Node } from './graph';
+import { Graph, Node } from './graph';
 import { NodeBotInterface } from './bot-interfaces';
 import { RoboMerge } from './robo';
 import { Status } from './status';
@@ -45,6 +45,43 @@ interface GatherOptions {
     lastCL?: TrackedCL,
     initialSubmit?: boolean
     inSourceChain?: boolean
+}
+
+function isBotVisibleToUser(botName: string, graph: Graph, userTags: Set<string>, logger: ContextualLogger) {
+    const bg = graph.branchGraphAliases.get(botName.toUpperCase())
+    return bg ? Status.includeBranch(bg.config.visibility, userTags, logger) : false
+}
+
+function buildReconsiderInfo(node: Node, graph: Graph, userTags: Set<string>, botFilter: string[], logger: ContextualLogger) {
+    const byBot = new Map<string, {node: string, targets: {edgeName: string, stream: string}[]}>()
+    for (const edge of graph.getEdgesBySource(node)) {
+        const nodeBot = edge.sourceAnnotation as NodeBotInterface
+        const botName = edge.bot as string
+        if (botFilter.length > 0 && !botFilter.includes(botName)) continue
+
+        // Use the authoritative branchGraphAliases registry to check source bot visibility
+        if (!isBotVisibleToUser(botName, graph, userTags, logger)) continue
+
+        // Also check the target stream is visible: it must appear as a source in at least
+        // one visible bot. If the target has no outgoing edges (leaf node) we allow it
+        // through since the source bot visibility check above is sufficient.
+        const targetOutEdges = [...graph.getEdgesBySource(edge.target)]
+        if (targetOutEdges.length > 0) {
+            const targetVisible = targetOutEdges.some(te =>
+                isBotVisibleToUser(te.bot as string, graph, userTags, logger))
+            if (!targetVisible) continue
+        }
+
+        if (!byBot.has(botName)) {
+            byBot.set(botName, {node: nodeBot.branch.name, targets: []})
+        }
+        byBot.get(botName)!.targets.push({
+            edgeName: edge.targetName,
+            stream: edge.target.stream as string
+        })
+    }
+    if (byBot.size === 0) return undefined
+    return [...byBot.entries()].map(([bot, info]) => ({bot, node: info.node, targets: info.targets}))
 }
 
 export async function trackChange(robo: RoboMerge, logger: ContextualLogger, initialCL: TrackedCL, userTags: Set<string>, filters: TrackFilters) {
@@ -104,7 +141,7 @@ export async function trackChange(robo: RoboMerge, logger: ContextualLogger, ini
             const rootDir = `${desc.path.slice(0,-3)}*@=${clToConsider.cl}`
             const FILES_PER_DIR = 5
             const DIRS_PER_SLICE = 5
-            const filesPromises = [p4.files(rootDir, FILES_PER_DIR)]
+            const filesPromises = [p4.files(rootDir, FILES_PER_DIR).catch(() => { return []})]
             const dirs = await p4.dirs(rootDir)
             let fpIndex = 0
             let dirSliceBegin = 0
@@ -192,14 +229,15 @@ export async function trackChange(robo: RoboMerge, logger: ContextualLogger, ini
                     sourceChain.push(parentCL)
                 }
                 else {
-                    for (const entry of desc.entries) {
+                    for (let i = 0; i < desc.entries.length; i++) {
+                        const entry = desc.entries[i]
                         // integrated for move/delete will point at the paired move/add not where it was merged to in another stream, so not useful to evaluate it
                         if (entry.action != 'move/delete') {
                             // Do an integrated check
                             const integrated = (await p4.integrated(null, entry.depotFile))
-                                                        .filter(   x => x.how.includes('from') 
-                                                                && x.toFile == entry.depotFile 
-                                                                && x.endToRev == `#${entry.rev}` 
+                                                        .filter(   x => x.how.includes('from')
+                                                                && x.toFile == entry.depotFile
+                                                                && x.endToRev == `#${entry.rev}`
                                                                 && getStreamFromPath(x.toFile) != getStreamFromPath(x.fromFile))
                             if (integrated.length > 0) {
                                 const fstat = await p4.fstat(null, `${integrated[0].fromFile}${integrated[0].endFromRev}`)
@@ -270,6 +308,7 @@ export async function trackChange(robo: RoboMerge, logger: ContextualLogger, ini
         }
 
         const externalServerTargets: Node[] = []
+        let sameServerTargets: Node[] = []
         let includeInResults = false
         let hasAutomergeTarget = false
         let streamDisplayName = ""
@@ -293,7 +332,10 @@ export async function trackChange(robo: RoboMerge, logger: ContextualLogger, ini
                         hasAutomergeTarget = edge.source.stream == changeToConsider.node.stream
                     }
                 }
-                if (!PerforceContext.sameServerID(clToConsider.serverId, edge.target.serverID)) {
+                if (PerforceContext.sameServerID(clToConsider.serverId, edge.target.serverID)) {
+                    sameServerTargets.push(edge.target)
+                }
+                else {
                     externalServerTargets.push(edge.target)
                 }
             }
@@ -328,17 +370,19 @@ export async function trackChange(robo: RoboMerge, logger: ContextualLogger, ini
             if (entry.action != 'move/delete') {
                 for (let i=externalServerTargets.length-1; i>=0; i--) {
                     const externalTarget = externalServerTargets[i]
-                    const externalP4 = PerforceContext.getServerContext(logger, externalTarget.serverID)
-                    const streamName = getStreamFromPath(changeToConsider.node!.stream)
-                    const targetPath = entry.depotFile.replace(streamName || changeToConsider.node!.stream, externalTarget.stream)
-                    const changes = await externalP4.changes(targetPath, 0)
-                    for (let change of changes) {
-                        if (change.desc.includes(clToConsider.cl.toString())) {
-                            const newChangeToConsider = {cl: change.change, serverId: externalTarget.serverID}
-                            changeToConsider.destCLs.push(newChangeToConsider)
-                            await gatherCLInfo(newChangeToConsider, {parentCL: clToConsider})
-                            externalServerTargets.splice(i, 1)
-                            break
+                    if (externalTarget.stream.startsWith('//')) {
+                        const externalP4 = PerforceContext.getServerContext(logger, externalTarget.serverID)
+                        const streamName = getStreamFromPath(changeToConsider.node!.stream)
+                        const targetPath = entry.depotFile.replace(streamName || changeToConsider.node!.stream, externalTarget.stream)
+                        const changes = await externalP4.changes(targetPath)
+                        for (let change of changes) {
+                            if (change.desc.includes(clToConsider.cl.toString())) {
+                                const newChangeToConsider = {cl: change.change, serverId: externalTarget.serverID}
+                                changeToConsider.destCLs.push(newChangeToConsider)
+                                await gatherCLInfo(newChangeToConsider, {parentCL: clToConsider})
+                                externalServerTargets.splice(i, 1)
+                                break
+                            }
                         }
                     }
                 }
@@ -347,6 +391,9 @@ export async function trackChange(robo: RoboMerge, logger: ContextualLogger, ini
                     const integrated = await p4.integrated(null, entry.depotFile, {intoOnly: true, startCL: clToConsider.cl})
                     if (integrated.length > 0) {
                         for (let integ of integrated) {
+                            if (getStreamFromPath(integ.fromFile) === getStreamFromPath(integ.toFile)) {
+                                continue  // same-stream integration — backout/revert, not a forward merge
+                            }
                             const startToRev = integ.startToRev == "#none" ? 0 : parseInt(integ.startToRev.slice(1))
                             const endToRev = parseInt(integ.endToRev.slice(1))
                             if (entry.rev <= endToRev && entry.rev > startToRev)
@@ -369,7 +416,7 @@ export async function trackChange(robo: RoboMerge, logger: ContextualLogger, ini
                     }
                 }
 
-                if (!runIntegrated && externalServerTargets.length > 0) {
+                if (!runIntegrated && externalServerTargets.length == 0) {
                     break
                 }
             }
@@ -381,6 +428,48 @@ export async function trackChange(robo: RoboMerge, logger: ContextualLogger, ini
                 await getMoreDescEntries(p4, clToConsider, changeToConsider.desc)
             }
         }
+
+        // Fallback for same-server targets not found via p4 integrated (e.g. conflict resolutions
+        // where the user converted integrated files to edits, leaving no p4 integration records).
+        sameServerTargets = sameServerTargets.filter(target =>
+            !changeToConsider.destCLs.some(cl => { const n = changes.get(cl)?.node; return n && typeof n !== 'string' && n.stream === target.stream })
+        )
+        if (sameServerTargets.length > 0) {
+            for (const entry of changeToConsider.desc.entries) {
+                if (entry.action != 'move/delete') {
+                    const srcStream = getStreamFromPath(entry.depotFile)
+                    if (srcStream) {
+                        for (let i=sameServerTargets.length-1; i>=0; i--) {
+                            const targetStream = sameServerTargets[i].stream
+                            if (targetStream.startsWith('//')) {
+                                const targetPath = entry.depotFile.replace(srcStream, targetStream)
+                                const targetCLs = await p4.changes(targetPath, {since: clToConsider.cl})
+                                for (const targetCL of targetCLs) {
+                                    if (targetCL.desc.includes(clToConsider.cl.toString())) {
+                                        const newCL = {cl: targetCL.change, serverId: clToConsider.serverId}
+                                        if (!changeToConsider.destCLs.some(cl => compareTrackedCL(cl, newCL))) {
+                                            changeToConsider.destCLs.push(newCL)
+                                            const existingChange = changes.get(newCL)
+                                            if (existingChange) {
+                                                existingChange.sourceCL = clToConsider
+                                            }
+                                            else {
+                                                await gatherCLInfo(newCL, {parentCL: clToConsider})
+                                            }
+                                        }
+                                        sameServerTargets.splice(i, 1)
+                                        break
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                if (sameServerTargets.length == 0) {
+                    break
+                }
+            }
+        }
         for (const destCL of changeToConsider.destCLs) {
             if (!clsToConsider.find(cl => compareTrackedCL(cl, destCL))) {
                 clsToConsider.push(destCL)
@@ -390,7 +479,8 @@ export async function trackChange(robo: RoboMerge, logger: ContextualLogger, ini
 
         if (includeInResults) {
             const swarmLink = p4.swarmURL ? `${p4.swarmURL}/changes/${clToConsider.cl}` : undefined
-            data.changes[`${clToConsider.cl}`] = {streamDisplayName, swarmLink, mergeMethod: changeToConsider.mergeMethod, sourceCL: changeToConsider.sourceCL?.cl}
+            const reconsiderInfo = changeToConsider.node ? buildReconsiderInfo(changeToConsider.node, graph, userTags, botFilter, logger) : undefined
+            data.changes[`${clToConsider.cl}`] = {streamDisplayName, swarmLink, mergeMethod: changeToConsider.mergeMethod, sourceCL: changeToConsider.sourceCL?.cl, ...(reconsiderInfo && {reconsiderInfo})}
         }
     }
 

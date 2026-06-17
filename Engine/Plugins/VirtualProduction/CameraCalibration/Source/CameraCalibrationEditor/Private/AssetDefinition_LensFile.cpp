@@ -2,6 +2,8 @@
 
 #include "AssetDefinition_LensFile.h"
 
+#include "AssetToolsModule.h"
+#include "IAssetTools.h"
 #include "AssetEditor/CameraCalibrationToolkit.h"
 #include "LensFile.h"
 
@@ -10,6 +12,12 @@
 TSoftClassPtr<UObject> UAssetDefinition_LensFile::GetAssetClass() const
 {
 	return ULensFile::StaticClass();
+}
+
+TConstArrayView<FAssetCategoryPath> UAssetDefinition_LensFile::GetAssetCategories() const
+{
+	static const auto Categories = { FAssetCategoryPath(LOCTEXT("LensFileAssetCategory", "Virtual Production")) };
+	return Categories;
 }
 
 FText UAssetDefinition_LensFile::GetAssetDisplayName() const

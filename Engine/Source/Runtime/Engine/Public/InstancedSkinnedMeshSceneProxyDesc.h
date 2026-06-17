@@ -10,7 +10,15 @@ class UInstancedSkinnedMeshComponent;
 struct FInstancedSkinnedMeshSceneProxyDesc : public FSkinnedMeshSceneProxyDesc
 {
 	ENGINE_API static FSkeletalMeshObject* CreateMeshObject(const FInstancedSkinnedMeshSceneProxyDesc& Desc, FSkeletalMeshRenderData* InRenderData, ERHIFeatureLevel::Type InFeatureLevel);
-	ENGINE_API static FPrimitiveSceneProxy* CreateSceneProxy(const FInstancedSkinnedMeshSceneProxyDesc& Desc, bool bHideSkin, bool bShouldNaniteSkin, bool bIsEnabled, int32 MinLODIndex);
+	ENGINE_API static FPrimitiveSceneProxy* CreateSceneProxy(const FInstancedSkinnedMeshSceneProxyDesc& Desc, bool bHideSkin, bool bShouldNaniteSkin, bool bIsEnabled);
+
+	UE_DEPRECATED(5.8, "MeshDesc now has MinLODLevel and InClampedLODIndex is unused")
+	static FPrimitiveSceneProxy* CreateSceneProxy(const FInstancedSkinnedMeshSceneProxyDesc& Desc, bool bHideSkin, bool bShouldNaniteSkin, bool bIsEnabled, int32 InClampedLODIndex)
+	{
+		FInstancedSkinnedMeshSceneProxyDesc CopyDesc = Desc;
+		CopyDesc.MinLODLevel = InClampedLODIndex;
+		return CreateSceneProxy(CopyDesc, bHideSkin, bShouldNaniteSkin, bIsEnabled);
+	}
 
 	ENGINE_API FInstancedSkinnedMeshSceneProxyDesc(const UInstancedSkinnedMeshComponent* InComponent);
 	FInstancedSkinnedMeshSceneProxyDesc() = default;
@@ -31,4 +39,7 @@ struct FInstancedSkinnedMeshSceneProxyDesc : public FSkinnedMeshSceneProxyDesc
 	/** One bit per instance if the instance is selected. */
 	TBitArray<> SelectedInstances;
 #endif
+
+	bool bUseGpuLodSelection = true;
+	bool bForceAnimateSockets = false;
 };

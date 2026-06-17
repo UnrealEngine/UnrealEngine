@@ -99,7 +99,7 @@ void FPaperAtlasGenerator::HandleAssetChangedEvent(UPaperSpriteAtlas* Atlas)
 
 		if (Sprite->GetSourceTexture() == nullptr)
 		{
-			UE_LOG(LogPaper2DEditor, Error, TEXT("Sprite %s has no source texture and cannot be packed"), *(Sprite->GetPathName()));
+			UE_LOGF(LogPaper2DEditor, Error, "Sprite %ls has no source texture and cannot be packed", *(Sprite->GetPathName()));
 			continue;
 		}
 
@@ -108,7 +108,7 @@ void FPaperAtlasGenerator::HandleAssetChangedEvent(UPaperSpriteAtlas* Atlas)
 		if ((PaddedSpriteSize.X > Atlas->MaxWidth) || (PaddedSpriteSize.Y > Atlas->MaxHeight))
 		{
 			// This sprite cannot ever fit into an atlas page
-			UE_LOG(LogPaper2DEditor, Error, TEXT("Sprite %s (%d x %d) can never fit into atlas %s (%d x %d) due to maximum page size restrictions"),
+			UE_LOGF(LogPaper2DEditor, Error, "Sprite %ls (%d x %d) can never fit into atlas %ls (%d x %d) due to maximum page size restrictions",
 				*(Sprite->GetPathName()),
 				SpriteSize.X,
 				SpriteSize.Y,
@@ -195,6 +195,7 @@ void FPaperAtlasGenerator::HandleAssetChangedEvent(UPaperSpriteAtlas* Atlas)
 
 		const bool bAtlasDirty = RemappedAtlasForceDirty[AtlasIndex] || (AtlasTexture->GetImportedSize() != FIntPoint(AtlasWidth, AtlasHeight));
 
+		AtlasTexture->PreEditChange(nullptr);
 		// Propagate texture settings
 		AtlasTexture->CompressionSettings = Atlas->CompressionSettings;
 		AtlasTexture->Filter = Atlas->Filter;
@@ -235,7 +236,6 @@ void FPaperAtlasGenerator::HandleAssetChangedEvent(UPaperSpriteAtlas* Atlas)
 
 
 		AtlasTexture->Source.Init(AtlasWidth, AtlasHeight, /*NumSlices=*/ 1, Atlas->MipCount, ETextureSourceFormat::TSF_BGRA8, AtlasTextureData.GetData());
-		AtlasTexture->UpdateResource();
 		AtlasTexture->PostEditChange();
 	}
 

@@ -20,6 +20,8 @@
 #include "TextLocalizationResourceGenerator.h"
 #include "LocalizationConfigurationScript.h"
 #include "LocalizationDelegates.h"
+#include "LocalizationFileUtil.h"
+#include "LocalizationSourceControlUtil.h"
 #include "LocTextHelper.h"
 #include "PortableObjectFormatDOM.h"
 #include "SourceControlHelpers.h"
@@ -196,9 +198,11 @@ bool SetLocalizationTargetName(const TSharedRef<IPlugin>& Plugin, const FString&
 		PluginDescriptor.AdditionalFieldsToRemove.Emplace(GetLocalizationTargetNameFieldName());
 	}
 
-	PreWriteFileWithSCC(Plugin->GetDescriptorFileName(), bUseSourceControl);
+	FLocFileSCCNotifies LocFileNotifies = CreateLocFileNotifies(bUseSourceControl);
+
+	LocFileNotifies.PreFileWrite(Plugin->GetDescriptorFileName());
 	const bool bResult = Plugin->UpdateDescriptor(PluginDescriptor, OutFailReason);
-	PostWriteFileWithSCC(Plugin->GetDescriptorFileName(), bUseSourceControl);
+	LocFileNotifies.PostFileWrite(Plugin->GetDescriptorFileName());
 	return bResult;
 }
 
@@ -252,13 +256,13 @@ void PreWriteFileWithSCC(const FString& Filename, const bool bUseSourceControl)
 				{
 					if (!PlatformFile.SetReadOnly(*Filename, false))
 					{
-						UE_LOG(LogUGCLocalization, Error, TEXT("Failed to make file '%s' writable"), *Filename);
+						UE_LOGF(LogUGCLocalization, Error, "Failed to make file '%ls' writable", *Filename);
 					}
 				}
 			}
 			else
 			{
-				UE_LOG(LogUGCLocalization, Error, TEXT("Failed to check out or add file '%s'. %s"), *Filename, *USourceControlHelpers::LastErrorMsg().ToString());
+				UE_LOGF(LogUGCLocalization, Error, "Failed to check out or add file '%ls'. %ls", *Filename, *USourceControlHelpers::LastErrorMsg().ToString());
 			}
 		}
 	}
@@ -276,15 +280,25 @@ void PostWriteFileWithSCC(const FString& Filename, const bool bUseSourceControl)
 		}
 		else
 		{
-			UE_LOG(LogUGCLocalization, Error, TEXT("Failed to check out or add file '%s'. %s"), *Filename, *USourceControlHelpers::LastErrorMsg().ToString());
+			UE_LOGF(LogUGCLocalization, Error, "Failed to check out or add file '%ls'. %ls", *Filename, *USourceControlHelpers::LastErrorMsg().ToString());
 		}
 	}
 }
 
-void GetLocalizationFileHashes(const FString& BaseDirectory, TMap<FString, FXxHash64>& OutFileHashes)
+FLocFileSCCNotifies CreateLocFileNotifies(const bool bUseSourceControl)
+{
+	TSharedPtr<FLocalizationSCC> SourceControlInfo;
+	if (bUseSourceControl)
+	{
+		SourceControlInfo = FLocalizationSCC::CreateIfSCCEnabled(FLocalizationSCC::EInitSCC::Never);
+	}
+	return FLocFileSCCNotifies{ SourceControlInfo };
+}
+
+void GetLocalizationFileHashes(const FString& BaseDirectory, TMap<FString, uint64>& OutFileHashes)
 {
 	// Get the list of localization files under the given directory
-	TArray<TTuple<FString, FXxHash64>> FilesToHash;
+	TArray<TTuple<FString, uint64>> FilesToHash;
 	IFileManager::Get().IterateDirectoryRecursively(*BaseDirectory, [&FilesToHash](const TCHAR* FilenameOrDirectory, bool bIsDirectory)
 	{
 		if (!bIsDirectory)
@@ -292,7 +306,7 @@ void GetLocalizationFileHashes(const FString& BaseDirectory, TMap<FString, FXxHa
 			if (FStringView FileExtension = FPathViews::GetExtension(FilenameOrDirectory);
 				FileExtension == TEXTVIEW("po") || FileExtension == TEXTVIEW("ugcloc"))
 			{
-				FilesToHash.Add(MakeTuple(FilenameOrDirectory, FXxHash64()));
+				FilesToHash.Add(MakeTuple(FilenameOrDirectory, 0));
 			}
 		}
 		return true;
@@ -301,30 +315,16 @@ void GetLocalizationFileHashes(const FString& BaseDirectory, TMap<FString, FXxHa
 	// Generate their content hashes in parallel
 	ParallelFor(TEXT("UserGeneratedContentLocalization.GetLocalizationFileHashes"), FilesToHash.Num(), 1, [&FilesToHash](int32 Index)
 	{
-		TTuple<FString, FXxHash64>& FileToHashPair = FilesToHash[Index];
+		TTuple<FString, uint64>& FileToHashPair = FilesToHash[Index];
 
-		FXxHash64Builder HashBuilder;
-		{
-			// Don't include the PO file header in the hash as it contains transient information (like timestamps) that we don't care about
-			bool bSkippingPOFileHeader = FPathViews::GetExtension(FileToHashPair.Key) == TEXTVIEW("po");
-
-			FFileHelper::LoadFileToStringWithLineVisitor(*FileToHashPair.Key, [&bSkippingPOFileHeader, &HashBuilder](FStringView Line)
-			{
-				if (bSkippingPOFileHeader)
-				{
-					// PO file headers end on the first empty line in the file
-					bSkippingPOFileHeader = !Line.IsEmpty();
-					return;
-				}
-				HashBuilder.Update(Line.GetData(), Line.Len() * sizeof(TCHAR));
-			});
-		}
-		FileToHashPair.Value = HashBuilder.Finalize();
+		FileToHashPair.Value = FPathViews::GetExtension(FileToHashPair.Key) == TEXTVIEW("po")
+			? UE::Localization::FileUtil::PortableObjectHash(FileToHashPair.Key)
+			: UE::Localization::FileUtil::TextHash(FileToHashPair.Key);
 	});
 
 	// Append the content hashes to the result
 	OutFileHashes.Reserve(OutFileHashes.Num() + FilesToHash.Num());
-	for (TTuple<FString, FXxHash64>& FileToHashPair : FilesToHash)
+	for (TTuple<FString, uint64>& FileToHashPair : FilesToHash)
 	{
 		OutFileHashes.Add(MoveTemp(FileToHashPair.Key), MoveTemp(FileToHashPair.Value));
 	}
@@ -334,19 +334,21 @@ bool ExportLocalization(TArrayView<const TSharedRef<IPlugin>> Plugins, const FEx
 {
 	if (ExportOptions.UGCLocDescriptor.NativeCulture.IsEmpty())
 	{
-		UE_LOG(LogUGCLocalization, Error, TEXT("Localization export options did not have a 'NativeCulture' set"));
+		UE_LOGF(LogUGCLocalization, Error, "Localization export options did not have a 'NativeCulture' set");
 		return false;
 	}
 
+	IFileManager& FileManager = IFileManager::Get();
+
 	// Create a scratch directory for the temporary localization data
 	const FString RootLocalizationScratchDirectory = GetLocalizationScratchDirectory();
-	IFileManager::Get().MakeDirectory(*RootLocalizationScratchDirectory, /*bTree*/true);
+	FileManager.MakeDirectory(*RootLocalizationScratchDirectory, /*bTree*/true);
 	ON_SCOPE_EXIT
 	{
 		if (ExportOptions.bAutoCleanup)
 		{
 			// Delete the entire scratch directory
-			IFileManager::Get().DeleteDirectory(*RootLocalizationScratchDirectory, /*bRequireExists*/false, /*bTree*/true);
+			FileManager.DeleteDirectory(*RootLocalizationScratchDirectory, /*bRequireExists*/false, /*bTree*/true);
 		}
 	};
 
@@ -356,7 +358,7 @@ bool ExportLocalization(TArrayView<const TSharedRef<IPlugin>> Plugins, const FEx
 
 	// Localization data stored per-plugin
 	TArray<FString, TInlineAllocator<1>> GatherConfigFilenames;
-	TMap<FString, TMap<FString, FXxHash64>> PerTargetLocalizationFileHashes;
+	TMap<FString, TMap<FString, uint64>> PerTargetLocalizationFileHashes;
 	for (const TSharedRef<IPlugin>& Plugin : Plugins)
 	{
 		const FString PluginLocalizationTargetName = GetLocalizationTargetName(Plugin);
@@ -364,23 +366,25 @@ bool ExportLocalization(TArrayView<const TSharedRef<IPlugin>> Plugins, const FEx
 		const FString PluginLocalizationTargetDirectory = GetLocalizationTargetDirectory(PluginLocalizationTargetName, Plugin->GetContentDir(), ExportOptions.LocalizationTargetRootDirectoryOverride);
 
 		// Track the source file hashes when the export started, so that we can detect post-export whether the files have actually changed
-		TMap<FString, FXxHash64>& LocalizationFileHashes = PerTargetLocalizationFileHashes.FindOrAdd(PluginLocalizationTargetName);
+		TMap<FString, uint64>& LocalizationFileHashes = PerTargetLocalizationFileHashes.FindOrAdd(PluginLocalizationTargetName);
 		GetLocalizationFileHashes(PluginLocalizationTargetDirectory, LocalizationFileHashes);
 
 		// Seed the scratch directory with the current localization files for this plugin, so that the loc gather will import and preserve any existing translation data
-		for (const TTuple<FString, FXxHash64>& LocalizationFileHashPair : LocalizationFileHashes)
+		for (const TTuple<FString, uint64>& LocalizationFileHashPair : LocalizationFileHashes)
 		{
 			const FString& SourceFilename = LocalizationFileHashPair.Key;
 			FString DestinationFilename = SourceFilename;
 			if (DestinationFilename.ReplaceInline(*PluginLocalizationTargetDirectory, *PluginLocalizationScratchDirectory) > 0)
 			{
-				if (IFileManager::Get().Copy(*DestinationFilename, *SourceFilename) == COPY_OK)
+				if (FileManager.Copy(*DestinationFilename, *SourceFilename) == COPY_OK)
 				{
-					UE_LOG(LogUGCLocalization, Display, TEXT("Imported existing file for '%s': %s"), *PluginLocalizationTargetName, *SourceFilename);
+					// Preserve the source timestamp, as MergeLocalization relies on this
+					FileManager.SetTimeStamp(*DestinationFilename, FileManager.GetTimeStamp(*SourceFilename));
+					UE_LOGF(LogUGCLocalization, Display, "Imported existing file for '%ls': %ls", *PluginLocalizationTargetName, *SourceFilename);
 				}
 				else
 				{
-					UE_LOG(LogUGCLocalization, Error, TEXT("Failed to import existing file for '%s': %s"), *PluginLocalizationTargetName, *SourceFilename);
+					UE_LOGF(LogUGCLocalization, Error, "Failed to import existing file for '%ls': %ls", *PluginLocalizationTargetName, *SourceFilename);
 					return false;
 				}
 			}
@@ -388,7 +392,7 @@ bool ExportLocalization(TArrayView<const TSharedRef<IPlugin>> Plugins, const FEx
 		if (!ExportOptions.LocalizationTargetRootDirectoryOverride.IsEmpty() && ExportOptions.MergeProjectDataWithRootDirectoryOverrideData.IsSet())
 		{
 			const FString PluginLocalizationSourceDirectory = GetLocalizationTargetDirectory(PluginLocalizationTargetName, Plugin->GetContentDir());
-			if (!MergeLocalization(PluginLocalizationTargetName, PluginLocalizationSourceDirectory, PluginLocalizationTargetName, PluginLocalizationScratchDirectory, ExportOptions.MergeProjectDataWithRootDirectoryOverrideData.GetValue(), /*bUseSourceControl*/false))
+			if (!MergeLocalization(PluginLocalizationTargetName, PluginLocalizationSourceDirectory, PluginLocalizationTargetName, PluginLocalizationScratchDirectory, ExportOptions.MergeProjectDataWithRootDirectoryOverrideData.GetValue(), /*bOnlyIfSourceFileNewer*/true, /*bUseSourceControl*/false))
 			{
 				return false;
 			}
@@ -564,7 +568,7 @@ bool ExportLocalization(TArrayView<const TSharedRef<IPlugin>> Plugins, const FEx
 				}
 				else
 				{
-					UE_LOG(LogUGCLocalization, Error, TEXT("Failed to write gather config for '%s': %s"), *PluginLocalizationTargetName, *GatherConfigFilename);
+					UE_LOGF(LogUGCLocalization, Error, "Failed to write gather config for '%ls': %ls", *PluginLocalizationTargetName, *GatherConfigFilename);
 					return false;
 				}
 			}
@@ -590,13 +594,13 @@ bool ExportLocalization(TArrayView<const TSharedRef<IPlugin>> Plugins, const FEx
 			if (CommandletOutput.Contains(TEXT("GatherText completed with exit code 0"), ESearchCase::CaseSensitive))
 			{
 				bGatherFailed = false;
-				UE_LOG(LogUGCLocalization, Warning, TEXT("Localization commandlet finished with a non-zero exit code, but GatherText finished with a zero exit code. Considering the export a success, but there may be errors or omissions in the exported data."));
+				UE_LOGF(LogUGCLocalization, Warning, "Localization commandlet finished with a non-zero exit code, but GatherText finished with a zero exit code. Considering the export a success, but there may be errors or omissions in the exported data.");
 			}
 		}
 
 		// Log the output and result of the commandlet
 		{
-			UE_LOG(LogUGCLocalization, Display, TEXT("Localization commandlet finished with exit code %d"), ReturnCode);
+			UE_LOGF(LogUGCLocalization, Display, "Localization commandlet finished with exit code %d", ReturnCode);
 
 			if (bGatherFailed || UserGeneratedContentLocalization::bAlwaysExportFullGatherLog)
 			{
@@ -605,7 +609,7 @@ bool ExportLocalization(TArrayView<const TSharedRef<IPlugin>> Plugins, const FEx
 
 				for (const FString& CommandletOutputLine : CommandletOutputLines)
 				{
-					UE_LOG(LogUGCLocalization, Display, TEXT("    %s"), *CommandletOutputLine);
+					UE_LOGF(LogUGCLocalization, Display, "    %ls", *CommandletOutputLine);
 				}
 			}
 		}
@@ -617,6 +621,14 @@ bool ExportLocalization(TArrayView<const TSharedRef<IPlugin>> Plugins, const FEx
 		}
 	}
 
+	FLocFileSCCNotifies LocFileNotifies = CreateLocFileNotifies(ExportOptions.LocalizationTargetRootDirectoryOverride.IsEmpty());
+
+	LocFileNotifies.BeginParallelTasks(); // Batch the below SCC operations
+	ON_SCOPE_EXIT
+	{
+		LocFileNotifies.EndParallelTasks(); // End the SCC batch
+	};
+
 	// Copy any updated PO files back to the plugins and write out the localization settings used to generate them
 	for (const TSharedRef<IPlugin>& Plugin : Plugins)
 	{
@@ -624,40 +636,38 @@ bool ExportLocalization(TArrayView<const TSharedRef<IPlugin>> Plugins, const FEx
 		const FString PluginLocalizationScratchDirectory = GetLocalizationScratchDirectory(PluginLocalizationTargetName);
 		const FString PluginLocalizationTargetDirectory = GetLocalizationTargetDirectory(PluginLocalizationTargetName, Plugin->GetContentDir(), ExportOptions.LocalizationTargetRootDirectoryOverride);
 
-		const bool bUseSourceControl = ExportOptions.LocalizationTargetRootDirectoryOverride.IsEmpty();
-
 		// Write the UGC localization descriptor settings that were used to generate this localization data
 		// That will be needed to handle compilation, but also to handle import correctly if the descriptor settings change later
 		if (const FString UGCLocFilename = GetLocalizationTargetUGCLocFile(PluginLocalizationTargetName, PluginLocalizationScratchDirectory);
 			!ExportOptions.UGCLocDescriptor.ToJsonFile(*UGCLocFilename))
 		{
-			UE_LOG(LogUGCLocalization, Warning, TEXT("Failed to write updated .ugcloc file for '%s': %s"), *PluginLocalizationTargetName, *UGCLocFilename);
+			UE_LOGF(LogUGCLocalization, Warning, "Failed to write updated .ugcloc file for '%ls': %ls", *PluginLocalizationTargetName, *UGCLocFilename);
 		}
 
 		// Track the scratch file hashes now that the export has finished, so that we can detect which files have actually changed from their source
-		TMap<FString, FXxHash64> ScratchLocalizationFileHashes;
+		TMap<FString, uint64> ScratchLocalizationFileHashes;
 		GetLocalizationFileHashes(PluginLocalizationScratchDirectory, ScratchLocalizationFileHashes);
 
-		const TMap<FString, FXxHash64>& SourceLocalizationFileHashes = PerTargetLocalizationFileHashes.FindChecked(PluginLocalizationTargetName);
-		for (const TTuple<FString, FXxHash64>& LocalizationFileHashPair : ScratchLocalizationFileHashes)
+		const TMap<FString, uint64>& SourceLocalizationFileHashes = PerTargetLocalizationFileHashes.FindChecked(PluginLocalizationTargetName);
+		for (const TTuple<FString, uint64>& LocalizationFileHashPair : ScratchLocalizationFileHashes)
 		{
 			const FString& SourceFilename = LocalizationFileHashPair.Key;
 			FString DestinationFilename = SourceFilename;
 			if (DestinationFilename.ReplaceInline(*PluginLocalizationScratchDirectory, *PluginLocalizationTargetDirectory) > 0)
 			{
 				// Only copy files with modified hashes to avoid source control churn
-				if (const FXxHash64* SourceFileHash = SourceLocalizationFileHashes.Find(DestinationFilename);
+				if (const uint64* SourceFileHash = SourceLocalizationFileHashes.Find(DestinationFilename);
 					!SourceFileHash || *SourceFileHash != LocalizationFileHashPair.Value)
 				{
-					PreWriteFileWithSCC(DestinationFilename, bUseSourceControl);
-					if (IFileManager::Get().Copy(*DestinationFilename, *SourceFilename) == COPY_OK)
+					LocFileNotifies.PreFileWrite(DestinationFilename);
+					if (FileManager.Copy(*DestinationFilename, *SourceFilename) == COPY_OK)
 					{
-						PostWriteFileWithSCC(DestinationFilename, bUseSourceControl);
-						UE_LOG(LogUGCLocalization, Display, TEXT("Updated file for '%s': %s"), *PluginLocalizationTargetName, *DestinationFilename);
+						LocFileNotifies.PostFileWrite(DestinationFilename);
+						UE_LOGF(LogUGCLocalization, Display, "Updated file for '%ls': %ls", *PluginLocalizationTargetName, *DestinationFilename);
 					}
 					else
 					{
-						UE_LOG(LogUGCLocalization, Warning, TEXT("Failed to update file for '%s': %s"), *PluginLocalizationTargetName, *DestinationFilename);
+						UE_LOGF(LogUGCLocalization, Warning, "Failed to update file for '%ls': %ls", *PluginLocalizationTargetName, *DestinationFilename);
 					}
 				}
 			}
@@ -690,15 +700,15 @@ bool ExportLocalization(TArrayView<const TSharedRef<IPlugin>> Plugins, const FEx
 				}
 
 				FText DescriptorUpdateFailureReason;
-				PreWriteFileWithSCC(Plugin->GetDescriptorFileName(), bUseSourceControl);
+				LocFileNotifies.PreFileWrite(Plugin->GetDescriptorFileName());
 				if (Plugin->UpdateDescriptor(PluginDescriptor, DescriptorUpdateFailureReason))
 				{
-					PostWriteFileWithSCC(Plugin->GetDescriptorFileName(), bUseSourceControl);
-					UE_LOG(LogUGCLocalization, Display, TEXT("Updated .uplugin file for '%s'"), *PluginLocalizationTargetName);
+					LocFileNotifies.PostFileWrite(Plugin->GetDescriptorFileName());
+					UE_LOGF(LogUGCLocalization, Display, "Updated .uplugin file for '%ls'", *PluginLocalizationTargetName);
 				}
 				else
 				{
-					UE_LOG(LogUGCLocalization, Warning, TEXT("Failed to update .uplugin file for '%s': %s"), *PluginLocalizationTargetName, *DescriptorUpdateFailureReason.ToString());
+					UE_LOGF(LogUGCLocalization, Warning, "Failed to update .uplugin file for '%ls': %ls", *PluginLocalizationTargetName, *DescriptorUpdateFailureReason.ToString());
 				}
 			}
 		}
@@ -725,35 +735,54 @@ bool CompileLocalizationTarget(const FString& LocalizationTargetDirectory, const
 			LocMeta.bIsUGC = true;
 			if (!LocMeta.SaveToFile(LocalizationTargetDirectory / LocMetaName))
 			{
-				UE_LOG(LogUGCLocalization, Error, TEXT("Failed to save LocMeta file for '%s'"), *LocTextHelper.GetTargetName());
+				UE_LOGF(LogUGCLocalization, Error, "Failed to save LocMeta file for '%ls'", *LocTextHelper.GetTargetName());
 				return false;
 			}
 		}
 		else
 		{
-			UE_LOG(LogUGCLocalization, Error, TEXT("Failed to generate LocMeta file for '%s'"), *LocTextHelper.GetTargetName());
+			UE_LOGF(LogUGCLocalization, Error, "Failed to generate LocMeta file for '%ls'", *LocTextHelper.GetTargetName());
 			return false;
 		}
 	}
 
-	// Generate the LocRes files
-	for (const FString& CultureToGenerate : LocTextHelper.GetAllCultures())
 	{
-		FTextLocalizationResource LocRes;
-		TMap<FName, TSharedRef<FTextLocalizationResource>> PerPlatformLocRes;
-		if (FTextLocalizationResourceGenerator::GenerateLocRes(LocTextHelper, CultureToGenerate, EGenerateLocResFlags::None, LocalizationTargetDirectory / CultureToGenerate / LocResName, LocRes, PerPlatformLocRes))
-		{
-			checkf(PerPlatformLocRes.Num() == 0, TEXT("UGC localization does not support per-platform LocRes!"));
-
-			if (!LocRes.SaveToFile(LocalizationTargetDirectory / CultureToGenerate / LocResName))
+		std::atomic<bool> bAnySaveFailed{false};
+		
+		const TArray<FString>& AllCultures = LocTextHelper.GetAllCultures();
+		const int32 NumCultures = AllCultures.Num();
+		ParallelFor (NumCultures, [&bAnySaveFailed, &AllCultures, &LocTextHelper, &LocalizationTargetDirectory, &LocResName](const int32 Index)
 			{
-				UE_LOG(LogUGCLocalization, Error, TEXT("Failed to save LocRes file for '%s' (culture '%s')"), *LocTextHelper.GetTargetName(), *CultureToGenerate);
-				return false;
-			}
-		}
-		else
+				if (bAnySaveFailed.load(std::memory_order_relaxed))
+				{
+					return;
+				}
+				
+				const FString& CultureToGenerate = AllCultures[Index];
+				
+				FTextLocalizationResource LocRes;
+				TMap<FName, TSharedRef<FTextLocalizationResource>> PerPlatformLocRes;
+				if (FTextLocalizationResourceGenerator::GenerateLocRes(LocTextHelper, CultureToGenerate, EGenerateLocResFlags::None, LocalizationTargetDirectory / CultureToGenerate / LocResName, LocRes, PerPlatformLocRes))
+				{
+					checkf(PerPlatformLocRes.Num() == 0, TEXT("UGC localization does not support per-platform LocRes!"));
+		
+					if (!LocRes.SaveToFile(LocalizationTargetDirectory / CultureToGenerate / LocResName))
+					{
+						UE_LOGF(LogUGCLocalization, Error, "Failed to save LocRes file for '%ls' (culture '%ls')", *LocTextHelper.GetTargetName(), *CultureToGenerate);
+						bAnySaveFailed.store(true, std::memory_order_relaxed);
+						return;
+					}
+				}
+				else
+				{
+					UE_LOGF(LogUGCLocalization, Error, "Failed to generate LocRes file for '%ls' (culture '%ls')", *LocTextHelper.GetTargetName(), *CultureToGenerate);
+					bAnySaveFailed.store(true, std::memory_order_relaxed);
+					return;
+				}
+			});
+		
+		if (bAnySaveFailed.load(std::memory_order_relaxed))
 		{
-			UE_LOG(LogUGCLocalization, Error, TEXT("Failed to generate LocRes file for '%s' (culture '%s')"), *LocTextHelper.GetTargetName(), *CultureToGenerate);
 			return false;
 		}
 	}
@@ -876,7 +905,7 @@ ELoadLocalizationResult LoadLocalization(const FString& LocalizationTargetName, 
 	FUserGeneratedContentLocalizationDescriptor UGCLocDescriptor;
 	if (!UGCLocDescriptor.FromJsonFile(*UGCLocFilename))
 	{
-		UE_LOG(LogUGCLocalization, Error, TEXT("Failed to load localization descriptor for '%s'"), *LocalizationTargetName);
+		UE_LOGF(LogUGCLocalization, Error, "Failed to load localization descriptor for '%ls'", *LocalizationTargetName);
 		return ELoadLocalizationResult::Failed;
 	}
 
@@ -893,9 +922,11 @@ ELoadLocalizationResult LoadLocalization(const FString& LocalizationTargetName, 
 
 	// Do we actually have any PO files to load?
 	// If we don't then consider this to be a NoData result (rather than error), as the user likely deleted the PO files but left the UGC localization descriptor
+	
+	const TArray<FString>& AllCultures = OutLocTextHelper->GetAllCultures();
 	{
 		bool bHasPOFiles = false;
-		for (const FString& CultureToGenerate : OutLocTextHelper->GetAllCultures())
+		for (const FString& CultureToGenerate : AllCultures)
 		{
 			if (const FString POFilename = GetLocalizationTargetPOFile(OutLocTextHelper->GetTargetName(), LocalizationTargetDirectory, CultureToGenerate);
 				FPaths::FileExists(POFilename))
@@ -909,12 +940,14 @@ ELoadLocalizationResult LoadLocalization(const FString& LocalizationTargetName, 
 			return ELoadLocalizationResult::NoData;
 		}
 	}
-
+	
+	const FString NativeCulture = OutLocTextHelper->GetNativeCulture();
+	
 	// If the native PO file is missing then we effectively have no localization data, but consider that case a warning
-	if (const FString POFilename = GetLocalizationTargetPOFile(OutLocTextHelper->GetTargetName(), LocalizationTargetDirectory, OutLocTextHelper->GetNativeCulture());
+	if (const FString POFilename = GetLocalizationTargetPOFile(OutLocTextHelper->GetTargetName(), LocalizationTargetDirectory, NativeCulture);
 		!FPaths::FileExists(POFilename))
 	{
-		UE_LOG(LogUGCLocalization, Warning, TEXT("Missing PO file for '%s' (culture '%s')"), *OutLocTextHelper->GetTargetName(), *OutLocTextHelper->GetNativeCulture());
+		UE_LOGF(LogUGCLocalization, Warning, "Missing PO file for '%ls' (culture '%ls')", *OutLocTextHelper->GetTargetName(), *NativeCulture);
 		return ELoadLocalizationResult::NoData;
 	}
 
@@ -922,37 +955,53 @@ ELoadLocalizationResult LoadLocalization(const FString& LocalizationTargetName, 
 	// We always process the native culture first as it's also used to populate the manifest with the source texts
 	if (!ImportPortableObject(LocalizationTargetDirectory, OutLocTextHelper->GetNativeCulture(), UGCLocDescriptor.PoFormat, *OutLocTextHelper))
 	{
-		UE_LOG(LogUGCLocalization, Error, TEXT("Failed to load PO file for '%s' (culture '%s')"), *OutLocTextHelper->GetTargetName(), *OutLocTextHelper->GetNativeCulture());
+		UE_LOGF(LogUGCLocalization, Error, "Failed to load PO file for '%ls' (culture '%ls')", *OutLocTextHelper->GetTargetName(), *NativeCulture);
 		return ELoadLocalizationResult::Failed;
 	}
-	for (const FString& CultureToGenerate : OutLocTextHelper->GetAllCultures())
+	
 	{
-		if (CultureToGenerate == OutLocTextHelper->GetNativeCulture())
+		std::atomic<bool> bAnyImportFailed{false};
+		const FString& OutLocTargetName = OutLocTextHelper->GetTargetName();
+		ParallelFor(AllCultures.Num(), [&bAnyImportFailed, &AllCultures, &NativeCulture, &OutLocTargetName, &OutLocTextHelper, &LocalizationTargetDirectory, &UGCLocDescriptor](const int32 Index)
+			{	
+				// this is a simple early-out flag so 'relaxed' is sufficient
+				if (bAnyImportFailed.load(std::memory_order_relaxed))
+				{
+					return;
+				}
+				
+				const FString& Culture = AllCultures[Index];
+				if (Culture == NativeCulture)
+				{
+					return;
+				}
+				
+				// Quick existence check (fast)
+				const FString POFilename = GetLocalizationTargetPOFile(OutLocTargetName, LocalizationTargetDirectory, Culture);
+				if (!FPaths::FileExists(POFilename))
+				{
+					UE_LOGF(LogUGCLocalization, Warning, "Missing PO file for '%ls' (culture '%ls')", *OutLocTargetName, *Culture);
+					return;
+				}
+				
+				if (!ImportPortableObject(LocalizationTargetDirectory, Culture, UGCLocDescriptor.PoFormat, *OutLocTextHelper))
+				{
+					UE_LOGF(LogUGCLocalization, Error, "Failed to load PO file for '%ls' (culture '%ls')", *OutLocTargetName, *Culture);
+					bAnyImportFailed.store(true, std::memory_order_relaxed);
+				}
+			});
+		
+		if (bAnyImportFailed.load(std::memory_order_relaxed))
 		{
-			continue;
-		}
-
-		// If the foreign PO file is missing then consider that a warning rather than an error
-		if (const FString POFilename = GetLocalizationTargetPOFile(OutLocTextHelper->GetTargetName(), LocalizationTargetDirectory, CultureToGenerate);
-			!FPaths::FileExists(POFilename))
-		{
-			UE_LOG(LogUGCLocalization, Warning, TEXT("Missing PO file for '%s' (culture '%s')"), *OutLocTextHelper->GetTargetName(), *CultureToGenerate);
-			continue;
-		}
-
-		if (!ImportPortableObject(LocalizationTargetDirectory, CultureToGenerate, UGCLocDescriptor.PoFormat, *OutLocTextHelper))
-		{
-			UE_LOG(LogUGCLocalization, Error, TEXT("Failed to load PO file for '%s' (culture '%s')"), *OutLocTextHelper->GetTargetName(), *CultureToGenerate);
 			return ELoadLocalizationResult::Failed;
 		}
 	}
-
 	return ELoadLocalizationResult::Success;
 }
 
-bool MergeLocalization(const FString& SourceLocalizationTargetName, const FString& SourceLocalizationTargetDirectory, const FString& DestLocalizationTargetName, const FString& DestLocalizationTargetDirectory, const EMergeLocalizationMode MergeMode, const bool bUseSourceControl)
+bool MergeLocalization(const FString& SourceLocalizationTargetName, const FString& SourceLocalizationTargetDirectory, const FString& DestLocalizationTargetName, const FString& DestLocalizationTargetDirectory, const EMergeLocalizationMode MergeMode, const bool bOnlyIfSourceFileNewer, const bool bUseSourceControl)
 {
-	TMap<FString, FXxHash64> SourceLocalizationFileHashes;
+	TMap<FString, uint64> SourceLocalizationFileHashes;
 	GetLocalizationFileHashes(SourceLocalizationTargetDirectory, SourceLocalizationFileHashes);
 
 	if (SourceLocalizationFileHashes.IsEmpty())
@@ -961,8 +1010,11 @@ bool MergeLocalization(const FString& SourceLocalizationTargetName, const FStrin
 		return true;
 	}
 
-	TMap<FString, FXxHash64> DestLocalizationFileHashes;
+	TMap<FString, uint64> DestLocalizationFileHashes;
 	GetLocalizationFileHashes(DestLocalizationTargetDirectory, DestLocalizationFileHashes);
+
+	IFileManager& FileManager = IFileManager::Get();
+	FLocFileSCCNotifies LocFileNotifies = CreateLocFileNotifies(bUseSourceControl);
 
 	auto SourceFilenameToDestFilename = [&SourceLocalizationTargetDirectory, &DestLocalizationTargetDirectory, SourcePOFilename = SourceLocalizationTargetName + TEXT(".po"), DestPOFilename = DestLocalizationTargetName + TEXT(".po")](const FString& SourceFilename)
 	{
@@ -977,26 +1029,26 @@ bool MergeLocalization(const FString& SourceLocalizationTargetName, const FStrin
 		FString POFileData;
 		if (!FFileHelper::LoadFileToString(POFileData, *POFilename) || !OutPOFile.FromString(POFileData))
 		{
-			UE_LOG(LogUGCLocalization, Error, TEXT("Merge failed to load '%s'"), *POFilename);
+			UE_LOGF(LogUGCLocalization, Error, "Merge failed to load '%ls'", *POFilename);
 			return false;
 		}
 		return true;
 	};
 
-	auto SavePOFile = [bUseSourceControl](const FString& POFilename, FPortableObjectFormatDOM& POFile)
+	auto SavePOFile = [&LocFileNotifies](const FString& POFilename, FPortableObjectFormatDOM& POFile)
 	{
 		FString POFileData;
 		POFile.ToString(POFileData);
 
-		PreWriteFileWithSCC(POFilename, bUseSourceControl);
+		LocFileNotifies.PreFileWrite(POFilename);
 		if (FFileHelper::SaveStringToFile(POFileData, *POFilename, FFileHelper::EEncodingOptions::ForceUTF8))
 		{
-			PostWriteFileWithSCC(POFilename, bUseSourceControl);
+			LocFileNotifies.PostFileWrite(POFilename);
 			return true;
 		}
 		else
 		{
-			UE_LOG(LogUGCLocalization, Error, TEXT("Merge failed to save '%s'"), *POFilename);
+			UE_LOGF(LogUGCLocalization, Error, "Merge failed to save '%ls'", *POFilename);
 			return false;
 		}
 	};
@@ -1005,24 +1057,43 @@ bool MergeLocalization(const FString& SourceLocalizationTargetName, const FStrin
 	{
 		FString SourceFilename;
 		FString DestFilename;
-		TUniquePtr<FPortableObjectFormatDOM> ModifiedPOFile;
 		bool bMergeFailed = false;
 	};
 
+	LocFileNotifies.BeginParallelTasks(); // Batch the below SCC operations
+	ON_SCOPE_EXIT
+	{
+		LocFileNotifies.EndParallelTasks(); // End the SCC batch
+	};
+
 	TArray<FPOFileToMerge> POFilesToMerge;
-	for (const TTuple<FString, FXxHash64>& SourceLocalizationFileHashPair : SourceLocalizationFileHashes)
+	for (const TTuple<FString, uint64>& SourceLocalizationFileHashPair : SourceLocalizationFileHashes)
 	{
 		const FString& SourceFilename = SourceLocalizationFileHashPair.Key;
 		const FString DestFilename = SourceFilenameToDestFilename(SourceFilename);
 
-		if (const FXxHash64* DestLocalizationFileHash = DestLocalizationFileHashes.Find(DestFilename))
+		if (const uint64* DestLocalizationFileHash = DestLocalizationFileHashes.Find(DestFilename))
 		{
 			if (SourceLocalizationFileHashPair.Value == *DestLocalizationFileHash)
 			{
 				// File hash is identical; nothing to merge
-				UE_LOG(LogUGCLocalization, Log, TEXT("Merge skipped '%s' as it is identical to '%s'"), *SourceFilename, *DestFilename);
+				UE_LOGF(LogUGCLocalization, Log, "Merge skipped '%ls' as it is identical to '%ls'", *SourceFilename, *DestFilename);
+				continue;
 			}
-			else if (FPathViews::GetExtension(SourceFilename) == TEXTVIEW("po"))
+			
+			if (bOnlyIfSourceFileNewer)
+			{
+				const FDateTime SourceTimestamp = FileManager.GetTimeStamp(*SourceFilename);
+				const FDateTime DestTimestamp = FileManager.GetTimeStamp(*DestFilename);
+				if (SourceTimestamp <= DestTimestamp)
+				{
+					// Source file is older; nothing to merge
+					UE_LOGF(LogUGCLocalization, Log, "Merge skipped '%ls' as it is older than '%ls'", *SourceFilename, *DestFilename);
+					continue;
+				}
+			}
+			
+			if (FPathViews::GetExtension(SourceFilename) == TEXTVIEW("po"))
 			{
 				// Merge source into dest
 				POFilesToMerge.Add(FPOFileToMerge{ SourceFilename, DestFilename });
@@ -1031,27 +1102,27 @@ bool MergeLocalization(const FString& SourceLocalizationTargetName, const FStrin
 		else
 		{
 			// File doesn't exist at dest; just copy directly from source
-			PreWriteFileWithSCC(DestFilename, bUseSourceControl);
-			if (IFileManager::Get().Copy(*DestFilename, *SourceFilename) == COPY_OK)
+			LocFileNotifies.PreFileWrite(DestFilename);
+			if (FileManager.Copy(*DestFilename, *SourceFilename) == COPY_OK)
 			{
-				PostWriteFileWithSCC(DestFilename, bUseSourceControl);
-				UE_LOG(LogUGCLocalization, Log, TEXT("Merge copied '%s' to '%s'"), *SourceFilename, *DestFilename);
+				LocFileNotifies.PostFileWrite(DestFilename);
+				UE_LOGF(LogUGCLocalization, Log, "Merge copied '%ls' to '%ls'", *SourceFilename, *DestFilename);
 			}
 			else
 			{
-				UE_LOG(LogUGCLocalization, Error, TEXT("Merge failed to copy '%s' to '%s'"), *SourceFilename, *DestFilename);
+				UE_LOGF(LogUGCLocalization, Error, "Merge failed to copy '%ls' to '%ls'", *SourceFilename, *DestFilename);
 				return false;
 			}
 		}
 	}
 
-	ParallelFor(TEXT("UserGeneratedContentLocalization.MergeLocalization"), POFilesToMerge.Num(), 1, [&POFilesToMerge, &LoadPOFile, &SavePOFile, MergeMode, bUseSourceControl](int32 Index)
+	ParallelFor(TEXT("UserGeneratedContentLocalization.MergeLocalization"), POFilesToMerge.Num(), 1, [&POFilesToMerge, &LoadPOFile, &SavePOFile, MergeMode](int32 Index)
 	{
 		FPOFileToMerge& POFileToMerge = POFilesToMerge[Index];
 
 		FPortableObjectFormatDOM SourcePOFile;
-		TUniquePtr<FPortableObjectFormatDOM> DestPOFile = MakeUnique<FPortableObjectFormatDOM>();
-		if (!LoadPOFile(POFileToMerge.SourceFilename, SourcePOFile) || !LoadPOFile(POFileToMerge.DestFilename, *DestPOFile))
+		FPortableObjectFormatDOM DestPOFile;
+		if (!LoadPOFile(POFileToMerge.SourceFilename, SourcePOFile) || !LoadPOFile(POFileToMerge.DestFilename, DestPOFile))
 		{
 			POFileToMerge.bMergeFailed = true;
 			return;
@@ -1067,7 +1138,7 @@ bool MergeLocalization(const FString& SourceLocalizationTargetName, const FStrin
 				continue;
 			}
 
-			if (TSharedPtr<FPortableObjectEntry> DestPOEntry = DestPOFile->FindEntry(SourcePOEntry.ToSharedRef()))
+			if (TSharedPtr<FPortableObjectEntry> DestPOEntry = DestPOFile.FindEntry(SourcePOEntry.ToSharedRef()))
 			{
 				// Replace the entry in dest?
 				if (MergeMode == EMergeLocalizationMode::All || DestPOEntry->MsgStr.Num() == 0 || DestPOEntry->MsgStr[0].IsEmpty())
@@ -1079,48 +1150,29 @@ bool MergeLocalization(const FString& SourceLocalizationTargetName, const FStrin
 			else
 			{
 				// Add a new entry to dest
-				DestPOFile->AddEntry(MakeShared<FPortableObjectEntry>(*SourcePOEntry));
+				DestPOFile.AddEntry(MakeShared<FPortableObjectEntry>(*SourcePOEntry));
 				bModifiedDestPOFile = true;
 			}
 		}
 
 		if (bModifiedDestPOFile)
 		{
-			if (bUseSourceControl)
+			if (!SavePOFile(POFileToMerge.DestFilename, DestPOFile))
 			{
-				// When using source control, we need to defer the save until after the ParallelFor
-				POFileToMerge.ModifiedPOFile = MoveTemp(DestPOFile);
-			}
-			else
-			{
-				// When not using source control, we can handle the save within the ParallelFor
-				if (!SavePOFile(POFileToMerge.DestFilename, *DestPOFile))
-				{
-					POFileToMerge.bMergeFailed = true;
-					return;
-				}
+				POFileToMerge.bMergeFailed = true;
+				return;
 			}
 		}
 	});
 
 	for (FPOFileToMerge& POFileToMerge : POFilesToMerge)
 	{
-		// When using source control, we need to defer the save until after the ParallelFor
-		if (POFileToMerge.ModifiedPOFile)
-		{
-			check(bUseSourceControl);
-			if (!SavePOFile(POFileToMerge.DestFilename, *POFileToMerge.ModifiedPOFile))
-			{
-				POFileToMerge.bMergeFailed = true;
-			}
-		}
-
 		if (POFileToMerge.bMergeFailed)
 		{
 			return false;
 		}
 
-		UE_LOG(LogUGCLocalization, Log, TEXT("Merge applied '%s' to '%s'"), *POFileToMerge.SourceFilename, *POFileToMerge.DestFilename);
+		UE_LOGF(LogUGCLocalization, Log, "Merge applied '%ls' to '%ls'", *POFileToMerge.SourceFilename, *POFileToMerge.DestFilename);
 	}
 
 	return true;
@@ -1223,6 +1275,14 @@ void CleanupLocalization(TArrayView<const TSharedRef<IPlugin>> PluginsToClean, T
 			// Remove any leftover localization references from the plugins
 			auto RemovePluginLocalizationReferences = [](TArrayView<const TSharedRef<IPlugin>> Plugins)
 			{
+				FLocFileSCCNotifies LocFileNotifies = CreateLocFileNotifies();
+
+				LocFileNotifies.BeginParallelTasks(); // Batch the below SCC operations
+				ON_SCOPE_EXIT
+				{
+					LocFileNotifies.EndParallelTasks(); // End the SCC batch
+				};
+
 				for (const TSharedRef<IPlugin>& Plugin : Plugins)
 				{
 					const FString PluginLocalizationTargetName = GetLocalizationTargetName(Plugin);
@@ -1231,10 +1291,10 @@ void CleanupLocalization(TArrayView<const TSharedRef<IPlugin>> PluginsToClean, T
 					if (PluginDescriptor.LocalizationTargets.RemoveAll([&PluginLocalizationTargetName](const FLocalizationTargetDescriptor& LocalizationTargetDescriptor) { return LocalizationTargetDescriptor.Name == PluginLocalizationTargetName; }) > 0)
 					{
 						FText DescriptorUpdateFailureReason;
-						PreWriteFileWithSCC(Plugin->GetDescriptorFileName());
+						LocFileNotifies.PreFileWrite(Plugin->GetDescriptorFileName());
 						if (Plugin->UpdateDescriptor(PluginDescriptor, DescriptorUpdateFailureReason))
 						{
-							PostWriteFileWithSCC(Plugin->GetDescriptorFileName());
+							LocFileNotifies.PostFileWrite(Plugin->GetDescriptorFileName());
 						}
 					}
 				}

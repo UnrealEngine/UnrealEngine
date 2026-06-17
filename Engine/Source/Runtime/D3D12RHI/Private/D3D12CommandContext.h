@@ -54,6 +54,7 @@ struct FD3D12DeferredDeleteObject
 		Heap,
 		DescriptorHeap,
 #if PLATFORM_SUPPORTS_BINDLESS_RENDERING
+		DescriptorAllocation,
 		BindlessDescriptor,
 		BindlessDescriptorHeap,
 #endif
@@ -73,11 +74,20 @@ struct FD3D12DeferredDeleteObject
 
 		TUniqueFunction<void()>* Func;
 
+#if PLATFORM_SUPPORTS_BINDLESS_RENDERING
+		struct
+		{
+			FRHIDescriptorAllocation Allocation;
+			ERHIDescriptorTypeMask TypeMask;
+			FD3D12Device* Device;
+		} DescriptorAllocation;
+
 		struct
 		{
 			FRHIDescriptorHandle Handle;
 			FD3D12Device* Device;
 		} BindlessDescriptor;
+#endif
 
 		void* CPUAllocation;
 
@@ -130,6 +140,11 @@ struct FD3D12DeferredDeleteObject
 	{}
 
 #if PLATFORM_SUPPORTS_BINDLESS_RENDERING
+	explicit FD3D12DeferredDeleteObject(FRHIDescriptorAllocation Allocation, ERHIDescriptorTypeMask TypeMask, FD3D12Device* Device)
+		: Type(EType::DescriptorAllocation)
+		, DescriptorAllocation({ Allocation, TypeMask, Device })
+	{}
+
 	explicit FD3D12DeferredDeleteObject(FRHIDescriptorHandle Handle, FD3D12Device* Device)
 		: Type(EType::BindlessDescriptor)
 		, BindlessDescriptor({ Handle, Device })
@@ -230,7 +245,7 @@ public:
 	void SignalManualFence(ID3D12Fence* Fence, uint64 Value);
 
 	// Inserts a command that waits the specified D3D12 fence object.
-	void WaitManualFence(ID3D12Fence* Fence, uint64 Value);
+	void WaitManualFence(ID3D12Fence* Fence, uint64 Value, const TSharedPtr<std::atomic<bool>>& bHasSignalled);
 
 	// Inserts a timestamp query command. "Target" specifies the optional 
 	// location the result will be written to by the interrupt handler thread.
@@ -267,7 +282,7 @@ public:
 	{
 		if (!ContextSyncPoint)
 		{
-			ContextSyncPoint = FD3D12SyncPoint::Create(ED3D12SyncPointType::GPUAndCPU, TEXT("ContextSyncPoint"));
+			ContextSyncPoint = FD3D12SyncPoint::Create(ED3D12SyncPointType::GPUAndCPU, UE_D3D12_STATIC_FNAME("ContextSyncPoint"));
 			BatchedSyncPoints.ToSignal.Add(ContextSyncPoint);
 		}
 
@@ -362,6 +377,9 @@ public:
 			OpenCommandList();
 		}
 	}
+
+	// Set the Present Params in the context for the Submission Thread to call the native Present
+	void SetPresent(FD3D12PresentArgs& PresentArgs);
 
 	// Flushes any pending commands in this context to the GPU.
 	void FlushCommands(ED3D12FlushFlags FlushFlags = ED3D12FlushFlags::None);
@@ -480,8 +498,6 @@ class FD3D12CommandContextBase : public IRHICommandContext, public FD3D12Adapter
 public:
 	FD3D12CommandContextBase(FD3D12Adapter* InParent, FRHIGPUMask InGPUMask);
 
-	void RHIEndDrawingViewport(FRHIViewport* Viewport, bool bPresent, bool bLockToVsync) final override;
-
 	FRHIGPUMask GetGPUMask() const { return GPUMask; }
 	FRHIGPUMask GetPhysicalGPUMask() const { return PhysicalGPUMask; }
 
@@ -541,7 +557,6 @@ public:
 	void ClearShaderResources(FD3D12BaseShaderResource* Resource, EShaderParameterTypeMask ShaderParameterTypeMask);
 	void ClearAllShaderResources();
 
-#if RHI_NEW_GPU_PROFILER
 	void FlushProfilerStats()
 	{
 		// Flush accumulated draw stats
@@ -551,7 +566,6 @@ public:
 			StatEvent = {};
 		}
 	}
-#endif
 
 	FD3D12FastConstantAllocator ConstantsAllocator;
 
@@ -616,7 +630,6 @@ public:
 
 	void SetSRVParameter(EShaderFrequency Frequency, uint32 SRVIndex, FD3D12ShaderResourceView* SRV);
 	void SetUAVParameter(EShaderFrequency Frequency, uint32 UAVIndex, FD3D12UnorderedAccessView* UAV);
-	void SetUAVParameter(EShaderFrequency Frequency, uint32 UAVIndex, FD3D12UnorderedAccessView* UAV, uint32 InitialCount);
 
 	void CommitGraphicsResourceTables();
 	void CommitComputeResourceTables();
@@ -664,9 +677,6 @@ public:
 	virtual void RHICopyToStagingBuffer(FRHIBuffer* SourceBuffer, FRHIStagingBuffer* DestinationStagingBuffer, uint32 Offset, uint32 NumBytes) final override;
 	virtual void RHIBeginRenderQuery(FRHIRenderQuery* RenderQuery) final override;
 	virtual void RHIEndRenderQuery(FRHIRenderQuery* RenderQuery) final override;
-#if (RHI_NEW_GPU_PROFILER == 0)
-	virtual void RHICalibrateTimers(FRHITimestampCalibrationQuery* CalibrationQuery) final override;
-#endif
 	virtual void RHISetStreamSource(uint32 StreamIndex, FRHIBuffer* VertexBuffer, uint32 Offset) final override;
 	virtual void RHISetViewport(float MinX, float MinY, float MinZ, float MaxX, float MaxY, float MaxZ) final override;
 	virtual void RHISetStereoViewport(float LeftMinX, float RightMinX, float LeftMinY, float RightMinY, float MinZ, float LeftMaxX, float RightMaxX, float LeftMaxY, float RightMaxY, float MaxZ) override;
@@ -687,7 +697,7 @@ public:
 		FRHIBuffer* RecordArgBuffer,
 		TConstArrayView<FRHIShaderParameterResource> SharedBindlessParameters,
 		TConstArrayView<FRHIShaderBundleComputeDispatch> Dispatches,
-		bool bEmulated) override;
+		ERHIShaderBundleMethod Method) override;
 
 	virtual void RHIDispatchGraphicsShaderBundle(
 		FRHIShaderBundle* ShaderBundle,
@@ -695,11 +705,10 @@ public:
 		const FRHIShaderBundleGraphicsState& BundleState,
 		TConstArrayView<FRHIShaderParameterResource> SharedBindlessParameters,
 		TConstArrayView<FRHIShaderBundleGraphicsDispatch> Dispatches,
-		bool bEmulated) override;
+		ERHIShaderBundleMethod Method) override;
 
 	virtual void RHIDrawPrimitive(uint32 BaseVertexIndex, uint32 NumPrimitives, uint32 NumInstances) final override;
 	virtual void RHIDrawPrimitiveIndirect(FRHIBuffer* ArgumentBuffer, uint32 ArgumentOffset) final override;
-	virtual void RHIDrawIndexedIndirect(FRHIBuffer* IndexBufferRHI, FRHIBuffer* ArgumentsBufferRHI, int32 DrawArgumentsIndex, uint32 NumInstances) final override;
 	virtual void RHIDrawIndexedPrimitive(FRHIBuffer* IndexBuffer, int32 BaseVertexIndex, uint32 FirstInstance, uint32 NumVertices, uint32 StartIndex, uint32 NumPrimitives, uint32 NumInstances) final override;
 	virtual void RHIDrawIndexedPrimitiveIndirect(FRHIBuffer* IndexBuffer, FRHIBuffer* ArgumentBuffer, uint32 ArgumentOffset) final override;
 	virtual void RHIMultiDrawIndexedPrimitiveIndirect(FRHIBuffer* IndexBuffer, FRHIBuffer* ArgumentBuffer, uint32 ArgumentOffset, FRHIBuffer* CountBuffer, uint32 CountBufferOffset, uint32 MaxDrawArguments) final override;
@@ -727,6 +736,12 @@ public:
 		{
 			ResolveTexture(Info);
 		});
+
+		// Buffers used as vertex streams in this pass can be transitioned to other states after the pass ends. If such a buffer
+		// was bound to a slot that's not used in a subsequent draw, the cache will apply the stale binding, resulting in validation
+		// layer errors if the new state doesn't include D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER (despite the shader not actually
+		// using the buffer - the validation layer can't know that). We clear the VB cache to prevent this case.
+		StateCache.ClearVertexBuffers();
 	}
 
 	void ResolveTexture(UE::RHICore::FResolveTextureInfo Info);
@@ -734,6 +749,9 @@ public:
 #if D3D12_RHI_RAYTRACING
 	virtual void RHIBindAccelerationStructureMemory(FRHIRayTracingScene* Scene, FRHIBuffer* Buffer, uint32 BufferOffset) final override;
 	virtual void BuildAccelerationStructuresInternal(TConstArrayView<D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_DESC> BuildDesc);
+#if WITH_NVAPI
+	virtual void BuildAccelerationStructuresInternalEx(const TArrayView<NVAPI_D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_DESC_EX> ParamsArray);
+#endif
 #if WITH_MGPU
 	// Should be called before RHIBuildAccelerationStructures when multiple GPU support is present (for example, from FD3D12CommandContextRedirector::RHIBuildAccelerationStructures)
 	static void UnregisterAccelerationStructuresInternalMGPU(TConstArrayView<FRayTracingGeometryBuildParams> Params, FRHIGPUMask GPUMask);
@@ -741,7 +759,6 @@ public:
 	virtual void RHIExecuteMultiIndirectClusterOperation(const FRayTracingClusterOperationParams& Params) final override;
 	virtual void RHIBuildAccelerationStructures(TConstArrayView<FRayTracingGeometryBuildParams> Params, const FRHIBufferRange& ScratchBufferRange) final override;
 	virtual void RHIBuildAccelerationStructures(TConstArrayView<FRayTracingSceneBuildParams> Params) final override;
-	virtual void RHIClearShaderBindingTable(FRHIShaderBindingTable* SBT) final override;
 	virtual void RHICommitShaderBindingTable(FRHIShaderBindingTable* SBT, FRHIBuffer* InlineBindingDataBuffer) final override;
 
 	virtual void RHIRayTraceDispatch(FRHIRayTracingPipelineState* RayTracingPipelineState, FRHIRayTracingShader* RayGenShader,
@@ -840,7 +857,7 @@ public:
 	FORCENOINLINE void CopyTextureRegionChecked(
 		const D3D12_TEXTURE_COPY_LOCATION* DestCopyLocation, int DestX, int DestY, int DestZ, EPixelFormat DestPixelFormat,
 		const D3D12_TEXTURE_COPY_LOCATION* SourceCopyLocation, const D3D12_BOX* SourceBox, EPixelFormat SourcePixelFormat,
-		const FName& DebugName
+		const FName& DestName, const FName& SourceName
 	);
 
 protected:
@@ -980,12 +997,6 @@ public:
 	{
 		ContextRedirect(RHIEndRenderQuery(RenderQuery));
 	}
-#if (RHI_NEW_GPU_PROFILER == 0)
-	FORCEINLINE virtual void RHICalibrateTimers(FRHITimestampCalibrationQuery* CalibrationQuery) final override
-	{
-		ContextRedirect(RHICalibrateTimers(CalibrationQuery));
-	}
-#endif
 	FORCEINLINE virtual void RHISetStreamSource(uint32 StreamIndex, FRHIBuffer* VertexBuffer, uint32 Offset) final override
 	{
 		ContextRedirect(RHISetStreamSource(StreamIndex, VertexBuffer, Offset));
@@ -1042,10 +1053,6 @@ public:
 	FORCEINLINE virtual void RHIDrawPrimitiveIndirect(FRHIBuffer* ArgumentBuffer, uint32 ArgumentOffset) final override
 	{
 		ContextRedirect(RHIDrawPrimitiveIndirect(ArgumentBuffer, ArgumentOffset));
-	}
-	FORCEINLINE virtual void RHIDrawIndexedIndirect(FRHIBuffer* IndexBufferRHI, FRHIBuffer* ArgumentsBufferRHI, int32 DrawArgumentsIndex, uint32 NumInstances) final override
-	{
-		ContextRedirect(RHIDrawIndexedIndirect(IndexBufferRHI, ArgumentsBufferRHI, DrawArgumentsIndex, NumInstances));
 	}
 	FORCEINLINE virtual void RHIDrawIndexedPrimitive(FRHIBuffer* IndexBuffer, int32 BaseVertexIndex, uint32 FirstInstance, uint32 NumVertices, uint32 StartIndex, uint32 NumPrimitives, uint32 NumInstances) final override
 	{
@@ -1126,11 +1133,6 @@ public:
 	virtual void RHISetBindingsOnShaderBindingTable(FRHIShaderBindingTable* SBT, FRHIRayTracingPipelineState* Pipeline, uint32 NumBindings, const FRayTracingLocalShaderBindings* Bindings, ERayTracingBindingType BindingType) final override
 	{
 		ContextRedirect(RHISetBindingsOnShaderBindingTable(SBT, Pipeline, NumBindings, Bindings, BindingType));
-	}
-
-	virtual void RHIClearShaderBindingTable(FRHIShaderBindingTable* SBT) final override
-	{
-		ContextRedirect(RHIClearShaderBindingTable(SBT));
 	}
 
 	virtual void RHIBindAccelerationStructureMemory(FRHIRayTracingScene* Scene, FRHIBuffer* Buffer, uint32 BufferOffset) final override

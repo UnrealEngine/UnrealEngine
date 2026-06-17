@@ -100,7 +100,9 @@ void FStreamSegmentRequestMKV::GetEndedStreams(TArray<TSharedPtrTS<IStreamSegmen
 
 FTimeValue FStreamSegmentRequestMKV::GetFirstPTS() const
 {
-	return EarliestPTS > FirstPTS ? EarliestPTS : FirstPTS;
+	FTimeValue First(EarliestPTS > FirstPTS ? EarliestPTS : FirstPTS);
+	First.SetSequenceIndex(TimestampSequenceIndex);
+	return First;
 }
 
 FTimeRange FStreamSegmentRequestMKV::GetTimeRange() const
@@ -153,6 +155,11 @@ UEMediaError FStreamReaderMKV::Create(IPlayerSessionServices* InPlayerSessionSer
 	ThreadStart(FMediaRunnable::FStartDelegate::CreateRaw(this, &FStreamReaderMKV::WorkerThread));
 
 	return UEMEDIA_ERROR_OK;
+}
+
+bool FStreamReaderMKV::LoadsMultiplexedTracksSequentially()
+{
+	return true;
 }
 
 void FStreamReaderMKV::Close()

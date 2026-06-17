@@ -119,7 +119,7 @@ void FVisualizeTexturePresent::PresentContent(FRDGBuilder& GraphBuilder, const F
 
 			const FVisualizeTexture::FConfig& Config = GVisualizeTexture.Config;
 
-			FString Channels = TEXT("RGB");
+			FString Channels = "RGB";
 			switch (Config.SingleChannel)
 			{
 			case 0: Channels = TEXT("R"); break;
@@ -133,7 +133,7 @@ void FVisualizeTexturePresent::PresentContent(FRDGBuilder& GraphBuilder, const F
 				*ExtendedName,
 				*Channels,
 				Multiplier,
-				InputUVMapping);
+				EnumToUnderlyingType(InputUVMapping));
 
 			Canvas.DrawShadowedString(X, Y += YStep, *Line, GetStatsFont(), FLinearColor(1, 1, 1));
 		}

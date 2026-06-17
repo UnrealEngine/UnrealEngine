@@ -4,7 +4,6 @@
 #include "DataDrivenShaderPlatformInfo.h"
 #include "SceneUtils.h"
 #include "SceneRendering.h"
-#include "ScenePrivate.h"
 #include "SceneTextureParameters.h"
 #include "PostProcessing.h"
 

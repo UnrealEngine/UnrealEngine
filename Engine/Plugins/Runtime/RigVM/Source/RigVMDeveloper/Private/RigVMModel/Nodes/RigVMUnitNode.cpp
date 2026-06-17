@@ -7,6 +7,7 @@
 #include "RigVMUserWorkflowRegistry.h"
 #include "RigVMHost.h"
 #include "RigVMBlueprintLegacy.h"
+#include "RigVMDeveloperModule.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigVMUnitNode)
 
@@ -85,6 +86,28 @@ bool URigVMUnitNode::IsDefinedAsVarying() const
 		return Struct->HasMetaData(FRigVMStruct::VaryingMetaName);
 	}
 	return false;
+}
+
+bool URigVMUnitNode::IsPure() const
+{
+	// A node with an input variable pin holds a mutable reference to caller-owned data.
+	// Treating it as pure would allow mutation in a pure context, so it must be non-pure.
+	for (const URigVMPin* Pin : GetPins())
+	{
+		if (Pin->IsDefinedAsInputVariable())
+		{
+			return false;
+		}
+	}
+
+	if (UScriptStruct* Struct = GetScriptStruct())
+	{
+		if (FRigVMStruct::HasMetaData(Struct, FRigVMStruct::PureMetaName))
+		{
+			return true;
+		}
+	}
+	return Super::IsPure();
 }
 
 FName URigVMUnitNode::GetEventName() const
@@ -230,6 +253,21 @@ bool URigVMUnitNode::ShouldInputPinComputeLazily(const URigVMPin* InPin) const
 	}
 
 	return Super::ShouldInputPinComputeLazily(InPin);
+}
+
+bool URigVMUnitNode::IsPinConstant(const URigVMPin* InPin) const
+{
+	const URigVMPin* RootPin = InPin->GetRootPin();
+	check(RootPin->GetNode() == this);
+
+	if(const UScriptStruct* Struct = GetScriptStruct())
+	{
+		if(const FProperty* Property = Struct->FindPropertyByName(RootPin->GetFName()))
+		{
+			return Property->HasMetaData(FRigVMStruct::ConstantMetaName);
+		}
+	}
+	return Super::IsPinConstant(InPin);
 }
 
 FString URigVMUnitNode::GetOriginalDefaultValueForRootPin(const URigVMPin* InRootPin) const
@@ -484,7 +522,7 @@ void URigVMUnitNode::EnumeratePropertiesOnHostAndStructInstance(URigVMHost* InHo
 	check(InHost);
 	check(InInstance.IsValid() && InInstance->IsValid());
 
-	const IRigVMAssetInterface* Blueprint = GetImplementingOuter<IRigVMAssetInterface>();
+	const IRigVMEditorAssetInterface* Blueprint = GetImplementingOuter<IRigVMEditorAssetInterface>();
 	if(Blueprint == nullptr)
 	{
 		return;
@@ -582,9 +620,9 @@ void URigVMUnitNode::EnumeratePropertiesOnHostAndStructInstance(URigVMHost* InHo
 					TArray<FRigVMExternalVariable> ExternalVariables = InHost->GetExternalVariables();
 					if(ExternalVariables.IsValidIndex(Operand.GetRegisterIndex()))
 					{
-						const FRigVMExternalVariable& ExternalVariable = ExternalVariables[Operand.GetRegisterIndex()];
-						HostMemory = ExternalVariable.Memory; 
-						HostProperty = ExternalVariable.Property;
+						FRigVMExternalVariable& ExternalVariable = ExternalVariables[Operand.GetRegisterIndex()];
+						HostMemory = ExternalVariable.GetMemory(); 
+						HostProperty = ExternalVariable.GetProperty();
 					}
 					break;
 				}
@@ -631,8 +669,8 @@ void URigVMUnitNode::EnumeratePropertiesOnHostAndStructInstance(URigVMHost* InHo
 					FScriptArrayHelper ArrayHelper(HostArrayProperty, HostMemory);
 					if(ArrayHelper.Num() <= InSliceIndex)
 					{
-						UE_LOG(LogRigVMDeveloper, Warning,
-							TEXT("Provided slice index %d is invalid when enumerating properties on node '%s' (total number of slices is %d)."),
+						UE_LOGF(LogRigVMDeveloper, Warning,
+							"Provided slice index %d is invalid when enumerating properties on node '%ls' (total number of slices is %d).",
 							InSliceIndex, *GetPathName(), ArrayHelper.Num());
 						continue;
 					}
@@ -768,7 +806,7 @@ void URigVMUnitNode::ComputePinValueDifferences(TSharedPtr<FStructOnScope> InDes
 
 bool URigVMUnitNode::IsPartOfRuntime() const
 {
-	if(const IRigVMAssetInterface* Blueprint = GetImplementingOuter<IRigVMAssetInterface>())
+	if(const IRigVMEditorAssetInterface* Blueprint = GetImplementingOuter<IRigVMEditorAssetInterface>())
 	{
 		if(URigVMHost* DebuggedHost = Cast<URigVMHost>(Blueprint->GetObjectBeingDebugged()))
 		{

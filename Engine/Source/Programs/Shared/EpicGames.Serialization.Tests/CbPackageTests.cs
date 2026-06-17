@@ -32,7 +32,7 @@ namespace EpicGames.Serialization.Tests
 		[TestMethod]
 		public async Task RoundTripAsync()
 		{
-			TestObject root = new TestObject()
+			TestObject root = new()
 			{
 
 			};
@@ -43,7 +43,7 @@ namespace EpicGames.Serialization.Tests
 			builder.AddAttachment(rootHash, CbPackageAttachmentFlags.IsObject, rootObject.GetView().ToArray());
 			byte[] bytes = await builder.ToByteArrayAsync();
 
-			await using MemoryStream ms = new MemoryStream(bytes);
+			await using MemoryStream ms = new(bytes);
 			CbPackageReader reader = await CbPackageReader.CreateAsync(ms);
 
 			Assert.AreEqual(rootHash, reader.RootHash);
@@ -61,11 +61,11 @@ namespace EpicGames.Serialization.Tests
 			byte[] blob = Encoding.UTF8.GetBytes("This is blob contents");
 			IoHash blobHash = IoHash.Compute(blob);
 
-			SimpleObject simple = new SimpleObject();
+			SimpleObject simple = new();
 			CbObject simpleObject = CbSerializer.Serialize(simple);
 			IoHash simpleHash = IoHash.Compute(simpleObject.GetView().Span);
 
-			TestObject root = new TestObject()
+			TestObject root = new()
 			{
 				BinaryAttachment = blobHash,
 				ObjectAttachment = simpleHash,
@@ -80,7 +80,7 @@ namespace EpicGames.Serialization.Tests
 
 			byte[] bytes = await builder.ToByteArrayAsync();
 
-			await using MemoryStream ms = new MemoryStream(bytes);
+			await using MemoryStream ms = new(bytes);
 			CbPackageReader reader = await CbPackageReader.CreateAsync(ms);
 
 			Assert.AreEqual(rootHash, reader.RootHash);
@@ -101,7 +101,7 @@ namespace EpicGames.Serialization.Tests
 				{
 					Assert.AreEqual((ulong)simpleObject.GetView().Length, entry.PayloadSize);
 
-					CbObject roundTrippedObject = new CbObject(attachmentBytes);
+					CbObject roundTrippedObject = new(attachmentBytes);
 					Assert.AreEqual(simpleObject, roundTrippedObject);
 					continue;
 				}
@@ -114,14 +114,14 @@ namespace EpicGames.Serialization.Tests
 		[TestMethod]
 		public async Task ReadNoAttachmentsAsync()
 		{
-			using CbPackageBuilder packageBuilder = new CbPackageBuilder();
-			SimpleObject simple = new SimpleObject();
+			using CbPackageBuilder packageBuilder = new();
+			SimpleObject simple = new();
 			CbObject simpleObject = CbSerializer.Serialize(simple);
 			IoHash simpleHash = IoHash.Compute(simpleObject.GetView().Span);
 			packageBuilder.AddAttachment(simpleHash, CbPackageAttachmentFlags.IsObject, simpleObject.GetView().ToArray());
 
 			byte[] buf = await packageBuilder.ToByteArrayAsync();
-			await using MemoryStream ms = new MemoryStream(buf);
+			await using MemoryStream ms = new(buf);
 
 			try
 			{

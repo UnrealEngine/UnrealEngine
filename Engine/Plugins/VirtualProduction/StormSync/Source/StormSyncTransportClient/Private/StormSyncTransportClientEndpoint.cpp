@@ -35,20 +35,20 @@ void FStormSyncTransportClientEndpoint::InitializeMessaging(const FString& InEnd
 	// Message endpoint already created
 	if (MessageEndpoint.IsValid())
 	{
-		UE_LOG(LogStormSyncClient, Warning, TEXT("FStormSyncTransportClientEndpoint::InitializeMessaging - Message endpoint already initialized"));
+		UE_LOGF(LogStormSyncClient, Warning, "FStormSyncTransportClientEndpoint::InitializeMessaging - Message endpoint already initialized");
 		return;
 	}
 
 	const IMessageBusPtr MessageBus = MessageBusPtr.Pin();
 	if (!MessageBus.IsValid())
 	{
-		UE_LOG(LogStormSyncClient, Error, TEXT("FStormSyncTransportClientEndpoint::InitializeMessaging - Default message bus is invalid"));
+		UE_LOGF(LogStormSyncClient, Error, "FStormSyncTransportClientEndpoint::InitializeMessaging - Default message bus is invalid");
 		return;
 	}
 
 	// Create endpoint builder
 	const FString MessageEndpointName = FString::Printf(TEXT("StormSync%sEndpoint"), *InEndpointFriendlyName);
-	UE_LOG(LogStormSyncClient, Verbose, TEXT("FStormSyncTransportClientEndpoint::InitializeMessaging - Setting up %s message endpoint"), *MessageEndpointName);
+	UE_LOGF(LogStormSyncClient, Verbose, "FStormSyncTransportClientEndpoint::InitializeMessaging - Setting up %ls message endpoint", *MessageEndpointName);
 
 	FMessageEndpointBuilder EndpointBuilder = FMessageEndpoint::Builder(*MessageEndpointName, MessageBus.ToSharedRef())
 		.ReceivingOnThread(ENamedThreads::Type::GameThread);
@@ -70,7 +70,7 @@ void FStormSyncTransportClientEndpoint::InitializeMessaging(const FString& InEnd
 	check(MessageEndpoint.IsValid());
 
 	// Message subscribes
-	UE_LOG(LogStormSyncClient, Display, TEXT("FStormSyncTransportClientEndpoint::InitializeMessaging - Subscribe to messages"));
+	UE_LOGF(LogStormSyncClient, Display, "FStormSyncTransportClientEndpoint::InitializeMessaging - Subscribe to messages");
 	MessageEndpoint->Subscribe<FStormSyncTransportStatusPing>();
 }
 
@@ -106,7 +106,7 @@ void FStormSyncTransportClientEndpoint::RequestStatus(const FMessageAddress& InR
 {
 	if (!StatusService.IsValid())
 	{
-		UE_LOG(LogStormSyncClient, Error, TEXT("FStormSyncTransportClientEndpoint::RequestStatus - Status message service is invalid"));
+		UE_LOGF(LogStormSyncClient, Error, "FStormSyncTransportClientEndpoint::RequestStatus - Status message service is invalid");
 		return;
 	}
 
@@ -117,7 +117,7 @@ void FStormSyncTransportClientEndpoint::RequestPushPackages(const FMessageAddres
 {
 	if (!PushService.IsValid())
 	{
-		UE_LOG(LogStormSyncClient, Error, TEXT("FStormSyncTransportClientEndpoint::RequestPushPackages - Push message service is invalid"));
+		UE_LOGF(LogStormSyncClient, Error, "FStormSyncTransportClientEndpoint::RequestPushPackages - Push message service is invalid");
 		return;
 	}
 
@@ -128,7 +128,7 @@ void FStormSyncTransportClientEndpoint::RequestPullPackages(const FMessageAddres
 {
 	if (!PullService.IsValid())
 	{
-		UE_LOG(LogStormSyncClient, Error, TEXT("FStormSyncTransportClientEndpoint::RequestPullPackages - Pull message service is invalid"));
+		UE_LOGF(LogStormSyncClient, Error, "FStormSyncTransportClientEndpoint::RequestPullPackages - Pull message service is invalid");
 		return;
 	}
 
@@ -139,7 +139,7 @@ void FStormSyncTransportClientEndpoint::AbortStatusRequest(const FGuid& InStatus
 {
 	if (!StatusService.IsValid())
 	{
-		UE_LOG(LogStormSyncClient, Error, TEXT("FStormSyncTransportClientEndpoint::AbortStatusRequest - Status message service is invalid"));
+		UE_LOGF(LogStormSyncClient, Error, "FStormSyncTransportClientEndpoint::AbortStatusRequest - Status message service is invalid");
 		return;
 	}
 
@@ -150,7 +150,7 @@ void FStormSyncTransportClientEndpoint::AbortPushRequest(const FGuid& InPushRequ
 {
 	if (!PushService.IsValid())
 	{
-		UE_LOG(LogStormSyncClient, Error, TEXT("FStormSyncTransportClientEndpoint::AbortPushRequest - Status message service is invalid"));
+		UE_LOGF(LogStormSyncClient, Error, "FStormSyncTransportClientEndpoint::AbortPushRequest - Status message service is invalid");
 		return;
 	}
 
@@ -161,7 +161,7 @@ void FStormSyncTransportClientEndpoint::AbortPullRequest(const FGuid& InPullRequ
 {
 	if (!PullService.IsValid())
 	{
-		UE_LOG(LogStormSyncClient, Error, TEXT("FStormSyncTransportClientEndpoint::AbortPullRequest - Status message service is invalid"));
+		UE_LOGF(LogStormSyncClient, Error, "FStormSyncTransportClientEndpoint::AbortPullRequest - Status message service is invalid");
 		return;
 	}
 
@@ -170,7 +170,7 @@ void FStormSyncTransportClientEndpoint::AbortPullRequest(const FGuid& InPullRequ
 
 void FStormSyncTransportClientEndpoint::StartSendingBuffer(const FStormSyncTransportSyncResponse& InMessage, TSharedPtr<FStormSyncTransportClientSocket>& OutActiveConnection, const FOnStormSyncSendBufferCallback& InDoneDelegate)
 {
-	UE_LOG(LogStormSyncClient, Display, TEXT("FStormSyncTransportClientEndpoint::StartSendingBuffer - Message: %s"), *InMessage.ToString());
+	UE_LOGF(LogStormSyncClient, Display, "FStormSyncTransportClientEndpoint::StartSendingBuffer - Message: %ls", *InMessage.ToString());
 	
 	if (InMessage.Modifiers.IsEmpty())
 	{
@@ -227,7 +227,7 @@ void FStormSyncTransportClientEndpoint::StartSendingBuffer(const FStormSyncTrans
 		FMemoryWriter64 PakArchiveWriter(PakBuffer);
 		if (!FStormSyncCoreUtils::CreatePakBuffer(PackageNames, PakArchiveWriter, ErrorText))
 		{
-			UE_LOG(LogStormSyncClient, Display, TEXT("FStormSyncTransportClientEndpoint::StartSendingBuffer - CreatePakBuffer Error: %s"), *ErrorText.ToString());
+			UE_LOGF(LogStormSyncClient, Display, "FStormSyncTransportClientEndpoint::StartSendingBuffer - CreatePakBuffer Error: %ls", *ErrorText.ToString());
 			InDoneDelegate.ExecuteIfBound(MakeShared<FStormSyncSendingBufferPayload>(ErrorText));
 			return;
 		}
@@ -239,7 +239,7 @@ void FStormSyncTransportClientEndpoint::StartSendingBuffer(const FStormSyncTrans
 			return;
 		}
 		
-		UE_LOG(LogStormSyncClient, Display, TEXT("FStormSyncTransportClientEndpoint::StartSendingBuffer - Try sending on %s"), *ServerAddress);
+		UE_LOGF(LogStormSyncClient, Display, "FStormSyncTransportClientEndpoint::StartSendingBuffer - Try sending on %ls", *ServerAddress);
 		StrongThis->SendTcpBuffer(ServerAddress, PakBuffer);
 		
 		InDoneDelegate.ExecuteIfBound(MakeShared<FStormSyncSendingBufferPayload>());
@@ -251,7 +251,7 @@ TSharedPtr<FStormSyncTransportClientSocket> FStormSyncTransportClientEndpoint::G
 	FIPv4Endpoint Endpoint(FIPv4Address::Any, 0);
 	if (!FIPv4Endpoint::Parse(InAddress, Endpoint))
 	{
-		UE_LOG(LogStormSyncClient, Error, TEXT("FStormSyncTransportClientSocket::GetOrCreateClientSocket - Failed to parse endpoint '%s'."), *InAddress);
+		UE_LOGF(LogStormSyncClient, Error, "FStormSyncTransportClientSocket::GetOrCreateClientSocket - Failed to parse endpoint '%ls'.", *InAddress);
 		return nullptr;
 	}
 
@@ -275,7 +275,7 @@ TSharedPtr<FStormSyncTransportClientSocket> FStormSyncTransportClientEndpoint::G
 
 	if (!Connection->Connect())
 	{
-		UE_LOG(LogStormSyncClient, Error, TEXT("FStormSyncTransportClientSocket::GetOrCreateClientSocket - Connect failed on socket for %s"), *Endpoint.ToString());
+		UE_LOGF(LogStormSyncClient, Error, "FStormSyncTransportClientSocket::GetOrCreateClientSocket - Connect failed on socket for %ls", *Endpoint.ToString());
 		return nullptr;
 	}
 
@@ -303,10 +303,10 @@ TSharedPtr<FStormSyncTransportClientSocket> FStormSyncTransportClientEndpoint::G
 	// Try establish connection on each, and stop on the first successful one
 	for (FString ServerAddress : ServerAddresses)
 	{
-		UE_LOG(LogStormSyncClient, Display, TEXT("FStormSyncTransportClientEndpoint::GetActiveConnection - Try connection on %s"), *ServerAddress);
+		UE_LOGF(LogStormSyncClient, Display, "FStormSyncTransportClientEndpoint::GetActiveConnection - Try connection on %ls", *ServerAddress);
 		if (TSharedPtr<FStormSyncTransportClientSocket> Connection = GetOrCreateClientSocket(ServerAddress))
 		{
-			UE_LOG(LogStormSyncClient, Display, TEXT("FStormSyncTransportClientEndpoint::GetActiveConnection - Succesfful connection on %s"), *ServerAddress);
+			UE_LOGF(LogStormSyncClient, Display, "FStormSyncTransportClientEndpoint::GetActiveConnection - Succesfful connection on %ls", *ServerAddress);
 			return Connection;
 		}
 	}
@@ -316,12 +316,12 @@ TSharedPtr<FStormSyncTransportClientSocket> FStormSyncTransportClientEndpoint::G
 
 void FStormSyncTransportClientEndpoint::HandlePongMessage(const FStormSyncTransportPongMessage& InMessage, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& InMessageContext)
 {
-	UE_LOG(LogStormSyncClient, Display, TEXT("FStormSyncTransportClientEndpoint::HandlePongMessage - Received pong Message %s from %s"), *InMessage.ToString(), *InMessageContext->GetSender().ToString());
+	UE_LOGF(LogStormSyncClient, Display, "FStormSyncTransportClientEndpoint::HandlePongMessage - Received pong Message %ls from %ls", *InMessage.ToString(), *InMessageContext->GetSender().ToString());
 }
 
 TArray<FName> FStormSyncTransportClientEndpoint::GetPackageNamesFromModifierInfos(const TArray<FStormSyncFileModifierInfo>& InModifierInfos)
 {
-	UE_LOG(LogStormSyncClient, Display, TEXT("FStormSyncTransportClientEndpoint::GetPackageNamesFromModifierInfos - ModifierInfos: %d"), InModifierInfos.Num());
+	UE_LOGF(LogStormSyncClient, Display, "FStormSyncTransportClientEndpoint::GetPackageNamesFromModifierInfos - ModifierInfos: %d", InModifierInfos.Num());
 
 	TArray<FName> PackageNames;
 	Algo::Transform(InModifierInfos, PackageNames, [](const FStormSyncFileModifierInfo& ModifierInfo)
@@ -337,16 +337,16 @@ void FStormSyncTransportClientEndpoint::SendTcpBuffer(const FString& InAddress, 
 	const TSharedPtr<FStormSyncTransportClientSocket> Connection = GetOrCreateClientSocket(InAddress);
 	if (!Connection)
 	{
-		UE_LOG(LogStormSyncClient, Error, TEXT("FStormSyncTransportClientEndpoint::SendTcpBuffer - Failed to GetOrCreateClientSocket client socket to '%s'. TCP Client sending buffer will be disabled!"), *InAddress);
+		UE_LOGF(LogStormSyncClient, Error, "FStormSyncTransportClientEndpoint::SendTcpBuffer - Failed to GetOrCreateClientSocket client socket to '%ls'. TCP Client sending buffer will be disabled!", *InAddress);
 		return;
 	}
 
 	const FIPv4Endpoint Endpoint = Connection->GetRemoteEndpoint();
 	const FStormSyncTransportClientSocket::EConnectionState State = Connection->GetConnectionState();
 
-	UE_LOG(LogStormSyncClient, 
+	UE_LOGF(LogStormSyncClient, 
 		Display,
-		TEXT("FStormSyncTransportClientEndpoint::SendTcpBuffer for %s (State: %s, Sending: %s)"),
+		"FStormSyncTransportClientEndpoint::SendTcpBuffer for %ls (State: %ls, Sending: %ls)",
 		*Endpoint.ToString(),
 		*Connection->GetReadableConnectionState(State),
 		Connection->IsSending() ? TEXT("true") : TEXT("false")
@@ -368,9 +368,9 @@ void FStormSyncTransportClientEndpoint::SendTcpBuffer(const FString& InAddress, 
 	}
 	else
 	{
-		UE_LOG(LogStormSyncClient, 
+		UE_LOGF(LogStormSyncClient, 
 			Error,
-			TEXT("FStormSyncTransportClientEndpoint::SendTcpBuffer - We are currently sending data to %s. Please wait for it to complete before trying to send new data again."),
+			"FStormSyncTransportClientEndpoint::SendTcpBuffer - We are currently sending data to %ls. Please wait for it to complete before trying to send new data again.",
 			*Endpoint.ToString()
 		);
 	}
@@ -378,7 +378,7 @@ void FStormSyncTransportClientEndpoint::SendTcpBuffer(const FString& InAddress, 
 
 void FStormSyncTransportClientEndpoint::OnConnectionClosedForSocket(const FIPv4Endpoint& InEndpoint)
 {
-	UE_LOG(LogStormSyncClient, Display, TEXT("FStormSyncTransportClientEndpoint::OnConnectionClosedForSocket - TCP socket closed for %s"), *InEndpoint.ToString());
+	UE_LOGF(LogStormSyncClient, Display, "FStormSyncTransportClientEndpoint::OnConnectionClosedForSocket - TCP socket closed for %ls", *InEndpoint.ToString());
 }
 
 void FStormSyncTransportClientEndpoint::OnConnectionStateChanged(const TSharedPtr<FStormSyncTransportClientSocket> InConnection)
@@ -386,7 +386,7 @@ void FStormSyncTransportClientEndpoint::OnConnectionStateChanged(const TSharedPt
 	const FIPv4Endpoint Endpoint = InConnection->GetRemoteEndpoint();
 	const FStormSyncTransportClientSocket::EConnectionState State = InConnection->GetConnectionState();
 
-	UE_LOG(LogStormSyncClient, Display, TEXT("FStormSyncTransportClientEndpoint::OnConnectionStateChanged for %s (State: %s)"), *Endpoint.ToString(), *InConnection->GetReadableConnectionState(State));
+	UE_LOGF(LogStormSyncClient, Display, "FStormSyncTransportClientEndpoint::OnConnectionStateChanged for %ls (State: %ls)", *Endpoint.ToString(), *InConnection->GetReadableConnectionState(State));
 
 	const bool bHasConnectionRetryDelay = GetDefault<UStormSyncTransportSettings>()->HasConnectionRetryDelay();
 
@@ -394,7 +394,7 @@ void FStormSyncTransportClientEndpoint::OnConnectionStateChanged(const TSharedPt
 	if (!bHasConnectionRetryDelay && State == FStormSyncTransportClientSocket::State_Closed)
 	{
 		FScopeLock ScopeLock(&ConnectionsCriticalSection);
-		UE_LOG(LogStormSyncClient, Display, TEXT("FStormSyncTransportClientEndpoint::OnConnectionStateChanged - Closed, dispose of %s connection"), *InConnection->GetRemoteEndpoint().ToString());
+		UE_LOGF(LogStormSyncClient, Display, "FStormSyncTransportClientEndpoint::OnConnectionStateChanged - Closed, dispose of %ls connection", *InConnection->GetRemoteEndpoint().ToString());
 		Connections.Remove(InConnection->GetRemoteEndpoint());
 	}
 }
@@ -406,7 +406,7 @@ void FStormSyncTransportClientEndpoint::OnConnectionReceivedBytes(const int32 In
 
 void FStormSyncTransportClientEndpoint::OnTransferComplete(const FString InConnectionAddress)
 {
-	UE_LOG(LogStormSyncClient, Display, TEXT("FStormSyncTransportClientEndpoint::OnTransferComplete - TCP socket done transfering for %s"), *InConnectionAddress);
+	UE_LOGF(LogStormSyncClient, Display, "FStormSyncTransportClientEndpoint::OnTransferComplete - TCP socket done transfering for %ls", *InConnectionAddress);
 	FStormSyncCoreDelegates::OnTransferComplete.Broadcast(InConnectionAddress);
 }
 

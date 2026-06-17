@@ -5,13 +5,22 @@
 #include "HAL/Thread.h"
 #include "HAL/PlatformProcess.h"
 #include "HAL/PlatformAffinity.h"
+#include "HAL/LowLevelMemTracker.h"
 
 #if UE_MEMORY_TRACE_ENABLED
+
+#pragma push_macro("FVector")
+#define FVector FVectorWorkaround
+#import <Foundation/Foundation.h>
+#undef FVector
+#pragma pop_macro("FVector")
 
 #include <Containers/Set.h>
 #include <mach/mach.h>
 #include <sys/types.h>
 #include <sys/mman.h>
+
+#include <dlfcn.h>
 
 extern bool MemoryTrace_IsActive();
 
@@ -142,6 +151,7 @@ private:
 		natural_t Depth = 0;
 		vm_region_submap_info_data_64_t Info = {};
 		mach_msg_type_number_t InfoCount = VM_REGION_SUBMAP_INFO_COUNT_64;
+		uint64_t ProgramSize = 0;
 
 		// Go over our memory map and gather all memory regions to track
 		while (true)
@@ -155,8 +165,18 @@ private:
 			const vm_address_t CurrAddr = NextAddr;
 			NextAddr += Size;
 			
-			// TODO future work: collect info about resident pages on program images and report them to LLM
-
+			if(!Info.is_submap)
+			{
+				Dl_info dl_info{};
+				dladdr(reinterpret_cast<void*>(CurrAddr), &dl_info);
+				
+				if(dl_info.dli_fname != nullptr && 
+				   FAnsiStringView(dl_info.dli_fname).EndsWith(TCHAR_TO_ANSI(FPlatformProcess::ExecutableName())))
+				{
+					ProgramSize += Info.pages_resident * vm_page_size;
+				}
+			}
+			
 			if (!ShouldScanRange(Info.user_tag))
 			{
 				continue;
@@ -179,6 +199,11 @@ private:
 				MemoryRegions.Emplace(CurrAddr, NextAddr - 1);
 			}
 		}
+		
+	#if ENABLE_LOW_LEVEL_MEM_TRACKER
+		FLowLevelMemTracker::Get().SetProgramSize(ProgramSize);
+	#endif
+		FGenericPlatformMemory::SetProgramSize(ProgramSize);
 		
 		struct
 		{

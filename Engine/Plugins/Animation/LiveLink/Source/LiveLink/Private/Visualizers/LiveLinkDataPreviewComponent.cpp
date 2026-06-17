@@ -224,8 +224,8 @@ void ULiveLinkDataPreviewComponent::CreateInstances()
 					break;
 				}
 			}
-			UE_LOG(LogLiveLink, Display, TEXT("Created Instances %d"), GetInstanceCount());
-			UE_LOG(LogLiveLink, Display, TEXT("Created Instances %s"), bIsDirty ? TEXT("true") : TEXT("false") );
+			UE_LOGF(LogLiveLink, Display, "Created Instances %d", GetInstanceCount());
+			UE_LOGF(LogLiveLink, Display, "Created Instances %ls", bIsDirty ? TEXT("true") : TEXT("false") );
 			bIsDirty=false;
 		}
 		else if(LiveLinkClient.DoesSubjectSupportsRole_AnyThread(SubjectName, ULiveLinkLocatorRole::StaticClass()))

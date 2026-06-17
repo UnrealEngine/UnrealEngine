@@ -366,8 +366,15 @@ SProjectBrowser::SProjectBrowser()
 
 void SProjectBrowser::Construct( const FArguments& InArgs )
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(SProjectBrowser::Construct);
+
 	// Prepare the projects box
 	ProjectsBox = SNew(SVerticalBox);
+
+	// If embedded the HeaderBar and AllowScrolling should not be allowed
+	bIsEmbedded = InArgs._IsEmbedded;
+	const bool ShowHeaderBar = InArgs._ShowHeaderBar && !bIsEmbedded;
+	const bool AllowScrolling = InArgs._AllowScrolling && !bIsEmbedded;
 
 	SAssignNew(ProjectTileView, STileView<TSharedPtr<FProjectItem>>)
 		.ListItemsSource(&FilteredProjectItemsSource)
@@ -378,10 +385,10 @@ void SProjectBrowser::Construct( const FArguments& InArgs )
 		.OnContextMenuOpening(this, &SProjectBrowser::OnGetContextMenuContent)
 		.OnMouseButtonDoubleClick(this, &SProjectBrowser::HandleProjectItemDoubleClick)
 		.OnSelectionChanged(this, &SProjectBrowser::HandleProjectViewSelectionChanged)
-		.AllowOverscroll(InArgs._AllowScrolling ? EAllowOverscroll::Yes : EAllowOverscroll::No)
-		.ConsumeMouseWheel(InArgs._AllowScrolling ? EConsumeMouseWheel::Always : EConsumeMouseWheel::Never)
-		.ScrollbarVisibility(InArgs._AllowScrolling ? EVisibility::Visible : EVisibility::Collapsed)
-		.WheelScrollMultiplier(InArgs._AllowScrolling ? GetGlobalScrollAmount() : 0.f)
+		.AllowOverscroll(AllowScrolling ? EAllowOverscroll::Yes : EAllowOverscroll::No)
+		.ConsumeMouseWheel(AllowScrolling ? EConsumeMouseWheel::Always : EConsumeMouseWheel::Never)
+		.ScrollbarVisibility(AllowScrolling ? EVisibility::Visible : EVisibility::Collapsed)
+		.WheelScrollMultiplier(AllowScrolling ? GetGlobalScrollAmount() : 0.f)
 		.ItemHeight(ProjectBrowserDefs::ProjectTileHeight+9)
 		.ItemWidth(ProjectBrowserDefs::ProjectTileWidth+9);
 
@@ -435,7 +442,7 @@ void SProjectBrowser::Construct( const FArguments& InArgs )
 		.AutoHeight()
 		[
 			SNew(SHorizontalBox)
-			.Visibility(InArgs._ShowHeaderBar ? EVisibility::Visible : EVisibility::Collapsed)
+			.Visibility(ShowHeaderBar ? EVisibility::Visible : EVisibility::Collapsed)
 
 			+ SHorizontalBox::Slot()
 			.Padding(FMargin(0, 0, 5.f, 5))
@@ -801,6 +808,8 @@ static TSharedPtr<FProjectItem> CreateProjectItem(const FString& ProjectFilename
 
 FReply SProjectBrowser::FindProjects()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(SProjectBrowser::FindProjects);
+
 	const FString LastSelectedProjectFile = CurrentSelectedProjectPath;
 
 	ProjectItemsSource.Empty();
@@ -815,14 +824,14 @@ FReply SProjectBrowser::FindProjects()
 	TMap<FString, FString> EngineInstallations;
 	FDesktopPlatformModule::Get()->EnumerateEngineInstallations(EngineInstallations);
 
-	UE_LOG(LogProjectBrowser, Log, TEXT("Looking for projects..."));
+	UE_LOGF(LogProjectBrowser, Log, "Looking for projects...");
 
 	// Add projects from every branch that we know about
 	for (TMap<FString, FString>::TConstIterator Iter(EngineInstallations); Iter; ++Iter)
 	{
 		TArray<FString> ProjectFiles;
 
-		UE_LOG(LogProjectBrowser, Log, TEXT("Found Engine Installation \"%s\"(%s)"), *Iter.Key(), *Iter.Value());
+		UE_LOGF(LogProjectBrowser, Log, "Found Engine Installation \"%ls\"(%ls)", *Iter.Key(), *Iter.Value());
 
 		if (FDesktopPlatformModule::Get()->EnumerateProjectsKnownByEngine(Iter.Key(), false, ProjectFiles))
 		{
@@ -834,11 +843,11 @@ FReply SProjectBrowser::FindProjects()
 	TArray<FString> LauncherSampleProjects;
 	FDesktopPlatformModule::Get()->EnumerateLauncherSampleProjects(LauncherSampleProjects);
 
-	UE_LOG(LogProjectBrowser, Log, TEXT("Enumerating Launcher Sample Projects..."));
+	UE_LOGF(LogProjectBrowser, Log, "Enumerating Launcher Sample Projects...");
 
 	for (const FString& Str : LauncherSampleProjects)
 	{
-		UE_LOG(LogProjectBrowser, Log, TEXT("Found Sample Project:\"%s\""), *Str);
+		UE_LOGF(LogProjectBrowser, Log, "Found Sample Project:\"%ls\"", *Str);
 	}
 
 	AllFoundProjectFiles.Append(MoveTemp(LauncherSampleProjects));

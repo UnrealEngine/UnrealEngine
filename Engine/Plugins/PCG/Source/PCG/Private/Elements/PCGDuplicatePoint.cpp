@@ -58,7 +58,7 @@ bool FPCGDuplicatePointElement::ExecuteInternal(FPCGContext* Context) const
 		if (InputPointData->GetNumPoints() == 0)
 		{
 			Output.Data = InputPointData;
-			return true;
+			continue;
 		}
 
 		UPCGBasePointData* OutPointData = FPCGContext::NewPointData_AnyThread(Context);

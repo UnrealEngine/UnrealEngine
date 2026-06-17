@@ -48,8 +48,6 @@ public:
 
 #if WITH_EDITOR
 	/** Synchronously build all grass maps on all proxies in the world */
-	UE_DEPRECATED(5.6, "Use the function with the EBuildFlags param")
-	LANDSCAPE_API void Build();
 	LANDSCAPE_API void Build(UE::Landscape::EBuildFlags InBuildFlags);
 	
 	/** Return the number of landscape components in the world that have grass map data that is not up to date (NOT including components missing grass map data altogether) */
@@ -71,7 +69,7 @@ public:
 	// if Cameras is empty, it considers all distances to be zero for update purposes:
 	//   - it won't evict anything for distance
 	//   - it will not start tracking (building grass maps) for any components
-	void AmortizedUpdateGrassMaps(const TArray<FVector>& Cameras, bool bPrioritizeCreation, bool bAllowStartGrassMapGeneration);
+	void AmortizedUpdateGrassMaps(const TArray<FVector>& Cameras, bool bPrioritizeCreation, bool bAllowStartGrassMapGeneration, bool bAnyLandscapeActorHasGrassEnabled);
 
 	// synchronous build of grassmaps for a specific set of components
 	// returns true if it successfully makes all LandscapeComponents have up to date Grass Maps.
@@ -84,9 +82,6 @@ public:
 #endif // !UE_BUILD_SHIPPING
 
 private:
-
-	// false if this program instance will never be able to render grass
-	bool CanEverRender() const;
 
 	// false if the world can not currently render the grass (but this may change later, for example if preview modes are modified)
 	bool CanCurrentlyRender() const;

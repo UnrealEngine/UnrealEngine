@@ -37,6 +37,27 @@ namespace UE::MovieGraph
 /** Convenience type for passing around pass data plus its identifier. */
 typedef TPair<FMovieGraphRenderDataIdentifier, TUniquePtr<FImagePixelData>> FMovieGraphPassData;
 
+/**
+* A message that a render pass can overlay on its preview image in the Render Preview window.
+*/
+USTRUCT(BlueprintType)
+struct FMovieGraphPreviewBannerMessage
+{
+	GENERATED_BODY()
+
+	/** The message text to display over the preview tile. */
+	UPROPERTY(BlueprintReadOnly, Category = "Movie Graph")
+	FText Message;
+
+	/** The color used by the message text. */
+	UPROPERTY(BlueprintReadOnly, Category = "Movie Graph")
+	FLinearColor TextColor = FLinearColor::White;
+
+	/** The background color of the banner behind the message text. */
+	UPROPERTY(BlueprintReadOnly, Category = "Movie Graph")
+	FLinearColor BackgroundColor = FLinearColor(0.f, 0.f, 0.f, 0.5f);
+};
+
 USTRUCT(BlueprintType)
 struct FMovieGraphImagePreviewData
 {
@@ -57,6 +78,10 @@ struct FMovieGraphImagePreviewData
 	/** If true, then there is more than one camera name being used (ie: multi-camera rendering) */
 	UPROPERTY(BlueprintReadOnly, Category = "Movie Graph")
 	bool bMultipleCameraNames = false;
+
+	/** Optional banner messages contributed by the render pass that produced this tile. */
+	UPROPERTY(BlueprintReadOnly, Category = "Movie Graph")
+	TArray<FMovieGraphPreviewBannerMessage> BannerMessages;
 };
 
 USTRUCT(BlueprintType)
@@ -285,6 +310,11 @@ public:
 	virtual void UnmuteShot(const TObjectPtr<UMoviePipelineExecutorShot>& InShot) {}
 	virtual void ExpandShot(const TObjectPtr<UMoviePipelineExecutorShot>& InShot, const int32 InLeftDeltaFrames, const int32 InLeftDeltaFramesUserPoV,
 		const int32 InRightDeltaFrames, const bool bInPrepass) {}
+
+	/**
+	 * Returns camera info for the given shot. When bIncludeSidecar is true, results must align with InShot->SidecarCameras:
+	 * return one entry per sidecar camera, leaving unresolved sidecar camera entries defaulted.
+	 */
 	virtual TArray<UE::MovieGraph::FMinimalCameraInfo> GetCameraInformation(UMoviePipelineExecutorShot* InShot, bool bIncludeSidecar) const { return TArray<UE::MovieGraph::FMinimalCameraInfo>(); }
 
 	UE_API UMovieGraphPipeline* GetOwningGraph() const;
@@ -348,6 +378,7 @@ struct FMovieGraphRenderPassSetupData
 {
 	TWeakObjectPtr<class UMovieGraphDefaultRenderer> Renderer;
 	TArray<FMovieGraphRenderPassLayerData> Layers;
+	TObjectPtr<UMovieGraphEvaluatedConfig> EvaluatedConfig;
 };
 
 
@@ -465,6 +496,12 @@ namespace UE::MovieGraph
 		/** Whether this sample represents a sample in the main beauty pass. */
 		bool bIsBeautyPass;
 
+		/**
+		 * When true, forces alpha to 1.0 in the output. Typically used for Post Process Material passes that don't
+		 * explicitly output alpha, where the render target's clear color (alpha=0) would otherwise leak through.
+		 */
+		bool bForceOpaqueAlpha = false;
+
 		/** When using high-res tiling, how many pixels does each tile overlap the adjacent tiles (on each side)? This should be zero if not using tiling. */
 		FIntPoint OverlappedPad;
 
@@ -507,6 +544,29 @@ namespace UE::MovieGraph
 		 * metadata unless the metadata is generated at a point in the pipeline where GetFormatResolveArgs() cannot be used.
 		 */
 		TMap<FString, FString> AdditionalFileMetadata;
+
+		/**
+		 * Additional key/value pairs for filename format token substitution. Keys are token names without braces (e.g. "camera_name").
+		 * Use this when token values are only known at render time and GetFormatResolveArgs() cannot be used at that point.
+		 */
+		TMap<FString, FString> AdditionalFormatArgs;
+
+		/**
+		 * By default, MRG injects a {camera_name} token before {frame_number} when rendering multiple cameras
+		 * (if one is not already present in the filename format string).
+		 *
+		 * If set, and {camera_name} is not already in the filename format string, these tokens are always injected instead of {camera_name},
+		 * even when only one camera is active. Tokens already present in the format string are skipped.
+		 * 
+		 * If set, forces multi-camera code paths even when only one camera is active. Does not cause additional cameras to render.
+		 *
+		 * Example with CameraNameTokenOverrides = {t_1}, {t_2}:
+		 *   {layer_name}.{frame_number}
+		 *     -> {layer_name}.{t_1},{t_2}.{frame_number}
+		 *   {t_2}.{layer_name}.{frame_number}
+		 *     -> {t_2}.{layer_name}.{t_1}.{frame_number}  ({t_2} already present, skipped)
+		 */
+		TArray<FString> CameraNameTokenOverrides;
 
 		/**
 		 * For multi-layer output formats, setting this allows the layer name to be explicitly specified. Normally the layer name will be
@@ -583,7 +643,7 @@ namespace UE::MovieGraph
 	*/
 	struct IMovieGraphOutputMerger : public TSharedFromThis<IMovieGraphOutputMerger>
 	{
-		virtual ~IMovieGraphOutputMerger() {};
+		virtual ~IMovieGraphOutputMerger() = default;
 
 		/** Call once per output frame to generate a struct to hold data. */
 		virtual FMovieGraphOutputMergerFrame& AllocateNewOutputFrame_GameThread(const int32 InRenderedFrameNumber) = 0;

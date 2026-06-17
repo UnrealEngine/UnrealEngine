@@ -29,6 +29,7 @@ void UMassUpdateISMProcessor::ConfigureQueries(const TSharedRef<FMassEntityManag
 	EntityQuery.AddChunkRequirement<FMassVisualizationChunkFragment>(EMassFragmentAccess::ReadWrite);
 	EntityQuery.SetChunkFilter(&FMassVisualizationChunkFragment::AreAnyEntitiesVisibleInChunk);
 	EntityQuery.AddSharedRequirement<FMassRepresentationSubsystemSharedFragment>(EMassFragmentAccess::ReadWrite);
+	EntityQuery.AddSubsystemRequirement<UMassRepresentationSubsystem>(EMassFragmentAccess::ReadWrite);
 
 	// ignore entities configured to have their representation static (@todo maybe just check if there's not movement fragment?)
 	EntityQuery.AddTagRequirement<FMassStaticRepresentationTag>(EMassFragmentPresence::None);
@@ -59,9 +60,10 @@ void UMassUpdateISMProcessor::Execute(FMassEntityManager& EntityManager, FMassEx
 				{
 					UpdateISMTransform(Context.GetEntity(EntityIt), ISMInfo[ISMInfoIndex], TransformFragment.GetTransform(), Representation.PrevTransform, RepresentationLOD.LODSignificance, Representation.PrevLODSignificance);
 				}
+
+				Representation.PrevTransform = TransformFragment.GetTransform();
+				Representation.PrevLODSignificance = RepresentationLOD.LODSignificance;
 			}
-			Representation.PrevTransform = TransformFragment.GetTransform();
-			Representation.PrevLODSignificance = RepresentationLOD.LODSignificance;
 		}
 	});
 }

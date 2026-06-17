@@ -1,18 +1,22 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "ASTOpConstantBool.h"
+#include "ASTOpExternal.h"
+#include "ASTOpMeshMaskClipMesh.h"
+#include "ASTOpMeshMaskDiff.h"
+#include "ASTOpMeshRemoveMask.h"
+#include "ASTOpMeshSkeletalMeshBreak.h"
+#include "ASTOpMeshTransformWithBone.h"
+#include "ASTOpMeshTransformWithBoundingMesh.h"
 #include "Containers/Array.h"
-#include "Math/IntPoint.h"
-#include "Math/UnrealMathSSE.h"
 #include "Misc/AssertionMacros.h"
 #include "MuR/Layout.h"
 #include "MuR/Mesh.h"
 #include "MuR/MeshPrivate.h"
 #include "MuR/MeshBufferSet.h"
 #include "MuR/OpMeshPrepareLayout.h"
-#include "MuR/MutableMath.h"
 #include "MuR/Operations.h"
-#include "MuR/ParametersPrivate.h"
-#include "MuR/Platform.h"
+#include "MuR/Parameters.h"
 #include "MuR/Ptr.h"
 #include "MuR/RefCounted.h"
 #include "MuR/System.h"
@@ -27,19 +31,16 @@
 #include "MuT/ASTOpMeshClipWithMesh.h"
 #include "MuT/ASTOpMeshExtractLayoutBlocks.h"
 #include "MuT/ASTOpMeshFormat.h"
-#include "MuT/ASTOpMeshMorphReshape.h"
 #include "MuT/ASTOpMeshTransform.h"
 #include "MuT/ASTOpMeshDifference.h"
 #include "MuT/ASTOpMeshMorph.h"
 #include "MuT/ASTOpMeshPrepareLayout.h"
 #include "MuT/ASTOpMeshAddMetadata.h"
 #include "MuT/ASTOpSwitch.h"
-#include "MuT/ASTOpReferenceResource.h"
 #include "MuT/CodeGenerator.h"
 #include "MuT/CodeGenerator_FirstPass.h"
 #include "MuT/CompilerPrivate.h"
 #include "MuT/ErrorLog.h"
-#include "MuT/NodeImageProject.h"
 #include "MuT/NodeLayout.h"
 #include "MuT/NodeMesh.h"
 #include "MuT/NodeMeshApplyPose.h"
@@ -47,17 +48,20 @@
 #include "MuT/NodeMeshClipMorphPlane.h"
 #include "MuT/NodeMeshClipWithMesh.h"
 #include "MuT/NodeMeshConstant.h"
+#include "MuT/NodeMeshExternal.h"
 #include "MuT/NodeMeshFormat.h"
 #include "MuT/NodeMeshFragment.h"
 #include "MuT/NodeMeshMakeMorph.h"
 #include "MuT/NodeMeshMorph.h"
+#include "MuT/NodeMeshRemoveMesh.h"
 #include "MuT/NodeMeshReshape.h"
 #include "MuT/NodeMeshSwitch.h"
 #include "MuT/NodeMeshTable.h"
 #include "MuT/NodeMeshTransform.h"
 #include "MuT/NodeMeshVariation.h"
-#include "MuT/NodeMeshParameter.h"
-#include "MuT/NodeScalar.h"
+#include "MuT/NodeMeshSkeletalMeshObjectBreak.h"
+#include "MuT/NodeMeshTransformInMesh.h"
+#include "MuT/NodeMeshTransformWithBone.h"
 #include "MuT/Table.h"
 #include "MuT/TablePrivate.h"
 
@@ -66,6 +70,14 @@ namespace UE::Mutable::Private
 {
 	class Node;
 
+	static TAutoConsoleVariable<bool> CVarUseASTOpMaskCliMeshForClipMeshWithMesh(
+		TEXT("mutable.UseASTOpMaskToPerformClipMeshWithMesh"),
+		true,
+		TEXT("Defines what ASTOps does the 'GenerateMesh_ClipWithMesh' use to perform the clipping of the mesh.\n")
+		TEXT("  false : Use the 'ASTOpMeshClipWithMesh' to perform the mesh clipping (not tested in depth so it may have bugs).\n")
+		TEXT("  true :  Use instead an 'ASTOpMeshMaskClipMesh' op alongside an 'ASTOpMeshRemoveMask (used by some modifier nodes already).'\n"),
+		ECVF_Scalability | ECVF_RenderThreadSafe
+	);
 
 	FMeshTask CodeGenerator::GenerateMesh(const FMeshGenerationStaticOptions& StaticOptions, FMeshOptionsTask InOptions, const Ptr<const NodeMesh>& InUntypedNode)
     {
@@ -89,12 +101,16 @@ namespace UE::Mutable::Private
 		case Node::EType::MeshTransform: Result = GenerateMesh_Transform(StaticOptions, InOptions, static_cast<const NodeMeshTransform*>(Node)); break;
 		case Node::EType::MeshClipMorphPlane: Result = GenerateMesh_ClipMorphPlane(StaticOptions, InOptions, static_cast<const NodeMeshClipMorphPlane*>(Node)); break;
 		case Node::EType::MeshClipWithMesh: Result = GenerateMesh_ClipWithMesh(StaticOptions, InOptions, static_cast<const NodeMeshClipWithMesh*>(Node)); break;
+		case Node::EType::MeshRemoveMesh: Result = GenerateMesh_RemoveMesh(StaticOptions, InOptions, static_cast<const NodeMeshRemoveMesh*>(Node)); break;
+		case Node::EType::MeshTransformWithBone: Result = GenerateMesh_TransformWithBone(StaticOptions, InOptions, static_cast<const NodeMeshTransformWithBone*>(Node)); break;
+		case Node::EType::MeshTransformInMesh: Result = GenerateMesh_TransformInMesh(StaticOptions, InOptions, static_cast<const NodeMeshTransformInMesh*>(Node)); break;
 		case Node::EType::MeshApplyPose: Result = GenerateMesh_ApplyPose(StaticOptions, InOptions, static_cast<const NodeMeshApplyPose*>(Node)); break;
 		case Node::EType::MeshVariation: Result = GenerateMesh_Variation(StaticOptions, InOptions, static_cast<const NodeMeshVariation*>(Node)); break;
 		case Node::EType::MeshTable: Result = GenerateMesh_Table(StaticOptions, InOptions, static_cast<const NodeMeshTable*>(Node)); break;
 		case Node::EType::MeshReshape: Result = GenerateMesh_Reshape(StaticOptions, InOptions, static_cast<const NodeMeshReshape*>(Node)); break;
 		case Node::EType::MeshClipDeform: Result = GenerateMesh_ClipDeform(StaticOptions, InOptions, static_cast<const NodeMeshClipDeform*>(Node)); break;
-		case Node::EType::MeshParameter: Result = GenerateMesh_Parameter(StaticOptions, InOptions, static_cast<const NodeMeshParameter*>(Node)); break;
+		case Node::EType::MeshSkeletalMeshObjectBreak: Result = GenerateMesh_SkeletalMeshBreak(StaticOptions, InOptions, static_cast<const NodeMeshSkeletalMeshObjectBreak*>(Node)); break;
+		case Node::EType::MeshExternal: Result = GenerateMesh_External(StaticOptions, InOptions, static_cast<const NodeMeshExternal*>(Node)); break;
 		default: check(false);
 		}
 
@@ -135,97 +151,29 @@ namespace UE::Mutable::Private
 			return UE::Tasks::MakeCompletedTask<FMeshGenerationResult>();
         }        
 
-		if (Node->Name.IsNone() && !Node->Morph)
+		if (Node->Name.IsNone())
 		{
 			return BaseTask;
 		}
 
-		FMeshTask TargetTask;
-        {
-			FMeshGenerationStaticOptions TargetStaticOptions = StaticOptions;
-			TargetStaticOptions.ActiveTags.Empty();
-			FMeshOptionsTask TargetOptionsTask = UE::Tasks::Launch( TEXT("MutableMorphOptions"),
-				[BaseTask, InOptions]() mutable
-				{
-					FMeshGenerationDynamicOptions TargetOptions = InOptions.GetResult();
-					TargetOptions.bLayouts = false;
-
-					// We need to override the layouts with the layouts that were generated for the base to make
-					// sure that we get the correct mesh when generating the target
-					FMeshGenerationResult BaseResult = BaseTask.GetResult();
-					TargetOptions.OverrideLayouts = BaseResult.GeneratedLayouts;
-
-					return TargetOptions;
-				},
-				UE::Tasks::Prerequisites( BaseTask, InOptions )
-				);
-
-			TargetTask = GenerateMesh(TargetStaticOptions, TargetOptionsTask, Node->Morph);
-        }
-
 		return UE::Tasks::Launch(TEXT("MutableMorph"),
-			[BaseTask, TargetTask, Node, FactorOp]() mutable
+			[BaseTask, Node, FactorOp]() mutable
 			{
 				FMeshGenerationResult BaseResult = BaseTask.GetResult();
-				FMeshGenerationResult TargetResult = TargetTask.GetResult();
 
 				Ptr<ASTOpMeshMorph> OpMorph = new ASTOpMeshMorph();
 				OpMorph->Name = Node->Name;
 				OpMorph->Factor = FactorOp;
 				OpMorph->Base = BaseTask.GetResult().MeshOp;
-				OpMorph->Target = TargetTask.GetResult().MeshOp;
-
-				const bool bReshapeEnabled = Node->bReshapeSkeleton || Node->bReshapePhysicsVolumes;
-
-				Ptr<ASTOpMeshMorphReshape> OpMorphReshape;
-				if (bReshapeEnabled)
-				{
-					Ptr<ASTOpMeshBindShape> OpBind = new ASTOpMeshBindShape();
-					Ptr<ASTOpMeshApplyShape> OpApply = new ASTOpMeshApplyShape();
-
-					// Setting bReshapeVertices to false the bind op will remove all mesh members except 
-					// PhysicsBodies and the Skeleton.
-					OpBind->bReshapeVertices = false;
-					OpBind->bApplyLaplacian = false;
-					OpBind->bRecomputeNormals = false;
-					OpBind->bReshapeSkeleton = Node->bReshapeSkeleton;
-					OpBind->BonesToDeform = Node->BonesToDeform;
-					OpBind->bReshapePhysicsVolumes = Node->bReshapePhysicsVolumes;
-					OpBind->PhysicsToDeform = Node->PhysicsToDeform;
-					OpBind->BindingMethod = static_cast<uint32>(EShapeBindingMethod::ReshapeClosestProject);
-
-					OpBind->Mesh = BaseResult.MeshOp;
-					OpBind->Shape = BaseResult.MeshOp;
-
-					OpApply->bReshapeVertices = OpBind->bReshapeVertices;
-					OpApply->bRecomputeNormals = OpBind->bRecomputeNormals;
-					OpApply->bReshapeSkeleton = OpBind->bReshapeSkeleton;
-					OpApply->bReshapePhysicsVolumes = OpBind->bReshapePhysicsVolumes;
-
-					OpApply->Mesh = OpBind;
-					OpApply->Shape = OpMorph;
-
-					OpMorphReshape = new ASTOpMeshMorphReshape();
-					OpMorphReshape->Morph = OpMorph;
-					OpMorphReshape->Reshape = OpApply;
-				}
 
 				FMeshGenerationResult Result;
-				if (OpMorphReshape)
-				{
-					Result.MeshOp = OpMorphReshape;
-				}
-				else
-				{
-					Result.MeshOp = OpMorph;
-				}
-
+				Result.MeshOp = OpMorph;
 				Result.BaseMeshOp = BaseResult.BaseMeshOp;
 				Result.GeneratedLayouts = BaseResult.GeneratedLayouts;
 
 				return Result;
 			},
-			UE::Tasks::Prerequisites(BaseTask, TargetTask)
+			UE::Tasks::Prerequisites(BaseTask)
 		);
 	}
 
@@ -323,7 +271,7 @@ namespace UE::Mutable::Private
 			return UE::Tasks::MakeCompletedTask<FMeshGenerationResult>();
 		}
 
-		TSharedPtr<const FLayout> Layout;
+		TManagedPtr<const FLayout> Layout;
 		if (Node->Layout)
 		{
 			// Generate the layout with blocks to extract
@@ -465,29 +413,30 @@ namespace UE::Mutable::Private
 	{
 		Ptr<NodeMeshSwitch> SwitchNode;
 		GenerateTableSwitchNode<NodeMeshTable, ETableColumnType::Mesh, NodeMesh, NodeMeshSwitch>(*TableNode, SwitchNode,
-			[this] (const NodeMeshTable& node, int32 colIndex, int32 row, FErrorLog* pErrorLog) -> Ptr<NodeMesh>
+			[this] (const NodeMeshTable& Node, int32 ColIndex, int32 Row, FErrorLog* pErrorLog) -> Ptr<NodeMesh>
 			{
-				const FTableValue& Cell = node.Table->GetPrivate()->Rows[row].Values[colIndex];
-				TSharedPtr<UE::Mutable::Private::FMesh> pMesh = Cell.Mesh;
+				const FTableValue& Cell = Node.Table->GetPrivate()->Rows[Row].Values[ColIndex];
+				TManagedPtr<UE::Mutable::Private::FMesh> MeshValue = Cell.Mesh;
 				
-				if (!pMesh)
+				if (!MeshValue)
 				{
 					return nullptr;
 				}
 
 				Ptr<NodeMeshConstant> CellNode = new NodeMeshConstant();
-				CellNode->Value = pMesh;
+				CellNode->Value = MeshValue;
 
 				// TODO Take into account layout strategy
-				CellNode->Layouts = node.Layouts;
+				CellNode->Layouts = Node.Layouts;
+				CellNode->RealTimeMorphNames = Node.RealTimeMorphNames;
 
 				CellNode->SetMessageContext(Cell.ErrorContext);
-				CellNode->SourceDataDescriptor = node.SourceDataDescriptor;
+				CellNode->SourceDataDescriptor = Node.SourceDataDescriptor;
 
 				// Combine the SourceId of the node with the RowId to generate one shared between all resources from this row.
 				// Hash collisions are allowed, since it is used to group resources, not to differentiate them.
-				const uint32 RowId = node.Table->GetPrivate()->Rows[row].Id;
-				CellNode->SourceDataDescriptor.SourceId = HashCombine(node.SourceDataDescriptor.SourceId, RowId);
+				const uint32 RowId = Node.Table->GetPrivate()->Rows[Row].Id;
+				CellNode->SourceDataDescriptor.SourceId = HashCombine(Node.SourceDataDescriptor.SourceId, RowId);
 
 				return CellNode;
 			});
@@ -625,7 +574,7 @@ namespace UE::Mutable::Private
 	}
 
 
-	void GenerateLayoutsForMesh(const TSharedPtr<FMesh>& Mesh, const TArray<Ptr<NodeLayout>>& Layouts)
+	void GenerateLayoutsForMesh(const TManagedPtr<FMesh>& Mesh, const TArray<Ptr<NodeLayout>>& Layouts)
 	{
 		if (!Mesh)
 		{
@@ -691,7 +640,7 @@ namespace UE::Mutable::Private
 			for (int32 LayoutIndex = 0; LayoutIndex < OriginalLayouts.Num(); ++LayoutIndex)
 			{
 				FGeneratedLayout GeneratedData;
-				Ptr<NodeLayout> LayoutNode = OriginalLayouts[LayoutIndex];
+				Ptr<const NodeLayout> LayoutNode = OriginalLayouts[LayoutIndex];
 				if (LayoutNode)
 				{
 					GeneratedData.Source = LayoutNode;
@@ -718,11 +667,11 @@ namespace UE::Mutable::Private
 		// Generate the chain of ops preparing the mesh for the layouts
 		for (int32 LayoutIndex = 0; LayoutIndex < OutResult.GeneratedLayouts.Num(); ++LayoutIndex)
 		{
-			TSharedPtr<const UE::Mutable::Private::FLayout> Layout = OutResult.GeneratedLayouts[LayoutIndex].Layout;
+			TManagedPtr<const UE::Mutable::Private::FLayout> Layout = OutResult.GeneratedLayouts[LayoutIndex].Layout;
 
 			Ptr<ASTOpConstantResource> LayoutOp = new ASTOpConstantResource;
 			LayoutOp->Type = EOpType::LA_CONSTANT;
-			LayoutOp->SetValue(Layout, CompilerOptions->OptimisationOptions.DiskCacheContext);
+			LayoutOp->SetValue(Layout);
 
 			Ptr<ASTOpMeshPrepareLayout> PrepareOp = new ASTOpMeshPrepareLayout;
 			PrepareOp->Mesh = LastMeshOp;
@@ -744,25 +693,8 @@ namespace UE::Mutable::Private
     {
 		MUTABLE_CPUPROFILER_SCOPE(GenerateMesh_Constant);
 
-		TSharedPtr<FMesh> Mesh = Node->Value;
-
-		// True passthrough?
-		if (Mesh && Mesh->IsReference() && !Mesh->IsForceLoad())
-		{
-			Ptr<ASTOpReferenceResource> ReferenceOp = new ASTOpReferenceResource();
-			ReferenceOp->Type = EOpType::ME_REFERENCE;
-			ReferenceOp->ID = Mesh->GetReferencedMesh();
-			ReferenceOp->bForceLoad = false;
-
-			FMeshGenerationResult Result;
-			Result.BaseMeshOp = ReferenceOp;
-			Result.MeshOp = ReferenceOp;
-
-			// We won't be able to do anything with the passthrough mesh at compile time.
-			//check(InOptions.OverrideLayouts.IsEmpty());
-			return UE::Tasks::MakeCompletedTask<FMeshGenerationResult>(Result);
-		}
-
+		TManagedPtr<FMesh> Mesh = Node->Value;
+		
 		if (!Mesh)
 		{
 			Ptr<ASTOpConstantResource> ConstantOp = new ASTOpConstantResource();
@@ -774,8 +706,8 @@ namespace UE::Mutable::Private
 			Result.MeshOp = ConstantOp;
 
 			// This data is required
-			TSharedPtr<FMesh> EmptyMesh = MakeShared<FMesh>();
-			ConstantOp->SetValue(EmptyMesh, CompilerOptions->OptimisationOptions.DiskCacheContext);
+			TManagedPtr<FMesh> EmptyMesh = MakeManaged<FMesh>();
+			ConstantOp->SetValue(EmptyMesh);
 			EmptyMesh->MeshIDPrefix = UniqueMeshIds.EnsureUnique(ConstantOp->GetValueHash());
 
 			// Log an error message
@@ -787,12 +719,12 @@ namespace UE::Mutable::Private
 		TArray<UE::Tasks::FTask, TInlineAllocator<4>> Requisites;
 		Requisites.Emplace(InOptions);
 
-		TSharedPtr< TSharedPtr<FMesh> > ResolveMesh = MakeShared<TSharedPtr<FMesh>>();
+		TSharedPtr<TManagedPtr<FMesh>> ResolveMesh = MakeShared<TManagedPtr<FMesh>>();
 
 		// Compile-time reference? Add task to resolve as requisite.
-		if (Mesh->IsReference() && Mesh->IsForceLoad())
+		if (Mesh->IsReference())
 		{
-			uint32 MeshID = Mesh->GetReferencedMesh();
+			PASSTHROUGH_ID MeshID = Mesh->PassthroughObject.GetId();
 
 			bool bRunImmediatlyIfPossible = IsInGameThread();
 			FString Morph = Mesh->GetReferencedMorph();
@@ -815,7 +747,7 @@ namespace UE::Mutable::Private
 			//&GenerateMeshConstantState = this->GenerateMeshConstantState
 			]() mutable
 			{
-				TSharedPtr<FMesh> Mesh = *ResolveMesh;
+				TManagedPtr<FMesh> Mesh = *ResolveMesh;
 
 				if (!Mesh)
 				{
@@ -823,32 +755,64 @@ namespace UE::Mutable::Private
 				}
 
 				// Separate metadata from the mesh
-				TArray<FString> Tags = ReferenceMesh->Tags;
-				TArray<uint64> ResourceIds = ReferenceMesh->StreamedResources;
-				TArray<uint32> SkeletonIds = ReferenceMesh->SkeletonIDs;
+				TArray<FName> GameplayTags;
+				TArray<PASSTHROUGH_ID> AssetUserDataIds;
+				TArray<TPair<FName, PASSTHROUGH_ID>> AnimationSlots;
+				PASSTHROUGH_ID SkeletonID = PASSTHROUGH_ID_INVALID;
+				const int8 BonePosePriority = NodeCopy->BonePosePriority;
+				TArray<FMeshSocket> Sockets;
+				const int8 SocketPriority = NodeCopy->SocketPriority;
+				PASSTHROUGH_ID PhysicsAssetId = PASSTHROUGH_ID_INVALID;
+				TArray<PASSTHROUGH_ID> AdditionalPhysicsAssetId;
 
-				if (Mesh->Tags.Num() + Mesh->StreamedResources.Num() + Mesh->SkeletonIDs.Num() > 0)
+				const bool bMeshHasMetadata = 
+					Mesh->SkeletonObjects.Num() > 0 ||
+					Mesh->GameplayTags.Num() ||
+					Mesh->AssetUserData.Num() ||
+					Mesh->AnimationSlots.Num() ||
+					BonePosePriority != 0 ||
+					Mesh->Sockets.Num() != 0 ||
+					(Mesh->Sockets.Num() && SocketPriority != 0) ||
+					Mesh->PhysicsAssets.Num() ||
+					Mesh->AdditionalPhysicsAssets.Num();
+
+				if (bMeshHasMetadata)
 				{
-					for (FString& Tag : Mesh->Tags)
+					GameplayTags = Mesh->GameplayTags;
+
+					for (const TPassthroughObjectPtr<UAssetUserData>& AssetUserData : Mesh->AssetUserData)
 					{
-						Tags.AddUnique(Tag);
+						AssetUserDataIds.AddUnique(AssetUserData.GetId());
+					}
+					
+					for (const TPair<FName, TPassthroughObjectPtr<UClass>>& AnimationSlot : Mesh->AnimationSlots)
+					{
+						AnimationSlots.Add({ AnimationSlot.Key, AnimationSlot.Value.GetId() });
+					}
+					
+					SkeletonID = Mesh->SkeletonObjects.IsEmpty() ? PASSTHROUGH_ID_INVALID : Mesh->SkeletonObjects[0].GetId();
+
+					if (Mesh->PhysicsAssets.Num())
+					{
+						check(Mesh->PhysicsAssets.Num() == 1);
+						PhysicsAssetId =  Mesh->PhysicsAssets[0].GetId();
 					}
 
-					for (uint64 ResourceId : Mesh->StreamedResources)
+					for (const TPassthroughObjectPtr<UPhysicsAsset>& AdditionalPhysicsAsset : Mesh->AdditionalPhysicsAssets)
 					{
-						ResourceIds.AddUnique(ResourceId);
+						AdditionalPhysicsAssetId.Add(AdditionalPhysicsAsset.GetId());
 					}
 
-					for (uint32 SkeletonId : Mesh->SkeletonIDs)
-					{
-						SkeletonIds.AddUnique(SkeletonId);
-					}
+					TManagedPtr<FMesh> MetadatalessMesh = CloneOrTakeOver(MoveTemp(Mesh));
 
-					TSharedPtr<FMesh> MetadatalessMesh = CloneOrTakeOver(Mesh);
+					MetadatalessMesh->GameplayTags.SetNum(0, EAllowShrinking::No);
+					MetadatalessMesh->AssetUserData.SetNum(0, EAllowShrinking::No);
+					MetadatalessMesh->AnimationSlots.SetNum(0, EAllowShrinking::No);
+					MetadatalessMesh->SkeletonObjects.SetNum(0, EAllowShrinking::No);
+					MetadatalessMesh->PhysicsAssets.SetNum(0, EAllowShrinking::No);
+					MetadatalessMesh->AdditionalPhysicsAssets.SetNum(0, EAllowShrinking::No);
 
-					MetadatalessMesh->Tags.SetNum(0, EAllowShrinking::No);
-					MetadatalessMesh->StreamedResources.SetNum(0, EAllowShrinking::No);
-					MetadatalessMesh->SkeletonIDs.SetNum(0, EAllowShrinking::No);
+					Exchange(Sockets, MetadatalessMesh->Sockets);
 
 					Mesh = MetadatalessMesh;
 				}
@@ -882,10 +846,10 @@ namespace UE::Mutable::Private
 					LastMeshOp = ConstantOp;
 
 					// We need to clone the mesh in the node because we will modify it.
-					TSharedPtr<FMesh> ClonedMesh = Mesh->Clone();
+					TManagedPtr<FMesh> ClonedMesh = Mesh->Clone();
 					ClonedMesh->EnsureSurfaceData();
 
-					ConstantOp->SetValue(ClonedMesh, CompilerOptions->OptimisationOptions.DiskCacheContext);
+					ConstantOp->SetValue(ClonedMesh);
 
 					// Add the unique vertex ID prefix in all cases, since it is free memory-wise
 					MeshIDPrefix = uint32(ConstantOp->GetValueHash());
@@ -919,15 +883,37 @@ namespace UE::Mutable::Private
 
 				Result.BaseMeshOp = LastMeshOp;
 
+	
+				TArray<FString> RealTimeMorphNames;
+				if (NodeCopy->RealTimeMorphNames.Num())
+				{
+					RealTimeMorphNames.Reserve(NodeCopy->RealTimeMorphNames.Num());
+					Algo::Transform(NodeCopy->RealTimeMorphNames, RealTimeMorphNames, [](const FName& Name) {return Name.ToString(); });
+				}
+
 				// Add the metadata operation
-				if (Tags.Num() + ResourceIds.Num() + SkeletonIds.Num() > 0)
+				if (bMeshHasMetadata || RealTimeMorphNames.Num() > 0)
 				{
 					Ptr<ASTOpMeshAddMetadata> AddMetadataOp = new ASTOpMeshAddMetadata;
 					AddMetadataOp->Source = LastMeshOp;
+					
+					AddMetadataOp->GameplayTags = MoveTemp(GameplayTags);
+					
+					AddMetadataOp->AssetUserDataIds = MoveTemp(AssetUserDataIds);
+					
+					AddMetadataOp->AnimationSlots = MoveTemp(AnimationSlots);
+					
+					AddMetadataOp->SkeletonId = SkeletonID;
 
-					AddMetadataOp->Tags        = MoveTemp(Tags);
-					AddMetadataOp->ResourceIds = MoveTemp(ResourceIds);
-					AddMetadataOp->SkeletonIds = MoveTemp(SkeletonIds);
+					AddMetadataOp->BonePosePriority = BonePosePriority;
+
+					AddMetadataOp->Sockets = MoveTemp(Sockets);
+					AddMetadataOp->SocketPriority = SocketPriority;
+
+					AddMetadataOp->PhysicsAssetId = PhysicsAssetId;
+					AddMetadataOp->AdditionalPhysicsAssetIds = MoveTemp(AdditionalPhysicsAssetId);
+
+					AddMetadataOp->RealTimeMorphNames = MoveTemp(RealTimeMorphNames);
 
 					LastMeshOp = AddMetadataOp;
 				}
@@ -970,28 +956,28 @@ namespace UE::Mutable::Private
 				op->Source = baseResult.MeshOp;
 				op->Flags = 0;
 
-				TSharedPtr<FMesh> FormatMesh = MakeShared<FMesh>();
+				TManagedPtr<FMesh> FormatMesh = MakeManaged<FMesh>();
 
 				if (Node->VertexBuffers.GetBufferCount())
 				{
-					op->Flags |= OP::MeshFormatArgs::Vertex;
+					op->Flags |= FOperation::MeshFormatArgs::Vertex;
 					FormatMesh->VertexBuffers = Node->VertexBuffers;
 				}
 
 				if (Node->IndexBuffers.GetBufferCount())
 				{
-					op->Flags |= OP::MeshFormatArgs::Index;
+					op->Flags |= FOperation::MeshFormatArgs::Index;
 					FormatMesh->IndexBuffers = Node->IndexBuffers;
 				}
 
 				if (Node->bOptimizeBuffers)
 				{
-					op->Flags |= OP::MeshFormatArgs::OptimizeBuffers;
+					op->Flags |= FOperation::MeshFormatArgs::OptimizeBuffers;
 				}
 
 				Ptr<ASTOpConstantResource> cop = new ASTOpConstantResource();
 				cop->Type = EOpType::ME_CONSTANT;
-				cop->SetValue(FormatMesh, CompilerOptions->OptimisationOptions.DiskCacheContext);
+				cop->SetValue(FormatMesh);
 				if (baseResult.BaseMeshOp)
 				{
 					cop->SourceDataDescriptor = baseResult.BaseMeshOp->GetSourceDataDescriptor();
@@ -1149,21 +1135,215 @@ namespace UE::Mutable::Private
 			{
 				FMeshGenerationResult SourceResult = SourceTask.GetResult();
 				FMeshGenerationResult ClipResult = ClipTask.GetResult();
+					
+				FMeshGenerationResult Result;
+					
+				if (CVarUseASTOpMaskCliMeshForClipMeshWithMesh.GetValueOnAnyThread())
+				{
+					Ptr<UE::Mutable::Private::ASTOpMeshMaskClipMesh> MaskOp = new UE::Mutable::Private::ASTOpMeshMaskClipMesh();
+					MaskOp->source = SourceResult.MeshOp;
+					MaskOp->clip = ClipResult.MeshOp;
 
-				Ptr<ASTOpMeshClipWithMesh> op = new ASTOpMeshClipWithMesh;
+					Ptr<UE::Mutable::Private::ASTOpConstantBool> ConditionOp = new UE::Mutable::Private::ASTOpConstantBool(true);
+										
+					Ptr<UE::Mutable::Private::ASTOpMeshRemoveMask> RemoveOp = new UE::Mutable::Private::ASTOpMeshRemoveMask();
+					RemoveOp->source = SourceResult.MeshOp;
+					RemoveOp->FaceCullStrategy = ClipNode->FaceCullStrategy;
+					RemoveOp->AddRemove(ConditionOp, MaskOp);
 
-				// Base
-				op->Source = SourceResult.MeshOp;
-				op->ClipMesh = ClipResult.MeshOp;
+					Result = SourceResult;
+					Result.MeshOp = RemoveOp;
+				}
+				else
+				{
+					Ptr<ASTOpMeshClipWithMesh> ClipOp = new ASTOpMeshClipWithMesh();
 
-				FMeshGenerationResult Result = SourceResult;
-				Result.MeshOp = op;
+					// Base
+					ClipOp->Source = SourceResult.MeshOp;
+					ClipOp->ClipMesh = ClipResult.MeshOp;
 
+					Result = SourceResult;
+					Result.MeshOp = ClipOp;
+				}
+					
 				return Result;
 			},
 			UE::Tasks::Prerequisites( SourceTask, ClipTask )
 		);
     }
+
+	
+	FMeshTask CodeGenerator::GenerateMesh_TransformWithBone(const FMeshGenerationStaticOptions& InStaticOptions, FMeshOptionsTask InOptions, const NodeMeshTransformWithBone* InNode)
+	{
+		const void* MessageContext = InNode->GetMessageContext();
+		
+		if (!InNode->Source)
+		{
+			// This argument is required
+			ErrorLog->Add("Mesh Transform with Bone source node is not set.", ELMT_ERROR, MessageContext);
+			return UE::Tasks::MakeCompletedTask<FMeshGenerationResult>();
+		}
+		
+		// Generate the source mesh
+		FMeshTask MeshGenerationTask = GenerateMesh(InStaticOptions, InOptions, InNode->Source);
+		
+		if (!InNode->MatrixNode)
+		{
+			// This argument is required
+			ErrorLog->Add("Mesh Transform with Bone transform matrix node is not set.", ELMT_ERROR, MessageContext);
+			return MeshGenerationTask;
+		}
+		
+		// Transform matrix.
+		FMatrixGenerationResult ChildResult;
+		GenerateMatrix(ChildResult, InStaticOptions, InNode->MatrixNode);
+		Ptr<ASTOp> MatrixOp = ChildResult.op;
+		
+		return UE::Tasks::Launch(TEXT("MutableMeshTransformWithBone"),
+			[MeshGenerationTask, MatrixOp, BoneName = InNode->BoneName, ThresholdFactor = InNode->ThresholdFactor]() mutable
+			{
+				FMeshGenerationResult SourceMeshGenerationResults = MeshGenerationTask.GetResult();
+
+				Ptr<ASTOpMeshTransformWithBone> TransformOp = new ASTOpMeshTransformWithBone();
+				TransformOp->SourceMesh = SourceMeshGenerationResults.MeshOp;
+				TransformOp->Matrix = MatrixOp;
+				TransformOp->BoneName = BoneName;
+				TransformOp->ThresholdFactor = ThresholdFactor;
+
+				SourceMeshGenerationResults.MeshOp = TransformOp;
+
+				return SourceMeshGenerationResults;
+			},
+			UE::Tasks::Prerequisites(MeshGenerationTask)
+		);
+	}
+
+	
+	FMeshTask CodeGenerator::GenerateMesh_TransformInMesh(const FMeshGenerationStaticOptions& InStaticOptions, const FMeshOptionsTask InOptions, const NodeMeshTransformInMesh* InNode)
+	{
+		const void* MessageContext = InNode->GetMessageContext();
+		
+		if (!InNode->SourceMesh)
+		{
+			ErrorLog->Add("Mesh Transform In Mesh source node is not set.", ELMT_ERROR, MessageContext);
+			return UE::Tasks::MakeCompletedTask<FMeshGenerationResult>();
+		}
+		
+		// Generate the source mesh
+		FMeshTask SourceMeshTask = GenerateMesh(InStaticOptions, InOptions, InNode->SourceMesh);
+		
+		if (!InNode->MatrixNode)
+		{
+			ErrorLog->Add("Mesh Transform In Mesh transform matrix node is not set.", ELMT_ERROR, MessageContext);
+			return SourceMeshTask;
+		}
+		
+		// Transform matrix.
+		FMatrixGenerationResult ChildResult;
+		GenerateMatrix(ChildResult, InStaticOptions, InNode->MatrixNode);
+		Ptr<ASTOp> MatrixOp = ChildResult.op;
+		
+		if (!InNode->BoundingMesh)
+		{
+			ErrorLog->Add("Mesh Transform In Mesh bounding mesh node is not set.", ELMT_ERROR, MessageContext);
+			return SourceMeshTask;
+		}
+		
+		// Bounding mesh
+		FMeshGenerationStaticOptions BoundingMeshStaticOptions(InStaticOptions);
+		BoundingMeshStaticOptions.ActiveTags.Empty();
+		FMeshGenerationDynamicOptions BoundingMeshDynamicOptions;
+		BoundingMeshDynamicOptions.bLayouts = false;
+		FMeshTask BoundingMeshTask = GenerateMesh(BoundingMeshStaticOptions, UE::Tasks::MakeCompletedTask<FMeshGenerationDynamicOptions>(BoundingMeshDynamicOptions), InNode->BoundingMesh);
+		
+		return UE::Tasks::Launch(TEXT("MutableMeshTransformWithBoundingMeshModifier"),
+			[BoundingMeshTask, SourceMeshTask, MatrixOp, ErrorLog = ErrorLog, MessageContext]() mutable
+			{
+				FMeshGenerationResult BoundingResults = BoundingMeshTask.GetResult();
+				FMeshGenerationResult SourceMeshResults = SourceMeshTask.GetResult();
+
+				Ptr<ASTOpMeshTransformWithBoundingMesh> TransformOp = new ASTOpMeshTransformWithBoundingMesh();
+				TransformOp->source = SourceMeshResults.MeshOp;
+				TransformOp->matrix = MatrixOp;
+				TransformOp->boundingMesh = BoundingResults.MeshOp;
+
+				if (TransformOp->boundingMesh)
+				{
+					ASTOp::EClosedMeshTest IsClosed = TransformOp->boundingMesh->IsClosedMesh();
+					if (IsClosed == ASTOp::EClosedMeshTest::No)
+					{
+						ErrorLog->Add("Bounding mesh used is not closed.", ELMT_WARNING, MessageContext);
+					}
+				}
+
+				FMeshGenerationResult Result = SourceMeshResults;
+				Result.MeshOp = TransformOp;
+						
+				return Result;
+			},
+			UE::Tasks::Prerequisites(SourceMeshTask, BoundingMeshTask)
+		);
+	}
+
+
+	FMeshTask CodeGenerator::GenerateMesh_RemoveMesh(const FMeshGenerationStaticOptions& StaticOptions, FMeshOptionsTask InOptions, const NodeMeshRemoveMesh* RemoveMeshNode)
+	{
+		if (!RemoveMeshNode->Source)
+		{
+			// This argument is required
+			ErrorLog->Add("RemoveMesh base mesh node is not set.", ELMT_ERROR, RemoveMeshNode->GetMessageContext());
+			return UE::Tasks::MakeCompletedTask<FMeshGenerationResult>();
+		}
+		
+		if (!RemoveMeshNode->RemoveMesh)
+		{
+			// This argument is required
+			ErrorLog->Add("RemoveMesh mesh to remove node is not set.", ELMT_ERROR, RemoveMeshNode->GetMessageContext());
+			return UE::Tasks::MakeCompletedTask<FMeshGenerationResult>();
+		}
+		
+		FMeshTask BaseMeshTask = GenerateMesh(StaticOptions, InOptions, RemoveMeshNode->Source);
+		
+		FMeshGenerationStaticOptions StaticRemoveOptions = StaticOptions;
+		StaticRemoveOptions.ActiveTags.Empty();
+		FMeshOptionsTask RemoveMeshOptionsTask = UE::Tasks::Launch(TEXT("MutableMeshRemoveMeshOptions"),
+			[InOptions]() mutable
+			{
+				FMeshGenerationDynamicOptions Result = InOptions.GetResult();
+				Result.bLayouts = false;
+				Result.OverrideLayouts.Empty();
+				return Result;
+			},
+			InOptions
+		);
+		
+		FMeshTask RemoveMeshTask = GenerateMesh(StaticRemoveOptions, RemoveMeshOptionsTask, RemoveMeshNode->RemoveMesh);
+		
+		return UE::Tasks::Launch(TEXT("MutableRemoveMesh"),
+			[RemoveMeshTask, BaseMeshTask, RemoveMeshNode]() mutable
+			{
+				FMeshGenerationResult RemoveResults = RemoveMeshTask.GetResult();
+				FMeshGenerationResult BaseResults = BaseMeshTask.GetResult();
+					
+				Ptr<ASTOpMeshMaskDiff> MaskOp = new ASTOpMeshMaskDiff;
+				MaskOp->Source = BaseResults.BaseMeshOp;
+				MaskOp->Fragment = RemoveResults.MeshOp;
+					
+				Ptr<UE::Mutable::Private::ASTOpConstantBool> ConditionOp = new UE::Mutable::Private::ASTOpConstantBool(true);
+					
+				Ptr<ASTOpMeshRemoveMask> RemoveOp = new ASTOpMeshRemoveMask();
+				RemoveOp->source = BaseResults.MeshOp;
+				RemoveOp->FaceCullStrategy = RemoveMeshNode->FaceCullStrategy;
+				RemoveOp->AddRemove(ConditionOp, MaskOp);
+
+				FMeshGenerationResult Result = BaseResults;
+				Result.MeshOp = RemoveOp;
+					
+				return Result;
+			},
+			UE::Tasks::Prerequisites( BaseMeshTask, RemoveMeshTask)
+		);
+	}
 
 
 	FMeshTask CodeGenerator::GenerateMesh_ClipDeform(const FMeshGenerationStaticOptions& StaticOptions, FMeshOptionsTask InOptions, const NodeMeshClipDeform* ClipDeform)
@@ -1316,8 +1496,10 @@ namespace UE::Mutable::Private
 				Ptr<ASTOpMeshApplyShape> OpApply = new ASTOpMeshApplyShape();
 
 				OpBind->bReshapeSkeleton = Node->bReshapeSkeleton;
+				OpBind->bReshapeSkeletonInvertSelection = Node->bReshapeSkeletonInvertSelection;
 				OpBind->BonesToDeform = Node->BonesToDeform;
 				OpBind->bReshapePhysicsVolumes = Node->bReshapePhysicsVolumes;
+				OpBind->bReshapePhysicsVolumesInvertSelection = Node->bReshapePhysicsVolumesInvertSelection;
 				OpBind->PhysicsToDeform = Node->PhysicsToDeform;
 				OpBind->bReshapeVertices = Node->bReshapeVertices;
 				OpBind->bRecomputeNormals = Node->bRecomputeNormals;
@@ -1355,37 +1537,40 @@ namespace UE::Mutable::Private
 	uint32 CodeGenerator::FUniqueMeshIds::EnsureUnique(uint32 Id)
 	{
 		UE::TUniqueLock Lock(Mutex);
-		bool bValid = false;
-		do
+
+		while (true)
 		{
 			bool bAlreadyPresent = false;
 			Map.FindOrAdd(Id, &bAlreadyPresent);
-			bValid = !bAlreadyPresent && Id != 0;
-			if (!bValid)
+
+			const bool bValid = !bAlreadyPresent && Id != 0 && Id != UINT32_MAX;
+			if (bValid)
 			{
-				++Id;
+				break;
 			}
-		} while (bValid);
+
+			++Id;
+		}
 
 		return Id;
 	}
 
 
-	FMeshTask CodeGenerator::GenerateMesh_Parameter(const FMeshGenerationStaticOptions& StaticOptions, FMeshOptionsTask InOptions, const NodeMeshParameter* Node)
+	FMeshTask CodeGenerator::GenerateMesh_SkeletalMeshBreak(const FMeshGenerationStaticOptions& StaticOptions, FMeshOptionsTask InOptions, const NodeMeshSkeletalMeshObjectBreak* Node)
 	{
 		TArray<UE::Tasks::FTask, TInlineAllocator<2>> Requisites;
 		Requisites.Emplace(InOptions);
 
 		// Reference Mesh used to generate the UV layouts.
-		TSharedPtr< TSharedPtr<FMesh> > ReferenceMesh = MakeShared<TSharedPtr<FMesh>>();
+		TSharedPtr< TManagedPtr<FMesh> > ReferenceMesh = MakeShared<TManagedPtr<FMesh>>();
 
 		// Compile-time reference? Add task to resolve as requisite.
-		TSharedPtr<FMesh> Mesh = Node->ReferenceMesh;
+		TManagedPtr<FMesh> Mesh = Node->ReferenceMesh;
 		if (Mesh)
 		{
-			if (Mesh->IsReference() && Mesh->IsForceLoad())
+			if (Mesh->IsReference())
 			{
-				uint32 MeshID = Mesh->GetReferencedMesh();
+				PASSTHROUGH_ID MeshID = Mesh->PassthroughObject.GetId();
 
 				bool bRunImmediatlyIfPossible = IsInGameThread();
 				FString Morph = Mesh->GetReferencedMorph();
@@ -1398,30 +1583,28 @@ namespace UE::Mutable::Private
 			}
 		}
 
-		// Local pipe because we call GenerateRange in there.
-		FMeshTask MeshParamTask = this->LocalPipe.Launch(TEXT("MutableMeshParameter"),
-			[InOptions, Node, ReferenceMesh, StaticOptions, this]() mutable
+		FSkeletalMeshObjectGenerationResult SkeletalMeshResult;
+		FSkeletalMeshGenerationOptions SkeletalMeshOptions(StaticOptions, nullptr);
+		GenerateSkeletalMeshObject(SkeletalMeshResult, SkeletalMeshOptions, Node->SkeletalMeshObject);
+
+		Ptr<ASTOp> SkeletalMeshParameter = SkeletalMeshResult.SkeletalMeshOp;
+		
+		FMeshTask MeshParamTask = UE::Tasks::Launch(TEXT("MutableMeshParameter"),
+			[InOptions, Node, ReferenceMesh, StaticOptions, SkeletalMeshParameter, this]() mutable
 			{
 				FMeshGenerationDynamicOptions Options = InOptions.GetResult();
 
 				FMeshGenerationResult Result;
-				Ptr<ASTOpParameter> Op;
-
-				FParameterDesc param;
-				param.Name = Node->Name;
-				bool bParseOk = FGuid::Parse(Node->UID, param.UID);
-				check(bParseOk);
-				param.Type = EParameterType::Mesh;
-				param.DefaultValue.Set<FParamSkeletalMeshType>(nullptr);
-
-				Op = new ASTOpParameter();
-				Op->Type = EOpType::ME_PARAMETER;
-				Op->Parameter = param;
-				Op->LODIndex = Node->LODIndex + (Node->bAutomaticLODs ? StaticOptions.LODIndex : 0);
+				Ptr<ASTOpMeshSkeletalMeshBreak> Op;
+					
+				Op = new ASTOpMeshSkeletalMeshBreak();
+				Op->SkeletalMeshParameter = SkeletalMeshParameter;
+				Op->LODIndex = Node->LODIndex + StaticOptions.LODIndex;
 				Op->SectionIndex = Node->SectionIndex;
+				Op->ConversionFlags = Node->ConversionFlags;
 
 				// Assign an ID prefix to the mesh. 
-				uint32 MeshID = HashCombine(GetTypeHash(Op->LODIndex), GetTypeHash(param.UID));
+				uint32 MeshID = Op->Hash();
 				MeshID = HashCombine(MeshID, GetTypeHash(Op->SectionIndex));
 				MeshID = UniqueMeshIds.EnsureUnique(MeshID);
 				Op->MeshID = MeshID;
@@ -1431,35 +1614,27 @@ namespace UE::Mutable::Private
 					GenerateLayoutsForMesh(*ReferenceMesh, Node->Layouts);
 				}
 
+				
+				// Fill the result structure. Some ops will be completed outside the lock.
+				Ptr<ASTOp> LastMeshOp = GenerateLayoutOpsAndResult(Options, Op, Node->Layouts, Op->MeshID, Result);
+				Result.MeshOp = LastMeshOp;
+				Result.BaseMeshOp = LastMeshOp;
+			
+				TArray<FString> RealTimeMorphNames;
+				RealTimeMorphNames.Reserve(Node->RealTimeMorphNames.Num());
+				Algo::Transform(Node->RealTimeMorphNames, RealTimeMorphNames, [](const FName& Name) { return Name.ToString(); });
+
+				const bool bAddMetadata = RealTimeMorphNames.Num() || Node->BonePosePriority != 0 || Node->SocketPriority != 0;
+				if (bAddMetadata)
 				{
-					UE::TUniqueLock Lock(FirstPass.ParameterNodes.Mutex);
+					Ptr<ASTOpMeshAddMetadata> AddMetadataOp = new ASTOpMeshAddMetadata;
 
-					TArray<TPair<Ptr<ASTOpParameter>, FMeshGenerationResult>>& ArrayFound = FirstPass.ParameterNodes.MeshParametersCache.FindOrAdd(Node);
-					if (ArrayFound.IsValidIndex(StaticOptions.LODIndex))
-					{
-						return ArrayFound[StaticOptions.LODIndex].Value;
-					}
+					AddMetadataOp->RealTimeMorphNames = MoveTemp(RealTimeMorphNames);
+					AddMetadataOp->BonePosePriority = Node->BonePosePriority;
+					AddMetadataOp->SocketPriority = Node->SocketPriority;
 
-					ArrayFound.SetNum(StaticOptions.LODIndex+1);
-					ArrayFound[StaticOptions.LODIndex].Key = Op;
-
-					// Fill the result structure. Some ops will be completed outside the lock.
-					Ptr<ASTOp> LastMeshOp = GenerateLayoutOpsAndResult(Options, Op, Node->Layouts, Op->MeshID, Result);
-					Result.MeshOp = LastMeshOp;
-					Result.BaseMeshOp = LastMeshOp;
-					ArrayFound[StaticOptions.LODIndex].Value = Result;
-				}
-
-				int32 LODIndex = StaticOptions.LODIndex;
-
-				FMeshGenerationDynamicOptions DynamicOptions = InOptions.GetResult();
-
-				// Generate the code for the ranges
-				for (int32 RangeIndex = 0; RangeIndex < Node->Ranges.Num(); ++RangeIndex)
-				{
-					FRangeGenerationResult RangeResult;
-					GenerateRange(RangeResult, StaticOptions, Node->Ranges[RangeIndex]);
-					Op->Ranges.Emplace(Op.get(), RangeResult.sizeOp, RangeResult.rangeName, RangeResult.rangeUID);
+					AddMetadataOp->Source = Result.MeshOp;
+					Result.MeshOp = AddMetadataOp;
 				}
 
 				return Result;
@@ -1467,6 +1642,12 @@ namespace UE::Mutable::Private
 			Requisites
 		);
 
+		
+		if (UE::Tasks::Private::GetCurrentTask())
+		{
+			UE::Tasks::AddNested(MeshParamTask);
+		}
+		
 		// Apply the modifier for the pre-normal operations stage.
 		TArray<FirstPassGenerator::FModifier> Modifiers;
 		constexpr bool bModifiersForBeforeOperations = true;
@@ -1478,4 +1659,30 @@ namespace UE::Mutable::Private
 		return ApplyModifiersTask;
 	}
 
+
+	FMeshTask CodeGenerator::GenerateMesh_External(const FMeshGenerationStaticOptions& StaticOptions, FMeshOptionsTask InOptions, const NodeMeshExternal* Node)
+	{
+		FExternalGenerationOptions Options;
+		Options.MeshStaticOptions = StaticOptions;
+		Options.MeshDynamicOptions = InOptions;
+
+		FExternalTask ExternalTask = GenerateExternal(Options, Node->Node);
+
+		return UE::Tasks::Launch(UE_SOURCE_LOCATION,[ExternalTask, this]() mutable
+		{
+			const FExternalGenerationResult& ExtensionResult = ExternalTask.GetResult();
+				
+			FMeshGenerationResult MeshResult;
+
+			if (ExtensionResult.MeshGenerationResult.IsSet())
+			{
+				MeshResult = ExtensionResult.MeshGenerationResult.GetValue();
+			}
+				
+			MeshResult.MeshOp = ExtensionResult.Op;
+				
+			return MeshResult;
+		},
+		ExternalTask);
+	}
 }

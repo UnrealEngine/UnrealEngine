@@ -15,6 +15,7 @@
 
 class IAudioParameterControllerInterface;
 class UAudioComponent;
+class UMovieSceneSection;
 class UMovieSceneAudioSection;
 class USoundBase;
 struct FMoveSceneAudioTriggerState;
@@ -39,6 +40,18 @@ namespace UE::MovieScene
 	{
 		/** The audio component that was created to play audio */
 		TWeakObjectPtr<UAudioComponent> AudioComponent;
+
+		/** The audio section that currently owns this entry. Stamped when the entry is created or stolen so the reuse loop can ask the section directly (e.g. PUF state). */
+		TWeakObjectPtr<UMovieSceneAudioSection> OwningSection;
+
+		/** The movie section managing the lifespan of the audio component */
+		TObjectPtr<UMovieSceneSection> AudioComponentLifespanControlSection = nullptr;
+
+		/** 
+		 * Last player status seen during UpdatePreAnimatedStorage. Drives invalidation of 
+		 * AudioComponentLifespanControlSection on Scrubbing transitions so re-tracking picks up the new effective bWantsRestoreState. 
+		 */
+		EMovieScenePlayerStatus::Type LastSeenStatus = EMovieScenePlayerStatus::Stopped;
 
 #if WITH_EDITOR
 		/** While in editor, we can scrub the audio in the audio component. */
@@ -95,8 +108,10 @@ public:
 
 	/**
 	 * Get the evaluation data for the given actor and section. Pass a null actor key for root (world) audio.
+	 * Section is the audio section requesting the entry; when the fallback steal path adopts an existing entry,
+	 * the moved data has its OwningSection re-stamped to Section so subsequent reuse-loop checks see the new owner.
 	 */
-	FAudioComponentEvaluationData* GetAudioComponentEvaluationData(FInstanceHandle InstanceHandle, FObjectKey ActorKey, FObjectKey SectionKey);
+	FAudioComponentEvaluationData* GetAudioComponentEvaluationData(FInstanceHandle InstanceHandle, FObjectKey ActorKey, FObjectKey SectionKey, UMovieSceneAudioSection* Section);
 
 	/**
 	 * Adds an audio component to the given bound sequencer object.
@@ -111,9 +126,9 @@ public:
 	FAudioComponentEvaluationData* AddRootAudioComponent(FInstanceHandle InstanceHandle, UMovieSceneAudioSection* Section, UWorld* World);
 
 	/**
-	 * Stop the audio on the audio component associated with the given audio section.
+	 * Stop (or just pause if bIsRecordingAudio) the audio on the audio component associated with the given audio section.
 	 */
-	void StopSound(FInstanceHandle InstanceHandle, FObjectKey ActorKey, FObjectKey SectionKey);
+	void StopSound(FInstanceHandle InstanceHandle, FObjectKey ActorKey, FObjectKey SectionKey, bool bIsRecordingAudio);
 
 	/**
 	 * Reset shared accumulation data required every evaluation frame
@@ -138,6 +153,12 @@ private:
 
 	/** Pre-animated state */
 	TSharedPtr<UE::MovieScene::FPreAnimatedAudioStorage> PreAnimatedStorage;
+
+	/** Set by InvalidateLifespanTracking() to suppress redundant full-map walks within a single frame when many entities transition in or out of Scrubbing simultaneously. Reset in ResetSharedData(). */
+	bool bLifespanTrackingInvalidatedThisFrame = false;
+
+	/** Reset the cached AudioComponentLifespanControlSection on every tracked component so the next eval re-issues BeginTrackingEntity with the current effective bWantsRestoreState. Idempotent within a frame. */
+	void InvalidateLifespanTracking();
 
 	friend struct UE::MovieScene::FGatherAudioInputs;
 	friend struct UE::MovieScene::FGatherAudioTriggers;

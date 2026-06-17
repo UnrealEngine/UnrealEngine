@@ -8,6 +8,7 @@
 #include "MVVM/ViewModels/ChannelModel.h"
 #include "MVVM/ViewModels/SequencerEditorViewModel.h"
 #include "MVVM/ViewModels/ViewModelIterators.h"
+#include "MVVM/Extensions/ITrackRowExtension.h"
 #include "MVVM/Views/STrackAreaView.h"
 #include "MVVM/Selection/Selection.h"
 #include "EditorViewportClient.h"
@@ -49,6 +50,10 @@
 #include "IMovieScenePlaybackClient.h"
 #include "Components/PrimitiveComponent.h"
 #include "SequencerSelectabilityTool.h"
+#include "Tools/EdModeInteractiveToolsContext.h"
+#include "ViewportInteractions/MoveSequencerTimeSliderViewportInteraction.h"
+#include "ViewportInteractions/ViewportInteractionsBehaviorSource.h"
+#include "Misc/InputState.h"
 
 const FEditorModeID FSequencerEdMode::EM_SequencerMode(TEXT("EM_SequencerMode"));
 
@@ -205,6 +210,16 @@ void FSequencerEdMode::Enter()
 	bIsTracking = false;
 	NextPlayerStatus = EMovieScenePlayerStatus::Stopped;
 	StartXValue.Reset();
+	
+	if (UModeManagerInteractiveToolsContext* Context = GetModeManager()->GetInteractiveToolsContext())
+	{
+		Context->OnBuildViewportInteractions().AddSPLambda(this, [this](UViewportInteractionsBehaviorSource* Source)
+		{
+			UMoveSequencerTimeSliderViewportInteraction* MoveInteraction = Source->AddInteraction<UMoveSequencerTimeSliderViewportInteraction>(true);
+			MoveInteraction->EdMode = this;
+		});
+	}
+	
 	FEdMode::Enter();
 }
 
@@ -212,6 +227,11 @@ void FSequencerEdMode::Exit()
 {
 	Sequencers.Reset();
 
+	if (UModeManagerInteractiveToolsContext* Context = GetModeManager()->GetInteractiveToolsContext())
+	{
+		Context->OnBuildViewportInteractions().RemoveAll(this);
+	}
+	
 	FEdMode::Exit();
 }
 
@@ -223,7 +243,9 @@ bool FSequencerEdMode::IsCompatibleWith(FEditorModeID OtherModeID) const
 
 bool FSequencerEdMode::InputKey( FEditorViewportClient* ViewportClient, FViewport* Viewport, FKey Key, EInputEvent Event )
 {
-	if (Event != IE_Released)
+	UE::CurveEditor::InputState::SetCommandPressed(FSequencerCommands::Get().ScrubTimeViewport, Key, Event != IE_Released);
+
+	if (Event != IE_Released && !ViewportClient->IsFlightCameraActive())
 	{
 		if (const TSharedPtr<ISequencer> ActiveSequencer = GetFirstActiveSequencer())
 		{
@@ -279,6 +301,7 @@ bool FSequencerEdMode::IsMovingCamera(FViewport* InViewport) const
 
 	return ((SequencerSettings ? SequencerSettings->GetLeftMouseDragDoesMarquee() : false) && LeftMouseButtonDown && bIsAltKeyDown);
 }
+
 bool FSequencerEdMode::IsDoingDrag(FViewport* InViewport) const
 {
 	const USequencerSettings* SequencerSettings = GetSequencerSettings();
@@ -306,6 +329,11 @@ TSharedPtr<ISequencer> FSequencerEdMode::GetFirstActiveSequencer() const
 
 bool FSequencerEdMode::StartTracking(FEditorViewportClient* InViewportClient, FViewport* InViewport)
 {
+	if (Owner && Owner->GetInteractiveToolsContext()->InputRouter->HasActiveMouseCapture())
+	{
+		return false;
+	}
+
 	if (SelectabilityTool->IsSelectionLimited())
 	{
 		SelectabilityTool->StartTracking(InViewportClient, InViewport);
@@ -313,6 +341,8 @@ bool FSequencerEdMode::StartTracking(FEditorViewportClient* InViewportClient, FV
 
 	if (IsPressingMoveTimeSlider(InViewport))
 	{
+		UE::CurveEditor::InputState::SetCommandPressed(FSequencerCommands::Get().ScrubTimeViewport, InViewport, true);
+
 		TSharedPtr<FSequencer> ActiveSequencer;
 		for (TWeakPtr<FSequencer> WeakSequencer : Sequencers)
 		{
@@ -348,6 +378,11 @@ bool FSequencerEdMode::StartTracking(FEditorViewportClient* InViewportClient, FV
 
 bool FSequencerEdMode::EndTracking(FEditorViewportClient* InViewportClient, FViewport* InViewport)
 {
+	if (Owner && Owner->GetInteractiveToolsContext()->InputRouter->HasActiveMouseCapture())
+	{
+		return false;
+	}
+
 	if (SelectabilityTool->IsSelectionLimited())
 	{
 		SelectabilityTool->EndTracking(InViewportClient, InViewport);
@@ -381,6 +416,11 @@ void FSequencerEdMode::Tick(FEditorViewportClient* ViewportClient,float DeltaTim
 
 bool FSequencerEdMode::InputDelta(FEditorViewportClient* InViewportClient, FViewport* InViewport, FVector& InDrag, FRotator& InRot, FVector& InScale)
 {
+	if (Owner && Owner->GetInteractiveToolsContext()->InputRouter->HasActiveMouseCapture())
+	{
+		return false;
+	}
+
 	if (IsPressingMoveTimeSlider(InViewport))
 	{
 		return true;
@@ -409,7 +449,22 @@ bool FSequencerEdMode::ProcessCapturedMouseMoves(FEditorViewportClient* InViewpo
 {
 	const TSharedPtr<ISequencer> ActiveSequencer = GetFirstActiveSequencer();
 	const bool bTimeChange = IsPressingMoveTimeSlider(InViewport);
-
+	auto SetNextPlayerStatus = [&ActiveSequencer](EMovieScenePlayerStatus::Type InNextPlayerStatus)
+	{
+		if (ActiveSequencer.IsValid())
+		{
+			if (InNextPlayerStatus == EMovieScenePlayerStatus::Stopped)
+			{
+				//Call Pause() instead of SetPlaybackStatus(EMovieScenePlayerStatus::Stopped)
+				//so the correct delegates/evals can happen so all systems like audio are probably stopped (Pause set's Stopped status).
+				ActiveSequencer->Pause();
+			}
+			else
+			{
+				ActiveSequencer->SetPlaybackStatus(InNextPlayerStatus);
+			}
+		}
+	};
 	if (CapturedMouseMoves.Num() > 0)
 	{
 		if (ActiveSequencer.IsValid())
@@ -457,7 +512,7 @@ bool FSequencerEdMode::ProcessCapturedMouseMoves(FEditorViewportClient* InViewpo
 			else if(bIsTracking)
 			{
 				bIsTracking = false;
-				ActiveSequencer->SetPlaybackStatus(NextPlayerStatus);
+				SetNextPlayerStatus(NextPlayerStatus);
 				ActiveSequencer->OnEndScrubbingEvent().Broadcast();
 				StartXValue.Reset();
 			}
@@ -474,7 +529,7 @@ bool FSequencerEdMode::ProcessCapturedMouseMoves(FEditorViewportClient* InViewpo
 		if (ActiveSequencer.IsValid())
 		{
 			bIsTracking = false;
-			ActiveSequencer->SetPlaybackStatus(NextPlayerStatus);
+			SetNextPlayerStatus(NextPlayerStatus);
 			ActiveSequencer->OnEndScrubbingEvent().Broadcast();
 			StartXValue.Reset();
 		}
@@ -629,7 +684,7 @@ void FSequencerEdMode::OnKeySelected(FViewport* Viewport, HMovieSceneKeyProxy* K
 				TSharedPtr<FSectionModel> SectionHandle = Sequencer->GetNodeTree()->GetSectionModel(Section);
 				if (SectionHandle && KeyData.KeyHandle.IsSet())
 				{
-					TParentFirstChildIterator<FChannelGroupModel> KeyAreaNodes = SectionHandle->GetParentTrackModel().AsModel()->GetDescendantsOfType<FChannelGroupModel>();
+					TParentFirstChildIterator<FChannelGroupModel> KeyAreaNodes = SectionHandle->GetParentSectionOwnerModel().AsModel()->GetDescendantsOfType<FChannelGroupModel>();
 					for (const TViewModelPtr<FChannelGroupModel>& KeyAreaNode : KeyAreaNodes)
 					{
 						TSharedPtr<FChannelModel> Channel = KeyAreaNode->GetChannel(Section);
@@ -902,6 +957,8 @@ void FSequencerEdMode::DrawAudioTracks(FPrimitiveDrawInterface* PDI)
 
 		FQualifiedFrameTime CurrentTime = Sequencer->GetLocalTime();
 
+		TSet<UMovieSceneAudioTrack*> SelectedAudioTracks;
+
 		for (TViewModelPtr<ITrackExtension> TrackModel : Sequencer->GetViewModel()->GetSelection()->Outliner.Filter<ITrackExtension>())
 		{
 			UMovieSceneAudioTrack* AudioTrack = Cast<UMovieSceneAudioTrack>(TrackModel->GetTrack());
@@ -910,11 +967,26 @@ void FSequencerEdMode::DrawAudioTracks(FPrimitiveDrawInterface* PDI)
 			{
 				continue;
 			}
+			SelectedAudioTracks.Add(AudioTrack);
+		}
+		
+		for (TViewModelPtr<ITrackRowExtension> TrackRowModel : Sequencer->GetViewModel()->GetSelection()->Outliner.Filter<ITrackRowExtension>())
+		{
+			UMovieSceneAudioTrack* AudioTrack = Cast<UMovieSceneAudioTrack>(TrackRowModel->GetParentTrack());
 
+			if (!AudioTrack)
+			{
+				continue;
+			}
+			SelectedAudioTracks.Add(AudioTrack);
+		}
+		
+		for (UMovieSceneAudioTrack* AudioTrack : SelectedAudioTracks)
+		{
 			for (UMovieSceneSection* Section : AudioTrack->GetAudioSections())
 			{
 				UMovieSceneAudioSection* AudioSection = Cast<UMovieSceneAudioSection>(Section);
-				const FMovieSceneActorReferenceData& AttachActorData = AudioSection->GetAttachActorData();
+				const FMovieSceneActorReferenceChannel& AttachActorData = AudioSection->GetAttachActorData();
 
 				TMovieSceneChannelData<const FMovieSceneActorReferenceKey> ChannelData = AttachActorData.GetData();
 				TArrayView<const FMovieSceneActorReferenceKey> Values = ChannelData.GetValues().Num() != 0
@@ -941,7 +1013,7 @@ void FSequencerEdMode::DrawAudioTracks(FPrimitiveDrawInterface* PDI)
 								bool bIsActive = CurrentValue == Values[Index];
 								FColor Color = bIsActive ? FColor::Green : FColor::White;
 
-								float Scale = PDI->View->WorldToScreen(Location).W * (4.0f / PDI->View->UnscaledViewRect.Width() / PDI->View->ViewMatrices.GetProjectionMatrix().M[0][0]);
+								float Scale = PDI->View->WorldToScreen(Location).W * (4.0f / PDI->View->UnscaledViewRect.Width() / PDI->View->ViewMatrices.GetViewToClip().M[0][0]);
 								Scale *= bIsActive ? 15.f : 10.f;
 
 								PDI->DrawSprite(Location, Scale, Scale, AudioTexture->GetResource(), Color, SDPG_Foreground, 0.0, 0.0, 0.0, 0.0, SE_BLEND_Masked);

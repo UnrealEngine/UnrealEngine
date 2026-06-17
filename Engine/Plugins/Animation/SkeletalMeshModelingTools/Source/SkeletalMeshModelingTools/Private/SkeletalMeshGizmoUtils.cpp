@@ -167,13 +167,7 @@ USkeletalMeshGizmoWrapperBase* USkeletalMeshGizmoContextObject::GetNewWrapper(UI
 
 const FGizmoCustomization& USkeletalMeshGizmoContextObject::GetGizmoCustomization()
 {
-	static const FString MaterialName = TEXT("/SkeletalMeshModelingTools/SkeletalMeshGizmoMaterial.SkeletalMeshGizmoMaterial");
-	UMaterial* Material = LoadObject<UMaterial>(nullptr, *MaterialName, nullptr, LOAD_None, nullptr);
-
-	check(Material);
-	
 	static FGizmoCustomization Customization;
-		Customization.Material = Material;
 		Customization.SizeCoefficient = 1.5f;
 
 	return Customization;

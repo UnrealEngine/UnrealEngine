@@ -17,7 +17,7 @@
 struct FSkeletonBatch
 {
 #if ENABLE_SKELETON_DEBUG_NAME
-	FName SkeletonName = TEXT("Invalid");
+	FName SkeletonName = "Invalid";
 #endif
 	FGuid SkeletonGuid;
 	uint32 MaxBoneTransforms = 0u;
@@ -27,14 +27,15 @@ struct FSkeletonBatch
 struct FSkeletonBatchKey
 {
 #if ENABLE_SKELETON_DEBUG_NAME
-	FName SkeletonName = TEXT("Invalid");
+	FName SkeletonName = "Invalid";
 #endif
 	FGuid SkeletonGuid;
 	FGuid TransformProviderId;
+	bool bNanite = false;
 
 	bool operator == (const FSkeletonBatchKey& InOther) const
 	{
-		return SkeletonGuid == InOther.SkeletonGuid && TransformProviderId == InOther.TransformProviderId;
+		return SkeletonGuid == InOther.SkeletonGuid && TransformProviderId == InOther.TransformProviderId && bNanite == InOther.bNanite;
 	}
 
 	bool operator != (const FSkeletonBatchKey& InOther) const
@@ -44,11 +45,21 @@ struct FSkeletonBatchKey
 
 	friend inline SIZE_T GetTypeHash(const FSkeletonBatchKey& InKey)
 	{
-		return HashCombine(GetTypeHash(InKey.SkeletonGuid), GetTypeHash(InKey.TransformProviderId));
+		return HashCombine(HashCombine(GetTypeHash(InKey.SkeletonGuid), GetTypeHash(InKey.TransformProviderId)), GetTypeHash(InKey.bNanite));
 	}
 };
 
+enum class EDirtyBoneTransforms : uint8
+{
+	None     = 0,
+	Current  = 1 << 0,
+	Previous = 1 << 1,
+	All      = Current | Previous
+};
+ENUM_CLASS_FLAGS(EDirtyBoneTransforms);
+
 class FSkinningSceneExtensionProxy;
+class FRDGScatterUploadBuilder;
 
 class FSkinningTransformProvider : public ISceneExtension
 {
@@ -66,15 +77,19 @@ public:
 
 	struct FProviderIndirection
 	{
-		FProviderIndirection(uint32 InIndex, uint32 InTransformOffset, uint32 InHierarchyOffset)
+		FProviderIndirection(uint32 InIndex, uint32 InCurrentTransformOffset, uint32 InPreviousTransformOffset, uint32 InBoneMapOffset, EDirtyBoneTransforms InDirtyBoneTransforms)
 			: Index(InIndex)
-			, TransformOffset(InTransformOffset)
-			, HierarchyOffset(InHierarchyOffset)
+			, CurrentTransformOffset(InCurrentTransformOffset)
+			, PreviousTransformOffset(InPreviousTransformOffset)
+			, BoneMapOffset(InBoneMapOffset)
+			, DirtyBoneTransforms(InDirtyBoneTransforms)
 		{}
 
 		uint32 Index = 0;
-		uint32 TransformOffset = 0;
-		uint32 HierarchyOffset = 0;
+		uint32 CurrentTransformOffset = 0;
+		uint32 PreviousTransformOffset = 0;
+		uint32 BoneMapOffset = 0;
+		EDirtyBoneTransforms DirtyBoneTransforms = EDirtyBoneTransforms::None;
 	};
 
 	struct FProviderContext
@@ -84,19 +99,21 @@ public:
 			const TConstArrayView<FSkinningSceneExtensionProxy*> InProxies,
 			const TConstArrayView<FProviderIndirection> InIndirections,
 			const TConstArrayView<FSkeletonBatch> InSkeletonBatches,
-			float InDeltaTime,
+			const FGameTime& InCurrentTime,
 			FRDGBuilder& InGraphBuilder,
+			FRDGScatterUploadBuilder& InScatterUploadBuilder,
 			FRDGBufferRef InTransformBuffer,
-			FRDGBufferSRVRef InHierarchyBufferSRV
+			FRDGBufferSRVRef InBoneMapBufferSRV
 		)
 		: Primitives(InPrimitives)
 		, Proxies(InProxies)
 		, Indirections(InIndirections)
 		, SkeletonBatches(InSkeletonBatches)
+		, CurrentTime(InCurrentTime)
 		, GraphBuilder(InGraphBuilder)
+		, ScatterUploadBuilder(InScatterUploadBuilder)
 		, TransformBuffer(InTransformBuffer)
-		, HierarchyBufferSRV(InHierarchyBufferSRV)
-		, DeltaTime(InDeltaTime)
+		, BoneMapBufferSRV(InBoneMapBufferSRV)
 		{
 		}
 
@@ -105,11 +122,11 @@ public:
 		TConstArrayView<FProviderIndirection> Indirections;
 		TConstArrayView<FSkeletonBatch> SkeletonBatches;
 
+		const FGameTime& CurrentTime;
 		FRDGBuilder& GraphBuilder;
+		FRDGScatterUploadBuilder& ScatterUploadBuilder;
 		FRDGBufferRef TransformBuffer;
-		FRDGBufferSRVRef HierarchyBufferSRV;
-
-		float DeltaTime = 0.0f;
+		FRDGBufferSRVRef BoneMapBufferSRV;
 	};
 
 	DECLARE_DELEGATE_OneParam(FOnProvideTransforms, FProviderContext&);
@@ -180,4 +197,9 @@ private:
 };
 
 RENDERER_API const FSkinningTransformProvider::FProviderId& GetRefPoseProviderId();
-RENDERER_API const FSkinningTransformProvider::FProviderId& GetAnimRuntimeProviderId();
+RENDERER_API const FSkinningTransformProvider::FProviderId& GetMeshObjectProviderId();
+
+RENDERER_API FRDGBufferDesc GetCompressedBoneTransformBufferDesc(int32 NumTransforms);
+RENDERER_API FRDGBufferRef GetDefaultCompressedBoneTransformBuffer(FRDGBuilder& GraphBuilder);
+RENDERER_API FRDGBufferSRVRef GetCompressedBoneTransformSRV(FRDGBuilder& GraphBuilder, FRDGBuffer* Buffer);
+RENDERER_API FRDGBufferUAVRef GetCompressedBoneTransformUAV(FRDGBuilder& GraphBuilder, FRDGBuffer* Buffer);

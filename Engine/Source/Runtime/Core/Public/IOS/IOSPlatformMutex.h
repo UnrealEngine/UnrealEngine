@@ -2,14 +2,14 @@
 
 #pragma once
 
+#include "Apple/AppleRecursiveMutex.h"
 #include "GenericPlatform/GenericPlatformMutex.h"
-#include "HAL/PThreadsRecursiveMutex.h"
 #include "HAL/PThreadsSharedMutex.h"
 
 namespace UE
 {
 
-using FPlatformRecursiveMutex = FPThreadsRecursiveMutex;
+using FPlatformRecursiveMutex = FAppleRecursiveMutex;
 using FPlatformSharedMutex = FPThreadsSharedMutex;
 using FPlatformSystemWideMutex = FPlatformSystemWideMutexNotImplemented;
 

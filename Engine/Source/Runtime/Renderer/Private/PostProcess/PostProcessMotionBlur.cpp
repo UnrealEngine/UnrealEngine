@@ -5,12 +5,12 @@
 #include "CanvasTypes.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "Engine/Engine.h"
-#include "ScenePrivate.h"
 #include "SpriteIndexBuffer.h"
 #include "PostProcess/PostProcessing.h"
 #include "VelocityRendering.h"
 #include "UnrealEngine.h"
 #include "PixelShaderUtils.h"
+#include "SceneViewState.h"
 
 namespace
 {
@@ -274,7 +274,8 @@ FRDGTextureUAVRef CreateDebugUAV(FRDGBuilder& GraphBuilder, const FIntPoint& Ext
 }
 
 BEGIN_SHADER_PARAMETER_STRUCT(FVecocityTileTextureSRVs, )
-	SHADER_PARAMETER_RDG_TEXTURE_SRV_ARRAY(Texture2D, Textures, [FVelocityFlattenTextures::kMaxVelocityTileTextureCount])
+	// The NON_PIXEL shader parameter will still generate proper SRVCompute value in compute passes
+	SHADER_PARAMETER_RDG_TEXTURE_NON_PIXEL_SRV_ARRAY(Texture2D, Textures, [FVelocityFlattenTextures::kMaxVelocityTileTextureCount])
 END_SHADER_PARAMETER_STRUCT()
 
 FRDGTextureRef CreateVelocityTileTexture(FRDGBuilder& GraphBuilder, FIntPoint VelocityTileCount, int32 BlurDirections, const TCHAR* DebugName, bool ScatterDilatation = false)
@@ -1303,8 +1304,8 @@ FScreenPassTextureSlice AddVisualizeMotionBlurPass(FRDGBuilder& GraphBuilder, co
 				const FSceneViewState* SceneViewState = (const FSceneViewState*)View.State;
 
 				Line = FString::Printf(TEXT("View=%.4x PrevView=%.4x"),
-					View.ViewMatrices.GetViewMatrix().ComputeHash() & 0xffff,
-					View.PrevViewInfo.ViewMatrices.GetViewMatrix().ComputeHash() & 0xffff);
+					View.ViewMatrices.GetWorldToView().ComputeHash() & 0xffff,
+					View.PrevViewInfo.ViewMatrices.GetWorldToView().ComputeHash() & 0xffff);
 				Canvas.DrawShadowedString(X, Y += YStep, TEXT("ViewMatrix:"), GetStatsFont(), FLinearColor(1, 1, 0));
 				Canvas.DrawShadowedString(X + ColumnWidth, Y, *Line, GetStatsFont(), FLinearColor(1, 1, 0));
 			});
@@ -1342,7 +1343,6 @@ FMotionBlurOutputs AddMotionBlurPass(FRDGBuilder& GraphBuilder, const FViewInfo&
 	const FMotionBlurViewports Viewports(FScreenPassTextureViewport(Inputs.SceneColor), FScreenPassTextureViewport(Inputs.SceneDepth));
 
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, MotionBlur, "MotionBlur");
-	RDG_GPU_STAT_SCOPE(GraphBuilder, MotionBlur);
 
 	FRDGTextureRef VelocityFlatTexture = nullptr;
 	FVecocityTileTextureSRVs VelocityTileTextures;

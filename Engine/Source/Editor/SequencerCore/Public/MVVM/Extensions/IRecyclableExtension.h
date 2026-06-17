@@ -21,7 +21,7 @@ public:
 
 	static UE_API void CallOnRecycle(const TViewModelPtr<IRecyclableExtension>& RecyclableItem);
 
-	virtual ~IRecyclableExtension(){}
+	virtual ~IRecyclableExtension()= default;
 
 	virtual void OnRecycle() = 0;
 };

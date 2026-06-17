@@ -50,18 +50,10 @@ namespace AudioGameplayVolumeUtils
 		}
 
 		// Early distance culling
-		const float BoundsRadiusSq = FMath::Square(PrimitiveComponent->Bounds.SphereRadius);
-		const float DistanceSq = FVector::DistSquared(PrimitiveComponent->Bounds.Origin, Position);
-
-		return DistanceSq <= BoundsRadiusSq;
+		return PrimitiveComponent->Bounds.GetBox().IsInsideOrOn(Position);
 	}
 
 } // namespace AudioGameplayVolumeUtils
-
-UAudioGameplayVolumeProxy::UAudioGameplayVolumeProxy(const FObjectInitializer& ObjectInitializer)
-	: Super(ObjectInitializer)
-{
-}
 
 bool UAudioGameplayVolumeProxy::ContainsPosition(const FVector& Position) const
 { 
@@ -72,9 +64,13 @@ void UAudioGameplayVolumeProxy::InitFromComponent(const UAudioGameplayVolumeComp
 {
 	if (!Component || !Component->GetWorld())
 	{
-		UE_LOG(AudioGameplayVolumeLog, Verbose, TEXT("AudioGameplayVolumeProxy - Attempted Init from invalid volume component!"));
+		UE_LOGF(AudioGameplayVolumeLog, Verbose, "AudioGameplayVolumeProxy - Attempted Init from invalid volume component!");
 		return;
 	}
+	
+#if !UE_BUILD_SHIPPING
+	AGVOwnerKey = Component->GetOwner();
+#endif
 
 	VolumeID = Component->GetUniqueID();
 	WorldID = Component->GetWorld()->GetUniqueID();
@@ -104,37 +100,12 @@ void UAudioGameplayVolumeProxy::InitFromComponent(const UAudioGameplayVolumeComp
 	Audio::Analytics::RecordEvent_Usage(TEXT("AudioGameplayVolume.InitializedFromComponent"));
 }
 
-void UAudioGameplayVolumeProxy::FindMutatorPriority(FAudioProxyMutatorPriorities& Priorities) const
+void UAudioGameplayVolumeProxy::CollectMutators(ProxyMutatorList& OutMutators) const
 {
 	check(IsInAudioThread());
-	for (const TSharedPtr<FProxyVolumeMutator>& ProxyVolumeMutator : ProxyVolumeMutators)
-	{
-		if (!ProxyVolumeMutator.IsValid())
-		{
-			continue;
-		}
-
-		ProxyVolumeMutator->UpdatePriority(Priorities);
-	}
+	OutMutators.Append(ProxyVolumeMutators);
 }
 
-void UAudioGameplayVolumeProxy::GatherMutators(const FAudioProxyMutatorPriorities& Priorities, FAudioProxyMutatorSearchResult& OutResult) const
-{
-	check(IsInAudioThread());
-	for (const TSharedPtr<FProxyVolumeMutator>& ProxyVolumeMutator : ProxyVolumeMutators)
-	{
-		if (!ProxyVolumeMutator.IsValid())
-		{
-			continue;
-		}
-
-		if (ProxyVolumeMutator->CheckPriority(Priorities))
-		{
-			ProxyVolumeMutator->Apply(OutResult.InteriorSettings);
-			OutResult.MatchingMutators.Add(ProxyVolumeMutator);
-		}
-	}
-}
 
 void UAudioGameplayVolumeProxy::AddPayloadType(PayloadFlags InType)
 {
@@ -156,10 +127,12 @@ uint32 UAudioGameplayVolumeProxy::GetWorldID() const
 	return WorldID;
 }
 
-UAGVPrimitiveComponentProxy::UAGVPrimitiveComponentProxy(const FObjectInitializer& ObjectInitializer)
-	: Super(ObjectInitializer)
+#if !UE_BUILD_SHIPPING
+FName UAudioGameplayVolumeProxy::GetOwnerName() const
 {
+	return GetFNameSafe(AGVOwnerKey.ResolveObjectPtr());
 }
+#endif
 
 bool UAGVPrimitiveComponentProxy::ContainsPosition(const FVector& Position) const
 {
@@ -222,11 +195,6 @@ void UAGVPrimitiveComponentProxy::InitFromComponent(const UAudioGameplayVolumeCo
 	}
 }
 
-UAGVConditionProxy::UAGVConditionProxy(const FObjectInitializer& ObjectInitializer)
-	: Super(ObjectInitializer)
-{
-}
-
 bool UAGVConditionProxy::ContainsPosition(const FVector& Position) const
 {
 	SCOPED_NAMED_EVENT(UAGVConditionProxy_ContainsPosition, FColor::Blue);
@@ -266,4 +234,3 @@ void UAGVConditionProxy::InitFromComponent(const UAudioGameplayVolumeComponent* 
 		}
 	}
 }
-

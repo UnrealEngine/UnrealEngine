@@ -82,23 +82,23 @@ public:
 	EMetaHumanCharacterAnimationController AnimationController = EMetaHumanCharacterAnimationController::AnimSequence;
 
 	// Anim sequence Face Animation options 
-	UPROPERTY(EditAnywhere, Transient, Category = "Animation|FaceAnimation", meta = (EditCondition = "AnimationController == EMetaHumanCharacterAnimationController::AnimSequence", EditConditionHides))
+	UPROPERTY(EditAnywhere, Transient, Category = "FaceAnimation", meta = (EditCondition = "AnimationController == EMetaHumanCharacterAnimationController::AnimSequence", EditConditionHides))
 	EMetaHumanAnimationType FaceAnimationType = EMetaHumanAnimationType::SpecificAnimation;
 
-	UPROPERTY(EditAnywhere, Transient, Category = "Animation|FaceAnimation",meta = (EditCondition = "AnimationController == EMetaHumanCharacterAnimationController::AnimSequence && FaceAnimationType == EMetaHumanAnimationType::SpecificAnimation", EditConditionHides))
+	UPROPERTY(EditAnywhere, Transient, Category = "FaceAnimation",meta = (EditCondition = "AnimationController == EMetaHumanCharacterAnimationController::AnimSequence && FaceAnimationType == EMetaHumanAnimationType::SpecificAnimation", EditConditionHides))
 	TObjectPtr<UAnimSequence> FaceSpecificAnimation;
 
-	UPROPERTY(EditAnywhere, Transient, Category = "Animation|FaceAnimation", meta = (EditCondition = "AnimationController == EMetaHumanCharacterAnimationController::AnimSequence && FaceAnimationType == EMetaHumanAnimationType::TemplateAnimation", EditConditionHides, GetOptions="GetTemplateAnimationOptions"))
+	UPROPERTY(EditAnywhere, Transient, Category = "FaceAnimation", meta = (EditCondition = "AnimationController == EMetaHumanCharacterAnimationController::AnimSequence && FaceAnimationType == EMetaHumanAnimationType::TemplateAnimation", EditConditionHides, GetOptions="GetTemplateAnimationOptions"))
 	FName FaceTemplateAnimation;
 	
 	// Anim sequence Body Animation options
-	UPROPERTY(EditAnywhere, Transient, Category = "Animation|BodyAnimation", meta = (EditCondition = "AnimationController == EMetaHumanCharacterAnimationController::AnimSequence", EditConditionHides))
+	UPROPERTY(EditAnywhere, Transient, Category = "BodyAnimation", meta = (EditCondition = "AnimationController == EMetaHumanCharacterAnimationController::AnimSequence", EditConditionHides))
 	EMetaHumanAnimationType BodyAnimationType = EMetaHumanAnimationType::SpecificAnimation;
 
-	UPROPERTY(EditAnywhere, Transient, Category = "Animation|BodyAnimation",meta = (EditCondition = "AnimationController == EMetaHumanCharacterAnimationController::AnimSequence && BodyAnimationType == EMetaHumanAnimationType::SpecificAnimation", EditConditionHides))
+	UPROPERTY(EditAnywhere, Transient, Category = "BodyAnimation",meta = (EditCondition = "AnimationController == EMetaHumanCharacterAnimationController::AnimSequence && BodyAnimationType == EMetaHumanAnimationType::SpecificAnimation", EditConditionHides))
 	TObjectPtr<UAnimSequence> BodySpecificAnimation;
 
-	UPROPERTY(EditAnywhere, Transient, Category = "Animation|BodyAnimation",meta = (EditCondition = "AnimationController == EMetaHumanCharacterAnimationController::AnimSequence && BodyAnimationType == EMetaHumanAnimationType::TemplateAnimation", EditConditionHides, GetOptions = "GetTemplateAnimationOptions"))
+	UPROPERTY(EditAnywhere, Transient, Category = "BodyAnimation",meta = (EditCondition = "AnimationController == EMetaHumanCharacterAnimationController::AnimSequence && BodyAnimationType == EMetaHumanAnimationType::TemplateAnimation", EditConditionHides, GetOptions = "GetTemplateAnimationOptions"))
 	FName BodyTemplateAnimation;
 
 	UPROPERTY(EditAnywhere, Transient, Category = "Animation", meta = (EditCondition = "AnimationController == EMetaHumanCharacterAnimationController::AnimSequence", EditConditionHides, ClampMin = "0.05", ClampMax = "10.0"))

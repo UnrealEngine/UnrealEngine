@@ -58,6 +58,42 @@ public:
 			(*PolicyIt)->DrawSnappingHelpers(View, PDI);
 		}
 	}
+
+	virtual bool IsRotationSnappingEnabled() const override
+	{
+		for (auto PolicyIt = PolicyList.CreateConstIterator(); PolicyIt; ++PolicyIt)
+		{
+			if ((*PolicyIt)->IsRotationSnappingEnabled())
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	virtual bool IsTranslationSnappingEnabled() const override
+	{
+		for (auto PolicyIt = PolicyList.CreateConstIterator(); PolicyIt; ++PolicyIt)
+		{
+			if ((*PolicyIt)->IsTranslationSnappingEnabled())
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	virtual bool IsScaleSnappingEnabled() const override
+	{
+		for (auto PolicyIt = PolicyList.CreateConstIterator(); PolicyIt; ++PolicyIt)
+		{
+			if ((*PolicyIt)->IsScaleSnappingEnabled())
+			{
+				return true;
+			}
+		}
+		return false;
+	}
 };
 
 //////////////////////////////////////////////////////////////////////////

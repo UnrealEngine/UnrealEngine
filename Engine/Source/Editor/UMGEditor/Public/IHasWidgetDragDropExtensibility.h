@@ -10,7 +10,7 @@ class UWidget;
 class IWidgetDragDropExtension
 {
 public:
-	virtual ~IWidgetDragDropExtension() { }
+	virtual ~IWidgetDragDropExtension() = default;
 
 	virtual bool ShouldPreventDropOnTarget(const UWidget* Target, const TSharedPtr<FDragDropOperation>& DragDropOp) const = 0;
 	virtual FText GetDropFailureText(const UWidget* Target, const TSharedPtr<FDragDropOperation>& DragDropOp) const = 0;

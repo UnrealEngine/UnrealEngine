@@ -149,7 +149,7 @@ void FSimOutputData::FillOutputState(const ISimulationModuleBase* SimModule)
 		ModuleGuid = SimModule->GetGuid();
 	}
 
-#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+#if UE_BUILD_DEBUG
 	if (SimModule)
 	{	
 		DebugString.Empty();

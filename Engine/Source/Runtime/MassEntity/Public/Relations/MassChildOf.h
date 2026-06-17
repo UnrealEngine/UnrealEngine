@@ -13,7 +13,7 @@ namespace UE::Mass::Relations
 {
 	extern UE_API FTypeHandle ChildOfHandle;
 	UE_API void RegisterChildOfRelation();
-}
+} // namespace UE::Mass::Relations
 
 USTRUCT()
 struct FMassChildOfRelation : public FMassRelation

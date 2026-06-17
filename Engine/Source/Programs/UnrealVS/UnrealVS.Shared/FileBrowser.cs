@@ -41,6 +41,10 @@ namespace UnrealVS
 			}
 			IVsWindowFrame ToolWindowFrame = (IVsWindowFrame)ToolWindow.Frame;
 			Microsoft.VisualStudio.ErrorHandler.ThrowOnFailure(ToolWindowFrame.Show());
+
+			// IsVisibleChanged only fires when visibility actually changes; if the window
+			// was already visible, focus the filter box explicitly every time.
+			BrowserControl?.HandleShow();
 		}
 
 		FileBrowserWindowControl BrowserControl

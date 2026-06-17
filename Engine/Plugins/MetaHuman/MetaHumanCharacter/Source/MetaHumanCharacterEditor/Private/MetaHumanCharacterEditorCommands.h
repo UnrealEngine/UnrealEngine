@@ -33,15 +33,10 @@ public:
 
 public:
 
-	TSharedPtr<FUICommandInfo> ExportFaceSkelMesh;
-	TSharedPtr<FUICommandInfo> ExportBodySkelMesh;
-	TSharedPtr<FUICommandInfo> ExportCombinedSkelMesh;
 	TSharedPtr<FUICommandInfo> SaveFaceState;
 	TSharedPtr<FUICommandInfo> SaveFaceStateToDNA;
 	TSharedPtr<FUICommandInfo> DumpFaceStateDataForAR;
 	TSharedPtr<FUICommandInfo> SaveBodyState;
-	TSharedPtr<FUICommandInfo> SaveFaceDNA;
-	TSharedPtr<FUICommandInfo> SaveBodyDNA;
 	TSharedPtr<FUICommandInfo> SaveFaceTextures;
 	TSharedPtr<FUICommandInfo> SaveEyePreset;
 	TSharedPtr<FUICommandInfo> TakeHighResScreenshot;
@@ -68,22 +63,19 @@ public:
 	TSharedPtr<FUICommandInfo> PresetProperties;
 	TSharedPtr<FUICommandInfo> ApplyPreset;
 
-	// Body tools
-	TSharedPtr<FUICommandInfo> LoadBodyTools;
-	TSharedPtr<FUICommandInfo> BeginBodyConformTools;
-	TSharedPtr<FUICommandInfo> BeginBodyConformImportBodyDNATool;
-	TSharedPtr<FUICommandInfo> BeginBodyConformImportBodyTemplateTool;
+	// Import tools
+	TSharedPtr<FUICommandInfo> LoadMeshImportTools;
+	TSharedPtr<FUICommandInfo> BeginImportFromDNATool;
+	TSharedPtr<FUICommandInfo> BeginImportFromIdentityTool;
+	TSharedPtr<FUICommandInfo> BeginImportFromTemplateTool;
+	TSharedPtr<FUICommandInfo> BeginImportFromCustomMeshTool;
+
+	// Head and Body tools
+	TSharedPtr<FUICommandInfo> LoadHeadAndBodyTools;
 	TSharedPtr<FUICommandInfo> BeginBodyModelTool;
 	TSharedPtr<FUICommandInfo> BeginBodyModelParametricTool;
 	TSharedPtr<FUICommandInfo> BeginBodyFixedCompatibilityTool;
-	TSharedPtr<FUICommandInfo> BeginBodyBlendTool;
-
-	// Head tools
-	TSharedPtr<FUICommandInfo> LoadHeadTools;
-	TSharedPtr<FUICommandInfo> BeginConformTools;
-	TSharedPtr<FUICommandInfo> BeginConformImportDNATool;
-	TSharedPtr<FUICommandInfo> BeginConformImportIdentityTool;
-	TSharedPtr<FUICommandInfo> BeginConformImportTemplateTool;
+	TSharedPtr<FUICommandInfo> BeginHeadAndBodyBlendTool;
 	TSharedPtr<FUICommandInfo> BeginHeadModelTools;
 	TSharedPtr<FUICommandInfo> BeginHeadModelEyelashesTool;
 	TSharedPtr<FUICommandInfo> BeginHeadModelTeethTool;
@@ -92,13 +84,13 @@ public:
 	TSharedPtr<FUICommandInfo> BeginHeadMaterialsEyelashesTool;
 	TSharedPtr<FUICommandInfo> BeginFaceMoveTool;
 	TSharedPtr<FUICommandInfo> BeginFaceSculptTool;
-	TSharedPtr<FUICommandInfo> BeginFaceBlendTool;
 
 	// Materials tools
 	TSharedPtr<FUICommandInfo> LoadMaterialsTools;
 	TSharedPtr<FUICommandInfo> BeginSkinTool;
 	TSharedPtr<FUICommandInfo> BeginEyesTool;
 	TSharedPtr<FUICommandInfo> BeginMakeupTool;
+	TSharedPtr<FUICommandInfo> BeginTextureMaterialOverrideTool;
 
 	// Hair & Clothing tools
 	TSharedPtr<FUICommandInfo> LoadHairAndClothingTools;
@@ -113,4 +105,37 @@ public:
 	// Pipeline tools
 	TSharedPtr<FUICommandInfo> LoadPipelineTools;
 	TSharedPtr<FUICommandInfo> BeginPipelineTool;
+
+	// Export tools
+	TSharedPtr<FUICommandInfo> LoadExportTools;
+	TSharedPtr<FUICommandInfo> BeginDCCExportTool;
+	TSharedPtr<FUICommandInfo> BeginDNAExportTool;
+	TSharedPtr<FUICommandInfo> BeginGeometryExportTool;
+	TSharedPtr<FUICommandInfo> BeginMaterialsExportTool;
+};
+
+class FMetaHumanCharacterEditorViewportToolbarCommands : public TCommands<FMetaHumanCharacterEditorViewportToolbarCommands>
+{
+public:
+	FMetaHumanCharacterEditorViewportToolbarCommands();
+
+	virtual void RegisterCommands() override;
+
+	TSharedPtr<FUICommandInfo> PerspectiveProjection;
+	TSharedPtr<FUICommandInfo> OrthographicProjection;
+
+	TSharedPtr<FUICommandInfo> FocusFace;
+	TSharedPtr<FUICommandInfo> FocusBody;
+	TSharedPtr<FUICommandInfo> FocusFar;
+	TSharedPtr<FUICommandInfo> FocusHands;
+	TSharedPtr<FUICommandInfo> FocusFeet;
+
+	TSharedPtr<FUICommandInfo> OrthoTop;
+	TSharedPtr<FUICommandInfo> OrthoBottom;
+	TSharedPtr<FUICommandInfo> OrthoLeft;
+	TSharedPtr<FUICommandInfo> OrthoRight;
+	TSharedPtr<FUICommandInfo> OrthoFront;
+	TSharedPtr<FUICommandInfo> OrthoBack;
+
+
 };

@@ -32,7 +32,7 @@ TSharedPtr<SWidget> FVariantManagerOptionPropertyNode::GetPropertyValueWidget()
 	TWeakObjectPtr<UPropertyValue> PropValPtr = PropertyValues[0];
 	if (!PropValPtr.IsValid())
 	{
-		UE_LOG(LogVariantManager, Error, TEXT("PropertyValue was invalid!"));
+		UE_LOGF(LogVariantManager, Error, "PropertyValue was invalid!");
 		return SNew(SBox);
 	}
 

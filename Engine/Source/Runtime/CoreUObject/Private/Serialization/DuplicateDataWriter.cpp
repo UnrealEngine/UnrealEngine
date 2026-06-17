@@ -6,6 +6,7 @@
 #include "UObject/PropertyPortFlags.h"
 #include "UObject/UnrealType.h"
 #include "UObject/Package.h"
+#include "VerseVM/Inline/VVMCellInline.h"
 #include "Serialization/DuplicatedObject.h"
 #include "Serialization/DuplicatedDataWriter.h"
 
@@ -23,7 +24,7 @@
  * @param	InApplyFlags			the flags that should always be set on the duplicated objects (regardless of whether they're set on the source)
  * @param	InInstanceGraph			the instancing graph to use when creating the duplicate objects.
  */
-FDuplicateDataWriter::FDuplicateDataWriter( FUObjectAnnotationSparse<FDuplicatedObject,false>& InDuplicatedObjects, FLargeMemoryData& InObjectData, UObject* SourceObject,
+FDuplicateDataWriter::FDuplicateDataWriter(FDuplicatedObjectAnnotation& InDuplicatedObjects, FLargeMemoryData& InObjectData, UObject* SourceObject,
 	UObject* DestObject, EObjectFlags InFlagMask, EObjectFlags InApplyFlags, EInternalObjectFlags InInternalFlagMask, EInternalObjectFlags InApplyInternalFlags, FObjectInstancingGraph* InInstanceGraph, uint32 InPortFlags,
 	bool InAssignExternalPackages)
 : DuplicatedObjectAnnotation(InDuplicatedObjects)
@@ -44,6 +45,11 @@ FDuplicateDataWriter::FDuplicateDataWriter( FUObjectAnnotationSparse<FDuplicated
 	ArPortFlags |= PPF_Duplicate | InPortFlags;
 
 	AddDuplicate(SourceObject,DestObject);
+}
+
+void FDuplicateDataWriter::SetDuplicatedCells(Verse::FDuplicationContext& InDuplicatedCells)
+{
+	DuplicatedCells = &InDuplicatedCells;
 }
 
 /**
@@ -78,6 +84,15 @@ FArchive& FDuplicateDataWriter::operator<<(UObject*& Object)
 	}
 	return *this;
 }
+
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+FArchive& FDuplicateDataWriter::operator<<(Verse::VCell*& Cell)
+{
+	DuplicatedCells->WriteCellReference(Cell);
+	Serialize(&Cell, sizeof(Verse::VCell*));
+	return *this;
+}
+#endif
 
 
 FArchive& FDuplicateDataWriter::operator<<(FObjectPtr& ObjectPtr)

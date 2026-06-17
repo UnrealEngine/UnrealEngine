@@ -17,6 +17,9 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnItemIsHoveredChangedDynamic, UOb
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnListItemScrolledIntoViewDynamic, UObject*, Item, UUserWidget*, Widget);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnListViewScrolledDynamic, float, ItemOffset, float, DistanceRemaining);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnListViewFinishedScrollingDynamic);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnListViewTouchStartDynamic);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnListViewTouchMoveDynamic);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnListViewTouchEndDynamic);
 DECLARE_DYNAMIC_DELEGATE_RetVal_OneParam(bool, FOnIsItemSelectableOrNavigableDynamic, UObject*, Item);
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnItemDragDropMulticastDynamic, UObject*, Item, UDragDropOperation*, Operation);
@@ -90,13 +93,29 @@ public:
 	UFUNCTION(BlueprintCallable, Category = ListView)
 	const TArray<UObject*>& GetListItems() const { return ListItems; }
 	
-	/** Adds an the item to the list */
+	/** Adds an the item to the end of the list */
 	UFUNCTION(BlueprintCallable, Category = ListView)
 	UMG_API void AddItem(UObject* Item);
+
+	/** Adds an the item to the list at the given index */
+	UFUNCTION(BlueprintCallable, Category = ListView)
+	UMG_API void AddItemAt(UObject* Item, int32 Index);
+
+	/** Adds multiple items to the end of the list */
+	UFUNCTION(BlueprintCallable, Category = ListView)
+	UMG_API void AddItems(const TArray<UObject*>& Items);
+
+	/** Adds multiple items to the list starting at the given index */
+	UFUNCTION(BlueprintCallable, Category = ListView)
+	UMG_API void AddItemsAt(const TArray<UObject*>& Items, int32 Index);
 
 	/** Removes an the item from the list */
 	UFUNCTION(BlueprintCallable, Category = ListView)
 	UMG_API void RemoveItem(UObject* Item);
+
+	/** Removes multiple items from the list */
+	UFUNCTION(BlueprintCallable, Category = ListView)
+	UMG_API void RemoveItems(const TArray<UObject*>& Items);
 
 	/** Returns the item at the given index */
 	UFUNCTION(BlueprintCallable, Category = ListView)
@@ -121,6 +140,10 @@ public:
 	/* Sets ScrollIntoViewAlignment which allows to stick the selected item to either side or center */
 	UFUNCTION(BlueprintCallable, Category = ListView)
 	UMG_API void SetScrollIntoViewAlignment (EScrollIntoViewAlignment NewScrollIntoViewAlignment);
+
+	/** Sets whether spatially proximate focus routing is enabled for this list view at runtime. */
+	UFUNCTION(BlueprintCallable, Category = ListView)
+	UMG_API void SetEnableProximateEntryNavigation(bool bNewValue);
 
 	/** Sets padding around the scrollbar. */
 	UFUNCTION(Category = ListView)
@@ -164,7 +187,7 @@ protected:
 	UMG_API virtual void HandleListEntryDragLeave(const FDragDropEvent& DropEvent, UUserWidget& EntryWidget) override;
 	UMG_API virtual void HandleListEntryDragCancelled(const FDragDropEvent& DropEvent) override;
 	//End Drag Drop
-	
+
 #if WITH_EDITOR
 	UMG_API virtual void OnRefreshDesignerItems() override;
 #endif
@@ -178,6 +201,9 @@ protected:
 	UMG_API virtual void OnItemScrolledIntoViewInternal(UObject* Item, UUserWidget& EntryWidget) override;
 	UMG_API virtual void OnListViewScrolledInternal(float ItemOffset, float DistanceRemaining) override;
 	UMG_API virtual void OnListViewFinishedScrollingInternal() override;
+	UMG_API virtual void OnListViewTouchStartInternal() override;
+	UMG_API virtual void OnListViewTouchMoveInternal() override;
+	UMG_API virtual void OnListViewTouchEndInternal() override;
 	UMG_API virtual bool OnIsSelectableOrNavigableInternal(UObject* FirstSelectedItem) override;
 
 	UMG_API void HandleOnEntryInitializedInternal(UObject* Item, const TSharedRef<ITableRow>& TableRow);
@@ -192,6 +218,7 @@ protected:
 		Args.bClearSelectionOnClick = bClearSelectionOnClick;
 		Args.ConsumeMouseWheel = ConsumeMouseWheel;
 		Args.bReturnFocusToSelection = bReturnFocusToSelection;
+		Args.bEnableProximateEntryNavigation = bEnableProximateEntryNavigation;
 		Args.bClearScrollVelocityOnSelection = bClearScrollVelocityOnSelection;
 		Args.Orientation = Orientation;
 		Args.ListViewStyle = &WidgetStyle;
@@ -246,6 +273,13 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = ListView)
 	bool bReturnFocusToSelection = false;
 
+	/**
+	 * EXPERIMENTAL - Enables the ability to naturally navigate items within this listview, always
+	 * preferring the closest focusable target. This also works with nested focus targets.
+	 */
+	UPROPERTY(Experimental, EditAnywhere, BlueprintReadOnly, Category = ListView)
+	bool bEnableProximateEntryNavigation = false;
+
 	/** Sets where to scroll a widget to when using explicit navigation */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Scrolling)
 	EScrollIntoViewAlignment ScrollIntoViewAlignment = EScrollIntoViewAlignment::CenterAligned;
@@ -288,6 +322,10 @@ public:
 	UFUNCTION(Category = ListView)
 	FMargin GetScrollBarPadding() const { return ScrollBarPadding; }
 
+	/** Set the return Focus to selection flag. */
+	UFUNCTION(BlueprintCallable, Category = ListView)
+	void SetReturnFocusToSelection(bool bEnabled);
+
 	/** Set the vertical spacing between entries. */
 	UMG_API void SetVerticalEntrySpacing(float InVerticalEntrySpacing);
 
@@ -299,6 +337,7 @@ public:
 
 	/** Gets the Shadow Brush Style when scrolling */
 	UMG_API const FScrollBoxStyle& GetShadowBrushStyle() const;
+
 
 protected:
 	UE_DEPRECATED(5.6, "InitHorizontalEntrySpacing is deprecated, please use SetHorizontalEntrySpacing instead.")
@@ -397,7 +436,16 @@ private:
 	
 	UPROPERTY(BlueprintAssignable, Category = Events, meta = (DisplayName = "On List View Finished Scrolling"))
 	FOnListViewFinishedScrollingDynamic BP_OnListViewFinishedScrolling;	
+	
+	UPROPERTY(BlueprintAssignable, Category = Events, meta = (DisplayName = "On List View Touch Start"))
+	FOnListViewTouchStartDynamic BP_OnListViewTouchStart;
 
+	UPROPERTY(BlueprintAssignable, Category = Events, meta = (DisplayName = "On List View Touch Move"))
+	FOnListViewTouchMoveDynamic BP_OnListViewTouchMove;
+
+	UPROPERTY(BlueprintAssignable, Category = Events, meta = (DisplayName = "On List View Touch End"))
+	FOnListViewTouchEndDynamic BP_OnListViewTouchEnd;
+	
 	UPROPERTY(BlueprintReadWrite, Category = Events, meta = (AllowPrivateAccess, DisplayName = "On Is Item Selectable Or Navigable"))
 	FOnIsItemSelectableOrNavigableDynamic BP_OnIsItemSelectableOrNavigable;
 };

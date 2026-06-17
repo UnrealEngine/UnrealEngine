@@ -336,9 +336,13 @@ public:
 	DECLARE_EVENT( FLevelEditorModule, FTakeHighResScreenShotsEvent );
 	virtual FTakeHighResScreenShotsEvent& OnTakeHighResScreenShots() { return TakeHighResScreenShotsEvent; }
 
-	/** Delegate used to capture skeltal meshes to single-frame animations when 'keeping simulation changes' */
+	/** Delegate used to capture skeletal meshes to single-frame animations when 'keeping simulation changes' */
 	DECLARE_DELEGATE_RetVal_OneParam(UAnimSequence*, FCaptureSingleFrameAnimSequence, USkeletalMeshComponent* /*Component*/);
 	virtual FCaptureSingleFrameAnimSequence& OnCaptureSingleFrameAnimSequence() { return CaptureSingleFrameAnimSequenceDelegate; }
+
+	/** Delegate used to determine if users should be able to enable the alpha-blended checkerboard for the level viewport */
+	DECLARE_DELEGATE_RetVal(bool, FGetVisualizeCheckerboardEnabled);
+	virtual FGetVisualizeCheckerboardEnabled& OnGetVisualizeCheckerboardEnabled() { return GetVisualizeCheckerboardEnabled; }
 	
 	/**  Add a custom filter to the outliner filter bar. These are all AND'd together
 	 * @see FLevelEditorOutlinerSettings
@@ -397,6 +401,9 @@ public:
 
 	/** Return the settings (containing the outliner filters) used to create the level editor's outliners  */
 	virtual TSharedPtr<FLevelEditorOutlinerSettings> GetLevelEditorOutlinerSettings() const;
+	
+	/** Refresh all of the level editor's outliners (close and recreate them) */
+	virtual void RefreshLevelEditorOutliners() const;
 
 public:
 	
@@ -439,6 +446,15 @@ private:
 
 	/** Spawn the main level editor tab */
 	TSharedRef<SDockTab> SpawnLevelEditor( const FSpawnTabArgs& InArgs );
+
+	/** Extend the dock tab context menu */
+	void OnExtendTabContextMenu(FMenuBuilder& InMenuBuilder);
+
+	/** Is the active level an asset that can be browsed to */
+	bool OnCanBrowseLevelInContentBrowser();
+
+	/** Browse to active level in content browser */
+	void OnBrowseLevelInContentBrowser();
 
 private:
 	TSharedPtr<FExtensibilityManager> MenuExtensibilityManager;
@@ -487,9 +503,12 @@ private:
 	/** Multicast delegate executed when a map is changed (loaded,saved,new map, etc) */
 	FMapChangedEvent MapChangedEvent;
 
-	/** Delegate used to capture skeltal meshes to single-frame animations when 'keeping simulation changes' */
+	/** Delegate used to capture skeletal meshes to single-frame animations when 'keeping simulation changes' */
 	FCaptureSingleFrameAnimSequence CaptureSingleFrameAnimSequenceDelegate;
 
+	/** Delegate used to determine if 'Visualize Alpha with Checkerboard' checkbox is enabled in the level viewports  */
+	FGetVisualizeCheckerboardEnabled GetVisualizeCheckerboardEnabled;
+	
 	/** All extender delegates for the level viewport menus */
 	TArray<FLevelViewportMenuExtender_SelectedObjects> LevelViewportDragDropContextMenuExtenders;
 	TArray<FLevelViewportMenuExtender_SelectedActors> LevelViewportContextMenuExtenders;

@@ -7,11 +7,15 @@ Config for a stream
 Name | Description
 ---- | -----------
 `id` | `string`<br>Identifier for the stream
+`vCS` | `string`<br>Version control service for stream commits
+`repositoryName` | `string`<br>Repository name for version control systems that support multiple repositories
+`defaultBranchName` | `string`<br>Default branch name for version control systems that use branches (e.g., "main"). If not set, defaults to "main".
 `path` | `string`<br>Direct include path for the stream config. For backwards compatibility with old config files when including from a ProjectConfig object.
 `include` | [ConfigInclude](#configinclude)`[]`<br>Includes for other configuration files
 `macros` | [ConfigMacro](#configmacro)`[]`<br>Macros within this stream
 `name` | `string`<br>Name of the stream
 `enginePath` | `string`<br>Path to the engine directory within the workspace. Used for launching UAT.
+`ignorePatternFiles` | `string[]`<br>Additional file paths (relative to workspace root) containing ignore patterns for the log parser. Each file should contain one regex per line, with lines starting with '#' treated as comments. Inherits from ProjectConfig and appends stream-level entries.
 `clusterName` | `string`<br>The perforce cluster containing the stream
 `order` | `integer`<br>Order for this stream
 `initialAgentType` | `string`<br>Default initial agent type for templates
@@ -19,6 +23,7 @@ Name | Description
 `notificationChannelFilter` | `string`<br>Notification channel filter for this template. Can be Success, Failure, or Warnings.
 `triageChannel` | `string`<br>Channel to post issue triage notifications
 `jobOptions` | [JobOptions](#joboptions)<br>Default settings for executing jobs
+`retentionOptions` | [RetentionOptions](#retentionoptions)<br>Storage retention options for this stream
 `telemetryStoreId` | `string`<br>Telemetry store for Horde data for this stream
 `autoSdkView` | `string[]`<br>View for the AutoSDK paths to sync. If null, the whole thing will be synced.
 `defaultPreflightTemplate` | `string`<br>Legacy name for the default preflight template
@@ -29,6 +34,7 @@ Name | Description
 `agentTypes` | `string` `->` [AgentConfig](#agentconfig)<br>Map of agent name to type
 `workspaceTypes` | `string` `->` [WorkspaceConfig](#workspaceconfig)<br>Map of workspace name to type
 `templates` | [TemplateRefConfig](#templaterefconfig)`[]`<br>List of templates to create
+`aliases` | [StreamAliasConfig](#streamaliasconfig)`[]`<br>Stream aliases configured for this stream. Each alias provides a named subset of the stream's templates.
 `acl` | [AclConfig](#aclconfig)<br>Custom permissions for this object
 `pausedUntil` | `string`<br>Pause stream builds until specified date
 `pauseComment` | `string`<br>Reason for pausing builds of the stream
@@ -79,6 +85,16 @@ Name | Description
 `imageUrl` | `string`<br>Image URL to container, such as "quay.io/podman/hello"
 `containerEngineExecutable` | `string`<br>Container engine executable (docker or with full path like /usr/bin/podman)
 `extraArguments` | `string`<br>Additional arguments to pass to container engine
+
+## RetentionOptions
+
+Options controlling storage retention and GC behavior for a stream. Boolean flags are safety valves: only false is meaningful (disables behavior). null means "not disabled" (default). Setting true is identical to null.
+
+Name | Description
+---- | -----------
+`enableJobExpiration` | `boolean`<br>Whether job expiration is enabled for this stream. When null (default), expiration runs normally if ExpireAfterDays is greater than 0. When explicitly false, disables expiration regardless of ExpireAfterDays (safety valve).
+`enableArtifactExpiration` | `boolean`<br>Override for artifact retention behavior. When false, artifact expiry is paused for this stream (useful during investigations).
+`maxJobDeletionsPerTick` | `integer`<br>Maximum number of jobs to delete per hourly expiration tick, per stream. Prevents thundering-herd behavior when ExpireAfterDays is first enabled on a stream with a large backlog. Default null, treated as 1000 by consumers via null-coalescing (safe-by-default cap). Set to 0 for unlimited.
 
 ## DefaultPreflightConfig
 
@@ -450,6 +466,15 @@ Name | Description
 `scheduleOverride` | `boolean`<br>Override for this parameter in scheduled builds
 `toolTip` | `string`<br>Tool tip text to display
 
+## StreamAliasConfig
+
+Configuration for a stream alias, which represents a named subset of templates
+
+Name | Description
+---- | -----------
+`name` | `string`<br>The unique name/identifier for this alias
+`templates` | `string[]`<br>The subset of template IDs available through this alias. These must be a subset of the enclosing IStream's Templates.
+
 ## ReplicatorConfig
 
 Configuration for a stream replicator
@@ -485,6 +510,9 @@ Name | Description
 `triageTypeAliases` | `string` `->` `string`<br>Slack user/alias to ping for specific issue types (such as Systemic), if there is nobody assigned to an issue by default.
 `escalateAlias` | `string`<br>Alias to ping if an issue has not been resolved for a certain amount of time
 `escalateTimes` | `integer[]`<br>Times after an issue has been opened to escalate to the alias above, in minutes. Continues to notify on the last interval once reaching the end of the list.
+`escalateRootCauseAnalysisTimes` | `integer[]`<br>Times after a manual root cause analysis has been opened to escalate to the owner, in minutes. Continues to notify on the last interval once reaching the end of the list.
+`autoRcaEnabled` | `boolean`<br>Whether to automatically run RCA processing for issues in this workflow
+`autoRcaSlackEnabled` | `boolean`<br>Whether to post auto-RCA results to the issue's Slack triage thread
 `maxMentions` | `integer`<br>Maximum number of people to mention on a triage thread
 `allowMentions` | `boolean`<br>Whether to mention people on this thread. Useful to disable for testing.
 `inviteRestrictedUsers` | `boolean`<br>Uses the admin.conversations.invite API to invite users to the channel

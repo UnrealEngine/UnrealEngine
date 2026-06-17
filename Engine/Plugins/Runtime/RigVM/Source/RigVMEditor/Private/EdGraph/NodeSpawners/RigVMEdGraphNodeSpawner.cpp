@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "EdGraph/NodeSpawners/RigVMEdGraphNodeSpawner.h"
+#include "RigVMDeveloperTypeUtils.h"
 #include "RigVMStringUtils.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigVMEdGraphNodeSpawner)

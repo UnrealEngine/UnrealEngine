@@ -6,16 +6,22 @@
 #include "CanvasTypes.h"
 #include "PreviewMesh.h"
 #include "SkeletalDebugRendering.h"
+#include "SkeletalMeshEditorUtils.h"
 #include "Components/SKMBackedDynaMeshComponent.h"
 #include "Preferences/PersonaOptions.h"
 #include "SkeletalMesh/RefSkeletonPoser.h"
 #include "SkeletalMesh/SkeletalMeshEditingInterface.h"
+#include "SkeletalMesh/SkeletalMeshToolsHelper.h"
+#include "Components/DynamicMeshComponent.h"
 #include "Animation/AnimInstance.h"
 #include "DynamicMesh/MeshNormals.h"
 #include "UnrealClient.h"
 #include "EditorViewportClient.h"
 #include "SceneView.h"
 #include "Engine/Engine.h"
+#include "Selections/GeometrySelectionUtil.h"
+#include "InteractiveToolChange.h"
+#include "ToolContextInterfaces.h"
 
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SkeletalMeshEditingCache)
@@ -50,9 +56,12 @@ void FSkeletalMeshEditingCacheNotifier::HandleNotification(const TArray<FName>& 
 	Notify(BoneNames, InNotifyType);
 }
 
-void USkeletalMeshEditingCache::Spawn(UWorld* World, USkeletalMeshComponent* InSkeletalMeshComponent, EMeshLODIdentifier InLOD, const FDelegates& InDelegates)
+void USkeletalMeshEditingCache::Spawn(UWorld* World, USkeletalMeshComponent* InSkeletalMeshComponent, EMeshLODIdentifier InLOD, const FDelegates& InDelegates, IToolsContextTransactionsAPI* InTransactionsAPI)
 {
+	SetFlags(RF_Transactional);
+	
 	Delegates = InDelegates;
+	TransactionsAPI = InTransactionsAPI;
 	SkeletalMeshComponent = InSkeletalMeshComponent;
 	
 	HostActor = World->SpawnActor(AActor::StaticClass());
@@ -68,6 +77,8 @@ void USkeletalMeshEditingCache::Spawn(UWorld* World, USkeletalMeshComponent* InS
 	}
 	
 	EditingMeshComponent->GetOnRequestingVisibilityChange().AddUObject(this, &USkeletalMeshEditingCache::HandleVisibilityChangeRequest);
+	EditingMeshComponent->OnChanged().AddUObject(this, &USkeletalMeshEditingCache::HandleComponentChanged);
+	EditingMeshComponent->OnSkeletonChanged().AddUObject(this, &USkeletalMeshEditingCache::HandleSkeletonChanged);
 
 	HostActor->AddInstanceComponent(EditingMeshComponent);
 	HostActor->SetRootComponent(EditingMeshComponent);
@@ -89,6 +100,8 @@ void USkeletalMeshEditingCache::Spawn(UWorld* World, USkeletalMeshComponent* InS
 		PreviewMesh->ReplaceMesh(MoveTemp(PreviewMeshObject));
 	});
 
+	SkeletalMeshToolsHelper::SetupPreviewTangentMode(Cast<UDynamicMeshComponent>(PreviewMesh->GetRootComponent()));
+
 	PreviewMesh->SetMaterials(Materials);
 
 	RefSkeletonPoser = NewObject<URefSkeletonPoser>();
@@ -96,108 +109,104 @@ void USkeletalMeshEditingCache::Spawn(UWorld* World, USkeletalMeshComponent* InS
 	
 	EditingMeshComponent->SetVisibility(false);
 	PreviewMesh->SetVisible(false);
-	bEnableDynamicMesh = false;
-	bEnableDynamicMeshSkeleton = false;
+	bForceEnableDynamicMesh = false;
 
 	bCacheVisibility = true;
 	CacheSkeletonDrawMode = ESkeletonDrawMode::Default;
 	bCacheBoneManipulation = true;
 
 	SetSkeletalMeshSkeletonDrawMode(CacheSkeletonDrawMode);
+
+	if (Delegates.OnGetSkeletalMeshSkeletonNotifierDelegate.IsBound())
+	{
+		TSharedPtr<ISkeletalMeshNotifier> SkeletalMeshSkeletonNotifier = Delegates.OnGetSkeletalMeshSkeletonNotifierDelegate.Execute();
+					
+		SkeletalMeshSkeletonNotifierBindScope.Reset(
+			new FSkeletalMeshNotifierBindScope(GetNotifier(), SkeletalMeshSkeletonNotifier));
+	}
 	
-	ChangeCountWatcher.Initialize(
-		[this]()
-			{
-				return GetEditingMeshComponent()->GetChangeCount();
-			},
-		[this](int32 ChangeCount)
-			{
-				bEnableDynamicMesh = ChangeCount > 0;
-				UDynamicMesh* DynamicMesh = EditingMeshComponent->GetDynamicMesh();
-				FDynamicMesh3 PreviewMeshObject;
-				DynamicMesh->ProcessMesh([&](const FDynamicMesh3& ReadMesh)
-					{
-						PreviewMeshObject.Copy(ReadMesh);
-					});
-
-				PreviewMesh->ReplaceMesh(MoveTemp(PreviewMeshObject));	
-				
-			},
-		GetEditingMeshComponent()->GetChangeCount());
-
 	SkeletonChangeCountWatcher.Initialize(
 		[this]()
 			{
-				return GetEditingMeshComponent()->GetSkeletonChangeTracker().GetChangeCount();
+				return IsDynamicMeshSkeletonEnabled();
 			},
-		[this](int32 SkeletonChangeCount)
+		[this](bool bNewDynamicMeshSkeletonEnabled)
 			{
-				bEnableDynamicMeshSkeleton = SkeletonChangeCount > 0;
-				RefSkeletonPoser->SetRefSkeleton(GetEditingMeshComponent()->GetRefSkeleton());
-				UpdateSelectedBoneIndices();
+				if (bNewDynamicMeshSkeletonEnabled)
+				{
+					SkeletalMeshSkeletonNotifierBindScope.Reset();
+				}
+				else if (Delegates.OnGetSkeletalMeshSkeletonNotifierDelegate.IsBound())
+				{
+					using namespace UE::SkeletalMeshEditorUtils;
+					TSharedPtr<ISkeletalMeshNotifier> SkeletalMeshSkeletonNotifier = Delegates.OnGetSkeletalMeshSkeletonNotifierDelegate.Execute();
+					SkeletalMeshSkeletonNotifierBindScope.Reset(
+						new FSkeletalMeshNotifierBindScope(GetNotifier(), SkeletalMeshSkeletonNotifier));
+					SkeletalMeshSkeletonNotifier->HandleNotification({}, ESkeletalMeshNotifyType::HierarchyChanged);
+					SkeletalMeshSkeletonNotifier->HandleNotification(GetSelectedBones(), ESkeletalMeshNotifyType::BonesSelected);
+				}
 			},
-		GetEditingMeshComponent()->GetSkeletonChangeTracker().GetChangeCount());
+		IsDynamicMeshSkeletonEnabled());
 
-	MeshVisibilityWatcher.Initialize(
+	MeshVisibilityUpdater.Initialize(
 		[this]()
 			{
-				FMeshVisibilityState State;
-				State.bEnableDynamicMesh = bEnableDynamicMesh;
-				State.bCacheVisibility = bCacheVisibility;
-				return State;
+				FMeshVisibilityFactors Factors;
+				Factors.bIsDynamicMeshEnabled = IsDynamicMeshEnabled();
+				Factors.bCacheVisibility = bCacheVisibility;
+				return Factors;
 			},
-		[this](FMeshVisibilityState State)
+		[this](FMeshVisibilityFactors Factors)
 			{
 				PreviewMesh->SetVisible(
-					State.bEnableDynamicMesh && State.bCacheVisibility);
+					Factors.bIsDynamicMeshEnabled && Factors.bCacheVisibility);
 
 				if (SkeletalMeshComponent.IsValid())
 				{
 					SkeletalMeshComponent->SetVisibility(
-						!State.bEnableDynamicMesh && State.bCacheVisibility);
+						!Factors.bIsDynamicMeshEnabled && Factors.bCacheVisibility);
 				}
-			},
-		FMeshVisibilityState(bEnableDynamicMesh, bCacheVisibility)
-	);
 
-	SkeletonVisibilityWatcher.Initialize(
+				PreviewMeshVisibilityWatcher.CheckAndUpdate();
+			},
+		FMeshVisibilityFactors(IsDynamicMeshEnabled(), bCacheVisibility));
+
+	SkeletonVisibilityUpdater.Initialize(
 		[this]()
 			{
-				FSkeletonVisibilityState State;
-				State.bEnableDynamicMeshSkeleton = bEnableDynamicMeshSkeleton;
-				State.CacheSkeletonDrawMode = CacheSkeletonDrawMode;
-				return State;
+				FSkeletonVisibilityFactors Factors;
+				Factors.bIsDynamicMeshSkeletonEnabled = IsDynamicMeshSkeletonEnabled();
+				Factors.CacheSkeletonDrawMode = CacheSkeletonDrawMode;
+				return Factors;
 			},
-		[this](FSkeletonVisibilityState State)
+		[this](FSkeletonVisibilityFactors Factors)
 			{
-				if (State.bEnableDynamicMeshSkeleton)
+				if (Factors.bIsDynamicMeshSkeletonEnabled)
 				{
-					DynamicMeshSkeletonDrawMode = State.CacheSkeletonDrawMode;
 					SetSkeletalMeshSkeletonDrawMode(ESkeletonDrawMode::Hidden);
 				}
 				else
 				{
-					DynamicMeshSkeletonDrawMode = ESkeletonDrawMode::Hidden;
-					SetSkeletalMeshSkeletonDrawMode(State.CacheSkeletonDrawMode);
+					SetSkeletalMeshSkeletonDrawMode(Factors.CacheSkeletonDrawMode);
 				}
 			},
-		FSkeletonVisibilityState(bEnableDynamicMeshSkeleton, CacheSkeletonDrawMode)
+		FSkeletonVisibilityFactors(IsDynamicMeshSkeletonEnabled(), CacheSkeletonDrawMode)
 	);
 
-	BoneManipulationWatcher.Initialize(
+	BoneManipulationUpdater.Initialize(
 		[this]()
 			{
-				FBoneManipulationState State;
-				State.bEnableDynamicMeshSkeleton = bEnableDynamicMeshSkeleton;
-				State.bCacheBoneManipulation = bCacheBoneManipulation;
-				return State;
+				FBoneManipulationFactors Factors;
+				Factors.bIsDynamicMeshSkeletonEnabled = IsDynamicMeshSkeletonEnabled();
+				Factors.bCacheBoneManipulation = bCacheBoneManipulation;
+				return Factors;
 			},
-		[this](FBoneManipulationState State)
+		[this](FBoneManipulationFactors Factors)
 			{
 				Delegates.ToggleSkeletalMeshBoneManipulationDelegate.ExecuteIfBound(
-					!State.bEnableDynamicMeshSkeleton && bCacheBoneManipulation);
+					!Factors.bIsDynamicMeshSkeletonEnabled && bCacheBoneManipulation);
 			},
-		FBoneManipulationState(bEnableDynamicMeshSkeleton, bCacheBoneManipulation)
+		FBoneManipulationFactors(IsDynamicMeshSkeletonEnabled(), bCacheBoneManipulation)
 	);
 
 	PreviewMeshVisibilityWatcher.Initialize(
@@ -209,7 +218,7 @@ void USkeletalMeshEditingCache::Spawn(UWorld* World, USkeletalMeshComponent* InS
 			{
 				if (bIsVisible)
 				{
-					DeformPreviewMesh(GetComponentSpaceBoneTransforms(), GetMorphTargetWeights());
+					RequestDeformPreviewMesh();
 				}
 			},
 		PreviewMesh->IsVisible());
@@ -225,40 +234,59 @@ EMeshLODIdentifier USkeletalMeshEditingCache::GetLOD() const
 
 void USkeletalMeshEditingCache::Destroy()
 {
+	SkeletalMeshSkeletonNotifierBindScope.Reset();
 	HostActor->Destroy();
 	PreviewMesh->Disconnect();
 	
 	if (SkeletalMeshComponent.IsValid())
 	{
 		SkeletalMeshComponent->SetVisibility(true);
+		SetSkeletalMeshSkeletonDrawMode(ESkeletonDrawMode::Default);
 	}
 }
 
 void USkeletalMeshEditingCache::ApplyChanges()
 {
-
-
+	// Convention: callers must guard with HasUnappliedChanges() before invoking. Transaction
+	// scope is the caller's responsibility — only UI / top-level APIs open transactions so the
+	// undo record gets a descriptive title from the invoking context.
+	bool bCommitted = false;
 	if (SkeletalMeshComponent.IsValid())
 	{
 		// See USkeletalMeshComponentToolTarget
-		
 		// Unregister the component while we update its skeletal mesh
 		FComponentReregisterContext ComponentReregisterContext(SkeletalMeshComponent.Get());
 
-		EditingMeshComponent->CommitToSkeletalMesh();
+		bCommitted = EditingMeshComponent->CommitToSkeletalMesh();
 
 		// this rebuilds physics, but it doesn't undo!
 		SkeletalMeshComponent->RecreatePhysicsState();
 	}
 	else
 	{
-		EditingMeshComponent->CommitToSkeletalMesh();
+		bCommitted = EditingMeshComponent->CommitToSkeletalMesh();
 	}
-}
 
-bool USkeletalMeshEditingCache::IsApplyingChanges() const
-{
-	return EditingMeshComponent->IsCommitting();
+	if (!bCommitted)
+	{
+		return;
+	}
+
+	// Re-apply preview weights against the now-committed morph target names so user intent
+	// survives the asset rebuild.
+	if (UDebugSkelMeshComponent* Mesh = GetDebugSkelMeshComponent())
+	{
+		if (GUndo)
+		{
+			Mesh->SetFlags(RF_Transactional);
+			Mesh->Modify();
+		}
+		constexpr bool bRemoveZeroWeight = false;
+		for (const TPair<FName, float>& MorphTargetOverride : MorphTargetOverrides)
+		{
+			Mesh->SetMorphTarget(MorphTargetOverride.Key, MorphTargetOverride.Value, bRemoveZeroWeight);
+		}
+	}
 }
 
 void USkeletalMeshEditingCache::DiscardChanges()
@@ -266,24 +294,45 @@ void USkeletalMeshEditingCache::DiscardChanges()
 	EditingMeshComponent->DiscardChanges();
 }
 
+void USkeletalMeshEditingCache::HandleComponentChanged()
+{
+	RebuildPreviewMesh();
+	MeshVisibilityUpdater.CheckAndUpdate();
+
+	Delegates.OnComponentChangedEvent.Broadcast();
+}
+
+void USkeletalMeshEditingCache::HandleSkeletonChanged()
+{
+	RefSkeletonPoser->SetRefSkeleton(GetEditingMeshComponent()->GetRefSkeleton());
+	UpdateSelectedBoneIndices();
+
+	SkeletonChangeCountWatcher.CheckAndUpdate();
+	SkeletonVisibilityUpdater.CheckAndUpdate();
+	BoneManipulationUpdater.CheckAndUpdate();
+
+	Delegates.OnSkeletonChangedEvent.Broadcast();
+}
+
 void USkeletalMeshEditingCache::Tick()
 {
-	ChangeCountWatcher.CheckAndUpdate();
-	SkeletonChangeCountWatcher.CheckAndUpdate();
-	MeshVisibilityWatcher.CheckAndUpdate();
-	SkeletonVisibilityWatcher.CheckAndUpdate();
-	BoneManipulationWatcher.CheckAndUpdate();
-	PreviewMeshVisibilityWatcher.CheckAndUpdate();
-	
-	if (bEnableDynamicMesh)
+	const TArray<FTransform>& BoneTransforms = GetComponentSpaceBoneTransforms();
+	const TMap<FName, float>& MorphWeights = GetMorphTargetWeights();
+	if (IsDynamicMeshEnabled())
 	{
-		PoseChangeDetector.CheckPose( GetComponentSpaceBoneTransforms(),  GetMorphTargetWeights());
+		PoseChangeDetector.CheckPose(BoneTransforms, MorphWeights);
+	}
+
+	if (bShouldDeformPreviewMesh)
+	{
+		bShouldDeformPreviewMesh = false;
+		DeformPreviewMesh(BoneTransforms, MorphWeights);
 	}
 }
 
 bool USkeletalMeshEditingCache::HandleClick(HHitProxy* HitProxy)
 {
-	if (bEnableDynamicMeshSkeleton)
+	if (IsDynamicMeshSkeletonEnabled())
 	{
 		TArray<FName> SelectedBones;	
 		if (const HBoneHitProxy* BoneHitProxy = HitProxyCast<HBoneHitProxy>(HitProxy))
@@ -301,6 +350,8 @@ bool USkeletalMeshEditingCache::HandleClick(HHitProxy* HitProxy)
 
 void USkeletalMeshEditingCache::Render(FPrimitiveDrawInterface* PDI, TFunction<void(FSkelDebugDrawConfig&)> OverrideBoneDrawConfigFunc)
 {
+	const ESkeletonDrawMode DynamicMeshSkeletonDrawMode =
+		IsDynamicMeshSkeletonEnabled() ? CacheSkeletonDrawMode : ESkeletonDrawMode::Hidden;
 	if (DynamicMeshSkeletonDrawMode == ESkeletonDrawMode::Hidden)
 	{
 		return;
@@ -368,7 +419,7 @@ void USkeletalMeshEditingCache::Render(FPrimitiveDrawInterface* PDI, TFunction<v
 
 void USkeletalMeshEditingCache::DrawHUD(FEditorViewportClient* ViewportClient, FViewport* Viewport, const FSceneView* View, FCanvas* Canvas)
 {
-	if (bEnableDynamicMeshSkeleton)
+	if (IsDynamicMeshSkeletonEnabled())
 	{
 		// See FSkeletonSelectionEditMode::DrawHUD
 		const FReferenceSkeleton& RefSkeleton = GetEditingMeshComponent()->GetRefSkeleton();
@@ -419,16 +470,37 @@ void USkeletalMeshEditingCache::HandleNotification(const TArray<FName>& BoneName
 	}
 }
 
+void USkeletalMeshEditingCache::ToggleForceEnableDynamicMesh(bool bEnable)
+{
+	if (bForceEnableDynamicMesh == bEnable) 
+	{
+		return;
+	}
+	bForceEnableDynamicMesh = bEnable;
+
+	MeshVisibilityUpdater.CheckAndUpdate();
+}
 
 USkeletalMeshBackedDynamicMeshComponent* USkeletalMeshEditingCache::GetEditingMeshComponent() const
 {
 	return EditingMeshComponent;
 }
 
+UPrimitiveComponent* USkeletalMeshEditingCache::GetPreviewMeshComponent() const
+{
+	return PreviewMesh->GetRootComponent();
+}
+
 
 void USkeletalMeshEditingCache::HandleVisibilityChangeRequest(bool bVisible)
 {
+	if (bCacheVisibility == bVisible)
+	{
+		return;
+	}
 	bCacheVisibility = bVisible;
+
+	MeshVisibilityUpdater.CheckAndUpdate();
 }
 
 
@@ -440,13 +512,13 @@ void USkeletalMeshEditingCache::HandlePoseChangeDetectorEvent(SkeletalMeshToolsH
 	if (Payload.CurrentState == FPoseChangeDetector::PoseJustChanged ||
 		Payload.CurrentState == FPoseChangeDetector::PoseChanged)
 	{
-		DeformPreviewMesh(Payload.ComponentSpaceTransforms, Payload.MorphTargetWeights);
+		RequestDeformPreviewMesh();
 	}
 }
 
 const TArray<FTransform>& USkeletalMeshEditingCache::GetComponentSpaceBoneTransforms() const
 {
-	if (bEnableDynamicMeshSkeleton)
+	if (IsDynamicMeshSkeletonEnabled())
 	{
 		return RefSkeletonPoser->GetComponentSpaceTransforms();
 	}
@@ -459,26 +531,36 @@ FTransform USkeletalMeshEditingCache::GetTransform()
 	return PreviewMesh->GetTransform();
 }
 
-void USkeletalMeshEditingCache::HideSkeleton()
-{
-	SavedSkeletonDrawMode = CacheSkeletonDrawMode;
-	CacheSkeletonDrawMode = ESkeletonDrawMode::Hidden;
-}
-
-void USkeletalMeshEditingCache::ShowSkeleton()
-{
-	CacheSkeletonDrawMode = SavedSkeletonDrawMode;
-}
-
 void USkeletalMeshEditingCache::ToggleBoneManipulation(bool bEnable)
 {
+	if (bCacheBoneManipulation == bEnable)
+	{
+		return;
+	}
 	bCacheBoneManipulation = bEnable;
+
+	BoneManipulationUpdater.CheckAndUpdate();
 }
 
+void USkeletalMeshEditingCache::SetSkeletonDrawMode(ESkeletonDrawMode InSkeletonDrawMode)
+{
+	if (CacheSkeletonDrawMode == InSkeletonDrawMode)
+	{
+		return;
+	}
+	CacheSkeletonDrawMode = InSkeletonDrawMode;
+
+	SkeletonVisibilityUpdater.CheckAndUpdate();
+}
+
+bool USkeletalMeshEditingCache::IsDynamicMeshEnabled() const
+{
+	return bForceEnableDynamicMesh || GetEditingMeshComponent()->GetChangeCount() > 0;
+}
 
 bool USkeletalMeshEditingCache::IsDynamicMeshSkeletonEnabled() const
 {
-	return bEnableDynamicMeshSkeleton;
+	return GetEditingMeshComponent()->GetSkeletonChangeTracker().GetChangeCount() > 0;
 }
 
 bool USkeletalMeshEditingCache::IsDynamicMeshBoneManipulationEnabled() const
@@ -498,7 +580,7 @@ TArray<FName> USkeletalMeshEditingCache::GetSelectedBones() const
 
 void USkeletalMeshEditingCache::ResetDynamicMeshBoneTransforms(bool bSelectedOnly)
 {
-	if (!bEnableDynamicMeshSkeleton)
+	if (!IsDynamicMeshSkeletonEnabled())
 	{
 		return;
 	}
@@ -543,7 +625,13 @@ TMap<FName, float> USkeletalMeshEditingCache::GetMorphTargetWeights() const
 		}
 	}
 
-	MorphTargetWeights.Append(MorphTargetOverrides);
+	for (TPair<FName, float>& Entry : MorphTargetWeights)
+	{
+		if (const float* Override = MorphTargetOverrides.Find(Entry.Key))
+		{
+			Entry.Value = *Override;
+		}
+	}
 
 	return MorphTargetWeights;	
 }
@@ -575,11 +663,7 @@ void USkeletalMeshEditingCache::HandleSetMorphTargetWeight(FName MorphTarget, fl
 		return;
 	}
 
-	if (GUndo)
-	{
-		SetFlags(RF_Transactional);
-		Modify();
-	}
+	Modify();
 	
 	MorphTargetOverrides.Emplace(MorphTarget, Weight);
 	
@@ -606,11 +690,7 @@ bool USkeletalMeshEditingCache::GetMorphTargetAutoFill(FName Name)
 
 void USkeletalMeshEditingCache::HandleSetMorphTargetAutoFill(FName Name, bool bAutoFill, float PreviousOverrideWeight)
 {
-	if (GUndo)
-	{
-		SetFlags(RF_Transactional);
-		Modify();
-	}
+	Modify();
 	
 	if (bAutoFill)
 	{
@@ -671,6 +751,11 @@ FName USkeletalMeshEditingCache::AddMorphTarget(FName InName)
 	return EditingMeshComponent->AddMorphTarget(InName);
 }
 
+TArray<FName> USkeletalMeshEditingCache::AddMorphTargetsIfMissing(const TArray<FName>& Names)
+{
+	return EditingMeshComponent->AddMorphTargetsIfMissing(Names);
+}
+
 FName USkeletalMeshEditingCache::RenameMorphTarget(FName InOldName, FName InNewName)
 {
 	FName MorphTarget = EditingMeshComponent->RenameMorphTarget(InOldName, InNewName);
@@ -698,6 +783,59 @@ void USkeletalMeshEditingCache::RemoveMorphTargets(const TArray<FName>& InNames)
 TArray<FName> USkeletalMeshEditingCache::DuplicateMorphTargets(const TArray<FName>& InNames)
 {
 	return EditingMeshComponent->DuplicateMorphTargets(InNames);
+}
+
+void USkeletalMeshEditingCache::MirrorMorphTargets(const TArray<FName>& InNames)
+{
+	EditingMeshComponent->MirrorMorphTargets(InNames);
+}
+
+void USkeletalMeshEditingCache::FlipMorphTargets(const TArray<FName>& InNames)
+{
+	EditingMeshComponent->FlipMorphTargets(InNames);
+}
+
+FName USkeletalMeshEditingCache::MergeMorphTargets(const TArray<FName>& InNames)
+{
+	return EditingMeshComponent->MergeMorphTargets(InNames);
+}
+
+void USkeletalMeshEditingCache::ApplyCurrentWeightToMorphTarget(FName InName)
+{
+	const float CurrentWeight = GetMorphTargetWeight(InName);
+	if (FMath::IsNearlyEqual(CurrentWeight, 1.0f))
+	{
+		return;
+	}
+	EditingMeshComponent->ApplyWeightToMorphTarget(InName, CurrentWeight);
+	OverrideMorphTargetWeight(InName, 1.0f);
+}
+
+void USkeletalMeshEditingCache::GenerateFlippedMorphTargets(const TArray<TPair<FName, FName>>& InPairs)
+{
+	EditingMeshComponent->GenerateFlippedMorphTargets(InPairs);
+}
+
+const UE::Geometry::FMeshPlanarSymmetry* USkeletalMeshEditingCache::GetBaseMeshSymmetry()
+{
+	return EditingMeshComponent ? EditingMeshComponent->GetBaseMeshSymmetry() : nullptr;
+}
+
+void USkeletalMeshEditingCache::HandleGeometryUpdate(const FDynamicMesh3& InMesh, FName MorphTargetName)
+{
+	using namespace SkeletalMeshToolsHelper;
+	
+	const TArray<FTransform>& ComponentSpaceTransforms = GetComponentSpaceBoneTransforms();
+	const TArray<FTransform>& ComponentSpaceTransformsRefPose = GetComponentSpaceBoneTransformsRefPose();
+
+	TArray<FMatrix> BoneMatrices = ComputeBoneMatrices(
+			ComponentSpaceTransformsRefPose,
+			ComponentSpaceTransforms
+			);
+
+	TMap<FName, float> MorphTargetWeights = GetMorphTargetWeights();
+
+	EditingMeshComponent->HandleGeometryUpdate(MorphTargetName, InMesh, BoneMatrices, MorphTargetWeights, GetIsolationSubmesh());
 }
 
 URefSkeletonPoser* USkeletalMeshEditingCache::GetSkeletonPoser() const
@@ -740,21 +878,45 @@ void USkeletalMeshEditingCache::DeformPreviewMesh(const TArray<FTransform>& Comp
 	TArray<FMatrix> BoneMatrices = ComputeBoneMatrices(GetComponentSpaceBoneTransformsRefPose(), ComponentSpaceTransforms);
 			
 	FDynamicMesh3& EditingMesh = *EditingMeshComponent->GetMesh();
-				
+
+	// When isolated, only pose the vertices in the submesh and remap IDs to preview mesh space
+	const FDynamicSubmesh3* Submesh = GetIsolationSubmesh();
+	TArray<int32> IsolatedVertArray;
+	if (Submesh)
+	{
+		const int32 NumSubmeshVerts = Submesh->GetSubmesh().VertexCount();
+		IsolatedVertArray.Reserve(NumSubmeshVerts);
+		for (int32 SubVID : Submesh->GetSubmesh().VertexIndicesItr())
+		{
+			IsolatedVertArray.Add(Submesh->MapVertexToBaseMesh(SubVID));
+		}
+	}
+
 	auto DeformPreviewMeshFunc = [&](FDynamicMesh3& VisualMesh)
 		{
-			auto WriteFunc = [&](int32 VertID, const FVector& PosedVertPos)
+			auto WriteFunc = [&](FVertInfo VertInfo, const FVector& PosedVertPos)
 				{
-					VisualMesh.SetVertex(VertID, PosedVertPos);
+					int32 PreviewVID = Submesh ? Submesh->MapVertexToSubmesh(VertInfo.VertID) : VertInfo.VertID;
+					if (PreviewVID != FDynamicMesh3::InvalidID)
+					{
+						VisualMesh.SetVertex(PreviewVID, PosedVertPos);
+					}
 				};
 					
-			GetPosedMesh(WriteFunc, EditingMesh, BoneMatrices, NAME_None, MorphTargetWeights);
+			GetPosedMesh(WriteFunc, EditingMesh, BoneMatrices, NAME_None, MorphTargetWeights, IsolatedVertArray);
 			FMeshNormals::QuickRecomputeOverlayNormals(VisualMesh);
 		};
 		
 	constexpr bool bRebuildSpatial = false;
-	PreviewMesh->DeferredEditMesh(DeformPreviewMeshFunc, bRebuildSpatial);
-	PreviewMesh->NotifyDeferredEditCompleted(UPreviewMesh::ERenderUpdateMode::FastUpdate, EMeshRenderAttributeFlags::Positions | EMeshRenderAttributeFlags::VertexNormals, bRebuildSpatial);	
+	
+	// Using UDynamicMeshComponent::EditMesh() to make sure dependent systems, such as seleciton manager, receive a notification.
+	// Pass DeformationEdit so the geometry selection manager treats this as vertex-only and skips the FGroupTopology rebuild.
+	UDynamicMeshComponent* DynamicMeshComponent = CastChecked<UDynamicMeshComponent>(PreviewMesh->GetRootComponent());
+	DynamicMeshComponent->EditMesh(DeformPreviewMeshFunc, EDynamicMeshComponentRenderUpdateMode::NoUpdate,
+		EDynamicMeshChangeType::DeformationEdit,
+		EDynamicMeshAttributeChangeFlags::VertexPositions | EDynamicMeshAttributeChangeFlags::NormalsTangents);
+
+	Delegates.OnPreviewMeshDeformedEvent.Broadcast();
 }
 
 void USkeletalMeshEditingCache::UpdateSelectedBoneIndices()
@@ -803,6 +965,278 @@ FLinearColor USkeletalMeshEditingCache::GetDefaultBoneColor(int32 InBoneIndex) c
 UDebugSkelMeshComponent* USkeletalMeshEditingCache::GetDebugSkelMeshComponent() const
 {
 	return Cast<UDebugSkelMeshComponent>(SkeletalMeshComponent);
+}
+
+
+// --- Geometry Isolation ---
+
+const TArray<int32>& USkeletalMeshEditingCache::GetIsolatedTriangles() const
+{
+	return IsolatedTrianglesFromFullMesh;
+}
+
+bool USkeletalMeshEditingCache::HasIsolation() const
+{
+	return !IsolatedTrianglesFromFullMesh.IsEmpty();
+}
+
+const UE::Geometry::FDynamicSubmesh3* USkeletalMeshEditingCache::GetIsolationSubmesh() const
+{
+	return IsolationSubmesh.IsSet() ? &IsolationSubmesh.GetValue() : nullptr;
+}
+
+// --- Pure isolation computation ---
+
+bool USkeletalMeshEditingCache::ComputeIsolatedTriangles(
+	EIsolationOperation Operation,
+	const UE::Geometry::FGeometrySelection& Selection,
+	TArray<int32>& OutFullMeshTriangles) const
+{
+	using namespace UE::Geometry;
+
+	// Selection IDs are in editing-mesh (full mesh) space — enumerate against the editing mesh
+	TSet<int32> SelectedTriIDs;
+	GetEditingMeshComponent()->ProcessMesh([&](const FDynamicMesh3& EditingMesh)
+	{
+		EnumerateSelectionTriangles(Selection, EditingMesh,
+			[&SelectedTriIDs](int32 TriangleID)
+			{
+				SelectedTriIDs.Add(TriangleID);
+			});
+	});
+
+	if (SelectedTriIDs.IsEmpty())
+	{
+		return false;
+	}
+
+	// Triangle IDs are already in full-mesh space — no remapping needed
+	OutFullMeshTriangles.Reset();
+
+	if (Operation == EIsolationOperation::Isolate)
+	{
+		OutFullMeshTriangles = SelectedTriIDs.Array();
+	}
+	else // Hide: all currently visible triangles that are NOT selected
+	{
+		if (IsolationSubmesh.IsSet())
+		{
+			// Currently isolated — hide from the isolated set
+			for (int32 TriID : IsolatedTrianglesFromFullMesh)
+			{
+				if (!SelectedTriIDs.Contains(TriID))
+				{
+					OutFullMeshTriangles.Add(TriID);
+				}
+			}
+		}
+		else
+		{
+			// Full mesh visible — hide from all triangles
+			GetEditingMeshComponent()->ProcessMesh([&](const FDynamicMesh3& EditingMesh)
+			{
+				for (int32 TriID : EditingMesh.TriangleIndicesItr())
+				{
+					if (!SelectedTriIDs.Contains(TriID))
+					{
+						OutFullMeshTriangles.Add(TriID);
+					}
+				}
+			});
+		}
+	}
+
+	return true;
+}
+
+// --- High-level isolation APIs ---
+
+bool USkeletalMeshEditingCache::IsolateSelection(const UE::Geometry::FGeometrySelection& InSelection)
+{
+	TArray<int32> NewTriangles;
+	if (!ComputeIsolatedTriangles(EIsolationOperation::Isolate, InSelection, NewTriangles))
+	{
+		return false;
+	}
+
+	SetTriangleIsolation(MoveTemp(NewTriangles));
+	return true;
+}
+
+bool USkeletalMeshEditingCache::HideSelection(const UE::Geometry::FGeometrySelection& InSelection)
+{
+	TArray<int32> NewTriangles;
+	if (!ComputeIsolatedTriangles(EIsolationOperation::Hide, InSelection, NewTriangles))
+	{
+		return false;
+	}
+
+	SetTriangleIsolation(MoveTemp(NewTriangles));
+
+	return true;
+}
+
+bool USkeletalMeshEditingCache::ShowFullMesh(bool bSaveIsolation)
+{
+	if (!HasIsolation())
+	{
+		return false;
+	}
+
+	if (bSaveIsolation)
+	{
+		SavedIsolationTriangles = IsolatedTrianglesFromFullMesh;
+	}
+
+	SetTriangleIsolation({});
+	return true;
+}
+
+bool USkeletalMeshEditingCache::HasSavedIsolation() const
+{
+	return SavedIsolationTriangles.IsSet();
+}
+
+const TArray<int32>& USkeletalMeshEditingCache::GetSavedIsolationTriangles() const
+{
+	static const TArray<int32> Empty;
+	return SavedIsolationTriangles.IsSet() ? SavedIsolationTriangles.GetValue() : Empty;
+}
+
+void USkeletalMeshEditingCache::RestoreSavedIsolation()
+{
+	if (SavedIsolationTriangles.IsSet())
+	{
+		SetTriangleIsolation(MoveTemp(SavedIsolationTriangles.GetValue()));
+		SavedIsolationTriangles.Reset();
+	}
+}
+
+void USkeletalMeshEditingCache::DiscardSavedIsolation()
+{
+	SavedIsolationTriangles.Reset();
+}
+
+bool USkeletalMeshEditingCache::ConvertIsolationForTopologyMode(UE::Geometry::EGeometryTopologyType NewTopologyType)
+{
+	using namespace UE::Geometry;
+
+	if (!HasIsolation())
+	{
+		return false;
+	}
+
+	if (NewTopologyType != EGeometryTopologyType::Polygroup)
+	{
+		// Triangle mode is the finest granularity — no expansion needed
+		return false;
+	}
+
+	const FGroupTopology& FullMeshTopology = GetEditingMeshComponent()->GetGroupTopology();
+
+	// Collect all group IDs touched by currently isolated triangles
+	TSet<int32> TouchedGroupIDs;
+	for (int32 TriID : IsolatedTrianglesFromFullMesh)
+	{
+		TouchedGroupIDs.Add(FullMeshTopology.GetGroupID(TriID));
+	}
+
+	// Expand to all triangles in those groups
+	TArray<int32> ExpandedTriangles;
+	for (int32 GroupID : TouchedGroupIDs)
+	{
+		ExpandedTriangles.Append(FullMeshTopology.GetGroupTriangles(GroupID));
+	}
+
+	if (ExpandedTriangles.Num() == IsolatedTrianglesFromFullMesh.Num())
+	{
+		// Already aligned with polygroup boundaries — nothing to do
+		return false;
+	}
+
+	SetTriangleIsolation(MoveTemp(ExpandedTriangles));
+	return true;
+}
+
+// --- Isolation state mutation ---
+
+namespace
+{
+	class FGeometryIsolationChange : public FToolCommandChange
+	{
+	public:
+		TArray<int32> TrianglesBefore;
+		TArray<int32> TrianglesAfter;
+
+		virtual void Apply(UObject* Object) override
+		{
+			if (USkeletalMeshEditingCache* Cache = Cast<USkeletalMeshEditingCache>(Object))
+			{
+				Cache->SetTriangleIsolation(TrianglesAfter);
+			}
+		}
+
+		virtual void Revert(UObject* Object) override
+		{
+			if (USkeletalMeshEditingCache* Cache = Cast<USkeletalMeshEditingCache>(Object))
+			{
+				Cache->SetTriangleIsolation(TrianglesBefore);
+			}
+		}
+
+		virtual FString ToString() const override
+		{
+			return TEXT("Geometry Isolation Change");
+		}
+	};
+}
+
+void USkeletalMeshEditingCache::SetTriangleIsolation(TArray<int32> InFullMeshTriangles)
+{
+	using namespace UE::Geometry;
+
+	TArray<int32> OldTriangles = MoveTemp(IsolatedTrianglesFromFullMesh);
+
+	// Build new submesh from the incoming triangles
+	IsolatedTrianglesFromFullMesh = MoveTemp(InFullMeshTriangles);
+	IsolationSubmesh.Reset();
+	if (!IsolatedTrianglesFromFullMesh.IsEmpty())
+	{
+		GetEditingMeshComponent()->ProcessMesh([this](const FDynamicMesh3& FullMesh)
+		{
+			IsolationSubmesh = FDynamicSubmesh3(&FullMesh, IsolatedTrianglesFromFullMesh);
+		});
+	}
+
+	RebuildPreviewMesh();
+	OnIsolationChanged.Broadcast();
+
+	// Record undo
+	if (TransactionsAPI && !GIsTransacting)
+	{
+		TUniquePtr<FGeometryIsolationChange> Change = MakeUnique<FGeometryIsolationChange>();
+		Change->TrianglesBefore = MoveTemp(OldTriangles);
+		Change->TrianglesAfter = IsolatedTrianglesFromFullMesh;
+		TransactionsAPI->AppendChange(this, MoveTemp(Change), LOCTEXT("IsolationChange", "Isolation Change"));
+	}
+}
+
+void USkeletalMeshEditingCache::RequestDeformPreviewMesh()
+{
+	bShouldDeformPreviewMesh = true;
+}
+
+void USkeletalMeshEditingCache::RebuildPreviewMesh()
+{
+	using namespace UE::Geometry;
+
+	GetEditingMeshComponent()->ProcessMesh([&](const FDynamicMesh3& FullMesh)
+	{
+			const FDynamicMesh3* NewPreviewMesh = IsolationSubmesh ? &IsolationSubmesh->GetSubmesh() : &FullMesh;
+			PreviewMesh->ReplaceMesh(*NewPreviewMesh);
+	});
+
+	RequestDeformPreviewMesh();
 }
 
 

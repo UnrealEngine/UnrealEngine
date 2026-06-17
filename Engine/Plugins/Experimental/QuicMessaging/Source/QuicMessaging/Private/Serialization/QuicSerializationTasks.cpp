@@ -226,7 +226,7 @@ bool FQuicDeserializeMessageTask::DeserializeMessage(FMemoryReader& MessageReade
 
 		if (!DeserializeResult)
 		{
-			UE_LOG(LogQuicMessaging, Error, TEXT("[DeserializeMessage] Json deserialize result failed"));
+			UE_LOGF(LogQuicMessaging, Error, "[DeserializeMessage] Json deserialize result failed");
 		}
 
 		return DeserializeResult;
@@ -240,7 +240,7 @@ bool FQuicDeserializeMessageTask::DeserializeMessage(FMemoryReader& MessageReade
 
 		if (!DeserializeResult)
 		{
-			UE_LOG(LogQuicMessaging, Error, TEXT("[DeserializeMessage] CborPlatform deserialize result failed"));
+			UE_LOGF(LogQuicMessaging, Error, "[DeserializeMessage] CborPlatform deserialize result failed");
 		}
 
 		return DeserializeResult;
@@ -254,7 +254,7 @@ bool FQuicDeserializeMessageTask::DeserializeMessage(FMemoryReader& MessageReade
 
 		if (!DeserializeResult)
 		{
-			UE_LOG(LogQuicMessaging, Error, TEXT("[DeserializeMessage] CborStandard deserialize result failed"));
+			UE_LOGF(LogQuicMessaging, Error, "[DeserializeMessage] CborStandard deserialize result failed");
 		}
 
 		return DeserializeResult;
@@ -269,7 +269,7 @@ bool FQuicDeserializeMessageTask::DeserializeMessage(FMemoryReader& MessageReade
 
 		if (!DeserializeResult)
 		{
-			UE_LOG(LogQuicMessaging, Error, TEXT("[DeserializeMessage] TaggedProperty deserialize result failed"));
+			UE_LOGF(LogQuicMessaging, Error, "[DeserializeMessage] TaggedProperty deserialize result failed");
 		}
 
 		return DeserializeResult;

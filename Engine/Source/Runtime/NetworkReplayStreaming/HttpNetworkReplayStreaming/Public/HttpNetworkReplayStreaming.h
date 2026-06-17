@@ -117,9 +117,7 @@ public:
 	{
 	}
 
-	virtual ~FQueuedHttpRequest()
-	{
-	}
+	virtual ~FQueuedHttpRequest() = default;
 
 	EQueuedHttpRequestType::Type		Type;
 	TSharedPtr< class IHttpRequest, ESPMode::ThreadSafe >	Request;
@@ -144,9 +142,7 @@ class FQueuedHttpRequestAddEvent : public FQueuedHttpRequest
 public:
 	FQueuedHttpRequestAddEvent( const FString& InName, const uint32 InTimeInMS, const FString& InGroup, const FString& InMeta, const TArray<uint8>& InData, TSharedRef<class IHttpRequest, ESPMode::ThreadSafe> InHttpRequest );
 
-	virtual ~FQueuedHttpRequestAddEvent()
-	{
-	}
+	virtual ~FQueuedHttpRequestAddEvent() = default;
 
 	virtual bool PreProcess( FHttpNetworkReplayStreamer* Streamer, const FString& ServerURL, const FString& SessionName ) override;
 
@@ -165,9 +161,7 @@ class FQueuedHttpRequestAddUser : public FQueuedHttpRequest
 public:
 	FQueuedHttpRequestAddUser( const FString& InUser, TSharedRef<class IHttpRequest, ESPMode::ThreadSafe> InHttpRequest );
 
-	virtual ~FQueuedHttpRequestAddUser()
-	{
-	}
+	virtual ~FQueuedHttpRequestAddUser() = default;
 
 	virtual bool PreProcess( FHttpNetworkReplayStreamer* Streamer, const FString& ServerURL, const FString& SessionName ) override;
 };
@@ -180,9 +174,7 @@ class FQueuedGotoFakeCheckpoint : public FQueuedHttpRequest
 public:
 	FQueuedGotoFakeCheckpoint();
 
-	virtual ~FQueuedGotoFakeCheckpoint()
-	{
-	}
+	virtual ~FQueuedGotoFakeCheckpoint() = default;
 
 	virtual bool PreProcess( FHttpNetworkReplayStreamer* Streamer, const FString& ServerURL, const FString& SessionName ) override;
 };

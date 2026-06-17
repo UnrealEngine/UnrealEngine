@@ -2,8 +2,12 @@
 
 #include "Helpers/IO/PCGJsonHelpers.h"
 
+#include "Helpers/PCGHelpers.h"
 #include "Helpers/IO/PCGIOHelpers.h"
 #include "Metadata/Accessors/PCGAttributeAccessorHelpers.h"
+
+#include "Algo/Find.h"
+#include "Policies/CondensedJsonPrintPolicy.h"
 
 #include "Serialization/JsonSerializer.h"
 #include "Serialization/JsonWriter.h"
@@ -61,7 +65,7 @@ namespace PCG::IO::Json
 				if constexpr (PCG::Private::MetadataTraits<T>::IsFloatingPoint)
 				{
 					TArray<T> Values;
-					PCGAttributeAccessorHelpers::ExtractAllValues(Entry.Accessor.Get(), Entry.Keys.Get(), Values, EPCGAttributeAccessorFlags::StrictType);
+					PCGAttributeAccessorHelpers::ExtractAllValues(Entry.Accessor.Get(), Entry.Keys.Get(), Values, EPCGAttributeAccessorFlags::AllowBroadcastAndConstructible);
 
 					JsonValues.Reserve(Values.Num());
 					Algo::Transform(Values, JsonValues, [&Entry](const T& Value)
@@ -72,7 +76,7 @@ namespace PCG::IO::Json
 				else // For everything else, automatically broadcast it to string
 				{
 					TArray<FString> Values;
-					PCGAttributeAccessorHelpers::ExtractAllValues(Entry.Accessor.Get(), Entry.Keys.Get(), Values, EPCGAttributeAccessorFlags::StrictType);
+					PCGAttributeAccessorHelpers::ExtractAllValues(Entry.Accessor.Get(), Entry.Keys.Get(), Values, EPCGAttributeAccessorFlags::AllowBroadcastAndConstructible);
 
 					JsonValues.Reserve(Values.Num());
 					Algo::Transform(Values, JsonValues, [](const FString& OutValue)
@@ -93,8 +97,8 @@ namespace PCG::IO::Json
 			for (int32 CacheIndex = 0; CacheIndex < AccessorCache.Num(); ++CacheIndex)
 			{
 				const Accessor::FCacheEntry& Entry = AccessorCache[CacheIndex];
-				FString& SourceName = OutKeyValuesMap[CacheIndex].Get<0>();
-				SourceName = Entry.Selector.ToString();
+				FString& FieldName = OutKeyValuesMap[CacheIndex].Get<0>();
+				FieldName = Entry.Selector.ToString();
 
 				TArray<TSharedPtr<FJsonValue>>& SourceJsonValues = OutKeyValuesMap[CacheIndex].Get<1>();
 				SourceJsonValues = AttributeToJsonValues(Entry);
@@ -141,13 +145,27 @@ namespace PCG::IO::Json
 					ElementJsonObject->SetField(Key, MoveTemp(JsonValues[ElementIndex]));
 				}
 
-				InOutJsonObject->SetObjectField(FString::FromInt(ElementIndex), MoveTemp(ElementJsonObject));
+				InOutJsonObject->SetObjectField(FString::Printf(TEXT("element_%d"), ElementIndex), MoveTemp(ElementJsonObject));
 			}
 
 			// The map is no longer valid, so clean it.
 			InOutKeyValueMap.Empty();
 		}
-	}
+
+		template <typename CharType = TCHAR, typename PrintPolicy = TCondensedJsonPrintPolicy<CharType>>
+		FString ToJsonString(const TSharedPtr<FJsonObject>& JsonObject)
+		{
+			FString OutputString;
+			const TSharedRef<TJsonWriter<CharType, PrintPolicy>> JsonWriter = TJsonWriterFactory<CharType, PrintPolicy>::Create(&OutputString);
+			if (!FJsonSerializer::Serialize(JsonObject.ToSharedRef(), JsonWriter))
+			{
+				PCGLog::LogErrorOnGraph(LOCTEXT("JsonSerializationError", "Serialization of Json data failed."));
+				return {};
+			}
+
+			return OutputString;
+		}
+	} // namespace Private
 
 	namespace Helpers
 	{
@@ -186,31 +204,75 @@ namespace PCG::IO::Json
 			return MakeShared<FJsonValueObject>(JsonTransformObject);
 		}
 
-		void AppendHeader(const TSharedPtr<FJsonObject>& InOutJsonObject, const int32 DataVersion, const int32 CustomDataVersion)
+		void AppendHeader(const TSharedPtr<FJsonObject>& InOutJsonObject, int32 DataVersion, int32 CustomDataVersion)
+		{
+			AppendVersionToHeader(InOutJsonObject, DataVersion);
+		}
+
+		void AppendVersionToHeader(const TSharedPtr<FJsonObject>& InOutJsonObject, const int32 DataVersion)
 		{
 			if (ensure(InOutJsonObject.IsValid()))
 			{
-				InOutJsonObject->SetNumberField(TEXT("data_version"), DataVersion);
-
-				if (CustomDataVersion >= 0)
-				{
-					InOutJsonObject->SetNumberField(TEXT("custom_data_version"), CustomDataVersion);
-				}
+				InOutJsonObject->SetNumberField(Constants::DefaultDataVersionKey, DataVersion);
 			}
 		}
 
-		FString ToJsonString(const TSharedPtr<FJsonObject>& JsonObject)
+		void AppendSelectionByAttribute(TSharedPtr<FJsonObject>& InOutJsonObject, const UPCGData* InData, const TArray<FPCGAttributePropertySelector>& Selectors, const FPCGContext* InOptionalContext)
 		{
-			FString OutputString;
-			// @todo_pcg: Condensed by default. Add 'pretty json' as an option.
-			const TSharedRef<TJsonWriter<>> JsonWriter = TJsonWriterFactory<>::Create(&OutputString);
-			if (!FJsonSerializer::Serialize(JsonObject.ToSharedRef(), JsonWriter))
+			if (!InOutJsonObject || !InData || Selectors.IsEmpty())
 			{
-				PCGLog::LogErrorOnGraph(LOCTEXT("JsonSerializationError", "Serialization of Json data failed."));
-				return {};
+				return;
 			}
 
-			return OutputString;
+			const Accessor::FCache AccessorCache = Private::CreateAccessorCache(InData, Selectors, InOptionalContext);
+			JsonKeyValuesMap KeyValuesMap;
+			Private::BuildKeyValuesMap(KeyValuesMap, AccessorCache);
+			Private::AppendSelectionByAttribute(InOutJsonObject, KeyValuesMap);
+		}
+
+		void AppendSelectionByElement(TSharedPtr<FJsonObject>& InOutJsonObject, const UPCGData* InData, const TArray<FPCGAttributePropertySelector>& Selectors, const FPCGContext* InOptionalContext)
+		{
+			if (!InOutJsonObject || !InData || Selectors.IsEmpty())
+			{
+				return;
+			}
+
+			const Accessor::FCache AccessorCache = Private::CreateAccessorCache(InData, Selectors, InOptionalContext);
+			JsonKeyValuesMap KeyValuesMap;
+			Private::BuildKeyValuesMap(KeyValuesMap, AccessorCache);
+
+			FPCGMetadataDomainID DomainID = InData->GetMetadataDomainIDFromSelector(Selectors[0]);
+			const FPCGAttributePropertySelector* MismatchedSelector = Algo::FindByPredicate(Selectors, [InData, &DomainID](const FPCGAttributePropertySelector& InSelector)
+			{
+				return InData->GetMetadataDomainIDFromSelector(InSelector) != DomainID;
+			});
+
+			if (MismatchedSelector)
+			{
+				FString Domain1 = Selectors[0].GetDomainString();
+				Domain1 = Domain1.IsEmpty() ? TEXT("Default") : Domain1;
+				FString Domain2 = MismatchedSelector->GetDomainString();
+				Domain2 = Domain2.IsEmpty() ? TEXT("Default") : Domain2;
+
+				const FText Warning = FText::Format(
+					LOCTEXT("SelectorsFromMultipleDomains",
+							"[Json] Could not append selection by element. All selectors must share the same domain: {0} vs {1}"),
+					FText::FromString(Domain1),
+					FText::FromString(Domain2));
+
+				PCGLog::LogWarningOnGraph(Warning, InOptionalContext);
+
+				return;
+			}
+
+			Private::AppendSelectionByElement(InOutJsonObject, KeyValuesMap, PCGHelpers::GetNumberOfElements(InData, DomainID));
+		}
+
+		FString ToJsonString(const TSharedPtr<FJsonObject>& JsonObject, const bool bPrettyJson)
+		{
+			return bPrettyJson
+				? Private::ToJsonString<TCHAR, TPrettyJsonPrintPolicy<TCHAR>>(JsonObject)
+				: Private::ToJsonString<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>(JsonObject);
 		}
 	} // namespace Helpers
 }  // namespace PCG::IO::Json

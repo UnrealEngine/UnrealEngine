@@ -25,17 +25,17 @@ void UAnimNotifyState_MotionWarping::OnBecomeRelevant(UMotionWarpingComponent* M
 	{
 		if (!RootMotionModifierNew->OnActivateDelegate.IsBound())
 		{
-			RootMotionModifierNew->OnActivateDelegate.BindDynamic(this, &UAnimNotifyState_MotionWarping::OnRootMotionModifierActivate);
+			RootMotionModifierNew->OnActivateDelegate.BindDynamic(const_cast<UAnimNotifyState_MotionWarping*>(this), &UAnimNotifyState_MotionWarping::OnRootMotionModifierActivate);
 		}
 
 		if (!RootMotionModifierNew->OnUpdateDelegate.IsBound())
 		{
-			RootMotionModifierNew->OnUpdateDelegate.BindDynamic(this, &UAnimNotifyState_MotionWarping::OnRootMotionModifierUpdate);
+			RootMotionModifierNew->OnUpdateDelegate.BindDynamic(const_cast<UAnimNotifyState_MotionWarping*>(this), &UAnimNotifyState_MotionWarping::OnRootMotionModifierUpdate);
 		}
 
 		if (!RootMotionModifierNew->OnDeactivateDelegate.IsBound())
 		{
-			RootMotionModifierNew->OnDeactivateDelegate.BindDynamic(this, &UAnimNotifyState_MotionWarping::OnRootMotionModifierDeactivate);
+			RootMotionModifierNew->OnDeactivateDelegate.BindDynamic(const_cast<UAnimNotifyState_MotionWarping*>(this), &UAnimNotifyState_MotionWarping::OnRootMotionModifierDeactivate);
 		}
 	}
 }

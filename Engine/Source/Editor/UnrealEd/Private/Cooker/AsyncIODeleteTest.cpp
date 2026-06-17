@@ -22,7 +22,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAsyncIODeleteTest, "System.Core.Misc.AsyncIODe
 bool FAsyncIODeleteTest::RunTest(const FString& Parameters)
 {
 	bool bAsyncEnabled = FAsyncIODelete::AsyncEnabled();
-	UE_LOG(LogCore, Display, TEXT("FAsyncIODeleteTest::RunTest, ASYNCIODELETE is %s"), bAsyncEnabled ? TEXT("ENABLED") : TEXT("DISABLED"));
+	UE_LOGF(LogCore, Display, "FAsyncIODeleteTest::RunTest, ASYNCIODELETE is %ls", bAsyncEnabled ? TEXT("ENABLED") : TEXT("DISABLED"));
 
 	FString TestRoot = FPaths::CreateTempFilename(FPlatformProcess::UserTempDir(), TEXT("AsyncIODelete"), TEXT(""));
 	IFileManager& FileManager = IFileManager::Get();
@@ -72,7 +72,7 @@ bool FAsyncIODeleteTest::RunTest(const FString& Parameters)
 	{
 		if (bVerbose)
 		{
-			UE_LOG(LogCore, Display, TEXT("%s"), Section);
+			UE_LOGF(LogCore, Display, "%ls", Section);
 		}
 	};
 	const float MaxWaitTime = 5.0f;

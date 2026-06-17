@@ -100,13 +100,13 @@ bool UVPBookmarkBlueprintLibrary::CreateVPBookmarkName(AActor* Bookmark, const F
 {
 	if (Bookmark == nullptr)
 	{
-		UE_LOG(LogVPBookmark, Error, TEXT("UVPBookmarkBlueprintLibrary::CreateVPBookmarkName - No actor provided"));
+		UE_LOGF(LogVPBookmark, Error, "UVPBookmarkBlueprintLibrary::CreateVPBookmarkName - No actor provided");
 		return false;
 	}
 
 	if (!Bookmark->GetClass()->ImplementsInterface(UVPBookmarkProvider::StaticClass()))
 	{
-		UE_LOG(LogVPBookmark, Warning, TEXT("UVPBookmarkBlueprintLibrary::CreateVPBookmarkName - Actor '%s' doesn't implement IVPBookmarkProvider"), *(Bookmark->GetClass()->GetName()));
+		UE_LOGF(LogVPBookmark, Warning, "UVPBookmarkBlueprintLibrary::CreateVPBookmarkName - Actor '%ls' doesn't implement IVPBookmarkProvider", *(Bookmark->GetClass()->GetName()));
 		return false;
 	}
 

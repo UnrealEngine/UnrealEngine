@@ -4,11 +4,15 @@
 
 #include "BlueprintActionDatabase.h"
 #include "BlueprintEditorSettings.h"
+#include "FileHelpers.h"
 #include "BlueprintEditorTabs.h"
 #include "IMessageLogListing.h"
 #include "K2Node_Composite.h"
+#include "EdGraph/RigVMEdGraph.h"
 #include "RigVMSettings.h"
 #include "SGraphPanel.h"
+#include "SGraphNode.h"
+#include "SGraphPin.h"
 #include "SRigVMGraphTitleBar.h"
 #include "UnrealEdGlobals.h"
 #include "Editor/SRigVMActionMenu.h"
@@ -36,7 +40,7 @@
 #include "Editor/RigVMCompilerResultsTabSummoner.h"
 #include "Editor/RigVMDetailsInspectorTabSummoner.h"
 #include "Editor/RigVMFindReferencesTabSummoner.h"
-#include "Editor/RigVMGraphEditorSummoner.h"
+#include "Editor/RigVMGraphEditorTabSummoner.h"
 #include "Widgets/Input/SEditableTextBox.h"
 #include "Editor/SRigVMDetailsInspector.h"
 #include "Engine/LevelScriptBlueprint.h"
@@ -204,7 +208,35 @@ void FRigVMNewEditor::InitAssetEditor(const EToolkitMode::Type Mode, const TShar
 	FWorkflowCentricApplication::InitAssetEditor(Mode, InitToolkitHost, AppIdentifier, StandaloneDefaultLayout, bCreateDefaultStandaloneMenu, bCreateDefaultToolbar, ObjectsToEdit, bInIsToolbarFocusable, bInUseSmallToolbarIcons, InOpenMethod);
 }
 
-void FRigVMNewEditor::CommonInitialization(const TArray<FRigVMAssetInterfacePtr>& InitBlueprints, bool bShouldOpenInDefaultsMode)
+void FRigVMNewEditor::HandlePreVariablesChanged(FName InName)
+{
+	if (Inspector && GraphExplorerWidget)
+	{
+		if (GraphExplorerWidget->GetSelectedType() == ERigVMExplorerElementType::Variable)
+		{
+			ElementInDetailsPanel = GraphExplorerWidget->GetSelectedVariableName();
+			ClearDetailObject();
+		}
+	}
+}
+
+void FRigVMNewEditor::HandlePostVariablesChanged(FName InName)
+{
+	// Refresh Graph Explorer to show updated variable state
+	if (GraphExplorerWidget.IsValid())
+	{
+		GraphExplorerWidget->Refresh();
+	}
+
+	// Refresh details panel
+	if (Inspector)
+	{
+		SelectVariable(ElementInDetailsPanel);
+		ElementInDetailsPanel = NAME_None;
+	}
+}
+
+void FRigVMNewEditor::CommonInitialization(const TArray<FRigVMEditorAssetInterfacePtr>& InitBlueprints, bool bShouldOpenInDefaultsMode)
 {
 	TSharedPtr<FRigVMNewEditor> ThisPtr = SharedThis(this);
 
@@ -217,8 +249,8 @@ void FRigVMNewEditor::CommonInitialization(const TArray<FRigVMAssetInterfacePtr>
 		//DocumentManager->RegisterDocumentFactory(MakeShareable(new FTimelineEditorSummoner(ThisPtr)));
 
 		TSharedRef<FRigVMNewEditor> SharedRef = StaticCastSharedRef<FRigVMNewEditor>(SharedThis(this));
-		TSharedRef<FDocumentTabFactory> GraphEditorFactory = MakeShareable(new FRigVMGraphEditorSummoner(ThisPtr,
-			FRigVMGraphEditorSummoner::FOnCreateGraphEditorWidget::CreateSP(SharedRef, &FRigVMNewEditor::CreateGraphEditorWidget)
+		TSharedRef<FDocumentTabFactory> GraphEditorFactory = MakeShareable(new FRigVMGraphEditorTabSummoner(SharedRef,
+			FRigVMGraphEditorTabSummoner::FOnCreateGraphEditorWidget::CreateSP(SharedRef, &FRigVMNewEditor::CreateGraphEditorWidget)
 			));
 
 		// Also store off a reference to the grapheditor factory so we can find all the tabs spawned by it later.
@@ -259,7 +291,7 @@ void FRigVMNewEditor::CommonInitialization(const TArray<FRigVMAssetInterfacePtr>
 
 		//FLoadObjectsFromAssetRegistryHelper::Load<UUserDefinedEnum>(UserDefinedEnumerators);
 
-		FRigVMAssetInterfacePtr InitBlueprint = InitBlueprints[0];
+		FRigVMEditorAssetInterfacePtr InitBlueprint = InitBlueprints[0];
 
 		// Update the blueprint if required
 		ERigVMAssetStatus OldStatus = InitBlueprint->GetAssetStatus();
@@ -277,6 +309,21 @@ void FRigVMNewEditor::CommonInitialization(const TArray<FRigVMAssetInterfacePtr>
 		InitBlueprint->OnChanged().AddSP(this, &FRigVMNewEditor::OnBlueprintChanged); // TODO sara-s
 		// InitBlueprint->OnCompiled().AddSP(this, &FRigVMNewEditor::OnBlueprintCompiled); // TODO sara-s
 		InitBlueprint->OnSetObjectBeingDebugged().AddSP(this, &FRigVMNewEditor::HandleSetObjectBeingDebugged);
+
+		InitBlueprint->GetVMCompileSettings().ASTSettings.ReportDelegate.BindSPLambda(this,
+			[InitBlueprint](EMessageSeverity::Type InSeverity, UObject* InSubject, const FString& InMessage)
+			{ InitBlueprint->HandleReportFromCompiler(InSeverity, InSubject, InMessage); });
+
+		InitBlueprint->OnExternalVariablesChanged().AddSPLambda(this, [this](const TArray<FRigVMExternalVariable>& Variables)
+			{
+				if (GraphExplorerWidget.IsValid())
+				{
+					GraphExplorerWidget->Refresh();
+				}
+			});
+
+		InitBlueprint->OnPreVariablesChanged().AddSP(this, &FRigVMNewEditor::HandlePreVariablesChanged);
+		InitBlueprint->OnPostVariablesChanged().AddSP(this, &FRigVMNewEditor::HandlePostVariablesChanged);
 	}
 
 	bWasOpenedInDefaultsMode = bShouldOpenInDefaultsMode;
@@ -287,6 +334,7 @@ void FRigVMNewEditor::CommonInitialization(const TArray<FRigVMAssetInterfacePtr>
 	// FCoreUObjectDelegates::OnObjectPropertyChanged.AddSP(this, &FRigVMNewEditor::OnPostObjectPropertyChanged); // TODO sara-s
 
 	// FKismetEditorUtilities::OnBlueprintUnloaded.AddSP(this, &FRigVMNewEditor::OnBlueprintUnloaded); // TODO sara-s
+
 
 	UEditorEngine* Editor = Cast<UEditorEngine>(GEngine);
 	if (Editor != nullptr)
@@ -327,13 +375,49 @@ void FRigVMNewEditor::OnBlueprintChanged(UObject* InBlueprint)
 
 void FRigVMNewEditor::SaveEditedObjectState()
 {
-	check(IsEditingSingleBlueprint());
+	if (!IsEditingSingleBlueprint())
+	{
+		return;
+	}
 
-	// Clear currently edited documents
-	GetRigVMAssetInterface()->GetLastEditedDocuments().Empty();
+	// Save graph tabs in the order they were originally spawned (a stable proxy for the
+	// user-visible tab strip in typical sessions) rather than via DocumentManager->SaveAllState().
+	// SaveAllState saves background tabs first and foreground tabs last, which actively scrambles
+	// any restore order. Spawn order is imperfect when the user has reordered tabs since spawn
+	// but is strictly better than the foreground/background split.
+	TArray<FEditedDocumentInfo>& Docs = GetRigVMAssetInterface()->GetLastEditedDocuments();
 
-	// Ask all open documents to save their state, which will update LastEditedDocuments
-	DocumentManager->SaveAllState();
+	// Snapshot the prior list so we can restore it if we fail to capture anything new - e.g.
+	// the editor is tearing down without graph tabs, or FindAllTabsForFactory returns empty
+	// because of a partially-torn-down state. We'd rather keep the old state than wipe it
+	// to empty and lose the user's persisted tab set.
+	TArray<FEditedDocumentInfo> PriorDocs = Docs;
+	Docs.Empty();
+
+	TSharedPtr<FDocumentTabFactory> GraphFactory = GraphEditorTabFactoryPtr.Pin();
+	if (GraphFactory.IsValid())
+	{
+		TArray<TSharedPtr<SDockTab>> GraphTabs;
+		DocumentManager->FindAllTabsForFactory(GraphEditorTabFactoryPtr, GraphTabs);
+		for (const TSharedPtr<SDockTab>& Tab : GraphTabs)
+		{
+			if (!Tab.IsValid())
+			{
+				continue;
+			}
+			TSharedRef<SGraphEditor> GraphEditor = StaticCastSharedRef<SGraphEditor>(Tab->GetContent());
+			if (UEdGraph* Graph = GraphEditor->GetCurrentGraph())
+			{
+				TSharedRef<FTabPayload_UObject> Payload = FTabPayload_UObject::Make(Graph);
+				GraphFactory->SaveState(Tab, Payload);
+			}
+		}
+	}
+
+	if (Docs.IsEmpty())
+	{
+		Docs = MoveTemp(PriorDocs);
+	}
 }
 
 void FRigVMNewEditor::SetCurrentMode(FName NewMode)
@@ -350,7 +434,7 @@ void FRigVMNewEditor::SetCurrentMode(FName NewMode)
 void FRigVMNewEditor::PostLayoutBlueprintEditorInitialization()
 {
 	// TODO sara-s: Replicate what blueprint editor is doing
-	if (FRigVMAssetInterfacePtr Blueprint = GetRigVMAssetInterface())
+	if (FRigVMEditorAssetInterfacePtr Blueprint = GetRigVMAssetInterface())
 	{
 		// Refresh the graphs
 		ForceEditorRefresh();
@@ -463,6 +547,47 @@ const FName FRigVMNewEditor::GetEditorAppName() const
 	return AppName;
 }
 
+FText FRigVMNewEditor::GetToolkitName() const
+{
+	// Get the EditorAsset that's being edited
+	if (const UObject* EditingObject = GetEditingObject())
+	{
+		// Cast to your EditorAsset type
+		if (const URigVMEditorAsset* EditorAsset = Cast<URigVMEditorAsset>(EditingObject))
+		{
+			// Get the RuntimeAsset
+			if (URigVMRuntimeAsset* RuntimeAsset = EditorAsset->GetRuntimeAsset())
+			{
+				// Return the RuntimeAsset's name for the tab label
+				return FText::FromString(RuntimeAsset->GetName());
+			}
+		}
+	}
+
+	// Fallback to default behavior
+	return FAssetEditorToolkit::GetToolkitName();
+}
+
+FText FRigVMNewEditor::GetToolkitToolTipText() const
+{
+	const UObject* EditingObject = GetEditingObject();
+
+	if (EditingObject)
+	{
+		if (const URigVMEditorAsset* EditorAsset = Cast<URigVMEditorAsset>(EditingObject))
+		{
+			if (URigVMRuntimeAsset* RuntimeAsset = EditorAsset->GetRuntimeAsset())
+			{
+				// Return the RuntimeAsset's tooltip
+				return FAssetEditorToolkit::GetToolTipTextForObject(RuntimeAsset);
+			}
+		}
+	}
+
+	// Fallback to default behavior
+	return FAssetEditorToolkit::GetToolTipTextForObject(EditingObject);
+}
+
 void FRigVMNewEditor::OnGraphEditorFocused(const TSharedRef<SGraphEditor>& InGraphEditor)
 {
 	// Update the graph editor that is currently focused
@@ -524,7 +649,7 @@ FText FRigVMNewEditor::GetCompileStatusTooltip() const
 {
 	// Copied from FBlueprintEditorToolbar::GetStatusTooltip
 
-	FRigVMAssetInterfacePtr BlueprintObj = GetRigVMAssetInterface();
+	FRigVMEditorAssetInterfacePtr BlueprintObj = GetRigVMAssetInterface();
 	ERigVMAssetStatus Status = BlueprintObj->GetAssetStatus();
 
 	switch (Status)
@@ -546,7 +671,7 @@ FSlateIcon FRigVMNewEditor::GetCompileStatusImage() const
 {
 	// Copied from FBlueprintEditorToolbar::GetStatusImage
 
-	FRigVMAssetInterfacePtr BlueprintObj = GetRigVMAssetInterface();
+	FRigVMEditorAssetInterfacePtr BlueprintObj = GetRigVMAssetInterface();
 	ERigVMAssetStatus Status = BlueprintObj->GetAssetStatus();
 
 	
@@ -587,7 +712,7 @@ TSharedRef<SWidget> FRigVMNewEditor::GenerateCompileOptionsMenu()
 	// @TODO: disable the menu and change up the tooltip when all sub items are disabled
 	MenuBuilder.AddSubMenu(
 		LOCTEXT("SaveOnCompileSubMenu", "Save on Compile"),
-		LOCTEXT("SaveOnCompileSubMenu_ToolTip", "Determines how the Blueprint is saved whenever you compile it."),
+		LOCTEXT("SaveOnCompileSubMenu_ToolTip", "Determines if the asset is saved whenever you compile it."),
 		FNewMenuDelegate::CreateSP(this, &FRigVMNewEditor::MakeSaveOnCompileSubMenu)
 	);
 
@@ -638,8 +763,38 @@ void FRigVMNewEditor::AddSettingsAndDefaultWidget(FToolBarBuilder& ToolbarBuilde
 		FSlateIcon(FAppStyle::GetAppStyleSetName(), "GraphEditor.ToggleHideUnrelatedNodes")
 	);
 
-	ToolbarBuilder.AddToolBarButton(FRigVMEditorCommands::Get().EditGlobalOptions);
-	ToolbarBuilder.AddToolBarButton(FRigVMEditorCommands::Get().EditClassDefaults);
+	ToolbarBuilder.AddToolBarButton(FRigVMEditorCommands::Get().EditGlobalOptions, 
+		NAME_None, 
+		TAttribute<FText>(), 
+		TAttribute<FText>(), 
+		FSlateIcon(FAppStyle::GetAppStyleSetName(), "FullBlueprintEditor.EditGlobalOptions"));
+	ToolbarBuilder.AddToolBarButton(FRigVMEditorCommands::Get().EditClassDefaults, 
+		NAME_None, 
+		TAttribute<FText>(), 
+		TAttribute<FText>(), 
+		FSlateIcon(FAppStyle::GetAppStyleSetName(), "FullBlueprintEditor.EditClassDefaults"));
+}
+
+void FRigVMNewEditor::AddFindWidget(FToolBarBuilder& ToolbarBuilder)
+{
+	
+	ToolbarBuilder.AddToolBarButton(
+		FRigVMEditorCommands::Get().FindReferences,
+		NAME_None,
+		LOCTEXT("FindReferences_Label", "Find"),
+			LOCTEXT("FindReferences_ToolTip", "Find all references to the selected variable"),
+		TAttribute<FSlateIcon>::CreateLambda(
+			[]() -> FSlateIcon
+			{
+				const FSlateIcon GlobalFindResultsIcon(FAppStyle::GetAppStyleSetName(), "BlueprintEditor.RigVMFindInBlueprints.MenuIcon");
+				return GlobalFindResultsIcon;
+			}
+		),
+		NAME_None,
+		FNewMenuDelegate(),
+		TAttribute<EVisibility>(),
+		LOCTEXT("FindReferences_Label", "Find")
+	);
 }
 
 void FRigVMNewEditor::AddSelectedDebugObjectWidget(FToolBarBuilder& ToolbarBuilder)
@@ -683,6 +838,7 @@ void FRigVMNewEditor::OnAddNewVariable()
 	else
 	{
 		RenameNewlyAddedAction(VarName);
+		GraphExplorerWidget->Refresh();
 	}
 }
 
@@ -707,11 +863,16 @@ void FRigVMNewEditor::ZoomToSelection_Clicked()
 	}
 }
 
+void FRigVMNewEditor::FindInBlueprint_Clicked()
+{
+	SummonSearchUI(true, FString(), true);
+}
+
 void FRigVMNewEditor::RestoreEditedObjectState()
 {
 	check(IsEditingSingleBlueprint());
 
-	FRigVMAssetInterfacePtr Blueprint = GetRigVMAssetInterface();
+	FRigVMEditorAssetInterfacePtr Blueprint = GetRigVMAssetInterface();
 	
 	TSet<FSoftObjectPath> PathsToRemove;
 	for (int32 i = 0; i < Blueprint->GetLastEditedDocuments().Num(); i++)
@@ -728,9 +889,14 @@ void FRigVMNewEditor::RestoreEditedObjectState()
 
 						for (UObject* OuterObject = InGraph->GetOuter(); OuterObject; OuterObject = OuterObject->GetOuter())
 						{
-							if (OuterObject->IsA<UBlueprint>())
+							// A UBlueprint terminates the walk for BP-backed assets; for non-BP runtime
+							// assets the graphs live under a URigVMEditorAsset (implements
+							// IRigVMEditorAssetInterface), which serves the same role - treat it the same
+							// way so we use RestorePreviousDocument (which spawns a fresh tab per graph)
+							// instead of QuickNavigateCurrentDocument (which reuses the current tab and
+							// collapses all restored tabs into one).
+							if (OuterObject->IsA<UBlueprint>() || OuterObject->Implements<URigVMEditorAssetInterface>())
 							{
-								// reached up to the blueprint for the graph, we are done climbing the tree
 								OpenCause = FDocumentTracker::RestorePreviousDocument;
 								break;
 							}
@@ -844,7 +1010,7 @@ void FRigVMNewEditor::SetUISelectionState(FName SelectionOwner)
 	}
 }
 
-void FRigVMNewEditor::AnalyticsTrackNodeEvent(IRigVMAssetInterface* Blueprint, UEdGraphNode* GraphNode, bool bNodeDelete) const
+void FRigVMNewEditor::AnalyticsTrackNodeEvent(IRigVMEditorAssetInterface* Blueprint, UEdGraphNode* GraphNode, bool bNodeDelete) const
 {
 	// TODO sara-s
 	// if(Blueprint && GraphNode && FEngineAnalytics::IsAvailable())
@@ -884,6 +1050,15 @@ void FRigVMNewEditor::AnalyticsTrackNodeEvent(IRigVMAssetInterface* Blueprint, U
 	// 		FEngineAnalytics::GetProvider().RecordEvent(EventType, NodeAttributes);
 	// 	}
 	// }
+}
+
+TSharedRef<SWidget> FRigVMNewEditor::GetCompilerResults() const
+{
+	if (CompilerResults.IsValid())
+	{
+		return CompilerResults.ToSharedRef();
+	}
+	return SNullWidget::NullWidget;
 }
 
 void FRigVMNewEditor::JumpToHyperlink(const UObject* ObjectReference, bool bRequestRename)
@@ -960,7 +1135,7 @@ void FRigVMNewEditor::JumpToHyperlink(const UObject* ObjectReference, bool bRequ
 	}
 	else
 	{
-		UE_LOG(LogBlueprint, Warning, TEXT("Unknown type of hyperlinked object (%s), cannot focus it"), *GetNameSafe(ObjectReference));
+		UE_LOGF(LogBlueprint, Warning, "Unknown type of hyperlinked object (%ls), cannot focus it", *GetNameSafe(ObjectReference));
 	}
 
 	//@TODO: Hacky way to ensure a message is seen when hitting an exception and doing intraframe debugging
@@ -994,42 +1169,17 @@ UEdGraphPin* FRigVMNewEditor::GetCurrentlySelectedPin() const
 	return nullptr;
 }
 
-void FRigVMNewEditor::SetSaveOnCompileSetting(ESaveOnCompile NewSetting)
+void FRigVMNewEditor::SetSaveOnCompileSetting(ERigVMSaveOnCompile NewSetting)
 {
-	// Copied from BlueprintEditorImpl::SetSaveOnCompileSetting
-	
-	UBlueprintEditorSettings* Settings = GetMutableDefault<UBlueprintEditorSettings>();
+	URigVMEditorSettings* Settings = GetMutableDefault<URigVMEditorSettings>();
 	Settings->SaveOnCompile = NewSetting;
 	Settings->SaveConfig();
 }
 
-bool FRigVMNewEditor::IsSaveOnCompileEnabled() const
+bool FRigVMNewEditor::IsSaveOnCompileOptionSet(ERigVMSaveOnCompile Option)
 {
-	// Copied from BlueprintEditorImpl::IsSaveOnCompileEnabled
-	
-	FRigVMAssetInterfacePtr Blueprint = GetRigVMAssetInterface();
-	bool const bIsLevelScript = (Cast<ULevelScriptBlueprint>(Blueprint->GetObject()) != nullptr);
-
-	return !bIsLevelScript;
-}
-
-bool FRigVMNewEditor::IsSaveOnCompileOptionSet(TWeakPtr<FRigVMNewEditor> Editor, ESaveOnCompile Option)
-{
-	// Copied from BlueprintEditorImpl::IsSaveOnCompileOptionSet
-	
-	const UBlueprintEditorSettings* Settings = GetDefault<UBlueprintEditorSettings>();
-
-	ESaveOnCompile CurrentSetting = Settings->SaveOnCompile;
-	if (!Editor.IsValid() || !Editor.Pin()->IsSaveOnCompileEnabled())
-	{
-		// if save-on-compile is disabled for the blueprint, then we want to 
-		// show "Never" as being selected
-		// 
-		// @TODO: a tooltip explaining why would be nice too
-		CurrentSetting = SoC_Never;
-	}
-
-	return (CurrentSetting == Option);
+	const URigVMEditorSettings* Settings = GetDefault<URigVMEditorSettings>();
+	return (Settings->SaveOnCompile == Option);
 }
 
 void FRigVMNewEditor::ToggleJumpToErrorNodeSetting()
@@ -1113,24 +1263,24 @@ void FRigVMNewEditor::CreateDefaultCommands()
 			FExecuteAction::CreateSP(this, &FRigVMEditorBase::Compile),
 			FCanExecuteAction::CreateSP(this, &FRigVMEditorBase::IsCompilingEnabled));
 
-		TWeakPtr<FRigVMNewEditor> WeakThisPtr = SharedThis(this);
+		// Save-on-compile commands - always available for runtime assets (no can-execute guard needed)
 		ToolkitCommands->MapAction(
 			FRigVMEditorCommands::Get().SaveOnCompile_Never,
-			FExecuteAction::CreateSP(this, &FRigVMNewEditor::SetSaveOnCompileSetting, (ESaveOnCompile)SoC_Never),
-			FCanExecuteAction::CreateSP(this, &FRigVMNewEditor::IsSaveOnCompileEnabled),
-			FIsActionChecked::CreateSP(this, &FRigVMNewEditor::IsSaveOnCompileOptionSet, WeakThisPtr, (ESaveOnCompile)SoC_Never)
+			FExecuteAction::CreateSP(this, &FRigVMNewEditor::SetSaveOnCompileSetting, ERigVMSaveOnCompile::Never),
+			FCanExecuteAction(),
+			FIsActionChecked::CreateSP(this, &FRigVMNewEditor::IsSaveOnCompileOptionSet, ERigVMSaveOnCompile::Never)
 		);
 		ToolkitCommands->MapAction(
 			FRigVMEditorCommands::Get().SaveOnCompile_SuccessOnly,
-			FExecuteAction::CreateSP(this, &FRigVMNewEditor::SetSaveOnCompileSetting, (ESaveOnCompile)SoC_SuccessOnly),
-			FCanExecuteAction::CreateSP(this, &FRigVMNewEditor::IsSaveOnCompileEnabled),
-			FIsActionChecked::CreateSP(this, &FRigVMNewEditor::IsSaveOnCompileOptionSet, WeakThisPtr, (ESaveOnCompile)SoC_SuccessOnly)
+			FExecuteAction::CreateSP(this, &FRigVMNewEditor::SetSaveOnCompileSetting, ERigVMSaveOnCompile::SuccessOnly),
+			FCanExecuteAction(),
+			FIsActionChecked::CreateSP(this, &FRigVMNewEditor::IsSaveOnCompileOptionSet, ERigVMSaveOnCompile::SuccessOnly)
 		);
 		ToolkitCommands->MapAction(
 			FRigVMEditorCommands::Get().SaveOnCompile_Always,
-			FExecuteAction::CreateSP(this, &FRigVMNewEditor::SetSaveOnCompileSetting, (ESaveOnCompile)SoC_Always),
-			FCanExecuteAction::CreateSP(this, &FRigVMNewEditor::IsSaveOnCompileEnabled),
-			FIsActionChecked::CreateSP(this, &FRigVMNewEditor::IsSaveOnCompileOptionSet, WeakThisPtr, (ESaveOnCompile)SoC_Always)
+			FExecuteAction::CreateSP(this, &FRigVMNewEditor::SetSaveOnCompileSetting, ERigVMSaveOnCompile::Always),
+			FCanExecuteAction(),
+			FIsActionChecked::CreateSP(this, &FRigVMNewEditor::IsSaveOnCompileOptionSet, ERigVMSaveOnCompile::Always)
 		);
 
 		ToolkitCommands->MapAction(
@@ -1151,6 +1301,12 @@ void FRigVMNewEditor::CreateDefaultCommands()
 			FExecuteAction::CreateSP(this, &FRigVMNewEditor::EditClassDefaults_Clicked),
 			FCanExecuteAction(),
 			FIsActionChecked::CreateSP(this, &FRigVMNewEditor::IsDetailsPanelEditingClassDefaults));
+		
+		ToolkitCommands->MapAction(
+			FRigVMEditorCommands::Get().FindReferences,
+			FExecuteAction::CreateSP(this, &FRigVMNewEditor::FindInBlueprint_Clicked),
+			FCanExecuteAction()
+		);
 	}
 
 	FRigVMEditorBase::CreateDefaultCommandsImpl();
@@ -1323,7 +1479,7 @@ void FRigVMNewEditor::CompileImpl()
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 
-	FRigVMAssetInterfacePtr BlueprintObj = GetRigVMAssetInterface();
+	FRigVMEditorAssetInterfacePtr BlueprintObj = GetRigVMAssetInterface();
 	if (BlueprintObj)
 	{
 		FMessageLog BlueprintLog("BlueprintLog");
@@ -1334,10 +1490,13 @@ void FRigVMNewEditor::CompileImpl()
 
 		FCompilerResultsLog LogResults = GetRigVMAssetInterface()->CompileBlueprint();
 
-		CompilerResultsListing->ClearMessages();
+		if (CompilerResultsListing)
+		{
+			CompilerResultsListing->ClearMessages();
 
-		// Note we dont mirror to the output log here as the compiler already does that
-		CompilerResultsListing->AddMessages(LogResults.Messages, false);
+			// Note we dont mirror to the output log here as the compiler already does that
+			CompilerResultsListing->AddMessages(LogResults.Messages, false);
+		}
 
 		const bool bForceMessageDisplay = (LogResults.NumWarnings > 0 || LogResults.NumErrors > 0) && !BlueprintObj->IsRegeneratingOnLoad();
 		if (bForceMessageDisplay)
@@ -1350,6 +1509,33 @@ void FRigVMNewEditor::CompileImpl()
 		//AnalyticsTrackCompileEvent(BlueprintObj, LogResults.NumErrors, LogResults.NumWarnings);
 
 		RefreshInspector();
+
+		// Handle save-on-compile for runtime assets
+		// This uses RigVM-specific settings rather than blueprint settings since runtime assets are blueprint-independent
+		if (!BlueprintObj->IsRegeneratingOnLoad())
+		{
+			const URigVMEditorSettings* Settings = GetDefault<URigVMEditorSettings>();
+			const ERigVMSaveOnCompile SaveOnCompileSetting = Settings->SaveOnCompile;
+			const ERigVMAssetStatus AssetStatus = BlueprintObj->GetAssetStatus();
+
+			const bool bShouldSave =
+				(SaveOnCompileSetting == ERigVMSaveOnCompile::Always) ||
+				(SaveOnCompileSetting == ERigVMSaveOnCompile::SuccessOnly && AssetStatus == ERigVMAssetStatus::RVMA_UpToDate);
+
+			if (bShouldSave)
+			{
+				// Save the package containing the editing object
+				// The editor asset (what we're editing) is a sub-object of the runtime asset,
+				// both residing in the same package
+				UPackage* Package = BlueprintObj->GetObject()->GetOutermost();
+				if (Package)
+				{
+					TArray<UPackage*> PackagesToSave;
+					PackagesToSave.Add(Package);
+					FEditorFileUtils::PromptForCheckoutAndSave(PackagesToSave, /*bCheckDirty=*/true, /*bPromptToSave=*/false);
+				}
+			}
+		}
 	}
 }
 
@@ -1357,7 +1543,7 @@ bool FRigVMNewEditor::IsGraphInCurrentBlueprint(const UEdGraph* InGraph) const
 {
 	bool bEditable = true;
 
-	FRigVMAssetInterfacePtr EditingBP = GetRigVMAssetInterface();
+	FRigVMEditorAssetInterfacePtr EditingBP = GetRigVMAssetInterface();
 	if(EditingBP)
 	{
 		TArray<UEdGraph*> Graphs;
@@ -1423,7 +1609,7 @@ void FRigVMNewEditor::JumpToPin(const UEdGraphPin* Pin)
 	}
 }
 
-void FRigVMNewEditor::OnBlueprintChangedInnerImpl(IRigVMAssetInterface* InBlueprint, bool bIsJustBeingCompiled)
+void FRigVMNewEditor::OnBlueprintChangedInnerImpl(IRigVMEditorAssetInterface* InBlueprint, bool bIsJustBeingCompiled)
 {
 	if (InBlueprint)
 	{
@@ -1541,12 +1727,17 @@ void FRigVMNewEditor::SetupGraphEditorEventsImpl(UEdGraph* InGraph, SGraphEditor
 	// TODO sara-s: Replicate what blueprint editor is doing
 	InEvents.OnSelectionChanged = SGraphEditor::FOnSelectionChanged::CreateSP( this, &FRigVMNewEditor::OnSelectedNodesChanged );
 	// InEvents.OnVerifyTextCommit = FOnNodeVerifyTextCommit::CreateSP(this, &FRigVMNewEditor::OnNodeVerifyTitleCommit);
-	// InEvents.OnTextCommitted = FOnNodeTextCommitted::CreateSP(this, &FRigVMNewEditor::OnNodeTitleCommitted);
-	// InEvents.OnSpawnNodeByShortcut = SGraphEditor::FOnSpawnNodeByShortcut::CreateSP(this, &FRigVMNewEditor::OnSpawnGraphNodeByShortcut, InGraph);
+	InEvents.OnTextCommitted = FOnNodeTextCommitted::CreateSP(this, &FRigVMNewEditor::OnNodeTitleCommitted);
+	InEvents.OnSpawnNodeByShortcutAtLocation = SGraphEditor::FOnSpawnNodeByShortcutAtLocation::CreateSP(this, &FRigVMNewEditor::OnSpawnGraphNodeByShortcut, InGraph);
 	// InEvents.OnNodeSpawnedByKeymap = SGraphEditor::FOnNodeSpawnedByKeymap::CreateSP(this, &FRigVMNewEditor::OnNodeSpawnedByKeymap );
 	// InEvents.OnDisallowedPinConnection = SGraphEditor::FOnDisallowedPinConnection::CreateSP(this, &FRigVMNewEditor::OnDisallowedPinConnection);
 	// InEvents.OnDoubleClicked = SGraphEditor::FOnDoubleClicked::CreateSP(this, &FRigVMNewEditor::NavigateToParentGraphByDoubleClick);
 	//
+
+	// Direct Reroute Node Editing feature (URigVMEditorSettings::bDirectRerouteNodeEditing).
+	// Bound only in the new editor - the legacy editor must preserve
+	// FBlueprintEditor::NavigateToParentGraphByDoubleClick on its canvas double-click.
+	InEvents.OnDoubleClicked = SGraphEditor::FOnDoubleClicked::CreateSP(this, &FRigVMNewEditor::HandleGraphCanvasDoubleClicked, InGraph);
 
 	// Custom menu for K2 schemas
 	if(InGraph->Schema != nullptr && InGraph->Schema->IsChildOf(UEdGraphSchema_K2::StaticClass()))
@@ -1555,8 +1746,255 @@ void FRigVMNewEditor::SetupGraphEditorEventsImpl(UEdGraph* InGraph, SGraphEditor
 	}
 }
 
+void FRigVMNewEditor::HandleGraphCanvasDoubleClicked(UEdGraph* InGraph)
+{
+	URigVMEdGraph* RigEdGraph = Cast<URigVMEdGraph>(InGraph);
+	URigVMController* Controller = RigEdGraph ? RigEdGraph->GetController() : nullptr;
+	const URigVMGraph* RigGraph = RigEdGraph ? RigEdGraph->GetModel() : nullptr;
+	const TSharedPtr<SGraphEditor> GraphEditor = GetGraphEditor(InGraph);
+	SGraphPanel* Panel = GraphEditor.IsValid() ? GraphEditor->GetGraphPanel() : nullptr;
+	if (!RigEdGraph ||
+		!Controller ||
+		!RigGraph ||
+		!GraphEditor.IsValid() ||
+		!Panel)
+	{
+		return;
+	}
+
+	const IRigVMClientHost* ClientHost = RigGraph->GetImplementingOuter<IRigVMClientHost>();
+	const UClass* SettingsClass = ClientHost ? ClientHost->GetRigVMEditorSettingsClass() : URigVMEditorSettings::StaticClass();
+	const URigVMEditorSettings* Settings = GetDefault<URigVMEditorSettings>(SettingsClass);
+	if (!Settings->bDirectRerouteNodeEditing)
+	{
+		return;
+	}
+
+	// Adding reroute nodes can be slow, hence do only once per frame,
+	// to avoid any oddities when clicking faster than frame time
+	if (GFrameCounter == LastDoubleClickFrame)
+	{
+		return;
+	}
+	LastDoubleClickFrame = GFrameCounter;
+
+	// Similar to Graph Editor's FConnectionDrawingPolicy::CheckSplineConnectionOverlapWithCursor
+	float Zoom = 1.f;
+	FVector2f IgnoredViewLoc(ForceInitToZero);
+	GraphEditor->GetViewLocation(IgnoredViewLoc, Zoom);
+
+	const FVector2D CursorScreen = FVector2D(FSlateApplication::Get().GetCursorPos());
+	const FVector2D PanelLocalPos = Panel->GetCachedGeometry().AbsoluteToLocal(CursorScreen);
+	const FVector2D GraphPos = FVector2D(Panel->PanelCoordToGraphCoord(PanelLocalPos));
+
+	constexpr double HalfWidthGraph  = 100.0;
+	constexpr double HalfHeightGraph = 100.0;
+	const FBox2D SearchBox(
+		FVector2D(GraphPos.X - HalfWidthGraph,  GraphPos.Y - HalfHeightGraph),
+		FVector2D(GraphPos.X + HalfWidthGraph,  GraphPos.Y + HalfHeightGraph));
+
+	const auto GetPinGraphPos =
+		[&](URigVMPin* ModelPin, EEdGraphPinDirection Dir) -> TOptional<FVector2D>
+		{
+			const URigVMNode* Node = ModelPin ? ModelPin->GetNode() : nullptr;
+			if (!ModelPin ||
+				!Node)
+			{
+				return {};
+			}
+
+			UEdGraphNode* EdNode = RigEdGraph->FindNodeForModelNodeName(Node->GetFName());
+			UEdGraphPin* EdPin = EdNode ? EdNode->FindPin(*ModelPin->GetPinPath(), Dir) : nullptr;
+			if (!EdNode ||
+				!EdPin)
+			{
+				return {};
+			}
+
+			const TSharedPtr<SGraphNode> NodeWidget = Panel->GetNodeWidgetFromGuid(EdNode->NodeGuid);
+			const TSharedPtr<SGraphPin> PinWidget = NodeWidget.IsValid() ? NodeWidget->FindWidgetForPin(EdPin) : nullptr;
+			if (!NodeWidget.IsValid() ||
+				!PinWidget.IsValid())
+			{
+				return {};
+			}
+
+			return FVector2D(Node->GetPosition()) + FVector2D(PinWidget->GetNodeOffset());
+		};
+
+	// Detects reversed reroutes - matches the drawing policy's heuristic for tangent direction.
+	const auto IsBackwardsReroute =
+		[&](const URigVMNode* ModelNode) -> bool
+		{
+			if (!Cast<URigVMRerouteNode>(ModelNode))
+			{
+				return false;
+			}
+
+			UEdGraphNode* EdNode = RigEdGraph->FindNodeForModelNodeName(ModelNode->GetFName());
+			if (!EdNode)
+			{
+				return false;
+			}
+
+			int32 InputIdx = 0;
+			int32 OutputIdx = 0;
+			if (!EdNode->ShouldDrawNodeAsControlPointOnly(InputIdx, OutputIdx))
+			{
+				return false;
+			}
+
+			const TArray<UEdGraphPin*>& Pins = EdNode->GetAllPins();
+			if (!Pins.IsValidIndex(InputIdx) || !Pins.IsValidIndex(OutputIdx))
+			{
+				return false;
+			}
+
+			const auto AvgLinkedX = [](const UEdGraphPin* Pin) -> TOptional<double>
+			{
+				double Sum = 0.0;
+				int32 Count = 0;
+				for (UEdGraphPin* Linked : Pin->LinkedTo)
+				{
+					if (const UEdGraphNode* LinkedNode = Linked ? Linked->GetOwningNode() : nullptr)
+					{
+						Sum += LinkedNode->NodePosX;
+						++Count;
+					}
+				}
+				return Count > 0 ? TOptional<double>(Sum / Count) : TOptional<double>();
+			};
+
+			const TOptional<double> LeftAvg = AvgLinkedX(Pins[InputIdx]);
+			const TOptional<double> RightAvg = AvgLinkedX(Pins[OutputIdx]);
+			if (LeftAvg.IsSet() && RightAvg.IsSet())
+			{
+				return RightAvg.GetValue() < LeftAvg.GetValue();
+			}
+
+			const double CenterX = static_cast<double>(EdNode->NodePosX);
+			if (LeftAvg.IsSet())
+			{
+				return CenterX < LeftAvg.GetValue();
+			}
+			if (RightAvg.IsSet())
+			{
+				return RightAvg.GetValue() < CenterX;
+			}
+			return false;
+		};
+
+	// Match FRigVMEdGraphConnectionDrawingPolicy::UseLowDetailConnections().
+	const bool bLowDetail = Zoom <= 0.175f;
+
+	const UGraphEditorSettings* GraphEditorSettings = GetDefault<UGraphEditorSettings>();
+	constexpr int32 NumSamples = 16;
+	constexpr double MaximumTangentContribution = 4.0 / 27.0;
+
+	URigVMLink* BestLink = nullptr;
+	double BestDistSquared = TNumericLimits<double>::Max();
+
+	for (URigVMLink* Link : RigGraph->GetLinks())
+	{
+		if (!Link)
+		{
+			continue;
+		}
+
+		const TOptional<FVector2D> OptionalPoint0 = GetPinGraphPos(Link->GetSourcePin(), EGPD_Output);
+		const TOptional<FVector2D> OptionalPoint1 = GetPinGraphPos(Link->GetTargetPin(), EGPD_Input);
+		if (!OptionalPoint0.IsSet() ||
+			!OptionalPoint1.IsSet())
+		{
+			continue;
+		}
+		const FVector2D Point0 = OptionalPoint0.GetValue();
+		const FVector2D Point1 = OptionalPoint1.GetValue();
+
+		FVector2D P0Tangent = FVector2D::ZeroVector;
+		FVector2D P1Tangent = FVector2D::ZeroVector;
+		if (!bLowDetail)
+		{
+			const FVector2D SplineTangent = FVector2D(GraphEditorSettings->ComputeSplineTangent(FVector2f(Point0), FVector2f(Point1)));
+			P0Tangent = IsBackwardsReroute(Link->GetSourcePin()->GetNode()) ? -SplineTangent : SplineTangent;
+			P1Tangent = IsBackwardsReroute(Link->GetTargetPin()->GetNode()) ? -SplineTangent : SplineTangent;
+		}
+
+		// Stage 1: AABB pre-filter, skip if the spline can't reach the search box.
+		FBox2D Bounds(ForceInit);
+		Bounds += Point0;
+		Bounds += Point1;
+		if (!bLowDetail)
+		{
+			Bounds += Point0 + MaximumTangentContribution * P0Tangent;
+			Bounds += Point1 - MaximumTangentContribution * P1Tangent;
+		}
+		if (!SearchBox.Intersect(Bounds))
+		{
+			continue;
+		}
+
+		// Stage 2: Sample the spline. Only count samples that land inside the box.
+		double LinkMinDistSquared = TNumericLimits<double>::Max();
+		if (bLowDetail)
+		{
+			const FVector2D Closest = FMath::ClosestPointOnSegment2D(GraphPos, Point0, Point1);
+			if (SearchBox.IsInside(Closest))
+			{
+				LinkMinDistSquared = FVector2D::DistSquared(GraphPos, Closest);
+			}
+		}
+		else
+		{
+			FVector2D Prev = FMath::CubicInterp(Point0, P0Tangent, Point1, P1Tangent, 0.0);
+			for (int32 iSampleIndex = 0; iSampleIndex < NumSamples; ++iSampleIndex)
+			{
+				const double Alpha = static_cast<double>(iSampleIndex + 1) / NumSamples;
+				const FVector2D Next = FMath::CubicInterp(Point0, P0Tangent, Point1, P1Tangent, Alpha);
+				const FVector2D Closest = FMath::ClosestPointOnSegment2D(GraphPos, Prev, Next);
+				if (SearchBox.IsInside(Closest))
+				{
+					const double DistSquared = FVector2D::DistSquared(GraphPos, Closest);
+					if (DistSquared < LinkMinDistSquared)
+					{
+						LinkMinDistSquared = DistSquared;
+					}
+				}
+				Prev = Next;
+			}
+		}
+
+		if (LinkMinDistSquared < BestDistSquared)
+		{
+			BestDistSquared = LinkMinDistSquared;
+			BestLink = Link;
+		}
+	}
+
+	if (BestLink)
+	{
+		const FVector2D KnotHalfSize(21.f, 12.f);
+
+		const FString NodeName;
+		constexpr bool bSetupUndo = true;
+		constexpr bool bPrintPythonCommand = true;
+		Controller->AddRerouteNodeOnLink(BestLink, GraphPos - KnotHalfSize, NodeName, bSetupUndo, bPrintPythonCommand);
+	}
+}
+
+void FRigVMNewEditor::OnClosedActionMenu(UEdGraph* InEdGraph) const
+{
+	if (TSharedPtr<SGraphEditor> GraphEditor = GetGraphEditor(InEdGraph))
+	{
+		if (SGraphPanel* GraphPanel = GraphEditor->GetGraphPanel())
+		{
+			GraphPanel->OnStopMakingConnection(true);
+		}
+	}
+}
+
 FActionMenuContent FRigVMNewEditor::OnCreateGraphActionMenu(UEdGraph* InGraph, const FVector2f& InNodePosition,
-	const TArray<UEdGraphPin*>& InDraggedPins, bool bAutoExpand, SGraphEditor::FActionMenuClosed InOnMenuClosed)
+                                                            const TArray<UEdGraphPin*>& InDraggedPins, bool bAutoExpand, SGraphEditor::FActionMenuClosed InOnMenuClosed)
 {
 	// TODO sara-s: Replicate what blueprint editor is doing
 	HasOpenActionMenu = InGraph;
@@ -1569,7 +2007,8 @@ FActionMenuContent FRigVMNewEditor::OnCreateGraphActionMenu(UEdGraph* InGraph, c
 		SNew(SRigVMActionMenu, SharedThis(this))
 		.GraphObj(InGraph)
 		.NewNodePosition(InNodePosition)
-		.DraggedFromPins(InDraggedPins);
+		.DraggedFromPins(InDraggedPins)
+		.OnClosedCallback( SGraphEditor::FActionMenuClosed::CreateSP(this, &FRigVMNewEditor::OnClosedActionMenu, InGraph));
 
 	return FActionMenuContent( ActionMenu, ActionMenu->GetFilterTextBox() );
 }
@@ -1615,7 +2054,7 @@ FGraphAppearanceInfo FRigVMNewEditor::GetGraphAppearanceImpl(UEdGraph* InGraph) 
 
 	// Copy from FBlueprintEditor::GetPIEStatus
 	{
-		FRigVMAssetInterfacePtr CurrentBlueprint = GetRigVMAssetInterface();
+		FRigVMEditorAssetInterfacePtr CurrentBlueprint = GetRigVMAssetInterface();
 		UWorld *DebugWorld = nullptr;
 		ENetMode NetMode = NM_Standalone;
 		if (CurrentBlueprint)
@@ -1689,7 +2128,7 @@ void FRigVMNewEditor::NotifyPostChangeImpl(const FPropertyChangedEvent& Property
 	
 	if (IsEditingSingleBlueprint())
 	{
-		FRigVMAssetInterfacePtr Blueprint = GetRigVMAssetInterface();
+		FRigVMEditorAssetInterfacePtr Blueprint = GetRigVMAssetInterface();
 		UPackage* BlueprintPackage = Blueprint->GetObject()->GetOutermost();
 
 		// if any of the objects being edited are in our package, mark us as dirty
@@ -1771,13 +2210,14 @@ void FRigVMNewEditor::EditGlobalOptions_Clicked()
 	}
 	else
 	{
-		FRigVMAssetInterfacePtr Blueprint = GetRigVMAssetInterface();
+		FRigVMEditorAssetInterfacePtr Blueprint = GetRigVMAssetInterface();
 		if (Blueprint != nullptr)
 		{
 			// Show details for the Blueprint instance we're editing
 			if (Inspector.IsValid())
 			{
-				Inspector->ShowDetailsForSingleObject(Blueprint->GetObject());
+				SRigVMDetailsInspector::FShowDetailsOptions Options(FText::FromString(TEXT("Settings")), true);
+				Inspector->ShowDetailsForSingleObject(Blueprint->GetRuntimeAssetInterface().GetObject(), Options);
 			}
 
 			TryInvokingDetailsTab();
@@ -1839,15 +2279,17 @@ void FRigVMNewEditor::RefreshStandAloneDefaultsEditor()
 	TArray<UObject*> DefaultObjects;
 	for ( int32 i = 0; i < GetEditingObjects().Num(); ++i )
 	{
-		if (UBlueprint* Blueprint = Cast<UBlueprint>(GetEditingObjects()[i]))
+		UObject* Object = GetEditingObjects()[i];
+		if (Object && Object->Implements<URigVMEditorAssetInterface>())
 		{
+			FRigVMEditorAssetInterfacePtr EditorAsset = Object;
 			if (CurrentUISelection == FRigVMNewEditor::SelectionState_ClassSettings())
 			{
-				DefaultObjects.Add(Blueprint);
+				DefaultObjects.Add(EditorAsset.GetObject());
 			}
-			else if (Blueprint->GeneratedClass)
+			else if (TScriptInterface<IRigVMRuntimeAssetInterface> RuntimeAsset = EditorAsset->GetRuntimeAssetInterface())
 			{
-				DefaultObjects.Add(Blueprint->GeneratedClass->GetDefaultObject());
+				DefaultObjects.Add(RuntimeAsset.GetObject());
 			}
 		}
 	}
@@ -1973,9 +2415,9 @@ void FRigVMNewEditor::DumpMessagesToCompilerLog(const TArray<TSharedRef<class FT
 	}
 }
 
-void FRigVMNewEditor::CreateDefaultTabContents(const TArray<FRigVMAssetInterfacePtr> InBlueprints)
+void FRigVMNewEditor::CreateDefaultTabContents(const TArray<FRigVMEditorAssetInterfacePtr> InBlueprints)
 {
-	FRigVMAssetInterfacePtr InBlueprint = InBlueprints.Num() == 1 ? InBlueprints[0] : nullptr;
+	FRigVMEditorAssetInterfacePtr InBlueprint = InBlueprints.Num() == 1 ? InBlueprints[0] : nullptr;
 
 	// Cache off whether or not this is an interface, since it is used to govern multiple widget's behavior
 	//const bool bIsInterface = (InBlueprint && InBlueprint->BlueprintType == BPTYPE_Interface);
@@ -2000,7 +2442,43 @@ void FRigVMNewEditor::CreateDefaultTabContents(const TArray<FRigVMAssetInterface
 
 		FMessageLogModule& MessageLogModule = FModuleManager::LoadModuleChecked<FMessageLogModule>("MessageLog");
 		CompilerResults = MessageLogModule.CreateLogListingWidget( CompilerResultsListing.ToSharedRef() );
-	} 
+	}
+	else
+	{
+		// GetBlueprintMessageLog
+		{
+			FMessageLogModule& MessageLogModule = FModuleManager::LoadModuleChecked<FMessageLogModule>("MessageLog");
+
+			FName LogName;
+			//const FName LogName = GetBlueprintMessageLogName(InBlueprint);
+			{
+				if (InBlueprint != nullptr)
+				{
+					LogName = *FString::Printf(TEXT("%s_CompilerResultsLog"), *InBlueprint->GetObject()->GetName());
+				}
+				else
+				{
+					LogName = "BlueprintCompiler";
+				}
+			}
+
+			// Reuse any existing log, or create a new one (that is not held onto bey the message log system)
+			if(MessageLogModule.IsRegisteredLogListing(LogName))
+			{
+				CompilerResultsListing = MessageLogModule.GetLogListing(LogName);
+			}
+			else
+			{
+				FMessageLogInitializationOptions LogInitOptions;
+				LogInitOptions.bShowInLogWindow = false;
+				CompilerResultsListing = MessageLogModule.CreateLogListing(LogName, LogInitOptions);
+			}
+		}
+		CompilerResultsListing->OnMessageTokenClicked().AddSP(this, &FRigVMNewEditor::OnLogTokenClicked);
+
+		FMessageLogModule& MessageLogModule = FModuleManager::LoadModuleChecked<FMessageLogModule>("MessageLog");
+		CompilerResults = MessageLogModule.CreateLogListingWidget( CompilerResultsListing.ToSharedRef() );
+	}
 
 	FindResults = SNew(SRigVMFindReferences, SharedThis(this));
 	

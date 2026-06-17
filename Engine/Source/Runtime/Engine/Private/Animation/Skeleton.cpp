@@ -29,8 +29,10 @@
 #include "Animation/AnimBlueprint.h"
 #include "UObject/AnimObjectVersion.h"
 #include "EngineUtils.h"
+#include "ObjectCacheContext.h"
 #include "Animation/SkeletonRemappingRegistry.h"
 #include "UObject/UE5MainStreamObjectVersion.h"
+#include "UObject/UE5ReleaseStreamObjectVersion.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(Skeleton)
 
@@ -39,18 +41,18 @@
 
 
 #if WITH_EDITOR
-const FName USkeleton::AnimNotifyTag = FName(TEXT("AnimNotifyList"));
+const FName USkeleton::AnimNotifyTag = FName("AnimNotifyList");
 const FString USkeleton::AnimNotifyTagDelimiter = TEXT(";");
 
-const FName USkeleton::AnimSyncMarkerTag = FName(TEXT("AnimSyncMarkerList"));
+const FName USkeleton::AnimSyncMarkerTag = FName("AnimSyncMarkerList");
 const FString USkeleton::AnimSyncMarkerTagDelimiter = TEXT(";");
 
-const FName USkeleton::CurveNameTag = FName(TEXT("CurveNameList"));
+const FName USkeleton::CurveNameTag = FName("CurveNameList");
 const FString USkeleton::CurveTagDelimiter = TEXT(";");
 
-const FName USkeleton::AttributeTag = FName(TEXT("AttributeList"));
+const FName USkeleton::AttributeTag = FName("AttributeList");
 
-const FName USkeleton::CompatibleSkeletonsNameTag = FName(TEXT("CompatibleSkeletonList"));
+const FName USkeleton::CompatibleSkeletonsNameTag = FName("CompatibleSkeletonList");
 const FString USkeleton::CompatibleSkeletonsTagDelimiter = TEXT(";");
 #endif 
 
@@ -58,8 +60,8 @@ const FString USkeleton::CompatibleSkeletonsTagDelimiter = TEXT(";");
 FAreAllSkeletonsCompatible USkeleton::AreAllSkeletonsCompatibleDelegate;
 #endif
 
-const FName FAnimSlotGroup::DefaultGroupName = FName(TEXT("DefaultGroup"));
-const FName FAnimSlotGroup::DefaultSlotName = FName(TEXT("DefaultSlot"));
+const FName FAnimSlotGroup::DefaultGroupName = FName("DefaultGroup");
+const FName FAnimSlotGroup::DefaultSlotName = FName("DefaultSlot");
 
 TAutoConsoleVariable<bool> CVarAllowIncompatibleSkeletalMeshMerge(TEXT("a.Skeleton.AllowIncompatibleSkeletalMeshMerge"), 0, TEXT("When importing or otherwise merging in skeletal mesh bones, allow 'incompatible' hierarchies with bone insertions."));
 
@@ -104,7 +106,7 @@ const TCHAR* SkipPrefix(const FString& InName)
 
 namespace VirtualBoneNameHelpers
 {
-	const FString VirtualBonePrefix(TEXT("VB "));
+	const FString VirtualBonePrefix("VB ");
 
 	FString AddVirtualBonePrefix(const FString& InName)
 	{
@@ -293,6 +295,7 @@ void USkeleton::RemoveCompatibleSkeleton(const TSoftObjectPtr<USkeleton>& Source
 	CompatibleSkeletons.Remove(SourceSkeleton);
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 USkeleton::USkeleton(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
@@ -307,6 +310,7 @@ USkeleton::USkeleton(const FObjectInitializer& ObjectInitializer)
 		FCoreUObjectDelegates::OnPackageReloaded.AddStatic(&USkeleton::HandlePackageReloaded);
 	}
 }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 void USkeleton::BeginDestroy()
 {
@@ -455,7 +459,7 @@ void USkeleton::Serialize( FArchive& Ar )
 
 	if (Ar.UEVer() < VER_UE4_SKELETON_GUID_SERIALIZATION)
 	{
-		UE_LOG(LogAnimation, Warning, TEXT("Skeleton '%s' has not been saved since version 'VER_UE4_SKELETON_GUID_SERIALIZATION' This asset will not cook deterministically until it is resaved."), *GetPathName());
+		UE_LOGF(LogAnimation, Warning, "Skeleton '%ls' has not been saved since version 'VER_UE4_SKELETON_GUID_SERIALIZATION' This asset will not cook deterministically until it is resaved.", *GetPathName());
 		RegenerateGuid();
 	}
 	else
@@ -463,13 +467,21 @@ void USkeleton::Serialize( FArchive& Ar )
 		Ar << Guid;
 	}
 
-	// If we should be using smartnames, serialize the mappings
-	if(Ar.UEVer() >= VER_UE4_SKELETON_ADD_SMARTNAMES)
+#if WITH_EDITORONLY_DATA
+	// Drain the legacy FSmartNameContainer payload from source assets predating
+	// RemovedSmartNameContainerPayload. Editor-only: cooked runtime never loads stale packages.
+	if (Ar.UEVer() >= VER_UE4_SKELETON_ADD_SMARTNAMES)
 	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		SmartNames_DEPRECATED.Serialize(Ar, IsTemplate());
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		Ar.UsingCustomVersion(FUE5ReleaseStreamObjectVersion::GUID);
+		if (Ar.CustomVer(FUE5ReleaseStreamObjectVersion::GUID)
+				< FUE5ReleaseStreamObjectVersion::RemovedSmartNameContainerPayload)
+		{
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
+			SmartNames_DEPRECATED.Serialize(Ar, IsTemplate());
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		}
 	}
+#endif
 
 	// Build look up table between Slot nodes and their Group.
 	if(Ar.UEVer() < VER_UE4_FIX_SLOT_NAME_DUPLICATION)
@@ -550,10 +562,6 @@ void USkeleton::ConvertToFReferenceSkeleton()
 #endif
 }
 
-const FSkeletonRemapping* USkeleton::GetSkeletonRemapping(const USkeleton* SourceSkeleton) const
-{
-	return &UE::Anim::FSkeletonRemappingRegistry::Get().GetRemapping(SourceSkeleton, this);
-}
 
 #if WITH_EDITOR
 
@@ -662,7 +670,7 @@ bool USkeleton::IsCompatibleMesh(const USkinnedAsset* InSkinnedAsset, bool bDoPa
 			// follow the parent chain to verify the chain is same
 			if(bDoParentChainCheck && !DoesParentChainMatch(SkeletonBoneIndex, InSkinnedAsset))
 			{
-				UE_LOG(LogAnimation, Verbose, TEXT("%s : Hierarchy does not match."), *MeshBoneName.ToString());
+				UE_LOGF(LogAnimation, Verbose, "%ls : Hierarchy does not match.", *MeshBoneName.ToString());
 				return false;
 			}
 		}
@@ -695,14 +703,14 @@ bool USkeleton::IsCompatibleMesh(const USkinnedAsset* InSkinnedAsset, bool bDoPa
 			// still no match, return false, no parent to look for
 			if( SkeletonBoneIndex == INDEX_NONE )
 			{
-				UE_LOG(LogAnimation, Verbose, TEXT("%s : Missing joint on skeleton.  Make sure to assign to the skeleton."), *MeshBoneName.ToString());
+				UE_LOGF(LogAnimation, Verbose, "%ls : Missing joint on skeleton.  Make sure to assign to the skeleton.", *MeshBoneName.ToString());
 				return false;
 			}
 
 			// second follow the parent chain to verify the chain is same
 			if (bDoParentChainCheck && !DoesParentChainMatch(SkeletonBoneIndex, InSkinnedAsset))
 			{
-				UE_LOG(LogAnimation, Verbose, TEXT("%s : Hierarchy does not match."), *MeshBoneName.ToString());
+				UE_LOGF(LogAnimation, Verbose, "%ls : Hierarchy does not match.", *MeshBoneName.ToString());
 				return false;
 			}
 		}
@@ -777,6 +785,11 @@ void USkeleton::BuildLinkupData(const USkinnedAsset* InSkinnedAsset, FSkeletonTo
 	NewMeshLinkup.MeshToSkeletonTable.Empty(NumMeshBones);
 	NewMeshLinkup.MeshToSkeletonTable.AddUninitialized(NumMeshBones);
 
+#if WITH_EDITOR
+	TArray<FString> MissingBoneNames;
+	bool bPopulatedMissingBoneNames = false;
+#endif
+
 	for (int32 MeshBoneIndex = 0; MeshBoneIndex < NumMeshBones; MeshBoneIndex++)
 	{
 		const FName MeshBoneName = MeshRefSkel.GetBoneName(MeshBoneIndex);
@@ -789,11 +802,37 @@ void USkeleton::BuildLinkupData(const USkinnedAsset* InSkinnedAsset, FSkeletonTo
 #if WITH_EDITOR
 			// If we're in editor, and skeleton is missing a bone, fix it.
 			// not currently supported in-game.
+			 
+			// Gather remaining missing bone data
+			// In case the merge succeeds, we need to gather this data before the merge to populate the message log correctly 
+			if (!bPopulatedMissingBoneNames)
+			{
+				MissingBoneNames.Add(MeshBoneName.ToString());
+				for (int32 CheckMeshBoneIndex = MeshBoneIndex + 1; CheckMeshBoneIndex < NumMeshBones; ++CheckMeshBoneIndex)
+				{
+					const FName MissingMeshBoneName = MeshRefSkel.GetBoneName(CheckMeshBoneIndex);
+					if (SkeletonRefSkel.FindBoneIndex(MissingMeshBoneName) == INDEX_NONE)
+					{
+						MissingBoneNames.Add(MissingMeshBoneName.ToString());
+					}
+				}
+				bPopulatedMissingBoneNames = true;
+			}
+			
+			// Re-add all SkelMesh bones to the Skeleton.
+			const bool bSuccessfulMerge = MergeAllBonesToBoneTree(InSkinnedAsset);
+
+			// Fix missing bone.
+			SkeletonBoneIndex = SkeletonRefSkel.FindBoneIndex(MeshBoneName);
 
 			static FName NAME_LoadErrors("LoadErrors");
 
 			if (IsInGameThread() || IsInSlateThread())
 			{
+				// If the merge failed we only display the current missing bone as this error will be hit again for future missing bones. 
+				// If the merge succeeded, we don't expect this error to be hit again so we display all missing bone names. 
+				const FString AllMissingBonesNames = bSuccessfulMerge ? FString::Join(MissingBoneNames, TEXT(",")) : MeshBoneName.ToString();
+
 				FMessageLog LoadErrors(NAME_LoadErrors);
 
 				TSharedRef<FTokenizedMessage> Message = LoadErrors.Info();
@@ -802,22 +841,18 @@ void USkeleton::BuildLinkupData(const USkinnedAsset* InSkinnedAsset, FSkeletonTo
 				Message->AddToken(FTextToken::Create(LOCTEXT("SkeletonBuildLinkupMissingBones2", " is missing bones that SkeletalMesh ")));
 				Message->AddToken(FAssetNameToken::Create(InSkinnedAsset->GetPathName(), FText::FromString(GetNameSafe(InSkinnedAsset))));
 				Message->AddToken(FTextToken::Create(LOCTEXT("SkeletonBuildLinkupMissingBones3", "  needs. They will be added now. Please save the Skeleton!")));
+				Message->AddToken(FTextToken::Create(FText::Format(LOCTEXT("SkeletonBuildLinkupMissingBones4", " Missing bone name(s): {0}"), FText::FromString(AllMissingBonesNames))));
 				LoadErrors.Open();
 
 				bSpawnedErrorMessage = true;
 			}
 
-			// Re-add all SkelMesh bones to the Skeleton.
-			MergeAllBonesToBoneTree(InSkinnedAsset);
-
-			// Fix missing bone.
-			SkeletonBoneIndex = SkeletonRefSkel.FindBoneIndex(MeshBoneName);
 #endif // WITH_EDITOR
 
 			if (!bSpawnedErrorMessage)
 			{
 				// If we're not in editor, we still want to know which skeleton is missing a bone.
-				UE_LOG(LogAnimation, Error, TEXT("USkeleton::BuildLinkup: The Skeleton %s, is missing bones that SkeletalMesh %s needs. MeshBoneName %s"),
+				UE_LOGF(LogAnimation, Error, "USkeleton::BuildLinkup: The Skeleton %ls, is missing bones that SkeletalMesh %ls needs. MeshBoneName %ls",
 					*GetNameSafe(this), *GetNameSafe(InSkinnedAsset), *MeshBoneName.ToString());
 			}
 		}
@@ -968,9 +1003,13 @@ bool USkeleton::MergeBonesToBoneTree(const USkinnedAsset* InSkinnedAsset, const 
 		if( IsCompatibleMesh(InSkinnedAsset, bDoParentChainCheck) )
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(USkeleton::MergeBonesToBoneTree::CompatibleBranch);
+			
+			const FReferenceSkeleton& InputRefSkeleton = InSkinnedAsset->GetRefSkeleton();
+			const TArray<FMeshBoneInfo>& InputBoneInfos = InputRefSkeleton.GetRefBoneInfo();
+			
 			// Exclude bones who do not have a parent.
 			TArray<int32> FilteredRequiredBones;
-			FAnimationRuntime::ExcludeBonesWithNoParents(RequiredRefBones, InSkinnedAsset->GetRefSkeleton(), FilteredRequiredBones);
+			FAnimationRuntime::ExcludeBonesWithNoParents(RequiredRefBones, InputRefSkeleton, FilteredRequiredBones);
 
 			// Two modifier passes: add bones that dont already exist, then set bone parents that have changed
 			{
@@ -979,12 +1018,13 @@ bool USkeleton::MergeBonesToBoneTree(const USkinnedAsset* InSkinnedAsset, const 
 				// Check for bone's existence
 				for (const int32 MeshBoneIndex : FilteredRequiredBones)
 				{
-					const int32 SkeletonBoneIndex = ReferenceSkeleton.FindRawBoneIndex(InSkinnedAsset->GetRefSkeleton().GetBoneName(MeshBoneIndex));
+					const FName& InputBoneName = InputRefSkeleton.GetBoneName(MeshBoneIndex);
+					const int32 SkeletonBoneIndex = ReferenceSkeleton.FindRawBoneIndex(InputBoneName);
 					
 					// Bone doesn't already exist. Add it.
 					if( SkeletonBoneIndex == INDEX_NONE )
 					{
-						FMeshBoneInfo NewMeshBoneInfo = InSkinnedAsset->GetRefSkeleton().GetRefBoneInfo()[MeshBoneIndex];
+						FMeshBoneInfo NewMeshBoneInfo = InputBoneInfos[MeshBoneIndex];
 						// Fix up ParentIndex for our new Skeleton.
 						if( ReferenceSkeleton.GetRawBoneNum() == 0 )
 						{
@@ -992,12 +1032,21 @@ bool USkeleton::MergeBonesToBoneTree(const USkinnedAsset* InSkinnedAsset, const 
 						}
 						else
 						{
-							NewMeshBoneInfo.ParentIndex = ReferenceSkeleton.FindRawBoneIndex(InSkinnedAsset->GetRefSkeleton().GetBoneName(InSkinnedAsset->GetRefSkeleton().GetParentIndex(MeshBoneIndex)));
+							NewMeshBoneInfo.ParentIndex = ReferenceSkeleton.FindRawBoneIndex(InputRefSkeleton.GetBoneName(InputRefSkeleton.GetParentIndex(MeshBoneIndex)));
 						}
 
-						RefSkelModifier.Add(NewMeshBoneInfo, InSkinnedAsset->GetRefSkeleton().GetRefBonePose()[MeshBoneIndex]);
+						RefSkelModifier.Add(NewMeshBoneInfo, InputRefSkeleton.GetRefBonePose()[MeshBoneIndex]);
 						BoneTree.AddDefaulted(1);
 						bShouldHandleHierarchyChange = true;
+					}
+					else
+					{
+						// handle case-sensitive only change
+						const FName& BoneName = ReferenceSkeleton.GetBoneName(SkeletonBoneIndex);
+						if (InputBoneName == BoneName && !InputBoneName.IsEqual(BoneName, ENameCase::CaseSensitive))
+						{
+							RefSkelModifier.Rename(BoneName, InputBoneName);
+						}
 					}
 				}
 			}
@@ -1012,15 +1061,15 @@ bool USkeleton::MergeBonesToBoneTree(const USkinnedAsset* InSkinnedAsset, const 
 				// Check for different parents
 				for (const int32 MeshBoneIndex : FilteredRequiredBones)
 				{
-					const FName BoneName = InSkinnedAsset->GetRefSkeleton().GetBoneName(MeshBoneIndex);
+					const FName BoneName = InputRefSkeleton.GetBoneName(MeshBoneIndex);
 					const int32 SkeletonBoneIndex = ReferenceSkeleton.FindRawBoneIndex(BoneName);
 
 					if(SkeletonBoneIndex != INDEX_NONE)
 					{
 						// Bone exists, check if it is in the same place in the hierarchy
-						const int32 MeshParentIndex = InSkinnedAsset->GetRefSkeleton().GetParentIndex(MeshBoneIndex);
+						const int32 MeshParentIndex = InputRefSkeleton.GetParentIndex(MeshBoneIndex);
 						const int32 SkeletonParentIndex = ReferenceSkeleton.GetRawParentIndex(SkeletonBoneIndex);
-						const FName MeshParentName = MeshParentIndex != INDEX_NONE ? InSkinnedAsset->GetRefSkeleton().GetBoneName(MeshParentIndex) : NAME_None;
+						const FName MeshParentName = MeshParentIndex != INDEX_NONE ? InputRefSkeleton.GetBoneName(MeshParentIndex) : NAME_None;
 						const FName SkeletonParentName = SkeletonParentIndex != INDEX_NONE ? ReferenceSkeleton.GetRawRefBoneInfo()[SkeletonParentIndex].Name : NAME_None;
 
 						if(MeshParentName != SkeletonParentName)
@@ -1124,30 +1173,6 @@ void USkeleton::GetRetargetSources(TArray<FName>& OutRetargetSources) const
 
 #endif
 
-int32 USkeleton::GetRawAnimationTrackIndex(const int32 InSkeletonBoneIndex, const UAnimSequence* InAnimSeq)
-{
-	if (InSkeletonBoneIndex != INDEX_NONE)
-	{
-#if WITH_EDITOR
-		TArray<FName> BoneTrackNames;
-		InAnimSeq->GetDataModel()->GetBoneTrackNames(BoneTrackNames);
-		const FName BoneName = ReferenceSkeleton.GetBoneName(InSkeletonBoneIndex);
-		
-		return BoneTrackNames.IndexOfByKey(BoneName);
-#else
-		UAnimSequence::FScopedCompressedAnimSequence CompressedAnimSequence = InAnimSeq->GetCompressedData();
-		const TArray<FTrackToSkeletonMap>& BoneMappings = CompressedAnimSequence.Get().CompressedTrackToSkeletonMapTable;
-		return BoneMappings.IndexOfByPredicate([InSkeletonBoneIndex](const FTrackToSkeletonMap& Mapping)
-			{
-				return Mapping.BoneTreeIndex == InSkeletonBoneIndex;
-			});
-#endif
-	}
-
-	return INDEX_NONE;
-}
-
-
 int32 USkeleton::GetSkeletonBoneIndexFromMeshBoneIndex(const USkinnedAsset* InSkinnedAsset, const int32 MeshBoneIndex)
 {
 	check(MeshBoneIndex != INDEX_NONE);
@@ -1242,7 +1267,7 @@ void USkeleton::UpdateRetargetSource( const FName Name )
 		}
 		else
 		{
-			UE_LOG(LogAnimation, Warning, TEXT("Reference Mesh for Retarget Source %s has been removed."), *GetName());
+			UE_LOGF(LogAnimation, Warning, "Reference Mesh for Retarget Source %ls has been removed.", *GetName());
 		}
 	}
 }
@@ -1258,11 +1283,6 @@ void USkeleton::RefreshAllRetargetSources()
 int32 USkeleton::GetChildBones(int32 ParentBoneIndex, TArray<int32> & Children) const
 {
 	return ReferenceSkeleton.GetDirectChildBones(ParentBoneIndex, Children);
-}
-
-void USkeleton::CollectAnimationNotifies()
-{
-	CollectAnimationNotifies(AnimationNotifies);
 }
 
 void USkeleton::CollectAnimationNotifies(TArray<FName>& OutNotifies) const
@@ -1506,6 +1526,12 @@ void USkeleton::HandleSkeletonHierarchyChange(bool bShowProgress /*= true*/)
 	OnSkeletonHierarchyChanged.Broadcast();
 }
 
+void USkeleton::HandleReferenceSkeletonChange() const
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(USkeleton::HandleReferenceSkeletonChange);
+	OnReferenceSkeletonChanged.Broadcast();
+}
+
 void USkeleton::RegisterOnSkeletonHierarchyChanged(const FOnSkeletonHierarchyChanged& Delegate)
 {
 	OnSkeletonHierarchyChanged.Add(Delegate);
@@ -1514,6 +1540,16 @@ void USkeleton::RegisterOnSkeletonHierarchyChanged(const FOnSkeletonHierarchyCha
 void USkeleton::UnregisterOnSkeletonHierarchyChanged(FDelegateUserObject Unregister)
 {
 	OnSkeletonHierarchyChanged.RemoveAll(Unregister);
+}
+
+void USkeleton::RegisterOnReferenceSkeletonChanged(const FOnReferenceSkeletonChanged& Delegate)
+{
+	OnReferenceSkeletonChanged.Add(Delegate);
+}
+
+void USkeleton::UnregisterOnReferenceSkeletonChanged(FDelegateUserObject Unregister)
+{
+	OnReferenceSkeletonChanged.RemoveAll(Unregister);
 }
 
 #endif
@@ -2002,8 +2038,6 @@ void USkeleton::HandleVirtualBoneChanges()
 	constexpr bool bRebuildNameMap = false;
 	ReferenceSkeleton.RebuildRefSkeleton(this, bRebuildNameMap);
 
-	UE::Anim::FSkeletonRemappingRegistry::Get().RefreshMappings(this);
-
 	// store skeletal meshes that are also transacting to avoid re-registering the component here
 	// as it will be done later in USkeletalMesh::PostEditUndo()
 	TArray<USkeletalMesh*> SkeletalMeshTransacting;
@@ -2029,9 +2063,9 @@ void USkeleton::HandleVirtualBoneChanges()
 	// refresh curve meta data that contains joint info
 	RefreshSkeletonMetaData();
 
-	auto NeedsReRegistration = [this, &SkeletalMeshTransacting](const USkinnedMeshComponent* InMeshComponent)
+	auto NeedsReRegistration = [this, &SkeletalMeshTransacting](const ISkinnedMeshComponent* InMeshComponent)
 	{
-		if (!InMeshComponent || InMeshComponent->IsTemplate())
+		if (!InMeshComponent)
 		{
 			return false;
 		}
@@ -2048,30 +2082,22 @@ void USkeleton::HandleVirtualBoneChanges()
 		return true;
 #endif
 	};
-	
-	for (TObjectIterator<USkinnedMeshComponent> It; It; ++It)
+
+#if WITH_EDITOR
+	FObjectCacheContextScope ObjectCacheScope;
+	for (ISkinnedMeshComponent* Component : ObjectCacheScope.GetContext().GetSkinnedMeshComponents())
 	{
-		USkinnedMeshComponent* MeshComponent = *It;
-		if (NeedsReRegistration(MeshComponent))
+		if (NeedsReRegistration(Component))
 		{
-			FComponentReregisterContext Context(MeshComponent);
+			Component->PostSkeletalHierarchyChange();
 		}
 	}
 
-#if WITH_EDITOR
 	OnSkeletonHierarchyChanged.Broadcast();
 #endif
 }
 
 #if WITH_EDITOR
-
-void USkeleton::GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const
-{
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-	Super::GetAssetRegistryTags(OutTags);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS;
-}
-
 void USkeleton::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
 {
 	Super::GetAssetRegistryTags(Context);

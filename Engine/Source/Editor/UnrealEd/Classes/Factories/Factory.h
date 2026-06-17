@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Misc/AssetCategoryPath.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/Object.h"
 #include "Templates/SubclassOf.h"
@@ -33,8 +34,8 @@ enum class EFactoryCreateWorkflow : uint8
 };
 ENUM_CLASS_FLAGS(EFactoryCreateWorkflow);
 
-DECLARE_DELEGATE_OneParam(FFactoryConfigurePropertiesComplete, UFactory* /* this */);
-DECLARE_DELEGATE_OneParam(FFactoryConfigurePropertiesCancelled, UFactory* /* this */);
+DECLARE_DELEGATE_OneParam(FOnFactoryConfigurePropertiesAsyncComplete, UFactory* /* this */);
+DECLARE_DELEGATE_OneParam(FOnFactoryConfigurePropertiesAsyncCancelled, UFactory* /* this */);
 
 /**
  * Base class for all factories
@@ -169,6 +170,9 @@ public:
 	/** Branch of sub-menus containing factory under each provided category. */
 	UNREALED_API virtual const TArray<FText>& GetMenuCategorySubMenus() const;
 
+	/** Get the asset category path using the AssetDefinition format, used mainly for the ContentBrowser add menu. */
+	UNREALED_API virtual TArray<FAssetCategoryPath> GetAssetMenuPathsForCategory(FName InCategory) const;
+
 	/** Returns the tooltip text description of this factory */
 	UNREALED_API virtual FText GetToolTip() const;
 
@@ -208,7 +212,7 @@ public:
 	 * @param OnCancelled Called when the asynchronous process was cancelled.
 	 * @return true if the async process was successfully started.
 	 */
-	virtual bool ConfigurePropertiesAsync(FFactoryConfigurePropertiesComplete OnComplete, FFactoryConfigurePropertiesCancelled OnCancelled)
+	virtual bool ConfigurePropertiesAsync(FOnFactoryConfigurePropertiesAsyncComplete OnComplete, FOnFactoryConfigurePropertiesAsyncCancelled OnCancelled)
 	{
 		OnCancelled.Execute(this);
 		return false;
@@ -410,6 +414,13 @@ protected:
 	{
 		return FactoryCreateBinary(InClass, InParent, InName, Flags, Context, Type, Buffer, BufferEnd, Warn);
 	}
+
+	/** 
+	 * Utility function that grabs the asset definition categories for a specific class and category
+	 * Used mainly for factories not having the actual class for its supported class. 
+	 */
+	UNREALED_API TArray<FAssetCategoryPath> GetAssetMenuPaths(const UClass* InClass, FName InCategory) const;
+
 public:
 
 	/** The class manufactured by this factory. */

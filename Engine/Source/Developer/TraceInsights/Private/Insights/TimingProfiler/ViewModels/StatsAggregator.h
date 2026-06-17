@@ -39,7 +39,7 @@ public:
 class IStatsAggregationWorker
 {
 public:
-	virtual ~IStatsAggregationWorker() {}
+	virtual ~IStatsAggregationWorker() = default;
 	virtual void DoWork(TSharedPtr<TraceServices::FCancellationToken> CancellationToken) = 0;
 };
 

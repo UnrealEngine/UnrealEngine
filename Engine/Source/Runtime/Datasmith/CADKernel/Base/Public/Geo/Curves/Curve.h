@@ -222,8 +222,6 @@ public:
 	virtual void ExtendTo(const FVector& DesiredPosition)
 	{
 		ensureCADKernel(Dimension == 3);
-
-		NOT_IMPLEMENTED;
 		ensureCADKernel(false);
 	}
 

@@ -230,7 +230,7 @@ FCommonAccountRef FCommonAccountManager::ResolveAccountIdAssociationConflict(con
 	FCommonAccountRef BestAccount = PickBestAccount(Account, ConflictingAccount);
 	const FCommonAccountRef& ReplacedAccount = (BestAccount == Account) ? ConflictingAccount : Account;
 	check(!ReplacedAccount->RedirectAccount.IsValid());
-	UE_LOG(LogOnlineFrameworkCommon, Verbose, TEXT("ResolveAccountIdAssociationConflict: Account=[%s] replaced with Account=[%s]"), *ReplacedAccount->ToLogString(), *BestAccount->ToLogString());
+	UE_LOGF(LogOnlineFrameworkCommon, Verbose, "ResolveAccountIdAssociationConflict: Account=[%ls] replaced with Account=[%ls]", *ReplacedAccount->ToLogString(), *BestAccount->ToLogString());
 	ReplacedAccount->RedirectAccount = BestAccount;
 	// Make BestAccount aware of all the ids of the other account, and broadcast an event that the other account has been replaced.
 	TMap<FCommonAccountIdType, UE::Online::FAccountId> AddedAccountIds = ReplacedAccount->AccountIds; // Copy as events may modify this
@@ -252,7 +252,7 @@ FCommonAccountLookupAccountIdFnHandle FCommonAccountManager::RegisterAccountIdLo
 {
 	check(InAccountIdFn);
 	int RegisteredId = RegisteredIdCounter++;
-	UE_LOG(LogOnlineFrameworkCommon, VeryVerbose, TEXT("Registered AccountIdLookup=[%.*s] Id=%d"), Name.Len(), Name.GetData(), RegisteredId);
+	UE_LOGF(LogOnlineFrameworkCommon, VeryVerbose, "Registered AccountIdLookup=[%.*ls] Id=%d", Name.Len(), Name.GetData(), RegisteredId);
 	FRegisteredLookupFunction& RegisteredFunction = AccountIdLookups.Emplace_GetRef();
 	RegisteredFunction.Name = Name; 
 	RegisteredFunction.Function = MoveTemp(InAccountIdFn); 
@@ -275,7 +275,7 @@ void FCommonAccountManager::Unbind(int RegisteredId)
 	int32 Index = AccountIdLookups.IndexOfByKey(RegisteredId);
 	if (Index != INDEX_NONE)
 	{
-		UE_LOG(LogOnlineFrameworkCommon, VeryVerbose, TEXT("Unregistered AccountIdLookup=[%s] Id=%d"), *AccountIdLookups[Index].Name, RegisteredId);
+		UE_LOGF(LogOnlineFrameworkCommon, VeryVerbose, "Unregistered AccountIdLookup=[%ls] Id=%d", *AccountIdLookups[Index].Name, RegisteredId);
 		AccountIdLookups.RemoveAt(Index);
 	}
 	else

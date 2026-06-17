@@ -152,7 +152,7 @@ bool iree_benchmark_keep_running(iree_benchmark_state_t* state,
 void iree_benchmark_skip(iree_benchmark_state_t* state, const char* message);
 
 // Suspends the benchmark timer until iree_benchmark_resume_timing is called.
-// This can be used to guard per-step code that is required to initialze the
+// This can be used to guard per-step code that is required to initialize the
 // work but not something that needs to be accounted for in the benchmark
 // timing. Introduces non-trivial overhead: only use this ~once per step when
 // then going on to perform large amounts of batch work in the step.
@@ -190,7 +190,8 @@ enum iree_benchmark_flag_bits_t {
 typedef uint32_t iree_benchmark_flags_t;
 
 typedef enum iree_benchmark_unit_e {
-  IREE_BENCHMARK_UNIT_MILLISECOND = 0,
+  IREE_BENCHMARK_UNIT_DEFAULT = 0,
+  IREE_BENCHMARK_UNIT_MILLISECOND,
   IREE_BENCHMARK_UNIT_MICROSECOND,
   IREE_BENCHMARK_UNIT_NANOSECOND,
 } iree_benchmark_unit_t;
@@ -207,7 +208,7 @@ struct iree_benchmark_def_t {
   iree_benchmark_flags_t flags;
 
   // Time unit used in display.
-  iree_benchmark_unit_t time_unit;  // MILLISECOND by default
+  iree_benchmark_unit_t time_unit;
 
   // Optional minimum duration the benchmark should run for in nanoseconds.
   iree_duration_t minimum_duration_ns;  // 0 if unspecified to autodetect

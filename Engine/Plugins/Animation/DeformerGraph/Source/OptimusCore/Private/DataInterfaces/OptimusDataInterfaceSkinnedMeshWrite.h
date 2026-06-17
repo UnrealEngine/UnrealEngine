@@ -2,10 +2,12 @@
 
 #pragma once
 
+#include "IOptimusDeformerInstanceAccessor.h"
 #include "IOptimusDeformerGeometryReadbackProvider.h"
 #include "IOptimusOutputBufferWriter.h"
 #include "OptimusComputeDataInterface.h"
 #include "ComputeFramework/ComputeDataProvider.h"
+#include "PrimitiveComponentId.h"
 
 
 #include "OptimusDataInterfaceSkinnedMeshWrite.generated.h"
@@ -14,9 +16,11 @@
 
 class FRDGBuffer;
 class FRDGBufferUAV;
+class FSceneInterface;
 class FSkeletalMeshObject;
 class FSkinedMeshWriteDataInterfaceParameters;
 class USkinnedMeshComponent;
+enum class EMeshDeformerOutputBuffer : uint8;
 
 #if WITH_EDITORONLY_DATA
 class USkeletalMesh;
@@ -49,6 +53,10 @@ public:
 	UE_API void GetHLSL(FString& OutHLSL, FString const& InDataInterfaceName) const override;
 	UE_API UComputeDataProvider* CreateDataProvider(TObjectPtr<UObject> InBinding, uint64 InInputMask, uint64 InOutputMask) const override;
 	bool GetRequiresReadback() const override { return true; }
+	bool GetRequiresPostSubmitCall() const override { return true; }
+	// This DI can be bound to several kernels writing different pins. PostSubmit needs the per-kernel
+	// breakdown so MarkDeformed only tags buffers that the submitted kernel actually wrote.
+	bool GetRequiresPerKernelInputOutputMasks() const override { return true; }
 	//~ End UComputeDataInterface Interface
 
 	//~ Begin IOptimusOutputBufferWriter Interface
@@ -64,6 +72,7 @@ private:
 UCLASS(BlueprintType, editinlinenew, Category = ComputeFramework)
 class UOptimusSkinnedMeshWriteDataProvider :
 	public UComputeDataProvider,
+	public IOptimusDeformerInstanceAccessor,
 	public IOptimusDeformerGeometryReadbackProvider
 {
 	GENERATED_BODY()
@@ -77,9 +86,16 @@ public:
 
 	uint64 OutputMask = 0;
 
+	TMap<int32, FInputOutputMask> PerKernelMasks;
+
 	//~ Begin UComputeDataProvider Interface
 	FComputeDataProviderRenderProxy* GetRenderProxy() override;
+	void InitializePerKernelInputOutputMasks(TMap<int32, FInputOutputMask>&& InPerKernelMasks) override;
 	//~ End UComputeDataProvider Interface
+
+	//~ Begin IOptimusDeformerInstanceAccessor Interface
+	void SetDeformerInstance(UOptimusDeformerInstance* InInstance) override;
+	//~ End IOptimusDeformerInstanceAccessor Interface
 	
 #if WITH_EDITORONLY_DATA	
 	//~ Begin IOptimusDeformerGeometryReadbackProvider Interface
@@ -87,8 +103,7 @@ public:
 	//~ End IOptimusDeformerGeometryReadbackProvider Interface
 #endif // WITH_EDITORONLY_DATA	
 private:
-	// Served as persistent storage for the provider proxy, should not be used by the data provider itself
-	int32 LastLodIndexCachedByRenderProxy = 0;
+	TWeakObjectPtr<UOptimusDeformerInstance> WeakDeformerInstance = nullptr;
 
 #if WITH_EDITORONLY_DATA
 	/** Readback requests for the current frame */
@@ -103,12 +118,15 @@ public:
 	bool IsValid(FValidationData const& InValidationData) const override;
 	void AllocateResources(FRDGBuilder& GraphBuilder, FAllocationData const& InAllocationData) override;
 	void GatherDispatchData(FDispatchData const& InDispatchData) override;
+	void PostSubmit(FComputeContext& Context) const override;
 	void GetReadbackData(TArray<FReadbackData>& OutReadbackData) const override;
 	//~ End FComputeDataProviderRenderProxy Interface
 
-	FSkeletalMeshObject* SkeletalMeshObject = nullptr;
+	FSceneInterface* SceneInterface = nullptr;
+	FPrimitiveComponentId ComponentId;
 	uint64 OutputMask = 0;
-	int32* LastLodIndexPtr = nullptr;
+	TMap<int32, UComputeDataProvider::FInputOutputMask> PerKernelMasks;
+	FName ExecutionGroup;
 
 #if WITH_EDITORONLY_DATA
 

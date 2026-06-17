@@ -92,7 +92,7 @@ FGroomBindingBuilder::FInput::FInput(UGroomBindingAsset* BindingAsset, const ITa
 FString FGroomBindingBuilder::GetVersion()
 {
 	// Important to update the version when groom building changes
-	return TEXT("6d");
+	return TEXT("6d_563D4DE9469C41D590AE5810A85AA71B");
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
@@ -134,7 +134,7 @@ uint32 FHairStrandsRootUtils::PackUVs(const FVector2f& UV)
 float FHairStrandsRootUtils::PackUVsToFloat(const FVector2f& UV)
 {
 	uint32 Encoded = PackUVs(UV);
-	return *((float*)(&Encoded));
+	return BitCast<float>(Encoded);
 }
 
 static float PackNormalToFloat(const FVector3f& InN)
@@ -146,7 +146,7 @@ static float PackNormalToFloat(const FVector3f& InN)
 		(uint32(FMath::Clamp(NN.X, 0.f, 1.f) * 1023.0f) & 0x3FF)    |
 		(uint32(FMath::Clamp(NN.Y, 0.f, 1.f) * 1023.0f) & 0x3FF)<<10|
 		(uint32(FMath::Clamp(NN.Z, 0.f, 1.f) * 1023.0f) & 0x3FF)<<20;
-	return *((float*)(&Encoded));
+	return BitCast<float>(Encoded);
 }
 
 //////////////////////////////////////////////////////////////////////////
@@ -539,7 +539,7 @@ public:
 			}
 			else
 			{
-				UE_LOG(LogHairStrands, Warning, TEXT("Could not retrieve mesh data for SkeletalMesh %s."), *SkeletalMesh->GetName());
+				UE_LOGF(LogHairStrands, Warning, "Could not retrieve mesh data for SkeletalMesh %ls.", *SkeletalMesh->GetName());
 			}
 		}
 	}
@@ -642,11 +642,11 @@ public:
 			GeometryCache->GetMeshDataAtTime(0.0f, MeshesData);
 			if (MeshesData.Num() > 1)
 			{
-				UE_LOG(LogHairStrands, Warning, TEXT("Cannot use non-flattened GeometryCache %s as input."), *GeometryCache->GetName());
+				UE_LOGF(LogHairStrands, Warning, "Cannot use non-flattened GeometryCache %ls as input.", *GeometryCache->GetName());
 			}
 			else if (MeshesData.Num() == 0)
 			{
-				UE_LOG(LogHairStrands, Warning, TEXT("Could not read mesh data from the GeometryCache %s."), *GeometryCache->GetName());
+				UE_LOGF(LogHairStrands, Warning, "Could not read mesh data from the GeometryCache %ls.", *GeometryCache->GetName());
 			}
 			else
 			{
@@ -667,7 +667,7 @@ public:
 				}
 				else
 				{
-					UE_LOG(LogHairStrands, Warning, TEXT("GeometryCache %s has no valid mesh data."), *GeometryCache->GetName());
+					UE_LOGF(LogHairStrands, Warning, "GeometryCache %ls has no valid mesh data.", *GeometryCache->GetName());
 				}
 			}
 		}
@@ -937,7 +937,7 @@ namespace GroomBinding_RBFWeighting
 				EntryIndex += PolyColumns;
 				LocalEntries[EntryIndex] = (SourcePositions[RowIndex].Z-PositionOffset.Z);
 			});
-		static constexpr float REGUL_VALUE = 1e-4;
+		static constexpr float REGUL_VALUE = 1e-4f;
 		int32 EntryIndex = NumRows * PolyColumns + NumColumns;
 		LocalEntries[EntryIndex] = REGUL_VALUE;
 
@@ -1298,16 +1298,14 @@ namespace GroomBinding_RootProjection
 			return Out;
 		}
 
+		// Reject degenerate (near-zero area) triangles via cross product to avoid NaN 
+		// from division by zero in ComputeClosestPoint's barycentric computation.
 		bool IsTriangleValid(const FTriangle& T) const
 		{
-			const FVector3f A = T.P0;
-			const FVector3f B = T.P1;
-			const FVector3f C = T.P2;
-
-			const FVector3f AB = B - A;
-			const FVector3f AC = C - A;
-			const FVector3f BC = B - C;
-			return FVector3f::DotProduct(AB, AB) > 0 && FVector3f::DotProduct(AC, AC) > 0 && FVector3f::DotProduct(BC, BC) > 0;
+			const FVector3f AB = T.P1 - T.P0;
+			const FVector3f AC = T.P2 - T.P0;
+			const FVector3f Cross = FVector3f::CrossProduct(AB, AC);
+			return FVector3f::DotProduct(Cross, Cross) > UE_SMALL_NUMBER;
 		}
 
 		bool Insert(const FTriangle& T)
@@ -1449,7 +1447,36 @@ namespace GroomBinding_RootProjection
 		}
 
 		// P must be inside the face region. Compute the closest point through its barycentric coordinates (u,V,W).
-		float Denom = 1.f / (VA + VB + VC);
+		const float DenomSum = VA + VB + VC;
+
+		// Guard against near-zero denominator from degenerate triangles to prevent NaN propagation.
+		// Fallback with picking the closest point
+		if (DenomSum <= UE_SMALL_NUMBER)
+		{
+			const float DistA = FVector3f::DistSquared(P, A);
+			const float DistB = FVector3f::DistSquared(P, B);
+			const float DistC = FVector3f::DistSquared(P, C);
+
+			FTrianglePoint Out;
+			if (DistA <= DistB && DistA <= DistC)
+			{
+				Out.P = A;
+				Out.Barycentric = FVector3f(1, 0, 0);
+			}
+			else if (DistB <= DistC)
+			{
+				Out.P = B;
+				Out.Barycentric = FVector3f(0, 1, 0);
+			}
+			else
+			{
+				Out.P = C;
+				Out.Barycentric = FVector3f(0, 0, 1);
+			}
+			return Out;
+		}
+
+		const float Denom = 1.f / DenomSum;
 		float V = VB * Denom;
 		float W = VC * Denom;
 
@@ -1490,11 +1517,14 @@ namespace GroomBinding_RootProjection
 					}
 				}
 			}
-			check(ClosestDistance < FLT_MAX);
 
-			Out.Triangle = ClosestTriangle;
-			Out.Point = ClosestPointOnTriangle;
-			Out.bValid = true;
+			// Gracefully handle NaN distances to report an error via the existing bValid==false path.
+			if (ClosestDistance < FLT_MAX)
+			{
+				Out.Triangle = ClosestTriangle;
+				Out.Point = ClosestPointOnTriangle;
+				Out.bValid = true;
+			}
 		}
 
 		return Out;
@@ -1706,7 +1736,7 @@ namespace GroomBinding_RootProjection
 
 			if (MeshLODData.GetNumSections() == 0)
 			{
-				UE_LOG(LogHairStrands, Error, TEXT("[Groom] Binding asset could not be built. MeshLODData has 0 sections."));
+				UE_LOGF(LogHairStrands, Error, "[Groom] Binding asset could not be built. MeshLODData has 0 sections.");
 				return;
 			}
 
@@ -1757,12 +1787,15 @@ namespace GroomBinding_RootProjection
 					const FVector3f P = LocalMeshLODData->GetVertexPosition(VertexIndex);
 					const FQueryResult Q = QueryClosestPoint(*TriangleGrid, P);
 
-					const float InterpolatedAttribute = 
-						Q.Triangle.Attribute0 * Q.Point.Barycentric.X +
-						Q.Triangle.Attribute1 * Q.Point.Barycentric.Y +
-						Q.Triangle.Attribute2 * Q.Point.Barycentric.Z;
+					if (Q.bValid)
+					{
+						const float InterpolatedAttribute = 
+							Q.Triangle.Attribute0 * Q.Point.Barycentric.X +
+							Q.Triangle.Attribute1 * Q.Point.Barycentric.Y +
+							Q.Triangle.Attribute2 * Q.Point.Barycentric.Z;
 
-					LocalMeshLODData->SetVertexBinding(VertexIndex,  InterpolatedAttribute);
+						LocalMeshLODData->SetVertexBinding(VertexIndex,  InterpolatedAttribute);
+					}
 				});
 			}
 		}
@@ -1809,7 +1842,7 @@ namespace GroomBinding_RootProjection
 			const uint32 SectionCount = MeshLODData.GetNumSections();
 			if ( SectionCount == 0 )
 			{
-				UE_LOG(LogHairStrands, Error, TEXT("[Groom] Binding asset could not be built. MeshLODData has 0 sections."));
+				UE_LOGF(LogHairStrands, Error, "[Groom] Binding asset could not be built. MeshLODData has 0 sections.");
 				return false;
 			}
 
@@ -1845,7 +1878,7 @@ namespace GroomBinding_RootProjection
 			const bool bIsGridPopulated = BuildMeshLODTriangleGrid(MeshLODData, bHasTransferredPosition ? InTransferredPositions[MeshLODIt] : TArray<FVector3f>(), Grid, true /*bFIlterBindableTriangle*/);
 			if (!bIsGridPopulated)
 			{
-				UE_LOG(LogHairStrands, Error, TEXT("[Groom] Binding asset could not be built. The target skeletal mesh could be missing UVs."));
+				UE_LOGF(LogHairStrands, Error, "[Groom] Binding asset could not be built. The target skeletal mesh could be missing UVs.");
 				return false;
 			}
 
@@ -2251,7 +2284,36 @@ namespace GroomBinding_Transfer
 		}
 
 		// P must be inside the face region. Compute the closest point through its barycentric coordinates (u,V,W).
-		float Denom = 1.f / (VA + VB + VC);
+		const float DenomSum = VA + VB + VC;
+
+		// Guard against near-zero denominator from degenerate triangles to prevent NaN propagation.
+		// Fallback with picking the closest point
+		if (DenomSum <= UE_SMALL_NUMBER)
+		{
+			const float DistA = FVector3f::DistSquared(P, A);
+			const float DistB = FVector3f::DistSquared(P, B);
+			const float DistC = FVector3f::DistSquared(P, C);
+
+			FTrianglePoint Out;
+			if (DistA <= DistB && DistA <= DistC)
+			{
+				Out.P = A;
+				Out.Barycentric = FVector3f(1, 0, 0);
+			}
+			else if (DistB <= DistC)
+			{
+				Out.P = B;
+				Out.Barycentric = FVector3f(0, 1, 0);
+			}
+			else
+			{
+				Out.P = C;
+				Out.Barycentric = FVector3f(0, 0, 1);
+			}
+			return Out;
+		}
+
+		const float Denom = 1.f / DenomSum;
 		float V = VB * Denom;
 		float W = VC * Denom;
 
@@ -2334,14 +2396,14 @@ namespace GroomBinding_Transfer
 		const int32 TargetMaterialIndex = SourceMaterialIndex;
 		if (!bIsMatchingMaterialValid && GHairStrandsBindingBuilderWarningEnable > 0)
 		{
-			UE_LOG(LogHairStrands, Warning, TEXT("[Groom] Binding asset will not respect the requested 'Matching material' %d. The source skeletal mesh does not have such a material. Instead 'Matching material' 0 will be used."), InMatchingMaterialIndex);
+			UE_LOGF(LogHairStrands, Warning, "[Groom] Binding asset will not respect the requested 'Matching material' %d. The source skeletal mesh does not have such a material. Instead 'Matching material' 0 will be used.", InMatchingMaterialIndex);
 		}
 		FTriangleGrid2D Grid(256);
 		{
 			const bool bIsGridPopulated = BuildGrid(SourceMeshLODIndex, SourceMaterialIndex, ChannelIndex, Grid);
 			if (!bIsGridPopulated)
 			{
-				UE_LOG(LogHairStrands, Error, TEXT("[Groom] Binding asset could not be built. The source skeletal mesh is missing or has invalid UVs."));
+				UE_LOGF(LogHairStrands, Error, "[Groom] Binding asset could not be built. The source skeletal mesh is missing or has invalid UVs.");
 				return false;
 			}
 		}
@@ -2370,13 +2432,13 @@ namespace GroomBinding_Transfer
 			{
 				if ( TargetMeshLODData.GetNumSections() == 0 )
 				{
-					UE_LOG(LogHairStrands, Error, TEXT("[Groom] Binding asset could not be built for LOD %d. TargetMeshLODData.GetNumSections() == 0."), TargetLODIndex);
+					UE_LOGF(LogHairStrands, Error, "[Groom] Binding asset could not be built for LOD %d. TargetMeshLODData.GetNumSections() == 0.", TargetLODIndex);
 					return false;
 				}
 
 				if (GHairStrandsBindingBuilderWarningEnable > 0)
 				{
-					UE_LOG(LogHairStrands, Warning, TEXT("[Groom] Binding asset will not respect the requested 'Matching material' %d for LOD %d. The target skeletal mesh does not have such a material for this LOD. Instead material 0 will be used for this given LOD."), TargetMaterialIndex, TargetLODIndex);
+					UE_LOGF(LogHairStrands, Warning, "[Groom] Binding asset will not respect the requested 'Matching material' %d for LOD %d. The target skeletal mesh does not have such a material for this LOD. Instead material 0 will be used for this given LOD.", TargetMaterialIndex, TargetLODIndex);
 				}
 
 				LocalTargetMaterialIndex = 0;
@@ -2384,7 +2446,7 @@ namespace GroomBinding_Transfer
 				const bool bIsGridPopulated = BuildGrid(SourceMeshLODIndex, LocalSourceMaterialIndex, ChannelIndex, Grid);
 				if (!bIsGridPopulated)
 				{
-					UE_LOG(LogHairStrands, Error, TEXT("[Groom] Binding asset could not be built for LOD %d. The source skeletal mesh is missing or has invalid UVs."), TargetLODIndex);
+					UE_LOGF(LogHairStrands, Error, "[Groom] Binding asset could not be built for LOD %d. The source skeletal mesh is missing or has invalid UVs.", TargetLODIndex);
 					return false;
 				}
 			}
@@ -2402,7 +2464,7 @@ namespace GroomBinding_Transfer
 			const int32 NumUVLowerLimit = FMath::Max(1, int32(TargetVertexCount * 0.01f));
 			if (UVs.Num() < NumUVLowerLimit)
 			{
-				UE_LOG(LogHairStrands, Error, TEXT("[Groom] Binding asset could not be built. The target skeletal mesh is missing or has invalid UVs."));
+				UE_LOGF(LogHairStrands, Error, "[Groom] Binding asset could not be built. The target skeletal mesh is missing or has invalid UVs.");
 				return false;
 			}
 
@@ -2476,7 +2538,7 @@ namespace GroomBinding_Transfer
 }
 // namespace GroomBinding_Transfer
 
-static void InitHairStrandsRootData(TArray<FHairStrandsRootData>& Out, uint32 CurveCount, uint32 PointCount, uint32 LODCount, uint32 MinLOD, uint32 NumSamples)
+static void InitHairStrandsRootData(TArray<FHairStrandsRootData>& Out, uint32 CurveCount, uint32 PointCount, uint32 LODCount, uint32 MinLOD, uint32 NumSamples, uint32 InFlags, const FHairStrandsDatas::FHash& InHash)
 {
 	Out.SetNum(LODCount);
 	uint32 LODIndex = 0;
@@ -2498,6 +2560,8 @@ static void InitHairStrandsRootData(TArray<FHairStrandsRootData>& Out, uint32 Cu
 		OutLOD.MeshInterpolationWeightsBuffer.Empty();
 		OutLOD.MeshSampleIndicesBuffer.Empty();
 		OutLOD.RestSamplePositionsBuffer.Empty();
+		OutLOD.Flags = InFlags;
+		OutLOD.Hash = InHash;
 		OutLOD.LODIndex = LODIndex++;
 	}
 }
@@ -2577,6 +2641,8 @@ static void BuildRootBulkData(
 		Out.Header.UniqueTriangleCount 	= In.UniqueTriangleIndexBuffer.Num();
 		Out.Header.UniqueSectionIndices	= In.UniqueSectionIds;
 		Out.Header.MeshSectionCount		= In.MeshSectionCount;
+		Out.Header.Flags				= FHairStrandsBulkData::ConvertDataFlagsFromHairStrandsFlags(In.Flags);
+		Out.Header.Hash					= In.Hash;
 	}
 
 	// Data
@@ -2729,15 +2795,46 @@ static void BuildGroupPlatformData(
 } // namespace GroomBinding_BulkCopy
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
+// Helper functions for binding validation code
+
+bool GetHairStrandsBindingDataValidation();
+
+#if WITH_EDITORONLY_DATA
+
+static FHairStrandsCommonDatas::FHash GetHash(const FHairStrandsDatas& In)
+{
+	return In.GetHash();
+}
+
+static uint32 GetFlags(const FHairStrandsDatas& In)
+{
+	return In.Flags;
+}
+
+#else
+
+static FHairStrandsCommonDatas::FHash GetHash(const FHairStrandsBulkData& In)
+{
+	return FHairStrandsCommonDatas::FHash();
+}
+
+static uint32 GetFlags(const FHairStrandsBulkData& In)
+{
+	return FHairStrandsBulkData::ConvertDataFlagsToHairStrandsFlags(In.Header.Flags);
+}
+
+#endif
+
+///////////////////////////////////////////////////////////////////////////////////////////////////
 // Main entry (CPU path)
 bool BuildHairRootGroupData(const FGroomBindingBuilder::FInput& In, uint32 InGroupIndex, const ITargetPlatform* TargetPlatform, FHairRootGroupData& OutData)
 {
 	const bool bIsAssetValid = In.GroomAsset && In.bHasValidTarget && In.GroomAsset->GetNumHairGroups() > 0;
 	if (!bIsAssetValid)
 	{
-		if (!In.GroomAsset)							{ UE_LOG(LogHairStrands, Error, TEXT("[Groom] Binding asset cannot be created/rebuilt - The groom binding has no groom asset.")); return false; }
-		if (!In.bHasValidTarget)					{ UE_LOG(LogHairStrands, Error, TEXT("[Groom] Binding asset cannot be created/rebuilt - The groom binding has no valid skel./geom cache. target")); return false; }
-		if (In.GroomAsset->GetNumHairGroups() == 0)	{ UE_LOG(LogHairStrands, Error, TEXT("[Groom] Binding asset cannot be created/rebuilt - The groom asset has no groups.")); return false; }
+		if (!In.GroomAsset)							{ UE_LOGF(LogHairStrands, Error, "[Groom] Binding asset cannot be created/rebuilt - The groom binding has no groom asset."); return false; }
+		if (!In.bHasValidTarget)					{ UE_LOGF(LogHairStrands, Error, "[Groom] Binding asset cannot be created/rebuilt - The groom binding has no valid skel./geom cache. target"); return false; }
+		if (In.GroomAsset->GetNumHairGroups() == 0)	{ UE_LOGF(LogHairStrands, Error, "[Groom] Binding asset cannot be created/rebuilt - The groom asset has no groups."); return false; }
 	}
 
 	// 1. Build groom root data
@@ -2863,7 +2960,7 @@ bool BuildHairRootGroupData(const FGroomBindingBuilder::FInput& In, uint32 InGro
 
 		if (!TargetMeshData->IsValid())
 		{
-			UE_LOG(LogHairStrands, Error, TEXT("[Groom] Binding asset could not be built. Target mesh is not valid."));
+			UE_LOGF(LogHairStrands, Error, "[Groom] Binding asset could not be built. Target mesh is not valid.");
 			return false;
 		}
 
@@ -2928,14 +3025,14 @@ bool BuildHairRootGroupData(const FGroomBindingBuilder::FInput& In, uint32 InGro
 			// Guides
 			const uint32 GuidesCurveCount = GuidesDataSource.GetNumCurves();
 			const uint32 GuidesPointCount = GuidesDataSource.GetNumPoints();
-			InitHairStrandsRootData(OutData.SimRootDatas, GuidesCurveCount, GuidesPointCount, MeshLODCount, In.TargetMeshMinLOD, In.NumInterpolationPoints);
+			InitHairStrandsRootData(OutData.SimRootDatas, GuidesCurveCount, GuidesPointCount, MeshLODCount, In.TargetMeshMinLOD, In.NumInterpolationPoints, GetFlags(GuidesDataSource), GetHash(GuidesDataSource));
 
 			// Strands
 			if (bNeedStrandsRoot)
 			{
 				const uint32 StrandsCurveCount = StrandsDataSource.GetNumCurves();
 				const uint32 StrandsPointCount = StrandsDataSource.GetNumPoints();
-				InitHairStrandsRootData(OutData.RenRootDatas, StrandsCurveCount, StrandsPointCount, MeshLODCount, In.TargetMeshMinLOD, In.NumInterpolationPoints);
+				InitHairStrandsRootData(OutData.RenRootDatas, StrandsCurveCount, StrandsPointCount, MeshLODCount, In.TargetMeshMinLOD, In.NumInterpolationPoints, GetFlags(StrandsDataSource), GetHash(StrandsDataSource));
 			}
 
 			// Cards
@@ -2949,19 +3046,15 @@ bool BuildHairRootGroupData(const FGroomBindingBuilder::FInput& In, uint32 InGro
 					FHairStrandsDatas LODGuidesData;
 					const bool bIsValid = In.GroomAsset->GetHairCardsGuidesDatas(InGroupIndex, CardsLODIt, LODGuidesData);
 #else
+					const FHairStrandsBulkData& LODGuidesData = GroupData.Cards.LODs[CardsLODIt].GuideBulkData;
 					const bool bIsValid = GroupData.Cards.LODs[CardsLODIt].BulkData.IsValid();
 #endif
 					if (bIsValid)
 					{
-#if WITH_EDITORONLY_DATA
 						const uint32 CardsCurveCount = LODGuidesData.GetNumCurves();
 						const uint32 CardsPointCount = LODGuidesData.GetNumPoints(); 
-#else
-						const uint32 CardsCurveCount = GroupData.Cards.LODs[CardsLODIt].GuideBulkData.GetNumCurves();
-						const uint32 CardsPointCount = GroupData.Cards.LODs[CardsLODIt].GuideBulkData.GetNumPoints();
-#endif
 
-						InitHairStrandsRootData(OutData.CardsRootDatas[CardsLODIt], CardsCurveCount, CardsPointCount, MeshLODCount, In.TargetMeshMinLOD, In.NumInterpolationPoints);
+						InitHairStrandsRootData(OutData.CardsRootDatas[CardsLODIt], CardsCurveCount, CardsPointCount, MeshLODCount, In.TargetMeshMinLOD, In.NumInterpolationPoints, GetFlags(LODGuidesData), GetHash(LODGuidesData));
 					}
 				}
 			}
@@ -2997,7 +3090,7 @@ bool BuildHairRootGroupData(const FGroomBindingBuilder::FInput& In, uint32 InGro
 				OutData.MeshPositions_Transferred, 
 				In.MatchingSection))
 			{
-				UE_LOG(LogHairStrands, Error, TEXT("[Groom] Binding asset could not be built. Positions transfer between source and target mesh failed."));
+				UE_LOGF(LogHairStrands, Error, "[Groom] Binding asset could not be built. Positions transfer between source and target mesh failed.");
 				return false;
 			}
 			SlowTask.EnterProgressFrame();
@@ -3016,6 +3109,17 @@ bool BuildHairRootGroupData(const FGroomBindingBuilder::FInput& In, uint32 InGro
 			{
 				const GroomBinding_Mesh::FHairStrandRootPositions GuidesData(GuidesDataSource);
 
+				// Sanity check
+				#if WITH_EDITORONLY_DATA
+				if (GetHairStrandsBindingDataValidation())
+				{
+					for (const FHairStrandsRootData& RootData : OutData.SimRootDatas)
+					{
+						check(RootData.Hash == GuidesDataSource.GetHash());
+					}
+				}
+				#endif
+
 				if (!GroomBinding_RootProjection::Project(
 					GuidesData,
 					TargetMeshData.Get(),
@@ -3023,7 +3127,7 @@ bool BuildHairRootGroupData(const FGroomBindingBuilder::FInput& In, uint32 InGro
 					OutData.MeshPositions_Transferred,
 					OutData.SimRootDatas))
 				{
-					UE_LOG(LogHairStrands, Error, TEXT("[Groom] Binding asset could not be built. Some guide roots are not close enough to the target mesh to be projected onto it."));
+					UE_LOGF(LogHairStrands, Error, "[Groom] Binding asset could not be built. Some guide roots are not close enough to the target mesh to be projected onto it.");
 					return false; 
 				}
 				SlowTask.EnterProgressFrame();
@@ -3034,6 +3138,17 @@ bool BuildHairRootGroupData(const FGroomBindingBuilder::FInput& In, uint32 InGro
 			{
 				const GroomBinding_Mesh::FHairStrandRootPositions StrandsData(StrandsDataSource);
 
+				// Sanity check
+				#if WITH_EDITORONLY_DATA
+				if (GetHairStrandsBindingDataValidation())
+				{
+					for (const FHairStrandsRootData& RootData : OutData.RenRootDatas)
+					{
+						check(RootData.Hash == StrandsDataSource.GetHash());
+					}
+				}
+				#endif
+
 				if (!GroomBinding_RootProjection::Project(
 					StrandsData,
 					TargetMeshData.Get(),
@@ -3041,7 +3156,7 @@ bool BuildHairRootGroupData(const FGroomBindingBuilder::FInput& In, uint32 InGro
 					OutData.MeshPositions_Transferred,
 					OutData.RenRootDatas))
 				{
-					UE_LOG(LogHairStrands, Error, TEXT("[Groom] Binding asset could not be built. Some strand roots are not close enough to the target mesh to be projected onto it."));
+					UE_LOGF(LogHairStrands, Error, "[Groom] Binding asset could not be built. Some strand roots are not close enough to the target mesh to be projected onto it.");
 					return false;
 				}
 				SlowTask.EnterProgressFrame();
@@ -3056,6 +3171,16 @@ bool BuildHairRootGroupData(const FGroomBindingBuilder::FInput& In, uint32 InGro
 #if WITH_EDITORONLY_DATA
 					FHairStrandsDatas LODGuidesDataSource;
 					const bool bIsValid = In.GroomAsset->GetHairCardsGuidesDatas(InGroupIndex, CardsLODIt, LODGuidesDataSource);
+
+					// Sanity check
+					if (GetHairStrandsBindingDataValidation())
+					{
+						const FHairStrandsCommonDatas::FHash SourceHash = LODGuidesDataSource.GetHash();
+						for (const FHairStrandsRootData& RootData : OutData.CardsRootDatas[CardsLODIt])
+						{
+							check(RootData.Hash == SourceHash);
+						}
+					}
 #else
 					const bool bIsValid = GroupData.Cards.LODs[CardsLODIt].IsValid();
 					const FHairStrandsBulkData& LODGuidesDataSource = GroupData.Cards.LODs[CardsLODIt].GuideBulkData;
@@ -3071,7 +3196,7 @@ bool BuildHairRootGroupData(const FGroomBindingBuilder::FInput& In, uint32 InGro
 							OutData.MeshPositions_Transferred,
 							OutData.CardsRootDatas[CardsLODIt]))
 						{
-							UE_LOG(LogHairStrands, Error, TEXT("[Groom] Binding asset could not be built. Some cards guide roots are not close enough to the target mesh to be projected onto it."));
+							UE_LOGF(LogHairStrands, Error, "[Groom] Binding asset could not be built. Some cards guide roots are not close enough to the target mesh to be projected onto it.");
 							return false; 
 						}
 					}

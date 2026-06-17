@@ -18,7 +18,7 @@ public:
 
 	UE_API FSampleTrackHost();
 	UE_API FSampleTrackHost(const FSampleTrackHost& InOther);
-	virtual ~FSampleTrackHost() {}
+	virtual ~FSampleTrackHost() = default;
 
 	UE_API FSampleTrackHost& operator =(const FSampleTrackHost& InOther);
 

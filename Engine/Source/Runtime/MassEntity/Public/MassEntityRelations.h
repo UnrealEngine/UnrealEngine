@@ -3,10 +3,10 @@
 #pragma once
 
 #include "Containers/StaticArray.h"
-#include "MassEntityElementTypes.h"
-#include "MassEntityHandle.h"
-#include "MassArchetypeGroup.h"
-#include "MassEntityMacros.h"
+#include "Mass/EntityElementTypes.h"
+#include "Mass/EntityHandle.h"
+#include "Mass/ArchetypeGroup.h"
+#include "Mass/EntityMacros.h"
 #include "MassEntityRelations.generated.h"
 
 #define UE_API MASSENTITY_API
@@ -16,7 +16,7 @@ class UMassObserverProcessor;
 namespace UE::Mass
 {
 	struct FRelationManager;
-}
+} // namespace UE::Mass
 
 namespace UE::Mass::Relations
 {
@@ -172,7 +172,7 @@ namespace UE::Mass::Relations
 		FString DebugInFix;
 #endif // WITH_MASSENTITY_DEBUG
 	};
-}
+} // namespace UE::Mass::Relations
 
 //-----------------------------------------------------------------------------
 // Relation types
@@ -252,8 +252,8 @@ struct alignas(8) FMassRelationRoleInstanceHandle
 		ReturnHandle.SetRoleEntityIndex(RoleHandle.Index);
 		ReturnHandle.SetRelationEntityIndex(RelationEntityHandle.Index);
 		ReturnHandle.SetRole(Role);
-		check(ReturnHandle.GetRoleEntityIndex() == RoleHandle.Index)
-		check(ReturnHandle.GetRelationEntityIndex() == RelationEntityHandle.Index)
+		check(ReturnHandle.GetRoleEntityIndex() == RoleHandle.Index);
+		check(ReturnHandle.GetRelationEntityIndex() == RelationEntityHandle.Index);
 
 		return ReturnHandle;
 	}
@@ -338,6 +338,6 @@ namespace UE::Mass
 
 	template<typename T>
 	concept CRelation = TIsDerivedFrom<typename TRemoveReference<T>::Type, FMassRelation>::Value;
-};
+} // namespace UE::Mass
 
 #undef UE_API

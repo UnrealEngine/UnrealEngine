@@ -9,7 +9,7 @@
 
 class UGeometryMaskCanvas;
 class UMaterialInstanceDynamic;
-class UTexture;
+class UTextureRenderTarget2DArray;
 
 /** Displays a named GeometryMaskCanvas. */
 class GEOMETRYMASKEDITOR_API SGeometryMaskCanvasPreview
@@ -19,7 +19,7 @@ class GEOMETRYMASKEDITOR_API SGeometryMaskCanvasPreview
 public:
 	SLATE_BEGIN_ARGS(SGeometryMaskCanvasPreview) {}
 		SLATE_ATTRIBUTE(FGeometryMaskCanvasId, CanvasId)
-		SLATE_ATTRIBUTE(EGeometryMaskColorChannel, Channel)
+		SLATE_ATTRIBUTE_DEPRECATED(EGeometryMaskColorChannel, Channel, 5.8, "Color channel management has been deprecated as it's no longer needed")
 		SLATE_ATTRIBUTE(bool, PaddingFrameVisibility)
 		SLATE_ATTRIBUTE(bool, Invert)
 		SLATE_ATTRIBUTE(bool, SolidBackground)
@@ -43,10 +43,10 @@ public:
 	/** Get the name of the currently referenced canvas. */
 	const FName GetCanvasName() const;
 
-	/** Get the color channel to display for the canvas.  */
+	UE_DEPRECATED(5.8, "Color channel management has been deprecated as it's no longer needed")
 	const EGeometryMaskColorChannel GetColorChannel(const bool bOnlyValid = true) const;
 
-	/** Set the color channel to display for the canvas.  */
+	UE_DEPRECATED(5.8, "Color channel management has been deprecated as it's no longer needed")
 	void SetColorChannel(const EGeometryMaskColorChannel InColorChannel);
 
 	const bool IsPaddingFrameVisible() const;
@@ -85,7 +85,13 @@ public:
 private:
 	bool TryResolveCanvas();
 
-	void UpdateBrush(const UGeometryMaskCanvas* InCanvas, UTexture* InTexture);
+	void UpdateBrush(const UGeometryMaskCanvas* InCanvas);
+
+	/**
+	 * Called when the world is being cleaned up
+	 * Used to remove the mask texture reference from the preview MIDs if the textures belong to the world being cleaned up
+	 */
+	void OnWorldCleanup(UWorld* InWorld, bool bInSessionEnded, bool bInCleanupResources);
 
 private:
 	TSharedPtr<FSlateBrush> PreviewBrush;
@@ -93,15 +99,12 @@ private:
 	TObjectPtr<UMaterialInstanceDynamic> PreviewMID;
 
 	FSoftObjectPath DefaultTexturePath;
-	TObjectPtr<UTexture> DefaultTexture;
+	TObjectPtr<UTextureRenderTarget2DArray> DefaultTexture;
 
 	TWeakObjectPtr<UGeometryMaskCanvas> CanvasWeak;
 
 	/** Id of the currently referenced canvas. */
 	TAttribute<FGeometryMaskCanvasId> CanvasId;
-
-	/** Color channel to display for the canvas.  */
-	TAttribute<EGeometryMaskColorChannel> ColorChannel;
 
 	TAttribute<bool> bShowPaddingFrame;
 
@@ -116,4 +119,7 @@ private:
 
 	/** Stores the aspect ratio of the referenced canvas. */
 	TAttribute<FOptionalSize> AspectRatio;
+
+	/** Handle to the delegate called when world gets cleaned up */
+	FDelegateHandle OnWorldCleanupDelegateHandle;
 };

@@ -425,6 +425,16 @@ bool UInterchangeMaterialFactoryNode::SetCustomDisplacementCenter(float Attribut
 	IMPLEMENT_NODE_ATTRIBUTE_SETTER_NODELEGATE(DisplacementCenter, float);
 }
 
+bool UInterchangeMaterialFactoryNode::GetCustomDisplacementMagnitude(float& AttributeValue) const
+{
+	IMPLEMENT_NODE_ATTRIBUTE_GETTER(DisplacementMagnitude, float);
+}
+
+bool UInterchangeMaterialFactoryNode::SetCustomDisplacementMagnitude(float AttributeValue)
+{
+	IMPLEMENT_NODE_ATTRIBUTE_SETTER_NODELEGATE(DisplacementMagnitude, float);
+}
+
 FString UInterchangeMaterialExpressionFactoryNode::GetTypeName() const
 {
 	const FString TypeName = TEXT("MaterialExpressionFactoryNode");
@@ -494,6 +504,26 @@ bool UInterchangeMaterialInstanceFactoryNode::GetCustomBlendMode(TEnumAsByte<EBl
 bool UInterchangeMaterialInstanceFactoryNode::SetCustomBlendMode(TEnumAsByte<EBlendMode> AttributeValue, bool bAddApplyDelegate)
 {
 	IMPLEMENT_NODE_ATTRIBUTE_SETTER_NODELEGATE(BlendMode, TEnumAsByte<EBlendMode>);
+}
+
+bool UInterchangeMaterialInstanceFactoryNode::GetCustomTwoSided(bool& AttributeValue) const
+{
+	IMPLEMENT_NODE_ATTRIBUTE_GETTER(TwoSided, bool);
+}
+
+bool UInterchangeMaterialInstanceFactoryNode::SetCustomTwoSided(bool AttributeValue)
+{
+	IMPLEMENT_NODE_ATTRIBUTE_SETTER_NODELEGATE(TwoSided, bool);
+}
+
+bool UInterchangeMaterialInstanceFactoryNode::GetCustomEnableTessellation(bool& AttributeValue) const
+{
+	IMPLEMENT_NODE_ATTRIBUTE_GETTER(EnableTessellation, bool);
+}
+
+bool UInterchangeMaterialInstanceFactoryNode::SetCustomEnableTessellation(bool AttributeValue)
+{
+	IMPLEMENT_NODE_ATTRIBUTE_SETTER_NODELEGATE(EnableTessellation, bool);
 }
 
 FString UInterchangeMaterialReferenceFactoryNode::GetTypeName() const

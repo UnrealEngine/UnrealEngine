@@ -37,6 +37,9 @@ public:
 	UE_API int32 RegisterProvider(const UScriptStruct* InStruct, FRigVMUserWorkflowProvider InProvider);
 
 	UFUNCTION(BlueprintCallable, Category = FRigVMUserWorkflowRegistry)
+	UE_API int32 RegisterProviderForFunction(const FString InFunctionNotation, FRigVMUserWorkflowProvider InProvider);
+
+	UFUNCTION(BlueprintCallable, Category = FRigVMUserWorkflowRegistry)
 	UE_API void UnregisterProvider(int32 InHandle);
 
 	UFUNCTION(BlueprintPure, Category = FRigVMUserWorkflowRegistry)
@@ -45,7 +48,8 @@ public:
 private:
 
 	int32 MaxHandle = 0;
-	mutable TArray<TTuple<int32, const UScriptStruct*, FRigVMUserWorkflowProvider>> Providers;
+	mutable TArray<TTuple<int32, const UScriptStruct*, FRigVMUserWorkflowProvider>> ProvidersForUnits;
+	mutable TArray<TTuple<int32, const FString, FRigVMUserWorkflowProvider>> ProvidersForDispatchFunctions;
 };
 
 #undef UE_API

@@ -257,7 +257,7 @@ bool FExternalDataLayerHelper::CanMoveActorsToExternalDataLayer(const TArray<AAc
 		const UObject* Referencer = NewExternalDataLayerAsset ? (UObject*)NewExternalDataLayerAsset : (UObject*)InActor->GetLevel();
 		if (!UE::Private::ExternalDataLayerHelper::ValidateAssetUsingAssetReferenceRestrictions(Referencer, ActorReferencedAssets, InvalidReferences))
 		{
-			FStringBuilderBase StringBuilder;
+			TStringBuilder<0> StringBuilder;
 			for (auto& [Reason, InvalidReferenceAssets] : InvalidReferences)
 			{
 				const FString JoinedInvalidReferences = FString::Join(InvalidReferenceAssets, TEXT(", "));
@@ -325,7 +325,7 @@ bool FExternalDataLayerHelper::MoveActorsToExternalDataLayer(const TArray<AActor
 				DependantObjects.Add(Object);
 			}
 			return true;
-		}, false, RF_NoFlags, EInternalObjectFlags::Garbage); // Skip garbage objects (like child actors destroyed when de-externalizing the actor)
+		}, EGetObjectsFlags::None, RF_NoFlags, EInternalObjectFlags::Garbage); // Skip garbage objects (like child actors destroyed when de-externalizing the actor)
 
 		// Clear Content Bundle Guid
 		FSetActorContentBundleGuid(InActor, FGuid());
@@ -356,7 +356,7 @@ bool FExternalDataLayerHelper::MoveActorsToExternalDataLayer(const TArray<AActor
 		UPackage* NewActorPackage = InActor->GetExternalPackage();
 		for (UObject* DependantObject : DependantObjects) //-V1078
 		{
-			DependantObject->Rename(nullptr, NewActorPackage, REN_NonTransactional | REN_DontCreateRedirectors | REN_DoNotDirty);
+			DependantObject->Rename(nullptr, NewActorPackage, REN_NonTransactional | REN_DontCreateRedirectors | REN_DoNotDirty | REN_AllowPackageLinkerMismatch);
 		}
 
 		if (!bLevelPackageWasDirty)

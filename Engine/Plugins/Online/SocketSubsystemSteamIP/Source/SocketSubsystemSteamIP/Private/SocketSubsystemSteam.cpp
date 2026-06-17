@@ -54,11 +54,11 @@ bool FSocketSubsystemSteam::Init(FString& Error)
 		{
 			if (GConfig->GetBool(TEXT("OnlineSubsystemSteam"), TEXT("bAllowP2PPacketRelay"), bAllowP2PPacketRelay, GEngineIni))
 			{
-				UE_LOG(LogSockets, Warning, TEXT("bAllowP2PPacketRelay has moved from OnlineSubsystemSteam to SocketSubsystemSteamIP, previous location is depreceated"));
+				UE_LOGF(LogSockets, Warning, "bAllowP2PPacketRelay has moved from OnlineSubsystemSteam to SocketSubsystemSteamIP, previous location is depreceated");
 			}
 			else
 			{
-				UE_LOG(LogSockets, Warning, TEXT("Missing bAllowP2PPacketRelay key in SocketSubsystemSteamIP of DefaultEngine.ini"));
+				UE_LOGF(LogSockets, Warning, "Missing bAllowP2PPacketRelay key in SocketSubsystemSteamIP of DefaultEngine.ini");
 			}
 		}
 
@@ -66,11 +66,11 @@ bool FSocketSubsystemSteam::Init(FString& Error)
 		{
 			if (GConfig->GetFloat(TEXT("OnlineSubsystemSteam"), TEXT("P2PConnectionTimeout"), P2PConnectionTimeout, GEngineIni))
 			{
-				UE_LOG(LogSockets, Warning, TEXT("P2PConnectionTimeout has moved from OnlineSubsystemSteam to SocketSubsystemSteamIP, previous location is depreceated"));
+				UE_LOGF(LogSockets, Warning, "P2PConnectionTimeout has moved from OnlineSubsystemSteam to SocketSubsystemSteamIP, previous location is depreceated");
 			}
 			else
 			{
-				UE_LOG(LogSockets, Warning, TEXT("Missing P2PConnectionTimeout key in SocketSubsystemSteamIP of DefaultEngine.ini"));
+				UE_LOGF(LogSockets, Warning, "Missing P2PConnectionTimeout key in SocketSubsystemSteamIP of DefaultEngine.ini");
 			}
 		}
 
@@ -78,11 +78,11 @@ bool FSocketSubsystemSteam::Init(FString& Error)
 		{
 			if (GConfig->GetDouble(TEXT("OnlineSubsystemSteam"), TEXT("P2PCleanupTimeout"), P2PCleanupTimeout, GEngineIni))
 			{
-				UE_LOG(LogSockets, Warning, TEXT("P2PCleanupTimeout has moved from OnlineSubsystemSteam to SocketSubsystemSteamIP, previous location is depreceated"));
+				UE_LOGF(LogSockets, Warning, "P2PCleanupTimeout has moved from OnlineSubsystemSteam to SocketSubsystemSteamIP, previous location is depreceated");
 			}
 			else
 			{
-				UE_LOG(LogSockets, Warning, TEXT("Missing P2PCleanupTimeout key in SocketSubsystemSteamIP of DefaultEngine.ini"));
+				UE_LOGF(LogSockets, Warning, "Missing P2PCleanupTimeout key in SocketSubsystemSteamIP of DefaultEngine.ini");
 			}
 		}
 	}
@@ -114,7 +114,7 @@ void FSocketSubsystemSteam::Shutdown()
 		}
 	}
 
-	UE_LOG(LogSockets, Verbose, TEXT("Shutting down SteamNet connections"));
+	UE_LOGF(LogSockets, Verbose, "Shutting down SteamNet connections");
 	
 	// Empty the DeadConnections list as we're shutting down anyways
 	// This is so we don't spend time checking the DeadConnections
@@ -187,7 +187,7 @@ FSocket* FSocketSubsystemSteam::CreateSocket(const FName& SocketType, const FStr
 
 	if (!NewSocket)
 	{
-		UE_LOG(LogSockets, Warning, TEXT("Failed to create socket %s [%s]"), *SocketType.ToString(), *SocketDescription);
+		UE_LOGF(LogSockets, Warning, "Failed to create socket %ls [%ls]", *SocketType.ToString(), *SocketDescription);
 	}
 
 	return NewSocket;
@@ -244,7 +244,7 @@ void FSocketSubsystemSteam::RegisterConnection(USteamNetConnection* Connection)
 			FSocketSteam* SteamSocket = (FSocketSteam*)CurSocket;
 			TSharedPtr<const FInternetAddrSteam> SteamAddr = StaticCastSharedPtr<const FInternetAddrSteam>(CurRemoteAddr);
 
-			UE_LOG(LogSockets, Log, TEXT("Adding user %s from RegisterConnection"), *SteamAddr->ToString(true));
+			UE_LOGF(LogSockets, Log, "Adding user %ls from RegisterConnection", *SteamAddr->ToString(true));
 
 			P2PTouch(SteamSocket->SteamNetworkingPtr, SteamAddr->GetSteamID(), SteamAddr->GetPort());
 		}
@@ -349,7 +349,7 @@ FAddressInfoResult FSocketSubsystemSteam::GetAddressInfo(const TCHAR* HostName, 
 		}
 		else
 		{
-			UE_LOG(LogSockets, Warning, TEXT("GetAddressInfo: Could not serialize %s into a SteamID, the ID was invalid."), *RawAddress);
+			UE_LOGF(LogSockets, Warning, "GetAddressInfo: Could not serialize %ls into a SteamID, the ID was invalid.", *RawAddress);
 			SteamResult.ReturnCode = SE_HOST_NOT_FOUND;
 			return SteamResult;
 		}
@@ -390,7 +390,7 @@ TSharedPtr<FInternetAddr> FSocketSubsystemSteam::GetAddressFromString(const FStr
 		}
 		else
 		{
-			UE_LOG(LogSockets, Warning, TEXT("Could not serialize %s into a SteamID, the ID was invalid."), *RawAddress);
+			UE_LOGF(LogSockets, Warning, "Could not serialize %ls into a SteamID, the ID was invalid.", *RawAddress);
 			return nullptr;
 		}
 	}
@@ -506,10 +506,10 @@ bool FSocketSubsystemSteam::AcceptP2PConnection(ISteamNetworking* SteamNetworkin
 {
 	if (SteamNetworkingPtr && RemoteId.IsValid() && !IsConnectionPendingRemoval(RemoteId, -1))
 	{
-		UE_LOG(LogSockets, Log, TEXT("Adding P2P connection information with user %llu"), RemoteId.ConvertToUint64());
+		UE_LOGF(LogSockets, Log, "Adding P2P connection information with user %llu", RemoteId.ConvertToUint64());
 		// Blindly accept connections (but only if P2P enabled)
 		SteamNetworkingPtr->AcceptP2PSessionWithUser(RemoteId);
-		UE_CLOG(AcceptedConnections.Contains(RemoteId.ConvertToUint64()), LogSockets, Warning, TEXT("User %llu already exists in the connections list!!"), RemoteId.ConvertToUint64());
+		UE_CLOGF(AcceptedConnections.Contains(RemoteId.ConvertToUint64()), LogSockets, Warning, "User %llu already exists in the connections list!!", RemoteId.ConvertToUint64());
 		AcceptedConnections.Add(RemoteId.ConvertToUint64(), FSteamP2PConnectionInfo(SteamNetworkingPtr));
 		return true;
 	}
@@ -562,7 +562,7 @@ void FSocketSubsystemSteam::P2PRemove(const CSteamID& SessionId, int32 Channel)
 		{
 			if (bRemoveAllConnections)
 			{
-				UE_LOG(LogSockets, Verbose, TEXT("Replacing all existing removals with global removal for %llu"), SessionId.ConvertToUint64());
+				UE_LOGF(LogSockets, Verbose, "Replacing all existing removals with global removal for %llu", SessionId.ConvertToUint64());
 				// Go through and remove all the connections for this user
 				for (TMap<FInternetAddrSteam, double>::TIterator It(DeadConnections); It; ++It)
 				{
@@ -578,20 +578,20 @@ void FSocketSubsystemSteam::P2PRemove(const CSteamID& SessionId, int32 Channel)
 			RemoveConnection.SetPort(Channel);
 			DeadConnections.Add(RemoveConnection, FPlatformTime::Seconds());
 
-			UE_LOG(LogSockets, Log, TEXT("Removing P2P Session Id: %llu, Channel: %d, IdleTime: %0.3f"), SessionId.ConvertToUint64(), Channel,
+			UE_LOGF(LogSockets, Log, "Removing P2P Session Id: %llu, Channel: %d, IdleTime: %0.3f", SessionId.ConvertToUint64(), Channel,
 				ConnectionInfo ? (FPlatformTime::Seconds() - ConnectionInfo->LastReceivedTime) : 9999.f);
 		}
 
 		if (bRemoveAllConnections)
 		{
 			// Clean up dead connections will remove the user from the map for us
-			UE_CLOG((ConnectionInfo->ConnectedChannels.Num() > 0), LogSockets, Verbose, TEXT("Removing all channel connections for %llu"), SessionId.ConvertToUint64());
+			UE_CLOGF((ConnectionInfo->ConnectedChannels.Num() > 0), LogSockets, Verbose, "Removing all channel connections for %llu", SessionId.ConvertToUint64());
 			ConnectionInfo->ConnectedChannels.Empty();
 		}
 		else
 		{
 			bool bWasRemoved = ConnectionInfo->ConnectedChannels.Remove(Channel) > 0;
-			UE_CLOG(bWasRemoved, LogSockets, Verbose, TEXT("Removing channel %d from user %llu"), Channel, SessionId.ConvertToUint64());
+			UE_CLOGF(bWasRemoved, LogSockets, Verbose, "Removing channel %d from user %llu", Channel, SessionId.ConvertToUint64());
 		}
 	}
 }
@@ -683,15 +683,15 @@ bool FSocketSubsystemSteam::Tick(float DeltaTime)
 
 				if (bDumpSessionInfo)
 				{
-					UE_LOG(LogSockets, Verbose, TEXT("Dumping Steam P2P socket details:"));
-					UE_LOG(LogSockets, Verbose, TEXT("- Id: %llu, Number of Channels: %d, IdleTime: %0.3f"), SessionId.ConvertToUint64(), ConnectionInfo.ConnectedChannels.Num(), (CurSeconds - ConnectionInfo.LastReceivedTime));
+					UE_LOGF(LogSockets, Verbose, "Dumping Steam P2P socket details:");
+					UE_LOGF(LogSockets, Verbose, "- Id: %llu, Number of Channels: %d, IdleTime: %0.3f", SessionId.ConvertToUint64(), ConnectionInfo.ConnectedChannels.Num(), (CurSeconds - ConnectionInfo.LastReceivedTime));
 
 					DumpSteamP2PSessionInfo(SessionInfo);
 				}
 			}
 			else if(ConnectionInfo.ConnectedChannels.Num() > 0) // Suppress this print so that it only prints if we expected to have a connection.
 			{
-				UE_LOG(LogSockets, Verbose, TEXT("Failed to get Steam P2P session state for Id: %llu, IdleTime: %0.3f"), SessionId.ConvertToUint64(), (CurSeconds - ConnectionInfo.LastReceivedTime));
+				UE_LOGF(LogSockets, Verbose, "Failed to get Steam P2P session state for Id: %llu, IdleTime: %0.3f", SessionId.ConvertToUint64(), (CurSeconds - ConnectionInfo.LastReceivedTime));
 			}
 		}
 
@@ -740,29 +740,29 @@ void FSocketSubsystemSteam::CleanupDeadConnections(bool bSkipLinger)
 				// All communications are to be removed
 				if (SteamConnection.GetPort() == -1)
 				{
-					UE_LOG(LogSockets, Log, TEXT("Closing all communications with user %s"), *SteamConnection.ToString(false));
+					UE_LOGF(LogSockets, Log, "Closing all communications with user %ls", *SteamConnection.ToString(false));
 					ConnectionInfo->SteamNetworkingPtr->CloseP2PSessionWithUser(SteamConnection.GetSteamID());
 				}
 				else
 				{
-					UE_LOG(LogSockets, Log, TEXT("Closing channel %d with user %s"), SteamConnection.GetPort(), *SteamConnection.ToString(false));
+					UE_LOGF(LogSockets, Log, "Closing channel %d with user %ls", SteamConnection.GetPort(), *SteamConnection.ToString(false));
 					ConnectionInfo->SteamNetworkingPtr->CloseP2PChannelWithUser(SteamConnection.GetSteamID(), SteamConnection.GetPort());
 					// If we no longer have any channels open with the user, we must remove the user, as Steam will do this automatically.
 					if (ConnectionInfo->ConnectedChannels.Num() != 0)
 					{
 						bShouldRemoveUser = false;
-						UE_LOG(LogSockets, Verbose, TEXT("%s still has %d open connections."), *SteamConnection.ToString(false), ConnectionInfo->ConnectedChannels.Num());
+						UE_LOGF(LogSockets, Verbose, "%ls still has %d open connections.", *SteamConnection.ToString(false), ConnectionInfo->ConnectedChannels.Num());
 					}
 					else
 					{
-						UE_LOG(LogSockets, Verbose, TEXT("%s has no more open connections! Going to remove"), *SteamConnection.ToString(false));
+						UE_LOGF(LogSockets, Verbose, "%ls has no more open connections! Going to remove", *SteamConnection.ToString(false));
 					}
 				}
 
 				if (bShouldRemoveUser)
 				{
 					// Remove the user information from our current connections as they are no longer connected to us.
-					UE_LOG(LogSockets, Log, TEXT("%s has been removed."), *SteamConnection.ToString(false));
+					UE_LOGF(LogSockets, Log, "%ls has been removed.", *SteamConnection.ToString(false));
 					AcceptedConnections.Remove(SteamConnection.GetSteamID64());
 				}
 			}
@@ -782,12 +782,12 @@ void FSocketSubsystemSteam::DumpSteamP2PSessionInfo(P2PSessionState_t& SessionIn
 	TSharedRef<FInternetAddr> IpAddr = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM)->CreateInternetAddr();
 	IpAddr->SetIp(SessionInfo.m_nRemoteIP);
 	IpAddr->SetPort(SessionInfo.m_nRemotePort);
-	UE_LOG(LogSockets, Verbose, TEXT("- Detailed P2P session info:"));
-	UE_LOG(LogSockets, Verbose, TEXT("-- IPAddress: %s"), *IpAddr->ToString(true));
-	UE_LOG(LogSockets, Verbose, TEXT("-- ConnectionActive: %i, Connecting: %i, SessionError: %i, UsingRelay: %i"),
+	UE_LOGF(LogSockets, Verbose, "- Detailed P2P session info:");
+	UE_LOGF(LogSockets, Verbose, "-- IPAddress: %ls", *IpAddr->ToString(true));
+	UE_LOGF(LogSockets, Verbose, "-- ConnectionActive: %i, Connecting: %i, SessionError: %i, UsingRelay: %i",
 		SessionInfo.m_bConnectionActive, SessionInfo.m_bConnecting, SessionInfo.m_eP2PSessionError,
 		SessionInfo.m_bUsingRelay);
-	UE_LOG(LogSockets, Verbose, TEXT("-- QueuedBytes: %i, QueuedPackets: %i"), SessionInfo.m_nBytesQueuedForSend,
+	UE_LOGF(LogSockets, Verbose, "-- QueuedBytes: %i, QueuedPackets: %i", SessionInfo.m_nBytesQueuedForSend,
 		SessionInfo.m_nPacketsQueuedForSend);
 }
 
@@ -796,16 +796,16 @@ void FSocketSubsystemSteam::DumpSteamP2PSessionInfo(P2PSessionState_t& SessionIn
  */
 void FSocketSubsystemSteam::DumpAllOpenSteamSessions()
 {
-	UE_LOG(LogSockets, Verbose, TEXT("Current Connection Info: "));
+	UE_LOGF(LogSockets, Verbose, "Current Connection Info: ");
 	for (TMap<uint64, FSteamP2PConnectionInfo>::TConstIterator It(AcceptedConnections); It; ++It)
 	{
-		UE_LOG(LogSockets, Verbose, TEXT("- Connection %llu"), It->Key);
-		UE_LOG(LogSockets, Verbose, TEXT("--  Last Update Time: %f"), It->Value.LastReceivedTime);
+		UE_LOGF(LogSockets, Verbose, "- Connection %llu", It->Key);
+		UE_LOGF(LogSockets, Verbose, "--  Last Update Time: %f", It->Value.LastReceivedTime);
 		FString ConnectedChannels(TEXT(""));
 		for (int32 i = 0; i < It->Value.ConnectedChannels.Num(); ++i)
 		{
 			ConnectedChannels = FString::Printf(TEXT("%s %d"), *ConnectedChannels, It->Value.ConnectedChannels[i]);
 		}
-		UE_LOG(LogSockets, Verbose, TEXT("--  Channels:%s"), *ConnectedChannels);
+		UE_LOGF(LogSockets, Verbose, "--  Channels:%ls", *ConnectedChannels);
 	}
 }

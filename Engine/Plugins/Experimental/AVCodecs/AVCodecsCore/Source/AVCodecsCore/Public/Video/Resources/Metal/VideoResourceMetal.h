@@ -10,7 +10,12 @@
 #include "Video/VideoResource.h"
 #include "Containers/ResourceArray.h"
 
+#if PLATFORM_MAC
+#include "Mac/MacSystemIncludes.h"
+#endif
+
 THIRD_PARTY_INCLUDES_START
+#include <CoreVideo/CoreVideo.h>
 #include "MetalInclude.h"
 THIRD_PARTY_INCLUDES_END
 
@@ -32,6 +37,7 @@ class FVideoResourceMetal : public TVideoResource<FVideoContextMetal>
 {
 private:
     MTL::Texture* Raw;
+	MTL::Buffer* StagingBuffer;
 
 public:
 	static AVCODECSCORE_API FVideoDescriptor GetDescriptorFrom(TSharedRef<FAVDevice> const& Device, MTL::Texture* Raw);
@@ -44,6 +50,12 @@ public:
 	AVCODECSCORE_API FAVResult CopyFrom(CVPixelBufferRef Other);
     
 	AVCODECSCORE_API virtual FAVResult Validate() const override;
+
+	// Non-copyable and non-movable to prevent double-release of Metal resources.
+	FVideoResourceMetal(FVideoResourceMetal const&) = delete;
+	FVideoResourceMetal(FVideoResourceMetal&&) = delete;
+	FVideoResourceMetal& operator=(FVideoResourceMetal const&) = delete;
+	FVideoResourceMetal& operator=(FVideoResourceMetal&&) = delete;
 };
 
 DECLARE_TYPEID(FVideoContextMetal, AVCODECSCORE_API);

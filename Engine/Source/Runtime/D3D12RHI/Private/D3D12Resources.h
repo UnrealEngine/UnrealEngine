@@ -22,7 +22,6 @@ class FD3D12Resource;
 class FD3D12StateCache;
 class FD3D12CommandListManager;
 class FD3D12CommandContext;
-class FD3D12SegListAllocator;
 class FD3D12PoolAllocator;
 struct FD3D12ComputePipelineState;
 struct FD3D12WorkGraphPipelineState;
@@ -69,7 +68,7 @@ public:
 	{}
 };
 
-class FD3D12Heap : public FThreadSafeRefCountedObject, public FD3D12DeviceChild, public FD3D12MultiNodeGPUObject
+class FD3D12Heap : public FRefCountedObject, public FD3D12DeviceChild, public FD3D12MultiNodeGPUObject
 {
 public:
 	FD3D12Heap(FD3D12Device* Parent, FRHIGPUMask VisibleNodes, HeapId InTraceParentHeapId = EMemoryTraceRootHeap::VideoMemory);
@@ -177,7 +176,7 @@ struct FD3D12ResourceDesc : public TZeroedStruct<FD3D12ResourceDesc>, D3D12_RESO
 #endif
 };
 
-class FD3D12Resource : public FThreadSafeRefCountedObject, public FD3D12DeviceChild, public FD3D12MultiNodeGPUObject
+class FD3D12Resource : public UE::Private::FQueryableRefCountedObject, public FD3D12DeviceChild, public FD3D12MultiNodeGPUObject
 {
 	friend class FD3D12Buffer;
 private:
@@ -597,32 +596,6 @@ struct FD3D12BuddyAllocatorPrivateData
 	}
 };
 
-struct FD3D12BlockAllocatorPrivateData
-{
-	uint64 FrameFence;
-	uint32 BucketIndex;
-	uint32 Offset;
-	FD3D12Resource* ResourceHeap;
-
-	void Init()
-	{
-		FrameFence = 0;
-		BucketIndex = 0;
-		Offset = 0;
-		ResourceHeap = nullptr;
-	}
-};
-
-struct FD3D12SegListAllocatorPrivateData
-{
-	uint32 Offset;
-
-	void Init()
-	{
-		Offset = 0;
-	}
-};
-
 struct FD3D12PoolAllocatorPrivateData
 {
 	FRHIPoolAllocationData PoolData;
@@ -656,7 +629,6 @@ public:
 	enum EAllocatorType : uint8
 	{
 		AT_Default, // FD3D12BaseAllocatorType
-		AT_SegList, // FD3D12SegListAllocator
 		AT_Pool,	// FD3D12PoolAllocator
 		AT_Unknown = 0xff
 	};
@@ -681,7 +653,6 @@ public:
 	void SetResource(FD3D12Resource* Value);
 
 	void SetAllocator       (FD3D12BaseAllocatorType* Value) { Allocator        = Value; AllocatorType = AT_Default; }
-	void SetSegListAllocator(FD3D12SegListAllocator*  Value) { SegListAllocator = Value; AllocatorType = AT_SegList; }
 	void SetPoolAllocator   (FD3D12PoolAllocator*     Value) { PoolAllocator    = Value; AllocatorType = AT_Pool;    }
 
 	void ClearAllocator() { Allocator = nullptr; AllocatorType = AT_Unknown; }
@@ -695,7 +666,6 @@ public:
 	ResourceLocationType               GetType                       () const { return Type;                                                 }
 	EAllocatorType                     GetAllocatorType              () const { return AllocatorType;                                        }
 	FD3D12BaseAllocatorType*           GetAllocator                  ()       { check(AT_Default == AllocatorType); return Allocator;        }
-	FD3D12SegListAllocator*            GetSegListAllocator           ()       { check(AT_SegList == AllocatorType); return SegListAllocator; }
 	FD3D12PoolAllocator*               GetPoolAllocator              ()       { check(AT_Pool == AllocatorType);    return PoolAllocator;    }
 	FD3D12Resource*                    GetResource                   () const { return UnderlyingResource;                                   }
 	void*                              GetMappedBaseAddress          () const { return MappedBaseAddress;                                    }
@@ -703,8 +673,6 @@ public:
 	uint64                             GetOffsetFromBaseOfResource   () const { return OffsetFromBaseOfResource;                             }
 	uint64                             GetSize                       () const { return Size;                                                 }
 	FD3D12BuddyAllocatorPrivateData&   GetBuddyAllocatorPrivateData  ()       { return AllocatorData.BuddyAllocatorPrivateData;              }
-	FD3D12BlockAllocatorPrivateData&   GetBlockAllocatorPrivateData  ()       { return AllocatorData.BlockAllocatorPrivateData;              }
-	FD3D12SegListAllocatorPrivateData& GetSegListAllocatorPrivateData()       { return AllocatorData.SegListAllocatorPrivateData;            }
 	FD3D12PoolAllocatorPrivateData&    GetPoolAllocatorPrivateData   ()       { return AllocatorData.PoolAllocatorPrivateData;               }
 
 	// Pool allocation specific functions
@@ -755,10 +723,13 @@ public:
 		SetGPUVirtualAddress(GPUBase + Offset);
 	}
 
+#if D3D12RHI_SUPPORTS_ALIASED_RHI_RESOURCES
 	// XR plugins alias textures so this allows 2+ resource locations to reference the same underlying
 	// resource. We should avoid this as much as possible as it requires expensive reference counting and
 	// it complicates the resource ownership model.
 	static void Alias(FD3D12ResourceLocation& Destination, FD3D12ResourceLocation& Source);
+#endif
+
 	static void ReferenceNode(FD3D12Device* NodeDevice, FD3D12ResourceLocation& Destination, FD3D12ResourceLocation& Source);
 	bool IsAliased() const
 	{
@@ -796,7 +767,6 @@ private:
 	union
 	{
 		FD3D12BaseAllocatorType* Allocator;
-		FD3D12SegListAllocator* SegListAllocator;
 		FD3D12PoolAllocator* PoolAllocator;
 	};
 
@@ -804,8 +774,6 @@ private:
 	union PrivateAllocatorData
 	{
 		FD3D12BuddyAllocatorPrivateData BuddyAllocatorPrivateData;
-		FD3D12BlockAllocatorPrivateData BlockAllocatorPrivateData;
-		FD3D12SegListAllocatorPrivateData SegListAllocatorPrivateData;
 		FD3D12PoolAllocatorPrivateData PoolAllocatorPrivateData;
 	} AllocatorData;
 
@@ -926,6 +894,11 @@ public:
 		}
 	}
 
+	D3D12_GPU_VIRTUAL_ADDRESS GetGPUVirtualAddress() const
+	{
+		return ResourceLocation.GetGPUVirtualAddress();
+	}
+
 	FD3D12ResourceLocation ResourceLocation;
 
 public:
@@ -948,7 +921,7 @@ class FD3D12UniformBuffer;
 struct ID3D12UniformBufferUpdateListener
 {
 	virtual void RemoveListener(FD3D12UniformBuffer* InUniformBufferToRemove) = 0;
-	virtual void UniformBufferUpdated(FRHICommandListBase& CmdList, FD3D12UniformBuffer* InUpdatedUniformBuffer) = 0;
+	virtual void UniformBufferUpdated(const FD3D12ContextArray& Contexts, FD3D12UniformBuffer* InUpdatedUniformBuffer) = 0;
 };
 
 /** Uniform buffer resource class. */
@@ -958,9 +931,7 @@ private:
 	mutable FCriticalSection UpdateListenersCS;
 	TArray<ID3D12UniformBufferUpdateListener*> UpdateListeners;
 public:
-#if D3D12RHI_USE_CONSTANT_BUFFER_VIEWS
 	class FD3D12ConstantBufferView* View = nullptr;
-#endif
 
 	/** The D3D12 constant buffer resource */
 	FD3D12ResourceLocation ResourceLocation;
@@ -978,6 +949,8 @@ public:
 
 	virtual ~FD3D12UniformBuffer();
 
+	virtual FRHIDescriptorHandle GetBindlessHandle() const override;
+
 	// Provides public non-const access to ResourceTable.
 	// @todo refactor uniform buffers to perform updates as a member function, so this isn't necessary.
 	TArray<TRefCountPtr<FRHIResource>>& GetResourceTable() { return ResourceTable; }
@@ -992,9 +965,9 @@ public:
 	void RemoveUpdateListener(ID3D12UniformBufferUpdateListener* InUpdateListener)
 	{
 		FScopeLock Lock(&UpdateListenersCS);
-		uint32 Removed = UpdateListeners.Remove(InUpdateListener);
 
-		checkf(Removed == 1, TEXT("Should have exactly one registered listener during remove (same listener shouldn't registered twice and we shouldn't call this if not registered"));
+		// During dtor cleanup the Remove can be called on the same element multiple times
+		UpdateListeners.Remove(InUpdateListener);
 	}
 
 	bool HasListeners() const
@@ -1003,12 +976,12 @@ public:
 		return UpdateListeners.Num() != 0;
 	}
 
-	void UniformBufferUpdated(FRHICommandListBase& CmdList)
+	void UniformBufferUpdated(const FD3D12ContextArray& Contexts)
 	{
 		FScopeLock Lock(&UpdateListenersCS);
 		for (ID3D12UniformBufferUpdateListener* UpdateListener : UpdateListeners)
 		{
-			UpdateListener->UniformBufferUpdated(CmdList, this);
+			UpdateListener->UniformBufferUpdated(Contexts, this);
 		}
 	}
 };
@@ -1063,17 +1036,17 @@ public:
 	void ReleaseOwnership();
 
 	// IRefCountedObject interface.
-	virtual FReturnedRefCountValue AddRef() const
+	virtual void AddRef() const override final
 	{
-		return FReturnedRefCountValue{FRHIResource::AddRef()};
+		FRHIResource::AddRef();
 	}
-	virtual uint32 Release() const
+	virtual FReturnedRefCountValue Release() const override final
 	{
-		return FRHIResource::Release();
+		return FReturnedRefCountValue{ FRHIResource::Release() };
 	}
-	virtual uint32 GetRefCount() const
+	virtual FReturnedRefCountValue GetRefCount() const override final
 	{
-		return FRHIResource::GetRefCount();
+		return FReturnedRefCountValue{ FRHIResource::GetRefCount() };
 	}
 
 	static void GetResourceDescAndAlignment(const FRHIBufferCreateDesc& CreateDesc, D3D12_RESOURCE_DESC& ResourceDesc, uint32& Alignment);

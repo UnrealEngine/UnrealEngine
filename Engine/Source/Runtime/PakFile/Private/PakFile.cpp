@@ -305,7 +305,7 @@ void FPakFile::Initialize(FArchive& Reader, bool bLoadIndex)
 
 	if (bShouldLoad)
 	{
-		UE_CLOG(Info.Magic != FPakInfo::PakFile_Magic, LogPakFile, Fatal, TEXT("Trailing magic number (%ud) in '%s' is different than the expected one. Verify your installation."), Info.Magic, *PakFilename);
+		UE_CLOGF(Info.Magic != FPakInfo::PakFile_Magic, LogPakFile, Fatal, "Trailing magic number (%ud) in '%ls' is different than the expected one. Verify your installation.", Info.Magic, *PakFilename);
 		UE_CLOG(!(Info.Version >= FPakInfo::PakFile_Version_Initial && Info.Version <= CompatibleVersion), LogPakFile, Fatal, TEXT("Invalid pak file version (%d) in '%s'. Verify your installation."), Info.Version, *PakFilename);
 		UE_CLOG(!(Info.IndexOffset >= 0 && Info.IndexOffset < CachedTotalSize), LogPakFile, Fatal, TEXT("Index offset for pak file '%s' is invalid (%lld is bigger than file size %lld)"), *PakFilename, Info.IndexOffset, CachedTotalSize);
 		UE_CLOG(!((Info.IndexOffset + Info.IndexSize) >= 0 && (Info.IndexOffset + Info.IndexSize) <= CachedTotalSize), LogPakFile, Fatal, TEXT("Index end offset for pak file '%s' is invalid (%lld)"), *PakFilename, Info.IndexOffset + Info.IndexSize);
@@ -367,7 +367,7 @@ void FPakFile::LoadIndex(FArchive& Reader)
 			if (!LoadIndexInternal(Reader, DirectoryIndex, DirectoryTreeIndex, PrunedDirectoryIndex, PrunedDirectoryTreeIndex,
 				bStoreDirectoryTMap, bStoreDirectoryTree))
 			{
-				UE_LOG(LogPakFile, Fatal, TEXT("Corrupt pak index detected on pak file: %s"), *PakFilename);
+				UE_LOGF(LogPakFile, Fatal, "Corrupt pak index detected on pak file: %ls", *PakFilename);
 			}
 		}
 	}
@@ -380,7 +380,7 @@ void FPakFile::LoadIndex(FArchive& Reader)
 			// Index loading failed. Try again
 			if (!LoadLegacyIndex(Reader, LoadedTMap))
 			{
-				UE_LOG(LogPakFile, Fatal, TEXT("Corrupt pak index detected on pak file: %s"), *PakFilename);
+				UE_LOGF(LogPakFile, Fatal, "Corrupt pak index detected on pak file: %ls", *PakFilename);
 			}
 		}
 #if ENABLE_PAKFILE_USE_DIRECTORY_TREE
@@ -418,7 +418,7 @@ bool FPakFile::LoadIndexInternal(FArchive& Reader, FDirectoryIndex& OutDirectory
 		IndexEndPosition.InvalidOrGreaterThan(CachedTotalSize) ||
 		IntFitsIn<int32>(Info.IndexSize) == false)
 	{
-		UE_LOG(LogPakFile, Fatal, TEXT("Corrupted index offset in pak file."));
+		UE_LOGF(LogPakFile, Fatal, "Corrupted index offset in pak file.");
 		return false;
 	}
 
@@ -435,14 +435,14 @@ bool FPakFile::LoadIndexInternal(FArchive& Reader, FDirectoryIndex& OutDirectory
 		SCOPED_BOOT_TIMING("PakFile_HashPrimaryIndex");
 		if (!DecryptAndValidateIndex(Reader, PrimaryIndexData, Info.IndexHash, ComputedHash))
 		{
-			UE_LOG(LogPakFile, Log, TEXT("Corrupt pak PrimaryIndex detected!"));
-			UE_LOG(LogPakFile, Log, TEXT(" Filename: %s"), *PakFilename);
-			UE_LOG(LogPakFile, Log, TEXT(" Encrypted: %d"), Info.bEncryptedIndex);
-			UE_LOG(LogPakFile, Log, TEXT(" Total Size: %lld"), Reader.TotalSize());
-			UE_LOG(LogPakFile, Log, TEXT(" Index Offset: %lld"), Info.IndexOffset);
-			UE_LOG(LogPakFile, Log, TEXT(" Index Size: %lld"), Info.IndexSize);
-			UE_LOG(LogPakFile, Log, TEXT(" Stored Index Hash: %s"), *Info.IndexHash.ToString());
-			UE_LOG(LogPakFile, Log, TEXT(" Computed Index Hash: %s"), *ComputedHash.ToString());
+			UE_LOGF(LogPakFile, Log, "Corrupt pak PrimaryIndex detected!");
+			UE_LOGF(LogPakFile, Log, " Filename: %ls", *PakFilename);
+			UE_LOGF(LogPakFile, Log, " Encrypted: %d", Info.bEncryptedIndex);
+			UE_LOGF(LogPakFile, Log, " Total Size: %lld", Reader.TotalSize());
+			UE_LOGF(LogPakFile, Log, " Index Offset: %lld", Info.IndexOffset);
+			UE_LOGF(LogPakFile, Log, " Index Size: %lld", Info.IndexSize);
+			UE_LOGF(LogPakFile, Log, " Stored Index Hash: %ls", *Info.IndexHash.ToString());
+			UE_LOGF(LogPakFile, Log, " Computed Index Hash: %ls", *ComputedHash.ToString());
 			return false;
 		}
 	}
@@ -457,7 +457,7 @@ bool FPakFile::LoadIndexInternal(FArchive& Reader, FDirectoryIndex& OutDirectory
 	// we just sanity check it to prevent operating on massive buffers and risking overflows.
 	if (MountPoint.Len() > 65535)
 	{
-		UE_LOG(LogPakFile, Error, TEXT("Corrupt pak index data: MountPoint path is longer than 65k"));
+		UE_LOGF(LogPakFile, Error, "Corrupt pak index data: MountPoint path is longer than 65k");
 		return false;
 	}
 
@@ -465,7 +465,7 @@ bool FPakFile::LoadIndexInternal(FArchive& Reader, FDirectoryIndex& OutDirectory
 	PrimaryIndexReader << NumEntries;
 	if (NumEntries < 0)
 	{
-		UE_LOG(LogPakFile, Error, TEXT("Corrupt pak index data: Negative entries count in pak file."));
+		UE_LOGF(LogPakFile, Error, "Corrupt pak index data: Negative entries count in pak file.");
 		return false;
 	}
 	PrimaryIndexReader << PathHashSeed;
@@ -505,8 +505,8 @@ bool FPakFile::LoadIndexInternal(FArchive& Reader, FDirectoryIndex& OutDirectory
 	if (FilesNum < 0)
 	{
 		// Should not be possible for any values in the PrimaryIndex to be invalid, since we verified the index hash
-		UE_LOG(LogPakFile, Log, TEXT("Corrupt pak PrimaryIndex detected!"));
-		UE_LOG(LogPakFile, Log, TEXT(" FilesNum: %d"), FilesNum);
+		UE_LOGF(LogPakFile, Log, "Corrupt pak PrimaryIndex detected!");
+		UE_LOGF(LogPakFile, Log, " FilesNum: %d", FilesNum);
 		return false;
 	}
 	Files.SetNum(FilesNum);
@@ -551,9 +551,9 @@ bool FPakFile::LoadIndexInternal(FArchive& Reader, FDirectoryIndex& OutDirectory
 	else
 	{
 		// It should not be possible for PrimaryIndexes to be built without a PathHashIndex AND without a FullDirectoryIndex; CreatePakFile in UnrealPak.exe has a check statement for it.
-		UE_LOG(LogPakFile, Log, TEXT("Corrupt pak PrimaryIndex detected!"));
-		UE_LOG(LogPakFile, Log, TEXT(" bReaderHasPathHashIndex: false"));
-		UE_LOG(LogPakFile, Log, TEXT(" bReaderHasFullDirectoryIndex: false"));
+		UE_LOGF(LogPakFile, Log, "Corrupt pak PrimaryIndex detected!");
+		UE_LOGF(LogPakFile, Log, " bReaderHasPathHashIndex: false");
+		UE_LOGF(LogPakFile, Log, " bReaderHasFullDirectoryIndex: false");
 		return false;
 	}
 
@@ -569,11 +569,11 @@ bool FPakFile::LoadIndexInternal(FArchive& Reader, FDirectoryIndex& OutDirectory
 			IntFitsIn<int32>(PathHashIndexSize) == false)
 		{
 			// Should not be possible for these values (which came from the PrimaryIndex) to be invalid, since we verified the index hash of the PrimaryIndex
-			UE_LOG(LogPakFile, Log, TEXT("Corrupt pak PrimaryIndex detected!"));
-			UE_LOG(LogPakFile, Log, TEXT(" Filename: %s"), *PakFilename);
-			UE_LOG(LogPakFile, Log, TEXT(" Total Size: %lld"), Reader.TotalSize());
-			UE_LOG(LogPakFile, Log, TEXT(" PathHashIndexOffset : %lld"), PathHashIndexOffset);
-			UE_LOG(LogPakFile, Log, TEXT(" PathHashIndexSize: %lld"), PathHashIndexSize);
+			UE_LOGF(LogPakFile, Log, "Corrupt pak PrimaryIndex detected!");
+			UE_LOGF(LogPakFile, Log, " Filename: %ls", *PakFilename);
+			UE_LOGF(LogPakFile, Log, " Total Size: %lld", Reader.TotalSize());
+			UE_LOGF(LogPakFile, Log, " PathHashIndexOffset : %lld", PathHashIndexOffset);
+			UE_LOGF(LogPakFile, Log, " PathHashIndexSize: %lld", PathHashIndexSize);
 			return false;
 		}
 		Reader.Seek(PathHashIndexOffset);
@@ -587,14 +587,14 @@ bool FPakFile::LoadIndexInternal(FArchive& Reader, FDirectoryIndex& OutDirectory
 			SCOPED_BOOT_TIMING("PakFile_HashPathHashIndex");
 			if (!DecryptAndValidateIndex(Reader, PathHashIndexData, PathHashIndexHash, ComputedHash))
 			{
-				UE_LOG(LogPakFile, Log, TEXT("Corrupt pak PathHashIndex detected!"));
-				UE_LOG(LogPakFile, Log, TEXT(" Filename: %s"), *PakFilename);
-				UE_LOG(LogPakFile, Log, TEXT(" Encrypted: %d"), Info.bEncryptedIndex);
-				UE_LOG(LogPakFile, Log, TEXT(" Total Size: %lld"), Reader.TotalSize());
-				UE_LOG(LogPakFile, Log, TEXT(" Index Offset: %lld"), FullDirectoryIndexOffset);
-				UE_LOG(LogPakFile, Log, TEXT(" Index Size: %lld"), FullDirectoryIndexSize);
-				UE_LOG(LogPakFile, Log, TEXT(" Stored Index Hash: %s"), *PathHashIndexHash.ToString());
-				UE_LOG(LogPakFile, Log, TEXT(" Computed Index Hash: %s"), *ComputedHash.ToString());
+				UE_LOGF(LogPakFile, Log, "Corrupt pak PathHashIndex detected!");
+				UE_LOGF(LogPakFile, Log, " Filename: %ls", *PakFilename);
+				UE_LOGF(LogPakFile, Log, " Encrypted: %d", Info.bEncryptedIndex);
+				UE_LOGF(LogPakFile, Log, " Total Size: %lld", Reader.TotalSize());
+				UE_LOGF(LogPakFile, Log, " Index Offset: %lld", FullDirectoryIndexOffset);
+				UE_LOGF(LogPakFile, Log, " Index Size: %lld", FullDirectoryIndexSize);
+				UE_LOGF(LogPakFile, Log, " Stored Index Hash: %ls", *PathHashIndexHash.ToString());
+				UE_LOGF(LogPakFile, Log, " Computed Index Hash: %ls", *ComputedHash.ToString());
 				return false;
 			}
 		}
@@ -629,11 +629,11 @@ bool FPakFile::LoadIndexInternal(FArchive& Reader, FDirectoryIndex& OutDirectory
 			IntFitsIn<int32>(FullDirectoryIndexSize) == false)
 		{
 			// Should not be possible for these values (which came from the PrimaryIndex) to be invalid, since we verified the index hash of the PrimaryIndex
-			UE_LOG(LogPakFile, Log, TEXT("Corrupt pak PrimaryIndex detected!"));
-			UE_LOG(LogPakFile, Log, TEXT(" Filename: %s"), *PakFilename);
-			UE_LOG(LogPakFile, Log, TEXT(" Total Size: %lld"), Reader.TotalSize());
-			UE_LOG(LogPakFile, Log, TEXT(" FullDirectoryIndexOffset : %lld"), FullDirectoryIndexOffset );
-			UE_LOG(LogPakFile, Log, TEXT(" FullDirectoryIndexSize: %lld"), FullDirectoryIndexSize);
+			UE_LOGF(LogPakFile, Log, "Corrupt pak PrimaryIndex detected!");
+			UE_LOGF(LogPakFile, Log, " Filename: %ls", *PakFilename);
+			UE_LOGF(LogPakFile, Log, " Total Size: %lld", Reader.TotalSize());
+			UE_LOGF(LogPakFile, Log, " FullDirectoryIndexOffset : %lld", FullDirectoryIndexOffset );
+			UE_LOGF(LogPakFile, Log, " FullDirectoryIndexSize: %lld", FullDirectoryIndexSize);
 			return false;
 		}
 		TArray<uint8> FullDirectoryIndexData;
@@ -648,14 +648,14 @@ bool FPakFile::LoadIndexInternal(FArchive& Reader, FDirectoryIndex& OutDirectory
 			SCOPED_BOOT_TIMING("PakFile_HashDirectoryIndex");
 			if (!DecryptAndValidateIndex(Reader, FullDirectoryIndexData, FullDirectoryIndexHash, ComputedHash))
 			{
-				UE_LOG(LogPakFile, Log, TEXT("Corrupt pak FullDirectoryIndex detected!"));
-				UE_LOG(LogPakFile, Log, TEXT(" Filename: %s"), *PakFilename);
-				UE_LOG(LogPakFile, Log, TEXT(" Encrypted: %d"), Info.bEncryptedIndex);
-				UE_LOG(LogPakFile, Log, TEXT(" Total Size: %lld"), Reader.TotalSize());
-				UE_LOG(LogPakFile, Log, TEXT(" Index Offset: %lld"), FullDirectoryIndexOffset);
-				UE_LOG(LogPakFile, Log, TEXT(" Index Size: %lld"), FullDirectoryIndexSize);
-				UE_LOG(LogPakFile, Log, TEXT(" Stored Index Hash: %s"), *FullDirectoryIndexHash.ToString());
-				UE_LOG(LogPakFile, Log, TEXT(" Computed Index Hash: %s"), *ComputedHash.ToString());
+				UE_LOGF(LogPakFile, Log, "Corrupt pak FullDirectoryIndex detected!");
+				UE_LOGF(LogPakFile, Log, " Filename: %ls", *PakFilename);
+				UE_LOGF(LogPakFile, Log, " Encrypted: %d", Info.bEncryptedIndex);
+				UE_LOGF(LogPakFile, Log, " Total Size: %lld", Reader.TotalSize());
+				UE_LOGF(LogPakFile, Log, " Index Offset: %lld", FullDirectoryIndexOffset);
+				UE_LOGF(LogPakFile, Log, " Index Size: %lld", FullDirectoryIndexSize);
+				UE_LOGF(LogPakFile, Log, " Stored Index Hash: %ls", *FullDirectoryIndexHash.ToString());
+				UE_LOGF(LogPakFile, Log, " Computed Index Hash: %ls", *ComputedHash.ToString());
 				return false;
 			}
 		}
@@ -795,7 +795,7 @@ bool FPakFile::LoadLegacyIndex(FArchive& Reader, FDirectoryIndex& OutDirectoryTM
 		IndexEndPosition.InvalidOrGreaterThan(CachedTotalSize) ||
 		IntFitsIn<int32>(Info.IndexSize) == false)
 	{
-		UE_LOG(LogPakFile, Fatal, TEXT("Corrupted index offset/size in pak file."));
+		UE_LOGF(LogPakFile, Fatal, "Corrupted index offset/size in pak file.");
 		return false;
 	}
 
@@ -808,14 +808,14 @@ bool FPakFile::LoadLegacyIndex(FArchive& Reader, FDirectoryIndex& OutDirectoryTM
 	FSHAHash ComputedHash;
 	if (!DecryptAndValidateIndex(Reader, IndexData, Info.IndexHash, ComputedHash))
 	{
-		UE_LOG(LogPakFile, Log, TEXT("Corrupt pak index detected!"));
-		UE_LOG(LogPakFile, Log, TEXT(" Filename: %s"), *PakFilename);
-		UE_LOG(LogPakFile, Log, TEXT(" Encrypted: %d"), Info.bEncryptedIndex);
-		UE_LOG(LogPakFile, Log, TEXT(" Total Size: %lld"), Reader.TotalSize());
-		UE_LOG(LogPakFile, Log, TEXT(" Index Offset: %lld"), Info.IndexOffset);
-		UE_LOG(LogPakFile, Log, TEXT(" Index Size: %lld"), Info.IndexSize);
-		UE_LOG(LogPakFile, Log, TEXT(" Stored Index Hash: %s"), *Info.IndexHash.ToString());
-		UE_LOG(LogPakFile, Log, TEXT(" Computed Index Hash: %s"), *ComputedHash.ToString());
+		UE_LOGF(LogPakFile, Log, "Corrupt pak index detected!");
+		UE_LOGF(LogPakFile, Log, " Filename: %ls", *PakFilename);
+		UE_LOGF(LogPakFile, Log, " Encrypted: %d", Info.bEncryptedIndex);
+		UE_LOGF(LogPakFile, Log, " Total Size: %lld", Reader.TotalSize());
+		UE_LOGF(LogPakFile, Log, " Index Offset: %lld", Info.IndexOffset);
+		UE_LOGF(LogPakFile, Log, " Index Size: %lld", Info.IndexSize);
+		UE_LOGF(LogPakFile, Log, " Stored Index Hash: %ls", *Info.IndexHash.ToString());
+		UE_LOGF(LogPakFile, Log, " Computed Index Hash: %ls", *ComputedHash.ToString());
 		return false;
 	}
 
@@ -831,14 +831,14 @@ bool FPakFile::LoadLegacyIndex(FArchive& Reader, FDirectoryIndex& OutDirectoryTM
 	// we just sanity check it to prevent operating on massive buffers and risking overflows.
 	if (MountPoint.Len() > 65535)
 	{
-		UE_LOG(LogPakFile, Error, TEXT("Corrupt pak index data: MountPoint path is longer than 65k"));
+		UE_LOGF(LogPakFile, Error, "Corrupt pak index data: MountPoint path is longer than 65k");
 		return false;
 	}
 	IndexReader << NumEntries;
 
 	if (NumEntries < 0)
 	{
-		UE_LOG(LogPakFile, Error, TEXT("Corrupt pak index data: NumEntries is negative"));
+		UE_LOGF(LogPakFile, Error, "Corrupt pak index data: NumEntries is negative");
 		return false;
 	}
 
@@ -1924,7 +1924,7 @@ const FPakDirectory* FPakFile::FindPrunedDirectoryInIndexInternal(const FString&
 			if ((PakDirectory != nullptr) != (IndexedResult != nullptr) ||
 				(PakDirectory && PakDirectory->Num() != IndexedResult->Num()))
 			{
-				UE_LOG(LogPakFile, Fatal, TEXT("Mismatch between directoryindex and directorytreeindex search when searching for [%s] in pak [%s]"),
+				UE_LOGF(LogPakFile, Fatal, "Mismatch between directoryindex and directorytreeindex search when searching for [%ls] in pak [%ls]",
 					*FString(RelativePathFromMount), *GetFilename());
 			}
 		}
@@ -1940,7 +1940,7 @@ const FPakDirectory* FPakFile::FindPrunedDirectoryInIndexInternal(const FString&
 
 bool FPakFile::Check()
 {
-	UE_LOG(LogPakFile, Display, TEXT("Checking pak file \"%s\". This may take a while..."), *PakFilename);
+	UE_LOGF(LogPakFile, Display, "Checking pak file \"%ls\". This may take a while...", *PakFilename);
 	double StartTime = FPlatformTime::Seconds();
 
 	FSharedPakReader PakReader = GetSharedReader(nullptr);
@@ -2001,7 +2001,7 @@ bool FPakFile::Check()
 			const FPakEntry& EntryFromIndex = It.Info();
 			if (EntryFromIndex.IsDeleteRecord())
 			{
-				UE_LOG(LogPakFile, Verbose, TEXT("%s Deleted."), GetEntryName(It));
+				UE_LOGF(LogPakFile, Verbose, "%ls Deleted.", GetEntryName(It));
 				continue;
 			}
 
@@ -2012,7 +2012,7 @@ bool FPakFile::Check()
 			EntryFromPayload.Serialize(PakReader.GetArchive(), GetInfo().Version);
 			if (!EntryFromPayload.IndexDataEquals(EntryFromIndex))
 			{
-				UE_LOG(LogPakFile, Error, TEXT("Index FPakEntry does not match Payload FPakEntry for %s."), GetEntryName(It));
+				UE_LOGF(LogPakFile, Error, "Index FPakEntry does not match Payload FPakEntry for %ls.", GetEntryName(It));
 				ErrorCount++;
 			}
 			PakReader->Serialize(FileContents, EntryFromIndex.Size);
@@ -2021,28 +2021,28 @@ bool FPakFile::Check()
 			FSHA1::HashBuffer(FileContents, EntryFromIndex.Size, TestHash);
 			if (FMemory::Memcmp(TestHash, EntryFromPayload.Hash, sizeof(TestHash)) != 0)
 			{
-				UE_LOG(LogPakFile, Error, TEXT("Hash mismatch for %s."), GetEntryName(It));
+				UE_LOGF(LogPakFile, Error, "Hash mismatch for %ls.", GetEntryName(It));
 				ErrorCount++;
 			}
 			else
 			{
-				UE_LOG(LogPakFile, Verbose, TEXT("%s OK. [%s]"), GetEntryName(It), *Info.GetCompressionMethod(EntryFromIndex.CompressionMethodIndex).ToString());
+				UE_LOGF(LogPakFile, Verbose, "%ls OK. [%ls]", GetEntryName(It), *Info.GetCompressionMethod(EntryFromIndex.CompressionMethodIndex).ToString());
 			}
 			FMemory::Free(FileContents);
 		}
 		if (ErrorCount == 0)
 		{
-			UE_LOG(LogPakFile, Display, TEXT("Pak file \"%s\" healthy, %d files checked."), *PakFilename, FileCount);
+			UE_LOGF(LogPakFile, Display, "Pak file \"%ls\" healthy, %d files checked.", *PakFilename, FileCount);
 		}
 		else
 		{
-			UE_LOG(LogPakFile, Display, TEXT("Pak file \"%s\" corrupted (%d errors out of %d files checked.)."), *PakFilename, ErrorCount, FileCount);
+			UE_LOGF(LogPakFile, Display, "Pak file \"%ls\" corrupted (%d errors out of %d files checked.).", *PakFilename, ErrorCount, FileCount);
 		}
 	}
 
 	double EndTime = FPlatformTime::Seconds();
 	double ElapsedTime = EndTime - StartTime;
-	UE_LOG(LogPakFile, Display, TEXT("Pak file \"%s\" checked in %.2fs"), *PakFilename, ElapsedTime);
+	UE_LOGF(LogPakFile, Display, "Pak file \"%ls\" checked in %.2fs", *PakFilename, ElapsedTime);
 
 	return ErrorCount == 0;
 }
@@ -2146,8 +2146,7 @@ void FPakFile::ValidateDirectorySearch(const TSet<FString>& FullFoundFiles, cons
 
 	// TODO: Restore this as an Error once we modify IPlatformFile::IterateDirectoryRecursively to declare its filefilter so we can ignore the spurious
 	// discovered files that are not part of the fully filtered query
-	UE_LOG(LogPakFile, Error, TEXT("FindPrunedFilesAtPath('%s') for PakFile '%s' found a different list in the FullDirectory than in the PrunedDirectory. ")
-		TEXT("Change the calling code or add the files to Engine:[Pak]:WildcardsToKeepInPakStringIndex or Engine:[Pak]:IndexValidationIgnore."),
+	UE_LOGF(LogPakFile, Error, "FindPrunedFilesAtPath('%ls') for PakFile '%ls' found a different list in the FullDirectory than in the PrunedDirectory. " "Change the calling code or add the files to Engine:[Pak]:WildcardsToKeepInPakStringIndex or Engine:[Pak]:IndexValidationIgnore.",
 		InPath, *PakFilename);
 
 #if !NO_LOGGING && !UE_BUILD_SHIPPING
@@ -2169,7 +2168,7 @@ void FPakFile::ValidateDirectorySearch(const TSet<FString>& FullFoundFiles, cons
 	}
 	if (bShouldLogCallstack)
 	{
-		UE_LOG(LogPakFile, Warning, TEXT("Callstack of FindPrunedFilesAtPath('%s'):"), InPath);
+		UE_LOGF(LogPakFile, Warning, "Callstack of FindPrunedFilesAtPath('%ls'):", InPath);
 		FDebug::DumpStackTraceToLog(ELogVerbosity::Warning);
 	}
 #endif
@@ -2178,15 +2177,15 @@ void FPakFile::ValidateDirectorySearch(const TSet<FString>& FullFoundFiles, cons
 	{
 		for (const FString& Missing : MissingFromPruned)
 		{
-			UE_LOG(LogPakFile, Warning, TEXT("MissingPrunedPakFile: %s"), *Missing);
+			UE_LOGF(LogPakFile, Warning, "MissingPrunedPakFile: %ls", *Missing);
 		}
 	}
 	if (MissingFromFull.Num() > 0)
 	{
-		UE_LOG(LogPakFile, Error, TEXT("Some files in the PrunedDirectory are missing from the FullDirectory.  This is a logic error in FPakFile since the PrunedDirectory should be a subset of the FullDirectory."));
+		UE_LOGF(LogPakFile, Error, "Some files in the PrunedDirectory are missing from the FullDirectory.  This is a logic error in FPakFile since the PrunedDirectory should be a subset of the FullDirectory.");
 		for (const FString& Missing : MissingFromFull)
 		{
-			UE_LOG(LogPakFile, Warning, TEXT("MissingFullPakFile: %s"), *Missing);
+			UE_LOGF(LogPakFile, Warning, "MissingFullPakFile: %ls", *Missing);
 		}
 	}
 }
@@ -2198,7 +2197,7 @@ bool FPakFile::RecreatePakReaders(IPlatformFile* LowerLevel)
 
 	if (CurrentlyUsedReaders > 0)
 	{
-		UE_LOG(LogPakFile, Error, TEXT("Recreating pak readers while we have readers loaned out, this may be lead to crashes or decryption problems."));
+		UE_LOGF(LogPakFile, Error, "Recreating pak readers while we have readers loaned out, this may be lead to crashes or decryption problems.");
 	}
 
 	// need to reset the decryptor as it will hold a pointer to the first created pak reader
@@ -2212,7 +2211,7 @@ bool FPakFile::RecreatePakReaders(IPlatformFile* LowerLevel)
 		TUniquePtr<FArchive> PakReader = TUniquePtr<FArchive>(CreatePakReader(LowerLevel, *GetFilename()));
 		if (!PakReader)
 		{
-			UE_LOG(LogPakFile, Warning, TEXT("Unable to re-create pak \"%s\" handle"), *GetFilename());
+			UE_LOGF(LogPakFile, Warning, "Unable to re-create pak \"%ls\" handle", *GetFilename());
 			return false;
 		}
 		TempReaders.Add(FArchiveAndLastAccessTime{ MoveTemp(PakReader), Reader.LastAccessTime });
@@ -2242,7 +2241,7 @@ FSharedPakReader FPakFile::GetSharedReader(IPlatformFile* LowerLevel)
 
 			if (!PakReader)
 			{
-				UE_LOG(LogPakFile, Warning, TEXT("Unable to create pak \"%s\" handle"), *GetFilename());
+				UE_LOGF(LogPakFile, Warning, "Unable to create pak \"%ls\" handle", *GetFilename());
 			}
 		}
 		++CurrentlyUsedReaders;
@@ -2347,7 +2346,7 @@ const FPakEntryLocation* FPakFile::FindLocationFromIndex(const FString& FullPath
 			const FPakEntryLocation* IndexedResult = FindLocationFromIndex(FullPath, MountPoint, InDirectoryIndex);
 			if ((Result != nullptr) != (IndexedResult != nullptr))
 			{
-				UE_LOG(LogPakFile, Fatal, TEXT("Mismatch between directoryindex and directorytreeindex search when searching for [%s] in pak [%s]"),
+				UE_LOGF(LogPakFile, Fatal, "Mismatch between directoryindex and directorytreeindex search when searching for [%ls] in pak [%ls]",
 					*FullPath, *GetFilename());
 			}
 		}
@@ -2387,7 +2386,7 @@ FPakFile::EFindResult FPakFile::Find(const FString& FullPath, FPakEntry* OutEntr
 			{
 				Swap(FoundName, NotFoundName);
 			}
-			UE_LOG(LogPakFile, Error, TEXT("PathHashIndex does not match FullDirectoryIndex. Pakfile '%s' has '%s' in its %s but not in its %s."),
+			UE_LOGF(LogPakFile, Error, "PathHashIndex does not match FullDirectoryIndex. Pakfile '%ls' has '%ls' in its %ls but not in its %ls.",
 				*PakFilename, *FullPath, FoundName, NotFoundName);
 		}
 		PakEntryLocation = PathHashLocation ? PathHashLocation : DirectoryLocation;

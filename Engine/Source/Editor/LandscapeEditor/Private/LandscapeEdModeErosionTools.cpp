@@ -22,16 +22,16 @@ class FLandscapeToolStrokeErosionBase : public FLandscapeToolStrokeBase
 public:
 	FLandscapeToolStrokeErosionBase(FEdModeLandscape* InEdMode, FEditorViewportClient* InViewportClient, const FLandscapeToolTarget& InTarget)
 		: Super(InEdMode, InViewportClient, InTarget)
-		, HeightCache(InTarget)
-		, LayerHeightDataCache(InTarget, this->HeightCache)
-		, WeightCache(InTarget)
+		, HeightCache(InTarget.LandscapeInfo.Get())
+		, EditLayerHeightDataCache(InTarget.LandscapeInfo.Get(), this->HeightCache)
+		, WeightCache(InTarget.LandscapeInfo.Get())
 		, bWeightApplied(InTarget.TargetType != ELandscapeToolTargetType::Heightmap)
 	{
 	}
 
 protected:
 	FLandscapeHeightCache HeightCache;
-	FLandscapeLayerDataCache<FHeightmapToolTarget> LayerHeightDataCache;
+	FLandscapeEditLayerStackDataCache<FHeightmapToolTarget> EditLayerHeightDataCache;
 	FLandscapeFullWeightCache WeightCache;
 	bool bWeightApplied;
 };
@@ -47,9 +47,15 @@ public:
 	{
 	}
 
-	virtual ELandscapeToolTargetTypeFlags GetSupportedTargetTypes() override
+	virtual ELandscapeToolTargetType GetSupportedTargetType() const override
 	{
-		return ELandscapeToolTargetTypeFlags::Heightmap;
+		return ELandscapeToolTargetType::Heightmap;
+	}
+
+	virtual ELandscapeTargetLayerActionType GetTargetLayerActionType(const ULandscapeLayerInfoObject* InLayerInfo, bool bInIsModifierPressed, bool bInIsAlternateModifierPressed) const override
+	{
+		// Only heightmaps are supported ATM
+		return (this->EdMode->CurrentToolTarget.TargetType == ELandscapeToolTargetType::Heightmap) ? ELandscapeTargetLayerActionType::Normal : ELandscapeTargetLayerActionType::None;
 	}
 };
 
@@ -69,7 +75,7 @@ public:
 
 	virtual void SetEditLayer(const FGuid& EditLayerGUID) override
 	{
-		LayerHeightDataCache.SetCacheEditingLayer(EditLayerGUID);
+		EditLayerHeightDataCache.SetCacheEditingLayer(EditLayerGUID);
 		WeightCache.DataAccess.SetEditLayer(EditLayerGUID);
 	}
 
@@ -110,8 +116,8 @@ public:
 		const int32 LayerNum = this->LandscapeInfo->Layers.Num();
 
 		TArray<uint16> HeightData;
-		LayerHeightDataCache.Initialize(this->LandscapeInfo, bCombinedLayerOperation);
-		LayerHeightDataCache.Read(X1, Y1, X2, Y2, HeightData);
+		EditLayerHeightDataCache.Initialize(bCombinedLayerOperation);
+		EditLayerHeightDataCache.Read(X1, Y1, X2, Y2, HeightData);
 
 		TArray<uint8> WeightDatas; // Weight*Layers...
 		if (UISettings->bErosionUseLayerHardness || bWeightApplied)
@@ -219,7 +225,7 @@ public:
 												// Need to normalize weight...
 												for (int32 LayerIdx = 0; LayerIdx < LayerNum; LayerIdx++)
 												{
-													WeightDatas[Neighbor[Idx] * LayerNum + LayerIdx] = (uint8)(255.0f * NeighborWeight[Idx*LayerNum + LayerIdx] / TotalWeight);
+													WeightDatas[Neighbor[Idx] * LayerNum + LayerIdx] = (TotalWeight > 0.0f) ? (uint8)(255.0f * NeighborWeight[Idx*LayerNum + LayerIdx] / TotalWeight) : 0;
 												}
 											}
 										}
@@ -242,7 +248,7 @@ public:
 									// Need to normalize weight...
 									for (int32 LayerIdx = 0; LayerIdx < LayerNum; LayerIdx++)
 									{
-										WeightDatas[Center*LayerNum + LayerIdx] = (uint8)(255.0f * CenterWeights[LayerIdx] / TotalWeight);
+										WeightDatas[Center*LayerNum + LayerIdx] = (TotalWeight > 0.0f) ? (uint8)(255.0f * CenterWeights[LayerIdx] / TotalWeight) : 0;
 									}
 								}
 
@@ -282,7 +288,7 @@ public:
 			}
 		}
 
-		LayerHeightDataCache.Write(X1, Y1, X2, Y2, HeightData);
+		EditLayerHeightDataCache.Write(X1, Y1, X2, Y2, HeightData);
 		if (bWeightApplied)
 		{
 			WeightCache.SetCachedData(X1, Y1, X2, Y2, WeightDatas, LayerNum, ELandscapeLayerPaintingRestriction::None);
@@ -326,7 +332,7 @@ public:
 
 	virtual void SetEditLayer(const FGuid& EditLayerGUID) override
 	{
-		LayerHeightDataCache.SetCacheEditingLayer(EditLayerGUID);
+		EditLayerHeightDataCache.SetCacheEditingLayer(EditLayerGUID);
 		WeightCache.DataAccess.SetEditLayer(EditLayerGUID);
 	}
 
@@ -368,8 +374,8 @@ public:
 		const float SedimentCapacity = 0.10f * UISettings->SedimentCapacity; //DissolvingRatio; //0.01;
 
 		TArray<uint16> HeightData;
-		LayerHeightDataCache.Initialize(this->LandscapeInfo, bCombinedLayerOperation);
-		LayerHeightDataCache.Read(X1, Y1, X2, Y2, HeightData);
+		EditLayerHeightDataCache.Initialize(bCombinedLayerOperation);
+		EditLayerHeightDataCache.Read(X1, Y1, X2, Y2, HeightData);
 
 		// Apply the brush
 		TArray<uint16> WaterData;
@@ -482,7 +488,7 @@ public:
 									uint32 WaterDiff = (uint32)(WaterTransfer * (float)AltitudeDiff[Idx] / TotalAltitudeDiff);
 									WaterData[Neighbor[Idx]] += static_cast<uint16>(WaterDiff);
 									TotalWaterDiff += WaterDiff;
-									uint32 SedimentDiff = (uint32)(SedimentData[Center] * (float)WaterDiff / WaterData[Center]);
+									uint32 SedimentDiff = (WaterData[Center] > 0) ? (uint32)(SedimentData[Center] * (float)WaterDiff / WaterData[Center]) : 0;
 									SedimentData[Neighbor[Idx]] += static_cast<uint16>(SedimentDiff);
 									TotalSedimentDiff += SedimentDiff;
 								}
@@ -521,7 +527,7 @@ public:
 			LowPassFilter<uint16>(X1, Y1, X2, Y2, BrushInfo, HeightData, UISettings->HErosionDetailScale, 1.0f);
 		}
 
-		LayerHeightDataCache.Write(X1, Y1, X2, Y2, HeightData);
+		EditLayerHeightDataCache.Write(X1, Y1, X2, Y2, HeightData);
 
 		// Dirty any runtime virtual textures that our landscape components write to.
 		LandscapeInfo->DirtyRuntimeVirtualTextureForLandscapeArea(X1, Y1, X2, Y2);

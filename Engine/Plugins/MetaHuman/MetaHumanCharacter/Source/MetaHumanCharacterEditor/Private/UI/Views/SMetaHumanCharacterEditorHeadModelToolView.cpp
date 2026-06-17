@@ -218,6 +218,9 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorHeadModelToolView::CreateEyelashesS
 	}
 
 	FProperty* EnableGroomsProperty = FMetaHumanCharacterEyelashesProperties::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FMetaHumanCharacterEyelashesProperties, bEnableGrooms));
+	
+	const void* EyelashesPropertiesDefault = &HeadModelProperties->GetClass()->GetDefaultObject<UMetaHumanCharacterHeadModelEyelashesProperties>()->Eyelashes;
+
 	const TSharedRef<SWidget> EyelashesMaterialWidget =
 		SNew(SMetaHumanCharacterEditorToolPanel)
 		.Label(LOCTEXT("EyelashesMaterialSectionLabel", "Grooms"))
@@ -231,7 +234,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorHeadModelToolView::CreateEyelashesS
 			.Padding(2.f, 0.f)
 			.AutoHeight()
 			[				
-				CreatePropertyCheckBoxWidget(EnableGroomsProperty->GetDisplayNameText(), EnableGroomsProperty, EyelashesProperties)
+				CreatePropertyCheckBoxWidget(EnableGroomsProperty->GetDisplayNameText(), EnableGroomsProperty, EyelashesProperties, EyelashesPropertiesDefault)
 			]
 	];
 
@@ -254,6 +257,8 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorHeadModelToolView::CreateTeethSubTo
 
 	const FString EditableTeethPropertyName = StaticEnum<EMetaHumanCharacterTeethPropertyType>()->GetAuthoredNameStringByValue(static_cast<int64>(HeadModelProperties->EditableProperty));
 	FProperty* TeethProperty = FMetaHumanCharacterTeethProperties::StaticStruct()->FindPropertyByName(*EditableTeethPropertyName);
+
+	const void* TeethPropertiesDefault = &HeadModelProperties->GetClass()->GetDefaultObject<UMetaHumanCharacterHeadModelTeethProperties>()->Teeth;
 
 	const TSharedRef<SWidget> TeetParametersWidget =
 		SNew(SMetaHumanCharacterEditorToolPanel)
@@ -290,27 +295,45 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorHeadModelToolView::CreateTeethSubTo
 				SNew(SHorizontalBox)
 
 				+SHorizontalBox::Slot()
-				.FillWidth(.3f)
+				.HAlign(HAlign_Left)
 				.VAlign(VAlign_Center)
+				.MinWidth(140.f)
 				.Padding(4.f, 2.f)
+				.AutoWidth()
 				[
 					SAssignNew(TeethEditablePropertyComboBox, SMetaHumanCharacterEditorComboBox<EMetaHumanCharacterTeethPropertyType>)
-					.InitiallySelectedItem(HeadModelProperties->EditableProperty)
+					.CurrentValue_Lambda([this, EditablePropertyProperty, HeadModelProperties]()
+					{
+						return GetEnumPropertyValue<EMetaHumanCharacterTeethPropertyType>(EditablePropertyProperty, HeadModelProperties);
+					})
 					.OnSelectionChanged(this, &SMetaHumanCharacterEditorHeadModelToolView::OnTeethEditablePropertyValueChanged, EditablePropertyProperty, static_cast<void*>(HeadModelProperties))
 				]
 
 				+ SHorizontalBox::Slot()
-				.FillWidth(.7f)
+				.HAlign(HAlign_Left)	
 				.VAlign(VAlign_Center)
-				.Padding(20.f, 2.f, 40.f, 2.f)
+				.FillWidth(2.f)
+				.Padding(62.f, 2.f, 4.f, 2.f)
 				[
-					SAssignNew(TeethEditablePropertyBox, SVerticalBox)
-
-					+ SVerticalBox::Slot()
-					.AutoHeight()
+					SNew(SBox)
+					.WidthOverride(120.f)
 					[
-						CreatePropertyNumericEntry(TeethProperty, TeethProperties)
+						SAssignNew(TeethEditablePropertyBox, SVerticalBox)
+
+						+ SVerticalBox::Slot()
+						.AutoHeight()
+						[
+							CreatePropertyNumericEntry(TeethProperty, TeethProperties)
+						]
 					]
+				]
+
+				+ SHorizontalBox::Slot()
+				.HAlign(HAlign_Right)
+				.VAlign(VAlign_Center)
+				.AutoWidth()
+				[
+					CreatePropertyResetButton(TeethProperty, TeethProperties, TeethPropertiesDefault)
 				]
 			]
 
@@ -327,7 +350,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorHeadModelToolView::CreateTeethSubTo
 			.Padding(2.f, 0.f)
 			.AutoHeight()
 			[
-				CreatePropertySpinBoxWidget(VariationProperty->GetDisplayNameText(), VariationProperty, TeethProperties)
+				CreatePropertySpinBoxWidget(VariationProperty->GetDisplayNameText(), VariationProperty, TeethProperties, TeethPropertiesDefault)
 			]
 
 			// JawOpen spin box section
@@ -336,7 +359,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorHeadModelToolView::CreateTeethSubTo
 			.Padding(2.f, 0.f)
 			.AutoHeight()
 			[
-				CreatePropertySpinBoxWidget(JawOpenProperty->GetDisplayNameText(), JawOpenProperty, TeethProperties)
+				CreatePropertySpinBoxWidget(JawOpenProperty->GetDisplayNameText(), JawOpenProperty, TeethProperties, TeethPropertiesDefault)
 			]
 		];
 

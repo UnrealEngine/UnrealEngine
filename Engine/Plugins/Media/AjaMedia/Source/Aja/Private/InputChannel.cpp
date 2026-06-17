@@ -188,7 +188,7 @@ namespace AJA
 			NTV2DeviceID DeviceId = GetDevice().GetDeviceID();
 			if (!::NTV2DeviceCanDoCapture(DeviceId))
 			{
-				UE_LOG(LogAjaCore, Error, TEXT("AutoCirculate: The device '%S' couldn't not capture."), GetDevice().GetDisplayName().c_str());
+				UE_LOGF(LogAjaCore, Error, "AutoCirculate: The device '%s' couldn't not capture.", GetDevice().GetDisplayName().c_str());
 				return false;
 			}
 
@@ -218,7 +218,7 @@ namespace AJA
 				bRunning = GetDevice().AutoCirculateGetStatus(Channel, ChannelStatus);
 				if (!bRunning)
 				{
-					UE_LOG(LogAjaCore, Error, TEXT("AutoCirculate: Can't get the status for channel %d on device %S.\n"), uint32_t(Channel) + 1, GetDevice().GetDisplayName().c_str());
+					UE_LOGF(LogAjaCore, Error, "AutoCirculate: Can't get the status for channel %d on device %s.\n", uint32_t(Channel) + 1, GetDevice().GetDisplayName().c_str());
 					bRunning = false;
 				}
 
@@ -231,7 +231,7 @@ namespace AJA
 				const DWORD TimeoutMilli = 2000;
 				if (Counter * SleepMilli > TimeoutMilli)
 				{
-					UE_LOG(LogAjaCore, Error, TEXT("AutoCirculate: Can't get the Channel running for channel %d on device %S.\n"), uint32_t(Channel) + 1, GetDevice().GetDisplayName().c_str());
+					UE_LOGF(LogAjaCore, Error, "AutoCirculate: Can't get the Channel running for channel %d on device %s.\n", uint32_t(Channel) + 1, GetDevice().GetDisplayName().c_str());
 					bRunning = false;
 				}
 
@@ -262,7 +262,7 @@ namespace AJA
 				bRunning = GetDevice().AutoCirculateGetStatus(Channel, ChannelStatus);
 				if (!bRunning)
 				{
-					UE_LOG(LogAjaCore, Error, TEXT("AutoCirculate: Can't get the status for channel %d on device %S.\n"), uint32_t(Channel) + 1, GetDevice().GetDisplayName().c_str());
+					UE_LOGF(LogAjaCore, Error, "AutoCirculate: Can't get the status for channel %d on device %s.\n", uint32_t(Channel) + 1, GetDevice().GetDisplayName().c_str());
 					break;
 				}
 
@@ -345,7 +345,7 @@ namespace AJA
 					bRunning = GetDevice().AutoCirculateTransfer(Channel, Transfer);
 					if (!bRunning)
 					{
-						UE_LOG(LogAjaCore, Error, TEXT("AutoCirculate: Can't transfer the buffer for channel %d on device %S.\n"), uint32_t(Channel) + 1, GetDevice().GetDisplayName().c_str());
+						UE_LOGF(LogAjaCore, Error, "AutoCirculate: Can't transfer the buffer for channel %d on device %s.\n", uint32_t(Channel) + 1, GetDevice().GetDisplayName().c_str());
 						break;
 					}
 
@@ -454,7 +454,7 @@ namespace AJA
 						}
 						else
 						{
-							UE_LOG(LogAjaCore, Warning,  TEXT("AutoCirculate: The device '%S' missed an interrupt signal."), GetDevice().GetDisplayName().c_str());
+							UE_LOGF(LogAjaCore, Warning,  "AutoCirculate: The device '%s' missed an interrupt signal.", GetDevice().GetDisplayName().c_str());
 						}
 					}
 				}
@@ -497,7 +497,7 @@ namespace AJA
 			NTV2DeviceID DeviceId = GetDevice().GetDeviceID();
 			if (!::NTV2DeviceCanDoCapture(DeviceId))
 			{
-				UE_LOG(LogAjaCore, Error, TEXT("PingPong: The device '%S' couldn't not capture."), GetDevice().GetDisplayName().c_str());
+				UE_LOGF(LogAjaCore, Error, "PingPong: The device '%s' couldn't not capture.", GetDevice().GetDisplayName().c_str());
 				return false;
 			}
 
@@ -560,7 +560,7 @@ namespace AJA
 					}
 					else
 					{
-						UE_LOG(LogAjaCore, Warning,  TEXT("PingPong: The device '%S' missed an interrupt signal."), GetDevice().GetDisplayName().c_str());
+						UE_LOGF(LogAjaCore, Warning,  "PingPong: The device '%s' missed an interrupt signal.", GetDevice().GetDisplayName().c_str());
 						::Sleep(0);
 						continue;
 					}
@@ -568,7 +568,7 @@ namespace AJA
 
 				if (!bRunning)
 				{
-					UE_LOG(LogAjaCore, Error, TEXT("PingPong: Can't wait for the input field for channel %d on device %S.\n"), uint32_t(Channel) + 1, GetDevice().GetDisplayName().c_str());
+					UE_LOGF(LogAjaCore, Error, "PingPong: Can't wait for the input field for channel %d on device %s.\n", uint32_t(Channel) + 1, GetDevice().GetDisplayName().c_str());
 					break;
 				}
 
@@ -710,7 +710,7 @@ namespace AJA
 
 				if (!bRunning)
 				{
-					UE_LOG(LogAjaCore, Error, TEXT("PingPong: Can't do the DMA frame transfer for channel %d on device %S.\n"), uint32_t(Channel) + 1, GetDevice().GetDisplayName().c_str());
+					UE_LOGF(LogAjaCore, Error, "PingPong: Can't do the DMA frame transfer for channel %d on device %s.\n", uint32_t(Channel) + 1, GetDevice().GetDisplayName().c_str());
 					break;
 				}
 
@@ -855,7 +855,7 @@ namespace AJA
 					FoundFormat = Helpers::GetInputVideoFormat(GetDevicePtr(), GetOptions().TransportType, Channel, InputSource, VideoFormat, false, FailureReason);
 					if (Counter * SleepMilli > TimeoutMilli)
 					{
-						UE_LOG(LogAjaCore, Error, TEXT("%S: Can't get the Channel running for channel %d on device %S.\n"), ModeName->c_str(), uint32_t(Channel) + 1, GetDevice().GetDisplayName().c_str());
+						UE_LOGF(LogAjaCore, Error, "%s: Can't get the Channel running for channel %d on device %s.\n", ModeName->c_str(), uint32_t(Channel) + 1, GetDevice().GetDisplayName().c_str());
 						break;
 					}
 
@@ -881,7 +881,7 @@ namespace AJA
 					// Todo: Warn once, display signal lost symbol 
 					if (!bAutoDetectFormat)
 					{
-						UE_LOG(LogAjaCore, Error, TEXT("%S: Could not detect format for channel %d on device %S. %S\n")
+						UE_LOGF(LogAjaCore, Error, "%s: Could not detect format for channel %d on device %s. %s\n"
 							, ModeName->c_str()
 							, uint32_t(Channel) + 1
 							, GetDevice().GetDisplayName().c_str()
@@ -932,7 +932,7 @@ namespace AJA
 				}
 				else
 				{
-					UE_LOG(LogAjaCore, Error, TEXT("%S: The VideoFormat changed for channel %d on device %S. %S\n")
+					UE_LOGF(LogAjaCore, Error, "%s: The VideoFormat changed for channel %d on device %s. %s\n"
 						, ModeName->c_str()
 						, uint32_t(Channel) + 1
 						, GetDevice().GetDisplayName().c_str()

@@ -24,6 +24,7 @@
 
 #define LOCTEXT_NAMESPACE "AnimationAsset"
 
+#define LEADERSCORE_FOLLOWER_OFFSET	-2.f // offset to score any follower after any possible leader
 #define LEADERSCORE_ALWAYSLEADER  	2.f
 #define LEADERSCORE_MONTAGE			3.f
 
@@ -84,17 +85,20 @@ void FAnimGroupInstance::TestTickRecordForLeadership(EAnimGroupRole::Type Member
 		{
 		case EAnimGroupRole::CanBeLeader:
 		case EAnimGroupRole::TransitionLeader:
-			Candidate.LeaderScore = Candidate.EffectiveBlendWeight;
+			Candidate.LeaderScore = Candidate.EffectiveBlendWeight; // LeaderScore within [0, 1] interval
 			break;
 		case EAnimGroupRole::AlwaysLeader:
 		case EAnimGroupRole::ExclusiveAlwaysLeader:
 			// Always set the leader index
-			Candidate.LeaderScore = LEADERSCORE_ALWAYSLEADER;
+			Candidate.LeaderScore = LEADERSCORE_ALWAYSLEADER;  // LeaderScore within [2, 2] interval
 			break;
 		default:
 		case EAnimGroupRole::AlwaysFollower:
 		case EAnimGroupRole::TransitionFollower:
-			// Never set the leader index; the actual tick code will handle the case of no leader by using the first element in the array
+			// making sure that the LeaderScore of any follower is always less than any possible leader, 
+			// so leaders happen to be sorted before any follower
+			// in case there's no leader the follower with highest LeaderScore will be elected as anim group leader
+			Candidate.LeaderScore = LEADERSCORE_FOLLOWER_OFFSET + Candidate.EffectiveBlendWeight; // LeaderScore within [-2, -1] interval
 			break;
 		}
 	}
@@ -105,7 +109,7 @@ void FAnimGroupInstance::Finalize(const FAnimGroupInstance* PreviousGroup)
 	// Reset follower records if the previous group is non-existent, the group leader changed, or the montage leader disappears
 	if (!PreviousGroup || PreviousGroup->GroupLeaderIndex != GroupLeaderIndex || (PreviousGroup->MontageLeaderWeight > 0.f && MontageLeaderWeight == 0.f))
 	{
-		UE_LOG(LogAnimMarkerSync, Log, TEXT("Resetting Marker Sync Groups"));
+		UE_LOGF(LogAnimMarkerSync, Log, "Resetting Marker Sync Groups");
 
 		for (int32 RecordIndex = GroupLeaderIndex + 1; RecordIndex < ActivePlayers.Num(); ++RecordIndex)
 		{
@@ -227,11 +231,6 @@ void FAnimTickRecord::AllocateContextDataContainer()
 	ContextData = MakeShared<TArray<TUniquePtr<const UE::Anim::IAnimNotifyEventContextDataInterface>>>();
 }
 
-FAnimTickRecord::FAnimTickRecord(UAnimSequenceBase* InSequence, bool bInLooping, float InPlayRate, float InFinalBlendWeight, float& InCurrentTime, FMarkerTickRecord& InMarkerTickRecord)
-	: FAnimTickRecord(InSequence, bInLooping, InPlayRate, /*bInIsEvaluator*/ false, InFinalBlendWeight, InCurrentTime, InMarkerTickRecord)
-{
-}
-
 FAnimTickRecord::FAnimTickRecord(UAnimSequenceBase* InSequence, bool bInLooping, float InPlayRate, bool bInIsEvaluator, float InFinalBlendWeight, float& InCurrentTime, FMarkerTickRecord& InMarkerTickRecord)
 {
 	SourceAsset = InSequence;
@@ -259,11 +258,6 @@ FAnimTickRecord::FAnimTickRecord(
 	EffectiveBlendWeight = InFinalBlendWeight;
 	bLooping = bInLooping;
 	bIsEvaluator = bInIsEvaluator;
-}
-
-FAnimTickRecord::FAnimTickRecord(UAnimMontage* InMontage, float InCurrentPosition, float, float, float InWeight, TArray<FPassedMarker>& InMarkersPassedThisTick, FMarkerTickRecord& InMarkerTickRecord)
-	: FAnimTickRecord(InMontage, InCurrentPosition, InWeight, InMarkersPassedThisTick, InMarkerTickRecord)
-{
 }
 
 FAnimTickRecord::FAnimTickRecord(UAnimMontage* InMontage, float InCurrentPosition, float InWeight, TArray<FPassedMarker>& InMarkersPassedThisTick, FMarkerTickRecord& InMarkerTickRecord)
@@ -335,13 +329,6 @@ void UAnimationAsset::PostLoad()
 #if WITH_EDITOR
 	UpdateParentAsset();
 #endif // WITH_EDITOR
-}
-
-void UAnimationAsset::ResetSkeleton(USkeleton* NewSkeleton)
-{
-#if WITH_EDITOR
-	ReplaceSkeleton(NewSkeleton);
-#endif
 }
 
 void UAnimationAsset::Serialize(FArchive& Ar)
@@ -484,7 +471,7 @@ bool UAnimationAsset::ReplaceSkeleton(USkeleton* NewSkeleton, bool bConvertSpace
 
 			if (AnimAsset->GetSkeleton() != GetSkeleton())
 			{
-				UE_LOG(LogAnimation, Warning, TEXT("AnimationAsset referencing asset using different skeleton. This will generate undeterministic builds and may cause additional warnings from undeterministic ordering of skeleton conforming. Please Fix the Asset : AnimationAsset: [%s] (Skeleton: [%s]) - ReferencedAsset : [%s] (Skeleton: [%s]) (Conforming Skeleton from [%s] to [%s]"),
+				UE_LOGF(LogAnimation, Warning, "AnimationAsset referencing asset using different skeleton. This will generate undeterministic builds and may cause additional warnings from undeterministic ordering of skeleton conforming. Please Fix the Asset : AnimationAsset: [%ls] (Skeleton: [%ls]) - ReferencedAsset : [%ls] (Skeleton: [%ls]) (Conforming Skeleton from [%ls] to [%ls]",
 					*GetPathName(),
 					*GetSkeleton()->GetPathName(),
 					*AnimAsset->GetPathName(),
@@ -613,14 +600,14 @@ void UAnimationAsset::ValidateParentAsset()
 		if (ParentAsset->GetSkeleton() != GetSkeleton())
 		{
 			// parent asset changed skeleton, so we'll have to discard parent asset
-			UE_LOG(LogAnimation, Warning, TEXT("%s: ParentAsset %s linked to different skeleton. Removing the reference."), *GetName(), *GetNameSafe(ParentAsset));
+			UE_LOGF(LogAnimation, Warning, "%ls: ParentAsset %ls linked to different skeleton. Removing the reference.", *GetName(), *GetNameSafe(ParentAsset));
 			ParentAsset = nullptr;
 			Modify();
 		}
 		else if (ParentAsset->StaticClass() != StaticClass())
 		{
 			// parent asset changed skeleton, so we'll have to discard parent asset
-			UE_LOG(LogAnimation, Warning, TEXT("%s: ParentAsset %s class type doesn't match. Removing the reference."), *GetName(), *GetNameSafe(ParentAsset));
+			UE_LOGF(LogAnimation, Warning, "%ls: ParentAsset %ls class type doesn't match. Removing the reference.", *GetName(), *GetNameSafe(ParentAsset));
 			ParentAsset = nullptr;
 			Modify();
 		}
@@ -687,9 +674,9 @@ void UAnimationAsset::ValidateSkeleton()
 #if WITH_EDITOR
 		// reset Skeleton
 		ReplaceSkeleton(Skeleton);
-		UE_LOG(LogAnimation, Verbose, TEXT("Needed to reset skeleton. Resave this asset to speed up load time: %s"), *GetPathNameSafe(this));
+		UE_LOGF(LogAnimation, Verbose, "Needed to reset skeleton. Resave this asset to speed up load time: %ls", *GetPathNameSafe(this));
 #else
-		UE_LOG(LogAnimation, Warning, TEXT("Skeleton GUID is out-of-date, this should have been updated during cook. %s"), *GetPathNameSafe(this));
+		UE_LOGF(LogAnimation, Warning, "Skeleton GUID is out-of-date, this should have been updated during cook. %ls", *GetPathNameSafe(this));
 #endif
 	}
 }
@@ -752,13 +739,6 @@ void UAnimationAsset::PostEditChangeProperty(FPropertyChangedEvent& PropertyChan
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 }
 
-void UAnimationAsset::GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const
-{
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-	Super::GetAssetRegistryTags(OutTags);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS;
-}
-
 void UAnimationAsset::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
 {
 	Super::GetAssetRegistryTags(Context);
@@ -782,6 +762,13 @@ EDataValidationResult UAnimationAsset::IsDataValid(FDataValidationContext& Conte
 		if(Datum != nullptr && Datum->IsDataValid(Context) == EDataValidationResult::Invalid)
 		{
 			Result = EDataValidationResult::Invalid;
+		}
+	}
+	for (const UAnimMetaData* Datum : MetaData)
+	{
+		if (Datum != nullptr)
+		{
+			Result = CombineDataValidationResults(Result, Datum->IsDataValid(Context));
 		}
 	}
 	return Result;
@@ -857,6 +844,75 @@ void FBlendSampleData::NormalizeDataWeight(TArray<FBlendSampleData>& SampleDataL
 			for (int32 PoseIndex = 0; PoseIndex < SampleDataList.Num(); PoseIndex++)
 			{
 				SampleDataList[PoseIndex].PerBoneBlendData[BoneIndex] = 1.0f / SampleDataList.Num();
+			}
+		}
+	}
+}
+
+void FBlendSampleData::NormalizeDataWeight(const TArrayView<FBlendSampleData*>& SampleDataList)
+{
+	float TotalSum = 0.f;
+
+	check(SampleDataList.Num() > 0);
+	const int32 NumBones = SampleDataList[0]->PerBoneBlendData.Num();
+
+	FMemMark Mark(FMemStack::Get());
+	TArray<float, TMemStackAllocator<>> PerBoneTotalSums;
+	PerBoneTotalSums.AddZeroed(NumBones);
+
+	for (int32 PoseIndex = 0; PoseIndex < SampleDataList.Num(); PoseIndex++)
+	{
+		checkf(SampleDataList[PoseIndex]->PerBoneBlendData.Num() == NumBones, TEXT("Attempted to normalise a blend sample list, but the samples have differing numbers of bones."));
+
+		TotalSum += SampleDataList[PoseIndex]->TotalWeight;
+
+		if (SampleDataList[PoseIndex]->PerBoneBlendData.Num() > 0)
+		{
+			// now interpolate the per bone weights
+			for (int32 BoneIndex = 0; BoneIndex < NumBones; BoneIndex++)
+			{
+				PerBoneTotalSums[BoneIndex] += SampleDataList[PoseIndex]->PerBoneBlendData[BoneIndex];
+			}
+		}
+	}
+
+	// Re-normalize Pose weight
+	if (TotalSum > ZERO_ANIMWEIGHT_THRESH)
+	{
+		if (FMath::Abs<float>(TotalSum - 1.f) > ZERO_ANIMWEIGHT_THRESH)
+		{
+			for (int32 PoseIndex = 0; PoseIndex < SampleDataList.Num(); PoseIndex++)
+			{
+				SampleDataList[PoseIndex]->TotalWeight /= TotalSum;
+			}
+		}
+	}
+	else
+	{
+		for (int32 PoseIndex = 0; PoseIndex < SampleDataList.Num(); PoseIndex++)
+		{
+			SampleDataList[PoseIndex]->TotalWeight = 1.0f / SampleDataList.Num();
+		}
+	}
+
+	// Re-normalize per bone weights.
+	for (int32 BoneIndex = 0; BoneIndex < NumBones; BoneIndex++)
+	{
+		if (PerBoneTotalSums[BoneIndex] > ZERO_ANIMWEIGHT_THRESH)
+		{
+			if (FMath::Abs<float>(PerBoneTotalSums[BoneIndex] - 1.f) > ZERO_ANIMWEIGHT_THRESH)
+			{
+				for (int32 PoseIndex = 0; PoseIndex < SampleDataList.Num(); PoseIndex++)
+				{
+					SampleDataList[PoseIndex]->PerBoneBlendData[BoneIndex] /= PerBoneTotalSums[BoneIndex];
+				}
+			}
+		}
+		else
+		{
+			for (int32 PoseIndex = 0; PoseIndex < SampleDataList.Num(); PoseIndex++)
+			{
+				SampleDataList[PoseIndex]->PerBoneBlendData[BoneIndex] = 1.0f / SampleDataList.Num();
 			}
 		}
 	}

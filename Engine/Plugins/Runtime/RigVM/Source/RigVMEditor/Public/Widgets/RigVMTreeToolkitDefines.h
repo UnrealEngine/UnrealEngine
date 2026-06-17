@@ -76,9 +76,7 @@ public:
 		return IsOfType(T::Type);
 	}
 
-	virtual ~FRigVMTreeElement()
-	{
-	}
+	virtual ~FRigVMTreeElement() = default;
 	
 	virtual void Initialize()
 	{

@@ -4,6 +4,7 @@
 #include "EditorGizmos/TransformGizmo.h"
 #include "EditorModeManager.h"
 #include "GizmoEdModeInterface.h"
+#include "SnappingUtils.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(EditorGizmoStateTarget)
 
@@ -17,25 +18,55 @@ void UEditorGizmoStateTarget::BeginUpdate()
 			TransactionManager->BeginUndoTransaction(TransactionDescription);
 		}
 
-		// empty state for now
-		constexpr FGizmoState State;
+		FGizmoState State;
+		State.TransformMode = GetTransformMode();
 		(void)ModeTools->BeginTransform(State);
 	}
 }
 
 void UEditorGizmoStateTarget::EndUpdate()
 {
+	// For compatibility with users of FSnappingUtils - previously executed in MouseDeltaTracker for legacy gizmos
+	{
+		constexpr bool bClearImmediately = true;
+		FSnappingUtils::ClearSnappingHelpers(bClearImmediately);	
+	}
+	
 	const TSharedPtr<FEditorModeTools> ModeTools = WeakModeTools.IsValid() ? WeakModeTools.Pin() : nullptr;
 	if (ensure(ModeTools))
 	{
-		// empty state for now
-		constexpr FGizmoState State;
+		FGizmoState State;
+		State.TransformMode = GetTransformMode();
 		(void)ModeTools->EndTransform(State);
 
 		if (TransactionManager)
 		{
 			TransactionManager->EndUndoTransaction();
 		}
+	}
+}
+
+void UEditorGizmoStateTarget::CancelUpdate()
+{
+	// For compatibility with users of FSnappingUtils - previously executed in MouseDeltaTracker for legacy gizmos
+	{
+		constexpr bool bClearImmediately = true;
+		FSnappingUtils::ClearSnappingHelpers(bClearImmediately);	
+	}
+
+	const TSharedPtr<FEditorModeTools> ModeTools = WeakModeTools.IsValid() ? WeakModeTools.Pin() : nullptr;
+	if (ensure(ModeTools))
+	{
+		FGizmoState State;
+		State.TransformMode = GetTransformMode();
+		(void)ModeTools->EndTransform(State);
+
+		if (TransactionManager)
+		{
+			TransactionManager->CancelUndoTransaction();
+		}
+		
+		(void)ModeTools->OnTransformCanceled(State);
 	}
 }
 
@@ -59,4 +90,15 @@ UEditorGizmoStateTarget* UEditorGizmoStateTarget::Construct(
 void UEditorGizmoStateTarget::SetTransformGizmo(UTransformGizmo* InGizmo)
 {
 	TransformGizmo = InGizmo;
+}
+
+EGizmoTransformMode UEditorGizmoStateTarget::GetTransformMode() const
+{
+	EGizmoTransformMode TransformMode = EGizmoTransformMode::None;
+	if (TransformGizmo.IsValid() && TransformGizmo->TransformGizmoSource)
+	{
+		TransformMode = TransformGizmo->TransformGizmoSource->GetGizmoMode();
+	}
+
+	return TransformMode;
 }

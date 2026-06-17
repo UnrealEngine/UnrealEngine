@@ -102,22 +102,17 @@ namespace UnrealVS
 		/// <summary>
 		/// The invoke handler passed to this object's QuickBuildMenuCommand, called by the base OleMenuCommand when an item is clicked
 		/// </summary>
-		private void OnInvokedDynamicItem(object sender, EventArgs args)
+		private void OnInvokedDynamicItem(object Sender, EventArgs args)
 		{
 			ThreadHelper.ThrowIfNotOnUIThread();
-			var MenuCommand = (QuickBuildMenuCommand)sender;
+			var MenuCommand = (QuickBuildMenuCommand)Sender;
 
 			// Get the project clicked in the solution explorer by accessing the current selection and converting to a Project if possible.
-			UnrealVSPackage.Instance.SelectionManager.GetCurrentSelection(out IntPtr HierarchyPtr, out uint ProjectItemId, out IVsMultiItemSelect MultiItemSelect, out IntPtr SelectionContainerPtr);
-			if (HierarchyPtr == IntPtr.Zero) return;
-
-			if (!(Marshal.GetTypedObjectForIUnknown(HierarchyPtr, typeof(IVsHierarchy)) is IVsHierarchy SelectedHierarchy)) return;
-
-			var SelectedProject = Utils.HierarchyObjectToProject(SelectedHierarchy);
-			if (SelectedProject == null) return;
-
-			// Builds the selected project with the clicked platform and config
-			Utils.ExecuteProjectBuild(SelectedProject, ConfigurationName, MenuCommand.Text, BatchBuilderToolControl.BuildJob.BuildJobType.Build, null, null);
+			if (Utils.GetCurrentlySelectedProject() is Project SelectedProject)
+			{
+				// Builds the selected project with the clicked platform and config
+				Utils.ExecuteProjectBuild(SelectedProject, ConfigurationName, MenuCommand.Text, BatchBuilderToolControl.BuildJob.BuildJobType.Build, null, null);
+			}
 		}
 
 		/// <summary>

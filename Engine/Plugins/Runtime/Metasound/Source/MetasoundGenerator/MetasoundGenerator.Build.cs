@@ -14,7 +14,8 @@ namespace UnrealBuildTool.Rules
 					"SignalProcessing",
 					"Engine",
 					"AudioExtensions",
-					"TraceLog"
+					"TraceLog",
+					"AudioChannelAgnosticCore"
 				}
 			);
 

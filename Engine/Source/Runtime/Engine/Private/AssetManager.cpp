@@ -45,7 +45,7 @@
 
 #if WITH_EDITOR
 #include "Editor.h"
-#include "Commandlets/ChunkDependencyInfo.h"
+#include "Misc/ChunkDependencyInfo.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "Settings/ProjectPackagingSettings.h"
 #include "Widgets/Notifications/SNotificationList.h"
@@ -422,6 +422,7 @@ struct FPrimaryAssetTypeData
 	FPrimaryAssetData& FindOrAddAsset(FName AssetName, const FSoftObjectPtr& AssetPtr, const FSoftObjectPath& ARLookupPath,
 		TMap<FSoftObjectPath, FPrimaryAssetId>& InOutReverseMap);
 	void RemoveAsset(FName AssetName, TMap<FSoftObjectPath, FPrimaryAssetId>& InOutReverseMap);
+	void RemoveAssets(TConstArrayView<FName> AssetNames, TMap<FSoftObjectPath, FPrimaryAssetId>& InOutReverseMap);
 	void ResetAssets(TMap<FSoftObjectPath, FPrimaryAssetId>& InOutReverseMap);
 	void ShrinkAssets();
 
@@ -496,6 +497,24 @@ void FPrimaryAssetTypeData::RemoveAsset(FName AssetName, TMap<FSoftObjectPath, F
 	}
 	Info.NumberOfAssets = AssetMap.Num();
 }
+
+void FPrimaryAssetTypeData::RemoveAssets(TConstArrayView<FName> AssetNames, TMap<FSoftObjectPath, FPrimaryAssetId>& InOutReverseMap)
+{
+	FPrimaryAssetData ExistingAssetData;
+	for (FName AssetName : AssetNames)
+	{
+		if (AssetMap.RemoveAndCopyValue(AssetName, ExistingAssetData))
+		{
+			const FSoftObjectPath& OldAssetRef = ExistingAssetData.AssetPtr.ToSoftObjectPath();
+			if (!OldAssetRef.IsNull()) // Dynamic types can have null asset refs
+			{
+				InOutReverseMap.Remove(OldAssetRef);
+			}
+		}
+	}
+	Info.NumberOfAssets = AssetMap.Num();
+}
+
 
 void FPrimaryAssetTypeData::ResetAssets(TMap<FSoftObjectPath, FPrimaryAssetId>& InOutReverseMap)
 {
@@ -612,10 +631,10 @@ struct FCompiledAssetManagerSearchRules : FAssetManagerSearchRules
 	bool bShouldCheckWildcards;
 };
 
-const FPrimaryAssetType UAssetManager::MapType = FName(TEXT("Map"));
-const FPrimaryAssetType UAssetManager::PrimaryAssetLabelType = FName(TEXT("PrimaryAssetLabel"));
-const FPrimaryAssetType UAssetManager::PackageChunkType = FName(TEXT("PackageChunk"));
-const FPrimaryAssetType UAssetManager::SuppressionType = FName(TEXT("__Suppressed__"));
+const FPrimaryAssetType UAssetManager::MapType = FName("Map");
+const FPrimaryAssetType UAssetManager::PrimaryAssetLabelType = FName("PrimaryAssetLabel");
+const FPrimaryAssetType UAssetManager::PackageChunkType = FName("PackageChunk");
+const FPrimaryAssetType UAssetManager::SuppressionType = FName("__Suppressed__");
 const FString UAssetManager::AssetSearchRootsVirtualPath = TEXT("$AssetSearchRoots");
 const FString UAssetManager::DynamicSearchRootsVirtualPath = TEXT("$DynamicSearchRoots");
 FSimpleMulticastDelegate UAssetManager::OnCompletedInitialScanDelegate;
@@ -656,7 +675,7 @@ GInitialBulkScan;
 
 // OnPostEngineInit fires in reverse order, register early to get a late callback
 static FDelayedAutoRegisterHelper GInitialBulkScanStopper(EDelayedRegisterRunPhase::StartOfEnginePreInit,
-	[] { FCoreDelegates::OnPostEngineInit.AddLambda([] { GInitialBulkScan.StopOnce(); }); } );
+	[] { FCoreDelegates::GetOnPostEngineInit().AddLambda([] { GInitialBulkScan.StopOnce(); }); } );
 
 namespace UE::AssetManager::Private
 {
@@ -705,7 +724,7 @@ namespace UE::AssetManager::Private
 
 			DebugInvalid << (ExceededMaxLength ? TEXT("...") : TEXT(""));
 
-			UE_LOG(LogAssetManager, Warning, TEXT("Requested preload of some Primary Assets failed: %s"), *DebugInvalid);
+			UE_LOGF(LogAssetManager, Warning, "Requested preload of some Primary Assets failed: %ls", *DebugInvalid);
 
 			// Trim for shorter ensure message
 			int TrimEndLen = FMath::Max(0, DebugInvalid.Len() - MaxEnsureMessageLen);
@@ -818,7 +837,7 @@ void UAssetManager::PostInitProperties()
 		}
 		if (PakChunkNameToChunkId.Num())
 		{
-			UE_LOG(LogAssetManager, Display, TEXT("Detected PakchunkId override config. Binding PakChunkId override delegate."));
+			UE_LOGF(LogAssetManager, Display, "Detected PakchunkId override config. Binding PakChunkId override delegate.");
 			FCoreDelegates::PakChunkIdOverrideDelegate.BindLambda([LocalPakChunkNameToChunkId = MoveTemp(PakChunkNameToChunkId)](const FString& InPakchunkName)
 				{
 					return LocalPakChunkNameToChunkId.Contains(InPakchunkName) ? LocalPakChunkNameToChunkId[InPakchunkName] : INDEX_NONE;
@@ -860,7 +879,7 @@ UAssetManager& UAssetManager::Get()
 	}
 	else
 	{
-		UE_LOG(LogAssetManager, Fatal, TEXT("Cannot use AssetManager if no AssetManagerClassName is defined!"));
+		UE_LOGF(LogAssetManager, Fatal, "Cannot use AssetManager if no AssetManagerClassName is defined!");
 		return *NewObject<UAssetManager>(); // never calls this
 	}
 }
@@ -979,7 +998,7 @@ FPrimaryAssetId UAssetManager::DeterminePrimaryAssetIdForObject(const UObject* O
 				{
 					if (FoundType.IsValid())
 					{
-						UE_LOG(LogAssetManager, Warning, TEXT("Found Duplicate PrimaryAssetType %s for asset %s which is already registered as %s, it is not possible to have conflicting directories when bShouldManagerDetermineTypeAndName is true!"), *TypeData.Info.PrimaryAssetType.ToString(), *AssetPath, *FoundType.ToString());
+						UE_LOGF(LogAssetManager, Warning, "Found Duplicate PrimaryAssetType %ls for asset %ls which is already registered as %ls, it is not possible to have conflicting directories when bShouldManagerDetermineTypeAndName is true!", *TypeData.Info.PrimaryAssetType.ToString(), *AssetPath, *FoundType.ToString());
 					}
 					else
 					{
@@ -1292,7 +1311,7 @@ int32 UAssetManager::ScanPathsForPrimaryAssets(FPrimaryAssetType PrimaryAssetTyp
 
 	if (!FoundType)
 	{
-		UE_LOG(LogAssetManager, VeryVerbose, TEXT("UAssetManager::ScanPathsForPrimaryAssets adding TypeData to AssetTypeMap: '%s', (Paths=%s%s)"),
+		UE_LOGF(LogAssetManager, VeryVerbose, "UAssetManager::ScanPathsForPrimaryAssets adding TypeData to AssetTypeMap: '%ls', (Paths=%ls%ls)",
 			*PrimaryAssetType.ToString(),
 			*FString::Join(TArrayView<const FString>(Paths).Left(FMath::Min(Paths.Num(), 3)), TEXT(", ")),
 			(Paths.Num() > 3) ? TEXT(", ...") : TEXT(""));
@@ -1406,7 +1425,7 @@ int32 UAssetManager::ScanPathsForPrimaryAssets(FPrimaryAssetType PrimaryAssetTyp
 			}
 			else if (!PrimaryAssetId.IsValid())
 			{
-				UE_LOG(LogAssetManager, Warning, TEXT("Ignoring primary asset %s - PrimaryAssetType %s - invalid primary asset ID"), *Data.GetObjectPathString(), *PrimaryAssetType.ToString());
+				UE_LOGF(LogAssetManager, Warning, "Ignoring primary asset %ls - PrimaryAssetType %ls - invalid primary asset ID", *Data.GetObjectPathString(), *PrimaryAssetType.ToString());
 			}
 			else
 			{
@@ -1418,7 +1437,7 @@ int32 UAssetManager::ScanPathsForPrimaryAssets(FPrimaryAssetType PrimaryAssetTyp
 				{
 					FString ConflictMsg = FString::Printf(TEXT("Ignoring PrimaryAssetType %s - Conflicts with %s - Asset: %s"), *PrimaryAssetType.ToString(), *PrimaryAssetId.PrimaryAssetType.ToString(), *Data.AssetName.ToString());
 
-					UE_LOG(LogAssetManager, Display, TEXT("%s"), *ConflictMsg);
+					UE_LOGF(LogAssetManager, Display, "%ls", *ConflictMsg);
 					IssuedWarnings.Add(ConflictPair);
 				}
 			}
@@ -1516,8 +1535,34 @@ void UAssetManager::RemovePrimaryAssetType(FPrimaryAssetType PrimaryAssetType)
 		TSharedPtr<FPrimaryAssetTypeData> TypeDataPtr = *TypeDataRef;
 		AssetTypeMap.Remove(PrimaryAssetType);
 		TypeDataPtr->ResetAssets(AssetPathMap);
-		bObjectReferenceListDirty = true;
+		OnObjectReferenceListInvalidated();
 	}
+}
+
+void UAssetManager::RemovePrimaryAssetsForTypeInMountPoint(FPrimaryAssetType PrimaryAssetType, FStringView RootPath)
+{
+	TSharedRef<FPrimaryAssetTypeData>* FoundType = AssetTypeMap.Find(PrimaryAssetType);
+
+	if (!FoundType)
+	{
+		return;
+	}
+
+	FPrimaryAssetTypeData& TypeData = FoundType->Get();
+
+	TArray<FName> AssetsToRemove;
+	AssetsToRemove.Reserve(TypeData.GetAssets().Num());
+	for (const TPair<FName, FPrimaryAssetData>& Pair : TypeData.GetAssets())
+	{
+		FNameBuilder PackageName(Pair.Value.GetAssetPtr().GetLongPackageFName());
+		if (PackageName.ToView().StartsWith(RootPath))
+		{
+			AssetsToRemove.Add(Pair.Key);
+		}
+	}
+
+	TypeData.RemoveAssets(AssetsToRemove, AssetPathMap);
+	OnObjectReferenceListInvalidated();
 }
 
 void UAssetManager::StartBulkScanning()
@@ -1601,7 +1646,7 @@ bool UAssetManager::TryUpdateCachedAssetData(const FPrimaryAssetId& PrimaryAsset
 		FSoftObjectPath NewAssetPath;
 		if (!TryToSoftObjectPath<EAssetDataCanBeSubobject::No>(NewAssetData, NewAssetPath))
 		{
-			UE_LOG(LogAssetManager, Warning, TEXT("Tried to add primary asset %s, but it is not a TopLevelAsset and so cannot be a primary asset"),
+			UE_LOGF(LogAssetManager, Warning, "Tried to add primary asset %ls, but it is not a TopLevelAsset and so cannot be a primary asset",
 				*NewAssetData.GetObjectPathString())
 			return false;
 		}
@@ -1610,8 +1655,8 @@ bool UAssetManager::TryUpdateCachedAssetData(const FPrimaryAssetId& PrimaryAsset
 
 		if (OldData && OldData->GetAssetPtr().ToSoftObjectPath() != NewAssetPath)
 		{
-			UE_LOG(LogAssetManager, Warning, 
-				TEXT("Found duplicate PrimaryAssetID %s, path %s conflicts with existing path %s. Two different primary assets can not have the same type and name."), 
+			UE_LOGF(LogAssetManager, Warning, 
+				"Found duplicate PrimaryAssetID %ls, path %ls conflicts with existing path %ls. Two different primary assets can not have the same type and name.", 
 				*PrimaryAssetId.ToString(), *OldData->GetAssetPtr().ToString(), *NewAssetPath.ToString());
 
 #if WITH_EDITOR
@@ -1733,19 +1778,19 @@ bool UAssetManager::AddDynamicAsset(const FPrimaryAssetId& PrimaryAssetId, const
 	const FPrimaryAssetData* OldData = TypeData.GetAssets().Find(PrimaryAssetId.PrimaryAssetName);
 	if (OldData && OldData->GetAssetPtr().ToSoftObjectPath() != AssetPath)
 	{
-		UE_LOG(LogAssetManager, Warning, TEXT("AddDynamicAsset on %s called with conflicting path. Path %s is replacing path %s"),
+		UE_LOGF(LogAssetManager, Warning, "AddDynamicAsset on %ls called with conflicting path. Path %ls is replacing path %ls",
 			*PrimaryAssetId.ToString(), *OldData->GetAssetPtr().ToString(), *AssetPath.ToString());
 	}
 
-	TypeData.FindOrAddAsset(PrimaryAssetId.PrimaryAssetName, FSoftObjectPtr(AssetPath), AssetPath, AssetPathMap);
-
 	if (BundleData.Bundles.Num() > 0)
 	{
+		TypeData.FindOrAddAsset(PrimaryAssetId.PrimaryAssetName, FSoftObjectPtr(AssetPath), AssetPath, AssetPathMap);
 		CachedAssetBundles.Add(PrimaryAssetId, MakeShared<FAssetBundleData, ESPMode::ThreadSafe>(BundleData));
 	}
 	else if (OldData)
 	{
 		CachedAssetBundles.Remove(PrimaryAssetId);
+		TypeData.RemoveAsset(PrimaryAssetId.PrimaryAssetName, AssetPathMap);
 	}
 
 	return true;
@@ -1828,7 +1873,7 @@ void UAssetManager::SetPrimaryAssetRulesExplicitly(FPrimaryAssetId PrimaryAssetI
 	{
 		if (!GIsEditor && AssetRuleOverrides.Find(PrimaryAssetId))
 		{
-			UE_LOG(LogAssetManager, Error, TEXT("Duplicate Rule overrides found for asset %s!"), *PrimaryAssetId.ToString());
+			UE_LOGF(LogAssetManager, Error, "Duplicate Rule overrides found for asset %ls!", *PrimaryAssetId.ToString());
 		}
 
 		AssetRuleOverrides.Add(PrimaryAssetId, ExplicitRules);
@@ -2130,6 +2175,23 @@ void UAssetManager::GetPrimaryAssetTypeInfoList(TArray<FPrimaryAssetTypeInfo>& A
 	}
 }
 
+void UAssetManager::GetPrimaryAssetsInPath(FPrimaryAssetType PrimaryAssetType, FStringView Path, TArray<FPrimaryAssetId>& PrimaryAssetIdList) const
+{
+	const TSharedRef<FPrimaryAssetTypeData>* FoundType = AssetTypeMap.Find(PrimaryAssetType);
+	if (FoundType)
+	{
+		const FPrimaryAssetTypeData& TypeData = FoundType->Get();
+		for (const TPair<FName, FPrimaryAssetData>& Pair : TypeData.GetAssets())
+		{
+			FNameBuilder PackageName(Pair.Value.GetAssetPtr().GetLongPackageFName());
+			if (PackageName.ToView().StartsWith(Path))
+			{
+				PrimaryAssetIdList.Add(FPrimaryAssetId(PrimaryAssetType, Pair.Key));
+			}
+		}
+	}
+}
+
 TSharedPtr<FStreamableHandle> UAssetManager::ChangeBundleStateForPrimaryAssets(
 	const TArray<FPrimaryAssetId>& AssetsToChange,
 	const TArray<FName>& AddBundles,
@@ -2222,7 +2284,7 @@ TSharedPtr<FStreamableHandle> UAssetManager::ChangeBundleStateForPrimaryAssets(
 				}
 				else
 				{
-					UE_LOG(LogAssetManager, Verbose, TEXT("ChangeBundleStateForPrimaryAssets: No assets for bundle %s::%s"), *PrimaryAssetId.ToString(), *BundleName.ToString());
+					UE_LOGF(LogAssetManager, Verbose, "ChangeBundleStateForPrimaryAssets: No assets for bundle %ls::%ls", *PrimaryAssetId.ToString(), *BundleName.ToString());
 				}
 			}
 
@@ -2431,21 +2493,21 @@ void UAssetManager::OnAssetStateChangeCompleted(TSharedPtr<FStreamableHandle> Bo
 			// If an error occured, don't update the current state with a bad state
 			if (BoundHandle->HasError())
 			{
-				const UE::UnifiedError::StreamableManager::FStreamableManagerAdditionalContext* AdditionalContext = BoundHandle->GetError()->GetErrorContext<UE::UnifiedError::StreamableManager::FStreamableManagerAdditionalContext>();
+				const ::StreamableManager::FAdditionalContext* AdditionalContext = BoundHandle->GetError()->GetErrorContext<::StreamableManager::FAdditionalContext>();
 
 				if (AdditionalContext)
 				{
-					UE_LOG(LogAssetManager, Warning, TEXT("OnAssetStateChangeCompleted: Received error (%s) loading asset! Primary asset id:(%s) erroring asset:%s"), *BoundHandle->GetError()->GetErrorMessage(true).ToString(), *PrimaryAssetId.ToString(), *AdditionalContext->MissingObject);
+					UE_LOGF(LogAssetManager, Warning, "OnAssetStateChangeCompleted: Received error (%ls) loading asset! Primary asset id:(%ls) erroring asset:%ls", *BoundHandle->GetError()->GetErrorMessage(true).ToString(), *PrimaryAssetId.ToString(), *AdditionalContext->MissingObject);
 				}
 				else
 				{
-					UE_LOG(LogAssetManager, Warning, TEXT("OnAssetStateChangeCompleted: Received error (%s) loading asset! Primary asset id:(%s)"), *BoundHandle->GetError()->GetErrorMessage(true).ToString(), *PrimaryAssetId.ToString());
+					UE_LOGF(LogAssetManager, Warning, "OnAssetStateChangeCompleted: Received error (%ls) loading asset! Primary asset id:(%ls)", *BoundHandle->GetError()->GetErrorMessage(true).ToString(), *PrimaryAssetId.ToString());
 				}
 				//UE_LOGFMT(LogAssetManager, Warning, "OnAssetStateChangeCompleted: Received error {Error} loading asset! Primary asset id:({PrimaryAssetId})", ("Error", BoundHandle->GetError()), ("PrimaryAssetId", *PrimaryAssetId.ToString()));
 			}
 			else if (BoundHandle->WasCanceled())
 			{
-				UE_LOG(LogAssetManager, Verbose, TEXT("OnAssetStateChangeCompleted: Request was canceled (%s)"), *PrimaryAssetId.ToString());
+				UE_LOGF(LogAssetManager, Verbose, "OnAssetStateChangeCompleted: Request was canceled (%ls)", *PrimaryAssetId.ToString());
 			}
 			else
 			{
@@ -2458,12 +2520,12 @@ void UAssetManager::OnAssetStateChangeCompleted(TSharedPtr<FStreamableHandle> Bo
 		}
 		else if (NameData->PendingState.GetHandle().IsValid())
 		{
-			UE_LOG(LogAssetManager, Verbose, TEXT("OnAssetStateChangeCompleted: Received after pending data changed, ignoring (%s)"), *PrimaryAssetId.ToString());
+			UE_LOGF(LogAssetManager, Verbose, "OnAssetStateChangeCompleted: Received after pending data changed, ignoring (%ls)", *PrimaryAssetId.ToString());
 		}
 	}
 	else
 	{
-		UE_LOG(LogAssetManager, Error, TEXT("OnAssetStateChangeCompleted: Received for invalid asset! (%s)"), *PrimaryAssetId.ToString());
+		UE_LOGF(LogAssetManager, Error, "OnAssetStateChangeCompleted: Received for invalid asset! (%ls)", *PrimaryAssetId.ToString());
 	}
 }
 
@@ -2657,7 +2719,7 @@ TSharedPtr<FStreamableHandle> UAssetManager::LoadAssetList(TArray<FSoftObjectPat
 		if (ErrorChunks.Num() > 0)
 		{
 			// At least one chunk doesn't exist, fail
-			UE_LOG(LogAssetManager, Error, TEXT("Failure loading %s, Required chunk %d does not exist!"), *DebugName, ErrorChunks[0]);
+			UE_LOGF(LogAssetManager, Error, "Failure loading %ls, Required chunk %d does not exist!", *DebugName, ErrorChunks[0]);
 			return nullptr;
 		}
 	}
@@ -2693,7 +2755,7 @@ TSharedPtr<FStreamableHandle> UAssetManager::DownloadAssetList(TArray<FSoftObjec
 {
 	if (!LoadParams.DownloadParams)
 	{
-		UE_LOG(LogAssetManager, Error, TEXT("Failure downloading %s, no download params!"), *DebugName);
+		UE_LOGF(LogAssetManager, Error, "Failure downloading %ls, no download params!", *DebugName);
 		return nullptr;
 	}
 
@@ -3023,7 +3085,7 @@ void UAssetManager::OnChunkDownloaded(uint32 ChunkId, bool bSuccess)
 bool UAssetManager::OnAssetRegistryAvailableAfterInitialization(FName InName, FAssetRegistryState& OutNewState)
 {
 #if WITH_EDITOR
-	UE_LOG(LogAssetManager, Warning, TEXT("UAssetManager::OnAssetRegistryAvailableAfterInitialization is only supported in cooked builds, but was called from the editor!"));
+	UE_LOGF(LogAssetManager, Warning, "UAssetManager::OnAssetRegistryAvailableAfterInitialization is only supported in cooked builds, but was called from the editor!");
 	return false;
 #else
 
@@ -3038,7 +3100,10 @@ bool UAssetManager::OnAssetRegistryAvailableAfterInitialization(FName InName, FA
 		{
 			TArray<uint8> Bytes;
 			const FString Filename = FPaths::ProjectDir() / (TEXT("AssetRegistry") + InName.ToString()) + TEXT(".bin");
-			if (FPaths::FileExists(Filename) && FFileHelper::LoadFileToArray(Bytes, *Filename))
+			// Optimization: if we're using pak files then only search paks (avoid unnecessary fallback to loose)
+			FPakPlatformFile* PakPlatformFile = (FPakPlatformFile*)(FPlatformFileManager::Get().FindPlatformFile(FPakPlatformFile::GetTypeName()));
+			bool bFileExists = PakPlatformFile != nullptr ? PakPlatformFile->FindFileInPakFiles(*Filename) : FPaths::FileExists(Filename);
+			if (bFileExists && FFileHelper::LoadFileToArray(Bytes, *Filename))
 			{
 				bLoaded = true;
 				FMemoryReader Ar(Bytes);
@@ -3105,7 +3170,7 @@ bool UAssetManager::OnAssetRegistryAvailableAfterInitialization(FName InName, FA
 											FGuid::Parse(GuidString, Guid);
 											check(!PrimaryAssetEncryptionKeyCache.Contains(PrimaryAssetId));
 											PrimaryAssetEncryptionKeyCache.Add(PrimaryAssetId, Guid);
-											UE_LOG(LogAssetManager, Verbose, TEXT("Found encrypted primary asset '%s' using keys '%s'"), *PrimaryAssetId.PrimaryAssetName.ToString(), *GuidString);
+											UE_LOGF(LogAssetManager, Verbose, "Found encrypted primary asset '%ls' using keys '%ls'", *PrimaryAssetId.PrimaryAssetName.ToString(), *GuidString);
 										}
 
 										// Check exclusion path
@@ -3128,7 +3193,7 @@ bool UAssetManager::OnAssetRegistryAvailableAfterInitialization(FName InName, FA
 		}
 	}
 
-	UE_CLOG(bLoaded, LogAssetManager, Log, TEXT("Registered new asset registry '%s' in %.4fs"), *InName.ToString(), RegistrationTime);
+	UE_CLOGF(bLoaded, LogAssetManager, Log, "Registered new asset registry '%ls' in %.4fs", *InName.ToString(), RegistrationTime);
 	return bLoaded;
 #endif
 }
@@ -3235,7 +3300,7 @@ void UAssetManager::LoadRedirectorMaps()
 			NewPath = *NewPathValue;
 			if (CollapsedPaths.Contains(NewPath))
 			{
-				UE_LOG(LogAssetManager, Error, TEXT("AssetPathRedirect cycle detected when redirecting: %s to %s"), *OldPath.ToString(), *NewPath.ToString());
+				UE_LOGF(LogAssetManager, Error, "AssetPathRedirect cycle detected when redirecting: %ls to %ls", *OldPath.ToString(), *NewPath.ToString());
 				break;
 			}
 			else
@@ -3541,11 +3606,11 @@ void UAssetManager::DumpAssetTypeSummary()
 
 	TypeInfos.Sort([](const FPrimaryAssetTypeInfo& LHS, const FPrimaryAssetTypeInfo& RHS) { return LHS.PrimaryAssetType.LexicalLess(RHS.PrimaryAssetType); });
 
-	UE_LOG(LogAssetManager, Log, TEXT("=========== Asset Manager Type Summary ==========="));
+	UE_LOGF(LogAssetManager, Log, "=========== Asset Manager Type Summary ===========");
 
 	for (const FPrimaryAssetTypeInfo& TypeInfo : TypeInfos)
 	{
-		UE_LOG(LogAssetManager, Log, TEXT("  %s: Class %s, Count %d, Paths %s"), *TypeInfo.PrimaryAssetType.ToString(), *TypeInfo.AssetBaseClassLoaded->GetName(), TypeInfo.NumberOfAssets, *FString::Join(TypeInfo.AssetScanPaths, TEXT(", ")));
+		UE_LOGF(LogAssetManager, Log, "  %ls: Class %ls, Count %d, Paths %ls", *TypeInfo.PrimaryAssetType.ToString(), *TypeInfo.AssetBaseClassLoaded->GetName(), TypeInfo.NumberOfAssets, *FString::Join(TypeInfo.AssetScanPaths, TEXT(", ")));
 	}
 }
 
@@ -3566,7 +3631,7 @@ void UAssetManager::DumpLoadedAssetState()
 
 	TypeInfos.Sort([](const FPrimaryAssetTypeInfo& LHS, const FPrimaryAssetTypeInfo& RHS) { return LHS.PrimaryAssetType.LexicalLess(RHS.PrimaryAssetType); });
 
-	UE_LOG(LogAssetManager, Log, TEXT("=========== Asset Manager Loaded Asset State ==========="));
+	UE_LOGF(LogAssetManager, Log, "=========== Asset Manager Loaded Asset State ===========");
 
 	for (const FPrimaryAssetTypeInfo& TypeInfo : TypeInfos)
 	{
@@ -3608,13 +3673,13 @@ void UAssetManager::DumpLoadedAssetState()
 
 		if (LoadedInfos.Num() > 0)
 		{
-			UE_LOG(LogAssetManager, Log, TEXT("  Type %s:"), *TypeInfo.PrimaryAssetType.ToString());
+			UE_LOGF(LogAssetManager, Log, "  Type %ls:", *TypeInfo.PrimaryAssetType.ToString());
 
 			LoadedInfos.Sort([](const FLoadedInfo& LHS, const FLoadedInfo& RHS) { return LHS.AssetName.LexicalLess(RHS.AssetName); });
 
 			for (FLoadedInfo& LoadedInfo : LoadedInfos)
 			{
-				UE_LOG(LogAssetManager, Log, TEXT("    %s: %s, (%s)"), *LoadedInfo.AssetName.ToString(), LoadedInfo.bPending ? TEXT("pending load") : TEXT("loaded"), *LoadedInfo.BundleState);
+				UE_LOGF(LogAssetManager, Log, "    %ls: %ls, (%ls)", *LoadedInfo.AssetName.ToString(), LoadedInfo.bPending ? TEXT("pending load") : TEXT("loaded"), *LoadedInfo.BundleState);
 			}
 		}	
 	}
@@ -3630,14 +3695,14 @@ void UAssetManager::DumpBundlesForAsset(const TArray<FString>& Args)
 {
 	if (Args.Num() < 1)
 	{
-		UE_LOG(LogAssetManager, Warning, TEXT("Too few arguments for DumpBundlesForAsset. Include the primary asset id (i.e. Map:Entry)"));
+		UE_LOGF(LogAssetManager, Warning, "Too few arguments for DumpBundlesForAsset. Include the primary asset id (i.e. Map:Entry)");
 		return;
 	}
 
 	FString PrimaryAssetIdString = Args[0];
 	if (!PrimaryAssetIdString.Contains(TEXT(":")))
 	{
-		UE_LOG(LogAssetManager, Warning, TEXT("Incorrect argument for DumpBundlesForAsset. Arg should be the primary asset id (i.e. Map:Entry)"));
+		UE_LOGF(LogAssetManager, Warning, "Incorrect argument for DumpBundlesForAsset. Arg should be the primary asset id (i.e. Map:Entry)");
 		return;
 	}
 
@@ -3649,17 +3714,17 @@ void UAssetManager::DumpBundlesForAsset(const TArray<FString>& Args)
 	const TSharedPtr<FAssetBundleData, ESPMode::ThreadSafe>* FoundMap = Manager.CachedAssetBundles.Find(PrimaryAssetId);
 	if (!FoundMap)
 	{
-		UE_LOG(LogAssetManager, Display, TEXT("Could not find bundles for primary asset %s."), *PrimaryAssetIdString);
+		UE_LOGF(LogAssetManager, Display, "Could not find bundles for primary asset %ls.", *PrimaryAssetIdString);
 		return;
 	}
 
-	UE_LOG(LogAssetManager, Display, TEXT("Dumping bundles for primary asset %s..."), *PrimaryAssetIdString);
+	UE_LOGF(LogAssetManager, Display, "Dumping bundles for primary asset %ls...", *PrimaryAssetIdString);
 	for (const FAssetBundleEntry& Entry : (**FoundMap).Bundles)
 	{
-		UE_LOG(LogAssetManager, Display, TEXT("  Bundle: %s (%d assets)"), *Entry.BundleName.ToString(), Entry.AssetPaths.Num());
+		UE_LOGF(LogAssetManager, Display, "  Bundle: %ls (%d assets)", *Entry.BundleName.ToString(), Entry.AssetPaths.Num());
 		for (const FTopLevelAssetPath& Path : Entry.AssetPaths)
 		{
-			UE_LOG(LogAssetManager, Display, TEXT("    %s"), *Path.ToString());
+			UE_LOGF(LogAssetManager, Display, "    %ls", *Path.ToString());
 		}
 	}
 }
@@ -3672,8 +3737,8 @@ static FAutoConsoleCommand CVarDumpAssetRegistryInfo(
 
 void UAssetManager::DumpAssetRegistryInfo()
 {
-	UE_LOG(LogAssetManager, Log, TEXT("=========== Asset Registry Summary ==========="));
-	UE_LOG(LogAssetManager, Log, TEXT("Current Registry Memory:"));
+	UE_LOGF(LogAssetManager, Log, "=========== Asset Registry Summary ===========");
+	UE_LOGF(LogAssetManager, Log, "Current Registry Memory:");
 
 	UAssetManager& Manager = Get();
 
@@ -3681,7 +3746,7 @@ void UAssetManager::DumpAssetRegistryInfo()
 	Manager.GetAssetRegistry().GetAllocatedSize(true);
 
 #if WITH_EDITOR
-	UE_LOG(LogAssetManager, Log, TEXT("Estimated Cooked Registry Memory:"));
+	UE_LOGF(LogAssetManager, Log, "Estimated Cooked Registry Memory:");
 
 	FAssetRegistryState State;
 	FAssetRegistrySerializationOptions SaveOptions;
@@ -3726,7 +3791,7 @@ void UAssetManager::DumpReferencersForPackage(const TArray< FString >& PackageNa
 
 			ReportLines.Add(FString::Printf(TEXT("\t\"%s\" -> \"%s\";"), *ReferenceString, *PackageString));
 
-			UE_LOG(LogAssetManager, Log, TEXT("%s depends on %s"), *ReferenceString, *PackageString);
+			UE_LOGF(LogAssetManager, Log, "%ls depends on %ls", *ReferenceString, *PackageString);
 		}
 	}
 
@@ -3770,7 +3835,7 @@ void UAssetManager::GetAllReferencersForPackage(TSet<FAssetData>& OutFoundAssets
 
 FName UAssetManager::GetEncryptionKeyAssetTagName()
 {
-	static const FName NAME_EncryptionKey(TEXT("EncryptionKey"));
+	static const FName NAME_EncryptionKey("EncryptionKey");
 	return NAME_EncryptionKey;
 }
 
@@ -3817,7 +3882,7 @@ void UAssetManager::ScanPrimaryAssetTypesFromConfig()
 			continue;
 		}
 
-		UE_CLOG(AssetTypeMap.Find(TypeInfo.PrimaryAssetType), LogAssetManager, Error, TEXT("Found multiple \"%s\" Primary Asset Type entries in \"Primary Asset Types To Scan\" config. Only a single entry per type is supported."), *TypeInfo.PrimaryAssetType.ToString());
+		UE_CLOGF(AssetTypeMap.Find(TypeInfo.PrimaryAssetType), LogAssetManager, Error, "Found multiple \"%ls\" Primary Asset Type entries in \"Primary Asset Types To Scan\" config. Only a single entry per type is supported.", *TypeInfo.PrimaryAssetType.ToString());
 
 		ScanPathsForPrimaryAssets(TypeInfo.PrimaryAssetType, TypeInfo.AssetScanPaths, TypeInfo.AssetBaseClassLoaded, TypeInfo.bHasBlueprintClasses, TypeInfo.bIsEditorOnly, false);
 
@@ -3842,7 +3907,7 @@ void UAssetManager::ScanPrimaryAssetRulesFromConfig()
 	{
 		if (Override.PrimaryAssetId.PrimaryAssetType == PrimaryAssetLabelType)
 		{
-			UE_LOG(LogAssetManager, Error, TEXT("Cannot specify Rules overrides for Labels in ini! You most modify asset %s!"), *Override.PrimaryAssetId.ToString());
+			UE_LOGF(LogAssetManager, Error, "Cannot specify Rules overrides for Labels in ini! You most modify asset %ls!", *Override.PrimaryAssetId.ToString());
 			continue;
 		}
 
@@ -3986,7 +4051,7 @@ void UAssetManager::AddAssetSearchRoot(const FString& NewRootPath)
 
 	if (AllAssetSearchRoots.Contains(NormalizedPath))
 	{
-		UE_LOG(LogAssetManager, Error, TEXT("AddAssetSearchRoot called twice with path %s!"), *NormalizedPath);
+		UE_LOGF(LogAssetManager, Error, "AddAssetSearchRoot called twice with path %ls!", *NormalizedPath);
 		return;
 	}
 
@@ -4247,11 +4312,11 @@ void UAssetManager::WarnAboutInvalidPrimaryAsset(const FPrimaryAssetId& PrimaryA
 
 			if (FoundType)
 			{
-				UE_LOG(LogAssetManager, Warning, TEXT("Invalid Primary Asset Id %s: %s"), *PrimaryAssetId.ToString(), *Message);
+				UE_LOGF(LogAssetManager, Warning, "Invalid Primary Asset Id %ls: %ls", *PrimaryAssetId.ToString(), *Message);
 			}
 			else
 			{
-				UE_LOG(LogAssetManager, Warning, TEXT("Invalid Primary Asset Type %s: %s"), *PrimaryAssetId.ToString(), *Message);
+				UE_LOGF(LogAssetManager, Warning, "Invalid Primary Asset Type %ls: %ls", *PrimaryAssetId.ToString(), *Message);
 			}
 		}
 	}
@@ -4404,7 +4469,7 @@ void UAssetManager::UpdateManagementDatabase(EUpdateManagementDatabaseFlags InFl
 	if (!GIsEditor)
 	{
 		// Doesn't work in standalone game because we haven't scanned all the paths
-		UE_LOG(LogAssetManager, Error, TEXT("UpdateManagementDatabase does not work in standalone game because it doesn't load the entire Asset Registry!"));
+		UE_LOGF(LogAssetManager, Error, "UpdateManagementDatabase does not work in standalone game because it doesn't load the entire Asset Registry!");
 	}
 
 	// Construct the asset management map and pass it to the asset registry
@@ -4463,7 +4528,7 @@ void UAssetManager::UpdateManagementDatabase(EUpdateManagementDatabaseFlags InFl
 
 				if (PackageName == NAME_None)
 				{
-					UE_LOG(LogAssetManager, Warning, TEXT("Ignoring 'None' reference originating from %s from NameData"), *PrimaryAssetId.ToString());
+					UE_LOGF(LogAssetManager, Warning, "Ignoring 'None' reference originating from %ls from NameData", *PrimaryAssetId.ToString());
 				}
 				else
 				{
@@ -4487,7 +4552,7 @@ void UAssetManager::UpdateManagementDatabase(EUpdateManagementDatabaseFlags InFl
 
 						if (PackageName.IsNone())
 						{
-							UE_LOG(LogAssetManager, Warning, TEXT("Ignoring 'None' reference originating from %s from Bundle %s"), *PrimaryAssetId.ToString(), *PrimaryAssetId.ToString());
+							UE_LOGF(LogAssetManager, Warning, "Ignoring 'None' reference originating from %ls from Bundle %ls", *PrimaryAssetId.ToString(), *PrimaryAssetId.ToString());
 						}
 						else
 						{
@@ -4666,9 +4731,8 @@ void UAssetManager::ModifyCook(TConstArrayView<const ITargetPlatform*> TargetPla
 		{
 			const ITargetPlatform* PlatformThatDoesNotAllow =
 				bTargetPlatformsAllowDevelopmentObjects ? TargetPlatform : TargetPlatforms[0];
-			UE_LOG(LogAssetManager, Error,
-				TEXT("Cooking platform %s and %s in a single cook is not supported, because they have different values for AllowsDevelopmentObjects. ")
-				TEXT("This cook session will use AllowsDevelopmentObjects = true, which will add packages to platform %s that should not be present."),
+			UE_LOGF(LogAssetManager, Error,
+				"Cooking platform %ls and %ls in a single cook is not supported, because they have different values for AllowsDevelopmentObjects. " "This cook session will use AllowsDevelopmentObjects = true, which will add packages to platform %ls that should not be present.",
 				*TargetPlatforms[0]->PlatformName(), *TargetPlatform->PlatformName(),
 				*PlatformThatDoesNotAllow->PlatformName());
 			bTargetPlatformsAllowDevelopmentObjects = true;
@@ -4763,7 +4827,7 @@ void UAssetManager::ModifyCook(TConstArrayView<const ITargetPlatform*> TargetPla
 void UAssetManager::ModifyDLCCook(const FString& DLCName, TConstArrayView<const ITargetPlatform*> TargetPlatforms,
 	TArray<FName>& PackagesToCook, TArray<FName>& PackagesToNeverCook)
 {
-	UE_LOG(LogAssetManager, Display, TEXT("ModifyDLCCook: Scanning Plugin Directory %s for assets, and adding them to the cook list"), *DLCName);
+	UE_LOGF(LogAssetManager, Display, "ModifyDLCCook: Scanning Plugin Directory %ls for assets, and adding them to the cook list", *DLCName);
 	FString DLCPath;
 	FString ExternalMountPointName;
 	if (TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(DLCName))
@@ -4778,8 +4842,8 @@ void UAssetManager::ModifyDLCCook(const FString& DLCName, TConstArrayView<const 
 	}
 
 	TArray<FString> Files;
-	IFileManager::Get().FindFilesRecursive(Files, *DLCPath, *(FString(TEXT("*")) + FPackageName::GetAssetPackageExtension()), true, false, false);
-	IFileManager::Get().FindFilesRecursive(Files, *DLCPath, *(FString(TEXT("*")) + FPackageName::GetMapPackageExtension()), true, false, false);
+	IFileManager::Get().FindFilesRecursive(Files, *DLCPath, *(FString("*") + FPackageName::GetAssetPackageExtension()), true, false, false);
+	IFileManager::Get().FindFilesRecursive(Files, *DLCPath, *(FString("*") + FPackageName::GetMapPackageExtension()), true, false, false);
 	for (const FString& CurrentFile : Files)
 	{
 		const FString StdFile = FPaths::CreateStandardFilename(CurrentFile);
@@ -4824,16 +4888,16 @@ void UAssetManager::GatherPublicAssetsForPackage(FName PackagePath, TSet<FSoftOb
 			// this package can be externally referenced; include it in the cook
 			if (!AssetData.PackageName.IsNone())
 			{
-				UE_LOG(LogAssetManager, Verbose,
-					TEXT("GatherPublicAssetsForPackage: Adding public package [%s] (instigator: [%s]"),
+				UE_LOGF(LogAssetManager, Verbose,
+					"GatherPublicAssetsForPackage: Adding public package [%ls] (instigator: [%ls]",
 					*AssetData.PackageName.ToString(),
 					*AssetData.AssetName.ToString());
 				AssetsToCook.Add(AssetData.GetSoftObjectPath());
 			}
 			else
 			{
-				UE_LOG(LogAssetManager, Error,
-					TEXT("GatherPublicAssetsForPackage: Failed to resolve package for asset [%s]"),
+				UE_LOGF(LogAssetManager, Error,
+					"GatherPublicAssetsForPackage: Failed to resolve package for asset [%ls]",
 					*AssetData.AssetName.ToString());
 			}
 		}
@@ -4883,7 +4947,7 @@ EPrimaryAssetCookRule UAssetManager::GetPackageCookRule(FName PackageName) const
 	EPrimaryAssetCookRule CookRule = CalculateCookRuleUnion(Managers, &ConflictIds);
 	if (ConflictIds)
 	{
-		UE_LOG(LogAssetManager, Error, TEXT("GetPackageCookRule: Conflicting Cook Rule for package %s! %s and %s have the same priority and disagree."),
+		UE_LOGF(LogAssetManager, Error, "GetPackageCookRule: Conflicting Cook Rule for package %ls! %ls and %ls have the same priority and disagree.",
 			*PackageName.ToString(), *ConflictIds->Get<0>().ToString(), *ConflictIds->Get<1>().ToString());
 	}
 
@@ -5030,7 +5094,7 @@ static FString GetInstigatorChainString(UE::Cook::ICookInfo* CookInfo, FName Pac
 {
 	if (!CookInfo)
 	{
-		return FString(TEXT("<NoCookInfo>"));
+		return FString("<NoCookInfo>");
 	}
 	TArray<UE::Cook::FInstigator> Chain = CookInfo->GetInstigatorChain(PackageName);
 	TStringBuilder<1024> Result;
@@ -5047,12 +5111,12 @@ static FString GetInstigatorChainString(UE::Cook::ICookInfo* CookInfo, FName Pac
 bool UAssetManager::VerifyCanCookPackage(UE::Cook::ICookInfo* CookInfo, FName PackageName, bool bLogError) const
 {
 	bool bRetVal = true;
-	EPrimaryAssetCookRule CookRule = UAssetManager::Get().GetPackageCookRule(PackageName);
+	EPrimaryAssetCookRule CookRule = GetPackageCookRule(PackageName);
 	if (CookRule == EPrimaryAssetCookRule::NeverCook)
 	{
 		if (bLogError)
 		{
-			UE_LOG(LogAssetManager, Error, TEXT("Package %s is set to NeverCook, but something is trying to cook it! Instigators: %s"),
+			UE_LOGF(LogAssetManager, Error, "Package %ls is set to NeverCook, but something is trying to cook it! Instigators: %ls",
 				*PackageName.ToString(), *GetInstigatorChainString(CookInfo, PackageName));
 		}
 		
@@ -5063,7 +5127,7 @@ bool UAssetManager::VerifyCanCookPackage(UE::Cook::ICookInfo* CookInfo, FName Pa
 	{
 		if (bLogError)
 		{
-			UE_LOG(LogAssetManager, Warning, TEXT("Package %s is set to ProductionNeverCook, and bOnlyCookProductionAssets is true, but something is trying to cook it! Instigators: %s"),
+			UE_LOGF(LogAssetManager, Warning, "Package %ls is set to ProductionNeverCook, and bOnlyCookProductionAssets is true, but something is trying to cook it! Instigators: %ls",
 				*PackageName.ToString(), *GetInstigatorChainString(CookInfo, PackageName));
 		}
 
@@ -5074,18 +5138,18 @@ bool UAssetManager::VerifyCanCookPackage(UE::Cook::ICookInfo* CookInfo, FName Pa
 	{
 		TMap<FPrimaryAssetId, UE::AssetRegistry::EDependencyProperty> Managers;
 		GetPackageCookRuleManagers(PackageName, true, Managers);
-		UE_LOG(LogAssetManager, Display, TEXT("Listing Managers... (Count:%d)"), Managers.Num());
+		UE_LOGF(LogAssetManager, Display, "Listing Managers... (Count:%d)", Managers.Num());
 		for (const TPair<FPrimaryAssetId, UE::AssetRegistry::EDependencyProperty>& PrimaryAssetPair : Managers)
 		{
-			UE_LOG(LogAssetManager, Display, TEXT("  %s"), *PrimaryAssetPair.Key.ToString());
+			UE_LOGF(LogAssetManager, Display, "  %ls", *PrimaryAssetPair.Key.ToString());
 		}
 
 		TArray<FName> PackageReferencers;
 		GetAssetRegistry().GetReferencers(PackageName, PackageReferencers, UE::AssetRegistry::EDependencyCategory::Package);
-		UE_LOG(LogAssetManager, Display, TEXT("Listing known direct referencers... (Count:%d)"), PackageReferencers.Num());
+		UE_LOGF(LogAssetManager, Display, "Listing known direct referencers... (Count:%d)", PackageReferencers.Num());
 		for (FName PackageReferencer : PackageReferencers)
 		{
-			UE_LOG(LogAssetManager, Display, TEXT("  %s"), *PackageReferencer.ToString());
+			UE_LOGF(LogAssetManager, Display, "  %ls", *PackageReferencer.ToString());
 		}
 	}
 
@@ -5427,7 +5491,7 @@ void UAssetManager::OnObjectPreSave(UObject* Object, FObjectPreSaveContext SaveC
 
 		if (FoundPrimaryAssetId != ObjectPrimaryAssetId && !(*FoundType)->Info.bIsEditorOnly)
 		{
-			UE_LOG(LogAssetManager, Error, TEXT("Registered PrimaryAssetId %s for asset %s does not match object's real id of %s! This will not load properly at runtime!"), *FoundPrimaryAssetId.ToString(), *Object->GetPathName(), *ObjectPrimaryAssetId.ToString());
+			UE_LOGF(LogAssetManager, Error, "Registered PrimaryAssetId %ls for asset %ls does not match object's real id of %ls! This will not load properly at runtime!", *FoundPrimaryAssetId.ToString(), *Object->GetPathName(), *ObjectPrimaryAssetId.ToString());
 		}
 	}
 }
@@ -5551,8 +5615,8 @@ void UAssetManager::InitializeAssetBundlesFromMetadata(const UStruct* Struct, co
 
 void UAssetManager::InitializeAssetBundlesFromMetadata_Recursive(const UStruct* Struct, const void* StructValue, FAssetBundleData& AssetBundle, FName DebugName, TSet<const void*>& AllVisitedStructValues) const
 {
-	static FName AssetBundlesName = TEXT("AssetBundles");
-	static FName IncludeAssetBundlesName = TEXT("IncludeAssetBundles");
+	static FName AssetBundlesName = "AssetBundles";
+	static FName IncludeAssetBundlesName = "IncludeAssetBundles";
 
 	if (!ensure(Struct && StructValue))
 	{
@@ -5651,7 +5715,7 @@ void UAssetManager::InitializeAssetBundlesFromMetadata_Recursive(const UStruct* 
 			}
 			else
 			{
-				UE_LOG(LogAssetManager, Error, TEXT("Asset bundle reference with invalid package name in %s. Property:%s"), *DebugName.ToString(), *GetNameSafe(Property));
+				UE_LOGF(LogAssetManager, Error, "Asset bundle reference with invalid package name in %ls. Property:%ls", *DebugName.ToString(), *GetNameSafe(Property));
 			}
 		}
 	}
@@ -5670,7 +5734,7 @@ static FAutoConsoleCommandWithWorldAndArgs CVarLoadPrimaryAssetsWithType(
 {
 	if (Params.Num() == 0)
 	{
-		UE_LOG(LogAssetManager, Log, TEXT("No types specified"));
+		UE_LOGF(LogAssetManager, Log, "No types specified");
 	}
 
 	for (const FString& Param : Params)
@@ -5680,12 +5744,12 @@ static FAutoConsoleCommandWithWorldAndArgs CVarLoadPrimaryAssetsWithType(
 		FPrimaryAssetTypeInfo Info;
 		if (UAssetManager::Get().GetPrimaryAssetTypeInfo(TypeToLoad, /*out*/ Info))
 		{
-			UE_LOG(LogAssetManager, Log, TEXT("LoadPrimaryAssetsWithType(%s)"), *Param);
+			UE_LOGF(LogAssetManager, Log, "LoadPrimaryAssetsWithType(%ls)", *Param);
 			UAssetManager::Get().LoadPrimaryAssetsWithType(TypeToLoad);
 		}
 		else
 		{
-			UE_LOG(LogAssetManager, Log, TEXT("Cannot get type info for PrimaryAssetType %s"), *Param);
+			UE_LOGF(LogAssetManager, Log, "Cannot get type info for PrimaryAssetType %ls", *Param);
 		}		
 	}
 }), ECVF_Cheat);
@@ -5699,7 +5763,7 @@ static FAutoConsoleCommandWithWorldAndArgs CVarUnloadPrimaryAssetsWithType(
 {
 	if (Params.Num() == 0)
 	{
-		UE_LOG(LogAssetManager, Log, TEXT("No types specified"));
+		UE_LOGF(LogAssetManager, Log, "No types specified");
 	}
 
 	for (const FString& Param : Params)
@@ -5710,11 +5774,11 @@ static FAutoConsoleCommandWithWorldAndArgs CVarUnloadPrimaryAssetsWithType(
 		if (UAssetManager::Get().GetPrimaryAssetTypeInfo(TypeToUnload, /*out*/ Info))
 		{
 			int32 NumUnloaded = UAssetManager::Get().UnloadPrimaryAssetsWithType(TypeToUnload);
-			UE_LOG(LogAssetManager, Log, TEXT("UnloadPrimaryAssetsWithType(%s): Unloaded %d assets"), *Param, NumUnloaded);
+			UE_LOGF(LogAssetManager, Log, "UnloadPrimaryAssetsWithType(%ls): Unloaded %d assets", *Param, NumUnloaded);
 		}
 		else
 		{
-			UE_LOG(LogAssetManager, Log, TEXT("Cannot get type info for PrimaryAssetType %s"), *Param);
+			UE_LOGF(LogAssetManager, Log, "Cannot get type info for PrimaryAssetType %ls", *Param);
 		}
 	}
 }), ECVF_Cheat);

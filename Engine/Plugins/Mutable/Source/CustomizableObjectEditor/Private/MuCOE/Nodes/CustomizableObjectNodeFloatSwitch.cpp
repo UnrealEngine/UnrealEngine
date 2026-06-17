@@ -12,18 +12,10 @@
 
 void UCustomizableObjectNodeFloatSwitch::BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion)
 {
-	Super::BackwardsCompatibleFixup(CustomizableObjectCustomVersion);
+	PinType = UEdGraphSchema_CustomizableObject::PC_Float;
 	
-	if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::BugPinsSwitch)
-	{
-		OutputPinReference = FindPin(TEXT("Float"));	
-	}
-}
+	Super::BackwardsCompatibleFixup(CustomizableObjectCustomVersion);
 
-
-FName UCustomizableObjectNodeFloatSwitch::GetCategory() const
-{
-	return UEdGraphSchema_CustomizableObject::PC_Float;
 }
 
 

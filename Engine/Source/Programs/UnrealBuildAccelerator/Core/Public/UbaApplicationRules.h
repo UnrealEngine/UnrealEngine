@@ -37,7 +37,7 @@ namespace uba
 		}
 
 		// Control if certain files should not be detoured
-		virtual bool CanDetour(const tchar* file, bool isRunningRemote) const
+		virtual bool CanDetour(StringView file, bool isRunningRemote) const
 		{
 			return true;
 		}
@@ -61,6 +61,12 @@ namespace uba
 		virtual u64 FileTypeMaxSize(const StringView& file, bool isSystemOrTempFile) const
 		{
 			return 8ull * 1024 * 1024 * 1024;
+		}
+
+		// When writing this type of file, how big commits should shared memory system take. We want as few as possible without wasting memory
+		virtual u32 FileTypeCommitSize(StringView file) const
+		{
+			return 1 * 1024 * 1024;
 		}
 
 		// Outputfile means that it is kept in memory and then sent back to session process which can decide to write it to disk or send it over network
@@ -96,9 +102,9 @@ namespace uba
 
 		// Return true if the file is never/rarely read after it was written.
 		// This is an optimization where the written file is not kept in file mappings after written
-		virtual bool IsRarelyReadAfterWritten(const StringView& fileName) const
+		virtual bool IsMaybeReadAfterWritten(const StringView& fileName) const
 		{
-			return true;
+			return false;
 		}
 
 		virtual bool AllowStorageProxy(const StringView& file) const
@@ -189,6 +195,22 @@ namespace uba
 		// For example, when linker is done with obj files they are likely never used again so we can unmap them.
 		// .. but if we have both .lib and .dll creation we might end up unmap just to remap obj files (and if they are compressed that means decompressing twice)
 		virtual bool CloseFileMappingAfterUse(StringView fileName) const
+		{
+			return false;
+		}
+
+		// Files that can be written as placeholders if WritePlaceholders is enabled
+		virtual bool SupportsPlaceholder(StringView fileName) const
+		{
+			return false;
+		}
+
+		virtual bool SupportsRacing() const
+		{
+			return false;
+		}
+
+		virtual bool Time64AlwaysReturnZero() const
 		{
 			return false;
 		}

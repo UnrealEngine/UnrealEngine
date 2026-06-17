@@ -87,7 +87,7 @@ class FSlateAccessibleWindow
 {
 public:
 	FSlateAccessibleWindow(TWeakPtr<SWidget> InWidget) : FSlateAccessibleWidget(InWidget, EAccessibleWidgetType::Window) {}
-	virtual ~FSlateAccessibleWindow() {}
+	virtual ~FSlateAccessibleWindow() = default;
 
 	// IAccessibleWidget
 	virtual IAccessibleWindow* AsWindow() override { return this; }
@@ -113,7 +113,7 @@ class FSlateAccessibleImage
 {
 public:
 	FSlateAccessibleImage(TWeakPtr<SWidget> InWidget) : FSlateAccessibleWidget(InWidget, EAccessibleWidgetType::Image) {}
-	virtual ~FSlateAccessibleImage() {}
+	virtual ~FSlateAccessibleImage() = default;
 
 	// IAccessibleWidget
 	SLATECORE_API virtual FString GetHelpText() const override;

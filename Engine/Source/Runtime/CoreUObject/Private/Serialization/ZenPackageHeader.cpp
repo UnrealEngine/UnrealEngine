@@ -10,7 +10,7 @@ FZenPackageHeader FZenPackageHeader::MakeView(FMemoryView Memory)
 	FZenPackageHeader Result = MakeView(Memory, Error);
 	if (!Error.IsEmpty())
 	{
-		UE_LOG(LogStreaming, Fatal, TEXT("%s"), *Error);
+		UE_LOGF(LogStreaming, Fatal, "%ls", *Error);
 	}
 	return Result;
 }
@@ -23,6 +23,7 @@ FZenPackageHeader FZenPackageHeader::MakeView(FMemoryView Memory, FString& OutEr
 	const uint8* PackageHeaderDataPtr = reinterpret_cast<const uint8*>(Memory.GetData());
 	const FZenPackageSummary* PackageSummary = reinterpret_cast<const FZenPackageSummary*>(PackageHeaderDataPtr);
 	PackageHeader.PackageSummary = PackageSummary;
+	checkf(PackageSummary->HeaderSize <= Memory.GetSize(), TEXT("Corrupted package: HeaderSize=%u exceeds MemorySize=%llu"), PackageSummary->HeaderSize, Memory.GetSize());
 
 	TArrayView<const uint8> PackageHeaderDataView(PackageHeaderDataPtr + sizeof(FZenPackageSummary), PackageHeader.PackageSummary->HeaderSize - sizeof(FZenPackageSummary));
 	FMemoryReaderView PackageHeaderDataReader(PackageHeaderDataView);

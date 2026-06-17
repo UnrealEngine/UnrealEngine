@@ -62,7 +62,7 @@ public:
 
 protected:
 
-	virtual ~FStaticMeshUpdate() {}
+	virtual ~FStaticMeshUpdate() = default;
 };
 
 class FStaticMeshStreamIn : public FStaticMeshUpdate
@@ -158,7 +158,7 @@ class FStaticMeshStreamIn_IO : public FStaticMeshStreamIn
 public:
 	FStaticMeshStreamIn_IO(const UStaticMesh* InMesh, bool bHighPrio, EThreadType CreateResourcesThread);
 
-	virtual ~FStaticMeshStreamIn_IO() {}
+	virtual ~FStaticMeshStreamIn_IO() = default;
 
 	virtual void Abort() override;
 
@@ -228,7 +228,7 @@ class FStaticMeshStreamIn_DDC : public FStaticMeshStreamIn
 public:
 	FStaticMeshStreamIn_DDC(const UStaticMesh* InMesh, EThreadType CreateResourcesThread);
 
-	virtual ~FStaticMeshStreamIn_DDC() {}
+	virtual ~FStaticMeshStreamIn_DDC() = default;
 
 protected:
 	void LoadNewLODsFromDDC(const FContext& Context);

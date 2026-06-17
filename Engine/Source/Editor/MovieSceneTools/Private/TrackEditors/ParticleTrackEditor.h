@@ -31,7 +31,7 @@ public:
 	FParticleTrackEditor( TSharedRef<ISequencer> InSequencer );
 
 	/** Virtual destructor. */
-	virtual ~FParticleTrackEditor() { }
+	virtual ~FParticleTrackEditor() = default;
 
 	/**
 	 * Creates an instance of this class.  Called by a sequencer.

@@ -135,9 +135,9 @@ double UCatchupFixedRateCustomTimeStep::CalculateDeltaSeconds(const double Curre
 		const double ImmediateCatchupDeltaSeconds = CatchupDeltas * DefaultDeltaSeconds;
 
 		// Note: We don't expect this log to happen often because it only happens after catchup mechanisms fail to keep up.
-		UE_LOG(LogTimeManagement, Warning,
-			TEXT("CatchupFixedRateCustomTimeStep: Because the simulation fell behind the limit of %.1f seconds from platform time,"
-				" used a game delta time of %.1f to immediately catch up."), MaxCatchupSeconds, ImmediateCatchupDeltaSeconds);
+		UE_LOGF(LogTimeManagement, Warning,
+			"CatchupFixedRateCustomTimeStep: Because the simulation fell behind the limit of %.1f seconds from platform time,"
+				" used a game delta time of %.1f to immediately catch up.", MaxCatchupSeconds, ImmediateCatchupDeltaSeconds);
 
 		return ImmediateCatchupDeltaSeconds;
 	}

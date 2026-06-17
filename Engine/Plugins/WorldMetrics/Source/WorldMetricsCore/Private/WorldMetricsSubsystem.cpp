@@ -37,14 +37,14 @@ bool UWorldMetricsSubsystem::ShouldCreateSubsystem(UObject* Outer) const
 
 void UWorldMetricsSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
-	UE_LOG(LogWorldMetrics, Verbose, TEXT("[%hs]"), __FUNCTION__);
+	UE_LOGF(LogWorldMetrics, Verbose, "[%s]", __FUNCTION__);
 
 	Super::Initialize(Collection);
 }
 
 void UWorldMetricsSubsystem::Deinitialize()
 {
-	UE_LOG(LogWorldMetrics, Verbose, TEXT("[%hs]"), __FUNCTION__);
+	UE_LOGF(LogWorldMetrics, Verbose, "[%s]", __FUNCTION__);
 
 	Clear();
 
@@ -68,7 +68,7 @@ void UWorldMetricsSubsystem::BeginDestroy()
 {
 	if (!ensure(!IsEnabled()))
 	{
-		UE_LOG(LogWorldMetrics, Error, TEXT("[%hs] Unexpected subsystem state: IsEnabled"), __FUNCTION__);
+		UE_LOGF(LogWorldMetrics, Error, "[%s] Unexpected subsystem state: IsEnabled", __FUNCTION__);
 		Clear();
 	}
 	Super::BeginDestroy();
@@ -84,8 +84,8 @@ void UWorldMetricsSubsystem::InitializeMetrics()
 	PendingWarmUpFrames = WarmUpFrames;
 	if (!ensure(PendingWarmUpFrames >= 0))
 	{
-		UE_LOG(
-			LogWorldMetrics, Warning, TEXT("[%hs] Invalid warm-up frames value: %d, reset to zero."), __FUNCTION__,
+		UE_LOGF(
+			LogWorldMetrics, Warning, "[%s] Invalid warm-up frames value: %d, reset to zero.", __FUNCTION__,
 			PendingWarmUpFrames);
 		PendingWarmUpFrames = 0;
 	}
@@ -106,7 +106,7 @@ void UWorldMetricsSubsystem::Clear()
 
 	Extensions.Reset();
 
-	UE_LOG(LogWorldMetrics, Verbose, TEXT("[%hs]"), __FUNCTION__);
+	UE_LOGF(LogWorldMetrics, Verbose, "[%s]", __FUNCTION__);
 }
 
 void UWorldMetricsSubsystem::Enable(bool bEnable)
@@ -132,8 +132,8 @@ void UWorldMetricsSubsystem::Enable(bool bEnable)
 
 		if (!ensure(UpdateRateInSeconds >= 0.f))
 		{
-			UE_LOG(
-				LogWorldMetrics, Warning, TEXT("[%hs] Invalid update rate value: %.02fs, reset to zero."), __FUNCTION__,
+			UE_LOGF(
+				LogWorldMetrics, Warning, "[%s] Invalid update rate value: %.02fs, reset to zero.", __FUNCTION__,
 				UpdateRateInSeconds);
 			UpdateRateInSeconds = 0.f;
 		}
@@ -175,8 +175,8 @@ void UWorldMetricsSubsystem::SetUpdateRateInSeconds(float InSeconds)
 {
 	if (!ensure(InSeconds >= 0.f))
 	{
-		UE_LOG(
-			LogWorldMetrics, Warning, TEXT("[%hs] Invalid UpdateRateInSeconds input value %.04f: ignored."),
+		UE_LOGF(
+			LogWorldMetrics, Warning, "[%s] Invalid UpdateRateInSeconds input value %.04f: ignored.",
 			__FUNCTION__, InSeconds);
 		return;
 	}
@@ -217,14 +217,14 @@ UWorldMetricInterface* UWorldMetricsSubsystem::CreateMetric(const TSubclassOf<UW
 {
 	if (UNLIKELY(!InMetricClass))
 	{
-		UE_LOG(LogWorldMetrics, Warning, TEXT("[%hs] Unexpected null metric class"), __FUNCTION__);
+		UE_LOGF(LogWorldMetrics, Warning, "[%s] Unexpected null metric class", __FUNCTION__);
 		return nullptr;
 	}
 
 	if (InMetricClass->HasAnyClassFlags(CLASS_Abstract))
 	{
-		UE_LOG(
-			LogWorldMetrics, Warning, TEXT("[%hs] Parameter metric class is abstract: %s"), __FUNCTION__,
+		UE_LOGF(
+			LogWorldMetrics, Warning, "[%s] Parameter metric class is abstract: %ls", __FUNCTION__,
 			*InMetricClass->GetFName().ToString());
 		return nullptr;
 	}
@@ -232,8 +232,8 @@ UWorldMetricInterface* UWorldMetricsSubsystem::CreateMetric(const TSubclassOf<UW
 	UWorldMetricInterface* Metric = NewObject<UWorldMetricInterface>(this, InMetricClass, NAME_None, RF_Transient);
 	if (UNLIKELY(!Metric))
 	{
-		UE_LOG(
-			LogWorldMetrics, Error, TEXT("[%hs] Failed to create metric of class: %s"), __FUNCTION__,
+		UE_LOGF(
+			LogWorldMetrics, Error, "[%s] Failed to create metric of class: %ls", __FUNCTION__,
 			*InMetricClass->GetFName().ToString());
 	}
 	return Metric;
@@ -243,7 +243,7 @@ bool UWorldMetricsSubsystem::ContainsMetric(UWorldMetricInterface* InMetric) con
 {
 	if (UNLIKELY(!InMetric))
 	{
-		UE_LOG(LogWorldMetrics, Warning, TEXT("[%hs] Unexpected null metric instance"), __FUNCTION__);
+		UE_LOGF(LogWorldMetrics, Warning, "[%s] Unexpected null metric instance", __FUNCTION__);
 		return false;
 	}
 	return Algo::IndexOf(Metrics, InMetric) != INDEX_NONE;
@@ -260,7 +260,7 @@ bool UWorldMetricsSubsystem::AddMetric(UWorldMetricInterface* InMetric)
 {
 	if (UNLIKELY(!InMetric))
 	{
-		UE_LOG(LogWorldMetrics, Warning, TEXT("[%hs] Unexpected null metric instance"), __FUNCTION__);
+		UE_LOGF(LogWorldMetrics, Warning, "[%s] Unexpected null metric instance", __FUNCTION__);
 		return false;
 	}
 
@@ -280,8 +280,8 @@ bool UWorldMetricsSubsystem::AddMetric(UWorldMetricInterface* InMetric)
 		Enable(true);
 	}
 
-	UE_LOG(
-		LogWorldMetrics, Verbose, TEXT("[%hs] Added metric of class %s."), __FUNCTION__,
+	UE_LOGF(
+		LogWorldMetrics, Verbose, "[%s] Added metric of class %ls.", __FUNCTION__,
 		*InMetric->GetClass()->GetFName().ToString());
 
 	return true;
@@ -291,7 +291,7 @@ bool UWorldMetricsSubsystem::RemoveMetric(UWorldMetricInterface* InMetric)
 {
 	if (UNLIKELY(!InMetric))
 	{
-		UE_LOG(LogWorldMetrics, Warning, TEXT("[%hs] Unexpected null metric instance"), __FUNCTION__);
+		UE_LOGF(LogWorldMetrics, Warning, "[%s] Unexpected null metric instance", __FUNCTION__);
 		return false;
 	}
 
@@ -313,8 +313,8 @@ bool UWorldMetricsSubsystem::RemoveMetric(UWorldMetricInterface* InMetric)
 		Enable(false);
 	}
 
-	UE_LOG(
-		LogWorldMetrics, Verbose, TEXT("[%hs] Removed metric of class %s"), __FUNCTION__,
+	UE_LOGF(
+		LogWorldMetrics, Verbose, "[%s] Removed metric of class %ls", __FUNCTION__,
 		*InMetric->GetClass()->GetFName().ToString());
 
 	return true;
@@ -399,20 +399,20 @@ UWorldMetricsExtension* UWorldMetricsSubsystem::AcquireExtensionInternal(
 {
 	if (UNLIKELY(!InOwner))
 	{
-		UE_LOG(LogWorldMetrics, Warning, TEXT("[%hs] Unexpected invalid owner"), __FUNCTION__);
+		UE_LOGF(LogWorldMetrics, Warning, "[%s] Unexpected invalid owner", __FUNCTION__);
 		return nullptr;
 	}
 
 	if (UNLIKELY(!InExtensionClass))
 	{
-		UE_LOG(LogWorldMetrics, Warning, TEXT("[%hs] Unexpected null extension class"), __FUNCTION__);
+		UE_LOGF(LogWorldMetrics, Warning, "[%s] Unexpected null extension class", __FUNCTION__);
 		return nullptr;
 	}
 
 	if (InExtensionClass->HasAnyClassFlags(CLASS_Abstract))
 	{
-		UE_LOG(
-			LogWorldMetrics, Warning, TEXT("[%hs] Parameter extension class is abstract: %s"), __FUNCTION__,
+		UE_LOGF(
+			LogWorldMetrics, Warning, "[%s] Parameter extension class is abstract: %ls", __FUNCTION__,
 			*InExtensionClass->GetFName().ToString());
 		return nullptr;
 	}
@@ -453,8 +453,8 @@ UWorldMetricsExtension* UWorldMetricsSubsystem::AddExtension(
 		NewObject<UWorldMetricsExtension>(this, InExtensionClass, NAME_None, RF_Transient);	
 	if (UNLIKELY(!ExtensionInstance))
 	{
-		UE_LOG(
-			LogWorldMetrics, Error, TEXT("[%hs] Failed to create extension of class: %s"), __FUNCTION__,
+		UE_LOGF(
+			LogWorldMetrics, Error, "[%s] Failed to create extension of class: %ls", __FUNCTION__,
 			*InExtensionClass->GetFName().ToString());
 		return nullptr;
 	}
@@ -464,8 +464,8 @@ UWorldMetricsExtension* UWorldMetricsSubsystem::AddExtension(
 	Extension.Owners.Emplace(InOwner);
 	ExtensionInstance->Initialize();
 
-	UE_LOG(
-		LogWorldMetrics, Verbose, TEXT("[%hs] Added extension of class: %s"), __FUNCTION__,
+	UE_LOGF(
+		LogWorldMetrics, Verbose, "[%s] Added extension of class: %ls", __FUNCTION__,
 		*InExtensionClass->GetFName().ToString());
 
 	return ExtensionInstance;
@@ -482,7 +482,7 @@ bool UWorldMetricsSubsystem::ReleaseExtensionInternal(
 
 	if (UNLIKELY(!InExtensionClass))
 	{
-		UE_LOG(LogWorldMetrics, Warning, TEXT("[%hs] Unexpected null extension class"), __FUNCTION__);
+		UE_LOGF(LogWorldMetrics, Warning, "[%s] Unexpected null extension class", __FUNCTION__);
 		return false;
 	}
 
@@ -495,8 +495,8 @@ bool UWorldMetricsSubsystem::ReleaseExtensionInternal(
 	Extension->Instance->OnRelease(InOwner);
 	if (UNLIKELY(!Extension->Owners.Remove(InOwner)))
 	{
-		UE_LOG(
-			LogWorldMetrics, Error, TEXT("[%hs] Parameter object doesn't own this extension: %s"), __FUNCTION__,
+		UE_LOGF(
+			LogWorldMetrics, Error, "[%s] Parameter object doesn't own this extension: %ls", __FUNCTION__,
 			*InExtensionClass->GetFName().ToString());
 	}
 
@@ -515,8 +515,8 @@ bool UWorldMetricsSubsystem::TryRemoveExtension(const TSubclassOf<UWorldMetricsE
 		ExtensionInstance->MarkAsGarbage();
 
 		Extensions.Remove(InExtensionClass);
-		UE_LOG(
-			LogWorldMetrics, Verbose, TEXT("[%hs] Removed extension of class %s"), __FUNCTION__,
+		UE_LOGF(
+			LogWorldMetrics, Verbose, "[%s] Removed extension of class %ls", __FUNCTION__,
 			*ExtensionInstance->GetClass()->GetFName().ToString());
 
 		return true;
@@ -533,8 +533,8 @@ void UWorldMetricsSubsystem::VerifyMetricReleasedAllExtensions(UWorldMetricInter
 		{
 			StaleExtensionClasses.Emplace(ExtensionPair.Key);
 			UWorldMetricsExtension* Extension = ExtensionPair.Value.Instance;
-			UE_LOG(
-				LogWorldMetrics, Warning, TEXT("[%hs] World metric %s did not release extension %s in Deinitialize"),
+			UE_LOGF(
+				LogWorldMetrics, Warning, "[%s] World metric %ls did not release extension %ls in Deinitialize",
 				__FUNCTION__, *InMetric->GetFName().ToString(), *Extension->GetName());
 		}
 	}
@@ -560,9 +560,9 @@ void UWorldMetricsSubsystem::VerifyRemoveOrphanExtensions()
 					UWorldMetricsExtension* ExtensionInstance = Extension->Instance;
 					check(ExtensionInstance);
 
-					UE_LOG(
+					UE_LOGF(
 						LogWorldMetrics, Warning,
-						TEXT("[%hs] World extension %s was acquired by another extension but never released."),
+						"[%s] World extension %ls was acquired by another extension but never released.",
 						__FUNCTION__, *ExtensionInstance->GetName());
 
 					ExtensionInstance->Deinitialize();

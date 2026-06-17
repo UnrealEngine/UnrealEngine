@@ -313,7 +313,3 @@ MONOLITHIC_HEADER_BOILERPLATE()
 #include "Misc/EnumClassFlags.h"
 #include "Misc/EnumRange.h"
 // IWYU pragma: end_exports
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_5
-#include "Templates/IsTriviallyDestructible.h"
-#endif

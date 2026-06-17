@@ -24,6 +24,8 @@ public class Launch : ModuleRules
 	
 	public Launch(ReadOnlyTargetRules Target) : base(Target)
 	{
+		bRequiresPlatformSDK = true;
+
 		PrivateIncludePathModuleNames.AddRange(new string[] {
 				"AutomationController",
 				"AutomationTest",
@@ -205,7 +207,6 @@ public class Launch : ModuleRules
 					"EditorFramework",
 					"UnrealEd",
 					"DesktopPlatform",
-					"PIEPreviewDeviceProfileSelector",
 			});
 
 			// ExtraModules that are loaded when WITH_EDITOR=1 is true
@@ -272,11 +273,5 @@ public class Launch : ModuleRules
 			}
 		}
 
-		if (Target.LinkType == TargetLinkType.Monolithic && !Target.bFormalBuild)
-		{
-			PrivateDefinitions.Add(string.Format("COMPILED_IN_CL={0}", Target.Version.Changelist));
-			PrivateDefinitions.Add(string.Format("COMPILED_IN_COMPATIBLE_CL={0}", Target.Version.EffectiveCompatibleChangelist));
-			PrivateDefinitions.Add(string.Format("COMPILED_IN_BRANCH_NAME={0}", (Target.Version.BranchName == null || Target.Version.BranchName.Length == 0) ? "UE" : Target.Version.BranchName));
-		}
 	}
 }

@@ -12,6 +12,7 @@
 #include "NiagaraSettings.h"
 #include "NiagaraDataChannelManager.h"
 #include "NiagaraDataChannelDebugUtilities.h"
+#include "NiagaraRuntimeTypeUtilities.h"
 #include "NiagaraSimCache.h"
 #include "NiagaraSimulationTaskPriority.h"
 #include "NiagaraUseOpenVDB.h"
@@ -33,6 +34,7 @@
 #include "NiagaraCustomVersion.h"
 #include "NiagaraDataChannel.h"
 #include "NiagaraShaderModule.h"
+#include "NiagaraTrace.h"
 #include "NiagaraTypeRegistry.h"
 #include "NiagaraGpuComputeDispatch.h"
 #include "Misc/CoreDelegates.h"
@@ -149,7 +151,7 @@ void INiagaraModule::OnUseGlobalFXBudgetChanged(IConsoleVariable* Variable)
 	if (UseGlobalFXBudget() && FFXBudget::Enabled() == false && !IsRunningCommandlet())
 	{
 		//FFXBudget::SetEnabled(true);
-		UE_LOG(LogNiagara, Warning, TEXT("Niagara has enabled fx.Niagara.UseGlobalFXBudget but fx.Budget.Enabled is false so global FX budgetting will still be disabled. Consider also enabling fx.Budget.Enabled."));
+		UE_LOGF(LogNiagara, Warning, "Niagara has enabled fx.Niagara.UseGlobalFXBudget but fx.Budget.Enabled is false so global FX budgetting will still be disabled. Consider also enabling fx.Budget.Enabled.");
 	}
 }
 
@@ -322,6 +324,8 @@ void INiagaraModule::StartupModule()
 	LLM_SCOPE(ELLMTag::Niagara);
 	FNiagaraTypeDefinition::Init();
 	FNiagaraTypeRegistry::ProcessRegistryQueue();
+
+	FNiagaraRuntimeTypeUtilities::Initialize();
 
 	if (IsRunningCookCommandlet())
 	{
@@ -519,7 +523,7 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	RegisterInternalAssetTagDefinitions();
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	
-	FCoreDelegates::OnPostEngineInit.AddRaw(this, &INiagaraModule::OnPostEngineInit);
+	FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &INiagaraModule::OnPostEngineInit);
 	FCoreDelegates::OnPreExit.AddRaw(this, &INiagaraModule::OnPreExit);
 	FWorldDelegates::OnWorldBeginTearDown.AddRaw(this, &INiagaraModule::OnWorldBeginTearDown);
 	FWorldDelegates::OnWorldTickStart.AddRaw(this, &INiagaraModule::OnWorldTickStart);
@@ -625,6 +629,7 @@ void INiagaraModule::OnPostGarbageCollect()
 
 void INiagaraModule::OnBeginFrame()
 {
+	FNiagaraInsights::Update();
 	FNiagaraComponentSettings::UpdateSettings();
 	NiagaraStatelessCommon::UpdateSettings();
 	FNiagaraPlatformSet::RefreshScalability();
@@ -647,6 +652,10 @@ void INiagaraModule::ShutdownRenderingResources()
 
 void INiagaraModule::ShutdownModule()
 {
+#if WITH_EDITOR
+	UNiagaraMeshRendererProperties::RemoveMeshChangedHandlers();
+#endif
+
 	FWorldDelegates::OnWorldBeginTearDown.RemoveAll(this);
 	FWorldDelegates::OnWorldTickStart.RemoveAll(this);
 	FCoreDelegates::OnBeginFrame.RemoveAll(this);
@@ -1135,7 +1144,7 @@ bool FNiagaraTypeDefinition::AppendCompileHash(FNiagaraCompileHashVisitor* InVis
 #if WITH_EDITORONLY_DATA
 	if (UnderlyingType != UT_None && ClassStructOrEnum == nullptr)
 	{
-		UE_LOG(LogNiagara, Error, TEXT("Invalid data in niagara type definition, might be due to broken serialization or missing DI implementation"));
+		UE_LOGF(LogNiagara, Error, "Invalid data in niagara type definition, might be due to broken serialization or missing DI implementation");
 		return false;
 	}
 
@@ -1168,7 +1177,7 @@ bool FNiagaraTypeDefinition::AppendCompileHash(FNiagaraCompileHashVisitor* InVis
 			{
 				PathName.Reset();
 				TempDI->GetPathName(nullptr, PathName);
-				UE_LOG(LogNiagara, Warning, TEXT("Unable to generate AppendCompileHash for DI %s"), PathName.ToString());
+				UE_LOGF(LogNiagara, Warning, "Unable to generate AppendCompileHash for DI %ls", PathName.ToString());
 			}
 		}
 	}
@@ -1351,13 +1360,13 @@ void FNiagaraTypeDefinition::RecreateUserDefinedTypeRegistry()
 				bool bRedirectorFollowed = Redirector && (Redirector->DestinationObject == Obj);
 				if (!bRedirectorFollowed && Obj->GetPathName() != AssetRefPathNamePreResolve.ToString())
 				{
-					UE_LOG(LogNiagara, Warning, TEXT("Additional parameter/payload enum has moved from where it was in settings (this may cause errors at runtime): Was: \"%s\" Now: \"%s\""), *AssetRefPathNamePreResolve.ToString(), *Obj->GetPathName());
+					UE_LOGF(LogNiagara, Warning, "Additional parameter/payload enum has moved from where it was in settings (this may cause errors at runtime): Was: \"%ls\" Now: \"%ls\"", *AssetRefPathNamePreResolve.ToString(), *Obj->GetPathName());
 				}
 
 			}
 			else
 			{
-				UE_LOG(LogNiagara, Warning, TEXT("Could not find additional parameter/payload type: %s"), *AssetRef.ToString());
+				UE_LOGF(LogNiagara, Warning, "Could not find additional parameter/payload type: %ls", *AssetRef.ToString());
 			}
 		}
 		
@@ -1392,12 +1401,12 @@ void FNiagaraTypeDefinition::RecreateUserDefinedTypeRegistry()
 				bool bRedirectorFollowed = Redirector && (Redirector->DestinationObject == Obj);
 				if (!bRedirectorFollowed && Obj->GetPathName() != AssetRefPathNamePreResolve.ToString())
 				{
-					UE_LOG(LogNiagara, Warning, TEXT("Additional parameter/payload enum has moved from where it was in settings (this may cause errors at runtime): Was: \"%s\" Now: \"%s\""), *AssetRefPathNamePreResolve.ToString(), *Obj->GetPathName());
+					UE_LOGF(LogNiagara, Warning, "Additional parameter/payload enum has moved from where it was in settings (this may cause errors at runtime): Was: \"%ls\" Now: \"%ls\"", *AssetRefPathNamePreResolve.ToString(), *Obj->GetPathName());
 				}
 			}
 			else
 			{
-				UE_LOG(LogNiagara, Warning, TEXT("Could not find additional parameter/payload enum: %s"), *AssetRef.ToString());
+				UE_LOGF(LogNiagara, Warning, "Could not find additional parameter/payload enum: %ls", *AssetRef.ToString());
 			}
 		}
 	}
@@ -1649,7 +1658,19 @@ bool FNiagaraTypeDefinition::Serialize(FArchive& Ar)
 
 void FNiagaraTypeDefinition::GeneratePathNameHash()
 {
-	UnderlyingTypePathNameHash = GetTypeHash(GetFullNameSafe(ClassStructOrEnum));
+	if (ClassStructOrEnum)
+	{
+		UnderlyingTypePathNameHash = GetTypeHash(ClassStructOrEnum->GetFName());
+		const UObject* Parent = ClassStructOrEnum;
+		while ((Parent = Parent->GetOuter()) != nullptr)
+		{
+			UnderlyingTypePathNameHash = HashCombineFast(UnderlyingTypePathNameHash, GetTypeHash(Parent->GetFName()));
+		}
+	}
+	else
+	{
+		UnderlyingTypePathNameHash = GetTypeHash(NAME_None);
+	}
 }
 
 //////////////////////////////////////////////////////////////////////////

@@ -7,8 +7,6 @@
 #include "TraitCore/ExecutionContext.h"
 #include "EvaluationVM/Tasks/ApplyAdditiveKeyframe.h"
 
-#include UE_INLINE_GENERATED_CPP_BY_NAME(ApplyAdditiveTrait)
-
 namespace UE::UAF
 {
 	AUTO_REGISTER_ANIM_TRAIT(FApplyAdditiveTrait)

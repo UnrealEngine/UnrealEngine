@@ -10,11 +10,5 @@ FPropertyBindingBindableStructDescriptor::~FPropertyBindingBindableStructDescrip
 
 FString FPropertyBindingBindableStructDescriptor::ToString() const
 {
-	FStringBuilderBase Result;
-
-	Result += TEXT("'");
-	Result += Name.ToString();
-	Result += TEXT("'");
-
-	return Result.ToString();
+	return FString(WriteToString<128>('\'', Name, '\''));
 }

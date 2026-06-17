@@ -12,16 +12,16 @@
 #pragma mark - Metal RHI Amplification Shader Class
 
 #if PLATFORM_SUPPORTS_MESH_SHADERS
-FMetalAmplificationShader::FMetalAmplificationShader(FMetalDevice& MetalDevice, TArrayView<const uint8> InCode) : TMetalBaseShader<FRHIAmplificationShader, SF_Amplification>(MetalDevice)
+FMetalAmplificationShader::FMetalAmplificationShader(FMetalDevice& MetalDevice, const FRHICreateShaderDesc& CreateShaderDesc) : TMetalBaseShader<FRHIAmplificationShader, SF_Amplification>(MetalDevice)
 {
 	FMetalCodeHeader Header;
-	Init(InCode, Header, MTLLibraryPtr());
+	Init(CreateShaderDesc, Header, MTLLibraryPtr());
 }
 
-FMetalAmplificationShader::FMetalAmplificationShader(FMetalDevice& MetalDevice, TArrayView<const uint8> InCode, MTLLibraryPtr InLibrary) : TMetalBaseShader<FRHIAmplificationShader, SF_Amplification>(MetalDevice)
+FMetalAmplificationShader::FMetalAmplificationShader(FMetalDevice& MetalDevice, const FRHICreateShaderDesc& CreateShaderDesc, MTLLibraryPtr InLibrary) : TMetalBaseShader<FRHIAmplificationShader, SF_Amplification>(MetalDevice)
 {
 	FMetalCodeHeader Header;
-	Init(InCode, Header, InLibrary);
+	Init(CreateShaderDesc, Header, InLibrary);
 }
 
 MTLFunctionPtr FMetalAmplificationShader::GetFunction()

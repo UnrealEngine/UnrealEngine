@@ -556,13 +556,16 @@ FString URigVMTemplateNode::GetInitialDefaultValueForPin(const FName& InRootPinN
 	{
 		return FString();
 	}
-	
+
 	TArray<int32> PermutationIndices = InPermutationIndices;
 	if(PermutationIndices.IsEmpty())
 	{
 		PermutationIndices = GetResolvedPermutationIndices(false);
 	}
 
+	const FRigVMRegistry& Registry = FRigVMRegistry::Get();
+	FRigVMRegistryReadLock RegistryReadLock(Registry);
+	
 	FString DefaultValue;
 	const FRigVMDispatchFactory* Factory = Template->GetDispatchFactory(); 
 	const FRigVMTemplateArgument* Argument = Template->FindArgument(InRootPinName);
@@ -573,7 +576,7 @@ FString URigVMTemplateNode::GetInitialDefaultValueForPin(const FName& InRootPinN
 		{
 			FString NewDefaultValue;
 
-			const TRigVMTypeIndex TypeIndex = Argument->GetTypeIndex(PermutationIndex);
+			const TRigVMTypeIndex TypeIndex = Argument->GetTypeIndex_NoLock(PermutationIndex, RegistryReadLock);
 
 			// INDEX_NONE indicates deleted permutation
 			if (TypeIndex == INDEX_NONE)
@@ -585,7 +588,7 @@ FString URigVMTemplateNode::GetInitialDefaultValueForPin(const FName& InRootPinN
 			{
 				NewDefaultValue = Factory->GetArgumentDefaultValue(Argument->GetName(), TypeIndex);
 			}
-			else if(const FRigVMFunction* Permutation = Template->GetPermutation(PermutationIndex))
+			else if(const FRigVMFunction* Permutation = Template->GetPermutation_NoLock(PermutationIndex, RegistryReadLock))
 			{
 				const TSharedPtr<FStructOnScope> StructOnScope = MakeShareable(new FStructOnScope(Permutation->Struct));
 				const FRigVMStruct* DefaultStruct = (const FRigVMStruct*)StructOnScope->GetStructMemory();
@@ -596,13 +599,13 @@ FString URigVMTemplateNode::GetInitialDefaultValueForPin(const FName& InRootPinN
 			}
 			else
 			{
-				if (FRigVMRegistry::Get().IsArrayType(TypeIndex))
+				if (RegistryReadLock->IsArrayType_NoLock(TypeIndex))
 				{
 					NewDefaultValue = TEXT("()");
 				}
 				else
 				{
-					const FRigVMTemplateArgumentType& Type = FRigVMRegistry::Get().GetType(TypeIndex);
+					const FRigVMTemplateArgumentType& Type = RegistryReadLock->GetType_NoLock(TypeIndex);
 					if (UScriptStruct* ScriptStruct = Cast<UScriptStruct>(Type.CPPTypeObject))
 					{
 						TArray<uint8, TAlignedHeapAllocator<16>> TempBuffer;
@@ -667,7 +670,7 @@ FString URigVMTemplateNode::GetInitialDefaultValueForPin(const FName& InRootPinN
 	return DefaultValue;
 }
 
-FName URigVMTemplateNode::GetDisplayNameForPin(const URigVMPin* InPin) const
+FName URigVMTemplateNode::GetDisplayNameForPin(const URigVMPin* InPin, const TArray<int32>& InPermutationIndices) const
 {
 #if WITH_EDITOR
 	if(const FRigVMTemplate* Template = GetTemplate())
@@ -691,9 +694,7 @@ FName URigVMTemplateNode::GetDisplayNameForPin(const URigVMPin* InPin) const
 			}
 		
 			const FName RootPinName = InPin->GetFName();
-			const TArray<int32> AllPermutations = GetResolvedPermutationIndices(false);
-
-			const FText DisplayNameText = Template->GetDisplayNameForArgument(RootPinName, AllPermutations);
+			const FText DisplayNameText = Template->GetDisplayNameForArgument(RootPinName, InPermutationIndices.Num() > 0 ? InPermutationIndices : GetResolvedPermutationIndices(false));
 			if(DisplayNameText.IsEmpty())
 			{
 				return NAME_None;
@@ -718,7 +719,17 @@ FName URigVMTemplateNode::GetDisplayNameForPin(const URigVMPin* InPin) const
 	return Super::GetDisplayNameForPin(InPin);
 }
 
+FName URigVMTemplateNode::GetDisplayNameForPin(const URigVMPin* InPin) const
+{
+	return GetDisplayNameForPin(InPin, GetResolvedPermutationIndices(true));
+}
+
 TRigVMTypeIndex URigVMTemplateNode::TryReduceTypesToSingle(const TArray<TRigVMTypeIndex>& InTypes, const TRigVMTypeIndex PreferredType) const
+{
+	return TryReduceTypesToSingle_NoLock(InTypes, FRigVMRegistryReadLock(), PreferredType);
+}
+
+TRigVMTypeIndex URigVMTemplateNode::TryReduceTypesToSingle_NoLock(const TArray<TRigVMTypeIndex>& InTypes, const FRigVMRegistryHandle& InRegistry, const TRigVMTypeIndex PreferredType) const
 {
 	if (InTypes.IsEmpty())
 	{
@@ -732,7 +743,7 @@ TRigVMTypeIndex URigVMTemplateNode::TryReduceTypesToSingle(const TArray<TRigVMTy
 	
 	for (int32 i=1; i<InTypes.Num(); ++i)
 	{
-		if (!FRigVMRegistry::Get().CanMatchTypes(InTypes[0], InTypes[i], true))
+		if (!InRegistry->CanMatchTypes_NoLock(InTypes[0], InTypes[i], true))
 		{
 			return INDEX_NONE;
 		}

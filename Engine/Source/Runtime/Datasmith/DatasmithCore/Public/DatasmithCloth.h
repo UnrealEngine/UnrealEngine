@@ -151,7 +151,7 @@ public:
 class UE_DEPRECATED(5.5, "The experimental Cloth importer is no longer supported.") IDatasmithClothFactoryClassesProvider : public IModularFeature
 {
 public:
-	inline static const FName FeatureName = TEXT("IDatasmithClothFactoryClassesProvider");
+	inline static const FName FeatureName = "IDatasmithClothFactoryClassesProvider";
 
 	IDatasmithClothFactoryClassesProvider() = default;
 	virtual ~IDatasmithClothFactoryClassesProvider() = default;

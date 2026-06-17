@@ -20,14 +20,15 @@
 #include "UObject/SoftObjectPath.h"
 #include "StereoRendering.h"
 #include "AudioDeviceHandle.h"
+#include "Slate/SceneViewport.h"
 
 #include "GameViewportClient.generated.h"
 
 class FCanvas;
 class FSceneView;
 class FSceneViewport;
-class FViewportFrame;
 class IGameLayerManager;
+class SGameLayerManager;
 class SOverlay;
 class SViewport;
 class SWidget;
@@ -97,6 +98,8 @@ public:
 	/** set to disable world rendering */
 	uint32 bDisableWorldRendering:1;
 
+	/** set to true if we want to split the render of each player view into separate Viewports/RT */
+	uint32 bEnablePlayersSplitRT:1;
 protected:
 	/**
 	 * The splitscreen type that is actually being used; takes into account the number of players and other factors (such as cinematic mode)
@@ -147,7 +150,9 @@ public:
 	ENGINE_API virtual UWorld* GetWorld() const override;
 
 	/* Create the game viewport */
-	ENGINE_API virtual FSceneViewport* CreateGameViewport(TSharedPtr<SViewport> InViewportWidget);
+	ENGINE_API virtual TSharedRef<FSceneViewport> CreateViewport(TSharedPtr<SViewport> InViewportWidget);
+	UE_DEPRECATED(5.8, "Use CreateViewport instead")
+	ENGINE_API virtual FSceneViewport* CreateGameViewport(TSharedPtr<SViewport> InViewportWidget) final;
 
 	/* Returns the game viewport */
 	ENGINE_API FSceneViewport* GetGameViewport();
@@ -172,8 +177,9 @@ public:
 	ENGINE_API virtual bool InputKey(const FInputKeyEventArgs& EventArgs) override;
 	ENGINE_API virtual bool InputAxis(const FInputKeyEventArgs& EventArgs) override;
 	ENGINE_API virtual bool InputChar(FViewport* Viewport,int32 ControllerId, TCHAR Character) override;
-	ENGINE_API virtual bool InputTouch(FViewport* InViewport, const FInputDeviceId DeviceId, uint32 Handle, ETouchType::Type Type, const FVector2D& TouchLocation, float Force, uint32 TouchpadIndex, const uint64 Timestamp) override;
+	ENGINE_API virtual bool InputTouch(FViewport* const InViewport, const FTouchId TouchId, const ETouchType::Type Type, const FVector2D& TouchLocation, const float Force, const uint64 Timestamp) override;
 	ENGINE_API virtual bool InputMotion(FViewport* Viewport, const FInputDeviceId DeviceId, const FVector& Tilt, const FVector& RotationRate, const FVector& Gravity, const FVector& Acceleration, const uint64 Timestamp) override;
+	ENGINE_API virtual bool InputGesture(FViewport* Viewport, const FInputDeviceId DeviceId, EGestureEvent GestureType, EGesturePhase GesturePhase, const FVector2D& GestureDelta, bool bIsDirectionInvertedFromDevice, const uint64 Timestamp) override;
 	ENGINE_API virtual EMouseCursor::Type GetCursor(FViewport* Viewport, int32 X, int32 Y ) override;
 	ENGINE_API virtual TOptional<TSharedRef<SWidget>> MapCursor(FViewport* Viewport, const FCursorReply& CursorReply) override;
 	ENGINE_API virtual void Precache() override;
@@ -182,13 +188,11 @@ public:
 	ENGINE_API virtual TOptional<bool> QueryShowFocus(const EFocusCause InFocusCause) const override;
 	ENGINE_API virtual void LostFocus(FViewport* Viewport) override;
 	ENGINE_API virtual void ReceivedFocus(FViewport* Viewport) override;
-	ENGINE_API virtual bool IsFocused(FViewport* Viewport) override;
 	ENGINE_API virtual void Activated(FViewport* InViewport, const FWindowActivateEvent& InActivateEvent) override;
 	ENGINE_API virtual void Deactivated(FViewport* InViewport, const FWindowActivateEvent& InActivateEvent) override;
 	ENGINE_API virtual bool IsInPermanentCapture() override;
 	ENGINE_API virtual bool WindowCloseRequested() override;
 	ENGINE_API virtual void CloseRequested(FViewport* Viewport) override;
-	virtual bool RequiresHitProxyStorage() override { return 0; }
 	ENGINE_API virtual bool IsOrtho() const override;
 	ENGINE_API virtual void MouseEnter(FViewport* Viewport, int32 x, int32 y) override;
 	ENGINE_API virtual void MouseLeave(FViewport* Viewport) override;
@@ -244,8 +248,6 @@ public:
 	ENGINE_API bool HandleGetAllLocationCommand( const TCHAR* Cmd, FOutputDevice& Ar );
 	ENGINE_API bool HandleGetAllRotationCommand( const TCHAR* Cmd, FOutputDevice& Ar );
 	ENGINE_API bool HandleTextureDefragCommand( const TCHAR* Cmd, FOutputDevice& Ar );
-	ENGINE_API bool HandleToggleMIPFadeCommand( const TCHAR* Cmd, FOutputDevice& Ar );
-	ENGINE_API bool HandlePauseRenderClockCommand( const TCHAR* Cmd, FOutputDevice& Ar );
 
 	/**
 	 * Adds a widget to the Slate viewport's overlay (i.e for in game UI or tools) at the specified Z-order
@@ -327,41 +329,37 @@ public:
 	 * Set this GameViewportClient's viewport and viewport frame to the viewport specified
 	 * @param	InViewportFrame	The viewportframe to set
 	 */
-	ENGINE_API virtual void SetViewportFrame( FViewportFrame* InViewportFrame );
+	UE_DEPRECATED(5.8, "UGameViewportClient::SetViewportFrame and FViewportFrame are deprecated. Use FSceneViewport/SetViewport.")
+	inline void SetViewportFrame(FSceneViewport* InViewportFrame)
+	{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		SetViewport(InViewportFrame);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
 
 	/**
 	 * Set this GameViewportClient's viewport to the viewport specified
 	 * @param	InViewportFrame	The viewport to set
 	 */
-	ENGINE_API virtual void SetViewport( FViewport* InViewportFrame );
+	UE_DEPRECATED(5.8, "If you must perform actions in response to the creation + assignment of this client's ISlateViewport, do so by overriding CreateGameViewport or AddAssociation")
+	ENGINE_API virtual void SetViewport(FSceneViewport* InViewportFrame) final;
 
-	/** Assigns the viewport overlay widget to use for this viewport client.  Should only be called when first created */
-	ENGINE_API void SetViewportOverlayWidget(TSharedPtr< SWindow > InWindow, TSharedRef<SOverlay> InViewportOverlayWidget);
+	UE_DEPRECATED(5.8, "Call Bind and use overlay created by UGameViewportClient, instead of creating one externally.")
+	ENGINE_API void SetViewportOverlayWidget(TSharedPtr<SWindow> InWindow, TSharedRef<SOverlay> InViewportOverlayWidget);
 
-	/** Assigns the viewport game layer manager for this viewport client.  Should only be called when first created. */
-	ENGINE_API void SetGameLayerManager(TSharedPtr< IGameLayerManager > LayerManager);
+	UE_DEPRECATED(5.8, "Call Bind and use layer manager created by UGameViewportClient, instead of creating one externally.")
+	ENGINE_API void SetGameLayerManager(TSharedPtr<IGameLayerManager> LayerManager);
 
 	/**
 	 * Gets the layer manager for the UI.
 	 */
-	TSharedPtr< IGameLayerManager > GetGameLayerManager() const
+	TSharedPtr<IGameLayerManager> GetGameLayerManager() const
 	{
-		return GameLayerManagerPtr.Pin();
+		return GameLayerManager;
 	}
 
 	/** Returns access to this viewport's Slate window */
-	TSharedPtr< SWindow > GetWindow()
-	{
-		 return Window.Pin();
-	}
-	
-	/** 
-	 * Sets bDropDetail and other per-frame detail level flags on the current WorldSettings
-	 *
-	 * @param DeltaSeconds - amount of time passed since last tick
-	 * @see UWorld
-	 */
-	ENGINE_API virtual void SetDropDetail(float DeltaSeconds);
+	ENGINE_API TSharedPtr<SWindow> GetWindow() const;
 
 	/**
 	 * Process Console Command
@@ -533,10 +531,16 @@ public:
 	/** Make sure all navigation objects have appropriate path rendering components set.  Called when EngineShowFlags.Navigation is set. */
 	ENGINE_API virtual void VerifyPathRenderingComponents();
 
-	/** Accessor for delegate called when a screenshot is captured */
+	/** Accessor for delegate called when a non-HDR screenshot is captured */
 	static FOnScreenshotCaptured& OnScreenshotCaptured()
 	{
 		return ScreenshotCapturedDelegate;
+	}
+
+	/** Accessor for delegate called when an HDR screenshot is captured */
+	static FOnHDRScreenshotCaptured& OnHDRScreenshotCaptured()
+	{
+		return HDRScreenshotCapturedDelegate;
 	}
 	
 	/** Accessor for delegate called when a viewport is rendered */
@@ -645,9 +649,6 @@ public:
 	 */
 	ENGINE_API bool IsSimulateInEditorViewport() const;
 
-	/** FViewport interface */
-	virtual bool ShouldDPIScaleSceneCanvas() const override { return false; }
-
 	ENGINE_API bool GetUseMouseForTouch() const;
 
 	void SetCurrentBufferVisualizationMode(FName NewBufferVisualizationMode) { CurrentBufferVisualizationMode = NewBufferVisualizationMode; }
@@ -659,6 +660,9 @@ public:
 	void SetCurrentLumenVisualizationMode(FName NewLumenVisualizationMode) { CurrentLumenVisualizationMode = NewLumenVisualizationMode; }
 	FName GetCurrentLumenVisualizationMode() const { return CurrentLumenVisualizationMode; }
 
+	void SetCurrentMegaLightsVisualizationMode(FName NewMegaLightsVisualizationMode) { CurrentMegaLightsVisualizationMode = NewMegaLightsVisualizationMode; }
+	FName GetCurrentMegaLightsVisualizationMode() const { return CurrentMegaLightsVisualizationMode; }
+
 	void SetCurrentSubstrateVisualizationMode(FName NewSubstrateVisualizationMode) { CurrentSubstrateVisualizationMode = NewSubstrateVisualizationMode; }
 	FName GetCurrentSubstrateVisualizationMode() const { return CurrentSubstrateVisualizationMode; }
 
@@ -667,6 +671,10 @@ public:
 
 	void SetCurrentVirtualShadowMapVisualizationMode(FName NewVirtualShadowMapVisualizationMode) { CurrentVirtualShadowMapVisualizationMode = NewVirtualShadowMapVisualizationMode; }
 	FName GetCurrentVirtualShadowMapVisualizationMode() const { return CurrentVirtualShadowMapVisualizationMode; }
+
+	ENGINE_API virtual void AddAssociation(FViewport& InViewport) override;
+
+	ENGINE_API virtual void RemoveAssociation(FViewport& InViewport) override;
 
 protected:
 	bool HasAudioFocus() const { return bHasAudioFocus; }
@@ -682,11 +690,15 @@ public:
 	/** The show flags used by the viewport's players. */
 	FEngineShowFlags EngineShowFlags;
 
-	/** The platform-specific viewport which this viewport client is attached to. */
-	FViewport* Viewport;
+	union
+	{
+		/** The platform-specific viewport which this viewport client is attached to. */
+		FSceneViewport* Viewport;
 
-	/** The platform-specific viewport frame which this viewport is contained by. */
-	FViewportFrame* ViewportFrame;
+		/** The platform-specific viewport frame which this viewport is contained by. */
+		UE_DEPRECATED(5.8, "ViewportFrame is deprecated. Use the Viewport member instead.")
+		FSceneViewport* ViewportFrame;
+	};
 
 	/**
 	 * Controls suppression of the blue transition text messages 
@@ -704,6 +716,14 @@ public:
 	virtual FStatUnitData* GetStatUnitData() const override
 	{
 		return StatUnitData;
+	}
+
+	/**
+	 * Get a ptr to the stat thermals data for this viewport
+	 */
+	virtual FStatThermalsData* GetStatThermalsData() const override
+	{
+		return StatThermalsData;
 	}
 
 	/**
@@ -845,6 +865,12 @@ public:
 	}
 #endif
 
+	/** Accessor for delegate called when the window moves to another display */
+	FOnWindowDisplayChanged& OnWindowDisplayChanged()
+	{
+		return WindowDisplayChangedDelegate;
+	}
+
 	/** Accessor for delegate called when the engine toggles fullscreen */
 	FOnToggleFullscreen& OnToggleFullscreen()
 	{
@@ -933,6 +959,9 @@ private:
 	/** Delegate handler for when all stats are disabled in a viewport */
 	ENGINE_API void HandleViewportStatDisableAll(const bool bInAnyViewport);
 
+	/** Delegate handler for when a window is moved or resized */
+	ENGINE_API void HandleRegularWindowMovedOrResized(TSharedRef<SWindow> InWindow);
+
 	/** Delegate handler for when a window DPI changes and we might need to adjust the scenes resolution */
 	ENGINE_API void HandleWindowDPIScaleChanged(TSharedRef<SWindow> InWindow);
 
@@ -973,14 +1002,14 @@ protected:
 	bool bHasAudioFocus = false;
 
 private:
-	/** Slate window associated with this viewport client.  The same window may host more than one viewport client. */
-	TWeakPtr<SWindow> Window;
+	/** Cached Slate window that contains this viewport's SViewport widget. */
+	mutable TWeakPtr<SWindow> Window;
 
 	/** Overlay widget that contains widgets to draw on top of the game viewport */
-	TWeakPtr<SOverlay> ViewportOverlayWidget;
+	TSharedPtr<SOverlay> ViewportOverlayWidget;
 
 	/** The game layer manager allows management of widgets for different player areas of the screen. */
-	TWeakPtr<IGameLayerManager> GameLayerManagerPtr;
+	TSharedPtr<IGameLayerManager> GameLayerManager;
 
 	/** Current buffer visualization mode for this game viewport */
 	FName CurrentBufferVisualizationMode;
@@ -990,6 +1019,9 @@ private:
 
 	/** Current Lumen visualization mode for this game viewport */
 	FName CurrentLumenVisualizationMode;
+
+	/** Current MegaLights visualization mode for this game viewport */
+	FName CurrentMegaLightsVisualizationMode;
 
 	/** Current Substrate visualization mode for this game viewport */
 	FName CurrentSubstrateVisualizationMode;
@@ -1023,8 +1055,11 @@ private:
 	FOnGameViewportInputKey GameViewportInputKeyDelegate;
 #endif
 
-	/** Delegate called at the end of the frame when a screenshot is captured */
+	/** Delegate called at the end of the frame when a non-HDR screenshot is captured */
 	static ENGINE_API FOnScreenshotCaptured ScreenshotCapturedDelegate;
+
+	/** Delegate called at the end of the frame when an HDR screenshot is captured */
+	static ENGINE_API FOnHDRScreenshotCaptured HDRScreenshotCapturedDelegate;
 	
 	/** Delegate called right after the viewport is rendered */
 	static ENGINE_API FOnViewportRendered ViewportRenderedDelegate;
@@ -1056,6 +1091,9 @@ private:
 	/** Delegate called when ticking the game viewport */
 	FOnGameViewportTick TickDelegate;
 
+	/** Delegate called when the window moves to another display */
+	FOnWindowDisplayChanged WindowDisplayChangedDelegate;
+
 	/** Delegate called when the engine toggles fullscreen */
 	FOnToggleFullscreen ToggleFullscreenDelegate;
 
@@ -1076,6 +1114,9 @@ private:
 
 	/** Data needed to display perframe stat tracking when STAT UNIT is enabled */
 	FStatUnitData* StatUnitData;
+
+	/** Data needed to display thermal state when STAT THERMALS is enabled */
+	FStatThermalsData* StatThermalsData;
 
 	/** Data needed to display perframe stat tracking when STAT HITCHES is enabled */
 	FStatHitchesData* StatHitchesData;

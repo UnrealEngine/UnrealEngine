@@ -19,10 +19,12 @@ public class MetaHumanPipelineCore : ModuleRules
 			"EventLoop",
 			"ModelingOperators",
 			"NNE",
+			"SpeechAnimationSolver",
 			"AudioPlatformConfiguration",
 			"CaptureDataCore",
 			"MetaHumanCoreTech",
 			"MetaHumanCaptureData",
+			"Projects"
 		});
 
 		if (Target.Type == TargetType.Editor)

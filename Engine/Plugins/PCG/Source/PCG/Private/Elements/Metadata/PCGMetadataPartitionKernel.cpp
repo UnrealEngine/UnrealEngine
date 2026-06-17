@@ -11,7 +11,6 @@
 #include "Compute/BuiltInKernels/PCGCountUniqueAttributeValuesKernel.h"
 #include "Compute/Data/PCGProxyForGPUData.h"
 #include "Compute/DataInterfaces/Elements/PCGMetadataPartitionDataInterface.h"
-#include "Compute/Elements/PCGComputeGraphElement.h"
 #include "Elements/Metadata/PCGMetadataPartition.h"
 #include "Graph/PCGGPUGraphCompilationContext.h"
 
@@ -21,23 +20,21 @@
 
 #define LOCTEXT_NAMESPACE "PCGMetadataPartitionKernel"
 
-bool UPCGMetadataPartitionKernel::IsKernelDataValid(FPCGContext* InContext) const
+bool UPCGMetadataPartitionKernel::IsKernelDataValid(const UPCGDataBinding* InDataBinding, FPCGContext* InContext) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGMetadataPartitionKernel::IsKernelDataValid);
 
-	if (!Super::IsKernelDataValid(InContext))
+	if (!Super::IsKernelDataValid(InDataBinding, InContext))
 	{
 		return false;
 	}
 
-	FPCGComputeGraphContext* Context = InContext->IsComputeContext() ? static_cast<FPCGComputeGraphContext*>(InContext) : nullptr;
-
-	if (Context && Context->DataBinding)
+	if (InDataBinding)
 	{
 		const UPCGMetadataPartitionSettings* MPSettings = CastChecked<UPCGMetadataPartitionSettings>(GetSettings());
 		const FName AttributeName = MPSettings->PartitionAttributeSelectors[0].GetAttributeName();
 
-		const TSharedPtr<const FPCGDataCollectionDesc> InputDesc = Context->DataBinding->GetCachedKernelPinDataDesc(this, PCGPinConstants::DefaultInputLabel, /*bIsInput=*/true);
+		const TSharedPtr<const FPCGDataCollectionDesc> InputDesc = InDataBinding->GetCachedKernelPinDataDesc(this, PCGPinConstants::DefaultInputLabel, /*bIsInput=*/true);
 
 		if (!ensure(InputDesc))
 		{
@@ -71,7 +68,7 @@ bool UPCGMetadataPartitionKernel::IsKernelDataValid(FPCGContext* InContext) cons
 
 		if (AttributeDesc.GetAttributeKey().GetType() != EPCGKernelAttributeType::StringKey)
 		{
-			PCG_KERNEL_VALIDATION_ERR(Context, GetSettings(), FText::Format(
+			PCG_KERNEL_VALIDATION_ERR(InContext, GetSettings(), FText::Format(
 				LOCTEXT("PartitionAttributeTypeInvalid", "Attribute '{0}' not usable for partitioning, only attributes of type String Key are currently supported."),
 				FText::FromName(AttributeName)));
 			return false;
@@ -103,7 +100,7 @@ TSharedPtr<const FPCGDataCollectionDesc> UPCGMetadataPartitionKernel::ComputeOut
 
 	if (InputPinDesc->GetDataDescriptions().IsEmpty())
 	{
-		UE_LOG(LogPCG, Verbose, TEXT("UPCGMetadataPartitionKernel: No analysis data found from count kernel."));
+		UE_LOGF(LogPCG, Verbose, "UPCGMetadataPartitionKernel: No analysis data found from count kernel.");
 		return nullptr;
 	}
 
@@ -111,7 +108,7 @@ TSharedPtr<const FPCGDataCollectionDesc> UPCGMetadataPartitionKernel::ComputeOut
 
 	if (AnalysisDataIndices.Num() != InputPinDesc->GetDataDescriptions().Num())
 	{
-		UE_LOG(LogPCG, Error, TEXT("UPCGMetadataPartitionKernel: Number of received analysis data items (%d) does not match input data count (%d)."),
+		UE_LOGF(LogPCG, Error, "UPCGMetadataPartitionKernel: Number of received analysis data items (%d) does not match input data count (%d).",
 			AnalysisDataIndices.Num(), InputPinDesc->GetDataDescriptions().Num());
 		return nullptr;
 	}
@@ -133,7 +130,7 @@ TSharedPtr<const FPCGDataCollectionDesc> UPCGMetadataPartitionKernel::ComputeOut
 		const UPCGParamData* AnalysisResultsData = Cast<UPCGParamData>(InBinding->GetInputDataCollection().TaggedData[AnalysisDataIndex].Data);
 		const UPCGMetadata* AnalysisMetadata = AnalysisResultsData ? AnalysisResultsData->ConstMetadata() : nullptr;
 
-		const FPCGMetadataAttributeBase* AnalysisCountAttributeBase = AnalysisMetadata ? AnalysisMetadata->GetConstAttribute(PCGCountUniqueAttributeValuesConstants::ValueCountAttributeName) : nullptr;
+		const FPCGMetadataAttributeBase* AnalysisCountAttributeBase = AnalysisMetadata ? AnalysisMetadata->GetConstAttribute(PCGAttributeAnalysisKernelConstants::ValueCountAttributeName) : nullptr;
 
 		TArray<uint32> AttributeValueToCount;
 
@@ -153,11 +150,11 @@ TSharedPtr<const FPCGDataCollectionDesc> UPCGMetadataPartitionKernel::ComputeOut
 		}
 		else
 		{
-			UE_LOG(LogPCG, Warning, TEXT("UPCGMetadataPartitionKernel: No analysis data received."));
+			UE_LOGF(LogPCG, Warning, "UPCGMetadataPartitionKernel: No analysis data received.");
 
 			if (InBinding->GetInputDataCollection().TaggedData[AnalysisDataIndex].Data->IsA<UPCGProxyForGPUData>())
 			{
-				UE_LOG(LogPCG, Error, TEXT("Data was not read back."));
+				UE_LOGF(LogPCG, Error, "Data was not read back.");
 			}
 
 			return nullptr;

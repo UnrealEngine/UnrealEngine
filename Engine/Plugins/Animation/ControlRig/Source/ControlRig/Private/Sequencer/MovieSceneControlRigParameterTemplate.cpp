@@ -22,6 +22,7 @@
 #include "Rigs/FKControlRig.h"
 #include "UObject/UObjectAnnotation.h"
 #include "Rigs/RigHierarchy.h"
+#include "Transform/DependencyBuilder.h"
 #include "Transform/TransformConstraint.h"
 #include "Transform/TransformableHandle.h"
 #include "Transform/TransformableHandleUtils.h"
@@ -606,7 +607,11 @@ bool FControlRigBindingHelper::BindToSequencerInstance(UControlRig* ControlRig)
 			bool bWasCreated = false;
 			if (UControlRigLayerInstance* AnimInstance = FAnimCustomInstanceHelper::BindToSkeletalMeshComponent<UControlRigLayerInstance>(SkeletalMeshComponent, bWasCreated))
 			{
-				if (bWasCreated || !AnimInstance->HasControlRigTrack(ControlRig->GetUniqueID()))
+				// Enter the refresh block when: this is a fresh AnimInstance, OR the rig is not
+				// yet tracked, OR the rig has been re-initialized in place (Runtime Asset recompile).
+				// The last case is specific to Runtime Asset-backed rigs — BP rigs get a new
+				// UniqueID from reinstancing, so !HasControlRigTrack handles them naturally.
+				if (bWasCreated || !AnimInstance->HasControlRigTrack(ControlRig->GetUniqueID()) || ControlRig->NeedsInstanceInitialization())
 				{
 					AnimInstance->RecalcRequiredBones();
 					AnimInstance->AddControlRigTrack(ControlRig->GetUniqueID(), ControlRig);
@@ -616,6 +621,7 @@ bool FControlRigBindingHelper::BindToSequencerInstance(UControlRig* ControlRig)
 					ControlRig->RequestInit();
 					ControlRig->SetBoneInitialTransformsFromSkeletalMeshComponent(SkeletalMeshComponent, true);
 					ControlRig->Evaluate_AnyThread();
+					ControlRig->ClearInstanceInitializationPending();
 					TArray<FName> NewSelectedControls = ControlRig->CurrentControlSelection();
 					if (SelectedControls != NewSelectedControls)
 					{
@@ -1123,10 +1129,10 @@ struct FControlRigParameterPreAnimatedTokenProducer : IMovieScenePreAnimatedToke
 
 };
 
-static UControlRig* GetControlRig(const UMovieSceneControlRigParameterSection* Section,UObject* BoundObject)
+static UControlRig* GetControlRig(const UMovieSceneControlRigParameterSection* Section, UObject* BoundObject)
 {
 	UWorld* GameWorld = (BoundObject && BoundObject->GetWorld() && BoundObject->GetWorld()->IsGameWorld()) ? BoundObject->GetWorld() : nullptr;
-	UControlRig* ControlRig =  Section->GetControlRig(GameWorld);
+	UControlRig* ControlRig =  Section->GetControlRig(GameWorld, BoundObject);
 	if (ControlRig && ControlRig->GetObjectBinding())
 	{
 		if (UControlRigComponent* ControlRigComponent = Cast<UControlRigComponent>(ControlRig->GetObjectBinding()->GetBoundObject()))
@@ -1254,15 +1260,21 @@ struct FControlRigParameterExecutionToken : IMovieSceneExecutionToken
 	{
 		MOVIESCENE_DETAILED_SCOPE_CYCLE_COUNTER(MovieSceneEval_ControlRigParameterTrack_TokenExecute)
 		
+		if (!Section)
+		{
+			return;
+		}
 		FMovieSceneSequenceID SequenceID = Operand.SequenceID;
 		TArrayView<TWeakObjectPtr<>> BoundObjects = Player.FindBoundObjects(Operand);
 		const UMovieSceneSequence* Sequence = Player.GetEvaluationState()->FindSequence(Operand.SequenceID);
 		UControlRig* ControlRig = nullptr;
 		UObject* BoundObject = BoundObjects.Num() > 0 ? BoundObjects[0].Get() : nullptr;
+		const FFrameTime Time = Section->RemapTime(Context.GetTime());
+
 		if (Sequence && BoundObject)
 		{
 			UWorld* GameWorld = (BoundObject->GetWorld() && BoundObject->GetWorld()->IsGameWorld()) ? BoundObject->GetWorld() : nullptr;
-			ControlRig = Section->GetControlRig(GameWorld);
+			ControlRig = Section->GetControlRig(GameWorld, BoundObject);
 			if (!ControlRig)
 			{
 				return;
@@ -1352,12 +1364,11 @@ struct FControlRigParameterExecutionToken : IMovieSceneExecutionToken
 						}
 						
 #endif
-
-						float Weight = Section->EvaluateEasing(Context.GetTime());
+						float Weight = Section->EvaluateEasing(Time);
 						if (EnumHasAllFlags(Section->TransformMask.GetChannels(), EMovieSceneTransformChannel::Weight))
 						{
 							float ManualWeight = 1.f;
-							Section->Weight.Evaluate(Context.GetTime(), ManualWeight);
+							Section->Weight.Evaluate(Time, ManualWeight);
 							Weight *= ManualWeight;
 						}
 						FControlRigIOSettings InputSettings;
@@ -1388,7 +1399,7 @@ struct FControlRigParameterExecutionToken : IMovieSceneExecutionToken
 			if (ControlRig)
 			{
 				const bool bSetupUndo = false;
-				ControlRig->SetAbsoluteTime((float)Context.GetFrameRate().AsSeconds(Context.GetTime()));
+				ControlRig->SetAbsoluteTime((float)Context.GetFrameRate().AsSeconds(Time));
 				for (const FControlSpaceAndValue& SpaceNameAndValue : SpaceValues)
 				{
 					if (Section->ControlsToSet.Num() == 0 || Section->ControlsToSet.Contains(SpaceNameAndValue.ControlName))
@@ -1566,6 +1577,7 @@ struct FControlRigParameterExecutionToken : IMovieSceneExecutionToken
 
 		// this is the default's section rig. when bIsGameWorld is false, InControlRigInstance should be equal to SectionRig
 		const UControlRig* SectionRig = Section->GetControlRig();
+		const bool bIsRigInstanceSectionRig = InControlRigInstance == SectionRig;
 
 		const FConstraintsManagerController& Controller = FConstraintsManagerController::Get(BoundObjectWorld);
 		const TArray< TWeakObjectPtr<UTickableConstraint>> Constraints = Controller.GetAllConstraints();
@@ -1581,15 +1593,17 @@ struct FControlRigParameterExecutionToken : IMovieSceneExecutionToken
 					// switch from section's rig to the game instance
 					if (ParentControlHandle->ControlRig == SectionRig)
 					{
+						FConstraintDependencyScope Scope(TransformConstraint);
 						ParentControlHandle->ResolveBoundObjects(InOperand.SequenceID, InSharedPlaybackState, InControlRigInstance);
 						TransformConstraint->EnsurePrimaryDependency(BoundObjectWorld);
 					}
 				}
 				else
 				{
-					// switch from the game instance to the section's rig
-					if (WasAGameInstance(ParentControlHandle->ControlRig.Get()))
+					// resolve to the incoming rig instance if it's the default rig for the section or if the previous one was a game instance
+					if (WasAGameInstance(ParentControlHandle->ControlRig.Get()) || bIsRigInstanceSectionRig)
 					{
+						FConstraintDependencyScope Scope(TransformConstraint);
 						ParentControlHandle->ResolveBoundObjects(InOperand.SequenceID, InSharedPlaybackState, InControlRigInstance);
 						TransformConstraint->EnsurePrimaryDependency(BoundObjectWorld);
 					}
@@ -1985,19 +1999,20 @@ void FMovieSceneControlRigParameterTemplate::Evaluate(const FMovieSceneEvaluatio
 		return;
 	}
 
-	const FFrameTime Time = Context.GetTime();
-
 	const UMovieSceneControlRigParameterSection* Section = Cast<UMovieSceneControlRigParameterSection>(GetSourceSection());
 	if (Section && Section->GetControlRig())
 	{
+		const FFrameTime Time = Section->RemapTime(Context.GetTime());
+
 		UControlRig* ControlRig = Section->GetControlRig(); //this will be default(editor) control rig
 		if (Operand.ObjectBindingID.IsValid())
 		{
 			TArrayView<TWeakObjectPtr<>> BoundObjects = PersistentData.GetMovieScenePlayer().FindBoundObjects(Operand);
 			if(BoundObjects.Num() > 0 && BoundObjects[0].IsValid() && BoundObjects[0].Get()->GetWorld() && BoundObjects[0].Get()->GetWorld()->IsGameWorld()) //just support one bound object per control rig
 			{
-				UWorld* GameWorld =  BoundObjects[0].Get()->GetWorld();
-				ControlRig = Section->GetControlRig(GameWorld);
+				UObject* BoundObject = BoundObjects[0].Get();
+				UWorld* GameWorld =  BoundObject->GetWorld();
+				ControlRig = Section->GetControlRig(GameWorld, BoundObject);
 				if (ControlRig == nullptr)
 				{
 					return;
@@ -2028,11 +2043,11 @@ void FMovieSceneControlRigParameterTemplate::Evaluate(const FMovieSceneEvaluatio
 
 		EvaluateCurvesWithMasks(Context, *ChannelMasks, Values);
 
-		float Weight = EvaluateEasing(Context.GetTime());
+		float Weight = EvaluateEasing(Time);
 		if (EnumHasAllFlags(Section->TransformMask.GetChannels(), EMovieSceneTransformChannel::Weight))
 		{
 			float ManualWeight = 1.f;
-			Section->Weight.Evaluate(Context.GetTime(), ManualWeight);
+			Section->Weight.Evaluate(Time, ManualWeight);
 			Weight *= ManualWeight;
 		}
 
@@ -2138,11 +2153,11 @@ void FMovieSceneControlRigParameterTemplate::Evaluate(const FMovieSceneEvaluatio
 
 void FMovieSceneControlRigParameterTemplate::EvaluateCurvesWithMasks(const FMovieSceneContext& Context, FEvaluatedControlRigParameterSectionChannelMasks& InMasks, FEvaluatedControlRigParameterSectionValues& Values) const
 {
-	const FFrameTime Time = Context.GetTime();
-
 	const UMovieSceneControlRigParameterSection* Section = Cast<UMovieSceneControlRigParameterSection>(GetSourceSection());
 	if (Section)
 	{
+		const FFrameTime Time = Section->RemapTime(Context.GetTime());
+
 		// Reserve the value arrays to avoid re-allocation
 		Values.ScalarValues.Reserve(Scalars.Num());
 		Values.BoolValues.Reserve(Bools.Num());
@@ -2546,11 +2561,11 @@ void FMovieSceneControlRigParameterTemplate::Interrogate(const FMovieSceneContex
 		return;
 	}
 
-	const FFrameTime Time = Context.GetTime();
-
 	const UMovieSceneControlRigParameterSection* Section = Cast<UMovieSceneControlRigParameterSection>(GetSourceSection());
 	if (Section && Section->GetControlRig() && MovieSceneHelpers::IsSectionKeyable(Section))
 	{
+		const FFrameTime Time = Section->RemapTime(Context.GetTime());
+
 		FEvaluatedControlRigParameterSectionChannelMasks ChannelMasks;
 		UMovieSceneControlRigParameterSection* NonConstSection = const_cast<UMovieSceneControlRigParameterSection*>(Section);
 		ChannelMasks.Initialize(NonConstSection, Scalars, Bools, Integers, Enums, Vector2Ds, Vectors, Colors, Transforms);
@@ -2563,11 +2578,11 @@ void FMovieSceneControlRigParameterTemplate::Interrogate(const FMovieSceneContex
 		EMovieSceneBlendType BlendType = Section->GetBlendType().IsValid() ? Section->GetBlendType().Get() : EMovieSceneBlendType::Absolute;
 		int32 BlendingOrder = Section->GetBlendingOrder();
 
-		float Weight = EvaluateEasing(Context.GetTime());
+		float Weight = EvaluateEasing(Time);
 		if (EnumHasAllFlags(Section->TransformMask.GetChannels(), EMovieSceneTransformChannel::Weight))
 		{
 			float ManualWeight = 1.f;
-			Section->Weight.Evaluate(Context.GetTime(), ManualWeight);
+			Section->Weight.Evaluate(Time, ManualWeight);
 			Weight *= ManualWeight;
 		}
 

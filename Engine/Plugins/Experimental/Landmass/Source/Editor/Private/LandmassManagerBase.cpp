@@ -49,7 +49,7 @@ void ALandmassManagerBase::SetTargetLandscape(ALandscape* InTargetLandscape)
 
 		if (InTargetLandscape->IsTemplate())
 		{
-			UE_LOG(LandmassManager, Warning, TEXT("Landscape target for Landmass Brush manager is a template. Unable to attach manager."));
+			UE_LOGF(LandmassManager, Warning, "Landscape target for Landmass Brush manager is a template. Unable to attach manager.");
 			SetOwningLandscape(nullptr);
 		}
 	}
@@ -382,7 +382,7 @@ void ALandmassManagerBase::AddBrushToTree(ALandmassActor* BrushToAdd, FVector4 I
 
 	if (BrushNodeData.IsEmpty())
 	{
-		UE_LOG(LandmassManager, Warning, TEXT("Landmass Manager Brush Tree was Empty but a Brush attempted to add itself to the tree."));
+		UE_LOGF(LandmassManager, Warning, "Landmass Manager Brush Tree was Empty but a Brush attempted to add itself to the tree.");
 		return;
 	}
 

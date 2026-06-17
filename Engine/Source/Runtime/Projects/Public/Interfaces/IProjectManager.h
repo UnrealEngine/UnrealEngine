@@ -71,7 +71,7 @@ class IProjectManager
 {
 
 public:
-	virtual ~IProjectManager() { }
+	virtual ~IProjectManager() = default;
 
 	/**
 	 * Static: Access singleton instance

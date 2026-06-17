@@ -18,7 +18,7 @@ FShapedGlyphSequencePtr FShapedTextCache::FindShapedText(const FCachedShapedText
 	return nullptr;
 }
 
-FShapedGlyphSequenceRef FShapedTextCache::AddShapedText(const FCachedShapedTextKey& InKey, const TCHAR* InText)
+FShapedGlyphSequenceRef FShapedTextCache::AddShapedText(const FCachedShapedTextKey& InKey, const TCHAR* InText, TArray<TWeakPtr<FFreeTypeFace>>* OutLoadingFontFaces)
 {
 	const TSharedPtr<FSlateFontCache> FontCache = FontCachePtr.Pin();
 
@@ -34,13 +34,14 @@ FShapedGlyphSequenceRef FShapedTextCache::AddShapedText(const FCachedShapedTextK
 		InKey.FontInfo, 
 		InKey.Scale, 
 		InKey.TextContext.BaseDirection, 
-		InKey.TextContext.TextShapingMethod
+		InKey.TextContext.TextShapingMethod,
+		OutLoadingFontFaces
 		);
 
 	return AddShapedText(InKey, ShapedText);
 }
 
-FShapedGlyphSequenceRef FShapedTextCache::AddShapedText(const FCachedShapedTextKey& InKey, const TCHAR* InText, const TextBiDi::ETextDirection InTextDirection)
+FShapedGlyphSequenceRef FShapedTextCache::AddShapedText(const FCachedShapedTextKey& InKey, const TCHAR* InText, const TextBiDi::ETextDirection InTextDirection, TArray<TWeakPtr<FFreeTypeFace>>* OutLoadingFontFaces)
 {
 	const TSharedPtr<FSlateFontCache> FontCache = FontCachePtr.Pin();
 
@@ -56,7 +57,8 @@ FShapedGlyphSequenceRef FShapedTextCache::AddShapedText(const FCachedShapedTextK
 		InKey.FontInfo, 
 		InKey.Scale, 
 		InTextDirection, 
-		InKey.TextContext.TextShapingMethod
+		InKey.TextContext.TextShapingMethod,
+		OutLoadingFontFaces
 		);
 
 	return AddShapedText(InKey, ShapedText);
@@ -68,25 +70,25 @@ FShapedGlyphSequenceRef FShapedTextCache::AddShapedText(const FCachedShapedTextK
 	return InShapedText;
 }
 
-FShapedGlyphSequenceRef FShapedTextCache::FindOrAddShapedText(const FCachedShapedTextKey& InKey, const TCHAR* InText)
+FShapedGlyphSequenceRef FShapedTextCache::FindOrAddShapedText(const FCachedShapedTextKey& InKey, const TCHAR* InText, TArray<TWeakPtr<FFreeTypeFace>>* OutLoadingFontFaces)
 {
 	FShapedGlyphSequencePtr ShapedText = FindShapedText(InKey);
 
 	if (!ShapedText.IsValid())
 	{
-		ShapedText = AddShapedText(InKey, InText);
+		ShapedText = AddShapedText(InKey, InText, OutLoadingFontFaces);
 	}
 
 	return ShapedText.ToSharedRef();
 }
 
-FShapedGlyphSequenceRef FShapedTextCache::FindOrAddShapedText(const FCachedShapedTextKey& InKey, const TCHAR* InText, const TextBiDi::ETextDirection InTextDirection)
+FShapedGlyphSequenceRef FShapedTextCache::FindOrAddShapedText(const FCachedShapedTextKey& InKey, const TCHAR* InText, const TextBiDi::ETextDirection InTextDirection, TArray<TWeakPtr<FFreeTypeFace>>* OutLoadingFontFaces)
 {
 	FShapedGlyphSequencePtr ShapedText = FindShapedText(InKey);
 
 	if (!ShapedText.IsValid())
 	{
-		ShapedText = AddShapedText(InKey, InText, InTextDirection);
+		ShapedText = AddShapedText(InKey, InText, InTextDirection, OutLoadingFontFaces);
 	}
 
 	return ShapedText.ToSharedRef();
@@ -114,11 +116,10 @@ void FShapedTextCache::Clear()
 	CachedShapedText.Reset();
 }
 
-
-FVector2D ShapedTextCacheUtil::MeasureShapedText(const FShapedTextCacheRef& InShapedTextCache, const FCachedShapedTextKey& InRunKey, const FTextRange& InMeasureRange, const TCHAR* InText)
+FVector2D ShapedTextCacheUtil::MeasureShapedText(const FShapedTextCacheRef& InShapedTextCache, const FCachedShapedTextKey& InRunKey, const FTextRange& InMeasureRange, const TCHAR* InText, TArray<TWeakPtr<FFreeTypeFace>>* OutLoadingFontFaces)
 {
 	// Get the shaped text for the entire run and try and take a sub-measurement from it - this can help minimize the amount of text shaping that needs to be done when measuring text
-	FShapedGlyphSequenceRef ShapedText = InShapedTextCache->FindOrAddShapedText(InRunKey, InText);
+	FShapedGlyphSequenceRef ShapedText = InShapedTextCache->FindOrAddShapedText(InRunKey, InText, OutLoadingFontFaces);
 
 	TOptional<int32> MeasuredWidth = ShapedText->GetMeasuredWidth(InMeasureRange.BeginIndex, InMeasureRange.EndIndex);
 	if (!MeasuredWidth.IsSet())
@@ -127,7 +128,7 @@ FVector2D ShapedTextCacheUtil::MeasureShapedText(const FShapedTextCacheRef& InSh
 		MeasureKey.TextRange = InMeasureRange;
 
 		// Couldn't measure the sub-range, try and measure from a shape of the specified range
-		ShapedText = InShapedTextCache->FindOrAddShapedText(MeasureKey, InText);
+		ShapedText = InShapedTextCache->FindOrAddShapedText(MeasureKey, InText, OutLoadingFontFaces);
 		MeasuredWidth = ShapedText->GetMeasuredWidth();
 	}
 
@@ -216,10 +217,10 @@ int32 ShapedTextCacheUtil::FindCharacterIndexAtOffset(const FShapedTextCacheRef&
 	return GlyphOffsetResultValue.CharacterIndex;
 }
 
-int8 ShapedTextCacheUtil::GetShapedGlyphKerning(const FShapedTextCacheRef& InShapedTextCache, const FCachedShapedTextKey& InRunKey, const int32 InGlyphIndex, const TCHAR* InText)
+int8 ShapedTextCacheUtil::GetShapedGlyphKerning(const FShapedTextCacheRef& InShapedTextCache, const FCachedShapedTextKey& InRunKey, const int32 InGlyphIndex, const TCHAR* InText, TArray<TWeakPtr<FFreeTypeFace>>* OutLoadingFontFaces)
 {
 	// Get the shaped text for the entire run and try and get the kerning from it - this can help minimize the amount of text shaping that needs to be done when calculating kerning
-	FShapedGlyphSequenceRef ShapedText = InShapedTextCache->FindOrAddShapedText(InRunKey, InText);
+	FShapedGlyphSequenceRef ShapedText = InShapedTextCache->FindOrAddShapedText(InRunKey, InText, OutLoadingFontFaces);
 
 	TOptional<int8> Kerning = ShapedText->GetKerning(InGlyphIndex);
 	if (!Kerning.IsSet())
@@ -228,19 +229,19 @@ int8 ShapedTextCacheUtil::GetShapedGlyphKerning(const FShapedTextCacheRef& InSha
 		KerningKey.TextRange = FTextRange(InGlyphIndex, InGlyphIndex + 2);
 
 		// Couldn't get the kerning from the main run data, try and get the kerning from a shape of the specified range
-		ShapedText = InShapedTextCache->FindOrAddShapedText(KerningKey, InText);
+		ShapedText = InShapedTextCache->FindOrAddShapedText(KerningKey, InText, OutLoadingFontFaces);
 		Kerning = ShapedText->GetKerning(InGlyphIndex);
 	}
 
 	return Kerning.Get(0);
 }
 
-FShapedGlyphSequenceRef ShapedTextCacheUtil::GetShapedTextSubSequence(const FShapedTextCacheRef& InShapedTextCache, const FCachedShapedTextKey& InRunKey, const FTextRange& InTextRange, const TCHAR* InText, const TextBiDi::ETextDirection InTextDirection)
+FShapedGlyphSequenceRef ShapedTextCacheUtil::GetShapedTextSubSequence(const FShapedTextCacheRef& InShapedTextCache, const FCachedShapedTextKey& InRunKey, const FTextRange& InTextRange, const TCHAR* InText, const TextBiDi::ETextDirection InTextDirection, TArray<TWeakPtr<FFreeTypeFace>>* OutLoadingFontFaces)
 {
 	LLM_SCOPE_BYTAG(UI_Text);
 
 	// Get the shaped text for the entire run and try and make a sub-sequence from it - this can help minimize the amount of text shaping that needs to be done when drawing text
-	FShapedGlyphSequencePtr ShapedText = InShapedTextCache->FindOrAddShapedText(InRunKey, InText);
+	FShapedGlyphSequencePtr ShapedText = InShapedTextCache->FindOrAddShapedText(InRunKey, InText, OutLoadingFontFaces);
 
 	if (InRunKey.TextRange != InTextRange)
 	{
@@ -267,7 +268,7 @@ FShapedGlyphSequenceRef ShapedTextCacheUtil::GetShapedTextSubSequence(const FSha
 			else
 			{
 				// Couldn't get the sub-sequence, try and make a new shape for it instead
-				ShapedText = InShapedTextCache->FindOrAddShapedText(SubSequenceKey, InText, InTextDirection);
+				ShapedText = InShapedTextCache->FindOrAddShapedText(SubSequenceKey, InText, InTextDirection, OutLoadingFontFaces);
 			}
 		}
 	}
@@ -275,3 +276,4 @@ FShapedGlyphSequenceRef ShapedTextCacheUtil::GetShapedTextSubSequence(const FSha
 	check(ShapedText.IsValid());
 	return ShapedText.ToSharedRef();
 }
+

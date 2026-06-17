@@ -448,7 +448,14 @@ public:
 	{
 		checkf(IsSet(), TEXT("It is an error to call Steal() on an unset TAttribute. Check IsSet() before calling Steal()."));
 		bIsSet = false;
-		return IsBound() ? TVariant<ObjectType, FGetter>(TInPlaceType<FGetter>(), MoveTemp(Getter)) : TVariant<ObjectType, FGetter>(TInPlaceType<ObjectType>(), MoveTemp(Value));
+		if (IsBound())
+		{
+			return TVariant<ObjectType, FGetter>(TInPlaceType<FGetter>(), MoveTemp(Getter));
+		}
+		else
+		{
+			return TVariant<ObjectType, FGetter>(TInPlaceType<ObjectType>(), MoveTemp(Value));
+		}
 	}
 
 	/**

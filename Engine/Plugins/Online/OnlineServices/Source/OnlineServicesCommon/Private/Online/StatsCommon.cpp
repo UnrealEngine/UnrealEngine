@@ -2,7 +2,7 @@
 
 #include "Online/StatsCommon.h"
 
-#include "Online/OnlineUtils.h"
+#include "Online/AuthCommon.h"
 
 namespace UE::Online {
 
@@ -79,39 +79,112 @@ void FStatsCommon::RegisterCommands()
 
 TOnlineAsyncOpHandle<FUpdateStats> FStatsCommon::UpdateStats(FUpdateStats::Params&& Params)
 {
-	TOnlineAsyncOpRef<FUpdateStats> Operation = GetOp<FUpdateStats>(MoveTemp(Params));
-	Operation->SetError(Errors::NotImplemented());
-	return Operation->GetHandle();
+	return UpdateStats_Implementation(MoveTemp(Params))->GetHandle(); 
 }
 
 TOnlineAsyncOpHandle<FQueryStats> FStatsCommon::QueryStats(FQueryStats::Params&& Params)
 {
-	TOnlineAsyncOpRef<FQueryStats> Operation = GetOp<FQueryStats>(MoveTemp(Params));
-	Operation->SetError(Errors::NotImplemented());
-	return Operation->GetHandle();
+	TOnlineAsyncOpRef<FQueryStats> Op = GetJoinableOp<FQueryStats>(MoveTemp(Params));
+	FAuthCommon* AuthPtr = Services.Get<FAuthCommon>();
+	if (AuthPtr == nullptr || !AuthPtr->IsLoggedIn(Op->GetParams().LocalAccountId))
+	{
+		Op->SetError(Errors::InvalidUser());
+		return Op->GetHandle();
+	}
+
+	Op->Then([this](TOnlineAsyncOp<FQueryStats>& InAsyncOp)
+	{
+		FQueryStats::Result Result;
+
+		FUserStats* ExistingUserStats = CachedUsersStats.FindByPredicate(FFindUserStatsByAccountId(InAsyncOp.GetParams().TargetAccountId));
+		ReadStatsFromCache(ExistingUserStats, InAsyncOp.GetParams().StatNames, Result.Stats);
+
+		InAsyncOp.SetResult(MoveTemp(Result));
+	})
+	.Enqueue(GetSerialQueue());
+
+	return Op->GetHandle();
 }
 
 TOnlineAsyncOpHandle<FTriggerEvent> FStatsCommon::TriggerEvent(FTriggerEvent::Params&& Params)
 {
-	TOnlineAsyncOpRef<FTriggerEvent> Operation = GetOp<FTriggerEvent>(MoveTemp(Params));
-	Operation->SetError(Errors::NotImplemented());
-	return Operation->GetHandle();
+	FUserStats UserStats;
+	UserStats.AccountId = Params.LocalAccountId;
+	for (const TPair<FString, FSchemaVariant>& EventPair : Params.EventParams)
+	{
+		// generic mapping: convert the event parameter value into a Stat value
+		UserStats.Stats.Emplace(EventPair.Key, FStatValue(EventPair.Value));
+	}
+
+	return UpdateStats_Implementation({ Params.LocalAccountId, { MoveTemp(UserStats) } })->GetWrappedHandle<FTriggerEvent>(
+	[this](TOnlineResult<FUpdateStats> UpdateResult) -> TOnlineResult<FTriggerEvent>
+	{
+		if (UpdateResult.IsOk())
+		{
+			// TODO: additional processing here
+			return TOnlineResult<FTriggerEvent>();
+		}
+
+		return TOnlineResult<FTriggerEvent>(MoveTemp(UpdateResult.GetErrorValue()));
+	});
 }
 
 TOnlineAsyncOpHandle<FBatchQueryStats> FStatsCommon::BatchQueryStats(FBatchQueryStats::Params&& Params)
 {
-	TOnlineAsyncOpRef<FBatchQueryStats> Operation = GetOp<FBatchQueryStats>(MoveTemp(Params));
-	Operation->SetError(Errors::NotImplemented());
-	return Operation->GetHandle();
-}
+	TOnlineAsyncOpRef<FBatchQueryStats> Op = GetOp<FBatchQueryStats>(MoveTemp(Params));
+	FAuthCommon* AuthPtr = Services.Get<FAuthCommon>();
+	if (AuthPtr == nullptr || !AuthPtr->IsLoggedIn(Op->GetParams().LocalAccountId))
+	{
+		Op->SetError(Errors::InvalidUser());
+		return Op->GetHandle();
+	}
 
+	Op->Then([this](TOnlineAsyncOp<FBatchQueryStats>& InAsyncOp)
+	{
+		FBatchQueryStats::Result Result;
+
+		for (const FAccountId& TargetAccountId : InAsyncOp.GetParams().TargetAccountIds)
+		{
+			FUserStats& UserStats = Result.UsersStats.Emplace_GetRef();
+			UserStats.AccountId = TargetAccountId;
+			FUserStats* ExistingUserStats = CachedUsersStats.FindByPredicate(FFindUserStatsByAccountId(TargetAccountId));
+			ReadStatsFromCache(ExistingUserStats, InAsyncOp.GetParams().StatNames, UserStats.Stats);
+		}
+
+		InAsyncOp.SetResult(MoveTemp(Result));
+	})
+	.Enqueue(GetSerialQueue());
+
+	return Op->GetHandle();
+}
 
 #if !UE_BUILD_SHIPPING
 TOnlineAsyncOpHandle<FResetStats> FStatsCommon::ResetStats(FResetStats::Params&& Params)
 {
-	TOnlineAsyncOpRef<FResetStats> Operation = GetOp<FResetStats>(MoveTemp(Params));
-	Operation->SetError(Errors::NotImplemented());
-	return Operation->GetHandle();
+	TOnlineAsyncOpRef<FResetStats> Op = GetOp<FResetStats>(MoveTemp(Params));
+	FAuthCommon* AuthPtr = Services.Get<FAuthCommon>();
+	if (AuthPtr == nullptr || !AuthPtr->IsLoggedIn(Op->GetParams().LocalAccountId))
+	{
+		Op->SetError(Errors::InvalidUser());
+		return Op->GetHandle();
+	}
+
+	Op->Then([this](TOnlineAsyncOp<FResetStats>& InAsyncOp)
+	{
+		const uint32 Index = CachedUsersStats.IndexOfByPredicate(FFindUserStatsByAccountId(InAsyncOp.GetParams().LocalAccountId));
+		if (Index != INDEX_NONE)
+		{
+			CachedUsersStats.RemoveAt(Index);
+		}
+
+		FFindUserStatsByAccountId FindUserStatsByAccountId(InAsyncOp.GetParams().LocalAccountId);
+		CachedUsersStats.RemoveAll(FindUserStatsByAccountId);
+
+		InAsyncOp.SetResult({});
+	})
+	.Enqueue(GetSerialQueue());
+
+	return Op->GetHandle();
 }
 #endif // !UE_BUILD_SHIPPING
 
@@ -150,6 +223,117 @@ TOnlineEvent<void(const FStatsUpdated&)> FStatsCommon::OnStatsUpdated()
 const FStatDefinition* FStatsCommon::GetStatDefinition(const FString& StatName) const 
 { 
 	return StatDefinitions.Find(StatName); 
+}
+
+TOnlineAsyncOpRef<FUpdateStats> FStatsCommon::UpdateStats_Implementation(FUpdateStats::Params&& Params)
+{
+	TOnlineAsyncOpRef<FUpdateStats> Op = GetOp<FUpdateStats>(MoveTemp(Params));
+	FAuthCommon* AuthPtr = Services.Get<FAuthCommon>();
+	if (AuthPtr == nullptr || !AuthPtr->IsLoggedIn(Op->GetParams().LocalAccountId))
+	{
+		Op->SetError(Errors::InvalidUser());
+		return Op;
+	}
+
+	Op->Then([this](TOnlineAsyncOp<FUpdateStats>& InAsyncOp) mutable
+	{
+		for (const FUserStats& UpdateUserStats : InAsyncOp.GetParams().UpdateUsersStats)
+		{
+			FUserStats* ExistingUserStats = CachedUsersStats.FindByPredicate(FFindUserStatsByAccountId(UpdateUserStats.AccountId));
+			if (!ExistingUserStats)
+			{
+				ExistingUserStats = &CachedUsersStats.Emplace_GetRef();
+				ExistingUserStats->AccountId = UpdateUserStats.AccountId;
+			}
+
+			TMap<FString, FStatValue>& UserStats = ExistingUserStats->Stats;
+			for (const TPair<FString, FSchemaVariant>& UpdateUserStatPair : UpdateUserStats.Stats)
+			{
+				if (const FStatDefinition* StatDefinition = GetStatDefinition(UpdateUserStatPair.Key))
+				{
+					if (FStatValue* StatValue = UserStats.Find(UpdateUserStatPair.Key))
+					{
+						switch (StatDefinition->ModifyMethod)
+						{
+						case EStatModifyMethod::Set:
+							*StatValue = UpdateUserStatPair.Value;
+							break;
+						case EStatModifyMethod::Sum:
+							if (StatValue->VariantData.IsType<double>())
+							{
+								StatValue->Set(StatValue->GetDouble() + UpdateUserStatPair.Value.GetDouble());
+							}
+							else if (StatValue->VariantData.IsType<int64>())
+							{
+								StatValue->Set(StatValue->GetInt64() + UpdateUserStatPair.Value.GetInt64());
+							}
+							break;
+						case EStatModifyMethod::Largest:
+							if (StatValue->VariantData.IsType<double>())
+							{
+								StatValue->Set(FMath::Max(StatValue->GetDouble(), UpdateUserStatPair.Value.GetDouble()));
+							}
+							else if (StatValue->VariantData.IsType<int64>())
+							{
+								StatValue->Set(FMath::Max(StatValue->GetInt64(), UpdateUserStatPair.Value.GetInt64()));
+							}
+							break;
+						case EStatModifyMethod::Smallest:
+							if (StatValue->VariantData.IsType<double>())
+							{
+								StatValue->Set(FMath::Min(StatValue->GetDouble(), UpdateUserStatPair.Value.GetDouble()));
+							}
+							else if (StatValue->VariantData.IsType<int64>())
+							{
+								StatValue->Set(FMath::Min(StatValue->GetInt64(), UpdateUserStatPair.Value.GetInt64()));
+							}
+							break;
+						}
+					}
+					else
+					{
+						UserStats.Emplace(UpdateUserStatPair.Key, UpdateUserStatPair.Value);
+					}
+				}
+			}
+
+			CacheUserStats(*ExistingUserStats);
+		}
+
+		InAsyncOp.SetResult({});
+		OnStatsUpdatedEvent.Broadcast(InAsyncOp.GetParams());
+	})
+	.Enqueue(GetSerialQueue());
+
+	return Op;
+}
+
+void FStatsCommon::ReadStatsFromCache(const FUserStats* ExistingUserStats, const TArray<FString>& StatNames, TMap<FString, FStatValue>& OutStats) const
+{
+	for (const FString& StatName : StatNames)
+	{
+		if (ExistingUserStats)
+		{
+			if (const FStatValue* StatValue = ExistingUserStats->Stats.Find(StatName))
+			{
+				OutStats.Add(StatName, *StatValue);
+				continue;
+			}
+		}
+
+		if (const FStatDefinition* StatDefinition = StatDefinitions.Find(StatName))
+		{
+			const FStatValue& StatValue = OutStats.FindOrAdd(StatName, StatDefinition->DefaultValue);
+			if (StatValue.GetType() == ESchemaAttributeType::None)
+			{
+				UE_LOGF(LogOnlineServices, Warning, "Stat Value in config definitions %ls has no valid type", *StatName);
+			}
+		}
+		else
+		{
+			UE_LOGF(LogOnlineServices, Warning, "Make sure to add the Config.StatDefinitions array");
+		}
+	}
 }
 
 /* UE::Online */ }

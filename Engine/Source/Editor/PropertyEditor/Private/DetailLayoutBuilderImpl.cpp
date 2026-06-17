@@ -615,10 +615,13 @@ void FDetailLayoutBuilderImpl::FilterDetailLayout( const FDetailFilter& InFilter
 
 		if(RootTreeNode->GetVisibility() == ENodeVisibility::Visible)
 		{
-			FilteredRootTreeNodes.Add(RootTreeNode);
-			if (TSharedPtr<IDetailsViewPrivate> DetailsViewPinned = DetailsView.Pin())
+			if (InFilter.VisibleCategories.IsEmpty() || InFilter.VisibleCategories.Contains(RootTreeNode->GetNodeName()))
 			{
-				DetailsViewPinned->RequestItemExpanded(RootTreeNode, RootTreeNode->ShouldBeExpanded());
+				FilteredRootTreeNodes.Add(RootTreeNode);
+				if (TSharedPtr<IDetailsViewPrivate> DetailsViewPinned = DetailsView.Pin())
+				{
+					DetailsViewPinned->RequestItemExpanded(RootTreeNode, RootTreeNode->ShouldBeExpanded());
+				}
 			}
 		}
 	}

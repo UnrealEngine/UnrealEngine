@@ -21,9 +21,7 @@ UPVBaseSettings::UPVBaseSettings()
 #if WITH_EDITOR
 void UPVBaseSettings::SetCurrentRenderType(TArray<EPVRenderType> InRenderTypes)
 {
-	CurrentRenderType = InRenderTypes;
-
-	PostEditChange();
+	Visualization.CurrentRenderType = MoveTemp(InRenderTypes);
 }
 #endif
 
@@ -85,7 +83,7 @@ void FPVBaseElement::PostExecuteInternal(FPCGContext* InContext) const
 {
 	IPCGElement::PostExecuteInternal(InContext);
 
-#if WITH_EDITOR
+#if WITH_EDITORONLY_DATA
 	const UPVBaseSettings* Settings = InContext->GetInputSettings<UPVBaseSettings>();
 	check(Settings);
 
@@ -95,7 +93,9 @@ void FPVBaseElement::PostExecuteInternal(FPCGContext* InContext) const
 		{
 			if (const UPVData* ProceduralVegetationData = Cast<UPVData>(OutputData.Data))
 			{
-				ProceduralVegetationData->SetDebugSettings(Settings->GetDebugVisualizationSettings());
+				FPVDebugSettings DebugSettings = ProceduralVegetationData->GetDebugSettings();
+				DebugSettings.VisualizationSettings = Settings->GetDebugVisualizationSettings().VisualizationSettings;
+				ProceduralVegetationData->SetDebugSettings(MoveTemp(DebugSettings));
 			}
 		}
 	}

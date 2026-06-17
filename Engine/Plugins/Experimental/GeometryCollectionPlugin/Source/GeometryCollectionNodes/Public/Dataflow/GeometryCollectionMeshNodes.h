@@ -10,6 +10,7 @@
 #include "Dataflow/DataflowSelection.h"
 #include "DynamicMesh/DynamicMesh3.h"
 #include "DynamicMeshProcessor.h"
+#include "Dataflow/DataflowMesh.h"
 
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 // Some mesh-specific nodes have been moved to their own plugin
@@ -18,11 +19,7 @@
 
 #include "GeometryCollectionMeshNodes.generated.h"
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_5
-namespace Dataflow = UE::Dataflow;
-#else
 namespace UE_DEPRECATED(5.5, "Use UE::Dataflow instead.") Dataflow {}
-#endif
 
 class FGeometryCollection;
 class UStaticMesh;
@@ -121,7 +118,7 @@ private:
 	}
 
 #if WITH_EDITOR
-	virtual void OnDoubleClicked() const override;
+	virtual void OnDoubleClicked(UE::Dataflow::FContext* Context) const override;
 #endif
 
 	// Handling for the selected blueprint being changed under the node (e.g., recompiled)
@@ -139,6 +136,9 @@ private:
 
 	UPROPERTY()
 	FInstancedPropertyBag PropertyBag;
+
+	// Cached mapping from property bag names to their source blueprint property names, which can be different due to sanitization
+	TMap<FName, FName> CachedPropertyNameMap;
 };
 
 /**
@@ -350,13 +350,11 @@ public:
 
 };
 
-
 /**
- *
  * Converts a DynamicMesh to a Collection
- *
+ * DEPRECATED 5.8 - use FMeshToCollectionDataflowNode_v2 instead
  */
-USTRUCT(meta = (DataflowGeometryCollection))
+USTRUCT(meta = (DataflowGeometryCollection, Deprecated = "5.8"))
 struct FMeshToCollectionDataflowNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
@@ -372,16 +370,20 @@ public:
 	FManagedArrayCollection Collection;
 
 	/** Whether to split the mesh into multiple bones based on the mesh connectivity */
-	UPROPERTY(EditAnywhere, Category = "General", meta = (DataflowInput));
+	UPROPERTY(EditAnywhere, Category = "General|SplitIslands", meta = (DataflowInput));
 	bool bSplitIslands = false;
 
 	/** Whether to consider coincident vertices as connected even if the topology does not connect them */
-	UPROPERTY(EditAnywhere, Category = "General");
+	UPROPERTY(EditAnywhere, Category = "General|SplitIslands", meta = (EditCondition = "bSplitIslands"));
 	bool bConnectIslandsByVertexOverlap = false;
 
 	/** Vertices closer than this distance are considered to be overlapping */
-	UPROPERTY(EditAnywhere, Category = "General", meta = (ClampMin = 0.0));
-	float ConnectVerticesThreshold = 0.001;
+	UPROPERTY(EditAnywhere, Category = "General|SplitIslands", meta = (EditCondition = "bSplitIslands", Units = "cm", ClampMin = 0.0));
+	float ConnectVerticesThreshold = 0.001f;
+
+	/** If > 0, bridge separate islands whose surfaces are within this vertex-to-triangle distance. 0 = disabled. */
+	UPROPERTY(EditAnywhere, Category = "General|SplitIslands", meta = (EditCondition = "bSplitIslands", Units = "cm", ClampMin = 0.0));
+	float VertexToSurfaceBridgeDistance = 0.f;
 
 	/** Whether to add a root cluster for the single mesh case. Note if the mesh is split, the root cluster will always be added. */
 	UPROPERTY(EditAnywhere, Category = "General", meta = (DataflowInput));
@@ -390,16 +392,62 @@ public:
 	FMeshToCollectionDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
 
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
-
 };
 
+/**
+ * Converts a DynamicMesh to a Collection
+ */
+USTRUCT(meta = (DataflowGeometryCollection))
+struct FMeshToCollectionDataflowNode_v2 : public FDataflowNode
+{
+	GENERATED_USTRUCT_BODY()
+	DATAFLOW_NODE_DEFINE_INTERNAL(FMeshToCollectionDataflowNode_v2, "MeshToCollection", "Mesh|Utilities", "")
+
+private:
+	/** DynamicMesh to convert */
+	UPROPERTY(meta = (DataflowInput, DataflowIntrinsic))
+	TObjectPtr<UDataflowMesh> Mesh;
+
+	/** Output Collection */
+	UPROPERTY(meta = (DataflowOutput))
+	FManagedArrayCollection Collection;
+
+	/** Material array output */
+	UPROPERTY(meta = (DataflowOutput))
+	TArray<TObjectPtr<UMaterialInterface>> Materials;
+
+	/** Whether to split the mesh into multiple bones based on the mesh connectivity */
+	UPROPERTY(EditAnywhere, Category = "General|SplitIslands", meta = (DataflowInput));
+	bool bSplitIslands = false;
+
+	/** Whether to consider coincident vertices as connected even if the topology does not connect them */
+	UPROPERTY(EditAnywhere, Category = "General|SplitIslands", meta = (EditCondition = "bSplitIslands"));
+	bool bConnectIslandsByVertexOverlap = false;
+
+	/** Vertices closer than this distance are considered to be overlapping */
+	UPROPERTY(EditAnywhere, Category = "General|SplitIslands", meta = (EditCondition = "bSplitIslands", Units = "cm", ClampMin = 0.0));
+	float ConnectVerticesThreshold = 0.001f;
+
+	/** If > 0, bridge separate islands whose surfaces are within this vertex-to-triangle distance. 0 = disabled. */
+	UPROPERTY(EditAnywhere, Category = "General|SplitIslands", meta = (EditCondition = "bSplitIslands", Units = "cm", ClampMin = 0.0));
+	float VertexToSurfaceBridgeDistance = 0.f;
+
+	/** Whether to add a root cluster for the single mesh case. Note if the mesh is split, the root cluster will always be added. */
+	UPROPERTY(EditAnywhere, Category = "General", meta = (DataflowInput));
+	bool bAddClusterRootForSingleMesh = false;
+
+	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+
+public:
+	FMeshToCollectionDataflowNode_v2(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
+};
 
 /**
  *
  * Converts a Collection to a DynamicMesh
- *
+ * DEPRECATED 5.8 - use FCollectionToMeshDataflowNode_v2 instead
  */
-USTRUCT(meta = (DataflowGeometryCollection))
+USTRUCT(meta = (DataflowGeometryCollection, Deprecated = "5.8"))
 struct FCollectionToMeshDataflowNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
@@ -444,18 +492,60 @@ private:
 
 };
 
+/**
+ * Converts a Collection to a DataflowMesh
+ */
+USTRUCT(meta = (DataflowGeometryCollection))
+struct FCollectionToMeshDataflowNode_v2 : public FDataflowNode
+{
+	GENERATED_USTRUCT_BODY()
+	DATAFLOW_NODE_DEFINE_INTERNAL(FCollectionToMeshDataflowNode_v2, "CollectionToMesh", "Mesh|Utilities", "")
+
+private:
+	/** Collection to convert*/
+	UPROPERTY(meta = (DataflowInput, DataflowIntrinsic))
+	FManagedArrayCollection Collection;
+
+	/** Material array from the static mesh */
+	UPROPERTY(meta = (DataflowInput))
+	TArray<TObjectPtr<UMaterialInterface>> Materials;
+
+	/** Whether to translate the mesh geometry to be centered around its bounding box. */
+	UPROPERTY(EditAnywhere, Category = Options)
+	bool bCenterPivot = false;
+
+	/** Geometry on or under selected bones will be appended to the output mesh. If not connected, all geometry will be processed. */
+	UPROPERTY(meta = (DataflowInput))
+	FDataflowTransformSelection TransformSelection;
+
+	/** Whether the processed mesh will have edges at normal/UV/color seams welded so they are treated as one edge during processing. */
+	UPROPERTY(EditAnywhere, Category = Options)
+	bool bWeldVertices = true;
+
+	/** Whether to preserve isolated vertices which aren't used by any triangles. */
+	UPROPERTY(EditAnywhere, Category = Options)
+	bool bPreserveIsolatedVertices = true;
+
+	/** Output dataflow mesh */
+	UPROPERTY(meta = (DataflowOutput))
+	TObjectPtr<UDataflowMesh> Mesh;
+
+	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+
+public:
+	FCollectionToMeshDataflowNode_v2(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
+};
 
 /**
  *
  * Converts a StaticMesh into a DynamicMesh
- *
+ * DEPRECATED 5.8 - use FStaticMeshToMeshDataflowNode_v2 instead
  */
-USTRUCT(meta = (DataflowGeometryCollection))
+USTRUCT(meta = (DataflowGeometryCollection, Deprecated = "5.8"))
 struct FStaticMeshToMeshDataflowNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
 	DATAFLOW_NODE_DEFINE_INTERNAL(FStaticMeshToMeshDataflowNode, "StaticMeshToMesh", "Mesh|Utilities", "")
-	DATAFLOW_NODE_RENDER_TYPE("SurfaceRender",FName("FDynamicMesh3"), {"Mesh", "MaterialArray"})
 
 public:
 	/** StaticMesh to convert */
@@ -492,13 +582,13 @@ public:
 
 /**
  * Get the local geometric bounding box a dynamic mesh
+ * DEPRECATED 5.8 - use FGetMeshBoundingBoxDataflowNode_v2 instead
  */
-USTRUCT(meta = (DataflowGeometryCollection))
+USTRUCT(meta = (DataflowGeometryCollection, Deprecated = "5.8"))
 struct FGetMeshBoundingBoxDataflowNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
 	DATAFLOW_NODE_DEFINE_INTERNAL(FGetMeshBoundingBoxDataflowNode, "GetMeshBoundingBox", "Mesh", "Bounds Size Dimensions Extents Center")
-	DATAFLOW_NODE_RENDER_TYPE("SurfaceRender", FName("FBox"), "BoundingBox")
 
 private:
 	/** dynamic mesh to compute the bouning box from */
@@ -521,6 +611,39 @@ private:
 
 public:
 	FGetMeshBoundingBoxDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
+
+};
+
+/**
+ * Get the local geometric bounding box of a dataflow mesh
+ */
+USTRUCT(meta = (DataflowGeometryCollection))
+struct FGetMeshBoundingBoxDataflowNode_v2 : public FDataflowNode
+{
+	GENERATED_USTRUCT_BODY()
+	DATAFLOW_NODE_DEFINE_INTERNAL(FGetMeshBoundingBoxDataflowNode_v2, "GetMeshBoundingBox", "Mesh", "Bounds Size Dimensions Extents Center")
+
+private:
+	/** dynamic mesh to compute the bouning box from */
+	UPROPERTY(meta = (DataflowInput))
+	TObjectPtr<const UDataflowMesh> Mesh = nullptr;
+
+	/** Geometric bounding box of the input dynamic mesh */
+	UPROPERTY(meta = (DataflowOutput))
+	FBox BoundingBox = FBox(ForceInit);
+
+	/** Center of the resulting bounding box */
+	UPROPERTY(meta = (DataflowOutput))
+	FVector Center = FVector::ZeroVector;
+
+	/** Dimensions of the resulting bounding box in centimers */
+	UPROPERTY(meta = (DataflowOutput))
+	FVector Dimensions = FVector::ZeroVector;
+
+	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+
+public:
+	FGetMeshBoundingBoxDataflowNode_v2(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
 
 };
 
@@ -570,7 +693,6 @@ struct FDataflowMeshAppendDataflowNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
 	DATAFLOW_NODE_DEFINE_INTERNAL(FDataflowMeshAppendDataflowNode, "DataflowMeshAppend", "Mesh|Utilities", "")
-	DATAFLOW_NODE_RENDER_TYPE("SurfaceRender", FName("UDataflowMesh"), "Mesh" )
 
 public:
 
@@ -600,7 +722,6 @@ struct FMakeDataflowMeshDataflowNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
 	DATAFLOW_NODE_DEFINE_INTERNAL(FMakeDataflowMeshDataflowNode, "MakeDataflowMesh", "Mesh|Utilities", "")
-	DATAFLOW_NODE_RENDER_TYPE("SurfaceRender", FName("UDataflowMesh"), "Mesh")
 
 public:
 
@@ -632,7 +753,6 @@ struct FDuplicateMeshUVChannelNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
 	DATAFLOW_NODE_DEFINE_INTERNAL(FDuplicateMeshUVChannelNode, "DuplicateMeshUVChannelNode", "Mesh|Utilities", "Mesh UV DataflowMesh")
-	DATAFLOW_NODE_RENDER_TYPE("SurfaceRender", FName("UDataflowMesh"), "Mesh", "UVChannel")
 
 public:
 
@@ -649,7 +769,7 @@ private:
 	int32 SourceUVChannel = -1;
 
 	/** Index of the added UV channel */
-	UPROPERTY(meta = (DataflowOutput))
+	UPROPERTY(meta = (DataflowOutput, DataflowUVChannel))
 	int32 NewUVChannel = -1;
 
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
@@ -696,7 +816,7 @@ private:
 
 	/** Vertices closer than this distance are considered to be overlapping */
 	UPROPERTY(EditAnywhere, Category = "General", meta = (ClampMin = 0.0, EditCondition = "SplitMethod == EDataflowMeshSplitIslandsMethod::ByVertexOverlap"));
-	float ConnectVerticesThreshold = 0.001;
+	float ConnectVerticesThreshold = 0.001f;
 
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
 };
@@ -711,7 +831,6 @@ struct FSplitDataflowMeshDataflowNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
 	DATAFLOW_NODE_DEFINE_INTERNAL(FSplitDataflowMeshDataflowNode, "SplitDataflowMesh", "Mesh|Utilities", "")
-	DATAFLOW_NODE_RENDER_TYPE("SurfaceRender", FName("FDynamicMesh3"), { "Mesh", "MaterialArray" })
 
 public:
 
@@ -732,6 +851,8 @@ private:
 	TArray<TObjectPtr<UMaterialInterface>> MaterialArray;
 
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+
+	virtual void OnRenderOutput(UE::Dataflow::FContext& Context, const FName OutputName, const FName RenderGroup, const TArray<UPrimitiveComponent*>& RenderComponents) const override;
 };
 
 
@@ -824,6 +945,70 @@ public:
 
 };
 
+/**
+ * Converts a StaticMesh into a DataflowMesh
+ */
+USTRUCT(meta = (DataflowGeometryCollection))
+struct FStaticMeshToMeshDataflowNode_v2 : public FDataflowNode
+{
+	GENERATED_USTRUCT_BODY()
+	DATAFLOW_NODE_DEFINE_INTERNAL(FStaticMeshToMeshDataflowNode_v2, "StaticMeshToMesh", "Mesh|Utilities", "")
+
+private:
+	/** StaticMesh to convert */
+	UPROPERTY(EditAnywhere, Category = "StaticMesh", meta = (DataflowInput));
+	TObjectPtr<UStaticMesh> StaticMesh;
+
+	/** Output the HiRes representation, if set to true and HiRes doesn't exist it will output empty mesh */
+	UPROPERTY(EditAnywhere, Category = "StaticMesh", meta = (DisplayName = "Use HiRes"));
+	bool bUseHiRes = false;
+
+	/** Specifies the LOD level to use */
+	UPROPERTY(EditAnywhere, Category = "StaticMesh", meta = (DisplayName = "LOD Level"));
+	int32 LODLevel = 0;
+
+	/** Output Dataflow mesh */
+	UPROPERTY(meta = (DataflowOutput))
+	TObjectPtr<UDataflowMesh> Mesh;
+
+	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+
+public:
+	FStaticMeshToMeshDataflowNode_v2(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
+};
+
+/**
+ * Get the local geometric bounding sphere of a dataflow mesh
+ */
+USTRUCT(meta = (DataflowGeometryCollection))
+struct FGetMeshBoundingSphereDataflowNode : public FDataflowNode
+{
+	GENERATED_USTRUCT_BODY()
+	DATAFLOW_NODE_DEFINE_INTERNAL(FGetMeshBoundingSphereDataflowNode, "GetMeshBoundingSphere", "Mesh", "Bounds Size Dimensions Extents Center")
+
+private:
+	/** Dataflow mesh to compute the bounding sphere from */
+	UPROPERTY(meta = (DataflowInput, DataflowIntrinsic))
+	TObjectPtr<const UDataflowMesh> Mesh = nullptr;
+
+	/** Geometric bounding sphere of the input dataflow mesh */
+	UPROPERTY(meta = (DataflowOutput))
+	FSphere BoundingSphere = FSphere(ForceInit);
+
+	/** Center of the resulting bounding sphere */
+	UPROPERTY(meta = (DataflowOutput))
+	FVector Center = FVector::ZeroVector;
+
+	/** Radius of the resulting bounding sphere in centimers */
+	UPROPERTY(meta = (DataflowOutput))
+	float Radius = 0.f;
+
+	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+
+public:
+	FGetMeshBoundingSphereDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
+
+};
 
 namespace UE::Dataflow
 {

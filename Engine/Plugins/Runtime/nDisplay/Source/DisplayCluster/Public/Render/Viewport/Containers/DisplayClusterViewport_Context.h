@@ -5,8 +5,9 @@
 #include "CoreMinimal.h"
 #include "StereoRendering.h"
 #include "ShowFlags.h"
-
+#include "Camera/CameraTypes.h"
 #include "Render/Viewport/Containers/DisplayClusterViewport_Enums.h"
+#include "Render/Viewport/Containers/DisplayClusterViewport_EyeAdaptation.h"
 
 /**
  * Viewport context with cahched data and states
@@ -19,6 +20,32 @@ public:
 		, StereoscopicPass(InStereoscopicPass)
 		, StereoViewIndex(InStereoViewIndex)
 	{ }
+
+	/** Returns the effective projection matrix for rendering. */
+	inline const FMatrix& GetRenderProjectionMatrix() const
+	{
+		return ProjectionData.bUseOverscan ?
+			OverscanProjectionMatrix :
+			ProjectionMatrix;
+	}
+
+	/** Returns the effective near-plane frustum extents for rendering (X=Left, Y=Right, Z=Top, W=Bottom), in world units. */
+	inline const FVector4& GetRenderNearPlaneExtents() const
+	{
+		return ProjectionData.bUseOverscan
+			? ProjectionData.OverscanProjectionAngles
+			: ProjectionData.ProjectionAngles;
+	}
+
+	/**
+	 * Returns the viewport content rect within the render target, excluding overscan padding.
+	 */
+	inline const FIntRect& GetViewportContentRect() const
+	{
+		return ProjectionData.bUseOverscan
+			? OverscanInnerRenderTargetRect 
+			: RenderTargetRect;
+	}
 
 public:
 	/**
@@ -45,6 +72,9 @@ public:
 	// References to IStereoRendering
 	EStereoscopicPass StereoscopicPass;
 	int32             StereoViewIndex;
+
+	// Cached ViewInfo
+	TOptional<FMinimalViewInfo> CachedViewPoint;
 
 	struct FCachedViewData
 	{
@@ -77,10 +107,15 @@ public:
 		// This value is used as an argument to IDisplayClusterProjectionPolicy::CalculateView()
 		FRotator EyeRotation = FRotator::ZeroRotator;
 
-		// Render view location used in world space
-		FVector  RenderLocation = FVector::ZeroVector;
+		// Camera head (pivot) position in world space.
+		// Equals RenderLocation minus the stereo eye offset; identical to RenderLocation for mono rendering.
+		FVector RenderCameraLocation = FVector::ZeroVector;
 
-		// Render view rotation used in world space
+		// Render eye position in world space; the actual view origin passed to the scene renderer.
+		// Differs from RenderCameraLocation by the stereo eye offset in stereo contexts.
+		FVector RenderLocation = FVector::ZeroVector;
+
+		// View rotation in world space; shared by both the camera head and the render eye.
 		FRotator RenderRotation = FRotator::ZeroRotator;
 	};
 
@@ -95,10 +130,12 @@ public:
 		// Is overscan used
 		bool bUseOverscan = false;
 
-		// Projection angles [Left, Right, Top, Bottom]
+		// Near-plane frustum extents for rendering in world units.
+		// ( X=Left, Y=Right, Z=Top, W=Bottom )
 		FVector4 ProjectionAngles;
 
-		// Projection angles for Overscan [Left, Right, Top, Bottom]
+		// Near-plane frustum extents for rendering with overscan in world units.
+		// ( X=Left, Y=Right, Z=Top, W=Bottom )
 		FVector4 OverscanProjectionAngles;
 
 		// Clipping planes
@@ -149,6 +186,9 @@ public:
 	// GPU index for this context render target
 	int32 GPUIndex = INDEX_NONE;
 
+	// Inner rectangle inside RenderTargetRect
+	FIntRect OverscanInnerRenderTargetRect;
+
 	// Location and size on a render target texture
 	FIntRect RenderTargetRect;
 
@@ -184,6 +224,12 @@ public:
 
 		// Engine flags used to render this context
 		FEngineShowFlags EngineShowFlags;
+
+		// EyeAdaptation data
+		FDisplayClusterViewport_EyeAdaptationData EyeAdaptationData;
+
+		// The value from FSceneViewFamily::FrameNumber
+		uint32 FrameNumber = 0;
 	};
 
 	// This data updated only on rendering thread

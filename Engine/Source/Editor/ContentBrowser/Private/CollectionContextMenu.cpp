@@ -131,7 +131,7 @@ TSharedPtr<SWidget> FCollectionContextMenu::MakeCollectionTreeContextMenu(TShare
 			MenuBuilder.AddSubMenu(
 				LOCTEXT("NewChildCollection", "New..."),
 				LOCTEXT("NewChildCollectionTooltip", "Create a child collection."),
-				FNewMenuDelegate::CreateRaw( this, &FCollectionContextMenu::MakeNewCollectionSubMenu, ECollectionStorageMode::Static, SCollectionView::FCreateCollectionPayload( ParentCollection ) ),
+				FNewMenuDelegate::CreateSP( this, &FCollectionContextMenu::MakeNewCollectionSubMenu, ECollectionStorageMode::Static, SCollectionView::FCreateCollectionPayload( ParentCollection ) ),
 				FUIAction(
 					FExecuteAction(),
 					FCanExecuteAction::CreateLambda( [=]{ return bHasSingleSelectedCollection && !bIsFirstSelectedCollectionReadOnly && bIsFirstSelectedCollectionStatic; } )
@@ -148,7 +148,7 @@ TSharedPtr<SWidget> FCollectionContextMenu::MakeCollectionTreeContextMenu(TShare
 		MenuBuilder.AddSubMenu(
 			LOCTEXT("SetCollectionShareType", "Set Share Type"),
 			LOCTEXT("SetCollectionShareTypeTooltip", "Change the share type of this collection."),
-			FNewMenuDelegate::CreateRaw( this, &FCollectionContextMenu::MakeCollectionShareTypeSubMenu ),
+			FNewMenuDelegate::CreateSP( this, &FCollectionContextMenu::MakeCollectionShareTypeSubMenu ),
 			FUIAction(
 				FExecuteAction(),
 				FCanExecuteAction::CreateLambda( [=]{ return bHasSingleSelectedCollection && !bIsFirstSelectedCollectionReadOnly; } )
@@ -164,7 +164,7 @@ TSharedPtr<SWidget> FCollectionContextMenu::MakeCollectionTreeContextMenu(TShare
 			MenuBuilder.AddSubMenu(
 				LOCTEXT("SetColor", "Set Color"),
 				LOCTEXT("SetCollectionColorTooltip", "Sets the color this collection should appear as."),
-				FNewMenuDelegate::CreateRaw( this, &FCollectionContextMenu::MakeSetColorSubMenu )
+				FNewMenuDelegate::CreateSP( this, &FCollectionContextMenu::MakeSetColorSubMenu )
 				);
 		}
 		else
@@ -656,13 +656,10 @@ void FCollectionContextMenu::ExecuteDestroyCollection()
 		Prompt = FText::Format(LOCTEXT("CollectionDestroyConfirm_Multiple", "Delete {0} Collections?"), FText::AsNumber(SelectedCollections.Num()));
 	}
 
-	FOnClicked OnYesClicked = FOnClicked::CreateSP( this, &FCollectionContextMenu::ExecuteDestroyCollectionConfirmed, SelectedCollections );
-	ContentBrowserUtils::DisplayConfirmationPopup(
-		Prompt,
-		LOCTEXT("CollectionDestroyConfirm_Yes", "Delete"),
-		LOCTEXT("CollectionDestroyConfirm_No", "Cancel"),
-		CollectionView.Pin().ToSharedRef(),
-		OnYesClicked);
+	if (ContentBrowserUtils::DisplayConfirmationDialog(LOCTEXT("CollectionDestroyConfirm_Yes", "Delete"), Prompt))
+	{
+		ExecuteDestroyCollectionConfirmed(SelectedCollections);
+	}
 }
 
 FReply FCollectionContextMenu::ExecuteDestroyCollectionConfirmed(TArray<TSharedPtr<FCollectionItem>> CollectionList)

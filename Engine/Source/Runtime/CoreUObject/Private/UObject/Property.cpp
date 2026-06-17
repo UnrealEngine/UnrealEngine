@@ -10,6 +10,7 @@
 #include "Math/Ray.h"
 #include "Math/Sphere.h"
 #include "Misc/AsciiSet.h"
+#include "Misc/FallbackStruct.h"
 #include "Misc/Guid.h"
 #include "Misc/ScopeExit.h"
 #include "Misc/StringBuilder.h"
@@ -651,40 +652,15 @@ FORCEINLINE constexpr FStringView ParsePropertyToken(const TCHAR* Str, bool Dott
 //
 // Parse a token.
 //
-const TCHAR* FPropertyHelpers::ReadToken( const TCHAR* Buffer, FString& String, bool bDottedNames)
+template <typename TStringType>
+const TCHAR* ReadPropertyToken(const TCHAR* Buffer, TStringType& Out, bool bDottedNames)
 {
-	if( *Buffer == TCHAR('"') )
-	{
-		int32 NumCharsRead = 0;
-		if (!FParse::QuotedString(Buffer, String, &NumCharsRead))
-		{
-			UE_LOG(LogProperty, Warning, TEXT("ReadToken: Bad quoted string: %s"), Buffer );
-			return nullptr;
-		}
-		Buffer += NumCharsRead;
-	}
-	else if (IsValidTokenStart(*Buffer, bDottedNames))
-	{
-		FStringView Token = ParsePropertyToken(Buffer, bDottedNames);
-		String += Token;
-		Buffer += Token.Len();
-	}
-	else
-	{
-		// Get just one.
-		String += *Buffer;
-	}
-	return Buffer;
-}
-
-const TCHAR* FPropertyHelpers::ReadToken( const TCHAR* Buffer, FStringBuilderBase& Out, bool bDottedNames)
-{
-	if( *Buffer == TCHAR('"') )
+	if (*Buffer == TEXT('"'))
 	{
 		int32 NumCharsRead = 0;
 		if (!FParse::QuotedString(Buffer, Out, &NumCharsRead))
 		{
-			UE_LOG(LogProperty, Warning, TEXT("ReadToken: Bad quoted string: %s"), Buffer );
+			UE_LOGF(LogProperty, Warning, "ReadToken: Bad quoted string: %ls", Buffer);
 			return nullptr;
 		}
 		Buffer += NumCharsRead;
@@ -694,7 +670,7 @@ const TCHAR* FPropertyHelpers::ReadToken( const TCHAR* Buffer, FStringBuilderBas
 	else if (IsValidTokenStart(*Buffer, bDottedNames))
 	{
 		FStringView Token = ParsePropertyToken(Buffer, bDottedNames);
-		Out << Token;
+		Out += Token;
 		Buffer += Token.Len();
 	}
 	else
@@ -702,10 +678,62 @@ const TCHAR* FPropertyHelpers::ReadToken( const TCHAR* Buffer, FStringBuilderBas
 		// Get just one.
 		if (*Buffer)
 		{
-			Out << *Buffer;
+			Out += *Buffer;
 		}
 	}
 	return Buffer;
+}
+
+const TCHAR* FPropertyHelpers::ReadToken( const TCHAR* Buffer, FString& Out, bool bDottedNames)
+{
+	return ReadPropertyToken(Buffer, Out, bDottedNames);
+}
+
+const TCHAR* FPropertyHelpers::ReadToken( const TCHAR* Buffer, FStringBuilderBase& Out, bool bDottedNames)
+{
+	return ReadPropertyToken(Buffer, Out, bDottedNames);
+}
+
+//
+// Parse a terminated token.
+//
+template <typename TStringType>
+const TCHAR* ReadTerminatedPropertyToken(const TCHAR* Buffer, TStringType& Out, const TCHAR Terminator, const int32* MaxTokenLen)
+{
+	TStringBuilder<256> Temp;
+	while (*Buffer && *Buffer != Terminator && (!MaxTokenLen || Temp.Len() < *MaxTokenLen)) // Walk to the Terminator, with an optional limit to guard against bad data
+	{
+		if (*Buffer == TEXT('"'))
+		{
+			int32 NumCharsRead = 0;
+			if (!FParse::QuotedString(Buffer, Temp, &NumCharsRead))
+			{
+				UE_LOGF(LogProperty, Warning, "ReadTerminatedToken: Bad quoted string: %ls", Buffer);
+				return nullptr;
+			}
+			Buffer += NumCharsRead;
+		}
+		else
+		{
+			Temp += *Buffer++;
+		}
+	}
+	if (*Buffer != Terminator) // Verify we found the Terminator
+	{
+		return nullptr;
+	}
+	Out += Temp.ToView();
+	return Buffer;
+}
+
+const TCHAR* FPropertyHelpers::ReadTerminatedToken(const TCHAR* Buffer, FString& Out, const TCHAR Terminator, const int32* MaxTokenLen)
+{
+	return ReadTerminatedPropertyToken(Buffer, Out, Terminator, MaxTokenLen);
+}
+
+const TCHAR* FPropertyHelpers::ReadTerminatedToken(const TCHAR* Buffer, FStringBuilderBase& Out, const TCHAR Terminator, const int32* MaxTokenLen)
+{
+	return ReadTerminatedPropertyToken(Buffer, Out, Terminator, MaxTokenLen);
 }
 
 /*-----------------------------------------------------------------------------
@@ -728,8 +756,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 //
 // Constructors.
 //
-FProperty::FProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags)
-	: Super(InOwner, InName, InObjectFlags)
+FProperty::FProperty(FFieldVariant InOwner, const FName& InName)
+	: Super(InOwner, InName)
 	, ArrayDim(1)
 	, ElementSize(0)
 	, PropertyFlags(CPF_None)
@@ -744,7 +772,7 @@ FProperty::FProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags In
 }
 
 FProperty::FProperty(FFieldVariant InOwner, const UECodeGen_Private::FPropertyParamsBaseWithOffset& Prop, EPropertyFlags AdditionalPropertyFlags /*= CPF_None*/)
-	: Super(InOwner, UTF8_TO_TCHAR(Prop.NameUTF8), Prop.ObjectFlags)
+	: Super(InOwner, UTF8_TO_TCHAR(Prop.NameUTF8))
 	, ArrayDim(1)
 	, ElementSize(0)
 	, PropertyFlags(Prop.PropertyFlags | AdditionalPropertyFlags)
@@ -762,7 +790,7 @@ FProperty::FProperty(FFieldVariant InOwner, const UECodeGen_Private::FPropertyPa
 }
 
 FProperty::FProperty(FFieldVariant InOwner, const UECodeGen_Private::FPropertyParamsBaseWithoutOffset& Prop, EPropertyFlags AdditionalPropertyFlags /*= CPF_None*/)
-	: Super(InOwner, UTF8_TO_TCHAR(Prop.NameUTF8), Prop.ObjectFlags)
+	: Super(InOwner, UTF8_TO_TCHAR(Prop.NameUTF8))
 	, ArrayDim(1)
 	, ElementSize(0)
 	, PropertyFlags(Prop.PropertyFlags | AdditionalPropertyFlags)
@@ -802,7 +830,6 @@ void FProperty::Init()
 	//	checkSlow(!HasAnyPropertyFlags(CPF_EditorOnly));
 #endif // WITH_EDITORONLY_DATA
 	checkSlow(GetOwnerUField()->HasAllFlags(RF_Transient));
-	checkSlow(HasAllFlags(RF_Transient));
 
 	if (GetOwner<UObject>())
 	{
@@ -970,7 +997,7 @@ bool FProperty::ValidateImportFlags( uint32 PortFlags, FOutputDevice* ErrorHandl
 		}
 		else
 		{
-			UE_LOG(LogProperty, Warning, TEXT("%s"), *ErrorMsg);
+			UE_LOGF(LogProperty, Warning, "%ls", *ErrorMsg);
 		}
 
 		return false;
@@ -991,31 +1018,22 @@ FString FProperty::GetCPPMacroType( FString& ExtendedTypeText ) const
 	return TEXT("PROPERTY");
 }
 
-bool FProperty::ExportText_Direct
-	(
-	FString&	ValueStr,
-	const void*	Data,
-	const void*	Delta,
-	UObject*	Parent,
-	int32		PortFlags,
-	UObject*	ExportRootScope
-	) const
+bool FProperty::ExportText_Direct(FString& ValueStr, TNotNull<const void*> Data, const void* Delta, UObject* Parent, int32 PortFlags, UObject* ExportRootScope) const
 {
 	const bool bExportOverride = FOverridableSerializationLogic::IsEnabled() && FOverridableSerializationLogic::HasCapabilities(FOverridableSerializationLogic::ECapabilities::T3DSerialization);
 	if( Data==Delta || 
 		(bExportOverride && FOverridableSerializationLogic::GetOverriddenPropertyOperationForPortText(Data, Delta, PortFlags) != EOverriddenPropertyOperation::None)  ||
 		(!bExportOverride && !Identical(Data,Delta,PortFlags)) )
 	{
-		ExportText_Internal
-			(
+		ExportText_Internal(
 			ValueStr,
-			(uint8*)Data,
+			(uint8*)NotNullGet(Data),
 			EPropertyPointerType::Direct,
 			(uint8*)Delta,
 			Parent,
 			PortFlags,
 			ExportRootScope
-			);
+		);
 		return true;
 	}
 
@@ -1088,7 +1106,7 @@ bool FProperty::ShouldSerializeValue(FArchive& Ar) const
 		bool bAllowed = (bLoadingWithEditorData || Ar.IsSavingOptionalObject()) && HasMetaData("AllowedInOptional");
 		if (bAllowed)
 		{
-			UE_LOG(LogInit, Display, TEXT("allowing serialize of EO property, even when filtering EO data in an Optional object - %s"), *GetFullName());
+			UE_LOGF(LogInit, Display, "allowing serialize of EO property, even when filtering EO data in an Optional object - %ls", *GetFullName());
 		}
 #else
 		bool bAllowed = false;
@@ -1104,7 +1122,7 @@ bool FProperty::ShouldSerializeValue(FArchive& Ar) const
 //
 // Net serialization.
 //
-bool FProperty::NetSerializeItem( FArchive& Ar, UPackageMap* Map, void* Data, TArray<uint8> * MetaData ) const
+bool FProperty::NetSerializeItem( FArchive& Ar, UPackageMap* Map, TNotNull<void*> Data, TArray<uint8> * MetaData ) const
 {
 	SerializeItem( FStructuredArchiveFromArchive(Ar).GetSlot(), Data, NULL );
 	return 1;
@@ -1211,9 +1229,9 @@ EConvertFromTypeResult FProperty::ConvertFromType(const FPropertyTag& Tag, FStru
 
 namespace UE::CoreUObject::Private
 {
-	[[noreturn]] void OnInvalidPropertySize(uint32 InvalidPropertySize, const FProperty* Prop) //-V1082
+	[[noreturn]] void OnInvalidPropertySize(uint32 InvalidPropertySize, const FProperty* Prop)
 	{
-		UE_LOG(LogProperty, Fatal, TEXT("Invalid property size %u when linking property %s of size %d"), InvalidPropertySize, *Prop->GetFullName(), Prop->GetSize());
+		UE_LOGF(LogProperty, Fatal, "Invalid property size %u when linking property %ls of size %d", InvalidPropertySize, *Prop->GetFullName(), Prop->GetSize());
 		for (;;);
 	}
 }
@@ -1434,7 +1452,7 @@ static const int32 ReadArrayIndex(const UStruct* ObjectStruct, const TCHAR*& Str
 	if (*Str == '(' || *Str == '[')
 	{
 		Str++;
-		FString IndexText(TEXT(""));
+		FString IndexText;
 		while ( *Str && *Str != ')' && *Str != ']' )
 		{
 			// Stop at either we reach the = or the beginning of the overridable operation ex: <replace>
@@ -1516,7 +1534,7 @@ static TOptional<EOverriddenPropertyOperation> ReadOverriddenOperation(const TCH
 	if (*Str == '<')
 	{
 		Str++;
-		FString IndexText(TEXT(""));
+		FString IndexText;
 		while (*Str && *Str != '>')
 		{
 			if (*Str == TCHAR('='))
@@ -1680,6 +1698,12 @@ const TCHAR* FProperty::ImportSingleProperty( const TCHAR* Str, void* DestData, 
 			else if (FParse::Command(&Str,TEXT("RemoveIndex")))
 			{
 				ArrayOp = ADO_RemoveIndex;
+			}
+			// Special case for struct properties
+			else if (FStructProperty* const StructProperty = ExactCastField<FStructProperty>(Property))
+			{
+				TArray<FDefinedProperty> StructDefinedProperties;
+				return ImportSingleProperty(Str, Property->ContainerPtrToValuePtr<void>(DestData), StructProperty->Struct, SubobjectOuter, PortFlags, Warn, StructDefinedProperties);
 			}
 		}
 
@@ -2038,7 +2062,22 @@ const TCHAR* FProperty::ImportSingleProperty( const TCHAR* Str, void* DestData, 
 							ArrayHelper.ExpandForIndex(Index);
 							break;
 						}
+						case EOverriddenPropertyOperation::Externalized:
+						{
+							checkf(ArrayProperty->Inner->HasAnyPropertyFlags(CPF_PersistentInstance), TEXT("Only instanced sub object is supporting externalized operation"));
+							const FObjectPropertyBase* InnerObjectProperty = CastFieldChecked<FObjectPropertyBase>(ArrayProperty->Inner);
 
+							if (Path)
+							{
+								FArchiveSerializedPropertyChain Chain = Path->ToSerializedPropertyChain();
+								if (FOverriddenPropertyNode* ArrayOverriddenPropertyNode = OverriddenProperties ? OverriddenProperties->RestoreOverriddenPropertyOperation(EOverriddenPropertyOperation::Modified, &Chain, /*Property*/nullptr) : nullptr)
+								{
+									OverriddenProperties->RestoreSubPropertyOperation(EOverriddenPropertyOperation::Externalized, *ArrayOverriddenPropertyNode, FOverriddenPropertyNodeID());
+								}
+							}
+
+							break;
+						}
 						default:
 							checkf(false, TEXT("Unsupported array operation while importing text"));
 							return nullptr;

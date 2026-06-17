@@ -42,7 +42,7 @@ FName UPCapWorkflowRuntimeFunctionLibrary::GetChainStartBone(const UIKRigDefinit
 		const FBoneChain* Chain = InIKRig->GetRetargetChainByName(ChainName);
 		if (!Chain)
 		{
-			UE_LOG(LogPCapRuntime, Verbose, TEXT("Retarget chain not found: %s."), *ChainName.ToString())
+			UE_LOGF(LogPCapRuntime, Verbose, "Retarget chain not found: %ls.", *ChainName.ToString())
 			return NAME_None;
 		}
 		FoundBone = Chain->StartBone.BoneName;
@@ -58,7 +58,7 @@ FName UPCapWorkflowRuntimeFunctionLibrary::GetChainEndBone(const UIKRigDefinitio
 		const FBoneChain* Chain = InIKRig->GetRetargetChainByName(ChainName);
 		if (!Chain)
 		{
-			UE_LOG(LogPCapRuntime, Verbose, TEXT("Retarget chain not found: %s."), *ChainName.ToString())
+			UE_LOGF(LogPCapRuntime, Verbose, "Retarget chain not found: %ls.", *ChainName.ToString())
 			return NAME_None;
 		}
 		FoundBone = Chain->EndBone.BoneName;

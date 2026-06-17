@@ -72,7 +72,7 @@ namespace HordeAgent.Commands.Certs
 			logger.LogInformation("Writing private cert: {PrivateCert}", new FileReference(PrivateCertFile).FullName);
 			await File.WriteAllBytesAsync(PrivateCertFile, privateCertData);
 
-			using X509Certificate2 certificate = new X509Certificate2(privateCertData);
+			using X509Certificate2 certificate = X509CertificateLoader.LoadPkcs12(privateCertData, null);
 			logger.LogInformation("Certificate thumbprint is {Thumbprint}", certificate.Thumbprint);
 			logger.LogInformation("Add this thumbprint to list of trusted servers in appsettings.json to trust this server.");
 

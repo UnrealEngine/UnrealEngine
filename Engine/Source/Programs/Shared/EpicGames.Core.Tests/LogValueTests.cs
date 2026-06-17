@@ -19,8 +19,8 @@ namespace EpicGames.Core.Tests
 
 		static string RenderLogValue(object value)
 		{
-			ArrayBufferWriter<byte> buffer = new ArrayBufferWriter<byte>();
-			using (Utf8JsonWriter writer = new Utf8JsonWriter(buffer))
+			ArrayBufferWriter<byte> buffer = new();
+			using (Utf8JsonWriter writer = new(buffer))
 			{
 				LogValueFormatter.Format(value, writer);
 			}
@@ -31,20 +31,20 @@ namespace EpicGames.Core.Tests
 		public void TaggedTypeTest()
 		{
 			string value = RenderLogValue(new TaggedType());
-			Assert.AreEqual(value, "{\"$type\":\"TaggedType\",\"$text\":\"hello\"}");
+			Assert.AreEqual("{\"$type\":\"TaggedType\",\"$text\":\"hello\"}", value);
 		}
 
 		[TestMethod]
 		public void LinkTest()
 		{
 			string value = RenderLogValue(LogValue.Link(new Uri("https://epicgames.com/"), "Epic Games"));
-			Assert.AreEqual(value, "{\"$type\":\"Link\",\"$text\":\"Epic Games\",\"target\":\"https://epicgames.com/\"}");
+			Assert.AreEqual("{\"$type\":\"Link\",\"$text\":\"Epic Games\",\"target\":\"https://epicgames.com/\"}", value);
 		}
 
 		[TestMethod]
 		public void SourceFile()
 		{
-			FileReference file = new FileReference("foo.txt");
+			FileReference file = new("foo.txt");
 			string value = RenderLogValue(LogValue.SourceFile(file, "foo"));
 			Assert.AreEqual(value, "{\"$type\":\"SourceFile\",\"$text\":\"foo\",\"file\":\"" + file.FullName.Replace("\\", "\\\\", StringComparison.Ordinal) + "\"}");
 		}

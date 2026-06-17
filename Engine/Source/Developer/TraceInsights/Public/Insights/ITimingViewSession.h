@@ -17,6 +17,7 @@ class SWidget;
 class FBaseTimingTrack;
 class FTimingEventsTrack;
 class ITimingEvent;
+class ITimingEventRelation;
 enum class ETimingTrackLocation : uint32; // Insights/ViewModels/BaseTimingTrack.h
 
 #if UE_INSIGHTS_BACKWARD_COMPATIBILITY_UE54
@@ -181,6 +182,20 @@ public:
 
 	/** Adds a slot to the overlay. */
 	virtual void AddOverlayWidget(const TSharedRef<SWidget>& InWidget) = 0;
+
+	//////////////////////////////////////////////////
+
+	/** Get the active relations for this view. */
+	virtual const TArray<TUniquePtr<ITimingEventRelation>>& GetCurrentRelations() const = 0;
+
+	/** Get an editable array of relations for this view. */
+	virtual TArray<TUniquePtr<ITimingEventRelation>>& EditCurrentRelations() = 0;
+
+	/** Add a new relation to this view. */
+	virtual void AddRelation(TUniquePtr<ITimingEventRelation>& Relation) = 0;
+
+	/** Remove all relations from this view. */
+	virtual void ClearRelations() = 0;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

@@ -5,6 +5,7 @@
  =================================================================================*/
 
 #include "Mac/MacPlatformSurvey.h"
+#include "Mac/MacSystemIncludes.h"
 #include "Containers/UnrealString.h"
 #include "SynthBenchmark.h"
 #include "HAL/PlatformTime.h"
@@ -30,7 +31,7 @@ bool FMacPlatformSurvey::GetSurveyResults( FHardwareSurveyResults& OutResults, b
 	uint64_t FreeMem = (Stats.free_count + Stats.inactive_count) * PageSize;
 	uint64_t UsedMem = (Stats.active_count + Stats.wire_count) * PageSize;
 	uint64_t TotalPhys = FreeMem + UsedMem;
-	OutResults.MemoryMB = uint32(float(TotalPhys/1024.0/1024.0)+ .1f);
+	OutResults.MemoryMB = uint32(float(static_cast<double>(TotalPhys)/1024.0/1024.0)+ .1f);
 
 	// Identify Display Devices
 	FDisplayMetrics DisplayMetrics;
@@ -70,7 +71,7 @@ bool FMacPlatformSurvey::GetSurveyResults( FHardwareSurveyResults& OutResults, b
 		Size = sizeof(int64);
 		if (sysctlbyname("hw.cpufrequency", &CPUSpeed, &Size, NULL, 0) == 0)
 		{
-			OutResults.CPUClockGHz = (float)(0.000000001 * CPUSpeed);
+			OutResults.CPUClockGHz = (float)(0.000000001 * static_cast<double>(CPUSpeed));
 		}
 		else
 		{
@@ -126,7 +127,7 @@ bool FMacPlatformSurvey::GetSurveyResults( FHardwareSurveyResults& OutResults, b
 	}
 	else
 	{
-		UE_LOG(LogMac, Warning, TEXT("FMacPlatformSurvey::TickSurveyHardware() failed to get root-folder drive size") );
+		UE_LOGF(LogMac, Warning, "FMacPlatformSurvey::TickSurveyHardware() failed to get root-folder drive size" );
 		OutResults.ErrorCount++;
 		WriteFStringToResults(OutResults.LastSurveyError, TEXT("attributesOfFileSystemForPath failed"));
 		WriteFStringToResults(OutResults.LastSurveyErrorDetail, TEXT(""));
@@ -135,9 +136,9 @@ bool FMacPlatformSurvey::GetSurveyResults( FHardwareSurveyResults& OutResults, b
 	// OS info
 	FString OSXVersion, OSXBuild;
 	FMacPlatformMisc::GetOSVersions(OSXVersion, OSXBuild);
-	WriteFStringToResults(OutResults.OSVersion, FString(TEXT("Mac OS X ")) + OSXVersion);
+	WriteFStringToResults(OutResults.OSVersion, FString("Mac OS X ") + OSXVersion);
 	WriteFStringToResults(OutResults.OSSubVersion, OSXBuild);
-	OutResults.OSBits = FPlatformMisc::Is64bitOperatingSystem() ? 64 : 32;
+	OutResults.OSBits = 64;
 
 	// OS language
 	NSArray* Languages = [[NSUserDefaults standardUserDefaults] objectForKey: @"AppleLanguages"];
@@ -165,7 +166,7 @@ bool FMacPlatformSurvey::GetSurveyResults( FHardwareSurveyResults& OutResults, b
 	}
 	else
 	{
-		UE_LOG(LogMac, Warning, TEXT("FMacPlatformSurvey::TickSurveyHardware() failed to get system power sources info. Assuming desktop Mac.") );
+		UE_LOGF(LogMac, Warning, "FMacPlatformSurvey::TickSurveyHardware() failed to get system power sources info. Assuming desktop Mac." );
 		OutResults.ErrorCount++;
 		WriteFStringToResults(OutResults.LastSurveyError, TEXT("IOPSCopyPowerSourcesInfo() failed to get system power sources info"));
 		WriteFStringToResults(OutResults.LastSurveyErrorDetail, TEXT(""));

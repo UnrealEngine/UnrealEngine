@@ -41,7 +41,6 @@ class FScopedCsvStat;
 class FScopedCsvStatExclusive;
 struct FCsvDeclaredStat;
 
-
 #if CSV_PROFILER
 	// Helpers
 	#define CSV_CATEGORY_INDEX(CategoryName)									(_GCsvCategory_##CategoryName.Index)
@@ -56,11 +55,31 @@ struct FCsvDeclaredStat;
 	// Events
 	#define CSV_EVENT(Category, Format, ...) \
 		FCsvProfiler::RecordEventf( CSV_CATEGORY_INDEX(Category), Format, ##__VA_ARGS__ ); \
-		TRACE_BOOKMARK(TEXT(PREPROCESSOR_TO_STRING(Category)) TEXT("/") Format, ##__VA_ARGS__)
+		TRACE_BOOKMARK(TEXT(UE_STRINGIZE(Category)) TEXT("/") Format, ##__VA_ARGS__)
 
 	#define CSV_EVENT_GLOBAL(Format, ...) \
 		FCsvProfiler::RecordEventf( CSV_CATEGORY_INDEX_GLOBAL, Format, ##__VA_ARGS__ ); \
 		TRACE_BOOKMARK(Format, ##__VA_ARGS__)
+
+	#define CSV_EVENT_NOLOG(Category, Format, ...) \
+		FCsvProfiler::RecordEventfNoLog( CSV_CATEGORY_INDEX(Category), Format, ##__VA_ARGS__ ); \
+		TRACE_BOOKMARK(TEXT(UE_STRINGIZE(Category)) TEXT("/") Format, ##__VA_ARGS__)
+
+	#define CSV_EVENT_GLOBAL_NOLOG(Format, ...) \
+		FCsvProfiler::RecordEventfNoLog( CSV_CATEGORY_INDEX_GLOBAL, Format, ##__VA_ARGS__ ); \
+		TRACE_BOOKMARK(Format, ##__VA_ARGS__)
+
+	#define CSV_REGION_BEGIN(Category, RegionName) \
+		FCsvProfiler::BeginRegion(CSV_CATEGORY_INDEX(Category), RegionName);
+
+	#define CSV_REGION_END(Category, RegionName) \
+		FCsvProfiler::EndRegion(CSV_CATEGORY_INDEX(Category), RegionName);
+
+	#define CSV_REGION_BEGIN_GLOBAL(RegionName) \
+		FCsvProfiler::BeginRegion(CSV_CATEGORY_INDEX_GLOBAL, RegionName);
+
+	#define CSV_REGION_END_GLOBAL(RegionName) \
+		FCsvProfiler::EndRegion(CSV_CATEGORY_INDEX_GLOBAL, RegionName);
 
 	// Metadata
 	#define CSV_METADATA(Key,Value)									FCsvProfiler::SetMetadata( Key, Value )
@@ -80,6 +99,12 @@ struct FCsvDeclaredStat;
 	#define CSV_DECLARE_CATEGORY_MODULE_EXTERN(Module_API,CategoryName)			
 	#define CSV_EVENT(Category, Format, ...) 						
 	#define CSV_EVENT_GLOBAL(Format, ...)
+	#define CSV_EVENT_NOLOG(Category, Format, ...) 						
+	#define CSV_EVENT_GLOBAL_NOLOG(Format, ...)
+	#define CSV_REGION_BEGIN(Category, RegionName)
+	#define CSV_REGION_END(Category, RegionName)
+	#define CSV_REGION_BEGIN_GLOBAL(RegionName)
+	#define CSV_REGION_END_GLOBAL(RegionName)
 	#define CSV_METADATA(Key,Value)
 	#define CSV_NON_PERSISTENT_METADATA(Key,Value)
 	#define CSV_CUSTOM_STAT_MINIMAL(Category,StatName,Value,Op)
@@ -165,6 +190,23 @@ struct FCsvDeclaredStat;
 	#define CSV_CUSTOM_STAT_DEFINED(StatName,Value,Op)				
 #endif
 
+// Shared macros. These emit Trace and CSV instrumentation. Can be used in place of TRACE_BEGIN_REGION and TRACE_END_REGION
+// NOTE: CSV_TRACE_REGION_END requires a category name, unlike TRACE_END_REGION. This is in order to avoid potential naming clashes
+#if CSV_PROFILER
+	#define CSV_TRACE_REGION_BEGIN(RegionName, ...) \
+		TRACE_BEGIN_REGION(RegionName __VA_OPT__(,) __VA_ARGS__) \
+		FCsvProfiler::BeginRegion(CSV_CATEGORY_INDEX_GLOBAL, RegionName __VA_OPT__(,) __VA_ARGS__);
+
+	#define CSV_TRACE_REGION_END(RegionName, ...) \
+		FCsvProfiler::EndRegion(CSV_CATEGORY_INDEX_GLOBAL, RegionName __VA_OPT__(,) __VA_ARGS__); \
+		TRACE_END_REGION(RegionName)
+#else // CSV_PROFILER
+	#define CSV_TRACE_REGION_BEGIN(RegionName, ...) \
+		TRACE_BEGIN_REGION(RegionName __VA_OPT__(,) __VA_ARGS__)
+
+	#define CSV_TRACE_REGION_END(RegionName, ...) \
+		TRACE_END_REGION(RegionName)
+#endif // !CSV_PROFILER
 
 #if CSV_PROFILER
 
@@ -206,9 +248,10 @@ struct FCsvDeclaredStat
 
 enum class ECsvProfilerFlags
 {
-	None = 0,
-	WriteCompletionFile = 1,
-	CompressOutput = 2
+	None = 0x0,
+	WriteCompletionFile = 0x1,
+	CompressOutput = 0x2,
+	BootCapture = 0x4
 };
 ENUM_CLASS_FLAGS(ECsvProfilerFlags);
 
@@ -354,6 +397,16 @@ protected:
 	std::atomic<int> Value;
 };
 
+/**
+* Processing stats
+*/
+struct FCsvProcessThreadDataStats
+{
+	uint32 TimestampCount = 0;
+	uint32 CustomStatCount = 0;
+	uint32 EventCount = 0;
+	uint64 MemoryUseBytes = 0;
+};
 
 /**
 * FCsvProfiler class. This manages recording and reporting all for CSV stats
@@ -369,6 +422,8 @@ public:
 	static CORE_API FCsvProfiler* Get();
 
 	CORE_API void Init();
+
+	CORE_API static void PreInit(const TCHAR* Commandline);
 
 	/** Begin static interface (used by macros)*/
 	/** Push/pop events */
@@ -394,9 +449,9 @@ public:
 	CORE_API static void RecordCustomStatMinimal(const char* StatName, uint32 CategoryIndex, int32 Value, const ECsvCustomStatOp CustomStatOp);
 	CORE_API static void RecordCustomStatMinimal(const char* StatName, uint32 CategoryIndex, double Value, const ECsvCustomStatOp CustomStatOp);
 
-	CORE_API static void RecordEvent(int32 CategoryIndex, const FString& EventText);
-	CORE_API static void RecordEventAtFrameStart(int32 CategoryIndex, const FString& EventText);
-	CORE_API static void RecordEventAtTimestamp(int32 CategoryIndex, const FString& EventText, uint64 Cycles64);
+	CORE_API static void RecordEvent(int32 CategoryIndex, const FString& EventText, bool bLog=true, bool bAllowDelegate=true);
+	CORE_API static void RecordEventAtFrameStart(int32 CategoryIndex, const FString& EventText, bool bLog = true);
+	CORE_API static void RecordEventAtTimestamp(int32 CategoryIndex, const FString& EventText, uint64 Cycles64, bool bLog = true);
 
 	/** Metadata values set with this function will persist between captures. */
 	CORE_API static void SetMetadata(const TCHAR* Key, const TCHAR* Value);
@@ -413,7 +468,18 @@ public:
 		{
 			static_assert(TIsArrayOrRefOfTypeByPredicate<FmtType, TIsCharEncodingCompatibleWithTCHAR>::Value, "Formatting string must be a TCHAR array.");
 			static_assert((TIsValidVariadicFunctionArg<Types>::Value && ...), "Invalid argument(s) passed to FCsvProfiler::RecordEventf");
-			RecordEventfInternal(CategoryIndex, (const TCHAR*)Fmt, Args...);
+			RecordEventfInternal(CategoryIndex, true, (const TCHAR*)Fmt, Args...);
+		};
+	}
+
+	template <typename FmtType, typename... Types>
+	inline static void RecordEventfNoLog(int32 CategoryIndex, const FmtType& Fmt, Types... Args)
+	{
+		UE_AUTORTFM_OPEN
+		{
+			static_assert(TIsArrayOrRefOfTypeByPredicate<FmtType, TIsCharEncodingCompatibleWithTCHAR>::Value, "Formatting string must be a TCHAR array.");
+			static_assert((TIsValidVariadicFunctionArg<Types>::Value && ...), "Invalid argument(s) passed to FCsvProfiler::RecordEventfNoLog");
+			RecordEventfInternal(CategoryIndex, false, (const TCHAR*)Fmt, Args...);
 		};
 	}
 
@@ -423,9 +489,15 @@ public:
 	CORE_API static void BeginWait();
 	CORE_API static void EndWait();
 
+	CORE_API static void BeginRegion(int32 CategoryIndex, const TCHAR* RegionName, const TCHAR* SubCategoryName = nullptr);
+	CORE_API static void EndRegion(int32 CategoryIndex, const TCHAR* RegionName, const TCHAR* SubCategoryName = nullptr);
+
+	CORE_API static FString GetDefaultDirectory();
+
+	CORE_API static bool IsCapturing();
+	CORE_API static bool IsCapturing_Renderthread();
+
 	/** Singleton interface */
-	CORE_API bool IsCapturing() const;
-	CORE_API bool IsCapturing_Renderthread() const;
 	CORE_API bool IsWritingFile() const;
 	CORE_API bool IsEndCapturePending() const;
 
@@ -433,6 +505,7 @@ public:
 	CORE_API int32 GetCaptureFrameNumberRT() const;
 	CORE_API int32 GetNumFrameToCaptureOnEvent() const;
 	CORE_API const FGuid& GetCsvID() const;
+	CORE_API uint64	GetNumBytesWritten() const;
 
 	CORE_API bool EnableCategoryByString(const FString& CategoryName) const;
 	CORE_API void EnableCategoryByIndex(uint32 CategoryIndex, bool bEnable) const;
@@ -453,7 +526,7 @@ public:
 	 * EventToSignal is optional. If provided, the CSV profiler will signal the event when the async file write is complete.
 	 * The returned TFuture can be waited on to retrieve the filename of the csv file that was written to disk.
 	 */
-	CORE_API TSharedFuture<FString> EndCapture(FGraphEventRef EventToSignal = nullptr);
+	CORE_API TSharedFuture<FString> EndCapture(FGraphEventRef EventToSignal = {});
 
 	/** Called at the end of the first frame after forking */
 	CORE_API void OnEndFramePostFork();
@@ -463,6 +536,9 @@ public:
 	CORE_API void EndFrameRT();
 
 	CORE_API void BeginFrameEOP();
+
+	/** Called from the engine tick at the point where we should compute the current frame time. */
+	CORE_API void UpdateFrameTime();
 
 	CORE_API void SetDeviceProfileName(FString InDeviceProfileName);
 
@@ -495,7 +571,8 @@ public:
 	DECLARE_MULTICAST_DELEGATE(FOnCSVProfileEndFrame);
 	FOnCSVProfileEndFrame& OnCSVProfileEndFrame() { return OnCSVProfileEndFrameDelegate; }
 
-	/** Called when an event is emitted */
+	/** Called when an event is emitted. 
+		NOTE: this will only fire if CSV_PROFILER_ALLOW_DEBUG_FEATURES is enabled */
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnCSVEvent, const FString& /* CategoryName */, const FString& /* EventText */);
 	FOnCSVEvent& OnCSVProfileEvent() { return OnCSVProfileEventDelegate; }
 
@@ -515,7 +592,11 @@ public:
 	CORE_API TCsvPersistentCustomStat<float>* GetOrCreatePersistentCustomStatFloat(FName Name, int32 CategoryIndex = CSV_CATEGORY_INDEX_GLOBAL, bool bResetEachFrame = false);
 
 private:
-	CORE_API static void VARARGS RecordEventfInternal(int32 CategoryIndex, const TCHAR* Fmt, ...);
+	CORE_API static void VARARGS RecordEventfInternal(int32 CategoryIndex, bool bLog, const TCHAR* Fmt, ...);
+
+	void InitInternal();
+	
+	static void RecordRegionEventInternal(const TCHAR* CategoryName, const TCHAR* RegionName, const TCHAR* SubCategoryName, bool bBegin);
 
 	enum class EMetadataPersistenceType : int8
 	{
@@ -527,7 +608,7 @@ private:
 
 	void FinalizeCsvFile();
 
-	float ProcessStatData(uint32* OutNumStatEntriesProcessed = nullptr);
+	float ProcessStatData(FCsvProcessThreadDataStats* OutNumStatEntriesProcessed = nullptr);
 
 	void BeginCaptureInternal(const FCsvCaptureCommand& CurrentCommand);
 

@@ -20,6 +20,12 @@
 
 #include "NaniteCulling.ush"
 
+// Some platforms may configure custom shader compiler options for Nanite culling shaders.
+#define NANITE_PLATFORM_CULLING_SHADER 1
+#ifdef OVERRIDE_NANITE_PLATFORM_CONFIG_USH
+#include "/Platform/Private/NanitePlatformConfig.ush"
+#endif
+
 #define GROUP_NODE_SIZE		NANITE_CANDIDATE_NODE_SIZE_DWORDS(CULLING_PASS == CULLING_PASS_OCCLUSION_POST)
 
 // Main and Post pass candidates are allocated from opposite ends of the buffer
@@ -106,6 +112,7 @@ void TransformNodeCullingBounds(
 	FPrimitiveSceneData PrimitiveData,
 	FInstanceSceneData InstanceData,
 	FCluster Cluster,
+	FHierarchyNodeSlice HierarchyNodeSlice,
 	bool bCompileTimeCluster,
 	bool bIsAssemblyPart,
 	uint CullingFlags,
@@ -192,20 +199,38 @@ void TransformNodeCullingBounds(
 				}
 			}
 		}
+		else if (HierarchyNodeSlice.NumBones > 0
+		#if DEBUG_FLAGS
+			&& (DebugFlags & NANITE_DEBUG_FLAG_DISABLE_SKINNED_NODE_BOUNDS) == 0
+		#endif
+		)
+		{
+			const FSkinningHeader SkinningHeader = LoadSkinningHeader(InstanceData.PrimitiveId);
+
+			float3 BoundsMin =  1e20f;
+			float3 BoundsMax = -1e20f;
+
+			for (uint i = 0; i < HierarchyNodeSlice.NumBones; ++i)
+			{
+				const uint PackedBoneIndices = HierarchyBuffer.Load((PrimitiveData.NaniteHierarchyOffset + HierarchyNodeSlice.BoneIndicesOffsetInDwords + (i >> 1u)) * 4);
+				const uint BoneIndex = BitFieldExtractU32(PackedBoneIndices, NANITE_MAX_BONE_INDEX_BITS, (i & 1u) ? NANITE_MAX_BONE_INDEX_BITS : 0u);
+				const float4x3 BoneTransform = LoadSkinningBoneTransform(GetSkinningBoneTransformOffset(SkinningHeader, InstanceData.SkinningData, false) + BoneIndex);
+
+				const float3 Center	= mul(float4(Bounds.BoxCenter, 1.0f), BoneTransform);
+				const float3 Delta	= mul(Bounds.BoxExtent, abs((float3x3)BoneTransform));
+
+				BoundsMin = min(BoundsMin, Center - Delta);
+				BoundsMax = max(BoundsMax, Center + Delta);
+			}
+
+			Bounds.BoxCenter = (BoundsMax + BoundsMin) * 0.5f;
+			Bounds.BoxExtent = (BoundsMax - BoundsMin) * 0.5f;
+		}
 		else
 		{
-			// TODO: Nanite-Skinning - Fun hack to temporarily "fix" broken cluster culling and VSM
-			// Set the cluster bounds for skinned meshes equal to the skinned instance local bounds
-			// for clusters and also node hierarchy slices. This satisfies the constraint that all
-			// clusters in a node hierarchy have bounds fully enclosed in the parent bounds (monotonic).
+			// Fallback when per-node bone indices are unavailable
+			// Use conservative instance bounds to maintain monotonicity with parent nodes.
 
-			// Note: We do not touch the bounding sphere in Bounds because that would break actual
-			// LOD decimation of the Nanite mesh. Instead we leave these in the offline computed ref-pose
-			// so that we get reasonable "small enough to draw" calculations driving the actual LOD.
-
-			// This is not a proper solution, as it hurts culling rate, and also causes VSM to touch far
-			// more pages than necessary. But it's decent in the short term during R&D on a proper calculation.
-		
 			Bounds.BoxExtent = InstanceData.LocalBoundsExtent;
 			Bounds.BoxCenter = InstanceData.LocalBoundsCenter;
 		}
@@ -228,54 +253,6 @@ uint GetInclusiveRectArea(uint4 Rect)
 		return (Size.x  + 1) * (Size.y + 1);
 	}
 	return 0;
-}
-
-float2 GetProjectedEdgeScales(FNaniteView NaniteView, FInstanceSceneData InstanceData, FInstanceDynamicData DynamicData, float4 Bounds)	// float2(min, max)
-{
-	if( NaniteView.ViewToClip[ 3 ][ 3 ] >= 1.0f )
-	{
-		// Ortho
-		return float2( 1, 1 );
-	}
-	float3 Center = mul( float4( Bounds.xyz, 1.0f ), DynamicData.LocalToTranslatedWorld ).xyz;
-	float Radius = Bounds.w * InstanceData.NonUniformScale.w;
-
-	float ZNear = NaniteView.NearPlane;
-	float DistToClusterSq = length2( Center );	// camera origin in (0,0,0)
-	
-	float Z = dot(NaniteView.ViewForward.xyz, Center);
-	float XSq = DistToClusterSq - Z * Z;
-	float X = sqrt( max(0.0f, XSq) );
-	float DistToTSq = DistToClusterSq - Radius * Radius;
-	float DistToT = sqrt( max(0.0f, DistToTSq) );
-	float ScaledCosTheta = DistToT;
-	float ScaledSinTheta = Radius;
-	float ScaleToUnit = rcp( DistToClusterSq );
-	float By = (  ScaledSinTheta * X + ScaledCosTheta * Z ) * ScaleToUnit;
-	float Ty = ( -ScaledSinTheta * X + ScaledCosTheta * Z ) * ScaleToUnit;
-	
-	float H = ZNear - Z;
-	if( DistToTSq < 0.0f || By * DistToT < ZNear )
-	{
-		float Bx = max( X - sqrt( Radius * Radius - H * H ), 0.0f );
-		By = ZNear * rsqrt( Bx * Bx + ZNear * ZNear );
-	}
-
-	if( DistToTSq < 0.0f || Ty * DistToT < ZNear )
-	{	
-		float Tx = X + sqrt( Radius * Radius - H * H );
-		Ty = ZNear * rsqrt( Tx * Tx + ZNear * ZNear );
-	}
-
-	float MinZ = max( Z - Radius, ZNear );
-	float MaxZ = max( Z + Radius, ZNear );
-	float MinCosAngle = Ty;
-	float MaxCosAngle = By;
-
-	if(Z + Radius > ZNear)
-		return float2( MinZ * MinCosAngle, MaxZ * MaxCosAngle );
-	else
-		return float2( 0.0f, 0.0f );
 }
 
 bool ShouldVisitChildInternal(
@@ -491,7 +468,12 @@ struct FNaniteTraversalClusterCullCallback
 			}
 		#endif
 
-			TransformNodeCullingBounds(NaniteView, PrimitiveData, InstanceData, (FCluster)0, false, bHasAssemblyTransform, CandidateNode.Flags, bExpandWPOBounds, NodeBounds);
+			TransformNodeCullingBounds(NaniteView, PrimitiveData, InstanceData, (FCluster)0, HierarchyNodeSlice, false, bHasAssemblyTransform, CandidateNode.Flags, bExpandWPOBounds, NodeBounds);
+
+		#if NANITE_PLATFORM_RELOAD_NANITE_VIEW
+			// While logically a no-op, this breaks the SSA dependencies on the original NaniteView, which helps some compilers defer member loads
+			NaniteView = GetNaniteView(CandidateNode.ViewId);
+		#endif
 
 			FBoxCull Cull;
 			Cull.Init( NaniteView, NodeBounds.BoxCenter, NodeBounds.BoxExtent, InstanceData.NonUniformScale, DynamicData.LocalToTranslatedWorld, DynamicData.PrevLocalToTranslatedWorld );
@@ -510,12 +492,9 @@ struct FNaniteTraversalClusterCullCallback
 			{
 			#if VIRTUAL_TEXTURE_TARGET
 				const bool bCacheAsStatic = (CandidateNode.Flags & NANITE_CULLING_FLAG_CACHE_AS_STATIC) != 0u;
-				// If we're rendering into the static cache, it's not safe to use the receiver mask as we may cache that (full) page
-				Cull.bUseReceiverMask = Cull.bUseReceiverMask && !bCacheAsStatic;
-				Cull.PageFlagMask = GetPageFlagMaskForRendering(bCacheAsStatic, CandidateNode.InstanceId, NaniteView.SceneRendererPrimaryViewId);
-				Cull.bIsStaticGeometry = bCacheAsStatic;
+				Cull.SetupCacheDependentState(bCacheAsStatic, CandidateNode.InstanceId, NaniteView.SceneRendererPrimaryViewId);
 			#endif
-
+				// Note: Cull.PageFlagMask may be set in Cull.FrustumHZB()
 				Cull.FrustumHZB( false );
 			}
 
@@ -776,18 +755,30 @@ struct FNaniteTraversalClusterCullCallback
 		bool bInvalidatePages = ShouldMaterialInvalidateShadowCache(PrimitiveData, bEnableWPO)
 							 || GetInstanceViewData(VisibleCluster.InstanceId, NaniteView.SceneRendererPrimaryViewId).bIsDeforming;
 		const bool bWPOAllowed = ShouldMaterialInvalidateShadowCache(PrimitiveData, VirtualShadowMapIsWPOAllowed(PrimitiveData, NaniteView.TargetLayerIndex));
+		// Throttled LOD-delta invalidation source, kept separate from bInvalidatePages so UpdatePhysicalPages
+		// can rate-limit consumption (see VSM_MARK_PAGE_DIRTY_FLAG_INVALIDATE_LOD_DELTA / r.Shadow.Virtual.DeferredInvalidationBudget).
+		bool bInvalidateFromSteamingLODDelta = false;
 		// We always need to expand the bounds even if WPO is distance disabled because we still need to
 		// mark the whole region in case it starts animating next frame/in the future.
 		bExpandWPOBounds = bWPOAllowed;
 #endif
 
-		TransformNodeCullingBounds(NaniteView, PrimitiveData, InstanceData, Cluster, true, bIsAssemblyPartCluster, VisibleCluster.Flags, bExpandWPOBounds, ClusterBounds);
+		TransformNodeCullingBounds(NaniteView, PrimitiveData, InstanceData, Cluster, (FHierarchyNodeSlice)0, true, bIsAssemblyPartCluster, VisibleCluster.Flags, bExpandWPOBounds, ClusterBounds);
 
 		bool bUseHWRaster = false;
-		
+
+	#if NANITE_PLATFORM_RELOAD_NANITE_VIEW
+		// While logically a no-op, this breaks the SSA dependencies on the original NaniteView, which helps some compilers defer member loads
+		NaniteView = GetNaniteView(VisibleCluster.ViewId);
+	#endif
+
 		FBoxCull Cull;
 		Cull.Init( NaniteView, ClusterBounds.BoxCenter, ClusterBounds.BoxExtent, InstanceData.NonUniformScale, DynamicData.LocalToTranslatedWorld, DynamicData.PrevLocalToTranslatedWorld );
 
+#if VIRTUAL_TEXTURE_TARGET
+		const bool bCacheAsStatic = (VisibleCluster.Flags & NANITE_CULLING_FLAG_CACHE_AS_STATIC) != 0u;		
+		Cull.SetupCacheDependentState(bCacheAsStatic, InstanceData.InstanceId, NaniteView.SceneRendererPrimaryViewId);
+#endif
 		// If the cluster isn't already sorted into the fallback bin, and the primitive enables per-cluster displacement fallback
 		// rasterization, we can check to disable displacement at a cluster level.
 		// NOTE: We never do WPO or pixel programmable distance at the cluster level, so skip those;
@@ -833,9 +824,11 @@ struct FNaniteTraversalClusterCullCallback
 				Cull.bIsVisible = (bSmallEnoughToDraw || (Cluster.Flags & NANITE_CLUSTER_FLAG_STREAMING_LEAF)) && bIsInUVDomain;
 #else // MATERIAL_CACHE
 			#if VIRTUAL_TEXTURE_TARGET
-				// If there was a large delta between bSmallEnoughToDraw 
-				const bool bInvalidateFromSteamingLODDelta = (RenderFlags & NANITE_RENDER_FLAG_INVALIDATE_VSM_ON_LOD_DELTA) != 0 && !bSmallEnoughToDraw && (Cluster.Flags & NANITE_CLUSTER_FLAG_FULL_LEAF) == 0;
-				bInvalidatePages = bInvalidatePages || bInvalidateFromSteamingLODDelta;
+				// LOD-delta-driven invalidation: the streamed-in LOD doesn't match the requested LOD.
+				// Tracked on its own dirty-flag channel so UpdatePhysicalPages can budget-gate consumption
+				// (see VSM_MARK_PAGE_DIRTY_FLAG_INVALIDATE_LOD_DELTA). Do NOT fold into bInvalidatePages —
+				// that channel is must-respect and reserved for geometric/material reasons.
+				bInvalidateFromSteamingLODDelta = (RenderFlags & NANITE_RENDER_FLAG_INVALIDATE_VSM_ON_LOD_DELTA) != 0 && !bSmallEnoughToDraw && (Cluster.Flags & NANITE_CLUSTER_FLAG_FULL_LEAF) == 0;
 			#endif
 
 			#if DEBUG_FLAGS
@@ -856,14 +849,12 @@ struct FNaniteTraversalClusterCullCallback
 			}
 		}
 
-#if VIRTUAL_TEXTURE_TARGET
-		const bool bCacheAsStatic = (VisibleCluster.Flags & NANITE_CULLING_FLAG_CACHE_AS_STATIC) != 0u;		
-		// If we're rendering into the static cache, it's not safe to use the receiver mask as we may cache that (full) page
-		Cull.bUseReceiverMask = Cull.bUseReceiverMask && !bCacheAsStatic;
-		Cull.PageFlagMask = GetPageFlagMaskForRendering(bCacheAsStatic, InstanceData.InstanceId, NaniteView.SceneRendererPrimaryViewId);
-		Cull.bIsStaticGeometry = bCacheAsStatic;
-#endif
+	#if NANITE_DEPTH_BUCKETING
+		// Compute and stash DepthBucket into VisibleCluster BEFORE FrustumHZB to limit the lifetime of DynamicData.LocalToTranslatedWorld
+		VisibleCluster.DepthBucket = DepthToBucket(dot(NaniteView.ViewForward.xyz, mul(float4(Cluster.BoxBoundsCenter, 1.0f), DynamicData.LocalToTranslatedWorld).xyz));
+	#endif
 
+		// Note: Cull.PageFlagMask may be set in Cull.FrustumHZB()
 		Cull.FrustumHZB( true );
 
 		bUseHWRaster |= Cull.bNeedsClipping;
@@ -873,14 +864,15 @@ struct FNaniteTraversalClusterCullCallback
 
 		if (Cull.bIsVisible)
 		{
+			// Never classify curve cluster as HW
+			if (Cluster.bCurve)
+			{
+				bUseHWRaster = false;
+			}
+
 			if (!Cull.bWasOccluded)
 			{
 				const uint2 TotalPrevDrawClusters = (RenderFlags & NANITE_RENDER_FLAG_HAS_PREV_DRAW_DATA) ? InTotalPrevDrawClusters[0] : 0;
-
-#if NANITE_DEPTH_BUCKETING
-				const float3 CenterTranslatedWorld = mul(float4(Cluster.BoxBoundsCenter, 1.0f), DynamicData.LocalToTranslatedWorld).xyz;
-				VisibleCluster.DepthBucket = DepthToBucket(dot(NaniteView.ViewForward.xyz, CenterTranslatedWorld));
-#endif
 				
 #if VIRTUAL_TEXTURE_TARGET
 				uint4 RectPages = Cull.RectPages;
@@ -893,7 +885,7 @@ struct FNaniteTraversalClusterCullCallback
 				}
 #endif
 				FVirtualSMLevelOffset PageTableLevelOffset = CalcPageTableLevelOffset(NaniteView.TargetLayerIndex, NaniteView.TargetMipLevel);
-				const uint MarkPageDirtyFlags = VirtualShadowMapGetMarkPageDirtyFlags(bCacheAsStatic, bInvalidatePages, bWPOAllowed);
+				const uint MarkPageDirtyFlags = VirtualShadowMapGetMarkPageDirtyFlags(bCacheAsStatic, bInvalidatePages, bWPOAllowed, bInvalidateFromSteamingLODDelta);
 
 				uint WindowSize = bUseHWRaster ? VSM_RASTER_WINDOW_PAGES : (NANITE_LATE_VSM_PAGE_TRANSLATION ? NANITE_VSM_PAGE_TABLE_CACHE_DIM : 1);
 				for (uint WY = RectPages.y; WY <= RectPages.w; WY += WindowSize)
@@ -912,8 +904,7 @@ struct FNaniteTraversalClusterCullCallback
 							{
 								uint2 vPage = uint2(X, Y);
 								FVSMPageOffset PageFlagOffset = CalcPageOffset(PageTableLevelOffset, NaniteView.TargetMipLevel, vPage);
-								uint PageFlag = VirtualShadowMapGetPageFlag(PageFlagOffset);
-								if ((PageFlag & Cull.PageFlagMask) != 0)
+								if (TestPageFlagMask(VirtualShadowMapGetPageFlag(PageFlagOffset), Cull.PageFlagMask))
 								{
 									if (MarkPageDirtyFlags)
 									{

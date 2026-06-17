@@ -2,7 +2,6 @@
 
 using System;
 using System.Collections.Generic;
-using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using System.Reflection;
 using System.Text;
@@ -16,15 +15,19 @@ namespace UnrealBuildTool
 	/// <summary>
 	/// Generates project files for one or more projects
 	/// </summary>
-	[ToolMode("GenerateProjectFiles", ToolModeOptions.XmlConfig | ToolModeOptions.BuildPlatforms | ToolModeOptions.SingleInstance | ToolModeOptions.UseStartupTraceListener | ToolModeOptions.StartPrefetchingEngine | ToolModeOptions.ShowExecutionTime)]
-	class GenerateProjectFilesMode : ToolMode
+	internal sealed class GenerateProjectFilesMode : IToolMode<GenerateProjectFilesMode>
 	{
+		public static string Name => "GenerateProjectFiles";
+		public static ToolModeOptions Options => ToolModeOptions.XmlConfig | ToolModeOptions.BuildPlatforms | ToolModeOptions.SingleInstance | ToolModeOptions.UseStartupTraceListener | ToolModeOptions.StartPrefetchingEngine | ToolModeOptions.ShowExecutionTime;
+
+#pragma warning disable IDE0044 // Make field readonly - these private static fields are set by command-line parsing.
 		/// <summary>
 		/// Types of project files to generate
 		/// </summary>
 		[CommandLine("-ProjectFileFormat")]
 		[CommandLine("-VisualStudio", Value = nameof(ProjectFileFormat.VisualStudio))]
 		[CommandLine("-2022", Value = nameof(ProjectFileFormat.VisualStudio2022))] // + override compiler
+		[CommandLine("-2026", Value = nameof(ProjectFileFormat.VisualStudio2026))] // + override compiler
 		[CommandLine("-Makefile", Value = nameof(ProjectFileFormat.Make))]
 		[CommandLine("-CMakefile", Value = nameof(ProjectFileFormat.CMake))]
 		[CommandLine("-QMakefile", Value = nameof(ProjectFileFormat.QMake))]
@@ -53,6 +56,7 @@ namespace UnrealBuildTool
 		/// </summary>
 		[CommandLine("-Automated")]
 		bool bAutomated = false;
+#pragma warning restore IDE0044
 
 		/// <summary>
 		/// Execute the tool mode
@@ -60,7 +64,7 @@ namespace UnrealBuildTool
 		/// <param name="Arguments">Command line arguments</param>
 		/// <returns>Exit code</returns>
 		/// <param name="Logger"></param>
-		public override Task<int> ExecuteAsync(CommandLineArguments Arguments, ILogger Logger)
+		public Task<int> ExecuteAsync(CommandLineArguments Arguments, ILogger Logger)
 		{
 			// Apply any command line arguments to this class
 			Arguments.ApplyTo(this);
@@ -138,6 +142,8 @@ namespace UnrealBuildTool
 				}
 			}
 
+			ValidateProjectFileFormats(Logger);
+
 			// Register all the platform project generators
 			PlatformProjectGeneratorCollection PlatformProjectGenerators = new PlatformProjectGeneratorCollection();
 			foreach (Type CheckType in Assembly.GetExecutingAssembly().GetTypes())
@@ -187,6 +193,8 @@ namespace UnrealBuildTool
 				SingleTargetName = Arguments.GetString("-SingleTarget=");
 			}
 
+			CSharpProjectCache CSharpProjCache = new(Logger);
+
 			// Create each project generator and run it
 			Dictionary<ProjectFileFormat, ProjectFileGenerator> Generators = new();
 			foreach (ProjectFileFormat ProjectFileFormat in ProjectFileFormats.Distinct())
@@ -195,53 +203,53 @@ namespace UnrealBuildTool
 				switch (ProjectFileFormat)
 				{
 					case ProjectFileFormat.Make:
-						Generator = new MakefileGenerator(ProjectFile);
+						Generator = new MakefileGenerator(ProjectFile, CSharpProjCache);
 						break;
 					case ProjectFileFormat.CMake:
-						Generator = new CMakefileGenerator(ProjectFile);
+						Generator = new CMakefileGenerator(ProjectFile, CSharpProjCache);
 						break;
 					case ProjectFileFormat.QMake:
-						Generator = new QMakefileGenerator(ProjectFile);
+						Generator = new QMakefileGenerator(ProjectFile, CSharpProjCache);
 						break;
 					case ProjectFileFormat.KDevelop:
-						Generator = new KDevelopGenerator(ProjectFile);
+						Generator = new KDevelopGenerator(ProjectFile, CSharpProjCache);
 						break;
 					case ProjectFileFormat.CodeLite:
-						Generator = new CodeLiteGenerator(ProjectFile, Arguments);
+						Generator = new CodeLiteGenerator(ProjectFile, CSharpProjCache, Arguments);
 						break;
 					case ProjectFileFormat.VisualStudio:
-						Generator = new VCProjectFileGenerator(ProjectFile, VCProjectFileFormat.Default, Arguments);
+						Generator = new VCProjectFileGenerator(ProjectFile, CSharpProjCache, VCProjectFileFormat.Default, Arguments);
 						break;
 					case ProjectFileFormat.VisualStudio2022:
-						Generator = new VCProjectFileGenerator(ProjectFile, VCProjectFileFormat.VisualStudio2022, Arguments);
+						Generator = new VCProjectFileGenerator(ProjectFile, CSharpProjCache, VCProjectFileFormat.VisualStudio2022, Arguments);
 						break;
 					case ProjectFileFormat.VisualStudio2026:
-						Generator = new VCProjectFileGenerator(ProjectFile, VCProjectFileFormat.VisualStudio2026, Arguments);
+						Generator = new VCProjectFileGenerator(ProjectFile, CSharpProjCache, VCProjectFileFormat.VisualStudio2026, Arguments);
 						break;
 					case ProjectFileFormat.XCode:
-						Generator = new XcodeProjectFileGenerator(ProjectFile, Arguments);
+						Generator = new XcodeProjectFileGenerator(ProjectFile, CSharpProjCache, Arguments);
 						break;
 					case ProjectFileFormat.Eddie:
-						Generator = new EddieProjectFileGenerator(ProjectFile);
+						Generator = new EddieProjectFileGenerator(ProjectFile, CSharpProjCache);
 						break;
 					case ProjectFileFormat.VisualStudioCode:
-						Generator = new VSCodeProjectFileGenerator(ProjectFile);
+						Generator = new VSCodeProjectFileGenerator(ProjectFile, CSharpProjCache);
 						break;
 					case ProjectFileFormat.VisualStudioWorkspace:
-						Generator = new VSWorkspaceProjectFileGenerator(ProjectFile, Arguments);
+						Generator = new VSWorkspaceProjectFileGenerator(ProjectFile, CSharpProjCache, Arguments);
 						break;
 					case ProjectFileFormat.CLion:
-						Generator = new CLionGenerator(ProjectFile);
+						Generator = new CLionGenerator(ProjectFile, CSharpProjCache);
 						break;
 					case ProjectFileFormat.Rider:
-						Generator = new RiderProjectFileGenerator(ProjectFile, Arguments);
+						Generator = new RiderProjectFileGenerator(ProjectFile, CSharpProjCache, Arguments);
 						break;
 					case ProjectFileFormat.AndroidStudio:
-						Generator = new AndroidStudioFileGenerator(ProjectFile);
+						Generator = new AndroidStudioFileGenerator(ProjectFile, CSharpProjCache);
 						break;
 #if __VPROJECT_AVAILABLE__
 					case ProjectFileFormat.VProject:
-						Generator = new VProjectFileGenerator(ProjectFile);
+						Generator = new VProjectFileGenerator(ProjectFile, CSharpProjCache);
 						break;
 #endif
 					default:
@@ -264,7 +272,7 @@ namespace UnrealBuildTool
 			{
 				using ITimelineEvent ExecuteScope = Timeline.ScopeEvent($"Generating {Pair.Key} project files");
 				Logger.LogInformation("");
-				Logger.LogInformation($"Generating {Pair.Key} project files:");
+				Logger.LogInformation("Generating {ProjectFormat} project files:", Pair.Key);
 
 				ProjectFileGenerator.Current = Pair.Value;
 				Arguments.ApplyTo(Pair.Value);
@@ -283,6 +291,16 @@ namespace UnrealBuildTool
 				Generators.First().Value.GenerateQueryTargetsDataForEditor(Arguments.GetRawArray(), Logger);
 			}
 			return bGenerateSuccess ? Task.FromResult((int)CompilationResult.Succeeded) : Task.FromResult((int)CompilationResult.OtherCompilationError);
+		}
+
+		private void ValidateProjectFileFormats(ILogger Logger)
+		{
+			if (ProjectFileFormats.Contains(ProjectFileFormat.VisualStudio2022) && ProjectFileFormats.Contains(ProjectFileFormat.VisualStudio2026))
+			{
+				Logger.LogWarning("Cannot generate projects for both Visual Studio 2022 and Visual Studio S2026 - please check your settings " +
+					"(BuildConfiguration.xml and Editor Preferences). Generating for Visual Studio 2026.");
+				ProjectFileFormats.Remove(ProjectFileFormat.VisualStudio2022);
+			}
 		}
 	}
 }

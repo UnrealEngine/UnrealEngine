@@ -329,11 +329,14 @@ void FInstallChunkSourceSpec::MakeUnit()
 	using namespace BuildPatchServices;
 	TSet<FGuid> ChunksThatWillBeNeeded;
 	ManifestSet->GetReferencedChunks(ChunksThatWillBeNeeded);
+	static TMap<FString, FString> EmptyPerFileSubdirectories;
 	InstallChunkSource.Reset(IConstructorInstallChunkSource::CreateInstallSource(
 		FakeFileSystem.Get(),
 		MockInstallChunkSourceStat.Get(),
 		InstallationSources,
-		ChunksThatWillBeNeeded));
+		ChunksThatWillBeNeeded,
+		false,
+		EmptyPerFileSubdirectories));
 }
 
 void FInstallChunkSourceSpec::InventUsableChunkData()
@@ -403,14 +406,14 @@ void FInstallChunkSourceSpec::InventUsableChunkData()
 					*((uint32*)(Data + DataIdx)) = RandomData.GetUnsignedInt();
 				}
 
-				FSHA1::HashBuffer(Data, FileManifest.FileSize, FileManifest.FileHash.Hash);
+				FSHA1::HashBuffer(Data, FileManifest.FileSize, FileManifest.SHA1Hash.Hash);
 
 				// Also fill the chunk array so we can hash it later.
 				FMemory::Memcpy(&ChunkData[ChunkPart.Offset], Data, ChunkPart.Size);
 
 				ThisMockManifest->BuildFileList.Add(FileManifest.Filename);
 				ThisMockManifest->FileNameToFileSize.Add(FileManifest.Filename, FileManifest.FileSize);
-				ThisMockManifest->FileNameToHashes.Add(FileManifest.Filename,FileManifest.FileHash);
+				ThisMockManifest->FileNameToHashes.Add(FileManifest.Filename,FileManifest.SHA1Hash);
 				ThisMockManifest->FileManifests.Add(FileManifest.Filename, MoveTemp(FileManifest));
 			}
 
@@ -424,7 +427,7 @@ void FInstallChunkSourceSpec::InventUsableChunkData()
 			ChunkInfo.Hash = ChunkPolyHash;
 			ChunkInfo.ShaHash = ChunkShaHash;
 			ChunkInfo.GroupNumber = 0;
-			ChunkInfo.WindowSize = TestChunkSize;
+			ChunkInfo.DataSizeUncompressed = TestChunkSize;
 			ChunkInfo.FileSize = TestChunkSize;
 			ThisMockManifest->ChunkInfos.Add(TheChunk, ChunkInfo);
 		}

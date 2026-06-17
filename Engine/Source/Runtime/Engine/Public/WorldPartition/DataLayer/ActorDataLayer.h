@@ -2,41 +2,13 @@
 
 #pragma once
 
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
 #include "CoreMinimal.h"
-
 #include "WorldPartition/DataLayer/DataLayerInstance.h"
+#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
 
-#include "ActorDataLayer.generated.h"
+#include "Misc/CoreMiscDefines.h"
 
-// This class is deprecated and only present for backward compatibility purposes.
-// Instead of using FActorDatalayer, directly save the DataLayerInstance FName if the DataLayer not exposed in data.
-// If the DataLayer is exposed in Data, then use DataLayerAssets.
-USTRUCT(BlueprintType)
-struct FActorDataLayer
-{
-	GENERATED_USTRUCT_BODY()
+UE_DEPRECATED_HEADER(5.8, "The contents of this header have been fully deprecated. See DeprecatedDataLayer.h for details on particular cases.") 
 
-	static_assert(DATALAYER_TO_INSTANCE_RUNTIME_CONVERSION_ENABLED, "FActorDataLayer is deprecated and needs to be deleted.");
-
-	FActorDataLayer()
-	: Name(NAME_None)
-	{}
-
-	FActorDataLayer(const FName& InName)
-	: Name(InName)
-	{}
-
-	inline bool operator==(const FActorDataLayer& Other) const { return Name == Other.Name; }
-	inline bool operator<(const FActorDataLayer& Other) const { return Name.FastLess(Other.Name); }
-
-	inline operator FName () const { return Name; }
-
-	/** The name of this layer */
-	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category = DataLayer)
-	FName Name;
-
-	friend uint32 GetTypeHash(const FActorDataLayer& Value)
-	{
-		return GetTypeHash(Value.Name);
-	}
-};
+#include "WorldPartition/DataLayer/Deprecated/DeprecatedDataLayer.h"

@@ -58,14 +58,14 @@ static int DTLSCertVerifyCallback(X509_STORE_CTX* Context, void* UserData)
 		int32 CmpTimeResult = X509_cmp_current_time(X509_get_notBefore(RemoteCert));
 		if (CmpTimeResult >= 0)
 		{
-			UE_LOG(LogDTLSHandler, Error, TEXT("DTLSCertVerifyCallback: Remote certificate times are not valid."));
+			UE_LOGF(LogDTLSHandler, Error, "DTLSCertVerifyCallback: Remote certificate times are not valid.");
 			return 0;
 		}
 
 		CmpTimeResult = X509_cmp_current_time(X509_get_notAfter(RemoteCert));
 		if (CmpTimeResult <= 0)
 		{
-			UE_LOG(LogDTLSHandler, Error, TEXT("DTLSCertVerifyCallback: Remote certificate times are not valid."));
+			UE_LOGF(LogDTLSHandler, Error, "DTLSCertVerifyCallback: Remote certificate times are not valid.");
 			return 0;
 		}
 
@@ -75,7 +75,7 @@ static int DTLSCertVerifyCallback(X509_STORE_CTX* Context, void* UserData)
 
 		if (X509_NAME_cmp(IssuerName, SubjectName) != 0)
 		{
-			UE_LOG(LogDTLSHandler, Error, TEXT("DTLSCertVerifyCallback: Remote certificate is not self signed."));
+			UE_LOGF(LogDTLSHandler, Error, "DTLSCertVerifyCallback: Remote certificate is not self signed.");
 			return 0;
 		}
 
@@ -89,7 +89,7 @@ static int DTLSCertVerifyCallback(X509_STORE_CTX* Context, void* UserData)
 			int32 ResultCode = X509_digest(RemoteCert, EVP_sha256(), Fingerprint.Data, &HashLen);
 			if (ResultCode <= 0)
 			{
-				UE_LOG(LogDTLSHandler, Error, TEXT("DTLSCertVerifyCallback: Unable to compute fingerprint"));
+				UE_LOGF(LogDTLSHandler, Error, "DTLSCertVerifyCallback: Unable to compute fingerprint");
 				return 0;
 			}
 
@@ -101,46 +101,46 @@ static int DTLSCertVerifyCallback(X509_STORE_CTX* Context, void* UserData)
 					{
 						if (FMemory::Memcmp(Fingerprint.Data, RemoteFingerprint->Data, HashLen) != 0)
 						{
-							UE_LOG(LogDTLSHandler, Error, TEXT("DTLSCertVerifyCallback: Fingerprint validation failure"));
+							UE_LOGF(LogDTLSHandler, Error, "DTLSCertVerifyCallback: Fingerprint validation failure");
 							return 0;
 						}
 					}
 					else
 					{
-						UE_LOG(LogDTLSHandler, Error, TEXT("DTLSCertVerifyCallback: Unable to retrieve remote fingerprint"));
+						UE_LOGF(LogDTLSHandler, Error, "DTLSCertVerifyCallback: Unable to retrieve remote fingerprint");
 						return 0;
 					}
 				}
 				else
 				{
-					UE_LOG(LogDTLSHandler, Error, TEXT("DTLSCertVerifyCallback: Unable to retrieve handler"));
+					UE_LOGF(LogDTLSHandler, Error, "DTLSCertVerifyCallback: Unable to retrieve handler");
 					return 0;
 				}
 			}
 			else
 			{
-				UE_LOG(LogDTLSHandler, Error, TEXT("DTLSCertVerifyCallback: Unable to retrieve ssl context"));
+				UE_LOGF(LogDTLSHandler, Error, "DTLSCertVerifyCallback: Unable to retrieve ssl context");
 				return 0;
 			}
 		}
 	}
 	else
 	{
-		UE_LOG(LogDTLSHandler, Error, TEXT("DTLSCertVerifyCallback: Unable to retrieve remote cert"));
+		UE_LOGF(LogDTLSHandler, Error, "DTLSCertVerifyCallback: Unable to retrieve remote cert");
 		return 1;
 	}
 	
-	UE_LOG(LogDTLSHandler, Log, TEXT("DTLSCertVerifyCallback: Verified"));
+	UE_LOGF(LogDTLSHandler, Log, "DTLSCertVerifyCallback: Verified");
 	return 1;
 }
 
 static void DTLSInfoCallback(const SSL* SSLPtr, int InfoType, int Value)
 {
-	UE_LOG(LogDTLSHandler, Verbose, TEXT("SSL Info State: %s"), ANSI_TO_TCHAR(SSL_state_string_long(SSLPtr)));
+	UE_LOGF(LogDTLSHandler, Verbose, "SSL Info State: %ls", ANSI_TO_TCHAR(SSL_state_string_long(SSLPtr)));
 	
 	if (InfoType & SSL_CB_ALERT)
 	{
-		UE_LOG(LogDTLSHandler, Warning, TEXT("    Alert: %s Desc: %s"), ANSI_TO_TCHAR(SSL_alert_type_string_long(Value)), ANSI_TO_TCHAR(SSL_alert_desc_string_long(Value)));
+		UE_LOGF(LogDTLSHandler, Warning, "    Alert: %ls Desc: %ls", ANSI_TO_TCHAR(SSL_alert_type_string_long(Value)), ANSI_TO_TCHAR(SSL_alert_desc_string_long(Value)));
 	}
 }
 
@@ -165,18 +165,18 @@ static unsigned int DTLSPSKClientCallback(SSL* SSLPtr, const char* Hint, char* I
 			check(KeyView.Num() <= (int32)MaxPSKLength);
 			FMemory::Memcpy(PSK, KeyView.GetData(), KeyView.Num());
 
-			UE_LOG(LogDTLSHandler, Log, TEXT("DTLSPSKClientCallback: Key successfully set, Identity: %s"), ANSI_TO_TCHAR(Identity));
+			UE_LOGF(LogDTLSHandler, Log, "DTLSPSKClientCallback: Key successfully set, Identity: %ls", ANSI_TO_TCHAR(Identity));
 		
 			return KeyView.Num();
 		}
 		else
 		{
-			UE_LOG(LogDTLSHandler, Error, TEXT("DTLSPSKClientCallback:  Invalid key"));
+			UE_LOGF(LogDTLSHandler, Error, "DTLSPSKClientCallback:  Invalid key");
 		}
 	}
 	else
 	{
-		UE_LOG(LogDTLSHandler, Error, TEXT("DTLSPSKClientCallback:  Invalid owner"));
+		UE_LOGF(LogDTLSHandler, Error, "DTLSPSKClientCallback:  Invalid owner");
 	}
 
 	return 0;
@@ -196,7 +196,7 @@ static unsigned int DTLSPSKServerCallback(SSL* SSLPtr, const char* Identity, uns
 
 				if (FCStringAnsi::Strcmp(Identity, IdentityAnsi.Get()) != 0)
 				{
-					UE_LOG(LogDTLSHandler, Error, TEXT("DTLSPSKServerCallback: Unexpected identity: %s Expected: %s"), ANSI_TO_TCHAR(Identity), *PSKIdentity);
+					UE_LOGF(LogDTLSHandler, Error, "DTLSPSKServerCallback: Unexpected identity: %ls Expected: %ls", ANSI_TO_TCHAR(Identity), *PSKIdentity);
 					return 0;
 				}
 			}
@@ -206,18 +206,18 @@ static unsigned int DTLSPSKServerCallback(SSL* SSLPtr, const char* Identity, uns
 			check(KeyView.Num() <= (int32)MaxPSKLength);
 			FMemory::Memcpy(PSK, KeyView.GetData(), KeyView.Num());
 
-			UE_LOG(LogDTLSHandler, Log, TEXT("DTLSPSKServerCallback: Key successfully set"));
+			UE_LOGF(LogDTLSHandler, Log, "DTLSPSKServerCallback: Key successfully set");
 
 			return KeyView.Num();
 		}
 		else
 		{
-			UE_LOG(LogDTLSHandler, Error, TEXT("DTLSPSKServerCallback:  Invalid key"));
+			UE_LOGF(LogDTLSHandler, Error, "DTLSPSKServerCallback:  Invalid key");
 		}
 	}
 	else
 	{
-		UE_LOG(LogDTLSHandler, Error, TEXT("DTLSPSKServerCallback:  Invalid owner"));
+		UE_LOGF(LogDTLSHandler, Error, "DTLSPSKServerCallback:  Invalid owner");
 	}
 
 	return 0;
@@ -301,7 +301,7 @@ long FMTUFilter::Ctrl(BIO* BIOPtr, int CtrlCommand, long, void*)
 	case BIO_CTRL_POP:
 		return 0;
 	default:
-		UE_LOG(LogDTLSHandler, Warning, TEXT("FMTUFilter::Ctrl Unhandled command: %d"), CtrlCommand);
+		UE_LOGF(LogDTLSHandler, Warning, "FMTUFilter::Ctrl Unhandled command: %d", CtrlCommand);
 		break;
 	}
 
@@ -343,7 +343,7 @@ bool FDTLSContext::Initialize(const int32 MaxPacketSize, const FString& CertId, 
 	SSLContext = SSL_CTX_new(DTLS_method());
 	if (!SSLContext)
 	{
-		UE_LOG(LogDTLSHandler, Error, TEXT("Failed to create SSL context."));
+		UE_LOGF(LogDTLSHandler, Error, "Failed to create SSL context.");
 		return false;
 	}
 
@@ -358,7 +358,7 @@ bool FDTLSContext::Initialize(const int32 MaxPacketSize, const FString& CertId, 
 	int32 Result = SSL_CTX_set_cipher_list(SSLContext, CipherList);
 	if (Result == 0) 
 	{
-		UE_LOG(LogDTLSHandler, Error, TEXT("Failed to set cipher list on SSL context: %d"), Result);
+		UE_LOGF(LogDTLSHandler, Error, "Failed to set cipher list on SSL context: %d", Result);
 		return false;
 	}
 
@@ -385,7 +385,7 @@ bool FDTLSContext::Initialize(const int32 MaxPacketSize, const FString& CertId, 
 		}
 		else
 		{
-			UE_LOG(LogDTLSHandler, Warning, TEXT("Empty certificate identifier"));
+			UE_LOGF(LogDTLSHandler, Warning, "Empty certificate identifier");
 
 			FTimespan Lifetime = FTimespan::FromSeconds(DTLSContext::CVarCertLifetime.GetValueOnAnyThread());
 
@@ -400,13 +400,13 @@ bool FDTLSContext::Initialize(const int32 MaxPacketSize, const FString& CertId, 
 			Result = SSL_CTX_check_private_key(SSLContext);
 			if (Result != 1)
 			{
-				UE_LOG(LogDTLSHandler, Error, TEXT("Private key check failed: %d"), Result);
+				UE_LOGF(LogDTLSHandler, Error, "Private key check failed: %d", Result);
 				return false;
 			}
 		}
 		else
 		{
-			UE_LOG(LogDTLSHandler, Error, TEXT("Failed to retrieve certificate"));
+			UE_LOGF(LogDTLSHandler, Error, "Failed to retrieve certificate");
 			return false;
 		}
 	}
@@ -414,7 +414,7 @@ bool FDTLSContext::Initialize(const int32 MaxPacketSize, const FString& CertId, 
 	SSLPtr = SSL_new(SSLContext);
 	if (!SSLPtr)
 	{
-		UE_LOG(LogDTLSHandler, Error, TEXT("Failed to create SSL session."));
+		UE_LOGF(LogDTLSHandler, Error, "Failed to create SSL session.");
 		return false;
 	}
 
@@ -425,7 +425,7 @@ bool FDTLSContext::Initialize(const int32 MaxPacketSize, const FString& CertId, 
 	MTUFilterMethod = BIO_meth_new(BIO_TYPE_FILTER, "MTUFilter");
 	if (!MTUFilterMethod)
 	{
-		UE_LOG(LogDTLSHandler, Error, TEXT("Failed to create SSL MTU filter."));
+		UE_LOGF(LogDTLSHandler, Error, "Failed to create SSL MTU filter.");
 		return false;
 	}
 

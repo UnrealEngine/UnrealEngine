@@ -42,6 +42,9 @@ struct FObjectAndNameAsStringProxyArchive : public FNameAsStringProxyArchive
 	 */
 	bool bResolveRedirectors = false;
 
+	/** If enabled, we'll look for core redirects in operator<<(UObject*, FWeakObjectPtr, FObjectPtr if resolved) */
+	bool bResolveCoreRedirects = false;
+
 	COREUOBJECT_API virtual FArchive& operator<<(UObject*& Obj) override;
 	COREUOBJECT_API virtual FArchive& operator<<(FWeakObjectPtr& Obj) override;
 	COREUOBJECT_API virtual FArchive& operator<<(FSoftObjectPtr& Value) override;

@@ -9,10 +9,11 @@
 #include "UObject/Package.h"
 #include "UObject/ScriptMacros.h"
 #include "VerseVM/VVMVerseClassFlags.h"
-#include "VerseVM/VVMVerseConstraints.h"
 #include "VerseVM/VVMVerseEffectSet.h"
+#include "VerseVM/VVMVersePropertyMetadata.h"
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 #include "UObject/GarbageCollection.h"
+#include "UObject/VerseValueProperty.h"
 #include "VerseVM/VVMRestValue.h"
 #include "VerseVM/VVMWriteBarrier.h"
 #endif
@@ -33,14 +34,6 @@ class UVerseStruct : public UScriptStruct
 {
 	GENERATED_BODY()
 
-	COREUOBJECT_API virtual void Serialize(FArchive& Ar) override;
-
-	/** Creates the field/property links and gets structure ready for use at runtime */
-	COREUOBJECT_API virtual void Link(FArchive& Ar, bool bRelinkExistingProperties) override;
-	COREUOBJECT_API virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) override;
-
-	COREUOBJECT_API virtual uint32 GetStructTypeHash(const void* Src) const override;
-
 public:
 	UVerseStruct() = default;
 	COREUOBJECT_API explicit UVerseStruct(
@@ -52,6 +45,9 @@ public:
 		SIZE_T ExplicitAlignment = 0);
 	COREUOBJECT_API explicit UVerseStruct(const FObjectInitializer& ObjectInitializer);
 
+	// This is the asset path that all `UVerseStruct`s get when generated.
+	COREUOBJECT_API static const FTopLevelAssetPath VerseStructTopLevelAssetPath;
+
 #if UE_WITH_CONSTINIT_UOBJECT
 	consteval UVerseStruct(
 		UE::CodeGen::ConstInit::FObjectParams ObjectParams,
@@ -61,14 +57,33 @@ public:
 		UE::CodeGen::ConstInit::FVerseStructParams InVerseParams)
 		: Super(ObjectParams, UFieldParams, StructParams, ScriptStructParams)
 		, CompiledInQualifiedName(InVerseParams.QualifiedName)
-		, VerseClassFlags(VCLASS_UHTNative)
+		, VerseClassFlags(VCLASS_UHTNative | InVerseParams.VerseClassFlags)
 		, QualifiedName(ConstEval)
 		, Guid(InVerseParams.GuidA, InVerseParams.GuidB, InVerseParams.GuidC, InVerseParams.GuidD)
-		, IntPropertyConstraints(ConstEval)
-		, DoublePropertyConstraints(ConstEval)
+		, PropertyMetadata(ConstEval)
+		, NativeTypeDesc(InVerseParams.NativeTypeDesc)
 	{
 	}
 #endif
+
+	// UObject implementation
+	COREUOBJECT_API virtual void Serialize(FArchive& Ar) override;
+	COREUOBJECT_API virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) override;
+	virtual bool IsNameStableForNetworking() const override { return true; }
+
+	// UStruct implementation
+	/** Creates the field/property links and gets structure ready for use at runtime */
+	AUTORTFM_DISABLE COREUOBJECT_API virtual void Link(FArchive& Ar, bool bRelinkExistingProperties) override;
+	COREUOBJECT_API virtual FString GetAuthoredNameForField(const FField* Field) const override;
+
+	// UScriptStruct implementation
+	COREUOBJECT_API virtual uint32 GetStructTypeHash(const void* Src) const override;
+	virtual FGuid GetCustomGuid() const override { return Guid; }
+
+private:
+	COREUOBJECT_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
+
+public:
 #if UE_WITH_CONSTINIT_UOBJECT
 	// CONSTINIT_UOBJECT_TODO: This increases size
 	const UTF8CHAR* CompiledInQualifiedName = nullptr;
@@ -80,11 +95,6 @@ public:
 
 	UPROPERTY()
 	FUtf8String QualifiedName;
-
-	virtual FGuid GetCustomGuid() const override
-	{
-		return Guid;
-	}
 
 	/** Function used for initialization */
 	UPROPERTY()
@@ -108,10 +118,7 @@ public:
 	EVerseEffectSet ConstructorEffects = EVerseEffectSet::None;
 
 	UPROPERTY()
-	TMap<TFieldPath<FInt64Property>, FVerseIntConstraints> IntPropertyConstraints;
-
-	UPROPERTY()
-	TMap<TFieldPath<FDoubleProperty>, FVerseDoubleConstraints> DoublePropertyConstraints;
+	TMap<TFieldPath<FProperty>, FVersePropertyMetadata> PropertyMetadata;
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 	UPROPERTY()
@@ -129,14 +136,13 @@ public:
 	COREUOBJECT_API void AssembleReferenceTokenStream(bool bForce = false);
 #endif
 
-	COREUOBJECT_API virtual FString GetAuthoredNameForField(const FField* Field) const override;
-
 	COREUOBJECT_API void InvokeDefaultFactoryFunction(uint8* InStructData) const;
 
 	bool IsNativeBound() const { return (VerseClassFlags & VCLASS_NativeBound) != VCLASS_None; }
 	bool IsUHTNative() const { return (VerseClassFlags & VCLASS_UHTNative) != VCLASS_None; }
 	bool IsTuple() const { return (VerseClassFlags & VCLASS_Tuple) != VCLASS_None; }
 	bool IsParametric() const { return (VerseClassFlags & VCLASS_Parametric) != VCLASS_None; }
+	bool IsPersonaConstructible() const { return (VerseClassFlags & VCLASS_PersonaConstructible) != VCLASS_None; }
 
 	void SetNativeBound() { VerseClassFlags |= VCLASS_NativeBound; }
 

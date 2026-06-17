@@ -36,7 +36,7 @@ namespace EpicGames.Horde.Storage.Git
 		/// <summary>
 		/// Entries for this tree. Sort be sorted for consistency.
 		/// </summary>
-		public List<GitTreeEntry> Entries { get; } = new List<GitTreeEntry>();
+		public List<GitTreeEntry> Entries { get; } = [];
 
 		/// <summary>
 		/// Gets the hash of this tree object.

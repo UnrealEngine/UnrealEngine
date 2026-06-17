@@ -2,18 +2,12 @@
 
 #pragma once
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_4
-#include "CoreMinimal.h"
-#endif
 #include "Stats/Stats.h"
 #include "UObject/ObjectMacros.h"
 #include "Templates/SubclassOf.h"
 #include "Engine/EngineTypes.h"
 #include "Async/TaskGraphInterfaces.h"
 #include "GameFramework/Actor.h"
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_4
-#include "NavFilters/NavigationQueryFilter.h"
-#endif
 #include "AI/Navigation/NavigationTypes.h"
 #include "NavigationSystemTypes.h"
 #include "EngineDefines.h"
@@ -36,10 +30,10 @@ struct FSupportedAreaData
 {
 	GENERATED_USTRUCT_BODY()
 
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, Category=Areas)
 	FString AreaClassName;
 
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, Category=Areas)
 	int32 AreaID;
 
 	UPROPERTY(transient)
@@ -562,8 +556,8 @@ protected:
 	// game-time config
 	//----------------------------------------------------------------------//
 	
-	/** By default navigation will skip the first update after being successfully loaded
-	*  setting bForceRebuildOnLoad to false can override this behavior */
+	/** By default, navigation will skip the first update after being successfully loaded.
+	*  Setting bForceRebuildOnLoad to true can override this behavior. */
 	UPROPERTY(config, EditAnywhere, Category = Runtime)
 	uint32 bForceRebuildOnLoad : 1;
 
@@ -587,6 +581,13 @@ protected:
 	/** Navigation data runtime generation options */
 	UPROPERTY(EditAnywhere, Category = Runtime, config)
 	ERuntimeGenerationType RuntimeGeneration;
+
+	/** Set when this nav data was spawned at runtime because no serialized
+	 *  instance existed in the loaded level. Gates that normally prevent
+	 *  rebuilding Static navmesh in game worlds check this flag to allow
+	 *  a one-time rebuild so NPCs can pathfind. Cleared once the rebuild
+	 *  completes, after which the nav data resumes normal Static behavior. */
+	uint32 bRequiresInitialRebuild : 1;
 
 	/** all observed paths will be processed every ObservedPathsTickInterval seconds */
 	UPROPERTY(EditAnywhere, Category = Runtime, config)
@@ -622,11 +623,12 @@ private:
 	NAVIGATIONSYSTEM_API void UnregisterAndCleanUp();
 
 public:
+	NAVIGATIONSYSTEM_API void DestroyActor();
 	NAVIGATIONSYSTEM_API virtual void CleanUpAndMarkPendingKill();
 
 	inline bool IsRegistered() const { return bRegistered; }
 	NAVIGATIONSYSTEM_API virtual void OnRegistered();
-	NAVIGATIONSYSTEM_API void OnUnregistered();
+	NAVIGATIONSYSTEM_API virtual void OnUnregistered();
 	
 	inline uint16 GetNavDataUniqueID() const { return NavDataUniqueID; }
 
@@ -654,6 +656,9 @@ public:
 public:
 	inline const FNavDataConfig& GetConfig() const { return NavDataConfig; }
 	inline ERuntimeGenerationType GetRuntimeGenerationMode() const { return RuntimeGeneration; }
+	bool RequiresInitialRebuild() const { return bRequiresInitialRebuild; }
+	void MarkRequiresInitialRebuild() { bRequiresInitialRebuild = true; }
+	void ClearRequiresInitialRebuild() { bRequiresInitialRebuild = false; }
 	/** Populates NavDataConfig and sets NavAgentProperties with the Src config
 	 *  Should be used when initially configuring the navdata and not when updating
 	 *  values used in NavDataConfig */
@@ -672,7 +677,7 @@ public:
 
 	bool CanBeMainNavData() const { return bCanBeMainNavData; }
 	bool CanSpawnOnRebuild() const { return bCanSpawnOnRebuild; }
-	bool NeedsRebuildOnLoad() const { return bForceRebuildOnLoad; }
+	bool NeedsRebuildOnLoad() const { return bForceRebuildOnLoad || bRequiresInitialRebuild; }
 
 protected:
 	virtual void FillConfig(FNavDataConfig& Dest) { Dest = NavDataConfig; }
@@ -904,6 +909,11 @@ public:
 	 */
 	virtual bool FindMoveAlongSurface(const FNavLocation& StartLocation, const FVector& TargetPosition, FNavLocation& OutLocation, FSharedConstNavQueryFilter Filter = NULL, const UObject* Querier = NULL) const PURE_VIRTUAL(ANavigationData::FindMoveAlongSurface, return false;);
 
+	/**	Batches FindMoveAlongSurface calls for efficiency.
+	 *	@note Refer to FindMoveAlongSurface function documentation for more information
+	 */
+	virtual void BatchFindMoveAlongSurface(TArray<FNavigationFindMoveAlongSurfaceWork>& Workload, FSharedConstNavQueryFilter Filter = NULL, const UObject* Querier = NULL) const PURE_VIRTUAL(ANavigationData::BatchFindMoveAlongSurface, );
+
 	/**	Returns the navmesh edges that touch the convex polygon. The edges are not clipped by the polygon. 
 	 *	@param StartLocation a location on the navmesh where to start searching.
 	 *	@param ConvexPolygon 2D convex polygon that describes the search area. 
@@ -1095,7 +1105,7 @@ protected:
 	TMap<UClass*,FSharedConstNavQueryFilter > QueryFilters;
 
 	/** serialized area class - ID mapping */
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, Category=Areas, meta=(TitleProperty="{AreaID}: {AreaClassName}"))
 	TArray<FSupportedAreaData> SupportedAreas;
 
 	/** mapping for SupportedAreas */

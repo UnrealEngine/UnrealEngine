@@ -31,6 +31,13 @@ static TAutoConsoleVariable<float> CVarLODTemporalLag(
 	TEXT("This controls the the time lag for temporal LOD, in seconds."),
 	ECVF_Scalability | ECVF_Default);
 
+static float GDebugLODDitherSpeed = -1.0f;
+static FAutoConsoleVariableRef CVarForceLODDitherSpeed(
+	TEXT("lod.DebugLODDitherSpeed"),
+	GDebugLODDitherSpeed,
+	TEXT("Force a LOD Dither transition with the next LOD, and have it looping. Useful to debug LOD dithering without moving the camera."),
+	ECVF_Cheat | ECVF_RenderThreadSafe);
+
 bool AreCompressedTransformsSupported()
 {
 	return FDataDrivenShaderPlatformInfo::GetSupportSceneDataCompressedTransforms(GMaxRHIShaderPlatform);
@@ -70,9 +77,33 @@ bool ShouldAllPrimitivesHaveDistanceField(EShaderPlatform ShaderPlatform)
 
 bool ShouldCompileDistanceFieldShaders(EShaderPlatform ShaderPlatform)
 {
-	return DoesPlatformSupportDistanceFieldAO(ShaderPlatform) && IsUsingDistanceFields(ShaderPlatform);
+	static const auto CVarGenerateDF = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.GenerateMeshDistanceFields"));
+
+	return DoesPlatformSupportDistanceFields(ShaderPlatform) 
+		&& IsUsingDistanceFields(ShaderPlatform) 
+		&& CVarGenerateDF->GetValueOnAnyThread() != 0;
 }
 
+bool ShouldCompileDistanceFieldAOShaders(EShaderPlatform ShaderPlatform)
+{
+	return ShouldCompileDistanceFieldShaders(ShaderPlatform) 
+		&& DoesPlatformSupportDistanceFieldAO(ShaderPlatform);
+}
+
+float FTemporalLODState::GetTemporalLODTransition(float LastRenderTime) const
+{
+	if (GDebugLODDitherSpeed > 0.0f)
+	{
+		return FMath::Frac(LastRenderTime * GDebugLODDitherSpeed);
+	}
+
+	if (TemporalLODLag == 0.0)
+	{
+		return 0.0f; // no fade
+	}
+
+	return FMath::Clamp((LastRenderTime - TemporalLODLag - TemporalLODTime[0]) / (TemporalLODTime[1] - TemporalLODTime[0]), 0.0f, 1.0f);
+}
 
 void FTemporalLODState::UpdateTemporalLODTransition(const FSceneView& View, float LastRenderTime)
 {
@@ -335,9 +366,9 @@ FMeshBatchAndRelevance::FMeshBatchAndRelevance(const FMeshBatch& InMesh, const F
 FRayTracingInstanceCollector::FRayTracingInstanceCollector(
 	ERHIFeatureLevel::Type InFeatureLevel,
 	FSceneRenderingBulkObjectAllocator& InBulkAllocator,
-	bool bInTrackReferencedGeometryGroups)
+	bool bInTrackReferencedGeometry)
 	: FMeshElementCollector(InFeatureLevel, InBulkAllocator, FMeshElementCollector::ECommitFlags::DeferAll)
-	, bTrackReferencedGeometryGroups(bInTrackReferencedGeometryGroups)
+	, bTrackReferencedGeometry(bInTrackReferencedGeometry)
 {
 }
 
@@ -375,12 +406,20 @@ void FRayTracingInstanceCollector::AddRayTracingInstance(int32 ViewIndex, FRayTr
 	Tmp.Instance = MoveTemp(Instance);
 	Tmp.ViewIndex = ViewIndex;
 
-	RayTracingInstances.Add(MoveTemp(Tmp));
+	RayTracingInstances.AddElement(MoveTemp(Tmp));
+}
+
+void FRayTracingInstanceCollector::AddReferencedGeometry(RayTracing::FGeometryHandle Geometry)
+{
+	if (bTrackReferencedGeometry)
+	{
+		ReferencedGeometries.Add(Geometry);
+	}
 }
 
 void FRayTracingInstanceCollector::AddReferencedGeometryGroup(RayTracing::FGeometryGroupHandle GeometryGroup)
 {
-	if (bTrackReferencedGeometryGroups)
+	if (bTrackReferencedGeometry)
 	{
 		ReferencedGeometryGroups.Add(GeometryGroup);
 	}
@@ -388,7 +427,7 @@ void FRayTracingInstanceCollector::AddReferencedGeometryGroup(RayTracing::FGeome
 
 void FRayTracingInstanceCollector::AddReferencedGeometryGroupForDynamicUpdate(RayTracing::FGeometryGroupHandle GeometryGroup)
 {
-	if (bTrackReferencedGeometryGroups)
+	if (bTrackReferencedGeometry)
 	{
 		ReferencedGeometryGroupsForDynamicUpdate.Add(GeometryGroup);
 	}
@@ -405,7 +444,7 @@ void FRayTracingInstanceCollector::AddRayTracingGeometryUpdate(int32 ViewIndex, 
 	UpdateRequest.Params = MoveTemp(Params);
 	UpdateRequest.ViewIndex = ViewIndex;
 
-	RayTracingGeometriesToUpdate.Add(MoveTemp(UpdateRequest));
+	RayTracingGeometriesToUpdate.AddElement(MoveTemp(UpdateRequest));
 }
 
 #endif
@@ -416,7 +455,7 @@ FMeshElementCollector::FMeshElementCollector(ERHIFeatureLevel::Type InFeatureLev
 	DynamicReadBuffer(nullptr),
 	FeatureLevel(InFeatureLevel),
 	CommitFlags(InCommitFlags),
-	bUseGPUScene(UseGPUScene(GMaxRHIShaderPlatform, FeatureLevel))
+	bUseGPUScene(UseGPUScene(GShaderPlatformForFeatureLevel[FeatureLevel]))
 {
 }
 
@@ -906,22 +945,22 @@ float ComputeBoundsScreenRadiusSquared(const FVector4& BoundsOrigin, const float
 /** Runtime comparison version of ComputeTemporalLODBoundsScreenSize that avoids a square root */
 static float ComputeTemporalLODBoundsScreenRadiusSquared(const FVector& Origin, const float SphereRadius, const FSceneView& View, int32 SampleIndex)
 {
-	return ComputeBoundsScreenRadiusSquared(Origin, SphereRadius, View.GetTemporalLODOrigin(SampleIndex), View.ViewMatrices.GetProjectionMatrix());
+	return ComputeBoundsScreenRadiusSquared(Origin, SphereRadius, View.GetTemporalLODOrigin(SampleIndex), View.ViewMatrices.GetViewToClip());
 }
 
 float ComputeBoundsScreenRadiusSquared(const FVector4& Origin, const float SphereRadius, const FSceneView& View)
 {
-	return ComputeBoundsScreenRadiusSquared(Origin, SphereRadius, View.ViewMatrices.GetViewOrigin(), View.ViewMatrices.GetProjectionMatrix());
+	return ComputeBoundsScreenRadiusSquared(Origin, SphereRadius, View.ViewMatrices.GetViewOrigin(), View.ViewMatrices.GetViewToClip());
 }
 
 float ComputeBoundsScreenSize( const FVector4& Origin, const float SphereRadius, const FSceneView& View )
 {
-	return ComputeBoundsScreenSize(Origin, SphereRadius, View.ViewMatrices.GetViewOrigin(), View.ViewMatrices.GetProjectionMatrix());
+	return ComputeBoundsScreenSize(Origin, SphereRadius, View.ViewMatrices.GetViewOrigin(), View.ViewMatrices.GetViewToClip());
 }
 
 float ComputeTemporalLODBoundsScreenSize( const FVector& Origin, const float SphereRadius, const FSceneView& View, int32 SampleIndex )
 {
-	return ComputeBoundsScreenSize(Origin, SphereRadius, View.GetTemporalLODOrigin(SampleIndex), View.ViewMatrices.GetProjectionMatrix());
+	return ComputeBoundsScreenSize(Origin, SphereRadius, View.GetTemporalLODOrigin(SampleIndex), View.ViewMatrices.GetViewToClip());
 }
 
 float ComputeBoundsScreenSize(const FVector4& BoundsOrigin, const float SphereRadius, const FVector4& ViewOrigin, const FMatrix& ProjMatrix)
@@ -1033,7 +1072,19 @@ FLODMask ComputeLODForMeshes(const TArray<class FStaticMeshBatchRelevance>& Stat
 			}
 		}
 		MinLOD = FMath::Max(MinLOD, (int32)CurFirstLODIdx);
-		LODToRender.SetLOD(FMath::Clamp(ForcedLODLevel, MinLOD, MaxLOD));
+
+		// force LOD dither transition with the next LOD
+		if (GDebugLODDitherSpeed > 0.0f && NumMeshes > 0 && bDitheredLODTransition && StaticMeshRelevances[0].bDitheredLODTransition && MaxLOD != 0)
+		{
+			int32 LOD0 = FMath::Clamp(ForcedLODLevel, MinLOD, MaxLOD);
+			int32 LOD1 = FMath::Clamp(LOD0 + 1, MinLOD, MaxLOD);
+			LODToRender.SetLODSample(LOD0, 0);
+			LODToRender.SetLODSample(LOD1, 1);
+		}
+		else
+		{
+			LODToRender.SetLOD(FMath::Clamp(ForcedLODLevel, MinLOD, MaxLOD));
+		}
 	}
 	else if (LODView.Family->EngineShowFlags.LOD && NumMeshes)
 	{
@@ -1042,6 +1093,8 @@ FLODMask ComputeLODForMeshes(const TArray<class FStaticMeshBatchRelevance>& Stat
 			for (int32 SampleIndex = 0; SampleIndex < 2; SampleIndex++)
 			{
 				int32 MinLODFound = INT_MAX;
+				int32 MaxLOD = 0;
+
 				bool bFoundLOD = false;
 				OutScreenRadiusSquared = ComputeTemporalLODBoundsScreenRadiusSquared(Origin, SphereRadius, LODView, SampleIndex);
 
@@ -1061,12 +1114,22 @@ FLODMask ComputeLODForMeshes(const TArray<class FStaticMeshBatchRelevance>& Stat
 						}
 
 						MinLODFound = FMath::Min<int32>(MinLODFound, Mesh.GetLODIndex());
+						MaxLOD = FMath::Max<int32>(MaxLOD, Mesh.GetLODIndex());
 					}
 				}
 				// If no LOD was found matching the screen size, use the lowest in the array instead of LOD 0, to handle non-zero MinLOD
 				if (!bFoundLOD)
 				{
 					LODToRender.SetLODSample(MinLODFound, SampleIndex);
+				}
+
+				// force LOD dither transition with the next LOD
+				if (GDebugLODDitherSpeed > 0.0f && LODToRender.IsValid() && LODToRender.LODIndex0 == LODToRender.LODIndex1)
+				{
+					int32 LOD0 = LODToRender.LODIndex0;
+					int32 LOD1 = FMath::Min(LOD0 + 1, MaxLOD);
+					LODToRender.SetLODSample(LOD0, 0);
+					LODToRender.SetLODSample(LOD1, 1);				
 				}
 			}
 		}
@@ -1237,7 +1300,11 @@ FViewUniformShaderParameters::FViewUniformShaderParameters()
 
 	SkyIrradianceEnvironmentMap = GIdentityPrimitiveBuffer.SkyIrradianceEnvironmentMapSRV;
 
+	// Physics field
 	PhysicsFieldClipmapBuffer = GWhiteVertexBufferWithSRV->ShaderResourceViewRHI;
+	PhysicsFieldNodesParams = GWhiteVertexBufferWithSRV->ShaderResourceViewRHI;
+	PhysicsFieldNodesOffsets = GWhiteVertexBufferWithSRV->ShaderResourceViewRHI;
+	PhysicsFieldTargetsOffsets = GWhiteVertexBufferWithSRV->ShaderResourceViewRHI;
 
 	// Water
 	WaterIndirection = GWhiteVertexBufferWithSRV->ShaderResourceViewRHI;
@@ -1265,6 +1332,7 @@ FViewUniformShaderParameters::FViewUniformShaderParameters()
 	bShadingEnergyPreservation = 0u;
 	ShadingEnergySampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
 	ShadingEnergyGGXSpecTexture = GBlackTextureWithSRV->TextureRHI;
+	ShadingEnergyGGXMaxSpecTexture = GWhiteTextureWithSRV->TextureRHI;
 	ShadingEnergyGGXGlassTexture = BlackVolume;
 	ShadingEnergyClothSpecTexture = GBlackTextureWithSRV->TextureRHI;
 	ShadingEnergyDiffuseTexture = GBlackTextureWithSRV->TextureRHI;
@@ -1305,6 +1373,12 @@ FViewUniformShaderParameters::FViewUniformShaderParameters()
 	SpecularProfileTextureSizeAndInvSize = FVector4f(1.f,1.f,1.f,1.f);
 	SpecularProfileTexture = GBlackArrayTexture->TextureRHI;
 	SpecularProfileSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
+
+	// Toon profiles
+	ToonProfileTextureSizeAndInvSize = FVector4f(1.f, 1.f, 1.f, 1.f);
+	ToonProfileDitherPatternSizeAndInvSize = FVector2f(1.f, 1.f);
+	ToonProfileTexture = GBlackArrayTexture->TextureRHI;
+	ToonProfileSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
 
 	VTFeedbackBuffer = GEmptyStructuredBufferWithUAV->UnorderedAccessViewRHI;
 
@@ -1349,7 +1423,7 @@ void InitializeSharedSamplerStates()
 
 void FLightCacheInterface::CreatePrecomputedLightingUniformBuffer_RenderingThread(ERHIFeatureLevel::Type FeatureLevel)
 {
-	const bool bPrecomputedLightingParametersFromGPUScene = UseGPUScene(GMaxRHIShaderPlatform, FeatureLevel) && bCanUsePrecomputedLightingParametersFromGPUScene;
+	const bool bPrecomputedLightingParametersFromGPUScene = UseGPUScene(GShaderPlatformForFeatureLevel[FeatureLevel]) && bCanUsePrecomputedLightingParametersFromGPUScene;
 
 	// Only create UB when GPUScene isn't available
 	if (!bPrecomputedLightingParametersFromGPUScene && (LightMap || ShadowMap))
@@ -1591,7 +1665,7 @@ void FMeshBatch::PreparePrimitiveUniformBuffer(const FPrimitiveSceneProxy* Primi
 {
 	// Fallback to using the primitive uniform buffer if GPU scene is disabled.
 	// Vertex shaders on mobile may still use PrimitiveUB with GPUScene enabled
-	if (!UseGPUScene(GMaxRHIShaderPlatform, FeatureLevel) || FeatureLevel == ERHIFeatureLevel::ES3_1)
+	if (!UseGPUScene(GShaderPlatformForFeatureLevel[FeatureLevel]) || FeatureLevel == ERHIFeatureLevel::ES3_1)
 	{
 		for (int32 ElementIndex = 0; ElementIndex < Elements.Num(); ElementIndex++)
 		{
@@ -1689,7 +1763,7 @@ bool FMeshBatch::Validate(const FPrimitiveSceneProxy* PrimitiveSceneProxy, ERHIF
 	{
 		return LogMeshError(TEXT("PrimitiveSceneProxy has SupportsGPUScene() does not match VertexFactory->SupportsGPUScene() or bVFRequiresPrimitiveUniformBuffer"));
 	}
-	const bool bUseGPUScene = UseGPUScene(GMaxRHIShaderPlatform, FeatureLevel);
+	const bool bUseGPUScene = UseGPUScene(GShaderPlatformForFeatureLevel[FeatureLevel]);
 	
 	const bool bPrimitiveShaderDataComesFromSceneBuffer = bUseGPUScene && VertexFactory->GetPrimitiveIdStreamIndex(FeatureLevel, EVertexInputStreamType::Default) >= 0;
 

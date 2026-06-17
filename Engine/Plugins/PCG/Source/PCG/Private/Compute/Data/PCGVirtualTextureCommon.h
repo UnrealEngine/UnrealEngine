@@ -40,12 +40,13 @@ namespace PCGVirtualTextureCommon
 
 	struct FVirtualTexturePageTable
 	{
-		void Initialize(const URuntimeVirtualTexture* VirtualTexture, uint32 PageTableIndex, bool bIncludeWorldToUV, bool bIncludeHeightUnpack);
+		void Initialize(const URuntimeVirtualTexture* VirtualTexture);
 		void Reset();
 		bool IsValid() const;
 
 		FTextureRHIRef PageTableRef;
 		FTextureRHIRef PageTableIndirectionRef;
+		bool bSinglePhysicalSpace = false;
 		bool bIsAdaptive = false;
 		FUintVector4 PageTableUniforms[2];
 		FVector4 WorldToUVParameters[4];

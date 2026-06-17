@@ -25,7 +25,7 @@ bool FNodeContainerTest::RunTest(const FString& Parameters)
 		return false;
 	}
 	//Add a couple of translated asset Nodes
-	const FString TranslatedAssetNodePrefix = TEXT("TranslatedAssetNode_");
+	const FString TranslatedAssetNodePrefix = "TranslatedAssetNode_";
 	const int32 TranslatedAssetNodeCount = 10;
 	for (int32 NodeIndex = 0; NodeIndex < TranslatedAssetNodeCount; ++NodeIndex)
 	{
@@ -35,7 +35,7 @@ bool FNodeContainerTest::RunTest(const FString& Parameters)
 	}
 
 	//Add a couple of translated scene Nodes
-	const FString TranslatedSceneNodePrefix = TEXT("TranslatedSceneNode_");
+	const FString TranslatedSceneNodePrefix = "TranslatedSceneNode_";
 	const FString TranslatedRootNodeUid = TranslatedSceneNodePrefix + FString::FromInt(0);
 	const int32 TranslatedSceneNodeCount = 100;
 	const int32 ChildCount = 9;
@@ -58,7 +58,7 @@ bool FNodeContainerTest::RunTest(const FString& Parameters)
 	}
 
 	//Add some factory node
-	const FString FactoryNodePrefix = TEXT("FactoryNode_");
+	const FString FactoryNodePrefix = "FactoryNode_";
 	const int32 FactoryNodeCount = 3;
 	{
 		for (int32 NodeIndex = 0; NodeIndex < FactoryNodeCount; ++NodeIndex)
@@ -195,7 +195,7 @@ bool FNodeContainerTest::RunTest(const FString& Parameters)
 
 	//Test namespace feature
 	{
-		const FString Namespace = TEXT("Foo");
+		const FString Namespace = "Foo";
 		const FString NamespaceAndUniqueId = Namespace + TranslatedRootNodeUid;
 		const UInterchangeBaseNode* TranslatedNode = nullptr;
 

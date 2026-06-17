@@ -115,6 +115,3 @@ namespace UE::Stats
 		};
 	};
 } // namespace UE::Stats
-
-UE_DEPRECATED(5.6, "Use UE::Stats::FThreadIdleStats instead.")
-typedef UE::Stats::FThreadIdleStats FThreadIdleStats;

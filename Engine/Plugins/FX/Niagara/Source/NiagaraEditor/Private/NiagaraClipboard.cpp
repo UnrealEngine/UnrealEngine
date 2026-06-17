@@ -131,14 +131,18 @@ bool UNiagaraClipboardFunctionInput::CopyValuesFrom(const UNiagaraClipboardFunct
 	return true;
 }
 
-const UNiagaraClipboardRenderer* UNiagaraClipboardRenderer::CreateRenderer(UObject* InOuter, UNiagaraRendererProperties* Renderer, TOptional<FNiagaraStackNoteData> StackNoteData)
+const UNiagaraClipboardRenderer* UNiagaraClipboardRenderer::CreateRenderer(UObject* InOuter, UNiagaraRendererProperties* Renderer, TOptional<FNiagaraStackNoteData> StackNoteData, TOptional<FText> AlternateDisplayName)
 {
 	UNiagaraClipboardRenderer* NewRenderer = Cast<UNiagaraClipboardRenderer>(NewObject<UNiagaraClipboardRenderer>(InOuter));
 	NewRenderer->RendererProperties = CastChecked<UNiagaraRendererProperties>(StaticDuplicateObject(Renderer, InOuter));
 
-	if(StackNoteData.IsSet())
+	if (StackNoteData.IsSet() && StackNoteData.GetValue().IsValid())
 	{
-		NewRenderer->StackNoteData = StackNoteData.GetValue();
+		NewRenderer->StackNoteData = StackNoteData;
+	}
+	if (AlternateDisplayName.IsSet() && !AlternateDisplayName.GetValue().IsEmpty())
+	{
+		NewRenderer->AlternateDisplayName = AlternateDisplayName;
 	}
 
 	return NewRenderer;
@@ -343,14 +347,7 @@ FNiagaraClipboard::FNiagaraClipboard()
 
 void FNiagaraClipboard::SetClipboardContent(UNiagaraClipboardContent* ClipboardContent)
 {
-	// Clear the mark state for saving.
-	UnMarkAllObjects(EObjectMark(OBJECTMARK_TagExp | OBJECTMARK_TagImp));
-
-	// Export the clipboard to text.
-	FStringOutputDevice Archive;
-	const FExportObjectInnerContext Context;
-	UExporter::ExportToOutputDevice(&Context, ClipboardContent, nullptr, Archive, TEXT("copy"), 0, PPF_ExportsNotFullyQualified | PPF_Copy | PPF_Delimited, false, ClipboardContent->GetOuter());
-	FPlatformApplicationMisc::ClipboardCopy(*Archive);
+	FPlatformApplicationMisc::ClipboardCopy(*ClipboardContentToString(ClipboardContent));
 }
 
 const UNiagaraClipboardContent* FNiagaraClipboard::GetClipboardContent() const
@@ -358,7 +355,23 @@ const UNiagaraClipboardContent* FNiagaraClipboard::GetClipboardContent() const
 	// Get the text from the clipboard.
 	FString ClipboardText;
 	FPlatformApplicationMisc::ClipboardPaste(ClipboardText);
+	return ClipboardContentFromString(ClipboardText);
+}
 
+FString FNiagaraClipboard::ClipboardContentToString(UNiagaraClipboardContent* ClipboardContent)
+{
+	// Clear the mark state for saving.
+	UnMarkAllObjects(EObjectMark(OBJECTMARK_TagExp | OBJECTMARK_TagImp));
+
+	// Export the clipboard to text.
+	FStringOutputDevice Archive;
+	const FExportObjectInnerContext Context;
+	UExporter::ExportToOutputDevice(&Context, ClipboardContent, nullptr, Archive, TEXT("copy"), 0, PPF_ExportsNotFullyQualified | PPF_Copy | PPF_Delimited, false, ClipboardContent->GetOuter());
+	return *Archive;
+}
+
+UNiagaraClipboardContent* FNiagaraClipboard::ClipboardContentFromString(const FString& ClipboardText)
+{
 	// Try to create niagara clipboard content from that.
 	FNiagaraClipboardContentTextObjectFactory ClipboardContentFactory;
 	if (ClipboardContentFactory.CanCreateObjectsFromText(ClipboardText))
@@ -370,10 +383,32 @@ const UNiagaraClipboardContent* FNiagaraClipboard::GetClipboardContent() const
 	if (ClipboardText.IsEmpty() == false)
 	{
 		// If the clipboard text wasn't a niagara clipboard object, it's likely been copied from elsewhere in the editor and may be 
-		// a valid portable value so we consturct an empty clipboard object and set the portable data.
+		// a valid portable value so we construct an empty clipboard object and set the portable data.
 		UNiagaraClipboardContent* ClipboardContent = UNiagaraClipboardContent::Create();
-		FNiagaraClipboardPortableValue& PortableValue = ClipboardContent->PortableValues.AddDefaulted_GetRef();
-		PortableValue.ValueString = ClipboardText;
+
+		// Check to see if the clipboard string can represent an external object reference and if so, check to see if we have a registered
+		// handler.
+		FSoftObjectPath ClipboardObjectPath = FSoftObjectPath(ClipboardText);
+		UObject* ClipboardObject = ClipboardObjectPath.ResolveObject();
+		if (ClipboardObject != nullptr)
+		{
+			TSharedPtr<const INiagaraEditorExternalObjectUtilities, ESPMode::ThreadSafe> ExternalObjectUtilities = FNiagaraEditorModule::Get().GetExternalObjectUtilities(*ClipboardObject->GetClass());
+			FNiagaraClipboardPortableValue ObjectValue;
+			if (ExternalObjectUtilities.IsValid() &&
+				ExternalObjectUtilities->SupportsClipboardPortableValues() &&
+				ExternalObjectUtilities->TryUpdateClipboardPortableValueFromObject(*ClipboardObject, ObjectValue))
+			{
+				ClipboardContent->PortableValues.Add(ObjectValue);
+			}
+		}
+
+		// If it was not handled by an external object handler, just put the raw clipboard text in the portable values.
+		if (ClipboardContent->PortableValues.Num() == 0)
+		{
+			FNiagaraClipboardPortableValue& PortableValue = ClipboardContent->PortableValues.AddDefaulted_GetRef();
+			PortableValue.ValueString = ClipboardText;
+		}
+
 		return ClipboardContent;
 	}
 

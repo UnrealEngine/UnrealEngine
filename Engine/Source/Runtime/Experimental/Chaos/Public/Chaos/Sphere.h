@@ -63,7 +63,7 @@ namespace Chaos
 			return *this;
 		}
 
-		virtual ~TSphere() {}
+		virtual ~TSphere() = default;
 
 		static constexpr EImplicitObjectType StaticType()
 		{ 
@@ -89,9 +89,9 @@ namespace Chaos
 
 		bool Intersects(const TSphere<T, d>& Other) const
 		{
-			FRealSingle CenterDistance = FVec3f::DistSquared(Other.GetCenterf(), GetCenterf());
+			FRealSingle CenterDistanceSquared = FVec3f::DistSquared(Other.GetCenterf(), GetCenterf());
 			FRealSingle RadialSum = Other.GetRadiusf() + GetRadiusf();
-			return RadialSum >= CenterDistance;
+			return RadialSum * RadialSum >= CenterDistanceSquared;
 		}
 
 		TVector<T, d> FindClosestPoint(const TVector<T, d>& StartPoint, const T Thickness = (T)0) const

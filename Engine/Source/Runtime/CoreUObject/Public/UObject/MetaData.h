@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Async/Mutex.h"
 #include "Containers/Map.h"
 #include "Containers/UnrealString.h"
 #include "HAL/Platform.h"
@@ -59,6 +60,7 @@ private:
 private:
 	// Redirect map from deprecated keys to current key names
 	static COREUOBJECT_API TMap<FName, FName> KeyRedirectMap;
+	static COREUOBJECT_API UE::FMutex KeyRedirectMapLock;
 };
 
 #if WITH_METADATA
@@ -219,6 +221,7 @@ private:
 
 	// Redirect map from deprecated keys to current key names
 	static COREUOBJECT_API TMap<FName, FName> KeyRedirectMap;
+	static COREUOBJECT_API UE::FMutex KeyRedirectMapLock;
 };
 
 struct FMetaDataUtilities

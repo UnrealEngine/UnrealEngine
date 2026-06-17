@@ -27,110 +27,103 @@ using EpicGames.Horde.Tools;
 
 namespace JobDriver.Tests.Execution
 {
+	internal class FakeHordeClient : IHordeClient
+	{
+		class FakeJobRpc : JobRpc.JobRpcClient
+		{
+		}
+
+		private readonly JobRpc.JobRpcClient? _jobRpcClient = null;
+		private readonly Dictionary<StreamId, RpcGetStreamResponse> _streamIdToStreamResponse = new();
+		private readonly Dictionary<JobId, RpcGetJobResponse> _jobIdToJobResponse = new();
+
+		public event Action? OnAccessTokenStateChanged
+		{
+			add { }
+			remove { }
+		}
+
+		public void AddStream(StreamId streamId, string streamName)
+		{
+			if (_streamIdToStreamResponse.ContainsKey(streamId))
+			{
+				throw new Exception($"Stream ID {streamId} already added");
+			}
+
+			_streamIdToStreamResponse[streamId] = new RpcGetStreamResponse
+			{
+				Name = streamName,
+			};
+		}
+
+		public void AddAgentType(StreamId streamId, string agentType)
+		{
+			if (!_streamIdToStreamResponse.TryGetValue(streamId, out RpcGetStreamResponse? streamResponse))
+			{
+				throw new Exception($"Stream ID {streamId} not found");
+			}
+
+			string tempDir = Path.Join(Path.GetTempPath(), $"horde-agent-type-{agentType}-" + Guid.NewGuid().ToString()[..8]);
+			Directory.CreateDirectory(tempDir);
+
+			streamResponse.AgentTypes[agentType] = new RpcGetAgentTypeResponse
+			{
+				TempStorageDir = tempDir
+			};
+		}
+
+		public void AddJob(JobId jobId, StreamId streamId, int change, int preflightChange)
+		{
+			if (!_streamIdToStreamResponse.ContainsKey(streamId))
+			{
+				throw new Exception($"Stream ID {streamId} not found");
+			}
+
+			_jobIdToJobResponse[jobId] = new RpcGetJobResponse
+			{
+				StreamId = streamId.ToString(),
+				Change = change,
+				PreflightChange = preflightChange
+			};
+		}
+
+		public FakeHordeClient(JobRpc.JobRpcClient? jobRpcClient = null)
+		{
+			_jobRpcClient = jobRpcClient;
+		}
+
+		public Uri ServerUrl => new ("http://fake-horde-server");
+		public IArtifactCollection Artifacts => throw new NotImplementedException();
+		public IComputeClient Compute => throw new NotImplementedException();
+		public IProjectCollection Projects => throw new NotImplementedException();
+		public ISecretCollection Secrets => throw new NotImplementedException();
+		public IToolCollection Tools => throw new NotImplementedException();
+
+		public IComputeClient CreateComputeClient() => throw new NotImplementedException();
+		public Task<GrpcChannel> CreateGrpcChannelAsync(CancellationToken cancellationToken = default) => throw new NotImplementedException();
+		public Task<TClient> CreateGrpcClientAsync<TClient>(CancellationToken cancellationToken = default) where TClient : ClientBase<TClient>
+		{
+			if (typeof(TClient) == typeof(JobRpc.JobRpcClient))
+			{
+				return _jobRpcClient != null
+					? Task.FromResult((TClient)(object)_jobRpcClient)
+					: Task.FromResult((TClient)(object)new FakeJobRpc());
+			}
+			throw new NotImplementedException();
+		}
+
+		public HordeHttpClient CreateHttpClient() => throw new NotImplementedException();
+		public IServerLogger CreateServerLogger(LogId logId, LogLevel minimumLevel = LogLevel.Information) => throw new NotImplementedException();
+		public IStorageNamespace GetStorageNamespace(string relativePath, string? accessToken = null) => throw new NotImplementedException();
+		public Task<string?> GetAccessTokenAsync(bool interactive, CancellationToken cancellationToken = default) => Task.FromResult<string?>("access-token");
+		public bool HasValidAccessToken() => true;
+		public Task<bool> LoginAsync(bool allowPrompt, CancellationToken cancellationToken) => throw new NotImplementedException();
+	}
+	
 	[TestClass]
 	public sealed class WorkspaceExecutorTest : IDisposable
 	{
-		class FakeHordeClient : IHordeClient
-		{
-			class FakeJobRpc : JobRpc.JobRpcClient
-			{
-			}
-
-			private readonly Dictionary<StreamId, RpcGetStreamResponse> _streamIdToStreamResponse = new();
-			private readonly Dictionary<JobId, RpcGetJobResponse> _jobIdToJobResponse = new();
-
-			public event Action? OnAccessTokenStateChanged
-			{
-				add { }
-				remove { }
-			}
-
-			public void AddStream(StreamId streamId, string streamName)
-			{
-				if (_streamIdToStreamResponse.ContainsKey(streamId))
-				{
-					throw new Exception($"Stream ID {streamId} already added");
-				}
-
-				_streamIdToStreamResponse[streamId] = new RpcGetStreamResponse
-				{
-					Name = streamName,
-				};
-			}
-
-			public void AddAgentType(StreamId streamId, string agentType)
-			{
-				if (!_streamIdToStreamResponse.TryGetValue(streamId, out RpcGetStreamResponse? streamResponse))
-				{
-					throw new Exception($"Stream ID {streamId} not found");
-				}
-
-				string tempDir = Path.Join(Path.GetTempPath(), $"horde-agent-type-{agentType}-" + Guid.NewGuid().ToString()[..8]);
-				Directory.CreateDirectory(tempDir);
-
-				streamResponse.AgentTypes[agentType] = new RpcGetAgentTypeResponse
-				{
-					TempStorageDir = tempDir
-				};
-			}
-
-			public void AddJob(JobId jobId, StreamId streamId, int change, int preflightChange)
-			{
-				if (!_streamIdToStreamResponse.ContainsKey(streamId))
-				{
-					throw new Exception($"Stream ID {streamId} not found");
-				}
-
-				_jobIdToJobResponse[jobId] = new RpcGetJobResponse
-				{
-					StreamId = streamId.ToString(),
-					Change = change,
-					PreflightChange = preflightChange
-				};
-			}
-
-			public Uri ServerUrl
-				=> new Uri("http://fake-horde-server");
-
-			public IArtifactCollection Artifacts => throw new NotImplementedException();
-			public IComputeClient Compute => throw new NotImplementedException();
-			public IProjectCollection Projects => throw new NotImplementedException();
-			public ISecretCollection Secrets => throw new NotImplementedException();
-			public IToolCollection Tools => throw new NotImplementedException();
-
-			public IComputeClient CreateComputeClient()
-				=> throw new NotImplementedException();
-
-			public Task<GrpcChannel> CreateGrpcChannelAsync(CancellationToken cancellationToken = default)
-				=> throw new NotImplementedException();
-
-			public Task<TClient> CreateGrpcClientAsync<TClient>(CancellationToken cancellationToken = default) where TClient : ClientBase<TClient>
-			{
-				if (typeof(TClient) == typeof(JobRpc.JobRpcClient))
-				{
-					return Task.FromResult((TClient)(object)new FakeJobRpc());
-				}
-				throw new NotImplementedException();
-			}
-
-			public HordeHttpClient CreateHttpClient()
-				=> throw new NotImplementedException();
-
-			public IServerLogger CreateServerLogger(LogId logId, LogLevel minimumLevel = LogLevel.Information)
-				=> throw new NotImplementedException();
-
-			public IStorageNamespace GetStorageNamespace(string relativePath, string? accessToken = null)
-				=> throw new NotImplementedException();
-
-			public Task<string?> GetAccessTokenAsync(bool interactive, CancellationToken cancellationToken = default)
-				=> Task.FromResult<string?>("access-token");
-
-			public bool HasValidAccessToken()
-				=> true;
-
-			public Task<bool> LoginAsync(bool allowPrompt, CancellationToken cancellationToken)
-				=> throw new NotImplementedException();
-		}
+		
 
 		private readonly StreamId _streamId = new StreamId("foo-main");
 		private readonly JobId _jobId = JobId.Parse("65bd0655591b5d5d7d047b58");
@@ -209,12 +202,12 @@ namespace JobDriver.Tests.Execution
 
 			IReadOnlyDictionary<string, string> envVars = executor.GetEnvVars();
 			Assert.AreEqual("1", envVars["IsBuildMachine"]);
-			Assert.AreEqual(_workspace.DirectoryPath.FullName, envVars["uebp_LOCAL_ROOT"]);
+			Assert.AreEqual(_workspace.SyncDir.FullName, envVars["uebp_LOCAL_ROOT"]);
 			Assert.AreEqual(batch.StreamName, envVars["uebp_BuildRoot_P4"]);
 			Assert.AreEqual("++UE5+Main", envVars["uebp_BuildRoot_Escaped"]);
 			Assert.AreEqual("1", envVars["uebp_CL"]);
 			Assert.AreEqual("0", envVars["uebp_CodeCL"]);
-			Assert.AreEqual(_autoSdkWorkspace.DirectoryPath.FullName, envVars["UE_SDKS_ROOT"]);
+			Assert.AreEqual(_autoSdkWorkspace.SyncDir.FullName, envVars["UE_SDKS_ROOT"]);
 
 			await executor.FinalizeAsync(_logger, CancellationToken.None);
 		}
@@ -249,12 +242,12 @@ namespace JobDriver.Tests.Execution
 			using WorkspaceExecutor executor = new(executorOptions, _workspace, null, SimpleTestExecutor.NoOpTracer, NullLogger.Instance);
 
 			RpcBeginBatchResponse batch = new RpcBeginBatchResponse { };
-			await Assert.ThrowsExceptionAsync<WorkspaceMaterializationException>(() => executor.InitializeAsync(batch, _logger, CancellationToken.None));
+			await Assert.ThrowsExactlyAsync<WorkspaceMaterializationException>(() => executor.InitializeAsync(batch, _logger, CancellationToken.None));
 		}
 
 		private static void AssertWorkspaceFile(IWorkspaceMaterializer workspace, string relativePath, string expectedContent)
 		{
-			DirectoryReference workspaceDir = workspace.DirectoryPath;
+			DirectoryReference workspaceDir = workspace.SyncDir;
 			Assert.AreEqual(expectedContent, File.ReadAllText(Path.Join(workspaceDir.FullName, relativePath)));
 		}
 	}

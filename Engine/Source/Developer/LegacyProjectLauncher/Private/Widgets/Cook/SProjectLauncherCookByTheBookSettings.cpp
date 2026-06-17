@@ -1161,6 +1161,7 @@ void SProjectLauncherCookByTheBookSettings::RefreshCultureList()
 	}
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 
 void SProjectLauncherCookByTheBookSettings::RefreshMapList()
 {
@@ -1305,8 +1306,7 @@ void SProjectLauncherCookByTheBookSettings::HandleIncrementalCheckBoxCheckStateC
 
 	if (SelectedProfile.IsValid())
 	{
-		bool bIncremental = (NewState == ECheckBoxState::Checked);
-		SelectedProfile->SetIncrementalCookMode( bIncremental ? ELauncherProfileIncrementalCookMode::ModifiedOnly : ELauncherProfileIncrementalCookMode::None);
+		SelectedProfile->SetIncrementalCooking(NewState == ECheckBoxState::Checked);
 	}
 }
 
@@ -1317,7 +1317,7 @@ ECheckBoxState SProjectLauncherCookByTheBookSettings::HandleIncrementalCheckBoxI
 
 	if (SelectedProfile.IsValid())
 	{
-		if (SelectedProfile->GetIncrementalCookMode() != ELauncherProfileIncrementalCookMode::None)
+		if (SelectedProfile->IsCookingIncrementally())
 		{
 			return ECheckBoxState::Checked;
 		}
@@ -2038,5 +2038,6 @@ ECheckBoxState SProjectLauncherCookByTheBookSettings::HandleDontIncludeEditorCon
 	return ECheckBoxState::Unchecked;
 }
 
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 #undef LOCTEXT_NAMESPACE

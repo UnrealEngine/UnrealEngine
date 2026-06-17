@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include <atomic>
 #include "AudioBusSubsystem.h"
 #include "AudioMixer.h"
 #include "AudioMixerTrace.h"
@@ -84,7 +85,7 @@ namespace Audio
 
 	class FMixerSubmix;
 
-	struct FChildSubmixInfo : FNoncopyable
+	struct FChildSubmixInfo
 	{
 		TWeakPtr<FMixerSubmix, ESPMode::ThreadSafe> SubmixPtr;
 
@@ -104,6 +105,8 @@ namespace Audio
 			: SubmixPtr(SubmixWeakPtr)
 		{
 		}
+
+		UE_NONCOPYABLE(FChildSubmixInfo);
 	};
 
 	class FMixerSubmix
@@ -141,6 +144,12 @@ namespace Audio
 		// Unregisters a registered audiobus from this submix (if any)
 		AUDIOMIXER_API void UnregisterAudioBus(const Audio::FAudioBusKey& InAudioBusKey);
 
+		// Updates the cached debug volume from the audio debugger (must be called on the AudioThread)
+		void UpdateDebugVolume();
+
+		// Returns the cached debug volume for this submix (0.0 if muted/soloed out, 1.0 otherwise)
+		float GetDebugVolume() const { return DebugVolume.load(std::memory_order_relaxed); }
+
 		// Sets the output level of the submix in linear gain
 		AUDIOMIXER_API void SetOutputVolume(float InOutputLevel);
 
@@ -156,9 +165,11 @@ namespace Audio
 		// Update modulation settings of the submix with Decibel values
 		AUDIOMIXER_API void SetModulationBaseLevels(float InVolumeModBaseDb, float InWetModeBaseDb, float InDryModBaseDb);
 
-		FModulationDestination* GetOutputVolumeDestination();
+		// Returns the cached output volume modulation value
+		float GetOutputVolumeModulationValueThreadSafe() const;
 
-		FModulationDestination* GetWetVolumeDestination();
+		// Returns the cached wet level modulation value
+		float GetWetVolumeModulationValueThreadSafe() const;
 
 		// Gets the submix channels channels
 		AUDIOMIXER_API int32 GetSubmixChannels() const;
@@ -175,13 +186,19 @@ namespace Audio
 		// Returns the size of the submix chain. 
 		AUDIOMIXER_API int32 GetSizeOfSubmixChain() const;
 
-		// Add (if not already added) or sets the amount of the source voice's send amount
+		UE_DEPRECATED(5.8, "Use FMixerSubmix::AddOrSetSourceById instead.")
 		AUDIOMIXER_API void AddOrSetSourceVoice(FMixerSourceVoice* InSourceVoice, const float SendLevel, EMixerSourceSubmixSendStage InSubmixSendStage);
+
+		// Add (if not already added) or sets the amount of the source voice's send amount
+		void AddOrSetSourceById(const int32 InSourceId, const float SendLevel, EMixerSourceSubmixSendStage InSubmixSendStage);
 
 		AUDIOMIXER_API FPatchOutputStrongPtr AddPatch(float InGain);
 
-		/** Removes the given source voice from the submix. */
+		UE_DEPRECATED(5.8, "Use FMixerSubmix::RemoveSourceById instead.")
 		AUDIOMIXER_API void RemoveSourceVoice(FMixerSourceVoice* InSourceVoice);
+
+		/** Removes the given source voice from the submix. */
+		void RemoveSourceById(const int32 InSourceId);
 
 		/** Appends the effect submix to the effect submix chain. */
 		AUDIOMIXER_API void AddSoundEffectSubmix(FSoundEffectSubmixPtr InSoundEffectSubmix);
@@ -210,6 +227,9 @@ namespace Audio
 		/** Checks to see if submix is valid.  Submix can be considered invalid if the OwningSubmix
 		  * pointer is stale.
 		  */
+		AUDIOMIXER_API bool IsOwnerValid() const;
+
+		UE_DEPRECATED(5.8, "Use IsOwnerValid() instead, to avoid confusion with TSharedPtr::IsValid().")
 		AUDIOMIXER_API bool IsValid() const;
 
 		// Function which processes audio.
@@ -260,15 +280,9 @@ namespace Audio
 		AUDIOMIXER_API void ResumeRecordingOutput();
 
 		// Register buffer listener with this submix
-		// Unregister buffer listener with this submix
-
-		UE_DEPRECATED(5.4, "This function is deprecated. Use RegisterBufferListener version that is provided a shared reference to a listener.")
-		AUDIOMIXER_API void RegisterBufferListener(ISubmixBufferListener* BufferListener);
-		
-		UE_DEPRECATED(5.4, "This function is deprecated. Use UnregisterBufferListener version that is provided a shared reference to a listener.")
-		AUDIOMIXER_API void UnregisterBufferListener(ISubmixBufferListener* BufferListener);
-
 		AUDIOMIXER_API void RegisterBufferListener(TSharedRef<ISubmixBufferListener, ESPMode::ThreadSafe> BufferListener);
+
+		// Unregister buffer listener with this submix
 		AUDIOMIXER_API void UnregisterBufferListener(TSharedRef<ISubmixBufferListener, ESPMode::ThreadSafe> BufferListener);
 
 		// Starts envelope following with the given attack time and release time
@@ -391,6 +405,10 @@ namespace Audio
 		// Generates audio from the given effect chain into the given buffer
 		AUDIOMIXER_API bool GenerateEffectChainAudio(FSoundEffectSubmixInputData& InputData, const FAlignedFloatBuffer& InAudioBuffer, TArray<FSoundEffectSubmixPtr>& InEffectChain, FAlignedFloatBuffer& OutBuffer);
 
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+		AUDIOMIXER_API void TraceSubmixEnvelopeValues(int32 InNumChannels, float InOutputVolume);
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
+
 		// The name of this submix (the owning USoundSubmix) (at top so we can see in debugger it's name)
 		FString SubmixName;
 
@@ -429,11 +447,12 @@ namespace Audio
 		// Owning mixer device. 
 		FMixerDevice* MixerDevice;
 
-		// Map of mixer source voices with a given send level for this submix
-		TMap<FMixerSourceVoice*, FSubmixVoiceData> MixerSourceVoices;
+		// Map of mixer source voices identified by SourceId with a given send level for this submix
+		TMap<int32, FSubmixVoiceData> MixerSourceIds;
 
 		FAlignedFloatBuffer ScratchBuffer;
 		FAlignedFloatBuffer SubmixChainMixBuffer;
+		FAlignedFloatBuffer FilterScratchBuffer;
 		FAlignedFloatBuffer InputBuffer;
 		FAlignedFloatBuffer DownmixedBuffer;
 		FAlignedFloatBuffer SourceInputBuffer;
@@ -569,6 +588,9 @@ namespace Audio
 		FModulationDestination VolumeMod;
 		FModulationDestination DryLevelMod;
 		FModulationDestination WetLevelMod;
+		
+		std::atomic<float> CachedVolumeModValue { 1.0f };
+		std::atomic<float> CachedWetLevelModValue { 1.0f };
 
 		float VolumeModBaseDb = 0.f;
 		float DryModBaseDb = MIN_VOLUME_DECIBELS;
@@ -578,6 +600,9 @@ namespace Audio
 		float VolumeModifier = 1.f;
 		float DryLevelModifier = 1.f;
 		float WetLevelModifier = 1.f;
+
+		// Debug mute/solo volume
+		std::atomic<float> DebugVolume { 1.f };
 
 		// Envelope following data
 		float EnvelopeValues[AUDIO_MIXER_MAX_OUTPUT_CHANNELS];
@@ -635,6 +660,9 @@ namespace Audio
 		// Bool set to true when envelope following is enabled
 		FThreadSafeBool bIsEnvelopeFollowing;
 
+		// Ref count for the number of times a request for submixes to start envelope following
+		FThreadSafeCounter EnvelopeFollowerRequestsRefCount = 0;
+
 		// Multi-cast delegate to broadcast envelope data from this submix instance
 		FOnSubmixEnvelope OnSubmixEnvelope;
 
@@ -667,9 +695,7 @@ namespace Audio
 				SpectralBands = Other.SpectralBands;
 			}
 
-			~FSpectrumAnalysisDelegateInfo()
-			{
-			}
+			~FSpectrumAnalysisDelegateInfo() = default;
 		};
 
 		TArray<FSpectrumAnalysisDelegateInfo> SpectralAnalysisDelegates;

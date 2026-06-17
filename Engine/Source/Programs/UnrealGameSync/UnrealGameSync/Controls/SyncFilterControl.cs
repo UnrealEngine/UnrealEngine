@@ -3,6 +3,9 @@
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
+using System.IO;
+using System.Linq;
+using System.Text;
 using System.Windows.Forms;
 
 namespace UnrealGameSync.Controls
@@ -22,6 +25,9 @@ namespace UnrealGameSync.Controls
 		}
 
 		private readonly BindingList<ViewItem> _views = new BindingList<ViewItem>();
+
+		private int _categoriesCheckListHoverIndex = -1;
+		private Timer _categoriesCheckListooltipTimer { get; } = new Timer { Interval = 300 };
 
 		// static readonly HashSet<string> s_stripLines = new HashSet<string>()
 		// {
@@ -49,9 +55,59 @@ namespace UnrealGameSync.Controls
 			_views.AddingNew += new AddingNewEventHandler(Views_AddingNew);
 
 			ViewDataGrid.DataSource = _views;
+
+			CategoriesCheckList.MouseMove += CheckedListBox_MouseMove;
+
+			CategoriesCheckList.MouseLeave += (_, __) => CategoriesToolTip.Hide(CategoriesCheckList);
+			CategoriesCheckList.MouseWheel += (_, __) => CategoriesToolTip.Hide(CategoriesCheckList);
+			CategoriesCheckList.MouseDown += (_, __) => CategoriesToolTip.Hide(CategoriesCheckList);
+
+			_categoriesCheckListooltipTimer.Tick += TooltipTimer_Tick;
 		}
 
-		void Views_AddingNew(object?sender, AddingNewEventArgs e)
+		private void CheckedListBox_MouseMove(object? sender, MouseEventArgs e)
+		{
+			int index = CategoriesCheckList.IndexFromPoint(e.Location);
+
+			if (index == _categoriesCheckListHoverIndex)
+			{
+				return;
+
+			}
+
+			if (index >= 0 && index < CategoriesCheckList.Items.Count)
+			{
+				_categoriesCheckListHoverIndex = index;
+				_categoriesCheckListooltipTimer.Start();
+			}
+			else
+			{
+				CategoriesToolTip.SetToolTip(CategoriesCheckList, String.Empty);
+				CategoriesToolTip.Hide(CategoriesCheckList);
+			}
+		}
+
+		private void TooltipTimer_Tick(object? sender, EventArgs e)
+		{
+			_categoriesCheckListooltipTimer.Stop();
+
+			if (_categoriesCheckListHoverIndex >= 0 && _categoriesCheckListHoverIndex < CategoriesCheckList.Items.Count)
+			{
+				object item = CategoriesCheckList.Items[_categoriesCheckListHoverIndex];
+				System.Reflection.PropertyInfo? property = item.GetType().GetProperty("ToolTip");
+
+				if (property != null)
+				{
+					if (property.GetValue(item) is string toolTip)
+					{
+						CategoriesToolTip.ToolTipTitle = item.ToString();
+						CategoriesToolTip.SetToolTip(CategoriesCheckList, toolTip);
+					}
+				}
+			}
+		}
+
+		void Views_AddingNew(object? sender, AddingNewEventArgs e)
 		{
 			e.NewObject = new ViewItem(false, "change me");
 		}
@@ -88,15 +144,9 @@ namespace UnrealGameSync.Controls
 			dialog.ShowDialog(ParentForm);
 		}
 
-		public void SetView(string preset, string[] presetViews, string[] views)
+		public void SetView(string[] views)
 		{
-			if (!String.IsNullOrWhiteSpace(preset))
-			{
-				foreach (string presetView in presetViews)
-				{
-					_views.Add(new ViewItem(true,$"{presetView} [Preset: {preset} - Locked]"));
-				}
-			}
+			_views.Clear();
 
 			foreach (string view in views)
 			{
@@ -147,13 +197,89 @@ namespace UnrealGameSync.Controls
 					continue;
 				}
 
-				if ( String.IsNullOrEmpty( item.Value ) == false )
+				if (String.IsNullOrEmpty(item.Value) == false)
 				{
 					views.Add(item.Value);
 				}
 			}
 
 			return views.ToArray();
+		}
+		private void CopyCustomViewsToClipboard_Click(object sender, EventArgs e)
+		{
+			try
+			{
+				if (!_views.Any())
+				{
+					return;
+				}
+
+				StringBuilder sb = new StringBuilder();
+
+				foreach (ViewItem item in _views)
+				{
+					if (String.IsNullOrEmpty(item.Value) == false)
+					{
+						sb.AppendLine(item.Value);
+					}
+				}
+
+				string? text = sb.ToString();
+				if (String.IsNullOrWhiteSpace(text))
+				{
+					return;
+				}
+
+				Clipboard.SetText(sb.ToString());
+			}
+			catch
+			{
+				// ignored
+			}
+		}
+
+		private async void PasteCustomViewsToClipboard_Click(object sender, EventArgs e)
+		{
+			try
+			{
+				string text = Clipboard.GetText();
+				if (String.IsNullOrWhiteSpace(text))
+				{
+					return;
+				}
+
+				_views.Clear();
+
+				HashSet<string> uniques = new HashSet<string>();
+
+				using StringReader reader = new StringReader(text);
+
+				while (reader.Peek() != -1)
+				{
+					string? line = await reader.ReadLineAsync();
+					if (String.IsNullOrWhiteSpace(line))
+					{
+						continue;
+					}
+
+					uniques.Add(line);
+					
+				}
+
+				foreach (string unique in uniques)
+				{
+					_views.Add(new ViewItem(false, unique));
+				}
+			}
+			catch
+			{
+				// ignored
+			}
+		}
+
+		private void ClearCustomViewsToClipboard_Click(object sender, EventArgs e)
+		{
+			_views.Clear();
 		}
 	}
 }

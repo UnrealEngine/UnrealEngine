@@ -30,4 +30,11 @@ struct FChooserParameterFloatBase : public FChooserParameterBase
 public:
 	virtual bool GetValue(FChooserEvaluationContext& Context, double& OutResult) const { return false; }
     virtual bool SetValue(FChooserEvaluationContext& Context, double InValue) const { return false; }
+
+#if WITH_EDITOR
+		virtual FLinearColor GetIconColor() const override
+    	{
+			return FLinearColor(0.039216f, 0.666667f, 0.0f, 1.0f);
+    	}
+#endif
 };

@@ -72,6 +72,24 @@ struct FRigVMObjectVersion
 		// The VM stores a local snapshot registry to use in cooked environments instead of the shared global registry
 		LocalizedRegistry,
 
+		// The VM stores a relative seek offset to be able to skip the registry during load
+		LocalizedRegistryWithRelativeSeekOffset,
+
+		// Function arguments can now represent an input variable (an external variable passed into a function)
+		FunctionArgumentCanRepresentInputVariable,
+
+		// Object archive is now storing the version container
+		ObjectArchiveVersionContainerSerialization,
+
+		// Debug operand mapping simplified and moved to context only
+		DebugOperandMappingSimplified,
+
+		// Introduction of callables to the rigvm bytecode
+		RigVMCallables,
+		
+		// Referencing variables through Guids
+		GuidForVariables,
+
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,
 		LatestVersion = VersionPlusOne - 1
@@ -84,4 +102,17 @@ private:
 	FRigVMObjectVersion() {}
 };
 
+// This is used to version up cooked assets independent of the object version. 
+namespace ERigVMCookVersion
+{
+	enum Type : int
+	{
+		// even when the localized registry is turned off,
+		// make sure to always serialize it so that we can decide
+		// in code if we want to utilize it.
+		AlwaysSerializeLocalizedRegistry,
+		
+		LatestVersion
+	};
+}
 #undef UE_API

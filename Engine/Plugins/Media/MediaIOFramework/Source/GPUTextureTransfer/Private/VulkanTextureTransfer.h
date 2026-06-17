@@ -12,7 +12,7 @@ namespace UE::GPUTextureTransfer::Private
 class FVulkanTextureTransfer : public FTextureTransferBase
 {
 protected:
-	virtual DVPStatus Init_Impl(const FInitializeDMAArgs& InArgs) override;
+	virtual DVPStatus Init_Impl() override;
 	virtual DVPStatus GetConstants_Impl(uint32* OutBufferAddrAlignment, uint32* OutBufferGPUStrideAlignment, uint32* OutSemaphoreAddrAlignment, uint32* OutSemaphoreAllocSize, uint32* OutSemaphorePayloadOffset, uint32* OutSemaphorePayloadSize) const override;
 	virtual DVPStatus BindBuffer_Impl(DVPBufferHandle InBufferHandle) const override;
 	virtual DVPStatus CreateGPUResource_Impl(const FRegisterDMATextureArgs& InArgs, FTextureInfo* OutTextureInfo) const override;

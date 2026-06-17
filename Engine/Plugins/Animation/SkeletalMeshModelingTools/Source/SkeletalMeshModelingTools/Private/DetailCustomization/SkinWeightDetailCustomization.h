@@ -64,7 +64,7 @@ public:
 	SLATE_ARGUMENT(TSharedPtr<SVertexWeightEditor>, ParentTable)
 	SLATE_END_ARGS()
 
-	virtual ~SVertexWeightItem() override {};
+	virtual ~SVertexWeightItem() override = default;
 
 	void Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& OwnerTableView);
 
@@ -93,6 +93,8 @@ public:
 	void RefreshView();
 
 private:
+	/** Called when the selection in this editor changed */
+	void OnSelectionChanged(TSharedPtr<FWeightEditorElement> Selection, ESelectInfo::Type SelectInfo);
 
 	// the vertex weight list view
 	TSharedPtr<SWeightEditorListViewType> ListView;

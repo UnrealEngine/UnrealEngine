@@ -108,7 +108,7 @@ TSharedRef<SDockTab> FMoviePipelineConfigAssetEditor::SpawnTab_ConfigEditor(cons
 					SNew(SBorder)
 					.Padding(4.f)
 					.BorderImage(FAppStyle::GetBrush("DetailsView.CategoryTop"))
-					.BorderBackgroundColor(FLinearColor(.6, .6, .6, 1.0f))
+					.BorderBackgroundColor(FLinearColor(.6f, .6f, .6f, 1.0f))
 					.Content()
 					[
 						SNew(SHorizontalBox)

@@ -19,6 +19,7 @@
 #include "SAdvancedTransformInputBox.h"
 #include "Widgets/SRigVMGraphPinNameListValueWidget.h"
 #include "Widgets/SRigVMLogWidget.h"
+#include "Widgets/SRigVMNodePreviewWidget.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "IDetailDragDropHandler.h"
 
@@ -60,9 +61,7 @@ public:
 	{
 	}
 
-	virtual ~FRigVMFunctionArgumentReorderDragDropHandler() override
-	{
-	}
+	virtual ~FRigVMFunctionArgumentReorderDragDropHandler() override = default;
 
 	virtual TSharedPtr<FDragDropOperation> CreateDragDropOperation() const override;
 	virtual bool AcceptDrop(const FDragDropEvent& DragDropEvent, EItemDropZone DropZone) const override;
@@ -120,7 +119,7 @@ public:
 		, GraphPtr(InGraph)
 		, WeakRigVMClientHost(InRigVMClientHost)
 		, RigVMEditorPtr(InEditor)
-		, NameValidator((const FRigVMAssetInterfacePtr)nullptr, InGraph.Get(), InPin->GetFName()) // TODO check if missing Blueprint affects name validation
+		, NameValidator((const FRigVMEditorAssetInterfacePtr)nullptr, InGraph.Get(), InPin->GetFName()) // TODO check if missing Blueprint affects name validation
 	{}
 
 private:
@@ -134,6 +133,8 @@ private:
 	virtual bool InitiallyCollapsed() const override { return true; }
 
 private:
+
+	typedef TTuple<EPinContainerType, bool, FText, FText, const FSlateBrush*> TContainerType;
 
 	/** Determines if this pin should not be editable */
 	UE_API bool ShouldPinBeReadOnly(bool bIsEditingPinType = false) const;
@@ -153,6 +154,13 @@ private:
 	UE_API void PinInfoChanged(const FEdGraphPinType& PinType);
 	UE_API void OnPrePinInfoChange(const FEdGraphPinType& PinType);
 
+	UE_API const TArray<TSharedPtr<TContainerType>> GetContainerTypes() const;
+	UE_API bool CanChangeContainerType() const;
+	UE_API TSharedRef<SWidget> GetContainerTypeMenuContent();
+	UE_API const FSlateBrush* GetContainerTypeIconImage() const;
+	UE_API FSlateColor GetContainerTypeIconColor() const;
+	UE_API void OnContainerTypeSelectionChanged(TSharedPtr<TContainerType> InContainerType);
+
 private:
 
 	/** The argument pin that this layout reflects */
@@ -160,6 +168,9 @@ private:
 	
 	/** The target graph that this argument is on */
 	TWeakObjectPtr<URigVMGraph> GraphPtr;
+
+	/** The ed graph schema that this is using */
+	mutable TWeakObjectPtr<URigVMEdGraphSchema> EdGraphSchemaPtr;
 
 	/** The asset host we are editing */
 	TWeakInterfacePtr<IRigVMClientHost> WeakRigVMClientHost;
@@ -172,6 +183,9 @@ private:
 
 	/** The validator to check if a name for an argument is valid */
 	FRigVMLocalVariableNameValidator NameValidator;
+
+	const FSlateBrush* CachedImg_Pin_Disconnected = nullptr;
+	const FSlateBrush* CachedImg_RefPin_Disconnected = nullptr;
 };
 
 class FRigVMFunctionArgumentDefaultNode : public IDetailCustomNodeBuilder, public TSharedFromThis<FRigVMFunctionArgumentDefaultNode>
@@ -196,14 +210,16 @@ private:
 private:
 
 	UE_API void OnGraphChanged(const FEdGraphEditAction& InAction);
-	UE_API void HandleModifiedEvent(ERigVMGraphNotifType InNotifType, URigVMGraph* InGraph, UObject* InSubject);
+	UE_API void HandleModifiedEvent(ERigVMGraphNotifType InNotifType, URigVMGraph* InGraph, UObject* InSubject, bool bFromTargetToSource);
 
 	TWeakObjectPtr<URigVMGraph> GraphPtr;
 	TWeakObjectPtr<URigVMEdGraph> EdGraphOuterPtr;
 	TWeakInterfacePtr<IRigVMClientHost> WeakRigVMClientHost;
 	FSimpleDelegate OnRebuildChildren;
-	TSharedPtr<SRigVMGraphNode> OwnedNodeWidget;
+	TSharedPtr<SRigVMNodePreviewWidget> PreviewWidget;
 	FDelegateHandle GraphChangedDelegateHandle;
+	TSharedPtr<FRigVMMinimalEnvironment> MinimalEnvironment;
+	bool bIsHandlingModifiedEvent;
 };
 
 /** Customization for editing rig vm graphs */
@@ -212,10 +228,10 @@ class FRigVMGraphDetailCustomization : public IDetailCustomization
 public:
 	/** Makes a new instance of this detail layout class for a specific detail view requesting it */
 	static UE_API TSharedRef<IDetailCustomization> MakeInstance(TSharedPtr<IRigVMEditor> InBlueprintEditor, const UClass* InExpectedBlueprintClass);
-	UE_API FRigVMGraphDetailCustomization(TSharedPtr<IRigVMEditor> RigVMigEditor, FRigVMAssetInterfacePtr RigVMBlueprint);
+	UE_API FRigVMGraphDetailCustomization(TSharedPtr<IRigVMEditor> RigVMigEditor, FRigVMEditorAssetInterfacePtr RigVMBlueprint);
 #if WITH_RIGVMLEGACYEDITOR
 	static UE_API TSharedPtr<IDetailCustomization> MakeLegacyInstance(TSharedPtr<IBlueprintEditor> InBlueprintEditor, const UClass* InExpectedBlueprintClass);
-	UE_API FRigVMGraphDetailCustomization(TSharedPtr<IBlueprintEditor> RigVMigEditor, FRigVMAssetInterfacePtr RigVMBlueprint);
+	UE_API FRigVMGraphDetailCustomization(TSharedPtr<IBlueprintEditor> RigVMigEditor, FRigVMEditorAssetInterfacePtr RigVMBlueprint);
 #endif
 
 
@@ -230,7 +246,7 @@ private:
 	TWeakObjectPtr<URigVMEdGraph> GraphPtr;
 
 	/** The blueprint we are editing */
-	TWeakInterfacePtr<IRigVMAssetInterface> RigVMBlueprintPtr;
+	TWeakInterfacePtr<IRigVMEditorAssetInterface> RigVMBlueprintPtr;
 
 	TSharedPtr<FRigVMGraphDetailCustomizationImpl> RigVMGraphDetailCustomizationImpl;
 };
@@ -265,6 +281,8 @@ private:
 	UE_API FText GetCurrentAccessSpecifierName() const;
 	UE_API void OnAccessSpecifierSelected( TSharedPtr<FRigVMStringWithTag> SpecifierName, ESelectInfo::Type SelectInfo );
 	UE_API TSharedRef<ITableRow> HandleGenerateRowAccessSpecifier( TSharedPtr<FRigVMStringWithTag> SpecifierName, const TSharedRef<STableViewBase>& OwnerTable );
+	UE_API ECheckBoxState GetFunctionPureCheckState() const;
+	UE_API void OnFunctionPureCheckStateChanged(ECheckBoxState NewState);
 	UE_API bool IsValidFunction() const;
 	UE_API FRigVMVariant GetVariant() const;
 	UE_API FRigVMVariantRef GetSubjectVariantRef() const;
@@ -343,7 +361,7 @@ public:
 	UE_API void OnNameListComboBox(const FNameProperty* InProperty, const TArray<TSharedPtr<FRigVMStringWithTag>>* InNameList);
 	UE_API void CustomizeLiveValues(IDetailLayoutBuilder& DetailLayout);
 
-	FRigVMAssetInterfacePtr BlueprintBeingCustomized;
+	FRigVMEditorAssetInterfacePtr BlueprintBeingCustomized;
 	TArray<TWeakObjectPtr<URigVMDetailsViewWrapperObject>> ObjectsBeingCustomized;
 	TArray<TWeakObjectPtr<URigVMNode>> NodesBeingCustomized;
 	TMap<FName, TSharedPtr<SRigVMGraphPinNameListValueWidget>> NameListWidgets;
@@ -472,7 +490,7 @@ protected:
 
 	UE_API void HandleControlEnumChanged(TSharedPtr<FString> InEnumPath, ESelectInfo::Type InSelectType, TSharedRef<IPropertyHandle> InPropertyHandle);
 
-	FRigVMAssetInterfacePtr BlueprintBeingCustomized;
+	FRigVMEditorAssetInterfacePtr BlueprintBeingCustomized;
 	URigVMGraph* GraphBeingCustomized;
 	TArray<TWeakObjectPtr<UObject>> ObjectsBeingCustomized;
 	TArray<TSharedPtr<FStructOnScope>> StructsBeingCustomized;
@@ -733,7 +751,7 @@ protected:
 		return TEXT("Scale3D");
 	}
 
-	TWeakInterfacePtr<IRigVMAssetInterface> BlueprintBeingCustomized;
+	TWeakInterfacePtr<IRigVMEditorAssetInterface> BlueprintBeingCustomized;
 	TWeakObjectPtr<URigVMGraph> GraphBeingCustomized;
 };
 

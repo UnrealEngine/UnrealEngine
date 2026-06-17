@@ -291,6 +291,19 @@ FString GetAnimSequenceSpecificCacheKeySuffix(const UAnimSequence& Seq, bool bPe
 }
 #endif
 
+FName MarkerOrMirroredName(FName MarkerToFind, const UMirrorDataTable* MirrorTable)
+{
+	if (MirrorTable)
+	{
+		const FName* MirroredName = MirrorTable->SyncToMirrorSyncMap.Find(MarkerToFind);
+		if (MirroredName)
+		{
+			return *MirroredName;
+		}
+	}
+	return MarkerToFind;
+}
+
 /////////////////////////////////////////////////////
 // FRawAnimSequenceTrackNativeDeprecated
 
@@ -408,12 +421,12 @@ void UAnimSequence::PostInitProperties()
 	Super::PostInitProperties();
 }
 
-void UAnimSequence::GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const
-{
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-	Super::GetAssetRegistryTags(OutTags);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS;
-}
+static const FName AssetRegistryTag_CompressionRatio(TEXT("Compression Ratio"));
+static const FName AssetRegistryTag_SourceFrameRate(TEXT("Source Frame Rate"));
+static const FName AssetRegistryTag_NumberOfFrames(TEXT("Number of Frames"));
+static const FName AssetRegistryTag_NumberOfKeys(TEXT("Number of Keys"));
+static const FName AssetRegistryTag_CompressedSize(TEXT("Compressed Size (KB)"));
+static const FName AssetRegistryTag_TargetFrameRate(TEXT("Target Frame Rate"));
 
 void UAnimSequence::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
 {
@@ -425,16 +438,16 @@ void UAnimSequence::GetAssetRegistryTags(FAssetRegistryTagsContext Context) cons
 
 	if (DataModelInterface.GetObject() && DataModelInterface->HasBeenPopulated())
 	{
-		Context.AddTag(FAssetRegistryTag(TEXT("Compression Ratio"), FString::Printf(TEXT("%.03f"), (double)GetApproxCompressedSize() / (double)GetUncompressedRawSize()), FAssetRegistryTag::TT_Numerical));
-		Context.AddTag(FAssetRegistryTag(TEXT("Source Frame Rate"), FString::Printf(TEXT("%.2f"), DataModelInterface->GetFrameRate().AsDecimal()), FAssetRegistryTag::TT_Numerical));
-		Context.AddTag(FAssetRegistryTag(TEXT("Number of Frames"), FString::Printf(TEXT("%.i"), DataModelInterface->GetNumberOfFrames()), FAssetRegistryTag::TT_Numerical));
-		Context.AddTag(FAssetRegistryTag(TEXT("Number of Keys"), FString::Printf(TEXT("%i"), DataModelInterface->GetNumberOfKeys()), FAssetRegistryTag::TT_Numerical));
+		Context.AddTag(FAssetRegistryTag(AssetRegistryTag_CompressionRatio, FString::Printf(TEXT("%.03f"), (double)GetApproxCompressedSize() / (double)GetUncompressedRawSize()), FAssetRegistryTag::TT_Numerical));
+		Context.AddTag(FAssetRegistryTag(AssetRegistryTag_SourceFrameRate, FString::Printf(TEXT("%.2f"), DataModelInterface->GetFrameRate().AsDecimal()), FAssetRegistryTag::TT_Numerical));
+		Context.AddTag(FAssetRegistryTag(AssetRegistryTag_NumberOfFrames, FString::Printf(TEXT("%.i"), DataModelInterface->GetNumberOfFrames()), FAssetRegistryTag::TT_Numerical));
+		Context.AddTag(FAssetRegistryTag(AssetRegistryTag_NumberOfKeys, FString::Printf(TEXT("%i"), DataModelInterface->GetNumberOfKeys()), FAssetRegistryTag::TT_Numerical));
 	}
 	else
 	{
-		Context.AddTag(FAssetRegistryTag(TEXT("Source Frame Rate"), TEXT("0.0"), FAssetRegistryTag::TT_Numerical));
-		Context.AddTag(FAssetRegistryTag(TEXT("Number of Frames"), TEXT("0"), FAssetRegistryTag::TT_Numerical));
-		Context.AddTag(FAssetRegistryTag(TEXT("Number of Keys"), TEXT("0"), FAssetRegistryTag::TT_Numerical));
+		Context.AddTag(FAssetRegistryTag(AssetRegistryTag_SourceFrameRate, TEXT("0.0"), FAssetRegistryTag::TT_Numerical));
+		Context.AddTag(FAssetRegistryTag(AssetRegistryTag_NumberOfFrames, TEXT("0"), FAssetRegistryTag::TT_Numerical));
+		Context.AddTag(FAssetRegistryTag(AssetRegistryTag_NumberOfKeys, TEXT("0"), FAssetRegistryTag::TT_Numerical));
 	}
 
 	// Output unique sync marker names we use
@@ -450,10 +463,24 @@ void UAnimSequence::GetAssetRegistryTags(FAssetRegistryTagsContext Context) cons
 	Context.AddTag(FAssetRegistryTag(USkeleton::AnimSyncMarkerTag, SyncMarkersBuilder.ToString(), FAssetRegistryTag::TT_Hidden));
 #endif
 
-	Context.AddTag(FAssetRegistryTag(TEXT("Compressed Size (KB)"), FString::Printf(TEXT("%.02f"), (float)GetApproxCompressedSize() / 1024.0f), FAssetRegistryTag::TT_Numerical));
-	Context.AddTag(FAssetRegistryTag(TEXT("Target Frame Rate"), FString::Printf(TEXT("%.2f"), PlatformTargetFrameRate.Default.AsDecimal()), FAssetRegistryTag::TT_Numerical));
+	Context.AddTag(FAssetRegistryTag(AssetRegistryTag_CompressedSize, FString::Printf(TEXT("%.02f"), (float)GetApproxCompressedSize() / 1024.0f), FAssetRegistryTag::TT_Numerical));
+	Context.AddTag(FAssetRegistryTag(AssetRegistryTag_TargetFrameRate, FString::Printf(TEXT("%.2f"), PlatformTargetFrameRate.Default.AsDecimal()), FAssetRegistryTag::TT_Numerical));
 	Super::GetAssetRegistryTags(Context);
 }
+
+#if WITH_EDITOR
+
+void UAnimSequence::GetAssetRegistryTagMetadata(TMap<FName, FAssetRegistryTagMetadata>& OutMetadata) const
+{
+	OutMetadata.Add(AssetRegistryTag_CompressionRatio, FAssetRegistryTagMetadata().SetDisplayName(LOCTEXT("CompressionRatio", "Compression Ratio")));
+	OutMetadata.Add(AssetRegistryTag_SourceFrameRate, FAssetRegistryTagMetadata().SetDisplayName(LOCTEXT("SourceFrameRate", "Source Frame Rate")));
+	OutMetadata.Add(AssetRegistryTag_NumberOfFrames, FAssetRegistryTagMetadata().SetDisplayName(LOCTEXT("NumberOfFrames", "Number of Frames")));
+	OutMetadata.Add(AssetRegistryTag_NumberOfKeys, FAssetRegistryTagMetadata().SetDisplayName(LOCTEXT("NumberOfKeys", "Number of Keys")));
+	OutMetadata.Add(AssetRegistryTag_CompressedSize, FAssetRegistryTagMetadata().SetDisplayName(LOCTEXT("CompressedSize", "Compressed Size (KB)")));
+	OutMetadata.Add(AssetRegistryTag_TargetFrameRate, FAssetRegistryTagMetadata().SetDisplayName(LOCTEXT("TargetFrameRate", "Target Frame Rate")));
+}
+
+#endif // WITH_EDITOR
 
 void UAnimSequence::AddReferencedObjects(UObject* This, FReferenceCollector& Collector)
 {
@@ -875,12 +902,11 @@ void UAnimSequence::Serialize(FArchive& Ar)
 		// Test whether or not there are more track keys than the value stored, check for greater than or less than if the # of keys does not indicate single key or identity tracks
 		if (MaxNumberOfTrackKeys > NumberOfKeys	|| (!bUniformOrIdentityKeys && MaxNumberOfTrackKeys < NumberOfKeys))
 		{
-			UE_LOG(LogAnimation, Warning, TEXT("Animation %s needs resaving - Invalid number of keys %i stored according to maximum number animation data track keys. Setting new number of keys %i."), *GetName(), NumberOfKeys, MaxNumberOfTrackKeys);
+			UE_LOGF(LogAnimation, Warning, "Animation %ls needs resaving - Invalid number of keys %i stored according to maximum number animation data track keys. Setting new number of keys %i.", *GetName(), NumberOfKeys, MaxNumberOfTrackKeys);
 			NumberOfKeys = MaxNumberOfTrackKeys;
 		}
 
-		// Update stored frame rate according to number of keys and play length
-		UpdateFrameRate();
+		UpdateFrameRate_DeprecatedLoad();
 
 		// In case there is any animation data available (not valid for curve only animations), verify that the new frame-rate matches up with the expected number of frames/keys and vice versa
 		if (RawAnimationData.Num())
@@ -891,7 +917,7 @@ void UAnimSequence::Serialize(FArchive& Ar)
 			// Validate that provided the number of keys and frame-rate the sequence length is accurate
 			if (!FMath::IsNearlyEqual(SampledTime, SequenceLength, UE_KINDA_SMALL_NUMBER))
 			{
-				UE_LOG(LogAnimation, Warning, TEXT("Animation %s needs resaving - Inaccurate sequence length %5.5f according to number of frames and frame rate (delta of %f). Setting new length %5.5f."), *GetName(), SequenceLength, SampledTime - SequenceLength, SampledTime);
+				UE_LOGF(LogAnimation, Warning, "Animation %ls needs resaving - Inaccurate sequence length %5.5f according to number of frames and frame rate (delta of %f). Setting new length %5.5f.", *GetName(), SequenceLength, SampledTime - SequenceLength, SampledTime);
 				SequenceLength = SampledTime;
 			}
 		}
@@ -925,7 +951,7 @@ bool UAnimSequence::IsValidToPlay() const
 	return (GetPlayLength() > 0.f);
 }
 
-void UAnimSequence::UpdateFrameRate()
+void UAnimSequence::UpdateFrameRate_DeprecatedLoad()
 {
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	const int32 NumberOfFrames = FMath::Max(NumberOfKeys - 1, 1);
@@ -935,14 +961,14 @@ void UAnimSequence::UpdateFrameRate()
 
 	// Account for non-whole number frame rates using large denominator
 	const double Denominator = 1000000.0;
-	SamplingFrameRate = FFrameRate(DecimalFrameRate * Denominator, Denominator);	 
+	SamplingFrameRate = FFrameRate(DecimalFrameRate * Denominator, Denominator);
 
 	// Try to simplifiy the frame rate, in case it is a multiple of the commonly used frame rates e.g. 10000/300000 -> 1/30
 	TArrayView<const FCommonFrameRateInfo> CommonFrameRates = FModuleManager::LoadModulePtr<ITimeManagementModule>("TimeManagement")->GetAllCommonFrameRates();
 	for (const FCommonFrameRateInfo& Info : CommonFrameRates)
 	{
 		const bool bDoesNotAlreadyMatch = Info.FrameRate.Denominator != SamplingFrameRate.Denominator && Info.FrameRate.Numerator != SamplingFrameRate.Numerator;
-		
+
 		if (bDoesNotAlreadyMatch && FMath::IsNearlyEqual(SamplingFrameRate.AsInterval(), Info.FrameRate.AsInterval()))
 		{
 			SamplingFrameRate = Info.FrameRate;
@@ -951,6 +977,7 @@ void UAnimSequence::UpdateFrameRate()
 	}
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
+
 #endif
 
 void UAnimSequence::SortSyncMarkers()
@@ -1155,7 +1182,7 @@ void UAnimSequence::PostLoad()
 		if (RefPoseSeq && RefPoseSeq->GetSkeleton() == nullptr)
 		{
 			// if this happens, there was a issue with retargeting
-			UE_LOG(LogAnimation, Warning, TEXT("Animation %s - Invalid additive animation base animation (%s)"), *GetName(), *RefPoseSeq->GetName());
+			UE_LOGF(LogAnimation, Warning, "Animation %ls - Invalid additive animation base animation (%ls)", *GetName(), *RefPoseSeq->GetName());
 			RefPoseSeq = nullptr;
 		}
 	}
@@ -1175,7 +1202,7 @@ void UAnimSequence::PostLoad()
 
 			if(!IsCompressedDataValid())
 			{
-				UE_LOG(LogAnimation, Fatal, TEXT("No animation compression exists for sequence %s (%s)"), *GetName(), (GetOuter() ? *GetOuter()->GetFullName() : *GetFullName()) );
+				UE_LOGF(LogAnimation, Fatal, "No animation compression exists for sequence %ls (%ls)", *GetName(), (GetOuter() ? *GetOuter()->GetFullName() : *GetFullName()) );
 			}
 		}
 	}
@@ -1216,7 +1243,7 @@ void ShowResaveMessage(const UAnimSequence* Sequence)
 {
 	if (IsRunningCommandlet())
 	{
-		UE_LOG(LogAnimation, Log, TEXT("Resave Animation Required(%s, %s): Fixing track data and recompressing."), *GetNameSafe(Sequence), *Sequence->GetPathName());
+		UE_LOGF(LogAnimation, Log, "Resave Animation Required(%ls, %ls): Fixing track data and recompressing.", *GetNameSafe(Sequence), *Sequence->GetPathName());
 
 		static FName NAME_LoadErrors("LoadErrors");
 		FMessageLog LoadErrors(NAME_LoadErrors);
@@ -1369,7 +1396,7 @@ bool UAnimSequence::HasCompressedDataForHash(const FIoHash& InKeyHash) const
 	
 	if (InKeyHash.IsZero())
 	{
-		UE_LOG(LogAnimation, Warning, TEXT("HasCompressedDataForHash: Zero key hash %s "), *GetName());
+		UE_LOGF(LogAnimation, Warning, "HasCompressedDataForHash: Zero key hash %ls ", *GetName());
 		return false;
 	}
 		
@@ -1377,6 +1404,7 @@ bool UAnimSequence::HasCompressedDataForHash(const FIoHash& InKeyHash) const
 	{
 		if ((*CompressedDataPtr)->IsValid(this))
 		{
+			UE::TScopeLock LockGuard(CacheTasksMutex);
 			if (CacheTasksByKeyHash.Contains(InKeyHash))
 			{
 				return false;
@@ -1394,7 +1422,7 @@ bool UAnimSequence::IsCachedCookedPlatformDataLoaded(const ITargetPlatform* Targ
 	const FIoHash KeyHash = GetDerivedDataKeyHash(TargetPlatform);
 	if (KeyHash.IsZero())
 	{
-		UE_LOG(LogAnimation, Warning, TEXT("Zero key hash compressed animation data for %s requested platform %s"), *GetName(), *TargetPlatform->PlatformName());
+		UE_LOGF(LogAnimation, Warning, "Zero key hash compressed animation data for %ls requested platform %ls", *GetName(), *TargetPlatform->PlatformName());
 		return true;
 	}
 
@@ -1406,6 +1434,7 @@ bool UAnimSequence::IsCachedCookedPlatformDataLoaded(const ITargetPlatform* Targ
 	bool bShouldRecompress = false;
 	{
 		UE_COMPRESSED_DATA_READ_SCOPE(this);
+		UE::TScopeLock LockGuard(CacheTasksMutex);
 		if(const TUniquePtr<FCompressedAnimSequence>* CompressedDataPtr = DataByPlatformKeyHash.Find(KeyHash))
 		{
 			if (!CacheTasksByKeyHash.Contains(KeyHash) && (*CompressedDataPtr)->IsValid(this))
@@ -1514,14 +1543,6 @@ void UAnimSequence::GetBoneTransform_Lockless(FTransform& OutAtom, FSkeletonPose
 	}
 }
 
-void UAnimSequence::GetBoneTransform(FTransform& OutAtom, FSkeletonPoseBoneIndex BoneIndex, FAnimSequenceDecompressionContext& DecompContext, bool bUseRawData) const
-{
-	UE_COMPRESSED_DATA_READ_SCOPE(this);
-	FAnimExtractContext ExtractContext(DecompContext.GetEvaluationTime());
-	ExtractContext.InterpolationOverride = DecompContext.Interpolation;
-	GetBoneTransform_Lockless(OutAtom, BoneIndex, ExtractContext, bUseRawData);
-}
-
 void UAnimSequence::HandleAssetPlayerTickedInternal(FAnimAssetTickContext &Context, const float PreviousTime, const float MoveDelta, const FAnimTickRecord &Instance, struct FAnimNotifyQueue& NotifyQueue) const
 {
 	Super::HandleAssetPlayerTickedInternal(Context, PreviousTime, MoveDelta, Instance, NotifyQueue);
@@ -1597,7 +1618,7 @@ FTransform UAnimSequence::ExtractRootMotionFromRange(double StartTime, double En
 	}
 	else
 	{
-		UE_LOG(LogAnimation, Error, TEXT("ExtractRootMotionFromRange for %s failed, Skeleton == nullptr."), *GetName());
+		UE_LOGF(LogAnimation, Error, "ExtractRootMotionFromRange for %ls failed, Skeleton == nullptr.", *GetName());
 		return FTransform::Identity;
 	}
 
@@ -2307,7 +2328,7 @@ void UAnimSequence::SetRetargetSourceAsset(USkeletalMesh* InRetargetSourceAsset)
 {
 	if (InRetargetSourceAsset != nullptr && InRetargetSourceAsset->HasAnyFlags(RF_Transient))
 	{
-		UE_LOG(LogAnimation, Error, TEXT("Error, Transient asset [%s] can not be assigned as Retarget Source for AnimSequence [%s]. Please, use a non transient asset as retarget surce.")
+		UE_LOGF(LogAnimation, Error, "Error, Transient asset [%ls] can not be assigned as Retarget Source for AnimSequence [%ls]. Please, use a non transient asset as retarget surce."
 			, *(InRetargetSourceAsset->GetFullName())
 			, *GetFullName());
 		ensure(false);
@@ -2471,7 +2492,7 @@ void UAnimSequence::OnAnimModelLoaded()
 
 		if ( DataModelInterface->GetNumberOfKeys() == 0 && DataModelInterface->GetNumberOfFloatCurves() == 0 )
 		{
-			UE_LOG(LogAnimation, Warning, TEXT("No animation data exists for sequence %s (%s)"), *GetName(), (GetOuter() ? *GetOuter()->GetFullName() : *GetFullName()) );
+			UE_LOGF(LogAnimation, Warning, "No animation data exists for sequence %ls (%ls)", *GetName(), (GetOuter() ? *GetOuter()->GetFullName() : *GetFullName()) );
 
 			if (!IsRunningGame())
 			{
@@ -2536,9 +2557,11 @@ void UAnimSequence::FlagDependentAnimationsAsRawDataOnly() const
 	for (TObjectIterator<UAnimSequence> Iter; Iter; ++Iter)
 	{
 		UAnimSequence* Seq = *Iter;
-		if (Seq->HasAllFlags(RF_LoadCompleted) && Seq->RefPoseSeq == this)
+		/** Ignore self, as data will already be recompressed at higher-level callsite */
+		if (Seq->HasAllFlags(RF_LoadCompleted) && Seq != this && Seq->RefPoseSeq == this)
 		{
 			Seq->ClearAllCompressionData();
+			Seq->BeginCacheDerivedDataForCurrentPlatform();
 		}
 	}
 }
@@ -3395,7 +3418,7 @@ void UAnimSequence::AdvanceMarkerPhaseAsLeader(bool bLooping, float MoveDelta, c
 
 				// Record that we just passed a marker.
 				const int32 PassedMarker = MarkersPassed.Add(FPassedMarker());
-				MarkersPassed[PassedMarker].PassedMarkerName = NextSyncMarker.MarkerName;
+				MarkersPassed[PassedMarker].PassedMarkerName = MarkerOrMirroredName(NextSyncMarker.MarkerName, MirrorTable);
 				MarkersPassed[PassedMarker].DeltaTimeWhenPassed = CurrentMoveDelta;
 				
 				// Compute our new next marker.
@@ -3482,7 +3505,7 @@ void UAnimSequence::AdvanceMarkerPhaseAsLeader(bool bLooping, float MoveDelta, c
 
 				// Record that we just passed a marker.
 				const int32 PassedMarker = MarkersPassed.Add(FPassedMarker());
-				MarkersPassed[PassedMarker].PassedMarkerName = PrevSyncMarker.MarkerName;
+				MarkersPassed[PassedMarker].PassedMarkerName = MarkerOrMirroredName(PrevSyncMarker.MarkerName, MirrorTable);
 				MarkersPassed[PassedMarker].DeltaTimeWhenPassed = CurrentMoveDelta;
 
 				// Compute our new previous marker.
@@ -3533,19 +3556,6 @@ void UAnimSequence::AdvanceMarkerPhaseAsLeader(bool bLooping, float MoveDelta, c
 	}
 
 	check(CurrentTime >= 0.f && CurrentTime <= GetPlayLength());
-}
-
-FName MarkerOrMirroredName(FName MarkerToFind, const UMirrorDataTable* MirrorTable)
-{
-	if (MirrorTable)
-	{
-		const FName* MirroredName = MirrorTable->SyncToMirrorSyncMap.Find(MarkerToFind);
-		if (MirroredName)
-		{
-			return *MirroredName;
-		}
-	}
-	return MarkerToFind;
 }
 
 void AdvanceMarkerForwards(int32& Marker, FName MarkerToFind, bool bLooping, const TArray<FAnimSyncMarker>& AuthoredSyncMarkers, const UMirrorDataTable* MirrorTable)
@@ -3662,22 +3672,6 @@ void UAnimSequence::ValidateCurrentPosition(const FMarkerSyncAnimPosition& Posit
 	{
 		CurrentTime = GetCurrentTimeFromMarkers(PreviousMarker, NextMarker, Position.PositionBetweenMarkers);
 	}
-}
-
-bool UAnimSequence::UseRawDataForPoseExtraction(const FBoneContainer& RequiredBones) const
-{
-	UE_COMPRESSED_DATA_READ_SCOPE(this);
-	return CanEvaluateRawAnimationData() &&
-	(
-#if WITH_EDITOR
-		GForceRawData == 1 ||
-#endif // WITH_EDITOR
-		!GetCompressedData_Internal().IsValid(this) ||
-		(GetSkeletonVirtualBoneGuid() != GetSkeleton()->GetVirtualBoneGuid()) ||
-		RequiredBones.GetDisableRetargeting() ||
-		RequiredBones.ShouldUseRawData() ||
-		RequiredBones.ShouldUseSourceData()
-	);
 }
 
 bool UAnimSequence::ShouldUseRawDataForPoseExtraction(const FBoneContainer& RequiredBones, const FAnimExtractContext& ExtractionContext) const
@@ -3914,7 +3908,7 @@ void UAnimSequence::MoveAttributesToModel()
 						}
 						else
 						{
-							UE_LOG(LogAnimation, Warning, TEXT("Failed to upgrade float attribute %s for bone %s"), *Attribute.Name.ToString(), *BoneName.ToString());
+							UE_LOGF(LogAnimation, Warning, "Failed to upgrade float attribute %ls for bone %ls", *Attribute.Name.ToString(), *BoneName.ToString());
 
 						}
 
@@ -3941,7 +3935,7 @@ void UAnimSequence::MoveAttributesToModel()
 						}
 						else
 						{
-							UE_LOG(LogAnimation, Warning, TEXT("Failed to upgrade integer attribute %s for bone %s"), *Attribute.Name.ToString(), *BoneName.ToString());
+							UE_LOGF(LogAnimation, Warning, "Failed to upgrade integer attribute %ls for bone %ls", *Attribute.Name.ToString(), *BoneName.ToString());
 						}
 
 						break;
@@ -3966,7 +3960,7 @@ void UAnimSequence::MoveAttributesToModel()
 						}
 						else
 						{
-							UE_LOG(LogAnimation, Warning, TEXT("Failed to upgrade string attribute %s for bone %s"), *Attribute.Name.ToString(), *BoneName.ToString());
+							UE_LOGF(LogAnimation, Warning, "Failed to upgrade string attribute %ls for bone %ls", *Attribute.Name.ToString(), *BoneName.ToString());
 						}
 						break;
 					}
@@ -3986,7 +3980,7 @@ void UAnimSequence::MoveAttributesToModel()
 			}
 			else
 			{
-				UE_LOG(LogAnimation, Warning, TEXT("Failed to upgrade custom attributes for bone index %i as no such bone index existing in the Skeleton %s"), PerBoneData.BoneTreeIndex, *TargetSkeleton->GetName());
+				UE_LOGF(LogAnimation, Warning, "Failed to upgrade custom attributes for bone index %i as no such bone index existing in the Skeleton %ls", PerBoneData.BoneTreeIndex, *TargetSkeleton->GetName());
 			}
 		}
 
@@ -4601,7 +4595,7 @@ void UAnimSequence::PopulateModel()
 
 	if (!((bValidNumberOfTrackArrayEntries || bValidCurveData) && bValidAnimationData && bValidFrameRate && bValidNumberOfKeys && bValidSequenceLength))
 	{
-		UE_LOG(LogAnimation, Warning, TEXT("Possible invalid animation data during model generation %s - \n\tNumber of Keys: %i\n\tPlay length: %f\n\tNumber of Tracks: %i\n\tFrameRate: %s\n\tNumber of float Curves: %i"), *GetName(), NumKeys, PlayLength, RawAnimationData.Num(), *SamplingFrameRate.ToPrettyText().ToString(), RawCurveData.FloatCurves.Num());
+		UE_LOGF(LogAnimation, Warning, "Possible invalid animation data during model generation %ls - \n\tNumber of Keys: %i\n\tPlay length: %f\n\tNumber of Tracks: %i\n\tFrameRate: %ls\n\tNumber of float Curves: %i", *GetName(), NumKeys, PlayLength, RawAnimationData.Num(), *SamplingFrameRate.ToPrettyText().ToString(), RawCurveData.FloatCurves.Num());
 	}
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
@@ -4975,22 +4969,42 @@ FIoHash UAnimSequence::GetDerivedDataKeyHash(const ITargetPlatform* TargetPlatfo
 	return HashPtr ? *HashPtr : CreateDerivedDataKeyHash(TargetPlatform ? TargetPlatform : RunningPlatform);
 }
 
+// Opt-in binary path: archive-based key generation (skips intermediate FString).
+static bool GAnimSequenceUseBinaryDDCKey = false;
+static FAutoConsoleVariableRef CVarAnimSequenceUseBinaryDDCKey(
+	TEXT("a.AnimSequence.UseBinaryDDCKey"),
+	GAnimSequenceUseBinaryDDCKey,
+	TEXT("When true, UAnimSequence uses archive-based DDC key generation (skips intermediate FString allocation). Default false uses the legacy CreateDerivedDataKeyString path."));
+
 FIoHash UAnimSequence::CreateDerivedDataKeyHash(const ITargetPlatform* TargetPlatform) const
 {
 	check(TargetPlatform);
-	
-	const uint32 PlatformHash = GetTypeHash(TargetPlatform);
-	
-	FString Ret = CreateDerivedDataKeyString(TargetPlatform);
-	if (Ret.IsEmpty())
-	{
-		return FIoHash::Zero;
-	}
 
-	// New animation DDC key format; use just the hash of the complete dependencies string.
-	FMemoryHasherBlake3 Writer;
-	Writer << Ret;
-	const FIoHash Hash = Writer.Finalize();
+	const uint32 PlatformHash = GetTypeHash(TargetPlatform);
+	FIoHash Hash;
+
+	if (GAnimSequenceUseBinaryDDCKey)
+	{
+		// Write directly to the hasher.
+		FMemoryHasherBlake3 Writer;
+		if (!CreateDerivedDataKey(TargetPlatform, Writer))
+		{
+			return FIoHash::Zero;
+		}
+		Hash = Writer.Finalize();
+	}
+	else
+	{
+		// Legacy: build readable key string then hash.
+		FString Ret = CreateDerivedDataKeyString(TargetPlatform);
+		if (Ret.IsEmpty())
+		{
+			return FIoHash::Zero;
+		}
+		FMemoryHasherBlake3 Writer;
+		Writer << Ret;
+		Hash = Writer.Finalize();
+	}
 
 	{
 		FWriteScopeLock ScopeLock(HashCacheLock);
@@ -5010,18 +5024,107 @@ FIoHash UAnimSequence::CreateDerivedDataKeyHash(const ITargetPlatform* TargetPla
 	return Hash;
 }
 
+bool UAnimSequence::CreateDerivedDataKey(const ITargetPlatform* TargetPlatform, FArchive& Output) const
+{
+    const USkeleton* CurrentSkeleton = GetSkeleton();
+    if (CurrentSkeleton == nullptr)
+    {
+        UE_LOGF(LogAnimation, Warning, "Animation Compression request for %ls failed, Skeleton == nullptr.", *GetName());
+        return false;
+    }
+
+    if (BoneCompressionSettings == nullptr || CurveCompressionSettings == nullptr || VariableFrameStrippingSettings == nullptr)
+    {
+        UE_LOGF(LogAnimation, Warning, "Animation Compression request for %ls failed, BoneCompressionSettings == nullptr || CurveCompressionSettings == nullptr || VariableFrameStrippingSettings == nullptr.", *GetName());
+        return false;
+    }
+
+    const bool bIsValidAdditive = IsValidAdditive();
+
+    bool bPerformFrameStripping = GPerformFrameStripping == 1;
+    bool bPerformFrameStrippingOnOddNumberedFrames = GPerformFrameStrippingOddFramedAnimations == 1;
+    {
+        if (UDeviceProfile* DeviceProfile = UDeviceProfileManager::Get().FindProfile(TargetPlatform->IniPlatformName()))
+        {
+            int32 CVarPlatformFrameStrippingValue = 0;
+            if (DeviceProfile->GetConsolidatedCVarValue(StripFrameCVarName, CVarPlatformFrameStrippingValue))
+            {
+                bPerformFrameStripping = CVarPlatformFrameStrippingValue == 1;
+            }
+
+            int32 CVarPlatformOddAnimFrameStrippingValue = 0;
+            if (DeviceProfile->GetConsolidatedCVarValue(OddFrameStripStrippingCVarName, CVarPlatformOddAnimFrameStrippingValue))
+            {
+                bPerformFrameStrippingOnOddNumberedFrames = CVarPlatformOddAnimFrameStrippingValue == 1;
+            }
+        }
+        bPerformFrameStripping = ShouldPerformStripping(bPerformFrameStripping, bPerformFrameStrippingOnOddNumberedFrames);
+    }
+
+    // FArchive::operator<< takes a non-const ref; pass-by-value gives us a writable local.
+    auto Write = [&Output](auto Value) { Output << Value; };
+
+    Write(CompressCommandletVersion);
+    Write(GetDataModel()->GenerateGuid());
+    Write(CurrentSkeleton->GetGuid());
+    Write(CurrentSkeleton->GetVirtualBoneGuid());
+
+    // Additive type bundle — encode as raw bytes; absent additive guid emits nothing (length differentiates).
+    Write(bIsValidAdditive ? (uint8)AdditiveAnimType : (uint8)0);
+    Write(bIsValidAdditive ? (uint8)RefPoseType : (uint8)0);
+    Write(RefFrameIndex);
+    if (bIsValidAdditive && RefPoseSeq)
+    {
+        Write(RefPoseSeq->GetDataModel()->GenerateGuid());
+    }
+
+    Write(CompressionErrorThresholdScale);
+    Write(bPerformFrameStripping);
+
+    BoneCompressionSettings->PopulateDDCKey(UE::Anim::Compression::FAnimDDCKeyArgs(*this, TargetPlatform), Output);
+    CurveCompressionSettings->PopulateDDCKey(Output);
+    VariableFrameStrippingSettings->PopulateDDCKey(UE::Anim::Compression::FAnimDDCKeyArgs(*this, TargetPlatform), Output);
+
+    if (bIsValidAdditive)
+    {
+        // Additive sequences are compressed in re-targeted space, as such we need to include the re-targeting transforms in our key
+        for (FTransform RetargetTransform : GetRetargetTransforms())
+        {
+            Write(RetargetTransform);
+        }
+    }
+
+    // Include sockets since they can impact precision requirements
+    for (const USkeletalMeshSocket* Socket : CurrentSkeleton->Sockets)
+    {
+        Write(Socket->BoneName);
+    }
+
+    if (FCompressibleAnimData::GUseHighFidelityAdditiveCurveCompression)
+    {
+        Write(FCompressibleAnimData::GUseHighFidelityAdditiveCurveCompression);
+    }
+
+    const FFrameRate FrameRate = UE::Anim::Compression::GetCompressionFrameRate(*this, TargetPlatform);
+    Write(FrameRate.Numerator);
+    Write(FrameRate.Denominator);
+    Write(UE::Anim::Compression::AnimationCompressionVersionString);
+
+    return true;
+}
+
 FString UAnimSequence::CreateDerivedDataKeyString(const ITargetPlatform* TargetPlatform) const
 {
 	const USkeleton* CurrentSkeleton = GetSkeleton();
 	if (CurrentSkeleton == nullptr)
 	{
-		UE_LOG(LogAnimation, Warning, TEXT("Animation Compression request for %s failed, Skeleton == nullptr."), *GetName());
+		UE_LOGF(LogAnimation, Warning, "Animation Compression request for %ls failed, Skeleton == nullptr.", *GetName());
 		return FString();
 	}
 
-	if (BoneCompressionSettings == nullptr || CurveCompressionSettings == nullptr)
+	if (BoneCompressionSettings == nullptr || CurveCompressionSettings == nullptr || VariableFrameStrippingSettings == nullptr)
 	{
-		UE_LOG(LogAnimation, Warning, TEXT("Animation Compression request for %s failed, BoneCompressionSettings == nullptr || CurveCompressionSettings == nullptr."), *GetName());
+		UE_LOGF(LogAnimation, Warning, "Animation Compression request for %ls failed, BoneCompressionSettings == nullptr || CurveCompressionSettings == nullptr || VariableFrameStrippingSettings == nullptr.", *GetName());
 		return FString();
 	}
 
@@ -5029,8 +5132,8 @@ FString UAnimSequence::CreateDerivedDataKeyString(const ITargetPlatform* TargetP
 	const char AdditiveType = bIsValidAdditive ? NibbleToTChar(AdditiveAnimType) : '0';
 	const char RefType = bIsValidAdditive ? NibbleToTChar(RefPoseType) : '0';
 
-	bool bPerformFrameStripping = false;
-	bool bPerformFrameStrippingOnOddNumberedFrames = false;
+	bool bPerformFrameStripping = GPerformFrameStripping == 1;
+	bool bPerformFrameStrippingOnOddNumberedFrames = GPerformFrameStrippingOddFramedAnimations == 1;
 	{
 		if (UDeviceProfile* DeviceProfile = UDeviceProfileManager::Get().FindProfile(TargetPlatform->IniPlatformName()))
 		{
@@ -5075,28 +5178,29 @@ FString UAnimSequence::CreateDerivedDataKeyString(const ITargetPlatform* TargetP
 		FName BoneName = Socket->BoneName;
 		ArcToHexString.Ar << BoneName;
 	}
+	
+	if (FCompressibleAnimData::GUseHighFidelityAdditiveCurveCompression)
+	{
+		ArcToHexString.Ar << FCompressibleAnimData::GUseHighFidelityAdditiveCurveCompression;
+	}
 
 	const FFrameRate FrameRate = UE::Anim::Compression::GetCompressionFrameRate(*this, TargetPlatform);
 
 	FString Ret = FString::Printf(TEXT("%i_%s%s%s_%c%c%i_%s_%s_%i_%i_%s"),
 		CompressCommandletVersion,
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		*GetDataModel()->GenerateGuid().ToString(),
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		*CurrentSkeleton->GetGuid().ToString(),
 		*CurrentSkeleton->GetVirtualBoneGuid().ToString(),
 		AdditiveType,
 		RefType,
 		RefFrameIndex,
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		(bIsValidAdditive && RefPoseSeq) ? *RefPoseSeq->GetDataModel()->GenerateGuid().ToString() : TEXT("NoAdditiveGuid"),
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		*ArcToHexString.MakeString(),
 		FrameRate.Numerator,
 		FrameRate.Denominator,
 		*UE::Anim::Compression::AnimationCompressionVersionString
 	);
-
+	
 	return Ret;
 }
 
@@ -5135,7 +5239,7 @@ FIoHash UAnimSequence::BeginCacheDerivedData(const ITargetPlatform* TargetPlatfo
 	
 	if(bBlockCompressionRequests)
 	{
-		UE_LOG(LogAnimation, Warning, TEXT("Animation Compression request for %s was blocked, bBlockCompressionRequests == true."), *GetName());
+		UE_LOGF(LogAnimation, Warning, "Animation Compression request for %ls was blocked, bBlockCompressionRequests == true.", *GetName());
 		return FIoHash::Zero;
 	}
 
@@ -5156,6 +5260,7 @@ FIoHash UAnimSequence::BeginCacheDerivedData(const ITargetPlatform* TargetPlatfo
 	const FIoHash KeyHash = CreateDerivedDataKeyHash(TargetPlatform);
 
 	UE_COMPRESSED_DATA_WRITE_SCOPE(this);
+	UE::TScopeLock LockGuard(CacheTasksMutex);
 	FCompressedAnimSequence* TargetData = nullptr;
 	{
 		checkf(!CacheTasksByKeyHash.Contains(KeyHash), TEXT("[%s] Hash %s still/already has task in-flight"), *GetPathName(), *LexToString(KeyHash));
@@ -5167,7 +5272,7 @@ FIoHash UAnimSequence::BeginCacheDerivedData(const ITargetPlatform* TargetPlatfo
 
 		if (RequiresResidency(KeyHash))
 		{
-			UE_LOG(LogAnimation, Warning, TEXT("Animation Compression request for %s was blocked, Residency."), *GetName());
+			UE_LOGF(LogAnimation, Warning, "Animation Compression request for %ls was blocked, Residency.", *GetName());
 			return FIoHash::Zero;
 		}
 
@@ -5184,9 +5289,9 @@ FIoHash UAnimSequence::BeginCacheDerivedData(const ITargetPlatform* TargetPlatfo
 	check(TargetData);
 	TargetData->Reset();
 
-	bool bPerformFrameStripping  = false;
+	bool bPerformFrameStripping  = GPerformFrameStripping == 1;
 	{
-		bool bPerformFrameStrippingOnOddNumberedFrames = false;
+		bool bPerformFrameStrippingOnOddNumberedFrames = GPerformFrameStrippingOddFramedAnimations == 1;
 		if (UDeviceProfile* DeviceProfile = UDeviceProfileManager::Get().FindProfile(TargetPlatform->IniPlatformName()))
 		{
 			int32 CVarPlatformFrameStrippingValue = 0;
@@ -5238,7 +5343,7 @@ bool UAnimSequence::PollCacheDerivedData(const FIoHash& KeyHash) const
 		return true;
 	}
 
-	UE_COMPRESSED_DATA_READ_SCOPE(this);
+	UE::TScopeLock LockGuard(CacheTasksMutex);
 	if (const TPimplPtr<UE::Anim::FAnimationSequenceAsyncCacheTask>* Task = CacheTasksByKeyHash.Find(KeyHash))
 	{
 		return (*Task)->Poll();
@@ -5257,15 +5362,6 @@ void UAnimSequence::EndCacheDerivedData(const FIoHash& KeyHash)
 	UE::Anim::FAnimSequenceCompilingManager::Get().FinishCompilation({this});
 }
 	
-FCompressedAnimSequence& UAnimSequence::CacheDerivedData(const ITargetPlatform* TargetPlatform)
-{
-	const FIoHash KeyHash = BeginCacheDerivedData(TargetPlatform);
-	EndCacheDerivedData(KeyHash);
-
-	UE_COMPRESSED_DATA_READ_SCOPE(this);
-	return *DataByPlatformKeyHash[KeyHash];
-}
-
 void UAnimSequence::CacheDerivedDataForPlatform(const ITargetPlatform* TargetPlatform)
 {
 	const FIoHash KeyHash = BeginCacheDerivedData(TargetPlatform);
@@ -5296,7 +5392,7 @@ void UAnimSequence::CacheDerivedDataForCurrentPlatform()
 				
 bool UAnimSequence::IsCompiling() const
 {
-	UE_COMPRESSED_DATA_READ_SCOPE(this);	
+	UE::TScopeLock LockGuard(CacheTasksMutex);
 	return CacheTasksByKeyHash.Num() > 0;
 }
 
@@ -5305,12 +5401,14 @@ void UAnimSequence::ClearAllCompressionData()
 	{
 		// Delete any cache tasks first because the destructor will cancel the cache and build tasks,
 		// and drop their pointers to the data.
-
-		for (auto It = CacheTasksByKeyHash.CreateIterator(); It; ++It)
 		{
-			if (!RequiresResidency(It->Key))
+			UE::TScopeLock LockGuard(CacheTasksMutex);
+			for (auto It = CacheTasksByKeyHash.CreateIterator(); It; ++It)
 			{
-				It.RemoveCurrent();
+				if (!RequiresResidency(It->Key))
+				{
+					It.RemoveCurrent();
+				}
 			}
 		}
 
@@ -5379,7 +5477,7 @@ void UAnimSequence::RequestResidency(const ITargetPlatform* InPlatform, uint32 I
 	// First request for residency
 	if (ReferencerHashes.Num() == 0)
 	{
-		UE_CLOG(false, LogAnimationCompression, Display, TEXT("RequestResidency platform data [KeyHash]: %s %s %x %s"), *InPlatform->DisplayName().ToString(), *LexToString(KeyHash), InReferencerHash, *GetPathName());
+		UE_CLOGF(false, LogAnimationCompression, Display, "RequestResidency platform data [KeyHash]: %ls %ls %x %ls", *InPlatform->DisplayName().ToString(), *LexToString(KeyHash), InReferencerHash, *GetPathName());
 		BeginCacheForCookedPlatformData(InPlatform);
 	}
 
@@ -5401,14 +5499,14 @@ void UAnimSequence::ReleaseResidency(const ITargetPlatform* InPlatform, uint32 I
 		KeyHash = ResidencyReferencerHashes.FindChecked(InReferencerHash);
 
 		// Remove entry from both maps
-		check(ResidencyReferencerHashes.Remove(InReferencerHash) == 1);
-		check(PlatformHashToReferencers.Remove(KeyHash, InReferencerHash) == 1);
+		verify(ResidencyReferencerHashes.Remove(InReferencerHash) == 1);
+		verify(PlatformHashToReferencers.Remove(KeyHash, InReferencerHash) == 1);
 		
 		// Check if there are any references left
 		PlatformHashToReferencers.MultiFind(KeyHash, ReferencerHashes);
 
 	
-		UE_CLOG(false, LogAnimationCompression, Display, TEXT("ReleaseResidency platform data [KeyHash]: %s %s %x %s"), *InPlatform->DisplayName().ToString(), *LexToString(KeyHash), InReferencerHash, *GetPathName());
+		UE_CLOGF(false, LogAnimationCompression, Display, "ReleaseResidency platform data [KeyHash]: %ls %ls %x %ls", *InPlatform->DisplayName().ToString(), *LexToString(KeyHash), InReferencerHash, *GetPathName());
 	}
 	
 	if (ReferencerHashes.Num() == 0 && !KeyHash.IsZero())
@@ -5428,7 +5526,7 @@ bool UAnimSequence::HasCompressedDataForPlatform(const ITargetPlatform* InPlatfo
 
 bool UAnimSequence::TryCancelAsyncTasks()
 {
-	UE_COMPRESSED_DATA_READ_SCOPE(this);
+	UE::TScopeLock LockGuard(CacheTasksMutex);
 	for (auto It = CacheTasksByKeyHash.CreateIterator(); It; ++It)
 	{
 		It->Value->Cancel();
@@ -5439,8 +5537,8 @@ bool UAnimSequence::TryCancelAsyncTasks()
 
 bool UAnimSequence::WaitForAsyncTasks(float TimeLimitSeconds)
 {
-	UE_COMPRESSED_DATA_READ_SCOPE(this);
 	double StartTimeSeconds = FPlatformTime::Seconds();
+	UE::TScopeLock LockGuard(CacheTasksMutex);
 	for (auto& Pair : CacheTasksByKeyHash)
 	{
 		// Clamp to 0 as it implies polling
@@ -5455,7 +5553,7 @@ bool UAnimSequence::WaitForAsyncTasks(float TimeLimitSeconds)
 
 bool UAnimSequence::IsAsyncTaskComplete() const
 {
-	UE_COMPRESSED_DATA_READ_SCOPE(this);
+	UE::TScopeLock LockGuard(CacheTasksMutex);
 	bool bAllFinished = true;
 	for (auto& Pair : CacheTasksByKeyHash)
 	{
@@ -5470,6 +5568,7 @@ void UAnimSequence::FinishAsyncTasks()
 	const ITargetPlatform* RunningPlatform = GetTargetPlatformManagerRef().GetRunningTargetPlatform();
 	const FIoHash CurrentPlatformHash = CreateDerivedDataKeyHash(RunningPlatform);
 
+	UE::TScopeLock LockGuard(CacheTasksMutex);
 	const bool bHasInflightTasks = CacheTasksByKeyHash.Num() > 0;
 	if (bHasInflightTasks)
 	{
@@ -5521,7 +5620,7 @@ void UAnimSequence::FinishAsyncTasks()
 				else
 				{
 					// Failed to compress
-					UE_LOG(LogAnimationCompression, Display, TEXT("Failed to finish async Animation Compression task for %s, as the generated data is not valid."), *GetName());
+					UE_LOGF(LogAnimationCompression, Display, "Failed to finish async Animation Compression task for %ls, as the generated data is not valid.", *GetName());
 					ResetData();
 				}
 			}
@@ -5533,7 +5632,7 @@ void UAnimSequence::FinishAsyncTasks()
 
 void UAnimSequence::Reschedule(FQueuedThreadPool* InThreadPool, EQueuedWorkPriority InPriority)
 {
-	UE_COMPRESSED_DATA_READ_SCOPE(this);
+	UE::TScopeLock LockGuard(CacheTasksMutex);
 	for (auto& Pair : CacheTasksByKeyHash)
 	{
 		Pair.Value->Reschedule(InThreadPool, InPriority);

@@ -23,6 +23,7 @@
 
 #define UE_API BLUTILITY_API
 
+class FMenuBuilder;
 class FOutputDevice;
 class FSpawnTabArgs;
 class FSubsystemCollectionBase;
@@ -130,6 +131,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Development|Editor")
 	UE_API UEditorUtilityWidget* FindUtilityWidgetFromBlueprint(class UEditorUtilityWidgetBlueprint* InBlueprint);
 
+	/** Given an editor utility widget blueprint, get the TabID for it. This will return None if the widget is not currently in a tab.*/
+	UFUNCTION(BlueprintCallable, Category = "Development|Editor")
+	UE_API FName GetTabIDFromBlueprint(class UEditorUtilityWidgetBlueprint* InBlueprint);
+
 	/**  */
 	UFUNCTION(BlueprintCallable, Category = "Development|Editor")
 	UE_API void RegisterAndExecuteTask(UEditorUtilityTask* NewTask, UEditorUtilityTask* OptionalParentTask = nullptr);
@@ -181,8 +186,13 @@ protected:
 
 	TMap<TSharedRef<SDockTab>, UEditorUtilityWidget*> SpawnedFromGeneratedClassTabs;
 
-
 private:
+	FName GenerateNewTabID(const UObject* WidgetObject, const FName& OptionalPostfix);
+	
+	void ExtendTabContextMenu(FMenuBuilder& InMenuBuilder, FName InTabId);
+	void OnBrowseAssetInContentBrowser(FName InTabId);
+	bool OnCanBrowseAssetInContentBrowser(FName InTabId);
+
 	IConsoleObject* RunTaskCommandObject = nullptr;
 	IConsoleObject* CancelAllTasksCommandObject = nullptr;
 	

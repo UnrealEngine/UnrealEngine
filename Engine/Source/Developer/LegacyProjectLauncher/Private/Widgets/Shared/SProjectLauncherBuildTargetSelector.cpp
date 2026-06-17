@@ -27,6 +27,7 @@ SProjectLauncherBuildTargetSelector::~SProjectLauncherBuildTargetSelector()
 		Model->GetProfileManager()->OnProjectChanged().RemoveAll(this);
 	}
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	if (bUseProfile)
 	{
 		ILauncherProfilePtr Profile = GetProfile();
@@ -36,6 +37,7 @@ SProjectLauncherBuildTargetSelector::~SProjectLauncherBuildTargetSelector()
 			Profile->OnBuildTargetOptionsChanged().RemoveAll(this);
 		}
 	}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 
@@ -105,6 +107,8 @@ FText SProjectLauncherBuildTargetSelector::GetBuildTargetText( FString BuildTarg
 	return LOCTEXT("NoBuildTargetText", "Default");
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
 FText SProjectLauncherBuildTargetSelector::HandleBuildTargetComboButtonText() const
 {
 	FString BuildTarget;
@@ -114,7 +118,9 @@ FText SProjectLauncherBuildTargetSelector::HandleBuildTargetComboButtonText() co
 		ILauncherProfilePtr Profile = GetProfile();
 		if (Profile.IsValid() && Profile->HasBuildTargetSpecified())
 		{
-			BuildTarget = Profile->GetBuildTarget();
+			const TArray<FString> BuildTargets = Profile->GetBuildTargets();
+
+			BuildTarget = BuildTargets.Num() > 0 ? BuildTargets[0] : FString();
 		}
 	}
 	else
@@ -170,7 +176,11 @@ void SProjectLauncherBuildTargetSelector::SetBuildTarget(const FString& BuildTar
 		ILauncherProfilePtr Profile = GetProfile();
 		if (Profile.IsValid())
 		{
-			Profile->SetBuildTarget(BuildTarget);
+			Profile->ClearBuildTargets();
+			if (!BuildTarget.IsEmpty())
+			{
+				Profile->AddBuildTarget(BuildTarget);
+			}
 			Profile->SetBuildTargetSpecified(true);
 		}
 	}
@@ -249,5 +259,7 @@ ILauncherProfilePtr SProjectLauncherBuildTargetSelector::GetProfile() const
 
 	return nullptr;
 }
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 #undef LOCTEXT_NAMESPACE

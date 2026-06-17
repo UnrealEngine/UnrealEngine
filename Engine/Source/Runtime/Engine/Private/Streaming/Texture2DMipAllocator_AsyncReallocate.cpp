@@ -38,7 +38,9 @@ bool FTexture2DMipAllocator_AsyncReallocate::AllocateMips(
 		return false;
 	}
 
-	// Step (1) : Create the texture on the renderthread using RHIAsyncReallocateTexture2D. Wait for the RHI to signal the operation is completed through the FThreadSafeCounter.
+	FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
+
+	// Step (1) : Create the texture on the render thread using AsyncReallocateTexture2D. Wait for the RHI to signal the operation is completed through the FThreadSafeCounter.
 	if (!IntermediateTextureRHI)
 	{
 		const FTexture2DMipMap& OwnerMip = *Context.MipsView[PendingFirstLODIdx];
@@ -46,7 +48,7 @@ bool FTexture2DMipAllocator_AsyncReallocate::AllocateMips(
 
 		SyncOptions.Counter->Increment();
 
-		IntermediateTextureRHI = RHIAsyncReallocateTexture2D(
+		IntermediateTextureRHI = RHICmdList.AsyncReallocateTexture2D(
 			Texture2DRHI,
 			ResourceState.NumRequestedLODs,
 			OwnerMip.SizeX,
@@ -57,7 +59,7 @@ bool FTexture2DMipAllocator_AsyncReallocate::AllocateMips(
 		AdvanceTo(ETickState::AllocateMips, ETickThread::Render);
 		return true;
 	}
-	// Step (2) : Finalize the texture state through RHIFinalizeAsyncReallocateTexture2D and lock the new mips.
+	// Step (2) : Finalize the texture state through FinalizeAsyncReallocateTexture2D and lock the new mips.
 	else
 	{
 		const bool bFlushRHIThread = CVarFlushRHIThreadOnSTreamingTextureLocks.GetValueOnAnyThread() > 0;
@@ -77,7 +79,7 @@ bool FTexture2DMipAllocator_AsyncReallocate::AllocateMips(
 #else // Hasn't really been used on console. To investigate!
 			MipInfo.DataSize = 0;
 #endif
-			MipInfo.DestData = RHILockTexture2D(IntermediateTextureRHI, MipIndex - PendingFirstLODIdx, RLM_WriteOnly, MipInfo.RowPitch, false, bFlushRHIThread);
+			MipInfo.DestData = RHICmdList.LockTexture2D(IntermediateTextureRHI, MipIndex - PendingFirstLODIdx, RLM_WriteOnly, MipInfo.RowPitch, false, bFlushRHIThread);
 
 			// Add this mip in the locked list of mips so that it can safely be unlocked when needed.
 			LockedMipIndices.Add(MipIndex - PendingFirstLODIdx);
@@ -124,10 +126,12 @@ void FTexture2DMipAllocator_AsyncReallocate::UnlockNewMips()
 	// Unlock any locked mips.
 	if (IntermediateTextureRHI)
 	{
+		FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
+
 		const bool bFlushRHIThread = CVarFlushRHIThreadOnSTreamingTextureLocks.GetValueOnAnyThread() > 0;
 		for (int32 MipIndex : LockedMipIndices)
 		{
-			RHIUnlockTexture2D(IntermediateTextureRHI, MipIndex, false, CVarFlushRHIThreadOnSTreamingTextureLocks.GetValueOnAnyThread() > 0 );
+			RHICmdList.UnlockTexture2D(IntermediateTextureRHI, MipIndex, false, bFlushRHIThread);
 		}
 		LockedMipIndices.Empty();
 	}

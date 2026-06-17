@@ -28,7 +28,6 @@ void FDisplayClusterViewportConfigurationProxy::UpdateConfigurationProxy_GameThr
 		](FRHICommandListImmediate& RHICmdList)
 		{
 			RHI_BREADCRUMB_EVENT_STAT(RHICmdList, nDisplay_ViewportConfiguration_UpdateConfigurationProxy, "nDisplay_ViewportConfiguration_UpdateConfigurationProxy");
-			SCOPED_GPU_STAT(RHICmdList, nDisplay_ViewportConfiguration_UpdateConfigurationProxy);
 
 			if (RenderFrameSettingsCopy)
 			{

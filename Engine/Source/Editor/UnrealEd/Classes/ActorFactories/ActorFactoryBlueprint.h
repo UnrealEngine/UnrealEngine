@@ -18,6 +18,7 @@ class UActorFactoryBlueprint : public UActorFactory
 
 	//~ Begin UActorFactory Interface
 	UNREALED_API virtual bool PreSpawnActor( UObject* Asset, FTransform& InOutLocation ) override;
+	UNREALED_API virtual void PostSpawnActor(UObject* Asset, AActor* NewActor) override;
 	UNREALED_API virtual bool CanCreateActorFrom( const FAssetData& AssetData, FText& OutErrorMsg ) override;
 	UNREALED_API virtual AActor* GetDefaultActor( const FAssetData& AssetData ) override;
 	UNREALED_API virtual UClass* GetDefaultActorClass( const FAssetData& AssetData ) override;

@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "MassEntityHandle.h"
+#include "Mass/EntityHandle.h"
 #include "MassArchetypeTypes.h"
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "StructUtils/InstancedStruct.h"
@@ -46,34 +46,51 @@ struct FMassEntityView
 	 */
 	static UE_API FMassEntityView TryMakeView(const FMassEntityManager& EntityManager, FMassEntityHandle Entity);
 
-	FMassEntityHandle GetEntity() const	{ return Entity; }
+	FMassEntityHandle GetEntity() const
+	{
+		return Entity;
+	}
 
-	/** will fail a check if the viewed entity doesn't have the given fragment */	
+	/** will fail a check if the viewed entity doesn't have the given fragment */
 	template<typename T>
 	T& GetFragmentData() const
 	{
 		static_assert(!UE::Mass::CTag<T>,
 			"Given struct doesn't represent a valid fragment type but a tag. Use HasTag instead.");
-		static_assert(UE::Mass::CFragment<T>, MASS_INVALID_FRAGMENT_MSG);
+		MASS_STATIC_CHECK_FRAGMENT(T);
 
-		return *((T*)GetFragmentPtrChecked(*T::StaticStruct()));
+		return *static_cast<T*>(GetFragmentPtrChecked(*T::StaticStruct()));
 	}
-		
+
 	/** if the viewed entity doesn't have the given fragment the function will return null */
 	template<typename T>
 	T* GetFragmentDataPtr() const
 	{
 		static_assert(!UE::Mass::CTag<T>,
 			"Given struct doesn't represent a valid fragment type but a tag. Use HasTag instead.");
-		static_assert(UE::Mass::CFragment<T>, MASS_INVALID_FRAGMENT_MSG);
+		MASS_STATIC_CHECK_FRAGMENT(T);
 
-		return (T*)GetFragmentPtr(*T::StaticStruct());
+		return static_cast<T*>(GetFragmentPtr(*T::StaticStruct()));
 	}
 
 	FStructView GetFragmentDataStruct(const UScriptStruct* FragmentType) const
 	{
 		check(FragmentType);
 		return FStructView(FragmentType, static_cast<uint8*>(GetFragmentPtr(*FragmentType)));
+	}
+
+	template<UE::Mass::CSparse T>
+	requires UE::Mass::CFragment<T>
+	const T* GetSparseFragmentDataPtr() const
+	{
+		return GetSparseFragmentPtr(T::StaticStruct()).template GetPtr<T>();
+	}
+
+	template<UE::Mass::CSparse T>
+	requires UE::Mass::CFragment<T>
+	T* GetSparseFragmentDataPtr()
+	{
+		return GetSparseFragmentPtr(T::StaticStruct()).template GetPtr<T>();
 	}
 
 	/** if the viewed entity doesn't have the given const shared fragment the function will return null */
@@ -83,7 +100,7 @@ struct FMassEntityView
 		static_assert(UE::Mass::CConstSharedFragment<T>,
 			"Given struct doesn't represent a valid const shared fragment type. Make sure to inherit from FMassConstSharedFragment or one of its child-types.");
 
-		return (const T*)GetConstSharedFragmentPtr(*T::StaticStruct());
+		return static_cast<const T*>(GetConstSharedFragmentPtr(*T::StaticStruct()));
 	}
 
 	/** will fail a check if the viewed entity doesn't have the given const shared fragment */
@@ -93,7 +110,7 @@ struct FMassEntityView
 		static_assert(UE::Mass::CConstSharedFragment<T>,
 			"Given struct doesn't represent a valid const shared fragment type. Make sure to inherit from FMassConstSharedFragment or one of its child-types.");
 
-		return *((const T*)GetConstSharedFragmentPtrChecked(*T::StaticStruct()));
+		return *static_cast<const T*>(GetConstSharedFragmentPtrChecked(*T::StaticStruct()));
 	}
 
 	FConstStructView GetConstSharedFragmentDataStruct(const UScriptStruct* FragmentType) const
@@ -106,28 +123,14 @@ struct FMassEntityView
 	template<UE::Mass::CSharedFragment T>
 	T& GetSharedFragmentData() const
 	{
-		return *((T*)GetSharedFragmentPtrChecked(*T::StaticStruct()));
+		return *static_cast<T*>(GetSharedFragmentPtrChecked(*T::StaticStruct()));
 	}
 
 	/** if the viewed entity doesn't have the given shared fragment the function will return null */
 	template<UE::Mass::CSharedFragment T>
 	T* GetSharedFragmentDataPtr() const
 	{
-		return (T*)GetSharedFragmentPtr(*T::StaticStruct());
-	}
-
-	template<UE::Mass::CConstSharedFragment T>
-	UE_DEPRECATED(5.5, "Using GetSharedFragmentDataPtr with const shared fragments is deprecated. Use GetConstSharedFragmentDataPtr instead")
-	T* GetSharedFragmentDataPtr() const
-	{
-		return const_cast<T*>(GetConstSharedFragmentDataPtr<T>());
-	}
-
-	template<UE::Mass::CConstSharedFragment T>
-	UE_DEPRECATED(5.5, "Using GetSharedFragmentDataPtr with const shared fragments is deprecated. Use GetConstSharedFragmentData instead")
-	T& GetSharedFragmentData() const
-	{
-		return const_cast<T&>(GetConstSharedFragmentData<T>());
+		return static_cast<T*>(GetSharedFragmentPtr(*T::StaticStruct()));
 	}
 
 	FStructView GetSharedFragmentDataStruct(const UScriptStruct* FragmentType) const
@@ -139,11 +142,28 @@ struct FMassEntityView
 	template<typename T>
 	bool HasTag() const
 	{
-		static_assert(UE::Mass::CTag<T>, "Given struct doesn't represent a valid tag type. Make sure to inherit from FMassTag or one of its child-types.");
 		return HasTag(*T::StaticStruct());
 	}
 
-	UE_API bool HasTag(const UScriptStruct& TagType) const;
+	UE_API bool HasTag(TNotNull<const UScriptStruct*> TagType) const;
+	bool HasTag(const UScriptStruct& TagType) const
+	{
+		return HasTag(&TagType);
+	}
+
+	UE_API bool HasFragment(TNotNull<const UScriptStruct*> FragmentType) const;
+	template<UE::Mass::CFragment T>
+	bool HasFragment() const
+	{
+		return HasFragment(T::StaticStruct());
+	}
+
+	UE_API bool HasElement(TNotNull<const UScriptStruct*> ElementType, const UE::Mass::EIncludeSparseElements IncludeSparseElements = UE::Mass::EIncludeSparseElements::Yes) const;
+	template<UE::Mass::CSparse T>
+	bool HasElement(const UE::Mass::EIncludeSparseElements IncludeSparseElements = UE::Mass::EIncludeSparseElements::Yes) const
+	{
+		return HasElement(T::StaticStruct(), IncludeSparseElements);
+	}
 
 	bool IsSet() const;
 	bool IsValid() const;
@@ -156,6 +176,8 @@ protected:
 	UE_API const void* GetConstSharedFragmentPtrChecked(const UScriptStruct& FragmentType) const;
 	UE_API void* GetSharedFragmentPtr(const UScriptStruct& FragmentType) const;
 	UE_API void* GetSharedFragmentPtrChecked(const UScriptStruct& FragmentType) const;
+	UE_API FStructView GetSparseFragmentPtr(TNotNull<const UScriptStruct*> FragmentType);
+	UE_API FConstStructView GetSparseFragmentPtr(TNotNull<const UScriptStruct*> FragmentType) const;
 
 private:
 	FMassEntityHandle Entity;

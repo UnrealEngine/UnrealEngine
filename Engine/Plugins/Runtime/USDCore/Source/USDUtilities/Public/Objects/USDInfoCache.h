@@ -49,10 +49,6 @@ public:
 	// Retrieves the children of a prim from the cached information
 	UE_API TArray<UE::FSdfPath> GetChildren(const UE::FSdfPath& ParentPath) const;
 
-	// Returns a list of all prims we have generic info about
-	UE_DEPRECATED(5.5, "No longer used")
-	UE_API TSet<UE::FSdfPath> GetKnownPrims() const;
-
 	UE_API void RebuildCacheForSubtree(const UE::FUsdPrim& Prim, FUsdSchemaTranslationContext& Context);
 	UE_API void RebuildCacheForSubtrees(const TArray<UE::FSdfPath>& SubtreeRoots, FUsdSchemaTranslationContext& Context);
 
@@ -89,10 +85,6 @@ public:
 	UE_API TOptional<uint64> GetSubtreeMaterialSlotCount(const UE::FSdfPath& Path);
 	UE_API TOptional<TArray<UsdUtils::FUsdPrimMaterialSlot>> GetSubtreeMaterialSlots(const UE::FSdfPath& Path);
 
-	// Returns true if Path could potentially be collapsed as a Geometry Cache asset
-	UE_DEPRECATED(5.5, "No longer used")
-	UE_API bool IsPotentialGeometryCacheRoot(const UE::FSdfPath& Path) const;
-
 public:
 	// Marks/checks if the provided path to a prototype prim is already being translated.
 	// This is used during scene translation with instanceables, so that the schema translators can early out
@@ -100,45 +92,6 @@ public:
 	UE_API void ResetTranslatedPrototypes();
 	UE_API bool IsPrototypeTranslated(const UE::FSdfPath& PrototypePath);
 	UE_API void MarkPrototypeAsTranslated(const UE::FSdfPath& PrototypePath);
-
-public:
-	UE_DEPRECATED(5.5, "Use the UUsdPrimLinkCache object and its analogous function instead")
-	UE_API void LinkAssetToPrim(const UE::FSdfPath& Path, UObject* Asset);
-
-	UE_DEPRECATED(5.5, "Use the UUsdPrimLinkCache object and its analogous function instead")
-	UE_API void UnlinkAssetFromPrim(const UE::FSdfPath& Path, UObject* Asset);
-
-	UE_DEPRECATED(5.5, "Use the UUsdPrimLinkCache object and its analogous function instead")
-	UE_API TArray<TWeakObjectPtr<UObject>> RemoveAllAssetPrimLinks(const UE::FSdfPath& Path);
-
-	UE_DEPRECATED(5.5, "Use the UUsdPrimLinkCache object and its analogous function instead")
-	UE_API TArray<UE::FSdfPath> RemoveAllAssetPrimLinks(const UObject* Asset);
-
-	UE_DEPRECATED(5.5, "Use the UUsdPrimLinkCache object and its analogous function instead")
-	UE_API void RemoveAllAssetPrimLinks();
-
-	UE_DEPRECATED(5.5, "Use the UUsdPrimLinkCache object and its analogous function instead")
-	UE_API TArray<TWeakObjectPtr<UObject>> GetAllAssetsForPrim(const UE::FSdfPath& Path) const;
-
-	template<typename T = UObject>
-	UE_DEPRECATED(5.5, "Use the UUsdPrimLinkCache object and its analogous function instead")
-	T* GetSingleAssetForPrim(const UE::FSdfPath& Path) const
-	{
-		return nullptr;
-	}
-
-	template<typename T>
-	UE_DEPRECATED(5.5, "Use the UUsdPrimLinkCache object and its analogous function instead")
-	TArray<T*> GetAssetsForPrim(const UE::FSdfPath& Path) const
-	{
-		return {};
-	}
-
-	UE_DEPRECATED(5.5, "Use the UUsdPrimLinkCache object and its analogous function instead")
-	UE_API TArray<UE::FSdfPath> GetPrimsForAsset(const UObject* Asset) const;
-
-	UE_DEPRECATED(5.5, "Use the UUsdPrimLinkCache object and its analogous function instead")
-	UE_API TMap<UE::FSdfPath, TArray<TWeakObjectPtr<UObject>>> GetAllAssetPrimLinks() const;
 
 private:
 	friend class FUsdGeomXformableTranslator;

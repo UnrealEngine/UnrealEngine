@@ -2,11 +2,11 @@
 
 #include "CompositeLayerSceneCaptureCustomization.h"
 
+#include "CompositeRenderTargetResolutionCustomization.h"
 #include "DetailCategoryBuilder.h"
 #include "DetailLayoutBuilder.h"
 #include "DetailWidgetRow.h"
 #include "IDetailGroup.h"
-#include "IPropertyUtilities.h"
 #include "Layers/CompositeLayerSceneCapture.h"
 #include "UI/SCompositeActorPickerTable.h"
 #include "Widgets/Text/STextBlock.h"
@@ -18,47 +18,55 @@ TSharedRef<IDetailCustomization> FCompositeLayerSceneCaptureCustomization::MakeI
 	return MakeShared<FCompositeLayerSceneCaptureCustomization>();
 }
 
-void FCompositeLayerSceneCaptureCustomization::CustomizeDetails(const TSharedPtr<IDetailLayoutBuilder>& DetailBuilder)
+void FCompositeLayerSceneCaptureCustomization::CustomizeLayerDetails(IDetailLayoutBuilder& InDetailLayout)
 {
-	CachedDetailBuilder = DetailBuilder;
-	IDetailCustomization::CustomizeDetails(DetailBuilder);
-}
-
-void FCompositeLayerSceneCaptureCustomization::CustomizeDetails(IDetailLayoutBuilder& DetailLayout)
-{
-	DetailLayout.HideProperty(GET_MEMBER_NAME_CHECKED(UCompositeLayerSceneCapture, Actors));
-	
-	TArray<TWeakObjectPtr<UCompositeLayerSceneCapture>> Objects = DetailLayout.GetObjectsOfTypeBeingCustomized<UCompositeLayerSceneCapture>();
-
-	IDetailCategoryBuilder& LayerCategory = DetailLayout.EditCategoryAllowNone(NAME_None);
-	
-	// Add all default simple properties ahead of the custom group
-	TArray<TSharedRef<IPropertyHandle>> LayerProperties;
-	LayerCategory.GetDefaultProperties(LayerProperties, /* bSimpleProperties */ true, /* bAdvancedProperties */ false);
-	for (const TSharedRef<IPropertyHandle>& Property : LayerProperties)
-	{
-		if (!Property->IsCustomized())
+	InDetailLayout.RegisterInstancedCustomPropertyTypeLayout(NAME_IntPoint, FOnGetPropertyTypeCustomizationInstance::CreateLambda([]
 		{
-			LayerCategory.AddProperty(Property);
-		}
+			return MakeShared<FResolutionTypeCustomization>();
+		}),
+		MakeShared<FResolutionPropertyIdentifier>());
+
+	static const FName HiddenProperties[] =
+	{
+		GET_MEMBER_NAME_CHECKED(UCompositeLayerSceneCapture, Actors)
+	};
+
+	for (const FName& PropertyName : HiddenProperties)
+	{
+		InDetailLayout.HideProperty(PropertyName);
 	}
+
+	TArray<TWeakObjectPtr<UCompositeLayerSceneCapture>> Objects = InDetailLayout.GetObjectsOfTypeBeingCustomized<UCompositeLayerSceneCapture>();
+
+	IDetailCategoryBuilder& LayerCategory = InDetailLayout.EditCategory("Composite", UCompositeLayerSceneCapture::StaticClass()->GetDisplayNameText());
+
+	AddDefaultLayerProperties(LayerCategory, HiddenProperties);
 
 	if (Objects.Num() == 1 && Objects[0].IsValid())
 	{
 		UCompositeLayerSceneCapture* SceneCapture = Cast<UCompositeLayerSceneCapture>(Objects[0].Get());
-		
+
+		AddPassesGroup(InDetailLayout, LayerCategory, SceneCapture);
+
 		IDetailGroup& ActorListGroup = LayerCategory.AddGroup("ActorContent", LOCTEXT("ActorListGroupName", "Scene Capture Content"), false, true);
-		FCompositeActorPickerListRef ActorListRef(SceneCapture, GET_MEMBER_NAME_CHECKED(UCompositeLayerSceneCapture, Actors), &SceneCapture->Actors);
-		
+		FCompositeActorPickerListRef ActorListRef(SceneCapture, GET_MEMBER_NAME_CHECKED(UCompositeLayerSceneCapture, Actors), &SceneCapture->Actors, &SceneCapture->SpawnableBindings);
+
 		ActorListGroup.AddWidgetRow()
 		.WholeRowContent()
 		[
 			SNew(SCompositeActorPickerTable, ActorListRef)
-			.OnLayoutSizeChanged(this, &FCompositeLayerSceneCaptureCustomization::OnLayoutSizeChanged)
+			.SceneOutlinerFilters_Lambda([]()
+			{
+				constexpr bool bExcludeCompositeMeshActors = false;
+				return SCompositeActorPickerTable::MakeDefaultSceneOutlinerFilters(bExcludeCompositeMeshActors);
+			})
+			.OnLayoutSizeChanged(FSimpleDelegate::CreateSP(this, &FCompositeLayerCustomization::RequestLayoutRefresh))
 		];
 	}
 	else
 	{
+		AddPassesGroup(InDetailLayout, LayerCategory, /* InLayer */ nullptr);
+
 		// Can't display actor list if multiple layers are selected, so simply put a "Multiple Values" entry in the property list
 		LayerCategory.AddCustomRow(LOCTEXT("ActorListGroupName", "Scene Capture Content"))
 		.NameContent()
@@ -73,15 +81,6 @@ void FCompositeLayerSceneCaptureCustomization::CustomizeDetails(IDetailLayoutBui
 			.Text(LOCTEXT("MultipleValues", "Multiple Values"))
 			.Font(IDetailLayoutBuilder::GetDetailFont())
 		];
-	}
-}
-
-void FCompositeLayerSceneCaptureCustomization::OnLayoutSizeChanged()
-{
-	TSharedPtr<IDetailLayoutBuilder> PinnedDetailBuilder = CachedDetailBuilder.Pin();
-	if (PinnedDetailBuilder.IsValid())
-	{
-		PinnedDetailBuilder->GetPropertyUtilities()->RequestRefresh();
 	}
 }
 

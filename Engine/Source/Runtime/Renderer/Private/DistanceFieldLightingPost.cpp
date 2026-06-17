@@ -14,6 +14,7 @@
 #include "ScenePrivate.h"
 #include "SceneProxies/SkyLightSceneProxy.h"
 #include "DataDrivenShaderPlatformInfo.h"
+#include "RenderTargetPool.h"
 
 int32 GAOUseHistory = 1;
 FAutoConsoleVariableRef CVarAOUseHistory(
@@ -71,7 +72,7 @@ bool UseAOHistoryStabilityPass()
 
 bool ShouldCompileDFLightingPostShaders(EShaderPlatform ShaderPlatform)
 {
-	return ShouldCompileDistanceFieldShaders(ShaderPlatform);
+	return ShouldCompileDistanceFieldAOShaders(ShaderPlatform);
 }
 
 BEGIN_SHADER_PARAMETER_STRUCT(FGeometryAwareUpsampleParameters, )

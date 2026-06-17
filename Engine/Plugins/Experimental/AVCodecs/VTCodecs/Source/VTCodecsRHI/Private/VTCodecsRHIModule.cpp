@@ -16,9 +16,14 @@ public:
     {
         if (FApp::CanEverRender())
         {
-            FCoreDelegates::OnPostEngineInit.AddLambda([]()
+            FCoreDelegates::GetOnPostEngineInit().AddLambda([]()
                 {
-                    const_cast<FVT&>(FAPI::Get<FVT>()).bHasCompatibleGPU = IsRHIDeviceApple();
+#if PLATFORM_IOS
+					// On iOS, GRHIVendorId is not set so IsRHIDeviceApple returns false
+					const_cast<FVT&>(FAPI::Get<FVT>()).bHasCompatibleGPU = true;
+#else // PLATFORM_IOS
+					const_cast<FVT&>(FAPI::Get<FVT>()).bHasCompatibleGPU = IsRHIDeviceApple();
+#endif // PLATFORM_IOS
                 });
         }
     }

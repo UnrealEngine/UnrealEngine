@@ -12,8 +12,8 @@
 -----------------------------------------------------------------------------*/
 IMPLEMENT_FIELD(FSoftClassProperty)
 
-FSoftClassProperty::FSoftClassProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags)
-	: Super(InOwner, InName, InObjectFlags)
+FSoftClassProperty::FSoftClassProperty(FFieldVariant InOwner, const FName& InName)
+	: Super(InOwner, InName)
 	, MetaClass(nullptr)
 {
 }
@@ -21,7 +21,7 @@ FSoftClassProperty::FSoftClassProperty(FFieldVariant InOwner, const FName& InNam
 FSoftClassProperty::FSoftClassProperty(FFieldVariant InOwner, const UECodeGen_Private::FSoftClassPropertyParams& Prop)
 	: Super(InOwner, (const UECodeGen_Private::FObjectPropertyParamsWithoutClass&)Prop, UClass::StaticClass())
 {
-	this->MetaClass = Prop.MetaClassFunc ? Prop.MetaClassFunc() : nullptr;
+	this->MetaClass = Prop.MetaClassFunc ? Prop.MetaClassFunc(ETypeConstructPhase::Inner) : nullptr;
 }
 
 #if WITH_EDITORONLY_DATA
@@ -32,18 +32,6 @@ FSoftClassProperty::FSoftClassProperty(UField* InField)
 	MetaClass = SourceProperty->MetaClass;
 }
 #endif // WITH_EDITORONLY_DATA
-
-void FSoftClassProperty::BeginDestroy()
-{
-#if USE_CIRCULAR_DEPENDENCY_LOAD_DEFERRING
-	if (ULinkerPlaceholderClass* PlaceholderClass = Cast<ULinkerPlaceholderClass>(MetaClass))
-	{
-		PlaceholderClass->RemoveReferencingProperty(this);
-	}
-#endif // USE_CIRCULAR_DEPENDENCY_LOAD_DEFERRING
-
-	Super::BeginDestroy();
-}
 
 void FSoftClassProperty::PostDuplicate(const FField& InField)
 {

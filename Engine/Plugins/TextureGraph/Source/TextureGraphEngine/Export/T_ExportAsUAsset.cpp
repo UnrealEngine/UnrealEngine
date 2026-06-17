@@ -59,7 +59,7 @@ cti::continuable<int32> Job_ExportAsUAsset::ExecAsync(ENamedThreads::Type execTh
 	if (TextureGraphEngine::BlockCommandlets())
 		return cti::make_ready_continuable(0);
 
-	UE_LOG(LogData, Log, TEXT("Exporting As UAsset: %s [Width: %d Height: %d]"), *(Setting.Name.ToString()), Setting.Width, Setting.Height);
+	UE_LOGF(LogData, Log, "Exporting As UAsset: %ls [Width: %d Height: %d]", *(Setting.Name.ToString()), Setting.Width, Setting.Height);
 
 	if (IsDone())
 	{
@@ -80,7 +80,7 @@ cti::continuable<int32> Job_ExportAsUAsset::ExecAsync(ENamedThreads::Type execTh
 		})
 		.then([this](BufferResultPtr bufferPtr)
 		{
-			UE_LOG(LogData, Log, TEXT("[Export As UAsset - %s] Calling Export ..."), *Setting.Name.ToString());
+			UE_LOGF(LogData, Log, "[Export As UAsset - %ls] Calling Export ...", *Setting.Name.ToString());
 			DeviceBufferRef Buffer = Setting.Map->GetBufferRef();
 			return Buffer->Raw();
 		})
@@ -90,14 +90,14 @@ cti::continuable<int32> Job_ExportAsUAsset::ExecAsync(ENamedThreads::Type execTh
 
 			check(RawObj->GetData());
 
-			UE_LOG(LogData, Display, TEXT("   - Writing RawObj Buffer to filename: %s"), *fileName.ToString());
+			UE_LOGF(LogData, Display, "   - Writing RawObj Buffer to filename: %ls", *fileName.ToString());
 			return TextureExporter::ExportRawAsUAsset(RawObj, Setting, OutFolder, fileName);
 		})
 		.then([this](int32) mutable
 		{
 			Setting.OnDone.ExecuteIfBound(Setting);
 			//promise.set_value(0);
-			UE_LOG(LogData, Display, TEXT("Exporting finished"));
+			UE_LOGF(LogData, Display, "Exporting finished");
 			return EndNative();
 		})
 		.then([this](JobResultPtr)
@@ -107,7 +107,7 @@ cti::continuable<int32> Job_ExportAsUAsset::ExecAsync(ENamedThreads::Type execTh
 		})
 		.fail([this](std::exception_ptr e) mutable
 		{
-			UE_LOG(LogData, Log, TEXT("[Exporting As UAsset - %s] Promise failure!"), *Setting.Name.ToString());
+			UE_LOGF(LogData, Log, "[Exporting As UAsset - %ls] Promise failure!", *Setting.Name.ToString());
 			Setting.OnDone.ExecuteIfBound(Setting);
 			EndNative();
 			return -1;

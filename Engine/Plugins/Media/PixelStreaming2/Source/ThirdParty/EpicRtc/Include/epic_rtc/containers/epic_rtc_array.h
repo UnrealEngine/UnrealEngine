@@ -17,12 +17,12 @@ enum class EpicRtcPixelFormat : uint8_t;
 class EpicRtcVideoCodecInfoInterface;
 struct EpicRtcAudioCodecInfo;
 enum class EpicRtcVideoFrameType : char;
-struct EpicRtcParameterPair;
 struct EpicRtcSpatialLayer;
 enum class EpicRtcDecodeTargetIndication : uint8_t;
 struct EpicRtcCodecBufferUsage;
 struct EpicRtcVideoResolution;
 class EpicRtcGenericFrameInfoInterface;
+enum class EpicRtcSignallingJoinOptions : uint8_t;
 
 /**
  * A reference counted Array container that allows arrays to be copied over ABI and DLL boundary.
@@ -269,37 +269,6 @@ public:
      * Get the pointer to the data.
      * @return The data.
      */
-    virtual EPICRTC_API const EpicRtcParameterPair* Get() const = 0;
-
-    /**
-     * Get the pointer to the data.
-     * @return The data.
-     */
-    virtual EPICRTC_API EpicRtcParameterPair* Get() = 0;
-
-    /**
-     * Get the size of the array.
-     * @return the size of the array.
-     */
-    virtual EPICRTC_API uint64_t Size() const = 0;
-
-    // Prevent copying
-    EpicRtcParameterPairArrayInterface(const EpicRtcParameterPairArrayInterface&) = delete;
-    EpicRtcParameterPairArrayInterface& operator=(const EpicRtcParameterPairArrayInterface&) = delete;
-
-protected:
-    // Only class Implementation can be constructed or destroyed
-    EPICRTC_API EpicRtcParameterPairArrayInterface() = default;
-    virtual EPICRTC_API ~EpicRtcParameterPairArrayInterface() = default;
-};
-
-class EpicRtcVideoParameterPairArrayInterface : public EpicRtcRefCountInterface
-{
-public:
-    /**
-     * Get the pointer to the data.
-     * @return The data.
-     */
     virtual EPICRTC_API EpicRtcParameterPairInterface* const* Get() const = 0;
 
     /**
@@ -315,13 +284,13 @@ public:
     virtual EPICRTC_API uint64_t Size() const = 0;
 
     // Prevent copying
-    EpicRtcVideoParameterPairArrayInterface(const EpicRtcVideoParameterPairArrayInterface&) = delete;
-    EpicRtcVideoParameterPairArrayInterface& operator=(const EpicRtcVideoParameterPairArrayInterface&) = delete;
+    EpicRtcParameterPairArrayInterface(const EpicRtcParameterPairArrayInterface&) = delete;
+    EpicRtcParameterPairArrayInterface& operator=(const EpicRtcParameterPairArrayInterface&) = delete;
 
 protected:
     // Only class Implementation can be constructed or destroyed
-    EPICRTC_API EpicRtcVideoParameterPairArrayInterface() = default;
-    virtual EPICRTC_API ~EpicRtcVideoParameterPairArrayInterface() = default;
+    EPICRTC_API EpicRtcParameterPairArrayInterface() = default;
+    virtual EPICRTC_API ~EpicRtcParameterPairArrayInterface() = default;
 };
 
 /**
@@ -537,6 +506,40 @@ protected:
     // Only class Implementation can be constructed or destroyed
     EPICRTC_API EpicRtcGenericFrameInfoArrayInterface() = default;
     virtual EPICRTC_API ~EpicRtcGenericFrameInfoArrayInterface() = default;
+};
+
+/**
+ * A reference counted Array container that allows arrays to be copied over ABI and DLL boundary.
+ */
+class EpicRtcSignallingJoinOptionsArrayInterface : public EpicRtcRefCountInterface
+{
+public:
+    /**
+     * Get the pointer to the data.
+     * @return The data.
+     */
+    virtual EPICRTC_API const EpicRtcSignallingJoinOptions* Get() const = 0;
+
+    /**
+     * Get the pointer to the data.
+     * @return The data.
+     */
+    virtual EPICRTC_API EpicRtcSignallingJoinOptions* Get() = 0;
+
+    /**
+     * Get the size of the array.
+     * @return the size of the array.
+     */
+    virtual EPICRTC_API uint64_t Size() const = 0;
+
+    // Prevent copying
+    EpicRtcSignallingJoinOptionsArrayInterface(const EpicRtcSignallingJoinOptionsArrayInterface&) = delete;
+    EpicRtcSignallingJoinOptionsArrayInterface& operator=(const EpicRtcSignallingJoinOptionsArrayInterface&) = delete;
+
+protected:
+    // Only class Implementation can be constructed or destroyed
+    EPICRTC_API EpicRtcSignallingJoinOptionsArrayInterface() = default;
+    virtual EPICRTC_API ~EpicRtcSignallingJoinOptionsArrayInterface() = default;
 };
 
 #pragma pack(pop)

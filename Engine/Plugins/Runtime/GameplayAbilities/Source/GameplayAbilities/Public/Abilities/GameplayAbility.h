@@ -86,25 +86,6 @@ DECLARE_MULTICAST_DELEGATE_OneParam(FOnGameplayAbilityStateEnded, FName);
 /** Used to delay execution until we leave a critical section */
 DECLARE_DELEGATE(FPostLockDelegate);
 
-/** Structure that defines how an ability will be triggered by external events */
-USTRUCT()
-struct FAbilityTriggerData
-{
-	GENERATED_USTRUCT_BODY()
-
-	FAbilityTriggerData() 
-	: TriggerSource(EGameplayAbilityTriggerSource::GameplayEvent)
-	{}
-
-	/** The tag to respond to */
-	UPROPERTY(EditAnywhere, Category=TriggerData, meta=(Categories="TriggerTagCategory"))
-	FGameplayTag TriggerTag;
-
-	/** The type of trigger to respond to */
-	UPROPERTY(EditAnywhere, Category=TriggerData)
-	TEnumAsByte<EGameplayAbilityTriggerSource::Type> TriggerSource;
-};
-
 /** Abilities define custom gameplay logic that can be activated by players or external game logic */
 UCLASS(Blueprintable, MinimalAPI)
 class UGameplayAbility : public UObject, public IGameplayTaskOwnerInterface
@@ -409,10 +390,6 @@ public:
 	/** Call to set/get the current montage from a montage task. Set to allow hooking up montage events to ability events */
 	UE_API virtual void SetCurrentMontage(class UAnimMontage* InCurrentMontage);
 
-	/** Movement Sync */
-	UE_DEPRECATED(5.3, "This serves no purpose and will be removed in future engine versions")
-	UE_API virtual void SetMovementSyncPoint(FName SyncName);
-
 	// ----------------------------------------------------------------------------------------------------------------
 	//	Ability Levels and source objects 
 	// ----------------------------------------------------------------------------------------------------------------
@@ -643,6 +620,10 @@ protected:
 
 	UE_API FActiveGameplayEffectHandle ApplyGameplayEffectSpecToOwner(const FGameplayAbilitySpecHandle AbilityHandle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEffectSpecHandle SpecHandle) const;
 
+	/** Change Gameplay effect values before they get applied */
+	UFUNCTION(BlueprintImplementableEvent, Category = Ability, DisplayName = "EditSpecValues", meta = (ScriptName = "EditSpecValues"))
+	UE_API void BP_EditSpecValues(FGameplayEffectSpecHandle SpecHandle) const;
+	
 	// -------------------------------------
 	//  Apply Gameplay effects to Target
 	// -------------------------------------
@@ -916,19 +897,12 @@ protected:
 	/** Decreases the scope lock count. Runs the waiting to execute delegates if the count drops to zero. */
 	UE_API void DecrementListLock() const;
 
-public:
-	UE_DEPRECATED(5.4, "This is unsafe and unnecessary.  It is ignored.")
-	void SetMarkPendingKillOnAbilityEnd(bool bInMarkPendingKillOnAbilityEnd) {}
+	/** We need to serialize non-property fields in certain circumstances */
+	UE_API virtual void Serialize(FArchive& Ar) override;
 
-	UE_DEPRECATED(5.4, "This is unsafe and unnecessary.  It will always return false.")
-	bool IsMarkPendingKillOnAbilityEnd() const { return false; }
-
-protected:
-
-	/** Flag that is set by AbilitySystemComponent::OnRemoveAbility to indicate the ability needs to be cleaned up in AbilitySystemComponent::NotifyAbilityEnded */
-	UE_DEPRECATED(5.4, "This is unsafe. Do not use.")
-	UPROPERTY(BlueprintReadOnly, Category = Ability, meta=(DeprecatedProperty, DeprecationMessage="This is unsafe. Do not use."))
-	bool bMarkPendingKillOnAbilityEnd;
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	virtual void PostMigrate(const struct FUObjectMigrationContext& MigrationContext) override;
+#endif
 };
 
 #undef UE_API

@@ -7,6 +7,7 @@
 #include "Units/Execution/RigUnit_PrepareForExecution.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigUnit_UserData)
+#define LOCTEXT_NAMESPACE "RigUnit_UserData"
 
 #if WITH_EDITOR
 
@@ -24,6 +25,31 @@ FString FRigDispatch_GetUserData::GetArgumentMetaData(const FName& InArgumentNam
 		}
 	}
 	return FRigDispatchFactory::GetArgumentMetaData(InArgumentName, InMetaDataKey);
+}
+
+FText FRigDispatch_GetUserData::GetArgumentTooltip(const FName& InArgumentName, TRigVMTypeIndex InTypeIndex) const
+{
+	if (InArgumentName == ArgNameSpaceName)
+	{
+		return LOCTEXT("GetUserDataNameSpaceToolTip", "The namespace to look up the argument within");
+	}
+	if (InArgumentName == ArgPathName)
+	{
+		return LOCTEXT("GetUserDataPathToolTip", "The path to the argument within the namespace");
+	}
+	if (InArgumentName == ArgDefaultName)
+	{
+		return LOCTEXT("GetUserDataDefaultToolTip", "The default value for the argument. This is returned if the argument could not be found.");
+	}
+	if (InArgumentName == ArgResultName)
+	{
+		return LOCTEXT("GetUserDataResultToolTip", "The resulting value for the argument. This may be the default value if the argument could not be found.");
+	}
+	if (InArgumentName == ArgFoundName)
+	{
+		return LOCTEXT("GetUserDataFoundToolTip", "A boolean flag indicating if the argument could be found.");
+	}
+	return FRigDispatchFactory::GetArgumentTooltip(InArgumentName, InTypeIndex);
 }
 
 #endif
@@ -129,7 +155,11 @@ void FRigDispatch_GetUserData::Execute(FRigVMExtendedExecuteContext& InContext, 
 				const FString CPPType = RigVMTypeUtils::GetCPPTypeFromProperty(PropertyResult);
 				const FRigVMRegistry& Registry = FRigVMRegistry::Get();
 				const TRigVMTypeIndex ResultTypeIndex = Registry.GetTypeIndexFromCPPType(CPPType);
-				const TRigVMTypeIndex UserDataTypeIndex = Registry.GetTypeIndexFromCPPType(UserData->GetCPPType().ToString());
+
+				// Object type will be null for non-uobjects. We deal with this in PostProcessCPPType
+				UObject* CPPObjectType = RigVMTypeUtils::GetCPPTypeObjectFromProperty(UserData->GetProperty());
+				const FString UserDataCPPType = RigVMTypeUtils::PostProcessCPPType(UserData->GetCPPType().ToString(), CPPObjectType);
+				const TRigVMTypeIndex UserDataTypeIndex = Registry.GetTypeIndexFromCPPType(UserDataCPPType);
 
 				if(Registry.CanMatchTypes(ResultTypeIndex, UserDataTypeIndex, true))
 #endif
@@ -166,6 +196,8 @@ void FRigDispatch_GetUserData::Execute(FRigVMExtendedExecuteContext& InContext, 
 
 FRigUnit_SetupShapeLibraryFromUserData_Execute()
 {
+	bFound = false;
+
 	// this may happen during init
 	if(ExecuteContext.GetEventName().IsNone())
 	{
@@ -206,6 +238,7 @@ FRigUnit_SetupShapeLibraryFromUserData_Execute()
 					{
 						ExecuteContext.OnAddShapeLibraryDelegate.Execute(&ExecuteContext, LibraryName, (UControlRigShapeLibrary*)UserData->GetMemory(), LogShapeLibraries);
 					}
+					bFound = true;
 					return;
 				}
 			}
@@ -238,3 +271,5 @@ FRigUnit_ShapeExists_Execute()
 		Result = ExecuteContext.OnShapeExistsDelegate.Execute(ShapeName);
 	}
 }
+
+#undef LOCTEXT_NAMESPACE

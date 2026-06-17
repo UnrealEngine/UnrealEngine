@@ -10,8 +10,8 @@
 #include "GPUMessaging.h"
 #include "SceneRendererInterface.h"
 #include "SceneExtensions.h"
-#include "ScenePrivate.h"
 #include "RendererPrivateUtils.h"
+#include "ScenePrivateBase.h"
 
 class FRHIGPUBufferReadback;
 class FGPUScene;
@@ -104,9 +104,14 @@ public:
 	 * The (local) VSM is fully cached if it is distant and has been rendered to previously
 	 * "Fully" implies that we know all pages are mapped as well as rendered to (ignoring potential CPU-side object culling).
 	 */
-	inline bool IsFullyCached() const
+	bool IsFullyCached() const
 	{
-		return bIsDistantLight && RenderedFrameNumber >= 0;
+		return LocalCacheKey.bIsDistantLight && RenderedFrameNumber >= 0;
+	}
+
+	bool IsDistantLight() const
+	{
+		return LocalCacheKey.bIsDistantLight;
 	}
 
 	inline bool IsUncached() const { return bIsUncached; }
@@ -124,19 +129,37 @@ public:
 	int32 GetVirtualShadowMapId() const { return VirtualShadowMapId; }
 	int32 GetPrevVirtualShadowMapId() const { return PrevVirtualShadowMapId; }
 
-	void UpdateClipmap(
-		const FVector& LightDirection,
-		int FirstLevel,
-		bool bForceInvalidate,
-		bool bInUseReceiverMask);
+	/**
+	 * Contains attributes which trigger invalidation if any change is detected.
+	 */
+	struct FClipmapCacheKey
+	{
+		bool operator==(const FClipmapCacheKey&) const = default;
+		bool operator!=(const FClipmapCacheKey&) const = default;
 
+		FVector LightDirection;
+		int FirstLevel = 0;
+	};
+
+	void UpdateClipmap(const FClipmapCacheKey& InKey, bool bForceInvalidate, bool bInUseReceiverMask);
+
+	struct FLocalLightCacheKey
+	{
+		bool operator==(const FLocalLightCacheKey&) const = default;
+		bool operator!=(const FLocalLightCacheKey&) const = default;
+
+		FMatrix WorldToLight;
+		FVector PreShadowTranslation;
+		bool bIsDistantLight = false;
+	};
+
+	/**
+	 */
 	void UpdateLocal(
-		const FProjectedShadowInitializer &InCacheKey,
+		const FLocalLightCacheKey& InCacheKey,
 		const FVector& NewLightOrigin,
 		const float NewLightRadius,
-		bool bNewIsDistantLight,
 		bool bForceInvalidate,
-		bool bAllowInvalidation,
 		bool bInUseReceiverMask);
 
 	bool AffectsBounds(const FBoxSphereBounds& Bounds) const
@@ -153,7 +176,6 @@ public:
 	int32 VirtualShadowMapId = INDEX_NONE;
 
 	bool bIsUncached = false;
-	bool bIsDistantLight = false;
 	bool bUseReceiverMask = false;
 
 	// Tracks if this cache entry is being used "this render", i.e. "active". Note that there may be multiple renders per frame in the case of
@@ -174,19 +196,10 @@ public:
 	TArray<FVirtualShadowMapInstanceRange> PrimitiveInstancesToInvalidate;
 
 private:
-	struct FLocalLightCacheKey
-	{
-		FMatrix WorldToLight;
-		FVector PreShadowTranslation;
-	};
-	FLocalLightCacheKey LocalCacheKey;
+	template <typename CacheKeyType>
+	void Update(const CacheKeyType& InKey, bool bForceInvalidate, bool bInUseReceiverMask, CacheKeyType& OutCacheKey);
 
-	struct FClipmapCacheKey
-	{
-		FVector LightDirection;
-		int FirstLevel;
-		int LevelCount;
-	};
+	FLocalLightCacheKey LocalCacheKey;
 	FClipmapCacheKey ClipmapCacheKey;
 
 	// Rough bounds for invalidation culling
@@ -194,33 +207,12 @@ private:
 	float LightRadius = -1.0f;		// Negative means infinite
 };
 
-class FVirtualShadowMapFeedback
-{
-public:
-	FVirtualShadowMapFeedback();
-	~FVirtualShadowMapFeedback();
-
-	struct FReadbackInfo
-	{
-		FRHIGPUBufferReadback* Buffer = nullptr;
-		uint32 Size = 0;
-	};
-
-	void SubmitFeedbackBuffer(FRDGBuilder& GraphBuilder, FRDGBufferRef FeedbackBuffer);
-	FReadbackInfo GetLatestReadbackBuffer();
-
-private:
-	static const int32 MaxBuffers = 3;
-	int32 WriteIndex = 0;
-	int32 NumPending = 0;
-	FReadbackInfo Buffers[MaxBuffers];
-};
-
 // Persistent buffers that we ping pong frame by frame
 struct FVirtualShadowMapArrayFrameData
 {
 	TRefCountPtr<IPooledRenderTarget>			PageTable;
 	TRefCountPtr<IPooledRenderTarget>			PageFlags;
+	TRefCountPtr<IPooledRenderTarget>			PageReceiverMasks;
 
 	TRefCountPtr<FRDGPooledBuffer>				UncachedPageRectBounds;
 	TRefCountPtr<FRDGPooledBuffer>				AllocatedPageRectBounds;
@@ -229,22 +221,14 @@ struct FVirtualShadowMapArrayFrameData
 	TRefCountPtr<IPooledRenderTarget>			PageRequestFlags;
 	TRefCountPtr<FRDGPooledBuffer>				NanitePerformanceFeedback;
 	TRefCountPtr<FRDGPooledBuffer>				ThrottleBuffer;
+	TRefCountPtr<IPooledRenderTarget>			PrevPrefilteredDistantPhysicalPagePoolSeparate;
 	uint64 GetGPUSizeBytes(bool bLogSizes) const;
-};
-
-struct FPhysicalPageMetaData
-{	
-	uint32 Flags;
-	uint32 LastRequestedSceneFrameNumber;
-	uint32 VirtualShadowMapId;
-	uint32 MipLevel;
-	FUintPoint PageAddress;
 };
 
 struct FVirtualShadowMapCacheKey
 {
 	uint32 ViewUniqueID;
-	uint32 LightSceneId;
+	FLightSceneId LightSceneId;
 	uint32 ShadowTypeId;
 
 	inline bool operator==(const FVirtualShadowMapCacheKey& Other) const { return ViewUniqueID == Other.ViewUniqueID && Other.LightSceneId == LightSceneId && Other.ShadowTypeId == ShadowTypeId; }
@@ -283,7 +267,8 @@ public:
 	TRefCountPtr<FRDGPooledBuffer> GetPhysicalPageMetaData() const { return PhysicalPageMetaData; }
 
 	// Called by VirtualShadowMapArray to potentially resize the HZB physical pool
-	TRefCountPtr<IPooledRenderTarget> SetHZBPhysicalPoolSize(FRDGBuilder& GraphBuilder, FIntPoint RequestedSize, int32 RequestedArraySize, const EPixelFormat Format);
+	void SetHZBPhysicalPoolSize(FRDGBuilder& GraphBuilder, FIntPoint RequestedSize, int32 RequestedArraySize, const EPixelFormat Format);
+	TRefCountPtr<IPooledRenderTarget> GetHZBPhysicalPool() const { return HZBPhysicalPagePoolArray; }
 	void FreeHZBPhysicalPool(FRDGBuilder& GraphBuilder);
 
 	// Invalidate the cache for all shadows, causing any pages to be rerendered
@@ -313,7 +298,7 @@ public:
 	 * Finds an existing cache entry and moves to the active set or creates a fresh one.
 	 * TypeIdTag is an arbitrary type ID to make it possible to have more than one shadow map for the same light & view, it is up to the user to make sure there are no collisions.
 	 */
-	TSharedPtr<FVirtualShadowMapPerLightCacheEntry> FindCreateLightCacheEntry(int32 LightSceneId, uint32 ViewUniqueID, uint32 NumShadowMaps, uint32 TypeIdTag = 0u);
+	TSharedPtr<FVirtualShadowMapPerLightCacheEntry> FindCreateLightCacheEntry(FLightSceneId LightSceneId, uint32 ViewUniqueID, uint32 NumShadowMaps, uint32 TypeIdTag = 0u);
 
 	bool IsCacheEnabled();
 	bool IsCacheDataAvailable();
@@ -409,10 +394,7 @@ public:
 		FVirtualShadowMapArrayCacheManager& Manager;
 	};
 
-	void ProcessInvalidations(
-		FRDGBuilder& GraphBuilder,
-		FSceneUniformBuffer &SceneUniformBuffer,
-		FInvalidatingPrimitiveCollector& InvalidatingPrimitiveCollector);
+	void ProcessInvalidations(FRDGBuilder& GraphBuilder, FInvalidatingPrimitiveCollector& InvalidatingPrimitiveCollector);
 
 	uint64 GetGPUSizeBytes(bool bLogSizes) const;
 
@@ -436,11 +418,16 @@ public:
 		return CacheEntries.CreateConstIterator();
 	}
 
-	UE::Renderer::Private::IShadowInvalidatingInstances *GetInvalidatingInstancesInterface() { return &ShadowInvalidatingInstancesImplementation; }
+	UE::Renderer::Private::IShadowInvalidatingInstances* GetInvalidatingInstancesInterface();
+
 	FRDGBufferRef UploadCachePrimitiveAsDynamic(FRDGBuilder& GraphBuilder) const;
 
 	// NOTE: Can move to private after we remove old invalidations path
 	void ReallocatePersistentPrimitiveIndices();
+
+	// TODO: locked to physical pool size
+	FIntPoint GetFilterablePagePoolSizePages() const { return PhysicalPagePool ? (PhysicalPagePool->GetDesc().Extent / FVirtualShadowMap::PageSize) : FIntPoint(0,0); }
+	uint32 GetMaxFilterablePages() const { FIntPoint Size = GetFilterablePagePoolSizePages(); return Size.X * Size.Y; }
 
 	uint32 GetPhysicalMaxWidth();
 private:
@@ -448,7 +435,7 @@ private:
 	/**
 	 * Handle light removal, need to clear out cache entries as the ID may be reused after this.
 	 */
-	void ProcessRemovedLights(const TBitArray<SceneRenderingAllocator>& RemovedLightMask);
+	void ProcessRemovedLights(const FSceneRendererLightBitArray& RemovedLightMask);
 
 	friend class FVirtualShadowMapInvalidationSceneRenderer;
 	friend FVirtualShadowMapArray;
@@ -470,11 +457,10 @@ private:
 	{
 		FVirtualShadowMapUniformParameters* UniformParameters;
 		TRDGUniformBufferRef<FVirtualShadowMapUniformParameters> VirtualShadowMapUniformBuffer;
-		TRDGUniformBufferRef<FSceneUniformParameters> SceneUniformBuffer;
 		FRDGBufferRef AllocatedPageRectBounds;
 	};
 
-	FInvalidationPassCommon GetUniformParametersForInvalidation(FRDGBuilder& GraphBuilder, FSceneUniformBuffer &SceneUniformBuffer) const;
+	FInvalidationPassCommon GetUniformParametersForInvalidation(FRDGBuilder& GraphBuilder) const;
 
 	void SetInvalidateInstancePagesParameters(
 		FRDGBuilder& GraphBuilder,
@@ -587,9 +573,9 @@ public:
 	FVirtualShadowMapInvalidationSceneUpdater(FVirtualShadowMapArrayCacheManager& InCacheManager);
 
 	virtual void PreLightsUpdate(FRDGBuilder& GraphBuilder, const FLightSceneChangeSet& LightSceneChangeSet);
-	virtual void PreSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePreUpdateChangeSet& ChangeSet, FSceneUniformBuffer& SceneUniforms) override;
+	virtual void PreSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePreUpdateChangeSet& ChangeSet) override;
 	virtual void PostSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePostUpdateChangeSet& ChangeSet) override;
-	virtual void PostGPUSceneUpdate(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& SceneUniforms) override;
+	virtual void PostGPUSceneUpdate(FRDGBuilder& GraphBuilder) override;
 
 private:
 	FVirtualShadowMapArrayCacheManager& CacheManager;

@@ -84,37 +84,29 @@ UMaterial* UText3DProjectSettings::GetBaseMaterial(const FText3DMaterialKey& InK
 
 void UText3DProjectSettings::SetScheduleFontFaceGlyphCleanup(bool bInEnabled)
 {
-	if (bScheduleFontFaceGlyphCleanup == bInEnabled)
-	{
-		return;
-	}
-
-	bScheduleFontFaceGlyphCleanup = bInEnabled;
-	OnFontFaceCleanupOptionsChanged();
 }
 
 bool UText3DProjectSettings::GetScheduleFontFaceGlyphCleanup() const
 {
-	return bScheduleFontFaceGlyphCleanup;
+	return false;
 }
 
 void UText3DProjectSettings::SetFontFaceGlyphCleanupPeriod(float InValue)
 {
-	if (FMath::IsNearlyEqual(FontFaceGlyphCleanupPeriod, InValue))
-	{
-		return;
-	}
-
-	FontFaceGlyphCleanupPeriod = InValue;
-	OnFontFaceCleanupOptionsChanged();
 }
 
 float UText3DProjectSettings::GetFontFaceGlyphCleanupPeriod() const
 {
-	return FontFaceGlyphCleanupPeriod;
+	return 0.f;
+}
+
+void UText3DProjectSettings::SetFontFaceGlyphCleanupDelay(float InDelay)
+{
+	FontFaceGlyphCleanupDelay = InDelay;
 }
 
 UText3DProjectSettings::UText3DProjectSettings()
+	: ForceDisableTextCollision(false)
 {
 	// Config
 	CategoryName = TEXT("Text3D");
@@ -148,17 +140,15 @@ UText3DProjectSettings::UText3DProjectSettings()
 	    , TSoftObjectPtr<UMaterial>(FSoftObjectPath(TEXT("/Text3D/Materials/M_Text3DTranslucentUnlit.M_Text3DTranslucentUnlit"))));
 }
 
+void UText3DProjectSettings::PostInitProperties()
+{
+	Super::PostInitProperties();
+	ForceDisableTextCollision.store(bForceDisableTextCollision, std::memory_order_relaxed);
+}
+
 void UText3DProjectSettings::AddMaterial(FText3DMaterialKey&& InKey, TSoftObjectPtr<UMaterial>&& InMaterial)
 {
 	BaseMaterials.Emplace(InKey, InMaterial);
-}
-
-void UText3DProjectSettings::OnFontFaceCleanupOptionsChanged()
-{
-	if (UText3DEngineSubsystem* TextSubsystem = UText3DEngineSubsystem::Get())
-	{
-		TextSubsystem->ScheduleCacheCleanup();
-	}
 }
 
 #if WITH_EDITOR
@@ -177,24 +167,20 @@ void UText3DProjectSettings::PostEditChangeProperty(struct FPropertyChangedEvent
 		GET_MEMBER_NAME_CHECKED(UText3DProjectSettings, bShowOnlyBold),
 		GET_MEMBER_NAME_CHECKED(UText3DProjectSettings, bShowOnlyItalic),
 		GET_MEMBER_NAME_CHECKED(UText3DProjectSettings, bDebugMode),
-	};
-
-	static const TSet<FName> FontFaceCleanupPropertyNames
-	{
-		GET_MEMBER_NAME_CHECKED(UText3DProjectSettings, bScheduleFontFaceGlyphCleanup),
-		GET_MEMBER_NAME_CHECKED(UText3DProjectSettings, FontFaceGlyphCleanupPeriod)
+		GET_MEMBER_NAME_CHECKED(UText3DProjectSettings, FontFaceGlyphCleanupDelay),
+		GET_MEMBER_NAME_CHECKED(UText3DProjectSettings, bUseExistingCharactersAsTemplates),
 	};
 
 	const FName MemberName = InChangeEvent.GetMemberPropertyName();
 
-	if (PropertyNames.Contains(MemberName) || FontFaceCleanupPropertyNames.Contains(MemberName))
+	if (MemberName == GET_MEMBER_NAME_CHECKED(UText3DProjectSettings, bForceDisableTextCollision))
 	{
+		ForceDisableTextCollision.store(bForceDisableTextCollision, std::memory_order_relaxed);
 		Save();
 	}
-
-	if (FontFaceCleanupPropertyNames.Contains(MemberName))
+	else if (PropertyNames.Contains(MemberName))
 	{
-		OnFontFaceCleanupOptionsChanged();
+		Save();
 	}
 }
 
@@ -266,11 +252,23 @@ FName UText3DProjectSettings::GetDebugModePropertyName()
 	return GET_MEMBER_NAME_CHECKED(UText3DProjectSettings, bDebugMode);
 }
 
+FName UText3DProjectSettings::GetDefaultMaterialPropertyName()
+{
+	return GET_MEMBER_NAME_CHECKED(UText3DProjectSettings, DefaultMaterial);
+}
+
 bool UText3DProjectSettings::GetDebugMode() const
 {
 	return bDebugMode;
 }
+#endif
 
+bool UText3DProjectSettings::ShouldForceDisableTextCollision() const
+{
+	return ForceDisableTextCollision.load(std::memory_order_relaxed);
+}
+
+#if WITH_EDITOR
 void UText3DProjectSettings::OpenEditorSettingsWindow() const
 {
 	if (ISettingsModule* SettingsModule = FModuleManager::GetModulePtr<ISettingsModule>(TEXT("Settings")))

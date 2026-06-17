@@ -2,38 +2,53 @@
 
 #include "MetaHumanCollection.h"
 
-#include "MetaHumanCharacterInstance.h"
+#include "MetaHumanInstance.h"
 #include "MetaHumanCharacterPaletteLog.h"
 #include "MetaHumanCharacterPaletteProjectSettings.h"
 #include "MetaHumanCharacterPipelineSpecification.h"
 #include "MetaHumanCollectionEditorPipeline.h"
 #include "MetaHumanCollectionPipeline.h"
 #include "MetaHumanItemPipeline.h"
+#include "MetaHumanUnpackUtilities.h"
 #include "MetaHumanWardrobeItem.h"
 
+#include "ComponentReregisterContext.h"
 #include "Logging/StructuredLog.h"
 #include "Misc/PackageName.h"
+#include "UObject/ObjectSaveContext.h"
 #include "UObject/Package.h"
+#include "UObject/UObjectIterator.h"
 
 bool FMetaHumanCollectionBuiltData::IsValid() const
 {
-	return PaletteBuiltData.ItemBuiltData.Num() > 0;
+	return PaletteBuiltData.ItemBuiltData.View().SortedElements.Num() > 0;
 }
 
 UMetaHumanCollection::UMetaHumanCollection()
 {
-	DefaultInstance = CreateDefaultSubobject<UMetaHumanCharacterInstance>(TEXT("DefaultInstance"));
+#if WITH_EDITORONLY_DATA
+	DefaultInstance = CreateDefaultSubobject<UMetaHumanInstance>(TEXT("DefaultInstance"));
 	// Allow the Default Instance to be referenced from other packages, such as actors in a level
 	DefaultInstance->SetFlags(RF_Public);
 	DefaultInstance->SetMetaHumanCollection(this);
+#endif // WITH_EDITORONLY_DATA
 }
 
-
 #if WITH_EDITOR
+void UMetaHumanCollection::SetQuality(EMetaHumanCharacterPaletteBuildQuality InQuality)
+{
+	if (Quality == InQuality)
+	{
+		// Early-out to avoid clearing built data unnecessarily
+		return;
+	}
+
+	ClearBuiltData();
+	Quality = InQuality;
+}
+
 void UMetaHumanCollection::Build(
 	const FInstancedStruct& BuildInput,
-	EMetaHumanCharacterPaletteBuildQuality Quality,
-	ITargetPlatform* TargetPlatform,
 	const FOnBuildComplete& OnComplete,
 	const TArray<FMetaHumanPinnedSlotSelection>& PinnedSlotSelections,
 	const TArray<FMetaHumanPaletteItemPath>& ItemsToExclude)
@@ -43,6 +58,17 @@ void UMetaHumanCollection::Build(
 	{
 		OnComplete.ExecuteIfBound(EMetaHumanBuildStatus::Failed);
 		return;
+	}
+
+	// Give the pipeline a chance to validate and fix up the Collection before building.
+	{
+		UMetaHumanCollectionEditorPipeline* MutableEditorPipeline = Pipeline->GetMutableEditorPipeline();
+		if (!MutableEditorPipeline
+			|| !MutableEditorPipeline->ValidateCollection(this))
+		{
+			OnComplete.ExecuteIfBound(EMetaHumanBuildStatus::Failed);
+			return;
+		}
 	}
 
 	TArray<FMetaHumanPaletteItemPath> LocalItemsToExclude;
@@ -139,67 +165,141 @@ void UMetaHumanCollection::Build(
 	TArray<FMetaHumanPinnedSlotSelection> SortedPinnedSlotSelections = PinnedSlotSelections;
 	SortedPinnedSlotSelections.Sort([](const FMetaHumanPinnedSlotSelection& A, const FMetaHumanPinnedSlotSelection& B) { return A.Selection < B.Selection; });
 
-	UObject* OuterForGeneratedObjects = this;
-	// we use the transient package for the outer in preview builds, to avoid dirtying the collection
-	if (Quality == EMetaHumanCharacterPaletteBuildQuality::Preview)
+	TOptional<EMetaHumanBuildStatus> BuildStatus;
+
+	const UMetaHumanCollectionEditorPipeline::FBuildCollectionParams Params
 	{
-		OuterForGeneratedObjects = GetTransientPackage();
-	}
+		.Collection = this,
+		.OuterForGeneratedAssets = this,
+		.SortedPinnedSlotSelections = SortedPinnedSlotSelections,
+		.SortedItemsToExclude = LocalItemsToExclude,
+		.BuildInput = BuildInput,
+	};
 
-
-	Pipeline->GetEditorPipeline()->BuildCollection(
-		this,
-		OuterForGeneratedObjects,
-		SortedPinnedSlotSelections,
-		LocalItemsToExclude,
-		BuildInput,
-		Quality,
-		TargetPlatform,
-		UMetaHumanCollectionEditorPipeline::FOnBuildComplete::CreateWeakLambda(this, 
-			[this, OnComplete, TargetPlatform, Quality, SortedPinnedSlotSelections](EMetaHumanBuildStatus Status, TSharedPtr<FMetaHumanCollectionBuiltData> BuiltData)
+	const UMetaHumanCollectionEditorPipeline::FOnBuildComplete OnBuildCollectionComplete = UMetaHumanCollectionEditorPipeline::FOnBuildComplete::CreateWeakLambda(
+		this, 
+		[this, OnComplete, SortedPinnedSlotSelections, &BuildStatus](EMetaHumanBuildStatus Status, TSharedPtr<FMetaHumanCollectionBuiltData> InBuiltData)
+		{
+			if (InBuiltData.IsValid())
 			{
-				if (BuiltData.IsValid())
-				{
-					// Overwrite these to ensure they're set to the values that were passed into 
-					// BuildCollection.
-					BuiltData->Quality = Quality;
-					// Note that SortedPinnedSlotSelections may reference UObjects, but is not 
-					// visible to the GC while stored in the lambda capture. This will need to be 
-					// addressed when we make building properly async.
-					BuiltData->SortedPinnedSlotSelections = SortedPinnedSlotSelections;
+				// Note that SortedPinnedSlotSelections may reference UObjects, but is not 
+				// visible to the GC while stored in the lambda capture. This will need to be 
+				// addressed when we make building properly async.
+				InBuiltData->SortedPinnedSlotSelections = SortedPinnedSlotSelections;
 
-					SetBuiltData(Quality, MoveTemp(*BuiltData));
+				BuiltData = MoveTemp(*InBuiltData);
+				bIsUnpacked = false;
+
+				// Clear out any old built data objects by marking them transient
+				UE::MetaHuman::UnpackUtilities::MarkUnreferencedSubobjectsAsTransient(this);
+
+				MarkPackageDirty();
+			}
+
+			OnComplete.ExecuteIfBound(Status);
+
+			if (Status == EMetaHumanBuildStatus::Succeeded)
+			{
+				// Notify any in-memory MetaHuman Instances that reference this Collection that
+				// their assembly output is now stale.
+				//
+				// Done before broadcasting delegates so that dependent Instances are in a safe
+				// state before the delegate listeners have the chance to look at them.
+				for (TObjectIterator<UMetaHumanInstance> It; It; ++It)
+				{
+					UMetaHumanInstance* const Instance = *It;
+					if (!Instance
+						|| Instance->HasAnyFlags(RF_ClassDefaultObject)
+						|| Instance->GetMetaHumanCollection() != this)
+					{
+						continue;
+					}
+
+					Instance->ClearAssemblyOutput();
+					Instance->NotifyAssemblyOutputInvalidated();
 				}
 
-				OnComplete.ExecuteIfBound(Status);
+				PRAGMA_DISABLE_DEPRECATION_WARNINGS
+				OnPaletteBuilt.Broadcast(Quality);
+				PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-				if (Status == EMetaHumanBuildStatus::Succeeded)
-				{
-					OnPaletteBuilt.Broadcast(Quality);
-				}
-			}));
+				OnCollectionBuilt.Broadcast();
+			}
+
+			BuildStatus = Status;
+		});
+
+	Pipeline->GetEditorPipeline()->BuildCollection(Params, OnBuildCollectionComplete);
+
+	// For now, we rely on BuildCollection completing synchronously.
+	//
+	// In future, there will be proper support for async builds and a synchronisation mechanism to
+	// handle functions such as SetQuality being called during a build.
+	check(BuildStatus.IsSet());
+}
+
+void UMetaHumanCollection::Build(
+	const FInstancedStruct& BuildInput,
+	EMetaHumanCharacterPaletteBuildQuality InQuality,
+	ITargetPlatform* TargetPlatform,
+	const FOnBuildComplete& OnComplete,
+	const TArray<FMetaHumanPinnedSlotSelection>& PinnedSlotSelections,
+	const TArray<FMetaHumanPaletteItemPath>& ItemsToExclude)
+{
+	Build(BuildInput, OnComplete, PinnedSlotSelections, ItemsToExclude);
+}
+
+void UMetaHumanCollection::ClearBuiltData()
+{
+	BuiltData = FMetaHumanCollectionBuiltData();
+	bIsUnpacked = false;
+}
+
+void UMetaHumanCollection::RefreshBuildCacheGuid()
+{
+	BuildCacheGuid = FGuid::NewGuid();
 }
 
 void UMetaHumanCollection::UnpackAssets(const FOnMetaHumanCharacterAssetsUnpacked& OnComplete)
 {
-	if (!Pipeline
-		|| !Pipeline->GetEditorPipeline())
+	if (bIsUnpacked)
 	{
+		UE_LOGFMT(LogMetaHumanCharacterPalette, Error, "Failed to unpack assets from Collection {Collection}: Already unpacked", GetPathName());
+
 		OnComplete.ExecuteIfBound(EMetaHumanCharacterAssetsUnpackResult::Failed);
 		return;
 	}
 
-	Pipeline->GetEditorPipeline()->UnpackCollectionAssets(this, ProductionBuiltData, UMetaHumanCharacterEditorPipeline::FOnUnpackComplete::CreateWeakLambda(
+	if (!Pipeline
+		|| !Pipeline->GetEditorPipeline())
+	{
+		UE_LOGFMT(LogMetaHumanCharacterPalette, Error, "Failed to unpack assets from Collection {Collection}: No pipeline is set", GetPathName());
+
+		OnComplete.ExecuteIfBound(EMetaHumanCharacterAssetsUnpackResult::Failed);
+		return;
+	}
+
+	// Unpacking assets causes a lot of calls to LoadPackage to look for existing packages on disk.
+	//
+	// LoadPackage includes a FGlobalComponentReregisterContext, which is an expensive operation, 
+	// so to avoid repeatedly hitting this during unpacking, we do it once here and the inner 
+	// FGlobalComponentReregisterContexts will be no-ops.
+	FGlobalComponentReregisterContext ComponentReregisterContext;
+
+	Pipeline->GetEditorPipeline()->UnpackCollectionAssets(this, BuiltData, UMetaHumanCharacterEditorPipeline::FOnUnpackComplete::CreateWeakLambda(
 		this,
 		[OnComplete, this](EMetaHumanBuildStatus Result)
 		{
 			if (Result == EMetaHumanBuildStatus::Failed)
 			{
+				UE_LOGFMT(LogMetaHumanCharacterPalette, Error, "Failed to unpack assets from Collection {Collection}: Pipeline reported failure", GetPathName());
+
 				OnComplete.ExecuteIfBound(EMetaHumanCharacterAssetsUnpackResult::Failed);
 				return;
 			}
 
 			bIsUnpacked = true;
+			MarkPackageDirty();
 
 			OnComplete.ExecuteIfBound(EMetaHumanCharacterAssetsUnpackResult::Succeeded);
 		}));
@@ -222,7 +322,7 @@ void UMetaHumanCollection::SetDefaultPipeline()
 	}
 }
 
-void UMetaHumanCollection::SetPipeline(TNotNull<UMetaHumanCollectionPipeline*> InPipeline)
+void UMetaHumanCollection::SetPipeline(UMetaHumanCollectionPipeline* InPipeline)
 {		
 	Pipeline = InPipeline;
 
@@ -232,7 +332,7 @@ void UMetaHumanCollection::SetPipeline(TNotNull<UMetaHumanCollectionPipeline*> I
 	//
 	// We could require callers to do this instead, but that is more error prone and doesn't have
 	// any benefits other than being conceptually more correct.
-	if (!Pipeline->GetEditorPipeline())
+	if (Pipeline && !Pipeline->GetEditorPipeline())
 	{
 		Pipeline->SetDefaultEditorPipeline();
 	}
@@ -260,12 +360,109 @@ const UMetaHumanCharacterEditorPipeline* UMetaHumanCollection::GetPaletteEditorP
 	return GetEditorPipeline();
 }
 
-#endif // WITH_EDITOR
+bool UMetaHumanCollection::TryRemoveItem(const FMetaHumanPaletteItemKey& ExistingKey)
+{
+	if (!Super::TryRemoveItem(ExistingKey))
+	{
+		return false;
+	}
+
+	// Remove any slot selections that rely on this item from the Default Instance.
+	//
+	// Note that there could still be other Instances that will now have "dangling" selections of 
+	// this item. These will still need to be handled gracefully, but at least the Default Instance
+	// will be in a clean state.
+
+	const FMetaHumanPaletteItemPath ExistingItemPath(ExistingKey);
+
+	TArray<FMetaHumanPipelineSlotSelection> SelectionsToRemove;
+	for (const FMetaHumanPipelineSlotSelectionData& SelectionData : DefaultInstance->GetSlotSelectionData())
+	{
+		if (SelectionData.Selection.GetSelectedItemPath().IsEqualOrChildPathOf(ExistingItemPath))
+		{
+			SelectionsToRemove.Add(SelectionData.Selection);
+		}
+	}
+
+	for (const FMetaHumanPipelineSlotSelection& Selection : SelectionsToRemove)
+	{
+		DefaultInstance->TryRemoveSlotSelection(Selection);
+	}
+
+	return true;
+}
+
+bool UMetaHumanCollection::TryImportWardrobeItem(FName SlotName, TNotNull<const UMetaHumanWardrobeItem*> SourceWardrobeItem, FMetaHumanPaletteItemKey& OutNewItemKey)
+{
+	UMetaHumanCollectionEditorPipeline* EditorPipeline = Pipeline ? Pipeline->GetMutableEditorPipeline() : nullptr;
+	if (!EditorPipeline)
+	{
+		return false;
+	}
+
+	FMetaHumanCharacterPaletteItem NewItem;
+	if (!EditorPipeline->TryCreateItemForImport(this, SlotName, SourceWardrobeItem, NewItem))
+	{
+		return false;
+	}
+
+	if (!NewItem.WardrobeItem)
+	{
+		UE_LOGFMT(LogMetaHumanCharacterPalette, Error, "TryImportWardrobeItem: TryCreateItemForImport returned an item with no WardrobeItem");
+		return false;
+	}
+
+	if (NewItem.WardrobeItem->IsExternal())
+	{
+		UE_LOGFMT(LogMetaHumanCharacterPalette, Error,
+			"TryImportWardrobeItem: TryCreateItemForImport returned an external WardrobeItem. Imported items must be internal, i.e. have the Collection as their Outer.");
+		return false;
+	}
+
+	NewItem.Variation = GenerateUniqueVariationName(NewItem.GetItemKey());
+	NewItem.DisplayName = NewItem.GetOrGenerateDisplayName();
+
+	if (!TryAddItem(NewItem))
+	{
+		UE_LOGFMT(LogMetaHumanCharacterPalette, Error, "TryImportWardrobeItem: Failed to add imported item to Collection");
+		return false;
+	}
+
+	OutNewItemKey = NewItem.GetItemKey();
+	return true;
+}
+
+void UMetaHumanCollection::CopyContentsFrom(TNotNull<const UMetaHumanCollection*> Other)
+{
+	ClearBuiltData();
+
+	// Save this collection into the transaction buffer after clearing built data, as it may be large
+	Modify();
+
+	CopyContentsFromPalette(Other);
+
+	// Pipeline shouldn't be nullptr for collections that are in use, but handle it just in case
+	if (Other->GetPipeline())
+	{
+		Pipeline = DuplicateObject<UMetaHumanCollectionPipeline>(Other->GetPipeline(), this);
+	}
+	else
+	{
+		Pipeline = nullptr;
+	}
+
+	DefaultInstance->CopyContentsFrom(Other->DefaultInstance);
+	DefaultInstance->SetMetaHumanCollection(this);
+
+	BuildCacheGuid = Other->BuildCacheGuid;
+}
 
 UMetaHumanCollectionPipeline* UMetaHumanCollection::GetMutablePipeline()
 {
 	return Pipeline;
 }
+
+#endif // WITH_EDITOR
 	
 const UMetaHumanCollectionPipeline* UMetaHumanCollection::GetPipeline() const
 {
@@ -277,57 +474,74 @@ const UMetaHumanCharacterPipeline* UMetaHumanCollection::GetPalettePipeline() co
 	return GetPipeline();
 }
 
-const FMetaHumanCollectionBuiltData& UMetaHumanCollection::GetBuiltData(EMetaHumanCharacterPaletteBuildQuality Quality) const
+const FMetaHumanCollectionBuiltData& UMetaHumanCollection::GetBuiltData() const
 {
-#if WITH_EDITORONLY_DATA
-	switch (Quality)
-	{
-		case EMetaHumanCharacterPaletteBuildQuality::Production:
-			return ProductionBuiltData;
-
-		case EMetaHumanCharacterPaletteBuildQuality::Preview:
-			return PreviewBuiltData;
-
-		default:
-			checkNoEntry();
-	}
-#else
-	check(Quality == EMetaHumanCharacterPaletteBuildQuality::Production);
-#endif
-
-	return ProductionBuiltData;
+	return BuiltData;
 }
 
-TNotNull<UMetaHumanCharacterInstance*> UMetaHumanCollection::GetMutableDefaultInstance()
+const FMetaHumanCollectionBuiltData& UMetaHumanCollection::GetBuiltData(EMetaHumanCharacterPaletteBuildQuality InQuality) const
 {
-	return DefaultInstance;
+	return BuiltData;
 }
 
-TNotNull<const UMetaHumanCharacterInstance*> UMetaHumanCollection::GetDefaultInstance() const
+EMetaHumanCharacterPaletteBuildQuality UMetaHumanCollection::GetQuality() const
 {
-	return DefaultInstance;
+	return Quality;
 }
-
-#if WITH_EDITORONLY_DATA
-void UMetaHumanCollection::SetBuiltData(EMetaHumanCharacterPaletteBuildQuality Quality, FMetaHumanCollectionBuiltData&& Data)
-{
-	switch (Quality)
-	{
-		case EMetaHumanCharacterPaletteBuildQuality::Production:
-			ProductionBuiltData = MoveTemp(Data);
-			break;
-
-		case EMetaHumanCharacterPaletteBuildQuality::Preview:
-			PreviewBuiltData = MoveTemp(Data);
-			break;
-
-		default:
-			checkNoEntry();
-	}
-}
-#endif // WITH_EDITORONLY_DATA
 
 #if WITH_EDITOR
+
+TNotNull<const UMetaHumanInstance*> UMetaHumanCollection::GetDefaultInstance() const
+{
+	return DefaultInstance;
+}
+
+TArray<UClass*> UMetaHumanCollection::GetDisallowedPipelineClasses() const
+{
+	static const FName MetaHumanCreatorOnlyTag(TEXT("MetaHumanCreatorOnly"));
+
+	TArray<UClass*> Disallowed;
+	for (TObjectIterator<UClass> ClassIt; ClassIt; ++ClassIt)
+	{
+		UClass* Class = *ClassIt;
+		if (Class->IsChildOf(UMetaHumanCollectionPipeline::StaticClass())
+			&& Class->HasMetaData(MetaHumanCreatorOnlyTag))
+		{
+			Disallowed.Add(Class);
+		}
+	}
+
+	return Disallowed;
+}
+
+TNotNull<UMetaHumanInstance*> UMetaHumanCollection::GetMutableDefaultInstance()
+{
+	return DefaultInstance;
+}
+
+void UMetaHumanCollection::PostInitProperties()
+{
+	Super::PostInitProperties();
+
+	if (!IsTemplate())
+	{
+		BuildCacheGuid = FGuid::NewGuid();
+	}
+}
+
+void UMetaHumanCollection::PreSave(FObjectPreSaveContext ObjectSaveContext)
+{
+	if (Quality == EMetaHumanCharacterPaletteBuildQuality::Preview)
+	{
+		UE_LOGFMT(LogMetaHumanCharacterPalette, Error, "MetaHuman Collection {Name} is set to Preview quality. Preview quality Collections should not be saved or cooked.",
+			GetPathName());
+
+		// Clear out the Preview built data so that it doesn't get saved if the save goes ahead
+		ClearBuiltData();
+	}
+	
+	Super::PreSave(ObjectSaveContext);
+}
 
 void UMetaHumanCollection::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
@@ -357,7 +571,7 @@ TArray<FMetaHumanPipelineSlotSelectionData> UMetaHumanCollection::PropagateVirtu
 		}
 
 		if (!Item.WardrobeItem
-			|| !Item.WardrobeItem->PrincipalAsset)
+			|| Item.WardrobeItem->PrincipalAsset.IsNull())
 		{
 			// Drop the selection if the item isn't valid
 			continue;
@@ -416,3 +630,12 @@ FString UMetaHumanCollection::GetUnpackFolder() const
 }
 
 #endif // WITH_EDITORONLY_DATA
+
+#if WITH_EDITOR
+void UMetaHumanCollection::OnItemsModified()
+{
+	// The built data is invalid as soon as any items are modified on the Collection
+	ClearBuiltData();
+}
+
+#endif // WITH_EDITOR

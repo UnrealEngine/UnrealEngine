@@ -16,6 +16,11 @@ public:
 	// UAssetDefinition Begin
 	virtual FText GetAssetDisplayName() const override { return NSLOCTEXT("AssetTypeActions", "FAssetTypeActions_CompositeDataTable", "Composite Data Table"); }
 	virtual TSoftClassPtr<UObject> GetAssetClass() const override { return UCompositeDataTable::StaticClass(); }
+	virtual TConstArrayView<FAssetCategoryPath> GetAssetCategories() const override
+	{
+		static const TArray<FAssetCategoryPath> Categories = { FAssetCategoryPath(EAssetCategoryPaths::Data, NSLOCTEXT("AssetDefinition", "CompositeDataTable", "Data Table"), ECategoryMenuType::Section) };
+		return Categories;
+	}
 	virtual bool CanImport() const override { return false; }
 	// UAssetDefinition End
 };

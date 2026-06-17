@@ -32,7 +32,7 @@
 #include "PropertyHandle.h"
 #include "RBF/RBFSolver.h"
 #include "SCurveEditor.h"
-#include "SSearchableComboBox.h"
+#include "Widgets/Input/SSearchableComboBox.h"
 #include "SlotBase.h"
 #include "Styling/AppStyle.h"
 #include "Templates/Casts.h"

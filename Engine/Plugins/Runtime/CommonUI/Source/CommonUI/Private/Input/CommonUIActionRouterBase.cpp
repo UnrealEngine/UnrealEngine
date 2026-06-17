@@ -328,17 +328,17 @@ void UCommonUIActionRouterBase::Initialize(FSubsystemCollectionBase& Collection)
 		{
 			AnalogCursor = MakeAnalogCursor();
 			PostAnalogCursorCreate();
+			AnalogCursor->GetOnVirtualPointerEnabledChanged().AddUObject(this, &UCommonUIActionRouterBase::HandleVirtualPointerEnabled);
 
 			if (bCheckGameViewportClientValid && !GEngine->GameViewportClientClass->IsChildOf<UCommonGameViewportClient>())
 			{
-				UE_LOG(LogUIActionRouter, Error,
-					TEXT("Using CommonUI without a CommonGameViewportClient derived game viewport client. CommonUI Input routing will not function correctly.\n")
-					TEXT("To disable this warning set CommonUI.Debug.CheckGameViewportClientValid=0 under [SystemSettings] in your project's DefaultEngine.ini."));
+				UE_LOGF(LogUIActionRouter, Error,
+					"Using CommonUI without a CommonGameViewportClient derived game viewport client. CommonUI Input routing will not function correctly.\n" "To disable this warning set CommonUI.Debug.CheckGameViewportClientValid=0 under [SystemSettings] in your project's DefaultEngine.ini.");
 			}
 		}
 		else
 		{
-			UE_LOG(LogUIActionRouter, Warning, TEXT("Input system not initialized before action router!"));
+			UE_LOGF(LogUIActionRouter, Warning, "Input system not initialized before action router!");
 		}
 
 		FSlateApplication::Get().OnFocusChanging().AddUObject(this, &UCommonUIActionRouterBase::HandleSlateFocusChanging);
@@ -374,6 +374,12 @@ void UCommonUIActionRouterBase::Deinitialize()
 
 		SlateApplication.OnFocusChanging().RemoveAll(this);
 		SlateApplication.UnregisterInputPreProcessor(AnalogCursor);
+		if (AnalogCursor.IsValid())
+		{
+			AnalogCursor->GetOnVirtualPointerEnabledChanged().RemoveAll(this);
+			AnalogCursor->Deinitialize();
+			AnalogCursor.Reset();
+		}
 
 #if WITH_EDITOR
 		ULocalPlayer* LocalPlayer = GetLocalPlayer();
@@ -397,7 +403,7 @@ bool UCommonUIActionRouterBase::ShouldCreateSubsystem(UObject* Outer) const
 	TArray<UClass*> ChildClasses;
 	GetDerivedClasses(GetClass(), ChildClasses, false);
 
-	UE_LOG(LogUIActionRouter, Display, TEXT("Found %i derived classes when attemping to create action router (%s)"), ChildClasses.Num(), *GetClass()->GetName());
+	UE_LOGF(LogUIActionRouter, Display, "Found %i derived classes when attemping to create action router (%ls)", ChildClasses.Num(), *GetClass()->GetName());
 
 	// Only create an instance if there is no override implementation defined elsewhere
 	return ChildClasses.Num() == 0;
@@ -416,9 +422,16 @@ void UCommonUIActionRouterBase::SetIsActivatableTreeEnabled(bool bInIsTreeEnable
 	}
 }
 
-void UCommonUIActionRouterBase::RegisterScrollRecipient(const UWidget& ScrollableWidget)
+void UCommonUIActionRouterBase::RegisterScrollRecipient(const UWidget& ScrollableWidget, UWidget* OwningNodeWidget)
 {
-	if (FActivatableTreeNodePtr OwnerNode = FindOwningNode(ScrollableWidget))
+	if (OwningNodeWidget)
+	{
+		if (FActivatableTreeNodePtr OwnerNode = FindOwningNode(*OwningNodeWidget))
+		{
+			OwnerNode->AddScrollRecipient(ScrollableWidget);
+		}
+	}
+	else if (FActivatableTreeNodePtr OwnerNode = FindOwningNode(ScrollableWidget))
 	{
 		OwnerNode->AddScrollRecipient(ScrollableWidget);
 	}
@@ -428,9 +441,16 @@ void UCommonUIActionRouterBase::RegisterScrollRecipient(const UWidget& Scrollabl
 	}
 }
 
-void UCommonUIActionRouterBase::UnregisterScrollRecipient(const UWidget& ScrollableWidget)
+void UCommonUIActionRouterBase::UnregisterScrollRecipient(const UWidget& ScrollableWidget, UWidget* OwningNodeWidget)
 {
-	if (FActivatableTreeNodePtr OwnerNode = FindOwningNode(ScrollableWidget))
+	if (OwningNodeWidget)
+	{
+		if (FActivatableTreeNodePtr OwnerNode = FindOwningNode(*OwningNodeWidget))
+		{
+			OwnerNode->RemoveScrollRecipient(ScrollableWidget);
+		}
+	}
+	else if (FActivatableTreeNodePtr OwnerNode = FindOwningNode(ScrollableWidget))
 	{
 		OwnerNode->RemoveScrollRecipient(ScrollableWidget);
 	}
@@ -735,6 +755,28 @@ bool UCommonUIActionRouterBase::IsWidgetInActiveRoot(const UCommonActivatableWid
 	return false;
 }
 
+bool UCommonUIActionRouterBase::IsWidgetInLeafmostNodeHierarchy(const UWidget& Widget) const
+{
+	FActivatableTreeRootPtr RootNode = ActiveRootNode ? ActiveRootNode : FindActiveActionDomainRootNode();
+	if (!RootNode)
+	{
+		return false;
+	}
+
+	return RootNode->IsWidgetInLeafmostNodeHierarchy(Widget);
+}
+
+UCommonActivatableWidget* UCommonUIActionRouterBase::GetLeafmostActivatableWidget() const
+{
+	FActivatableTreeRootPtr RootNode = ActiveRootNode ? ActiveRootNode : FindActiveActionDomainRootNode();
+	if (!RootNode)
+	{
+		return nullptr;
+	}
+
+	return RootNode->GetLeafmostActivatableWidget();
+}
+
 void UCommonUIActionRouterBase::NotifyUserWidgetConstructed(const UCommonUserWidget& Widget)
 {
 	check(Widget.GetCachedWidget().IsValid());
@@ -826,7 +868,9 @@ bool UCommonUIActionRouterBase::ShouldAlwaysShowCursor() const
 	{
 		bUsingMouseForTouch |= GameViewportClient->GetUseMouseForTouch();
 	}
-	return bAlwaysShowCursor || bUsingMouseForTouch;
+	bool bVirtualPointerEnabled = AnalogCursor.IsValid() ? AnalogCursor->IsVirtualPointerEnabled() : false;
+
+	return bAlwaysShowCursor || bUsingMouseForTouch || bVirtualPointerEnabled;
 }
 
 ECommonInputMode UCommonUIActionRouterBase::GetActiveInputMode(ECommonInputMode DefaultInputMode) const
@@ -836,7 +880,17 @@ ECommonInputMode UCommonUIActionRouterBase::GetActiveInputMode(ECommonInputMode 
 
 EMouseCaptureMode UCommonUIActionRouterBase::GetActiveMouseCaptureMode(EMouseCaptureMode DefaultMouseCapture) const
 {
-	return ActiveInputConfig.IsSet() ? ActiveInputConfig.GetValue().GetMouseCaptureMode() : DefaultMouseCapture;
+	EMouseCaptureMode Mode = ActiveInputConfig.IsSet() ? ActiveInputConfig.GetValue().GetMouseCaptureMode() : DefaultMouseCapture;
+	
+	const bool bVirtualPointerEnabled = AnalogCursor.IsValid() ? AnalogCursor->IsVirtualPointerEnabled() : false;
+	if (bVirtualPointerEnabled && Mode == EMouseCaptureMode::CapturePermanently)
+	{
+		// While VP is enabled, mouse-up releases capture each click, so plain CapturePermanently drops
+		// every subsequent mouse-down in FSceneViewport (HasMouseCapture()=false on entry).
+		Mode = EMouseCaptureMode::CapturePermanently_IncludingInitialMouseDown;
+	}
+
+	return Mode;
 }
 
 void UCommonUIActionRouterBase::HandleRootWidgetSlateReleased(TWeakPtr<FActivatableTreeRoot> WeakRoot)
@@ -871,7 +925,27 @@ void UCommonUIActionRouterBase::HandleRootWidgetSlateReleased(TWeakPtr<FActivata
 
 		if (RootNodes.Num() == 0)
 		{
-			ActiveInputConfig.Reset();
+			// Clear any input locks before clearing our active config so they don't leak
+			if (ActiveInputConfig.IsSet())
+			{
+				if (ULocalPlayer* LocalPlayer = GetLocalPlayer())
+				{
+					if (APlayerController* PC = LocalPlayer->GetPlayerController(GetWorld()))
+					{
+						if (ActiveInputConfig->bIgnoreMoveInput)
+						{
+							PC->SetIgnoreMoveInput(false);
+						}
+
+						if (ActiveInputConfig->bIgnoreLookInput)
+						{
+							PC->SetIgnoreLookInput(false);
+						}
+					}
+				}
+				ActiveInputConfig.Reset();
+			}
+
 			RefreshActionDomainLeafNodeConfig();
 		}
 	}
@@ -958,7 +1032,7 @@ void UCommonUIActionRouterBase::HandleRootNodeDeactivated(TWeakPtr<FActivatableT
 	{
 		if (bWarnAllWidgetsDeactivated)
 		{
-			UE_LOG(LogUIActionRouter, Warning, TEXT("All widgets deactivated. Existing input config set: %s"),
+			UE_LOGF(LogUIActionRouter, Warning, "All widgets deactivated. Existing input config set: %ls",
 				ActiveInputConfig.IsSet() ? TEXT("Yes - the current input config is lingering from a deactivated widget.") : TEXT("No."));
 		}
 
@@ -1007,6 +1081,11 @@ void UCommonUIActionRouterBase::HandlePostGarbageCollect()
 			}
 		}
 	}
+}
+
+void UCommonUIActionRouterBase::HandleVirtualPointerEnabled(bool bEnabled)
+{
+	RefreshUIInputConfig();
 }
 
 const UCommonInputActionDomainTable* UCommonUIActionRouterBase::GetActionDomainTable() const
@@ -1152,7 +1231,7 @@ void UCommonUIActionRouterBase::DebugDumpActionDomainRootNodes(int32 UserIndex, 
 		}
 	}
 	ActionDomainsOutputStr.Append(TEXT("\n******** End Debugging ActionDomainRootNodes ********\n"));
-	UE_LOG(LogUIActionRouter, Display, TEXT("Dumping ActionDomainRootNodes for LocalPlayer [User %d, ControllerId %d]:\n%s\n"), UserIndex, ControllerId, *ActionDomainsOutputStr);
+	UE_LOGF(LogUIActionRouter, Display, "Dumping ActionDomainRootNodes for LocalPlayer [User %d, ControllerId %d]:\n%ls\n", UserIndex, ControllerId, *ActionDomainsOutputStr);
 }
 
 void UCommonUIActionRouterBase::ProcessRebuiltWidgets()
@@ -1580,7 +1659,7 @@ void UCommonUIActionRouterBase::UpdateLeafNodeAndConfig(FActivatableTreeRootPtr 
 			// We're updating both the leaf node and it's config if we're the active root.
 			if (!DesiredRoot->UpdateLeafmostActiveNode(DesiredLeafNode))
 			{
-				UE_LOG(LogUIActionRouter, Warning, TEXT("LeafmostActiveNode not updated."));
+				UE_LOGF(LogUIActionRouter, Warning, "LeafmostActiveNode not updated.");
 			}
 		}
 		else
@@ -1738,7 +1817,7 @@ void UCommonUIActionRouterBase::SetActiveUIInputConfig(const FUIInputConfig& New
 		}
 		FString InputConfigTrace = Builder.ToString();
 
-		UE_LOG(LogUIActionRouter, Log, TEXT("%s"), *InputConfigTrace);
+		UE_LOGF(LogUIActionRouter, Log, "%ls", *InputConfigTrace);
 		if (bTraceConfigOnScreen)
 		{
 			uint64 OnScreenTraceKey = 202013;
@@ -1788,8 +1867,8 @@ void UCommonUIActionRouterBase::ApplyUIInputConfig(const FUIInputConfig& NewConf
 {
 	if (bForceRefresh || NewConfig != ActiveInputConfig.GetValue())
 	{
-		UE_LOG(LogUIActionRouter, Display, TEXT("UIInputConfig being changed. bForceRefresh: %d, UserIndex: %d"), bForceRefresh ? 1 : 0, GetLocalPlayerIndex());
-		UE_LOG(LogUIActionRouter, Display, TEXT("\tInputMode: Previous (%s), New (%s)"),
+		UE_LOGF(LogUIActionRouter, Display, "UIInputConfig being changed. bForceRefresh: %d, UserIndex: %d", bForceRefresh ? 1 : 0, GetLocalPlayerIndex());
+		UE_LOGF(LogUIActionRouter, Display, "\tInputMode: Previous (%ls), New (%ls)",
 			ActiveInputConfig.IsSet() ? *StaticEnum<ECommonInputMode>()->GetValueAsString(ActiveInputConfig->GetInputMode()) : TEXT("None"), *StaticEnum<ECommonInputMode>()->GetValueAsString(NewConfig.GetInputMode()));
 
 		const ECommonInputMode PreviousInputMode = GetActiveInputMode();
@@ -1806,12 +1885,15 @@ void UCommonUIActionRouterBase::ApplyUIInputConfig(const FUIInputConfig& NewConf
 			{
 				if (APlayerController* PC = LocalPlayer.GetPlayerController(GetWorld()))
 				{
-					if (!OldConfig.IsSet() || OldConfig.GetValue().bIgnoreMoveInput != NewConfig.bIgnoreMoveInput)
+					// Ensure we don't ever call SetIgnoreMoveInput(false) unless we previously called SetIgnoreMoveInput(true)
+					const bool bOldIgnoreMoveValue = OldConfig.IsSet() && OldConfig.GetValue().bIgnoreMoveInput;
+					if (bOldIgnoreMoveValue != NewConfig.bIgnoreMoveInput)
 					{
 						PC->SetIgnoreMoveInput(NewConfig.bIgnoreMoveInput);						
 					}
-					
-					if (!OldConfig.IsSet() || OldConfig.GetValue().bIgnoreLookInput != NewConfig.bIgnoreLookInput)
+					// Ensure we don't ever call SetIgnoreLookInput(false) unless we previously called SetIgnoreLookInput(true)
+					const bool bOldIgnoreLookValue = OldConfig.IsSet() && OldConfig.GetValue().bIgnoreLookInput;
+					if (bOldIgnoreLookValue != NewConfig.bIgnoreLookInput)
 					{
 						PC->SetIgnoreLookInput(NewConfig.bIgnoreLookInput);						
 					}
@@ -1825,7 +1907,7 @@ void UCommonUIActionRouterBase::ApplyUIInputConfig(const FUIInputConfig& NewConf
 
 					const bool bWasCursorHidden = !PC->ShouldShowMouseCursor();
 
-					GameViewportClient->SetMouseCaptureMode(NewConfig.GetMouseCaptureMode());
+					GameViewportClient->SetMouseCaptureMode(GetActiveMouseCaptureMode()); // ActiveInputConfig has already been updated with NewConfig
 					GameViewportClient->SetHideCursorDuringCapture(NewConfig.HideCursorDuringViewportCapture() && !ShouldAlwaysShowCursor());
 					GameViewportClient->SetMouseLockMode(NewConfig.GetMouseLockMode());
 
@@ -1900,24 +1982,24 @@ void UCommonUIActionRouterBase::ApplyUIInputConfig(const FUIInputConfig& NewConf
 								const FVector2D AbsoluteViewCenter = PlayerViewGeometry.GetAbsolutePositionAtCoordinates(FVector2D(0.5f, 0.5f));
 								SlateUser->SetCursorPosition(AbsoluteViewCenter);
 
-								UE_LOG(LogUIActionRouter, Verbose, TEXT("Moving the cursor to the viewport center."));
+								UE_LOGF(LogUIActionRouter, Verbose, "Moving the cursor to the viewport center.");
 							}
 						}
 					}
 				}
 				else
 				{
-					UE_LOG(LogUIActionRouter, Warning, TEXT("\tFailed to commit change! Local player controller was null."));
+					UE_LOGF(LogUIActionRouter, Warning, "\tFailed to commit change! Local player controller was null.");
 				}
 			}
 			else
 			{
-				UE_LOG(LogUIActionRouter, Warning, TEXT("\tFailed to commit change! ViewportWidget was null."));
+				UE_LOGF(LogUIActionRouter, Warning, "\tFailed to commit change! ViewportWidget was null.");
 			}
 		}
 		else
 		{
-			UE_LOG(LogUIActionRouter, Warning, TEXT("\tFailed to commit change! GameViewportClient was null."));
+			UE_LOGF(LogUIActionRouter, Warning, "\tFailed to commit change! GameViewportClient was null.");
 		}
 
 		if (PreviousInputMode != NewConfig.GetInputMode())
@@ -1981,7 +2063,7 @@ public:
 	{
 		if (World == nullptr)
 		{
-			UE_LOG(LogUIActionRouter, Error, TEXT("No World, unable to run CommonUI.DumpActivatableTree"));
+			UE_LOGF(LogUIActionRouter, Error, "No World, unable to run CommonUI.DumpActivatableTree");
 			return;
 		}
 
@@ -1993,7 +2075,7 @@ public:
 		UGameInstance* GameInstance = World->GetGameInstance();
 		if (GameInstance == nullptr)
 		{
-			UE_LOG(LogUIActionRouter, Error, TEXT("No GameInstance, unable to run CommonUI.DumpActivatableTree"));
+			UE_LOGF(LogUIActionRouter, Error, "No GameInstance, unable to run CommonUI.DumpActivatableTree");
 			return;
 		}
 
@@ -2029,7 +2111,7 @@ public:
 					ActionRouter->PersistentActions->DumpActionBindings(TreeOutputStr);
 				}
 
-				UE_LOG(LogUIActionRouter, Display, TEXT("Dumping ActivatableWidgetTree for LocalPlayer [User %d, ControllerId %d]:\n\n%s\n\n"), CurrIdx, LocalPlayer->GetControllerId(), *TreeOutputStr);
+				UE_LOGF(LogUIActionRouter, Display, "Dumping ActivatableWidgetTree for LocalPlayer [User %d, ControllerId %d]:\n\n%ls\n\n", CurrIdx, LocalPlayer->GetControllerId(), *TreeOutputStr);
 				
 				ActionRouter->DebugDumpActionDomainRootNodes(CurrIdx, LocalPlayer->GetControllerId(), bIncludeActions, bIncludeChildren, bIncludeInactive);
 			}
@@ -2040,7 +2122,7 @@ public:
 	{
 		if (World == nullptr)
 		{
-			UE_LOG(LogUIActionRouter, Error, TEXT("No World, unable to run CommonUI.DumpInputConfig"));
+			UE_LOGF(LogUIActionRouter, Error, "No World, unable to run CommonUI.DumpInputConfig");
 			return;
 		}
 
@@ -2053,7 +2135,7 @@ public:
 		UGameInstance* GameInstance = World->GetGameInstance();
 		if (!GameInstance)
 		{
-			UE_LOG(LogUIActionRouter, Error, TEXT("No GameInstance, unable to run CommonUI.DumpInputConfig"));
+			UE_LOGF(LogUIActionRouter, Error, "No GameInstance, unable to run CommonUI.DumpInputConfig");
 			return;
 		}
 
@@ -2085,7 +2167,7 @@ public:
 				}
 			}
 		}
-		UE_LOG(LogUIActionRouter, Display, TEXT("Dumping all Input configs:\n%s"), *OutStr);
+		UE_LOGF(LogUIActionRouter, Display, "Dumping all Input configs:\n%ls", *OutStr);
 	}
 };
 

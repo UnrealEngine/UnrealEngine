@@ -6,12 +6,14 @@
 #include "Containers/UnrealString.h"
 #include "Containers/StringFwd.h"
 #include "Containers/SharedString.h"
-#include "IO/OnDemandError.h"
+#include "Containers/StaticArray.h"
+#include "Experimental/UnifiedError/UnifiedError.h"
 #include "IO/OnDemandHostGroup.h"
 #include "IO/OnDemandToc.h"
 #include "IO/PackageId.h"
 #include "Misc/EnumClassFlags.h"
 #include "Features/IModularFeature.h"
+#include "Misc/EnumRange.h"
 #include "Misc/Optional.h"
 #include "Modules/ModuleInterface.h"
 #include "Templates/SharedPointer.h"
@@ -33,10 +35,12 @@ UE_API DECLARE_LOG_CATEGORY_EXTERN(LogIas, Log, All);
 namespace UE::IoStore
 {
 
-using FSharedOnDemandIoStore		= TSharedPtr<class IOnDemandIoStore, ESPMode::ThreadSafe>;
-using FWeakOnDemandIoStore			= TWeakPtr<class IOnDemandIoStore, ESPMode::ThreadSafe>;
-using FSharedInternalContentHandle	= TSharedPtr<class FOnDemandInternalContentHandle, ESPMode::ThreadSafe>;
-using FSharedInternalInstallRequest	= TSharedPtr<class FOnDemandInternalInstallRequest, ESPMode::ThreadSafe>;
+using FSharedOnDemandIoStore				= TSharedPtr<class IOnDemandIoStore, ESPMode::ThreadSafe>;
+using FWeakOnDemandIoStore					= TWeakPtr<class IOnDemandIoStore, ESPMode::ThreadSafe>;
+using FSharedInternalContentHandle			= TSharedPtr<class FOnDemandInternalContentHandle, ESPMode::ThreadSafe>;
+using FSharedInternalInstallRequest			= TSharedPtr<class FOnDemandInternalInstallRequest, ESPMode::ThreadSafe>;
+using FSharedOnDemandDevelopmentExtension	= TSharedPtr<class IOnDemandDevelopmentExtension, ESPMode::ThreadSafe>;
+;
 
 /** Interface for on-demand request types. */
 class FOnDemandRequest
@@ -88,9 +92,16 @@ class FOnDemandContentHandle
 {
 public:
 	/** Creates a new invalid content handle. */ 
-	UE_API FOnDemandContentHandle();
+	FOnDemandContentHandle() = default;
 	/** Destroy the handle and release any referenced content. */ 
-	UE_API ~FOnDemandContentHandle();
+	~FOnDemandContentHandle() = default;
+
+	FOnDemandContentHandle(const FOnDemandContentHandle& Other) = default;
+	FOnDemandContentHandle(FOnDemandContentHandle&& Other) = default;
+
+	FOnDemandContentHandle& operator=(const FOnDemandContentHandle& Other) = default;
+	FOnDemandContentHandle& operator=(FOnDemandContentHandle&& Other) = default;
+
 	/** Destroy the handle and release any referenced content. */ 
 	void Reset() { Handle.Reset(); }
 	/** Returns whether the handle is valid. */
@@ -140,18 +151,14 @@ struct FOnDemandRegisterHostGroupResult
 };
 
 /** Options for controlling the behavior of mounted container(s). */
-enum class EOnDemandMountOptions
+enum class EOnDemandMountOptions : uint8
 {
-	/** Mount containers with the purpose of streaming the content on-demand. */
-	StreamOnDemand			= 1 << 0,
-	/** Mount containers with the purpose of installing/downloading the content on-demand. */
-	InstallOnDemand			= 1 << 1,
+	/** No additional options. */
+	None					= 0,
 	/** Trigger callback on game thread. */
 	CallbackOnGameThread	= 1 << 2,
 	/** Make soft references available */
-	WithSoftReferences		= 1 << 3,
-	/** Force the use of non-secure HTTP protocol. */
-	ForceNonSecureHttp		= 1 << 4,
+	WithSoftReferences		= 1 << 3
 };
 ENUM_CLASS_FLAGS(EOnDemandMountOptions);
 
@@ -169,11 +176,12 @@ ENUM_CLASS_FLAGS(EOnDemandMountOptions);
  * Example:
  * http(s)://<Host>/<TocRelativePath>/chunks/<1-Byte Hex>/<hash>.iochunk
  * http(s)://<Host>/<TOC.ChunksDirectory>/chunks/<1-Byte Hex>/<hash>.iochunk
+ *
+ * Host group parameters does not need to be specific when mounting on-demand containers.
+ * The containers will be deferred until the specified host group is registered.
  */
 struct FOnDemandMountArgs
 {
-	/** Mount an already serialized TOC. */
-	TUniquePtr<FOnDemandToc> Toc;
 	/** Mandatory ID to be used for unmounting all container file(s) included in the TOC. */
 	FString MountId;
 	/** Relative URL from the primary endpoint from where to download the TOC. */
@@ -181,11 +189,11 @@ struct FOnDemandMountArgs
 	/** Serialize the TOC from the specified file path. */
 	FString FilePath;
 	/** Name of a new or existing host group. */
-	FName HostGroupName = FOnDemandHostGroup::DefaultName;
+	FName HostGroupName = NAME_None;
 	/** List of URLs from where to download the chunks. */
 	FOnDemandHostGroup HostGroup;
 	/** Mount options. */
-	EOnDemandMountOptions Options = EOnDemandMountOptions::StreamOnDemand;
+	EOnDemandMountOptions Options = EOnDemandMountOptions::None;
 };
 
 /** Holds information about a mount request. */
@@ -210,8 +218,28 @@ struct FOnDemandMountResult
 /** Mount completion callback. */
 using FOnDemandMountCompleted = TUniqueFunction<void(FOnDemandMountResult)>;
 
+#define ON_DEMAND_INSTALL_CAS_TYPE_LIST(XCASTYPE) \
+	XCASTYPE(General) \
+	XCASTYPE(MMap)
+
+#define ON_DEMAND_INSTALL_DECLARE_CAS_TYPE(CasType) CasType,
+
+/** Specifies a particular CAS Type when relevant */
+struct EOnDemandInstallCasTypeNS
+{
+	enum Enum : uint8
+	{
+		ON_DEMAND_INSTALL_CAS_TYPE_LIST(ON_DEMAND_INSTALL_DECLARE_CAS_TYPE)
+		Count, // Count does not include 'None'
+		None = 0xff
+	};
+};
+using EOnDemandInstallCasType = EOnDemandInstallCasTypeNS::Enum;
+
+#undef ON_DEMAND_INSTALL_DECLARE_CAS_TYPE
+
 /** Options for controlling the behavior of the install request. */
-enum class EOnDemandInstallOptions
+enum class EOnDemandInstallOptions : uint16
 {
 	/** No additional options. */
 	None						= 0,
@@ -330,31 +358,32 @@ class FOnDemandInstallRequest final
 	friend class FOnDemandIoStore;
 public:
 	/** Creates an invalid install request. */
-	UE_API FOnDemandInstallRequest();
-	/** Move constructable. */;
-	UE_API FOnDemandInstallRequest(FOnDemandInstallRequest&&);
+	FOnDemandInstallRequest() = default;
+	/** Move constructor. */;
+	FOnDemandInstallRequest(FOnDemandInstallRequest&&) = default;
 	/** Move assignable. */
-	UE_API FOnDemandInstallRequest& operator=(FOnDemandInstallRequest&&);
+	FOnDemandInstallRequest& operator=(FOnDemandInstallRequest&&) = default;
 	/** Destructor. */
-	UE_API ~FOnDemandInstallRequest();
+	~FOnDemandInstallRequest() = default;
 	/** Returns the current request status. */
 	UE_API virtual EStatus GetStatus() const override;
 	/** Cancel the install request. */
 	UE_API void Cancel();
-	/** Update priority of the instlal request. */
+	/** Update priority of the install request. */
 	UE_API void UpdatePriority(int32 NewPriority);
 
 private:
-	UE_API FOnDemandInstallRequest(FWeakOnDemandIoStore IoStore, FSharedInternalInstallRequest InternalRequest);
+	FOnDemandInstallRequest(FSharedInternalInstallRequest InternalRequest)
+		: Request(InternalRequest)
+	{}
 	FOnDemandInstallRequest(const FOnDemandInstallRequest&) = delete;
 	FOnDemandInstallRequest& operator=(const FOnDemandInstallRequest&) = delete;
 
-	FWeakOnDemandIoStore IoStore;	
 	FSharedInternalInstallRequest Request;
 };
 
 /** Options for controlling the behavior of the purge request. */
-enum class EOnDemandPurgeOptions
+enum class EOnDemandPurgeOptions : uint8
 {
 	/** No additional options. */
 	None = 0,
@@ -368,9 +397,11 @@ ENUM_CLASS_FLAGS(EOnDemandPurgeOptions)
 /** Arguments for purging on-demand content. */
 struct FOnDemandPurgeArgs
 {
+	/** Cas to purge */
+	EOnDemandInstallCasType CasType = EOnDemandInstallCasType::General;
 	/** Purge options. */
 	EOnDemandPurgeOptions Options = EOnDemandPurgeOptions::None;
-	/** Optional Size to purge. If not set will purge all unfreferenced blocks. */
+	/** Optional Size to purge. If not set will purge all unreferenced blocks. */
 	TOptional<uint64> BytesToPurge;
 };
 
@@ -389,7 +420,7 @@ struct FOnDemandPurgeResult
 using FOnDemandPurgeCompleted = TUniqueFunction<void(FOnDemandPurgeResult)>;
 
 /** Options for controlling the behavior of the defrag request. */
-enum class EOnDemandDefragOptions
+enum class EOnDemandDefragOptions : uint8
 {
 	/** No additional options. */
 	None = 0,
@@ -401,9 +432,11 @@ ENUM_CLASS_FLAGS(EOnDemandDefragOptions)
 /** Arguments for defragmenting on-demand content. */
 struct FOnDemandDefragArgs
 {
+	/** Cas to defrag */
+	EOnDemandInstallCasType CasType = EOnDemandInstallCasType::General;
 	/** Defrag options. */
 	EOnDemandDefragOptions Options = EOnDemandDefragOptions::None;
-	/** Optional Size to free. If not set, will degrag all blocks and free all unreferenced chunks. */
+	/** Optional Size to free. If not set, will defrag all blocks and free all unreferenced chunks. */
 	TOptional<uint64> BytesToFree;
 };
 
@@ -422,7 +455,7 @@ struct FOnDemandDefragResult
 using FOnDemandDefragCompleted = TUniqueFunction<void(FOnDemandDefragResult)>;
 
 /** Options for controlling the behavior of the install size request. */
-enum class EOnDemandGetInstallSizeOptions
+enum class EOnDemandGetInstallSizeOptions : uint8
 {
 	/** No additional options. */
 	None					= 0,
@@ -440,25 +473,46 @@ struct FOnDemandGetInstallSizeArgs
 	FString MountId;
 	/** Get total install size for the specified tag(s) and optionally matching the mount ID. */
 	TArray<FString> TagSets;
-	/** Get total intall size for the specified package IDs. */
+	/** Get total install size for the specified package IDs. */
 	TArray<FPackageId> PackageIds;
 	/** Options */
 	EOnDemandGetInstallSizeOptions Options = EOnDemandGetInstallSizeOptions::None;
-	/** Pin existing chunk(s) with the specified content handle and compute remaining bytes to download. */
-	FOnDemandContentHandle ContentHandle;
 };
 
 /** Holds information about an install size request. */ 
 struct FOnDemandInstallSizeResult
 {
 	/** The total size of the content. */
-	uint64	InstallSize = 0;
-	/** The total size to download. This value is set when pinning existing chunk(s). */
-	TOptional<uint64> DownloadSize = 0;
+	uint64	InstallSize = 0;	
+};
+
+/** Options for controlling the behavior of the GetIsOnDemand request. */
+enum class EOnDemandIsOnDemandOptions : uint8
+{
+	/** No additional options. */
+	None = 0,
+	/** Follow soft references when gathering packages. */
+	IncludeSoftReferences = 1 << 0,
+};
+ENUM_CLASS_FLAGS(EOnDemandIsOnDemandOptions);
+
+/** Arguments for checking if any on-demand content exists in the dependency graph. */
+struct FOnDemandIsOnDemandArgs
+{
+	/** Return true if any of the specified package IDs has on-demand dependencies. */
+	TArray<FPackageId> PackageIds;
+	/** Options */
+	EOnDemandIsOnDemandOptions Options = EOnDemandIsOnDemandOptions::None;
+};
+
+/** Results for GetIsOnDemand */
+struct FOnDemandIsOnDemandResult
+{
+	bool bIsOnDemand = false;
 };
 
 /** Options for controlling the behavior of the install size request. */
-enum class EOnDemandGetCacheUsageOptions
+enum class EOnDemandGetCacheUsageOptions : uint8
 {
 	/** No additional options. */
 	None = 0,
@@ -485,25 +539,35 @@ struct FOnDemandInstallHandleCacheUsage
 /** Holds information about the install cache usage */
 struct FOnDemandInstallCacheUsage
 {
-	uint64 MaxSize = 0;
-	uint64 TotalSize = 0;
-	uint64 ReferencedBlockSize = 0;
-	uint64 ReferencedSize = 0;
-	uint64 FragmentedChunksSize = 0;
+	struct FCasUsage
+	{
+		uint64 MaxSize = 0;
+		uint64 TotalSize = 0;
+		uint64 ReferencedBlockSize = 0;
+		uint64 ReferencedSize = 0;
+		uint64 FragmentedChunksSize = 0;
+		EOnDemandInstallCasType CasType = EOnDemandInstallCasType::None;
+
+		bool IsValid() const { return CasType != EOnDemandInstallCasType::None && MaxSize != 0; }
+
+		UE_API friend FUtf8StringBuilderBase& operator<<(FUtf8StringBuilderBase& Sb, const FCasUsage& CasUsage);
+	};
+
+	TStaticArray<FCasUsage, EOnDemandInstallCasType::Count> CasUsage;
 
 	// Only populated if DumpHandlesToResults is specified
 	TArray<FOnDemandInstallHandleCacheUsage> ReferencedBytesByHandle;
 
-	UE_API friend FStringBuilderBase& operator<<(FStringBuilderBase& Sb, const FOnDemandInstallCacheUsage& CacheUsage);
+	UE_API friend FUtf8StringBuilderBase& operator<<(FUtf8StringBuilderBase& Sb, const FOnDemandInstallCacheUsage& CacheUsage);
 };
 
-/** Holds information about the stremaing cache usage */
+/** Holds information about the streaming cache usage */
 struct FOnDemandStreamingCacheUsage
 {
 	uint64 MaxSize = 0;
 	uint64 TotalSize = 0;
 
-	UE_API friend FStringBuilderBase& operator<<(FStringBuilderBase& Sb, const FOnDemandStreamingCacheUsage& CacheUsage);
+	UE_API friend FUtf8StringBuilderBase& operator<<(FUtf8StringBuilderBase& Sb, const FOnDemandStreamingCacheUsage& CacheUsage);
 };
 
 /** Holds information about install and streaming cache usage */
@@ -526,6 +590,23 @@ struct FOnDemandVerifyCacheResult
 
 /** Verify cache completion callback. */
 using FOnDemandVerifyCacheCompleted = TUniqueFunction<void(FOnDemandVerifyCacheResult)>;
+
+/** Container for http stats */
+class FOnDemandHttpStats
+{
+public:
+	enum { SAMPLE_COUNT = 8 };
+	UE_API FOnDemandHttpStats();
+	UE_API ~FOnDemandHttpStats();
+	UE_API uint32 GetRecvKiBps() const;
+	UE_API void GetRecvKiBps(uint32 (&Out)[SAMPLE_COUNT]) const;
+	UE_API uint32 GetTotalRecvKiB() const;
+	UE_API uint32 GetTimeToFirstByteMs() const;
+
+private:
+	friend class FMultiEndpointHttpClient;
+	TUniquePtr<class IOnDemandInternalHttpStats> Internal;
+};
 
 /** Interface for recording analytics over a given time period */
 class IAnalyticsRecording
@@ -553,7 +634,7 @@ struct FOnDemandImmediateAnalyticHandler
 };
 
 /** Streaming options (IAS). */
-enum class EOnDemandStreamingOptions
+enum class EOnDemandStreamingOptions : uint8
 {
 	/** No special options enabled. */
 	Default						= 0,
@@ -592,7 +673,8 @@ public:
 	 * @param	Args				The install arguments.
 	 * @param	OnCompleted			Completion callback.
 	 * @param	OnProgress			Optional progress callback.
-	 * @param	CancellationToken	Optional cancellation token.
+	 * 
+	 * @return A handle representing the install request. @see FOnDemandInstallRequest
 	 */
 	virtual FOnDemandInstallRequest Install(
 			FOnDemandInstallArgs&& Args,
@@ -626,6 +708,18 @@ public:
 	 * @return		The total size by mount ID.
 	 */
 	virtual FIoStatus GetInstallSizesByMountId(const FOnDemandGetInstallSizeArgs& Args, TMap<FString, uint64>& OutSizesByMountId) const = 0;
+	/**
+	 * Query whether any of the specified packages have on-demand dependencies.
+	 * @param Args	Array of package sets to query.
+	 * @return		One result per package set, in the same order as Args.
+	 */
+	virtual FIoStatus GetIsOnDemand(TConstArrayView<FOnDemandIsOnDemandArgs> Args, TArrayView<FOnDemandIsOnDemandResult> OutResults) const = 0;
+	/**
+	 * Query whether any of the specified packages have on-demand dependencies.
+	 * @param Args	Package set to query.
+	 * @return		Results indicating whether on-demand dependencies exist.
+	 */
+	UE_API TIoStatusOr<FOnDemandIsOnDemandResult> GetIsOnDemand(const FOnDemandIsOnDemandArgs& Args) const;
 	/** Returns the total cache size in bytes. */
 	virtual FOnDemandCacheUsage GetCacheUsage(const FOnDemandGetCacheUsageArgs& Args) const = 0;
 	/** Dump information about mounted containers to the log */
@@ -634,14 +728,16 @@ public:
 	virtual bool IsOnDemandStreamingEnabled() const = 0;
 	/** Set streaming options.*/
 	virtual void SetStreamingOptions(EOnDemandStreamingOptions Options) = 0;
+	/** Returns statistics about the network */
+	virtual void GetHttpStats(FOnDemandHttpStats& Out) const = 0;
 	/**
 	 * Reports the statistics for the current OnDemandBackend. It will record any events that have occurred from the last time that this was called.
-	 * This is a legacy method, prefer using StartAnalyticsRecording instead.
+	 * This is a legacy method, prefer using StartAnalyticsRecording if possible.
 	 */
 	virtual void ReportAnalytics(TArray<FAnalyticsEventAttribute>& OutAnalyticsArray) const = 0;
 	/** 
 	 * Create a new analytics interface for the current OnDemandBackend, can be used to record statistics for a set period of time.
-	 * This can return a nullptr if the analytics system is not enabled.
+	 * This can return a nullptr if the analytics system is not enabled. Currently only supports the streaming backend.
 	 */
 	virtual TUniquePtr<IAnalyticsRecording> StartAnalyticsRecording() const = 0;
 	/**
@@ -649,6 +745,10 @@ public:
 	 * Useful for analytics that are better reported as single events.
 	 */
 	virtual void OnImmediateAnalytic(FOnDemandImmediateAnalyticHandler EventHandler) = 0;
+	/** Set the development extension. */
+	virtual void SetDevelopmentExtension(FSharedOnDemandDevelopmentExtension Ctx) { }
+	/** Whether development mode is enabled or not. */
+	virtual bool IsDevelopmentModeEnabled() const { return false; }
 
 private:
 	/** Initialize the I/O store. Called after the I/O store factory module feature has been registered. */
@@ -684,5 +784,9 @@ UE_API IOnDemandIoStore* TryGetOnDemandIoStore();
 UE_API IOnDemandIoStore& GetOnDemandIoStore();
 
 } // namespace UE::IoStore
+
+UE_API const TCHAR* LexToString(UE::IoStore::EOnDemandInstallCasType CacheType);
+UE_API void LexFromString(UE::IoStore::EOnDemandInstallCasType& CacheType, FStringView String);
+ENUM_RANGE_BY_COUNT(UE::IoStore::EOnDemandInstallCasType, UE::IoStore::EOnDemandInstallCasType::Count);
 
 #undef UE_API

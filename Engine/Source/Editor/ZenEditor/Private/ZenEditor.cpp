@@ -1,8 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ZenEditor.h"
-#include "DerivedDataCacheNotifications.h"
-#include "IDerivedDataCacheNotifications.h"
 #include "DerivedDataInformation.h"
 #include "Experimental/ZenServerInterface.h"
 #include "Framework/Application/SlateApplication.h"
@@ -61,8 +59,6 @@ void FZenEditor::StartupModule()
 #endif // WITH_RELOAD
 
 	FZenStausBarCommands::Register();
-
-	DerivedDataCacheNotifications.Reset(new FDerivedDataCacheNotifications);
 }
 
 void FZenEditor::ShutdownModule()

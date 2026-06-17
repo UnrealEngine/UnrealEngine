@@ -150,7 +150,7 @@ namespace DatasmithConsumerDetailsUtil
 					else
 					{
 						Transaction.Cancel();
-						UE_LOG( LogDatasmithImport, Error, TEXT("%s"), *ErrorReason.ToString() );
+						UE_LOGF( LogDatasmithImport, Error, "%ls", *ErrorReason.ToString() );
 					}
 				}
 			}
@@ -315,7 +315,7 @@ namespace DatasmithConsumerDetailsUtil
 					if( !DataprepConsumer->SetTargetContentFolder( NewContentFolder, ErrorReason ) )
 					{
 						Transaction.Cancel();
-						UE_LOG( LogDatasmithImport, Error, TEXT("%s"), *ErrorReason.ToString() );
+						UE_LOGF( LogDatasmithImport, Error, "%ls", *ErrorReason.ToString() );
 					}
 
 					UpdateContentFolderText();
@@ -434,7 +434,7 @@ namespace DatasmithConsumerDetailsUtil
 					{
 						Transaction.Cancel();
 
-						UE_LOG( LogDatasmithImport, Error, TEXT("Cannot create a level named %s - %s"), *NewLevelName, *OutReason.ToString() );
+						UE_LOGF( LogDatasmithImport, Error, "Cannot create a level named %ls - %ls", *NewLevelName, *OutReason.ToString() );
 					}
 
 					UpdateLevelText();

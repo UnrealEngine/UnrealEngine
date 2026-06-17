@@ -46,6 +46,10 @@ struct FPluginTemplateDescription
 
 	/** Can the plugin be used in a content only project? */
 	bool bSupportsContentOnlyProjects;
+	
+	/** Python script to run after a plugin is created from this template */
+	FString PostCreatePythonScriptPath;
+	FString PostCreatePythonScriptArguments;
 
 	/** Called just before the plugin is created */
 	virtual void CustomizeDescriptorBeforeCreation(FPluginDescriptor& Descriptor) {}
@@ -73,7 +77,7 @@ struct FPluginTemplateDescription
 	virtual void UpdatePluginNameTextWhenTemplateUnselected(FText& OutPluginNameText) {}
 
 	/** Constructor */
-	FPluginTemplateDescription(FText InName, FText InDescription, FString InOnDiskPath, bool InCanContainContent, EHostType::Type InModuleDescriptorType, ELoadingPhase::Type InLoadingPhase = ELoadingPhase::Default, bool InSupportsContentOnlyProjects = true)
+	FPluginTemplateDescription(FText InName, FText InDescription, FString InOnDiskPath, bool InCanContainContent, EHostType::Type InModuleDescriptorType, ELoadingPhase::Type InLoadingPhase = ELoadingPhase::Default, bool InSupportsContentOnlyProjects = true, FString InPostCreatePythonScriptPath = FString(), FString InPostCreatePythonScriptArguments = FString())
 		: Name(InName)
 		, Description(InDescription)
 		, OnDiskPath(InOnDiskPath)
@@ -81,10 +85,12 @@ struct FPluginTemplateDescription
 		, ModuleDescriptorType(InModuleDescriptorType)
 		, LoadingPhase(InLoadingPhase)
 		, bSupportsContentOnlyProjects(InSupportsContentOnlyProjects)
+		, PostCreatePythonScriptPath(InPostCreatePythonScriptPath)
+		, PostCreatePythonScriptArguments(InPostCreatePythonScriptArguments)
 	{
 	}
 
-	virtual ~FPluginTemplateDescription() {}
+	virtual ~FPluginTemplateDescription() = default;
 };
 
 struct FPluginEditingContext
@@ -98,7 +104,7 @@ struct FPluginEditingContext
  */
 struct FPluginEditorExtension : public TSharedFromThis<FPluginEditorExtension>
 {
-	virtual ~FPluginEditorExtension() {}
+	virtual ~FPluginEditorExtension() = default;
 	virtual void CommitEdits(FPluginDescriptor& Descriptor) = 0;
 };
 
@@ -139,6 +145,15 @@ public:
 	  * Returns the currently registered plugin templates.
 	  */
 	virtual const TArray<TSharedRef<FPluginTemplateDescription>>& GetAddedPluginTemplates() const = 0;
+
+	/**
+	  * Returns this PluginEditor's default plugin templates.
+	  */
+	virtual const TArray<TSharedRef<FPluginTemplateDescription>>& GetDefaultPluginTemplates() const
+	{
+		static const TArray<TSharedRef<FPluginTemplateDescription>> EmptyResult;
+		return EmptyResult;
+	}
 
 	/**
 	 * Open the plugin editor for a plugin

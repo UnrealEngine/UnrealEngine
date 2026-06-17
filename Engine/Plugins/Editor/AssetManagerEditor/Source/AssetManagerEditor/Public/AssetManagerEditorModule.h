@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "AssetRegistry/PathTree.h"
 #include "CoreMinimal.h"
 #include "Modules/ModuleInterface.h"
 #include "Modules/ModuleManager.h"
@@ -74,6 +75,7 @@ struct FAssetManagerEditorRegistrySource
 private:
 	/** Raw asset registry state, only valid if bIsEditor is false */
 	const FAssetRegistryState* RegistryStatePrivate;
+	FPathTree CachedRegistryStatePathTree;
 	/** Pointer to the real AssetRegistry, only valid if bIsEditor is true */
 	const IAssetRegistry* AssetRegistryPrivate;
 
@@ -127,9 +129,11 @@ public:
 		else
 		{
 			SetRegistryState(Other.RegistryStatePrivate);
+			CachedRegistryStatePathTree = MoveTemp(Other.CachedRegistryStatePathTree);
 		}
 		// Remove the Other's RegistryState without deleting it
 		Other.RegistryStatePrivate = nullptr;
+		Other.CachedRegistryStatePathTree = FPathTree();
 		Other.AssetRegistryPrivate = nullptr;
 		Other.bIsEditor = false;
 
@@ -165,6 +169,11 @@ public:
 		{
 			bIsEditor = false;
 			RegistryStatePrivate = InRegistryState;
+			// Gather all sub-paths by enumerating known paths in the registry
+			RegistryStatePrivate->EnumerateAllPaths([this](FName Path)
+				{
+					CachedRegistryStatePathTree.CachePath(Path, [](FName AddedPath) {});
+				});
 		}
 	}
 
@@ -196,6 +205,7 @@ public:
 		}
 		bIsEditor = false;
 		RegistryStatePrivate = nullptr;
+		CachedRegistryStatePathTree = FPathTree();
 		AssetRegistryPrivate = nullptr;
 	}
 
@@ -203,6 +213,22 @@ public:
 	UE_API void LoadRegistryTimestamp();
 
 	// Functions to forward on to the RegistryState, either the owned one or the editor's global State.
+	FAssetData GetAssetByPackageName(FName PackageName) const
+	{
+		if (bIsEditor)
+		{
+			TArray<FAssetData> Assets;
+			AssetRegistryPrivate->GetAssetsByPackageName(PackageName, Assets, true /* bIncludeOnlyOnDiskAssets */);
+			return Assets.Num() > 0 ? Assets[0] : FAssetData();
+		}
+		else if (RegistryStatePrivate)
+		{
+			TArray<const FAssetData*> Assets = RegistryStatePrivate->CopyAssetsByPackageName(PackageName);
+			return Assets.Num() > 0 ? *Assets[0] : FAssetData();
+		}
+		return FAssetData();
+	}
+
 	FAssetData GetAssetByObjectPath(const FSoftObjectPath& ObjectPath) const
 	{
 		if (bIsEditor)
@@ -292,6 +318,43 @@ public:
 		}
 	}
 
+	bool GetAssets(const FARFilter& Filter, TArray<FAssetData>& OutAssets) const
+	{
+		if (bIsEditor)
+		{
+			return AssetRegistryPrivate->GetAssets(Filter, OutAssets);
+		}
+		else if (RegistryStatePrivate)
+		{
+			FARCompiledFilter CompiledFilter;
+			CompiledFilter.PackageNames.Append(Filter.PackageNames);
+			CompiledFilter.bIncludeOnlyOnDiskAssets = Filter.bIncludeOnlyOnDiskAssets;
+			
+			if (Filter.PackagePaths.Num() > 0)
+			{
+				if (Filter.bRecursivePaths)
+				{
+					// Add the sub-paths of all the input paths to the expanded list
+					for (const FName& PackagePath : Filter.PackagePaths)
+					{
+						CachedRegistryStatePathTree.GetSubPaths(PackagePath, CompiledFilter.PackagePaths);
+					}
+				}
+				else
+				{
+					for (const FName& Path : Filter.PackagePaths)
+					{
+						CompiledFilter.PackagePaths.Add(Path);
+					}
+				}
+			}
+
+			RegistryStatePrivate->GetAssets(CompiledFilter, {}, OutAssets);
+			return true;
+		}
+		return false;
+	}
+
 };
 
 /**
@@ -299,6 +362,18 @@ public:
  */
 class IAssetManagerEditorModule : public IModuleInterface
 {
+public:
+	struct FPrimaryAssetIdSelectorArgs
+	{
+		FOnGetPrimaryAssetDisplayText OnGetDisplayText;
+		FOnGetPrimaryAssetDisplayText OnGetTooltipText;
+		FOnSetPrimaryAssetId OnSetId;
+		bool bAllowClear = true;
+		TArray<FPrimaryAssetType> AllowedTypes;
+		TArray<const UClass*> AllowedClasses;
+		TArray<const UClass*> DisallowedClasses;
+	};
+
 public:
 	/**
 	 * Singleton-like access to this module's interface.  This is just for convenience!
@@ -339,6 +414,12 @@ public:
 	static UE_API TSharedRef<SWidget> MakePrimaryAssetIdSelector(FOnGetPrimaryAssetDisplayText OnGetDisplayText, FOnSetPrimaryAssetId OnSetId, bool bAllowClear = true, 
 		TArray<FPrimaryAssetType> AllowedTypes = TArray<FPrimaryAssetType>(), TArray<const UClass*> AllowedClasses = TArray<const UClass*>(), TArray<const UClass*> DisallowedClasses = TArray<const UClass*>()
 	);
+
+	/**
+	 * Creates a simple version of a Primary Asset Id selector, not bound to a PropertyHandle
+	 * @param PrimaryAssetIdSelectorArgs struct of arguments to build the PrimaryAssetIdSelector
+	 */
+	static UE_API TSharedRef<SWidget> MakePrimaryAssetIdSelector(FPrimaryAssetIdSelectorArgs PrimaryAssetIdSelectorArgs);
 
 	/** Called to get list of valid primary asset types */
 	static UE_API void GeneratePrimaryAssetTypeComboBoxStrings(TArray< TSharedPtr<FString> >& OutComboBoxStrings, TArray<TSharedPtr<SToolTip>>& OutToolTips, TArray<bool>& OutRestrictedItems, bool bAllowClear, bool bAllowAll);
@@ -442,6 +523,9 @@ public:
 
 	/** Open the Shader cook stats */
 	virtual void OpenShaderCookStatistics(TArray<FName> SelectedIdentifiers) = 0;
+
+	/** Open the Asset Disk Size Tree View*/
+	virtual void OpenAssetSizeTreeViewUI(const FString& SearchTerm) = 0;
 
 	/** Called by SReferenceViewer to update given list of commands with any of the registered delegates */
 	virtual void AppendRegisteredCommandsToCommandList(TSharedRef<FUICommandList> ListToAppendTo) = 0;

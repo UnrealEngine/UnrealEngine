@@ -8,13 +8,6 @@
 #include "Templates/SubclassOf.h"
 #include "Misc/CoreStats.h"
 #include "UObject/SoftObjectPath.h"
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_4
-#include "GameFramework/Actor.h"
-#include "AI/Navigation/NavDataGatheringMode.h"
-#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_4
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_5
-#include "NavigationDirtyArea.h"
-#endif //UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_5
 #include "NavigationTypes.generated.h"
 
 #define INVALID_NAVQUERYID uint32(0)
@@ -404,7 +397,7 @@ struct FMovementProperties
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=MovementProperties)
 	uint8 bCanSwim:1;
 
-	/** If true, this Pawn is capable of flying. */
+	/** If true, this Pawn is capable of flying. By default, Pawn can only use NavData with matching bCanFly values.*/
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=MovementProperties)
 	uint8 bCanFly:1;
 
@@ -619,6 +612,25 @@ struct FNavigationRaycastWork : FRayStartEnd
 
 	FNavigationRaycastWork(const FVector& InRayStart, const FVector& InRayEnd)
 		: FRayStartEnd(InRayStart, InRayEnd), HitLocation(InRayEnd), bDidHit(false), bIsRayEndInCorridor(false)
+	{}
+};
+
+struct FNavigationFindMoveAlongSurfaceWork
+{
+	FNavLocation StartLocation;
+
+	/** If the move along the surface was found (ie, bResult is set to TRUE), stores the navmesh surface location and poly where it ends */
+	FNavLocation ResultNavLocation;
+
+	FVector DesiredEndLocation;
+
+	/** If set, stores the result of the underlying find surface move call
+	 *  TRUE if the underlying find surface move call succeeded -- in this case ResultNavLocation will store the navmesh surface location and poly where it ends
+	 *  FALSE if the underlying find surface move call failed */
+	TOptional<bool> bResult;
+
+	FNavigationFindMoveAlongSurfaceWork(const FNavLocation& InStartLocation = FNavLocation(), const FVector& InDesiredEndLocation = FNavigationSystem::InvalidLocation)
+		: StartLocation(InStartLocation), ResultNavLocation(), DesiredEndLocation(InDesiredEndLocation), bResult()
 	{}
 };
 

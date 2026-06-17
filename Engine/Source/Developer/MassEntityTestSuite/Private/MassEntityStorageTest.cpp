@@ -109,7 +109,9 @@ struct FEntityStorageTestBase : FAITestBase
 			FMassEntityManagerStorageInitParams InitializationParams;
 			if (Mode == EEntityManagerMode::Sequential)
 			{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 				InitializationParams.Emplace<FMassEntityManager_InitParams_SingleThreaded>();
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			}
 			else // Mode == EEntityManagerMode::Concurrent
 			{

@@ -170,7 +170,7 @@ void FVisualLoggerExtension::DrawData(UWorld* InWorld, class UEQSRenderingCompon
 					Canvas->DrawItem(TileItem, 0, Canvas->SizeY - 2*OutY);
 
 					FCanvasTextItem TextItem(FVector2D::ZeroVector, FText::FromString(FailInfo), GEngine->GetSmallFont(), FLinearColor::White);
-					TextItem.Depth = 1.1;
+					TextItem.Depth = 1.1f;
 					TextItem.EnableShadow(FColor::Black, FVector2D(1, 1));
 					Canvas->DrawItem(TextItem, 5, Canvas->SizeY - 2*OutY);
 

@@ -8,7 +8,6 @@ import { ArtifactFactory, DeviceRef, TestPhaseStatus } from "./testData";
 import dashboard, { StatusColor } from "horde/backend/Dashboard";
 import { getShortNiceTime, msecToElapsed } from "horde/base/utilities/timeUtils";
 import { DashboardPreference } from "horde/backend/Api";
-import { isBright } from "horde/base/utilities/colors";
 import { PhaseArtifactsModal, styles, getStatusColors } from "./testAutomationCommon";
 
 let eventStyles: any = undefined;
@@ -19,6 +18,7 @@ export const getEventStyling = () => {
     const errorColorPref = dashboard.getPreference(DashboardPreference.ColorError);
     const warningColorPref = dashboard.getPreference(DashboardPreference.ColorWarning);
     const highlight = dashboard.darktheme ? "brightness(1.2)" : "brightness(0.9)";
+    const strongHighlight = dashboard.darktheme ? "brightness(1.8)" : "brightness(0.8)";
 
     const eventClass = mergeStyles({
         fontSize: "12px",
@@ -66,6 +66,7 @@ export const getEventStyling = () => {
             }
         },
         failureButton: {
+            minWidth: 16,
             backgroundColor: errorColorPref ? errorColorPref : dashboard.darktheme ? "#9D1410" : "#EC4C47",
             borderStyle: "hidden",
             color: "#FFFFFF",
@@ -103,6 +104,9 @@ export const getEventStyling = () => {
                 }
             }
         },
+        highlighted: {
+            filter: strongHighlight
+        }
     });
 
     return eventStyles;
@@ -161,7 +165,7 @@ const OnDeviceCard = (device: DeviceRef): JSX.Element => {
         </Stack>;
 }
 
-const DeviceItem = (device: DeviceRef): JSX.Element => {
+const DeviceItem = (device: DeviceRef, index: number): JSX.Element => {
     const deviceCardProps: IPlainCardProps = {
         renderData: device,
         onRenderPlainCard: OnDeviceCard,
@@ -170,8 +174,8 @@ const DeviceItem = (device: DeviceRef): JSX.Element => {
         calloutProps: { isBeakVisible: true }
     };
 
-    return <HoverCard plainCardProps={deviceCardProps} type={HoverCardType.plain} cardOpenDelay={20} key={device.name}>
-                <Text style={{fontSize: 12, cursor: 'pointer' }}>{device.name}</Text>
+    return <HoverCard plainCardProps={deviceCardProps} type={HoverCardType.plain} cardOpenDelay={20} key={`${device.name}#${index}`}>
+                <Text style={{fontSize: 12, cursor: 'pointer', paddingLeft: 3, paddingRight: 3}} styles={{root:{selectors: {':hover': {backgroundColor: "rgba(125, 125, 125, 0.3)"}}}}}>{device.name}</Text>
             </HoverCard>
 }
 
@@ -252,12 +256,14 @@ export const PhaseEventsPane: React.FC<{phase: TestPhaseStatus, onEventsLoaded?:
         if (filterWarning && event.level === EventLevel.Warning) {
             return true;
         }
-        if (filterInfo) {
+        if (filterInfo && event.level === EventLevel.Information) {
             return true;
         }
 
         return false;
     }, [filterError, filterWarning, filterInfo]);
+
+    const uniqueDevices = phase.devices.filter((device, index) => phase.devices.findIndex(other => device.isSame(other)) === index);
 
     const borderColor = dashboard.darktheme ? "#4D4C4B" : "#6D6C6B";
 
@@ -275,10 +281,13 @@ export const PhaseEventsPane: React.FC<{phase: TestPhaseStatus, onEventsLoaded?:
                         <Stack style={{borderWidth: '0px 0px 1px 0px', borderColor: borderColor, borderStyle: 'solid', paddingBottom: 2}} horizontal tokens={{childrenGap: 8}} disableShrink>
                             <Text><span style={styles.labelSmall}>Run on: </span><span>{getShortNiceTime(phase.start, true, true, true)}</span></Text>
                             <Text><span style={styles.labelSmall}> For: </span><span>{msecToElapsed(phase.duration * 1000, true, true)}</span></Text>
-                            {!!phase.devices.length &&
+                            {!!uniqueDevices.length &&
                                 <Stack horizontal tokens={{childrenGap: 4}} verticalAlign="end">
                                     <Text style={styles.labelSmall}> Devices: </Text>
-                                    {phase.devices.map(d => DeviceItem(d))}
+                                    {uniqueDevices.splice(0, 5).map((d, index) => DeviceItem(d, index))}
+                                    {uniqueDevices.length > 5 &&
+                                        <Text style={{userSelect: 'none'}}>...</Text>
+                                    }
                                 </Stack>
                             }
                             <Stack verticalAlign="center" horizontal tokens={{ childrenGap: 5 }} style={{borderWidth: '0px 1px', paddingLeft: 9, paddingRight: 9, borderStyle: 'solid', borderColor: borderColor}}>

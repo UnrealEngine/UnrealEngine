@@ -16,6 +16,8 @@ class UCaptureManagerVideoNamingTokens;
 class UCaptureManagerAudioNamingTokens;
 class UCaptureManagerCalibrationNamingTokens;
 class UCaptureManagerLensFileNamingTokens;
+class UCaptureManagerVideoEncoderTokens;
+class UCaptureManagerAudioEncoderTokens;
 
 UCLASS(MinimalAPI, config = EditorPerProjectUserSettings, meta = (DisplayName = "Capture Manager"), defaultconfig)
 class UCaptureManagerEditorSettings : public UDeveloperSettings
@@ -37,15 +39,46 @@ public:
 	/** Get the calibration naming tokens for Capture Manager Editor. */
 	UE_API TObjectPtr<const UCaptureManagerCalibrationNamingTokens> GetCalibrationNamingTokens() const;
 
-	/** Get the calibration naming tokens for Capture Manager Editor. */
+	/** Get the calibration lens file naming tokens for Capture Manager Editor. */
 	UE_API TObjectPtr<const UCaptureManagerLensFileNamingTokens> GetLensFileNamingTokens() const;
 
+	/** Get the video encoder naming tokens for Capture Manager Editor. */
+	UE_API TObjectPtr<const UCaptureManagerVideoEncoderTokens> GetVideoEncoderNamingTokens() const;
+
+	/** Get the audio encoder naming tokens for Capture Manager Editor. */
+	UE_API TObjectPtr<const UCaptureManagerAudioEncoderTokens> GetAudioEncoderNamingTokens() const;
+
+	/**
+	 * Get the Capture Manager Editor settings uobject
+	 * @return Settings Object.
+	 */
+	UFUNCTION(BlueprintPure, Category = "Capture Manager|Settings")
+	static UE_API UCaptureManagerEditorSettings* GetCaptureManagerEditorSettings();
+
+#if WITH_EDITOR
+
+	/** Set the Media Directory in Capture Manager Editor Settings */
+	UFUNCTION(BlueprintCallable, Category = "Capture Manager|Settings", meta = (DisplayName = "Set Media Directory"))
+	UE_API void SetMediaDirectory(const FDirectoryPath& InMediaDirectory);
+
+	/** Set the Import Directory in Capture Manager Editor Settings.
+	* Must be a valid UE package path not in a read-only content root
+	* (e.g. /Engine, /Script, /Temp). Plugin content roots and UEFN
+	* roots such as /VerseDevices are accepted. */
+	UFUNCTION(BlueprintCallable, Category = "Capture Manager|Settings", meta = (DisplayName = "Set Import Directory",
+		ToolTip = "Sets the Content Browser location where imported assets will be created. Must be within the project's Content folder (e.g. /Game/CaptureManager/Imports)."))
+	UE_API void SetImportDirectory(const FDirectoryPath& InImportDirectory);
+
+#endif
+
 	/** Location to store ingested media data. */
-	UPROPERTY(config, EditAnywhere, Category = "Import")
+	UPROPERTY(config, EditAnywhere, BlueprintReadOnly, Category = "Import")
 	FDirectoryPath MediaDirectory;
 
 	/** Content Browser location where assets will be created. */
-	UPROPERTY(config, EditAnywhere, Category = "Import", meta = (ContentDir, RelativeToGameContentDir))
+	UPROPERTY(config, EditAnywhere, BlueprintReadOnly, Category = "Import",
+		meta = (ContentDir, RelativeToGameContentDir, 
+			ToolTip = "Content Browser location where assets will be created. Must point to a directory within the project's Content folder (e.g. /Game/CaptureManager/Imports)."))
 	FDirectoryPath ImportDirectory;
 
 	/** Option to automatically save the assets after the ingest process. */
@@ -92,6 +125,42 @@ public:
 	UPROPERTY(config, EditAnywhere, Category = "Import|Calibration")
 	FText LensFileTokens;
 
+	/** Maximum number of ingest jobs allowed to run concurrently from Blueprint/script.
+	 *  Higher values increase throughput on fast storage but raise CPU and disk I/O pressure.
+	 *  If using a third-party encoder, each slot may spawn a separate encoder process. */
+	UPROPERTY(config, EditAnywhere, Category = "Conversion",
+		meta = (DisplayName = "Max Concurrent Ingests", UIMin = 1, ClampMin = 1, UIMax = 8, ClampMax = 8))
+	int32 MaxConcurrentIngests = 2;
+
+	/** Option to enable a third party encoder instead of the engine media readers and writers. */
+	UPROPERTY(config, EditAnywhere, Category = "Conversion", meta = (DisplayName = "Use Third Party Encoder"))
+	bool bEnableThirdPartyEncoder = false;
+
+	/** Location to the third party encoder executable. */
+	UPROPERTY(config, EditAnywhere, Category = "Conversion",
+		meta = (DisplayName = "Third Party Encoder Path", EditCondition = "bEnableThirdPartyEncoder", EditConditionHides))
+	FFilePath ThirdPartyEncoder;
+
+	/** Custom video command arguments for the third party encoder. Leave empty to use the default arguments. */
+	UPROPERTY(config, EditAnywhere, Category = "Conversion",
+		meta = (EditCondition = "bEnableThirdPartyEncoder", EditConditionHides))
+	FString CustomVideoCommandArguments;
+
+	/** Custom audio command arguments for the third party encoder. Leave empty to use the default arguments. */
+	UPROPERTY(config, EditAnywhere, Category = "Conversion",
+		meta = (EditCondition = "bEnableThirdPartyEncoder", EditConditionHides))
+	FString CustomAudioCommandArguments;
+
+	/** Tokens compatible with video command arguments. */
+	UPROPERTY(VisibleAnywhere, Category = "Conversion",
+		meta = (EditCondition = "bEnableThirdPartyEncoder", EditConditionHides))
+	FText VideoCommandTokens;
+
+	/** Tokens compatible with audio command arguments. */
+	UPROPERTY(VisibleAnywhere, Category = "Conversion",
+		meta = (EditCondition = "bEnableThirdPartyEncoder", EditConditionHides))
+	FText AudioCommandTokens;
+
 	/** Option to launch the Ingest Server when a Live Link Hub connection is made. */
 	UPROPERTY(config, EditAnywhere, Category = "Ingest Server")
 	bool bLaunchIngestServerOnLiveLinkHubConnection = true;
@@ -110,6 +179,15 @@ public:
 
 	/** Returns verified import directory. Avoid accessing Import Directory property directly. */
 	UE_API FString GetVerifiedImportDirectory();
+
+#if WITH_EDITOR
+
+	DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnCaptureManagerEditorSettingsChanged);
+
+	/** Multicast delegate called whenever Capture Manager Editor settings are modified. */
+	UPROPERTY(BlueprintAssignable, Category = "Capture Manager|Settings")
+	FOnCaptureManagerEditorSettingsChanged OnCaptureManagerEditorSettingsChanged;
+#endif
 
 private:
 
@@ -147,6 +225,12 @@ private:
 	UPROPERTY(Instanced, Transient)
 	TObjectPtr<UCaptureManagerLensFileNamingTokens> LensFileNamingTokens;
 
+	UPROPERTY(Instanced, Transient)
+	TObjectPtr<UCaptureManagerVideoEncoderTokens> VideoEncoderNamingTokens;
+
+	UPROPERTY(Instanced, Transient)
+	TObjectPtr<UCaptureManagerAudioEncoderTokens> AudioEncoderNamingTokens;
+
 	class ILiveLinkHubMessagingModule* HubMessagingModule;
 
 	/** LiveLink client used to retrieve the status of the hub connection. */
@@ -163,6 +247,9 @@ private:
 
 	/** Cached base of the import directory. The base directory differs when used in UE or UEFN */
 	FString CachedBaseImportDirectory;
+
+	/** Flag when properties are being set programmatically */
+	bool bInProgrammaticSetter = false;
 };
 
 #undef UE_API

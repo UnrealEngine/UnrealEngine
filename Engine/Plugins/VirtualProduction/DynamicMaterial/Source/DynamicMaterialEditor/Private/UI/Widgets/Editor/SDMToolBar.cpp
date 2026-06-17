@@ -1020,7 +1020,7 @@ FReply SDMToolBar::OnConvertToEditableClicked()
 
 	if (!CurrentModelDynamic)
 	{
-		UE_LOG(LogDynamicMaterialEditor, Error, TEXT("Tried to convert a null or non-dynamic model to editable."));
+		UE_LOGF(LogDynamicMaterialEditor, Error, "Tried to convert a null or non-dynamic model to editable.");
 		return FReply::Handled();
 	}
 
@@ -1028,7 +1028,7 @@ FReply SDMToolBar::OnConvertToEditableClicked()
 
 	if (!ParentModel)
 	{
-		UE_LOG(LogDynamicMaterialEditor, Error, TEXT("Failed to find parent model."));
+		UE_LOGF(LogDynamicMaterialEditor, Error, "Failed to find parent model.");
 		return FReply::Handled();
 	}
 
@@ -1067,7 +1067,7 @@ FReply SDMToolBar::OnConvertToEditableClicked()
 	// In-actor models/instance must have a world subsystem to query.
 	if (!bIsAsset && !DMSubsystem)
 	{
-		UE_LOG(LogDynamicMaterialEditor, Error, TEXT("Cannot create a new asset for embedded instances without an active world subsystem."));
+		UE_LOGF(LogDynamicMaterialEditor, Error, "Cannot create a new asset for embedded instances without an active world subsystem.");
 		return FReply::Handled();
 	}
 
@@ -1090,7 +1090,7 @@ FReply SDMToolBar::OnConvertToEditableClicked()
 
 	if (!NewModel)
 	{
-		UE_LOG(LogDynamicMaterialEditor, Error, TEXT("Failed to create new model."));
+		UE_LOGF(LogDynamicMaterialEditor, Error, "Failed to create new model.");
 		return FReply::Handled();
 	}
 
@@ -1120,7 +1120,7 @@ FReply SDMToolBar::OnConvertToInstanceClicked()
 
 	if (!CurrentModel)
 	{
-		UE_LOG(LogDynamicMaterialEditor, Error, TEXT("Tried to convert a null or dynamic model to an instance."));
+		UE_LOGF(LogDynamicMaterialEditor, Error, "Tried to convert a null or dynamic model to an instance.");
 		return FReply::Handled();
 	}
 
@@ -1128,7 +1128,7 @@ FReply SDMToolBar::OnConvertToInstanceClicked()
 
 	if (!OldInstance)
 	{
-		UE_LOG(LogDynamicMaterialEditor, Error, TEXT("Unable to find material to replace."));
+		UE_LOGF(LogDynamicMaterialEditor, Error, "Unable to find material to replace.");
 		return FReply::Handled();
 	}
 
@@ -1148,7 +1148,7 @@ FReply SDMToolBar::OnConvertToInstanceClicked()
 
 	if (!bIsAsset)
 	{
-		UE_LOG(LogDynamicMaterialEditor, Error, TEXT("Tried to convert a non-asset material to an instance."));
+		UE_LOGF(LogDynamicMaterialEditor, Error, "Tried to convert a non-asset material to an instance.");
 		return FReply::Handled();
 	}
 
@@ -1157,7 +1157,7 @@ FReply SDMToolBar::OnConvertToInstanceClicked()
 		|| !ActorMaterialProperties[SelectedMaterialElementIndex].IsValid()
 		|| !GetMaterialActor())
 	{
-		UE_LOG(LogDynamicMaterialEditor, Error, TEXT("Unable to find actor or actor property to insert the new instance."));
+		UE_LOGF(LogDynamicMaterialEditor, Error, "Unable to find actor or actor property to insert the new instance.");
 		return FReply::Handled();
 	}
 
@@ -1177,20 +1177,20 @@ FReply SDMToolBar::OnConvertToInstanceClicked()
 
 	if (!NewInstance)
 	{
-		UE_LOG(LogDynamicMaterialEditor, Error, TEXT("Failed to create new material."));
+		UE_LOGF(LogDynamicMaterialEditor, Error, "Failed to create new material.");
 		return FReply::Handled();
 	}
 
 	if (!UDMMaterialModelFunctionLibrary::CreateModelInstanceInMaterial(CurrentModel, NewInstance))
 	{
-		UE_LOG(LogDynamicMaterialEditor, Error, TEXT("Failed to create new material model instance."));
+		UE_LOGF(LogDynamicMaterialEditor, Error, "Failed to create new material model instance.");
 		return FReply::Handled();
 	}
 
 	// Setting it on the actor will automatically open it if the actor property is currently active.
 	if (!UDMMaterialInstanceFunctionLibrary::SetMaterialInObject(Property, NewInstance))
 	{
-		UE_LOG(LogDynamicMaterialEditor, Error, TEXT("Failed to assign new material to actor."));
+		UE_LOGF(LogDynamicMaterialEditor, Error, "Failed to assign new material to actor.");
 		return FReply::Handled();
 	}
 

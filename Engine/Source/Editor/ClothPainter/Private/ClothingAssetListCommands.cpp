@@ -16,7 +16,8 @@
 
 void FClothingAssetListCommands::RegisterCommands()
 {
-	UI_COMMAND(DeleteAsset, "Delete Asset", "Deletes a clothing asset from the mesh.", EUserInterfaceActionType::Button, FInputChord());
+	UI_COMMAND(DeleteAsset, "Delete Asset", "Delete a Clothing Data from the mesh.", EUserInterfaceActionType::Button, FInputChord());
+	UI_COMMAND(DeleteAssetLastLod, "Delete Asset's Last LOD", "Delete the last clothing Data LOD.", EUserInterfaceActionType::Button, FInputChord());
 	UI_COMMAND(RebuildAssetParams, "Rebuild Asset Parameter Masks", "Takes the parameter masks in LOD0 and creates masks in all lower LODs to match, casting those parameter masks to the new mesh.", EUserInterfaceActionType::Button, FInputChord());
 
 	// Add one command per exporter provider

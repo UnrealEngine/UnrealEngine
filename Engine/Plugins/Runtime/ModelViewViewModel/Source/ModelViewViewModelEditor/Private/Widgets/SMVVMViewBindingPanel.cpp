@@ -469,9 +469,9 @@ FText SBindingsPanel::GetAddBindingText() const
 			}
 			else if (NumberOfWidgetSelected == 1)
 			{
-				for (const FWidgetReference& Item : SelectedWidgets)
+				if (const FWidgetReference* Item = SelectedWidgets.FindArbitraryElement())
 				{
-					UWidget* WidgetTemplate = Item.GetTemplate();
+					UWidget* WidgetTemplate = Item->GetTemplate();
 					if (WidgetTemplate)
 					{
 						FText LabelText = WidgetTemplate->GetLabelText();
@@ -480,7 +480,6 @@ FText SBindingsPanel::GetAddBindingText() const
 							return FText::Format(LOCTEXT("AddForWidget", "Add Widget {0}"), LabelText);
 						}
 					}
-					break;
 				}
 			}
 		}

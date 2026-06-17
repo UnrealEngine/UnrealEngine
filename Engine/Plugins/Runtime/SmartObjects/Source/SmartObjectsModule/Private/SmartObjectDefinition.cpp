@@ -130,22 +130,6 @@ TSubclassOf<USmartObjectSlotValidationFilter> USmartObjectDefinition::GetPreview
 
 #endif // WITH_EDITOR
 
-bool USmartObjectDefinition::Validate(TArray<FText>* ErrorsToReport) const
-{
-	if (ErrorsToReport)
-	{
-		TArray<TPair<EMessageSeverity::Type, FText>> MessagesToReport;
-		const bool bResult = Validate(&MessagesToReport);
-		Algo::Transform(MessagesToReport, *ErrorsToReport, [](const TPair<EMessageSeverity::Type, FText>& Entry)
-			{
-				return Entry.Value;
-			});
-		return bResult;
-	}
-
-	return Validate();
-}
-
 bool USmartObjectDefinition::Validate(TArray<TPair<EMessageSeverity::Type, FText>>* ErrorsToReport) const
 {
 	bValid = false;
@@ -937,12 +921,6 @@ void USmartObjectDefinition::ApplyParameters()
 
 	UE_VLOG_UELOG(this, LogSmartObject, Verbose, TEXT("%hs for '%s': %s")
 		, __FUNCTION__, *GetFullNameSafe(this), bSucceeded ? TEXT("Succeeded") : TEXT("Failed"));
-}
-
-// Deprecated
-bool USmartObjectDefinition::ArePropertiesCompatible(const FProperty* SourceProperty, const FProperty* TargetProperty)
-{
-	return UE::PropertyBinding::GetPropertyCompatibility(SourceProperty, TargetProperty) == UE::PropertyBinding::EPropertyCompatibility::Compatible;
 }
 
 #if WITH_EDITOR

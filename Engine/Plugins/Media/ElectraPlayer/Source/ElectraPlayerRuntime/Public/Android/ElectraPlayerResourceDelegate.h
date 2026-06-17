@@ -8,7 +8,7 @@
 class IElectraPlayerResourceDelegate
 {
 public:
-	virtual ~IElectraPlayerResourceDelegate() {}
+	virtual ~IElectraPlayerResourceDelegate() = default;
 
 	virtual jobject GetCodecSurface() = 0;
 };

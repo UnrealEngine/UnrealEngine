@@ -6,6 +6,8 @@ public class CookedEditor : ModuleRules
 {
 	public CookedEditor(ReadOnlyTargetRules Target) : base(Target)
 	{
+		bRequiresPlatformSDK = true;
+		
 		if (!Target.bCompileAgainstEngine)
 		{
 			throw new BuildException("CookedEditor module is meant for cooking only operations, and currently requires Engine to be enabled. This module is being included in a non-Engine-enabled target.");
@@ -27,7 +29,7 @@ public class CookedEditor : ModuleRules
 				"TargetPlatform",
 			});
 
-		if (IsPlatformAvailable(UnrealTargetPlatform.Win64))
+		if (IsPlatformAvailable(UnrealTargetPlatform.Win64, bIgnoreSDKCheck: true))
 		{
 			PublicDefinitions.Add("COOKEDEDITOR_WITH_WINDOWSTARGETPLATFORM=1");
 			PublicIncludePathModuleNames.Add("WindowsTargetPlatformSettings");

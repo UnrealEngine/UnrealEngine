@@ -9,6 +9,16 @@
 
 #define LOCTEXT_NAMESPACE "Vector2DTextBox"
 
+
+template <typename NumericType>
+class SVector2DTextBox;
+
+template <typename NumericType>
+struct TWidgetTypeTraits<SVector2DTextBox<NumericType>>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 // Class implementation to create 2 editable text boxes to represent vector2D graph pin
 template <typename NumericType>
 class SVector2DTextBox : public SCompoundWidget

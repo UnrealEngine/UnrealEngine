@@ -351,7 +351,7 @@ ENUM_CLASS_FLAGS(IVirtualizationBackend::EOperations);
 	private: \
 		virtual TUniquePtr<UE::Virtualization::IVirtualizationBackend> CreateInstance(FStringView ProjectName, FStringView ConfigName) override \
 		{ \
-			UE_LOG(LogVirtualization, Warning, TEXT("Creating a backend via the legacy config name '%s' use '%s' instead"), *StoredLegacyConfigName, *StoredNewConfigName); \
+			UE_LOGF(LogVirtualization, Warning, "Creating a backend via the legacy config name '%ls' use '%ls' instead", *StoredLegacyConfigName, *StoredNewConfigName); \
 			return MakeUnique<BackendClass>(ProjectName, ConfigName, WriteToString<256>(#ConfigName, TEXT(" - "), ConfigName).ToString()); \
 		} \
 		virtual FName GetName() override { return FName(#LegacyConfigName); } \

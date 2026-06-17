@@ -6,7 +6,7 @@
 #include "HAL/LowLevelMemTracker.h"
 #include "MuR/MutableTrace.h"
 #include "MuR/Serialisation.h"
-#include "MuR/SerialisationPrivate.h"
+#include "MuR/Serialisation.h"
 #include "MuR/Image.h"
 
 
@@ -18,12 +18,12 @@ namespace UE::Mutable::Private
 	}
 
 
-	TSharedPtr<FMaterial> FMaterial::StaticUnserialise(FInputArchive& Arch)
+	TManagedPtr<FMaterial> FMaterial::StaticUnserialise(FInputArchive& Arch)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(MaterialUnserialise)
 		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
 
-		TSharedPtr<FMaterial> Result = MakeShared<FMaterial>();
+		TManagedPtr<FMaterial> Result = MakeManaged<FMaterial>();
 		Arch >> *Result;
 
 		return Result;
@@ -32,7 +32,6 @@ namespace UE::Mutable::Private
 
 	void FMaterial::Serialise(FOutputArchive& Arch) const
 	{
-		Arch << ReferenceID;
 		Arch << ImageParameters;
 		Arch << ColorParameters;
 		Arch << ScalarParameters;
@@ -41,19 +40,17 @@ namespace UE::Mutable::Private
 
 	void FMaterial::Unserialise(FInputArchive& Arch)
 	{
-		Arch >>ReferenceID;
 		Arch >> ImageParameters;
 		Arch >> ColorParameters;
 		Arch >> ScalarParameters;
 	}
 
 
-	TSharedPtr<FMaterial> FMaterial::Clone() const
+	TManagedPtr<FMaterial> FMaterial::Clone() const
 	{
-		TSharedPtr<FMaterial> Result = MakeShared<FMaterial>();
+		TManagedPtr<FMaterial> Result = MakeManaged<FMaterial>();
 
-		Result->Material = Material;
-		Result->ReferenceID = ReferenceID;
+		Result->PassthroughObject = PassthroughObject;
 		Result->ImageParameters = ImageParameters;
 		Result->ColorParameters = ColorParameters;
 		Result->ScalarParameters = ScalarParameters;
@@ -64,7 +61,37 @@ namespace UE::Mutable::Private
 
 	bool FMaterial::operator==(const FMaterial& Other) const
 	{
-		return ReferenceID == Other.ReferenceID && Material == Other.Material	&&
-			ImageParameters == Other.ImageParameters &&	ColorParameters == Other.ColorParameters && ScalarParameters == Other.ScalarParameters;
+		return PassthroughObject == Other.PassthroughObject &&
+			ImageParameters == Other.ImageParameters &&
+			ColorParameters == Other.ColorParameters &&
+			ScalarParameters == Other.ScalarParameters;
 	};
+
+
+	void FMaterial::FImageParameterData::Serialise(FOutputArchive& arch) const
+	{
+		arch << ImageParameter;
+		arch << ImagePropertyIndex;
+	}
+
+
+	void FMaterial::FImageParameterData::Unserialise(FInputArchive& arch)
+	{
+		arch >> ImageParameter;
+		arch >> ImagePropertyIndex;
+	}
+
+
+	void FParameterKey::Serialise(FOutputArchive& arch) const
+	{
+		arch << ParameterName;
+		arch << LayerIndex;
+	}
+
+
+	void FParameterKey::Unserialise(FInputArchive& arch)
+	{
+		arch >> ParameterName;
+		arch >> LayerIndex;
+	}
 }

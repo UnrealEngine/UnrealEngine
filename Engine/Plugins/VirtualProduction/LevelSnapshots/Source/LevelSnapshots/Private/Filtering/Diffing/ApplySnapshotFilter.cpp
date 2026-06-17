@@ -37,8 +37,8 @@ namespace UE::LevelSnapshots::Private::Internal
 			const bool bLog = ConsoleVariables::CVarLogSelectionMap.GetValueOnAnyThread();
 			if (bLog)
 			{
-				UE_LOG(LogLevel, Log, TEXT("=============== %s ==============="), *Actor->GetName());
-				UE_LOG(LogLevel, Log, TEXT("Path: %s"), *Actor->GetPathName());
+				UE_LOGF(LogLevel, Log, "=============== %ls ===============", *Actor->GetName());
+				UE_LOGF(LogLevel, Log, "Path: %ls", *Actor->GetPathName());
 			}
 		}
 	};
@@ -48,10 +48,10 @@ namespace UE::LevelSnapshots::Private::Internal
 		const bool bLog = ConsoleVariables::CVarLogSelectionMap.GetValueOnAnyThread();
 		if (bLog)
 		{
-			UE_LOG(LogLevel, Log, TEXT("\t%s"), *ForObject->GetPathName());
+			UE_LOGF(LogLevel, Log, "\t%ls", *ForObject->GetPathName());
 			for (const FLevelSnapshotPropertyChain& PropertyChain : PropertySelection.GetSelectedProperties())
 			{
-				UE_LOG(LogLevel, Log, TEXT("\t\t%s"), *PropertyChain.ToString());
+				UE_LOGF(LogLevel, Log, "\t\t%ls", *PropertyChain.ToString());
 			}
 		}
 	}
@@ -112,10 +112,10 @@ bool UE::LevelSnapshots::Private::FApplySnapshotFilter::EnsureParametersAreValid
 	UClass* DeserializedClass = DeserializedSnapshotActor->GetClass();
 	if (WorldClass != DeserializedClass)
 	{
-		UE_LOG(
+		UE_LOGF(
             LogLevelSnapshots,
             Error,
-            TEXT("FApplySnapshotFilter::ApplyFilterToFindSelectedProperties: WorldActor class '%s' differs from DerserializedSnapshoatActor class '%s'. Differing classes are not supported. (Actor: %s)"),
+            "FApplySnapshotFilter::ApplyFilterToFindSelectedProperties: WorldActor class '%ls' differs from DerserializedSnapshoatActor class '%ls'. Differing classes are not supported. (Actor: %ls)",
             *WorldActor->GetClass()->GetName(),
             *DeserializedSnapshotActor->GetClass()->GetName(),
 			*WorldActor->GetPathName()
@@ -275,7 +275,7 @@ UE::LevelSnapshots::Private::FApplySnapshotFilter::EFilterObjectPropertiesResult
 	const FCustomSerializationData* SerializationData = UE::LevelSnapshots::Private::FindCustomActorOrSubobjectData(Snapshot->GetSerializedData(), WorldOwner);
 	if (!SerializationData)
 	{
-		UE_LOG(LogLevelSnapshots, Warning, TEXT("Custom ICustomObjectSnapshotSerializer is registered for class %s but no data was saved for it."), *WorldOwner->GetClass()->GetName());
+		UE_LOGF(LogLevelSnapshots, Warning, "Custom ICustomObjectSnapshotSerializer is registered for class %ls but no data was saved for it.", *WorldOwner->GetClass()->GetName());
 		return EFilterObjectPropertiesResult::HasOnlyNormalProperties;
 	}
 
@@ -293,7 +293,7 @@ UE::LevelSnapshots::Private::FApplySnapshotFilter::EFilterObjectPropertiesResult
 		// Snapshot subobject is missing
 		if (!SnapshotSubobject || !ensureAlwaysMsgf(SnapshotSubobject->IsIn(SnapshotOwner), TEXT("Your interface must return subobjects")))
 		{
-			UE_CLOG(!SnapshotSubobject && EditorSubobject, LogLevelSnapshots, Warning, TEXT("Snapshot subobject was missing. Removing newly added editor world subobjects is not supported."));
+			UE_CLOGF(!SnapshotSubobject && EditorSubobject, LogLevelSnapshots, Warning, "Snapshot subobject was missing. Removing newly added editor world subobjects is not supported.");
 			continue;
 		}
 

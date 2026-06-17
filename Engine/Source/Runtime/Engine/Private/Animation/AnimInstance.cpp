@@ -6,6 +6,8 @@
 
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimSequence.h"
+#include "Animation/BlendSpace.h"
+#include "Animation/AnimTypes.h"
 #include "Animation/AnimTrace.h"
 #include "GameFramework/Pawn.h"
 #include "Animation/AnimStats.h"
@@ -28,11 +30,16 @@
 #include "Animation/ActiveMontageInstanceScope.h"
 #include "Animation/AnimNode_SaveCachedPose.h"
 #include "Animation/AnimSubsystem_SharedLinkedAnimLayers.h"
+#include "Animation/AnimSubsystem_PropertyAccess.h"
 #include "ObjectTrace.h"
 #if WITH_EDITOR
 #include "Engine/Blueprint.h"
 #include "BlueprintEditorSettings.h"
+#include "ClothingSimulationInstance.h"
+#include "ClothingSimulationInteractor.h"
 #endif
+
+#include "Animation/AnimationInstanceScope.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimInstance)
 
@@ -113,7 +120,73 @@ namespace MontageCVars
 		TEXT("a.Montage.FlushCompletedMontagesOnPlay"),
 		bFlushCompletedMontagesOnPlay,
 		TEXT("Whether we should flush all completed montages IMMEDIATELY when a new montage stomps the group. Use this to prevent accumulating montages when animation tick is paused, and firing all at once when we unpause."));
+
+	static bool bCleanupMontageInstancesOnDestroy = true;
+	static FAutoConsoleVariableRef CVarCleanupMontageInstancesOnDestroy(
+		TEXT("a.Montage.CleanupMontageInstancesOnDestroy"),
+		bCleanupMontageInstancesOnDestroy,
+		TEXT("Whether any montages still alive on BeginDestroy should be cleaned up."));
 }
+
+namespace UE::Anim::Private
+{
+	static int32 NextNotifyInstanceID = 0;
+	static int32 GetNextNotifyInstanceID()
+	{
+		if (NextNotifyInstanceID == TNumericLimits<int32>::Max())
+		{
+			NextNotifyInstanceID = 0;
+			return NextNotifyInstanceID;
+		}
+		else
+		{
+			return NextNotifyInstanceID++;
+		}
+	}
+	
+	static uint32 NextAnimInstanceID = 0;
+	static uint32 GetNextAnimInstanceID()
+	{
+		return NextAnimInstanceID++;
+	}
+}
+
+/** Used to determine notify dispatch behaviour when sources (montage, anim graph) may tick at different times within a frame. */
+enum class EAnimNotifyDispatchPolicy : int32
+{
+	/** Previous behavior - update active notify buffers and dispatch from any source, even if that source hasn't updated before the dispatch request. */
+	AllSources = 0,
+	
+	/**
+	 *  Only dispatch from sources that HAVE updated before the dispatch request.
+	 *  
+	 *  Anim graph notifies/states are not triggered/ticked if the anim graph hasn't updated yet this tick.
+	 *  Active notify states from skipped sources remain valid (useful in MoveAutonomous / multi-tick scenarios).
+	 */
+	UpdatedSourcesOnly = 1,
+};
+
+namespace AnimNotifyCVars
+{
+	static int32 bApplyUnfilteredMontageAnimNotifiesOnAutonomousTickPose = 1;
+	FAutoConsoleVariableRef CVarApplyUnfilteredMontageAnimNotifiesOnAutonomousTickPose(
+		TEXT("a.Notifies.ApplyUnfilteredOnAutonomousTickPose"),
+		bApplyUnfilteredMontageAnimNotifiesOnAutonomousTickPose,
+		TEXT("Whether to apply unfiltered montage notifies when ticking character pose during autonomous move updates. \n")
+		TEXT("0: Disable, 1: Enable"),
+		ECVF_Default);
+	
+	static int32 NotifiesDispatchPolicy = static_cast<int32>(EAnimNotifyDispatchPolicy::UpdatedSourcesOnly);
+	static FAutoConsoleVariableRef CVarNotifiesDispatchPolicy(
+		TEXT("a.Notifies.DispatchPolicy"),
+		NotifiesDispatchPolicy,
+		TEXT("Controls notify dispatch behavior when it's source (montage, anim graph) may tick at different times within a frame.\n")
+			TEXT("  0 = AllSources: Update active notify buffers and dispatch from any source, even if that source has not updated yet this tick (previous behavior).\n")
+			TEXT("  1 = UpdatedSourcesOnly: Only dispatch from sources that have updated this tick. Anim graph notifies/states are not triggered/ticked if the graph has not updated yet, ")
+			TEXT("but active notify states from skipped sources remain valid. Useful for multi-tick scenarios such as MoveAutonomous."),
+		ECVF_Default);
+}
+
 
 /////////////////////////////////////////////////////
 // UAnimInstance
@@ -127,8 +200,11 @@ UAnimInstance::UAnimInstance(const FObjectInitializer& ObjectInitializer)
 #endif
 {
 	RootMotionMode = ERootMotionMode::RootMotionFromMontagesOnly;
-	bNeedsUpdate = false;
 
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	bNeedsUpdate = false;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	
 	// Default to using threaded animation update.
 	bUseMultiThreadedAnimationUpdate = true;
 	bCreatedByLinkedAnimGraph = false;
@@ -143,8 +219,13 @@ UAnimInstance::UAnimInstance(const FObjectInitializer& ObjectInitializer)
 	bUpdateAnimationEnabled = true;
 #if DO_CHECK
 	bInitializing = false;
+	bPostUpdatingAnimation = false;
+	bUpdatingAnimation = false;
 #endif
 
+	bHasDispatchedAnimGraphNotifiesThisTick = false;
+	bHasDispatchedMontageNotifiesThisTick = false;
+	
 #if WITH_EDITOR
 	if(!HasAnyFlags(RF_ClassDefaultObject) && !GetClass()->HasAnyClassFlags(CLASS_Native))
 	{
@@ -262,6 +343,23 @@ UWorld* UAnimInstance::GetWorld() const
 	return (HasAnyFlags(RF_ClassDefaultObject) ? nullptr : GetSkelMeshComponent()->GetWorld());
 }
 
+void UAnimInstance::InitializeMontageOnly()
+{
+	bUninitialized = false;
+	AnimInstanceID = UE::Anim::Private::GetNextAnimInstanceID();
+	USkeletalMeshComponent* OwnerComponent = GetSkelMeshComponent();
+	if (OwnerComponent->GetSkeletalMeshAsset() != NULL)
+	{
+		CurrentSkeleton = OwnerComponent->GetSkeletalMeshAsset()->GetSkeleton();
+	}
+	else
+	{
+		CurrentSkeleton = NULL;
+	}
+
+	RecalcRequiredBones();
+}
+
 void UAnimInstance::InitializeAnimation(bool bInDeferRootNodeInitialization)
 {
 	FScopeCycleCounterUObject ContextScope(this);
@@ -273,6 +371,8 @@ void UAnimInstance::InitializeAnimation(bool bInDeferRootNodeInitialization)
 	
 	TRACE_OBJECT_LIFETIME_BEGIN(this);
 
+	AnimInstanceID = UE::Anim::Private::GetNextAnimInstanceID();
+	
 	// make sure your skeleton is initialized
 	// you can overwrite different skeleton
 	USkeletalMeshComponent* OwnerComponent = GetSkelMeshComponent();
@@ -300,6 +400,21 @@ void UAnimInstance::InitializeAnimation(bool bInDeferRootNodeInitialization)
 			}
 		}
 #endif
+
+		// Update any game thread pre-event graph property access calls so that these variables are available
+		// for any anim nodes that call GetEvaluateGraphExposedInputs from Initialize_AnyThread
+		AnimBlueprintClass->ForEachSubsystem(this, [this](const FAnimSubsystemInstanceContext& InContext)
+		{
+			if (InContext.SubsystemStruct == FAnimSubsystem_PropertyAccess::StaticStruct())
+			{
+				FAnimSubsystemUpdateContext UpdateContext(InContext, this, 0.f);
+				InContext.Subsystem.OnPreUpdate_GameThread(UpdateContext);
+
+				return EAnimSubsystemEnumeration::Stop;
+			}
+
+			return EAnimSubsystemEnumeration::Continue;
+		});
 	}
 
 	// before initialize, need to recalculate required bone list
@@ -491,13 +606,14 @@ void UAnimInstance::UpdateMontageSyncGroup()
 					MontageInstance->MarkerTickRecord
 				);
 				TickRecord.DeltaTimeRecord = &MontageInstance->DeltaTimeRecord;
-
+#if ANIM_TRACE_ENABLED
+				TickRecord.SourceProxy = &GetProxyOnAnyThread<FAnimInstanceProxy>();
+#endif
 				UE::Anim::FAnimSyncParams Params(GroupNameToUse);
 				GetProxyOnGameThread<FAnimInstanceProxy>().AddTickRecord(TickRecord, Params);
 
 #if ANIM_TRACE_ENABLED
 				FAnimationUpdateContext UpdateContext(&GetProxyOnGameThread<FAnimInstanceProxy>());
-				TRACE_ANIM_TICK_RECORD(UpdateContext, TickRecord);
 #endif
 			}
 			MontageInstance->bDidUseMarkerSyncThisTick = false;
@@ -507,6 +623,47 @@ void UAnimInstance::UpdateMontageSyncGroup()
 			MontageInstance->MarkerTickRecord.Reset();
 		}
 	}
+}
+
+void UAnimInstance::TickMontageOnly(float DeltaSeconds)
+{
+	ClearQueuedAnimEvents(true);
+
+	// Clear out any invalid montage instances 
+	for (int32 InstanceIndex = 0; InstanceIndex < MontageInstances.Num(); InstanceIndex++)
+	{
+		// Should never be null
+		FAnimMontageInstance* MontageInstance = MontageInstances[InstanceIndex];
+		ensure(MontageInstance);
+		if (MontageInstance && !MontageInstance->IsValid())
+		{
+			// Make sure we've cleared our references before deleting memory
+			ClearMontageInstanceReferences(*MontageInstance);
+
+			delete MontageInstance;
+			MontageInstances.RemoveAt(InstanceIndex);
+			--InstanceIndex;
+
+			if (MontageInstances.Num() == 0)
+			{
+				OnAllMontageInstancesEnded.Broadcast();
+			}
+		}
+	}
+
+	UpdateMontage(DeltaSeconds);
+	TriggerQueuedMontageEvents();
+	for (FAnimMontageInstance* MontageInstance : MontageInstances)
+	{
+		if (!MontageInstance)
+		{
+			continue;
+		}
+
+		MontageInstance->bDidUseMarkerSyncThisTick = false;
+		MontageInstance->MarkerTickRecord.Reset();
+		MontageInstance->MarkersPassedThisTick.Reset();
+	};
 }
 
 void UAnimInstance::UpdateAnimation(float DeltaSeconds, bool bNeedsValidRootMotion, EUpdateAnimationFlag UpdateFlag)
@@ -522,7 +679,7 @@ void UAnimInstance::UpdateAnimation(float DeltaSeconds, bool bNeedsValidRootMoti
 
 #if DO_CHECK
 	checkf(!bUpdatingAnimation, TEXT("UpdateAnimation already in progress, circular detected for SkeletalMeshComponent [%s], AnimInstance [%s]"), *GetNameSafe(GetOwningComponent()),  *GetName());
-	TGuardValue<bool> CircularGuard(bUpdatingAnimation, true);
+	FGuardValue_Bitfield(bUpdatingAnimation, true);
 #endif
 
 	if (!IsUpdateAnimationEnabled())
@@ -677,8 +834,16 @@ void UAnimInstance::PreUpdateAnimation(float DeltaSeconds)
 	LLM_SCOPE(ELLMTag::Animation);
 	SCOPE_CYCLE_COUNTER(STAT_PreUpdateAnimation);
 
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	bNeedsUpdate = true;
-
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	
+	if (USkeletalMeshComponent* SkelMeshComp = GetSkelMeshComponent(); SkelMeshComp && !SkelMeshComp->PoseTickedThisFrame())
+	{
+		bHasDispatchedMontageNotifiesThisTick = false;
+		bHasDispatchedAnimGraphNotifiesThisTick = false;
+	}
+	
 	ClearQueuedAnimEvents(true);
 
 	RootMotionBlendQueue.Reset();
@@ -691,7 +856,7 @@ void UAnimInstance::PostUpdateAnimation()
 	LLM_SCOPE(ELLMTag::Animation);
 #if DO_CHECK
 	checkf(!bPostUpdatingAnimation, TEXT("PostUpdateAnimation already in progress, recursion detected for SkeletalMeshComponent [%s], AnimInstance [%s]"), *GetNameSafe(GetOwningComponent()), *GetName());
-	TGuardValue<bool> CircularGuard(bPostUpdatingAnimation, true);
+	FGuardValue_Bitfield(bPostUpdatingAnimation, true);
 #endif
 
 	SCOPE_CYCLE_COUNTER(STAT_PostUpdateAnimation);
@@ -718,13 +883,15 @@ void UAnimInstance::PostUpdateAnimation()
 	}
 
 	// Early out here if we are not set to needing an update
-	if(!bNeedsUpdate)
+	if(!NeedsUpdate())
 	{
 		return;
 	}
 
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	bNeedsUpdate = false;
-
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	
 	// acquire the proxy as we need to update
 	FAnimInstanceProxy& Proxy = GetProxyOnGameThread<FAnimInstanceProxy>();
 
@@ -779,8 +946,18 @@ void UAnimInstance::PostUpdateAnimation()
 
 void UAnimInstance::DispatchQueuedAnimEvents()
 {
+	// Acquire the proxy as we need to query notifies and delta time
+	FAnimInstanceProxy& Proxy = GetProxyOnGameThread<FAnimInstanceProxy>();
+	USkeletalMeshComponent* SkelMeshComp = GetSkelMeshComponent();
+	
+	// When ticking the character pose via the CharacterMovementComponent we need to manually apply the montage notifies after each replicated move since it can queue unfiltered montage notifies that will get skipped otherwise. 
+	if (SkelMeshComp && SkelMeshComp->bIsAutonomousTickPose && AnimNotifyCVars::bApplyUnfilteredMontageAnimNotifiesOnAutonomousTickPose)
+	{
+		NotifyQueue.ApplyMontageNotifies(Proxy);
+	}
+	
 	// now trigger Notifies
-	TriggerAnimNotifies(GetProxyOnGameThread<FAnimInstanceProxy>().GetDeltaSeconds());
+	TriggerAnimNotifies(Proxy.GetDeltaSeconds());
 
 	// Trigger Montage end events after notifies. In case Montage ending ends abilities or other states, we make sure notifies are processed before montage events.
 	TriggerQueuedMontageEvents();
@@ -806,6 +983,14 @@ void UAnimInstance::DispatchQueuedAnimEvents()
 				OnAllMontageInstancesEnded.Broadcast();
 			}
 		}
+	}
+
+	// We need to determine which anim update path's notifies have we triggered in the case we get multiple dispatch request per frame
+	// (from the pose being ticked in CharacterMovementComponent) to avoid clearing the ActiveNotify arrays after parallel anim eval is done.
+	if (SkelMeshComp)
+	{
+		bHasDispatchedMontageNotifiesThisTick = SkelMeshComp->bIsAutonomousTickPose && SkelMeshComp->PoseTickedThisFrame();
+		bHasDispatchedAnimGraphNotifiesThisTick = SkelMeshComp->bIsAutonomousTickPose && !NeedsUpdate() && SkelMeshComp->PoseTickedThisFrame();
 	}
 }
 
@@ -860,7 +1045,9 @@ bool UAnimInstance::NeedsImmediateUpdate(float DeltaSeconds, bool bNeedsValidRoo
 
 bool UAnimInstance::NeedsUpdate() const
 {
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	return bNeedsUpdate;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 bool UAnimInstance::IsInitialized() const
@@ -931,6 +1118,12 @@ void UAnimInstance::PostEvaluateAnimation()
 	GetProxyOnGameThread<FAnimInstanceProxy>().PostEvaluate(this);
 }
 
+void UAnimInstance::FinalizeAnimation(bool bWasEvaluated)
+{
+	LLM_SCOPE(ELLMTag::Animation);
+	NativeFinalizeAnimation(bWasEvaluated);
+}
+
 void UAnimInstance::NativeInitializeAnimation()
 {
 }
@@ -948,6 +1141,10 @@ void UAnimInstance::NativeThreadSafeUpdateAnimation(float DeltaSeconds)
 }
 
 void UAnimInstance::NativePostEvaluateAnimation()
+{
+}
+
+void UAnimInstance::NativeFinalizeAnimation(bool bWasEvaluated)
 {
 }
 
@@ -1041,27 +1238,31 @@ void OutputTickRecords(const TArray<FAnimTickRecord>& Records, UCanvas* Canvas, 
 			FName PrevMarkerName = NAME_None;
 			FName NextMarkerName = NAME_None;
 
-			TArray<FAnimSyncMarker> * AuthoredMarkerNames = nullptr;
+			TConstArrayView<FAnimSyncMarker> AuthoredMarkerNames;
 			
-			if (auto AnimSequence = Cast<UAnimSequence>(Player.SourceAsset))
+			if (const UAnimSequence* AnimSequence = Cast<UAnimSequence>(Player.SourceAsset))
 			{
-				AuthoredMarkerNames = &AnimSequence->AuthoredSyncMarkers;  
+				AuthoredMarkerNames = AnimSequence->AuthoredSyncMarkers;  
 			}
-			else if (auto AnimMontage = Cast<UAnimMontage>(Player.SourceAsset))
+			else if (const UAnimMontage* AnimMontage = Cast<UAnimMontage>(Player.SourceAsset))
 			{
-				AuthoredMarkerNames = &AnimMontage->MarkerData.AuthoredSyncMarkers;
+				AuthoredMarkerNames = AnimMontage->MarkerData.AuthoredSyncMarkers;
 			}
-
-			if (AuthoredMarkerNames)
+			else if (const UBlendSpace* BlendSpace = Cast<UBlendSpace>(Player.SourceAsset))
 			{
-				if (Player.MarkerTickRecord->PreviousMarker.MarkerIndex >= 0)
+				AuthoredMarkerNames = BlendSpace->GetAuthoredSyncMarkers();
+			}
+			
+			if (!AuthoredMarkerNames.IsEmpty())
+			{
+				if (AuthoredMarkerNames.IsValidIndex(Player.MarkerTickRecord->PreviousMarker.MarkerIndex))
 				{
-					PrevMarkerName = (*AuthoredMarkerNames)[Player.MarkerTickRecord->PreviousMarker.MarkerIndex].MarkerName; 
+					PrevMarkerName = AuthoredMarkerNames[Player.MarkerTickRecord->PreviousMarker.MarkerIndex].MarkerName; 
 				}
 
-				if (Player.MarkerTickRecord->NextMarker.MarkerIndex >= 0)
+				if (AuthoredMarkerNames.IsValidIndex(Player.MarkerTickRecord->NextMarker.MarkerIndex))
 				{
-					NextMarkerName = (*AuthoredMarkerNames)[Player.MarkerTickRecord->NextMarker.MarkerIndex].MarkerName; 
+					NextMarkerName = AuthoredMarkerNames[Player.MarkerTickRecord->NextMarker.MarkerIndex].MarkerName; 
 				}
 			}
 
@@ -1149,7 +1350,6 @@ void UAnimInstance::DisplayDebugInstance(FDisplayDebugManager& DisplayDebugManag
 
 void UAnimInstance::DisplayDebug(class UCanvas* Canvas, const FDebugDisplayInfo& DebugDisplay, float& YL, float& YPos)
 {
-#if ENABLE_DRAW_DEBUG
 	FAnimInstanceProxy& Proxy = GetProxyOnGameThread<FAnimInstanceProxy>();
 
 	float Indent = 0.f;
@@ -1164,13 +1364,13 @@ void UAnimInstance::DisplayDebug(class UCanvas* Canvas, const FDebugDisplayInfo&
 	DisplayDebugManager.SetFont(GEngine->GetSmallFont());
 	DisplayDebugManager.SetLinearDrawColor(TextYellow);
 
-	static FName CAT_SyncGroups(TEXT("SyncGroups"));
-	static FName CAT_Montages(TEXT("Montages"));
-	static FName CAT_Graph(TEXT("Graph"));
-	static FName CAT_Curves(TEXT("Curves"));
-	static FName CAT_Notifies(TEXT("Notifies"));
-	static FName CAT_FullAnimGraph(TEXT("FullGraph"));
-	static FName CAT_FullBlendspaceDisplay(TEXT("FullBlendspaceDisplay"));
+	static FName CAT_SyncGroups("SyncGroups");
+	static FName CAT_Montages("Montages");
+	static FName CAT_Graph("Graph");
+	static FName CAT_Curves("Curves");
+	static FName CAT_Notifies("Notifies");
+	static FName CAT_FullAnimGraph("FullGraph");
+	static FName CAT_FullBlendspaceDisplay("FullBlendspaceDisplay");
 
 	const bool bShowSyncGroups = DebugDisplay.IsCategoryToggledOn(CAT_SyncGroups, true);
 	const bool bShowMontages = DebugDisplay.IsCategoryToggledOn(CAT_Montages, true);
@@ -1239,11 +1439,11 @@ void UAnimInstance::DisplayDebug(class UCanvas* Canvas, const FDebugDisplayInfo&
 						float EndX = DisplayDebugManager.GetXPos() + CurrIndent;
 						float StartX = EndX - AttachLineLength;
 
-						//horizontal line to node
-						DrawDebugCanvas2DLine(Canvas, FVector(StartX, CurrLineYBase, 0.f), FVector(EndX, CurrLineYBase, 0.f), ActiveColor);
+						// horizontal line to node
+						Canvas->K2_DrawLine(FVector2D(StartX, CurrLineYBase), FVector2D(EndX, CurrLineYBase), 1.0f, ActiveColor);
 
-						//vertical line
-						DrawDebugCanvas2DLine(Canvas, FVector(StartX, LineStartCoord.Y, 0.f), FVector(StartX, CurrLineYBase, 0.f), ActiveColor);
+						// vertical line
+						Canvas->K2_DrawLine(FVector2D(StartX, LineStartCoord.Y), FVector2D(StartX, CurrLineYBase), 1.0f, ActiveColor);
 					}
 				}
 
@@ -1390,7 +1590,6 @@ void UAnimInstance::DisplayDebug(class UCanvas* Canvas, const FDebugDisplayInfo&
 			}
 		}
 	}
-#endif // ENABLE_DRAW_DEBUG
 }
 
 void UAnimInstance::ResetDynamics(ETeleportType InTeleportType)
@@ -1434,13 +1633,6 @@ void UAnimInstance::RecalcRequiredCurves(const UE::Anim::FCurveFilterSettings& I
 	GetProxyOnGameThread<FAnimInstanceProxy>().RecalcRequiredCurves(InCurveFilterSettings);
 }
 
-void UAnimInstance::RecalcRequiredCurves(const FCurveEvaluationOption& CurveEvalOption)
-{
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	GetProxyOnGameThread<FAnimInstanceProxy>().RecalcRequiredCurves(CurveEvalOption);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-}
-
 USkeletalMeshComponent* UAnimInstance::GetSkelMeshComponentChecked() const
 {
 	return CastChecked<USkeletalMeshComponent>(GetOuter());
@@ -1455,9 +1647,33 @@ void UAnimInstance::Serialize(FArchive& Ar)
 {
 	Super::Serialize(Ar);
 
-	if (!Ar.IsLoading() || !Ar.IsSaving())
+	// There's speculation we wanted 'if (!IsPersistent())' here, but changing this will require bumping the serialization version,
+	// so we're keeping this always-serialized until we find a reason not to.
+	// if (!Ar.IsLoading() || !Ar.IsSaving()) [This should always return true]
+	Ar << GetProxyOnAnyThread<FAnimInstanceProxy>().GetRequiredBones();
+
+	if (Ar.IsMigratingRemoteObjects())
 	{
-		Ar << GetProxyOnAnyThread<FAnimInstanceProxy>().GetRequiredBones();
+		uint8 BitFields = 0;
+		BitFields |= (bUpdateAnimationEnabled << 0);
+		BitFields |= (bUninitialized << 1);
+		BitFields |= (bHasDispatchedAnimGraphNotifiesThisTick << 2);
+		BitFields |= (bHasDispatchedMontageNotifiesThisTick << 3);
+
+		Ar << BitFields;
+
+		if (Ar.IsLoading())
+		{
+			bUpdateAnimationEnabled 				= (BitFields & (1 << 0)) ? 1 : 0;
+			bUninitialized 							= (BitFields & (1 << 1)) ? 1 : 0;
+			bHasDispatchedAnimGraphNotifiesThisTick = (BitFields & (1 << 2)) ? 1 : 0;
+			bHasDispatchedMontageNotifiesThisTick 	= (BitFields & (1 << 3)) ? 1 : 0;
+		}
+
+		// These are guard flags, so don't serialize them
+		//Ar << bInitializing;
+		//Ar << bPostUpdatingAnimation;
+		//Ar << bUpdatingAnimation;
 	}
 }
 
@@ -1486,6 +1702,25 @@ void UAnimInstance::BeginDestroy()
 		FCoreUObjectDelegates::OnObjectsReinstanced.RemoveAll(this);
 	}
 #endif // WITH_EDITOR
+
+	if (MontageCVars::bCleanupMontageInstancesOnDestroy)
+	{
+		if (MontageInstances.Num() > 0)
+		{
+			for (int32 Index = 0; Index < MontageInstances.Num(); ++Index)
+			{
+				FAnimMontageInstance* MontageInstance = MontageInstances[Index];
+				if (ensure(MontageInstance != nullptr))
+				{
+					ClearMontageInstanceReferences(*MontageInstance);
+					delete MontageInstance;
+				}
+			}
+
+			MontageInstances.Empty();
+			ActiveMontagesMap.Empty();
+		}
+	}
 
 	Super::BeginDestroy();
 	
@@ -1582,10 +1817,19 @@ float UAnimInstance::GetDeltaSeconds() const
 	return GetProxyOnAnyThread<FAnimInstanceProxy>().GetDeltaSeconds();
 }
 
-void UAnimInstance::TriggerAnimNotifies(float DeltaSeconds)
+void UAnimInstance::TriggerAnimNotifies(float DeltaSeconds, ENotifyTriggerMode Mode)
 {
 	SCOPE_CYCLE_COUNTER(STAT_AnimTriggerAnimNotifies);
 	USkeletalMeshComponent* SkelMeshComp = GetSkelMeshComponent();
+
+	// This function can be called from outsode of anim evaluation (e.g. the ability system) and seems like it may call into 
+	// code that uses the mem stack allocator. Conditionally construct a mark if there is none.
+	TOptional<FMemMark> MaybeMark;
+	FMemStack& MemStack = FMemStack::Get();
+	if (MemStack.GetNumMarks() == 0)
+	{
+		MaybeMark.Emplace(MemStack);
+	}
 
 	// Array that will replace the 'ActiveAnimNotifyState' at the end of this function.
 	TArray<FAnimNotifyEvent> NewActiveAnimNotifyState;
@@ -1594,6 +1838,38 @@ void UAnimInstance::TriggerAnimNotifies(float DeltaSeconds)
 	TArray<FAnimNotifyEventReference> NewActiveAnimNotifyEventReference;
 	NewActiveAnimNotifyEventReference.Reserve(NotifyQueue.AnimNotifies.Num());
 
+	// Override modes (filters).
+	const bool bForceMontageOnly = Mode == ENotifyTriggerMode::ForceMontageOnly;
+	const bool bForceAnimGraphOnly = Mode == ENotifyTriggerMode::ForceAnimGraphOnly;
+
+	// Filter based on override selection
+	if (bForceMontageOnly || bForceAnimGraphOnly)
+	{
+		TArray<FAnimNotifyEventReference, FAnimStackAllocator> FilteredAnimNotifies;
+		FilteredAnimNotifies.Reserve(NotifyQueue.AnimNotifies.Num());
+		
+		for (FAnimNotifyEventReference& Notify : NotifyQueue.AnimNotifies)
+		{
+			const bool bIsFromMontage = Notify.GetContextData<UE::Anim::FAnimNotifyMontageInstanceContext>() != nullptr;
+			const bool bFilterGraphNotify = !bIsFromMontage && bForceMontageOnly;
+			const bool bFilterMontageNotify = bIsFromMontage && bForceAnimGraphOnly;
+
+			if (bFilterGraphNotify || bFilterMontageNotify)
+			{
+				continue;
+			}
+
+			FilteredAnimNotifies.Push(Notify);
+		}
+
+		NotifyQueue.AnimNotifies = MoveTemp(FilteredAnimNotifies);
+	}
+	
+	const bool bDispatchFromSourcesOnly = static_cast<EAnimNotifyDispatchPolicy>(AnimNotifyCVars::NotifiesDispatchPolicy) == EAnimNotifyDispatchPolicy::UpdatedSourcesOnly && Mode == ENotifyTriggerMode::Default;
+
+	// We need to skip triggering notifies if we haven't updated the source (due to parallel update) or if we have already processed the notifies this tick (multiple anim updates/dispatches only allowed from autonomous tick/move requests). 
+	const bool bSkipNotifiesSourcedFromAnimGraph = bDispatchFromSourcesOnly && (NeedsUpdate() || (bHasDispatchedAnimGraphNotifiesThisTick && !SkelMeshComp->bIsAutonomousTickPose));
+	const bool bSkipNotifiesSourcedFromMontages = bDispatchFromSourcesOnly && (bHasDispatchedMontageNotifiesThisTick && !SkelMeshComp->bIsAutonomousTickPose);
 	
 	// AnimNotifyState freshly added that need their 'NotifyBegin' event called.
 	TArray<const FAnimNotifyEvent *> NotifyStateBeginEvent;
@@ -1601,21 +1877,62 @@ void UAnimInstance::TriggerAnimNotifies(float DeltaSeconds)
 
 	for (int32 Index=0; Index<NotifyQueue.AnimNotifies.Num(); Index++)
 	{
-		if(const FAnimNotifyEvent* AnimNotifyEvent = NotifyQueue.AnimNotifies[Index].GetNotify())
+		if (const FAnimNotifyEvent* AnimNotifyEvent = NotifyQueue.AnimNotifies[Index].GetNotify())
 		{
-			// AnimNotifyState
+			// Filter any notify states that are still active from the old tracking arrays to avoid triggering their respective being/end events.
 			if (AnimNotifyEvent->NotifyStateClass)
 			{
-				int32 ExistingItemIndex = INDEX_NONE;
+				const UE::Anim::FAnimNotifyMontageInstanceContext* QueuedMontageNotifyContext = NotifyQueue.AnimNotifies[Index].GetContextData<UE::Anim::FAnimNotifyMontageInstanceContext>();
+				const UE::Anim::FAnimNotifyAssetPlayerInstanceContext* QueuedAssetPlayerNotifyContext = NotifyQueue.AnimNotifies[Index].GetContextData<UE::Anim::FAnimNotifyAssetPlayerInstanceContext>();
+				
+				bool bFoundAlreadyActiveNotify = false;
+				for (int32 ActiveNotifyStateIndex = 0; ActiveNotifyStateIndex < ActiveAnimNotifyState.Num(); ++ActiveNotifyStateIndex)
+				{
+					// Check if the queued notify matches an already-active notify state
+					const bool bIsMatchingNotifyEvent = ActiveAnimNotifyState[ActiveNotifyStateIndex] == *AnimNotifyEvent;
+					if (bIsMatchingNotifyEvent)
+					{
+						check(ActiveAnimNotifyState.Num() == ActiveAnimNotifyEventReference.Num());
+						const FAnimNotifyEventReference& ActiveEventReference = ActiveAnimNotifyEventReference[ActiveNotifyStateIndex];
+						
+						// When NoMergeOnConcurrentPlay is set, require a matching source instance ID to prevent concurrent animation plays from sharing a single notify state.
+						const bool bRequiresSourceInstanceIDMatching = (AnimNotifyEvent->NotifyStateClass->NotifyStateBehaviorFlags & static_cast<uint8>(EAnimNotifyStateBehaviorFlags::NoMergeOnConcurrentPlay)) != 0;
+						bool bHasMatchingSourceInstanceID = false;
+						if (bRequiresSourceInstanceIDMatching)
+						{
+							if (QueuedMontageNotifyContext)
+							{
+								if (const UE::Anim::FAnimNotifyMontageInstanceContext* ActiveMontageNotifyContext = ActiveEventReference.GetContextData<UE::Anim::FAnimNotifyMontageInstanceContext>())
+								{
+									bHasMatchingSourceInstanceID = QueuedMontageNotifyContext->MontageInstanceID == ActiveMontageNotifyContext->MontageInstanceID;
+								}
+							}
+							else if (QueuedAssetPlayerNotifyContext)
+							{
+								if (const UE::Anim::FAnimNotifyAssetPlayerInstanceContext* ActiveAssetInstanceNotifyContext = ActiveEventReference.GetContextData<UE::Anim::FAnimNotifyAssetPlayerInstanceContext>())
+								{
+									bHasMatchingSourceInstanceID = QueuedAssetPlayerNotifyContext->AssetPlayerInstanceID == ActiveAssetInstanceNotifyContext->AssetPlayerInstanceID;
+								}
+							}
+						}
 
-				if (ActiveAnimNotifyState.Find(*AnimNotifyEvent, ExistingItemIndex))
-				{
-					check(ActiveAnimNotifyState.Num() == ActiveAnimNotifyEventReference.Num());
-					ActiveAnimNotifyState.RemoveAtSwap(ExistingItemIndex, EAllowShrinking::No);
-					ActiveAnimNotifyEventReference.RemoveAtSwap(ExistingItemIndex, EAllowShrinking::No);
+						if (!bRequiresSourceInstanceIDMatching || (bRequiresSourceInstanceIDMatching && bHasMatchingSourceInstanceID))
+						{
+							// Notify already exists, so we should re-use the same Instance ID.
+							NotifyQueue.AnimNotifies[Index].SetNotifyInstanceID(ActiveAnimNotifyEventReference[ActiveNotifyStateIndex].GetNotifyInstanceID());
+							ActiveAnimNotifyState.RemoveAtSwap(ActiveNotifyStateIndex, EAllowShrinking::No);
+							ActiveAnimNotifyEventReference.RemoveAtSwap(ActiveNotifyStateIndex, EAllowShrinking::No);
+							bFoundAlreadyActiveNotify = true;
+							break;
+						}
+					}
 				}
-				else
+				
+				if (!bFoundAlreadyActiveNotify)
 				{
+					// New notify. Generate unique ID for this instance.
+					NotifyQueue.AnimNotifies[Index].SetNotifyInstanceID(UE::Anim::Private::GetNextNotifyInstanceID());
+
 					NotifyStateBeginEvent.Add(AnimNotifyEvent);
 					NotifyStateBeginEventReference.Add(&NotifyQueue.AnimNotifies[Index]);
 				}
@@ -1636,24 +1953,39 @@ void UAnimInstance::TriggerAnimNotifies(float DeltaSeconds)
 	{
 		const FAnimNotifyEvent& AnimNotifyEvent = ActiveAnimNotifyState[Index];
 		const FAnimNotifyEventReference& EventReference = ActiveAnimNotifyEventReference[Index];
-		if (AnimNotifyEvent.NotifyStateClass && ShouldTriggerAnimNotifyState(AnimNotifyEvent.NotifyStateClass))
+
+		const bool bIsFromMontage = EventReference.GetContextData<UE::Anim::FAnimNotifyMontageInstanceContext>() != nullptr;
+		const bool bShouldSkipAnimGraphNotify = bSkipNotifiesSourcedFromAnimGraph && !bIsFromMontage;
+		const bool bShouldSkipMontageNotify = bSkipNotifiesSourcedFromMontages && bIsFromMontage;
+		
+		// Any notify state we skip from being considered as ended needs to be re-added to our new notify array to be able to properly keep track of its lifetime.
+		if (bShouldSkipAnimGraphNotify || bShouldSkipMontageNotify)
 		{
-#if WITH_EDITOR
-			// Prevent firing notifies in animation editors if requested 
-			if((SkelMeshComp && !SkelMeshComp->IsA<UDebugSkelMeshComponent>()) || AnimNotifyEvent.NotifyStateClass->ShouldFireInEditor())
-#endif
-			{
-				TRACE_ANIM_NOTIFY(this, AnimNotifyEvent, End);
-				AnimNotifyEvent.NotifyStateClass->NotifyEnd(SkelMeshComp, Cast<UAnimSequenceBase>(AnimNotifyEvent.NotifyStateClass->GetOuter()), EventReference);
-			}
+			NewActiveAnimNotifyState.Add(AnimNotifyEvent);
+			FAnimNotifyEventReference& NewEventRef = NewActiveAnimNotifyEventReference.Add_GetRef(EventReference);
+			NewEventRef.SetNotify(&NewActiveAnimNotifyState.Top());
 		}
-		// The NotifyEnd callback above may have triggered actor destruction and the tear down
-		// of this instance via UninitializeAnimation which empties ActiveAnimNotifyState.
-		// If that happened, we should stop iterating the ActiveAnimNotifyState array
-		if (ActiveAnimNotifyState.IsValidIndex(Index) == false)
+		else
 		{
-			ensureMsgf(false, TEXT("UAnimInstance::ActiveAnimNotifyState has been invalidated by NotifyEnd. AnimInstance: %s, Owning Component: %s, Owning Actor: %s "), *GetNameSafe(this), *GetNameSafe(GetOwningComponent()), *GetNameSafe(GetOwningActor()));
-			return;
+			if (AnimNotifyEvent.NotifyStateClass && ShouldTriggerAnimNotifyState(AnimNotifyEvent.NotifyStateClass))
+			{
+#if WITH_EDITOR
+				// Prevent firing notifies in animation editors if requested 
+				if((SkelMeshComp && !SkelMeshComp->IsA<UDebugSkelMeshComponent>()) || AnimNotifyEvent.NotifyStateClass->ShouldFireInEditor())
+#endif
+				{
+					TRACE_ANIM_NOTIFY(this, AnimNotifyEvent, End);
+					AnimNotifyEvent.NotifyStateClass->NotifyEnd(SkelMeshComp, Cast<UAnimSequenceBase>(AnimNotifyEvent.NotifyStateClass->GetOuter()), EventReference);
+				}
+			}
+			// The NotifyEnd callback above may have triggered actor destruction and the tear down
+			// of this instance via UninitializeAnimation which empties ActiveAnimNotifyState.
+			// If that happened, we should stop iterating the ActiveAnimNotifyState array
+			if (ActiveAnimNotifyState.IsValidIndex(Index) == false)
+			{
+				ensureMsgf(false, TEXT("UAnimInstance::ActiveAnimNotifyState has been invalidated by NotifyEnd. AnimInstance: %s, Owning Component: %s, Owning Actor: %s "), *GetNameSafe(this), *GetNameSafe(GetOwningComponent()), *GetNameSafe(GetOwningActor()));
+				return;
+			}
 		}
 	}
 
@@ -1678,12 +2010,20 @@ void UAnimInstance::TriggerAnimNotifies(float DeltaSeconds)
 	// Switch our arrays.
 	ActiveAnimNotifyState = MoveTemp(NewActiveAnimNotifyState);
 	ActiveAnimNotifyEventReference = MoveTemp(NewActiveAnimNotifyEventReference);
+	
 	// Tick currently active AnimNotifyState
 	for (int32 Index = 0; Index < ActiveAnimNotifyState.Num(); Index++)
 	{
 		const FAnimNotifyEvent& AnimNotifyEvent = ActiveAnimNotifyState[Index];
 		const FAnimNotifyEventReference& EventReference = ActiveAnimNotifyEventReference[Index];
-		if (ShouldTriggerAnimNotifyState(AnimNotifyEvent.NotifyStateClass))
+
+		// Only tick notifies states if their source is active.
+		const bool bIsFromMontage = EventReference.GetContextData<UE::Anim::FAnimNotifyMontageInstanceContext>() != nullptr;
+		const bool bShouldSkipAnimGraphNotify = bSkipNotifiesSourcedFromAnimGraph && !bIsFromMontage;
+		const bool bShouldSkipMontageNotify = bSkipNotifiesSourcedFromMontages && bIsFromMontage;
+		const bool bShouldTickNotifyState = !bShouldSkipMontageNotify || !bShouldSkipAnimGraphNotify; 
+
+		if (ShouldTriggerAnimNotifyState(AnimNotifyEvent.NotifyStateClass) && bShouldTickNotifyState)
 		{
 #if WITH_EDITOR
 			// Prevent firing notifies in animation editors if requested 
@@ -1724,6 +2064,7 @@ void UAnimInstance::TriggerSingleAnimNotify(FAnimNotifyEventReference& EventRefe
 			{
 				// Implemented notify: just call Notify. UAnimNotify will forward this to the event which will do the work.
 				TRACE_ANIM_NOTIFY(this, *AnimNotifyEvent, Event);
+				EventReference.SetNotifyInstanceID(UE::Anim::Private::GetNextNotifyInstanceID());
 				AnimNotifyEvent->Notify->Notify(GetSkelMeshComponent(), Cast<UAnimSequenceBase>(AnimNotifyEvent->Notify->GetOuter()), EventReference);
 			}
 		}
@@ -1762,7 +2103,7 @@ void UAnimInstance::TriggerSingleAnimNotify(FAnimNotifyEventReference& EventRefe
 						else
 						{
 							// Actor has event, but with different parameters. Print warning
-							UE_LOG(LogAnimNotify, Warning, TEXT("Anim notifier named %s, but the parameter number does not match or not of the correct type"), *FuncName.ToString());
+							UE_LOGF(LogAnimNotify, Warning, "Anim notifier named %ls, but the parameter number does not match or not of the correct type", *FuncName.ToString());
 						}
 					}
 				}
@@ -1854,7 +2195,7 @@ bool UAnimInstance::GetCurveValue(FName CurveName, float& OutValue) const
 	return false;
 }
 
-bool UAnimInstance::GetCurveValueWithDefault(FName CurveName, float DefaultValue, float& OutValue)
+bool UAnimInstance::GetCurveValueWithDefault(FName CurveName, float DefaultValue, float& OutValue) const
 {
 	OutValue = DefaultValue;
 	return GetCurveValue(CurveName, OutValue);
@@ -1887,19 +2228,19 @@ void UAnimInstance::SetRootMotionMode(TEnumAsByte<ERootMotionMode::Type> Value)
 }
 
 
-FName UAnimInstance::GetCurrentStateName(int32 MachineIndex)
+FName UAnimInstance::GetCurrentStateName(int32 MachineIndex) const
 {
-	if (IAnimClassInterface* AnimBlueprintClass = IAnimClassInterface::GetFromClass(GetClass()))
+	if (const IAnimClassInterface* AnimBlueprintClass = IAnimClassInterface::GetFromClass(GetClass()))
 	{
 		const TArray<FStructProperty*>& AnimNodeProperties = AnimBlueprintClass->GetAnimNodeProperties();
 		if ((MachineIndex >= 0) && (MachineIndex < AnimNodeProperties.Num()))
 		{
 			const int32 InstancePropertyIndex = AnimNodeProperties.Num() - 1 - MachineIndex; //@TODO: ANIMREFACTOR: Reverse indexing
 
-			FStructProperty* MachineInstanceProperty = AnimNodeProperties[InstancePropertyIndex];
+			const FStructProperty* MachineInstanceProperty = AnimNodeProperties[InstancePropertyIndex];
 			checkSlow(MachineInstanceProperty->Struct->IsChildOf(FAnimNode_StateMachine::StaticStruct()));
 
-			FAnimNode_StateMachine* MachineInstance = MachineInstanceProperty->ContainerPtrToValuePtr<FAnimNode_StateMachine>(this);
+			const FAnimNode_StateMachine* MachineInstance = MachineInstanceProperty->ContainerPtrToValuePtr<FAnimNode_StateMachine>(this);
 
 			return MachineInstance->GetCurrentStateName();
 		}
@@ -1983,7 +2324,7 @@ void UAnimInstance::Montage_Advance(float DeltaSeconds)
 			if (MontageInstance.IsValid())
 			{
 				// print blending time and weight and montage name
-				UE_LOG(LogAnimMontage, Warning, TEXT("%d. Montage (%s), DesiredWeight(%0.2f), CurrentWeight(%0.2f), BlendingTime(%0.2f)"),
+				UE_LOGF(LogAnimMontage, Warning, "%d. Montage (%ls), DesiredWeight(%0.2f), CurrentWeight(%0.2f), BlendingTime(%0.2f)",
 					I + 1, *MontageInstance->Montage->GetName(), MontageInstance->GetDesiredWeight(), MontageInstance->GetWeight(),
 					MontageInstance->GetBlendTime());
 			}
@@ -2001,6 +2342,16 @@ void UAnimInstance::RequestSlotGroupInertialization(FName InSlotGroupName, float
 	// Must add this on both the anim instance and proxy's map, as this could called after UAnimInstance::UpdateMontageEvaluationData.
 	SlotGroupInertializationRequestDataMap.FindOrAdd(InSlotGroupName) = Request;
 	GetProxyOnAnyThread<FAnimInstanceProxy>().GetSlotGroupInertializationRequestDataMap().FindOrAdd(InSlotGroupName) = Request;
+}
+
+const TMap<FName, FInertializationRequest>& UAnimInstance::GetActiveInertializationRequests() const
+{
+	return SlotGroupInertializationRequestDataMap;
+}
+
+void UAnimInstance::ClearActiveInertializationRequests()
+{
+	SlotGroupInertializationRequestDataMap.Reset();
 }
 
 void UAnimInstance::ConditionalFlushCompletedMontages()
@@ -2228,40 +2579,55 @@ void UAnimInstance::TriggerQueuedMontageEvents()
 	bQueueMontageEvents = false;
 
 	// Trigger Montage blending out before Ended events.
+
+	// we're copying event containers in case they get changed during broadcast delegate calls 
+	// we preferred a stack copy using TInlineAllocator allocated arrays rather than a MoveTemp to avoid reallocating the original arrays
+	// also, we cannot use TMemStackAllocator, since we cannot guarantee broadcast delegate calls will not reallocate memstack containers
+
+	constexpr int32 PreallocatedEvents = 4;
+
 	if (QueuedMontageBlendingOutEvents.Num() > 0)
 	{
-		for (const FQueuedMontageBlendingOutEvent& MontageBlendingOutEvent : QueuedMontageBlendingOutEvents)
+		TArray<FQueuedMontageBlendingOutEvent, TInlineAllocator<PreallocatedEvents>> QueuedMontageBlendingOutEventsCopy(QueuedMontageBlendingOutEvents);
+		QueuedMontageBlendingOutEvents.Reset();
+
+		for (const FQueuedMontageBlendingOutEvent& MontageBlendingOutEvent : QueuedMontageBlendingOutEventsCopy)
 		{
 			TriggerMontageBlendingOutEvent(MontageBlendingOutEvent);
 		}
-		QueuedMontageBlendingOutEvents.Reset();
 	}
 
 	if (QueuedMontageBlendedInEvents.Num() > 0)
 	{
-		for (const FQueuedMontageBlendedInEvent& MontageBlendedInEvent : QueuedMontageBlendedInEvents)
+		TArray<FQueuedMontageBlendedInEvent, TInlineAllocator<PreallocatedEvents>> QueuedMontageBlendedInEventsCopy(QueuedMontageBlendedInEvents);
+		QueuedMontageBlendedInEvents.Reset();
+
+		for (const FQueuedMontageBlendedInEvent& MontageBlendedInEvent : QueuedMontageBlendedInEventsCopy)
 		{
 			TriggerMontageBlendedInEvent(MontageBlendedInEvent);
 		}
-		QueuedMontageBlendedInEvents.Reset();
 	}
 
 	if (QueuedMontageSectionChangedEvents.Num() > 0)
 	{
-		for (const FQueuedMontageSectionChangedEvent& MontageSectionChangedEvent : QueuedMontageSectionChangedEvents)
+		TArray<FQueuedMontageSectionChangedEvent, TInlineAllocator<PreallocatedEvents>> QueuedMontageSectionChangedEventsCopy(QueuedMontageSectionChangedEvents);
+		QueuedMontageSectionChangedEvents.Reset();
+
+		for (const FQueuedMontageSectionChangedEvent& MontageSectionChangedEvent : QueuedMontageSectionChangedEventsCopy)
 		{
 			TriggerMontageSectionChangedEvent(MontageSectionChangedEvent);
 		}
-		QueuedMontageSectionChangedEvents.Reset();
 	}
 	
 	if (QueuedMontageEndedEvents.Num() > 0)
 	{
-		for (const FQueuedMontageEndedEvent& MontageEndedEvent : QueuedMontageEndedEvents)
+		TArray<FQueuedMontageEndedEvent, TInlineAllocator<PreallocatedEvents>> QueuedMontageEndedEventsCopy(QueuedMontageEndedEvents);
+		QueuedMontageEndedEvents.Reset();
+
+		for (const FQueuedMontageEndedEvent& MontageEndedEvent : QueuedMontageEndedEventsCopy)
 		{
 			TriggerMontageEndedEvent(MontageEndedEvent);
 		}
-		QueuedMontageEndedEvents.Reset();
 	}
 }
 
@@ -2450,14 +2816,14 @@ float UAnimInstance::Montage_PlayInternal(UAnimMontage* MontageToPlay, const FMo
 
 			OnMontageStarted.Broadcast(MontageToPlay);
 
-			UE_LOG(LogAnimMontage, Verbose, TEXT("Montage_Play: AnimMontage: %s,  (DesiredWeight:%0.2f, Weight:%0.2f)"),
+			UE_LOGF(LogAnimMontage, Verbose, "Montage_Play: AnimMontage: %ls,  (DesiredWeight:%0.2f, Weight:%0.2f)",
 				*NewInstance->Montage->GetName(), NewInstance->GetDesiredWeight(), NewInstance->GetWeight());
 
 			return (ReturnValueType == EMontagePlayReturnType::MontageLength) ? MontageLength : (MontageLength / (InPlayRate*MontageToPlay->RateScale));
 		}
 		else
 		{
-			UE_LOG(LogAnimMontage, Warning, TEXT("Playing a Montage (%s) for the wrong Skeleton (%s) instead of (%s)."),
+			UE_LOGF(LogAnimMontage, Warning, "Playing a Montage (%ls) for the wrong Skeleton (%ls) instead of (%ls).",
 				*GetNameSafe(MontageToPlay), *GetNameSafe(CurrentSkeleton), *GetNameSafe(MontageToPlay->GetSkeleton()));
 		}
 	}
@@ -2948,6 +3314,32 @@ FOnMontageBlendingOutStarted* UAnimInstance::Montage_GetBlendingOutDelegate(UAni
 	return NULL;
 }
 
+FComputeDeltaFrameTime* UAnimInstance::Montage_GetComputeFrameDeltaTimeDelegate(const UAnimMontage* Montage)
+{
+	if (Montage)
+	{
+		FAnimMontageInstance* MontageInstance = GetActiveInstanceForMontage(Montage);
+		if (MontageInstance)
+		{
+			return &MontageInstance->OnComputeDeltaFrameTime;
+		}
+	}
+	else
+	{
+		// If no Montage reference, use first active one found.
+		for (int32 InstanceIndex = 0; InstanceIndex < MontageInstances.Num(); InstanceIndex++)
+		{
+			FAnimMontageInstance* MontageInstance = MontageInstances[InstanceIndex];
+			if (MontageInstance && MontageInstance->IsActive())
+			{
+				return &MontageInstance->OnComputeDeltaFrameTime;
+			}
+		}
+	}
+
+	return nullptr;
+}
+
 void UAnimInstance::Montage_SetSectionChangedDelegate(FOnMontageSectionChanged& InOnMontageSectionChanged, UAnimMontage* Montage)
 {
 	if (Montage)
@@ -3259,6 +3651,13 @@ void UAnimInstance::StopAllMontages(float BlendOut)
 {
 	for (int32 Index = MontageInstances.Num() - 1; Index >= 0; Index--)
 	{
+		if (!MontageInstances.IsValidIndex(Index))
+		{
+			// Adding a check here to avoid indexing past the end of the array. This could potentially occur if a
+			// montage has been removed from the array during this loop iteration.
+			continue;
+		}
+
 		MontageInstances[Index]->Stop(FAlphaBlend(BlendOut), true);
 
 		// UninitializeAnimation() empties the MontagesInstances array thus we need to exit early.
@@ -3269,17 +3668,17 @@ void UAnimInstance::StopAllMontages(float BlendOut)
 	}
 }
 
-void UAnimInstance::StopAllMontagesByGroupName(FName InGroupName, const FAlphaBlend& BlendOut)
-{
-	FMontageBlendSettings BlendOutSettings;
-	BlendOutSettings.Blend = BlendOut;
-	StopAllMontagesByGroupName(InGroupName, BlendOutSettings);
-}
-
 void UAnimInstance::StopAllMontagesByGroupName(FName InGroupName, const FMontageBlendSettings& BlendOutSettings)
 {
 	for (int32 InstanceIndex = MontageInstances.Num() - 1; InstanceIndex >= 0; InstanceIndex--)
 	{
+		if (!MontageInstances.IsValidIndex(InstanceIndex))
+		{
+			// Adding a check here to avoid indexing past the end of the array. This could potentially occur if a
+			// montage has been removed from the array during this loop iteration.
+			continue;
+		}
+
 		FAnimMontageInstance* MontageInstance = MontageInstances[InstanceIndex];
 		if (MontageInstance && MontageInstance->Montage && (MontageInstance->Montage->GetGroupName() == InGroupName))
 		{
@@ -3316,7 +3715,7 @@ void UAnimInstance::ClearMontageInstanceReferences(FAnimMontageInstance& InMonta
 		// Make sure it's been removed from our ActiveMap though
 		if (ActiveMontagesMap.FindKey(&InMontageInstance) != nullptr)
 		{
-			UE_LOG(LogAnimation, Warning, TEXT("%s: null montage found in the montage instance array!!"), *GetName());
+			UE_LOGF(LogAnimation, Warning, "%ls: null montage found in the montage instance array!!", *GetName());
 		}
 	}
 
@@ -3396,6 +3795,12 @@ void UAnimInstance::GetLinkedAnimGraphInstancesByTag(FName InTag, TArray<UAnimIn
 
 void UAnimInstance::LinkAnimGraphByTag(FName InTag, TSubclassOf<UAnimInstance> InClass)
 {
+	// This can be called from Blueprint, make sure no async work is ongoing
+	if (USkeletalMeshComponent* MeshComp = GetSkelMeshComponent())
+	{
+		HandleExistingParallelEvaluationTask(MeshComp);
+	}
+
 	if (IAnimClassInterface* AnimBlueprintClass = IAnimClassInterface::GetFromClass(GetClass()))
 	{
 		if (const FAnimSubsystem_Tag* TagSubsystem = AnimBlueprintClass->FindSubsystem<FAnimSubsystem_Tag>())
@@ -3414,9 +3819,15 @@ void UAnimInstance::PerformLinkedLayerOverlayOperation(TSubclassOf<UAnimInstance
 #if DO_CHECK
 	if(bInitializing)
 	{
-		UE_LOG(LogAnimation, Warning, TEXT("Performing linked layer operations in initialization may produce unexpected results, please use the BlueprintLinkedAnimationLayersInitialized event to perform linked layer operations."));
+		UE_LOGF(LogAnimation, Warning, "Performing linked layer operations in initialization may produce unexpected results, please use the BlueprintLinkedAnimationLayersInitialized event to perform linked layer operations.");
 	}
 #endif
+
+	// This can be called from Blueprint, make sure no async work is ongoing
+	if (USkeletalMeshComponent* MeshComp = GetSkelMeshComponent())
+	{
+		HandleExistingParallelEvaluationTask(MeshComp);
+	}
 	
 	if (IAnimClassInterface* AnimBlueprintClass = IAnimClassInterface::GetFromClass(GetClass()))
 	{
@@ -3424,7 +3835,7 @@ void UAnimInstance::PerformLinkedLayerOverlayOperation(TSubclassOf<UAnimInstance
 		if (NewClass && IAnimClassInterface::GetFromClass(NewClass) == nullptr)
 		{
 			// Invalid layer class (i.e passing in a native C++ class instead of an animation blueprint)
-			UE_LOG(LogAnimation, Warning, TEXT("Performing linked layer operations with an invalid layer class: %s"), *NewClass->GetName());
+			UE_LOGF(LogAnimation, Warning, "Performing linked layer operations with an invalid layer class: %ls", *NewClass->GetName());
 			return;
 		}
 
@@ -3703,7 +4114,7 @@ void UAnimInstance::PerformLinkedLayerOverlayOperation(TSubclassOf<UAnimInstance
 			}
 		}
 
-#if DO_CHECK
+#if DO_CHECK && !UE_WITH_REMOTE_OBJECT_HANDLE
 		// Verify required bones are consistent now we may have spawned a new instance.
 		// If required bones arrays for linked instances are not built to the same LOD, then when running the anim graph
 		// we can get problems/asserts trying to blend curves/poses of differing sizes (see FORT-354970, for example).
@@ -3839,6 +4250,65 @@ FAnimSubsystemInstance* UAnimInstance::FindSubsystem(UScriptStruct* InSubsystemT
 
 	return nullptr;
 }
+
+#if ENABLE_ANIM_DRAW_DEBUG
+
+void UAnimInstance::AnimDrawDebugOnScreenMessage(const FString& DebugMessage, const FColor& Color, const FVector2D& TextScale, ESceneDepthPriorityGroup DepthPriority)
+{
+	GetProxyOnAnyThread<FAnimInstanceProxy>().AnimDrawDebugOnScreenMessage(DebugMessage, Color, TextScale, DepthPriority);
+}
+
+void UAnimInstance::AnimDrawDebugInWorldMessage(const FString& DebugMessage, const FVector& TextLocation, const FColor& Color, float TextScale)
+{
+	GetProxyOnAnyThread<FAnimInstanceProxy>().AnimDrawDebugInWorldMessage(DebugMessage, TextLocation, Color, TextScale);
+}
+
+void UAnimInstance::AnimDrawDebugLine(const FVector& StartLoc, const FVector& EndLoc, const FColor& Color, bool bPersistentLines, float LifeTime, float Thickness, ESceneDepthPriorityGroup DepthPriority)
+{
+	GetProxyOnAnyThread<FAnimInstanceProxy>().AnimDrawDebugLine(StartLoc, EndLoc, Color, bPersistentLines, LifeTime, Thickness, DepthPriority);
+}
+
+void UAnimInstance::AnimDrawDebugDirectionalArrow(const FVector& LineStart, const FVector& LineEnd, float ArrowSize, const FColor& Color, bool bPersistentLines, float LifeTime, float Thickness, ESceneDepthPriorityGroup DepthPriority)
+{
+	GetProxyOnAnyThread<FAnimInstanceProxy>().AnimDrawDebugDirectionalArrow(LineStart, LineEnd, ArrowSize, Color, bPersistentLines, LifeTime, Thickness, DepthPriority);
+}
+
+void UAnimInstance::AnimDrawDebugSphere(const FVector& Center, float Radius, int32 Segments, const FColor& Color, bool bPersistentLines, float LifeTime, float Thickness, ESceneDepthPriorityGroup DepthPriority)
+{
+	GetProxyOnAnyThread<FAnimInstanceProxy>().AnimDrawDebugSphere(Center, Radius, Segments, Color, bPersistentLines, LifeTime, Thickness, DepthPriority);
+}
+
+void UAnimInstance::AnimDrawDebugCoordinateSystem(FVector const& AxisLoc, FRotator const& AxisRot, float Scale, bool bPersistentLines, float LifeTime, float Thickness, ESceneDepthPriorityGroup DepthPriority)
+{
+	GetProxyOnAnyThread<FAnimInstanceProxy>().AnimDrawDebugCoordinateSystem(AxisLoc, AxisRot, Scale, bPersistentLines, LifeTime, Thickness, DepthPriority);
+}
+
+void UAnimInstance::AnimDrawDebugPlane(const FTransform& BaseTransform, float Radii, const FColor& Color, bool bPersistentLines, float LifeTime, float Thickness, ESceneDepthPriorityGroup DepthPriority)
+{
+	GetProxyOnAnyThread<FAnimInstanceProxy>().AnimDrawDebugPlane(BaseTransform, Radii, Color, bPersistentLines, LifeTime, Thickness, DepthPriority);
+}
+
+void UAnimInstance::AnimDrawDebugPoint(const FVector& Loc, float Size, const FColor& Color, bool bPersistentLines, float LifeTime, ESceneDepthPriorityGroup DepthPriority)
+{
+	GetProxyOnAnyThread<FAnimInstanceProxy>().AnimDrawDebugPoint(Loc, Size, Color, bPersistentLines, LifeTime, DepthPriority);
+}
+
+void UAnimInstance::AnimDrawDebugCircle(const FVector& Center, float Radius, int32 Segments, const FColor& Color, const FVector& UpVector, bool bPersistentLines, float LifeTime, ESceneDepthPriorityGroup DepthPriority, float Thickness)
+{
+	GetProxyOnAnyThread<FAnimInstanceProxy>().AnimDrawDebugCircle(Center, Radius, Segments, Color, UpVector, bPersistentLines, LifeTime, DepthPriority, Thickness);
+}
+
+void UAnimInstance::AnimDrawDebugCone(const FVector& Center, float Radius, const FVector& Direction, float AngleWidth, float AngleHeight, int32 Segments, const FColor& Color, bool bPersistentLines, float LifeTime, ESceneDepthPriorityGroup DepthPriority, float Thickness)
+{
+	GetProxyOnAnyThread<FAnimInstanceProxy>().AnimDrawDebugCone(Center, Radius, Direction, AngleWidth, AngleHeight, Segments, Color, bPersistentLines, LifeTime, DepthPriority, Thickness);
+}
+
+void UAnimInstance::AnimDrawDebugCapsule(const FVector& Center, float HalfHeight, float Radius, const FRotator& Rotation, const FColor& Color, bool bPersistentLines, float LifeTime, float Thickness, ESceneDepthPriorityGroup DepthPriority)
+{
+	GetProxyOnAnyThread<FAnimInstanceProxy>().AnimDrawDebugCapsule(Center, HalfHeight, Radius, Rotation, Color, bPersistentLines, LifeTime, Thickness, DepthPriority);
+}
+
+#endif // ENABLE_ANIM_DRAW_DEBUG
 
 UAnimInstance* UAnimInstance::GetLinkedAnimLayerInstanceByGroup(FName InGroup) const
 {
@@ -4123,12 +4593,17 @@ void UAnimInstance::AddReferencedObjects(UObject* InThis, FReferenceCollector& C
 // 
 void UAnimInstance::LockAIResources(bool bLockMovement, bool LockAILogic)
 {
-	UE_LOG(LogAnimation, Error, TEXT("%s: LockAIResources is no longer supported. Please use LockAIResourcesWithAnimation instead."), *GetName());	
+	UE_LOGF(LogAnimation, Error, "%ls: LockAIResources is no longer supported. Please use LockAIResourcesWithAnimation instead.", *GetName());	
 }
 
 void UAnimInstance::UnlockAIResources(bool bUnlockMovement, bool UnlockAILogic)
 {
-	UE_LOG(LogAnimation, Error, TEXT("%s: UnlockAIResources is no longer supported. Please use UnlockAIResourcesWithAnimation instead."), *GetName());
+	UE_LOGF(LogAnimation, Error, "%ls: UnlockAIResources is no longer supported. Please use UnlockAIResourcesWithAnimation instead.", *GetName());
+}
+
+void UAnimInstance::ResetSync()
+{
+	GetProxyOnAnyThread<FAnimInstanceProxy>().ResetSync();
 }
 
 bool UAnimInstance::GetTimeToClosestMarker(FName SyncGroup, FName MarkerName, float& OutMarkerTime) const
@@ -4167,7 +4642,7 @@ void UAnimInstance::UpdateMontageEvaluationData()
 	FAnimInstanceProxy& Proxy = GetProxyOnGameThread<FAnimInstanceProxy>();
 
 	Proxy.GetMontageEvaluationData().Reset(MontageInstances.Num());
-	UE_LOG(LogAnimMontage, Verbose, TEXT("UpdateMontageEvaluationData Starting: Owner: %s"),	*GetNameSafe(GetOwningActor()));
+	UE_LOGF(LogAnimMontage, Verbose, "UpdateMontageEvaluationData Starting: Owner: %ls",	*GetNameSafe(GetOwningActor()));
 
 	for (FAnimMontageInstance* MontageInstance : MontageInstances)
 	{
@@ -4175,7 +4650,7 @@ void UAnimInstance::UpdateMontageEvaluationData()
 		// because we don't want to evaluate them if 0 weight
 		if (MontageInstance->Montage && MontageInstance->GetWeight() > ZERO_ANIMWEIGHT_THRESH)
 		{
-			UE_LOG(LogAnimMontage, Verbose, TEXT("UpdateMontageEvaluationData : AnimMontage: %s,  (DesiredWeight:%0.2f, Weight:%0.2f)"),
+			UE_LOGF(LogAnimMontage, Verbose, "UpdateMontageEvaluationData : AnimMontage: %ls,  (DesiredWeight:%0.2f, Weight:%0.2f)",
 						*MontageInstance->Montage->GetName(), MontageInstance->GetDesiredWeight(), MontageInstance->GetWeight());
 
 			Proxy.GetMontageEvaluationData().Add(
@@ -4560,24 +5035,35 @@ void UAnimInstance::HandleObjectsReinstanced(const TMap<UObject*, UObject*>& Old
 			USkeletalMeshComponent* MeshComponent = GetSkelMeshComponent();
 			if(MeshComponent && MeshComponent->GetSkeletalMeshAsset())
 			{
-				TRACE_OBJECT_LIFETIME_BEGIN(this);
-				// Minimally reinit proxy (i.e. dont call per-node initialization) unless we are in an editor preview world (i.e. we are in the anim BP editor)
-				UWorld* World = GetWorld();
-				if(World && World->WorldType == EWorldType::EditorPreview)
+				if (UWorld* World = GetWorld())
 				{
-					InitializeAnimation(false);
-				}
-				else
-				{
-					RecalcRequiredBones();
+					TRACE_OBJECT_LIFETIME_BEGIN(this);
+					// Minimally reinit proxy (i.e. dont call per-node initialization) unless we are in an editor preview world (i.e. we are in the anim BP editor)
+					if(World->WorldType == EWorldType::EditorPreview)
+					{
+						InitializeAnimation(false);
+					}
+					else
+					{
+						RecalcRequiredBones();
 
-					FAnimInstanceProxy& Proxy = GetProxyOnGameThread<FAnimInstanceProxy>();
-					Proxy.Initialize(this);
-					Proxy.InitializeCachedClassData();
-					Proxy.InitializeRootNode_WithRoot(Proxy.RootNode);
-				}
+						FAnimInstanceProxy& Proxy = GetProxyOnGameThread<FAnimInstanceProxy>();
+						Proxy.Initialize(this);
+						Proxy.InitializeCachedClassData();
+						Proxy.InitializeRootNode_WithRoot(Proxy.RootNode);
+					}
 
-				MeshComponent->ClearMotionVector();
+					MeshComponent->ClearMotionVector();
+
+					// Reset interactors which might have been used in the blueprint
+					for (FClothingSimulationInstance& ClothingSimulationInstance : MeshComponent->GetClothingSimulationInstances())
+					{
+						if (UClothingSimulationInteractor* const ClothingSimulationInteractor = ClothingSimulationInstance.GetClothingSimulationInteractor())
+						{
+							ClothingSimulationInteractor->ClothConfigUpdated();
+						}
+					}
+				}
 			}
 		}
 

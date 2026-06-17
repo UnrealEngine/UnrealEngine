@@ -50,19 +50,25 @@ int32 RunLiveLinkHub(const TCHAR* CommandLine)
 #if WITH_ASSET_LOADING_AUDIT
 	FCoreDelegates::OnSyncLoadPackage.AddLambda([](const FString& PackageName)
 		{
-			UE_LOG(LogLiveLinkHub, Display, TEXT("Audit: Loaded %s"), *PackageName);
+			UE_LOGF(LogLiveLinkHub, Display, "Audit: Loaded %ls", *PackageName);
 		});
 #endif
 
 	bool bPendingRestart = false;
+	
+	FString DevelopmentProjectPath = TEXT("../../Source/Programs/LiveLinkHub/LiveLinkHub.uproject");
+	FString StagedProjectPath = TEXT("../../../LiveLinkHub/LiveLinkHub.uproject");
 
-	const TCHAR* const DevelopmentProjectPath = TEXT("../../Source/Programs/LiveLinkHub/LiveLinkHub.uproject");
-	const TCHAR* const StagedProjectPath = TEXT("../../../LiveLinkHub/LiveLinkHub.uproject");
-
-	if (FPaths::FileExists(DevelopmentProjectPath))
+#if PLATFORM_MAC
+	// On Mac the following FileExists calls will fail unless it's an absolute path.
+	DevelopmentProjectPath = FPaths::ConvertRelativePathToFull(DevelopmentProjectPath);
+	StagedProjectPath = FPaths::ConvertRelativePathToFull(StagedProjectPath);
+#endif
+	
+	if (FPaths::FileExists(*DevelopmentProjectPath))
 	{
 		// This is a 'in-tree' version of LiveLinkHub, meaning it could be a development build or the version of LLH that is shipped with UnrealEngine.
-		FPaths::SetProjectFilePath(DevelopmentProjectPath);
+		FPaths::SetProjectFilePath(*DevelopmentProjectPath);
 	}
 	else if (FPaths::FileExists(StagedProjectPath))
 	{
@@ -92,7 +98,7 @@ int32 RunLiveLinkHub(const TCHAR* CommandLine)
 	});
 
 	// Start up the main loop, adding some extra command line arguments:
-	const TCHAR* const ExtraArgs = TEXT("-xrtrackingonly -dpcvars=Engine.Python.ForceWrapperGenerationOnSingleThread=false");
+	const TCHAR* const ExtraArgs = TEXT("-xrtrackingonly");
 	int32 Result = GEngineLoop.PreInit(*FString::Printf(TEXT("%s %s %s"),
 		*FPaths::GetProjectFilePath(), CommandLine, ExtraArgs));
 
@@ -115,14 +121,14 @@ int32 RunLiveLinkHub(const TCHAR* CommandLine)
 			}
 			else
 			{
-				UE_LOG(LogLiveLinkHub, Error, TEXT("Pending restart: FPlatformProcess::CreateProc failed"));
+				UE_LOGF(LogLiveLinkHub, Error, "Pending restart: FPlatformProcess::CreateProc failed");
 			}
 		}
 	};
 
 	if (Result != 0)
 	{
-		UE_LOG(LogLiveLinkHub, Error, TEXT("EngineLoop PreInit failed (%i)"), Result);
+		UE_LOGF(LogLiveLinkHub, Error, "EngineLoop PreInit failed (%i)", Result);
 	}
 
 	if (Result != 0 || IsEngineExitRequested())
@@ -134,6 +140,7 @@ int32 RunLiveLinkHub(const TCHAR* CommandLine)
 		Result = GEngineLoop.Init();
 
 		GEditor->ShouldDisableCPUThrottlingDelegates.Add(UEditorEngine::FShouldDisableCPUThrottling::CreateLambda([]() { return true; }));
+		GEditor->SetMaxFPS(60);
 
 		// Hide the splash screen now that everything is ready to go
 		FPlatformSplash::Hide();

@@ -47,7 +47,6 @@ public:
 		bVisibleInSceneCaptureOnly					= false;
 		bHiddenInSceneCapture						= false;
 		bForceHidden								= false;
-		bHasNaniteImposter							= false;
 		bHasInstanceDrawDistanceCull				= false;
 		bHasWPODisableDistance						= false;
 		bHasAlwaysEvaluateWPOMaterials				= false;
@@ -62,6 +61,7 @@ public:
 		bRayTracingHasGroupId						= false;
 		bHasPerClusterDisplacementFallbackRaster	= false;
 		bIsFirstPerson								= false;
+		bEnableObjectWorldPositionFix				= false;
 
 		Parameters.MaxWPOExtent						= 0.0f;
 		Parameters.MinMaterialDisplacement			= 0.0f;
@@ -81,7 +81,7 @@ public:
 		Parameters.NaniteResourceID						= INDEX_NONE;
 		Parameters.NaniteHierarchyOffset				= INDEX_NONE;
 		Parameters.NaniteAssemblyTransformOffset		= INDEX_NONE;
-		Parameters.PackedNaniteFlags					= NANITE_IMPOSTER_INDEX_MASK;
+		Parameters.PackedNaniteFlags					= 0;
 		Parameters.NaniteRayTracingDataOffset			= INDEX_NONE;
 
 		// Instance data
@@ -138,6 +138,7 @@ public:
 	PRIMITIVE_UNIFORM_BUILDER_FLAG_METHOD(bool,			RayTracingHasGroupId);
 	PRIMITIVE_UNIFORM_BUILDER_FLAG_METHOD(bool,			HasPerClusterDisplacementFallbackRaster);
 	PRIMITIVE_UNIFORM_BUILDER_FLAG_METHOD(bool,			IsFirstPerson);
+	PRIMITIVE_UNIFORM_BUILDER_FLAG_METHOD(bool,			EnableObjectWorldPositionFix);
 
 	PRIMITIVE_UNIFORM_BUILDER_METHOD(uint32,			InstanceSceneDataOffset);
 	PRIMITIVE_UNIFORM_BUILDER_METHOD(uint32,			NumInstanceSceneDataEntries);
@@ -156,6 +157,7 @@ public:
 	PRIMITIVE_UNIFORM_BUILDER_METHOD(FUintVector2,		MeshPaintTextureDescriptor);
 	PRIMITIVE_UNIFORM_BUILDER_METHOD(uint32,	        MaterialCacheDescriptor);
 	PRIMITIVE_UNIFORM_BUILDER_METHOD(float,				AnimationMinScreenSize);
+	PRIMITIVE_UNIFORM_BUILDER_METHOD(FVector2f,			InstancingFadeOutParams);
 
 #undef PRIMITIVE_UNIFORM_BUILDER_FLAG_METHOD
 #undef PRIMITIVE_UNIFORM_BUILDER_METHOD
@@ -272,21 +274,9 @@ public:
 		return *this;
 	}
 
-	inline FPrimitiveUniformShaderParametersBuilder& NaniteImposterIndex(uint32 ImposterIndex)
-	{
-		bHasNaniteImposter = ImposterIndex != INDEX_NONE;
-
-		check(!bHasNaniteImposter || ImposterIndex < NANITE_IMPOSTER_INDEX_MASK);
-		Parameters.PackedNaniteFlags = (Parameters.PackedNaniteFlags & NANITE_FILTER_FLAGS_MASK) | (ImposterIndex & NANITE_IMPOSTER_INDEX_MASK);
-
-		return *this;
-	}
-
 	inline FPrimitiveUniformShaderParametersBuilder& NaniteFilterFlags(uint32 FilterFlags)
 	{
-		check(FilterFlags < (1u << NANITE_FILTER_FLAGS_NUM_BITS));
-		Parameters.PackedNaniteFlags = (FilterFlags << NANITE_IMPOSTER_INDEX_NUM_BITS) | (Parameters.PackedNaniteFlags & NANITE_IMPOSTER_INDEX_MASK);
-
+		Parameters.PackedNaniteFlags = FilterFlags;
 		return *this;
 	}
 
@@ -331,30 +321,28 @@ public:
 			// Also use double precision to calculate WorldToPreviousWorld to prevent precision issues at far distances
 
 			FMatrix LocalToRelativeWorld = FDFMatrix::MakeToRelativeWorldMatrixDouble(PositionHigh, AbsoluteLocalToWorld);
-			FMatrix PrevLocalToRelativeWorld = FDFMatrix::MakeClampedToRelativeWorldMatrixDouble(PositionHigh, AbsolutePreviousLocalToWorld);
 
 			FMatrix RelativeWorldToLocal = LocalToRelativeWorld.Inverse();
 
 			Parameters.LocalToRelativeWorld = FMatrix44f(LocalToRelativeWorld);
 			Parameters.RelativeWorldToLocal = FMatrix44f(RelativeWorldToLocal);
-			Parameters.WorldToPreviousWorld = FMatrix44f(RelativeWorldToLocal * PrevLocalToRelativeWorld);
 
 			if (bHasPreviousLocalToWorld)
 			{
+				FMatrix PrevLocalToRelativeWorld = FDFMatrix::MakeClampedToRelativeWorldMatrixDouble(PositionHigh, AbsolutePreviousLocalToWorld);
 				Parameters.PreviousLocalToRelativeWorld = FMatrix44f(PrevLocalToRelativeWorld);
 				Parameters.PreviousRelativeWorldToLocal = FMatrix44f(PrevLocalToRelativeWorld.Inverse());
+				Parameters.WorldToPreviousWorld = FMatrix44f(RelativeWorldToLocal * PrevLocalToRelativeWorld);
 			}
 			else
 			{
 				Parameters.PreviousLocalToRelativeWorld = Parameters.LocalToRelativeWorld;
 				Parameters.PreviousRelativeWorldToLocal = Parameters.RelativeWorldToLocal;
+				Parameters.WorldToPreviousWorld = FMatrix44f::Identity;
 			}
 		}
 
-		static TConsoleVariableData<int32>* CVarPrimitiveHasTileOffsetData = nullptr;
-		CVarPrimitiveHasTileOffsetData = CVarPrimitiveHasTileOffsetData ? CVarPrimitiveHasTileOffsetData : IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.PrimitiveHasTileOffsetData")); // null at first
-		const bool bPrimitiveHasTileOffsetData = CVarPrimitiveHasTileOffsetData ? (CVarPrimitiveHasTileOffsetData->GetValueOnAnyThread() != 0) : false;
-		if (bPrimitiveHasTileOffsetData)
+		if (GPrimitiveHasTileOffsetData)
 		{
 			const FLargeWorldRenderPosition AbsoluteActorWorldPositionTO { AbsoluteActorWorldPosition };
 			Parameters.ActorWorldPositionHigh = AbsoluteActorWorldPositionTO.GetTile();
@@ -419,7 +407,6 @@ public:
 		Parameters.Flags |= ((LightingChannels & 0x1) != 0) ? PRIMITIVE_SCENE_DATA_FLAG_LIGHTING_CHANNEL_0 : 0u;
 		Parameters.Flags |= ((LightingChannels & 0x2) != 0) ? PRIMITIVE_SCENE_DATA_FLAG_LIGHTING_CHANNEL_1 : 0u;
 		Parameters.Flags |= ((LightingChannels & 0x4) != 0) ? PRIMITIVE_SCENE_DATA_FLAG_LIGHTING_CHANNEL_2 : 0u;
-		Parameters.Flags |= bHasNaniteImposter ? PRIMITIVE_SCENE_DATA_FLAG_HAS_NANITE_IMPOSTER : 0u;
 		Parameters.Flags |= bHasInstanceLocalBounds ? PRIMITIVE_SCENE_DATA_FLAG_HAS_INSTANCE_LOCAL_BOUNDS : 0u;
 		Parameters.Flags |= bCastShadow ? PRIMITIVE_SCENE_DATA_FLAG_CAST_SHADOWS : 0u;
 		Parameters.Flags |= bCastContactShadow ? PRIMITIVE_SCENE_DATA_FLAG_HAS_CAST_CONTACT_SHADOW : 0u;
@@ -439,6 +426,8 @@ public:
 		Parameters.Flags |= bRayTracingHasGroupId ? PRIMITIVE_SCENE_DATA_FLAG_RAYTRACING_HAS_GROUPID : 0u;
 		Parameters.Flags |= bHasPerClusterDisplacementFallbackRaster ? PRIMITIVE_SCENE_DATA_FLAG_PER_CLUSTER_DISPLACEMENT_FALLBACK_RASTER : 0u;
 		Parameters.Flags |= bIsFirstPerson ? PRIMITIVE_SCENE_DATA_FLAG_IS_FIRST_PERSON : 0u;
+		// TODO: Rename the flag later - not done now to avoid affecting more shaders than needed
+		Parameters.Flags |= bEnableObjectWorldPositionFix ? PRIMITIVE_SCENE_DATA_FLAG_UNUSED_2 : 0u;
 		
 		Parameters.VisibilityFlags = 0;
 		Parameters.VisibilityFlags |= bCastHiddenShadow ? PRIMITIVE_VISIBILITY_FLAG_CAST_HIDDEN_SHADOW : 0u;
@@ -493,7 +482,6 @@ private:
 	uint32 bVisibleInSceneCaptureOnly : 1;
 	uint32 bHiddenInSceneCapture : 1;
 	uint32 bForceHidden : 1;
-	uint32 bHasNaniteImposter : 1;
 	uint32 bHasInstanceDrawDistanceCull : 1;
 	uint32 bHasWPODisableDistance : 1;
 	uint32 bHasAlwaysEvaluateWPOMaterials : 1;
@@ -508,4 +496,5 @@ private:
 	uint32 bRayTracingHasGroupId : 1;
 	uint32 bHasPerClusterDisplacementFallbackRaster : 1;
 	uint32 bIsFirstPerson : 1;
+	uint32 bEnableObjectWorldPositionFix : 1;
 };

@@ -118,7 +118,6 @@ namespace UE::MLDeformer
 		TSharedPtr<FMLDeformerEditorToolkit> Editor = EditorToolkit.Pin();
 		Editor->RegisterTabSpawners(InTabManager.ToSharedRef());
 		Editor->PushTabFactories(TabFactories);
-		FApplicationMode::RegisterTabFactories(InTabManager);
 	}
 
 }	// namespace UE::MLDeformer

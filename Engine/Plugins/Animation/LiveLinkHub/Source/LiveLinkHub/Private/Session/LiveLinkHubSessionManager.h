@@ -10,13 +10,15 @@
 #include "Engine/Engine.h"
 #include "HAL/CriticalSection.h"
 #include "IDesktopPlatform.h"
-#include "ILiveLinkRecordingSessionInfo.h"
 #include "LiveLinkHubClient.h"
 #include "LiveLinkHubLog.h"
-#include "LiveLinkHubSessionExtraData.h"
+#include "LiveLinkHub/ILiveLinkRecordingSession.h"
+#include "LiveLinkHub/LiveLinkHubSessionExtraData.h"
+#include "LiveLinkHubModule.h"
 #include "LiveLinkSourceSettings.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Recording/LiveLinkHubRecordingController.h"
+#include "Recording/LiveLinkHubRecordingMountManager.h"
 #include "Settings/LiveLinkHubSettings.h"
 
 #define LOCTEXT_NAMESPACE "LiveLinkHub.SessionManager"
@@ -79,12 +81,12 @@ public:
 };
 
 class FLiveLinkHubSessionManager : public ILiveLinkHubSessionManager
-	, public ILiveLinkRecordingSessionInfo
+	, public ILiveLinkRecordingSession
 {
 public:
 	FLiveLinkHubSessionManager()
 	{
-		IModularFeatures::Get().RegisterModularFeature(ILiveLinkRecordingSessionInfo::GetModularFeatureName(), this);
+		IModularFeatures::Get().RegisterModularFeature(ILiveLinkRecordingSession::GetModularFeatureName(), this);
 
 		FScopeLock Lock(&CurrentSessionCS);
 		CurrentSession = MakeShared<FLiveLinkHubSession>(OnClientAddedToSessionDelegate, OnClientRemovedFromSessionDelegate);
@@ -92,7 +94,7 @@ public:
 
 	virtual ~FLiveLinkHubSessionManager() override
 	{
-		IModularFeatures::Get().UnregisterModularFeature(ILiveLinkRecordingSessionInfo::GetModularFeatureName(), this);
+		IModularFeatures::Get().UnregisterModularFeature(ILiveLinkRecordingSession::GetModularFeatureName(), this);
 	}
 
 	//~ Begin LiveLinkHubSessionManager
@@ -220,6 +222,22 @@ public:
 		}
 
 		LiveLinkHubSessionData->ProcessId = FPlatformProcess::GetCurrentProcessId();
+
+		// Save recording mount point state
+		if (FLiveLinkHubRecordingMountManager* MountManager = LiveLinkHubModule.GetRecordingMountManager())
+		{
+			LiveLinkHubSessionData->bUseCustomRecordingDirectory = MountManager->IsCustomDirectoryMounted();
+			if (MountManager->IsCustomDirectoryMounted())
+			{
+				LiveLinkHubSessionData->CustomRecordingDirectory = MountManager->GetMountedDirectory();
+				LiveLinkHubSessionData->CustomRecordingMountPoint = MountManager->GetMountPoint();
+			}
+			else
+			{
+				LiveLinkHubSessionData->CustomRecordingDirectory.Empty();
+				LiveLinkHubSessionData->CustomRecordingMountPoint.Empty();
+			}
+		}
 
 		if (SavePath.IsEmpty())
 		{
@@ -359,10 +377,41 @@ public:
 			Handler->OnExtraDataSessionLoaded(ExtraData);
 		}
 
+		// Restore recording mount point
+		const FLiveLinkHubModule& HubModule = FModuleManager::Get().GetModuleChecked<FLiveLinkHubModule>("LiveLinkHub");
+		if (FLiveLinkHubRecordingMountManager* MountManager = HubModule.GetRecordingMountManager())
+		{
+			if (SessionData->bUseCustomRecordingDirectory && !SessionData->CustomRecordingDirectory.IsEmpty())
+			{
+				FString OutMountPoint;
+				FText ErrorText;
+				if (!MountManager->MountCustomDirectory(SessionData->CustomRecordingDirectory, OutMountPoint, ErrorText))
+				{
+					UE_LOGF(LogLiveLinkHub, Warning, "Failed to restore custom recording directory '%ls': %ls",
+						*SessionData->CustomRecordingDirectory, *ErrorText.ToString());
+					// Clear the flag so we fall back to default directory
+					SessionData->bUseCustomRecordingDirectory = false;
+				}
+			}
+			else
+			{
+				// Ensure any existing mount point is cleaned up
+				FText ErrorText;
+				MountManager->UnmountCustomDirectory(ErrorText);
+			}
+		}
+
 		OnActiveSessionChangedDelegate.Broadcast(CurrentSessionPtr.ToSharedRef());
 
-		LiveLinkProvider->UpdateTimecodeSettings(GetDefault<ULiveLinkHubTimeAndSyncSettings>()->TimecodeSettings);
-		LiveLinkProvider->UpdateCustomTimeStepSettings(GetDefault<ULiveLinkHubTimeAndSyncSettings>()->CustomTimeStepSettings);
+		const ULiveLinkHubTimeAndSyncSettings* Settings = GetDefault<ULiveLinkHubTimeAndSyncSettings>();
+		if (Settings->bUseLiveLinkHubAsTimecodeSource)
+		{
+			LiveLinkProvider->UpdateTimecodeSettings(UE::LiveLinkHubTimingUtils::Private::GetTimecodeSettingsFromActiveProfile());
+		}
+		if (Settings->bUseLiveLinkHubAsCustomTimeStepSource)
+		{
+			LiveLinkProvider->UpdateCustomTimeStepSettings(UE::LiveLinkHubTimingUtils::Private::GetCustomTimeStepSettingsFromActiveProfile());
+		}
 
 		if (GetDefault<ULiveLinkHubSettings>()->bRemoveInvalidSubjectsAfterLoadingSession)
 		{
@@ -557,6 +606,14 @@ private:
 	/** Clear the hub data contained in the current session, resetting the hub to its default state. */
 	void ClearSession(bool bWaitForSourceRemoval = false)
 	{
+		// Unmount any custom recording directory
+		const FLiveLinkHubModule& HubModule = FModuleManager::Get().GetModuleChecked<FLiveLinkHubModule>("LiveLinkHub");
+		if (FLiveLinkHubRecordingMountManager* MountManager = HubModule.GetRecordingMountManager())
+		{
+			FText ErrorText;
+			MountManager->UnmountCustomDirectory(ErrorText);
+		}
+
 		FLiveLinkHubClient* LiveLinkHubClient = static_cast<FLiveLinkHubClient*>(&IModularFeatures::Get().GetModularFeature<ILiveLinkClient>(ILiveLinkClient::ModularFeatureName));
 		check(LiveLinkHubClient);
 		
@@ -571,7 +628,7 @@ private:
 		
 		if (!bRemovedAllSources && bWaitForSourceRemoval)
 		{
-			UE_LOG(LogLiveLinkHub, Warning, TEXT("Could not remove all existing sources in time. Sources may still be getting cleaned up."));
+			UE_LOGF(LogLiveLinkHub, Warning, "Could not remove all existing sources in time. Sources may still be getting cleaned up.");
 		}
 		
 		TSharedPtr<FLiveLinkHubSession> CurrentSessionPtr;

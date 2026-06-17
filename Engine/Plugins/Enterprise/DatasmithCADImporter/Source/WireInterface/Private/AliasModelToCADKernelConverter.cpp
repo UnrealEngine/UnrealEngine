@@ -260,7 +260,6 @@ TSharedPtr<FTopologicalFace> FAliasModelToCADKernelConverter::AddTrimRegion(cons
 
 	if (Loops.Num() == 0)
 	{
-		FMessage::Printf(EVerboseLevel::Log, TEXT("The Face %s is degenerate, this face is ignored\n"), TrimRegion.name());
 		return TSharedPtr<FTopologicalFace>();
 	}
 
@@ -275,7 +274,6 @@ TSharedPtr<FTopologicalFace> FAliasModelToCADKernelConverter::AddTrimRegion(cons
 		Face->SetAsDegenerated();
 		Face->Delete();
 
-		FMessage::Printf(EVerboseLevel::Log, TEXT("The Face %s is degenerate, this face is ignored\n"), TrimRegion.name());
 		return TSharedPtr<FTopologicalFace>();
 	}
 
@@ -441,7 +439,7 @@ bool FAliasModelToCADKernelConverter::AddGeometry(const CADLibrary::FCADModelGeo
 				const bool bBRepAdded = AddBRep(DagNode, BodyNodeGeometry.BodyNode->GetSlotIndex(DagNode), BodyNodeGeometry.Reference);
 				if (!bBRepAdded)
 				{
-					UE_LOG(LogWireInterface, Warning, TEXT("Failed to add DagNode %s to StaticMesh."), *DagNode.GetName());
+					UE_LOGF(LogWireInterface, Warning, "Failed to add DagNode %ls to StaticMesh.", *DagNode.GetName());
 				}
 				bBodyAdded |= bBRepAdded;
 			});

@@ -273,7 +273,7 @@ void UCurveLinearColorAtlas::OnCurveUpdated(UCurveBase* Curve, EPropertyChangeTy
 	}
 
 	/*
-	UE_LOG(LogCore,Display, TEXT("UCurveLinearColorAtlas::OnCurveUpdated : [%s] from [%s]"), 
+	UE_LOGF(LogCore,Display, "UCurveLinearColorAtlas::OnCurveUpdated : [%ls] from [%ls]", 
 					*GetName(),*Curve->GetName()
 					);	
 	*/

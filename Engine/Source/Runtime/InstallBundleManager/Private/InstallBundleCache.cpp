@@ -403,8 +403,8 @@ FInstallBundleCacheStats FInstallBundleCache::GetStats(EInstallBundleCacheStatsF
 
 	if (bDumpToLog)
 	{
-		UE_LOG(LogInstallBundleManager, Display, TEXT(""));
-		UE_LOG(LogInstallBundleManager, Display, TEXT("* Install Bundle Cache Stats %s"), *CacheName.ToString());
+		UE_LOGF(LogInstallBundleManager, Display, "");
+		UE_LOGF(LogInstallBundleManager, Display, "* Install Bundle Cache Stats %ls", *CacheName.ToString());
 
 		// Dump info in eviction order
 		CacheInfo.ValueSort(FCacheSortPredicate());
@@ -439,17 +439,17 @@ FInstallBundleCacheStats FInstallBundleCache::GetStats(EInstallBundleCacheStatsF
 #define INSTALLBUNDLECACHE_DEFAULT_LOG(Verbosity) \
 	if (Info.CurrentInstallSize > 0 || Info.State != ECacheState::Released) \
 	{ \
-		UE_LOG(LogInstallBundleManager, Verbosity, TEXT("* \tbundle %s"), *BundleName.ToString()) \
+		UE_LOGF(LogInstallBundleManager, Verbosity, "* \tbundle %ls", *BundleName.ToString()) \
 		UE_LOG(LogInstallBundleManager, Verbosity, TEXT("* \t\tfull size: %" UINT64_FMT), Info.FullInstallSize) \
 		UE_LOG(LogInstallBundleManager, Verbosity, TEXT("* \t\toverhead size: %" UINT64_FMT), Info.InstallOverheadSize) \
 		UE_LOG(LogInstallBundleManager, Verbosity, TEXT("* \t\tcurrent size: %" UINT64_FMT), Info.CurrentInstallSize) \
-		UE_LOG(LogInstallBundleManager, Verbosity, TEXT("* \t\treserved: %s"), (Info.State == ECacheState::Reserved) ? TEXT("true") : TEXT("false")) \
-		UE_LOG(LogInstallBundleManager, Verbosity, TEXT("* \t\ttimestamp: %s"), *Info.TimeStamp.ToString()) \
-		UE_LOG(LogInstallBundleManager, Verbosity, TEXT("* \t\tage scale: %f"), Info.AgeScalar) \
+		UE_LOGF(LogInstallBundleManager, Verbosity, "* \t\treserved: %ls", (Info.State == ECacheState::Reserved) ? TEXT("true") : TEXT("false")) \
+		UE_LOGF(LogInstallBundleManager, Verbosity, "* \t\ttimestamp: %ls", *Info.TimeStamp.ToString()) \
+		UE_LOGF(LogInstallBundleManager, Verbosity, "* \t\tage scale: %f", Info.AgeScalar) \
 	}
 
 #define INSTALLBUNDLECACHE_CSV_HEADER_LOG(Verbosity) \
-	UE_LOG(LogInstallBundleManager, Verbosity, TEXT("* \tbundle, full size, overhead size, current size, diff, reserved, timestamp, age scale"))
+	UE_LOGF(LogInstallBundleManager, Verbosity, "* \tbundle, full size, overhead size, current size, diff, reserved, timestamp, age scale")
 
 #define INSTALLBUNDLECACHE_CSV_LOG(Verbosity) \
 	if (Info.CurrentInstallSize > 0 || Info.State != ECacheState::Released) \
@@ -547,7 +547,7 @@ FInstallBundleCacheStats FInstallBundleCache::GetStats(EInstallBundleCacheStatsF
 		UE_LOG(LogInstallBundleManager, Display, TEXT("* \tused: %" UINT64_FMT), Stats.UsedSize);
 		UE_LOG(LogInstallBundleManager, Display, TEXT("* \treserved: %" UINT64_FMT), Stats.ReservedSize);
 		UE_LOG(LogInstallBundleManager, Display, TEXT("* \tfree: %" UINT64_FMT), Stats.FreeSize);
-		UE_LOG(LogInstallBundleManager, Display, TEXT(""));
+		UE_LOGF(LogInstallBundleManager, Display, "");
 	}
 
 	return Stats;

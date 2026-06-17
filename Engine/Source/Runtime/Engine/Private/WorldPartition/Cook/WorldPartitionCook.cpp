@@ -4,6 +4,7 @@
 
 #include "WorldPartition/WorldPartition.h"
 #include "WorldPartition/WorldPartitionRuntimeHash.h"
+#include "WorldPartition/WorldPartitionSettings.h"
 #include "WorldPartition/DataLayer/ExternalDataLayerAsset.h"
 #include "WorldPartition/DataLayer/ExternalDataLayerHelper.h"
 #include "WorldPartition/DataLayer/ExternalDataLayerManager.h"
@@ -59,6 +60,17 @@ bool UWorldPartition::GatherPackagesToCook(IWorldPartitionCookPackageContext& Co
 		{
 			check(InCookPackageObject->GetPackageNameToCreate() == InPackageName);
 			const UExternalDataLayerAsset* ExternalDataLayerAsset = InCookPackageObject->GetExternalDataLayerAsset();
+
+			// The EDL filter list, when set, will exclude any package which is not part of the EDL list
+			const TSet<FTopLevelAssetPath>& EDLCookFilters = UWorldPartitionSettings::GetEDLCookFilters();
+			if (!EDLCookFilters.IsEmpty())
+			{
+				if (!ExternalDataLayerAsset || !EDLCookFilters.Contains(FTopLevelAssetPath(ExternalDataLayerAsset)))
+				{
+					return;
+				}
+			}
+
 			const FString ExternalContentRoot = ExternalDataLayerAsset ? ExternalDataLayerManager->GetExternalDataLayerLevelRootPath(ExternalDataLayerAsset) : FString();
 			const FString& Root = ExternalDataLayerAsset ? ExternalContentRoot : WorldPackageName;
 			if (CookContext.AddPackageToGenerate(this, InCookPackageObject, Root, InPackageName))
@@ -118,7 +130,6 @@ bool UWorldPartition::PopulateGeneratorPackageForCook(IWorldPartitionCookPackage
 	TArray<const FWorldPartitionCookPackage*> GenericPackagesToCook;
 	for (const FWorldPartitionCookPackage* PackageToCook : InPackagesToCook)
 	{
-		// Defer generic packages as they depend on level packages
 		if (PackageToCook->Type == FWorldPartitionCookPackage::EType::Level)
 		{
 			if (!OnPopulateGeneratorPackageForCook(PackageToCook))
@@ -126,13 +137,14 @@ bool UWorldPartition::PopulateGeneratorPackageForCook(IWorldPartitionCookPackage
 				return false;
 			}
 		}
-		else
+		else // Delay generic packages as they depend on level packages
 		{
 			check(PackageToCook->Type == FWorldPartitionCookPackage::EType::Generic);
 			GenericPackagesToCook.Add(PackageToCook);
 		}
 	}
 
+	// Move on to delayed packages
 	for (const FWorldPartitionCookPackage* GenericPackageToCook : GenericPackagesToCook)
 	{
 		if (!OnPopulateGeneratorPackageForCook(GenericPackageToCook))
@@ -150,7 +162,7 @@ bool UWorldPartition::PopulateGeneratedPackageForCook(IWorldPartitionCookPackage
 	{
 		const UExternalDataLayerAsset* ExternalDataLayerAsset = InCookPackageObject->GetExternalDataLayerAsset();
 		const URuntimeHashExternalStreamingObjectBase* StreamingObject = ExternalDataLayerManager->ExternalStreamingObjects.FindChecked(ExternalDataLayerAsset);
-		FStringBuilderBase CookPackageObjectPath;
+		TStringBuilder<256> CookPackageObjectPath;
 		CookPackageObjectPath += ExternalDataLayerManager->GetExternalStreamingObjectPackagePath(ExternalDataLayerAsset);
 		CookPackageObjectPath += TEXT(".");
 		CookPackageObjectPath += URuntimeHashExternalStreamingObjectBase::GetCookedExternalStreamingObjectName();

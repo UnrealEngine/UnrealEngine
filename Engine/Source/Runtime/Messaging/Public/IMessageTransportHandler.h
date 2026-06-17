@@ -60,5 +60,5 @@ public:
 public:
 
 	/** Virtual destructor. */
-	virtual ~IMessageTransportHandler() { }
+	virtual ~IMessageTransportHandler() = default;
 };

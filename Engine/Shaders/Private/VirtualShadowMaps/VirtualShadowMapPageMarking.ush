@@ -101,7 +101,7 @@ void MarkPage(FVirtualShadowMapHandle VirtualShadowMapHandle, uint MipLevel, flo
 		return;
 	}
 	// Normal pages marked through pixel processing are not "coarse" and should include "detail geometry" - i.e., all geometry
-	uint Flags = VSM_FLAG_ALLOCATED | VSM_FLAG_DETAIL_GEOMETRY;
+	uint Flags = VSM_FLAG_ALLOCATED | VSM_FLAG_DETAIL_GEOMETRY | VSM_FLAG_PRIMARY_REQUEST;
 
 	uint MaxVirtualAddress = CalcLevelDimsTexels(MipLevel) - 1U;
 	float2 VirtualAddressFloat = ShadowUVz.xy * CalcLevelDimsTexels(MipLevel);

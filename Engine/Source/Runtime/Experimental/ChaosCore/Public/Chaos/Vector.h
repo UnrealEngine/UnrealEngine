@@ -27,6 +27,7 @@ namespace FMath
 }
 #endif
 
+//-V:TVector:546 PVS 7.41 bug
 namespace Chaos
 {
 	template<class T, int d>

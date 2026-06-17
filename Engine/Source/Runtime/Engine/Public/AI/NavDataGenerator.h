@@ -2,11 +2,6 @@
 
 #pragma once
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_5
-#include "CoreMinimal.h"
-#include "AI/Navigation/NavigationTypes.h"
-#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_5
-
 #include "EngineDefines.h"
 #include "Templates/SharedPointer.h"
 
@@ -15,7 +10,7 @@ struct FNavigationDirtyArea;
 class FNavDataGenerator : public TSharedFromThis<FNavDataGenerator, ESPMode::ThreadSafe>
 {
 public:
-	virtual ~FNavDataGenerator() {}
+	virtual ~FNavDataGenerator() = default;
 
 	/** Rebuilds all known navigation data */
 	virtual bool RebuildAll() { return false; };

@@ -107,6 +107,7 @@ protected:
 	virtual bool IsMeshVisible(int32 MeshIndex) override;
 	virtual bool CreateMesh(FAvaShapeMesh& InMesh) override;
 	virtual bool CreateUVs(FAvaShapeMesh& InMesh, FAvaShapeMaterialUVParameters& InParams) override;
+	virtual bool CanUpdateMeshInAnyThread() const override;
 
 	// The number of sides around the base of the cone
 	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Setter, Getter, Category="Shape", meta=(ClampMin="3.0", ClampMax="128.0", DisplayName="Sides", AllowPrivateAccess="true"))

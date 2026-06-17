@@ -4,6 +4,7 @@
 
 #include "HAL/IConsoleManager.h"
 #include "RivermaxLog.h"
+#include "RivermaxPTPUtils.h"
 #include "RivermaxTypes.h"
 #include "RTPHeader.h"
 
@@ -193,7 +194,7 @@ namespace UE::RivermaxCore::Private::Utils
 
 		if (!FFileHelper::LoadFileToString(JsonContent, *JsonFilePath))
 		{
-			UE_LOG(LogTemp, Error, TEXT("Failed to load json: %s"), *JsonFilePath);
+			UE_LOGF(LogTemp, Error, "Failed to load json: %ls", *JsonFilePath);
 			return;
 		}
 
@@ -202,14 +203,14 @@ namespace UE::RivermaxCore::Private::Utils
 
 		if (!FJsonSerializer::Deserialize(Reader, RootObject) || !RootObject.IsValid())
 		{
-			UE_LOG(LogTemp, Error, TEXT("Failed to parse json"));
+			UE_LOGF(LogTemp, Error, "Failed to parse json");
 			return;
 		}
 
 		const TArray<TSharedPtr<FJsonValue>>* FieldArray;
 		if (!RootObject->TryGetArrayField(TEXT("Fields"), FieldArray))
 		{
-			UE_LOG(LogTemp, Error, TEXT("Json does not contain \"Fields\" array"));
+			UE_LOGF(LogTemp, Error, "Json does not contain \"Fields\" array");
 			return;
 		}
 
@@ -223,12 +224,12 @@ namespace UE::RivermaxCore::Private::Utils
 
 			if (!FieldObj->TryGetStringField(TEXT("Field"), FieldName))
 			{
-				UE_LOG(LogTemp, Warning, TEXT("Missing member: \"Field\""));
+				UE_LOGF(LogTemp, Warning, "Missing member: \"Field\"");
 				continue;
 			}
 			if (!FieldObj->TryGetNumberField(TEXT("Bits"), Bits))
 			{
-				UE_LOG(LogTemp, Warning, TEXT("Missing member: \"Bits\" for field %s"), *FieldName);
+				UE_LOGF(LogTemp, Warning, "Missing member: \"Bits\" for field %ls", *FieldName);
 				continue;
 			}
 
@@ -294,12 +295,61 @@ namespace UE::RivermaxCore::Private::Utils
 
 		if (!FFileHelper::SaveStringToFile(OutputString, *OutputJsonPath))
 		{
-			UE_LOG(LogTemp, Error, TEXT("Unable to save json file: %s"), *OutputJsonPath);
+			UE_LOGF(LogTemp, Error, "Unable to save json file: %ls", *OutputJsonPath);
 		}
 		else
 		{
-			UE_LOG(LogTemp, Log, TEXT("Bit packed and byte ordered fields exported to json: %s"), *OutputJsonPath);
+			UE_LOGF(LogTemp, Log, "Bit packed and byte ordered fields exported to json: %ls", *OutputJsonPath);
 		}
-#endif 
+#endif
+	}
+
+	uint16 ComputeAncChecksum(uint16 DID, uint16 SDID, uint16 DataCount, const TArray<uint16>& UDWs)
+	{
+		static constexpr uint16 Mask9Bits = 0x01FFu;
+		uint32 Sum = 0;
+		Sum += (DID       & Mask9Bits);
+		Sum += (SDID      & Mask9Bits);
+		Sum += (DataCount & Mask9Bits);
+		for (uint16 Word : UDWs)
+		{
+			Sum += (Word & Mask9Bits);
+		}
+		const uint16 Checksum9 = static_cast<uint16>(Sum & Mask9Bits);
+		const uint16 Bit8      = (Checksum9 >> 8) & 0x1u;
+		const uint16 Bit9      = (~Bit8) & 0x1u;
+		return static_cast<uint16>(Checksum9 | (Bit9 << 9));
+	}
+}
+
+namespace UE::RivermaxCore
+{
+	FTimecode AtcUDW10ToTimecode(const TArray<uint16>& UDWs)
+	{
+		if (UDWs.Num() < 16)
+		{
+			return FTimecode();
+		}
+
+		// Each even-indexed UDW carries a BCD nibble at bits b4-b7 (MakeUDW10 layout).
+		auto GetNibble = [&](int32 Idx) -> int32 { return (UDWs[Idx] >> 4) & 0xF; };
+
+		const int32 FrameUnits = GetNibble(0);
+		const int32 FrameTens  = GetNibble(2) & 0x3;
+		const bool  bDropFrame = ((UDWs[2] >> 6) & 1) != 0;
+		const int32 SecUnits   = GetNibble(4);
+		const int32 SecTens    = GetNibble(6) & 0x7;
+		const int32 MinUnits   = GetNibble(8);
+		const int32 MinTens    = GetNibble(10) & 0x7;
+		const int32 HourUnits  = GetNibble(12);
+		const int32 HourTens   = GetNibble(14) & 0x3;
+
+		FTimecode Result;
+		Result.Frames           = FrameTens * 10 + FrameUnits;
+		Result.Seconds          = SecTens   * 10 + SecUnits;
+		Result.Minutes          = MinTens   * 10 + MinUnits;
+		Result.Hours            = HourTens  * 10 + HourUnits;
+		Result.bDropFrameFormat = bDropFrame;
+		return Result;
 	}
 }

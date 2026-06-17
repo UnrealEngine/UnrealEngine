@@ -49,7 +49,7 @@ void FRuntimeTypeDynamic::InitializeValue(void* Data) const
 	new (Data) FDynamicallyTypedValue();
 }
 
-void FRuntimeTypeDynamic::InitializeValueFromCopy(void* DestData, const void* SourceData) const
+void FRuntimeTypeDynamic::InitializeValueFrom(void* DestData, const void* SourceData, const FRuntimeType& SourceType) const
 {
 	const FDynamicallyTypedValue* SourceValue = static_cast<const FDynamicallyTypedValue*>(SourceData);
 	new (DestData) FDynamicallyTypedValue(*SourceValue);
@@ -112,10 +112,18 @@ void FRuntimeTypeDynamic::ExportValueToText(FString& OutputString, const void* D
 
 	::Verse::IEngineEnvironment* Engine = ::Verse::VerseVM::GetEngineEnvironment();
 	check(Engine);
-	Engine->ExportRuntimeTypeToText(OutputString, static_cast<FRuntimeType&>(Value.GetType()));
-	OutputString += TEXT('(');
-	static_cast<FRuntimeType&>(Value.GetType()).ExportValueToText(OutputString, Value.GetDataPointer(), DefaultValue && &DefaultValue->GetType() == &Value.GetType() ? DefaultValue->GetDataPointer() : nullptr, Parent, ExportRootScope);
-	OutputString += TEXT(')');
+	const bool bValueIsUninitialized = &Value.GetType() == &FDynamicallyTypedValue::NullType();
+	if (!bValueIsUninitialized)
+	{
+		Engine->ExportRuntimeTypeToText(OutputString, static_cast<FRuntimeType&>(Value.GetType()));
+		OutputString += TEXT('(');
+		const void* const InnerDefaultValue =
+			(DefaultValue && &DefaultValue->GetType() == &Value.GetType())
+				? DefaultValue->GetDataPointer()
+				: nullptr;
+		static_cast<FRuntimeType&>(Value.GetType()).ExportValueToText(OutputString, Value.GetDataPointer(), InnerDefaultValue, Parent, ExportRootScope);
+		OutputString += TEXT(')');
+	}
 }
 
 bool FRuntimeTypeDynamic::ImportValueFromText(const TCHAR*& InputCursor, void* Data, UObject* Parent, FOutputDevice* ErrorText) const
@@ -209,6 +217,12 @@ bool FRuntimeTypeDynamic::IsValid(const void* Data) const
 	const FDynamicallyTypedValue& Value = *static_cast<const FDynamicallyTypedValue*>(Data);
 	return &Value.GetType() != &FDynamicallyTypedValue::NullType()
 		&& static_cast<UE::Verse::FRuntimeType&>(Value.GetType()).IsValid(Value.GetDataPointer());
+}
+
+void FRuntimeTypeDynamic::ForEachSubobject(const void* Data, TFunctionRef<void(const UObject*)> ObjectFunc) const
+{
+	const FDynamicallyTypedValue& Value = *static_cast<const FDynamicallyTypedValue*>(Data);
+	Value.ForEachSubobject(ObjectFunc);
 }
 
 } // namespace UE::Verse

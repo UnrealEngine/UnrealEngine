@@ -10,8 +10,16 @@
 #include "Misc/ScopeLock.h"
 #include "HAL/IConsoleManager.h"
 
-bool CVar_TransactionallySafeAsyncLoadingLegacyTrashedPackages = false;
-static FAutoConsoleVariableRef CVarTransactionallySafeAsyncLoadingLegacyTrashedPackages(TEXT("TransactionallySafeAsyncLoading.LegacyTrashedPackages"), CVar_TransactionallySafeAsyncLoadingLegacyTrashedPackages, TEXT("Use the legacy trashed packages handling (EG. ignore them!)."), ECVF_Default);
+#if UE_AUTORTFM_ENABLED || defined(__INTELLISENSE__)
+
+namespace
+{
+static bool bAutoRTFMUseNewAbort = true;
+static FAutoConsoleVariableRef CVarAutoRTFMUseNewAbort(
+	TEXT("AutoRTFM.UseNewAbort"),
+	bAutoRTFMUseNewAbort,
+	TEXT("If true, use new aborting approach for completion delegate."));
+}
 
 // A transactionally safe async package loader that wraps an underlying actual
 // async package loader but allows it to be interacted with safely while also
@@ -48,7 +56,7 @@ static FAutoConsoleVariableRef CVarTransactionallySafeAsyncLoadingLegacyTrashedP
 //
 // There is an additional issue we've had to address, dealing with trashing packages and
 // then issuing sync-loads for them in the same transaction. The problem is:
-// 
+//
 // - `FindObject` returns `A`.
 // - We call `TrashPackage` on `A`.
 // - We do `LoadPackage` which does abort.
@@ -57,9 +65,9 @@ static FAutoConsoleVariableRef CVarTransactionallySafeAsyncLoadingLegacyTrashedP
 //   is already an object with the name.
 // - We retry.
 // - Repeat forever.
-// 
+//
 // What we actually need to happen is:
-// 
+//
 // - `FindObject` returns `A`.
 // - We call `TrashPackage` on `A`.
 // - We do `LoadPackage` which does abort.
@@ -107,11 +115,6 @@ public:
 		WrappedPackageLoader->StartThread();
 	}
 
-	bool ShouldAlwaysLoadPackageAsync(const FPackagePath& PackagePath) override
-	{
-		return AutoRTFM::IsClosed() || WrappedPackageLoader->ShouldAlwaysLoadPackageAsync(PackagePath);
-	}
-
 	int32 LoadPackage(
 			const FPackagePath& PackagePath,
 			FName CustomPackageName,
@@ -151,7 +154,7 @@ public:
 						}
 						else
 						{
-							UE_LOG(LogStreaming, Display, TEXT("A previously loaded cached package `%s` was garbage collected, and we are having to reload it."), *PackagePathAsString);
+							UE_LOGF(LogStreaming, Display, "A previously loaded cached package `%ls` was garbage collected, and we are having to reload it.", *PackagePathAsString);
 						}
 					}
 				}
@@ -162,7 +165,7 @@ public:
 					// we copy the required state into the open, and cache that so we can process it
 					// later when the transaction has completed, or if we call `FlushLoading`, during
 					// transaction retry.
-				
+
 					FPackagePath PackagePathClone = PackagePath;
 					FName CustomPackageNameClone = FName(CustomPackageName.ToString());
 					TOptional<FLinkerInstancingContext> LinkerInstancingContextClone;
@@ -185,23 +188,94 @@ public:
 					Payload.LoadFlags = InLoadFlags;
 					TransactionallyDeferredLoadPackages.Push(Payload);
 
+					const int32 Index = TransactionallyDeferredLoadPackages.Num() - 1;
+
+					if (LIKELY(bAutoRTFMUseNewAbort))
+					{
+						// We need to wipe out the completion delegate of our new deferred package load
+						// entry if we abort. This is because that completion delegate could have
+						// captured transactional local allocations that could be destroyed by the time
+						// we came to destruct all the items in `TransactionallyDeferredLoadPackages`
+						// when we empty it, causing use-after-frees.
+						const AutoRTFM::ETransactionStatus Status = AutoRTFM::Close([&]
+						{
+							AutoRTFM::OnAbort([this, Index]
+							{
+								TransactionallyDeferredLoadPackages[Index].CompletionDelegate.Unbind();
+							});
+						});
+						ensure(Status == AutoRTFM::ETransactionStatus::Executing);
+					}
+
 					// If we are the first, we need to register our handlers so that
 					// on-commit we issue the loads, and on-abort we purge the deferred
 					// array of them.
 					if (bFirst)
 					{
-						const AutoRTFM::EContextStatus Status = AutoRTFM::Close([&]
+						const AutoRTFM::ETransactionStatus Status = AutoRTFM::Close([&]
 						{
 							AutoRTFM::OnCommit([this] { DrainTransactionallyDeferredLoadPackages(); });
-							AutoRTFM::PushOnAbortHandler(this, [this] { TransactionallyDeferredLoadPackages.Empty(); });
+							AutoRTFM::OnComplete([this]
+							{
+								if (!TransactionallyDeferredLoadPackages.IsEmpty())
+								{
+									for (const FTransactionallyDeferredLoadPackagePayload& Payload : TransactionallyDeferredLoadPackages)
+									{
+										UE_LOGF(LogStreaming, Display, "Ignoring aborted load for package '%ls'", *Payload.PackagePath.GetDebugNameWithExtension());
+									}
+									
+									TransactionallyDeferredLoadPackages.Empty();
+								}
+							});
 						});
-						ensure(Status == AutoRTFM::EContextStatus::OnTrack);
+						ensure(Status == AutoRTFM::ETransactionStatus::Executing);
 					}
 
 					return PackageCacheMiss;
 				}
 				else
 				{
+					// If we've got a package cache hit on a load that did not succeed we *only* want
+					// to preserve this entry in the package cache until the transaction nest completes
+					// Otherwise we could have a package load that fails, which a subsequent load could
+					// have succeeded on (say the package became available on disk), and we'd never be
+					// able to load that package.
+					if (MapPayload->Result != EAsyncLoadingResult::Succeeded)
+					{
+						const bool bFirst = TransactionallyLoadedPackagesThatDidNotSucceed.IsEmpty();
+
+						TransactionallyLoadedPackagesThatDidNotSucceed.Add(PackagePathAsString);
+
+						if (bFirst)
+						{
+							AutoRTFM::ETransactionStatus Status = AutoRTFM::Close([&]
+							{
+								AutoRTFM::OnComplete([this]
+								{
+									UE::TScopeLock _(Mutex);
+
+									for (const FString& PackagePathAsString : TransactionallyLoadedPackagesThatDidNotSucceed)
+									{
+										FMapPayload MapPayload;
+
+										// This can return false if we've issued multiple async loads to the same failing
+										// package within a transaction. The first would remove the element from the cache
+										// then all subsequent wouldn't find a map payload.
+										if (PackageCache.RemoveAndCopyValue(PackagePathAsString, MapPayload))
+										{
+											// We'll remove this later - but do an additional check that we definitely only
+											// removed a package that did not succeed (as we intended).
+											ensure(MapPayload.Result != EAsyncLoadingResult::Succeeded);
+										}
+									}
+
+									TransactionallyLoadedPackagesThatDidNotSucceed.Empty();
+								});
+							});
+							ensure(Status == AutoRTFM::ETransactionStatus::Executing);
+						}
+					}
+
 					// Whether we cause an abort in `InCompletionDelegate`, all we are doing in the open
 					// after this call is to return from the wrapped open, which will do the right thing
 					// and continue with the abort. That is why it is safe to ignore the result from the
@@ -209,18 +283,15 @@ public:
 					(void)AutoRTFM::Close([&]
 					{
 						ensure(MapPayload->IsStillValid());
-						
+
 						UPackage* const Package = MapPayload->GetPackage().Get();
-					
-						if (LIKELY(!CVar_TransactionallySafeAsyncLoadingLegacyTrashedPackages))
+
+						// Now that the package has come into actual use we rename it to the actual
+						// package name that it originally was conceived with, making it discoverable
+						// in `FindObject` calls.
+						if (Package)
 						{
-							// Now that the package has come into actual use we rename it to the actual
-							// package name that it originally was conceived with, making it discoverable
-							// in `FindObject` calls.
-							if (Package)
-							{
-								Package->Rename(*CustomPackageName.ToString(), nullptr, REN_DontCreateRedirectors | REN_NonTransactional | REN_DoNotDirty);
-							}
+							Package->Rename(*CustomPackageName.ToString(), nullptr, REN_DontCreateRedirectors | REN_NonTransactional | REN_DoNotDirty | REN_AllowPackageLinkerMismatch);
 						}
 
 						InCompletionDelegate.ExecuteIfBound(CustomPackageName, Package, MapPayload->Result);
@@ -267,7 +338,7 @@ public:
 		AutoRTFM::UnreachableIfTransactional(UnreachableMessage);
 		return WrappedPackageLoader->ProcessLoading(bUseTimeLimit, bUseFullTimeLimit, TimeLimit);
 	}
-	
+
 	EAsyncPackageState::Type ProcessLoadingUntilComplete(TFunctionRef<bool()> CompletionPredicate, double TimeLimit) override
 	{
 		AutoRTFM::UnreachableIfTransactional(UnreachableMessage);
@@ -300,14 +371,14 @@ public:
 			{
 				if (RequestIds.IsEmpty() && TransactionallyDeferredLoadPackages.IsEmpty())
 				{
-					const AutoRTFM::EContextStatus Status = AutoRTFM::Close([&]
+					const AutoRTFM::ETransactionStatus Status = AutoRTFM::Close([&]
 					{
 						AutoRTFM::OnCommit([this]
 						{
 							WrappedPackageLoader->FlushLoading({});
 						});
 					});
-					check(Status == AutoRTFM::EContextStatus::OnTrack);
+					check(Status == AutoRTFM::ETransactionStatus::Executing);
 					return;
 				}
 
@@ -346,29 +417,19 @@ public:
 						RequestIdsClone.Add(RequestId);
 					}
 
-					const bool bShouldPopOnAbortHandler = !TransactionallyDeferredLoadPackages.IsEmpty();
-
-					const AutoRTFM::EContextStatus Status = AutoRTFM::Close([&]
+					const AutoRTFM::ETransactionStatus Status = AutoRTFM::Close([&]
 					{
-						if (bShouldPopOnAbortHandler)
+						AutoRTFM::OnRetry([this, RequestIdsClone = ::MoveTemp(RequestIdsClone)]() mutable
 						{
-							// Pop the on-abort handler so that we don't purge the list of transactionally
-							// deferred packages to load, which we need to do in the retry below.
-							AutoRTFM::PopOnAbortHandler(this);
-						}
-
-						AutoRTFM::OnComplete([this, RequestIdsClone = ::MoveTemp(RequestIdsClone)]() mutable
-						{
-							check(AutoRTFM::IsRetrying());
-							UE_LOG(LogStreaming, Display, TEXT("A call to `FlushLoading` that is flushing non-cached packages is causing Verse to abort and retry."));
+							UE_LOGF(LogStreaming, Display, "A call to `FlushLoading` that is flushing non-cached packages is causing Verse to abort and retry.");
 							DrainTransactionallyDeferredLoadPackages(&RequestIdsClone, true);
 							UpdateMaxFlushedRequestId(RequestIdsClone);
 							WrappedPackageLoader->FlushLoading(RequestIdsClone);
-							UE_LOG(LogStreaming, Display, TEXT("`FlushLoading` has completed after Verse aborted, and we are now retrying."));
+							UE_LOGF(LogStreaming, Display, "`FlushLoading` has completed after Verse aborted, and we are now retrying.");
 						});
 						AutoRTFM::CascadingRetryTransaction();
 					});
-					check(Status == AutoRTFM::EContextStatus::AbortedByCascadingRetry);
+					check(Status == AutoRTFM::ETransactionStatus::AbortedByCascadingRetry);
 				}
 			});
 		}
@@ -376,7 +437,7 @@ public:
 		{
 			AutoRTFM::UnreachableIfTransactional(UnreachableMessage);
 			UpdateMaxFlushedRequestId(RequestIds);
-			
+
 			if (INDEX_NONE != RequestIds.Find(PackageCacheMiss))
 			{
 				// If any request id was a package cache miss, it means we kicked
@@ -459,7 +520,7 @@ public:
 		WrappedPackageLoader->NotifyUnreachableObjects(UnreachableObjects);
 	}
 
-	void NotifyRegistrationEvent(FName PackageName, FName Name, ENotifyRegistrationType NotifyRegistrationType, ENotifyRegistrationPhase NotifyRegistrationPhase, UObject* (*InRegister)(), bool InbDynamic, UObject* FinishedObject) override
+	void NotifyRegistrationEvent(FName PackageName, FName Name, ENotifyRegistrationType NotifyRegistrationType, ENotifyRegistrationPhase NotifyRegistrationPhase, FTypeConstructFunc* InRegister, bool InbDynamic, UObject* FinishedObject) override
 	{
 		AutoRTFM::UnreachableIfTransactional(UnreachableMessage);
 		WrappedPackageLoader->NotifyRegistrationEvent(PackageName, Name, NotifyRegistrationType, NotifyRegistrationPhase, InRegister, InbDynamic, FinishedObject);
@@ -488,8 +549,8 @@ private:
 
 	static const char* const UnreachableMessage;
 	IAsyncPackageLoader* const WrappedPackageLoader;
-	
-	struct FTransactionallyDeferredLoadPackagePayload final 
+
+	struct FTransactionallyDeferredLoadPackagePayload final
 	{
 		FPackagePath PackagePath;
 		FName CustomPackageName;
@@ -502,6 +563,7 @@ private:
 	};
 
 	TArray<FTransactionallyDeferredLoadPackagePayload> TransactionallyDeferredLoadPackages;
+	TArray<FString> TransactionallyLoadedPackagesThatDidNotSucceed;
 
 	struct FMapPayload final
 	{
@@ -542,24 +604,29 @@ private:
 				return nullptr;
 			}
 
-			if (UNLIKELY(CVar_TransactionallySafeAsyncLoadingLegacyTrashedPackages))
-			{
-				ensure(LoadedPackages.Num() <= 1);
-				return LoadedPackages[0].Get();
-			}
-
 			for (TWeakObjectPtr<UPackage> LoadedPackage : LoadedPackages)
 			{
 				if (LoadedPackage.IsValid())
 				{
+					const FName NameWithoutNumber(LoadedPackage->GetFName(), 0);
+
 					// Skip trashed packages.
-					static FString TrashedPackage = FName(NAME_TrashedPackage).ToString();
-					if (LoadedPackage->GetFName().ToString().StartsWith(TrashedPackage))
+					const EName* const NameOrNull = NameWithoutNumber.ToEName();
+
+					if (NameOrNull && (*NameOrNull == NAME_TrashedPackage))
 					{
 						continue;
 					}
 
-					return LoadedPackage;
+					// Out of an abundance of caution we'll leave the old trashing logic in
+					// but ensure that it isn't actually hit for the time being.
+					static FString TrashedPackage = FName(NAME_TrashedPackage).ToString();
+					const bool bIsTrashedPackage = LoadedPackage->GetFName().ToString().StartsWith(TrashedPackage);
+
+					if (ensureMsgf(!bIsTrashedPackage, TEXT("Loaded package named '%s'"), *LoadedPackage->GetFName().ToString()))
+					{
+						return LoadedPackage;
+					}
 				}
 			}
 
@@ -577,7 +644,7 @@ private:
 
 		for (const int32 RequestId : RequestIds)
 		{
-			MaxFlushedRequestId = std::max(MaxFlushedRequestId, RequestId);
+			MaxFlushedRequestId = FMath::Max(MaxFlushedRequestId, RequestId);
 		}
 	}
 
@@ -605,15 +672,23 @@ private:
 		WrapperDelegate.BindLambda([this, PackagePathStr, CustomPackageName, CompletionDelegate = ::MoveTemp(InCompletionDelegate)](
 			const FName& Name, UPackage* const Package, EAsyncLoadingResult::Type Type)
 		{
-			if (EAsyncLoadingResult::Canceled != Type)
+			const bool bRetrying = AutoRTFM::IsRetrying();
+
+			// If we are retrying the transaction we will cache everything but cancelled loads.
+			const bool bShouldCacheIfRetrying = bRetrying && (EAsyncLoadingResult::Canceled != Type);
+
+			// But if we are not (EG. we are outside a transaction nest), we only cache succeeded loads.
+			const bool bShouldCacheIfNotRetrying = !bRetrying && (EAsyncLoadingResult::Succeeded == Type);
+
+			if (bShouldCacheIfRetrying || bShouldCacheIfNotRetrying)
 			{
 				UE::TScopeLock _(Mutex);
 
 				if (FMapPayload* const Payload = PackageCache.Find(PackagePathStr))
 				{
-					// If we are not retrying it means we've done a package load outside of a transaction, so we want to just forget all previous loaded packages,
-					// and start from a blank array.
-					if (!AutoRTFM::IsRetrying())
+					// If we are not retrying it means we've done a package load outside of a transaction,
+					// so we want to just forget all previous loaded packages, and start from a blank array.
+					if (!bRetrying)
 					{
 						Payload->LoadedPackages.Empty();
 					}
@@ -642,13 +717,12 @@ private:
 	void DrainTransactionallyDeferredLoadPackages(TArray<int32>* RequestIds = nullptr, const bool bLogPackagePaths = false)
 	{
 		AutoRTFM::UnreachableIfTransactional(UnreachableMessage);
-
 		const bool bIsRetrying = AutoRTFM::IsRetrying();
 
 		for (const FTransactionallyDeferredLoadPackagePayload& Payload : TransactionallyDeferredLoadPackages)
 		{
 			const int32 RequestId = LoadAndCachePackage(Payload.PackagePath,
-				bIsRetrying && LIKELY(!CVar_TransactionallySafeAsyncLoadingLegacyTrashedPackages) ? MakeUniqueObjectName(nullptr, UPackage::StaticClass(), NAME_AutoRTFMUnusedPackage) : Payload.CustomPackageName,
+				bIsRetrying ? MakeUniqueObjectName(nullptr, UPackage::StaticClass(), NAME_AutoRTFMUnusedPackage) : Payload.CustomPackageName,
 				bIsRetrying ? FLoadPackageAsyncDelegate() : Payload.CompletionDelegate,
 				Payload.PackageFlags,
 				Payload.PIEInstanceID,
@@ -666,7 +740,7 @@ private:
 		{
 			for (const FTransactionallyDeferredLoadPackagePayload& Payload : TransactionallyDeferredLoadPackages)
 			{
-				UE_LOG(LogStreaming, Display, TEXT("Loading and caching '%s' in the transactionally-safe async loader."), *Payload.PackagePath.GetDebugNameWithExtension());
+				UE_LOGF(LogStreaming, Display, "Loading and caching '%ls' in the transactionally-safe async loader.", *Payload.PackagePath.GetDebugNameWithExtension());
 			}
 		}
 
@@ -676,7 +750,14 @@ private:
 
 const char* const FTransactionallySafeAsyncPackageLoader::UnreachableMessage = "Cannot call function within a transaction!";
 
+#endif // UE_AUTORTFM_ENABLED || defined(__INTELLISENSE__)
+
 IAsyncPackageLoader* MakeTransactionallySafeAsyncPackageLoader(IAsyncPackageLoader* const InWrappedPackageLoader)
 {
+#if UE_AUTORTFM_ENABLED
 	return new FTransactionallySafeAsyncPackageLoader(InWrappedPackageLoader);
+#else
+	checkf(UE_AUTORTFM_ENABLED, TEXT("MakeTransactionallySafeAsyncPackageLoader() called without AutoRTFM instrumentation enabled for CoreUObject"));
+	return InWrappedPackageLoader;
+#endif
 }

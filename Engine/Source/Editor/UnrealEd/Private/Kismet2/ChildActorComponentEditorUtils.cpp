@@ -4,7 +4,6 @@
 #include "Settings/BlueprintEditorProjectSettings.h"
 #include "ToolMenus.h"
 #include "SSCSEditor.h"
-#include "SSCSEditorMenuContext.h"
 #include "SubobjectEditorMenuContext.h"
 #include "SSubobjectEditor.h"
 

@@ -2,10 +2,12 @@
 
 #include "SSceneStateStateMachineMenu.h"
 #include "Actions/SceneStateBlueprintAction_Graph.h"
+#include "Actions/SceneStateMachineNodeAction.h"
 #include "GraphActionNode.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Menus/SceneStateMachineAddMenu.h"
 #include "Menus/SceneStateMachineContextMenu.h"
+#include "Nodes/SceneStateMachineNode.h"
 #include "SGraphPalette.h"
 #include "SPositiveActionButton.h"
 #include "SSceneStateBlueprintPaletteItem.h"
@@ -226,6 +228,15 @@ void SStateMachineMenu::GetGraphActionDetails(const TSharedPtr<FEdGraphSchemaAct
 			OutDetailsText = DisplayInfo.PlainName;
 		}
 	}
+	else if (GraphActionType == Graph::FStateMachineAction_Node::StaticGetTypeId())
+	{
+		TSharedPtr<Graph::FStateMachineAction_Node> NodeAction = StaticCastSharedPtr<Graph::FStateMachineAction_Node>(InAction);
+		if (USceneStateMachineNode* Node = NodeAction->GetNode())
+		{
+			OutDetailsObject = Node;
+			OutDetailsText = FText::FromName(Node->GetNodeName());
+		}
+	}
 }
 
 void SStateMachineMenu::OnGraphActionSelected(const TArray<TSharedPtr<FEdGraphSchemaAction>>& InActions, ESelectInfo::Type InSelectionType)
@@ -266,6 +277,40 @@ FReply SStateMachineMenu::OnGraphActionDragged(const TArray<TSharedPtr<FEdGraphS
 	}
 
 	return FReply::Unhandled();
+}
+
+bool SStateMachineMenu::ShouldProcessNode(TNotNull<const USceneStateMachineNode*> InGraphNode) const
+{
+	return InGraphNode->GetBoundGraphs().ContainsByPredicate(
+		[This=this](UEdGraph* InBoundGraph)
+		{
+			return This->ShouldProcessGraph(InBoundGraph);
+		});
+}
+
+void SStateMachineMenu::CollectNodeActionsRecursive(TNotNull<USceneStateMachineNode*> InNode, FText InCategory, FGraphActionListBuilderBase& OutActions)
+{
+	if (!ShouldProcessNode(InNode))
+	{
+		return;
+	}
+
+	const Graph::FStateMachineAction_Node::FArguments Arguments
+		{
+			.Node = InNode,
+			.Category = InCategory,
+			.SectionID = NodeSectionID::GRAPH,
+		};
+
+	TSharedRef<Graph::FStateMachineAction_Node> NodeAction = MakeShared<Graph::FStateMachineAction_Node>(Arguments);
+	OutActions.AddAction(NodeAction);
+
+	InCategory = FText::Format(INVTEXT("{0}|{1}"), InCategory, NodeAction->GetMenuDescription());
+
+	for (UEdGraph* BoundGraph : InNode->GetBoundGraphs())
+	{
+		CollectGraphActionsRecursive(BoundGraph, InCategory, EEdGraphSchemaAction_K2Graph::Type::Subgraph, OutActions);
+	}
 }
 
 bool SStateMachineMenu::ShouldProcessGraph(UEdGraph* InGraph) const
@@ -334,18 +379,14 @@ void SStateMachineMenu::CollectGraphActionsRecursive(UEdGraph* InGraph, FText In
 	TSharedRef<Graph::FBlueprintAction_Graph> GraphAction = MakeShared<Graph::FBlueprintAction_Graph>(Arguments);
 	OutActions.AddAction(GraphAction);
 
-	if (InCategory.IsEmpty())
-	{
-		InCategory = GraphAction->GetCategory();
-	}
-	else
-	{
-		InCategory = FText::Format(INVTEXT("{0}|{1}"), InCategory, GraphAction->GetMenuDescription());
-	}
+	InCategory = FText::Format(INVTEXT("{0}|{1}"), InCategory, GraphAction->GetMenuDescription());
 
-	for (UEdGraph* SubGraph : InGraph->SubGraphs)
+	for (UEdGraphNode* GraphNode : InGraph->Nodes)
 	{
-		CollectGraphActionsRecursive(SubGraph, InCategory, EEdGraphSchemaAction_K2Graph::Type::Subgraph, OutActions);
+		if (USceneStateMachineNode* Node = Cast<USceneStateMachineNode>(GraphNode))
+		{
+			CollectNodeActionsRecursive(Node, InCategory, OutActions);
+		}
 	}
 }
 
@@ -418,12 +459,21 @@ void SStateMachineMenu::ExecuteGraphAction(const TSharedPtr<FEdGraphSchemaAction
 		return;
 	}
 
-	if (InAction->GetTypeId() == Graph::FBlueprintAction_Graph::StaticGetTypeId())
+	const FName ActionTypeId = InAction->GetTypeId();
+	if (ActionTypeId == Graph::FBlueprintAction_Graph::StaticGetTypeId())
 	{
 		TSharedPtr<Graph::FBlueprintAction_Graph> GraphAction = StaticCastSharedPtr<Graph::FBlueprintAction_Graph>(InAction);
 		if (GraphAction->EdGraph)
 		{
 			BlueprintEditor->JumpToHyperlink(GraphAction->EdGraph, /*bRequestRename*/false);
+		}
+	}
+	else if (ActionTypeId == Graph::FStateMachineAction_Node::StaticGetTypeId())
+	{
+		TSharedPtr<Graph::FStateMachineAction_Node> NodeAction = StaticCastSharedPtr<Graph::FStateMachineAction_Node>(InAction);
+		if (USceneStateMachineNode* Node = NodeAction->GetNode())
+		{
+			BlueprintEditor->JumpToHyperlink(Node, /*bRequestRename*/false);
 		}
 	}
 }

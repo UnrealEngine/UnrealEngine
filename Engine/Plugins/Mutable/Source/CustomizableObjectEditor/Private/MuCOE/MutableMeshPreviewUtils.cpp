@@ -6,7 +6,7 @@
 #include "MaterialDomain.h"
 #include "Materials/Material.h"
 #include "MuCO/CustomizableObjectInstance.h"
-#include "MuCO/MutableMeshBufferUtils.h"
+#include "MuR/MeshBufferUtils.h"
 #include "MuCO/UnrealConversionUtils.h"
 #include "MuCO/UnrealPortabilityHelpers.h"
 #include "MuR/Skeleton.h"
@@ -51,7 +51,7 @@ namespace MutableMeshPreviewUtils
 
 				// Contingency to avoid mismatches between the ideal semantic indices on the provided mutable mesh against the
 				// ones that should be .
-				int TextureSemanticIndices[MutableMeshBufferUtils::MaxTexCordChannelCount] = {-1,-1,-1,-1};
+				int TextureSemanticIndices[UE::Mutable::Private::MeshBufferUtils::MaxTexCordChannelCount] = {-1,-1,-1,-1};
 				
 				// Vertex buffers
 				const int32 MutableMeshBuffersCount = OriginVertexBuffers.GetBufferCount();
@@ -142,32 +142,34 @@ namespace MutableMeshPreviewUtils
 
 				int32 CurrentVertexBuffer = 0;
 				{
+					using namespace UE::Mutable::Private;
+
 					// Vertex buffer (positions)
-					MutableMeshBufferUtils::SetupVertexPositionsBuffer(CurrentVertexBuffer,FormattedVertexBuffers);
+					MeshBufferUtils::SetupVertexPositionsBuffer(CurrentVertexBuffer,FormattedVertexBuffers);
 					CurrentVertexBuffer++;
 
 					// Tangent buffer
-					MutableMeshBufferUtils::SetupTangentBuffer(CurrentVertexBuffer,FormattedVertexBuffers);
+					MeshBufferUtils::SetupTangentBuffer(CurrentVertexBuffer,FormattedVertexBuffers);
 					CurrentVertexBuffer++;
 				
 					// Texture coords buffer
 					const bool bHighPrecision = true;
-					MutableMeshBufferUtils::SetupTexCoordinatesBuffer(CurrentVertexBuffer,NumbOfTextCoordChannels, bHighPrecision, FormattedVertexBuffers, TextureSemanticIndices);
+					MeshBufferUtils::SetupTexCoordinatesBuffer(CurrentVertexBuffer,NumbOfTextCoordChannels, bHighPrecision, FormattedVertexBuffers, TextureSemanticIndices);
 					CurrentVertexBuffer++;
 				
 					// Skin buffer
-					MutableMeshBufferUtils::SetupSkinBuffer(CurrentVertexBuffer, BoneIndicesSizeBytes, BoneWeightsSizeBytes, MaxNumBonesPerVertex, FormattedVertexBuffers);
+					MeshBufferUtils::SetupSkinBuffer(CurrentVertexBuffer, BoneIndicesSizeBytes, BoneWeightsSizeBytes, MaxNumBonesPerVertex, FormattedVertexBuffers);
 					CurrentVertexBuffer++;
 
-					// Colour buffer
+					// Color buffer
 					if (bOriginDoesHaveVertexColorData)
 					{
-						MutableMeshBufferUtils::SetupVertexColorBuffer(CurrentVertexBuffer,FormattedVertexBuffers);
+						MeshBufferUtils::SetupVertexColorBuffer(CurrentVertexBuffer,FormattedVertexBuffers);
 						CurrentVertexBuffer++;
 					}
 
 					// Index buffer
-					MutableMeshBufferUtils::SetupIndexBuffer(FormattedIndexBuffers);
+					MeshBufferUtils::SetupIndexBuffer(FormattedIndexBuffers, EMeshBufferFormat::UInt32);
 				}
 			}
 			
@@ -209,7 +211,7 @@ namespace MutableMeshPreviewUtils
 			{
 				if (bLogFindingsToConsole)
 				{
-					UE_LOG(LogMutable, Warning, TEXT("\tVertex Positions Buffer not found."));
+					UE_LOGF(LogMutable, Warning, "\tVertex Positions Buffer not found.");
 				}
 
 				bCanBeConverted = false;
@@ -218,10 +220,8 @@ namespace MutableMeshPreviewUtils
 			{
 				if (bLogFindingsToConsole)
 				{
-					UE_LOG(LogMutable, Warning,
-					       TEXT(
-						       "\tBad Vertex Positions buffer position ( at %d instead of %d )."
-					       ), Buffer, MUTABLE_VERTEXBUFFER_POSITION)
+					UE_LOGF(LogMutable, Warning,
+					       "\tBad Vertex Positions buffer position ( at %d instead of %d ).", Buffer, MUTABLE_VERTEXBUFFER_POSITION)
 				}
 
 				bCanBeConverted = false;
@@ -233,7 +233,7 @@ namespace MutableMeshPreviewUtils
 			{
 				if (bLogFindingsToConsole)
 				{
-					UE_LOG(LogMutable, Warning, TEXT("\tSkinning Buffer not found."));
+					UE_LOGF(LogMutable, Warning, "\tSkinning Buffer not found.");
 				}
 
 				bCanBeConverted = false;
@@ -245,7 +245,7 @@ namespace MutableMeshPreviewUtils
 			{
 				if (bLogFindingsToConsole)
 				{
-					UE_LOG(LogMutable, Warning, TEXT("\tTangents Buffer not found."));
+					UE_LOGF(LogMutable, Warning, "\tTangents Buffer not found.");
 				}
 
 				bCanBeConverted = false;
@@ -254,10 +254,8 @@ namespace MutableMeshPreviewUtils
 			{
 				if (bLogFindingsToConsole)
 				{
-					UE_LOG(LogMutable, Warning,
-					       TEXT(
-						       "\tBad Tangent buffer position (  at %d instead of %d ). "
-					       ), Buffer, MUTABLE_VERTEXBUFFER_TANGENT);
+					UE_LOGF(LogMutable, Warning,
+					       "\tBad Tangent buffer position (  at %d instead of %d ). ", Buffer, MUTABLE_VERTEXBUFFER_TANGENT);
 				}
 
 				bCanBeConverted = false;
@@ -269,7 +267,7 @@ namespace MutableMeshPreviewUtils
 			{
 				if (bLogFindingsToConsole)
 				{
-					UE_LOG(LogMutable, Warning, TEXT("\tTexCords Buffer not found."));
+					UE_LOGF(LogMutable, Warning, "\tTexCords Buffer not found.");
 				}
 
 				bCanBeConverted = false;
@@ -278,10 +276,8 @@ namespace MutableMeshPreviewUtils
 			{
 				if (bLogFindingsToConsole)
 				{
-					UE_LOG(LogMutable, Warning,
-					       TEXT(
-						       "\tBad TexCoords buffer position ( at %d instead of %d ). "
-					       ), Buffer, MUTABLE_VERTEXBUFFER_TEXCOORDS);
+					UE_LOGF(LogMutable, Warning,
+					       "\tBad TexCoords buffer position ( at %d instead of %d ). ", Buffer, MUTABLE_VERTEXBUFFER_TEXCOORDS);
 				}
 
 				bCanBeConverted = false;
@@ -384,38 +380,36 @@ namespace MutableMeshPreviewUtils
 		{
 			OutSkeletalMesh->SetHasVertexColors(false);
 
-			// Find how many bones the bonemap could have
+			// Find how many bones the BoneMap could have
 			const int32 NumBonesInBoneMap = !InMutableMesh->GetBoneMap().IsEmpty() ? InMutableMesh->GetBoneMap().Num() : InMutableMesh->GetBonePoseCount();
 			
-			// Fill the bonemap with zeros
-			TArray<UE::Mutable::Private::FBoneName> BoneMap;
-			BoneMap.SetNumZeroed(FMath::Max(NumBonesInBoneMap, 1));
-
-			TMap <UE::Mutable::Private::FBoneName, TPair<FName, uint16>> BoneInfoMap;
-			BoneInfoMap.Add(UE::Mutable::Private::FBoneName(0), {NAME_None, 0});
+			// Fill the BoneMap with zeros
+			TArray<FName> BoneMap;
+			BoneMap.Init(FName("Root"), FMath::Max(NumBonesInBoneMap, 1));
 
 			FSkeletalMeshLODRenderData& LODResource = OutSkeletalMesh->GetResourceForRendering()->LODRenderData[0];
-
-			TArray<const FMutableSurfaceMetadata*> MeshSurfacesMetadata;
-			MeshSurfacesMetadata.Init(nullptr, InMutableMesh->Surfaces.Num());
-
+			
 			// Load buffer data found on the mutable model onto the out skeletal mesh
 			// It includes vertex and index buffers
-			UnrealConversionUtils::SetupRenderSections(
+			const bool bWasSetupSuccessful = UnrealConversionUtils::SetupRenderSections(
 				LODResource,
 				InMutableMesh,
+				OutSkeletalMesh->GetRefSkeleton(),
 				BoneMap,
-				BoneInfoMap,
-				0,
-				MeshSurfacesMetadata);
+				0);
 
+			if (!bWasSetupSuccessful)
+			{
+				return false;
+			}
+			
 			UnrealConversionUtils::CopyMutableVertexBuffers(
 				LODResource,
 				InMutableMesh,
 				false); 
 			
 
-			// Ensure there's at least one bone in the bonemap of each render section, the root.
+			// Ensure there's at least one bone in the BoneMap of each render section, the root.
 			for (FSkelMeshRenderSection& RenderSection : LODResource.RenderSections)
 			{
 				if (RenderSection.BoneMap.IsEmpty())
@@ -440,7 +434,7 @@ namespace MutableMeshPreviewUtils
 
 			// Copy index buffers or fail to generate the mesh
 			bool bMarkRenderStateDirty = false;
-			if (!UnrealConversionUtils::CopyMutableIndexBuffers(LODResource, InMutableMesh, SurfaceIDs, bMarkRenderStateDirty))
+			if (!UnrealConversionUtils::CopyMutableIndexBuffers(LODResource, InMutableMesh, bMarkRenderStateDirty))
 			{
 				return false;
 			}
@@ -477,10 +471,8 @@ namespace MutableMeshPreviewUtils
 			// and only then format the mesh to follow what our systems and Unreal expect in terms of channel on buffer structure
 			if (!AreVertexBuffersCorrectlyLocated(InMutableMesh))
 			{
-				UE_LOG(LogMutable, Warning,
-				       TEXT(
-					       "Restructuring Mutable Mesh Buffers:  "
-				       ));
+				UE_LOGF(LogMutable, Warning,
+				       "Restructuring Mutable Mesh Buffers:  ");
 				
 				// Since we know the mesh does not have the required buffer structure do format it to match our requirements
 				MeshCopy = GenerateCompatibleMutableMesh(InMutableMesh);
@@ -490,11 +482,11 @@ namespace MutableMeshPreviewUtils
 				if (!AreVertexBuffersCorrectlyLocated(InMutableMesh,true))
 				{
 					// The formatting operation failed, do not proceed
-					UE_LOG(LogMutable,Error,TEXT("Restructuring of mutable mesh buffers failed: Aborting Skeletal Mesh generation. "));
+					UE_LOGF(LogMutable,Error, "Restructuring of mutable mesh buffers failed: Aborting Skeletal Mesh generation. ");
 					return nullptr;
 				}
 				
-				UE_LOG(LogMutable, Verbose, TEXT("Buffers Restructuring was succesfull."));
+				UE_LOGF(LogMutable, Verbose, "Buffers Restructuring was succesfull.");
 			}
 
 			// We should now have a mutable mesh following a buffer structure where the required buffers are there to be

@@ -109,6 +109,7 @@ namespace EpicGames.UHT.Parsers
 		[UhtKeyword(Extends = UhtTableNames.Interface)]
 		[UhtKeyword(Extends = UhtTableNames.NativeInterface)]
 		[UhtKeyword(Extends = UhtTableNames.VModule)]
+		[UhtKeyword(Extends = UhtTableNames.Partial)]
 		[SuppressMessage("CodeQuality", "IDE0051:Remove unused private members", Justification = "Attribute accessed method")]
 		[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Attribute accessed method")]
 		private static UhtParseResult UFUNCTIONKeyword(UhtParsingScope topScope, UhtParsingScope actionScope, ref UhtToken token)
@@ -120,7 +121,7 @@ namespace EpicGames.UHT.Parsers
 		[SuppressMessage("CodeQuality", "IDE0051:Remove unused private members", Justification = "Attribute accessed method")]
 		private static UhtParseResult ParseCatchAllKeyword(UhtParsingScope topScope, ref UhtToken token)
 		{
-			if (topScope.HeaderParser.NamespaceDepth == 1 && UhtFunctionParser.IsValidateDelegateDeclaration(token))
+			if (topScope.HeaderParser.NamespaceDepth == 1 && IsValidateDelegateDeclaration(token))
 			{
 				return ParseUDelegate(topScope, token, false);
 			}
@@ -142,6 +143,14 @@ namespace EpicGames.UHT.Parsers
 
 					UhtSpecifierContext specifierContext = new(topScope, topScope.TokenReader, function.MetaData);
 					UhtSpecifierParser specifiers = UhtSpecifierParser.GetThreadInstance(specifierContext, ScopeName, parentScope.Session.GetSpecifierTable(UhtTableNames.Function));
+
+					UhtCompilerDirective compilerDirective = topScope.HeaderParser.GetCurrentCompositeCompilerDirective();
+					if ((compilerDirective & UhtCompilerDirective.WithEditor) != 0)
+					{
+						function.FunctionFlags |= EFunctionFlags.EditorOnly;
+						function.DefineScope |= UhtDefineScope.Editor;
+					}
+					function.DefineScope |= (compilerDirective & ~(UhtCompilerDirective.WithEditorOnlyData | UhtCompilerDirective.WithEditor)).GetDefaultDefineScopes();
 
 					// If this is a UDELEGATE, parse the specifiers
 					StringView delegateMacro = new();
@@ -207,7 +216,7 @@ namespace EpicGames.UHT.Parsers
 					{
 						UhtPropertyParser.Parse(topScope, EPropertyFlags.None,
 							function.GetPropertyParseOptions(true), UhtPropertyCategory.Return,
-							(UhtParsingScope topScope, UhtProperty property, ref UhtToken nameToken, UhtLayoutMacroType layoutMacroType) =>
+							(UhtParsingScope topScope, UhtProperty property, ref UhtToken nameToken, UhtPropertyMacroType propertyMacroType) =>
 							{
 								property.PropertyFlags |= EPropertyFlags.Parm | EPropertyFlags.OutParm | EPropertyFlags.ReturnParm;
 								returnValueProperty = property;
@@ -305,7 +314,22 @@ namespace EpicGames.UHT.Parsers
 			{
 				using UhtParsingScope topScope = new(parentScope, function, parentScope.Session.GetKeywordTable(UhtTableNames.Function), UhtAccessSpecifier.Public);
 				UhtParsingScope outerClassScope = topScope.CurrentClassScope;
-				UhtClass outerClass = (UhtClass)outerClassScope.ScopeType;
+
+				// Get the outer class - either directly or from partial's owner class
+				UhtClass? outerClass = outerClassScope.ScopeType as UhtClass;
+				UhtPartial? outerPartial = null;
+				if (outerClass == null && outerClassScope.ScopeType is UhtPartial partial)
+				{
+					outerPartial = partial;
+					outerClass = partial.OwnerClass;
+				}
+
+				// If we're not in a class or partial, that's an error
+				if (outerClass == null && outerPartial == null)
+				{
+					throw new UhtException(function, "UFUNCTIONs must be declared in a class or partial");
+				}
+
 				string scopeName = "function";
 
 				{
@@ -316,7 +340,8 @@ namespace EpicGames.UHT.Parsers
 					UhtSpecifierParser specifierParser = UhtSpecifierParser.GetThreadInstance(specifierContext, scopeName, parentScope.Session.GetSpecifierTable(UhtTableNames.Function));
 					specifierParser.ParseSpecifiers();
 
-					if (!outerClass.ClassFlags.HasAnyFlags(EClassFlags.Native))
+					// Only check native class flag if we have a resolved outer class (not an partial during parsing)
+					if (outerClass != null && !outerClass.ClassFlags.HasAnyFlags(EClassFlags.Native))
 					{
 						throw new UhtException(function, "Should only be here for native classes!");
 					}
@@ -360,9 +385,14 @@ namespace EpicGames.UHT.Parsers
 					if ((compilerDirective & UhtCompilerDirective.WithEditor) != 0)
 					{
 						function.FunctionFlags |= EFunctionFlags.EditorOnly;
+						function.DefineScope |= UhtDefineScope.Editor;
+					}
+					else if ((compilerDirective & UhtCompilerDirective.WithEditorOnlyData) != 0)
+					{
+						function.FunctionFlags |= EFunctionFlags.EditorOnly;
 						function.DefineScope |= UhtDefineScope.EditorOnlyData;
 					}
-					function.DefineScope |= compilerDirective.GetDefaultDefineScopes();
+					function.DefineScope |= (compilerDirective & ~(UhtCompilerDirective.WithEditorOnlyData | UhtCompilerDirective.WithEditor)).GetDefaultDefineScopes();
 
 					specifierParser.ParseDeferred();
 					FinalizeFunctionSpecifiers(function);
@@ -449,7 +479,7 @@ namespace EpicGames.UHT.Parsers
 						{
 							UhtPropertyParser.Parse(topScope, EPropertyFlags.None,
 								function.GetPropertyParseOptions(true), UhtPropertyCategory.Return,
-								(UhtParsingScope topScope, UhtProperty property, ref UhtToken nameToken, UhtLayoutMacroType layoutMacroType) =>
+								(UhtParsingScope topScope, UhtProperty property, ref UhtToken nameToken, UhtPropertyMacroType propertyMacroType) =>
 								{
 									property.PropertyFlags |= EPropertyFlags.Parm | EPropertyFlags.OutParm | EPropertyFlags.ReturnParm;
 									funcNameToken = nameToken;
@@ -588,7 +618,7 @@ namespace EpicGames.UHT.Parsers
 
 		internal static bool IsValidateDelegateDeclaration(UhtToken token)
 		{
-			return (token.IsIdentifier() && token.Value.Span.StartsWith("DECLARE_DYNAMIC_"));
+			return (token.IsIdentifier() && token.Value.Span.StartsWith("DECLARE_DYNAMIC_", StringComparison.Ordinal));
 		}
 
 		private static void ParseParameterList(UhtParsingScope topScope, UhtPropertyParseOptions options)
@@ -604,7 +634,7 @@ namespace EpicGames.UHT.Parsers
 			topScope.TokenReader.RequireList(')', ',', false, () =>
 			{
 				UhtPropertyParser.Parse(topScope, disallowFlags, options, propertyCategory,
-					(UhtParsingScope topScope, UhtProperty property, ref UhtToken nameToken, UhtLayoutMacroType layoutMacroType) =>
+					(UhtParsingScope topScope, UhtProperty property, ref UhtToken nameToken, UhtPropertyMacroType propertyMacroType) =>
 					{
 						property.PropertyFlags |= EPropertyFlags.Parm;
 						if (advancedDisplay.CanMarkMore() && advancedDisplay.ShouldMarkParameter(property.EngineName))
@@ -615,7 +645,7 @@ namespace EpicGames.UHT.Parsers
 						// Default value.
 						if (topScope.TokenReader.TryOptional('='))
 						{
-							List<UhtToken> defaultValueTokens = new();
+							List<UhtToken> defaultValueTokens = [];
 							int parenthesisNestCount = 0;
 							while (!topScope.TokenReader.IsEOF)
 							{

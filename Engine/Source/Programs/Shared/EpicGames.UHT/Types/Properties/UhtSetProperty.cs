@@ -31,6 +31,12 @@ namespace EpicGames.UHT.Types
 		/// <inheritdoc/>
 		protected override UhtPGetArgumentType PGetTypeArgument => UhtPGetArgumentType.TypeText;
 
+		/// <inheritdoc/>
+		protected override string CodeGenParamsStruct => "FSetPropertyParams";
+
+		/// <inheritdoc/>
+		protected override string CodeGenParamsFlags => "UECodeGen_Private::EPropertyGenFlags::Set";
+
 		/// <summary>
 		/// Construct a new property
 		/// </summary>
@@ -50,6 +56,24 @@ namespace EpicGames.UHT.Types
 			ValueProperty.PropertyFlags = (ValueProperty.PropertyFlags & EPropertyFlags.PropagateKeepInInner) | (PropertyFlags & EPropertyFlags.PropagateToSetElement);
 			ValueProperty.Outer = this;
 			ValueProperty.MetaData.Clear();
+		}
+
+		/// <summary>
+		/// Construct a type from the cache
+		/// </summary>
+		/// <param name="reader">Reader</param>
+		/// <param name="outer">Outer type</param>
+		public UhtSetProperty(UhtInputCacheReader reader, UhtType outer) : base(reader, outer)
+		{
+		}
+
+		/// <summary>
+		/// Write the output type
+		/// </summary>
+		/// <param name="writer"></param>
+		public override void Write(UhtInputCacheWriter writer)
+		{
+			base.Write(writer);
 		}
 
 		/// <inheritdoc/>
@@ -110,31 +134,14 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <inheritdoc/>
-		public override StringBuilder AppendMetaDataDecl(StringBuilder builder, IUhtPropertyMemberContext context, string name, string nameSuffix, int tabs)
+		public override IEnumerable<UhtChildProperty> EnumerateChildProperties(UhtCppIdentifier identifier, UhtChildPropertyOrder order)
 		{
-			ValueProperty.AppendMetaDataDecl(builder, context, name, GetNameSuffix(nameSuffix, "_ElementProp"), tabs);
-			return base.AppendMetaDataDecl(builder, context, name, nameSuffix, tabs);
+			yield return new(ValueProperty, identifier.AppendSuffix("_ElementProp"));
 		}
 
 		/// <inheritdoc/>
-		public override StringBuilder AppendMemberDecl(StringBuilder builder, IUhtPropertyMemberContext context, string name, string nameSuffix, int tabs)
+		protected override StringBuilder AppendCommonDef(StringBuilder builder, IUhtPropertyMemberContext context, UhtCppIdentifier identifier, int tabs)
 		{
-			builder.AppendMemberDecl(ValueProperty, context, name, GetNameSuffix(nameSuffix, "_ElementProp"), tabs);
-			return AppendMemberDecl(builder, context, name, nameSuffix, tabs, "FSetPropertyParams");
-		}
-
-		/// <inheritdoc/>
-		public override StringBuilder AppendConstInitMemberDecl(StringBuilder builder, IUhtPropertyMemberContext context, string name, string nameSuffix, int tabs)
-		{
-			builder.AppendConstInitMemberDecl(ValueProperty, context, name, GetNameSuffix(nameSuffix, "_ElementProp"), tabs);
-			return base.AppendConstInitMemberDecl(builder, context, name, nameSuffix, tabs);
-		}
-
-		/// <inheritdoc/>
-		public override StringBuilder AppendMemberDef(StringBuilder builder, IUhtPropertyMemberContext context, string name, string nameSuffix, string? offset, int tabs)
-		{
-			builder.AppendMemberDef(ValueProperty, context, name, GetNameSuffix(nameSuffix, "_ElementProp"), "0", tabs);
-
 			if (ValueProperty is UhtStructProperty structProperty)
 			{
 				builder
@@ -145,40 +152,15 @@ namespace EpicGames.UHT.Types
 					.Append(structProperty.ScriptStruct.FullyQualifiedSourceName)
 					.Append("' is used in a TSet but does not have a GetValueTypeHash defined\");\r\n");
 			}
-
-			AppendMemberDefStart(builder, context, name, nameSuffix, offset, tabs, "FSetPropertyParams", "UECodeGen_Private::EPropertyGenFlags::Set");
-			AppendMemberDefEnd(builder, context, name, nameSuffix);
 			return builder;
 		}
 
 		/// <inheritdoc/>
-		public override StringBuilder AppendConstInitMemberDef(StringBuilder builder, IUhtPropertyMemberContext context, string name, string nameSuffix, Action<StringBuilder>? outerFunc, string? offset, int tabs)
+		protected override StringBuilder AppendConstInitDefExtra(StringBuilder builder, IUhtPropertyMemberContext context, UhtCppIdentifier identifier)
 		{
-			builder.AppendConstInitMemberDef(ValueProperty, context, name, GetNameSuffix(nameSuffix, "_ElementProp"), 
-				(builder) => builder.AppendConstInitMemberPtr(this, context, name, nameSuffix, tabs, ""), "0", tabs);
-			if (ValueProperty is UhtStructProperty structProperty)
-			{
-				builder
-					.AppendTabs(tabs)
-					.Append("static_assert(TModels_V<CGetTypeHashable, ")
-					.Append(structProperty.ScriptStruct.FullyQualifiedSourceName)
-					.Append(">, \"The structure '")
-					.Append(structProperty.ScriptStruct.FullyQualifiedSourceName)
-					.Append("' is used in a TSet but does not have a GetValueTypeHash defined\");\r\n");
-			}
-			AppendConstInitMemberDefStart(builder, context, name, nameSuffix, outerFunc, offset, tabs);
-			ValueProperty.AppendConstInitMemberPtr(builder, context, name, GetNameSuffix(nameSuffix, "_ElementProp"), tabs).Append(", ");
-			builder.Append("sizeof(").AppendPropertyText(ValueProperty, UhtPropertyTextType.Generic).Append("), ");
-			builder.Append("alignof(").AppendPropertyText(ValueProperty, UhtPropertyTextType.Generic).Append("), ");
-			AppendConstInitMemberDefEnd(builder, context);
-			return builder;
-		}
-
-		/// <inheritdoc/>
-		public override StringBuilder AppendMemberPtr(StringBuilder builder, IUhtPropertyMemberContext context, string name, string nameSuffix, int tabs)
-		{
-			builder.AppendMemberPtr(ValueProperty, context, name, GetNameSuffix(nameSuffix, "_ElementProp"), tabs);
-			base.AppendMemberPtr(builder, context, name, nameSuffix, tabs);
+			base.AppendConstInitDefExtra(builder, context, identifier);
+			builder.Append("(int32)sizeof(").AppendPropertyText(ValueProperty, UhtPropertyTextType.Generic).Append("), ");
+			builder.Append("(int32)alignof(").AppendPropertyText(ValueProperty, UhtPropertyTextType.Generic).Append("), ");
 			return builder;
 		}
 
@@ -239,7 +221,7 @@ namespace EpicGames.UHT.Types
 		#region Keyword
 		[UhtPropertyType(Keyword = "TSet")]
 		[SuppressMessage("CodeQuality", "IDE0051:Remove unused private members", Justification = "Attribute accessed method")]
-		private static UhtProperty? SetProperty(UhtPropertyResolveArgs args)
+		private static UhtSetProperty? SetProperty(UhtPropertyResolveArgs args)
 		{
 			UhtPropertySettings propertySettings = args.PropertySettings;
 			IUhtTokenReader tokenReader = args.TokenReader;

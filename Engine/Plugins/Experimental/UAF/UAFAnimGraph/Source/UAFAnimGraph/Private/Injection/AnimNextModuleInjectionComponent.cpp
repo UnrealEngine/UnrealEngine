@@ -11,7 +11,7 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNextModuleInjectionComponent)
 
-FAnimNextModuleInjectionComponent::FAnimNextModuleInjectionComponent()
+void FAnimNextModuleInjectionComponent::OnBindToInstance()
 {
 	FAnimNextModuleInstance& ModuleInstance = GetModuleInstance();
 	InjectionInfo = UE::UAF::FInjectionInfo(ModuleInstance);
@@ -169,7 +169,7 @@ void FAnimNextModuleInjectionComponent::OnReapplyInjection(const UE::UAF::FModul
 {
 	using namespace UE::UAF;
 	
-	FAnimNextModuleInjectionComponent& Component = InContext.ModuleInstance.GetComponent<FAnimNextModuleInjectionComponent>();
+	FAnimNextModuleInjectionComponent& Component = InContext.ModuleInstance.GetOrAddComponent<FAnimNextModuleInjectionComponent>();
 
 	for(const TPair<FAnimNextVariableReference, FInjectionRecord>& RequestPair : Component.CurrentRequests)
 	{

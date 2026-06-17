@@ -17,6 +17,7 @@
 #include "Camera/CameraComponent.h"
 
 #include "EngineUtils.h"
+#include "SceneInterface.h"
 #include "BlueprintEditor.h"
 #include "SSubobjectEditor.h"
 #include "EditorViewportCommands.h"
@@ -234,9 +235,11 @@ public:
 				Icon = WireframeModeIconName;
 				break;
 
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			case VMI_Lit_Wireframe:
 				Icon = LitWireframeModeIconName;
 				break;
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			}
 		}
 
@@ -485,22 +488,22 @@ void SDisplayClusterConfiguratorSCSEditorViewport::Construct(const FArguments& I
 	if (ViewportClient.IsValid())
 	{
 		UWorld* World = ViewportClient->GetPreviewScene()->GetWorld();
-		if (World != nullptr)
+		if (World != nullptr && GWorld != nullptr && GWorld->Scene != nullptr)
 		{
-			World->ChangeFeatureLevel(GWorld->GetFeatureLevel());
+			World->ShaderPlatformChanged(GWorld->Scene->GetShaderPlatform());
 		}
 	}
 
-	// Use a delegate to inform the attached world of feature level changes.
+	// Use a delegate to inform the attached world of preview platform changes.
 	UEditorEngine* Editor = (UEditorEngine*)GEngine;
-	PreviewFeatureLevelChangedHandle = Editor->OnPreviewFeatureLevelChanged().AddLambda([this](ERHIFeatureLevel::Type NewFeatureLevel)
+	PreviewFeatureLevelChangedHandle = Editor->OnPreviewShaderPlatformChanged().AddLambda([this](EShaderPlatform NewShaderPlatform)
 	{
 		if (ViewportClient.IsValid())
 		{
 			UWorld* World = ViewportClient->GetPreviewScene()->GetWorld();
 			if (World != nullptr)
 			{
-				World->ChangeFeatureLevel(NewFeatureLevel);
+				World->ShaderPlatformChanged(NewShaderPlatform);
 
 				// Refresh the preview scene. Don't change the camera.
 				RequestRefresh(false);
@@ -515,13 +518,8 @@ void SDisplayClusterConfiguratorSCSEditorViewport::Construct(const FArguments& I
 SDisplayClusterConfiguratorSCSEditorViewport::~SDisplayClusterConfiguratorSCSEditorViewport()
 {
 	UEditorEngine* Editor = (UEditorEngine*)GEngine;
-	Editor->OnPreviewFeatureLevelChanged().Remove(PreviewFeatureLevelChangedHandle);
+	Editor->OnPreviewShaderPlatformChanged().Remove(PreviewFeatureLevelChangedHandle);
 
-	if (ViewportClient.IsValid())
-	{
-		// Reset this to ensure it's no longer in use after destruction
-		ViewportClient->Viewport = nullptr;
-	}
 	OwnerTab.Reset();
 }
 
@@ -738,29 +736,20 @@ FReply SDisplayClusterConfiguratorSCSEditorViewport::OnDrop(const FGeometry& MyG
 					FString ParameterKey;
 					FString ComponentName;
 
-					if (const UDisplayClusterScreenComponent* ScreenComponent = Cast<UDisplayClusterScreenComponent>(MeshComponent))
+					USceneComponent* AttachParent = MeshComponent->GetAttachParent();
+					const bool bIsCamera = AttachParent && (AttachParent->IsA<UCameraComponent>());
+
+					if (bIsCamera)
 					{
-						PolicyType = DisplayClusterProjectionStrings::projection::Simple;
-						ParameterKey = DisplayClusterProjectionStrings::cfg::simple::Screen;
-						ComponentName = ScreenComponent->GetName();
+						PolicyType = DisplayClusterProjectionStrings::projection::Camera;
+						ParameterKey = DisplayClusterProjectionStrings::cfg::camera::Component;
+						ComponentName = AttachParent->GetName();
 					}
-					else
+					else if (!MeshComponent->IsVisualizationComponent())
 					{
-						USceneComponent* AttachParent = MeshComponent->GetAttachParent();
-						const bool bIsCamera = AttachParent && (AttachParent->IsA<UCameraComponent>());
-						
-						if (bIsCamera)
-						{
-							PolicyType = DisplayClusterProjectionStrings::projection::Camera;
-							ParameterKey = DisplayClusterProjectionStrings::cfg::camera::Component;
-							ComponentName = AttachParent->GetName();
-						}
-						else if (!MeshComponent->IsVisualizationComponent())
-						{
-							PolicyType = DisplayClusterProjectionStrings::projection::Mesh;
-							ParameterKey = DisplayClusterProjectionStrings::cfg::mesh::Component;
-							ComponentName = MeshComponent->GetName();
-						}
+						PolicyType = DisplayClusterProjectionStrings::projection::Mesh;
+						ParameterKey = DisplayClusterProjectionStrings::cfg::mesh::Component;
+						ComponentName = MeshComponent->GetName();
 					}
 
 					if (!PolicyType.IsEmpty() && !ParameterKey.IsEmpty() && !ComponentName.IsEmpty())

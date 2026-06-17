@@ -33,7 +33,7 @@ namespace NiagaraStatelessAuditCommandletPrivate
 		UPackage* Package = ::LoadPackage(nullptr, *PackageName, LOAD_None);
 		if (Package == nullptr)
 		{
-			UE_LOG(LogNiagaraStatelessAuditCommandlet, Warning, TEXT("Failed to load package %s processing %s"), *PackageName, *SystemName);
+			UE_LOGF(LogNiagaraStatelessAuditCommandlet, Warning, "Failed to load package %ls processing %ls", *PackageName, *SystemName);
 			return nullptr;
 		}
 		Package->FullyLoad();
@@ -76,7 +76,7 @@ int32 UNiagaraStatelessAuditCommandlet::Main(const FString& Params)
 		//	FString NumStatelessEmittersString;
 		//	AssetsToProcess[0].GetTagValue(NAME_ActiveStatelessEmitters, NumStatelessEmittersString);
 		//	NumStatelessEmitters = FCString::Atoi(*NumStatelessEmittersString);
-		//	UE_LOG(LogNiagaraStatelessAuditCommandlet, Warning, TEXT("%s = %s = %d"), *AssetData.PackageName.ToString(), *NumStatelessEmittersString, NumStatelessEmitters);
+		//	UE_LOGF(LogNiagaraStatelessAuditCommandlet, Warning, "%ls = %ls = %d", *AssetData.PackageName.ToString(), *NumStatelessEmittersString, NumStatelessEmitters);
 		//}
 		//if (NumStatelessEmitters <= 0)
 		//{
@@ -221,7 +221,7 @@ TUniquePtr<FArchive> UNiagaraStatelessAuditCommandlet::GetOutputFile(const TCHAR
 	FArchive* OutputStream = IFileManager::Get().CreateDebugFileWriter(*FullPath, FILEWRITE_AllowRead);
 	if (OutputStream == NULL)
 	{
-		UE_LOG(LogNiagaraStatelessAuditCommandlet, Warning, TEXT("Failed to create output stream %s"), *FullPath);
+		UE_LOGF(LogNiagaraStatelessAuditCommandlet, Warning, "Failed to create output stream %ls", *FullPath);
 	}
 	return TUniquePtr<FArchive>(OutputStream);
 }

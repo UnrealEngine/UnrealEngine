@@ -49,6 +49,11 @@ struct FPSOPrecacheParams
 		bAnyMaterialHasWorldPositionOffset = false;
 		StencilWriteMask = (uint8)EStencilMask::SM_Default;
 		BasePassPixelFormat = (uint16)PF_Unknown;
+		bHasWPODistance = false;
+		bHasPixelDistance = false;
+		bIgnoreMaskMaterial = false;
+		bRequireRTDynamicGeometryUpdate = false;
+
 		Unused = 0;
 	}
 
@@ -133,7 +138,13 @@ struct FPSOPrecacheParams
 
 			uint64 BasePassPixelFormat : 16;
 
-			uint64 Unused : 18;
+			uint64 bHasWPODistance : 1;
+			uint64 bHasPixelDistance : 1;
+			uint64 bIgnoreMaskMaterial : 1;
+
+			uint64 bRequireRTDynamicGeometryUpdate : 1;
+
+			uint64 Unused : 14;
 		};
 		uint64 Data;
 	};
@@ -173,15 +184,11 @@ struct FPSOPrecacheVertexFactoryData
 	}
 };
 
-typedef TArray<FPSOPrecacheVertexFactoryData, TInlineAllocator<2> > FPSOPrecacheVertexFactoryDataList;
-
 struct FPSOPrecacheVertexFactoryDataPerMaterialIndex
 {
 	int16 MaterialIndex;
 	FPSOPrecacheVertexFactoryDataList VertexFactoryDataList;
 };
-
-typedef TArray<FPSOPrecacheVertexFactoryDataPerMaterialIndex, TInlineAllocator<4> > FPSOPrecacheVertexFactoryDataPerMaterialIndexList;
 
 struct FMaterialInterfacePSOPrecacheParams
 {
@@ -224,35 +231,29 @@ extern ENGINE_API EPSOPrecacheMode GetPSOPrecacheMode();
  */
 struct FPSOPrecacheData
 {
-	FPSOPrecacheData() : Type(EType::Graphics), bRequired(true)
-#if PSO_PRECACHING_VALIDATE
-		, PSOCollectorIndex(INDEX_NONE)
-		, bDefaultMaterial(0)
-		, VertexFactoryType(nullptr)
-#endif // PSO_PRECACHING_VALIDATE
-	{
-	}
-
 	enum class EType : uint8
 	{
 		Graphics,
 		Compute,
 	};
-	EType Type;
-
+	EType Type = EType::Graphics;
+	
 	// Is the PSO required to be able render the object or can it provide a fallback path
 	// (proxy creation won't wait for these PSOs if enabled)
-	bool bRequired;
+	bool bRequired = true;
 
-	union
-	{
-		FGraphicsPipelineStateInitializer GraphicsPSOInitializer;
-		FRHIComputeShader* ComputeShader;
-	};
+	// Precache priority mode
+	EPSOPrecachePriority Priority = EPSOPrecachePriority::Medium;
+
+	// Keep the PSO in memory until the owning material is request deleted
+	EPSOPrecacheInMemoryMode InMemoryMode = EPSOPrecacheInMemoryMode::Cached;
+
+	FGraphicsPipelineStateInitializer GraphicsPSOInitializer;
+	FComputePipelineStateInitializer ComputeInitializer;
 
 	FShaderPreloadData ShaderPreloadData;
 
-	void SetComputeShader(const TShaderRef<FShader>& InComputeShader)
+	bool SetComputeShader(const TShaderRef<FShader>& InComputeShader)
 	{
 		if (GetPSOPrecacheMode() == EPSOPrecacheMode::PreloadShader)
 		{
@@ -260,19 +261,23 @@ struct FPSOPrecacheData
 		}
 		else
 		{
-			ComputeShader = InComputeShader.GetComputeShader();
+			FRHIComputeShader* ComputeShaderRHI = InComputeShader.GetComputeShader(false);
+			if (!ComputeShaderRHI)
+			{
+				return false;
+			}
+			ComputeInitializer = FComputePipelineStateInitializer(ComputeShaderRHI, InComputeShader.GetSpecializationConstants());
 		}
+		return true;
 	}
 
 #if PSO_PRECACHING_VALIDATE
-	int32 PSOCollectorIndex : 31;
-	int32 bDefaultMaterial : 1;
-	const FVertexFactoryType* VertexFactoryType;
+	FString ResourceName;
+	int32 PSOCollectorIndex : 31 = INDEX_NONE;
+	int32 bDefaultMaterial : 1 = 0;
+	const FVertexFactoryType* VertexFactoryType = nullptr;
 #endif // PSO_PRECACHING_VALIDATE
 };
-
-typedef TArray<FPSOPrecacheData> FPSOPrecacheDataArray;
-typedef TArray<FPSOPrecacheRequestResult, TInlineAllocator<4> > FPSOPrecacheRequestResultArray;
 
 struct FMaterialPSOPrecacheParams
 {
@@ -312,7 +317,7 @@ typedef void (*GlobalPSOCollectorFunction)(const FSceneTexturesConfig& SceneText
 class FGlobalPSOCollectorManager
 {
 public:
-	constexpr static uint32 MaxPSOCollectorCount = 4;
+	constexpr static uint32 MaxPSOCollectorCount = 8;
 
 	static int32 GetPSOCollectorCount() { return PSOCollectorCount; }
 	static GlobalPSOCollectorFunction GetCollectFunction(int32 Index)
@@ -396,33 +401,20 @@ extern ENGINE_API bool ShouldBoostPSOPrecachePriorityOnDraw();
  */
 extern ENGINE_API bool IsPSOShaderPreloadingEnabled();
 
-enum class EPSOPrecacheProxyCreationStrategy : uint8
-{
-	// Always create the render proxy regardless of whether the PSO has finished precaching or not. 
-	// This will introduce a blocking wait when the proxy is rendered if the PSO is not ready.
-	AlwaysCreate = 0, 
-
-	// Delay the creation of the render proxy until the PSO has finished precaching. 
-	// This effectively skips drawing components until the PSO is ready, when the proxy will be created.
-	DelayUntilPSOPrecached = 1, 
-	
-	// Create a render proxy that uses the default material if the PSO has not finished precaching by creation time.
-	// The proxy will be re-created with the actual materials once the PSO is ready.
-	// Currently implemented only for static and skinned mesh components, while Niagara components will skip render proxy creation altogether.
-	UseDefaultMaterialUntilPSOPrecached = 2
-};
-
-extern ENGINE_API EPSOPrecacheProxyCreationStrategy GetPSOPrecacheProxyCreationStrategy();
-
-/**
- * Delay component proxy creation when it's requested PSOs are still precaching
- */
-extern ENGINE_API bool ProxyCreationWhenPSOReady();
-
 /**
  * Boost the primitive's precache PSO jobs to highest priority.
  */
 extern ENGINE_API void BoostPrecachedPSORequestsOnDraw(const class FPrimitiveSceneInfo* SceneInfo);
+
+/**
+ * Precache graphics PSO and return true if PSO is fully precached
+ */
+extern ENGINE_API bool PrecachePSO(const FGraphicsPipelineStateInitializer& GraphicsPSO);
+
+/**
+* Precache compute PSO and return true if PSO is fully precached
+ */
+extern ENGINE_API bool PrecachePSO(const FComputePipelineStateInitializer& ComputePSO);
 
 /**
  * Start the actual async PSO precache request from the given list of initializers

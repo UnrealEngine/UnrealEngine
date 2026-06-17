@@ -403,7 +403,16 @@ bool LexFromString(EOS_ELoginCredentialType& OutEnum, const TCHAR* InString)
 
 FString GetBestDisplayNameStr(const EOS_UserInfo_BestDisplayName& BestDisplayName)
 {
-	return FString(UTF8_TO_TCHAR(BestDisplayName.Nickname ? BestDisplayName.Nickname : BestDisplayName.DisplayNameSanitized ? BestDisplayName.DisplayNameSanitized : BestDisplayName.DisplayName));
+	return FString(UTF8_TO_TCHAR(BestDisplayName.Nickname ? BestDisplayName.Nickname
+		: BestDisplayName.DisplayNameSanitized ? BestDisplayName.DisplayNameSanitized
+			: BestDisplayName.DisplayName));
+}
+
+FString GetUserInfoDisplayNameStr(const EOS_UserInfo& UserInfo)
+{
+	return FString(UTF8_TO_TCHAR(UserInfo.Nickname ? UserInfo.Nickname
+		: (UserInfo.DisplayNameSanitized ? UserInfo.DisplayNameSanitized
+			: UserInfo.DisplayName)));
 }
 
 bool LexFromString(EOS_ERTCBackgroundMode& OutEnum, const TCHAR* InString)

@@ -62,28 +62,28 @@ static void* LoadAndCheckRenderDocLibrary(FRenderDocPluginLoader::RENDERDOC_API_
 	{
 		if (FApp::IsUnattended())
 		{
-			UE_LOG(RenderDocPlugin, Display, TEXT("unable to locate RenderDoc library at: %s"), *PathToRenderDocDLL);
+			UE_LOGF(RenderDocPlugin, Display, "unable to locate RenderDoc library at: %ls", *PathToRenderDocDLL);
 		}
 		else
 		{
-			UE_LOG(RenderDocPlugin, Warning, TEXT("unable to locate RenderDoc library at: %s"), *PathToRenderDocDLL);
+			UE_LOGF(RenderDocPlugin, Warning, "unable to locate RenderDoc library at: %ls", *PathToRenderDocDLL);
 		}
 		return(nullptr);
 	}
 
-	UE_LOG(RenderDocPlugin, Log, TEXT("a RenderDoc library has been located at: %s"), *PathToRenderDocDLL);
+	UE_LOGF(RenderDocPlugin, Log, "a RenderDoc library has been located at: %ls", *PathToRenderDocDLL);
 
 	void* RenderDocDLL = FPlatformProcess::GetDllHandle(*PathToRenderDocDLL);
 	if (RenderDocDLL == nullptr)
 	{
-		UE_LOG(RenderDocPlugin, Warning, TEXT("unable to dynamically load RenderDoc library"));
+		UE_LOGF(RenderDocPlugin, Warning, "unable to dynamically load RenderDoc library");
 		return(nullptr);
 	}
 
 	pRENDERDOC_GetAPI RENDERDOC_GetAPI = (pRENDERDOC_GetAPI)FPlatformProcess::GetDllExport(RenderDocDLL, TEXT("RENDERDOC_GetAPI"));
 	if (RENDERDOC_GetAPI == nullptr)
 	{
-		UE_LOG(RenderDocPlugin, Warning, TEXT("unable to obtain 'RENDERDOC_GetAPI' function from '%s'. You are likely using an incompatible version of RenderDoc."), *RenderDocDllName);
+		UE_LOGF(RenderDocPlugin, Warning, "unable to obtain 'RENDERDOC_GetAPI' function from '%ls'. You are likely using an incompatible version of RenderDoc.", *RenderDocDllName);
 		FPlatformProcess::FreeDllHandle(RenderDocDLL);
 		return(nullptr);
 	}
@@ -91,7 +91,7 @@ static void* LoadAndCheckRenderDocLibrary(FRenderDocPluginLoader::RENDERDOC_API_
 	// Version checking and reporting
 	if (0 == RENDERDOC_GetAPI(eRENDERDOC_API_Version_1_0_0, (void**)&RenderDocAPI))
 	{
-		UE_LOG(RenderDocPlugin, Warning, TEXT("unable to initialize RenderDoc library due to API incompatibility (plugin requires eRENDERDOC_API_Version_1_0_0)."));
+		UE_LOGF(RenderDocPlugin, Warning, "unable to initialize RenderDoc library due to API incompatibility (plugin requires eRENDERDOC_API_Version_1_0_0).");
 		FPlatformProcess::FreeDllHandle(RenderDocDLL);
 		return(nullptr);
 	}
@@ -104,7 +104,7 @@ static void* LoadAndCheckRenderDocLibrary(FRenderDocPluginLoader::RENDERDOC_API_
 
 	int MajorVersion(0), MinorVersion(0), PatchVersion(0);
 	RenderDocAPI->GetAPIVersion(&MajorVersion, &MinorVersion, &PatchVersion);
-	UE_LOG(RenderDocPlugin, Log, TEXT("RenderDoc library has been loaded (RenderDoc API v%i.%i.%i)."), MajorVersion, MinorVersion, PatchVersion);
+	UE_LOGF(RenderDocPlugin, Log, "RenderDoc library has been loaded (RenderDoc API v%i.%i.%i).", MajorVersion, MinorVersion, PatchVersion);
 
 	return(RenderDocDLL);
 }
@@ -199,7 +199,7 @@ void FRenderDocPluginLoader::Initialize()
 	const bool bCapture = FParse::Param(FCommandLine::Get(), TEXT("AttachRenderDoc")) || (CVarRenderDocAutoAttach.GetValueOnAnyThread() != 0);
 	if (!bCapture)
 	{
-		UE_LOG(RenderDocPlugin, Display, TEXT("RenderDoc plugin will not be loaded. Use '-AttachRenderDoc' on the cmd line or enable 'renderdoc.AutoAttach' in the plugin settings."));
+		UE_LOGF(RenderDocPlugin, Display, "RenderDoc plugin will not be loaded. Use '-AttachRenderDoc' on the cmd line or enable 'renderdoc.AutoAttach' in the plugin settings.");
 		return;
 	}
 
@@ -208,12 +208,12 @@ void FRenderDocPluginLoader::Initialize()
 		// THIS WILL NEVER TRIGGER because of a sort of chicken-and-egg problem: RenderDoc Loader is a PostConfigInit
 		// plugin, and GUsingNullRHI is only initialized properly between PostConfigInit and PreLoadingScreen phases.
 		// (nevertheless, keep this comment around for future iterations of UE)
-		UE_LOG(RenderDocPlugin, Display, TEXT("RenderDoc plugin will not be loaded because a null RHI (Cook Server, perhaps) is being used."));
+		UE_LOGF(RenderDocPlugin, Display, "RenderDoc plugin will not be loaded because a null RHI (Cook Server, perhaps) is being used.");
 		return;
 	}
 
 	// Look for a renderdoc.dll somewhere in the system:
-	UE_LOG(RenderDocPlugin, Log, TEXT("locating RenderDoc library (%s)..."), *RenderDocDllName);
+	UE_LOGF(RenderDocPlugin, Log, "locating RenderDoc library (%ls)...", *RenderDocDllName);
 
 	// 1) Get binary path  from CVar:
 	RenderDocDLL = LoadAndCheckRenderDocLibrary(RenderDocAPI, CVarRenderDocBinaryPath.GetValueOnAnyThread());
@@ -253,7 +253,7 @@ void FRenderDocPluginLoader::Initialize()
 	{
 		//Renderdoc does not seem to be installed, but it might be built from source or downloaded by archive,
 		//so prompt the user to navigate to the main exe file
-		UE_LOG(RenderDocPlugin, Log, TEXT("RenderDoc library not found; provide a custom installation location..."));
+		UE_LOGF(RenderDocPlugin, Log, "RenderDoc library not found; provide a custom installation location...");
 
 #if PLATFORM_WINDOWS
 		// renderdocui.exe is the old executable name, it was changed to qrenderdoc.exe in 1.0.
@@ -284,21 +284,21 @@ void FRenderDocPluginLoader::Initialize()
 	{
 		if (FApp::IsUnattended())
 		{
-			UE_LOG(RenderDocPlugin, Display, TEXT("Unable to initialize the plugin because no RenderDoc libray has been located."));
+			UE_LOGF(RenderDocPlugin, Display, "Unable to initialize the plugin because no RenderDoc libray has been located.");
 		}
 		else
 		{
-			UE_LOG(RenderDocPlugin, Warning, TEXT("Unable to initialize the plugin because no RenderDoc libray has been located."));
+			UE_LOGF(RenderDocPlugin, Warning, "Unable to initialize the plugin because no RenderDoc libray has been located.");
 		}
 
 #if PLATFORM_LINUX
-		UE_LOG(RenderDocPlugin, Log, TEXT("Please add qrenderdoc directory to your PATH or set 'renderdoc.BinaryPath' cvar to a valid directory."));
+		UE_LOGF(RenderDocPlugin, Log, "Please add qrenderdoc directory to your PATH or set 'renderdoc.BinaryPath' cvar to a valid directory.");
 #endif
 
 		return;
 	}
 
-	UE_LOG(RenderDocPlugin, Log, TEXT("plugin has been loaded successfully."));
+	UE_LOGF(RenderDocPlugin, Log, "plugin has been loaded successfully.");
 }
 
 void FRenderDocPluginLoader::Release()
@@ -314,7 +314,7 @@ void FRenderDocPluginLoader::Release()
 		RenderDocDLL = nullptr;
 	}
 
-	UE_LOG(RenderDocPlugin, Log, TEXT("plugin has been unloaded."));
+	UE_LOGF(RenderDocPlugin, Log, "plugin has been unloaded.");
 }
 
 void* FRenderDocPluginLoader::GetRenderDocLibrary()

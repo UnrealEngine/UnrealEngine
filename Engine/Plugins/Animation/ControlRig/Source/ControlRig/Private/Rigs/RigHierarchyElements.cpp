@@ -1568,7 +1568,7 @@ void FRigControlSettings::Load(FArchive& Ar)
 	ControlEnum = nullptr;
 	if(!ControlEnumPathName.IsEmpty())
 	{
-		if (IsInGameThread())
+		if (IsInGameThread() && !IsAsyncLoading())
 		{
 			ControlEnum = LoadObject<UEnum>(nullptr, *ControlEnumPathName);
 		}
@@ -1743,7 +1743,7 @@ bool FRigControlSettings::operator==(const FRigControlSettings& InOther) const
 	{
 		return false;
 	}
-	if(!ShapeColor.Equals(InOther.ShapeColor, 0.001))
+	if(!ShapeColor.Equals(InOther.ShapeColor, 0.001f))
 	{
 		return false;
 	}

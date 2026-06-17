@@ -10,11 +10,45 @@
 #include "ComputeFramework/ComputeGraphRenderProxy.h"
 #include "ProfilingDebugging/RealtimeGPUProfiler.h"
 #include "RenderCaptureInterface.h"
+#include "GPUProfiler.h"
 #include "RenderGraphBuilder.h"
 #include "RenderGraphUtils.h"
+#include "RHIBreadcrumbs.h"
 #include "RHIDefinitions.h"
 #include "RHIGPUReadback.h"
 #include "SkeletalMeshUpdater.h"
+
+#if HAS_GPU_STATS
+/** Per-kernel GPU stat created by FComputeGraphTaskWorker::SubmitWork.
+ *
+ *  Lifetime: allocated with 'new' just before the RDG event scope is opened. OnTimingResults returns EOnTimingResultsAction::Delete,
+ *  causing ProcessFrame to collect and delete the object after all per-queue callbacks for the frame have fired. The corresponding
+ *  TFuture is held by client code which can poll it until ready. */
+struct FComputeFrameworkGPUStat : public UE::RHI::GPUProfiler::FGPUStat
+{
+    TPromise<FComputeFrameworkKernelTiming> Promise;
+
+    explicit FComputeFrameworkGPUStat(TPromise<FComputeFrameworkKernelTiming>&& InPromise)
+        : FGPUStat(TEXT("ComputeKernel"), TEXT("Compute Kernel"), /*DrawStatsCategory=*/nullptr)
+        , Promise(MoveTemp(InPromise))
+    {
+        bEmitToEngineStats = false;
+    }
+
+    virtual EOnTimingResultsAction OnTimingResults(UE::RHI::GPUProfiler::FQueue Queue, double BusyMs, double /*IdleMs*/, double /*WaitMs*/) override
+    {
+		// Each stat is only submitted to a single queue, so we are ignoring the queue type and index.
+		// TODO: Test and handle multi-GPU - for now forward timing data from first GPU.
+		if (Queue.GPU == 0)
+		{
+			Promise.SetValue(FComputeFrameworkKernelTiming{ BusyMs });
+		}
+
+		// Mark this stat for deletion as this stat is per-dispatch and should not persist across frames.
+		return EOnTimingResultsAction::Delete;
+    }
+};
+#endif // HAS_GPU_STATS
 
 DECLARE_GPU_STAT_NAMED(ComputeFramework_ExecuteBatches, TEXT("ComputeFramework::ExecuteBatches"));
 
@@ -42,6 +76,9 @@ void FComputeGraphTaskWorker::Enqueue(
 	TArray<FComputeDataProviderRenderProxy*> InDataProviderRenderProxies, 
 	FSimpleDelegate InFallbackDelegate,
 	bool bInEnableRenderCaptures,
+#if HAS_GPU_STATS
+	TArray<TPromise<FComputeFrameworkKernelTiming>> InKernelTimingPromises,
+#endif
 	const UObject* InOwnerPointer)
 {
 	FGraphInvocation& GraphInvocation = GraphInvocationsPerGroup.FindOrAdd(InExecutionGroupName).AddDefaulted_GetRef();
@@ -52,6 +89,9 @@ void FComputeGraphTaskWorker::Enqueue(
 	GraphInvocation.DataProviderRenderProxies = MoveTemp(InDataProviderRenderProxies);
 	GraphInvocation.FallbackDelegate = InFallbackDelegate;
 	GraphInvocation.bEnableRenderCaptures = bInEnableRenderCaptures;
+#if HAS_GPU_STATS
+	GraphInvocation.KernelTimingPromises = MoveTemp(InKernelTimingPromises);
+#endif
 }
 
 void FComputeGraphTaskWorker::Abort(const UObject* InOwnerPointer)
@@ -62,10 +102,14 @@ void FComputeGraphTaskWorker::Abort(const UObject* InOwnerPointer)
 
 		for (int32 Index = Invocations.Num() - 1; Index >= 0; Index--)
 		{
-			if (Invocations[Index].OwnerPointer == InOwnerPointer)
-			{
-				Invocations.RemoveAt(Index, 1, EAllowShrinking::No);
-			}
+            if (Invocations[Index].OwnerPointer == InOwnerPointer)
+            {
+#if HAS_GPU_STATS
+                Invocations[Index].SendNullKernelTimings();
+#endif
+
+                Invocations.RemoveAt(Index, 1, EAllowShrinking::No);
+            }
 		}
 	}
 	
@@ -102,7 +146,6 @@ void FComputeGraphTaskWorker::SubmitWork(FComputeContext& Context)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(ComputeFramework::ExecuteBatches);
 	RDG_EVENT_SCOPE_STAT(Context.GraphBuilder, ComputeFramework_ExecuteBatches, "ComputeFramework::ExecuteBatches");
-	RDG_GPU_STAT_SCOPE(Context.GraphBuilder, ComputeFramework_ExecuteBatches);
 
 	FRDGBuilder& GraphBuilder = Context.GraphBuilder;
 
@@ -182,10 +225,12 @@ void FComputeGraphTaskWorker::SubmitWork(FComputeContext& Context)
 						FComputeDataProviderRenderProxy::FValidationData ValidationData{ NumSubInvocations, (int32)Member.GetStructMetadata()->GetSize() };
 						bIsValid &= DataProvider->IsValid(ValidationData);
 
-						if (bIsValid)
+						if (!bIsValid)
 						{
-							DataProvider->GatherPermutations(PermutationData);
+							continue;
 						}
+						
+						DataProvider->GatherPermutations(PermutationData);
 					}
 				}
 			}
@@ -223,6 +268,11 @@ void FComputeGraphTaskWorker::SubmitWork(FComputeContext& Context)
 		{
 			SubmitDescs.SetNum(BaseSubmitDescIndex, EAllowShrinking::No);
 			Shaders.SetNum(BaseShaderIndex, EAllowShrinking::No);
+
+#if HAS_GPU_STATS
+			GraphInvocation.SendNullKernelTimings();
+#endif
+
 			GraphInvocation.FallbackDelegate.ExecuteIfBound();
 			continue;
 		}
@@ -256,7 +306,29 @@ void FComputeGraphTaskWorker::SubmitWork(FComputeContext& Context)
 
 		RenderCaptureInterface::FScopedCapture SubmitRenderCapture(SubmitDesc.bTriggerRenderCapture && !bCaptureAllWork, GraphBuilder, TEXT("FComputeGraphTaskWorker::SubmitWork::SubmitDesc"));
 
+		// Open an RDG event scope for this kernel. Three configs:
+		//   HAS_GPU_STATS + WITH_RHI_BREADCRUMBS_FULL: stat-tracked scope with full "Owner:Graph:Kernel" name string.
+		//   HAS_GPU_STATS only: stat-tracked scope, name string omitted (breadcrumbs not available).
+		//   neither: plain event scope with full name string, no stat tracking.
+#if HAS_GPU_STATS
+		// Create a stat from the promise. The GPUProfiler takes ownership of the object and deletes it after all per-queue callbacks for the frame have fired.
+		UE::RHI::GPUProfiler::FGPUStat* KernelGPUStat = nullptr;
+		if (GraphInvocation.KernelTimingPromises.IsValidIndex(KernelIndex))
+		{
+			KernelGPUStat = new FComputeFrameworkGPUStat(MoveTemp(GraphInvocation.KernelTimingPromises[KernelIndex]));
+		}
+		const ERDGScopeFlags KernelScopeFlags = KernelGPUStat ? ERDGScopeFlags::Stat : ERDGScopeFlags::None;
+
+#if WITH_RHI_BREADCRUMBS_FULL
+		RDG_EVENT_SCOPE_IMPL(GraphBuilder, true, KernelScopeFlags, KernelGPUStat, TEXT("ComputeKernel"), RDG_SCOPE_ARGS("%s:%s:%s", *GraphInvocation.OwnerName.ToString(), *GraphRenderProxy->GraphName.ToString(), *KernelInvocation.KernelName));
+#else
+		RDG_EVENT_SCOPE_IMPL(GraphBuilder, true, KernelScopeFlags, KernelGPUStat, TEXT("ComputeKernel"), nullptr);
+#endif
+#else
 		RDG_EVENT_SCOPE(GraphBuilder, "%s:%s:%s", *GraphInvocation.OwnerName.ToString(), *GraphRenderProxy->GraphName.ToString(), *KernelInvocation.KernelName);
+#endif
+
+		Context.GraphKernelIndex = KernelIndex;
 
 		// Pre submit calls.
 		for (int32 DataProviderIndex : KernelInvocation.PreSubmitProviderIndices)
@@ -302,11 +374,6 @@ void FComputeGraphTaskWorker::SubmitWork(FComputeContext& Context)
 					// 1. Data interfaces sharing the same binding (primary) as the kernel should present its data in a way that
 					// matches the kernel dispatch method, which can be either unified(full buffer) or non-unified (per invocation window into the full buffer)
 					// 2. Data interfaces not sharing the same binding (secondary) should always provide a full view to its data (unified)
-					// Note: In case of non-unified kernel, extra work maybe needed to read from secondary buffers.
-					// When kernel is non-unified, index = 0...section.max for each invocation/section, 
-					// so user may want to consider using a dummy buffer that maps section index to the indices of secondary buffers
-					// for example, given a non-unified kernel, primary and secondary components sharing the same vertex count, we might want to create a buffer
-					// in the primary group that is simply [0,1,2...,NumVerts-1], which we can then index into to map section vert index to the global vert index
 					DispatchData.bUnifiedDispatch = KernelInvocation.BoundProviderIsPrimary[MemberIndex]? bIsUnifiedDispatch : true;
 					DispatchData.ParameterStructSize = Member.GetStructMetadata()->GetSize();
 					DispatchData.ParameterBufferOffset = Member.GetOffset();
@@ -342,6 +409,8 @@ void FComputeGraphTaskWorker::SubmitWork(FComputeContext& Context)
 				DataProviderProxy->PostSubmit(Context);
 			}
 		}
+
+		Context.GraphKernelIndex = INDEX_NONE;
 
 		// Enqueue readbacks.
 		for (int32 DataProviderIndex : KernelInvocation.ReadbackProviderIndices)
@@ -405,6 +474,18 @@ void FComputeGraphTaskWorker::UpdateReadbacks()
 		}
 	}
 }
+
+#if HAS_GPU_STATS
+void FComputeGraphTaskWorker::FGraphInvocation::SendNullKernelTimings() const
+{
+	for (TPromise<FComputeFrameworkKernelTiming>& Promise : KernelTimingPromises)
+	{
+		Promise.SetValue(FComputeFrameworkKernelTiming{});
+	}
+
+	KernelTimingPromises.Reset();
+}
+#endif
 
 FComputeGraphTaskWorker::FGraphInvocation::~FGraphInvocation()
 {

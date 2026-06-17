@@ -623,7 +623,7 @@ void SRemoteSessionStream::CanDeleteAssets(const TArray<UObject*>& InAssetsToDel
 		{
 			if (UserWidget->GetClass()->GetOutermost() == Obj->GetOutermost())
 			{
-				UE_LOG(LogRemoteSession, Warning, TEXT("Asset '%s' can't be deleted because it is currently used by the Remote Session Stream."), *Obj->GetPathName());
+				UE_LOGF(LogRemoteSession, Warning, "Asset '%ls' can't be deleted because it is currently used by the Remote Session Stream.", *Obj->GetPathName());
 				CanDeleteResult.Set(false);
 				break;
 			}

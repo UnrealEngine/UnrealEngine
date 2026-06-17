@@ -60,7 +60,7 @@ void UCaptureData::NotifyInternalsChanged()
 /////////////////////////////////////////////////////
 // UMeshCaptureData
 
-bool UMeshCaptureData::IsInitialized(EInitializedCheck InInitializedCheck) const
+bool UMeshCaptureData::IsInitialized(ECaptureDataInitializedCheck InInitializedCheck) const
 {
 	// We need access to the source data when fitting and that is not available during runtime
 #if WITH_EDITOR
@@ -133,11 +133,11 @@ void UMeshCaptureData::GetDataForConforming(const FTransform& InTransform, TArra
 		// This is an error state so log it accordingly
 		if (TargetMesh != nullptr)
 		{
-			UE_LOG(LogCaptureDataCore, Error, TEXT("Failed to get data for conforming as TargetMesh is a '%s' but should be a UStaticMesh or USkeletalMesh"), *TargetMesh->GetClass()->GetName());
+			UE_LOGF(LogCaptureDataCore, Error, "Failed to get data for conforming as TargetMesh is a '%ls' but should be a UStaticMesh or USkeletalMesh", *TargetMesh->GetClass()->GetName());
 		}
 		else
 		{
-			UE_LOG(LogCaptureDataCore, Error, TEXT("Failed to get data for conforming as TargetMesh is invalid"));
+			UE_LOGF(LogCaptureDataCore, Error, "Failed to get data for conforming as TargetMesh is invalid");
 		}
 	}
 #endif
@@ -239,19 +239,23 @@ void FFootageCaptureMetadata::SetDeviceClass(const FString& InDeviceModel)
 #define CHECK_AND_PRINT_RET(InCondition, InFormat, ...) if (!(InCondition)) { return MakeError(FString::Printf(InFormat, ##__VA_ARGS__)); }
 #define CHECK_AND_RET_ERROR(InFunction) if (UFootageCaptureData::FVerifyResult Result = InFunction; Result.HasError()) { return MoveTemp(Result); }
 
-bool UFootageCaptureData::IsInitialized(EInitializedCheck InInitializedCheck) const
+bool UFootageCaptureData::IsInitialized(ECaptureDataInitializedCheck InInitializedCheck) const
 {
 	return !VerifyData(InInitializedCheck).HasError();
 }
 
-UFootageCaptureData::FVerifyResult UFootageCaptureData::VerifyData(EInitializedCheck InInitializedCheck) const
+UFootageCaptureData::FVerifyResult UFootageCaptureData::VerifyData(ECaptureDataInitializedCheck InInitializedCheck) const
 {
 	CHECK_AND_RET_ERROR(ViewsContainsValidData(InInitializedCheck));
 
-	if (InInitializedCheck == EInitializedCheck::Full)
+	if (EnumHasAnyFlags(InInitializedCheck, ECaptureDataInitializedCheck::Calibrations))
+	{
+		CHECK_AND_RET_ERROR(CalibrationContainsValidData());
+	}
+
+	if (EnumHasAnyFlags(InInitializedCheck, ECaptureDataInitializedCheck::Metadata))
 	{
 		CHECK_AND_RET_ERROR(MetadataContainsValidData());
-		CHECK_AND_RET_ERROR(CalibrationContainsValidData());
 	}
 
 	return MakeValue();
@@ -272,44 +276,32 @@ TArray<UFootageCaptureData::FPathAssociation> UFootageCaptureData::CheckImageSeq
 	return InvalidImageSequences;
 }
 
-UFootageCaptureData::FVerifyResult UFootageCaptureData::ViewsContainsValidData(EInitializedCheck InInitializedCheck) const
+UFootageCaptureData::FVerifyResult UFootageCaptureData::ViewsContainsValidData(ECaptureDataInitializedCheck InInitializedCheck) const
 {
-	CHECK_AND_PRINT_RET(!ImageSequences.IsEmpty(), TEXT("Capture Data doesn't contain image sequences"));
-
-	FFrameRate ImageFrameRate;
-	for (int32 Index = 0; Index < ImageSequences.Num(); ++Index)
+	if (EnumHasAnyFlags(InInitializedCheck, ECaptureDataInitializedCheck::ImageSequences))
 	{
-		int32 NumImageFrames = 0;
-		FIntVector2 ImageDimensions;
+		CHECK_AND_PRINT_RET(!ImageSequences.IsEmpty(), TEXT("Capture Data doesn't contain image sequences"));
 
-		UImgMediaSource* ImageSequence = ImageSequences[Index];
+		for (int32 Index = 0; Index < ImageSequences.Num(); ++Index)
+		{
+			UImgMediaSource* ImageSequence = ImageSequences[Index];
 
-		CHECK_AND_PRINT_RET(FImageSequenceUtils::GetImageSequenceInfoFromAsset(ImageSequence, ImageDimensions, NumImageFrames), TEXT("Image Sequence asset is invalid"));
-		CHECK_AND_PRINT_RET(ImageSequence->FrameRateOverride.IsValid(), TEXT("Image Sequence asset contains invalid frame rate"));
-
-		ImageFrameRate = ImageSequence->FrameRateOverride;
+			CHECK_AND_PRINT_RET(FImageSequenceUtils::IsImageSequenceValid(ImageSequence), TEXT("Image Sequence asset is invalid"));
+			CHECK_AND_PRINT_RET(ImageSequence->FrameRateOverride.IsValid(), TEXT("Image Sequence asset contains invalid frame rate"));
+		}
 	}
 
-	if (InInitializedCheck != EInitializedCheck::ImageSequencesOnly)
+	if (EnumHasAnyFlags(InInitializedCheck, ECaptureDataInitializedCheck::DepthSequences))
 	{
 		CHECK_AND_PRINT_RET(!DepthSequences.IsEmpty(), TEXT("Capture Data doesn't contain depth sequences"));
 
-		FFrameRate DepthFrameRate;
 		for (int32 Index = 0; Index < DepthSequences.Num(); ++Index)
 		{
 			UImgMediaSource* DepthSequence = DepthSequences[Index];
 
-			int32 NumDepthFrames = 0;
-			FIntVector2 DepthDimensions;
-
-			CHECK_AND_PRINT_RET(FImageSequenceUtils::GetImageSequenceInfoFromAsset(DepthSequence, DepthDimensions, NumDepthFrames), TEXT("Depth Sequence asset is invalid"));
+			CHECK_AND_PRINT_RET(FImageSequenceUtils::IsImageSequenceValid(DepthSequence), TEXT("Depth Sequence asset is invalid"));
 			CHECK_AND_PRINT_RET(DepthSequence->FrameRateOverride.IsValid(), TEXT("Depth Sequence asset contains invalid frame rate"));
-
-			DepthFrameRate = DepthSequence->FrameRateOverride;
 		}
-
-		// It shouldn't be up to the Capture Data to prevent users from using the data with different frame rates.
-		// CHECK_AND_PRINT_RET(ImageFrameRate == DepthFrameRate, TEXT("Image Sequence asset and Depth Sequence asset contain different frame rates"));
 	}
 
 	return MakeValue();
@@ -572,7 +564,7 @@ FFrameRate UFootageCaptureData::GetEffectiveDepthTimecodeRate(int32 InView) cons
 	{
 		return DepthSequenceFrameRate;
 	}
-
+	
 	FTimecode Timecode;
 	FFrameRate FrameRate;
 	GetDefaultTimecodeInfo(Timecode, FrameRate);
@@ -590,10 +582,10 @@ FTimecode UFootageCaptureData::GetEffectiveAudioTimecode() const
 		const USoundWave* SoundWave = AudioTracks[0].Get();
 		if (SoundWave != nullptr)
 		{
-			TOptional<FTimecode> TimecodeOpt = USoundWaveTimecodeUtils::GetTimecode(SoundWave);
-			if (TimecodeOpt.IsSet())
+			// Checks the timecode rate as well
+			if (USoundWaveTimecodeUtils::HasTimecode(SoundWave))
 			{
-				Timecode = TimecodeOpt.GetValue();
+				Timecode = USoundWaveTimecodeUtils::GetTimecode(SoundWave);
 				TimecodeFromAsset = true;
 			}
 		}
@@ -618,10 +610,9 @@ FFrameRate UFootageCaptureData::GetEffectiveAudioTimecodeRate() const
 		const USoundWave* SoundWave = AudioTracks[0].Get();
 		if (SoundWave != nullptr)
 		{
-			TOptional<FFrameRate> FrameRateOpt = USoundWaveTimecodeUtils::GetFrameRate(SoundWave);
-			if (FrameRateOpt.IsSet())
+			if (USoundWaveTimecodeUtils::HasTimecodeRate(SoundWave))
 			{
-				FrameRate = FrameRateOpt.GetValue();
+				FrameRate = USoundWaveTimecodeUtils::GetFrameRate(SoundWave);
 				TimecodeRateFromAsset = true;
 			}
 		}
@@ -638,6 +629,9 @@ FFrameRate UFootageCaptureData::GetEffectiveAudioTimecodeRate() const
 
 void UFootageCaptureData::GetDefaultTimecodeInfo(FTimecode& OutTimecode, FFrameRate& OutFrameRate) const
 {
+	bool bTimecodeSet = false;
+	bool bFrameRateSet = false;
+
 	for (const TObjectPtr<class UImgMediaSource>& ImageSequence : ImageSequences)
 	{
 		if (ImageSequence.Get() != nullptr)
@@ -645,11 +639,16 @@ void UFootageCaptureData::GetDefaultTimecodeInfo(FTimecode& OutTimecode, FFrameR
 			FTimecode Timecode = UImageSequenceTimecodeUtils::GetTimecode(ImageSequence);
 			FFrameRate FrameRate = UImageSequenceTimecodeUtils::GetFrameRate(ImageSequence);
 
-			if (UImageSequenceTimecodeUtils::IsValidTimecodeInfo(Timecode, FrameRate))
+			if (!bTimecodeSet && UImageSequenceTimecodeUtils::IsValidTimecode(Timecode))
 			{
 				OutTimecode = MoveTemp(Timecode);
+				bTimecodeSet = true;
+			}
+
+			if (!bFrameRateSet && UImageSequenceTimecodeUtils::IsValidFrameRate(FrameRate))
+			{
 				OutFrameRate = MoveTemp(FrameRate);
-				return;
+				bFrameRateSet = true;
 			}
 		}
 	}
@@ -661,11 +660,16 @@ void UFootageCaptureData::GetDefaultTimecodeInfo(FTimecode& OutTimecode, FFrameR
 			FTimecode Timecode = UImageSequenceTimecodeUtils::GetTimecode(DepthSequence);
 			FFrameRate FrameRate = UImageSequenceTimecodeUtils::GetFrameRate(DepthSequence);
 
-			if (UImageSequenceTimecodeUtils::IsValidTimecodeInfo(Timecode, FrameRate))
+			if (!bTimecodeSet && UImageSequenceTimecodeUtils::IsValidTimecode(Timecode))
 			{
 				OutTimecode = MoveTemp(Timecode);
+				bTimecodeSet = true;
+			}
+
+			if (!bFrameRateSet && UImageSequenceTimecodeUtils::IsValidFrameRate(FrameRate))
+			{
 				OutFrameRate = MoveTemp(FrameRate);
-				return;
+				bFrameRateSet = true;
 			}
 		}
 	}
@@ -675,20 +679,30 @@ void UFootageCaptureData::GetDefaultTimecodeInfo(FTimecode& OutTimecode, FFrameR
 		const USoundWave* SoundWave = AudioTracks[0].Get();
 		if (SoundWave != nullptr) 
 		{
-			TOptional<FTimecode> TimecodeOpt = USoundWaveTimecodeUtils::GetTimecode(SoundWave);
-			TOptional<FFrameRate> FrameRateOpt = USoundWaveTimecodeUtils::GetFrameRate(SoundWave);
-
-			if (TimecodeOpt.IsSet() && FrameRateOpt.IsSet())
+			// Checks the timecode rate as well
+			if (!bTimecodeSet && USoundWaveTimecodeUtils::HasTimecode(SoundWave))
 			{
-				OutTimecode = TimecodeOpt.GetValue();
-				OutFrameRate = FrameRateOpt.GetValue();
-				return;
+				OutTimecode = USoundWaveTimecodeUtils::GetTimecode(SoundWave);
+				bTimecodeSet = true;
+			}
+			
+			if (!bFrameRateSet)
+			{
+				OutFrameRate = USoundWaveTimecodeUtils::GetFrameRate(SoundWave);
+				bFrameRateSet = true;
 			}
 		}
 	}
 
-	OutTimecode = FTimecode(0, 0, 0, 0, false);
-	OutFrameRate = FFrameRate(30, 1);
+	if (!bTimecodeSet)
+	{
+		OutTimecode = FTimecode(0, 0, 0, 0, false);
+	}
+
+	if (!bFrameRateSet)
+	{
+		OutFrameRate = FFrameRate(30, 1);
+	}
 }
 
 void UFootageCaptureData::PostLoad()
@@ -858,7 +872,35 @@ void UFootageCaptureData::PopulateCameraNames(UFootageCaptureData* InFootageCapt
 	}
 }
 
-int32 CheckCalibrationArray(const TArray<FExtendedLensFile>& InCalibrationArray, const FString& InName, bool bIsDepth)
+#if WITH_EDITORONLY_DATA
+static int32 FindCameraByName(const TArray<TObjectPtr<UImgMediaSource>>& InSequence, const FString& InName)
+{
+	for (int32 Index = 0; Index < InSequence.Num(); ++Index)
+	{
+		TObjectPtr<const UImgMediaSource> ImageSequence = InSequence[Index];
+
+		UPackage* Package = ImageSequence.GetPackage();
+		check(Package);
+
+		FMetaData& MetaData = Package->GetMetaData();
+		if (!MetaData.HasValue(ImageSequence, "CameraId"))
+		{
+			// End the loop early as we are not supporting having partial metadata
+			return INDEX_NONE;
+		}
+
+		FString CameraId = MetaData.GetValue(ImageSequence, "CameraId");
+		if (CameraId == InName)
+		{
+			return Index;
+		}
+	}
+
+	return INDEX_NONE;
+}
+#endif
+
+static int32 CheckCalibrationArray(const TArray<FExtendedLensFile>& InCalibrationArray, const FString& InName, bool bIsDepth)
 {
 	int32 Index = 0;
 	for (const FExtendedLensFile& Calibration : InCalibrationArray)
@@ -898,10 +940,32 @@ int32 UFootageCaptureData::GetViewIndexByCameraName(const FString& InName) const
 		return Index;
 	}
 
-	ensure(CameraCalibrations.Num() == 1);
+	// Making sure that the code above returns if the CameraCalibrations array is empty
+	ensure(CameraCalibrations.Num() >= 1);
+
+	if (!CameraCalibrations[0])
+	{
+		return INDEX_NONE;
+	}
+
+	int32 Index = INDEX_NONE;
+
+#if WITH_EDITORONLY_DATA
+	Index = FindCameraByName(ImageSequences, InName);
+	if (Index != INDEX_NONE)
+	{
+		return Index;
+	}
+
+	Index = FindCameraByName(DepthSequences, InName);
+	if (Index != INDEX_NONE)
+	{
+		return Index;
+	}
+#endif
 
 	// Search for video camera
-	int32 Index = CheckCalibrationArray(CameraCalibrations[0]->CameraCalibrations, InName, false);
+	Index = CheckCalibrationArray(CameraCalibrations[0]->CameraCalibrations, InName, false);
 
 	if (Index != INDEX_NONE && ImageSequences.IsValidIndex(Index))
 	{
@@ -918,10 +982,10 @@ int32 UFootageCaptureData::GetViewIndexByCameraName(const FString& InName) const
 
 	const FString AvailableNames = BuildAvailableCalibrationsString();
 
-	UE_LOG(
+	UE_LOGF(
 		LogCaptureDataCore,
 		Warning,
-		TEXT("Camera name \"%s\" could not be found among the calibrations of the capture data asset. Available names are %s"),
+		"Camera name \"%ls\" could not be found among the calibrations of the capture data asset. Available names are %ls",
 		*InName,
 		*AvailableNames
 	);

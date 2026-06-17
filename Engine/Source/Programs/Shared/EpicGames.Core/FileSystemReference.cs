@@ -4,7 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Text;
+using System.Runtime.CompilerServices;
 using System.Threading;
 
 namespace EpicGames.Core
@@ -36,94 +36,137 @@ namespace EpicGames.Core
 		protected FileSystemReference(string fullName)
 		{
 			FullName = fullName;
-			_hashCode = new(() => Comparer.GetHashCode(FullName));
 		}
 
 		/// <inheritdoc/>
-		public override int GetHashCode() => _hashCode.Value;
+		public override int GetHashCode()
+		{
+			int h = _hashCode;
+			if (h != 0)
+			{
+				return h;
+			}
+
+			h = Comparer.GetHashCode(FullName);
+
+			if (h != 0)
+			{
+				Interlocked.CompareExchange(ref _hashCode, h, 0);
+				return _hashCode; // return whatever won the race
+			}
+
+			return 0;
+		}
 
 		/// <summary>
 		/// Lazy initialized hash code
 		/// </summary>
-		private readonly Lazy<int> _hashCode;
-
-		static readonly ThreadLocal<StringBuilder> s_combineStringsStringBuilder = new ThreadLocal<StringBuilder>(() => new StringBuilder(260));
+		/// <remarks>
+		/// This must not be (de)serialized, as newly constructed instances may produce a different hash code to
+		/// deserialized results from previous program runs that are otherwise equal.
+		/// </remarks>
+		/// <see href="https://learn.microsoft.com/en-us/dotnet/api/system.string.gethashcode"/>
+		[NonSerialized]
+		private int _hashCode;
 
 		/// <summary>
 		/// Create a full path by concatenating multiple strings
 		/// </summary>
+		[MethodImpl(MethodImplOptions.AggressiveOptimization)]
 		protected static string CombineStrings(DirectoryReference baseDirectory, params string[] fragments)
 		{
-			// Get the initial string to append to, and strip any root directory suffix from it
-			StringBuilder newFullName = s_combineStringsStringBuilder.Value!.Clear().Append(baseDirectory.FullName);
-			if (newFullName.Length > 0 && newFullName[^1] == Path.DirectorySeparatorChar)
-			{
-				newFullName.Remove(newFullName.Length - 1, 1);
-			}
+			char sep = Path.DirectorySeparatorChar;
+			char alt = Path.AltDirectorySeparatorChar;
 
-			// Scan through the fragments to append, appending them to a string and updating the base length as we go
-			foreach (string fragment in fragments)
+			Span<char> initial = stackalloc char[512];
+			using StackStringBuilder sb = new(initial);
+
+			foreach (string? fragment in fragments)
 			{
 				// Check if this fragment is an absolute path
 				if ((fragment.Length >= 2 && fragment[1] == ':') || (fragment.Length >= 1 && (fragment[0] == '\\' || fragment[0] == '/')))
 				{
 					// It is. Reset the new name to the full version of this path.
-					newFullName.Clear();
-					newFullName.Append(Path.GetFullPath(fragment).TrimEnd(Path.DirectorySeparatorChar));
-				}
-				else
-				{
-					// Append all the parts of this fragment to the end of the existing path.
-					int startIdx = 0;
-					while (startIdx < fragment.Length)
+					sb.Resize(0);
+					ReadOnlySpan<char> abs = Path.GetFullPath(fragment).AsSpan();
+					if (abs.Length == 3 && abs[2] == ':')
 					{
-						// Find the end of this fragment. We may have been passed multiple paths in the same string.
-						int endIdx = startIdx;
-						while (endIdx < fragment.Length && fragment[endIdx] != '\\' && fragment[endIdx] != '/')
-						{
-							endIdx++;
-						}
+						sb.Append(abs.Slice(0, 2));
+					}
+					else
+					{
+						sb.Append(abs);
+					}
+					continue;
+				}
+				else if (sb.Length == 0)
+				{
+					ReadOnlySpan<char> baseSpan = baseDirectory.FullName.AsSpan();
 
-						// Ignore any empty sections, like leading or trailing slashes, and '.' directory references.
-						int length = endIdx - startIdx;
-						if (length == 0)
-						{
-							// Multiple directory separators in a row; illegal.
-							throw new ArgumentException(String.Format("Path fragment '{0}' contains invalid directory separators.", fragment));
-						}
-						else if (length == 2 && fragment[startIdx] == '.' && fragment[startIdx + 1] == '.')
-						{
-							// Remove the last directory name
-							for (int separatorIdx = newFullName.Length - 1; separatorIdx >= 0; separatorIdx--)
-							{
-								if (newFullName[separatorIdx] == Path.DirectorySeparatorChar)
-								{
-									newFullName.Remove(separatorIdx, newFullName.Length - separatorIdx);
-									break;
-								}
-							}
-						}
-						else if (length != 1 || fragment[startIdx] != '.')
-						{
-							// Append this fragment
-							newFullName.Append(Path.DirectorySeparatorChar);
-							newFullName.Append(fragment, startIdx, length);
-						}
-
-						// Move to the next part
-						startIdx = endIdx + 1;
+					// If only drive, remove separator (otherwise there should never be a separator)
+					if (baseSpan.Length == 3 && baseSpan[2] == ':')
+					{
+						sb.Append(baseSpan.Slice(0, 2));
+					}
+					else
+					{
+						sb.Append(baseSpan);
 					}
 				}
-			}
 
-			// Append the directory separator
-			if (newFullName.Length == 0 || (newFullName.Length == 2 && newFullName[1] == ':'))
-			{
-				newFullName.Append(Path.DirectorySeparatorChar);
-			}
+				// Relative fragment: allow separators (including repeated); skip empty segments
+				ReadOnlySpan<char> span = fragment.AsSpan();
+				int idx = 0;
 
-			// Set the new path variables
-			return newFullName.ToString();
+				while (idx <= span.Length)
+				{
+					int rel = (idx < span.Length) ? span.Slice(idx).IndexOfAny(sep, alt) : -1;
+					int segLen = (rel < 0) ? (span.Length - idx) : rel;
+
+					if (segLen == 0)
+					{
+						// Empty segment (e.g., leading/trailing or repeated separators) — skip
+					}
+					else if (segLen == 1 && span[idx] == '.')
+					{
+						// Skip "."
+					}
+					else if (segLen == 2 && span[idx] == '.' && span[idx + 1] == '.')
+					{
+						// Pop last segment; if none, leave as-is
+						for (int i = sb.Length - 1; i >= 0; i--)
+						{
+							if (sb[i] == sep)
+							{
+								sb.Resize(i);
+								break;
+							}
+						}
+					}
+					else
+					{
+						// Append separator only if there's already content and the last char isn't a separator
+						if (sb.Length > 0)
+						{
+							if (sb[sb.Length - 1] != sep)
+							{
+								sb.Append(sep);
+							}
+						}
+
+						// Append segment (no separators inside by construction)
+						sb.Append(span.Slice(idx, segLen));
+					}
+
+					if (rel < 0)
+					{
+						break;
+					}
+
+					idx += rel + 1; // move past the separator
+				}
+			}
+			return sb.ToString();
 		}
 
 		/// <summary>
@@ -173,6 +216,15 @@ namespace EpicGames.Core
 				return false;
 			}
 
+			// Adjust the offset to ignore drive letters on Windows. This will either set the start to `:` on Windows, or past the initial `/` on Unix.
+			// This is fine in both cases, as `:` is a forbidden filename character on Windows, and `/` is a forbidden filename character on Windows and Unix.
+			// Also works for UNC paths by skipping the first `\`, which is a forbidden filename character on Windows.
+			// As such, moving the offset to a minimum of 1 cannot possibly affect the results of a valid query.
+			// This prevents a search for "D" from finding the drive letter and the below access of `FullName[matchIdx - 1]` being out of bounds.
+			int originalOffset = offset;
+			offset = Math.Max(offset, 1);
+			length -= offset - originalOffset;
+
 			// Find each occurrence of the name within the remaining string, then test whether it's surrounded by directory separators
 			int matchIdx = offset;
 			for (; ; )
@@ -212,103 +264,129 @@ namespace EpicGames.Core
 		/// <returns>True if the path is under the given directory</returns>
 		public bool ContainsAnyNames(IEnumerable<string> names, DirectoryReference baseDir) => IsUnderDirectory(baseDir) && names.Any(x => ContainsName(x, baseDir.FullName.Length));
 
-		static readonly ThreadLocal<StringBuilder> s_makeRelativeToStringBuilder = new ThreadLocal<StringBuilder>(() => new StringBuilder(260));
-
 		/// <summary>
 		/// Creates a relative path from the given base directory
 		/// </summary>
 		/// <param name="directory">The directory to create a relative path from</param>
 		/// <returns>A relative path from the given directory</returns>
+		[MethodImpl(MethodImplOptions.AggressiveOptimization)]
 		public string MakeRelativeTo(DirectoryReference directory)
 		{
-			StringBuilder result = s_makeRelativeToStringBuilder.Value!.Clear();
-			WriteRelativeTo(directory, result);
-			return result.ToString();
+			if (String.Equals(FullName, directory.FullName, Comparison))
+			{
+				return ".";
+			}
+			Span<char> initial = stackalloc char[512];
+			StackStringBuilder sb = new(initial);
+			MakeRelativeTo(ref sb, directory);
+			string result = sb.ToString();
+			sb.Dispose();
+			return result;
 		}
 
 		/// <summary>
-		/// Appends a relative path to a string builder
+		/// Creates a relative path from the given base directory
 		/// </summary>
-		/// <param name="directory"></param>
-		/// <param name="result"></param>
-		public void WriteRelativeTo(DirectoryReference directory, StringBuilder result)
+		/// <param name="outBuilder">The string builder where the result is written to</param>
+		/// <param name="directory">The directory to create a relative path from</param>
+#pragma warning disable CA1045
+		[MethodImpl(MethodImplOptions.AggressiveOptimization)]
+		public void MakeRelativeTo(ref StackStringBuilder outBuilder, DirectoryReference directory)
 		{
-			// Find how much of the path is common between the two paths. This length does not include a trailing directory separator character.
-			int commonDirectoryLength = -1;
-			for (int idx = 0; ; idx++)
-			{
-				if (idx == FullName.Length)
-				{
-					// The two paths are identical. Just return the "." character.
-					if (idx == directory.FullName.Length)
-					{
-						result.Append('.');
-						return;
-					}
+			string targetDir = FullName;
+			int targetLength = targetDir.Length;
+			string baseDir = directory.FullName;
+			int baseLength = baseDir.Length;
+			char sep = Path.DirectorySeparatorChar;
 
-					// Check if we're finishing on a complete directory name
-					if (directory.FullName[idx] == Path.DirectorySeparatorChar)
-					{
-						commonDirectoryLength = idx;
-					}
+			// 1) find common directory boundary by segments
+			int ti = 0;
+			int bi = 0;
+			int common = -1;
+
+			while (true)
+			{
+				// scan to next separator (or end) in target and base
+				int tn = ti;
+				while (tn < targetLength && targetDir[tn] != sep)
+				{
+					tn++;
+				}
+
+				int bn = bi;
+				while (bn < baseLength && baseDir[bn] != sep)
+				{
+					bn++;
+				}
+
+				int tlen = tn - ti;
+				int blen = bn - bi;
+
+				if (tlen != blen || String.Compare(targetDir, ti, baseDir, bi, tlen, Comparison) != 0)
+				{
+					break; // diverged within this segment
+				}
+
+				common = tn; // after matched segment
+
+				if (tn == targetLength || bn == baseLength)
+				{
 					break;
 				}
-				else if (idx == directory.FullName.Length)
-				{
-					// Check whether the end of the directory name coincides with a boundary for the current name.
-					if (FullName[idx] == Path.DirectorySeparatorChar)
-					{
-						commonDirectoryLength = idx;
-					}
-					break;
-				}
-				else
-				{
-					// Check the two paths match, and bail if they don't. Increase the common directory length if we've reached a separator.
-					if (String.Compare(FullName, idx, directory.FullName, idx, 1, Comparison) != 0)
-					{
-						break;
-					}
-					if (FullName[idx] == Path.DirectorySeparatorChar)
-					{
-						commonDirectoryLength = idx;
-					}
-				}
+
+				ti = tn + 1;
+				bi = bn + 1;
 			}
 
-			// If there's no relative path, just return the absolute path
-			if (commonDirectoryLength == -1)
+			if (common == -1)
 			{
-				result.Append(FullName);
+				outBuilder.Append(targetDir); // no relative path possible per your original behavior
 				return;
 			}
 
-			// Append all the '..' separators to get back to the common directory, then the rest of the string to reach the target item
-			for (int idx = commonDirectoryLength + 1; idx < directory.FullName.Length; idx++)
+			// 2) count how many ".." from base after 'common'
+			int ups = 0;
+			int scan = (common < baseLength && baseDir[common] == sep) ? common + 1 : common;
+			while (scan < baseLength)
 			{
-				// Move up a directory
-				if (result.Length != 0)
+				ups++;
+				int next = baseDir.IndexOf(sep, scan);
+				if (next < 0)
 				{
-					result.Append(Path.DirectorySeparatorChar);
+					break;
 				}
-				result.Append("..");
-
-				// Scan to the next directory separator
-				while (idx < directory.FullName.Length && directory.FullName[idx] != Path.DirectorySeparatorChar)
-				{
-					idx++;
-				}
+				scan = next + 1;
 			}
 
-			if (commonDirectoryLength + 1 < FullName.Length)
+			// 3) tail from target after 'common'
+			int tailStart = (common < targetLength && targetDir[common] == sep) ? common + 1 : common;
+			int tailLen = targetLength - tailStart;
+
+			bool needSep = false;
+			for (int i = 0; i < ups; i++)
 			{
-				if (result.Length != 0)
+				if (needSep)
 				{
-					result.Append(Path.DirectorySeparatorChar);
+					outBuilder.Append(sep);
 				}
-				result.Append(FullName, commonDirectoryLength + 1, FullName.Length - commonDirectoryLength - 1);
+				outBuilder.Append("..");
+				needSep = true;
+			}
+
+			if (tailLen > 0)
+			{
+				if (needSep)
+				{
+					outBuilder.Append(sep);
+				}
+				outBuilder.Append(targetDir.AsSpan(tailStart, tailLen));
+			}
+			else if (targetLength == baseLength)
+			{
+				outBuilder.Append('.');
 			}
 		}
+#pragma warning restore CA1045
 
 		/// <summary>
 		/// Normalize the path to using forward slashes

@@ -144,7 +144,7 @@ void InitInternalBuffer(FRHICommandListBase& RHICmdList, const TCHAR* DebugName,
 }
 
 template<typename BufferType, int ElementSize, EPixelFormat PixelFormat>
-void UpdateInternalBuffer(FRHICommandListBase& RHICmdList, const TCHAR* DebugName, const uint32 ElementCount, const BufferType* InputData, FRWBuffer& OutputBuffer, const bool bInitField = false)
+void UpdateInternalBuffer(FRHICommandListBase& RHICmdList, const TCHAR* DebugName, const uint32 ElementCount, const BufferType* InputData, FRWBuffer& OutputBuffer, const bool bInitField = false, ERHIAccess InitAccess = ERHIAccess::SRVMask)
 {
 	if (ElementCount > 0 && InputData)
 	{
@@ -154,7 +154,7 @@ void UpdateInternalBuffer(FRHICommandListBase& RHICmdList, const TCHAR* DebugNam
 		if (bInitField)
 		{
 			LLM_SCOPE(ELLMTag::Physics);
-			OutputBuffer.Initialize(RHICmdList, DebugName, sizeof(BufferType), BufferCount, PixelFormat, BUF_Static);
+			OutputBuffer.Initialize(RHICmdList, DebugName, sizeof(BufferType), BufferCount, PixelFormat, InitAccess, BUF_Static);
 		}
 
 		void* OutputData = RHICmdList.LockBuffer(OutputBuffer.Buffer, 0, BufferBytes, RLM_WriteOnly);
@@ -188,7 +188,7 @@ public:
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM5);
+		return !IsMobilePlatform(Parameters.Platform) && IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM5);
 	}
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
@@ -302,7 +302,7 @@ public:
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM5);
+		return !IsMobilePlatform(Parameters.Platform) && IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM5);
 	}
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
@@ -514,7 +514,7 @@ void FPhysicsFieldResource::UpdateBounds(const TArray<FVector>& TargetsMin, cons
 
 							const float CellsRatio = FieldInfos.CellsOffsets[CellIndex + 1] / FMath::Pow(FieldInfos.ClipmapResolution, 3.0);
 
-								/*UE_LOG(LogGlobalField, Log, TEXT("Field Bounds[%d][%d] = %d %d %d -> %d %d %d | Cells Ratio = %f | %d"), TargetType, ClipmapIndex,
+								/*UE_LOGF(LogGlobalField, Log, "Field Bounds[%d][%d] = %d %d %d -> %d %d %d | Cells Ratio = %f | %d", TargetType, ClipmapIndex,
 									FieldInfos.CellsMin[CellIndex].X, FieldInfos.CellsMin[CellIndex].Y, FieldInfos.CellsMin[CellIndex].Z,
 									FieldInfos.CellsMax[CellIndex].X, FieldInfos.CellsMax[CellIndex].Y, FieldInfos.CellsMax[CellIndex].Z, CellsRatio, FieldInfos.CellsOffsets[CellIndex + 1]);*/
 						}
@@ -539,7 +539,6 @@ void FPhysicsFieldResource::UpdateResource(FRHICommandList& RHICmdList,
 
 	{
 		RHI_BREADCRUMB_EVENT_STAT(RHICmdList, PhysicsFields_UpdateBuffers, "PhysicsFields_UpdateBuffers");
-		SCOPED_GPU_STAT(RHICmdList, PhysicsFields_UpdateBuffers);
 
 		UpdateInternalBuffer<float, 1, EPixelFormat::PF_R32_FLOAT>(RHICmdList, TEXT("PhysicsField_NodeParams"), NodesParamsDatas.Num(), NodesParamsDatas.GetData(), NodesParams, true);
 		UpdateInternalBuffer<int32, 1, EPixelFormat::PF_R32_SINT>(RHICmdList, TEXT("PhysicsField_NodeOffset"), NodesOffsetsDatas.Num(), NodesOffsetsDatas.GetData(), NodesOffsets, true);
@@ -561,7 +560,6 @@ void FPhysicsFieldResource::UpdateResource(FRHICommandList& RHICmdList,
 		const int32 CellsCount = FieldInfos.ClipmapCount * EFieldPhysicsType::Field_PhysicsType_Max;
 		{
 			RHI_BREADCRUMB_EVENT_STAT(RHICmdList, PhysicsFields_ClearClipmap, "PhysicsFields_ClearClipmap");
-			SCOPED_GPU_STAT(RHICmdList, PhysicsFields_ClearClipmap);
 
 			RHICmdList.Transition(FRHITransitionInfo(this->ClipmapBuffer.UAV, ERHIAccess::Unknown, ERHIAccess::UAVCompute));
 
@@ -579,7 +577,6 @@ void FPhysicsFieldResource::UpdateResource(FRHICommandList& RHICmdList,
 		}
 		{
 			RHI_BREADCRUMB_EVENT_STAT(RHICmdList, PhysicsFields_UpdateBuffers, "PhysicsFields_UpdateBuffers");
-			SCOPED_GPU_STAT(RHICmdList, PhysicsFields_UpdateBuffers);
 
 			FieldInfos.ClipmapCenter = FieldInfos.ViewOrigin;
 			UpdateBounds(TargetsMinDatas, TargetsMaxDatas, TargetsOffsetsDatas, BoundsOffsetsDatas);
@@ -590,7 +587,6 @@ void FPhysicsFieldResource::UpdateResource(FRHICommandList& RHICmdList,
 		}
 		{
 			RHI_BREADCRUMB_EVENT_STAT(RHICmdList, PhysicsFields_BuildClipmap, "PhysicsFields_BuildClipmap");
-			SCOPED_GPU_STAT(RHICmdList, PhysicsFields_BuildClipmap);
 
 			RHICmdList.Transition(FRHITransitionInfo(this->ClipmapBuffer.UAV, ERHIAccess::Unknown, ERHIAccess::UAVCompute));
 
@@ -604,7 +600,7 @@ void FPhysicsFieldResource::UpdateResource(FRHICommandList& RHICmdList,
 			DispatchComputeShader(RHICmdList, ComputeShader.GetShader(), NumGroups, 1, 1);
 			UnsetShaderParametersLegacyCS(RHICmdList, ComputeShader);
 
-			RHICmdList.Transition(FRHITransitionInfo(this->ClipmapBuffer.UAV, ERHIAccess::Unknown, ERHIAccess::SRVCompute));
+			RHICmdList.Transition(FRHITransitionInfo(this->ClipmapBuffer.UAV, ERHIAccess::UAVCompute, ERHIAccess::SRVMask));
 		}
 	}
 }
@@ -613,7 +609,7 @@ void FPhysicsFieldResource::UpdateResource(FRHICommandList& RHICmdList,
 *	FPhysicsFieldInstance
 */
 
-void FPhysicsFieldInstance::InitInstance( const TArray<EFieldPhysicsType>& TargetTypes, const bool bBuildClipmap)
+void FPhysicsFieldInstance::InitInstance( const TArray<EFieldPhysicsType>& TargetTypes, const bool bBuildClipmap, const bool bNeedsResource)
 {
 	FPhysicsFieldInfos::BufferOffsets VectorTargets(InPlace, -1), ScalarTargets(InPlace, -1), IntegerTargets(InPlace, -1), PhysicsTargets(InPlace, -1);
 	TStaticArray<UE::Core::TAlignedElement<FIntVector4, 16>, MAX_PHYSICS_FIELD_TARGETS> PhysicsBounds(InPlace, FIntVector4(-1));
@@ -648,7 +644,7 @@ void FPhysicsFieldInstance::InitInstance( const TArray<EFieldPhysicsType>& Targe
 		}
 	}
 	
-	if (!FieldResource)
+	if (!FieldResource && bNeedsResource)
 	{
 		FieldResource = new FPhysicsFieldResource(TargetCount, TargetTypes, VectorTargets, ScalarTargets, IntegerTargets, PhysicsTargets, PhysicsBounds, bBuildClipmap);
 
@@ -857,7 +853,7 @@ void UPhysicsFieldComponent::SendRenderDynamicData_Concurrent()
 {
 	SCOPE_CYCLE_COUNTER(STAT_PhysicsFields_SendRenderData);
 
-	Super::SendRenderTransform_Concurrent();
+	Super::SendRenderDynamicData_Concurrent();
 
 	static IConsoleVariable* TransientLifetimeCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.PhysicsField.Rendering.TransientLifetime"));
 	const float TransientLifetime = TransientLifetimeCVar ? TransientLifetimeCVar->GetFloat() : 0.0f;
@@ -878,7 +874,7 @@ void UPhysicsFieldComponent::SendRenderDynamicData_Concurrent()
 			LocalInstance->FieldCommands.Append(TransientCommands[FieldBuffers[FieldIndex]]);
 			LocalInstance->FieldCommands.Append(ConstructionCommands[FieldBuffers[FieldIndex]]);
 			
-			if (bIsDebugBuffer)
+			if (bIsDebugBuffer && TransientLifetime > 0.0f)
 			{
 				for (int32 CommandIndex = TransientCommands[FieldBuffers[FieldIndex]].Num() - 1; CommandIndex >= 0; --CommandIndex)
 				{
@@ -906,6 +902,13 @@ void UPhysicsFieldComponent::SendRenderDynamicData_Concurrent()
 void UPhysicsFieldComponent::OnRegister()
 {
 	Super::OnRegister();
+	
+	bool bNeedsResource = false;
+	if (GetWorld() && GetWorld()->Scene )
+	{
+		const EShaderPlatform ShaderPlatfom = GetWorld()->Scene->GetShaderPlatform();
+		bNeedsResource = !IsMobilePlatform(ShaderPlatfom) && IsFeatureLevelSupported(ShaderPlatfom, ERHIFeatureLevel::SM5);
+	}
 
 	TArray<bool> bBuildClipmaps = { GPhysicsFieldBuildClipmap == 1, false };
 	for (uint32 FieldIndex = 0; FieldIndex < 2; ++FieldIndex)
@@ -918,7 +921,7 @@ void UPhysicsFieldComponent::OnRegister()
 			if (GPhysicsFieldSingleTarget == 1)
 			{
 				TArray<EFieldPhysicsType> TargetTypes = { EFieldPhysicsType::Field_LinearForce };
-				LocalInstance->InitInstance(TargetTypes, bBuildClipmaps[FieldIndex]);
+				LocalInstance->InitInstance(TargetTypes, bBuildClipmaps[FieldIndex], bNeedsResource);
 			}
 			else
 			{
@@ -936,7 +939,7 @@ void UPhysicsFieldComponent::OnRegister()
 															EFieldPhysicsType::Field_ActivateDisabled };
 				TargetTypes.Sort();
 
-				LocalInstance->InitInstance(TargetTypes, bBuildClipmaps[FieldIndex]);
+				LocalInstance->InitInstance(TargetTypes, bBuildClipmaps[FieldIndex], bNeedsResource);
 			}
 		}
 	}
@@ -974,11 +977,6 @@ void UPhysicsFieldComponent::TickComponent(float DeltaTime, enum ELevelTick Tick
 	// Transient commands have a tick life time to be able to be fetched from the chaos components
 	// Persistent ones will be destrtoyed on request by the field component itslef through the RemovePersistentCommand method
 	TransientCommands[(uint8)(EFieldCommandBuffer::CPUWriteBuffer)].Reset();
-
-	if (GetWorld() && GetWorld()->Scene)
-	{
-		GetWorld()->Scene->ShowPhysicsField();
-	}
 
 	MarkRenderDynamicDataDirty();
 }

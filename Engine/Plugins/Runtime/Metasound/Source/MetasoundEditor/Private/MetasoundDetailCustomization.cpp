@@ -11,6 +11,7 @@
 #include "IAudioParameterTransmitter.h"
 #include "IDetailGroup.h"
 #include "Input/Events.h"
+#include "InstancedStructDetails.h"
 #include "Interfaces/MetasoundFrontendInterfaceRegistry.h"
 #include "MetasoundAssetBase.h"
 #include "MetasoundBuilderSubsystem.h"
@@ -32,6 +33,7 @@
 #include "PropertyRestriction.h"
 #include "SGraphPalette.h"
 #include "ScopedTransaction.h"
+#include "Interfaces/IPluginManager.h"
 #include "Sound/SoundWave.h"
 #include "Styling/CoreStyle.h"
 #include "Styling/SlateColor.h"
@@ -39,6 +41,7 @@
 #include "Styling/StyleColors.h"
 #include "Templates/Casts.h"
 #include "Templates/SharedPointer.h"
+#include "UObject/UnrealType.h"
 #include "UObject/WeakObjectPtr.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 #include "Widgets/Input/SCheckBox.h"
@@ -88,6 +91,11 @@ namespace Metasound::Editor
 
 	bool FMetaSoundDetailCustomizationBase::IsGraphEditable() const
 	{
+		return IsEditable();
+	}
+
+	bool FMetaSoundDetailCustomizationBase::IsEditable() const
+	{
 		using namespace Engine;
 
 		if (Builder.IsValid())
@@ -107,6 +115,11 @@ namespace Metasound::Editor
 	{
 	}
 
+	FName FMetasoundDetailCustomization::GetTemplatePropertyPath() const
+	{
+		return BuildChildPath(DocumentPropertyName, GET_MEMBER_NAME_CHECKED(FMetasoundFrontendDocument, Template));
+	}
+
 	FName FMetasoundDetailCustomization::GetInterfaceVersionsPropertyPath() const
 	{
 		return BuildChildPath(DocumentPropertyName, GET_MEMBER_NAME_CHECKED(FMetasoundFrontendDocument, Interfaces));
@@ -122,6 +135,12 @@ namespace Metasound::Editor
 		const FName RootClass = FName(GetRootClassPropertyPath());
 		return BuildChildPath(RootClass, GET_MEMBER_NAME_CHECKED(FMetasoundFrontendClass, Metadata));
 	}
+	
+	static bool IsExperimentalPluginEnabled()
+	{
+		const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindEnabledPlugin(TEXT("MetasoundExperimental"));
+		return Plugin.IsValid();
+	}
 
 	void FMetasoundDetailCustomization::CustomizeDetails(IDetailLayoutBuilder& DetailLayout)
 	{
@@ -132,7 +151,7 @@ namespace Metasound::Editor
 
 		// Only support modifying a single MetaSound at a time (Multiple
 		// MetaSound editing will be covered most likely by separate tool).
-		if (Objects.Num() > 1 || !Objects.Last().IsValid())
+		if (Objects.Num() != 1 || !Objects.Last().IsValid())
 		{
 			return;
 		}
@@ -172,8 +191,6 @@ namespace Metasound::Editor
 				const FName MajorVersionPropertyPath = BuildChildPath(VersionPropertyPath, GET_MEMBER_NAME_CHECKED(FMetasoundFrontendVersionNumber, Major));
 				const FName MinorVersionPropertyPath = BuildChildPath(VersionPropertyPath, GET_MEMBER_NAME_CHECKED(FMetasoundFrontendVersionNumber, Minor));
 
-				const FName InterfaceVersionsPropertyPath = GetInterfaceVersionsPropertyPath();
-
 				TSharedPtr<IPropertyHandle> AccessFlagsHandle = DetailLayout.GetProperty(AccessFlagsPropertyPath);
 				TSharedPtr<IPropertyHandle> AuthorHandle = DetailLayout.GetProperty(AuthorPropertyPath);
 				TSharedPtr<IPropertyHandle> CategoryHierarchyHandle = DetailLayout.GetProperty(CategoryHierarchyPropertyPath);
@@ -181,14 +198,175 @@ namespace Metasound::Editor
 				TSharedPtr<IPropertyHandle> DisplayNameHandle = DetailLayout.GetProperty(DisplayNamePropertyPath);
 				TSharedPtr<IPropertyHandle> DescHandle = DetailLayout.GetProperty(DescPropertyPath);
 				TSharedPtr<IPropertyHandle> KeywordsHandle = DetailLayout.GetProperty(KeywordsPropertyPath);
-				TSharedPtr<IPropertyHandle> InterfaceVersionsHandle = DetailLayout.GetProperty(InterfaceVersionsPropertyPath);
+				TSharedPtr<IPropertyHandle> InterfaceVersionsHandle = DetailLayout.GetProperty(GetInterfaceVersionsPropertyPath());
 				TSharedPtr<IPropertyHandle> MajorVersionHandle = DetailLayout.GetProperty(MajorVersionPropertyPath);
 				TSharedPtr<IPropertyHandle> MinorVersionHandle = DetailLayout.GetProperty(MinorVersionPropertyPath);
 
+				{
+					TSharedPtr<IPropertyHandle> TemplateHandle = DetailLayout.GetProperty(GetTemplatePropertyPath());
+					if (TemplateHandle.IsValid())
+					{
+						FSimpleDelegate OnConfigChanged = FSimpleDelegate::CreateSPLambda(AsShared(), [this]()
+						{
+							if (Builder.IsValid())
+							{
+								FMetaSoundFrontendDocumentBuilder& DocBuilder = Builder->GetBuilder();
+								if (DocBuilder.IsValid())
+								{
+									DocBuilder.ConfigureDocument();
+									DocBuilder.GetDocumentDelegates().OnDocumentTemplateChanged.Broadcast({ EDocumentTemplateChangeType::Struct });
+								}
+							}
+						});
+						TemplateHandle->SetOnPropertyValueChanged(OnConfigChanged);
+
+						const auto OnConfigPropChanged = TDelegate<void(const FPropertyChangedEvent&)>::CreateSPLambda(AsShared(), [this](const FPropertyChangedEvent& InEvent)
+						{
+							if (Builder.IsValid())
+							{
+								FMetaSoundFrontendDocumentBuilder& DocBuilder = Builder->GetBuilder();
+								if (DocBuilder.IsValid())
+								{
+									if (FMetaSoundTemplate* Template = DocBuilder.GetDocumentTemplate().GetPtr())
+									{
+										Template->OnPropertyChanged(InEvent, DocBuilder);
+										DocBuilder.ConfigureDocument();
+										DocBuilder.GetDocumentDelegates().OnDocumentTemplateChanged.Broadcast({ EDocumentTemplateChangeType::Property });
+									}
+								}
+							}
+						});
+						TemplateHandle->SetOnChildPropertyValueChangedWithData(OnConfigPropChanged);
+						GeneralCategoryBuilder.AddProperty(TemplateHandle)
+							.Visibility(TAttribute<EVisibility>::CreateSPLambda(this, [this]()
+							{
+								if (Builder.IsValid() && !FEditor::IgnoreDocTemplateVisibilitySettings())
+								{
+									FMetaSoundFrontendDocumentBuilder& DocBuilder = Builder->GetBuilder();
+									if (DocBuilder.IsValid())
+									{
+										if (const FMetaSoundTemplate* Template = DocBuilder.GetConstDocumentTemplate().GetPtr())
+										{
+											return Template->GetEditorOptions().bTemplatePropertiesVisible
+												? EVisibility::Visible
+												: EVisibility::Collapsed;
+										}
+									}
+								}
+
+								return EVisibility::Visible;
+							}
+						));
+					}
+				}
+				
+
 				// Invalid for UMetaSounds
 				TSharedPtr<IPropertyHandle> OutputFormat = DetailLayout.GetProperty(GET_MEMBER_NAME_CHECKED(UMetaSoundSource, OutputFormat));
-				if (OutputFormat.IsValid())
+				if (OutputFormat.IsValid() && OutputFormat->IsValidHandle())
 				{
+					const UEnum* OutputFormatEnum = StaticEnum<EMetaSoundOutputAudioFormat>();
+					check(OutputFormatEnum);
+
+					const bool bAllowExperimental = IsExperimentalPluginEnabled();
+
+					// Build list of selectable values
+					OutputFormatOptions.Reset();
+					OutputFormatOptions.Reserve(OutputFormatEnum->NumEnums());
+
+					for (int32 Index = 0; Index < OutputFormatEnum->NumEnums(); ++Index)
+					{
+						const bool bIsHidden = OutputFormatEnum->HasMetaData(TEXT("Hidden"), Index);
+						const FName Name = OutputFormatEnum->GetNameByIndex(Index);
+						// UEnum::GetNameByIndex returns the C++ identifier (e.g. "COUNT", "MAX") — use case-insensitive
+					// comparison since UMETA names don't always match the case of the suffix check.
+					const FString NameStr = Name.ToString();
+					const bool bIsCount = NameStr.EndsWith(TEXT("Count"), ESearchCase::IgnoreCase) || NameStr.EndsWith(TEXT("MAX"), ESearchCase::IgnoreCase);
+						
+						if (bIsCount)
+						{
+							continue;
+						}
+
+						if (bIsHidden && !bAllowExperimental)
+						{
+							continue;
+						}
+
+						const int64 Value = OutputFormatEnum->GetValueByIndex(Index);
+						OutputFormatOptions.Add(MakeShared<int64>(Value));
+					}
+
+					auto GetCurrentValue = [OutputFormat]() -> int64
+					{
+						uint8 Raw = 0;
+						if (OutputFormat->GetValue(Raw) == FPropertyAccess::Success)
+						{
+							return (int64)Raw;
+						}
+						return 0;
+					};
+
+					TSharedPtr<int64> InitiallySelected;
+					{
+						const int64 Current = GetCurrentValue();
+						for (const TSharedPtr<int64>& Opt : OutputFormatOptions)
+						{
+							if (Opt.IsValid() && *Opt == Current)
+							{
+								InitiallySelected = Opt;
+								break;
+							}
+						}
+						if (!InitiallySelected.IsValid() && OutputFormatOptions.Num() > 0)
+						{
+							InitiallySelected = OutputFormatOptions[0];
+						}
+					}
+
+					TSharedRef<SWidget> OutputFormatValueWidget =
+						SNew(SComboBox<TSharedPtr<int64>>)
+						.OptionsSource(&OutputFormatOptions)
+						.InitiallySelectedItem(InitiallySelected)
+						.IsEnabled(TAttribute<bool>::Create(TAttribute<bool>::FGetter::CreateSP(this,
+							&FMetaSoundDetailCustomizationBase::IsFormatEditable)))
+						.OnGenerateWidget_Lambda([OutputFormatEnum](TSharedPtr<int64> InItem)
+							{
+								if (!InItem.IsValid())
+								{
+									return SNew(STextBlock).Text(FText::GetEmpty());
+								}
+
+								const int32 EnumIndex = OutputFormatEnum->GetIndexByValue(*InItem);
+								const FText Display = (EnumIndex != INDEX_NONE)
+									? OutputFormatEnum->GetDisplayNameTextByIndex(EnumIndex)
+									: FText::FromString(TEXT("<Invalid>"));
+
+								return SNew(STextBlock).Text(Display);
+							})
+						.OnSelectionChanged_Lambda([OutputFormat](TSharedPtr<int64> NewValue, ESelectInfo::Type)
+							{
+								if (NewValue.IsValid())
+								{
+									OutputFormat->SetValue((uint8)*NewValue);
+								}
+							})
+						[
+							SNew(STextBlock)
+							.Text_Lambda([OutputFormatEnum, OutputFormat]()
+								{
+									uint8 Raw = 0;
+									if (OutputFormat->GetValue(Raw) != FPropertyAccess::Success)
+									{
+										return FText::GetEmpty();
+									}
+
+									const int32 EnumIndex = OutputFormatEnum->GetIndexByValue((int64)Raw);
+									return (EnumIndex != INDEX_NONE)
+										? OutputFormatEnum->GetDisplayNameTextByIndex(EnumIndex)
+										: FText::FromString(TEXT("<Invalid>"));
+								})
+						];
 					if (MetaSoundSource.IsValid())
 					{
 						OutputFormat->SetOnPropertyValuePreChange(FSimpleDelegate::CreateLambda([Source = MetaSoundSource]()
@@ -216,9 +394,7 @@ namespace Metasound::Editor
 						}));
 					}
 
-					TSharedRef<SWidget> OutputFormatValueWidget = OutputFormat->CreatePropertyValueWidget();
-					OutputFormatValueWidget->SetEnabled(TAttribute<bool>::Create(TAttribute<bool>::FGetter::CreateSP(this, &FMetaSoundDetailCustomizationBase::IsGraphEditable)));
-
+					OutputFormatValueWidget->SetEnabled(TAttribute<bool>::Create(TAttribute<bool>::FGetter::CreateSP(this, &FMetaSoundDetailCustomizationBase::IsEditable)));
 					static const FText OutputFormatName = LOCTEXT("MetasoundOutputFormatPropertyName", "Output Format");
 					GeneralCategoryBuilder.AddCustomRow(OutputFormatName)
 					.NameContent()
@@ -228,9 +404,119 @@ namespace Metasound::Editor
 					.ValueContent()
 					[
 						OutputFormatValueWidget
-					];
-
+					]
+					.RowTag("OutputFormat");
+					
 					OutputFormat->MarkHiddenByCustomization();
+				}
+
+				TSharedPtr<IPropertyHandle> OutputFormatChooser = DetailLayout.GetProperty(GET_MEMBER_NAME_CHECKED(UMetaSoundSource, ChannelAgnosticFormatChooser));
+				if (OutputFormatChooser.IsValid() && OutputFormatChooser->IsValidHandle() && IsExperimentalPluginEnabled())
+				{
+					if (MetaSoundSource.IsValid())
+					{
+						OutputFormatChooser->SetOnPropertyValuePreChange(FSimpleDelegate::CreateLambda([Source = MetaSoundSource]()
+						{
+							if (Source.IsValid())
+							{
+								TSharedPtr<FEditor> ParentEditor = FGraphBuilder::GetEditorForMetasound(*Source.Get());
+								if (ParentEditor.IsValid())
+								{
+									ParentEditor->Stop();
+								};
+							}
+						}));
+
+						OutputFormatChooser->SetOnPropertyValueChanged(FSimpleDelegate::CreateLambda([Source = MetaSoundSource]()
+						{
+							if (Source.IsValid())
+							{
+								TSharedPtr<FEditor> ParentEditor = FGraphBuilder::GetEditorForMetasound(*Source.Get());
+								if (ParentEditor.IsValid())
+								{
+									ParentEditor->CreateAnalyzers(*Source.Get());
+								};
+							}
+						}));
+					}
+
+					TSharedRef<SWidget> OutputFormatValueWidget = OutputFormatChooser->CreatePropertyValueWidget();
+					OutputFormatValueWidget->SetEnabled(TAttribute<bool>::Create(TAttribute<bool>::FGetter::CreateSP(this, &FMetaSoundDetailCustomizationBase::IsFormatEditable)));
+
+					static const FText OutputFormatName = LOCTEXT("MetasoundOutputFormatChooserPropertyName", "Output Format Chooser");
+					GeneralCategoryBuilder.AddCustomRow(OutputFormatName)
+					.NameContent()
+					[
+						OutputFormatChooser->CreatePropertyNameWidget()
+					]
+					.ValueContent()
+					[
+						OutputFormatValueWidget
+					]
+					.RowTag("OutputFormatChooser");
+					
+					OutputFormatChooser->MarkHiddenByCustomization();
+				}
+
+				// Custom format name — visible only when ChannelAgnostic + Custom chooser.
+				TSharedPtr<IPropertyHandle> CustomFormatName = DetailLayout.GetProperty(GET_MEMBER_NAME_CHECKED(UMetaSoundSource, ChannelAgnosticCustomFormat));
+				if (CustomFormatName.IsValid() && CustomFormatName->IsValidHandle() && IsExperimentalPluginEnabled())
+				{
+					// Stop playback before format change and recreate analyzers after,
+					// matching the pattern used by OutputFormat and OutputFormatChooser.
+					if (MetaSoundSource.IsValid())
+					{
+						CustomFormatName->SetOnPropertyValuePreChange(FSimpleDelegate::CreateLambda([Source = MetaSoundSource]()
+						{
+							if (Source.IsValid())
+							{
+								TSharedPtr<FEditor> ParentEditor = FGraphBuilder::GetEditorForMetasound(*Source.Get());
+								if (ParentEditor.IsValid())
+								{
+									ParentEditor->Stop();
+								};
+							}
+						}));
+
+						CustomFormatName->SetOnPropertyValueChanged(FSimpleDelegate::CreateLambda([Source = MetaSoundSource]()
+						{
+							if (Source.IsValid())
+							{
+								TSharedPtr<FEditor> ParentEditor = FGraphBuilder::GetEditorForMetasound(*Source.Get());
+								if (ParentEditor.IsValid())
+								{
+									ParentEditor->CreateAnalyzers(*Source.Get());
+								};
+							}
+						}));
+					}
+
+					TSharedRef<SWidget> CustomFormatWidget = CustomFormatName->CreatePropertyValueWidget();
+					CustomFormatWidget->SetEnabled(TAttribute<bool>::Create(TAttribute<bool>::FGetter::CreateSP(this, &FMetaSoundDetailCustomizationBase::IsEditable)));
+
+					static const FText CustomFormatLabel = LOCTEXT("MetasoundCustomFormatPropertyName", "Custom Format Name");
+					GeneralCategoryBuilder.AddCustomRow(CustomFormatLabel)
+					.NameContent()
+					[
+						CustomFormatName->CreatePropertyNameWidget()
+					]
+					.ValueContent()
+					[
+						CustomFormatWidget
+					]
+					.Visibility(TAttribute<EVisibility>::CreateLambda([MetaSoundSource]()
+					{
+						if (MetaSoundSource.IsValid()
+							&& MetaSoundSource->OutputFormat == EMetaSoundOutputAudioFormat::ChannelAgnostic
+							&& MetaSoundSource->ChannelAgnosticFormatChooser == EMetasoundChannelAgnosticSourceFormatChooser::Custom)
+						{
+							return EVisibility::Visible;
+						}
+						return EVisibility::Collapsed;
+					}))
+					.RowTag("CustomFormatName");
+
+					CustomFormatName->MarkHiddenByCustomization();
 				}
 
 				// Updates FText properties on open editors if required
@@ -291,13 +577,13 @@ namespace Metasound::Editor
 				GeneralCategoryBuilder.AddProperty(CategoryHierarchyHandle);
 				GeneralCategoryBuilder.AddProperty(KeywordsHandle);
 
-				DetailLayout.HideCategory("Attenuation");
-				DetailLayout.HideCategory("Developer");
-				DetailLayout.HideCategory("Effects");
-				DetailLayout.HideCategory("Loading");
-				DetailLayout.HideCategory("Modulation");
 				DetailLayout.HideCategory("Sound");
 				DetailLayout.HideCategory("Voice Management");
+				DetailLayout.HideCategory("Routing");
+				DetailLayout.HideCategory("Modulation");
+				DetailLayout.HideCategory("Memory");
+				DetailLayout.HideCategory("Developer");
+				DetailLayout.HideCategory("Advanced");
 			}
 			break;
 
@@ -344,20 +630,34 @@ namespace Metasound::Editor
 
 		// Hack to hide parent structs for nested metadata properties
 		DetailLayout.HideCategory("CustomView");
-
-		DetailLayout.HideCategory("Analysis");
+		
 		DetailLayout.HideCategory("Curves");
 		DetailLayout.HideCategory("File Path");
-		DetailLayout.HideCategory("Format");
 		DetailLayout.HideCategory("Info");
-		DetailLayout.HideCategory("Loading");
-		DetailLayout.HideCategory("Playback");
-		DetailLayout.HideCategory("Subtitles");
 		DetailLayout.HideCategory("Waveform Processing");
 	}
 
 	FMetasoundPagesDetailCustomization::FMetasoundPagesDetailCustomization()
 	{
+	}
+
+	bool FMetasoundPagesDetailCustomization::IsEditable() const
+	{
+		using namespace Metasound::Frontend;
+
+		if (Builder.IsValid())
+		{
+			FMetaSoundFrontendDocumentBuilder& DocBuilder = Builder->GetBuilder();
+			if (DocBuilder.IsValid())
+			{
+				if (const FMetaSoundTemplate* Template = DocBuilder.GetDocumentTemplate().GetPtr())
+				{
+					return Template->GetEditorOptions().bPageGraphEditingEnabled;
+				}
+			}
+		}
+
+		return FMetaSoundDetailCustomizationBase::IsEditable();
 	}
 
 	void FMetasoundPagesDetailCustomization::CustomizeDetails(IDetailLayoutBuilder& DetailLayout)
@@ -370,7 +670,7 @@ namespace Metasound::Editor
 
 		// Only support modifying a single MetaSound at a time (Multiple
 		// MetaSound editing will be covered most likely by separate tool).
-		if (Objects.Num() > 1)
+		if (Objects.Num() != 1 || !Objects.Last().IsValid())
 		{
 			return;
 		}
@@ -398,9 +698,9 @@ namespace Metasound::Editor
 				using namespace Engine;
 				using namespace Frontend;
 
-				if (InSelectInfo != ESelectInfo::OnNavigation)
+				if (InSelectInfo != ESelectInfo::OnNavigation && IsBuilderValid())
 				{
-					UObject& MetaSound = GetMetaSound();
+					UObject& MetaSound = GetMetaSoundChecked();
 
 					const FScopedTransaction Transaction(FText::Format(LOCTEXT("AddPageTransactionFormat", "Add MetaSound Page Graph '{0}'"), FText::FromString(*NameToAdd)));
 					MetaSound.Modify();
@@ -414,11 +714,13 @@ namespace Metasound::Editor
 					EMetaSoundBuilderResult Result = EMetaSoundBuilderResult::Failed;
 					Builder->AddGraphPage(FName(*NameToAdd.Get()), bDuplicateLastGraph, bSetAsBuildGraph, Result);
 
-					IAssetEditorInstance* AssetEditor = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->FindEditorForAsset(&GetMetaSound(), /*bFocusIfOpen=*/false);
-					FEditor* MetaSoundEditor = static_cast<FEditor*>(AssetEditor);
-					if (MetaSoundEditor)
+					if (UAssetEditorSubsystem* AssetSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>())
 					{
-						MetaSoundEditor->RefreshDetails();
+						IAssetEditorInstance* AssetEditor = AssetSubsystem->FindEditorForAsset(&MetaSound, /*bFocusIfOpen=*/false);
+						if (FEditor* MetaSoundEditor = static_cast<FEditor*>(AssetEditor))
+						{
+							MetaSoundEditor->RefreshDetails();
+						}
 					}
 				}
 			})
@@ -426,7 +728,7 @@ namespace Metasound::Editor
 			[
 				SNew(STextBlock)
 				.Text(LOCTEXT("AddPageGraphAction", "Add Page Graph..."))
-				.IsEnabled(TAttribute<bool>::Create(TAttribute<bool>::FGetter::CreateSP(this, &FMetaSoundDetailCustomizationBase::IsGraphEditable)))
+				.IsEnabled(TAttribute<bool>::Create(TAttribute<bool>::FGetter::CreateSP(this, &FMetasoundPagesDetailCustomization::IsEditable)))
 			];
 
 		TSharedRef<SWidget> Utilities = SNew(SHorizontalBox)
@@ -447,7 +749,7 @@ namespace Metasound::Editor
 				PropertyCustomizationHelpers::MakeDeleteButton(FSimpleDelegate::CreateLambda([this]()
 				{
 					using namespace Frontend;
-					UObject& MetaSound = GetMetaSound();
+					UObject& MetaSound = GetMetaSoundChecked();
 
 					const FScopedTransaction Transaction(LOCTEXT("ResetGraphPagesTransaction", "Reset MetaSound Graph Pages"));
 					MetaSound.Modify();
@@ -464,7 +766,7 @@ namespace Metasound::Editor
 				}), LOCTEXT("ResetGraphPagesTooltip", "Removes all page graphs from the given MetaSound defined in the MetaSound project settings (does not remove the required 'Default' graph)."))
 			];
 
-		Utilities->SetEnabled(TAttribute<bool>::Create(TAttribute<bool>::FGetter::CreateSP(this, &FMetaSoundDetailCustomizationBase::IsGraphEditable)));
+		Utilities->SetEnabled(TAttribute<bool>::Create(TAttribute<bool>::FGetter::CreateSP(this, &FMetaSoundDetailCustomizationBase::IsEditable)));
 
 		{
 			const FText HeaderName = LOCTEXT("PageGraphsDisplayName", "Graphs");
@@ -485,18 +787,34 @@ namespace Metasound::Editor
 		}
 	}
 
-	UObject& FMetasoundPagesDetailCustomization::GetMetaSound() const
+	const FMetasoundFrontendDocument& FMetasoundPagesDetailCustomization::GetConstDocumentChecked() const
 	{
+		check(IsBuilderValid());
+		return Builder->GetBuilder().GetConstDocumentChecked();
+	}
+
+	UObject& FMetasoundPagesDetailCustomization::GetMetaSoundChecked() const
+	{
+		check(IsBuilderValid());
 		return Builder->GetBuilder().CastDocumentObjectChecked<UObject>();
+	}
+
+	bool FMetasoundPagesDetailCustomization::IsBuilderValid() const
+	{
+		return Builder.IsValid() && Builder->GetBuilder().IsValid();
 	}
 
 	void FMetasoundPagesDetailCustomization::RebuildImplemented()
 	{
 		EntryWidgets->ClearChildren();
 
+		if (!IsBuilderValid())
+		{
+			return;
+		}
+
 		TSet<FGuid> ImplementedGuids;
-		const FMetasoundFrontendDocument& Document = Builder->GetBuilder().GetConstDocumentChecked();
-		Document.RootGraph.IterateGraphPages([&ImplementedGuids](const FMetasoundFrontendGraph& Graph)
+		GetConstDocumentChecked().RootGraph.IterateGraphPages([&ImplementedGuids](const FMetasoundFrontendGraph& Graph)
 		{
 			ImplementedGuids.Add(Graph.PageID);
 		});
@@ -514,7 +832,7 @@ namespace Metasound::Editor
 					{
 						constexpr bool bOpenEditor = false; // Already focused by user action
 						UMetaSoundEditorSubsystem::GetConstChecked().SetFocusedPage(*Builder.Get(), PageID, bOpenEditor);
-						IAssetEditorInstance* AssetEditor = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->FindEditorForAsset(&GetMetaSound(), /*bFocusIfOpen=*/false);
+						IAssetEditorInstance* AssetEditor = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->FindEditorForAsset(&GetMetaSoundChecked(), /*bFocusIfOpen=*/false);
 						FEditor* MetaSoundEditor = static_cast<FEditor*>(AssetEditor);
 						if (MetaSoundEditor)
 						{
@@ -561,7 +879,7 @@ namespace Metasound::Editor
 					{
 						using namespace Frontend;
 						const FScopedTransaction Transaction(FText::Format(LOCTEXT("RemovePageTransactionFormat", "Remove MetaSound Page '{0}'"), FText::FromName(InName)));
-						UObject& MetaSound = GetMetaSound();
+						UObject& MetaSound = GetMetaSoundChecked();
 						MetaSound.Modify();
 
 						// Removal may modify the builder's build page ID if it is the currently set value
@@ -607,7 +925,7 @@ namespace Metasound::Editor
 					.AutoWidth()[ ExecImageWidget ];
 			}
 
-			EntryWidget->SetEnabled(TAttribute<bool>::Create(TAttribute<bool>::FGetter::CreateSP(this, &FMetaSoundDetailCustomizationBase::IsGraphEditable)));
+			EntryWidget->SetEnabled(TAttribute<bool>::Create(TAttribute<bool>::FGetter::CreateSP(this, &FMetasoundPagesDetailCustomization::IsEditable)));
 			return EntryWidget;
 		};
 
@@ -677,11 +995,16 @@ namespace Metasound::Editor
 		AddableItems.Reset();
 		ImplementedNames.Reset();
 
+		if (!IsBuilderValid())
+		{
+			return;
+		}
+
 		const UMetaSoundSettings* Settings = GetDefault<UMetaSoundSettings>();
 		check(Settings);
 
 		TSet<FGuid> ImplementedGuids;
-		const FMetasoundFrontendDocument& Document = Builder->GetBuilder().GetConstDocumentChecked();
+		const FMetasoundFrontendDocument& Document = GetConstDocumentChecked();
 		Document.RootGraph.IterateGraphPages([&ImplementedGuids](const FMetasoundFrontendGraph& Graph)
 		{
 			ImplementedGuids.Add(Graph.PageID);
@@ -732,7 +1055,7 @@ namespace Metasound::Editor
 				if (PageSettings->Name != ParentPtr->BuildPageName)
 				{
 					ParentPtr->BuildPageName = PageSettings->Name;
-					FGraphBuilder::RegisterGraphWithFrontend(ParentPtr->GetMetaSound());
+					FGraphBuilder::RegisterGraphWithFrontend(ParentPtr->GetMetaSoundChecked());
 				}
 
 				ParentPtr->AddableItems.RemoveAll([&PageSettings](const TSharedPtr<FString>& Item) { return Item->Compare(PageSettings->Name.ToString()) == 0; });
@@ -769,7 +1092,7 @@ namespace Metasound::Editor
 				if (PageSettings->Name != ParentPtr->BuildPageName)
 				{
 					ParentPtr->BuildPageName = PageSettings->Name;
-					FGraphBuilder::RegisterGraphWithFrontend(ParentPtr->GetMetaSound());
+					FGraphBuilder::RegisterGraphWithFrontend(ParentPtr->GetMetaSoundChecked());
 				}
 
 				ParentPtr->AddableItems.Add(MakeShared<FString>(PageSettings->Name.ToString()));
@@ -780,6 +1103,25 @@ namespace Metasound::Editor
 		}
 	}
 
+	bool FMetasoundInterfacesDetailCustomization::IsEditable() const
+	{
+		using namespace Metasound::Frontend;
+
+		if (Builder.IsValid())
+		{
+			FMetaSoundFrontendDocumentBuilder& DocBuilder = Builder->GetBuilder();
+			if (DocBuilder.IsValid())
+			{
+				if (const FMetaSoundTemplate* Template = DocBuilder.GetDocumentTemplate().GetPtr())
+				{
+					return Template->GetEditorOptions().bInterfaceEditingEnabled;
+				}
+			}
+		}
+
+		return FMetaSoundDetailCustomizationBase::IsEditable();
+	}
+
 	void FMetasoundInterfacesDetailCustomization::CustomizeDetails(IDetailLayoutBuilder& DetailLayout)
 	{
 		TArray<TWeakObjectPtr<UObject>> Objects;
@@ -787,7 +1129,7 @@ namespace Metasound::Editor
 
 		// Only support modifying a single MetaSound at a time (Multiple
 		// MetaSound editing will be covered most likely by separate tool).
-		if (Objects.Num() > 1)
+		if (Objects.Num() != 1 || !Objects.Last().IsValid())
 		{
 			return;
 		}
@@ -800,19 +1142,80 @@ namespace Metasound::Editor
 			}
 		}
 
-		TAttribute<bool> IsGraphEditableAttribute = TAttribute<bool>::Create(TAttribute<bool>::FGetter::CreateSP
+		TAttribute<bool> IsEditableAttribute = TAttribute<bool>::Create(TAttribute<bool>::FGetter::CreateSP
 		(
-			this, &FMetaSoundDetailCustomizationBase::IsGraphEditable
+			this, &FMetasoundInterfacesDetailCustomization::IsEditable
 		));
 
 		UpdateInterfaceNames();
 
+		const UMetasoundEditorSettings* MetasoundEditorSettings = GetDefault<UMetasoundEditorSettings>();
 		SAssignNew(InterfaceComboBox, SSearchableComboBox)
 			.OptionsSource(&AddableInterfaceNames)
-			.OnGenerateWidget_Lambda([](TSharedPtr<FString> InItem)
+			.OnGenerateWidget_Lambda([&InputColor = MetasoundEditorSettings->InputNodeTitleColor, &OutputColor = MetasoundEditorSettings->OutputNodeTitleColor](TSharedPtr<FString> InItem)
 			{
-				return SNew(STextBlock)
-					.Text(FText::FromString(*InItem));
+				using namespace Metasound::Frontend;
+
+				FText* InterfaceDescription = nullptr;
+				FMetasoundFrontendVersion InterfaceVersion;
+				FMetasoundFrontendInterface InterfaceToAdd;
+				if (ensure(ISearchEngine::Get().FindHighestInterfaceVersion(FName{ *InItem.Get() }, InterfaceVersion)))
+				{
+					if (ensure(IInterfaceRegistry::Get().FindInterface(InterfaceVersion, InterfaceToAdd)))
+					{
+						InterfaceDescription = InterfaceToAdd.Metadata.Description.IsEmpty() ? nullptr : &InterfaceToAdd.Metadata.Description;
+					}
+				}
+
+				return SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot()
+					.VAlign(VAlign_Center)
+					.FillWidth(1.f)
+					[
+						SNew(STextBlock)
+						.Text(FText::FromString(*InItem))
+						.ToolTipText(InterfaceDescription ? *InterfaceDescription : FText::FromStringView(*InItem))
+					]
+				+ SHorizontalBox::Slot()
+					.AutoWidth()
+					[
+						SNew(SSpacer)
+						.Size(FVector2D(8.f, 0.f))
+					]
+				+ SHorizontalBox::Slot()
+					.VAlign(VAlign_Center)
+					.AutoWidth()
+					[
+						SNew(SBorder)
+						.BorderImage(&Style::GetSlateBrushSafe("MetasoundEditor.InterfacesInOut.Background"))
+						.ToolTipText(FText::Format(LOCTEXT("InterfaceInputsOutputsTooltip", "{0} {0}|plural(one=input,other=inputs), {1} {1}|plural(one=output,other=outputs)"), TArray<FFormatArgumentValue>{ {InterfaceToAdd.Inputs.Num()}, {InterfaceToAdd.Outputs.Num()} }))
+						[
+							SNew(SHorizontalBox)
+							+ SHorizontalBox::Slot()
+								.AutoWidth()
+								[
+									SNew(STextBlock)
+									.ColorAndOpacity(InputColor)
+									.Font(FCoreStyle::GetDefaultFontStyle(FName("Bold"), 10))
+									.Text(FText::AsNumber(InterfaceToAdd.Inputs.Num()))
+								]
+							+ SHorizontalBox::Slot()
+								.AutoWidth()
+								[
+									SNew(STextBlock)
+									.Font(FCoreStyle::GetDefaultFontStyle(FName("Bold"), 10))
+									.Text(FText::AsCultureInvariant(" | "))
+								]
+							+ SHorizontalBox::Slot()
+								.AutoWidth()
+								[
+									SNew(STextBlock)
+									.ColorAndOpacity(OutputColor)
+									.Font(FCoreStyle::GetDefaultFontStyle(FName("Bold"), 10))
+									.Text(FText::AsNumber(InterfaceToAdd.Outputs.Num()))
+								]
+						] // SBorder
+					]; // SHorizontalBox
 			})
 			.OnSelectionChanged_Lambda([this](TSharedPtr<FString> NameToAdd, ESelectInfo::Type InSelectInfo)
 			{
@@ -821,29 +1224,39 @@ namespace Metasound::Editor
 
 				if (Builder.IsValid() && InSelectInfo != ESelectInfo::OnNavigation)
 				{
-					FMetaSoundFrontendDocumentBuilder& DocBuilder = Builder->GetBuilder();
-					UObject& MetaSound = DocBuilder.CastDocumentObjectChecked<UObject>();
-					FMetasoundFrontendInterface InterfaceToAdd;
-					const FName InterfaceName { *NameToAdd.Get() };
-					if (ensure(ISearchEngine::Get().FindInterfaceWithHighestVersion(InterfaceName, InterfaceToAdd)))
+					FMetasoundFrontendVersion InterfaceVersion;
+					if (ensure(ISearchEngine::Get().FindHighestInterfaceVersion(FName{ *NameToAdd.Get() }, InterfaceVersion)))
 					{
-						const FScopedTransaction Transaction(FText::Format(LOCTEXT("AddInterfaceTransactionFormat", "Add MetaSound Interface '{0}'"), FText::FromString(InterfaceToAdd.Metadata.Version.ToString())));
-						MetaSound.Modify();
-						FModifyInterfaceOptions Options({ }, { InterfaceToAdd });
-						Options.bSetDefaultNodeLocations = false; // Don't automatically add nodes to ed graph
-						DocBuilder.ModifyInterfaces(MoveTemp(Options));
-					}
+						FMetaSoundFrontendDocumentBuilder& DocBuilder = Builder->GetBuilder();
+						UObject& MetaSound = DocBuilder.CastDocumentObjectChecked<UObject>();
 
-					UpdateInterfaceNames();
-					InterfaceComboBox->RefreshOptions();
-					FGraphBuilder::RegisterGraphWithFrontend(MetaSound);
+						FMetasoundFrontendInterface InterfaceToAdd;
+						if (ensure(IInterfaceRegistry::Get().FindInterface(InterfaceVersion, InterfaceToAdd)))
+						{
+							const FScopedTransaction Transaction(FText::Format(
+								LOCTEXT("AddInterfaceTransactionFormat", "Add MetaSound Interface '{0}'"),
+								FText::FromString(InterfaceToAdd.Metadata.Version.ToString())));
+
+							MetaSound.Modify();
+							FModifyInterfaceOptions Options({ }, { InterfaceToAdd });
+							Options.bSetDefaultNodeLocations = false; // Don't automatically add nodes to ed graph
+							DocBuilder.ModifyInterfaces(MoveTemp(Options));
+						}
+
+						UpdateInterfaceNames();
+						InterfaceComboBox->RefreshOptions();
+
+						FMetaSoundAssetRegistrationOptions Options = FGraphBuilder::GetDefaultRegistrationOptions();
+						Options.bIgnoreIfLiveAuditioning = true;
+						FGraphBuilder::RegisterGraphWithFrontend(MetaSound, MoveTemp(Options));
+					}
 				}
 			})
 			.Content()
 			[
 				SNew(STextBlock)
 				.Text(LOCTEXT("UpdateInterfaceAction", "Add Interface..."))
-				.IsEnabled(IsGraphEditableAttribute)
+				.IsEnabled(IsEditableAttribute)
 			];
 
 		TSharedRef<SWidget> InterfaceUtilities = SNew(SHorizontalBox)
@@ -876,13 +1289,20 @@ namespace Metasound::Editor
 						return;
 					}
 
+					FMetasoundFrontendVersion OutVersion;
 					TArray<FMetasoundFrontendInterface> InheritedInterfaces;
-					Algo::Transform(ImplementedInterfaceNames, InheritedInterfaces, [](const FName& Name)
-					{
-						FMetasoundFrontendInterface Interface;
-						ISearchEngine::Get().FindInterfaceWithHighestVersion(Name, Interface);
-						return Interface;
-					});
+					Algo::TransformIf(ImplementedInterfaceNames, InheritedInterfaces,
+						[&](const FName& Name)
+						{
+							return ISearchEngine::Get().FindHighestInterfaceVersion(Name, OutVersion);
+						},
+						[&](const FName& Name)
+						{
+							FMetasoundFrontendInterface Interface;
+							const bool bFoundInterface = IInterfaceRegistry::Get().FindInterface(OutVersion, Interface);
+							checkf(bFoundInterface, TEXT("Interface not found in registry, indicating SearchEngine has entry and unregistration was not evaluated."));
+							return Interface;
+						});
 
 					UObject& MetaSound = DocBuilder.CastDocumentObjectChecked<UObject>();
 					{
@@ -899,7 +1319,7 @@ namespace Metasound::Editor
 
 				}), LOCTEXT("RemoveInterfaceTooltip1", "Removes all interfaces from the given MetaSound."))
 			];
-		InterfaceUtilities->SetEnabled(IsGraphEditableAttribute);
+		InterfaceUtilities->SetEnabled(IsEditableAttribute);
 
 		const FText HeaderName = LOCTEXT("InterfacesGroupDisplayName", "Interfaces");
 		IDetailCategoryBuilder& InterfaceCategory = DetailLayout.EditCategory("Interfaces", HeaderName);
@@ -913,13 +1333,16 @@ namespace Metasound::Editor
 		{
 			using namespace Frontend;
 
-			FMetasoundFrontendInterface InterfaceEntry;
-			if (!ensure(ISearchEngine::Get().FindInterfaceWithHighestVersion(InInterfaceName, InterfaceEntry)))
+			FMetasoundFrontendVersion InterfaceVersion;
+			if (!ensure(ISearchEngine::Get().FindHighestInterfaceVersion(InInterfaceName, InterfaceVersion)))
 			{
 				return SNullWidget::NullWidget;
 			}
 
-			TSharedRef<SWidget> RemoveButtonWidget = PropertyCustomizationHelpers::MakeDeleteButton(FSimpleDelegate::CreateLambda([this, InInterfaceName, InterfaceEntry]()
+			FMetasoundFrontendInterface InterfaceToAdd;
+			const bool bFoundInterface = IInterfaceRegistry::Get().FindInterface(InterfaceVersion, InterfaceToAdd);
+
+			TSharedRef<SWidget> RemoveButtonWidget = PropertyCustomizationHelpers::MakeDeleteButton(FSimpleDelegate::CreateLambda([this, InInterfaceName, InterfaceVersion, bFoundInterface, InterfaceToAdd]()
 			{
 				using namespace Frontend;
 
@@ -936,11 +1359,14 @@ namespace Metasound::Editor
 
 				UObject& MetaSound = DocBuilder.CastDocumentObjectChecked<UObject>();
 				{
-					const FScopedTransaction Transaction(FText::Format(LOCTEXT("RemoveInterfaceTransactionFormat", "Remove MetaSound Interface '{0}'"), FText::FromString(InterfaceEntry.Metadata.Version.ToString())));
-					MetaSound.Modify();
-					FModifyInterfaceOptions Options({ InterfaceEntry }, {});
-					Options.bSetDefaultNodeLocations = false; // Don't automatically add nodes to ed graph
-					DocBuilder.ModifyInterfaces(MoveTemp(Options));
+					if (ensure(bFoundInterface))
+					{
+						const FScopedTransaction Transaction(FText::Format(LOCTEXT("RemoveInterfaceTransactionFormat", "Remove MetaSound Interface '{0}'"), FText::FromString(InterfaceVersion.ToString())));
+						MetaSound.Modify();
+						FModifyInterfaceOptions Options({ InterfaceToAdd }, { });
+						Options.bSetDefaultNodeLocations = false; // Don't automatically add nodes to ed graph
+						DocBuilder.ModifyInterfaces(MoveTemp(Options));
+					}
 				}
 
 				UpdateInterfaceNames();
@@ -957,7 +1383,8 @@ namespace Metasound::Editor
 				.AutoWidth()
 				[
 					SNew(STextBlock)
-					.Text(FText::FromName(InterfaceEntry.Metadata.Version.Name))
+					.Text(FText::FromName(InterfaceVersion.Name))
+					.ToolTipText(bFoundInterface && !InterfaceToAdd.Metadata.Description.IsEmpty() ? InterfaceToAdd.Metadata.Description : FText::FromName(InterfaceVersion.Name))
 				]
 			+ SHorizontalBox::Slot()
 				.Padding(2.0f)
@@ -968,7 +1395,7 @@ namespace Metasound::Editor
 					RemoveButtonWidget
 				];
 
-			EntryWidget->SetEnabled(IsGraphEditableAttribute);
+			EntryWidget->SetEnabled(IsEditableAttribute);
 			return EntryWidget;
 		};
 
@@ -996,11 +1423,11 @@ namespace Metasound::Editor
 			{
 				using namespace Frontend;
 
-				const FInterfaceRegistryKey Key = GetInterfaceRegistryKey(Version);
-				if (const IInterfaceRegistryEntry* Entry = IInterfaceRegistry::Get().FindInterfaceRegistryEntry(Key))
+				FMetasoundFrontendInterface Interface;
+				if (IInterfaceRegistry::Get().FindInterface(Version, Interface))
 				{
 					auto FindClassOptionsPredicate = [&ClassName](const FMetasoundFrontendInterfaceUClassOptions& Options) { return Options.ClassPath == ClassName; };
-					if (const FMetasoundFrontendInterfaceUClassOptions* Options = Entry->GetInterface().Metadata.UClassOptions.FindByPredicate(FindClassOptionsPredicate))
+					if (const FMetasoundFrontendInterfaceUClassOptions* Options = Interface.Metadata.UClassOptions.FindByPredicate(FindClassOptionsPredicate))
 					{
 						return Options->bIsModifiable;
 					}
@@ -1015,14 +1442,14 @@ namespace Metasound::Editor
 			const TSet<FMetasoundFrontendVersion>& InheritedInterfaces = Builder->GetBuilder().GetConstDocumentChecked().Interfaces;
 			Algo::TransformIf(InheritedInterfaces, ImplementedInterfaceNames, CanAddOrRemoveInterface, GetVersionName);
 
-			TArray<FMetasoundFrontendInterface> Interfaces = Frontend::ISearchEngine::Get().FindAllInterfaces();
-			for (const FMetasoundFrontendInterface& Interface : Interfaces)
+			TArray<FMetasoundFrontendVersion> InterfaceVersions = Frontend::ISearchEngine::Get().FindAllInterfaceVersions();
+			for (const FMetasoundFrontendVersion& Version : InterfaceVersions)
 			{
-				if (!ImplementedInterfaceNames.Contains(Interface.Metadata.Version.Name))
+				if (!ImplementedInterfaceNames.Contains(Version.Name))
 				{
-					if (CanAddOrRemoveInterface(Interface.Metadata.Version))
+					if (CanAddOrRemoveInterface(Version))
 					{
-						FString Name = Interface.Metadata.Version.Name.ToString();
+						FString Name = Version.Name.ToString();
 						AddableInterfaceNames.Add(MakeShared<FString>(MoveTemp(Name)));
 					}
 				}

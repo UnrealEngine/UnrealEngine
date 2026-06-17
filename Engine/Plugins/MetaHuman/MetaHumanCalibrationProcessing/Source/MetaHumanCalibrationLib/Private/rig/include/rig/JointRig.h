@@ -33,7 +33,7 @@ public:
 
 public:
     JointRig() {}
-    virtual ~JointRig() {}
+    virtual ~JointRig() = default;
 
     JointRig(JointRig&) = delete;
     JointRig& operator=(const JointRig&) = delete;

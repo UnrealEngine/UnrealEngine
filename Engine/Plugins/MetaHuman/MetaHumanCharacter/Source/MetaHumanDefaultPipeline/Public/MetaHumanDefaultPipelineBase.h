@@ -16,9 +16,11 @@
 
 #include "MetaHumanDefaultPipelineBase.generated.h"
 
+#define UE_API METAHUMANDEFAULTPIPELINE_API
+
 class AActor;
 class ITargetPlatform;
-class UMetaHumanCharacterInstance;
+class UMetaHumanInstance;
 class UMetaHumanCharacterPalette;
 
 USTRUCT()
@@ -73,21 +75,15 @@ public:
  * 
  * Contains shared functionality for building simple MetaHumans.
  */
-UCLASS(Abstract)
-class METAHUMANDEFAULTPIPELINE_API UMetaHumanDefaultPipelineBase : public UMetaHumanCollectionPipeline
+UCLASS(Abstract, MinimalAPI, meta=(MetaHumanCreatorOnly))
+class UMetaHumanDefaultPipelineBase : public UMetaHumanCollectionPipeline
 {
 	GENERATED_BODY()
 
 public:
 	UMetaHumanDefaultPipelineBase();
 
-	virtual void AssembleCollection(
-		TNotNull<const UMetaHumanCollection*> Collection,
-		EMetaHumanCharacterPaletteBuildQuality Quality,
-		const TArray<FMetaHumanPipelineSlotSelectionData>& SlotSelections,
-		const FInstancedStruct& AssemblyInput,
-		TNotNull<UObject*> OuterForGeneratedObjects,
-		const FOnAssemblyComplete& OnComplete) const override;
+	virtual void AssembleCollection(const FAssembleCollectionParams& Params, const FOnAssemblyComplete& OnComplete) const override;
 
 	virtual TNotNull<const UMetaHumanCharacterPipelineSpecification*> GetSpecification() const override
 	{
@@ -96,9 +92,14 @@ public:
 
 	virtual const UMetaHumanItemPipeline* GetFallbackItemPipelineForAssetType(const TSoftClassPtr<UObject>& InAssetClass) const override;
 
+	UE_API static const FName OutfitsSlotName;
+	UE_API static const FName TopGarmentSlotName;
+	UE_API static const FName BottomGarmentSlotName;
+	UE_API static const FName SkeletalMeshSlotName;
+
 private:
 	/** The specification that this pipeline implements */
-	UPROPERTY()
+	UPROPERTY(Transient)
 	TObjectPtr<UMetaHumanCharacterPipelineSpecification> Specification;
 
 	/** Default item pipeline per asset type. Used if wardrobe item doesn't have a pipeline specified */
@@ -122,3 +123,5 @@ public:
 	/** Additional modifications called after the base pipeline blueprint modification. */
 	virtual void ModifyBlueprint(TNotNull<UBlueprint*> InBlueprint) {}
 };
+
+#undef UE_API

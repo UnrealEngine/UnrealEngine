@@ -96,7 +96,10 @@ struct FLayeredMoveInstanceGroup
 	void CancelMovesByTag(FGameplayTag Tag, bool bRequireExactMatch); 
 
 	// Clears out any finished or invalid active moves and adds any queued moves to the active moves
-	UE_API void FlushMoveArrays(const FMoverTimeStep& TimeStep, UMoverBlackboard* SimBlackboard);
+	UE_API void FlushMoveArrays(const FMoverTimeStep& TimeStep, UMoverBlackboard* SimBlackboard, bool bIsAsync = false);
+
+	// Flushes move arrays using async start/end calls, then returns only moves whose logic SupportsAsync()
+	UE_API TArray<TSharedPtr<FLayeredMoveInstance>> GenerateActiveMoves_Async(const FMoverTimeStep& TimeStep, UMoverBlackboard* SimBlackboard);
 	
 protected:
 	// Helper function for gathering any residual velocity settings from layered moves that just ended

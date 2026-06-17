@@ -38,9 +38,9 @@ static FAutoConsoleVariableRef CVarEnableNavigationExperimental(
 	GEnableNavigationExperimental,
 	TEXT("If true, will use experimental navigation system"));
 
-#if WITH_SLATE_DEBUGGING
+#if WITH_SLATE_DEBUGGING || WITH_SLATE_NAVIGATION_DEBUGGING
 FHittestGrid::FDebuggingFindNextFocusableWidget FHittestGrid::OnFindNextFocusableWidgetExecuted;
-#endif //WITH_SLATE_DEBUGGING
+#endif //WITH_SLATE_DEBUGGING || WITH_SLATE_NAVIGATION_DEBUGGING
 
 //
 // Helper Functions
@@ -171,13 +171,22 @@ FHittestGrid::FHittestGrid()
 	, GridOrigin(0, 0)
 	, GridSize(0, 0)
 	, CurrentUserIndex(INDEX_NONE)
+	, PaintToHitTestTransform() // Default identity
 #if WITH_SLATE_DEBUGGING
 	, LastNavigationMethod()
 #endif
 {
 }
 
-TArray<FWidgetAndPointer> FHittestGrid::GetBubblePath(UE::Slate::FDeprecateVector2DParameter DesktopSpaceCoordinate, float CursorRadius, bool bIgnoreEnabledStatus, int32 UserIndex)
+bool FHittestGrid::IsWidgetDataInLayerRange(const FWidgetData& WidgetData, const TInterval<int32>& LayerRange)
+{
+	// top 32 bits are InBatchPriorityGroup, which we don't worry about
+	int32 WidgetLayer = static_cast<int32>(WidgetData.PrimarySort);
+	
+	return LayerRange.Min <= WidgetLayer && LayerRange.Max > WidgetLayer;
+}
+
+TArray<FWidgetAndPointer> FHittestGrid::GetBubblePath(UE::Slate::FDeprecateVector2DParameter DesktopSpaceCoordinate, float CursorRadius, bool bIgnoreEnabledStatus, int32 UserIndex, TInterval<int32> LayerRange)
 {
 	checkSlow(IsInGameThread());
 
@@ -208,11 +217,15 @@ TArray<FWidgetAndPointer> FHittestGrid::GetBubblePath(UE::Slate::FDeprecateVecto
 					FGeometry DesktopSpaceGeometry = CurWidget->GetPaintSpaceGeometry();
 					DesktopSpaceGeometry.AppendTransform(FSlateLayoutTransform(GridOrigin - GridWindowOrigin));
 
-					Path.Emplace(FArrangedWidget(CurWidget.ToSharedRef(), DesktopSpaceGeometry));
+					if(IsWidgetDataInLayerRange(BestHitWidgetData, LayerRange))
+					{
+						Path.Emplace(FArrangedWidget(CurWidget.ToSharedRef(), DesktopSpaceGeometry));
+					}
+					
 					CurWidget = CurWidget->Advanced_GetPaintParentWidget();
 				}
 
-				if (!Path.Last().Widget->Advanced_IsWindow())
+				if (Path.IsEmpty() || !Path.Last().Widget->Advanced_IsWindow())
 				{
 					return TArray<FWidgetAndPointer>();
 				}
@@ -242,7 +255,7 @@ TArray<FWidgetAndPointer> FHittestGrid::GetBubblePath(UE::Slate::FDeprecateVecto
 						Path.Append(MoveTemp(BubblePathExtension));
 					}
 				}
-	
+
 				return Path;
 			}
 		}
@@ -260,7 +273,7 @@ bool FHittestGrid::SetHittestArea(const UE::Slate::FDeprecateVector2DParameter& 
 	{
 		GridSize = HittestDimensions;
 		NumCells = FIntPoint(FMath::CeilToInt(GridSize.X / CellSize.X), FMath::CeilToInt(GridSize.Y / CellSize.Y));
-		
+
 		const int32 NewTotalCells = NumCells.X * NumCells.Y;
 		if (NewTotalCells < 0)
 		{
@@ -332,21 +345,21 @@ namespace UE::Slate::Private
 	}
 }
 
-#if WITH_SLATE_DEBUGGING
+#if WITH_SLATE_DEBUGGING || WITH_SLATE_NAVIGATION_DEBUGGING
 namespace HittestGridDebuggingText
 {
-	static FText Valid = LOCTEXT("StateValid", "Valid"); //~ The widget is valid will be consider as the result
-	static FText NotCompatibleWithUserIndex = LOCTEXT("StateNotCompatibleWithUserIndex", "User Index not compatible"); //~ The widget is not compatible with the requested user index
-	static FText DoesNotIntersect = LOCTEXT("StateDoesNotIntersect", "Does not intersect"); //~ The widget rect is not in the correct direction or is not intersecting with the "swept" rectangle
-	static FText PreviousWidgetIsBetter = LOCTEXT("StatePreviousWidgetIsBetter", "Previous Widget was better"); //~ The widget would be valid but the previous valid is closer
-	static FText NotADescendant = LOCTEXT("StateNotADescendant", "Not a descendant"); //~ We have a non escape boundary condition and the widget isn't a descendant of our boundary
-	static FText Disabled = LOCTEXT("StateNotEnabled", "Disabled"); //~ The widget is not enabled
-	static FText ParentDisabled = LOCTEXT("StateParentNotEnabled", "ParentDisabled"); //~ A parent of the widget is disabled
-	static FText DoesNotSuportKeyboardFocus = LOCTEXT("StateDoesNotSuportKeyboardFocus", "Keyboard focus unsupported"); //~ THe widget does not support keyboard focus
+	/*extern*/ const FText Valid = LOCTEXT("StateValid", "Valid"); //~ The widget is valid will be consider as the result
+	/*extern*/ const FText NotCompatibleWithUserIndex = LOCTEXT("StateNotCompatibleWithUserIndex", "User Index not compatible"); //~ The widget is not compatible with the requested user index
+	/*extern*/ const FText DoesNotIntersect = LOCTEXT("StateDoesNotIntersect", "Does not intersect"); //~ The widget rect is not in the correct direction or is not intersecting with the "swept" rectangle
+	/*extern*/ const FText PreviousWidgetIsBetter = LOCTEXT("StatePreviousWidgetIsBetter", "Previous Widget was better"); //~ The widget would be valid but the previous valid is closer
+	/*extern*/ const FText NotADescendant = LOCTEXT("StateNotADescendant", "Not a descendant"); //~ We have a non escape boundary condition and the widget isn't a descendant of our boundary
+	/*extern*/ const FText Disabled = LOCTEXT("StateNotEnabled", "Disabled"); //~ The widget is not enabled
+	/*extern*/ const FText ParentDisabled = LOCTEXT("StateParentNotEnabled", "ParentDisabled"); //~ A parent of the widget is disabled
+	/*extern*/ const FText DoesNotSuportKeyboardFocus = LOCTEXT("StateDoesNotSuportKeyboardFocus", "Keyboard focus unsupported"); //~ THe widget does not support keyboard focus
 }
-	#define AddToNextFocusableWidgetCondidateDebugResults(Candidate, Result) { if (IntermediateResultsPtr) { IntermediateResultsPtr->Emplace((Candidate), (Result)); } }
+#define AddToNextFocusableWidgetCondidateDebugResults(Candidate, Result) { if (IntermediateResultsPtr) { IntermediateResultsPtr->Emplace((Candidate), (Result)); } }
 #else
-	#define AddToNextFocusableWidgetCondidateDebugResults(Candidate, Result) CA_ASSUME(Candidate)
+#define AddToNextFocusableWidgetCondidateDebugResults(Candidate, Result) CA_ASSUME(Candidate)
 #endif
 
 template<typename TCompareFunc, typename TSourceSideFunc, typename TDestSideFunc>
@@ -420,11 +433,30 @@ TSharedPtr<SWidget> FHittestGrid::FindFocusableWidget(FSlateRect WidgetRect, con
 					continue;
 				}
 
-				// If this found widget isn't closer then the previously found widget then keep looking.
-				if (BestWidget.IsValid() && !CompareFunc(DestSideFunc(BestWidgetRect), DestSideFunc(TestCandidateRect)))
+				if (BestWidget.IsValid())
 				{
-					AddToNextFocusableWidgetCondidateDebugResults(TestWidget, HittestGridDebuggingText::PreviousWidgetIsBetter);
-					continue;
+					const float BestDestSide = DestSideFunc(BestWidgetRect);
+					const float TestDestSide = DestSideFunc(TestCandidateRect);
+
+					// If the test candidate is further on the navigation axis, keep the current best.
+					if (!CompareFunc(BestDestSide, TestDestSide))
+					{
+						AddToNextFocusableWidgetCondidateDebugResults(TestWidget, HittestGridDebuggingText::PreviousWidgetIsBetter);
+						continue;
+					}
+
+					// Equidistant on the navigation axis: prefer the candidate whose center
+					// is closest to the source center.
+					if (CompareFunc(TestDestSide, BestDestSide))
+					{
+						const float BestDistSq = FVector2f::DistSquared(WidgetRect.GetCenter(), BestWidgetRect.GetCenter());
+						const float TestDistSq = FVector2f::DistSquared(WidgetRect.GetCenter(), TestCandidateRect.GetCenter());
+						if (TestDistSq >= BestDistSq)
+						{
+							AddToNextFocusableWidgetCondidateDebugResults(TestWidget, HittestGridDebuggingText::PreviousWidgetIsBetter);
+							continue;
+						}
+					}
 				}
 
 				// If we have a non escape boundary condition and this widget isn't a descendant of our boundary condition widget then it's invalid so we keep looking.
@@ -441,7 +473,7 @@ TSharedPtr<SWidget> FHittestGrid::FindFocusableWidget(FSlateRect WidgetRect, con
 					AddToNextFocusableWidgetCondidateDebugResults(TestWidget, HittestGridDebuggingText::Disabled);
 					continue;
 				}
-				
+
 				if (!TestWidget->SupportsKeyboardFocus())
 				{
 					AddToNextFocusableWidgetCondidateDebugResults(TestWidget, HittestGridDebuggingText::DoesNotSuportKeyboardFocus);
@@ -494,7 +526,7 @@ TSharedPtr<SWidget> FHittestGrid::FindFocusableWidget(FSlateRect WidgetRect, con
 			// Make sure all parents of the chosen widget are enabled before returning.
 			// Note that IsParentsEnabled is a costly function. We call it here as the last step to minimize the number of calls to it.
 			if (!UE::Slate::Private::IsParentsEnabled(BestWidget.Get()))
-			{	
+			{
 				// Find the next best widget because this one has disabled parents.
 				DisabledDestinations->Add(BestWidget);
 				return FindFocusableWidget(WidgetRect, SweptRect, AxisIndex, Increment, Direction, NavigationReply, CompareFunc, SourceSideFunc, DestSideFunc, UserIndex, IntermediateResultsPtr, DisabledDestinations);
@@ -554,7 +586,7 @@ TSharedPtr<SWidget> FHittestGrid::FindNextFocusableWidgetDefault(const FArranged
 
 	TSharedPtr<SWidget> Widget = TSharedPtr<SWidget>();
 
-#if WITH_SLATE_DEBUGGING
+#if WITH_SLATE_DEBUGGING || WITH_SLATE_NAVIGATION_DEBUGGING
 	TArray<FDebuggingFindNextFocusableWidgetArgs::FWidgetResult> IntermediateResults;
 	TArray<FDebuggingFindNextFocusableWidgetArgs::FWidgetResult>* IntermediateResultsPtr = OnFindNextFocusableWidgetExecuted.IsBound() ? &IntermediateResults : nullptr;
 #else
@@ -614,10 +646,10 @@ TSharedPtr<SWidget> FHittestGrid::FindNextFocusableWidgetDefault(const FArranged
 		break;
 	}
 
-#if WITH_SLATE_DEBUGGING
+#if WITH_SLATE_DEBUGGING || WITH_SLATE_NAVIGATION_DEBUGGING
 	if (IntermediateResultsPtr)
 	{
-		FDebuggingFindNextFocusableWidgetArgs Args {StartingWidget, Direction, NavigationReply, RuleWidget, UserIndex, Widget , MoveTemp(*IntermediateResultsPtr)};
+		FDebuggingFindNextFocusableWidgetArgs Args{ StartingWidget, Direction, NavigationReply, RuleWidget, UserIndex, Widget , MoveTemp(*IntermediateResultsPtr) };
 		OnFindNextFocusableWidgetExecuted.Broadcast(this, Args);
 	}
 #endif
@@ -654,13 +686,13 @@ TSharedPtr<SWidget> FHittestGrid::FindNextFocusableWidgetExperimental(const FArr
 		return TSharedPtr<SWidget>();
 	}
 
-#if WITH_SLATE_DEBUGGING
+#if WITH_SLATE_DEBUGGING || WITH_SLATE_NAVIGATION_DEBUGGING
 	TArray<FDebuggingFindNextFocusableWidgetArgs::FWidgetResult> IntermediateResults;
 	TArray<FDebuggingFindNextFocusableWidgetArgs::FWidgetResult>* IntermediateResultsPtr = OnFindNextFocusableWidgetExecuted.IsBound() ? &IntermediateResults : nullptr;
 #else
 	TArray<FDebuggingFindNextFocusableWidgetArgs::FWidgetResult>* IntermediateResultsPtr = nullptr;
 #endif
-	
+
 	TSharedPtr<SWidget> NextFocusedWidget;
 	TInstancedStruct<FNavigationMethod> NavigationMethod = GetNavigationMethod(StartingWidget);
 	if (NavigationMethod.IsValid())
@@ -679,12 +711,17 @@ TSharedPtr<SWidget> FHittestGrid::FindNextFocusableWidgetExperimental(const FArr
 	FNavigationRoutingParams RoutingParams(StartingWidget.Widget, NextFocusedWidget, this, NavigationReply, UserIndex);
 	NextFocusedWidget = FNavigationRouting::RouteNavigationFocus(RoutingParams);
 
-#if WITH_SLATE_DEBUGGING
+#if WITH_SLATE_DEBUGGING || WITH_SLATE_NAVIGATION_DEBUGGING
 	if (IntermediateResultsPtr)
 	{
-		FDebuggingFindNextFocusableWidgetArgs Args {StartingWidget, Direction, NavigationReply, RuleWidget, UserIndex, NextFocusedWidget, MoveTemp(*IntermediateResultsPtr)};
+		FDebuggingFindNextFocusableWidgetArgs Args{ StartingWidget, Direction, NavigationReply, RuleWidget, UserIndex, NextFocusedWidget, MoveTemp(*IntermediateResultsPtr) };
 		OnFindNextFocusableWidgetExecuted.Broadcast(this, Args);
 	}
+
+	
+#endif
+
+#if WITH_SLATE_DEBUGGING
 	
 	if (GSlateNavigationDebugging && NavigationMethod.IsValid())
 	{
@@ -705,9 +742,8 @@ FSlateRect FHittestGrid::GetWidgetRenderBoundingRect(const TSharedPtr<SWidget>& 
 	{
 		return FSlateRect();
 	}
-	FGeometry WidgetGeo = Widget->GetPaintSpaceGeometry();
-	WidgetGeo.AppendTransform(FSlateLayoutTransform(-GridWindowOrigin));
-	return WidgetGeo.GetRenderBoundingRect();
+
+	return Widget->GetHitTestBoundingRect().OffsetBy(-GridWindowOrigin);
 }
 
 FIntPoint FHittestGrid::GetCellCoordinate(UE::Slate::FDeprecateVector2DParameter Position) const
@@ -730,19 +766,19 @@ bool FHittestGrid::IsValidCellCoord(const int32 XCoord, const int32 YCoord) cons
 void FHittestGrid::AddGrid(const TSharedRef<const FHittestGrid>& OtherGrid)
 {
 	auto GetCollapsedHittestGrid_NoTests = [](const FHittestGrid* HittestGrid, FCollapsedHittestGridArray& OutResult)
-	{
-		OutResult.Add(HittestGrid);
-		for (int32 Index = 0; Index < OutResult.Num(); ++Index)
 		{
-			for (const FAppendedGridData& AppendedGridData : OutResult[Index]->AppendedGridArray)
+			OutResult.Add(HittestGrid);
+			for (int32 Index = 0; Index < OutResult.Num(); ++Index)
 			{
-				if (const TSharedPtr<const FHittestGrid> Grid = AppendedGridData.Grid.Pin())
+				for (const FAppendedGridData& AppendedGridData : OutResult[Index]->AppendedGridArray)
 				{
-					OutResult.Add(Grid.Get());
+					if (const TSharedPtr<const FHittestGrid> Grid = AppendedGridData.Grid.Pin())
+					{
+						OutResult.Add(Grid.Get());
+					}
 				}
 			}
-		}
-	};
+		};
 
 	const bool bIsContains = AppendedGridArray.ContainsByPredicate([OtherGrid](const FAppendedGridData& Other) { return Other.Grid == OtherGrid; });
 	if (ensure(CanBeAppended(&OtherGrid.Get())))
@@ -801,6 +837,15 @@ void FHittestGrid::RemoveGrid(const SWidget* OtherGridOwner)
 	}
 }
 
+void FHittestGrid::SetPaintToHitTestTransform(const FSlateRenderTransform& InTransform)
+{
+	PaintToHitTestTransform = InTransform;
+	if (PaintToHitTestTransform.IsSet() && PaintToHitTestTransform.GetValue().IsIdentity())
+	{
+		PaintToHitTestTransform = TOptional<FSlateRenderTransform>();
+	}
+}
+
 bool FHittestGrid::CanBeAppended(const FHittestGrid* OtherGrid) const
 {
 	return OtherGrid && OtherGrid->Owner && this != OtherGrid && SameSize(OtherGrid);
@@ -828,7 +873,19 @@ void FHittestGrid::AddWidget(const SWidget* InWidget, int32 InBatchPriorityGroup
 	GridSpaceGeometry.AppendTransform(FSlateLayoutTransform(-GridWindowOrigin));
 
 	// Currently using grid offset because the grid covers all desktop space.
-	const FSlateRect BoundingRect = GridSpaceGeometry.GetRenderBoundingRect();
+	FSlateRect BoundingRect = GridSpaceGeometry.GetRenderBoundingRect();
+
+	if (PaintToHitTestTransform.IsSet())
+	{
+		// Ensure the cells check correspond to the hittest to paint remapping
+		const FSlateRotatedRect WindowOrientedClipRect = TransformRect(
+			Concatenate(
+				Inverse(GridSpaceGeometry.GetAccumulatedLayoutTransform()),
+				Concatenate(GridSpaceGeometry.GetAccumulatedRenderTransform(), PaintToHitTestTransform.GetValue())),
+			FSlateRotatedRect(GridSpaceGeometry.GetLayoutBoundingRect())
+		);
+		BoundingRect = WindowOrientedClipRect.ToBoundingRect();
+	}
 
 	// Starting and ending cells covered by this widget.	
 	const FIntPoint UpperLeftCell = GetCellCoordinate(BoundingRect.GetTopLeft());
@@ -991,12 +1048,27 @@ FHittestGrid::FIndexAndDistance FHittestGrid::GetHitIndexFromCellIndex(const FGr
 				if (bPointInsideClipMasks)
 				{
 					// Compute the render space clipping rect (FGeometry exposes a layout space clipping rect).
-					const FSlateRotatedRect WindowOrientedClipRect = TransformRect(
-						Concatenate(
-							Inverse(TestGeometry.GetAccumulatedLayoutTransform()),
-							TestGeometry.GetAccumulatedRenderTransform()),
-						FSlateRotatedRect(TestGeometry.GetLayoutBoundingRect())
-					);
+					FSlateRotatedRect WindowOrientedClipRect;
+					if (WidgetIndexes[i].GetGrid()->PaintToHitTestTransform.IsSet())
+					{
+						// If the hittestgrid contains an additional hittest rotation, apply this.
+						const FTransform2D GridPaintToHitTestTransform = WidgetIndexes[i].GetGrid()->PaintToHitTestTransform.GetValue();
+						WindowOrientedClipRect = TransformRect(
+							Concatenate(
+								Inverse(TestGeometry.GetAccumulatedLayoutTransform()),
+								Concatenate(TestGeometry.GetAccumulatedRenderTransform(), GridPaintToHitTestTransform)),
+							FSlateRotatedRect(TestGeometry.GetLayoutBoundingRect())
+						);
+					}
+					else
+					{
+						WindowOrientedClipRect = TransformRect(
+							Concatenate(
+								Inverse(TestGeometry.GetAccumulatedLayoutTransform()),
+								TestGeometry.GetAccumulatedRenderTransform()),
+							FSlateRotatedRect(TestGeometry.GetLayoutBoundingRect())
+						);
+					}
 
 					if (IsOverlappingSlateRotatedRect(WindowSpaceCoordinate, Params.Radius, WindowOrientedClipRect))
 					{
@@ -1142,13 +1214,13 @@ void FHittestGrid::LogGrid() const
 
 	TempString += "\n";
 
-	UE_LOG(LogHittestDebug, Warning, TEXT("\n%s"), *TempString);
+	UE_LOGF(LogHittestDebug, Warning, "\n%ls", *TempString);
 
 	for (TSparseArray<FWidgetData>::TConstIterator It(WidgetArray); It; ++It)
 	{
 		const FWidgetData& CurWidgetData = *It;
 		const TSharedPtr<SWidget> CachedWidget = CurWidgetData.GetWidget();
-		UE_LOG(LogHittestDebug, Warning, TEXT("  [%d][%lld] => %s @ %s"),
+		UE_LOGF(LogHittestDebug, Warning, "  [%d][%lld] => %ls @ %ls",
 			It.GetIndex(),
 			CurWidgetData.PrimarySort,
 			CachedWidget.IsValid() ? *CachedWidget->ToString() : TEXT("Invalid Widget"),
@@ -1169,7 +1241,7 @@ constexpr FLinearColor GetUserColorFromIndex(int32 Index)
 	case 3:
 		return FLinearColor::Yellow;
 	default:
-		return FLinearColor::White;
+		return FLinearColor::Transparent;
 	}
 };
 
@@ -1204,7 +1276,7 @@ void FHittestGrid::DisplayGrid(int32 InLayer, const FGeometry& AllottedGeometry,
 					CachedWidget->GetPaintSpaceGeometry().ToPaintGeometry(),
 					Brush,
 					ESlateDrawEffect::None,
-					GetUserColorFromIndex(CurWidgetData.UserIndex)
+					GetUserColorFromIndex(CurWidgetData.UserIndex).CopyWithNewOpacity(.005f)
 				);
 			}
 		}

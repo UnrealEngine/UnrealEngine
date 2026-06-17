@@ -61,20 +61,20 @@ struct FAuthDesc
 };
 
 // Query OIDC/OAuth2 configuration via HTTP
-TResult<FOpenIdConfig> GetOpenIdConfig(const FAuthDesc& AuthDesc);
+TResult<FOpenIdConfig> GetOpenIdConfig(const FAuthDesc& AuthDesc, uint32 RecvTimeoutSeconds);
 
 // Perform the complete authentication flow:
 // - Attempt use stored refresh token first
 // - If refresh is not possible, use PKCE Authentication flow to get new tokens
 // - Save refresh token in user directory for future use
 // - Skips acquiring new token if remaining valid time is above RefreshThreshold (in seconds, 5 minutes by default)
-TResult<FAuthToken> Authenticate(const FAuthDesc& AuthDesc, int32 RefreshThreshold = 300);
+TResult<FAuthToken> Authenticate(const FAuthDesc& AuthDesc, uint32 RecvTimeoutSeconds, int32 RefreshThreshold = 300);
 
 // Auth utility functions
 
-TResult<FAuthToken> AcquireAuthToken(const FAuthDesc& AuthDesc, const FOpenIdConfig& OpenIdConfig);
-TResult<FAuthToken> RefreshAuthToken(const FAuthDesc& AuthDesc, const FOpenIdConfig& OpenIdConfig, const FAuthToken& PreviousToken);
-TResult<FAuthToken> RefreshOrAcquireToken(const FAuthDesc& AuthDesc, const FOpenIdConfig& OpenIdConfig, const FAuthToken& PreviousToken);
+TResult<FAuthToken> AcquireAuthToken(const FAuthDesc& AuthDesc, uint32 RecvTimeoutSeconds, const FOpenIdConfig& OpenIdConfig);
+TResult<FAuthToken> RefreshAuthToken(const FAuthDesc& AuthDesc, uint32 RecvTimeoutSeconds, const FOpenIdConfig& OpenIdConfig, const FAuthToken& PreviousToken);
+TResult<FAuthToken> RefreshOrAcquireToken(const FAuthDesc& AuthDesc, uint32 RecvTimeoutSeconds, const FOpenIdConfig& OpenIdConfig, const FAuthToken& PreviousToken);
 
 struct FAuthUserInfo
 {
@@ -85,9 +85,9 @@ struct FAuthUserInfo
 	std::string FamilyName;
 	std::string Email;
 };
-TResult<FAuthUserInfo> GetUserInfo(FHttpConnection& HttpConnection, const FAuthDesc& AuthDesc, const FAuthToken& AuthToken);
+TResult<FAuthUserInfo> GetUserInfo(FHttpConnection& HttpConnection, const FAuthDesc& AuthDesc, const FOpenIdConfig& OpenIdConfig, const FAuthToken& AuthToken);
 
-std::string GenerateTokenId(const FRemoteDesc& RemoteDesc);
+std::string GenerateTokenId(const FAuthDesc& RemoteDesc);
 
 bool				SaveAuthToken(const FPath& Path, const FAuthToken& AuthToken);
 TResult<FAuthToken> LoadAuthToken(const FPath& Path);

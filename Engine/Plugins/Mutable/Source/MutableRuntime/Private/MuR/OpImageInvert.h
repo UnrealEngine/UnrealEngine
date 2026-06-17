@@ -10,7 +10,7 @@
 
 namespace UE::Mutable::Private
 {
-	/** Invert the colour (RGB or L) components of an image. Leave alpha untouched. */
+	/** Invert the color (RGB or L) components of an image. Leave alpha untouched. */
 	template<bool bUseVectorImpl = false>
 	inline void ImageInvert(FImage* AImage)
 	{

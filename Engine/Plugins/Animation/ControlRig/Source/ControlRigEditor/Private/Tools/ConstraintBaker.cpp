@@ -297,6 +297,49 @@ void FConstraintBaker::Bake(UWorld* InWorld,
 	{
 		return;
 	}
+
+	// get transform channels
+	const TArrayView<FMovieSceneFloatChannel*> FloatTransformChannels = Handle->GetFloatChannels(ConstraintSections.ChildTransformSection);
+	const TArrayView<FMovieSceneDoubleChannel*> DoubleTransformChannels = Handle->GetDoubleChannels(ConstraintSections.ChildTransformSection);
+
+	const FMovieSceneConstraintChannel& ConstraintChannel = ConstraintSections.ActiveChannel->ActiveChannel;
+	const bool bIsInfinite = ConstraintChannel.IsInfinite();
+
+	TArray<FFrameNumber> FramesToCompensate;
+	TArray<FTransform> TransformsToCompensate;
+	if (bIsInfinite)
+	{
+		if (FloatTransformChannels.Num() > 0)
+		{
+			FMovieSceneConstraintChannelHelper::GetFramesWithinActiveState(ConstraintChannel, FloatTransformChannels, FramesToCompensate);
+		}
+		else
+		{
+			FMovieSceneConstraintChannelHelper::GetFramesWithinActiveState(ConstraintChannel, DoubleTransformChannels, FramesToCompensate);
+		}
+
+		// remove frames to bake
+		if (!FramesToCompensate.IsEmpty())
+		{
+			const TSet<FFrameNumber> SetFramesToBake(FramesToBake);
+			for (int32 Index = FramesToCompensate.Num()-1; Index >= 0; --Index)
+			{
+				if (SetFramesToBake.Contains(FramesToCompensate[Index]))
+				{
+					FramesToCompensate.RemoveAt(Index);
+				}
+			}
+		}
+
+		// compute compensation
+		if (!FramesToCompensate.IsEmpty())
+		{
+			FCompensationEvaluator EvaluatorForCompensation(InConstraint);
+			const FCompensationEvaluator::FEvalParameters EvalParamsForCompensation(InSequencer, FramesToCompensate);
+			EvaluatorForCompensation.ComputeLocalTransformsBeforeDeletion(InWorld, EvalParamsForCompensation);
+			TransformsToCompensate = MoveTemp(EvaluatorForCompensation.ChildLocals);
+		}
+	}
 	
 	ConstraintSections.ConstraintSection->Modify();
 
@@ -305,10 +348,6 @@ void FConstraintBaker::Bake(UWorld* InWorld,
 	const TArrayView<const FFrameNumber> ConstraintFrames = ConstraintChannelData.GetTimes();
 	const TArray<bool> PreviousConstraintValues(ConstraintChannelData.GetValues());
 	
-	// get transform channels
-	const TArrayView<FMovieSceneFloatChannel*> FloatTransformChannels = Handle->GetFloatChannels(ConstraintSections.ChildTransformSection);
-	const TArrayView<FMovieSceneDoubleChannel*> DoubleTransformChannels = Handle->GetDoubleChannels(ConstraintSections.ChildTransformSection);
-
 	EMovieSceneKeyInterpolation KeyType = InSequencer->GetKeyInterpolation();
 
 	for (int32 Index = 0; Index < ConstraintFrames.Num(); ++Index)
@@ -371,6 +410,12 @@ void FConstraintBaker::Bake(UWorld* InWorld,
 		TRange<FFrameNumber> Range(InSettings.GetValue().StartFrame, InSettings.GetValue().EndFrame);
 		Param.Range = Range;
 		MovieSceneToolHelpers::OptimizeSection(Param, ConstraintSections.ConstraintSection);
+	}
+
+	// add compensation keys outside the baking range when infinite
+	if (bIsInfinite && !FramesToCompensate.IsEmpty() && FramesToCompensate.Num() == TransformsToCompensate.Num())
+	{
+		ConstraintSections.Interface->AddHandleTransformKeys(InSequencer, Handle, FramesToCompensate, TransformsToCompensate, Channels);
 	}
 
 	// remove useless constraint keys

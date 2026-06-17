@@ -37,8 +37,8 @@ void SWarningOrErrorBox::Construct(const FArguments& InArgs)
 
 			+SHorizontalBox::Slot()
 			.AutoWidth()
-			.VAlign(VAlign_Center)
-			.HAlign(HAlign_Right)
+			.VAlign(InArgs._ContentVAlign)
+			.HAlign(InArgs._ContentHAlign)
 			[
 				InArgs._Content.Widget
 			]

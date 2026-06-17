@@ -29,11 +29,11 @@ struct FRigUnit_GetControlBool : public FRigUnit
 	UPROPERTY(meta = (Input, CustomWidget = "ControlName" ))
 	FName Control;
 
-	// The current bool of the given bone - or identity in case it wasn't found.
+	// The current bool of the given control - or identity in case it wasn't found.
 	UPROPERTY(meta=(Output))
 	bool BoolValue;
 
-	// Used to cache the internally used bone index
+	// Used to cache the internally used control index
 	UPROPERTY()
 	FCachedRigElement CachedControlIndex;
 };
@@ -74,13 +74,12 @@ struct FRigUnit_GetControlFloat : public FRigUnit
 	UPROPERTY(meta = (Output, UIMin = "0.0", UIMax = "1.0"))
 	float Maximum;
 
-	// Used to cache the internally used bone index
+	// Used to cache the internally used control index
 	UPROPERTY()
 	FCachedRigElement CachedControlIndex;
 };
-
 /**
- * GetControlFloat is used to retrieve a single Integer from a hierarchy.
+ * GetControlInteger is used to retrieve a single Integer from a hierarchy.
  */
 USTRUCT(meta=(DisplayName="Get Control Integer", Category="Controls", DocumentationPolicy = "Strict", Keywords="GetControlInteger,GetControlEnum", TemplateName="GetControlValue", NodeColor="0.462745, 1,0, 0.329412", Varying))
 struct FRigUnit_GetControlInteger : public FRigUnit
@@ -115,7 +114,7 @@ struct FRigUnit_GetControlInteger : public FRigUnit
 	UPROPERTY(meta = (Output))
 	int32 Maximum;
 
-	// Used to cache the internally used bone index
+	// Used to cache the internally used control index
 	UPROPERTY()
 	FCachedRigElement CachedControlIndex;
 };
@@ -156,7 +155,7 @@ struct FRigUnit_GetControlVector2D : public FRigUnit
 	UPROPERTY(meta = (Output))
 	FVector2D Maximum;
 
-	// Used to cache the internally used bone index
+	// Used to cache the internally used control index
 	UPROPERTY()
 	FCachedRigElement CachedControlIndex;
 };
@@ -205,7 +204,7 @@ struct FRigUnit_GetControlVector : public FRigUnit
 	UPROPERTY(meta = (Output))
 	FVector Maximum;
 
-	// Used to cache the internally used bone index
+	// Used to cache the internally used control index
 	UPROPERTY()
 	FCachedRigElement CachedControlIndex;
 };
@@ -255,7 +254,44 @@ struct FRigUnit_GetControlRotator : public FRigUnit
 	UPROPERTY(meta = (Output))
 	FRotator Maximum;
 
-	// Used to cache the internally used bone index
+	// Used to cache the internally used control index
+	UPROPERTY()
+	FCachedRigElement CachedControlIndex;
+};
+
+/**
+ * This node provides access to the preferred euler angles provided by Sequencer.
+ */
+USTRUCT(meta=(DisplayName="Get Euler Angles From Animation", Category="Controls", DocumentationPolicy = "Strict", Keywords="GetControlRotator,PreferredEulerAngles", TemplateName="GetControlValue", NodeColor="0.462745, 1,0, 0.329412", Varying))
+struct FRigUnit_GetControlPreferredEulerAngles : public FRigUnit
+{
+	GENERATED_BODY()
+
+	FRigUnit_GetControlPreferredEulerAngles()
+		: Angles(FVector::ZeroVector)
+		, RotationOrder(FRigPreferredEulerAngles::DefaultRotationOrder)
+		, CachedControlIndex(FCachedRigElement())
+	{
+	}
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	/**
+	 * The name of the Control to retrieve the rotation for.
+	 */
+	UPROPERTY(meta = (Input, CustomWidget = "ControlName" ))
+	FName Control;
+
+	// The euler angles provided by sequencer
+	UPROPERTY(meta=(Output))
+	FVector Angles;
+
+	// The rotation order used to represent the rotation
+	UPROPERTY(meta = (Output))
+	EEulerRotationOrder RotationOrder;
+
+	// Used to cache the internally used control index
 	UPROPERTY()
 	FCachedRigElement CachedControlIndex;
 };
@@ -304,7 +340,7 @@ struct FRigUnit_GetControlTransform : public FRigUnit
 	UPROPERTY(meta = (Output))
 	FTransform Maximum;
 
-	// Used to cache the internally used bone index
+	// Used to cache the internally used control index
 	UPROPERTY()
 	FCachedRigElement CachedControlIndex;
 };

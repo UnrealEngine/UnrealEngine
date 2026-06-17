@@ -24,7 +24,7 @@ int32 UFixupNeedsLoadForEditorGameCommandlet::InitializeResaveParameters(const T
 	// We need ResaveClasses to be specified, otherwise we won't know what to update
 	if (Result == 0 && !ResaveClasses.Num())
 	{
-		UE_LOG(LogContentCommandlet, Error, TEXT("FixupNeedsLoadForEditorGame commandlet requires at least one resave class name. Use -RESAVECLASS=/Path/To.ClassA,/Path/To.ClassB,/Path/To.ClassC to specify resave classes."));
+		UE_LOGF(LogContentCommandlet, Error, "FixupNeedsLoadForEditorGame commandlet requires at least one resave class name. Use -RESAVECLASS=/Path/To.ClassA,/Path/To.ClassB,/Path/To.ClassC to specify resave classes.");
 		Result = 1;
 	}
 	else
@@ -42,12 +42,12 @@ int32 UFixupNeedsLoadForEditorGameCommandlet::InitializeResaveParameters(const T
 			}
 			else if (Verbosity != UResavePackagesCommandlet::ONLY_ERRORS)
 			{
-				UE_LOG(LogContentCommandlet, Warning, TEXT("Resave Class \"%s\" could not be found. Make sure the class name is valid and that it's a native class."), *ClassName);
+				UE_LOGF(LogContentCommandlet, Warning, "Resave Class \"%ls\" could not be found. Make sure the class name is valid and that it's a native class.", *ClassName);
 			}
 		}
 		if (ResaveClassNeedsLoadForEditorGameValues.Num() == 0)
 		{
-			UE_LOG(LogContentCommandlet, Error, TEXT("Got %d classes to resave but none of the exist."), ResaveClasses.Num());
+			UE_LOGF(LogContentCommandlet, Error, "Got %d classes to resave but none of the exist.", ResaveClasses.Num());
 			Result = 1;
 		}
 	}

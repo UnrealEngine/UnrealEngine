@@ -3,6 +3,6 @@
   <Option Name="RunStateGraphTests" DefaultValue="" Description="Run State Graph Tests" />
   <Property Name="TestNames" Value="$(TestNames);StateGraph" />
   <Extend Name="RunAllTests">
-    <Expand Name="DeployAndTest" Platform="Win64" TestName="StateGraph" ShortName="State Graph" TargetName="StateGraphTests" BinaryRelativePath="Engine\Binaries" ReportType="console" />
+    <Expand Name="DeployAndTest" Platform="Win64" TestName="StateGraph" ShortName="State Graph" TargetName="StateGraphTests" BinaryRelativePath="Engine\Binaries" ReportType="testdata" />
   </Extend>
 </BuildGraph>

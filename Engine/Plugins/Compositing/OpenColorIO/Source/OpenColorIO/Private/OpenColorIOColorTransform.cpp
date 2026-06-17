@@ -469,7 +469,7 @@ void UOpenColorIOColorTransform::CacheShadersForResources(EShaderPlatform InShad
 		const TArray<FString>& CompileErrors = InResourceToCache->GetCompileErrors();
 		for (int32 ErrorIndex = 0; ErrorIndex < CompileErrors.Num(); ErrorIndex++)
 		{
-			UE_LOG(LogOpenColorIO, Warning, TEXT("	%s"), *CompileErrors[ErrorIndex]);
+			UE_LOGF(LogOpenColorIO, Warning, "	%ls", *CompileErrors[ErrorIndex]);
 		}
 	}
 }
@@ -494,23 +494,6 @@ bool UOpenColorIOColorTransform::GetRenderResources(ERHIFeatureLevel::Type InFea
 	}
 	
 	return OutShaderResource != nullptr;
-}
-
-// Deprecated
-bool UOpenColorIOColorTransform::GetRenderResources(ERHIFeatureLevel::Type InFeatureLevel, FOpenColorIOTransformResource*& OutShaderResource, TSortedMap<int32, TWeakObjectPtr<UTexture>>& OutTextureResources) const
-{
-	TArray<TWeakObjectPtr<UTexture>> OutTextureArray;
-	if (GetRenderResources(InFeatureLevel, OutShaderResource, OutTextureArray))
-	{
-		for (int32 Index = 0; Index < OutTextureArray.Num(); Index++)
-		{
-			OutTextureResources.Emplace(Index, OutTextureArray[Index]);
-		}
-
-		return true;
-	}
-
-	return false;
 }
 
 bool UOpenColorIOColorTransform::AreRenderResourcesReady() const
@@ -586,7 +569,7 @@ bool UOpenColorIOColorTransform::GetTransformProcessor(FOpenColorIOWrapperProces
 
 	if (!ConfigWrapper)
 	{
-		UE_LOG(LogOpenColorIO, Error, TEXT("Failed to create processor for color transform %s. Configuration file [%s] was invalid."), *GetTransformFriendlyName(), ConfigurationOwner ? *ConfigurationOwner->ConfigurationFile.FilePath : TEXT("Missing"));
+		UE_LOGF(LogOpenColorIO, Error, "Failed to create processor for color transform %ls. Configuration file [%ls] was invalid.", *GetTransformFriendlyName(), ConfigurationOwner ? *ConfigurationOwner->GetConfigurationFile().FilePath : TEXT("Missing"));
 		return false;
 	}
 
@@ -815,12 +798,12 @@ void UOpenColorIOColorTransform::PostLoad()
 		}
 		else
 		{
-			UE_LOG(LogOpenColorIO, Verbose, TEXT("ConfigurationOwner does not contain [%s], aborting transform load."), *GetTransformFriendlyName());
+			UE_LOGF(LogOpenColorIO, Verbose, "ConfigurationOwner does not contain [%ls], aborting transform load.", *GetTransformFriendlyName());
 		}
 	}
 	else
 	{
-		UE_LOG(LogOpenColorIO, Warning, TEXT("Outer is not an UOpenColorIOConfiguration. Outer class: %s, Outer name: %s. "), *GetOuter()->GetClass()->GetName(), *GetOuter()->GetName());
+		UE_LOGF(LogOpenColorIO, Warning, "Outer is not an UOpenColorIOConfiguration. Outer class: %ls, Outer name: %ls. ", *GetOuter()->GetClass()->GetName(), *GetOuter()->GetName());
 	}
 
 	// Empty the list of loaded resources, we don't need it anymore
@@ -882,7 +865,7 @@ bool UOpenColorIOColorTransform::UpdateShaderInfo(FString& OutShaderCodeHash, FS
 	}
 	else
 	{
-		UE_LOG(LogOpenColorIO, Error, TEXT("Failed to fetch shader info for color transform %s. Configuration file [%s] was invalid."), *GetTransformFriendlyName(), ConfigurationOwner ? *ConfigurationOwner->ConfigurationFile.FilePath : TEXT("Missing"));
+		UE_LOGF(LogOpenColorIO, Error, "Failed to fetch shader info for color transform %ls. Configuration file [%ls] was invalid.", *GetTransformFriendlyName(), ConfigurationOwner ? *ConfigurationOwner->GetConfigurationFile().FilePath : TEXT("Missing"));
 	}
 
 	return false;

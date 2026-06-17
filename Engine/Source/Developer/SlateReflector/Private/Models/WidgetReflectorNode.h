@@ -13,6 +13,7 @@
 class FJsonValue;
 class FWidgetPath;
 class SWidget;
+class UObject;
 
 /**
  * Enum used as crude RTTI for the widget reflector node types
@@ -43,7 +44,7 @@ public:
 	/**
 	 * Destructor
 	 */
-	virtual ~FWidgetReflectorNodeBase() {}
+	virtual ~FWidgetReflectorNodeBase() = default;
 
 	/**
 	 * @return Get the enum entry corresponding to this type of widget reflector node (used as crude RTTI)
@@ -195,6 +196,11 @@ public:
 	virtual bool IsWidgetLive() const = 0;
 
 	/**
+	 * @return The source object obtained from the widget's meta data.
+	 */
+	virtual UObject* GetWidgetSourceObject() const = 0;
+
+	/**
 	 * @return The geometry of the widget.
 	 */
 	const FGeometry& GetGeometry() const;
@@ -281,7 +287,7 @@ public:
 	/**
 	 * Destructor
 	 */
-	virtual ~FLiveWidgetReflectorNode() {}
+	virtual ~FLiveWidgetReflectorNode() = default;
 
 	/**
 	 * Create a live node instance from the given widget geometry, caching out any data that may be required for future visualization in the widget reflector
@@ -319,6 +325,7 @@ public:
 	virtual TPointerAsInt GetWidgetAddress() const override;
 	virtual bool GetWidgetEnabled() const override;
 	virtual bool IsWidgetLive() const override { return true; }
+	virtual UObject* GetWidgetSourceObject() const override;
 
 private:
 	/**
@@ -340,7 +347,7 @@ public:
 	/**
 	 * Destructor
 	 */
-	virtual ~FSnapshotWidgetReflectorNode() {}
+	virtual ~FSnapshotWidgetReflectorNode() = default;
 
 	/**
 	 * Create a default snapshot node instance
@@ -383,6 +390,7 @@ public:
 	virtual TPointerAsInt GetWidgetAddress() const override;
 	virtual bool GetWidgetEnabled() const override;
 	virtual bool IsWidgetLive() const override { return false; }
+	virtual UObject* GetWidgetSourceObject() const override;
 
 	/** Save this node data as a JSON object */
 	static TSharedRef<FJsonValue> ToJson(const TSharedRef<FSnapshotWidgetReflectorNode>& RootSnapshotNode);

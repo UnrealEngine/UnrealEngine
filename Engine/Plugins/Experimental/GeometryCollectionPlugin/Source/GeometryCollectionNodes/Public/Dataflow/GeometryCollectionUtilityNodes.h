@@ -15,11 +15,7 @@
 
 #include "GeometryCollectionUtilityNodes.generated.h"
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_5
-namespace Dataflow = UE::Dataflow;
-#else
 namespace UE_DEPRECATED(5.5, "Use UE::Dataflow instead.") Dataflow {}
-#endif
 
 UENUM(BlueprintType)
 enum class EConvexOverlapRemovalMethodEnum : uint8
@@ -194,6 +190,10 @@ private:
 	UPROPERTY(EditAnywhere, Category = Convex, meta = (DataflowInput))
 	FDataflowConvexDecompositionSettings ConvexDecompositionSettings;
 
+	/** Negative space that must be used. Applies in addition to any automatically-detected covering added via ConvexDecompositionSettings. */
+	UPROPERTY(meta = (DataflowInput))
+	FDataflowSphereCovering RequireNegativeSpaceCovering;
+
 	UPROPERTY(EditAnywhere, Category = "Debug Draw", meta = (ShowOnlyInnerProperties))
 	FDataflowNodeDebugDrawSettings DebugDrawRenderSettings;
 
@@ -220,6 +220,72 @@ private:
 
 public:
 	FCreateLeafConvexHullsDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
+};
+
+UENUM()
+enum class EPrimitiveCollisionShapeDataflowEnum : uint8
+{
+	Sphere,
+	Box,
+	Capsule,
+};
+
+/**
+ * Sets the ExternalCollisions attribute on each selected transform to a primitive shape
+ * (sphere / box / capsule) auto-fitted to that bone's geometry bounds. Any existing
+ * ExternalCollisions entry on the selected transforms is REPLACED.
+ *
+ * Shapes written here flow through the same runtime path used by static-mesh-imported
+ * primitive collisions: the GeometryCollection asset must have bImportCollisionFromSource
+ * enabled for the simulation to consume them.
+ *
+ * Empty/unconnected selection authors the shape on all rigid-leaf transforms.
+ */
+USTRUCT(meta = (DataflowGeometryCollection, Experimental))
+struct FSetExternalCollisionsFromPrimitiveDataflowNode : public FDataflowNode
+{
+	GENERATED_USTRUCT_BODY()
+	DATAFLOW_NODE_DEFINE_INTERNAL(FSetExternalCollisionsFromPrimitiveDataflowNode, "SetExternalCollisionsFromPrimitive", "GeometryCollection|Utilities", "")
+
+private:
+	UPROPERTY(meta = (DataflowInput, DataflowOutput, DataflowPassthrough = "Collection"))
+	FManagedArrayCollection Collection;
+
+	/** Transforms to author the shape on. If unconnected or empty, all rigid-leaf transforms are used. */
+	UPROPERTY(meta = (DataflowInput))
+	FDataflowTransformSelection OptionalSelectionFilter;
+
+	/** Which primitive shape to author. Size is fitted automatically to each bone's geometry bounds. */
+	UPROPERTY(EditAnywhere, Category = "Shape")
+	EPrimitiveCollisionShapeDataflowEnum Shape = EPrimitiveCollisionShapeDataflowEnum::Box;
+
+	/** Uniform multiplier applied to the auto-fitted shape extents. 1.0 = exact AABB fit; >1 pads out, <1 shrinks. */
+	UPROPERTY(EditAnywhere, Category = "Shape", meta = (DataflowInput, ClampMin = "0.01"))
+	float Scale = 1.0f;
+
+	/** For Box and Capsule: orient the shape along the bone geometry's principal axes (PCA over vertices) for a tighter fit. Off = axis-aligned (AABB) fit. No effect on Sphere (rotation-invariant). */
+	UPROPERTY(EditAnywhere, Category = "Shape", meta = (
+		EditCondition = "Shape != EPrimitiveCollisionShapeDataflowEnum::Sphere", EditConditionHides))
+	bool bAlignToPrincipalAxis = true;
+
+	UPROPERTY(EditAnywhere, Category = "Debug Draw", meta = (ShowOnlyInnerProperties))
+	FDataflowNodeDebugDrawSettings DebugDrawRenderSettings;
+
+	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+
+#if WITH_EDITOR
+	virtual bool CanDebugDraw() const override
+	{
+		return true;
+	}
+	virtual bool CanDebugDrawViewMode(const FName& ViewModeName) const override;
+	virtual void DebugDraw(UE::Dataflow::FContext& Context, IDataflowDebugDrawInterface& DataflowRenderingInterface, const FDebugDrawParameters& DebugDrawParameters) const override;
+#endif
+
+	void GetBoneSelection(UE::Dataflow::FContext& Context, const FManagedArrayCollection& InCollection, TArray<int32>& OutSelection) const;
+
+public:
+	FSetExternalCollisionsFromPrimitiveDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
 };
 
 USTRUCT(meta = (DataflowGeometryCollection))
@@ -354,6 +420,75 @@ enum class ENegativeSpaceSampleMethodDataflowEnum : uint8
 
 /**
  *
+ * Generates a negative space sphere covering for a given geometry collection or subset of bones in the collection
+ *
+ */
+USTRUCT(meta = (DataflowGeometryCollection))
+struct FCreateNegativeSpaceSphereCovering : public FDataflowNode
+{
+	GENERATED_USTRUCT_BODY()
+	DATAFLOW_NODE_DEFINE_INTERNAL(FCreateNegativeSpaceSphereCovering, "CreateNegativeSpaceSphereCovering", "GeometryCollection|Utilities", "")
+
+private:
+	UPROPERTY(meta = (DataflowInput))
+	FManagedArrayCollection Collection;
+
+	UPROPERTY(meta = (DataflowOutput))
+	FDataflowSphereCovering SphereCovering;
+
+	/** Optional transform selection -- if not provided, covering for all leaf geometry will be computed. */
+	UPROPERTY(meta = (DataflowInput))
+	FDataflowTransformSelection OptionalSelectionFilter;
+
+
+	/** Method to use to find and sample negative space */
+	UPROPERTY(EditAnywhere, Category = NegativeSpace)
+	ENegativeSpaceSampleMethodDataflowEnum SampleMethod = ENegativeSpaceSampleMethodDataflowEnum::NavigableVoxelSearch;
+
+	/** Whether to require that all candidate locations identified by Voxel Search are covered by negative space samples, up to the specified Min Sample Spacing. Only applies to Voxel Search. */
+	UPROPERTY(EditAnywhere, Category = NegativeSpace, meta = (EditCondition = "SampleMethod != ENegativeSpaceSampleMethodDataflowEnum::Uniform"))
+	bool bRequireSearchSampleCoverage = true;
+
+	/** When performing Voxel Search, only look for negative space that is connected out to the convex hull. This removes inaccessable internal negative space from consideration. Only applies to Voxel Search. */
+	UPROPERTY(EditAnywhere, Category = NegativeSpace, meta = (EditCondition = "SampleMethod != ENegativeSpaceSampleMethodDataflowEnum::Uniform"))
+	bool bOnlyConnectedToHull = true;
+
+	/** Approximate number of spheres to consider when covering negative space. Only applicable with the Uniform Sample Method or if Require Search Sample Coverage is disabled. */
+	UPROPERTY(EditAnywhere, Category = NegativeSpace, meta = (DataflowInput, ClampMin = 1, EditCondition = "SampleMethod == ENegativeSpaceSampleMethodDataflowEnum::Uniform || !bRequireSearchSampleCoverage"))
+	int32 TargetNumSamples = 50;
+
+	/** Minimum desired spacing between spheres; if > 0, will attempt not to place sphere centers closer than this */
+	UPROPERTY(EditAnywhere, Category = NegativeSpace, meta = (DataflowInput, ClampMin = 0, Units = cm))
+	double MinSampleSpacing = 0.0;
+
+	/** Amount of space to leave between input geometry and protected negative space */
+	UPROPERTY(EditAnywhere, Category = NegativeSpace, meta = (DataflowInput, ClampMin = .01, UIMin = .1, Units = cm))
+	double NegativeSpaceTolerance = 2.0;
+
+	/** Spheres smaller than this are not included in the negative space */
+	UPROPERTY(EditAnywhere, Category = NegativeSpace, meta = (DataflowInput, ClampMin = 0, Units = cm))
+	double MinRadius = 10.0;
+
+	UPROPERTY(EditAnywhere, Category = "Debug Draw - Sphere Covering", meta = (ShowOnlyInnerProperties))
+	FDataflowNodeSphereCoveringDebugDrawSettings SphereCoveringDebugDrawRenderSettings;
+
+
+	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+#if WITH_EDITOR
+	virtual bool CanDebugDraw() const override
+	{
+		return true;
+	}
+	virtual bool CanDebugDrawViewMode(const FName& ViewModeName) const override;
+	virtual void DebugDraw(UE::Dataflow::FContext& Context, IDataflowDebugDrawInterface& DataflowRenderingInterface, const FDebugDrawParameters& DebugDrawParameters) const override;
+#endif
+
+public:
+	FCreateNegativeSpaceSphereCovering(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
+};
+
+/**
+ *
  * Generates cluster convex hulls for leafs hulls
  *
  */
@@ -407,7 +542,11 @@ private:
 	UPROPERTY(EditAnywhere, Category = "Convex", meta = (DataflowInput))
 	bool bAllowMergingLeafHulls = false;
 
-	/** Whether to use a sphere cover to define negative space that should not be covered by convex hulls */
+	/** Negative space that must be used. Applies in addition to any automatically-detected covering added via bProtectNegativeSpace. */
+	UPROPERTY(meta = (DataflowInput))
+	FDataflowSphereCovering RequireNegativeSpaceCovering;
+
+	/** Whether to generate a sphere cover to define negative space that should not be covered by convex hulls */
 	UPROPERTY(EditAnywhere, Category = NegativeSpace, meta = (DataflowInput))
 	bool bProtectNegativeSpace = false;
 
@@ -520,7 +659,11 @@ private:
 	UPROPERTY(EditAnywhere, Category = "Convex", meta = (DataflowInput))
 	bool bAllowMergingLeafHulls = false;
 
-	/** Whether to use a sphere cover to define negative space that should not be covered by convex hulls */
+	/** Negative space that must be used. Applies in addition to any automatically-detected covering added via bProtectNegativeSpace. */
+	UPROPERTY(meta = (DataflowInput))
+	FDataflowSphereCovering RequireNegativeSpaceCovering;
+
+	/** Whether to generate a sphere cover to define negative space that should not be covered by convex hulls */
 	UPROPERTY(EditAnywhere, Category = NegativeSpace, meta = (DataflowInput))
 	bool bProtectNegativeSpace = false;
 
@@ -695,7 +838,11 @@ private:
 	UPROPERTY(EditAnywhere, Category = "Convex", meta = (Units = cm, EditCondition = "MergeProximityFilter != EConvexHullProximityFilter::None"))
 	float MergeProximityDistanceThreshold = .1f;
 
-	/** Whether to use a sphere cover to define negative space that should not be covered by convex hulls */
+	/** Negative space that must be used. Applies in addition to any automatically-detected covering added via bProtectNegativeSpace. */
+	UPROPERTY(meta = (DataflowInput))
+	FDataflowSphereCovering RequireNegativeSpaceCovering;
+
+	/** Whether to generate a sphere cover to define negative space that should not be covered by convex hulls */
 	UPROPERTY(EditAnywhere, Category = NegativeSpace, meta = (DataflowInput))
 	bool bProtectNegativeSpace = false;
 
@@ -768,13 +915,58 @@ USTRUCT(meta = (DataflowGeometryCollection))
 struct FUpdateVolumeAttributesDataflowNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
-	DATAFLOW_NODE_DEFINE_INTERNAL(FUpdateVolumeAttributesDataflowNode, "UpdateVolumeAttributes", "GeometryCollection|Utilities", "")
+	DATAFLOW_NODE_DEFINE_INTERNAL(FUpdateVolumeAttributesDataflowNode, "UpdateVolumeAttributes", "GeometryCollection|Utilities", "collection")
 
 public:
-	UPROPERTY(meta = (DataflowInput, DataflowOutput))
+	UPROPERTY(meta = (DataflowInput, DataflowOutput, DataflowPassthrough = Collection, DataflowIntrinsic))
 	FManagedArrayCollection Collection;
 
 	FUpdateVolumeAttributesDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
+
+	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+};
+
+/**
+ * Compute information about the volume of a collection specific transform or root
+ */
+USTRUCT(meta = (DataflowGeometryCollection))
+struct FComputeVolumeStatsDataflowNode : public FDataflowNode
+{
+	GENERATED_USTRUCT_BODY()
+	DATAFLOW_NODE_DEFINE_INTERNAL(FComputeVolumeStatsDataflowNode, "ComputeVolumeStatsData", "GeometryCollection|Utilities", "collection empty space percent size convex geometry")
+
+public:
+	FComputeVolumeStatsDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
+
+private:
+	/** Collection to collect the stats from */
+	UPROPERTY(meta = (DataflowInput, DataflowOutput, DataflowPassthrough = Collection, DataflowIntrinsic))
+	FManagedArrayCollection Collection;
+
+	/** Selection to consider , if set to -1 or not a valid transform in the collection, the root will be considered */
+	UPROPERTY(meta = (DataflowInput))
+	int32 TransformIndex = INDEX_NONE;
+
+	/** Volume of the geometry in cm3 */
+	UPROPERTY(meta = (DataflowOutput));
+	float GeometryVolume = 0.f;
+
+	/** Volume of the single wrapping convex around the geometry in cm3 */
+	UPROPERTY(meta = (DataflowOutput));
+	float ConvexVolume = 0.f;
+
+	/** Ratio of the geometry volume in relation to the wrapping convex volume ( GeometryVolume / ConvexVolume ) */
+	UPROPERTY(meta = (DataflowOutput));
+	float VolumeRatio = 1.0f;
+
+	/** Percentage of the geometry volume in relation to the wrapping convex volume ( GeometryVolume / ConvexVolume * 100 ) */
+	UPROPERTY(meta = (DataflowOutput));
+	float VolumePercentage = 100.f;
+
+	/** Cube size of the empty space volume (cubic root of the volume = Edge size of a cube of similar volume) */
+	UPROPERTY(meta = (DataflowOutput));
+	float EmptySpaceCubeSize = 100.f;
+
 
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
 };
@@ -930,6 +1122,41 @@ public:
 	}
 
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+};
+
+/**
+ *
+ * Editor Fracture Mode / Utilities / Split Islands tool
+ * Split selected geometry into islands based on mesh connectivity and distances.
+ *
+ */
+USTRUCT(meta = (DataflowGeometryCollection))
+struct FSplitIslandsDataflowNode : public FDataflowNode
+{
+	GENERATED_USTRUCT_BODY()
+	DATAFLOW_NODE_DEFINE_INTERNAL(FSplitIslandsDataflowNode, "SplitIslands", "GeometryCollection|Fracture|Utilities", "Disconnect Connected Components")
+
+private:
+	/** Collection to use */
+	UPROPERTY(meta = (DataflowInput, DataflowOutput, DataflowPassthrough = "Collection", DataflowIntrinsic))
+	FManagedArrayCollection Collection;
+
+	/** The selected pieces to use */
+	UPROPERTY(meta = (DataflowInput, DisplayName = "TransformSelection"))
+	FDataflowTransformSelection TransformSelection;
+
+	/** Distance threshold for connecting spatially-close vertices before computing islands */
+	UPROPERTY(EditAnywhere, Category = "Split Islands", meta = (Units = "cm", ClampMin = "0.0"))
+	float CloseVertexDistance = 0.001f;
+
+	/** If > 0, bridge separate islands whose surfaces are within this vertex-to-triangle distance. 0 = disabled. */
+	UPROPERTY(EditAnywhere, Category = "Split Islands", meta = (Units = "cm", ClampMin = "0.0"))
+	float VertexToSurfaceBridgeDistance = 0.f;
+	
+	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+	
+public:
+	FSplitIslandsDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
 };
 
 /**

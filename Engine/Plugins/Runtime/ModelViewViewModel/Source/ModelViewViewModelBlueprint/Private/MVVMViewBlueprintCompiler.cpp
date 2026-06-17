@@ -348,14 +348,13 @@ void FMVVMViewBlueprintCompiler::CleanOldData(UWidgetBlueprintGeneratedClass* Cl
 	if (!WidgetBlueprintCompilerContext.Blueprint->bIsRegeneratingOnLoad && WidgetBlueprintCompilerContext.bIsFullCompile)
 	{
 		TArray<UObject*> Children;
-		const bool bIncludeNestedObjects = false;
 		ForEachObjectWithOuter(ClassToClean, [&Children](UObject* Child)
 			{
 				if (Cast<UMVVMViewClass>(Child))
 				{
 					Children.Add(Child);
 				}
-			}, bIncludeNestedObjects);		
+			}, EGetObjectsFlags::None);
 
 		for (UObject* Child : Children)
 		{
@@ -963,7 +962,7 @@ void FMVVMViewBlueprintCompiler::CreateRequiredProperties(const FWidgetBlueprint
 			SourceContext->Type = FCompilerBindingSource::EType::ViewModel;
 			SourceContext->bIsOptional = ViewModelContext.bOptional;
 
-			if (ViewModelContext.CreationType == EMVVMBlueprintViewModelContextCreationType::Manual)
+			if (ViewModelContext.CreationType == EMVVMBlueprintViewModelContextCreationType::Manual || ViewModelContext.CreationType == EMVVMBlueprintViewModelContextCreationType::Context)
 			{
 				SourceContext->bIsOptional = true;
 			}
@@ -1966,7 +1965,7 @@ bool FMVVMViewBlueprintCompiler::Compile(UWidgetBlueprintGeneratedClass* Class, 
 			ToStringArgs.Binding.bUseDisplayName = false;
 			ToStringArgs.Evaluate.bUseDisplayName = false;
 			ToStringArgs.Event.bUseDisplayName = false;
-			UE_LOG(LogMVVM, Log, TEXT("%s"), *ViewExtension->ToString(ToStringArgs));
+			UE_LOGF(LogMVVM, Log, "%ls", *ViewExtension->ToString(ToStringArgs));
 		}
 #endif
 	}
@@ -2174,7 +2173,7 @@ void FMVVMViewBlueprintCompiler::CreateReadFieldContexts(UWidgetBlueprintGenerat
 			return MakeValue(FieldContextResult.StealValue());
 		};
 
-		auto CreateFieldId = [Self = this, Class, &Binding, bIsOneTimeBinding = ValidBinding->bIsOneTimeBinding](const FMVVMBlueprintPropertyPath& PropertyPath, TSharedPtr<FGeneratedReadFieldPathContext>& ReadFieldContext, const FMVVMBlueprintPinId& PinId) -> TValueOrError<void, void>
+		auto CreateFieldId = [Self = this, Class, &Binding](const FMVVMBlueprintPropertyPath& PropertyPath, TSharedPtr<FGeneratedReadFieldPathContext>& ReadFieldContext, const FMVVMBlueprintPinId& PinId) -> TValueOrError<void, void>
 		{
 			if (!ReadFieldContext->NotificationField.IsValid())
 			{
@@ -2570,7 +2569,7 @@ void FMVVMViewBlueprintCompiler::PreCompileViewModelCreatorContexts(UWidgetBluep
 			}
 		}
 
-		if (ViewModelContext.CreationType == EMVVMBlueprintViewModelContextCreationType::Manual)
+		if (ViewModelContext.CreationType == EMVVMBlueprintViewModelContextCreationType::Manual || ViewModelContext.CreationType == EMVVMBlueprintViewModelContextCreationType::Context)
 		{
 		}
 		else if (ViewModelContext.CreationType == EMVVMBlueprintViewModelContextCreationType::CreateInstance)
@@ -2777,6 +2776,7 @@ void FMVVMViewBlueprintCompiler::CompileSources(const FCompiledBindingLibraryCom
 		bool bExposeInstanceInEditor = false;
 		bool bGlobalViewModelCollectionUpdate = false;
 		bool bAlwaysExecuteBindingsOnSetSource =  GetDefault<UMVVMDeveloperProjectSettings>()->bForceExecuteBindingsOnSetSource;
+		bool bParentContextReference = false;
 
 		if (ViewModelContext.CreationType == EMVVMBlueprintViewModelContextCreationType::Manual)
 		{
@@ -2856,6 +2856,12 @@ void FMVVMViewBlueprintCompiler::CompileSources(const FCompiledBindingLibraryCom
 			CompiledSourceCreator.Resolver = Resolver;
 			ensure(bIsOptional == ViewModelContext.bOptional);
 		}
+		else if (ViewModelContext.CreationType == EMVVMBlueprintViewModelContextCreationType::Context)
+		{
+			ensure(bCanBeSet == false);
+			ensure(bIsOptional == true);
+			bParentContextReference = true;
+		}
 		else
 		{
 			AddMessageForViewModel(ViewModelContext
@@ -2896,6 +2902,7 @@ void FMVVMViewBlueprintCompiler::CompileSources(const FCompiledBindingLibraryCom
 		CompiledSourceCreator.Flags |= bExposeInstanceInEditor ? (uint16)FMVVMViewClass_Source::EFlags::IsViewModelInstanceExposed : 0;
 		CompiledSourceCreator.Flags |= bGlobalViewModelCollectionUpdate ? (uint16)FMVVMViewClass_Source::EFlags::GlobalViewModelCollectionUpdate : 0;
 		CompiledSourceCreator.Flags |= bAlwaysExecuteBindingsOnSetSource ? (uint16)FMVVMViewClass_Source::EFlags::AlwaysExecuteBindingsOnSetSource : 0;
+		CompiledSourceCreator.Flags |= bParentContextReference ? (uint16)FMVVMViewClass_Source::EFlags::ParentContextReference : 0;
 
 		{
 			FSortData SortData;
@@ -3063,11 +3070,10 @@ void FMVVMViewBlueprintCompiler::PreCompileBindings(UWidgetBlueprintGeneratedCla
 		if (bRequiresValidFieldId && !bHasFieldId)
 		{
 			Self->AddMessageForBinding(Binding
-				, LOCTEXT("CouldNotCreateSourceFields", "There is no field to bind to. The binding must be a OneTime binding.")
-				, Compiler::EMessageType::Error
+				, LOCTEXT("CouldNotCreateSourceFields", "This binding will only trigger ONCE whenever the value updates (typically when the value is first initialized).\n To ensure it triggers EVERY time the value updates, turn on Field Notify on this variable.")
+				, Compiler::EMessageType::Info
 				, FMVVMBlueprintPinId()
 			);
-			return false;
 		}
 
 		return true;
@@ -4687,7 +4693,7 @@ bool FMVVMViewBlueprintCompiler::IsPropertyPathValid(const UBlueprint* Context, 
 				return false;
 			}
 
-			if (!GetDefault<UMVVMDeveloperProjectSettings>()->IsPropertyAllowed(Context, CurrentContainer, Field.GetProperty(), false))
+			if (!GetDefault<UMVVMDeveloperProjectSettings>()->IsPropertyAllowed(Context, CurrentContainer, Field.GetProperty()))
 			{
 				return false;
 			}
@@ -4703,7 +4709,7 @@ bool FMVVMViewBlueprintCompiler::IsPropertyPathValid(const UBlueprint* Context, 
 			{
 				return false;
 			}
-			if (!GetDefault<UMVVMDeveloperProjectSettings>()->IsFunctionAllowed(Context, CurrentContainerAsClass, Field.GetFunction(), false))
+			if (!GetDefault<UMVVMDeveloperProjectSettings>()->IsFunctionAllowed(Context, CurrentContainerAsClass, Field.GetFunction()))
 			{
 				return false;
 			}

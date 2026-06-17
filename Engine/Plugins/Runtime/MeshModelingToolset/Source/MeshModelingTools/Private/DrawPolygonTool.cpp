@@ -146,8 +146,9 @@ void UDrawPolygonTool::Setup()
 
 	SnapProperties = NewObject<UDrawPolygonToolSnapProperties>(this);
 	SnapProperties->RestoreProperties(this);
-	SnapProperties->bSnapToWorldGrid = GetToolManager()->GetContextQueriesAPI()
-		->GetCurrentSnappingSettings().bEnablePositionGridSnapping;
+
+	const FToolContextSnappingConfiguration SnappingSettings = GetToolManager()->GetContextQueriesAPI()->GetCurrentSnappingSettings();
+	SnapProperties->bSnapToWorldGrid = SnappingSettings.IsPositionGridSnappingActive();
 
 	// register tool properties
 	if (OutputTypeProperties->ShouldShowPropertySet())
@@ -240,8 +241,8 @@ void UDrawPolygonTool::OnTick(float DeltaTime)
 {
 	if (SnapProperties)
 	{
-		bool bSnappingEnabledInViewport = GetToolManager()->GetContextQueriesAPI()
-			->GetCurrentSnappingSettings().bEnablePositionGridSnapping;
+		const FToolContextSnappingConfiguration SnappingSettings = GetToolManager()->GetContextQueriesAPI()->GetCurrentSnappingSettings();
+		const bool bSnappingEnabledInViewport = SnappingSettings.IsPositionGridSnappingActive();
 		if (SnapProperties->bSnapToWorldGrid != bSnappingEnabledInViewport)
 		{
 			SnapProperties->bSnapToWorldGrid = bSnappingEnabledInViewport;

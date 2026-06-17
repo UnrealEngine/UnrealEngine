@@ -69,8 +69,12 @@ void FGPUTextureTransferModule::StartupModule()
 
 	CVarMediaIOEnableGPUDirect.AsVariable()->OnChangedDelegate().AddRaw(this, &FGPUTextureTransferModule::OnEnableGPUDirectCVarChange);
 
-	// Cache this information since GetGPUDriverInfo has to be called on game thread because of a call to GetValueOnGameThread.
-	CachedDriverInfo = FPlatformMisc::GetGPUDriverInfo(GRHIAdapterName);
+	// Defer the following since the module is loaded too early for this call to succeed.
+	FCoreDelegates::GetOnPostEngineInit().AddLambda([this]() 
+	{
+		// Cache this information since GetGPUDriverInfo has to be called on game thread because of a call to GetValueOnGameThread.
+		CachedDriverInfo = FPlatformMisc::GetGPUDriverInfo(GRHIAdapterName);
+	});
 }
 
 void FGPUTextureTransferModule::ShutdownModule()
@@ -87,19 +91,6 @@ void FGPUTextureTransferModule::Initialize()
 	{
 		if (LoadGPUDirectBinary())
 		{
-			// Always provide the necessary Vulkan extensions (it will just get ignored if a different RHI is used)
-			{
-#if DVP_SUPPORTED_PLATFORM
-				const TArray<const ANSICHAR*> ExtentionsToAdd{ VK_KHR_EXTERNAL_MEMORY_EXTENSION_NAME, VK_KHR_EXTERNAL_MEMORY_WIN32_EXTENSION_NAME, VK_KHR_EXTERNAL_SEMAPHORE_WIN32_EXTENSION_NAME, VK_KHR_SURFACE_EXTENSION_NAME, VK_KHR_WIN32_SURFACE_EXTENSION_NAME };
-#elif PLATFORM_LINUX
-				const TArray<const ANSICHAR*> ExtentionsToAdd{ VK_KHR_EXTERNAL_MEMORY_EXTENSION_NAME, VK_KHR_EXTERNAL_MEMORY_FD_EXTENSION_NAME, VK_KHR_EXTERNAL_SEMAPHORE_FD_EXTENSION_NAME, VK_KHR_SURFACE_EXTENSION_NAME };
-#endif
-
-#if VULKAN_PLATFORM
-				IVulkanDynamicRHI::AddEnabledDeviceExtensionsAndLayers(ExtentionsToAdd, TArray<const ANSICHAR*>());
-#endif
-			}
-
 			TransferObjects.AddDefaulted(RHI_MAX);
 
 			InitializeTextureTransfer();
@@ -112,7 +103,7 @@ UE::GPUTextureTransfer::TextureTransferPtr FGPUTextureTransferModule::GetTexture
 #if DVP_SUPPORTED_PLATFORM
 	if (!IsInitialized())
 	{
-		UE_LOG(LogGPUTextureTransfer, Warning, TEXT("GetTextureTransfer was called without initializing the library. This will cause a hitch since we have to block while waiting for the library to finish initializing."));
+		UE_LOGF(LogGPUTextureTransfer, Warning, "GetTextureTransfer was called without initializing the library. This will cause a hitch since we have to block while waiting for the library to finish initializing.");
 		Initialize();
 
 		// Initialization is done on the rendering thread.
@@ -127,7 +118,7 @@ UE::GPUTextureTransfer::TextureTransferPtr FGPUTextureTransferModule::GetTexture
 		UE::GPUTextureTransfer::ERHI SupportedRHI = ConvertRHI(RHIGetInterfaceType());
 		if (SupportedRHI == UE::GPUTextureTransfer::ERHI::Invalid) 
 		{
-			UE_LOG(LogGPUTextureTransfer, Error, TEXT("The current RHI is not supported with GPU Texture Transfer."));
+			UE_LOGF(LogGPUTextureTransfer, Error, "The current RHI is not supported with GPU Texture Transfer.");
 			return nullptr;
 		}
 	
@@ -175,7 +166,7 @@ bool FGPUTextureTransferModule::LoadGPUDirectBinary()
 	TextureTransferHandle = FPlatformProcess::GetDllHandle(*DVPDll);
 	if (TextureTransferHandle == nullptr)
 	{
-		UE_LOG(LogGPUTextureTransfer, Display, TEXT("Failed to load required library %s. GPU Texture transfer will not be functional."), *DVPDll);
+		UE_LOGF(LogGPUTextureTransfer, Display, "Failed to load required library %ls. GPU Texture transfer will not be functional.", *DVPDll);
 	}
 
 	FPlatformProcess::PopDllDirectory(*GPUDirectPath);
@@ -205,7 +196,7 @@ void FGPUTextureTransferModule::InitializeTextureTransfer()
 	{
 		bInitializationSuccess = false;
 		// Render doc clashes with GPU Direct.
-		UE_LOG(LogGPUTextureTransfer, Display, TEXT("GPU Texture Transfer disabled because render is attached."))
+		UE_LOGF(LogGPUTextureTransfer, Display, "GPU Texture Transfer disabled because render is attached.")
 	}
 
 	if (bInitializationSuccess)
@@ -252,22 +243,9 @@ void FGPUTextureTransferModule::InitializeTextureTransfer()
 			break;
 		}
 
-		UE::GPUTextureTransfer::FInitializeDMAArgs InitializeArgs;
-		InitializeArgs.RHI = RHI;
-		InitializeArgs.RHIDevice = GDynamicRHI->RHIGetNativeDevice();
-		InitializeArgs.RHICommandQueue = GDynamicRHI->RHIGetNativeGraphicsQueue();
-#if VULKAN_PLATFORM
-		if (RHI == UE::GPUTextureTransfer::ERHI::Vulkan)
-		{
-			IVulkanDynamicRHI* DynRHI = GetIVulkanDynamicRHI();
-			InitializeArgs.VulkanInstance = DynRHI->RHIGetVkInstance();
-			FMemory::Memcpy(InitializeArgs.RHIDeviceUUID, DynRHI->RHIGetVulkanDeviceUUID(), 16);
-		}
-#endif
-
 		const uint8 RHIIndex = static_cast<uint8>(RHI);
-		UE_LOG(LogGPUTextureTransfer, Display, TEXT("Initializing GPU Texture transfer"));
-		if (TextureTransfer->Initialize(InitializeArgs))
+		UE_LOGF(LogGPUTextureTransfer, Display, "Initializing GPU Texture transfer");
+		if (TextureTransfer->Initialize())
 		{
 			TransferObjects[RHIIndex] = TextureTransfer;
 		}
@@ -297,100 +275,5 @@ void FGPUTextureTransferModule::OnEnableGPUDirectCVarChange(IConsoleVariable* Co
 		Initialize();
 	}
 }
-
-namespace UE::GPUTextureTransfer
-{
-	struct FTextureTransfersWrapper
-	{
-		static constexpr uint8_t RHI_MAX = static_cast<uint8_t>(ERHI::RHI_MAX);
-		TArray<ITextureTransfer*> Transfers;
-
-		FTextureTransfersWrapper()
-		{
-			Transfers.SetNumUninitialized(RHI_MAX);
-
-			for (uint8_t RhiIt = 0; RhiIt < RHI_MAX; RhiIt++)
-			{
-				Transfers[RhiIt] = nullptr;
-			}
-		}
-
-		~FTextureTransfersWrapper()
-		{
-			// 0 is Invalid RHI
-			for (uint8_t RhiIt = 1; RhiIt < RHI_MAX; RhiIt++)
-			{
-				ITextureTransfer* TextureTransfer = Transfers[RhiIt];
-				if (TextureTransfer)
-				{
-					TextureTransfer->Uninitialize();
-					delete TextureTransfer;
-					Transfers[RhiIt] = nullptr;
-				}
-			}
-		}
-
-		void CleanupTextureTransfer(ITextureTransfer* TextureTransfer)
-		{
-			if (TextureTransfer)
-			{
-				for (uint8_t RhiIt = 1; RhiIt < RHI_MAX; RhiIt++)
-				{
-					if (Transfers[RhiIt] && Transfers[RhiIt] == TextureTransfer)
-					{
-						Transfers[RhiIt]->Uninitialize();
-						delete Transfers[RhiIt];
-						Transfers[RhiIt] = nullptr;
-					}
-				}
-			}
-		}
-
-	} TextureTransfersWrapper;
-
-	ITextureTransfer* GetTextureTransfer(const UE::GPUTextureTransfer::FInitializeDMAArgs& Args)
-	{
-#if DVP_SUPPORTED_PLATFORM
-		const uint8_t RHIIndex = static_cast<uint8_t>(Args.RHI);
-
-		if (TextureTransfersWrapper.Transfers[RHIIndex])
-		{
-			return TextureTransfersWrapper.Transfers[RHIIndex];
-		}
-
-		ITextureTransfer* TextureTransfer = nullptr;
-		switch (Args.RHI)
-		{
-		case ERHI::D3D11:
-			TextureTransfer = new Private::FD3D11TextureTransfer();
-			break;
-		case ERHI::D3D12:
-			TextureTransfer = new Private::FD3D12TextureTransfer();
-			break;
-		default:
-			return nullptr;
-		}
-
-		if ((Private::FTextureTransferBase*)(TextureTransfer)->Initialize(Args))
-		{
-			TextureTransfersWrapper.Transfers[RHIIndex] = TextureTransfer;
-		}
-		else
-		{
-			delete TextureTransfer;
-		}
-
-		return TextureTransfersWrapper.Transfers[RHIIndex];
-#else
-		return nullptr;
-#endif
-	}
-
-	void CleanupTextureTransfer(ITextureTransfer* TextureTransfer)
-	{
-		TextureTransfersWrapper.CleanupTextureTransfer(TextureTransfer);
-	}
-}
-
 
 IMPLEMENT_MODULE(FGPUTextureTransferModule, GPUTextureTransfer);

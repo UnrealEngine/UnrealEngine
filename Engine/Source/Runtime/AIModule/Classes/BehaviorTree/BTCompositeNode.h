@@ -47,7 +47,7 @@ namespace EBTDecoratorLogic
 	};
 }
 
-USTRUCT()
+USTRUCT(BlueprintType)
 struct FBTDecoratorLogic
 {
 	GENERATED_USTRUCT_BODY()
@@ -62,24 +62,24 @@ struct FBTDecoratorLogic
 	FBTDecoratorLogic(uint8 InOperation, uint16 InNumber) : Operation(InOperation), Number(InNumber) {}
 };
 
-USTRUCT()
+USTRUCT(BlueprintType)
 struct FBTCompositeChild
 {
 	GENERATED_USTRUCT_BODY()
 
 	/** child node */
-	UPROPERTY()
+	UPROPERTY(BlueprintReadOnly, Category = BehaviorTree)
 	TObjectPtr<UBTCompositeNode> ChildComposite = nullptr;
 
-	UPROPERTY()
+	UPROPERTY(BlueprintReadOnly, Category = BehaviorTree)
 	TObjectPtr<UBTTaskNode> ChildTask = nullptr;
 
 	/** execution decorators */
-	UPROPERTY()
+	UPROPERTY(BlueprintReadOnly, Category = BehaviorTree)
 	TArray<TObjectPtr<UBTDecorator>> Decorators;
 
 	/** logic operations for decorators */
-	UPROPERTY()
+	UPROPERTY(BlueprintReadOnly, Category = BehaviorTree)
 	TArray<FBTDecoratorLogic> DecoratorOps;
 };
 
@@ -89,11 +89,11 @@ class UBTCompositeNode : public UBTNode
 	GENERATED_UCLASS_BODY()
 
 	/** child nodes */
-	UPROPERTY()
+	UPROPERTY(BlueprintReadOnly, Category = BehaviorTree)
 	TArray<FBTCompositeChild> Children;
 
 	/** service nodes */
-	UPROPERTY()
+	UPROPERTY(BlueprintReadOnly, Category = BehaviorTree)
 	TArray<TObjectPtr<UBTService>> Services;
 
 	AIMODULE_API ~UBTCompositeNode();

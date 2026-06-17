@@ -548,8 +548,8 @@ bool FDisplayClusterLightCardEditorHelper::CalculateOriginAndDirectionFromPixelP
 
 void FDisplayClusterLightCardEditorHelper::PixelToWorld(const FSceneView& View, const FIntPoint& PixelPos, FVector& OutOrigin, FVector& OutDirection) const
 {
-	const FMatrix& InvProjMatrix = View.ViewMatrices.GetInvProjectionMatrix();
-	FMatrix InvViewMatrix = View.ViewMatrices.GetInvViewMatrix();
+	const FMatrix& InvProjMatrix = View.ViewMatrices.GetClipToView();
+	FMatrix InvViewMatrix = View.ViewMatrices.GetViewToWorld();
 
 	// Cancel out the root actor's orientation
 	if (USceneComponent* OriginComponent = ProjectionOriginComponent.Get())
@@ -600,8 +600,8 @@ bool FDisplayClusterLightCardEditorHelper::WorldToPixel(const FSceneView& View, 
 
 bool FDisplayClusterLightCardEditorHelper::WorldToPixel(const FSceneView& View, const FVector& WorldPos, FVector2D& OutPixelPos, EDisplayClusterMeshProjectionType OverrideProjectionMode) const
 {
-	const FMatrix& ViewMatrix = View.ViewMatrices.GetViewMatrix();
-	const FMatrix& ProjMatrix = View.ViewMatrices.GetProjectionMatrix();
+	const FMatrix& ViewMatrix = View.ViewMatrices.GetWorldToView();
+	const FMatrix& ProjMatrix = View.ViewMatrices.GetViewToClip();
 
 	const FVector ViewPos = ViewMatrix.TransformPosition(WorldPos);
 	const FVector ProjectedViewPos = FDisplayClusterMeshProjectionRenderer::ProjectViewPosition(ViewPos, OverrideProjectionMode);
@@ -686,49 +686,23 @@ void FDisplayClusterLightCardEditorHelper::GetSceneViewInitOptions(
 		const float OrthoWidth = 0.5f * FOVScale * ViewportSize.X;
 		const float OrthoHeight = 0.5f * FOVScale * ViewportSize.Y;
 
-		if ((bool)ERHIZBuffer::IsInverted)
-		{
-			OutViewInitOptions.ProjectionMatrix = FReversedZOrthoMatrix(
-				OrthoWidth,
-				OrthoHeight,
-				ZScale,
-				ZOffset
-			);
-		}
-		else
-		{
-			OutViewInitOptions.ProjectionMatrix = FOrthoMatrix(
-				OrthoWidth,
-				OrthoHeight,
-				ZScale,
-				ZOffset
-			);
-		}
+		OutViewInitOptions.ProjectionMatrix = FReversedZOrthoMatrix(
+			OrthoWidth,
+			OrthoHeight,
+			ZScale,
+			ZOffset
+		);
 	}
 	else
 	{
-		if ((bool)ERHIZBuffer::IsInverted)
-		{
-			OutViewInitOptions.ProjectionMatrix = FReversedZPerspectiveMatrix(
-				HalfFOV,
-				HalfFOV,
-				XAxisMultiplier,
-				YAxisMultiplier,
-				InNearClipPlane,
-				InNearClipPlane
-			);
-		}
-		else
-		{
-			OutViewInitOptions.ProjectionMatrix = FPerspectiveMatrix(
-				HalfFOV,
-				HalfFOV,
-				XAxisMultiplier,
-				YAxisMultiplier,
-				InNearClipPlane,
-				InNearClipPlane
-			);
-		}
+		OutViewInitOptions.ProjectionMatrix = FReversedZPerspectiveMatrix(
+			HalfFOV,
+			HalfFOV,
+			XAxisMultiplier,
+			YAxisMultiplier,
+			InNearClipPlane,
+			InNearClipPlane
+		);
 	}
 
 	if (!OutViewInitOptions.IsValidViewRectangle())
@@ -892,7 +866,7 @@ AActor* FDisplayClusterLightCardEditorHelper::SpawnStageActor(const FSpawnActorA
 				// Don't override feathering if this was spawned from a template
 				if (!Template)
 				{
-					NewLightCard->Feathering = 0.05; // Just enough to avoid jagged look on UV lightcards.
+					NewLightCard->Feathering = 0.05f; // Just enough to avoid jagged look on UV lightcards.
 				}
 			}
 		}

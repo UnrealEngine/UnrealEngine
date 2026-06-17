@@ -15,7 +15,8 @@ public class LiveLinkCapabilities : ModuleRules
 			"CaptureUtils",
 			"Core",
 			"CaptureManagerUnrealEndpoint", // TODO: Only needed for the ULiveLinkHubIngestClientInfo definition, move it and remove this dependency
-			"CaptureManagerTakeMetadata"
+			"CaptureManagerTakeMetadata",
+			"CaptureDataConverter"
 		});
 
 		PrivateDependencyModuleNames.AddRange(new string[]
@@ -27,8 +28,17 @@ public class LiveLinkCapabilities : ModuleRules
 			"LiveLinkHubCaptureMessaging",
 			"SlateCore",
 			"Slate",
-			"CoreUObject"
+			"CoreUObject",
+			"MediaAssets",
+			"MediaFrameworkUtilities",
+			"MediaProfile",
+			"Engine"
 		});
+
+		if (Target.bBuildEditor) 
+		{ 
+			PrivateDependencyModuleNames.Add("UnrealEd"); 
+		}
 
 		CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;
 	}

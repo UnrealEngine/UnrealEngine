@@ -13,15 +13,13 @@
 namespace UE::Mutable::Private
 {
 
-	/** Node that outputs a constant image.
-	* This node also supports "image references".
-	*/
+	/** Node that outputs a constant image.	*/
 	class NodeImageConstant : public NodeImage
 	{
 	public:
 
 		/** */
-		Ptr<TResourceProxy<FImage>> Proxy;
+		TManagedPtr<FImage> Image;
 		
 		/** */
 		FSourceDataDescriptor SourceDataDescriptor;
@@ -32,18 +30,10 @@ namespace UE::Mutable::Private
 		virtual const FNodeType* GetType() const override { return GetStaticType(); }
 		static const FNodeType* GetStaticType() { return &StaticType; }
 
-		// Own Interface
-
-        //! Set the image to be output by this node
-        UE_API void SetValue(TSharedPtr<const FImage>);
-
-        //! Set the image proxy that will provide the image for this node when necessary
-        UE_API void SetValue( Ptr<TResourceProxy<FImage>> );
-
 	protected:
 
 		/** Forbidden. Manage with the Ptr<> template. */
-		~NodeImageConstant() {}
+		~NodeImageConstant() = default;
 
 	private:
 

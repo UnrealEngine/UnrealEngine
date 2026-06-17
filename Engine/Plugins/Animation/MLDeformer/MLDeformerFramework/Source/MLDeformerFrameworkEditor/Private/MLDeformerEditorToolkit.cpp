@@ -282,18 +282,6 @@ namespace UE::MLDeformer
 		OnSwitchedVisualizationMode();
 	}
 
-	// Deprecated, use SwitchVizMode.
-	void FMLDeformerEditorToolkit::OnVizModeChanged(EMLDeformerVizMode Mode)
-	{
-		SwitchVizMode(Mode);
-	}
-
-	// Deprecated, use OnModelChanged with two parameters.
-	void FMLDeformerEditorToolkit::OnModelChanged(int Index)
-	{
-		OnModelChanged(Index, true);
-	}
-
 	void FMLDeformerEditorToolkit::OnModelChanged(int Index, bool bForceChange)
 	{
 		if (ActiveModel && !bForceChange)
@@ -697,7 +685,7 @@ namespace UE::MLDeformer
 		Args.Add(TEXT("Seconds"), FText::AsNumber(Seconds, &NumberOptions));
 		const FText FormatString = LOCTEXT("TrainingDurationFormat", "{Hours}:{Minutes}:{Seconds} (HH:MM:SS)");
 		const FText TrainingDurationText = FText::Format(FormatString, Args);
-		UE_LOG(LogMLDeformer, Display, TEXT("Training duration: %s"), *TrainingDurationText.ToString());
+		UE_LOGF(LogMLDeformer, Display, "Training duration: %ls", *TrainingDurationText.ToString());
 
 		bool bMarkDirty = false;
 		switch (TrainingResult)

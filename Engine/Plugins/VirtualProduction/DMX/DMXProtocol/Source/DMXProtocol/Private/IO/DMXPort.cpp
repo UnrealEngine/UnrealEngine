@@ -56,14 +56,14 @@ bool FDMXPort::IsValidPortSlow() const
 
 	if (ExternUniverseStart < Protocol->GetMinUniverseID())
 	{
-		UE_LOG(LogDMXProtocol, Warning, TEXT("Cannot create DMX Port: Resulting First Universe %i is smaller than Protocol Min %i."), ExternUniverseStart, Protocol->GetMinUniverseID());
+		UE_LOGF(LogDMXProtocol, Warning, "Cannot create DMX Port: Resulting First Universe %i is smaller than Protocol Min %i.", ExternUniverseStart, Protocol->GetMinUniverseID());
 		return false;
 	}
 
 	const int32 ExternUniverseEnd = ExternUniverseStart + NumUniverses - 1;
 	if (ExternUniverseEnd > Protocol->GetMaxUniverseID())
 	{
-		UE_LOG(LogDMXProtocol, Warning, TEXT("Cannot create DMX Port: Resulting Last Universe %i is bigger than Protocol Max %i."), ExternUniverseEnd, Protocol->GetMinUniverseID());
+		UE_LOGF(LogDMXProtocol, Warning, "Cannot create DMX Port: Resulting Last Universe %i is bigger than Protocol Max %i.", ExternUniverseEnd, Protocol->GetMinUniverseID());
 		return false;
 	}
 

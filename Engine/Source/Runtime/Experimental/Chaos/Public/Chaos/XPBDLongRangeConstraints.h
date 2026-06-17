@@ -80,7 +80,7 @@ public:
 		Lambdas.Reserve(NumTethers);
 	}
 
-	virtual ~FXPBDLongRangeConstraints() override {}
+	virtual ~FXPBDLongRangeConstraints() override = default;
 
 	void SetProperties(
 		const FCollectionPropertyConstFacade& PropertyCollection,

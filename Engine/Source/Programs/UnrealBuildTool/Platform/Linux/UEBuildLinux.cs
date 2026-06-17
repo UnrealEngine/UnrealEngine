@@ -11,7 +11,7 @@ namespace UnrealBuildTool
 {
 	partial struct UnrealArch
 	{
-		private static IReadOnlyDictionary<UnrealArch, string> LinuxToolchainArchitectures = new Dictionary<UnrealArch, string>()
+		private static readonly IReadOnlyDictionary<UnrealArch, string> LinuxToolchainArchitectures = new Dictionary<UnrealArch, string>()
 		{
 			{ UnrealArch.Arm64,         "aarch64-unknown-linux-gnueabi" },
 			{ UnrealArch.X64,           "x86_64-unknown-linux-gnu" },
@@ -32,6 +32,27 @@ namespace UnrealBuildTool
 				throw new BuildException($"Unknown architecture {ToString()} passed to UnrealArch.LinuxName");
 			}
 		}
+	}
+	
+	/// <summary>
+	/// Available runtime ray tracing modes on Linux platform
+	/// </summary>
+	public enum LinuxRayTracingRuntimeMode
+	{
+		/// <summary>
+		/// Raytracing is disabled
+		/// </summary>
+		Disabled,
+
+		/// <summary>
+		/// Only inline raytracing is enabled
+		/// </summary>
+		Inline,
+
+		/// <summary>
+		/// Full raytracing with RTPSOs and hit shaders are available
+		/// </summary>
+		Full,
 	}
 
 	/// <summary>
@@ -83,6 +104,14 @@ namespace UnrealBuildTool
 		public bool bEnableMemorySanitizer = false;
 
 		/// <summary>
+		/// Enables AutoRTFM sanitizer (AutoRTFMSan)
+		/// </summary>
+		[CommandLine("-EnableAutoRTFMSan")]
+		[CommandLine("-EnableRTFMSan")]
+		[XmlConfigFile(Category = "BuildConfiguration", Name = "bEnableAutoRTFMSanitizer")]
+		public bool bEnableAutoRTFMSanitizer = false;
+
+		/// <summary>
 		/// Whether or not to preserve the portable symbol file produced by dump_syms
 		/// </summary>
 		[ConfigFile(ConfigHierarchyType.Engine, "/Script/LinuxPlatform.LinuxTargetSettings")]
@@ -110,10 +139,17 @@ namespace UnrealBuildTool
 		public bool bDisableStripSymbols = false;
 
 		/// <summary>
+		/// If specified along with -PGOProfile, use sample-based PGO instead of instrumented.
+		/// </summary>
+		[XmlConfigFile(Category = "BuildConfiguration")]
+		[CommandLine("-LinuxSampleBasedPGO")]
+		public bool bLinuxSampleBasedPGO = false;
+
+		/// <summary>
 		/// Enables runtime ray tracing support.
 		/// </summary>
-		[ConfigFile(ConfigHierarchyType.Engine, "/Script/LinuxTargetPlatform.LinuxTargetSettings")]
-		public bool bEnableRayTracing = false;
+		[ConfigFile(ConfigHierarchyType.Engine, "/Script/LinuxTargetPlatform.LinuxTargetSettings", "RayTracingMode")]
+		public LinuxRayTracingRuntimeMode RayTracingMode = LinuxRayTracingRuntimeMode.Disabled;
 	}
 
 	/// <summary>
@@ -121,7 +157,7 @@ namespace UnrealBuildTool
 	/// </summary>
 	public class ReadOnlyLinuxTargetRules
 	{
-		private LinuxTargetRules Inner;
+		private readonly LinuxTargetRules Inner;
 
 		/// <summary>
 		/// Constructor
@@ -150,13 +186,17 @@ namespace UnrealBuildTool
 
 		public bool bEnableMemorySanitizer => Inner.bEnableMemorySanitizer;
 
+		public bool bEnableAutoRTFMSanitizer => Inner.bEnableAutoRTFMSanitizer;
+
 		public bool bTuneDebugInfoForLLDB => Inner.bTuneDebugInfoForLLDB;
 
 		public bool bDisableDumpSyms => Inner.bDisableDumpSyms;
-
-		public bool bEnableRayTracing => Inner.bEnableRayTracing;
+		
+		public LinuxRayTracingRuntimeMode RayTracingMode => Inner.RayTracingMode;
 
 		public bool bDisableStripSymbols => Inner.bDisableStripSymbols;
+
+		public bool bLinuxSampleBasedPGO => Inner.bLinuxSampleBasedPGO;
 #pragma warning restore CS1591
 		#endregion
 	}
@@ -203,7 +243,7 @@ namespace UnrealBuildTool
 			ValidateTarget(Target);
 		}
 
-		public bool IsLTOEnabled(ReadOnlyTargetRules Target)
+		public static bool IsLTOEnabled(ReadOnlyTargetRules Target)
 		{
 			// Force LTO on if using PGO, or if specified in the target rules.
 			return Target.bAllowLTCG || Target.bPGOOptimize || Target.bPGOProfile;
@@ -262,6 +302,10 @@ namespace UnrealBuildTool
 				else if (Target.LinuxPlatform.bEnableMemorySanitizer)
 				{
 					SanitizerSuffix = "MSan";
+				}
+				if (Target.LinuxPlatform.bEnableAutoRTFMSanitizer)
+				{
+					SanitizerSuffix += "AutoRTFMSan";
 				}
 				if (Target.LinuxPlatform.bEnableLibFuzzer)
 				{
@@ -323,7 +367,7 @@ namespace UnrealBuildTool
 		/// <returns>True if the string matches the name of a build product, false otherwise</returns>
 		public override bool IsBuildProduct(string FileName, string[] NamePrefixes, string[] NameSuffixes)
 		{
-			if (FileName.StartsWith("lib"))
+			if (FileName.StartsWith("lib", StringComparison.Ordinal))
 			{
 				return IsBuildProductName(FileName, 3, FileName.Length - 3, NamePrefixes, NameSuffixes, ".a")
 					|| IsBuildProductName(FileName, 3, FileName.Length - 3, NamePrefixes, NameSuffixes, ".so")
@@ -474,6 +518,8 @@ namespace UnrealBuildTool
 		{
 			CompileEnvironment.Definitions.Add("PLATFORM_LINUX=1");
 			CompileEnvironment.Definitions.Add("PLATFORM_UNIX=1");
+			CompileEnvironment.Definitions.Add("UE_PLATFORM_LINUX=1");
+			CompileEnvironment.Definitions.Add("UE_PLATFORM_UNIX=1");
 
 			CompileEnvironment.Definitions.Add("LINUX=1"); // For libOGG
 
@@ -538,11 +584,11 @@ namespace UnrealBuildTool
 				{
 					if (!Info.Exists)
 					{
-						Logger.LogWarning("Warning: PGO file '{0}' does not exist, disabling optimization", PGOFilePath);
+						Logger.LogWarning("Warning: PGO file '{PGOFilePath}' does not exist, disabling optimization", PGOFilePath);
 					}
 					else
 					{
-						Logger.LogInformation("PGO file '{0}' exists but has 0 length. Assuming that PGO data is temporarily missing, disabling optimization without a warning.", PGOFilePath);
+						Logger.LogInformation("PGO file '{PGOFilePath}' exists but has 0 length. Assuming that PGO data is temporarily missing, disabling optimization without a warning.", PGOFilePath);
 					}
 					CompileEnvironment.bPGOOptimize = false;
 					LinkEnvironment.bPGOOptimize = false;
@@ -576,14 +622,24 @@ namespace UnrealBuildTool
 			}
 
 			CompileEnvironment.Definitions.Add("INT64_T_TYPES_NOT_LONG_LONG=1");
-
-			if (Target.LinuxPlatform.bEnableRayTracing && Target.Type != TargetType.Server)
+			
+			if (Target.LinuxPlatform.RayTracingMode != LinuxRayTracingRuntimeMode.Disabled && Target.Type != TargetType.Server)
 			{
 				CompileEnvironment.Definitions.Add("RHI_RAYTRACING=1");
 			}
 
 			// link with Linux libraries.
 			LinkEnvironment.SystemLibraries.Add("pthread");
+
+			if (Target.bUseAutoRTFMCompiler)
+			{
+				// #jira SOL-9041: Sections prefixes cause relocation errors and thus we avoid using them.
+				string DisableSectionsGuidedSectionPrefix = "-bbsections-guided-section-prefix=0";
+				string DisableProfileGuidedSectionPrefix = "-profile-guided-section-prefix=0";
+
+				CompileEnvironment.AdditionalArguments += $" -Xclang -mllvm -Xclang {DisableSectionsGuidedSectionPrefix} -Xclang -mllvm -Xclang {DisableProfileGuidedSectionPrefix}";
+				LinkEnvironment.AdditionalArguments += $" -Wl,-mllvm -Wl,{DisableSectionsGuidedSectionPrefix} -Wl,-mllvm -Wl,{DisableProfileGuidedSectionPrefix}";
+			}
 
 			// let this class or a sub class do settings specific to that class
 			SetUpSpecificEnvironment(Target, CompileEnvironment, LinkEnvironment);
@@ -652,6 +708,10 @@ namespace UnrealBuildTool
 					throw new BuildException("Memory Sanitizer (MSan) unsupported for non-monolithic builds");
 				}
 			}
+			if (Target.LinuxPlatform.bEnableAutoRTFMSanitizer)
+			{
+				Options |= ClangToolChainOptions.EnableAutoRTFMSanitizer;
+			}
 			if (Target.LinuxPlatform.bDisableDumpSyms)
 			{
 				Options |= ClangToolChainOptions.DisableDumpSyms;
@@ -679,6 +739,11 @@ namespace UnrealBuildTool
 				{
 					Options |= ClangToolChainOptions.EnableThinLTO;
 				}
+			}
+
+			if (Target.LinuxPlatform.bLinuxSampleBasedPGO)
+			{
+				Options |= ClangToolChainOptions.SampleBasedPGO;
 			}
 
 			if (Target.bUseAutoRTFMCompiler)

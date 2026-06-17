@@ -25,10 +25,10 @@ namespace UE::Mass
 
 		MASSENTITY_API void RegisterSubsystemType(FSubsystemCollectionBase& Collection, TSubclassOf<USubsystem> SubsystemClass, FSubsystemTypeTraits&& Traits);
 		MASSENTITY_API void RegisterSubsystemType(TSharedRef<FMassEntityManager> EntityManager, TSubclassOf<USubsystem> SubsystemClass, FSubsystemTypeTraits&& Traits);
-	}
-}
+	} // namespace Subsystems
+} // namespace UE::Mass
 
-/** 
+/**
  * The sole responsibility of this world subsystem class is to serve functionality common to all 
  * Mass-related UWorldSubsystem-based subsystems, like whether the subsystems should get created at all. 
  */
@@ -39,7 +39,10 @@ class UMassSubsystemBase : public UWorldSubsystem
 
 public:
 	static UE_API bool AreRuntimeMassSubsystemsAllowed(UObject* Outer);
-	UE::Mass::Subsystems::FInitializationState GetInitializationState() const { return InitializationState; }
+	UE::Mass::Subsystems::FInitializationState GetInitializationState() const
+	{
+		return InitializationState;
+	}
 
 protected:
 	//~USubsystem interface
@@ -83,7 +86,10 @@ class UMassTickableSubsystemBase : public UTickableWorldSubsystem
 	GENERATED_BODY()
 
 public:
-	UE::Mass::Subsystems::FInitializationState GetInitializationState() const { return InitializationState; }
+	UE::Mass::Subsystems::FInitializationState GetInitializationState() const
+	{
+		return InitializationState;
+	}
 
 protected:
 	//~USubsystem interface

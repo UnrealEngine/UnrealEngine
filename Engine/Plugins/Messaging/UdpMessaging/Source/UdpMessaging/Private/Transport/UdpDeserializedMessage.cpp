@@ -12,7 +12,7 @@
 #include "Shared/UdpMessagingSettings.h"
 #include "UObject/TopLevelAssetPath.h"
 #include "UObject/WeakObjectPtrTemplates.h"
-#include "UdpMessagingTracing.h"
+#include "Trace/UdpMessagingTrace.h"
 
 /* FUdpDeserializedMessage structors
 *****************************************************************************/
@@ -44,7 +44,7 @@ class FUdpDeserializedMessageDetails
 public:
 	static bool DeserializeV10(FUdpDeserializedMessage& DeserializedMessage, FMemoryReader& MessageReader);
 	static bool DeserializeV11_15(FUdpDeserializedMessage& DeserializedMessage, FMemoryReader& MessageReader, bool bIsLWCBackwardCompatibilityMode);
-	static bool DeserializeV16_17(FUdpDeserializedMessage& DeserializedMessage, FMemoryReader& MessageReader);
+	static bool DeserializeV16_18(FUdpDeserializedMessage& DeserializedMessage, FMemoryReader& MessageReader);
 	static bool Deserialize(FUdpDeserializedMessage& DeserializedMessage, const FUdpReassembledMessage& ReassembledMessage);
 
 	template <typename ReturnType>
@@ -284,7 +284,7 @@ bool FUdpDeserializedMessageDetails::DeserializeV11_15(FUdpDeserializedMessage& 
 
 		if (!DeserializedMessage.TypeInfo.IsValid(false, true))
 		{
-			UE_LOG(LogUdpMessaging, Verbose, TEXT("No valid type info found for message type %s"), *MessageType.ToString());
+			UE_LOGF(LogUdpMessaging, Verbose, "No valid type info found for message type %ls", *MessageType.ToString());
 			return false;
 		}
 	}
@@ -397,7 +397,7 @@ bool FUdpDeserializedMessageDetails::DeserializeV11_15(FUdpDeserializedMessage& 
 	}
 }
 
-bool FUdpDeserializedMessageDetails::DeserializeV16_17(FUdpDeserializedMessage& DeserializedMessage, FMemoryReader& MessageReader)
+bool FUdpDeserializedMessageDetails::DeserializeV16_18(FUdpDeserializedMessage& DeserializedMessage, FMemoryReader& MessageReader)
 {
 	// message type info
 	{
@@ -410,7 +410,7 @@ bool FUdpDeserializedMessageDetails::DeserializeV16_17(FUdpDeserializedMessage& 
 
 		if (!DeserializedMessage.TypeInfo.IsValid(false, true))
 		{
-			UE_LOG(LogUdpMessaging, Verbose, TEXT("No valid type info found for message type %s"), *MessageType.ToString());
+			UE_LOGF(LogUdpMessaging, Verbose, "No valid type info found for message type %ls", *MessageType.ToString());
 			return false;
 		}
 	}
@@ -546,13 +546,15 @@ FNameOrFTopLevel FUdpDeserializedMessage::PeekMessageTypeInfoName(const FUdpReas
 	case 16:
 		// fallthrough
 	case 17:
+		// fallthrough
+	case 18:
 	{
 		FTopLevelAssetPath AssetPath = FUdpDeserializedMessageDetails::GetMessageType<FTopLevelAssetPath>(MessageReader);
 		Path.Set<FTopLevelAssetPath>(AssetPath);
 		break;
 	}
 	default:
-		UE_LOG(LogUdpMessaging, Error, TEXT("Unsupported Protocol Version message tasked for MessageType query."));
+		UE_LOGF(LogUdpMessaging, Error, "Unsupported Protocol Version message tasked for MessageType query.");
 		break;
 	};
 	return Path;
@@ -613,14 +615,15 @@ bool FUdpDeserializedMessageDetails::Deserialize(FUdpDeserializedMessage& Deseri
 	case 16:
 		// fallthrough
 	case 17:
+		// fallthrough
+	case 18:
 	{
-		return DeserializeV16_17(DeserializedMessage, MessageReader);
+		return DeserializeV16_18(DeserializedMessage, MessageReader);
 	}
 
 	default:
-		UE_LOG(LogUdpMessaging, Error, TEXT("Unsupported Protocol Version message tasked for deserialization, discarding..."));
+		UE_LOGF(LogUdpMessaging, Error, "Unsupported Protocol Version message tasked for deserialization, discarding...");
 		break;
 	}
 	return false;
 }
-

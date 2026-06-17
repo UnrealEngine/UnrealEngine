@@ -39,27 +39,55 @@ FTSSimpleMulticastDelegate FStateTreeModule::OnPreRuntimeValidationInstanceData;
 FTSSimpleMulticastDelegate FStateTreeModule::OnPostRuntimeValidationInstanceData;
 #endif
 
-#if WITH_STATETREE_DEBUG
 namespace UE::StateTree::Debug::Private
 {
+#if WITH_STATETREE_DEBUG
 	bool bRuntimeValidationInstanceDataGC = false;
 	static FAutoConsoleVariableRef CVarRuntimeValidationInstanceDataGC(
 		TEXT("StateTree.RuntimeValidation.InstanceDataGC"),
 		bRuntimeValidationInstanceDataGC,
 		TEXT("Test after each GC if nodes were properly GCed.")
 	);
-} // namespace UE::StateTree::Debug::Private
 #endif //WITH_STATETREE_DEBUG
+
+#if WITH_STATETREE_TRACE_DEBUGGER
+	class FStateTreeDebugInfoProvider : public IStateTreeDebugInfoProvider
+	{
+		virtual FText GetNodeDescription(TNotNull<const UStateTree*> StateTree, FStateTreeIndex16 NodeIndex) const override
+		{
+			const FStateTreeNodeBase* Node = StateTree->GetNode(NodeIndex.Get()).GetPtr<FStateTreeNodeBase>();
+			return FText::FromString(FString::Printf(TEXT("%s"), Node ? *Node->Name.ToString() : *("Invalid Node Index: " + LexToString(NodeIndex.Get()))));
+		}
+	};
+#endif // WITH_STATETREE_TRACE_DEBUGGER
+
+} // namespace UE::StateTree::Debug::Private
 
 #if WITH_STATETREE_TRACE_DEBUGGER
 UE::Trace::FStoreClient* FStateTreeModule::GetStoreClient()
 {
 	if (!StoreClient.IsValid())
 	{
-		StoreClient = TUniquePtr<UE::Trace::FStoreClient>(UE::Trace::FStoreClient::Connect(TEXT("localhost")));
+		StoreClient = UE::Trace::FStoreClient::Create(TEXT("localhost"));
 	}
 	return StoreClient.Get();
 }
+
+TNotNull<const IStateTreeDebugInfoProvider*> FStateTreeModule::GetDebugInfoProvider()
+{
+	if (!DebugInfoProvider)
+	{
+		DebugInfoProvider = MakeShared<UE::StateTree::Debug::Private::FStateTreeDebugInfoProvider>();
+	}
+
+	return DebugInfoProvider.Get();
+}
+
+void FStateTreeModule::SetDebugInfoProvider(TSharedPtr<IStateTreeDebugInfoProvider> InDebugInfoProvider)
+{
+	DebugInfoProvider = InDebugInfoProvider;
+}
+
 #endif // WITH_STATETREE_TRACE_DEBUGGER
 
 FStateTreeModule::FStateTreeModule()
@@ -158,11 +186,14 @@ void FStateTreeModule::ShutdownModule()
 	}
 
 	IModularFeatures::Get().UnregisterModularFeature(TraceServices::ModuleFeatureName, &StateTreeTraceModule);
+
+	DebugInfoProvider = nullptr;
 #endif // WITH_STATETREE_TRACE_DEBUGGER
 
 #if UE_WITH_STATETREE_CRASHREPORTER
 	UE::StateTree::FCrashReporterHandler::Unregister();
 #endif
+
 
 }
 
@@ -214,9 +245,6 @@ bool FStateTreeModule::StartTraces(int32& OutTraceId)
 		, nullptr);
 	}
 
-	UE::Trace::ToggleChannel(TEXT("StateTreeDebugChannel"), true);
-	UE::Trace::ToggleChannel(TEXT("FrameChannel"), true);
-
 	bool bAreTracesStarted = false;
 	if (bAlreadyConnected == false)
 	{
@@ -227,9 +255,17 @@ bool FStateTreeModule::StartTraces(int32& OutTraceId)
 
 	if (UE::StateTree::Delegates::OnTracingStateChanged.IsBound())
 	{
-		UE_LOG(LogStateTree, Log, TEXT("StateTree traces enabled"));
+		UE_LOGF(LogStateTree, Log, "StateTree traces enabled");
 		UE::StateTree::Delegates::OnTracingStateChanged.Broadcast(EStateTreeTraceStatus::TracesStarted);
 	}
+
+	// Enable channels after starting the trace and notifying listeners so events can't
+	// be traced (on other threads) before this point.
+	// This might not be required most of the time in this case (i.e., legacy StateTreeDebugger)
+	// which is happening from the game thread but this is to be consistent with the RewindDebugger extension
+	// that could enable channels from a worker thread.
+	UE::Trace::ToggleChannel(TEXT("StateTreeDebugChannel"), true);
+	UE::Trace::ToggleChannel(TEXT("FrameChannel"), true);
 
 	return bAreTracesStarted;
 #else
@@ -263,7 +299,7 @@ void FStateTreeModule::StopTraces()
 
 	if (UE::StateTree::Delegates::OnTracingStateChanged.IsBound())
 	{
-		UE_LOG(LogStateTree, Log, TEXT("Stopping StateTree traces..."));
+		UE_LOGF(LogStateTree, Log, "Stopping StateTree traces...");
 		UE::StateTree::Delegates::OnTracingStateChanged.Broadcast(EStateTreeTraceStatus::StoppingTrace);
 	}
 
@@ -287,7 +323,7 @@ void FStateTreeModule::StopTraces()
 
 	if (UE::StateTree::Delegates::OnTracingStateChanged.IsBound())
 	{
-		UE_LOG(LogStateTree, Log, TEXT("StateTree traces stopped"));
+		UE_LOGF(LogStateTree, Log, "StateTree traces stopped");
 		UE::StateTree::Delegates::OnTracingStateChanged.Broadcast(EStateTreeTraceStatus::TracesStopped);
 	}
 #endif // WITH_STATETREE_TRACE

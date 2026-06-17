@@ -1,9 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PathTracing.h"
-#include "HAL/IConsoleManager.h"
 #include "RHI.h"
-#include "PathTracingDenoiser.h"
+#include "HAL/IConsoleManager.h"
 
 TAutoConsoleVariable<int32> CVarPathTracing(
 	TEXT("r.PathTracing"),
@@ -14,34 +13,117 @@ TAutoConsoleVariable<int32> CVarPathTracing(
 
 #if RHI_RAYTRACING
 
-#include "BasePassRendering.h"
-#include "RendererPrivate.h"
-#include "GlobalShader.h"
-#include "DeferredShadingRenderer.h"
-#include "HAL/PlatformApplicationMisc.h"
-#include "RayTracingTypes.h"
-#include "RayTracingDefinitions.h"
-#include "RayTracingPayloadType.h"
+#include "CoreMinimal.h"
 #include "PathTracingDefinitions.h"
-#include "RayTracing/RayTracingMaterialHitShaders.h"
-#include "RayTracing/RayTracingDecals.h"
-#include "DecalRenderingCommon.h"
-#include "VolumetricCloudProxy.h"
-#include "MeshPassUtils.h"
+#include "BasePassRendering.h"
+#include "CanvasTypes.h"
+#include "Containers/ArrayView.h"
+#include "Containers/SparseSet.h"
+#include "Containers/StringView.h"
+#include "DataDrivenShaderPlatformInfo.h"
+#include "DecalRenderingShared.h"
+#include "DeferredShadingRenderer.h"
+#include "DistanceFieldLightingShared.h"
+#include "DynamicRHI.h"
+#include "Engine/EngineTypes.h"
+#include "Engine/Scene.h"
+#include "EnvironmentComponentsFlags.h"
+#include "ExtensibleUniformBuffer.h"
+#include "FinalPostProcessSettings.h"
 #include "FogRendering.h"
 #include "GenerateMips.h"
+#include "GenericPlatform/GenericPlatformMath.h"
+#include "GenericPlatform/GenericPlatformMemory.h"
+#include "GlobalShader.h"
 #include "HairStrands/HairStrandsData.h"
+#include "HAL/PlatformApplicationMisc.h"
+#include "HeterogeneousVolumeInterface.h"
 #include "HeterogeneousVolumes/HeterogeneousVolumes.h"
+#include "LightFunctionRendering.h"
+#include "LightMapRendering.h"
+#include "LightSceneInfo.h"
+#include "LightSceneProxy.h"
+#include "LocalVertexFactory.h"
+#include "Logging/LogMacros.h"
+#include "MaterialDomain.h"
+#include "Materials/MaterialInterface.h"
+#include "Materials/MaterialRenderProxy.h"
+#include "MaterialShader.h"
+#include "MaterialShaderType.h"
+#include "MaterialShared.h"
+#include "Math/Color.h"
+#include "MeshBatch.h"
+#include "MeshDrawShaderBindings.h"
+#include "MeshMaterialShader.h"
+#include "MeshMaterialShaderType.h"
+#include "MeshPassProcessor.h"
+#include "MeshPassUtils.h"
+#include "Misc/LargeWorldCoordinates.h"
 #include "Modules/ModuleManager.h"
-#include "SkyAtmosphereRendering.h"
+#include "MultiGPU.h"
+#include "Nanite/NaniteRayTracing.h"
+#include "PathTracingDenoiser.h"
+#include "PathTracingOutputInvalidateReason.h"
+#include "PathTracingResources.h"
 #include "PathTracingSpatialTemporalDenoising.h"
+#include "PipelineStateCache.h"
 #include "PostProcess/DiaphragmDOF.h"
+#include "PrimitiveSceneInfo.h"
+#include "PrimitiveSceneProxy.h"
+#include "PrimitiveUniformShaderParameters.h"
+#include "RayTracing/RayTracingDecals.h"
+#include "RayTracing/RayTracingInstanceMask.h"
+#include "RayTracing/RayTracingLighting.h"
+#include "RayTracing/RayTracingMaterialHitShaders.h"
+#include "RayTracing/RaytracingOptions.h"
+#include "RayTracing/RayTracingScene.h"
+#include "RayTracing/RayTracingShaderBindingTable.h"
+#include "RayTracingMeshDrawCommands.h"
+#include "RayTracingPayloadType.h"
+#include "RayTracingTypes.h"
+#include "ReflectionEnvironment.h"
+#include "RenderCommandTag.h"
+#include "RendererInterface.h"
+#include "LogRenderer.h"
+#include "RenderGraphBuilder.h"
+#include "RenderGraphUtils.h"
+#include "Rendering/SkyAtmosphereCommonData.h"
+#include "Rendering/SubstrateMaterialShared.h"
+#include "RenderingThread.h"
+#include "RenderUtils.h"
+#include "RHIBreadcrumbs.h"
+#include "RHICommandList.h"
+#include "RHIContext.h"
+#include "RHIResources.h"
+#include "RHIShaderParameters.h"
+#include "RHIStaticStates.h"
+#include "SceneCore.h"
+#include "SceneInterface.h"
+#include "SceneManagement.h"
+#include "ScenePrivate.h"
 #include "SceneProxies/SkyAtmosphereSceneProxy.h"
 #include "SceneProxies/SkyLightSceneProxy.h"
-#include "EnvironmentComponentsFlags.h"
-#include "LightFunctionRendering.h"
-#include "Nanite/NaniteRayTracing.h"
-
+#include "SceneRendering.h"
+#include "SceneTextures.h"
+#include "SceneTypes.h"
+#include "SceneUniformBuffer.h"
+#include "SceneView.h"
+#include "ScreenPass.h"
+#include "Shader.h"
+#include "ShaderParameterMacros.h"
+#include "ShaderParameterStruct.h"
+#include "ShaderParameterUtils.h"
+#include "ShaderPrintParameters.h"
+#include "ShowFlags.h"
+#include "SkyAtmosphereRendering.h"
+#include "Stats/Stats.h"
+#include "Substrate/Substrate.h"
+#include "SystemTextures.h"
+#include "UniformBuffer.h"
+#include "VertexFactory.h"
+#include "VolumetricCloudProxy.h"
+#include "VolumetricCloudRendering.h"
+#include "SceneViewState.h"
 #include <limits>
 
 TAutoConsoleVariable<bool> CVarPathTracingExperimental(
@@ -83,8 +165,11 @@ struct FPathTracingDebugModeInfo
 		REGISTER_VIZ_TYPE(TEXT("Anisotropy") 	    	, PATH_TRACER_DEBUG_VIZ_ANISOTROPY 				);
 		REGISTER_VIZ_TYPE(TEXT("LightGridCount") 	   	, PATH_TRACER_DEBUG_VIZ_LIGHT_GRID_COUNT		);
 		REGISTER_VIZ_TYPE(TEXT("LightGridAxis") 	   	, PATH_TRACER_DEBUG_VIZ_LIGHT_GRID_AXIS			);
+        REGISTER_VIZ_TYPE(TEXT("LightGridListHash")	   	, PATH_TRACER_DEBUG_VIZ_LIGHT_GRID_LIST_HASH    );
+        REGISTER_VIZ_TYPE(TEXT("LightGridSingular")     , PATH_TRACER_DEBUG_VIZ_LIGHT_GRID_SINGULAR     );
 		REGISTER_VIZ_TYPE(TEXT("DecalGridCount")	   	, PATH_TRACER_DEBUG_VIZ_DECAL_GRID_COUNT		);
 		REGISTER_VIZ_TYPE(TEXT("DecalGridAxis") 	   	, PATH_TRACER_DEBUG_VIZ_DECAL_GRID_AXIS			);
+        REGISTER_VIZ_TYPE(TEXT("DecalGridListHash")     , PATH_TRACER_DEBUG_VIZ_DECAL_GRID_LIST_HASH    );
 		REGISTER_VIZ_TYPE(TEXT("VolumeLightCount") 		, PATH_TRACER_DEBUG_VIZ_VOLUME_LIGHT_COUNT		);
 		REGISTER_VIZ_TYPE(TEXT("HitKind")            	, PATH_TRACER_DEBUG_VIZ_HITKIND             	);
 		REGISTER_VIZ_TYPE(TEXT("TransparencyCount")     , PATH_TRACER_DEBUG_VIZ_TRANSPARENCY_COUNT		);
@@ -103,6 +188,19 @@ struct FPathTracingDebugModeInfo
 		REGISTER_VIZ_TYPE(TEXT("EyeIrisMask")           , PATH_TRACER_DEBUG_VIZ_EYE_IRIS_MASK           );
 		REGISTER_VIZ_TYPE(TEXT("EyeIrisNormal")         , PATH_TRACER_DEBUG_VIZ_EYE_IRIS_NORMAL         );
 		REGISTER_VIZ_TYPE(TEXT("EyeCausticNormal")      , PATH_TRACER_DEBUG_VIZ_EYE_CAUSTIC_NORMAL      );
+		REGISTER_VIZ_TYPE(TEXT("BackfacingNormal")      , PATH_TRACER_DEBUG_VIZ_BACKFACING_NORMAL       );
+		REGISTER_VIZ_TYPE(TEXT("HairPrimitiveUV")		, PATH_TRACER_DEBUG_VIZ_HAIR_PRIMITIVE_UV		);
+        REGISTER_VIZ_TYPE(TEXT("TriangleID")            , PATH_TRACER_DEBUG_VIZ_TRIANGLE_ID             );
+        REGISTER_VIZ_TYPE(TEXT("InstanceID")            , PATH_TRACER_DEBUG_VIZ_INSTANCE_ID             );
+        REGISTER_VIZ_TYPE(TEXT("ClusterID")             , PATH_TRACER_DEBUG_VIZ_CLUSTER_ID              );
+        REGISTER_VIZ_TYPE(TEXT("DecalCoverage")         , PATH_TRACER_DEBUG_VIZ_DECAL_COVERAGE          );
+        REGISTER_VIZ_TYPE(TEXT("DecalColor")            , PATH_TRACER_DEBUG_VIZ_DECAL_COLOR             );
+        REGISTER_VIZ_TYPE(TEXT("DecalNormal")           , PATH_TRACER_DEBUG_VIZ_DECAL_NORMAL            );
+        REGISTER_VIZ_TYPE(TEXT("DecalRoughMetalSpec")   , PATH_TRACER_DEBUG_VIZ_DECAL_RMS               );
+        REGISTER_VIZ_TYPE(TEXT("DecalRadiance")         , PATH_TRACER_DEBUG_VIZ_DECAL_RADIANCE          );
+        REGISTER_VIZ_TYPE(TEXT("DecalResponseMask")     , PATH_TRACER_DEBUG_VIZ_DECAL_RESPONSE_MASK     );
+        REGISTER_VIZ_TYPE(TEXT("DecalUseDBuffer")       , PATH_TRACER_DEBUG_VIZ_DECAL_USE_DBUFFER       );
+
 #undef REGISTER_VIZ_TYPE
 	}
 
@@ -125,23 +223,9 @@ FAutoConsoleVariableRef CVarPathTracingVisualize(
 	ECVF_RenderThreadSafe
 );
 
-TAutoConsoleVariable<int32> CVarPathTracingVisualizeMaxBounces(
-	TEXT("r.PathTracing.Visualize.MaxBounces"),
-	1,
-	TEXT("Number of light bounces for primary rays visualization mode"),
-	ECVF_RenderThreadSafe
-);
-
-TAutoConsoleVariable<bool> CVarPathTracingVisualizeEnableEmissive(
-	TEXT("r.PathTracing.Visualize.EnableEmissive"),
-	false,
-	TEXT("Indicates if emissive materials should contribute to scene lighting for primary rays visualization mode"),
-	ECVF_RenderThreadSafe
-);
-
 TAutoConsoleVariable<bool> CVarPathTracingVisualizeIncludeTranslucent(
 	TEXT("r.PathTracing.Visualize.IncludeTranslucent"),
-	false,
+	true,
 	TEXT("Indicates if translucent materials should be included in selected visualization mode."),
 	ECVF_RenderThreadSafe
 );
@@ -152,6 +236,21 @@ TAutoConsoleVariable<int32> CVarPathTracingVisualizeSamplesPerPixel(
 	TEXT("Number of samples for primary rays visualization mode"),
 	ECVF_RenderThreadSafe
 );
+
+TAutoConsoleVariable<float> CVarPathTracingVisualizeAmbientOcclusionMaxDistance(
+	TEXT("r.PathTracing.Visualize.AmbientOcclusionMaxDistance"),
+	200.0f,
+	TEXT("How far to trace ambient occlusion rays for fake shading effect? This only applies to some of the visualization modes. Negative values revert to a simple facing ratio shading."),
+	ECVF_RenderThreadSafe
+);
+
+TAutoConsoleVariable<int32> CVarPathTracingVisualizeMaxCount(
+	TEXT("r.PathTracing.Visualize.MaxCount"),
+	16,
+	TEXT("Number of lights (or decals) to use for the visualization modes involving turning a count into a color. The color ramp is blue to red, with pink indicating a cell beyond the target count. "),
+	ECVF_RenderThreadSafe
+);
+
 
 TAutoConsoleVariable<bool> CVarPathTracingVisualizeIndirectGuiding(
 	TEXT("r.PathTracing.Visualize.IndirectGuiding"),
@@ -170,17 +269,8 @@ TAutoConsoleVariable<int32> CVarPathTracingVisualizeIndirectGuidingHashSize(
 
 TAutoConsoleVariable<int32> CVarPathTracingCompactionDepth(
 	TEXT("r.PathTracing.CompactionDepth"),
-	-1,
-	TEXT("Enables path compaction to improve GPU occupancy for the path tracer. The value sets the bounce up to which compaction will happen, beyond that point the path tracer will handle bounces within the dispatch. (default: -1, all bounces)\n")
-	TEXT("Requires r.PathTracing.Experimental=true to modify.\n"),
-	ECVF_RenderThreadSafe
-);
-
-TAutoConsoleVariable<bool> CVarPathTracingTraceOpaqueFirst(
-	TEXT("r.PathTracing.TraceOpaqueFirst"),
-	true,
-	TEXT("Trace opaque geometry before translucent geometry. This allows the path tracer to setup a correct depth for DepthFade based effects.\n")
-	TEXT("Requires r.PathTracing.Experimental=true to modify.\n"),
+	6,
+	TEXT("Enables path compaction to improve GPU occupancy for the path tracer. The value sets the bounce up to which compaction will happen, beyond that point the path tracer will handle bounces within the dispatch. Values <= 0 apply compaction to all bounces."),
 	ECVF_RenderThreadSafe
 );
 
@@ -310,10 +400,10 @@ TAutoConsoleVariable<float> CVarPathTracingMaxPathIntensity(
 	ECVF_RenderThreadSafe
 );
 
-TAutoConsoleVariable<int32> CVarPathTracingApproximateCaustics(
+TAutoConsoleVariable<bool> CVarPathTracingApproximateCaustics(
 	TEXT("r.PathTracing.ApproximateCaustics"),
-	1,
-	TEXT("When non-zero, the path tracer will approximate caustic paths to reduce noise. This reduces speckles and noise from low-roughness glass and metals."),
+	true,
+	TEXT("When true, the path tracer will approximate caustic paths to reduce noise. This reduces speckles and noise from low-roughness glass and metals."),
 	ECVF_RenderThreadSafe
 );
 
@@ -321,13 +411,6 @@ TAutoConsoleVariable<int32> CVarPathTracingEnableEmissive(
 	TEXT("r.PathTracing.EnableEmissive"),
 	-1,
 	TEXT("Indicates if emissive materials should contribute to scene lighting (default = -1 (driven by postprocesing volume)"),
-	ECVF_RenderThreadSafe
-);
-
-TAutoConsoleVariable<int32> CVarPathTracingEnableCameraBackfaceCulling(
-	TEXT("r.PathTracing.EnableCameraBackfaceCulling"),
-	1,
-	TEXT("When non-zero, the path tracer will skip over backfacing triangles when tracing primary rays from the camera."),
 	ECVF_RenderThreadSafe
 );
 
@@ -505,7 +588,7 @@ TAutoConsoleVariable<int32> CVarPathTracingLightGridAxis(
 TAutoConsoleVariable<bool> CVarPathTracingUseDBuffer(
 	TEXT("r.PathTracing.UseDBuffer"),
 	true,
-	TEXT("Whether to support DBuffer functionality."),
+	TEXT("When enabled, materials are allowed to read from d-buffer nodes. This carries a cost as the primary ray must be traced again to re-evaluate the material after the decal information has been gathered."),
 	ECVF_RenderThreadSafe
 );
 
@@ -543,6 +626,16 @@ TAutoConsoleVariable<bool> CVarPathTracingHeterogeneousVolumesRebuildEveryFrame(
 	TEXT("r.PathTracing.HeterogeneousVolumes.RebuildEveryFrame"),
 	true,
 	TEXT("Rebuilds volumetric acceleration structures every frame."),
+	ECVF_RenderThreadSafe
+);
+
+TAutoConsoleVariable<int32> CVarPathTracingHeterogeneousVolumesPipeline(
+	TEXT("r.PathTracing.HeterogeneousVolumes.Pipeline"),
+	0,
+	TEXT("Determines which pipeline to invoke when rendering Heterogeneous Volumes. The first method resamples the volume into a global voxel buffer. The second method isolates each volume, and invokes an individual callable shader to perform rendering options.\n")
+	TEXT("0: Global voxel buffers (default)\n")
+	TEXT("1: Callable shading\n")
+	TEXT("Requires r.PathTracing.Experimental=true to modify.\n"),
 	ECVF_RenderThreadSafe
 );
 
@@ -667,8 +760,7 @@ BEGIN_SHADER_PARAMETER_STRUCT(FPathTracingData, )
 	SHADER_PARAMETER(float , SSSGuidingRatio)
 	SHADER_PARAMETER(uint32, MISMode)
 	SHADER_PARAMETER(uint32, VolumeMISMode)
-	SHADER_PARAMETER(uint32, ApproximateCaustics)
-	SHADER_PARAMETER(uint32, EnableCameraBackfaceCulling)
+	SHADER_PARAMETER(float, ApproximateCaustics)
 	SHADER_PARAMETER(uint32, SamplerType)
 	SHADER_PARAMETER(uint32, EnableDBuffer)
 	SHADER_PARAMETER(uint32, VolumeFlags)
@@ -726,7 +818,6 @@ struct FPathTracingConfig
 			PathTracingData.VolumeMISMode != Other.PathTracingData.VolumeMISMode ||
 			PathTracingData.SamplerType != Other.PathTracingData.SamplerType ||
 			PathTracingData.ApproximateCaustics != Other.PathTracingData.ApproximateCaustics ||
-			PathTracingData.EnableCameraBackfaceCulling != Other.PathTracingData.EnableCameraBackfaceCulling ||
 			PathTracingData.EnableDBuffer != Other.PathTracingData.EnableDBuffer ||
 			PathTracingData.MaxPathIntensity != Other.PathTracingData.MaxPathIntensity ||
 			PathTracingData.FilterWidth != Other.PathTracingData.FilterWidth ||
@@ -837,6 +928,9 @@ struct FPathTracingState
 	FAdaptiveOrthoGridParameterCache AdaptiveOrthoGridParameterCache;
 	FAdaptiveFrustumGridParameterCache AdaptiveFrustumGridParameterCache;
 
+	TMap<FHeterogeneousVolumesPrimitiveInstanceKey, TRefCountPtr<IPooledRenderTarget> > HeterogeneousVolumesPersistentMajorantRT;
+	TArray<FPathTracingHeterogeneousVolumesCallableInfo> HeterogeneousVolumesCallableInfo;
+
 	// Texture holding onto the precomputed atmosphere data
 	TRefCountPtr<IPooledRenderTarget> AtmosphereOpticalDepthLUT;
 	FAtmosphereConfig LastAtmosphereConfig;
@@ -939,8 +1033,7 @@ static void PreparePathTracingData(const FScene* Scene, const FViewInfo& View, F
 		PathTracingData.MaxPathIntensity = PPV.PathTracingMaxPathIntensity;
 	}
 	PathTracingData.MaxPathIntensity = FFloat16(PathTracingData.MaxPathIntensity).GetClampedNonNegativeAndFinite().GetFloat(); // Clip to half precision
-	PathTracingData.ApproximateCaustics = CVarPathTracingApproximateCaustics.GetValueOnRenderThread();
-	PathTracingData.EnableCameraBackfaceCulling = CVarPathTracingEnableCameraBackfaceCulling.GetValueOnRenderThread();
+	PathTracingData.ApproximateCaustics = CVarPathTracingApproximateCaustics.GetValueOnRenderThread() ? 1.0f : 0.0f;
 	PathTracingData.SamplerType = CVarPathTracingSamplerType.GetValueOnRenderThread();
 	PathTracingData.FilterWidth = CVarPathTracingFilterWidth.GetValueOnRenderThread();
 	PathTracingData.CameraFocusDistance = 0;
@@ -1278,13 +1371,7 @@ END_GLOBAL_SHADER_PARAMETER_STRUCT()
 
 IMPLEMENT_GLOBAL_SHADER_PARAMETER_STRUCT(FPathTracingCloudParameterGlobals, "PathTracingCloudParameters");
 
-static uint32 GetPathtracingMaterialPayloadSize()
-{
-	// Substrate uses a slightly bigger payload as the basic slab contains more information
-	return Substrate::IsSubstrateEnabled() ? 76u : 64u;
-}
-
-IMPLEMENT_RT_PAYLOAD_TYPE_FUNCTION(ERayTracingPayloadType::PathTracingMaterial, GetPathtracingMaterialPayloadSize);
+IMPLEMENT_RT_PAYLOAD_TYPE(ERayTracingPayloadType::PathTracingMaterial, 76);
 IMPLEMENT_RT_PAYLOAD_TYPE(ERayTracingPayloadType::GPULightmass, 32);
 
 class FPathTracingRG : public FGlobalShader
@@ -1292,34 +1379,30 @@ class FPathTracingRG : public FGlobalShader
 	DECLARE_GLOBAL_SHADER(FPathTracingRG)
 	SHADER_USE_ROOT_PARAMETER_STRUCT(FPathTracingRG, FGlobalShader)
 
-	class FCompactionType : SHADER_PERMUTATION_BOOL("PATH_TRACER_USE_COMPACTION");
+	class FKernelType : SHADER_PERMUTATION_INT("PATH_TRACER_KERNEL_TYPE", 3);
 	class FAdaptiveSampling : SHADER_PERMUTATION_BOOL("PATH_TRACER_USE_ADAPTIVE_SAMPLING");
 	class FCloudShader : SHADER_PERMUTATION_BOOL("PATH_TRACER_USE_CLOUD_SHADER");
 	class FSubstrateComplexSpecialMaterial : SHADER_PERMUTATION_BOOL("PATH_TRACER_USE_SUBSTRATE_SPECIAL_COMPLEX_MATERIAL");
 	class FUseSER : SHADER_PERMUTATION_BOOL("PATH_TRACER_USE_SER");
-	class FTraceOpaqueFirst : SHADER_PERMUTATION_BOOL("PATH_TRACER_TRACE_OPAQUE_FIRST");
 	class FNeedTMinWorkaround : SHADER_PERMUTATION_BOOL("NEED_TMIN_WORKAROUND");
-	using FPermutationDomain = TShaderPermutationDomain<FCompactionType, FAdaptiveSampling, FCloudShader, FSubstrateComplexSpecialMaterial, FUseSER, FTraceOpaqueFirst, FNeedTMinWorkaround>;
+	class FHeterogeneousVolumesPipeline : SHADER_PERMUTATION_INT("PATH_TRACER_HETEROGENEOUS_VOLUMES_PIPELINE", 2);
+	using FPermutationDomain = TShaderPermutationDomain<FKernelType, FAdaptiveSampling, FCloudShader, FSubstrateComplexSpecialMaterial, FUseSER, FNeedTMinWorkaround, FHeterogeneousVolumesPipeline>;
+
+    static bool IsPermutationExperimental(const FGlobalShaderPermutationParameters& Parameters)
+    {
+        const FPermutationDomain PermutationVector(Parameters.PermutationId);
+        return PermutationVector.Get<FAdaptiveSampling>() ||
+               PermutationVector.Get<FHeterogeneousVolumesPipeline>();
+    }
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
 		const bool bUseExperimental = CVarPathTracingExperimental.GetValueOnAnyThread();
-		FPermutationDomain PermutationVector(Parameters.PermutationId);
-		if (bUseExperimental == false)
+		const FPermutationDomain PermutationVector(Parameters.PermutationId);
+		if (bUseExperimental == false && IsPermutationExperimental(Parameters))
 		{
-			// default case: experimental features and rarely used modes are not compiled
-			if (PermutationVector.Get<FAdaptiveSampling>())
-			{
-				return false;
-			}
-			if (!PermutationVector.Get<FTraceOpaqueFirst>())
-			{
-				return false;
-			}
-			if (!PermutationVector.Get<FCompactionType>())
-			{
-				return false;
-			}
+            // do not compile experimental features if they are not enabled
+            return false;
 		}
 
 		if (PermutationVector.Get<FCloudShader>())
@@ -1416,6 +1499,16 @@ class FPathTracingRG : public FGlobalShader
 		// Heterogeneous volumes adaptive voxel grid
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FOrthoVoxelGridUniformBufferParameters, OrthoGridUniformBuffer)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FFrustumVoxelGridUniformBufferParameters, FrustumGridUniformBuffer)
+		// NOTE: Remove in separate submission
+		//SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FPreshadingUniformBufferParameters, PreshadingUniformBuffer)
+
+        // Heterogeneous volumes callable interface
+		SHADER_PARAMETER(int32, HeterogeneousVolumesNum)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<int>, HeterogeneousVolumesCallableShaderIdIntersect)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<int>, HeterogeneousVolumesCallableShaderIdGetDensityBounds)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<int>, HeterogeneousVolumesCallableShaderIdGetDensity)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<int>, HeterogeneousVolumesCallableShaderIdSampleDistance)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<int>, HeterogeneousVolumesCallableShaderIdGetTransmittance)
 
 		// scene decals
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FRayTracingDecals, DecalParameters)
@@ -1449,7 +1542,8 @@ class FPathTracingDebugRG : public FGlobalShader
 	class FUseSER : SHADER_PERMUTATION_BOOL("PATH_TRACER_USE_SER");
 	class FUsePrimaryRays : SHADER_PERMUTATION_BOOL("PATH_TRACER_PRIMARY_RAYS");
 	class FIncludeTranslucent : SHADER_PERMUTATION_BOOL("PATH_TRACER_INCLUDE_TRANSLUCENT");
-	using FPermutationDomain = TShaderPermutationDomain<FUseSER, FUsePrimaryRays, FIncludeTranslucent>;
+	class FKernelType : SHADER_PERMUTATION_INT("PATH_TRACER_KERNEL_TYPE", 3);
+	using FPermutationDomain = TShaderPermutationDomain<FUseSER, FUsePrimaryRays, FIncludeTranslucent, FKernelType>;
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
@@ -1463,6 +1557,16 @@ class FPathTracingDebugRG : public FGlobalShader
 			}
 			// Only compile SER extensions on platforms that could support it
 			if (!FDataDrivenShaderPlatformInfo::GetSupportsShaderExecutionReordering(Parameters.Platform))
+			{
+				return false;
+			}
+		}
+
+		// If we are one of the debug modes (i.e.: not "PrimaryRays" mode)
+		if (!PermutationVector.Get<FUsePrimaryRays>())
+		{
+			// then only the CAMERA kernel type applies
+			if (PermutationVector.Get<FKernelType>() != PATH_TRACER_KERNEL_CAMERA)
 			{
 				return false;
 			}
@@ -1497,7 +1601,6 @@ class FPathTracingDebugRG : public FGlobalShader
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float>,  RWSceneLinearDepth)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float>,  RWSceneDepth)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(RaytracingAccelerationStructure, TLAS)
-		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<FMarkovChainState>, MarkovChainStateGrid)
 		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, ViewUniformBuffer)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, RandomSequenceSpaceFillingCurve)
 		SHADER_PARAMETER_TEXTURE(Texture2D, PreIntegratedGF)
@@ -1508,9 +1611,9 @@ class FPathTracingDebugRG : public FGlobalShader
 		SHADER_PARAMETER(float, SampleBlendFactor)
 		SHADER_PARAMETER(int32, MaxBounces)
 		SHADER_PARAMETER(int32, EnableEmissive)
-		SHADER_PARAMETER(uint32, MarkovChainStateGridSize)
-		SHADER_PARAMETER(uint32, UsePathGuiding)
-
+        SHADER_PARAMETER(float, MaxPathIntensity)
+        SHADER_PARAMETER(float, AmbientOcclusionMaxDistance)
+        SHADER_PARAMETER(uint32, VisualizeMaxCount)
 
 		// scene lights
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FPathTracingLight>, SceneLights)
@@ -1520,7 +1623,12 @@ class FPathTracingDebugRG : public FGlobalShader
 
 	
 		// scene decals
-		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FRayTracingDecals, DecalParameters)
+        SHADER_PARAMETER_RDG_BUFFER_SRV(RaytracingAccelerationStructure, DecalTLAS)
+        SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FRayTracingDecals, DecalParameters)
+        SHADER_PARAMETER(float, DecalRoughnessCutoff)
+        SHADER_PARAMETER(float, MeshDecalRoughnessCutoff)
+        SHADER_PARAMETER(float, MeshDecalBias)
+        SHADER_PARAMETER(uint32, EnableDBuffer)
 
 		// scene uniform buffer
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneUniformParameters, Scene)
@@ -1529,6 +1637,14 @@ class FPathTracingDebugRG : public FGlobalShader
 
 		// Skylight
 		SHADER_PARAMETER_STRUCT_INCLUDE(FPathTracingSkylight, SkylightParameters)
+
+		// extra parameters required for path compacting kernel
+		SHADER_PARAMETER(int32, FirstBounce)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<FPathTracingDebugPackedPathState>, PathStateData)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, ActivePaths)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, NextActivePaths)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, NumPathStates)
+
 	END_SHADER_PARAMETER_STRUCT()
 };
 IMPLEMENT_GLOBAL_SHADER(FPathTracingDebugRG, "/Engine/Private/PathTracing/PathTracingDebug.usf", "PathTracingDebugRG", SF_RayGen);
@@ -1829,6 +1945,108 @@ private:
 };
 IMPLEMENT_SHADER_TYPE(, FPathTracingVolumetricCloudMaterial, TEXT("/Engine/Private/PathTracing/PathTracingVolumetricCloudMaterialShader.usf"), TEXT("PathTracingVolumetricCloudMaterialShader"), SF_RayCallable);
 
+enum class ECallableType
+{
+	Intersect,
+	GetDensityBounds,
+	GetDensity,
+	SampleDistance,
+	GetTransmittance
+};
+
+template <enum ECallableType>
+class FPathTracingHeterogeneousVolumesMaterial : public FGlobalShader
+//class FPathTracingHeterogeneousVolumesMaterial : public FMaterialShader
+{
+	//DECLARE_SHADER_TYPE(FPathTracingHeterogeneousVolumesMaterial, Material);
+	DECLARE_GLOBAL_SHADER(FPathTracingHeterogeneousVolumesMaterial)
+public:
+	FPathTracingHeterogeneousVolumesMaterial() = default;
+
+	FPathTracingHeterogeneousVolumesMaterial(const ShaderMetaType::CompiledShaderInitializerType& Initializer)
+		//: FMaterialShader(Initializer)
+		: FGlobalShader(Initializer)
+	{
+		PreshadingUniformBuffer.Bind(Initializer.ParameterMap, TEXT("PreshadingUniformBuffer"));
+	}
+
+	//static bool ShouldCompilePermutation(const FMaterialShaderPermutationParameters& Parameters)
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		return PathTracing::ShouldCompilePathTracingShadersForProject(Parameters.Platform) &&
+			ShouldCompileRayTracingCallableShadersForProject(Parameters.Platform)
+			//Parameters.MaterialParameters.bIsUsedWithHeterogeneousVolumes &&
+			//Parameters.MaterialParameters.MaterialDomain == MD_Volume
+			;
+	}
+
+	//static void ModifyCompilationEnvironment(const FMaterialShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+	{
+		//FMeshMaterialShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+		//check(Parameters.MaterialParameters.MaterialDomain == MD_Volume);
+		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+	}
+
+	static bool ValidateCompiledResult(EShaderPlatform Platform, const FShaderParameterMap& ParameterMap, TArray<FString>& OutError)
+	{
+		if (ParameterMap.ContainsParameterAllocation(FSceneTextureUniformParameters::FTypeInfo::GetStructMetadata()->GetShaderVariableName()))
+		{
+			OutError.Add(TEXT("Ray tracing callable shaders cannot read from the SceneTexturesStruct."));
+			return false;
+		}
+
+		for (const auto& It : ParameterMap.GetParameterMap())
+		{
+			const FParameterAllocation& ParamAllocation = It.Value;
+			if (ParamAllocation.Type != EShaderParameterType::UniformBuffer
+				&& ParamAllocation.Type != EShaderParameterType::LooseData)
+			{
+				OutError.Add(FString::Printf(TEXT("Invalid ray tracing shader parameter '%s'. Only uniform buffers and loose data parameters are supported."), *(It.Key)));
+				return false;
+			}
+		}
+
+		return true;
+	}
+
+	static ERayTracingPayloadType GetRayTracingPayloadType(const int32 PermutationId)
+	{
+		// TODO: This isn't the payload we use, but the logic in RayTracingMaterialHitShaders.cpp needs to assume a consistent payload ID for all callable shaders
+		// The simplest solution is probably to remove FDecalShaderPayload and use the PT payload everywhere
+		return ERayTracingPayloadType::Decals;
+	}
+
+	static const FShaderBindingLayout* GetShaderBindingLayout(const FShaderPermutationParameters& Parameters)
+	{
+		return RayTracing::GetShaderBindingLayout(Parameters.Platform);
+	}
+
+	void GetShaderBindings(
+		const FViewInfo& View,
+		const TUniformBufferRef<FPreshadingUniformBufferParameters>& PreshadingUniformBufferParameters,
+		FMeshDrawSingleShaderBindings& ShaderBindings) const
+	{
+		//FMaterialShader::GetShaderBindings(Scene, FeatureLevel, MaterialRenderProxy, Material, ShaderBindings);
+
+		ShaderBindings.Add(GetUniformBufferParameter<FViewUniformShaderParameters>(), View.ViewUniformBuffer);
+		ShaderBindings.Add(GetUniformBufferParameter<FPreshadingUniformBufferParameters>(), PreshadingUniformBufferParameters);
+	}
+
+private:
+	LAYOUT_FIELD(FShaderUniformBufferParameter, PreshadingUniformBuffer);
+};
+
+using FPathTracingHeterogeneousVolumesIntersectCS = FPathTracingHeterogeneousVolumesMaterial<ECallableType::Intersect>;
+using FPathTracingHeterogeneousVolumesGetDensityBoundsCS = FPathTracingHeterogeneousVolumesMaterial<ECallableType::GetDensityBounds>;
+using FPathTracingHeterogeneousVolumesGetDensityCS = FPathTracingHeterogeneousVolumesMaterial<ECallableType::GetDensity>;
+using FPathTracingHeterogeneousVolumesSampleDistanceCS = FPathTracingHeterogeneousVolumesMaterial<ECallableType::SampleDistance>;
+using FPathTracingHeterogeneousVolumesGetTransmittanceCS = FPathTracingHeterogeneousVolumesMaterial<ECallableType::GetTransmittance>;
+IMPLEMENT_SHADER_TYPE(template<>, FPathTracingHeterogeneousVolumesIntersectCS, TEXT("/Engine/Private/PathTracing/PathTracingHeterogeneousVolumeMaterialShader.usf"), TEXT("PathTracingHeterogeneousVolumesIntersectCS"), SF_RayCallable);
+IMPLEMENT_SHADER_TYPE(template<>, FPathTracingHeterogeneousVolumesGetDensityBoundsCS, TEXT("/Engine/Private/PathTracing/PathTracingHeterogeneousVolumeMaterialShader.usf"), TEXT("PathTracingHeterogeneousVolumesGetDensityBoundsCS"), SF_RayCallable);
+IMPLEMENT_SHADER_TYPE(template<>, FPathTracingHeterogeneousVolumesGetDensityCS, TEXT("/Engine/Private/PathTracing/PathTracingHeterogeneousVolumeMaterialShader.usf"), TEXT("PathTracingHeterogeneousVolumesGetDensityCS"), SF_RayCallable);
+IMPLEMENT_SHADER_TYPE(template<>, FPathTracingHeterogeneousVolumesSampleDistanceCS, TEXT("/Engine/Private/PathTracing/PathTracingHeterogeneousVolumeMaterialShader.usf"), TEXT("PathTracingHeterogeneousVolumesSampleDistanceCS"), SF_RayCallable);
+IMPLEMENT_SHADER_TYPE(template<>, FPathTracingHeterogeneousVolumesGetTransmittanceCS, TEXT("/Engine/Private/PathTracing/PathTracingHeterogeneousVolumeMaterialShader.usf"), TEXT("PathTracingHeterogeneousVolumesGetTransmittanceCS"), SF_RayCallable);
 
 class FPathTracingVolumetricCloudMaterialVisualize : public FGlobalShader
 {
@@ -1957,7 +2175,7 @@ void PreparePathTracingCloudMaterial(FRDGBuilder& GraphBuilder, FScene* Scene, T
 	TShaderRef<FPathTracingVolumetricCloudMaterialVisualize> CallableShaderVisualize;
 	if (bCloudAccelerationMapVisualize)
 	{
-		CallableShaderVisualize = GetGlobalShaderMap(Scene->GetFeatureLevel())->GetShader<FPathTracingVolumetricCloudMaterialVisualize>();
+		CallableShaderVisualize = GetGlobalShaderMap(Scene->GetShaderPlatform())->GetShader<FPathTracingVolumetricCloudMaterialVisualize>();
 		if (!CallableShaderVisualize.IsValid())
 		{
 			// asking for visualization, but visualization shader is not ready
@@ -2044,6 +2262,258 @@ void PreparePathTracingCloudMaterial(FRDGBuilder& GraphBuilder, FScene* Scene, T
 	}
 }
 
+template <class CallableShaderType>
+void BindCallableShader(
+	FScene* Scene,
+	const FViewInfo& View,
+	const FMaterialRenderProxy* MaterialRenderProxy,
+	const FMaterial* MaterialResource,
+	const FMaterialShaderMap* MaterialShaderMap,
+	TUniformBufferRef<FPreshadingUniformBufferParameters> PreshadingUniformBuffer,
+	int32& CallableShaderIndex
+)
+{
+	//auto CallableShader = MaterialShaderMap->GetShader<CallableShaderType>();
+	auto CallableShader = GetGlobalShaderMap(Scene->GetShaderPlatform())->GetShader<CallableShaderType>();
+	if (!CallableShader.IsValid())
+	{
+		return;
+	}
+
+	CallableShaderIndex = Scene->RayTracingSBT.NumCallableShaderSlots++;
+
+	FRayTracingShaderCommand& Command = Scene->RayTracingSBT.CallableCommands.AddDefaulted_GetRef();
+	Command.SetShader(CallableShader);
+	Command.SlotInScene = CallableShaderIndex;
+
+	// Bind resource to shader
+	FMeshDrawSingleShaderBindings SingleShaderBindings = Command.ShaderBindings.GetSingleShaderBindings(SF_RayCallable);
+	CallableShader->GetShaderBindings(View, PreshadingUniformBuffer, SingleShaderBindings);
+}
+
+void PreparePathTracingHeterogeneousVolumeMaterial(
+	FRDGBuilder& GraphBuilder,
+	FScene* Scene,
+	const FViewInfo& View,
+	FVolumetricMeshBatch& VolumetricMeshBatch,
+	int32 VolumeInstanceIndex,
+	const FPreshadingUniformBufferParameters& PreshadingUniformBufferParameters,
+	FPathTracingHeterogeneousVolumesCallableInfo& CallableInfo
+)
+{
+	check(View.ViewState);
+
+	if (!ShouldCompileRayTracingCallableShadersForProject(Scene->GetShaderPlatform()))
+	{
+		return;
+	}
+
+	if (!ShouldRenderHeterogeneousVolumes(Scene))
+	{
+		return;
+	}
+
+	const FPrimitiveSceneProxy* PrimitiveSceneProxy = VolumetricMeshBatch.Proxy;
+	if (!PrimitiveSceneProxy->IsHeterogeneousVolume())
+	{
+		return;
+	}
+
+	const FMaterialRenderProxy* MaterialRenderProxy = VolumetricMeshBatch.Mesh->MaterialRenderProxy;
+	if (MaterialRenderProxy == nullptr)
+	{
+		return;
+	}
+
+	const FMaterial* MaterialResource = &MaterialRenderProxy->GetMaterialWithFallback(Scene->GetFeatureLevel(), MaterialRenderProxy);
+	if (MaterialResource->GetMaterialDomain() != MD_Volume)
+	{
+		return;
+	}
+
+	const IHeterogeneousVolumeInterface* HeterogeneousVolumeInterface = (IHeterogeneousVolumeInterface*)VolumetricMeshBatch.Mesh->Elements[VolumeInstanceIndex].UserData;
+	if (HeterogeneousVolumeInterface == nullptr)
+	{
+		return;
+	}
+
+	// Add preshading uniform buffer resource to SBT
+	TUniformBufferRef<FPreshadingUniformBufferParameters> PreshadingUniformBuffer = CreateUniformBufferImmediate(PreshadingUniformBufferParameters, EUniformBufferUsage::UniformBuffer_SingleFrame);
+	Scene->RayTracingSBT.TransientUniformBuffers.Add(PreshadingUniformBuffer);
+
+	const FMaterialShaderMap* MaterialShaderMap = MaterialResource->GetRenderingThreadShaderMap();
+	BindCallableShader<FPathTracingHeterogeneousVolumesIntersectCS>(
+		Scene,
+		View,
+		MaterialRenderProxy,
+		MaterialResource,
+		MaterialShaderMap,
+		PreshadingUniformBuffer,
+		CallableInfo.IntersectShaderId
+	);
+
+	BindCallableShader<FPathTracingHeterogeneousVolumesGetDensityBoundsCS>(
+		Scene,
+		View,
+		MaterialRenderProxy,
+		MaterialResource,
+		MaterialShaderMap,
+		PreshadingUniformBuffer,
+		CallableInfo.GetDensityBoundsShaderId
+	);
+
+	BindCallableShader<FPathTracingHeterogeneousVolumesGetDensityCS>(
+		Scene,
+		View,
+		MaterialRenderProxy,
+		MaterialResource,
+		MaterialShaderMap,
+		PreshadingUniformBuffer,
+		CallableInfo.GetDensityShaderId
+	);
+
+	BindCallableShader<FPathTracingHeterogeneousVolumesSampleDistanceCS>(
+		Scene,
+		View,
+		MaterialRenderProxy,
+		MaterialResource,
+		MaterialShaderMap,
+		PreshadingUniformBuffer,
+		CallableInfo.SampleDistanceShaderId
+	);
+
+	BindCallableShader<FPathTracingHeterogeneousVolumesGetTransmittanceCS>(
+		Scene,
+		View,
+		MaterialRenderProxy,
+		MaterialResource,
+		MaterialShaderMap,
+		PreshadingUniformBuffer,
+		CallableInfo.GetTransmittanceShaderId
+	);
+
+	// TODO: check that callable shader id index corresponds to volume id
+}
+
+enum class EPathTracingHeterogeneousVolumesPipeline
+{
+	Megavoxel,
+	Callable
+};
+
+EPathTracingHeterogeneousVolumesPipeline GetPathTracingHeterogeneousVolumesPipeline()
+{
+	EPathTracingHeterogeneousVolumesPipeline Pipeline = EPathTracingHeterogeneousVolumesPipeline::Megavoxel;
+
+	const bool bUseExperimental = CVarPathTracingExperimental.GetValueOnRenderThread();
+	if (bUseExperimental &&
+		CVarPathTracingHeterogeneousVolumesPipeline.GetValueOnRenderThread() == 1)
+	{
+		Pipeline = EPathTracingHeterogeneousVolumesPipeline::Callable;
+	}
+	return Pipeline;
+}
+
+static TAutoConsoleVariable<int32> CVarHeterogeneousVolumesMajorantFlush(
+	TEXT("r.HeterogeneousVolumes.Majorant.Flush"),
+	0,
+	TEXT("Flushes the majorant cache (Default = 0)"),
+	ECVF_RenderThreadSafe
+);
+
+void PreparePathTracingHeterogeneousVolumes(
+	FRDGBuilder& GraphBuilder,
+	FScene* Scene,
+	const TArrayView<FViewInfo>& Views
+)
+{
+	if (!ShouldCompileRayTracingCallableShadersForProject(Scene->GetShaderPlatform()))
+	{
+		return;
+	}
+
+	if (GetPathTracingHeterogeneousVolumesPipeline() == EPathTracingHeterogeneousVolumesPipeline::Megavoxel)
+	{
+		return;
+	}
+
+	for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
+	{
+		FViewInfo& View = Views[ViewIndex];
+		if (View.ViewState == nullptr)
+		{
+			continue;
+		}
+
+		FPathTracingState* PathTracingState = GetPathTracingStateFromView(View);
+
+		// Empty shader ids
+		PathTracingState->HeterogeneousVolumesCallableInfo.Empty();
+
+		if (CVarHeterogeneousVolumesMajorantFlush.GetValueOnAnyThread())
+		{
+			PathTracingState->HeterogeneousVolumesPersistentMajorantRT.Empty();
+		}
+
+		if (ShouldRenderHeterogeneousVolumesForView(View))
+		{
+			int32 VolumeId = 0;
+			for (int32 MeshBatchIndex = 0; MeshBatchIndex < View.HeterogeneousVolumesMeshBatches.Num(); ++MeshBatchIndex)
+			{
+				FVolumetricMeshBatch VolumetricMeshBatch = View.HeterogeneousVolumesMeshBatches[MeshBatchIndex];
+				const FMeshBatch* Mesh = VolumetricMeshBatch.Mesh;
+				const FPrimitiveSceneProxy* PrimitiveSceneProxy = VolumetricMeshBatch.Proxy;
+				const FMaterialRenderProxy* MaterialRenderProxy = Mesh->MaterialRenderProxy;
+				if (!ShouldRenderMeshBatchWithHeterogeneousVolumes(Mesh, PrimitiveSceneProxy, View.GetFeatureLevel()))
+				{
+					continue;
+				}
+
+				for (int32 VolumeInstanceIndex = 0; VolumeInstanceIndex < Mesh->Elements.Num(); ++VolumeInstanceIndex)
+				{
+					const IHeterogeneousVolumeInterface* HeterogeneousVolumeInterface = (IHeterogeneousVolumeInterface*)Mesh->Elements[VolumeInstanceIndex].UserData;
+					//check(HeterogeneousVolumeInterface != nullptr);
+					if (HeterogeneousVolumeInterface == nullptr)
+					{
+						continue;
+					}
+
+					FHeterogeneousVolumesPrimitiveInstanceKey Key;
+					Key.PersistentPrimitiveIndex = PrimitiveSceneProxy->GetPrimitiveSceneInfo()->GetPersistentIndex().Index;
+					Key.InstanceIndex = VolumeInstanceIndex;
+
+					TRefCountPtr<IPooledRenderTarget>& PersistentMajorantRT = PathTracingState->HeterogeneousVolumesPersistentMajorantRT.FindOrAdd(Key);
+					FPathTracingHeterogeneousVolumesCallableInfo& CallableInfo = PathTracingState->HeterogeneousVolumesCallableInfo.AddDefaulted_GetRef();
+
+					FPreshadingUniformBufferParameters PreshadingUniformBufferParameters;
+					BuildPreshadingGrid(GraphBuilder, Scene, View, HeterogeneousVolumeInterface, MaterialRenderProxy,
+						PersistentMajorantRT,
+						CallableInfo,
+						PreshadingUniformBufferParameters);
+					PreparePathTracingHeterogeneousVolumeMaterial(
+						GraphBuilder,
+						Scene,
+						View,
+						VolumetricMeshBatch,
+						VolumeInstanceIndex,
+						PreshadingUniformBufferParameters,
+						CallableInfo);
+				}
+			}
+		}
+
+		// Initialize shader ids if there are no volumes..
+		if (PathTracingState->HeterogeneousVolumesCallableInfo.IsEmpty())
+		{
+			FPathTracingHeterogeneousVolumesCallableInfo& CallableInfo = PathTracingState->HeterogeneousVolumesCallableInfo.AddDefaulted_GetRef();
+			CallableInfo.IntersectShaderId = -1;
+			CallableInfo.GetDensityBoundsShaderId = -1;
+			CallableInfo.GetDensityShaderId = -1;
+			CallableInfo.SampleDistanceShaderId = -1;
+			CallableInfo.GetTransmittanceShaderId = -1;
+		}
+	}
+}
 
 class FPathTracingBuildAdaptiveErrorTextureCS : public FGlobalShader
 {
@@ -2303,7 +2773,12 @@ static void BindLightFunction(
 
 	Shader->GetShaderBindings(Scene, Scene->GetFeatureLevel(), MaterialRenderProxy, Material, View, LightFunctionParameters, SingleShaderBindings);
 
-	int32 MissShaderPipelineIndex = FindRayTracingMissShaderIndex(View.MaterialRayTracingData.PipelineState, Shader.GetRayTracingShader(), true);
+	int32 MissShaderPipelineIndex = FindRayTracingMissShaderIndex(View.MaterialRayTracingData.PipelineState, Shader.GetRayTracingShader(), false);
+
+	if (MissShaderPipelineIndex == INDEX_NONE)
+	{
+		MissShaderPipelineIndex = FindRayTracingMissShaderIndex(View.MaterialRayTracingData.PipelineState, GetPathTracingDefaultMissShader(View.ShaderMap), true);
+	}
 
 	ShaderBindings.SetRayTracingShaderBindingsForMissShader(RHICmdList, SBT, Index, Pipeline, MissShaderPipelineIndex);
 }
@@ -2453,6 +2928,7 @@ public:
 		OutEnvironment.SetDefine(TEXT("SCENE_TEXTURES_DISABLED"), 1);
 		OutEnvironment.SetDefine(TEXT("SIMPLIFIED_MATERIAL_SHADER"), IsGPULightmass);
 		OutEnvironment.SetDefine(TEXT("SUBSTRATE_USE_FULLYSIMPLIFIED_MATERIAL"), IsGPULightmass || SimplifySubstrate);
+		OutEnvironment.SetDefine(TEXT("HAIRSTRANDS_HAS_NORMAL_CONNECTED"), Parameters.MaterialParameters.bHasNormalConnected ? 1 : 0);
 		OutEnvironment.CompilerFlags.Add(CFLAG_ForceDXC);
 		OutEnvironment.CompilerFlags.Add(CFLAG_HLSL2021);
 		FMeshMaterialShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
@@ -3035,6 +3511,7 @@ void SetLightParameters(
 		DestLight.VolumetricScatteringIntensity = Scene->SkyLight->VolumetricScatteringIntensity;
 		DestLight.IESAtlasIndex = INDEX_NONE;
 		DestLight.MissShaderIndex = 0;
+		DestLight.CameraColorScale = FVector3f(1, 1, 1);
 		if ((Scene->SkyLight->bRealTimeCaptureEnabled && (View.SkyAtmosphereUniformShaderParameters == nullptr ||  !IsSkyAtmosphereHoldout(View.CachedViewUniformShaderParameters->EnvironmentComponentsFlags))) || CVarPathTracingVisibleLights.GetValueOnRenderThread() == 2)
 		{
 			// When using the realtime capture system, always make the skylight visible
@@ -3049,7 +3526,7 @@ void SetLightParameters(
 				// NOTE: this color is already baked into the skylight texture so that importance sampling takes it into account, we pass it in here so that camera rays can factor it out
 				// This is only for the realtime capture case, because otherwise (specified cube map case) we want the displayed texture and lighting to match
 				// NOTE: We want to use the effective light color, not the exposed skylight color SkyLightColor from the View UniformBuffer so that the overall intensity is correct (see jira UE-280734)
-				DestLight.Color = FVector3f(Scene->SkyLight->GetEffectiveLightColor());
+				DestLight.CameraColorScale /= FVector3f(Scene->SkyLight->GetEffectiveLightColor());
 			}
 		}
 	}
@@ -3087,6 +3564,7 @@ void SetLightParameters(
 			DestLight.Flags |= Light.LightSceneInfo->Proxy->GetCastCloudShadows() ? PATHTRACER_FLAG_CAST_CLOUD_SHADOW_MASK : 0;
 			DestLight.IESAtlasIndex = INDEX_NONE;
 			DestLight.MissShaderIndex = 0;
+			DestLight.CameraColorScale = FVector3f(Light.LightSceneInfo->Proxy->GetAtmosphereSunDiskColorScale());
 
 			if (RayTracingLightFunctionMap)
 			{
@@ -3098,7 +3576,18 @@ void SetLightParameters(
 			}
 
 			// these mean roughly the same thing across all light types
-			DestLight.Color = FVector3f(LightParameters.Color) * LightParameters.GetLightExposureScale(View.GetLastEyeAdaptationExposure());
+			if (bUseAtmosphere)
+			{
+				// we want the sky color to come in _without_ the sky transmittance baked in, so need to go back to the proxy
+				DestLight.Color = FVector3f(Light.LightSceneInfo->Proxy->GetOuterSpaceIlluminance());
+			}
+			else
+			{
+				// this color has the sky transmittance already factored in
+				DestLight.Color = FVector3f(LightParameters.Color);
+			}
+
+			DestLight.Color *= LightParameters.GetLightExposureScale(View.GetLastEyeAdaptationExposure());
 			DestLight.TranslatedWorldPosition = FVector3f(LightParameters.WorldPosition + View.ViewMatrices.GetPreViewTranslation());
 			DestLight.Normal = -LightParameters.Direction;
 			DestLight.Tangent = LightParameters.Tangent;
@@ -3175,6 +3664,8 @@ void SetLightParameters(
 		DestLight.VolumetricScatteringIntensity = Light.LightSceneInfo->Proxy->GetVolumetricScatteringIntensity();
 		DestLight.RectLightAtlasUVOffset = FVector2f(0.0f, 0.0f);
 		DestLight.RectLightAtlasUVScale = FVector2f(0.0f, 0.0f);
+
+		DestLight.CameraColorScale = FVector3f(1, 1, 1);
 
 		if (RayTracingLightFunctionMap)
 		{
@@ -3290,24 +3781,35 @@ static bool GPUNeedsTMinWorkaround()
 	return IsRHIDeviceAMD();
 }
 
-static FPathTracingRG::FPermutationDomain GetPathTracingRGPermutation(const FViewInfo& View, const FScene& Scene, const bool bUseCompaction)
+static FPathTracingRG::FPermutationDomain GetPathTracingRGPermutation(const FViewInfo& View, const FScene& Scene, const bool bIsCameraRays, const bool bCompactKernel)
 {
 	const bool bUseExperimental = CVarPathTracingExperimental.GetValueOnRenderThread();
 	const bool bUseAdaptiveSampling = bUseExperimental && CVarPathTracingAdaptiveSampling.GetValueOnRenderThread() != 0;
 	// NOTE: the decision about when to enable clouds involves checking lots of things, so rely on the presence of a valid index to signify that clouds are ready
 	const bool bUseCloudShader = uint32(View.PathTracingVolumetricCloudCallableShaderIndex) < Scene.RayTracingSBT.NumCallableShaderSlots;
-	const bool bHasComplexSpecialRenderPath = Substrate::IsSubstrateEnabled() && UsesSubstrateTileType(Scene.SubstrateSceneData.UsesTileTypeMask, ESubstrateTileType::EComplexSpecial);
+	const bool bHasComplexSpecialRenderPath = Substrate::IsSubstrateEnabled() && UsesSubstrateTileType(View.GetSceneTextures().SubstrateSceneData->UsesTileTypeMask, ESubstrateTileType::EComplexSpecial);
 	const bool bUseSER = GRHIGlobals.SupportsShaderExecutionReordering && CVarPathTracingShaderExecutionReordering.GetValueOnRenderThread();
-	const bool bUseTraceOpaqueFirst = !bUseExperimental || CVarPathTracingTraceOpaqueFirst.GetValueOnRenderThread();
 
 	FPathTracingRG::FPermutationDomain Out;
-	Out.Set<FPathTracingRG::FCompactionType>(bUseCompaction);
+	Out.Set<FPathTracingRG::FKernelType>(bIsCameraRays ? PATH_TRACER_KERNEL_CAMERA : (bCompactKernel ? PATH_TRACER_KERNEL_INNER : PATH_TRACER_KERNEL_TAIL));
 	Out.Set<FPathTracingRG::FAdaptiveSampling>(bUseAdaptiveSampling);
 	Out.Set<FPathTracingRG::FCloudShader>(bUseCloudShader);
 	Out.Set<FPathTracingRG::FSubstrateComplexSpecialMaterial>(bHasComplexSpecialRenderPath);
 	Out.Set<FPathTracingRG::FUseSER>(bUseSER);
-	Out.Set<FPathTracingRG::FTraceOpaqueFirst>(bUseTraceOpaqueFirst);
 	Out.Set<FPathTracingRG::FNeedTMinWorkaround>(GPUNeedsTMinWorkaround());
+	Out.Set<FPathTracingRG::FHeterogeneousVolumesPipeline>(static_cast<int32>(GetPathTracingHeterogeneousVolumesPipeline()));
+	return Out;
+}
+
+static FPathTracingDebugRG::FPermutationDomain GetPathTracingDebugRGPermutation(const FViewInfo& View, const FScene& Scene, const bool bIsCameraRays, const bool bCompactKernel, const int DebugMode)
+{
+	const bool bUsePrimaryRays = DebugMode == PATH_TRACER_DEBUG_VIZ_PRIMARY_RAYS;
+	const bool bUseSER = GRHIGlobals.SupportsShaderExecutionReordering && CVarPathTracingShaderExecutionReordering.GetValueOnRenderThread();
+	FPathTracingDebugRG::FPermutationDomain Out;
+	Out.Set<FPathTracingDebugRG::FKernelType>((bIsCameraRays || !bUsePrimaryRays) ? PATH_TRACER_KERNEL_CAMERA : (bCompactKernel ? PATH_TRACER_KERNEL_INNER : PATH_TRACER_KERNEL_TAIL));
+	Out.Set<FPathTracingDebugRG::FUseSER>(bUseSER && bUsePrimaryRays);
+	Out.Set<FPathTracingDebugRG::FUsePrimaryRays>(bUsePrimaryRays);
+	Out.Set<FPathTracingDebugRG::FIncludeTranslucent>(CVarPathTracingVisualizeIncludeTranslucent.GetValueOnRenderThread());
 	return Out;
 }
 
@@ -3319,30 +3821,52 @@ void FDeferredShadingSceneRenderer::PreparePathTracing(const FViewInfo& View, co
 	if (ViewFamily.EngineShowFlags.PathTracing
 		&& PathTracing::ShouldCompilePathTracingShadersForProject(ViewFamily.GetShaderPlatform()))
 	{
+		const int CompactionDepth = CVarPathTracingCompactionDepth.GetValueOnRenderThread();
+
 		if (int DebugMode = GetPathTracingVisualizationMode(); DebugMode >= 0)
 		{
-			const bool bUsePrimaryRays = DebugMode == PATH_TRACER_DEBUG_VIZ_PRIMARY_RAYS;
-			const bool bUseSER = GRHIGlobals.SupportsShaderExecutionReordering && CVarPathTracingShaderExecutionReordering.GetValueOnRenderThread();
-			FPathTracingDebugRG::FPermutationDomain PermutationVector;
-			PermutationVector.Set<FPathTracingDebugRG::FUseSER>(bUseSER && bUsePrimaryRays);
-			PermutationVector.Set<FPathTracingDebugRG::FUsePrimaryRays>(bUsePrimaryRays);
-			PermutationVector.Set<FPathTracingDebugRG::FIncludeTranslucent>(CVarPathTracingVisualizeIncludeTranslucent.GetValueOnRenderThread());
-			auto RayGenShader = GetGlobalShaderMap(ViewFamily.GetShaderPlatform())->GetShader<FPathTracingDebugRG>(PermutationVector);
-			OutRayGenShaders.Add(RayGenShader.GetRayTracingShader());
+			{
+				FPathTracingDebugRG::FPermutationDomain PermutationVector = GetPathTracingDebugRGPermutation(View, Scene, true, false, DebugMode);
+				auto RayGenShader = GetGlobalShaderMap(ViewFamily.GetShaderPlatform())->GetShader<FPathTracingDebugRG>(PermutationVector);
+				OutRayGenShaders.Add(RayGenShader.GetRayTracingShader());
+			}
+			if (DebugMode == PATH_TRACER_DEBUG_VIZ_PRIMARY_RAYS)
+			{
+				if (CompactionDepth != 1)
+				{
+					FPathTracingDebugRG::FPermutationDomain PermutationVector = GetPathTracingDebugRGPermutation(View, Scene, false, true, DebugMode);
+					auto RayGenShader = GetGlobalShaderMap(ViewFamily.GetShaderPlatform())->GetShader<FPathTracingDebugRG>(PermutationVector);
+					OutRayGenShaders.Add(RayGenShader.GetRayTracingShader());
+				}
+				if (CompactionDepth > 0)
+				{
+					FPathTracingDebugRG::FPermutationDomain PermutationVector = GetPathTracingDebugRGPermutation(View, Scene, false, false, DebugMode);
+					auto RayGenShader = GetGlobalShaderMap(ViewFamily.GetShaderPlatform())->GetShader<FPathTracingDebugRG>(PermutationVector);
+					OutRayGenShaders.Add(RayGenShader.GetRayTracingShader());
+				}
+			}
 		}
 		else
 		{
-			const int CompactionDepth = CVarPathTracingCompactionDepth.GetValueOnRenderThread();
+			
 			// Declare all RayGen shaders that require material closest hit shaders to be bound
-			if (CompactionDepth >= 0)
 			{
-				FPathTracingRG::FPermutationDomain PermutationVector = GetPathTracingRGPermutation(View, Scene, false);
+				// camera ray kernel
+				FPathTracingRG::FPermutationDomain PermutationVector = GetPathTracingRGPermutation(View, Scene, true, false);
 				auto RayGenShader = GetGlobalShaderMap(ViewFamily.GetShaderPlatform())->GetShader<FPathTracingRG>(PermutationVector);
 				OutRayGenShaders.Add(RayGenShader.GetRayTracingShader());
 			}
-			if (CompactionDepth != 0)
+			if (CompactionDepth != 1)
 			{
-				FPathTracingRG::FPermutationDomain PermutationVector = GetPathTracingRGPermutation(View, Scene, true);
+				// at least one compacted innner bounce
+				FPathTracingRG::FPermutationDomain PermutationVector = GetPathTracingRGPermutation(View, Scene, false, true);
+				auto RayGenShader = GetGlobalShaderMap(ViewFamily.GetShaderPlatform())->GetShader<FPathTracingRG>(PermutationVector);
+				OutRayGenShaders.Add(RayGenShader.GetRayTracingShader());
+			}
+			if (CompactionDepth > 0)
+			{
+				// non-compacted tail handling
+				FPathTracingRG::FPermutationDomain PermutationVector = GetPathTracingRGPermutation(View, Scene, false, false);
 				auto RayGenShader = GetGlobalShaderMap(ViewFamily.GetShaderPlatform())->GetShader<FPathTracingRG>(PermutationVector);
 				OutRayGenShaders.Add(RayGenShader.GetRayTracingShader());
 			}
@@ -3373,6 +3897,11 @@ void PreparePathTracingRTPSO()
 					// Permutation is not enabled, nothing to pre-compile
 					continue;
 				}
+                if (FPathTracingRG::IsPermutationExperimental(Parameters))
+                {
+                    // Permutation is for an experimental feature, don't compile it on startup
+                    continue;
+                }
 				FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
 
 				FPathTracingRG::FPermutationDomain PermutationVector(PermutationId);
@@ -3422,7 +3951,7 @@ void PreparePathTracingRTPSO()
 				FRayTracingPipelineState* PipelineState = PipelineStateCache::GetAndOrCreateRayTracingPipelineState(RHICmdList, Initializer, ERayTracingPipelineCacheFlags::NonBlocking);
 				NumValidPermutations++;
 			}
-			UE_LOG(LogRenderer, Log, TEXT("Requested compilation of Path Tracing RTPSOs (%d permutations)."), NumValidPermutations);
+			UE_LOGF(LogRenderer, Log, "Requested compilation of Path Tracing RTPSOs (%d permutations).", NumValidPermutations);
 		}
 	);
 }
@@ -3481,6 +4010,21 @@ DECLARE_GPU_STAT_NAMED(PathTracingPost, TEXT("Path Tracing Post"));
 DECLARE_GPU_STAT_NAMED(PathTracingCopy, TEXT("Path Tracing Copy"));
 #endif
 
+TAutoConsoleVariable<int32> CVarPathTracingVolumeIndex(
+	TEXT("r.PathTracing.VolumeIndex"),
+	0,
+	TEXT("Heterogeneous volume index for rendering"),
+	ECVF_RenderThreadSafe
+);
+
+BEGIN_SHADER_PARAMETER_STRUCT(FHeterogeneousVolumesCallableShadersParameters, )
+	RDG_BUFFER_ACCESS(IntersectShaderIds, ERHIAccess::CopyDest)
+	RDG_BUFFER_ACCESS(GetDensityBoundsShaderIds, ERHIAccess::CopyDest)
+	RDG_BUFFER_ACCESS(GetDensityShaderIds, ERHIAccess::CopyDest)
+	RDG_BUFFER_ACCESS(SampleDistanceShaderIds, ERHIAccess::CopyDest)
+	RDG_BUFFER_ACCESS(GetTransmittanceShaderIds, ERHIAccess::CopyDest)
+END_SHADER_PARAMETER_STRUCT()
+
 void FDeferredShadingSceneRenderer::RenderPathTracing(
 	FRDGBuilder& GraphBuilder,
 	const FViewInfo& View,
@@ -3490,7 +4034,6 @@ void FDeferredShadingSceneRenderer::RenderPathTracing(
 	FPathTracingResources& PathTracingResources)
 {
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, PathTracing, "PathTracing");
-	RDG_GPU_STAT_SCOPE(GraphBuilder, PathTracing);
 
 	// To make the GPU profiler work for path tracing with multi-GPU, we need the root GPU profiling scope (marked as "Unaccounted") to be on all GPUs,
 	// as the profiler discards events where any event in the hierarchy wasn't on a given GPU.  So in the parent scene render code, we set the GPU mask
@@ -3549,105 +4092,137 @@ void FDeferredShadingSceneRenderer::RenderPathTracing(
 		GPathTracingRealtimeDenoiserResources.LinearDepth = LinearDepthTexture;		
 
 		FPathTracingState* PathTracingState = GetPathTracingStateFromView(View);
-		FRDGBuffer* MarkovChainStateGrid = nullptr;
-		uint32 MarkovChainStateGridHashSize = FMath::RoundUpToPowerOfTwo(CVarPathTracingVisualizeIndirectGuidingHashSize.GetValueOnRenderThread());
-		if (PathTracingState->MarkovChainStateGrid && PathTracingState->MarkovChainStateGrid->Desc.NumElements == MarkovChainStateGridHashSize)
-		{
-			// ok to re-use previous grid
-			MarkovChainStateGrid = GraphBuilder.RegisterExternalBuffer(PathTracingState->MarkovChainStateGrid, TEXT("PathTracer.MarkovChainStateGrid"));
-		}
-		else
-		{
-			// need to make a new grid and initialize it to all zeros
-			MarkovChainStateGrid = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(FMarkovChainState), MarkovChainStateGridHashSize), TEXT("PathTracer.MarkovChainStateGrid"));
-			AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(MarkovChainStateGrid), 0);
-		}
 
 		const bool bUsePrimaryRays = DebugMode == PATH_TRACER_DEBUG_VIZ_PRIMARY_RAYS;
 		const int SamplesPerPixel = bUsePrimaryRays ? FMath::Max(CVarPathTracingVisualizeSamplesPerPixel.GetValueOnRenderThread(), 1) : 1;
 
+		int32 MaxBounces = bUsePrimaryRays ? CVarPathTracingMaxBounces.GetValueOnRenderThread() : 0;
+		if (MaxBounces < 0)
+		{
+			MaxBounces = View.FinalPostProcessSettings.PathTracingMaxBounces;
+		}
+		int32 CompactionDepth = bUsePrimaryRays ? CVarPathTracingCompactionDepth.GetValueOnRenderThread() : -1;
+		if (CompactionDepth <= 0 || CompactionDepth > MaxBounces)
+		{
+			CompactionDepth = MaxBounces;
+		}
+
+		FRDGBuffer* ActivePaths[2] = {};
+		FRDGBuffer* NumPathStates = nullptr;
+		FRDGBuffer* PathStateData = nullptr;
+		{
+			const int32 NumPaths = DispatchResX * DispatchResY;
+			ActivePaths[0] = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(sizeof(int32), NumPaths), TEXT("PathTracer.ActivePaths0"));
+			ActivePaths[1] = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(sizeof(int32), NumPaths), TEXT("PathTracer.ActivePaths1"));
+			NumPathStates = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc<FRHIDispatchIndirectParameters>(CompactionDepth + 1), TEXT("PathTracer.NumPathStates"));
+			PathStateData = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(FPathTracingDebugPackedPathState), NumPaths), TEXT("PathTracer.PathStateData"));
+		}
+
 		FPathTracingDebugRG::FParameters* FirstPassParameters = nullptr;
 		for (int SampleIndex = 0; SampleIndex < SamplesPerPixel; SampleIndex++)
 		{
-			// TODO: can we do better than making a new set of parameters per sample?
-			FPathTracingDebugRG::FParameters* PassParameters = GraphBuilder.AllocParameters<FPathTracingDebugRG::FParameters>();
-			if (FirstPassParameters == nullptr)
+			AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(NumPathStates, PF_R32_UINT), 0);
+			for (int Bounce = 0; Bounce <= CompactionDepth; Bounce++)
 			{
-				PassParameters->RWSceneColor = GraphBuilder.CreateUAV(SceneColorOutputTexture);
-				PassParameters->RWSceneDepth = GraphBuilder.CreateUAV(DepthTexture);
-				PassParameters->TLAS = Scene->RayTracingScene.GetLayerView(ERayTracingSceneLayer::Base, View.GetRayTracingSceneViewHandle());
-				PassParameters->UsePathGuiding = CVarPathTracingVisualizeIndirectGuiding.GetValueOnRenderThread();
-				PassParameters->MarkovChainStateGrid = GraphBuilder.CreateUAV(MarkovChainStateGrid);
-				PassParameters->MarkovChainStateGridSize = MarkovChainStateGridHashSize;
-				PassParameters->ViewUniformBuffer = View.ViewUniformBuffer;
-				PassParameters->RandomSequenceSpaceFillingCurve = GSystemTextures.GetSpaceFillingCurveTexture(GraphBuilder);
-				PassParameters->PreIntegratedGF = GSystemTextures.PreintegratedGF->GetRHI();
-				PassParameters->PreIntegratedGFSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
-				PassParameters->DebugMode = DebugMode;
-
-				PassParameters->SamplesPerPixel = SamplesPerPixel;
-				PassParameters->MaxBounces = CVarPathTracingVisualizeMaxBounces.GetValueOnRenderThread();
-				PassParameters->EnableEmissive = CVarPathTracingVisualizeEnableEmissive.GetValueOnRenderThread();
+				// TODO: can we do better than making a new set of parameters per sample?
+				FPathTracingDebugRG::FParameters* PassParameters = GraphBuilder.AllocParameters<FPathTracingDebugRG::FParameters>();
+				if (FirstPassParameters == nullptr)
 				{
-					SetLightParameters(
-						GraphBuilder,
-						Scene,
-						View,
-						true,
-						false,
-						&PassParameters->SkylightParameters,
-						&PassParameters->LightGridParameters,
-						&PassParameters->SceneVisibleLightCount,
-						&PassParameters->SceneLightCount,
-						&PassParameters->SceneLights
-					);
+					PassParameters->RWSceneColor = GraphBuilder.CreateUAV(SceneColorOutputTexture);
+					PassParameters->RWSceneDepth = GraphBuilder.CreateUAV(DepthTexture);
+					PassParameters->TLAS = Scene->RayTracingScene.GetLayerView(ERayTracingSceneLayer::Base, View.GetRayTracingSceneViewHandle());
+					PassParameters->ViewUniformBuffer = View.ViewUniformBuffer;
+					PassParameters->RandomSequenceSpaceFillingCurve = GSystemTextures.GetSpaceFillingCurveTexture(GraphBuilder);
+					PassParameters->PreIntegratedGF = GSystemTextures.PreintegratedGF->GetRHI();
+					PassParameters->PreIntegratedGFSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
+					PassParameters->DebugMode = DebugMode;
+
+					PassParameters->SamplesPerPixel = SamplesPerPixel;
+					PassParameters->MaxBounces = MaxBounces;
+					PassParameters->EnableEmissive = CVarPathTracingEnableEmissive.GetValueOnRenderThread();
+					if (PassParameters->EnableEmissive < 0)
+					{
+						PassParameters->EnableEmissive = View.FinalPostProcessSettings.PathTracingEnableEmissiveMaterials;
+					}
+                    PassParameters->MaxPathIntensity = CVarPathTracingMaxPathIntensity.GetValueOnRenderThread();
+                    if (PassParameters->MaxPathIntensity <= 0)
+                    {
+                        // cvar clamp disabled, use PPV value instad
+                        PassParameters->MaxPathIntensity = View.FinalPostProcessSettings.PathTracingMaxPathIntensity;
+                    }
+                    PassParameters->AmbientOcclusionMaxDistance = CVarPathTracingVisualizeAmbientOcclusionMaxDistance.GetValueOnRenderThread();
+                    PassParameters->VisualizeMaxCount = uint32(FMath::Max(1, CVarPathTracingVisualizeMaxCount.GetValueOnRenderThread()));
+					{
+						SetLightParameters(
+							GraphBuilder,
+							Scene,
+							View,
+							true,
+							false,
+							&PassParameters->SkylightParameters,
+							&PassParameters->LightGridParameters,
+							&PassParameters->SceneVisibleLightCount,
+							&PassParameters->SceneLightCount,
+							&PassParameters->SceneLights
+						);
+					}
+
+					PassParameters->RWSceneDiffuseColor = GraphBuilder.CreateUAV(DiffuseColorTexture);
+					PassParameters->RWSceneSpecularColor = GraphBuilder.CreateUAV(SpecularColorTexture);
+					PassParameters->RWSceneNormal = GraphBuilder.CreateUAV(NormalTexture);
+					PassParameters->RWSceneRoughness = GraphBuilder.CreateUAV(RoughnessTexture);
+					PassParameters->RWSceneLinearDepth = GraphBuilder.CreateUAV(LinearDepthTexture);
+
+                    // decal parameters
+                    PassParameters->DecalParameters = View.RayTracingDecalUniformBuffer;
+                    PassParameters->DecalTLAS = Scene->RayTracingScene.GetLayerView(ERayTracingSceneLayer::Decals, View.GetRayTracingSceneViewHandle());
+                    PassParameters->DecalRoughnessCutoff = PathTracing::UsesDecals(ViewFamily) && View.bHasRayTracingDecals ? CVarPathTracingDecalRoughnessCutoff.GetValueOnRenderThread() : -1;
+                    PassParameters->MeshDecalRoughnessCutoff = PathTracing::UsesDecals(ViewFamily) && Scene->RayTracingScene.GetNumNativeInstances(ERayTracingSceneLayer::Decals, View.GetRayTracingSceneViewHandle()) > 0 ? CVarPathTracingMeshDecalRoughnessCutoff.GetValueOnRenderThread() : -1;
+                    PassParameters->MeshDecalBias = CVarPathTracingMeshDecalBias.GetValueOnRenderThread();
+					PassParameters->EnableDBuffer = CVarPathTracingUseDBuffer.GetValueOnRenderThread();
+	
+					PassParameters->Scene = View.GetSceneUniforms().GetBuffer(GraphBuilder);
+					PassParameters->NaniteRayTracing = Nanite::GRayTracingManager.GetUniformBuffer();
+
+					FirstPassParameters = PassParameters;
 				}
-
-				PassParameters->RWSceneDiffuseColor = GraphBuilder.CreateUAV(DiffuseColorTexture);
-				PassParameters->RWSceneSpecularColor = GraphBuilder.CreateUAV(SpecularColorTexture);
-				PassParameters->RWSceneNormal = GraphBuilder.CreateUAV(NormalTexture);
-				PassParameters->RWSceneRoughness = GraphBuilder.CreateUAV(RoughnessTexture);
-				PassParameters->RWSceneLinearDepth = GraphBuilder.CreateUAV(LinearDepthTexture);
-
-				PassParameters->DecalParameters = View.RayTracingDecalUniformBuffer;
-				PassParameters->Scene = View.GetSceneUniforms().GetBuffer(GraphBuilder);
-				PassParameters->NaniteRayTracing = Nanite::GRayTracingManager.GetUniformBuffer();
-
-				FirstPassParameters = PassParameters;
-			}
-			else
-			{
-				// Already made one set of parameters, re-use it
-				*PassParameters = *FirstPassParameters;
-			}
-			PassParameters->SampleIndex = SampleIndex;
-			PassParameters->SampleBlendFactor = 1.0f / (SampleIndex + 1);
-			const bool bUseSER = GRHIGlobals.SupportsShaderExecutionReordering && CVarPathTracingShaderExecutionReordering.GetValueOnRenderThread();
-			FPathTracingDebugRG::FPermutationDomain PermutationVector;
-			PermutationVector.Set<FPathTracingDebugRG::FUseSER>(bUseSER && bUsePrimaryRays);
-			PermutationVector.Set<FPathTracingDebugRG::FUsePrimaryRays>(bUsePrimaryRays);
-			PermutationVector.Set<FPathTracingDebugRG::FIncludeTranslucent>(CVarPathTracingVisualizeIncludeTranslucent.GetValueOnRenderThread());
-			TShaderMapRef<FPathTracingDebugRG> RayGenShader(View.ShaderMap, PermutationVector);
-			ClearUnusedGraphResources(RayGenShader, PassParameters);
-			GraphBuilder.AddPass(
-				RDG_EVENT_NAME("Path Tracing Visualize [%d/%d]", SampleIndex + 1, SamplesPerPixel),
-				PassParameters,
-				ERDGPassFlags::Compute,
-				[PassParameters, RayGenShader, &View, DispatchResX, DispatchResY](FRHICommandList& RHICmdList)
+				else
 				{
-					FRHIBatchedShaderParameters& GlobalResources = RHICmdList.GetScratchShaderParameters();
-					SetShaderParameters(GlobalResources, RayGenShader, *PassParameters);
+					// Already made one set of parameters, re-use it
+					*PassParameters = *FirstPassParameters;
+				}
+				PassParameters->SampleIndex = SampleIndex;
+				PassParameters->SampleBlendFactor = 1.0f / (SampleIndex + 1);
+				PassParameters->FirstBounce = Bounce;
+				PassParameters->NumPathStates = GraphBuilder.CreateUAV(NumPathStates, PF_R32_UINT);
+				PassParameters->ActivePaths = GraphBuilder.CreateUAV(ActivePaths[Bounce & 1], PF_R32_UINT);
+				PassParameters->NextActivePaths = GraphBuilder.CreateUAV(ActivePaths[(Bounce & 1) ^ 1], PF_R32_UINT);
+				PassParameters->PathStateData = GraphBuilder.CreateUAV(PathStateData);
+
+				const bool bUseCompaction = Bounce < CompactionDepth || Bounce == MaxBounces;
+				FPathTracingDebugRG::FPermutationDomain PermutationVector = GetPathTracingDebugRGPermutation(View, *Scene, Bounce == 0, bUseCompaction, DebugMode);
+				TShaderMapRef<FPathTracingDebugRG> RayGenShader(View.ShaderMap, PermutationVector);
+				ClearUnusedGraphResources(RayGenShader, PassParameters);
+				GraphBuilder.AddPass(
+					RDG_EVENT_NAME("Path Tracing Visualize [%d/%d] - Bounce %d%s", SampleIndex + 1, SamplesPerPixel, Bounce, bUseCompaction ? "" : "+"),
+					PassParameters,
+					ERDGPassFlags::Compute,
+					[PassParameters, RayGenShader, &View, DispatchResX, DispatchResY](FRHICommandList& RHICmdList)
+					{
+						FRHIBatchedShaderParameters& GlobalResources = RHICmdList.GetScratchShaderParameters();
+						SetShaderParameters(GlobalResources, RayGenShader, *PassParameters);
 				
-					TOptional<FScopedUniformBufferStaticBindings> StaticUniformBufferScope = RayTracing::BindStaticUniformBufferBindings(View, PassParameters->Scene->GetRHI(), PassParameters->NaniteRayTracing->GetRHI(), RHICmdList);
+						TOptional<FScopedUniformBufferStaticBindings> StaticUniformBufferScope = RayTracing::BindStaticUniformBufferBindings(View, PassParameters->Scene->GetRHI(), PassParameters->NaniteRayTracing->GetRHI(), RHICmdList);
 
-					RHICmdList.RayTraceDispatch(
-						View.MaterialRayTracingData.PipelineState,
-						RayGenShader.GetRayTracingShader(),
-						View.MaterialRayTracingData.ShaderBindingTable, GlobalResources,
-						DispatchResX, DispatchResY
-					);
-				}
-			);
+						RHICmdList.RayTraceDispatch(
+							View.MaterialRayTracingData.PipelineState,
+							RayGenShader.GetRayTracingShader(),
+							View.MaterialRayTracingData.ShaderBindingTable, GlobalResources,
+							DispatchResX, DispatchResY
+						);
+					}
+				);
+			}
 		}
 
 		{
@@ -3673,12 +4248,8 @@ void FDeferredShadingSceneRenderer::RenderPathTracing(
 				DepthStencilState,
 				DisplayParameters);
 		}
-
-		GraphBuilder.QueueBufferExtraction(MarkovChainStateGrid, &PathTracingState->MarkovChainStateGrid);
 		return;
 	}
-
-
 
 	FPathTracingConfig Config = {};
 
@@ -3896,7 +4467,119 @@ void FDeferredShadingSceneRenderer::RenderPathTracing(
 	// Declare heterogeneous volume buffers
 	TRDGUniformBufferRef<FOrthoVoxelGridUniformBufferParameters> OrthoGridUniformBuffer;
 	TRDGUniformBufferRef<FFrustumVoxelGridUniformBufferParameters> FrustumGridUniformBuffer;
+	// NOTE: Remove in separate submission
+	TRDGUniformBufferRef<FPreshadingUniformBufferParameters> PreshadingUniformBuffer = nullptr;
 	bool bCreateVolumeGrids = false;
+
+	// Upload heterogeneous volume callable interface
+	bool bCallableShaderHeterogeneousVolumesPipeline = GetPathTracingHeterogeneousVolumesPipeline() == EPathTracingHeterogeneousVolumesPipeline::Callable;
+	int32 ElementCount = bCallableShaderHeterogeneousVolumesPipeline ? FMath::Max(PathTracingState->HeterogeneousVolumesCallableInfo.Num(), 1) : 1;
+	FRDGBufferDesc ShaderIdsDesc = FRDGBufferDesc::CreateBufferDesc(sizeof(int32), ElementCount);
+	FRDGBufferRef IntersectShaderIdsBuffer = GraphBuilder.CreateBuffer(ShaderIdsDesc, TEXT("IntersectShaderId"));
+	FRDGBufferRef GetDensityBoundsShaderIdsBuffer = GraphBuilder.CreateBuffer(ShaderIdsDesc, TEXT("GetDensityBoundsShaderId"));
+	FRDGBufferRef GetDensityShaderIdsBuffer = GraphBuilder.CreateBuffer(ShaderIdsDesc, TEXT("GetDensityShaderId"));
+	FRDGBufferRef SampleDistanceShaderIdsBuffer = GraphBuilder.CreateBuffer(ShaderIdsDesc, TEXT("SampleDistanceShaderId"));
+	FRDGBufferRef GetTransmittanceShaderIdsBuffer = GraphBuilder.CreateBuffer(ShaderIdsDesc, TEXT("GetTransmittanceShaderId"));
+	if (bCallableShaderHeterogeneousVolumesPipeline)
+	{
+		FHeterogeneousVolumesCallableShadersParameters* HeterogeneousVolumesCallableShadersParameters = GraphBuilder.AllocParameters<FHeterogeneousVolumesCallableShadersParameters>();
+		{
+			HeterogeneousVolumesCallableShadersParameters->IntersectShaderIds = IntersectShaderIdsBuffer;
+			HeterogeneousVolumesCallableShadersParameters->GetDensityBoundsShaderIds = GetDensityBoundsShaderIdsBuffer;
+			HeterogeneousVolumesCallableShadersParameters->GetDensityShaderIds = GetDensityShaderIdsBuffer;
+			HeterogeneousVolumesCallableShadersParameters->SampleDistanceShaderIds = SampleDistanceShaderIdsBuffer;
+			HeterogeneousVolumesCallableShadersParameters->GetTransmittanceShaderIds = GetTransmittanceShaderIdsBuffer;
+		}
+
+		GraphBuilder.AddPass(
+			RDG_EVENT_NAME("UploadShaderIds"),
+			HeterogeneousVolumesCallableShadersParameters,
+			ERDGPassFlags::Copy | ERDGPassFlags::NeverCull,
+			[
+				ShaderIdsDesc,
+				HeterogeneousVolumesCallableShadersParameters,
+				PathTracingState
+			](FRHICommandList& RHICmdList)
+			{
+				int32 SizeInBytes = ShaderIdsDesc.NumElements * ShaderIdsDesc.BytesPerElement;
+
+				// Intersect
+				{
+					// TODO: Convert to SoA style
+					TArray<int32> IntersectShaderIds;
+					IntersectShaderIds.Reserve(ShaderIdsDesc.NumElements);
+					for (uint32 i = 0; i < ShaderIdsDesc.NumElements; ++i)
+					{
+						IntersectShaderIds.Add(PathTracingState->HeterogeneousVolumesCallableInfo[i].IntersectShaderId);
+					}
+
+					void* Dest = RHICmdList.LockBuffer(HeterogeneousVolumesCallableShadersParameters->IntersectShaderIds->GetRHI(), 0, SizeInBytes, RLM_WriteOnly);
+					FPlatformMemory::Memcpy(Dest, IntersectShaderIds.GetData(), SizeInBytes);
+					RHICmdList.UnlockBuffer(HeterogeneousVolumesCallableShadersParameters->IntersectShaderIds->GetRHI());
+				}
+
+				// GetDensityBounds
+				{
+					// TODO: Convert to SoA style
+					TArray<int32> GetDensityBoundsShaderId;
+					GetDensityBoundsShaderId.Reserve(ShaderIdsDesc.NumElements);
+					for (uint32 i = 0; i < ShaderIdsDesc.NumElements; ++i)
+					{
+						GetDensityBoundsShaderId.Add(PathTracingState->HeterogeneousVolumesCallableInfo[i].GetDensityBoundsShaderId);
+					}
+
+					void* Dest = RHICmdList.LockBuffer(HeterogeneousVolumesCallableShadersParameters->GetDensityBoundsShaderIds->GetRHI(), 0, SizeInBytes, RLM_WriteOnly);
+					FPlatformMemory::Memcpy(Dest, GetDensityBoundsShaderId.GetData(), SizeInBytes);
+					RHICmdList.UnlockBuffer(HeterogeneousVolumesCallableShadersParameters->GetDensityBoundsShaderIds->GetRHI());
+				}
+
+				// GetDensity
+				{
+					// TODO: Convert to SoA style
+					TArray<int32> GetDensityShaderId;
+					GetDensityShaderId.Reserve(ShaderIdsDesc.NumElements);
+					for (uint32 i = 0; i < ShaderIdsDesc.NumElements; ++i)
+					{
+						GetDensityShaderId.Add(PathTracingState->HeterogeneousVolumesCallableInfo[i].GetDensityShaderId);
+					}
+
+					void* Dest = RHICmdList.LockBuffer(HeterogeneousVolumesCallableShadersParameters->GetDensityShaderIds->GetRHI(), 0, SizeInBytes, RLM_WriteOnly);
+					FPlatformMemory::Memcpy(Dest, GetDensityShaderId.GetData(), SizeInBytes);
+					RHICmdList.UnlockBuffer(HeterogeneousVolumesCallableShadersParameters->GetDensityShaderIds->GetRHI());
+				}
+
+				// SampleDistance
+				{
+					// TODO: Convert to SoA style
+					TArray<int32> SampleDistanceShaderId;
+					SampleDistanceShaderId.Reserve(ShaderIdsDesc.NumElements);
+					for (uint32 i = 0; i < ShaderIdsDesc.NumElements; ++i)
+					{
+						SampleDistanceShaderId.Add(PathTracingState->HeterogeneousVolumesCallableInfo[i].SampleDistanceShaderId);
+					}
+
+					void* Dest = RHICmdList.LockBuffer(HeterogeneousVolumesCallableShadersParameters->SampleDistanceShaderIds->GetRHI(), 0, SizeInBytes, RLM_WriteOnly);
+					FPlatformMemory::Memcpy(Dest, SampleDistanceShaderId.GetData(), SizeInBytes);
+					RHICmdList.UnlockBuffer(HeterogeneousVolumesCallableShadersParameters->SampleDistanceShaderIds->GetRHI());
+				}
+
+				//  GetTransmittance
+				{
+					// TODO: Convert to SoA style
+					TArray<int32> GetTransmittanceShaderId;
+					GetTransmittanceShaderId.Reserve(ShaderIdsDesc.NumElements);
+					for (uint32 i = 0; i < ShaderIdsDesc.NumElements; ++i)
+					{
+						GetTransmittanceShaderId.Add(PathTracingState->HeterogeneousVolumesCallableInfo[i].GetTransmittanceShaderId);
+					}
+
+					void* Dest = RHICmdList.LockBuffer(HeterogeneousVolumesCallableShadersParameters->GetTransmittanceShaderIds->GetRHI(), 0, SizeInBytes, RLM_WriteOnly);
+					FPlatformMemory::Memcpy(Dest, GetTransmittanceShaderId.GetData(), SizeInBytes);
+					RHICmdList.UnlockBuffer(HeterogeneousVolumesCallableShadersParameters->GetTransmittanceShaderIds->GetRHI());
+				}
+			}
+		);
+	}
 
 	// Prepare radiance buffer (will be shared with display pass)
 	FRDGTexture* RadianceTexture = nullptr;
@@ -4002,13 +4685,18 @@ void FDeferredShadingSceneRenderer::RenderPathTracing(
 		if (bNeedsMoreRays)
 		{
 			RDG_EVENT_SCOPE(GraphBuilder, "Path Tracing Compute (%d x %d)", DispatchResX, DispatchResY);
+			// Combined interface
 			const bool bForceRebuild = CVarPathTracingHeterogeneousVolumesRebuildEveryFrame.GetValueOnRenderThread();
 			bCreateVolumeGrids = bForceRebuild ||
 				!PathTracingState->AdaptiveFrustumGridParameterCache.TopLevelGridBuffer ||
 				!PathTracingState->AdaptiveOrthoGridParameterCache.TopLevelGridBuffer;
 			if (bCreateVolumeGrids)
 			{
+				bool bMegavoxelPipeline = GetPathTracingHeterogeneousVolumesPipeline() == EPathTracingHeterogeneousVolumesPipeline::Megavoxel;
+
 				FVoxelGridBuildOptions BuildOptions;
+				BuildOptions.bBuildFrustumGrid &= bMegavoxelPipeline;
+				BuildOptions.bBuildOrthoGrid &= bMegavoxelPipeline;
 				BuildOrthoVoxelGrid(GraphBuilder, Scene, Views, VisibleLightInfos, BuildOptions, OrthoGridUniformBuffer);
 				BuildFrustumVoxelGrid(GraphBuilder, Scene, Views[0], BuildOptions, FrustumGridUniformBuffer);
 			}
@@ -4023,6 +4711,45 @@ void FDeferredShadingSceneRenderer::RenderPathTracing(
 					PathTracingState->AdaptiveFrustumGridParameterCache,
 					FrustumGridUniformBuffer
 				);
+			}
+
+			// Preshading interface
+			// NOTE: Removing in separate submission
+			if (false)
+			{
+				RDG_EVENT_SCOPE(GraphBuilder, "Heterogeneous Volumes: Preshading Pipeline");
+
+				TArray<const IHeterogeneousVolumeInterface*> HeterogeneousVolumeInterfaces;
+				TArray<const FMaterialRenderProxy*> MaterialRenderProxies;
+				CollectRenderableHeterogeneousVolumes(
+					GraphBuilder,
+					Scene,
+					View,
+					HeterogeneousVolumeInterfaces,
+					MaterialRenderProxies
+				);
+
+				if (!HeterogeneousVolumeInterfaces.IsEmpty())
+				{
+					FHeterogeneousVolumesPrimitiveInstanceKey Key;
+					Key.PersistentPrimitiveIndex = 0;
+					Key.InstanceIndex = 0;
+
+					TRefCountPtr<IPooledRenderTarget>& PersistentMajorantRT = PathTracingState->HeterogeneousVolumesPersistentMajorantRT.FindOrAdd(Key);
+					BuildPreshadingGrid(
+						GraphBuilder,
+						Scene,
+						View,
+						HeterogeneousVolumeInterfaces[0],
+						MaterialRenderProxies[0],
+						PersistentMajorantRT,
+						PreshadingUniformBuffer
+					);
+				}
+				else
+				{
+					BuildEmptyPreshadingUniformBuffer(GraphBuilder, PreshadingUniformBuffer);
+				}
 			}
 
 			FRDGTexture* CloudAccelerationMap = PathTracingState->CloudAccelerationMap.IsValid() ? GraphBuilder.RegisterExternalTexture(PathTracingState->CloudAccelerationMap, TEXT("PathTracer.CloudAccelerationMap")) : nullptr;
@@ -4089,8 +4816,8 @@ void FDeferredShadingSceneRenderer::RenderPathTracing(
 			// We are writing to the texture, we'll need to extract it...
 			bNeedsTextureExtract = true;
 
-			int32 CompactionDepth = bUseExperimental ? CVarPathTracingCompactionDepth.GetValueOnRenderThread() : -1;
-			if (CompactionDepth < 0 || CompactionDepth > int32(Config.PathTracingData.MaxBounces))
+			int32 CompactionDepth = CVarPathTracingCompactionDepth.GetValueOnRenderThread();
+			if (CompactionDepth <= 0 || CompactionDepth > int32(Config.PathTracingData.MaxBounces))
 			{
 				CompactionDepth = Config.PathTracingData.MaxBounces;
 			}
@@ -4099,7 +4826,7 @@ void FDeferredShadingSceneRenderer::RenderPathTracing(
 			const int FlushRenderingCommands = CVarPathTracingFlushDispatch.GetValueOnRenderThread();
 
 			FRDGBuffer* ActivePaths[2] = {};
-			FRDGBuffer* NumActivePaths = nullptr;
+			FRDGBuffer* NumPathStates = nullptr;
 			FRDGBuffer* PathStateData = nullptr;
 			{
 				const int32 NumPaths = FMath::Min(
@@ -4108,7 +4835,7 @@ void FDeferredShadingSceneRenderer::RenderPathTracing(
 				);
 				ActivePaths[0] = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(sizeof(int32), NumPaths), TEXT("PathTracer.ActivePaths0"));
 				ActivePaths[1] = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(sizeof(int32), NumPaths), TEXT("PathTracer.ActivePaths1"));
-				NumActivePaths = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc<uint32>(3 * (CompactionDepth + 1)), TEXT("PathTracer.NumActivePaths"));
+				NumPathStates = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc<FRHIDispatchIndirectParameters>(CompactionDepth + 1), TEXT("PathTracer.NumPathStates"));
 				PathStateData = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(FPathTracingPackedPathState), NumPaths), TEXT("PathTracer.PathStateData"));
 			}
 
@@ -4135,7 +4862,7 @@ void FDeferredShadingSceneRenderer::RenderPathTracing(
 
 						RDG_EVENT_SCOPE_CONDITIONAL(GraphBuilder, DispatchResX > DispatchSize || DispatchResY > DispatchSize, "Tile=(%d,%d - %dx%d)", TileX, TileY, DispatchSizeX, DispatchSizeYLocal);
 
-						AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(NumActivePaths, PF_R32_UINT), 0);
+						AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(NumPathStates, PF_R32_UINT), 0);
 						if (Config.UseAdaptiveSampling && Config.PathTracingData.Iteration > 0)
 						{
 							// If we are using adaptive sampling, build a smaller list of active paths after the first iteration
@@ -4149,7 +4876,7 @@ void FDeferredShadingSceneRenderer::RenderPathTracing(
 							PassParameters->AdaptiveSamplingErrorThreshold = Config.AdaptiveSamplingThreshold;
 
 							PassParameters->NextActivePaths = GraphBuilder.CreateUAV(ActivePaths[0], PF_R32_UINT);
-							PassParameters->NumPathStates = GraphBuilder.CreateUAV(NumActivePaths, PF_R32_UINT);
+							PassParameters->NumPathStates = GraphBuilder.CreateUAV(NumPathStates, PF_R32_UINT);
 
 							PassParameters->TileTextureOffset.X = TileX;
 							PassParameters->TileTextureOffset.Y = TileY + CurrentGPU * DispatchSizeYSplit;
@@ -4269,6 +4996,19 @@ void FDeferredShadingSceneRenderer::RenderPathTracing(
 							// Heterogeneous volume bindings
 							PassParameters->OrthoGridUniformBuffer = OrthoGridUniformBuffer;
 							PassParameters->FrustumGridUniformBuffer = FrustumGridUniformBuffer;
+							// NOTE: Remove in separate submission
+							//PassParameters->PreshadingUniformBuffer = PreshadingUniformBuffer;
+
+							// Heterogeneous volume callable interface
+							if (bCallableShaderHeterogeneousVolumesPipeline)
+							{
+								PassParameters->HeterogeneousVolumesNum = PathTracingState->HeterogeneousVolumesCallableInfo.Num();
+								PassParameters->HeterogeneousVolumesCallableShaderIdIntersect = GraphBuilder.CreateSRV(IntersectShaderIdsBuffer, PF_R32_SINT);
+								PassParameters->HeterogeneousVolumesCallableShaderIdGetDensityBounds = GraphBuilder.CreateSRV(GetDensityBoundsShaderIdsBuffer, PF_R32_SINT);
+								PassParameters->HeterogeneousVolumesCallableShaderIdGetDensity = GraphBuilder.CreateSRV(GetDensityShaderIdsBuffer, PF_R32_SINT);
+								PassParameters->HeterogeneousVolumesCallableShaderIdSampleDistance = GraphBuilder.CreateSRV(SampleDistanceShaderIdsBuffer, PF_R32_SINT);
+								PassParameters->HeterogeneousVolumesCallableShaderIdGetTransmittance = GraphBuilder.CreateSRV(GetTransmittanceShaderIdsBuffer, PF_R32_SINT);
+							}
 
 							PassParameters->TilePixelOffset.X = TileX;
 							PassParameters->TilePixelOffset.Y = TileY + CurrentGPU;
@@ -4281,10 +5021,10 @@ void FDeferredShadingSceneRenderer::RenderPathTracing(
 							PassParameters->ActivePaths = GraphBuilder.CreateUAV(ActivePaths[Bounce & 1], PF_R32_UINT);
 							PassParameters->NextActivePaths = GraphBuilder.CreateUAV(ActivePaths[(Bounce & 1) ^ 1], PF_R32_UINT);
 							PassParameters->PathStateData = GraphBuilder.CreateUAV(PathStateData);
-							PassParameters->NumPathStates = GraphBuilder.CreateUAV(NumActivePaths, PF_R32_UINT);
+							PassParameters->NumPathStates = GraphBuilder.CreateUAV(NumPathStates, PF_R32_UINT);
 							if (bUseIndirectDispatch)
 							{
-								PassParameters->PathTracingIndirectArgs = NumActivePaths;
+								PassParameters->PathTracingIndirectArgs = NumPathStates;
 							}
 							const bool bEnableDebug = CVarPathTracingDebug.GetValueOnRenderThread() > 0;
 							if (bEnableDebug)
@@ -4297,15 +5037,15 @@ void FDeferredShadingSceneRenderer::RenderPathTracing(
 
 
 							const bool bUseCompaction = Bounce < CompactionDepth || Bounce == Config.PathTracingData.MaxBounces;
-							TShaderMapRef<FPathTracingRG> RayGenShader(View.ShaderMap, GetPathTracingRGPermutation(View, *Scene, bUseCompaction));
-							ClearUnusedGraphResources(RayGenShader, PassParameters);
+							TShaderMapRef<FPathTracingRG> RayGenShader(View.ShaderMap, GetPathTracingRGPermutation(View, *Scene, Bounce == 0, bUseCompaction));
+							ClearUnusedGraphResources(RayGenShader, PassParameters, { PassParameters->PathTracingIndirectArgs });
 							const bool bFlushRenderingCommands = FlushRenderingCommands == 1 || (FlushRenderingCommands == 2 && Bounce == CompactionDepth);
 							const bool bUse1DDispatch = (Config.UseAdaptiveSampling && Config.PathTracingData.Iteration > 0) || Bounce > 0;
 							GraphBuilder.AddPass(
 								RDG_EVENT_NAME("Path Tracer Sample=%d/%d NumLights=%d (Bounce=%d%s%s)", PathTracingState->SampleIndex, MaxSPP, PassParameters->SceneLightCount, PassParameters->FirstBounce, bUseCompaction ? "" : "+", bUseIndirectDispatch && Bounce > 0 ? TEXT(" indirect") : TEXT("")),
 								PassParameters,
 								ERDGPassFlags::Compute,
-								[PassParameters, RayGenShader, DispatchSizeX, DispatchSizeYLocal, bUseIndirectDispatch, bUse1DDispatch, bFlushRenderingCommands, GPUIndex, &View](FRDGAsyncTask, FRHICommandList& RHICmdList)
+								[PassParameters, RayGenShader, DispatchSizeX, DispatchSizeYLocal, bUseIndirectDispatch, bUse1DDispatch, GPUIndex, &View](FRDGAsyncTask, FRHICommandList& RHICmdList)
 								{
 									FRHIBatchedShaderParameters& GlobalResources = RHICmdList.GetScratchShaderParameters();
 									SetShaderParameters(GlobalResources, RayGenShader, *PassParameters);
@@ -4320,7 +5060,7 @@ void FDeferredShadingSceneRenderer::RenderPathTracing(
 											View.MaterialRayTracingData.PipelineState,
 											RayGenShader.GetRayTracingShader(),
 											View.MaterialRayTracingData.ShaderBindingTable, GlobalResources,
-											PassParameters->PathTracingIndirectArgs->GetIndirectRHICallBuffer(), 3 * PassParameters->FirstBounce * sizeof(uint32)
+											PassParameters->PathTracingIndirectArgs->GetIndirectRHICallBuffer(), PassParameters->FirstBounce * sizeof(FRHIDispatchIndirectParameters)
 										);
 									}
 									else if (bUse1DDispatch)
@@ -4341,11 +5081,13 @@ void FDeferredShadingSceneRenderer::RenderPathTracing(
 											DispatchSizeX, DispatchSizeYLocal
 										);
 									}
-									if (bFlushRenderingCommands)
-									{
-										RHICmdList.SubmitCommandsHint();
-									}
 								});
+
+							if (bFlushRenderingCommands)
+							{
+								GraphBuilder.AddDispatchHint();
+							}
+
 							if (PreviousPassParameters == nullptr)
 							{
 								PreviousPassParameters = PassParameters;
@@ -4403,7 +5145,6 @@ void FDeferredShadingSceneRenderer::RenderPathTracing(
 			// and the first GPU stalls waiting on that, so it's useful to show this interval on both GPUs.
 			RDG_GPU_MASK_SCOPE(GraphBuilder, GPUMask);
 			RDG_EVENT_SCOPE_STAT(GraphBuilder, PathTracingCopy, "PathTracingCopy");
-			RDG_GPU_STAT_SCOPE(GraphBuilder, PathTracingCopy);
 
 			FMGPUTransferParameters* Parameters = GraphBuilder.AllocParameters<FMGPUTransferParameters>();
 			Parameters->InputTexture = RadianceTexture;
@@ -4483,7 +5224,6 @@ void FDeferredShadingSceneRenderer::RenderPathTracing(
 
 	RDG_GPU_MASK_SCOPE(GraphBuilder, View.GPUMask);
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, PathTracingPost, "PathTracingPost");
-	RDG_GPU_STAT_SCOPE(GraphBuilder, PathTracingPost);
 
 	// Figure out if the denoiser is enabled and needs to run
 	FRDGTexture* DenoisedRadianceTexture = nullptr;
@@ -4747,6 +5487,9 @@ void FDeferredShadingSceneRenderer::RenderPathTracing(
 }
 
 #else // RHI_RAYTRACING == false
+
+class FSceneViewFamily;
+class FViewInfo;
 
 namespace PathTracing
 {

@@ -179,7 +179,7 @@ namespace HordeServer.Jobs
 			span.SetAttribute("Name", name);
 			span.SetAttribute("Change", commitId.ToString());
 			span.SetAttribute("CodeChange", codeCommitId?.ToString());
-			span.SetAttribute("PreflightChange", options.PreflightCommitId?.GetPerforceChange());
+			span.SetAttribute("PreflightChange", options.PreflightCommitId?.ToString());
 			span.SetAttribute("StartedByUserId", options.StartedByUserId.ToString());
 			span.SetAttribute("Priority", options.Priority.ToString());
 			span.SetAttribute("ShowUgsBadges", options.ShowUgsBadges);
@@ -383,7 +383,16 @@ namespace HordeServer.Jobs
 					{
 						if ((batch.Error == JobStepBatchError.Cancelled || batch.Error == JobStepBatchError.NoLongerNeeded) && (batch.State == JobStepBatchState.Starting || batch.State == JobStepBatchState.Running) && batch.AgentId != null && batch.LeaseId != null)
 						{
-							await CancelLeaseAsync(batch.AgentId.Value, batch.LeaseId.Value, cancellationToken);
+							LeaseOutcomeReason reason = LeaseOutcomeReason.ServerInitiated;
+							if (abortedByUserId != null)
+							{
+								reason |= LeaseOutcomeReason.UserInitiated;
+							}
+							if (batch.Error == JobStepBatchError.NoLongerNeeded)
+							{
+								reason |= LeaseOutcomeReason.NoLongerNeeded;
+							}
+							await CancelLeaseAsync(batch.AgentId.Value, batch.LeaseId.Value, reason, cancellationToken);
 						}
 					}
 
@@ -473,13 +482,15 @@ namespace HordeServer.Jobs
 		/// </summary>
 		/// <param name="agentId">The agent to retreive</param>
 		/// <param name="leaseId">The lease id to update</param>
+		/// <param name="reason">Reason for cancelling the lease</param>
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
 		/// <returns></returns>
-		async Task CancelLeaseAsync(AgentId agentId, LeaseId leaseId, CancellationToken cancellationToken)
+		async Task CancelLeaseAsync(AgentId agentId, LeaseId leaseId, LeaseOutcomeReason reason, CancellationToken cancellationToken)
 		{
 			using TelemetrySpan span = _tracer.StartActiveSpan($"{nameof(JobService)}.{nameof(CancelLeaseAsync)}");
 			span.SetAttribute("AgentId", agentId.ToString());
 			span.SetAttribute("LeaseId", leaseId.ToString());
+			span.SetAttribute("Reason", reason.ToString());
 
 			for (; ; )
 			{
@@ -505,7 +516,7 @@ namespace HordeServer.Jobs
 					break;
 				}
 
-				IAgent? newAgent = await agent.TryCancelLeaseAsync(index, cancellationToken);
+				IAgent? newAgent = await agent.TryCancelLeaseAsync(index, reason, cancellationToken);
 				if (newAgent != null)
 				{
 					_jobTaskSource.CancelLongPollForAgent(agent.Id);
@@ -683,7 +694,7 @@ namespace HordeServer.Jobs
 			span.SetAttribute("Change", commitId?.ToString());
 
 			// Find all the steps matching the given criteria
-			List<IJobStepRef> steps = await _jobStepRefs.GetStepsForNodeAsync(streamId, templateId, nodeName, commitId, false, 10, cancellationToken);
+			List<IJobStepRef> steps = await _jobStepRefs.GetStepsForNodeAsync(streamId, templateId, nodeName, commitId, false, 10, false, cancellationToken);
 
 			// Sum up all the durations and wait times
 			int count = 0;
@@ -833,9 +844,12 @@ namespace HordeServer.Jobs
 		{
 			try
 			{
-				if (job.PreflightCommitId != null)
+				// Only check P4 shelves for numeric preflight commit IDs (P4 changelists)
+				// Hash-based preflights use commit IDs and don't have shelves to check
+				int? preflightChange = job.PreflightCommitId?.TryGetPerforceChange();
+				if (preflightChange != null)
 				{
-					(CheckShelfResult result, _) = await _perforceService.CheckShelfAsync(streamConfig, job.PreflightCommitId.GetPerforceChange(), cancellationToken);
+					(CheckShelfResult result, _) = await _perforceService.CheckShelfAsync(streamConfig, preflightChange.Value, cancellationToken);
 					if (result != CheckShelfResult.Ok)
 					{
 						_logger.LogWarning("Job {JobId} is no longer valid - check shelf returned {Result}", job.Id, result);
@@ -1017,12 +1031,17 @@ namespace HordeServer.Jobs
 							}
 							else if (job.StartedByUserId.HasValue && outcome == JobStepOutcome.Success && job.AbortedByUserId == null)
 							{
-								IUserSettings settings = await _userCollection.GetSettingsAsync(job.StartedByUserId.Value, cancellationToken);
-								if (settings.AlwaysTagPreflightCL)
+								// Only tag P4 changelists (numeric preflight commit IDs), not hash-based revisions
+								int? p4Change = job.PreflightCommitId?.TryGetPerforceChange();
+								if (p4Change != null)
 								{
-									_logger.LogInformation("Updating description for {PreflightChange} for {UserId} user settings", job.PreflightCommitId, job.StartedByUserId.Value);
-									_jobs.JobAudit(job.Id, "Updating description for {PreflightChange} for {UserId} user settings", job.PreflightCommitId, job.StartedByUserId.Value);
-									await _perforceService.UpdateChangelistDescriptionAsync(streamConfig.ClusterName, job.PreflightCommitId.GetPerforceChange(), x => x.TrimEnd() + $"\n#preflight {job.Id}", cancellationToken);
+									IUserSettings settings = await _userCollection.GetSettingsAsync(job.StartedByUserId.Value, cancellationToken);
+									if (settings.AlwaysTagPreflightCL)
+									{
+										_logger.LogInformation("Updating description for {PreflightChange} for {UserId} user settings", job.PreflightCommitId, job.StartedByUserId.Value);
+										_jobs.JobAudit(job.Id, "Updating description for {PreflightChange} for {UserId} user settings", job.PreflightCommitId, job.StartedByUserId.Value);
+										await _perforceService.UpdateChangelistDescriptionAsync(streamConfig.ClusterName, p4Change.Value, x => x.TrimEnd() + $"\n#preflight {job.Id}", cancellationToken);
+									}
 								}
 							}
 						}
@@ -1052,7 +1071,6 @@ namespace HordeServer.Jobs
 						if (job.GetState() == JobState.Complete)
 						{
 							IJobStep? completingJobStep;
-
 							if (job.TryGetStep(batchId, stepId, out completingJobStep) && completingJobStep.FinishTimeUtc != null)
 							{
 								if (!streamConfig.TelemetryStoreId.IsEmpty)
@@ -1060,8 +1078,9 @@ namespace HordeServer.Jobs
 									try
 									{
 										_telemetryWriter.WriteEvent(streamConfig.TelemetryStoreId, new JobSummaryTelemetry(job, completingJobStep.FinishTimeUtc.Value));
+										JobLabelTelemetryHelpers.EmitJobLabelTelemetry(_telemetryWriter, streamConfig.TelemetryStoreId, job, graph);
 									}
-									catch(Exception ex)
+									catch (Exception ex)
 									{
 										_logger.LogError(ex, "Failed to publish JobSummary telemetry.");
 									}
@@ -1131,6 +1150,13 @@ namespace HordeServer.Jobs
 		{
 			if (job.PreflightCommitId == null)
 			{
+				return job;
+			}
+
+			// Auto-submit is only supported for P4 preflights (numeric commit IDs), not hash-based preflights
+			if (job.PreflightCommitId.TryGetPerforceChange() == null)
+			{
+				_logger.LogInformation("Skipping auto-submit for job {JobId} - preflight commit {CommitId} is not a P4 changelist", job.Id, job.PreflightCommitId);
 				return job;
 			}
 

@@ -6,6 +6,7 @@
 #include "Algo/RemoveIf.h"
 #include "CoreGlobals.h"
 #include "HAL/FileManager.h"
+#include "Math/GuardedInt.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/PackagePath.h"
 #include "Misc/PackageSegment.h"
@@ -51,11 +52,11 @@ void LogPackageOpenFailureMessage(const FString& DebugName)
 	{
 		TCHAR SystemErrorMsg[2048] = { 0 };
 		FPlatformMisc::GetSystemErrorMessage(SystemErrorMsg, UE_ARRAY_COUNT(SystemErrorMsg), SystemError);
-		UE_LOG(LogSerialization, Error, TEXT("Could not open the file '%s' for reading due to system error: '%s' (%d))"), *DebugName, SystemErrorMsg, SystemError);
+		UE_LOGF(LogSerialization, Error, "Could not open the file '%ls' for reading due to system error: '%ls' (%d))", *DebugName, SystemErrorMsg, SystemError);
 	}
 	else
 	{
-		UE_LOG(LogSerialization, Error, TEXT("Could not open (%s) to read FPackageTrailer with an unknown error"), *DebugName);
+		UE_LOGF(LogSerialization, Error, "Could not open (%ls) to read FPackageTrailer with an unknown error", *DebugName);
 	}
 }
 
@@ -232,11 +233,6 @@ TUniquePtr<UE::FPackageTrailerBuilder> FPackageTrailerBuilder::CreateReferenceTo
 	return Builder;
 }
 
-FPackageTrailerBuilder::FPackageTrailerBuilder(const FName& PackageName)
-	: DebugContext(PackageName.ToString())
-{
-}
-
 FPackageTrailerBuilder::FPackageTrailerBuilder(FString&& InDebugContext)
 	: DebugContext(MoveTemp(InDebugContext))
 {
@@ -299,7 +295,7 @@ bool FPackageTrailerBuilder::BuildAndAppendTrailer(FLinkerSave* Linker, FArchive
 	return BuildAndAppendTrailer(Linker, DataArchive, CurrentOffset);
 }
 
-bool FPackageTrailerBuilder::BuildAndAppendTrailer(FLinkerSave* Linker, FArchive& DataArchive, int64& InOutPackageFileOffset)
+bool FPackageTrailerBuilder::BuildAndAppendTrailer(FLinkerSave* Linker, FArchive& DataArchive, int64& InOutArchiveOffset)
 {
 	// Note that we do not serialize containers directly as we want a file format that is 
 	// 100% under our control. This will allow people to create external scripts that can
@@ -360,7 +356,7 @@ bool FPackageTrailerBuilder::BuildAndAppendTrailer(FLinkerSave* Linker, FArchive
 
 	// Now that we have the complete trailer we can serialize it to the archive
 
-	Trailer.TrailerPositionInFile = InOutPackageFileOffset;
+	Trailer.PackageTrailerOffset = InOutArchiveOffset;
 
 	const int64 TrailerPositionInDataArchive = DataArchive.Tell();
 	DataArchive << Trailer.Header;
@@ -402,7 +398,7 @@ bool FPackageTrailerBuilder::BuildAndAppendTrailer(FLinkerSave* Linker, FArchive
 
 	// Minor sanity check that ::GetTrailerLength works
 	check(CalculateTrailerLength() == (DataArchive.Tell() - TrailerPositionInDataArchive) || DataArchive.IsError());
-	InOutPackageFileOffset += DataArchive.Tell() - TrailerPositionInDataArchive;
+	InOutArchiveOffset += DataArchive.Tell() - TrailerPositionInDataArchive;
 
 	return !DataArchive.IsError();
 }
@@ -486,8 +482,8 @@ void FPackageTrailerBuilder::RemoveDuplicateEntries()
 	{
 		if (VirtualizedEntries.Contains(Iter.Key()))
 		{
-			UE_LOG(LogSerialization, Verbose,
-				TEXT("Replacing localized payload '%s' with the virtualized version when building the package trailer for '%s'"),
+			UE_LOGF(LogSerialization, Verbose,
+				"Replacing localized payload '%ls' with the virtualized version when building the package trailer for '%ls'",
 				*LexToString(Iter.Key()),
 				*DebugContext);
 
@@ -499,8 +495,8 @@ void FPackageTrailerBuilder::RemoveDuplicateEntries()
 	{
 		if (VirtualizedEntries.Contains(Iter.Key()))
 		{
-			UE_LOG(LogSerialization, Verbose,
-				TEXT("Replacing localized payload '%s' with the virtualized version when building the package trailer for '%s'"),
+			UE_LOGF(LogSerialization, Verbose,
+				"Replacing localized payload '%ls' with the virtualized version when building the package trailer for '%ls'",
 				*LexToString(Iter.Key()),
 				*DebugContext);
 
@@ -552,7 +548,7 @@ bool FPackageTrailer::TryLoad(FArchive& Ar)
 {
 	check(Ar.IsLoading());
 
-	TrailerPositionInFile = Ar.Tell();
+	PackageTrailerOffset = Ar.Tell();
 
 	Header.Tag = 0; // Make sure we ignore anything previously loaded
 	Ar << Header.Tag;
@@ -568,7 +564,8 @@ bool FPackageTrailer::TryLoad(FArchive& Ar)
 	Ar << Header.PayloadsDataLength;
 
 	// The header and the payloads should not exceed the remaining data in the archive
-	if (TrailerPositionInFile + Header.HeaderLength + Header.PayloadsDataLength > (uint64)Ar.TotalSize())
+	const FGuardedInt64 FinalTrailerBytePos = FGuardedInt64(PackageTrailerOffset) + Header.HeaderLength + FGuardedInt64(Header.PayloadsDataLength);
+	if (FinalTrailerBytePos.InvalidOrGreaterThan(Ar.TotalSize()))
 	{
 		Ar.SetError();
 		return false;
@@ -678,8 +675,18 @@ FCompressedBuffer FPackageTrailer::LoadLocalPayload(const FIoHash& Id, FArchive&
 		return FCompressedBuffer();
 	}
 
-	const int64 OffsetInFile = TrailerPositionInFile + Header.HeaderLength + Entry->OffsetInFile;
-	Ar.Seek(OffsetInFile);
+	const FGuardedInt64 PayloadOffsetInFile = FGuardedInt64(PackageTrailerOffset) + Header.HeaderLength + Entry->OffsetInFile;
+	if (PayloadOffsetInFile.InvalidOrLessThan(0) || PayloadOffsetInFile.InvalidOrGreaterOrEqual(Ar.TotalSize()))
+	{
+		UE_LOGF(LogSerialization, Warning, "Unable to load payload '%ls' from disk, it's offset is outside of the valid range (0-%lld) from archive '%ls'",
+			*LexToString(Id),
+			Ar.Tell(),
+			*Ar.GetArchiveName());
+
+		return FCompressedBuffer();
+	}
+
+	Ar.Seek(PayloadOffsetInFile.Get(0));
 
 	FCompressedBuffer Payload;
 	Ar << Payload;
@@ -746,14 +753,14 @@ int64 FPackageTrailer::FindPayloadOffsetInFile(const FIoHash& Id) const
 		const Private::FLookupTableEntry* Entry = FindEntryInHeader(Header, Id);
 
 		//TODO Better way to return an error?
-		check(TrailerPositionInFile != INDEX_NONE);
+		check(PackageTrailerOffset != INDEX_NONE);
 		check(Header.PayloadsDataLength != INDEX_NONE);
 		check(Entry != nullptr);
 
 		switch (Entry->AccessMode)
 		{
 			case EPayloadAccessMode::Local:
-				return TrailerPositionInFile + Header.HeaderLength + Entry->OffsetInFile;
+				return PackageTrailerOffset + Header.HeaderLength + Entry->OffsetInFile;
 
 			case EPayloadAccessMode::Referenced:
 				return Entry->OffsetInFile;
@@ -967,7 +974,7 @@ bool FindPayloadsInPackageFile(const FPackagePath& PackagePath, EPayloadStorageT
 {
 	if (FPackageName::IsTextPackageExtension(PackagePath.GetHeaderExtension()))
 	{
-		UE_LOG(LogSerialization, Warning, TEXT("Attempting to call 'FindPayloadsInPackageFile' on a text based asset '%s' this is not currently supported"), *PackagePath.GetDebugName());
+		UE_LOGF(LogSerialization, Warning, "Attempting to call 'FindPayloadsInPackageFile' on a text based asset '%ls' this is not currently supported", *PackagePath.GetDebugName());
 		return false;
 	}
 
@@ -986,13 +993,13 @@ bool FindPayloadsInPackageFile(const FPackagePath& PackagePath, EPayloadStorageT
 		}
 		else
 		{
-			UE_LOG(LogSerialization, Warning, TEXT("Failed to parse the FPackageTrailer for '%s'"), *PackagePath.GetDebugName());
+			UE_LOGF(LogSerialization, Warning, "Failed to parse the FPackageTrailer for '%ls'", *PackagePath.GetDebugName());
 			return false;
 		}	
 	}
 	else
 	{
-		UE_LOG(LogSerialization, Warning, TEXT("Unable to open '%s' for reading"), *PackagePath.GetDebugName());
+		UE_LOGF(LogSerialization, Warning, "Unable to open '%ls' for reading", *PackagePath.GetDebugName());
 		return false;
 	}
 }

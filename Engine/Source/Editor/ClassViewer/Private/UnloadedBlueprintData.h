@@ -18,7 +18,7 @@ class FUnloadedBlueprintData : public IUnloadedBlueprintData
 public:
 	FUnloadedBlueprintData(TWeakPtr<FClassViewerNode> InClassViewerNode);
 
-	virtual ~FUnloadedBlueprintData() {}
+	virtual ~FUnloadedBlueprintData() = default;
 
 	virtual bool HasAnyClassFlags(uint32 InFlagsToCheck) const override;
 
@@ -37,9 +37,6 @@ public:
 	virtual bool IsNormalBlueprintType() const override { return bNormalBlueprintType; }
 
 	virtual TSharedPtr<FString> GetClassName() const override;
-
-	UE_DEPRECATED(5.1, "Class names are now represented by path names. Please use GetClassPathName.")
-	virtual FName GetClassPath() const override;
 
 	virtual FTopLevelAssetPath GetClassPathName() const override;
 

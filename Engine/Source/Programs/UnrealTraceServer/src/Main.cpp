@@ -8,6 +8,7 @@
 #include "StoreSettings.h"
 #include "Utils.h"
 #include "Version.h"
+#include "CrashHandler.h"
 
 #include <cxxopts.hpp>
 
@@ -347,7 +348,6 @@ FOptions::FCommandHelp FOptions::CommandHelp[] = {
 				"to the running instance.", {"settings", "sponsor"}},
 	{"daemon", "The mode that a background server runs in. ", "", {"sponsor"}},
 	{"kill", "	Shuts down a currently running instance. ", "", {}},
-	{"test", "	Run tests. ", "", {}},
 	{nullptr, nullptr, nullptr, {}}
 };
 
@@ -407,13 +407,27 @@ private:
 };
 
 
+////////////////////////////////////////////////////////////////////////////////
+static bool IsAllowedToBreakAway()
+{
+	JOBOBJECT_BASIC_LIMIT_INFORMATION JobLimits;
+	if (QueryInformationJobObject(NULL, JobObjectBasicLimitInformation, &JobLimits, sizeof(JOBOBJECT_BASIC_LIMIT_INFORMATION), NULL))
+	{
+		return !!(JobLimits.LimitFlags & JOB_OBJECT_LIMIT_BREAKAWAY_OK);
+	}
+	return false;
+}
 
 ////////////////////////////////////////////////////////////////////////////////
 static bool LaunchUnfancy(const wchar_t* Binary, wchar_t* CommandLine)
 {
 	/* No frills spawning of a child process */
 
-	uint32 CreateProcFlags = CREATE_BREAKAWAY_FROM_JOB;
+	uint32 CreateProcFlags = 0;
+	if (IsAllowedToBreakAway())
+	{
+		CreateProcFlags |= CREATE_BREAKAWAY_FROM_JOB;
+	}
 	STARTUPINFOW StartupInfo = { sizeof(STARTUPINFOW) };
 	PROCESS_INFORMATION ProcessInfo = {};
 
@@ -434,8 +448,11 @@ static bool LaunchUnfancy(const wchar_t* Binary, wchar_t* CommandLine)
 static bool LaunchUnprivileged(const wchar_t* Binary, wchar_t* CommandLine)
 {
 	/* Ordinary child process without inheriting any administrator rights */
-
-	uint32 CreateProcFlags = CREATE_BREAKAWAY_FROM_JOB;
+	uint32 CreateProcFlags = 0;
+	if (IsAllowedToBreakAway())
+	{
+		CreateProcFlags |= CREATE_BREAKAWAY_FROM_JOB;
+	}
 	STARTUPINFOW StartupInfo = { sizeof(STARTUPINFOW) };
 	PROCESS_INFORMATION ProcessInfo = {};
 
@@ -444,6 +461,7 @@ static bool LaunchUnprivileged(const wchar_t* Binary, wchar_t* CommandLine)
 		SAFER_LEVELID_NORMALUSER, SAFER_LEVEL_OPEN, &SafeLevel, nullptr);
 	if (bOk == FALSE)
 	{
+		TS_LOG("Unable to create safe level to launch (error %0xd)", GetLastError());
 		return false;
 	}
 
@@ -454,7 +472,15 @@ static bool LaunchUnprivileged(const wchar_t* Binary, wchar_t* CommandLine)
 			nullptr, nullptr, FALSE, CreateProcFlags, nullptr, nullptr,
 			&StartupInfo, &ProcessInfo);
 
+		if (!bOk)
+		{
+			TS_LOG("Failed to create process as user (error %0xd)", GetLastError());
+		}
+
 		CloseHandle(AccessToken);
+	}
+	else {
+		TS_LOG("Unable to create safe level token to launch (error %0xd)", GetLastError());
 	}
 
 	SaferCloseLevel(SafeLevel);
@@ -470,6 +496,7 @@ static bool LaunchUnelevated(const wchar_t* Binary, wchar_t* CommandLine)
 	// No sense in using this route if we are not elevated in the first place
 	if (IsUserAnAdmin() == FALSE)
 	{
+		TS_LOG("User is admin, switching to LaunchUnpriviledged");
 		return LaunchUnprivileged(Binary, CommandLine);
 	}
 
@@ -477,6 +504,7 @@ static bool LaunchUnelevated(const wchar_t* Binary, wchar_t* CommandLine)
 	HWND ShellWnd = GetShellWindow();
 	if (ShellWnd == nullptr)
 	{
+		TS_LOG("Cannot get shell!");
 		return false;
 	}
 
@@ -486,6 +514,7 @@ static bool LaunchUnelevated(const wchar_t* Binary, wchar_t* CommandLine)
 	FWinHandle Process = OpenProcess(PROCESS_CREATE_PROCESS, FALSE, ShellPid);
 	if (!Process.IsValid())
 	{
+		TS_LOG("Cannot open shell!");
 		return false;
 	}
 
@@ -506,13 +535,18 @@ static bool LaunchUnelevated(const wchar_t* Binary, wchar_t* CommandLine)
 		(HANDLE*)&Process, sizeof(Process), nullptr, nullptr);
 	if (!bOk)
 	{
+		TS_LOG("Unable to update thread attributes");
 		return false;
 	}
 
 	// By this point we know we are an elevated process. It is not allowed to
 	// create a process as a child of another unelevated process that share our
 	// elevated console window if we have one. So we'll need to create a new one.
-	uint32 CreateProcFlags = CREATE_BREAKAWAY_FROM_JOB|EXTENDED_STARTUPINFO_PRESENT;
+	uint32 CreateProcFlags = EXTENDED_STARTUPINFO_PRESENT;
+	if (IsAllowedToBreakAway())
+	{
+		CreateProcFlags |= CREATE_BREAKAWAY_FROM_JOB;
+	}
 	if (GetConsoleWindow() != nullptr)
 	{
 		CreateProcFlags |= CREATE_NEW_CONSOLE;
@@ -531,6 +565,7 @@ static bool LaunchUnelevated(const wchar_t* Binary, wchar_t* CommandLine)
 		CreateProcFlags, nullptr, nullptr, &StartupInfo.StartupInfo, &ProcessInfo);
 	if (bOk == FALSE)
 	{
+		TS_LOG("Create process failed with error %0xd", GetLastError());
 		return false;
 	}
 
@@ -1077,10 +1112,24 @@ static int MainKillImpl(int ArgC, char** ArgV, pid_t DaemonPid)
 }
 
 ////////////////////////////////////////////////////////////////////////////////
+// macOS shm_open rejects O_CLOEXEC (EINVAL); set it via fcntl after open instead.
+#if TS_USING(TS_PLATFORM_MAC)
+static int SharedMemoryOpen(const char* Name, int Flags, mode_t Mode)
+{
+	int Fd = shm_open(Name, Flags & ~O_CLOEXEC, Mode);
+	if (Fd >= 0 && (Flags & O_CLOEXEC))
+		fcntl(Fd, F_SETFD, FD_CLOEXEC);
+	return Fd;
+}
+#else
+#define SharedMemoryOpen shm_open
+#endif
+
+////////////////////////////////////////////////////////////////////////////////
 static int MainKill(int ArgC, char** ArgV, const FOptions& Options)
 {
 	TS_LOG("Opening shared memory");
-	int Fd = shm_open("/UnrealTraceServer", O_RDONLY | O_CLOEXEC, 0666);
+	int Fd = SharedMemoryOpen("/UnrealTraceServer", O_RDONLY | O_CLOEXEC, 0666);
 	if (Fd > 0)
 	{
 		void* BufferPtr = mmap(nullptr, sizeof(FInstanceInfo), PROT_READ, MAP_SHARED, Fd, 0);
@@ -1122,7 +1171,7 @@ static int MainKill(int ArgC, char** ArgV, const FOptions& Options)
 static int MainFork(int ArgC, char** ArgV, const FOptions& Options)
 {
 	TS_LOG("Opening shared memory");
-	int Fd = shm_open("/UnrealTraceServer", O_RDWR | O_CLOEXEC, 0666);
+	int Fd = SharedMemoryOpen("/UnrealTraceServer", O_RDWR | O_CLOEXEC, 0666);
 	if (Fd > 0)
 	{
 		void* BufferPtr = mmap(nullptr, sizeof(FInstanceInfo), PROT_READ | PROT_WRITE, MAP_SHARED, Fd, 0);
@@ -1275,7 +1324,7 @@ static int MainFork(int ArgC, char** ArgV, const FOptions& Options)
 static int MainDaemonImpl(int ArgC, char** ArgV, pid_t ParentPid, const FOptions& Options)
 {
 	TS_LOG("Opening shared memory");
-	int Fd = shm_open("/UnrealTraceServer", O_RDWR | O_CREAT | O_CLOEXEC, 0666);
+	int Fd = SharedMemoryOpen("/UnrealTraceServer", O_RDWR | O_CREAT | O_CLOEXEC, 0666);
 	if (Fd < 0)
 	{
 		TS_LOG("Unable to create shared memory: %u", errno);
@@ -1416,14 +1465,6 @@ static int MainDaemon(int ArgC, char** ArgV, const FOptions& Options)
 // {{{1 main -------------------------------------------------------------------
 
 ////////////////////////////////////////////////////////////////////////////////
-int MainTest(int ArgC, char** ArgV, const FOptions& Options)
-{
-	extern void TestCbor();
-	TestCbor();
-	return 0;
-}
-
-////////////////////////////////////////////////////////////////////////////////
 int main(int ArgC, char** ArgV)
 {
 	FOptions Options;
@@ -1438,7 +1479,6 @@ int main(int ArgC, char** ArgV)
 	} Dispatches[] = {
 		{"fork",		MainFork},
 		{"daemon",		MainDaemon},
-		{"test",		MainTest},
 		{"kill",		MainKill},
 	};
 
@@ -1448,6 +1488,7 @@ int main(int ArgC, char** ArgV)
 		{
 			FPath LogDir;
 			GetUnrealTraceHome(LogDir, true);
+			InstallCrashHandler(LogDir);
 			FLoggingScope LoggingScope(LogDir);
 
 #ifdef TS_WITH_MUSL

@@ -22,14 +22,15 @@ namespace Metasound
 	}
 
 	FGraph::FGraph(const FString& InInstanceName, const FGuid& InInstanceID, TSharedPtr<const IOperatorData> InOperatorData)
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		: AssetPath(FTopLevelAssetPath(FName(*InInstanceName)))
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		: AssetPath(FTopLevelAssetPath(InInstanceName))
 		, InstanceName(AssetPath.GetPackageName().IsNone() ? AssetPath.GetAssetName() : AssetPath.GetPackageName())
 		, InstanceID(InInstanceID)
 		, Metadata(FNodeClassMetadata::GetEmpty())
 		, OperatorData(MoveTemp(InOperatorData))
 	{
+		// FGraph is a graph boundary, not a configurable node — it must not
+		// have sub-interfaces or variants on its DefaultInterface.
+		ensure(!Metadata.DefaultInterface.ContainsSubInterfaces() && !Metadata.DefaultInterface.ContainsVariants());
 	}
 
 	FGraph::FGraph(const FName& InInstanceName, const FGuid& InInstanceID, TSharedPtr<const IOperatorData> InOperatorData)
@@ -39,6 +40,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		, Metadata(FNodeClassMetadata::GetEmpty())
 		, OperatorData(MoveTemp(InOperatorData))
 	{
+		ensure(!Metadata.DefaultInterface.ContainsSubInterfaces() && !Metadata.DefaultInterface.ContainsVariants());
 	}
 
 	FGraph::FGraph(const FTopLevelAssetPath& InAssetPath, const FGuid& InInstanceID, TSharedPtr<const IOperatorData> InOperatorData)
@@ -48,6 +50,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	, Metadata(FNodeClassMetadata::GetEmpty())
 	, OperatorData(MoveTemp(InOperatorData))
 	{
+		ensure(!Metadata.DefaultInterface.ContainsSubInterfaces() && !Metadata.DefaultInterface.ContainsVariants());
 	}
 
 	const FTopLevelAssetPath& FGraph::GetAssetPath() const
@@ -86,13 +89,15 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	void FGraph::AddInputDataDestination(const FInputDataDestination& InDestination)
 	{
-		Metadata.DefaultInterface.GetInputInterface().Add(InDestination.Vertex);
+		GraphInterface.GetInputInterface().Add(InDestination.Vertex);
 		InputDestinations.Add(MakeDestinationDataVertexKey(InDestination), InDestination);
+		Metadata.DefaultInterface = GraphInterface;
 	}
 
 	bool FGraph::RemoveInputDataDestination(const FVertexName& InVertexName)
 	{
-		bool bSuccessRemoveFromInterface = Metadata.DefaultInterface.GetInputInterface().Remove(InVertexName);
+		bool bSuccessRemoveFromInterface = GraphInterface.GetInputInterface().Remove(InVertexName);
+		Metadata.DefaultInterface = GraphInterface;
 
 		FInputDataDestinationCollection::TIterator Iter = InputDestinations.CreateIterator();
 		bool bSuccessRemoveFromDestinations = false;
@@ -129,13 +134,15 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	void FGraph::AddOutputDataSource(const FOutputDataSource& InSource)
 	{
-		Metadata.DefaultInterface.GetOutputInterface().Add(InSource.Vertex);
+		GraphInterface.GetOutputInterface().Add(InSource.Vertex);
 		OutputSources.Add(MakeSourceDataVertexKey(InSource), InSource);
+		Metadata.DefaultInterface = GraphInterface;
 	}
 
 	bool FGraph::RemoveOutputDataSource(const FVertexName& InVertexName)
 	{
-		bool bSuccessRemoveFromInterface = Metadata.DefaultInterface.GetOutputInterface().Remove(InVertexName);
+		bool bSuccessRemoveFromInterface = GraphInterface.GetOutputInterface().Remove(InVertexName);
+		Metadata.DefaultInterface = GraphInterface;
 
 		FOutputDataSourceCollection::TIterator Iter = OutputSources.CreateIterator();
 		bool bSuccessRemoveFromSources = false;
@@ -185,9 +192,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			return false;
 		}
 
-		FDataEdge Edge(FOutputDataSource(FromNode, FromVertex), FInputDataDestination(ToNode, ToVertex));
-
-		AddDataEdge(Edge);
+		Edges.Add(FDataEdge{FOutputDataSource(FromNode, FromVertex), FInputDataDestination(ToNode, ToVertex)});
 
 		return true;
 	}
@@ -230,7 +235,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 		else
 		{
-			UE_LOG(LogMetaSound, Error, TEXT("Could not set input vertex literal on vertex %s. No node with ID %s found in graph %s"), *InVertexName.ToString(), *InNodeID.ToString(), *GetInstanceName().ToString())
+			UE_LOGF(LogMetaSound, Error, "Could not set input vertex literal on vertex %ls. No node with ID %ls found in graph %ls", *InVertexName.ToString(), *InNodeID.ToString(), *GetInstanceName().ToString())
 		}
 	}
 
@@ -372,16 +377,16 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		return Edges;
 	}
 
-	const FVertexInterface& FGraph::GetVertexInterface() const 
+	const FVertexInterface& FGraph::GetVertexInterface() const
 	{
-		return Metadata.DefaultInterface;
+		return GraphInterface;
 	}
 
 	void FGraph::SetDefaultInput(const FVertexName& InVertexName, const FLiteral& InLiteral)
 	{
 		// There's some significant redundancy when storing default literals on a
 		// graph's input. We update them all. 
-		if (FInputDataVertex* InputVertex = Metadata.DefaultInterface.GetInputInterface().Find(InVertexName))
+		if (FInputDataVertex* InputVertex = GraphInterface.GetInputInterface().Find(InVertexName))
 		{
 			// Update literal on exposed vertex
 			InputVertex->SetDefaultLiteral(InLiteral);
@@ -403,28 +408,20 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			{
 				// This check for mutable nodes will not be necessary once we remove
 				// storage for TSharedPtr<const INodes>. At that point we can assume
-				// that all internal nodes can be mutated safely. 
+				// that all internal nodes can be mutated safely.
 				if (INode* MutableInputNode = FindMutableNode(InputNode->GetInstanceID()))
 				{
 					MutableInputNode->SetDefaultInput(InVertexName, InLiteral);
 				}
 			}
+
+			Metadata.DefaultInterface = GraphInterface;
 		}
 	}
 
 	TSharedPtr<const IOperatorData> FGraph::GetOperatorData() const
 	{
 		return OperatorData;
-	}
-
-	bool FGraph::SetVertexInterface(const FVertexInterface& InInterface)
-	{
-		return InInterface == Metadata.DefaultInterface;
-	}
-
-	bool FGraph::IsVertexInterfaceSupported(const FVertexInterface& InInterface) const
-	{
-		return InInterface == Metadata.DefaultInterface;
 	}
 
 	FOperatorFactorySharedRef FGraph::GetDefaultOperatorFactory() const 

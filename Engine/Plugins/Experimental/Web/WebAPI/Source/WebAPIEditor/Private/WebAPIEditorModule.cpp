@@ -107,7 +107,7 @@ bool FWebAPIEditorModule::AddProvider(FName InProviderName, TSharedRef<IWebAPIPr
 {
 	if(Providers.Contains(InProviderName))
 	{
-		UE_LOG(LogWebAPIEditor, Warning, TEXT("FWebAPIEditorModule::AddProvider(): Provider \"%s\" is already registered, skipping."), *InProviderName.ToString());
+		UE_LOGF(LogWebAPIEditor, Warning, "FWebAPIEditorModule::AddProvider(): Provider \"%ls\" is already registered, skipping.", *InProviderName.ToString());
 		return false;
 	}
 	
@@ -121,7 +121,7 @@ void FWebAPIEditorModule::RemoveProvider(FName InProviderName)
 {
 	if(!Providers.Contains(InProviderName))
 	{
-		UE_LOG(LogWebAPIEditor, Warning, TEXT("FWebAPIEditorModule::RemoveProvider(): Provider \"%s\" wasn't found for removal, skipping."), *InProviderName.ToString());
+		UE_LOGF(LogWebAPIEditor, Warning, "FWebAPIEditorModule::RemoveProvider(): Provider \"%ls\" wasn't found for removal, skipping.", *InProviderName.ToString());
 		return;
 	}
 
@@ -136,7 +136,7 @@ TSharedPtr<IWebAPIProviderInterface> FWebAPIEditorModule::GetProvider(FName InPr
 		return *FoundProvider;
 	}
 
-	UE_LOG(LogWebAPIEditor, Error, TEXT("FWebAPIEditorModule::GetProvider(): Provider \"%s\" wasn't found!"), *InProviderName.ToString());
+	UE_LOGF(LogWebAPIEditor, Error, "FWebAPIEditorModule::GetProvider(): Provider \"%ls\" wasn't found!", *InProviderName.ToString());
 	return nullptr;
 }
 
@@ -150,7 +150,7 @@ bool FWebAPIEditorModule::AddCodeGenerator(FName InCodeGeneratorName, const TSub
 {
 	if(CodeGenerators.Contains(InCodeGeneratorName))
 	{
-		UE_LOG(LogWebAPIEditor, Warning, TEXT("FWebAPIEditorModule::AddCodeGenerator(): CodeGenerator \"%s\" is already registered, skipping."), *InCodeGeneratorName.ToString());
+		UE_LOGF(LogWebAPIEditor, Warning, "FWebAPIEditorModule::AddCodeGenerator(): CodeGenerator \"%ls\" is already registered, skipping.", *InCodeGeneratorName.ToString());
 		return false;
 	}
 
@@ -173,7 +173,7 @@ void FWebAPIEditorModule::RemoveCodeGenerator(FName InCodeGeneratorName)
 {
 	if(!CodeGenerators.Contains(InCodeGeneratorName))
 	{
-		UE_LOG(LogWebAPIEditor, Warning, TEXT("FWebAPIEditorModule::RemoveCodeGenerator(): CodeGenerator \"%s\" wasn't found for removal, skipping."), *InCodeGeneratorName.ToString());
+		UE_LOGF(LogWebAPIEditor, Warning, "FWebAPIEditorModule::RemoveCodeGenerator(): CodeGenerator \"%ls\" wasn't found for removal, skipping.", *InCodeGeneratorName.ToString());
 		return;
 	}
 
@@ -187,7 +187,7 @@ TScriptInterface<IWebAPICodeGeneratorInterface> FWebAPIEditorModule::GetCodeGene
 		return *FoundGenerator;
 	}
 
-	UE_LOG(LogWebAPIEditor, Error, TEXT("FWebAPIEditorModule::GetCodeGenerator(): CodeGenerator \"%s\" wasn't found!"), *InCodeGeneratorName.ToString());
+	UE_LOGF(LogWebAPIEditor, Error, "FWebAPIEditorModule::GetCodeGenerator(): CodeGenerator \"%ls\" wasn't found!", *InCodeGeneratorName.ToString());
 	return {};
 }
 

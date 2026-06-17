@@ -4,6 +4,7 @@
 
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetDataMap.h"
+#include "AssetRegistry/AssetRegistryStateSerialization.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
@@ -14,6 +15,8 @@
 #include "CoreTypes.h"
 #include "HAL/PlatformCrt.h"
 #include "Misc/AssetRegistryInterface.h"
+#include "Misc/EnumClassFlags.h"
+#include "Templates/Function.h"
 #include "Templates/UnrealTemplate.h"
 #include "UObject/NameTypes.h"
 #include "UObject/SoftObjectPath.h"
@@ -125,9 +128,34 @@ struct FAssetRegistryLoadOptions
 	FAssetRegistryLoadOptions() = default;
 	explicit FAssetRegistryLoadOptions(const FAssetRegistrySerializationOptions& Options);
 
+	/**
+	 *  If non-empty, called on every FAssetData, AssetPackageData, and FDependsNode loaded from
+	 * disk, keeping them only if ShouldKeepPackage returns true on their packagename.
+	 */
+	TFunction<bool(FName PackageName)> ShouldKeepPackage;
+	/**
+	 * Optional pointer to the FStore previously created by Load, in cases where the same AssetRegistry.bin
+	 * file is being reloaded. Caution: If this Store is not identical to the one that would be loaded from disk,
+	 * chaotic crashes can occur during loading or afterwards during reading of AsssetDatas.
+	 * If non-null, this FStore will be used for all TagData lookups and the serialization of the bytes for it
+	 * on disk will be skipped.
+	 */
+	FixedTagPrivate::FWeakStorePtr Store;
+	int32 ParallelWorkers = 0;
 	bool bLoadDependencies = true;
 	bool bLoadPackageData = true;
-	int32 ParallelWorkers = 0;
+	/** 
+	 * If true, AssetDatas, AssetPackageDatas and DependsNodes will be individually allocated rather than allocated in a single block,
+	 * so that they can be individually freed when their mountpoint is unloaded.
+	 */
+	bool bMountPointsRequireSeparateAllocationBlocks = false;
+};
+
+/** Extra data about the load of an AssetRegistryState from disk that is optionally returned from Load. */
+struct FAssetRegistryLoadResults
+{
+	FAssetRegistryVersion::Type Version;
+	FixedTagPrivate::FWeakStorePtr Store;
 };
 
 struct FAssetRegistryPruneOptions
@@ -419,6 +447,9 @@ public:
 	/** Removes existing package data */
 	ASSETREGISTRY_API bool RemovePackageData(FName PackageName);
 
+	/** Removes existing package datas, passed in as FAssetIdentifier(PackageName) for internal performance. */
+	ASSETREGISTRY_API bool RemovePackageDatas(const TSet<FAssetIdentifier>& PackageNames);
+
 	/** Adds the asset data to the lookup maps */
 	ASSETREGISTRY_API void AddAssetData(FAssetData* AssetData);
 
@@ -497,6 +528,17 @@ public:
 
 	void InitializeFromExisting(const FAssetRegistryState& Existing, const FAssetRegistrySerializationOptions& Options,
 		EInitializationMode InitializationMode = EInitializationMode::Rebuild, FAssetRegistryAppendResult* OutAppendResult = nullptr);
+	/**
+	 * Similar to InitializeFromExisting, but it moves the allocations over from InState into *this rather than
+	 * copying them. It also shares the InState's existing FStore (if any) rather than creating a new one.
+	 * This function is used for faster consumption of states loaded internally by the AssetRegistry.
+	 * This function is less general than InitializeFromExisting to reduce complexity; it only supports
+	 * EInitializationMode::OnlyUpdateNew and does not support filter flags on the input Options; all instances
+	 * of FAssetDatas, FAssetPackageDatas, and FDependsNodes are kept
+	 * The InState is reset to empty by this function.
+	 */
+	void ConsumeExisting(FAssetRegistryState&& Existing, const FAssetRegistrySerializationOptions& Options,
+		FAssetRegistryAppendResult* OutAppendResult = nullptr);
 
 	/** 
 	 * Prunes an asset cache, this removes asset data, nodes, and package data that isn't needed. 
@@ -516,7 +558,7 @@ public:
 	
 	/**
 	 * Initializes a cache from an existing using a set of filters.
-	 * This is more efficient than calling InitalizeFromExisting and then PruneAssetData.
+	 * This is more efficient than calling InitializeFromExisting and then PruneAssetData.
 	 *
 	 * @param ExistingState State to use initialize from
 	 * @param RequiredPackages If set, only these packages will be maintained.
@@ -530,9 +572,11 @@ public:
 		const TSet<FName>& RequiredPackages, const TSet<FName>& RemovePackages, const TSet<int32> ChunksToKeep,
 		const FAssetRegistrySerializationOptions& Options);
 
-	/** Edit every AssetData's Tags to remove Tags that are filtered out by the filtering rules in Options */
+	/** Edit every AssetData's Tags to remove Tags that are filtered out by the filtering rules in Options. */
 	ASSETREGISTRY_API void FilterTags(const FAssetRegistrySerializationOptions& Options);
-
+	/** Filter a given AssetData's Tags to remove Tags that are filtered out by the filtering rules in Options. */
+	ASSETREGISTRY_API static void FilterTags(FAssetData& InOutAssetData,
+		const FAssetRegistrySerializationOptions& Options);
 
 	/** Serialize the registry to/from a file, skipping editor only data */
 	ASSETREGISTRY_API bool Serialize(FArchive& Ar, const FAssetRegistrySerializationOptions& Options);
@@ -542,6 +586,9 @@ public:
 	ASSETREGISTRY_API bool Load(FArchive& Ar,
 		const FAssetRegistryLoadOptions& Options = FAssetRegistryLoadOptions(),
 		FAssetRegistryVersion::Type* OutVersion = nullptr);
+	ASSETREGISTRY_API bool Load(FArchive& Ar,
+		const FAssetRegistryLoadOptions& Options,
+		FAssetRegistryLoadResults& OutResults);
 
 	/** 
 	* Example Usage:
@@ -611,11 +658,11 @@ private:
 	void Load(Archive&& Ar, const FAssetRegistryHeader& Header, const FAssetRegistryLoadOptions& Options);
 
 	/** Initialize the lookup maps */
-	void SetAssetDatas(TArrayView<FAssetData> AssetDatas, const FAssetRegistryLoadOptions& Options);
+	void SetAssetDatas(TConstArrayView<FAssetData*> AssetDatas, const FAssetRegistryLoadOptions& Options);
 
 	/** Find the first non-redirector dependency node starting from InDependency. */
 	FDependsNode* ResolveRedirector(FDependsNode* InDependency, const FAssetDataMap& InAllowedAssets,
-		TMap<FDependsNode*, FDependsNode*>& InCache);
+		TMap<FDependsNode*, FDependsNode*>& InCache) const;
 
 	/** Finds an existing node for the given package and returns it, or returns null if one isn't found */
 	FDependsNode* FindDependsNode(const FAssetIdentifier& Identifier) const;
@@ -623,11 +670,23 @@ private:
 	/** Creates a node in the CachedDependsNodes map or finds the existing node and returns it */
 	FDependsNode* CreateOrFindDependsNode(const FAssetIdentifier& Identifier, bool* bAlreadyExists = nullptr);
 
-	/** Removes the depends node and updates the dependencies to no longer contain it as as a referencer. */
-	bool RemoveDependsNode(const FAssetIdentifier& Identifier);
+	/** Removes the depends node and updates the dependencies to no longer contain it as a referencer. */
+	ASSETREGISTRY_API bool RemoveDependsNode(const FAssetIdentifier& Identifier);
 
-	/** Removes a set of depends nodes and updates their dependencies to no longer contain them as as a referencer. */
-	bool RemoveDependsNodes(const TSet<FAssetIdentifier>& Identifiers);
+	enum class ERemoveDependsFlags
+	{
+		None,
+		/**
+		 * If passed in, RemoveDependsNode functions will remove nodes that were not in the remove request
+		 * but that had links to the removed nodes and no longer have any links after the removals.
+		 */
+		RemoveOrphans = 1 << 0,
+	};
+	FRIEND_ENUM_CLASS_FLAGS(ERemoveDependsFlags);
+
+	/** Removes a set of depends nodes and updates their dependencies to no longer contain them as a referencer. */
+	ASSETREGISTRY_API bool RemoveDependsNodes(const TSet<FAssetIdentifier>& Identifiers,
+		ERemoveDependsFlags Flags = ERemoveDependsFlags::None);
 
 	/** Removes a set of existing package data. Returns true if any were removed, false if all already did not exist. */
 	template<typename SetKeyFuncs, typename SetAllocator>
@@ -643,7 +702,7 @@ private:
 
 	void LoadDependencies(FArchive& Ar, const FAssetRegistryLoadOptions& Options, FAssetRegistryVersion::Type Version);
 	template <bool bLatestVersion>
-	void LoadDependenciesImpl(FArchive& Ar, FAssetRegistryVersion::Type Version);
+	void LoadDependenciesImpl(FArchive& Ar, const FAssetRegistryLoadOptions& Options, FAssetRegistryVersion::Type Version);
 	void LegacyLoadDependencies_BeforeFlags(FArchive& Ar, bool bSerializeDependencies, FAssetRegistryVersion::Type Version);
 
 	void SetTagsOnExistingAsset(FAssetData* AssetData, FAssetDataTagMap&& NewTags);
@@ -754,6 +813,8 @@ private:
 // Inline implementations
 ///////////////////////////////////////////////////////
 
+
+ENUM_CLASS_FLAGS(FAssetRegistryState::ERemoveDependsFlags);
 
 inline FAssetRegistrySerializationOptions::FAssetRegistrySerializationOptions(
 	UE::AssetRegistry::ESerializationTarget Target)

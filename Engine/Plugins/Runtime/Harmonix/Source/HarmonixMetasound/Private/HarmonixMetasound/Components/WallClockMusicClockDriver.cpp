@@ -2,6 +2,11 @@
 #include "WallClockMusicClockDriver.h"
 #include "Harmonix.h"
 
+TOptional<FVector> FWallClockMusicClockDriver::TryGetAudioSourceLocation() const
+{
+	return {};
+}
+
 void FWallClockMusicClockDriver::Disconnect()
 {
 	TempoMapMidi = nullptr;
@@ -58,3 +63,10 @@ const ISongMapEvaluator* FWallClockMusicClockDriver::GetCurrentSongMapEvaluator(
 	}
 	return &DefaultMaps;
 }
+
+#if !UE_BUILD_SHIPPING
+FString FWallClockMusicClockDriver::GetDisplayName() const
+{
+	return FString::Printf(TEXT("Wall: %.3f bpm"), GetBeatsPerMinute());
+}
+#endif

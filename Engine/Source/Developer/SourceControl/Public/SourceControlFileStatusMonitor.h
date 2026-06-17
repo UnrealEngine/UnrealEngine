@@ -175,6 +175,9 @@ private:
 	/** The newly added files probation period. Time left to batch several files into the same requests. */
 	FTimespan ProbationPeriodPolicy;
 
+	/** The remaining files retry period. Time left until we retry a file's CanQuerySourceControl status. */
+	FTimespan RemainingPeriodPolicy;
+
 	/** The status refresh period. Time left until we re-request a file status. */
 	FTimespan RefreshPeriodPolicy;
 
@@ -187,8 +190,11 @@ private:
 	/** Last time a request to the source control provider was issued. */
 	double LastSourceControlCheckSecs = 0.0;
 
-	/** Last time a file was assed to the list of monitored files. */
+	/** Last time a file was added to the list of monitored files. */
 	double LastAddedFileTimeSecs = 0.0;
+
+	/** Last time some files were left remaining after inspection. */
+	double LastRemainingFileTimeSecs = 0.0;
 
 	/** The oldest status update time. */
 	double OldestFileStatusTimeSecs = 0.0;

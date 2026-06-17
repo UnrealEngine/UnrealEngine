@@ -6,6 +6,11 @@
 #define PATHTRACER_SAMPLER_DEFAULT			0
 #define PATHTRACER_SAMPLER_ERROR_DIFFUSION	1
 
+// Constants for 'PATH_TRACER_KERNEL_TYPE'
+#define PATH_TRACER_KERNEL_CAMERA 0   // Camera rays only
+#define PATH_TRACER_KERNEL_INNER  1   // Internal single-bounce
+#define PATH_TRACER_KERNEL_TAIL   2   // Internal tail bounces (from a fixed point up to the max)
+
 // Constants for the 'Flags' field of FPathTracingLight
 #define PATHTRACER_FLAG_LIGHTING_CHANNEL_MASK				(7 << 0)	// Which lighting channel is this light assigned to?
 #define PATHTRACER_FLAG_TRANSMISSION_MASK					(1 << 3)	// Does the light affect the transmission side?
@@ -22,17 +27,17 @@
 #define PATHTRACER_FLAG_CAST_CLOUD_SHADOW_MASK              (1 << 11)
 #define PATHTRACER_FLAG_HAS_RECT_TEXTURE_MASK				(1 << 12)
 
-#define PATHTRACER_MASK_CAMERA								0x01			// opaque and alpha tested meshes and particles as a whole (primary ray) excluding hairs
-#define PATHTRACER_MASK_HAIR_CAMERA							0x02			// For primary ray tracing against hair
-#define PATHTRACER_MASK_SHADOW								0x04			// Whether the geometry is visible for shadow rays
-#define PATHTRACER_MASK_HAIR_SHADOW							0x08			// Whether hair is visible for shadow rays
-#define PATHTRACER_MASK_INDIRECT							0x10			// opaque and alpha tested meshes and particles as a whole (indirect ray) excluding hairs
-#define PATHTRACER_MASK_HAIR_INDIRECT						0x20			// For indirect ray tracing against hair
-#define PATHTRACER_MASK_CAMERA_TRANSLUCENT					0x40			
-#define PATHTRACER_MASK_INDIRECT_TRANSLUCENT				0x80			
+#define PATHTRACER_MASK_CAMERA_OPAQUE                       0x01            // Visible to Camera and BlendMode=Opaque+Masked 
+#define PATHTRACER_MASK_CAMERA_TRANSLUCENT                  0x02            // Visible to Camera and BlendMode=Translucent+others (all blend modes outside of opaque and masked)
+#define PATHTRACER_MASK_SHADOW                              0x04            // Casts shadows: all blend modes
+#define PATHTRACER_MASK_INDIRECT_OPAQUE                     0x08            // Affects Indirect and BlendMode=Opaque+Masked 
+#define PATHTRACER_MASK_INDIRECT_TRANSLUCENT                0x10            // Affects Indirect and BlendMode=Translucent+others
+#define PATHTRACER_MASK_REFLECTION_OPAQUE                   0x20            // Visible in Reflections and BlendMode=Opaque+Masked
+#define PATHTRACER_MASK_REFLECTION_TRANSLUCENT              0x40			// Visible in Reflections and BlendMode=Translucent+others
+#define PATHTRACER_MASK_SSS_RANDOM_WALK                     0x80            // Visible to SSS random walks
 
-#define PATHTRACER_MASK_IGNORE								0x00			// used when mapping general tracing mask to path tracing mask
-#define PATHTRACER_MASK_ALL									0xFF
+#define PATHTRACER_MASK_IGNORE                              0x00            // used when mapping general tracing mask to path tracing mask
+#define PATHTRACER_MASK_ALL                                 0xFF
 
 // Constants for light contribution types (AOV decomposition of the image)
 // Leaving all constants enabled creates the beauty image, but turning off some bits allows
@@ -101,23 +106,38 @@
 #define PATH_TRACER_DEBUG_VIZ_ANISOTROPY				19 
 #define PATH_TRACER_DEBUG_VIZ_LIGHT_GRID_COUNT          20
 #define PATH_TRACER_DEBUG_VIZ_LIGHT_GRID_AXIS           21
-#define PATH_TRACER_DEBUG_VIZ_DECAL_GRID_COUNT 			22
-#define PATH_TRACER_DEBUG_VIZ_DECAL_GRID_AXIS			23
-#define PATH_TRACER_DEBUG_VIZ_VOLUME_LIGHT_COUNT        24
-#define PATH_TRACER_DEBUG_VIZ_HITKIND                   25
-#define PATH_TRACER_DEBUG_VIZ_TRANSPARENCY_COUNT		26
-#define PATH_TRACER_DEBUG_VIZ_SSS_COLOR                 27
-#define PATH_TRACER_DEBUG_VIZ_SSS_RADIUS                28
-#define PATH_TRACER_DEBUG_VIZ_SSS_WEIGHT                29
-#define PATH_TRACER_DEBUG_VIZ_SSS_PHASE                 30
-#define PATH_TRACER_DEBUG_VIZ_FUZZ_COLOR                31
-#define PATH_TRACER_DEBUG_VIZ_FUZZ_ROUGHNESS            32
-#define PATH_TRACER_DEBUG_VIZ_FUZZ_AMOUNT               33
-#define PATH_TRACER_DEBUG_VIZ_BSDF_OPACITY              34
-#define PATH_TRACER_DEBUG_VIZ_SUBSTRATE_WEIGHT_V		35
-#define PATH_TRACER_DEBUG_VIZ_SUBSTRATE_TRANSMITTANCE_N 36
-#define PATH_TRACER_DEBUG_VIZ_SUBSTRATE_COVERAGE_ABOVE_N 37
-#define PATH_TRACER_DEBUG_VIZ_SUBSTRATE_F90 			38
-#define PATH_TRACER_DEBUG_VIZ_EYE_IRIS_MASK             39
-#define PATH_TRACER_DEBUG_VIZ_EYE_CAUSTIC_NORMAL        40
-#define PATH_TRACER_DEBUG_VIZ_EYE_IRIS_NORMAL           41
+#define PATH_TRACER_DEBUG_VIZ_LIGHT_GRID_LIST_HASH      22
+#define PATH_TRACER_DEBUG_VIZ_LIGHT_GRID_SINGULAR       23
+#define PATH_TRACER_DEBUG_VIZ_DECAL_GRID_COUNT 			24
+#define PATH_TRACER_DEBUG_VIZ_DECAL_GRID_AXIS			25
+#define PATH_TRACER_DEBUG_VIZ_DECAL_GRID_LIST_HASH      26
+#define PATH_TRACER_DEBUG_VIZ_VOLUME_LIGHT_COUNT        27
+#define PATH_TRACER_DEBUG_VIZ_HITKIND                   28
+#define PATH_TRACER_DEBUG_VIZ_TRANSPARENCY_COUNT		29
+#define PATH_TRACER_DEBUG_VIZ_SSS_COLOR                 30
+#define PATH_TRACER_DEBUG_VIZ_SSS_RADIUS                31
+#define PATH_TRACER_DEBUG_VIZ_SSS_WEIGHT                32
+#define PATH_TRACER_DEBUG_VIZ_SSS_PHASE                 33
+#define PATH_TRACER_DEBUG_VIZ_FUZZ_COLOR                34
+#define PATH_TRACER_DEBUG_VIZ_FUZZ_ROUGHNESS            35
+#define PATH_TRACER_DEBUG_VIZ_FUZZ_AMOUNT               36
+#define PATH_TRACER_DEBUG_VIZ_BSDF_OPACITY              37
+#define PATH_TRACER_DEBUG_VIZ_SUBSTRATE_WEIGHT_V		38
+#define PATH_TRACER_DEBUG_VIZ_SUBSTRATE_TRANSMITTANCE_N 39
+#define PATH_TRACER_DEBUG_VIZ_SUBSTRATE_COVERAGE_ABOVE_N 40
+#define PATH_TRACER_DEBUG_VIZ_SUBSTRATE_F90 			41
+#define PATH_TRACER_DEBUG_VIZ_EYE_IRIS_MASK             42
+#define PATH_TRACER_DEBUG_VIZ_EYE_CAUSTIC_NORMAL        43
+#define PATH_TRACER_DEBUG_VIZ_EYE_IRIS_NORMAL           44
+#define PATH_TRACER_DEBUG_VIZ_BACKFACING_NORMAL         45
+#define PATH_TRACER_DEBUG_VIZ_HAIR_PRIMITIVE_UV         46
+#define PATH_TRACER_DEBUG_VIZ_TRIANGLE_ID               47
+#define PATH_TRACER_DEBUG_VIZ_INSTANCE_ID               48
+#define PATH_TRACER_DEBUG_VIZ_CLUSTER_ID                49
+#define PATH_TRACER_DEBUG_VIZ_DECAL_COVERAGE            50
+#define PATH_TRACER_DEBUG_VIZ_DECAL_COLOR               51
+#define PATH_TRACER_DEBUG_VIZ_DECAL_NORMAL              52
+#define PATH_TRACER_DEBUG_VIZ_DECAL_RMS                 53
+#define PATH_TRACER_DEBUG_VIZ_DECAL_RADIANCE            54
+#define PATH_TRACER_DEBUG_VIZ_DECAL_RESPONSE_MASK       55
+#define PATH_TRACER_DEBUG_VIZ_DECAL_USE_DBUFFER         56

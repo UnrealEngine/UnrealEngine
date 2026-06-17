@@ -233,7 +233,6 @@ void SGraphNodeAnimState::UpdateGraphNode()
 	// Set ourselves as SelfHitTestInvisible so we dont end up with a 1-unit border where the node is selected rather than the pin
 	SetVisibility(EVisibility::SelfHitTestInvisible);
 	
-	this->ContentScale.Bind( this, &SGraphNode::GetContentScale );
 	this->GetOrAddSlot( ENodeZone::Center )
 		.HAlign(HAlign_Center)
 		.VAlign(VAlign_Center)

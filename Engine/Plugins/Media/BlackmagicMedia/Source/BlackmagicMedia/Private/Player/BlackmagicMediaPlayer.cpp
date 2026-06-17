@@ -9,6 +9,7 @@
 #include "HAL/PlatformProcess.h"
 #include "IBlackmagicMediaModule.h"
 #include "IMediaEventSink.h"
+#include "IMediaIOCoreModule.h"
 #include "IMediaOptions.h"
 #include "MediaIOCoreDeinterlacer.h"
 #include "MediaIOCoreEncodeTime.h"
@@ -24,6 +25,9 @@
 #include "Stats/Stats.h"
 #include "Styling/SlateStyle.h"
 #include "Templates/Atomic.h"
+
+#include "Async/Async.h"
+#include "CaptureCardMediaSource.h"
 
 #if WITH_EDITOR
 #include "EngineAnalytics.h"
@@ -119,7 +123,7 @@ namespace BlackmagicMediaPlayerHelpers
 				PreviousAudioFrameDropCount = CurrentAudioDropCount;
 				if (DeltaAudioDropCount > 0)
 				{
-					UE_LOG(LogBlackmagicMedia, Warning, TEXT("Lost %d audio frames on input %s. Frame rate is either too slow or buffering capacity is too small."), DeltaAudioDropCount, *InUrl);
+					UE_LOGF(LogBlackmagicMedia, Warning, "Lost %d audio frames on input %ls. Frame rate is either too slow or buffering capacity is too small.", DeltaAudioDropCount, *InUrl);
 				}
 
 				// JITR pipeline always keeps the sample pool full. So every new sample increments internal drop count.
@@ -135,7 +139,7 @@ namespace BlackmagicMediaPlayerHelpers
 					PreviousVideoFrameDropCount = CurrentVideoDropCount;
 					if (DeltaVideoDropCount > 0)
 					{
-						UE_LOG(LogBlackmagicMedia, Warning, TEXT("Lost %d video frames on input %s. Frame rate is either too slow or buffering capacity is too small."), DeltaVideoDropCount, *InUrl);
+						UE_LOGF(LogBlackmagicMedia, Warning, "Lost %d video frames on input %ls. Frame rate is either too slow or buffering capacity is too small.", DeltaVideoDropCount, *InUrl);
 					}
 				}
 			}
@@ -181,7 +185,7 @@ namespace BlackmagicMediaPlayerHelpers
 
 			if (!InFrameInfo.bHasInputSource && InFrameInfo.AudioBuffer == nullptr)
 			{
-				const double CurrentTime = FApp::GetCurrentTime();
+				const double CurrentTime = FPlatformTime::Seconds();
 				const double TimeAllowedToConnect = 2.0;
 				if (LastHasFrameTime < 0.1)
 				{
@@ -191,7 +195,7 @@ namespace BlackmagicMediaPlayerHelpers
 				{
 					if (!MediaPlayer->bAutoDetect)
 					{
-						UE_LOG(LogBlackmagicMedia, Error, TEXT("There is no video input for '%s'."), *MediaPlayer->GetUrl());
+						UE_LOGF(LogBlackmagicMedia, Error, "There is no video input for '%ls'.", *MediaPlayer->GetUrl());
 						MediaState = EMediaState::Error;
 					}
 					else
@@ -222,7 +226,7 @@ namespace BlackmagicMediaPlayerHelpers
 					const int32 FrameLimit = InFrameInfo.FieldDominance != BlackmagicDesign::EFieldDominance::Interlaced ? FMath::RoundToInt(MediaPlayer->VideoFrameRate.AsDecimal()) : FMath::RoundToInt(MediaPlayer->VideoFrameRate.AsDecimal()) - 1;
 					if ((int32)InFrameInfo.Timecode.Frames >= FrameLimit)
 					{
-						UE_LOG(LogBlackmagicMedia, Warning, TEXT("Input '%s' received an invalid Timecode frame number (%d) for the current frame rate (%s)."), *MediaPlayer->GetUrl(), InFrameInfo.Timecode.Frames, *MediaPlayer->VideoFrameRate.ToPrettyText().ToString());
+						UE_LOGF(LogBlackmagicMedia, Warning, "Input '%ls' received an invalid Timecode frame number (%d) for the current frame rate (%ls).", *MediaPlayer->GetUrl(), InFrameInfo.Timecode.Frames, *MediaPlayer->VideoFrameRate.ToPrettyText().ToString());
 					}
 
 					DecodedTimecode = FTimecode(InFrameInfo.Timecode.Hours, InFrameInfo.Timecode.Minutes, InFrameInfo.Timecode.Seconds, InFrameInfo.Timecode.Frames, InFrameInfo.Timecode.bIsDropFrame);
@@ -243,14 +247,14 @@ namespace BlackmagicMediaPlayerHelpers
 
 					if (MediaPlayer->IsTimecodeLogEnabled())
 					{
-						UE_LOG(LogBlackmagicMedia, Log, TEXT("Input '%s' has timecode : %02d:%02d:%02d:%02d"), *MediaPlayer->GetUrl()
+						UE_LOGF(LogBlackmagicMedia, Log, "Input '%ls' has timecode : %02d:%02d:%02d:%02d", *MediaPlayer->GetUrl()
 							, InFrameInfo.Timecode.Hours, InFrameInfo.Timecode.Minutes, InFrameInfo.Timecode.Seconds, InFrameInfo.Timecode.Frames);
 					}
 				}
 				else if (!bHasWarnedMissingTimecode && bIsTimecodeExpected)
 				{
 					bHasWarnedMissingTimecode = true;
-					UE_LOG(LogBlackmagicMedia, Warning, TEXT("Input '%s' is expecting timecode but didn't receive any in the last frame. Is your source configured correctly?"), *MediaPlayer->GetUrl());
+					UE_LOGF(LogBlackmagicMedia, Warning, "Input '%ls' is expecting timecode but didn't receive any in the last frame. Is your source configured correctly?", *MediaPlayer->GetUrl());
 				}
 
 				if (InFrameInfo.AudioBuffer)
@@ -298,12 +302,16 @@ namespace BlackmagicMediaPlayerHelpers
 						bBlackmagicWriteOutputRawDataCmdEnable = false;
 					}
 					
-					UE::MediaIOCore::FColorFormatArgs ColorFormat;
 					FBlackmagicMediaHDROptions HDROptions = UE::BlackmagicMedia::MakeBlackmagicMediaHDROptions(InFrameInfo.HDRMetaData);
+					ensure(MediaPlayer->BlackmagicColorSettings.IsValid());
 		
-					if (MediaPlayer->bOverrideSourceEncoding)
+					const UE::Color::EEncoding SourceEncoding = MediaPlayer->SourceColorSettings.IsValid() ? MediaPlayer->SourceColorSettings->GetEncodingOverride() : UE::Color::EEncoding::None;
+					if (SourceEncoding != UE::Color::EEncoding::None)
 					{
-						ColorFormat.Encoding = (UE::Color::EEncoding) MediaPlayer->OverrideSourceEncoding;
+						// Explicit user encoding override: propagate both encoding and its scoped
+						// reference white so the user's UI selection reaches the sample.
+						MediaPlayer->BlackmagicColorSettings->SetEncodingOverride(SourceEncoding);
+						MediaPlayer->BlackmagicColorSettings->SetReferenceWhiteOverride(MediaPlayer->SourceColorSettings->GetReferenceWhiteOverride());
 					}
 					else
 					{
@@ -312,39 +320,38 @@ namespace BlackmagicMediaPlayerHelpers
 						switch (HDROptions.EOTF)
 						{
 						case EBlackmagicHDRMetadataEOTF::SDR:
-							ColorFormat.Encoding = UE::Color::EEncoding::sRGB; // Missing support for BT.1886 so we default to sRGB instead.
+							MediaPlayer->BlackmagicColorSettings->SetEncodingOverride(UE::Color::EEncoding::sRGB); // Missing support for BT.1886 so we default to sRGB instead.
 							break;
 						case EBlackmagicHDRMetadataEOTF::PQ:
-							ColorFormat.Encoding = UE::Color::EEncoding::ST2084;
+							MediaPlayer->BlackmagicColorSettings->SetEncodingOverride(UE::Color::EEncoding::ST2084);
 							break;
 						case EBlackmagicHDRMetadataEOTF::HLG:
-							UE_MEDIA_IO_LOG_THROTTLE(LogBlackmagicMedia, Warning, TimeBetweenLogs, TEXT("HLG EOTF is not supported at the moment. Defaulting to sRGB."));
-							ColorFormat.Encoding = UE::Color::EEncoding::sRGB;
+							MediaPlayer->BlackmagicColorSettings->SetEncodingOverride(UE::Color::EEncoding::HLG);
 							break;
 						default:
 							checkNoEntry();
-							ColorFormat.Encoding = UE::Color::EEncoding::None;			
 						}
+						// User left encoding at None: reset any leftover reference white so the
+						// plugin default (BT.2408 fallback in the sample for HDR) applies cleanly.
+						MediaPlayer->BlackmagicColorSettings->SetReferenceWhiteOverride(UE::Color::EReferenceWhite::None);
 					}
-		
-					if (MediaPlayer->bOverrideSourceColorSpace)
+
+					if (MediaPlayer->SourceColorSettings.IsValid() && MediaPlayer->SourceColorSettings->HasColorSpaceOverride())
 					{
-						ColorFormat.ColorSpaceType = (UE::Color::EColorSpace) MediaPlayer->OverrideSourceColorSpace;
+						MediaPlayer->BlackmagicColorSettings->SetColorSpaceOverride(MediaPlayer->SourceColorSettings->GetColorSpaceOverride(UE::Color::FColorSpace::GetSRGB()));
 					}
 					else
 					{
 						switch (HDROptions.Gamut)
 						{
 						case EBlackmagicHDRMetadataGamut::Rec709:
-							ColorFormat.ColorSpaceType = UE::Color::EColorSpace::sRGB;
+							MediaPlayer->BlackmagicColorSettings->SetColorSpaceOverride(UE::Color::FColorSpace::GetSRGB());
 							break;
 						case EBlackmagicHDRMetadataGamut::Rec2020:
-							ColorFormat.ColorSpaceType = UE::Color::EColorSpace::Rec2020;
+							MediaPlayer->BlackmagicColorSettings->SetColorSpaceOverride(UE::Color::FColorSpace::GetRec2020());
 							break;
 						default:
 							checkNoEntry();
-							ColorFormat.ColorSpaceType = UE::Color::EColorSpace::sRGB;
-							break;
 						}
 					}
 
@@ -363,7 +370,7 @@ namespace BlackmagicMediaPlayerHelpers
 							bGPUDirectTexturesAvailable = MediaPlayer->HasTextureAvailableForGPUTransfer();
 							if (!bGPUDirectTexturesAvailable)
 							{
-								UE_LOG(LogBlackmagicMedia, Error, TEXT("No texture available while doing a gpu texture transfer."));
+								UE_LOGF(LogBlackmagicMedia, Error, "No texture available while doing a gpu texture transfer.");
 							}
 						}
 
@@ -372,7 +379,7 @@ namespace BlackmagicMediaPlayerHelpers
 						bool bInitializeResult = false;
 						if (bGPUDirectTexturesAvailable)
 						{
-							bInitializeResult = TextureSample->SetProperties(InFrameInfo.VideoPitch, InFrameInfo.VideoWidth, InFrameInfo.VideoHeight, SampleFormat, DecodedTime, MediaPlayer->VideoFrameRate, DecodedTimecode, ColorFormat);
+							bInitializeResult = TextureSample->SetProperties(InFrameInfo.VideoPitch, InFrameInfo.VideoWidth, InFrameInfo.VideoHeight, SampleFormat, DecodedTime, MediaPlayer->VideoFrameRate, DecodedTimecode, MediaPlayer->BlackmagicColorSettings);
 							if (bInitializeResult)
 							{
 								TextureSample->SetBuffer(InFrameInfo.VideoBuffer);
@@ -389,7 +396,7 @@ namespace BlackmagicMediaPlayerHelpers
 								, DecodedTime
 								, MediaPlayer->VideoFrameRate
 								, DecodedTimecode
-								, ColorFormat);
+								, MediaPlayer->BlackmagicColorSettings);
 						}
 
 						if (bInitializeResult)
@@ -419,7 +426,7 @@ namespace BlackmagicMediaPlayerHelpers
 							DecodedTime,
 							MediaPlayer->VideoFrameRate,
 							DecodedTimecode,
-							ColorFormat
+							MediaPlayer->BlackmagicColorSettings
 						};
 
 						const TArray<TSharedRef<FMediaIOCoreTextureSampleBase>> DeinterlacedSamples = MediaPlayer->Deinterlace(FrameInfo);
@@ -438,19 +445,33 @@ namespace BlackmagicMediaPlayerHelpers
 		{
 			if (MediaPlayer->bAutoDetect)
 			{
-				MediaPlayer->VideoFrameRate = FFrameRate(NewFormat.FrameRateNumerator, NewFormat.FrameRateDenominator);
+				// NewFormat carries the frame rate (30/1 for 1080i60). FMediaIOMode stores the field
+				// rate for interlaced standards (see FBlackmagicDeviceProvider::ToMediaMode), so double
+				// the numerator to keep the auto-detected path consistent with manual mode selection.
+				uint32 EffectiveNumerator = NewFormat.FrameRateNumerator;
+				if (NewFormat.FieldDominance == BlackmagicDesign::EFieldDominance::Interlaced)
+				{
+					EffectiveNumerator *= 2;
+				}
+
+				MediaPlayer->VideoFrameRate = FFrameRate(EffectiveNumerator, NewFormat.FrameRateDenominator);
 				MediaPlayer->BaseSettings.FrameRate = MediaPlayer->VideoFrameRate;
 
 				MediaPlayer->VideoTrackFormat.Dim = FIntPoint(NewFormat.Width, NewFormat.Height);
-				MediaPlayer->VideoTrackFormat.FrameRate = NewFormat.FrameRateNumerator / NewFormat.FrameRateDenominator;
+				MediaPlayer->VideoTrackFormat.FrameRate = MediaPlayer->VideoFrameRate.AsDecimal();
+				MediaPlayer->VideoTrackFormat.FrameRates = TRange<float>(MediaPlayer->VideoTrackFormat.FrameRate);
 
 				MediaPlayer->SetupSampleChannels();
 
 				MediaPlayer->NotifyVideoFormatDetected();
+
+#if WITH_EDITOR
+				MediaPlayer->PublishAutoDetectedFormatToSource(NewFormat);
+#endif
 			}
 			else
 			{
-				UE_LOG(LogBlackmagicMedia, Error, TEXT("The video format changed for '%s'."), MediaPlayer ? *MediaPlayer->GetUrl() : TEXT("<Invalid>"));
+				UE_LOGF(LogBlackmagicMedia, Error, "The video format changed for '%ls'.", MediaPlayer ? *MediaPlayer->GetUrl() : TEXT("<Invalid>"));
 				MediaState = EMediaState::Error;
 			}
 		}
@@ -504,6 +525,7 @@ FBlackmagicMediaPlayer::FBlackmagicMediaPlayer(IMediaEventSink& InEventSink)
 	, AudioSamplePool(MakeUnique<FBlackmagicMediaAudioSamplePool>())
 	, TextureSamplePool(MakeUnique<FBlackmagicMediaTextureSamplePool>())
 	, SupportedSampleTypes(EMediaIOSampleType::None)
+	, BlackmagicColorSettings(MakeShared<FNativeMediaSourceColorSettings>())
 {
 }
 
@@ -529,6 +551,13 @@ void FBlackmagicMediaPlayer::Close()
 	//Disable all our channels from the monitor
 	Samples->EnableTimedDataChannels(this, EMediaIOSampleType::None);
 
+#if WITH_EDITOR
+	if (UCaptureCardMediaSource* Source = Cast<UCaptureCardMediaSource>(MediaSourceObject.Get()))
+	{
+		Source->ClearLastDetectedConfiguration();
+	}
+#endif
+
 	Super::Close();
 }
 
@@ -548,7 +577,7 @@ bool FBlackmagicMediaPlayer::Open(const FString& Url, const IMediaOptions* Optio
 {
 	if (!IBlackmagicMediaModule::Get().IsInitialized())
 	{
-		UE_LOG(LogBlackmagicMedia, Error, TEXT("The BlackmagicMediaPlayer can't open URL '%s'. Blackmagic is not initialized on your machine."), *Url);
+		UE_LOGF(LogBlackmagicMedia, Error, "The BlackmagicMediaPlayer can't open URL '%ls'. Blackmagic is not initialized on your machine.", *Url);
 		return false;
 	}
 
@@ -619,21 +648,6 @@ bool FBlackmagicMediaPlayer::Open(const FString& Url, const IMediaOptions* Optio
 		EventCallback->Uninitialize();
 		EventCallback = nullptr;
 	}
-#if WITH_EDITOR
-	else if (FEngineAnalytics::IsAvailable())
-	{
-		TArray<FAnalyticsEventAttribute> EventAttributes;
-		
-		const int64 ResolutionWidth = Options->GetMediaOption( FMediaIOCoreMediaOption::ResolutionWidth, (int64)1920);
-		const int64 ResolutionHeight = Options->GetMediaOption( FMediaIOCoreMediaOption::ResolutionHeight, (int64)1080);
-	
-		EventAttributes.Add(FAnalyticsEventAttribute(TEXT("ResolutionWidth"), FString::Printf(TEXT("%d"), ResolutionWidth)));
-		EventAttributes.Add(FAnalyticsEventAttribute(TEXT("ResolutionHeight"), FString::Printf(TEXT("%d"), ResolutionHeight)));
-		EventAttributes.Add(FAnalyticsEventAttribute(TEXT("FrameRate"), *VideoFrameRate.ToPrettyText().ToString()));
-		
-		FEngineAnalytics::GetProvider().RecordEvent(TEXT("MediaFramework.BlackmagicMediaSourceOpened"), EventAttributes);
-	}
-#endif
 
 	return bSuccess;
 }
@@ -723,6 +737,111 @@ void FBlackmagicMediaPlayer::AddVideoSampleAfterGPUTransfer_RenderThread(const T
 	// Let the base class do the rest
 	Super::AddVideoSampleAfterGPUTransfer_RenderThread(InSample);
 }
+
+#if WITH_EDITOR
+void FBlackmagicMediaPlayer::PublishAutoDetectedFormatToSource(const BlackmagicDesign::FFormatInfo& NewFormat)
+{
+	TWeakObjectPtr<UObject> WeakSourceObj = MediaSourceObject;
+	BlackmagicDesign::FFormatInfo Snapshot = NewFormat;
+	AsyncTask(ENamedThreads::GameThread, [WeakSourceObj, Snapshot]()
+	{
+		UBlackmagicMediaSource* Source = Cast<UBlackmagicMediaSource>(WeakSourceObj.Get());
+		if (!Source)
+		{
+			return;
+		}
+
+		// Start from the configured connection (Device, Port, TransportType) and only overwrite the
+		// mode fields the SDK actually detects (Resolution, FrameRate, Standard). Other FMediaIOMode
+		// fields, notably DeviceModeIdentifier, are inherited from the asset and may be stale.
+		FMediaIOConfiguration Detected = Source->MediaConfiguration;
+		Detected.MediaMode.Resolution = FIntPoint(Snapshot.Width, Snapshot.Height);
+		Detected.MediaMode.FrameRate = FFrameRate(Snapshot.FrameRateNumerator, Snapshot.FrameRateDenominator);
+		switch (Snapshot.FieldDominance)
+		{
+		case BlackmagicDesign::EFieldDominance::Progressive:
+			Detected.MediaMode.Standard = EMediaIOStandardType::Progressive;
+			break;
+		case BlackmagicDesign::EFieldDominance::Interlaced:
+			Detected.MediaMode.Standard = EMediaIOStandardType::Interlaced;
+			// Snapshot carries the frame rate (30/1 for 1080i60). FMediaIOMode stores the field rate
+			// for interlaced standards (see FBlackmagicDeviceProvider::ToMediaMode), so double the
+			// numerator to keep the auto-detected path consistent with manual mode selection.
+			Detected.MediaMode.FrameRate.Numerator *= 2;
+			break;
+		case BlackmagicDesign::EFieldDominance::ProgressiveSegmentedFrame:
+			Detected.MediaMode.Standard = EMediaIOStandardType::ProgressiveSegmentedFrame;
+			break;
+		default:
+			checkNoEntry();
+			break;
+		}
+
+		Source->SetLastDetectedConfiguration(Detected);
+	});
+}
+#endif //WITH_EDITOR
+
+#if WITH_EDITOR
+FString FBlackmagicMediaPlayer::GetAnalyticsEventPrefix() const
+{
+	return TEXT("MediaFramework.Blackmagic");
+}
+
+void FBlackmagicMediaPlayer::GetAnalyticsEventAttributes(const FString& EventName, TArray<FAnalyticsEventAttribute>& InOutAttributes) const
+{
+	IMediaIOCoreDeviceProvider* DeviceProvider = IMediaIOCoreModule::Get().GetDeviceProvider(FBlackmagicDeviceProvider::GetProviderName());
+	if (!DeviceProvider)
+	{
+		return;
+	}
+	
+	UMediaSource* MediaSource = Cast<UMediaSource>(MediaSourceObject);
+	if (!MediaSource)
+	{
+		return;
+	}
+
+	const int64 ResolutionWidth = MediaSource->GetMediaOption(FMediaIOCoreMediaOption::ResolutionWidth, (int64)1920);
+	const int64 ResolutionHeight = MediaSource->GetMediaOption(FMediaIOCoreMediaOption::ResolutionHeight, (int64)1080);
+	
+	InOutAttributes.Add(FAnalyticsEventAttribute(TEXT("ResolutionWidth"), FString::Printf(TEXT("%lld"), ResolutionWidth)));
+	InOutAttributes.Add(FAnalyticsEventAttribute(TEXT("ResolutionHeight"), FString::Printf(TEXT("%lld"), ResolutionHeight)));
+	InOutAttributes.Add(FAnalyticsEventAttribute(TEXT("FrameRate"), *VideoFrameRate.ToPrettyText().ToString()));
+	
+	const int64 DeviceIndex = MediaSource->GetMediaOption(BlackmagicMediaOption::DeviceIndex, (int64)0);
+	if (FMediaIOConfiguration* Configuration = DeviceProvider->GetConfigurations().FindByPredicate([DeviceIndex](const FMediaIOConfiguration& InConfiguration)
+	{
+		return InConfiguration.MediaConnection.Device.DeviceIdentifier == DeviceIndex;
+	}))
+	{
+		InOutAttributes.Add(FAnalyticsEventAttribute(TEXT("Device"), Configuration->MediaConnection.Device.DeviceName));
+			
+		const FString SourceStr = FString::Format(TEXT("{0} {1}"), {
+			DeviceProvider->GetTransportName(Configuration->MediaConnection.TransportType, Configuration->MediaConnection.QuadTransportType).ToString(),
+			Configuration->MediaConnection.PortIdentifier });
+		InOutAttributes.Add(FAnalyticsEventAttribute(TEXT("Source"), SourceStr));
+		InOutAttributes.Add(FAnalyticsEventAttribute(TEXT("Standard"), UEnum::GetValueAsString(Configuration->MediaMode.Standard)));
+	}
+	
+	if (BlackmagicColorSettings->HasColorSpaceOverride())
+	{
+		const UE::Color::FColorSpace& ColorSpace = BlackmagicColorSettings->GetColorSpaceOverride(UE::Color::FColorSpace::GetSRGB());
+		FVector2d Red, Green, Blue, White;
+		ColorSpace.GetChromaticities(Red, Green, Blue, White);
+		const FString ColorSpaceStr = FString::Format(TEXT("R:{0} G:{1} B:{2} W:{3}"), { Red.ToString(), Green.ToString(), Blue.ToString(), White.ToString() });
+		InOutAttributes.Add(FAnalyticsEventAttribute(TEXT("ColorSpaceOverride"), ColorSpaceStr));
+	}
+	
+	if (BlackmagicColorSettings->HasEncodingOverride())
+	{
+		UE::Color::EEncoding Encoding = BlackmagicColorSettings->GetEncodingOverride();
+		InOutAttributes.Add(FAnalyticsEventAttribute(TEXT("Encoding"), UEnum::GetValueAsString((ETextureSourceEncoding)Encoding)));
+	}
+
+	InOutAttributes.Add(FAnalyticsEventAttribute(TEXT("UsesOCIO"), OCIOSettings.IsValid() && OCIOSettings->IsValid() ? TEXT("Yes") : TEXT("No")));
+}
+#endif
 
 #undef LOCTEXT_NAMESPACE
 

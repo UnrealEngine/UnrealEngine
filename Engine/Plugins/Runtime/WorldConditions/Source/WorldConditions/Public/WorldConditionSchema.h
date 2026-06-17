@@ -53,10 +53,6 @@ public:
 	/** @return All condition descriptors. */
 	UE_API TConstArrayView<FWorldConditionContextDataDesc> GetContextDataDescs() const;
 
-	/** @return Context data descriptor of specific name and type. */
-	UE_DEPRECATED(5.6, "This method will be deleted, use GetContextDataDescByName with multiple UStruct* as parameters instead to handle multiple typed Context Data.")
-	UE_API const FWorldConditionContextDataDesc* GetContextDataDescByName(const FName DataName, const UStruct* Struct) const;
-
 	/** @return Context data descriptor of specific name and types. */
 	UE_API const FWorldConditionContextDataDesc* GetContextDataDescByName(const FName DataName, const TArray<const UStruct*>& Structs) const;
 

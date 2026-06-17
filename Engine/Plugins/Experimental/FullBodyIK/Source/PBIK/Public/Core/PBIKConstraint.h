@@ -57,7 +57,7 @@ public:
 
 	FJointConstraint(FRigidBody* InA, FRigidBody* InB);
 
-	virtual ~FJointConstraint() {};
+	virtual ~FJointConstraint() = default;
 
 	virtual void Solve(const FPBIKSolverSettings& Settings) override;
 
@@ -111,7 +111,7 @@ public:
 	
 	FPinConstraint(FRigidBody* InBody, FBone* InPinBone);
 
-	virtual ~FPinConstraint() {};
+	virtual ~FPinConstraint() = default;
 
 	virtual void Solve(const FPBIKSolverSettings& Settings) override;
 

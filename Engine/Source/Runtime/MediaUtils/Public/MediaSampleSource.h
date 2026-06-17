@@ -55,7 +55,7 @@ public:
 public:
 
 	/** Virtual destructor. */
-	virtual ~TMediaSampleSource() { }
+	virtual ~TMediaSampleSource() = default;
 };
 
 

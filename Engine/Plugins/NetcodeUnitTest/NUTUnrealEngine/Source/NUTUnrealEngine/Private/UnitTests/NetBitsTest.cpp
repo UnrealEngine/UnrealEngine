@@ -316,7 +316,7 @@ bool UNetBitsTest::ExecuteUnitTest()
 			}
 		}
 
-		UNIT_LOG(, TEXT("MaxBits: %i"), MaxBits);
+		UNIT_LOG(, TEXT("MaxBits: %lli"), MaxBits);
 	}
 
 

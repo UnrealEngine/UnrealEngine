@@ -11,7 +11,7 @@
 #include "MetaHumanCollectionEditorPipeline.h"
 #include "Tools/MetaHumanCharacterEditorPipelineTools.h"
 
-#define LOCTEXT_NAMESPACE "MetaHumanCharacterEditor"
+#define LOCTEXT_NAMESPACE "MetaHumanCharacterEditorPipelineToolPropertiesCustomization"
 
 void FMetaHumanCharacterEditorPipelineToolPropertiesCustomization::CustomizeDetails(IDetailLayoutBuilder& InDetailBuilder)
 {
@@ -29,19 +29,25 @@ void FMetaHumanCharacterEditorPipelineToolPropertiesCustomization::CustomizeDeta
 
 	if (UMetaHumanCharacterEditorPipeline* ActiveEditorPipeline = PipelineToolProperties->GetSelectedEditorPipeline())
 	{
+		// Mark the pipeline as transactional so that undo/redo works for properties exposed via PipelineDisplay
+		ActiveEditorPipeline->SetFlags(RF_Transactional);
+
 		// Displayed pipeline properties are split into Target, Textures and Advanced Options categories
 		const FString TargetsName = StaticEnum<EMetaHumanPipelineDisplayCategory>()->GetNameStringByValue(static_cast<int64>(EMetaHumanPipelineDisplayCategory::Targets));
+		const FString MaterialsName = StaticEnum<EMetaHumanPipelineDisplayCategory>()->GetNameStringByValue(static_cast<int64>(EMetaHumanPipelineDisplayCategory::Materials));
 		const FString TexturesName = StaticEnum<EMetaHumanPipelineDisplayCategory>()->GetNameStringByValue(static_cast<int64>(EMetaHumanPipelineDisplayCategory::Textures));
 		const FString AdvancedName = StaticEnum<EMetaHumanPipelineDisplayCategory>()->GetNameStringByValue(static_cast<int64>(EMetaHumanPipelineDisplayCategory::Advanced));
 
-		IDetailCategoryBuilder& TargetsCategory = InDetailBuilder.EditCategory("Targets", FText::GetEmpty(), ECategoryPriority::Uncommon);
-		IDetailCategoryBuilder& TexturesCategory = InDetailBuilder.EditCategory("Textures", FText::GetEmpty(), ECategoryPriority::Uncommon);
+		IDetailCategoryBuilder& TargetsCategory = InDetailBuilder.EditCategory(FName(*TargetsName), FText::GetEmpty(), ECategoryPriority::Uncommon);
+		IDetailCategoryBuilder& TexturesCategory = InDetailBuilder.EditCategory(FName(*TexturesName), FText::GetEmpty(), ECategoryPriority::Uncommon);
+		IDetailCategoryBuilder& MaterialsCategory = InDetailBuilder.EditCategory(FName(*MaterialsName), FText::GetEmpty(), ECategoryPriority::Uncommon);
 
 		IDetailCategoryBuilder& PipelineCategory = InDetailBuilder.EditCategory("Advanced Options", LOCTEXT("PipelineToolCustomization_SectionOptions", "Advanced Options"), ECategoryPriority::Uncommon);
 		PipelineCategory.SetToolTip(LOCTEXT("MetaHumanCharacterPipelineCustomization_AdvancedOptionsToolTip", "Experimental Features"));
 
 		TArray<UObject*> PipelineAsArray = { ActiveEditorPipeline };
 		UClass* FinalClass = ActiveEditorPipeline->GetClass();
+		IDetailPropertyRow* BakeMaterialsRow = nullptr;
 		for (TFieldIterator<FProperty> PropertyIt(FinalClass, EFieldIteratorFlags::IncludeSuper); PropertyIt; ++PropertyIt)
 		{
 			FProperty* Property = *PropertyIt;
@@ -55,6 +61,14 @@ void FMetaHumanCharacterEditorPipelineToolPropertiesCustomization::CustomizeDeta
 				{
 					TexturesCategory.AddExternalObjectProperty(PipelineAsArray, Property->GetFName());
 				}
+				else if (Property->GetMetaData(UMetaHumanCharacterEditorPipeline::PipelineDisplay) == MaterialsName)
+				{
+					IDetailPropertyRow* MaterialRow = MaterialsCategory.AddExternalObjectProperty(PipelineAsArray, Property->GetFName());
+					if (MaterialRow && Property->GetFName() == TEXT("bBakeMaterials"))
+					{
+						BakeMaterialsRow = MaterialRow;
+					}
+				}
 				else if (Property->GetMetaData(UMetaHumanCharacterEditorPipeline::PipelineDisplay) == AdvancedName)
 				{
 					PipelineCategory.AddExternalObjectProperty(PipelineAsArray, Property->GetFName());
@@ -64,6 +78,17 @@ void FMetaHumanCharacterEditorPipelineToolPropertiesCustomization::CustomizeDeta
 					// TODO: log error?
 				}
 			}
+		}
+
+		if (BakeMaterialsRow)
+		{
+			// Disable bBakeMaterials when PipelineType is not Cinematic
+			TWeakObjectPtr<UMetaHumanCharacterEditorPipelineToolProperties> WeakToolProperties = PipelineToolProperties;
+			BakeMaterialsRow->IsEnabled(TAttribute<bool>::CreateLambda([WeakToolProperties]()
+			{
+				const UMetaHumanCharacterEditorPipelineToolProperties* ToolProps = WeakToolProperties.Get();
+				return ToolProps && ToolProps->PipelineType == EMetaHumanDefaultPipelineType::Cinematic;
+			}));
 		}
 
 		PipelineCategory.InitiallyCollapsed(true);

@@ -107,7 +107,7 @@ public:
 				UPackage* Package = LoadedObject->GetOutermost();
 
 				TArray<UObject*> PackageObjects;
-				GetObjectsWithOuter(Package, PackageObjects, false);
+				GetObjectsWithOuter(Package, PackageObjects, EGetObjectsFlags::None);
 
 				for (UObject* PackageObject : PackageObjects)
 				{
@@ -246,6 +246,7 @@ void FAssetSearchManager::Start()
 	}
 }
 
+// Called from within AssetSearchManagerCS lock
 void FAssetSearchManager::UpdateScanningAssets()
 {
 	bool bTargetState = GetDefault<USearchUserSettings>()->bEnableSearch;
@@ -275,25 +276,22 @@ void FAssetSearchManager::UpdateScanningAssets()
 	}
 }
 
+// Called from within AssetSearchManagerCS lock
 void FAssetSearchManager::StartScanningAssets()
 {
 	IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry").Get();
 	if (AssetRegistry.IsLoadingAssets())
 	{
-		AssetRegistry.OnFilesLoaded().AddRaw(this, &FAssetSearchManager::OnAssetScanFinished);
+		AssetRegistry.OnFilesLoaded().AddRaw(this, &FAssetSearchManager::StartScanningAssetsOnAssetScanFinished);
+	}
+	else if (!bFinishedOnce)
+	{
+		StartScanningAssetsOnAssetScanFinishedInternal();
 	}
 	else
 	{
 		AssetRegistry.OnAssetAdded().AddRaw(this, &FAssetSearchManager::OnAssetAdded);
 		AssetRegistry.OnAssetRemoved().AddRaw(this, &FAssetSearchManager::OnAssetRemoved);
-
-		TArray<FAssetData> TempAssetData;
-		AssetRegistry.GetAllAssets(TempAssetData, true);
-
-		for (const FAssetData& Data : TempAssetData)
-		{
-			OnAssetAdded(Data);
-		}
 	}
 }
 
@@ -450,30 +448,40 @@ void FAssetSearchManager::OnAssetRemoved(const FAssetData& InAssetData)
 	ProcessAssetQueue.Add(Operation);
 }
 
-void FAssetSearchManager::OnAssetScanFinished()
+void FAssetSearchManager::StartScanningAssetsOnAssetScanFinished()
 {
 	FScopeLock Lock(&AssetSearchManagerCS);
 
-	TArray<FAssetData> AllAssets;
+	TArray<FAssetData> AllAssets = StartScanningAssetsOnAssetScanFinishedInternal();
 	IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry").Get();
 	AssetRegistry.OnFilesLoaded().RemoveAll(this);
+	
+	PendingDatabaseUpdates++;
+	UpdateOperations.Enqueue([this, AssetsAvailable = MoveTemp(AllAssets)]() mutable {
+		FScopeLock ScopedLock(&SearchDatabaseCS);
+		//UE_LOGF(LogAssetSearch, Log, "");
+		SearchDatabase.RemoveAssetsNotInThisSet(AssetsAvailable);
+		PendingDatabaseUpdates--;
+	});
+}
+
+// Called from within AssetSearchManagerCS lock
+TArray<FAssetData> FAssetSearchManager::StartScanningAssetsOnAssetScanFinishedInternal()
+{
+	IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry").Get();
 	AssetRegistry.OnAssetAdded().AddRaw(this, &FAssetSearchManager::OnAssetAdded);
 	AssetRegistry.OnAssetRemoved().AddRaw(this, &FAssetSearchManager::OnAssetRemoved);
 
+	TArray<FAssetData> AllAssets;
 	AssetRegistry.GetAllAssets(AllAssets, true);
 
 	for (const FAssetData& Data : AllAssets)
 	{
 		OnAssetAdded(Data);
 	}
-	
-	PendingDatabaseUpdates++;
-	UpdateOperations.Enqueue([this, AssetsAvailable = MoveTemp(AllAssets)]() mutable {
-		FScopeLock ScopedLock(&SearchDatabaseCS);
-		//UE_LOG(LogAssetSearch, Log, TEXT(""));
-		SearchDatabase.RemoveAssetsNotInThisSet(AssetsAvailable);
-		PendingDatabaseUpdates--;
-	});
+
+	bFinishedOnce = true;
+	return AllAssets;
 }
 
 uint64 FAssetSearchManager::GetTextHash(FStringView PackageRelativeExportPath) const
@@ -540,8 +548,7 @@ void FAssetSearchManager::HandlePackageSaved(const FString& PackageFilename, UPa
 	{
 		FScopeLock Lock(&AssetSearchManagerCS);
 		TArray<UObject*> Objects;
-		const bool bIncludeNestedObjects = false;
-		GetObjectsWithPackage(Package, Objects, bIncludeNestedObjects);
+		GetObjectsWithPackage(Package, Objects, EGetObjectsFlags::None);
 		for (UObject* Entry : Objects)
 		{
 			RequestIndexAsset_DDC(Entry);
@@ -793,7 +800,7 @@ bool FAssetSearchManager::AsyncGetDerivedDataKey(const FAssetData& InAssetData, 
 		}
 		else
 		{
-			UE_LOG(LogAssetSearch, Warning, TEXT("%s unable to hash file."), *InAssetData.PackageName.ToString());
+			UE_LOGF(LogAssetSearch, Warning, "%ls unable to hash file.", *InAssetData.PackageName.ToString());
 			DDCKeyCallback(false, TEXT(""));
 		}
 	});
@@ -1070,7 +1077,7 @@ void FAssetSearchManager::Tick_DatabaseOperationThread()
 		}
 		else
 		{
-			FPlatformProcess::Sleep(0.1);
+			FPlatformProcess::Sleep(0.1f);
 		}
 	}
 }
@@ -1218,7 +1225,7 @@ void FAssetSearchManager::ProcessGameThreadTasks()
 	FScopeLock Lock(&AssetSearchManagerCS);
 	if (!GT_Tasks.IsEmpty())
 	{
-		if (GIsSavingPackage)
+		if (UE::IsSavingPackage())
 		{
 			// If we're saving packages just give up, the call in Tick_GameThread will do this later.
 			return;

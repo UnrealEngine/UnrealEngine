@@ -15,7 +15,6 @@ import { IssueModalV2 } from './IssueViewV2';
 import { useQuery } from "horde/base/utilities/hooks";
 import { SchedulePane } from './SchedulePane';
 import { IssueStatusIconV2 } from './StatusIcon';
-import { BuildHealthTestReportPanel } from './TestReportPanel';
 import { getHordeStyling } from '../styles/Styles';
 
 
@@ -835,7 +834,6 @@ const HealthPanelIssues: React.FC<{ desktopAlerts?: boolean }> = observer(({ des
             </Stack>
          </div>}
       </Stack>
-      <BuildHealthTestReportPanel streamId={handler.streamId!} />
    </Stack>
 
 });

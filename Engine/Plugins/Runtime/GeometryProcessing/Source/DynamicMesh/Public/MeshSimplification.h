@@ -10,7 +10,6 @@
 
 #include "DynamicMesh/DynamicMeshAttributeSet.h"
 
-
 namespace UE
 {
 namespace Geometry
@@ -28,7 +27,32 @@ enum class ESimplificationResult
 	Failed_NotAnEdge = 7,
 	Failed_IsolatedTriangle = 8,
 	Failed_GeometricDeviation = 9,
-	Ignored_CreatesTinyTriangle = 10
+	Ignored_CreatesTinyTriangle = 10,
+	Failed_ConstraintDeviation = 11
+};
+
+enum class ERegularizeSimplificationMethod
+{
+	// Regularize with a distance-from-original-vertex-position term
+	// Simplest / fastest method, stable even for very large weights
+	Position,
+	// Regularize with a distance-from-line-through-vertex-along-normal term.
+	// Tends to give slightly better results for small weights; can be less stable for very large weights
+	NormalLine
+};
+
+
+template <typename T, typename = void>
+struct TQuadricOptionsHelper
+{ 
+	 struct FOptions {}; 
+};
+
+// Partial specialization (kicks in when T::FOptions exists)
+template <typename T>
+struct TQuadricOptionsHelper<T, std::void_t<typename T::FOptions>>
+{
+    using FOptions = typename T::FOptions;
 };
 
 /**
@@ -43,6 +67,7 @@ public:
 	typedef typename FQuadricErrorType::ScalarType RealType;
 	typedef TQuadricError<RealType>                FSeamQuadricType;
 
+	using FQuadricOptions = TQuadricOptionsHelper<QuadricErrorType>::FOptions;
 	
 	enum class ESimplificationCollapseModes
 	{
@@ -82,6 +107,20 @@ public:
 	 */
 	bool bPreventTinyTriangles = false;
 
+	/**
+	 * If true, we prevent collapses that would move edge midpoints away from their constraint target by more than the edge constraint's threshold distance (if any)
+	 */
+	bool bLimitConstrainedSeamMovement = false;
+
+	/** 
+	 * If greater than 0, we will add a regularization term with this weight.
+	 * This can help give a better triangulation for example in flat regions where the error metric is under-determined
+	 */
+	double RegularizeWeight = 0.;
+
+	/** Method to use to regularize, if RegularizeWeight > 0 */
+	ERegularizeSimplificationMethod RegularizeMethod = ERegularizeSimplificationMethod::NormalLine;
+
 	/** When using the constraint system, these options will apply to the appropriate boundaries. */
 	EEdgeRefineFlags MeshBoundaryConstraint, GroupBoundaryConstraint, MaterialBoundaryConstraint;
 
@@ -101,6 +140,26 @@ public:
 	/** Tolerance to use in geometric error checking */
 	double GeometricErrorTolerance = 0.0;
 
+	/**
+	 * If > 0, this is an absolute upper bound on the result triangle count: while the mesh has more
+	 * triangles than this, the simplifier bypasses its stopping criteria (geometric error tolerance,
+	 * edge-too-long rejection in SimplifyToEdgeLength, and the SimplifyToMaxError loop break) and keeps
+	 * collapsing. Once the count drops to this value or below, the configured stopping criteria resume.
+	 * Default 0 = stopping criteria always apply (unchanged behavior).
+	 *
+	 * Useful in combination with SimplifyToTriangleCount + GeometricErrorTolerance: simplification will
+	 * always reach this ceiling, then continue toward the SimplifyToTriangleCount target only while
+	 * collapses stay within tolerance.
+	 */
+	int32 MaxResultTriangleCount = 0;
+
+	FQuadricOptions QuadricOptions;
+
+	// Custom scales to apply to *measured* errors and edge lengths. Note this is in effect the inverse of scaling the tolerances / target lengths.
+	TFunction<double(const FDynamicMesh3&, int VertexA, int VertexB)> CustomGeometricErrorScaleF;
+	TFunction<double(const FDynamicMesh3&, int VertexA, int VertexB)> CustomEdgeLengthScaleF;
+	// Custom per-vertex quadric error scaling. Values should be greater than zero.
+	TFunction<double(const FDynamicMesh3&, int Vertex)> CustomQuadricErrorScaleF;
 
 	TMeshSimplification(FDynamicMesh3* m) : FMeshRefinerBase(m)
 	{
@@ -113,8 +172,10 @@ public:
 
 
 	/**
-	 * Simplify mesh until we reach a specific triangle count.
-	 * Note that because triangles are removed in pairs, the resulting count may be TriangleCount-1
+	 * Simplify mesh until we reach a specific triangle count, unless geometric error criterion stops
+	 * the decimation earlier.
+	 * 
+	 * Note that because triangles are removed in pairs, the resulting count may be TriangleCount-1.
 	 * @param TriangleCount the target triangle count
 	 */
 	DYNAMICMESH_API virtual void SimplifyToTriangleCount(int TriangleCount);
@@ -170,6 +231,14 @@ protected:
 	// this just lets us write more concise code
 	bool EnableInlineProjection() const { return ProjectionMode == ETargetProjectionMode::Inline; }
 
+	// Returns true while the mesh is still above MaxResultTriangleCount and we should therefore
+	// override stopping criteria (geometric error, edge-too-long, max-error loop break) to keep
+	// collapsing. When MaxResultTriangleCount is 0 (default) this is always false.
+	bool ShouldIgnoreStoppingCriteria() const
+	{
+		return MaxResultTriangleCount > 0 && Mesh->TriangleCount() > MaxResultTriangleCount;
+	}
+
 	float MaxErrorAllowed = FLT_MAX;
 	double MinEdgeLength = FMathd::MaxReal;
 	int TargetCount = INT_MAX;
@@ -220,8 +289,15 @@ protected:
 	DYNAMICMESH_API virtual void InitializeSeamQuadrics();
 
 	TArray<double> triAreas;
+	TArray<FVector3d> triNormals; // this array is only populate if needed; i.e. if RegularizeUsesNormals() returns true
 	TArray<FQuadricErrorType> triQuadrics;
+	TArray<double> AppliedVertexQuadricScales; // needed to properly update scaled vertex quadrics in the memoryless update case
 	DYNAMICMESH_API virtual void InitializeTriQuadrics();
+
+	bool RegularizeUsesNormals() const
+	{
+		return RegularizeWeight > 0 && RegularizeMethod == ERegularizeSimplificationMethod::NormalLine;
+	}
 
 	FDynamicMeshNormalOverlay* NormalOverlay;
 
@@ -230,6 +306,9 @@ protected:
 	// uses pre-computed vertex, face and seam quadrics to construct the edge quadric.
 	FQuadricErrorType AssembleEdgeQuadric(const FDynamicMesh3::FEdge& edge) const;
 
+	FQuadricErrorType MergeVertexQuadricsToEdgeQuadric(const FDynamicMesh3::FEdge& edge) const;
+		
+	void UpdateVertexAttributes(int edgeID, int va, int vb );
 	
 	// internal class for priority queue
 	struct QEdge 
@@ -304,13 +383,25 @@ protected:
 		return IsBoundaryVtxCache[vid];
 	}
 
+	// Optional additional info to support edge collapses in more configurations
+	// i.e. for tri ABC, if edge AB is not constrained, but AC and BC are, 
+	// it is *sometimes* safe to collapse AB *if* we also remove constraints from 
+	// vertex B and edges B(AC) after the collapse. (As long as B is not otherwise constrained)
+	struct FCollapseInfo
+	{
+		TArray<int32, TInlineAllocator<2>> UnconstrainVIDs;
+		TArray<int32, TInlineAllocator<2>> UnconstrainEIDs;
+	};
+
 	/**
 	* Figure out if we can collapse edge eid=[a,b] under current constraint set
-	* This depends on the base class function FMeshRefinerBase::CanCollapseEdge, 
-	* but includes additional restrictions specified by the CollapseMode of this simplifier.
-	* See the base class for description of parameters.
+	* Similar to the base class FMeshRefinerBase::CanCollapseEdge, but with
+	* simplifier-specific modifications (some more flexibility and restrictions depending on CollapseMode)
+	* 
+	* @param OutCollapseInfo If non-null, we can allow more edge collapses that require some additional post-collapse updates
+	* See the similar base class for description of the other parameters.
 	*/
-	bool CanCollapseEdge(int edgeID, int a, int b, int c, int d, int t0, int t1, int& collapse_to) const;
+	bool CanCollapseEdge(int edgeID, int a, int b, int c, int d, int t0, int t1, int& collapse_to, FCollapseInfo* OutCollapseInfo = nullptr) const;
 
 
 	/**
@@ -352,6 +443,17 @@ protected:
 	 * @param td triangle on other side of edge
 	 */
 	bool CheckIfCollapseWithinGeometricTolerance(int vid, int vother, const FVector3d& newv, int tc, int td);
+
+	/**
+	 * Check if edge collapse would violate edge constraint tolerance
+	 * @param VKeep First edge vertex
+	 * @param VRemove Other edge vertex
+	 * @param NewPosition New vertex position after collapse
+	 * @param TC triangle on one side of edge
+	 * @return true if collapsing the edge won't move constrained edge midpoints too far from their projection targets
+	 */
+	bool CheckIfCollapseWithinEdgeConstraintsTolerance(int VKeep, int VRemove, const FVector3d& NewPosition, int TC);
+	
 
 
 	/*
@@ -428,14 +530,17 @@ protected:
 		//if (ENABLE_PROFILING) CollapseW.Stop();
 	}
 
+private:
+
+	void ApplyScalingAndRegularizationToVertexQuadric(FQuadricErrorType& Q, int32 VID, double AreaSum, FVector3d Normal);
 
 };
 
-
 // The simplifier
 typedef TMeshSimplification< FAttrBasedQuadricErrord >  FAttrMeshSimplification;
-typedef TMeshSimplification < FVolPresQuadricErrord >   FVolPresMeshSimplification;
+typedef TMeshSimplification< FVolPresQuadricErrord >    FVolPresMeshSimplification;
 typedef TMeshSimplification< FQuadricErrord >           FQEMSimplification;
+
 
 } // end namespace UE::Geometry
 } // end namespace UE

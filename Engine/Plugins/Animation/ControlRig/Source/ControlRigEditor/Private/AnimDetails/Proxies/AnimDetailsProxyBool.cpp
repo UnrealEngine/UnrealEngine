@@ -2,6 +2,7 @@
 
 #include "AnimDetailsProxyBool.h"
 
+#include "AnimDetailsScopedPropertyChangedEvent.h"
 #include "AnimDetails/AnimDetailsSettings.h"
 #include "ControlRig.h"
 #include "DetailLayoutBuilder.h"
@@ -133,6 +134,11 @@ void UAnimDetailsProxyBool::SetSequencerBindingValueFromCurrent(const FRigContro
 	UObject* BoundObject = SequencerItem.GetBoundObject();
 	if (Binding.IsValid() && BoundObject)
 	{
-		Binding->SetCurrentValue<bool>(*BoundObject, Bool.Bool);
+		if (FProperty* Property = Binding->GetProperty(*BoundObject))
+		{
+			const UE::ControlRigEditor::FAnimDetailsScopedPropertyChangedEvent ScopedPropertyChangedEvent(*BoundObject, *Property);
+
+			Binding->SetCurrentValue<bool>(*BoundObject, Bool.Bool);
+		}
 	}
 }

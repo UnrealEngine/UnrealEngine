@@ -108,8 +108,8 @@ private:
 		uint32 FrameSubmitted;
 		uint16 Magic;
 		uint16 Hash;
-		int16 NextIndex;
-		int16 PrevIndex;
+		uint16 NextIndex;
+		uint16 PrevIndex;
 	};
 
 	void RemoveFromList(int32 Index)

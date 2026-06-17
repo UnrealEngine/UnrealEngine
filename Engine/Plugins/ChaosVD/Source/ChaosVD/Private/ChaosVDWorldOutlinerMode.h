@@ -79,6 +79,15 @@ public:
 
 	void OnDataStorageUpdateCompleted();
 
+	virtual bool ShowStatusBar() const override
+	{
+		return true;
+	}
+
+	virtual FText GetStatusText() const override;
+
+	virtual FSlateColor GetStatusTextColor() const override;
+
 private:
 
 	virtual void HandlePostSelectionChange(const UTypedElementSelectionSet* ChangesSelectionSet) override;

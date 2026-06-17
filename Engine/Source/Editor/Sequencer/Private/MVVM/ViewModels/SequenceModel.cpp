@@ -103,13 +103,19 @@ void FSequenceModel::OnDecorationAdded(UObject* AddedDecoration)
 
 void FSequenceModel::OnDecorationRemoved(UObject* RemovedDecoration)
 {
+	TViewModelPtr<IObjectModelExtension> ObjectToDetach;
 	for (TViewModelPtr<IObjectModelExtension> Object : GetChildrenForList(&DecorationModelList).IterateSubList<IObjectModelExtension>())
 	{
 		if (Object->GetObject() == RemovedDecoration)
 		{
-			Object.AsModel()->RemoveFromParent();
+			ObjectToDetach = Object;
 			break;
 		}
+	}
+	
+	if (ObjectToDetach)
+	{
+		ObjectToDetach.AsModel()->RemoveFromParent();
 	}
 }
 
@@ -190,12 +196,24 @@ TSharedPtr<FSequencerEditorViewModel> FSequenceModel::GetEditor() const
 
 TSharedPtr<ISequencer> FSequenceModel::GetSequencer() const
 {
-	return GetEditor()->GetSequencer();
+	TSharedPtr<FSequencerEditorViewModel> SequencerEditorViewModel = WeakEditor.Pin();
+	if (SequencerEditorViewModel)
+	{	
+		return SequencerEditorViewModel->GetSequencer();
+	}
+
+	return nullptr;
 }
 
 TSharedPtr<FSequencer> FSequenceModel::GetSequencerImpl() const
 {
-	return GetEditor()->GetSequencerImpl();
+	TSharedPtr<FSequencerEditorViewModel> SequencerEditorViewModel = WeakEditor.Pin();
+	if (SequencerEditorViewModel)
+	{
+		return SequencerEditorViewModel->GetSequencerImpl();
+	}
+
+	return nullptr;
 }
 
 void FSequenceModel::SortChildren()
@@ -408,7 +426,13 @@ void FSequenceModel::PerformDrop(const FViewModelPtr& TargetModel, const FDragDr
 
 void FSequenceModel::OnModifiedIndirectly(UMovieSceneSignedObject*)
 {
-	TSharedPtr<ISequencer> Sequencer = GetEditor()->GetSequencer();
+	TSharedPtr<FSequencerEditorViewModel> SequencerEditorViewModel = WeakEditor.Pin();
+	if (!SequencerEditorViewModel)
+	{
+		return;
+	}
+
+	TSharedPtr<ISequencer> Sequencer = SequencerEditorViewModel->GetSequencer();
 	const bool bRecording = Sequencer && Sequencer->OnGetIsRecording().IsBound() && Sequencer->OnGetIsRecording().Execute();
 
 	// Disregard updating cached flags during recording
@@ -423,7 +447,13 @@ void FSequenceModel::OnModifiedIndirectly(UMovieSceneSignedObject*)
 
 void FSequenceModel::OnModifiedDirectly(UMovieSceneSignedObject*)
 {
-	TSharedPtr<ISequencer> Sequencer = GetEditor()->GetSequencer();
+	TSharedPtr<FSequencerEditorViewModel> SequencerEditorViewModel = WeakEditor.Pin();
+	if (!SequencerEditorViewModel)
+	{
+		return;
+	}
+
+	TSharedPtr<ISequencer> Sequencer = SequencerEditorViewModel->GetSequencer();
 	const bool bRecording = Sequencer && Sequencer->OnGetIsRecording().IsBound() && Sequencer->OnGetIsRecording().Execute();
 
 	// Disregard updating cached flags during recording

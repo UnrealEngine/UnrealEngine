@@ -4,6 +4,8 @@
 
 #include "CoreMinimal.h"
 
+DECLARE_LOG_CATEGORY_EXTERN(LogUFECommands, All, All);
+
 /**
  * The application's main function.
  *

@@ -5,6 +5,7 @@
 #include "ToolMenuEntry.h"
 #include "Widgets/SCompoundWidget.h"
 
+struct FMediaProfileEditorLayoutSettings;
 class FMediaProfileEditor;
 class SOverlay;
 class FUICommandList;
@@ -81,14 +82,23 @@ public:
 	/** Restores the previous multi-panel layout from a maximized state, if one is saved */
 	void RestorePreviousLayout();
 
-	/** Makes the specified panel immersive */
-	void SetImmersivePanel(int32 InPanelIndex);
+	/** Sets the panel layout to display as immersive fullscreen */
+	void SetImmersivePanel();
 
-	/** Gets whether the specified panel is being displayed in immersive view */
-	bool IsPanelImmersive(int32 InPanelIndex) const;
+	/** Gets whether the panel layout is being displayed in immersive view */
+	bool IsPanelImmersive() const;
 	
 	/** Clears any immersive panel being displayed */
 	void ClearImmersivePanel();
+
+	/** Saves the current layout of the viewport's panels into the specified named layout */
+	void SaveLayout(FMediaProfileEditorLayoutSettings& InOutLayoutSettings);
+
+	/** Loads the panel configuration from the specified named layout into the viewport's panels */
+	void LoadLayout(const FMediaProfileEditorLayoutSettings& InLayoutSettings);
+
+	/** Clears the current panel layout back to default */
+	void ClearLayout();
 
 	/** Gets the viewport's command list */
 	TSharedPtr<FUICommandList> GetCommandList() { return CommandList; }
@@ -149,6 +159,6 @@ private:
 	/** When maximizing from a multi-panel layout, this is the panel being maximized */
 	int32 MaximizedPanelIndex = INDEX_NONE;
 
-	/** When toggling immersive mode, this is the panel being displayed */
-	int32 ImmersivePanelIndex = INDEX_NONE;
+	/** Whether the panel layout is being displayed in immersive fullscreen */
+	bool bImmersive = false;
 };

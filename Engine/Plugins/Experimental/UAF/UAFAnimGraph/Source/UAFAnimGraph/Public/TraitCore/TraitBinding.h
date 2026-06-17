@@ -63,7 +63,9 @@ namespace UE::UAF
 			const FTraitTemplate* TraitDescs = Stack->NodeTemplate->GetTraits();
 			const FTraitTemplate* TraitTemplate = TraitDescs + TraitIndex;
 
-			return static_cast<const SharedDataType*>(TraitTemplate->GetTraitDescription(*Stack->NodeDescription));
+			const SharedDataType* SharedData = static_cast<const SharedDataType*>(TraitTemplate->GetTraitDescription(*Stack->NodeDescription));
+			check(IsAligned(SharedData, alignof(SharedDataType)));
+			return SharedData;
 		}
 
 		// Queries a node for a pointer to its trait instance data.

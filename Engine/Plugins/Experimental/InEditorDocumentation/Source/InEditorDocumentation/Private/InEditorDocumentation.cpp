@@ -25,6 +25,7 @@
 #include "WebBrowserModule.h"
 #include "Widgets/Notifications/SNotificationList.h"
 #include "Widgets/Docking/SDockTab.h"
+#include "Widgets/Images/SImage.h"
 
 DEFINE_LOG_CATEGORY(LogDocumentation);
 
@@ -63,7 +64,6 @@ void FInEditorDocumentationModule::StartupModule()
 	
 	// Ensure that necessary modules/plugins are registered
 	ISettingsModule& SettingsModule = FModuleManager::LoadModuleChecked<ISettingsModule>(TEXT("Settings"));
-	IWebBrowserModule& WebBrowserModule = FModuleManager::LoadModuleChecked<IWebBrowserModule>(TEXT("WebBrowser"));
 
 	// Register configuration settings for this plugin
 	ModuleConfigSettings = SettingsModule.RegisterSettings(
@@ -240,9 +240,12 @@ void FInEditorDocumentationModule::ExtendLevelEditorLayout()
 			FTSTicker::GetCoreTicker().AddTicker(
 				FTickerDelegate::CreateLambda([this](float)
 					{
-						FString TutorialUrl = this->GetTutorialUrl();
-						UE_LOG(LogDocumentation, Display, TEXT("Force tutorial url reload after delay: %s"), *TutorialUrl);
-						this->TutorialWebBrowser->LoadURL(TutorialUrl);
+						if (this->TutorialWebBrowser.IsValid())
+						{
+							FString TutorialUrl = this->GetTutorialUrl();
+							UE_LOGF(LogDocumentation, Display, "Force tutorial url reload after delay: %ls", *TutorialUrl);
+							this->TutorialWebBrowser->LoadURL(TutorialUrl);
+						}
 						return false;
 					}),
 				ReloadDelay
@@ -272,7 +275,7 @@ FString FInEditorDocumentationModule::GetTutorialUrl()
 
 	if (!Url.StartsWith(TEXT("https://dev.epicgames.com/")))
 	{
-		UE_LOG(LogDocumentation, Display, TEXT("URL must belong to dev.epicgames.com"));
+		UE_LOGF(LogDocumentation, Display, "URL must belong to dev.epicgames.com");
 		return DefaultUrl;
 	}
 	return Url;
@@ -280,10 +283,10 @@ FString FInEditorDocumentationModule::GetTutorialUrl()
 
 void FInEditorDocumentationModule::HandleLoadErrorContent()
 {
-	UE_LOG(LogDocumentation, Display, TEXT("Page load error"))
+	UE_LOGF(LogDocumentation, Display, "Page load error")
 	FString NotFoundContentPath = FPaths::ProjectDir() / TEXT("Plugins/InEditorDocumentation/Resources/page-not-found.html");
 	FString Content;
-	if (FFileHelper::LoadFileToString(Content, *NotFoundContentPath))
+	if (FFileHelper::LoadFileToString(Content, *NotFoundContentPath) && TutorialWebBrowser.IsValid())
 	{
 		TutorialWebBrowser->StopLoad();
 		TutorialWebBrowser->LoadString(Content, TEXT("404"));
@@ -323,7 +326,7 @@ FString FInEditorDocumentationModule::ConstructSearchUrl()
 				{
 					Url = AsModuleSettings->DocumentationPages[ActorClassName];
 					bConfigUrlFound = true;
-					UE_LOG(LogDocumentation, Display, TEXT("Found class [%s] with url [%s]"), *ActorClassName, *Url)
+					UE_LOGF(LogDocumentation, Display, "Found class [%ls] with url [%ls]", *ActorClassName, *Url)
 				}
 			}
 		}
@@ -341,13 +344,13 @@ FString FInEditorDocumentationModule::ConstructSearchUrl()
 			UrlArguments.Add(*Options);
 
 			Url = FString::Format(TEXT("{0}?query={1}{2}"), UrlArguments);
-			UE_LOG(LogDocumentation, Display, TEXT("Searching edc for actor [%s] with url [%s]"), *ActorClassName, *Url);
+			UE_LOGF(LogDocumentation, Display, "Searching edc for actor [%ls] with url [%ls]", *ActorClassName, *Url);
 		}
 	}
 
 	if (!Url.StartsWith(TEXT("https://dev.epicgames.com/")))
 	{
-		UE_LOG(LogDocumentation, Display, TEXT("URL must belong to dev.epicgames.com"));
+		UE_LOGF(LogDocumentation, Display, "URL must belong to dev.epicgames.com");
 		return DefaultUrl;
 	}
 	return Url;
@@ -355,6 +358,33 @@ FString FInEditorDocumentationModule::ConstructSearchUrl()
 
 TSharedRef<class SDockTab> FInEditorDocumentationModule::OnSpawnTutorialTab(const FSpawnTabArgs& SpawnTabArgs)
 {
+	IWebBrowserModule& WebBrowserModule = IWebBrowserModule::Get();
+	if (!IWebBrowserModule::IsAvailable() || !WebBrowserModule.IsWebModuleAvailable())
+	{
+		UE_LOGF(LogDocumentation, Display, "WebBrowserModule isn't available! Can't display Tutorial tab web content.");
+		return SNew(SDockTab)
+			.TabRole(ETabRole::DocumentTab)
+			[
+				SNew(SVerticalBox)
+					+ SVerticalBox::Slot()
+					.AutoHeight()
+					.Padding(FMargin(0, 32, 0, 0))
+					.HAlign(HAlign_Center)
+					[
+						SNew(SImage)
+							.Image(FAppStyle::Get().GetBrush("Icons.Warning"))
+					]
+					+ SVerticalBox::Slot()
+					.AutoHeight()
+					.HAlign(HAlign_Center)
+					[
+						SNew(STextBlock)
+							.Text(FText::FromString("Unable to display Tutorial content"))
+							.Justification(ETextJustify::Center)
+					]
+			];
+	}
+
 	// Obtain the tutorial url
 	FString Url = GetTutorialUrl();
 
@@ -364,7 +394,6 @@ TSharedRef<class SDockTab> FInEditorDocumentationModule::OnSpawnTutorialTab(cons
 		.ShowControls(true)
 		.ShowAddressBar(false)
 		.ShowErrorMessage(true)
-		.BrowserFrameRate(60)
 		.SupportsTransparency(true)
 		.PopupMenuMethod(EPopupMethod::UseCurrentWindow)
 		.OnBeforeNavigation(SWebBrowser::FOnBeforeBrowse::CreateRaw(this, &FInEditorDocumentationModule::HandleEdcNavigation))
@@ -382,6 +411,33 @@ TSharedRef<class SDockTab> FInEditorDocumentationModule::OnSpawnTutorialTab(cons
 
 TSharedRef<SDockTab> FInEditorDocumentationModule::OnSpawnSearchTab(const FSpawnTabArgs& SpawnTabArgs)
 {
+	IWebBrowserModule& WebBrowserModule = IWebBrowserModule::Get();
+	if (!IWebBrowserModule::IsAvailable() || !WebBrowserModule.IsWebModuleAvailable())
+	{
+		UE_LOGF(LogDocumentation, Display, "WebBrowserModule isn't available! Can't display Search tab web content.");
+		return SNew(SDockTab)
+			.TabRole(ETabRole::NomadTab)
+			[
+				SNew(SVerticalBox)
+					+ SVerticalBox::Slot()
+					.AutoHeight()
+					.Padding(FMargin(0, 32, 0, 0))
+					.HAlign(HAlign_Center)
+					[
+						SNew(SImage)
+							.Image(FAppStyle::Get().GetBrush("Icons.Warning"))
+					]
+					+ SVerticalBox::Slot()
+					.AutoHeight()
+					.HAlign(HAlign_Center)
+					[
+						SNew(STextBlock)
+							.Text(FText::FromString("Unable to display Search content"))
+							.Justification(ETextJustify::Center)
+					]
+			];
+	}
+
 	// Obtain the default search url or construct a custom one based on the selected actor in the viewport
 	FString Url = ConstructSearchUrl();
 
@@ -421,7 +477,7 @@ bool FInEditorDocumentationModule::HandleEdcNavigation(const FString& NavUrl, co
 	else
 	{
 		// Deny non-EDC links
-		UE_LOG(LogDocumentation, Display, TEXT("URLs external to dev.epicgames.com are disabled"));
+		UE_LOGF(LogDocumentation, Display, "URLs external to dev.epicgames.com are disabled");
 		return true;
 	}
 }
@@ -495,12 +551,12 @@ void FInEditorDocumentationModule::DisplayTutorialToastNotification()
 
 	if (TutorialToast.IsValid())
 	{
-		UE_LOG(LogDocumentation, Display, TEXT("Setting toast completion state to pending"));
+		UE_LOGF(LogDocumentation, Display, "Setting toast completion state to pending");
 		TutorialToast.Pin()->SetCompletionState(SNotificationItem::CS_Pending);
 	}
 	else
 	{
-		UE_LOG(LogDocumentation, Display, TEXT("Toast invalid"));
+		UE_LOGF(LogDocumentation, Display, "Toast invalid");
 	}
 }
 
@@ -508,7 +564,7 @@ void FInEditorDocumentationModule::HandleTutorialToastCheckboxStateChanged(EChec
 {
 	if (NewState == ECheckBoxState::Checked)
 	{
-		UE_LOG(LogDocumentation, Display, TEXT("Checkbox state changed to checked"));
+		UE_LOGF(LogDocumentation, Display, "Checkbox state changed to checked");
 
 		// If the user has checked the state, record it so the toast does not appear again
 		this->bUserDismissedTutorialNotification = true;
@@ -516,18 +572,18 @@ void FInEditorDocumentationModule::HandleTutorialToastCheckboxStateChanged(EChec
 		// If the toast is still valid, set it to complete and remove
 		if (TutorialToast.IsValid())
 		{
-			UE_LOG(LogDocumentation, Display, TEXT("Toast valid, attempting to dismiss"));
+			UE_LOGF(LogDocumentation, Display, "Toast valid, attempting to dismiss");
 			TutorialToast.Pin()->SetCompletionState(SNotificationItem::CS_Success);
 			TutorialToast.Pin()->ExpireAndFadeout();
 		}
 		else
 		{
-			UE_LOG(LogDocumentation, Display, TEXT("Toast invalid"));
+			UE_LOGF(LogDocumentation, Display, "Toast invalid");
 		}
 	}
 	else
 	{
-		UE_LOG(LogDocumentation, Display, TEXT("Unrecognized checkbox state change"))
+		UE_LOGF(LogDocumentation, Display, "Unrecognized checkbox state change")
 	}
 }
 
@@ -536,7 +592,7 @@ bool FInEditorDocumentationModule::HandleSettingsModified()
 	const UInEditorDocumentationSettings* Settings = GetDefault<UInEditorDocumentationSettings>();
 	if (Settings->bEnableEdcSearch)
 	{
-		UE_LOG(LogDocumentation, Display, TEXT("Edc search enabled"));
+		UE_LOGF(LogDocumentation, Display, "Edc search enabled");
 
 		// Make search visible
 		if (SearchEntry)
@@ -550,7 +606,7 @@ bool FInEditorDocumentationModule::HandleSettingsModified()
 		// Make invisible
 		if (SearchEntry)
 		{
-			UE_LOG(LogDocumentation, Display, TEXT("Found search entry"));
+			UE_LOGF(LogDocumentation, Display, "Found search entry");
 			bShowSearch = false;
 
 			// Manage this tab through the Level Editor Tab Manager, not the global tab manager
@@ -565,11 +621,11 @@ bool FInEditorDocumentationModule::HandleSettingsModified()
 			// Try to close the search tab
 			if (FindTabResult.IsValid() && FindTabResult->RequestCloseTab())
 			{
-				UE_LOG(LogDocumentation, Display, TEXT("Closed search tab"))
+				UE_LOGF(LogDocumentation, Display, "Closed search tab")
 			}
 			else
 			{
-				UE_LOG(LogDocumentation, Display, TEXT("Could not close search tab"))
+				UE_LOGF(LogDocumentation, Display, "Could not close search tab")
 			}
 
 			UToolMenus::Get()->RefreshMenuWidget(FName(TEXT("SearchEdc")));

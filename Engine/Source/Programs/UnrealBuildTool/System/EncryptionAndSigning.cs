@@ -16,6 +16,7 @@ namespace UnrealBuildTool
 	/// </summary>
 	public static class EncryptionAndSigning
 	{
+#pragma warning disable CA1034 // Nested types should not be visible - preserve API of APIs exposed to UAT
 		/// <summary>
 		/// Wrapper class for a single RSA key
 		/// </summary>
@@ -211,13 +212,14 @@ namespace UnrealBuildTool
 				return false;
 			}
 		}
+#pragma warning restore CA1034
 
 		/// <summary>
 		/// Helper class for formatting incoming hex signing key strings
 		/// </summary>
 		private static string ProcessSigningKeyInputStrings(string InString)
 		{
-			if (InString.StartsWith("0x"))
+			if (InString.StartsWith("0x", StringComparison.Ordinal))
 			{
 				InString = InString.Substring(2);
 			}
@@ -245,7 +247,7 @@ namespace UnrealBuildTool
 			return true;
 		}
 
-		static ConcurrentDictionary<FileReference, Lazy<List<EncryptionKey>?>> s_encryptionKeyCache = [];
+		static readonly ConcurrentDictionary<FileReference, Lazy<List<EncryptionKey>?>> s_encryptionKeyCache = [];
 
 		/// <summary>
 		/// Parse crypto settings from INI file
@@ -520,7 +522,7 @@ namespace UnrealBuildTool
 		/// </summary>
 		private static byte[] ParseHexStringToByteArray(string InString, int InMinimumLength)
 		{
-			if (InString.StartsWith("0x"))
+			if (InString.StartsWith("0x", StringComparison.Ordinal))
 			{
 				InString = InString.Substring(2);
 			}

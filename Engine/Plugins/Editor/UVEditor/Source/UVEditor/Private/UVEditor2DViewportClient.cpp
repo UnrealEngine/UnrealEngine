@@ -134,7 +134,7 @@ namespace FUVEditor2DViewportClientLocals {
 	void ConvertPixelToUV(const FVector2D& PixelIn, double RelDepthIn, FVector2D& UVOut, const FSceneView& View)
 	{
 		FVector4 ScreenPoint = View.PixelToScreen(static_cast<float>(PixelIn.X), static_cast<float>(PixelIn.Y), static_cast<float>(RelDepthIn));
-		FVector4 WorldPointHomogenous = View.ViewMatrices.GetInvViewProjectionMatrix().TransformFVector4(ScreenPoint);
+		FVector4 WorldPointHomogenous = View.ViewMatrices.GetClipToWorld().TransformFVector4(ScreenPoint);
 		FVector WorldPoint(WorldPointHomogenous.X / WorldPointHomogenous.W,
 			               WorldPointHomogenous.Y / WorldPointHomogenous.W,
 			               WorldPointHomogenous.Z / WorldPointHomogenous.W);
@@ -333,6 +333,19 @@ void FUVEditor2DViewportClient::SetWidgetMode(UE::Widget::EWidgetMode NewMode)
 bool FUVEditor2DViewportClient::AreWidgetButtonsEnabled() const
 {
 	return ViewportButtonsAPI && ViewportButtonsAPI->AreGizmoButtonsEnabled();
+}
+
+void FUVEditor2DViewportClient::SetSnappingActive(bool bActive)
+{
+	if (ViewportButtonsAPI)
+	{
+		ViewportButtonsAPI->SetSnappingActive(bActive);	
+	}
+}
+
+bool FUVEditor2DViewportClient::IsSnappingActive()
+{
+	return ViewportButtonsAPI && ViewportButtonsAPI->IsSnappingActive();
 }
 
 void FUVEditor2DViewportClient::SetLocationGridSnapEnabled(bool bEnabled)

@@ -338,7 +338,7 @@ void SAudioCurveView::SetCurvesPointData(TSharedPtr<TMap<uint64, TArray<FCurvePo
 {
 	PointDataPerCurve = InPointDataPerCurve;
 
-	if (AutoRangeYAxis.Get())
+	if (PointDataPerCurve.IsValid() && AutoRangeYAxis.Get())
 	{
 		UpdateYDataRange();
 	}
@@ -577,11 +577,17 @@ int32 SAudioCurveView::PaintCurves(const FGeometry& AllottedGeometry, const FSla
 
 	if (PointDataPerCurve->Num() != MetadataPerCurve->Num())
 	{
-		UE_LOG(LogAudioInsights, Warning, TEXT("Invalid audio curve view data. Metadata and point curve data nums do not match."))
+		UE_LOGF(LogAudioInsights, Warning, "Invalid audio curve view data. Metadata and point curve data nums do not match.")
 		return LayerId;
 	}
 
 	const SSimpleTimeSlider::FScrubRangeToScreen RangeToScreen(ViewRange.Get(), AllottedGeometry.GetLocalSize());
+
+	if (RangeToScreen.ViewInput.IsEmpty())
+	{
+		return LayerId;
+	}
+
 	LayerId = PaintGridLines(AllottedGeometry, MyCullingRect, OutDrawElements, LayerId, InWidgetStyle, bParentEnabled, RangeToScreen);
 	LayerId = PaintCrosshair(AllottedGeometry, OutDrawElements, LayerId, RangeToScreen);
 	

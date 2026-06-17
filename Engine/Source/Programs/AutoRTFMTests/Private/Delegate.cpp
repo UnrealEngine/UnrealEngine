@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "AutoRTFMTesting.h"
+#include "AutoRTFM.h"
+#include "AutoRTFM/Testing.h"
 #include "AutoRTFMTestUtils.h"
 #include "Catch2Includes.h"
 #include "Delegates/Delegate.h"
@@ -15,9 +16,9 @@ TEST_CASE("Delegate.Broadcast")
 	TMulticastDelegate<void()> Delegate;
 
 	int CallCount = 0;
-	Delegate.AddLambda([&CallCount]
+	Delegate.AddLambda([&CallCount] AUTORTFM_OPEN
 	{ 
-		AutoRTFM::Open([&CallCount] { CallCount++; });
+		CallCount++;
 	});
 
 	SECTION("Transact(Broadcast)")
@@ -107,7 +108,7 @@ TEST_CASE("Delegate.Broadcast")
 
 	SECTION("AddStatic(Abort) Transact(Broadcast)")
 	{
-		Delegate.AddStatic([] { AutoRTFM::AbortTransaction(); });
+		Delegate.AddStatic([] AUTORTFM_ENABLE { AutoRTFM::AbortTransaction(); });
 		AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
 		{
 			Delegate.Broadcast();
@@ -124,7 +125,7 @@ TEST_CASE("Delegate.Recursive")
 	{
 		TMulticastDelegate<void(int, int&)> Delegate;
 
-		Delegate.AddLambda([&](int X, int& R)
+		Delegate.AddLambda([&] AUTORTFM_ENABLE (int X, int& R)
 		{
 			REQUIRE(AutoRTFM::IsTransactional());
 
@@ -180,7 +181,7 @@ TEST_CASE("Delegate.Recursive")
 		TMulticastDelegate<void(int, int&, bool&)> Delegate;
 		TMulticastDelegate<void(int, int&, bool&)> Other;
 
-		Delegate.AddLambda([&](int X, int& R, bool& bAborting)
+		Delegate.AddLambda([&] AUTORTFM_ENABLE (int X, int& R, bool& bAborting)
 		{
 			REQUIRE(AutoRTFM::IsTransactional());
 
@@ -188,12 +189,12 @@ TEST_CASE("Delegate.Recursive")
 			{
 				R = X;
 
-				const AutoRTFM::EContextStatus Status = AutoRTFM::Close([&]
+				const AutoRTFM::ETransactionStatus Status = AutoRTFM::Close([&]
 				{
 					AutoRTFM::AbortTransaction();	
 				});
 				
-				bAborting = Status != AutoRTFM::EContextStatus::OnTrack;
+				bAborting = AutoRTFM::HasAborted(Status);
 			}
 			else if (AutoRTFM::IsClosed())
 			{
@@ -219,7 +220,7 @@ TEST_CASE("Delegate.Recursive")
 			}
 			else
 			{
-				const AutoRTFM::EContextStatus Status = AutoRTFM::Close([&]
+				const AutoRTFM::ETransactionStatus Status = AutoRTFM::Close([&]
 				{
 					int R1, R2;
 					Delegate.Broadcast(X - 1, R1, bAborting);
@@ -227,7 +228,7 @@ TEST_CASE("Delegate.Recursive")
 					R = R1 + R2;
 				});
 
-				bAborting = Status != AutoRTFM::EContextStatus::OnTrack;
+				bAborting = AutoRTFM::HasAborted(Status);
 			}
 		});
 
@@ -282,7 +283,7 @@ TEST_CASE("Delegate.CauseCompaction")
 
 		bool bHitOnce = false;
 
-		Delegate.AddLambda([&]()
+		Delegate.AddLambda([&] AUTORTFM_ENABLE
 		{
 			if (!bHitOnce)
 			{
@@ -304,7 +305,7 @@ TEST_CASE("Delegate.CauseCompaction")
 
 		bool bHitOnce = false;
 
-		Delegate.AddLambda([&]()
+		Delegate.AddLambda([&] AUTORTFM_ENABLE
 		{
 			if (!bHitOnce)
 			{
@@ -326,7 +327,7 @@ TEST_CASE("Delegate.CauseCompaction")
 
 		bool bHitOnce = false;
 
-		Delegate.AddLambda([&]()
+		Delegate.AddLambda([&] AUTORTFM_ENABLE
 		{
 			if (!bHitOnce)
 			{
@@ -353,7 +354,7 @@ TEST_CASE("Delegate.RemoveAll")
 		bool bExecutedOnce = false;
 		
 		Delegate.AddUObject(Object, &UMyAutoRTFMTestObject::DoNothing);
-		Delegate.AddLambda([&]
+		Delegate.AddLambda([&] AUTORTFM_ENABLE
 		{
 			REQUIRE(!bExecutedOnce);
 			bExecutedOnce = true;
@@ -379,7 +380,7 @@ TEST_CASE("Delegate.RemoveAll")
 		bool bExecutedOnce = false;
 		
 		Delegate.AddUObject(Object, &UMyAutoRTFMTestObject::DoNothing);
-		Delegate.AddLambda([&]
+		Delegate.AddLambda([&] AUTORTFM_ENABLE
 		{
 			REQUIRE(!bExecutedOnce);
 			bExecutedOnce = true;
@@ -408,7 +409,7 @@ TEST_CASE("Delegate.RemoveAll")
 		bool bExecutedOnce = false;
 		
 		Delegate.AddUObject(Object, &UMyAutoRTFMTestObject::DoNothing);
-		Delegate.AddLambda([&]
+		Delegate.AddLambda([&] AUTORTFM_ENABLE
 		{
 			REQUIRE(!bExecutedOnce);
 			bExecutedOnce = true;

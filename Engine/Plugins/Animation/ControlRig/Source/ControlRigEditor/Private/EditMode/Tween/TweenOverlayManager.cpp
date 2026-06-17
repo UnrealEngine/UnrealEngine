@@ -47,7 +47,6 @@ FTweenOverlayManager::FTweenOverlayManager(
 	, FlyoutWidgetManager(
 		FFlyoutWidgetArgs(
 			WidgetHierarchy.RootWidget.ToSharedRef(),
-			TAttribute<TSharedPtr<FUICommandList>>::CreateLambda([WeakList = InToolkitCommandList.ToWeakPtr()]{ return WeakList.Pin(); }),
 			MakeShared<FToolkitBasedWidgetHost>(InToolkitHost)
 			)
 			.SetStateToRestoreFrom(GetMutableDefault<UControlRigEditModeSettings>()->LastUIStates.TweenOverlayState)
@@ -55,8 +54,11 @@ FTweenOverlayManager::FTweenOverlayManager(
 			.SetCanSubdue(TAttribute<bool>::CreateLambda([this]{ return !TweenControllers.GetControllers().MouseSlidingController.IsSliding(); }))
 			.SetSubduedOpacity(TAttribute<FLinearColor>::CreateLambda([]{ return GetMutableDefault<UControlRigEditModeSettings>()->TweenOutOfFocusTint; }))
 			.SetAbsOffsetFromCursor(TAttribute<FVector2f>::CreateRaw(this, &FTweenOverlayManager::ComputeOffsetFromWidgetCenterToSliderPosition))
-			.SetToggleVisibility(FControlRigEditModeCommands::Get().ToggleTweenWidget)
-			.SetSummonToCursor(FControlRigEditModeCommands::Get().SummonTweenWidget)
+		)
+	, FlyoutCommands(FlyoutWidgetManager, 
+		FFlyoutCommandArgs(InToolkitCommandList)
+		.SetToggleVisibility(FControlRigEditModeCommands::Get().ToggleTweenWidget)
+		.SetSummonToCursor(FControlRigEditModeCommands::Get().SummonTweenWidget)
 		)
 {
 	TweeningUtilsEditor::FTweenControllers& Controllers = TweenControllers.GetControllers();
@@ -118,14 +120,15 @@ void FTweenOverlayManager::OnVisibilityChanged(bool bIsVisible)
 	//
 	// When visible: Indirect slider manipulation SHOULD occur. SummonTweenWidget will place the widget under the cursor such that the slider is directly under the mouse.
 	// When not visible: Indirect slider manipulation SHOULD NOT occur. DragAnimSliderTool will take precedence over SummonTweenWidget.
-	// See class documentation for command precedence explaination.
 	if (bIsVisible && !FlyoutWidgetManager.IsTemporarilyRepositioned())
 	{
 		TweenControllers.GetControllers().MouseSlidingController.BindCommand();
+		FlyoutCommands.UnbindSummonCommand();
 	}
 	else
 	{
 		TweenControllers.GetControllers().MouseSlidingController.UnbindCommand();
+		FlyoutCommands.BindSummonCommand();
 	}
 }
 
@@ -135,8 +138,7 @@ void FTweenOverlayManager::OnTweenCommandInvoked()
 	// That allows the user to "prepare" the tween widget while they've decided to hide it.
 	if (!IsShowingWidget())
 	{
-		constexpr bool bHideAtEnd = true;
-		FlyoutWidgetManager.SummonToCursorUntilMouseLeave(bHideAtEnd);
+		FlyoutWidgetManager.TryTemporarilyPositionWidgetAtCursor(ETemporaryFlyoutPositionFlags::HideAtEnd);
 	}
 }
 }

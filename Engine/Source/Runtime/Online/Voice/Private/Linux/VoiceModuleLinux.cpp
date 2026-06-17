@@ -101,7 +101,7 @@ void FVoiceCaptureSDL::ReadData(Uint8* Stream, int Length)
 #if UE_BUILD_DEBUG
 	if (AudioBufferAvailableData + Length > AudioBuffer.Num())
 	{
-		UE_LOG(LogVoiceCapture, Warning, TEXT("Discarding %i voice bytes\n"), AudioBufferAvailableData + Length - AudioBuffer.Num());
+		UE_LOGF(LogVoiceCapture, Warning, "Discarding %i voice bytes\n", AudioBufferAvailableData + Length - AudioBuffer.Num());
 	}
 #endif
 
@@ -115,8 +115,11 @@ static void SDLCALL VoiceCallbackWrapper(void *UserData, SDL_AudioStream *AudioS
 		Uint8 *Data = SDL_stack_alloc(Uint8, AdditionalAmount);
 		if(Data)
 		{
-			FVoiceCaptureSDL::AudioCallback(UserData, Data, AdditionalAmount);
-			SDL_PutAudioStreamData(AudioStream, Data, AdditionalAmount);
+			int BytesRead = SDL_GetAudioStreamData(AudioStream, Data, AdditionalAmount);
+			if (BytesRead > 0)
+			{
+				FVoiceCaptureSDL::AudioCallback(UserData, Data, BytesRead);
+			}
 			SDL_stack_free(Data);
 		}
 	}
@@ -128,13 +131,13 @@ bool FVoiceCaptureSDL::Init(const FString& DeviceName, int32 SampleRate, int32 N
 
 	if (SampleRate < 8000 || SampleRate > 48000)
 	{
-		UE_LOG(LogVoiceCapture, Warning, TEXT("Voice capture doesn't support %d hz"), SampleRate);
+		UE_LOGF(LogVoiceCapture, Warning, "Voice capture doesn't support %d hz", SampleRate);
 		return false;
 	}
 
 	if (NumChannels < 0 || NumChannels > 2)
 	{
-		UE_LOG(LogVoiceCapture, Warning, TEXT("Voice capture only supports 1 or 2 channels"));
+		UE_LOGF(LogVoiceCapture, Warning, "Voice capture only supports 1 or 2 channels");
 		return false;
 	}
 
@@ -143,7 +146,7 @@ bool FVoiceCaptureSDL::Init(const FString& DeviceName, int32 SampleRate, int32 N
 	AudioStream = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_RECORDING, &DesiredAudioSpec, &VoiceCallbackWrapper, this);
 	if (AudioStream == nullptr)
 	{
-		UE_LOG(LogVoiceCapture, Error, TEXT("Unable to open Audio Stream: %s"), ANSI_TO_TCHAR(SDL_GetError()));
+		UE_LOGF(LogVoiceCapture, Error, "Unable to open Audio Stream: %ls", ANSI_TO_TCHAR(SDL_GetError()));
 		return false;
 	}
 
@@ -206,15 +209,15 @@ bool FVoiceCaptureSDL::Start()
 	AudioBufferWritePos = 0;
 	AudioBufferAvailableData = 0;
 
-	SDL_ResumeAudioDevice(SDL_GetAudioStreamDevice(AudioStream));
-	if (SDL_AudioDevicePaused(SDL_GetAudioStreamDevice(AudioStream)) == false)
+	SDL_ResumeAudioStreamDevice(AudioStream);
+	if (SDL_AudioStreamDevicePaused(AudioStream) == false)
 	{
 		VoiceCaptureState = EVoiceCaptureState::Ok;
 		return true;
 	}
 	else
 	{
-		UE_LOG(LogVoiceCapture, Warning, TEXT("Failed to start capture"));
+		UE_LOGF(LogVoiceCapture, Warning, "Failed to start capture");
 		return false;
 	}
 }
@@ -222,7 +225,7 @@ bool FVoiceCaptureSDL::Start()
 void FVoiceCaptureSDL::Stop()
 {
 	check(IsCapturing());
-	SDL_PauseAudioDevice(SDL_GetAudioStreamDevice(AudioStream));
+	SDL_PauseAudioStreamDevice(AudioStream);
 
 	VoiceCaptureState = EVoiceCaptureState::NotCapturing;
 	AudioBufferWritePos = 0;
@@ -308,7 +311,7 @@ int32 FVoiceCaptureSDL::GetBufferSize() const
 void FVoiceCaptureSDL::DumpState() const
 {
 	/** stubbed */
-	UE_LOG(LogVoiceCapture, Display, TEXT("FVoiceCaptureSDL::DumpState() is not implemented"));
+	UE_LOGF(LogVoiceCapture, Display, "FVoiceCaptureSDL::DumpState() is not implemented");
 }
 
 bool GVoiceCaptureNeedsToShutdownSDLAudio = false;
@@ -318,7 +321,7 @@ bool InitVoiceCapture()
 	// AudioMixerSDL may interfere with this
 	if (!SDL_WasInit(SDL_INIT_AUDIO))
 	{
-		GVoiceCaptureNeedsToShutdownSDLAudio = SDL_InitSubSystem(SDL_INIT_AUDIO) == 0;
+		GVoiceCaptureNeedsToShutdownSDLAudio = SDL_InitSubSystem(SDL_INIT_AUDIO);
 		return GVoiceCaptureNeedsToShutdownSDLAudio;
 	}
 

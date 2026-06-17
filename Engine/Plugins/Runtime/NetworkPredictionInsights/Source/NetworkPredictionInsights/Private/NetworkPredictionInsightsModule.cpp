@@ -120,7 +120,7 @@ void FNetworkPredictionInsightsModule::StartupModule()
 
 			if (!UnrealInsightsModule.GetStoreClient())
 			{
-				UE_LOG(LogCore, Display, TEXT("NetworkPredictionInsights module auto-connecting to local trace server..."));
+				UE_LOGF(LogCore, Display, "NetworkPredictionInsights module auto-connecting to local trace server...");
 				UnrealInsightsModule.ConnectToStore(TEXT("127.0.0.1"));
 				UnrealInsightsModule.CreateSessionViewer(false);
 			}

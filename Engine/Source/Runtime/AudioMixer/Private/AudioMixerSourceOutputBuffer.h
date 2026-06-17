@@ -11,6 +11,10 @@
 
 namespace Audio
 {
+	class FInterpolatedLPF;
+	class FInterpolatedHPF;
+	struct FSendFilterSettings;
+
 	class FMixerSubmix;
 
 	struct FMixerSourceSubmixOutputBufferSettings
@@ -60,6 +64,7 @@ namespace Audio
 
 		// Called by submixes to mix this output buffer to their buffer
 		void MixOutput(float SendLevel, EMixerSourceSubmixSendStage InSubmixSendStage, FAlignedFloatBuffer& OutMixedBuffer) const;
+		void MixOutput(float InSendLevel, EMixerSourceSubmixSendStage InSubmixSendStage, const FSendFilterSettings& InFilter, FInterpolatedLPF& InLpf, FInterpolatedHPF& InHpf, FAlignedFloatBuffer& ScratchBuffer, FAlignedFloatBuffer& OutMixedBuffer);
 
 		// Return the listener rotation
 		// TODO: consolidate the code that is using this to be private to this class.

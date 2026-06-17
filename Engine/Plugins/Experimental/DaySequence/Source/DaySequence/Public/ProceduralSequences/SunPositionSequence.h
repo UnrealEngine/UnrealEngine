@@ -16,8 +16,7 @@ struct FSunPositionSequence : public FProceduralDaySequence
 {
 	GENERATED_BODY()
 
-	virtual ~FSunPositionSequence() override
-	{}
+	virtual ~FSunPositionSequence() override = default;
 
 	UPROPERTY(EditAnywhere, Category = "Procedural Parameters")
 	FName SunComponentName = FName(TEXT("Sun"));

@@ -8,6 +8,9 @@ namespace Metasound
 {
 	namespace AutoConverterNodePrivate
 	{
+		constexpr int32 AutoConverterNodeMajorVersion = 1;
+		constexpr int32 AutoConverterNodeMinorVersion = 0;
+
 		FVertexName GetInputName(const FConvertDataTypeInfo& InInfo)
 		{
 			return InInfo.FromDataTypeName;
@@ -33,6 +36,16 @@ namespace Metasound
 			);
 		}
 
+		FNodeClassName CreateAutoConverterNodeClassName(const FName& InFromDataTypeName, const FName& InToDataTypeName)
+		{
+			return FNodeClassName{ TEXT("Convert"), InToDataTypeName, InFromDataTypeName };
+		}
+
+		Frontend::FNodeClassRegistryKey CreateAutoConverterNodeClassRegistryKey(const FName& InFromDataType, const FName& InToDataType)
+		{
+			return Frontend::FNodeClassRegistryKey{EMetasoundFrontendClassType::External, CreateAutoConverterNodeClassName(InFromDataType, InToDataType), AutoConverterNodeMajorVersion, AutoConverterNodeMinorVersion};
+		}
+
 		FNodeClassMetadata CreateAutoConverterNodeMetadata(const FConvertDataTypeInfo& InInfo)
 		{
 			FNodeDisplayStyle DisplayStyle;
@@ -45,9 +58,9 @@ namespace Metasound
 			const FText ToTypeText = InInfo.ToDataTypeText;
 
 			FNodeClassMetadata Info;
-			Info.ClassName = { TEXT("Convert"), InInfo.ToDataTypeName, InInfo.FromDataTypeName };
-			Info.MajorVersion = 1;
-			Info.MinorVersion = 0;
+			Info.ClassName = CreateAutoConverterNodeClassName(InInfo.FromDataTypeName, InInfo.ToDataTypeName);
+			Info.MajorVersion = AutoConverterNodeMajorVersion;
+			Info.MinorVersion = AutoConverterNodeMinorVersion;
 			Info.DisplayName = METASOUND_LOCTEXT_FORMAT("Metasound_AutoConverterNodeDisplayNameFormat", "{0} to {1}", InInfo.FromDataTypeText, InInfo.ToDataTypeText);
 			Info.Description = METASOUND_LOCTEXT_FORMAT("Metasound_AutoConverterNodeDescriptionNameFormat", "Converts from {0} to {1}.", InInfo.FromDataTypeText, InInfo.ToDataTypeText);
 			Info.Author = PluginAuthor;

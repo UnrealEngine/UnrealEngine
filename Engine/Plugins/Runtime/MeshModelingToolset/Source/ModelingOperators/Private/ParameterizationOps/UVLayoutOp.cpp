@@ -87,10 +87,12 @@ void FUVLayoutOp::CalculateResult(FProgressCancel* Progress)
 		{
 			TUniquePtr<TArray<int32>> TileTids;
 			TileTids = MakeUnique<TArray<int32>>(TileClassifier.TidsForTile(TileIndex));
-			const int32 TileID = UE::TextureUtilitiesCommon::GetUDIMIndex(TileIndex.X, TileIndex.Y);
 			float TileResolution = TextureResolution;
-			if (TextureResolutionPerUDIM.IsSet())
+			if (TextureResolutionPerUDIM.IsSet()
+				&& TileIndex.X >= 0 && TileIndex.X <= UE::TextureUtilitiesCommon::UDIM_Max_X
+				&& TileIndex.Y >= 0 && TileIndex.Y <= UE::TextureUtilitiesCommon::UDIM_Max_Y)
 			{
+				const int32 TileID = UE::TextureUtilitiesCommon::GetUDIMIndex(TileIndex.X, TileIndex.Y);
 				TileResolution = TextureResolutionPerUDIM.GetValue().FindOrAdd(TileID, this->TextureResolution);
 			}
 

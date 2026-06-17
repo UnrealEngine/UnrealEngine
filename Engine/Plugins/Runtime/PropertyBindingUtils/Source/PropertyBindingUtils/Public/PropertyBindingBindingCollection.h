@@ -41,6 +41,12 @@ struct FPropertyBindingBindingCollection
 		return BindingsOwner.GetInterface();
 	}
 
+	/** Get the associated bindings owner as a UObject. */
+	UObject* GetBindingsOwnerObject() const
+	{
+		return BindingsOwner.GetObject();
+	}
+
 	/** Sets associated bindings owner, used to validate added property paths. */
 	void SetBindingsOwner(TScriptInterface<IPropertyBindingBindingCollectionOwner> InBindingsOwner)
 	{
@@ -84,12 +90,28 @@ struct FPropertyBindingBindingCollection
 	 * @param InPredicate Predicate to validate the binding
 	 */
 	PROPERTYBINDINGUTILS_API void RemoveBindings(TFunctionRef<bool(FPropertyBindingBinding&)> InPredicate);
+	
+	enum class EInvalidBindingCriteria : uint8
+	{
+		// Binding is removed if Binding Source Struct is invalid
+		RemoveMissingSourceStruct = 1 << 0,
+		// Binding is removed if Binding Target Struct is invalid
+		RemoveMissingTargetStruct = 1 << 1,
+		// Binding is removed if Binding Source Path failed to resolve
+		RemoveFailedToResolveSourcePath = 1 << 2,
+		// Binding is removed if Binding Target Path failed to resolve
+		RemoveFailedToResolveTargetPath = 1 << 3,
+
+		// Missing Source Struct is not included to be consistent with the old behavior 
+		Default = RemoveMissingTargetStruct | RemoveFailedToResolveSourcePath | RemoveFailedToResolveTargetPath
+	};
 
 	/**
 	 * Removes bindings which do not point to valid structs IDs.
 	 * @param InValidStructs Set of struct IDs that are currently valid.
+	 * @param InCriteria Rules for what bindings are regarded as invalid
 	 */
-	PROPERTYBINDINGUTILS_API void RemoveInvalidBindings(const TMap<FGuid, const FPropertyBindingDataView>& InValidStructs);
+	PROPERTYBINDINGUTILS_API void RemoveInvalidBindings(const TMap<FGuid, const FPropertyBindingDataView>& InValidStructs, EInvalidBindingCriteria InCriteria = EInvalidBindingCriteria::Default);
 
 	/**
 	 * Has any binding to the target path.
@@ -176,7 +198,7 @@ public:
 	virtual void ForEachBinding(TFunctionRef<void(const FPropertyBindingBinding& Binding)> InFunction) const PURE_VIRTUAL(FPropertyBindingBindingCollection::ForEachBinding, );
 
 	/**
-	 * Iterates through all bindings between indices [Begin, End[ and calls the provided function on each non-mutable binding.
+	 * Iterates through all bindings between indices [Begin, End) and calls the provided function on each non-mutable binding.
 	 * @param InBegin Index of the first binding to process
 	 * @param InEnd Index to one past the last binding to process
 	 * @param InFunction Function to call on each binding.
@@ -204,7 +226,20 @@ public:
 	 * @see VisitMutableBindings, ForEachBinding, ForEachMutableBinding
 	 */
 	virtual void VisitBindings(TFunctionRef<EVisitResult(const FPropertyBindingBinding& Binding)> InFunction) const PURE_VIRTUAL(FPropertyBindingBindingCollection::VisitBindings, );
-
+	
+	/**
+	 * Iterates all bindings between indices [Begin, End) and calls the provided function on each non-mutable binding.
+	 * That function must return whether the iteration should stop or not (i.e., EVisitResult::Break / Continue).
+	 * @param InBegin Index of the first binding to process
+	 * @param InEnd Index to one past the last binding to process
+	 * @param InFunction Function to call on each binding and that indicates whether the visit should stop
+	 * @note To be able to modify the binding use VisitMutableBindings
+	 * @note If breaking the iteration is not required, consider using ForEachBinding or ForEachMutableBinding
+	 * @see VisitMutableBindings, ForEachBinding, ForEachMutableBinding
+	 */
+	virtual void VisitBindings(FPropertyBindingIndex16 InBegin, FPropertyBindingIndex16 InEnd, TFunctionRef<EVisitResult(const FPropertyBindingBinding& Binding, const int32 BindingIndex)> InFunction) 
+		const PURE_VIRTUAL(FPropertyBindingBindingCollection::VisitBindings, );
+	
 	/**
 	 * Iterates through all bindings and calls the provided function on each mutable binding.
 	 * That function must return whether the iteration should stop or not (i.e., EVisitResult::Break / Continue).
@@ -214,7 +249,7 @@ public:
 	 * @see VisitBindings, ForEachBinding, ForEachMutableBinding
 	 */
 	virtual void VisitMutableBindings(TFunctionRef<EVisitResult(FPropertyBindingBinding& Binding)> InFunction) PURE_VIRTUAL(FPropertyBindingBindingCollection::VisitMutableBindings, );
-
+	
 	/**
 	 * Clears all bindings and related data.
 	 */
@@ -380,3 +415,7 @@ struct TStructOpsTypeTraits<FPropertyBindingBindingCollection> : public TStructO
 		WithPureVirtual = true,
 	};
 };
+
+#if WITH_EDITOR
+ENUM_CLASS_FLAGS(FPropertyBindingBindingCollection::EInvalidBindingCriteria)
+#endif //WITH_EDITOR

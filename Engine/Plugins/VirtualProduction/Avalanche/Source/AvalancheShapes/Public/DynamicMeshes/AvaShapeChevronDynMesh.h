@@ -47,6 +47,7 @@ protected:
 
 	virtual bool IsMeshVisible(int32 MeshIndex) override;
 	virtual bool CreateMesh(FAvaShapeMesh& InMesh) override;
+	virtual bool CanUpdateMeshInAnyThread() const override;
 
 	// represents the ratio for the chevron size
 	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Setter, Getter, Category="Shape", meta=(ClampMin="0.0", ClampMax="0.99", DisplayName="Ratio Chevron", AllowPrivateAccess="true"))

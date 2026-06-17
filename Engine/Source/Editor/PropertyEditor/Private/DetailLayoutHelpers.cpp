@@ -180,16 +180,8 @@ namespace DetailLayoutHelpers
 								}
 							}
 
-							// Add the property to the favorite
-							const FObjectPropertyNode* RootObjectParent = ChildNodePtr->FindRootObjectItemParent();
-							FName RootInstanceName = NAME_None;
-							if (RootObjectParent != nullptr)
-							{
-								RootInstanceName = RootObjectParent->GetObjectBaseClass()->GetFName();
-							}
-
-							// Duplicate the row
-							FavoritesCategory.AddPropertyNode(ChildNodePtr.ToSharedRef(), RootInstanceName);
+							// Add the property to the favorite by preserving its category, this will duplicate the row
+							FavoritesCategory.AddPropertyNode(ChildNodePtr.ToSharedRef(), CurCategory);
 						}
 
 						if (bIsStruct)

@@ -45,6 +45,12 @@ struct FPCGDataToDebug
 {
 	GENERATED_BODY()
 
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	FPCGDataToDebug() = default;
+	FPCGDataToDebug(const FPCGDataToDebug& Other) = default;
+	FPCGDataToDebug& operator=(const FPCGDataToDebug& Other) = default;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 	UPROPERTY()
 	TObjectPtr<UPCGData> Data;
 
@@ -60,8 +66,10 @@ struct FPCGDataToDebug
 	UPROPERTY()
 	FName PinLabelAlias;
 
-	// @todo_pcg: This is a big hack to support tags on texture data proxies. Should be replaced with a proper abstraction.
-	/** Allow appending additional tags to the CPU tagged data. */
+	UPROPERTY()
+	TSet<FString> Tags;
+
+	UE_DEPRECATED(5.8, "Use Tags field instead")
 	UPROPERTY()
 	TSet<FString> AdditionalTags;
 };
@@ -91,7 +99,11 @@ public:
 
 	/** Computes a description of data for every pin in the compute graph and caches it. */
 	void PrimeDataDescriptionCache();
+
 	bool IsDataDescriptionCachePrimed() const { return bIsDataDescriptionCachePrimed; }
+
+	/** Flushes computed data descriptions. Subsequent attempts to retrieve from the cache will trigger errors. */
+	void FlushDataDescriptionCache();
 
 	/** Computes a description of data for a single pin in the compute graph and caches it. */
 	PCG_API TSharedPtr<const FPCGDataCollectionDesc> ComputeKernelPinDataDesc(const FPCGKernelPin& InKernelPin);
@@ -101,8 +113,7 @@ public:
 	PCG_API TSharedPtr<const FPCGDataCollectionDesc> GetCachedKernelPinDataDesc(const UPCGComputeKernel* InKernel, FName InPinLabel, bool bIsInput) const;
 	TSharedPtr<const FPCGDataCollectionDesc> GetCachedKernelPinDataDesc(int32 InGraphBindingIndex) const;
 
-	PCG_API void ReceiveDataFromGPU_GameThread(UPCGData* InData, const UPCGSettings* InProducerSettings, EPCGExportMode InExportMode, FName InPinLabel, FName InPinLabelAlias);
-	PCG_API void ReceiveDataFromGPU_GameThread(UPCGData* InData, const UPCGSettings* InProducerSettings, EPCGExportMode InExportMode, FName InPinLabel, FName InPinLabelAlias, const TSet<FString>& AdditionalTags);
+	PCG_API void ReceiveDataFromGPU_GameThread(UPCGData* InData, const UPCGSettings* InProducerSettings, EPCGExportMode InExportMode, FName InPinLabel, FName InPinLabelAlias, const FPCGDataDesc& InDataDesc);
 
 	using FSourceBufferAndAttributeIndex = TPair<TSharedPtr<const FPCGProxyForGPUDataCollection>, /*Source Metadata Attribute Index*/int32>;
 	using FGraphAttributeIndexAndSourceBuffer = TPair</*Graph Metadata Attribute Index*/int32, TRefCountPtr<FRDGPooledBuffer>>;
@@ -164,6 +175,9 @@ public:
 	FPCGDataCollection& GetInputDataCollectionMutable();
 
 	const FPCGDataCollection& GetOutputDataCollection() const;
+
+	/** Compute how many culling cells are needed to cover the current generation volume. */
+	FIntVector GetMaxNumCullingCells(int32 InCullingCellExtent) const;
 
 private:
 	/** Loop over all metadata attributes in all input data ensure all attributes are registered in attribute table. */
@@ -227,4 +241,11 @@ private:
 
 	/** Cache of overridden settings/values per-kernel, built during compute graph execution. */
 	FPCGKernelParamsCache KernelParamsCache;
+
+	// Deprecated section
+public:
+	UE_DEPRECATED(5.8, "Use the version that takes a data description instead.")
+	PCG_API void ReceiveDataFromGPU_GameThread(UPCGData* InData, const UPCGSettings* InProducerSettings, EPCGExportMode InExportMode, FName InPinLabel, FName InPinLabelAlias);
+	UE_DEPRECATED(5.8, "Use the version that takes a data description instead.")
+	PCG_API void ReceiveDataFromGPU_GameThread(UPCGData* InData, const UPCGSettings* InProducerSettings, EPCGExportMode InExportMode, FName InPinLabel, FName InPinLabelAlias, const TSet<FString>& AdditionalTags);
 };

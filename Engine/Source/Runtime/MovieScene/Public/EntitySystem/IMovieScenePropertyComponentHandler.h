@@ -140,7 +140,7 @@ private:
 /** Interface required for initializing initial values on entities */
 struct IInitialValueProcessor
 {
-	virtual ~IInitialValueProcessor(){}
+	virtual ~IInitialValueProcessor()= default;
 
 	/** Initialize this processor before any allocations are visited */
 	virtual void Initialize(UMovieSceneEntitySystemLinker* Linker, FInitialValueCache* InitialValueCache) = 0;
@@ -155,7 +155,7 @@ struct IInitialValueProcessor
 /** Interface for a property type handler that is able to interact with properties in sequencer */
 struct IPropertyComponentHandler
 {
-	virtual ~IPropertyComponentHandler(){}
+	virtual ~IPropertyComponentHandler()= default;
 
 	virtual bool SupportsProperty(const FPropertyDefinition& Definition, const FProperty& InProperty) const = 0;
 	virtual FIntermediatePropertyValue CoercePropertyValue(const FPropertyDefinition& Definition, const FProperty& InProperty, const FSourcePropertyValue& InPropertyValue) const = 0;

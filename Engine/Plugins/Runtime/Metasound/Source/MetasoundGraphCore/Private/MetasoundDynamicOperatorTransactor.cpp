@@ -2,6 +2,8 @@
 
 #include "MetasoundDynamicOperatorTransactor.h"
 
+#include "Algo/Transform.h"
+#include "AutoRTFM.h"
 #include "Containers/SpscQueue.h"
 #include "Containers/UnrealString.h"
 #include "MetasoundAudioBuffer.h"
@@ -129,8 +131,13 @@ namespace Metasound
 						};
 					};
 
+					auto IsValidEdge = [](const FDataEdge& InDataEdge) -> bool
+					{
+						return (InDataEdge.From.Node != nullptr) && (InDataEdge.To.Node != nullptr);
+					};
+
 					TArray<FOperatorEdge> OperatorEdges;
-					Algo::Transform(InGraph.GetDataEdges(), OperatorEdges, DataEdgeToOperatorEdge);
+					Algo::TransformIf(InGraph.GetDataEdges(), OperatorEdges, IsValidEdge, DataEdgeToOperatorEdge);
 					return OperatorEdges;
 				}
 				
@@ -443,7 +450,7 @@ namespace Metasound
 			bool bSuccess = DirectedGraphAlgo::DepthFirstTopologicalSort(InGraph, NodeOrder);
 			if (!bSuccess)
 			{
-				UE_LOG(LogMetaSound, Error, TEXT("Cycles found in dynamic graph"));
+				UE_LOGF(LogMetaSound, Error, "Cycles found in dynamic graph");
 			}
 
 			// Initialize ordinals in operator map
@@ -463,8 +470,15 @@ namespace Metasound
 				FOperatorID FromOperatorID = DirectedGraphAlgo::GetOperatorID(Edge.From.Node);
 				FOperatorID ToOperatorID = DirectedGraphAlgo::GetOperatorID(Edge.To.Node);
 
-				OperatorMap[FromOperatorID].Outputs.Add(ToOperatorID);
-				OperatorMap[ToOperatorID].Inputs.Add(FromOperatorID);
+				if (FIncrementalSortOperatorInfo* FromInfo = OperatorMap.Find(FromOperatorID))
+				{
+					if (FIncrementalSortOperatorInfo* ToInfo = OperatorMap.Find(ToOperatorID))
+					{
+						FromInfo->Outputs.Add(ToOperatorID);
+						ToInfo->Inputs.Add(FromOperatorID);
+					}
+				}
+
 			}
 
 			// Unconnected nodes are intentionally skipped by the operator builder
@@ -483,7 +497,7 @@ namespace Metasound
 
 		void FDynamicGraphIncrementalSorter::IncrementalTopologicalSortForNewEdge(FOperatorID InFromOperatorID, int32 InFromOrdinal, FOperatorID InToOperatorID, int32 InToOrdinal, TArray<FOrdinalSwap>& OutUpdates)
 		{
-			UE_CLOG(InToOrdinal > InFromOrdinal, LogMetaSound, Warning, TEXT("Operators are already in order. Only perform incremental sort if necessary."));
+			UE_CLOGF(InToOrdinal > InFromOrdinal, LogMetaSound, Warning, "Operators are already in order. Only perform incremental sort if necessary.");
 
 
 			// Incremental topological sort maintains that the "FromOperator"
@@ -693,7 +707,7 @@ namespace Metasound
 				return true;
 			}
 
-			UE_LOG(LogMetaSound, Error, TEXT("No node found in dynamic transactor graph with ID %s"), *InNodeID.ToString());
+			UE_LOGF(LogMetaSound, Error, "No node found in dynamic transactor graph with ID %ls", *InNodeID.ToString());
 			return false;
 		}
 
@@ -709,7 +723,7 @@ namespace Metasound
 
 			if ((nullptr == ToNode) || (nullptr == FromNode))
 			{
-				UE_LOG(LogMetaSound, Error, TEXT("Cannot add edge from %s:%s to %s:%s because of missing node"), *InFromNodeID.ToString(), *InFromVertex.ToString(), *InToNodeID.ToString(), *InToVertex.ToString());
+				UE_LOGF(LogMetaSound, Error, "Cannot add edge from %ls:%ls to %ls:%ls because of missing node", *InFromNodeID.ToString(), *InFromVertex.ToString(), *InToNodeID.ToString(), *InToVertex.ToString());
 				return;
 			}
 
@@ -730,19 +744,19 @@ namespace Metasound
 
 			if ((nullptr == ToNode) || (nullptr == FromNode))
 			{
-				UE_LOG(LogMetaSound, Error, TEXT("Cannot remove edge from %s:%s to %s:%s because of missing node"), *InFromNodeID.ToString(), *InFromVertex.ToString(), *InToNodeID.ToString(), *InToVertex.ToString());
+				UE_LOGF(LogMetaSound, Error, "Cannot remove edge from %ls:%ls to %ls:%ls because of missing node", *InFromNodeID.ToString(), *InFromVertex.ToString(), *InToNodeID.ToString(), *InToVertex.ToString());
 				return;
 			}
 
 			if (!ToNode->GetVertexInterface().ContainsInputVertex(InToVertex))
 			{
-				UE_LOG(LogMetaSound, Error, TEXT("Cannot remove edge from %s:%s to %s:%s because of destination node does not contain vertex %s."), *InFromNodeID.ToString(), *InFromVertex.ToString(), *InToNodeID.ToString(), *InToVertex.ToString(), *InToVertex.ToString());
+				UE_LOGF(LogMetaSound, Error, "Cannot remove edge from %ls:%ls to %ls:%ls because of destination node does not contain vertex %ls.", *InFromNodeID.ToString(), *InFromVertex.ToString(), *InToNodeID.ToString(), *InToVertex.ToString(), *InToVertex.ToString());
 				return;
 			}
 
 			if (!InReplacementLiteralNode.IsValid())
 			{
-				UE_LOG(LogMetaSound, Error, TEXT("Cannot remove edge from %s:%s to %s:%s because of invalid pointer to replacement literal node."), *InFromNodeID.ToString(), *InFromVertex.ToString(), *InToNodeID.ToString(), *InToVertex.ToString());
+				UE_LOGF(LogMetaSound, Error, "Cannot remove edge from %ls:%ls to %ls:%ls because of invalid pointer to replacement literal node.", *InFromNodeID.ToString(), *InFromVertex.ToString(), *InToNodeID.ToString(), *InToVertex.ToString());
 				return;
 			}
 
@@ -750,7 +764,7 @@ namespace Metasound
 			bool bSuccess = Graph.RemoveDataEdge(*FromNode, InFromVertex, *ToNode, InToVertex);
 			if (!bSuccess)
 			{
-				UE_LOG(LogMetaSound, Error, TEXT("Failed to remove edge from %s:%s to %s:%s on internal graph."), *InFromNodeID.ToString(), *InFromVertex.ToString(), *InToNodeID.ToString(), *InToVertex.ToString());
+				UE_LOGF(LogMetaSound, Error, "Failed to remove edge from %ls:%ls to %ls:%ls on internal graph.", *InFromNodeID.ToString(), *InFromVertex.ToString(), *InToNodeID.ToString(), *InToVertex.ToString());
 				return;
 			}
 			GraphSorter.RemoveDataEdge(FromOperatorID, ToOperatorID);
@@ -759,7 +773,7 @@ namespace Metasound
 			bSuccess = Graph.AddDataEdge(*InReplacementLiteralNode, DynamicOperatorTransactorPrivate::LiteralNodeOutputVertexName, *ToNode, InToVertex);
 			if (!bSuccess)
 			{
-				UE_LOG(LogMetaSound, Error, TEXT("Failed to add literal for %s:%s on internal graph."), *InToNodeID.ToString(), *InToVertex.ToString());
+				UE_LOGF(LogMetaSound, Error, "Failed to add literal for %ls:%ls on internal graph.", *InToNodeID.ToString(), *InToVertex.ToString());
 				return;
 			}
 
@@ -803,20 +817,20 @@ namespace Metasound
 
 			if ((nullptr == ToNode) || (nullptr == FromNode))
 			{
-				UE_LOG(LogMetaSound, Error, TEXT("Cannot remove edge from %s:%s to %s:%s because of missing node"), *InFromNodeID.ToString(), *InFromVertexName.ToString(), *InToNodeID.ToString(), *InToVertexName.ToString());
+				UE_LOGF(LogMetaSound, Error, "Cannot remove edge from %ls:%ls to %ls:%ls because of missing node", *InFromNodeID.ToString(), *InFromVertexName.ToString(), *InToNodeID.ToString(), *InToVertexName.ToString());
 				return;
 			}
 
 			if (!ToNode->GetVertexInterface().ContainsInputVertex(InToVertexName))
 			{
-				UE_LOG(LogMetaSound, Error, TEXT("Cannot remove edge from %s:%s to %s:%s because of destination node does not contain vertex %s."), *InFromNodeID.ToString(), *InFromVertexName.ToString(), *InToNodeID.ToString(), *InToVertexName.ToString(), *InToVertexName.ToString());
+				UE_LOGF(LogMetaSound, Error, "Cannot remove edge from %ls:%ls to %ls:%ls because of destination node does not contain vertex %ls.", *InFromNodeID.ToString(), *InFromVertexName.ToString(), *InToNodeID.ToString(), *InToVertexName.ToString(), *InToVertexName.ToString());
 				return;
 			}
 
 			bool bSuccess = Graph.RemoveDataEdge(*FromNode, InFromVertexName, *ToNode, InToVertexName);
 			if (!bSuccess)
 			{
-				UE_LOG(LogMetaSound, Error, TEXT("Failed to remove edge from %s:%s to %s:%s on internal graph."), *InFromNodeID.ToString(), *InFromVertexName.ToString(), *InToNodeID.ToString(), *InToVertexName.ToString());
+				UE_LOGF(LogMetaSound, Error, "Failed to remove edge from %ls:%ls to %ls:%ls on internal graph.", *InFromNodeID.ToString(), *InFromVertexName.ToString(), *InToNodeID.ToString(), *InToVertexName.ToString());
 				return;
 			}
 			GraphSorter.RemoveDataEdge(FromOperatorID, ToOperatorID);
@@ -845,13 +859,13 @@ namespace Metasound
 
 			if (nullptr == Node)
 			{
-				UE_LOG(LogMetaSound, Error, TEXT("Cannot set node value of %s:%s because of missing node"), *InNodeID.ToString(), *InVertex.ToString());
+				UE_LOGF(LogMetaSound, Error, "Cannot set node value of %ls:%ls because of missing node", *InNodeID.ToString(), *InVertex.ToString());
 				return;
 			}
 
 			if (!InLiteralNode.IsValid())
 			{
-				UE_LOG(LogMetaSound, Error, TEXT("Cannot set value on %s:%s because of invalid pointer to literal node."), *InNodeID.ToString(), *InVertex.ToString());
+				UE_LOGF(LogMetaSound, Error, "Cannot set value on %ls:%ls because of invalid pointer to literal node.", *InNodeID.ToString(), *InVertex.ToString());
 				return;
 			}
 
@@ -878,7 +892,7 @@ namespace Metasound
 			const INode* Node = Graph.FindNode(InNodeID);
 			if (nullptr == Node)
 			{
-				UE_LOG(LogMetaSound, Error, TEXT("Cannot set node value of %s:%s because of missing node"), *InNodeID.ToString(), *InVertexName.ToString());
+				UE_LOGF(LogMetaSound, Error, "Cannot set node value of %ls:%ls because of missing node", *InNodeID.ToString(), *InVertexName.ToString());
 				return;
 			}
 
@@ -900,7 +914,7 @@ namespace Metasound
 				}
 				else
 				{
-					UE_LOG(LogMetaSound, Error, TEXT("Cannot Set Value %s:%s because of failure to create data reference for transform."), *InNodeID.ToString(), *InVertexName.ToString());
+					UE_LOGF(LogMetaSound, Error, "Cannot Set Value %ls:%ls because of failure to create data reference for transform.", *InNodeID.ToString(), *InVertexName.ToString());
 					return TUniquePtr<IDynamicOperatorTransform>(nullptr);
 				}
 			};
@@ -922,13 +936,13 @@ namespace Metasound
 			const INode* Node = Graph.FindNode(InNodeID);
 			if (nullptr == Node)
 			{
-				UE_LOG(LogMetaSound, Error, TEXT("Cannot add Input Data Destination %s:%s because of missing node"), *InNodeID.ToString(), *InVertexName.ToString());
+				UE_LOGF(LogMetaSound, Error, "Cannot add Input Data Destination %ls:%ls because of missing node", *InNodeID.ToString(), *InVertexName.ToString());
 				return;
 			}
 
 			if (!Node->GetVertexInterface().ContainsInputVertex(InVertexName))
 			{
-				UE_LOG(LogMetaSound, Error, TEXT("Cannot add Input Data Destination %s:%s because of node does not contain input vertex with name %s."), *InNodeID.ToString(), *InVertexName.ToString(), *InVertexName.ToString());
+				UE_LOGF(LogMetaSound, Error, "Cannot add Input Data Destination %ls:%ls because of node does not contain input vertex with name %ls.", *InNodeID.ToString(), *InVertexName.ToString(), *InVertexName.ToString());
 				return;
 			}
 
@@ -947,7 +961,7 @@ namespace Metasound
 				}
 				else
 				{
-					UE_LOG(LogMetaSound, Error, TEXT("Cannot add Input Data Destination %s:%s because of failure to create data reference."), *InNodeID.ToString(), *InVertexName.ToString());
+					UE_LOGF(LogMetaSound, Error, "Cannot add Input Data Destination %ls:%ls because of failure to create data reference.", *InNodeID.ToString(), *InVertexName.ToString());
 					return TUniquePtr<IDynamicOperatorTransform>(nullptr);
 				}
 			};
@@ -982,7 +996,7 @@ namespace Metasound
 			const INode* Node = Graph.FindNode(InNodeID);
 			if (nullptr == Node)
 			{
-				UE_LOG(LogMetaSound, Error, TEXT("Cannot add Output Data Source %s:%s because of missing node"), *InNodeID.ToString(), *InVertexName.ToString());
+				UE_LOGF(LogMetaSound, Error, "Cannot add Output Data Source %ls:%ls because of missing node", *InNodeID.ToString(), *InVertexName.ToString());
 				return;
 			}
 
@@ -1024,7 +1038,7 @@ namespace Metasound
 			const FInputDataVertex* InputVertex = InToNode.GetVertexInterface().GetInputInterface().Find(InToVertex);
 			if (nullptr == InputVertex)
 			{
-				UE_LOG(LogMetaSound, Error, TEXT("Cannot connect nodes because destination node %s does not contain input vertex %s"), *GetDebugNodeNameString(InToNodeID, InToNode), *InToVertex.ToString());
+				UE_LOGF(LogMetaSound, Error, "Cannot connect nodes because destination node %ls does not contain input vertex %ls", *GetDebugNodeNameString(InToNodeID, InToNode), *InToVertex.ToString());
 				return;
 			}
 
@@ -1090,13 +1104,16 @@ namespace Metasound
 				{
 					if ((Edge.From.Node == &InNode) || (Edge.To.Node == &InNode))
 					{
-						// Remove edge from graph sorter
-						GraphSorter.RemoveDataEdge(DirectedGraphAlgo::GetOperatorID(Edge.From.Node), DirectedGraphAlgo::GetOperatorID(Edge.To.Node));
-
-						if (Edge.To.Node == &InNode)
+						if ((Edge.From.Node != nullptr) && (Edge.To.Node != nullptr))
 						{
-							// Track all incoming edges to remove them from dynamic operator's model.
-							OperatorsConnectedToInput.AddUnique(DirectedGraphAlgo::GetOperatorID(Edge.From.Node));
+							// Remove edge from graph sorter
+							GraphSorter.RemoveDataEdge(DirectedGraphAlgo::GetOperatorID(Edge.From.Node), DirectedGraphAlgo::GetOperatorID(Edge.To.Node));
+
+							if (Edge.To.Node == &InNode)
+							{
+								// Track all incoming edges to remove them from dynamic operator's model.
+								OperatorsConnectedToInput.AddUnique(DirectedGraphAlgo::GetOperatorID(Edge.From.Node));
+							}
 						}
 					}
 				}
@@ -1262,7 +1279,7 @@ namespace Metasound
 				else
 				{
 
-					UE_LOG(LogMetaSound, Error, TEXT("Cannot remove edge from %s:%s to %s:%s because of failure to create all transforms needed to perform operatorn."), *GetDebugNodeNameString(InFromNode), *InFromVertexName.ToString(), *GetDebugNodeNameString(InToNode), *InToVertexName.ToString());
+					UE_LOGF(LogMetaSound, Error, "Cannot remove edge from %ls:%ls to %ls:%ls because of failure to create all transforms needed to perform operatorn.", *GetDebugNodeNameString(InFromNode), *InFromVertexName.ToString(), *GetDebugNodeNameString(InToNode), *InToVertexName.ToString());
 					return TUniquePtr<IDynamicOperatorTransform>(nullptr);
 				}
 			};
@@ -1288,7 +1305,7 @@ namespace Metasound
 				}
 				else
 				{
-					UE_LOG(LogMetaSound, Error, TEXT("Cannot add Remove Edge %s:%s because of failure to create data reference for replacement literal."), *GetDebugNodeNameString(InToNode), *InToVertexName.ToString());
+					UE_LOGF(LogMetaSound, Error, "Cannot add Remove Edge %ls:%ls because of failure to create data reference for replacement literal.", *GetDebugNodeNameString(InToNode), *InToVertexName.ToString());
 					return TUniquePtr<IDynamicOperatorTransform>(nullptr);
 				}
 			};
@@ -1365,7 +1382,7 @@ namespace Metasound
 			{
 				if (Error.IsValid())
 				{
-					UE_LOG(LogMetaSound, Warning, TEXT("Encountered error while building operator for node %s. %s:%s"), *GetDebugNodeNameString(InNode), *Error->GetErrorType().ToString(), *Error->GetErrorDescription().ToString());
+					UE_LOGF(LogMetaSound, Warning, "Encountered error while building operator for node %ls. %ls:%ls", *GetDebugNodeNameString(InNode), *Error->GetErrorType().ToString(), *Error->GetErrorDescription().ToString());
 				}
 			}
 
@@ -1401,7 +1418,11 @@ namespace Metasound
 					TUniquePtr<IDynamicOperatorTransform> Transform = InFunc(*OperatorInfoIterator);
 					if (Transform.IsValid())
 					{
-						OperatorQueue->Enqueue(MoveTemp(Transform));
+						IDynamicOperatorTransform* InnerTransform = Transform.Release();
+						UE_AUTORTFM_ONCOMMIT(OperatorQueue, InnerTransform)
+						{
+							OperatorQueue->Enqueue(TUniquePtr<IDynamicOperatorTransform>(InnerTransform));
+						};
 					}
 				}
 				else

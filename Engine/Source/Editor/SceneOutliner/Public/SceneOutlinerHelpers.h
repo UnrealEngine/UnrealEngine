@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Columns/SceneOutlinerColumns.h"
 #include "SceneOutlinerPublicTypes.h"
 
 #define UE_API SCENEOUTLINER_API
@@ -18,6 +19,10 @@ namespace SceneOutliner
 		UE_DEPRECATED(5.5, "FSceneOutlinerHelpers::GetExternalPackage has been deprecated implement/use ISceneOutlinerTreeItem::GetPackageName instead")
 		static UE_API UPackage* GetExternalPackage(const ISceneOutlinerTreeItem& TreeItem);
 		
+		static UE_API void ChooseRepresentingWorld(TWeakObjectPtr<UWorld>& OutWorld,
+			const TWeakObjectPtr<UWorld>& InSpecifiedWorldToDisplay = nullptr,
+			const TWeakObjectPtr<UWorld>& InUserChosenWorld = nullptr);
+		
 		static UE_API TSharedPtr<SWidget> GetClassHyperlink(UObject* InObject);
 		
 		static UE_API void PopulateExtraSearchStrings(const ISceneOutlinerTreeItem& TreeItem, TArray< FString >& OutSearchStrings);
@@ -27,6 +32,8 @@ namespace SceneOutliner
 		static UE_API void RenameFolder(const FFolder& InFolder, const FText& NewFolderName, UWorld* World);
 		
 		static UE_API bool IsFolderCurrent(const FFolder& InFolder, UWorld* World);
+		
+		static UE_API TWeakObjectPtr<AActor> GetActorFromOutlinerTreeItem(const ISceneOutlinerTreeItem& TreeItem, const TSharedPtr<ISceneOutliner>& Outliner);
 	};
 };
 

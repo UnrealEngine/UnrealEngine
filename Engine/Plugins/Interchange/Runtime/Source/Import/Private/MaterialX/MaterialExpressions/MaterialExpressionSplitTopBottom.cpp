@@ -43,7 +43,7 @@ int32 UMaterialExpressionMaterialXSplitTopBottom::Compile(FMaterialCompiler* Com
 	int32 CenterIndex = Center.GetTracedInput().Expression ? Center.Compile(Compiler) : Compiler->Constant(ConstCenter);
 
 	int32 TexcoordYIndex = Compiler->ComponentMask(CoordinateIndex, false, true, false, false);
-	int32 InvSqrt2 = Compiler->Constant(0.70710678118654757);
+	int32 InvSqrt2 = Compiler->Constant(0.70710678118654757f);
 	int32 AFWidth = Compiler->Mul(Compiler->Length(Compiler->AppendVector(Compiler->DDX(TexcoordYIndex), Compiler->DDY(TexcoordYIndex))), InvSqrt2);
 	int32 AAStep = Compiler->SmoothStep(Compiler->Sub(CenterIndex, AFWidth), Compiler->Add(CenterIndex, AFWidth), TexcoordYIndex);
 

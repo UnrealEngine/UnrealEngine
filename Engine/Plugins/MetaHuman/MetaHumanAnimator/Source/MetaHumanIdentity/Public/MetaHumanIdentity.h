@@ -74,6 +74,7 @@ public:
 
 	//~Begin UObject interface
 	METAHUMANIDENTITY_API virtual void PostLoad() override;
+	METAHUMANIDENTITY_API virtual void PostInitProperties() override;
 	METAHUMANIDENTITY_API virtual FPrimaryAssetId GetPrimaryAssetId() const override;
 	//~End UObject interface
 
@@ -170,15 +171,19 @@ public:
 	UPROPERTY(BlueprintReadWrite, Instanced, Category = "Viewport Settings")
 	TObjectPtr<class UMetaHumanIdentityViewportSettings> ViewportSettings;
 
+#if WITH_EDITORONLY_DATA
+
 	UPROPERTY()
-	EIdentityInvalidationState InvalidationState = EIdentityInvalidationState::None;
+	EIdentityInvalidationState InvalidationState_DEPRECATED = EIdentityInvalidationState::None;
+
+#endif
 
 public:
 
 	/** The transaction context identifier for transactions done in the MetaHuman Identity being edited */
 	static METAHUMANIDENTITY_API const TCHAR* IdentityTransactionContext;
 
-	/** Deals with error produced by the MetaHuman Identity process - logs message and optionally show user dialog */
+	/** Deals with error produced by the MetaHuman Identity process - logs message and optionally show user dialog; returns false if an Error and true if no errors, or just a Warning */
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Conforming")
 	static METAHUMANIDENTITY_API bool HandleError(EIdentityErrorCode InErrorCode, bool bInLogOnly = false);
 
@@ -214,7 +219,7 @@ private:
 								   bool bInLogOnly);
 	
 	/** Pipeline for tracking Promoted Frames */
-	UE::MetaHuman::Pipeline::FPipeline TrackPipeline;
+	TUniquePtr<UE::MetaHuman::Pipeline::FPipeline> TrackPipeline;
 
 	bool bBlockingProcessing = false;
 

@@ -18,10 +18,14 @@
 #include "Engine/Engine.h"
 #endif // WITH_EDITOR
 
+struct FMassEntityManager;
 
 struct FMassSubsystemAccess
 {
-	MASSENTITY_API explicit FMassSubsystemAccess(UWorld* InWorld = nullptr);
+	MASSENTITY_API explicit FMassSubsystemAccess(FMassEntityManager* InEntityManager = nullptr);
+
+	UE_DEPRECATED(5.8, "Use FMassSubsystemAccess(FMassEntityManager*) constructor instead.")
+	MASSENTITY_API explicit FMassSubsystemAccess(UWorld* InWorld);
 
 	//-----------------------------------------------------------------------------
 	// Statically-typed subsystems
@@ -29,9 +33,9 @@ struct FMassSubsystemAccess
 	template<typename T, typename = typename TEnableIf<TIsDerivedFrom<T, USubsystem>::IsDerived>::Type>
 	T* GetMutableSubsystem()
 	{
-		const uint32 SystemIndex = FMassExternalSubsystemBitSet::GetTypeIndex<T>();
+		const int32 SystemIndex = FMassExternalSubsystemBitSet::GetTypeIndex<T>();
 		if (ensureMsgf(MutableSubsystemsBitSet.IsBitSet(SystemIndex)
-			, TEXT("Missing 'template<> struct TMassExternalSubsystemTraits<U%s>' for this subsystem"), *GetNameSafe(T::StaticClass())))
+			, TEXT("Undeclared read/write access to subsystem %s"), *GetNameSafe(T::StaticClass())))
 		{
 			return GetSubsystemInternal<T>(SystemIndex);
 		}
@@ -50,9 +54,9 @@ struct FMassSubsystemAccess
 	template<typename T, typename = typename TEnableIf<TIsDerivedFrom<T, USubsystem>::IsDerived>::Type>
 	const T* GetSubsystem()
 	{
-		const uint32 SystemIndex = FMassExternalSubsystemBitSet::GetTypeIndex<T>();
+		const int32 SystemIndex = FMassExternalSubsystemBitSet::GetTypeIndex<T>();
 		if (ensureMsgf(ConstSubsystemsBitSet.IsBitSet(SystemIndex) || MutableSubsystemsBitSet.IsBitSet(SystemIndex)
-			, TEXT("Missing 'template<> struct TMassExternalSubsystemTraits<U%s>' for this subsystem"), *GetNameSafe(T::StaticClass())))
+			, TEXT("Undeclared read-only access to subsystem %s"), *GetNameSafe(T::StaticClass())))
 		{
 			return GetSubsystemInternal<T>(SystemIndex);
 		}
@@ -73,9 +77,10 @@ struct FMassSubsystemAccess
 	template<typename T, typename = typename TEnableIf<TIsDerivedFrom<T, USubsystem>::IsDerived>::Type>
 	T* GetMutableSubsystem(const TSubclassOf<USubsystem> SubsystemClass)
 	{
-		const uint32 SystemIndex = FMassExternalSubsystemBitSet::GetTypeIndex(**SubsystemClass);
+		check(SubsystemClass);
+		const int32 SystemIndex = FMassExternalSubsystemBitSet::GetTypeIndex(*SubsystemClass);
 		if (ensureMsgf(MutableSubsystemsBitSet.IsBitSet(SystemIndex)
-			, TEXT("Missing 'template<> struct TMassExternalSubsystemTraits<U%s>' for this subsystem"), *GetNameSafe(SubsystemClass)))
+			, TEXT("Undeclared read/write access to subsystem %s"), *GetNameSafe(SubsystemClass)))
 		{
 			return GetSubsystemInternal<T>(SystemIndex, SubsystemClass);
 		}
@@ -86,6 +91,7 @@ struct FMassSubsystemAccess
 	template<typename T, typename = typename TEnableIf<TIsDerivedFrom<T, USubsystem>::IsDerived>::Type>
 	T& GetMutableSubsystemChecked(const TSubclassOf<USubsystem> SubsystemClass)
 	{
+		check(SubsystemClass);
 		T* InstancePtr = GetMutableSubsystem<T>(SubsystemClass);
 		check(InstancePtr);
 		return *InstancePtr;
@@ -94,9 +100,10 @@ struct FMassSubsystemAccess
 	template<typename T, typename = typename TEnableIf<TIsDerivedFrom<T, USubsystem>::IsDerived>::Type>
 	const T* GetSubsystem(const TSubclassOf<USubsystem> SubsystemClass)
 	{
-		const uint32 SystemIndex = FMassExternalSubsystemBitSet::GetTypeIndex(**SubsystemClass);
+		check(SubsystemClass);
+		const int32 SystemIndex = FMassExternalSubsystemBitSet::GetTypeIndex(*SubsystemClass);
 		if (ensureMsgf(ConstSubsystemsBitSet.IsBitSet(SystemIndex) || MutableSubsystemsBitSet.IsBitSet(SystemIndex)
-			, TEXT("Missing 'template<> struct TMassExternalSubsystemTraits<U%s>' for this subsystem"), *GetNameSafe(SubsystemClass)))
+			, TEXT("Undeclared read-only access to subsystem %s"), *GetNameSafe(SubsystemClass)))
 		{
 			return GetSubsystemInternal<T>(SystemIndex, SubsystemClass);
 		}
@@ -106,6 +113,7 @@ struct FMassSubsystemAccess
 	template<typename T, typename = typename TEnableIf<TIsDerivedFrom<T, USubsystem>::IsDerived>::Type>
 	const T& GetSubsystemChecked(const TSubclassOf<USubsystem> SubsystemClass)
 	{
+		check(SubsystemClass);
 		const T* InstancePtr = GetSubsystem<T>(SubsystemClass);
 		check(InstancePtr);
 		return *InstancePtr;
@@ -186,11 +194,12 @@ struct FMassSubsystemAccess
 
 protected:
 	template<typename T>
-	T* GetSubsystemInternal(const uint32 SystemIndex)
+	T* GetSubsystemInternal(const int32 SystemIndex)
 	{
+		checkSlow(SystemIndex != INDEX_NONE);
 		if (UNLIKELY(Subsystems.IsValidIndex(SystemIndex) == false))
 		{
-			Subsystems.AddZeroed(Subsystems.Num() - SystemIndex + 1);
+			Subsystems.AddZeroed(SystemIndex - Subsystems.Num() + 1);
 		}
 
 		T* SystemInstance = (T*)Subsystems[SystemIndex];
@@ -198,7 +207,7 @@ protected:
 		{
 			if constexpr (DoesRequireWorld<T>())
 			{
-				SystemInstance = FetchSubsystemInstance<std::remove_const_t<T>>(World.Get());
+				SystemInstance = FetchSubsystemInstance<std::remove_const_t<T>>(GetWorld());
 			}
 			else
 			{
@@ -210,26 +219,32 @@ protected:
 	}
 
 	template<typename T>
-	T* GetSubsystemInternal(const uint32 SystemIndex, const TSubclassOf<USubsystem> SubsystemClass)
+	T* GetSubsystemInternal(const int32 SystemIndex, const TSubclassOf<USubsystem> SubsystemClass)
 	{
+		checkSlow(SystemIndex != INDEX_NONE);
 		if (UNLIKELY(Subsystems.IsValidIndex(SystemIndex) == false))
 		{
-			Subsystems.AddZeroed(Subsystems.Num() - SystemIndex + 1);
+			Subsystems.AddZeroed(SystemIndex - Subsystems.Num() + 1);
 		}
 
 		USubsystem* SystemInstance = (T*)Subsystems[SystemIndex];
 		if (SystemInstance == nullptr)
 		{
-			SystemInstance = FetchSubsystemInstance(World.Get(), SubsystemClass);
+			SystemInstance = FetchSubsystemInstance(GetWorld(), SubsystemClass);
 			Subsystems[SystemIndex] = SystemInstance;
 		}
 		return Cast<T>(SystemInstance);
 	}
 
+	MASSENTITY_API UWorld* GetWorld() const;
 	MASSENTITY_API bool CacheSubsystem(const uint32 SystemIndex);
 
 	FMassExternalSubsystemBitSet ConstSubsystemsBitSet;
 	FMassExternalSubsystemBitSet MutableSubsystemsBitSet;
 	TArray<USubsystem*> Subsystems;
-	TWeakObjectPtr<UWorld> World;
+
+	/** Non-owning. Lifetime is guaranteed by the owning FMassExecutionContext which holds
+	 *  a TSharedRef<FMassEntityManager>. Raw pointer avoids atomic ref-count overhead on
+	 *  copy (FMassSubsystemAccess is deep-copied when FMassExecutionContext is copied). */
+	FMassEntityManager* EntityManager = nullptr;
 };

@@ -48,10 +48,14 @@ public:
 	//~ End UObject
 
 private:
-	/** Called to resolve the template data bindings */
-	UE_API void ResolveBindings();
+	/** Called to link the template data */
+	void LinkData();
 
-	bool IsFullClass() const;
+	/** Called to resolve the template data bindings */
+	UE_INTERNAL UE_API void ResolveBindings();
+
+	/** Returns true if this class is a 'full' class (i.e. not a SKEL_ or REINST_ class) */
+	UE_INTERNAL UE_API bool IsFullClass() const;
 
 #if WITH_EDITOR
 	void OnObjectsReinstanced(const TMap<UObject*, UObject*>& InReplacementMap);

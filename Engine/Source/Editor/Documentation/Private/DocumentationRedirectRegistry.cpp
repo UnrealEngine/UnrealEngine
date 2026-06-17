@@ -9,7 +9,7 @@ bool FDocumentationRedirectRegistry::Register(const FName& Owner, const FDocumen
 {
 	if (!Redirect.ToUrl.IsValid())
 	{
-		UE_LOG(LogDocumentation, Warning, TEXT("Documentation redirect target for \"%s\" is not valid."), *Redirect.From);
+		UE_LOGF(LogDocumentation, Warning, "Documentation redirect target for \"%ls\" is not valid.", *Redirect.From);
 		return false;
 	}
 
@@ -43,7 +43,7 @@ bool FDocumentationRedirectRegistry::Register(const FName& Owner, const FDocumen
 		Redirects.Owned.Add(MoveTemp(OwnedRedirect));
 	}
 
-	UE_LOG(LogDocumentation, Log, TEXT("[%s] Documentation redirect registered: %s -> %s."), !Owner.IsNone() ? *Owner.ToString() : TEXT("Global"), *FromLink, *Redirect.ToUrl.ToString());
+	UE_LOGF(LogDocumentation, Log, "[%ls] Documentation redirect registered: %ls -> %ls.", !Owner.IsNone() ? *Owner.ToString() : TEXT("Global"), *FromLink, *Redirect.ToUrl.ToString());
 	
 	return true;
 }

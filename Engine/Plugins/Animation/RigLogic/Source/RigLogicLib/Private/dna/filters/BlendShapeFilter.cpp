@@ -25,24 +25,22 @@ void BlendShapeFilter::configure(std::uint16_t blendShapeCount, UnorderedSet<std
 void BlendShapeFilter::apply(RawDefinition& dest) {
     // Fix indices so they match the same elements as earlier (but their
     // actual position changed with the deletion of the unneeded entries)
-    dest.lodBlendShapeMapping.mapIndices([this](std::uint16_t value) {
-            return remappedIndices.at(value);
-        });
+    dest.lodBlendShapeMapping.mapIndices([this](std::uint16_t value) { return remappedIndices.at(value); });
     // Delete elements that are not referenced by the new subset of LODs
     extd::filter(dest.blendShapeChannelNames, extd::byPosition(passingIndices));
     // Delete entries from other mappings that reference any of the deleted elements
-    auto ignoredByLODConstraint = [this](std::uint16_t  /*unused*/, std::uint16_t blendShapeIndex) {
-            return !extd::contains(passingIndices, blendShapeIndex);
-        };
+    auto ignoredByLODConstraint = [this](std::uint16_t /*unused*/, std::uint16_t blendShapeIndex) {
+        return !extd::contains(passingIndices, blendShapeIndex);
+    };
     dest.meshBlendShapeChannelMapping.removeIf(ignoredByLODConstraint);
     dest.meshBlendShapeChannelMapping.updateTo(remappedIndices);
 }
 
 void BlendShapeFilter::apply(RawMesh& dest) {
     // Remove blend shape targets of blend shapes to remove
-    extd::filter(dest.blendShapeTargets, [this](const RawBlendShapeTarget& bsTarget, std::size_t  /*unused*/) {
-            return passes(bsTarget.blendShapeChannelIndex);
-        });
+    extd::filter(dest.blendShapeTargets, [this](const RawBlendShapeTarget& bsTarget, std::size_t /*unused*/) {
+        return passes(bsTarget.blendShapeChannelIndex);
+    });
 
     // Remap blend shape targets
     for (auto& bsTarget : dest.blendShapeTargets) {

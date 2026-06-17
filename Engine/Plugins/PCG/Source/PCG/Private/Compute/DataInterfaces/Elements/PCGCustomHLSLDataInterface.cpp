@@ -17,7 +17,9 @@
 
 BEGIN_SHADER_PARAMETER_STRUCT(FPCGCustomHLSLDataInterfaceParameters,)
 	SHADER_PARAMETER(int32, NumElements)
-	//SHADER_PARAMETER(FIntVector2, NumElements2D)
+	SHADER_PARAMETER(int32, NumElementsX)
+	SHADER_PARAMETER(int32, NumElementsY)
+	SHADER_PARAMETER(int32, NumElementsZ)
 	SHADER_PARAMETER(int32, ThreadCountMultiplier)
 	SHADER_PARAMETER(int32, FixedThreadCount)
 END_SHADER_PARAMETER_STRUCT()
@@ -25,6 +27,12 @@ END_SHADER_PARAMETER_STRUCT()
 void UPCGCustomHLSLDataInterface::GetShaderParameters(TCHAR const* UID, FShaderParametersMetadataBuilder& InOutBuilder, FShaderParametersMetadataAllocations& InOutAllocations) const
 {
 	InOutBuilder.AddNestedStruct<FPCGCustomHLSLDataInterfaceParameters>(UID);
+}
+
+void UPCGCustomHLSLDataInterface::GetShaderHash(FString& InOutKey) const
+{
+	// Required because the shader code didn't change when we added this param to the shader struct.
+	InOutKey += TEXT("PCGCustomHLSL_DI_v2_AddNumElementsZToShaderParamStruct");
 }
 
 UComputeDataProvider* UPCGCustomHLSLDataInterface::CreateDataProvider() const
@@ -39,7 +47,9 @@ FComputeDataProviderRenderProxy* UPCGCustomHLSLDataProvider::GetRenderProxy()
 	if (ensure(KernelParams))
 	{
 		ProxyData.NumElements = KernelParams->GetValueInt(GET_MEMBER_NAME_CHECKED(UPCGCustomHLSLSettings, NumElements));
-		//ProxyData.NumElements2D = KernelParams->GetValueInt2(GET_MEMBER_NAME_CHECKED(UPCGCustomHLSLSettings, NumElements2D));
+		ProxyData.NumElementsX = KernelParams->GetValueInt(GET_MEMBER_NAME_CHECKED(UPCGCustomHLSLSettings, NumElementsX));
+		ProxyData.NumElementsY = KernelParams->GetValueInt(GET_MEMBER_NAME_CHECKED(UPCGCustomHLSLSettings, NumElementsY));
+		ProxyData.NumElementsZ = KernelParams->GetValueInt(GET_MEMBER_NAME_CHECKED(UPCGCustomHLSLSettings, NumElementsZ));
 		ProxyData.ThreadCountMultiplier = KernelParams->GetValueInt(GET_MEMBER_NAME_CHECKED(UPCGCustomHLSLSettings, ThreadCountMultiplier));
 		ProxyData.FixedThreadCount = KernelParams->GetValueInt(GET_MEMBER_NAME_CHECKED(UPCGCustomHLSLSettings, FixedThreadCount));
 	}
@@ -82,7 +92,9 @@ void FPCGCustomHLSLDataProviderProxy::GatherDispatchData(FDispatchData const& In
 	{
 		FParameters& Parameters = ParameterArray[InvocationIndex];
 		Parameters.NumElements = Data.NumElements;
-		//Parameters.NumElements2D = static_cast<FVector2f>(Data.NumElements2D);
+		Parameters.NumElementsX = Data.NumElementsX;
+		Parameters.NumElementsY = Data.NumElementsY;
+		Parameters.NumElementsZ = Data.NumElementsZ;
 		Parameters.ThreadCountMultiplier = Data.ThreadCountMultiplier;
 		Parameters.FixedThreadCount = Data.FixedThreadCount;
 	}

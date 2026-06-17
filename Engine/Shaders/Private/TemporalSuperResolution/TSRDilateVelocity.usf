@@ -146,7 +146,7 @@ tsr_half2 ComputeReprojectionBoundary(
 //------------------------------------------------------- ENTRY POINT
 
 [numthreads(TILE_SIZE * TILE_SIZE, 1, 1)]
-void MainCS(
+void DilateVelocityCS(
 	uint2 GroupId : SV_GroupID,
 	uint GroupThreadIndex : SV_GroupIndex)
 {

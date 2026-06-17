@@ -28,9 +28,7 @@ inline ConstArrayView<float> getJointValuesForOutputIndex(ConstArrayView<std::ui
                                                           ConstArrayView<float> values,
                                                           std::size_t inputCount,
                                                           std::uint16_t outputIndex) {
-    auto outIndexIt = std::find(outputIndices.begin(),
-                                outputIndices.end(),
-                                outputIndex);
+    auto outIndexIt = std::find(outputIndices.begin(), outputIndices.end(), outputIndex);
     std::size_t offset = 0u;
     std::size_t size = 0u;
     if (outIndexIt != outputIndices.end()) {
@@ -41,12 +39,10 @@ inline ConstArrayView<float> getJointValuesForOutputIndex(ConstArrayView<std::ui
 }
 
 inline ConstArrayView<float> getJointValuesForOutputIndex(const RawJointGroup& jointGroup, std::uint16_t outputIndex) {
-    return getJointValuesForOutputIndex(
-        ConstArrayView<std::uint16_t>{jointGroup.outputIndices},
-        ConstArrayView<float>{jointGroup.values},
-        jointGroup.inputIndices.size(),
-        outputIndex
-        );
+    return getJointValuesForOutputIndex(ConstArrayView<std::uint16_t>{jointGroup.outputIndices},
+                                        ConstArrayView<float>{jointGroup.values},
+                                        jointGroup.inputIndices.size(),
+                                        outputIndex);
 }
 
 inline ConstArrayView<float> getJointValuesForOutputIndex(const Reader* dna,
@@ -59,24 +55,22 @@ inline ConstArrayView<float> getJointValuesForOutputIndex(const Reader* dna,
 }
 
 inline ConstArrayView<std::uint16_t> getOutputIndicesIntroducedByLOD(ConstArrayView<std::uint16_t> outputIndices,
-                                                                     ConstArrayView<std::uint16_t> lods, std::uint16_t lodIndex) {
+                                                                     ConstArrayView<std::uint16_t> lods,
+                                                                     std::uint16_t lodIndex) {
     std::size_t offset = 0u;
     if (lodIndex + 1u < lods.size()) {
         offset = lods[lodIndex + 1u];
     }
-    return outputIndices.subview(offset,
-                                 lods[lodIndex] - offset);
+    return outputIndices.subview(offset, lods[lodIndex] - offset);
 }
 
 inline void copyJointGroupValues(const RawJointGroup& srcJointGroup, RawJointGroup& destJointGroup) {
     assert(srcJointGroup.inputIndices.size() == destJointGroup.inputIndices.size());
     auto insertIt = destJointGroup.values.begin();
-    for (std::uint16_t outPos = 0u; outPos <  destJointGroup.outputIndices.size(); outPos++) {
-        const auto outputIndexValues = getJointValuesForOutputIndex(srcJointGroup,
-                                                                    destJointGroup.outputIndices[outPos]);
+    for (std::uint16_t outPos = 0u; outPos < destJointGroup.outputIndices.size(); outPos++) {
+        const auto outputIndexValues = getJointValuesForOutputIndex(srcJointGroup, destJointGroup.outputIndices[outPos]);
         safeCopy(outputIndexValues.begin(), outputIndexValues.end(), insertIt, outputIndexValues.size());
-        std::advance(insertIt,
-                     srcJointGroup.inputIndices.size());
+        std::advance(insertIt, srcJointGroup.inputIndices.size());
     }
 }
 

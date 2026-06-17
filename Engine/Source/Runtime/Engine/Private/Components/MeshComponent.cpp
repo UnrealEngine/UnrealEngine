@@ -87,17 +87,23 @@ void UMeshComponent::SetMaterial(int32 ElementIndex, UMaterialInterface* Materia
 				}
 			}	
 
-			if (UMaterialInterface* PreviousMaterial = OverrideMaterials[ElementIndex].Get())
+			if (HasBegunPlay())
 			{
-				PreviousMaterial->OnRemovedAsOverride(this);
+				if (UMaterialInterface* PreviousMaterial = OverrideMaterials[ElementIndex].Get())
+				{
+					PreviousMaterial->OnRemovedAsOverride(GetOwner());
+				}
 			}
 
 			// Set the material and invalidate things
 			OverrideMaterials[ElementIndex] = Material;
 
-			if (Material)
+			if (HasBegunPlay())
 			{
-				Material->OnAssignedAsOverride(this);
+				if (Material)
+				{
+					Material->OnAssignedAsOverride(GetOwner());
+				}
 			}
 
 			// Precache PSOs again
@@ -105,7 +111,7 @@ void UMeshComponent::SetMaterial(int32 ElementIndex, UMaterialInterface* Materia
 
 			MarkRenderStateDirty();
 			// If MarkRenderStateDirty didn't notify the streamer, do it now
-			if (!bIgnoreStreamingManagerUpdate && OwnerLevelHasRegisteredStaticComponentsInStreamingManager(GetOwner()))
+			if (!IsIgnoreStreamingManagerUpdate() && OwnerLevelHasRegisteredStaticComponentsInStreamingManager(GetOwner()))
 			{
 				IStreamingManager::Get().NotifyPrimitiveUpdated_Concurrent(this);
 			}
@@ -190,11 +196,14 @@ void UMeshComponent::CleanUpOverrideMaterials()
 		//Remove the override material id that are superior to the static mesh materials number
 		int32 RemoveCount = NumOverrideMaterials - NumMaterials;
 
-		for (int32 MatIndex = NumMaterials; MatIndex < NumOverrideMaterials; MatIndex++)
+		if (HasBegunPlay())
 		{
-			if (UMaterialInterface* MatInterface = OverrideMaterials[MatIndex].Get())
+			for (int32 MatIndex = NumMaterials; MatIndex < NumOverrideMaterials; MatIndex++)
 			{
-				MatInterface->OnRemovedAsOverride(this);
+				if (UMaterialInterface* MatInterface = OverrideMaterials[MatIndex].Get())
+				{
+					MatInterface->OnRemovedAsOverride(GetOwner());
+				}
 			}
 		}
 
@@ -239,11 +248,14 @@ void UMeshComponent::EmptyOverrideMaterials()
 	bool bRefresh = false;
 	if (OverrideMaterials.Num())
 	{
-		for (int32 MatIndex = 0; MatIndex < OverrideMaterials.Num(); MatIndex++)
+		if (HasBegunPlay())
 		{
-			if (UMaterialInterface* MatInterface = OverrideMaterials[MatIndex].Get())
+			for (int32 MatIndex = 0; MatIndex < OverrideMaterials.Num(); MatIndex++)
 			{
-				MatInterface->OnRemovedAsOverride(this);
+				if (UMaterialInterface* MatInterface = OverrideMaterials[MatIndex].Get())
+				{
+					MatInterface->OnRemovedAsOverride(GetOwner());
+				}
 			}
 		}
 
@@ -271,6 +283,32 @@ void UMeshComponent::EmptyOverrideMaterials()
 bool UMeshComponent::HasOverrideMaterials()
 {
 	return OverrideMaterials.Num() > 0;
+}
+
+void UMeshComponent::BeginPlay()
+{
+	Super::BeginPlay();
+
+	for (int32 MatIndex = 0; MatIndex < OverrideMaterials.Num(); MatIndex++)
+	{
+		if (UMaterialInterface* MatInterface = OverrideMaterials[MatIndex].Get())
+		{
+			MatInterface->OnAssignedAsOverride(GetOwner());
+		}
+	}
+}
+
+void UMeshComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	for (int32 MatIndex = 0; MatIndex < OverrideMaterials.Num(); MatIndex++)
+	{
+		if (UMaterialInterface* MatInterface = OverrideMaterials[MatIndex].Get())
+		{
+			MatInterface->OnRemovedAsOverride(GetOwner());
+		}
+	}
+
+	Super::EndPlay(EndPlayReason);
 }
 
 int32 UMeshComponent::GetNumMaterials() const
@@ -301,23 +339,57 @@ void UMeshComponent::GetUsedMaterials(TArray<UMaterialInterface*>& OutMaterials,
 	}
 }
 
-UMaterialInterface* UMeshComponent::GetOverlayMaterial() const
+UMaterialInterface* UMeshComponent::GetOverlayMaterial(bool bGetMaterialSlot, int32 SlotIndex) const
 {
-	if (OverlayMaterial)
+	if (bGetMaterialSlot)
+	{
+		if (MaterialSlotsOverlayMaterial.IsValidIndex(SlotIndex))
+		{
+			return MaterialSlotsOverlayMaterial[SlotIndex];
+		}
+	}
+	else if (OverlayMaterial)
 	{ 
 		return OverlayMaterial;
 	}
-	else
-	{
-		return GetDefaultOverlayMaterial();
-	}
+
+	return GetDefaultOverlayMaterial();
 }
 
-void UMeshComponent::SetOverlayMaterial(UMaterialInterface* NewOverlayMaterial)
+void UMeshComponent::SetOverlayMaterial(UMaterialInterface* NewOverlayMaterial, bool bSetMaterialSlot, int32 SlotIndex)
 {
-	if (OverlayMaterial != NewOverlayMaterial)
+	TObjectPtr<UMaterialInterface>* OverrideOverlaySlot = nullptr;
+
+	if (bSetMaterialSlot)
 	{
-		OverlayMaterial = NewOverlayMaterial;
+		if (SlotIndex < 0)
+		{
+			return;
+		}
+
+		bool bValid = MaterialSlotsOverlayMaterial.IsValidIndex(SlotIndex);
+		if (!bValid)
+		{
+			if (SlotIndex < GetNumMaterials())
+			{
+				MaterialSlotsOverlayMaterial.SetNum(SlotIndex + 1);
+				bValid = true;
+			}
+		}
+
+		if (bValid)
+		{
+			OverrideOverlaySlot = &MaterialSlotsOverlayMaterial[SlotIndex];
+		}
+	}
+	else
+	{
+		OverrideOverlaySlot = &OverlayMaterial;
+	}
+
+	if (OverrideOverlaySlot && *OverrideOverlaySlot != NewOverlayMaterial)
+	{
+		*OverrideOverlaySlot = NewOverlayMaterial;
 		// Precache PSOs again
 		PrecachePSOs();
 		MarkRenderStateDirty();
@@ -382,13 +454,13 @@ void UMeshComponent::PrestreamTextures( float Seconds, bool bPrioritizeCharacter
 void UMeshComponent::RegisterLODStreamingCallback(FLODStreamingCallback&& Callback, int32 LODIdx, float TimeoutSecs, bool bOnStreamIn)
 {
 	check(IsInGameThread());
-	Callback(this, nullptr, ELODStreamingCallbackResult::NotImplemented);
+	Callback(GetPrimitiveComponentInterface(), nullptr, ELODStreamingCallbackResult::NotImplemented);
 }
 
 void UMeshComponent::RegisterLODStreamingCallback(FLODStreamingCallback&& CallbackStreamingStart, FLODStreamingCallback&& CallbackStreamingDone, float TimeoutStartSecs, float TimeoutDoneSecs)
 {
 	check(IsInGameThread());
-	CallbackStreamingDone(this, nullptr, ELODStreamingCallbackResult::NotImplemented);
+	CallbackStreamingDone(GetPrimitiveComponentInterface(), nullptr, ELODStreamingCallbackResult::NotImplemented);
 }
 
 void UMeshComponent::SetTextureForceResidentFlag( bool bForceMiplevelsToBeResident )
@@ -445,24 +517,55 @@ TArray<class UMaterialInterface*> UMeshComponent::GetMaterials() const
 	return OutMaterials;
 }
 
-void UMeshComponent::SetScalarParameterValueOnMaterials(const FName ParameterName, const float ParameterValue)
+void UMeshComponent::SetParameterValueOnMaterials(const FName ParameterName
+												, const TFunction<void(UMaterialInstanceDynamic* DynamicMaterial)>& SetParameterFunction
+												, const TFunction<const TArray<int32>& (const FMaterialParameterCache* ParameterCache)>& GetMaterialIndicesFromCacheFunction)
 {
+	bool bDynamicSlotOverlayMaterialCreated = false;
+
+	TArray<TObjectPtr<UMaterialInterface>> RetrievedMaterialSlotsOverlayMaterials;
+	GetMaterialSlotsOverlayMaterial(RetrievedMaterialSlotsOverlayMaterials);
+	MaterialSlotsOverlayMaterial.SetNum(RetrievedMaterialSlotsOverlayMaterials.Num());
+
+	auto CreateMaterialInstanceDynamic = [this](UMaterialInterface* MaterialInterface, int32 MaterialIndex)
+		{
+			return CreateAndSetMaterialInstanceDynamic(MaterialIndex);
+		};
+
+	auto CreateMaterialSlotsOverlayMaterialInstanceDynamic = [this, &bDynamicSlotOverlayMaterialCreated](UMaterialInterface* MaterialInterface, int32 MaterialIndex)
+		{
+			bDynamicSlotOverlayMaterialCreated = true;
+
+			UMaterialInstanceDynamic* DynamicMaterial = UMaterialInstanceDynamic::Create(MaterialInterface, this);
+			MaterialSlotsOverlayMaterial[MaterialIndex] = DynamicMaterial;
+
+			return DynamicMaterial;
+		};
+
 	if (!bEnableMaterialParameterCaching)
 	{
-		const TArray<UMaterialInterface*> MaterialInterfaces = GetMaterials();
-		for (int32 MaterialIndex = 0; MaterialIndex < MaterialInterfaces.Num(); ++MaterialIndex)
-		{
-			UMaterialInterface* MaterialInterface = MaterialInterfaces[MaterialIndex];
-			if (MaterialInterface)
+		auto SetParameterValueOnMaterials_Internal = [&SetParameterFunction]
+			(const TArray<UMaterialInterface*>& MaterialInterfaces
+			, const TFunction<UMaterialInstanceDynamic*(UMaterialInterface* MaterialInterface, int32 MaterialIndex)>& CreateDynamicMaterialInstanceFunction
+			)
 			{
-				UMaterialInstanceDynamic* DynamicMaterial = Cast<UMaterialInstanceDynamic>(MaterialInterface);
-				if (!DynamicMaterial)
+				for (int32 MaterialIndex = 0; MaterialIndex < MaterialInterfaces.Num(); ++MaterialIndex)
 				{
-					DynamicMaterial = CreateAndSetMaterialInstanceDynamic(MaterialIndex);
+					UMaterialInterface* MaterialInterface = MaterialInterfaces[MaterialIndex];
+					if (MaterialInterface)
+					{
+						UMaterialInstanceDynamic* DynamicMaterial = Cast<UMaterialInstanceDynamic>(MaterialInterface);
+						if (!DynamicMaterial)
+						{
+							DynamicMaterial = CreateDynamicMaterialInstanceFunction(MaterialInterface, MaterialIndex);
+						}
+						SetParameterFunction(DynamicMaterial);
+					}
 				}
-				DynamicMaterial->SetScalarParameterValue(ParameterName, ParameterValue);
-			}
-		}
+			};
+
+		SetParameterValueOnMaterials_Internal(GetMaterials(), CreateMaterialInstanceDynamic);
+		SetParameterValueOnMaterials_Internal(RetrievedMaterialSlotsOverlayMaterials, CreateMaterialSlotsOverlayMaterialInstanceDynamic);
 	}
 	else
 	{
@@ -471,30 +574,55 @@ void UMeshComponent::SetScalarParameterValueOnMaterials(const FName ParameterNam
 			CacheMaterialParameterNameIndices();
 		}
 
-		// Look up material index array according to ParameterName
-		if (FMaterialParameterCache* ParameterCache = MaterialParameterCache.Find(ParameterName))
-		{
-			const TArray<int32>& MaterialIndices = ParameterCache->ScalarParameterMaterialIndices;
-			// Loop over all the material indices and update set the parameter value on the corresponding materials		
-			for (int32 MaterialIndex : MaterialIndices)
+		auto GetMaterialAtIndex = [this](int32 MaterialIndex) { return GetMaterial(MaterialIndex); };
+		auto GetMaterialSlotOverlayMaterialAtIndex = [RetrievedMaterialSlotsOverlayMaterials](int32 MaterialIndex) { return RetrievedMaterialSlotsOverlayMaterials[MaterialIndex]; };
+
+		auto SetParameterValueOnMaterials_Internal = [&SetParameterFunction, &GetMaterialIndicesFromCacheFunction, ParameterName, this]
+			(FMaterialParameterCache* ParameterCache
+			, const TFunction<UMaterialInterface*(int32 MaterialIndex)>& GetMaterialFunction
+			, const TFunction<UMaterialInstanceDynamic* (UMaterialInterface* MaterialInterface, int32 MaterialIndex)>& CreateDynamicMaterialInstanceFunction
+			)
 			{
-				UMaterialInterface* MaterialInterface = GetMaterial(MaterialIndex);
-				if (MaterialInterface)
+				if (ParameterCache != nullptr)
 				{
-					UMaterialInstanceDynamic* DynamicMaterial = Cast<UMaterialInstanceDynamic>(MaterialInterface);
-					if (!DynamicMaterial)
+					const TArray<int32>& MaterialIndices = GetMaterialIndicesFromCacheFunction(ParameterCache);
+					// Loop over all the material indices and update set the parameter value on the corresponding materials		
+					for (int32 MaterialIndex : MaterialIndices)
 					{
-						DynamicMaterial = CreateAndSetMaterialInstanceDynamic(MaterialIndex);
+						UMaterialInterface* MaterialInterface = GetMaterialFunction(MaterialIndex);
+						if (MaterialInterface)
+						{
+							UMaterialInstanceDynamic* DynamicMaterial = Cast<UMaterialInstanceDynamic>(MaterialInterface);
+							if (!DynamicMaterial)
+							{
+								DynamicMaterial = CreateDynamicMaterialInstanceFunction(MaterialInterface, MaterialIndex);
+							}
+							SetParameterFunction(DynamicMaterial);
+						}
 					}
-					DynamicMaterial->SetScalarParameterValue(ParameterName, ParameterValue);
 				}
-			}
-		}
-		else
-		{
-			UE_LOG(LogMaterialParameter, Log, TEXT("%s material parameter hasn't found on the component %s"), *ParameterName.ToString(), *GetPathName());
-		}
+				else
+				{
+					UE_LOGF(LogMaterialParameter, Log, "%ls material parameter hasn't found on the component %ls", *ParameterName.ToString(), *GetPathName());
+				}
+			};
+
+		SetParameterValueOnMaterials_Internal(MaterialParameterCache.Find(ParameterName), GetMaterialAtIndex, CreateMaterialInstanceDynamic);
+		SetParameterValueOnMaterials_Internal(MaterialSlotsOverlayMaterialParameterCache.Find(ParameterName), GetMaterialSlotOverlayMaterialAtIndex, CreateMaterialSlotsOverlayMaterialInstanceDynamic);
 	}
+
+	if (bDynamicSlotOverlayMaterialCreated)
+	{
+		PrecachePSOs();
+		MarkRenderStateDirty();
+	}
+}
+
+void UMeshComponent::SetScalarParameterValueOnMaterials(const FName ParameterName, const float ParameterValue)
+{
+	SetParameterValueOnMaterials(ParameterName
+								, [ParameterName, ParameterValue](UMaterialInstanceDynamic* DynamicMaterial) { DynamicMaterial->SetScalarParameterValue(ParameterName, ParameterValue); }
+								, [](const FMaterialParameterCache* ParameterCache) -> const TArray<int32>& { return ParameterCache->ScalarParameterMaterialIndices; });
 }
 
 void UMeshComponent::SetVectorParameterValueOnMaterials(const FName ParameterName, const FVector ParameterValue)
@@ -504,50 +632,9 @@ void UMeshComponent::SetVectorParameterValueOnMaterials(const FName ParameterNam
 
 void UMeshComponent::SetColorParameterValueOnMaterials(const FName ParameterName, const FLinearColor ParameterValue)
 {
-	if (!bEnableMaterialParameterCaching)
-	{
-		const TArray<UMaterialInterface*> MaterialInterfaces = GetMaterials();
-		for (int32 MaterialIndex = 0; MaterialIndex < MaterialInterfaces.Num(); ++MaterialIndex)
-		{
-			UMaterialInterface* MaterialInterface = MaterialInterfaces[MaterialIndex];
-			if (MaterialInterface)
-			{
-				UMaterialInstanceDynamic* DynamicMaterial = Cast<UMaterialInstanceDynamic>(MaterialInterface);
-				if (!DynamicMaterial)
-				{
-					DynamicMaterial = CreateAndSetMaterialInstanceDynamic(MaterialIndex);
-				}
-				DynamicMaterial->SetVectorParameterValue(ParameterName, ParameterValue);
-			}
-		}
-	}
-	else
-	{
-		if (bCachedMaterialParameterIndicesAreDirty)
-		{
-			CacheMaterialParameterNameIndices();
-		}
-
-		// Look up material index array according to ParameterName
-		if (FMaterialParameterCache* ParameterCache = MaterialParameterCache.Find(ParameterName))
-		{
-			const TArray<int32>& MaterialIndices = ParameterCache->VectorParameterMaterialIndices;
-			// Loop over all the material indices and update set the parameter value on the corresponding materials		
-			for (int32 MaterialIndex : MaterialIndices)
-			{
-				UMaterialInterface* MaterialInterface = GetMaterial(MaterialIndex);
-				if (MaterialInterface)
-				{
-					UMaterialInstanceDynamic* DynamicMaterial = Cast<UMaterialInstanceDynamic>(MaterialInterface);
-					if (!DynamicMaterial)
-					{
-						DynamicMaterial = CreateAndSetMaterialInstanceDynamic(MaterialIndex);
-					}
-					DynamicMaterial->SetVectorParameterValue(ParameterName, ParameterValue);
-				}
-			}
-		}
-	}
+	SetParameterValueOnMaterials(ParameterName
+								, [ParameterName, ParameterValue](UMaterialInstanceDynamic* DynamicMaterial) { DynamicMaterial->SetVectorParameterValue(ParameterName, ParameterValue); }
+								, [](const FMaterialParameterCache* ParameterCache) -> const TArray<int32>& { return ParameterCache->VectorParameterMaterialIndices; });
 }
 
 void UMeshComponent::MarkCachedMaterialParameterNameIndicesDirty()
@@ -560,11 +647,6 @@ void UMeshComponent::BeginDestroy()
 {
 	for (int32 MatIndex = 0; MatIndex < OverrideMaterials.Num(); MatIndex++)
 	{
-		if (UMaterialInterface* MatInterface = OverrideMaterials[MatIndex].Get())
-		{
-			MatInterface->OnRemovedAsOverride(this);
-		}
-
 		OverrideMaterials[MatIndex] = nullptr;
 	}
 
@@ -579,57 +661,64 @@ void UMeshComponent::CacheMaterialParameterNameIndices()
 		return;
 	}
 
-	// Clean up possible previous data
-	MaterialParameterCache.Reset();
-
 	// not sure if this is the best way to do this
 	const UWorld* World = GetWorld();
 	// to set the default value for scalar params, we use a FMaterialResource, which means the world has to be rendering
 	const bool bHasMaterialResource = (World && World->WorldType != EWorldType::Inactive);
-	
-	// Retrieve all used materials
-	TArray<UMaterialInterface*> MaterialInterfaces = GetMaterials();
-	int32 MaterialIndex = 0;
-	for (UMaterialInterface* MaterialInterface : MaterialInterfaces)
-	{
-		if (MaterialInterface)
+
+	auto CacheMaterialParameterNameIndices_Internal = [bHasMaterialResource](const TArray<UMaterialInterface*>& MaterialInterfacesToCache, TSortedMap<FName, FMaterialParameterCache, FDefaultAllocator, FNameFastLess>& MaterialParameterCacheToUpdate)
 		{
-			TArray<FMaterialParameterInfo> OutParameterInfo;
-			TArray<FGuid> OutParameterIds;
-
-			// Retrieve all scalar parameter names from the material
-			MaterialInterface->GetAllScalarParameterInfo(OutParameterInfo, OutParameterIds);
-			for (FMaterialParameterInfo& ParameterInfo : OutParameterInfo)
+			// Clean up possible previous data
+			MaterialParameterCacheToUpdate.Reset();
+			
+			int32 MaterialIndex = 0;
+			for (UMaterialInterface* MaterialInterface : MaterialInterfacesToCache)
 			{
-				// Add or retrieve entry for this parameter name
-				FMaterialParameterCache& ParameterCache = MaterialParameterCache.FindOrAdd(ParameterInfo.Name);
-				// Add the corresponding material index
-				ParameterCache.ScalarParameterMaterialIndices.Add(MaterialIndex);
-				
-				// GetScalarParameterDefault() expects to use a FMaterialResource, which means the world has to be rendering
-				if (bHasMaterialResource)
+				if (MaterialInterface)
 				{
-					// store the default value
-					 MaterialInterface->GetScalarParameterDefaultValue(ParameterInfo, ParameterCache.ScalarParameterDefaultValue);
+					TArray<FMaterialParameterInfo> OutParameterInfo;
+					TArray<FGuid> OutParameterIds;
+
+					// Retrieve all scalar parameter names from the material
+					MaterialInterface->GetAllScalarParameterInfo(OutParameterInfo, OutParameterIds);
+					for (FMaterialParameterInfo& ParameterInfo : OutParameterInfo)
+					{
+						// Add or retrieve entry for this parameter name
+						FMaterialParameterCache& ParameterCache = MaterialParameterCacheToUpdate.FindOrAdd(ParameterInfo.Name);
+						// Add the corresponding material index
+						ParameterCache.ScalarParameterMaterialIndices.Add(MaterialIndex);
+						
+						// GetScalarParameterDefault() expects to use a FMaterialResource, which means the world has to be rendering
+						if (bHasMaterialResource)
+						{
+							// store the default value
+							 MaterialInterface->GetScalarParameterDefaultValue(ParameterInfo, ParameterCache.ScalarParameterDefaultValue);
+						}
+					}
+
+					// Empty parameter names and ids
+					OutParameterInfo.Reset();
+					OutParameterIds.Reset();
+
+					// Retrieve all vector parameter names from the material
+					MaterialInterface->GetAllVectorParameterInfo(OutParameterInfo, OutParameterIds);
+					for (FMaterialParameterInfo& ParameterInfo : OutParameterInfo)
+					{
+						// Add or retrieve entry for this parameter name
+						FMaterialParameterCache& ParameterCache = MaterialParameterCacheToUpdate.FindOrAdd(ParameterInfo.Name);
+						// Add the corresponding material index
+						ParameterCache.VectorParameterMaterialIndices.Add(MaterialIndex);
+					}
 				}
+				++MaterialIndex;
 			}
+		};
 
-			// Empty parameter names and ids
-			OutParameterInfo.Reset();
-			OutParameterIds.Reset();
+	CacheMaterialParameterNameIndices_Internal(GetMaterials(), MaterialParameterCache);
 
-			// Retrieve all vector parameter names from the material
-			MaterialInterface->GetAllVectorParameterInfo(OutParameterInfo, OutParameterIds);
-			for (FMaterialParameterInfo& ParameterInfo : OutParameterInfo)
-			{
-				// Add or retrieve entry for this parameter name
-				FMaterialParameterCache& ParameterCache = MaterialParameterCache.FindOrAdd(ParameterInfo.Name);
-				// Add the corresponding material index
-				ParameterCache.VectorParameterMaterialIndices.Add(MaterialIndex);
-			}
-		}
-		++MaterialIndex;
-	}
+	TArray<TObjectPtr<UMaterialInterface>> RetrievedMaterialSlotsOverlayMaterials;
+	GetMaterialSlotsOverlayMaterial(RetrievedMaterialSlotsOverlayMaterials);
+	CacheMaterialParameterNameIndices_Internal(RetrievedMaterialSlotsOverlayMaterials, MaterialSlotsOverlayMaterialParameterCache);
 
 	bCachedMaterialParameterIndicesAreDirty = false;
 }
@@ -649,7 +738,7 @@ void UMeshComponent::GetStreamingTextureInfoInner(FStreamingTextureLevelContext&
 		FPrimitiveMaterialInfo MaterialData;
 		if (GetMaterialStreamingData(MaterialIndex, MaterialData))
 		{
-			LevelContext.ProcessMaterial(Bounds, MaterialData, ComponentScaling, OutStreamingTextures, bIsValidTextureStreamingBuiltData, this);
+			LevelContext.ProcessMaterial(Bounds, MaterialData, ComponentScaling, OutStreamingTextures, bIsValidTextureStreamingBuiltData);
 		}
 	}
 }

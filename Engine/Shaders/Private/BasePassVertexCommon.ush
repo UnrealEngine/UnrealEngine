@@ -26,6 +26,9 @@ struct FBasePassVSToPS
 	FBasePassInterpolantsVSToPS BasePassInterpolants;
 	INVARIANT_OUTPUT float4 Position : SV_POSITION;
 	FStereoVSOutput StereoOutput;
+#if USE_GLOBAL_CLIP_PLANE && MESHSHADER
+	float GlobalClipPlaneDistance : SV_CLIPDISTANCE;
+#endif
 };
 
 #define FBasePassVSOutput FBasePassVSToPS

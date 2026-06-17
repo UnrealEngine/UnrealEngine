@@ -3,6 +3,7 @@
 #include "StructUtils/StructUtilsTypes.h"
 #include "Hash/CityHash.h"
 #include "Serialization/ArchiveCrc32.h"
+#include "StructUtils/PropertyBag.h"
 #include "StructUtils/StructView.h"
 #include "StructUtils/SharedStruct.h"
 #include "StructUtils/UserDefinedStruct.h"
@@ -235,43 +236,14 @@ namespace UE::StructUtils
 		return GetStructHash64Helper(SharedView);
 	}
 
-	namespace Private
+	bool TheSameLayout(const FInstancedPropertyBag& A, const UScriptStruct* B, bool bCheckPropertiesNames)
 	{
-#if WITH_EDITOR
-		const UUserDefinedStruct* GStructureToReinstantiate = nullptr;
-		UObject* GCurrentReinstantiationOuterObject = nullptr;
-
-		FStructureToReinstantiateScope::FStructureToReinstantiateScope(const UUserDefinedStruct* StructureToReinstantiate)
+		// Both invalid or Both empty.
+		if (!A.IsValid())
 		{
-			OldStructureToReinstantiate = GStructureToReinstantiate;
-			GStructureToReinstantiate = StructureToReinstantiate;
-		}
-	
-		FStructureToReinstantiateScope::~FStructureToReinstantiateScope()
-		{
-			GStructureToReinstantiate = OldStructureToReinstantiate;
+			return B == nullptr || B->PropertyLink == nullptr;
 		}
 
-		FCurrentReinstantiationOuterObjectScope::FCurrentReinstantiationOuterObjectScope(UObject* CurrentReinstantiateOuterObject)
-		{
-			OldCurrentReinstantiateOuterObject = GCurrentReinstantiationOuterObject;
-			GCurrentReinstantiationOuterObject = CurrentReinstantiateOuterObject;
-		}
-
-		FCurrentReinstantiationOuterObjectScope::~FCurrentReinstantiationOuterObjectScope()
-		{
-			GCurrentReinstantiationOuterObject = OldCurrentReinstantiateOuterObject;
-		}
-
-		const UUserDefinedStruct* GetStructureToReinstantiate()
-		{
-			return GStructureToReinstantiate;
-		}
-	
-		UObject* GetCurrentReinstantiationOuterObject()
-		{
-			return GCurrentReinstantiationOuterObject;
-		}
-#endif // WITH_EDITOR
+		return FStructUtils::TheSameLayout(A.GetPropertyBagStruct(), B, bCheckPropertiesNames);
 	}
 }

@@ -92,7 +92,7 @@ SWorldBookmarkBrowser::SWorldBookmarkBrowser()
 SWorldBookmarkBrowser::~SWorldBookmarkBrowser()
 {
 	IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
-	AssetRegistry.OnAssetAdded().Remove(OnAssetAddedHandle);
+	AssetRegistry.OnAssetsAdded().Remove(OnAssetAddedHandle);
 	AssetRegistry.OnAssetRemoved().Remove(OnAssetRemovedHandle);
 	AssetRegistry.OnAssetRenamed().Remove(OnAssetRenamedHandle);
 	AssetRegistry.OnAssetUpdated().Remove(OnAssetUpdatedHandle);

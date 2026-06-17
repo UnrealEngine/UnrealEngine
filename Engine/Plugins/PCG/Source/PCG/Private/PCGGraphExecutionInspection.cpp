@@ -2,12 +2,29 @@
 
 #include "PCGGraphExecutionInspection.h"
 
+#include "PCGProfilingLog.h"
+
+#if PCG_PROFILING_ENABLED
+
 #if WITH_EDITOR
 
 #include "PCGInputOutputSettings.h"
 #include "PCGPin.h"
 #include "PCGSettings.h"
 #include "PCGSubgraph.h"
+
+void FPCGInspectionData::AddReferencedObjects(FReferenceCollector& Collector)
+{
+	if (Data)
+	{
+		Data->AddReferences(Collector);
+	}
+}
+
+FString FPCGInspectionData::GetReferencerName() const
+{
+	return TEXT("FPCGInspectionData");
+}
 
 bool FPCGGraphExecutionInspection::IsInspecting() const
 {
@@ -37,6 +54,8 @@ void FPCGGraphExecutionInspection::DisableInspection()
 	}
 };
 
+#endif // WITH_EDITOR
+
 void FPCGGraphExecutionInspection::NotifyNodeExecuted(const UPCGNode* InNode, const FPCGStack* InStack, const PCGUtils::FCallTime* InTimer, bool bNodeUsedCache)
 {
 	if (!ensure(InStack && InNode))
@@ -51,19 +70,74 @@ void FPCGGraphExecutionInspection::NotifyNodeExecuted(const UPCGNode* InNode, co
 		Timer = *InTimer;
 	}
 
-	FWriteScopeLock Lock(NodeToStacksInWhichNodeExecutedLock);
-	NodeToStacksInWhichNodeExecuted.FindOrAdd(InNode).Add(FPCGGraphExecutionInspection::FNodeExecutedNotificationData(*InStack, MoveTemp(Timer)));
+	PCG::TUniqueScopeLock WriteLock(NodeToStacksInWhichNodeExecutedLock);
+	NodeToStacksInWhichNodeExecuted.FindOrAdd(InNode).Add(FNodeExecutedNotificationData(*InStack, MoveTemp(Timer)));
+	++ExecutedStacksGeneration;
 }
 
 TMap<TObjectKey<const UPCGNode>, TSet<FPCGGraphExecutionInspection::FNodeExecutedNotificationData>> FPCGGraphExecutionInspection::GetExecutedNodeStacks() const
 {
-	FReadScopeLock Lock(NodeToStacksInWhichNodeExecutedLock);
+	PCG::TSharedScopeLock ReadLock(NodeToStacksInWhichNodeExecutedLock);
 	return NodeToStacksInWhichNodeExecuted;
 }
 
+TSet<FPCGGraphExecutionInspection::FNodeExecutedNotificationData> FPCGGraphExecutionInspection::GetExecutedNodeStacks(const UPCGNode* InNode) const
+{
+	TSet<FPCGGraphExecutionInspection::FNodeExecutedNotificationData> ExecutedStacks;
+	PCG::TSharedScopeLock ReadLock(NodeToStacksInWhichNodeExecutedLock);
+	if (const TSet<FPCGGraphExecutionInspection::FNodeExecutedNotificationData>* FoundStacks = NodeToStacksInWhichNodeExecuted.Find(InNode))
+	{
+		ExecutedStacks = *FoundStacks;
+	}
+
+	return ExecutedStacks;
+}
+
+void FPCGGraphExecutionInspection::ForEachExecutedNodeStack(TFunctionRef<bool(const UPCGNode*, const TSet<FNodeExecutedNotificationData>&)> Callback) const
+{
+	PCG::TSharedScopeLock ReadLock(NodeToStacksInWhichNodeExecutedLock);
+	for (const auto& [NodeKey, NotificationDataSet] : NodeToStacksInWhichNodeExecuted)
+	{
+		if (const UPCGNode* Node = NodeKey.ResolveObjectPtr())
+		{
+			if (!Callback(Node, NotificationDataSet))
+			{
+				break;
+			}
+		}
+	}
+}
+
+void FPCGGraphExecutionInspection::ForEachExecutedNodeStack(const UPCGNode* InNode, TFunctionRef<void(const TSet<FNodeExecutedNotificationData>&)> Callback) const
+{
+	PCG::TSharedScopeLock ReadLock(NodeToStacksInWhichNodeExecutedLock);
+	if (const TSet<FPCGGraphExecutionInspection::FNodeExecutedNotificationData>* FoundStacks = NodeToStacksInWhichNodeExecuted.Find(InNode))
+	{
+		Callback(*FoundStacks);
+	}
+}
+
+uint64 FPCGGraphExecutionInspection::GetExecutedStacksGeneration() const
+{
+	PCG::TSharedScopeLock ReadLock(NodeToStacksInWhichNodeExecutedLock);
+	return ExecutedStacksGeneration;
+}
+
+void FPCGGraphExecutionInspection::ClearExecutedNodeData()
+{
+	PCG::TUniqueScopeLock WriteLock(NodeToStacksInWhichNodeExecutedLock);
+	if (!NodeToStacksInWhichNodeExecuted.IsEmpty())
+	{
+		NodeToStacksInWhichNodeExecuted.Reset();
+		++ExecutedStacksGeneration;
+	}
+}
+
+#if WITH_EDITOR
+
 uint64 FPCGGraphExecutionInspection::GetNodeInactivePinMask(const UPCGNode* InNode, const FPCGStack& Stack) const
 {
-	FReadScopeLock Lock(NodeToStackToInactivePinMaskLock);
+	PCG::TSharedScopeLock ReadLock(NodeToStackToInactivePinMaskLock);
 
 	if (const TMap<const FPCGStack, uint64>* StackToMask = NodeToStackToInactivePinMask.Find(InNode))
 	{
@@ -83,20 +157,22 @@ void FPCGGraphExecutionInspection::NotifyNodeDynamicInactivePins(const UPCGNode*
 		return;
 	}
 
-	FWriteScopeLock Lock(NodeToStackToInactivePinMaskLock);
+	PCG::TUniqueScopeLock WriteLock(NodeToStackToInactivePinMaskLock);
 	TMap<const FPCGStack, uint64>& StackToInactivePinMask = NodeToStackToInactivePinMask.FindOrAdd(InNode);
 	StackToInactivePinMask.FindOrAdd(*InStack) = InactivePinBitmask;
 }
 
 bool FPCGGraphExecutionInspection::WasNodeExecuted(const UPCGNode* InNode, const FPCGStack& Stack) const
 {
-	FReadScopeLock Lock(NodeToStacksInWhichNodeExecutedLock);
+	PCG::TSharedScopeLock ReadLock(NodeToStacksInWhichNodeExecutedLock);
 	const TSet<FPCGGraphExecutionInspection::FNodeExecutedNotificationData>* FoundNotifications = NodeToStacksInWhichNodeExecuted.Find(InNode);
 
 	// Since the operator== & hash functions don't rely on the timer, we can just build a stub from the stack.
 	FPCGGraphExecutionInspection::FNodeExecutedNotificationData NotificationStub(Stack, PCGUtils::FCallTime());
 	return FoundNotifications && FoundNotifications->Contains(NotificationStub);
 }
+
+#endif // WITH_EDITOR
 
 void FPCGGraphExecutionInspection::StoreInspectionData(const FPCGStack* InStack, const UPCGNode* InNode, const PCGUtils::FCallTime* InTimer, const FPCGDataCollection& InInputData, const FPCGDataCollection& InOutputData, bool bUsedCache)
 {
@@ -105,18 +181,24 @@ void FPCGGraphExecutionInspection::StoreInspectionData(const FPCGStack* InStack,
 		return;
 	}
 
-	// Notify component that this task executed. Useful for editor visualization.
-	NotifyNodeExecuted(InNode, InStack, InTimer, bUsedCache);
+	// Notify component that this task executed. Useful for editor visualization, and populates per-node timing info in build when profiling is enabled.
+#if !WITH_EDITOR
+	if (PCGProfilingLog::IsEnabled())
+#endif
+	{
+		NotifyNodeExecuted(InNode, InStack, InTimer, bUsedCache);
+	}
 
+#if WITH_EDITOR
 	if (!InOutputData.TaggedData.IsEmpty())
 	{
-		FWriteScopeLock Lock(NodeToStacksThatProducedDataLock);
+		PCG::TUniqueScopeLock WriteLock(NodeToStacksThatProducedDataLock);
 
 		NodeToStacksThatProducedData.FindOrAdd(InNode).Add(*InStack);
 	}
 	else
 	{
-		FWriteScopeLock Lock(NodeToStacksThatProducedDataLock);
+		PCG::TUniqueScopeLock WriteLock(NodeToStacksThatProducedDataLock);
 
 		if (TSet<FPCGStack>* Stacks = NodeToStacksThatProducedData.Find(InNode))
 		{
@@ -124,12 +206,13 @@ void FPCGGraphExecutionInspection::StoreInspectionData(const FPCGStack* InStack,
 		}
 	}
 
-	if (IsInspecting())
+	// Retain inspection data for nodes that are actively being viewport-edited or persistently marked for it.
+	if (IsInspecting() || (InNode->GetSettingsInterface() && (InNode->GetSettingsInterface()->IsTemporaryManualEditingEnabled() || InNode->GetSettingsInterface()->IsMarkedForManualEditing())))
 	{
 		InInputData.MarkUsage(EPCGDataUsage::ComponentInspectionData);
 		InOutputData.MarkUsage(EPCGDataUsage::ComponentInspectionData);
 
-		auto StorePinInspectionDataFromNode = [](const FPCGStack* InStack, const TArray<TObjectPtr<UPCGPin>>& InPins, const FPCGDataCollection& InData, TMap<FPCGStack, FPCGDataCollection>& InOutInspectionCache)
+		auto StorePinInspectionDataFromNode = [](const FPCGStack* InStack, const TArray<TObjectPtr<UPCGPin>>& InPins, const FPCGDataCollection& InData, TMap<FPCGStack, TSharedPtr<FPCGDataCollection>>& InOutInspectionCache)
 		{
 			for (const UPCGPin* Pin : InPins)
 			{
@@ -145,19 +228,19 @@ void FPCGGraphExecutionInspection::StoreInspectionData(const FPCGStack* InStack,
 				// Implementation note: since static subgraphs actually are visited twice and the second time the input doesn't match the input pins, we don't clear the data.
 				if (!PinDataCollection.TaggedData.IsEmpty())
 				{
-					if (FPCGDataCollection* CollectionInCache = InOutInspectionCache.Find(Stack))
+					if (TSharedPtr<FPCGDataCollection>* CollectionInCache = InOutInspectionCache.Find(Stack))
 					{
-						(*CollectionInCache) += PinDataCollection;
+						*(*CollectionInCache) += PinDataCollection;
 					}
 					else
 					{
-						InOutInspectionCache.Add(Stack, PinDataCollection);
+						InOutInspectionCache.Add(Stack, MakeShared<FPCGDataCollection>(MoveTemp(PinDataCollection)));
 					}
 				}
 			}
 		};
 
-		auto StorePinInspectionData = [InStack, InNode, &StorePinInspectionDataFromNode](const TArray<TObjectPtr<UPCGPin>>& InPins, const FPCGDataCollection& InData, TMap<FPCGStack, FPCGDataCollection>& InOutInspectionCache)
+		auto StorePinInspectionData = [InStack, InNode, &StorePinInspectionDataFromNode](const TArray<TObjectPtr<UPCGPin>>& InPins, const FPCGDataCollection& InData, TMap<FPCGStack, TSharedPtr<FPCGDataCollection>>& InOutInspectionCache)
 		{
 			FPCGStack Stack = *InStack;
 
@@ -169,7 +252,7 @@ void FPCGGraphExecutionInspection::StoreInspectionData(const FPCGStack* InStack,
 			StorePinInspectionDataFromNode(&Stack, InPins, InData, InOutInspectionCache);
 		};
 
-		FWriteScopeLock Lock(InspectionCacheLock);
+		PCG::TUniqueScopeLock WriteLock(InspectionCacheLock);
 
 		// Special case: if we have a static (embedded) subgraph, then the actual data inputs (not params) of the subgraph will be on the input node.
 		// Considering we don't allow inspection on input pins of the input node, then we can move that data up the chain.
@@ -191,22 +274,49 @@ void FPCGGraphExecutionInspection::StoreInspectionData(const FPCGStack* InStack,
 		StorePinInspectionData(InNode->GetInputPins(), InInputData, InspectionCache);
 		StorePinInspectionData(InNode->GetOutputPins(), InOutputData, InspectionCache);
 	}
+#endif // WITH_EDITOR
 }
 
-const FPCGDataCollection* FPCGGraphExecutionInspection::GetInspectionData(const FPCGStack& InStack) const
+#if WITH_EDITOR
+
+bool FPCGGraphExecutionInspection::InspectData(const FPCGStack& InStack, TFunctionRef<void(const FPCGDataCollection&)> InspectFunc) const
 {
-	FReadScopeLock Lock(InspectionCacheLock);
-	return InspectionCache.Find(InStack);
+	PCG::TSharedScopeLock ReadLock(InspectionCacheLock);
+	if (const TSharedPtr<FPCGDataCollection>* DataPtr = InspectionCache.Find(InStack))
+	{
+		if(const FPCGDataCollection* Data = DataPtr->Get())
+		{
+			InspectFunc(*Data);
+			return true;
+		}
+	}
+
+	return false;
+}
+
+TSharedPtr<FPCGInspectionData> FPCGGraphExecutionInspection::GetInspectionDataPtr(const FPCGStack& InStack) const
+{
+	TSharedPtr<FPCGInspectionData> InspectionDataPtr;
+
+	PCG::TSharedScopeLock ReadLock(InspectionCacheLock);
+	if (const TSharedPtr<FPCGDataCollection>* DataPtr = InspectionCache.Find(InStack); DataPtr && DataPtr->IsValid())
+	{
+		// Only allocate FPCGInspectionData if we found some data to return to avoid creating FGCObjects for nothing
+		InspectionDataPtr = MakeShared<FPCGInspectionData>();
+		InspectionDataPtr->Data = *DataPtr;
+	}
+
+	return InspectionDataPtr;
 }
 
 void FPCGGraphExecutionInspection::ClearInspectionData(bool bClearPerNodeExecutionData)
 {
 	{
-		FWriteScopeLock Lock(InspectionCacheLock);
+		PCG::TUniqueScopeLock WriteLock(InspectionCacheLock);
 
-		for (TPair<FPCGStack, FPCGDataCollection>& Entry : InspectionCache)
+		for (TPair<FPCGStack, TSharedPtr<FPCGDataCollection>>& Entry : InspectionCache)
 		{
-			Entry.Value.ClearUsage(EPCGDataUsage::ComponentInspectionData);
+			Entry.Value->ClearUsage(EPCGDataUsage::ComponentInspectionData);
 		}
 
 		InspectionCache.Reset();
@@ -215,31 +325,38 @@ void FPCGGraphExecutionInspection::ClearInspectionData(bool bClearPerNodeExecuti
 	if (bClearPerNodeExecutionData)
 	{
 		{
-			FWriteScopeLock Lock(NodeToStacksThatProducedDataLock);
+			PCG::TUniqueScopeLock WriteLock(NodeToStacksThatProducedDataLock);
 			NodeToStacksThatProducedData.Reset();
 		}
 
-		{
-			FWriteScopeLock Lock(NodeToStacksInWhichNodeExecutedLock);
-			NodeToStacksInWhichNodeExecuted.Reset();
-		}
+		ClearExecutedNodeData();
 
 		{
-			FWriteScopeLock Lock(NodeToStackToInactivePinMaskLock);
+			PCG::TUniqueScopeLock WriteLock(NodeToStackToInactivePinMaskLock);
 			NodeToStackToInactivePinMask.Reset();
 		}
 
 		{
-			FWriteScopeLock Lock(NodeToStacksTriggeringGPUTransfersLock);
+			PCG::TUniqueScopeLock WriteLock(NodeToStacksTriggeringGPUTransfersLock);
 			NodeToStacksTriggeringGPUUploads.Reset();
 			NodeToStacksTriggeringGPUReadbacks.Reset();
+		}
+
+		{
+			PCG::TUniqueScopeLock WriteLock(NodeToStacksWithOverridesAppliedLock);
+			NodeToStacksWithOverridesApplied.Reset();
+		}
+
+		{
+			PCG::TUniqueScopeLock WriteLock(ResolvedDeltasLock);
+			ResolvedDeltas.Reset();
 		}
 	}
 }
 
 bool FPCGGraphExecutionInspection::HasNodeProducedData(const UPCGNode* InNode, const FPCGStack& Stack) const
 {
-	FReadScopeLock Lock(NodeToStacksThatProducedDataLock);
+	PCG::TSharedScopeLock ReadLock(NodeToStacksThatProducedDataLock);
 
 	const TSet<FPCGStack>* StacksThatProducedData = NodeToStacksThatProducedData.Find(InNode);
 
@@ -253,7 +370,7 @@ void FPCGGraphExecutionInspection::NotifyGPUToCPUReadback(const UPCGNode* InNode
 		return;
 	}
 
-	FWriteScopeLock Lock(NodeToStacksTriggeringGPUTransfersLock);
+	PCG::TUniqueScopeLock WriteLock(NodeToStacksTriggeringGPUTransfersLock);
 	NodeToStacksTriggeringGPUReadbacks.FindOrAdd(InNode).Add(*InStack);
 }
 
@@ -264,31 +381,64 @@ void FPCGGraphExecutionInspection::NotifyCPUToGPUUpload(const UPCGNode* InNode, 
 		return;
 	}
 
-	FWriteScopeLock Lock(NodeToStacksTriggeringGPUTransfersLock);
+	PCG::TUniqueScopeLock WriteLock(NodeToStacksTriggeringGPUTransfersLock);
 	NodeToStacksTriggeringGPUUploads.FindOrAdd(InNode).Add(*InStack);
 }
 
 bool FPCGGraphExecutionInspection::DidNodeTriggerGPUToCPUReadback(const UPCGNode* InNode, const FPCGStack& Stack) const
 {
-	FReadScopeLock Lock(NodeToStacksTriggeringGPUTransfersLock);
+	PCG::TSharedScopeLock ReadLock(NodeToStacksTriggeringGPUTransfersLock);
 	const TSet<FPCGStack>* FoundStacks = NodeToStacksTriggeringGPUReadbacks.Find(InNode);
 	return FoundStacks && FoundStacks->Contains(Stack);
 }
 
 bool FPCGGraphExecutionInspection::DidNodeTriggerCPUToGPUUpload(const UPCGNode* InNode, const FPCGStack& Stack) const
 {
-	FReadScopeLock Lock(NodeToStacksTriggeringGPUTransfersLock);
+	PCG::TSharedScopeLock ReadLock(NodeToStacksTriggeringGPUTransfersLock);
 	const TSet<FPCGStack>* FoundStacks = NodeToStacksTriggeringGPUUploads.Find(InNode);
 	return FoundStacks && FoundStacks->Contains(Stack);
 }
 
+void FPCGGraphExecutionInspection::NotifyDataOverridesApplied(const UPCGNode* InNode, const FPCGStack* InStack) const
+{
+	if (!ensure(InNode) || !ensure(InStack))
+	{
+		return;
+	}
+
+	PCG::TUniqueScopeLock WriteLock(NodeToStacksWithOverridesAppliedLock);
+	NodeToStacksWithOverridesApplied.FindOrAdd(InNode).Add(*InStack);
+}
+
+bool FPCGGraphExecutionInspection::NodeAppliedDataOverrides(const UPCGNode* InNode, const FPCGStack& Stack) const
+{
+	PCG::TSharedScopeLock ReadLock(NodeToStacksWithOverridesAppliedLock);
+	const TSet<FPCGStack>* FoundStacks = NodeToStacksWithOverridesApplied.Find(InNode);
+	return FoundStacks && FoundStacks->Contains(Stack);
+}
+
+void FPCGGraphExecutionInspection::NotifyDeltasResolved(const FPCGSourceDataStorageKey& InStorageKey, TArray<FPCGDeltaKey>&& InResolvedDeltas) const
+{
+	PCG::TUniqueScopeLock WriteLock(ResolvedDeltasLock);
+	ResolvedDeltas.Add(InStorageKey, MoveTemp(InResolvedDeltas));
+}
+
+bool FPCGGraphExecutionInspection::IsDeltaResolved(const FPCGSourceDataStorageKey& InStorageKey, const FPCGDeltaKey& InDeltaKey) const
+{
+	PCG::TSharedScopeLock ReadLock(ResolvedDeltasLock);
+	const TArray<FPCGDeltaKey>* Resolved = ResolvedDeltas.Find(InStorageKey);
+	return Resolved && Resolved->Contains(InDeltaKey);
+}
+
 void FPCGGraphExecutionInspection::AddReferencedObjects(FReferenceCollector& Collector)
 {
-	FReadScopeLock ReadLock(InspectionCacheLock);
+	PCG::TSharedScopeLock ReadLock(InspectionCacheLock);
 	for (auto& Pair : InspectionCache)
 	{
-		Pair.Value.AddReferences(Collector);
+		Pair.Value->AddReferences(Collector);
 	}
 }
 
 #endif // WITH_EDITOR
+
+#endif // PCG_PROFILING_ENABLED

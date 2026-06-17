@@ -57,7 +57,7 @@ namespace FLevelInstanceLevelStreamingUtils
 				Obj->SetFlags(RF_Transient);
 				Obj->ClearFlags(RF_Transactional);
 				return true;
-			}, true);
+			}, EGetObjectsFlags::IncludeNestedObjects);
 	}
 }
 
@@ -251,7 +251,7 @@ void ULevelStreamingLevelInstance::InitializeActors(const TArray<AActor*>& InAct
 								{
 									ResetLoaders(InObject->GetExternalPackage());
 								}
-							}, /*bIncludeNestedObjects*/ true);
+							}, EGetObjectsFlags::IncludeNestedObjects);
 						}
 					}
 
@@ -318,6 +318,20 @@ void ULevelStreamingLevelInstance::ResetLevelInstanceLoaders()
 	if (UWorld* OuterWorld = LoadedLevel ? LoadedLevel->GetTypedOuter<UWorld>() : nullptr)
 	{
 		UE_SCOPED_TIMER(*FString::Printf(TEXT("ULevelStreamingLevelInstance::ResetLevelInstanceLoaders(%s)"), *FPaths::GetBaseFilename(OuterWorld->GetPackage()->GetName())), LogLevelInstance, Log);
+		
+		// Reset loaders for objects outered to LoadedLevel before detaching the OuterWorld linker.
+		// ResetLoaders might trigger async loads, which can in turn cause further loads that require the OuterWorld linker to complete.
+		// This might happen, for example, when subobjects are replaced in PostLoad.
+		// If GC occurs between that replacement and the ResetLoaders call, the original object will be reloaded.
+		TArray<UObject*> PackagesToReset;
+		ForEachObjectWithOuter(LoadedLevel, [&PackagesToReset](UObject* InObject)
+		{
+			if (InObject && InObject->IsPackageExternal())
+			{
+				PackagesToReset.Add(InObject->GetExternalPackage());
+			}
+		}, EGetObjectsFlags::IncludeNestedObjects);
+		ResetLoaders(PackagesToReset);
 
 		FName PackageName = OuterWorld->GetPackage()->GetLoadedPath().GetPackageFName();
 		if (!ULevel::GetIsLevelPartitionedFromPackage(PackageName))
@@ -330,16 +344,6 @@ void ULevelStreamingLevelInstance::ResetLevelInstanceLoaders()
 			// DetachLoader allows releasing the lock on the file handle so level package can be saved.
 			LinkerLoad->DetachLoader();
 		}
-
-		TArray<UObject*> PackagesToReset;
-		ForEachObjectWithOuter(LoadedLevel, [&PackagesToReset](UObject* InObject)
-		{
-			if (InObject && InObject->IsPackageExternal())
-			{
-				PackagesToReset.Add(InObject->GetExternalPackage());
-			}
-		}, /*bIncludeNestedObjects*/ true);
-		ResetLoaders(PackagesToReset);
 
 		bResetLoadersCalled = true;
 	}
@@ -388,14 +392,14 @@ ULevelStreamingLevelInstance* ULevelStreamingLevelInstance::LoadInstance(ILevelI
 #if WITH_EDITOR
 	if (!ULevelInstanceSubsystem::CheckForLoop(LevelInstance))
 	{
-		UE_LOG(LogLevelInstance, Error, TEXT("Failed to load LevelInstance Actor '%s' because that would cause a loop. Run Map Check for more details."), *LevelInstanceActor->GetPathName());
+		UE_LOGF(LogLevelInstance, Error, "Failed to load LevelInstance Actor '%ls' because that would cause a loop. Run Map Check for more details.", *LevelInstanceActor->GetPathName());
 		return nullptr;
 	}
 
 	FPackagePath WorldAssetPath;
 	if (!FPackagePath::TryFromPackageName(LevelInstance->GetWorldAssetPackage(), WorldAssetPath) || !FPackageName::DoesPackageExist(WorldAssetPath))
 	{
-		UE_LOG(LogLevelInstance, Error, TEXT("Failed to load LevelInstance Actor '%s' because it refers to an invalid package ('%s'). Run Map Check for more details."), *LevelInstanceActor->GetPathName(), *LevelInstance->GetWorldAsset().GetLongPackageName());
+		UE_LOGF(LogLevelInstance, Error, "Failed to load LevelInstance Actor '%ls' because it refers to an invalid package ('%ls'). Run Map Check for more details.", *LevelInstanceActor->GetPathName(), *LevelInstance->GetWorldAsset().GetLongPackageName());
 		return nullptr;
 	}
 #endif
@@ -463,7 +467,7 @@ void ULevelStreamingLevelInstance::OnCurrentStateChanged(ELevelStreamingState In
 			{
 				FLevelInstanceLevelStreamingUtils::MarkObjectsInPackageAsTransientAndNonTransactional(InObject->GetPackage());
 			}
-		}, /*bIncludeNestedObjects*/ true);
+		}, EGetObjectsFlags::IncludeNestedObjects);
 
 		// Initialize Deferred (Async Actors)s
 		check(Level->bAlreadyMovedActors);
@@ -507,11 +511,11 @@ void ULevelStreamingLevelInstance::UnloadInstance(ULevelStreamingLevelInstance* 
 			if(Obj->HasAnyFlags(RF_Transactional))
 			{
 				bResetTrans = true;
-				UE_LOG(LogLevelInstance, Warning, TEXT("Found RF_Transactional object '%s' while unloading Level Instance."), *Obj->GetPathName());
+				UE_LOGF(LogLevelInstance, Warning, "Found RF_Transactional object '%ls' while unloading Level Instance.", *Obj->GetPathName());
 				return false;
 			}
 			return true;
-		}, /*bIncludeNestedObjects*/ true);
+		}, EGetObjectsFlags::IncludeNestedObjects);
 
 		LevelStreaming->GetWorld()->GetSubsystem<ULevelInstanceSubsystem>()->RemoveLevelsFromWorld({ LevelStreaming->GetLoadedLevel() }, bResetTrans);
 	}
@@ -566,21 +570,24 @@ void ULevelStreamingLevelInstance::OnLevelLoadedChanged(ULevel* InLevel)
 					OuterWorldPartition->OnActorReplacedEvent.AddUObject(this, &ULevelStreamingLevelInstance::OnActorReplacedEvent);
 				}
 
-				if (UWorldPartition* OwningWorldPartition = GetWorld()->GetWorldPartition(); OwningWorldPartition && OwningWorldPartition->IsStreamingEnabled())
+				if (!GetWorld()->IsGameWorld())
 				{
-					if (GDisableLevelInstanceEditorPartialLoading)
+					if (UWorldPartition* OwningWorldPartition = GetWorld()->GetWorldPartition(); OwningWorldPartition && OwningWorldPartition->IsStreamingEnabled())
 					{
+						if (GDisableLevelInstanceEditorPartialLoading)
+						{
+							OuterWorldPartition->bOverrideEnableStreamingInEditor = false;
+						}
+						else if (ILevelInstanceInterface* LevelInstance = LevelInstanceSubsystem->GetLevelInstance(LevelInstanceID))
+						{
+							OuterWorldPartition->bOverrideEnableStreamingInEditor = LevelInstance->SupportsPartialEditorLoading();
+						}
+					}
+					else
+					{
+						// Do not enable Streaming in Editor if Level Instance is not part of a World Partition/Streaming world
 						OuterWorldPartition->bOverrideEnableStreamingInEditor = false;
 					}
-					else if (ILevelInstanceInterface* LevelInstance = LevelInstanceSubsystem->GetLevelInstance(LevelInstanceID))
-					{
-						OuterWorldPartition->bOverrideEnableStreamingInEditor = LevelInstance->SupportsPartialEditorLoading();
-					}
-				}
-				else
-				{
-					// Do not enable Streaming in Editor if Level Instance is not part of a World Partition/Streaming world
-					OuterWorldPartition->bOverrideEnableStreamingInEditor = false;
 				}
 			}
 #endif

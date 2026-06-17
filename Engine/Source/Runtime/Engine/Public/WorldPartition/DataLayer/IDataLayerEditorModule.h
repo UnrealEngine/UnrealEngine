@@ -14,7 +14,7 @@ class UExternalDataLayerAsset;
 class IDataLayerEditorModule : public IModuleInterface
 {
 public:
-	virtual ~IDataLayerEditorModule() {}
+	virtual ~IDataLayerEditorModule() = default;
 	virtual bool AddActorToDataLayers(AActor* Actor, const TArray<UDataLayerInstance*>& DataLayers) = 0;
 	virtual void SetActorEditorContextCurrentExternalDataLayer(const UExternalDataLayerAsset* InExternalDataLayerAsset) = 0;
 };

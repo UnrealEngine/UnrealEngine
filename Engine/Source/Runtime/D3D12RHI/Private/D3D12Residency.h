@@ -40,6 +40,7 @@ THIRD_PARTY_INCLUDES_END
 
 #if ENABLE_RESIDENCY_MANAGEMENT
 extern bool GEnableResidencyManagement;
+extern bool GD3D12StartResourceResident;
 #endif
 
 struct FD3D12ResidencyHandle : public D3DX12Residency::ManagedObject
@@ -59,7 +60,7 @@ namespace D3DX12Residency
 #if DO_CHECK
 			Object.GPUObject = GPUObject;
 #endif
-			Object.Initialize(pResource, ObjectSize);
+			Object.Initialize(pResource, ObjectSize, 0, GD3D12StartResourceResident ? ManagedObject::RESIDENCY_STATUS::RESIDENT : ManagedObject::RESIDENCY_STATUS::EVICTED);
 		}
 	}
 #endif
@@ -107,6 +108,7 @@ namespace D3DX12Residency
 	{
 		if (GEnableResidencyManagement)
 		{
+			ResidencyManager.SetStartEvicted(!GD3D12StartResourceResident);
 			VERIFYD3D12RESULT(ResidencyManager.Initialize(Device, GPUIndex, Adapter, MaxLatency));
 		}
 	}

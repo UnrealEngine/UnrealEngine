@@ -98,6 +98,11 @@ void USequencerMixedAnimInstance::SetMixerTask(TSharedPtr<FAnimNextEvaluationTas
 	GetProxyOnGameThread<FSequencerMixedAnimInstanceProxy>().SetMixerTask(InEvalTask);
 }
 
+void USequencerMixedAnimInstance::StagePendingNotifyBatches(TArray<FSequencerMixerPendingNotifyBatch>&& InBatches)
+{
+	GetProxyOnGameThread<FSequencerMixedAnimInstanceProxy>().StagePendingNotifyBatches(MoveTemp(InBatches));
+}
+
 void FSequencerMixedAnimInstanceProxy::Initialize(UAnimInstance* InAnimInstance)
 {
 	FAnimInstanceProxy::Initialize(InAnimInstance);
@@ -248,6 +253,14 @@ void FSequencerMixedAnimInstanceProxy::UpdateAnimationNode(const FAnimationUpdat
 			UpdateInputProxy(CurrentSourceProxy, SourceContext);
 		}
 	}
+
+	// PreUpdateAnimation has already cleared NotifyQueue and PostUpdateAnimation has not
+	// yet dispatched: the only window where adds will survive to dispatch this frame.
+	for (FSequencerMixerPendingNotifyBatch& Batch : PendingNotifyBatches)
+	{
+		NotifyQueue.AddAnimNotifies(/*bSrcIsLeader=*/true, Batch.Notifies, Batch.Weight);
+	}
+	PendingNotifyBatches.Reset();
 }
 
 void FSequencerMixedAnimInstanceProxy::LinkSourcePose(UAnimInstance* InSourceInstance, FAnimInstanceProxy* InSourceProxy)
@@ -286,6 +299,11 @@ void FSequencerMixedAnimInstanceProxy::SetSourceAnimInstance(UAnimInstance* Sour
 void FSequencerMixedAnimInstanceProxy::SetMixerTask(TSharedPtr<FAnimNextEvaluationTask> InEvalTask)
 {
 	MixerTask = InEvalTask;
+}
+
+void FSequencerMixedAnimInstanceProxy::StagePendingNotifyBatches(TArray<FSequencerMixerPendingNotifyBatch>&& InBatches)
+{
+	PendingNotifyBatches = MoveTemp(InBatches);
 }
 
 namespace UE::MovieScene
@@ -342,13 +360,30 @@ namespace UE::MovieScene
 			TStrongObjectPtr<UAnimInstance> PreviousAnimInstance = InOutCachedValue.CachedAnimInstance.Pin();
 			if (PreviousAnimInstance && IsValid(PreviousAnimInstance.Get()) && PreviousAnimInstance->GetSkelMeshComponent() == Component)
 			{
-				Component->AnimScriptInstance = PreviousAnimInstance.Get();
+				bool bNeedsReInit = false;
+
+				if (Component->AnimScriptInstance != PreviousAnimInstance.Get())
+				{
+					Component->AnimScriptInstance = PreviousAnimInstance.Get();
+					bNeedsReInit = true;
+				}
+
 				InOutCachedValue.CachedAnimInstance.Reset();
-				if (Component->AnimScriptInstance && Component->GetSkeletalMeshAsset() && Component->AnimScriptInstance->CurrentSkeleton != Component->GetSkeletalMeshAsset()->GetSkeleton())
+
+				if (Component->AnimScriptInstance)
 				{
 					//the skeleton may have changed so need to recalc required bones as needed.
-					Component->AnimScriptInstance->CurrentSkeleton = Component->GetSkeletalMeshAsset()->GetSkeleton();
-					//Need at least RecalcRequiredbones and UpdateMorphTargetrs
+					if (Component->GetSkeletalMeshAsset() && Component->AnimScriptInstance->CurrentSkeleton != Component->GetSkeletalMeshAsset()->GetSkeleton())
+					{
+						Component->AnimScriptInstance->CurrentSkeleton = Component->GetSkeletalMeshAsset()->GetSkeleton();
+						bNeedsReInit = true;
+					}
+				}
+
+				if (bNeedsReInit)
+				{
+					// When Changing anim instances or skeletons, RecalcRequiredBones and UpdateMorphTargets need to be called, and InitializeAnimation needs to be called regardless, when changing script instances
+					// Playing montages does not work on uninitialized anim script instances with the EarlyOutMontageWhenUninitialized cvar enabled.
 					Component->InitializeAnimScriptInstance(true);
 				}
 			}
@@ -458,15 +493,16 @@ namespace UE::MovieScene
 			if (SequencerInstance)
 			{
 				SequencerInstance->SetMixerTask(MixerTask);
+
+				SequencerInstance->StagePendingNotifyBatches(
+					UMovieSceneAnimMixerSystem::ConsumeMixerNotifyBatches(Linker, SkeletalMeshComponent, Target));
 			}
 			else if (!AnimInstanceTarget->HasFiredWarningForTarget())
 			{
 				// Control rig also uses FAnimCustomInstanceHelper::BindToSkeletalMeshComponent to create an anim instance that it can use.
 				// If there is an existing animation blueprint specified on the skeletal mesh, that can cause this to fail when both the anim mixer and control rig try to bind to it.
-				UE_LOG(LogMovieSceneAnimMixer, Warning,
-				       TEXT(
-					       "Unable to bind anim mixer custom instance to skeletal mesh: %s on actor: %s. This is usually caused by a conflict with a control rig track. Currently it is unsupported to use the Sequenccer Anim Mixer with a Custom Anim Instance target and control rig tracks, if the actor has an animation blueprint assigned. Please remove one to resolve this issue."
-				       ), *SkeletalMeshComponent->GetName(), *SkeletalMeshComponent->GetOwner()->GetName())
+				UE_LOGF(LogMovieSceneAnimMixer, Warning,
+				       "Unable to bind anim mixer custom instance to skeletal mesh: %ls on actor: %ls. This is usually caused by a conflict with a control rig track. Currently it is unsupported to use the Sequenccer Anim Mixer with a Custom Anim Instance target and control rig tracks, if the actor has an animation blueprint assigned. Please remove one to resolve this issue.", *SkeletalMeshComponent->GetName(), *SkeletalMeshComponent->GetOwner()->GetName())
 				
 				// Don't print to the log every frame.
 				AnimInstanceTarget->SetHasFiredWarningForTarget(true);

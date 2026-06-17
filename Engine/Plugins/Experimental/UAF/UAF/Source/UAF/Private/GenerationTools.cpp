@@ -56,7 +56,7 @@ struct FCompareBoneIndexType
 		return false;
 	}
 
-	UE_LOG(LogAnimGenerationTools, VeryVerbose, TEXT("Generating CanonicalBoneSet for SkeletalMesh %s."), *SkeletalMesh->GetPathName());
+	UE_LOGF(LogAnimGenerationTools, VeryVerbose, "Generating CanonicalBoneSet for SkeletalMesh %ls.", *SkeletalMesh->GetPathName());
 
 	const FSkeletalMeshRenderData* SkelMeshRenderData = (SkeletalMeshComponent != nullptr)
 		? SkeletalMeshComponent->GetSkeletalMeshRenderData()
@@ -64,7 +64,7 @@ struct FCompareBoneIndexType
 
 	if (!SkelMeshRenderData)
 	{
-		UE_LOG(LogAnimGenerationTools, Warning, TEXT("Error generating CanonicalBoneSet for SkeletalMesh %s. No SkeletalMeshRenderData."), *SkeletalMesh->GetPathName());
+		UE_LOGF(LogAnimGenerationTools, Warning, "Error generating CanonicalBoneSet for SkeletalMesh %ls. No SkeletalMeshRenderData.", *SkeletalMesh->GetPathName());
 		return false;
 	}
 
@@ -398,7 +398,7 @@ void FGenerationTools::FixLODRequiredBones(const int32 NumLODs
 			{
 				MissingBones.Add(BoneIdx);
 
-				UE_LOG(LogAnimGenerationTools, Warning, TEXT("SkeletalMesh LOD %d does not contain bone [%s] required by LOD %d. Please update the skeletal mesh asset [%s] or its corresponding LOD settings asset.")
+				UE_LOGF(LogAnimGenerationTools, Warning, "SkeletalMesh LOD %d does not contain bone [%ls] required by LOD %d. Please update the skeletal mesh asset [%ls] or its corresponding LOD settings asset."
 					, LODIndex - 1
 					, *GetBoneNameSafe(SkeletalMesh, BoneIdx)
 					, LODIndex
@@ -445,7 +445,7 @@ void FGenerationTools::FixLODRequiredBones(const int32 NumLODs
 		if (bPrevSmaller == false)
 		{
 			bCanGenerateSingleBonesList = false;
-			UE_LOG(LogAnimGenerationTools, Warning, TEXT("SkeletalMesh %s canonical ordered bone set can not be stored as single bones list. LOD %d does not contain all the bones of LOD %d"), *SkeletalMesh->GetPathName(), LODIndex, LODIndex - 1);
+			UE_LOGF(LogAnimGenerationTools, Warning, "SkeletalMesh %ls canonical ordered bone set can not be stored as single bones list. LOD %d does not contain all the bones of LOD %d", *SkeletalMesh->GetPathName(), LODIndex, LODIndex - 1);
 			break;
 		}
 
@@ -454,7 +454,7 @@ void FGenerationTools::FixLODRequiredBones(const int32 NumLODs
 			if (LODData.ExcludedBones.Contains(*LODExcludedBonesIt) == false)
 			{
 				bCanGenerateSingleBonesList = false;
-				UE_LOG(LogAnimGenerationTools, Warning, TEXT("SkeletalMesh %s canonical ordered bone set can not be stored in LOD order. LOD %d does not contain all the bones of LOD %d, like e.g. '%s'."), *SkeletalMesh->GetPathName(), LODIndex, LODIndex - 1, *GetBoneNameSafe(SkeletalMesh, *LODExcludedBonesIt));
+				UE_LOGF(LogAnimGenerationTools, Warning, "SkeletalMesh %ls canonical ordered bone set can not be stored in LOD order. LOD %d does not contain all the bones of LOD %d, like e.g. '%ls'.", *SkeletalMesh->GetPathName(), LODIndex, LODIndex - 1, *GetBoneNameSafe(SkeletalMesh, *LODExcludedBonesIt));
 				break;
 			}
 		}
@@ -508,7 +508,7 @@ void FGenerationTools::FixLODRequiredBones(const int32 NumLODs
 			if (ParentIndexAtOrderedBoneList >= i)
 			{
 				bCanFastPath = false;
-				UE_LOG(LogAnimGenerationTools, Warning, TEXT("Warning : SkeletalMesh [%s] has an invalid LOD setup."), *SkeletalMesh->GetPathName());
+				UE_LOGF(LogAnimGenerationTools, Warning, "Warning : SkeletalMesh [%ls] has an invalid LOD setup.", *SkeletalMesh->GetPathName());
 				break;
 			}
 		}
@@ -571,7 +571,7 @@ void FGenerationTools::FixLODRequiredBones(const int32 NumLODs
 		{
 			if (Socket->bForceAlwaysAnimated == false)
 			{
-				UE_LOG(LogSkeletalMesh, Warning, TEXT("SkeletalMesh %s canonical ordered bone set can not be stored as single bones list. Socket [%s] is not set to always animate."), *SkeletalMesh->GetPathName(), *Socket->GetName());
+				UE_LOGF(LogSkeletalMesh, Warning, "SkeletalMesh %ls canonical ordered bone set can not be stored as single bones list. Socket [%ls] is not set to always animate.", *SkeletalMesh->GetPathName(), *Socket->GetName());
 				bAllSocketsAlwaysAnimate = false;
 			}
 		}
@@ -976,12 +976,12 @@ namespace UE::UAF::Tools::ConsoleCommands
 
 					if (FGenerationTools::GenerateReferencePose(nullptr, SkeletalMesh, OutAnimationReferencePose))
 					{
-						UE_LOG(LogAnimGenerationTools, VeryVerbose, TEXT("[%d of %d] SkeletalMesh %s BoneReferencePose generated."), Idx + 1, NumAssets, *SkeletalMesh->GetPathName());
+						UE_LOGF(LogAnimGenerationTools, VeryVerbose, "[%d of %d] SkeletalMesh %ls BoneReferencePose generated.", Idx + 1, NumAssets, *SkeletalMesh->GetPathName());
 					}
 				}
 				else
 				{
-					UE_LOG(LogAnimGenerationTools, VeryVerbose, TEXT("[%d of %d] SkeletalMesh is null. Asset : %s could not be loaded."), Idx + 1, NumAssets, *Assets[Idx].AssetName.ToString());
+					UE_LOGF(LogAnimGenerationTools, VeryVerbose, "[%d of %d] SkeletalMesh is null. Asset : %ls could not be loaded.", Idx + 1, NumAssets, *Assets[Idx].AssetName.ToString());
 				}
 			}
 		}

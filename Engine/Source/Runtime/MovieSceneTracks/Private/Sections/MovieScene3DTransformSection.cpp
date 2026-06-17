@@ -812,7 +812,8 @@ EMovieSceneChannelProxyType UMovieScene3DTransformSection::CacheChannelProxy()
 				{
 					if (WeakConstraint.IsValid())
 					{
-						FString ParentStr; WeakConstraint->GetLabel().Split(TEXT("."), &ParentStr, nullptr);
+						constexpr TCHAR ParentChildDelimiter[] = TEXT("|");
+						FString ParentStr; WeakConstraint->GetLabel().Split(ParentChildDelimiter, &ParentStr, nullptr);
 						if (!ParentStr.IsEmpty())
 						{
 							return ParentStr;
@@ -1159,6 +1160,16 @@ TArray<FConstraintAndActiveChannel>& UMovieScene3DTransformSection::GetConstrain
 	return EmptyChannels;
 }
 
+const TArray<FConstraintAndActiveChannel>& UMovieScene3DTransformSection::GetConstraintsChannels() const
+{
+	static TArray< FConstraintAndActiveChannel> EmptyChannels;
+	if (Constraints)
+	{
+		return Constraints->ConstraintsChannels;
+	}
+	return EmptyChannels;
+}
+
 void UMovieScene3DTransformSection::PostLoad()
 {
 	Super::PostLoad();
@@ -1200,7 +1211,7 @@ void UMovieScene3DTransformSection::AddConstraintChannel(UTickableConstraint* In
 
 		//make copy that we can spawn if it doesn't exist
 		//the rename changes the outer to this section (from any actor manager)
-		InConstraint->Rename(nullptr, this, REN_DontCreateRedirectors);
+		InConstraint->Rename(nullptr, this, REN_DontCreateRedirectors | REN_AllowPackageLinkerMismatch);
 	
 		CacheChannelProxy();
 

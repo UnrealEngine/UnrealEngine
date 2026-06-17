@@ -40,10 +40,9 @@ AAvaViewportDataActor* UAvaViewportDataSubsystem::GetDataActor()
 	{
 		DataActorWeak.Reset();
 
-		for (AAvaViewportDataActor* Actor : TActorRange<AAvaViewportDataActor>(GetWorld()))
+		if (auto It = TActorIterator<AAvaViewportDataActor>(GetWorld()); It)
 		{
-			DataActor = Actor;
-			break;
+			DataActor = *It;
 		}
 
 		if (!DataActor)
@@ -68,5 +67,6 @@ AAvaViewportDataActor* UAvaViewportDataSubsystem::GetDataActor()
 bool UAvaViewportDataSubsystem::DoesSupportWorldType(const EWorldType::Type InWorldType) const
 {
 	return InWorldType == EWorldType::Editor
-		|| InWorldType == EWorldType::Inactive;
+		|| InWorldType == EWorldType::Inactive
+		|| InWorldType == EWorldType::PIE;
 }

@@ -55,7 +55,7 @@ namespace UnixStdinTerminal
 
 			CmdBuffer[CmdBufferLen] = 0;
 
-			UE_LOG(LogCore, Log, TEXT("Execute Command:'%s'\n"), ANSI_TO_TCHAR(CmdBuffer));
+			UE_LOGF(LogCore, Log, "Execute Command:'%ls'\n", ANSI_TO_TCHAR(CmdBuffer));
 			GEngine->DeferredCommands.Add(ANSI_TO_TCHAR(CmdBuffer));
 		}
 
@@ -79,6 +79,7 @@ void CommonUnixCrashHandler(const FGenericCrashContext& GenericContext)
 
 	// better than having mutable fields?
 	const_cast< FUnixCrashContext& >(Context).CaptureStackTrace(Context.ErrorFrame);
+	const_cast< FUnixCrashContext& >(Context).CaptureAllThreadContexts();
 	if (GLog)
 	{
 		GLog->Panic();

@@ -74,7 +74,7 @@ void FSyncPointWatcher::ProcessPendingCapture(const FPendingCaptureData& Data)
 					break;
 				}
 
-				constexpr float SleepTimeSeconds = 50 * 1E-6;
+				constexpr float SleepTimeSeconds = 50 * 1E-6f;
 				FPlatformProcess::SleepNoStats(SleepTimeSeconds);
 			}
 
@@ -135,7 +135,7 @@ void FSyncPointWatcher::WaitForAllPendingTasksToComplete()
 	// Clean up completed tasks.
 	while (PendingCaptureFramesCount > 0)
 	{
-		FPlatformProcess::SleepNoStats(50e-6);
+		FPlatformProcess::SleepNoStats(50e-6f);
 	}
 }
 
@@ -147,7 +147,7 @@ void FSyncPointWatcher::WaitForSinglePendingTaskToComplete()
 		// Wait for at least one frame to be completed
 		while (PendingCaptureFramesCount.load() >= PendingSnapshot)
 		{
-			FPlatformProcess::SleepNoStats(50e-6);
+			FPlatformProcess::SleepNoStats(50e-6f);
 		}
 	}
 }

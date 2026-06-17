@@ -29,8 +29,8 @@ void FToolkitStyle::Initialize()
 	
 	FToolkitWidgetStyle Style;
 
-	Style.SetTitleBackgroundBrush(FSlateRoundedBoxBrush(FStyleColors::Header, 0.f, FLinearColor(0, 0, 0, .8), 0))
-		 .SetToolDetailsBackgroundBrush( FSlateRoundedBoxBrush(FStyleColors::Background, 0.f, FLinearColor(0, 0, 0, .8), 0))
+	Style.SetTitleBackgroundBrush(FSlateRoundedBoxBrush(FStyleColors::Header, 0.f, FLinearColor(0, 0, 0, .8f), 0))
+		 .SetToolDetailsBackgroundBrush( FSlateRoundedBoxBrush(FStyleColors::Background, 0.f, FLinearColor(0, 0, 0, .8f), 0))
 		 .SetTitleForegroundColor(FStyleColors::Foreground)
 		 .SetTitlePadding(FMargin(16.f, 4.f))
 	 	 .SetTitleFont(FCoreStyle::GetDefaultFontStyle("Bold", 10))

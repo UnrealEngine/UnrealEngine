@@ -216,13 +216,7 @@ void UK2Node_InputAxisKeyEvent::ExpandNode(FKismetCompilerContext& CompilerConte
 	// Widget blueprints require the bAutomaticallyRegisterInputOnConstruction to be set to true in order to receive callbacks
 	if (GetBlueprint()->ShouldAutomaticallyRegisterInputOnConstruction())
 	{
-		CompilerContext.AddPostCDOCompiledStep([](const UObject::FPostCDOCompiledContext& Context, UObject* NewCDO)
-		{
-			if (UUserWidget* Widget = Cast<UUserWidget>(NewCDO))
-			{
-				Widget->bAutomaticallyRegisterInputOnConstruction = true;	
-			}
-		});	
+		CompilerContext.SetAutomaticallyRegisterInputEvents(true);
 	}
 }
 

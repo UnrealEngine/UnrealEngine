@@ -322,27 +322,44 @@ namespace MetaHumanBatchMenuExtension
 		BatchOperation->RunProcess(BatchContext);
 	}
 
-	/** If one performance asset is selected, check performance is processed */
+	/** Can export from multiple performances if they are all the same time and processed */
 	bool CanExportFromPerformance(const FToolMenuContext& InContext)
 	{
+		bool bCanExport = false;
+
 		if (const UContentBrowserAssetContextMenuContext* Context = UContentBrowserAssetContextMenuContext::FindContextWithAssets(InContext))
 		{
 			TArray<FAssetData> SelectedAssets =  Context->GetSelectedAssetsOfType(UMetaHumanPerformance::StaticClass());
 
-			if (SelectedAssets.Num() == 1)
+			bCanExport = !SelectedAssets.IsEmpty();
+
+			EDataInputType InputType = EDataInputType::DepthFootage; // These need defaults, although never actually used, to satisfy compiler warning!
+			bool bFaceTracking = false;
+			bool bBodyTracking = false;
+
+			for (int32 Index = 0; Index < SelectedAssets.Num() && bCanExport; ++Index)
 			{
-				if (UMetaHumanPerformance* Performance = Cast<UMetaHumanPerformance>(SelectedAssets[0].GetAsset()))
+				if (UMetaHumanPerformance* Performance = Cast<UMetaHumanPerformance>(SelectedAssets[Index].GetAsset()))
 				{
-					return Performance->CanExportAnimation();
+					if (Index == 0)
+					{
+						InputType = Performance->InputType;
+						bFaceTracking = Performance->bFaceTracking;
+						bBodyTracking = Performance->bBodyTracking;
+					}
+
+					bCanExport = Performance->CanExportAnimation() && Performance->InputType == InputType && Performance->bFaceTracking == bFaceTracking && Performance->bBodyTracking == bBodyTracking;
+
+					bCanExport = Performance->InputType == EDataInputType::Audio; // Only allow audio performances for now. Allowing other types will require an overhaul of the export settings used
 				}
-			}
-			else
-			{
-				return true;
+				else
+				{
+					bCanExport = false;
+				}
 			}
 		}
 
-		return false;
+		return bCanExport;
 	}
 
 	/** Fill the sound wave process performance submenu */
@@ -385,7 +402,7 @@ namespace MetaHumanBatchMenuExtension
 		ExportASAction.CanExecuteAction = FToolMenuCanExecuteAction::CreateStatic(&MetaHumanBatchMenuExtension::CanExportFromPerformance);
 		Section.AddMenuEntry("MetaHumanPerformance_ExportAS", 
 			LOCTEXT("MetaHumanPerformance_ExportAS", "Export Anim Sequences"), 
-			LOCTEXT("MetaHumanPerformance_ExportASTooltip", "Export animation sequences from processed performance"),
+			LOCTEXT("MetaHumanPerformance_ExportASTooltip", "Export animation sequences from processed audio performance"),
 			FSlateIcon(TEXT("MetaHumanPerformanceStyle"), TEXT("Performance.ExportAnimation"), TEXT("Performance.ExportAnimation")),
 			ExportASAction);
 
@@ -394,7 +411,7 @@ namespace MetaHumanBatchMenuExtension
 		ExportLSAction.CanExecuteAction = FToolMenuCanExecuteAction::CreateStatic(&MetaHumanBatchMenuExtension::CanExportFromPerformance);
 		Section.AddMenuEntry("MetaHumanPerformance_ExportLS", 
 			LOCTEXT("MetaHumanPerformance_ExportLS", "Export Level Sequences"), 
-			LOCTEXT("MetaHumanPerformance_ExportLSTooltip", "Export level sequences from processed performance"),
+			LOCTEXT("MetaHumanPerformance_ExportLSTooltip", "Export level sequences from processed audio performance"),
 			FSlateIcon(TEXT("MetaHumanPerformanceStyle"), TEXT("Performance.ExportLevelSequence"), TEXT("Performance.ExportLevelSequence")),
 			ExportLSAction);
 	}

@@ -693,13 +693,13 @@ void FQuadricSkeletalMeshReduction::ConvertToFSkinnedSkeletalMesh(
 		// Report any error with invalid bone weights
 		if (!bHasValidBoneWeights && !SkipSection(SectionIndex))
 		{
-			UE_LOG(LogSkeletalMeshReduction, Warning, TEXT("Building LOD %d - Encountered non normalized vertex weights in source. %s"), LODIndex, *SkeletalMeshName);
+			UE_LOGF(LogSkeletalMeshReduction, Warning, "Building LOD %d - Encountered non normalized vertex weights in source. %ls", LODIndex, *SkeletalMeshName);
 		}
 	}
 
 	if (NumBadNTBSpace > 0)
 	{
-		UE_LOG(LogSkeletalMeshReduction, Warning, TEXT("There were NaNs in the Tangent Space of %d source model vertices. %s"), NumBadNTBSpace, *SkeletalMeshName);
+		UE_LOGF(LogSkeletalMeshReduction, Warning, "There were NaNs in the Tangent Space of %d source model vertices. %ls", NumBadNTBSpace, *SkeletalMeshName);
 	}
 
 	// -- Make the index buffer; skipping the "SkipSections"
@@ -1199,7 +1199,7 @@ float FQuadricSkeletalMeshReduction::SimplifyMesh( const FSkeletalMeshOptimizati
 
 	if (PercentNMEdges != 0.f)
 	{ 
-		UE_LOG(LogSkeletalMeshReduction, Log, TEXT("%s-percent of edges are shared by more than two triangles, these may cause problems."),  *PrettyPercentNMEdges);
+		UE_LOGF(LogSkeletalMeshReduction, Log, "%ls-percent of edges are shared by more than two triangles, these may cause problems.",  *PrettyPercentNMEdges);
 	}
 	// Add additional control parameters to the simplifier.
 
@@ -1823,6 +1823,8 @@ bool FQuadricSkeletalMeshReduction::ReduceSkeletalLODModel( const FSkeletalMeshL
 	};
 	const uint32 SrcNumTriangles = GetLODModelTriangleCount(SrcModel);
 
+	const int32 MaxBonesPerVert = FMath::Clamp(Settings.MaxBonesPerVertex, 0, MAX_TOTAL_INFLUENCES);
+	
 	// Parameters for Simplification etc
 	const bool bUseVertexPercentCriterion   = ((Settings.TerminationCriterion == SMTC_NumOfVerts     || Settings.TerminationCriterion == SMTC_TriangleOrVert) && (Settings.NumOfVertPercentage < 1.f || Settings.MaxNumOfVertsPercentage < SrcNumVerts)) ;
 	const bool bUseTrianglePercentCriterion = ((Settings.TerminationCriterion == SMTC_NumOfTriangles || Settings.TerminationCriterion == SMTC_TriangleOrVert) && (Settings.NumOfTrianglesPercentage < 1.f || Settings.MaxNumOfTrianglesPercentage < SrcNumTriangles));
@@ -1831,13 +1833,13 @@ bool FQuadricSkeletalMeshReduction::ReduceSkeletalLODModel( const FSkeletalMeshL
 	const bool bUseMaxTriangleCriterion = ((Settings.TerminationCriterion == SMTC_AbsNumOfTriangles || Settings.TerminationCriterion == SMTC_AbsTriangleOrVert) && Settings.MaxNumOfTriangles < INT32_MAX);
 
 	const bool bProcessGeometry      = (bUseTrianglePercentCriterion || bUseVertexPercentCriterion || bUseMaxTriangleCriterion || bUseMaxVertexCriterion);
-	const bool bProcessBones         = (Settings.MaxBonesPerVertex < MAX_TOTAL_INFLUENCES);
+	const bool bProcessBones         = (MaxBonesPerVert < MAX_TOTAL_INFLUENCES);
 	
 	bool bOptimizeMesh         = (bProcessGeometry || bProcessBones);
 
 	if (bOptimizeMesh)
 	{
-		UE_LOG(LogSkeletalMeshReduction, Log, TEXT("Reducing skeletal mesh for LOD %d "), LODIndex);
+		UE_LOGF(LogSkeletalMeshReduction, Log, "Reducing skeletal mesh for LOD %d ", LODIndex);
 	}
 	
 	// Generate a single skinned mesh form the SrcModel.  This mesh has per-vertex tangent space.
@@ -1857,28 +1859,21 @@ bool FQuadricSkeletalMeshReduction::ReduceSkeletalLODModel( const FSkeletalMeshL
 			// Add specialized weights for verts associated with "important" bones or sections
 			UpdateSpecializedVertWeights(PrioritizedFeatures, VertToOriginalSectionId, SkinnedSkeletalMesh);
 
-
-			// Capture the UV bounds from the source mesh.
-
-			FVector2f  UVBounds[2 * SkeletalSimplifier::MeshVertType::BasicAttrContainerType::NumUVs];
-			ComputeUVBounds(SkinnedSkeletalMesh, UVBounds);
-
+			if (bProcessGeometry)
 			{
+				// Capture the UV bounds from the source mesh.
+				FVector2f  UVBounds[2 * SkeletalSimplifier::MeshVertType::BasicAttrContainerType::NumUVs];
+				ComputeUVBounds(SkinnedSkeletalMesh, UVBounds);
+			
 				// Use the bone-aware simplifier
-
 				SimplifyMesh(Settings, Bounds, SkinnedSkeletalMesh);
+
+				// Clamp the UVs of the simplified mesh to match the source mesh.
+				ClampUVBounds(UVBounds, SkinnedSkeletalMesh);
 			}
 
-			// Clamp the UVs of the simplified mesh to match the source mesh.
-
-			ClampUVBounds(UVBounds, SkinnedSkeletalMesh);
-
-
 			// Reduce the number of bones per-vert
-
-			const int32 MaxBonesPerVert = FMath::Clamp(Settings.MaxBonesPerVertex, 0, MAX_TOTAL_INFLUENCES);
-
-			if (MaxBonesPerVert < MAX_TOTAL_INFLUENCES)
+			if (bProcessBones)
 			{
 				TrimBonesPerVert(SkinnedSkeletalMesh, MaxBonesPerVert);
 			}
@@ -1910,7 +1905,7 @@ bool FQuadricSkeletalMeshReduction::ReduceSkeletalLODModel( const FSkeletalMeshL
 					Settings.MaxNumOfVerts = FMath::Max(Settings.MaxNumOfVerts - ExcessVerts, (uint32)6);
 				}
 
-				UE_LOG(LogSkeletalMeshReduction, Log, TEXT("Chunking to limit unique bones per section generated additional vertices - continuing simplification of LOD %d "), LODIndex);
+				UE_LOGF(LogSkeletalMeshReduction, Log, "Chunking to limit unique bones per section generated additional vertices - continuing simplification of LOD %d ", LODIndex);
 				ConvertToFSkinnedSkeletalMesh(SrcModel, BoneMatrices, LODIndex, SkinnedSkeletalMesh, SkeletalMeshName, VertexAttributeInfos);
 			}
 			else

@@ -5,7 +5,9 @@
 
 #if SUPPORTS_IMAGE_UTILS_1_0
 	#include "Apple/ApplePlatformMisc.h"
-	#include "Async/Async.h"
+	#include "Apple/ScopeAutoreleasePool.h"
+
+#include "Async/Async.h"
 	#include "Engine/Texture2D.h"
 
 	#import <CoreImage/CIContext.h>
@@ -278,8 +280,9 @@ TSharedPtr<FAppleImageUtilsConversionTaskBase, ESPMode::ThreadSafe> FAppleImageU
 		ConversionTask->MarkComplete();
 	});
 	return ConversionTask;
-#endif
+#else
 	return MakeShared<FAppleImageUtilsFailedConversionTask, ESPMode::ThreadSafe>(TEXT("ConvertToJPEG requires iOS 10.0+ or macOS 10.12+"));
+#endif
 }
 
 TSharedPtr<FAppleImageUtilsConversionTaskBase, ESPMode::ThreadSafe> FAppleImageUtilsPlugin::ConvertToHEIF(UTexture* SourceImage, int32 Quality, bool bWantColor, bool bUseGpu, float Scale, ETextureRotationDirection Rotate)
@@ -309,8 +312,9 @@ TSharedPtr<FAppleImageUtilsConversionTaskBase, ESPMode::ThreadSafe> FAppleImageU
 		ConversionTask->MarkComplete();
 	});
 	return ConversionTask;
-#endif
+#else
 	return MakeShared<FAppleImageUtilsFailedConversionTask, ESPMode::ThreadSafe>(TEXT("ConvertToHEIF requires iOS 11.0+ or macOS 10.13.4+"));
+#endif
 }
 
 TSharedPtr<FAppleImageUtilsConversionTaskBase, ESPMode::ThreadSafe> FAppleImageUtilsPlugin::ConvertToPNG(UTexture* SourceImage, bool bWantColor, bool bUseGpu, float Scale, ETextureRotationDirection Rotate)
@@ -340,8 +344,9 @@ TSharedPtr<FAppleImageUtilsConversionTaskBase, ESPMode::ThreadSafe> FAppleImageU
 		ConversionTask->MarkComplete();
 	});
 	return ConversionTask;
-#endif
+#else
 	return MakeShared<FAppleImageUtilsFailedConversionTask, ESPMode::ThreadSafe>(TEXT("ConvertToPNG requires iOS 11.0+ or macOS 10.13.4+"));
+#endif
 }
 
 TSharedPtr<FAppleImageUtilsConversionTaskBase, ESPMode::ThreadSafe> FAppleImageUtilsPlugin::ConvertToTIFF(UTexture* SourceImage, bool bWantColor, bool bUseGpu, float Scale, ETextureRotationDirection Rotate)
@@ -371,8 +376,9 @@ TSharedPtr<FAppleImageUtilsConversionTaskBase, ESPMode::ThreadSafe> FAppleImageU
 		ConversionTask->MarkComplete();
 	});
 	return ConversionTask;
-#endif
+#else
 	return MakeShared<FAppleImageUtilsFailedConversionTask, ESPMode::ThreadSafe>(TEXT("ConvertToTIFF requires iOS 11.0+ or macOS 10.13.4+"));
+#endif
 }
 
 #if SUPPORTS_IMAGE_UTILS_1_0
@@ -384,7 +390,7 @@ CGImageRef FAppleImageUtilsPlugin::UTexture2DToCGImage(UTexture2D* Source)
 	const EPixelFormat SourceFormat = Source->GetPixelFormat();
 	if (!(SourceFormat == PF_A8R8G8B8 || SourceFormat == PF_R8G8B8A8 || SourceFormat == PF_B8G8R8A8))
 	{
-		UE_LOG(LogTemp, Warning, TEXT("TextureToCGImage() can only convert textures of types PF_A8R8G8B8, PF_R8G8B8A8, and PF_B8G8R8A8"));
+		UE_LOGF(LogTemp, Warning, "TextureToCGImage() can only convert textures of types PF_A8R8G8B8, PF_R8G8B8A8, and PF_B8G8R8A8");
 		return nullptr;
 	}
 

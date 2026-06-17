@@ -436,6 +436,10 @@ private:
 	/** Current index into export hash map, used by async linker creation for spreading out hashing exports.					*/
 	int32						ExportHashIndex;
 
+	/** Whether we already matched up existing exports.																		*/
+	std::atomic<bool> bHasFoundExistingExports;
+	/** Whether we are already fully initialized.																			*/
+	std::atomic<bool> bHasFinishedInitialization;
 
 	/** Whether we already serialized the package file summary.																*/
 	bool					bHasSerializedPackageFileSummary:1;
@@ -455,10 +459,6 @@ private:
 	bool					bHasAppliedInstancingContext : 1;
 	/** Used for ActiveClassRedirects functionality */
 	bool					bFixupExportMapDone:1;
-	/** Whether we already matched up existing exports.																		*/
-	bool					bHasFoundExistingExports:1;
-	/** Whether we are already fully initialized.																			*/
-	bool					bHasFinishedInitialization:1;
 	/** Whether we are gathering dependencies, can be used to streamline VerifyImports, etc									*/
 	bool					bIsGatheringDependencies:1;
 	/** Whether time limit is/ has been exceeded in current/ last tick.														*/
@@ -471,6 +471,8 @@ private:
 	bool					bLoaderNeedsEngineVersionChecks : 1;
 	/** Whether we already serialized import type hierarchies.																*/
 	bool					bHasSerializedImportTypeHierarchies : 1;
+	/** Whether we already added dynamic imports.																			*/
+	bool					bHasAddedDynamicImports : 1;
 
 #if WITH_EDITOR
 	/** Check to avoid multiple export duplicate fixups in case we don't save asset. */
@@ -479,12 +481,14 @@ private:
 	/** Cache if the package is relocated or not */
 	bool bIsPackageRelocated : 1;
 
-	/** Set when the loader is serializing to a property bag placeholder object.											*/
-	bool bIsLoadingToPropertyBagObject : 1;
-
 	/** TRUE when the loader is actively serializing an object's script properties data.									*/
 	bool bIsSerializingScriptProperties : 1;
 #endif // WITH_EDITOR
+
+#if WITH_EDITORONLY_DATA
+	/** Index of the 1st dynamic import that was added (all dynamic imports are consecutive at the end of the import table  */
+	int32					DynamicImportsIndex;
+#endif //#if WITH_EDITORONLY_DATA
 
 	/** Call count of IsTimeLimitExceeded.																					*/
 	int32					IsTimeLimitExceededCallCount;
@@ -707,7 +711,7 @@ public:
 	 *
 	 * @return	The UObject at ResourceIndex, or nullptr if not found
 	 */
-	UObject* ResolveResource(FPackageIndex ResourceIndex);
+	UE_INTERNAL COREUOBJECT_API UObject* ResolveResource(FPackageIndex ResourceIndex);
 	
 	UE_DEPRECATED(5.6, "This function was used only for the now-deleted Conform functionality and will be removed. Contact Epic if you need this function.")
 	int32 FindExportIndex( FName ClassName, FName ClassPackage, FName ObjectName, FPackageIndex ExportOuterIndex );
@@ -754,7 +758,7 @@ public:
 	 * @param OutPathName		[out] Will contain the full path for the resource
 	 * @param ResourceIndex		Index of a resource in the export table
 	 */
-	void BuildPathName( FString& OutPathName, FPackageIndex ExportIndex ) const;
+	void COREUOBJECT_API BuildPathName( FString& OutPathName, FPackageIndex ExportIndex ) const;
 
 	/**
 	 * Checks if the specified export should be loaded or not.
@@ -818,9 +822,9 @@ public:
 	COREUOBJECT_API static bool GetPreloadingEnabled();
 	COREUOBJECT_API static void SetPreloadingEnabled(bool bEnabled);
 	COREUOBJECT_API static bool TryGetPreloadedLoader(const FPackagePath& InPackagePath, FOpenPackageResult& OutResult);
-	private:
+private:
 		static bool bPreloadingEnabled;
-	public:
+public:
 #endif
 
 	/** 
@@ -918,6 +922,27 @@ private:
 	 */
 	UClass* TryCreatePlaceholderClassImport(int32 ImportIndex);
 
+#if UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+	// Universal placeholders force the loader to make placeholders for all objects
+	// inferring what it can about the objects within the package and creating
+	// placeholder imports to serve only the interests of the objects within the
+	// package. To understand these functions simply read CreateUniversalPlaceholders
+	void CreateUniversalPlaceholders();
+	void TryCreateImportedPackage(FObjectImport& Import);
+	void CreatePlaceholderImport(FObjectImport& Import);
+	void TryCreatePlaceholderClassExport(const FObjectExport& Export);
+	void TryCreateImportedClassForExport(const FObjectExport& Export);
+	void TryCreateImportedClassesForImports();
+	UClass* ForceCreatePlaceholderClassImport(FObjectImport& Import, UClass* SuperClassOverride = nullptr);
+#endif // UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+#if UE_INTERNAL_LINKER_BOUNDS
+	// FArchive bounds implementation - needed for high placeholder environments but
+	// likely useful everywhere that can afford them:
+	COREUOBJECT_API virtual void SetBoundsImpl(FArchiveBounds NewBounds) override;
+	COREUOBJECT_API virtual FArchiveBounds GetBoundsImpl() const override;
+	FArchiveBounds CurrentBounds;
+#endif // UE_INTERNAL_LINKER_BOUNDS
+
 	/**
 	 * Utility function to create a placeholder class for the specified export.
 	 * This will be called if the export could not resolve its LoadClass import.
@@ -1010,12 +1035,6 @@ public:
 	 */
 	COREUOBJECT_API void DetachExports();
 
-	UE_DEPRECATED(5.5, "LOAD_RegenerateBulkDataGuids is now obsolete so this method no longer has any purpose.")
-	bool ShouldRegenerateGuids() const
-	{
-		return false;
-	}
-
 private:
 
 	// FArchive interface.
@@ -1078,16 +1097,32 @@ private:
 		checkf(!bDetachedLoader, TEXT("Attempting to call ::Serialize on a FLinkerLoad that has previously called ::DetachLoader"));
 #endif // WITH_EDITOR
 
-		checkSlow(FPlatformTLS::GetCurrentThreadId() == OwnerThread);
 #if WITH_EDITOR
 		// This handles the case where we're only serializing to a property bag and we don't immediately know where the script
 		// property data starts/ends in the object's data stream. Allows for loading from packages saved with an older version.
-		if (UNLIKELY(bIsLoadingToPropertyBagObject && !bIsSerializingScriptProperties))
+		
+#if UE_INTERNAL_LINKER_BOUNDS
+		// UE_INTERNAL_UNIVERSAL_PLACEHOLDERS has more bounds available:
+		const bool bOutOfBounds = CurrentBounds == FArchiveBounds() ? 
+			false :
+			Tell() + Length > CurrentBounds.BoundsBasis + CurrentBounds.BoundsSize;
+#endif // UE_INTERNAL_LINKER_BOUNDS
+		if (UNLIKELY(IsLoadingToPropertyBagObject() && !bIsSerializingScriptProperties))
 		{
 			Loader->Seek(Tell() + Length);
 		}
+#if UE_INTERNAL_LINKER_BOUNDS
+		else if (UNLIKELY(bOutOfBounds))
+		{
+			Loader->Seek(Tell() + Length);
+			if(bOutOfBounds)
+			{
+				SetCriticalError(); // report misread to FPropertyTag so we can skip bad data
+			}
+		}
+#endif // UE_INTERNAL_LINKER_BOUNDS
 		else
-#endif
+#endif // WITH_EDITOR
 		{
 			Loader->Serialize(V, Length);
 		}
@@ -1327,11 +1362,16 @@ private:
 	 */
 	ELinkerStatus SerializeDataResourceMap();
 
+#if WITH_EDITORONLY_DATA
 	/**
 	 * Serializes the import type hierarchy map.
 	 */
-#if WITH_EDITORONLY_DATA
 	FLinkerLoad::ELinkerStatus SerializeImportTypeHierarchies();
+
+	/**
+	 * Handle class callbacks for each export.
+	 */
+	ELinkerStatus AddDynamicImports();
 #endif
 
 	/** Sets the basic linker archive info */
@@ -1404,6 +1444,9 @@ private:
 	* @return True if the import error should be suppressed
 	*/
 	bool IsSuppressableBlueprintImportError(int32 ImportIndex) const;
+
+	/** @return True when the loader is serializing to a property bag placeholder object. */
+	bool IsLoadingToPropertyBagObject() const;
 #endif // WITH_EDITOR
 
 	/**
@@ -1589,12 +1632,6 @@ private:
 	// Function to get a slot for a given export
 	FStructuredArchiveSlot GetExportSlot(FPackageIndex InExportIndex);
 #endif
-
-public:
-
-	//~ FArchive interface
-	UE_DEPRECATED(5.5, "GetSerializeContext is not supported. Use FUObjectThreadContext::Get().GetSerializeContext().")
-	COREUOBJECT_API virtual FUObjectSerializeContext* GetSerializeContext() override;
 };
 
 COREUOBJECT_API bool IsEnforcePackageCompatibleVersionCheck();

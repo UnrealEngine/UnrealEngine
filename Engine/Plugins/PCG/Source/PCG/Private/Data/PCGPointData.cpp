@@ -355,7 +355,7 @@ FPCGPoint UPCGPointData::GetPoint(int32 Index) const
 	}
 	else
 	{
-		UE_LOG(LogPCG, Error, TEXT("Invalid index in GetPoint call"));
+		UE_LOGF(LogPCG, Error, "Invalid index in GetPoint call");
 		return FPCGPoint();
 	}
 }
@@ -363,7 +363,7 @@ FPCGPoint UPCGPointData::GetPoint(int32 Index) const
 void UPCGPointData::RebuildOctreeOld() const
 {
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	FScopeLock Lock(&CachedDataLock);
+	PCG::TScopeLock Lock(CachedDataLock);
 
 	if (!bOctreeOldIsDirty)
 	{
@@ -374,11 +374,22 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	check(bOctreeOldIsDirty);
 
 	FBox PointBounds = GetBounds();
+	const bool bHasInvalidBounds = PointBounds.ContainsNaN();
+
+	if (bHasInvalidBounds)
+	{
+		UE_LOGF(LogPCG, Error, "Invalid bounds in the point data makes it impossible to create a valid Octree.");
+		PointBounds = FBox(EForceInit::ForceInit);
+	}
+
 	TOctree2<FPCGPointRef, FPCGPointRefSemantics> NewOctree(PointBounds.GetCenter(), PointBounds.GetExtent().Length());
 
-	for (const FPCGPoint& Point : Points)
+	if (!bHasInvalidBounds)
 	{
-		NewOctree.AddElement(FPCGPointRef(Point));
+		for (const FPCGPoint& Point : Points)
+		{
+			NewOctree.AddElement(FPCGPointRef(Point));
+		}
 	}
 
 	Octree = MoveTemp(NewOctree);

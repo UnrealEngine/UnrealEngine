@@ -66,6 +66,9 @@ namespace DetailTwo
 {
 
 ////////////////////////////////////////////////////////////////////////////////
+enum { RECV_WINDOW_SIZE = 1024 << 10 };
+
+////////////////////////////////////////////////////////////////////////////////
 struct FFrame
 {
 	enum class EType : uint8
@@ -181,6 +184,8 @@ public:
 	FOutcome			Send(FTlsPeer& Peer);
 	FOutcome			RecvResponse(FTlsPeer& Peer, TArray<FHeaderNg>* Sink);
 	FOutcome			RecvBody(FTlsPeer& Peer, FMutableMemoryView Dest);
+	bool				CancelTransaction(FTlsPeer& Peer, FTransactId Id);
+	void				SkipTransaction();
 
 private:
 	FOutcome			Tick(FTlsPeer& Peer);
@@ -245,23 +250,21 @@ FDriverNg::FDriverNg(FTlsPeer& Peer)
 	RecvRemaining = 0 - int32(sizeof(RecvFrame));
 
 	nghttp2_session_client_new3(&Session, Statics.Instance, this, nullptr, &Mem);
-
-	// Perhaps in the future a window size can be picked - or adjusted - by
-	// monitoring latency and throughput.
-	/*
-	nghttp2_session_set_local_window_size(Session, 0, 0, 256 << 10);
-	*/
+	nghttp2_session_set_local_window_size(Session, 0, 0, RECV_WINDOW_SIZE);
 }
 
 ////////////////////////////////////////////////////////////////////////////////
 void FDriverNg::GoAway(FTlsPeer& Peer)
 {
-	if (Session != nullptr)
+	if (Session == nullptr)
 	{
-		nghttp2_session_terminate_session(Session, NGHTTP2_NO_ERROR);
-		PumpSend(Peer);
-		nghttp2_session_del(Session);
+		return;
 	}
+
+	nghttp2_session_terminate_session(Session, NGHTTP2_NO_ERROR);
+	PumpSend(Peer);
+	nghttp2_session_del(Session);
+	Session = nullptr;
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -347,7 +350,13 @@ FOutcome FDriverNg::PumpRecv(FTlsPeer& Peer, FMemoryView Data)
 ////////////////////////////////////////////////////////////////////////////////
 FOutcome FDriverNg::Handshake(FTlsPeer& Peer)
 {
-	nghttp2_submit_settings(Session, NGHTTP2_FLAG_NONE, nullptr, 0);
+	nghttp2_settings_entry Settings[] = {
+		{ NGHTTP2_SETTINGS_INITIAL_WINDOW_SIZE,		RECV_WINDOW_SIZE },
+		{ NGHTTP2_SETTINGS_MAX_FRAME_SIZE,			RECV_WINDOW_SIZE >> 2 },
+		{ NGHTTP2_SETTINGS_ENABLE_PUSH,				0 },
+	};
+	nghttp2_submit_settings(Session, NGHTTP2_FLAG_NONE, Settings, UE_ARRAY_COUNT(Settings));
+
 	FOutcome Outcome = PumpSend(Peer);
 	return Outcome.IsError() ? Outcome : FOutcome::Ok();
 }
@@ -417,7 +426,11 @@ FOutcome FDriverNg::TickInner(FTlsPeer& Peer)
 
 	if (FrameView.IsEmpty())
 	{
-		check(RecvRemaining >= int32(Dest.GetSize()));
+		if (RecvRemaining < int32(Dest.GetSize()))
+		{
+			return FOutcome::Error("RecvRemaining value too small");
+		}
+
 		if ((RecvRemaining -= int32(Dest.GetSize())) == 0)
 		{
 			RecvRemaining = 0 - int32(sizeof(RecvFrame));
@@ -467,54 +480,110 @@ FOutcome FDriverNg::Send(FTlsPeer& Peer)
 ////////////////////////////////////////////////////////////////////////////////
 FOutcome FDriverNg::RecvResponse(FTlsPeer& Peer, TArray<FHeaderNg>* Sink)
 {
-	if (RecvFrame.Type == FFrame::EType::RstStream)
+	if (RecvFrame.Type == FFrame::EType::Data)
 	{
-		return FOutcome::Error("Received stream reset");
+		// Sometimes streams of requests with no content can be closed with an
+		// empty data frame instead of via header frame's flags. By deferring
+		// RecvResponse() completion we avoid orphaning zero-sized data frames
+		if ((RecvFrame.Flags & FFrame::Flag_EndStream) && RecvFrame.GetSize() == 0)
+		{
+			RecvFrame = {};
+		}
+		return FOutcome::Ok();
 	}
-
-	// Assume if we're filling we are expecting something
-	check(RecvRemaining > 0);
-	check(RecvFrame.Type == FFrame::EType::Headers);
 
 	ResponseHeaders = Sink;
 	ON_SCOPE_EXIT { ResponseHeaders = nullptr; };
 
 	while (true)
 	{
+		if (RecvFrame.Type == FFrame::EType::RstStream)
+		{
+			return FOutcome::Error("Received stream reset");
+		}
+
+		// Assume if we're filling we are expecting something
+		check(RecvRemaining > 0);
+		if (RecvFrame.Type != FFrame::EType::Headers)
+		{
+			return FOutcome::Error("Not a headers frame", int32(RecvFrame.Type));
+		}
+
+		int32 RecvSize = FMath::Min<int32>(sizeof(RecvBuffer), RecvRemaining);
+
+		FMutableMemoryView Dest(RecvBuffer, RecvSize);
+		FOutcome Outcome = Peer.Recv((char*)(Dest.GetData()), RecvSize);
+		if (!Outcome.IsOk())
+		{
+			return Outcome;
+		}
+		int32 Result = Outcome.GetResult();
+
+		Dest = Dest.Left(Outcome.GetResult());
+		if (!Dest.IsEmpty() && (Outcome = PumpRecv(Peer, Dest)).IsError())
+		{
+			return Outcome;
+		}
+
+		RecvRemaining -= Result;
+		if (RecvRemaining > 0)
+		{
+			continue;
+		}
+
+		check(RecvRemaining == 0);
+		RecvRemaining -= sizeof(RecvFrame);
+
 		int32 EndOfHeaders = (RecvFrame.Flags & FFrame::Flag_EndHeaders);
+
+		if (RecvFrame.Flags & FFrame::Flag_EndStream)
+		{
+			check(EndOfHeaders);
+			return FOutcome::Ok();
+		}
+
 		uint32 ThisId = RecvFrame.GetId();
+		if (Outcome = Tick(Peer); Outcome.IsError())
+		{
+			return Outcome;
+		}
+
+		if (Outcome.GetResult() != ThisId)
+		{
+			return FOutcome::WaitStream();
+		}
 
 		if (EndOfHeaders)
 		{
-			RecvFrame = {};
+			// We shall end headers once the first data frame arrives, which may
+			// have already happened in the Tick() call.
+			return RecvResponse(Peer, ResponseHeaders);
 		}
-
-		FOutcome Outcome = Tick(Peer); 
-		if (Outcome.IsError())				return Outcome;
-		if (EndOfHeaders)					return FOutcome::Ok();
-		if (Outcome.GetResult() != ThisId)	return FOutcome::WaitStream();
 	}
 }
 
 ////////////////////////////////////////////////////////////////////////////////
 FOutcome FDriverNg::RecvBody(FTlsPeer& Peer, FMutableMemoryView Dest)
 {
-	if (RecvFrame.Type == FFrame::EType::RstStream)
-	{
-		return FOutcome::Error("Received stream reset");
-	}
-
-	check(RecvRemaining >= 0);
-	check(RecvFrame.Type == FFrame::EType::Data);
-
 	for (uint32 RecvSize = 0;;)
 	{
+		if (RecvFrame.Type == FFrame::EType::RstStream)
+		{
+			return FOutcome::Error("Received stream reset");
+		}
+
+		check(RecvRemaining >= 0);
+		if (RecvFrame.Type != FFrame::EType::Data)
+		{
+			return FOutcome::Error("Not a data frame", int32(RecvFrame.Type));
+		}
+
 		int32 EndOfStream = (RecvFrame.Flags & FFrame::Flag_EndStream);
 
 		FMutableMemoryView View = Dest.Left(RecvRemaining);
 		if (View.IsEmpty())
 		{
-			if (EndOfStream)
+			if (RecvRemaining <= 0 && EndOfStream)
 			{
 				RecvFrame = {};
 				return FOutcome::Ok(RecvSize);
@@ -566,6 +635,30 @@ FOutcome FDriverNg::RecvBody(FTlsPeer& Peer, FMutableMemoryView Dest)
 }
 
 ////////////////////////////////////////////////////////////////////////////////
+bool FDriverNg::CancelTransaction(FTlsPeer& Peer, FTransactId Id)
+{
+	int32 Result = nghttp2_submit_rst_stream(Session, NGHTTP2_FLAG_NONE, Id, NGHTTP2_CANCEL);
+	if (Result)
+	{
+		return false;
+	}
+
+	PumpSend(Peer);
+	return true;
+}
+
+////////////////////////////////////////////////////////////////////////////////
+void FDriverNg::SkipTransaction()
+{
+	if (!RecvFrame.IsPertinent())
+	{
+		return;
+	}
+
+	RecvFrame = {};
+}
+
+////////////////////////////////////////////////////////////////////////////////
 int32 FDriverNg::OnHeader(nghttp2_rcbuf* Name, nghttp2_rcbuf* Value)
 {
 	if (ResponseHeaders == nullptr)
@@ -573,7 +666,7 @@ int32 FDriverNg::OnHeader(nghttp2_rcbuf* Name, nghttp2_rcbuf* Value)
 		return NGHTTP2_ERR_CALLBACK_FAILURE;
 	}
 
-	FHeaderNg Header(Name, Value);
+	FHeaderNg Header = { Name, Value };
 	ResponseHeaders->Add(MoveTemp(Header));
 	return 0;
 }
@@ -765,12 +858,12 @@ FOutcome FStatusHeaders::TryRecvResponse(FTlsPeer& Peer)
 		FAnsiStringView Key = Header.Key.Get();
 		FAnsiStringView Value = Header.Value.Get();
 
-		if ((Flags ^ Flag_Code) && (Key == ":status"))
+		if (!(Flags & Flag_Code) && (Key == ":status"))
 		{
 			StatusCode = uint32(CrudeToInt(Value));
 			Flags |= Flag_Code;
 		}
-		else if ((Flags ^ Flag_Length) && (Key == "content-length"))
+		else if (!(Flags & Flag_Length) && (Key == "content-length"))
 		{
 			ContentLength = CrudeToInt(Value);
 			Flags |= Flag_Length;
@@ -868,7 +961,38 @@ FOutcome TickTwo(FTlsPeer& Peer, void* PeerData)
 	using namespace DetailTwo;
 
 	auto* Driver = (FDriverNg*)PeerData;
+	if (Driver == nullptr)
+	{
+		return FOutcome::Error("ng-driver is unexpectedly null");
+	}
+
 	return Driver->GetTransactId(Peer);
+}
+
+////////////////////////////////////////////////////////////////////////////////
+bool CancelTwo(FTlsPeer& Peer, void* PeerData, FTransactId Id)
+{
+	using namespace DetailTwo;
+
+	auto* Driver = (FDriverNg*)PeerData;
+	if (Driver != nullptr)
+	{
+		return Driver->CancelTransaction(Peer, Id);
+	}
+
+	return false;
+}
+
+////////////////////////////////////////////////////////////////////////////////
+void SkipPendingTransactTwo(FTlsPeer&, void* PeerData)
+{
+	using namespace DetailTwo;
+
+	auto* Driver = (FDriverNg*)PeerData;
+	if (Driver != nullptr)
+	{
+		return Driver->SkipTransaction();
+	}
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -910,9 +1034,12 @@ public:
 	void			ReadHeaders(FResponse::FHeaderSink) const	{}
 	FOutcome		TryRecv(FMutableMemoryView, FTlsPeer&)		{ return FOutcome::None(); }
 };
-FOutcome HandshakeTwo(FTlsPeer&, void*&)	{ return FOutcome::None(); }
-FOutcome TickTwo(FTlsPeer&, void*)			{ return FOutcome::None(); }
-void GoAwayTwo(FTlsPeer&, void*)			{}
+
+FOutcome	HandshakeTwo(FTlsPeer&, void*&)			{ return FOutcome::None(); }
+FOutcome	TickTwo(FTlsPeer&, void*)				{ return FOutcome::None(); }
+bool		CancelTwo(FTlsPeer&, void*, FTransactId){ return false; }
+void		SkipPendingTransactTwo(FTlsPeer&, void*){}
+void		GoAwayTwo(FTlsPeer&, void*)				{}
 
 } // namespace UE::IoStore::HTTP
 

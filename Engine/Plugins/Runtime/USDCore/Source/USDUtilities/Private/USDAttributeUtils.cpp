@@ -171,6 +171,31 @@ bool UsdUtils::IsAttributeMuted(const UE::FUsdAttribute& Attribute, const UE::FU
 	return false;
 }
 
+bool UsdUtils::HasAuthoredDefaultOpinion(const UE::FUsdAttribute& Attribute)
+{
+#if USE_USD_SDK
+	pxr::UsdAttribute PxrAttr{Attribute};
+
+	if (!PxrAttr.HasAuthoredValue())
+	{
+		return false;
+	}
+
+	pxr::UsdResolveInfo Info = PxrAttr.GetResolveInfo(pxr::UsdTimeCode::Default());
+	if (Info.GetSource() == pxr::UsdResolveInfoSourceDefault)
+	{
+		return true;
+	}
+#endif	  // #if USE_USD_SDK
+
+	return false;
+}
+
+bool UsdUtils::HasAuthoredAnimatedOpinion(const UE::FUsdAttribute& Attribute)
+{
+	return Attribute.HasAuthoredValue() && Attribute.ValueMightBeTimeVarying();
+}
+
 #if USE_USD_SDK
 bool UsdUtils::ClearAllTimeSamples(const pxr::UsdAttribute& Attribute)
 {

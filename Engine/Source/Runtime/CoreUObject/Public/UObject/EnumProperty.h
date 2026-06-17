@@ -11,6 +11,7 @@
 #include "UObject/NameTypes.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/UnrealType.h"
+#include "UObjectGlobals.h"
 
 class FArchive;
 class FBlake3;
@@ -30,7 +31,9 @@ class FEnumProperty : public FProperty
 	DECLARE_FIELD_API(FEnumProperty, FProperty, CASTCLASS_FEnumProperty, COREUOBJECT_API)
 
 public:
-	COREUOBJECT_API FEnumProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags);
+	COREUOBJECT_API FEnumProperty(FFieldVariant InOwner, const FName& InName);
+	UE_DEPRECATED(5.8, "FEnumProperty constructor with InObjectFlags is deprecated, remove that parameter.")
+	FEnumProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags) : FEnumProperty(InOwner, InName) {}
 
 	/**
 	 * Constructor used for constructing compiled in properties
@@ -44,7 +47,7 @@ public:
 		UE::CodeGen::ConstInit::FPropertyParams InBaseParams,
 		FNumericProperty* InUnderlyingProperty,
 		int32 InUnderlyingSize,
-		UEnum* InEnum
+		UE::CodeGen::ConstInit::TObjectRefParam<UEnum> InEnum
 	)
 		: Super(InBaseParams.SetElementSize(InUnderlyingSize))
 		, UnderlyingProp(InUnderlyingProperty)
@@ -63,6 +66,9 @@ public:
 	COREUOBJECT_API virtual void Serialize( FArchive& Ar ) override;
 	COREUOBJECT_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
 	COREUOBJECT_API virtual void GetPreloadDependencies(TArray<UObject*>& OutDeps) override;
+#if UE_WITH_CONSTINIT_UOBJECT && !IS_MONOLITHIC
+	COREUOBJECT_API virtual void LinkCompiledInPointerFields(UE::CoreUObject::Private::FCompiledInObjectLinker& Linker);
+#endif // UE_WITH_CONSTINIT_UOBJECT && !IS_MONOLITHIC
 	// End of UObject interface
 
 	// Field interface
@@ -78,11 +84,11 @@ public:
 	COREUOBJECT_API virtual FString GetCPPMacroType( FString& ExtendedTypeText ) const  override;
 	COREUOBJECT_API virtual FString GetCPPType( FString* ExtendedTypeText, uint32 CPPExportFlags ) const override;
 	COREUOBJECT_API virtual void LinkInternal(FArchive& Ar) override;
-	COREUOBJECT_API virtual bool Identical( const void* A, const void* B, uint32 PortFlags ) const override;
-	COREUOBJECT_API virtual void SerializeItem(FStructuredArchive::FSlot Slot, void* Value, void const* Defaults) const override;
-	COREUOBJECT_API virtual bool NetSerializeItem( FArchive& Ar, UPackageMap* Map, void* Data, TArray<uint8> * MetaData = NULL ) const override;
-	COREUOBJECT_API virtual void ExportText_Internal( FString& ValueStr, const void* PropertyValueOrContainer, EPropertyPointerType PropertyPointerType, const void* DefaultValue, UObject* Parent, int32 PortFlags, UObject* ExportRootScope ) const override;
-	COREUOBJECT_API virtual const TCHAR* ImportText_Internal(const TCHAR* Buffer, void* ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, UObject* OwnerObject, int32 PortFlags, FOutputDevice* ErrorText) const override;
+	COREUOBJECT_API virtual bool Identical(TNotNull<const void*> A, const void* B, uint32 PortFlags) const override;
+	COREUOBJECT_API virtual void SerializeItem(FStructuredArchive::FSlot Slot, TNotNull<void*> Value, void const* Defaults) const override;
+	COREUOBJECT_API virtual bool NetSerializeItem(FArchive& Ar, UPackageMap* Map, TNotNull<void*> Data, TArray<uint8> * MetaData = nullptr) const override;
+	COREUOBJECT_API virtual void ExportText_Internal(FString& ValueStr, TNotNull<const void*> PropertyValueOrContainer, EPropertyPointerType PropertyPointerType, const void* DefaultValue, UObject* Parent, int32 PortFlags, UObject* ExportRootScope) const override;
+	COREUOBJECT_API virtual const TCHAR* ImportText_Internal(const TCHAR* Buffer, TNotNull<void*> ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, UObject* OwnerObject, int32 PortFlags, FOutputDevice* ErrorText) const override;
 	COREUOBJECT_API virtual int32 GetMinAlignment() const override;
 	COREUOBJECT_API virtual bool SameType(const FProperty* Other) const override;
 	COREUOBJECT_API virtual EConvertFromTypeResult ConvertFromType(const FPropertyTag& Tag, FStructuredArchive::FSlot Slot, uint8* Data, const UStruct* DefaultsStruct, const uint8* Defaults) override;

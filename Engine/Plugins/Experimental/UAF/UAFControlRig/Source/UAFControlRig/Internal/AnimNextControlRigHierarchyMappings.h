@@ -64,7 +64,7 @@ struct UAFCONTROLRIG_API FAnimNextControlRigHierarchyMappings
 		, UE::UAF::FKeyframeState& InOutput
 		, const FControlRigIOSettings& InInputSettings
 		, const FControlRigIOSettings& InOutputSettings
-		, TWeakObjectPtr<UNodeMappingContainer>& InNodeMappingContainer
+		, const TWeakObjectPtr<UNodeMappingContainer>& InNodeMappingContainer
 		, bool bInExecute
 		, bool bInTransferInputPose
 		, bool bInResetInputPoseToInitial
@@ -74,7 +74,7 @@ struct UAFCONTROLRIG_API FAnimNextControlRigHierarchyMappings
 	void UpdateOutput(UControlRig* ControlRig
 		, UE::UAF::FKeyframeState& InOutput
 		, const FControlRigIOSettings& InOutputSettings
-		, TWeakObjectPtr<UNodeMappingContainer>& InNodeMappingContainer
+		, const TWeakObjectPtr<UNodeMappingContainer>& InNodeMappingContainer
 		, bool bInExecute
 		, bool bInTransferPoseInGlobalSpace);
 

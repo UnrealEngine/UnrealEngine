@@ -3,6 +3,8 @@
 #include "NiagaraSceneComponentUtils.h"
 #include "NiagaraComponent.h"
 #include "NiagaraSystemInstance.h"
+#include "NiagaraSceneComponentSocketUtils.h"
+#include "NiagaraActorSceneComponentSocketUtils.h"
 
 #include "Components/StaticMeshComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
@@ -52,6 +54,16 @@ namespace NiagaraSceneComponentUtilsPrivate
 FNiagaraActorSceneComponentUtils::FNiagaraActorSceneComponentUtils(UNiagaraComponent* OwnerComponent)
 	: WeakOwnerComponent(OwnerComponent)
 {
+}
+
+UObject* FNiagaraActorSceneComponentUtils::GetOwner() const
+{
+	return WeakOwnerComponent.Get();
+}
+
+UClass* FNiagaraActorSceneComponentUtils::FindPropertyInterface(UObject* SourceObject, FName InterfaceFullPath) const
+{
+	return nullptr;
 }
 
 void FNiagaraActorSceneComponentUtils::ResolveStaticMesh(bool bRecurseParents, UObject*& OutComponent, UStaticMesh*& OutStaticMesh) const
@@ -163,4 +175,9 @@ FVector FNiagaraActorSceneComponentUtils::GetPhysicsLinearVelocity(UObject* Comp
 {
 	UPrimitiveComponent* PrimitiveComponent = Cast<UPrimitiveComponent>(Component);
 	return PrimitiveComponent ? PrimitiveComponent->GetPhysicsLinearVelocity() : FVector::ZeroVector;
+}
+
+FNiagaraSceneComponentSocketUtils* FNiagaraActorSceneComponentUtils::CreateSocketUtils() const
+{
+	return new FNiagaraActorSceneComponentSocketUtils(WeakOwnerComponent);
 }

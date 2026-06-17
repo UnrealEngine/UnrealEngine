@@ -328,7 +328,7 @@ bool UInternationalizationConditioningCommandlet::ProcessManifest( const FString
 
 	if ( PrimaryFilenames.Num() == 0 )
 	{
-		UE_LOG(LogInternationalizationConditioningCommandlet, Warning, TEXT("No primary language(%s) loc files found!"), *PrimaryLangExt);
+		UE_LOGF(LogInternationalizationConditioningCommandlet, Warning, "No primary language(%ls) loc files found!", *PrimaryLangExt);
 		return false;
 	}
 
@@ -372,7 +372,7 @@ bool UInternationalizationConditioningCommandlet::ProcessManifest( const FString
 		bool bAddSuccessful = InternationalizationManifest->AddSource( NewNamespace, Source, PropContext );
 		if(!bAddSuccessful)
 		{
-			UE_LOG(LogInternationalizationConditioningCommandlet, Warning, TEXT("Could not add manifest entry %s."), *PropContext.SourceLocation );
+			UE_LOGF(LogInternationalizationConditioningCommandlet, Warning, "Could not add manifest entry %ls.", *PropContext.SourceLocation );
 		}
 	}
 
@@ -384,7 +384,7 @@ bool UInternationalizationConditioningCommandlet::ProcessManifest( const FString
 
 	if (!bDidWriteManifest)
 	{
-		UE_LOG(LogInternationalizationConditioningCommandlet, Error, TEXT("Could not save file %s"), *DestinationManifestFileName);
+		UE_LOGF(LogInternationalizationConditioningCommandlet, Error, "Could not save file %ls", *DestinationManifestFileName);
 		return false;
 	}
 
@@ -419,7 +419,7 @@ bool UInternationalizationConditioningCommandlet::ProcessArchive( const FString&
 
 	if ( PrimaryFilenames.Num() == 0 )
 	{
-		UE_LOG(LogInternationalizationConditioningCommandlet, Warning, TEXT("No primary language(%s) loc files found!"), *PrimaryLangExt);
+		UE_LOGF(LogInternationalizationConditioningCommandlet, Warning, "No primary language(%ls) loc files found!", *PrimaryLangExt);
 		return false;
 	}
 
@@ -442,7 +442,7 @@ bool UInternationalizationConditioningCommandlet::ProcessArchive( const FString&
 
 		if ( ForeignFilenames.Num() == 0 )
 		{
-			UE_LOG(LogInternationalizationConditioningCommandlet, Warning, TEXT("No foreign loc files found using language extension '%s'"), *ForeignLangExt);
+			UE_LOGF(LogInternationalizationConditioningCommandlet, Warning, "No foreign loc files found using language extension '%ls'", *ForeignLangExt);
 			continue;
 		}
 
@@ -492,7 +492,7 @@ bool UInternationalizationConditioningCommandlet::ProcessArchive( const FString&
 				if( !ExistingConflictEntry.IsValid() )
 				{
 					// Looks like we failed to add for a reason beyond conflicting translation, display an error and continue.
-					UE_LOG(LogInternationalizationConditioningCommandlet, Warning, TEXT("Failed to add entry to archive Namespace [%s]: (DEFAULT TEXT): %s (EXISTING TRANSLATION): %s"), 
+					UE_LOGF(LogInternationalizationConditioningCommandlet, Warning, "Failed to add entry to archive Namespace [%ls]: (DEFAULT TEXT): %ls (EXISTING TRANSLATION): %ls", 
 						*NewNamespace, *Prop.SourceText, *ExistingConflictEntry->Translation.Text );
 					continue;
 				}
@@ -505,7 +505,7 @@ bool UInternationalizationConditioningCommandlet::ProcessArchive( const FString&
 				}
 				else
 				{
-					UE_LOG(LogInternationalizationConditioningCommandlet, Warning, TEXT("Conflicting translation ignored in Namespace [%s]: (DEFAULT TEXT): %s (EXISTING TRANSLATION): %s  (REJECTED TRANSLATION): %s"), 
+					UE_LOGF(LogInternationalizationConditioningCommandlet, Warning, "Conflicting translation ignored in Namespace [%ls]: (DEFAULT TEXT): %ls (EXISTING TRANSLATION): %ls  (REJECTED TRANSLATION): %ls", 
 						*NewNamespace, *Prop.SourceText, *ExistingConflictEntry->Translation.Text, *Prop.TranslatedText );
 				}
 			}
@@ -518,7 +518,7 @@ bool UInternationalizationConditioningCommandlet::ProcessArchive( const FString&
 
 		if (!bDidWriteArchive)
 		{
-			UE_LOG(LogInternationalizationConditioningCommandlet, Error, TEXT("Could not save file %s"), *DestinationArchiveFileName);
+			UE_LOGF(LogInternationalizationConditioningCommandlet, Error, "Could not save file %ls", *DestinationArchiveFileName);
 			return false;
 		}
 
@@ -564,7 +564,7 @@ int32 UInternationalizationConditioningCommandlet::Main( const FString& Params )
 	}
 	else
 	{
-		UE_LOG(LogInternationalizationConditioningCommandlet, Error, TEXT("No config specified."));
+		UE_LOGF(LogInternationalizationConditioningCommandlet, Error, "No config specified.");
 		return -1;
 	}
 
@@ -578,7 +578,7 @@ int32 UInternationalizationConditioningCommandlet::Main( const FString& Params )
 	}
 	else
 	{
-		UE_LOG(LogInternationalizationConditioningCommandlet, Error, TEXT("No config section specified."));
+		UE_LOGF(LogInternationalizationConditioningCommandlet, Error, "No config section specified.");
 		return -1;
 	}
 
@@ -613,7 +613,7 @@ int32 UInternationalizationConditioningCommandlet::Main( const FString& Params )
 		// Add to or create a manifest if desired
 		if( !ProcessManifest( PrimaryLangExt, SourcePath, DestinationPath ) )
 		{
-			UE_LOG(LogInternationalizationConditioningCommandlet, Error, TEXT("Failed to generate manifest file from ini files."));
+			UE_LOGF(LogInternationalizationConditioningCommandlet, Error, "Failed to generate manifest file from ini files.");
 			return -1;
 		}
 	}
@@ -622,7 +622,7 @@ int32 UInternationalizationConditioningCommandlet::Main( const FString& Params )
 	{
 		if( !ProcessArchive( PrimaryLangExt, SourcePath, DestinationPath ) )
 		{
-			UE_LOG(LogInternationalizationConditioningCommandlet, Error, TEXT("Failed to generate manifest file from ini files."));
+			UE_LOGF(LogInternationalizationConditioningCommandlet, Error, "Failed to generate manifest file from ini files.");
 			return -1;
 		}
 	}

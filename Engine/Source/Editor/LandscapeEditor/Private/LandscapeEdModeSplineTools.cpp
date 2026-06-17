@@ -18,6 +18,7 @@
 #include "EditorModeManager.h"
 #include "UnrealEdGlobals.h"
 #include "EditorViewportClient.h"
+#include "Framework/Application/SlateApplication.h"
 #include "LandscapeToolInterface.h"
 #include "LandscapeProxy.h"
 #include "LandscapeSplineActor.h"
@@ -35,6 +36,7 @@
 #include "ControlPointMeshComponent.h"
 #include "Algo/AnyOf.h"
 #include "Algo/Copy.h"
+#include "GizmoEdModeInterface.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "UnrealExporter.h"
 #include "UnrealWidget.h"
@@ -99,7 +101,7 @@ public:
 	virtual FText GetDisplayMessage() const override { return NSLOCTEXT("UnrealEd", "LandscapeMode_Splines_Message", "Create a Landscape Spline to carve your landscape, modify blendmasks and deform meshes into roads and other linear features.  Spline mesh settings can be found in the details panel when you have  segments selected."); };
 
 	virtual void SetEditRenderType() override { GLandscapeEditRenderMode = ELandscapeEditRenderMode::None | (GLandscapeEditRenderMode & ELandscapeEditRenderMode::BitMaskForMask); }
-	virtual bool SupportsMask() override { return false; }
+	virtual bool SupportsMask() const override { return false; }
 
 	void AddSegment(ULandscapeSplineControlPoint* Start, ULandscapeSplineControlPoint* End, bool bAutoRotateStart, bool bAutoRotateEnd)
 	{
@@ -618,6 +620,7 @@ public:
 		SplineSelection->ClearSelection();
 
 		SplinesComponent->MarkRenderStateDirty();
+		SplinesComponent->CheckSplinesValid();
 	}
 
 	bool UpdateSplitSegment(ULandscapeSplineControlPoint* ControlPoint, const FVector& LocalLocation)
@@ -688,6 +691,7 @@ public:
 
 		ULandscapeSplinesComponent* SplinesComponent = ControlPoint->GetOuterULandscapeSplinesComponent();
 		SplinesComponent->MarkRenderStateDirty();
+		SplinesComponent->CheckSplinesValid();
 
 		return true;
 	}
@@ -805,6 +809,7 @@ public:
 			{
 				SplineComponent->MarkRenderStateDirty();
 			}
+			SplineComponent->CheckSplinesValid();
 		}
 
 		GUnrealEd->RedrawLevelEditingViewports();
@@ -1213,23 +1218,26 @@ public:
 							{
 								if (SourceSplineActor->GetLandscapeGuid() != ClickedSplineActor->GetLandscapeGuid())
 								{
-									UE_LOG(LogLandscapeEdMode, Warning, TEXT("Can't merge LandscapeSplineActors belonging to different Landscapes"));
+									UE_LOGF(LogLandscapeEdMode, Warning, "Can't merge LandscapeSplineActors belonging to different Landscapes");
 									return true;
 								}
 
-								FScopedTransaction Transaction(LOCTEXT("LandscapeSpline_MergeSpline", "Merge Spline"));
-								
-								ULandscapeInfo* SourceLandscapeInfo = SourceSplineActor->GetLandscapeInfo();
-								check(SourceLandscapeInfo);
-
-								SourceLandscapeInfo->MoveSpline(ClickedControlPoint, SourceSplineActor);
-								AddSegment(SourceControlPoint, ClickedControlPoint, true, true);
-
-								// Moving the spline should leave us with an empty actor that we can delete
-								if(ClickedComponent->GetControlPoints().Num() == 0)
 								{
-									ClickedSplineActor->GetWorld()->EditorDestroyActor(ClickedSplineActor, true);
+									FScopedTransaction Transaction(LOCTEXT("LandscapeSpline_MergeSpline", "Merge Spline"));
+
+									ULandscapeInfo* SourceLandscapeInfo = SourceSplineActor->GetLandscapeInfo();
+									check(SourceLandscapeInfo);
+
+									SourceLandscapeInfo->MoveSpline(ClickedControlPoint, SourceSplineActor);
+									AddSegment(SourceControlPoint, ClickedControlPoint, true, true);
+
+									// Moving the spline should leave us with an empty actor that we can delete
+									if (ClickedComponent->GetControlPoints().Num() == 0)
+									{
+										ClickedSplineActor->GetWorld()->EditorDestroyActor(ClickedSplineActor, true);
+									}
 								}
+								SourceComponent->CheckSplinesValid();
 								
 								return true;
 							}
@@ -1335,23 +1343,9 @@ public:
 				{
 					if (HitProxy->IsA(HWidgetAxis::StaticGetType()))
 					{
-						checkSlow(SelectedSplineControlPoints.Num() > 0);
-						bMovingControlPoint = true;
-
-						if (SelectedSplineControlPoints.Num() == 1 && InViewportClient->IsAltPressed() && InViewportClient->GetWidgetMode() == UE::Widget::WM_Translate && InViewportClient->GetCurrentWidgetAxis() != EAxisList::None)
-						{
-							GEditor->BeginTransaction(LOCTEXT("LandscapeSpline_DuplicateControlPoint", "Duplicate Landscape Spline Control Point"));
-						}
-						else
-						{
-							GEditor->BeginTransaction(LOCTEXT("LandscapeSpline_ModifyControlPoint", "Modify Landscape Spline Control Point"));
-						}
-
-						for (ULandscapeSplineControlPoint* ControlPoint : SelectedSplineControlPoints)
-						{
-							ControlPoint->Modify();
-							ControlPoint->GetOuterULandscapeSplinesComponent()->Modify();
-						}
+						// BeginTransform isn't called for Legacy gizmos, so we call it here for a common codepath with new gizmos
+						const bool bIsDuplicatingControlPoints = InViewportClient->IsAltPressed();
+						BeginTransformInternal(FGizmoState(), bIsDuplicatingControlPoints);
 
 						return false; // We're not actually handling this case ourselves, just wrapping it in a transaction
 					}
@@ -1380,24 +1374,7 @@ public:
 			{
 				if (bMovingControlPoint)
 				{
-					bMovingControlPoint = false;
-
-					for (ULandscapeSplineControlPoint* ControlPoint : SelectedSplineControlPoints)
-					{
-						if (bDuplicatingControlPoint && bAutoRotateOnJoin)
-						{
-							ControlPoint->AutoCalcRotation(bAlwaysRotateForward);
-						}
-
-						ControlPoint->UpdateSplinePoints(true);
-					}
-
-					ResetAllowDuplication();
-
-					EdMode->AutoUpdateDirtyLandscapeSplines();
-					GEditor->EndTransaction();
-
-					return false; // We're not actually handling this case ourselves, just wrapping it in a transaction
+					EndTransform(FGizmoState());
 				}
 				else if (DraggingTangent_Segment)
 				{
@@ -1678,6 +1655,66 @@ public:
 		}
 
 		return false;
+	}
+
+	virtual bool BeginTransform(const FGizmoState& InState) override
+	{
+		const TArray<ULandscapeSplineControlPoint*> SelectedSplineControlPoints = SplineSelection->GetSelectedSplineControlPoints();
+
+		const bool bShouldDuplicateSelectedControlPoints = 
+			SelectedSplineControlPoints.Num() == 1 
+			&& FSlateApplication::Get().GetModifierKeys().IsAltDown()
+			&& InState.TransformMode == EGizmoTransformMode::Translate;
+		return BeginTransformInternal(InState, bShouldDuplicateSelectedControlPoints);
+	}
+
+	bool BeginTransformInternal(const FGizmoState& InState, const bool bInIsDuplicating)
+	{
+		TArray<ULandscapeSplineControlPoint*> SelectedSplineControlPoints = SplineSelection->GetSelectedSplineControlPoints();
+
+		checkSlow(SelectedSplineControlPoints.Num() > 0);
+		bMovingControlPoint = true;
+
+		if (bInIsDuplicating)
+		{
+			GEditor->BeginTransaction(LOCTEXT("LandscapeSpline_DuplicateControlPoint", "Duplicate Landscape Spline Control Point"));
+		}
+		else
+		{
+			GEditor->BeginTransaction(LOCTEXT("LandscapeSpline_ModifyControlPoint", "Modify Landscape Spline Control Point"));
+		}
+
+		for (ULandscapeSplineControlPoint* ControlPoint : SelectedSplineControlPoints)
+		{
+			ControlPoint->Modify();
+			ControlPoint->GetOuterULandscapeSplinesComponent()->Modify();
+		}
+
+		return false;
+	}
+
+	virtual bool EndTransform(const FGizmoState& InState) override
+	{
+		TArray<ULandscapeSplineControlPoint*> SelectedSplineControlPoints = SplineSelection->GetSelectedSplineControlPoints();
+
+		bMovingControlPoint = false;
+
+		for (ULandscapeSplineControlPoint* ControlPoint : SelectedSplineControlPoints)
+		{
+			if (bDuplicatingControlPoint && bAutoRotateOnJoin)
+			{
+				ControlPoint->AutoCalcRotation(bAlwaysRotateForward);
+			}
+
+			ControlPoint->UpdateSplinePoints(true);
+		}
+
+		ResetAllowDuplication();
+
+		EdMode->AutoUpdateDirtyLandscapeSplines();
+		GEditor->EndTransaction();
+
+		return false; // We're not actually handling this case ourselves, just wrapping it in a transaction
 	}
 
 	void OnUndo()
@@ -2154,6 +2191,8 @@ public:
 				}
 			}
 		}
+
+		SplineComponent->CheckSplinesValid();
 	}
 
 protected:

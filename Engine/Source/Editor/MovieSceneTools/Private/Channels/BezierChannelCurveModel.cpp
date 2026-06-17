@@ -363,6 +363,7 @@ void FBezierChannelCurveModel<ChannelType, ChannelValue, KeyType>::GetKeyAttribu
 template<typename ChannelType, typename ChannelValue, typename KeyType> 
 void FBezierChannelCurveModel<ChannelType, ChannelValue, KeyType>::SetKeyAttributes(TArrayView<const FKeyHandle> InKeys, TArrayView<const FKeyAttributes> InAttributes, EPropertyChangeType::Type ChangeType)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FChannelCurveModel::SetKeyAttributes)
 	UE::MovieScene::FScopedSignedObjectModifyDefer Defer(false /*do not force upate*/);
 
 	ChannelType*             Channel     = this->GetChannelHandle().Get();
@@ -687,6 +688,29 @@ void FBezierChannelCurveModel<ChannelType, ChannelValue, KeyType>::SetKeyValue(i
 		TMovieSceneChannelData<ChannelValue> ChannelData = Channel->GetData();
 		ChannelData.GetValues()[Index].Value = KeyValue;
 	}
+}
+
+template<typename ChannelType, typename ChannelValue, typename KeyType>
+bool FBezierChannelCurveModel<ChannelType, ChannelValue, KeyType>::HasDefaultValue() const
+{
+	if (const ChannelType* Channel = this->GetChannelHandle().Get())
+	{
+		return Channel->GetDefault().IsSet();
+	}
+	return false;
+}
+
+template<typename ChannelType, typename ChannelValue, typename KeyType>
+double FBezierChannelCurveModel<ChannelType, ChannelValue, KeyType>::GetDefaultValue() const
+{
+	if (const ChannelType* Channel = this->GetChannelHandle().Get())
+	{
+		if (HasDefaultValue())
+		{
+			return static_cast<double>(Channel->GetDefault().GetValue());
+		}
+	}
+	return 0.0;
 }
 
 template class FBezierChannelCurveModel<FMovieSceneFloatChannel, FMovieSceneFloatValue, float>;

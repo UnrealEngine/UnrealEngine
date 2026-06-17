@@ -23,7 +23,7 @@ namespace ECloseNotification
 }
 
 /** A class to handle the creation, destruction, and restoration of auto-saved packages */
-class FPackageAutoSaver : public IPackageAutoSaver
+class FPackageAutoSaver final : public IPackageAutoSaver
 {
 public:
 	FPackageAutoSaver();
@@ -33,6 +33,9 @@ public:
 	virtual void UpdateAutoSaveCount(const float DeltaSeconds) override;
 	virtual void ResetAutoSaveTimer() override;
 	virtual void ForceAutoSaveTimer() override;
+	virtual void SuspendAutoSave() override { AutoSaveSuspendedCounter++; }
+	virtual void ResumeAutoSave() override;
+	virtual bool IsAutoSaveSuspended() const override { return AutoSaveSuspendedCounter > 0; }
 	virtual void ForceMinimumTimeTillAutoSave(const float TimeTillAutoSave = 10.0f) override;
 	virtual bool AttemptAutoSave(const bool bForceAutoSave = false) override;
 	virtual void LoadRestoreFile() override;
@@ -138,6 +141,9 @@ private:
 
 	/** The number of 10-sec intervals that have passed since last auto-save. */
 	float AutoSaveCount;
+
+	/** When >0, the auto-saver will not trigger timer-based auto-saves.  */
+	int32 AutoSaveSuspendedCounter = 0;
 
 	/** If we are currently auto-saving */
 	EPackageAutoSaveType CurrentAutoSaveType = EPackageAutoSaveType::None;

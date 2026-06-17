@@ -8,5 +8,5 @@
 void AAnimationEditorPreviewActor::K2_DestroyActor()
 {
 	// Override this to do nothing and warn the user
-	UE_LOG(LogAnimation, Warning, TEXT("Attempting to destroy an animation preview actor, skipping."));
+	UE_LOGF(LogAnimation, Warning, "Attempting to destroy an animation preview actor, skipping.");
 }

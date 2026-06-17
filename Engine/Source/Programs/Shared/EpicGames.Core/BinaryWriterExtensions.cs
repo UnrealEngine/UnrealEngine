@@ -216,6 +216,16 @@ namespace EpicGames.Core
 			{
 				writer.Write((FileReference)value);
 			}
+			else if (fieldType.IsArray && fieldType.GetElementType()!.IsEnum)
+			{
+				List<int> arrayEnumValuesAsInts = [];
+				Array arrayValues = (Array)value;
+				foreach (object arrayValue in arrayValues)
+				{
+					arrayEnumValuesAsInts.Add((int)arrayValue);
+				}
+				writer.Write(arrayEnumValuesAsInts, writer.Write);
+			}
 			else
 			{
 				throw new Exception(String.Format("Unsupported type '{0}' for binary serialization", fieldType.Name));

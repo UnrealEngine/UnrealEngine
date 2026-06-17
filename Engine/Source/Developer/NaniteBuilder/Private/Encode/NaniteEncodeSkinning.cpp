@@ -240,7 +240,7 @@ void CalculateInfluences(FBoneInfluenceInfo& InfluenceInfo, const FCluster& Clus
 		for (uint32 BrickIndex = 0; BrickIndex < NumBricks; BrickIndex++)
 		{
 			const FCluster::FBrick& Brick = Cluster.Bricks[BrickIndex];
-			const uint32 NumVerts = FMath::CountBits(Brick.VoxelMask);
+			const uint32 NumVerts = FMath::CountBits64(Brick.VoxelMask);
 			
 			BoneWeightMap.Reset();
 		
@@ -276,6 +276,7 @@ void CalculateInfluences(FBoneInfluenceInfo& InfluenceInfo, const FCluster& Clus
 	
 	InfluenceInfo.NumVertexBoneInfluences	= MaxVertexInfluences;
 	InfluenceInfo.NumVertexBoneIndexBits	= FMath::CeilLogTwo(MaxBoneIndex + 1u);
+	check(InfluenceInfo.NumVertexBoneIndexBits <= NANITE_MAX_BONE_INDEX_BITS);
 	InfluenceInfo.NumVertexBoneWeightBits	= MaxVertexInfluences > 1 ? BoneWeightPrecision : 0u;	// Drop bone weights if only one bone is used
 }
 

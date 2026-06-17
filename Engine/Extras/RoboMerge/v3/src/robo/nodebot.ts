@@ -16,7 +16,7 @@ import { Conflicts } from './conflicts';
 import { EdgeBot, EdgeIntegrationDetails, EdgeMergeResults } from './edgebot';
 import { BotEventTriggers } from './events';
 import { GraphBot } from './graphbot';
-import { getPingTarget, isUserSlackGroup, makeClLink, SlackMessages } from './notifications';
+import { makeClLink, SlackMessages } from './notifications';
 import { PerforceStatefulBot } from './perforce-stateful-bot';
 import { RoboArgs } from './roboargs';
 import { BlockageNodeOpUrls, OperationUrlHelper } from './roboserver';
@@ -24,7 +24,7 @@ import { Context } from './settings';
 import { SlackFile, SlackMessage, SlackMessageField, SlackMessageStyles } from './slack';
 import { PauseState } from './state-interfaces';
 import { newTickJournal, TickJournal } from './tick-journal';
-import { computeTargets, descriptionParsers, parseDescription, processOtherBotTargets, getIntegrationOwner, getNodeBotFullName, getNodeBotFullNameForLogging } from './targets';
+import { changelistFilters, computeTargets, descriptionParsers, parseDescription, processOtherBotTargets, getIntegrationOwner, getNodeBotFullName, getNodeBotFullNameForLogging } from './targets';
 import { GraphAPI } from './graph';
 
 /**********************************
@@ -52,7 +52,7 @@ function isStompableNonBinary(filename: string) {
 }
 
 
-type InfoResult = { info?: ChangeInfo, errors: any[] }
+type InfoResult = { info?: ChangeInfo, errors: any[], defer?: boolean }
 
 
 export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
@@ -82,7 +82,7 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 	 */
 	private ticksSinceLastNewP4Commit = 0
 	private skipTickCounter = 0
-
+	private deferredCl: number | null = null
 
 	// required by Bot interface
 	public isActive = false
@@ -119,7 +119,6 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 		const settingsQueuedUnblocks = this.settings.get('edgesQueuedToUnblock')
 		this.edgesQueuedToUnblock = new Set(Array.isArray(settingsQueuedUnblocks) ? settingsQueuedUnblocks : [])
 		
-		this.eventTriggers = eventTriggers
 		this.conflicts = new Conflicts(branchDef.upperName, eventTriggers, this.settings, externalUrl, this.branchGraph.config.reportToBuildHealth, this.nodeBotLogger)
 
 		this.eventTriggers.onChangeParsed((info: ChangeInfo) => this.onGlobalChange(info))
@@ -221,7 +220,7 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 				return result
 			}
 			else {
-				return await this.p4.changes(path, startingCl)
+				return await this.p4.changes(path, {since: startingCl})
 			}
 		}
 		catch (err) {
@@ -300,14 +299,10 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 			return false
 		}
 
-		if (this.conflicts.getConflicts().length > 0)
-		{
-			this.sendNagNotifications()
-		}
-
 		// see if our flow is blocked
 		if (this.isBlocked) {
 			this.nodeBotLogger.verbose('tick() - This bot is blocked')
+			this.sendNagNotifications()
 			await _nextTick()
 			return false
 		}
@@ -321,6 +316,7 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 
 		if (this.skipTickCounter > 0) {
 			--this.skipTickCounter
+			this.sendNagNotifications()		
 			return false
 		}
 
@@ -349,22 +345,7 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 		}
 		else {
 			this.ticksSinceLastNewP4Commit = 0
-
 			this.headCL = changes[0].change
-
-			// list of changes except reconsiders
-			const changesToProcess: Change[] = []
-
-			// process manual changes even if paused or above the lastGoodCL
-			for (const change of changes) {
-				if (change.isUserRequest) {
-					this.nodeBotLogger.debug(`Processing manual change CL ${change.change}`)
-					await this._processAndMergeCl(availableEdges, change, true)
-				}
-				else {
-					changesToProcess.push(change)
-				}
-			}
 
 			if (!this.isAvailable) {
 				this.nodeBotLogger.verbose(`Not processing changes due to unavailability.`)
@@ -374,10 +355,11 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 			}
 			else {
 				// make sure the list is sorted in ascending order
-				changesToProcess.sort((a, b) => a.change - b.change)
-				await Promise.all(Array.from(availableEdgesAtCL.entries()).map(async ([minCL,edgesAtCL]) => this._processListOfChanges(edgesAtCL, minCL, changesToProcess)));
+				changes.sort((a, b) => a.change - b.change)
+				await Promise.all(Array.from(availableEdgesAtCL.entries()).map(async ([minCL,edgesAtCL]) => this._processListOfChanges(edgesAtCL, minCL, changes)));
 			}
 		}
+		this.sendNagNotifications()
 		return true
 	}
 
@@ -387,8 +369,8 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 
 	async processQueuedChange(fromQueue: QueuedChange) {
 		if (this.previewMode) {
-			this._log_action(`(PREVIEW MODE) - Skipping manually queued change ${fromQueue.cl} on ${this.fullName}, requested by ${fromQueue.who}`)
-			return
+			//this._log_action(`(PREVIEW MODE) - Skipping manually queued change ${fromQueue.cl} on ${this.fullName}, requested by ${fromQueue.who}`)
+			//return
 		}
 		let logMessage = `Processing manually queued change ${fromQueue.cl} on ${this.fullName}, requested by ${fromQueue.who}`
 		if (fromQueue.workspace) {
@@ -403,52 +385,23 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 			specifiedTargetBranch = this._getBranch(fromQueue.targetBranchName)
 
 			if (!specifiedTargetBranch) {
-				if (this.slackMessages) {
-					const dm: SlackMessage = {
-						text: `Manually queued change ${fromQueue.cl} on ${this.fullName}, requested by ${fromQueue.who}, ` + 
-								`specifies non-existant branch ${fromQueue.targetBranchName}. Aborting reconsider.`,
-						style: SlackMessageStyles.DANGER,
-						channel: '',
-						mrkdwn: true
-					}
-					
-					let emailAddress = await this.findEmail(fromQueue.who)
-					this.slackMessages.postDM(emailAddress, fromQueue.cl, this.branch, dm)
-				}
-				else {
-					// We somehow have a specified branch from a reconsider request, but it doesn't exist in the branch map. Report the error
-					this.sendErrorEmail(
-						new Recipients(fromQueue.who),
-						`Invalid Reconsider Request -- Branch "${fromQueue.targetBranchName}" does not exist`,
-						`Manually queued change ${fromQueue.cl} on ${this.fullName}, requested by ${fromQueue.who}, ` + 
-							`specifies non-existant branch ${fromQueue.targetBranchName}. Aborting reconsider.`
-					)
-				}
+				await this.sendErrorNotificationToUser(
+					fromQueue.who,
+					fromQueue.cl,
+					`Invalid Reconsider Request -- Branch "${fromQueue.targetBranchName}" does not exist`,
+					`Manually queued change ${fromQueue.cl} on ${this.fullName}, requested by ${fromQueue.who}, ` +
+						`specifies non-existant branch ${fromQueue.targetBranchName}. Aborting reconsider.`
+				)
 				return
 			}
 			else if (specifiedTargetBranch === this.branch) {
-				if (this.slackMessages) {
-					const dm: SlackMessage = {
-						text: `Manually queued change ${fromQueue.cl} on ${this.fullName}, requested by ${fromQueue.who}, ` +
-								`specifies integration from branch ${fromQueue.targetBranchName} into itself. Aborting reconsider.`,
-						style: SlackMessageStyles.DANGER,
-						channel: '',
-						mrkdwn: true
-					}
-					
-					let emailAddress = await this.findEmail(fromQueue.who)
-					this.slackMessages.postDM(emailAddress, fromQueue.cl, this.branch, dm)
-				}
-				else {
-					// We somehow have targeted our own branch with a merge. Report the issue
-					this.sendErrorEmail(
-						new Recipients(fromQueue.who),
-						`Invalid Reconsider Request -- Trying to merge "${fromQueue.targetBranchName}" into itself`,
-						`Manually queued change ${fromQueue.cl} on ${this.fullName}, requested by ${fromQueue.who}, ` +
-							`specifies integration from branch ${fromQueue.targetBranchName} into itself. Aborting reconsider.`
-					)
-				}
-				// Persist the remaining queued changes and carry on
+				await this.sendErrorNotificationToUser(
+					fromQueue.who,
+					fromQueue.cl,
+					`Invalid Reconsider Request -- Trying to merge "${fromQueue.targetBranchName}" into itself`,
+					`Manually queued change ${fromQueue.cl} on ${this.fullName}, requested by ${fromQueue.who}, ` +
+						`specifies integration from branch ${fromQueue.targetBranchName} into itself. Aborting reconsider.`
+				)
 				return
 			}
 
@@ -461,28 +414,27 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 		const changeResult = await this._getChange(fromQueue.cl)
 
 		if (typeof changeResult === 'string') {
+			const clUnknown = /Change \d+ unknown/i.test(changeResult)
 
-			if (this.slackMessages) {
+			let reconsiderSubject: string
+			let reconsiderErrorMessage = `While processing manually queued change ${fromQueue.cl} on ${this.fullName}`
+			reconsiderErrorMessage += specifiedTargetBranch ? `, targeted specifically at ${specifiedTargetBranch.name}` : ''
 
-				let reconsiderErrorMessage = `While processing manually queued change ${fromQueue.cl} on ${this.fullName}, `
-				reconsiderErrorMessage += specifiedTargetBranch ? `targeted specifically at ${specifiedTargetBranch.name}` : ''
+			if (clUnknown) {
+				reconsiderSubject = `Reconsider Request Failed -- CL Does Not Exist`
+				reconsiderErrorMessage += `\n\nChange ${fromQueue.cl} does not exist in Perforce.`
+			}
+			else {
+				reconsiderSubject = `Reconsider Request Failed -- Error Querying Perforce`
 				reconsiderErrorMessage += `\n\nError while querying P4 for change ${fromQueue.cl}: ${changeResult}`
-
-				const dm: SlackMessage = {
-					text: reconsiderErrorMessage,
-					style: SlackMessageStyles.DANGER,
-					channel: '',
-					mrkdwn: true
-				}
-				
-				let emailAddress = await this.findEmail(fromQueue.who)
-				this.slackMessages.postDM(emailAddress, fromQueue.cl, this.branch, dm)
 			}
 
-			// change is invalid
-
-			// @todo distinguish between Perforce errors and change not existing in branch
-
+			await this.sendErrorNotificationToUser(
+				fromQueue.who,
+				fromQueue.cl,
+				reconsiderSubject,
+				reconsiderErrorMessage
+			)
 
 			this.nodeBotLogger.error(`${this.fullName} - Error while querying P4 for change ${fromQueue.cl}: ${changeResult}`)
 			// @todo email admin page user when users have to log in
@@ -493,6 +445,45 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 		// prep the change
 		const change = changeResult as Change
 		change.isUserRequest = true
+
+		// Check if the change exceeds the maximum file limit for reconsider requests
+		if (RoboArgs.maxReconsiderFiles > 0) {
+			try {
+				const sizeResult = await this.p4.sizes(`${this.branch.rootPath}@=${change.change}`, true)
+				const fileCount = sizeResult[0].fileCount
+
+				if (fileCount > RoboArgs.maxReconsiderFiles) {
+					const limitExceededMessage = `Reconsider request for CL ${fromQueue.cl} on ${this.fullName} exceeds the maximum file limit.\n\n` +
+						`This change contains ${fileCount} file(s), but the maximum allowed for reconsider is ${RoboArgs.maxReconsiderFiles}.\n\n` +
+						`Please perform this merge manually instead of using the reconsider feature.`
+
+					await this.sendErrorNotificationToUser(
+						fromQueue.who,
+						fromQueue.cl,
+						`Reconsider Request Rejected -- Too Many Files`,
+						limitExceededMessage
+					)
+
+					this.nodeBotLogger.warn(`${this.fullName} - Reconsider request for CL ${fromQueue.cl} rejected: ${fileCount} files exceeds limit of ${RoboArgs.maxReconsiderFiles}`)
+					return
+				}
+			}
+			catch (err) {
+				const errorMessage = `Reconsider request for CL ${fromQueue.cl} on ${this.fullName} could not be processed.\n\n` +
+					`Failed to check file count: ${err}\n\n` +
+					`Please contact your Robomerge administrator or perform this merge manually.`
+
+				await this.sendErrorNotificationToUser(
+					fromQueue.who,
+					fromQueue.cl,
+					`Reconsider Request Failed -- Unable to Verify File Count`,
+					errorMessage
+				)
+
+				this.nodeBotLogger.error(`${this.fullName} - Failed to check file count for CL ${fromQueue.cl}: ${err}`)
+				return
+			}
+		}
 
 		const additionalFlags = fromQueue.additionalFlags || []
 		// By default, we'll submit any changes as a result of processing the CL. In some cases, such as
@@ -523,12 +514,22 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 		}
 
 		// process just this change
-		await this._processAndMergeCl(new Map<string, EdgeBot>(this.edges), change, true, fromQueue.who, fromQueue.workspace, specifiedTargetBranch)
+		const mergeResult = await this._processAndMergeCl(new Map<string, EdgeBot>(this.edges), change, true, fromQueue.who, fromQueue.workspace, specifiedTargetBranch)
+		if (mergeResult.errors.length > 0 && change.isUserRequest) {
+			await this.sendErrorNotificationToUser(
+				fromQueue.who,
+				fromQueue.cl,
+				`Reconsider Request Failed -- No Matching Targets`,
+				`While processing manually queued change ${fromQueue.cl} on ${this.fullName}: no targets were found to integrate to.\n\n` +
+				`If you specified a #robomerge directive without a bot qualifier, try qualifying it explicitly: ` +
+				`#robomerge[${this.graphBotName}] <target>`
+			)
+		}
 		return
 	}
 
 	get displayName() {
-		return this.branch.name
+		return this.branch.displayName
 	}
 	get fullName() {
 		return getNodeBotFullName(this.graphBotName, this.branch.name)
@@ -538,6 +539,35 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 	}
 	protected get logger() {
 		return this.nodeBotLogger
+	}
+
+	pause(message: string, owner: string) {
+		if (this.isManuallyPaused) {
+			return
+		}
+
+		super.pause(message, owner)
+		this.eventTriggers.reportPause({ 
+			message,
+			owner, 
+			nodeOrEdgeName: this.displayName,
+			sourceBranchUpperName: this.branch.upperName, 
+			targetBranchUpperName: this.branch.upperName
+		})
+	}
+
+	unpause(requester: string) {
+		if (!this.isManuallyPaused) {
+			return
+		}
+
+		super.unpause(requester)
+		this.eventTriggers.reportUnpause({
+			owner: requester, 
+			nodeOrEdgeName: this.displayName,
+			sourceBranchUpperName: this.branch.upperName, 
+			targetBranchUpperName: this.branch.upperName
+		})
 	}
 
 	forceSetLastClWithContext(value: number, culprit: string, reason: string, _?: boolean) {
@@ -555,8 +585,8 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 		throw err
 	}
 
-	onForcedLastCl(nodeOrEdgeName: string, targetBranchUpperName: string, forcedCl: number, previousCl: number, culprit: string, reason: string) {
-		this.conflicts.onForcedLastCl({nodeOrEdgeName, sourceBranchUpperName: this.branch.upperName, targetBranchUpperName, forcedCl, previousCl, culprit, reason})
+	onForcedLastCl(nodeOrEdgeName: string, targetBranchUpperName: string, forcedCl: number, previousCl: number, culprit: string, reason: string, isSkip?: boolean) {
+		this.conflicts.onForcedLastCl({nodeOrEdgeName, sourceBranchUpperName: this.branch.upperName, targetBranchUpperName, forcedCl, previousCl, culprit, reason, isSkip})
 	}
 
 	persistQueuedChanges() {
@@ -692,6 +722,15 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 	async _evaluateConflictForStomp(changeCl: number, targetBranch: Readonly<EditableBranch>, mergeConflictInfo: MergeConflictAdditionalInformation) : Promise<StompVerification>
 	{
 		try {
+			// Check for limited info mode first
+			if (mergeConflictInfo.limitedInfoMode) {
+				return await this._evaluateConflictForStompLimitedMode(changeCl, mergeConflictInfo)
+			}
+
+			if (!mergeConflictInfo.describeResult) {
+				return this.stompFailureResult(mergeConflictInfo.disableStompReason || "DescribeResult missing for unknown reason")
+			}
+
 			// Get what is left to resolve out of the changelist
 			const resolveResult = Object.assign(new ResolveResultAdditionalInfo(), mergeConflictInfo.resolveResult)
 
@@ -833,12 +872,12 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 
 			if (!remainingAllBinary) {
 				returnResult.message = "Invalid Request: Not all remaining files are binary"
-				returnResult.validRequest = false
+				returnResult.requestResult = 'Invalid'
 			}
 			else if (stompedRevisionsCalculationIssues) {
 				returnResult.message = "Valid Request, but encountered issues calculating stomped revisions on some files"
-				returnResult.validRequest = true
-				
+				returnResult.requestResult = 'Valid'
+
 				if (this.tickJournal) {
 					// Alert our analytics that we ran into this issue
 					++this.tickJournal.stompedRevisionsCalculationIssues
@@ -846,7 +885,7 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 			}
 			else {
 				returnResult.message = "Valid Request"
-				returnResult.validRequest = true
+				returnResult.requestResult = 'Valid'
 			}
 
 			// Finally return the results
@@ -854,7 +893,60 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 			
 		} catch (error) {
 			return this.stompFailureResult(`Encountered error processing ${changeCl}: ${error}`)
-		} 
+		}
+	}
+
+	private async _evaluateConflictForStompLimitedMode(changeCl: number, mergeConflictInfo: MergeConflictAdditionalInformation): Promise<StompVerification> {
+		try {
+			// Get resolve result to check for conflicts
+			const resolveResult = Object.assign(new ResolveResultAdditionalInfo(), mergeConflictInfo.resolveResult)
+
+			if (!resolveResult.hasConflict()) {
+				return this.stompFailureResult(`No conflict found resolving CL ${changeCl}`)
+			}
+			if (!resolveResult.successfullyParsedConflicts) {
+				return this.stompFailureResult(`Encountered error enumerating conflicting files after integration attempt: ${resolveResult.parsingError}`)
+			}
+
+			if (!mergeConflictInfo.client) {
+				return this.stompFailureResult(`Client workspace information missing for CL ${changeCl}`)
+			}
+
+			const remainingFiles = resolveResult.getConflicts()
+
+			const BATCH_SIZE = 1000
+			let remainingAllBinary = true
+			for (let i = 0; i < remainingFiles.length && remainingAllBinary; i += BATCH_SIZE) {
+				const batch = remainingFiles.slice(i, i + BATCH_SIZE)			
+				const clientFilePaths = batch.map(f => f.clientFile)
+				const whereResults = await this.p4.where(mergeConflictInfo.client!, clientFilePaths)
+				const depotPaths = whereResults.map(r => r.depotFile).filter(f => f) as string[]
+				const fstatResults = await this.p4.fstat(mergeConflictInfo.client!, depotPaths, true)
+				
+				// Check each result directly
+				for (const fstatResult of fstatResults) {
+					const stompable = fstatResult.headType.startsWith('binary') || isStompableNonBinary(fstatResult.depotFile)
+					if (!stompable) {
+						remainingAllBinary = false
+						break
+					}
+				}
+			}
+
+			return {
+				success: true,
+				requestResult: remainingAllBinary ? 'LimitedInfo' : 'Invalid',
+				remainingAllBinary,
+				message: remainingAllBinary
+					? "Valid Request (Limited Information Mode - Changelist exceeds file count limit)"
+					: "Invalid Request: Not all remaining files are binary",
+				svFiles: [],  // Empty - no detailed file info
+				nonBinaryFilesResolved: false,  // Unknown in limited mode
+				swarmURL: this.p4.swarmURL
+			}
+		} catch (error) {
+			return this.stompFailureResult(`Encountered error processing ${changeCl} in limited mode: ${error}`)
+		}
 	}
 
 	// TODO: Support branch/delete merges
@@ -927,20 +1019,31 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 			return operationResult
 		}
 
-		// Before we submit, add an #fyi for all the stomped revision authors in the changelist
-		let fyiSet = new Set<string>([owner.toLowerCase()])
-		for (const file of verifyResult.svFiles!) {
-			if (file.stompedRevisions) {
-				for (const rev of file.stompedRevisions) {
-					fyiSet.add(rev.author.toLowerCase())
+		// Build description based on mode
+		let description = ''
+
+		if (verifyResult.requestResult === 'LimitedInfo') {
+			this.nodeBotLogger.warn(`Stomp in limited mode: CL ${changeCl} -> ${targetBranchName}`)
+			description = `\nStomp Operation performed without detailed revision tracking due to large changelist size.\n` +
+						 `Authors of stomped changes were not automatically identified. Please verify affected changes manually.`
+		}
+		else {
+			// Normal mode: build #fyi from stomped revisions
+			const fyiSet = new Set<string>([owner.toLowerCase()])
+			for (const file of verifyResult.svFiles!) {
+				if (file.stompedRevisions) {
+					for (const rev of file.stompedRevisions) {
+						fyiSet.add(rev.author.toLowerCase())
+					}
 				}
 			}
+			description = `\nStomp Operation may have overwritten commits by these authors:\n#fyi ${Array.from(fyiSet).join(', ')}`
 		}
 
 		this.nodeBotLogger.info(`Stomp Request for cl ${changeCl} by ${owner} validated, submitting change through reconsider system`)
 		this.reconsider(owner, changeCl, {
-			additionalFlags: ['stomp'], targetBranchName, 
-			description: `\nStomp Operation may have overwritten commits by these authors:\n#fyi ${Array.from(fyiSet).join(', ')}`
+			additionalFlags: ['stomp'], targetBranchName,
+			description
 		})
 
 		if (this.tickJournal) {
@@ -994,8 +1097,8 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 
 		// Verify that we have the client/user information for all locked files
 		let lockedFiles: ExclusiveFileDetails[] = blockageInfo.additionalInfo.exclusiveFiles
-		if (lockedFiles.length > RoboArgs.getExclusiveLockOpenedsToRun()) {
-			lockedFiles = [...lockedFiles.slice(0,RoboArgs.getExclusiveLockOpenedsToRun()), ...(await this.p4.getOpenedDetails(lockedFiles.slice(RoboArgs.getExclusiveLockOpenedsToRun())))]
+		if (lockedFiles.length > RoboArgs.exclusiveLockOpenedsToRun) {
+			lockedFiles = [...lockedFiles.slice(0,RoboArgs.exclusiveLockOpenedsToRun), ...(await this.p4.getOpenedDetails(lockedFiles.slice(RoboArgs.exclusiveLockOpenedsToRun)))]
 		}
 
 		const unknownClients = lockedFiles.filter((file) => file.client.length == 0)
@@ -1232,6 +1335,10 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 			status.lastBlockage = this.lastBlockage
 		}
 
+		if (this.deferredCl !== null) {
+			status.deferred_cl = this.deferredCl
+		}
+
 		status.conflicts = [] as any[]
 		await this.conflicts.applyStatus(status.conflicts, this.slackMessages)
 
@@ -1273,7 +1380,7 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 		return false
 	}
 
-	getBlockageUrls(blockage: Blockage, skipReason?: string) {
+	getBlockageUrls(blockage: Blockage, hasSocketMode = false, skipReason?: string) {
 		const externalUrl = this.externalRobomergeUrl
 		const botname = this.graphBotName
 		const branchname = this.branch.name
@@ -1281,20 +1388,30 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 		const disallowSkip = this.disallowSkipForBlockage(blockage)
 
 		// Call static method so we can centralize the logic (see Notifications.sendTestMessage())
-		return NodeBot.getBlockageUrls(blockage, externalUrl, botname, branchname, cl, disallowSkip, skipReason)
+		return NodeBot.getBlockageUrls(blockage, externalUrl, botname, branchname, cl, disallowSkip, hasSocketMode, skipReason)
 	}
 
-	static getBlockageUrls(blockage: Blockage, externalUrl: string, botname: string, branchname: string, cl: string, disallowSkip: boolean, skipReason?: string) {
+	static getBlockageUrls(blockage: Blockage, externalUrl: string, botname: string, branchname: string, cl: string, disallowSkip: boolean, hasSocketMode = false, skipReason?: string) {
+		const actionBranchName = blockage.action ? blockage.action.branch.name : undefined
 		let urls : BlockageNodeOpUrls = {
 			acknowledgeUrl: OperationUrlHelper.createAcknowledgeUrl(
 				externalUrl,
 				botname,
 				branchname,
 				cl,
-				blockage.action ? blockage.action.branch.name : undefined
-			)
+				actionBranchName
+			),
+			params: hasSocketMode ? {
+				bot: botname,
+				branch: branchname,
+				cl: parseInt(cl, 10),
+				host: externalUrl,
+				edge: actionBranchName,
+				target: actionBranchName,
+				targetStream: blockage.action ? blockage.action.branch.stream : undefined
+			} : undefined
 		}
-		
+
 		if (blockage.action) {
 			// Do not generate create shelf or stomp urls for exclusive checkouts
 			if (blockage.failure.kind === 'Merge conflict') {
@@ -1368,7 +1485,14 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 		this.conflicts.onAlreadyIntegrated(event)
 
 		if (event.change.userRequest && this.slackMessages) {
-			const message = `Change ${event.change.cl} was not necessary in ${event.action.branch.name}`
+			let message: string
+			const swarmLink = `<${this.p4.swarmURL}/changes/${event.change.cl}|Change ${event.change.cl}>`
+			if (event.reason === 'no_files') {
+				message = `${swarmLink} contains no files in ${event.change.branch.name} that map to ${event.action.branch.name}. Verify the changelist is from the correct stream.`
+			}
+			else {
+				message = `${swarmLink} was not necessary in ${event.action.branch.name}`
+			}
 			let dm: SlackMessage = {
 				text: message,
 				style: SlackMessageStyles.WARNING,
@@ -1391,7 +1515,6 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 	}
 
 	findEmail = (user: string) => {
-		this._log_action(`Getting email for user ${user}`);
 		return this.p4.getEmail(user);
 	}
 
@@ -1433,7 +1556,7 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 
 		this.nodeBotLogger.info(`Sending shelf creation (shelf CL ${pendingChange.newCl}) notification to ${pendingChange.change.owner} for source CL ${pendingChange.change.source_cl}`)
 
-		let showStillBlockedMessage = pendingChange.change.forceCreateAShelf && !pendingChange.action.flags.has('manual')
+		let showStillBlockedMessage = pendingChange.change.forceCreateAShelf && pendingChange.action.mergeMode !== 'manual'
 
 		if (this.slackMessages) {
 			let dm: SlackMessage = {
@@ -1461,6 +1584,27 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 					'\n\nCreating a shelf does not skip or unblock robomerge. It is still time sensitive that you resolve the conflict and submit, or skip the conflict.'
 					: '',
 				`${pendingChange.change.source_cl}:\n${pendingChange.change.description}`)
+		}
+	}
+
+	private async sendErrorNotificationToUser(who: string, cl: number, emailSubject: string, messageText: string) {
+		if (this.slackMessages) {
+			const dm: SlackMessage = {
+				text: messageText,
+				style: SlackMessageStyles.DANGER,
+				channel: '',
+				mrkdwn: true
+			}
+
+			let emailAddress = await this.findEmail(who)
+			this.slackMessages.postDM(emailAddress, cl, this.branch, dm)
+		}
+		else {
+			this.sendErrorEmail(
+				new Recipients(who),
+				emailSubject,
+				messageText
+			)
 		}
 	}
 
@@ -1514,10 +1658,18 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 
 			const changeResult = await this._processAndMergeCl(availableEdges, change, false)
 
-			// Exit immediately on syntax errors
-			if (this.isBlocked) {
+			if (changeResult.deferred) {
+				this.deferredCl = change.change
 				return
 			}
+
+			// Exit immediately on syntax errors or merge conflicts
+			if (this.isBlocked) {
+				this.deferredCl = null
+				return
+			}
+
+			this.deferredCl = null
 
 			if (change.change > this.lastCl) {
 				this.lastCl = change.change
@@ -1552,6 +1704,11 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 		optOwnerOverride?: string, optWorkspaceOverride?: RoboWorkspace, optTargetBranch?: Branch | null
 	) : Promise<EdgeMergeResults> {
 		const result = await this._createChangeInfo(change, availableEdges, optOwnerOverride, optWorkspaceOverride, optTargetBranch)
+		if (result.defer) {
+			const emResult = new EdgeMergeResults()
+			emResult.deferred = true
+			return emResult
+		}
 		if (!result.info) {
 			const emResult = new EdgeMergeResults()
 			emResult.errors = result.errors
@@ -1562,7 +1719,7 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 		// targets as long as all the target workspaces are on the same edge, but it will still crash if you
 		// have multiple targets with workspaces on different edgeservers
 		const numTargets = (result.info.targets || []).length;
-		const isManualChange = numTargets > 0 ? result.info.targets![0].flags.has('manual') : false;
+		const isManualChange = numTargets > 0 ? result.info.targets![0].mergeMode === 'manual' : false;
 		if (change.forceCreateAShelf || (change.isUserRequest && !change.forceStompChanges) || isManualChange) {
 			if (!optWorkspaceOverride && numTargets == 1) {
 				const target = result.info.targets![0]
@@ -1611,7 +1768,11 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 		this._log_action(`Analyzing CL ${change.change}`, "verbose")
 
 		// parse the change
-		const info : ChangeInfo = this.parseChange(change, optTargetBranch)
+		const info : ChangeInfo = await this.parseChange(change, optTargetBranch)
+
+		if (info.defer) {
+			return { errors: [], defer: true }
+		}
 
 		if (optOwnerOverride) {
 			info.owner = optOwnerOverride
@@ -1778,7 +1939,7 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 		this._sendGenericEmail(recipients, subject, errorPreface, message);
 	}
 
-	private parseChange(change: Change, optTargetBranch?: Branch | null): ChangeInfo {
+	private async parseChange(change: Change, optTargetBranch?: Branch | null): Promise<ChangeInfo> {
 
 		// parse the description
 		if (change.desc && typeof(change.desc.split) !== 'function') {
@@ -1814,7 +1975,10 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 		const commandOverride = (change.commandOverride || '').trim()
 		if (commandOverride) {
 
-			const parsedOverride = parseDescription(commandOverride, {lineEnd: '|', ...parseDescCommonParams})
+			// When commandOverride comes from the reconsider box (a user request), the user is
+			// explicitly targeting this bot, so bare #robomerge directives should be accepted
+			// regardless of whether this is the default bot for the source node.
+			const parsedOverride = parseDescription(commandOverride, {lineEnd: '|', ...parseDescCommonParams, isDefaultBot: parseDescCommonParams.isDefaultBot || !!change.isUserRequest})
 			if (change.accumulateCommandOverride) {
 				parsedLines.append(parsedOverride)
 			}
@@ -1876,6 +2040,19 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 			info.owner = parsedLines.owner
 		}
 
+		// For non-default bots: if default bot directives were skipped, gate on default bot state
+		if (!this.branch.isDefaultBot && parsedLines.hasDefaultBotDirective && !commandOverride) {
+			const state = this._checkDefaultBotState(change.change)
+			if (state === 'no-default-bot') {
+				info.errors = [`Default bot #ROBOMERGE directive found but this node has no default bot — use #ROBOMERGE[${this.graphBotName}] to target this bot explicitly`]
+				return info
+			}
+			if (state === 'defer') {
+				info.defer = true
+				return info
+			}
+		}
+
 		if (parsedLines.errors.length > 0) {
 			info.errors = parsedLines.errors
 			return info
@@ -1893,17 +2070,15 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 				const [computedMergeActions, flags] = computeResult
 
 				if (computedMergeActions.length > 0) {
-					if (info.userRequest) {
-						info.targets = computedMergeActions
-					}
-					else {
-						const mergeActions: MergeAction[] = []
 
-						for (const action of computedMergeActions) {
-							const edgeProperties = this.branch.edgeProperties.get(action.branch.upperName)
+					const mergeActions: MergeAction[] = []
 
+					for (const action of computedMergeActions) {
+						const edgeProperties = this.branch.edgeProperties.get(action.branch.upperName)
+
+						if (edgeProperties) {
 							// let ignore and disregard cancel each other out here, but don't honour ignore here so we can validate it at the bottom of the function
-							const authorIsExcluded = edgeProperties && edgeProperties.excludeAuthors && edgeProperties.excludeAuthors.indexOf(info.author) >= 0
+							const authorIsExcluded = !info.userRequest && edgeProperties.excludeAuthors && edgeProperties.excludeAuthors.indexOf(info.author) >= 0
 
 							if (authorIsExcluded && (!flags.has('disregardexcludedauthors') || flags.has('ignore'))) {
 								// skip this one
@@ -1912,8 +2087,8 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 								continue
 							}
 
-							let descriptionIsExcluded = false
-							if (edgeProperties && edgeProperties.excludeDescriptions) {
+							if (edgeProperties.excludeDescriptions && !info.userRequest) {
+								let descriptionIsExcluded = false
 								for (const pattern of edgeProperties.excludeDescriptions) {
 									if (info.description.search(new RegExp(pattern,"s")) >= 0) {
 										//skip this one
@@ -1923,16 +2098,36 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 										break
 									}
 								}
+								if (descriptionIsExcluded) { //TODO: consider disregard flag
+									continue
+								}
 							}
-
-							if (!descriptionIsExcluded) { //TODO: consider disregard flag
-								mergeActions.push(action)
+							
+							if (edgeProperties.changelistFilter) {
+								const changelistFilter = changelistFilters.get(edgeProperties.changelistFilter.name)
+								if (changelistFilter) {
+									const filterResult = await changelistFilter.shouldFilter(info, action, edgeProperties, this.nodeBotLogger)
+									switch(filterResult.result) {
+										case 'allow':
+											action.flags.add('#filter_approved#')
+											break
+										case 'block':
+											action.flags.add('#filter_blocked#')
+											break
+										case 'skip':
+											continue
+									}
+									if (filterResult.message) {
+										action.flags.add(`#filter_reason_${filterResult.message}`)
+									}
+								}
 							}
 						}
+						mergeActions.push(action)
+					}
 
-						if (mergeActions.length > 0) {
-							info.targets = mergeActions
-						}
+					if (mergeActions.length > 0) {
+						info.targets = mergeActions
 					}
 
 					if (info.targets && flags.has('ignore')) {
@@ -2077,6 +2272,37 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 		this.eventTriggers.reportBlockage(blockage, true)
 	}
 
+	private _checkDefaultBotState(cl: number): 'defer' | 'no-default-bot' | 'proceed' {
+		// Find default bots monitoring the same stream as this non-default bot.
+		// We cannot rely on 'general'-flagged edges because a default bot with flowsTo:[]
+		// creates no edges at all, so we iterate all known branch graphs instead.
+		const myStream = this.branch.stream
+		const seenGraphs = new Set<BranchGraphInterface>()
+		let foundDefaultBot = false
+
+		for (const branchGraph of this.ubergraph.graph.branchGraphAliases.values()) {
+			if (branchGraph === this.branchGraph) continue     // skip our own bot
+			if (seenGraphs.has(branchGraph)) continue          // aliases may point to same graph
+			seenGraphs.add(branchGraph)
+
+			for (const branch of branchGraph.branches) {
+				if (branch.stream !== myStream || !branch.isDefaultBot) continue
+
+				foundDefaultBot = true
+				const defaultNodeBot = branch.bot
+				if (!defaultNodeBot) continue
+
+				// Default bot hasn't processed this CL yet (including if blocked on a syntax error) — defer
+				if (defaultNodeBot.lastCl < cl) {
+					this.nodeBotLogger.info(`CL ${cl}: deferring — default bot (${branchGraph.botname}) has not yet processed this CL (lastCl=${defaultNodeBot.lastCl})`)
+					return 'defer'
+				}
+			}
+		}
+
+		return foundDefaultBot ? 'proceed' : 'no-default-bot'
+	}
+
 	private async handleSyntaxError(originalCommitMessage: string, change: ChangeInfo) {
 		const shortMessage = `Syntax error in CL ${change.cl}`
 		let message = `CL ${change.cl} in ${this.branch.rootPath} contained one or more RoboMerge syntax errors (see below).\n\n`
@@ -2110,9 +2336,11 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 			const blockageOccurred = existingBlockage ? existingBlockage.time : new Date
 
 			if (!existingBlockage) {
-				const ownerEmailJustForSlackAtTheMoment = this.p4.getEmail(owner)
+				const ownerEmail = this.p4.getEmail(owner)
+				const triager = this.getBranchProperty("triager")
+				const triagerEmail = triager && this.p4.getEmail(triager)
 				this.conflicts.onBlockage({action: null, change, failure: {kind: 'Syntax error', description: message}, owner,
-					ownerEmail: ownerEmailJustForSlackAtTheMoment, time: blockageOccurred})
+					ownerEmail, triager, triagerEmail, time: blockageOccurred})
 			}
 	
 			// stop the branch
@@ -2130,7 +2358,8 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 		if (pending.change.userRequest) {
 			this.nodeBotLogger.info(shortMessage + ` (reconsider triggered by ${pending.change.owner}):\n${failure.description}.`)
 
-			let message = `While reconsidering CL#${pending.change.cl}`
+			const clLink = `<${this.p4.swarmURL}/changes/${pending.change.cl}|Change ${pending.change.cl}>`
+			let message = `While reconsidering ${clLink}`
 
 			if (!failure.details) {
 				message += '\n' + failure.description
@@ -2184,7 +2413,9 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 		const blockageOccurred = existingBlockage ? existingBlockage.time : new Date
 
 		const ownerEmail = this.p4.getEmail(owner)
-		const blockage: Blockage = {change: pending.change, action: pending.action, failure, owner, ownerEmail, time: blockageOccurred, approval}
+		const triager = this.getBranchProperty({targetBranchName: pending.action.branch.upperName, property: "triager"})
+		const triagerEmail = triager && this.p4.getEmail(triager)
+		const blockage: Blockage = {change: pending.change, action: pending.action, failure, owner, ownerEmail, triager, triagerEmail, time: blockageOccurred, approval}
 
 		if (existingBlockage) {
 			this.nodeBotLogger.info(shortMessage + ' (already notified)')
@@ -2217,17 +2448,48 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 						  `in ${pending.action.branch.name} needs to be approved.\n\n` +
 						  approval.description
 
-			const opts: SlackMessage = { 
-				title:'', 
-				text: message, 
-				style: SlackMessageStyles.DANGER, 
+			const opts: SlackMessage = {
+				title:'',
+				text: message,
+				style: SlackMessageStyles.DANGER,
 				fields,
 				mrkdwn: true,
-				channel: approval.channelId
+				channel: approval.channelId,
+				cl: pending.change.cl,
+				target: pending.action.branch.upperName
 			}
 
 			this.slackMessages.postNonConflictMessage(opts)
 		}
+	}
+	private getBranchProperty(property: string): any
+	private getBranchProperty(args: {targetBranchName?: string, property: string}): any
+	private getBranchProperty(property_or_args: string | {targetBranchName?: string, property: string}) {
+		const isArgs = typeof(property_or_args) !== 'string'
+		const {targetBranchName, property} = (isArgs ? property_or_args : {targetBranchName: undefined, property: property_or_args})
+		
+		const configKey = property as keyof BotConfig
+		const edgeKey   = property as keyof EdgeOptions
+		const nodeKey   = property as keyof NodeOptions
+
+		let prop: any | null = this.branchGraph.config[configKey]
+		if (targetBranchName) {
+			const targetBranch = this.branchGraph.getBranch(targetBranchName)
+			if (targetBranch && targetBranch.config[nodeKey] !== undefined)
+			{
+				prop = targetBranch.config[nodeKey]
+			}
+
+			const edgeProperties = this.branch.edgeProperties.get(targetBranchName)
+			if (edgeProperties && edgeProperties[edgeKey] !== undefined) {
+				prop = edgeProperties[edgeKey]
+			}
+		}
+		else if (this.branch.config[nodeKey] !== undefined)
+		{
+			prop = this.branch.config[nodeKey]
+		}
+		return prop
 	}
 
 	private async sendNagNotifications() {
@@ -2235,30 +2497,8 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 		const now = Date.now()
 		for (const conflict of this.conflicts.getConflicts()) {
 
-			const getNagProperty = (property:string) => {
-						
-				const configKey = property as keyof BotConfig
-				const edgeKey   = property as keyof EdgeOptions
-				const nodeKey   = property as keyof NodeOptions
-
-				let prop: any | null = this.branchGraph.config[configKey]
-				if (conflict.targetBranchName) {
-					const targetBranch = this.branchGraph.getBranch(conflict.targetBranchName)
-					if (targetBranch && targetBranch.config[nodeKey] !== undefined)
-					{
-						prop = targetBranch.config[nodeKey]
-					}
-
-					const edgeProperties = this.branch.edgeProperties.get(conflict.targetBranchName)
-					if (edgeProperties && edgeProperties[edgeKey] !== undefined) {
-						prop = edgeProperties[edgeKey]
-					}
-				}
-				else if (this.branch.config[nodeKey] !== undefined)
-				{
-					prop = this.branch.config[nodeKey]
-				}
-				return prop
+			const getNagProperty = (property: string) => {
+				return this.getBranchProperty({targetBranchName: conflict.targetBranchName, property})
 			}
 			
 			const nagWhenBlocked = getNagProperty("nagWhenBlocked")
@@ -2280,55 +2520,14 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 						conflict.nagCount++ 
 						conflict.lastNagTime = new Date(now)
 						naggedSomeone = true
-
-						let timeDesc
-						if (ageMinutes < 60) {
-							timeDesc = `${Math.floor(ageMinutes)} minutes`
-						}
-						else {
-							const hours = Math.floor(ageMinutes / 60)
-							if (hours == 1) {
-								timeDesc = "1 hour"
-							}
-							else {
-								timeDesc = `${hours} hours`
-							}
-						}
-				
-						let triager = getNagProperty("triager")
-
-						if (triager && !isUserSlackGroup(triager))
-						{
-							const emailAddress = await this.findEmail(triager)
-							if (emailAddress)
-							{
-								const user = await this.slackMessages.getSlackUser(emailAddress)
-								if (user) {
-									triager = `<@${user}>`
-								}
-								else {
-									triager = `@${triager}`
-									this.nodeBotLogger.error(`Unable to look up triager from ${triager} (${emailAddress})`)
-								}
-							}
-							else {
-								triager = `@${triager}`
-								this.nodeBotLogger.error(`Unable to look up email address for triager ${triager}`)
-							}
-						}
-
-						const channelPing = await getPingTarget(await this.p4.getEmail(conflict.owner), conflict.owner, this.slackMessages)
-
-						const nagMessage: SlackMessage = {
-							text: `${triager ? triager + ' ' : ''}${channelPing} RoboMerge blocked for more than ${timeDesc}`,
-							style: SlackMessageStyles.DANGER,
-							channel: this.branchGraph.config.slackChannel,
-							mrkdwn: true
-						}
-
-						this.nodeBotLogger.info(`Sending nag notification to ${triager ? triager + ' and ' : ''}${conflict.owner} after ${Math.floor(ageMinutes)} minutes`)
-						const branchName =  (conflict.kind === "Syntax error" ? conflict.kind : conflict.targetBranchName || conflict.blockedBranchName)
-						this.slackMessages.postReply(conflict.cl, branchName, nagMessage)
+						const triager = getNagProperty("triager")
+						this.eventTriggers.nagBlockage({
+							sourceBranch: this.branch,
+							conflict,
+							triager,
+							triagerEmail: triager && this.findEmail(triager),
+							ownerEmail: this.findEmail(conflict.owner)
+						})
 					}
 				}
 				else if (conflict.nagCount == 0) // for now we'll maintain the email only once behavior

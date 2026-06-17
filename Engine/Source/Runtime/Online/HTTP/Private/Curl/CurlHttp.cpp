@@ -34,7 +34,21 @@ TAutoConsoleVariable<bool> CVarHttpAlwaysSetContentLengthEnabled(
 	ECVF_SaveForNextBoot
 );
 
-extern TAutoConsoleVariable<bool> CVarHttpCurlReuseConnectionEnabled;
+extern TAutoConsoleVariable<bool> CVarHttpReuseConnectionEnabled;
+
+TAutoConsoleVariable<bool> CVarHttpCurlResetRequestCompletedOnRetryEnabled(
+	TEXT("http.CurlResetRequestCompletedOnRetryEnabled"),
+	true,
+	TEXT("When enabled, bCurlRequestCompleted is reset to false in ClearInCaseOfRetry so the request can be reused for retrying."),
+	ECVF_SaveForNextBoot
+);
+
+TAutoConsoleVariable<bool> CVarHttpCurlDeferEasyHandleLifetime(
+	TEXT("http.CurlDeferEasyHandleLifetime"),
+	true,
+	TEXT("When enabled, the curl easy handle is created in SetupRequest and destroyed in CleanupRequest rather than in the constructor/destructor. This prevents the handle from outliving the curl library during shutdown."),
+	ECVF_SaveForNextBoot
+);
 
 #if WITH_SSL
 static int SslCertVerify(int PreverifyOk, X509_STORE_CTX* Context)
@@ -95,9 +109,42 @@ FCurlHttpRequest::FCurlHttpRequest()
 	, LastReportedBytesSent(0)
 	, LeastRecentlyCachedInfoMessageIndex(0)
 {
-	checkf(FCurlHttpManager::IsInit(), TEXT("Curl request was created while the library is shutdown"));
+	InfoMessageCache.AddDefaulted(NumberOfInfoMessagesToCache);
+
+	if (!CVarHttpCurlDeferEasyHandleLifetime.GetValueOnAnyThread())
+	{
+		checkf(FCurlHttpManager::IsInit(), TEXT("Curl request was created while the library is shutdown"));
+		InitEasyHandle();
+	}
+
+	// Add default headers
+	const TMap<FString, FString>& DefaultHeaders = FHttpModule::Get().GetDefaultHeaders();
+	for (TMap<FString, FString>::TConstIterator It(DefaultHeaders); It; ++It)
+	{
+		SetHeader(It.Key(), It.Value());
+	}
+
+	bUsePlatformActivityTimeout = false;
+}
+
+FCurlHttpRequest::~FCurlHttpRequest()
+{
+	if (!CVarHttpCurlDeferEasyHandleLifetime.GetValueOnAnyThread())
+	{
+		DestroyEasyHandle();
+	}
+}
+
+bool FCurlHttpRequest::InitEasyHandle()
+{
+	check(!EasyHandle);
 
 	EasyHandle = curl_easy_init();
+	if (!EasyHandle)
+	{
+		UE_LOGF(LogHttp, Error, "%p: Failed to initialize curl easy handle", this);
+		return false;
+	}
 
 	// Always setup the debug function to allow for activity to be tracked
 	curl_easy_setopt(EasyHandle, CURLOPT_DEBUGDATA, this);
@@ -154,7 +201,7 @@ FCurlHttpRequest::FCurlHttpRequest()
 		curl_easy_setopt(EasyHandle, CURLOPT_NOPROXY, TCHAR_TO_ANSI(*HttpNoProxy));
 	}
 
-	if (!CVarHttpCurlReuseConnectionEnabled.GetValueOnAnyThread())
+	if (!CVarHttpReuseConnectionEnabled.GetValueOnAnyThread())
 	{
 		curl_easy_setopt(EasyHandle, CURLOPT_FORBID_REUSE, 1L);
 	}
@@ -171,7 +218,7 @@ FCurlHttpRequest::FCurlHttpRequest()
 		for (const char* BundlePath : KnownBundlePaths)
 		{
 			FString FileName(BundlePath);
-			UE_LOG(LogHttp, Log, TEXT(" Libcurl: checking if '%s' exists"), *FileName);
+			UE_LOGF(LogHttp, Log, " Libcurl: checking if '%ls' exists", *FileName);
 
 			if (FPaths::FileExists(FileName))
 			{
@@ -194,47 +241,34 @@ FCurlHttpRequest::FCurlHttpRequest()
 	curl_easy_setopt(EasyHandle, CURLOPT_SSL_CTX_DATA, this);
 #endif // #if WITH_SSL
 
-	InfoMessageCache.AddDefaulted(NumberOfInfoMessagesToCache);
-
-	// Add default headers
-	const TMap<FString, FString>& DefaultHeaders = FHttpModule::Get().GetDefaultHeaders();
-	for (TMap<FString, FString>::TConstIterator It(DefaultHeaders); It; ++It)
-	{
-		SetHeader(It.Key(), It.Value());
-	}
-
-	bUsePlatformActivityTimeout = false;
+	return true;
 }
 
-FCurlHttpRequest::~FCurlHttpRequest()
+void FCurlHttpRequest::DestroyEasyHandle()
 {
-	checkf(FCurlHttpManager::IsInit(), TEXT("Curl request was held after the library was shutdown."));
-	if (EasyHandle)
+	if (FCurlHttpManager::IsInit())
 	{
-		// cleanup the handle first (that order is used in howtos)
-		curl_easy_cleanup(EasyHandle);
-		EasyHandle = nullptr;
+		if (EasyHandle)
+		{
+			// cleanup the handle first (that order is used in howtos)
+			curl_easy_cleanup(EasyHandle);
+			EasyHandle = nullptr;
+		}
+ 
+		// destroy headers list
+		if (HeaderList)
+		{
+			curl_slist_free_all(HeaderList);
+			HeaderList = nullptr;
+		}
 	}
-
-	// destroy headers list
-	if (HeaderList)
+	else
 	{
-		curl_slist_free_all(HeaderList);
-		HeaderList = nullptr;
+		// Curl library has already been shut down (e.g. user code holds a reference to the request shared ptr).
+		// Curl handles cannot be safely cleaned up; memory is leaked. Flush all HTTP requests before shutting
+		// down the HTTP module to avoid this.
+		UE_LOGF(LogHttp, Warning, "Curl library has already been shut down. Curl handles will be leaked. Flush all HTTP requests before shutting down the HTTP module to avoid this.");
 	}
-}
-
-FString FCurlHttpRequest::GetHeader(const FString& HeaderName) const
-{
-	FString Result;
-
-	const FString* Header = Headers.Find(HeaderName);
-	if (Header != NULL)
-	{
-		Result = *Header;
-	}
-	
-	return Result;
 }
 
 FString FCurlHttpRequest::CombineHeaderKeyValue(const FString& HeaderKey, const FString& HeaderValue)
@@ -252,8 +286,8 @@ FString FCurlHttpRequest::CombineHeaderKeyValue(const FString& HeaderKey, const 
 TArray<FString> FCurlHttpRequest::GetAllHeaders() const
 {
 	TArray<FString> Result;
-	Result.Reserve(Headers.Num());
-	for (const TPair<FString, FString>& It : Headers)
+	Result.Reserve(RequestHeaders.Num());
+	for (const TPair<FString, FString>& It : RequestHeaders)
 	{
 		Result.Emplace(CombineHeaderKeyValue(It.Key, It.Value));
 	}
@@ -280,11 +314,10 @@ void FCurlHttpRequest::SetVerb(const FString& InVerb)
 {
 	if (CompletionStatus == EHttpRequestStatus::Processing)
 	{
-		UE_LOG(LogHttp, Warning, TEXT("FCurlHttpRequest::SetVerb() - attempted to set verb on a request that is inflight"));
+		UE_LOGF(LogHttp, Warning, "FCurlHttpRequest::SetVerb() - attempted to set verb on a request that is inflight");
 		return;
 	}
 
-	check(EasyHandle);
 	Verb = InVerb.ToUpper();
 }
 
@@ -292,11 +325,10 @@ void FCurlHttpRequest::SetOption(const FName Option, const FString& OptionValue)
 {
 	if (CompletionStatus == EHttpRequestStatus::Processing)
 	{
-		UE_LOG(LogHttp, Warning, TEXT("FCurlHttpRequest::SetOption() - attempted to set option on a request that is inflight"));
+		UE_LOGF(LogHttp, Warning, "FCurlHttpRequest::SetOption() - attempted to set option on a request that is inflight");
 		return;
 	}
 
-	check(EasyHandle);
 	FHttpRequestCommon::SetOption(Option, OptionValue);
 }
 
@@ -309,7 +341,7 @@ void FCurlHttpRequest::SetContent(TArray<uint8>&& ContentPayload)
 {
 	if (CompletionStatus == EHttpRequestStatus::Processing)
 	{
-		UE_LOG(LogHttp, Warning, TEXT("FCurlHttpRequest::SetContent() - attempted to set content on a request that is inflight"));
+		UE_LOGF(LogHttp, Warning, "FCurlHttpRequest::SetContent() - attempted to set content on a request that is inflight");
 		return;
 	}
 
@@ -321,7 +353,7 @@ void FCurlHttpRequest::SetContentAsString(const FString& ContentString)
 {
 	if (CompletionStatus == EHttpRequestStatus::Processing)
 	{
-		UE_LOG(LogHttp, Warning, TEXT("FCurlHttpRequest::SetContentAsString() - attempted to set content on a request that is inflight"));
+		UE_LOGF(LogHttp, Warning, "FCurlHttpRequest::SetContentAsString() - attempted to set content on a request that is inflight");
 		return;
 	}
 
@@ -346,11 +378,11 @@ bool FCurlHttpRequest::SetContentAsStreamedFile(const FString& Filename)
 
 bool FCurlHttpRequest::SetContentFromStream(TSharedRef<FArchive, ESPMode::ThreadSafe> Stream)
 {
-	UE_LOG(LogHttp, Verbose, TEXT("FCurlHttpRequest::SetContentFromStream() - %s"), *Stream->GetArchiveName());
+	UE_LOGF(LogHttp, Verbose, "FCurlHttpRequest::SetContentFromStream() - %ls", *Stream->GetArchiveName());
 
 	if (CompletionStatus == EHttpRequestStatus::Processing)
 	{
-		UE_LOG(LogHttp, Warning, TEXT("FCurlHttpRequest::SetContentFromStream() - attempted to set content on a request that is inflight"));
+		UE_LOGF(LogHttp, Warning, "FCurlHttpRequest::SetContentFromStream() - attempted to set content on a request that is inflight");
 		return false;
 	}
 
@@ -359,28 +391,17 @@ bool FCurlHttpRequest::SetContentFromStream(TSharedRef<FArchive, ESPMode::Thread
 	return true;
 }
 
-void FCurlHttpRequest::SetHeader(const FString& HeaderName, const FString& HeaderValue)
-{
-	if (CompletionStatus == EHttpRequestStatus::Processing)
-	{
-		UE_LOG(LogHttp, Warning, TEXT("FCurlHttpRequest::SetHeader() - attempted to set header on a request that is inflight"));
-		return;
-	}
-
-	Headers.Add(HeaderName, HeaderValue);
-}
-
 void FCurlHttpRequest::AppendToHeader(const FString& HeaderName, const FString& AdditionalHeaderValue)
 {
 	if (CompletionStatus == EHttpRequestStatus::Processing)
 	{
-		UE_LOG(LogHttp, Warning, TEXT("FCurlHttpRequest::AppendToHeader() - attempted to append to header on a request that is inflight"));
+		UE_LOGF(LogHttp, Warning, "FCurlHttpRequest::AppendToHeader() - attempted to append to header on a request that is inflight");
 		return;
 	}
 
 	if (!HeaderName.IsEmpty() && !AdditionalHeaderValue.IsEmpty())
 	{
-		FString* PreviousValue = Headers.Find(HeaderName);
+		FString* PreviousValue = RequestHeaders.Find(HeaderName);
 		FString NewValue;
 		if (PreviousValue != nullptr && !PreviousValue->IsEmpty())
 		{
@@ -481,8 +502,6 @@ size_t FCurlHttpRequest::ReceiveResponseHeaderCallback(void* Ptr, size_t SizeInB
 		Header = Header.Replace(TEXT("\n"), TEXT(""));
 		Header = Header.Replace(TEXT("\r"), TEXT(""));
 
-		UE_LOG(LogHttp, Verbose, TEXT("%p: Received response header '%s'."), this, *Header);
-
 		FString HeaderKey, HeaderValue;
 		if (Header.Split(TEXT(":"), &HeaderKey, &HeaderValue))
 		{
@@ -538,7 +557,7 @@ size_t FCurlHttpRequest::ReceiveResponseHeaderCallback(void* Ptr, size_t SizeInB
 				long HttpCode = 0;
 				if (CURLE_OK == curl_easy_getinfo(EasyHandle, CURLINFO_RESPONSE_CODE, &HttpCode))
 				{
-					bRedirected = (HttpCode >= 300 && HttpCode < 400);
+					bRedirected = (HttpCode >= 300 && HttpCode < 400) && (HttpCode != 304);
 
 					if (!bRedirected)
 					{
@@ -551,7 +570,7 @@ size_t FCurlHttpRequest::ReceiveResponseHeaderCallback(void* Ptr, size_t SizeInB
 	}
 	else
 	{
-		UE_LOG(LogHttp, Warning, TEXT("%p: Could not process response header for request - header size (%d) is invalid."), this, HeaderSize);
+		UE_LOGF(LogHttp, Warning, "%p: Could not process response header for request - header size (%d) is invalid.", this, HeaderSize);
 	}
 
 	return 0;
@@ -570,13 +589,13 @@ size_t FCurlHttpRequest::ReceiveResponseBodyCallback(void* Ptr, size_t SizeInBlo
 	// callback function, it will signal an error condition to the library. This will cause the transfer 
 	// to get aborted and the libcurl function used will return CURLE_WRITE_ERROR.
 	size_t NumberOfBytesProcessed = 0;
-	  
-	uint64 SizeToDownload = SizeInBlocks * BlockSizeInBytes;
-
+	const size_t SizeToDownload = SizeInBlocks * BlockSizeInBytes;
+	const int64 TotalRead = TotalBytesRead.load();
+	const size_t CurrentBytesRead = TotalRead > 0 ? TotalRead : 0;
 	TSharedPtr<FCurlHttpResponse> Response = StaticCastSharedPtr<FCurlHttpResponse>(ResponseCommon);
-	UE_LOG(LogHttp, Verbose, TEXT("%p: ReceiveResponseBodyCallback: %llu bytes out of %llu received. (SizeInBlocks=%llu, BlockSizeInBytes=%llu, TotalBytesRead=%llu, Response->GetContentLength()=%llu, SizeToDownload=%llu (<-this will get returned from the callback))"),
-		this, TotalBytesRead.load() + SizeToDownload, Response->GetContentLength(),
-		SizeInBlocks, BlockSizeInBytes, TotalBytesRead.load(), Response->GetContentLength(), SizeToDownload);
+	UE_LOGF(LogHttp, Verbose, "%p: ReceiveResponseBodyCallback: %llu bytes out of %llu received. (SizeInBlocks=%llu, BlockSizeInBytes=%llu, TotalBytesRead=%llu, Response->GetContentLength()=%llu, SizeToDownload=%llu (<-this will get returned from the callback))",
+		this, CurrentBytesRead + SizeToDownload, Response->GetContentLength(),
+		SizeInBlocks, BlockSizeInBytes, CurrentBytesRead, Response->GetContentLength(), SizeToDownload);
 
 	// note that we can be passed 0 bytes if file transmitted has 0 length
 	if (SizeToDownload == 0)
@@ -599,9 +618,44 @@ size_t FCurlHttpRequest::ReceiveResponseBodyCallback(void* Ptr, size_t SizeInBlo
 	}
 	else
 	{
-		Response->Payload.AddUninitialized(SizeToDownload);
-		check(TotalBytesRead.load() + SizeToDownload <= Response->Payload.Num());
-		FMemory::Memcpy(static_cast<uint8*>(Response->Payload.GetData()) + TotalBytesRead.load(), Ptr, SizeToDownload);
+		const size_t NewTotalSize = CurrentBytesRead + SizeToDownload;
+		const uint64 ContentLength = Response->GetContentLength();
+		if (NewTotalSize > TNumericLimits<int32>::Max())
+		{
+			UE_LOGF(LogHttp, Warning, "%p: ReceiveResponseBodyCallback: Payload size exceeds int32 limits: %llu bytes, consider using SetResponseBodyReceiveStream instead", this, NewTotalSize);
+			SetFailureReason(EHttpFailureReason::ResponseTooLarge);
+			return 0;
+		}
+
+		// First time chunk added, reserve the capacity, if we know the content length, avoiding relocations
+		if (Response->Payload.IsEmpty() && ContentLength > 0 && ContentLength <= TNumericLimits<int32>::Max())
+		{
+			Response->Payload.Reserve(static_cast<int32>(ContentLength));
+		}
+
+		// Grow the array if needed
+		if (NewTotalSize > static_cast<size_t>(Response->Payload.Num()))
+		{
+			const size_t PayloadMax = Response->Payload.Max();
+			if (ContentLength == 0 && NewTotalSize > PayloadMax)
+			{
+				constexpr size_t SizeMultiplier = 2;
+				const size_t NewReserve = FMath::Max<size_t>(NewTotalSize, PayloadMax * SizeMultiplier);
+				if (NewReserve > TNumericLimits<int32>::Max())
+				{
+					UE_LOGF(LogHttp, Warning, "%p: ReceiveResponseBodyCallback: Payload size exceeds int32 limits: TotalSize = %llu bytes, NewTotalSize = %llu, consider using SetResponseBodyReceiveStream instead", this, NewTotalSize, NewReserve);
+					SetFailureReason(EHttpFailureReason::ResponseTooLarge);
+					return 0;
+				}
+				Response->Payload.Reserve(NewReserve);
+			}
+
+			Response->Payload.SetNumUninitialized(static_cast<int32>(NewTotalSize));
+		}
+
+		// Finally, copy the data
+		uint8* Dest = Response->Payload.GetData() + CurrentBytesRead;
+		FMemory::Memcpy(Dest, Ptr, SizeToDownload);
 
 		NumberOfBytesProcessed = SizeToDownload;
 	}
@@ -621,7 +675,7 @@ size_t FCurlHttpRequest::UploadCallback(void* Ptr, size_t SizeInBlocks, size_t B
 	BytesSent += SizeSentThisTime;
 	TotalBytesSent += SizeSentThisTime;
 
-	UE_LOG(LogHttp, Verbose, TEXT("%p: UploadCallback: %llu bytes out of %llu sent (%llu bytes total sent). (SizeInBlocks=%llu, BlockSizeInBytes=%llu, SizeToSendThisTime=%llu (<-this will get returned from the callback))"),
+	UE_LOGF(LogHttp, Verbose, "%p: UploadCallback: %llu bytes out of %llu sent (%llu bytes total sent). (SizeInBlocks=%llu, BlockSizeInBytes=%llu, SizeToSendThisTime=%llu (<-this will get returned from the callback))",
 		this, BytesSent.load(), RequestPayload->GetContentLength(), TotalBytesSent.load(), SizeInBlocks, BlockSizeInBytes, SizeSentThisTime);
 
 	return SizeSentThisTime;
@@ -632,12 +686,12 @@ int FCurlHttpRequest::SeekCallback(curl_off_t Offset, int Origin)
 	// Only support seeking to the very beginning
 	if (bIsRequestPayloadSeekable && Origin == SEEK_SET && Offset == 0)
 	{
-		UE_LOG(LogHttp, Log, TEXT("%p: SeekCallback: Resetting to the beginning. We had uploaded %llu bytes"), this, BytesSent.load());
+		UE_LOGF(LogHttp, Log, "%p: SeekCallback: Resetting to the beginning. We had uploaded %llu bytes", this, BytesSent.load());
 		BytesSent.store(0);
 		bIsRequestPayloadSeekable = false; // Do not attempt to re-seek
 		return CURL_SEEKFUNC_OK;
 	}
-	UE_LOG(LogHttp, Warning, TEXT("%p: SeekCallback: Failed to seek to Offset=%lld, Origin=%d %s"), 
+	UE_LOGF(LogHttp, Warning, "%p: SeekCallback: Failed to seek to Offset=%lld, Origin=%d %ls", 
 		this,
 		(int64)(Offset),
 		Origin, 
@@ -668,7 +722,7 @@ size_t FCurlHttpRequest::DebugCallback(CURL * Handle, curl_infotype DebugInfoTyp
 
 				DebugText.ReplaceInline(TEXT("\n"), TEXT(""), ESearchCase::CaseSensitive);
 				DebugText.ReplaceInline(TEXT("\r"), TEXT(""), ESearchCase::CaseSensitive);
-				UE_LOG(LogHttp, VeryVerbose, TEXT("%p: '%s'"), this, *DebugText);
+				UE_LOGF(LogHttp, VeryVerbose, "%p: '%ls'", this, *DebugText);
 				const FScopeLock CacheLock(&InfoMessageCacheCriticalSection);
 				if (InfoMessageCache.Num() > 0)
 				{
@@ -723,11 +777,11 @@ size_t FCurlHttpRequest::DebugCallback(CURL * Handle, curl_infotype DebugInfoTyp
 
 						DebugText.ReplaceInline(TEXT("\n"), TEXT(""), ESearchCase::CaseSensitive);
 						DebugText.ReplaceInline(TEXT("\r"), TEXT(""), ESearchCase::CaseSensitive);
-						UE_LOG(LogHttp, VeryVerbose, TEXT("%p: Sent header (%d bytes) - %s"), this, RecalculatedSize, *DebugText);
+						UE_LOGF(LogHttp, VeryVerbose, "%p: Sent header (%d bytes) - %ls", this, RecalculatedSize, *DebugText);
 					}
 					else
 					{
-						UE_LOG(LogHttp, VeryVerbose, TEXT("%p: Sent header (%d bytes) - contains binary data"), this, RecalculatedSize);
+						UE_LOGF(LogHttp, VeryVerbose, "%p: Sent header (%d bytes) - contains binary data", this, RecalculatedSize);
 					}
 					}
 			}
@@ -807,6 +861,17 @@ void FCurlHttpRequest::OnAnyActivityOccur(FStringView Reason)
 bool FCurlHttpRequest::SetupRequest()
 {
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_FCurlHttpRequest_SetupRequest);
+
+	if (CVarHttpCurlDeferEasyHandleLifetime.GetValueOnAnyThread())
+	{
+		checkf(FCurlHttpManager::IsInit(), TEXT("Curl request was created while the library is shutdown"));
+
+		if (!InitEasyHandle())
+		{
+			return false;
+		}
+	}
+
 	check(EasyHandle);
 
 	if (!RequestPayload.IsValid())
@@ -824,8 +889,8 @@ bool FCurlHttpRequest::SetupRequest()
 	CurlAddToMultiResult = CURLM_OK;
 	LastReportedBytesSent = 0;
 
-	UE_LOG(LogHttp, Verbose, TEXT("%p: Custom headers are %s"), this, Headers.Num() ? TEXT("present") : TEXT("NOT present"));
-	UE_LOG(LogHttp, Verbose, TEXT("%p: Payload size=%llu"), this, RequestPayload->GetContentLength());
+	UE_LOGF(LogHttp, Verbose, "%p: Custom headers are %ls", this, RequestHeaders.Num() ? TEXT("present") : TEXT("NOT present"));
+	UE_LOGF(LogHttp, Verbose, "%p: Payload size=%llu", this, RequestPayload->GetContentLength());
 
 	// content-length should be present http://www.w3.org/Protocols/rfc2616/rfc2616-sec4.html#sec4.4
 	if (GetHeader(TEXT("Content-Length")).IsEmpty())
@@ -846,22 +911,23 @@ bool FCurlHttpRequest::SetupRequest()
 	return true;
 }
 
-bool FCurlHttpRequest::SetupRequestHttpThread()
+bool FCurlHttpRequest::StartThreadedRequest()
 {
-	QUICK_SCOPE_CYCLE_COUNTER(STAT_FCurlHttpRequest_SetupRequestHttpThread);
+	QUICK_SCOPE_CYCLE_COUNTER(STAT_FCurlHttpRequest_StartThreadedRequest);
 	{
-		QUICK_SCOPE_CYCLE_COUNTER(STAT_FCurlHttpRequest_SetupRequest_SLIST_FREE_HEADERS);
+		QUICK_SCOPE_CYCLE_COUNTER(STAT_FCurlHttpRequest_StartThreadedRequest_SLIST_FREE_HEADERS);
 		curl_slist_free_all(HeaderList);
 		HeaderList = nullptr;
 	}
 
 	{
-		QUICK_SCOPE_CYCLE_COUNTER(STAT_FCurlHttpRequest_SetupRequest_EASY_SETOPT);
+		QUICK_SCOPE_CYCLE_COUNTER(STAT_FCurlHttpRequest_StartThreadedRequest_EASY_SETOPT);
 
 		curl_easy_setopt(EasyHandle, CURLOPT_URL, TCHAR_TO_ANSI(*GetURL()));
 
 		SetupOptionUnixSocketPath();
 		SetupOptionHttpVersion();
+		SetupOptionEnableCookies();
 
 		if (!FCurlHttpManager::CurlRequestOptions.LocalHostAddr.IsEmpty())
 		{
@@ -956,34 +1022,19 @@ bool FCurlHttpRequest::SetupRequestHttpThread()
 		}
 
 		{
-			QUICK_SCOPE_CYCLE_COUNTER(STAT_FCurlHttpRequest_SetupRequest_SLIST_APPEND_HEADERS);
+			QUICK_SCOPE_CYCLE_COUNTER(STAT_FCurlHttpRequest_StartThreadedRequest_SLIST_APPEND_HEADERS);
 
-			TArray<FString> AllHeaders = GetAllHeaders();
-			const int32 NumAllHeaders = AllHeaders.Num();
-			for (int32 Idx = 0; Idx < NumAllHeaders; ++Idx)
+			for (const TPair<FString, FString>& HeaderPair : RequestHeaders)
 			{
-				const bool bCanLogHeaderValue = !AllHeaders[Idx].Contains(TEXT("Authorization"));
-				if (bCanLogHeaderValue)
-				{
-					UE_LOG(LogHttp, Verbose, TEXT("%p: Adding header '%s'"), this, *AllHeaders[Idx]);
-				}
-
-				curl_slist* NewHeaderList = curl_slist_append(HeaderList, TCHAR_TO_UTF8(*AllHeaders[Idx]));
+				FString FullHeader = FString::Format(TEXT("{0}: {1}"), { HeaderPair.Key, HeaderPair.Value });
+				curl_slist* NewHeaderList = curl_slist_append(HeaderList, TCHAR_TO_UTF8(ToCStr(FullHeader)));
 				if (!NewHeaderList)
 				{
-					if (bCanLogHeaderValue)
-					{
-						UE_LOG(LogHttp, Warning, TEXT("Failed to append header '%s'"), *AllHeaders[Idx]);
-					}
-					else
-					{
-						UE_LOG(LogHttp, Warning, TEXT("Failed to append header 'Authorization'"));
-					}
+					UE_LOGF(LogHttp, Warning, "Failed to append header '%ls'", *HeaderPair.Key);
+					continue;
 				}
-				else
-				{
-					HeaderList = NewHeaderList;
-				}
+
+				HeaderList = NewHeaderList;
 			}
 		}
 
@@ -1007,7 +1058,7 @@ bool FCurlHttpRequest::SetupRequestHttpThread()
 #if !WITH_CURL_XCURL
 	{
 		//Tracking the locking in the CURLOPT_SHARE branch of the curl_easy_setopt implementation
-		QUICK_SCOPE_CYCLE_COUNTER(STAT_FCurlHttpRequest_SetupRequest_EASY_CURLOPT_SHARE);
+		QUICK_SCOPE_CYCLE_COUNTER(STAT_FCurlHttpRequest_StartThreadedRequest_EASY_CURLOPT_SHARE);
 
 		curl_easy_setopt(EasyHandle, CURLOPT_SHARE, FCurlHttpManager::GShareHandle);
 	}
@@ -1018,9 +1069,9 @@ bool FCurlHttpRequest::SetupRequestHttpThread()
 	curl_easy_setopt(EasyHandle, CURLOPT_QUICK_EXIT, 1L);
 #endif
 
-	UE_LOG(LogHttp, Log, TEXT("%p: Starting %s request to URL='%s'"), this, *Verb, *GetURL());
-
-	return true;
+	ElapsedTime = 0.0f;
+	
+	return FHttpRequestCommon::StartThreadedRequest();
 }
 
 void FCurlHttpRequest::SetupOptionUnixSocketPath()
@@ -1049,8 +1100,18 @@ void FCurlHttpRequest::SetupOptionHttpVersion()
 		}
 		else
 		{
-			UE_LOG(LogHttp, Warning, TEXT("Unsupported http version %s"), *HttpVersion);
+			UE_LOGF(LogHttp, Warning, "Unsupported http version %ls", *HttpVersion);
 		}
+	}
+}
+
+void FCurlHttpRequest::SetupOptionEnableCookies()
+{
+	const FString EnableCookies = GetOption(HttpRequestOptions::EnableCookies);
+	if (EnableCookies.ToBool())
+	{
+		// Enable the cookie engine without reading any initial cookies.
+		curl_easy_setopt(EasyHandle, CURLOPT_COOKIEFILE, "");
 	}
 }
 
@@ -1062,7 +1123,6 @@ void FCurlHttpRequest::CleanupRequestHttpThread()
 bool FCurlHttpRequest::ProcessRequest()
 {
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_FCurlHttpRequest_ProcessRequest);
-	check(EasyHandle);
 
 	// Clear out response. If this is a re-used request, Response could point to a stale response until SetupRequestHttpThread is called
 	ResponseCommon = nullptr;
@@ -1084,7 +1144,7 @@ bool FCurlHttpRequest::ProcessRequest()
 	StartProcessTime = FPlatformTime::Seconds();
 #endif
 
-	UE_LOG(LogHttp, Verbose, TEXT("%p: request (easy handle:%p) has been added to threaded queue for processing"), this, EasyHandle);
+	UE_LOGF(LogHttp, Verbose, "%p: request (easy handle:%p) has been added to threaded queue for processing", this, EasyHandle);
 	return true;
 }
 
@@ -1096,6 +1156,10 @@ void FCurlHttpRequest::ClearInCaseOfRetry()
 	LastReportedBytesRead = 0;
 	TotalBytesRead = 0;
 	bAnyHttpActivity = false;
+	if (CVarHttpCurlResetRequestCompletedOnRetryEnabled.GetValueOnAnyThread())
+	{
+		bCurlRequestCompleted = false;
+	}
 
 	// Clear the info cache log so we don't output messages from previous requests when reusing/retrying a request
 	{
@@ -1105,16 +1169,6 @@ void FCurlHttpRequest::ClearInCaseOfRetry()
 			Line.Reset();
 		}
 	}
-}
-
-bool FCurlHttpRequest::StartThreadedRequest()
-{
-	// reset timeout
-	ElapsedTime = 0.0f;
-	
-	UE_LOG(LogHttp, Verbose, TEXT("%p: request (easy handle:%p) has started threaded processing"), this, EasyHandle);
-
-	return true;
 }
 
 bool FCurlHttpRequest::IsThreadedRequestComplete()
@@ -1236,7 +1290,7 @@ void FCurlHttpRequest::FinishRequest()
 
 			if (Response->GetResponseCode() <= 0 && GetURL().StartsWith(TEXT("Http"), ESearchCase::IgnoreCase))
 			{
-				UE_LOG(LogHttp, Warning, TEXT("%p: invalid HTTP response code received. URL: %s, HTTP code: %d, content length: %llu, actual payload size: %llu"),
+				UE_LOGF(LogHttp, Warning, "%p: invalid HTTP response code received. URL: %ls, HTTP code: %d, content length: %llu, actual payload size: %llu",
 					this, *GetURL(), Response->GetResponseCode(), Response->ContentLength, TotalBytesRead.load());
 				Response->bSucceeded = false;
 			}
@@ -1257,27 +1311,7 @@ void FCurlHttpRequest::FinishRequest()
 	bool bSucceeded = Response.IsValid() && Response->bSucceeded;
 	if (!bSucceeded)
 	{
-		if (CurlAddToMultiResult != CURLM_OK)
-		{
-			UE_LOG(LogHttp, Warning, TEXT("%p: request failed, libcurl multi error: %d (%s)"), this, (int32)CurlAddToMultiResult, ANSI_TO_TCHAR(curl_multi_strerror(CurlAddToMultiResult)));
-		}
-		else if (CurlCompletionResult != CURLE_OK)
-		{
-			UE_LOG(LogHttp, Warning, TEXT("%p: request failed, libcurl error: %d (%s)"), this, (int32)CurlCompletionResult, ANSI_TO_TCHAR(curl_easy_strerror(CurlCompletionResult)));
-		}
-
-		const bool bAborted = (bCanceled || bTimedOut || bActivityTimedOut);
-		if (!bAborted)
-		{
-			const FScopeLock CacheLock(&InfoMessageCacheCriticalSection);
-			for (int32 i = 0; i < InfoMessageCache.Num(); ++i)
-			{
-				if (InfoMessageCache[(LeastRecentlyCachedInfoMessageIndex + i) % InfoMessageCache.Num()].Len() > 0)
-				{
-					UE_LOG(LogHttp, Warning, TEXT("%p: libcurl info message cache %d (%s)"), this, (LeastRecentlyCachedInfoMessageIndex + i) % InfoMessageCache.Num(), *(InfoMessageCache[(LeastRecentlyCachedInfoMessageIndex + i) % NumberOfInfoMessagesToCache]));
-				}
-			}
-		}
+		LogCurlErrors();
 
 		if (bCurlRequestCompleted)
 		{
@@ -1303,9 +1337,40 @@ void FCurlHttpRequest::FinishRequest()
 	OnFinishRequest(bSucceeded);
 }
 
+void FCurlHttpRequest::LogCurlErrors()
+{
+	if (CurlAddToMultiResult != CURLM_OK)
+	{
+		UE_LOGF(LogHttp, Warning, "%p: request failed, libcurl multi error: %d (%ls)", this, (int32)CurlAddToMultiResult, ANSI_TO_TCHAR(curl_multi_strerror(CurlAddToMultiResult)));
+	}
+	else if (CurlCompletionResult != CURLE_OK)
+	{
+		UE_LOGF(LogHttp, Warning, "%p: request failed, libcurl error: %d (%ls)", this, (int32)CurlCompletionResult, ANSI_TO_TCHAR(curl_easy_strerror(CurlCompletionResult)));
+	}
+
+	const bool bAborted = (bCanceled || bTimedOut || bActivityTimedOut);
+	if (!bAborted)
+	{
+		const FScopeLock CacheLock(&InfoMessageCacheCriticalSection);
+		for (int32 i = 0; i < InfoMessageCache.Num(); ++i)
+		{
+			int RelativeIndex = (LeastRecentlyCachedInfoMessageIndex + i) % InfoMessageCache.Num();
+			if (!InfoMessageCache[RelativeIndex].IsEmpty())
+			{
+				UE_LOGF(LogHttp, Warning, "%p: libcurl info message cache %d (%ls)", this, RelativeIndex, *(InfoMessageCache[RelativeIndex]));
+			}
+		}
+	}
+}
+
 void FCurlHttpRequest::CleanupRequest()
 {
 	CloseRequestPayloadDefaultImpl();
+
+	if (CVarHttpCurlDeferEasyHandleLifetime.GetValueOnAnyThread())
+	{
+		DestroyEasyHandle();
+	}
 }
 
 FHttpResponsePtr FCurlHttpRequest::CreateResponse()
@@ -1336,7 +1401,7 @@ TArray<FString> FCurlHttpResponse::GetAllHeaders() const
 	TArray<FString> Result;
 	if (!bIsReady)
 	{
-		UE_LOG(LogHttp, Warning, TEXT("Can't get cached headers. Response still processing. %s"), *GetURL());
+		UE_LOGF(LogHttp, Warning, "Can't get cached headers. Response still processing. %ls", *GetURL());
 	}
 	else
 	{

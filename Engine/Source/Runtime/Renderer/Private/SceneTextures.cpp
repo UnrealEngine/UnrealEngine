@@ -9,7 +9,7 @@
 #include "RenderUtils.h"
 #include "EngineGlobals.h"
 #include "UnrealEngine.h"
-#include "RendererModule.h"
+#include "LogRenderer.h"
 #include "SceneRendering.h"
 #include "StereoRendering.h"
 #include "StereoRenderTargetManager.h"
@@ -22,6 +22,8 @@
 #include "IHeadMountedDisplayModule.h"
 #include "Substrate/Substrate.h"
 #include "VisualizeTexture.h"
+#include "PostProcess/PostProcessSubsurface.h"
+#include "DBufferTextures.h"
 
 static TAutoConsoleVariable<int32> CVarSceneTargetsResizeMethod(
 	TEXT("r.SceneRenderTargetResizeMethod"),
@@ -163,12 +165,32 @@ public:
 		// If explicitly requested, don't include this in history tracking for future requests.  This extent request can still be adjusted based on existing history.
 		bool bExcludeFromHistoryUpdate = false;
 
-		for (const FSceneView* View : ViewFamily.AllViews)
+		// If this function is called for a CustomRenderPass view family, it means it is getting its own scene textures,
+		// separate from the main renderer, and only its own views should be counted, not AllViews.
+		if (ViewFamily.Views[0]->CustomRenderPass)
 		{
-			bIsSceneCapture |= View->bIsSceneCapture;
-			bIsReflectionCapture |= View->bIsReflectionCapture;
-			bIsVRScene |= (IStereoRendering::IsStereoEyeView(*View) && GEngine->XRSystem.IsValid());
-			bExcludeFromHistoryUpdate |= View->bExcludeFromSceneTextureExtents;
+			for (const FSceneView* View : ViewFamily.Views)
+			{
+				bIsSceneCapture |= View->bIsSceneCapture;
+				bIsReflectionCapture |= View->bIsReflectionCapture;
+				bExcludeFromHistoryUpdate |= View->bExcludeFromSceneTextureExtents;
+			}
+		}
+		else
+		{
+			for (const FSceneView* View : ViewFamily.AllViews)
+			{
+				// If a custom render pass has bExcludeFromSceneTextureExtents set, it will get its own scene textures, and shouldn't be counted in the main view family.
+				if (View->CustomRenderPass && View->bExcludeFromSceneTextureExtents)
+				{
+					continue;
+				}
+
+				bIsSceneCapture |= View->bIsSceneCapture;
+				bIsReflectionCapture |= View->bIsReflectionCapture;
+				bIsVRScene |= (IStereoRendering::IsStereoEyeView(*View) && GEngine->XRSystem.IsValid());
+				bExcludeFromHistoryUpdate |= View->bExcludeFromSceneTextureExtents;
+			}
 		}
 
 		FIntPoint DesiredExtent = FIntPoint::ZeroValue;
@@ -190,7 +212,7 @@ public:
 							if (DesiredFamilyExtent.X != LastStereoExtent.X || DesiredFamilyExtent.Y != LastStereoExtent.Y)
 							{
 								LastStereoExtent = DesiredFamilyExtent;
-								UE_LOG(LogRenderer, Warning, TEXT("Resizing VR buffer to %d by %d"), DesiredFamilyExtent.X, DesiredFamilyExtent.Y);
+								UE_LOGF(LogRenderer, Warning, "Resizing VR buffer to %d by %d", DesiredFamilyExtent.X, DesiredFamilyExtent.Y);
 							}
 							SceneTargetsSizingMethod = RequestedSize;
 						}
@@ -206,7 +228,10 @@ public:
 									if (!DisplayedCaptureSizeWarning)
 									{
 										DisplayedCaptureSizeWarning = true;
-										UE_LOG(LogRenderer, Warning, TEXT("Scene capture of %d by %d is larger than the current VR target. If this is deliberate for a capture that is being done for multiple frames, consider the performance and memory implications. To disable this warning and ensure optimal behavior with this path, set r.SceneRenderTargetResizeMethod to 2, and r.SceneRenderTargetResizeMethodForceOverride to 1."), DesiredFamilyExtent.X, DesiredFamilyExtent.Y);
+										UE_LOGF(LogRenderer, Warning, 
+											"Scene capture of %d by %d is larger than the current VR target. If this is deliberate for a capture that is being done for multiple frames, consider the performance and memory implications. "
+											"To disable this warning and ensure optimal behavior with this path, set r.SceneRenderTargetResizeMethod to 2, and r.SceneRenderTargetResizeMethodForceOverride to 1.", 
+											DesiredFamilyExtent.X, DesiredFamilyExtent.Y);
 									}
 								}
 								SceneTargetsSizingMethod = RequestedSize;
@@ -424,7 +449,7 @@ void InitializeSceneTexturesConfig(FSceneTexturesConfig& Config, const FSceneVie
 	for (const FSceneView* View : ViewFamily.AllViews)
 	{
 		bRequiresAlphaChannel|= SceneCaptureRequiresAlphaChannel(*View);
-		NumberOfViewsWithMultiviewEnabled += (View->bIsMobileMultiViewEnabled) ? 1 : 0;
+		NumberOfViewsWithMultiviewEnabled += View->bIsMobileMultiViewEnabled ? 1 : 0;
 	}
 
 	ensureMsgf(NumberOfViewsWithMultiviewEnabled == 0 || NumberOfViewsWithMultiviewEnabled == ViewFamily.AllViews.Num(),
@@ -749,7 +774,7 @@ void FSceneTextures::InitializeViewFamily(FRDGBuilder& GraphBuilder, FViewFamily
 
 	if (Config.bRequiresDepthAux)
 	{
-		const float FarDepth = (float)ERHIZBuffer::FarPlane;
+		const float FarDepth = 0.f;
 		const FLinearColor FarDepthColor(FarDepth, FarDepth, FarDepth, FarDepth);
 		ETextureCreateFlags MemorylessFlag = TexCreate_None;
 		if (IsMobileDeferredShadingEnabled(Config.ShaderPlatform) || (Config.NumSamples > 1 && Config.bMemorylessMSAA))
@@ -780,25 +805,26 @@ void FSceneTextures::InitializeViewFamily(FRDGBuilder& GraphBuilder, FViewFamily
 		}
 	}
 
+	if (Config.ShadingPath == EShadingPath::Deferred &&
+		UseSeparatedSubsurfaceDiffuse(Config.ShaderPlatform))
+	{
+		FRDGTextureDesc Desc = FRDGTextureDesc::Create2D(Config.Extent, PF_R16F, FClearValueBinding::Black, TexCreate_RenderTargetable | TexCreate_ShaderResource | TexCreate_UAV);
+		SceneTextures.SeparatedSubsurfaceDiffuse = GraphBuilder.CreateTexture(Desc, TEXT("SeparatedSubsurfaceDiffuse"));
+	}
+
 #if WITH_EDITOR
 	{
 		const FRDGTextureDesc ColorDesc(FRDGTextureDesc::Create2D(Config.Extent, PF_B8G8R8A8, FClearValueBinding::Transparent, TexCreate_ShaderResource | TexCreate_RenderTargetable, 1, Config.EditorPrimitiveNumSamples));
 		SceneTextures.EditorPrimitiveColor = GraphBuilder.CreateTexture(ColorDesc, TEXT("Editor.PrimitivesColor"));
 
-		const FRDGTextureDesc DepthDesc(FRDGTextureDesc::Create2D(Config.Extent, PF_DepthStencil, FClearValueBinding::DepthFar, TexCreate_ShaderResource | TexCreate_DepthStencilTargetable, 1, Config.EditorPrimitiveNumSamples));
+		FRDGTextureDesc DepthDesc(FRDGTextureDesc::Create2D(Config.Extent, PF_DepthStencil, FClearValueBinding::DepthFar, TexCreate_ShaderResource | TexCreate_DepthStencilTargetable | TexCreate_InputAttachmentRead, 1, Config.EditorPrimitiveNumSamples));
+		DepthDesc.AliasableFormats.Add(PF_X24_G8);
 		SceneTextures.EditorPrimitiveDepth = GraphBuilder.CreateTexture(DepthDesc, TEXT("Editor.PrimitivesDepth"));
 	}
 #endif
 
-	extern bool MobileMergeLocalLightsInPrepassEnabled(const FStaticShaderPlatform Platform);
-	if(MobileMergeLocalLightsInPrepassEnabled(Config.ShaderPlatform))
-	{
-		FRDGTextureDesc MobileLocalLightTextureADesc = FRDGTextureDesc::Create2D(Config.Extent, PF_FloatR11G11B10, FClearValueBinding::Transparent, TexCreate_RenderTargetable | TexCreate_ShaderResource);
-		SceneTextures.MobileLocalLightTextureA = GraphBuilder.CreateTexture(MobileLocalLightTextureADesc, TEXT("MobileLocalLightTextureA"));
-
-		FRDGTextureDesc MobileLocalLightTextureBDesc = FRDGTextureDesc::Create2D(Config.Extent, PF_B8G8R8A8, FClearValueBinding({ 0.5f, 0.5f, 0.5f, 0.f }), TexCreate_RenderTargetable | TexCreate_ShaderResource);
-		SceneTextures.MobileLocalLightTextureB = GraphBuilder.CreateTexture(MobileLocalLightTextureBDesc, TEXT("MobileLocalLightTextureB"));
-	}
+	SceneTextures.DBufferTextures = MakePimpl<FDBufferTextures, EPimplPtrMode::DeepCopy>();
+	SceneTextures.SubstrateSceneData = MakePimpl<FSubstrateSceneData, EPimplPtrMode::DeepCopy>();
 
 #if NANITE_USE_ANALYTIC_SGGX
 	if (DoesPlatformSupportNanite(Config.ShaderPlatform))
@@ -949,11 +975,10 @@ TArray<FRDGTextureRef> FSceneTextures::EnumerateSceneTextures() const
 	AddTextureIfNonNull(GBufferD, Results);
 	AddTextureIfNonNull(GBufferE, Results);
 	AddTextureIfNonNull(GBufferF, Results);
+	AddTextureIfNonNull(DitheredHalfResDepth, Results);
 	AddTextureIfNonNull(GBufferSGGX, Results);
 	AddTextureIfNonNull(DepthAux, Results);
 	AddTextureIfNonNull(Velocity, Results);
-	AddTextureIfNonNull(MobileLocalLightTextureA, Results);
-	AddTextureIfNonNull(MobileLocalLightTextureB, Results);
 	AddTextureIfNonNull(ScreenSpaceAO, Results);
 	AddTextureIfNonNull(DebugAux, Results);
 #if WITH_EDITOR
@@ -962,6 +987,11 @@ TArray<FRDGTextureRef> FSceneTextures::EnumerateSceneTextures() const
 #endif
 
 	return Results;
+}
+
+FRHITexture* FSceneTextureExtracts::GetDepthTexture() const
+{
+	return Depth ? Depth->GetRHI() : nullptr;
 }
 
 void FSceneTextureExtracts::QueueExtractions(FRDGBuilder& GraphBuilder, const FSceneTextures& SceneTextures)
@@ -1292,16 +1322,6 @@ void SetupMobileSceneTextureUniformParameters(
 				SceneTextureParameters.SceneDepthAuxTexture = SceneTextures->DepthAux.Resolve;
 				SceneTextureParameters.SceneDepthAuxTextureArray = SceneTextures->DepthAux.Resolve;
 			}
-		}
-
-		if (HasBeenProduced(SceneTextures->MobileLocalLightTextureA))
-		{
-			SceneTextureParameters.LocalLightTextureA = SceneTextures->MobileLocalLightTextureA;
-		}
-
-		if (HasBeenProduced(SceneTextures->MobileLocalLightTextureB))
-		{
-			SceneTextureParameters.LocalLightTextureB = SceneTextures->MobileLocalLightTextureB;
 		}
 
 		if (EnumHasAnyFlags(SetupMode, EMobileSceneTextureSetupMode::CustomDepth))

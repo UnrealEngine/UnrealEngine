@@ -28,7 +28,7 @@ static void DisplayCriticalWarningMessage(const FText& InMessage)
 	Info.ExpireDuration = 5.0f;
 	FSlateNotificationManager::Get().AddNotification(Info);
 
-	UE_LOG(LogGeometry, Warning, TEXT("%s"), *InMessage.ToString());
+	UE_LOGF(LogGeometry, Warning, "%ls", *InMessage.ToString());
 }
 }
 

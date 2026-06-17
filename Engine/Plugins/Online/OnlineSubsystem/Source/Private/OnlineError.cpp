@@ -199,6 +199,8 @@ FString FOnlineError::DefaultErrorCode(EOnlineErrorResult Result)
 			return FString(TEXT("canceled"));
 		case EOnlineErrorResult::FailExtended:
 			return FString(TEXT("fail_extended"));
+		case EOnlineErrorResult::MismatchedUser:
+			return FString(TEXT("mismatched_user"));
 	};
 	return FString(TEXT("unknown_error_result"));
 }
@@ -243,6 +245,8 @@ FText FOnlineError::DefaultErrorMsg(EOnlineErrorResult Result)
 			return LOCTEXT("Canceled", "Operation was canceled");
 		case EOnlineErrorResult::FailExtended:
 			return LOCTEXT("FailExtended", "Extended error");
+		case EOnlineErrorResult::MismatchedUser:
+			return LOCTEXT("MismatchedUser", "Title/Store ID Mismatch");
 	};
 	return LOCTEXT("Unknown", "Unknown error");
 }

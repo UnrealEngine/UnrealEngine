@@ -5,7 +5,6 @@ using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using System.Runtime.Versioning;
-using System.Xml.Linq;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
 
@@ -121,9 +120,6 @@ namespace UnrealBuildTool
 		[SupportedOSPlatform("windows")]
 		public static bool TryGetToolChainDir(WindowsCompiler Compiler, string? CompilerVersion, UnrealArch Architecture, ILogger Logger, [NotNullWhen(true)] out VersionNumber? OutToolChainVersion, [NotNullWhen(true)] out DirectoryReference? OutToolChainDir, out DirectoryReference? OutRedistDir)
 		{
-			OutToolChainVersion = null;
-			OutToolChainDir = null;
-			OutRedistDir = null;
 			return MicrosoftPlatformSDK.TryGetToolChainDir(Compiler, CompilerVersion, Architecture, Logger, out OutToolChainVersion, out OutToolChainDir, out OutRedistDir);
 		}
 	}

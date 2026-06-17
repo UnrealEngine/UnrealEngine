@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Mac/MacSystemIncludes.h"
 
 using ProgramMainType=int32(*)(const TCHAR *);
 using ProgramExitType=void(*)();

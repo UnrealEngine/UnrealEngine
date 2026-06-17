@@ -22,10 +22,9 @@
 #include "MuCOE/Nodes/CustomizableObjectNodeSkeletalMeshParameter.h"
 #include "MuCOE/SCustomizableObjectNodeObjectRTMorphTargetOverride.h"
 #include "MuCOE/UnrealEditorPortabilityHelpers.h"
-#include "MuCOE/Widgets/CustomizableObjectLODReductionSettings.h"
 #include "PropertyCustomizationHelpers.h"
 #include "ScopedTransaction.h"
-#include "SSearchableComboBox.h"
+#include "Widgets/Input/SSearchableComboBox.h"
 #include "Widgets/Input/SComboButton.h"
 #include "Widgets/Input/STextComboBox.h"
 #include "Widgets/Text/STextBlock.h"
@@ -161,7 +160,6 @@ void FCustomizableObjectNodeObjectDetails::CustomizeDetails( IDetailLayoutBuilde
 	FCustomizableObjectNodeDetails::CustomizeDetails(DetailBuilder);
 
 	BaseObjectNode = nullptr;
-	DetailBuilderPtr = &DetailBuilder;
 
 	TSharedPtr<const IDetailsView> DetailsView = DetailBuilder.GetDetailsViewSharedPtr();
 	if (DetailsView && DetailsView->GetSelectedObjects().Num())
@@ -187,6 +185,13 @@ void FCustomizableObjectNodeObjectDetails::CustomizeDetails( IDetailLayoutBuilde
 		// Hidden Properties
 		DetailBuilder.HideProperty("ParentObjectGroupId");
 		DetailBuilder.HideProperty("ParentObject");
+
+		// Hide States and RealTimeMorphSelectionOverrides when this node is a child object (not a base, or has a parent).
+		if (!BaseObjectNode->bIsBase || BaseObjectNode->ParentObject)
+		{
+			DetailBuilder.HideProperty(StatesProperty);
+			DetailBuilder.HideProperty("RealTimeMorphSelectionOverrides");
+		}
 
 		GroupNodeComboOptions.Empty();
 
@@ -321,10 +326,7 @@ void FCustomizableObjectNodeObjectDetails::ParentObjectSelectionChanged(const FA
 		}
 	}
 
-	if (DetailBuilderPtr)
-	{
-		DetailBuilderPtr->ForceRefreshDetails();
-	}
+	RefreshDetails();
 }
 
 
@@ -350,10 +352,7 @@ void FCustomizableObjectNodeObjectDetails::OnGroupNodeComboBoxSelectionChanged(T
 
 void FCustomizableObjectNodeObjectDetails::OnStatesPropertyChanged()
 {
-	if (DetailBuilderPtr)
-	{
-		DetailBuilderPtr->ForceRefreshDetails();
-	}
+	RefreshDetails();
 }
 
 
@@ -375,7 +374,7 @@ void FCustomizableObjectNodeObjectDetails::FillParameterNamesArray()
 	TSet<UCustomizableObject*> CustomObjectTree;
 
 	// Get and load the whole tree of customizable object
-	GetAllObjectsInGraph(RootObjet, CustomObjectTree);
+	GraphTraversal::GetAllObjectsInGraph(RootObjet, CustomObjectTree);
 
 	// Array to store all the ids of group nodes of type toggle
 	TArray<FGuid> ToggleGroupObjectIds;

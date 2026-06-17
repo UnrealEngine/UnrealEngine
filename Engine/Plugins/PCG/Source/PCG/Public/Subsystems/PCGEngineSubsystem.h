@@ -45,13 +45,12 @@ public:
 	PCG_API virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 	PCG_API virtual void Deinitialize() override;
 
-	PCG_API UPCGDefaultExecutionSource* CreateExecutionSource(const FPCGDefaultExecutionSourceParams& InParams);
-
 	PCG_API void GenerateGraph(const FPCGGenerateGraphParams& InParams);
 
 	PCG_API virtual void NotifyGraphChanged(UPCGGraph* InGraph, EPCGChangeType ChangeType) override;
 
-	PCG_API virtual void OnPCGSourceGenerationDone(IPCGGraphExecutionSource* InExecutionSource, EPCGGenerationStatus InStatus) override;
+	UE_DEPRECATED(5.8, "Use static IPCGBaseSubsystem version instead")
+	PCG_API UPCGDefaultExecutionSource* CreateExecutionSource(const FPCGDefaultExecutionSourceParams& InParams);
 #endif // WITH_EDITOR
 
 protected:
@@ -61,14 +60,4 @@ protected:
 	PCG_API virtual TStatId GetStatId() const override;
 	virtual bool IsTickableInEditor() const { return true; }
 	//~ END FTickableGameObject Interface
-
-#if WITH_EDITOR
-	struct FGraphExecution
-	{
-		TObjectPtr<UPCGDefaultExecutionSource> ExecutionSource;
-		FPCGGenerateGraphParams GenerationParams;
-	};
-
-	TArray<FGraphExecution> GraphExecutions;
-#endif // WITH_EDITOR
 };

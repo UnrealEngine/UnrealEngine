@@ -12,6 +12,8 @@
 #include "Editor.h"
 
 #include "ActorEditorUtils.h"
+#include "DataStorage/Features.h"
+#include "Layers/Columns/LayersColumns.h"
 #include "Model.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(LayersSubsystem)
@@ -52,6 +54,19 @@ private:
 
 	bool bIsInitialized;
 };
+
+namespace UE::Editor::Layers::Private
+{
+	static bool bRegisterLayersInTeds = true;
+	
+	FAutoConsoleVariableRef CVarRegisterLayersInTeds(
+		TEXT("TEDS.Feature.Layers"),
+		bRegisterLayersInTeds,
+		TEXT("Registers Layers in TEDS"),
+		ECVF_ReadOnly);
+}
+
+
 
 FLayersBroadcast::FLayersBroadcast(ULayersSubsystem* InLayersSubsystem)
 	: LayersSubsystem(InLayersSubsystem)
@@ -110,12 +125,37 @@ void ULayersSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 
 	// Subsystems are loaded, so we can set up the broadcast functions for GetEditorSubsystem<ULayersSubsystem>()
 	LayersBroadcast = MakeShareable(new FLayersBroadcast(this));
+	
+	if (UE::Editor::Layers::Private::bRegisterLayersInTeds)
+	{
+		using namespace UE::Editor::DataStorage;
+
+		auto OnDataStorage = [this]
+			{
+				DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+				DataStorageCompat = GetMutableDataStorageFeature<ICompatibilityProvider>(CompatibilityFeatureName);
+			};
+
+		if (AreEditorDataStorageFeaturesEnabled())
+		{
+			OnDataStorage();
+		}
+		else
+		{
+			OnDataStorageInitialized = OnEditorDataStorageFeaturesEnabled().AddLambda(OnDataStorage);
+		}
+	}
 }
 
 void ULayersSubsystem::Deinitialize()
 {
 	Super::Deinitialize();
-
+	
+	if (UE::Editor::Layers::Private::bRegisterLayersInTeds)
+	{
+		UE::Editor::DataStorage::OnEditorDataStorageFeaturesEnabled().Remove(OnDataStorageInitialized);
+	}
+	
 	LayersBroadcast->Deinitialize();
 }
 
@@ -139,7 +179,7 @@ void ULayersSubsystem::EditorRefreshLayerBrowser()
 void ULayersSubsystem::PostUndoRedo()
 {
 	LayersChanged.Broadcast(ELayersAction::Reset, NULL, NAME_None);
-	UpdateAllActorsVisibility(true, true);
+	UpdateAllActorsVisibility_Internal(true, true, true);
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -196,6 +236,7 @@ bool ULayersSubsystem::InitializeNewActorLayers(AActor* Actor)
 
 		Layer->Modify();
 		AddActorToStats( Layer, Actor);
+		AddActorToLayerInTeds(Layer, Actor);
 	}
 
 	// update per-view visibility info
@@ -297,6 +338,7 @@ bool ULayersSubsystem::AddActorsToLayers( const TArray< AActor* >& Actors, const
 
 					Layer->Modify();
 					AddActorToStats( Layer, Actor);
+					AddActorToLayerInTeds(Layer, Actor);
 
 					ActorsLayersChanged.Broadcast( Actor );
 				}
@@ -353,6 +395,7 @@ bool ULayersSubsystem::DisassociateActorsFromLayers(const TArray<AActor*>& Actor
 
 			Layer->Modify();
 			RemoveActorFromStats(Layer, Actor);
+			RemoveActorFromLayerInTeds(Layer, Actor);
 			bChangesOccurred = true;
 		}
 	}
@@ -424,12 +467,17 @@ bool ULayersSubsystem::RemoveActorsFromLayers( const TArray< AActor* >& Actors, 
 				Actor->Layers.Remove( LayerName );
 
 				ULayer* Layer;
-				if( bUpdateStats && TryGetLayer( LayerName, Layer ))
+				if (TryGetLayer( LayerName, Layer ))
 				{
-					Layer->Modify();
-					RemoveActorFromStats( Layer, Actor);
+					if( bUpdateStats)
+					{
+						Layer->Modify();
+						RemoveActorFromStats( Layer, Actor);
+					}
+					
+					RemoveActorFromLayerInTeds(Layer, Actor);
 				}
-
+				
 				ActorsLayersChanged.Broadcast( Actor );
 			}
 		} //END Iteration over Layers
@@ -919,32 +967,7 @@ bool ULayersSubsystem::UpdateActorVisibility(AActor* Actor, bool& bOutSelectionC
 
 bool ULayersSubsystem::UpdateAllActorsVisibility(const bool bNotifySelectionChange, const bool bRedrawViewports)
 {
-	bool bSelectionChanged = false;
-	bool bChangesOccurred = false;
-	for( FActorIterator It(GetWorld()) ; It ; ++It )
-	{
-		AActor* Actor = *It;
-
-		bool bActorModified = false;
-		bool bActorSelectionChanged = false;
-		const bool bActorNotifySelectionChange = false;
-		const bool bActorRedrawViewports = false;
-
-		bChangesOccurred |= UpdateActorVisibility( Actor, bActorSelectionChanged /*OUT*/, bActorModified /*OUT*/, bActorNotifySelectionChange, bActorRedrawViewports );
-		bSelectionChanged |= bActorSelectionChanged;
-	}
-
-	if ( bNotifySelectionChange && bSelectionChanged )
-	{
-		GEditor->NoteSelectionChange();
-	}
-
-	if( bRedrawViewports )
-	{
-		GEditor->RedrawLevelEditingViewports();
-	}
-
-	return bChangesOccurred;
+	return UpdateAllActorsVisibility_Internal(bNotifySelectionChange, bRedrawViewports);
 }
 
 
@@ -1203,7 +1226,15 @@ ULayer* ULayersSubsystem::CreateLayer(const FName& LayerName)
 
 	NewLayer->SetLayerName(LayerName);
 	NewLayer->SetVisible(true);
-
+	
+	if (UE::Editor::Layers::Private::bRegisterLayersInTeds)
+	{
+		if (DataStorage && DataStorageCompat)
+		{
+			UE::Editor::DataStorage::RowHandle LayerRow = DataStorageCompat->AddCompatibleObject(NewLayer);
+		}
+	}
+	
 	LayersChanged.Broadcast(ELayersAction::Add, NewLayer, NAME_None);
 
 	return NewLayer;
@@ -1237,6 +1268,14 @@ void ULayersSubsystem::DeleteLayers( const TArray< FName >& LayersToDelete )
 	{
 		if( LayersToDelete.Contains( GetWorld()->Layers[ LayerIndex]->GetLayerName() ) )
 		{
+			if (UE::Editor::Layers::Private::bRegisterLayersInTeds)
+			{
+				if (DataStorage && DataStorageCompat)
+				{
+					DataStorageCompat->RemoveCompatibleObject(GetWorld()->Layers[ LayerIndex]);
+				}
+			}
+			
 			GetWorld()->Modify(false);
 			GetWorld()->Layers.RemoveAt( LayerIndex );
 			bValidLayerExisted = true;
@@ -1269,6 +1308,14 @@ void ULayersSubsystem::DeleteLayer( const FName& LayerToDelete )
 	{
 		if( LayerToDelete == GetWorld()->Layers[ LayerIndex]->GetLayerName() )
 		{
+			if (UE::Editor::Layers::Private::bRegisterLayersInTeds)
+			{
+				if (DataStorage && DataStorageCompat)
+				{
+					DataStorageCompat->RemoveCompatibleObject(GetWorld()->Layers[ LayerIndex]);
+				}
+			}
+			
 			GetWorld()->Modify(false);
 			GetWorld()->Layers.RemoveAt( LayerIndex );
 			bValidLayerExisted = true;
@@ -1358,6 +1405,145 @@ void ULayersSubsystem::RemoveActorFromStats(ULayer* Layer, AActor* Actor)
 	if (bFoundClassStats)
 	{
 		LayersChanged.Broadcast(ELayersAction::Modify, Layer, TEXT("ActorStats"));
+	}
+}
+
+void ULayersSubsystem::AddActorToLayerInTeds(ULayer* Layer, AActor* Actor)
+{
+	using namespace UE::Editor::DataStorage;
+	using namespace UE::Editor::Layers;
+	
+	if (UE::Editor::Layers::Private::bRegisterLayersInTeds)
+	{
+		if (DataStorage && DataStorageCompat)
+		{
+			RowHandle LayerRow = DataStorageCompat->FindRowWithCompatibleObject(Layer);
+			RowHandle ActorRow = DataStorageCompat->FindRowWithCompatibleObject(Actor);
+			
+			if (DataStorage->IsRowAvailable(LayerRow))
+			{
+				if (FActorLayersColumn* LayersColumn = DataStorage->GetColumn<FActorLayersColumn>(ActorRow))
+				{
+					LayersColumn->Layers.Add(LayerRow);
+				
+					// This also sorts the array
+					LayersColumn->Layers.MakeUnique();
+				}
+				else
+				{
+					FActorLayersColumn NewLayersColumn;
+					NewLayersColumn.Layers.Add(LayerRow, FRowHandleArrayView::EFlags::IsSorted);
+					DataStorage->AddColumn(ActorRow, MoveTemp(NewLayersColumn));
+				}
+			}
+		}
+	}
+}
+
+void ULayersSubsystem::RemoveActorFromLayerInTeds(ULayer* Layer, AActor* Actor)
+{
+	using namespace UE::Editor::DataStorage;
+	using namespace UE::Editor::Layers;
+	
+	if (UE::Editor::Layers::Private::bRegisterLayersInTeds)
+	{
+		if (DataStorage && DataStorageCompat)
+		{
+			RowHandle LayerRow = DataStorageCompat->FindRowWithCompatibleObject(Layer);
+			RowHandle ActorRow = DataStorageCompat->FindRowWithCompatibleObject(Actor);
+			
+			if (FActorLayersColumn* LayersColumn = DataStorage->GetColumn<FActorLayersColumn>(ActorRow))
+			{
+				LayersColumn->Layers.Remove(LayerRow);
+				
+				if (LayersColumn->Layers.IsEmpty())
+				{
+					DataStorage->RemoveColumn<FActorLayersColumn>(ActorRow);
+				}
+			}
+		}
+	}
+}
+
+bool ULayersSubsystem::UpdateAllActorsVisibility_Internal(const bool bNotifySelectionChange, const bool bRedrawViewports, bool bUpdateTedsState)
+{
+	bool bSelectionChanged = false;
+	bool bChangesOccurred = false;
+	for( FActorIterator It(GetWorld()) ; It ; ++It )
+	{
+		AActor* Actor = *It;
+
+		bool bActorModified = false;
+		bool bActorSelectionChanged = false;
+		const bool bActorNotifySelectionChange = false;
+		const bool bActorRedrawViewports = false;
+
+		bChangesOccurred |= UpdateActorVisibility( Actor, bActorSelectionChanged /*OUT*/, bActorModified /*OUT*/, bActorNotifySelectionChange, bActorRedrawViewports );
+		bSelectionChanged |= bActorSelectionChanged;
+		
+		// The state in TEDS for the layers an actor belongs to might not be in sync after an undo/redo, since we are already iterating over all actors here
+		// we can use this opportunity to also make sure the layer column is updated
+		if (bUpdateTedsState)
+		{
+			SyncActorLayersToTeds(Actor);
+		}
+	}
+
+	if ( bNotifySelectionChange && bSelectionChanged )
+	{
+		GEditor->NoteSelectionChange();
+	}
+
+	if( bRedrawViewports )
+	{
+		GEditor->RedrawLevelEditingViewports();
+	}
+
+	return bChangesOccurred;
+}
+
+void ULayersSubsystem::SyncActorLayersToTeds(AActor* Actor)
+{
+	using namespace UE::Editor::DataStorage;
+	using namespace UE::Editor::Layers;
+	
+	if (UE::Editor::Layers::Private::bRegisterLayersInTeds)
+	{
+		if (DataStorage && DataStorageCompat)
+		{
+			RowHandle ActorRow = DataStorageCompat->FindRowWithCompatibleObject(Actor);
+			
+			if (DataStorage->IsRowAvailable(ActorRow))
+			{
+				// Get the state of the layers on the Actor UObject
+				FRowHandleArray NewLayers;
+		
+				for (const FName& LayerName : Actor->Layers)
+				{
+					ULayer* Layer = EnsureLayerExists(LayerName);
+					RowHandle LayerRow = DataStorageCompat->FindRowWithCompatibleObject(Layer);
+			
+					if (DataStorage->IsRowAvailable(LayerRow))
+					{
+						NewLayers.Add(LayerRow);
+					}
+				}
+		
+				NewLayers.Sort();
+		
+				// Overwrite the state in TEDS
+				if (NewLayers.Num())
+				{
+					FActorLayersColumn LayersColumn;
+					LayersColumn.Layers = MoveTemp(NewLayers);
+					DataStorage->AddColumn<FActorLayersColumn>(ActorRow, MoveTemp(LayersColumn));
+				}
+				else
+				{
+					DataStorage->RemoveColumn<FActorLayersColumn>(ActorRow);
+				}
+			}
+		}
 	}
 }
 

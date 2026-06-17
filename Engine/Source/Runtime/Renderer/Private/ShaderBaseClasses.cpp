@@ -7,9 +7,11 @@
 #include "ShaderBaseClasses.h"
 #include "Materials/MaterialRenderProxy.h"
 #include "PostProcess/SceneRenderTargets.h"
-#include "RendererModule.h"
+#include "LogRenderer.h"
 #include "ScenePrivate.h"
 #include "ParameterCollection.h"
+#include "SceneViewState.h"
+#include "Materials/MaterialInterface.h"
 
 IMPLEMENT_TYPE_LAYOUT(FMaterialShader);
 IMPLEMENT_TYPE_LAYOUT(FMeshMaterialShader);
@@ -112,6 +114,7 @@ FMaterialShader::FMaterialShader(const FMaterialShaderType::CompiledShaderInitia
 
 	// Bind the material uniform buffer parameter.
 	MaterialUniformBuffer.Bind(Initializer.ParameterMap,TEXT("Material"));
+	MaterialUniformBufferVS.Bind(Initializer.ParameterMap,TEXT("MaterialVS"));
 
 	for (int32 CollectionIndex = 0; CollectionIndex < Initializer.UniformExpressionSet.ParameterCollections.Num(); CollectionIndex++)
 	{
@@ -142,13 +145,13 @@ FRHIUniformBuffer* FMaterialShader::GetParameterCollectionBuffer(const FGuid& Id
 template<typename TLayout>
 static void DumpUB(const TLayout& Layout)
 {
-	UE_LOG(LogShaders, Warning, TEXT("Layout %s, Hash %08x"), *Layout.GetDebugName(), Layout.GetHash());
+	UE_LOGF(LogShaders, Warning, "Layout %ls, Hash %08x", *Layout.GetDebugName(), Layout.GetHash());
 	FString ResourcesString;
 	for (int32 Index = 0; Index < Layout.Resources.Num(); ++Index)
 	{
 		ResourcesString += FString::Printf(TEXT("%d "), (uint8)Layout.Resources[Index].MemberType);
 	}
-	UE_LOG(LogShaders, Warning, TEXT("Layout CB Size %d %d Resources: %s"), Layout.ConstantBufferSize, Layout.Resources.Num(), *ResourcesString);
+	UE_LOGF(LogShaders, Warning, "Layout CB Size %d %d Resources: %ls", Layout.ConstantBufferSize, Layout.Resources.Num(), *ResourcesString);
 };
 
 void FMaterialShader::VerifyExpressionAndShaderMaps(const FMaterialRenderProxy* MaterialRenderProxy, const FMaterial& Material, const FUniformExpressionCache* UniformExpressionCache) const
@@ -168,7 +171,7 @@ void FMaterialShader::VerifyExpressionAndShaderMaps(const FMaterialRenderProxy* 
 	{
 		if (DebugUniformExpressionUBLayout.GetHash() != UniformExpressionCache->UniformBuffer->GetLayout().GetHash())
 		{
-			UE_LOG(LogShaders, Warning, TEXT("Material Expression UB mismatch!"));
+			UE_LOGF(LogShaders, Warning, "Material Expression UB mismatch!");
 			DumpUB(DebugUniformExpressionUBLayout);
 			DumpUB(UniformExpressionCache->UniformBuffer->GetLayout());
 			bUniformExpressionSetMismatch = true;
@@ -245,8 +248,8 @@ static void DumpRegisteredMaterialParameterCollections(const FMaterial& Material
 		++Iter;
 	}
 
-	UE_LOG(LogRenderer, Fatal, TEXT("Failed to find parameter collection buffer with GUID '%s' for %s.\n")
-		TEXT("Currently %i listed default instances: %s"),
+	UE_LOGF(LogRenderer, Fatal, "Failed to find parameter collection buffer with GUID '%ls' for %ls.\n"
+		"Currently %i listed default instances: %ls",
 		*ParameterCollectionGuid.ToString(),
 		*Material.GetFullPath(),
 		GDefaultMaterialParameterCollectionInstances.Num(), *InstancesString);
@@ -285,6 +288,10 @@ void FMaterialShader::SetParameters(
 #endif
 
 	SetUniformBufferParameter(BatchedParameters, MaterialUniformBuffer, UniformExpressionCache->UniformBuffer);
+	if (UniformExpressionCache->UniformBufferVS)
+	{
+		SetUniformBufferParameter(BatchedParameters, MaterialUniformBufferVS, UniformExpressionCache->UniformBufferVS);
+	}
 
 #if !(UE_BUILD_TEST || UE_BUILD_SHIPPING || !WITH_EDITOR)
 	VerifyExpressionAndShaderMaps(MaterialRenderProxy, Material, UniformExpressionCache);
@@ -297,9 +304,8 @@ void FMaterialShader::SetParameters(
 		// For shipping and test builds the assert above will be compiled out, but we're trying to verify that this condition is never hit.
 		if (ParameterCollectionUniformBuffers.Num() < ParameterCollectionsNum)
 		{
-			UE_LOG(LogRenderer, Warning,
-				TEXT("ParameterCollectionUniformBuffers.Num() [%u] < ParameterCollectionsNum [%u], this would crash below on SetUniformBufferParameter.\n")
-				TEXT("RenderProxy=%s Material=%s"),
+			UE_LOGF(LogRenderer, Warning,
+				"ParameterCollectionUniformBuffers.Num() [%u] < ParameterCollectionsNum [%u], this would crash below on SetUniformBufferParameter.\n" "RenderProxy=%ls Material=%ls",
 				ParameterCollectionUniformBuffers.Num(),
 				ParameterCollectionsNum,
 				*MaterialRenderProxy->GetFriendlyName(),
@@ -349,6 +355,10 @@ void FMaterialShader::GetShaderBindings(
 #endif
 
 	ShaderBindings.Add(MaterialUniformBuffer, UniformExpressionCache.UniformBuffer);
+	if (UniformExpressionCache.UniformBufferVS)
+	{
+		ShaderBindings.Add(MaterialUniformBufferVS, UniformExpressionCache.UniformBufferVS);
+	}
 
 	{
 		const TArray<FGuid>& ParameterCollections = UniformExpressionCache.ParameterCollections;
@@ -357,9 +367,8 @@ void FMaterialShader::GetShaderBindings(
 		// For shipping and test builds the assert above will be compiled out, but we're trying to verify that this condition is never hit.
 		if (ParameterCollectionUniformBuffers.Num() < ParameterCollectionsNum)
 		{
-			UE_LOG(LogRenderer, Warning,
-				TEXT("ParameterCollectionUniformBuffers.Num() [%u] < ParameterCollectionsNum [%u], this would crash below on SetUniformBufferParameter.\n")
-				TEXT("RenderProxy=%s Material=%s"),
+			UE_LOGF(LogRenderer, Warning,
+				"ParameterCollectionUniformBuffers.Num() [%u] < ParameterCollectionsNum [%u], this would crash below on SetUniformBufferParameter.\n" "RenderProxy=%ls Material=%ls",
 				ParameterCollectionUniformBuffers.Num(),
 				ParameterCollectionsNum,
 				*MaterialRenderProxy.GetFriendlyName(),
@@ -395,7 +404,7 @@ bool FMaterialShader::Serialize(FArchive& Ar)
 
 #if !ALLOW_SHADERMAP_DEBUG_DATA
 	FDebugUniformExpressionSet	DebugUniformExpressionSet;
-	static FName DebugUniformExpressionUB(TEXT("DebugUniformExpressionUB"));
+	static FName DebugUniformExpressionUB("DebugUniformExpressionUB");
 	FRHIUniformBufferLayout		DebugUniformExpressionUBLayout(DebugUniformExpressionUB);
 	FString						DebugDescription;
 #endif
@@ -501,7 +510,7 @@ void FMeshMaterialShader::GetElementShaderBindings(
 		PlatformUsesPrimitiveUB = (BatchElement.bForceInstanceCulling || (PrimitiveSceneProxy && PrimitiveSceneProxy->DoesVFRequirePrimitiveUniformBuffer()));
 	}
 		
-	if (UseGPUScene(ShaderPlatform, FeatureLevel) && VertexFactory->GetPrimitiveIdStreamIndex(FeatureLevel, InputStreamType) >= 0 && !PlatformUsesPrimitiveUB)
+	if (UseGPUScene(ShaderPlatform) && VertexFactory->GetPrimitiveIdStreamIndex(FeatureLevel, InputStreamType) >= 0 && !PlatformUsesPrimitiveUB)
 	{
 		const FShaderType* ShaderType = GetType(PointerTable);
 		ensureMsgf(!GetUniformBufferParameter<FPrimitiveUniformShaderParameters>().IsBound(), TEXT("Shader %s attempted to bind the Primitive uniform buffer even though Vertex Factory computes a PrimitiveId per-instance.  This will break auto-instancing.  Shaders should use GetPrimitiveData(PrimitiveId).Member instead of Primitive.Member."), ShaderType->GetName());

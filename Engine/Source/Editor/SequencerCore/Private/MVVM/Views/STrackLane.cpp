@@ -128,7 +128,13 @@ bool STrackLane::IsPinned() const
 	TSharedPtr<IOutlinerExtension> Outliner = WeakOutlinerItem.Pin();
 	TSharedPtr<IPinnableExtension> Pinnable = WeakOutlinerItem.ImplicitPin();
 
-	return (Pinnable && Pinnable->IsPinned()) || (Outliner && Outliner->ShouldAnchorToTop());
+	if ((Pinnable && Pinnable->IsPinned()) || (Outliner && Outliner->ShouldAnchorToTop()))
+	{
+		return true;
+	}
+
+	// When the parent lane is pinned, then the child lane should also act as if it was pinned.
+	return ParentLane && ParentLane->IsPinned();
 }
 
 void STrackLane::OnHierarchyUpdated()

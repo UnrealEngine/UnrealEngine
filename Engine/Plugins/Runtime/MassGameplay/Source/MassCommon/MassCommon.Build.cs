@@ -16,7 +16,9 @@ namespace UnrealBuildTool.Rules
 					"CoreUObject",
 					"Engine",
 					"AIModule",
+					"MassCore",
 					"MassEntity",
+					"MassEngine",
 				}
 			);
 

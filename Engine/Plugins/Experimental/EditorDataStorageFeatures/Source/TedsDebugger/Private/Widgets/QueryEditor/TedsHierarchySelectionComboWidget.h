@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "SSearchableComboBox.h"
+#include "Widgets/Input/SSearchableComboBox.h"
 #include "QueryEditor/TedsQueryEditorModel.h"
 
 namespace UE::Editor::DataStorage::Debug::QueryEditor
@@ -20,6 +20,9 @@ namespace UE::Editor::DataStorage::Debug::QueryEditor
 		
 	protected:
 		TArray<TSharedPtr<FString>> Hierarchies;
+		// Maps display name (e.g. "InheritsFrom (relation)") → RelationTypeHandle for entries added from ListRelationTypes.
+		// Entries not present in this map are named hierarchies resolved via FindHierarchyByName.
+		TMap<FString, RelationTypeHandle> RelationHandleByDisplayName;
 		FTedsQueryEditorModel* Model = nullptr;
 		TSharedPtr<SSearchableComboBox> SearchableComboBox;
 	};

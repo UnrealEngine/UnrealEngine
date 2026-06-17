@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
+#include "DNACommon.h"
 #include "CoreMinimal.h"
 #include "InterchangeTranslatorBase.h"
 #include "Mesh/InterchangeMeshPayload.h"
@@ -20,7 +21,7 @@ class IDNAReader;
 class FDnaPayloadContextBase
 {
 public:
-	virtual ~FDnaPayloadContextBase() {}
+	virtual ~FDnaPayloadContextBase() = default;
 	virtual FString GetPayloadType() const = 0;
 #if WITH_ENGINE
 	virtual bool FetchMeshPayload(TSharedPtr<IDNAReader> InDNAReader, const FTransform& MeshGlobalTransform, UE::Interchange::FMeshPayloadData& OutMeshPayloadData) { return false; };
@@ -30,11 +31,11 @@ public:
 class FDnaMeshPayloadContext : public FDnaPayloadContextBase
 {
 public:
-	virtual ~FDnaMeshPayloadContext() {}
+	virtual ~FDnaMeshPayloadContext() = default;
 	virtual FString GetPayloadType() const override { return TEXT("Mesh-PayloadContext"); }
 	
 	/** Populates mesh description attributes with  static mesh data from the DNA reader for specified mesh */
-	INTERCHANGEDNA_API static void PopulateStaticMeshDescription(FMeshDescription& OutMeshDescription, const IDNAReader& InDNAReader, const int32 InMeshIndex);	
+	INTERCHANGEDNA_API static void PopulateStaticMeshDescription(FMeshDescription& OutMeshDescription, const IDNAReader& InDNAReader, const int32 InMeshIndex);
 	
 #if WITH_ENGINE
 	virtual bool FetchMeshPayload(TSharedPtr<IDNAReader> InDNAReader, const FTransform& MeshGlobalTransform, UE::Interchange::FMeshPayloadData& OutMeshPayloadData) override;
@@ -52,7 +53,7 @@ private:
 class FDnaMorphTargetPayloadContext : public FDnaPayloadContextBase
 {
 public:
-	virtual ~FDnaMorphTargetPayloadContext() {}
+	virtual ~FDnaMorphTargetPayloadContext() = default;
 	virtual FString GetPayloadType() const override { return TEXT("MorphTarget-PayloadContext"); }
 #if WITH_ENGINE
 	virtual bool FetchMeshPayload(TSharedPtr<IDNAReader> InDNAReader, const FTransform& MeshGlobalTransform, UE::Interchange::FMeshPayloadData& OutMeshPayloadData) override;
@@ -79,6 +80,7 @@ public:
 	UE_API virtual EInterchangeTranslatorType GetTranslatorType() const override;
 	UE_API virtual EInterchangeTranslatorAssetType GetSupportedAssetTypes() const override;
 	UE_API virtual TArray<FString> GetSupportedFormats() const override;
+	UE_API virtual bool CanImportSourceData(const UInterchangeSourceData* InSourceData) const override;
 	UE_API virtual bool Translate(UInterchangeBaseNodeContainer& BaseNodeContainer) const override;
 	UE_API virtual void ReleaseSource() override;
 	UE_API virtual void ImportFinish() override;
@@ -108,12 +110,16 @@ public:
 	///* IInterchangeMeshPayloadInterface End */
 
 private:
-
-	TSharedPtr<IDNAReader> DNAReader;
+	mutable TSharedPtr<IDNAReader> DNAReader;
 	mutable TMap<FString, TSharedPtr<FDnaPayloadContextBase>> PayloadContexts;
 
+	/** Returns a string containing joint heirarchy as expected by the Interchange system */
 	UE_API FString GetJointHierarchyName(TSharedPtr<IDNAReader> InDNAReader, int32 JointIndex) const;
-	UE_API FString AddDNAMissingJoints(UInterchangeBaseNodeContainer& NodeContainer, const FString& InLastNodeId, FTransform& OutCombinedTransform) const;
+
+	/** Add the hard-coded joints that are missing in the DNA file but is expected by the import */
+	UE_API FString AddDNAMissingJoints(UInterchangeBaseNodeContainer& NodeContainer, const FString& InLastNodeId, FTransform& OutCombinedTransform, const FDNAConfig& DNAConfig) const;
+
+	/** A helper function to do sanity checks and further call Fetch payload data on PayloadContexts */
 	UE_API bool FetchMeshPayloadData(const FString& PayloadKey, const FTransform& MeshGlobalTransform, UE::Interchange::FMeshPayloadData& OutMeshPayloadData) const;
 
 	static UE_API const TArray<FString> DNAMissingJoints;

@@ -63,7 +63,7 @@ namespace VulkanUtil
 		case VK_SAMPLER_YCBCR_MODEL_CONVERSION_YCBCR_2020:     return EYCbCrModelConversion::YCbCrRec2020;
 
 		default:
-			UE_LOG(LogGoogleARCore, Error, TEXT("Unexpected Vulkan Ycbcr Model Conversion value: %d"), VulkanYcbcrModelConversion);
+			UE_LOGF(LogGoogleARCore, Error, "Unexpected Vulkan Ycbcr Model Conversion value: %d", VulkanYcbcrModelConversion);
 			return EYCbCrModelConversion::None;
 		}
 	}
@@ -76,7 +76,7 @@ namespace VulkanUtil
 		case VK_SAMPLER_YCBCR_RANGE_ITU_NARROW: return EYCbCrRange::Narrow;
 
 		default:
-			UE_LOG(LogGoogleARCore, Error, TEXT("Unexpected Vulkan Ycbcr Range value: %d"), VulkanYcbcrRange);
+			UE_LOGF(LogGoogleARCore, Error, "Unexpected Vulkan Ycbcr Range value: %d", VulkanYcbcrRange);
 			return EYCbCrRange::Unknown;
 		}
 	}
@@ -99,7 +99,7 @@ void FARCoreCameraTextureResourceVulkan::FillCameraYCbCrConversionParameters()
 	PFN_vkGetAndroidHardwareBufferPropertiesANDROID GetAndroidHardwareBufferPropertiesANDROID = (PFN_vkGetAndroidHardwareBufferPropertiesANDROID)VulkanRHI->RHIGetVkDeviceProcAddr("vkGetAndroidHardwareBufferPropertiesANDROID");
 	if (!GetAndroidHardwareBufferPropertiesANDROID)
 	{
-		UE_LOG(LogGoogleARCore, Error, TEXT("PFN_vkGetAndroidHardwareBufferPropertiesANDROID address not found."));
+		UE_LOGF(LogGoogleARCore, Error, "PFN_vkGetAndroidHardwareBufferPropertiesANDROID address not found.");
 		return;
 	}
 	VERIFYVULKANRESULT_EXTERNAL(GetAndroidHardwareBufferPropertiesANDROID(VulkanDevice, reinterpret_cast<AHardwareBuffer*>(HardwareBuffer), &HardwareBufferProperties));

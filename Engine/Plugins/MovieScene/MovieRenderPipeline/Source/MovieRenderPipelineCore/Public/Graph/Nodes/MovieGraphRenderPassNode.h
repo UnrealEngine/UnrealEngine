@@ -4,6 +4,7 @@
 
 #include "Graph/MovieGraphNode.h"
 #include "Graph/MovieGraphDataTypes.h"
+#include "Graph/MovieGraphRenderCameraSource.h"
 #include "Styling/AppStyle.h"
 
 #include "MovieGraphRenderPassNode.generated.h"
@@ -11,6 +12,7 @@
 // Forward Declare
 struct FMovieGraphRenderPassSetupData;
 struct FMovieGraphTimeStepData;
+struct FMoviePipelineEndShotRenderTelemetryContext;
 
 #define UE_API MOVIERENDERPIPELINECORE_API
 
@@ -42,6 +44,25 @@ public:
 	 */
 	FString GetRendererSubName() const { return GetRendererSubNameImpl(); }
 	
+	/**
+	 * Create a new camera source for this render node instance, or nullptr if this node uses
+	 * default sequence cameras. Called on non-CDO instances.
+	 */
+	TSharedPtr<FMovieGraphRenderCameraSource> CreateRenderCameraSource(const UMovieGraphPipeline* InPipeline, const UMovieGraphEvaluatedConfig* EvaluatedConfig) { return CreateRenderCameraSourceImpl(InPipeline, EvaluatedConfig); }
+
+	/**
+	 * Gets an existing camera source for this render node instance, or nullptr if this node uses
+	 * default sequence cameras. Called on non-CDO instances.
+	 */
+	TSharedPtr<FMovieGraphRenderCameraSource> GetRenderCameraSource() const { return GetRenderCameraSourceImpl(); }
+
+	/**
+	 * Collects custom camera sources from all active pass instances into InOutSources.
+	 * Called on the CDO.
+	 * @param InOutSources (in, out) May be non-empty on input; unique sources are appended.
+	 */
+	void GatherRenderCameraSources(TArray<TSharedRef<FMovieGraphRenderCameraSource>>& InOutSources) const { GatherRenderCameraSourcesImpl(InOutSources); }
+
 	/** Called when this should set up for rendering a new shot. Called on the CDO. */
 	void Setup(const FMovieGraphRenderPassSetupData& InSetupData) { SetupImpl(InSetupData); }
 	
@@ -59,9 +80,19 @@ public:
 	*/
 	void GatherOutputPasses(UMovieGraphEvaluatedConfig* InConfig, TArray<FMovieGraphRenderDataIdentifier>& OutExpectedPasses) const { GatherOutputPassesImpl(InConfig, OutExpectedPasses); }
 
+	/** Called by the renderer to gather runtime telemetry from live render pass instances. Called on the CDO. */
+	void UpdateRenderPassTelemetry(FMoviePipelineEndShotRenderTelemetryContext& InOutTelemetry) const { UpdateRenderPassTelemetryImpl(InOutTelemetry); }
+
 	/** Gets the number of Scene Views (that is, renders of the 3d scene) that this pass will produce. Can be zero for things like UI Renderers,
 	* or more than one for things like panoramic or tiling. */
 	int32 GetNumSceneViewsRendered() const { return GetNumSceneViewsRenderedImpl(); }
+
+	/**
+	* Called by the renderer when gathering preview data. Implementations should *append* any banner messages
+	* contributed by pass instances that produced the preview tile identified by InIdentifier. Default implementation
+	* contributes nothing.
+	*/
+	void GetPreviewBannerMessages(const FMovieGraphRenderDataIdentifier& InIdentifier, TArray<FMovieGraphPreviewBannerMessage>& OutMessages) const { GetPreviewBannerMessagesImpl(InIdentifier, OutMessages); }
 
 	/**
 	* Get the cooling down frame count when denoising based on temporal frames are used.
@@ -74,7 +105,7 @@ public:
 	 */
 	TArray<FSoftClassPath> GetOutputTypeRestrictions() const { return GetOutputTypeRestrictionsImpl(); }
 
-	UE_API virtual void ResolveTokenContainingProperties(TFunction<void(FString&)>& ResolveFunc, const FMovieGraphTokenResolveContext& InContext) override
+	virtual void ResolveTokenContainingProperties(TFunction<void(FString&)>& ResolveFunc, const FMovieGraphTokenResolveContext& InContext) override
 	{
 		Super::ResolveTokenContainingProperties(ResolveFunc, InContext);
 
@@ -109,11 +140,11 @@ protected:
 	uint8 bOverride_RendererSubName : 1;
 
 	/** The value that will be used in the {renderer_name} token. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Naming", meta = (EditCondition="bOverride_RendererName"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Naming", meta = (EditCondition="bOverride_RendererName", MrgTokenAutocomplete))
 	FString RendererName;
 
 	/** The value that will be used in the {renderer_sub_name} token. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Naming", meta = (EditCondition="bOverride_RendererSubName"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Naming", meta = (EditCondition="bOverride_RendererSubName", MrgTokenAutocomplete))
 	FString RendererSubName;
 
 protected:
@@ -123,8 +154,13 @@ protected:
 	virtual void TeardownImpl() {}
 	virtual void RenderImpl(const FMovieGraphTraversalContext& InFrameTraversalContext, const FMovieGraphTimeStepData& InTimeData) {}
 	virtual void GatherOutputPassesImpl(UMovieGraphEvaluatedConfig* InConfig, TArray<FMovieGraphRenderDataIdentifier>& OutExpectedPasses) const {}
+	virtual void UpdateRenderPassTelemetryImpl(FMoviePipelineEndShotRenderTelemetryContext& InOutTelemetry) const {}
 	virtual int32 GetNumSceneViewsRenderedImpl() const { return 0; }
+	virtual void GetPreviewBannerMessagesImpl(const FMovieGraphRenderDataIdentifier& InIdentifier, TArray<FMovieGraphPreviewBannerMessage>& OutMessages) const {}
 	virtual TArray<FSoftClassPath> GetOutputTypeRestrictionsImpl() const { return {}; } 
+	virtual TSharedPtr<FMovieGraphRenderCameraSource> CreateRenderCameraSourceImpl(const UMovieGraphPipeline* InMovieGraphPipeline, const UMovieGraphEvaluatedConfig* InEvaluatedConfig) { return nullptr; }
+	virtual TSharedPtr<FMovieGraphRenderCameraSource> GetRenderCameraSourceImpl() const { return nullptr; }
+	virtual void GatherRenderCameraSourcesImpl(TArray<TSharedRef<FMovieGraphRenderCameraSource>>& InOutSources) const {};
 };
 
 #undef UE_API

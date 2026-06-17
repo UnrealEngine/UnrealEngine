@@ -18,6 +18,14 @@
 	<Property Name="DefaultTargetTestList" Value="" />
 </Do>
 
+<!-- Customized the project configurations to enable project-specific performance testing using the 
+AutomatedPerfTesting/Build/Inc/TestConfigs provided macro 'AddPerfTestConfig'. 
+
+For example, on Windows this can be used to validate non-default RHIs such as Vulkan. -->
+<Include Script="$(RootDir)/Engine/Plugins/Performance/AutomatedPerfTesting/Build/Inc/TestConfigs.xml" />
+<Include Script="../Platforms/*/Build/PerfTestConfigs.xml" />
+<Include Script="../Restricted/*/Build/PerfTestConfigs.xml" />
+
 <!-- Configure AutomatedPerfTest Sequence test -->
 <Include Script="$(RootDir)/Engine/Plugins/Performance/AutomatedPerfTesting/Build/Inc/AutomatedPerfTestProjectSettings.xml" />
 <Do If="'$(MapSequenceComboNames)' == ''">

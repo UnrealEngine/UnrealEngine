@@ -61,6 +61,11 @@ AGroupActor* UActorGroupingUtils::GroupActors(const TArray<AActor*>& ActorsToGro
 		bool bActorsInSameLevel = true;
 		for (AActor* Actor : ActorsToGroup)
 		{
+			if (!IsValid(Actor))
+			{
+				continue;
+			}
+			
 			if (!ActorLevel)
 			{
 				ActorLevel = Actor->GetLevel();

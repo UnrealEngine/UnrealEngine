@@ -8,6 +8,7 @@
 #include "ChaosMover/ChaosMoverLog.h"
 #include "ChaosMover/ChaosMoverSimulation.h"
 #include "ChaosMover/ChaosMoverSimulationTypes.h"
+#include "ChaosMover/Character/ChaosCharacterInputs.h"
 #include "ChaosMover/Character/Settings/SharedChaosCharacterMovementSettings.h"
 #include "ChaosMover/Character/Transitions/ChaosCharacterFallingCheck.h"
 #include "ChaosMover/Character/Transitions/ChaosCharacterJumpCheck.h"
@@ -23,6 +24,10 @@
 #include "Chaos/ParticleHandle.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ChaosWalkingMode)
+
+bool bVelocityPaddingWalkingModeRollbackUseNewCode = true;
+FAutoConsoleVariableRef CVarVelocityPaddingWalkingModeRollbackUseNewCode(TEXT("ChaosMover.WalkingMode.VelocityPaddingUseNewCode"),
+	bVelocityPaddingWalkingModeRollbackUseNewCode, TEXT("If true use the new code path for calculating the VelocityPadding in ChaosWalkingMode\n"));
 
 UChaosWalkingMode::UChaosWalkingMode(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
@@ -46,11 +51,13 @@ void UChaosWalkingMode::UpdateConstraintSettings(Chaos::FCharacterGroundConstrai
 	ConstraintSettings.RadialForceMotionTargetScaling = FractionalRadialForceLimitScaling;
 }
 
-void UChaosWalkingMode::GenerateMove_Implementation(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const
+void UChaosWalkingMode::GenerateMove_Implementation(const FMoverSimContext& SimContext, const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const
 {
+	QUICK_SCOPE_CYCLE_COUNTER(ChaosWalkingMode_GenerateMove);
+
 	if (!Simulation)
 	{
-		UE_LOG(LogChaosMover, Warning, TEXT("No Simulation set on ChaosFallingMode"));
+		UE_LOGF(LogChaosMover, Warning, "No Simulation set on ChaosWalkingMode. Check you have a Chaos Backend");
 		return;
 	}
 
@@ -58,9 +65,18 @@ void UChaosWalkingMode::GenerateMove_Implementation(const FMoverTickStartData& S
 	const FCharacterDefaultInputs* CharacterInputs = StartState.InputCmd.InputCollection.FindDataByType<FCharacterDefaultInputs>();
 	if (!DefaultSimInputs || !CharacterInputs)
 	{
-		UE_LOG(LogChaosMover, Warning, TEXT("ChaosFallingMode requires FChaosMoverSimulationDefaultInputs and FCharacterDefaultInputs"));
+		UE_LOGF(LogChaosMover, Warning, "ChaosWalkingMode requires FChaosMoverSimulationDefaultInputs and FCharacterDefaultInputs");
 		return;
 	}
+
+	TStrongObjectPtr<const USharedChaosCharacterMovementSettings> SharedSettingsStrongPtr = SharedSettingsWeakPtr.Pin();
+	if (!SharedSettingsStrongPtr)
+	{
+		UE_LOGF(LogChaosMover, Warning, "ChaosWalkingMode unable to read from shared settings (USharedChaosCharacterMovementSettings)");
+		return;
+	}
+	const USharedChaosCharacterMovementSettings* SharedSettings = SharedSettingsStrongPtr.Get();
+	check(SharedSettings);
 
 	const FMoverDefaultSyncState* StartingSyncState = StartState.SyncState.SyncStateCollection.FindDataByType<FMoverDefaultSyncState>();
 	check(StartingSyncState);
@@ -71,10 +87,21 @@ void UChaosWalkingMode::GenerateMove_Implementation(const FMoverTickStartData& S
 	// Try to use the floor as the basis for the intended move direction (i.e. try to walk along slopes, rather than into them)
 	UMoverBlackboard* SimBlackboard = Simulation->GetBlackboard_Mutable();
 	FFloorCheckResult LastFloorResult;
+	UE::ChaosMover::FGroundDynamicsInfo GroundDynamicsInfo;
 	FVector MovementNormal = UpDirection;
-	if (!bMaintainHorizontalGroundVelocity && SimBlackboard && SimBlackboard->TryGet(CommonBlackboard::LastFloorResult, LastFloorResult) && LastFloorResult.IsWalkableFloor())
+	bool bWalkableFloor = false;
+
+	if (SimBlackboard)
 	{
-		MovementNormal = LastFloorResult.HitResult.ImpactNormal;
+		SimBlackboard->TryGet(CommonBlackboard::LastFloorResult, LastFloorResult);
+		SimBlackboard->TryGet(UE::ChaosMover::Blackboard::GroundDynamicsInfo, GroundDynamicsInfo);
+
+		bWalkableFloor = LastFloorResult.IsWalkableFloor();
+
+		if (!bMaintainHorizontalGroundVelocity && SimBlackboard->TryGet(CommonBlackboard::LastFloorResult, LastFloorResult) && bWalkableFloor)
+		{
+			MovementNormal = LastFloorResult.HitResult.ImpactNormal;
+		}
 	}
 
 	FRotator IntendedOrientation_WorldSpace;
@@ -90,50 +117,91 @@ void UChaosWalkingMode::GenerateMove_Implementation(const FMoverTickStartData& S
 
 	const FQuat WorldToGravityTransform = FQuat::FindBetweenNormals(FVector::UpVector, DefaultSimInputs->UpDir);
 	IntendedOrientation_WorldSpace = UMovementUtils::ApplyGravityToOrientationIntent(IntendedOrientation_WorldSpace, WorldToGravityTransform, bShouldCharacterRemainUpright);
+	const FVector CurrentVelocity = StartingSyncState->GetVelocity_WorldSpace() - GroundDynamicsInfo.LinearVelocity;
 
-	FGroundMoveParams Params;
-
-	if (CharacterInputs)
+	const FChaosMoverRequestedMoveInputs* RequestedMove = StartState.InputCmd.InputCollection.FindDataByType<FChaosMoverRequestedMoveInputs>();
+	if (RequestedMove)
 	{
-		Params.MoveInputType = CharacterInputs->GetMoveInputType();
+		FRequestedMoveParams Params;
 
-		const bool bMaintainInputMagnitude = true;
-		Params.MoveInput = CharacterInputs->GetMoveInput_WorldSpace();
-		//Params.MoveInput = UPlanarConstraintUtils::ConstrainDirectionToPlane(MoverComp->GetPlanarConstraint(), CharacterInputs->GetMoveInput_WorldSpace(), bMaintainInputMagnitude);
+		Params.PriorVelocity = FVector::VectorPlaneProject(CurrentVelocity, MovementNormal);
+		Params.PriorOrientation = StartingSyncState->GetOrientation_WorldSpace();
+		Params.GroundNormal = MovementNormal;
+		Params.TurningRate = SharedSettings->TurningRate;
+		Params.MaxSpeed = GetMaxSpeed();
+		Params.Acceleration = GetAcceleration();
+		Params.Deceleration = SharedSettings->Deceleration;
+		Params.DeltaSeconds = DeltaSeconds;
+		Params.WorldToGravityQuat = WorldToGravityTransform;
+
+		Params.bRequestedMoveWithMaxSpeed = RequestedMove->bForceMaxSpeed;
+		Params.bShouldComputeAcceleration = RequestedMove->bUseAcceleration;
+		Params.RequestedVelocity = RequestedMove->RequestedVelocity;
+
+		OutProposedMove = UChaosGroundMovementUtils::ComputeRequestedMove(Params);
 	}
 	else
 	{
-		Params.MoveInputType = EMoveInputType::None;
-		Params.MoveInput = FVector::ZeroVector;
+		FGroundMoveParams Params;
+
+		if (CharacterInputs)
+		{
+			Params.MoveInputType = CharacterInputs->GetMoveInputType();
+			Params.MoveInput = CharacterInputs->GetMoveInput_WorldSpace();
+		}
+		else
+		{
+			Params.MoveInputType = EMoveInputType::None;
+			Params.MoveInput = FVector::ZeroVector;
+		}
+
+		Params.OrientationIntent = IntendedOrientation_WorldSpace;
+		Params.PriorVelocity = FVector::VectorPlaneProject(CurrentVelocity, MovementNormal);
+		Params.PriorOrientation = StartingSyncState->GetOrientation_WorldSpace();
+		Params.GroundNormal = MovementNormal;
+		Params.TurningRate = SharedSettings->TurningRate;
+		Params.TurningBoost = SharedSettings->TurningBoost;
+		Params.MaxSpeed = GetMaxSpeed();
+		Params.Acceleration = GetAcceleration();
+		Params.Deceleration = SharedSettings->Deceleration;
+		Params.DeltaSeconds = DeltaSeconds;
+		Params.WorldToGravityQuat = WorldToGravityTransform;
+		Params.UpDirection = UpDirection;
+		Params.bUseAccelerationForVelocityMove = SharedSettings->bUseAccelerationForVelocityMove;
+
+		if (Params.MoveInput.SizeSquared() > 0.f && !UMovementUtils::IsExceedingMaxSpeed(Params.PriorVelocity, GetMaxSpeed()))
+		{
+			Params.Friction = SharedSettings->GroundFriction;
+		}
+		else
+		{
+			Params.Friction = SharedSettings->bUseSeparateBrakingFriction ? SharedSettings->BrakingFriction : SharedSettings->GroundFriction;
+			Params.Friction *= SharedSettings->BrakingFrictionFactor;
+		}
+
+		OutProposedMove = UGroundMovementUtils::ComputeControlledGroundMove(Params);
 	}
 
-	const FVector CurrentVelocity = StartingSyncState->GetVelocity_WorldSpace();
-
-	Params.OrientationIntent = IntendedOrientation_WorldSpace;
-	Params.PriorVelocity = FVector::VectorPlaneProject(CurrentVelocity, MovementNormal);
-	Params.PriorOrientation = StartingSyncState->GetOrientation_WorldSpace();
-	Params.GroundNormal = MovementNormal;
-	Params.TurningRate = SharedSettings->TurningRate;
-	Params.TurningBoost = SharedSettings->TurningBoost;
-	Params.MaxSpeed = GetMaxSpeed();
-	Params.Acceleration = GetAcceleration();
-	Params.Deceleration = SharedSettings->Deceleration;
-	Params.DeltaSeconds = DeltaSeconds;
-	Params.WorldToGravityQuat = WorldToGravityTransform;
-	Params.UpDirection = UpDirection;
-	Params.bUseAccelerationForVelocityMove = SharedSettings->bUseAccelerationForVelocityMove;
-
-	if (Params.MoveInput.SizeSquared() > 0.f && !UMovementUtils::IsExceedingMaxSpeed(Params.PriorVelocity, SharedSettings->MaxSpeed))
+	if (bMaintainHorizontalGroundVelocity && bWalkableFloor)
 	{
-		Params.Friction = SharedSettings->GroundFriction;
-	}
-	else
-	{
-		Params.Friction = SharedSettings->bUseSeparateBrakingFriction ? SharedSettings->BrakingFriction : SharedSettings->GroundFriction;
-		Params.Friction *= SharedSettings->BrakingFrictionFactor;
+		// So far have assumed we are on level ground, so now add velocity up the slope
+		const double CosAngleBetweenUpAndNormal = UpDirection.Dot(LastFloorResult.HitResult.ImpactNormal);
+		if (CosAngleBetweenUpAndNormal > UE_SMALL_NUMBER)
+		{
+			OutProposedMove.LinearVelocity -= UpDirection * OutProposedMove.LinearVelocity.Dot(LastFloorResult.HitResult.ImpactNormal) / CosAngleBetweenUpAndNormal;
+		}
 	}
 
-	OutProposedMove = UGroundMovementUtils::ComputeControlledGroundMove(Params);
+	// Special case for standing on a rotating platform. Since the relative ground velocity is not quite right
+	// in this case just set the propose move to zero if there is no input and the proposed move is small enough
+	if ((GroundDynamicsInfo.AngularVelocityDegrees.Dot(DefaultSimInputs->UpDir) > 1.0f) && CharacterInputs->GetMoveInput_WorldSpace().IsNearlyZero())
+	{
+		const float ErrorLimit = GetMaxSpeed() * 0.1f;
+		if (OutProposedMove.LinearVelocity.SizeSquared() < ErrorLimit * ErrorLimit)
+		{
+			OutProposedMove.LinearVelocity = FVector::ZeroVector;
+		}
+	}
 
 	if (SimBlackboard)
 	{
@@ -143,24 +211,22 @@ void UChaosWalkingMode::GenerateMove_Implementation(const FMoverTickStartData& S
 		FWaterCheckResult WaterResult;
 		GetFloorAndCheckMovement(*StartingSyncState, OutProposedMove, *DefaultSimInputs, DeltaSeconds, FloorResult, WaterResult, OutDeltaPos);
 
-		OutProposedMove.LinearVelocity = OutDeltaPos / DeltaSeconds;
+		OutProposedMove.LinearVelocity = (DeltaSeconds > 0.0f) ? (OutDeltaPos / DeltaSeconds) : FVector::ZeroVector;
 
+		GroundDynamicsInfo = UE::ChaosMover::FGroundDynamicsInfo(FloorResult);
 		SimBlackboard->Set(CommonBlackboard::LastFloorResult, FloorResult);
+		SimBlackboard->Set(UE::ChaosMover::Blackboard::GroundDynamicsInfo, GroundDynamicsInfo);
 		SimBlackboard->Set(CommonBlackboard::LastWaterResult, WaterResult);
-
-		if (bMaintainHorizontalGroundVelocity)
-		{
-			// So far have assumed we are on level ground, so now add velocity up the slope
-			OutProposedMove.LinearVelocity -= UpDirection * OutProposedMove.LinearVelocity.Dot(FloorResult.HitResult.ImpactNormal) / UpDirection.Dot(FloorResult.HitResult.ImpactNormal);
-		}
 	};
 }
 
 void UChaosWalkingMode::SimulationTick_Implementation(const FSimulationTickParams& Params, FMoverTickEndData& OutputState)
 {
+	QUICK_SCOPE_CYCLE_COUNTER(ChaosWalkingMode_SimulationTick);
+
 	if (!Simulation)
 	{
-		UE_LOG(LogChaosMover, Warning, TEXT("No Simulation set on ChaosFallingMode"));
+		UE_LOGF(LogChaosMover, Warning, "No Simulation set on ChaosWalkingMode. Check you have a Chaos Backend");
 		return;
 	}
 
@@ -168,9 +234,18 @@ void UChaosWalkingMode::SimulationTick_Implementation(const FSimulationTickParam
 	const FCharacterDefaultInputs* CharacterInputs = Params.StartState.InputCmd.InputCollection.FindDataByType<FCharacterDefaultInputs>();
 	if (!DefaultSimInputs || !CharacterInputs)
 	{
-		UE_LOG(LogChaosMover, Warning, TEXT("ChaosFallingMode requires FChaosMoverSimulationDefaultInputs and FCharacterDefaultInputs"));
+		UE_LOGF(LogChaosMover, Warning, "ChaosWalkingMode requires FChaosMoverSimulationDefaultInputs and FCharacterDefaultInputs");
 		return;
 	}
+
+	TStrongObjectPtr<const USharedChaosCharacterMovementSettings> SharedSettingsStrongPtr = SharedSettingsWeakPtr.Pin();
+	if (!SharedSettingsStrongPtr)
+	{
+		UE_LOGF(LogChaosMover, Warning, "UChaosWalkingMode unable to read from shared settings (USharedChaosCharacterMovementSettings)");
+		return;
+	}
+	const USharedChaosCharacterMovementSettings* SharedSettings = SharedSettingsStrongPtr.Get();
+	check(SharedSettings);
 
 	FProposedMove ProposedMove = Params.ProposedMove;
 	const FMoverDefaultSyncState* StartingSyncState = Params.StartState.SyncState.SyncStateCollection.FindDataByType<FMoverDefaultSyncState>();
@@ -179,37 +254,41 @@ void UChaosWalkingMode::SimulationTick_Implementation(const FSimulationTickParam
 	FMoverDefaultSyncState& OutputSyncState = OutputState.SyncState.SyncStateCollection.FindOrAddMutableDataByType<FMoverDefaultSyncState>();
 	OutputSyncState = *StartingSyncState;
 
+	// Update the ground based on the proposed move
 	const float DeltaSeconds = Params.TimeStep.StepMs * 0.001f;
 	const FVector UpDirection = DefaultSimInputs->UpDir;
-
 	FVector GroundNormal = UpDirection;
-	const UMoverBlackboard* SimBlackboard = Simulation->GetBlackboard();
+
 	FFloorCheckResult FloorResult;
-	if (SimBlackboard)
+	UE::ChaosMover::FGroundDynamicsInfo GroundDynamicsInfo;
+	if (const UMoverBlackboard* SimBlackboard = Simulation->GetBlackboard())
 	{
 		SimBlackboard->TryGet(CommonBlackboard::LastFloorResult, FloorResult);
-		GroundNormal = FloorResult.HitResult.ImpactNormal;
-	};
+		SimBlackboard->TryGet(UE::ChaosMover::Blackboard::GroundDynamicsInfo, GroundDynamicsInfo);
+	}
 
 	if (FloorResult.IsWalkableFloor())
 	{
-		const float InitialHeightAboveFloor = FloorResult.FloorDist - GetTargetHeight();
+		GroundNormal = FloorResult.HitResult.ImpactNormal;
 
-		// Put the target position on the floor at the target height
-		FVector TargetPosition = StartingSyncState->GetLocation_WorldSpace() - UpDirection * InitialHeightAboveFloor;
+		FVector TargetPosition = StartingSyncState->GetLocation_WorldSpace();
 
 		// The base movement mode does not apply gravity in walking mode so apply here.
 		// Also remove the gravity that will be applied by the physics simulation.
 		// This is so that the gravity in this mode will be consistent with the gravity
 		// set on the mover, not the default physics gravity
-		const FVector ProjectedVelocity = StartingSyncState->GetVelocity_WorldSpace() + DefaultSimInputs->Gravity * DeltaSeconds;
-		FVector TargetVelocity = ProjectedVelocity - DefaultSimInputs->PhysicsObjectGravity * FVector::UpVector * DeltaSeconds;
+		// Physics volumes always apply gravity along world Z (FVector::UpVector), not along UpDir.
+		const FVector PhysicsObjectGravityVelocity = DefaultSimInputs->PhysicsObjectGravity * FVector::UpVector * DeltaSeconds;
 
-		// If we have movement intent and not moving straight up/down then use the proposed move plane velocity
-		// otherwise just fall with gravity
+		const FVector ProjectedVelocity = StartingSyncState->GetVelocity_WorldSpace() + DefaultSimInputs->Gravity * DeltaSeconds;
+		FVector TargetVelocity = ProjectedVelocity - PhysicsObjectGravityVelocity;
+
+		// If we have movement intent, non-vertical current velocity, or a proposed horizontal velocity, use the proposed move plane velocity.
+		// Otherwise just fall with gravity.
 		constexpr float ParallelCosThreshold = 0.999f;
 		const bool bNonVerticalVelocity = !FVector::Parallel(TargetVelocity.GetSafeNormal(), UpDirection, ParallelCosThreshold);
-		const bool bUseProposedMove = bNonVerticalVelocity || ProposedMove.bHasDirIntent;
+		const bool bHasProposedHorizontalVelocity = !FVector::VectorPlaneProject(ProposedMove.LinearVelocity, UpDirection).IsNearlyZero();
+		const bool bUseProposedMove = bNonVerticalVelocity || ProposedMove.bHasDirIntent || bHasProposedHorizontalVelocity;
 		bool bNormalVelocityIntent = false;
 
 		if (bUseProposedMove)
@@ -228,22 +307,19 @@ void UChaosWalkingMode::SimulationTick_Implementation(const FSimulationTickParam
 			TargetPosition += ProposedMovePlaneVelocity * DeltaSeconds;
 		}
 
-		FVector ProjectedGroundVelocity = UChaosGroundMovementUtils::ComputeLocalGroundVelocity_Internal(StartingSyncState->GetLocation_WorldSpace(), FloorResult);
-		const Chaos::FPBDRigidParticleHandle* GroundParticle = UChaosGroundMovementUtils::GetRigidParticleHandleFromFloorResult_Internal(FloorResult);
-		if (GroundParticle && GroundParticle->IsDynamic() && GroundParticle->GravityEnabled())
+		FVector ProjectedGroundVelocity = GroundDynamicsInfo.LinearVelocity;
+		if (GroundDynamicsInfo.bIsGravityEnabled)
 		{
-			// This might not be correct if different physics objects have different gravity but is saves having to go
-			// to the component to get the gravity on the physics volume.
-			ProjectedGroundVelocity += DefaultSimInputs->PhysicsObjectGravity * DefaultSimInputs->UpDir * DeltaSeconds;
+			ProjectedGroundVelocity += PhysicsObjectGravityVelocity;
 		}
-		const bool bIsGroundMoving = ProjectedGroundVelocity.SizeSquared() > UE_KINDA_SMALL_NUMBER;
+
 		const FVector ProjectedRelativeVelocity = TargetVelocity - ProjectedGroundVelocity;
 		const float ProjectedRelativeNormalVelocity = FloorResult.HitResult.ImpactNormal.Dot(TargetVelocity - ProjectedGroundVelocity);
 		const float ProjectedRelativeVerticalVelocity = GroundNormal.Dot(TargetVelocity - ProjectedGroundVelocity);
 		const float VerticalVelocityLimit = bNormalVelocityIntent ? 2.0f / DeltaSeconds : FMath::Abs(GroundNormal.Dot(DefaultSimInputs->Gravity) * DeltaSeconds);
 
 		bool bIsLiftingOffSurface = false;
-		if ((ProjectedRelativeNormalVelocity > VerticalVelocityLimit) && bIsGroundMoving && (ProjectedRelativeVerticalVelocity > VerticalVelocityLimit))
+		if ((ProjectedRelativeNormalVelocity > VerticalVelocityLimit) && GroundDynamicsInfo.bIsMoving && (ProjectedRelativeVerticalVelocity > VerticalVelocityLimit))
 		{
 			bIsLiftingOffSurface = true;
 		}
@@ -252,6 +328,7 @@ void UChaosWalkingMode::SimulationTick_Implementation(const FSimulationTickParam
 		// If stepping up make sure that the step height is less than the max step height
 		// and the new surface has CanCharacterStepUpOn set to true.
 		// If stepping down make sure the step height is less than the max step height.
+		const float InitialHeightAboveFloor = FloorResult.FloorDist - GetTargetHeight();
 		const float EndHeightAboveFloor = InitialHeightAboveFloor + ProjectedRelativeVerticalVelocity * DeltaSeconds;
 		const bool bIsSteppingDown = InitialHeightAboveFloor > UE_KINDA_SMALL_NUMBER;
 		const bool bIsWithinReach = EndHeightAboveFloor <= SharedSettings->MaxStepHeight;
@@ -262,24 +339,49 @@ void UChaosWalkingMode::SimulationTick_Implementation(const FSimulationTickParam
 			TargetVelocity -= FractionalDownwardVelocityToTarget * (EndHeightAboveFloor / DeltaSeconds) * UpDirection;
 		}
 
+		// Put the target position on the floor at the target height
+		if (!GroundDynamicsInfo.bIsMoving)
+		{
+			TargetPosition -= UpDirection * InitialHeightAboveFloor;
+		}
+
 		// Target orientation
 		// This is always applied regardless of whether the character is supported
 		const FRotator TargetOrientation = UMovementUtils::ApplyAngularVelocityToRotator(StartingSyncState->GetOrientation_WorldSpace(), ProposedMove.AngularVelocityDegrees, DeltaSeconds);
+		FVector TargetAngularVelocity = StartingSyncState->GetAngularVelocityDegrees_WorldSpace();
 
-		OutputSyncState.SetTransforms_WorldSpace(TargetPosition,
+		if (ShouldCharacterRemainUpright() && bShouldApplyAngularVelocityToTarget)
+		{
+			if (DeltaSeconds > UE_SMALL_NUMBER)
+			{
+				const FQuat InitialQuat = StartingSyncState->GetOrientation_WorldSpace().Quaternion();
+				FQuat TgtQuat = TargetOrientation.Quaternion();
+				TgtQuat.EnforceShortestArcWith(InitialQuat);
+				const FQuat QuatRotation = TgtQuat * InitialQuat.Inverse();
+				const FVector AngularDisplacement = QuatRotation.ToRotationVector();
+				TargetAngularVelocity = FMath::RadiansToDegrees(AngularDisplacement / DeltaSeconds);
+			}
+		}
+
+		OutputSyncState.MoveDirectionIntent = ProposedMove.bHasDirIntent ? ProposedMove.DirectionIntent : FVector::ZeroVector;
+		OutputSyncState.SetTransforms_WorldSpace(
+			TargetPosition,
 			TargetOrientation,
 			TargetVelocity,
-			ProposedMove.AngularVelocityDegrees);
+			TargetAngularVelocity);
 	}
 	
 	OutputState.MovementEndState.RemainingMs = 0.0f;
 	OutputState.MovementEndState.NextModeName = Params.StartState.SyncState.MovementMode;
-	OutputSyncState.MoveDirectionIntent = ProposedMove.bHasDirIntent ? ProposedMove.DirectionIntent : FVector::ZeroVector;
 }
 
-bool UChaosWalkingMode::CanStepUpOnHitSurface(const FFloorCheckResult& FloorResult) const
+bool UChaosWalkingMode::CanStepUpOnHitSurface(const FFloorCheckResult& FloorResult, const FVector& CharacterVelocity) const
 {
 	const float StepHeight = GetTargetHeight() - FloorResult.FloorDist;
+
+	TStrongObjectPtr<const USharedChaosCharacterMovementSettings> SharedSettingsStrongPtr = SharedSettingsWeakPtr.Pin();
+	const USharedChaosCharacterMovementSettings* SharedSettings = SharedSettingsStrongPtr ? SharedSettingsStrongPtr.Get() : GetDefault<USharedChaosCharacterMovementSettings>();
+	check(SharedSettings);
 
 	bool bWalkable = StepHeight <= SharedSettings->MaxStepHeight;
 	constexpr float MinStepHeight = 2.0f;
@@ -287,6 +389,17 @@ bool UChaosWalkingMode::CanStepUpOnHitSurface(const FFloorCheckResult& FloorResu
 	if (bWalkable && SteppingUp)
 	{
 		bWalkable = UGroundMovementUtils::CanStepUpOnHitSurface(FloorResult.HitResult);
+
+		// Make sure the surface isn't moving away relative to the character movement when stepping up
+		if (const Chaos::FPBDRigidParticleHandle* GroundParticle = UChaosGroundMovementUtils::GetRigidParticleHandleFromFloorResult_Internal(FloorResult))
+		{
+			const FVector Pos = GroundParticle->IsKinematic() ? FVector(GroundParticle->GetX()) : GroundParticle->GetTransformXRCom().GetLocation();
+            const FVector R = FloorResult.HitResult.ImpactPoint - Pos;
+            const FVector GroundV = GroundParticle->GetV() + GroundParticle->GetW().Cross(R);
+            const FVector Dir = CharacterVelocity.GetSafeNormal();
+            float SurfaceV = Chaos::FVec3::VectorPlaneProject(CharacterVelocity - GroundV, FloorResult.HitResult.ImpactNormal).Dot(Dir);
+            bWalkable = bWalkable && (SurfaceV > UE_KINDA_SMALL_NUMBER);
+		}
 	}
 
 	return bWalkable;
@@ -297,7 +410,20 @@ void UChaosWalkingMode::GetFloorAndCheckMovement(const FMoverDefaultSyncState& S
 	FVector DeltaPos = ProposedMove.LinearVelocity * DeltaSeconds;
 	OutDeltaPos = DeltaPos;
 
-	const float VelocityPadding = FMath::Max(DefaultSimInputs.UpDir.Dot(SyncState.GetVelocity_WorldSpace()) * DeltaSeconds, 0.0f);
+	float VelocityPadding = 0.0f;
+	if (bVelocityPaddingWalkingModeRollbackUseNewCode)
+	{
+		const FVector VelocityWithGravity = SyncState.GetVelocity_WorldSpace() + UMovementUtils::ComputeVelocityFromGravity(DefaultSimInputs.Gravity, DeltaSeconds);
+		VelocityPadding = FMath::Max(DefaultSimInputs.UpDir.Dot(-VelocityWithGravity) * DeltaSeconds, 0.0f);
+	}
+	else
+	{
+		VelocityPadding = FMath::Max(DefaultSimInputs.UpDir.Dot(SyncState.GetVelocity_WorldSpace()) * DeltaSeconds, 0.0f);
+	}
+
+	TStrongObjectPtr<const USharedChaosCharacterMovementSettings> SharedSettingsStrongPtr = SharedSettingsWeakPtr.Pin();
+	const USharedChaosCharacterMovementSettings* SharedSettings = SharedSettingsStrongPtr ? SharedSettingsStrongPtr.Get() : GetDefault<USharedChaosCharacterMovementSettings>();
+	check(SharedSettings);
 
 	UE::ChaosMover::Utils::FFloorSweepParams SweepParams{
 		.ResponseParams = DefaultSimInputs.CollisionResponseParams,
@@ -322,7 +448,7 @@ void UChaosWalkingMode::GetFloorAndCheckMovement(const FMoverDefaultSyncState& S
 		return;
 	}
 
-	bool bWalkableFloor = OutFloorResult.bWalkableFloor && CanStepUpOnHitSurface(OutFloorResult);
+	bool bWalkableFloor = OutFloorResult.bWalkableFloor && CanStepUpOnHitSurface(OutFloorResult, ProposedMove.LinearVelocity);
 	if (bWalkableFloor)
 	{
 		// Walkable floor found
@@ -333,14 +459,20 @@ void UChaosWalkingMode::GetFloorAndCheckMovement(const FMoverDefaultSyncState& S
 	const float StepBlockedHeight = GetTargetHeight() - DefaultSimInputs.PawnCollisionHalfHeight + DefaultSimInputs.PawnCollisionRadius;
 	const float StepHeight = GetTargetHeight() - OutFloorResult.FloorDist;
 
-	if (StepHeight > StepBlockedHeight)
+	bool bIsDynamicSurface = false;
+	if (const Chaos::FPBDRigidParticleHandle* GroundParticle = UChaosGroundMovementUtils::GetRigidParticleHandleFromFloorResult_Internal(OutFloorResult))
+	{
+		bIsDynamicSurface = GroundParticle->IsDynamic();
+	}
+
+	if ((StepHeight > StepBlockedHeight) || bIsDynamicSurface)
 	{
 		// Collision should prevent movement. Just try to find ground at start of movement
-		SweepParams.QueryRadius = 0.75f * GetGroundQueryRadius();
+		SweepParams.QueryRadius = 0.25f * GetGroundQueryRadius();
 		SweepParams.DeltaPos = FVector::ZeroVector;
 
 		UE::ChaosMover::Utils::FloorSweep_Internal(SweepParams, OutFloorResult, OutWaterResult);
-		OutFloorResult.bWalkableFloor = OutFloorResult.bWalkableFloor && CanStepUpOnHitSurface(OutFloorResult);
+		OutFloorResult.bWalkableFloor = OutFloorResult.bWalkableFloor && CanStepUpOnHitSurface(OutFloorResult, ProposedMove.LinearVelocity);
 		return;
 	}
 
@@ -391,7 +523,7 @@ void UChaosWalkingMode::GetFloorAndCheckMovement(const FMoverDefaultSyncState& S
 		SweepParams.DeltaPos = NewDeltaPos;
 
 		UE::ChaosMover::Utils::FloorSweep_Internal(SweepParams, OutFloorResult, OutWaterResult);
-		OutFloorResult.bWalkableFloor = OutFloorResult.bWalkableFloor && CanStepUpOnHitSurface(OutFloorResult);
+		OutFloorResult.bWalkableFloor = OutFloorResult.bWalkableFloor && CanStepUpOnHitSurface(OutFloorResult, ProposedMove.LinearVelocity);
 
 		if (OutFloorResult.bWalkableFloor)
 		{
@@ -424,6 +556,15 @@ void UChaosWalkingMode::ModifyContacts(const FMoverTimeStep& TimeStep, const UE:
 		return;
 	}
 
+	TStrongObjectPtr<const USharedChaosCharacterMovementSettings> SharedSettingsStrongPtr = SharedSettingsWeakPtr.Pin();
+	if (!SharedSettingsStrongPtr)
+	{
+		UE_LOGF(LogChaosMover, Warning, "UChaosWalkingMode unable to read from shared settings (USharedChaosCharacterMovementSettings)");
+		return;
+	}
+	const USharedChaosCharacterMovementSettings* SharedSettings = SharedSettingsStrongPtr.Get();
+	check(SharedSettings);
+
 	// Try and find the ground particle if there is one in the latest floor result
 	Chaos::FGeometryParticleHandle* GroundParticle = nullptr;
 	FFloorCheckResult FloorResult;
@@ -443,7 +584,7 @@ void UChaosWalkingMode::ModifyContacts(const FMoverTimeStep& TimeStep, const UE:
 	const float StepDistance = FMath::Abs(GetTargetHeight() - FloorResult.FloorDist);
 	if (StepDistance >= UE_KINDA_SMALL_NUMBER)
 	{
-		MinContactHeightStepUps = CharacterHeight - GetTargetHeight() + SharedSettings->MaxStepHeight;
+		MinContactHeightStepUps = CharacterHeight - GetTargetHeight() + (1.0f + GroundDamping) * SharedSettings->MaxStepHeight;
 	}
 
 	for (Chaos::FContactPairModifier& PairModifier : Modifier.GetContacts(UpdatedParticle))

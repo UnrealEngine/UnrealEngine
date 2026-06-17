@@ -9,6 +9,7 @@
 #include "CoreMinimal.h"
 #include "RendererInterface.h"
 #include "PostProcess/PostProcessing.h"
+#include "Engine/Scene.h"
 
 class FViewInfo;
 class FSceneTextureParameters;
@@ -188,7 +189,8 @@ RENDERER_API bool AddPasses(
 	const FViewInfo& View,
 	FRDGTextureRef InputSceneColor,
 	const FTranslucencyPassResources& TranslucencyViewResources,
-	FRDGTextureRef& OutputColor);
+	FRDGTextureRef& OutputColor,
+	FRDGTextureRef OriginalSceneDepthForStencil);
 
 
 BEGIN_SHADER_PARAMETER_STRUCT(FDOFCocModelShaderParameters, )

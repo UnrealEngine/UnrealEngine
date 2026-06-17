@@ -453,6 +453,11 @@ bool UAvaShapeTorusDynamicMesh::CreateUVs(FAvaShapeMesh& InMesh, FAvaShapeMateri
 	return Super::CreateUVs(InMesh, InParams);
 }
 
+bool UAvaShapeTorusDynamicMesh::CanUpdateMeshInAnyThread() const
+{
+	return GetClass() == UAvaShapeTorusDynamicMesh::StaticClass();
+}
+
 bool UAvaShapeTorusDynamicMesh::CreateMesh(FAvaShapeMesh& InMesh)
 {
 	if (!Super::CreateMesh(InMesh))

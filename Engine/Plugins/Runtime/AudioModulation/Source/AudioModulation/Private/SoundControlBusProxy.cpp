@@ -1,46 +1,20 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "SoundControlBusProxy.h"
 
-#include "AudioDevice.h"
-#include "AudioDeviceManager.h"
-#include "AudioMixerTrace.h"
 #include "AudioModulation.h"
 #include "AudioModulationLogging.h"
+#include "AudioModulationSubsystem.h"
 #include "AudioModulationSystem.h"
 #include "Engine/World.h"
 #include "SoundModulationGenerator.h"
 
-#if UE_AUDIO_PROFILERTRACE_ENABLED
-UE_TRACE_EVENT_BEGIN(Audio, ControlBusActivate)
-	UE_TRACE_EVENT_FIELD(uint32, DeviceId)
-	UE_TRACE_EVENT_FIELD(uint32, ControlBusId)
-	UE_TRACE_EVENT_FIELD(uint64, Timestamp)
-	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, Name)
-	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, ParamName)
-UE_TRACE_EVENT_END()
-
-UE_TRACE_EVENT_BEGIN(Audio, ControlBusDeactivate)
-	UE_TRACE_EVENT_FIELD(uint32, DeviceId)
-	UE_TRACE_EVENT_FIELD(uint32, ControlBusId)
-	UE_TRACE_EVENT_FIELD(uint64, Timestamp)
-UE_TRACE_EVENT_END()
-
-UE_TRACE_EVENT_BEGIN(Audio, GeneratorRegisterBus)
-	UE_TRACE_EVENT_FIELD(uint32, DeviceId)
-	UE_TRACE_EVENT_FIELD(uint32, SourceId)
-	UE_TRACE_EVENT_FIELD(uint64, Timestamp)
-	UE_TRACE_EVENT_FIELD(uint32, ModulatingSourceId)
-	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, BusName)
-UE_TRACE_EVENT_END()
-
-UE_TRACE_EVENT_BEGIN(Audio, GeneratorActivate)
-	UE_TRACE_EVENT_FIELD(uint32, DeviceId)
-	UE_TRACE_EVENT_FIELD(uint32, SourceId)
-	UE_TRACE_EVENT_FIELD(uint64, Timestamp)
-	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, Name)
-UE_TRACE_EVENT_END()
-
-#endif // UE_AUDIO_PROFILERTRACE_ENABLED
+static int32 ForceClampNormalizedValuesCVar = 0;
+FAutoConsoleVariableRef CVarForceClampNormalizedValues(
+	TEXT("au.Modulation.ForceClampAllModulationValues"),
+	ForceClampNormalizedValuesCVar,
+	TEXT("Forces all Modulation values to stay in the normalized [0,1] range.\n")
+	TEXT("0: Normalized values can go outside [0,1] if the Modulation Parameter allows it. 1: Normalized values are always in [0,1] range."),
+	ECVF_Default);
 
 namespace AudioModulation
 {
@@ -50,52 +24,13 @@ namespace AudioModulation
 	{
 		FAudioModulationSystem& ModSystem = static_cast<FAudioModulationManager&>(InModulation).GetSystem();
 
-#if UE_AUDIO_PROFILERTRACE_ENABLED
-		for (const FModulationGeneratorSettings& GeneratorSetting : GeneratorSettings)
-		{
-			UE_TRACE_LOG(Audio, GeneratorRegisterBus, AudioChannel)
-				<< GeneratorRegisterBus.DeviceId(ModSystem.GetAudioDeviceId())
-				<< GeneratorRegisterBus.SourceId(GetId())
-				<< GeneratorRegisterBus.Timestamp(FPlatformTime::Cycles64())
-				<< GeneratorRegisterBus.ModulatingSourceId(GeneratorSetting.GetId())
-				<< GeneratorRegisterBus.BusName(*(GetPath().ToString()));
-
-			UE_TRACE_LOG(Audio, GeneratorActivate, AudioChannel)
-				<< GeneratorActivate.DeviceId(ModSystem.GetAudioDeviceId())
-				<< GeneratorActivate.SourceId(GeneratorSetting.GetId())
-				<< GeneratorActivate.Timestamp(FPlatformTime::Cycles64())
-				<< GeneratorActivate.Name(*GeneratorSetting.GetPath().ToString());
-		}
-#endif
-
 		return ModSystem.RegisterModulator(HandleId, *this);
-	}
-
-	FControlBusProxy::FControlBusProxy()
-		: DefaultValue(0.0f)
-		, GeneratorValue(1.0f)
-		, MixValue(NAN)
-		, bBypass(false)
-	{
 	}
 
 	FControlBusProxy::FControlBusProxy(FControlBusSettings&& InSettings, FAudioModulationSystem& InModSystem)
 		: TModulatorProxyRefType(InSettings.GetPath(), InSettings.GetId(), InModSystem)
 	{
 		Init(MoveTemp(InSettings));
-	}
-
-	FControlBusProxy::~FControlBusProxy()
-	{
-#if UE_AUDIO_PROFILERTRACE_ENABLED
-		if (ModSystem)
-		{
-			UE_TRACE_LOG(Audio, ControlBusDeactivate, AudioChannel)
-				<< ControlBusDeactivate.DeviceId(static_cast<uint32>(ModSystem->AudioDeviceId))
-				<< ControlBusDeactivate.ControlBusId(static_cast<uint32>(GetId()))
-				<< ControlBusDeactivate.Timestamp(FPlatformTime::Cycles64());
-		}
-#endif // UE_AUDIO_PROFILERTRACE_ENABLED
 	}
 
 	FControlBusProxy& FControlBusProxy::operator =(FControlBusSettings&& InSettings)
@@ -126,8 +61,14 @@ namespace AudioModulation
 
 	float FControlBusProxy::GetValue() const
 	{
-		const float DefaultMixed = Mix(DefaultValue);
-		return FMath::Clamp(DefaultMixed * GeneratorValue, 0.0f, 1.0f);
+		float DefaultMixed = Mix(DefaultValue) * GeneratorValue;
+
+		if (IsParameterClamped())
+		{
+			return FMath::Clamp(DefaultMixed, 0.0f, 1.0f);
+		}
+		
+		return DefaultMixed;
 	}
 
 	FName FControlBusProxy::GetParameterName() const
@@ -154,6 +95,8 @@ namespace AudioModulation
 		DefaultValue = FMath::Clamp(InSettings.DefaultValue, 0.0f, 1.0f);
 		bBypass = InSettings.bBypass;
 
+		bClampToNormalizedRange = InSettings.OutputParameter.bClampToNormalizedRange;
+		
 		TArray<FGeneratorHandle> NewHandles;
 		for (FModulationGeneratorSettings& GeneratorSettings : InSettings.GeneratorSettings)
 		{
@@ -163,15 +106,6 @@ namespace AudioModulation
 		// Move vs. reset and adding to original array to avoid potentially clearing handles (and thus current Generator state)
 		// and destroying generators if function is called while reinitializing/updating the modulator
 		GeneratorHandles = MoveTemp(NewHandles);
-
-#if UE_AUDIO_PROFILERTRACE_ENABLED
-		UE_TRACE_LOG(Audio, ControlBusActivate, AudioChannel)
-			<< ControlBusActivate.DeviceId(ModSystem->GetAudioDeviceId())
-			<< ControlBusActivate.ControlBusId(InSettings.GetId())
-			<< ControlBusActivate.Timestamp(FPlatformTime::Cycles64())
-			<< ControlBusActivate.Name(*(InSettings.GetPath().ToString()))
-			<< ControlBusActivate.ParamName(*(GetParameterName().ToString()));
-#endif // UE_AUDIO_PROFILERTRACE_ENABLED
 	}
 
 	bool FControlBusProxy::IsBypassed() const
@@ -193,33 +127,17 @@ namespace AudioModulation
 		return OutValue;
 	}
 
-#if UE_AUDIO_PROFILERTRACE_ENABLED
-	void AudioModulation::FControlBusProxy::OnTraceStarted(FAudioModulationSystem& InModSystem) const
+	bool FControlBusProxy::IsParameterClamped() const
 	{
-		UE_TRACE_LOG(Audio, ControlBusActivate, AudioChannel)
-			<< ControlBusActivate.DeviceId(InModSystem.GetAudioDeviceId())
-			<< ControlBusActivate.ControlBusId(GetId())
-			<< ControlBusActivate.Timestamp(FPlatformTime::Cycles64())
-			<< ControlBusActivate.Name(*(GetName().ToString()))
-			<< ControlBusActivate.ParamName(*(GetParameterName().ToString()));
-
-		for (const FGeneratorHandle& GeneratorHandle: GeneratorHandles)
+		// This cvar forces all values to be clamped, highest priority
+		if (ForceClampNormalizedValuesCVar)
 		{
-			UE_TRACE_LOG(Audio, GeneratorRegisterBus, AudioChannel)
-				<< GeneratorRegisterBus.DeviceId(InModSystem.GetAudioDeviceId())
-				<< GeneratorRegisterBus.SourceId(GetId())
-				<< GeneratorRegisterBus.Timestamp(FPlatformTime::Cycles64())
-				<< GeneratorRegisterBus.ModulatingSourceId(GeneratorHandle.GetId())
-				<< GeneratorRegisterBus.BusName(*(GetPath().ToString()));
-
-			UE_TRACE_LOG(Audio, GeneratorActivate, AudioChannel)
-				<< GeneratorActivate.DeviceId(InModSystem.GetAudioDeviceId())
-				<< GeneratorActivate.SourceId(GeneratorHandle.GetId())
-				<< GeneratorActivate.Timestamp(FPlatformTime::Cycles64())
-				<< GeneratorActivate.Name(*(GeneratorHandle.FindProxy().GetPath().ToString()));
+			return true;
 		}
+
+		// The value set on the original Parameter UObject
+		return bClampToNormalizedRange;		
 	}
-#endif // UE_AUDIO_PROFILERTRACE_ENABLED
 
 	void FControlBusProxy::MixIn(const float InValue)
 	{

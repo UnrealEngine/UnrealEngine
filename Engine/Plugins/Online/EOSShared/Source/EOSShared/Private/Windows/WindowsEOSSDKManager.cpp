@@ -36,7 +36,7 @@ FWindowsEOSSDKManager::FWindowsEOSSDKManager()
 		
 		if (!SteamSharedModule)
 		{
-			UE_LOG(LogEOSShared, Warning, TEXT("SteamShared module not available, creation of platforms requiring Steam integration will fail, ensure SteamShared plugin is enabled"));
+			UE_LOGF(LogEOSShared, Warning, "SteamShared module not available, creation of platforms requiring Steam integration will fail, ensure SteamShared plugin is enabled");
 		}
 	}
 #endif
@@ -69,7 +69,7 @@ IEOSPlatformHandlePtr FWindowsEOSSDKManager::CreatePlatform(EOS_Platform_Options
 	// If native platform integration is enabled, and the Steam client isn't avaible, the EOS Platform should not be created
 	if (bEnablePlatformIntegration && !SteamAPIClientHandle.IsValid())
 	{
-		UE_LOG(LogEOSShared, Warning, TEXT("FWindowsEOSSDKManager::CreatePlatform failed. Steam integrated platform is enabled and steam initialization failed. EosPlatformHandle=nullptr"));
+		UE_LOGF(LogEOSShared, Warning, "FWindowsEOSSDKManager::CreatePlatform failed. Steam integrated platform is enabled and steam initialization failed. EosPlatformHandle=nullptr");
 		return nullptr;
 	}
 #endif 
@@ -86,7 +86,7 @@ IEOSPlatformHandlePtr FWindowsEOSSDKManager::CreatePlatform(const FEOSSDKPlatfor
 	if (PlatformConfig.bEnableRTC)
 	{
 #if !PLATFORM_CPU_ARM_FAMILY
-		static const FString XAudioPath = IFileManager::Get().ConvertToAbsolutePathForExternalAppForRead(*FPaths::Combine(FPaths::EngineDir(), TEXT("Binaries/ThirdParty/Windows/XAudio2_9"), PLATFORM_64BITS ? TEXT("x64") : TEXT("x86"), TEXT("xaudio2_9redist.dll")));
+		static const FString XAudioPath = IFileManager::Get().ConvertToAbsolutePathForExternalAppForRead(*FPaths::Combine(FPaths::EngineDir(), TEXT("Binaries/ThirdParty/Windows/XAudio2_9/x64/xaudio2_9redist.dll")));
 #else
 		static const FString XAudioPath = IFileManager::Get().ConvertToAbsolutePathForExternalAppForRead(*FPaths::Combine(FWindowsPlatformProcess::WindowsSystemDir(), TEXT("xaudio2_9.dll"))); // must use the system xaudio DLL as there's no arm64 redist version
 #endif

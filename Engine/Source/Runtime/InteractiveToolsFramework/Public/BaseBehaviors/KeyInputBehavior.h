@@ -78,6 +78,7 @@ public:
 	INTERACTIVETOOLSFRAMEWORK_API virtual FInputCaptureUpdate BeginCapture(const FInputDeviceState& Input, EInputCaptureSide Side) override;
 	INTERACTIVETOOLSFRAMEWORK_API virtual FInputCaptureUpdate UpdateCapture(const FInputDeviceState& Input, const FInputCaptureData& Data) override;
 	INTERACTIVETOOLSFRAMEWORK_API virtual void ForceEndCapture(const FInputCaptureData& Data) override;
+	INTERACTIVETOOLSFRAMEWORK_API virtual bool WantsForceEndCapture() override;
 
 	/**
 	 * @return Whether the given key is detected as pressed.
@@ -94,7 +95,15 @@ public:
 	*/
 	bool bRequireAllKeys = true;
 
+	/**
+	* If true, behavior will update modifiers also when not capturing. If false, modifiers will be updated only while capturing.
+	*/
+	bool bAlwaysUpdateModifiers = false;
+
 protected:
+	INTERACTIVETOOLSFRAMEWORK_API virtual void OnKeyPressedInternal(const FInputDeviceState& Input);
+	INTERACTIVETOOLSFRAMEWORK_API virtual void OnKeyReleasedInternal(const FInputDeviceState& Input);
+
 	/** Modifier Target object */
 	IKeyInputBehaviorTarget* Target;
 

@@ -1,6 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "StaticMeshEditor.h"
+#include "StaticMeshEditorEdMode.h"
+#include "AdvancedPreviewScene.h"
+#include "EditorInteractiveGizmoManager.h"
+#include "EditorGizmos/TransformGizmo.h"
+#include "Elements/Framework/EngineElementsLibrary.h"
 #include "AssetRegistry/AssetData.h"
 #include "Misc/MessageDialog.h"
 #include "HAL/FileManager.h"
@@ -8,6 +13,7 @@
 #include "Misc/StringOutputDevice.h"
 #include "Modules/ModuleManager.h"
 #include "Framework/Application/SlateApplication.h"
+#include "PhysicsEngine/BodySetupObjectTextFactory.h"
 #include "Styling/AppStyle.h"
 #include "EditorReimportHandler.h"
 #include "Editor/UnrealEdEngine.h"
@@ -60,10 +66,11 @@
 #include "UnrealExporter.h"
 #include "Exporters/Exporter.h"
 #include "HAL/PlatformApplicationMisc.h"
-#include "AssetEditorModeManager.h"
 #include "StaticMeshEditorViewportClient.h"
+#include "Engine/StaticMeshSocket.h"
 #include "AdvancedPreviewScene.h"
 #include "SnappingUtils.h"
+#include "Tools/EdModeInteractiveToolsContext.h"
 
 #define LOCTEXT_NAMESPACE "StaticMeshEditor"
 
@@ -75,7 +82,7 @@ public:
 	explicit FStaticMeshStatusMessageContext(const FText& InMessage)
 		: FScopedSlowTask(0, InMessage)
 	{
-		UE_LOG(LogStaticMesh, Log, TEXT("%s"), *InMessage.ToString());
+		UE_LOGF(LogStaticMesh, Log, "%ls", *InMessage.ToString());
 		MakeDialog();
 	}
 };
@@ -367,6 +374,16 @@ void FStaticMeshEditor::InitStaticMeshEditor( const EToolkitMode::Type Mode, con
 	const bool bCreateDefaultToolbar = true;
 	FAssetEditorToolkit::InitAssetEditor( Mode, InitToolkitHost, StaticMeshEditorAppIdentifier, StandaloneDefaultLayout, bCreateDefaultToolbar, bCreateDefaultStandaloneMenu, ObjectToEdit );
 
+	GetEditorModeManager().SetDefaultMode(FStaticMeshEditorEdMode::Id);
+	GetEditorModeManager().ActivateDefaultMode();
+
+	GetEditorModeManager().SetSupportsViewportITF(true);
+
+	if (UModeManagerInteractiveToolsContext* ToolsContext = GetEditorModeManager().GetInteractiveToolsContext())
+	{
+		ToolsContext->SetViewportInteractionsEnabled(true);
+	}
+
 	StaticMeshDetailsView->SetIsPropertyEditingEnabledDelegate(FIsPropertyEditingEnabled::CreateLambda([this]
 	{
 		return GetOpenMethod() == EAssetOpenMethod::Edit;
@@ -375,7 +392,6 @@ void FStaticMeshEditor::InitStaticMeshEditor( const EToolkitMode::Type Mode, con
 	TSharedPtr<class IToolkitHost> PinnedToolkitHost = ToolkitHost.Pin();
 	check(PinnedToolkitHost.IsValid());
 	ModeUILayer = MakeShareable(new FStaticMeshEditorModeUILayer(PinnedToolkitHost.Get()));
-
 
 	ExtendMenu();
 	ExtendToolBar();
@@ -396,6 +412,12 @@ void FStaticMeshEditor::PostInitAssetEditor()
 
 	// Static mesh editor code generally assumes the SocketManager exists, so make sure it does (in case the tab manager / sockets window hasn't already done so)
 	InitSocketManager();
+}
+
+void FStaticMeshEditor::OnBuildViewportInteractions(UViewportInteractionsBehaviorSource* Source)
+{
+	FAssetEditorToolkit::OnBuildViewportInteractions(Source);
+	FAdvancedPreviewScene::AddPreviewSceneInteractions(Source);
 }
 
 void FStaticMeshEditor::GenerateSecondaryToolbar()
@@ -1175,6 +1197,11 @@ bool FStaticMeshEditor::HasSelectedPrims() const
 	return (SelectedPrims.Num() > 0 ? true : false);
 }
 
+const TArray<IStaticMeshEditor::FPrimData>& FStaticMeshEditor::GetSelectedPrims() const
+{
+	return SelectedPrims;
+}
+
 void FStaticMeshEditor::AddSelectedPrim(const FPrimData& InPrimData, bool bClearSelection)
 {
 	check(IsPrimValid(InPrimData));
@@ -1752,6 +1779,19 @@ void FStaticMeshEditor::RefreshViewport()
 	}
 }
 
+bool FStaticMeshEditor::IsShowSimpleCollisionChecked() const
+{
+	return GetStaticMeshViewport().IsValid() && GetStaticMeshViewport()->GetViewportClient().IsShowSimpleCollisionChecked();
+}
+
+void FStaticMeshEditor::ToggleShowSimpleCollision()
+{
+	if (GetStaticMeshViewport().IsValid())
+	{
+		GetStaticMeshViewport()->GetViewportClient().ToggleShowSimpleCollision();
+	}
+}
+
 void FStaticMeshEditor::GenerateUVChannelComboList(UToolMenu* InMenu)
 {
 	FUIAction DrawUVsAction;
@@ -1821,8 +1861,8 @@ void FStaticMeshEditor::GenerateUVChannelComboList(UToolMenu* InMenu)
 void FStaticMeshEditor::UpdateLODStats(int32 CurrentLOD)
 {
 	NumTriangles[CurrentLOD] = 0; //-V781
-	NumVertices[CurrentLOD] = 0; //-V781
-	NumUVChannels[CurrentLOD] = 0; //-V781
+	NumVertices[CurrentLOD] = 0;
+	NumUVChannels[CurrentLOD] = 0;
 	int32 NumLODLevels = 0;
 
 	if( StaticMesh->GetRenderData())

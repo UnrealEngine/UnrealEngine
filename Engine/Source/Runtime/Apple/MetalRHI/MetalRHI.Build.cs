@@ -7,6 +7,8 @@ public class MetalRHI : ModuleRules
 {	
 	public MetalRHI(ReadOnlyTargetRules Target) : base(Target)
 	{
+		bRequiresPlatformSDK = true;
+
 		PrivateDependencyModuleNames.AddRange(
 			new string[] {
 				"Core",
@@ -17,8 +19,12 @@ public class MetalRHI : ModuleRules
 				"RenderCore",
 				"Projects",
 				"TraceLog",
+				"Slate",
+				"SlateCore"
 			}
 			);
+
+		PublicIncludePathModuleNames.Add("MetalCPP");
 
 		AddEngineThirdPartyPrivateStaticDependencies(Target,
 			"MetalCPP"

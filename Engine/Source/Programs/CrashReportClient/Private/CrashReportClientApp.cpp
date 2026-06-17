@@ -221,7 +221,7 @@ FPlatformErrorReport LoadErrorReport()
 {
 	if (FoundReportDirectoryAbsolutePaths.Num() == 0)
 	{
-		UE_LOG(CrashReportClientLog, Warning, TEXT("No error report found"));
+		UE_LOGF(CrashReportClientLog, Warning, "No error report found");
 		return FPlatformErrorReport();
 	}
 
@@ -815,7 +815,7 @@ bool IsCrashReportAvailable(uint32 WatchedProcess, FSharedCrashContext& CrashCon
 			}
 			else
 			{
-				FPlatformProcess::Sleep(0.1); // Give the writer some time.
+				FPlatformProcess::Sleep(0.1f); // Give the writer some time.
 			}
 		}
 
@@ -1006,7 +1006,7 @@ static bool LoadTempCrashContextFromFile(FSharedCrashContext& CrashContext, uint
 	const TCHAR* CR_PAIR_DELIM = TEXT("\x01");
 	const TCHAR* CR_PAIR_EQ = TEXT("\x02");
 
-	FStringBuilderBase DynamicDataBuilder;
+	TStringBuilder<0> DynamicDataBuilder;
 	DynamicDataBuilder.Reserve(CR_MAX_DYNAMIC_BUFFER_CHARS);
 
 	// Enabled Plugins
@@ -1146,7 +1146,7 @@ static void HandleAbnormalShutdown(FSharedCrashContext& CrashContext, uint64 Pro
 	IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
 
 	// create a temporary crash directory
-	const FString TempCrashDirectory = FPlatformProcess::UserTempDir() / FString::Printf(TEXT("UECrashContext-%d"), ProcessID);
+	const FString TempCrashDirectory = FPlatformProcess::UserTempDir() / FString::Printf(TEXT("UECrashContext-%lld"), ProcessID);
 	FCString::Strcpy(CrashContext.CrashFilesDirectory, *TempCrashDirectory);
 
 	if (PlatformFile.CreateDirectory(CrashContext.CrashFilesDirectory))

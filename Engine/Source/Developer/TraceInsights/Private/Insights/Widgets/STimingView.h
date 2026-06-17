@@ -71,6 +71,7 @@ class FFrameSharedState;
 class FThreadTimingSharedState;
 class FTimingRegionsSharedState;
 class FFileActivitySharedState;
+class FUserAnnotationsTimingViewExtender;
 
 class FTimeRulerTrack;
 class FTimeMarker;
@@ -126,6 +127,15 @@ public:
 
 	bool QuickFind_CanExecute() const;
 	void QuickFind_Execute();
+
+	bool GoToFrame_CanExecute() const;
+	void GoToFrame_Execute();
+
+	bool GoToTime_CanExecute() const;
+	void GoToTime_Execute();
+
+	bool TrimAndSaveAs_CanExecute() const;
+	void TrimAndSaveAs_Execute();
 
 	bool ToggleTrackVisibility_IsChecked(uint64 InTrackId) const;
 	void ToggleTrackVisibility_Execute(uint64 InTrackId);
@@ -333,6 +343,11 @@ public:
 	virtual void PreventThrottling() override;
 	virtual void AddOverlayWidget(const TSharedRef<SWidget>& InWidget) override;
 
+	virtual const TArray<TUniquePtr<ITimingEventRelation>>& GetCurrentRelations() const override { return CurrentRelations; }
+	virtual TArray<TUniquePtr<ITimingEventRelation>>& EditCurrentRelations() override { return CurrentRelations; }
+	virtual void AddRelation(TUniquePtr<ITimingEventRelation>& Relation) override { CurrentRelations.Add(MoveTemp(Relation)); }
+	virtual void ClearRelations() override;
+
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 
 	// The callback should return 'true' to continue the enumeration.
@@ -392,6 +407,7 @@ public:
 	void ScrollAtPosY(float ScrollPosY);
 	void BringIntoViewY(float InTopY, float InBottomY);
 	void BringScrollableTrackIntoView(const FBaseTimingTrack& Track);
+	void BringScrollableTrackIntoViewDelayed(TSharedPtr<FBaseTimingTrack> Track, int32 LaneDepth = -1);
 	void ScrollAtTime(double StartTime);
 	void CenterOnTimeInterval(double IntervalStartTime, double IntervalDuration);
 	void ZoomOnTimeInterval(double IntervalStartTime, double IntervalDuration);
@@ -426,20 +442,63 @@ public:
 
 	const TSharedPtr<FBaseTimingTrack> GetTrackAt(float InPosX, float InPosY) const;
 
-	const TArray<TUniquePtr<ITimingEventRelation>>& GetCurrentRelations() const { return CurrentRelations; }
-	TArray<TUniquePtr<ITimingEventRelation>>& EditCurrentRelations() { return CurrentRelations; }
-	void AddRelation(TUniquePtr<ITimingEventRelation>& Relation) { CurrentRelations.Add(MoveTemp(Relation)); }
-	void ClearRelations();
-
 	TSharedPtr<FUICommandList> GetCommandList() { return CommandList; }
 
 	void CloseQuickFindTab();
+
+	////////////////////////////////////////////////////////////////////////////////////////////////////
+	// User Annotation shortcut handlers
+
+private:
+	// TODO: STimingView here reaches into a specific extender by type, and does so through
+	// FTraceInsightsModule — both of which run against the ITimingViewExtender contract. When
+	// STimingView is eventually split into a trace-agnostic base class (TraceInsightsCore) and a
+	// TimingProfiler-specific derived class, annotations belong in the base as a generic feature.
+	// The intended direction is to register the annotations extender as an IModularFeatures
+	// implementation alongside other plugin extenders (see GetExtenders) and drive it through
+	// generic ITimingViewExtender hooks or a dedicated interface, removing both the type-specific
+	// access and the module dependency. The current direct access is scoped to these private
+	// handlers and the TraceInsights module, so it can be migrated without touching external
+	// callers.
+	UE::Insights::TimingProfiler::FUserAnnotationsTimingViewExtender* FindAnnotationExtender() const;
+
+	/** Cached extender pointer — avoids per-call FModuleManager::GetModulePtr (slow) from CanExecute predicates.
+	 *  Safe because FTraceInsightsModule is process-lifetime: loaded once at IMPLEMENT_MODULE and never
+	 *  unloaded in standalone UnrealInsights or the editor. The extender lives as a value member of the
+	 *  module, so the address is stable for the widget's lifetime. If the module ever becomes unload/
+	 *  reload-capable at runtime, this needs FModuleManager::OnModulesChanged invalidation. */
+	mutable UE::Insights::TimingProfiler::FUserAnnotationsTimingViewExtender* CachedAnnotationExtender = nullptr;
+
+public:
+	void AddPointAnnotation_Execute();
+	bool AddPointAnnotation_CanExecute() const;
+
+	void AddRangeAnnotation_Execute();
+	bool AddRangeAnnotation_CanExecute() const;
+
+	void AddEventAnnotation_Execute();
+	bool AddEventAnnotation_CanExecute() const;
+
+	void ToggleAllAnnotationVisibility_Execute();
+	bool ToggleAllAnnotationVisibility_IsChecked() const;
+
+	void NextAnnotation_Execute();
+	void PrevAnnotation_Execute();
+	bool HasAnyAnnotations() const;
+
+	void ToggleFloatingAnnotations_Execute();
+	bool ToggleFloatingAnnotations_IsChecked() const;
 
 	TSharedPtr<UE::Insights::FFilterConfigurator> GetFilterConfigurator() { return FilterConfigurator; }
 
 	TMap<uint64, TSharedPtr<FBaseTimingTrack>>& GetAllTracks() { return AllTracks; }
 
 	void SelectEventInstance(uint32 TimerId, ESelectEventType Type, bool bUseSelection);
+
+	bool FindEventInstance_CanExecute() const;
+	void FindEventInstance_Execute(ESelectEventType EventType);
+	bool FindEventInstanceInSelection_CanExecute() const;
+	void FindEventInstanceInSelection_Execute(ESelectEventType EventType);
 
 protected:
 	virtual FVector2D ComputeDesiredSize(float) const override
@@ -468,11 +527,12 @@ protected:
 	TSharedRef<SWidget> MakeViewModeMenu();
 
 	void CreateDepthLimitMenu(FMenuBuilder& MenuBuilder);
-	FText GetEventDepthLimitKeybindingText(uint32 DepthLimit) const;
-	uint32 GetNextEventDepthLimit(uint32 DepthLimit) const;
-	void ChooseNextEventDepthLimit();
-	void SetEventDepthLimit(uint32 DepthLimit);
-	bool CheckEventDepthLimit(uint32 DepthLimit) const;
+	FText GetEventDepthLimitKeybindingText(uint32 InDepthLimitMax) const;
+	uint32 GetNextEventDepthLimitMax(uint32 InDepthLimitMax) const;
+	bool CheckEventDepthLimitMax(uint32 InDepthLimitMax) const;
+	void ChooseNextEventDepthLimitMax();
+	void SetEventDepthLimitMax(uint32 InDepthLimitMax);
+	void SetEventDepthLimitMin(uint32 InDepthLimitMin);
 
 	void CreateCpuThreadTrackColoringModeMenu(FMenuBuilder& MenuBuilder);
 	void ChooseNextCpuThreadTrackColoringMode();
@@ -741,6 +801,11 @@ protected:
 	TSharedPtr<FBaseTimingTrack> SelectedTrack;
 	TSharedPtr<const ITimingEvent> SelectedEvent;
 
+	TSharedPtr<FBaseTimingTrack> DelayedVisibleTrack;
+	int32 DelayedVisibleTrackLaneDepth = -1;
+	float DelayedVisibleTrackLastScrollHeight = 0.0f;
+	int32 DelayedVisibleTrackCounter = 0;
+
 	TSharedPtr<ITimingEventFilter> TimingEventFilter;
 
 	FTooltipDrawState Tooltip;
@@ -771,15 +836,16 @@ protected:
 
 	// Debug stats
 	int32 NumUpdatedEvents;
-	TFixedCircularBuffer<uint64, 32> PreUpdateTracksDurationHistory;
-	TFixedCircularBuffer<uint64, 32> UpdateTracksDurationHistory;
-	TFixedCircularBuffer<uint64, 32> PostUpdateTracksDurationHistory;
-	TFixedCircularBuffer<uint64, 32> TickDurationHistory;
-	mutable TFixedCircularBuffer<uint64, 32> PreDrawTracksDurationHistory;
-	mutable TFixedCircularBuffer<uint64, 32> DrawTracksDurationHistory;
-	mutable TFixedCircularBuffer<uint64, 32> PostDrawTracksDurationHistory;
-	mutable TFixedCircularBuffer<uint64, 32> TotalDrawDurationHistory;
-	mutable TFixedCircularBuffer<uint64, 32> OnPaintDeltaTimeHistory;
+	typedef TFixedCircularBuffer<uint64, 32> FHistoryBuffer;
+	FHistoryBuffer PreUpdateTracksDurationHistory;
+	FHistoryBuffer UpdateTracksDurationHistory;
+	FHistoryBuffer PostUpdateTracksDurationHistory;
+	FHistoryBuffer TickDurationHistory;
+	mutable FHistoryBuffer PreDrawTracksDurationHistory;
+	mutable FHistoryBuffer DrawTracksDurationHistory;
+	mutable FHistoryBuffer PostDrawTracksDurationHistory;
+	mutable FHistoryBuffer TotalDrawDurationHistory;
+	mutable FHistoryBuffer OnPaintDeltaTimeHistory;
 	mutable uint64 LastOnPaintTime;
 
 	////////////////////////////////////////////////////////////

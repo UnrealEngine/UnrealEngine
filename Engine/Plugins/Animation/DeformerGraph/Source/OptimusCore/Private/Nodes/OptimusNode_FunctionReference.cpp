@@ -188,7 +188,7 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 				FunctionGraph_DEPRECATED.Reset();
 
 				// Suggest a resave to avoid going down this path all the time
-				UE_LOG(LogOptimusCore, Warning ,TEXT("Deformer Graph %s should be resaved to improve loading performance"), *GetPackage()->GetName());
+				UE_LOGF(LogOptimusCore, Warning ,"Deformer Graph %ls should be resaved to improve loading performance", *GetPackage()->GetName());
 				Modify();
 			}
 			

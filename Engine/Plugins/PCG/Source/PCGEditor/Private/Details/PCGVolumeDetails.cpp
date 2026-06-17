@@ -10,8 +10,10 @@ TSharedRef<IDetailCustomization> FPCGVolumeDetails::MakeInstance()
 	return MakeShareable(new FPCGVolumeDetails());
 }
 
-void FPCGVolumeDetails::GatherPCGComponentsFromSelection(const TArray<TWeakObjectPtr<UObject>>& InObjectSelected)
+TArray<TWeakInterfacePtr<IPCGGraphExecutionSource>> FPCGVolumeDetails::GatherExecutionSourcesFromSelection(const TArray<TWeakObjectPtr<UObject>>& InObjectSelected) const
 {
+	TArray<TWeakInterfacePtr<IPCGGraphExecutionSource>> ExecutionSources;
+
 	for (const TWeakObjectPtr<UObject>& Object : InObjectSelected)
 	{
 		if (APCGVolume* Volume = Cast<APCGVolume>(Object))
@@ -22,9 +24,11 @@ void FPCGVolumeDetails::GatherPCGComponentsFromSelection(const TArray<TWeakObjec
 			{
 				if (Component)
 				{
-					SelectedComponents.Add(Component);
+					ExecutionSources.Add(Component);
 				}
 			}
 		}
 	}
+
+	return ExecutionSources;
 }

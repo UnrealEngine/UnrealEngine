@@ -11,6 +11,7 @@ using System.Text.RegularExpressions;
 using System.Threading;
 using UnrealBuildBase;
 using Microsoft.Extensions.Logging;
+using System.IO.Compression;
 
 [Help("Attempts to sync UGS binaries for the specified project at the currently synced CL of the project/engine folders")]
 [Help("project=<FortniteGame>", "Project to sync. Will search current path and paths in ueprojectdirs.")]
@@ -106,28 +107,29 @@ class SyncBinariesFromUGS : SyncProjectBase
 				Logger.LogInformation("Unzipping to {Arg0}", Unreal.RootDirectory);
 
 				// we can't use helpers as unlike UGS we don't want to extract anything for UAT, since that us running us....
-				// That should be fine since we are either being run from the source CL that has already been syned to, or the 
-				// next time UAT is run we'll be rebuilt with that CL... 
+				// That should be fine since we are either being run from the source CL that has already been syned to, or the
+				// next time UAT is run we'll be rebuilt with that CL...
 
 				int FileCount = 0;
 				string UATDirectory = "Engine/Binaries/DotNET";
 
-				using (Ionic.Zip.ZipFile Zip = new Ionic.Zip.ZipFile(TmpFile))
+				using (ZipArchive Zip = ZipFile.OpenRead(TmpFile))
 				{
-					foreach (Ionic.Zip.ZipEntry Entry in Zip.Entries.Where(x => !x.IsDirectory))
+					foreach (ZipArchiveEntry Entry in Zip.Entries.Where(e => !string.IsNullOrEmpty(e.Name)))
 					{
-						string OutputFileName = Path.Combine(Unreal.RootDirectory.FullName, Entry.FileName);
+						string OutputFileName = Path.Combine(Unreal.RootDirectory.FullName, Entry.FullName);
 
-						if (Entry.FileName.Replace("\\", "/").StartsWith(UATDirectory, StringComparison.OrdinalIgnoreCase))
+						if (Entry.FullName.Replace('\\', '/').StartsWith(UATDirectory, StringComparison.OrdinalIgnoreCase))
 						{
 							Logger.LogInformation("Skipping {OutputFileName} as UAT is running", OutputFileName);
 						}
 						else
 						{
 							Directory.CreateDirectory(Path.GetDirectoryName(OutputFileName));
-							using (FileStream OutputStream = new FileStream(OutputFileName, FileMode.Create, FileAccess.Write))
+							using (FileStream OutputStream = new(OutputFileName, FileMode.Create, FileAccess.Write))
 							{
-								Entry.Extract(OutputStream);
+								using Stream EntryStream = Entry.Open();
+								EntryStream.CopyTo(OutputStream);
 							}
 							Logger.LogInformation("Extracted {OutputFileName}", OutputFileName);
 							FileCount++;

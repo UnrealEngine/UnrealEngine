@@ -16,38 +16,37 @@ class DNACalibDNAReader;
         Only translation attributes of neutral joints and joint deltas are scaled.
 */
 class ScaleCommand : public Command {
-    public:
-        DNACAPI explicit ScaleCommand(MemoryResource* memRes = nullptr);
-        DNACAPI ScaleCommand(float scale, Vector3 origin, MemoryResource* memRes = nullptr);
+public:
+    DNACAPI explicit ScaleCommand(MemoryResource* memRes = nullptr);
+    DNACAPI ScaleCommand(float scale, Vector3 origin, MemoryResource* memRes = nullptr);
 
-        DNACAPI ~ScaleCommand();
+    DNACAPI ~ScaleCommand();
 
-        ScaleCommand(const ScaleCommand&) = delete;
-        ScaleCommand& operator=(const ScaleCommand&) = delete;
+    ScaleCommand(const ScaleCommand&) = delete;
+    ScaleCommand& operator=(const ScaleCommand&) = delete;
 
-        DNACAPI ScaleCommand(ScaleCommand&&);
-        DNACAPI ScaleCommand& operator=(ScaleCommand&&);
+    DNACAPI ScaleCommand(ScaleCommand&&);
+    DNACAPI ScaleCommand& operator=(ScaleCommand&&);
 
-        /**
-            @brief Method for setting the scale factor to multiply with.
-            @param scale
-                Scale factor.
-        */
-        DNACAPI void setScale(float scale);
+    /**
+        @brief Method for setting the scale factor to multiply with.
+        @param scale
+            Scale factor.
+    */
+    DNACAPI void setScale(float scale);
 
-        /**
-            @brief Method for setting the origin.
-            @note The origin is used to properly scale position values (vertex positions and neutral joint translations).
-            @param origin
-                Origin coordinates.
-        */
-        DNACAPI void setOrigin(Vector3 origin);
-        DNACAPI void run(DNACalibDNAReader* output) override;
+    /**
+        @brief Method for setting the origin.
+        @note The origin is used to properly scale position values (vertex positions and neutral joint translations).
+        @param origin
+            Origin coordinates.
+    */
+    DNACAPI void setOrigin(Vector3 origin);
+    DNACAPI void run(DNACalibDNAReader* output) override;
 
-    private:
-        class Impl;
-        ScopedPtr<Impl> pImpl;
-
+private:
+    class Impl;
+    ScopedPtr<Impl> pImpl;
 };
 
 }  // namespace dnac

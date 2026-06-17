@@ -30,7 +30,13 @@ public:
 	{
 		VisibilityMode = EDisplayClusterViewport_VisibilityMode::None;
 		ComponentsList.Empty();
-		RootActorHidePrimitivesList.Empty();
+		ExcludedComponents.Empty();
+	}
+
+	/** Return components list. */
+	const TSet<FPrimitiveComponentId>& GetComponentsList() const
+	{
+		return ComponentsList;
 	}
 
 	/** Sets the visibility mode and component list. */
@@ -54,9 +60,10 @@ public:
 		return false;
 	}
 
-	void SetRootActorHideList(TSet<FPrimitiveComponentId>& InHidePrimitivesList)
+	/** Exclude these components from the output list. */
+	void AddExcludedComponents(const TSet<FPrimitiveComponentId>& InComponentsList)
 	{
-		RootActorHidePrimitivesList = InHidePrimitivesList;
+		ExcludedComponents.Append(InComponentsList);
 	}
 
 	/** Returns true if this viewport contains any geometry and can be rendered. */
@@ -70,12 +77,13 @@ public:
 		return true;
 	}
 
-	void SetupSceneView(FSceneView& InOutView) const;
+	/** Configure InOutView using the viewport settings. */
+	void SetupSceneView(const FDisplayClusterViewport& Owner, FSceneView& InOutView) const;
 
 private:
 	EDisplayClusterViewport_VisibilityMode VisibilityMode = EDisplayClusterViewport_VisibilityMode::None;
 	TSet<FPrimitiveComponentId> ComponentsList;
 
-	// Additional hide primitives list from root actor
-	TSet<FPrimitiveComponentId> RootActorHidePrimitivesList;
+	// Exclude this components from ComponentsList
+	TSet<FPrimitiveComponentId> ExcludedComponents;
 };

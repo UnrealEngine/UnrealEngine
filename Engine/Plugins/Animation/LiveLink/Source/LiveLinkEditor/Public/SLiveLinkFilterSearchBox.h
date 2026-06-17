@@ -3,8 +3,23 @@
 #pragma once
 
 #include "Delegates/Delegate.h"
+#include "Filters/SBasicFilterBar.h"
 #include "Misc/TextFilter.h"
 #include "Widgets/Input/SSearchBox.h"
+
+/** Concept that ensures a type has a field bFilteredOut. */
+template <class Type>
+concept CHasFilteredOutField = requires(Type T)
+{
+	T->bFilteredOut;
+};
+
+/** Concept that ensures a type has a Children field. */
+template <class Type>
+concept CHasChildren = requires(Type T)
+{
+	T->Children;
+};
 
 /**
  * Wrapper around a SSearchBox that provides utility to filter items in a list or tree view.
@@ -23,14 +38,16 @@ public:
 		SLATE_EVENT(FOnUpdateFilteredList, OnUpdateFilteredList);
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs)
+	void Construct(const FArguments& InArgs, TSharedPtr<SBasicFilterBar<ItemType>> InFilterBar = nullptr)
 	{
+		static_assert(CHasFilteredOutField<ItemType>);
+
 		SearchTextFilter = MakeShared<FEntryTextFilter>(
 			FEntryTextFilter::FItemToStringArray::CreateSP(this, &SLiveLinkFilterSearchBox::GetItemString));
 
 		ItemSource = InArgs._ItemSource;
-		OnGatherItems = InArgs._OnGatherItems;
 		OnUpdateFilteredList = InArgs._OnUpdateFilteredList;
+		FilterBar = InFilterBar;
 
 		check(ItemSource);
 
@@ -67,20 +84,72 @@ private:
 		bUpdateFilteredItems = true;
 	}
 
+	/** Returns whether an item passes any filter bar filter. */
+	bool PassesAnyFilterBarFilter(const ItemType& InItem)
+	{
+		TSharedPtr<TFilterCollection<ItemType>> FilterCollection = FilterBar->GetAllActiveFilters();
+		const int32 NumFilters = FilterCollection->Num();
+		if (NumFilters == 0)
+		{
+			return true;
+		}
+
+		for (int32 Index = 0; Index < NumFilters; ++Index)
+		{
+			if (FilterCollection->GetFilterAtIndex(Index)->PassesFilter(InItem))
+			{
+				return true;
+			}
+		}
+
+		return false;
+	};
+	
+	/** Updates the bFilteredOut field on the item and its children, then returns if the item or any of its child is visible. */
+	bool UpdateVisibleChildren(ItemType& Item)
+	{
+		const bool bPassesTextSearchbar = SearchTextFilter->GetRawFilterText().IsEmpty() || SearchTextFilter->PassesFilter(Item);
+		bool bFilteredOut = !PassesAnyFilterBarFilter(Item) || !bPassesTextSearchbar;
+
+		for (ItemType& Child : Item->Children)
+		{
+			if (UpdateVisibleChildren(Child))
+			{
+				bFilteredOut = false;
+			}
+		}
+
+		Item->bFilteredOut = bFilteredOut;
+		return !bFilteredOut;
+	}
+
 	/** Updates the filtered item source to match the SearchBox filter. */
 	void UpdateFilteredItemSource()
 	{
 		FilteredItemSource.Reset();
 
-		if (!SearchTextFilter->GetRawFilterText().IsEmpty())
+		if (FilterBar)
 		{
-			// GatherChildren.Execute(ItemType);
-			TArray<ItemType> SourceItems;
-			OnGatherItems.Execute(SourceItems);
-
-			Algo::TransformIf(SourceItems, FilteredItemSource,
-				[this](const ItemType& Item) { return SearchTextFilter->PassesFilter(Item); },
-				[](const ItemType& Item) { return Item; });
+			if constexpr (CHasChildren<ItemType>)
+			{
+				for (ItemType& Item : *ItemSource)
+				{
+					const bool bAnyVisibleChildren = UpdateVisibleChildren(Item);
+					if (bAnyVisibleChildren)
+					{
+						FilteredItemSource.Add(Item);
+					}
+				}
+			}
+			else
+			{
+				Algo::TransformIf(*ItemSource, FilteredItemSource,
+					[this](const ItemType& Item)
+					{
+						return PassesAnyFilterBarFilter(Item) && SearchTextFilter->PassesFilter(Item);
+					},
+					[](const ItemType& Item) { return Item; });
+			}
 		}
 		else
 		{
@@ -109,12 +178,10 @@ private:
 	using FEntryTextFilter = TTextFilter<ItemType>;
 	/** Text filter used for the subject list. */
 	TSharedPtr<FEntryTextFilter> SearchTextFilter;
+
+	/** Optional filter bar used to filter items according to a predefined list of filters. */
+	TSharedPtr<SBasicFilterBar<ItemType>> FilterBar;
 	
-	/** 
-	 * Delegate called to gather items that need to be filtered.
-	 * Normally we could rely on the ItemSource ptr but for a TreeView, we may want to only display the TreeView children.
-	 */
-	FOnGatherItems OnGatherItems;
 	/** Delegate called to the owner of this widget to inform them that the filtered list has been updated. */
 	FOnUpdateFilteredList OnUpdateFilteredList;
 };

@@ -8,8 +8,33 @@
 
 struct FPropertyChangedEvent;
 
-/** Settings for the submit tool in the editor */
+/** Settings for adding SubmitTool changelist tags based on validation messages */
+USTRUCT()
+struct FSubmitToolChangelistTagTrigger
+{
+	GENERATED_USTRUCT_BODY()
 
+	UPROPERTY(EditAnywhere, Category = "Submit Tool")
+	FString RegExMessage;
+
+	UPROPERTY(EditAnywhere, Category = "Submit Tool")
+	FString SubmitToolTag;
+};
+
+/** Settings for adding SubmitTool arguments based on validation messages */
+USTRUCT()
+struct FSubmitToolArgumentTrigger
+{
+	GENERATED_USTRUCT_BODY()
+
+	UPROPERTY(EditAnywhere, Category = "Submit Tool")
+	FString RegExMessage;
+
+	UPROPERTY(EditAnywhere, Category = "Submit Tool")
+	FString SubmitToolArgument;
+};
+
+/** Settings for the submit tool in the editor */
 UCLASS(config=Editor, meta = (DisplayName = "Submit Tool Settings"))
 class USubmitToolEditorSettings : public UDeveloperSettings
 {
@@ -34,5 +59,10 @@ public:
 	
 	UPROPERTY(config, Category = "Submit Tool", EditDefaultsOnly)
 	bool bEnforceDataValidation;
-};
 
+	UPROPERTY(config, Category = "Submit Tool", EditDefaultsOnly)
+	TArray<FSubmitToolChangelistTagTrigger> ChangelistTagTriggers;
+
+	UPROPERTY(config, Category = "Submit Tool", EditDefaultsOnly)
+	TArray<FSubmitToolArgumentTrigger> OptionalArgumentTriggers;
+};

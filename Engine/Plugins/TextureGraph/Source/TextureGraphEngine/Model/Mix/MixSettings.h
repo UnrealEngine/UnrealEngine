@@ -124,10 +124,10 @@ private:
 	FVector2D						PlaneDimensions;							/// Default dimensions for plane in the scene
 	
 	UPROPERTY()
-	float							StandardHeight = 0.1;						/// 10 cm for 0-1 range displacements
+	float							StandardHeight = 0.1f;						/// 10 cm for 0-1 range displacements
 	
 	UPROPERTY()
-	float							MidPoint = 0.5;								/// Midpoint for displacement. Default is gray.
+	float							MidPoint = 0.5f;							/// Midpoint for displacement. Default is gray.
 	
 	UPROPERTY()
 	PBRWorkflowMode					_workflow = PBRWorkflowMode::Metalness;		/// The workflow for the scene right now

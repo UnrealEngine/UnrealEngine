@@ -18,10 +18,17 @@ struct FAvaTranslucentPriorityModifierComponentState
 {
 	GENERATED_BODY()
 
-	FAvaTranslucentPriorityModifierComponentState() {}
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	FAvaTranslucentPriorityModifierComponentState() = default;
 	explicit FAvaTranslucentPriorityModifierComponentState(UPrimitiveComponent* InComponent)
-		: PrimitiveComponentWeak(InComponent)
-	{}
+		: PrimitiveComponent(InComponent)
+	{
+	}
+	FAvaTranslucentPriorityModifierComponentState(const FAvaTranslucentPriorityModifierComponentState&) = default;
+	FAvaTranslucentPriorityModifierComponentState(FAvaTranslucentPriorityModifierComponentState&&) = default;
+	FAvaTranslucentPriorityModifierComponentState& operator=(const FAvaTranslucentPriorityModifierComponentState&) = default;
+	FAvaTranslucentPriorityModifierComponentState& operator=(FAvaTranslucentPriorityModifierComponentState&&) = default;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	/** Save this component state if valid */
 	void Save();
@@ -37,21 +44,29 @@ struct FAvaTranslucentPriorityModifierComponentState
 
 	friend uint32 GetTypeHash(const FAvaTranslucentPriorityModifierComponentState& InItem)
 	{
-		return GetTypeHash(InItem.PrimitiveComponentWeak);
+		return GetTypeHash(InItem.PrimitiveComponent);
 	}
 
 	bool operator==(const FAvaTranslucentPriorityModifierComponentState& InOther) const
 	{
-		return PrimitiveComponentWeak.IsValid() && PrimitiveComponentWeak == InOther.PrimitiveComponentWeak;
+		return PrimitiveComponent == InOther.PrimitiveComponent;
 	}
+
+	UE_DEPRECATED(5.8,"Use Modifier instead")
+	UPROPERTY(meta=(DeprecatedProperty, DeprecationMessage="Use Modifier instead"))
+	TWeakObjectPtr<UAvaTranslucentPriorityModifier> ModifierWeak;
+
+	UE_DEPRECATED(5.8,"Use PrimitiveComponent instead")
+	UPROPERTY(meta=(DeprecatedProperty, DeprecationMessage="Use PrimitiveComponent instead"))
+	TWeakObjectPtr<UPrimitiveComponent> PrimitiveComponentWeak;
 
 	/** Modifier managing this component state */
 	UPROPERTY()
-	TWeakObjectPtr<UAvaTranslucentPriorityModifier> ModifierWeak;
+	TObjectPtr<UAvaTranslucentPriorityModifier> Modifier;
 
 	/** Primitive component that this state is describing */
 	UPROPERTY()
-	TWeakObjectPtr<UPrimitiveComponent> PrimitiveComponentWeak;
+	TObjectPtr<UPrimitiveComponent> PrimitiveComponent;
 
 	/** Previous sort priority to restore */
 	UPROPERTY()
@@ -107,6 +122,7 @@ public:
 
 private:
 	//~ Begin UObject
+	virtual void Serialize(FArchive& Ar) override;
 	virtual void PostLoad() override;
 	//~ End UObject
 

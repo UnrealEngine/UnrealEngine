@@ -20,6 +20,7 @@ struct FMobileBloomSetupInputs
 {
 	FScreenPassTexture SceneColor;
 	FScreenPassTexture SunShaftAndDof;
+	FIntPoint OutputFixedTextureSize;
 
 	bool bUseBloom = false;
 	bool bUseSun = false;
@@ -91,7 +92,9 @@ FScreenPassTexture AddMobileIntegrateDofPass(FRDGBuilder& GraphBuilder, const FV
 
 struct FMobileBloomDownInputs
 {
-	FScreenPassTexture BloomDownSource;
+	FIntPoint			BloomDownOutputFixedTextureExtent;
+	FIntPoint			BloomDownOutputViewExtent;
+	FScreenPassTexture	BloomDownSource;
 
 	float BloomDownScale = 0.66f * 4.0f;
 };
@@ -103,6 +106,8 @@ struct FMobileBloomUpInputs
 	FScreenPassTexture BloomUpSourceA;
 	FScreenPassTexture BloomUpSourceB;
 
+	FIntPoint BloomUpOutputFixedTextureExtent;
+	FIntPoint BloomUpOutputViewExtent;
 	FVector2D ScaleAB;
 	FVector4f TintA;
 	FVector4f TintB;
@@ -158,11 +163,15 @@ struct FMobileEyeAdaptationSetupInputs
 	FScreenPassTexture BloomSetup_EyeAdaptation;
 	bool bUseBasicEyeAdaptation;
 	bool bUseHistogramEyeAdaptation;
+	// When AEM_Basic is active, run the histogram CS so VisualizeHDR has bucket data.
+	bool bGenerateHistogramForVisualize = false;
 };
 
 struct FMobileEyeAdaptationSetupOutputs
 {
 	FRDGBufferSRVRef EyeAdaptationSetupSRV;
+	// Histogram buffer for the VisualizeHDR overlay.
+	FRDGBufferSRVRef VisualizeHDRHistogramSRV = nullptr;
 };
 
 FMobileEyeAdaptationSetupOutputs AddMobileEyeAdaptationSetupPass(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FEyeAdaptationParameters& EyeAdaptationParameters, const FMobileEyeAdaptationSetupInputs& Inputs);

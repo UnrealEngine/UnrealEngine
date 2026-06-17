@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "ControlRigAssetReference.h"
 #include "Misc/Optional.h"
 #include "Animation/NamedValueArray.h"
 #include "Rigs/RigHierarchyDefines.h"
@@ -99,6 +100,11 @@ struct FControlRigVariableMappings
 
 	UE_API void InitializeProperties(const UClass* InSourceClass
 		, UObject* TargetInstance
+		, FControlRigAssetStrongReference InTargetClass
+		, const TArray<FName>& SourcePropertyNames
+		, TArray<FName>& DestPropertyNames);
+	UE_API void InitializeProperties(const UClass* InSourceClass
+		, UObject* TargetInstance
 		, UClass* InTargetClass
 		, const TArray<FName>& SourcePropertyNames
 		, TArray<FName>& DestPropertyNames);
@@ -111,9 +117,9 @@ struct FControlRigVariableMappings
 	UE_API void PropagateInputProperties(const UObject* InSourceInstance, UControlRig* InTargetInstance, TArray<FName>& InDestPropertyNames);
 	UE_API void PropagateCustomInputProperties(UControlRig* InTargetControlRig);
 
-	UE_API void UpdateCurveInputs(UControlRig* InControlRig, const TMap<FName, FName>& InputMapping, const FBlendedCurve& CurveData);
+	UE_API void UpdateCurveInputs(UControlRig* InControlRig, const TMap<FName, FName>& InputMapping, const FBlendedCurve& CurveData) const;
 
-	UE_API void UpdateCurveOutputs(UControlRig* InControlRig, const TMap<FName, FName>& OutputMapping, FBlendedCurve& InCurveData);
+	UE_API void UpdateCurveOutputs(UControlRig* InControlRig, const TMap<FName, FName>& OutputMapping, FBlendedCurve& InCurveData) const;
 
 	void ResetCurvesInputToControlCache()
 	{

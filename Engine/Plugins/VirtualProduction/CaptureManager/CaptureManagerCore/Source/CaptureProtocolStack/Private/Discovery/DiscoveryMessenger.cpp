@@ -72,7 +72,7 @@ void FDiscoveryMessenger::OnPacketArrived(FString InServerIp, FDiscoveryPacket I
 
 		if (DeserializeResult.HasError())
 		{
-			UE_LOG(LogCPSDiscoveryMessenger, Error, TEXT("Failed to parse the response message."));
+			UE_LOGF(LogCPSDiscoveryMessenger, Error, "Failed to parse the response message.");
 			return;
 		}
 
@@ -86,7 +86,7 @@ void FDiscoveryMessenger::OnPacketArrived(FString InServerIp, FDiscoveryPacket I
 
 		if (DeserializeResult.HasError())
 		{
-			UE_LOG(LogCPSDiscoveryMessenger, Error, TEXT("Failed to parse the notify message."));
+			UE_LOGF(LogCPSDiscoveryMessenger, Error, "Failed to parse the notify message.");
 			return;
 		}
 
@@ -96,7 +96,7 @@ void FDiscoveryMessenger::OnPacketArrived(FString InServerIp, FDiscoveryPacket I
 	}
 	else
 	{
-		UE_LOG(LogCPSDiscoveryMessenger, Error, TEXT("Invalid message arrived."));
+		UE_LOGF(LogCPSDiscoveryMessenger, Error, "Invalid message arrived.");
 		return;
 	}
 }

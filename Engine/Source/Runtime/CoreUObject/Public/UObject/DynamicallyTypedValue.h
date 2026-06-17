@@ -21,6 +21,11 @@ class FReferenceCollector;
 
 namespace UE
 {
+	namespace Verse
+	{
+		struct FRuntimeType;
+	}
+
 	// Provides methods to interact with values of a specific type.
 	struct FDynamicallyTypedValueType
 	{
@@ -44,6 +49,7 @@ namespace UE
 		virtual void MarkValueReachable(void* Data, FReferenceCollector& Collector) const = 0;
 
 		virtual void InitializeValue(void* Data) const = 0;
+		virtual void InitializeValueFrom(void* DestData, const void* SourceData, const Verse::FRuntimeType& SourceType) const = 0;
 		virtual void InitializeValueFromCopy(void* DestData, const void* SourceData) const = 0;
 		virtual void DestroyValue(void* Data) const = 0;
 
@@ -61,13 +67,15 @@ namespace UE
 		uint32 GetMinAlignment() const { return 1u << MinAlignmentLogTwo; }
 		EContainsReferences GetContainsReferences() const { return ContainsReferences; }
 
+		virtual void ForEachSubobject(const void* Data, TFunctionRef<void(const UObject*)> ObjectFunc) const = 0;
+
 	private:
 		const SIZE_T NumBytes;
 		const uint8 MinAlignmentLogTwo;
 		const EContainsReferences ContainsReferences;
 	};
 
-	// An value stored in some uninterpreted memory and a pointer to a type that contains methods to interpret it.
+	// A value stored in some uninterpreted memory and a pointer to a type that contains methods to interpret it.
 	struct FDynamicallyTypedValue
 	{
 		static COREUOBJECT_API FDynamicallyTypedValueType& NullType();
@@ -115,7 +123,10 @@ namespace UE
 		void* GetDataPointer() { return IsInline() ? &InlineData : HeapData; }
 
 		// Returns the value's type.
-		FDynamicallyTypedValueType& GetType() const { return *Type; }
+		FDynamicallyTypedValueType& GetType() const
+		{
+			return Type ? *Type : NullType();
+		}
 
 		// Sets the value to the null state.
 		void SetToNull()
@@ -146,6 +157,12 @@ namespace UE
 		[[nodiscard]] friend uint32 GetTypeHash(const FDynamicallyTypedValue& DynamicallyTypedValue)
 		{
 			return DynamicallyTypedValue.GetType().GetValueHash(DynamicallyTypedValue.GetDataPointer());
+		}
+
+		// Traverses the data based on the type of value that is stored and invokes ObjectFunc for each UObject that is found.
+		void ForEachSubobject(TFunctionRef<void(const UObject*)> ObjectFunc) const
+		{
+			Type->ForEachSubobject(GetDataPointer(), ObjectFunc);
 		}
 
 	private:
@@ -192,6 +209,10 @@ namespace UE
 		// Deinitializes this value back to the primordial state.
 		void Deinit()
 		{
+			if (!Type)
+			{
+				return;
+			}
 			Type->DestroyValue(GetDataPointer());
 			FreeData();
 			Type = nullptr;

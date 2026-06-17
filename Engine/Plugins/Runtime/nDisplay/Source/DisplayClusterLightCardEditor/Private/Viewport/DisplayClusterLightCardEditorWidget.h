@@ -52,6 +52,9 @@ public:
 
 	FDisplayClusterLightCardEditorWidget();
 
+	/** Called from the game thread, allows the widget to perform any game thread specific actions */
+	void Tick(const FDisplayClusterLightCardEditorViewportClient* ViewportClient, float InDeltaSeconds);
+	
 	void Draw(const FSceneView* View, const FDisplayClusterLightCardEditorViewportClient* ViewportClient, FPrimitiveDrawInterface* PDI, bool bDrawZAxis);
 
 	EWidgetMode GetWidgetMode() const { return WidgetMode; }
@@ -104,4 +107,7 @@ private:
 
 	/** A scale factor to scale the widget's rendered size */
 	float WidgetScale = 1.f;
+
+	/** Cached DPI scale used to scale the widget's rendered size */
+	float DPIScale = 1.f;
 };

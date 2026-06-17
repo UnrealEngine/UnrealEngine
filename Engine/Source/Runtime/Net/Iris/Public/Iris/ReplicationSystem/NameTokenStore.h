@@ -4,6 +4,8 @@
 
 #include "CoreTypes.h"
 #include "Containers/Map.h"
+#include "Misc/TransactionallySafeRWLock.h"
+#include "Iris/IrisConfig.h"
 #include "Iris/ReplicationSystem/NetTokenStore.h"
 
 namespace UE::Net
@@ -40,7 +42,12 @@ protected:
 
 private:
 
-	inline static FName NameTokenStoreName = TEXT("NameTokenStore");
+	inline static FName NameTokenStoreName = "NameTokenStore";
+
+#if UE_SUPPORT_PARALLEL_IRIS
+	//Used to protect parallel access to FNameToKey and StoredFNames. Can be called within a FScopedNetTokenStoreAccess scope, but code that already locks this mutex should not lock TokenStoreAccess afterwards (avoid lock order inversion)
+	mutable FTransactionallySafeRWLock NameTokenStoreMutex;
+#endif // UE_SUPPORT_PARALLEL_IRIS
 
 	TMap<FName, FNetTokenStoreKey> FNameToKey;
 	TArray<FName> StoredFNames;

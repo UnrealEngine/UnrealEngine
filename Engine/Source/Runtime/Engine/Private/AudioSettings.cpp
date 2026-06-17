@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "Sound/AudioSettings.h"
 
+#include "Sound/AudioPlatformSettings.h"
 #include "AudioBusSubsystem.h"
 #include "AudioDevice.h"
 #include "Sound/SoundNodeQualityLevel.h"
@@ -29,6 +30,8 @@ UAudioSettings::UAudioSettings(const FObjectInitializer& ObjectInitializer)
 	GlobalMaxPitchScale = 2.0F;
 
 	DefaultAudioCompressionType = EDefaultAudioCompressionType::BinkAudio;
+
+	PlatformSettings.Initialize(UAudioPlatformSettings::StaticClass());
 }
 
 void UAudioSettings::AddDefaultSettings()
@@ -82,12 +85,10 @@ void UAudioSettings::PostEditChangeChainProperty(FPropertyChangedChainEvent& Pro
 
 			bPromptRestartRequired = true;
 		}
-		else if (PropertyName == GET_MEMBER_NAME_CHECKED(UAudioSettings, BaseDefaultSubmix))
-		{
-			bPromptRestartRequired = true;
-		}
-		else if(PropertyName == GET_MEMBER_NAME_CHECKED(UAudioSettings, EQSubmix)
-			|| PropertyName == GET_MEMBER_NAME_CHECKED(UAudioSettings, ReverbSubmix))
+		else if (PropertyName == GET_MEMBER_NAME_CHECKED(UAudioSettings, BaseDefaultSubmix)
+			|| PropertyName == GET_MEMBER_NAME_CHECKED(UAudioSettings, EQSubmix)
+			|| PropertyName == GET_MEMBER_NAME_CHECKED(UAudioSettings, ReverbSubmix)
+			|| PropertyName == GET_MEMBER_NAME_CHECKED(UAudioSettings, PlatformSettings))
 		{
 			bPromptRestartRequired = true;
 		}
@@ -199,10 +200,10 @@ int32 UAudioSettings::GetQualityLevelSettingsNum() const
 
 void UAudioSettings::LoadDefaultObjects()
 {
-	UE_LOG(LogAudio, Display, TEXT("Loading Default Audio Settings Objects..."));
+	UE_LOGF(LogAudio, Display, "Loading Default Audio Settings Objects...");
 
 	// TODO: Move all soft object paths to load here (SoundMixes, Submixes, etc.)
-	static const FString EngineSoundsDir = TEXT("/Engine/EngineSounds");
+	static const FString EngineSoundsDir = "/Engine/EngineSounds";
 
 	if (DefaultSoundClass)
 	{
@@ -230,7 +231,7 @@ void UAudioSettings::LoadDefaultObjects()
 
 	if (!DefaultSoundClass)
 	{
-		UE_LOG(LogAudio, Warning, TEXT("Failed to load Default SoundClassObject from path '%s'.  Attempting to fall back to engine default."), *DefaultSoundClassName.GetAssetPathString());
+		UE_LOGF(LogAudio, Warning, "Failed to load Default SoundClassObject from path '%ls'.  Attempting to fall back to engine default.", *DefaultSoundClassName.GetAssetPathString());
 		DefaultSoundClassName.SetPath(EngineSoundsDir / TEXT("Master"));
 		if (UObject* SoundClassObject = DefaultSoundClassName.TryLoad())
 		{
@@ -241,7 +242,7 @@ void UAudioSettings::LoadDefaultObjects()
 
 	if (!DefaultSoundClass)
 	{
-		UE_LOG(LogAudio, Error, TEXT("Failed to load Default SoundClassObject from path '%s'."), *DefaultSoundClassName.GetAssetPathString());
+		UE_LOGF(LogAudio, Error, "Failed to load Default SoundClassObject from path '%ls'.", *DefaultSoundClassName.GetAssetPathString());
 	}
 
 	if (DefaultMediaSoundClass)
@@ -257,7 +258,7 @@ void UAudioSettings::LoadDefaultObjects()
 	}
 	else
 	{
-		UE_LOG(LogAudio, Display, TEXT("No default MediaSoundClassObject specified (or failed to load)."));
+		UE_LOGF(LogAudio, Display, "No default MediaSoundClassObject specified (or failed to load).");
 	}
 
 	if (DefaultSoundConcurrency)
@@ -273,7 +274,7 @@ void UAudioSettings::LoadDefaultObjects()
 	}
 	else
 	{
-		UE_LOG(LogAudio, Display, TEXT("No default SoundConcurrencyObject specified (or failed to load)."));
+		UE_LOGF(LogAudio, Display, "No default SoundConcurrencyObject specified (or failed to load).");
 	}
 }
 
@@ -281,13 +282,17 @@ void UAudioSettings::RegisterParameterInterfaces()
 {
 	if (!bParameterInterfacesRegistered)
 	{
-		UE_LOG(LogAudio, Display, TEXT("Registering Engine Module Parameter Interfaces..."));
+		UE_LOGF(LogAudio, Display, "Registering Engine Module Parameter Interfaces...");
 		bParameterInterfacesRegistered = true;
 		Audio::IAudioParameterInterfaceRegistry& InterfaceRegistry = Audio::IAudioParameterInterfaceRegistry::Get();
 		InterfaceRegistry.RegisterInterface(Audio::AttenuationInterface::GetInterface());
 		InterfaceRegistry.RegisterInterface(Audio::SpatializationInterface::GetInterface());
 		InterfaceRegistry.RegisterInterface(Audio::SourceOrientationInterface::GetInterface());
 		InterfaceRegistry.RegisterInterface(Audio::ListenerOrientationInterface::GetInterface());
+		InterfaceRegistry.RegisterInterface(Audio::SourceLocationInterface::GetInterface());
+		InterfaceRegistry.RegisterInterface(Audio::ListenerLocationInterface::GetInterface());
+		InterfaceRegistry.RegisterInterface(Audio::SourceOcclusionInterface::GetInterface());
+		InterfaceRegistry.RegisterInterface(Audio::WorldTimeInterface::GetInterface());
 	}
 }
 
@@ -324,6 +329,15 @@ FString UAudioSettings::FindQualityNameByIndex(int32 Index) const
 	return QualityLevels.IsValidIndex(Index) ?
 		   QualityLevels[Index].DisplayName.ToString() :
 		   TEXT("");
+}
+
+ENGINE_API FDecodeCacheSettings UAudioSettings::GetDecodeCacheSettings() const
+{
+	if (UAudioPlatformSettings* Settings = UPlatformSettingsManager::Get().GetSettingsForPlatform<UAudioPlatformSettings>())
+	{
+		return Settings->DecodeCacheSettings;
+	}
+	return FDecodeCacheSettings();
 }
 
 #undef LOCTEXT_NAMESPACE

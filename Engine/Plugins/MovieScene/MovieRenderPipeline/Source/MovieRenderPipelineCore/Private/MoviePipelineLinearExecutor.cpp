@@ -17,7 +17,7 @@ void UMoviePipelineLinearExecutorBase::Execute_Implementation(UMoviePipelineQueu
 {
 	if (!InPipelineQueue)
 	{
-		UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Executor asked to execute a null queue, not supported!"));
+		UE_LOGF(LogMovieRenderPipeline, Warning, "Executor asked to execute a null queue, not supported!");
 		OnExecutorErroredImpl(nullptr, true, LOCTEXT("NullPipelineError", "Executor asked to execute a null queue, not supported!"));
 		OnExecutorFinishedImpl();
 		return;
@@ -25,7 +25,7 @@ void UMoviePipelineLinearExecutorBase::Execute_Implementation(UMoviePipelineQueu
 
 	if (InPipelineQueue->GetJobs().Num() == 0)
 	{
-		UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Executor asked to execute on empty list of pipelines."));
+		UE_LOGF(LogMovieRenderPipeline, Warning, "Executor asked to execute on empty list of pipelines.");
 		OnExecutorErroredImpl(nullptr, true, LOCTEXT("EmptyPipelineError", "Executor asked to execute empty list of jobs. This was probably not intended!"));
 		OnExecutorFinishedImpl();
 		return;
@@ -38,7 +38,7 @@ void UMoviePipelineLinearExecutorBase::Execute_Implementation(UMoviePipelineQueu
 	InitializationTime = FDateTime::UtcNow();
 	JobsStarted = 0;
 
-	UE_LOG(LogMovieRenderPipeline, Log, TEXT("MoviePipelineLinearExecutorBase starting %d jobs."), InPipelineQueue->GetJobs().Num());
+	UE_LOGF(LogMovieRenderPipeline, Log, "MoviePipelineLinearExecutorBase starting %d jobs.", InPipelineQueue->GetJobs().Num());
 
 	StartPipelineByIndex(0);
 }
@@ -65,13 +65,13 @@ void UMoviePipelineLinearExecutorBase::StartPipelineByIndex(int32 InPipelineInde
 
 	if (!Queue->GetJobs()[CurrentPipelineIndex]->GetConfiguration())
 	{
-		UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Found null config in list of configs to render. Aborting the pipeline processing!"));
+		UE_LOGF(LogMovieRenderPipeline, Warning, "Found null config in list of configs to render. Aborting the pipeline processing!");
 		OnExecutorErroredImpl(nullptr, true, LOCTEXT("NullConfigError", "Found null config in list of configs to render with. Does your config have the wrong outer?"));
 		OnExecutorFinishedImpl();
 		return;
 	}
 	
-	UE_LOG(LogMovieRenderPipeline, Log, TEXT("MoviePipelineLinearExecutorBase starting job [%d/%d]"), CurrentPipelineIndex + 1, Queue->GetJobs().Num());
+	UE_LOGF(LogMovieRenderPipeline, Log, "MoviePipelineLinearExecutorBase starting job [%d/%d]", CurrentPipelineIndex + 1, Queue->GetJobs().Num());
 	Start(Queue->GetJobs()[CurrentPipelineIndex]);
 	++JobsStarted;
 }
@@ -97,7 +97,7 @@ void UMoviePipelineLinearExecutorBase::OnPipelineErrored(UMoviePipeline* InPipel
 
 void UMoviePipelineLinearExecutorBase::OnExecutorFinishedImpl()
 {
-	UE_LOG(LogMovieRenderPipeline, Log, TEXT("MoviePipelineLinearExecutorBase finished %d jobs in %s."), JobsStarted, *(FDateTime::UtcNow() - InitializationTime).ToString());
+	UE_LOGF(LogMovieRenderPipeline, Log, "MoviePipelineLinearExecutorBase finished %d jobs in %ls.", JobsStarted, *(FDateTime::UtcNow() - InitializationTime).ToString());
 
 	// Only say that we're no longer rendering once we've finished all jobs in the executor so the UI doesn't flicker while switching over between jobs.
 	bIsRendering = false;

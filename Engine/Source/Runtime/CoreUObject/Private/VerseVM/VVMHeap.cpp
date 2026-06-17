@@ -3,6 +3,7 @@
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 #include "VerseVM/VVMHeap.h"
 #include "Async/UniqueLock.h"
+#include "AutoRTFM.h"
 #include "HAL/PlatformMemory.h"
 #include "HAL/PlatformProcess.h"
 #include "HAL/PlatformTime.h"
@@ -10,6 +11,7 @@
 #include "Misc/AssertionMacros.h"
 #include "Misc/CommandLine.h"
 #include "Misc/ConfigCacheIni.h"
+#include "Misc/CoreDelegates.h"
 #include "Misc/Fork.h"
 #include "Misc/Parse.h"
 #include "UObject/GarbageCollection.h"
@@ -27,12 +29,17 @@
 #include "VerseVM/VVMNeverDestroyed.h"
 #include "VerseVM/VVMSamplingProfiler.h"
 #include "VerseVM/VVMSubspace.h"
+#include "pas_all_heaps_ue.h"
+#include "pas_heap_summary_ue.h"
+#include "pas_lock_ue.h"
 #include "pas_scavenger_ue.h"
 #include "pas_utils_ue.h"
 #include "verse_heap_mark_bits_page_commit_controller_ue.h"
 #include "verse_heap_ue.h"
 
 #include <stdarg.h>
+
+LLM_DEFINE_TAG(Libpas);
 
 namespace Verse
 {
@@ -48,6 +55,7 @@ FHeapIterationSet* FHeap::CensusIterationSet;
 std::byte* FHeap::EmergentTypeBase;
 bool FHeap::bWithoutThreading;
 FThread* FHeap::CollectorThread;
+FDelegateHandle FHeap::OnLLMTickHandle;
 UE::FMutex FHeap::GlobalRootMutex;
 TNeverDestroyed<TArray<FGlobalHeapRoot*>> FHeap::GlobalRoots;
 UE::FMutex FHeap::GlobalCensusRootMutex;
@@ -94,7 +102,7 @@ static void HandlePASAssertionFailure(const char* Filename, int Line, const char
 	}
 	else
 	{
-		UE_LOG(LogVerseGC, Fatal, TEXT("Assertion failed: %hs [File:%hs] [Line: %i] \nlibpas assert in %hs failed\n"), Expression, Filename, Line, Function);
+		UE_LOGF(LogVerseGC, Fatal, "Assertion failed: %s [File:%s] [Line: %i] \nlibpas assert in %s failed\n", Expression, Filename, Line, Function);
 	}
 #endif
 }
@@ -103,7 +111,7 @@ static void HandlePASPanic(const char* Format, va_list ArgList)
 {
 	TAnsiStringBuilder<256> Builder;
 	Builder.AppendV(Format, ArgList);
-	UE_LOG(LogVerseGC, Fatal, TEXT("libpas panic: %hs"), *Builder);
+	UE_LOGF(LogVerseGC, Fatal, "libpas panic: %s", *Builder);
 }
 
 static void HandlePASOOM()
@@ -145,6 +153,8 @@ void FHeap::Initialize()
 
 		verse_heap_did_become_ready_for_allocation();
 		bIsInitialized = true;
+
+		OnLLMTickHandle = FCoreDelegates::OnLowLevelMemTrackerTick.AddStatic(&FHeap::OnLowLevelMemTrackerTick);
 
 		if (!FPlatformProcess::SupportsMultithreading())
 		{
@@ -189,7 +199,18 @@ void FHeap::Deinitialize()
 		FRunningContext RunningContext = FRunningContextPromise{};
 		FIOContext Context = RunningContext.RelinquishAccessForManualStackScanning();
 		Context.ReleaseForManualStackScanning();
+		FCoreDelegates::OnLowLevelMemTrackerTick.Remove(OnLLMTickHandle);
 	}
+}
+
+void FHeap::OnLowLevelMemTrackerTick()
+{
+#if ENABLE_LOW_LEVEL_MEM_TRACKER
+	pas_heap_summary HeapSummary = pas_all_heaps_lock_and_compute_total_non_utility_summary(pas_lock_is_not_held);
+
+	FLowLevelMemTracker::Get().SetTagAmountForTracker(ELLMTracker::Platform, LLM_TAG_NAME(Libpas), ELLMTagSet::None, HeapSummary.committed, /*bAddToTotal*/ false);
+	FLowLevelMemTracker::Get().SetTagAmountForTracker(ELLMTracker::Default, LLM_TAG_NAME(Libpas), ELLMTagSet::None, HeapSummary.allocated, /*bAddToTotal*/ false);
+#endif
 }
 
 bool FHeap::IsWithoutThreadingDuringCollection()
@@ -251,7 +272,7 @@ void FHeap::CollectorThreadBody(FIOContext Context)
 
 	NormalizeWithoutThreadingAtCollectionStart();
 
-	UE_LOG(LogVerseGC, Verbose, TEXT("GC thread starting!"));
+	UE_LOGF(LogVerseGC, Verbose, "GC thread starting!");
 	for (;;)
 	{
 		WaitForTrigger(Context);
@@ -296,6 +317,8 @@ void FHeap::RunCollectionCycle(FIOContext Context)
 
 void FHeap::RunPreMarking(FIOContext Context)
 {
+	AutoRTFM::UnreachableIfClosed("#jira SOL-8416");
+
 	V_DIE_UNLESS(State == EState::Idle);
 
 	TimeOfPreMarking = FPlatformTime::Seconds();
@@ -304,20 +327,11 @@ void FHeap::RunPreMarking(FIOContext Context)
 	V_DIE_UNLESS(State == EState::Marking);
 
 	MarkRoots(Context);
-	if (FSamplingProfiler* SamplingProfiler = GetSamplingProfiler())
-	{
-		if (SamplingProfiler->ProcessingMutex.TryLock())
-		{
-			TArray<FSampledFrame> Samples = MoveTemp(SamplingProfiler->Samples);
-			SamplingProfiler->ProcessSamples(Samples);
-			SamplingProfiler->ProcessingMutex.Unlock();
-		}
-	}
 }
 
 void FHeap::RunPostMarking(FIOContext Context)
 {
-	UE_LOG(LogVerseGC, Verbose, TEXT("GC marking terminated!"));
+	UE_LOGF(LogVerseGC, Verbose, "GC marking terminated!");
 
 	V_DIE_UNLESS(State == EState::PostMarking);
 
@@ -342,7 +356,7 @@ void FHeap::BeginCollection(FIOContext Context)
 {
 	using namespace UE;
 
-	UE_LOG(LogVerseGC, Verbose, TEXT("GC received trigger for GC %llu"), CompletedCycleVersion + 1);
+	UE_LOGF(LogVerseGC, Verbose, "GC received trigger for GC %llu", CompletedCycleVersion + 1);
 
 	V_DIE_UNLESS(RequestedCycleVersion > CompletedCycleVersion);
 	V_DIE_UNLESS(State == EState::Idle);
@@ -395,7 +409,7 @@ void FHeap::BeginCollection(FIOContext Context)
 
 	size_t CurrentLiveNativeBytes = LiveNativeBytes;
 
-	UE_LOG(LogVerseGC, Verbose, TEXT("Starting with live cell bytes %zu, native bytes %zu, total bytes %zu"), LiveCellBytesAtStart, CurrentLiveNativeBytes, LiveCellBytesAtStart + CurrentLiveNativeBytes);
+	UE_LOGF(LogVerseGC, Verbose, "Starting with live cell bytes %zu, native bytes %zu, total bytes %zu", LiveCellBytesAtStart, CurrentLiveNativeBytes, LiveCellBytesAtStart + CurrentLiveNativeBytes);
 }
 
 void FHeap::MarkRoots(FIOContext Context)
@@ -470,6 +484,12 @@ void FHeap::Terminate()
 	V_DIE_UNLESS(WeakBarrierState == EWeakBarrierState::AttemptingToTerminate);
 	// NOTE: It's possible that bIsGCMarkingExternallySignalled is already set.
 
+	// TODO(SOL-8993): Concurrent GC incorrectly garbage collects memory that is
+	// in the AutoRTFM write log. Until this is fixed, we depend on the
+	// "FrankenGC" being enabled, which guarantees that GC only happens when
+	// there are no transactions in-flight.
+	AUTORTFM_SANITIZER_ONLY(V_DIE_IF(AutoRTFM::Sanitizer::AnyTransactionsInFlight()));
+
 	State = EState::PostMarking;
 	bIsGCTerminatingExternally = false;
 	WeakBarrierState = EWeakBarrierState::CheckMarkedOnRead;
@@ -492,6 +512,8 @@ void FHeap::CancelTermination()
 
 bool FHeap::AttemptToTerminate(FIOContext Context)
 {
+	AutoRTFM::UnreachableIfClosed("#jira SOL-8416");
+
 	using namespace UE;
 	V_DIE_IF(bIsTerminated);
 	V_DIE_UNLESS(State == EState::Marking);
@@ -719,6 +741,7 @@ void FHeap::Sweep(FIOContext Context)
 		TargetContext.StopAllocators();
 	});
 	size_t SweepSize = verse_heap_start_sweep_after_handshake();
+
 	// FIXME: This should be parallel.
 	verse_heap_sweep_range(0, SweepSize);
 	verse_heap_end_sweep();
@@ -762,25 +785,25 @@ void FHeap::EndCollection(FIOContext Context)
 		if (LiveBytes >= NewTrigger)
 		{
 			RequestedCycleVersion++;
-			UE_LOG(
+			UE_LOGF(
 				LogVerseGC, Verbose,
-				TEXT("Swept bytes %zu, kept native %zu, survived %zu, new live %zu, beginning another GC immediately (due to new trigger %zu)"),
+				"Swept bytes %zu, kept native %zu, survived %zu, new live %zu, beginning another GC immediately (due to new trigger %zu)",
 				SweptBytes, MarkedNativeBytes.load(), SurvivingBytes, LiveBytes, NewTrigger);
 		}
 		else
 		{
 			verse_heap_live_bytes_trigger_threshold = NewTrigger;
-			UE_LOG(
+			UE_LOGF(
 				LogVerseGC, Verbose,
-				TEXT("Swept bytes %zu, kept native %zu, survived %zu, new live %zu, new trigger %zu"),
+				"Swept bytes %zu, kept native %zu, survived %zu, new live %zu, new trigger %zu",
 				SweptBytes, MarkedNativeBytes.load(), SurvivingBytes, LiveBytes, verse_heap_live_bytes_trigger_threshold);
 		}
 	}
 	else
 	{
-		UE_LOG(
+		UE_LOGF(
 			LogVerseGC, Verbose,
-			TEXT("Swept bytes %zu, kept native %zu, survived %zu, new live %zu, beginning another GC immediately (per pending request)"),
+			"Swept bytes %zu, kept native %zu, survived %zu, new live %zu, beginning another GC immediately (per pending request)",
 			SweptBytes, MarkedNativeBytes.load(), SurvivingBytes, LiveBytes);
 	}
 	CheckCycleTriggerInvariants();
@@ -829,13 +852,13 @@ FCollectionCycleRequest FHeap::RequestCollectionCycle(uint64 DesiredRequestCompl
 		ConditionVariable.NotifyAll();
 	}
 	CheckCycleTriggerInvariants();
-	UE_LOG(LogVerseGC, Verbose, TEXT("Requested cycle %llu"), RequestedCycleVersion);
+	UE_LOGF(LogVerseGC, Verbose, "Requested cycle %llu", RequestedCycleVersion);
 	return FCollectionCycleRequest(RequestedCycleVersion);
 }
 
 void FHeap::LiveBytesTriggerCallback()
 {
-	UE_LOG(LogVerseGC, Verbose, TEXT("Trigger callback called with live bytes %zu, trigger %zu"),
+	UE_LOGF(LogVerseGC, Verbose, "Trigger callback called with live bytes %zu, trigger %zu",
 		verse_heap_live_bytes,
 		verse_heap_live_bytes_trigger_threshold);
 	StartCollectingIfNotCollecting();
@@ -865,7 +888,7 @@ void FHeap::EnableExternalControl(FIOContext Context)
 	TUniqueLock Lock(Mutex);
 	V_DIE_IF(bIsExternallyControlled);
 	NormalizeWithoutThreadingAtCollectionStart();
-	while (!bIsTerminated)
+	while (!bIsTerminated || RequestedCycleVersion > CompletedCycleVersion)
 	{
 		ConditionVariable.Wait(Mutex);
 	}
@@ -954,13 +977,13 @@ void FHeap::ExternallySynchronouslyStartGC(FIOContext Context)
 		CheckCycleTriggerInvariants();
 		if (RequestedCycleVersion == CompletedMarkingCycleVersion)
 		{
-			UE_LOG(LogVerseGC, Verbose, TEXT("RequestedCycleVersion = %llu, CompletedMarkingCycleVersion = %llu, CompletedCycleVersion = %llu, incrementing RequestedCycleVersion"), RequestedCycleVersion, CompletedMarkingCycleVersion, CompletedCycleVersion);
+			UE_LOGF(LogVerseGC, Verbose, "RequestedCycleVersion = %llu, CompletedMarkingCycleVersion = %llu, CompletedCycleVersion = %llu, incrementing RequestedCycleVersion", RequestedCycleVersion, CompletedMarkingCycleVersion, CompletedCycleVersion);
 			RequestedCycleVersion++;
 			verse_heap_live_bytes_trigger_threshold = SIZE_MAX;
 		}
 		else
 		{
-			UE_LOG(LogVerseGC, Verbose, TEXT("RequestedCycleVersion = %llu, CompletedMarkingCycleVersion = %llu, CompletedCycleVersion = %llu, not incrementing anything"), RequestedCycleVersion, CompletedMarkingCycleVersion, CompletedCycleVersion);
+			UE_LOGF(LogVerseGC, Verbose, "RequestedCycleVersion = %llu, CompletedMarkingCycleVersion = %llu, CompletedCycleVersion = %llu, not incrementing anything", RequestedCycleVersion, CompletedMarkingCycleVersion, CompletedCycleVersion);
 		}
 		CheckCycleTriggerInvariants();
 

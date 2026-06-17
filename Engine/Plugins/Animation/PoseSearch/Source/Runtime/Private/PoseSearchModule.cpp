@@ -69,13 +69,13 @@ public:
 		const IPoseHistory* PoseHistory = nullptr;
 		if (FPoseHistoryProvider* PoseHistoryProvider = GraphContext.GetMessage<FPoseHistoryProvider>())
 		{
-			PoseHistory = &PoseHistoryProvider->GetPoseHistory();
+			PoseHistory = PoseHistoryProvider->GetPoseHistoryPtr();
 		}
 
 		UE::Anim::IPoseSearchProvider::FSearchResult ProviderResult;
 		if (!PoseHistory)
 		{
-			UE_LOG(LogPoseSearch, Error, TEXT("FPoseSearchModule::Search, missing IPoseHistory"));
+			UE_LOGF(LogPoseSearch, Error, "FPoseSearchModule::Search, missing IPoseHistory");
 		}
 		else
 		{
@@ -87,7 +87,7 @@ public:
 			if (const FSearchIndexAsset* SearchIndexAsset = SearchResult.GetSearchIndexAsset())
 			{
 				const UPoseSearchDatabase* Database = SearchResult.Database.Get();
-				if (const FPoseSearchDatabaseAnimationAssetBase* DatabaseAnimationAssetBase = Database->GetDatabaseAnimationAsset(*SearchIndexAsset))
+				if (const FPoseSearchDatabaseAnimationAssetBase* DatabaseAnimationAssetBase = Database->GetDatabaseAnimationAsset(SearchIndexAsset->GetSourceAssetIdx()))
 				{
 					ProviderResult.SelectedAsset = DatabaseAnimationAssetBase->GetAnimationAsset();
 					ProviderResult.Dissimilarity = SearchResult.PoseCost;

@@ -22,12 +22,47 @@
 #include "MovieSceneTimeHelpers.h"
 #include "SequencerCommonHelpers.h"
 #include "ISequencerSection.h"
+#include "ISequencerDecorationEditor.h"
 #include "MovieSceneSignedObject.h"
+#include "Decorations/MovieSceneDecorationContainer.h"
 
 #include "MVVM/ViewModels/SectionModel.h"
 #include "MVVM/ViewModels/VirtualTrackArea.h"
 
 #define LOCTEXT_NAMESPACE "SequencerHotspots"
+
+// Iterate section decorations and let registered decoration editors
+// contribute to the context menu.
+static void BuildDecorationContextMenu(
+	FMenuBuilder& MenuBuilder,
+	UMovieSceneSection* Section,
+	const FGuid& ObjectBinding,
+	TWeakPtr<ISequencer> Sequencer)
+{
+	if (!Section)
+	{
+		return;
+	}
+
+	TSharedPtr<ISequencer> SequencerPtr = Sequencer.Pin();
+	if (!SequencerPtr)
+	{
+		return;
+	}
+
+	for (TObjectPtr<UObject> DecorationObject : Section->GetDecorations())
+	{
+		if (!DecorationObject)
+		{
+			continue;
+		}
+
+		if (ISequencerDecorationEditor* Editor = SequencerPtr->FindDecorationEditor(DecorationObject->GetClass()))
+		{
+			Editor->BuildSectionContextMenu(MenuBuilder, *Section, *DecorationObject, ObjectBinding, Sequencer);
+		}
+	}
+}
 
 namespace UE
 {
@@ -73,6 +108,7 @@ void FHotspotSelectionManager::ConditionallyClearSelection()
 	{
 		Selection->TrackArea.Empty();
 		Selection->KeySelection.Empty();
+		Selection->MarkedFrames.Empty();
 
 		bAddingToSelection = true;
 	}
@@ -310,7 +346,9 @@ bool FKeyBarHotspot::PopulateContextMenu(FMenuBuilder& MenuBuilder, TSharedPtr<F
 	FSectionContextMenu::BuildMenu(MenuBuilder, MenuExtender, WeakSequencer, MouseDownTime);
 
 	TSharedPtr<IObjectBindingExtension> ObjectBinding = SectionModel->FindAncestorOfType<IObjectBindingExtension>();
-	SectionModel->GetSectionInterface()->BuildSectionContextMenu(MenuBuilder, ObjectBinding ? ObjectBinding->GetObjectGuid() : FGuid());
+	FGuid ObjectBindingGuid = ObjectBinding ? ObjectBinding->GetObjectGuid() : FGuid();
+	SectionModel->GetSectionInterface()->BuildSectionContextMenu(MenuBuilder, ObjectBindingGuid);
+	BuildDecorationContextMenu(MenuBuilder, SectionModel->GetSection(), ObjectBindingGuid, Sequencer);
 
 	return true;
 }
@@ -511,6 +549,11 @@ void FSectionHotspotBase::UpdateOnHover(FTrackAreaViewModel& InTrackArea) const
 
 	// Move sections if they are selected
 	TSharedPtr<ISequencer> Sequencer = WeakSequencer.Pin();
+	if (!Sequencer)
+	{
+		return;
+	}
+
 	if (Sequencer->GetViewModel()->GetSelection()->TrackArea.IsSelected(WeakSectionModel))
 	{
 		if (ThisSection && ThisSection->GetRange() != TRange<FFrameNumber>::All())
@@ -520,15 +563,23 @@ void FSectionHotspotBase::UpdateOnHover(FTrackAreaViewModel& InTrackArea) const
 	}
 	else if (ThisSection)
 	{
-		// Activate selection mode if the section has keys
-		for (const FMovieSceneChannelEntry& Entry : ThisSection->GetChannelProxy().GetAllEntries())
+		// Check if the section interface wants to show key areas (and thus supports key selection)
+		TSharedPtr<FSectionModel> SectionModel = WeakSectionModel.Pin();
+		TSharedPtr<ISequencerSection> SectionInterface = SectionModel ? SectionModel->GetSectionInterface() : nullptr;
+		const bool bShowKeyArea = !SectionInterface || SectionInterface->ShouldShowKeyAreaWhenCollapsed();
+
+		// Activate selection mode if the section has keys and wants to show them
+		if (bShowKeyArea)
 		{
-			for (const FMovieSceneChannel* Channel : Entry.GetChannels())
+			for (const FMovieSceneChannelEntry& Entry : ThisSection->GetChannelProxy().GetAllEntries())
 			{
-				if (Channel && Channel->GetNumKeys() != 0)
+				for (const FMovieSceneChannel* Channel : Entry.GetChannels())
 				{
-					InTrackArea.AttemptToActivateTool(FSequencerEditTool_Selection::Identifier);
-					return;
+					if (Channel && Channel->GetNumKeys() != 0)
+					{
+						InTrackArea.AttemptToActivateTool(FSequencerEditTool_Selection::Identifier);
+						return;
+					}
 				}
 			}
 		}
@@ -549,7 +600,9 @@ bool FSectionHotspotBase::PopulateContextMenu(FMenuBuilder& MenuBuilder, TShared
 		FSectionContextMenu::BuildMenu(MenuBuilder, MenuExtender, WeakSequencer, MouseDownTime);
 
 		TSharedPtr<IObjectBindingExtension> ObjectBinding = SectionModel->FindAncestorOfType<IObjectBindingExtension>();
-		SectionModel->GetSectionInterface()->BuildSectionContextMenu(MenuBuilder, ObjectBinding ? ObjectBinding->GetObjectGuid() : FGuid());
+		FGuid ObjectBindingGuid = ObjectBinding ? ObjectBinding->GetObjectGuid() : FGuid();
+		SectionModel->GetSectionInterface()->BuildSectionContextMenu(MenuBuilder, ObjectBindingGuid);
+		BuildDecorationContextMenu(MenuBuilder, ThisSection, ObjectBindingGuid, WeakSequencer.Pin());
 	}
 
 	return true;
@@ -664,7 +717,9 @@ bool FSectionEasingAreaHotspot::PopulateContextMenu(FMenuBuilder& MenuBuilder, T
 	if (ThisSection)
 	{
 		TSharedPtr<IObjectBindingExtension> ObjectBinding = SectionModel->FindAncestorOfType<IObjectBindingExtension>();
-		SectionModel->GetSectionInterface()->BuildSectionContextMenu(MenuBuilder, ObjectBinding ? ObjectBinding->GetObjectGuid() : FGuid());
+		FGuid ObjectBindingGuid = ObjectBinding ? ObjectBinding->GetObjectGuid() : FGuid();
+		SectionModel->GetSectionInterface()->BuildSectionContextMenu(MenuBuilder, ObjectBindingGuid);
+		BuildDecorationContextMenu(MenuBuilder, ThisSection, ObjectBindingGuid, Sequencer);
 	}
 
 	return true;

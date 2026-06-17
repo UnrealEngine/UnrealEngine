@@ -221,8 +221,8 @@ float UDMXPixelMappingColorSpace_RGBCMY::EncodeRec2020(float InValue) const
 	// Values are expected to be in the 0-1 range
 	const float ClampedValue = FMath::Clamp(InValue, 0.f, 1.f);
 
-	constexpr float Beta = 0.018053968510807;
-	constexpr float Alpha = 1 + 5.5 * Beta;
+	constexpr float Beta = 0.018053968510807f;
+	constexpr float Alpha = 1 + 5.5f * Beta;
 
 	if (ClampedValue < Beta)
 	{

@@ -45,6 +45,7 @@ public:
 
 private:
 	void OnOpenPluginProperties();
+	void OnOpenAssetDiskSizeViewer();
 	void OnShowPluginInContentBrowser();
 	bool HasAtLeastOneRealNodeSelected();
 

@@ -12,6 +12,4 @@ class ISequencer;
 
 struct FBakingHelper
 {
-	UE_DEPRECATED(5.6, "This function was moved to the UE::AnimationEditMode namespace.")
-	static TWeakPtr<ISequencer> GetSequencer();
 };

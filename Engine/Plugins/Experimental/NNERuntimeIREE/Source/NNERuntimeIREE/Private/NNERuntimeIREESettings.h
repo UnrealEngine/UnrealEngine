@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Engine/DeveloperSettings.h"
+#include "UObject/ObjectMacros.h"
 
 #include "NNERuntimeIREESettings.generated.h"
 
@@ -98,4 +99,59 @@ public:
 	// END UDeveloperSettings Interface
 #endif
 
+};
+
+/** NNERuntimeIREECpu compiler flag settings */
+USTRUCT()
+struct FNNERuntimeIREECpuCompilerFlags
+{
+	GENERATED_BODY()
+
+	/** The Platform the flags should be applied to, or leave empty to apply to all */
+	UPROPERTY(EditAnywhere, Category = "IREE Runtime", meta = (
+		DisplayName = "Platform",
+		ToolTip = "The Platform the flags should be applied to, or leave empty to apply to all."))
+	FString Platform;
+
+	/** The name of the target these flags should be applied to, or leave empty to apply to all */
+	UPROPERTY(EditAnywhere, Category = "IREE Runtime", meta = (
+		DisplayName = "Target",
+		ToolTip = "The name of the target these flags should be applied to, or leave empty to apply to all."))
+	FString Target;
+
+	/** The flags that get appended to the iree compiler arguments on the specified platform and target */
+	UPROPERTY(EditAnywhere, Category = "IREE Runtime", meta = (
+		DisplayName = "Flags",
+		ToolTip = "The flags that get appended to the iree compiler arguments on the specified platform and target."))
+	FString Flags;
+};
+
+/** NNERuntimeIREECpu compiler settings */
+USTRUCT()
+struct FNNERuntimeIREECpuCompilerSettings
+{
+	GENERATED_BODY()
+
+	/** NNERuntimeIREECpu compiler flag settings */
+	UPROPERTY(EditAnywhere, Category = "IREE Runtime", meta = (
+		DisplayName = "Compiler Flags", 
+		ToolTip = "List of compiler flags. The flags of the first item that has the correct platform and target get appended to the existing iree compiler arguments.",
+		TitleProperty="{Platform}, {Target}: {Flags}"))
+	TArray<FNNERuntimeIREECpuCompilerFlags> CompilerFlags;
+};
+
+/** RuntimeSettings for NNERuntimeIREECpu */
+UCLASS()
+class UNNERuntimeIREECpuSettings : public UObject
+{
+	GENERATED_BODY()
+
+public:
+
+	/** NNERuntimeIREECpu compiler settings */
+	UPROPERTY(EditAnywhere, Category = "IREE Runtime", meta = (
+		DisplayName = "Compiler settings", 
+		ToolTip = "Settings to configure compilation.",
+		NoResetToDefault))
+	FNNERuntimeIREECpuCompilerSettings CompilerSettings;
 };

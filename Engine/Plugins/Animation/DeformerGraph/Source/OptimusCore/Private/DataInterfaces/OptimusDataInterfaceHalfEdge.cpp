@@ -3,6 +3,7 @@
 #include "OptimusDataInterfaceHalfEdge.h"
 
 #include "Components/SkinnedMeshComponent.h"
+#include "SkeletalMeshDeformerHelpers.h"
 #include "ComponentSources/OptimusSkinnedMeshComponentSource.h"
 #include "ComputeFramework/ShaderParamTypeDefinition.h"
 #include "OptimusDataDomain.h"
@@ -191,13 +192,13 @@ FComputeDataProviderRenderProxy* UOptimusHalfEdgeDataProvider::GetRenderProxy()
 #if WITH_EDITOR
 	if (Optimus::IsAssetValidationEnabled())
 	{
-		FFunctionGraphTask::CreateAndDispatchWhenReady([WeakThis = TWeakObjectPtr(this)]()
-		{
-			if (UOptimusHalfEdgeDataProvider* DataProvider = Cast<UOptimusHalfEdgeDataProvider>(WeakThis))
+		ExecuteOnGameThread(UE_SOURCE_LOCATION, [WeakThis = TWeakObjectPtr(this)]()
 			{
-				DataProvider->ValidateSkinnedAsset();
-			}
-		}, TStatId(), NULL, ENamedThreads::GameThread);
+				if (UOptimusHalfEdgeDataProvider* DataProvider = Cast<UOptimusHalfEdgeDataProvider>(WeakThis))
+				{
+					DataProvider->ValidateSkinnedAsset();
+				}
+			});
 	}
 #endif
 		
@@ -231,11 +232,10 @@ void UOptimusHalfEdgeDataProvider::ValidateSkinnedAsset()
 			{
 				if (!Asset->HasHalfEdgeBuffer(MeshObject->GetLOD()))
 				{
-					UE_LOG(LogOptimusCore, Warning,
-						   TEXT("Please add Deformer Graph %s to TargetMeshDeformers of Skeletal Mesh Asset %s to "
+					UE_LOGF(LogOptimusCore, Warning,
+						   "Please add Deformer Graph %ls to TargetMeshDeformers of Skeletal Mesh Asset %ls to "
 							   "make sure extra data required by the Deformer is cooked for non-editor builds"
-							   "This warning can be turned off with %s 0"
-						   ),
+							   "This warning can be turned off with %ls 0",
 						   *DeformerAssetPath.GetPackageName().ToString(),
 						   *Asset->GetPackage()->GetName(),
 						   *Optimus::GetEnableAssetValidationCVarName().ToString()
@@ -251,18 +251,23 @@ void UOptimusHalfEdgeDataProvider::ValidateSkinnedAsset()
 FOptimusHalfEdgeDataProviderProxy::FOptimusHalfEdgeDataProviderProxy(
 	USkinnedMeshComponent* InSkinnedMeshComponent, 
 	TArray<FHalfEdgeBuffers>& InOnDemandHalfEdgeBuffers)
-	: SkeletalMeshObject(InSkinnedMeshComponent != nullptr ? InSkinnedMeshComponent->MeshObject : nullptr)
-	, OnDemandHalfEdgeBuffers(InOnDemandHalfEdgeBuffers)
+	: OnDemandHalfEdgeBuffers(InOnDemandHalfEdgeBuffers)
 {
+	if (InSkinnedMeshComponent && InSkinnedMeshComponent->IsRegistered())
+	{
+		SceneInterface = InSkinnedMeshComponent->GetScene();
+		ComponentId = InSkinnedMeshComponent->GetPrimitiveSceneId();
+	}
 }
 
 bool FOptimusHalfEdgeDataProviderProxy::IsValid(FValidationData const& InValidationData) const
 {
-	if (InValidationData.ParameterStructSize != sizeof(FParameters))
+	FSkeletalMeshObject* SkeletalMeshObject = FSkeletalMeshDeformerHelpers::GetSkeletalMeshObject(SceneInterface, ComponentId);
+	if (!SkeletalMeshObject)
 	{
 		return false;
 	}
-	if (SkeletalMeshObject == nullptr)
+	if (InValidationData.ParameterStructSize != sizeof(FParameters))
 	{
 		return false;
 	}
@@ -289,6 +294,8 @@ bool FOptimusHalfEdgeDataProviderProxy::IsValid(FValidationData const& InValidat
 
 void FOptimusHalfEdgeDataProviderProxy::AllocateResources(FRDGBuilder& GraphBuilder, FAllocationData const& InAllocationData)
 {
+	FSkeletalMeshObject* SkeletalMeshObject = FSkeletalMeshDeformerHelpers::GetSkeletalMeshObject(SceneInterface, ComponentId);
+
 	FallbackSRV = GraphBuilder.CreateSRV(FRDGBufferSRVDesc(GSystemTextures.GetDefaultStructuredBuffer(GraphBuilder, sizeof(int32))));
 	
 	const int32 LodIndex = SkeletalMeshObject->GetLOD();
@@ -322,6 +329,8 @@ void FOptimusHalfEdgeDataProviderProxy::AllocateResources(FRDGBuilder& GraphBuil
 
 void FOptimusHalfEdgeDataProviderProxy::GatherDispatchData(FDispatchData const& InDispatchData)
 {
+	FSkeletalMeshObject* SkeletalMeshObject = FSkeletalMeshDeformerHelpers::GetSkeletalMeshObject(SceneInterface, ComponentId);
+
 	const int32 LodIndex = SkeletalMeshObject->GetLOD();
 	FSkeletalMeshRenderData const& SkeletalMeshRenderData = SkeletalMeshObject->GetSkeletalMeshRenderData();
 	FSkeletalMeshLODRenderData const* LodRenderData = &SkeletalMeshRenderData.LODRenderData[LodIndex];

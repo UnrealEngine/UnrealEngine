@@ -51,6 +51,10 @@ extern FString GOBBOverflow1FilePath;
 extern FString GOBBOverflow2FilePath;
 extern FString GAPKFilename;
 
+// NOTE: We don't want WebRTC logic to always run. 
+// Plugins that wish to use WebRTC should provide an implementation of this method.
+extern "C" void InitWebRTCOnAndroid(JavaVM*) __attribute__((weak));
+
 FOnActivityResult FJavaWrapper::OnActivityResultDelegate;
 FOnSafetyNetAttestationResult FJavaWrapper::OnSafetyNetAttestationResultDelegate;
 FOnRouteServiceIntent FJavaWrapper::OnRouteServiceIntentDelegate;
@@ -149,7 +153,10 @@ void FJavaWrapper::FindClassesAndMethods(JNIEnv* Env)
 	// Native view click filtering
 	AndroidThunkJava_HasExtraIgnoreView = FindMethod(Env, GameActivityClassID, "HasExtraIgnoreView", "()Z", bIsOptional);;
 
-	// this is optional - only inserted if Oculus Mobile plugin enabled
+	// this is optional - only inserted if OpenXR plugin enabled
+	AndroidThunkJava_IsOpenXRImmersiveHMDApplication = FindMethod(Env, GameActivityClassID, "AndroidThunkJava_IsOpenXRImmersiveHMDApplication", "()Z", true);
+
+	// this is optional - only inserted if bPackageForMetaQuest
 	AndroidThunkJava_IsOculusMobileApplication = FindMethod(Env, GameActivityClassID, "AndroidThunkJava_IsOculusMobileApplication", "()Z", true);
 
 	// this is optional - only inserted if GCM plugin enabled
@@ -191,6 +198,9 @@ void FJavaWrapper::FindClassesAndMethods(JNIEnv* Env)
 
 	// motion controls
 	AndroidThunkJava_EnableMotion = FindMethod(Env, GameActivityClassID, "AndroidThunkJava_EnableMotion", "(Z)V", bIsOptional);
+
+	// audio focus
+	AndroidThunkJava_OnAudioFocusChangedListenersUpdated = FindMethod(Env, GameActivityClassID, "AndroidThunkJava_OnAudioFocusChangedListenersUpdated", "(Z)V", bIsOptional);
 
 	// the rest are optional
 	bIsOptional = true;
@@ -235,13 +245,16 @@ void FJavaWrapper::FindGooglePlayBillingMethods(JNIEnv* Env)
 	bool bIsStoreOptional = !bSupportsInAppPurchasing;
 	
 	JavaStringClass = UE::Jni::Class<UE::Jni::Java::Lang::FString>;
-	AndroidThunkJava_IapSetupService = FindMethod(Env, GoogleServicesClassID, "AndroidThunkJava_IapSetupService", "(Ljava/lang/String;)V", bIsStoreOptional);
+	AndroidThunkJava_IapSetupService = FindMethod(Env, GoogleServicesClassID, "AndroidThunkJava_IapSetupService", "(Ljava/lang/String;Z)V", bIsStoreOptional);
 	AndroidThunkJava_IapQueryInAppPurchases = FindMethod(Env, GoogleServicesClassID, "AndroidThunkJava_IapQueryInAppPurchases", "([Ljava/lang/String;)Z", bIsStoreOptional);
 	AndroidThunkJava_IapBeginPurchase = FindMethod(Env, GoogleServicesClassID, "AndroidThunkJava_IapBeginPurchase", "([Ljava/lang/String;Ljava/lang/String;)Z", bIsStoreOptional);
 	AndroidThunkJava_IapIsAllowedToMakePurchases = FindMethod(Env, GoogleServicesClassID, "AndroidThunkJava_IapIsAllowedToMakePurchases", "()Z", bIsStoreOptional);
 	AndroidThunkJava_IapAcknowledgePurchase = FindMethod(Env, GoogleServicesClassID, "AndroidThunkJava_IapAcknowledgePurchase", "(Ljava/lang/String;)Z", bIsStoreOptional);
 	AndroidThunkJava_IapConsumePurchase = FindMethod(Env, GoogleServicesClassID, "AndroidThunkJava_IapConsumePurchase", "(Ljava/lang/String;)Z", bIsStoreOptional);
 	AndroidThunkJava_IapQueryExistingPurchases = FindMethod(Env, GoogleServicesClassID, "AndroidThunkJava_IapQueryExistingPurchases", "()Z", bIsStoreOptional);
+	AndroidThunkJava_IapGetBillingCountryCode = FindMethod(Env, GoogleServicesClassID, "AndroidThunkJava_IapGetBillingCountryCode", "()Ljava/lang/String;", bIsStoreOptional);
+	AndroidThunkJava_IapGetIsAlternativeBillingOnlyAvailable = FindMethod(Env, GoogleServicesClassID, "AndroidThunkJava_IapGetIsAlternativeBillingOnlyAvailable", "()Z", bIsStoreOptional);
+	AndroidThunkJava_IapShowAlternativeBillingOnlyInformationDialog = FindMethod(Env, GoogleServicesClassID, "AndroidThunkJava_IapShowAlternativeBillingOnlyInformationDialog", "()Z", bIsStoreOptional);
 }
 
 jclass FJavaWrapper::FindClass(JNIEnv* Env, const ANSICHAR* ClassName, bool bIsOptional)
@@ -522,6 +535,7 @@ jmethodID FJavaWrapper::AndroidThunkJava_GetMetaDataInt;
 jmethodID FJavaWrapper::AndroidThunkJava_GetMetaDataLong;
 jmethodID FJavaWrapper::AndroidThunkJava_GetMetaDataFloat;
 jmethodID FJavaWrapper::AndroidThunkJava_GetMetaDataString;
+jmethodID FJavaWrapper::AndroidThunkJava_IsOpenXRImmersiveHMDApplication;
 jmethodID FJavaWrapper::AndroidThunkJava_IsOculusMobileApplication;
 jmethodID FJavaWrapper::AndroidThunkJava_RegisterForRemoteNotifications;
 jmethodID FJavaWrapper::AndroidThunkJava_UnregisterForRemoteNotifications;
@@ -588,6 +602,9 @@ jmethodID FJavaWrapper::AndroidThunkJava_IapIsAllowedToMakePurchases;
 jmethodID FJavaWrapper::AndroidThunkJava_IapQueryExistingPurchases;
 jmethodID FJavaWrapper::AndroidThunkJava_IapAcknowledgePurchase;
 jmethodID FJavaWrapper::AndroidThunkJava_IapConsumePurchase;
+jmethodID FJavaWrapper::AndroidThunkJava_IapGetBillingCountryCode;
+jmethodID FJavaWrapper::AndroidThunkJava_IapGetIsAlternativeBillingOnlyAvailable;
+jmethodID FJavaWrapper::AndroidThunkJava_IapShowAlternativeBillingOnlyInformationDialog;
 
 jmethodID FJavaWrapper::AndroidThunkJava_UseSurfaceViewWorkaround;
 jmethodID FJavaWrapper::AndroidThunkJava_SetDesiredViewSize;
@@ -617,6 +634,8 @@ jmethodID FJavaWrapper::SetNameMethod;
 jmethodID FJavaWrapper::AndroidThunkJava_AcquireWifiManagerMulticastLock;
 jmethodID FJavaWrapper::AndroidThunkJava_ReleaseWifiManagerMulticastLock;
 
+jmethodID FJavaWrapper::AndroidThunkJava_OnAudioFocusChangedListenersUpdated;
+
 //Game-specific crash reporter
 void EngineCrashHandler(const FGenericCrashContext& GenericContext)
 {
@@ -631,7 +650,7 @@ void EngineCrashHandler(const FGenericCrashContext& GenericContext)
 
 		// Walk the stack and dump it to the allocated memory.
 		FPlatformStackWalk::StackWalkAndDump(StackTrace, StackTraceSize, 0, Context.Context);
-		UE_LOG(LogEngine, Error, TEXT("\n%s\n"), ANSI_TO_TCHAR(StackTrace));
+		UE_LOGF(LogEngine, Error, "\n%ls\n", ANSI_TO_TCHAR(StackTrace));
 
 		if (GLog)
 		{
@@ -897,7 +916,7 @@ float AndroidThunkCpp_GetMetaDataFloat(const FString& Key)
 
 FString AndroidThunkCpp_GetMetaDataString(const FString& Key)
 {
-	FString Result = FString("");
+	FString Result = FString();
 	if (JNIEnv* Env = FAndroidApplication::GetJavaEnv())
 	{
 		auto Argument = FJavaHelper::ToJavaString(Env, Key);
@@ -941,7 +960,7 @@ int32 AndroidThunkCpp_GetIntentExtrasInt(const FString& Key)
 
 FString AndroidThunkCpp_GetIntentExtrasString(const FString& Key)
 {
-	FString Result = FString("");
+	FString Result = FString();
 	if (JNIEnv* Env = FAndroidApplication::GetJavaEnv())
 	{
 		auto Argument = FJavaHelper::ToJavaString(Env, Key);
@@ -952,7 +971,7 @@ FString AndroidThunkCpp_GetIntentExtrasString(const FString& Key)
 
 FString AndroidThunkCpp_GetIntentDataAsString()
 {
-	FString Result = FString("");
+	FString Result = FString();
 	if (JNIEnv* Env = FAndroidApplication::GetJavaEnv())
 	{
 		Result = FJavaHelper::FStringFromLocalRef(Env, (jstring)FJavaWrapper::CallObjectMethod(Env, FJavaWrapper::GameActivityThis, FJavaWrapper::AndroidThunkJava_GetIntentDataAsString));
@@ -1003,6 +1022,30 @@ void AndroidThunkCpp_ShowHiddenAlertDialog()
 	}
 }
 
+// call out to JNI to see if the application was packaged for OpenXR Immersive
+bool AndroidThunkCpp_IsOpenXRImmersiveHMDApplication()
+{
+	static int32 IsOpenXRImmersiveHMDApplication = -1;
+
+	if (IsOpenXRImmersiveHMDApplication == -1)
+	{
+		IsOpenXRImmersiveHMDApplication = 0;
+		if (FJavaWrapper::AndroidThunkJava_IsOpenXRImmersiveHMDApplication)
+		{
+			if (JNIEnv* Env = FAndroidApplication::GetJavaEnv())
+			{
+				IsOpenXRImmersiveHMDApplication = FJavaWrapper::CallBooleanMethod(Env, FJavaWrapper::GameActivityThis, FJavaWrapper::AndroidThunkJava_IsOpenXRImmersiveHMDApplication) ? 1 : 0;
+			}
+		}
+	}
+	return IsOpenXRImmersiveHMDApplication == 1;
+}
+
+bool AndroidThunkCpp_IsStandaloneApplication()
+{
+	return USE_ANDROID_STANDALONE != 0;
+}
+
 // call out to JNI to see if the application was packaged for Oculus Mobile
 bool AndroidThunkCpp_IsOculusMobileApplication()
 {
@@ -1020,6 +1063,11 @@ bool AndroidThunkCpp_IsOculusMobileApplication()
 		}
 	}
 	return IsOculusMobileApplication == 1;
+}
+
+bool AndroidThunkCpp_IsXRImmersiveHMDApplication()
+{
+	return AndroidThunkCpp_IsOpenXRImmersiveHMDApplication() || AndroidThunkCpp_IsOculusMobileApplication();
 }
 
 // call optional remote notification registration
@@ -1172,7 +1220,6 @@ void AndroidThunkCpp_ShowVirtualKeyboardInput(TSharedPtr<IVirtualKeyboardEntry> 
 	}
 }
 
-//This function is declared in the Java-defined class, GameActivity.java: "public native void nativeVirtualKeyboardResult(bool update, String contents);"
 static void nativeVirtualKeyboardResult(JNIEnv* jenv, jobject thiz, jboolean update, jstring contents, ETextEntryType textEntryType)
 {
 	// update text widget with new contents if OK pressed
@@ -1216,6 +1263,7 @@ void JNICALL UE::Jni::FGameActivity::nativeVirtualKeyboardResult(JNIEnv* jenv, j
 {
 	::nativeVirtualKeyboardResult(jenv, thiz, update, contents, ETextEntryType::TextEntryAccepted);
 }
+
 void JNICALL UE::Jni::FGameActivity::nativeVirtualKeyboardDismissed(JNIEnv* jenv, jobject thiz, jboolean update, jstring contents)
 {
 	::nativeVirtualKeyboardResult(jenv, thiz, update, contents, ETextEntryType::TextEntryCanceled);
@@ -1278,6 +1326,14 @@ void JNICALL UE::Jni::FGameActivity::nativeVirtualKeyboardSendSelection(JNIEnv* 
 				}
 			}, TStatId(), NULL, ENamedThreads::GameThread);
 		}
+	}
+}
+
+void AndroidThunkCpp_OnAudioFocusChangedListenersUpdated(bool bInHasListeners)
+{
+	if (JNIEnv* Env = FAndroidApplication::GetJavaEnv())
+	{
+		FJavaWrapper::CallVoidMethod(Env, FJavaWrapper::GameActivityThis, FJavaWrapper::AndroidThunkJava_OnAudioFocusChangedListenersUpdated, bInHasListeners);
 	}
 }
 
@@ -1356,7 +1412,7 @@ void AndroidThunkCpp_ShowInterstitialAd()
 
 FString AndroidThunkCpp_GetAdvertisingId()
 {
-	FString adIdResult = FString("");
+	FString adIdResult = FString();
 
 	if (JNIEnv* Env = FAndroidApplication::GetJavaEnv())
 	{
@@ -1367,7 +1423,7 @@ FString AndroidThunkCpp_GetAdvertisingId()
 
 FString AndroidThunkCpp_GetAndroidId()
 {
-	FString androidIdResult = FString("");
+	FString androidIdResult = FString();
 
 	if (JNIEnv* Env = FAndroidApplication::GetJavaEnv())
 	{
@@ -1679,12 +1735,13 @@ bool AndroidThunkCpp_IsMusicActive()
 	return bIsActive;
 }
 
-void AndroidThunkCpp_Iap_SetupIapService(const FString& InProductKey)
+void AndroidThunkCpp_Iap_SetupIapService(const FString& InProductKey, bool InEnableAlternativeBillingOnly)
 {
 	if (JNIEnv* Env = FAndroidApplication::GetJavaEnv())
 	{
 		auto ProductKey = FJavaHelper::ToJavaString(Env, InProductKey);
-		FJavaWrapper::CallVoidMethod(Env, FJavaWrapper::GoogleServicesThis, FJavaWrapper::AndroidThunkJava_IapSetupService, *ProductKey);
+		jboolean EnableAlternativeBillingOnly = InEnableAlternativeBillingOnly ? JNI_TRUE : JNI_FALSE;
+		FJavaWrapper::CallVoidMethod(Env, FJavaWrapper::GoogleServicesThis, FJavaWrapper::AndroidThunkJava_IapSetupService, *ProductKey, EnableAlternativeBillingOnly);
 	}
 }
 
@@ -1814,6 +1871,43 @@ bool AndroidThunkCpp_Iap_IsAllowedToMakePurchases()
 		bResult = FJavaWrapper::CallBooleanMethod(Env, FJavaWrapper::GoogleServicesThis, FJavaWrapper::AndroidThunkJava_IapIsAllowedToMakePurchases);
 	}
 	return bResult;
+}
+
+FString AndroidThunkJava_IapGetBillingCountryCode()
+{
+	FString Result = FString();
+	if (JNIEnv* Env = FAndroidApplication::GetJavaEnv())
+	{
+		Result = FJavaHelper::FStringFromLocalRef(Env, (jstring)FJavaWrapper::CallObjectMethod(Env, FJavaWrapper::GameActivityThis, FJavaWrapper::AndroidThunkJava_IapGetBillingCountryCode));
+	}
+
+	return Result;
+}
+
+bool AndroidThunkJava_IapGetIsAlternativeBillingOnlyAvailable()
+{
+	bool Result = false;
+	if (JNIEnv* Env = FAndroidApplication::GetJavaEnv())
+	{
+		CHECK_JNI_METHOD(FJavaWrapper::AndroidThunkJava_IapGetIsAlternativeBillingOnlyAvailable)
+
+		Result = FJavaWrapper::CallBooleanMethod(Env, FJavaWrapper::GameActivityThis, FJavaWrapper::AndroidThunkJava_IapGetIsAlternativeBillingOnlyAvailable);
+	}
+
+	return Result;
+}
+
+bool AndroidThunkJava_IapShowAlternativeBillingOnlyInformationDialog()
+{
+	bool Result = false;
+	if (JNIEnv* Env = FAndroidApplication::GetJavaEnv())
+	{
+		CHECK_JNI_METHOD(FJavaWrapper::AndroidThunkJava_IapShowAlternativeBillingOnlyInformationDialog)
+
+		Result = FJavaWrapper::CallBooleanMethod(Env, FJavaWrapper::GameActivityThis, FJavaWrapper::AndroidThunkJava_IapShowAlternativeBillingOnlyInformationDialog);
+	}
+
+	return Result;
 }
 
 void AndroidThunkCpp_UseSurfaceViewWorkaround()
@@ -2000,6 +2094,11 @@ JNIEXPORT jint JNI_OnLoad(JavaVM* InJavaVM, void* InReserved)
 	OnAndroidLaunchURL = FAndroidLaunchURLDelegate::CreateStatic(&AndroidThunkCpp_LaunchURL);
 
 	FPlatformMisc::LowLevelOutputDebugString(TEXT("In the JNI_OnLoad function 5"));
+
+	if (InitWebRTCOnAndroid)
+	{
+		InitWebRTCOnAndroid(GJavaVM);
+	}
 	
 	return JNI_CURRENT_VERSION;
 }
@@ -2112,7 +2211,7 @@ void AndroidThunkCpp_ClipboardCopy(const FString& Str)
 
 FString AndroidThunkCpp_ClipboardPaste()
 {
-    FString PasteStringResult = FString("");
+    FString PasteStringResult = FString();
     
     if (JNIEnv* Env = FAndroidApplication::GetJavaEnv())
     {
@@ -2213,7 +2312,7 @@ JNI_METHOD void Java_com_epicgames_unreal_GameActivity_nativeOnSafetyNetAttestat
 	{
 		FGraphEventRef SafetyNetAttestationFailed = FFunctionGraphTask::CreateAndDispatchWhenReady([&]()
 		{
-			FJavaWrapper::OnSafetyNetAttestationResultDelegate.Broadcast(false, FString(TEXT("")), jwsValue);
+			FJavaWrapper::OnSafetyNetAttestationResultDelegate.Broadcast(false, FString(), jwsValue);
 		}, TStatId(), NULL, ENamedThreads::GameThread);
 		FTaskGraphInterface::Get().WaitUntilTaskCompletes(SafetyNetAttestationFailed);
 	}
@@ -2229,7 +2328,7 @@ void AndroidThunkCpp_OnNativeToEmbeddedReply(FString ID, const FEmbeddedCommunic
 	{
 		// marshall some data
 #if !UE_BUILD_SHIPPING
-		UE_LOG(LogInit, Display, TEXT("Java call Id: %s, Routing Function: %s, Error %s, Params:"), *ID, *RoutingFunction, *InError);
+		UE_LOGF(LogInit, Display, "Java call Id: %ls, Routing Function: %ls, Error %ls, Params:", *ID, *RoutingFunction, *InError);
 #endif
 
 		// create a string array for the pairs
@@ -2243,7 +2342,7 @@ void AndroidThunkCpp_OnNativeToEmbeddedReply(FString ID, const FEmbeddedCommunic
 			Env->SetObjectArrayElement(*ReturnValues, Index++, *KeyString);
 			Env->SetObjectArrayElement(*ReturnValues, Index++, *ValueString);
 #if !UE_BUILD_SHIPPING
-			UE_LOG(LogInit, Display, TEXT("  %s : %s"), *It.Key, *It.Value);
+			UE_LOGF(LogInit, Display, "  %ls : %ls", *It.Key, *It.Value);
 #endif
 		}
 		auto Error = FJavaHelper::ToJavaString(Env, InError);
@@ -2402,7 +2501,7 @@ void FJavaWrapper::SetupEmbeddedCommunication(JNIEnv* Env)
 
 	FEmbeddedDelegates::GetEmbeddedToNativeParamsDelegateForSubsystem(TEXT("webview")).AddLambda([](const FEmbeddedCallParamsHelper& InMessage)
 	{
-		UE_LOG(LogAndroid, Display, TEXT("Calling out from embedded to native for 'webview' subsystem:"));
+		UE_LOGF(LogAndroid, Display, "Calling out from embedded to native for 'webview' subsystem:");
 
 		AndroidThunkCpp_OnNativeToEmbeddedReply(InMessage.Command, InMessage.Parameters, TEXT(""), TEXT("webviewnotification"));
 
@@ -2416,7 +2515,7 @@ void FJavaWrapper::SetupEmbeddedCommunication(JNIEnv* Env)
 
 	FEmbeddedDelegates::GetEmbeddedToNativeParamsDelegateForSubsystem(TEXT("native")).AddLambda([](const FEmbeddedCallParamsHelper& InMessage)
 	{
-		UE_LOG(LogAndroid, Display, TEXT("Calling out from embedded to native for 'native' subsystem:"));
+		UE_LOGF(LogAndroid, Display, "Calling out from embedded to native for 'native' subsystem:");
 
 		AndroidThunkCpp_OnNativeToEmbeddedReply(InMessage.Command, InMessage.Parameters, TEXT(""), TEXT("native"));
 

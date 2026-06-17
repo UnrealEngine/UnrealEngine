@@ -60,7 +60,7 @@ namespace PerfSummaries
 
 		}
 
-		private static void WriteJsonFile(bool bSerializeToStream, string filename, Dictionary<string, dynamic> dictToSerialize, bool bWriteIndented)
+		public static void WriteJsonFile(bool bSerializeToStream, string filename, Dictionary<string, dynamic> dictToSerialize, bool bWriteIndented)
 		{
 			JsonSerializerOptions options = new JsonSerializerOptions { WriteIndented = bWriteIndented, NumberHandling = System.Text.Json.Serialization.JsonNumberHandling.AllowNamedFloatingPointLiterals };
 
@@ -108,6 +108,8 @@ namespace PerfSummaries
 			SummaryTableMetric,
 			ToolMetadata,
 			ExternalMetadata,
+			CsvStatMin,
+			CsvStatMax,
 			COUNT,
 			ANY=COUNT				
 		};
@@ -532,11 +534,18 @@ namespace PerfSummaries
 		{
 			string key = name.ToLower();
 			double numericValue = double.MaxValue;
-			try
+
+			// Always treat csvid as string
+			bool bIsCsvId = type == SummaryTableElement.Type.CsvMetadata && name == "csvid";
+			if (!bIsCsvId)
 			{
-				numericValue = Convert.ToDouble(value, System.Globalization.CultureInfo.InvariantCulture);
+				try
+				{
+					numericValue = Convert.ToDouble(value, System.Globalization.CultureInfo.InvariantCulture);
+				}
+				catch { }
 			}
-			catch { }
+
 
 			SummaryTableElement metadataValue = null;
 			if (numericValue != double.MaxValue)

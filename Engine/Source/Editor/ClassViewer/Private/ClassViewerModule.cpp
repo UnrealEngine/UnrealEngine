@@ -24,6 +24,8 @@
 
 IMPLEMENT_MODULE( FClassViewerModule, ClassViewer );
 
+DEFINE_LOG_CATEGORY(LogEditorClassViewer);
+
 namespace ClassViewerModule
 {
 	static const FName ClassViewerApp = FName("ClassViewerApp");

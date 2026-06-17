@@ -101,5 +101,14 @@ namespace EpicGames.UHT.Types
 		{
 			_sourceFragment = Session.ReadSource(FilePath);
 		}
+
+		/// <summary>
+		/// Sets the source fragment from the given string
+		/// </summary>
+		/// <param name="source"></param>
+		public void SetSource(StringView source)
+		{
+			_sourceFragment = new() { SourceFile = this, FilePath = FilePath, LineNumber = 0, Data = source };
+		}
 	}
 }

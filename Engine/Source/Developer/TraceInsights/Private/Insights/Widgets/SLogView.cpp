@@ -30,6 +30,7 @@
 #include "InsightsCore/Common/TimeUtils.h"
 
 // TraceInsights
+#include "Insights/Common/Utf8FileWriter.h"
 #include "Insights/InsightsManager.h"
 #include "Insights/InsightsStyle.h"
 #include "Insights/Log.h"
@@ -823,19 +824,19 @@ void SLogView::Tick(const FGeometry& AllottedGeometry, const double InCurrentTim
 		}
 
 		TotalNumCategories = LogProviderNumCategories;
-		UE_LOG(TraceInsights, Log, TEXT("[LogView] Total Log Categories: %d"), TotalNumCategories);
+		UE_LOGF(TraceInsights, Log, "[LogView] Total Log Categories: %d", TotalNumCategories);
 
 		Filter.SyncAvailableCategories(Categories);
 		const int32 NumAvailableLogCategories = Filter.GetAvailableLogCategories().Num();
 		if (DuplicatedCategories.Num() > 0)
 		{
-			UE_LOG(TraceInsights, Warning, TEXT("[LogView] Duplicated Log Categories: %d (+%dx)"), DuplicatedCategories.Num(), TotalNumCategories - NumAvailableLogCategories);
+			UE_LOGF(TraceInsights, Warning, "[LogView] Duplicated Log Categories: %d (+%dx)", DuplicatedCategories.Num(), TotalNumCategories - NumAvailableLogCategories);
 			for (const auto& KV : DuplicatedCategories)
 			{
-				UE_LOG(TraceInsights, Log, TEXT("[LogView]    \"%s\" (+%dx)"), *KV.Key.GetPlainNameString(), KV.Value);
+				UE_LOGF(TraceInsights, Log, "[LogView]    \"%ls\" (+%dx)", *KV.Key.GetPlainNameString(), KV.Value);
 			}
 		}
-		UE_LOG(TraceInsights, Log, TEXT("[LogView] Unique Log Categories: %d"), NumAvailableLogCategories);
+		UE_LOGF(TraceInsights, Log, "[LogView] Unique Log Categories: %d", NumAvailableLogCategories);
 
 		FilteredMessages.Reset();
 		TotalNumMessages = 0;
@@ -869,7 +870,7 @@ void SLogView::Tick(const FGeometry& AllottedGeometry, const double InCurrentTim
 					FilteringChangeNumber = Filter.GetChangeNumber();
 					FilteringAsyncTask = MakeUnique<FAsyncTask<FLogFilteringAsyncTask>>(FilteringStartIndex, FilteringEndIndex, Filter, SharedThis(this));
 #if !WITH_EDITOR
-					UE_LOG(TraceInsights, Log, TEXT("[LogView] Start async task for filtering by%s%s%s (\"%s\") (%d to %d)"),
+					UE_LOGF(TraceInsights, Log, "[LogView] Start async task for filtering by%ls%ls%ls (\"%ls\") (%d to %d)",
 						Filter.IsFilterSetByVerbosity() ? TEXT(" Verbosity,") : TEXT(""),
 						Filter.IsFilterSetByCategory() ? TEXT(" Category,") : TEXT(""),
 						Filter.IsFilterSetByText() ? TEXT(" Text") : TEXT(""),
@@ -921,7 +922,7 @@ void SLogView::Tick(const FGeometry& AllottedGeometry, const double InCurrentTim
 				uint64 DurationMs = FilteringStopwatch.GetAccumulatedTimeMs();
 				if (DurationMs > 10) // avoids spams
 				{
-					UE_LOG(TraceInsights, Log, TEXT("[LogView] Updated (no filter; %d added / %d total messages) in %llu ms."),
+					UE_LOGF(TraceInsights, Log, "[LogView] Updated (no filter; %d added / %d total messages) in %llu ms.",
 						NumAddedMessages, LogProviderNumMessages, DurationMs);
 				}
 #endif // !WITH_EDITOR
@@ -931,7 +932,7 @@ void SLogView::Tick(const FGeometry& AllottedGeometry, const double InCurrentTim
 		{
 			// Just reset. On next Tick() the list will grow if needed.
 #if !WITH_EDITOR
-			UE_LOG(TraceInsights, Log, TEXT("[LogView] RESET"));
+			UE_LOGF(TraceInsights, Log, "[LogView] RESET");
 #endif // !WITH_EDITOR
 			Cache.Reset();
 			FilteredMessages.Reset();
@@ -994,7 +995,7 @@ void SLogView::Tick(const FGeometry& AllottedGeometry, const double InCurrentTim
 			{
 				int32 NumAsyncFilteredMessages = Task.GetEndIndex() - Task.GetStartIndex();
 				double Speed = static_cast<double>(NumAsyncFilteredMessages) / FilteringStopwatch.GetAccumulatedTime();
-				UE_LOG(TraceInsights, Log, TEXT("[LogView] Updated (%d added / %d async filtered / %d total messages) in %llu ms (%.2f messages/second)."),
+				UE_LOGF(TraceInsights, Log, "[LogView] Updated (%d added / %d async filtered / %d total messages) in %llu ms (%.2f messages/second).",
 					NumFilteredMessages, NumAsyncFilteredMessages, TotalNumMessages, DurationMs, Speed);
 			}
 #endif // !WITH_EDITOR
@@ -1146,7 +1147,7 @@ void SLogView::OnFilterChanged()
 {
 	const FString FilterText = FilterTextBox->GetText().ToString();
 #if !WITH_EDITOR
-	UE_LOG(TraceInsights, Log, TEXT("[LogView] OnFilterChanged: \"%s\""), *FilterText);
+	UE_LOGF(TraceInsights, Log, "[LogView] OnFilterChanged: \"%ls\"", *FilterText);
 #endif // !WITH_EDITOR
 	Cache.Reset();
 	FilteredMessages.Reset();
@@ -1695,7 +1696,7 @@ void SLogView::ToggleTimeFormat()
 {
 	bUseRelativeTime = !bUseRelativeTime;
 	TSharedPtr<SHeaderRow> Row = ListView->GetHeaderRow();
-	
+
 	Row->RemoveColumn(Row->GetColumns()[1].ColumnId);
 	Row->InsertColumn(
 		SHeaderRow::Column(bUseRelativeTime ? LogViewColumns::SessionTimeColumnName : LogViewColumns::RealTimeColumnName)
@@ -1889,23 +1890,25 @@ void SLogView::CopyRange() const
 
 		for (const TSharedPtr<FLogMessage>& Message : FilteredMessages)
 		{
-			LogProvider.ReadMessage(Message->GetIndex(), [this, SelectionStartTime, SelectionEndTime, &StringBuilder, &NumMessagesInSelectedRange](const TraceServices::FLogMessageInfo& MessageInfo)
-			{
-				if (MessageInfo.Time >= SelectionStartTime && MessageInfo.Time <= SelectionEndTime)
+			LogProvider.ReadMessage(Message->GetIndex(),
+				[this, SelectionStartTime, SelectionEndTime, &StringBuilder, &NumMessagesInSelectedRange]
+				(const TraceServices::FLogMessageInfo& MessageInfo)
 				{
-					FLogMessageRecord Log(MessageInfo);
-					AppendFormatMessageDelimited(Log, StringBuilder, TEXT('\t'));
-					StringBuilder.AppendChar(TEXT('\n'));
-					++NumMessagesInSelectedRange;
-				}
-			});
+					if (MessageInfo.Time >= SelectionStartTime && MessageInfo.Time <= SelectionEndTime)
+					{
+						FLogMessageRecord Log(MessageInfo);
+						AppendFormatMessageDelimited(Log, StringBuilder, TEXT('\t'));
+						StringBuilder.AppendChar(TEXT('\n'));
+						++NumMessagesInSelectedRange;
+					}
+				});
 		}
 	}
 
 	if (NumMessagesInSelectedRange > 0)
 	{
 		FPlatformApplicationMisc::ClipboardCopy(StringBuilder.ToString());
-		UE_LOG(TraceInsights, Log, TEXT("Copied %d logs to clipboard."), NumMessagesInSelectedRange);
+		UE_LOGF(TraceInsights, Log, "Copied %d logs to clipboard.", NumMessagesInSelectedRange);
 	}
 }
 
@@ -1937,17 +1940,19 @@ void SLogView::CopyAll() const
 
 		for (const TSharedPtr<FLogMessage>& Message : FilteredMessages)
 		{
-			LogProvider.ReadMessage(Message->GetIndex(), [this, &StringBuilder](const TraceServices::FLogMessageInfo& MessageInfo)
-			{
-				FLogMessageRecord Log(MessageInfo);
-				AppendFormatMessageDelimited(Log, StringBuilder, TEXT('\t'));
-				StringBuilder.AppendChar(TEXT('\n'));
-			});
+			LogProvider.ReadMessage(Message->GetIndex(),
+				[this, &StringBuilder]
+				(const TraceServices::FLogMessageInfo& MessageInfo)
+				{
+					FLogMessageRecord Log(MessageInfo);
+					AppendFormatMessageDelimited(Log, StringBuilder, TEXT('\t'));
+					StringBuilder.AppendChar(TEXT('\n'));
+				});
 		}
 	}
 
 	FPlatformApplicationMisc::ClipboardCopy(StringBuilder.ToString());
-	UE_LOG(TraceInsights, Log, TEXT("Copied %d logs to clipboard."), FilteredMessages.Num());
+	UE_LOGF(TraceInsights, Log, "Copied %d logs to clipboard.", FilteredMessages.Num());
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -2029,15 +2034,10 @@ void SLogView::SaveLogsToFile(bool bSaveLogsInSelectedRangeOnly) const
 		return;
 	}
 
-	FString& Path = SaveFilenames[0];
-	TCHAR Separator = TEXT('\t');
-	if (Path.EndsWith(TEXT(".csv")))
-	{
-		Separator = TEXT(',');
-	}
+	FString& Filename = SaveFilenames[0];
 
-	IFileHandle* ExportFileHandle = FPlatformFileManager::Get().GetPlatformFile().OpenWrite(*Path);
-	if (ExportFileHandle == nullptr)
+	TUniquePtr<IFileHandle> ExportFileHandle{ FPlatformFileManager::Get().GetPlatformFile().OpenWrite(*Filename) };
+	if (!ExportFileHandle)
 	{
 		FMessageLog ReportMessageLog(FInsightsManager::Get()->GetLogListingName());
 		ReportMessageLog.Error(LOCTEXT("FailedToOpenFile", "Save logs failed. Failed to open file for write."));
@@ -2048,16 +2048,16 @@ void SLogView::SaveLogsToFile(bool bSaveLogsInSelectedRangeOnly) const
 	UE::Insights::FStopwatch Stopwatch;
 	Stopwatch.Start();
 
-	UTF16CHAR BOM = UNICODE_BOM;
-	ExportFileHandle->Write((uint8*)&BOM, sizeof(UTF16CHAR));
+	const bool bIsCSV = Filename.EndsWith(TEXT(".csv"));
+	const TCHAR Separator = bIsCSV ? TEXT(',') : TEXT('\t');
+	FUtf8FileWriter Writer(ExportFileHandle.Get(), bIsCSV);
 
 	// Write header.
 	{
-		TStringBuilder<1024> StringBuilder;
-		AppendFormatMessageDelimitedHeader(StringBuilder, Separator);
-		StringBuilder.AppendChar(TEXT('\n'));
-		FTCHARToUTF16 UTF16String(StringBuilder.ToString(), StringBuilder.Len());
-		ExportFileHandle->Write((const uint8*)UTF16String.Get(), UTF16String.Length() * sizeof(UTF16CHAR));
+		TStringBuilder<1024> Line;
+		AppendFormatMessageDelimitedHeader(Line, Separator);
+		Writer.GetStringBuilder().Append(Line.ToView());
+		Writer.AppendLineEnd();
 	}
 
 	int32 NumMessagesInSelectedRange = 0;
@@ -2070,29 +2070,30 @@ void SLogView::SaveLogsToFile(bool bSaveLogsInSelectedRangeOnly) const
 
 		for (const TSharedPtr<FLogMessage>& Message : FilteredMessages)
 		{
-			LogProvider.ReadMessage(Message->GetIndex(), [this, bSaveLogsInSelectedRangeOnly, SelectionStartTime, SelectionEndTime, Separator, ExportFileHandle, &NumMessagesInSelectedRange](const TraceServices::FLogMessageInfo& MessageInfo)
-			{
-				if (!bSaveLogsInSelectedRangeOnly || (MessageInfo.Time >= SelectionStartTime && MessageInfo.Time <= SelectionEndTime))
+			LogProvider.ReadMessage(Message->GetIndex(),
+				[this, bSaveLogsInSelectedRangeOnly, SelectionStartTime, SelectionEndTime, Separator, &Writer, &NumMessagesInSelectedRange]
+				(const TraceServices::FLogMessageInfo& MessageInfo)
 				{
-					TStringBuilder<1024> StringBuilder;
-					FLogMessageRecord Log(MessageInfo);
-					AppendFormatMessageDelimited(Log, StringBuilder, Separator);
-					StringBuilder.AppendChar(TEXT('\n'));
-					FTCHARToUTF16 UTF16String(StringBuilder.ToString(), StringBuilder.Len());
-					ExportFileHandle->Write((const uint8*)UTF16String.Get(), UTF16String.Length() * sizeof(UTF16CHAR));
-					++NumMessagesInSelectedRange;
-				}
-			});
+					if (!bSaveLogsInSelectedRangeOnly || (MessageInfo.Time >= SelectionStartTime && MessageInfo.Time <= SelectionEndTime))
+					{
+						FLogMessageRecord Log(MessageInfo);
+						TStringBuilder<1024> Line;
+						AppendFormatMessageDelimited(Log, Line, Separator);
+						Writer.GetStringBuilder().Append(Line.ToView());
+						Writer.AppendLineEnd();
+						++NumMessagesInSelectedRange;
+					}
+				});
 		}
 	}
 
+	Writer.Flush();
 	ExportFileHandle->Flush();
-	delete ExportFileHandle;
-	ExportFileHandle = nullptr;
+	ExportFileHandle.Reset();
 
 	Stopwatch.Stop();
 	const double TotalTime = Stopwatch.GetAccumulatedTime();
-	UE_LOG(TraceInsights, Log, TEXT("Saved %d logs to file in %.3fs."), NumMessagesInSelectedRange, TotalTime);
+	UE_LOGF(TraceInsights, Log, "Saved %d logs to file in %.3fs.", NumMessagesInSelectedRange, TotalTime);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -2112,7 +2113,7 @@ void SLogView::OpenSource() const
 		FLogMessageRecord& Record = Cache.Get(SelectedLogMessage->GetIndex());
 		const FString File = Record.GetFile();
 		const uint32 Line = Record.GetLine();
-		
+
 		ISourceCodeAccessModule& SourceCodeAccessModule = FModuleManager::LoadModuleChecked<ISourceCodeAccessModule>("SourceCodeAccess");
 		if (FPaths::FileExists(File))
 		{

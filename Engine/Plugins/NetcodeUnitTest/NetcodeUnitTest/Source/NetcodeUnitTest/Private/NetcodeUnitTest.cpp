@@ -119,7 +119,7 @@ public:
 			}
 			else
 			{
-				UE_LOG(LogUnitTest, Warning, TEXT("LogCommand commandline parameter requires the format: -LogCommand=\"LogLine=Command\""));
+				UE_LOGF(LogUnitTest, Warning, "LogCommand commandline parameter requires the format: -LogCommand=\"LogLine=Command\"");
 			}
 		}
 	}
@@ -201,7 +201,7 @@ public:
 
 			if (!bNUTActorPresent)
 			{
-				UE_LOG(LogUnitTest, Log, TEXT("NUTActor not present in RuntimeServerActors - adding this"));
+				UE_LOGF(LogUnitTest, Log, "NUTActor not present in RuntimeServerActors - adding this");
 
 				GEngine->RuntimeServerActors.Add(TEXT("/Script/NetcodeUnitTest.NUTActor"));
 			}
@@ -227,11 +227,11 @@ public:
 		{
 			FString FuncParms = NUTUtilRefl::FunctionParmsToString(Function, Parameters);
 
-			UE_LOG(LogUnitTest, Log, TEXT("Received RPC '%s' for actor '%s'"), *FuncName, *Actor->GetFullName());
+			UE_LOGF(LogUnitTest, Log, "Received RPC '%ls' for actor '%ls'", *FuncName, *Actor->GetFullName());
 
 			if (FuncParms.Len() > 0)
 			{
-				UE_LOG(LogUnitTest, Log, TEXT("     '%s' parameters: %s"), *FuncName, *FuncParms);
+				UE_LOGF(LogUnitTest, Log, "     '%ls' parameters: %ls", *FuncName, *FuncParms);
 			}
 		}
 	}

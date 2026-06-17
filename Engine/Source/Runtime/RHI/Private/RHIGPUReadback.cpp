@@ -63,8 +63,9 @@ void* FRHIGPUBufferReadback::Lock(uint32 NumBytes)
 
 	if (DestinationStagingBuffers[GPUIndex])
 	{
+		FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
 		LastLockGPUIndex = GPUIndex;
-		return RHILockStagingBuffer(DestinationStagingBuffers[GPUIndex], Fence.GetReference(), 0, NumBytes);
+		return RHICmdList.LockStagingBuffer(DestinationStagingBuffers[GPUIndex], Fence.GetReference(), 0, NumBytes);
 	}
 	else
 	{
@@ -75,7 +76,8 @@ void* FRHIGPUBufferReadback::Lock(uint32 NumBytes)
 void FRHIGPUBufferReadback::Unlock()
 {
 	ensure(DestinationStagingBuffers[LastLockGPUIndex]);
-	RHIUnlockStagingBuffer(DestinationStagingBuffers[LastLockGPUIndex]);
+	FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
+	RHICmdList.UnlockStagingBuffer(DestinationStagingBuffers[LastLockGPUIndex]);
 }
 
 uint64 FRHIGPUBufferReadback::GetGPUSizeBytes() const
@@ -206,38 +208,18 @@ void FRHIGPUTextureReadback::EnqueueCopy(FRHICommandList& RHICmdList, FRHITextur
 	}
 }
 
-void* FRHIGPUTextureReadback::Lock(uint32 NumBytes)
-{
-	uint32 GPUIndex = LastCopyGPUMask.GetFirstIndex();
-
-	if (DestinationStagingTextures[GPUIndex])
-	{
-		LastLockGPUIndex = GPUIndex;
-
-		void* ResultsBuffer = nullptr;
-		int32 BufferWidth = 0, BufferHeight = 0;
-		FRHICommandListImmediate& RHICmdList = FRHICommandListExecutor::GetImmediateCommandList();
-		RHICmdList.MapStagingSurface(DestinationStagingTextures[GPUIndex], Fence.GetReference(), ResultsBuffer, BufferWidth, BufferHeight, LastLockGPUIndex);
-
-		return ResultsBuffer;
-	}
-	else
-	{
-		return nullptr;
-	}
-}
-
 void* FRHIGPUTextureReadback::Lock(int32& OutRowPitchInPixels, int32 *OutBufferHeight)
 {
 	uint32 GPUIndex = LastCopyGPUMask.GetFirstIndex();
 
 	if (DestinationStagingTextures[GPUIndex])
 	{
+		FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
+
 		LastLockGPUIndex = GPUIndex;
 
 		void* ResultsBuffer = nullptr;
 		int32 BufferWidth = 0, BufferHeight = 0;
-		FRHICommandListImmediate& RHICmdList = FRHICommandListExecutor::GetImmediateCommandList();
 		RHICmdList.MapStagingSurface(DestinationStagingTextures[GPUIndex], Fence.GetReference(), ResultsBuffer, BufferWidth, BufferHeight, LastLockGPUIndex);
 
 		if (OutBufferHeight)
@@ -258,16 +240,11 @@ void* FRHIGPUTextureReadback::Lock(int32& OutRowPitchInPixels, int32 *OutBufferH
 	return nullptr;
 }
 
-void FRHIGPUTextureReadback::LockTexture(FRHICommandListImmediate& RHICmdList, void*& OutBufferPtr, int32& OutRowPitchInPixels)
-{
-	OutBufferPtr = Lock(OutRowPitchInPixels);
-}
-
 void FRHIGPUTextureReadback::Unlock()
 {
 	ensure(DestinationStagingTextures[LastLockGPUIndex]);
 
-	FRHICommandListImmediate& RHICmdList = FRHICommandListExecutor::GetImmediateCommandList();
+	FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
 	RHICmdList.UnmapStagingSurface(DestinationStagingTextures[LastLockGPUIndex], LastLockGPUIndex);
 }
 

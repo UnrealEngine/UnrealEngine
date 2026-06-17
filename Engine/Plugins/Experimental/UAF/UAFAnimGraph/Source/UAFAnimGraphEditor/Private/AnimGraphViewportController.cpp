@@ -8,16 +8,17 @@
 #include "UAF/Viewport/ViewportSceneDescription.h"
 #include "Engine/PreviewMeshCollection.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Module/UAFSystemAssetData.h"
 
 namespace UE::UAF::Editor
 {
 	void FAnimGraphViewportController::OnEnter(const FViewportContext& InViewportContext)
 	{
-		UAnimNextAnimationGraph* Graph = CastChecked<UAnimNextAnimationGraph>(InViewportContext.OutlinerObject);
+		UUAFAnimGraph* Graph = CastChecked<UUAFAnimGraph>(InViewportContext.OutlinerObject);
 		UUAFViewportSceneDescription* UAFViewportSceneDescription = CastChecked<UUAFViewportSceneDescription>(InViewportContext.SceneDescription);
 
-		// TODO: Consider building this module programatically
-		TObjectPtr<UAnimNextModule> Module = LoadObject<UAnimNextModule>(GetTransientPackage(), TEXT("/UAFAnimGraph/Internal/S_SingleGraph.S_SingleGraph"));
+		// TODO: Consider building this module programmatically
+		TObjectPtr<UUAFSystem> Module = LoadObject<UUAFSystem>(GetTransientPackage(), TEXT("/UAFAnimGraph/Internal/S_SingleGraph.S_SingleGraph"));
 		
 		const TObjectPtr<UWorld> PreviewWorld = InViewportContext.PreviewScene->GetWorld();
 
@@ -32,14 +33,13 @@ namespace UE::UAF::Editor
 				SkeletalMeshComponent->SetEnableAnimation(false);
 				SkeletalMeshComponent->SetSkeletalMesh(InSkeletalMesh);
 
-				UAnimNextComponent* UAFComponent = NewObject<UAnimNextComponent>(PreviewActor);
+				UUAFComponent* UAFComponent = NewObject<UUAFComponent>(PreviewActor);
 				PreviewActor->AddInstanceComponent(UAFComponent);
-				UAFComponent->SetModule(Module);
+				UAFComponent->SetAssetInternal(FUAFSystemFactoryAsset_System(Module));
 				UAFComponent->RegisterComponent();
 				UAFComponent->InitializeComponent();
-		
-				FAnimNextVariableReference VariableReference("Graph", Module);
-				check(UAFComponent->SetVariable<TObjectPtr<UObject>>(VariableReference, Graph));
+
+				check(UAFComponent->SetVariable<TObjectPtr<UObject>>(FAnimNextVariableReference::FromName("Graph", Module), Graph));
 
 				PreviewActors.Add(PreviewActor);
 			};
@@ -67,13 +67,22 @@ namespace UE::UAF::Editor
 		}
 	}
 	
-	void FAnimGraphViewportController::OnExit()
+	void FAnimGraphViewportController::OnExit(FAdvancedPreviewScene* PreviewScene)
 	{
 		for (AActor* PreviewActor : PreviewActors)
 		{
-			PreviewActor->Destroy();
-			PreviewActor = nullptr;
+			if (PreviewActor)
+			{
+				if (PreviewScene && PreviewActor->GetRootComponent())
+				{
+					PreviewScene->RemoveComponent(PreviewActor->GetRootComponent());
+				}
+			
+				PreviewActor->Destroy();
+				PreviewActor = nullptr;
+			}
 		}
+		
 		
 		PreviewActors.Empty();
 	}

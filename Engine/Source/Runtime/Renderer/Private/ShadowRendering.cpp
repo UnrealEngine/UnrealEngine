@@ -21,6 +21,8 @@
 #include "TranslucentLighting.h"
 #include "MobileBasePassRendering.h"
 #include "RHIResourceUtils.h"
+#include "Substrate/Substrate.h"
+#include "SimpleMeshDrawCommandPass.h"
 
 using namespace LightFunctionAtlas;
 using namespace ShadowRendering;
@@ -420,6 +422,119 @@ IMPLEMENT_SHADER_TYPE(template<>,TShadowProjectionFromTranslucencyPS<4>,TEXT("/E
 IMPLEMENT_SHADER_TYPE(template<>,TShadowProjectionFromTranslucencyPS<5>,TEXT("/Engine/Private/ShadowProjectionPixelShader.usf"),TEXT("Main"),SF_Pixel);
 
 // Implement a pixel shader for rendering one pass point light shadows with different quality levels
+/**
+ * Pixel shader used to project one pass point light shadows.
+ */
+// Quality = 0 / 1
+template <uint32 Quality, bool bUseTransmission, bool bUseSubPixel>
+class TOnePassPointShadowProjectionPS : public FGlobalShader
+{
+	DECLARE_SHADER_TYPE(TOnePassPointShadowProjectionPS,Global);
+public:
+
+	TOnePassPointShadowProjectionPS() {}
+
+	TOnePassPointShadowProjectionPS(const ShaderMetaType::CompiledShaderInitializerType& Initializer):
+		FGlobalShader(Initializer)
+	{
+		HairStrandsParameters.Bind(Initializer.ParameterMap, FHairStrandsViewUniformParameters::FTypeInfo::GetStructMetadata()->GetShaderVariableName());
+		SubstrateGlobalParameters.Bind(Initializer.ParameterMap, FSubstrateGlobalUniformParameters::FTypeInfo::GetStructMetadata()->GetShaderVariableName());
+		OnePassShadowParameters.Bind(Initializer.ParameterMap);
+		ShadowDepthTextureSampler.Bind(Initializer.ParameterMap,TEXT("ShadowDepthTextureSampler"));
+		LightPosition.Bind(Initializer.ParameterMap,TEXT("LightPositionAndInvRadius"));
+		ShadowFadeFraction.Bind(Initializer.ParameterMap,TEXT("ShadowFadeFraction"));
+		ShadowSharpen.Bind(Initializer.ParameterMap,TEXT("ShadowSharpen"));
+		PointLightDepthBias.Bind(Initializer.ParameterMap,TEXT("PointLightDepthBias"));
+		PointLightProjParameters.Bind(Initializer.ParameterMap, TEXT("PointLightProjParameters"));
+	}
+
+	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+	{
+		FGlobalShader::ModifyCompilationEnvironment(Parameters,OutEnvironment);
+		OutEnvironment.SetDefine(TEXT("SHADOW_QUALITY"), Quality);
+		if (IsMobilePlatform(Parameters.Platform))
+		{
+			OutEnvironment.SetDefine(TEXT("USE_TRANSMISSION"), 0);
+		}
+		else
+		{
+			OutEnvironment.SetDefine(TEXT("USE_TRANSMISSION"), (uint32)(bUseTransmission ? 1 : 0));
+		}
+		OutEnvironment.SetDefine(TEXT("SUBPIXEL_SHADOW"), (uint32)(bUseSubPixel ? 1 : 0));
+	}
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		if (IsMobilePlatform(Parameters.Platform))
+		{
+			return !bUseTransmission;
+		}
+
+		return true;
+	}
+
+	void SetParameters(
+		FRHIBatchedShaderParameters& BatchedParameters,
+		int32 ViewIndex,
+		const FViewInfo& View,
+		const FProjectedShadowInfo* ShadowInfo,
+		FRHIUniformBuffer* HairStrandsUniformBuffer)
+	{
+		const FVector PreViewTranslation = View.ViewMatrices.GetPreViewTranslation();
+
+		OnePassShadowParameters.Set(BatchedParameters, View, ShadowInfo);
+
+		const FLightSceneProxy& LightProxy = *(ShadowInfo->GetLightSceneInfo().Proxy);
+
+		SetShaderValue(BatchedParameters, LightPosition, FVector4f(FVector3f(FVector(LightProxy.GetPosition()) + PreViewTranslation), 1.0f / LightProxy.GetRadius()));
+
+		SetShaderValue(BatchedParameters, ShadowFadeFraction, ShadowInfo->FadeAlphas[ViewIndex]);
+		SetShaderValue(BatchedParameters, ShadowSharpen, LightProxy.GetShadowSharpen() * 7.0f + 1.0f);
+
+		FVector2d ProjectionParams = FVector2d(ShadowInfo->OnePassShadowFaceProjectionMatrix.M[2][2], ShadowInfo->OnePassShadowFaceProjectionMatrix.M[3][2]);
+		FVector2f InverseProjParams = FVector2f(1.0 / ProjectionParams.Y, ProjectionParams.X / ProjectionParams.Y);
+		SetShaderValue(BatchedParameters, PointLightDepthBias, FVector3f(ShadowInfo->GetShaderDepthBias(), ShadowInfo->GetShaderSlopeDepthBias(), ShadowInfo->GetShaderMaxSlopeDepthBias()));
+		SetShaderValue(BatchedParameters, PointLightProjParameters, InverseProjParams);
+
+		if (HairStrandsParameters.IsBound())
+		{
+			SetUniformBufferParameter(BatchedParameters, HairStrandsParameters, HairStrandsUniformBuffer);
+		}
+
+		if (SubstrateGlobalParameters.IsBound())
+		{
+			TRDGUniformBufferRef<FSubstrateGlobalUniformParameters> SubstrateUniformBuffer = Substrate::BindSubstrateGlobalUniformParameters(View);
+			SetUniformBufferParameter(BatchedParameters, SubstrateGlobalParameters, SubstrateUniformBuffer->GetRHIRef());
+		}
+
+		FScene* Scene = nullptr;
+
+		if (View.Family->Scene)
+		{
+			Scene = View.Family->Scene->GetRenderScene();
+		}
+
+		SetSamplerParameter(BatchedParameters, ShadowDepthTextureSampler, TStaticSamplerState<SF_Point, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI());
+
+		auto DeferredLightParameter = GetUniformBufferParameter<FDeferredLightUniformStruct>();
+
+		if (DeferredLightParameter.IsBound())
+		{
+			SetDeferredLightParameters(BatchedParameters, DeferredLightParameter, &ShadowInfo->GetLightSceneInfo(), View, LightFunctionAtlas::IsEnabled(View, LightFunctionAtlas::ELightFunctionAtlasSystem::DeferredLighting));
+		}
+	}
+
+private:
+	LAYOUT_FIELD(FOnePassPointShadowProjectionShaderParameters, OnePassShadowParameters);
+	LAYOUT_FIELD(FShaderResourceParameter, ShadowDepthTextureSampler);
+	LAYOUT_FIELD(FShaderParameter, LightPosition);
+	LAYOUT_FIELD(FShaderParameter, ShadowFadeFraction);
+	LAYOUT_FIELD(FShaderParameter, ShadowSharpen);
+	LAYOUT_FIELD(FShaderParameter, PointLightDepthBias);
+	LAYOUT_FIELD(FShaderParameter, PointLightProjParameters);
+	LAYOUT_FIELD(FShaderUniformBufferParameter, HairStrandsParameters);
+	LAYOUT_FIELD(FShaderUniformBufferParameter, SubstrateGlobalParameters);
+};
 #define IMPLEMENT_ONEPASS_POINT_SHADOW_PROJECTION_PIXEL_SHADER(Quality,UseTransmission,UseSubPixel) \
 	typedef TOnePassPointShadowProjectionPS<Quality,  UseTransmission, UseSubPixel> FOnePassPointShadowProjectionPS##Quality##UseTransmission##UseSubPixel; \
 	IMPLEMENT_SHADER_TYPE(template<>,FOnePassPointShadowProjectionPS##Quality##UseTransmission##UseSubPixel,TEXT("/Engine/Private/ShadowProjectionPixelShader.usf"),TEXT("MainOnePassPointLightPS"),SF_Pixel);
@@ -682,18 +797,6 @@ bool FProjectedShadowInfo::UseShadowStencilCulling(const FViewInfo& View) const
 
 	ensureMsgf(DependentView == nullptr || DependentView == &View, TEXT("Shadow projection rendered to unexpected view. Need to check assumptions in UseShadowStencilCulling(...)"));
 
-	if (MegaLights::IsEnabled(*View.Family))
-	{
-		FString LightNameWithLevel;
-		FSceneRenderer::GetLightNameForDrawEvent(GetLightSceneInfo().Proxy, LightNameWithLevel);
-
-		GEngine->AddOnScreenDebugMessage(uint64(GetLightSceneInfo().Proxy), 1.f, FColor::Yellow,
-			*FString::Printf(TEXT("r.Shadow.StencilCulling is not compatible with MegaLights. Modify '%s' to use MegaLights, enable VSM or disable r.Shadow.StencilCulling."),
-				*LightNameWithLevel));
-
-		return false;
-	}
-
 	return true;
 }
 
@@ -757,6 +860,7 @@ FRHIBlendState* FProjectedShadowInfo::GetBlendStateForProjection(
 	}
 	else
 	{
+		// See also GetShadowTermsBase from DeferredLightingCommon.ush.
 		// Light Attenuation channel assignment:
 		//  R:     WholeSceneShadows, non SSS
 		//  G:     WholeSceneShadows,     SSS
@@ -973,17 +1077,17 @@ void FProjectedShadowInfo::SetupProjectionStencilMask(
 		SCOPED_DRAW_EVENTF(RHICmdList, EventMaskSubjects, TEXT("Stencil Mask Subjects"));
 
 		// NOTE: If instanced stereo is enabled, we need to render each view of the stereo pair using the instanced stereo transform to avoid bias issues.
-		//       This means doing 2x renders, but letting the scissor rect kill the undersired half. Drawing the full mask once is easy, but since the outer
+		//       This means doing 2x renders, but letting the scissor rect kill the undesired half. Drawing the full mask once is easy, but since the outer
 		//       loop is over each view, the stencil mask is not retained when the right view comes around.
 		// TODO: Support instanced stereo properly in the projection stenciling pass.
-		const bool bIsInstancedStereoBypassed = View->bIsInstancedStereoEnabled && !View->bIsMobileMultiViewEnabled&& IStereoRendering::IsStereoEyeView(*View);
-		if (bIsInstancedStereoBypassed && ProjectionStencilingPasses.IsValidIndex(View->PrimaryViewIndex))
+		const bool bIsInstancedStereo = View->IsInstancedStereo();
+		if (bIsInstancedStereo && ProjectionStencilingPasses.IsValidIndex(View->PrimaryViewIndex))
 		{
 			ensure(ProjectionStencilingPasses[View->PrimaryViewIndex]->GetInstanceCullingMode() == EInstanceCullingMode::Stereo);
 
 			const FViewInfo* PrimaryView = View->GetPrimaryView();
 			const FViewInfo* InstancedView = View->GetInstancedView();
-			if (View->bIsMultiViewportEnabled)
+			if (View->IsInstancedStereo())
 			{
 				float LeftMinX = PrimaryView->ViewRect.Min.X;
 				float LeftMaxX = PrimaryView->ViewRect.Max.X;
@@ -1052,8 +1156,8 @@ void FProjectedShadowInfo::SetupProjectionStencilMask(
 		checkSlow(bDirectionalLight);
 
 		// Draw 2 fullscreen planes, front facing one at the near subfrustum plane, and back facing one at the far.
-		const FVector4 Near = View->ViewMatrices.GetProjectionMatrix().TransformFVector4(FVector4(0, 0, CascadeSettings.SplitNear));
-		const FVector4 Far = View->ViewMatrices.GetProjectionMatrix().TransformFVector4(FVector4(0, 0, CascadeSettings.SplitFar));
+		const FVector4 Near = View->ViewMatrices.GetViewToClip().TransformFVector4(FVector4(0, 0, CascadeSettings.SplitNear));
+		const FVector4 Far = View->ViewMatrices.GetViewToClip().TransformFVector4(FVector4(0, 0, CascadeSettings.SplitFar));
 		const FVector4::FReal StencilNear = (Near.Z / Near.W);
 		const FVector4::FReal StencilFar = (Far.Z / Far.W);
 
@@ -1134,8 +1238,8 @@ void FProjectedShadowInfo::SetupProjectionStencilMask(
 
 		// Shadow projection stenciling is special-cased to run per-view for instanced stereo views.
 		// TODO: Support instanced stereo properly in the projection stenciling pass.
-		const bool bIsInstancedStereoBypassed = View->bIsInstancedStereoEnabled && !View->bIsMobileMultiViewEnabled&& IStereoRendering::IsStereoEyeView(*View);
-		const uint32 NumberOfInstances = bIsInstancedStereoBypassed ? 1 : View->GetStereoPassInstanceFactor();
+		const bool bIsInstancedStereo = View->IsInstancedStereo();
+		const uint32 NumberOfInstances = bIsInstancedStereo ? 1 : View->GetStereoPassInstanceFactor();
 
 		// Draw the frustum using the stencil buffer to mask just the pixels which are inside the shadow frustum.
 		RHICmdList.DrawIndexedPrimitive(GCubeIndexBuffer.IndexBufferRHI, 0, 0, 8, 0, 12, NumberOfInstances);
@@ -1291,7 +1395,7 @@ void FProjectedShadowInfo::RenderProjection(
 	auto* PassParameters = GraphBuilder.AllocParameters<FShadowProjectionPassParameters>();
 	*PassParameters = CommonPassParameters;
 	PassParameters->View = View->GetShaderParameters();
-	PassParameters->RenderTargets.MultiViewCount = (View->bIsMobileMultiViewEnabled) ? 2 : (View->Aspects.IsMobileMultiViewEnabled() ? 1 : 0);
+	PassParameters->RenderTargets.MultiViewCount = View->GetMultiViewCount();
 	// LoadAction from CommonPassParameters have to be adjusted depending on whether this is a first write to a target
 	PassParameters->RenderTargets[0].SetLoadAction(GetLoadActionIfProduced(OutputTexture0, ERenderTargetLoadAction::EClear));
 
@@ -1305,14 +1409,14 @@ void FProjectedShadowInfo::RenderProjection(
 		PassParameters->ShadowTexture1 = GraphBuilder.RegisterExternalTexture(RenderTargets.ColorTargets[1]);
 	}
 
-	const bool bIsInstancedStereoBypassed = View->bIsInstancedStereoEnabled && !View->bIsMobileMultiViewEnabled&& IStereoRendering::IsStereoEyeView(*View);
+	const bool bIsInstancedStereo = View->IsInstancedStereo();
 	if (ViewIndex < ProjectionStencilingPasses.Num() && ProjectionStencilingPasses[ViewIndex] != nullptr)
 	{
 		// GPUCULL_TODO: get rid of const cast
 		FSimpleMeshDrawCommandPass& ProjectionStencilingPass = *const_cast<FSimpleMeshDrawCommandPass*>(ProjectionStencilingPasses[ViewIndex]);
 		ProjectionStencilingPass.BuildRenderingCommands(GraphBuilder, *View, *SceneRender->Scene, PassParameters->InstanceCullingDrawParams);
 	}
-	else if (bIsInstancedStereoBypassed && (bPreShadow || bSelfShadowOnly))
+	else if (bIsInstancedStereo && (bPreShadow || bSelfShadowOnly))
 	{
 		// NOTE: This here is a hack that must match up to the use inside SetupProjectionStencilMask, where we use the Stereo setup but draw each eye independently
 		//       by scissoring the undersired half (while setting the full viewport to get the scaling to match the stereo pathfor base/pre-pass 1:1).
@@ -1327,7 +1431,7 @@ void FProjectedShadowInfo::RenderProjection(
 	const FInstanceCullingDrawParams& InstanceCullingDrawParams = PassParameters->InstanceCullingDrawParams;
 
 	GraphBuilder.AddPass(
-		RDG_EVENT_NAME("%s", *EventName),
+		RDG_EVENT_NAME("ShadowProjection %s", *EventName),
 		PassParameters,
 		ERDGPassFlags::Raster | PassFlags,
 		[this, SceneRender, View, ViewIndex, LightSceneProxy, bProjectingForForwardShading, &InstanceCullingDrawParams, bSubPixelShadow, PassParameters](FRDGAsyncTask, FRHICommandList& RHICmdList)
@@ -1469,12 +1573,12 @@ void FProjectedShadowInfo::RenderProjectionInternal(
 
 		if (bDepthBoundsTestEnabled)
 		{
-			SetDepthBoundsTest(RHICmdList, CascadeSettings.SplitNear, CascadeSettings.SplitFar, View->ViewMatrices.GetProjectionMatrix());
+			SetDepthBoundsTest(RHICmdList, CascadeSettings.SplitNear, CascadeSettings.SplitFar, View->ViewMatrices.GetViewToClip());
 		}
 	}
 
-	const bool bIsInstancedStereoBypassed = View->bIsInstancedStereoEnabled && !View->bIsMobileMultiViewEnabled && IStereoRendering::IsStereoEyeView(*View);
-	const uint32 NumberOfInstances = bIsInstancedStereoBypassed ? 1 : View->GetStereoPassInstanceFactor();
+	const bool bIsInstancedStereo = View->IsInstancedStereo();
+	const uint32 NumberOfInstances = bIsInstancedStereo ? 1 : View->GetStereoPassInstanceFactor();
 	if (IsWholeSceneDirectionalShadow())
 	{
 		RHICmdList.SetStreamSource(0, GClearVertexBuffer.VertexBufferRHI, 0);
@@ -1731,7 +1835,7 @@ void FProjectedShadowInfo::RenderFrustumWireframe(FPrimitiveDrawInterface* PDI) 
 	}
 	else
 	{
-		Color = FLinearColor::MakeFromHSV8(( ( SubjectPrimitiveId + LightSceneInfo->Id ) * 31 ) & 255, 0, 255).ToFColor(true);
+		Color = FLinearColor::MakeFromHSV8(( ( SubjectPrimitiveId + LightSceneInfo->Id.GetIndex() ) * 31 ) & 255, 0, 255).ToFColor(true);
 	}
 
 	// Render the wireframe for the frustum derived from ReceiverMatrix.
@@ -1776,7 +1880,7 @@ FMatrix FProjectedShadowInfo::GetScreenToShadowMatrix(const FSceneView& View, ui
 		// Transform the post projection space position into translated world space
 		// Translated world space is normal world space translated to the view's origin, 
 		// Which prevents floating point imprecision far from the world origin.
-		View.ViewMatrices.GetInvTranslatedViewProjectionMatrix() *
+		View.ViewMatrices.GetClipToTranslatedWorld() *
 		FTranslationMatrix(-View.ViewMatrices.GetPreViewTranslation());
 
 	FMatrix ShadowMapDependentTransform =
@@ -1799,9 +1903,7 @@ FMatrix FProjectedShadowInfo::GetScreenToShadowMatrix(const FSceneView& View, ui
 				)
 			);
 	
-	// Checking the Aspects is a workaround for editor windows or scene captures where View.bIsMobileMultiViewEnabled
-	// is false but shaders have been compiled with MOBILE_MULTI_VIEW enabled.
-	if (View.bIsMobileMultiViewEnabled || View.Aspects.IsMobileMultiViewEnabled())
+	if (View.UsesMobileMultiViewShaders())
 	{
 		// In Multiview, we split ViewDependentTransform out into ViewUniformShaderParameters.MobileMultiviewShadowTransform
 		// So we can multiply it later in shader.
@@ -2093,13 +2195,12 @@ void FSceneRenderer::RenderShadowProjections(
 	for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
 	{
 		const FViewInfo& View = Views[ViewIndex];
-		const bool bIsInstancedStereoBypassed = View.bIsInstancedStereoEnabled && !View.bIsMobileMultiViewEnabled && IStereoRendering::IsStereoEyeView(View);
-		if ((!bIsInstancedStereoBypassed && !View.ShouldRenderView()) || (bSubPixelShadow && !HairStrands::HasViewHairStrandsData(View)))
+		const bool bIsInstancedStereo = View.IsInstancedStereo();
+		if ((!bIsInstancedStereo && !View.ShouldRenderView()) || (bSubPixelShadow && !HairStrands::HasViewHairStrandsData(View)))
 		{
 			continue;
 		}
 		const FExclusiveDepthStencil ExclusiveDepthStencil = FExclusiveDepthStencil::DepthRead_StencilWrite;
-
 		View.BeginRenderView();
 
 		// Sanity check
@@ -2227,7 +2328,6 @@ void FSceneRenderer::RenderShadowProjections(
 	if (ScreenShadowMaskTexture && DistanceFieldShadows.Num() > 0)
 	{
 		RDG_EVENT_SCOPE_STAT(GraphBuilder, DistanceFieldShadows, "DistanceFieldShadows");
-		RDG_GPU_STAT_SCOPE(GraphBuilder, DistanceFieldShadows);
 
 		// Distance field shadows need to be renderer last as they blend over far shadow cascades.
 		for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
@@ -2255,6 +2355,7 @@ void FSceneRenderer::RenderShadowProjections(
 							SceneTextures,
 							ScreenShadowMaskTexture,
 							View,
+							ViewIndex,
 							ScissorRect,
 							bProjectingForForwardShading);
 					}
@@ -2273,7 +2374,6 @@ void FSceneRenderer::BeginAsyncDistanceFieldShadowProjections(FRDGBuilder& Graph
 	if (!!GDFShadowAsyncCompute && ViewFamily.EngineShowFlags.DynamicShadows && GetShadowQuality() > 0 && ProjectedDistanceFieldShadows.Num() > 0)
 	{
 		RDG_EVENT_SCOPE_STAT(GraphBuilder, DistanceFieldShadows, "DistanceFieldShadows");
-		RDG_GPU_STAT_SCOPE(GraphBuilder, DistanceFieldShadows);
 
 		for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
 		{
@@ -2307,7 +2407,9 @@ void FDeferredShadingSceneRenderer::CollectLightForTranslucencyLightingVolumeInj
 	const FLightSceneInfo* LightSceneInfo,
 	bool bSupportShadowMaps,
 	FTranslucentLightInjectionCollector& Collector)
-{	
+{
+	FLightGridSceneExtension& LightGridExtension = Scene->GetExtension<FLightGridSceneExtension>();
+
 	bool bInjectedShadowedLight = false;
 	if (bSupportShadowMaps)
 	{
@@ -2335,7 +2437,9 @@ void FDeferredShadingSceneRenderer::CollectLightForTranslucencyLightingVolumeInj
 						const FViewInfo* DependentView = ProjectedShadowInfo->DependentView;
 						if (DependentView == nullptr || DependentView == &View)
 						{
-							Collector.AddLightForInjection(View, ViewIndex, VisibleLightInfos, *LightSceneInfo, ProjectedShadowInfo);
+							FLightGridSceneExtension::FViewData* LightGridViewData = LightGridExtension.GetViewData(View);
+
+							Collector.AddLightForInjection(View, ViewIndex, LightGridViewData, VisibleLightInfos, *LightSceneInfo, ProjectedShadowInfo);
 							bInjectedShadowedLight = true;
 						}
 					}
@@ -2352,7 +2456,9 @@ void FDeferredShadingSceneRenderer::CollectLightForTranslucencyLightingVolumeInj
 			FViewInfo& View = Views[ViewIndex];
 			if (View.IsPrimarySceneView() && LightSceneInfo->ShouldRenderLight(View))
 			{
-				Collector.AddLightForInjection(View, ViewIndex, VisibleLightInfos, *LightSceneInfo);
+				FLightGridSceneExtension::FViewData* LightGridViewData = LightGridExtension.GetViewData(View);
+
+				Collector.AddLightForInjection(View, ViewIndex, LightGridViewData, VisibleLightInfos, *LightSceneInfo);
 			}
 		}
 	}
@@ -2371,7 +2477,6 @@ void FDeferredShadingSceneRenderer::RenderDeferredShadowProjections(
 	SCOPED_NAMED_EVENT(FDeferredShadingSceneRenderer_RenderShadowProjections, FColor::Emerald);
 	SCOPE_CYCLE_COUNTER(STAT_ProjectedShadowDrawTime);
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, ShadowProjection, "ShadowProjectionOnOpaque");
-	RDG_GPU_STAT_SCOPE(GraphBuilder, ShadowProjection);
 
 	const bool bProjectingForForwardShading = false;
 	const bool bIsGBufferInput = ScreenShadowMaskTexture != nullptr;
@@ -2419,12 +2524,10 @@ void FMobileSceneRenderer::RenderModulatedShadowProjections(FRHICommandList& RHI
 	SCOPE_CYCLE_COUNTER(STAT_ProjectedShadowDrawTime);
 
 	RHI_BREADCRUMB_EVENT_STAT(RHICmdList, ShadowProjection, "ShadowProjectionOnOpaque");
-	SCOPED_GPU_STAT(RHICmdList, ShadowProjection);
 
 	// render shadowmaps for relevant lights.
-	for (auto LightIt = Scene->Lights.CreateConstIterator(); LightIt; ++LightIt)
+	for (const FLightSceneInfoCompact& LightSceneInfoCompact : Scene->Lights)
 	{
-		const FLightSceneInfoCompact& LightSceneInfoCompact = *LightIt;
 		const FLightSceneInfo* LightSceneInfo = LightSceneInfoCompact.LightSceneInfo;
 		const FLightSceneProxy* LightSceneProxy = LightSceneInfo->Proxy;
 
@@ -2459,6 +2562,31 @@ void FMobileSceneRenderer::RenderModulatedShadowProjections(FRHICommandList& RHI
 	}
 }
 
+void FMobileSceneRenderer::ClearMobileScreenSpaceShadows(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FLightSceneProxy* LightSceneProxy, FRDGTextureRef ScreenShadowMaskTexture)
+{
+	FRenderTargetParameters* ClearPassParameters = GraphBuilder.AllocParameters<FRenderTargetParameters>();
+	ClearPassParameters->RenderTargets[0] = FRenderTargetBinding(ScreenShadowMaskTexture, ERenderTargetLoadAction::ENoAction);
+
+	GraphBuilder.AddPass(
+		RDG_EVENT_NAME("ScreenSpaceShadowMaskClearQuad"),
+		ClearPassParameters,
+		ERDGPassFlags::Raster,
+		[&View, LightSceneProxy](FRHICommandList& RHICmdList)
+		{
+			FIntRect ScissorRect;
+			if (!LightSceneProxy->GetScissorRect(ScissorRect, View, View.ViewRect))
+			{
+				ScissorRect = View.ViewRect;
+			}
+
+			if (ScissorRect.Min.X < ScissorRect.Max.X && ScissorRect.Min.Y < ScissorRect.Max.Y)
+			{
+				RHICmdList.SetViewport(ScissorRect.Min.X, ScissorRect.Min.Y, 0.0f, ScissorRect.Max.X, ScissorRect.Max.Y, 1.0f);
+				DrawClearQuad(RHICmdList, true, FLinearColor(1, 1, 1, 1), false, 0, false, 0);
+			}
+		});
+}
+
 void FMobileSceneRenderer::RenderMobileScreenSpaceShadows(FRDGBuilder& GraphBuilder, FIntPoint Extent, FRDGTextureRef ScreenShadowMaskTexture)
 {
 	static auto* ContactShadowsCVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.ContactShadows"));
@@ -2472,9 +2600,8 @@ void FMobileSceneRenderer::RenderMobileScreenSpaceShadows(FRDGBuilder& GraphBuil
 	RDG_RHI_EVENT_SCOPE(GraphBuilder, RenderMobileScreenSpaceShadows);
 
 	const FMinimalSceneTextures& SceneTextures = GetActiveSceneTextures();
-	for (auto LightIt = Scene->Lights.CreateConstIterator(); LightIt; ++LightIt)
+	for (const FLightSceneInfoCompact& LightSceneInfoCompact : Scene->Lights)
 	{
-		const FLightSceneInfoCompact& LightSceneInfoCompact = *LightIt;
 		const FLightSceneInfo* LightSceneInfo = LightSceneInfoCompact.LightSceneInfo;
 
 		const FVisibleLightInfo& VisibleLightInfo = VisibleLightInfos[LightSceneInfo->Id];
@@ -2498,20 +2625,21 @@ FRDGTextureRef FMobileSceneRenderer::RenderMobileShadowProjections(FRDGBuilder& 
 	
 	FRDGTextureDesc TargetDesc = FRDGTextureDesc::CreateRenderTargetTextureDesc(Extent, PF_B8G8R8A8, FClearValueBinding::White, TexCreate_RenderTargetable | TexCreate_ShaderResource, bIsMobileMultiView);
 	FRDGTextureRef ScreenShadowMaskTexture = GraphBuilder.CreateTexture(TargetDesc, TEXT("ScreenSpaceShadowMaskTextureMobile"));
+
+	ScreenShadowMaskTexture->EncloseVisualizeExtent(FamilySize);
 	
 	const FMinimalSceneTextures& SceneTextures = GetActiveSceneTextures();
-	for (auto LightIt = Scene->Lights.CreateConstIterator(); LightIt; ++LightIt)
+	for (const FLightSceneInfoCompact& LightSceneInfoCompact : Scene->Lights)
 	{
-		const FLightSceneInfoCompact& LightSceneInfoCompact = *LightIt;
 		const FLightSceneInfo* LightSceneInfo = LightSceneInfoCompact.LightSceneInfo;
 
 		const FVisibleLightInfo& VisibleLightInfo = VisibleLightInfos[LightSceneInfo->Id];
 		const FLightSceneProxy* LightSceneProxy = LightSceneInfo->Proxy;
 
-		const bool bProjectingForForwardShading = true;
+		const bool bProjectingForForwardShading = !(IsMobileDeferredShadingEnabled(ShaderPlatform) && LightSceneProxy->GetLightType() == LightType_Point);
 
-		// Local light shadows don't render to shadow mask texture on mobile deferred
-		if (LightSceneProxy->GetLightType() == LightType_Directional || !IsMobileDeferredShadingEnabled(ShaderPlatform))
+		// Other than point light, local light shadows don't render to shadow mask texture on mobile deferred
+		if (LightSceneProxy->GetLightType() == LightType_Directional || LightSceneProxy->GetLightType() == LightType_Point || !IsMobileDeferredShadingEnabled(ShaderPlatform))
 		{
 			RenderShadowProjections(GraphBuilder, SceneTextures,
 				ScreenShadowMaskTexture,

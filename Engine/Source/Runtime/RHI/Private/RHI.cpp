@@ -36,13 +36,6 @@ IMPLEMENT_MODULE(FDefaultModuleImpl, RHI);
 
 /** RHI Logging. */
 DEFINE_LOG_CATEGORY(LogRHI);
-CSV_DEFINE_CATEGORY(RHI, true);
-
-#if UE_BUILD_SHIPPING
-CSV_DEFINE_CATEGORY(DrawCall, false);
-#else
-CSV_DEFINE_CATEGORY(DrawCall, true);
-#endif
 
 IMPLEMENT_TYPE_LAYOUT(FRHIUniformBufferLayoutInitializer);
 IMPLEMENT_TYPE_LAYOUT(FRHIUniformBufferResourceInitializer);
@@ -83,7 +76,7 @@ static FAutoConsoleCommandWithWorldAndArgs CVarRHISetGPUCaptureOptions(
 		}
 		else
 		{
-			UE_LOG(LogRHI, Display, TEXT("Usage: r.RHISetGPUCaptureOptions 0 or r.RHISetGPUCaptureOptions 1"));
+			UE_LOGF(LogRHI, Display, "Usage: r.RHISetGPUCaptureOptions 0 or r.RHISetGPUCaptureOptions 1");
 		}
 	})
 );
@@ -128,18 +121,13 @@ const FClearValueBinding FClearValueBinding::White(FLinearColor(1.0f, 1.0f, 1.0f
 const FClearValueBinding FClearValueBinding::Transparent(FLinearColor(0.0f, 0.0f, 0.0f, 0.0f));
 const FClearValueBinding FClearValueBinding::DepthOne(1.0f, 0);
 const FClearValueBinding FClearValueBinding::DepthZero(0.0f, 0);
-const FClearValueBinding FClearValueBinding::DepthNear((float)ERHIZBuffer::NearPlane, 0);
-const FClearValueBinding FClearValueBinding::DepthFar((float)ERHIZBuffer::FarPlane, 0);
+const FClearValueBinding FClearValueBinding::DepthNear(1.0f, 0);
+const FClearValueBinding FClearValueBinding::DepthFar(0.0f, 0);
 const FClearValueBinding FClearValueBinding::Green(FLinearColor(0.0f, 1.0f, 0.0f, 1.0f));
 // Note: this is used as the default normal for DBuffer decals.  It must decode to a value of 0 in DecodeDBufferData.
 const FClearValueBinding FClearValueBinding::DefaultNormal8Bit(FLinearColor(128.0f / 255.0f, 128.0f / 255.0f, 128.0f / 255.0f, 1.0f));
 
 #if HAS_GPU_STATS
-
-	FRHIDrawStatsCategory::FRHIDrawStatsCategory()
-		: Name(NAME_None)
-		, Index(-1)
-	{}
 
 	FRHIDrawStatsCategory::FRHIDrawStatsCategory(FName InName)
 		: Name(InName)
@@ -165,6 +153,39 @@ const FClearValueBinding FClearValueBinding::DefaultNormal8Bit(FLinearColor(128.
 		// Lazy init the manager on first use.
 		static FManager Manager;
 		return Manager;
+	}
+
+	void FRHIDrawStatsCategory::FManager::AccumulateFrameStats(FDrawCounts const& NewCounts)
+	{
+		// Update the current counts using the maximum over the update period
+		for (int32 GPUIndex = 0; GPUIndex < CurrentCounts.Num(); ++GPUIndex)
+		{
+			FDrawCountsPerGPU      & Dst = CurrentCounts[GPUIndex];
+			FDrawCountsPerGPU const& Src = NewCounts[GPUIndex];
+
+			for (int32 CategoryIndex = 0; CategoryIndex < Src.Num(); ++CategoryIndex)
+			{
+				Dst[CategoryIndex] = FMath::Max(Dst[CategoryIndex], Src[CategoryIndex]);
+			}
+		}
+
+		// Only copy the display counters every half second keep things more stable.
+		constexpr float TimeoutSeconds = 0.5;
+		static double LastTime = 0.0;
+		double CurrentTime = FPlatformTime::Seconds();
+
+		if (CurrentTime - LastTime > TimeoutSeconds)
+		{
+			LastTime = CurrentTime;
+
+			{
+				FScopeLock Lock(&DisplayCountsCS);
+				DisplayCounts = CurrentCounts;
+			}
+			
+			// Reset the counts to zero
+			CurrentCounts = {};
+		}
 	}
 
 #endif
@@ -373,7 +394,7 @@ void FDepthStencilStateInitializerRHI::FromString(const FStringView& InSrc)
 
 FString FBlendStateInitializerRHI::ToString() const
 {
-	FString Result = TEXT("<");
+	FString Result = "<";
 	for (int32 Index = 0; Index < MaxSimultaneousRenderTargets; Index++)
 	{
 		Result += RenderTargets[Index].ToString();
@@ -626,7 +647,7 @@ static FAutoConsoleCommandWithWorldArgsAndOutputDevice GDumpRHIResourceCountsCmd
 	}
 
 	FBufferedOutputDevice BufferedOutput;
-	FName CategoryName(TEXT("RHIResources"));
+	FName CategoryName("RHIResources");
 
 	BufferedOutput.CategorizedLogf(CategoryName, ELogVerbosity::Log, TEXT("RHIResource Counts"));
 
@@ -664,6 +685,7 @@ namespace RHIInternal
 		bool bDS = false;
 		bool bUAV = false;
 		bool bRTAS = false;
+		bool bReserved = false;
 		bool bHasFlags = false;
 
 		FString GetString()
@@ -708,6 +730,11 @@ namespace RHIInternal
 			if (bRTAS)
 			{
 				FlagsString += bHasFlag ? " | RTAS" : "RTAS";
+				bHasFlag = true;
+			}
+			if (bReserved)
+			{
+				FlagsString += bHasFlag ? " | Reserved" : "Reserved";
 				bHasFlag = true;
 			}
 			return FlagsString;
@@ -807,15 +834,17 @@ namespace RHIInternal
 			Flags.bDS = EnumHasAnyFlags(Texture->GetFlags(), TexCreate_DepthStencilTargetable);
 			Flags.bUAV = EnumHasAnyFlags(Texture->GetFlags(), TexCreate_UAV);
 			Flags.bStreaming = EnumHasAnyFlags(Texture->GetFlags(), TexCreate_Streamable);
+			Flags.bReserved = EnumHasAnyFlags(Texture->GetFlags(), TexCreate_ReservedResource);
 		}
 		else if (Resource.ResourceInfo.Type == RRT_Buffer)
 		{
 			FRHIBuffer* Buffer = (FRHIBuffer*)Resource.Resource;
 			Flags.bUAV = EnumHasAnyFlags((EBufferUsageFlags)Buffer->GetUsage(), BUF_UnorderedAccess);
 			Flags.bRTAS = EnumHasAnyFlags((EBufferUsageFlags)Buffer->GetUsage(), BUF_AccelerationStructure);
+			Flags.bReserved = EnumHasAnyFlags((EBufferUsageFlags)Buffer->GetUsage(), BUF_ReservedResource);
 		}
 
-		Flags.bHasFlags = Flags.bResident || Flags.bMarkedForDelete || Flags.bTransient || Flags.bStreaming || Flags.bRT || Flags.bDS || Flags.bUAV || Flags.bRTAS;
+		Flags.bHasFlags = Flags.bResident || Flags.bMarkedForDelete || Flags.bTransient || Flags.bStreaming || Flags.bRT || Flags.bDS || Flags.bUAV || Flags.bRTAS || Flags.bReserved;
 		return Flags;
 	}
 }
@@ -867,7 +896,7 @@ void RHIDumpResourceMemory(const FString& NameFilter, ERHIResourceType TypeFilte
 	RHIInternal::GetTrackedResourcesInternal(NameFilter, TypeFilter, TransientFilter, Resources, NumberOfResourcesToShow, TotalResourcesWithInfo, TotalTrackedResources, TotalTrackedResourceSize, TotalTrackedTransientResourceSize);
 	const int32 NumberOfResourcesBeforeNumberFilter = Resources.Num();
 
-	FName CategoryName(TEXT("RHIResources"));
+	FName CategoryName("RHIResources");
 
 	if (bOutputToCSVFile)
 	{
@@ -1082,11 +1111,6 @@ void RHIDumpResourceMemoryToCSV()
 
 #endif // RHI_ENABLE_RESOURCE_INFO
 
-static_assert(ERHIZBuffer::FarPlane != ERHIZBuffer::NearPlane, "Near and Far planes must be different!");
-static_assert((int32)ERHIZBuffer::NearPlane == 0 || (int32)ERHIZBuffer::NearPlane == 1, "Invalid Values for Near Plane, can only be 0 or 1!");
-static_assert((int32)ERHIZBuffer::FarPlane == 0 || (int32)ERHIZBuffer::FarPlane == 1, "Invalid Values for Far Plane, can only be 0 or 1");
-
-
 /**
  * RHI configuration settings.
  */
@@ -1102,56 +1126,6 @@ static TAutoConsoleVariable<int32> CVarGPUCrashOnOutOfMemory(
 	TEXT("Enable crash reporting on GPU OOM"),
 	ECVF_ReadOnly
 );
-
-FString GRHIBindlessConfiguration = TEXT("Disabled");
-static FAutoConsoleVariableRef CVarEnableBindless(
-	TEXT("rhi.Bindless"),
-	GRHIBindlessConfiguration,
-	TEXT("Set to Enabled to enable for all shader types. Set to RayTracing to restrict to Raytracing shaders."),
-	ECVF_ReadOnly
-);
-
-bool RHIGetShaderPlatformConfigurationInt(int32& OutSetting, FConfigCacheIni* Config, EShaderPlatform Platform, const TCHAR* SettingName)
-{
-	FStringBuilderBase CategoryName;
-	FDataDrivenShaderPlatformInfo::GetName(Platform).ToString(CategoryName);
-
-	if (CategoryName.Len() > 0)
-	{
-		CategoryName.InsertAt(0, TEXT("ShaderPlatformConfig "));
-		return Config->GetInt(*CategoryName, SettingName, OutSetting, GEngineIni);
-	}
-
-	return false;
-}
-
-bool RHIGetShaderPlatformConfigurationString(FString& OutSetting, FConfigCacheIni* Config, EShaderPlatform Platform, const TCHAR* SettingName)
-{
-	FStringBuilderBase CategoryName;
-
-#if WITH_EDITOR
-	if (FDataDrivenShaderPlatformInfo::GetIsPreviewPlatform(Platform))
-	{
-		// Get the runtime shader platform's category name via the format->platform conversion
-		// This is used to simulate "PREVIEW_USE_RUNTIME_VALUE" from DDSPI. A "ShaderPlatformConfig" system would provide this for us.
-		const FName ShaderFormat = FDataDrivenShaderPlatformInfo::GetShaderFormat(Platform);
-		const EShaderPlatform RuntimePlatform = ShaderFormatToLegacyShaderPlatform(ShaderFormat);
-		FDataDrivenShaderPlatformInfo::GetName(RuntimePlatform).ToString(CategoryName);
-	}
-	else
-#endif
-	{
-		FDataDrivenShaderPlatformInfo::GetName(Platform).ToString(CategoryName);
-	}
-
-	if (CategoryName.Len() > 0)
-	{
-		CategoryName.InsertAt(0, TEXT("ShaderPlatformConfig "));
-		return Config->GetString(*CategoryName, SettingName, OutSetting, GEngineIni);
-	}
-
-	return false;
-}
 
 TOptional<ERHIBindlessConfiguration> RHIGetForcedBindlessConfiguration()
 {
@@ -1191,51 +1165,6 @@ TOptional<ERHIBindlessConfiguration> RHIGetForcedBindlessConfiguration()
 	return TOptional<ERHIBindlessConfiguration>();
 }
 
-ERHIBindlessConfiguration RHIParseBindlessConfiguration(EShaderPlatform Platform, const FString& ConfigSettingString, const FString& CVarSettingString)
-{
-	if (!FDataDrivenShaderPlatformInfo::GetSupportsBindless(Platform))
-	{
-		return ERHIBindlessConfiguration::Disabled;
-	}
-
-	if (TOptional<ERHIBindlessConfiguration> ForcedConfig = RHIGetForcedBindlessConfiguration())
-	{
-		return ForcedConfig.GetValue();
-	}
-
-	ERHIBindlessConfiguration ConfigSetting = ERHIBindlessConfiguration::Disabled;
-	GetBindlessConfigurationFromString(ConfigSettingString, ConfigSetting);
-
-	ERHIBindlessConfiguration CVarSetting = ERHIBindlessConfiguration::Disabled;
-	GetBindlessConfigurationFromString(CVarSettingString, CVarSetting);
-
-	if (ConfigSetting == ERHIBindlessConfiguration::Disabled && CVarSetting == ERHIBindlessConfiguration::Disabled)
-	{
-		return ERHIBindlessConfiguration::Disabled;
-	}
-
-	// CVar should always take precedence over the config setting
-	return CVarSetting != ERHIBindlessConfiguration::Disabled ? CVarSetting : ConfigSetting;
-}
-
-static ERHIBindlessConfiguration DetermineRuntimeBindlessConfiguration(EShaderPlatform Platform, const TCHAR* ConfigName, const FString& CVarSetting)
-{
-	if (!FDataDrivenShaderPlatformInfo::GetSupportsBindless(Platform))
-	{
-		return ERHIBindlessConfiguration::Disabled;
-	}
-
-	FString ConfigSetting;
-	RHIGetShaderPlatformConfigurationString(ConfigSetting, GConfig, Platform, ConfigName);
-
-	return RHIParseBindlessConfiguration(Platform, ConfigSetting, CVarSetting);
-}
-
-ERHIBindlessConfiguration RHIGetRuntimeBindlessConfiguration(EShaderPlatform Platform)
-{
-	return DetermineRuntimeBindlessConfiguration(Platform, TEXT("BindlessConfiguration"), GRHIBindlessConfiguration);
-}
-
 // By default, read only states and UAV states are allowed to participate in state merging.
 ERHIAccess GRHIMergeableAccessMask = ERHIAccess::ReadOnlyMask | ERHIAccess::UAVMask;
 
@@ -1243,90 +1172,6 @@ ERHIAccess GRHIMergeableAccessMask = ERHIAccess::ReadOnlyMask | ERHIAccess::UAVM
 ERHIAccess GRHIMultiPipelineMergeableAccessMask = ERHIAccess::ReadOnlyExclusiveMask;
 
 ERHIAccess GRHIMultiSubresourceDiscardIntermediateAccess = ERHIAccess::SRVCompute;
-
-void FRHIDrawStats::Accumulate(FRHIDrawStats& Other)
-{
-	for (uint32 GPUIndex = 0; GPUIndex < GNumExplicitGPUsForRendering; ++GPUIndex)
-	{
-		FPerGPU& LeftGPU = GetGPU(GPUIndex);
-		FPerGPU& RightGPU = Other.GetGPU(GPUIndex);
-
-		for (int32 CategoryIndex = 0; CategoryIndex < NumCategories; ++CategoryIndex)
-		{
-			FPerCategory& LeftCategory = LeftGPU.Categories[CategoryIndex];
-			FPerCategory& RightCategory = RightGPU.Categories[CategoryIndex];
-
-			LeftCategory += RightCategory;
-		}
-	}
-}
-
-RHI_API void FRHIDrawStats::ProcessAsFrameStats()
-{
-#if HAS_GPU_STATS
-	// Only copy the display counters every half second keep things more stable.
-	constexpr float TimeoutSeconds = 0.5;
-
-	static double LastTime = 0.0;
-	double CurrentTime = FPlatformTime::Seconds();
-
-	bool bCopyDisplayFrames = false;
-	if (CurrentTime - LastTime > TimeoutSeconds)
-	{
-		LastTime = CurrentTime;
-		bCopyDisplayFrames = true;
-	}
-
-	FRHIDrawStatsCategory::FManager& Manager = FRHIDrawStatsCategory::GetManager();
-#endif
-
-	// Summed stats across all GPUs
-	FPerCategory Total = {};
-	TStaticArray<FPerCategory, FRHIDrawStats::NumCategories> TotalPerCategory;
-	FMemory::Memzero(TotalPerCategory);
-
-	for (int32 GPUIndex = 0; GPUIndex < MAX_NUM_GPUS; ++GPUIndex)
-	{
-		FPerCategory TotalPerGPU = {};
-		for (int32 CategoryIndex = 0; CategoryIndex < FRHIDrawStats::NumCategories; ++CategoryIndex)
-		{
-			FPerCategory& Category = GPUs[GPUIndex].Categories[CategoryIndex];
-
-			TotalPerCategory[CategoryIndex] += Category;
-			TotalPerGPU                     += Category;
-			Total                           += Category;
-
-#if HAS_GPU_STATS
-			if (bCopyDisplayFrames && CategoryIndex < Manager.NumCategory)
-			{
-				Manager.DisplayCounts[CategoryIndex][GPUIndex] = Category.Draws;
-			}
-#endif // HAS_GPU_STATS
-		}
-		
-		GNumDrawCallsRHI      [GPUIndex] = TotalPerGPU.Draws;
-		GNumPrimitivesDrawnRHI[GPUIndex] = TotalPerGPU.GetTotalPrimitives();
-	}
-
-	// Multi-GPU support : CSV stats do not support MGPU yet. We're summing the totals across all GPUs here.
-	CSV_CUSTOM_STAT(RHI, DrawCalls      , int32(Total.Draws               ), ECsvCustomStatOp::Set);
-	CSV_CUSTOM_STAT(RHI, PrimitivesDrawn, int32(Total.GetTotalPrimitives()), ECsvCustomStatOp::Set);
-
-#if HAS_GPU_STATS
-	SET_DWORD_STAT(STAT_RHITriangles         , Total.Triangles);
-	SET_DWORD_STAT(STAT_RHILines             , Total.Lines    );
-	SET_DWORD_STAT(STAT_RHIDrawPrimitiveCalls, Total.Draws    );
-
-	#if CSV_PROFILER_STATS
-	for (int32 CategoryIndex = 0; CategoryIndex < Manager.NumCategory; ++CategoryIndex)
-	{
-		FCsvProfiler::RecordCustomStat(Manager.Array[CategoryIndex]->Name, CSV_CATEGORY_INDEX(DrawCall), int32(TotalPerCategory[CategoryIndex].Draws), ECsvCustomStatOp::Set);
-	}
-	#endif
-#endif // HAS_GPU_STATS
-
-	Reset();
-}
 
 //
 // The current shader platform.
@@ -1367,6 +1212,32 @@ bool IsRHIDeviceApple()
 {
     check(GRHIVendorId != 0);
     return GRHIVendorId == (uint32) EGpuVendorId::Apple;
+}
+
+EGpuVendorId GetRHIDeviceVendorId()
+{
+	if (IsRHIDeviceAMD())
+	{
+		return EGpuVendorId::Amd;
+	}
+	if (IsRHIDeviceIntel())
+	{
+		return EGpuVendorId::Intel;
+	}
+	if (IsRHIDeviceNVIDIA())
+	{
+		return EGpuVendorId::Nvidia;
+	}
+	if (IsRHIDeviceQualcomm())
+	{
+		return EGpuVendorId::Qualcomm;
+	}
+	if (IsRHIDeviceApple())
+	{
+		return EGpuVendorId::Apple;
+	}
+
+	return EGpuVendorId::Unknown;
 }
 
 uint32 RHIGetMetalShaderLanguageVersion(const FStaticShaderPlatform Platform)
@@ -1427,15 +1298,6 @@ bool RHIGetPreviewFeatureLevel(ERHIFeatureLevel::Type& PreviewFeatureLevelOUT)
 		return false;
 	}
 	return true;
-}
-
-EPixelFormat RHIPreferredPixelFormatHint(EPixelFormat PreferredPixelFormat)
-{
-	if (GDynamicRHI)
-	{
-		return GDynamicRHI->RHIPreferredPixelFormatHint(PreferredPixelFormat);
-	}
-	return PreferredPixelFormat;
 }
 
 int32 RHIGetPreferredClearUAVRectPSResourceType(const FStaticShaderPlatform Platform)

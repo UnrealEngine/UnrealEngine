@@ -172,7 +172,7 @@ FString UNearestNeighborModelInstance::CheckCompatibility(USkeletalMeshComponent
 		ErrorText += "\n";
 		if (LogIssues)
 		{
-			UE_LOG(LogNearestNeighborModel, Error, TEXT("ML Deformer '%s' isn't compatible with Skeletal Mesh '%s'.\nReason(s):\n%s"), 
+			UE_LOGF(LogNearestNeighborModel, Error, "ML Deformer '%ls' isn't compatible with Skeletal Mesh '%ls'.\nReason(s):\n%ls", 
 				*Model->GetDeformerAsset()->GetName(), 
 				*SkelMesh->GetName(), 
 				*ErrorText);
@@ -202,7 +202,7 @@ FString UNearestNeighborModelInstance::CheckCompatibility(USkeletalMeshComponent
 		ErrorText += InputErrorString + "\n";
 		if (LogIssues && Model->GetDeformerAsset())
 		{
-			UE_LOG(LogNearestNeighborModel, Error, TEXT("Deformer '%s': %s"), *(Model->GetDeformerAsset()->GetName()), *InputErrorString);
+			UE_LOGF(LogNearestNeighborModel, Error, "Deformer '%ls': %ls", *(Model->GetDeformerAsset()->GetName()), *InputErrorString);
 		}
 	}
 

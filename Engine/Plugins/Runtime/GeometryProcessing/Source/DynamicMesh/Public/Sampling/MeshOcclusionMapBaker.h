@@ -25,7 +25,7 @@ ENUM_CLASS_FLAGS(EOcclusionMapType);
 class FMeshOcclusionMapBaker : public FMeshImageBaker
 {
 public:
-	virtual ~FMeshOcclusionMapBaker() {}
+	virtual ~FMeshOcclusionMapBaker() = default;
 
 	//
 	// Inputs

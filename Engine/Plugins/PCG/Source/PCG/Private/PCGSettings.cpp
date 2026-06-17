@@ -5,14 +5,17 @@
 #include "PCGComponent.h"
 #include "PCGContext.h"
 #include "PCGCustomVersion.h"
+#include "PCGDynamicPins.h"
 #include "PCGEdge.h"
 #include "PCGGraph.h"
 #include "PCGModule.h"
+#include "PCGNode.h"
 #include "PCGPin.h"
 #include "PCGSubgraph.h"
 #include "PCGSubsystem.h"
 #include "Elements/PCGAddTag.h"
 #include "Helpers/PCGHelpers.h"
+#include "Helpers/PCGPropertyHelpers.h"
 #include "Helpers/PCGSettingsHelpers.h"
 #include "Metadata/Accessors/IPCGAttributeAccessor.h"
 #include "Metadata/Accessors/PCGAttributeAccessorHelpers.h"
@@ -28,6 +31,7 @@
 
 #if WITH_EDITOR
 #include "Editor.h"
+#include "Engine/Texture.h"
 #include "Hash/PCGSettingsHashContext.h"
 #endif
 
@@ -91,9 +95,21 @@ private:
 	const UPCGSettings* PCGSettings = nullptr;
 };
 
+#if WITH_EDITOR
+FPCGNodeThumbnailProxy FPCGNodeThumbnailProxy::FromAssetPath(const FSoftObjectPath& InAssetPath)
+{
+	return FPCGNodeThumbnailProxy{FTextureType{TInPlaceType<FSoftObjectPath>(), InAssetPath}};
+}
+
+FPCGNodeThumbnailProxy FPCGNodeThumbnailProxy::FromTexture(const UTexture* InTexture)
+{
+	return FPCGNodeThumbnailProxy{FTextureType{TInPlaceType<const UTexture*>(), InTexture}};
+}
+#endif // WITH_EDITOR
+
 FString FPCGSettingsOverridableParam::GetPropertyPath() const
 {
-	return FString::JoinBy(Properties, PCGSettings::PropertyPathSeparator, [](const FProperty* InProperty) { return InProperty ? InProperty->GetAuthoredName() : FString(); });
+	return FString::JoinBy(PropertiesNames, PCGSettings::PropertyPathSeparator, [](const FName InName) { return InName.ToString(); });
 }
 
 bool FPCGSettingsOverridableParam::IsHardReferenceOverride() const
@@ -213,9 +229,42 @@ void UPCGSettingsInterface::SetEnabled(bool bInEnabled)
 	}
 }
 
+bool UPCGSettingsInterface::SetDebugged(bool bInDebugged)
+{
+	if (bDebug == bInDebugged)
+	{
+		return false;
+	}
+
+	Modify(/*bAlwaysMarkDirty=*/false);
+	bDebug = bInDebugged;
+
+#if WITH_EDITOR
+	if (UPCGSettings* Settings = GetSettings())
+	{
+		const EPCGChangeType ChangeType = Settings->GetChangeTypeForProperty(GET_MEMBER_NAME_CHECKED(UPCGSettingsInterface, bDebug));
+		OnSettingsChangedDelegate.Broadcast(Settings, ChangeType);
+	}
+#endif
+
+	return true;
+}
+
+#if WITH_EDITOR
+void UPCGSettingsInterface::SetTemporaryManualEditingEnabled(const bool bInEnabled)
+{
+	bTemporaryManualEditingEnabled = bInEnabled;
+}
+
+void UPCGSettingsInterface::SetMarkedForManualEditing(const bool bInMarked)
+{
+	bMarkedForManualEditing = bInMarked;
+}
+#endif // WITH_EDITOR
+
 uint32 UPCGSettings::GetTypeNameHash() const
 {
-	return GetTypeHash(GetClass()->GetFName());
+	return GetTypeHash(GetClass()->GetName());
 }
 
 bool UPCGSettings::operator==(const UPCGSettings& Other) const
@@ -285,6 +334,24 @@ void UPCGSettings::PostEditUndo()
 
 	Super::PostEditUndo();
 }
+
+FPCGAssetCachedPins UPCGSettings::BuildCachedPins() const
+{
+	FPCGAssetCachedPins Pins;
+	Pins.bHasCachedPins = true;
+	Pins.InputPins = InputPinProperties();
+	Pins.OutputPins = OutputPinProperties();
+
+	return Pins;
+}
+
+void UPCGSettings::PreSave(FObjectPreSaveContext ObjectSaveContext)
+{
+	Super::PreSave(ObjectSaveContext);
+
+	// Update cached pins - note that we need to cache pins only for asset-level settings. Otherwise, make them always empty.
+	CachedPins = IsAsset() ? BuildCachedPins() : FPCGAssetCachedPins();
+}
 #endif // WITH_EDITOR
 
 void UPCGSettings::AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const
@@ -316,6 +383,11 @@ void UPCGSettings::PostLoad()
 		bDebug = ExecutionMode_DEPRECATED == EPCGSettingsExecutionMode::Debug;
 		ExecutionMode_DEPRECATED = EPCGSettingsExecutionMode::Enabled;
 	}
+
+	if (FPCGModule::IsCPUOnlyExecution())
+	{
+		bExecuteOnGPU = false;
+	}
 #endif
 
 	CacheCrc();
@@ -327,6 +399,7 @@ void UPCGSettings::PostInitProperties()
 
 #if WITH_EDITOR
 	InitializeCachedOverridableParams();
+	OnSettingsChangedDelegate.AddUObject(this, &UPCGSettings::OnSettingsChanged);
 #endif //WITH_EDITOR
 
 	InitializeOverriddenSettingsPropertyBag();
@@ -490,8 +563,8 @@ void UPCGSettings::FillOverridableParamsPins(TArray<FPCGPinProperties>& OutPins)
 		if (*PinType != EPCGDataType::Param)
 		{
 			const FString ParamsName = PCGPinConstants::DefaultParamsLabel.ToString();
-			UE_LOG(LogPCG, Error, TEXT("[%s-%s] While adding pin '%s', another pin '%s' was found with invalid type (type must be Attribute Set). "
-				"Rename or remove this pin to allow an override pin to be added automatically."),
+			UE_LOGF(LogPCG, Error, "[%ls-%ls] While adding pin '%ls', another pin '%ls' was found with invalid type (type must be Attribute Set). "
+				"Rename or remove this pin to allow an override pin to be added automatically.",
 				*GraphName, *NodeName, *ParamsName, *ParamsName);
 		}
 	}
@@ -502,7 +575,7 @@ void UPCGSettings::FillOverridableParamsPins(TArray<FPCGPinProperties>& OutPins)
 		ParamPin.SetOverrideOrUserParamPin();
 
 #if WITH_EDITOR
-		ParamPin.Tooltip = LOCTEXT("GlobalParamPinTooltip", "Atribute Set containing multiple parameters to override. Names must match perfectly.");
+		ParamPin.Tooltip = LOCTEXT("GlobalParamPinTooltipV2", "Attribute Set containing multiple parameters to override. Names must match perfectly.");
 #endif // WITH_EDITOR
 	}
 
@@ -515,8 +588,8 @@ void UPCGSettings::FillOverridableParamsPins(TArray<FPCGPinProperties>& OutPins)
 			if (PCGSettings::CVarWarnOverridePinsCollideWithInputPins.GetValueOnAnyThread())
 			{
 				const FString ParamsName = OverridableParam.Label.ToString();
-				UE_LOG(LogPCG, Warning, TEXT("[%s-%s] While automatically adding override pins, an existing pin was found with conflicting name '%s'. "
-					"Rename or remove this pin to allow the automatic override pin to be added. Automatic override pin '%s' skipped."),
+				UE_LOGF(LogPCG, Warning, "[%ls-%ls] While automatically adding override pins, an existing pin was found with conflicting name '%ls'. "
+					"Rename or remove this pin to allow the automatic override pin to be added. Automatic override pin '%ls' skipped.",
 					*GraphName, *NodeName, *ParamsName, *ParamsName);
 			}
 			continue;
@@ -540,10 +613,13 @@ void UPCGSettings::FillOverridableParamsPins(TArray<FPCGPinProperties>& OutPins)
 				Tooltip = *TooltipPtr + TEXT("\n");
 			}
 
-			ParamPin.Tooltip = FText::Format(LOCTEXT("OverridableParamPinTooltip", "{0}Attribute type is \"{1}\" and its exact name is \"{2}\""),
+			const FText ContainerInfo = OverridableParam.NumContainers > 0 ? LOCTEXT("ContainerTooltip", " This is an array.") : FText{};
+
+			ParamPin.Tooltip = FText::Format(LOCTEXT("OverridableParamPinTooltip", "{0}Attribute type is \"{1}\" and its exact name is \"{2}\".{3}"),
 				FText::FromString(Tooltip),
 				FText::FromString(Property->GetCPPType()),
-				FText::FromString(OverridableParam.GetPropertyPath()));
+				FText::FromString(OverridableParam.GetPropertyPath()),
+				ContainerInfo);
 		}
 #endif // WITH_EDITOR
 	}
@@ -618,14 +694,12 @@ FPCGElementPtr UPCGSettings::GetElement() const
 {
 	if (!CachedElement)
 	{
-		CacheLock.Lock();
+		PCG::TScopeLock ScopeLock(CacheLock);
 
 		if (!CachedElement)
 		{
 			CachedElement = CreateElement();
 		}
-
-		CacheLock.Unlock();
 	}
 
 	return CachedElement;
@@ -734,7 +808,11 @@ bool UPCGSettings::CanEditChange(const FEditPropertyChain& InPropertyChain) cons
 	}
 
 	// If it is not marked edit const, properties that are not marked overridable or child properties explicitly marked non overridable are always editable.
-	if (!MemberProperty->HasMetaData(PCGObjectMetadata::Overridable) || Property->HasMetaData(PCGObjectMetadata::NotOverridable))
+	const bool bIsOverridable = MemberProperty->HasMetaData(PCGObjectMetadata::Overridable)
+		|| MemberProperty->HasMetaData(PCGObjectMetadata::OverridableCPUAndGPU)
+		|| MemberProperty->HasMetaData(PCGObjectMetadata::OverridableCPUAndGPUWithReadback);
+
+	if (!bIsOverridable || Property->HasMetaData(PCGObjectMetadata::NotOverridable))
 	{
 		return true;
 	}
@@ -768,6 +846,11 @@ void UPCGSettings::PostPaste()
 bool UPCGSettings::CanUseExecutionDependencyPinForCulling() const
 {
 	return HasExecutionDependencyPin();
+}
+
+bool UPCGSettings::CanUserEditTitle() const
+{
+	return !ShouldDrawNodeCompact();
 }
 
 void UPCGSettings::ApplyDeprecationBeforeUpdatePins(UPCGNode* InOutNode, TArray<TObjectPtr<UPCGPin>>& InputPins, TArray<TObjectPtr<UPCGPin>>& OutputPins)
@@ -873,7 +956,7 @@ void UPCGSettings::ApplyStructuralDeprecation(UPCGNode* InOutNode)
 
 		if (bAddedAddTagNodes)
 		{
-			UE_LOG(LogPCG, Log, TEXT("Tags applied to output detected. One or more 'Add Tags' node was created automatically to repliecate the previous behavior."));
+			UE_LOGF(LogPCG, Log, "Tags applied to output detected. One or more 'Add Tags' node was created automatically to repliecate the previous behavior.");
 		}
 	}
 }
@@ -981,16 +1064,19 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	const EPCGDataType LegacyResult = GetCurrentPinTypes(InPin);
 	if (LegacyResult != EPCGDataType::DeprecationSentinel)
 	{
-		UE_LOG(LogPCG, Warning, TEXT("Class '%s' implements `GetCurrentPinTypes` and not `GetCurrentPinTypesID`. Needs to be updated."), *GetClass()->GetName());
+		UE_LOGF(LogPCG, Warning, "Class '%ls' implements `GetCurrentPinTypes` and not `GetCurrentPinTypesID`. Needs to be updated.", *GetClass()->GetName());
 		return LegacyResult;
 	}
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	
-	if (HasDynamicPins() && InPin->IsOutputPin())
+
+	// @todo_pcg: investigate the nodes that still rely on this fallback (i.e. CustomHLSL kernels) and migrate them to IPCGDynamicPinsProvider.
+	// IPCGDynamicPinsProvider implementers store explicit pin types in their containers, so use the declared type directly.
+	// Other HasDynamicPins() nodes need their output type inferred from the first input pin's incident edges.
+	if (HasDynamicPins() && InPin->IsOutputPin() && !GetClass()->ImplementsInterface(UPCGDynamicPinsProvider::StaticClass()))
 	{
 		const UPCGNode* Node = Cast<const UPCGNode>(GetOuter());
 		const UPCGPin* FirstPin = Node && !Node->GetInputPins().IsEmpty() ? Node->GetInputPins()[0] : nullptr;
-		
+
 		if (FirstPin != nullptr && !FirstPin->Properties.IsAdvancedPin() && !FirstPin->Properties.IsDatalessPin())
 		{
 			const FPCGDataTypeIdentifier InputTypeUnion = GetTypeUnionIDOfIncidentEdges(FirstPin->Properties.Label);
@@ -1005,15 +1091,72 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 TArray<FPCGSettingsOverridableParam> UPCGSettings::GatherOverridableParams() const
 {
 	PCGSettingsHelpers::FPCGGetAllOverridableParamsConfig Config;
+	Config.bExtractArrays = true;
+	Config.MaxContainersNum = 1; // Do not support more than 1 container deep.
 	Config.bUseSeed = UseSeed();
-	Config.IncludeMetadataValues.Add(PCGObjectMetadata::Overridable);
-	Config.IncludeMetadataValues.Add(PCGObjectMetadata::OverridableCPUAndGPU);
-	Config.IncludeMetadataValues.Add(PCGObjectMetadata::OverridableCPUAndGPUWithReadback);
-	Config.ExcludeMetadataValues.Add(PCGObjectMetadata::NotOverridable);
+
+	Config.ShouldKeepPropertyFunc = [](const FProperty* InProperty, int32 Depth) -> bool
+	{
+		check(InProperty);
+		if (InProperty->HasMetaData(PCGObjectMetadata::Overridable)
+			|| InProperty->HasMetaData(PCGObjectMetadata::OverridableCPUAndGPU)
+			|| InProperty->HasMetaData(PCGObjectMetadata::OverridableCPUAndGPUWithReadback))
+		{
+			// All properties explicitly marked "Overridable" are overridable
+			return true;
+		}
+		else if (InProperty->HasMetaData(PCGObjectMetadata::NotOverridable))
+		{
+			// All properties explicitly marked "Not Overridable" are not overridable
+			return false;
+		}
+		else if (!InProperty->HasAnyPropertyFlags(CPF_Edit))
+		{
+			// Then for recursive structs, make sure to not take properties that are not editable.
+			return false;
+		}
+		else
+		{
+			// If we have none of that, we only allow overrides for nested properties.
+			return Depth > 0;
+		}
+	};
 
 	return PCGSettingsHelpers::GetAllOverridableParams(GetClass(), Config);
 }
+
+void UPCGSettings::CreateKernels(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter, TArray<UPCGComputeKernel*>& OutKernels, TArray<FPCGKernelEdge>& OutEdges) const
+{
+	CreateKernels(InOutContext, InObjectOuter, GetTypedOuter<UPCGNode>(), OutKernels, OutEdges);
+}
+
+bool UPCGSettings::DisplayExecuteOnGPUSettingCondition() const
+{
+	if (FPCGModule::IsCPUOnlyExecution())
+	{
+		return false;
+	}
+
+	return DisplayExecuteOnGPUSetting();
+}
+
+bool UPCGSettings::IsGPUFriendly(const FPCGPreConfiguredSettingsInfo* PreconfiguredInfo) const
+{
+	return DisplayExecuteOnGPUSetting() || GetType() == EPCGSettingsType::GPU;
+}
 #endif // WITH_EDITOR
+
+bool UPCGSettings::ShouldExecuteOnGPU() const
+{
+#if WITH_EDITOR
+	if (FPCGModule::IsCPUOnlyExecution())
+	{
+		return false;
+	}
+#endif
+
+	return bExecuteOnGPU;
+}
 
 void UPCGSettings::InitializeCachedOverridableParams(bool bReset)
 {
@@ -1031,9 +1174,9 @@ void UPCGSettings::InitializeCachedOverridableParams(bool bReset)
 		// Deprecation: Previously params labels were using the GetDisplayTextName, which is localized and will break existing pins.
 		// Now it will be the authored name, but we still need to make sure the pins are not broken. 
 		// For that matter, we will match names for properties between serialized and newly found ones. If their label don't match, we add the previous label as alias.
-		// FIXME: Should be depending on a version, but we can't do that as an hotfix.
+		// Also we keep a list of previously serialized labels. If we have an alias that is the same as one of those labels, it will also mark this label up for deprecation to rename and not breaking pins.
 		TMap<FString, FName> PropertyPathToLabel;
-
+		TSet<FName> PreUpdatedLabels;
 		if (!CachedOverridableParams.IsEmpty())
 		{
 			for (const FPCGSettingsOverridableParam& Param : CachedOverridableParams)
@@ -1043,8 +1186,8 @@ void UPCGSettings::InitializeCachedOverridableParams(bool bReset)
 					continue;
 				}
 
-				FString Path = FString::JoinBy(Param.PropertiesNames, PCGSettings::PropertyPathSeparator, [](const FName PropertyName) { return PropertyName.ToString();});
-				PropertyPathToLabel.Emplace(Path, Param.Label);
+				PropertyPathToLabel.Emplace(Param.GetPropertyPath(), Param.Label);
+				PreUpdatedLabels.Add(Param.Label);
 			}
 		}
 
@@ -1059,12 +1202,22 @@ void UPCGSettings::InitializeCachedOverridableParams(bool bReset)
 					continue;
 				}
 
-				FString Path = FString::JoinBy(Param.PropertiesNames, PCGSettings::PropertyPathSeparator, [](const FName PropertyName) { return PropertyName.ToString();});
+				const FString Path = Param.GetPropertyPath();
 				if (FName* OldLabel = PropertyPathToLabel.Find(Path))
 				{
 					if (*OldLabel != Param.Label)
 					{
 						Param.MapOfAliases.FindOrAdd(PCGSettings::DeprecationAliasIndex).Aliases.Emplace(*OldLabel);
+						continue;
+					}
+				}
+
+				for (const FName Alias : Param.GenerateAllPossibleAliases())
+				{
+					if (PreUpdatedLabels.Contains(Alias))
+					{
+						Param.MapOfAliases.FindOrAdd(PCGSettings::DeprecationAliasIndex).Aliases.Emplace(Alias);
+						break;
 					}
 				}
 			}
@@ -1081,7 +1234,7 @@ void UPCGSettings::InitializeCachedOverridableParams(bool bReset)
 
 		if (Param.PropertiesNames.IsEmpty())
 		{
-			UE_LOG(LogPCG, Error, TEXT("[InitializeCachedOverridableParams] %s one param is missing its property names, we cannot use this one as overridable param"), *GetName());
+			UE_LOGF(LogPCG, Error, "[InitializeCachedOverridableParams] %ls one param is missing its property names, we cannot use this one as overridable param", *GetName());
 			CachedOverridableParams.RemoveAt(i--);
 			continue;
 		}
@@ -1093,7 +1246,7 @@ void UPCGSettings::InitializeCachedOverridableParams(bool bReset)
 			
 			if (!Param.PropertyClass)
 			{
-				UE_LOG(LogPCG, Error, TEXT("[InitializeCachedOverridableParams] %s one param is missing its property class, we cannot use this one as overridable param"), *GetName());
+				UE_LOGF(LogPCG, Error, "[InitializeCachedOverridableParams] %ls one param is missing its property class, we cannot use this one as overridable param", *GetName());
 				CachedOverridableParams.RemoveAt(i--);
 				continue;
 			}
@@ -1101,19 +1254,36 @@ void UPCGSettings::InitializeCachedOverridableParams(bool bReset)
 
 		Param.Properties.Reset(Param.PropertiesNames.Num());
 
+		// Do not support multi containers
+		if (Param.NumContainers > 1)
+		{
+			CachedOverridableParams.RemoveAt(i--);
+			continue;
+		}
+
 		// Some properties might not be available at runtime. Remove them from the list, since they won't be overridable anymore.
-		const FProperty* CurrentProperty = Param.PropertyClass->FindPropertyByName(Param.PropertiesNames[0]);
+		const FProperty* CurrentProperty = PCGPropertyHelpers::FindPropertyByName(Param.PropertyClass, Param.PropertiesNames[0]);
 		if (!CurrentProperty)
 		{
 			CachedOverridableParams.RemoveAt(i--);
 			continue;
 		}
 
-		Param.Properties.Add(CurrentProperty);
-
-		for (int32 j = 1; j < Param.PropertiesNames.Num(); ++j)
+		for (int32 j = 0; j < Param.PropertiesNames.Num(); ++j)
 		{
-			// If we have multiple depth properties, it should be Struct/Object properties by construction
+			// If we have multiple depth properties, it can be containers. In that case, we have 2 properties for a single name (the container property and inner property)
+			if (const FArrayProperty* ArrayProperty = CastField<FArrayProperty>(CurrentProperty))
+			{
+				Param.Properties.Add(CurrentProperty);
+				CurrentProperty = ArrayProperty->Inner;
+			}
+			else if (const FSetProperty* SetProperty = CastField<FSetProperty>(CurrentProperty))
+			{
+				Param.Properties.Add(CurrentProperty);
+				CurrentProperty = SetProperty->ElementProp;
+			}
+
+			// Otherwise it can be objects/structs.
 			const UStruct* UnderlyingStruct = nullptr;
 			if (const FStructProperty* StructProperty = CastField<FStructProperty>(CurrentProperty))
 			{
@@ -1124,14 +1294,20 @@ void UPCGSettings::InitializeCachedOverridableParams(bool bReset)
 				UnderlyingStruct = ObjectProperty->PropertyClass;
 			}
 
-			if (ensure(UnderlyingStruct))
+			if (UnderlyingStruct && j < Param.PropertiesNames.Num() - 1)
 			{
-				CurrentProperty = UnderlyingStruct->FindPropertyByName(Param.PropertiesNames[j]);
+				Param.Properties.Add(CurrentProperty);
+				CurrentProperty = PCGPropertyHelpers::FindPropertyByName(UnderlyingStruct, Param.PropertiesNames[j + 1]);
 				check(CurrentProperty);
+			}
+			else if (j == Param.PropertiesNames.Num() - 1)
+			{
+				// If we are at the last property we're fine.
 				Param.Properties.Add(CurrentProperty);
 			}
 			else
 			{
+				// Otherwise we're ill-formed, reset the properties.
 				Param.Properties.Empty();
 				break;
 			}
@@ -1207,6 +1383,17 @@ void UPCGSettings::CacheCrc()
 	CachedCrc = FPCGSettingsObjectCrc::PCGCrc(this);
 #endif
 }
+
+#if WITH_EDITOR
+void UPCGSettings::OnSettingsChanged(UPCGSettings* InSettings, EPCGChangeType ChangeType)
+{
+	if (ensure(InSettings == this) && EnumHasAnyFlags(ChangeType, EPCGChangeType::Settings))
+	{
+		// Clear the cached crc if an external call has settings changed externally.
+		CachedCrc = FPCGCrc();
+	}
+}
+#endif
 
 TArray<FPCGPinProperties> UPCGSettings::DefaultPointInputPinProperties() const
 {

@@ -10,10 +10,13 @@
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/EngineVersion.h"
 #include "Misc/FileHelper.h"
+#include "Misc/MessageDialog.h"
 #include "Misc/OutputDeviceNull.h"
 #include "Misc/BufferedOutputDevice.h"
+#include "Misc/ScopedSlowTask.h"
 #include "Algo/ForEach.h"
 #include "UObject/Linker.h"
+#include "UObject/GCObjectScopeGuard.h"
 #include "UObject/SavePackage.h"
 
 #include "ActorFolder.h"
@@ -39,14 +42,16 @@
 #include "WorldPartition/WorldPartitionHelpers.h"
 #include "WorldPartition/HLOD/HLODActor.h"
 #include "WorldPartition/HLOD/HLODActorDesc.h"
+#include "WorldPartition/HLOD/HLODCreationFilter.h"
 #include "WorldPartition/HLOD/HLODSourceActors.h"
 #include "WorldPartition/HLOD/HLODLayer.h"
 #include "WorldPartition/HLOD/HLODProviderInterface.h"
+#include "WorldPartition/HLOD/HLODSourceActorsFromCell.h"
 #include "WorldPartition/HLOD/IWorldPartitionHLODUtilities.h"
 #include "WorldPartition/HLOD/IWorldPartitionHLODUtilitiesModule.h"
 #include "WorldPartition/HLOD/StandaloneHLODSubsystem.h"
 #include "WorldPartition/IWorldPartitionEditorModule.h"
-#include "WorldPartition/RuntimeHashSet/WorldPartitionRuntimeHashSet.h"
+#include "WorldPartition/WorldPartitionRuntimeHash.h"
 
 #include "NavSystemConfigOverride.h"
 
@@ -62,6 +67,24 @@ static const FString BuildProductsFileName = TEXT("BuildProducts.txt");
 
 FString GetHLODBuilderFolderName(uint32 BuilderIndex) { return FString::Printf(TEXT("HLODBuilder%d"), BuilderIndex); }
 FString GetToSubmitFolderName() { return TEXT("ToSubmit"); }
+FString GetDistributedBuildBaseDir() { return FPaths::ProjectIntermediateDir() / DistributedBuildWorkingDirName / TEXT(""); }
+
+void CacheUnsavedHLODActors(UWorld* InWorld, TMap<FGuid, TWeakObjectPtr<AWorldPartitionHLOD> >& OutUnsavedHLODActors)
+{
+	if (InWorld)
+	{
+		for (TActorIterator<AWorldPartitionHLOD> It(InWorld); It; ++It)
+		{
+			if (UPackage* Package = It->GetPackage())
+			{
+				if (Package->IsDirty())
+				{
+					OutUnsavedHLODActors.Add(It->GetActorGuid(), *It);
+				}
+			}
+		}
+	}
+}
 
 namespace BuildEvaluationStats
 {
@@ -80,16 +103,16 @@ namespace BuildEvaluationStats
 		{
 			if (Evaluated > 0)
 			{
-				UE_LOG(LogWorldPartitionHLODsBuilder, Display, TEXT("##### BuildEvaluationStats: %s ####"), *StatsName);
-				UE_LOG(LogWorldPartitionHLODsBuilder, Display, TEXT(" * Evaluated = %d"), Evaluated);
-				UE_LOG(LogWorldPartitionHLODsBuilder, Display, TEXT(" * ReusedFromParentBranch = %d"), ReusedFromParentBranch);
-				UE_LOG(LogWorldPartitionHLODsBuilder, Display, TEXT(" * NotFoundInParentBranch = %d"), NotFoundInParentBranch);
-				UE_LOG(LogWorldPartitionHLODsBuilder, Display, TEXT(" * Built = %d"), Built);
-				UE_LOG(LogWorldPartitionHLODsBuilder, Display, TEXT(" * DataSyncedBytes = %d"), DataSyncedBytes);
-				UE_LOG(LogWorldPartitionHLODsBuilder, Display, TEXT(" * TimeEvaluate = %f"), TimeEvaluate);
-				UE_LOG(LogWorldPartitionHLODsBuilder, Display, TEXT(" * TimeSyncParent = %f"), TimeSyncParent);
-				UE_LOG(LogWorldPartitionHLODsBuilder, Display, TEXT(" * TimeLoadParent = %f"), TimeLoadParent);
-				UE_LOG(LogWorldPartitionHLODsBuilder, Display, TEXT("###############################"));
+				UE_LOGF(LogWorldPartitionHLODsBuilder, Display, "##### BuildEvaluationStats: %ls ####", *StatsName);
+				UE_LOGF(LogWorldPartitionHLODsBuilder, Display, " * Evaluated = %d", Evaluated);
+				UE_LOGF(LogWorldPartitionHLODsBuilder, Display, " * ReusedFromParentBranch = %d", ReusedFromParentBranch);
+				UE_LOGF(LogWorldPartitionHLODsBuilder, Display, " * NotFoundInParentBranch = %d", NotFoundInParentBranch);
+				UE_LOGF(LogWorldPartitionHLODsBuilder, Display, " * Built = %d", Built);
+				UE_LOGF(LogWorldPartitionHLODsBuilder, Display, " * DataSyncedBytes = %lld", DataSyncedBytes);
+				UE_LOGF(LogWorldPartitionHLODsBuilder, Display, " * TimeEvaluate = %f", TimeEvaluate);
+				UE_LOGF(LogWorldPartitionHLODsBuilder, Display, " * TimeSyncParent = %f", TimeSyncParent);
+				UE_LOGF(LogWorldPartitionHLODsBuilder, Display, " * TimeLoadParent = %f", TimeLoadParent);
+				UE_LOGF(LogWorldPartitionHLODsBuilder, Display, "###############################");
 			}
 		}
 
@@ -123,11 +146,16 @@ namespace BuildEvaluationStats
 	}
 }
 
+UWorldPartitionHLODsBuilder::FOnWorldPartitionHLODBuildWithFiltersCompleted UWorldPartitionHLODsBuilder::OnWorldPartitionHLODBuildWithFiltersCompleted;
+
 UWorldPartitionHLODsBuilder::UWorldPartitionHLODsBuilder(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 	, BuilderIdx(INDEX_NONE)
 	, BuilderCount(INDEX_NONE)
 	, bBuildingStandaloneHLOD(false)
+	, bUseSlowTask(false)
+	, bSaveActors(true)
+	, bConsiderUnsavedHLODActors(false)
 {
 	if (!IsTemplate())
 	{
@@ -167,6 +195,66 @@ UWorldPartitionHLODsBuilder::UWorldPartitionHLODsBuilder(const FObjectInitialize
 	}
 }
 
+bool UWorldPartitionHLODsBuilder::BuildWithFilters(UWorld* InWorld, const TArray<TSharedPtr<IHLODCreationFilter>>& InFilters)
+{
+	bool bResult = false;
+
+	// Make sure that a newly created world was saved
+	if (InWorld->GetPackage()->HasAnyPackageFlags(PKG_NewlyCreated))
+	{
+		FMessageDialog::Open(EAppMsgType::Ok, LOCTEXT("NewMap", "New world must be saved before performing this operation."));
+		return false;
+	}
+
+	bool bUnsavedActorsPassingFilters = false;
+	for (TActorIterator<AActor> It(InWorld); It; ++It)
+	{
+		AActor* Actor = *It;
+		if (Actor && !Actor->IsA<AWorldPartitionHLOD>() && Actor->GetPackage()->IsDirty())
+		{
+			FBox RuntimeBounds;
+			FBox EditorBounds;
+			Actor->GetStreamingBounds(RuntimeBounds, EditorBounds);
+
+			FHLODCreationFilterContext FilterContext;
+			FilterContext.Bounds = RuntimeBounds;
+			if (UE::HLOD::CreationFilter::PassesFilters(InFilters, FilterContext))
+			{
+				bUnsavedActorsPassingFilters = true;
+				break;
+			}
+		}
+	}
+
+	if (bUnsavedActorsPassingFilters)
+	{
+		EAppReturnType::Type Response = FMessageDialog::Open(EAppMsgType::YesNo,
+			LOCTEXT("HLODBuildUnsavedActorsMessage", "There are unsaved actors that won't be included in this HLOD build. Do you want to continue?"));
+
+		if (Response == EAppReturnType::No || Response == EAppReturnType::Cancel)
+		{
+			return false;
+		}
+	}
+
+	UWorldPartitionHLODsBuilder* Builder = NewObject<UWorldPartitionHLODsBuilder>(GetTransientPackage(), UWorldPartitionHLODsBuilder::StaticClass());
+	Builder->SetUseSlowTask(true);
+	Builder->SetSaveActors(false);
+	Builder->SetConsiderUnsavedHLODActors(true);
+	Builder->SetFilters(InFilters);
+
+	{
+		FGCObjectScopeGuard BuilderGuard(Builder);
+		bResult = Builder->RunBuilder(InWorld);
+	}
+
+	GEditor->RedrawLevelEditingViewports();
+
+	GetOnWorldPartitionHLODBuildWithFiltersCompleted().Broadcast();
+
+	return bResult;
+}
+
 void UWorldPartitionHLODsBuilder::AllowExternalDataLayerInjection(const UWorld* InWorld, const UExternalDataLayerAsset* InExternalDataLayerAsset, bool& bOutAllowInjection)
 {
 	// Always allow EDL injections during HLOD builds
@@ -191,7 +279,7 @@ bool UWorldPartitionHLODsBuilder::ValidateParams() const
 	{
 		if (BuilderCount <= 0)
 		{
-			UE_LOG(LogWorldPartitionHLODsBuilder, Error, TEXT("Missing parameter -BuilderCount=N (where N > 0), exiting..."));
+			UE_LOGF(LogWorldPartitionHLODsBuilder, Error, "Missing parameter -BuilderCount=N (where N > 0), exiting...");
 			return false;
 		}
 	}
@@ -200,13 +288,13 @@ bool UWorldPartitionHLODsBuilder::ValidateParams() const
 	{
 		if (BuilderIdx < 0)
 		{
-			UE_LOG(LogWorldPartitionHLODsBuilder, Error, TEXT("Missing parameter -BuilderIdx=i, exiting..."));
+			UE_LOGF(LogWorldPartitionHLODsBuilder, Error, "Missing parameter -BuilderIdx=i, exiting...");
 			return false;
 		}
 
 		if (!FPaths::FileExists(BuildManifest))
 		{
-			UE_LOG(LogWorldPartitionHLODsBuilder, Error, TEXT("Build manifest file \"%s\" not found, exiting..."), *BuildManifest);
+			UE_LOGF(LogWorldPartitionHLODsBuilder, Error, "Build manifest file \"%ls\" not found, exiting...", *BuildManifest);
 			return false;
 		}
 
@@ -218,7 +306,7 @@ bool UWorldPartitionHLODsBuilder::ValidateParams() const
 		ConfigFile.GetString(TEXT("General"), TEXT("EngineVersion"), ManifestEngineVersion);
 		if (ManifestEngineVersion != CurrentEngineVersion)
 		{
-			UE_LOG(LogWorldPartitionHLODsBuilder, Error, TEXT("Build manifest engine version doesn't match current engine version (%s vs %s), exiting..."), *ManifestEngineVersion, *CurrentEngineVersion);
+			UE_LOGF(LogWorldPartitionHLODsBuilder, Error, "Build manifest engine version doesn't match current engine version (%ls vs %ls), exiting...", *ManifestEngineVersion, *CurrentEngineVersion);
 			return false;
 		}
 	}
@@ -229,7 +317,7 @@ bool UWorldPartitionHLODsBuilder::ValidateParams() const
 FString GetDistributedBuildWorkingDir(UWorld* InWorld)
 {
 	uint32 WorldPackageHash = GetTypeHash(InWorld->GetPackage()->GetFullName());
-	return FString::Printf(TEXT("%s/%s/%08x"), *FPaths::RootDir(), *DistributedBuildWorkingDirName, WorldPackageHash);
+	return FString::Printf(TEXT("%s%08x"), *GetDistributedBuildBaseDir(), WorldPackageHash);
 }
 
 bool UWorldPartitionHLODsBuilder::ShouldProcessWorld(UWorld* InWorld) const
@@ -268,23 +356,20 @@ bool UWorldPartitionHLODsBuilder::ShouldProcessAdditionalWorlds(UWorld* InWorld,
 	}
 
 	UWorldPartition* WP = InWorld->GetWorldPartition();
-	if (WP && WP->HasStandaloneHLOD())
+	if (WP && WP->HasStandaloneHLOD() && WP->RuntimeHash)
 	{
-		if (const UWorldPartitionRuntimeHashSet* WorldPartitionRuntimeHashSet = Cast<UWorldPartitionRuntimeHashSet>(WP->RuntimeHash))
+		FString FolderPath, PackagePrefix;
+		UWorldPartitionStandaloneHLODSubsystem::GetStandaloneHLODFolderPathAndPackagePrefix(InWorld->GetPackage()->GetName(), FolderPath, PackagePrefix);
+
+		int32 HLODDepth = WP->RuntimeHash->ComputeHLODHierarchyDepth();
+
+		for (int32 HLODSetupIndex = 0; HLODSetupIndex < HLODDepth; HLODSetupIndex++)
 		{
-			FString FolderPath, PackagePrefix;
-			UWorldPartitionStandaloneHLODSubsystem::GetStandaloneHLODFolderPathAndPackagePrefix(InWorld->GetPackage()->GetName(), FolderPath, PackagePrefix);
-
-			int32 HLODDepth = WorldPartitionRuntimeHashSet->ComputeHLODHierarchyDepth();
-
-			for (int32 HLODSetupIndex = 0; HLODSetupIndex < HLODDepth; HLODSetupIndex++)
-			{
-				const FString HLODLevelPackageName = FString::Printf(TEXT("%s/%s%d"), *FolderPath, *PackagePrefix, HLODSetupIndex);
-				OutPackageNames.Add(HLODLevelPackageName);
-			}
-
-			return true;
+			const FString HLODLevelPackageName = FString::Printf(TEXT("%s/%s%d"), *FolderPath, *PackagePrefix, HLODSetupIndex);
+			OutPackageNames.Add(HLODLevelPackageName);
 		}
+
+		return true;
 	}
 	return false;
 }
@@ -298,7 +383,7 @@ bool UWorldPartitionHLODsBuilder::PreWorldInitialization(UWorld* InWorld, FPacka
 
 		if (!BuildManifest.IsEmpty())
 		{
-			UE_LOG(LogWorldPartitionHLODsBuilder, Warning, TEXT("Ignoring parameter -BuildManifest when a distributed build is performed"));
+			UE_LOGF(LogWorldPartitionHLODsBuilder, Warning, "Ignoring parameter -BuildManifest when a distributed build is performed");
 		}
 
 		BuildManifest = DistributedBuildManifest;
@@ -326,13 +411,19 @@ bool UWorldPartitionHLODsBuilder::RunInternal(UWorld* InWorld, const FCellInfo& 
 	World = InWorld;
 	WorldPartition = World->GetWorldPartition();
 
+	FScopedSlowTask SlowTask(2.f, LOCTEXT("BuildingHLODs", "Building HLODs..."), bUseSlowTask);
+	SlowTask.MakeDialog(true);
+
 	if (WorldPartition != nullptr)
 	{
 		bBuildingStandaloneHLOD = WorldPartition->HasStandaloneHLOD();
 	}
 	
-	// Allows HLOD Streaming levels to be GCed properly
-	FLevelStreamingGCHelper::EnableForCommandlet();
+	if (IsRunningCommandlet())
+	{
+		// Allows HLOD Streaming levels to be GCed properly
+		FLevelStreamingGCHelper::EnableForCommandlet();
+	}
 
 	SourceControlHelper = new FSourceControlHelper(PackageHelper, ModifiedFiles);
 
@@ -340,6 +431,7 @@ bool UWorldPartitionHLODsBuilder::RunInternal(UWorld* InWorld, const FCellInfo& 
 
 	if (bRet && ShouldRunStep(EHLODBuildStep::HLOD_Setup))
 	{
+		SlowTask.EnterProgressFrame(1.f, LOCTEXT("SetupHLODActors", "Setup HLOD Actors"));
 		bRet = SetupHLODActors();
 	}
 
@@ -347,6 +439,7 @@ bool UWorldPartitionHLODsBuilder::RunInternal(UWorld* InWorld, const FCellInfo& 
 	{
 		if (bRet && ShouldRunStep(EHLODBuildStep::HLOD_Build))
 		{
+			SlowTask.EnterProgressFrame(1.f, LOCTEXT("BuildHLODActors", "Build HLOD Actors"));
 			bRet = BuildHLODActors();
 		}
 
@@ -396,7 +489,10 @@ bool UWorldPartitionHLODsBuilder::SetupHLODActors()
 
 		UWorldPartition::FSetupHLODActorsParams SetupHLODActorsParams = UWorldPartition::FSetupHLODActorsParams()
 			.SetSourceControlHelper(SourceControlHelper)
-			.SetReportOnly(bReportOnly);
+			.SetReportOnly(bReportOnly)
+			.SetConsiderUnsavedHLODActors(bConsiderUnsavedHLODActors)
+			.SetSaveActors(bSaveActors)
+			.SetFilters(Filters);
 
 		WorldPartition->SetupHLODActors(SetupHLODActorsParams);
 
@@ -437,19 +533,34 @@ bool UWorldPartitionHLODsBuilder::SetupHLODActors()
 			IFileManager::Get().DeleteDirectory(*DistributedBuildWorkingDir, false, true);
 		}
 
-		UE_LOG(LogWorldPartitionHLODsBuilder, Display, TEXT("#### World HLOD actors ####"));
+		UE_LOGF(LogWorldPartitionHLODsBuilder, Display, "#### World HLOD actors ####");
 
 		int32 NumActors = 0;
-		TFunction<void(UWorldPartition*)> ListHLODActors = [&NumActors](UWorldPartition* WorldPartitionToProcess)
+		TFunction<void(UWorldPartition*)> ListHLODActors = [&NumActors, bConsiderUnsavedHLODActors = bConsiderUnsavedHLODActors](UWorldPartition* WorldPartitionToProcess)
 		{
 			for (FActorDescContainerInstanceCollection::TIterator<AWorldPartitionHLOD> HLODIterator(WorldPartitionToProcess); HLODIterator; ++HLODIterator)
 			{
 				FWorldPartitionActorDescInstance* HLODActorDescInstance = *HLODIterator;
 				FString PackageName = HLODActorDescInstance->GetActorPackage().ToString();
 
-				UE_LOG(LogWorldPartitionHLODsBuilder, Display, TEXT("    [%d] %s"), NumActors, *PackageName);
+				UE_LOGF(LogWorldPartitionHLODsBuilder, Display, "    [%d] %ls", NumActors, *PackageName);
 
 				NumActors++;
+			}
+
+			if (bConsiderUnsavedHLODActors)
+			{
+				if (UWorld* World = WorldPartitionToProcess->GetWorld())
+				{
+					for (TActorIterator<AWorldPartitionHLOD> It(World); It; ++It)
+					{
+						if (!WorldPartitionToProcess->GetActorDescInstance(It->GetActorGuid()))
+						{
+							UE_LOGF(LogWorldPartitionHLODsBuilder, Display, "    [%d] %ls", NumActors, *It->GetPackage()->GetName());
+							NumActors++;
+						}
+					}
+				}
 			}
 		};
 
@@ -463,7 +574,7 @@ bool UWorldPartitionHLODsBuilder::SetupHLODActors()
 			}
 		}
 
-		UE_LOG(LogWorldPartitionHLODsBuilder, Display, TEXT("#### World contains %d HLOD actors ####"), NumActors);
+		UE_LOGF(LogWorldPartitionHLODsBuilder, Display, "#### World contains %d HLOD actors ####", NumActors);
 	}
 
 	if (IsUsingBuildManifest())
@@ -559,7 +670,10 @@ bool UWorldPartitionHLODsBuilder::SetupHLODActors()
 			}
 
 			// The build manifest must also be included as a build product to be available in the next steps
-			BuildProducts.Add(BuildManifest);
+			// Store as relative path for portability
+			FString RelativeBuildManifest = BuildManifest;
+			FPaths::MakePathRelativeTo(RelativeBuildManifest, *GetDistributedBuildBaseDir());
+			BuildProducts.Add(RelativeBuildManifest);
 
 			// Write build products to a file
 			if (!AddBuildProducts(BuildProducts))
@@ -615,16 +729,34 @@ bool UWorldPartitionHLODsBuilder::BuildHLODActors()
 
 	auto SaveHLODActor = [this](AWorldPartitionHLOD* HLODActor)
 	{
-		UPackage* ActorPackage = HLODActor->GetPackage();
-		if (ActorPackage->IsDirty())
+		if (bSaveActors)
 		{
-			UE_LOG(LogWorldPartitionHLODsBuilder, Display, TEXT("HLOD actor %s was modified, saving..."), *HLODActor->GetActorLabel());
-
-			bool bSaved = SourceControlHelper->Save(ActorPackage);
-			if (!bSaved)
+			TFunction<bool(UPackage*, const FString&)> SaveHLODPackage = [this, ActorLabel = HLODActor->GetActorLabel()](UPackage* Package, const FString& Description) -> bool
 			{
-				UE_LOG(LogWorldPartitionHLODsBuilder, Error, TEXT("Failed to save %s, exiting..."), *USourceControlHelpers::PackageFilename(ActorPackage));
+				if (Package && Package->IsDirty())
+				{
+					UE_LOGF(LogWorldPartitionHLODsBuilder, Display, "%ls %ls was modified, saving...", *Description, *ActorLabel);
+
+					bool bSaved = SourceControlHelper->Save(Package);
+					if (!bSaved)
+					{
+						UE_LOGF(LogWorldPartitionHLODsBuilder, Error, "Failed to save %ls, exiting...", *USourceControlHelpers::PackageFilename(Package));
+						return false;
+					}
+				}
+
+				return true;
+			};
+
+			if (!SaveHLODPackage(HLODActor->GetPackage(), TEXT("HLOD Actor")))
+			{
 				return false;
+			}
+
+			// If HLOD resources are stored in a separate package, save it as well
+			if (HLODActor->GetHLODResourcesPackage() != HLODActor->GetPackage())
+			{
+				return SaveHLODPackage(HLODActor->GetHLODResourcesPackage(), TEXT("HLOD resources package"));
 			}
 		}
 
@@ -646,14 +778,30 @@ bool UWorldPartitionHLODsBuilder::BuildHLODActors()
 			return false;
 		}
 
-		UE_LOG(LogWorldPartitionHLODsBuilder, Display, TEXT("#### Building %d HLOD actors ####"), HLODActorsToBuild.Num());
+		FScopedSlowTask SlowTask(static_cast<float>(HLODActorsToBuild.Num() - ResumeBuildIndex), LOCTEXT("BuildingHLODActors", "Building HLOD Actors"), bUseSlowTask);
+
+		UE_LOGF(LogWorldPartitionHLODsBuilder, Display, "#### Building %d HLOD actors ####", HLODActorsToBuild.Num());
 		if (bResumeBuild)
 		{
-			UE_LOG(LogWorldPartitionHLODsBuilder, Display, TEXT("#### Resuming build at %d ####"), ResumeBuildIndex);
+			UE_LOGF(LogWorldPartitionHLODsBuilder, Display, "#### Resuming build at %d ####", ResumeBuildIndex);
 		}
 
+		// Cache all unsaved HLOD actors
+		TMap<FGuid, TWeakObjectPtr<AWorldPartitionHLOD>> UnsavedHLODActors;
+		if (bConsiderUnsavedHLODActors)
+		{
+			CacheUnsavedHLODActors(WorldPartition->GetWorld(), UnsavedHLODActors);
+		}
+
+		int32 BuiltHLODActors = 0;
 		for (int32 CurrentActor = ResumeBuildIndex; CurrentActor < HLODActorsToBuild.Num(); ++CurrentActor)
 		{
+			if (SlowTask.ShouldCancel())
+			{
+				UE_LOGF(LogWorldPartitionHLODsBuilder, Display, "#### HLOD build cancelled ####");
+				break;
+			}
+
 			TRACE_BOOKMARK(TEXT("BuildHLOD Start - %d"), CurrentActor);
 
 			UPackage* HLODActorPackage = nullptr;
@@ -661,14 +809,32 @@ bool UWorldPartitionHLODsBuilder::BuildHLODActors()
 				const FGuid& HLODActorGuid = HLODActorsToBuild[CurrentActor];
 
 				FWorldPartitionReference ActorRef(WorldPartition, HLODActorGuid);
+				AWorldPartitionHLOD* HLODActor = nullptr;
+				if (ActorRef.IsValid())
+				{ 
+					HLODActor = CastChecked<AWorldPartitionHLOD>(ActorRef.GetActor());
+				}
+				else if (bConsiderUnsavedHLODActors)
+				{
+					if (TWeakObjectPtr<AWorldPartitionHLOD>* UnsavedHLODActorPtr = UnsavedHLODActors.Find(HLODActorGuid))
+					{
+						HLODActor = UnsavedHLODActorPtr->Get();
+					}
 
-				AWorldPartitionHLOD* HLODActor = CastChecked<AWorldPartitionHLOD>(ActorRef.GetActor());
+				}
+				check(HLODActor);
+
+				SlowTask.EnterProgressFrame(1.f, FText::Format(LOCTEXT("BuildingHLODActorWithLabel", "Building HLOD actor: {0}"), FText::FromString(HLODActor->GetActorLabel())));
+
 				HLODActorPackage = HLODActor->GetPackage();
 
-				UE_LOG(LogWorldPartitionHLODsBuilder, Display, TEXT("[%d / %d] %s %s..."), CurrentActor + 1, HLODActorsToBuild.Num(), *LOCTEXT("BuildingHLODActor", "Building HLOD actor").ToString(), *HLODActor->GetActorLabel());
+				UE_LOGF(LogWorldPartitionHLODsBuilder, Display, "[%d / %d] %ls %ls...", CurrentActor + 1, HLODActorsToBuild.Num(), *LOCTEXT("BuildingHLODActor", "Building HLOD actor").ToString(), *HLODActor->GetActorLabel());
 
-				// Simulate an engine tick to make sure engine & render resources that are queued for deletion are processed.
-				FWorldPartitionHelpers::FakeEngineTick(World);
+				if (IsRunningCommandlet())
+				{
+					// Simulate an engine tick to make sure engine & render resources that are queued for deletion are processed.
+					FWorldPartitionHelpers::FakeEngineTick(World);
+				}
 
 				HLODActor->BuildHLOD(bForceBuild);
 
@@ -693,9 +859,11 @@ bool UWorldPartitionHLODsBuilder::BuildHLODActors()
 			{
 				FWorldPartitionHelpers::DoCollectGarbage();
 			}
+
+			BuiltHLODActors++;
 		}
 
-		UE_LOG(LogWorldPartitionHLODsBuilder, Display, TEXT("#### Built %d HLOD actors ####"), HLODActorsToBuild.Num());
+		UE_LOGF(LogWorldPartitionHLODsBuilder, Display, "#### Built %d HLOD actors ####", BuiltHLODActors);
 	}
 	else
 	{
@@ -714,7 +882,7 @@ bool UWorldPartitionHLODsBuilder::BuildHLODActors()
 				bSuccess = SourceControlHelper->Save(ProcessedPackage);
 				if (!bSuccess)
 				{
-					UE_LOG(LogWorldPartitionHLODsBuilder, Error, TEXT("Failed to save %s, exiting..."), *USourceControlHelpers::PackageFilename(ProcessedPackage));
+					UE_LOGF(LogWorldPartitionHLODsBuilder, Error, "Failed to save %ls, exiting...", *USourceControlHelpers::PackageFilename(ProcessedPackage));
 				}
 			}
 
@@ -742,7 +910,7 @@ bool UWorldPartitionHLODsBuilder::BuildHLODActors()
 			}
 		}
 
-		UE_LOG(LogWorldPartitionHLODsBuilder, Display, TEXT("#### Built %d HLOD actor ####"), HLODProviders.Num());
+		UE_LOGF(LogWorldPartitionHLODsBuilder, Display, "#### Built %d HLOD actor ####", HLODProviders.Num());
 	}
 
 
@@ -777,7 +945,7 @@ bool UWorldPartitionHLODsBuilder::BuildHLODActors()
 
 bool UWorldPartitionHLODsBuilder::DeleteHLODActors()
 {
-	UE_LOG(LogWorldPartitionHLODsBuilder, Display, TEXT("#### Deleting HLOD actors ####"));
+	UE_LOGF(LogWorldPartitionHLODsBuilder, Display, "#### Deleting HLOD actors ####");
 
 	TArray<UClass*> HLODActorClasses =
 	{
@@ -825,7 +993,7 @@ bool UWorldPartitionHLODsBuilder::DeleteHLODActors()
 
 					if (!bSuccess)
 					{
-						UE_LOG(LogWorldPartitionHLODsBuilder, Log, TEXT("Failed to iterate external package folder: %s"), *ExternalObjectsDirectoryPath);
+						UE_LOGF(LogWorldPartitionHLODsBuilder, Log, "Failed to iterate external package folder: %ls", *ExternalObjectsDirectoryPath);
 					}
 				}
 			}
@@ -847,23 +1015,21 @@ bool UWorldPartitionHLODsBuilder::DeleteHLODActors()
 	WorldPartition->Uninitialize();
 	FWorldPartitionHelpers::DoCollectGarbage();
 
-	for (int32 PackageIndex = 0; PackageIndex < PackagesToDelete.Num(); ++PackageIndex)
+	bool bDeleted = SourceControlHelper->Delete(PackagesToDelete);
+	if (bDeleted)
 	{
-		const FString& PackageName = PackagesToDelete[PackageIndex];
-
-		bool bDeleted = SourceControlHelper->Delete(PackageName);
-		if (bDeleted)
+		for (int32 PackageIndex = 0; PackageIndex < PackagesToDelete.Num(); PackageIndex++)
 		{
-			UE_LOG(LogWorldPartitionHLODsBuilder, Display, TEXT("[%d / %d] Deleting %s..."), PackageIndex + 1, PackagesToDelete.Num(), *PackageName);
-		}
-		else
-		{
-			UE_LOG(LogWorldPartitionHLODsBuilder, Error, TEXT("Failed to delete %s, exiting..."), *PackageName);
-			return false;
+			UE_LOGF(LogWorldPartitionHLODsBuilder, Display, "[%d / %d] Deleting %ls...", PackageIndex + 1, PackagesToDelete.Num(), *PackagesToDelete[PackageIndex]);
 		}
 	}
+	else
+	{
+		UE_LOGF(LogWorldPartitionHLODsBuilder, Error, "Failed to delete HLOD actors, exiting...");
+		return false;
+	}
 
-	UE_LOG(LogWorldPartitionHLODsBuilder, Display, TEXT("#### Deleted %d HLOD actors ####"), PackagesToDelete.Num());
+	UE_LOGF(LogWorldPartitionHLODsBuilder, Display, "#### Deleted %d HLOD actors ####", PackagesToDelete.Num());
 
 	return true;
 }
@@ -917,14 +1083,14 @@ bool UWorldPartitionHLODsBuilder::GetHLODActorsToBuild(TArray<FGuid>& HLODActors
 				}
 				else
 				{
-					UE_LOG(LogWorldPartitionHLODsBuilder, Error, TEXT("Error parsing section [%s] in config file \"%s\""), *SectionName, *BuildManifest);
+					UE_LOGF(LogWorldPartitionHLODsBuilder, Error, "Error parsing section [%ls] in config file \"%ls\"", *SectionName, *BuildManifest);
 					break;
 				}
 			}
 		}
 		else
 		{
-			UE_LOG(LogWorldPartitionHLODsBuilder, Log, TEXT("No section [%s] found in config file \"%s\", assuming no HLOD needs to be built."), *SectionName, *BuildManifest);
+			UE_LOGF(LogWorldPartitionHLODsBuilder, Log, "No section [%ls] found in config file \"%ls\", assuming no HLOD needs to be built.", *SectionName, *BuildManifest);
 			bRet = false;
 		}
 	}
@@ -955,42 +1121,101 @@ TArray<UWorldPartitionHLODsBuilder::FHLODWorkload> UWorldPartitionHLODsBuilder::
 
 	// Build a mapping of 1 HLOD[Level] -> N HLOD[Level - 1]
 	TMap<FGuid, TArray<FGuid>>	HLODParenting;
-	TFunction<void(UWorldPartition*, uint32)> ProcessWorldPartition = [this, &HLODParenting, &HLODActorToWorldPartitionIndex, bShouldConsiderExternalHLODActors](UWorldPartition* WorldPartitionToProcess, uint32 WorldPartitionIndex)
+
+	TMap<FGuid, TWeakObjectPtr<AWorldPartitionHLOD> > UnsavedHLODActors;
+	if (bConsiderUnsavedHLODActors)
 	{
-		for (FActorDescContainerInstanceCollection::TIterator<AWorldPartitionHLOD> HLODIterator(WorldPartitionToProcess); HLODIterator; ++HLODIterator)
+		CacheUnsavedHLODActors(WorldPartition->GetWorld(), UnsavedHLODActors);
+	}
+
+	TFunction<void(const FHLODActorDesc&, const FGuid&, uint32)> ProcessHLODActor = [this, &HLODParenting, &HLODActorToWorldPartitionIndex, bShouldConsiderExternalHLODActors](const FHLODActorDesc& HLODActorDesc, const FGuid& ActorGuid, uint32 WorldPartitionIndex)
+	{
+		// Filter by HLOD actor
+		if (!HLODActorToBuild.IsNone() && HLODActorDesc.GetActorLabel() != HLODActorToBuild)
 		{
-			const FHLODActorDesc& HLODActorDesc = *(FHLODActorDesc*)HLODIterator->GetActorDesc();
-			// Filter by HLOD actor
-			if (!HLODActorToBuild.IsNone() && HLODActorDesc.GetActorLabel() != HLODActorToBuild)
+			return;
+		}
+
+		// Filter by HLOD layer
+		if (!HLODLayerToBuild.IsNone() && HLODActorDesc.GetSourceHLODLayer().GetAssetName() != HLODLayerToBuild)
+		{
+			return;
+		}
+		
+		FHLODCreationFilterContext FilterContext;
+		FilterContext.Bounds = HLODActorDesc.GetRuntimeBounds();
+		const bool bPassesAllFilters = UE::HLOD::CreationFilter::PassesFilters(Filters, FilterContext);
+
+		if (!bPassesAllFilters)
+		{
+			return;
+		}
+
+		if (bBuildingStandaloneHLOD && IsDistributedBuild())
+		{
+			HLODActorToWorldPartitionIndex.Add(ActorGuid, WorldPartitionIndex);
+		}
+
+		// When requested to build a single HLOD Layer, skip the child actors
+		if (HLODLayerToBuild.IsNone())
+		{
+			TArray<FGuid>& ChildActors = HLODParenting.Add(ActorGuid, HLODActorDesc.GetChildHLODActors());
+
+			if (bShouldConsiderExternalHLODActors)
 			{
-				continue;
+				ChildActors.Append(HLODActorDesc.GetExternalChildHLODActors());
 			}
+		}
+		else
+		{
+			HLODParenting.Add(ActorGuid);
+		}
+	};
 
-			// Filter by HLOD layer
-			if (!HLODLayerToBuild.IsNone() && HLODActorDesc.GetSourceHLODLayer().GetAssetName() != HLODLayerToBuild)
+	TFunction<void(UWorldPartition*, uint32)> ProcessWorldPartition = [this, &HLODParenting, &HLODActorToWorldPartitionIndex, &UnsavedHLODActors, bShouldConsiderExternalHLODActors, &ProcessHLODActor](UWorldPartition* WorldPartitionToProcess, uint32 WorldPartitionIndex)
+	{
+		// If considering unsaved HLOD Actors, process them first to use current state for filtering
+		// For remaining actors, use their saved ActorDesc
+		TSet<FGuid> ProcessedLoadedActors;
+		if (bConsiderUnsavedHLODActors)
+		{
+			for (const TPair<FGuid, TWeakObjectPtr<AWorldPartitionHLOD>>& Pair : UnsavedHLODActors)
 			{
-				continue;
-			}
-
-			if (bBuildingStandaloneHLOD && IsDistributedBuild())
-			{
-				HLODActorToWorldPartitionIndex.Add(HLODIterator->GetGuid(), WorldPartitionIndex);
-			}
-
-			// When requested to build a single HLOD Layer, skip the child actors
-			if (HLODLayerToBuild.IsNone())
-			{
-				TArray<FGuid>& ChildActors = HLODParenting.Add(HLODIterator->GetGuid(), HLODActorDesc.GetChildHLODActors());
-
-				if (bShouldConsiderExternalHLODActors)
+				if (AWorldPartitionHLOD* HLODActor = Cast<AWorldPartitionHLOD>(Pair.Value))
 				{
-					ChildActors.Append(HLODActorDesc.GetExternalChildHLODActors());
+					ProcessedLoadedActors.Add(HLODActor->GetActorGuid());
+					TUniquePtr<FWorldPartitionActorDesc> HLODActorDescPtr = HLODActor->CreateActorDesc();
+					const FHLODActorDesc& HLODActorDesc = *(FHLODActorDesc*)HLODActorDescPtr.Get();
+					ProcessHLODActor(HLODActorDesc, HLODActor->GetActorGuid(), WorldPartitionIndex);
+
+					// Unsaved HLOD actors might use other unsaved HLOD actors as ChildActors. If a ChildActor was never saved, it won't appear in ChildActors list generated by CreateActorDesc. Add them now.
+					if (UWorldPartitionHLODSourceActorsFromCell* SourceActors = Cast<UWorldPartitionHLODSourceActorsFromCell>(HLODActor->GetSourceActors()))
+					{
+						if (TArray<FGuid>* ChildActorsPtr = HLODParenting.Find(HLODActor->GetActorGuid()))
+						{
+							TArray<FGuid>& ChildActors = *ChildActorsPtr;
+							for (const FWorldPartitionRuntimeCellObjectMapping& SourceActor : SourceActors->GetActors())
+							{
+								if (UnsavedHLODActors.Contains(SourceActor.ActorInstanceGuid) && !ChildActors.Contains(SourceActor.ActorInstanceGuid))
+								{
+									ChildActors.Add(SourceActor.ActorInstanceGuid);
+								}
+							}
+						}
+					}
 				}
 			}
-			else
+		}
+
+		for (FActorDescContainerInstanceCollection::TIterator<AWorldPartitionHLOD> HLODIterator(WorldPartitionToProcess); HLODIterator; ++HLODIterator)
+		{
+			if (bConsiderUnsavedHLODActors && ProcessedLoadedActors.Contains(HLODIterator->GetGuid()))
 			{
-				HLODParenting.Add(HLODIterator->GetGuid());
+				continue;
 			}
+
+			const FHLODActorDesc& HLODActorDesc = *(FHLODActorDesc*)HLODIterator->GetActorDesc();
+			ProcessHLODActor(HLODActorDesc, HLODIterator->GetGuid(), WorldPartitionIndex);
 		}
 	};
 
@@ -1014,24 +1239,24 @@ TArray<UWorldPartitionHLODsBuilder::FHLODWorkload> UWorldPartitionHLODsBuilder::
 	TMap<FGuid, TArray<FGuid>> HLODGroups;
 	TSet<FGuid>				   TriagedHLODs;
 
-	TFunction<void(TArray<FGuid>&, const FGuid&)> RecursiveAdd = [&TriagedHLODs, &HLODParenting, &HLODGroups, &RecursiveAdd](TArray<FGuid>& HLODGroup, const FGuid& HLODGuid)
+	TFunction<void(const FGuid&, const FGuid&)> RecursiveAdd = [&TriagedHLODs, &HLODParenting, &HLODGroups, &RecursiveAdd](const FGuid& GroupGuid, const FGuid& HLODGuid)
 	{
 		if (!TriagedHLODs.Contains(HLODGuid))
 		{
 			TriagedHLODs.Add(HLODGuid);
-			HLODGroup.Insert(HLODGuid, 0); // Child will come first in the list, as they need to be built first...
+			HLODGroups.FindChecked(GroupGuid).Insert(HLODGuid, 0); // Child will come first in the list, as they need to be built first...
 			TArray<FGuid>* ChildHLODs = HLODParenting.Find(HLODGuid);
 			if (ChildHLODs)
 			{
 				for (const auto& ChildGuid : *ChildHLODs)
 				{
-					RecursiveAdd(HLODGroup, ChildGuid);
+					RecursiveAdd(GroupGuid, ChildGuid);
 				}
 			}
 		}
 		else
 		{
-			HLODGroup.Insert(MoveTemp(HLODGroups.FindChecked(HLODGuid)), 0);
+			HLODGroups.FindChecked(GroupGuid).Insert(MoveTemp(HLODGroups.FindChecked(HLODGuid)), 0);
 			HLODGroups.Remove(HLODGuid);
 		}
 	};
@@ -1040,8 +1265,8 @@ TArray<UWorldPartitionHLODsBuilder::FHLODWorkload> UWorldPartitionHLODsBuilder::
 	{
 		if (!TriagedHLODs.Contains(Pair.Key))
 		{
-			TArray<FGuid>& HLODGroup = HLODGroups.Add(Pair.Key);
-			RecursiveAdd(HLODGroup, Pair.Key);
+			HLODGroups.Add(Pair.Key);
+			RecursiveAdd(Pair.Key, Pair.Key);
 		}
 	}
 
@@ -1114,31 +1339,54 @@ bool UWorldPartitionHLODsBuilder::ValidateWorkload(const FHLODWorkload& Workload
 	for (int32 WorldIndex = 0; WorldIndex < Workload.PerWorldHLODWorkloads.Num(); WorldIndex++)
 	{
 		UWorldPartition* CurrentWorldPartition = (bBuildingStandaloneHLOD && IsDistributedBuild()) ? AdditionalWorldPartitionsForStandaloneHLOD[WorldIndex].Get() : WorldPartition;
+
+		TMap<FGuid, TWeakObjectPtr<AWorldPartitionHLOD>> UnsavedHLODActors;
+		if (bConsiderUnsavedHLODActors)
+		{
+			CacheUnsavedHLODActors(CurrentWorldPartition->GetWorld(), UnsavedHLODActors);
+		}
+
 		for (const FGuid& HLODActorGuid : Workload.PerWorldHLODWorkloads[WorldIndex])
 		{
 			const FWorldPartitionActorDescInstance* ActorDescInstance = CurrentWorldPartition->GetActorDescInstance(HLODActorGuid);
-			if(!ActorDescInstance)
+			bool bUsingUnsavedHLODActor = false;
+			TUniquePtr<FWorldPartitionActorDesc> UnsavedHLODActorDesc;
+			if (bConsiderUnsavedHLODActors && !ActorDescInstance)
 			{
-				UE_LOG(LogWorldPartitionHLODsBuilder, Error, TEXT("Unknown actor guid found (\"%s\"), your HLOD actors are probably out of date. Run with -SetupHLODs to fix this. Exiting..."), *HLODActorGuid.ToString());
-				return false;
+				if (TWeakObjectPtr<AWorldPartitionHLOD>* UnsavedHLODActorPtr = UnsavedHLODActors.Find(HLODActorGuid))
+				{
+					UnsavedHLODActorDesc = (*UnsavedHLODActorPtr)->CreateActorDesc();
+					bUsingUnsavedHLODActor = true;
+				}
 			}
 
-			if (!ActorDescInstance->GetActorNativeClass()->IsChildOf<AWorldPartitionHLOD>())
+			if (!bUsingUnsavedHLODActor)
 			{
-				UE_LOG(LogWorldPartitionHLODsBuilder, Error, TEXT("Unexpected actor guid found in HLOD workload (\"%s\"), exiting..."), *HLODActorGuid.ToString());
-				return false;
+				if (!ActorDescInstance)
+				{
+					UE_LOGF(LogWorldPartitionHLODsBuilder, Error, "Unknown actor guid found (\"%ls\"), your HLOD actors are probably out of date. Run with -SetupHLODs to fix this. Exiting...", *HLODActorGuid.ToString());
+					return false;
+				}
+
+				if (!ActorDescInstance->GetActorNativeClass()->IsChildOf<AWorldPartitionHLOD>())
+				{
+					UE_LOGF(LogWorldPartitionHLODsBuilder, Error, "Unexpected actor guid found in HLOD workload (\"%ls\"), exiting...", *HLODActorGuid.ToString());
+					return false;
+				}
 			}
 
 			// When requested to build a single HLOD Layer, do not validate that child actors are included
-			if (HLODLayerToBuild.IsNone())
+			// Don't validate when using Volume Filter, as not all child actors have to pass the volume Volume Filter
+			const bool bHasAnyActiveFilters = UE::HLOD::CreationFilter::HasAnyActiveFilters(Filters);
+			if (HLODLayerToBuild.IsNone() && !bHasAnyActiveFilters)
 			{
-				const FHLODActorDesc* HLODActorDesc = static_cast<const FHLODActorDesc*>(ActorDescInstance->GetActorDesc());
+				const FHLODActorDesc* HLODActorDesc = static_cast<const FHLODActorDesc*>(bUsingUnsavedHLODActor ? UnsavedHLODActorDesc.Get() : ActorDescInstance->GetActorDesc());
 
 				for (const FGuid& ChildHLODActorGuid : HLODActorDesc->GetChildHLODActors())
 				{
 					if (!ProcessedHLOD.Contains(ChildHLODActorGuid))
 					{
-						UE_LOG(LogWorldPartitionHLODsBuilder, Error, TEXT("Child HLOD actor (\"%s\") missing or out of order in HLOD workload, exiting..."), *ChildHLODActorGuid.ToString());
+						UE_LOGF(LogWorldPartitionHLODsBuilder, Error, "Child HLOD actor (\"%ls\") missing or out of order in HLOD workload, exiting...", *ChildHLODActorGuid.ToString());
 						return false;
 					}
 				}
@@ -1150,7 +1398,7 @@ bool UWorldPartitionHLODsBuilder::ValidateWorkload(const FHLODWorkload& Workload
 					{
 						if (!ProcessedHLOD.Contains(ExternalChildHLODActorGuid))
 						{
-							UE_LOG(LogWorldPartitionHLODsBuilder, Error, TEXT("External child HLOD actor (\"%s\") missing or out of order in HLOD workload, exiting..."), *ExternalChildHLODActorGuid.ToString());
+							UE_LOGF(LogWorldPartitionHLODsBuilder, Error, "External child HLOD actor (\"%ls\") missing or out of order in HLOD workload, exiting...", *ExternalChildHLODActorGuid.ToString());
 							return false;
 						}
 					}
@@ -1208,7 +1456,7 @@ bool UWorldPartitionHLODsBuilder::GenerateBuildManifest(TMap<FString, TPair<int3
 					const FWorldPartitionActorDescInstance* ActorDescInstance = CurrentWorldPartition->GetActorDescInstance(ActorGuid);
 					if (!ActorDescInstance)
 					{
-						UE_LOG(LogWorldPartitionHLODsBuilder, Error, TEXT("Invalid actor GUID found while generating the HLOD build manifest, exiting..."));
+						UE_LOGF(LogWorldPartitionHLODsBuilder, Error, "Invalid actor GUID found while generating the HLOD build manifest, exiting...");
 						return false;
 					}
 					FString ActorPackageFilename = USourceControlHelpers::PackageFilename(ActorDescInstance->GetActorPackage().ToString());
@@ -1236,7 +1484,7 @@ bool UWorldPartitionHLODsBuilder::GenerateBuildManifest(TMap<FString, TPair<int3
 
 		if (!ConfigFiles[Index].Write(BuildManifestFile))
 		{
-			UE_LOG(LogWorldPartitionHLODsBuilder, Error, TEXT("Failed to write HLOD build manifest \"%s\""), *BuildManifestFile);
+			UE_LOGF(LogWorldPartitionHLODsBuilder, Error, "Failed to write HLOD build manifest \"%ls\"", *BuildManifestFile);
 			return false;
 		}
 	}
@@ -1284,17 +1532,21 @@ const FName FileAction_Delete(TEXT("Delete"));
 bool UWorldPartitionHLODsBuilder::CopyFilesToWorkingDir(const FString& TargetDir, const FBuilderModifiedFiles& Files, const FString& WorkingDir, TArray<FString>& BuildProducts)
 {
 	const FString AbsoluteTargetDir = WorkingDir / TargetDir / TEXT("");
+	const FString BaseDir = GetDistributedBuildBaseDir();
 
 	bool bSuccess = true;
 
 	auto CopyFileToWorkingDir = [&](const FString& SourceFilename, const FName FileAction)
 	{
-		FString SourceFilenameRelativeToRoot = SourceFilename;
-		FPaths::MakePathRelativeTo(SourceFilenameRelativeToRoot, *FPaths::RootDir());
+		FString SourceFilenameRelativeToProject = SourceFilename;
+		FPaths::MakePathRelativeTo(SourceFilenameRelativeToProject, *FPaths::ProjectDir());
 
-		FString TargetFilename = AbsoluteTargetDir / FileAction.ToString() / SourceFilenameRelativeToRoot;
+		FString TargetFilename = AbsoluteTargetDir / FileAction.ToString() / SourceFilenameRelativeToProject;
 
-		BuildProducts.Add(TargetFilename);
+		// Store path relative to HLODTemp base directory for portability
+		FString RelativeTargetFilename = TargetFilename;
+		FPaths::MakePathRelativeTo(RelativeTargetFilename, *BaseDir);
+		BuildProducts.Add(RelativeTargetFilename);
 
 		if (FileAction != FileAction_Delete)
 		{
@@ -1303,7 +1555,7 @@ bool UWorldPartitionHLODsBuilder::CopyFilesToWorkingDir(const FString& TargetDir
 			bool bRet = IFileManager::Get().Copy(*TargetFilename, *SourceFilename, bReplace, bEvenIfReadOnly) == COPY_OK;
 			if (!bRet)
 			{
-				UE_LOG(LogWorldPartitionHLODsBuilder, Error, TEXT("Failed to copy file from \"%s\" to \"%s\""), *SourceFilename, *TargetFilename);
+				UE_LOGF(LogWorldPartitionHLODsBuilder, Error, "Failed to copy file from \"%ls\" to \"%ls\"", *SourceFilename, *TargetFilename);
 				bSuccess = false;
 			}
 		}
@@ -1312,7 +1564,7 @@ bool UWorldPartitionHLODsBuilder::CopyFilesToWorkingDir(const FString& TargetDir
 			bool bRet = FFileHelper::SaveStringToFile(TEXT(""), *TargetFilename);
 			if (!bRet)
 			{
-				UE_LOG(LogWorldPartitionHLODsBuilder, Error, TEXT("Failed to create empty file at \"%s\""), *TargetFilename);
+				UE_LOGF(LogWorldPartitionHLODsBuilder, Error, "Failed to create empty file at \"%ls\"", *TargetFilename);
 				bSuccess = false;
 			}
 		}
@@ -1335,7 +1587,7 @@ bool UWorldPartitionHLODsBuilder::CopyFilesToWorkingDir(const FString& TargetDir
 		bool bRet = USourceControlHelpers::RevertFiles(Files.GetAllFiles());
 		if (!bRet)
 		{
-			UE_LOG(LogWorldPartitionHLODsBuilder, Error, TEXT("Failed to revert modified files: %s"), *USourceControlHelpers::LastErrorMsg().ToString());
+			UE_LOGF(LogWorldPartitionHLODsBuilder, Error, "Failed to revert modified files: %ls", *USourceControlHelpers::LastErrorMsg().ToString());
 			return false;
 		}
 	}
@@ -1345,7 +1597,7 @@ bool UWorldPartitionHLODsBuilder::CopyFilesToWorkingDir(const FString& TargetDir
 	{
 		if (!IFileManager::Get().Delete(*FileToDelete, false, true))
 		{
-			UE_LOG(LogWorldPartitionHLODsBuilder, Error, TEXT("Error deleting file %s locally"), *FileToDelete);
+			UE_LOGF(LogWorldPartitionHLODsBuilder, Error, "Error deleting file %ls locally", *FileToDelete);
 			return false;
 		}
 	}
@@ -1366,7 +1618,7 @@ bool UWorldPartitionHLODsBuilder::CopyFilesFromWorkingDir(const FString& SourceD
 			bool bRet = IFileManager::Get().Copy(*Pair.Key, *Pair.Value, bReplace, bEvenIfReadOnly) == COPY_OK;
 			if (!bRet)
 			{
-				UE_LOG(LogWorldPartitionHLODsBuilder, Error, TEXT("Failed to copy file from \"%s\" to \"%s\""), *Pair.Value, *Pair.Key);
+				UE_LOGF(LogWorldPartitionHLODsBuilder, Error, "Failed to copy file from \"%ls\" to \"%ls\"", *Pair.Value, *Pair.Key);
 				return false;
 			}
 		}
@@ -1395,24 +1647,24 @@ bool UWorldPartitionHLODsBuilder::CopyFilesFromWorkingDir(const FString& SourceD
 		}
 
 		FPaths::MakePathRelativeTo(PathRelativeToWorkingDir, *(FileActionString / TEXT("")));
-		FString FullPathInRootDirectory =  FPaths::RootDir() / PathRelativeToWorkingDir;
+		FString FullPathInProjectDirectory = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir() / PathRelativeToWorkingDir);
 
 		FName FileAction(FileActionString);
 		if (FileAction == FileAction_Add)
 		{
-			FilesToAdd.Add(*FullPathInRootDirectory, File);
+			FilesToAdd.Add(FullPathInProjectDirectory, File);
 		}
 		else if (FileAction == FileAction_Edit)
 		{
-			FilesToEdit.Add(FullPathInRootDirectory, File);
+			FilesToEdit.Add(FullPathInProjectDirectory, File);
 		}
 		else if (FileAction == FileAction_Delete)
 		{
-			FilesToDelete.Add(*FullPathInRootDirectory);
+			FilesToDelete.Add(FullPathInProjectDirectory);
 		}
 		else
 		{
-			UE_LOG(LogWorldPartitionHLODsBuilder, Error, TEXT("Unsupported file action %s for file %s"), *FileActionString, *FullPathInRootDirectory);
+			UE_LOGF(LogWorldPartitionHLODsBuilder, Error, "Unsupported file action %ls for file %ls", *FileActionString, *FullPathInProjectDirectory);
 		}
 	}
 
@@ -1439,7 +1691,7 @@ bool UWorldPartitionHLODsBuilder::CopyFilesFromWorkingDir(const FString& SourceD
 				bRet = USourceControlHelpers::MarkFilesForAdd(ToAdd);
 				if (!bRet)
 				{
-					UE_LOG(LogWorldPartitionHLODsBuilder, Error, TEXT("Adding files to revision control failed: %s"), *USourceControlHelpers::LastErrorMsg().ToString());
+					UE_LOGF(LogWorldPartitionHLODsBuilder, Error, "Adding files to revision control failed: %ls", *USourceControlHelpers::LastErrorMsg().ToString());
 					return false;
 				}
 			}
@@ -1453,7 +1705,7 @@ bool UWorldPartitionHLODsBuilder::CopyFilesFromWorkingDir(const FString& SourceD
 				bRet = USourceControlHelpers::MarkFilesForDelete(FilesToDelete);
 				if (!bRet)
 				{
-					UE_LOG(LogWorldPartitionHLODsBuilder, Error, TEXT("Deleting files from revision control failed: %s"), *USourceControlHelpers::LastErrorMsg().ToString());
+					UE_LOGF(LogWorldPartitionHLODsBuilder, Error, "Deleting files from revision control failed: %ls", *USourceControlHelpers::LastErrorMsg().ToString());
 					return false;
 				}
 			}
@@ -1466,7 +1718,7 @@ bool UWorldPartitionHLODsBuilder::CopyFilesFromWorkingDir(const FString& SourceD
 					bRet = IFileManager::Get().Delete(*FileToDelete, bRequireExists, bEvenIfReadOnly);
 					if (!bRet)
 					{
-						UE_LOG(LogWorldPartitionHLODsBuilder, Error, TEXT("Failed to delete file from disk: %s"), *USourceControlHelpers::LastErrorMsg().ToString());
+						UE_LOGF(LogWorldPartitionHLODsBuilder, Error, "Failed to delete file from disk: %ls", *USourceControlHelpers::LastErrorMsg().ToString());
 						return false;
 					}
 				}
@@ -1481,7 +1733,7 @@ bool UWorldPartitionHLODsBuilder::CopyFilesFromWorkingDir(const FString& SourceD
 				bRet = USourceControlHelpers::CheckOutFiles(ToEdit);
 				if (!bRet)
 				{
-					UE_LOG(LogWorldPartitionHLODsBuilder, Error, TEXT("Checking out files from revision control failed: %s"), *USourceControlHelpers::LastErrorMsg().ToString());
+					UE_LOGF(LogWorldPartitionHLODsBuilder, Error, "Checking out files from revision control failed: %ls", *USourceControlHelpers::LastErrorMsg().ToString());
 					return false;
 				}
 			}
@@ -1508,12 +1760,12 @@ bool UWorldPartitionHLODsBuilder::CopyFilesFromWorkingDir(const FString& SourceD
 
 bool UWorldPartitionHLODsBuilder::AddBuildProducts(const TArray<FString>& BuildProducts) const
 {
-	// Write build products to a file
-	FString BuildProductsFile = FString::Printf(TEXT("%s/%s/%s"), *FPaths::RootDir(), *DistributedBuildWorkingDirName, *BuildProductsFileName);
+	// Write build products to a file in the project's Intermediate directory
+	FString BuildProductsFile = FString::Printf(TEXT("%s%s"), *GetDistributedBuildBaseDir(), *BuildProductsFileName);
 	bool bRet = FFileHelper::SaveStringArrayToFile(BuildProducts, *BuildProductsFile, FFileHelper::EEncodingOptions::AutoDetect, &IFileManager::Get(), EFileWrite::FILEWRITE_Append);
 	if (!bRet)
 	{
-		UE_LOG(LogWorldPartitionHLODsBuilder, Error, TEXT("Error writing build product file %s"), *BuildProductsFile);
+		UE_LOGF(LogWorldPartitionHLODsBuilder, Error, "Error writing build product file %ls", *BuildProductsFile);
 	}
 	return bRet;
 }
@@ -1538,24 +1790,31 @@ struct FScopedLogSuppression
 private:
 	FString LogCommand;
 };
-bool UWorldPartitionHLODsBuilder::EvaluateHLODBuildConditions(AWorldPartitionHLOD* HLODActor, uint32 OldHash, uint32 NewHash)
+
+EHLODRebuildPolicyDecision UWorldPartitionHLODsBuilder::EvaluateHLODBuildConditions(AWorldPartitionHLOD* HLODActor, const FHLODRebuildPolicyDataSet& InOldData, const FHLODRebuildPolicyDataSet& InNewData)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UWorldPartitionHLODsBuilder::EvaluateHLODBuildConditions);
 
-	BuildEvaluationStats::FStats& EvaluationStats = BuildEvaluationStats::StatsByHLODLayer.FindOrAdd(HLODActor->GetSourceActors()->GetHLODLayer()->GetFName());
+	FName HLODLayerStatsName = NAME_None;
+	if (ensure(HLODActor->GetSourceActors() && HLODActor->GetSourceActors()->GetHLODLayer()))
+	{
+		HLODLayerStatsName = HLODActor->GetSourceActors()->GetHLODLayer()->GetFName();
+	}
+
+	BuildEvaluationStats::FStats& EvaluationStats = BuildEvaluationStats::StatsByHLODLayer.FindOrAdd(HLODLayerStatsName);
 
 	FScopedDurationTimer TimerEvaluate(EvaluationStats.TimeEvaluate);
 
 	EvaluationStats.Evaluated++;
 
-	bool bShouldPerformBuild = OldHash != NewHash;
-	EvaluationStats.Built += bShouldPerformBuild ? 1 : 0;
+	EHLODRebuildPolicyDecision RebuildDecision = UHLODRebuildPolicy::Evaluate(HLODActor, InOldData, InNewData);
+	EvaluationStats.Built += RebuildDecision == EHLODRebuildPolicyDecision::ApproveRebuild ? 1 : 0;
 
-	// Parent branch hash comparison can't be performed without SCC
+	// Parent branch comparison can't be performed without SCC
 	if (!ISourceControlModule::Get().IsEnabled())
 	{
-		UE_LOG(LogWorldPartitionHLODsBuilder, Verbose, TEXT("Skipping hash comparison with parent branch: Source control is disabled"));
-		return bShouldPerformBuild;
+		UE_LOGF(LogWorldPartitionHLODsBuilder, Verbose, "Skipping comparison with parent branch: Source control is disabled");
+		return RebuildDecision;
 	}
 
 	// Current Branch
@@ -1563,45 +1822,45 @@ bool UWorldPartitionHLODsBuilder::EvaluateHLODBuildConditions(AWorldPartitionHLO
 	int32 CurrentBranchIndex = ISourceControlModule::Get().GetProvider().GetStateBranchIndex(CurrentBranch);
 	if (CurrentBranchIndex == INDEX_NONE)
 	{
-		UE_LOG(LogWorldPartitionHLODsBuilder, Verbose, TEXT("Skipping hash comparison with parent branch: Couldn't retrieve current branch index"));
-		return bShouldPerformBuild;
+		UE_LOGF(LogWorldPartitionHLODsBuilder, Verbose, "Skipping comparison with parent branch: Couldn't retrieve current branch index");
+		return RebuildDecision;
 	}
-	UE_LOG(LogWorldPartitionHLODsBuilder, VeryVerbose, TEXT("Current Branch: %s"), *CurrentBranch);
+	UE_LOGF(LogWorldPartitionHLODsBuilder, VeryVerbose, "Current Branch: %ls", *CurrentBranch);
 
 	// Parent Branch
 	int32 ParentBranchIndex = CurrentBranchIndex + 1;
 	FString ParentBranch;
 	if (!ISourceControlModule::Get().GetProvider().GetStateBranchAtIndex(ParentBranchIndex, ParentBranch))
 	{
-		UE_LOG(LogWorldPartitionHLODsBuilder, Verbose, TEXT("Skipping hash comparison with parent branch: Couldn't retrieve parent branch"));
-		return bShouldPerformBuild;
+		UE_LOGF(LogWorldPartitionHLODsBuilder, Verbose, "Skipping comparison with parent branch: Couldn't retrieve parent branch");
+		return RebuildDecision;
 	}
-	UE_LOG(LogWorldPartitionHLODsBuilder, VeryVerbose, TEXT("Parent Branch: %s"), *ParentBranch);
+	UE_LOGF(LogWorldPartitionHLODsBuilder, VeryVerbose, "Parent Branch: %ls", *ParentBranch);
 
 	// Local File Path
 	const FString LocalFilePathCurrent = USourceControlHelpers::PackageFilename(HLODActor->GetPackage());
-	UE_LOG(LogWorldPartitionHLODsBuilder, VeryVerbose, TEXT("Local File Path: %s"), *LocalFilePathCurrent);
+	UE_LOGF(LogWorldPartitionHLODsBuilder, VeryVerbose, "Local File Path: %ls", *LocalFilePathCurrent);
 
 	// Depot File Path (Current Branch)
 	const TSharedRef<FWhere, ESPMode::ThreadSafe> WhereOperation = ISourceControlOperation::Create<FWhere>();
 	ECommandResult::Type WhereResult = ISourceControlModule::Get().GetProvider().Execute(WhereOperation, LocalFilePathCurrent, EConcurrency::Synchronous);
 	if (WhereResult != ECommandResult::Succeeded || WhereOperation->GetFiles().IsEmpty())
 	{
-		UE_LOG(LogWorldPartitionHLODsBuilder, Verbose, TEXT("Skipping hash comparison with parent branch: Couldn't retrieve depot file path"));
-		return bShouldPerformBuild;
+		UE_LOGF(LogWorldPartitionHLODsBuilder, Verbose, "Skipping comparison with parent branch: Couldn't retrieve depot file path");
+		return RebuildDecision;
 	}
 	const FString DepotFilePathCurrent = WhereOperation->GetFiles()[0].RemotePath;
-	UE_LOG(LogWorldPartitionHLODsBuilder, VeryVerbose, TEXT("Depot File Path (Current): %s"), *DepotFilePathCurrent);
+	UE_LOGF(LogWorldPartitionHLODsBuilder, VeryVerbose, "Depot File Path (Current): %ls", *DepotFilePathCurrent);
 
 	// Depot File Path (Parent Branch)
 	FString DepotFilePathParent = DepotFilePathCurrent;
 	if (!DepotFilePathParent.RemoveFromStart(CurrentBranch))
 	{
-		UE_LOG(LogWorldPartitionHLODsBuilder, Verbose, TEXT("Skipping hash comparison with parent branch: Couldn't map current depot file path to the parent branch file path"));
-		return bShouldPerformBuild;
+		UE_LOGF(LogWorldPartitionHLODsBuilder, Verbose, "Skipping comparison with parent branch: Couldn't map current depot file path to the parent branch file path");
+		return RebuildDecision;
 	}
 	DepotFilePathParent = ParentBranch + DepotFilePathParent;
-	UE_LOG(LogWorldPartitionHLODsBuilder, VeryVerbose, TEXT("Depot File Path (Parent): %s"), *DepotFilePathParent);
+	UE_LOGF(LogWorldPartitionHLODsBuilder, VeryVerbose, "Depot File Path (Parent): %ls", *DepotFilePathParent);
 
 	// Retrieve file from parent branch, store to a temp location
 	const FString Prefix = TEXT("TempHLOD");
@@ -1616,51 +1875,25 @@ bool UWorldPartitionHLODsBuilder::EvaluateHLODBuildConditions(AWorldPartitionHLO
 		DownloadCommand->SetEnableInfoLogging(false);
 		if (ISourceControlModule::Get().GetProvider().Execute(DownloadCommand, DepotFilePathParent, EConcurrency::Synchronous) != ECommandResult::Succeeded)
 		{
-			UE_LOG(LogWorldPartitionHLODsBuilder, Verbose, TEXT("Skipping hash comparison with parent branch: Couldn't download file from parent branch"));
+			UE_LOGF(LogWorldPartitionHLODsBuilder, Verbose, "Skipping comparison with parent branch: Couldn't download file from parent branch");
 			EvaluationStats.NotFoundInParentBranch++;
-			return bShouldPerformBuild;
+			return RebuildDecision;
 		}
 		EvaluationStats.DataSyncedBytes += IFileManager::Get().FileSize(*LocalFilePathParent);
 	}
 
-	// Retrieve the parent hash
-	TOptional<uint32> ParentHash;
+	// Compare against the parent branch
+	TOptional<EHLODRebuildPolicyDecision> ParentRebuildDecision;
 
-	// Option #1 (faster): Retrieve the HLOD hash from the asset registry tag
-	if (!ParentHash.IsSet())
 	{
-		// There's a possibility that the package we are about to process was saved with a newer version of the engine.
-		// This will be gracefully handled by the asset registry (package will fail to load).
-		// Suppress asset registry errors, as this is not a problem for our use case.
-		FScopedLogSuppression VerbosityScope(TEXT("LogAssetRegistry"));
-
-		IAssetRegistry::FLoadPackageRegistryData LoadedData;
-		IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
-		AssetRegistry.LoadPackageRegistryData(LocalFilePathParent, LoadedData);
-		if (!LoadedData.Data.IsEmpty())
-		{
-			FString HLODActorHashString;
-			if (LoadedData.Data[0].GetTagValue(AWorldPartitionHLOD::NAME_HLODHash_AssetTag, HLODActorHashString))
-			{
-				uint32 HLODActorHash;
-				if (LexTryParseString(HLODActorHash, *HLODActorHashString))
-				{
-					ParentHash = HLODActorHash;
-				}
-			}
-		}
-	}
-
-	// Option #2 (slower): Load the package, find the actor and retrieve the hash
-	if (!ParentHash.IsSet())
-	{
-		// There's a possibility that the package we are about to load was saved with a newer version of the engine.
+		// Since we are copying the package from another (parent) branch, there's always the possibility that the package 
+		// we are about to load was saved with a newer version of the engine (a paused auto integration for example).
 		// This will be gracefully handled by the engine (package will fail to load).
 		// Suppress linker errors, as this is not a problem for our use case.
 		FScopedLogSuppression VerbosityScope(TEXT("LogLinker"));
 
 		FScopedDurationTimer TimerLoad(EvaluationStats.TimeLoadParent);
-		
+
 		const FPackagePath TempPackagePath = FPackagePath::FromLocalPath(LocalFilePathParent);
 		const FPackagePath AssetPath = FPackagePath::FromLocalPath(LocalFilePathCurrent);
 		if (UPackage* TempPackage = DiffUtils::LoadPackageForDiff(TempPackagePath, AssetPath))
@@ -1677,24 +1910,31 @@ bool UWorldPartitionHLODsBuilder::EvaluateHLODBuildConditions(AWorldPartitionHLO
 
 			if (FoundActor)
 			{
-				ParentHash = FoundActor->GetHLODHash();
+				TUniquePtr<FWorldPartitionActorDesc> CurrentActorDesc = HLODActor->CreateActorDesc();
+				TUniquePtr<FWorldPartitionActorDesc> ParentActorDesc = FoundActor->CreateActorDesc();
+				const FHLODActorDesc& CurrentHLODActorDesc = *(static_cast<FHLODActorDesc*>(CurrentActorDesc.Get()));
+				const FHLODActorDesc& ParentHLODActorDesc = *(static_cast<FHLODActorDesc*>(ParentActorDesc.Get()));
+				if (CurrentHLODActorDesc.EqualsUnbuilt(ParentHLODActorDesc))
+				{
+					ParentRebuildDecision = UHLODRebuildPolicy::Evaluate(FoundActor, FoundActor->GetHLODRebuildPolicyDataSet(), InNewData);
+				}
 			}
 
 			ResetLoaders(TempPackage);
 		}
 	}
 
-	const bool bOldHashMatch = OldHash == NewHash;
-	const bool bParentHashMatch = ParentHash.IsSet() && ParentHash.GetValue() == NewHash;
-	EvaluationStats.ReusedFromParentBranch += bParentHashMatch ? 1 : 0;
+	const bool bOldHLODMatch = RebuildDecision == EHLODRebuildPolicyDecision::RejectRebuild;
+	const bool bParentHLODMatch = ParentRebuildDecision.IsSet() && ParentRebuildDecision.GetValue() == EHLODRebuildPolicyDecision::RejectRebuild;
+	EvaluationStats.ReusedFromParentBranch += bParentHLODMatch ? 1 : 0;
 
-	// Abort build if old vs new hash match, or if the parent branch hlod has the same hash
-	const bool bAbortBuild = bOldHashMatch || bParentHashMatch;
+	// Abort build if old vs new HLOD match, or if the parent vs new match
+	const bool bAbortBuild = bOldHLODMatch || bParentHLODMatch;
 
 	// Copy parent if:
-	// -> Hash changed but matches parent (safe to reuse)
-	// -> Hash matches old and parent, but file content differs (check MD5)... we want identical data as much as possible to reduce patch sizes between versions
-	const bool bCopyParent = bParentHashMatch && (!bOldHashMatch || FMD5Hash::HashFile(*LocalFilePathCurrent) != FMD5Hash::HashFile(*LocalFilePathParent));
+	// -> Actor changed, but matches parent (safe to reuse)
+	// -> Content match in old vs parent, but file content differs (check MD5)... we want identical data as much as possible to reduce patch sizes between versions
+	const bool bCopyParent = bParentHLODMatch && (!bOldHLODMatch || FMD5Hash::HashFile(*LocalFilePathCurrent) != FMD5Hash::HashFile(*LocalFilePathParent));
 	if (bCopyParent)
 	{
 		ParentBranchHLODFileToCopy = LocalFilePathParent;
@@ -1706,13 +1946,13 @@ bool UWorldPartitionHLODsBuilder::EvaluateHLODBuildConditions(AWorldPartitionHLO
 	}
 
 		
-	EvaluationStats.Built -= bShouldPerformBuild && bAbortBuild ? 1 : 0;
+	EvaluationStats.Built -= RebuildDecision == EHLODRebuildPolicyDecision::ApproveRebuild && bAbortBuild ? 1 : 0;
 
-	UE_CLOG(bCopyParent, LogWorldPartitionHLODsBuilder, Display, TEXT("Skipping HLOD build - Copying HLOD actor file from parent branch: \"%s\""), *DepotFilePathParent);
-	UE_CLOG(!bCopyParent && bParentHashMatch, LogWorldPartitionHLODsBuilder, Display, TEXT("Skipping HLOD build - Identical to actor file in parent branch: \"%s\""), *DepotFilePathParent);
-	UE_CLOG(!bParentHashMatch && bOldHashMatch, LogWorldPartitionHLODsBuilder, Display, TEXT("Skipping HLOD build - HLOD actor doesn't need to be rebuilt: \"%s\""), *HLODActor->GetActorLabel());
+	UE_CLOGF(bCopyParent, LogWorldPartitionHLODsBuilder, Display, "Skipping HLOD build - Copying HLOD actor file from parent branch: \"%ls\"", *DepotFilePathParent);
+	UE_CLOGF(!bCopyParent && bParentHLODMatch, LogWorldPartitionHLODsBuilder, Display, "Skipping HLOD build - Identical to actor file in parent branch: \"%ls\"", *DepotFilePathParent);
+	UE_CLOGF(!bParentHLODMatch && bOldHLODMatch, LogWorldPartitionHLODsBuilder, Display, "Skipping HLOD build - HLOD actor doesn't need to be rebuilt: \"%ls\"", *HLODActor->GetActorLabel());
 	
-	return !bAbortBuild;
+	return bAbortBuild ? EHLODRebuildPolicyDecision::RejectRebuild : EHLODRebuildPolicyDecision::ApproveRebuild;
 }
 
 void UWorldPartitionHLODsBuilder::CopyParentBranchHLODFile(UPackage* HLODActorPackage)

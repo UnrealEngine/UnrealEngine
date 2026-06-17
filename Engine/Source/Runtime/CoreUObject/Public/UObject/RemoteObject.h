@@ -3,11 +3,14 @@
 #pragma once
 
 #include "CoreTypes.h"
+#include "UObject/RemoteObjectCore.h"
 #include "UObject/RemoteObjectTypes.h"
 #include "UObject/ObjectMacros.h"
+#include "Templates/RefCounting.h"
 
 class UObject;
 class UClass;
+struct FTransactionalMigrationData;
 
 /**
  * Remote objects are unique UObjects that are referenced by a local server instance but their memory is actually owned by (exists on) another server.
@@ -19,76 +22,11 @@ class UClass;
  */
 namespace UE::RemoteObject
 {
-	/**
-	* Returns a unique id associated with this (server) process
-	*/
-	UE_DEPRECATED(5.6, "Use FRemoteServerId::GetLocalServerId() instead.")
-	UE_FORCEINLINE_HINT FRemoteServerId GetGlobalServerId()
-	{
-		return FRemoteServerId::GetLocalServerId();
-	}
+	COREUOBJECT_API bool IsPointerOnRemoteHeap(const void* Pointer);
 }
 
 namespace UE::RemoteObject::Handle
 {
-	struct FPhysicsIslandId
-	{
-		friend struct FRemoteObjectId;
-
-		FRemoteServerId PhysicsServerId;
-
-		//IMPORTANT: LocalIslandIndex = 0 means it's invalid. 
-		uint32 PhysicsLocalIslandId = 0;
-
-		void Reset();
-
-		FPhysicsIslandId() = default;
-
-		FPhysicsIslandId(const FRemoteServerId& PhysicsServerIdIn, const uint32 PhysicsLocalIslandIdIn)
-			: PhysicsServerId(PhysicsServerIdIn), PhysicsLocalIslandId(PhysicsLocalIslandIdIn)
-		{
-		}
-
-		bool operator==(const FPhysicsIslandId& Other) const
-		{
-			return PhysicsServerId == Other.PhysicsServerId && PhysicsLocalIslandId == Other.PhysicsLocalIslandId;
-		}
-
-		bool IsValid() const
-		{
-			return PhysicsServerId.IsValid() && PhysicsLocalIslandId != INDEX_NONE;
-		}
-
-		bool operator<(const FPhysicsIslandId& Other) const
-		{
-			return PhysicsServerId < Other.PhysicsServerId ||
-				(PhysicsServerId == Other.PhysicsServerId && PhysicsLocalIslandId < Other.PhysicsLocalIslandId);
-		}
-
-		bool operator<=(const FPhysicsIslandId& Other) const
-		{
-			return (*this) < Other || (*this) == Other;
-		}
-
-		friend FArchive& operator<<(FArchive& Ar, FPhysicsIslandId& ID)
-		{
-			Ar << ID.PhysicsServerId;
-			Ar << ID.PhysicsLocalIslandId;
-			return Ar;
-		}
-
-		FString ToString() const
-		{
-			return FString::Printf(TEXT("[%s, %d]"), *(PhysicsServerId.ToString()), PhysicsLocalIslandId);
-		}
-	};
-
-	UE_FORCEINLINE_HINT uint32 GetTypeHash(const FPhysicsIslandId& Key)
-	{
-		// Combine hashes of the members
-		return HashCombine(::GetTypeHash(Key.PhysicsServerId.GetIdNumber()), ::GetTypeHash(Key.PhysicsLocalIslandId));
-	}
-
 	/**
 	* Structure that holds a pointer to a native class or to a pathname of a class on disk (Blueprint etc)
 	*/
@@ -112,14 +50,16 @@ namespace UE::RemoteObject::Handle
 		COREUOBJECT_API UClass* GetClass() const;
 	};
 
-	// Structure that holds basic information about a remote object
-	// This is what FObjectPtr that references a remote object actually points to after the remote object's memory has been claimed by GC
+	// Structure that holds basic information about an object that has been migrated (from or to the local server)
+	// This is what FObjectPtr that references a remote object actually points to after the remote object's memory has been claimed by GC or before the remote object has been resolved.
 	struct FRemoteObjectStub
 	{
 		FRemoteObjectId Id;
 		FRemoteObjectId OuterId;
 		FName Name;
 		FRemoteObjectClass Class;
+		TRefCountPtr<FTransactionalMigrationData> MigratedData;
+		bool bWasGarbage = false;
 
 		/** SerialNumber this object had on this server */
 		int32 SerialNumber = 0;
@@ -131,9 +71,8 @@ namespace UE::RemoteObject::Handle
 			(note: only valid if the object is Local) */
 		FRemoteServerId OwningServerId;
 
-		FPhysicsIslandId PhysicsIslandId;
-
 		FRemoteObjectStub() = default;
+		UE_DEPRECATED(5.8, "Stubs should only be initialized with UObject properties when they are being added to the internal stub map.")
 		COREUOBJECT_API explicit FRemoteObjectStub(UObject* Object);
 	};
 
@@ -153,12 +92,23 @@ namespace UE::RemoteObject::Handle
 	};
 
 	/**
+	 * Advanced use only.
+	 * If you are in a situation where you are using raw pointer API's that potentially cause migrations, but you need to
+	 * grab the FRemoteObjectId of that UObject, you can use this function.
+	 * For the duration of the passed-in CodeThatReturnsRawUObjectPtr, we will disable attempts to resolve remote object pointers.
+	 * The UObject that is returned from CodeThatReturnsRawUObjectPtr will be converted to a FRemoteObjectId.
+	 * @param CodeThatReturnsRawUObjectPtr a short lambda or function that accesses nothing but the single UObject it is returning.
+	 * @return the FRemoteObjectId for the returned value. It can be invalid (in the case of nullptr).
+	 */
+	COREUOBJECT_API FRemoteObjectId GetRemoteObjectId(TFunctionRef<const UObject*()> CodeThatReturnsRawUObjectPtr);
+
+	/**
 	* Resolves a remote object given its stub, aborting the active transaction if the object is unavailable
 	* @param Stub Basic data required to migrate a remote object
 	* @param RefType Reference type that wants to resolve an object
 	* @return Resolved object
 	*/
-	COREUOBJECT_API UObject* ResolveObject(const FRemoteObjectStub* Stub, ERemoteReferenceType RefType = ERemoteReferenceType::Strong);
+	COREUOBJECT_API UObject* ResolveObject(FRemoteObjectStub* Stub, ERemoteReferenceType RefType = ERemoteReferenceType::Strong);
 
 	/**
 	* Resolves a remote object, aborting the active transaction if the object is unavailable
@@ -177,23 +127,53 @@ namespace UE::RemoteObject::Handle
 	COREUOBJECT_API UClass* GetClass(FRemoteObjectId ObjectId, ERemoteObjectGetClassBehavior GetClassBehavior);
 
 	/**
-	* Resolves a remote object
-	* @param Object Object id to resolve
-	* @param RefType Reference type that wants to resolve an object
-	* @return True if a remote object can be resolved
+	 * Determine if an Object can be resolved (exists in memory, or could be migrated)
+	 * @param ObjectId The ObjectId to consider for resolution
+	 * @param CanResolveObjectBehavior which behavior semantics should we consider when determining if an object is resolvable?
+	 * @return True if a remote object can be resolved using the given behavior semantics
 	*/
-	COREUOBJECT_API bool CanResolveObject(FRemoteObjectId ObjectId);
+	COREUOBJECT_API bool CanResolveObject(FRemoteObjectId ObjectId, ECanResolveObjectBehavior CanResolveObjectBehavior);
+
+	/**
+	* Gets the current residency of an object
+	* @param ObjectId Id of the object to check
+	* @return Residency of the object
+	*/
+	COREUOBJECT_API EResidence GetResidence(FRemoteObjectId ObjectId);
+
+	/**
+	* Gets the current residency of an object
+	* @param Stub Remote object stub representing the object to check
+	* @return Residency of the object
+	*/
+	COREUOBJECT_API EResidence GetResidence(const FRemoteObjectStub* Stub);
+
+	/**
+	* Gets the current residency of an object
+	* @param Object Object whose residency is to be checked
+	* @return Residency of the object
+	*/
+	COREUOBJECT_API EResidence GetResidence(const UObject* Object);
 
 	/**
 	* Checks if an object associated with the specified unique id is remote
 	* @return True if an object associated with the specified unique id is remote
 	*/
+	UE_DEPRECATED(5.8, "Use GetResidence(ObjectId) instead.")
 	COREUOBJECT_API bool IsRemote(FRemoteObjectId ObjectId);
+
+	/**
+	* Checks if an object associated with the specified stub is remote
+	* @return True if an object associated with the specified stub is remote
+	*/
+	UE_DEPRECATED(5.8, "Use GetResidence(Stub) instead.")
+	COREUOBJECT_API bool IsRemote(const FRemoteObjectStub* Stub);
 
 	/**
 	* Checks if an object (memory that has not yet been GC'd) is remote
 	* @return True if the object is remote
 	*/
+	UE_DEPRECATED(5.8, "Use GetResidence(Object) instead.")
 	COREUOBJECT_API bool IsRemote(const UObject* Object);
 
 	/**
@@ -211,9 +191,22 @@ namespace UE::RemoteObject::Handle
 	COREUOBJECT_API bool IsOwned(FRemoteObjectId ObjectId);
 
 	/**
+	* Checks if an object id represents a valid object in the same sense as the global IsValid(Object)
+	* This information may not be accurate if an object has been marked as garbage on a remote server and hasn't been migrated back yet
+	* @params ObjectId remote object id
+	* @return true if an object id represents an object that is in memory and is not marked as garbage or a remote object which was not marked as garbage when it was being migrated, otherwise false (or when the provided id is not internally known)
+	*/
+	COREUOBJECT_API bool IsValid(FRemoteObjectId ObjectId);
+
+	/**
 	* Get the owner server id for a locally resident object
 	*/
 	COREUOBJECT_API FRemoteServerId GetOwnerServerId(const UObject* Object);
+
+	/**
+	* Get the owner server id for the specified object id (may not report the correct owner if the object is not local)
+	*/
+	COREUOBJECT_API FRemoteServerId GetOwnerServerId(FRemoteObjectId ObjectId);
 
 	/**
 	* Sets the owner server id for a locally resident object
@@ -221,21 +214,7 @@ namespace UE::RemoteObject::Handle
 	COREUOBJECT_API void ChangeOwnerServerId(const UObject* Object, FRemoteServerId NewOwnerServerId);
 
 	/**
-	* Get PhysicsIslandId of the input object
+	* Checks if the current callstack is inside of a transactional PostMigrate step of migrating objects to this server
 	*/
-	COREUOBJECT_API FPhysicsIslandId GetPhysicsIslandId(const UObject* Object);
-
-	COREUOBJECT_API void ChangePhysicsIslandId(const UObject* Object, FPhysicsIslandId NewPhysicsIslandId);
-
-	COREUOBJECT_API void ClearAllPhysicsServerId();
-
-	/**
-	* Updates FPhysicsIslandId::PhysicsServerId using the input map. Updating PhysicsServerId only because it is the only data needed for physics migration. (SeeDstmPhysicsMigration.cpp)
-	*/
-	COREUOBJECT_API void UpdateAllPhysicsServerId(const TMap<FPhysicsIslandId, FPhysicsIslandId>& PhysicsServerMergingMap);
-
-	/**
-	* Updates PhysicsLocalIslandId of FPhysicsIslandId using the input map. Usage in DstmPhysicsMigration.cpp for local island computation.
-	*/
-	COREUOBJECT_API void UpdateAllPhysicsLocalIslandId(const TMap<uint32, uint32>& PhysicsIslandMergingMap);
+	COREUOBJECT_API bool IsTransactionallyPostMigratingObjects();
 }

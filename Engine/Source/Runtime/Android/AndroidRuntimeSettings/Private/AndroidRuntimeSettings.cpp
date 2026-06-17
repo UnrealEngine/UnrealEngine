@@ -24,6 +24,7 @@ UAndroidRuntimeSettings::UAndroidRuntimeSettings(const FObjectInitializer& Objec
 	, MinAspectRatio(0.0f)
 	, MaxAspectRatio(2.4f)
 	, bAndroidVoiceEnabled(false)
+	, bPackageForOpenXRImmersive(false)
 	, bPackageForMetaQuest(false)
 	, bEnableGooglePlaySupport(false)
 	, RequestCodeForPlayGamesActivities(80002)
@@ -67,7 +68,7 @@ void UAndroidRuntimeSettings::PostReloadConfig(FProperty* PropertyThatWasLoaded)
 
 void UAndroidRuntimeSettings::HandlesRGBHWSupport()
 {
-	const bool SupportssRGB = bPackageForMetaQuest;
+	const bool SupportssRGB = bPackageForMetaQuest || bPackageForOpenXRImmersive;
 	URendererSettings* const Settings = GetMutableDefault<URendererSettings>();
 	static auto* MobileUseHWsRGBEncodingCVAR = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Mobile.UseHWsRGBEncoding"));
 
@@ -84,65 +85,26 @@ void UAndroidRuntimeSettings::HandlesRGBHWSupport()
 
 }
 
-void UAndroidRuntimeSettings::HandleMetaQuestSupport()
+void UAndroidRuntimeSettings::HandleXRSupport()
 {
-	// PackageForOculusMobile doesn't get loaded since it's marked as deprecated, so it needs to be read directly from the config
-	TArray<FString> PackageList;
-	GConfig->GetArray(TEXT("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings"), *FString("+").Append(GET_MEMBER_NAME_STRING_CHECKED(UAndroidRuntimeSettings, PackageForOculusMobile)), PackageList, GetDefaultConfigFilename());
+	const FString SupportedDevicesTag("<meta-data android:name=\"com.oculus.supportedDevices\"");
 
-	FString SupportedDevicesTag("<meta-data android:name=\"com.oculus.supportedDevices\"");
-	if (PackageList.Num() > 0)
-	{
-		bPackageForMetaQuest = true;
-		// Clean ExtraApplications metadata so that the updated list of supported devices will be added further down.
-		RemoveExtraApplicationTag(SupportedDevicesTag);
-		// Use TryUpdateDefaultConfigFile() instead of UpdateSinglePropertyInConfigFile() so that the PackageForOculusMobile will also get cleared
-		TryUpdateDefaultConfigFile();
-	}
-
-	// Automatically disable x86_64, and Vulkan Desktop if building for Meta Quest devices and switch to appropriate alternatives
 	if (bPackageForMetaQuest)
 	{
-		if (bBuildForX8664)
-		{
-			bBuildForX8664 = false;
-			UpdateSinglePropertyInConfigFile(GetClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UAndroidRuntimeSettings, bBuildForX8664)), GetDefaultConfigFilename());
-			UE_LOG(LogAndroidRuntimeSettings, Warning, TEXT("Support x86_64 has been changed to false.\n"));
-
-		}
 		if (!bBuildForArm64)
 		{
 			bBuildForArm64 = true;
 			UpdateSinglePropertyInConfigFile(GetClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UAndroidRuntimeSettings, bBuildForArm64)), GetDefaultConfigFilename());
-			UE_LOG(LogAndroidRuntimeSettings, Warning, TEXT("Support arm64 has been changed to true.\n"));
+			UE_LOGF(LogAndroidRuntimeSettings, Warning, "Enabled Package for Meta Quest devices. Support arm64 has been changed to true.\n");
 		}
-		if (bSupportsVulkanSM5)
-		{
-			bSupportsVulkanSM5 = false;
-			UpdateSinglePropertyInConfigFile(GetClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UAndroidRuntimeSettings, bSupportsVulkanSM5)), GetDefaultConfigFilename());
-			UE_LOG(LogAndroidRuntimeSettings, Warning, TEXT("Support Vulkan Desktop has been changed to false.\n"));
-			EnsureValidGPUArch();
-		}
-		if (bBuildForES31)
-		{
-			bBuildForES31 = false;
-			UpdateSinglePropertyInConfigFile(GetClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UAndroidRuntimeSettings, bBuildForES31)), GetDefaultConfigFilename());
-			UE_LOG(LogAndroidRuntimeSettings, Warning, TEXT("Support OpenGL ES3.2 has been changed to false.\n"));
-			EnsureValidGPUArch();
-		}
-
-		UE_LOG(LogAndroidRuntimeSettings, Display, TEXT("Enabled Package for Meta Quest devices.\nThe following settings have been applied:\n"));
-		UE_LOG(LogAndroidRuntimeSettings, Display, TEXT("Support arm64: %d.\n"), bBuildForArm64);
-		UE_LOG(LogAndroidRuntimeSettings, Display, TEXT("Support Vulkan: %d.\n"), bSupportsVulkan);
-		UE_LOG(LogAndroidRuntimeSettings, Display, TEXT("Support x86_64: %d.\n"), bBuildForX8664);
-		UE_LOG(LogAndroidRuntimeSettings, Display, TEXT("Support Vulkan Desktop: %d.\n"), bSupportsVulkanSM5);
-		UE_LOG(LogAndroidRuntimeSettings, Display, TEXT("Support OpenGL ES3.2: %d."), bBuildForES31);
 
 		int32 SupportedDevicesTagIndex = ExtraApplicationSettings.Find("com.oculus.supportedDevices");
-		FString SupportedDevicesValue("quest2|questpro|quest3");
+		FString SupportedDevicesValue("quest2|questpro|quest3|quest3s");
 		int32 SupportedDevicesIndex = ExtraApplicationSettings.Find(SupportedDevicesValue);
+
 		// The supported devices tag is present but not up to date and does not contain all the currently supported devices.
 		bool bNeedtoUpdateDevices = (SupportedDevicesTagIndex != INDEX_NONE) && (SupportedDevicesIndex == INDEX_NONE);
+
 		// Remove the current supported devices value so that it can be added again with the updated value further down.
 		if (bNeedtoUpdateDevices)
 		{
@@ -155,7 +117,7 @@ void UAndroidRuntimeSettings::HandleMetaQuestSupport()
 			UpdateSinglePropertyInConfigFile(GetClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UAndroidRuntimeSettings, ExtraApplicationSettings)), GetDefaultConfigFilename());
 		}
 	}
-	else 
+	else
 	{
 		// Clean up the supported devices metadata tag so it doesn't end up in the manifest when bPackageForMetaQuest is turned off.
 		RemoveExtraApplicationTag(SupportedDevicesTag);
@@ -168,8 +130,15 @@ void UAndroidRuntimeSettings::RemoveExtraApplicationTag(FString TagToRemove)
 	if (StartIndex != INDEX_NONE)
 	{
 		int32 EndIndex = ExtraApplicationSettings.Find(">", ESearchCase::IgnoreCase, ESearchDir::FromStart, StartIndex);
-		ExtraApplicationSettings.RemoveAt(StartIndex, EndIndex - StartIndex + 1);
-		UpdateSinglePropertyInConfigFile(GetClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UAndroidRuntimeSettings, ExtraApplicationSettings)), GetDefaultConfigFilename());
+		if (EndIndex == INDEX_NONE)
+		{
+			UE_LOGF(LogAndroidRuntimeSettings, Warning, "RemoveExtraApplicationTag found what looks like corrupt xml, cannot remove tag.\n");
+		}
+		else
+		{
+			ExtraApplicationSettings.RemoveAt(StartIndex, EndIndex - StartIndex + 1);
+			UpdateSinglePropertyInConfigFile(GetClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UAndroidRuntimeSettings, ExtraApplicationSettings)), GetDefaultConfigFilename());
+		}
 	}
 }
 
@@ -240,9 +209,10 @@ void UAndroidRuntimeSettings::PostEditChangeProperty(struct FPropertyChangedEven
 		}
 	}
 
-	if (PropertyChangedEvent.Property != nullptr && PropertyChangedEvent.Property->GetName().StartsWith(TEXT("bPackageForMetaQuest")))
+	if (PropertyChangedEvent.Property != nullptr 
+		&& (PropertyChangedEvent.Property->GetName().StartsWith(TEXT("bPackageForMetaQuest")) || PropertyChangedEvent.Property->GetName().StartsWith(TEXT("bPackageForOpenXRImmersive"))))
 	{
-		HandleMetaQuestSupport();
+		HandleXRSupport();
 	}
 
 	HandlesRGBHWSupport();
@@ -262,7 +232,7 @@ void UAndroidRuntimeSettings::PostInitProperties()
 
 	EnsureValidGPUArch();
 	HandlesRGBHWSupport();
-	HandleMetaQuestSupport();
+	HandleXRSupport();
 }
 
 void UAndroidRuntimeSettings::EnsureValidGPUArch()
@@ -270,19 +240,19 @@ void UAndroidRuntimeSettings::EnsureValidGPUArch()
 	// Ensure that at least one GPU architecture is supported
 	if (!bSupportsVulkan && !bBuildForES31 && !bSupportsVulkanSM5)
 	{
-		UE_LOG(LogAndroidRuntimeSettings, Warning, TEXT("No GPU architecture is selected.\n"));
-		// Default to Vulkan for Meta Quest devices
-		if (bPackageForMetaQuest)
+		UE_LOGF(LogAndroidRuntimeSettings, Warning, "No GPU architecture is selected.\n");
+		// Default to Vulkan for XR devices
+		if (bPackageForMetaQuest || bPackageForOpenXRImmersive)
 		{
 			bSupportsVulkan = true;
 			UpdateSinglePropertyInConfigFile(GetClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UAndroidRuntimeSettings, bSupportsVulkan)), GetDefaultConfigFilename());
-			UE_LOG(LogAndroidRuntimeSettings, Warning, TEXT("Support Vulkan has been changed to true.\n"));
+			UE_LOGF(LogAndroidRuntimeSettings, Warning, "Support Vulkan has been changed to true.\n");
 		}
 		else
 		{
 			bBuildForES31 = true;
 			UpdateSinglePropertyInConfigFile(GetClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UAndroidRuntimeSettings, bBuildForES31)), GetDefaultConfigFilename());
-			UE_LOG(LogAndroidRuntimeSettings, Warning, TEXT("Support OpenGL ES3.2 has been changed to true.\n"));
+			UE_LOGF(LogAndroidRuntimeSettings, Warning, "Support OpenGL ES3.2 has been changed to true.\n");
 		}
 
 		// Supported shader formats changed so invalidate cache

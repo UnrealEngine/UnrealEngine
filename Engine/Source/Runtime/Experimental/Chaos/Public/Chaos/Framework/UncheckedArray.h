@@ -291,7 +291,7 @@ namespace Chaos
 #if CHAOS_CARRAY_SENTINEL
 			if (!ensureAlways(Sentinel0 == SentinelValue) || !ensureAlways(Sentinel1 == SentinelValue) || !ensureAlways(Sentinel2 == SentinelValue))
 			{
-				UE_LOG(LogChaos, Fatal, TEXT("TCArray Sentinel(s) Corrupted: 0x%08x, 0x%08x, 0x%08x [Expected 0x%08x]"), Sentinel0, Sentinel1, Sentinel2, SentinelValue);
+				UE_LOGF(LogChaos, Fatal, "TCArray Sentinel(s) Corrupted: 0x%08x, 0x%08x, 0x%08x [Expected 0x%08x]", Sentinel0, Sentinel1, Sentinel2, SentinelValue);
 			}
 #endif
 		}

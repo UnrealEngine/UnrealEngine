@@ -30,7 +30,7 @@ struct FWaveformTransformationRenderInfo
 class IWaveformTransformationRenderer
 {
 public:
-	virtual ~IWaveformTransformationRenderer() {};
+	virtual ~IWaveformTransformationRenderer() = default;
 
 	/* SWidget interceptor methods */
 	virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const = 0;

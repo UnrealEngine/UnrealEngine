@@ -11,7 +11,7 @@
 
 namespace uba
 {
-	Atomic<u32> connectionCount;
+	Atomic<u32> connectionCount = 0;
 
 	NetworkBackendQuic::Connection::Connection(NetworkBackendQuic& b, HQUIC ch)
 	:	backend(b)
@@ -162,6 +162,10 @@ namespace uba
 	}
 
 	void NetworkBackendQuic::SetRecvTimeout(void* connection, u32 timeoutMs)
+	{
+	}
+
+	void NetworkBackendQuic::SetThreadedSend(void* connection)
 	{
 	}
 

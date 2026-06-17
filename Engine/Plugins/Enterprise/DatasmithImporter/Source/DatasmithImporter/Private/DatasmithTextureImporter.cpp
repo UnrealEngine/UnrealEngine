@@ -108,7 +108,7 @@ bool FDatasmithTextureImporter::ResizeTextureElement(const TSharedPtr<IDatasmith
 
 	if (Filename.IsEmpty() || !FPaths::FileExists(Filename))
 	{
-		UE_LOG(LogDatasmithImport, Warning, TEXT("Unable to find Texture file %s"), *Filename);
+		UE_LOGF(LogDatasmithImport, Warning, "Unable to find Texture file %ls", *Filename);
 		return false;
 	}
 
@@ -267,6 +267,8 @@ UTexture* FDatasmithTextureImporter::CreateTexture(const TSharedPtr<IDatasmithTe
 															*Extension, PtrTextureData, PtrTextureDataEnd, GWarn));
 	if (Texture != nullptr)
 	{
+		Texture->PreEditChange(nullptr);
+
 		static_assert(TextureAddress::TA_Wrap == (int)EDatasmithTextureAddress::Wrap && TextureAddress::TA_Mirror == (int)EDatasmithTextureAddress::Mirror, "Texture Address enum doesn't match!" );
 
 		FMD5Hash Hash = TextureElement->CalculateElementHash(false);
@@ -290,17 +292,11 @@ UTexture* FDatasmithTextureImporter::CreateTexture(const TSharedPtr<IDatasmithTe
 			break;
 		}
 
-		bool bUpdateResource = false;
-
-		bUpdateResource |= Texture->Filter != TexFilter;
 		Texture->Filter = TexFilter;
 
 		if (UTexture2D* Texture2D = Cast<UTexture2D>(Texture))
 		{
-			bUpdateResource |= Texture2D->AddressX != (TextureAddress)TextureElement->GetTextureAddressX();
 			Texture2D->AddressX = (TextureAddress)TextureElement->GetTextureAddressX();
-
-			bUpdateResource |= Texture2D->AddressY != (TextureAddress)TextureElement->GetTextureAddressY();
 			Texture2D->AddressY = (TextureAddress)TextureElement->GetTextureAddressY();
 		}
 
@@ -313,7 +309,6 @@ UTexture* FDatasmithTextureImporter::CreateTexture(const TSharedPtr<IDatasmithTe
 		if (FMath::IsNearlyEqual(RGBCurve, 1.0f) == false && RGBCurve > 0.f)
 		{
 			Texture->AdjustRGBCurve = RGBCurve;
-			bUpdateResource = true;
 		}
 
 		// Double check that the texture color space matches what we requested
@@ -321,22 +316,13 @@ UTexture* FDatasmithTextureImporter::CreateTexture(const TSharedPtr<IDatasmithTe
 		if (!Texture->SRGB && ColorSpace == EDatasmithColorSpace::sRGB)
 		{
 			Texture->SRGB = true;
-			bUpdateResource = true;
 		}
 		else if (Texture->SRGB && ColorSpace == EDatasmithColorSpace::Linear)
 		{
 			Texture->SRGB = false;
-			bUpdateResource = true;
 		}
 
-		if (bUpdateResource)
-		{
-			// Make sure the previous update done by the factory has been completed
-			FlushRenderingCommands();
-
-			Texture->UpdateResource();
-		}
-		Texture->MarkPackageDirty();
+		Texture->PostEditChange();
 	}
 
 	return Texture;
@@ -349,7 +335,7 @@ UTexture* FDatasmithTextureImporter::CreateIESTexture(const TSharedPtr<IDatasmit
 	FString Filename(TextureElement->GetFile());
 	if (Filename.IsEmpty() || !FPaths::FileExists(Filename))
 	{
-		UE_LOG(LogDatasmithImport, Error, TEXT("Unable to find ies file %s"), *Filename);
+		UE_LOGF(LogDatasmithImport, Error, "Unable to find ies file %ls", *Filename);
 
 		return nullptr;
 	}
@@ -361,7 +347,7 @@ UTexture* FDatasmithTextureImporter::CreateIESTexture(const TSharedPtr<IDatasmit
 	TArray<uint8> TextureData;
 	if (!(FFileHelper::LoadFileToArray(TextureData, *Filename) && TextureData.Num() > 0))
 	{
-		UE_LOG(LogDatasmithImport, Warning, TEXT("Unable to find Texture file %s"), *Filename);
+		UE_LOGF(LogDatasmithImport, Warning, "Unable to find Texture file %ls", *Filename);
 		return nullptr;
 	}
 

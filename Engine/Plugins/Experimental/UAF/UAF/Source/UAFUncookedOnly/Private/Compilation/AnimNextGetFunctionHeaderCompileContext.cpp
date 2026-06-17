@@ -17,7 +17,7 @@ void FAnimNextGetFunctionHeaderCompileContext::AddUniqueFunctionHeader(const FAn
 	CompilerContext.FunctionHeaders.AddUnique(InFunctionHeader);
 }
 
-const UAnimNextRigVMAssetEditorData* FAnimNextGetFunctionHeaderCompileContext::GetOwningAssetEditorData() const
+const UUAFRigVMAssetEditorData* FAnimNextGetFunctionHeaderCompileContext::GetOwningAssetEditorData() const
 {
 	return CompilerContext.OwningAssetEditorData;
 }

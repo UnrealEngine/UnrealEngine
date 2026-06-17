@@ -49,11 +49,7 @@ public:
 			CefTime.day_of_week = ((int32)DayOfWeek) + 1;
 		}
 
-#if CEF_VERSION_MAJOR < 128
-		CefCookie.expires = CefTime;
-#else
 		cef_time_to_basetime(&CefTime, &CefCookie.expires);
-#endif
 
 		if (!CookieManager->SetCookie(TCHAR_TO_WCHAR(*URL), CefCookie, Callback))
 		{

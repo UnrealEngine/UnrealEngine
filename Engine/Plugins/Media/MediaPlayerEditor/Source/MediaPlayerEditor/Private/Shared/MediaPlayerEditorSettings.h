@@ -22,6 +22,23 @@ enum class EMediaPlayerEditorScale : uint8
 	Original
 };
 
+/* Background types */
+UENUM()
+enum class EMediaPlayerEditorBackground : uint8
+{
+	Black,
+	Checkered
+};
+
+/* Timer display units */
+UENUM()
+enum class EMediaPlayerEditorTimerUnit : uint8
+{
+	/** Display timer in HH:MM:SS format. */
+	Timecode,
+	/** Display timer as integer frame number. */
+	FrameNumber
+};
 
 UCLASS(config=EditorPerProjectUserSettings)
 class UMediaPlayerEditorSettings
@@ -39,7 +56,15 @@ public:
 	UPROPERTY(config, EditAnywhere, Category=Viewer)
 	bool ShowTextOverlays;
 
+	/** Whether to display the playback timer as frame number or timecode. */
+	UPROPERTY(config, EditAnywhere, Category=Viewer)
+	EMediaPlayerEditorTimerUnit TimerUnit = EMediaPlayerEditorTimerUnit::Timecode;
+
 	/** How the video viewport should be scaled. */
 	UPROPERTY(config, EditAnywhere, Category=Viewer)
 	EMediaPlayerEditorScale ViewportScale;
+
+	/** Which background to use on the video background. */
+	UPROPERTY(config, EditAnywhere, Category = Viewer)
+	EMediaPlayerEditorBackground MediaBackground = EMediaPlayerEditorBackground::Black;
 };

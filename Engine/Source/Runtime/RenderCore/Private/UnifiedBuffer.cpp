@@ -293,14 +293,19 @@ EResourceType GetResourceType(FRDGViewableResource* Resource)
 	return EResourceType::BUFFER;
 }
 
+EPixelFormat GetBufferPixelFormat(FRDGBuffer* Buffer)
+{
+	return EnumHasAnyFlags(Buffer->Desc.Usage, EBufferUsageFlags::ByteAddressBuffer | EBufferUsageFlags::StructuredBuffer) ? PF_Unknown : PF_A32B32G32R32F;
+}
+
 void MemsetResource(FRDGBuilder& GraphBuilder, FRDGBuffer* DstResource, const FMemsetResourceParams& Params)
 {
-	MemsetResource(GraphBuilder, GraphBuilder.CreateUAV(DstResource, ERDGUnorderedAccessViewFlags::SkipBarrier), Params);
+	MemsetResource(GraphBuilder, GraphBuilder.CreateUAV(DstResource, GetBufferPixelFormat(DstResource), ERDGUnorderedAccessViewFlags::SkipBarrier), Params);
 }
 
 void MemcpyResource(FRDGBuilder& GraphBuilder, FRDGBuffer* DstResource, FRDGBuffer* SrcResource, const FMemcpyResourceParams& Params)
 {
-	MemcpyResource(GraphBuilder, GraphBuilder.CreateUAV(DstResource, ERDGUnorderedAccessViewFlags::SkipBarrier), GraphBuilder.CreateSRV(SrcResource), Params);
+	MemcpyResource(GraphBuilder, GraphBuilder.CreateUAV(DstResource, GetBufferPixelFormat(DstResource), ERDGUnorderedAccessViewFlags::SkipBarrier), GraphBuilder.CreateSRV(SrcResource, GetBufferPixelFormat(SrcResource)), Params);
 }
 
 static EByteBufferStructuredSize GetStructuredBufferElementSize(FRDGBufferUAV * RDGBufferUAV)
@@ -379,7 +384,7 @@ void MemsetResource(FRDGBuilder& GraphBuilder, FRDGUnorderedAccessView* UAV, con
 		RDG_EVENT_NAME("MemsetResource (%s)", Resource->Name),
 		ComputeShader,
 		PassParameters,
-		FComputeShaderUtils::GetGroupCountWrapped(Params.Count / Divisor, 64));
+		FComputeShaderUtils::GetGroupCountWrapped(FMath::DivideAndRoundUp(Params.Count, Divisor), 64));
 }
 
 void MemsetResource(FRDGBuilder& GraphBuilder, FRDGBufferUAV* UAV, const FMemsetResourceParams& Params)
@@ -465,7 +470,7 @@ void MemcpyResource(FRDGBuilder& GraphBuilder, FRDGUnorderedAccessView* UAV, FRD
 			RDG_EVENT_NAME("Memcpy %s -> %s", DstResource->Name, SrcResource->Name),
 			ComputeShader,
 			PassParameters,
-			FComputeShaderUtils::GetGroupCountWrapped(Params.Count / Divisor, 64));
+			FComputeShaderUtils::GetGroupCountWrapped(FMath::DivideAndRoundUp(Params.Count, Divisor), 64));
 	}
 }
 
@@ -506,6 +511,8 @@ FRDGBuffer* ResizeBufferIfNeeded(FRDGBuilder& GraphBuilder, TRefCountPtr<FRDGPoo
 	}
 	else
 	{
+		RDG_EVENT_SCOPE(GraphBuilder, "ResizeIfNeeded::MemcpyResource %d->%d", BufferSizeOld, BufferSizeNew);
+
 		InternalBufferNew = GraphBuilder.CreateBuffer(BufferDesc, Name);
 		ExternalBuffer = GraphBuilder.ConvertToExternalBuffer(InternalBufferNew);
 
@@ -752,7 +759,7 @@ static void GetScatterCopyParamsAndPermutation(
 
 		OutParameters.UploadStructuredBuffer4x = UploadBufferSRV;
 		OutParameters.ScatterStructuredBuffer = ScatterBufferSRV;
-		OutParameters.Common.DstBuffer = GraphBuilder.CreateUAV(GetAsBuffer(DstResource), ERDGUnorderedAccessViewFlags::SkipBarrier);
+		OutParameters.Common.DstBuffer = GraphBuilder.CreateUAV(GetAsBuffer(DstResource), PF_A32B32G32R32F, ERDGUnorderedAccessViewFlags::SkipBarrier);
 	}
 
 	OutPermutationVector.Set<FRDGScatterCopyCS::ResourceTypeDim>((int)ResourceTypeEnum);
@@ -797,13 +804,16 @@ void ScatterCopyResource(FRDGBuilder& GraphBuilder, FRDGBuffer* DstResource, FRD
 		[PassParameters, ComputeShader, Config, GetNumScatters = Params.GetNumScatters](FRDGAsyncTask, FRHIComputeCommandList& RHICmdList)
 		{
 			PassParameters->NumScatters = GetNumScatters();
-			const FScatterUploadDispatchConfig DispatchConfig = GetScatterUploadDispatchConfig(Config, PassParameters->NumScatters);
+			if (PassParameters->NumScatters)
+			{
+				const FScatterUploadDispatchConfig DispatchConfig = GetScatterUploadDispatchConfig(Config, PassParameters->NumScatters);
 
-			FComputeShaderUtils::Dispatch(
-				RHICmdList,
-				ComputeShader,
-				*PassParameters,
-				DispatchConfig.GroupCountWrapped);
+				FComputeShaderUtils::Dispatch(
+					RHICmdList,
+					ComputeShader,
+					*PassParameters,
+					DispatchConfig.GroupCountWrapped);
+			}
 		}
 	);
 }
@@ -902,10 +912,16 @@ void FRDGScatterUploadBuffer::Reset()
 	NumBytesPerElement = 0;
 }
 
-void FRDGScatterUploader::Lock(FRHICommandListBase& RHICmdList)
+void FRDGScatterUploader::Lock(FRHICommandListBase& RHICmdList, uint32 ActualMaxScatters)
 {
 	check(State == EState::Empty);
+	check(ActualMaxScatters <= MaxScatters);
 	State = EState::Locked;
+
+	ScatterBytes = ActualMaxScatters * sizeof(uint32);
+	UploadBytes = ActualMaxScatters * NumBytesPerElement;
+	MaxScatters = ActualMaxScatters;
+
 	ScatterData = (uint32*)RHICmdList.LockBuffer(ScatterBuffer, 0, ScatterBytes, RLM_WriteOnly);
 	UploadData = (uint8*)RHICmdList.LockBuffer(UploadBuffer, 0, UploadBytes, RLM_WriteOnly);
 }
@@ -1049,30 +1065,45 @@ FRDGScatterUploadBuilder* FRDGScatterUploadBuilder::Create(FRDGBuilder& GraphBui
 
 UE::Tasks::FTask FRDGScatterUploadBuilder::Execute(FRDGBuilder& GraphBuilder)
 {
-	if (Passes.IsEmpty())
-	{
-		return {};
-	}
+	UE::Tasks::FTask Task;
 
-	const bool bUseAsyncTask = MaxBytes > 32 * 1024;
-
-	UE::Tasks::FTask Task = GraphBuilder.AddCommandListSetupTask([this] (FRHICommandList& RHICmdList)
+	if (!Passes.IsEmpty() || !CommandListFunctions.IsEmpty())
 	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(FRDGScatterUploadBuilder);
-		for (auto& Pass : Passes)
+		const bool bUseAsyncTask = MaxBytes > 32 * 1024 || !CommandListFunctions.IsEmpty();
+
+		Task = GraphBuilder.AddCommandListSetupTask([Passes = Passes, CommandListFunctions = MoveTemp(CommandListFunctions)] (FRHICommandList& RHICmdList)
 		{
-			Pass.Uploader->Lock(RHICmdList);
-			Pass.Function(*Pass.Uploader);
-			Pass.Uploader->Unlock(RHICmdList);
-		}
+			TRACE_CPUPROFILER_EVENT_SCOPE(FRDGScatterUploadBuilder);
+			for (auto& Pass : Passes)
+			{
+				if (Pass.GetMaxScattersFunction)
+				{
+					Pass.Uploader->Lock(RHICmdList, Pass.GetMaxScattersFunction());
+				}
+				else
+				{
+					Pass.Uploader->Lock(RHICmdList);
+				}
+				Pass.Function(*Pass.Uploader);
+				Pass.Uploader->Unlock(RHICmdList);
+			}
 
-	}, bUseAsyncTask);
+			for (auto& CommandListFunction : CommandListFunctions)
+			{
+				CommandListFunction(RHICmdList);
+			}
+
+		}, PrerequisiteTasks, UE::Tasks::ETaskPriority::Normal, bUseAsyncTask);
+	}
 
 	for (auto& Pass : Passes)
 	{
 		Pass.UploadBuffer.End(GraphBuilder, Pass.Uploader);
 	}
 
+	Passes.Empty();
+	CommandListFunctions.Empty();
+	PrerequisiteTasks.Empty();
 	return Task;
 }
 
@@ -1575,7 +1606,7 @@ void FScatterUploadBuffer::InitPreSized(uint32 NumElements, uint32 InNumBytesPer
 }
 
 template<typename ResourceType>
-void FScatterUploadBuffer::ResourceUploadTo(FRHICommandList& RHICmdList, const ResourceType& DstBuffer, bool bFlush)
+void FScatterUploadBuffer::ResourceUploadTo(FRHICommandList& RHICmdList, const ResourceType& DstBuffer)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FScatterUploadBuffer::ResourceUploadTo);
 
@@ -1672,11 +1703,6 @@ void FScatterUploadBuffer::ResourceUploadTo(FRHICommandList& RHICmdList, const R
 	// We need to unbind shader SRVs in this case, because scatter upload buffers are sometimes used more than once in a
 	// frame, and this can cause rendering bugs on D3D12, where the driver fails to update the bound SRV with new data.
 	UnsetShaderSRVs(RHICmdList, ComputeShader, ComputeShader.GetComputeShader());
-
-	if (bFlush)
-	{
-		FRHICommandListExecutor::GetImmediateCommandList().ImmediateFlush(EImmediateFlushType::DispatchToRHIThread);
-	}
 }
 
 template RENDERCORE_API void MemsetResource<FRWBufferStructured>(FRHICommandList& RHICmdList, const FRWBufferStructured& DstBuffer, const FMemsetResourceParams& Params);

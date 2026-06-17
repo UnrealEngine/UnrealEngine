@@ -107,7 +107,7 @@ namespace UE::RigVMEditor::Private
 	/** Removes function members */
 	template <>
 	void RemoveMembers<URigVMFunctionReferenceNode>(
-		const TScriptInterface<IRigVMAssetInterface>& Asset,
+		const TScriptInterface<IRigVMEditorAssetInterface>& Asset,
 		const TArray<FName>& MemberNamesToRemove)
 	{
 		if (!Asset)
@@ -138,7 +138,7 @@ namespace UE::RigVMEditor::Private
 	/** Removes variable members */
 	template <>
 	void RemoveMembers<URigVMVariableNode>(
-		const TScriptInterface<IRigVMAssetInterface>& Asset,
+		const TScriptInterface<IRigVMEditorAssetInterface>& Asset,
 		const TArray<FName>& MemberNamesToRemove)
 	{
 		UObject* Object = Asset ? Asset->GetObject() : nullptr;
@@ -175,7 +175,7 @@ namespace UE::RigVMEditor::Private
 
 	template<>
 	void FindUnusedMemberNames<URigVMFunctionReferenceNode>(
-		const TScriptInterface<IRigVMAssetInterface>& InAsset,
+		const TScriptInterface<IRigVMEditorAssetInterface>& InAsset,
 		const TSharedRef<FRigVMEdGraphNodeRegistry>& InEdGraphNodeRegistry,
 		TMap<FRigVMUnusedMemberCategory, TArray<FName>>& OutCategoryToUnusedMemberNamesMap)
 	{
@@ -275,7 +275,7 @@ namespace UE::RigVMEditor::Private
 
 	template<>
 	void FindUnusedMemberNames<URigVMVariableNode>(
-		const TScriptInterface<IRigVMAssetInterface>& InAsset,
+		const TScriptInterface<IRigVMEditorAssetInterface>& InAsset,
 		const TSharedRef<FRigVMEdGraphNodeRegistry>& InEdGraphNodeRegistry,
 		TMap<FRigVMUnusedMemberCategory, TArray<FName>>& OutCategoryToUnusedMemberNamesMap)
 	{

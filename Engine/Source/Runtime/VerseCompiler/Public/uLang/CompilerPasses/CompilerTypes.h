@@ -21,6 +21,7 @@ struct SToolchainInjections
     TSRefArray<IPostSemAnalysisInjection>  _PostSemAnalysisInjections;
     TSRefArray<IPreTranslateInjection>     _PreTranslateInjections;
     TSRefArray<IPreLinkInjection>          _PreLinkInjections;
+    TSRefArray<IPostLinkInjection>         _PostLinkInjections;
 };
 
 /**
@@ -78,7 +79,7 @@ struct FSolFingerprintDiagnostics : public CSharedMix
 class ISolFingerprintGenerator : public CSharedMix
 {
 public:
-    virtual ~ISolFingerprintGenerator() {}
+    virtual ~ISolFingerprintGenerator() = default;
 
     /** Clears existing generator state. Useful when re-using generators. */
     virtual void Reset() = 0;
@@ -123,6 +124,9 @@ struct SBuildParams
     /// Maximum number of allowed persistent `var` definitions
     int32_t _MaxNumPersistentVars = 0;
 
+    /// Maximum number of concrete entitlement subclasses
+    int32_t _MaxNumConcreteEntitlementSubclasses = 0;
+
     /// Link-step settings
     enum class ELinkParam
     {
@@ -158,8 +162,14 @@ struct SBuildParams
     /// If to generate bytecode
     bool _bGenerateCode : 1 = true;
 
+    /// True if the CVar verse.UObjectLeniency is enabled in VerseTestScriptCmd.
+    bool _bUObjectLeniency : 1 = false;
+
     /// Whether to qualify all unidentified qualifiers in-place in the VST.
     bool _bQualifyIdentifiers : 1 = false;
+
+    /// If true, print the qualified code to the log.
+    bool _bPrintQualifiedCode : 1 = false;
 
     /// Get more information
     bool _bVerbose : 1 = false;

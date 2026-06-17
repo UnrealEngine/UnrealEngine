@@ -12,6 +12,8 @@ public class UbaDetours : ModuleRules
 		StaticAnalyzerDisabledCheckers.Clear();
 		bUseUnity = false;
 
+		bRequiresPlatformSDK = true;
+
 		PrivateDependencyModuleNames.AddRange(new string[] {
 			"UbaCore",
 			"OodleDataCompression",

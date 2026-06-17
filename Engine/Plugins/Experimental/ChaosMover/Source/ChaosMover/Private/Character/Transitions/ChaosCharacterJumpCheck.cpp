@@ -4,6 +4,7 @@
 
 #include "Chaos/ParticleHandle.h"
 #include "Chaos/PhysicsObjectInternalInterface.h"
+#include "Chaos/Utilities.h"
 #include "ChaosMover/ChaosMoverLog.h"
 #include "ChaosMover/ChaosMoverSimulation.h"
 #include "ChaosMover/ChaosMoverSimulationTypes.h"
@@ -20,7 +21,8 @@ namespace Private
 	{
 		Chaos::FRigidTransform3 ComTransform = Particle->GetTransformXRCom();
 		const Chaos::FVec3 Offset = Location - ComTransform.GetLocation();
-		Particle->SetW(Particle->GetW() + Particle->InvI() * Offset.Cross(Impulse));
+		const Chaos::FMatrix33 WorldInvI = Chaos::Utilities::ComputeWorldSpaceInertia(ComTransform.GetRotation(), Particle->ConditionedInvI());
+		Particle->SetW(Particle->GetW() + WorldInvI * Offset.Cross(Impulse));
 		Particle->SetV(Particle->GetV() + Particle->InvM() * Impulse);
 	}
 }
@@ -51,7 +53,7 @@ void UChaosCharacterJumpCheck::Trigger_Implementation(const FSimulationTickParam
 {
 	if (!Simulation)
 	{
-		UE_LOG(LogChaosMover, Warning, TEXT("No Simulation set on UChaosCharacterJumpCheck"));
+		UE_LOGF(LogChaosMover, Warning, "No Simulation set on UChaosCharacterJumpCheck. Check you have a Chaos Backend");
 		return;
 	}
 
@@ -69,15 +71,15 @@ void UChaosCharacterJumpCheck::Trigger_Implementation(const FSimulationTickParam
 
 		// Add on the local ground velocity to make the jump velocity relative to the ground
 		FFloorCheckResult FloorResult;
+		UE::ChaosMover::FGroundDynamicsInfo GroundDynamicsInfo;
 		const UMoverBlackboard* Blackboard = Simulation->GetBlackboard();
-		if (Blackboard && Blackboard->TryGet(CommonBlackboard::LastFloorResult, FloorResult))
+		if (Blackboard && Blackboard->TryGet(CommonBlackboard::LastFloorResult, FloorResult) && Blackboard->TryGet(UE::ChaosMover::Blackboard::GroundDynamicsInfo, GroundDynamicsInfo))
 		{
 			if (Chaos::FPhysicsObjectHandle GroundObject = FloorResult.HitResult.PhysicsObject)
 			{
 				if (StartingSyncState)
 				{
-					const FVector LocalGroundVelocity = UChaosGroundMovementUtils::ComputeLocalGroundVelocity_Internal(StartingSyncState->GetLocation_WorldSpace(), FloorResult);
-					JumpVelocity += LocalGroundVelocity.Dot(SimInputs->UpDir) * SimInputs->UpDir;
+					JumpVelocity += GroundDynamicsInfo.LinearVelocity.Dot(SimInputs->UpDir) * SimInputs->UpDir;
 				}
 			}
 		}
@@ -86,14 +88,14 @@ void UChaosCharacterJumpCheck::Trigger_Implementation(const FSimulationTickParam
 		JumpMove->VelocityOrImpulseToApply = JumpVelocity;
 		JumpMove->Mode = EChaosMoverVelocityEffectMode::AdditiveVelocity;
 
-		Simulation->QueueInstantMovementEffect(JumpMove);
+		Simulation->QueueInstantMovementEffect_Internal(JumpMove);
 
 		float StartingHeight = 0.0f;
 		if (StartingSyncState)
 		{
 			StartingHeight = StartingSyncState->GetLocation_WorldSpace().Z;
 		}
-		Simulation->AddEvent(MakeShared<FJumpedEventData>(Params.TimeStep.BaseSimTimeMs, StartingHeight));
+		Simulation->AddEvent(MakeShared<FJumpedEventData>(Params.TimeStep, StartingHeight));
 
 		// Apply an equal and opposite impulse to the ground
 		if (FractionalGroundReactionImpulse > 0.0f)
@@ -105,13 +107,16 @@ void UChaosCharacterJumpCheck::Trigger_Implementation(const FSimulationTickParam
 				FVector ImpulseToApply = -FractionalGroundReactionImpulse * CharacterMass * JumpVelocity;
 				if (Chaos::FPBDRigidParticleHandle* GroundParticle = Interface.GetRigidParticle(GroundObject))
 				{
-					Private::ApplyImpulse(GroundParticle, ImpulseToApply, FloorResult.HitResult.ImpactPoint);
+					if (GroundParticle->IsDynamic())
+					{
+						Private::ApplyImpulse(GroundParticle, ImpulseToApply, FloorResult.HitResult.ImpactPoint);
+					}
 				}
 			}
 		}
 	}
 	else
 	{
-		UE_LOG(LogChaosMover, Warning, TEXT("UChaosCharacterJumpCheck requires FChaosMoverSimulationDefaultInputs"));
+		UE_LOGF(LogChaosMover, Warning, "UChaosCharacterJumpCheck requires FChaosMoverSimulationDefaultInputs");
 	}
 }

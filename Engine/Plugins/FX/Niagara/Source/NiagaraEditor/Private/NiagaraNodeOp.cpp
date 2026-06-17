@@ -269,7 +269,7 @@ void UNiagaraNodeOp::PostLoad()
 
 	if (OpName != OriginalOpName)
 	{
-		UE_LOG(LogNiagaraEditor, Log, TEXT("OpNode: Converted %s to %s, Package: %s"), *OriginalOpName.ToString(), *OpName.ToString(), *GetOutermost()->GetName());
+		UE_LOGF(LogNiagaraEditor, Log, "OpNode: Converted %ls to %ls, Package: %ls", *OriginalOpName.ToString(), *OpName.ToString(), *GetOutermost()->GetName());
 	}
 
 	const int32 NiagaraVer = GetLinkerCustomVersion(FNiagaraCustomVersion::GUID);
@@ -511,12 +511,12 @@ void UNiagaraNodeOp::BuildParameterMapHistory(FNiagaraParameterMapHistoryBuilder
 
 					if (UNiagaraScript::LogCompileStaticVars > 0)
 					{
-						UE_LOG(LogNiagaraEditor, Log, TEXT("Inputs Static Node Op: %s"), *GetNodeTitle(ENodeTitleType::FullTitle).ToString());
+						UE_LOGF(LogNiagaraEditor, Log, "Inputs Static Node Op: %ls", *GetNodeTitle(ENodeTitleType::FullTitle).ToString());
 						for (int32 i = 0; i < Vars.Num(); i++)
 						{
-							UE_LOG(LogNiagaraEditor, Log, TEXT("[%d] %d"), i, Vars[i]);
+							UE_LOGF(LogNiagaraEditor, Log, "[%d] %d", i, Vars[i]);
 						}
-						UE_LOG(LogNiagaraEditor, Log, TEXT("Result: %d"), Result);
+						UE_LOGF(LogNiagaraEditor, Log, "Result: %d", Result);
 					}
 
 					OutHistory.RegisterConstantPin(ConstantIdx, OutputPin);

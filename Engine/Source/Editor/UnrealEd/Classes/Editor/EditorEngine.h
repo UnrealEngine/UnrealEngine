@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "DataStorage/Handles.h"
 #include "Elements/Framework/TypedElementHandle.h"
 #include "SlateFwd.h"
 #include "UObject/ObjectMacros.h"
@@ -217,7 +218,7 @@ struct FPreviewPlatformInfo
 	,	ShaderPlatform(EShaderPlatform::SP_NumPlatforms)
 	,	PreviewPlatformName(NAME_None)
 	,	PreviewShaderFormatName(NAME_None)
-	,	bPreviewFeatureLevelActive(false)
+	,	bPreviewShaderPlatformActive(false)
 	,	PreviewShaderPlatformName(NAME_None)
 	,	PreviewShaderPlatformFriendlyName()
 	,	ConstrainedAspectRatio(0.0f)
@@ -229,7 +230,7 @@ struct FPreviewPlatformInfo
 		FName InPreviewPlatformName = NAME_None, 
 		FName InPreviewShaderFormatName = NAME_None, 
 		FName InDeviceProfileName = NAME_None, 
-		bool InbPreviewFeatureLevelActive = false, 
+		bool InbPreviewShaderPlatformActive = false, 
 		FName InShaderPlatformName = NAME_None, 
 		FText InPreviewShaderPlatformFriendlyName = FText(), 
 		float InConstrainedAspectRatio = 0.0f,
@@ -240,7 +241,7 @@ struct FPreviewPlatformInfo
 	,	PreviewPlatformName(InPreviewPlatformName)
 	,	PreviewShaderFormatName(InPreviewShaderFormatName)
 	,	DeviceProfileName(InDeviceProfileName)
-	,	bPreviewFeatureLevelActive(InbPreviewFeatureLevelActive)
+	,	bPreviewShaderPlatformActive(InbPreviewShaderPlatformActive)
 	,	PreviewShaderPlatformName(InShaderPlatformName)
 	,	PreviewShaderPlatformFriendlyName(InPreviewShaderPlatformFriendlyName)
 	,	ConstrainedAspectRatio(InConstrainedAspectRatio)
@@ -264,13 +265,13 @@ struct FPreviewPlatformInfo
 	/** The device profile to preview. */
 	FName DeviceProfileName;
 
-	/** Is feature level preview currently active */
-	bool bPreviewFeatureLevelActive;
-	
+	/** Is shader platform preview currently active */
+	bool bPreviewShaderPlatformActive;
+
 	/** Preview Shader Platform Name */
 	FName PreviewShaderPlatformName;
 
-	/** Checks if two FPreviewPlatformInfos are for the same preview platform. Note, this does NOT compare the bPreviewFeatureLevelActive flag */
+	/** Checks if two FPreviewPlatformInfos are for the same preview platform. Note, this does NOT compare the bPreviewShaderPlatformActive flag */
 	bool Matches(const FPreviewPlatformInfo& Other) const
 	{
 		return PreviewFeatureLevel == Other.PreviewFeatureLevel && ShaderPlatform == Other.ShaderPlatform && PreviewPlatformName == Other.PreviewPlatformName && PreviewShaderFormatName == Other.PreviewShaderFormatName && DeviceProfileName == Other.DeviceProfileName && PreviewShaderPlatformName == Other.PreviewShaderPlatformName;
@@ -279,7 +280,7 @@ struct FPreviewPlatformInfo
 	/** Return platform name like "Android", or NAME_None if none is set or the preview feature level is not active */
 	FName GetEffectivePreviewPlatformName() const
 	{
-		return bPreviewFeatureLevelActive ? PreviewPlatformName : NAME_None;
+		return bPreviewShaderPlatformActive ? PreviewPlatformName : NAME_None;
 	}
 
 	/** Return the Constrained Aspect Ratio of the preview platform */
@@ -318,7 +319,8 @@ private:
 enum class EAssetReferenceFilterProperties : uint8
 {
 	None = 0,
-	EditorOnly = 1
+	EditorOnly = 1,
+	Soft = 2
 };
 ENUM_CLASS_FLAGS(EAssetReferenceFilterProperties);
 
@@ -628,11 +630,33 @@ public:
 	UPROPERTY(transient)
 	TArray<TObjectPtr<class UBrushBuilder>> BrushBuilders;	
 
-	/** Whether or not to recheck the current actor selection for lock actors the next time HasLockActors is called */
+	UE_DEPRECATED(5.8, "This is replaced by the (protected) bCheckForMovementLockedItems.")
 	bool bCheckForLockActors;
 
-	/** Cached state of whether or not we have locked actors in the selection*/
+	UE_DEPRECATED(5.8, "This is replaced by the (private) bHasSelectedMovementLockedItems.")
 	bool bHasLockedActors;
+
+protected:
+	/** Whether or not to recheck the current selection for movement locked items the next time HasSelectedMovementLockedItems is called */
+	bool bCheckForMovementLockedItems = true;
+private:
+	/** Cached state of whether or not we have locked items in the selection*/
+	bool bHasSelectedMovementLockedItems = false;
+
+	// Don't use these handles directly. Prefer the getters in case the queries are moved
+	//  out to a shared location.
+	mutable UE::Editor::DataStorage::QueryHandle SelectedMovementLockedItemsQuery = UE::Editor::DataStorage::InvalidQueryHandle;
+	mutable UE::Editor::DataStorage::QueryHandle SelectedItemsQuery = UE::Editor::DataStorage::InvalidQueryHandle;
+	
+	/** Reads FTypedElementWorldColumn for items that have FTypedElementSelectionColumn and FTypedElementLockTransformTag */
+	UE::Editor::DataStorage::QueryHandle GetSelectedMovementLockedItemsQuery() const;
+	
+	/** Reads FTypedElementWorldColumn column for items that have FTypedElementSelectionColumn */
+	UE::Editor::DataStorage::QueryHandle GetSelectedItemsQuery() const;
+
+	void UnregisterTEDSQueries();
+
+public:
 
 	/** Whether or not to recheck the current actor selection for world settings actors the next time IsWorldSettingsSelected is called */
 	bool bCheckForWorldSettingsActors;
@@ -645,17 +669,24 @@ public:
 
 	/** The feature level and platform we should use when loading or creating a new world */
 	FPreviewPlatformInfo PreviewPlatform;
-	
-	/** Cached ShaderPlatform so the editor can go back to after previewing */
-	EShaderPlatform CachedEditorShaderPlatform;
 
 	/** A delegate that is called when the preview feature level changes. Primarily used to switch a viewport's feature level. */
+	UE_DEPRECATED(5.8, "FPreviewFeatureLevelChanged is deprecated, use FPreviewShaderPlatformChanged instead")
 	DECLARE_MULTICAST_DELEGATE_OneParam(FPreviewFeatureLevelChanged, ERHIFeatureLevel::Type);
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	FPreviewFeatureLevelChanged PreviewFeatureLevelChanged;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	/** A delegate that is called when the preview platform changes. */
+	UE_DEPRECATED(5.8, "FPreviewPlatformChanged is deprecated, use FPreviewShaderPlatformChanged instead")
 	DECLARE_MULTICAST_DELEGATE(FPreviewPlatformChanged);
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	FPreviewPlatformChanged PreviewPlatformChanged;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	/** A delegate that is called when the preview platform changes. */
+	DECLARE_MULTICAST_DELEGATE_OneParam(FPreviewShaderPlatformChanged, EShaderPlatform);
+	FPreviewShaderPlatformChanged PreviewShaderPlatformChanged;
 
 	/** An array of delegates that can force disable throttling cpu usage if any of them return true. */
 	DECLARE_DELEGATE_RetVal(bool, FShouldDisableCPUThrottling);
@@ -664,6 +695,9 @@ public:
 	/** A delegate that is called when the bugitgo command is used. */
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FPostBugItGoCalled, const FVector& Loc, const FRotator& Rot);
 	FPostBugItGoCalled PostBugItGoCalled;
+
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnSoundBasePreview, TObjectPtr<USoundBase>)
+	FOnSoundBasePreview OnSoundBasePreview;
 
 	/** Whether or not the editor is currently compiling */
 	bool bIsCompiling;
@@ -2067,13 +2101,16 @@ public:
 	 * @param	Property			The property to color.
 	 * @param	CommonBaseClass		The class of object to color.
 	 * @param	PropertyChain		The chain of properties from member to lowest property.
+	 * @param	bSelectActors		Whether to also select the actors that match the PropertyValue or not
 	 */
-	UNREALED_API virtual void SetPropertyColorationTarget(UWorld* InWorld, const FString& PropertyValue, class FProperty* Property, class UClass* CommonBaseClass, TSharedRef<FEditPropertyChain>* PropertyChain);
+	UNREALED_API virtual void SetPropertyColorationTarget(UWorld* InWorld, const FString& PropertyValue, class FProperty* Property, class UClass* CommonBaseClass, TSharedRef<FEditPropertyChain>* PropertyChain, bool bSelectActors = false);
 
 	/**
-	 * Selects actors that match the property coloration settings.
+	 * Checks if the active viewport mode is property coloration mode.
+	 *
+	 * @return	true if the active viewport mode is property coloration mode.
 	 */
-	UNREALED_API void SelectByPropertyColoration(UWorld* InWorld);
+	UNREALED_API bool IsPropertyColorationModeActive();
 
 	/**
 	 * Warns the user of any hidden levels, and prompts them with a Yes/No dialog
@@ -2198,12 +2235,26 @@ public:
 	/**
 	 * Toggles the movement lock on selected actors so they may or may not be moved with the transform widgets
 	 */
+	UE_DEPRECATED(5.8, "Use ToggleSelectedItemMovementLock instead.")
 	UNREALED_API void ToggleSelectedActorMovementLock();
 
 	/**
 	 * @return true if there are selected locked actors
 	 */
+	UE_DEPRECATED(5.8, "Use HasSelectedMovementLockedItems instead.")
 	UNREALED_API bool HasLockedActors();
+
+	/**
+	 * Toggles the movement lock on selected items via TEDS.
+	 */
+	UE_EXPERIMENTAL(5.8, "This API is subject to change.")
+	UNREALED_API void ToggleSelectedItemMovementLock();
+
+	/**
+	 * @return true if any selected item is marked as movement-locked in TEDS.
+	 */
+	UE_EXPERIMENTAL(5.8, "This API is subject to change.")
+	UNREALED_API bool HasSelectedMovementLockedItems();
 
 	/**
 	 * Opens the objects specialized editor (Same as double clicking on the item in the content browser)
@@ -2269,6 +2320,14 @@ public:
 	UNREALED_API FSavePackageResultStruct Save(UPackage* InOuter, UObject* InAsset, const TCHAR* Filename,
 		const FSavePackageArgs& SaveArgs);
 
+	/** An async editor wrapper for UPackage::SaveAsync. Auto-adds files to source control when necessary
+ 	 *
+ 	 *  @note It is very important that any optional arguments passed via SaveArgs (i.e. ArchiveCookData, SavePackageContext) 
+ 	 *        stay valid for the entire duration of the task.
+	 */
+	UNREALED_API UE::Tasks::TTask<FSavePackageResultStruct> SaveAsync(UPackage* InOuter, UObject* InAsset, const TCHAR* Filename,
+		const FSavePackageArgs& SaveArgs);
+
 	UNREALED_API virtual bool InitializePhysicsSceneForSaveIfNecessary(UWorld* World, bool &bOutForceInitialized);
 	UNREALED_API void CleanupPhysicsSceneThatWasInitializedForSave(UWorld* World, bool bForceInitialized);
 
@@ -2332,6 +2391,16 @@ public:
 	 * @return  returns if the Editor allows Constrained Aspect Ratio in the preview
 	 */
 	UNREALED_API bool GetAllowConstrainedAspectRatioInPreview();
+
+	/**
+	 * Toggle on/off the Editor Flip of the Constrained Aspect Ratio in the preview.
+	 */
+	UNREALED_API void ToggleFlipConstrainedAspectRatioInPreview();
+
+	/**
+	 * @return  returns if the Editor Flips the Constrained Aspect Ratio in the preview
+	 */
+	UNREALED_API bool GetFlipConstrainedAspectRatioInPreview();
 
 	/** 
 	 * Accesses the array of snap grid position options
@@ -2508,6 +2577,9 @@ public:
 	FProjectExternalContentInterfaceGetter ProjectExternalContentInterfaceGetter;
 
 private:
+	/**  Helper struct to cache the world package dirty state and reset the state for any packages dirtied during the scope. */
+	struct FWorldScopedPackageDirtyGuard;
+
 	UPROPERTY()
 	mutable TObjectPtr<ULevelEditorDragDropHandler> DragDropHandler;
 
@@ -2879,12 +2951,15 @@ private:
 	/** True if we allow Constrained Aspect Ratio in the Preview */
 	bool bAllowConstrainedAspectRatioInPreview;
 
+	/** True if we Flip the Constrained Aspect Ratio in the Preview */
+	bool bFlipConstrainedAspectRatioInPreview;
+
 	/** List of editors who want to receive undo/redo events */
 	TSet< class FEditorUndoClient* > UndoClients;
 
 	/** A temporary copy used to add resilience during the undo/redo broadcast. Used to allow unregistering of clients while the broadcast is happening.
 	 * DO NOT add to this set while a broadcast is happening. */
-	TSet<class FEditorUndoClient*> InflightUndoClients;
+	TArray<class FEditorUndoClient*> InflightUndoClients;
 
 	/** The notification item to use for undo/redo */
 	TSharedPtr<class SNotificationItem> UndoRedoNotificationItem;
@@ -3151,6 +3226,9 @@ protected:
 	// Handle requests from slate application to open assets.
 	UNREALED_API bool HandleOpenAsset(UObject* Asset);
 
+	// Handle requests from slate application to open debug objects.
+	UNREALED_API bool HandleOpenDebugObject(UObject* DebugObject);
+
 private:
 	/** Handler for when any asset is loaded in the editor */
 	UNREALED_API void OnAssetLoaded( UObject* Asset );
@@ -3179,7 +3257,7 @@ private:
 	/** Gets the init values for worlds opened via Map_Load in the editor */
 	UNREALED_API UWorld::InitializationValues GetEditorWorldInitializationValues() const;
 
-	/** Logic that needs to run on change of effective shader platform (can happen via both SetPreviewPlatform and ToggleFeatureLevelPreview). */
+	/** Logic that needs to run on change of effective shader platform (can happen via both SetPreviewPlatform and TogglePreviewPlatform). */
 	UNREALED_API void OnEffectivePreviewShaderPlatformChange();
 
 public:
@@ -3197,16 +3275,23 @@ public:
 	FSceneMaterialsModifiedEvent& OnSceneMaterialsModifiedEvent() { return SceneMaterialsModifiedEvent; }
 
 	/** Call this function to change the feature level and to override the material quality platform of the editor and PIE worlds */
-	UNREALED_API void SetPreviewPlatform(const FPreviewPlatformInfo& NewPreviewPlatform, bool bSaveSettings);
+	UNREALED_API void SetPreviewPlatform(const FPreviewPlatformInfo& NewPreviewPlatform, bool bSaveSettings, bool bCompileShaders = true);
 
-	/** Toggle the feature level preview */
-	UNREALED_API void ToggleFeatureLevelPreview();
+	/** Toggle the preview platform */
+	UNREALED_API void TogglePreviewPlatform();
 
-	/** Return whether the feature level preview is enabled for use via the user accessing Settings->Preview Rendering Level. */
-	UNREALED_API bool IsFeatureLevelPreviewEnabled() const;
+	/** Return whether the preview platform is enabled for use via the user accessing Settings->Preview Rendering Level. */
+	UNREALED_API bool IsPreviewPlatformEnabled() const;
 
-	/** Return whether the feature level preview enabled via Settings->Preview Rendering Level is currently active/displaying. */
-	UNREALED_API bool IsFeatureLevelPreviewActive() const;
+	/** Return whether the preview platform enabled via Settings->Preview Rendering Level is currently active/displaying. */
+	UNREALED_API bool IsPreviewPlatformActive() const;
+
+	UE_DEPRECATED(5.8, "Use TogglePreviewPlatform instead")
+	void ToggleFeatureLevelPreview() { TogglePreviewPlatform(); }
+	UE_DEPRECATED(5.8, "Use IsPreviewPlatformEnabled instead")
+	bool IsFeatureLevelPreviewEnabled() const { return IsPreviewPlatformEnabled(); }
+	UE_DEPRECATED(5.8, "Use IsPreviewPlatformActive instead")
+	bool IsFeatureLevelPreviewActive() const { return IsPreviewPlatformActive(); }
 
 	/** Return the current active shader platform in the editor*/
 	UNREALED_API EShaderPlatform GetActiveShaderPlatform() const;
@@ -3220,11 +3305,17 @@ public:
 	 */
 	UNREALED_API ERHIFeatureLevel::Type GetActiveFeatureLevelPreviewType() const;
 
-	/** Return the delegate that is called when the preview feature level changes */
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+/** Return the delegate that is called when the preview feature level changes */
+	UE_DEPRECATED(5.8, "OnPreviewFeatureLevelChanged is deprecated, use OnPreviewShaderPlatformChanged instead")
 	FPreviewFeatureLevelChanged& OnPreviewFeatureLevelChanged() { return PreviewFeatureLevelChanged; }
-
 	/** Return the delegate that is called when the preview platform changes */
+	UE_DEPRECATED(5.8, "OnPreviewPlatformChanged is deprecated, use OnPreviewShaderPlatformChanged instead")
 	FPreviewPlatformChanged& OnPreviewPlatformChanged() { return PreviewPlatformChanged; }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	/** Return the delegate that is called when the preview shader platform changes */
+	FPreviewShaderPlatformChanged& OnPreviewShaderPlatformChanged() { return PreviewShaderPlatformChanged; }
 
 	/** Return the delegate that is called when the bugitgo command is called */
 	FPostBugItGoCalled& OnPostBugItGoCalled() { return PostBugItGoCalled; }
@@ -3320,6 +3411,9 @@ public:
 
 private:
 	FObjectSubsystemCollection<UEditorSubsystem> EditorSubsystemCollection;
+
+	void BeginEditorSave(struct FEditorSaveContext& Context, struct FSlowTask* SlowTask);
+	void EndEditorSave(struct FEditorSaveContext& Context, struct FSlowTask* SlowTask);
 
 	// DEPRECATED VARIABLES ONLY
 public:

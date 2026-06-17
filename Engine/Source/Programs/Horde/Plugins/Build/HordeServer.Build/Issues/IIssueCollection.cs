@@ -26,8 +26,9 @@ namespace HordeServer.Issues
 		/// <summary>
 		/// Attempts to enters a critical section over the issue collection. Used for performing operations that require coordination of several documents (eg. attaching spans to issues).
 		/// </summary>
+		/// <param name="purpose">Descriptive name for what purpose lock is held. Solely for logging and debugging</param>
 		/// <returns>The disposable critical section</returns>
-		Task<IAsyncDisposable> EnterCriticalSectionAsync();
+		Task<IAsyncDisposable> EnterCriticalSectionAsync(string purpose);
 
 		#region Issues
 
@@ -134,10 +135,11 @@ namespace HordeServer.Issues
 		/// <param name="newFailure">New failed step</param>
 		/// <param name="newNextSuccess">New next successful step</param>
 		/// <param name="newSuspects">New suspects for the span</param>
+		/// <param name="newMaxSuspectRank">New maximum suspect rank for the span</param>
 		/// <param name="newIssueId">The new issue id for this span</param>
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
 		/// <returns>The updated span, or null on failure</returns>
-		Task<IIssueSpan?> TryUpdateSpanAsync(IIssueSpan span, NewIssueStepData? newLastSuccess = null, NewIssueStepData? newFailure = null, NewIssueStepData? newNextSuccess = null, List<NewIssueSpanSuspectData>? newSuspects = null, int? newIssueId = null, CancellationToken cancellationToken = default);
+		Task<IIssueSpan?> TryUpdateSpanAsync(IIssueSpan span, NewIssueStepData? newLastSuccess = null, NewIssueStepData? newFailure = null, NewIssueStepData? newNextSuccess = null, List<NewIssueSpanSuspectData>? newSuspects = null, int? newMaxSuspectRank = null, int? newIssueId = null, CancellationToken cancellationToken = default);
 
 		/// <summary>
 		/// Gets all the spans for a particular issue
@@ -180,6 +182,17 @@ namespace HordeServer.Issues
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
 		/// <returns>List of streams open in the given stream at the given changelist</returns>
 		Task<IReadOnlyList<IIssueSpan>> FindSpansAsync(IEnumerable<ObjectId>? ids = null, IEnumerable<int>? issueIds = null, StreamId? streamId = null, CommitId? minCommitId = null, CommitId? maxCommitId = null, bool? resolved = null, int? index = null, int? count = null, CancellationToken cancellationToken = default);
+
+		/// <summary>
+		/// Gets distinct issue ids from spans matching the given filter, using an aggregate pipeline to avoid transferring full span documents.
+		/// </summary>
+		/// <param name="streamId">The stream to query</param>
+		/// <param name="minCommitId">Minimum commit id filter</param>
+		/// <param name="maxCommitId">Maximum commit id filter</param>
+		/// <param name="resolved">Include resolved or unresolved spans</param>
+		/// <param name="cancellationToken">Cancellation token for the operation</param>
+		/// <returns>List of distinct issue ids</returns>
+		Task<IReadOnlyList<int>> FindSpanIssueIdsAsync(StreamId streamId, CommitId? minCommitId = null, CommitId? maxCommitId = null, bool? resolved = null, CancellationToken cancellationToken = default);
 
 		#endregion
 
@@ -236,6 +249,11 @@ namespace HordeServer.Issues
 	/// <param name="DeclinedById">Name of a user that has declined the issue</param>
 	/// <param name="FixCommitId">Fix changelist for the issue. Pass a default value to clear the fix changelist.</param>
 	/// <param name="FixSystemic">Whether the issue should be marked fixed as a systemic issue</param>
+	/// <param name="RootCommitId">Root changelist for the issue. Pass an empty value to clear the root changelist.</param>
+	/// <param name="RootCauseOwnerId">New owner of the root cause</param>
+	/// <param name="RootCauseCategory">Root cause category</param>
+	/// <param name="RootCauseSummary">Root cause summary.</param>
+	/// <param name="DuplicateIssueId">Duplicate issue id</param>
 	/// <param name="ResolvedById">User that resolved the issue (may be ObjectId.Empty to clear)</param>
 	/// <param name="ExcludeSpanIds">List of span ids to exclude from this issue</param>
 	/// <param name="LastSeenAt"></param>
@@ -256,6 +274,11 @@ namespace HordeServer.Issues
 		UserId? DeclinedById = null,
 		CommitId? FixCommitId = null,
 		bool? FixSystemic = null,
+		CommitId? RootCommitId = null,
+		UserId? RootCauseOwnerId = null,
+		string? RootCauseCategory = null,
+		string? RootCauseSummary = null,
+		int? DuplicateIssueId = null,
 		UserId? ResolvedById = null,
 		List<ObjectId>? ExcludeSpanIds = null,
 		DateTime? LastSeenAt = null,
@@ -552,6 +575,9 @@ namespace HordeServer.Issues
 
 		/// <inheritdoc cref="IIssueSpan.Suspects"/>
 		public List<NewIssueSpanSuspectData> Suspects { get; set; } = new List<NewIssueSpanSuspectData>();
+
+		/// <inheritdoc cref="IIssueSpan.MaxSuspectRank"/>
+		public int? MaxSuspectRank { get; set; }
 
 		/// <summary>
 		/// Constructor

@@ -15,6 +15,7 @@ namespace UnrealBuildTool.Rules
 					"EditorFramework",
 					"Engine",
 					"ImageCore",
+					"InputCore",
 					"LevelEditor",
 					"OpenColorIOWrapper",
 					"OpenColorIO",

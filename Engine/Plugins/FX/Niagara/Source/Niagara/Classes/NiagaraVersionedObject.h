@@ -5,6 +5,8 @@
 #include "CoreMinimal.h"
 #include "NiagaraTypes.h"
 
+class UNiagaraVersionUpgradeBase;
+
 struct FNiagaraVersionDataAccessor
 {
 	virtual ~FNiagaraVersionDataAccessor() = default;
@@ -16,6 +18,7 @@ struct FNiagaraVersionDataAccessor
 	NIAGARA_API virtual ENiagaraPythonUpdateScriptReference& GetUpdateScriptExecutionType();
 	NIAGARA_API virtual FString& GetPythonUpdateScript();
 	NIAGARA_API virtual FFilePath& GetScriptAsset();
+	NIAGARA_API virtual TSubclassOf<UNiagaraVersionUpgradeBase>& GetUpdateUtilityClass();
 };
 
 class FNiagaraVersionedObject

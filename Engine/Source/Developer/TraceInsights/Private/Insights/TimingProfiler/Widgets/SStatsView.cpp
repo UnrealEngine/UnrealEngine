@@ -35,8 +35,10 @@
 #include "InsightsCore/Table/Widgets/SAsyncOperationStatus.h"
 
 // TraceInsights
+#include "Insights/Common/Utf8FileWriter.h"
 #include "Insights/InsightsStyle.h"
 #include "Insights/Log.h"
+#include "Insights/Table/ViewModels/TableCommands.h"
 #include "Insights/TimingProfiler/GraphTracks/TimingGraphSeries.h"
 #include "Insights/TimingProfiler/GraphTracks/TimingGraphTrack.h"
 #include "Insights/TimingProfiler/TimingProfilerManager.h"
@@ -49,7 +51,6 @@
 #include "Insights/TimingProfiler/Widgets/STimingProfilerWindow.h"
 #include "Insights/TimingProfilerCommon.h"
 #include "Insights/Widgets/STimingView.h"
-#include "Insights/Table/ViewModels/TableCommands.h"
 
 #include <limits>
 
@@ -148,11 +149,6 @@ public:
 
 SStatsView::SStatsView()
 	: Table(MakeShared<FTable>())
-	, bExpansionSaved(false)
-	, bFilterOutZeroCountStats(false)
-	, GroupingMode(EStatsGroupingMode::Flat)
-	, AvailableSorters()
-	, CurrentSorter(nullptr)
 	, ColumnBeingSorted(GetDefaultColumnBeingSorted())
 	, ColumnSortMode(GetDefaultColumnSortMode())
 	, Aggregator(MakeShared<FCounterAggregator>())
@@ -411,9 +407,24 @@ END_SLATE_FUNCTION_BUILD_OPTIMIZATION
 
 TSharedPtr<SWidget> SStatsView::TreeView_GetMenuContent()
 {
-	const TArray<FStatsNodePtr> SelectedNodes = TreeView->GetSelectedItems();
-	const int32 NumSelectedNodes = SelectedNodes.Num();
-	FStatsNodePtr SelectedNode = NumSelectedNodes ? SelectedNodes[0] : nullptr;
+	int32 NumSelectedNodes = TreeView->GetNumItemsSelected();
+	FStatsNodePtr SingleSelectedNode;
+	bool bIsValidNode = false;
+
+	if (NumSelectedNodes == 1)
+	{
+		TArray<FStatsNodePtr> SelectedNodes = TreeView->GetSelectedItems();
+		check(SelectedNodes.Num() == 1);
+		SingleSelectedNode = SelectedNodes[0];
+		if (SingleSelectedNode.IsValid())
+		{
+			bIsValidNode = (SingleSelectedNode->GetType() != EStatsNodeType::Group);
+		}
+		else
+		{
+			NumSelectedNodes = 0;
+		}
+	}
 
 	FText SelectionStr;
 	if (NumSelectedNodes == 0)
@@ -422,7 +433,8 @@ TSharedPtr<SWidget> SStatsView::TreeView_GetMenuContent()
 	}
 	else if (NumSelectedNodes == 1)
 	{
-		FString ItemName = SelectedNode->GetName().ToString();
+		check(SingleSelectedNode.IsValid());
+		FString ItemName = SingleSelectedNode->GetDisplayName().ToString();
 		const int32 MaxStringLen = 64;
 		if (ItemName.Len() > MaxStringLen)
 		{
@@ -466,22 +478,19 @@ TSharedPtr<SWidget> SStatsView::TreeView_GetMenuContent()
 	// Counter options section
 	MenuBuilder.BeginSection("CounterOptions", LOCTEXT("ContextMenu_Section_CounterOptions", "Counter Options"));
 	{
-		auto CanExecute = [NumSelectedNodes, SelectedNode]()
+		auto CanExecute = [this, bIsValidNode]()
 		{
-			TSharedPtr<STimingProfilerWindow> Wnd = FTimingProfilerManager::Get()->GetProfilerWindow();
-			TSharedPtr<STimingView> TimingView = Wnd.IsValid() ? Wnd->GetTimingView() : nullptr;
-			return TimingView.IsValid() && NumSelectedNodes == 1 && SelectedNode.IsValid() && SelectedNode->GetType() != EStatsNodeType::Group;
+			return bIsValidNode && GetTimingView().IsValid();
 		};
 
 		// Add/remove series to/from graph track
 		{
 			FUIAction Action_ToggleCounterInGraphTrack;
 			Action_ToggleCounterInGraphTrack.CanExecuteAction = FCanExecuteAction::CreateLambda(CanExecute);
-			Action_ToggleCounterInGraphTrack.ExecuteAction = FExecuteAction::CreateSP(this, &SStatsView::ToggleTimingViewMainGraphEventSeries, SelectedNode);
+			Action_ToggleCounterInGraphTrack.ExecuteAction = FExecuteAction::CreateSP(this, &SStatsView::ToggleTimingViewMainGraphEventSeries, SingleSelectedNode);
 
-			if (SelectedNode.IsValid() &&
-				SelectedNode->GetType() != EStatsNodeType::Group &&
-				IsSeriesInTimingViewMainGraph(SelectedNode))
+			if (bIsValidNode &&
+				IsSeriesInTimingViewMainGraph(SingleSelectedNode))
 			{
 				MenuBuilder.AddMenuEntry
 				(
@@ -923,12 +932,15 @@ void SStatsView::ApplyFiltering()
 		int32 NumVisibleChildren = 0;
 		for (const FBaseTreeNodePtr& ChildPtr : GroupChildren)
 		{
-			const FStatsNodePtr& NodePtr = StaticCastSharedPtr<FStatsNode, FBaseTreeNode>(ChildPtr);
+			check(ChildPtr->Is<FStatsNode>());
+			const FStatsNodePtr& NodePtr = StaticCastSharedPtr<FStatsNode>(ChildPtr);
 
-			const bool bIsChildVisible = (!bFilterOutZeroCountStats || NodePtr->GetAggregatedStats().Count > 0)
-									  && FilterByNodeType[static_cast<int>(NodePtr->GetType())]
-									  && FilterByDataType[static_cast<int>(NodePtr->GetDataType())]
-									  && Filters->PassesAllFilters(NodePtr);
+			const bool bIsChildVisible =
+				(!bFilterOutZeroCountStats || NodePtr->GetAggregatedStats().Count > 0) &&
+				FilterByNodeType[static_cast<int>(NodePtr->GetType())] &&
+				FilterByDataType[static_cast<int>(NodePtr->GetDataType())] &&
+				Filters->PassesAllFilters(NodePtr);
+
 			if (bIsChildVisible)
 			{
 				// Add a child.
@@ -1007,7 +1019,8 @@ void SStatsView::ApplyFiltering()
 		const TArray<FBaseTreeNodePtr>& GroupChildren = GroupPtr->GetFilteredChildren();
 		for (const FBaseTreeNodePtr& ChildPtr : GroupChildren)
 		{
-			const FStatsNodePtr& NodePtr = StaticCastSharedPtr<FStatsNode, FBaseTreeNode>(ChildPtr);
+			check(ChildPtr->Is<FStatsNode>());
+			const FStatsNodePtr& NodePtr = StaticCastSharedPtr<FStatsNode>(ChildPtr);
 			const FAggregatedStats& NodeAggregatedStats = NodePtr->GetAggregatedStats();
 
 			if (NodeAggregatedStats.Count > 0)
@@ -1057,7 +1070,7 @@ void SStatsView::ApplyFiltering()
 	const double TotalTime = Stopwatch.GetAccumulatedTime();
 	if (TotalTime > 0.1)
 	{
-		UE_LOG(LogTimingProfiler, Log, TEXT("[Counters] Tree view filtered in %.3fs (%d counters)"),
+		UE_LOGF(LogTimingProfiler, Log, "[Counters] Tree view filtered in %.3fs (%d counters)",
 			TotalTime, StatsNodes.Num());
 	}
 }
@@ -1066,7 +1079,7 @@ void SStatsView::ApplyFiltering()
 
 void SStatsView::HandleItemToStringArray(const FStatsNodePtr& FStatsNodePtr, TArray<FString>& OutSearchStrings) const
 {
-	OutSearchStrings.Add(FStatsNodePtr->GetName().GetPlainNameString());
+	OutSearchStrings.Add(FStatsNodePtr->GetDisplayName().ToString());
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -1196,12 +1209,25 @@ void SStatsView::TreeView_OnSelectionChanged(FStatsNodePtr SelectedItem, ESelect
 {
 	if (SelectInfo != ESelectInfo::Direct)
 	{
-		//TArray<FStatsNodePtr> SelectedItems = TreeView->GetSelectedItems();
-		//if (SelectedItems.Num() == 1 && SelectedItems[0]->GetType() != EStatsNodeType::Group)
+		//FStatsNodePtr SelectedNode = GetSingleSelectedStatsNode();
+		//if (SelectedNode.IsValid() && SelectedNode->GetType() != EStatsNodeType::Group)
 		//{
-		//	FTimingProfilerManager::Get()->SetSelectedCounter(SelectedItems[0]->GetCounterId());
+		//	FTimingProfilerManager::Get()->SetSelectedCounter(SelectedNode->GetCounterId());
 		//}
 	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+FStatsNodePtr SStatsView::GetSingleSelectedStatsNode() const
+{
+	if (TreeView->GetNumItemsSelected() != 1)
+	{
+		return nullptr;
+	}
+	TArray<FStatsNodePtr> SelectedNodes = TreeView->GetSelectedItems();
+	check(SelectedNodes.Num() == 1);
+	return SelectedNodes[0];
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -1212,7 +1238,8 @@ void SStatsView::TreeView_OnGetChildren(FStatsNodePtr InParent, TArray<FStatsNod
 	OutChildren.Reset(Children.Num());
 	for (const FBaseTreeNodePtr& Child : Children)
 	{
-		OutChildren.Add(StaticCastSharedPtr<FStatsNode, FBaseTreeNode>(Child));
+		check(Child->Is<FStatsNode>());
+		OutChildren.Add(StaticCastSharedPtr<FStatsNode>(Child));
 	}
 }
 
@@ -1244,7 +1271,6 @@ TSharedRef<ITableRow> SStatsView::TreeView_OnGenerateRow(FStatsNodePtr NodePtr, 
 		.OnSetHoveredCell(this, &SStatsView::TableRow_SetHoveredCell)
 		.OnGetColumnOutlineHAlignmentDelegate(this, &SStatsView::TableRow_GetColumnOutlineHAlignment)
 		.HighlightText(this, &SStatsView::TableRow_GetHighlightText)
-		.HighlightedNodeName(this, &SStatsView::TableRow_GetHighlightedNodeName)
 		.TablePtr(Table)
 		.StatsNodePtr(NodePtr);
 
@@ -1276,15 +1302,15 @@ void SStatsView::TableRow_SetHoveredCell(TSharedPtr<FTable> InTablePtr, TSharedP
 EHorizontalAlignment SStatsView::TableRow_GetColumnOutlineHAlignment(const FName ColumnId) const
 {
 	const TIndirectArray<SHeaderRow::FColumn>& Columns = TreeViewHeaderRow->GetColumns();
-	const int32 LastColumnIdx = Columns.Num() - 1;
 
 	// First column
-	if (Columns[0].ColumnId == ColumnId)
+	if (Columns.Num() == 0 ||
+		Columns[0].ColumnId == ColumnId)
 	{
 		return HAlign_Left;
 	}
 	// Last column
-	else if (Columns[LastColumnIdx].ColumnId == ColumnId)
+	else if (Columns[Columns.Num() - 1].ColumnId == ColumnId)
 	{
 		return HAlign_Right;
 	}
@@ -1299,13 +1325,6 @@ EHorizontalAlignment SStatsView::TableRow_GetColumnOutlineHAlignment(const FName
 FText SStatsView::TableRow_GetHighlightText() const
 {
 	return SearchBox->GetText();
-}
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-FName SStatsView::TableRow_GetHighlightedNodeName() const
-{
-	return HighlightedNodeName;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -1339,8 +1358,7 @@ void SStatsView::CreateGroups()
 	{
 		GroupNodes.Reset();
 
-		const FName GroupName(TEXT("All"));
-		FStatsNodePtr GroupPtr = MakeShared<FStatsNode>(GroupName);
+		FStatsNodePtr GroupPtr = MakeShared<FStatsNode>(LOCTEXT("GroupName_All", "All"));
 		GroupNodes.Add(GroupPtr);
 
 		for (const FStatsNodePtr& NodePtr : StatsNodes)
@@ -1359,7 +1377,8 @@ void SStatsView::CreateGroups()
 			FStatsNodePtr GroupPtr = GroupNodeSet.FindRef(GroupName);
 			if (!GroupPtr)
 			{
-				GroupPtr = GroupNodeSet.Add(GroupName, MakeShared<FStatsNode>(GroupName));
+				const FText DisplayName = FText::FromName(GroupName);
+				GroupPtr = GroupNodeSet.Add(GroupName, MakeShared<FStatsNode>(DisplayName));
 			}
 			GroupPtr->AddChildAndSetParent(NodePtr);
 			TreeView->SetItemExpansion(GroupPtr, true);
@@ -1377,7 +1396,7 @@ void SStatsView::CreateGroups()
 			FStatsNodePtr GroupPtr = GroupNodeSet.FindRef(NodeType);
 			if (!GroupPtr)
 			{
-				const FName GroupName = *StatsNodeTypeHelper::ToText(NodeType).ToString();
+				const FText GroupName = StatsNodeTypeHelper::ToText(NodeType);
 				GroupPtr = GroupNodeSet.Add(NodeType, MakeShared<FStatsNode>(GroupName));
 			}
 			GroupPtr->AddChildAndSetParent(NodePtr);
@@ -1396,7 +1415,7 @@ void SStatsView::CreateGroups()
 			FStatsNodePtr GroupPtr = GroupNodeSet.FindRef(DataType);
 			if (!GroupPtr)
 			{
-				const FName GroupName = *StatsNodeDataTypeHelper::ToText(DataType).ToString();
+				const FText GroupName = StatsNodeDataTypeHelper::ToText(DataType);
 				GroupPtr = GroupNodeSet.Add(DataType, MakeShared<FStatsNode>(GroupName));
 			}
 			GroupPtr->AddChildAndSetParent(NodePtr);
@@ -1411,12 +1430,12 @@ void SStatsView::CreateGroups()
 		TMap<TCHAR, FStatsNodePtr> GroupNodeSet;
 		for (const FStatsNodePtr& NodePtr : StatsNodes)
 		{
-			FString FirstLetterStr(NodePtr->GetName().GetPlainNameString().Left(1).ToUpper());
-			const TCHAR FirstLetter = FirstLetterStr[0];
+			FString FirstLetterStr(NodePtr->GetDisplayName().ToString().Left(1).ToUpper());
+			const TCHAR FirstLetter = FirstLetterStr.Len() > 0 ? FirstLetterStr[0] : TEXT('\0');
 			FStatsNodePtr GroupPtr = GroupNodeSet.FindRef(FirstLetter);
 			if (!GroupPtr)
 			{
-				const FName GroupName(FirstLetterStr);
+				const FText GroupName = FText::FromString(FirstLetterStr);
 				GroupPtr = GroupNodeSet.Add(FirstLetter, MakeShared<FStatsNode>(GroupName));
 			}
 			GroupPtr->AddChildAndSetParent(NodePtr);
@@ -1449,10 +1468,12 @@ void SStatsView::CreateGroups()
 			FStatsNodePtr GroupPtr = GroupNodeSet.FindRef(Order);
 			if (!GroupPtr)
 			{
-				const FName GroupName =
-				    (Order == 0) ?          FName(TEXT("Count == 0")) :
-				    (Order < MaxOrder) ?    FName(FString::Printf(TEXT("Count: [%s .. %s)"), Orders[Order - 1], Orders[Order])) :
-				                            FName(FString::Printf(TEXT("Count >= %s"), Orders[MaxOrder - 1]));
+				const FText GroupName =
+					(Order == 0) ?
+						LOCTEXT("GroupName_ZeroCount", "Count == 0") :
+					(Order < MaxOrder) ?
+						FText::Format(LOCTEXT("GroupName_CountFmt1", "Count: [{0} .. {1})"), FText::FromString(Orders[Order - 1]), FText::FromString(Orders[Order])) :
+						FText::Format(LOCTEXT("GroupName_CountFmt2", "Count >= {0}"), FText::FromString(Orders[MaxOrder - 1]));
 				GroupPtr = GroupNodeSet.Add(Order, MakeShared<FStatsNode>(GroupName));
 			}
 			GroupPtr->AddChildAndSetParent(NodePtr);
@@ -1460,12 +1481,16 @@ void SStatsView::CreateGroups()
 		GroupNodeSet.KeySort([](const uint32& A, const uint32& B) { return A > B; }); // sort groups by order
 		GroupNodeSet.GenerateValueArray(GroupNodes);
 	}
+	else
+	{
+		unimplemented();
+	}
 
 	Stopwatch.Stop();
 	const double TotalTime = Stopwatch.GetAccumulatedTime();
 	if (TotalTime > 0.1)
 	{
-		UE_LOG(LogTimingProfiler, Log, TEXT("[Counters] Tree view grouping updated in %.3fs (%d counters)"),
+		UE_LOGF(LogTimingProfiler, Log, "[Counters] Tree view grouping updated in %.3fs (%d counters)",
 			TotalTime, StatsNodes.Num());
 	}
 }
@@ -1497,7 +1522,9 @@ void SStatsView::CreateGroupByOptionsSources()
 
 void SStatsView::GroupBy_OnSelectionChanged(TSharedPtr<EStatsGroupingMode> NewGroupingMode, ESelectInfo::Type SelectInfo)
 {
-	if (SelectInfo != ESelectInfo::Direct)
+	if (SelectInfo != ESelectInfo::Direct &&
+		NewGroupingMode.IsValid() &&
+		*NewGroupingMode != GroupingMode)
 	{
 		GroupingMode = *NewGroupingMode;
 
@@ -1511,6 +1538,7 @@ void SStatsView::GroupBy_OnSelectionChanged(TSharedPtr<EStatsGroupingMode> NewGr
 
 TSharedRef<SWidget> SStatsView::GroupBy_OnGenerateWidget(TSharedPtr<EStatsGroupingMode> InGroupingMode) const
 {
+	check(InGroupingMode.IsValid());
 	return SNew(STextBlock)
 		.Text(StatsNodeGroupingHelper::ToText(*InGroupingMode))
 		.ToolTipText(StatsNodeGroupingHelper::ToDescription(*InGroupingMode));
@@ -1595,7 +1623,7 @@ void SStatsView::SortTreeNodes()
 	const double TotalTime = Stopwatch.GetAccumulatedTime();
 	if (TotalTime > 0.1)
 	{
-		UE_LOG(LogTimingProfiler, Log, TEXT("[Counters] Tree view sorted (%s, %c) in %.3fs (%d counters)"),
+		UE_LOGF(LogTimingProfiler, Log, "[Counters] Tree view sorted (%ls, %c) in %.3fs (%d counters)",
 			CurrentSorter.IsValid() ? *CurrentSorter->GetShortName().ToString() : TEXT("N/A"),
 			(ColumnSortMode == EColumnSortMode::Type::Descending) ? TEXT('D') : TEXT('A'),
 			TotalTime, StatsNodes.Num());
@@ -1614,7 +1642,8 @@ void SStatsView::SortTreeNodesRec(FStatsNode& Node, const ITableCellValueSorter&
 	{
 		if (ChildPtr->GetChildrenCount() > 0)
 		{
-			SortTreeNodesRec(*StaticCastSharedPtr<FTimerNode>(ChildPtr), Sorter);
+			check(ChildPtr->Is<FStatsNode>());
+			SortTreeNodesRec(*StaticCastSharedPtr<FStatsNode>(ChildPtr), Sorter);
 		}
 	}
 #endif
@@ -1998,7 +2027,7 @@ void SStatsView::RebuildTree(bool bResync)
 		StatsNodesIdMap.Empty();
 	}
 
-	const uint32 PreviousNodeCount = StatsNodes.Num();
+	uint32 AddedNodeCount = 0;
 
 	if (Session.IsValid())
 	{
@@ -2006,6 +2035,7 @@ void SStatsView::RebuildTree(bool bResync)
 
 		const TraceServices::ICounterProvider& CountersProvider = TraceServices::ReadCounterProvider(*Session.Get());
 
+		const uint32 PreviousNodeCount = StatsNodes.Num();
 		const uint32 CounterCount = static_cast<uint32>(CountersProvider.GetCounterCount());
 		if (CounterCount != PreviousNodeCount)
 		{
@@ -2014,37 +2044,56 @@ void SStatsView::RebuildTree(bool bResync)
 			StatsNodes.Reserve(CounterCount);
 			StatsNodesIdMap.Reserve(CounterCount);
 
-			const FName MemoryGroup(TEXT("Memory"));
-			const FName MiscFloatGroup(TEXT("Misc_double"));
-			const FName MiscInt64Group(TEXT("Misc_int64"));
 
 			// Add nodes only for new counters.
 			uint32 CounterIndex = PreviousNodeCount;
-			CountersProvider.EnumerateCounters([this, &CounterIndex, MemoryGroup, MiscFloatGroup, MiscInt64Group](uint32 CounterId, const TraceServices::ICounter& Counter)
-			{
-				FStatsNodePtr NodePtr = StatsNodesIdMap.FindRef(CounterId);
-				if (!NodePtr)
+			CountersProvider.EnumerateCounters(
+				[this, &CounterIndex, &AddedNodeCount]
+				(uint32 CounterId, const TraceServices::ICounter& Counter)
 				{
-					FName Name(Counter.GetName());
-					const FName Group = Counter.GetGroup() ? Counter.GetGroup() :
-										((Counter.GetDisplayHint() == TraceServices::CounterDisplayHint_Memory) ? MemoryGroup :
-										  Counter.IsFloatingPoint() ? MiscFloatGroup : MiscInt64Group);
-					const EStatsNodeType Type = EStatsNodeType::Counter;
-					const EStatsNodeDataType DataType = Counter.IsFloatingPoint() ? EStatsNodeDataType::Double : EStatsNodeDataType::Int64;
-					NodePtr = MakeShared<FStatsNode>(CounterId, Name, Group, Type, DataType);
-					NodePtr->SetDefaultSortOrder(++CounterIndex);
-					UpdateNode(NodePtr);
-					StatsNodes.Add(NodePtr);
-					StatsNodesIdMap.Add(CounterId, NodePtr);
-				}
-			});
+					auto DeduceGroup = [](const TraceServices::ICounter& Counter)
+					{
+						static const FName MemoryGroup(TEXT("Memory"));
+						static const FName BandwidthGroup(TEXT("Bandwidth"));
+						static const FName PercentGroup(TEXT("Percent"));
+						static const FName MiscFloatGroup(TEXT("Misc_double"));
+						static const FName MiscInt64Group(TEXT("Misc_int64"));
+
+						switch (Counter.GetDisplayHint())
+						{
+						case TraceServices::CounterDisplayHint_Memory:
+							return MemoryGroup;
+						case TraceServices::CounterDisplayHint_Bandwidth:
+							return BandwidthGroup;
+						case TraceServices::CounterDisplayHint_Percent:
+							return PercentGroup;
+						}
+						return Counter.IsFloatingPoint() ? MiscFloatGroup : MiscInt64Group;
+					};
+
+					FStatsNodePtr NodePtr = StatsNodesIdMap.FindRef(CounterId);
+					if (!NodePtr)
+					{
+						++CounterIndex;
+						const FText DisplayName = FText::FromName(Counter.GetName());
+						const FName Group = Counter.GetGroup() ? Counter.GetGroup() : DeduceGroup(Counter);
+						const EStatsNodeType Type = EStatsNodeType::Counter;
+						const EStatsNodeDataType DataType = Counter.IsFloatingPoint() ? EStatsNodeDataType::Double : EStatsNodeDataType::Int64;
+						NodePtr = MakeShared<FStatsNode>(CounterId, DisplayName, Group, Type, DataType);
+						UpdateNode(NodePtr);
+						StatsNodes.Add(NodePtr);
+						StatsNodesIdMap.Add(CounterId, NodePtr);
+						++AddedNodeCount;
+					}
+				});
+			check(AddedNodeCount == CounterIndex - PreviousNodeCount);
 			ensure(StatsNodes.Num() == CounterCount);
 		}
 	}
 
 	SyncStopwatch.Stop();
 
-	if (bResync || StatsNodes.Num() != PreviousNodeCount)
+	if (bResync || AddedNodeCount > 0)
 	{
 		// Disable sorting if too many items.
 		if (StatsNodes.Num() > 10000)
@@ -2086,8 +2135,8 @@ void SStatsView::RebuildTree(bool bResync)
 	if (TotalTime > 0.01)
 	{
 		const double SyncTime = SyncStopwatch.GetAccumulatedTime();
-		UE_LOG(LogTimingProfiler, Log, TEXT("[Counters] Tree view rebuilt in %.4fs (sync: %.4fs + update: %.4fs) --> %d counters (%d added)"),
-			TotalTime, SyncTime, TotalTime - SyncTime, StatsNodes.Num(), StatsNodes.Num() - PreviousNodeCount);
+		UE_LOGF(LogTimingProfiler, Log, "[Counters] Tree view rebuilt in %.4fs (sync: %.4fs + update: %.4fs) --> %d counters (%d added)",
+			TotalTime, SyncTime, TotalTime - SyncTime, StatsNodes.Num(), AddedNodeCount);
 	}
 }
 
@@ -2099,19 +2148,11 @@ void SStatsView::UpdateNode(FStatsNodePtr NodePtr)
 
 	if (!NodePtr->IsGroup())
 	{
-		TSharedPtr<STimingProfilerWindow> Wnd = FTimingProfilerManager::Get()->GetProfilerWindow();
-		if (Wnd.IsValid())
+		TSharedPtr<FTimingGraphTrack> GraphTrack = GetTimingViewMainGraphTrack();
+		if (GraphTrack.IsValid())
 		{
-			TSharedPtr<STimingView> TimingView = Wnd->GetTimingView();
-			if (TimingView.IsValid())
-			{
-				TSharedPtr<FTimingGraphTrack> GraphTrack = TimingView->GetMainTimingGraphTrack();
-				if (GraphTrack.IsValid())
-				{
-					TSharedPtr<FTimingGraphSeries> Series = GraphTrack->GetStatsCounterSeries(NodePtr->GetCounterId());
-					bAddedToGraphFlag = Series.IsValid();
-				}
-			}
+			TSharedPtr<FTimingGraphSeries> Series = GraphTrack->GetStatsCounterSeries(NodePtr->GetCounterId());
+			bAddedToGraphFlag = Series.IsValid();
 		}
 	}
 
@@ -2161,7 +2202,7 @@ void SStatsView::FinishAggregation()
 	UpdateTree(); // grouping + sorting + filtering
 
 	// Ensure the last selected item is visible.
-	const TArray<FStatsNodePtr> SelectedNodes = TreeView->GetSelectedItems();
+	TArray<FStatsNodePtr> SelectedNodes = TreeView->GetSelectedItems();
 	if (SelectedNodes.Num() > 0)
 	{
 		TreeView->RequestScrollIntoView(SelectedNodes.Last());
@@ -2191,9 +2232,7 @@ void SStatsView::SelectCounterNode(uint32 CounterId)
 
 TSharedPtr<FTimingGraphTrack> SStatsView::GetTimingViewMainGraphTrack() const
 {
-	TSharedPtr<STimingProfilerWindow> Wnd = FTimingProfilerManager::Get()->GetProfilerWindow();
-	TSharedPtr<STimingView> TimingView = Wnd.IsValid() ? Wnd->GetTimingView() : nullptr;
-
+	TSharedPtr<STimingView> TimingView = GetTimingView();
 	return TimingView.IsValid() ? TimingView->GetMainTimingGraphTrack() : nullptr;
 }
 
@@ -2223,7 +2262,6 @@ void SStatsView::ToggleGraphSeries(TSharedRef<FTimingGraphTrack> GraphTrack, FSt
 bool SStatsView::IsSeriesInTimingViewMainGraph(FStatsNodePtr CounterNode) const
 {
 	TSharedPtr<FTimingGraphTrack> GraphTrack = GetTimingViewMainGraphTrack();
-
 	if (GraphTrack.IsValid())
 	{
 		const uint32 CounterId = CounterNode->GetCounterId();
@@ -2247,147 +2285,12 @@ void SStatsView::ToggleTimingViewMainGraphEventSeries(FStatsNodePtr CounterNode)
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
-// Generate and Edit Colors
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-bool SStatsView::ContextMenu_GenerateNewColor_CanExecute() const
-{
-	return AreSelectedCounterNodesValid();
-}
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-void SStatsView::ContextMenu_GenerateNewColor_Execute() const
-{
-	const TArray<FStatsNodePtr> SelectedNodes = TreeView->GetSelectedItems();
-	for (const FStatsNodePtr& SelectedNode : SelectedNodes)
-	{
-		if (SelectedNode->Is<FStatsNode>())
-		{
-			FStatsNode& StatsNode = SelectedNode->As<FStatsNode>();
-			SetRandomColorToNode(StatsNode);
-		}
-	}
-};
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-void SStatsView::SetColorToNode(FStatsNode& StatsNode, FLinearColor CustomColor) const
-{
-	StatsNode.SetColor(CustomColor);
-
-	const uint32 CounterId = StatsNode.GetCounterId();
-	const FLinearColor BorderColor(CustomColor.R + 0.4f, CustomColor.G + 0.4f, CustomColor.B + 0.4f, 1.0f);
-
-	TSharedPtr<FTimingGraphSeries> CounterSeries = GetTimingViewMainGraphTrack()->GetStatsCounterSeries(CounterId);
-	if (CounterSeries.IsValid())
-	{
-		CounterSeries->SetColor(CustomColor, BorderColor);
-	}
-}
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-void SStatsView::SetRandomColorToNode(FStatsNode& StatsNode) const
-{
-	uint64 Time = FPlatformTime::Cycles64();
-	uint32 Hash = (Time & 0xFFFFFFFF) ^ (Time >> 32);
-	Hash = ((Hash << 5) + Hash) * 0xfb23618f;
-
-	const uint8 H = Hash & 0xFF;
-	const uint8 S = 128 + ((Hash >> 8) & 0x7F);
-	const uint8 V = 128 + ((Hash >> 16) & 0x7F);
-	FLinearColor CustomColor = FLinearColor::MakeFromHSV8(H, S, V);
-	CustomColor.A = 1.0f;
-
-	StatsNode.SetColor(CustomColor);
-
-	const uint32 CounterId = StatsNode.GetCounterId();
-	const FLinearColor BorderColor(CustomColor.R + 0.4f, CustomColor.G + 0.4f, CustomColor.B + 0.4f, 1.0f);
-
-	TSharedPtr<FTimingGraphSeries> CounterSeries = GetTimingViewMainGraphTrack()->GetStatsCounterSeries(CounterId);
-	if (CounterSeries.IsValid())
-	{
-		CounterSeries->SetColor(CustomColor, BorderColor);
-	}
-}
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-bool SStatsView::ContextMenu_EditColor_CanExecute() const
-{
-	return AreSelectedCounterNodesValid();
-};
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-void SStatsView::ContextMenu_EditColor_Execute()
-{
-	EditableColorValue = FLinearColor(0.5f, 0.5f, 0.5f, 1.0f);
-	const TArray<FStatsNodePtr> SelectedNodes = TreeView->GetSelectedItems();
-	for (const FStatsNodePtr& SelectedNode : SelectedNodes)
-	{
-		if (SelectedNode->Is<FStatsNode>())
-		{
-			FStatsNode& StatsNode = SelectedNode->As<FStatsNode>();
-			EditableColorValue = StatsNode.GetColor();
-			break;
-		}
-	}
-
-	FColorPickerArgs PickerArgs;
-	{
-		PickerArgs.bUseAlpha = true;
-		PickerArgs.bOnlyRefreshOnMouseUp = false;
-		PickerArgs.bOnlyRefreshOnOk = false;
-		PickerArgs.bExpandAdvancedSection = false;
-		PickerArgs.OnColorCommitted = FOnLinearColorValueChanged::CreateSP(this, &SStatsView::SetEditableColor);
-		PickerArgs.OnColorPickerCancelled = FOnColorPickerCancelled::CreateSP(this, &SStatsView::ColorPickerCancelled);
-		PickerArgs.InitialColor = EditableColorValue;
-		PickerArgs.ParentWidget = SharedThis(this);
-	}
-
-	OpenColorPicker(PickerArgs);
-};
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-FLinearColor SStatsView::GetEditableColor() const
-{
-	return EditableColorValue;
-}
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-void SStatsView::SetEditableColor(FLinearColor NewColor)
-{
-	EditableColorValue = NewColor;
-
-	const TArray<FStatsNodePtr> SelectedNodes = TreeView->GetSelectedItems();
-	for (const FStatsNodePtr& SelectedNode : SelectedNodes)
-	{
-		if (SelectedNode->Is<FStatsNode>())
-		{
-			FStatsNode& StatsNode = SelectedNode->As<FStatsNode>();
-			SetColorToNode(StatsNode, EditableColorValue);
-		}
-	}
-}
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-void SStatsView::ColorPickerCancelled(FLinearColor OriginalColor)
-{
-	SetEditableColor(OriginalColor);
-}
-
+// Copy to Clipboard
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 bool SStatsView::ContextMenu_CopySelectedToClipboard_CanExecute() const
 {
-	const TArray<FStatsNodePtr> SelectedNodes = TreeView->GetSelectedItems();
-
-	return SelectedNodes.Num() > 0;
+	return TreeView->GetNumItemsSelected() > 0;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -2405,7 +2308,7 @@ void SStatsView::ContextMenu_CopySelectedToClipboard_Execute()
 
 bool SStatsView::ContextMenu_CopySelectedNameToClipboard_CanExecute() const
 {
-	return TreeView->GetSelectedItems().Num() > 0;
+	return TreeView->GetNumItemsSelected() > 0;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -2420,11 +2323,12 @@ void SStatsView::ContextMenu_CopySelectedNameToClipboard_Execute()
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
+// Export
+////////////////////////////////////////////////////////////////////////////////////////////////////
 
 bool SStatsView::ContextMenu_Export_CanExecute() const
 {
-	const TArray<FStatsNodePtr> SelectedNodes = TreeView->GetSelectedItems();
-	return SelectedNodes.Num() > 0;
+	return TreeView->GetNumItemsSelected() > 0;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -2436,15 +2340,16 @@ void SStatsView::ContextMenu_Export_Execute()
 		return;
 	}
 
-	TArray<FBaseTreeNodePtr> SelectedNodes;
-	for (FStatsNodePtr Item : TreeView->GetSelectedItems())
-	{
-		SelectedNodes.Add(Item);
-	}
-
-	if (SelectedNodes.Num() == 0)
+	TArray<FStatsNodePtr> SelectedStatsNodes = TreeView->GetSelectedItems();
+	if (SelectedStatsNodes.Num() == 0)
 	{
 		return;
+	}
+
+	TArray<FBaseTreeNodePtr> SelectedNodes;
+	for (FStatsNodePtr Node : SelectedStatsNodes)
+	{
+		SelectedNodes.Add(Node);
 	}
 
 	const FString DialogTitle = LOCTEXT("Export_Title", "Export Aggregated Counter Stats").ToString();
@@ -2455,7 +2360,7 @@ void SStatsView::ContextMenu_Export_Execute()
 		return;
 	}
 
-	IFileHandle* ExportFileHandle = OpenExportFile(*Filename);
+	TUniquePtr<IFileHandle> ExportFileHandle{ OpenExportFile(*Filename) };
 	if (!ExportFileHandle)
 	{
 		return;
@@ -2464,19 +2369,8 @@ void SStatsView::ContextMenu_Export_Execute()
 	FStopwatch Stopwatch;
 	Stopwatch.Start();
 
-	UTF16CHAR BOM = UNICODE_BOM;
-	ExportFileHandle->Write((uint8*)&BOM, sizeof(UTF16CHAR));
-
-	TCHAR Separator = TEXT('\t');
-	if (Filename.EndsWith(TEXT(".csv")))
-	{
-		Separator = TEXT(',');
-	}
-	constexpr TCHAR LineEnd = TEXT('\n');
-	constexpr TCHAR QuotationMarkBegin = TEXT('\"');
-	constexpr TCHAR QuotationMarkEnd = TEXT('\"');
-
-	TStringBuilder<1024> StringBuilder;
+	bool bIsCSV = Filename.EndsWith(TEXT(".csv"));
+	FUtf8FileWriter Writer(ExportFileHandle.Get(), bIsCSV);
 
 	TArray<TSharedRef<FTableColumn>> VisibleColumns;
 	Table->GetVisibleColumns(VisibleColumns);
@@ -2492,23 +2386,13 @@ void SStatsView::ContextMenu_Export_Execute()
 			}
 			else
 			{
-				StringBuilder.AppendChar(Separator);
+				Writer.AppendSeparator();
 			}
-			FString Value = ColumnRef->GetShortName().ToString().ReplaceCharWithEscapedChar();
-			int32 CharIndex;
-			if (Value.FindChar(Separator, CharIndex))
-			{
-				StringBuilder.AppendChar(QuotationMarkBegin);
-				StringBuilder.Append(Value);
-				StringBuilder.AppendChar(QuotationMarkEnd);
-			}
-			else
-			{
-				StringBuilder.Append(Value);
-			}
+
+			FString ColumnName = ColumnRef->GetShortName().ToString();
+			Writer.AppendValue(ColumnName);
 		}
-		StringBuilder.AppendChar(LineEnd);
-		ExportFileHandle->Write((const uint8*)StringBuilder.ToString(), StringBuilder.Len() * sizeof(TCHAR));
+		Writer.AppendLineEnd();
 	}
 
 	if (CurrentSorter.IsValid())
@@ -2521,8 +2405,6 @@ void SStatsView::ContextMenu_Export_Execute()
 	{
 		const FBaseTreeNodePtr& Node = SelectedNodes[Index];
 
-		StringBuilder.Reset();
-
 		bool bIsFirstColumn = true;
 		for (const TSharedRef<FTableColumn>& ColumnRef : VisibleColumns)
 		{
@@ -2532,41 +2414,30 @@ void SStatsView::ContextMenu_Export_Execute()
 			}
 			else
 			{
-				StringBuilder.AppendChar(Separator);
+				Writer.AppendSeparator();
 			}
 
-			FString Value = ColumnRef->GetValueAsSerializableString(*Node).ReplaceCharWithEscapedChar();
-			int32 CharIndex;
-			if (Value.FindChar(Separator, CharIndex))
-			{
-				StringBuilder.AppendChar(QuotationMarkBegin);
-				StringBuilder.Append(Value);
-				StringBuilder.AppendChar(QuotationMarkEnd);
-			}
-			else
-			{
-				StringBuilder.Append(Value);
-			}
+			FString Value = ColumnRef->GetValueAsSerializableString(*Node);
+			Writer.AppendValue(Value);
 		}
-		StringBuilder.AppendChar(LineEnd);
-		ExportFileHandle->Write((const uint8*)StringBuilder.ToString(), StringBuilder.Len() * sizeof(TCHAR));
+		Writer.AppendLineEnd();
 	}
 
+	Writer.Flush();
 	ExportFileHandle->Flush();
-	delete ExportFileHandle;
-	ExportFileHandle = nullptr;
+	ExportFileHandle.Reset();
 
 	Stopwatch.Stop();
 	const double TotalTime = Stopwatch.GetAccumulatedTime();
-	UE_LOG(TraceInsights, Log, TEXT("Exported aggregated counter stats to file in %.3fs (\"%s\")."), TotalTime, *Filename);
+	UE_LOGF(TraceInsights, Log, "Exported aggregated counter stats to file in %.3fs (\"%ls\").", TotalTime, *Filename);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 bool SStatsView::ContextMenu_ExportValues_CanExecute() const
 {
-	const TArray<FStatsNodePtr> SelectedNodes = TreeView->GetSelectedItems();
-	return (SelectedNodes.Num() == 1) && !SelectedNodes[0]->IsGroup();
+	FStatsNodePtr SelectedNode = GetSingleSelectedStatsNode();
+	return SelectedNode.IsValid() && !SelectedNode->IsGroup();
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -2578,14 +2449,14 @@ void SStatsView::ContextMenu_ExportValues_Execute() const
 		return;
 	}
 
-	const TArray<FStatsNodePtr> SelectedNodes = TreeView->GetSelectedItems();
-	if (SelectedNodes.Num() != 1 || SelectedNodes[0]->IsGroup())
+	FStatsNodePtr SelectedNode = GetSingleSelectedStatsNode();
+	if (!SelectedNode.IsValid() || SelectedNode->IsGroup())
 	{
 		return;
 	}
 
-	const uint32 CounterId = SelectedNodes[0]->GetCounterId();
-	FString CounterName = SelectedNodes[0]->GetName().ToString();
+	const uint32 CounterId = SelectedNode->GetCounterId();
+	FString CounterName = SelectedNode->GetDisplayName().ToString();
 
 	const FString DialogTitle = LOCTEXT("ExportValues_Title", "Export Counter Values").ToString();
 
@@ -2613,8 +2484,7 @@ void SStatsView::ContextMenu_ExportValues_Execute() const
 	Params.IntervalStartTime = -std::numeric_limits<double>::infinity();
 	Params.IntervalEndTime = +std::numeric_limits<double>::infinity();
 
-	TSharedPtr<STimingProfilerWindow> Wnd = FTimingProfilerManager::Get()->GetProfilerWindow();
-	TSharedPtr<STimingView> TimingView = Wnd.IsValid() ? Wnd->GetTimingView() : nullptr;
+	TSharedPtr<STimingView> TimingView = GetTimingView();
 	if (TimingView.IsValid())
 	{
 		const double SelectionStartTime = TimingView->GetSelectionStartTime();
@@ -2635,8 +2505,8 @@ void SStatsView::ContextMenu_ExportValues_Execute() const
 
 bool SStatsView::ContextMenu_ExportOps_CanExecute() const
 {
-	const TArray<FStatsNodePtr> SelectedNodes = TreeView->GetSelectedItems();
-	return (SelectedNodes.Num() == 1) && !SelectedNodes[0]->IsGroup();
+	FStatsNodePtr SelectedNode = GetSingleSelectedStatsNode();
+	return SelectedNode.IsValid() && !SelectedNode->IsGroup();
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -2648,14 +2518,14 @@ void SStatsView::ContextMenu_ExportOps_Execute() const
 		return;
 	}
 
-	const TArray<FStatsNodePtr> SelectedNodes = TreeView->GetSelectedItems();
-	if (SelectedNodes.Num() != 1 || SelectedNodes[0]->IsGroup())
+	FStatsNodePtr SelectedNode = GetSingleSelectedStatsNode();
+	if (!SelectedNode.IsValid() || SelectedNode->IsGroup())
 	{
 		return;
 	}
 
-	const uint32 CounterId = SelectedNodes[0]->GetCounterId();
-	FString CounterName = SelectedNodes[0]->GetName().ToString();
+	const uint32 CounterId = SelectedNode->GetCounterId();
+	FString CounterName = SelectedNode->GetDisplayName().ToString();
 
 	const FString DialogTitle = LOCTEXT("ExportOps_Title", "Export Counter Ops").ToString();
 
@@ -2685,8 +2555,7 @@ void SStatsView::ContextMenu_ExportOps_Execute() const
 	Params.IntervalStartTime = -std::numeric_limits<double>::infinity();
 	Params.IntervalEndTime = +std::numeric_limits<double>::infinity();
 
-	TSharedPtr<STimingProfilerWindow> Wnd = FTimingProfilerManager::Get()->GetProfilerWindow();
-	TSharedPtr<STimingView> TimingView = Wnd.IsValid() ? Wnd->GetTimingView() : nullptr;
+	TSharedPtr<STimingView> TimingView = GetTimingView();
 	if (TimingView.IsValid())
 	{
 		const double SelectionStartTime = TimingView->GetSelectionStartTime();
@@ -2734,8 +2603,6 @@ void SStatsView::ContextMenu_ExportCounters_Execute() const
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
 bool SStatsView::OpenSaveTextFileDialog(const FString& InDialogTitle, const FString& InDefaultFile, FString& OutFilename) const
 {
 	TArray<FString> SaveFilenames;
@@ -2750,7 +2617,7 @@ bool SStatsView::OpenSaveTextFileDialog(const FString& InDialogTitle, const FStr
 			InDialogTitle,
 			DefaultPath,
 			InDefaultFile,
-			TEXT("Tab-Separated Values (*.tsv)|*.tsv|Text Files (*.txt)|*.txt|Comma-Separated Values (*.csv)|*.csv|All Files (*.*)|*.*"),
+			TEXT("Comma-Separated Values (*.csv)|*.csv|Tab-Separated Values (*.tsv)|*.tsv|Text Files (*.txt)|*.txt|All Files (*.*)|*.*"),
 			EFileDialogFlags::None,
 			SaveFilenames
 		);
@@ -2784,25 +2651,158 @@ IFileHandle* SStatsView::OpenExportFile(const TCHAR* InFilename) const
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
+// Generate and Edit Colors
+////////////////////////////////////////////////////////////////////////////////////////////////////
 
-FReply SStatsView::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
+bool SStatsView::ContextMenu_GenerateNewColor_CanExecute() const
 {
-	return CommandList->ProcessCommandBindings(InKeyEvent) == true ? FReply::Handled() : FReply::Unhandled();
+	return TreeView->GetNumItemsSelected() > 0;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-bool SStatsView::AreSelectedCounterNodesValid() const
+void SStatsView::ContextMenu_GenerateNewColor_Execute() const
 {
-	const TArray<FStatsNodePtr> SelectedNodes = TreeView->GetSelectedItems();
+	TArray<FStatsNodePtr> SelectedNodes = TreeView->GetSelectedItems();
 	for (const FStatsNodePtr& SelectedNode : SelectedNodes)
 	{
-		if (!SelectedNode.IsValid())
+		if (SelectedNode->Is<FStatsNode>())
 		{
-			return false;
+			FStatsNode& StatsNode = SelectedNode->As<FStatsNode>();
+			SetRandomColorToNode(StatsNode);
 		}
 	}
-	return true;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void SStatsView::SetColorToNode(FStatsNode& StatsNode, FLinearColor CustomColor) const
+{
+	StatsNode.SetColor(CustomColor);
+
+	const uint32 CounterId = StatsNode.GetCounterId();
+	const FLinearColor BorderColor(CustomColor.R + 0.4f, CustomColor.G + 0.4f, CustomColor.B + 0.4f, 1.0f);
+
+	TSharedPtr<FTimingGraphTrack> GraphTrack = GetTimingViewMainGraphTrack();
+	if (GraphTrack.IsValid())
+	{
+		TSharedPtr<FTimingGraphSeries> CounterSeries = GraphTrack->GetStatsCounterSeries(CounterId);
+		if (CounterSeries.IsValid())
+		{
+			CounterSeries->SetColor(CustomColor, BorderColor);
+		}
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void SStatsView::SetRandomColorToNode(FStatsNode& StatsNode) const
+{
+	uint64 Time = FPlatformTime::Cycles64();
+	uint32 Hash = (Time & 0xFFFFFFFF) ^ (Time >> 32);
+	Hash = ((Hash << 5) + Hash) * 0xfb23618f;
+
+	const uint8 H = Hash & 0xFF;
+	const uint8 S = 128 + ((Hash >> 8) & 0x7F);
+	const uint8 V = 128 + ((Hash >> 16) & 0x7F);
+	FLinearColor CustomColor = FLinearColor::MakeFromHSV8(H, S, V);
+	CustomColor.A = 1.0f;
+
+	SetColorToNode(StatsNode, CustomColor);
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+bool SStatsView::ContextMenu_EditColor_CanExecute() const
+{
+	return TreeView->GetNumItemsSelected() > 0;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void SStatsView::ContextMenu_EditColor_Execute()
+{
+	EditableColorValue = FLinearColor(0.5f, 0.5f, 0.5f, 1.0f);
+
+	TArray<FStatsNodePtr> SelectedNodes = TreeView->GetSelectedItems();
+	for (const FStatsNodePtr& SelectedNode : SelectedNodes)
+	{
+		if (SelectedNode->Is<FStatsNode>())
+		{
+			FStatsNode& StatsNode = SelectedNode->As<FStatsNode>();
+			EditableColorValue = StatsNode.GetColor();
+			break;
+		}
+	}
+
+	FColorPickerArgs PickerArgs;
+	{
+		PickerArgs.bUseAlpha = true;
+		PickerArgs.bOnlyRefreshOnMouseUp = false;
+		PickerArgs.bOnlyRefreshOnOk = false;
+		PickerArgs.bExpandAdvancedSection = false;
+		PickerArgs.OnColorCommitted = FOnLinearColorValueChanged::CreateSP(this, &SStatsView::SetEditableColor);
+		PickerArgs.OnColorPickerCancelled = FOnColorPickerCancelled::CreateSP(this, &SStatsView::ColorPickerCancelled);
+		PickerArgs.InitialColor = EditableColorValue;
+		PickerArgs.ParentWidget = SharedThis(this);
+	}
+
+	OpenColorPicker(PickerArgs);
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+FLinearColor SStatsView::GetEditableColor() const
+{
+	return EditableColorValue;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void SStatsView::SetEditableColor(FLinearColor NewColor)
+{
+	EditableColorValue = NewColor;
+
+	TArray<FStatsNodePtr> SelectedNodes = TreeView->GetSelectedItems();
+	for (const FStatsNodePtr& SelectedNode : SelectedNodes)
+	{
+		if (SelectedNode->Is<FStatsNode>())
+		{
+			FStatsNode& StatsNode = SelectedNode->As<FStatsNode>();
+			SetColorToNode(StatsNode, EditableColorValue);
+		}
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void SStatsView::ColorPickerCancelled(FLinearColor OriginalColor)
+{
+	SetEditableColor(OriginalColor);
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+// Misc
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+TSharedPtr<STimingProfilerWindow> SStatsView::GetProfilerWindow() const
+{
+	return FTimingProfilerManager::Get()->GetProfilerWindow();
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+TSharedPtr<STimingView> SStatsView::GetTimingView() const
+{
+	TSharedPtr<STimingProfilerWindow> ProfilerWindow = GetProfilerWindow();
+	return ProfilerWindow.IsValid() ? ProfilerWindow->GetTimingView() : nullptr;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+FReply SStatsView::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
+{
+	return CommandList->ProcessCommandBindings(InKeyEvent) == true ? FReply::Handled() : FReply::Unhandled();
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

@@ -23,7 +23,6 @@ DECLARE_DWORD_COUNTER_STAT(TEXT("Throttled"), STAT_AnimationBudgetAllocator_Thro
 DECLARE_DWORD_COUNTER_STAT(TEXT("Interpolated"), STAT_AnimationBudgetAllocator_Interpolated, STATGROUP_AnimationBudgetAllocator);
 DECLARE_FLOAT_COUNTER_STAT(TEXT("SmoothedBudgetPressure"), STAT_AnimationBudgetAllocator_SmoothedBudgetPressure, STATGROUP_AnimationBudgetAllocator);
 
-
 CSV_DEFINE_CATEGORY(AnimationBudget, true);
 
 bool FAnimationBudgetAllocator::bCachedEnabled = false;
@@ -35,6 +34,9 @@ FAnimBudgetAllocatorComponentData::FAnimBudgetAllocatorComponentData(USkeletalMe
 	, AccumulatedDeltaTime(0.0f)
 	, GameThreadLastTickTimeMs(InGameThreadLastTickTimeMs)
 	, GameThreadLastCompletionTimeMs(0.0f)
+#if ENABLE_DRAW_DEBUG
+	, PrevFrameGameThreadLastCompletionTimeMs(0.0f)
+#endif
 	, FrameOffset(0)
 	, DesiredTickRate(1)
 	, TickRate(1)
@@ -48,6 +50,7 @@ FAnimBudgetAllocatorComponentData::FAnimBudgetAllocatorComponentData(USkeletalMe
 	, bAllowReducedWork(true)
 	, bAutoCalculateSignificance(false)
 	, bOnScreen(false)
+	, bWasOffScreenPrevTick(false)
 	, bNeverThrottle(true)
 {}
 
@@ -180,6 +183,9 @@ void FAnimationBudgetAllocator::QueueSortedComponentIndices(float InDeltaSeconds
 	auto QueueComponentTick = [InDeltaSeconds, this, bUseSignificanceDelegate](FAnimBudgetAllocatorComponentData& InComponentData, int32 InComponentIndex, bool bInOnScreen)
 	{
 		InComponentData.AccumulatedDeltaTime += InDeltaSeconds;
+
+		InComponentData.bWasOffScreenPrevTick = (bInOnScreen && !InComponentData.bOnScreen);
+
 		InComponentData.bOnScreen = bInOnScreen;
 		InComponentData.StateChangeThrottle = InComponentData.StateChangeThrottle < 0 ? InComponentData.StateChangeThrottle : InComponentData.StateChangeThrottle - 1;
 
@@ -238,6 +244,8 @@ void FAnimationBudgetAllocator::QueueSortedComponentIndices(float InDeltaSeconds
 	int32 ComponentIndex = 0;
 	for (FAnimBudgetAllocatorComponentData& ComponentData : AllComponentData)
 	{
+		ComponentData.bReducedWorkDueToOffscreen = false;
+
 		if(ComponentData.bTickEnabled)
 		{
 			USkeletalMeshComponentBudgeted* Component = ComponentData.Component;
@@ -271,8 +279,10 @@ void FAnimationBudgetAllocator::QueueSortedComponentIndices(float InDeltaSeconds
 				if(bShouldTick)
 				{
 					// Push into a separate limited list if we are 'tick even if not rendered'.
-					// Skip offscreen components with a significance of zero or less.
-					if((Component->bUseScreenRenderStateForUpdate ? Component->GetLastRenderTimeOnScreen() : Component->GetLastRenderTime()) <= WorldTime && ComponentData.bTickEvenIfNotRendered && ComponentData.Significance > 0.0f)
+					// Skip offscreen components with a significance of zero or less (or less than zero if GAnimationBudgetComponentsWithZeroSigAreNonRendered is enabled).
+					if((Component->bUseScreenRenderStateForUpdate ? Component->GetLastRenderTimeOnScreen() : Component->GetLastRenderTime()) <= WorldTime && 
+						ComponentData.bTickEvenIfNotRendered && 
+						((GAnimationBudgetComponentsWithZeroSigAreNonRendered && ComponentData.Significance >= 0.0f) || (!GAnimationBudgetComponentsWithZeroSigAreNonRendered && ComponentData.Significance > 0.0f)))
 					{
 						NonRenderedComponentData.Add(ComponentIndex);
 					}
@@ -284,9 +294,20 @@ void FAnimationBudgetAllocator::QueueSortedComponentIndices(float InDeltaSeconds
 				else
 				{
 					DisableComponentTick(ComponentData);
+
+#if ENABLE_DRAW_DEBUG
+					NonRenderedNotSignificantComponentDataForDebugDraw.Add(ComponentIndex);
+#endif // #if ENABLE_DRAW_DEBUG
 				}
 			}
 		}
+#if ENABLE_DRAW_DEBUG
+		else
+		{
+			DisabledTickingComponentDataForDebugDraw.Add(ComponentIndex);
+		}
+#endif // #if ENABLE_DRAW_DEBUG
+
 
 		if(ComponentData.bReducedWork)
 		{
@@ -327,13 +348,22 @@ void FAnimationBudgetAllocator::QueueSortedComponentIndices(float InDeltaSeconds
 	{
 		auto ReduceWorkForOffscreenComponent = [](FAnimBudgetAllocatorComponentData& InComponentData)
 		{
-			if(InComponentData.bAllowReducedWork && !InComponentData.bReducedWork && InComponentData.Component->OnReduceWork().IsBound())
-			{
-#if WITH_TICK_DEBUG
-				UE_LOG(LogTemp, Warning, TEXT("Force-decreasing offscreen component work (mesh %s) (actor %llx)"), InComponentData.Component->SkeletalMesh ? *InComponentData.Component->SkeletalMesh->GetName() : TEXT("null"), (uint64)InComponentData.Component->GetOwner());
+			if(InComponentData.bAllowReducedWork
+#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+				&& !GAnimationBudgetDebugForce
 #endif
-				InComponentData.Component->OnReduceWork().Execute(InComponentData.Component, true);
-				InComponentData.bReducedWork = true;
+			)
+			{
+				InComponentData.bReducedWorkDueToOffscreen = true;
+
+				if (!InComponentData.bReducedWork && InComponentData.Component->OnReduceWork().IsBound())
+				{
+#if WITH_TICK_DEBUG
+					UE_LOGF(LogTemp, Warning, "Force-decreasing offscreen component work (mesh %ls) (actor %llx)", InComponentData.Component->SkeletalMesh ? *InComponentData.Component->SkeletalMesh->GetName() : TEXT("null"), (uint64)InComponentData.Component->GetOwner());
+#endif
+					InComponentData.Component->OnReduceWork().Execute(InComponentData.Component, true);
+					InComponentData.bReducedWork = true;
+				}
 			}
 		};
 
@@ -364,6 +394,20 @@ void FAnimationBudgetAllocator::QueueSortedComponentIndices(float InDeltaSeconds
 			ComponentData.StateChangeThrottle = -1;
 		}
 
+		if (GAnimationBudgetMaintainReduceWorkWhenOffScreen)
+		{
+			// if component ticks were disabled either here or through reduce work, they should be taken out of the sorted component list
+			for (int32 SortedCompIdx = 0 ; SortedCompIdx < AllSortedComponentData.Num() ; ++SortedCompIdx)
+			{
+				FAnimBudgetAllocatorComponentData& SortedComponentData = AllComponentData[AllSortedComponentData[SortedCompIdx]];
+				if (!SortedComponentData.bTickEnabled)
+				{
+					AllSortedComponentData.RemoveAt(SortedCompIdx);
+					--SortedCompIdx;
+				}
+			}
+		}
+
 		// re-sort now we have inserted offscreen components
 		AllSortedComponentData.Sort(SignificanceSortPredicate);
 	}
@@ -382,6 +426,10 @@ int32 FAnimationBudgetAllocator::CalculateWorkDistributionAndQueue(float InDelta
 {
 	int32 NumTicked = 0;
 
+#if ENABLE_DRAW_DEBUG
+	bEmergencyReducedWorkActive = false;
+#endif
+
 	auto QueueForTick = [&NumTicked, this](FAnimBudgetAllocatorComponentData& InComponentData, int32 InStateChangeThrottleInFrames)
 	{
 		const int32 PrerequisiteHandle = InComponentData.RootPrerequisite != nullptr ? InComponentData.RootPrerequisite->GetAnimationBudgetHandle() : INDEX_NONE;
@@ -389,7 +437,18 @@ int32 FAnimationBudgetAllocator::CalculateWorkDistributionAndQueue(float InDelta
 
 		// Using (frame offset + frame counter) % tick rate allows us to only tick at the specified interval,
 		// but at a roughly even distribution over all registered components
-		const bool bTickThisFrame = (((GFrameCounter + ComponentDataToCheck.FrameOffset) % ComponentDataToCheck.TickRate) == 0);
+		bool bTickThisFrame = (((GFrameCounter + ComponentDataToCheck.FrameOffset) % ComponentDataToCheck.TickRate) == 0);
+
+		if (GAnimationBudgetForceTickWhenComponentExitsOffScreen != 0)
+		{
+			if (InComponentData.bWasOffScreenPrevTick && !bTickThisFrame)
+			{
+				// force tick this frame and fix up frameoffset so we maintain the same tick rate
+				bTickThisFrame = true;
+				InComponentData.FrameOffset += (InComponentData.TickRate - ((GFrameCounter + InComponentData.FrameOffset) % InComponentData.TickRate));
+			}
+		}
+
 		// Calculate interp alpha even when interpolation or ticking is disabled as this is used to decide how much root motion to consume
 		// each frame by character movement
 		InComponentData.SkippedTicks = bTickThisFrame ? 0 : (InComponentData.SkippedTicks + 1);
@@ -398,6 +457,10 @@ int32 FAnimationBudgetAllocator::CalculateWorkDistributionAndQueue(float InDelta
 		const int TicksRemaining = InComponentData.TickRate - InComponentData.SkippedTicks;
 		float Alpha = (InComponentData.TickRate > 1) ? FMath::Clamp((1.0f / TicksRemaining), 0.0f, 1.0f) : 1.f;
 		InComponentData.Component->SetExternalInterpolationAlpha(Alpha);
+
+#if ENABLE_DRAW_DEBUG
+		InComponentData.PrevFrameGameThreadLastCompletionTimeMs = InComponentData.GameThreadLastCompletionTimeMs;
+#endif
 
 		if((ComponentDataToCheck.bInterpolate && ComponentDataToCheck.bOnScreen) || bTickThisFrame)
 		{
@@ -443,23 +506,33 @@ int32 FAnimationBudgetAllocator::CalculateWorkDistributionAndQueue(float InDelta
 		for(int32 SortedComponentIndex : AllSortedComponentData)
 		{
 			FAnimBudgetAllocatorComponentData& ComponentData = AllComponentData[SortedComponentIndex];
-			ComponentData.TickRate = ComponentData.DesiredTickRate = GAnimationBudgetDebugForceRate;
-			ComponentData.bInterpolate = !!GAnimationBudgetDebugForceInterpolation;
-			if(ComponentData.Component->OnReduceWork().IsBound())
+
+			if (GAnimationBudgetDebugForceExcludeAlwaysTicked == 0 || !ComponentData.bAlwaysTick)
 			{
-				if(ComponentData.bReducedWork && !GAnimationBudgetDebugForceReducedWork)
+				ComponentData.TickRate = ComponentData.DesiredTickRate = GAnimationBudgetDebugForceRate;
+				ComponentData.bInterpolate = !!GAnimationBudgetDebugForceInterpolation;
+				if (ComponentData.Component->OnReduceWork().IsBound())
 				{
-					ComponentData.Component->OnReduceWork().Execute(ComponentData.Component, false);
-					ComponentData.bReducedWork = false;
-				}
-				else if(!ComponentData.bReducedWork && GAnimationBudgetDebugForceReducedWork)
-				{
-					ComponentData.Component->OnReduceWork().Execute(ComponentData.Component, true);
-					ComponentData.bReducedWork = true;
+					if (ComponentData.bReducedWork && !GAnimationBudgetDebugForceReducedWork)
+					{
+						ComponentData.Component->OnReduceWork().Execute(ComponentData.Component, false);
+						ComponentData.bReducedWork = false;
+					}
+					else if (!ComponentData.bReducedWork && GAnimationBudgetDebugForceReducedWork)
+					{
+						ComponentData.Component->OnReduceWork().Execute(ComponentData.Component, true);
+						ComponentData.bReducedWork = true;
+					}
 				}
 			}
-			ComponentData.StateChangeThrottle = -1;
+			else
+			{
+				ComponentData.TickRate = 1;
+				ComponentData.DesiredTickRate = 1;
+				ComponentData.bInterpolate = false;
+			}
 
+			ComponentData.StateChangeThrottle = -1;
 			QueueForTick(ComponentData, -1);
 		}
 	}
@@ -481,7 +554,11 @@ int32 FAnimationBudgetAllocator::CalculateWorkDistributionAndQueue(float InDelta
 
 			// Want to map the remaining (non-fixed) work units so that we only execute N work units per frame.
 			// If we can go over budget to keep quality then we use that value
-			const float WorkUnitBudget = FMath::Max(Parameters.BudgetInMs / AverageWorkUnitTimeMs, (float)TotalIdealWorkUnits * Parameters.MinQuality);
+
+			const float AvailableBudget = Parameters.BudgetInMs - ExternalAnimationTimeSpent;
+			ExternalAnimationTimeSpent = 0.0f;
+
+			const float WorkUnitBudget = FMath::Max(AvailableBudget / AverageWorkUnitTimeMs, (float)TotalIdealWorkUnits * Parameters.MinQuality);
 
 			SET_FLOAT_STAT(STAT_AnimationBudgetAllocator_Budget, WorkUnitBudget);
 
@@ -576,6 +653,12 @@ int32 FAnimationBudgetAllocator::CalculateWorkDistributionAndQueue(float InDelta
 
 			SET_FLOAT_STAT(STAT_AnimationBudgetAllocator_SmoothedBudgetPressure, SmoothedBudgetPressure);
 
+			const bool bEmergencyReducedWork = (SmoothedBudgetPressure >= Parameters.BudgetPressureBeforeEmergencyReducedWork) && (GAnimationBudgetEmergencyReduceWorkDisabled == 0);
+
+#if ENABLE_DRAW_DEBUG
+			bEmergencyReducedWorkActive = bEmergencyReducedWork;
+#endif
+
 			// Check all datas to line up tick rates based on prerequisites before queuing for ticks so ticks can be consistent
 			for (SortedComponentIndex = 0; SortedComponentIndex < TotalIdealWorkUnits; ++SortedComponentIndex)
 			{
@@ -610,7 +693,7 @@ int32 FAnimationBudgetAllocator::CalculateWorkDistributionAndQueue(float InDelta
 				if(ComponentData.bReducedWork && ComponentData.Component->OnReduceWork().IsBound())
 				{
 #if WITH_TICK_DEBUG
-					UE_LOG(LogTemp, Warning, TEXT("Force-increasing component work (mesh %s) (actor %llx)"), ComponentData.Component->SkeletalMesh ? *ComponentData.Component->SkeletalMesh->GetName() : TEXT("null"), (uint64)ComponentData.Component->GetOwner());
+					UE_LOGF(LogTemp, Warning, "Force-increasing component work (mesh %ls) (actor %llx)", ComponentData.Component->SkeletalMesh ? *ComponentData.Component->SkeletalMesh->GetName() : TEXT("null"), (uint64)ComponentData.Component->GetOwner());
 #endif
 					ComponentData.Component->OnReduceWork().Execute(ComponentData.Component, false);
 					ComponentData.bReducedWork = false;
@@ -619,8 +702,6 @@ int32 FAnimationBudgetAllocator::CalculateWorkDistributionAndQueue(float InDelta
 
 			if(--ReducedComponentWorkCounter <= 0)
 			{
-				const bool bEmergencyReducedWork = SmoothedBudgetPressure >= Parameters.BudgetPressureBeforeEmergencyReducedWork;
-
 				// Scale num components to switch based on budget pressure
 				const int32 NumComponentsToSwitch = (int32)FMath::Lerp(1.0f, (float)Parameters.ReducedWorkThrottleMaxPerFrame, BudgetPressureInterpAlpha);
 				int32 ComponentsSwitched = 0;
@@ -631,10 +712,28 @@ int32 FAnimationBudgetAllocator::CalculateWorkDistributionAndQueue(float InDelta
 					for(int32 ReducedWorkComponentIndex : ReducedWorkComponentData)
 					{
 						FAnimBudgetAllocatorComponentData& ComponentData = AllComponentData[ReducedWorkComponentIndex];
-						if(ComponentData.bReducedWork && ComponentData.Component->OnReduceWork().IsBound())
+
+						// check if ReducedWorkDueToOffscreen is true from this component or the root component. If so, don't remove reduce work due to budget
+						bool bReducedWorkDueToOffscreen = false;
+						
+						if (GAnimationBudgetMaintainReduceWorkWhenOffScreen)
+						{
+							bReducedWorkDueToOffscreen = ComponentData.bReducedWorkDueToOffscreen;
+							if (ComponentData.RootPrerequisite != nullptr)
+							{
+								const int32 PrerequisiteHandle = ComponentData.RootPrerequisite->GetAnimationBudgetHandle();
+								if (PrerequisiteHandle != INDEX_NONE)
+								{
+									FAnimBudgetAllocatorComponentData& RootPrerequisiteComponentData = AllComponentData[PrerequisiteHandle];
+									bReducedWorkDueToOffscreen |= RootPrerequisiteComponentData.bReducedWorkDueToOffscreen;
+								}
+							}
+						}
+
+						if(ComponentData.bReducedWork && !bReducedWorkDueToOffscreen && ComponentData.Component->OnReduceWork().IsBound())
 						{
 #if WITH_TICK_DEBUG
-							UE_LOG(LogTemp, Warning, TEXT("Increasing component work (mesh %s) (actor %llx)"), ComponentData.Component->SkeletalMesh ? *ComponentData.Component->SkeletalMesh->GetName() : TEXT("null"), (uint64)ComponentData.Component->GetOwner());
+							UE_LOGF(LogTemp, Warning, "Increasing component work (mesh %ls) (actor %llx)", ComponentData.Component->SkeletalMesh ? *ComponentData.Component->SkeletalMesh->GetName() : TEXT("null"), (uint64)ComponentData.Component->GetOwner());
 #endif
 							ComponentData.Component->OnReduceWork().Execute(ComponentData.Component, false);
 							ComponentData.bReducedWork = false;
@@ -659,7 +758,7 @@ int32 FAnimationBudgetAllocator::CalculateWorkDistributionAndQueue(float InDelta
 						if(bAllowReducedWork && !ComponentData.bReducedWork && ComponentData.Component->OnReduceWork().IsBound())
 						{
 #if WITH_TICK_DEBUG
-							UE_LOG(LogTemp, Warning, TEXT("Reducing component work (mesh %s) (actor %llx)"), ComponentData.Component->SkeletalMesh ? *ComponentData.Component->SkeletalMesh->GetName() : TEXT("null"), (uint64)ComponentData.Component->GetOwner());
+							UE_LOGF(LogTemp, Warning, "Reducing component work (mesh %ls) (actor %llx)", ComponentData.Component->SkeletalMesh ? *ComponentData.Component->SkeletalMesh->GetName() : TEXT("null"), (uint64)ComponentData.Component->GetOwner());
 #endif
 							ComponentData.Component->OnReduceWork().Execute(ComponentData.Component, true);
 							ComponentData.bReducedWork = true;
@@ -723,6 +822,11 @@ void FAnimationBudgetAllocator::Update(float DeltaSeconds)
 		AllSortedComponentDataDebug.Reset();
 #endif
 
+#if ENABLE_DRAW_DEBUG
+		DisabledTickingComponentDataForDebugDraw.Reset();
+		NonRenderedNotSignificantComponentDataForDebugDraw.Reset();
+#endif
+
 		QueueSortedComponentIndices(DeltaSeconds);
 
 		float AverageTickRate = 0.0f;
@@ -746,27 +850,162 @@ void FAnimationBudgetAllocator::Update(float DeltaSeconds)
 				ComponentIndexArray.Add(ComponentDataIndex);
 			}
 
-			for(const TPair<AActor*, TArray<int32>>& ActorIndicesPair : ActorMap)
+			if (GAnimationBudgetDebugVerboseActive)
 			{
-				FString DebugString;
-				
-				for(int32 ComponentDataIndex : ActorIndicesPair.Value)
+				const float WorldTime = World->TimeSeconds - 1.0f;
+
+				if (GAnimationBudgetDebugVerboseShowNonTicking)
 				{
-					FAnimBudgetAllocatorComponentData& ComponentData = AllComponentData[ComponentDataIndex];
-					if(ComponentData.bTickEnabled && ComponentData.bOnScreen)
+					for (int32 DisabledTickingComponentDataIndex : DisabledTickingComponentDataForDebugDraw)
 					{
-						if(GAnimationBudgetDebugShowAddresses != 0)
-						{
-							DebugString += FString::Printf(TEXT("0x%" UPTRINT_x_FMT " %d %s %s\n"), (UPTRINT)&ComponentData, ComponentData.TickRate, ComponentData.bInterpolate ? TEXT("I") : TEXT(" "), ComponentData.bReducedWork ? TEXT("Lo") : TEXT("Hi"));
-						}
-						else
-						{
-							DebugString += FString::Printf(TEXT("%.03f %d %s %s\n"), ComponentData.Significance, ComponentData.TickRate, ComponentData.bInterpolate ? TEXT("I") : TEXT(" "), ComponentData.bReducedWork ? TEXT("Lo") : TEXT("Hi"));
-						}
+						FAnimBudgetAllocatorComponentData& ComponentData = AllComponentData[DisabledTickingComponentDataIndex];
+						TArray<int32>& ComponentIndexArray = ActorMap.FindOrAdd(ComponentData.Component->GetOwner());
+						ComponentIndexArray.Add(DisabledTickingComponentDataIndex);
+					}
+
+					for (int32 NonRenderedComponentDataIndex : NonRenderedNotSignificantComponentDataForDebugDraw)
+					{
+						FAnimBudgetAllocatorComponentData& ComponentData = AllComponentData[NonRenderedComponentDataIndex];
+						TArray<int32>& ComponentIndexArray = ActorMap.FindOrAdd(ComponentData.Component->GetOwner());
+						ComponentIndexArray.Add(NonRenderedComponentDataIndex);
 					}
 				}
 
-				DrawDebugString(World, FVector::ZeroVector, DebugString, ActorIndicesPair.Key, FColor::White, 0.016f, false);
+				for(TPair<AActor*, TArray<int32>>& ActorIndicesPair : ActorMap)
+				{
+					ActorIndicesPair.Value.Sort();
+
+					FString DebugString;
+					bool bActorOffscreen = false;
+				
+					for(int32 ComponentDataIndex : ActorIndicesPair.Value)
+					{
+						FAnimBudgetAllocatorComponentData& ComponentData = AllComponentData[ComponentDataIndex];
+
+						if (!ComponentData.bOnScreen)
+						{
+							bActorOffscreen = true;
+						}
+
+						// component could be not ticking due to tick being disabled externally (bTickEnabled is false) or due to being not visible, etc
+						const bool bTicking = ComponentData.Component->PrimaryComponentTick.IsTickFunctionEnabled();
+
+						if((bTicking && ComponentData.bOnScreen) || GAnimationBudgetDebugVerboseShowNonTicking)
+						{
+							FString StatusStr = FString::Printf(TEXT("%s %s %.2f "),
+								ComponentData.Component->bHiddenInGame ? TEXT("HID") : TEXT("NOTHID"),
+								ComponentData.Component->IsVisible() ? TEXT("VIS") : TEXT("NOTVIS"), 
+								ComponentData.Component->GetComponentScale().X);
+
+							if (!ComponentData.bTickEnabled)
+							{
+								StatusStr += TEXT(" DISABLED ");
+							}
+							else if (NonRenderedNotSignificantComponentDataForDebugDraw.Contains(ComponentDataIndex))
+							{
+								StatusStr += TEXT(" OFF (NOT SIG) ");
+							}
+							else if (!ComponentData.bOnScreen)
+							{
+								StatusStr += TEXT(" OFF (SIG) ");
+							}
+
+							FString TickStr = TEXT("   ");
+
+							if (bTicking)
+							{
+								// if offscreen 
+								if (ComponentData.Component->GetLastRenderTime() <= WorldTime)
+								{
+									switch (ComponentData.Component->VisibilityBasedAnimTickOption)
+									{
+										case EVisibilityBasedAnimTickOption::AlwaysTickPose:
+										case EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones:
+										{
+											TickStr = TEXT(" A");
+										}
+										break;
+
+										case EVisibilityBasedAnimTickOption::OnlyTickMontagesWhenNotRendered:
+										{
+											TickStr = TEXT(" M");
+										}
+										break;
+
+										case EVisibilityBasedAnimTickOption::OnlyTickPoseWhenRendered:
+										{
+											TickStr = TEXT(" X");
+										}
+										break;
+
+										default:
+										break;
+									}
+								}
+								else
+								{
+									TickStr = TEXT(" *");
+								}
+							}
+
+							DebugString += FString::Printf(TEXT("%s%s%s%.03f %d %s %s%s - T:%.3f E:%.3f A:%.3f\n"), *StatusStr,
+								(GAnimationBudgetDebugShowAddresses) ? *FString::Printf(TEXT("0x%" UPTRINT_x_FMT " "), (UPTRINT)ComponentData.Component) : TEXT(""),
+								(GAnimationBudgetDebugVerboseShowNames) ? *FString::Printf(TEXT("%s%s "), (GAnimationBudgetDebugVerboseShowActorNames) ? *FString::Printf(TEXT("%s - "), *ComponentData.Component->GetOwner()->GetName()) : TEXT(""), *ComponentData.Component->GetName()) : TEXT(""),
+								ComponentData.Significance, ComponentData.TickRate, ComponentData.bInterpolate ? TEXT("I") : TEXT(" "), ComponentData.bReducedWork ? TEXT("Lo") : TEXT("Hi"), *TickStr,
+								ComponentData.GameThreadLastTickTimeMs, ComponentData.PrevFrameGameThreadLastCompletionTimeMs, ComponentData.GameThreadLastTickTimeMs + ComponentData.PrevFrameGameThreadLastCompletionTimeMs);
+						}
+					}
+				
+					if (GAnimationBudgetDebugVerboseOnCanvas != 0)
+					{
+						GEngine->AddOnScreenDebugMessage(-1, 0.0f, FColor::White, DebugString);
+					}
+					else
+					{
+						DrawDebugString(World, FVector::ZeroVector, DebugString, ActorIndicesPair.Key, FColor::White, 0.016f, false);
+					}
+				}
+
+				if (bEmergencyReducedWorkActive)
+				{
+					GEngine->AddOnScreenDebugMessage(-1, 0.0f, FColor::Red, TEXT("Emergency Reduce Work Enabled"));
+				}
+
+				if (AllSortedComponentData.Num() > 0)
+				{
+					FString Prefix;
+					if (World->WorldType == EWorldType::PIE && World->GetNetMode() == NM_Client)
+					{
+						Prefix = FString::Printf(TEXT("Client %d: "), UE::GetPlayInEditorID());
+					}
+
+					GEngine->AddOnScreenDebugMessage(-1, 0.0f, FColor::White, *FString::Printf(TEXT("%s Frame: %d Frame Budget: %.4f"), *Prefix, GFrameNumber, Parameters.BudgetInMs));
+				}
+			}
+			else  // !GAnimationBudgetDebugVerboseActive
+			{
+				for (const TPair<AActor*, TArray<int32>>& ActorIndicesPair : ActorMap)
+				{
+					FString DebugString;
+
+					for (int32 ComponentDataIndex : ActorIndicesPair.Value)
+					{
+						FAnimBudgetAllocatorComponentData& ComponentData = AllComponentData[ComponentDataIndex];
+						if (ComponentData.bTickEnabled && ComponentData.bOnScreen)
+						{
+							if (GAnimationBudgetDebugShowAddresses != 0)
+							{
+								DebugString += FString::Printf(TEXT("0x%" UPTRINT_x_FMT " %d %s %s\n"), (UPTRINT)&ComponentData, ComponentData.TickRate, ComponentData.bInterpolate ? TEXT("I") : TEXT(" "), ComponentData.bReducedWork ? TEXT("Lo") : TEXT("Hi"));
+							}
+							else
+							{
+								DebugString += FString::Printf(TEXT("%.03f %d %s %s\n"), ComponentData.Significance, ComponentData.TickRate, ComponentData.bInterpolate ? TEXT("I") : TEXT(" "), ComponentData.bReducedWork ? TEXT("Lo") : TEXT("Hi"));
+							}
+						}
+					}
+
+					DrawDebugString(World, FVector::ZeroVector, DebugString, ActorIndicesPair.Key, FColor::White, 0.016f, false);
+				}
 			}
 
 			DebugTimes.Add(FVector2D(CurrentDebugTimeDisplay, DebugTotalTime));
@@ -791,7 +1030,7 @@ void FAnimationBudgetAllocator::Update(float DeltaSeconds)
 #if ENABLE_DRAW_DEBUG
 void FAnimationBudgetAllocator::OnHUDPostRender(AHUD* HUD, UCanvas* Canvas)
 {
-	if(FAnimationBudgetAllocator::bCachedEnabled && bEnabled && GAnimationBudgetDebugEnabled != 0)
+	if(FAnimationBudgetAllocator::bCachedEnabled && bEnabled && GAnimationBudgetDebugEnabled != 0 && GAnimationBudgetDebugDisableGraph == 0)
 	{
 		if(HUD->GetWorld() == World)
 		{
@@ -1114,6 +1353,11 @@ void FAnimationBudgetAllocator::ForceNextTickThisFrame(USkeletalMeshComponentBud
 		// set frameoffset so next tick will be on this frame
 		ComponentData.FrameOffset += (ComponentData.TickRate - ((GFrameCounter + ComponentData.FrameOffset) % ComponentData.TickRate));
 	}
+}
+
+void FAnimationBudgetAllocator::AddExternalAnimationTimeSpentThisFrame(float TimeSpent)
+{
+	ExternalAnimationTimeSpent += TimeSpent;
 }
 
 void FAnimationBudgetAllocator::CheckAndPropagateUpdateStatusChange()

@@ -8,11 +8,11 @@
 #include "DataDrivenShaderPlatformInfo.h"
 #include "RenderGraphUtils.h"
 #include "SceneRendering.h"
-#include "ScenePrivate.h"
 #include "PixelShaderUtils.h"
 #include "Substrate/Substrate.h"
 #include "Engine/VolumeTexture.h"
 #include "Engine/Engine.h"
+#include "RenderTargetPool.h"
 
 static TAutoConsoleVariable<int32> CVarShadingEnergyConservation(
 	TEXT("r.Shading.EnergyConservation"),
@@ -114,6 +114,7 @@ public:
 		GGXGlassEnergyTexture.SafeRelease();
 		ClothEnergyTexture.SafeRelease();
 		DiffuseEnergyTexture.SafeRelease();
+		GGXMaxSpecEnergyTexture.SafeRelease();
 	}
 
 	EPixelFormat Format = PF_Unknown;
@@ -121,6 +122,7 @@ public:
 	TRefCountPtr<IPooledRenderTarget> GGXGlassEnergyTexture = nullptr;
 	TRefCountPtr<IPooledRenderTarget> ClothEnergyTexture = nullptr;
 	TRefCountPtr<IPooledRenderTarget> DiffuseEnergyTexture = nullptr;
+	TRefCountPtr<IPooledRenderTarget> GGXMaxSpecEnergyTexture = nullptr;
 };
 
 /** The global energy conservation data.textures used for scene rendering. */
@@ -150,9 +152,9 @@ namespace ShadingEnergyConservationData
 
 		FTextureRHIRef Texture = OutTexture->GetRHI();
 
-		check(InFormat == PF_G16R16 || InFormat == PF_R8G8 || InFormat == PF_G16 || InFormat == PF_R8);
-		const uint32 ComponentCount = InFormat == PF_G16R16 || InFormat == PF_R8G8 ? 2u: 1u;
-		const bool b8bit = InFormat == PF_R8G8 || InFormat == PF_R8;
+		check(InFormat == PF_A16B16G16R16 || InFormat == PF_R8G8B8A8 || InFormat == PF_G16R16 || InFormat == PF_R8G8 || InFormat == PF_G16 || InFormat == PF_R8);
+		const uint32 ComponentCount = (InFormat == PF_A16B16G16R16 || InFormat == PF_R8G8B8A8) ? 4u : ((InFormat == PF_G16R16 || InFormat == PF_R8G8) ? 2u: 1u);
+		const bool b8bit = InFormat == PF_R8G8B8A8 || InFormat == PF_R8G8 || InFormat == PF_R8;
 		const uint32 DstBytesPerPixel = (b8bit? 1u : 2u) * ComponentCount;
 
 		// Write the contents of the texture with transcoding
@@ -173,6 +175,11 @@ namespace ShadingEnergyConservationData
 					{
 						Dest[1] = uint8(FMath::Clamp(float(Value.G) * 0xFF, 0u, 0xFF));
 					}
+					if (ComponentCount > 2)
+					{
+						Dest[2] = uint8(FMath::Clamp(float(Value.B) * 0xFF, 0u, 0xFF));
+						Dest[3] = uint8(FMath::Clamp(float(Value.A) * 0xFF, 0u, 0xFF));
+					}
 				}
 				else
 				{
@@ -183,6 +190,11 @@ namespace ShadingEnergyConservationData
 					if (ComponentCount > 1)
 					{
 						Dest[1] = uint16(FMath::Clamp(float(Value.G) * 0xFFFF, 0u, 0xFFFF));
+					}
+					if (ComponentCount > 2)
+					{
+						Dest[2] = uint16(FMath::Clamp(float(Value.B) * 0xFFFF, 0u, 0xFFFF));
+						Dest[3] = uint16(FMath::Clamp(float(Value.A) * 0xFFFF, 0u, 0xFFFF));
 					}
 				}
 			}
@@ -371,6 +383,7 @@ class FBuildShadingEnergyConservationTableCS : public FGlobalShader
 		GGXGlass = 1,
 		Cloth = 2,
 		Diffuse = 3,
+		GGXMaxSpecular = 4,
 		MAX
 	};
 
@@ -394,6 +407,7 @@ class FBuildShadingEnergyConservationTableCS : public FGlobalShader
 		SHADER_PARAMETER(uint32, EnergyTableResolution)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D, Output1Texture2D)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D, Output2Texture2D)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D, Output3Texture2D)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture3D, OutputTexture3D)
 	END_SHADER_PARAMETER_STRUCT()
 };
@@ -405,37 +419,49 @@ IMPLEMENT_SHADER_TYPE(, FBuildShadingEnergyConservationTableCS, TEXT("/Engine/Pr
 namespace ShadingEnergyConservation
 {
 
-void Init(FRDGBuilder& GraphBuilder, const FViewInfo& View)
+void Init(FRDGBuilder& GraphBuilder, TArray<FViewInfo>& Views)
 {
-	if (GetSettings(View).bNeedData)
+	FShadingEnergyConservationResources& Out = GShadingEnergyConservationResources;
+
+	// Change this to true in order to regenerate the energy tables, and manually copy the coefficients into ShadingEnergyConservationData.h
+	const bool bRuntimeGeneration = CVarShadingEnergyConservation_RuntimeGeneration.GetValueOnRenderThread() > 0;
+	const int Size2D = FMath::Clamp(CVarShadingEnergyConservation_TableResolution.GetValueOnRenderThread(), 16, 512);
+	const int Size2DMaxLUT = 32; // Must match GGX_MAX_LUT_RESOLUTION
+
+	bool bNeedEnergyConservationLutData = false;
+	for (auto& View : Views)
 	{
-		FShadingEnergyConservationResources& Out = GShadingEnergyConservationResources;
-
-		// Change this to true in order to regenerate the energy tables, and manually copy the coefficients into ShadingEnergyConservationData.h
-		const bool bRuntimeGeneration = CVarShadingEnergyConservation_RuntimeGeneration.GetValueOnRenderThread() > 0;
-		const int Size2D = FMath::Clamp(CVarShadingEnergyConservation_TableResolution.GetValueOnRenderThread(), 16, 512);
-
-		EPixelFormat Format = PF_R8G8;
-		// for low roughness we would get banding with PF_R8G8 but for low spec it could be used, for now we don't do this optimization
-		if (GPixelFormats[PF_G16R16].Supported && UE::PixelFormat::HasCapabilities(PF_G16R16, EPixelFormatCapabilities::TextureFilterable))
+		bNeedEnergyConservationLutData |= GetSettings(View).bNeedData;
+		if (bNeedEnergyConservationLutData)
 		{
-			Format = PF_G16R16;
+			break;
 		}
+	}
 
-		const bool bRG16Supported = GPixelFormats[PF_G16R16].Supported && UE::PixelFormat::HasCapabilities(PF_G16R16, EPixelFormatCapabilities::TextureFilterable);
-		const bool bR16Supported = GPixelFormats[PF_G16].Supported && UE::PixelFormat::HasCapabilities(PF_G16, EPixelFormatCapabilities::TextureFilterable);
+	const bool bR16Supported = GPixelFormats[PF_G16].Supported && UE::PixelFormat::HasCapabilities(PF_G16, EPixelFormatCapabilities::TextureFilterable);
+	const bool bRG16Supported = GPixelFormats[PF_G16R16].Supported && UE::PixelFormat::HasCapabilities(PF_G16R16, EPixelFormatCapabilities::TextureFilterable);
+	const bool bRGBA16Supported = GPixelFormats[PF_A16B16G16R16].Supported && UE::PixelFormat::HasCapabilities(PF_A16B16G16R16, EPixelFormatCapabilities::TextureFilterable);
 
-		const EPixelFormat SpecFormat = bRuntimeGeneration && CVarShadingEnergyConservation_TableFormat.GetValueOnRenderThread() > 0 ? PF_G32R32F : (bRG16Supported ? PF_G16R16 : PF_R8G8);
-		const EPixelFormat DiffFormat = bR16Supported ? PF_G16 : PF_R8;
-		const bool bBuildTable = 
-			bRuntimeGeneration ||
+	const EPixelFormat SpecFormat = bRuntimeGeneration && CVarShadingEnergyConservation_TableFormat.GetValueOnRenderThread() > 0 ? PF_G32R32F : (bRG16Supported ? PF_G16R16 : PF_R8G8);
+	const EPixelFormat MaxSpecFormat = bRuntimeGeneration ? PF_FloatRGBA : (bRGBA16Supported ? PF_A16B16G16R16 : PF_R8G8B8A8);
+	const EPixelFormat DiffFormat = bR16Supported ? PF_G16 : PF_R8;
+
+	const bool bBuildTable =
+		Out.GGXMaxSpecEnergyTexture == nullptr ||	// This texture is always loaded on GPU as it needs to always be available for Toon shading.
+		bRuntimeGeneration ||						// A developer is running runtime generation
+		(bNeedEnergyConservationLutData && 
+			(
 			Out.Format != SpecFormat ||
 			Out.GGXSpecEnergyTexture == nullptr ||
 			Out.GGXGlassEnergyTexture == nullptr ||
-			Out.ClothEnergyTexture ==  nullptr ||
+			Out.ClothEnergyTexture == nullptr ||
 			Out.DiffuseEnergyTexture == nullptr ||
-			Out.GGXSpecEnergyTexture->GetDesc().Extent.X != Size2D;
+			Out.GGXMaxSpecEnergyTexture == nullptr ||
+			Out.GGXSpecEnergyTexture->GetDesc().Extent.X != Size2D
+			)
+		);
 
+	{
 		if (bBuildTable)
 		{
 			Out.Format = SpecFormat;
@@ -443,18 +469,20 @@ void Init(FRDGBuilder& GraphBuilder, const FViewInfo& View)
 			if (bRuntimeGeneration)
 			{
 				const int Size3D = SHADING_ENERGY_CONSERVATION_TABLE_RESOLUTION;
-				FRDGTextureRef GGXSpecEnergyTexture	= GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(FIntPoint(Size2D, Size2D),         SpecFormat, FClearValueBinding::None, TexCreate_ShaderResource | TexCreate_UAV), TEXT("Shading.GGXSpecEnergy"),   ERDGTextureFlags::MultiFrame);
-				FRDGTextureRef GGXGlassEnergyTexture= GraphBuilder.CreateTexture(FRDGTextureDesc::Create3D(FIntVector(Size3D, Size3D, Size3D),SpecFormat, FClearValueBinding::None, TexCreate_ShaderResource | TexCreate_UAV), TEXT("Shading.GGXGlassEnergy"),  ERDGTextureFlags::MultiFrame);
-				FRDGTextureRef ClothEnergyTexture	= GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(FIntPoint(Size2D, Size2D),         SpecFormat, FClearValueBinding::None, TexCreate_ShaderResource | TexCreate_UAV), TEXT("Shading.ClothSpecEnergy"), ERDGTextureFlags::MultiFrame);
-				FRDGTextureRef DiffuseEnergyTexture	= GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(FIntPoint(Size2D, Size2D),         DiffFormat, FClearValueBinding::None, TexCreate_ShaderResource | TexCreate_UAV), TEXT("Shading.DiffuseEnergy"),   ERDGTextureFlags::MultiFrame);
+				FRDGTextureRef GGXSpecEnergyTexture		= GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(FIntPoint(Size2D, Size2D),         SpecFormat,    FClearValueBinding::None, TexCreate_ShaderResource | TexCreate_UAV), TEXT("Shading.GGXSpecEnergy"),   ERDGTextureFlags::MultiFrame);
+				FRDGTextureRef GGXGlassEnergyTexture	= GraphBuilder.CreateTexture(FRDGTextureDesc::Create3D(FIntVector(Size3D, Size3D, Size3D),SpecFormat,    FClearValueBinding::None, TexCreate_ShaderResource | TexCreate_UAV), TEXT("Shading.GGXGlassEnergy"),  ERDGTextureFlags::MultiFrame);
+				FRDGTextureRef ClothEnergyTexture		= GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(FIntPoint(Size2D, Size2D),         SpecFormat,    FClearValueBinding::None, TexCreate_ShaderResource | TexCreate_UAV), TEXT("Shading.ClothSpecEnergy"), ERDGTextureFlags::MultiFrame);
+				FRDGTextureRef DiffuseEnergyTexture		= GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(FIntPoint(Size2D, Size2D),         DiffFormat,    FClearValueBinding::None, TexCreate_ShaderResource | TexCreate_UAV), TEXT("Shading.DiffuseEnergy"),   ERDGTextureFlags::MultiFrame);
+				FRDGTextureRef GGXMaxSpecEnergyTexture	= GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(FIntPoint(Size2D, Size2D),         MaxSpecFormat, FClearValueBinding::None, TexCreate_ShaderResource | TexCreate_UAV), TEXT("Shading.GGXMaxSpecEnergy"),ERDGTextureFlags::MultiFrame);
 			
-				const uint32 NumSamples = 1u << 14u;
+				const uint32 NumSamples = 1u << 14u; 
+				auto GlobalShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 
 				// GGX
 				{
 					FBuildShadingEnergyConservationTableCS::FPermutationDomain PermutationVector;
 					PermutationVector.Set<FBuildShadingEnergyConservationTableCS::FEnergyTableDim>(FBuildShadingEnergyConservationTableCS::EEnergyTableType::GGXSpecular);
-					TShaderMapRef<FBuildShadingEnergyConservationTableCS> ComputeShader(View.ShaderMap, PermutationVector);
+					TShaderMapRef<FBuildShadingEnergyConservationTableCS> ComputeShader(GlobalShaderMap, PermutationVector);
 					FBuildShadingEnergyConservationTableCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FBuildShadingEnergyConservationTableCS::FParameters>();
 					PassParameters->NumSamples = NumSamples;
 					PassParameters->EnergyTableResolution = Size2D;
@@ -471,7 +499,7 @@ void Init(FRDGBuilder& GraphBuilder, const FViewInfo& View)
 				{
 					FBuildShadingEnergyConservationTableCS::FPermutationDomain PermutationVector;
 					PermutationVector.Set<FBuildShadingEnergyConservationTableCS::FEnergyTableDim>(FBuildShadingEnergyConservationTableCS::EEnergyTableType::GGXGlass);
-					TShaderMapRef<FBuildShadingEnergyConservationTableCS> ComputeShader(View.ShaderMap, PermutationVector);
+					TShaderMapRef<FBuildShadingEnergyConservationTableCS> ComputeShader(GlobalShaderMap, PermutationVector);
 					FBuildShadingEnergyConservationTableCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FBuildShadingEnergyConservationTableCS::FParameters>();
 					PassParameters->NumSamples = NumSamples;
 					PassParameters->EnergyTableResolution = Size3D;
@@ -488,7 +516,7 @@ void Init(FRDGBuilder& GraphBuilder, const FViewInfo& View)
 				{
 					FBuildShadingEnergyConservationTableCS::FPermutationDomain PermutationVector;
 					PermutationVector.Set<FBuildShadingEnergyConservationTableCS::FEnergyTableDim>(FBuildShadingEnergyConservationTableCS::EEnergyTableType::Cloth);
-					TShaderMapRef<FBuildShadingEnergyConservationTableCS> ComputeShader(View.ShaderMap, PermutationVector);
+					TShaderMapRef<FBuildShadingEnergyConservationTableCS> ComputeShader(GlobalShaderMap, PermutationVector);
 					FBuildShadingEnergyConservationTableCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FBuildShadingEnergyConservationTableCS::FParameters>();
 					PassParameters->NumSamples = NumSamples;
 					PassParameters->EnergyTableResolution = Size2D;
@@ -505,7 +533,7 @@ void Init(FRDGBuilder& GraphBuilder, const FViewInfo& View)
 				{
 					FBuildShadingEnergyConservationTableCS::FPermutationDomain PermutationVector;
 					PermutationVector.Set<FBuildShadingEnergyConservationTableCS::FEnergyTableDim>(FBuildShadingEnergyConservationTableCS::EEnergyTableType::Diffuse);
-					TShaderMapRef<FBuildShadingEnergyConservationTableCS> ComputeShader(View.ShaderMap, PermutationVector);
+					TShaderMapRef<FBuildShadingEnergyConservationTableCS> ComputeShader(GlobalShaderMap, PermutationVector);
 					FBuildShadingEnergyConservationTableCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FBuildShadingEnergyConservationTableCS::FParameters>();
 					PassParameters->NumSamples = NumSamples;
 					PassParameters->EnergyTableResolution = Size2D;
@@ -518,27 +546,53 @@ void Init(FRDGBuilder& GraphBuilder, const FViewInfo& View)
 						FComputeShaderUtils::GetGroupCount(FIntPoint(Size2D, Size2D), FComputeShaderUtils::kGolden2DGroupSize));
 				}
 
+				// Max of GGX
+				{
+					FBuildShadingEnergyConservationTableCS::FPermutationDomain PermutationVector;
+					PermutationVector.Set<FBuildShadingEnergyConservationTableCS::FEnergyTableDim>(FBuildShadingEnergyConservationTableCS::EEnergyTableType::GGXMaxSpecular);
+					TShaderMapRef<FBuildShadingEnergyConservationTableCS> ComputeShader(GlobalShaderMap, PermutationVector);
+					FBuildShadingEnergyConservationTableCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FBuildShadingEnergyConservationTableCS::FParameters>();
+					PassParameters->NumSamples = NumSamples;
+					PassParameters->EnergyTableResolution = Size2DMaxLUT;
+					PassParameters->Output3Texture2D = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(GGXMaxSpecEnergyTexture, 0));
+					FComputeShaderUtils::AddPass(
+						GraphBuilder,
+						RDG_EVENT_NAME("ShadingEnergyConservation::BuildTable(GGXMaxSpec)"),
+						ComputeShader,
+						PassParameters,
+						FComputeShaderUtils::GetGroupCount(FIntPoint(Size2DMaxLUT, Size2DMaxLUT), FComputeShaderUtils::kGolden2DGroupSize));
+				}
+
 				Out.GGXSpecEnergyTexture  = GraphBuilder.ConvertToExternalTexture(GGXSpecEnergyTexture);
 				Out.GGXGlassEnergyTexture = GraphBuilder.ConvertToExternalTexture(GGXGlassEnergyTexture);
 				Out.ClothEnergyTexture    = GraphBuilder.ConvertToExternalTexture(ClothEnergyTexture);
 				Out.DiffuseEnergyTexture  = GraphBuilder.ConvertToExternalTexture(DiffuseEnergyTexture);
+				Out.GGXMaxSpecEnergyTexture = GraphBuilder.ConvertToExternalTexture(GGXMaxSpecEnergyTexture);
 			}
 			else
 			{
 				// Precomputed data are stored as float16
 				check(SpecFormat == PF_G16R16 || SpecFormat == PF_R8G8);
 				check(DiffFormat == PF_G16 || DiffFormat == PF_R8);
+				check(MaxSpecFormat == PF_A16B16G16R16 || MaxSpecFormat == PF_R8G8B8A8);
 
-				Out.GGXSpecEnergyTexture  = ShadingEnergyConservationData::CreateTexture2D(GraphBuilder.RHICmdList, GEngine->GGXReflectionEnergyTexture,   SpecFormat, TEXT("Shading.GGXReflectionEnergy"));
-				Out.GGXGlassEnergyTexture = ShadingEnergyConservationData::CreateTexture3D(GraphBuilder.RHICmdList, GEngine->GGXTransmissionEnergyTexture, SpecFormat, TEXT("Shading.GGXTransmissionEnergy"));
-				Out.ClothEnergyTexture    = ShadingEnergyConservationData::CreateTexture2D(GraphBuilder.RHICmdList, GEngine->SheenEnergyTexture,           SpecFormat, TEXT("Shading.SheenEnergy"));
-				Out.DiffuseEnergyTexture  = ShadingEnergyConservationData::CreateTexture2D(GraphBuilder.RHICmdList, GEngine->DiffuseEnergyTexture,         DiffFormat, TEXT("Shading.DiffuseEnergy"));
+				if (bNeedEnergyConservationLutData)
+				{
+					Out.GGXSpecEnergyTexture    = ShadingEnergyConservationData::CreateTexture2D(GraphBuilder.RHICmdList, GEngine->GGXReflectionEnergyTexture,   SpecFormat,    TEXT("Shading.GGXReflectionEnergy"));
+					Out.GGXGlassEnergyTexture   = ShadingEnergyConservationData::CreateTexture3D(GraphBuilder.RHICmdList, GEngine->GGXTransmissionEnergyTexture, SpecFormat,    TEXT("Shading.GGXTransmissionEnergy"));
+					Out.ClothEnergyTexture      = ShadingEnergyConservationData::CreateTexture2D(GraphBuilder.RHICmdList, GEngine->SheenEnergyTexture,           SpecFormat,    TEXT("Shading.SheenEnergy"));
+					Out.DiffuseEnergyTexture    = ShadingEnergyConservationData::CreateTexture2D(GraphBuilder.RHICmdList, GEngine->DiffuseEnergyTexture,         DiffFormat,    TEXT("Shading.DiffuseEnergy"));
+				}
+
+				// LUTs that are always loaded.
+				Out.GGXMaxSpecEnergyTexture = ShadingEnergyConservationData::CreateTexture2D(GraphBuilder.RHICmdList, GEngine->GGXMaxSpecEnergyTexture,      MaxSpecFormat, TEXT("Shading.GGXMaxSpecEnergyTexture"));
 
 				// Fallback
-				if (!Out.GGXSpecEnergyTexture ) { Out.GGXSpecEnergyTexture  = GSystemTextures.BlackDummy; }
-				if (!Out.GGXGlassEnergyTexture) { Out.GGXGlassEnergyTexture = GSystemTextures.VolumetricBlackDummy; }
-				if (!Out.ClothEnergyTexture   ) { Out.ClothEnergyTexture    = GSystemTextures.BlackDummy; }
-				if (!Out.DiffuseEnergyTexture ) { Out.DiffuseEnergyTexture  = GSystemTextures.BlackDummy; }
+				if (!Out.GGXSpecEnergyTexture )   { Out.GGXSpecEnergyTexture    = GSystemTextures.BlackDummy; }
+				if (!Out.GGXGlassEnergyTexture)   { Out.GGXGlassEnergyTexture   = GSystemTextures.VolumetricBlackDummy; }
+				if (!Out.ClothEnergyTexture   )   { Out.ClothEnergyTexture      = GSystemTextures.BlackDummy; }
+				if (!Out.DiffuseEnergyTexture )   { Out.DiffuseEnergyTexture    = GSystemTextures.BlackDummy; }
+				if (!Out.GGXMaxSpecEnergyTexture) { Out.GGXMaxSpecEnergyTexture = GSystemTextures.WhiteDummy; }
 			}
 		}
 	}
@@ -549,12 +603,13 @@ FShadingEnergyConservationData GetData(const FViewInfo& View)
 	const FShadingEnergyConservationSettings Settings = GetSettings(View);
 
 	FShadingEnergyConservationData Out;
-	Out.bEnergyConservation   = Settings.bIsEnergyConservationEnabled;
-	Out.bEnergyPreservation   = Settings.bIsEnergyPreservationEnabled;
-	Out.GGXSpecEnergyTexture  = GShadingEnergyConservationResources.GGXSpecEnergyTexture;
-	Out.GGXGlassEnergyTexture = GShadingEnergyConservationResources.GGXGlassEnergyTexture;
-	Out.ClothEnergyTexture    = GShadingEnergyConservationResources.ClothEnergyTexture;
-	Out.DiffuseEnergyTexture  = GShadingEnergyConservationResources.DiffuseEnergyTexture;
+	Out.bEnergyConservation     = Settings.bIsEnergyConservationEnabled;
+	Out.bEnergyPreservation     = Settings.bIsEnergyPreservationEnabled;
+	Out.GGXSpecEnergyTexture    = GShadingEnergyConservationResources.GGXSpecEnergyTexture;
+	Out.GGXGlassEnergyTexture   = GShadingEnergyConservationResources.GGXGlassEnergyTexture;
+	Out.ClothEnergyTexture      = GShadingEnergyConservationResources.ClothEnergyTexture;
+	Out.DiffuseEnergyTexture    = GShadingEnergyConservationResources.DiffuseEnergyTexture;
+	Out.GGXMaxSpecEnergyTexture = GShadingEnergyConservationResources.GGXMaxSpecEnergyTexture;
 	return Out;
 }
 

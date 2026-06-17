@@ -2,6 +2,7 @@
 
 #include "Constraints/MovieSceneConstraintChannelHelper.inl"
 
+#include "ConstraintsEvaluation.h"
 #include "Evaluation/MovieSceneEvaluationTemplateInstance.h"
 
 #include "LevelSequence.h"
@@ -12,7 +13,6 @@
 #include "Transform/TransformConstraintUtil.h"
 #include "Algo/Copy.h"
 
-#include "ScopedTransaction.h"
 #include "Channels/MovieSceneFloatChannel.h"
 #include "Channels/MovieSceneDoubleChannel.h"
 #include "LevelEditorViewport.h"
@@ -116,10 +116,10 @@ void FCompensationEvaluator::ComputeLocalTransforms(UWorld* InWorld, const FEval
 	
 	// get all constraints to evaluate
 	const FConstraintsManagerController& Controller = FConstraintsManagerController::Get(InWorld);
-	static constexpr bool bSorted = true, bTickHandles = true;
+	static constexpr bool bSorted = true;
 	const TArray<ConstraintPtr> AllConstraints = Controller.GetAllConstraints(bSorted);
 
-	FMovieSceneInverseSequenceTransform LocalToRootTransform = Sequencer->GetFocusedMovieSceneSequenceTransform().Inverse();
+	FMovieSceneInverseSequenceTransform LocalToRootTransform = Sequencer->GetFocusedMovieSceneSequenceTransformUnwarped().Inverse();
 
 	const bool bCreatedBeforeCurrentFrame = InEvalParams.OptCurrentFrame.IsSet();
 	const bool bPropagateRelative = InEvalParams.bPropagateRelative;
@@ -152,13 +152,7 @@ void FCompensationEvaluator::ComputeLocalTransforms(UWorld* InWorld, const FEval
 			}
 			
 			// evaluate constraints
-			for (const TWeakObjectPtr<UTickableConstraint>& InConstraint : AllConstraints)
-			{
-				if (InConstraint.IsValid())
-				{
-					InConstraint->Evaluate(bTickHandles);
-				}
-			}
+			UE::Anim::Constraints::EvaluateConstraints(AllConstraints);
 		
 			BakingWrapper.PostEvaluate(FrameNumber);
 		}
@@ -345,11 +339,11 @@ void FCompensationEvaluator::ComputeLocalTransformsForBaking(UWorld* InWorld, co
 	const FMovieSceneToolsAnimationBakingWrapper BakingWrapper(MovieScene);
 	BakingWrapper.Start();
 	
-	FMovieSceneInverseSequenceTransform LocalToRootTransform = Sequencer->GetFocusedMovieSceneSequenceTransform().Inverse();
+	FMovieSceneInverseSequenceTransform LocalToRootTransform = Sequencer->GetFocusedMovieSceneSequenceTransformUnwarped().Inverse();
 
 	{
 		const float DisplayRate = static_cast<float>(MovieScene->GetDisplayRate().AsDecimal());
-		const UE::Anim::FEvaluationForCachingScope CachingScope(DisplayRate > 0.f ? 1.f / DisplayRate : 1.f / 30.f);
+		const float DeltaTime = DisplayRate > 0.f ? 1.f / DisplayRate : 1.f / 30.f;
 	
 		for (int32 Index = 0; Index < NumFrames; ++Index)
 		{
@@ -370,12 +364,9 @@ void FCompensationEvaluator::ComputeLocalTransformsForBaking(UWorld* InWorld, co
 			Sequencer->GetEvaluationTemplate().EvaluateSynchronousBlocking(Context);
 
 			// evaluate constraints
-			for (const TWeakObjectPtr<UTickableConstraint>& InConstraint : AllConstraints)
 			{
-				if (InConstraint.IsValid())
-				{
-					InConstraint->Evaluate(true);
-				}
+				const UE::Anim::FEvaluationForCachingScope CachingScope(DeltaTime);
+				UE::Anim::Constraints::EvaluateConstraints(AllConstraints);
 			}
 
 			BakingWrapper.PostEvaluate(FrameNumber);
@@ -414,7 +405,14 @@ void FCompensationEvaluator::ComputeLocalTransformsForBaking(UWorld* InWorld, co
 }
 void FCompensationEvaluator::ComputeLocalTransformsBeforeDeletion(UWorld* InWorld, const FEvalParameters& InEvalParams)
 {
-	if (!InEvalParams.IsValid())
+	if (!InEvalParams.Sequencer)
+	{
+		return;
+	}
+
+	const TConstArrayView<FFrameNumber> Frames(InEvalParams.Frames);
+	const bool bFromCurrentFrame = Frames.IsEmpty() && InEvalParams.OptCurrentFrame.IsSet();
+	if (Frames.IsEmpty() && !bFromCurrentFrame)
 	{
 		return;
 	}
@@ -437,17 +435,37 @@ void FCompensationEvaluator::ComputeLocalTransformsBeforeDeletion(UWorld* InWorl
 		return LastActiveIndex > INDEX_NONE ? Cast<UTickableTransformConstraint>(ConstraintsMinusThis[LastActiveIndex]) : nullptr;
 	};
 
+	if (bFromCurrentFrame)
+	{
+		// store child transforms        	
+		FTransform& ChildLocal = ChildLocals.Emplace_GetRef(Handle->GetLocalTransform());
+		FTransform& ChildGlobal = ChildGlobals.Emplace_GetRef(Handle->GetGlobalTransform());
+		FTransform& SpaceGlobal = SpaceGlobals.Emplace_GetRef(FTransform::Identity);
+
+		// store constraint/parent space global transform
+		if (const UTickableTransformConstraint* LastConstraint = GetLastActiveConstraint())
+		{
+			SpaceGlobal = LastConstraint->GetParentGlobalTransform();
+			TOptional<FTransform> Relative =
+				UE::TransformConstraintUtil::GetConstraintsRelativeTransform(ConstraintsMinusThis, ChildLocal, ChildGlobal);
+			if (Relative)
+			{
+				ChildLocal = *Relative;
+			}
+		}
+		return;
+	}
+
 	// get all constraints for evaluation
 	const FConstraintsManagerController& Controller = FConstraintsManagerController::Get(InWorld);
 	static constexpr bool bSorted = true;
 	const TArray<ConstraintPtr> AllConstraints = Controller.GetAllConstraints(bSorted);
-
+	
 	ISequencer* Sequencer = InEvalParams.Sequencer;
 	UMovieScene* MovieScene = Sequencer->GetFocusedMovieSceneSequence()->GetMovieScene();
 	const FFrameRate TickResolution = MovieScene->GetTickResolution();
 	const EMovieScenePlayerStatus::Type PlaybackStatus = Sequencer->GetPlaybackStatus();
 
-	const TConstArrayView<FFrameNumber> Frames(InEvalParams.Frames);
 	const int32 NumFrames = Frames.Num();
 
 	ChildLocals.SetNum(NumFrames);
@@ -460,7 +478,7 @@ void FCompensationEvaluator::ComputeLocalTransformsBeforeDeletion(UWorld* InWorl
 	const FMovieSceneToolsAnimationBakingWrapper BakingWrapper(MovieScene);
 	BakingWrapper.Start();
 	
-	FMovieSceneInverseSequenceTransform LocalToRootTransform = Sequencer->GetFocusedMovieSceneSequenceTransform().Inverse();
+	FMovieSceneInverseSequenceTransform LocalToRootTransform = Sequencer->GetFocusedMovieSceneSequenceTransformUnwarped().Inverse();
 
 	for (int32 Index = 0; Index < NumFrames; ++Index)
 	{
@@ -481,13 +499,7 @@ void FCompensationEvaluator::ComputeLocalTransformsBeforeDeletion(UWorld* InWorl
 		Sequencer->GetEvaluationTemplate().EvaluateSynchronousBlocking(Context);
 
 		// evaluate constraints
-		for (const TWeakObjectPtr<UTickableConstraint>& InConstraint : AllConstraints)
-		{
-			if (InConstraint.IsValid())
-			{
-				InConstraint->Evaluate(true);
-			}
-		}
+		UE::Anim::Constraints::EvaluateConstraints(AllConstraints);
 		
 		BakingWrapper.PostEvaluate(FrameNumber);
 		
@@ -504,7 +516,7 @@ void FCompensationEvaluator::ComputeLocalTransformsBeforeDeletion(UWorld* InWorl
 		{
 			SpaceGlobal = LastConstraint->GetParentGlobalTransform();
 			TOptional<FTransform> Relative =
-				UE::TransformConstraintUtil::GetConstraintsRelativeTransform(Constraints, ChildLocal, ChildGlobal);
+				UE::TransformConstraintUtil::GetConstraintsRelativeTransform(ConstraintsMinusThis, ChildLocal, ChildGlobal);
 			if(Relative)
 			{
 				ChildLocal = *Relative;
@@ -547,7 +559,7 @@ void FCompensationEvaluator::ComputeCompensation(UWorld* InWorld, const TSharedP
 	const FMovieSceneToolsAnimationBakingWrapper BakingWrapper(MovieScene);
 	BakingWrapper.Start();
 
-	FMovieSceneInverseSequenceTransform LocalToRootTransform = InSequencer->GetFocusedMovieSceneSequenceTransform().Inverse();
+	FMovieSceneInverseSequenceTransform LocalToRootTransform = InSequencer->GetFocusedMovieSceneSequenceTransformUnwarped().Inverse();
 
 	auto EvaluateAt = [Handle = this->Handle, InSequencer, &AllConstraints, &BakingWrapper, &LocalToRootTransform](FFrameNumber InFrame)
 	{
@@ -570,13 +582,7 @@ void FCompensationEvaluator::ComputeCompensation(UWorld* InWorld, const TSharedP
 			
 		InSequencer->GetEvaluationTemplate().EvaluateSynchronousBlocking(Context0);
 
-		for (const TWeakObjectPtr<UTickableConstraint>& InConstraint : AllConstraints)
-		{
-			if (InConstraint.IsValid())
-			{
-				InConstraint->Evaluate(true);
-			}
-		}
+		UE::Anim::Constraints::EvaluateConstraints(AllConstraints);
 
 		BakingWrapper.PostEvaluate(InFrame);
 
@@ -653,7 +659,7 @@ void FCompensationEvaluator::CacheTransforms(UWorld* InWorld, const FEvalParamet
 
 	const FMovieSceneToolsAnimationBakingWrapper BakingWrapper(MovieScene);
 
-	FMovieSceneInverseSequenceTransform LocalToRootTransform = Sequencer->GetFocusedMovieSceneSequenceTransform().Inverse();
+	FMovieSceneInverseSequenceTransform LocalToRootTransform = Sequencer->GetFocusedMovieSceneSequenceTransformUnwarped().Inverse();
 
 	auto EvaluateAt = [&](FFrameNumber InFrame)
 	{
@@ -671,13 +677,7 @@ void FCompensationEvaluator::CacheTransforms(UWorld* InWorld, const FEvalParamet
 		Sequencer->GetEvaluationTemplate().EvaluateSynchronousBlocking(Context);
 
 		// evaluate constraints
-		for (const TWeakObjectPtr<UTickableConstraint>& InConstraint : AllConstraints)
-		{
-			if (InConstraint.IsValid())
-			{
-				InConstraint->Evaluate(true);
-			}
-		}
+		UE::Anim::Constraints::EvaluateConstraints(AllConstraints);
 		
 		BakingWrapper.PostEvaluate(InFrame);
 	};
@@ -786,17 +786,17 @@ void FMovieSceneConstraintChannelHelper::HandleConstraintRemoved(
 	
 	InSection->Modify();
 	TGuardValue<bool> CompensateGuard(bDoNotCompensate, true);
-	if (const UTransformableHandle* ControlHandle =Constraint->ChildTRSHandle)
+	if (const UTransformableHandle* Handle = Constraint->ChildTRSHandle)
 	{
 		const TArrayView<const FFrameNumber> Times = InConstraintChannel->GetData().GetTimes();
-		if (Times.IsEmpty())
+		if (Times.IsEmpty() && !InConstraintChannel->IsInfinite())
 		{
 			return;
 		}
 
 		// get transform channels
-		const TArrayView<FMovieSceneFloatChannel*> FloatTransformChannels = ControlHandle->GetFloatChannels(InSection);
-		const TArrayView<FMovieSceneDoubleChannel*> DoubleTransformChannels = ControlHandle->GetDoubleChannels(InSection);
+		const TArrayView<FMovieSceneFloatChannel*> FloatTransformChannels = Handle->GetFloatChannels(InSection);
+		const TArrayView<FMovieSceneDoubleChannel*> DoubleTransformChannels = Handle->GetDoubleChannels(InSection);
 
 		// get frames after this time
 		TArray<FFrameNumber> FramesToCompensate;
@@ -808,19 +808,28 @@ void FMovieSceneConstraintChannelHelper::HandleConstraintRemoved(
 		{
 			GetFramesWithinActiveState(*InConstraintChannel, DoubleTransformChannels, FramesToCompensate);
 		}
+		
+		const FFrameRate TickResolution = InSequencer->GetFocusedTickResolution();		
+		
 		// do the compensation
 		UWorld* World = GCurrentLevelEditingViewportClient ? GCurrentLevelEditingViewportClient->GetWorld() : nullptr;
 
 		FCompensationEvaluator Evaluator(Constraint);
-		const FCompensationEvaluator::FEvalParameters EvalParams(InSequencer, FramesToCompensate);
+		FCompensationEvaluator::FEvalParameters EvalParams(InSequencer, FramesToCompensate);
+
+		// update channels' default values if there are no frames to compensate
+		if (FramesToCompensate.IsEmpty())
+		{
+			const FFrameTime CurrentTime = InSequencer->GetLocalTime().ConvertTo(TickResolution);
+			EvalParams.OptCurrentFrame = CurrentTime.GetFrame();
+		}
+		
 		Evaluator.ComputeLocalTransformsBeforeDeletion(World, EvalParams);
 		const TArray<FTransform>& ChildLocals = Evaluator.ChildLocals;
 
 		const EMovieSceneTransformChannel ChannelsToKey = Constraint->GetChannelsToKey();
-		const FFrameRate TickResolution = InSequencer->GetFocusedTickResolution();
 
-		ControlHandle->AddTransformKeys(FramesToCompensate,
-			ChildLocals, ChannelsToKey, TickResolution, InSection);
+		Handle->AddTransformKeys(FramesToCompensate, ChildLocals, ChannelsToKey, TickResolution, InSection);
 
 		// clean double keys
 		if (IMovieSceneConstrainedSection* Section = Cast<IMovieSceneConstrainedSection>(InSection))
@@ -990,7 +999,7 @@ namespace UE::Constraints::Private
 void ShowSpawnableWarning(const FText& InNotification)
 {
 	// output log notification
-	UE_LOG(LogTemp, Warning, TEXT("%s"), *InNotification.ToString());
+	UE_LOGF(LogTemp, Warning, "%ls", *InNotification.ToString());
 
 	// editor notification
 	FNotificationInfo Info(InNotification);

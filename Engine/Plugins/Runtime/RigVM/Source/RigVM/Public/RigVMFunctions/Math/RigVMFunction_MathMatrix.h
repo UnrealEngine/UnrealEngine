@@ -6,12 +6,18 @@
 #include "RigVMFunction_MathBase.h"
 #include "RigVMFunction_MathMatrix.generated.h"
 
+/*
+ * The base class for all pure matrix math nodes
+ */
 USTRUCT(meta=(Abstract, Category="Math|Matrix", MenuDescSuffix="(Matrix)"))
 struct FRigVMFunction_MathMatrixBase : public FRigVMFunction_MathBase
 {
 	GENERATED_BODY()
 };
 
+/*
+ * The base class for all unary matrix math operations
+ */
 USTRUCT(meta=(Abstract))
 struct FRigVMFunction_MathMatrixUnaryOp : public FRigVMFunction_MathMatrixBase
 {
@@ -22,13 +28,18 @@ struct FRigVMFunction_MathMatrixUnaryOp : public FRigVMFunction_MathMatrixBase
 		Value = Result = FMatrix::Identity;
 	}
 
+	// The input value
 	UPROPERTY(meta=(Input))
 	FMatrix Value;
 
+	// The result of the operation
 	UPROPERTY(meta=(Output))
 	FMatrix Result;
 };
 
+/*
+ * The base class for all binary matrix math operations
+ */
 USTRUCT(meta=(Abstract))
 struct FRigVMFunction_MathMatrixBinaryOp : public FRigVMFunction_MathMatrixBase
 {
@@ -39,16 +50,22 @@ struct FRigVMFunction_MathMatrixBinaryOp : public FRigVMFunction_MathMatrixBase
 		A = B = Result = FMatrix::Identity;
 	}
 
+	// The first value for the operation
 	UPROPERTY(meta=(Input))
 	FMatrix A;
 
+	// The second value for the operation
 	UPROPERTY(meta=(Input))
 	FMatrix B;
 
+	// The resulting value
 	UPROPERTY(meta=(Output))
 	FMatrix Result;
 };
 
+/*
+ * The base class for all aggregational matrix math nodes
+ */
 USTRUCT(meta=(Abstract))
 struct FRigVMFunction_MathMatrixBinaryAggregateOp : public FRigVMFunction_MathMatrixBase
 {
@@ -59,12 +76,15 @@ struct FRigVMFunction_MathMatrixBinaryAggregateOp : public FRigVMFunction_MathMa
 		A = B = Result = FMatrix::Identity;
 	}
 
+	// The first matrix for the operation
 	UPROPERTY(meta=(Input, Aggregate))
 	FMatrix A;
 
+	// The second matrix for the operation
 	UPROPERTY(meta=(Input, Aggregate))
 	FMatrix B;
 
+	// The resulting matrix
 	UPROPERTY(meta=(Output, Aggregate))
 	FMatrix Result;
 };
@@ -86,9 +106,11 @@ struct FRigVMFunction_MathMatrixToTransform : public FRigVMFunction_MathMatrixBa
 	RIGVM_METHOD()
 	RIGVM_API virtual void Execute() override;
 
+	// The matrix to convert to a transform
 	UPROPERTY(meta=(Input))
 	FMatrix Value;
 
+	// The resulting transform
 	UPROPERTY(meta=(Output))
 	FTransform Result;
 };
@@ -137,9 +159,11 @@ struct FRigVMFunction_MathMatrixFromTransformV2 : public FRigVMFunction_MathMatr
 	RIGVM_METHOD()
 	RIGVM_API virtual void Execute() override;
 
+	// The transform to convert to a matrix
 	UPROPERTY(meta=(Input))
 	FTransform Value;
 
+	// The resulting matrix
 	UPROPERTY(meta=(Output))
 	FMatrix Result;
 };
@@ -164,18 +188,23 @@ struct FRigVMFunction_MathMatrixToVectors : public FRigVMFunction_MathMatrixBase
 	RIGVM_METHOD()
 	RIGVM_API virtual void Execute() override;
 
+	// The matrix to split up to vectors
 	UPROPERTY(meta=(Input))
 	FMatrix Value;
 
+	// The resulting origin
 	UPROPERTY(meta=(Output))
 	FVector Origin;
 
+	// The resulting X component
 	UPROPERTY(meta=(Output))
 	FVector X;
 
+	// The resulting Y component
 	UPROPERTY(meta=(Output))
 	FVector Y;
 
+	// The resulting Z component
 	UPROPERTY(meta=(Output))
 	FVector Z;
 };
@@ -200,18 +229,23 @@ struct FRigVMFunction_MathMatrixFromVectors : public FRigVMFunction_MathMatrixBa
 	RIGVM_METHOD()
 	RIGVM_API virtual void Execute() override;
 
+	// The input origin for the matrix
 	UPROPERTY(meta=(Input))
 	FVector Origin;
 
+	// The input X component for the matrix
 	UPROPERTY(meta=(Input))
 	FVector X;
 
+	// The input Y component for the matrix
 	UPROPERTY(meta=(Input))
 	FVector Y;
 
+	// The input Z component for the matrix
 	UPROPERTY(meta=(Input))
 	FVector Z;
 
+	// The resulting matrix
 	UPROPERTY(meta=(Output))
 	FMatrix Result;
 };

@@ -22,7 +22,7 @@ class UEdGraphPin;
 struct FSoundCueGraphConnectionDrawingPolicyFactory : public FGraphPanelPinConnectionFactory
 {
 public:
-	virtual ~FSoundCueGraphConnectionDrawingPolicyFactory() {}
+	virtual ~FSoundCueGraphConnectionDrawingPolicyFactory() = default;
 
 	// FGraphPanelPinConnectionFactory
 	virtual class FConnectionDrawingPolicy* CreateConnectionPolicy(const class UEdGraphSchema* Schema, int32 InBackLayerID, int32 InFrontLayerID, float ZoomFactor, const class FSlateRect& InClippingRect, class FSlateWindowElementList& InDrawElements, class UEdGraph* InGraphObj) const override;

@@ -115,7 +115,7 @@ void FCameraRigAssetEditorToolkit::RegisterTabSpawners(const TSharedRef<class FT
 		.SetIcon(FSlateIcon(CamerasStyleSetName, "CameraRigAssetEditor.Tabs.Curves"));
 
 	InTabManager->RegisterTabSpawner(InterfaceParametersTabId, FOnSpawnTab::CreateSP(this, &FCameraRigAssetEditorToolkit::SpawnTab_InterfaceParameters))
-		.SetDisplayName(LOCTEXT("InterfaceParameters", "InterfaceParameters"))
+		.SetDisplayName(LOCTEXT("InterfaceParameters", "Interface Parameters"))
 		.SetGroup(AssetEditorTabsCategory.ToSharedRef())
 		.SetIcon(FSlateIcon(CamerasStyleSetName, "CameraRigAssetEditor.Tabs.InterfaceParameters"));
 }
@@ -217,14 +217,15 @@ void FCameraRigAssetEditorToolkit::CreateWidgets()
 	TArray<UEdGraph*> CameraRigGraphs;
 	CameraRigEditorWidget->GetGraphs(CameraRigGraphs);
 	SearchWidget = SNew(SFindInObjectTreeGraph)
-		.OnGetRootObjectsToSearch(this, &FCameraRigAssetEditorToolkit::OnGetRootObjectsToSearch)
-		.OnJumpToObjectRequested(this, &FCameraRigAssetEditorToolkit::OnJumpToObject);
+		.OnGetGraphsToSearch(this, &FCameraRigAssetEditorToolkit::OnGetGraphsToSearch)
+		.OnJumpToNodeRequested(this, &FCameraRigAssetEditorToolkit::OnJumpToNode);
 
 	// Create the message log.
 	BuildLogToolkit->Initialize("CameraRigAssetBuildMessages");
 
-	// Hook-up the selection of interface parameters.
+	// Hook-up interface parameters events.
 	InterfaceParametersToolkit->OnInterfaceParameterSelected().AddSP(this, &FCameraRigAssetEditorToolkit::OnCameraObjectInterfaceParameterSelected);
+	InterfaceParametersToolkit->OnSearchInterfaceParameterNodes().AddSP(this, &FCameraRigAssetEditorToolkit::OnSearchCameraObjectInterfaceParameterNodes);
 }
 
 void FCameraRigAssetEditorToolkit::RegisterToolbar()
@@ -304,6 +305,20 @@ void FCameraRigAssetEditorToolkit::PostInitAssetEditor()
 			CameraRigEditorWidget->FindAndJumpToObjectNode(Object);
 		});
 
+	ToolkitCommands->MapAction(
+			Commands.RenameInterfaceParameter,
+			FExecuteAction::CreateSPLambda(this, [this]()
+				{
+					InterfaceParametersToolkit->RenameSelectedParameter();
+				}));
+
+	ToolkitCommands->MapAction(
+			Commands.DeleteInterfaceParameter,
+			FExecuteAction::CreateSPLambda(this, [this]()
+				{
+					InterfaceParametersToolkit->DeleteSelectedParameter();
+				}));
+
 	IGameplayCamerasModule& GameplayCamerasModule = FModuleManager::GetModuleChecked<IGameplayCamerasModule>("GameplayCameras");
 	LiveEditManager = GameplayCamerasModule.GetLiveEditManager();
 
@@ -333,7 +348,14 @@ void FCameraRigAssetEditorToolkit::PostRegenerateMenusAndToolbars()
 
 void FCameraRigAssetEditorToolkit::OnCameraObjectInterfaceParameterSelected(UCameraObjectInterfaceParameterBase* Object)
 {
-	OnJumpToObject(Object, NAME_None);
+	DetailsView->SetObject(Object);
+}
+
+void FCameraRigAssetEditorToolkit::OnSearchCameraObjectInterfaceParameterNodes(UCameraObjectInterfaceParameterBase* Object)
+{
+	TabManager->TryInvokeTab(SearchTabId);
+
+	SearchWidget->Search(Object->InterfaceParameterName);
 }
 
 void FCameraRigAssetEditorToolkit::OnBuild()
@@ -345,7 +367,8 @@ void FCameraRigAssetEditorToolkit::OnBuild()
 	}
 
 	FCameraBuildLog BuildLog;
-	FCameraRigAssetBuilder Builder(BuildLog);
+	FCameraBuildContext BuildContext(BuildLog, ECameraBuildReason::UserAction);
+	FCameraRigAssetBuilder Builder(BuildContext);
 	Builder.BuildCameraRig(CameraRigAsset);
 
 	BuildLogToolkit->PopulateMessageListing(BuildLog);
@@ -354,6 +377,8 @@ void FCameraRigAssetEditorToolkit::OnBuild()
 	{
 		TabManager->TryInvokeTab(MessagesTabId);
 	}
+
+	DetailsView->RequestForceRefresh();
 
 	FCameraRigPackages BuiltPackages;
 	CameraRigAsset->GatherPackages(BuiltPackages);
@@ -375,17 +400,21 @@ void FCameraRigAssetEditorToolkit::OnFindInCameraRig()
 	SearchWidget->FocusSearchEditBox();
 }
 
-void FCameraRigAssetEditorToolkit::OnGetRootObjectsToSearch(TArray<FFindInObjectTreeGraphSource>& OutSources)
+void FCameraRigAssetEditorToolkit::OnGetGraphsToSearch(TArray<FFindInObjectTreeGraphSource>& OutSources)
 {
-	UCameraRigAsset* CameraRig = Impl->GetCameraRigAsset();
-	OutSources.Add(FFindInObjectTreeGraphSource{ CameraRig, &NodeGraphConfig });
-	OutSources.Add(FFindInObjectTreeGraphSource{ CameraRig, &TransitionGraphConfig });
+	TArray<UEdGraph*> Graphs;
+	TSharedPtr<SCameraRigAssetEditor> CameraRigEditor = Impl->GetCameraRigAssetEditor();
+	CameraRigEditor->GetGraphs(Graphs);
+	for (UEdGraph* Graph : Graphs)
+	{
+		OutSources.Add(FFindInObjectTreeGraphSource{ Graph });
+	}
 }
 
-void FCameraRigAssetEditorToolkit::OnJumpToObject(UObject* Object, FName PropertyName)
+void FCameraRigAssetEditorToolkit::OnJumpToNode(UEdGraphNode* Node, FName PinName)
 {
 	TSharedPtr<SCameraRigAssetEditor> CameraRigEditor = Impl->GetCameraRigAssetEditor();
-	CameraRigEditor->FindAndJumpToObjectNode(Object);
+	CameraRigEditor->JumpToNode(Node, PinName);
 }
 
 void FCameraRigAssetEditorToolkit::OnInvokeCurveEditor(UObject* Object, FName PropertyName)

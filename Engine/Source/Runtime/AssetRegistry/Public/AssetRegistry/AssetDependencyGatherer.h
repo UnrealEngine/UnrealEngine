@@ -162,7 +162,7 @@ namespace UE::AssetDependencyGatherer::Private
  * REGISTER_ASSETDEPENDENCY_GATHERER(FMyAssetDependencyGatherer, UMyAssetClass);
  */
 #define REGISTER_ASSETDEPENDENCY_GATHERER(GathererClass, AssetClass) \
-class PREPROCESSOR_JOIN(PREPROCESSOR_JOIN(GathererClass, AssetClass), _Register) : public UE::AssetDependencyGatherer::Private::FRegisteredAssetDependencyGatherer \
+class UE_JOIN(GathererClass, AssetClass, _Register) : public UE::AssetDependencyGatherer::Private::FRegisteredAssetDependencyGatherer \
 { \
 	virtual UClass* GetAssetClass() const override { return AssetClass::StaticClass(); } \
 	virtual void GatherDependencies(IAssetDependencyGatherer::FGatherDependenciesContext& Context) const override \
@@ -171,9 +171,9 @@ class PREPROCESSOR_JOIN(PREPROCESSOR_JOIN(GathererClass, AssetClass), _Register)
 		GatherDependenciesForGatherer(&Gatherer, Context, #GathererClass); \
 	} \
 }; \
-namespace PREPROCESSOR_JOIN(GathererClass, AssetClass) \
+namespace UE_JOIN(GathererClass, AssetClass) \
 { \
-	static PREPROCESSOR_JOIN(PREPROCESSOR_JOIN(GathererClass, AssetClass), _Register) DefaultObject; \
+	static UE_JOIN(GathererClass, AssetClass, _Register) DefaultObject; \
 }
 
 #endif // WITH_EDITOR 

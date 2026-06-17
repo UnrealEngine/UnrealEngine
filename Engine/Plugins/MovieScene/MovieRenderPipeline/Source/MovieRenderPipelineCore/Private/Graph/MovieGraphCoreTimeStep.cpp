@@ -82,9 +82,9 @@ void UMovieGraphCoreTimeStep::TickProducingFrames()
 	// Handle shot initialization
 	if (CurrentCameraCut->ShotInfo.State == EMovieRenderShotState::Uninitialized)
 	{
-		UE_LOG(LogMovieRenderPipeline, Log, TEXT("MovieGraph Initializing Camera Cut [%d/%d] OuterName: [%s] InnerName: %s."),
+		UE_LOGF(LogMovieRenderPipeline, Log, "MovieGraph Initializing Camera Cut [%d/%d] OuterName: [%ls] InnerName: %ls.",
 			CurrentShotIndex + 1, ActiveShotList.Num(), *CurrentCameraCut->OuterName, *CurrentCameraCut->InnerName);
-		
+
 		// We need some evaluation context to be able to properly set up this shot, but we
 		// re-evaluate before actually doing anything.
 		FMovieGraphTraversalContext Context = GetOwningGraph()->GetCurrentTraversalContext();
@@ -102,15 +102,39 @@ void UMovieGraphCoreTimeStep::TickProducingFrames()
 		
 		// Get ready to begin tracking relative shot frame count
 		CurrentTimeStepData.ShotOutputFrameNumber = -1;
+
+		// Prepare the shot hierarchy and cvars before the first shot evaluation. The initial eval may be
+		// back-tracked into warmup, so the incoming shot needs to be expanded and soloed before jumping there.
+		GetOwningGraph()->BeginShotSetup(CurrentCameraCut);
+
+		// Shot setup can apply cvars and game overrides that affect time dilation, so pick them up before
+		// calculating the warmup back-track used for the initial data source evaluation.
+		CurrentFrameData.TemporalSampleCount = GetTemporalSampleCount();
+		UpdateFrameMetrics();
 		
 		FFrameTime EvalTime = CurrentCameraCut->ShotInfo.CurrentTimeInRoot;
 
-		// Seeks the external data source to match. This is done before setting up for renders
-		// so that Spawnables, etc. will be spawned.
+		// Fold the warmup back-track into the FIRST eval. Otherwise InitializeShot's JumpDataSource
+		// triggers a sequence evaluation at the shot's actual start, which caches MovieSceneAudioSystem
+		// lifespan state under the new shot's range. When warmup then back-tracks the sequence into
+		// the previous shot, the entities created by that initial eval are torn down and their cached
+		// pre-animated state is restored - destroying any audio component whose section ends within
+		// the new shot. The result is a fresh audio component started at the back-tracked time, which
+		// re-records audio that the previous shot's segment already captured (audible as a duplicated
+		// word at the cut).
+		const bool bWillBackTrack = CurrentCameraCut->ShotInfo.NumEngineWarmUpFramesRemaining > 0
+			&& !CurrentCameraCut->ShotInfo.bEmulateFirstFrameMotionBlur;
+		if (bWillBackTrack)
+		{
+			EvalTime = EvalTime - (CurrentFrameMetrics.FrameTimePerOutputFrame * CurrentCameraCut->ShotInfo.NumEngineWarmUpFramesRemaining);
+		}
+
+		// Seeks the external data source to match. This is done before setting up render resources
+		// so that Spawnables, cameras, etc. will be spawned.
 		GetOwningGraph()->GetDataSourceInstance()->InitializeShot(CurrentCameraCut, EvalTime);
 		
-		// Sets up the render state, etc.
-		GetOwningGraph()->SetupShot(CurrentCameraCut);
+		// Sets up render resources that depend on the data source having evaluated at least once.
+		GetOwningGraph()->FinishShotSetup(CurrentCameraCut);
 
 		// Generate render layers from the evaluated graph
 		GetOwningGraph()->CreateLayersInRenderLayerSubsystem(CurrentTimeStepData.EvaluatedConfig);
@@ -153,7 +177,7 @@ void UMovieGraphCoreTimeStep::TickProducingFrames()
 
 				// If they have warm up frames and are not emulating motion blur, we need to actually move their start range back in the sequence.
 				int32 NumFramesToGoBack = bEmulateMotionBlur ? 0 : CurrentCameraCut->ShotInfo.NumEngineWarmUpFramesRemaining;
-				
+
 				FFrameTime UpperBound = CurrentCameraCut->ShotInfo.CurrentTimeInRoot;
 				FFrameTime NewStartTime = UpperBound - (CurrentFrameMetrics.FrameTimePerOutputFrame * NumFramesToGoBack);
 				CurrentFrameData.LastOutputFrameRange = TRange<FFrameTime>(NewStartTime - CurrentFrameMetrics.FrameTimePerOutputFrame, NewStartTime);
@@ -197,7 +221,7 @@ void UMovieGraphCoreTimeStep::TickProducingFrames()
 
 		// We intentionally fall through to the below states so that we don't have extra frames between state changes.
 		// Extra frames are problematic for things like motion blur which depend on the data from the previous engine tick.
-		UE_LOG(LogMovieRenderPipeline, Log, TEXT("MovieGraph Finished initializing Camera Cut [%d/%d] OuterName: [%s]  InnerName: %s."),
+		UE_LOGF(LogMovieRenderPipeline, Log, "MovieGraph Finished initializing Camera Cut [%d/%d] OuterName: [%ls]  InnerName: %ls.",
 			CurrentShotIndex + 1, ActiveShotList.Num(), *CurrentCameraCut->OuterName, *CurrentCameraCut->InnerName);
 	}
 
@@ -344,9 +368,9 @@ void UMovieGraphCoreTimeStep::TickProducingFrames()
 			// if this would put us beyond our range of time this shot is supposed to represent.
 			if (CurrentFrameData.CurrentOutputFrameRange.GetUpperBoundValue() > CurrentCameraCut->ShotInfo.TotalOutputRangeRoot.GetUpperBoundValue())
 			{
-				// We've reached the end of the sequence. We're going 
-				// to transition into the Cooling Down state (which we may 
-				// immediately leave if there are no cooling down frames 
+				// We've reached the end of the sequence. We're going
+				// to transition into the Cooling Down state (which we may
+				// immediately leave if there are no cooling down frames
 				// to actually render).
 				CurrentCameraCut->ShotInfo.State = EMovieRenderShotState::CoolingDown;
 			}
@@ -436,7 +460,7 @@ void UMovieGraphCoreTimeStep::TickProducingFrames()
 	CurrentCameraCut->ShotInfo.CurrentTimeInRoot = NextRange.GetLowerBoundValue();
 
 	FFrameTime FinalEvalTime = CurrentCameraCut->ShotInfo.CurrentTimeInRoot + CurrentFrameMetrics.MotionBlurCenteringOffsetTime + CurrentFrameMetrics.ShutterOffsetFrameTime;
-	UE_LOG(LogMovieRenderPipeline, VeryVerbose, TEXT("FinalEvalTime: %s (Tick: %s SOffset: %s MOffset: %s)"),
+	UE_LOGF(LogMovieRenderPipeline, VeryVerbose, "FinalEvalTime: %ls (Tick: %ls SOffset: %ls MOffset: %ls)",
 		*LexToString(FinalEvalTime),
 		*LexToString(CurrentCameraCut->ShotInfo.CurrentTimeInRoot), 
 		*LexToString(CurrentFrameMetrics.ShutterOffsetFrameTime),
@@ -473,7 +497,7 @@ void UMovieGraphCoreTimeStep::TickProducingFrames()
 	CurrentTimeStepData.TemporalSampleIndex = CurrentFrameData.TemporalSampleIndex;
 	CurrentTimeStepData.EvaluatedConfig = TObjectPtr<UMovieGraphEvaluatedConfig>(CurrentFrameData.EvaluatedConfig.Get());
 
-	//UE_LOG(LogTemp, Warning, TEXT("F# %d bFirst: %d bLast: %d bReqAc: %d"),
+	//UE_LOGF(LogTemp, Warning, "F# %d bFirst: %d bLast: %d bReqAc: %d",
 	//	CurrentTimeStepData.OutputFrameNumber, CurrentTimeStepData.bIsFirstTemporalSampleForFrame,
 	//	CurrentTimeStepData.bIsLastTemporalSampleForFrame, CurrentTimeStepData.bRequiresAccumulator);
 
@@ -580,12 +604,12 @@ void UMovieGraphCoreTimeStep::TickProducingFrames()
 
 	if (!ensure(CurrentCameraCut->ShotInfo.CurrentTickInRoot < CurrentCameraCut->ShotInfo.TotalOutputRangeRoot.GetUpperBoundValue()))
 	{
-		UE_LOG(LogMovieRenderPipeline, Error, TEXT("Shot ran past evaluation range, this shouldn't be possible."));
+		UE_LOGF(LogMovieRenderPipeline, Error, "Shot ran past evaluation range, this shouldn't be possible.");
 	}
 
 	if (!ensureMsgf(!FMath::IsNearlyZero(GetOwningGraph()->GetCustomEngineTimeStep()->TimeCache.UndilatedDeltaTime), TEXT("An incorrect or uninitialized time step was used!")))
 	{
-		UE_LOG(LogMovieRenderPipeline, Error, TEXT("An incorrect or uninitialized time step was used!"));
+		UE_LOGF(LogMovieRenderPipeline, Error, "An incorrect or uninitialized time step was used!");
 	}
 }
 
@@ -634,7 +658,7 @@ void UMovieGraphCoreTimeStep::UpdateTemporalRanges()
 
 	//for (int32 Index = 0; Index < CurrentFrameData.TemporalRanges.Num(); Index++)
 	//{
-	//	UE_LOG(LogTemp, Warning, TEXT("Range: [%s, %s)"),
+	//	UE_LOGF(LogTemp, Warning, "Range: [%ls, %ls)",
 	//		*LexToString(CurrentFrameData.TemporalRanges[Index].GetLowerBoundValue()),
 	//		*LexToString(CurrentFrameData.TemporalRanges[Index].GetUpperBoundValue()));
 	//}
@@ -763,9 +787,9 @@ float UMovieGraphCoreTimeStep::GetBlendedMotionBlurAmount()
 	{
 		// Apply any motion blur settings from post process volumes in the world
 		FVector ViewLocation = PlayerCameraManager->GetCameraLocation();
-		for (IInterface_PostProcessVolume* PPVolume : GetWorld()->PostProcessVolumes)
+		for (IInterface_PostProcessVolume& PPVolume : GetWorld()->GetPostProcessVolumeIterator())
 		{
-			const FPostProcessVolumeProperties VolumeProperties = PPVolume->GetProperties();
+			const FPostProcessVolumeProperties VolumeProperties = PPVolume.GetProperties();
 
 			// Skip any volumes which are either disabled or don't modify blur amount
 			if (!VolumeProperties.bIsEnabled || !VolumeProperties.Settings->bOverride_MotionBlurAmount)
@@ -778,7 +802,7 @@ float UMovieGraphCoreTimeStep::GetBlendedMotionBlurAmount()
 			if (!VolumeProperties.bIsUnbound)
 			{
 				float DistanceToPoint = 0.0f;
-				PPVolume->EncompassesPoint(ViewLocation, 0.0f, &DistanceToPoint);
+				PPVolume.EncompassesPoint(ViewLocation, 0.0f, &DistanceToPoint);
 
 				if (DistanceToPoint >= 0 && DistanceToPoint < VolumeProperties.BlendRadius)
 				{
@@ -859,7 +883,7 @@ void UMovieGraphEngineTimeStep::SetCachedFrameTiming(const FTimeStepCache& InTim
 	}
 	else
 	{
-		UE_LOG(LogMovieRenderPipeline, Error, TEXT("SetCachedFrameTiming called with zero delta time, falling back to 1/24"));
+		UE_LOGF(LogMovieRenderPipeline, Error, "SetCachedFrameTiming called with zero delta time, falling back to 1/24");
 		TimeCache = FTimeStepCache(1 / 24.0);
 	}
 }
@@ -901,7 +925,7 @@ int32 UMovieGraphCoreTimeStep::GetTemporalSampleCountFromConfig(UMovieGraphEvalu
 		InConfig->GetSettingForBranch<UMovieGraphSamplingMethodNode>(UMovieGraphNode::GlobalsPinName, bIncludeCDOs);
 	if (SamplingMethod->TemporalSampleCount <= 0)
 	{
-		UE_LOG(LogMovieRenderPipeline, Error, TEXT("Sampling Method > Temporal Sample Count was zero, this is not allowed. Forcing value to 1!"));
+		UE_LOGF(LogMovieRenderPipeline, Error, "Sampling Method > Temporal Sample Count was zero, this is not allowed. Forcing value to 1!");
 	}
 
 	return FMath::Max(SamplingMethod->TemporalSampleCount, 1);

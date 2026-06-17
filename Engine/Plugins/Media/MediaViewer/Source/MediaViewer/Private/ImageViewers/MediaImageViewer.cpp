@@ -22,7 +22,6 @@ namespace UE::MediaViewer
 {
 
 const FSlateColorBrush FMediaImageViewer::BackgroundColorBrush(FLinearColor::White);
-constexpr const TCHAR* MipRenderMaterial = TEXT("/Script/Engine.Material'/MediaViewer/M_TextureMip.M_TextureMip'");
 
 FText FMediaImageViewer::GetObjectDisplayName(const UObject* InObject)
 {
@@ -61,6 +60,14 @@ void FMediaImageViewer::UpdateId(const FGuid& InId)
 void FMediaImageViewer::NotifyPostChange(const FPropertyChangedEvent& InPropertyChangedEvent, FProperty* InPropertyThatChanged)
 {
 	InitBackgroundTexture();
+
+	if (InPropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(FMediaImagePaintSettings, MipOverride)
+		|| InPropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(FMediaImagePaintSettings, bAutoFilteringEnabled)
+		|| InPropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(FMediaImagePaintSettings, AutoFilteringThreshold))
+	{
+		// This should already be invalidated by the mip level changing the required render texture size, but we'll make sure.
+		bInvalidatedMipTexture = true;
+	}
 }
 
 void FMediaImageViewer::AddReferencedObjects(FReferenceCollector& InCollector)
@@ -83,6 +90,30 @@ void FMediaImageViewer::AddReferencedObjects(FReferenceCollector& InCollector)
 			&BackgroundImageBrush
 		);
 	}
+}
+
+bool FMediaImageViewer::IsMirrored(EMediaImageMirrorPlane InPlane) const
+{
+	return EnumHasAllFlags(static_cast<EMediaImageMirrorPlane>(PaintSettings.MirrorPlanes), InPlane);
+}
+
+void FMediaImageViewer::SetMirrored(EMediaImageMirrorPlane InPlane, bool bInSet)
+{
+	if (IsMirrored(InPlane) == bInSet)
+	{
+		return;
+	}
+
+	if (bInSet)
+	{
+		PaintSettings.MirrorPlanes = PaintSettings.MirrorPlanes | static_cast<uint8>(InPlane);
+	}
+	else
+	{
+		PaintSettings.MirrorPlanes = PaintSettings.MirrorPlanes & ~static_cast<uint8>(InPlane);
+	}
+
+	OnMirrored();
 }
 
 FVector2D FMediaImageViewer::GetViewerCenter(const FVector2D& InViewerSize) const
@@ -121,45 +152,75 @@ bool FMediaImageViewer::UpdateMipBrush()
 
 	if (!MipAdjustedMaterial.IsValid())
 	{
-		UMaterial* MipAdjustedMaterialBase = LoadObject<UMaterial>(GetTransientPackage(), MipRenderMaterial);
+		UMaterial* MipAdjustedMaterialBase = LoadObject<UMaterial>(nullptr, Private::FMediaViewerUtils::MipRenderMaterialPath);
 		MipAdjustedMaterial.Reset(UMaterialInstanceDynamic::Create(MipAdjustedMaterialBase, GetTransientPackage()));
 
 		if (!MipAdjustedMaterial.IsValid())
 		{
 			return false;
 		}
+
+		bInvalidatedMipTexture = true;
 	}
 
+	// Create a render target that is the same size as the mip level.
+	const FVector2D RequiredSizeDouble = 
+		FVector2D(ImageInfo.Size.X, ImageInfo.Size.Y)
+		/ FMath::Max(
+			1.0, 
+			static_cast<float>(FMath::Pow(2.0, PaintSettings.GetMipLevel())
+		)
+	);
+
+	const FIntPoint RequiredSize = {
+		static_cast<int32>(FMath::CeilToInt(RequiredSizeDouble.X)),
+		static_cast<int32>(FMath::CeilToInt(RequiredSizeDouble.Y))
+	};
+	
 	if (!MipAdjustedRenderTarget.IsValid())
 	{
-		MipAdjustedRenderTarget.Reset(Private::FMediaViewerUtils::CreateRenderTarget(ImageInfo.Size, /* Transparent */ true));
+		MipAdjustedRenderTarget.Reset(Private::FMediaViewerUtils::CreateRenderTarget(RequiredSize, /* Transparent */ true));
 
 		if (!MipAdjustedRenderTarget.IsValid())
 		{
 			return false;
 		}
+
+		MipAdjustedRenderTarget->Filter = TextureFilter::TF_Nearest;
+		bInvalidatedMipTexture = true;
 	}
 	// If it was just created, we don't need to change the size.
-	else if (MipAdjustedRenderTarget->SizeX != ImageInfo.Size.X || MipAdjustedRenderTarget->SizeY != ImageInfo.Size.Y)
+	else if (MipAdjustedRenderTarget->SizeX != RequiredSize.X || MipAdjustedRenderTarget->SizeY != RequiredSize.Y)
 	{
-		MipAdjustedRenderTarget->ResizeTarget(ImageInfo.Size.X, ImageInfo.Size.Y);
+		MipAdjustedRenderTarget->ResizeTarget(RequiredSize.X, RequiredSize.Y);
+		bInvalidatedMipTexture = true;
 	}
 
 	if (!MipAdjustedBrush.IsValid())
 	{
-		const FVector2D MaterialBrushSize = FVector2D(ImageInfo.Size.X, ImageInfo.Size.Y);
-		MipAdjustedBrush = MakeShared<FSlateMaterialBrush>(*MipAdjustedMaterial.Get(), MaterialBrushSize);
+		MipAdjustedBrush = MakeShared<FSlateImageBrush>(MipAdjustedRenderTarget.Get(), RequiredSizeDouble);
 	}
 	// If it was just created, we don't need to change the size.
-	else if (!FMath::IsNearlyEqual(MipAdjustedBrush->ImageSize.X, ImageInfo.Size.X)
-		|| !FMath::IsNearlyEqual(MipAdjustedBrush->ImageSize.Y, ImageInfo.Size.Y))
+	else if (!FMath::IsNearlyEqual(MipAdjustedBrush->ImageSize.X, RequiredSize.X)
+		|| !FMath::IsNearlyEqual(MipAdjustedBrush->ImageSize.Y, RequiredSize.Y))
 	{
-		const FVector2D MaterialBrushSize = FVector2D(ImageInfo.Size.X, ImageInfo.Size.Y);
-		MipAdjustedBrush->SetImageSize(MaterialBrushSize);
+		MipAdjustedBrush->SetImageSize(RequiredSizeDouble);
 	}
 
 	MipAdjustedMaterial->SetTextureParameterValue(TEXT("Texture"), BrushTexture);
 	MipAdjustedMaterial->SetScalarParameterValue(TEXT("MipLevel"), static_cast<float>(PaintSettings.GetMipLevel()));
+
+	if (bInvalidatedMipTexture)
+	{
+		// Fail the render rather than blocking on shader compile, the render will retry on next paint.
+		constexpr Private::EShaderCompileFlags ShaderCompileFlags = Private::EShaderCompileFlags::None;
+		if (!Private::FMediaViewerUtils::RenderMaterial(MipAdjustedMaterial.Get(), MipAdjustedRenderTarget.Get(), ShaderCompileFlags))
+		{
+			return false;
+		}
+
+		bInvalidatedMipTexture = false;
+	}
 
 	return true;
 }
@@ -244,6 +305,7 @@ void FMediaImageViewer::Paint(FMediaImageSlatePaintParams& InPaintParams)
 
 	PaintPanel(InPaintParams, Geometry);
 	PaintImage(InPaintParams, Geometry);
+	PaintPixelGrid(InPaintParams, Geometry);
 
 	InPaintParams.DrawElements.PopClip();
 }
@@ -284,12 +346,17 @@ void FMediaImageViewer::PaintPanel(FMediaImageSlatePaintParams& InPaintParams, c
 void FMediaImageViewer::PaintImage(FMediaImageSlatePaintParams& InPaintParams, const FMediaImageSlatePaintGeometry& InPaintGeometry)
 {
 	TSharedPtr<FSlateBrush> BrushToUse = Brush;
+	ESlateDrawEffect DrawEffectsToUse = DrawEffects;
 
-	if (SupportsMip() && PaintSettings.bEnableMipOverride)
+	const bool bShouldDisableFiltering = PaintSettings.bAutoFilteringEnabled
+		&& (PaintSettings.Scale >= PaintSettings.AutoFilteringThreshold);
+
+	if (SupportsMip() && (PaintSettings.bEnableMipOverride || bShouldDisableFiltering))
 	{
 		if (UpdateMipBrush())
 		{
 			BrushToUse = MipAdjustedBrush;
+			DrawEffectsToUse = ESlateDrawEffect::NoPixelSnapping | ESlateDrawEffect::NoGamma;
 		}
 	}
 
@@ -298,17 +365,102 @@ void FMediaImageViewer::PaintImage(FMediaImageSlatePaintParams& InPaintParams, c
 		return;
 	}
 
+	switch (PaintSettings.MirrorPlanes & static_cast<uint8>(EMediaImageMirrorPlane::TwoDim))
+	{
+		case static_cast<uint8>(EMediaImageMirrorPlane::None):
+			BrushToUse->Mirroring = ESlateBrushMirrorType::NoMirror;
+			break;
+
+		case static_cast<uint8>(EMediaImageMirrorPlane::Horizontal):
+			BrushToUse->Mirroring = ESlateBrushMirrorType::Horizontal;
+			break;
+
+		case static_cast<uint8>(EMediaImageMirrorPlane::Vertical):
+			BrushToUse->Mirroring = ESlateBrushMirrorType::Vertical;
+			break;
+
+		case static_cast<uint8>(EMediaImageMirrorPlane::Horizontal | EMediaImageMirrorPlane::Vertical):
+			BrushToUse->Mirroring = ESlateBrushMirrorType::Both;
+			break;
+	}
+
 	FSlateDrawElement::MakeRotatedBox(
 		InPaintParams.DrawElements,
 		InPaintParams.LayerId,
 		InPaintGeometry.Geometry,
 		BrushToUse.Get(),
-		DrawEffects,
+		DrawEffectsToUse,
 		GetPaintSettings().Rotation.Yaw * 2.f * PI / 360.f,
 		{},
 		FSlateDrawElement::ERotationSpace::RelativeToElement,
 		GetPaintSettings().Tint * FLinearColor(1.f, 1.f, 1.f, InPaintParams.ImageOpacity)
 	);
+
+	++InPaintParams.LayerId;
+}
+
+void FMediaImageViewer::PaintPixelGrid(FMediaImageSlatePaintParams& InPaintParams, const FMediaImageSlatePaintGeometry& InPaintGeometry)
+{
+	// At mip level N each displayed "pixel" covers 2^N source pixels, so widen the
+	// grid cell size and shrink the iteration bounds to match the mip resolution.
+	const int32 MipLevel  = static_cast<int32>(PaintSettings.GetMipLevel());
+	const float CellSize  = PaintSettings.Scale * static_cast<float>(1 << MipLevel);
+
+	// Show the grid once a single source pixel occupies at least the configured screen-pixel threshold.
+	const bool bShouldShowGrid = PaintSettings.bPixelGridEnabled
+		&& PaintSettings.bAutoFilteringEnabled
+		&& (CellSize >= PaintSettings.PixelGridThreshold);
+
+	if (!bShouldShowGrid)
+	{
+		return;
+	}
+	const int32 MipWidth  = FMath::Max(1, ImageInfo.Size.X >> MipLevel);
+	const int32 MipHeight = FMath::Max(1, ImageInfo.Size.Y >> MipLevel);
+
+	const FVector2D& Position = InPaintGeometry.Position;
+
+	// Intersect image bounds with viewer bounds to avoid drawing outside either
+	const float ClipLeft   = FMath::Max(Position.X, InPaintParams.ViewerPosition.X);
+	const float ClipTop    = FMath::Max(Position.Y, InPaintParams.ViewerPosition.Y);
+	const float ClipRight  = FMath::Min(Position.X + InPaintGeometry.Size.X, InPaintParams.ViewerPosition.X + InPaintParams.ViewerSize.X);
+	const float ClipBottom = FMath::Min(Position.Y + InPaintGeometry.Size.Y, InPaintParams.ViewerPosition.Y + InPaintParams.ViewerSize.Y);
+
+	if (ClipLeft >= ClipRight || ClipTop >= ClipBottom)
+	{
+		return;
+	}
+
+	// Determine which pixel boundary lines are visible
+	const int32 FirstCol = FMath::Max(0, FMath::FloorToInt((ClipLeft  - Position.X) / CellSize));
+	const int32 LastCol  = FMath::Min(MipWidth,  FMath::CeilToInt((ClipRight  - Position.X) / CellSize));
+	const int32 FirstRow = FMath::Max(0, FMath::FloorToInt((ClipTop   - Position.Y) / CellSize));
+	const int32 LastRow  = FMath::Min(MipHeight, FMath::CeilToInt((ClipBottom - Position.Y) / CellSize));
+
+	const FLinearColor GridColor(0.f, 0.f, 0.f, 0.4f);
+	const FPaintGeometry FullGeometry = InPaintParams.AllottedGeometry.ToPaintGeometry();
+	constexpr ESlateDrawEffect DrawEffect = ESlateDrawEffect::NoPixelSnapping;
+
+	TArray<FVector2D> LinePoints;
+	LinePoints.SetNumUninitialized(2);
+
+	// Vertical lines (pixel column boundaries)
+	for (int32 Col = FirstCol; Col <= LastCol; ++Col)
+	{
+		const float X = Position.X + Col * CellSize;
+		LinePoints[0] = FVector2D(X, ClipTop);
+		LinePoints[1] = FVector2D(X, ClipBottom);
+		FSlateDrawElement::MakeLines(InPaintParams.DrawElements, InPaintParams.LayerId, FullGeometry, LinePoints, DrawEffect, GridColor, false, 1.f);
+	}
+
+	// Horizontal lines (pixel row boundaries)
+	for (int32 Row = FirstRow; Row <= LastRow; ++Row)
+	{
+		const float Y = Position.Y + Row * CellSize;
+		LinePoints[0] = FVector2D(ClipLeft, Y);
+		LinePoints[1] = FVector2D(ClipRight, Y);
+		FSlateDrawElement::MakeLines(InPaintParams.DrawElements, InPaintParams.LayerId, FullGeometry, LinePoints, DrawEffect, GridColor, false, 1.f);
+	}
 
 	++InPaintParams.LayerId;
 }

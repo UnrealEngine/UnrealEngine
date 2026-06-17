@@ -3,6 +3,7 @@
 #pragma once 
 
 #include "MetaHumanCharacterEditorStyle.h"
+#include "Framework/Application/SlateApplication.h"
 #include "Widgets/Views/STileView.h"
 
 struct FSlateBrush;
@@ -22,7 +23,11 @@ public:
 	DECLARE_DELEGATE_OneParam(FOnSelectionChanged, uint8)
 
 	SLATE_BEGIN_ARGS(SMetaHumanCharacterEditorTileView<TEnum>) 
+		: _IsFocusable(true)
 		{}
+
+		/** True when the list view supports keyboard focus */
+		SLATE_ATTRIBUTE(bool, IsFocusable)
 
 		/** The initially selected item of the Tile View. */
 		SLATE_ATTRIBUTE(TEnum, InitiallySelectedItem)
@@ -79,6 +84,7 @@ public:
 				.OnGenerateTile(this, &SMetaHumanCharacterEditorTileView::OnGenerateTile)
 				.OnSelectionChanged(this, &SMetaHumanCharacterEditorTileView::OnTileSelectionChanged)
 				.IsEnabled(InArgs._IsEnabled)
+				.IsFocusable(InArgs._IsFocusable)
 			];
 
 		// Set the initial selection based on the current value of the property
@@ -115,6 +121,24 @@ public:
 		}
 	}
 
+	TSharedPtr<STileView<TSharedPtr<TEnum>>> GetTileView() const
+	{
+		return TileView;
+	}
+
+	const TArray<TSharedPtr<TEnum>>& GetTileViewItems() const
+	{
+		return TileViewItems;
+	}
+
+	void ClearSelection()
+	{
+		if (TileView.IsValid())
+		{
+			TileView->ClearSelection();
+		}
+	}
+
 private:
 	/** Called to generate the Tile View's tile widgets. */
 	TSharedRef<ITableRow> OnGenerateTile(TSharedPtr<TEnum>InItem, const TSharedRef<class STableViewBase>& InOwnerTable) const
@@ -122,8 +146,13 @@ private:
 		check(InItem.IsValid());
 
 		const FSlateBrush* Brush = OnGetSlateBrush.Execute(static_cast<uint8>(*InItem));
+		FText LabelText = UEnum::GetDisplayValueAsText(*InItem);
+		if (const UEnum* Enum = StaticEnum<TEnum>())
+		{
+			LabelText = Enum->GetDisplayNameTextByValue(static_cast<int64>(static_cast<FEnumType>(*InItem)));
+		}
 
-		return 
+		return
 			SNew(STableRow<TSharedPtr<TEnum>>, InOwnerTable)
 			.Padding(4.0f)
 			.Style(FMetaHumanCharacterEditorStyle::Get(), "MetaHumanCharacterEditorTools.TableViewRow")
@@ -131,6 +160,7 @@ private:
 			[
 				SNew(SImage)
 				.Image(Brush)
+				.ToolTipText(LabelText)
 			];
 	}
 

@@ -148,7 +148,7 @@
 #define PAS_ENABLE_PAGESIZE64K           0
 #define PAS_ENABLE_BMALLOC               1
 #define PAS_ENABLE_HOTBIT                0
-#define PAS_ENABLE_JIT                   0
+#define PAS_ENABLE_JIT                   1
 #define PAS_ENABLE_VERSE                 1
 #define PAS_ENABLE_INLINE_MEDIUM_PAGE_HEADER 0
 #define PAS_ENABLE_OUTLINE_MEDIUM_PAGE_HEADER 0

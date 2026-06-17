@@ -5,10 +5,12 @@
 #include "PCGComponent.h"
 #include "PCGContext.h"
 #include "PCGModule.h"
+#include "PCGParamData.h"
 #include "PCGPoint.h"
 #include "Grid/PCGPartitionActor.h"
 #include "Grid/PCGLandscapeCache.h"
 #include "Helpers/PCGHelpers.h"
+#include "Helpers/PCGPropertyHelpers.h"
 #include "Subsystems/PCGEngineSubsystem.h"
 #include "Subsystems/PCGSubsystem.h"
 
@@ -44,7 +46,7 @@ void UPCGGenerateGraphAsync::Activate()
 		EngineSubsystem->GenerateGraph(GenerateParams);
 	}
 #else
-	UE_LOG(LogPCG, Error, TEXT("GenerateGraphAsync not supported in non editor builds."))
+	UE_LOGF(LogPCG, Error, "GenerateGraphAsync not supported in non editor builds.")
 	OnGenerationDone(nullptr, EPCGGenerationStatus::Aborted);
 #endif // WITH_EDITOR
 }
@@ -58,14 +60,12 @@ void UPCGGenerateGraphAsync::OnGenerationDone(IPCGGraphExecutionSource* InExecut
 
 void UPCGBlueprintHelpers::ThrowBlueprintException(const FText& ErrorMessage)
 {
+	PCGLog::LogErrorOnGraph(ErrorMessage);
+
 	if (FFrame::GetThreadLocalTopStackFrame() && FFrame::GetThreadLocalTopStackFrame()->Object)
 	{
 		const FBlueprintExceptionInfo ExceptionInfo(EBlueprintExceptionType::FatalError, ErrorMessage);
 		FBlueprintCoreDelegates::ThrowScriptException(FFrame::GetThreadLocalTopStackFrame()->Object, *FFrame::GetThreadLocalTopStackFrame(), ExceptionInfo);
-	}
-	else
-	{
-		UE_LOG(LogPCG, Error, TEXT("%s"), *ErrorMessage.ToString());
 	}
 }
 
@@ -104,7 +104,7 @@ const UPCGSettings* UPCGBlueprintHelpers::GetSettingsWithContext(const FPCGBluep
 		}
 	}
 
-	UE_LOG(LogPCG, Error, TEXT("UPCGBlueprintHelpers::GetSettingsWithContext : Invalid context handle"));
+	UE_LOGF(LogPCG, Error, "UPCGBlueprintHelpers::GetSettingsWithContext : Invalid context handle");
 	return nullptr;
 }
 
@@ -124,7 +124,7 @@ UPCGData* UPCGBlueprintHelpers::GetActorDataWithContext(const FPCGBlueprintConte
 		}
 	}
 
-	UE_LOG(LogPCG, Error, TEXT("UPCGBlueprintHelpers::GetActorDataWithContext : Invalid context handle"));
+	UE_LOGF(LogPCG, Error, "UPCGBlueprintHelpers::GetActorDataWithContext : Invalid context handle");
 	return nullptr;
 }
 
@@ -144,7 +144,7 @@ UPCGData* UPCGBlueprintHelpers::GetInputDataWithContext(const FPCGBlueprintConte
 		}
 	}
 
-	UE_LOG(LogPCG, Error, TEXT("UPCGBlueprintHelpers::GetInputDataWithContext : Invalid context handle"));
+	UE_LOGF(LogPCG, Error, "UPCGBlueprintHelpers::GetInputDataWithContext : Invalid context handle");
 	return nullptr;
 }
 
@@ -163,7 +163,7 @@ UPCGComponent* UPCGBlueprintHelpers::GetComponentWithContext(const FPCGBlueprint
 		}
 	}
 
-	UE_LOG(LogPCG, Error, TEXT("UPCGBlueprintHelpers::GetComponentWithContext : Invalid context handle"));
+	UE_LOGF(LogPCG, Error, "UPCGBlueprintHelpers::GetComponentWithContext : Invalid context handle");
 	return nullptr;
 }
 
@@ -193,7 +193,7 @@ UPCGComponent* UPCGBlueprintHelpers::GetOriginalComponentWithContext(const FPCGB
 		}
 	}
 
-	UE_LOG(LogPCG, Error, TEXT("UPCGBlueprintHelpers::GetOriginalComponentWithContext : Invalid context handle"));
+	UE_LOGF(LogPCG, Error, "UPCGBlueprintHelpers::GetOriginalComponentWithContext : Invalid context handle");
 	return nullptr;
 }
 
@@ -212,7 +212,7 @@ AActor* UPCGBlueprintHelpers::GetTargetActorWithContext(const FPCGBlueprintConte
 		}
 	}
 
-	UE_LOG(LogPCG, Error, TEXT("UPCGBlueprintHelpers::GetTargetActorWithContext : Invalid context handle"));
+	UE_LOGF(LogPCG, Error, "UPCGBlueprintHelpers::GetTargetActorWithContext : Invalid context handle");
 	return nullptr;
 }
 
@@ -327,9 +327,9 @@ TArray<FPCGLandscapeLayerWeight> UPCGBlueprintHelpers::GetInterpolatedPCGLandsca
 		return Result;
 	}
 
-	if(FailureReason.Len())
+	if (!FailureReason.IsEmpty())
 	{
-		UE_LOG(LogPCG, Warning, TEXT("%s"), *FailureReason);
+		UE_LOGF(LogPCG, Warning, "[%ls] %ls", *WorldContextObject->GetName(), *FailureReason);
 	}
 
 	return {};
@@ -350,7 +350,7 @@ int64 UPCGBlueprintHelpers::GetTaskIdWithContext(const FPCGBlueprintContextHandl
 		}
 	}
 
-	UE_LOG(LogPCG, Error, TEXT("UPCGBlueprintHelpers::GetTaskIdWithContext : Invalid context handle"));
+	UE_LOGF(LogPCG, Error, "UPCGBlueprintHelpers::GetTaskIdWithContext : Invalid context handle");
 	return InvalidPCGTaskId;
 }
 
@@ -376,7 +376,7 @@ void UPCGBlueprintHelpers::RefreshPCGRuntimeComponent(UPCGComponent* InComponent
 			PCGSubsystem->FlushCache();
 		}
 
-		PCGSubsystem->RefreshRuntimeGenComponent(InComponent, EPCGChangeType::GenerationGrid);
+		PCGSubsystem->RefreshRuntimeGenExecutionSource(InComponent, EPCGChangeType::GenerationGrid);
 	}
 }
 
@@ -395,6 +395,53 @@ UPCGData* UPCGBlueprintHelpers::DuplicateDataWithContext(const UPCGData* InData,
 		}
 	}
 
-	UE_LOG(LogPCG, Error, TEXT("UPCGBlueprintHelpers::DuplicateDataWithContext : Invalid context handle"));
+	UE_LOGF(LogPCG, Error, "UPCGBlueprintHelpers::DuplicateDataWithContext : Invalid context handle");
 	return nullptr;
+}
+
+DEFINE_FUNCTION(UPCGBlueprintHelpers::execExtractStructureAsAttributeSet)
+{
+	Stack.StepCompiledIn<FStructProperty>(nullptr);
+	void* StructPtr = Stack.MostRecentPropertyAddress;
+	FStructProperty* StructProp = CastField<FStructProperty>(Stack.MostRecentProperty);
+
+	P_GET_PROPERTY(FNameProperty, PropertyPath);
+	P_GET_PROPERTY(FNameProperty, OutputAttributeName);
+	P_GET_PROPERTY(FBoolProperty, bExtract);
+	P_GET_PROPERTY(FBoolProperty, bStrictlySanitizeNames);
+
+	P_FINISH;
+
+	P_NATIVE_BEGIN;
+
+	UPCGParamData* Result = nullptr;
+
+	const bool bHasValidStructProp = StructProp && StructProp->Struct && StructPtr;
+
+	FPCGAttributePropertySelector InputSelector = FPCGAttributePropertySelector::CreateSelectorFromString<FPCGAttributePropertySelector>(PropertyPath.ToString());
+
+	if (bHasValidStructProp)
+	{
+		PCGPropertyHelpers::FExtractorParameters Params(StructPtr, StructProp->Struct, InputSelector, OutputAttributeName, /*bInPropertyNeedsToBeVisible=*/true);
+		if (bExtract)
+		{
+			Params.StructExtractorBehavior = EPCGStructExtractorBehavior::Extract;
+			Params.ObjectExtractorBehavior = EPCGObjectExtractorBehavior::Extract;
+		}
+
+		Params.bStrictSanitizeOutputAttributeNames = bStrictlySanitizeNames;
+		Result = PCGPropertyHelpers::ExtractPropertyAsAttributeSet(Params);
+		if (!Result)
+		{
+			ThrowBlueprintException(NSLOCTEXT("PCGPropertyHelpers", "FailedToExtract", "Failed to extract the struct as a ParamData. Check the log for more information."));
+		}
+	}
+	else
+	{
+		ThrowBlueprintException(NSLOCTEXT("PCGPropertyHelpers", "InvalidStruct", "Parameter passed into \"Structure To Convert\" is not a Structure."));
+	}
+
+	*static_cast<UPCGParamData**>(RESULT_PARAM) = Result;
+
+	P_NATIVE_END;
 }

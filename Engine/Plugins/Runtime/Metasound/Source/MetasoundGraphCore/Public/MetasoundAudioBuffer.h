@@ -62,7 +62,7 @@ namespace Metasound
 			inline const float* GetData() const
 			{
 #if METASOUNDGRAPHCORE_CHECKAUDIONUM
-				UE_CLOG(InitialNum != Buffer.Num(), LogMetaSound, Error, TEXT("MetaSound audio buffer size change detected.  Audio Buffers should not be resized."));
+				UE_CLOGF(InitialNum != Buffer.Num(), LogMetaSound, Error, "MetaSound audio buffer size change detected.  Audio Buffers should not be resized.");
 #endif				
 				return Buffer.GetData();
 			}
@@ -71,7 +71,7 @@ namespace Metasound
 			inline float* GetData()
 			{
 #if METASOUNDGRAPHCORE_CHECKAUDIONUM
-				UE_CLOG(InitialNum != Buffer.Num(), LogMetaSound, Error, TEXT("MetaSound audio buffer size change detected.  Audio Buffers should not be resized."));
+				UE_CLOGF(InitialNum != Buffer.Num(), LogMetaSound, Error, "MetaSound audio buffer size change detected.  Audio Buffers should not be resized.");
 #endif
 				return Buffer.GetData();
 			}
@@ -80,7 +80,7 @@ namespace Metasound
 			inline int32 Num() const
 			{
 #if METASOUNDGRAPHCORE_CHECKAUDIONUM
-				UE_CLOG(InitialNum != Buffer.Num(), LogMetaSound, Error, TEXT("MetaSound audio buffer size change detected.  Audio Buffers should not be resized."));
+				UE_CLOGF(InitialNum != Buffer.Num(), LogMetaSound, Error, "MetaSound audio buffer size change detected.  Audio Buffers should not be resized.");
 #endif
 				return Buffer.Num();
 			}
@@ -89,7 +89,7 @@ namespace Metasound
 			inline operator const Audio::FAlignedFloatBuffer& () const
 			{
 #if METASOUNDGRAPHCORE_CHECKAUDIONUM
-				UE_CLOG(InitialNum != Buffer.Num(), LogMetaSound, Error, TEXT("MetaSound audio buffer size change detected.  Audio Buffers should not be resized."));
+				UE_CLOGF(InitialNum != Buffer.Num(), LogMetaSound, Error, "MetaSound audio buffer size change detected.  Audio Buffers should not be resized.");
 #endif
 return Buffer;
 			}
@@ -101,7 +101,7 @@ return Buffer;
 			inline operator Audio::FAlignedFloatBuffer& ()
 			{
 #if METASOUNDGRAPHCORE_CHECKAUDIONUM
-				UE_CLOG(InitialNum != Buffer.Num(), LogMetaSound, Error, TEXT("MetaSound audio buffer size change detected.  Audio Buffers should not be resized."));
+				UE_CLOGF(InitialNum != Buffer.Num(), LogMetaSound, Error, "MetaSound audio buffer size change detected.  Audio Buffers should not be resized.");
 #endif				
 				return Buffer;
 			}
@@ -110,7 +110,7 @@ return Buffer;
 			inline operator TArrayView<const float> () const
 			{
 #if METASOUNDGRAPHCORE_CHECKAUDIONUM
-				UE_CLOG(InitialNum != Buffer.Num(), LogMetaSound, Error, TEXT("MetaSound audio buffer size change detected.  Audio Buffers should not be resized."));
+				UE_CLOGF(InitialNum != Buffer.Num(), LogMetaSound, Error, "MetaSound audio buffer size change detected.  Audio Buffers should not be resized.");
 #endif
 return Buffer;
 			}
@@ -122,7 +122,7 @@ return Buffer;
 			inline operator TArrayView<float> ()
 			{
 #if METASOUNDGRAPHCORE_CHECKAUDIONUM
-				UE_CLOG(InitialNum != Buffer.Num(), LogMetaSound, Error, TEXT("MetaSound audio buffer size change detected.  Audio Buffers should not be resized."));
+				UE_CLOGF(InitialNum != Buffer.Num(), LogMetaSound, Error, "MetaSound audio buffer size change detected.  Audio Buffers should not be resized.");
 #endif				
 				return Buffer;
 			}

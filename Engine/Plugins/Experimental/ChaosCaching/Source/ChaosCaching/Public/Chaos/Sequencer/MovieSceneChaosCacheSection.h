@@ -11,7 +11,7 @@ struct FMovieSceneChaosCacheParams : public FMovieSceneBaseCacheParams
 	GENERATED_BODY()
 
 	CHAOSCACHING_API FMovieSceneChaosCacheParams();
-	virtual ~FMovieSceneChaosCacheParams() override {}
+	virtual ~FMovieSceneChaosCacheParams() override = default;
 
 	/** Gets the animation sequence length, not modified by play rate */
 	CHAOSCACHING_API virtual float GetSequenceLength() const override;

@@ -1,16 +1,20 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MVVM/Views/SChannelView.h"
+
+#include "Filters/SequencerFilterBar.h"
+#include "Filters/Linking/Mode/LinkedFilterViewModel.h"
 #include "MVVM/ViewModels/ChannelModel.h"
 #include "MVVM/ViewModels/SectionModel.h"
 #include "MVVM/ViewModels/SequenceModel.h"
 #include "MVVM/ViewModels/TrackAreaViewModel.h"
 #include "MVVM/ViewModels/SequencerEditorViewModel.h"
+#include "MVVM/ViewModels/SequencerEditorViewModelImpl.h"
 #include "MVVM/Views/STrackAreaView.h"
 #include "MVVM/Extensions/IMutableExtension.h"
 #include "MVVM/Selection/Selection.h"
-
 #include "IKeyArea.h"
+#include "Misc/InputState.h"
 #include "MovieScene.h"
 #include "Sequencer.h"
 #include "SequencerHotspots.h"
@@ -19,6 +23,7 @@
 #include "SequencerAddKeyOperation.h"
 #include "SSequencerSection.h"
 #include "SequencerChannelTraits.h"
+#include "SequencerCommands.h"
 
 #include "ScopedTransaction.h"
 
@@ -62,7 +67,8 @@ struct FSequencerKeyRendererInterface : IKeyRendererInterface
 
 		SelectedKeys     = &Sequencer->GetViewModel()->GetSelection()->KeySelection.GetSelected();
 		SelectionPreview = &Sequencer->GetSelectionPreview().GetDefinedKeyStates();
-		HoveredKeys      = KeyHotspot ? &KeyHotspot->RawKeys : nullptr;
+		HoveredKeys      = (KeyHotspot.IsValid() && !CurveEditor::InputState::IsScrubTimeCommandPressed(FSequencerCommands::Get().ScrubTimeViewport))
+			? &KeyHotspot->RawKeys : nullptr;
 	}
 
 	bool HasAnySelectedKeys() const override
@@ -110,6 +116,7 @@ FChannelViewKeyCachedState::FChannelViewKeyCachedState()
 	, KeySizePx(12, 12)
 	, SelectionSerial(0)
 	, SelectionPreviewHash(0)
+	, FilterSerial(0)
 	, bShowCurve(false)
 	, bShowKeyBars(true)
 	, bCollapseChildren(false)
@@ -139,6 +146,8 @@ FChannelViewKeyCachedState::FChannelViewKeyCachedState(TRange<FFrameTime> InVisi
 	KeySizePx = FVector2D(12, 12);
 	SelectionSerial = Sequencer->GetViewModel()->GetSelection()->GetSerialNumber();
 	SelectionPreviewHash = Sequencer->GetSelectionPreview().GetSelectionHash();
+	const TSharedPtr<FLinkedFilterViewModel> LinkedFilterViewModel = Sequencer->GetViewModelImpl()->GetLinkedFilterViewModelImpl();
+	FilterSerial = LinkedFilterViewModel ? LinkedFilterViewModel->GetActiveFilterBarImpl()->GetFilterSerial() : 0;
 	bShowCurve = Channel && Channel->GetKeyArea()->ShouldShowCurve();
 	bShowKeyBars = Sequencer->GetSequencerSettings()->GetShowKeyBars();
 	bCollapseChildren = Outliner && Outliner->GetLinkedOutlinerItem() && Outliner->GetLinkedOutlinerItem()->IsExpanded() == false;
@@ -187,6 +196,14 @@ EViewDependentCacheFlags FChannelViewKeyCachedState::CompareTo(const FChannelVie
 	{
 		// Selection states have changed
 		Flags |= EViewDependentCacheFlags::KeyStateChanged;
+	}
+
+	if (FilterSerial != Other.FilterSerial)
+	{
+		// Filters have re-run since the last paint, so the set of filtered-in descendants the
+		// key renderer collapses into this section may have changed. Force CacheKeyExtensions
+		// to walk the descendants again.
+		Flags |= EViewDependentCacheFlags::DataChanged;
 	}
 
 	if (VisibleRange != Other.VisibleRange)
@@ -260,6 +277,7 @@ FReply SChannelView::OnMouseButtonDown(const FGeometry& MyGeometry, const FPoint
 	if (!MouseEvent.GetModifierKeys().AnyModifiersDown() && MouseEvent.GetEffectingButton() == EKeys::MiddleMouseButton)
 	{
 		GEditor->BeginTransaction(LOCTEXT("CreateKey_Transaction", "Create Key"));
+		bCreateKeyTransactionActive = true;
 
 		// Generate a key and set it as the PressedKey
 		TArray<FSequencerSelectedKey> NewKeys;
@@ -297,6 +315,12 @@ FReply SChannelView::OnMouseMove(const FGeometry& MyGeometry, const FPointerEven
 	TSharedPtr<FTrackAreaViewModel> TrackArea     = TrackAreaView ? TrackAreaView->GetViewModel() : nullptr;
 	if (!TrackArea || !Section)
 	{
+		return FReply::Unhandled();
+	}
+
+	if (CurveEditor::InputState::IsScrubTimeCommandPressed(FSequencerCommands::Get().ScrubTimeViewport))
+	{
+		TrackArea->SetHotspot(nullptr);
 		return FReply::Unhandled();
 	}
 
@@ -388,33 +412,10 @@ FReply SChannelView::OnMouseMove(const FGeometry& MyGeometry, const FPointerEven
 
 FReply SChannelView::OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 {
-	if (!MouseEvent.GetModifierKeys().AnyModifiersDown() && MouseEvent.GetEffectingButton() == EKeys::MiddleMouseButton)
-	{
-		TSharedPtr<FSequencer> Sequencer = LegacyGetSequencer();
+	// Drive the end of the transaction off the flag set on mouse down rather than re-checking the button/modifier state, which can diverge by the time the release arrives (e.g. user grabs a modifier mid-drag, or a different button's up event reaches us first) and would otherwise strand the transaction. See UE-381007.
+	EndCreateKeyTransactionIfActive();
 
-		// Snap keys on mouse up since we want to create keys at the exact mouse position (ie. to keep the newly created keys under the mouse 
-		// while dragging) but obey snapping rules if necessary
-		if (Sequencer->GetSequencerSettings()->GetForceWholeFrames())
-		{
-			Sequencer->SnapToFrame();
-
-			FSequencerSelection& Selection = *Sequencer->GetViewModel()->GetSelection();
-			for (FKeyHandle Key : Selection.KeySelection)
-			{
-				TSharedPtr<FChannelModel> Channel = Selection.KeySelection.GetModelForKey(Key);
-				if (Channel)
-				{
-					const FFrameNumber CurrentTime = Channel->GetKeyArea()->GetKeyTime(Key);
-					Sequencer->SetLocalTime(CurrentTime, ESnapTimeMode::STM_Interval);
-					break;
-				}
-			}
-		}
-		GEditor->EndTransaction();
-
-		// Return unhandled so that the EditTool can handle the mouse up based on the newly created keyframe and finish moving it
-		return FReply::Unhandled();
-	}
+	// Return unhandled so that the EditTool can handle the mouse up based on the newly created keyframe and finish moving it
 	return FReply::Unhandled();
 }
 
@@ -422,12 +423,46 @@ void SChannelView::OnMouseLeave(const FPointerEvent& MouseEvent)
 {
 	SCompoundWidget::OnMouseLeave(MouseEvent);
 
+	EndCreateKeyTransactionIfActive();
+
 	TSharedPtr<STrackAreaView>      TrackAreaView = WeakTrackAreaView.Pin();
 	TSharedPtr<FTrackAreaViewModel> TrackArea     = TrackAreaView ? TrackAreaView->GetViewModel() : nullptr;
 	if (TrackArea)
 	{
 		TrackArea->SetHotspot(nullptr);
 	}
+}
+
+void SChannelView::EndCreateKeyTransactionIfActive()
+{
+	if (!bCreateKeyTransactionActive)
+	{
+		return;
+	}
+
+	bCreateKeyTransactionActive = false;
+
+	TSharedPtr<FSequencer> Sequencer = LegacyGetSequencer();
+
+	// Snap keys on mouse up since we want to create keys at the exact mouse position (ie. to keep the newly created keys under the mouse
+	// while dragging) but obey snapping rules if necessary
+	if (Sequencer->GetSequencerSettings()->GetForceWholeFrames())
+	{
+		Sequencer->SnapToFrame();
+
+		FSequencerSelection& Selection = *Sequencer->GetViewModel()->GetSelection();
+		for (FKeyHandle Key : Selection.KeySelection)
+		{
+			TSharedPtr<FChannelModel> Channel = Selection.KeySelection.GetModelForKey(Key);
+			if (Channel)
+			{
+				const FFrameNumber CurrentTime = Channel->GetKeyArea()->GetKeyTime(Key);
+				Sequencer->SetLocalTime(CurrentTime, ESnapTimeMode::STM_Interval);
+				break;
+			}
+		}
+	}
+	GEditor->EndTransaction();
 }
 
 FReply SChannelView::OnMouseButtonDoubleClick(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
@@ -550,7 +585,7 @@ int32 SChannelView::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeo
 	PaintArgs.DrawElements = &OutDrawElements;
 	PaintArgs.KeyThrobValue = SSequencerSection::GetKeySelectionThrobValue();
 	PaintArgs.DrawEffects = bParentEnabled ? ESlateDrawEffect::None : ESlateDrawEffect::DisabledEffect;
-	PaintArgs.SelectionColor = FAppStyle::GetSlateColor(SelectionColorName).GetColor(InWidgetStyle);
+	PaintArgs.KeySelectionFillColor = FAppStyle::GetSlateColor(SelectionColorName).GetColor(InWidgetStyle);
 	if (KeyBarColor.IsSet())
 	{
 		PaintArgs.KeyBarColor = KeyBarColor.Get();
@@ -753,7 +788,7 @@ void SChannelView::CreateKeysUnderMouse(const FVector2D& MousePosition, const FG
 	}
 	else
 	{
-		TSharedPtr<FTrackModel>             TrackModel             = Section->FindAncestorOfType<FTrackModel>();
+		TViewModelPtr<ITrackExtension>      TrackModel             = Section->FindAncestorOfType<ITrackExtension>();
 		TSharedPtr<IObjectBindingExtension> ObjectBindingExtension = Section->FindAncestorOfType<IObjectBindingExtension>();
 
 		FVector2D LocalSpaceMousePosition = AllottedGeometry.AbsoluteToLocal(MousePosition);

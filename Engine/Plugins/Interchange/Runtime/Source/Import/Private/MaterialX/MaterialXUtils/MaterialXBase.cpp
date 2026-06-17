@@ -47,6 +47,11 @@ void FMaterialXBase::SetTranslator(const UInterchangeTranslatorBase* InTranslato
 	Translator = InTranslator;
 }
 
+void FMaterialXBase::CollectAnalytics(TArray<FAnalyticsEventAttribute>& OutAnalyticsAttributes)
+{
+	OutAnalyticsAttributes.Append(AnalyticsAttributes);
+}
+
 void FMaterialXBase::AddTexCoordToTiledImageNodes(MaterialX::ElementPtr Graph)
 {
 	for(mx::NodePtr Node : Graph->getChildrenOfType<mx::Node>(mx::Category::TiledImage))
@@ -167,7 +172,23 @@ void FMaterialXBase::ConvertGeomPropValueNodesToTexCoord(MaterialX::GraphElement
 		}
 
 		mx::InputPtr Input = Node->getInput("geomprop");
-		if (!(Input && Input->getValueString() == "st"))
+		if (!Input)
+		{
+			continue;
+		}
+
+		// check if the value has either a value string or an interfacename
+		if (!Input->hasValueString())
+		{
+			Input = Input->getInterfaceInput();
+		}
+
+		if (!Input)
+		{
+			continue;
+		}
+
+		if (Input->getValueString() != "st")
 		{
 			continue;
 		}

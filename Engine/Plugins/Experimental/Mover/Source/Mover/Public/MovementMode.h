@@ -6,6 +6,7 @@
 #include "GameplayTagContainer.h"
 #include "MoverSimulationTypes.h"
 #include "MoverTypes.h"
+#include "MoverSimulationTypes.h"
 #include "MoveLibrary/MoverBlackboard.h"
 #include "MovementModeTransition.h"
 #include "UObject/Interface.h"
@@ -35,7 +36,7 @@ public:
 /**
  * Base class for all movement modes, exposing simulation update methods for both C++ and blueprint extension
  */
-UCLASS(MinimalAPI, Abstract, Within = MoverComponent, Blueprintable, BlueprintType, EditInlineNew, DefaultToInstanced)
+UCLASS(MinimalAPI, Abstract, Blueprintable, BlueprintType, EditInlineNew, DefaultToInstanced)
 class UBaseMovementMode : public UObject
 {
 	GENERATED_BODY()
@@ -43,20 +44,20 @@ class UBaseMovementMode : public UObject
 public:
 	UE_API virtual UWorld* GetWorld() const override;
 	
-	UE_API virtual void OnRegistered(const FName ModeName);
-	UE_API virtual void OnUnregistered();
+	UE_API virtual void OnRegistered(const FName ModeName, const FMoverSimContext& SimContext);
+	UE_API virtual void OnUnregistered(const FMoverSimContext& SimContext);
 	
-	// These functions are called immediately when the state machine switches modes
-	UE_API virtual void Activate();
-	UE_API virtual void Deactivate();
+	// These functions are called immediately within the simulation. If using async movement, it may be on a worker thread and unsafe to perform some operations on external objects.
+	UE_API virtual void Activate(const FMoverEventContext& Context, FName PrevModeName, const FMoverSimContext& SimContext, const FMoverTickStartData& StartState, FMoverSyncState* OutSyncState, FMoverAuxStateContext* OutAuxState);
+	UE_API virtual void Deactivate(const FMoverEventContext& Context, FName NextModeName, const FMoverSimContext& SimContext);
 
 	// These functions are called when the sync state is changed on the game thread
 	// and a new mode is activated/deactivated
-	UE_API virtual void Activate_External();
-	UE_API virtual void Deactivate_External();
+	UE_API virtual void Activate_External(const FMoverEventContext& Context);
+	UE_API virtual void Deactivate_External(const FMoverEventContext& Context);
 	
 	UFUNCTION(BlueprintNativeEvent, meta = (DisplayName = "Generate Move", ForceAsFunction))
-	UE_API void GenerateMove(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, UPARAM(ref) FProposedMove& OutProposedMove) const;
+	UE_API void GenerateMove(const FMoverSimContext& SimContext, const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, UPARAM(ref) FProposedMove& OutProposedMove) const;
 
 	UFUNCTION(BlueprintNativeEvent, meta = (DisplayName = "Simulation Tick", ForceAsFunction))
 	UE_API void SimulationTick(const FSimulationTickParams& Params, UPARAM(ref) FMoverTickEndData& OutputState);
@@ -67,9 +68,8 @@ public:
 
 	/**
 	 * Gets the outer mover component of the indicated type. Does not check on the type or the presence of the MoverComp outer. Safe to call on CDOs.
-	 * Note: Since UBaseMovementMode is declared "Within = MoverComponent", all instances of a mode except the CDO are guaranteed to have a valid MoverComponent outer.
 	 */
-	template<typename MoverT = UMoverComponent UE_REQUIRES(std::is_base_of_v<MoverT, UMoverComponent>)>
+	template<typename MoverT = UMoverComponent UE_REQUIRES(std::is_base_of_v<UMoverComponent, MoverT>)>
 	MoverT* GetMoverComponent() const
 	{
 		return Cast<MoverT>(GetOuter());
@@ -77,12 +77,11 @@ public:
 
 	/**
 	 * Gets the outer mover component of the indicated type, checked for validity.
-	 * Note: Since UBaseMovementMode is declared "Within = MoverComponent", all instances of a mode except the CDO are guaranteed to have a valid MoverComponent outer.
 	 */
-	template<typename MoverT = UMoverComponent UE_REQUIRES(std::is_base_of_v<MoverT, UMoverComponent>)>
+	template<typename MoverT = UMoverComponent UE_REQUIRES(std::is_base_of_v<UMoverComponent, MoverT>)>
 	MoverT& GetMoverComponentChecked() const
 	{
-		return *CastChecked<MoverT>(GetOuterUMoverComponent());
+		return *CastChecked<MoverT>(GetOuter());
 	}
 
 	/**
@@ -94,6 +93,9 @@ public:
    	 * @return True if the TagToFind was found
    	 */
 	UE_API virtual bool HasGameplayTag(FGameplayTag TagToFind, bool bExactMatch) const;
+
+	/** Adds all gameplay tags currently active on this movement mode to InOutTags. */
+	UE_API virtual void GetGameplayTags(FGameplayTagContainer& InOutTags) const;
 
 #if WITH_EDITOR
 	UE_API virtual EDataValidationResult IsDataValid(class FDataValidationContext& Context) const override;

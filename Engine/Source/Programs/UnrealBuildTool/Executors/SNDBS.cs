@@ -10,20 +10,23 @@ using System.Linq;
 using System.Net;
 using System.Net.NetworkInformation;
 using System.Runtime.InteropServices;
+using System.Runtime.Versioning;
 using System.ServiceProcess;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
+using Microsoft.Win32;
 using UnrealBuildBase;
-using UnrealBuildTool.Artifacts;
 
 namespace UnrealBuildTool
 {
 	sealed class SNDBS : ActionExecutor
 	{
-		public override string Name => "SNDBS";
+		internal const string ExecutorName = "SNDBS";
+
+		public override string Name => ExecutorName;
 
 		private static readonly string? ProgramFilesx86 = Environment.GetEnvironmentVariable("ProgramFiles(x86)");
 		private static readonly string? SCERoot = Environment.GetEnvironmentVariable("SCE_ROOT_DIR");
@@ -49,8 +52,9 @@ namespace UnrealBuildTool
 		private static readonly FileReference IncludeRewriteRulesFile = FileReference.Combine(IntermediateDir, "include-rewrite-rules.ini");
 		private static readonly FileReference ScriptFile = FileReference.Combine(IntermediateDir, "sndbs.json");
 
-		private Dictionary<string, string> ActiveTemplates = BuiltInTemplates.ToDictionary(p => p.Key, p => p.Value);
+		private readonly Dictionary<string, string> GlobalTemplates = new Dictionary<string, string>();
 
+#pragma warning disable IDE0044 // Make field readonly - these private static fields are set by XML configuration.
 		/// <summary>
 		/// When enabled, dependency scanning is prioritized to avoid being slowed down by running local jobs.
 		/// </summary>
@@ -74,21 +78,22 @@ namespace UnrealBuildTool
 		/// </summary>
 		[XmlConfigFile(Category = "SNDBS")]
 		static string[]? VpnSubnets = null;
+#pragma warning restore IDE0044
 
 		private const string ProgressMarkupPrefix = "@action:";
 
-		private List<TargetDescriptor> TargetDescriptors;
+		private readonly IReadOnlyList<TargetDescriptor> TargetDescriptors;
 
-		public SNDBS(List<TargetDescriptor> InTargetDescriptors, ILogger Logger)
+		public SNDBS(IEnumerable<TargetDescriptor> InTargetDescriptors, ILogger Logger)
 			: base(Logger)
 		{
 			XmlConfig.ApplyTo(this);
-			TargetDescriptors = InTargetDescriptors;
+			TargetDescriptors = [.. InTargetDescriptors];
 		}
 
 		public SNDBS AddTemplate(string ExeName, string TemplateContents)
 		{
-			ActiveTemplates.Add(ExeName, TemplateContents);
+			GlobalTemplates.Add(ExeName, TemplateContents);
 			return this;
 		}
 
@@ -204,7 +209,7 @@ namespace UnrealBuildTool
 			}
 
 			// Check the service is running
-			if (OperatingSystem.IsWindows() && !ServiceController.GetServices().Any(s => OperatingSystem.IsWindows() && s.ServiceName.StartsWith("SNDBS") && s.Status == ServiceControllerStatus.Running))
+			if (OperatingSystem.IsWindows() && !ServiceController.GetServices().Any(s => OperatingSystem.IsWindows() && s.ServiceName.StartsWith("SNDBS", StringComparison.Ordinal) && s.Status == ServiceControllerStatus.Running))
 			{
 				return false;
 			}
@@ -228,9 +233,15 @@ namespace UnrealBuildTool
 		public override TelemetryExecutorEvent? GetTelemetryEvent() => telemetryEvent;
 
 		/// <inheritdoc/>
-		public override Task<bool> ExecuteActionsAsync(IEnumerable<LinkedAction> ActionsToExecute, ILogger Logger, IActionArtifactCache? actionArtifactCache)
+		public override Task<bool> ExecuteActionsAsync(IEnumerable<LinkedAction> ActionsToExecute, ILogger Logger)
 		{
 			return Task.FromResult(ExecuteActions(ActionsToExecute, Logger));
+		}
+
+		[SupportedOSPlatform("windows")]
+		private static string? GetInstalledSNDBSVersion()
+		{
+			return (string?)Registry.GetValue(@"HKEY_LOCAL_MACHINE\SOFTWARE\Wow6432Node\SCE\Common\SN-DBS", "Version", null);
 		}
 
 		bool ExecuteActions(IEnumerable<LinkedAction> Actions, ILogger Logger)
@@ -238,6 +249,34 @@ namespace UnrealBuildTool
 			if (!Actions.Any())
 			{
 				return true;
+			}
+
+			if (!OperatingSystem.IsWindows())
+			{
+				throw new BuildException("SN-DBS is only supported on Windows.");
+			}
+
+			// UE requires SN-DBS 2.6.10.1020 or later to avoid issues that may arise when compiling multiple platforms
+			// at once. To ease the pain of engine upgrades, we are temporarily maintaining support for older versions.
+			// When using older versions, a build failure will occur if the scenario requiring the newer version is
+			// encountered.
+			bool bUsePerJobToolTemplates = false;
+
+			string? SNDBSVersionString = GetInstalledSNDBSVersion();
+
+			if (SNDBSVersionString != null)
+			{
+				Version InstalledVersion = new Version(SNDBSVersionString);
+				Version RequiredVersion = new Version("2.6.10.1020");
+
+				if (InstalledVersion >= RequiredVersion)
+				{
+					bUsePerJobToolTemplates = true;
+				}
+			}
+			else
+			{
+				throw new BuildException("Failed to read SN-DBS version from registry.");
 			}
 
 			// Clean the intermediate directory in case there are any leftovers from previous builds
@@ -271,21 +310,37 @@ namespace UnrealBuildTool
 						["run_locally"] = !(a.bCanExecuteRemotely && a.bCanExecuteRemotelyWithSNDBS)
 					};
 
+					// Associate this job with the platform-specific template directory
+					if (bUsePerJobToolTemplates)
+					{
+						if (a.Target != null)
+						{
+							// JSON format needs this to be an array, even though we only use one directory
+							DirectoryReference[] ToolTemplateDirectories = new DirectoryReference[1];
+							ToolTemplateDirectories[0] = DirectoryReference.Combine(IntermediateDir, a.Target.Platform.ToString());
+
+							Job["tool_template_directories"] = ToolTemplateDirectories;
+						}
+					}
+
 					if (a.PrerequisiteItems.Any())
 					{
-						Job["explicit_input_files"] = a.PrerequisiteItems.Where(i => !(i.AbsolutePath.EndsWith(".rsp") || i.AbsolutePath.EndsWith(".response"))).Select(i => new Dictionary<string, object>()
-						{
-							["filename"] = i.AbsolutePath
-						}).ToList();
+						Job["explicit_input_files"] = a.PrerequisiteItems
+							.Where(i => !(i.AbsolutePath.EndsWith(".rsp", System.StringComparison.Ordinal) || i.AbsolutePath.EndsWith(".response", System.StringComparison.Ordinal)))
+							.Select(i => new Dictionary<string, object>()
+								{
+									["filename"] = i.AbsolutePath
+								})
+							.ToList();
 					}
 
 					// Look for any prerequisite actions that produce .pch files and add any .cpp files they depend on
-					List<Dictionary<string, object>>? ExplicitInputFiles = Job["explicit_input_files"] as List<Dictionary<string, object>>;
+					List<Dictionary<string, object>>? ExplicitInputFiles = Job.ContainsKey("explicit_input_files") ? Job["explicit_input_files"] as List<Dictionary<string, object>> : null;
 
 					ExplicitInputFiles?.AddRange(a.PrerequisiteActions
-						.Where(Prereq => Prereq.ProducedItems.Any(Produced => Produced.AbsolutePath.EndsWith(".gch") || Produced.AbsolutePath.EndsWith(".pch")))
+						.Where(Prereq => Prereq.ProducedItems.Any(Produced => Produced.AbsolutePath.EndsWith(".gch", System.StringComparison.Ordinal) || Produced.AbsolutePath.EndsWith(".pch", System.StringComparison.Ordinal)))
 						.SelectMany(Prereq => Prereq.PrerequisiteItems, (_, PrereqFile) => PrereqFile.AbsolutePath)
-						.Where(Path => Path.EndsWith(".cpp"))
+						.Where(Path => Path.EndsWith(".cpp", StringComparison.Ordinal))
 						.Select(Path => new Dictionary<string, object>()
 						{
 							["filename"] = Path
@@ -297,8 +352,8 @@ namespace UnrealBuildTool
 					//
 					// The file is tiny and harmless to include when not using clang-cl.
 					List<Dictionary<string, object>>? PrecompiledDependencies = ExplicitInputFiles?.Select(File => File["filename"].ToString())
-						.Where(Path => Path != null && Path.EndsWith(".h.pch"))
-						.Select(Path => Path!.Replace(".h.pch", ".cpp"))
+						.Where(Path => Path != null && Path.EndsWith(".h.pch", System.StringComparison.Ordinal))
+						.Select(Path => Path!.Replace(".h.pch", ".cpp", StringComparison.Ordinal))
 						.Select(Path => new Dictionary<string, object>()
 						{
 							["filename"] = Path
@@ -316,12 +371,14 @@ namespace UnrealBuildTool
 				}).ToArray()
 			}, JsonOption));
 
-			PrepareToolTemplates();
+			PrepareToolTemplates(bUsePerJobToolTemplates);
 			bool bHasRewrites = GenerateSNDBSIncludeRewriteRules();
 
 			IEnumerable<string> ConfigList = TargetDescriptors.Select(Descriptor => $"{Descriptor.Name}|{Descriptor.Platform}|{Descriptor.Configuration}");
 			string ConfigDescription = String.Join(",", ConfigList);
 
+			// The per-job "tool_template_directories" take precedent over the value passed to -templates. We use the
+			// -templates for GlobalTemplates.
 			ProcessStartInfo StartInfo = new ProcessStartInfo(
 				SNDBSBuildExe,
 				$"-q -p \"{ConfigDescription}\" -s \"{ScriptFile}\" -templates \"{IntermediateDir}\""
@@ -358,7 +415,7 @@ namespace UnrealBuildTool
 					if (Args.Data != null)
 					{
 						string Text = Args.Data;
-						if (Text.StartsWith(ProgressMarkupPrefix))
+						if (Text.StartsWith(ProgressMarkupPrefix, StringComparison.Ordinal))
 						{
 							Writer.Write(++NumCompletedActions, NumActions);
 
@@ -369,7 +426,7 @@ namespace UnrealBuildTool
 							return;
 						}
 						// Suppress redundant tool output of status we already printed (e.g., msvc cl prints compile unit name always)
-						if (!Text.Equals(CurrentStatus))
+						if (!Text.Equals(CurrentStatus, StringComparison.Ordinal))
 						{
 							WriteToolOutput(Text);
 						}
@@ -382,21 +439,16 @@ namespace UnrealBuildTool
 					DateTime startTimeUTC = DateTime.UtcNow;
 					Process LocalProcess = new Process();
 					LocalProcess.StartInfo = SnDbsStartInfo;
-					bool bShouldRedirectOuput = EventHandlerWrapper != null;
-					if (bShouldRedirectOuput)
-					{
-						SnDbsStartInfo.RedirectStandardError = true;
-						SnDbsStartInfo.RedirectStandardOutput = true;
-						LocalProcess.EnableRaisingEvents = true;
-						LocalProcess.OutputDataReceived += EventHandlerWrapper;
-						LocalProcess.ErrorDataReceived += EventHandlerWrapper;
-					}
+					SnDbsStartInfo.RedirectStandardError = true;
+					SnDbsStartInfo.RedirectStandardOutput = true;
+					LocalProcess.EnableRaisingEvents = true;
+					LocalProcess.OutputDataReceived += EventHandlerWrapper;
+					LocalProcess.ErrorDataReceived += EventHandlerWrapper;
+
 					LocalProcess.Start();
-					if (bShouldRedirectOuput)
-					{
-						LocalProcess.BeginOutputReadLine();
-						LocalProcess.BeginErrorReadLine();
-					}
+
+					LocalProcess.BeginOutputReadLine();
+					LocalProcess.BeginErrorReadLine();
 
 					Logger.LogInformation("Distributing {NumAction} action{ActionS} to SN-DBS",
 						NumActions,
@@ -417,18 +469,127 @@ namespace UnrealBuildTool
 			}
 		}
 
-		private void PrepareToolTemplates()
+		private void PrepareToolTemplates(bool bUsePerJobToolTemplates)
 		{
-			foreach (KeyValuePair<string, string> Template in ActiveTemplates)
+			// Get distinct platforms being used in this build.
+			List<UnrealTargetPlatform> TargetPlatforms = TargetDescriptors
+				.Select(TargetDescriptor => TargetDescriptor.Platform)
+				.Distinct()
+				.ToList();
+
+			if (bUsePerJobToolTemplates)
 			{
-				FileReference TemplateFile = FileReference.Combine(IntermediateDir, $"{Template.Key}.sn-dbs-tool.ini");
+				// Write templates to a per-platform directory. Each job will refer to the directory of the associated
+				// platform. This allows different platforms to have different templates for a tool of the same name.
+				foreach (UnrealTargetPlatform TargetPlatform in TargetPlatforms)
+				{
+					UEBuildPlatform? BuildPlatform = UEBuildPlatform.GetBuildPlatform(TargetPlatform);
+
+					if (BuildPlatform == null)
+					{
+						continue;
+					}
+
+					// Create the directory even if there are no templates to avoid an error when the JSON references a
+					// non-existant directory.
+					DirectoryReference PlatformTemplateDir = DirectoryReference.Combine(IntermediateDir, BuildPlatform.Platform.ToString());
+					DirectoryReference.CreateDirectory(PlatformTemplateDir);
+
+					// Not all platforms specify their own templates
+					IReadOnlyDictionary<string, string>? PlatformTemplates = BuildPlatform.GetSNDBSToolTemplates();
+
+					if (PlatformTemplates == null)
+					{
+						continue;
+					}
+
+					WriteToolTemplates(PlatformTemplates, PlatformTemplateDir);
+				}
+
+				// Global templates are always written to the directory passed to 'dbsbuild -templates'. This gets
+				// searched last, ensuring the per-job directories always override it.
+				WriteToolTemplates(GlobalTemplates, IntermediateDir);
+			}
+			else
+			{
+				// Older versions of SN-DBS have no way to disambiguate templates for a tool of the same name. This is
+				// only a problem when building multiple platforms at the same time that are using a different template
+				// for a tool of the same name. To provide a smoother upgrade path, we support using older versions of
+				// SN-DBS provided this scenario is not encountered.
+				//
+				// For example, if platforms A and B both have a tool named "compiler.exe" requiring a different
+				// template, that will produce a build error indicating an upgrade is required. However, compiling A by
+				// itself would work fine as would any other combination of platforms that did not include both A and B.
+				//
+				// If encountering this error, the recommended resolution is to upgrade SN-DBS to 2.6.10.1020 or later.
+
+				Dictionary<string, string> MergedTemplates = new Dictionary<string, string>();
+
+				foreach (UnrealTargetPlatform TargetPlatform in TargetPlatforms)
+				{
+					UEBuildPlatform? BuildPlatform = UEBuildPlatform.GetBuildPlatform(TargetPlatform);
+
+					if (BuildPlatform == null)
+					{
+						continue;
+					}
+
+					IReadOnlyDictionary<string, string>? PlatformTemplates = BuildPlatform.GetSNDBSToolTemplates();
+
+					if (PlatformTemplates == null)
+					{
+						continue;
+					}
+
+					// Merge all platform templates into a single set. Two platforms may specify an identical template
+					// for the same tool.
+					foreach (KeyValuePair<string, string> Template in PlatformTemplates)
+					{
+						string? PrevValue;
+						if (MergedTemplates.TryGetValue(Template.Key, out PrevValue))
+						{
+							if (PrevValue != null && !PrevValue.Equals(Template.Value, StringComparison.Ordinal))
+							{
+								throw new BuildException($"Conflicting SN-DBS tool template. {BuildPlatform} specifies a template for \"{Template.Key}\", but another platform is using a different template for the same tool. Upgrade SN-DBS to version 2.6.10.1020 or later to resolve this problem.");
+							}
+						}
+						else
+						{
+							MergedTemplates.Add(Template.Key, Template.Value);
+						}
+					}
+				}
+
+				// Now merge in any manually added templates
+				foreach (KeyValuePair<string, string> Template in GlobalTemplates)
+				{
+					string? PrevValue;
+					if (MergedTemplates.TryGetValue(Template.Key, out PrevValue))
+					{
+						throw new BuildException($"Conflicting SN-DBS tool templates. Template for \"{Template.Key}\" added via AddTemplate() conflicts with a platform-provided template.");
+					}
+					else
+					{
+						MergedTemplates.Add(Template.Key, Template.Value);
+					}
+				}
+
+				WriteToolTemplates(MergedTemplates, IntermediateDir);
+			}
+		}
+
+		private static void WriteToolTemplates(IReadOnlyDictionary<string, string> Templates, DirectoryReference Directory)
+		{
+			foreach (KeyValuePair<string, string> Template in Templates)
+			{
+				FileReference TemplateFile = FileReference.Combine(Directory, $"{Template.Key}.sn-dbs-tool.ini");
 				string TemplateText = Template.Value;
 
 				foreach (Nullable<DictionaryEntry> Variable in Environment.GetEnvironmentVariables(EnvironmentVariableTarget.Process))
 				{
 					if (Variable.HasValue)
 					{
-						TemplateText = TemplateText.Replace($"{{{Variable.Value.Key}}}", Variable.Value.Value!.ToString());
+						TemplateText = TemplateText.Replace($"{{{Variable.Value.Key}}}", Variable.Value.Value!.ToString(), StringComparison.Ordinal);
 					}
 				}
 
@@ -473,157 +634,5 @@ namespace UnrealBuildTool
 				return false;
 			}
 		}
-
-		/// <summary>
-		/// SN-DBS templates that are automatically included in the build.
-		/// </summary>
-		private static readonly IReadOnlyDictionary<string, string> BuiltInTemplates = new Dictionary<string, string>()
-		{
-			["cl-filter.exe"] = @"
-[tool]
-family=msvc
-vc_major_version=14
-use_surrogate=true
-force_synchronous_pdb_writes=true
-error_report_mode=prompt
-response_file_content_pattern=\s--\s"".*?cl\.exe""\s(.*)
-
-[group]
-server={VC_TOOLCHAIN_DIR}\mspdbsrv.exe
-
-[files]
-main=cl-filter.exe
-file01={VC_TOOLCHAIN_DIR}\c1.dll
-file02={VC_TOOLCHAIN_DIR}\c1xx.dll
-file03={VC_TOOLCHAIN_DIR}\c2.dll
-file04={VC_TOOLCHAIN_DIR}\mspdb140.dll
-file05={VC_TOOLCHAIN_DIR}\mspdbcore.dll
-file06={VC_TOOLCHAIN_DIR}\mspdbsrv.exe
-file07={VC_TOOLCHAIN_DIR}\mspft140.dll
-file08={VC_TOOLCHAIN_DIR}\vcmeta.dll
-file09={VC_TOOLCHAIN_DIR}\*\clui.dll
-file10={VC_TOOLCHAIN_DIR}\*\mspft140ui.dll
-file11={VC_TOOLCHAIN_DIR}\localespc.dll
-file12={VC_TOOLCHAIN_DIR}\cppcorecheck.dll
-file13={VC_TOOLCHAIN_DIR}\experimentalcppcorecheck.dll
-file14={VC_TOOLCHAIN_DIR}\espxengine.dll
-file15={VC_TOOLCHAIN_DIR}\c1.exe
-
-[output-file-patterns]
-outputfile01=\s*""([^ "",]+\.cpp\.txt)\""
-
-[output-file-rules]
-rule01=*\sqmcpp*.log|discard=true
-rule02=*\vctoolstelemetry*.dat|discard=true
-rule03=*\Microsoft\Windows\Temporary Internet Files\*|discard=true
-rule04=*\Microsoft\Windows\INetCache\*|discard=true
-
-[input-file-rules]
-rule01=*\sqmcpp*.log|ignore_transient_errors=true;ignore_unexpected_input=true
-rule02=*\vctoolstelemetry*.dat|ignore_transient_errors=true;ignore_unexpected_input=true
-rule03=*\Microsoft\Windows\Temporary Internet Files\*|ignore_transient_errors=true;ignore_unexpected_input=true
-rule04=*\Microsoft\Windows\INetCache\*|ignore_transient_errors=true;ignore_unexpected_input=true
-
-[system-file-filters]
-filter01=msvcr*.dll
-filter02=msvcp*.dll
-filter03=vcruntime140*.dll
-filter04=appcrt140*.dll
-filter05=desktopcrt140*.dll
-filter06=concrt140*.dll",
-			["cl.exe"] = @"
-[tool]
-family=msvc
-vc_major_version=14
-use_surrogate=true
-force_synchronous_pdb_writes=true
-error_report_mode=prompt
-
-[group]
-server={VC_TOOLCHAIN_DIR}\mspdbsrv.exe
-
-[files]
-main={VC_TOOLCHAIN_DIR}\cl.exe
-file01={VC_TOOLCHAIN_DIR}\c1.dll
-file02={VC_TOOLCHAIN_DIR}\c1xx.dll
-file03={VC_TOOLCHAIN_DIR}\c2.dll
-file04={VC_TOOLCHAIN_DIR}\mspdb140.dll
-file05={VC_TOOLCHAIN_DIR}\mspdbcore.dll
-file06={VC_TOOLCHAIN_DIR}\mspdbsrv.exe
-file07={VC_TOOLCHAIN_DIR}\mspft140.dll
-file08={VC_TOOLCHAIN_DIR}\vcmeta.dll
-file09={VC_TOOLCHAIN_DIR}\*\clui.dll
-file10={VC_TOOLCHAIN_DIR}\*\mspft140ui.dll
-file11={VC_TOOLCHAIN_DIR}\localespc.dll
-file12={VC_TOOLCHAIN_DIR}\cppcorecheck.dll
-file13={VC_TOOLCHAIN_DIR}\experimentalcppcorecheck.dll
-file14={VC_TOOLCHAIN_DIR}\espxengine.dll
-
-[output-file-patterns]
-outputfile01=\s*""([^ "",]+\.cpp\.txt\.json)\""
-
-[output-file-rules]
-rule01=*\sqmcpp*.log|discard=true
-rule02=*\vctoolstelemetry*.dat|discard=true
-rule03=*\Microsoft\Windows\Temporary Internet Files\*|discard=true
-rule04=*\Microsoft\Windows\INetCache\*|discard=true
-
-[input-file-rules]
-rule01=*\sqmcpp*.log|ignore_transient_errors=true;ignore_unexpected_input=true
-rule02=*\vctoolstelemetry*.dat|ignore_transient_errors=true;ignore_unexpected_input=true
-rule03=*\Microsoft\Windows\Temporary Internet Files\*|ignore_transient_errors=true;ignore_unexpected_input=true
-rule04=*\Microsoft\Windows\INetCache\*|ignore_transient_errors=true;ignore_unexpected_input=true
-
-[system-file-filters]
-filter01=msvcr*.dll
-filter02=msvcp*.dll
-filter03=vcruntime140*.dll
-filter04=appcrt140*.dll
-filter05=desktopcrt140*.dll
-filter06=concrt140*.dll",
-			["mspdbsrv.exe"] = @"
-[tool]
-use_cache=no
-
-[files]
-main={VC_TOOLCHAIN_DIR}\mspdbsrv.exe
-
-[openmp]
-omp=true
-omp_min_threads=1",
-			["clang++.exe"] = @"
-[tool]
-family=clang
-extensions=.c;.cc;.cpp;.cxx;.c++;.h;.hpp;.s;.asm
-adjacent_metadata_extensions=.pch;.gch;.pth;.o;.obj
-include_path01=..\include
-include_path02=..\include\c++\v1
-include_path03=..\lib\clang\*\include
-include_path04=%CPATH%;%C_INCLUDE_PATH%;%CPLUS_INCLUDE_PATH%
-
-[files]
-main=clang++.exe
-
-[include-path-patterns]
-include01=-(?:I|F|isystem|idirafter)[ \t]*(\""[^\""]+\""|[^ ]+)
-
-[additional-include-file-patterns]
-includefile01=--?include[ \t]*(\""[^\""]+\""|[^ ]+)
-
-[additional-input-file-patterns]
-inputfile01=--?(?:include-pch|fprofile-instr-use=|fprofile-sample-use=|fprofile-use=|fsanitize-ignorelist=)[ \t]*(\""[^\""]+\""|[^ ]+)
-
-[output-file-patterns]
-outputfile01=-o[ \t]*(\""[^\""]+\""|[^ ]+)
-
-[definition-patterns]
-definition01=-D[ \t]*""?([a-zA-Z_0-9]+)(?:[\s""]|$)()
-definition02=-D[ \t]*""?([a-zA-Z_0-9]+)=(?:\\""|<)(.+?)(?:\\""|>)
-definition03=-D[ \t]*""?([a-zA-Z_0-9]+)=((?!(?:\\""|<))[^ ""]*)
-
-[input-scanners]
-scanner01=c .*
-scanner02=assembler .s;.asm",
-		};
 	}
 }

@@ -31,6 +31,12 @@ bool FStanceModifier::HasGameplayTag(FGameplayTag TagToFind, bool bExactMatch) c
 	return TagToFind.MatchesTag(Mover_IsCrouching);
 }
 
+void FStanceModifier::GetGameplayTags(FGameplayTagContainer& InOutTags) const
+{
+	// TODO: Eventually add other stance tags here like prone
+	InOutTags.AddTag(Mover_IsCrouching);
+}
+
 void FStanceModifier::OnStart(UMoverComponent* MoverComp, const FMoverTimeStep& TimeStep, const FMoverSyncState& SyncState, const FMoverAuxStateContext& AuxState)
 {
 	if (UStanceSettings* StanceSettings = MoverComp->FindSharedSettings_Mutable<UStanceSettings>())
@@ -51,7 +57,7 @@ void FStanceModifier::OnStart(UMoverComponent* MoverComp, const FMoverTimeStep& 
 
 			// Prone isn't currently implemented
 			case EStanceMode::Prone:
-				UE_LOG(LogMover, Warning, TEXT("Stance got into prone stance - That stance is not currently implemented."));
+				UE_LOGF(LogMover, Warning, "Stance got into prone stance - That stance is not currently implemented.");
 				// TODO: returning here so we don't apply any bad state to actor in case prone was set. Eventually, the return should be removed once prone is implemented properly
 				DurationMs = 0;
 				return;
@@ -87,7 +93,7 @@ void FStanceModifier::OnPreMovement(UMoverComponent* MoverComp, const FMoverTime
 	// TODO: Prone isn't currently implemented - so we're just going to cancel the modifier if we got into that state
 	if (ActiveStance == EStanceMode::Prone)
 	{
-		UE_LOG(LogMover, Warning, TEXT("Stance got into prone stance - That stance is not currently implemented."));
+		UE_LOGF(LogMover, Warning, "Stance got into prone stance - That stance is not currently implemented.");
 		DurationMs = 0;
 	}
 }
@@ -200,7 +206,7 @@ void FStanceModifier::AdjustCapsule(UMoverComponent* MoverComp, float OldHalfHei
 			return;
 		}
 		
-		CapsuleComponent->SetCapsuleSize(CapsuleComponent->GetUnscaledCapsuleRadius(), NewHalfHeight);
+		CapsuleComponent->SetCapsuleSize(CapsuleComponent->GetUnscaledCapsuleRadius(), NewHalfHeight, false);
 	}
 
 	// update eye height on pawn
@@ -214,17 +220,16 @@ void FStanceModifier::AdjustCapsule(UMoverComponent* MoverComp, float OldHalfHei
 	const FVector VisualOffset = FVector::UpVector * (bExpanding ? -HalfHeightDifference : HalfHeightDifference);
 	
 	// Adjust location of capsule as setting it's size left it floating
-	if (!bExpanding || MoverComp->GetVelocity().Length() <= 0)
-	{
-		TSharedPtr<FTeleportEffect> TeleportEffect = MakeShared<FTeleportEffect>();
-		TeleportEffect->TargetLocation = MoverComp->GetUpdatedComponentTransform().GetLocation() + (CapsuleOffset);
-		MoverComp->QueueInstantMovementEffect(TeleportEffect);
-	}
+	TSharedPtr<FTeleportEffect> TeleportEffect = MakeShared<FTeleportEffect>();
+	TeleportEffect->TargetLocation = MoverComp->GetUpdatedComponentTransform().GetLocation() + (CapsuleOffset);
+	MoverComp->QueueInstantMovementEffect(TeleportEffect);
 	
 	// Add offset to visual component as the base location has changed
 	FTransform MoverVisualComponentOffset = MoverComp->GetBaseVisualComponentTransform();
 	MoverVisualComponentOffset.SetLocation(MoverVisualComponentOffset.GetLocation() + VisualOffset);
 	MoverComp->SetBaseVisualComponentTransform(MoverVisualComponentOffset);
+	
+	MoverComp->GetPrimaryVisualComponent()->SetRelativeLocation(MoverVisualComponentOffset.GetLocation(), false, nullptr, ETeleportType::TeleportPhysics);
 }
 
 void FStanceModifier::ApplyMovementSettings(UMoverComponent* MoverComp)
@@ -247,7 +252,7 @@ void FStanceModifier::ApplyMovementSettings(UMoverComponent* MoverComp)
 
 	// Prone isn't currently implemented properly so we're just doing nothing for now
 	case EStanceMode::Prone:
-		UE_LOG(LogMover, Warning, TEXT("Stance got into prone stance - That mode is not currently implemented fully."));
+		UE_LOGF(LogMover, Warning, "Stance got into prone stance - That mode is not currently implemented fully.");
 		break;
 	}
 }

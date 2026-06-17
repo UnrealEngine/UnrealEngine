@@ -69,7 +69,7 @@ namespace UE::ConcertInsightsVisualizer
 		}
 			
 		default:
-		UE_LOG(LogConcertInsights, Warning, TEXT("Unknown RouteId %d"), RouteId);
+		UE_LOGF(LogConcertInsights, Warning, "Unknown RouteId %d", RouteId);
 		}
 
 		return true;

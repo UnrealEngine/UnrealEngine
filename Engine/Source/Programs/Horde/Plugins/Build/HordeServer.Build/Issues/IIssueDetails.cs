@@ -31,6 +31,11 @@ namespace HordeServer.Issues
 		IUser? ResolvedBy { get; }
 
 		/// <summary>
+		/// The user that provided the root cause analysis
+		/// </summary>
+		IUser? RootCauseOwner { get; }
+
+		/// <summary>
 		/// List of spans for the issue
 		/// </summary>
 		IReadOnlyList<IIssueSpan> Spans { get; }

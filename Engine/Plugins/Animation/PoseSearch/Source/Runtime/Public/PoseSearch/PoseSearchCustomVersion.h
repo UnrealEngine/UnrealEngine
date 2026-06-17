@@ -21,6 +21,9 @@ struct FPoseSearchCustomVersion
 		// Added InterruptMode to posesearch debugger. This version matches the RouteId_MotionMatchingState3 event.
 		AddedInterruptModeToDebugger,
 
+		// Strip out disabled Pose Search Database animations during cook
+		StripOutDisabledDatabaseAnimationsDuringCook,
+
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,
 		LatestVersion = VersionPlusOne - 1

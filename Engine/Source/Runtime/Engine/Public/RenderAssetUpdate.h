@@ -130,16 +130,16 @@ public:
 
 	//****************** IRefCountedObject ****************/
 
-	FReturnedRefCountValue AddRef() const final override 
+	void AddRef() const final override 
 	{ 
-		return FReturnedRefCountValue{(uint32)NumRefs.Increment()};
+		NumRefs.Increment();
 	}
 
-	UE_API uint32 Release() const final override;
+	UE_API FReturnedRefCountValue Release() const final override;
 
-	uint32 GetRefCount() const final override
+	FReturnedRefCountValue GetRefCount() const final override
 	{
-		return (uint32)NumRefs.GetValue();
+		return FReturnedRefCountValue{ static_cast<uint32>(NumRefs.GetValue()) };
 	}
 
 protected:
@@ -229,6 +229,14 @@ protected:
 
 private:
 
+	/** Iterate calling internal tick as long as there is progress. */
+	ETaskState IterateInternalTick(EThreadType InCurrentThread, bool bWasAlreadyLocked);
+
+#if !UE_BUILD_SHIPPING
+	/** Iterate calling internal tick as long as there is progress with added profiling. */
+	ETaskState IterateInternalTickWithProfiling(EThreadType InCurrentThread, bool bWasAlreadyLocked);
+#endif
+
 	/** Ref couting **/
 	mutable FThreadSafeCounter NumRefs;
 };
@@ -288,7 +296,7 @@ protected:
 	}
 };
 
-void SuspendRenderAssetStreaming();
-void ResumeRenderAssetStreaming();
+ENGINE_API void SuspendRenderAssetStreaming();
+ENGINE_API void ResumeRenderAssetStreaming();
 
 #undef UE_API

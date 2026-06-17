@@ -6,6 +6,7 @@
 #include "AudioMixer.h"
 #include "AudioDevice.h"
 #include "Containers/MpscQueue.h"
+#include "Containers/SpscQueue.h"
 #include "Sound/SoundSubmix.h"
 #include "Sound/SoundGenerator.h"
 #include "DSP/BufferVectorOperations.h"
@@ -13,6 +14,11 @@
 #include "Quartz/AudioMixerClockManager.h"
 #include "UObject/GCObject.h"
 #include "UObject/StrongObjectPtr.h"
+
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+#include "DSP/EnvelopeFollower.h"
+#include "DSP/LKFSAnalyzer.h"
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
 
 // Forward Declarations
 class FOnSubmixEnvelopeBP;
@@ -35,12 +41,15 @@ enum class ERequiredSubmixes : uint8
 
 namespace Audio
 {
+	AUDIOMIXER_API extern int32 GRemoveSubmixesFromRoot;
+	
 	// Audio Namespace Forward Declarations
 	class FMixerSourceManager;
 	class FMixerSourceVoice;
 	class FMixerSubmix;
 	class FAudioFormatSettings;
 	class FAudioRenderScheduler;
+	class IAudioMixerGeneratorSource;
 
 	typedef TSharedPtr<FMixerSubmix, ESPMode::ThreadSafe> FMixerSubmixPtr;
 	typedef TWeakPtr<FMixerSubmix, ESPMode::ThreadSafe> FMixerSubmixWeakPtr;
@@ -194,12 +203,6 @@ namespace Audio
 		AUDIOMIXER_API virtual void RemoveSpectralAnalysisDelegate(USoundSubmix* InSubmix, const FOnSubmixSpectralAnalysisBP& OnSubmixSpectralAnalysisBP) override;
 
 		// Submix buffer listener callbacks
-		UE_DEPRECATED(5.4, "Use RegisterSubmixBufferListener version that requires a shared reference to a listener and provide explicit reference to a submix: use GetMainSubmixObject to register with the Main Output Submix (rather than nullptr for safety), and instantiate buffer listener via the shared pointer API.")
-		AUDIOMIXER_API virtual void RegisterSubmixBufferListener(ISubmixBufferListener* InSubmixBufferListener, USoundSubmix* InSubmix = nullptr) override;
-
-		UE_DEPRECATED(5.4, "Use UnregisterSubmixBufferListener version that requires a shared reference to a listener and provide explicit reference to a submix: use GetMainSubmixObject to unregister from the Main Output Submix (rather than nullptr for safety), and instantiate buffer listener via the shared pointer API.")
-		AUDIOMIXER_API virtual void UnregisterSubmixBufferListener(ISubmixBufferListener* InSubmixBufferListener, USoundSubmix* InSubmix = nullptr) override;
-
 		AUDIOMIXER_API virtual void RegisterSubmixBufferListener(TSharedRef<ISubmixBufferListener, ESPMode::ThreadSafe> InSubmixBufferListener, USoundSubmix& InSubmix) override;
 
 		// This is optional, and should only be used to manually unregister before the ISubmixBufferListener is getting destroyed
@@ -209,7 +212,7 @@ namespace Audio
 		AUDIOMIXER_API virtual FPatchOutputStrongPtr AddPatchForSubmix(uint32 InObjectId, float InPatchGain) override;
 
 		AUDIOMIXER_API virtual void FlushExtended(UWorld* WorldToFlush, bool bClearActivatedReverb);
-		AUDIOMIXER_API virtual void FlushAudioRenderingCommands(bool bPumpSynchronously = false) override;
+		AUDIOMIXER_API virtual void FlushAudioRenderingCommands(bool bPumpSynchronously = false, bool bRenderThreadStopped = false) override;
 
 		// Audio Device Properties
 		AUDIOMIXER_API virtual bool IsNonRealtime() const override;
@@ -358,10 +361,22 @@ namespace Audio
 		// Debug Commands
 		AUDIOMIXER_API void DrawSubmixes(FOutputDevice& InOutput, const TArray<FString>& InArgs) const;
 
+#if ENABLE_AUDIO_DEBUG
+		void UpdateSubmixDebugVolumes();
+#endif // ENABLE_AUDIO_DEBUG
+
+		bool UseRenderScheduler() const
+		{
+			return bUseRenderScheduler;
+		}
+
 		FAudioRenderScheduler& GetRenderScheduler() const
 		{
 			return *RenderScheduler;
 		}
+
+		UE_EXPERIMENTAL(5.8, "AudioMixer Generator Source API is experimental and likely to change.")
+		AUDIOMIXER_API TUniquePtr<IAudioMixerGeneratorSource> CreateGeneratorSource(ISoundGeneratorRef InGenerator);
 
 	protected:
 		AUDIOMIXER_API virtual void InitSoundSubmixes() override;
@@ -407,8 +422,20 @@ namespace Audio
 
 #if UE_AUDIO_PROFILERTRACE_ENABLED
 		void OnTraceStarted(FTraceAuxiliary::EConnectionType TraceType, const FString& TraceDestination);
+		void OnTraceStopped(FTraceAuxiliary::EConnectionType TraceType, const FString& TraceDestination);
+
+		void InitializeMainSubmixTruePeakEnvelopeFollower(int32 InSampleRate, int32 InNumChannels, int32 InNumSamples);
+		void InitializeMainSubmixLKFSAnalyzer(int32 InSampleRate, int32 InNumChannels);
+
+		void SendMainSubmixLoadedMessage();
+		void SendMainSubmixAlivePingMessage();
+
+		void UpdateAndSendMainSubmixTruePeakMaxValueMessage(const FAlignedFloatBuffer& InMainSubmixAudioBuffer);
+		void UpdateAndSendMainSubmixLKFSValuesMessage(const FAlignedFloatBuffer& InMainSubmixAudioBuffer);
+	
 		void SendSubmixesAlivePing();
 		void UpdateSubmixesAlivePingTime();
+		void SendSubmixesSendLevelTraceMessages();
 
 		void RegisterSubmixEnvelopeFollowerCVars();
 		void UnregisterSubmixEnvelopeFollowerCVars();
@@ -416,8 +443,17 @@ namespace Audio
 		void OnStartSubmixEnvelopeFollowerCVarChanged(IConsoleVariable* InStartSubmixEnvelopeFollowerCVar);
 		void OnStopSubmixEnvelopeFollowerCVarChanged(IConsoleVariable* InStopSubmixEnvelopeFollowerCVar);
 
-		void StartSubmixEnvelopeFollowerFromCVar(const FString& InSubmixName);
-		void StopSubmixEnvelopeFollowerFromCVar(const FString& InSubmixName);
+		void StartSubmixEnvelopeFollowing(const FMixerSubmixPtr& InSubmix);
+		void StopSubmixEnvelopeFollowing(const FMixerSubmixPtr& InSubmix);
+
+		void AutomaticallyStartSubmixEnvelopeFollowers();
+
+		void RegisterResetMainSubmixAnalyzersCmd();
+		void UnregisterResetMainSubmixAnalyzersCmd();
+
+		void OnResetMainSubmixAnalyzersCmdInvoked();
+
+		void ResetMainSubmixAnalyzers();
 #endif // UE_AUDIO_PROFILERTRACE_ENABLED
 
 		TArray<USoundSubmix*> RequiredSubmixes;
@@ -473,16 +509,20 @@ namespace Audio
 		// Contended between RegisterSoundSubmix/UnregisterSoundSubmix on the audio thread and OnProcessAudioStream on the audio mixer thread.
 		FCriticalSection EndpointSubmixesMutationLock;
 
+		/** Submix Buffer Listeners which are trying to listen to submixes which have not been registered yet */
+		TMap<FString, TMap<FString, TSharedRef<ISubmixBufferListener, ESPMode::ThreadSafe>>> PendingSubmixBufferListeners;
+		
 		/** Which submixes have been told to envelope follow with this audio device. */
 		TArray<USoundSubmix*> DelegateBoundSubmixes;
 
 		/** Queue of mixer source voices. */
-		TQueue<FMixerSourceVoice*> SourceVoices;
+		TSpscQueue<FMixerSourceVoice*> SourceVoices;
 
 		TMap<uint32, TArray<FSourceEffectChainEntry>> SourceEffectChainOverrides;
 
 		/** Scheduler responsible for launching rendering tasks */
 		TUniquePtr<FAudioRenderScheduler> RenderScheduler;
+		bool bUseRenderScheduler = true;
 
 		/** The mixer source manager. Should be cleaned up before the scheduler so dependencies can be removed correctly. */
 		TUniquePtr<FMixerSourceManager> SourceManager;
@@ -494,7 +534,7 @@ namespace Audio
 		mutable std::atomic<int32> AudioPlatformThreadId;
 
 		/** Command queue to send commands to audio render thread from game thread or audio thread. */
-		TQueue<TFunction<void()>> CommandQueue;
+		TMpscQueue<TFunction<void()>> CommandQueue;
 
 		/** MPSC command queue to send commands to the game thread */
 		TMpscQueue<TFunction<void()>> GameThreadCommandQueue;
@@ -502,8 +542,17 @@ namespace Audio
 		IAudioLinkFactory* AudioLinkFactory = nullptr;
 
 #if UE_AUDIO_PROFILERTRACE_ENABLED
+		TSet<uint32> SubmixesWithAutoEnvelopeFollowers;
+		TSet<FString> SubmixesWithCVarEnvelopeFollowers;
+
 		IConsoleVariable* StartSubmixEnvelopeFollowerCVar = nullptr;
 		IConsoleVariable* StopSubmixEnvelopeFollowerCVar  = nullptr;
+		IConsoleObject*   ResetMainSubmixAnalyzersCmd     = nullptr;
+
+		TUniquePtr<FEnvelopeFollower> MainSubmixTruePeakEnvelopeFollower;
+		FAlignedFloatBuffer MainSubmixTruePeakOutputEnvelope;
+
+		TUniquePtr<FLKFSAnalyzer> MainSubmixLKFSAnalyzer;
 
 		double SubmixesAlivePingTimeSec = 0.0;
 		static constexpr double SubmixesAlivePingWaitTimeSec = 1.0;
@@ -517,16 +566,13 @@ namespace Audio
 
 	public:
 
-		// Creates a queue for audio decode requests with a specific Id. Tasks
-		// created with this Id will not be started immediately upon creation,
-		// but will instead be queued up to await a start "kick" later.
+		UE_DEPRECATED(5.8, "Synchronized audio task queues are deprecated.")
 		AUDIOMIXER_API static void CreateSynchronizedAudioTaskQueue(AudioTaskQueueId QueueId);
 
-		// Destroys an audio decode task queue. Tasks currently queued up are 
-		// optionally started.
+		UE_DEPRECATED(5.8, "Synchronized audio task queues are deprecated.")
 		AUDIOMIXER_API static void DestroySynchronizedAudioTaskQueue(AudioTaskQueueId QueueId, bool RunCurrentQueue = false);
 
-		// "Kicks" all of the audio decode tasks currentlyt in the queue.
+		UE_DEPRECATED(5.8, "Synchronized audio task queues are deprecated.")
 		AUDIOMIXER_API static int KickQueuedTasks(AudioTaskQueueId QueueId);
 	};
 }

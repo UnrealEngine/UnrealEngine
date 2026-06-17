@@ -19,7 +19,9 @@ public:
 	FLensDistortionSceneViewExtension(const FAutoRegister& AutoRegister);
 
 	//~ Begin ISceneViewExtension interface	
+	virtual int32 GetPriority() const override;
 	virtual void PreRenderView_RenderThread(FRDGBuilder& GraphBuilder, FSceneView& InView) override;
+	virtual void SubscribeToPostProcessingPass(EPostProcessingPass PassId, const FSceneView& InView, FAfterPassCallbackDelegateArray& InOutPassCallbacks, bool bIsPassEnabled) override;
 	//~End ISceneVIewExtension interface
 
 	/** Render forward & inverse displacement maps and return the engine lens distortion LUT. */
@@ -27,10 +29,13 @@ public:
 
 public:
 	/** Update the distortion state and blending params for the input camera */
-	void UpdateDistortionState_AnyThread(ACameraActor* CameraActor, FDisplacementMapBlendingParams DistortionState, ULensDistortionModelHandlerBase* LensDistortionHandler = nullptr);
+	void UpdateDistortionState_AnyThread(ACameraActor* CameraActor, FDisplacementMapBlendingParams DistortionState, ULensDistortionModelHandlerBase* LensDistortionHandler, EDistortionRenderingMode InRenderingMode);
 
 	/** Returns true if any distortion state has been registered. */
 	CAMERACALIBRATIONCORE_API bool HasDistortionState_AnyThread() const;
+
+	/** Returns the registered distortion rendering mode for the given view actor, or unset if no proxy exists. */
+	CAMERACALIBRATIONCORE_API TOptional<EDistortionRenderingMode> GetRenderingMode_AnyThread(uint32 InViewActorID) const;
 
 	/** Remove the distortion state and blending params for the input camera */
 	void ClearDistortionState_AnyThread(ACameraActor* CameraActor);
@@ -54,7 +59,9 @@ private:
 	/** Recenters the specified distortion map within an overscanned map, filling the overscanned region with zeros */
 	void RecenterSTDisplacementMap_RenderThread(FRDGBuilder& GraphBuilder, const FRDGTextureRef& InDisplacementMap, float InOverscan, FRDGTextureRef& OutRecenteredDisplacementMap) const;
 	
-	
+	/** Post-process pass where we optionally apply the distortion material. */
+	FScreenPassTexture PostProcessPassAfterTonemap_RenderThread(FRDGBuilder& GraphBuilder, const FSceneView& InView, const FPostProcessMaterialInputs& Inputs, UMaterialInterface* LensDistortionMaterial);
+
 private:
 
 	struct FCameraDistortionProxy
@@ -63,6 +70,7 @@ private:
 		float CameraOverscan = 1.0f;
 		FCameraFilmbackSettings FilmbackSettings = {};
 		TWeakObjectPtr<ULensDistortionModelHandlerBase> LensDistortionHandler = nullptr;
+		EDistortionRenderingMode RenderingMode = EDistortionRenderingMode::Preferred;
 	};
 	/** Map of cameras to their associated distortion state and blending parameters, used to determine if and how displacement maps should be rendered for a specific view */
 	TMap<uint32, FCameraDistortionProxy> DistortionStateMap;

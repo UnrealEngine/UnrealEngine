@@ -3,7 +3,7 @@
 #include "MetaHumanCharacter.h"
 
 #include "MetaHumanCharacterCustomVersion.h"
-#include "MetaHumanCharacterInstance.h"
+#include "MetaHumanInstance.h"
 #include "MetaHumanCharacterLog.h"
 #include "MetaHumanCharacterPipelineSpecification.h"
 #include "MetaHumanCollection.h"
@@ -23,6 +23,14 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MetaHumanCharacter)
 
 #define LOCTEXT_NAMESPACE "MetaHumanCharacter"
+
+bool FMetaHumanCharacterAssetsSection::operator==(const FMetaHumanCharacterAssetsSection& Other) const
+{
+	return
+		(ContentDirectoryToMonitor.Path == Other.ContentDirectoryToMonitor.Path &&
+			SlotName == Other.SlotName &&
+			ClassesToFilter == Other.ClassesToFilter);
+}
 
 namespace UE::MetaHuman
 {
@@ -112,6 +120,15 @@ void UMetaHumanCharacter::PostInitProperties()
 	Super::PostInitProperties();
 
 	ConfigureCollection();
+
+	// Default AssemblySettings.NameOverride to the asset's name so that the Assembly
+	// tool's Name field is pre-populated on first open. This covers both newly created
+	// assets (via the factory) and any loaded asset that didn't yet have an override
+	// set. The RF_ClassDefaultObject guard skips the CDO.
+	if (!HasAnyFlags(RF_ClassDefaultObject) && AssemblySettings.NameOverride.IsEmpty())
+	{
+		AssemblySettings.NameOverride = GetName();
+	}
 }
 
 void UMetaHumanCharacter::PostLoad()
@@ -119,6 +136,21 @@ void UMetaHumanCharacter::PostLoad()
 	Super::PostLoad();
 
 	ConfigureCollection();
+}
+
+void UMetaHumanCharacter::PostRename(UObject* OldOuter, const FName OldName)
+{
+	Super::PostRename(OldOuter, OldName);
+
+	// Keep AssemblySettings.NameOverride in sync with the asset's name when the user
+	// renames the asset in the Content Browser. We only update the override if it was
+	// still tracking the previous asset name (or was empty); a user-customized override
+	// is preserved.
+	if (!HasAnyFlags(RF_ClassDefaultObject)
+		&& (AssemblySettings.NameOverride.IsEmpty() || AssemblySettings.NameOverride == OldName.ToString()))
+	{
+		AssemblySettings.NameOverride = GetName();
+	}
 }
 
 void UMetaHumanCharacter::PostEditChangeProperty(struct FPropertyChangedEvent& InPropertyChangedEvent)
@@ -180,6 +212,142 @@ void UMetaHumanCharacter::Serialize(FArchive& InAr)
 			TextureBulkDataPair.Value.Serialize(InAr, this);
 		}
 	}
+	
+	int32 NumTargetMeshKeys = BodyTargetPoseStateBulkData.Num();
+	if (InAr.IsSaving())
+	{
+		if (InAr.IsObjectReferenceCollector())
+		{
+			// MH-18823: Reference-rewriting archives mutate keys in place, rehash the map if anything changed. 
+			bool bNeedsRehash = false;
+			for (TPair<FMetaHumanCharacterTargetMeshKey, TUniquePtr<UE::Serialization::FEditorBulkData>>& Pair : BodyTargetPoseStateBulkData)
+			{
+				const FMetaHumanCharacterTargetMeshKey BeforeSerialization = Pair.Key;
+				InAr << Pair.Key;
+				bNeedsRehash |= !(Pair.Key == BeforeSerialization);
+			}
+
+			if (bNeedsRehash)
+			{
+				TMap<FMetaHumanCharacterTargetMeshKey, TUniquePtr<UE::Serialization::FEditorBulkData>> Rehashed;
+				Rehashed.Reserve(BodyTargetPoseStateBulkData.Num());
+				for (TPair<FMetaHumanCharacterTargetMeshKey, TUniquePtr<UE::Serialization::FEditorBulkData>>& Pair : BodyTargetPoseStateBulkData)
+				{
+					Rehashed.Add(MoveTemp(Pair.Key), MoveTemp(Pair.Value));
+				}
+				BodyTargetPoseStateBulkData = MoveTemp(Rehashed);
+			}
+		}
+		else
+		{
+			TArray<FMetaHumanCharacterTargetMeshKey> TargetMeshKeys;
+			BodyTargetPoseStateBulkData.GetKeys(TargetMeshKeys);
+			TargetMeshKeys.Sort();
+
+			InAr << NumTargetMeshKeys;
+
+			for (FMetaHumanCharacterTargetMeshKey& TargetMeshKey : TargetMeshKeys)
+			{
+				InAr << TargetMeshKey;
+
+				if (TUniquePtr<UE::Serialization::FEditorBulkData>& BulkDataPtr = BodyTargetPoseStateBulkData.FindChecked(TargetMeshKey))
+				{
+					BulkDataPtr->Serialize(InAr, this);
+				}
+			}
+		}
+	}
+	else if (InAr.IsLoading() && InAr.CustomVer(FMetaHumanCharacterCustomVersion::GUID) >= FMetaHumanCharacterCustomVersion::BodyTargetPoseStatesSerialized)
+	{
+		// Load posed target states
+		InAr << NumTargetMeshKeys;
+		
+		constexpr int32 MaxTargetMeshKeys = 1024;        
+        if (NumTargetMeshKeys < 0 || NumTargetMeshKeys > MaxTargetMeshKeys)
+        {
+        	UE_LOGFMT(LogMetaHumanCharacter, Error, "Invalid number of target states {} loaded from serialized character data: {}", NumTargetMeshKeys, *GetPathName());
+            InAr.SetError();
+            return;
+        }
+		
+		BodyTargetPoseStateBulkData.Empty(NumTargetMeshKeys);
+		
+		for (int32 i = 0; i < NumTargetMeshKeys; ++i)
+		{
+			FMetaHumanCharacterTargetMeshKey TargetMeshKey;
+			InAr << TargetMeshKey;
+		
+			TUniquePtr<UE::Serialization::FEditorBulkData>& BulkData = BodyTargetPoseStateBulkData.FindOrAdd(TargetMeshKey);
+			if (!BulkData)
+			{
+				BulkData = MakeUnique<UE::Serialization::FEditorBulkData>();
+			}			
+			BulkData->Serialize(InAr, this);
+		}
+	}
+
+	if (InAr.IsSaving())
+	{
+		if (InAr.IsObjectReferenceCollector())
+		{
+			// See note above on BodyTargetPoseStateBulkData (MH-18823).
+			bool bNeedsRehash = false;
+			for (TPair<FMetaHumanCharacterTargetMeshKey, TArray<float>>& Pair : FaceModelCoefficientsAtTargetPoseMap)
+			{
+				const FMetaHumanCharacterTargetMeshKey BeforeSerialization = Pair.Key;
+				InAr << Pair.Key;
+				bNeedsRehash |= !(Pair.Key == BeforeSerialization);
+			}
+
+			if (bNeedsRehash)
+			{
+				TMap<FMetaHumanCharacterTargetMeshKey, TArray<float>> Rehashed;
+				Rehashed.Reserve(FaceModelCoefficientsAtTargetPoseMap.Num());
+				for (TPair<FMetaHumanCharacterTargetMeshKey, TArray<float>>& Pair : FaceModelCoefficientsAtTargetPoseMap)
+				{
+					Rehashed.Add(MoveTemp(Pair.Key), MoveTemp(Pair.Value));
+				}
+				FaceModelCoefficientsAtTargetPoseMap = MoveTemp(Rehashed);
+			}
+		}
+		else
+		{
+			TArray<FMetaHumanCharacterTargetMeshKey> TargetMeshKeys;
+			FaceModelCoefficientsAtTargetPoseMap.GetKeys(TargetMeshKeys);
+			TargetMeshKeys.Sort();
+
+			int32 NumKeys = TargetMeshKeys.Num();
+			InAr << NumKeys;
+
+			for (FMetaHumanCharacterTargetMeshKey& TargetMeshKey : TargetMeshKeys)
+			{
+				InAr << TargetMeshKey;
+				InAr << FaceModelCoefficientsAtTargetPoseMap[TargetMeshKey];
+			}
+		}
+	}
+	else if (InAr.IsLoading() && InAr.CustomVer(FMetaHumanCharacterCustomVersion::GUID) >= FMetaHumanCharacterCustomVersion::FaceModelCoefficientsAtTargetPoseSerialized)
+	{
+		FaceModelCoefficientsAtTargetPoseMap.Empty();
+
+		int32 NumKeys = 0;
+		InAr << NumKeys;
+
+		constexpr int32 MaxKeys = 1024;
+		if (NumKeys < 0 || NumKeys > MaxKeys)
+		{
+			UE_LOGFMT(LogMetaHumanCharacter, Error, "Invalid number of face model coefficient entries {} loaded from serialized character data: {}", NumKeys, *GetPathName());
+			InAr.SetError();
+			return;
+		}
+
+		for (int32 i = 0; i < NumKeys; ++i)
+		{
+			FMetaHumanCharacterTargetMeshKey TargetMeshKey;
+			InAr << TargetMeshKey;
+			InAr << FaceModelCoefficientsAtTargetPoseMap.FindOrAdd(TargetMeshKey);
+		}
+	}
 }
 
 bool UMetaHumanCharacter::IsCharacterValid() const
@@ -237,9 +405,47 @@ void UMetaHumanCharacter::SetBodyStateData(const FSharedBuffer& InBodyStateData)
 	UE::MetaHuman::CompressAndUpdateBulkData(BodyStateBulkData, InBodyStateData, this);
 }
 
+void UMetaHumanCharacter::SetBodyTargetPoseStateData(const FMetaHumanCharacterTargetMeshKey& InTargetMeshKey, const FSharedBuffer& InBodyStateData)
+{
+	TUniquePtr<UE::Serialization::FEditorBulkData>& BulkData = BodyTargetPoseStateBulkData.FindOrAdd(InTargetMeshKey);;
+	if (!BulkData)
+	{
+		BulkData = MakeUnique<UE::Serialization::FEditorBulkData>();
+	}
+	
+	UE::MetaHuman::CompressAndUpdateBulkData(*BulkData, InBodyStateData, this);
+}
+
+void UMetaHumanCharacter::SetTargetFaceModelCoefficients(const FMetaHumanCharacterTargetMeshKey& InTargetMeshKey, const TArray<float>& InCoefficients)
+{
+	FaceModelCoefficientsAtTargetPoseMap.FindOrAdd(InTargetMeshKey) = InCoefficients;
+}
+
+TArray<float> UMetaHumanCharacter::GetTargetFaceModelCoefficients(const FMetaHumanCharacterTargetMeshKey& InTargetMeshKey) const
+{
+	if (const TArray<float>* Coefficients = FaceModelCoefficientsAtTargetPoseMap.Find(InTargetMeshKey))
+	{
+		return *Coefficients;
+	}
+	return {};
+}
+
 FSharedBuffer UMetaHumanCharacter::GetBodyStateData() const
 {
 	return UE::MetaHuman::GetBufferBulkData(BodyStateBulkData);
+}
+
+FSharedBuffer UMetaHumanCharacter::GetBodyTargetPoseStateData(const FMetaHumanCharacterTargetMeshKey& InTargetMeshKey) const
+{
+	FSharedBuffer OutBuffer;
+	if (BodyTargetPoseStateBulkData.Contains(InTargetMeshKey))
+	{
+		if (const TUniquePtr<UE::Serialization::FEditorBulkData>& BulkData = BodyTargetPoseStateBulkData[InTargetMeshKey])
+		{
+			OutBuffer = UE::MetaHuman::GetBufferBulkData(*BulkData);
+		}
+	}
+	return OutBuffer;
 }
 
 void UMetaHumanCharacter::SetBodyDNABuffer(TConstArrayView<uint8> InBodyDNABuffer)

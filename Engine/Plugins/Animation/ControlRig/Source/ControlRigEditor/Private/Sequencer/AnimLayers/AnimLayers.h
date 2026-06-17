@@ -236,6 +236,7 @@ class UAnimLayer : public UObject
 	GENERATED_UCLASS_BODY()
 public:
 	UAnimLayer() {};
+	virtual void PostLoad() override;
 
 	void GetAnimLayerObjects(FAnimLayerObjects& InLayerObjects) const;
 	void GetSections(TArray<UMovieSceneSection*>& OutSections) const;
@@ -280,6 +281,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "State")
 	bool RemoveSelectedInSequencer();
 
+	UFUNCTION(BlueprintCallable, Category = "State")
+	void SelectWeightChannel(bool bClearSelection);
+
+	int32 GetAnimLayerIndex() const { return LayerIndex; }
 	bool RemoveAnimLayerItem(UObject* InObject);
 	void SetSelectedInList(const FAnimLayersScopedSelection& ScopedSelection, bool bInValue);
 	bool GetSelectedInList() const { return bIsSelectedInList; }
@@ -292,6 +297,12 @@ public:
 	//function to make sure we have Guids stored on the anim layers now so we can correctly keep track of spawned actors.
 	void UpdateSceneObjectorGuidsForItems(ISequencer* InSequencer);
 
+	/** Sets sequencer selection for this layer's currently selected controls */
+	void ApplyControlSelectionToSequencer(bool bSelect = true) const;
+	
+	/** Returns true if the layer has sections that match the current editor selection */
+	bool HasSectionsInCurrentEditorSelection() const;
+
 private:
 
 	UPROPERTY(VisibleAnywhere, Category = "Data")
@@ -303,6 +314,10 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<UAnimLayerWeightProxy> WeightProxy;
 	
+	//cache of index in layer array
+	UPROPERTY()
+	int32 LayerIndex = INDEX_NONE;
+
 	void SetSectionToKey() const;
 
 	//static helper functions
@@ -325,6 +340,7 @@ public:
 	virtual void PostEditUndo() override;
 #endif
 	virtual bool IsEditorOnly() const override { return true; }
+	virtual void PostLoad() override;
 
 	UPROPERTY(BlueprintReadWrite, Category = Layers)
 	TArray<TObjectPtr<UAnimLayer>> AnimLayers;
@@ -340,11 +356,12 @@ public:
 	bool MergeAnimLayers(TSharedPtr<ISequencer>& InSequencerPtr, const TArray<int32>& Indices, const FMergeAnimLayerSettings* InSettings);
 	bool SetPassthroughKey(ISequencer* InSequencer, int32 Index);
 	bool SetKey(ISequencer* InSequencer, int32 Index);
-
+	bool ReorderAnimLayers(ISequencer* InSequencer, int32 OldIndex, int32 NewIndex);
 	//will always blend to base for now
 	bool AdjustmentBlendLayers(ISequencer* InSequencer, int32 LayerIndex);
 
-	bool IsTrackOnSelectedLayer(const UMovieSceneTrack* InTrack)const; 
+	bool IsTrackOnSelectedLayer(const UMovieSceneTrack* InTrack)const;
+	
 	TArray<UMovieSceneSection*> GetSelectedLayerSections() const;
 
 	//Get
@@ -367,7 +384,13 @@ private:
 	FAnimLayerListChanged OnAnimLayerListChanged;
 	void AddBaseLayer();
 	bool SetKeyValueOrPassthrough(ISequencer* InSequencer, int32 Index, bool bJustValue);
-
+	//Set the anim layer index values, if bResetSectionOrders is true we will also go through and make sure the sections are
+	//also in order
+	void SetAnimLayerIndices(bool bResetSectionOrders);
+	//get set of tracks and their sections for each anim layer
+	void GetTracksAndSections(TMap<UMovieSceneTrack*, TArray<TPair<UAnimLayer*, UMovieSceneSection*>>>& OutTracksAndOrderedSections);
+	//setup track information (name, mute state etc), for sections on the track per anim layer
+	void SetTrackRowForSections(const TMap<UMovieSceneTrack*, TArray<TPair<UAnimLayer*, UMovieSceneSection*>>>& TracksAndOrderedSections);
 	/** A delegate broadcast when the selected layer sections changed */
 	FSimpleMulticastDelegate OnSelectionChanged;
 
@@ -376,7 +399,6 @@ public:
 
 	static void SetUpSectionDefaults(ISequencer* SequencerPtr, UAnimLayer* Layer, UMovieSceneTrack* InTrack, UMovieSceneSection* InSection, FMovieSceneFloatChannel* FloatChannel);
 	static void SetUpControlRigSection(UMovieSceneControlRigParameterSection* InSection, TArray<FName>& ControlNames);
-
 };
 
 /** A scope in which selection can occur in anim layers. Raises OnSelectionChanged when destructed. */

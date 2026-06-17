@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "RigVMModel/RigVMBuildData.h"
-#include "RigVMAsset.h"
+#include "RigVMEditorAsset.h"
 #include "RigVMBlueprintGeneratedClass.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "RigVMModel/RigVMFunctionLibrary.h"
@@ -15,49 +15,22 @@
 #include "Subsystems/EditorAssetSubsystem.h"
 #endif
 
+#include "AssetToolsModule.h"
+#include "IAssetTools.h"
+#include "Misc/NamePermissionList.h"
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigVMBuildData)
 
 static const FLazyName FunctionReferenceNodeDataName = TEXT("FunctionReferenceNodeData");
+static const FLazyName PublicFunctionsPropertyName = TEXT("PublicGraphFunctions");
 
 // When the object system has been completely loaded, collect all the references between RigVM graphs 
 static FDelayedAutoRegisterHelper GRigVMBuildDataSingletonHelper(EDelayedRegisterRunPhase::EndOfEngineInit, []() -> void
 {
 	URigVMBuildData::Get()->InitializeIfNeeded();
+	FAssetToolsModule* AssetToolsModule = FModuleManager::GetModulePtr<FAssetToolsModule>("AssetTools");
+	AssetToolsModule->Get().GetFolderPermissionList()->OnFilterChanged().AddLambda([](){ URigVMBuildData::Get()->Reset(); });
 });
-
-FRigVMReferenceNodeData::FRigVMReferenceNodeData(URigVMFunctionReferenceNode* InReferenceNode)
-{
-	check(InReferenceNode);
-	ReferenceNodePtr = TSoftObjectPtr<URigVMFunctionReferenceNode>(InReferenceNode);
-	ReferenceNodePath = ReferenceNodePtr.ToString();
-	ReferencedFunctionIdentifier = InReferenceNode->GetReferencedFunctionHeader().LibraryPointer;
-}
-
-TSoftObjectPtr<URigVMFunctionReferenceNode> FRigVMReferenceNodeData::GetReferenceNodeObjectPath()
-{
-	if(ReferenceNodePtr.IsNull())
-	{
-		ReferenceNodePtr = TSoftObjectPtr<URigVMFunctionReferenceNode>(FSoftObjectPath(ReferenceNodePath));
-	}
-	return ReferenceNodePtr;
-}
-
-URigVMFunctionReferenceNode* FRigVMReferenceNodeData::GetReferenceNode()
-{
-	if(ReferenceNodePtr.IsNull())
-	{
-		ReferenceNodePtr = TSoftObjectPtr<URigVMFunctionReferenceNode>(FSoftObjectPath(ReferenceNodePath));
-	}
-	if(!ReferenceNodePtr.IsValid())
-	{
-		ReferenceNodePtr.LoadSynchronous();
-	}
-	if(ReferenceNodePtr.IsValid())
-	{
-		return ReferenceNodePtr.Get();
-	}
-	return nullptr;
-}
 
 bool URigVMBuildData::bInitialized = false; 
 
@@ -73,18 +46,10 @@ TArray<UClass*> URigVMBuildData::FindAllRigVMAssetClasses()
 	TArray<UClass*> ImplementedClasses;
 	for (TObjectIterator<UClass> ClassIterator; ClassIterator; ++ClassIterator)
 	{
-		if (ClassIterator->ImplementsInterface(URigVMClientHost::StaticClass()))
+		if (ClassIterator->ImplementsInterface(URigVMClientHost::StaticClass()) ||
+			ClassIterator->ImplementsInterface(URigVMGraphFunctionHost::StaticClass()))
 		{
 			ImplementedClasses.AddUnique(*ClassIterator);
-
-			UObject* CDO = ClassIterator->GetDefaultObject();
-			if(const FRigVMAssetInterfacePtr BlueprintCDO = CDO)
-			{
-				if(UClass* GeneratedClass = BlueprintCDO->GetRigVMGeneratedClass())
-				{
-					ImplementedClasses.AddUnique(GeneratedClass);
-				}
-			}
 		}
 	}
 	return ImplementedClasses;
@@ -100,7 +65,8 @@ void URigVMBuildData::SetupRigVMGraphFunctionPointers()
 	{
 		const FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
 		TArray<FAssetData> Assets;
-		AssetRegistryModule.GetRegistry().GetAssetsByPath(*InObjectPath.ToString(), Assets, true);
+		FString AssetPath = InObjectPath.GetLongPackageName();
+		AssetRegistryModule.GetRegistry().GetAssetsByPackageName(*AssetPath, Assets, true);
 		if(!Assets.IsEmpty())
 		{
 			const FString FunctionNameString = InFunctionName.ToString();
@@ -179,8 +145,8 @@ void URigVMBuildData::TearDownRigVMGraphFunctionPointers()
 TArray<FRigVMGraphFunctionHeader> URigVMBuildData::GetFunctionHeadersForAsset(const FAssetData& InAssetData)
 {
 	TArray<FRigVMGraphFunctionHeader> Result;
-	if (!InAssetData.GetClass()->ImplementsInterface(URigVMAssetInterface::StaticClass()) &&
-		!InAssetData.IsInstanceOf(URigVMBlueprintGeneratedClass::StaticClass()))
+	if (!InAssetData.GetClass()->ImplementsInterface(URigVMRuntimeAssetInterface::StaticClass()) &&
+		!InAssetData.GetClass()->ImplementsInterface(URigVMEditorAssetInterface::StaticClass()))
 	{
 		return Result;
 	}
@@ -193,9 +159,9 @@ TArray<FRigVMGraphFunctionHeader> URigVMBuildData::GetFunctionHeadersForAsset(co
 		TScriptInterface<IRigVMGraphFunctionHost> GeneratedClass = AssetObject;
 		if (!GeneratedClass)
 		{
-			if (FRigVMAssetInterfacePtr RigVMBlueprint = AssetObject)
+			if (TScriptInterface<IRigVMClientHost> Client = AssetObject)
 			{
-				GeneratedClass = RigVMBlueprint->GetRigVMGeneratedClass();
+				GeneratedClass = Client->GetRigVMGraphFunctionHost();
 			}
 		}
 
@@ -240,6 +206,8 @@ URigVMBuildData* URigVMBuildData::Get()
 				TEXT("RigVMBuildData"), 
 				RF_Transient));
 	}
+	
+	sBuildData->InitializeIfNeeded();
 	return sBuildData.Get();
 
 }
@@ -250,41 +218,47 @@ void URigVMBuildData::InitializeIfNeeded()
 	{
 		return;
 	}
+	bInitialized = true;
 
 	TArray<UClass*> ImplementedClasses = FindAllRigVMAssetClasses();
 
+	const FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
+	IAssetTools& AssetTools = IAssetTools::Get();
+	
 	// Loop the classes
 	for (UClass* Class : ImplementedClasses)
 	{
-		const FArrayProperty* ReferenceNodeDataProperty =
-		   CastField<FArrayProperty>(Class->FindPropertyByName(FunctionReferenceNodeDataName));
-		if(ReferenceNodeDataProperty)
+		// find all assets of this class in the project
+		TArray<FAssetData> AssetDatas;
+		FARFilter AssetFilter;
+		AssetFilter.ClassPaths.Add(Class->GetClassPathName());
+		AssetRegistryModule.Get().GetAssets(AssetFilter, AssetDatas);
+
+		// loop over all found assets
+		for(const FAssetData& AssetData : AssetDatas)
 		{
-			const FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
-
-			// find all assets of this class in the project
-			TArray<FAssetData> AssetDatas;
-			FARFilter AssetFilter;
-			AssetFilter.ClassPaths.Add(Class->GetClassPathName());
-			AssetRegistryModule.Get().GetAssets(AssetFilter, AssetDatas);
-
-			// loop over all found assets
-			for(const FAssetData& AssetData : AssetDatas)
+			// In UEFN, there are some assets that are not visible, and should not be registered
+			if (!AssetTools.IsAssetVisible(AssetData))
 			{
-				RegisterReferencesFromAsset(AssetData);
+				continue;
 			}
+			
+			RegisterReferencesFromAsset(AssetData);
+			RegisterPublicFunctionsFromAsset(AssetData);
 		}
 	}
 	
-	const FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
-    AssetRegistryModule.Get().OnAssetAdded().AddStatic(&URigVMBuildData::RegisterReferencesFromAsset);
-	
-	bInitialized = true;
+	AssetRegistryModule.Get().OnAssetAdded().AddStatic(&URigVMBuildData::RegisterReferencesFromAsset);
+	AssetRegistryModule.Get().OnAssetAdded().AddStatic(&URigVMBuildData::RegisterPublicFunctionsFromAsset);
 }
 
 void URigVMBuildData::RegisterReferencesFromAsset(const FAssetData& InAssetData)
 {
 	URigVMBuildData* BuildData = URigVMBuildData::Get();
+
+	// EditorOnlyCollect prevents the cooker from treating these tag-parsed soft paths as
+	// EInstigator::StartupSoftObjectPath references that bypass cook exclusion.
+	FSoftObjectPathSerializationScope EditorOnlyScope(ESoftObjectPathCollectType::EditorOnlyCollect);
 
 	// It's faster to check for a key directly then trying to get the class
 	FAssetDataTagMapSharedView::FFindTagResult FoundValue = InAssetData.TagsAndValues.FindTag(FunctionReferenceNodeDataName);
@@ -308,19 +282,54 @@ void URigVMBuildData::RegisterReferencesFromAsset(const FAssetData& InAssetData)
 				ReferenceNodeDataProperty->ImportText_Direct(*ReferenceNodeDataString, &ReferenceNodeDatas, nullptr, EPropertyPortFlags::PPF_None);	
 				for(FRigVMReferenceNodeData& ReferenceNodeData : ReferenceNodeDatas)
 				{
+					const TSoftObjectPtr<URigVMFunctionReferenceNode> NodePath = TSoftObjectPtr<URigVMFunctionReferenceNode>(FSoftObjectPath(ReferenceNodeData.ReferenceNodePath));
 					if (ReferenceNodeData.ReferencedFunctionIdentifier.GetNodeSoftPath().IsValid())
 					{
-						BuildData->RegisterFunctionReference(ReferenceNodeData.ReferencedFunctionIdentifier, ReferenceNodeData.GetReferenceNodeObjectPath());
+						BuildData->RegisterFunctionReference(ReferenceNodeData.ReferencedFunctionIdentifier, NodePath);
 					}
 					else if (ReferenceNodeData.ReferencedHeader_DEPRECATED.IsValid())
 					{
-						BuildData->RegisterFunctionReference(ReferenceNodeData.ReferencedHeader_DEPRECATED.LibraryPointer, ReferenceNodeData.GetReferenceNodeObjectPath());
+						BuildData->RegisterFunctionReference(ReferenceNodeData.ReferencedHeader_DEPRECATED.LibraryPointer, NodePath);
 					}
 					else if (!ReferenceNodeData.ReferencedFunctionPath_DEPRECATED.IsEmpty())
 					{
 						BuildData->RegisterFunctionReference(ReferenceNodeData);
 					}
 				}
+			}
+		}
+	}
+}
+
+void URigVMBuildData::RegisterPublicFunctionsFromAsset(const FAssetData& InAssetData)
+{
+	URigVMBuildData* BuildData = URigVMBuildData::Get();
+
+	// EditorOnlyCollect prevents the cooker from treating these tag-parsed soft paths as
+	// EInstigator::StartupSoftObjectPath references that bypass cook exclusion.
+	FSoftObjectPathSerializationScope EditorOnlyScope(ESoftObjectPathCollectType::EditorOnlyCollect);
+
+	// It's faster to check for a key directly then trying to get the class
+	FAssetDataTagMapSharedView::FFindTagResult FoundValue = InAssetData.TagsAndValues.FindTag(PublicFunctionsPropertyName);
+
+	if (FoundValue.IsSet())
+	{
+		// Do not rely on a class property to find the PublicHeaders, the RigVMBlueprintGeneratedClass actually does not contain that property
+		const FArrayProperty* PublicFunctionsProperty = CastField<FArrayProperty>(FRigVMGraphFunctionHeaderArray::StaticStruct()->FindPropertyByName(TEXT("Headers")));
+		if(PublicFunctionsProperty)
+		{
+			const FString PublicHeadersString = FoundValue.AsString();
+			if(PublicHeadersString.IsEmpty())
+			{
+				return;
+			}
+
+			// See if it has reference node data, and register the references
+			TArray<FRigVMGraphFunctionHeader> PublicHeaders;
+			PublicFunctionsProperty->ImportText_Direct(*PublicHeadersString, &PublicHeaders, nullptr, EPropertyPortFlags::PPF_None);
+			for(const FRigVMGraphFunctionHeader& Header : PublicHeaders)
+			{
+				BuildData->RegisterPublicFunction(Header.LibraryPointer, Header);
 			}
 		}
 	}
@@ -410,7 +419,8 @@ void URigVMBuildData::RegisterFunctionReference(FRigVMReferenceNodeData InRefere
 {
 	if (InReferenceNodeData.ReferencedFunctionIdentifier.GetNodeSoftPath().IsValid())
 	{
-		return RegisterFunctionReference(InReferenceNodeData.ReferencedFunctionIdentifier, InReferenceNodeData.GetReferenceNodeObjectPath());
+		const TSoftObjectPtr<URigVMFunctionReferenceNode> NodePath = TSoftObjectPtr<URigVMFunctionReferenceNode>(FSoftObjectPath(InReferenceNodeData.ReferenceNodePath));
+		return RegisterFunctionReference(InReferenceNodeData.ReferencedFunctionIdentifier, NodePath);
 	}
 
 	if (!InReferenceNodeData.ReferencedFunctionIdentifier.GetNodeSoftPath().IsValid())
@@ -434,7 +444,8 @@ void URigVMBuildData::RegisterFunctionReference(FRigVMReferenceNodeData InRefere
 	{
 		if (Pair.Key.GetLibraryNodePath() == LibraryNodePath)
 		{
-			Pair.Value.FunctionReferences.Add(InReferenceNodeData.GetReferenceNodeObjectPath());
+			const TSoftObjectPtr<URigVMFunctionReferenceNode> NodePath = TSoftObjectPtr<URigVMFunctionReferenceNode>(FSoftObjectPath(InReferenceNodeData.ReferenceNodePath));
+			Pair.Value.FunctionReferences.Add(NodePath);
 			bFound = true;
 			break;
 		}
@@ -446,10 +457,11 @@ void URigVMBuildData::RegisterFunctionReference(FRigVMReferenceNodeData InRefere
 		FRigVMGraphFunctionIdentifier Pointer(nullptr, LibraryNodePath);
 		if (LibraryNodePtr.IsValid())
 		{
-			Pointer.HostObject = Cast<UObject>(LibraryNodePtr.Get()->GetFunctionHeader().GetFunctionHost());
+			Pointer.HostObject = Cast<UObject>(LibraryNodePtr.Get()->GetFunctionHeader().GetFunctionHostObject().GetObject());
 		}
 		FRigVMFunctionReferenceArray RefArray;
-		RefArray.FunctionReferences.Add(InReferenceNodeData.GetReferenceNodeObjectPath());
+		const TSoftObjectPtr<URigVMFunctionReferenceNode> NodePath = TSoftObjectPtr<URigVMFunctionReferenceNode>(FSoftObjectPath(InReferenceNodeData.ReferenceNodePath));
+		RefArray.FunctionReferences.Add(NodePath);
 		GraphFunctionReferences.Add(Pointer, RefArray);
 	}
 }
@@ -524,19 +536,54 @@ void URigVMBuildData::ClearInvalidReferences()
 	}
 }
 
+void URigVMBuildData::RegisterPublicFunction(const FRigVMGraphFunctionIdentifier& InFunction, const FRigVMGraphFunctionHeader& InHeader)
+{
+	PublicGraphFunctions.FindOrAdd(InFunction) = InHeader;
+}
+
+void URigVMBuildData::UnregisterPublicFunction(const FRigVMGraphFunctionIdentifier& InFunction)
+{
+	PublicGraphFunctions.Remove(InFunction);
+}
+
+void URigVMBuildData::UpdatePublicFunctionHeader(const FRigVMGraphFunctionIdentifier& InFunction, const FRigVMGraphFunctionHeader& InHeader)
+{
+	if (FRigVMGraphFunctionHeader* Value = PublicGraphFunctions.Find(InFunction))
+	{
+		*Value = InHeader;
+	}
+}
+
+const FRigVMGraphFunctionHeader& URigVMBuildData::FindFunctionHeader(const FRigVMGraphFunctionIdentifier& InFunction)
+{
+	if (const FRigVMGraphFunctionHeader* Header = PublicGraphFunctions.Find(InFunction))
+	{
+		return *Header;
+	}
+	
+	static const FRigVMGraphFunctionHeader EmptyHeader;
+	return EmptyHeader;
+}
+
 TArray<FRigVMVariantRef> URigVMBuildData::GatherAllFunctionVariantRefs() const
 {
 	TArray<FRigVMVariantRef> Result;
 	const FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
+	IAssetTools& AssetTools = IAssetTools::Get();
 	TArray<FAssetData> Assets;
 	FARFilter AssetFilter;
-	AssetFilter.ClassPaths.Add(URigVMAssetInterface::StaticClass()->GetClassPathName());
-	AssetFilter.ClassPaths.Add(URigVMBlueprintGeneratedClass::StaticClass()->GetClassPathName());
+	AssetFilter.ClassPaths.Add(URigVMEditorAssetInterface::StaticClass()->GetClassPathName());
+	AssetFilter.ClassPaths.Add(URigVMRuntimeAssetInterface::StaticClass()->GetClassPathName());
 	AssetFilter.bRecursiveClasses = true;
 	AssetRegistryModule.Get().GetAssets(AssetFilter, Assets);
 
 	for (const FAssetData& Asset : Assets)
 	{
+		if (!AssetTools.IsAssetVisible(Asset))
+		{
+			continue;
+		}
+		
 		if(Asset.IsAssetLoaded())
 		{
 			if(const IRigVMClientHost* ClientHost = Cast<IRigVMClientHost>(Asset.GetAsset()))
@@ -620,7 +667,7 @@ FRigVMVariantRef URigVMBuildData::CreateFunctionVariant(const FRigVMGraphFunctio
 	{
 		if(URigVMFunctionLibrary* FunctionLibrary = Cast<URigVMFunctionLibrary>(LibraryNode->GetGraph()))
 		{
-			if(IRigVMAssetInterface* RigVMBlueprint = FunctionLibrary->GetImplementingOuter<IRigVMAssetInterface>())
+			if(IRigVMEditorAssetInterface* RigVMBlueprint = FunctionLibrary->GetImplementingOuter<IRigVMEditorAssetInterface>())
 			{
 				if(URigVMController* Controller = RigVMBlueprint->GetOrCreateController(FunctionLibrary))
 				{
@@ -641,7 +688,9 @@ TArray<FRigVMVariantRef> URigVMBuildData::GatherAllAssetVariantRefs() const
 	const FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
 	TArray<FAssetData> Assets;
 	FARFilter AssetFilter;
-	AssetFilter.ClassPaths.Add(URigVMAssetInterface::StaticClass()->GetClassPathName());
+	AssetFilter.ClassPaths.Add(URigVMEditorAssetInterface::StaticClass()->GetClassPathName());
+	AssetFilter.ClassPaths.Add(URigVMRuntimeAssetInterface::StaticClass()->GetClassPathName());
+	AssetFilter.ClassPaths.Add(URigVMBlueprintGeneratedClass::StaticClass()->GetClassPathName());
 	AssetFilter.bRecursiveClasses = true;
 	AssetRegistryModule.Get().GetAssets(AssetFilter, Assets);
 
@@ -698,7 +747,7 @@ FRigVMVariantRef URigVMBuildData::CreateAssetVariant(const FAssetData& InAssetDa
 	
 	if(UObject* DuplicatedAsset = EditorAssetSubsystem->DuplicateAsset(SourcePackageLongName, DestinationPackageLongName))
 	{
-		if(FRigVMAssetInterfacePtr RigVMBlueprint = DuplicatedAsset)
+		if(FRigVMEditorAssetInterfacePtr RigVMBlueprint = DuplicatedAsset)
 		{
 			// since we duplicated the asset the variant guid will be the same too,
 			// but to be sure we'll run the join code path as well.
@@ -725,13 +774,17 @@ FRigVMVariantRef URigVMBuildData::GetVariantRefForAsset(const FAssetData& InAsse
 	FRigVMVariant AssetVariant;
 	if(InAssetData.IsAssetLoaded())
 	{
-		if(const IRigVMAssetInterface* Blueprint = Cast<IRigVMAssetInterface>(InAssetData.GetAsset()))
+		if(const IRigVMRuntimeAssetInterface* RuntimeAsset = Cast<IRigVMRuntimeAssetInterface>(InAssetData.GetAsset()))
 		{
-			AssetVariant = Blueprint->GetAssetVariant();
+			AssetVariant = RuntimeAsset->GetAssetVariant();
+		}
+		else if(const IRigVMEditorAssetInterface* EditorAsset = Cast<IRigVMEditorAssetInterface>(InAssetData.GetAsset()))
+		{
+			AssetVariant = EditorAsset->GetAssetVariant();
 		}
 	}
-		
-	if (!AssetVariant.Guid.IsValid())
+
+	if (!AssetVariant.IsValid())
 	{
 		static const FName AssetVariantPropertyName = TEXT("AssetVariant");
 		const FProperty* AssetVariantProperty = CastField<FProperty>(InAssetData.GetClass()->FindPropertyByName(AssetVariantPropertyName));
@@ -761,9 +814,9 @@ FRigVMVariantRef URigVMBuildData::SplitVariantFromSet(const FRigVMVariantRef& In
 	if(Result.IsValid())
 	{
 		FAssetData AssetData = GetAssetDataForVariant(Result);
-		if (AssetData.GetClass()->ImplementsInterface(URigVMAssetInterface::StaticClass()))
+		if (AssetData.GetClass()->ImplementsInterface(URigVMEditorAssetInterface::StaticClass()))
 		{
-			FRigVMAssetInterfacePtr RigVMBlueprint(AssetData.GetAsset());
+			FRigVMEditorAssetInterfacePtr RigVMBlueprint(AssetData.GetAsset());
 			if(UObject* Subject = InVariantRef.ObjectPath.TryLoad())
 			{
 				if(Subject == RigVMBlueprint->GetObject())
@@ -798,9 +851,9 @@ FRigVMVariantRef URigVMBuildData::JoinVariantSet(const FRigVMVariantRef& InVaria
 	if(Result.IsValid() && InGuid.IsValid())
 	{
 		FAssetData AssetData = GetAssetDataForVariant(Result);
-		if (AssetData.GetClass()->ImplementsInterface(URigVMAssetInterface::StaticClass()))
+		if (AssetData.GetClass()->ImplementsInterface(URigVMEditorAssetInterface::StaticClass()))
 		{
-			FRigVMAssetInterfacePtr RigVMBlueprint = AssetData.GetAsset();
+			FRigVMEditorAssetInterfacePtr RigVMBlueprint = AssetData.GetAsset();
 			if(UObject* Subject = InVariantRef.ObjectPath.TryLoad())
 			{
 				if(Subject == RigVMBlueprint->GetObject())
@@ -836,86 +889,57 @@ TArray<FRigVMGraphFunctionIdentifier> URigVMBuildData::GetAllFunctionIdentifiers
 	static const FName PublicGraphFunctionsName = TEXT("PublicGraphFunctions");
 	TArray<FRigVMGraphFunctionIdentifier> Identifiers;
 	TArray<UClass*> ImplementedClasses = FindAllRigVMAssetClasses();
-
-	const FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
-
-	// find all assets of this class in the project
-	TArray<FAssetData> AssetDatas;
-	FARFilter AssetFilter;
-	for(const UClass* Class : ImplementedClasses)
+	
+	PublicGraphFunctions.GetKeys(Identifiers);
+	
+	// If looking also for private functions, look at all loaded assets
+	if (!bOnlyPublic)
 	{
-		AssetFilter.ClassPaths.AddUnique(Class->GetClassPathName());
-	}
-	AssetRegistryModule.Get().GetAssets(AssetFilter, AssetDatas);
+		const FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
+		IAssetTools& AssetTools = IAssetTools::Get();
 
-	// loop over all found assets
-	TSet<FName> PackagesProcessed;
-	for(const FAssetData& AssetData : AssetDatas)
-	{
-		// Avoid duplication
-		if (PackagesProcessed.Contains(AssetData.PackageName))
+		// find all assets of this class in the project
+		TArray<FAssetData> AssetDatas;
+		FARFilter AssetFilter;
+		AssetFilter.bRecursiveClasses = true;
+		for(const UClass* Class : ImplementedClasses)
 		{
-			continue;
+			AssetFilter.ClassPaths.AddUnique(Class->GetClassPathName());
 		}
-		PackagesProcessed.Add(AssetData.PackageName);
+		AssetRegistryModule.Get().GetAssets(AssetFilter, AssetDatas);
 
-		if(AssetData.IsAssetLoaded())
+		// loop over all found assets
+		TSet<FName> PackagesProcessed;
+		for(const FAssetData& AssetData : AssetDatas)
 		{
-			IRigVMGraphFunctionHost* FunctionHost = Cast<IRigVMGraphFunctionHost>(AssetData.GetAsset());
-			if(FunctionHost == nullptr)
+			// Avoid duplication
+			if (PackagesProcessed.Contains(AssetData.PackageName))
 			{
-				if(IRigVMClientHost* ClientHost = Cast<IRigVMClientHost>(AssetData.GetAsset()))
-				{
-					FunctionHost = ClientHost->GetRigVMGraphFunctionHost().GetInterface();
-				}
+				continue;
 			}
-			if(FunctionHost)
+			PackagesProcessed.Add(AssetData.PackageName);
+			
+
+			if(AssetData.IsAssetLoaded() && AssetTools.IsAssetVisible(AssetData))
 			{
-				if(const FRigVMGraphFunctionStore* Store = FunctionHost->GetRigVMGraphFunctionStore())
+				IRigVMGraphFunctionHost* FunctionHost = Cast<IRigVMGraphFunctionHost>(AssetData.GetAsset());
+				if(FunctionHost == nullptr)
 				{
-					for(const FRigVMGraphFunctionData& Data : Store->PublicFunctions)
+					if(IRigVMClientHost* ClientHost = Cast<IRigVMClientHost>(AssetData.GetAsset()))
 					{
-						Identifiers.Add(Data.Header.LibraryPointer);
+						FunctionHost = ClientHost->GetRigVMGraphFunctionHost().GetInterface();
 					}
-					if(!bOnlyPublic)
+				}
+				if(FunctionHost)
+				{
+					if(const FRigVMGraphFunctionStore* Store = FunctionHost->GetRigVMGraphFunctionStore())
 					{
+						// At this point we only care about private functions, the public functions of the project have already been added
 						for(const FRigVMGraphFunctionData& Data : Store->PrivateFunctions)
 						{
 							Identifiers.Add(Data.Header.LibraryPointer);
 						}
 					}
-					continue;
-				}
-			}
-		}
-
-		FString PublicGraphFunctionsString = AssetData.GetTagValueRef<FString>(PublicGraphFunctionsName);
-		if (PublicGraphFunctionsString.IsEmpty())
-		{
-			PublicGraphFunctionsString = AssetData.GetTagValueRef<FString>(PublicGraphFunctionsName);
-		}
-		if (!PublicGraphFunctionsString.IsEmpty())
-		{
-			const FArrayProperty* Property = CastField<FArrayProperty>(AssetData.GetClass()->FindPropertyByName(PublicGraphFunctionsName));
-			if (Property)
-			{
-				TArray<FRigVMGraphFunctionHeader> PublicFunctions;
-				Property->ImportText_Direct(*PublicGraphFunctionsString, &PublicFunctions, nullptr, EPropertyPortFlags::PPF_None);
-				for(const FRigVMGraphFunctionHeader& PublicFunction : PublicFunctions)
-				{
-					Identifiers.Add(PublicFunction.LibraryPointer);
-				}
-			}
-			else
-			{
-				const FString& HeadersString = PublicGraphFunctionsString;
-				const FArrayProperty* HeadersArrayProperty = CastField<FArrayProperty>(FRigVMGraphFunctionHeaderArray::StaticStruct()->FindPropertyByName(TEXT("Headers")));
-				TArray<FRigVMGraphFunctionHeader> PublicFunctions;
-				HeadersArrayProperty->ImportText_Direct(*HeadersString, &PublicFunctions, nullptr, EPropertyPortFlags::PPF_None);
-		
-				for(const FRigVMGraphFunctionHeader& PublicFunction : PublicFunctions)
-				{
-					Identifiers.Add(PublicFunction.LibraryPointer);
 				}
 			}
 		}
@@ -951,6 +975,13 @@ FRigVMFunctionReferenceArray URigVMBuildData::GetAllFunctionReferences() const
 		FunctionReferences.FunctionReferences.Append(FunctionReferenceInfo.Value.FunctionReferences);
 	}
 	return FunctionReferences;
+}
+
+void URigVMBuildData::Reset()
+{
+	bInitialized = false;
+	GraphFunctionReferences.Reset();
+	PublicGraphFunctions.Reset();
 }
 
 

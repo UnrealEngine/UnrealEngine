@@ -94,26 +94,32 @@ bool FPropertyBindingPath::UpdateSegments(const UStruct* BaseStruct, FString* Ou
 
 bool FPropertyBindingPath::UpdateSegmentsFromValue(const FPropertyBindingDataView BaseValueView, FString* OutError)
 {
-	TArray<FPropertyBindingPathIndirection> Indirections;
-	if (!ResolveIndirectionsWithValue(BaseValueView, Indirections, OutError, /*bHandleRedirects*/true))
+	TArray<FPropertyBindingPathIndirection, TInlineAllocator<16>> Indirections;
+	if (ResolveIndirectionsWithValue(BaseValueView, Indirections, OutError, /*bHandleRedirects*/true))
 	{
-		return false;
+		UpdateSegmentsFromIndirections(Indirections);
+		return true;
 	}
+	
+	return false;
+}
 
+void FPropertyBindingPath::UpdateSegmentsFromIndirections(const TConstArrayView<FPropertyBindingPathIndirection>& Indirections)
+{
 	for (const FPropertyBindingPathIndirection& Indirection : Indirections)
 	{
 		FPropertyBindingPathSegment& Segment = Segments[Indirection.PathSegmentIndex];
 
 		if (Indirection.InstanceStruct != nullptr)
 		{
-			UE_CLOG(Indirection.InstanceStruct != Segment.GetInstanceStruct(), LogPropertyBindingUtils, Verbose
-				, TEXT("Updating instanced struct for segment '%s' in path '%s' from '%s' to '%s'")
+			UE_CLOGF(Indirection.InstanceStruct != Segment.GetInstanceStruct(), LogPropertyBindingUtils, Verbose
+				, "Updating instanced struct for segment '%ls' in path '%ls' from '%ls' to '%ls'"
 				, *Segment.GetName().ToString(), *ToString(), *GetNameSafe(Segment.GetInstanceStruct()), *GetNameSafe(Indirection.InstanceStruct));
 			Segment.SetInstanceStruct(Indirection.InstanceStruct, Indirection.GetAccessType());
 		}
 		else
 		{
-			UE_CLOG(Segment.GetInstanceStruct(), LogPropertyBindingUtils, Verbose, TEXT("Clearing instanced struct for segment '%s' in path '%s'")
+			UE_CLOGF(Segment.GetInstanceStruct(), LogPropertyBindingUtils, Verbose, "Clearing instanced struct for segment '%ls' in path '%ls'"
 				, *Segment.GetName().ToString(), *ToString());
 			Segment.SetInstanceStruct(nullptr, EPropertyBindingPropertyAccessType::Unset);
 		}
@@ -123,15 +129,61 @@ bool FPropertyBindingPath::UpdateSegmentsFromValue(const FPropertyBindingDataVie
 			Segment.SetName(Indirection.GetRedirectedName());
 		}
 		Segment.SetPropertyGuid(Indirection.GetPropertyGuid());
+		if (!Indirection.GetDisplayName().IsNone())
+		{
+			Segment.SetDisplayName(Indirection.GetDisplayName());
+		}
 #endif
 	}
+}
 
-	return true;
+bool FPropertyBindingPath::ContainsAnyStruct(TConstArrayView<const UStruct*> InStructs) const
+{
+	for (const FPropertyBindingPathSegment& Segment : Segments)
+	{
+		if (InStructs.Contains(Segment.GetInstanceStruct()))
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
+bool FPropertyBindingPath::ContainsAnyStruct(TConstArrayView<const UStruct*> InStructs, const UStruct* BaseStruct) const
+{
+	return ContainsAnyStructWithValue(InStructs, FPropertyBindingDataView(BaseStruct, nullptr));
+}
+
+bool FPropertyBindingPath::ContainsAnyStructWithValue(TConstArrayView<const UStruct*> InStructs, const FPropertyBindingDataView BaseValueView) const
+{
+	constexpr bool bHandleRedirects = true;
+	constexpr FString* Error = nullptr;
+	// Check for any of the structs found so far even if it failed to resolve
+	constexpr bool bResetIndirectionsIfFailed = false;
+
+	TArray<FPropertyBindingPathIndirection, TInlineAllocator<16>> Indirections;
+	ResolveIndirectionsWithValue(BaseValueView, Indirections, Error, bHandleRedirects, bResetIndirectionsIfFailed);
+
+	return IndirectionsContainAnyStruct(InStructs, Indirections);
+}
+
+bool FPropertyBindingPath::IndirectionsContainAnyStruct(TConstArrayView<const UStruct*> InStructs, const TConstArrayView<FPropertyBindingPathIndirection> Indirections)
+{
+	for (const FPropertyBindingPathIndirection& Indirection : Indirections)
+	{
+		if (InStructs.Contains(Indirection.GetInstanceStruct()) || InStructs.Contains(Indirection.GetContainerStruct()))
+		{
+			return true;
+		}
+	}
+
+	return false;
 }
 
 FString FPropertyBindingPath::ToString(const int32 HighlightedSegment, const TCHAR* HighlightPrefix, const TCHAR* HighlightPostfix, const bool bOutputInstances, const int32 FirstSegment) const
 {
-	FStringBuilderBase Result;
+	TStringBuilder<256> Result;
 	for (TEnumerateRef<const FPropertyBindingPathSegment> Segment : EnumerateRange(TConstArrayView<FPropertyBindingPathSegment>(Segments).Mid(FMath::Max(FirstSegment, 0))))
 	{
 		if (Segment.GetIndex() > 0)
@@ -151,19 +203,9 @@ FString FPropertyBindingPath::ToString(const int32 HighlightedSegment, const TCH
 		}
 
 #if WITH_EDITORONLY_DATA
-		const UStruct* ParentInstanceStruct = Segment.GetIndex() > 0 ? Segments[Segment.GetIndex() - 1].GetInstanceStruct() : nullptr;
-		if (const UUserDefinedStruct* ParentUserDefinedStruct = Cast<const UUserDefinedStruct>(ParentInstanceStruct))
+		if (!Segment->GetDisplayName().IsNone())
 		{
-			// Find friendly names for UDS properties (the property name itself has hash in it). 
-			const FString FriendlyName = FStructureEditorUtils::GetVariableFriendlyName(ParentUserDefinedStruct, Segment->GetPropertyGuid());
-			if (!FriendlyName.IsEmpty())
-			{
-				Result << FriendlyName;
-			}
-			else
-			{
-				Result << Segment->GetName();
-			}
+			Result << Segment->GetDisplayName();
 		}
 		else
 #endif // WITH_EDITORONLY_DATA
@@ -183,7 +225,7 @@ FString FPropertyBindingPath::ToString(const int32 HighlightedSegment, const TCH
 			Result << HighlightPostfix;
 		}
 	}
-	return Result.ToString();
+	return FString(Result);
 }
 
 bool FPropertyBindingPath::Includes(const FPropertyBindingPath& Other) const
@@ -227,20 +269,30 @@ bool FPropertyBindingPath::Includes(const FPropertyBindingPath& Other) const
 	return true;
 }
 
-bool FPropertyBindingPath::ResolveIndirections(const UStruct* BaseStruct, TArray<FPropertyBindingPathIndirection>& OutIndirections, FString* OutError, bool bHandleRedirects) const
+bool FPropertyBindingPath::ResolveIndirections(const UStruct* BaseStruct, TArray<FPropertyBindingPathIndirection>& OutIndirections, FString* OutError, bool bHandleRedirects, bool bResetIndirectionsIfFailed) const
 {
-	return ResolveIndirectionsWithValue(FPropertyBindingDataView(BaseStruct, nullptr), OutIndirections, OutError, bHandleRedirects);
+	return ResolveIndirectionsWithValue(FPropertyBindingDataView(BaseStruct, nullptr), OutIndirections, OutError, bHandleRedirects, bResetIndirectionsIfFailed);
 }
 
 bool FPropertyBindingPath::ResolveIndirections(const UStruct* BaseStruct,
-	TArray<FPropertyBindingPathIndirection, TInlineAllocator<16>>& OutIndirections, FString* OutError, bool bHandleRedirects) const
+	TArray<FPropertyBindingPathIndirection, TInlineAllocator<16>>& OutIndirections, FString* OutError, bool bHandleRedirects, bool bResetIndirectionsIfFailed) const
 {
-	return ResolveIndirectionsWithValue(FPropertyBindingDataView(BaseStruct, nullptr), OutIndirections, OutError, bHandleRedirects);
+	return ResolveIndirectionsWithValue(FPropertyBindingDataView(BaseStruct, nullptr), OutIndirections, OutError, bHandleRedirects, bResetIndirectionsIfFailed);
 }
 
 template<typename Allocator>
-bool FPropertyBindingPath::ResolveIndirectionsWithValue(const FPropertyBindingDataView BaseValueView, TArray<FPropertyBindingPathIndirection, Allocator>& OutIndirections, FString* OutError, bool bHandleRedirects) const
+bool FPropertyBindingPath::ResolveIndirectionsWithValue(const FPropertyBindingDataView BaseValueView, TArray<FPropertyBindingPathIndirection, Allocator>& OutIndirections, FString* OutError, bool bHandleRedirects, bool bResetIndirectionsIfFailed) const
 {
+	auto GetAuthoritativeStruct = [](const UStruct* InStruct)->const UStruct*
+		{
+			if (const UClass* Class = Cast<UClass>(InStruct))
+			{
+				return Class->GetAuthoritativeClass();
+			}
+
+			return InStruct;
+		};
+
 	OutIndirections.Reset();
 	if (OutError)
 	{
@@ -265,96 +317,85 @@ bool FPropertyBindingPath::ResolveIndirectionsWithValue(const FPropertyBindingDa
 				*OutError = FString::Printf(TEXT("Malformed path '%s'."),
 					*ToString(Segment.GetIndex(), TEXT("<"), TEXT(">")));
 			}
-			OutIndirections.Reset();
+
+			if (bResetIndirectionsIfFailed)
+			{
+				OutIndirections.Reset();
+			}
+			else
+			{
+				// A binding path Foo.Bar.X becomes invalid when variable X doesn't exist anymore. Add a dummy indirection to indicate the segment index of X.
+				FPropertyBindingPathIndirection& DummyIndirection = OutIndirections.Emplace_GetRef();
+				DummyIndirection.PathSegmentIndex = Segment.GetIndex();
+			}
+
 			return false;
 		}
 
-		const FProperty* Property = CurrentStruct->FindPropertyByName(Segment->GetName());
+		FName PropertyName = Segment->GetName();
+		const FProperty* Property = CurrentStruct->FindPropertyByName(PropertyName);
 		const bool bWithValue = CurrentAddress != nullptr;
 
 #if WITH_EDITORONLY_DATA
+		FName DisplayName = Segment->GetDisplayName();
 		FName RedirectedName;
 		FGuid PropertyGuid = Segment->GetPropertyGuid();
 
 		// Try to fix the path in editor.
 		if (bHandleRedirects)
 		{
-			
-			// Check if there's a core redirect for it.
-			if (!Property)
+			if (!Property && PropertyGuid.IsValid())
 			{
-				// Try to match by property ID (Blueprint or User Defined Struct).
-				if (Segment->GetPropertyGuid().IsValid())
+				// Try to match by property ID (Blueprint, User Defined Struct, PropertyBag).
+				if (CurrentStruct->ArePropertyGuidsAvailable())
 				{
-					if (const UBlueprintGeneratedClass* BlueprintClass = Cast<UBlueprintGeneratedClass>(CurrentStruct))
+					const FName NewName = CurrentStruct->FindPropertyNameFromGuid(PropertyGuid);
+					if (!NewName.IsNone() && NewName != PropertyName)
 					{
-						if (const FName* Name = BlueprintClass->PropertyGuids.FindKey(Segment->GetPropertyGuid()))
-						{
-							RedirectedName = *Name;
-							Property = CurrentStruct->FindPropertyByName(RedirectedName);
-						}
-					}
-					else if (const UUserDefinedStruct* UserDefinedStruct = Cast<UUserDefinedStruct>(CurrentStruct))
-					{
-						if (FProperty* FoundProperty = FStructureEditorUtils::GetPropertyByGuid(UserDefinedStruct, Segment->GetPropertyGuid()))
-						{
-							RedirectedName = FoundProperty->GetFName();
-							Property = FoundProperty;
-						}
-					}
-					else if (const UPropertyBag* PropertyBag = Cast<UPropertyBag>(CurrentStruct))
-					{
-						if (const FPropertyBagPropertyDesc* Desc = PropertyBag->FindPropertyDescByID(Segment->GetPropertyGuid()))
-						{
-							if (Desc->CachedProperty)
-							{
-								RedirectedName = Desc->CachedProperty->GetFName();
-								Property = Desc->CachedProperty;
-							}
-						}
-					}
-				}
-				else
-				{
-					// Try core redirect
-					const FCoreRedirectObjectName OldPropertyName(Segment->GetName(), CurrentStruct->GetFName(), *CurrentStruct->GetOutermost()->GetPathName());
-					const FCoreRedirectObjectName NewPropertyName = FCoreRedirects::GetRedirectedName(ECoreRedirectFlags::Type_Property, OldPropertyName);
-					if (OldPropertyName != NewPropertyName)
-					{
-						// Cached the result for later use.
-						RedirectedName = NewPropertyName.ObjectName;
-
-						Property = CurrentStruct->FindPropertyByName(RedirectedName);
+						RedirectedName = NewName;
+						PropertyName = NewName;
+						Property = CurrentStruct->FindPropertyByName(PropertyName);
 					}
 				}
 			}
 
-			// Update PropertyGuid 
-			if (Property)
+			// Check if there's a core redirect for it.
+			if (!Property)
 			{
-				const FName PropertyName = !RedirectedName.IsNone() ? RedirectedName : Segment->GetName();
-				if (const UBlueprintGeneratedClass* BlueprintClass = Cast<UBlueprintGeneratedClass>(CurrentStruct))
+				// Try core redirect
+				for (const UStruct* CheckStruct : CurrentStruct->GetSuperStructIterator())
 				{
-					if (const FGuid* VarGuid = BlueprintClass->PropertyGuids.Find(PropertyName))
+					const FName NewPropertyName = FProperty::FindRedirectedPropertyName(CheckStruct, PropertyName);
+					if (!NewPropertyName.IsNone())
 					{
-						PropertyGuid = *VarGuid;
-					}
-				}
-				else if (const UUserDefinedStruct* UserDefinedStruct = Cast<UUserDefinedStruct>(CurrentStruct))
-				{
-					// Parse Guid from UDS property name.
-					PropertyGuid = FStructureEditorUtils::GetGuidFromPropertyName(PropertyName);
-				}
-				else if (const UPropertyBag* PropertyBag = Cast<UPropertyBag>(CurrentStruct))
-				{
-					if (const FPropertyBagPropertyDesc* Desc = PropertyBag->FindPropertyDescByPropertyName(PropertyName))
-					{
-						PropertyGuid = Desc->ID;
+						// Cached the result for later use.
+						RedirectedName = NewPropertyName;
+						PropertyName = RedirectedName;
+						Property = CurrentStruct->FindPropertyByName(PropertyName);
+						break;
 					}
 				}
 			}
 		}
 #endif // WITH_EDITORONLY_DATA
+
+		// Check if it has a custom name
+		if (!Property)
+		{
+			Property = CurrentStruct->CustomFindProperty(PropertyName);
+
+#if WITH_EDITORONLY_DATA
+			if(!Property && !DisplayName.IsNone())
+			{
+				Property = CurrentStruct->CustomFindProperty(DisplayName);
+			}
+#endif // WITH_EDITORONLY_DATA
+
+			if (Property)
+			{
+				PropertyName = Property->GetFName();
+			}
+		}
 
 		if (!Property)
 		{
@@ -364,9 +405,31 @@ bool FPropertyBindingPath::ResolveIndirectionsWithValue(const FPropertyBindingDa
 					*ToString(Segment.GetIndex(), TEXT("<"), TEXT(">")),
 					CurrentStruct->GetPrefixCPP(), *CurrentStruct->GetName(), *Segment->GetName().ToString());
 			}
-			OutIndirections.Reset();
+
+			if (bResetIndirectionsIfFailed)
+			{
+				OutIndirections.Reset();
+			}
+			else
+			{
+				// A binding path Foo.Bar.X becomes invalid when variable X doesn't exist anymore. Add a dummy indirection to indicate the container struct Bar even X is invalid.
+				FPropertyBindingPathIndirection& DummyIndirection = OutIndirections.Emplace_GetRef();
+				DummyIndirection.ContainerStruct = CurrentStruct;
+				DummyIndirection.ContainerAddress = CurrentAddress;
+				DummyIndirection.PathSegmentIndex = Segment.GetIndex();
+			}
+
 			return false;
 		}
+
+#if WITH_EDITORONLY_DATA
+		// Update PropertyGuid
+		if (bHandleRedirects && CurrentStruct->ArePropertyGuidsAvailable())
+		{
+			PropertyGuid = CurrentStruct->FindPropertyGuidFromName(PropertyName);
+		}
+		DisplayName = FName(Property->GetDisplayNameText().ToString());
+#endif // WITH_EDITORONLY_DATA
 
 		const FArrayProperty* ArrayProperty = CastField<FArrayProperty>(Property);
 		int ArrayIndex = INDEX_NONE;
@@ -388,8 +451,9 @@ bool FPropertyBindingPath::ResolveIndirectionsWithValue(const FPropertyBindingDa
 #if WITH_EDITORONLY_DATA
 			Indirection.RedirectedName = RedirectedName;
 			Indirection.PropertyGuid = PropertyGuid;
+			Indirection.DisplayName = DisplayName;
 #endif
-			
+
 			ArrayIndex = INDEX_NONE;
 			Offset = 0;
 			Property = ArrayProperty->Inner;
@@ -404,7 +468,12 @@ bool FPropertyBindingPath::ResolveIndirectionsWithValue(const FPropertyBindingDa
 						*OutError = FString::Printf(TEXT("Index %d out of range (num elements %d) trying to access dynamic array '%s'."),
 							Segment->GetArrayIndex(), Helper.Num(), *ToString(Segment.GetIndex(), TEXT("<"), TEXT(">")));
 					}
-					OutIndirections.Reset();
+
+					if (bResetIndirectionsIfFailed)
+					{
+						OutIndirections.Reset();
+					}
+
 					return false;
 				}
 				CurrentAddress = Helper.GetRawPtr(Segment->GetArrayIndex());
@@ -426,7 +495,12 @@ bool FPropertyBindingPath::ResolveIndirectionsWithValue(const FPropertyBindingDa
 						*OutError = FString::Printf(TEXT("Index %d out of range %d trying to access static array '%s'."),
 							Segment->GetArrayIndex(), Property->ArrayDim, *ToString(Segment.GetIndex(), TEXT("<"), TEXT(">")));
 					}
-					OutIndirections.Reset();
+
+					if (bResetIndirectionsIfFailed)
+					{
+						OutIndirections.Reset();
+					}
+
 					return false;
 				}
 				Offset = Property->GetOffset_ForInternal() + Property->GetElementSize() * FMath::Max(0, Segment->GetArrayIndex());
@@ -446,6 +520,7 @@ bool FPropertyBindingPath::ResolveIndirectionsWithValue(const FPropertyBindingDa
 #if WITH_EDITORONLY_DATA
 		Indirection.RedirectedName = RedirectedName;
 		Indirection.PropertyGuid = PropertyGuid;
+		Indirection.DisplayName = DisplayName;
 #endif
 		const bool bLastSegment = Segment.GetIndex() == (Segments.Num() - 1);
 
@@ -459,7 +534,7 @@ bool FPropertyBindingPath::ResolveIndirectionsWithValue(const FPropertyBindingDa
 					// The property path is pointing into the instanced struct, it must be present.
 					// @TODO:	We could potentially check the BaseStruct metadata in editor (for similar behavior as objects)
 					//			Omitting for now to have matching functionality in editor and runtime.
-					auto SetStructInstanceIndirection = [this, &CurrentAddress, &CurrentStruct, &Indirection, &OutError, &OutIndirections]
+					auto SetStructInstanceIndirection = [&GetAuthoritativeStruct, this, bResetIndirectionsIfFailed, &CurrentAddress, &CurrentStruct, &Indirection, &OutError, &OutIndirections]
 						(const UScriptStruct* ScriptStruct, const uint8* StructMemory, const int32 SegmentIndex, const UStruct* SegmentScriptStruct)
 						{
 							if (ScriptStruct == nullptr || StructMemory == nullptr)
@@ -469,12 +544,17 @@ bool FPropertyBindingPath::ResolveIndirectionsWithValue(const FPropertyBindingDa
 									*OutError = FString::Printf(TEXT("Expecting valid instanced struct value at path '%s'."),
 										*ToString(SegmentIndex, TEXT("<"), TEXT(">")));
 								}
-								OutIndirections.Reset();
+
+								if (bResetIndirectionsIfFailed)
+								{
+									OutIndirections.Reset();
+								}
+
 								return false;
 							}
 
 							CurrentAddress = StructMemory;
-							CurrentStruct = ScriptStruct;
+							CurrentStruct = GetAuthoritativeStruct(ScriptStruct);
 							Indirection.InstanceStruct = CurrentStruct;
 							Indirection.ArrayIndex = INDEX_NONE;
 							return true;
@@ -522,13 +602,13 @@ bool FPropertyBindingPath::ResolveIndirectionsWithValue(const FPropertyBindingDa
 				{
 					if (Segment->GetInstanceStruct())
 					{
-						CurrentStruct = Segment->GetInstanceStruct();
+						CurrentStruct = GetAuthoritativeStruct(Segment->GetInstanceStruct());
 						Indirection.InstanceStruct = CurrentStruct;
 						Indirection.AccessType = Segment->GetInstancedStructAccessType();
 					}
 					else
 					{
-						CurrentStruct = StructProperty->Struct;
+						CurrentStruct = GetAuthoritativeStruct(StructProperty->Struct);
 						Indirection.AccessType = EPropertyBindingPropertyAccessType::Offset;
 					}
 				}
@@ -543,13 +623,13 @@ bool FPropertyBindingPath::ResolveIndirectionsWithValue(const FPropertyBindingDa
 					// The property path is pointing into the object, if the object is present use it's specific type, otherwise use the type of the pointer.
 					if (Object)
 					{
-						CurrentStruct = Object->GetClass();
+						CurrentStruct = GetAuthoritativeStruct(Object->GetClass());
 						Indirection.InstanceStruct = CurrentStruct;
 						Indirection.AccessType = EPropertyBindingPropertyAccessType::ObjectInstance;
 					}
 					else
 					{
-						CurrentStruct = ObjectProperty->PropertyClass;
+						CurrentStruct = GetAuthoritativeStruct(ObjectProperty->PropertyClass);
 						Indirection.AccessType = EPropertyBindingPropertyAccessType::Object;
 					}
 				}
@@ -557,13 +637,13 @@ bool FPropertyBindingPath::ResolveIndirectionsWithValue(const FPropertyBindingDa
 				{
 					if (Segment->GetInstanceStruct())
 					{
-						CurrentStruct = Segment->GetInstanceStruct();
+						CurrentStruct = GetAuthoritativeStruct(Segment->GetInstanceStruct());
 						Indirection.InstanceStruct = CurrentStruct;
 						Indirection.AccessType = EPropertyBindingPropertyAccessType::ObjectInstance;
 					}
 					else
 					{
-						CurrentStruct = ObjectProperty->PropertyClass;
+						CurrentStruct = GetAuthoritativeStruct(ObjectProperty->PropertyClass);
 						Indirection.AccessType = EPropertyBindingPropertyAccessType::Object;
 					}
 				}
@@ -573,19 +653,19 @@ bool FPropertyBindingPath::ResolveIndirectionsWithValue(const FPropertyBindingDa
 			{
 				if (bWithValue)
 				{
-					const TWeakObjectPtr<UObject>& WeakObjectPtr = *reinterpret_cast<const TWeakObjectPtr<UObject>*>(CurrentAddress + Offset);
+					const FWeakObjectPtr& WeakObjectPtr = *reinterpret_cast<const FWeakObjectPtr*>(CurrentAddress + Offset);
 					const UObject* Object = WeakObjectPtr.Get();
 					CurrentAddress = reinterpret_cast<const uint8*>(Object);
 
 					if (Object)
 					{
-						CurrentStruct = Object->GetClass();
+						CurrentStruct = GetAuthoritativeStruct(Object->GetClass());
 						Indirection.InstanceStruct = CurrentStruct;
 					}
 				}
 				else
 				{
-					CurrentStruct = WeakObjectProperty->PropertyClass;
+					CurrentStruct = GetAuthoritativeStruct(WeakObjectProperty->PropertyClass);
 				}
 
 				Indirection.AccessType = EPropertyBindingPropertyAccessType::WeakObject;
@@ -601,13 +681,13 @@ bool FPropertyBindingPath::ResolveIndirectionsWithValue(const FPropertyBindingDa
 
 					if (Object)
 					{
-						CurrentStruct = Object->GetClass();
+						CurrentStruct = GetAuthoritativeStruct(Object->GetClass());
 						Indirection.InstanceStruct = CurrentStruct;
 					}
 				}
 				else
 				{
-					CurrentStruct = SoftObjectProperty->PropertyClass;
+					CurrentStruct = GetAuthoritativeStruct(SoftObjectProperty->PropertyClass);
 				}
 
 				Indirection.AccessType = EPropertyBindingPropertyAccessType::SoftObject;
@@ -620,7 +700,12 @@ bool FPropertyBindingPath::ResolveIndirectionsWithValue(const FPropertyBindingDa
 					*OutError = FString::Printf(TEXT("Unsupported property indirection type %s in path '%s'."),
 						*Property->GetCPPType(), *ToString(Segment.GetIndex(), TEXT("<"), TEXT(">")));
 				}
-				OutIndirections.Reset();
+
+				if (bResetIndirectionsIfFailed)
+				{
+					OutIndirections.Reset();
+				}
+
 				return false;
 			}
 		}
@@ -629,14 +714,14 @@ bool FPropertyBindingPath::ResolveIndirectionsWithValue(const FPropertyBindingDa
 	return true;
 }
 
-bool FPropertyBindingPath::ResolveIndirectionsWithValue(const FPropertyBindingDataView BaseValueView, TArray<FPropertyBindingPathIndirection>& OutIndirections, FString* OutError, bool bHandleRedirects) const
+bool FPropertyBindingPath::ResolveIndirectionsWithValue(const FPropertyBindingDataView BaseValueView, TArray<FPropertyBindingPathIndirection>& OutIndirections, FString* OutError, bool bHandleRedirects, bool bResetIndirectionsIfFailed) const
 {
-	return ResolveIndirectionsWithValue<>(BaseValueView, OutIndirections, OutError, bHandleRedirects);
+	return ResolveIndirectionsWithValue<>(BaseValueView, OutIndirections, OutError, bHandleRedirects, bResetIndirectionsIfFailed);
 }
 
-bool FPropertyBindingPath::ResolveIndirectionsWithValue(const FPropertyBindingDataView BaseValueView, TArray<FPropertyBindingPathIndirection, TInlineAllocator<16>>& OutIndirections, FString* OutError, bool bHandleRedirects) const
+bool FPropertyBindingPath::ResolveIndirectionsWithValue(const FPropertyBindingDataView BaseValueView, TArray<FPropertyBindingPathIndirection, TInlineAllocator<16>>& OutIndirections, FString* OutError, bool bHandleRedirects, bool bResetIndirectionsIfFailed) const
 {
-	return ResolveIndirectionsWithValue<>(BaseValueView, OutIndirections, OutError, bHandleRedirects);
+	return ResolveIndirectionsWithValue<>(BaseValueView, OutIndirections, OutError, bHandleRedirects, bResetIndirectionsIfFailed);
 }
 
 bool FPropertyBindingPath::operator==(const FPropertyBindingPath& RHS) const

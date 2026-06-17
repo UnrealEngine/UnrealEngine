@@ -47,18 +47,22 @@ ACEEffectorActor::ACEEffectorActor()
 	EffectorComponent = CreateDefaultSubobject<UCEEffectorComponent>(TEXT("AvaEffectorComponent"));
 	SetRootComponent(EffectorComponent);
 
-	UDynamicMeshComponent* InnerVisualizerComponent = CreateDefaultSubobject<UDynamicMeshComponent>(TEXT("InnerVisualizerComponent"));
-	InnerVisualizerComponent->SetupAttachment(EffectorComponent);
-	InnerVisualizerComponent->bIsEditorOnly = true;
 #if WITH_EDITOR
-	EffectorComponent->AddVisualizerComponent(InnerVisualizerComponent);
-#endif
+	if (GIsEditor && !HasAnyFlags(RF_ClassDefaultObject))
+	{
+		UDynamicMeshComponent* InnerVisualizerComponent = CreateEditorOnlyDefaultSubobject<UDynamicMeshComponent>(TEXT("InnerVisualizerComponent"));
+		InnerVisualizerComponent->SetupAttachment(EffectorComponent);
+		InnerVisualizerComponent->bIsEditorOnly = true;
+		EffectorComponent->AddVisualizerComponent(InnerVisualizerComponent);	
+	}
 
-	UDynamicMeshComponent* OuterVisualizerComponent = CreateDefaultSubobject<UDynamicMeshComponent>(TEXT("OuterVisualizerComponent"));
-	OuterVisualizerComponent->SetupAttachment(EffectorComponent);
-	OuterVisualizerComponent->bIsEditorOnly = true;
-#if WITH_EDITOR
-	EffectorComponent->AddVisualizerComponent(OuterVisualizerComponent);
+	if (GIsEditor && !HasAnyFlags(RF_ClassDefaultObject))
+	{
+		UDynamicMeshComponent* OuterVisualizerComponent = CreateEditorOnlyDefaultSubobject<UDynamicMeshComponent>(TEXT("OuterVisualizerComponent"));
+		OuterVisualizerComponent->SetupAttachment(EffectorComponent);
+		OuterVisualizerComponent->bIsEditorOnly = true;
+		EffectorComponent->AddVisualizerComponent(OuterVisualizerComponent);
+	}
 #endif
 }
 
@@ -97,7 +101,7 @@ void ACEEffectorActor::MigrateDeprecatedProperties()
 		return;
 	}
 
-	UE_LOG(LogCEEffector, Warning, TEXT("%s : Effector migrating from version %i to latest %i, please re-save this asset"), *GetActorNameOrLabel(), MigrateToVersion, FCEEffectorActorVersion::LatestVersion);
+	UE_LOGF(LogCEEffector, Warning, "%ls : Effector migrating from version %i to latest %i, please re-save this asset", *GetActorNameOrLabel(), MigrateToVersion, FCEEffectorActorVersion::LatestVersion);
 
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 

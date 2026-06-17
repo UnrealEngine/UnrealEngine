@@ -46,5 +46,3 @@ public:
 private:
 	static TOptional<FChaosFleshEditorStyle> Singleton;
 };
-
-TOptional<FChaosFleshEditorStyle> FChaosFleshEditorStyle::Singleton;

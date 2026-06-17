@@ -13,7 +13,6 @@ using Azure;
 using Azure.Storage.Blobs;
 using Azure.Storage.Blobs.Models;
 using Azure.Storage.Sas;
-using EpicGames.Horde.Storage;
 using Jupiter.Common;
 using Jupiter.Common.Implementation;
 using Microsoft.Extensions.DependencyInjection;
@@ -72,16 +71,16 @@ namespace Jupiter.Implementation
 
 		private static string GetPath(BlobId blobIdentifier) => blobIdentifier.ToString();
 
-		public async Task<Uri?> GetObjectByRedirectAsync(NamespaceId ns, BlobId identifier)
+		public async Task<Uri?> GetObjectByRedirectAsync(NamespaceId ns, BlobId identifier, CancellationToken cancellationToken = default)
 		{
-			Uri? redirectUri = await GetBackend(ns).GetReadRedirectAsync(GetPath(identifier));
+			Uri? redirectUri = await GetBackend(ns).GetReadRedirectAsync(GetPath(identifier), cancellationToken);
 
 			return redirectUri;
 		}
 
-		public async Task<BlobMetadata> GetObjectMetadataAsync(NamespaceId ns, BlobId blobId)
+		public async Task<BlobMetadata> GetObjectMetadataAsync(NamespaceId ns, BlobId blobId, CancellationToken cancellationToken = default)
 		{
-			BlobMetadata? metadata = await GetBackend(ns).GetMetadataAsync(GetPath(blobId), CancellationToken.None);
+			BlobMetadata? metadata = await GetBackend(ns).GetMetadataAsync(GetPath(blobId), cancellationToken);
 
 			if (metadata == null)
 			{
@@ -91,51 +90,51 @@ namespace Jupiter.Implementation
 			return metadata;
 		}
 
-		public Task CopyBlobAsync(NamespaceId ns, NamespaceId targetNamespace, BlobId blobId)
+		public Task<ulong> CopyBlobAsync(NamespaceId ns, NamespaceId targetNamespace, BlobId blobId, CancellationToken cancellationToken = default)
 		{
 			// TODO: Implement support for this on azure
 			throw new NotImplementedException();
 		}
 
-		public async Task<Uri?> PutObjectWithRedirectAsync(NamespaceId ns, BlobId identifier)
+		public async Task<Uri?> PutObjectWithRedirectAsync(NamespaceId ns, BlobId identifier, CancellationToken cancellationToken = default)
 		{
-			Uri? redirectUri = await GetBackend(ns).GetWriteRedirectAsync(GetPath(identifier));
+			Uri? redirectUri = await GetBackend(ns).GetWriteRedirectAsync(GetPath(identifier), cancellationToken);
 
 			return redirectUri;
 		}
 
-		public async Task<BlobId> PutObjectAsync(NamespaceId ns, ReadOnlyMemory<byte> content, BlobId blobIdentifier)
+		public async Task<BlobId> PutObjectAsync(NamespaceId ns, ReadOnlyMemory<byte> content, BlobId blobIdentifier, CancellationToken cancellationToken = default)
 		{
 			// TODO: this is not ideal as we copy the buffer, but there is no upload from memory available so we would need this copy anyway
 			await using MemoryStream stream = new MemoryStream(content.ToArray());
-			return await PutObjectAsync(ns, stream, blobIdentifier);
+			return await PutObjectAsync(ns, stream, blobIdentifier, cancellationToken);
 		}
 
-		public async Task<BlobId> PutObjectAsync(NamespaceId ns, Stream content, BlobId blobIdentifier)
+		public async Task<BlobId> PutObjectAsync(NamespaceId ns, Stream content, BlobId blobIdentifier, CancellationToken cancellationToken = default)
 		{
-			await GetBackend(ns).WriteAsync(GetPath(blobIdentifier), content, CancellationToken.None);
+			await GetBackend(ns).WriteAsync(GetPath(blobIdentifier), content, cancellationToken);
 			return blobIdentifier;
 		}
 
-		public async Task<BlobId> PutObjectAsync(NamespaceId ns, byte[] content, BlobId blobIdentifier)
+		public async Task<BlobId> PutObjectAsync(NamespaceId ns, byte[] content, BlobId blobIdentifier, CancellationToken cancellationToken = default)
 		{
 			await using MemoryStream stream = new MemoryStream(content);
-			return await PutObjectAsync(ns, stream, blobIdentifier);
+			return await PutObjectAsync(ns, stream, blobIdentifier, cancellationToken);
 		}
 
-		public async Task<BlobContents> GetObjectAsync(NamespaceId ns, BlobId blobIdentifier, LastAccessTrackingFlags flags, bool supportsRedirectUri = false)
+		public async Task<BlobContents> GetObjectAsync(NamespaceId ns, BlobId blobIdentifier, LastAccessTrackingFlags flags, bool supportsRedirectUri = false, CancellationToken cancellationToken = default)
 		{
 			NamespacePolicy policies = _namespacePolicyResolver.GetPoliciesForNs(ns);
 			if (supportsRedirectUri && policies.AllowRedirectUris)
 			{
-				Uri? redirectUri = await GetBackend(ns).GetReadRedirectAsync(GetPath(blobIdentifier));
+				Uri? redirectUri = await GetBackend(ns).GetReadRedirectAsync(GetPath(blobIdentifier), cancellationToken);
 				if (redirectUri != null)
 				{
 					return new BlobContents(redirectUri);
 				}
 			}
 
-			BlobContents? contents = await GetBackend(ns).TryReadAsync(GetPath(blobIdentifier), flags, CancellationToken.None);
+			BlobContents? contents = await GetBackend(ns).TryReadAsync(GetPath(blobIdentifier), flags, cancellationToken);
 			if (contents == null)
 			{
 				throw new BlobNotFoundException(ns, blobIdentifier);
@@ -143,17 +142,17 @@ namespace Jupiter.Implementation
 			return contents;
 		}
 
-		public async Task<bool> ExistsAsync(NamespaceId ns, BlobId blobIdentifier, bool forceCheck)
+		public async Task<bool> ExistsAsync(NamespaceId ns, BlobId blobIdentifier, bool forceCheck, CancellationToken cancellationToken = default)
 		{
-			return await GetBackend(ns).ExistsAsync(GetPath(blobIdentifier), CancellationToken.None);
+			return await GetBackend(ns).ExistsAsync(GetPath(blobIdentifier), cancellationToken);
 		}
 
-		public async Task DeleteObjectAsync(NamespaceId ns, BlobId blobIdentifier)
+		public async Task DeleteObjectAsync(NamespaceId ns, BlobId blobIdentifier, CancellationToken cancellationToken = default)
 		{
-			await GetBackend(ns).DeleteAsync(GetPath(blobIdentifier), CancellationToken.None);
+			await GetBackend(ns).DeleteAsync(GetPath(blobIdentifier), cancellationToken);
 		}
 
-		public async Task DeleteObjectAsync(IEnumerable<NamespaceId> namespaces, BlobId blob)
+		public async Task DeleteObjectAsync(IEnumerable<NamespaceId> namespaces, BlobId blob, CancellationToken cancellationToken = default)
 		{
 			List<NamespaceId> namespaceIds = namespaces.ToList();
 			List<string> storagePools = namespaceIds.Select(ns => _namespacePolicyResolver.GetPoliciesForNs(ns).StoragePool).Distinct().ToList();
@@ -162,24 +161,24 @@ namespace Jupiter.Implementation
 
 			foreach ((string _, NamespaceId ns) in storagePoolsToClean)
 			{
-				await GetBackend(ns).DeleteAsync(GetPath(blob), CancellationToken.None);
+				await GetBackend(ns).DeleteAsync(GetPath(blob), cancellationToken);
 			}
 		}
 
-		public async Task DeleteNamespaceAsync(NamespaceId ns)
+		public async Task DeleteNamespaceAsync(NamespaceId ns, CancellationToken cancellationToken = default)
 		{
 			string fixedNamespace = GetContainerName(ns);
 			BlobContainerClient container = new BlobContainerClient(GetConnectionString(ns), fixedNamespace);
-			if (await container.ExistsAsync())
+			if (await container.ExistsAsync(cancellationToken))
 			{
 				// we can only delete it if the container exists
-				await container.DeleteAsync();
+				await container.DeleteAsync(cancellationToken: cancellationToken);
 			}
 		}
 
-		public async IAsyncEnumerable<(BlobId, DateTime)> ListObjectsAsync(NamespaceId ns)
+		public async IAsyncEnumerable<(BlobId, DateTime)> ListObjectsAsync(NamespaceId ns, [EnumeratorCancellation] CancellationToken cancellationToken = default)
 		{
-			await foreach ((string path, DateTime time) in GetBackend(ns).ListAsync(CancellationToken.None))
+			await foreach ((string path, DateTime time) in GetBackend(ns).ListAsync(cancellationToken))
 			{
 				yield return (new BlobId(path), time);
 			}
@@ -209,7 +208,7 @@ namespace Jupiter.Implementation
 			_blobContainer = new BlobContainerClient(connectionString, containerName);
 		}
 
-		public async Task WriteAsync(string path, Stream content, CancellationToken cancellationToken)
+		public async Task WriteAsync(string path, Stream content, CancellationToken cancellationToken = default)
 		{
 			Dictionary<string, string> metadata = new Dictionary<string, string> { { NamespaceKey, _namespaceId.ToString() } };
 			await _blobContainer.CreateIfNotExistsAsync(metadata: metadata, cancellationToken: cancellationToken);
@@ -234,12 +233,12 @@ namespace Jupiter.Implementation
 			{
 				// we touch the blob so that the last access time is always refreshed even if we didnt actually mutate it to make sure the gc knows this is a active blob
 				// see delete operation in Leda blob store cleanup
-				await TouchBlobAsync(_blobContainer.GetBlobClient(path));
+				await TouchBlobAsync(_blobContainer.GetBlobClient(path), cancellationToken);
 				_logger.LogDebug("Upload of blob {ObjectName} completed", path);
 			}
 		}
 
-		private static async Task TouchBlobAsync(BlobClient blob)
+		private static async Task TouchBlobAsync(BlobClient blob, CancellationToken cancellationToken = default)
 		{
 			Dictionary<string, string> metadata = new Dictionary<string, string>
 			{
@@ -248,10 +247,10 @@ namespace Jupiter.Implementation
 				}
 			};
 			// we update the metadata, we don''t really care about the field being specified as we just want to touch the blob to update its last modified date property which we can not set
-			await blob.SetMetadataAsync(metadata);
+			await blob.SetMetadataAsync(metadata, cancellationToken: cancellationToken);
 		}
 
-		public async Task<BlobContents?> TryReadAsync(string path, LastAccessTrackingFlags flags, CancellationToken cancellationToken)
+		public async Task<BlobContents?> TryReadAsync(string path, LastAccessTrackingFlags flags, CancellationToken cancellationToken = default)
 		{
 
 			if (!await _blobContainer.ExistsAsync(cancellationToken))
@@ -276,7 +275,7 @@ namespace Jupiter.Implementation
 			}
 		}
 
-		public async Task<bool> ExistsAsync(string path, CancellationToken cancellationToken)
+		public async Task<bool> ExistsAsync(string path, CancellationToken cancellationToken = default)
 		{
 			if (!await _blobContainer.ExistsAsync(cancellationToken))
 			{
@@ -287,7 +286,7 @@ namespace Jupiter.Implementation
 			return await blob.ExistsAsync(cancellationToken);
 		}
 
-		public async Task DeleteAsync(string path, CancellationToken cancellationToken)
+		public async Task DeleteAsync(string path, CancellationToken cancellationToken = default)
 		{
 			if (!await _blobContainer.ExistsAsync(cancellationToken))
 			{
@@ -297,7 +296,7 @@ namespace Jupiter.Implementation
 			await _blobContainer.DeleteBlobAsync(path, cancellationToken: cancellationToken);
 		}
 
-		public async IAsyncEnumerable<(string, DateTime)> ListAsync([EnumeratorCancellation] CancellationToken cancellationToken)
+		public async IAsyncEnumerable<(string, DateTime)> ListAsync([EnumeratorCancellation] CancellationToken cancellationToken = default)
 		{
 			bool exists = await _blobContainer.ExistsAsync(cancellationToken);
 			if (!exists)
@@ -311,9 +310,9 @@ namespace Jupiter.Implementation
 			}
 		}
 
-		public async ValueTask<Uri?> GetReadRedirectAsync(string path)
+		public async ValueTask<Uri?> GetReadRedirectAsync(string path, CancellationToken cancellationToken = default)
 		{
-			if (!await _blobContainer.ExistsAsync())
+			if (!await _blobContainer.ExistsAsync(cancellationToken))
 			{
 				throw new InvalidOperationException($"Container {_blobContainer.Name} did not exist");
 			}
@@ -321,9 +320,9 @@ namespace Jupiter.Implementation
 			return GetPresignedUrl(path, BlobSasPermissions.Read);
 		}
 
-		public async ValueTask<Uri?> GetWriteRedirectAsync(string path)
+		public async ValueTask<Uri?> GetWriteRedirectAsync(string path, CancellationToken cancellationToken = default)
 		{
-			if (!await _blobContainer.ExistsAsync())
+			if (!await _blobContainer.ExistsAsync(cancellationToken))
 			{
 				throw new InvalidOperationException($"Container {_blobContainer.Name} did not exist");
 			}
@@ -356,7 +355,7 @@ namespace Jupiter.Implementation
 			}
 		}
 
-		public async Task<BlobMetadata?> GetMetadataAsync(string path, CancellationToken cancellationToken)
+		public async Task<BlobMetadata?> GetMetadataAsync(string path, CancellationToken cancellationToken = default)
 		{
 			if (!await _blobContainer.ExistsAsync(cancellationToken))
 			{

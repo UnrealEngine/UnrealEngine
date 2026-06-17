@@ -469,6 +469,8 @@ void SampleRadiositySH(
 RWTexture2D<float3> RWRadiosityAtlas;
 RWTexture2D<UNORM float> RWRadiosityNumFramesAccumulatedAtlas;
 
+groupshared float SharedNumFramesAccumulated;
+
 [numthreads(THREADGROUP_SIZE, THREADGROUP_SIZE, 1)]
 void LumenRadiosityIntegrateCS(
 	uint3 DispatchThreadId : SV_DispatchThreadID,
@@ -481,13 +483,30 @@ void LumenRadiosityIntegrateCS(
 	float3 TexelRadiance = float3(0.0f, 0.0f, 0.0f);
 	float3 Debug = 0;
 	float WeightSum = 0.0f;
-	float NewNumFramesAccumulated = 0;
 
 	FCardTileData CardTile = UnpackCardTileData(CardTileData[CardTileIndex]);
 	FLumenCardPageData CardPage = GetLumenCardPageData(CardTile.CardPageIndex);
 
 	uint2 CoordInCardPage = CardTile.TileCoord * CARD_TILE_SIZE + CoordInCardTile;
 	FRadiosityTexel RadiosityTexel = GetRadiosityTexel(CardPage, CoordInCardPage);
+
+	// This value is the same for all threads
+	const uint2 CardTileAtlasCoord = (CardPage.PhysicalAtlasUVRect.xy * RadiosityAtlasSize + 0.5f) / CARD_TILE_SIZE + CardTile.TileCoord;
+
+	if (all(GroupThreadId == 0))
+	{
+		float NumFramesAccumulated = 0.0f;
+
+#if TEMPORAL_ACCUMULATION
+		NumFramesAccumulated = RWRadiosityNumFramesAccumulatedAtlas[CardTileAtlasCoord] * 255.0f;
+		NumFramesAccumulated = min(NumFramesAccumulated + 1, (float)MaxFramesAccumulated);
+#endif
+
+		SharedNumFramesAccumulated = NumFramesAccumulated;
+		RWRadiosityNumFramesAccumulatedAtlas[CardTileAtlasCoord] = NumFramesAccumulated / 255.0f;
+	}
+
+	GroupMemoryBarrierWithGroupSync();
 
 	if (RadiosityTexel.bInsideAtlas && RadiosityTexel.bValid)
 	{
@@ -527,10 +546,7 @@ void LumenRadiosityIntegrateCS(
 		}
 
 #if TEMPORAL_ACCUMULATION
-		float NumFramesAccumulated = RWRadiosityNumFramesAccumulatedAtlas[RadiosityTexel.AtlasCoord] * 255.0f;
-		NewNumFramesAccumulated = min(NumFramesAccumulated + 1, (float)MaxFramesAccumulated);
-
-		float Alpha = 1.0f / (1.0f + NumFramesAccumulated);
+		float Alpha = 1.0f / (1.0f + SharedNumFramesAccumulated);
 
 		float3 HistoryRadiosity = RWRadiosityAtlas[RadiosityTexel.AtlasCoord];
 		TexelRadiance = lerp(HistoryRadiosity, TexelRadiance, Alpha);
@@ -553,7 +569,6 @@ void LumenRadiosityIntegrateCS(
 
 	}
 
-	RWRadiosityNumFramesAccumulatedAtlas[RadiosityTexel.AtlasCoord] = NewNumFramesAccumulated / 255.0f;
 	RWRadiosityAtlas[RadiosityTexel.AtlasCoord] = TexelRadiance;
 }
 

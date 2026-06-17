@@ -1,6 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-
 #pragma once
 
 #include "Containers/Array.h"
@@ -20,6 +19,7 @@
 
 #include "ContentBrowserSingleton.generated.h"
 
+struct FContentBrowserFavoriteItem;
 class FCollectionAssetRegistryBridge;
 class FMenuBuilder;
 class FPathPermissionList;
@@ -92,9 +92,11 @@ public:
 	virtual void SyncBrowserToAssets(const TArray<struct FAssetData>& AssetDataList, bool bAllowLockedBrowsers = false, bool bFocusContentBrowser = true, const FName& InstanceName = FName(), bool bNewSpawnBrowser = false) override;
 	virtual void SyncBrowserToAssets(const TArray<UObject*>& AssetList, bool bAllowLockedBrowsers = false, bool bFocusContentBrowser = true, const FName& InstanceName = FName(), bool bNewSpawnBrowser = false) override;
 	virtual void SyncBrowserToFolders(const TArray<FString>& FolderList, bool bAllowLockedBrowsers = false, bool bFocusContentBrowser = true, const FName& InstanceName = FName(), bool bNewSpawnBrowser = false) override;
+	virtual void SyncBrowserToCollections(const TArray<FCollectionRef>& CollectionsToSync, bool bAllowLockedBrowsers = false, bool bFocusContentBrowser = true, const FName& InstanceName = FName(), bool bNewSpawnBrowser = false) override;
 	virtual void SyncBrowserToItems(const TArray<FContentBrowserItem>& ItemsToSync, bool bAllowLockedBrowsers = false, bool bFocusContentBrowser = true, const FName& InstanceName = FName(), bool bNewSpawnBrowser = false) override;
 	virtual void SyncBrowserTo(const FContentBrowserSelection& ItemSelection, bool bAllowLockedBrowsers = false, bool bFocusContentBrowser = true, const FName& InstanceName = FName(), bool bNewSpawnBrowser = false) override;
 	virtual void GetSelectedAssets(TArray<FAssetData>& SelectedAssets) override;
+	virtual void GetAllSelectedAssets(TArray<FAssetData>& SelectedAssets) override;
 	virtual void GetSelectedFolders(TArray<FString>& SelectedFolders) override;
 	virtual void GetSelectedPathViewFolders(TArray<FString>& SelectedFolders) override;
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -120,6 +122,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	UE_DEPRECATED(5.7, "Use the overload that takes in an FOnFavoritesChanged delegate")
 	virtual FDelegateHandle RegisterOnFavoritesChangedHandler(FSimpleDelegate OnFavoritesChanged) override;
 	virtual void UnregisterOnFavoritesChangedDelegate(FDelegateHandle Handle) override;
+	virtual void RefreshFavoritesPathView() override;
 	virtual TArray<FString> GetAliasesForPath(const FSoftObjectPath& InPath) const override;
 	virtual void AddCustomTextFilter(const FCustomTextFilterData& FilterData, bool bApplyFilter) override;
 	virtual void DeleteCustomTextFilterByLabel(const FText& FilterLabel) override;
@@ -151,12 +154,14 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	/** Gets the settings for the plugin with the specified name */
 	const FContentBrowserPluginSettings& GetPluginSettings(FName PluginName) const;
-
-	/** Single storage location for content browser favorites */
-	TArray<FString> FavoriteFolderPaths;
+	
+	/** Opens window to edit a favorite item and close old one if any */
+	void OpenEditFavoriteItemWindow(const FContentBrowserFavoriteItem& InItem);
 
 private:
-
+	/** Callback for when favorite item has been edited */
+	void OnFavoriteItemEdited(const FContentBrowserFavoriteItem& InItem, bool bInAnyChanges);
+	
 	/** Util to get or create the content browser that should be used by the various Sync functions */
 	TSharedPtr<SContentBrowser> FindContentBrowserToSync(bool bAllowLockedBrowsers, const FName& InstanceName = FName(), bool bNewSpawnBrowser = false);
 
@@ -231,6 +236,9 @@ private:
 	FShowPrivateContentState ShowEpicInternalContentState;
 
 	FOnFavoritesChanged OnFavoritesChanged;
+	
+	/** Window dialog to edit a favorite item */
+	TWeakPtr<SWindow> EditFavoriteItemWindowWeak;
 
 	TMap<FName, FContentSourceFactory> ContentSourceFactories;
 	FOnContentSourceFactoriesChanged ContentSourceFactoriesChangedEvent;

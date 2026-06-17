@@ -15,11 +15,6 @@ class UDMXEntityFixtureType;
 class UDMXEntityFixturePatch;
 class UDMXLibrary;
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_5
-class IDMXProtocol;
-class UDMXModulator;
-#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_5
-
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(FProtocolReceivedDelegate, FDMXProtocolName, Protocol, int32, RemoteUniverse, const TArray<uint8>&, DMXBuffer);
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FDMXOnDMXLibraryAssetDelegate, UDMXLibrary*);

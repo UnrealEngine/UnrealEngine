@@ -68,7 +68,7 @@ void FAnimBankCompilingManager::OnPostReachabilityAnalysis()
 			UAnimBank* AnimBank = Iterator->GetEvenIfUnreachable();
 			if (AnimBank && AnimBank->IsUnreachable())
 			{
-				UE_LOG(LogAnimBank, Verbose, TEXT("Cancelling animation bank %s compilation because it's being garbage collected"), *AnimBank->GetName());
+				UE_LOGF(LogAnimBank, Verbose, "Cancelling animation bank %ls compilation because it's being garbage collected", *AnimBank->GetName());
 
 				if (AnimBank->TryCancelAsyncTasks())
 				{
@@ -198,6 +198,42 @@ void FAnimBankCompilingManager::PostCompilation(TArrayView<UAnimBank* const> InA
 	}
 }
 
+template <typename LambdaType>
+void ForEachInstancedSkinnedMeshComponent(LambdaType&& Lambda, TConstArrayView<UAnimBank* const> AnimBanks)
+{
+	FObjectCacheContextScope ObjectCacheScope;
+
+	for (UInstancedSkinnedMeshComponent* Component : ObjectCacheScope.GetContext().GetInstancedSkinnedMeshComponents())
+	{
+		UTransformProviderData* ProviderData = Component->GetTransformProvider();
+		if (UAnimBankData* AnimBankData = Cast<UAnimBankData>(ProviderData))
+		{
+			bool bMatched = false;
+			for (const FAnimBankItem& BankItem : AnimBankData->AnimBankItems)
+			{
+				for (const UAnimBank* AnimBank : AnimBanks)
+				{
+					if (BankItem.BankAsset == AnimBank)
+					{
+						bMatched = true;
+						break;
+					}
+				}
+
+				if (bMatched)
+				{
+					break;
+				}
+			}
+
+			if (bMatched)
+			{
+				Lambda(Component);
+			}
+		}
+	}
+}
+
 void FAnimBankCompilingManager::PostCompilation(UAnimBank* AnimBank)
 {
 	using namespace AnimBankCompilingManagerImpl;
@@ -218,29 +254,11 @@ void FAnimBankCompilingManager::PostCompilation(UAnimBank* AnimBank)
 
 		AnimBank->InitResources();
 
-		FObjectCacheContextScope ObjectCacheScope;
-
-		for (UInstancedSkinnedMeshComponent* Component : ObjectCacheScope.GetContext().GetInstancedSkinnedMeshComponents())
+		ForEachInstancedSkinnedMeshComponent([] (UInstancedSkinnedMeshComponent* Component)
 		{
-			UTransformProviderData* ProviderData = Component->GetTransformProvider();
-			if (UAnimBankData* AnimBankData = Cast<UAnimBankData>(ProviderData))
-			{
-				bool bMatched = false;
-				for (const FAnimBankItem& BankItem : AnimBankData->AnimBankItems)
-				{
-					if (BankItem.BankAsset == AnimBank)
-					{
-						bMatched = true;
-						break;
-					}
-				}
+			Component->PostAssetCompilation();
 
-				if (bMatched)
-				{
-					Component->PostAssetCompilation();
-				}
-			}
-		}
+		}, MakeArrayView({ AnimBank }));
 
 		// Calling this delegate during app exit might be quite dangerous and lead to crash
 		// if the content browser wants to refresh a thumbnail it might try to load a package
@@ -276,6 +294,12 @@ void FAnimBankCompilingManager::AddAnimBanks(TArrayView<UAnimBank* const> InAnim
 	{
 		RegisteredAnimBanks.Emplace(AnimBank);
 	}
+
+	ForEachInstancedSkinnedMeshComponent([] (UInstancedSkinnedMeshComponent* Component)
+	{
+		Component->PreAssetCompilation();
+
+	}, InAnimBanks);
 
 	TRACE_COUNTER_SET(QueuedAnimBankCompilation, GetNumRemainingAssets());
 }

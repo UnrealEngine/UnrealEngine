@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "MuR/ModelPrivate.h"
+#include "MuR/Model.h"
 #include "MuT/TypeInfo.h"
 #include "UObject/GCObject.h"
 #include "Widgets/SCompoundWidget.h"
@@ -39,6 +39,7 @@ class SMutableProjectorViewer;
 class SMutableScalarViewer;
 class SMutableSkeletonViewer;
 class SMutableStringViewer;
+class SMutableMaterialViewer;
 class STextComboBox;
 class SWidget;
 namespace UE::Mutable::Private { struct FProjector; }
@@ -66,6 +67,14 @@ public:
 	/** Clear the selected operation of the tree view.*/
 	void ClearSelectedTreeRow() const;
 	
+	/**
+	 * Evaluates the graph starting at the TargetOPAddress and returns an FImage resulting from that
+	 * @param TargetOpAddress The OP Address to use as the root to be computed.
+	 * @return A pointer to the FImage generated. May be null if the operation does not evaluate to an FImage
+	 * @note This method is experimental and should not be used as example
+	 */
+	UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FImage>  BuildImage(UE::Mutable::Private::FOperation::ADDRESS TargetOpAddress) const;
+	
 private:
 	TStrongObjectPtr<UCustomizableObject> Object;
 	TStrongObjectPtr<UCustomizableObjectInstance> Instance;
@@ -80,7 +89,7 @@ private:
 	TArray<TSoftObjectPtr<const UStreamableRenderAsset>> ReferencedMeshes;
 
 	/** Selected model operation for preview. */
-	UE::Mutable::Private::OP::ADDRESS SelectedOperationAddress = 0;
+	UE::Mutable::Private::FOperation::ADDRESS SelectedOperationAddress = 0;
 
 	/** Mutable parameters used in the preview. */
 	TSharedPtr<UE::Mutable::Private::FParameters> PreviewParameters;
@@ -106,13 +115,13 @@ private:
 
 	/** Widget used to show the preview of image operation results. Once created it is reused to preserve the settings. */
 	TSharedPtr<SMutableImageViewer> PreviewImageViewer;
-
-	/** Widget used to show a preview of an instance. */
-	TSharedPtr<SMutableInstanceViewer> PreviewInstanceViewer;
-
+	
 	/** Widget used to show a preview of a mesh and the metadata it holds */
 	TSharedPtr<SMutableMeshViewer> PreviewMeshViewer;
 
+	/** Widget used to show a preview of a mutable FMaterial and the data it holds */
+	TSharedPtr<SMutableMaterialViewer> PreviewMaterialViewer;
+	
 	/** Widget used to show a preview of a mutable bool value */
 	TSharedPtr<SMutableBoolViewer> PreviewBoolViewer;
 
@@ -148,8 +157,8 @@ private:
 	*/
 	struct FItemCacheKey
 	{
-		UE::Mutable::Private::OP::ADDRESS Parent=0;
-		UE::Mutable::Private::OP::ADDRESS Child=0;
+		UE::Mutable::Private::FOperation::ADDRESS Parent=0;
+		UE::Mutable::Private::FOperation::ADDRESS Child=0;
 		uint32 ChildIndexInParent=0;
 
 		friend FORCEINLINE bool operator == (const FItemCacheKey& A, const FItemCacheKey& B)
@@ -176,13 +185,13 @@ private:
 	TMap< FItemCacheKey, TSharedPtr<FMutableCodeTreeElement>> ItemCache;
 
 	/** Main tree item for each op. An op can be represented with multiple tree nodes if it is reachable from different paths. */
-	TMap< UE::Mutable::Private::OP::ADDRESS, TSharedPtr<FMutableCodeTreeElement>> MainItemPerOp;
+	TMap< UE::Mutable::Private::FOperation::ADDRESS, TSharedPtr<FMutableCodeTreeElement>> MainItemPerOp;
 
 	/** List with all the elements related to nodes displayed on the tree. */
 	TArray<TSharedPtr<FMutableCodeTreeElement>> TreeElements;
 
 	/** Array with all the elements that have been manually expanded by the user */
-	TMap< UE::Mutable::Private::OP::ADDRESS, TSharedPtr<FMutableCodeTreeElement>> ExpandedElements;
+	TMap< UE::Mutable::Private::FOperation::ADDRESS, TSharedPtr<FMutableCodeTreeElement>> ExpandedElements;
 
 	/** Before any UI operation generate all the elements that may be navigable over the tree. No children of duplicated 
 	 * addresses will be generated.
@@ -190,11 +199,11 @@ private:
 	void GenerateAllTreeElements();
 
 	/** Support GenerateAllTreeElements by generating the elements recursively */
-	void GenerateElementRecursive( const int32& InStateIndex, UE::Mutable::Private::OP::ADDRESS InParentAddress, const UE::Mutable::Private::FProgram& InProgram);
+	void GenerateElement( const int32& InStateIndex, UE::Mutable::Private::FOperation::ADDRESS InParentAddress, const UE::Mutable::Private::FProgram& InProgram);
 
 	
 	/** The addresses of the root operations. Cached when this object gets loaded on the Construct method of this slate */
-	TArray<UE::Mutable::Private::OP::ADDRESS> RootNodeAddresses;
+	TArray<UE::Mutable::Private::FOperation::ADDRESS> RootNodeAddresses;
 	
 	/** Utility method that provides you with the addresses of the root nodes of the program */
 	void CacheRootNodeAddresses();
@@ -203,12 +212,29 @@ private:
 	bool bIsElementHighlighted = false;
 
 	/** Operation that is currently being highlighted */
-	UE::Mutable::Private::OP::ADDRESS HighlightedOperation{};
+	UE::Mutable::Private::FOperation::ADDRESS HighlightedOperation{};
 
 	/*
 	 * Operations computational cost reference collections
 	 */
 
+	enum class EEntryLabelColoringPolicy : int32
+	{
+		BY_COST = 0,
+		BY_DATATYPE,
+
+		COUNT,
+	};
+
+	const TArray<FName> EntryLabelColoringPolicyNames
+	{
+		"BY_COST",
+		"BY_DATATYPE",
+	};
+	
+	/** Determines what should be used to paint the labels */
+	EEntryLabelColoringPolicy EntryLabelColoringPolicy = EEntryLabelColoringPolicy::BY_DATATYPE;
+	
 	/** Collection with all very expensive to run operation types */
 	const TArray<UE::Mutable::Private::EOpType> VeryExpensiveOperationTypes
 	{
@@ -245,8 +271,8 @@ private:
 	const TArray<FSlateColor> ColorPerComputationalCost
 	{
 		FSlateColor(FLinearColor(1,1,1,1)),			// Standard cost color
-		FSlateColor(FLinearColor(1,0.4,0.2,1)),		// Expensive cost color
-		FSlateColor(FLinearColor(1,0.1,0.1,1))		// Very Expensive cost color
+		FSlateColor(FLinearColor(1,0.4f,0.2f,1)),		// Expensive cost color
+		FSlateColor(FLinearColor(1,0.1f,0.1f,1))		// Very Expensive cost color
 	};
 	
 	/** Provided an operation type it returns the category representing how much costs to run an operation of this type
@@ -255,7 +281,16 @@ private:
 	 */
 	EOperationComputationalCost GetOperationTypeComputationalCost(UE::Mutable::Private::EOpType OperationType) const;
 	
+	FSlateColor GetOperationDataTypeColor(UE::Mutable::Private::EDataType DataType) const;
 	
+public:
+	FSlateColor GetOperationColor(const UE::Mutable::Private::EOpType OperationType) const;
+
+private:
+	void OnLabelColorPolicyChange(FName PolicyName, ESelectInfo::Type Arg);
+	TSharedRef<SWidget>  OnLabelColorPolicyGenerateWidget(FName PolicyName);
+	FText GetCurrentLabelColoringPolicyText() const;
+
 	/*
 	 * Navigation : Operation type navigation Type selection object
 	 */
@@ -313,7 +348,7 @@ private:
 	/** Callback invoked by the ComboBox used for displaying and selecting operation types for navigation. it gets invoked
 	 * each time the slate object requires to draw a line representing one of the elements set on FoundModelOperationTypeElements
 	 */
-	TSharedRef<SWidget> OnGenerateOpNavigationDropDownWidget(TSharedPtr<const FMutableOperationElement> MutableOperationElement) const;
+	TSharedRef<SWidget> OnGenerateOpNavigationDropDownWidget(TSharedPtr<const FMutableOperationElement> InMutableOperationElement) const;
 
 	/** Callback invoked each time the selected operation on our navigation slate changes. It can change due to UI interaction
 	 * or also due to direct change by invoking the SetSelectedOption on the SComboBox TargetedTypeSelector
@@ -388,7 +423,7 @@ private:
 	struct FElementsSearchCache
 	{
 		/** Set of addresses that have already been searched for relevant data */
-		TSet<UE::Mutable::Private::OP::ADDRESS> ProcessedAddresses;
+		TSet<UE::Mutable::Private::FOperation::ADDRESS> ProcessedAddresses;
 
 		/** Collection of elements that have been found during the search. They may be related by OP_Type or used constant resource*/
 		TArray<TSharedPtr<FMutableCodeTreeElement>> FoundElements;
@@ -405,7 +440,7 @@ private:
 		 * start of the search operation.
 		 * @param InRootNodeAddresses The addresses of the root operations of the operations tree
 		 */
-		void SetupRootBatch(const TArray<UE::Mutable::Private::OP::ADDRESS>& InRootNodeAddresses)
+		void SetupRootBatch(const TArray<UE::Mutable::Private::FOperation::ADDRESS>& InRootNodeAddresses)
 		{
 			check (InRootNodeAddresses.Num());
 			// This method should only be called once when no data is present on this cache
@@ -437,7 +472,7 @@ private:
 		* @param InItemCache Cache with all the elements of the tree. Here is where we search for the element based on
 		* the OpAddress and the parent and ChildIndexInParent provided thanks to IndexAsChildOfInputAddress
 		*/
-		void AddToFoundElements(const UE::Mutable::Private::OP::ADDRESS OpAddress,const int32 IndexAsChildOfInputAddress,
+		void AddToFoundElements(const UE::Mutable::Private::FOperation::ADDRESS OpAddress,const int32 IndexAsChildOfInputAddress,
 		                        const TMap<FItemCacheKey, TSharedPtr<FMutableCodeTreeElement>>& InItemCache)
 		{
 			FItemCacheKey Key;
@@ -468,7 +503,7 @@ private:
 		 * @note It will not add the children of any provided ParentAddress for the next batch if the parent address provided
 		 * has already been processed and therefore whose children have already been searched or prepared for searching.
 		 */
-		void CacheChildrenOfAddressIfNotProcessed(UE::Mutable::Private::OP::ADDRESS InParentAddress,
+		void CacheChildrenOfAddressIfNotProcessed(UE::Mutable::Private::FOperation::ADDRESS InParentAddress,
 		                                          const UE::Mutable::Private::FProgram& InProgram,
 		                                          TArray<FItemCacheKey>& OutFoundChildrenData)
 		{
@@ -479,7 +514,7 @@ private:
 	
 				// Generic case for unnamed children traversal.
 				uint32 ChildIndex = 0;
-				UE::Mutable::Private::ForEachReference(InProgram, InParentAddress, [this, &InParentAddress, &ChildIndex,&OutFoundChildrenData]( UE::Mutable::Private::OP::ADDRESS ChildAddress)
+				UE::Mutable::Private::ForEachReference(InProgram, InParentAddress, [this, &InParentAddress, &ChildIndex,&OutFoundChildrenData]( UE::Mutable::Private::FOperation::ADDRESS ChildAddress)
 				{
 					// If the parent does have a child then process it
 					// Ignoring child address 0 since those can not have children
@@ -569,7 +604,7 @@ private:
 	 * @return True if the operation at OperationAddress does make use of the provided constant resource. False otherwise
 	 */
 	bool IsConstantResourceUsedByOperation(const int32 IndexOnConstantsArray,
-	                                       const UE::Mutable::Private::EDataType ConstantDataType, const UE::Mutable::Private::OP::ADDRESS OperationAddress,
+	                                       const UE::Mutable::Private::EDataType ConstantDataType, const UE::Mutable::Private::FOperation::ADDRESS OperationAddress,
 	                                       const UE::Mutable::Private::FProgram& InProgram) const;
 	
 
@@ -698,10 +733,10 @@ private:
 	struct FProcessedOperationsBuffer
 	{
 		/** Array with the operation addresses of all original (not duplicates) expanded operations. */
-		TArray<UE::Mutable::Private::OP::ADDRESS> ExpandedOriginalOperations;
+		TArray<UE::Mutable::Private::FOperation::ADDRESS> ExpandedOriginalOperations;
 
 		/** Array with the operation addresses of all duplicated expanded operations. */
-		TArray<UE::Mutable::Private::OP::ADDRESS> ExpandedDuplicatedOperations;
+		TArray<UE::Mutable::Private::FOperation::ADDRESS> ExpandedDuplicatedOperations;
 	};
 	
 	/** 
@@ -791,11 +826,12 @@ private:
 	 */
 
 public:
-	void PreviewMutableImage (TSharedPtr<const UE::Mutable::Private::FImage> InImagePtr);
-	void PreviewMutableMesh (TSharedPtr<const UE::Mutable::Private::FMesh> InMeshPtr);
-	void PreviewMutableLayout(TSharedPtr<const UE::Mutable::Private::FLayout> Layout);
-	void PreviewMutableSkeleton(TSharedPtr<const UE::Mutable::Private::FSkeleton> Skeleton);
-	void PreviewMutablePhysics(TSharedPtr<const UE::Mutable::Private::FPhysicsBody> Physics);
+	void PreviewMutableImage (UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FImage> InImagePtr);
+	void PreviewMutableMesh (UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FMesh> InMeshPtr);
+	void PreviewMutableMaterial(UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FMaterial> InMaterialPtr);
+	void PreviewMutableLayout(UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FLayout> Layout);
+	void PreviewMutableSkeleton(UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FSkeleton> Skeleton);
+	void PreviewMutablePhysics(UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FPhysicsBody> Physics);
 	void PreviewMutableString(const FString& InString);
 	void PreviewMutableProjector(const UE::Mutable::Private::FProjector* Projector);
 	void PreviewMutableMatrix(const FMatrix44f& Mat);
@@ -806,7 +842,7 @@ private:
 	void PrepareStringViewer();
 	void PrepareImageViewer();
 	void PrepareMeshViewer();
-	void PrepareInstanceViewer();
+	void PrepareMaterialViewer();
 	void PrepareLayoutViewer();
 	void PrepareProjectorViewer();
 };
@@ -815,10 +851,10 @@ private:
 class FMutableOperationElement : public TSharedFromThis<FMutableOperationElement>
 {
 public:
-	FMutableOperationElement(UE::Mutable::Private::EOpType InOperationType,FText OperationTypeName,uint32 OperationTypeInstanceCount,FSlateColor OperationColor)
+	
+	FMutableOperationElement(UE::Mutable::Private::EOpType InOperationType,FText OperationTypeName,uint32 OperationTypeInstanceCount)
 	{
 		OperationType = InOperationType;
-		OperationTextColor = OperationColor;
 
 		// Show the amount of instances of the operation type is found on model.
 		// @note This if block will not be triggered when working with an operation type that is not present on the model
@@ -831,12 +867,25 @@ public:
 		OperationTypeText = FText::Format(INVTEXT("{0}{1}"), OperationTypeName,OperationsCountText);
 	}
 
-public:
-	UE::Mutable::Private::EOpType OperationType;
-	FText OperationTypeText;
-	FSlateColor OperationTextColor;
+	
+	/** Set the color to be used by this entry so it gets used instead of the one defined by the coloring policy 
+	 * @param InEntryColorOverride The color to be used for this entry.
+	 */
+	void SetEntryColorOverride(const FSlateColor& InEntryColorOverride)
+	{
+		bEntryColorWasOverriden = true;
+		OperationTextOverrideColor = InEntryColorOverride;
+	}
 
-	/** Get the type of visibility an slate representing this objects should have. */
+	
+	UE::Mutable::Private::EOpType OperationType;
+	
+	FText OperationTypeText;
+	
+	FSlateColor OperationTextOverrideColor;
+	bool bEntryColorWasOverriden = false;
+
+	/** Get the type of visibility a slate representing this objects should have. */
 	EVisibility GetEntryVisibility() const
 	{
 		return OperationType == UE::Mutable::Private::EOpType::NONE ? EVisibility::Collapsed : EVisibility::Visible;
@@ -849,7 +898,7 @@ public:
 class FMutableCodeTreeElement : public TSharedFromThis<FMutableCodeTreeElement>
 {
 public:
-	FMutableCodeTreeElement(int32 InIndexOnTree, const int32& InMutableStateIndex, const TSharedPtr<UE::Mutable::Private::FModel, ESPMode::ThreadSafe>& InModel, UE::Mutable::Private::OP::ADDRESS InOperation, const FString& InCaption, const FSlateColor InLabelColor, const TSharedPtr<FMutableCodeTreeElement>* InDuplicatedOf = nullptr);
+	FMutableCodeTreeElement(int32 InIndexOnTree, const int32& InMutableStateIndex, const TSharedPtr<UE::Mutable::Private::FModel, ESPMode::ThreadSafe>& InModel, UE::Mutable::Private::FOperation::ADDRESS InOperation, const FString& InCaption, TWeakPtr<SMutableCodeViewer> InCodeViewer, UE::Mutable::Private::EOpType InOperationType, const TSharedPtr<FMutableCodeTreeElement>* InDuplicatedOf = nullptr);
 	
 	void SetElementCurrentState(const int32& InStateIndex);
 
@@ -857,19 +906,18 @@ public:
 	
 	int32 GetStateIndex() const;
 	
+	FSlateColor GetLabelColor() const;
+
 public:
 
 	/** Model this operation is part of */
 	TSharedPtr<UE::Mutable::Private::FModel, ESPMode::ThreadSafe> MutableModel;
 	
 	/** Mutable Graph Node represented in this tree row. */
-	UE::Mutable::Private::OP::ADDRESS MutableOperation;
+	UE::Mutable::Private::FOperation::ADDRESS MutableOperation;
 
 	/** If this tree element is a duplicated of another op, this is the op. */
 	TSharedPtr<FMutableCodeTreeElement> DuplicatedOf;
-
-	/** The color to be used by the row representing this object */
-	FSlateColor LabelColor;
 
 	/** Label to be used to represent this operation in the tree */
 	FString MainLabel;
@@ -898,6 +946,8 @@ public:
 	 */
 	bool bIsExpanded = false;
 
+	bool bHasDuplicate = false;
+
 private:
 	/** Represents as part of what state this element is currently part of. Will change for elements that are children
 	 * of duplicated elements (duplicated) since children of duplicated elements are still unique and therefore they can
@@ -907,4 +957,13 @@ private:
 
 	/** String representing additional data like the state this operation is from. It may be empty. */
 	FString Caption;
+
+	/** Code Viewer hosting the tree that uses this object. Will be used to evaluate the code to be displayed by the tree entry. */
+	TWeakPtr<SMutableCodeViewer> HostCodeViewer;
+
+	/** The type of the mutable operation. */
+	UE::Mutable::Private::EOpType OperationType;
+	
+	/** The color to be used by the row representing this object */
+	FSlateColor ZeroOperationColor = FColor(FColorList::DimGrey);
 };

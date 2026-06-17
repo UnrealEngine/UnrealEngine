@@ -7,10 +7,13 @@
 #include "IO/IoChunkId.h"
 #include "IO/IoDispatcher.h"
 #include "IO/IoStoreOnDemand.h"
+#include "IasHostGroup.h"
+#include "LatencyTesting.h"
 #include "Misc/AssertionMacros.h"
 #include "OnDemandIoStore.h"
+#include "OnDemandContentInstaller.h"
+#include "OnDemandContentInstallReplay.h"
 #include "String/Numeric.h"
-#include "IasHostGroup.h"
 
 #if !UE_BUILD_SHIPPING
 
@@ -39,7 +42,7 @@ void FOnDemandDebugCommands::BindConsoleCommands()
 			TEXT("Marks the current ias http connections as failed and forcing them  to try to reconnect"),
 			FConsoleCommandDelegate::CreateLambda([this]()
 				{
-					UE_LOG(LogIas, Display, TEXT("User invoked http error via 'ias.InvokeHttpFailure'"));
+					UE_LOGF(LogIas, Display, "User invoked http error via 'ias.InvokeHttpFailure'");
 					FHostGroupManager::Get().DisconnectAll();
 				}),
 			ECVF_Default)
@@ -50,6 +53,20 @@ void FOnDemandDebugCommands::BindConsoleCommands()
 			TEXT("ias.RunRequestTest"),
 			TEXT("[optional Number of requests to make] Creates a number of requests for chunks that can be found in that IAS system"),
 			FConsoleCommandWithArgsDelegate::CreateRaw(this, &FOnDemandDebugCommands::RunRequestTest),
+			ECVF_Default));
+
+	DynamicConsoleCommands.Emplace(
+		IConsoleManager::Get().RegisterConsoleCommand(
+			TEXT("iax.LatencyTests"),
+			TEXT(""),
+			FConsoleCommandDelegate::CreateRaw(this, &FOnDemandDebugCommands::RunLatencyTests),
+			ECVF_Default));
+
+	DynamicConsoleCommands.Emplace(
+		IConsoleManager::Get().RegisterConsoleCommand(
+			TEXT("iad.RecordReplayStop"),
+			TEXT(""),
+			FConsoleCommandDelegate::CreateRaw(this, &FOnDemandDebugCommands::RecordReplayStop),
 			ECVF_Default));
 #endif // !NO_CVARS
 }
@@ -76,7 +93,7 @@ void FOnDemandDebugCommands::RunRequestTest(const TArray<FString>& Args) const
 		{
 			if (NumToRequest != -1)
 			{
-				UE_LOG(LogIas, Error, TEXT("Too many numeric args for 'ias.RunRequestTest'"));
+				UE_LOGF(LogIas, Error, "Too many numeric args for 'ias.RunRequestTest'");
 				return;
 			}
 
@@ -93,7 +110,7 @@ void FOnDemandDebugCommands::RunRequestTest(const TArray<FString>& Args) const
 		}
 		else
 		{
-			UE_LOG(LogIas, Error, TEXT("Unknown arg '%s' for 'ias.RunRequestTest'"), *Arg);
+			UE_LOGF(LogIas, Error, "Unknown arg '%ls' for 'ias.RunRequestTest'", *Arg);
 			return;
 		}
 	}
@@ -103,34 +120,40 @@ void FOnDemandDebugCommands::RunRequestTest(const TArray<FString>& Args) const
 
 	TArray<FIoChunkId> RequestIds = OnDemandIoStore->DebugFindStreamingChunkIds(NumToRequest);
 
-	UE_LOG(LogIas, Display, TEXT("Running IAS Request Test with %d requests..."), RequestIds.Num());
+	UE_LOGF(LogIas, Display, "Running IAS Request Test with %d requests...", RequestIds.Num());
 
 	TArray<FIoRequest> Requests;
 
 	FIoBatch IoBatch;
+	uint64 TotalDownloadSize = 0;
 	for (const FIoChunkId& Id : RequestIds)
 	{
 		FIoRequest Request = IoBatch.Read(Id, FIoReadOptions(), IoDispatcherPriority_Medium);
 		Requests.Emplace(MoveTemp(Request));
+
+		TotalDownloadSize += OnDemandIoStore->GetStreamingChunkInfo(Id).EncodedSize();
 	}
 
 	const double StartTime = FPlatformTime::Seconds();
 
-	IoBatch.IssueWithCallback([StartTime, bQuitAfterTest]()
+	IoBatch.IssueWithCallback([StartTime, TotalDownloadSize, bQuitAfterTest]()
 		{
 			const double TotalTime = FPlatformTime::Seconds() - StartTime;
-			UE_LOG(LogIas, Display, TEXT("IAS Request Test took %.3f(s)"), TotalTime);
+			const double DataSizeMiB = static_cast<double>(TotalDownloadSize) / (1024.0 * 1024.0);
+			const double DataRate = TotalTime > 0.0 ? DataSizeMiB / TotalTime : 0.0;
+
+			UE_LOGF(LogIas, Display, "IAS Request Test downloaded %.2f(MiB) in %.3f(s) %.3f(MiB/s)", DataSizeMiB, TotalTime, DataRate);
 
 			if (bQuitAfterTest)
 			{
-				UE_LOG(LogIas, Display, TEXT("Quitting now that the request batch has completed"));
+				UE_LOGF(LogIas, Display, "Quitting now that the request batch has completed");
 				FPlatformMisc::RequestExitWithStatus(false, 0);
 			}
 		});
 
 	if (bCancelRequests)
 	{
-		UE_LOG(LogIas, Display, TEXT("Requests will be canceled in %f seconds"), CancelWaitTime);
+		UE_LOGF(LogIas, Display, "Requests will be canceled in %f seconds", CancelWaitTime);
 
 		FTSTicker::GetCoreTicker().AddTicker(TEXT("IASDebugCancel"), CancelWaitTime, [Requests = MoveTemp(Requests)](float DeltaTime) mutable
 			{
@@ -139,12 +162,57 @@ void FOnDemandDebugCommands::RunRequestTest(const TArray<FString>& Args) const
 					Request.Cancel();
 				}
 
-				UE_LOG(LogIas, Display, TEXT("Canceled all requests!"));
+				UE_LOGF(LogIas, Display, "Canceled all requests!");
 				return false;
 			});
 	}
 
-	UE_CLOG(bQuitAfterTest, LogIas, Display, TEXT("Process will quit once the requests have been completed"));
+	UE_CLOGF(bQuitAfterTest, LogIas, Display, "Process will quit once the requests have been completed");
+}
+
+void FOnDemandDebugCommands::RunLatencyTests() const
+{
+	bool bLoggedHostGroup = false;
+
+	FHostGroupManager::Get().ForEachHostGroup([&bLoggedHostGroup](const FIASHostGroup& HostGroup)
+	{
+		if (!HostGroup.IsResolved() || HostGroup.GetHostUrls().IsEmpty())
+		{
+			return;
+		}
+
+		bLoggedHostGroup = true;
+
+		UE_LOGF(LogIas, Log, "--------------------------------------------------------------------------------");
+		UE_LOGF(LogIas, Log, "Testing Hostgroup '%ls':", *HostGroup.GetName().ToString());
+
+		for (const FAnsiString& Url : HostGroup.GetHostUrls())
+		{
+			ConnectionTest(Url, HostGroup.GetTestPath(), 0);
+		}
+	});
+
+	UE_CLOGF(bLoggedHostGroup, LogIas, Log, "--------------------------------------------------------------------------------");
+}
+
+void FOnDemandDebugCommands::RecordReplayStop()
+{
+	if (FOnDemandContentInstallReplayRecorder* Recorder = FOnDemandContentInstallReplayRecorder::Get())
+	{
+		TValueOrError<FOnDemandContentInstallReplay, void> Result = Recorder->StopRecording();
+		if (Result.HasError())
+		{
+			UE_LOGF(LogIoStoreOnDemand, Error, "Internal Error occured while recording replay!");
+			return;
+		}
+
+		FOnDemandContentInstallReplay Replay = Result.StealValue();
+
+		// TODO: save replay to disk
+
+		int a= 0;
+		++a;
+	}
 }
 
 } // namespace UE::IoStore

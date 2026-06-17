@@ -16,7 +16,7 @@ namespace EpicGames.Slack.Blocks
 		/// An array of image elements and text objects. Maximum number of items is 10.
 		/// </summary>
 		[JsonPropertyName("elements")]
-		public List<Element> Elements { get; } = new List<Element>();
+		public List<Element> Elements { get; } = [];
 
 		/// <summary>
 		/// Constructor
@@ -38,7 +38,7 @@ namespace EpicGames.Slack.Blocks
 		/// <param name="configure">Configuration callback for the block</param>
 		public static void AddContext(this ISlackBlockContainer container, Action<ContextBlock> configure)
 		{
-			ContextBlock block = new ContextBlock();
+			ContextBlock block = new();
 			configure(block);
 			container.Blocks.Add(block);
 		}
@@ -50,7 +50,7 @@ namespace EpicGames.Slack.Blocks
 		/// <param name="text">Configuration callback for the block</param>
 		public static ContextBlock AddContext(this ISlackBlockContainer container, TextObject text)
 		{
-			ContextBlock block = new ContextBlock();
+			ContextBlock block = new();
 			block.Elements.Add(text);
 			container.Blocks.Add(block);
 			return block;

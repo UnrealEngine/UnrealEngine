@@ -25,13 +25,10 @@ namespace Private
 
 void FEvaluationScopeInstanceContainer::FMemoryRequirementBuilder::Add(TNotNull<const UScriptStruct*> Struct)
 {
-	if (!Struct->IsChildOf(FStateTreeInstanceObjectWrapper::StaticStruct()))
+	Private::Add(MemoryRequirement, Struct);
+	if (FirstStructAlignment <= 0)
 	{
-		Private::Add(MemoryRequirement, Struct);
-		if (FirstStructAlignment <= 0)
-		{
-			FirstStructAlignment = Struct->GetMinAlignment();
-		}
+		FirstStructAlignment = Struct->GetMinAlignment();
 	}
 	++MemoryRequirement.NumberOfElements;
 }
@@ -77,45 +74,45 @@ void FEvaluationScopeInstanceContainer::Add(FStateTreeDataHandle DataHandle, FCo
 
 	FItem* ItemContainer = static_cast<FItem*>(Memory);
 	const UScriptStruct* Struct = DefaultInstance.GetScriptStruct();
+
+	void* MemoryForNewItem = (NumberOfElements > 0)
+		? (uint8*)ItemContainer[NumberOfElements - 1].Instance.GetMemory()
+			+ ItemContainer[NumberOfElements - 1].Instance.GetScriptStruct()->GetStructureSize()
+			+ sizeof(Private::DebugStructEndTag)
+		: (uint8*)Memory + (MemoryRequirement.NumberOfElements * sizeof(FItem))
+			+ sizeof(Private::DebugTableEndTag);
+	MemoryForNewItem = Align(MemoryForNewItem, Struct->GetMinAlignment());
+
+	// Initialize the instance data
+	constexpr int32 ArrayDim = 1;
+	Struct->InitializeStruct(MemoryForNewItem);
+
 	if (!Struct->IsChildOf(FStateTreeInstanceObjectWrapper::StaticStruct()))
 	{
-		void* MemoryForNewItem = (NumberOfElements > 0)
-			? (uint8*)ItemContainer[NumberOfElements - 1].Instance.GetMutableMemory()
-				+ ItemContainer[NumberOfElements - 1].Instance.GetStruct()->GetStructureSize()
-				+ sizeof(Private::DebugStructEndTag)
-			: (uint8*)Memory + (MemoryRequirement.NumberOfElements * sizeof(FItem))
-				+ sizeof(Private::DebugTableEndTag);
-		MemoryForNewItem = Align(MemoryForNewItem, Struct->GetMinAlignment());
-
-		// Initialize the instance data
-		constexpr int32 ArrayDim = 1;
-		Struct->InitializeStruct(MemoryForNewItem);
 		Struct->CopyScriptStruct(MemoryForNewItem, DefaultInstance.GetMemory(), ArrayDim);
-
-		// Initialize the item in the table
-		new (ItemContainer + NumberOfElements)FItem();
-		ItemContainer[NumberOfElements].Instance = FStateTreeDataView(Struct, (uint8*)MemoryForNewItem);
-		ItemContainer[NumberOfElements].DataHandle = DataHandle;
-
-		AddStructDebugTag(NumberOfElements);
-
-		if ((Struct->StructFlags & (STRUCT_IsPlainOldData | STRUCT_NoDestructor)) == 0)
-		{
-			bStructsHaveDestructor = true;
-		}
 	}
 	else
 	{
-		new (ItemContainer + NumberOfElements)FItem();
-
+		// Duplicate the instance object. Copy nullptr otherwise.
 		const FStateTreeInstanceObjectWrapper& Wrapper = DefaultInstance.Get<const FStateTreeInstanceObjectWrapper>();
+		FStateTreeInstanceObjectWrapper NewWrapperInstance;
 		if (Wrapper.InstanceObject)
 		{
-			UObject* DuplicatedObject = ::DuplicateObject(Wrapper.InstanceObject, GetTransientPackage());
-
-			ItemContainer[NumberOfElements].Instance = FStateTreeDataView(DuplicatedObject);
-			ItemContainer[NumberOfElements].DataHandle = DataHandle;
+			NewWrapperInstance.InstanceObject = ::DuplicateObject(Wrapper.InstanceObject, GetTransientPackage());
 		}
+		Struct->CopyScriptStruct(MemoryForNewItem, &NewWrapperInstance, ArrayDim);
+	}
+
+	// Initialize the item in the table
+	new (ItemContainer + NumberOfElements)FItem();
+	ItemContainer[NumberOfElements].Instance = FStructView(Struct, (uint8*)MemoryForNewItem);
+	ItemContainer[NumberOfElements].DataHandle = DataHandle;
+
+	AddStructDebugTag(NumberOfElements);
+
+	if ((Struct->StructFlags & (STRUCT_IsPlainOldData | STRUCT_NoDestructor)) == 0)
+	{
+		bStructsHaveDestructor = true;
 	}
 	++NumberOfElements;
 }
@@ -129,11 +126,11 @@ void FEvaluationScopeInstanceContainer::Reset()
 		FItem* ItemContainer = static_cast<FItem*>(Memory);
 		for (; NumberOfElements > 0; --NumberOfElements)
 		{
-			const UStruct* InstanceStruct = ItemContainer[NumberOfElements - 1].Instance.GetStruct();
+			const UStruct* InstanceStruct = ItemContainer[NumberOfElements - 1].Instance.GetScriptStruct();
 			if (InstanceStruct && Cast<const UClass>(InstanceStruct) == nullptr)
 			{
-				FStateTreeDataView& Instance = ItemContainer[NumberOfElements - 1].Instance;
-				Instance.GetStruct()->DestroyStruct(Instance.GetMutableMemory());
+				FStructView& Instance = ItemContainer[NumberOfElements - 1].Instance;
+				Instance.GetScriptStruct()->DestroyStruct(Instance.GetMemory());
 			}
 			if constexpr (!std::is_trivially_destructible_v<FItem>)
 			{
@@ -170,7 +167,7 @@ FEvaluationScopeInstanceContainer::FItem* FEvaluationScopeInstanceContainer::Get
 void FEvaluationScopeInstanceContainer::AddTableDebugTag()
 {
 #if WITH_STATETREE_DEBUG
-	void* MemoryForDebugTag = (uint8*)Memory + (sizeof(FItem) * MemoryRequirement.NumberOfElements);
+	void* MemoryForDebugTag = (uint8*)Memory + (MemoryRequirement.NumberOfElements * sizeof(FItem));
 	*reinterpret_cast<uint32*>(MemoryForDebugTag) = Private::DebugTableEndTag;
 #endif
 }
@@ -179,8 +176,8 @@ void FEvaluationScopeInstanceContainer::AddStructDebugTag(int32 Index)
 {
 #if WITH_STATETREE_DEBUG
 	FItem* ItemContainer = static_cast<FItem*>(Memory);
-	void* MemoryForDebugTag = (uint8*)ItemContainer[Index].Instance.GetMutableMemory()
-		+ ItemContainer[Index].Instance.GetStruct()->GetStructureSize();
+	void* MemoryForDebugTag = (uint8*)ItemContainer[Index].Instance.GetMemory()
+		+ ItemContainer[Index].Instance.GetScriptStruct()->GetStructureSize();
 	*reinterpret_cast<uint32*>(MemoryForDebugTag) = Private::DebugStructEndTag;
 #endif
 }
@@ -199,10 +196,10 @@ void FEvaluationScopeInstanceContainer::TestDebugTags() const
 		for (int32 Index = 0; Index < NumberOfElements; ++Index)
 		{
 			// Object wrapper do not have EndTag, they use the FItem directly.
-			const UStruct* InstanceStruct = ItemContainer[Index].Instance.GetStruct();
+			const UStruct* InstanceStruct = ItemContainer[Index].Instance.GetScriptStruct();
 			if (InstanceStruct && Cast<const UClass>(InstanceStruct) == nullptr)
 			{
-				const void* MemoryForStructDebugTag = (const uint8*)ItemContainer[Index].Instance.GetMutableMemory()
+				const void* MemoryForStructDebugTag = (const uint8*)ItemContainer[Index].Instance.GetMemory()
 					+ InstanceStruct->GetStructureSize();
 				const int32 StructEndTag = *reinterpret_cast<const uint32*>(MemoryForStructDebugTag);
 				ensure(StructEndTag == Private::DebugStructEndTag);

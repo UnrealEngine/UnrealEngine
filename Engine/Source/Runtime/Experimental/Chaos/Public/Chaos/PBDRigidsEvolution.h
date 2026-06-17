@@ -21,7 +21,11 @@
 #include "Chaos/PendingSpatialData.h"
 #include "ProfilingDebugging/CsvProfiler.h"
 #include "RewindData.h"
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
 #include "ChaosVisualDebugger/ChaosVDContextProvider.h"
+#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
+
 
 // Enable support for Collision Test Mode (reset particle positions and constraints every tick for debugging)
 #define CHAOS_EVOLUTION_COLLISION_TESTMODE (!UE_BUILD_TEST && !UE_BUILD_SHIPPING)
@@ -614,7 +618,7 @@ public:
 		}
 
 		RemoveParticleFromAccelerationStructure(*Particle);
-		DisconnectConstraints(TSet<FGeometryParticleHandle*>({ Particle }));
+		DisconnectPersistentConstraints(TSet<FGeometryParticleHandle*>({ Particle }));
 		DestroyTransientConstraints(Particle);
 		IslandManager.RemoveParticle(Particle);
 		Particles.DestroyParticle(Particle);
@@ -632,6 +636,9 @@ public:
 	}
 
 	CHAOS_API void SetParticleObjectState(FPBDRigidParticleHandle* Particle, EObjectStateType ObjectState);
+	
+	/** Change the object state for a list of particles */
+	CHAOS_API void SetParticlesObjectState(TArrayView<FPBDRigidParticleHandle*> Particles, const EObjectStateType ObjectState, const bool bUpdateViews);
 
 	// Wake a dynamic particle and reset sleep counters for its island
 	CHAOS_API void WakeParticle(FPBDRigidParticleHandle* Particle);
@@ -665,7 +672,8 @@ public:
 	* @note This only applies to persistent constraints (joints etc), not transient constraints (collisions)
 	* @see DestroyTransientConstraints()
 	*/
-	void DisconnectConstraints(const TSet<FGeometryParticleHandle*>& RemovedParticles)
+	UE_DEPRECATED(5.8, "Use DisconnectPersistentConstraints") void DisconnectConstraints(const TSet<FGeometryParticleHandle*>& RemovedParticles) { DisconnectPersistentConstraints(RemovedParticles); }
+	void DisconnectPersistentConstraints(const TSet<FGeometryParticleHandle*>& RemovedParticles)
 	{
 		for (FPBDConstraintContainer* Container : ConstraintContainers)
 		{
@@ -680,7 +688,7 @@ public:
 	}
 
 	/** 
-	* Disconnect constraints (all types except collisions) from a particle to be removed (or destroyed)
+	* Disable constraints (all types except collisions) from a particle to be removed (or destroyed)
 	* this will set the constraints to Enabled = false, but leave connections to the particles to support
 	* re-enabling at a later time.
 	* @note This only applies to persistent constraints (joints etc), not transient constraints (collisions)

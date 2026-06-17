@@ -37,7 +37,9 @@ RunHttpPing(std::string_view Address, uint16 Port)
 		TlsRequirement = ETlsRequirement::Preferred;
 	}
 
-	FHttpConnection Connection(Address, Port, TlsRequirement, TlsSettings);
+	constexpr uint32 RecvTimeoutSeconds = 4;
+
+	FHttpConnection Connection(Address, Port, TlsRequirement, TlsSettings, RecvTimeoutSeconds);
 
 	FHttpRequest	Request;
 	Request.Url				   = "/api/v1/ping";
@@ -182,6 +184,7 @@ CmdQueryList(const FCmdQueryOptions& Options)
 	}
 	FAuthDesc AuthDesc = FAuthDesc::FromHelloResponse(*HelloResponse);
 
+
 	if (Options.Args.empty())
 	{
 		UNSYNC_ERROR(L"Path argument is required");
@@ -217,7 +220,7 @@ CmdQuerySearch(const FCmdQueryOptions& Options)
 	auto CreateConnection = [Remote = Options.Remote]
 	{
 		FTlsClientSettings TlsSettings = Remote.GetTlsClientSettings();
-		return new FHttpConnection(Remote.Host.Address, Remote.Host.Port, Remote.TlsRequirement, TlsSettings);
+		return new FHttpConnection(Remote.Host.Address, Remote.Host.Port, Remote.TlsRequirement, TlsSettings, Remote.RecvTimeoutSeconds);
 	};
 
 	TObjectPool<FHttpConnection> ConnectionPool(CreateConnection);
@@ -238,6 +241,7 @@ CmdQuerySearch(const FCmdQueryOptions& Options)
 	}
 
 	FAuthDesc AuthDesc = FAuthDesc::FromHelloResponse(*HelloResponse);
+
 
 	const std::string& RootPath = Options.Args[0];
 	std::vector<std::regex> SubdirPatterns;
@@ -448,9 +452,10 @@ CmdQueryFile(const FCmdQueryOptions& Options)
 		return -1;
 	}
 	FAuthDesc AuthDesc = FAuthDesc::FromHelloResponse(*HelloResponse);
+
 	HelloConnection.Close();
 
-	TResult<FAuthToken> AuthToken = Authenticate(AuthDesc);
+	TResult<FAuthToken> AuthToken = Authenticate(AuthDesc, Options.Remote.RecvTimeoutSeconds);
 
 	if (!AuthToken.IsOk())
 	{
@@ -521,8 +526,9 @@ CmdQueryHttpGet(const FCmdQueryOptions& Options)
 			return -1;
 		}
 
-		FAuthDesc			AuthDesc  = FAuthDesc::FromHelloResponse(*HelloResponse);
-		TResult<FAuthToken> AuthToken = Authenticate(AuthDesc);
+		FAuthDesc AuthDesc = FAuthDesc::FromHelloResponse(*HelloResponse);
+
+		TResult<FAuthToken> AuthToken = Authenticate(AuthDesc, Options.Remote.RecvTimeoutSeconds);
 
 		if (!AuthToken.IsOk())
 		{

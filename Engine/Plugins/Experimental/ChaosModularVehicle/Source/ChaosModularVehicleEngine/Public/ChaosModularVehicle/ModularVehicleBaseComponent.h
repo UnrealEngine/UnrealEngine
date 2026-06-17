@@ -34,6 +34,11 @@ struct FVehicleComponentData
 	GENERATED_BODY()
 
 	int Guid = -1;
+
+	// Cached reference to the visual component to animate (if different from sim component)
+	UPROPERTY()
+	TObjectPtr<USceneComponent> VisualComponentToAnimate = nullptr;
+
 };
 
 /** Additional replicated state */
@@ -55,7 +60,7 @@ struct FConstructionData
 	GENERATED_USTRUCT_BODY()
 
 	UPROPERTY()
-	TObjectPtr<UPrimitiveComponent> Component = nullptr;
+	TObjectPtr<USceneComponent> Component = nullptr;
 
 	UPROPERTY()
 	int32 ConstructionIndex = INDEX_NONE;
@@ -142,7 +147,7 @@ public:
 	UE_API virtual void BeginPlay() override;
 	UE_API virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 
-	UE_API void ProduceInput(int32 PhysicsStep, int32 NumSteps);
+	UE_API void ProduceInput(int32 PhysicsStep, int32 NumSteps, FModularVehicleAsyncInput* AsyncInput);
 
 	// Create sim components hierarchy from parent component - used by original cluster code union path
 	UE_API virtual void CreateAssociatedSimComponents(USceneComponent* ParentComponent, USceneComponent* AttachedComponent, int ParentIndex, int TransformIndex, Chaos::FSimTreeUpdates& TreeUpdatesOut);
@@ -152,9 +157,9 @@ public:
 
 	UE_API void PreTickGT(float DeltaTime);
 	UE_API void UpdateState(float DeltaTime);
-	UE_API TUniquePtr<FModularVehicleAsyncInput> SetCurrentAsyncData(int32 InputIdx, FChaosSimModuleManagerAsyncOutput* CurOutput, FChaosSimModuleManagerAsyncOutput* NextOutput, float Alpha, int32 VehicleManagerTimestamp);
+	UE_API void SetCurrentAsyncData(FChaosSimModuleManagerAsyncOutput* CurOutput, FChaosSimModuleManagerAsyncOutput* NextOutput, float Alpha, int32 VehicleManagerTimestamp);
 
-	UE_API void ParallelUpdate(float DeltaTime);
+	UE_API void ParallelUpdate(const Chaos::FCreatedModules& ModuleEvents);
 	UE_API void Update(float DeltaTime);
 	UE_API void PostUpdate();
 	UE_API void FinalizeSimCallbackData(FChaosSimModuleManagerAsyncInput& Input);
@@ -307,7 +312,8 @@ public:
 	int32 DelayClusteringCount;
 
 	/*** Map simulation component to our vehicle setup data */
-	TMap<TObjectKey<USceneComponent>, FVehicleComponentData> ComponentToPhysicsObjects;
+	UPROPERTY()
+	TMap<TObjectPtr<USceneComponent>, FVehicleComponentData> ComponentToPhysicsObjects;
 
 	/*** Map physics sim GUID to actor component */
 	TMap<int, TWeakObjectPtr<USceneComponent>> PhysicsGuidToComponent;
@@ -349,6 +355,7 @@ protected:
 	UE_API void AddComponentToCluster(USceneComponent* Component);
 	UE_API bool AddComponentsFromOwnedActor();
 	UE_API void SetupSkeletalAnimationStructure();
+	UE_API void UpdateNonSkeletalAnimations();
 	UE_API void AssimilateComponentInputs(TArray<FModuleInputSetup>& OutCombinedInputs);
 	UE_API void CacheRootPhysicsObject(IPhysicsProxyBase* Proxy);
 
@@ -359,13 +366,14 @@ protected:
 
 	UE_API void ActionTreeUpdates(Chaos::FSimTreeUpdates* NextTreeUpdates);
 
-	UE_API void SetCurrentAsyncDataInternal(FModularVehicleAsyncInput* CurInput, int32 InputIdx, FChaosSimModuleManagerAsyncOutput* CurOutput, FChaosSimModuleManagerAsyncOutput* NextOutput, float Alpha, int32 VehicleManagerTimestamp);
+	UE_API void SetCurrentAsyncDataInternal(FChaosSimModuleManagerAsyncOutput* CurOutput, FChaosSimModuleManagerAsyncOutput* NextOutput, float Alpha, int32 VehicleManagerTimestamp);
 	UE_API int32 FindParentsLastSimComponent(const USceneComponent* AttachedComponent);
 
 	UE_API IPhysicsProxyBase* GetPhysicsProxy() const;
 	UE_API int GenerateNewGuid();
 
 	UE_API int32 FindComponentAddOrder(USceneComponent* InComponent);
+	UE_API void CreateOrUpdateComponentAddOrder(USceneComponent* InComponent, int32 InComponentAddOrder);
 	UE_API bool FindAndRemoveNextPendingUpdate(int32 NextIndex, Chaos::FSimTreeUpdates* OutData);
 
 	UE_API void BroadcastModuleAddedEvent(const FName& SimType, int Guid, int TreeIndex);
@@ -443,7 +451,6 @@ public:
 		}
 	};
 
-	TArray<FAsyncOutputWrapper> OutputsWaitingOn;
 	TUniquePtr<FPhysicsVehicleOutput> PVehicleOutput;	/* physics simulation data output from the async physics thread */
 	TUniquePtr<FModularVehicleSimulation> VehicleSimulationPT;	/* simulation code running on the physics thread async callback */
 

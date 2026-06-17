@@ -39,6 +39,7 @@ enum class ETargetTemplateCompatibility : uint8
 	MismatchNumVertices,
 	MismatchStartImportedVertex,
 	InvalidArchetype,				// Status for all errors with the archetype, should never occur
+	PotentialDegenerateTriangles,	// Mesh has zero-area triangles which may fail to autorig (hint only)
 
 	Count UMETA(Hidden)
 };
@@ -391,6 +392,10 @@ public:
 	/* The minimum required width of the face region on the depth-map in pixels. Below this value a diagnostic warning will be flagged. */
 	UPROPERTY(EditAnywhere, Category = "Processing Diagnostics", meta = (ClampMin = 0.0, ClampMax = 10000.0))
 	float MinimumDepthMapFaceWidth = 120.0f;
+
+	/* The maximum percentage of the brow annotations which may be outside the brows region of the head mesh. Above this value a diagnostic warning will be flagged. */
+	UPROPERTY(EditAnywhere, Category = "Processing Diagnostics", meta = (ClampMin = 0.0, ClampMax = 100.0))
+	float MaximumInvalidBrowAnnotations = 10.0f;
 
 private:
 

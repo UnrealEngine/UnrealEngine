@@ -17,7 +17,7 @@ class FRHISamplerState;
 class FRHITexture;
 class FTexture;
 
-class FOculusVertexShader : public FGlobalShader
+class UE_DEPRECATED(5.8, "Oculus shaders no longer supported") FOculusVertexShader : public FGlobalShader
 {
 	DECLARE_EXPORTED_SHADER_TYPE(FOculusVertexShader, Global, RENDERCORE_API);
 public:
@@ -45,7 +45,7 @@ public:
 	FOculusWhiteShader() {}
 };
 
-class FOculusBlackShader : public FGlobalShader
+class UE_DEPRECATED(5.8, "Oculus shaders no longer supported") FOculusBlackShader : public FGlobalShader
 {
 	DECLARE_EXPORTED_SHADER_TYPE(FOculusBlackShader, Global, RENDERCORE_API);
 public:
@@ -60,7 +60,7 @@ public:
 	FOculusBlackShader() {}
 };
 
-class FOculusAlphaInverseShader : public FGlobalShader
+class UE_DEPRECATED(5.8, "Oculus shaders no longer supported") FOculusAlphaInverseShader : public FGlobalShader
 {
 	DECLARE_EXPORTED_SHADER_TYPE(FOculusAlphaInverseShader, Global, RENDERCORE_API);
 public:
@@ -94,7 +94,8 @@ private:
 /**
 * A pixel shader for rendering a textured screen element.
 */
-class FOculusCubemapPS : public FGlobalShader
+
+class UE_DEPRECATED(5.8, "Use FOculusOpenXRCubemapPS() instead.") FOculusCubemapPS : public FGlobalShader
 {
 	DECLARE_EXPORTED_SHADER_TYPE(FOculusCubemapPS, Global, RENDERCORE_API);
 public:

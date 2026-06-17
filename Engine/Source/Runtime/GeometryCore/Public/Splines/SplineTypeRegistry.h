@@ -4,7 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "SplineTypeId.h"
-#include "Containers/LockFreeList.h"
+#include "Misc/TransactionallySafeCriticalSection.h"
 #include "SplineInterfaces.h" 
 #include "Templates/Function.h"
 
@@ -47,7 +47,7 @@ public:
     {
         // Check if this type is already registered
         TPair<FString, FString> NamePair(ImplName, ValueTypeName);
-        FScopeLock Lock(&GetRegistryLock());
+		UE::TScopeLock Lock(GetRegistryLock());
         
         // Check for existing registration with same ID but different names (hash collision)
         if (const TPair<FString, FString>* ExistingNames = GetIdToNames().Find(TypeId))
@@ -75,7 +75,7 @@ public:
         GetNamesToId().Add(NamePair, TypeId);
         GetFactories().Add(TypeId, MoveTemp(Factory));
         
-        UE_LOG(LogSpline, Log, TEXT("Registered spline type: TypeId=0x%08X, Impl=%s, Value=%s"),
+        UE_LOGF(LogSpline, Log, "Registered spline type: TypeId=0x%08X, Impl=%ls, Value=%ls",
             TypeId, *ImplName, *ValueTypeName);
         
         return true;
@@ -89,7 +89,7 @@ public:
      */
     static inline TUniquePtr<ISplineInterface> CreateSpline(TypeId TypeId)
     {
-        FScopeLock Lock(&GetRegistryLock());
+		UE::TScopeLock Lock(GetRegistryLock());
         
         const FactoryFunction* Factory = GetFactories().Find(TypeId);
         if (Factory)
@@ -101,12 +101,12 @@ public:
         const TPair<FString, FString>* Names = GetIdToNames().Find(TypeId);
         if (Names)
         {
-            UE_LOG(LogSpline, Warning, TEXT("No factory for type ID 0x%08X (Impl=%s, Value=%s)"),
+            UE_LOGF(LogSpline, Warning, "No factory for type ID 0x%08X (Impl=%ls, Value=%ls)",
                 TypeId, *Names->Key, *Names->Value);
         }
         else
         {
-            UE_LOG(LogSpline, Warning, TEXT("Unknown type ID 0x%08X"), TypeId);
+            UE_LOGF(LogSpline, Warning, "Unknown type ID 0x%08X", TypeId);
         }
         
         return nullptr;
@@ -125,7 +125,7 @@ public:
     {
         TPair<FString, FString> NamePair(ImplName, ValueTypeName);
         
-        FScopeLock Lock(&GetRegistryLock());
+		UE::TScopeLock Lock(GetRegistryLock());
         
         const TypeId* TypeId = GetNamesToId().Find(NamePair);
         if (TypeId && *TypeId != 0)
@@ -133,7 +133,7 @@ public:
             return CreateSpline(*TypeId);
         }
         
-        UE_LOG(LogSpline, Warning, TEXT("No registered type for Impl=%s, Value=%s"),
+        UE_LOGF(LogSpline, Warning, "No registered type for Impl=%ls, Value=%ls",
             *ImplName, *ValueTypeName);
         return nullptr;
     }
@@ -151,7 +151,7 @@ public:
         FString& OutImplName,
         FString& OutValueTypeName)
     {
-        FScopeLock Lock(&GetRegistryLock());
+        UE::TScopeLock Lock(GetRegistryLock());
         
         const TPair<FString, FString>* Names = GetIdToNames().Find(TypeId);
         if (Names)
@@ -176,7 +176,7 @@ public:
     {
         TPair<FString, FString> NamePair(ImplName, ValueTypeName);
         
-        FScopeLock Lock(&GetRegistryLock());
+		UE::TScopeLock Lock(GetRegistryLock());
         
         const TypeId* Id = GetNamesToId().Find(NamePair);
         if (Id)
@@ -190,9 +190,9 @@ private:
     /**
      * Gets the registry lock (thread-safe singleton access)
      */
-    static inline FCriticalSection& GetRegistryLock()
+    static inline FTransactionallySafeCriticalSection& GetRegistryLock()
     {
-        static FCriticalSection RegistryLock;
+        static FTransactionallySafeCriticalSection RegistryLock;
         return RegistryLock;
     }
     

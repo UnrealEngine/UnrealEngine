@@ -10,23 +10,26 @@ namespace UnrealBuildTool.Rules
 		{
 			ShortName = "MuR";
 
-			DefaultBuildSettings = BuildSettingsVersion.V2;
+			DefaultBuildSettings = BuildSettingsVersion.Latest;
 			IWYUSupport = IWYUSupport.KeepAsIsForNow;
 			//bUseUnity = false;
+
+			bAllowUETypesInNamespaces = true;
 
 			PublicDependencyModuleNames.AddRange(
 				new string[] {
 				"Core",
 				"CoreUObject",
 				"Engine",
-				"ImageCore"
+				"ImageCore",
+				"ClothingSystemRuntimeCommon",
 				}
 			);
 
 			PrivateDependencyModuleNames.AddRange(
 				new string[] {
 				"GeometryCore",
-				"TraceLog"
+				"TraceLog", 
 				}
 			);
 		}

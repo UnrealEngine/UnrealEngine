@@ -19,17 +19,14 @@ public:
 
 	SLATE_BEGIN_ARGS(SRigVMGraphVariableBinding)
 	: _ModelPins()
-    , _FunctionReferenceNode(nullptr)
-    , _InnerVariableName(NAME_None)
     , _Asset(nullptr)
 	, _Blueprint(nullptr)
 	, _CanRemoveBinding(true)
 	{}
 
 		SLATE_ARGUMENT(TArray<URigVMPin*>, ModelPins)
-		SLATE_ARGUMENT(URigVMFunctionReferenceNode*, FunctionReferenceNode)
 		SLATE_ARGUMENT(FName, InnerVariableName)
-		SLATE_ARGUMENT(FRigVMAssetInterfacePtr, Asset)
+		SLATE_ARGUMENT(FRigVMEditorAssetInterfacePtr, Asset)
 		SLATE_ARGUMENT_DEPRECATED(URigVMBlueprint*, Blueprint, 5.7, "Please use Asset instead")
 		SLATE_ARGUMENT(bool, CanRemoveBinding)
 
@@ -52,9 +49,7 @@ protected:
 	UE_API void HandleBindToLocalVariable(FRigVMGraphVariableDescription InLocalVariable);
 
 	TArray<URigVMPin*> ModelPins;
-	URigVMFunctionReferenceNode* FunctionReferenceNode;
-	FName InnerVariableName;
-	FRigVMAssetInterfacePtr Blueprint;
+	FRigVMEditorAssetInterfacePtr Blueprint;
 	FPropertyBindingWidgetArgs BindingArgs;
 	bool bCanRemoveBinding;
 };
@@ -67,7 +62,7 @@ public:
 
 		SLATE_ARGUMENT(TArray<URigVMPin*>, ModelPins)
 		SLATE_ARGUMENT_DEPRECATED(URigVMBlueprint*, Blueprint, 5.7, "Please use Asset instead")
-		SLATE_ARGUMENT(FRigVMAssetInterfacePtr, Asset)
+		SLATE_ARGUMENT(FRigVMEditorAssetInterfacePtr, Asset)
 
 	SLATE_END_ARGS()
 
@@ -80,7 +75,7 @@ protected:
 	//~ End SGraphPin Interface
 
 	TArray<URigVMPin*> ModelPins;
-	FRigVMAssetInterfacePtr Blueprint;
+	FRigVMEditorAssetInterfacePtr Blueprint;
 };
 
 #undef UE_API

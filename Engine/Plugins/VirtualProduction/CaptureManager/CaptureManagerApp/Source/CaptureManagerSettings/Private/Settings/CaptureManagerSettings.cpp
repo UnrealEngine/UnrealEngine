@@ -2,6 +2,7 @@
 
 #include "Settings/CaptureManagerSettings.h"
 #include "Settings/CaptureManagerTemplateTokens.h"
+#include "CaptureManagerEncoderNamingTokens.h"
 #include "Network/NetworkMisc.h"
 #include "Misc/Paths.h"
 
@@ -72,12 +73,12 @@ void UCaptureManagerSettings::InitializeValuesIfNotSet()
 
 	if (DefaultWorkingDirectory.Path.IsEmpty())
 	{
-		DefaultWorkingDirectory.Path = FPaths::Combine(FPlatformProcess::UserDir(), Private::DefaultWorkingDirectory);
+		DefaultWorkingDirectory.Path = FPaths::Combine(FPlatformProcess::UserSettingsDir(), Private::DefaultWorkingDirectory);
 	}
 
 	if (DownloadDirectory.Path.IsEmpty())
 	{
-		DownloadDirectory.Path = FPaths::Combine(FPlatformProcess::UserDir(), Private::DefaultDownloadDirectory);
+		DownloadDirectory.Path = FPaths::Combine(FPlatformProcess::UserSettingsDir(), Private::DefaultDownloadDirectory);
 	}
 
 	if (DefaultUploadHostName.IsEmpty())

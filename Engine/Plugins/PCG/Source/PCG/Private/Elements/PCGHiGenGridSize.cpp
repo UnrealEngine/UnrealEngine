@@ -27,22 +27,36 @@ namespace PCGHiGenGridSizeConstants
 	const int32 ChangeGridSizePreconfiguredIndex = 1;
 }
 
-EPCGHiGenGrid UPCGHiGenGridSizeSettings::GetGrid() const
+uint32 UPCGHiGenGridSizeSettings::GetScaledGridSize() const
 {
-	if (GetOuter() && GetOuter()->GetOuter() && GetOuter()->GetOuter()->IsA<UPCGGraph>())
+	if (HiGenGridSize == EPCGHiGenGrid::Unbounded)
 	{
-		UPCGGraph* Graph = Cast<UPCGGraph>(GetOuter()->GetOuter());
-		return static_cast<EPCGHiGenGrid>(static_cast<uint32>(HiGenGridSize) << Graph->GetGridExponential());
+		return PCGHiGenGrid::UnboundedGridSize();
 	}
-	else
+
+	uint32 GridSize = PCGHiGenGrid::GridToGridSize(HiGenGridSize);
+
+	if (UPCGGraph* Graph = GetTypedOuter<UPCGGraph>())
 	{
-		return HiGenGridSize;
+		GridSize = FMath::RoundToInt(GridSize * Graph->GetGridSizeMultiplier());
 	}
+
+	return GridSize;
 }
 
-uint32 UPCGHiGenGridSizeSettings::GetGridSize() const
+bool UPCGHiGenGridSizeSettings::ShouldOutputCellVolumeData() const
 {
-	return (HiGenGridSize == EPCGHiGenGrid::Unbounded) ? PCGHiGenGrid::UnboundedGridSize() : PCGHiGenGrid::GridToGridSize(GetGrid());
+#if !WITH_EDITOR
+	if (const UPCGNode* Node = Cast<UPCGNode>(GetOuter()))
+	{
+		return Node->IsOutputPinConnected(PCGHiGenGridSizeConstants::CellVolumeOutputLabel);
+	}
+	else
+#endif
+	{
+		// In editor, we always want to generate this data for inspection & to prevent caching issues.
+		return true;
+	}
 }
 
 #if WITH_EDITOR
@@ -141,7 +155,17 @@ FString UPCGHiGenGridSizeSettings::GetAdditionalTitleInformation() const
 	const UEnum* EnumPtr = StaticEnum<EPCGHiGenGrid>();
 	if (ensure(EnumPtr))
 	{
-		return EnumPtr->GetDisplayNameTextByValue(static_cast<int64>(HiGenGridSize)).ToString();
+		FString AdditionalTitle = EnumPtr->GetDisplayNameTextByValue(static_cast<int64>(HiGenGridSize)).ToString();
+
+		const UPCGNode* Node = GetTypedOuter<UPCGNode>();
+		const UPCGGraph* Graph = Node ? Node->GetGraph() : nullptr;
+
+		if (Graph && Graph->GetGridSizeMultiplier() != 1.0)
+		{
+			AdditionalTitle = FString::Format(TEXT("{0} (Scaled: {1})"), { AdditionalTitle, GetScaledGridSize()});
+		}
+
+		return AdditionalTitle;
 	}
 	else
 	{
@@ -224,7 +248,7 @@ bool FPCGHiGenGridSizeElement::ExecuteInternal(FPCGContext* Context) const
 
 	if (!Context->ExecutionSource.IsValid())
 	{
-		UE_LOG(LogPCG, Error, TEXT("FPCGHiGenGridSizeElement: Invalid execution source, aborting."));
+		UE_LOGF(LogPCG, Error, "FPCGHiGenGridSizeElement: Invalid execution source, aborting.");
 		return true;
 	}
 
@@ -232,7 +256,7 @@ bool FPCGHiGenGridSizeElement::ExecuteInternal(FPCGContext* Context) const
 	check(Settings);
 
 	const UPCGGraph* Graph = Context->Node ? Context->Node->GetGraph() : nullptr;
-	if (Graph && Graph->IsHierarchicalGenerationEnabled() && (Graph->GetDefaultGrid() < Settings->GetGrid()))
+	if (Graph && Graph->IsHierarchicalGenerationEnabled() && (Graph->GetDefaultGridSize() < Settings->GetScaledGridSize()))
 	{
 		PCGE_LOG(Warning, GraphAndLog, LOCTEXT("GridSizeLargerThanGraphGridSize", "Grid size is larger than graph default grid size and will be automatically clamped."));
 	}
@@ -246,13 +270,16 @@ bool FPCGHiGenGridSizeElement::ExecuteInternal(FPCGContext* Context) const
 		Data.bIsUsedMultipleTimes = true;
 	}
 
-	UPCGVolumeData* VolumeData = FPCGContext::NewObject_AnyThread<UPCGVolumeData>(Context);
-	check(VolumeData);
-	VolumeData->Initialize(Context->ExecutionSource->GetExecutionState().GetBounds());
+	if (Settings->ShouldOutputCellVolumeData())
+	{
+		UPCGVolumeData* VolumeData = FPCGContext::NewObject_AnyThread<UPCGVolumeData>(Context);
+		check(VolumeData);
+		VolumeData->Initialize(Context->ExecutionSource->GetExecutionState().GetBounds());
 
-	FPCGTaggedData& VolumeOutput = Context->OutputData.TaggedData.Emplace_GetRef();
-	VolumeOutput.Data = VolumeData;
-	VolumeOutput.Pin = PCGHiGenGridSizeConstants::CellVolumeOutputLabel;
+		FPCGTaggedData& VolumeOutput = Context->OutputData.TaggedData.Emplace_GetRef();
+		VolumeOutput.Data = VolumeData;
+		VolumeOutput.Pin = PCGHiGenGridSizeConstants::CellVolumeOutputLabel;
+	}
 
 	return true;
 }
@@ -262,12 +289,14 @@ void FPCGHiGenGridSizeElement::GetDependenciesCrc(const FPCGGetDependenciesCrcPa
 	FPCGCrc Crc;
 	IPCGElement::GetDependenciesCrc(InParams, Crc);
 
-	// The grid cell volume output depends on the component transform.
-	// NOTE: It might be interesting to only incorporate the transform if the cell volume output pin is connected (and if we have a node obviously).
-	const UPCGData* ActorData = InParams.ExecutionSource ? InParams.ExecutionSource->GetExecutionState().GetSelfData() : nullptr;
-	if (ActorData)
+	if (const UPCGHiGenGridSizeSettings* Settings = Cast<UPCGHiGenGridSizeSettings>(InParams.Settings); Settings && Settings->ShouldOutputCellVolumeData())
 	{
-		Crc.Combine(ActorData->GetOrComputeCrc(/*bFullDataCrc=*/false));
+		// The grid cell volume output depends on the component transform.
+		const UPCGData* ActorData = InParams.ExecutionSource ? InParams.ExecutionSource->GetExecutionState().GetSelfData() : nullptr;
+		if (ActorData)
+		{
+			Crc.Combine(ActorData->GetOrComputeCrc(/*bFullDataCrc=*/false));
+		}
 	}
 
 	OutCrc = Crc;

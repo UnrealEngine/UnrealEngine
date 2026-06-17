@@ -9,6 +9,7 @@
 #include "NiagaraEditorWidgetsUtilities.h"
 #include "RichCurveEditorModel.h"
 #include "SCurveEditorPanel.h"
+#include "Misc/CurveEditorIntegrationUtils.h"
 #include "Tree/CurveEditorTreeFilter.h"
 #include "Tree/ICurveEditorTreeItem.h"
 #include "Tree/SCurveEditorTree.h"
@@ -307,6 +308,7 @@ struct FNiagaraCurveOverviewTreeItem : public ICurveEditorTreeItem
 		{
 			TUniquePtr<FRichCurveEditorModelRaw> NewCurve = MakeUnique<FRichCurveEditorModelRaw>(CurveSelectionTreeNode->GetCurve(), CurveSelectionTreeNode->GetCurveDataInterface().Get());
 			NewCurve->SetShortDisplayName(CurveSelectionTreeNode->GetDisplayName());
+			NewCurve->SetChannelName(CurveSelectionTreeNode->GetCurveName());
 			NewCurve->SetColor(CurveSelectionTreeNode->GetCurveColor());
 			NewCurve->OnCurveModified().AddSP(CurveSelectionTreeNode, &FNiagaraCurveSelectionTreeNode::NotifyCurveChanged);
 			NewCurve->SetIsReadOnly(TAttribute<bool>::Create(TAttribute<bool>::FGetter::CreateSP(CurveSelectionTreeNode, &FNiagaraCurveSelectionTreeNode::GetCurveIsReadOnly)));
@@ -327,10 +329,10 @@ struct FNiagaraCurveOverviewTreeItem : public ICurveEditorTreeItem
 		return false;
 	}
 
-	static bool CompareTreeItems(const ICurveEditorTreeItem* ItemA, const ICurveEditorTreeItem* ItemB)
+	static bool CompareTreeItems(const FCurveEditorTreeItem& ItemA, const FCurveEditorTreeItem& ItemB)
 	{
-		const FNiagaraCurveOverviewTreeItem& NiagaraItemA = static_cast<const FNiagaraCurveOverviewTreeItem&>(*ItemA);
-		const FNiagaraCurveOverviewTreeItem& NiagaraItemB = static_cast<const FNiagaraCurveOverviewTreeItem&>(*ItemB);
+		const FNiagaraCurveOverviewTreeItem& NiagaraItemA = static_cast<const FNiagaraCurveOverviewTreeItem&>(*ItemA.GetItem().Get());
+		const FNiagaraCurveOverviewTreeItem& NiagaraItemB = static_cast<const FNiagaraCurveOverviewTreeItem&>(*ItemB.GetItem().Get());
 		return NiagaraItemA.CompareTo(NiagaraItemB);
 	}
 
@@ -472,9 +474,10 @@ void SNiagaraCurveOverview::Construct(const FArguments& InArgs, TSharedRef<FNiag
 
 	CurveEditor = MakeShared<FCurveEditor>();
 	FCurveEditorInitParams InitParams;
+	InitParams.ResolveCurveModelDelegate.BindStatic(&UE::NiagaraEditorWidgets::ResolveNiagaraCurveModel); // Needed for undo / redo.
 	CurveEditor->InitCurveEditor(InitParams);
 	CurveEditor->GridLineLabelFormatXAttribute = LOCTEXT("GridXLabelFormat", "{0}");
-	CurveEditor->GetTree()->SetSortPredicate(FCurveEditorTree::FTreeItemSortPredicate::CreateStatic(&FNiagaraCurveOverviewTreeItem::CompareTreeItems));
+	CurveEditor->GetTree()->SetSortPredicate(FCurveEditorTree::FCurveTreeItemSortPredicate::CreateStatic(&FNiagaraCurveOverviewTreeItem::CompareTreeItems));
 
 	CurveEditorPanel = SNew(SCurveEditorPanel, CurveEditor.ToSharedRef())
 		.MinimumViewPanelHeight(0.0f)

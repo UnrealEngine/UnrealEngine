@@ -29,6 +29,35 @@
 
 #define LOCTEXT_NAMESPACE "FNiagaraPlatformSetCustomization"
 
+
+static TSharedPtr<IPropertyHandle> FindChildPlatformSet(TSharedPtr<IPropertyHandle> PropertyHandle)
+{
+	if (FStructProperty* Property = CastField<FStructProperty>(PropertyHandle->GetProperty()))
+	{
+		if (Property->Struct == FNiagaraPlatformSet::StaticStruct())
+		{
+			return PropertyHandle;
+		}
+	}
+
+	// recurse
+	uint32 NumChildren = 0;
+	PropertyHandle->GetNumChildren(NumChildren);
+
+	for (int32 Idx = 0; Idx < static_cast<int32>(NumChildren); ++Idx)
+	{
+		TSharedPtr<IPropertyHandle> Child = PropertyHandle->GetChildHandle(Idx);
+
+		TSharedPtr<IPropertyHandle> ChildResult = FindChildPlatformSet(Child);
+		if (ChildResult.IsValid())
+		{
+			return ChildResult;
+		}
+	}
+
+	return TSharedPtr<IPropertyHandle>();
+}
+
 uint8* GetBaseAddress(TSharedRef<IPropertyHandle> PropertyHandle)
 {
 	if (PropertyHandle->GetNumOuterObjects() > 0)
@@ -95,8 +124,15 @@ void FNiagaraPlatformSetCustomization::CustomizeHeader(TSharedRef<IPropertyHandl
 		int32 ThisIndex = CurrHandle->GetIndexInArray();
 		if (ThisIndex != INDEX_NONE)
 		{
-			PlatformSetArray = CurrHandle->GetParentHandle()->AsArray();
+			PlatformSetArrayProperty = CurrHandle->GetParentHandle();
+			PlatformSetArray = PlatformSetArrayProperty->AsArray();
 			PlatformSetArrayIndex = ThisIndex;
+		}
+		else
+		{
+			PlatformSetArrayProperty.Reset();
+			PlatformSetArray.Reset();
+			PlatformSetArrayIndex = INDEX_NONE;
 		}
 
 		if (FProperty* CurrProperty = CurrHandle->GetProperty())
@@ -122,6 +158,10 @@ void FNiagaraPlatformSetCustomization::CustomizeHeader(TSharedRef<IPropertyHandl
 				else if (CurrStruct == FNiagaraEmitterScalabilityOverrides::StaticStruct())
 				{
 					EmitterScalabilityOverrides = reinterpret_cast<FNiagaraEmitterScalabilityOverrides*>(ParentHandle->GetValueBaseAddress(BaseAddress));
+					break;
+				}
+				else if (PlatformSetArray.IsValid() && PlatformSetArrayProperty->HasMetaData("NiagaraOrthogonalPlatformSets"))
+				{
 					break;
 				}
 			}
@@ -304,37 +344,45 @@ void FNiagaraPlatformSetCustomization::UpdateCachedConflicts()
 			PlatformSets.Add(&Settings.Platforms);
 		}
 	}
+	else if (PlatformSetArray.IsValid())
+	{
+		//Try to handle the general case.
+		FName PlatformSetPropertyName = PropertyHandle->GetProperty()->GetFName();
+
+		auto AddPlatformSetProperty = [&PlatformSets](TSharedPtr<IPropertyHandle> Handle)
+			{
+				FProperty* Prop = Handle->GetProperty();
+				if (const FStructProperty* StructProp = CastField<FStructProperty>(Prop))
+				{
+					if (StructProp->Struct == FNiagaraPlatformSet::StaticStruct())
+					{
+						TArray<void*> Raw;
+						Handle->AccessRawData(Raw);
+						if (Raw.Num() == 1 && Raw[0] != nullptr)
+						{
+							if (FNiagaraPlatformSet* FoundPlatformSet = reinterpret_cast<FNiagaraPlatformSet*>(Raw[0]))
+							{
+								PlatformSets.Add(FoundPlatformSet);
+							}
+						}
+					}
+				}
+			};
+
+		uint32 NumElements = 0;
+		PlatformSetArray->GetNumElements(NumElements);
+		for (uint32 i = 0; i < NumElements; ++i)
+		{
+			TSharedPtr<IPropertyHandle> ElemProperty = PlatformSetArray->GetElement(i);
+			if (TSharedPtr<IPropertyHandle> ElemPlatformSetPropertyHandle = FindChildPlatformSet(ElemProperty))
+			{
+				AddPlatformSetProperty(ElemPlatformSetPropertyHandle);
+			}
+		}
+	}
 
 	CachedConflicts.Reset();
 	FNiagaraPlatformSet::GatherConflicts(PlatformSets, CachedConflicts);
-}
-
-static TSharedPtr<IPropertyHandle> FindChildPlatformSet(TSharedPtr<IPropertyHandle> PropertyHandle)
-{
-	if (FStructProperty* Property = CastField<FStructProperty>(PropertyHandle->GetProperty()))
-	{
-		if (Property->Struct == FNiagaraPlatformSet::StaticStruct())
-		{
-			return PropertyHandle;
-		}
-	}
-
-	// recurse
-	uint32 NumChildren = 0;
-	PropertyHandle->GetNumChildren(NumChildren);
-
-	for (int32 Idx = 0; Idx < static_cast<int32>(NumChildren); ++Idx)
-	{
-		TSharedPtr<IPropertyHandle> Child = PropertyHandle->GetChildHandle(Idx);
-
-		TSharedPtr<IPropertyHandle> ChildResult = FindChildPlatformSet(Child);
-		if (ChildResult.IsValid())
-		{
-			return ChildResult;
-		}
-	}
-
-	return TSharedPtr<IPropertyHandle>();
 }
 
 void FNiagaraPlatformSetCustomization::InvalidateSiblingConflicts() const

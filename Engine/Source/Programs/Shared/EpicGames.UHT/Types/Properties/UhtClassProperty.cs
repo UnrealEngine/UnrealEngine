@@ -9,6 +9,8 @@ using EpicGames.UHT.Utils;
 
 namespace EpicGames.UHT.Types
 {
+	using static EpicGames.UHT.Exporters.CodeGen.UhtExpressionFactory;
+
 	/// <summary>
 	/// FClassProperty
 	/// </summary>
@@ -27,14 +29,45 @@ namespace EpicGames.UHT.Types
 		/// <param name="referencedClass">Referenced class</param>
 		/// <param name="extraFlags">Extra flags to apply to the property.</param>
 		public UhtClassProperty(UhtPropertySettings propertySettings, UhtObjectCppForm cppForm, UhtClass referencedClass, EPropertyFlags extraFlags = EPropertyFlags.None)
-			: base(propertySettings, cppForm, referencedClass, extraFlags, 0)
+			: this(new UhtNoValidateConstruct { }, propertySettings, cppForm, referencedClass, extraFlags)
 		{
 			if (!cppForm.IsValidForClassProperty())
 			{
 				throw new UhtIceException($"Improper UhtObjectCppForm.{cppForm} for an UhtClassProperty");
 			}
+		}
+
+		/// <summary>
+		/// Construct a new property
+		/// </summary>
+		/// <param name="_">Avoid validation</param>
+		/// <param name="propertySettings">Property settings</param>
+		/// <param name="cppForm">Source code form of the property</param>
+		/// <param name="referencedClass">Referenced class</param>
+		/// <param name="extraFlags">Extra flags to apply to the property.</param>
+		protected UhtClassProperty(UhtNoValidateConstruct _, UhtPropertySettings propertySettings, UhtObjectCppForm cppForm, UhtClass referencedClass, EPropertyFlags extraFlags)
+			: base(_, propertySettings, cppForm, referencedClass, extraFlags)
+		{
 			PropertyCaps |= UhtPropertyCaps.CanHaveConfig;
 			PropertyCaps &= ~(UhtPropertyCaps.CanBeInstanced);
+		}
+
+		/// <summary>
+		/// Construct a type from the cache
+		/// </summary>
+		/// <param name="reader">Reader</param>
+		/// <param name="outer">Outer type</param>
+		public UhtClassProperty(UhtInputCacheReader reader, UhtType outer) : base(reader, outer)
+		{
+		}
+
+		/// <summary>
+		/// Write the output type
+		/// </summary>
+		/// <param name="writer"></param>
+		public override void Write(UhtInputCacheWriter writer)
+		{
+			base.Write(writer);
 		}
 
 		/// <inheritdoc/>
@@ -73,7 +106,7 @@ namespace EpicGames.UHT.Types
 					{
 						AppendTemplateType(builder);
 					}
-					else 
+					else
 					{
 						builder.Append("UClass*");
 					}
@@ -117,76 +150,17 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <inheritdoc/>
-		public override StringBuilder AppendMemberDecl(StringBuilder builder, IUhtPropertyMemberContext context, string name, string nameSuffix, int tabs)
+		protected override StringBuilder AppendParamsDefExtra(StringBuilder builder, IUhtPropertyMemberContext context, UhtCppIdentifier identifier)
 		{
-			return AppendMemberDecl(builder, context, name, nameSuffix, tabs, IsVerseClassType(CppForm) ? "FVerseClassPropertyParams" : "FClassPropertyParams");
-		}
-
-		/// <inheritdoc/>
-		public override StringBuilder AppendMemberDef(StringBuilder builder, IUhtPropertyMemberContext context, string name, string nameSuffix, string? offset, int tabs)
-		{
-			string paramsGenFlags = CppForm switch
-			{
-				UhtObjectCppForm.NativeClass or
-				UhtObjectCppForm.TSoftClassPtr or
-				UhtObjectCppForm.TSubclassOf
-					=> "UECodeGen_Private::EPropertyGenFlags::Class",
-
-				UhtObjectCppForm.TObjectPtrClass
-					=> "UECodeGen_Private::EPropertyGenFlags::Class | UECodeGen_Private::EPropertyGenFlags::ObjectPtr",
-
-				UhtObjectCppForm.VerseType or
-				UhtObjectCppForm.VerseSubtype or
-				UhtObjectCppForm.VerseCastableType or
-				UhtObjectCppForm.VerseCastableSubtype or
-				UhtObjectCppForm.VerseConcreteType or
-				UhtObjectCppForm.VerseConcreteSubtype
-					=> "UECodeGen_Private::EPropertyGenFlags::VerseType",
-
-				UhtObjectCppForm.NativeObject or
-				UhtObjectCppForm.TObjectPtrObject or
-				UhtObjectCppForm.TSoftObjectPtr or
-				UhtObjectCppForm.TInterfaceInstance or
-				_
-					=> throw new NotImplementedException(),
-			};
-
-			bool isVerseClassTypeProperty = IsVerseClassType(CppForm);
-			AppendMemberDefStart(builder, context, name, nameSuffix, offset, tabs, isVerseClassTypeProperty ? "FVerseClassPropertyParams" : "FClassPropertyParams", paramsGenFlags);
-			AppendMemberDefRef(builder, context, Class, Exporters.CodeGen.UhtSingletonType.Unregistered);
-			AppendMemberDefRef(builder, context, MetaClass, Exporters.CodeGen.UhtSingletonType.Unregistered);
-
-			if (isVerseClassTypeProperty)
-			{
-				string requiresConcreteValue = CppForm == UhtObjectCppForm.VerseConcreteType || CppForm == UhtObjectCppForm.VerseConcreteSubtype ? "true" : "false";
-				string requiresCastableValue = CppForm == UhtObjectCppForm.VerseCastableType || CppForm == UhtObjectCppForm.VerseCastableSubtype ? "true" : "false";
-				builder.Append($"{requiresConcreteValue}, ");
-				builder.Append($"{requiresCastableValue}, ");
-			}
-
-			AppendMemberDefEnd(builder, context, name, nameSuffix);
+			AppendParamsDefRef(builder, context, Class, Exporters.CodeGen.UhtSingletonType.Unregistered);
+			AppendParamsDefRef(builder, context, MetaClass, Exporters.CodeGen.UhtSingletonType.Unregistered);
 			return builder;
 		}
 
 		/// <inheritdoc/>
-		public override StringBuilder AppendConstInitMemberDef(StringBuilder builder, IUhtPropertyMemberContext context, string name, string nameSuffix, Action<StringBuilder>? outerFunc, string? offset, int tabs)
+		protected override StringBuilder AppendConstInitDefExtra(StringBuilder builder, IUhtPropertyMemberContext context, UhtCppIdentifier identifier)
 		{
-			AppendConstInitMemberDefStart(builder, context, name, nameSuffix, outerFunc, offset, tabs);
-			AppendMemberDefRef(builder, context, Class, Exporters.CodeGen.UhtSingletonType.ConstInit);
-			AppendMemberDefRef(builder, context, MetaClass, Exporters.CodeGen.UhtSingletonType.ConstInit);
-			AppendConstInitMemberDefEnd(builder, context);
-			return builder;
-		}
-
-		private static bool IsVerseClassType(UhtObjectCppForm cppForm)
-		{
-			return cppForm == UhtObjectCppForm.VerseConcreteType
-				|| cppForm == UhtObjectCppForm.VerseConcreteSubtype
-				|| cppForm == UhtObjectCppForm.VerseCastableType
-				|| cppForm == UhtObjectCppForm.VerseCastableSubtype
-				|| cppForm == UhtObjectCppForm.VerseType
-				|| cppForm == UhtObjectCppForm.VerseSubtype;
-
+			return builder.Append($"{ConstInitSingletonRef(context, Class, true)}, {ConstInitSingletonRef(context, MetaClass, true)}, ");
 		}
 
 		/// <inheritdoc/>

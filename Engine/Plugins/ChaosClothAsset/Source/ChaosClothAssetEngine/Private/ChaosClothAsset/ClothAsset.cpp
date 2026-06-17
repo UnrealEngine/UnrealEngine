@@ -4,6 +4,7 @@
 #include "ChaosClothAsset/ClothAssetBuilder.h"
 #include "ChaosClothAsset/ClothAssetPrivate.h"
 #include "ChaosClothAsset/ClothCollectionGroup.h"
+#include "ChaosClothAsset/ClothEngineTools.h"
 #include "ChaosClothAsset/ClothGeometryTools.h"
 #include "ChaosClothAsset/ClothSimulationModel.h"
 #include "ChaosClothAsset/CollectionClothFacade.h"
@@ -14,7 +15,6 @@
 #if WITH_EDITORONLY_DATA
 #include "Animation/AnimationAsset.h"
 #endif
-#include "Engine/RendererSettings.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/SkinnedAssetAsyncCompileUtils.h"
 #include "GeometryCollection/ManagedArrayCollection.h"
@@ -26,8 +26,8 @@
 #include "UObject/FortniteMainBranchObjectVersion.h"
 #include "EngineUtils.h"
 #if WITH_EDITOR
-#include "IMeshBuilderModule.h"
 #include "DerivedDataCacheInterface.h"
+#include "Interfaces/ITargetPlatformManagerModule.h"
 #endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ClothAsset)
@@ -40,13 +40,6 @@
 
 namespace UE::Chaos::ClothAsset::Private
 {
-	static bool bClothCollectionOnlyCookRequiredFacades = true;
-
-	FAutoConsoleVariableRef CVarClothCollectionOnlyCookRequiredFacades(
-		TEXT("p.ClothCollectionOnlyCookRequiredFacades"),
-		bClothCollectionOnlyCookRequiredFacades,
-		TEXT("Default setting for culling managed arrays on the cloth collection during the cook. Default[true]"));
-
 	static bool HasValidSkinweights(const TConstArrayView<TArray<int32>> BoneIndices, TConstArrayView<TArray<float>> BoneWeights, const FReferenceSkeleton* RefSkeleton)
 	{
 		if (!RefSkeleton)
@@ -97,9 +90,9 @@ namespace UE::Chaos::ClothAsset::Private
 		{
 			// This is following Serialize for Arrays
 			ClothCollections.CountBytes(Ar);
-			int32 SerializeNum = Ar.IsLoading() ? 0 : ClothCollections.Num();
-			Ar << SerializeNum;
-			if (SerializeNum == 0)
+			int32 NumClothCollections = Ar.IsLoading() ? 0 : ClothCollections.Num();
+			Ar << NumClothCollections;
+			if (NumClothCollections == 0)
 			{
 				// if we are loading, then we have to reset the size to 0, in case it isn't currently 0
 				if (Ar.IsLoading())
@@ -108,9 +101,9 @@ namespace UE::Chaos::ClothAsset::Private
 				}
 				return Ar;
 			}
-			check(SerializeNum >= 0);
+			check(NumClothCollections >= 0);
 
-			if (Ar.IsError() || SerializeNum < 0)
+			if (Ar.IsError() || NumClothCollections < 0)
 			{
 				Ar.SetError();
 				return Ar;
@@ -118,13 +111,13 @@ namespace UE::Chaos::ClothAsset::Private
 			if (Ar.IsLoading())
 			{
 				// Required for resetting ArrayNum
-				ClothCollections.Empty(SerializeNum);
+				ClothCollections.Empty(NumClothCollections);
 
-				for (int32 i = 0; i < SerializeNum; i++)
+				for (int32 Index = 0; Index < NumClothCollections; ++Index)
 				{
 					TSharedRef<FManagedArrayCollection> ClothCollection = MakeShared<FManagedArrayCollection>();
 					ClothCollection->Serialize(Ar);
-					
+
 					// Property Facade may need to upgrade
 					::Chaos::Softs::FCollectionPropertyMutableFacade PropertyFacade(ClothCollection);
 					PropertyFacade.PostSerialize(Ar);
@@ -138,65 +131,34 @@ namespace UE::Chaos::ClothAsset::Private
 			}
 			else
 			{
-				check(SerializeNum == ClothCollections.Num());
-
-				for (int32 i = 0; i < SerializeNum; i++)
+				check(NumClothCollections == ClothCollections.Num());
+#if WITH_EDITORONLY_DATA
+				if (Ar.IsCooking() && Ar.IsSaving())
 				{
-					ConstCastSharedRef<FManagedArrayCollection>(ClothCollections[i])->Serialize(Ar);
+					const bool bLog = !Ar.IsObjectReferenceCollector();  // Suppress logs during the package harvester pass, the cooker calls Serialize again on the linker save pass
+					const FString AssetPath = FClothEngineTools::GetCookedAssetPath(Ar);
+					for (int32 Index = 0; Index < NumClothCollections; ++Index)
+					{
+						const TSharedRef<const FManagedArrayCollection> Trimmed =
+							FClothEngineTools::TrimClothCollectionOnCook(
+								FString::Printf(TEXT("%s:[%d]"), *AssetPath, Index),
+								ClothCollections[Index],
+								bLog);
+						ConstCastSharedRef<FManagedArrayCollection>(Trimmed)->Serialize(Ar);
+					}
+				}
+				else
+#endif
+				{
+					for (int32 Index = 0; Index < NumClothCollections; ++Index)
+					{
+						ConstCastSharedRef<FManagedArrayCollection>(ClothCollections[Index])->Serialize(Ar);
+					}
 				}
 			}
 
 			return Ar;
 		}
-	}
-
-	static TArray<TSharedRef<const FManagedArrayCollection>> TrimOnCook(const FString InAssetName, const TArray<TSharedRef<const FManagedArrayCollection>>& InClothCollections)
-	{
-		int32 Index = 0;
-#if WITH_EDITORONLY_DATA
-		if (bClothCollectionOnlyCookRequiredFacades)
-		{
-			TArray<TSharedRef<const FManagedArrayCollection>> OutputCollections;
-			for (TSharedRef<const FManagedArrayCollection> ClothCollection : InClothCollections)
-			{
-				// Properties
-				TSharedRef<FManagedArrayCollection> PropertyCollection = MakeShared<FManagedArrayCollection>();
-				::Chaos::Softs::FCollectionPropertyMutableFacade CollectionPropertyMutableFacade(PropertyCollection);
-				CollectionPropertyMutableFacade.Copy(*ClothCollection);
-
-				// Springs
-				const ::Chaos::Softs::FEmbeddedSpringFacade InEmbeddedSpringFacade(ClothCollection.Get(), UE::Chaos::ClothAsset::ClothCollectionGroup::SimVertices3D);
-				if (InEmbeddedSpringFacade.IsValid())
-				{
-					::Chaos::Softs::FEmbeddedSpringFacade EmbeddedSpringFacade(*PropertyCollection, ClothCollectionGroup::SimVertices3D);
-					EmbeddedSpringFacade.DefineSchema();
-					constexpr int32 VertexOffset = 0;
-					EmbeddedSpringFacade.Append(InEmbeddedSpringFacade, VertexOffset);
-				}
-
-				// Morph targets and accessory meshes
-				const UE::Chaos::ClothAsset::FCollectionClothConstFacade InClothFacade(ClothCollection);
-				if (InClothFacade.IsValid(UE::Chaos::ClothAsset::EClothCollectionExtendedSchemas::CookedOnly))
-				{
-					UE::Chaos::ClothAsset::FCollectionClothFacade ClothFacade(PropertyCollection);
-					ClothFacade.DefineSchema(UE::Chaos::ClothAsset::EClothCollectionExtendedSchemas::CookedOnly);
-					ClothFacade.InitializeCookedOnly(InClothFacade);
-				}
-
-				OutputCollections.Emplace(MoveTemp(PropertyCollection));
-
-				UE_LOG(LogChaosClothAsset, Display, TEXT("TrimOnCook[ON] %s:[%d] [size:%d]"), 
-					*InAssetName, Index++, PropertyCollection->GetAllocatedSize());
-			}
-			return OutputCollections;
-		}
-#endif
-		for (TSharedRef<const FManagedArrayCollection> ClothCollection : InClothCollections)
-		{
-			UE_LOG(LogChaosClothAsset, Display, TEXT("TrimOnCook [OFF] %s:[%d] [size:%d]"),
-				*InAssetName, Index++, ClothCollection->GetAllocatedSize());
-		}
-		return InClothCollections;
 	}
 }
 
@@ -236,14 +198,6 @@ void UChaosClothAsset::Serialize(FArchive& Ar)
 	bool bCooked = Ar.IsCooking();
 	Ar << bCooked;
 
-	if (bCooked && Ar.IsSaving())
-	{
-		TArray<TSharedRef<const FManagedArrayCollection>> OutputCollections = 
-			Private::TrimOnCook(GetPathName(), GetClothCollectionsInternal());
-		Chaos::FChaosArchive ChaosArchive(Ar);
-		Private::Serialize(ChaosArchive, OutputCollections);
-	}
-	else
 	{
 		Chaos::FChaosArchive ChaosArchive(Ar);
 		Private::Serialize(ChaosArchive, GetClothCollectionsInternal());
@@ -277,8 +231,8 @@ void UChaosClothAsset::Serialize(FArchive& Ar)
 					FClothGeometryTools::BindMeshToRootBone(NewClothCollection, !bHasValidSimSkinweights, !bHasValidRenderSkinweights);
 					ClothCollection = MoveTemp(NewClothCollection);
 
-					UE_CLOG(!bHasValidSimSkinweights, LogChaosClothAsset, Warning, TEXT("%s had invalid simulation mesh skin weights. This asset must be resaved."), *GetFullName());
-					UE_CLOG(!bHasValidRenderSkinweights, LogChaosClothAsset, Warning, TEXT("%s had invalid render mesh skin weights. This asset must be resaved."), *GetFullName());
+					UE_CLOGF(!bHasValidSimSkinweights, LogChaosClothAsset, Warning, "%ls had invalid simulation mesh skin weights. This asset must be resaved.", *GetFullName());
+					UE_CLOGF(!bHasValidRenderSkinweights, LogChaosClothAsset, Warning, "%ls had invalid render mesh skin weights. This asset must be resaved.", *GetFullName());
 				}
 			}
 		}
@@ -291,8 +245,32 @@ void UChaosClothAsset::Serialize(FArchive& Ar)
 			if (Ar.IsLoading())
 			{
 				SetResourceForRendering(MakeUnique<FSkeletalMeshRenderData>());
+				GetResourceForRendering()->Serialize(Ar, this);
+#if WITH_EDITOR
+				EstablishCookedHeadKey();
+#else
+				UE_LOGF(LogChaosClothAsset, Display, "[%ls] Serialize: cooked load.", *GetName());
+#endif
 			}
-			GetResourceForRendering()->Serialize(Ar, this);
+			else if (Ar.IsSaving())
+			{
+#if WITH_EDITOR
+				if (FSkeletalMeshRenderData* const LocalRenderData = GetSerializeRenderData(Ar))
+				{
+					LocalRenderData->Serialize(Ar, this);
+				}
+				else
+				{
+					return;  // SetError already called inside GetSerializeRenderData
+				}
+#else
+				GetResourceForRendering()->Serialize(Ar, this);
+#endif
+			}
+			else
+			{
+				GetResourceForRendering()->Serialize(Ar, this);
+			}
 		}
 
 		if (!ClothSimulationModel.IsValid())
@@ -376,26 +354,17 @@ void UChaosClothAsset::FinishBuildInternal(FSkinnedAssetBuildContext& Context)
 }
 #endif // #if WITH_EDITOR
 
-void UChaosClothAsset::BeginPostLoadInternal(FSkinnedAssetPostLoadContext& Context)
-{
 #if WITH_EDITOR
-	TRACE_CPUPROFILER_EVENT_SCOPE(UChaosClothAsset::BeginPostLoadInternal);
+void UChaosClothAsset::BeginPostLoadAssetImpl(FSkinnedAssetPostLoadContext& Context)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UChaosClothAsset::BeginPostLoadAssetImpl);
 
 	using namespace UE::Chaos::ClothAsset;
-
-	checkf(IsInGameThread(), TEXT("Cannot execute function UChaosClothAsset::BeginPostLoadInternal asynchronously. Asset: %s"), *GetFullName());
-	SetInternalFlags(EInternalObjectFlags::Async);
-
-	// Lock all properties that should not be modified/accessed during async post-load
-	USkinnedAsset::AcquireAsyncProperty();
-
-	// This scope allows us to use any locked properties without causing stalls
-	FSkinnedAssetAsyncBuildScope AsyncBuildScope(this);
 
 	// Make sure that there is at least one valid collection
 	if (GetClothCollectionsInternal().IsEmpty())
 	{
-		UE_LOG(LogChaosClothAsset, Warning, TEXT("Invalid Cloth Collection (no LODs) found while loading Cloth Asset %s."), *GetFullName());
+		UE_LOGF(LogChaosClothAsset, Warning, "Invalid Cloth Collection (no LODs) found while loading Cloth Asset %ls.", *GetFullName());
 		TSharedRef<FManagedArrayCollection> ClothCollection = MakeShared<FManagedArrayCollection>();
 		FCollectionClothFacade ClothFacade(ClothCollection);
 		ClothFacade.DefineSchema();
@@ -412,7 +381,7 @@ void UChaosClothAsset::BeginPostLoadInternal(FSkinnedAssetPostLoadContext& Conte
 		const FCollectionClothConstFacade ClothConstFacade(ClothCollection);
 		if (!ClothConstFacade.IsValid())
 		{
-			UE_LOG(LogChaosClothAsset, Warning, TEXT("Invalid Cloth Collection found at LOD %i while loading Cloth Asset %s."), LODIndex, *GetFullName());
+			UE_LOGF(LogChaosClothAsset, Warning, "Invalid Cloth Collection found at LOD %i while loading Cloth Asset %ls.", LODIndex, *GetFullName());
 			TSharedRef<FManagedArrayCollection> NewClothCollection = MakeShared<FManagedArrayCollection>();
 			FCollectionClothFacade NewClothFacade = FCollectionClothFacade(NewClothCollection);
 			NewClothFacade.DefineSchema();
@@ -434,16 +403,11 @@ void UChaosClothAsset::BeginPostLoadInternal(FSkinnedAssetPostLoadContext& Conte
 		constexpr bool bRequireAllPlatformsKnownTrue = true;
 		MinQualityLevelLOD.ConvertQualityLevelDataUsingCVar(MinLod.PerPlatform, MinLod.Default, bRequireAllPlatformsKnownTrue);
 	}
-#endif // #if WITH_EDITOR
 }
 
-void UChaosClothAsset::ExecutePostLoadInternal(FSkinnedAssetPostLoadContext& Context)
+void UChaosClothAsset::ExecutePostLoadAssetImpl(FSkinnedAssetPostLoadContext& Context)
 {
-#if WITH_EDITOR
-	TRACE_CPUPROFILER_EVENT_SCOPE(UChaosClothAsset::ExecutePostLoadInternal);
-
-	// This scope allows us to use any locked properties without causing stalls
-	FSkinnedAssetAsyncBuildScope AsyncBuildScope(this);
+	TRACE_CPUPROFILER_EVENT_SCOPE(UChaosClothAsset::ExecutePostLoadAssetImpl);
 
 	if (!GetOutermost()->bIsCookedForEditor)
 	{
@@ -453,61 +417,11 @@ void UChaosClothAsset::ExecutePostLoadInternal(FSkinnedAssetPostLoadContext& Con
 			Context.bHasCachedDerivedData = true;
 		}
 	}
+}
+
 #endif // WITH_EDITOR
-}
 
-void UChaosClothAsset::FinishPostLoadInternal(FSkinnedAssetPostLoadContext& Context)
-{
-#if WITH_EDITOR
-	TRACE_CPUPROFILER_EVENT_SCOPE(UChaosClothAsset::FinishPostLoadInternal);
-
-	checkf(IsInGameThread(), TEXT("Cannot execute function UChaosClothAsset::FinishPostLoadInternal asynchronously. Asset: %s"), *this->GetFullName());
-	ClearInternalFlags(EInternalObjectFlags::Async);
-
-	// This scope allows us to use any locked properties without causing stalls
-	FSkinnedAssetAsyncBuildScope AsyncBuildScope(this);
-#endif
-
-	if (FApp::CanEverRender())
-	{
-		InitResources();
-	}
-	else
-	{
-		// Update any missing data when cooking.
-		UpdateUVChannelData(false);
-	}
-
-	CalculateInvRefMatrices();
-
-#if WITH_EDITOR
-	USkinnedAsset::ReleaseAsyncProperty();
-#endif
-}
-
-#if WITH_EDITOR
-void UChaosClothAsset::CalculateBounds()
-{
-	using namespace UE::Chaos::ClothAsset;
-
-	FBox BoundingBox(ForceInit);
-
-	for (const TSharedRef<const FManagedArrayCollection>& ClothCollection : const_cast<const UChaosClothAsset*>(this)->GetClothCollections())
-	{
-		const FCollectionClothConstFacade Cloth(ClothCollection);
-		const TConstArrayView<FVector3f> RenderPositionArray = Cloth.GetRenderPosition();
-
-		for (const FVector3f& RenderPosition : RenderPositionArray)
-		{
-			BoundingBox += (FVector)RenderPosition;
-		}
-	}
-
-	Bounds = FBoxSphereBounds(BoundingBox);
-}
-#endif
-
-void UChaosClothAsset::SetClothCollections(TArray<TSharedRef<const FManagedArrayCollection>>&& InClothCollections)
+void UChaosClothAsset::SetClothCollections(TArray<TSharedRef<const FManagedArrayCollection>>&& InClothCollections, bool bReregisterComponents)
 {
 	WaitUntilAsyncPropertyReleased(EClothAssetAsyncProperties::ClothCollection, ESkinnedAssetAsyncPropertyLockType::WriteOnly);
 
@@ -515,7 +429,7 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	ClothCollections = MoveTemp(InClothCollections);
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-	OnPropertyChanged();
+	OnPropertyChanged(bReregisterComponents);
 }
 
 void UChaosClothAsset::Build(
@@ -625,12 +539,18 @@ void UChaosClothAsset::Build(
 		{
 			using namespace ::Chaos::Softs;
 			PhysicsAssetPathName = InClothFacade.GetPhysicsAssetSoftObjectPathName();
-			const FSoftObjectPath& SkeletalMeshPathName = InClothFacade.GetSkeletalMeshSoftObjectPathName(); 
-			USkeletalMesh* const SkeletalMesh = Cast<USkeletalMesh>(SkeletalMeshPathName.TryLoad());				
+			const FSoftObjectPath& SkeletalMeshPathName = InClothFacade.GetSkeletalMeshSoftObjectPathName();
+			USkeletalMesh* const SkeletalMesh = Cast<USkeletalMesh>(SkeletalMeshPathName.TryLoad());
+			if (!SkeletalMeshPathName.IsNull() && !SkeletalMesh && ErrorText)
+			{
+				*ErrorText = ErrorText->IsEmpty() ?
+					FText::Format(LOCTEXT("BuildErrorTextMissingSkeletalMeshFirstError", "Skeletal Mesh {0} is missing cannot be loaded and used as source skeleton for this asset."), FText::FromString(SkeletalMeshPathName.ToString())) :
+					FText::Format(LOCTEXT("BuildErrorTextMissingSkeletalMeshThereafter", "{0}\nSkeletal Mesh {1} is missing cannot be loaded and used as source skeleton for this asset."), *ErrorText, FText::FromString(SkeletalMeshPathName.ToString()));
+			}
 
 			// Set reference skeleton
-			SetSkeleton(SkeletalMesh ? SkeletalMesh->GetSkeleton() : nullptr); // For completion only, this is not being used and might mismatch the skeletal mesh's reference skeleton
-			Super::SetReferenceSkeleton(SkeletalMesh ? &SkeletalMesh->GetRefSkeleton() : nullptr);
+			SetSkeleton(SkeletalMesh ? SkeletalMesh->GetSkeleton() : nullptr);  // For completion only, this is not being used and might mismatch the skeletal mesh's reference skeleton
+			Super::SetReferenceSkeleton(SkeletalMesh ? &SkeletalMesh->GetRefSkeleton() : nullptr);  // When nullptr is specified a single root bone skeleton is created
 		}
 
 		// Fix the skeleton mesh binding if needed, which can cause crashes in the render code, or make the sim mesh disappear
@@ -697,11 +617,11 @@ void UChaosClothAsset::Build(TArray<FChaosClothAssetLodTransitionDataCache>* InO
 	BuildClothSimulationModel(InOutTransitionCache);
 
 #if WITH_EDITOR
-	// Update bounds
-	CalculateBounds();
-
 	// Load/save render data from/to DDC
 	ExecuteBuildInternal(Context);
+
+	// Update bounds (must be after render data is built, since CalculateBounds reads the position buffer)
+	CalculateBounds();
 #endif
 
 	if (FApp::CanEverRender())
@@ -718,28 +638,6 @@ void UChaosClothAsset::Build(TArray<FChaosClothAssetLodTransitionDataCache>* InO
 	OnAssetChanged(bReregisterComponents);
 }
 
-#if WITH_EDITOR
-void UChaosClothAsset::PrepareMeshModel()
-{
-	WaitUntilAsyncPropertyReleased(EClothAssetAsyncProperties::ImportedModel);
-	WaitUntilAsyncPropertyReleased(EClothAssetAsyncProperties::ClothCollection, ESkinnedAssetAsyncPropertyLockType::ReadOnly);
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	const int32 NumLods = ClothCollections.Num();
-
-	// Reset current LOD models
-	MeshModel = MakeShareable(new FSkeletalMeshModel());
-	MeshModel->LODModels.Reset(NumLods);
-
-	// Rebuild each LOD models
-	for (int32 LodIndex = 0; LodIndex < NumLods; ++LodIndex)
-	{
-		MeshModel->LODModels.Add(new FSkeletalMeshLODModel());
-	}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-}
-#endif  // #if WITH_EDITOR
-
 void UChaosClothAsset::BuildClothSimulationModel(TArray<FChaosClothAssetLodTransitionDataCache>* InOutTransitionCache)
 {
 	ClothSimulationModel = MakeShared<FChaosClothSimulationModel>(const_cast<const UChaosClothAsset*>(this)->GetClothCollections(), 
@@ -748,27 +646,76 @@ void UChaosClothAsset::BuildClothSimulationModel(TArray<FChaosClothAssetLodTrans
 
 FString UChaosClothAsset::GetAsyncPropertyName(uint64 Property) const
 {
-	return StaticEnum<EClothAssetAsyncProperties>()->GetNameByValue(Property).ToString();
+	// Async property bits are partitioned: base class uses bits 0-31, derived classes use bits 32-63
+	// (the generic AcquireAsyncProperty template in UChaosClothAssetBase shifts derived enum values left by 32).
+	constexpr uint64 DerivedShift = 32ull;
+	constexpr uint64 BaseMask = (1ull << DerivedShift) - 1ull;
+
+	FString Result;
+	if (const uint64 DerivedBits = Property >> DerivedShift)
+	{
+		Result = StaticEnum<EClothAssetAsyncProperties>()->GetValueOrBitfieldAsString(DerivedBits);
+	}
+	if (const uint64 BaseBits = Property & BaseMask)
+	{
+		const FString BaseName = Super::GetAsyncPropertyName(BaseBits);
+		if (!BaseName.IsEmpty())
+		{
+			if (!Result.IsEmpty())
+			{
+				Result += TEXT("|");
+			}
+			Result += BaseName;
+		}
+	}
+	return Result;
 }
 
 #if WITH_EDITOR
+const TCHAR* UChaosClothAsset::GetDerivedDataVersion() const
+{
+	return CHAOS_CLOTH_ASSET_DERIVED_DATA_VERSION;
+}
+
 void UChaosClothAsset::CacheDerivedData(FSkinnedAssetCompilationContext* Context)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UChaosClothAsset::CacheDerivedData);
 	check(Context);
 
 	// Cache derived data for the running platform.
-	ITargetPlatform* RunningPlatform = GetTargetPlatformManagerRef().GetRunningTargetPlatform();
-	check(RunningPlatform);
+	ITargetPlatform* const RunningPlatform = GetTargetPlatformManagerRef().GetRunningTargetPlatform();
+	if (!RunningPlatform)
+	{
+		UE_LOGF(LogChaosClothAsset, Warning, "[%ls] DDC cache skipped: no running target platform.", *GetName());
+		return;
+	}
 
-	// Create the render data
+	// FSkeletalMeshRenderData::Cache writes a richer blob than the base's bare Serialize.
+	// Use it for both fetch and store so the cloth DDC format stays consistent.
 	SetResourceForRendering(MakeUnique<FSkeletalMeshRenderData>());
-
-	// Prepare the LOD Model array with the number of LODs for when the cache DDC function regenerates the models
 	PrepareMeshModel();
-
-	// Load render data from DDC, or generate it and save to DDC
 	GetResourceForRendering()->Cache(RunningPlatform, this, Context);
+}
+
+void UChaosClothAsset::PrepareMeshModel()
+{
+	// Size from the cloth-collection LOD count; the head render data is empty here.
+	// ReadOnly wait on ClothCollection because BeginPostLoadAssetImpl already released the WriteOnly half.
+	WaitUntilAsyncPropertyReleased(EClothAssetAsyncProperties::ImportedModel);
+	WaitUntilAsyncPropertyReleased(EClothAssetAsyncProperties::ClothCollection, ESkinnedAssetAsyncPropertyLockType::ReadOnly);
+
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	const int32 NumLods = FMath::Max(ClothCollections.Num(), 1);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	MeshModel = MakeShared<FSkeletalMeshModel>();
+	MeshModel->LODModels.Reset(NumLods);
+	for (int32 LodIndex = 0; LodIndex < NumLods; ++LodIndex)
+	{
+		MeshModel->LODModels.Add(new FSkeletalMeshLODModel());
+	}
+
+	UE_LOGF(LogChaosClothAsset, Verbose, "[%ls] PrepareMeshModel: NumLODs=%d.", *GetName(), NumLods);
 }
 
 void UChaosClothAsset::BuildLODModel(FSkeletalMeshRenderData& RenderData, const ITargetPlatform* TargetPlatform, int32 LODIndex)
@@ -779,76 +726,18 @@ void UChaosClothAsset::BuildLODModel(FSkeletalMeshRenderData& RenderData, const 
 
 FString UChaosClothAsset::BuildDerivedDataKey(const ITargetPlatform* TargetPlatform)
 {
-	FString KeySuffix(TEXT(""));
+	FString KeySuffix;
 	KeySuffix += AssetGuid.ToString();
 
-	FString TmpPartialKeySuffix;
-	//Synchronize the user data that are part of the key
-	GetImportedModel()->SyncronizeLODUserSectionsData();
+	// AssetGuid is regenerated on every Build, so it covers source cloth-collection changes.
+	// The imported model's IdString is transient and unavailable at every lifted entry point.
 
-	// Model GUID is not generated so exclude GetImportedModel()->GetIdString() from DDC key.
-
-	// Add the hashed string generated from the model data 
-	TmpPartialKeySuffix = GetImportedModel()->GetLODModelIdString();
-	KeySuffix += TmpPartialKeySuffix;
-
-	//Add the max gpu bone per section
-	const int32 MaxGPUSkinBones = FGPUBaseSkinVertexFactory::GetMaxGPUSkinBones(TargetPlatform);
-	KeySuffix += FString::FromInt(MaxGPUSkinBones);
-	// Add unlimited bone influences mode
-	IMeshBuilderModule::GetForPlatform(TargetPlatform).AppendToDDCKey(KeySuffix, true);
-	const bool bUnlimitedBoneInfluences = FGPUBaseSkinVertexFactory::GetUnlimitedBoneInfluences(TargetPlatform);
-	KeySuffix += bUnlimitedBoneInfluences ? "1" : "0";
-
-	// Include the global default bone influences limit in case any LODs don't set an explicit limit (highly likely)
-	KeySuffix += FString::FromInt(GetDefault<URendererSettings>()->DefaultBoneInfluenceLimit.GetValueForPlatform(*TargetPlatform->IniPlatformName()));
-
-	// Add LODInfoArray
-	TmpPartialKeySuffix = TEXT("");
-	TArray<FSkeletalMeshLODInfo>& LODInfos = GetLODInfoArray();
-	for (int32 LODIndex = 0; LODIndex < GetLODNum(); ++LODIndex)
-	{
-		check(LODInfos.IsValidIndex(LODIndex));
-		FSkeletalMeshLODInfo& LOD = LODInfos[LODIndex];
-		LOD.BuildGUID = LOD.ComputeDeriveDataCacheKey(nullptr);	// TODO: FSkeletalMeshLODGroupSettings
-		TmpPartialKeySuffix += LOD.BuildGUID.ToString(EGuidFormats::Digits);
-	}
-	KeySuffix += TmpPartialKeySuffix;
-
-	//KeySuffix += GetHasVertexColors() ? "1" : "0";
-	//KeySuffix += GetVertexColorGuid().ToString(EGuidFormats::Digits);
-
-	//if (GetEnableLODStreaming(TargetPlatform))
-	//{
-	//	const int32 MaxNumStreamedLODs = GetMaxNumStreamedLODs(TargetPlatform);
-	//	const int32 MaxNumOptionalLODs = GetMaxNumOptionalLODs(TargetPlatform);
-	//	KeySuffix += *FString::Printf(TEXT("1%08x%08x"), MaxNumStreamedLODs, MaxNumOptionalLODs);
-	//}
-	//else
-	//{
-	//	KeySuffix += TEXT("0zzzzzzzzzzzzzzzz");
-	//}
-
-	//if (TargetPlatform->GetPlatformInfo().PlatformGroupName == TEXT("Desktop")
-	//	&& GStripSkeletalMeshLodsDuringCooking != 0
-	//	&& GSkeletalMeshKeepMobileMinLODSettingOnDesktop != 0)
-	//{
-	//	KeySuffix += TEXT("_MinMLOD");
-	//}
+	AppendBuildSettingsToDDCKey(KeySuffix, TargetPlatform);
 
 	return FDerivedDataCacheInterface::BuildCacheKey(
-		TEXT("CHAOSCLOTH"),
-		CHAOS_CLOTH_ASSET_DERIVED_DATA_VERSION,
-		*KeySuffix
-	);
-}
-
-bool UChaosClothAsset::IsInitialBuildDone() const
-{
-	//We are consider built if we have a valid lod model
-	return GetImportedModel() != nullptr &&
-		GetImportedModel()->LODModels.Num() > 0 &&
-		GetImportedModel()->LODModels[0].Sections.Num() > 0;
+		GetDerivedDataPrefix(),
+		GetDerivedDataVersion(),
+		*KeySuffix);
 }
 #endif // WITH_EDITOR
 
@@ -925,5 +814,21 @@ void UChaosClothAsset::CopySimMeshToRenderMesh(UMaterialInterface* Material)
 		}
 	}
 }
+
+#if WITH_EDITOR
+UChaosClothAssetBase* UChaosClothAsset::CreatePreviewAssetCopy(UObject* Outer, EObjectFlags Flags) const
+{
+	using namespace UE::Chaos::ClothAsset;
+
+	FSkeletalMeshRenderData* const RenderData = GetResourceForRendering();
+	const bool bHasRenderData = RenderData &&
+		RenderData->LODRenderData.Num() &&
+		RenderData->LODRenderData[0].GetTotalFaces();
+
+	return !bHasRenderData && HasValidClothSimulationModels() ?
+		CreateSimModelPreviewAsset(*this, Outer, Flags, FClothEngineTools::GetSimPreviewMaterial()) :
+		nullptr;  // The asset already has render data; the thumbnail renderer will use the asset itself.
+}
+#endif
 
 #undef LOCTEXT_NAMESPACE

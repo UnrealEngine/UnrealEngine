@@ -7,8 +7,7 @@ class IWebSocket
 {
 public:
 
-	virtual ~IWebSocket()
-	{ }
+	virtual ~IWebSocket() = default;
 
 	/**
 	 * Initiate a client connection to the server.

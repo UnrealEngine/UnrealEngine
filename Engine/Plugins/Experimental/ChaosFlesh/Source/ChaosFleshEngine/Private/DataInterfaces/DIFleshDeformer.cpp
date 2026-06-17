@@ -192,9 +192,9 @@ UDIFleshDeformer::CreateDataProvider(TObjectPtr<UObject> InBinding, uint64 InInp
 							// The typical case is probably that we only have 1 skeletal mesh and 1 flesh
 							// component.  So, in an effort to keep the easy case easy, if the TargetSkeletalMesh
 							// isn't set, just do the obvious thing and use it.
-							UE_LOG(LogFleshDeformer, Display,
-								TEXT("FleshAsset '%s.%s.RestCollection' has no value for 'TargetDeformationSkeleton', "
-									"using it for skeletal mesh '%s' anyway as it's the only UFleshComponent available."),
+							UE_LOGF(LogFleshDeformer, Display,
+								"FleshAsset '%ls.%ls.RestCollection' has no value for 'TargetDeformationSkeleton', "
+									"using it for skeletal mesh '%ls' anyway as it's the only UFleshComponent available.",
 								*Actor->GetName(),
 								*FleshAsset->GetName(),
 								*Provider->SkinnedMesh->GetName());
@@ -204,9 +204,9 @@ UDIFleshDeformer::CreateDataProvider(TObjectPtr<UObject> InBinding, uint64 InInp
 						}
 						else if (!FleshAsset->TargetDeformationSkeleton)
 						{
-							UE_LOG(LogFleshDeformer, Warning,
-								TEXT("FleshAsset '%s.%s.RestCollection' has no value for 'TargetDeformationSkeleton'; "
-									"not using it for skeletal mesh '%s' as there are %d UFleshComponent candidates."),
+							UE_LOGF(LogFleshDeformer, Warning,
+								"FleshAsset '%ls.%ls.RestCollection' has no value for 'TargetDeformationSkeleton'; "
+									"not using it for skeletal mesh '%ls' as there are %d UFleshComponent candidates.",
 								*Actor->GetName(),
 								*FleshAsset->GetName(),
 								*Provider->SkinnedMesh->GetName(),
@@ -221,18 +221,18 @@ UDIFleshDeformer::CreateDataProvider(TObjectPtr<UObject> InBinding, uint64 InInp
 		{
 			if (NumFleshComponents)
 			{
-				UE_LOG(LogFleshDeformer, Error,
-					TEXT("Found %d UFleshComponents under actor '%s', none of which were associated with skeletal mesh '%s'. "
+				UE_LOGF(LogFleshDeformer, Error,
+					"Found %d UFleshComponents under actor '%ls', none of which were associated with skeletal mesh '%ls'. "
 						"Disambiguate the association by setting 'FleshAsset.RestCollection.TargetDeformationSkeleton' to the "
-						"skeletal mesh it should deform."),
+						"skeletal mesh it should deform.",
 					NumFleshComponents,
 					*Actor->GetName(),
 					*Provider->SkinnedMesh->GetName());
 			}
 			else
 			{
-				UE_LOG(LogFleshDeformer, Error,
-					TEXT("No UFleshComponent found under actor '%s' for skeletal mesh '%s'."),
+				UE_LOGF(LogFleshDeformer, Error,
+					"No UFleshComponent found under actor '%ls' for skeletal mesh '%ls'.",
 					*Actor->GetName(),
 					*Provider->SkinnedMesh->GetName());
 			}
@@ -265,11 +265,15 @@ FDIFleshDeformerProviderProxy::FDIFleshDeformerProviderProxy(
 	UDeformableTetrahedralComponent* FleshComponentIn,
 	FFleshDeformerParameters const& FleshDeformerParametersIn)
 	: SkinnedMeshComponent(SkinnedMeshComponentIn)
-	, SkeletalMeshObject(SkinnedMeshComponentIn ? SkinnedMeshComponentIn->MeshObject : nullptr)
 	, FleshComponent(FleshComponentIn)
 	, FleshDeformerParameters(FleshDeformerParametersIn)
 {
-	LodIndex = SkeletalMeshObject ? SkeletalMeshObject->GetLOD() : 0;
+	if (SkinnedMeshComponentIn && SkinnedMeshComponentIn->IsRegistered())
+	{
+		SceneInterface = SkinnedMeshComponentIn->GetScene();
+		ComponentId = SkinnedMeshComponentIn->GetPrimitiveSceneId();
+	}
+
 	if (SkinnedMeshComponent)
 	{
 		if (USkinnedAsset* SkinnedAsset = SkinnedMeshComponent->GetSkinnedAsset())
@@ -287,7 +291,9 @@ FDIFleshDeformerProviderProxy::IsValid(FValidationData const& InValidationData) 
 	{
 		return false;
 	}
-	if (SkinnedMeshComponent == nullptr || SkeletalMeshObject == nullptr || FleshComponent == nullptr)
+
+	FSkeletalMeshObject* SkeletalMeshObject = FSkeletalMeshDeformerHelpers::GetSkeletalMeshObject(SceneInterface, ComponentId);
+	if (SkinnedMeshComponent == nullptr || !SkeletalMeshObject || FleshComponent == nullptr)
 	{
 		return false;
 	}
@@ -307,7 +313,7 @@ FDIFleshDeformerProviderProxy::IsValid(FValidationData const& InValidationData) 
 	// This function is called every draw call.  It may be better to do this initialization
 	// higher in the stack, but we do it here to support on the fly LOD switching.  I think...
 	FName MeshName(*MeshId, MeshId.Len());
-	if (!FleshComponent->GetGPUBufferManager().InitGPUBindingsBuffer(SkinnedMeshComponent, MeshName, LodIndex))
+	if (!FleshComponent->GetGPUBufferManager().InitGPUBindingsBuffer(SkinnedMeshComponent, MeshName, SkeletalMeshObject->GetLOD()))
 	{
 		return false;
 	}
@@ -347,13 +353,14 @@ FDIFleshDeformerProviderProxy::AllocateResources(FRDGBuilder& GraphBuilder, FAll
 void
 FDIFleshDeformerProviderProxy::GatherDispatchData(FDispatchData const& InDispatchData)
 {
+	FSkeletalMeshObject* SkeletalMeshObject = FSkeletalMeshDeformerHelpers::GetSkeletalMeshObject(SceneInterface, ComponentId);
 	FSkeletalMeshRenderData const& SkeletalMeshRenderData = SkeletalMeshObject->GetSkeletalMeshRenderData();
-	FSkeletalMeshLODRenderData const* LodRenderData = &SkeletalMeshRenderData.LODRenderData[LodIndex];
+	FSkeletalMeshLODRenderData const* LodRenderData = &SkeletalMeshRenderData.LODRenderData[SkeletalMeshObject->GetLOD()];
 	const TStridedView<FParameters> ParameterArray = MakeStridedParameterView<FParameters>(InDispatchData);
 
 	FName MeshName(*MeshId, MeshId.Len());
 	Chaos::Softs::FChaosFleshDeformableGPUManager& GPUManager = FleshComponent->GetGPUBufferManager();
-	Chaos::Softs::FChaosFleshDeformableGPUManager::FBindingsBuffer* Bindings = GPUManager.GetBindingsBuffer(SkinnedMeshComponent, MeshName, LodIndex);
+	Chaos::Softs::FChaosFleshDeformableGPUManager::FBindingsBuffer* Bindings = GPUManager.GetBindingsBuffer(SkinnedMeshComponent, MeshName, SkeletalMeshObject->GetLOD());
 	if (!Bindings)
 	{
 		return;
@@ -420,7 +427,7 @@ FDIFleshDeformerProviderProxy::GatherDispatchData(FDispatchData const& InDispatc
 		// Per vertex half precision floating point mask (amount).
 		//SHADER_PARAMETER(uint32, NumMaskBuffer)
 		//SHADER_PARAMETER_SRV(Buffer<FFloat16>, MaskBuffer)
-		Parameters.NumMaskBuffer = Bindings->GetOffsetsBuffer().GetNumValues();
+		Parameters.NumMaskBuffer = Bindings->GetMaskBuffer().GetNumValues();
 		Parameters.MaskBuffer = Bindings->GetMaskBuffer().ShaderResourceViewRHI;
 	}
 }

@@ -4,10 +4,6 @@
 	ShadowDepthCommon.usf: Shared functionality for shadow depth rendering.
 =============================================================================*/
 
-#ifndef PERSPECTIVE_CORRECT_DEPTH
-#define PERSPECTIVE_CORRECT_DEPTH 0
-#endif
-
 #define INTERPOLATE_VF_ATTRIBUTES (!MATERIALBLENDING_SOLID || MATERIALBLENDING_MASKED || (REQUIRES_VF_ATTRIBUTES_FOR_CLIPPING && !POSITION_ONLY))
 #define INTERPOLATE_POSITION (MATERIALBLENDING_MASKED)
 
@@ -18,11 +14,13 @@ struct FShadowDepthVSToPS
 	FVertexFactoryInterpolantsVSToPS FactoryInterpolants;
 #endif
 
-#if PERSPECTIVE_CORRECT_DEPTH
+#if SUPPORT_SHADOW_DEPTH_SPOT
 	float ShadowDepth : TEXCOORD6;
 	float DepthBias : TEXCOORD8;
-#elif !COMPILER_SUPPORTS_EMPTY_STRUCTS && !ONEPASS_POINTLIGHT_SHADOW
-	float Dummy : TEXCOORD6;
+#endif
+
+#if SUPPORT_SHADOW_DEPTH_POINT
+	uint LayerIndex : SV_RenderTargetArrayIndex;
 #endif
 
 #if INTERPOLATE_POSITION
@@ -32,5 +30,10 @@ struct FShadowDepthVSToPS
 
 #if USE_WORLD_POSITION_EXCLUDING_SHADER_OFFSETS && !IS_NANITE_PASS
 	float3 PixelPositionExcludingWPO : TEXCOORD9;
+#endif
+
+#if SUPPORT_SHADOW_DEPTH_VSM
+	nointerpolation uint PackedPageInfo : TEXCOORD8;
+	float4 VirtualSmPageClip : SV_ClipDistance;
 #endif
 };

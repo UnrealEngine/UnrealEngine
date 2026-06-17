@@ -4,6 +4,7 @@
 
 #include "AudioMixer.h"
 
+#include "Mac/MacSystemIncludes.h"
 #include <AudioToolbox/AudioToolbox.h>
 #include <AudioUnit/AudioUnit.h>
 

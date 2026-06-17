@@ -8,11 +8,16 @@
 #include "Data/PCGUserParametersData.h"
 #include "Graph/PCGStackContext.h"
 #include "Helpers/PCGDynamicTrackingHelpers.h"
+#include "Helpers/PCGPropertyHelpers.h"
 #include "Helpers/PCGSettingsHelpers.h"
 
 #include "Algo/Find.h"
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetRegistryModule.h"
+
+#if WITH_EDITOR
+#include "DataHierarchyViewModelBase.h"
+#endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGSubgraph)
 
@@ -115,18 +120,7 @@ void UPCGBaseSubgraphSettings::PostEditImport()
 
 void UPCGBaseSubgraphSettings::SetSubgraph(UPCGGraphInterface* InGraph)
 {
-#if WITH_EDITOR
-	TeardownCallbacks();
-#endif // WITH_EDITOR
-
 	SetSubgraphInternal(InGraph);
-
-#if WITH_EDITOR
-	SetupCallbacks();
-#endif // WITH_EDITOR
-
-	// Also, reconstruct overrides
-	InitializeCachedOverridableParams(/*bReset=*/true);
 }
 
 void UPCGBaseSubgraphSettings::BeginDestroy()
@@ -177,7 +171,7 @@ void UPCGBaseSubgraphSettings::GetStaticTrackedKeys(FPCGSelectionKeyToSettingsMa
 {
 	if (UPCGGraph* Subgraph = GetSubgraph())
 	{
-		Subgraph->GetTrackedActorKeysToSettings(OutKeysToSettings, VisitedGraphs);
+		Subgraph->GetTrackedSelectionKeysToSettings(OutKeysToSettings, VisitedGraphs);
 	}
 }
 
@@ -203,10 +197,10 @@ void UPCGBaseSubgraphSettings::OnSubgraphChanged(UPCGGraphInterface* InGraph, EP
 			ChangeType |= EPCGChangeType::Settings;
 		}
 
-		OnSettingsChangedDelegate.Broadcast(this, ChangeType);
-
 		// Also rebuild the overrides
 		InitializeCachedOverridableParams(/*bReset=*/true);
+
+		OnSettingsChangedDelegate.Broadcast(this, ChangeType);
 	}
 }
 #endif // WITH_EDITOR
@@ -286,12 +280,48 @@ TArray<FPCGSettingsOverridableParam> UPCGBaseSubgraphSettings::GatherOverridable
 	{
 		if (const FInstancedPropertyBag* UserParameterStruct = PCGGraph->GetUserParametersStruct())
 		{
-			if (const UScriptStruct* ScriptStruct = UserParameterStruct->GetPropertyBagStruct())
+			if (const UPropertyBag* ScriptStruct = UserParameterStruct->GetPropertyBagStruct())
 			{
 				PCGSettingsHelpers::FPCGGetAllOverridableParamsConfig Config;
 				Config.bExcludeSuperProperties = true;
-				Config.ExcludePropertyFlags = CPF_DisableEditOnInstance;
-				OverridableParams.Append(PCGSettingsHelpers::GetAllOverridableParams(ScriptStruct, Config));
+				Config.ShouldKeepPropertyFunc = [](const FProperty* InProperty, int32) { return InProperty && !InProperty->HasAnyPropertyFlags(CPF_DisableEditOnInstance); };
+				Config.bExtractArrays = true;
+				Config.MaxContainersNum = 1; // Do not support more than 1 container deep.
+
+				TArray<FPCGSettingsOverridableParam> ParamsFromGraph = PCGSettingsHelpers::GetAllOverridableParams(ScriptStruct, Config);
+
+				// Gather order of properties from the hierarchy root, if any.
+				if (UHierarchyRoot* HierarchyRoot = Cast<UHierarchyRoot>(PCGGraph->GetUserParameterHierarchyRoot()); HierarchyRoot && !ParamsFromGraph.IsEmpty())
+				{
+					TArray<FHierarchyElementIdentity> PropsIds;
+					PropsIds.Reserve(ParamsFromGraph.Num());
+
+					for(const FPCGSettingsOverridableParam& Param : ParamsFromGraph)
+					{
+						const FPropertyBagPropertyDesc* PropDesc = ScriptStruct->FindPropertyDescByProperty(Param.Properties.Last());
+						PropsIds.Add(PropDesc ? FHierarchyElementIdentity({ PropDesc->ID }, {}) : FHierarchyElementIdentity());
+					}
+
+					// Push overridable params in order of the hierarchy
+					TArray<UHierarchyItem*> AllItems;
+					HierarchyRoot->GetChildrenOfType<UHierarchyItem>(AllItems, /*bRecursive=*/true);
+
+					for (UHierarchyItem* Item : AllItems)
+					{
+						check(Item);
+						FHierarchyElementIdentity ItemIdentity = Item->GetPersistentIdentity();
+						const int32 PropIndex = PropsIds.IndexOfByKey(ItemIdentity);
+						if (PropIndex != INDEX_NONE)
+						{
+							OverridableParams.Add(MoveTemp(ParamsFromGraph[PropIndex]));
+							ParamsFromGraph.RemoveAtSwap(PropIndex);
+							PropsIds.RemoveAtSwap(PropIndex);
+						}
+					}
+				}
+
+				// Any remaining properties that weren't found from the hierarchy, push them in the current order
+				OverridableParams.Append(ParamsFromGraph);
 			}
 		}
 	}
@@ -329,8 +359,7 @@ FString UPCGSubgraphSettings::GetAdditionalTitleInformation() const
 
 	if (UPCGGraph* TargetSubgraph = GetSubgraph())
 	{
-		// Use the same transformation than in the palette view to add spaces between uppercase characters
-		return FName::NameToDisplayString(TargetSubgraph->GetName(), /*bIsBool=*/false);
+		return TargetSubgraph->GetDisplayName().ToString();
 	}
 	else
 	{
@@ -514,20 +543,20 @@ TObjectPtr<UPCGGraph> UPCGBaseSubgraphNode::GetSubgraph() const
 
 TObjectPtr<UPCGGraphInterface> UPCGSubgraphNode::GetSubgraphInterface() const
 {
-	TObjectPtr<UPCGSubgraphSettings> Settings = Cast<UPCGSubgraphSettings>(GetSettings());
+	TObjectPtr<UPCGBaseSubgraphSettings> Settings = Cast<UPCGBaseSubgraphSettings>(GetSettings());
 	return Settings ? Settings->GetSubgraphInterface() : nullptr;
 }
 
-void* FPCGSubgraphContext::GetUnsafeExternalContainerForOverridableParam(const FPCGSettingsOverridableParam& InParam)
+FStructView FPCGSubgraphContext::GetExternalStructContainerForOverridableParam(const FPCGSettingsOverridableParam& InParam)
 {
-	const UPCGSubgraphSettings* Settings = GetInputSettings<UPCGSubgraphSettings>();
+	const UPCGBaseSubgraphSettings* Settings = GetInputSettings<UPCGBaseSubgraphSettings>();
 	check(Settings);
 	const UPCGGraphInterface* Graph = Settings->GetSubgraphInterface();
 	const FInstancedPropertyBag* UserParameters = Graph ? Graph->GetUserParametersStruct() : nullptr;
 
 	if (UserParameters && !InParam.PropertiesNames.IsEmpty() && UserParameters->FindPropertyDescByName(InParam.PropertiesNames[0]) && GraphInstanceParametersOverride.IsValid())
 	{
-		return GraphInstanceParametersOverride.GetMutableMemory();
+		return GraphInstanceParametersOverride;
 	}
 	else
 	{
@@ -621,6 +650,34 @@ void FPCGSubgraphContext::UpdateOverridesWithOverriddenGraph()
 	InitializeUserParametersStruct();
 	if (GraphInstanceParametersOverride.IsValid())
 	{
+		// In the case of subgraph override, and the subgraph override is different from the one setup on the node, the settings might not have 
+		// all the overrides. If the "Overrides" pin is also connected, first make a pass on it to setup the graph overrides.
+		// This will be super-seeded by pin overrides connected. 
+		const UPCGSubgraphSettings* SubgraphSettings = GetInputSettings<UPCGSubgraphSettings>();
+		const bool bHasSubgraphOverride = SubgraphSettings && SubgraphSettings->SubgraphOverride;
+		const UPCGGraph* RootSubgraph = SubgraphSettings && SubgraphSettings->SubgraphInstance ? SubgraphSettings->SubgraphInstance->GetGraph() : nullptr;
+		const bool bHasDifferentSubgraphOverride = bHasSubgraphOverride && SubgraphSettings->SubgraphOverride->GetGraph() != RootSubgraph;
+		
+		if (bHasDifferentSubgraphOverride && Node && Node->IsInputPinConnected(PCGPinConstants::DefaultParamsLabel))
+		{
+			const TArray<FPCGTaggedData> OverrideData = InputData.GetParamsByPin(PCGPinConstants::DefaultParamsLabel);
+			if (OverrideData.Num() > 1)
+			{
+				PCGLog::InputOutput::LogFirstInputOnlyWarning(PCGPinConstants::DefaultParamsLabel, this);
+			}
+			
+			if (!OverrideData.IsEmpty())
+			{
+				void* ParametersPtr = GraphInstanceParametersOverride.GetMutableMemory();
+				PCGPropertyHelpers::ExtractAttributeSetToContainers(
+					CastChecked<UPCGParamData>(OverrideData[0].Data),
+					GraphInstanceParametersOverride.GetScriptStruct(),
+					MakeArrayView<void*>(&ParametersPtr, 1),
+					/*OptionalNameMapping=*/nullptr,
+					this);
+			}
+		}
+
 		OverrideSettings();
 	}
 }
@@ -650,7 +707,7 @@ FPCGContext* FPCGSubgraphElement::Initialize(const FPCGInitializeElementParams& 
 	return Context;
 }
 
-void FPCGSubgraphElement::PrepareSubgraphData(const UPCGSubgraphSettings* Settings, FPCGSubgraphContext* Context, const FPCGDataCollection& InputData, FPCGDataCollection& OutputData) const
+void FPCGSubgraphElement::PrepareSubgraphData(const UPCGBaseSubgraphSettings* Settings, FPCGSubgraphContext* Context, const FPCGDataCollection& InputData, FPCGDataCollection& OutputData) const
 {
 	// Don't forward overrides
 	if (Settings->HasOverridableParams())
@@ -684,7 +741,7 @@ void FPCGSubgraphElement::PrepareSubgraphData(const UPCGSubgraphSettings* Settin
 	// you should probably do some filtering, like the UPCGUserParametersData.
 }
 
-void FPCGSubgraphElement::PrepareSubgraphUserParameters(const UPCGSubgraphSettings* Settings, FPCGSubgraphContext* Context, FPCGDataCollection& OutputData) const
+void FPCGSubgraphElement::PrepareSubgraphUserParameters(const UPCGBaseSubgraphSettings* Settings, FPCGSubgraphContext* Context, FPCGDataCollection& OutputData) const
 {
 	// Also create a new data containing information about the original subgraph and the parameters override
 	// It is used mainly by the UserParameterGetElement to access the correct value.
@@ -699,16 +756,11 @@ void FPCGSubgraphElement::PrepareSubgraphUserParameters(const UPCGSubgraphSettin
 		}
 		else if (const FInstancedPropertyBag* InstancedPropertyBag = SubgraphInterface->GetUserParametersStruct())
 		{
-			// FIXME: Copy is done there.
 			UserParamData->UserParameters = InstancedPropertyBag->GetValue();
-		}
-		else
-		{
-			// Do nothing, we still want to have a User Parameter Data to indicate we are in a subgraph context.
 		}
 
 		// Hook up user parameter data from upstream
-		TArray<FPCGTaggedData> UpstreamUserParameterData = Context->InputData.GetTaggedTypedInputs<UPCGUserParametersData>(PCGBaseSubgraphConstants::UserParameterTagData);
+		TArray<FPCGTaggedData> UpstreamUserParameterData = Context->InputData.GetTaggedTypedInputs<UPCGUserParametersData>(PCG::Private::UserParameterTagData);
 		if (!UpstreamUserParameterData.IsEmpty())
 		{
 #if WITH_EDITOR
@@ -724,7 +776,7 @@ void FPCGSubgraphElement::PrepareSubgraphUserParameters(const UPCGSubgraphSettin
 
 		FPCGTaggedData& TaggedData = OutputData.TaggedData.Emplace_GetRef();
 		TaggedData.Data = UserParamData;
-		TaggedData.Tags.Add(PCGBaseSubgraphConstants::UserParameterTagData);
+		TaggedData.Tags.Add(PCG::Private::UserParameterTagData);
 		// Mark this data pinless, since it is internal data, not meant to be shown in the graph editor.
 		TaggedData.bPinlessData = true;
 	}
@@ -732,7 +784,7 @@ void FPCGSubgraphElement::PrepareSubgraphUserParameters(const UPCGSubgraphSettin
 
 bool FPCGSubgraphElement::IsPassthrough(const UPCGSettings* InSettings) const
 {
-	const UPCGSubgraphSettings* Settings = Cast<UPCGSubgraphSettings>(InSettings);
+	const UPCGBaseSubgraphSettings* Settings = Cast<UPCGBaseSubgraphSettings>(InSettings);
 	return (!Settings || (Settings->bEnabled && Settings->GetSubgraph()));
 }
 
@@ -740,7 +792,7 @@ bool FPCGSubgraphElement::ExecuteInternal(FPCGContext* InContext) const
 {
 	FPCGSubgraphContext* Context = static_cast<FPCGSubgraphContext*>(InContext);
 
-	const UPCGSubgraphSettings* Settings = Context->GetInputSettings<UPCGSubgraphSettings>();
+	const UPCGBaseSubgraphSettings* Settings = Context->GetInputSettings<UPCGBaseSubgraphSettings>();
 	check(Settings);
 
 	bool bIsDynamic = Settings->IsDynamicGraph();
@@ -749,18 +801,18 @@ bool FPCGSubgraphElement::ExecuteInternal(FPCGContext* InContext) const
 	bIsDynamic |= PCGSystemSwitches::CVarForceDynamicGraphDispatch.GetValueOnAnyThread();
 #endif
 
-	if (bIsDynamic && !Context->bScheduledSubgraph && Settings->SubgraphOverride)
+	if (bIsDynamic && !Context->bScheduledSubgraph && Settings->GetSubgraphOverride())
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FPCGSubgraphElement::ExecuteInternal::DynamicTrackingAndOverrides);
 
 #if WITH_EDITOR
-		FPCGDynamicTrackingHelper::AddSingleDynamicTrackingKey(Context, FPCGSelectionKey::CreateFromPath(Settings->SubgraphOverride), /*bIsCulled=*/false);
+		FPCGDynamicTrackingHelper::AddSingleDynamicTrackingKey(Context, FPCGSelectionKey::CreateFromPath(Settings->GetSubgraphOverride()), /*bIsCulled=*/false);
 		// Also need to add statically tracked keys
 		if (InContext && InContext->ExecutionSource.IsValid())
 		{
-			if (const UPCGGraph* Graph = Settings->SubgraphOverride->GetGraph())
+			if (const UPCGGraph* Graph = Settings->GetSubgraphOverride()->GetGraph())
 			{
-				InContext->ExecutionSource->GetExecutionState().RegisterDynamicTracking(Graph->GetTrackedActorKeysToSettings());
+				InContext->ExecutionSource->GetExecutionState().RegisterDynamicTracking(Graph->GetTrackedSelectionKeysToSettings());
 			}
 		}
 #endif // WITH_EDITOR

@@ -20,8 +20,7 @@ void OutputIndexTargetOffsets::mapJointGroup(ConstArrayView<std::uint16_t> outpu
         auto jntIndex = static_cast<std::uint16_t>(outIndex / 9);
         auto outIndexTargetOffsetIt = std::find(targetOutputIndices.begin(), targetOutputIndices.end(), outIndex);
         auto outPos = static_cast<std::size_t>(outIndex % 9);
-        offsets[jntIndex][outPos] =
-            static_cast<std::uint8_t>(std::distance(targetOutputIndices.begin(), outIndexTargetOffsetIt));
+        offsets[jntIndex][outPos] = static_cast<std::uint8_t>(std::distance(targetOutputIndices.begin(), outIndexTargetOffsetIt));
     }
 }
 

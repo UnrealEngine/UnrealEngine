@@ -29,7 +29,7 @@ public:
 	{ }
 
 	/** Virtual destructor. */
-	virtual ~FAvfMediaAudioSample() { }
+	virtual ~FAvfMediaAudioSample() = default;
 
 public:
 

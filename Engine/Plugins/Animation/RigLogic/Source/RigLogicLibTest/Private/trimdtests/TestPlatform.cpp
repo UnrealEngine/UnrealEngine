@@ -4,7 +4,6 @@
 
 #include "trimd/TRiMD.h"
 
-
 TEST(CPUFeatureDetection, Platform) {
     trimd::CPUFeatures features = trimd::getCPUFeatures();
     if (features.NEON) {

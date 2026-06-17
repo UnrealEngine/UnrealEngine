@@ -48,9 +48,7 @@ namespace ChaosDD::Private
 			BuildName();
 		}
 
-		virtual ~FChaosDDFrame()
-		{
-		}
+		virtual ~FChaosDDFrame() = default;
 
 		const FString& GetName() const
 		{

@@ -173,8 +173,8 @@ namespace Metasound
 				TArray<FString> ValueStrings;
 				Algo::Transform(GetAllNames(), ValueStrings, [](const FName& Name) { return Name.ToString(); });
 
-				UE_LOG(LogMetaSound, Warning,
-					TEXT("Cannot create valid enum from value '%s'.\nPossible Values:\n%s"),
+				UE_LOGF(LogMetaSound, Warning,
+					"Cannot create valid enum from value '%ls'.\nPossible Values:\n%ls",
 					*FString::FromInt((int32)(InValue)),
 					*FString::Join(ValueStrings, TEXT("\n, "))
 				);
@@ -205,8 +205,8 @@ namespace Metasound
 					TArray<FString> ValueStrings;
 					Algo::Transform(GetAllNames(), ValueStrings, [](const FName& Name) { return Name.ToString(); });
 
-					UE_LOG(LogMetaSound, Warning,
-						TEXT("Cannot create valid enum value from string '%s'.\nPossible Values:\n%s"),
+					UE_LOGF(LogMetaSound, Warning,
+						"Cannot create valid enum value from string '%ls'.\nPossible Values:\n%ls",
 						*InValueName.ToString(),
 						*FString::Join(ValueStrings, TEXT("\n, "))
 					);

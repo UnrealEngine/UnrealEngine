@@ -413,24 +413,47 @@ public:
 	UNREALED_API static bool SaveDirtyContentPackages(TArray<UClass*>& SaveContentClasses, const bool bPromptUserToSave, const bool bFastSave = false, const bool bNotifyNoPackagesSaved = false, const bool bCanBeDeclined = true);
 
 	/**
+	 * Returns true if there currently are any dirty world packages.
+	 *
+	 * @param ShouldIgnorePackageFunction Allows filtering out some dirty packages.
+	 */
+	UNREALED_API static bool HasDirtyWorldPackages(const FShouldIgnorePackageFunctionRef& ShouldIgnorePackageFunction = FShouldIgnorePackage::Default);
+
+	/**
 	 * Appends array with all currently dirty world packages.
 	 *
 	 * @param OutDirtyPackages Array to append dirty packages to.
+	 * @param ShouldIgnorePackageFunction Allows filtering out some dirty packages.
 	 */
 	UNREALED_API static void GetDirtyWorldPackages(TArray<UPackage*>& OutDirtyPackages, const FShouldIgnorePackageFunctionRef& ShouldIgnorePackageFunction = FShouldIgnorePackage::Default);
+
+	/**
+	 * Returns true if there currently are any dirty content packages.
+	 *
+	 * @param ShouldIgnorePackageFunction Allows filtering out some dirty packages.
+	 */
+	UNREALED_API static bool HasDirtyContentPackages(const FShouldIgnorePackageFunctionRef& ShouldIgnorePackageFunction = FShouldIgnorePackage::Default);
 
 	/**
 	 * Appends array with all currently dirty content packages.
 	 *
 	 * @param OutDirtyPackages Array to append dirty packages to.
+	 * @param ShouldIgnorePackageFunction Allows filtering out some dirty packages.
 	 */
 	UNREALED_API static void GetDirtyContentPackages(TArray<UPackage*>& OutDirtyPackages, const FShouldIgnorePackageFunctionRef& ShouldIgnorePackageFunction = FShouldIgnorePackage::Default);
+
+	/**
+	 * Returns true if there currently are any dirty packages.
+	 *
+	 * @param ShouldIgnorePackageFunction Allows filtering out some dirty packages.
+	 */
+	UNREALED_API static bool HasDirtyPackages(const FShouldIgnorePackageFunctionRef& ShouldIgnorePackageFunction = FShouldIgnorePackage::Default);
 
 	/**
 	 * Appends array with all currently dirty packages
 	 *
 	 * @param OutDirtyPackages Array to append dirty packages to.
-	 * @param FilterFunction Allows filtering out some dirty packages.
+	 * @param ShouldIgnorePackageFunction Allows filtering out some dirty packages.
 	 */
 	UNREALED_API static void GetDirtyPackages(TArray<UPackage*>& OutDirtyPackages, const FShouldIgnorePackageFunctionRef& ShouldIgnorePackageFunction = FShouldIgnorePackage::Default);
 
@@ -688,6 +711,11 @@ public:
 	UNREALED_API static FString GetFilename(UObject* LevelObject);
 
 private:
+	using FEnumeratePackageFunctionRef = TFunctionRef<bool(UPackage*)>;
+
+	static void EnumerateDirtyWorldPackages(const FEnumeratePackageFunctionRef& Callback);
+
+	static void EnumerateDirtyContentPackages(const FEnumeratePackageFunctionRef& Callback);
 
 	/** Private method used to build a list of items requiring checkout */
 	static bool AddCheckoutPackageItems(bool bCheckDirty, const TArray<UPackage*>& PackagesToCheckOut, const TSet<FName>& ReadOnlyPackages, TArray<UPackage*>* OutPackagesNotNeedingCheckout, bool* bOutHavePackageToCheckOut);

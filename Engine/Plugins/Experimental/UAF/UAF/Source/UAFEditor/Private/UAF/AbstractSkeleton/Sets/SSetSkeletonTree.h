@@ -3,16 +3,18 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "EditorUndoClient.h"
 #include "Widgets/SCompoundWidget.h"
 
 class ITableRow;
 class STableViewBase;
 template <typename> class STreeView;
 class UAbstractSkeletonSetBinding;
+class FUICommandList;
 
-namespace UE::UAF::Sets
+namespace UE::UAF::Editor
 {
-	class SSetsSkeletonTree : public SCompoundWidget
+	class SSetsSkeletonTree : public SCompoundWidget, public FSelfRegisteringEditorUndoClient
 	{
 	public:
 		struct FTreeItem
@@ -25,21 +27,45 @@ namespace UE::UAF::Sets
 		};
 
 		SLATE_BEGIN_ARGS(SSetsSkeletonTree) {}
-			SLATE_ARGUMENT(TWeakObjectPtr<UAbstractSkeletonSetBinding>, SetBinding)
-			SLATE_EVENT(FSimpleDelegate, OnTreeRefreshed)
 		SLATE_END_ARGS()
 
-		virtual void Construct(const FArguments& InArgs);
-
-		void RepopulateTreeData();
+		void Construct(const FArguments& InArgs, TWeakObjectPtr<UAbstractSkeletonSetBinding> SetBinding);
 
 		void SetSetBinding(TWeakObjectPtr<UAbstractSkeletonSetBinding> InSetBinding);
 
 	private:
+		/** SCompoundWidget */
+		virtual void Tick(const FGeometry& AllocatedGeometry, const double InCurrentTime, const float InDeltaTime) override;
+		virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
+
+		/** FSelfRegisteringEditorUndoClient interface */
+		virtual void PostUndo(bool bSuccess) override;
+		virtual void PostRedo(bool bSuccess) override;
+
+		void RepopulateTreeData();
+
+		void BindCommands();
+
+		// Called when the bindings inside the set binding asset we're editing have been modified
+		void HandleBindingsChanged();
+
+		void HandleUnbindSelection();
+
+		void HandleSelectWithChildren();
+
+		bool IsSelectionNonEmpty() const;
+		
+		bool IsSelectionSingle() const;
+
+		// Returns a list of the provided parents and all of their descendents
+		// Beware, the descendents of ParentItems should be non-overlapping!
+		TArray<TSharedPtr<FTreeItem>> GetAllDescendentTreeItems(const TArray<TSharedPtr<FTreeItem>> ParentItems);
+		
 		TSharedRef<ITableRow> TreeView_OnGenerateRow(TSharedPtr<FTreeItem> Item, const TSharedRef<STableViewBase>& OwnerTable);
+		
 		void TreeView_OnGetChildren(TSharedPtr<FTreeItem> InParent, TArray<TSharedPtr<FTreeItem>>& OutChildren);
 
-		TArray<TSharedPtr<FTreeItem>> GetAllTreeItems();
+		TSharedPtr<SWidget> TreeView_OnContextMenuOpening();
 
 	private:
 		TWeakObjectPtr<UAbstractSkeletonSetBinding> SetBinding;
@@ -48,9 +74,11 @@ namespace UE::UAF::Sets
 
 		TSharedPtr<STreeView<TSharedPtr<FTreeItem>>> TreeView;
 
-		FSimpleDelegate OnTreeRefreshed;
+		FDelegateHandle OnBindingsChangedHandle;
 
-		bool bRepopulating = false;
+		bool bTreeDirty = false;
+
+		TSharedPtr<FUICommandList> CommandList;
 	};
 
 }

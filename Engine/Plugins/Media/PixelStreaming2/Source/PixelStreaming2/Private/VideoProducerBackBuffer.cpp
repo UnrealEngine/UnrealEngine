@@ -5,6 +5,7 @@
 #include "PixelCaptureInputFrameRHI.h"
 #include "UtilsAsync.h"
 #include "Framework/Application/SlateApplication.h"
+#include "Slate/SlateViewportProvider.h"
 
 namespace UE::PixelStreaming2
 {
@@ -42,9 +43,9 @@ namespace UE::PixelStreaming2
 		}
 	}
 
-	void FVideoProducerBackBuffer::OnBackBufferReady(SWindow& SlateWindow, const FTextureRHIRef& FrameBuffer)
+	void FVideoProducerBackBuffer::OnBackBufferReady(SWindow& SlateWindow, ISlateViewportProvider& ViewportProvider)
 	{
-		PushFrame(FPixelCaptureInputFrameRHI(FrameBuffer));
+		PushFrame(FPixelCaptureInputFrameRHI(ViewportProvider.GetBackBufferResource()));
 	}
 
 	FString FVideoProducerBackBuffer::ToString()

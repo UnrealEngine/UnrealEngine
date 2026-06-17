@@ -137,7 +137,7 @@ void FInstancedActorsEditorModule::CustomizedConvertActorsToIAsUIAction(TConstAr
 	UWorld* World = GEditor->GetEditorWorldContext().World();
 	if (!World)
 	{
-		UE_LOG(LogInstancedActorsEditor, Log, TEXT("Unable to get Editor world."));
+		UE_LOGF(LogInstancedActorsEditor, Log, "Unable to get Editor world.");
 		return;
 	}
 
@@ -174,7 +174,7 @@ void FInstancedActorsEditorModule::ConvertIAsToActorsUIAction(TConstArrayView<AA
 	UWorld* World = GEditor->GetEditorWorldContext().World();
 	if (!World)
 	{
-		UE_LOG(LogInstancedActorsEditor, Log, TEXT("Unable to get Editor world."));
+		UE_LOGF(LogInstancedActorsEditor, Log, "Unable to get Editor world.");
 		return;
 	}
 

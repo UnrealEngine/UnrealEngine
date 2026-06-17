@@ -31,39 +31,72 @@ namespace UE::ControlRigEditor
 		DetailBuilder.GetObjectsBeingCustomized(EditedObjects);
 
 		bool bIsIndividual = false;
-		TArray<UAnimDetailsProxyBase*> AllProxies;
-		for (int32 ProxyIndex = 0; ProxyIndex < EditedObjects.Num(); ProxyIndex++)
+		TArray<UAnimDetailsProxyBase*> GroupedProxies;
+		for (const TWeakObjectPtr<UObject> WeakProxyObject : EditedObjects)
 		{
-			UAnimDetailsProxyBase* Proxy = Cast<UAnimDetailsProxyBase>(EditedObjects[ProxyIndex].Get());
+			UAnimDetailsProxyBase* Proxy = Cast<UAnimDetailsProxyBase>(WeakProxyObject.Get());
 			if (Proxy)
 			{
-				AllProxies.Add(Proxy);
+				GroupedProxies.Add(Proxy);
 
 				bIsIndividual |= Proxy->bIsIndividual;
 			}
 		}
 
-		if (AllProxies.IsEmpty())
+		if (GroupedProxies.IsEmpty())
 		{
 			return;
 		}
-		const UAnimDetailsProxyBase* FirstProxy = AllProxies[0];
+		const UAnimDetailsProxyBase* FirstProxy = GroupedProxies[0];
 
-		// Find the category name text
+		// Find the display name text and tooltip for this group
 		FText DisplayNameText;
-		if (AllProxies.Num() == 1 && AllProxies[0])
+		FText TooltipText;
+		if (GroupedProxies.Num() == 1 && GroupedProxies[0])
 		{
 			// Always use the long name for the category
-			DisplayNameText = AllProxies[0]->GetDisplayNameText(EElementNameDisplayMode::ForceLong);
+			DisplayNameText = GroupedProxies[0]->GetDisplayNameText(EElementNameDisplayMode::ForceLong);
 		}
 		else
 		{
-			FString DisplayString = TEXT("Multiple");
-			DisplayNameText = FText::FromString(*DisplayString);
+			constexpr int32 MaxNumProxiesInTooltip = 5;
+			TArray<FString> TooltipStrings;
+			TArray<FString> CommonNames;
+			for (int32 ProxyIndex = 0; ProxyIndex < GroupedProxies.Num(); ProxyIndex++)
+			{
+				const FText LongProxyNameText = GroupedProxies[ProxyIndex]->GetDisplayNameText(EElementNameDisplayMode::ForceLong);
+				if (TooltipStrings.Num() < MaxNumProxiesInTooltip)
+				{
+					TooltipStrings.Add(LongProxyNameText.ToString());
+				}
+
+				const FText ShortProxyNameText = GroupedProxies[ProxyIndex]->GetDisplayNameText(EElementNameDisplayMode::ForceShort);
+				CommonNames.AddUnique(ShortProxyNameText.ToString());
+			}
+
+			if (GroupedProxies.Num() > MaxNumProxiesInTooltip)
+			{
+				const int32 ExcessAmount = GroupedProxies.Num() - MaxNumProxiesInTooltip;
+				const FText ExcessAmountText = FText::FromString(FString::FromInt(ExcessAmount));
+				const FText ExcessText = FText::Format(LOCTEXT("ExcessProxiesInTooltip", "and {0} more"), ExcessAmountText);
+				TooltipStrings.Add(ExcessText.ToString());
+			}
+
+			TooltipText = FText::FromString(FString::Join(TooltipStrings, TEXT("\n")));
+
+			if (CommonNames.Num() == 1)
+			{
+				DisplayNameText = FText::Format(LOCTEXT("MultipleProxiesWithCommonNameLabel", "{0} (Multiple)"), FText::FromString(CommonNames[0]));
+			}
+			else
+			{
+				DisplayNameText = LOCTEXT("MultipleProxiesLabel", "Multiple");
+			}
 		}
 
 		// Create a custom row to display the header instead of using the category row, so it cannot be collapsed
 		IDetailCategoryBuilder& NoCategory = DetailBuilder.EditCategory("NoCategory");
+		NoCategory.InitiallyCollapsed(false);
 
 		if (!bIsIndividual)
 		{
@@ -72,7 +105,9 @@ namespace UE::ControlRigEditor
 				.WholeRowContent()
 				[
 					SNew(SBorder)
+					.HAlign(HAlign_Fill)
 					.VAlign(VAlign_Center)
+					.ToolTipText(TooltipText)
 					.OnMouseButtonDown(this, &FAnimDetailsProxyDetails::OnHeaderCategoryRowClicked)
 					.BorderImage(FAppStyle::Get().GetBrush("DetailsView.CategoryTop"))
 					[
@@ -95,19 +130,12 @@ namespace UE::ControlRigEditor
 		IDetailGroup* PropertyGroupPtr = nullptr;
 		for (const TSharedRef<IPropertyHandle>& PropertyHandle : PropertyHandles)
 		{	
-			FProperty* Property = PropertyHandle->GetProperty();
-			if (!Property)
-			{
-				continue;
-			}
-
 			uint32 NumChildren;
 			PropertyHandle->GetNumChildren(NumChildren);
 
 			if (bIsIndividual && NumChildren < 2)
 			{
 				NoCategory.AddProperty(PropertyHandle);
-				NoCategory.InitiallyCollapsed(false);
 			}
 			else if (bIsIndividual)
 			{
@@ -116,6 +144,7 @@ namespace UE::ControlRigEditor
 					constexpr bool bForAdvanced = false;
 					constexpr bool bStartExpanded = true;
 					PropertyGroupPtr = &NoCategory.AddGroup(CategoryName, DisplayNameText, bForAdvanced, bStartExpanded);
+					PropertyGroupPtr->SetToolTip(TooltipText);
 				}
 
 				PropertyGroupPtr->AddPropertyRow(PropertyHandle);
@@ -123,7 +152,6 @@ namespace UE::ControlRigEditor
 			else
 			{
 				NoCategory.AddProperty(PropertyHandle);
-				NoCategory.InitiallyCollapsed(false);
 			}
 		}
 	}

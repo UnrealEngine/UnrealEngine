@@ -7,6 +7,7 @@
 namespace UE::Mutable::Private::ParallelExecutionUtils
 {
     void InvokeBatchParallelFor(int32 Num, TFunctionRef<void(int32)> Body);
+    void InvokeBatchParallelForUnbalanced(int32 Num, TFunctionRef<void(int32)> Body);
     void InvokeBatchParallelForSingleThread(int32 Num, TFunctionRef<void(int32)> Body);
 }
 

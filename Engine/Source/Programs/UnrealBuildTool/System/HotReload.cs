@@ -1,8 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-using EpicGames.Core;
-using Microsoft.Extensions.Logging;
-using OpenTracing.Util;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -11,6 +8,9 @@ using System.Linq;
 using System.Text;
 using System.Text.Json;
 using System.Threading;
+using EpicGames.Core;
+using Microsoft.Extensions.Logging;
+using OpenTracing.Util;
 using UnrealBuildBase;
 
 namespace UnrealBuildTool
@@ -41,38 +41,23 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Suffix to use for the next hot reload invocation
 		/// </summary>
-		public int NextSuffix = 1;
+		public int NextSuffix { get; set; } = 1;
 
 		/// <summary>
 		/// Map from original filename in the action graph to hot reload file
 		/// </summary>
-		public Dictionary<FileReference, FileReference> OriginalFileToHotReloadFile = new Dictionary<FileReference, FileReference>();
+		public Dictionary<FileReference, FileReference> OriginalFileToHotReloadFile { get; set; } = [];
 
 		/// <summary>
 		/// Set of all temporary files created for hot reload
 		/// </summary>
-		public HashSet<FileReference> TemporaryFiles = new HashSet<FileReference>();
+		public HashSet<FileReference> TemporaryFiles { get; set; } = [];
 
 		/// <summary>
 		/// Public constructor
 		/// </summary>
 		public HotReloadState()
 		{
-		}
-
-		/// <summary>
-		/// Private constructor
-		/// </summary>
-		/// <param name="Reader"></param>
-		HotReloadState(BinaryArchiveReader Reader)
-		{
-			int ArchiveVersion = Reader.ReadInt();
-			if (CurrentVersion == ArchiveVersion)
-			{
-				NextSuffix = Reader.ReadInt();
-				OriginalFileToHotReloadFile = Reader.ReadDictionary(Reader.ReadFileReference, Reader.ReadFileReference) ?? [];
-				TemporaryFiles = Reader.ReadHashSet(Reader.ReadFileReference) ?? [];
-			}
 		}
 
 		/// <summary>
@@ -149,7 +134,7 @@ namespace UnrealBuildTool
 		public static FileReference GetLocation(FileReference? ProjectFile, string TargetName, UnrealTargetPlatform Platform, UnrealTargetConfiguration Configuration, UnrealArchitectures Architectures)
 		{
 			DirectoryReference BaseDir = DirectoryReference.FromFile(ProjectFile) ?? Unreal.EngineDirectory;
-			return FileReference.Combine(BaseDir, UEBuildTarget.GetPlatformIntermediateFolder(Platform, Architectures, false), TargetName, Configuration.ToString(), "HotReloadState.bin");
+			return FileReference.Combine(BaseDir, UEBuildTarget.GetPlatformIntermediateFolder(Platform, Architectures, false), TargetName, Configuration.ToString(), "HotReloadState.json");
 		}
 
 		/// <summary>
@@ -159,8 +144,9 @@ namespace UnrealBuildTool
 		/// <returns>New hot reload state instance</returns>
 		public static HotReloadState Load(FileReference Location)
 		{
-			using BinaryArchiveReader Reader = new(Location);
-			return new(Reader);
+			using FileStream FileStream = FileReference.Open(Location, FileMode.Open, FileAccess.Read, FileShare.Read);
+			HotReloadState? MaybeState = JsonSerializer.Deserialize<HotReloadState>(FileStream);
+			return MaybeState ?? throw new BuildLogEventException("Hot reload state file '{FilePath}' was invalid", Location);
 		}
 
 		/// <summary>
@@ -170,11 +156,8 @@ namespace UnrealBuildTool
 		public void Save(FileReference Location)
 		{
 			DirectoryReference.CreateDirectory(Location.Directory);
-			using BinaryArchiveWriter Writer = new(Location);
-			Writer.WriteInt(CurrentVersion);
-			Writer.WriteInt(NextSuffix);
-			Writer.WriteDictionary(OriginalFileToHotReloadFile, Writer.WriteFileReference, Writer.WriteFileReference);
-			Writer.WriteHashSet(TemporaryFiles, Writer.WriteFileReference);
+			using FileStream stream = new(Location.FullName, FileMode.Create, FileAccess.Write);
+			JsonSerializer.Serialize(stream, this);
 		}
 	}
 
@@ -834,10 +817,10 @@ namespace UnrealBuildTool
 			string FileName = File.GetFileName();
 
 			// Find the end of the target and module name
-			int HyphenIdx = FileName.IndexOf('-');
+			int HyphenIdx = FileName.IndexOf('-', StringComparison.Ordinal);
 			if (HyphenIdx == -1)
 			{
-				throw new BuildException("Hot-reloadable files are expected to contain a hyphen, eg. UnrealEditor-Core");
+				throw new BuildException("Hot-reloadable files are expected to contain a hyphen, eg. UnrealEditor-Core ({0})", FileName);
 			}
 
 			int NameEndIdx = HyphenIdx + 1;
@@ -1055,14 +1038,17 @@ namespace UnrealBuildTool
 								FileItem OldSourceDependencyFileItem = Action.ProducedItems.First(x => x.Location == OldSourceDependencyFile);
 								NewAction.ProducedItems.Remove(OldSourceDependencyFileItem);
 
-								FileReference NewSourceDependencyFile = FileReference.FromString(OldSourceDependencyFile.FullName.Substring(0, OldSourceDependencyFile.FullName.Length - extension.Length) + extraExt + extension);
+								FileReference NewSourceDependencyFile = new(OldSourceDependencyFile.FullName.Substring(0, OldSourceDependencyFile.FullName.Length - extension.Length) + extraExt + extension);
 								FileItem NewSourceDependencyFileItem = FileItem.GetItemByFileReference(NewSourceDependencyFile);
 								NewAction.ProducedItems.Add(NewSourceDependencyFileItem);
 								NewAction.DependencyListFile = NewSourceDependencyFileItem;
 
 								string NewSourceDependencyPath = NewSourceDependencyFile.FullName;
 								if (Action.RootPaths.GetVfsOverlayPath(NewSourceDependencyFile, out string? VirtualPath))
+								{
 									NewSourceDependencyPath = VirtualPath;
+								}
+
 								ResponseLines[Idx] = SourceDependencyPrefix + "\"" + NewSourceDependencyPath + "\"";
 								break;
 							}
@@ -1158,7 +1144,7 @@ namespace UnrealBuildTool
 						}
 					}
 				}
-				NewAction.PrerequisiteItems = new SortedSet<FileItem>(UpdatePrerequisiteItems);
+				NewAction.PrerequisiteItems = new (UpdatePrerequisiteItems, FileItem.SortByPath);
 
 				// Update this action's list of produced items too
 				List<FileItem> UpdateProducedItems = new List<FileItem>(NewAction.ProducedItems);
@@ -1177,7 +1163,7 @@ namespace UnrealBuildTool
 						AffectedOriginalFileItemAndNewFileItemMap.Add(OriginalProducedItem, NewProducedItem);
 					}
 				}
-				NewAction.ProducedItems = new SortedSet<FileItem>(UpdateProducedItems);
+				NewAction.ProducedItems = new (UpdateProducedItems, FileItem.SortByPath);
 
 				// Fix up the list of items to delete too
 				List<FileItem> UpdateDeleteItems = new List<FileItem>(NewAction.DeleteItems);
@@ -1189,7 +1175,7 @@ namespace UnrealBuildTool
 						UpdateDeleteItems[Idx] = NewItem;
 					}
 				}
-				NewAction.DeleteItems = new SortedSet<FileItem>(UpdateDeleteItems);
+				NewAction.DeleteItems = new (UpdateDeleteItems, FileItem.SortByPath);
 
 				// The status description of the item has the file name, so we'll update it too
 				NewAction.StatusDescription = ReplaceBaseFileName(Action.StatusDescription, OriginalFileNameWithoutExtension, NewFileNameWithoutExtension);
@@ -1221,7 +1207,7 @@ namespace UnrealBuildTool
 						UpdatePrerequisiteItems[ItemIndex] = NewFileItem;
 					}
 				}
-				NewAction.PrerequisiteItems = new SortedSet<FileItem>(UpdatePrerequisiteItems);
+				NewAction.PrerequisiteItems = new (UpdatePrerequisiteItems, FileItem.SortByPath);
 				Action.Inner = NewAction;
 			}
 
@@ -1270,7 +1256,7 @@ namespace UnrealBuildTool
 					// Find the argument for the metadata file
 					const string InputArgument = "-Input=";
 
-					int InputIdx = Arguments.IndexOf(InputArgument);
+					int InputIdx = Arguments.IndexOf(InputArgument, StringComparison.Ordinal);
 					if (InputIdx == -1)
 					{
 						throw new Exception("Missing -Input= argument to WriteMetadata command when patching action graph.");
@@ -1294,7 +1280,12 @@ namespace UnrealBuildTool
 					{
 						throw new Exception(String.Format("Unable to find metadata file to patch action graph ({0})", TargetInfoFile));
 					}
-					WriteMetadataTargetInfo TargetInfo = BinaryFormatterUtils.Load<WriteMetadataTargetInfo>(TargetInfoFile);
+					WriteMetadataTargetInfo TargetInfo;
+					using (FileStream FileStream = FileReference.Open(TargetInfoFile, FileMode.Open, FileAccess.Read, FileShare.Read))
+					{
+						WriteMetadataTargetInfo? MaybeTargetInfo = JsonSerializer.Deserialize<WriteMetadataTargetInfo>(FileStream, WriteMetadataMode.SerializerOptions);
+						TargetInfo = MaybeTargetInfo ?? throw new BuildLogEventException("Target info file '{FilePath}' was invalid", TargetInfoFile);
+					}
 
 					// Update the module names
 					bool bHasUpdatedModuleNames = false;
@@ -1317,8 +1308,10 @@ namespace UnrealBuildTool
 					// Write the hot-reload metadata file and update the argument list
 					if (bHasUpdatedModuleNames)
 					{
-						FileReference HotReloadTargetInfoFile = FileReference.Combine(TargetInfoFile.Directory, "Metadata-HotReload.dat");
-						BinaryFormatterUtils.SaveIfDifferent(HotReloadTargetInfoFile, TargetInfo);
+						FileReference HotReloadTargetInfoFile = FileReference.Combine(TargetInfoFile.Directory, "Metadata-HotReload.json");
+						byte[] InfoBytes = JsonSerializer.SerializeToUtf8Bytes(TargetInfo, WriteMetadataMode.SerializerOptions);
+						DirectoryReference.CreateDirectory(HotReloadTargetInfoFile.Directory);
+						FileReference.WriteAllBytesIfDifferent(HotReloadTargetInfoFile, InfoBytes);
 
 						Action NewAction = new Action(Action.Inner);
 
@@ -1431,8 +1424,7 @@ namespace UnrealBuildTool
 							}
 						}
 
-
-						FileItem? OutputFile = Action.ProducedItems.FirstOrDefault(x => x.HasExtension(".exe") || x.HasExtension(".dll"));
+						FileItem? OutputFile = Action.ProducedItems.FirstOrDefault(x => (x.HasExtension(".exe") || x.HasExtension(".dll")) && !x.HasExtension(".alt.exe") && !x.HasExtension(".alt.dll"));
 						if (OutputFile != null && Action.PrerequisiteItems.Any(x => OriginalFileToPatchedFile.ContainsKey(x.Location)))
 						{
 							Writer.WriteObjectStart();
@@ -1463,7 +1455,7 @@ namespace UnrealBuildTool
 
 							if (Action.RootPaths.bUseVfs)
 							{
-								foreach (var RootPath in Action.RootPaths)
+								foreach ((uint id, DirectoryReference vfs, DirectoryReference local) RootPath in Action.RootPaths)
 								{
 									if (vfsPathsAdded.Add(RootPath.vfs))
 									{
@@ -1477,7 +1469,7 @@ namespace UnrealBuildTool
 				Writer.WriteArrayEnd();
 
 				Writer.WriteArrayStart("Vfs");
-				foreach (var kv in vfsPaths)
+				foreach ((DirectoryReference virtualPath, DirectoryReference localPath) kv in vfsPaths)
 				{
 					Writer.WriteObjectStart();
 					Writer.WriteValue("Virtual", kv.virtualPath.FullName);
@@ -1485,7 +1477,6 @@ namespace UnrealBuildTool
 					Writer.WriteObjectEnd();
 				}
 				Writer.WriteArrayEnd();
-
 
 				Writer.WriteObjectEnd();
 			}

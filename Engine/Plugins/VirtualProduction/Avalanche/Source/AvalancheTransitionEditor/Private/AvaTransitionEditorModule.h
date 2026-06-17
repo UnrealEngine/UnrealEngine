@@ -21,9 +21,5 @@ class FAvaTransitionEditorModule : public IAvaTransitionEditorModule
 
 	void ValidateStateTree(UAvaTransitionTree* InTransitionTree);
 
-	void OnPostCompile(const UStateTree& InStateTree);
-
 	FOnBuildDefaultTransitionTree OnBuildDefaultTransitionTree;
-
-	FDelegateHandle OnPostCompileHandle;
 };

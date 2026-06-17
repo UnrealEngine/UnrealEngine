@@ -24,10 +24,10 @@ enum class ESocketParentType : int32
 class IEditableSkeleton
 {
 public:
-	/** Get the skeleton. Const - to modify the skeleton you should use the wrapper methods below */
+	/** Get the skeleton. Const - to modify the skeleton you should use the wrapper methods below. Use IsSkeletonValid first, as the Skeleton is not guaranteed to exist. */
 	virtual const class USkeleton& GetSkeleton() const = 0;
 
-	/** Checks to see if the editable skeleton is valid. It is possible to force-delete the USkeleton. */
+	/** Checks to see if the editable skeleton is valid. It is possible for Skeleton to be non-existent (if deleted externally). */
 	virtual bool IsSkeletonValid() const = 0;
 	
 	/** Get the blend profiles that this skeleton currently contains */
@@ -65,24 +65,6 @@ public:
 
 	/** Function to tell you if a socket name already exists. SocketParentType determines where we will look to see if the socket exists, i.e. mesh or skeleton */
 	virtual bool DoesSocketAlreadyExist(const class USkeletalMeshSocket* InSocket, const FText& InSocketName, ESocketParentType SocketParentType, USkeletalMesh* InSkeletalMesh) const = 0;
-
-	UE_DEPRECATED(5.3, "Please use IInterface_AnimCurveMetaData::AddCurveMetaData.")
-	virtual bool AddSmartname(const FName& InContainerName, const FName& InNewName, FSmartName& OutSmartName) { return false; }
-
-	UE_DEPRECATED(5.3, "Please use IInterface_AnimCurveMetaData::RenameCurveMetaData.")
-	virtual void RenameSmartname(const FName InContainerName, SmartName::UID_Type InNameUid, const FName InNewName) {}
-
-	UE_DEPRECATED(5.3, "Please use IInterface_AnimCurveMetaData::RemoveCurveMetaData.")
-	virtual void RemoveSmartnamesAndFixupAnimations(const FName& InContainerName, const TArray<FName>& InNames) {}
-
-	UE_DEPRECATED(5.3, "Please use IInterface_AnimCurveMetaData::SetCurveMetaDataMaterial.")
-	virtual void SetCurveMetaDataMaterial(const FSmartName& CurveName, bool bOverrideMaterial) {}
-
-	UE_DEPRECATED(5.3, "Please use IInterface_AnimCurveMetaData::SetCurveMetaDataMorphTarget.")
-	virtual void SetCurveMetaDataMorphTarget(const FSmartName& CurveName, bool bOverrideMorphTarget) {}
-
-	UE_DEPRECATED(5.3, "Please use IInterface_AnimCurveMetaData::SetCurveMetaDataBoneLinks.")
-	virtual void SetCurveMetaBoneLinks(const FSmartName& CurveName, const TArray<FBoneReference>& BoneLinks, uint8 InMaxLOD) {}
 
 	/**
 	 * Makes sure all attached objects are valid and removes any that aren't.
@@ -172,6 +154,9 @@ public:
 	/** Remove any bones that are not used by any skeletal meshes */
 	virtual void RemoveUnusedBones() = 0;
 
+	/** Returns a list of all bones that are not used by any skeletal meshes */
+	virtual void FindUnusedBones(TArray<FName>& OutUnusedBones, bool bSilent = false) = 0;
+
 	/** Create RefLocalPoses from InSkeletalMesh */
 	virtual void UpdateSkeletonReferencePose(class USkeletalMesh* InSkeletalMesh) = 0;
 
@@ -192,12 +177,6 @@ public:
 
 	/** Rename a slot name */
 	virtual void RenameSlotName(const FName InOldSlotName, const FName InNewSlotName) = 0;
-
-	UE_DEPRECATED(5.3, "Please use IInterface_AnimCurveMetaData::RegisterOnCurveMetaDataChanged.")
-	virtual FDelegateHandle RegisterOnSmartNameChanged(const FOnSmartNameChanged::FDelegate& InOnSmartNameChanged) { return FDelegateHandle(); }
-
-	UE_DEPRECATED(5.3, "Please use IInterface_AnimCurveMetaData::UnegisterOnCurveMetaDataChanged.")
-	virtual void UnregisterOnSmartNameChanged(FDelegateHandle InHandle) {}
 
 	/** Register a delegate to be called when this skeletons notifies are changed */
 	virtual void RegisterOnNotifiesChanged(const FSimpleMulticastDelegate::FDelegate& InDelegate) = 0;

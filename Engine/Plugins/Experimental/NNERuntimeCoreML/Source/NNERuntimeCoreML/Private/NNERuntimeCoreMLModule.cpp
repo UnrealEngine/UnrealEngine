@@ -3,11 +3,19 @@
 #include "NNERuntimeCoreMLModule.h"
 #include "NNE.h"
 #include "NNERuntimeCoreML.h"
+#include "NNERuntimeCoreMLLog.h"
 #include "NNERuntimeCoreMLNPUHelper.h"
+
+#if PLATFORM_MAC
+#include "Mac/MacSystemIncludes.h"
+#endif
 
 #if defined(__APPLE__)
 #import <Foundation/Foundation.h>
 #import <CoreML/CoreML.h>
+
+#include "Apple/ScopeAutoreleasePool.h"
+
 #endif // defined(__APPLE__)
 
 DEFINE_LOG_CATEGORY(LogNNERuntimeCoreML);

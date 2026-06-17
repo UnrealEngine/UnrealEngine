@@ -102,7 +102,8 @@ struct FShaderStatsInfo
 struct FMaterialShaderEntry
 {
 	FShaderId ShaderId;
-	FString Text;
+	FString ShaderName;
+	FString ShaderFullName;
 };
 
 /** structure used to manage shader compilation and source code extraction for a specified shader platform
@@ -284,7 +285,10 @@ public:
 	void OnShaderViewComboSelectionChanged(TSharedPtr<FMaterialShaderEntry> Item, EMaterialQualityLevel::Type QualityType, const int32 InstanceIndex);
 
 	/** returns the actual shader source selected by the shaders viewer's combo-box */
-	FText GetShaderCode(const EMaterialQualityLevel::Type QualityType, const int32 InstanceIndex);
+	FText GetShaderCodeText(const EMaterialQualityLevel::Type QualityType, const int32 InstanceIndex);
+
+	/** returns the number of shaders in this material w/o compiling shaders */
+	FText GetShaderCountText(const EMaterialQualityLevel::Type QualityType, const int32 InstanceIndex);
 
 	/** returns all shaders' stats concatenated together*/
 	FString GetShadersStats() const;
@@ -486,7 +490,10 @@ public:
 	TSharedPtr<FShaderPlatformSettings> GetPlatformSettings(const FName PlatformName);
 
 	/** returns the shader code computed by the specified platform with some quality level */
-	FText GetShaderCode(const EShaderPlatform PlatformID, const EMaterialQualityLevel::Type QualityType, const int32 InstanceIndex);
+	FText GetShaderCodeText(const EShaderPlatform PlatformID, const EMaterialQualityLevel::Type QualityType, const int32 InstanceIndex);
+
+	/** returns the number of shaders in the material with the specified platform with some quality level.  Does this without compiling shaders. */
+	FText GetShaderCountText(const EShaderPlatform PlatformID, const EMaterialQualityLevel::Type QualityType, const int32 InstanceIndex);
 
 	/** returns all shaders' stats concatenated together*/
 	FString GetShadersStats() const;

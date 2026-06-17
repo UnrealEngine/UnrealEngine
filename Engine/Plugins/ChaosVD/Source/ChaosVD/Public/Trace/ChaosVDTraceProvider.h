@@ -10,6 +10,11 @@
 #include "Templates/SharedPointer.h"
 #include "TraceServices/Model/AnalysisSession.h"
 
+namespace Chaos
+{
+	class FChaosArchiveContext;
+}
+
 class FChaosVDDataProcessorBase;
 
 namespace Chaos::VisualDebugger
@@ -106,7 +111,21 @@ private:
 	}
 	
 	void HandleAnalysisComplete();
-	
+
+	/** Shows a Slate dialog listing data types skipped because Safe Loading Mode was active. */
+	void ShowSafeModeSkippedDialog();
+
+	/** Shows a Slate dialog warning that non-backwards-compatible types were loaded with Safe Loading Mode disabled. */
+	void ShowUnsafeDataDialog();
+
+	/** Shows a Slate dialog warning that natively-serialized particle extra data entries are present,
+	 *  and lets the user choose whether to display them or skip them. */
+	void ShowNativeSerializationDialog();
+
+	/** Shows a Slate dialog informing the user that natively-serialized particle extra data entries
+	 *  were stripped because Particle Extra Data Loading Mode is set to SerializeBin Only. */
+	void ShowSerializeBinOnlyStrippedDialog();
+
 	FBinaryDataContainer& FindOrAddUnprocessedData(const int32 DataID);
 	void RemoveUnprocessedData(const int32 DataID);
 
@@ -170,8 +189,27 @@ public:
 		return TypesFailedToSerialize;
 	}
 
+	/** Types whose data was skipped entirely because Safe Loading Mode was enabled and they are not backwards compatible. */
+	const TSet<FString>& GetTypesSkippedInSafeMode() const
+	{
+		return TypesSkippedInSafeMode;
+	}
+
+	/** Types that were processed despite not being backwards compatible (Safe Loading Mode was off). */
+	const TSet<FString>& GetUnsafeTypesProcessed() const
+	{
+		return UnsafeTypesProcessed;
+	}
+
 	void AddParticleMetadata(uint64 MetadaId, const TSharedPtr<FChaosVDParticleMetadata>& InMetadata);
 	TSharedPtr<FChaosVDParticleMetadata> GetParticleMetadata(uint64 MetadataId);
+
+	void CreateGeometryArchiveContext();
+
+	TSharedPtr<Chaos::FChaosArchiveContext> GetGeometryArchiveContext()
+	{
+		return GeometryArchiveContext;
+	}
 
 private:
 	
@@ -220,6 +258,8 @@ private:
 
 	TSet<FString> MissingDataProcessors;
 	TSet<FString> TypesFailedToSerialize;
+	TSet<FString> TypesSkippedInSafeMode;
+	TSet<FString> UnsafeTypesProcessed;
 
 	int64 DataProcessedSoFarCounter = 0;
 
@@ -227,6 +267,8 @@ private:
 	int32 MaxGameFramesToQueueNum = 10;
 
 	TMap<uint64, TSharedPtr<FChaosVDParticleMetadata>> SerializedParticleMetadata;
+
+	TSharedPtr<Chaos::FChaosArchiveContext> GeometryArchiveContext;
 
 	friend class FChaosVDTraceAnalyzer;
 

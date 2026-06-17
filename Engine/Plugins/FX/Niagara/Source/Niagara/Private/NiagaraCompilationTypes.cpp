@@ -10,6 +10,8 @@
 #include "NiagaraScriptSourceBase.h"
 #include "NiagaraSettings.h"
 #include "NiagaraSystem.h"
+#include "HAL/FileManager.h"
+#include "ShaderCompilerCore.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraCompilationTypes)
 
@@ -100,8 +102,6 @@ bool operator==(const FNiagaraShaderScriptParametersMetadata& Lhs, const FNiagar
 {
 	return Lhs.DataInterfaceParamInfo == Rhs.DataInterfaceParamInfo
 		&& Lhs.LooseMetadataNames == Rhs.LooseMetadataNames
-		&& Lhs.bExternalConstantsInterpolated == Rhs.bExternalConstantsInterpolated
-		&& Lhs.ExternalConstants == Rhs.ExternalConstants
 		&& Lhs.StructIncludeInfos == Rhs.StructIncludeInfos
 		&& Lhs.ShaderParametersMetadata == Rhs.ShaderParametersMetadata;
 }
@@ -185,7 +185,6 @@ public:
 		TaskStartTime = FPlatformTime::Seconds();
 		bForced = Options.bForced;
 
-		FNiagaraSystemAsyncCompileResults NewCompileRequest;
 		INiagaraModule& NiagaraModule = FModuleManager::GetModuleChecked<INiagaraModule>("Niagara");
 
 		CompileRequestHandle = NiagaraModule.RequestCompileSystem(Options.System, bForced, Options.TargetPlatform);
@@ -260,7 +259,7 @@ public:
 				}
 				else
 				{
-					UE_LOG(LogNiagara, Log, TEXT("Failed to generate consistent results for System spawn and update scripts for system %s."), *Options.System->GetFullName());
+					UE_LOGF(LogNiagara, Log, "Failed to generate consistent results for System spawn and update scripts for system %ls.", *Options.System->GetFullName());
 				}
 
 				return false;
@@ -389,7 +388,7 @@ public:
 	{
 		const float ElapsedWallTime = (float)(FPlatformTime::Seconds() - TaskStartTime);
 
-		UE_LOG(LogNiagara, Log, TEXT("Compiling System %s took %f sec (time since issued)."),
+		UE_LOGF(LogNiagara, Log, "Compiling System %ls took %f sec (time since issued).",
 			*Options.System->GetFullName(), ElapsedWallTime);
 
 		if (Options.bGenerateTimingsFile)
@@ -562,7 +561,7 @@ private:
 		switch ((ENiagaraCompilationValidateMode)GNiagaraCompileValidateMode)
 		{
 			case ENiagaraCompilationValidateMode::Warn:
-				UE_LOG(LogNiagara, Warning, TEXT("%s - Failed NiagaraCompile validation %s"), *GetSystemScriptName(Options.System, Script), TestDescription);
+				UE_LOGF(LogNiagara, Warning, "%ls - Failed NiagaraCompile validation %ls", *GetSystemScriptName(Options.System, Script), TestDescription);
 				break;
 
 			case ENiagaraCompilationValidateMode::Ensure:

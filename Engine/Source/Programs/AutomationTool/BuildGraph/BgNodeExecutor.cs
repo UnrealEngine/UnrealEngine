@@ -280,7 +280,7 @@ namespace AutomationTool
 				BgNodeOutput? output;
 				if (tagNameToNodeOutput.TryGetValue(readTagName, out output))
 				{
-					if (output != null && output.ProducingNode != Node && !Node.Inputs.Contains(output))
+					if (output != null && output.ProducingNode != Node && !(Node.Inputs.Contains(output) || Node.OptionalInputs.Contains(output)))
 					{
 						logger.LogScriptError(taskInfo.Location, "The tag '{TagName}' is not a dependency of node '{Node}'", readTagName, Node.Name);
 					}

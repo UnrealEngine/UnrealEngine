@@ -80,11 +80,6 @@ float3 CalcPrevTranslatedWorldPositionFromGPUSceneInstanceIndex(float3 Translate
 	#define AVOID_SELF_INTERSECTIONS_MODE AVOID_SELF_INTERSECTIONS_MODE_DISABLED
 #endif
 
-// Whether to retrace ray if surface cache sample returns a transparent surface
-#ifndef SURFACE_CACHE_ALPHA_MASKING
-	#define SURFACE_CACHE_ALPHA_MASKING 0
-#endif
-
 #ifndef ENABLE_TRACING_FEEDBACK
 	#define ENABLE_TRACING_FEEDBACK 0
 #endif
@@ -238,6 +233,8 @@ struct FLumenMinimalRayResult
 	float HitT;
 	float3 HitNormal;
 
+	uint NumIterations;
+
 	FLumenRayHitBookmark Bookmark;
 };
 
@@ -255,9 +252,11 @@ struct FRayTracedLightingResult
 	bool bIsCompleted; // Was ray tracing completed or stopped due to reaching MaxTraversalIterations
 	bool bIsFarField;
 	bool bHitTwoSided;
+	bool bFrontface;
 	float TraceHitDistance;
 
-	float3 BackgroundVisibility;
+	float3 PathThroughput;
+	float2 BackgroundVisibility; // x: BV accumulated from translucent hits, y: alpha used to blend with existing BV in SceneColor
 
 	bool bIsRadianceCompleted; // Is radiance computation completed or do we need a fallback shading pass
 	float3 Radiance;
@@ -277,8 +276,10 @@ FRayTracedLightingResult CreateRayTracedLightingResult(FRayDesc Ray)
 	Result.bIsCompleted = true;
 	Result.bIsFarField = false;
 	Result.bHitTwoSided = false;
+	Result.bFrontface = true;
 	Result.TraceHitDistance = Ray.TMax;
-	Result.BackgroundVisibility = 1;
+	Result.PathThroughput = 1.0f;
+	Result.BackgroundVisibility = float2(0, 1);
 	Result.bIsRadianceCompleted = true;
 	Result.Radiance = 0;
 	Result.GeometryWorldNormal = 0.0f;
@@ -303,6 +304,7 @@ FRayTracedLightingResult CreateRayTracedLightingResult(
 	Result.bIsCompleted = MinimalRayResult.bCompleted;
 	Result.bIsFarField = Context.bIsFarFieldRay;
 	Result.bHitTwoSided = MinimalRayResult.bTwoSided;
+	Result.bFrontface = MinimalRayResult.bFrontFace;
 
 	if (MinimalRayResult.bHit)
 	{
@@ -432,6 +434,8 @@ struct FLumenTraceRayInlineCallback : FDefaultTraceRayInlineCallback
 };
 #endif
 
+uint RayTracingSceneLightingChannelAndMask;
+
 FLumenMinimalRayResult TraceLumenMinimalRay(
 	in RaytracingAccelerationStructure TLAS,
 	FRayDesc Ray,
@@ -447,7 +451,7 @@ FLumenMinimalRayResult TraceLumenMinimalRay(
 	RayFlags |= Context.bMeshSectionVisibilityTest ? 0 : RAY_FLAG_FORCE_OPAQUE;
 
 	// Alpha masking is done through a re-trace so need to sample surface cache if alpha masking is enabled
-	if (Context.bIsShadowRay && !Context.bForceClosestHitShader && !SURFACE_CACHE_ALPHA_MASKING)
+	if (Context.bIsShadowRay && !Context.bForceClosestHitShader)
 	{
 		RayFlags |= RAY_FLAG_SKIP_CLOSEST_HIT_SHADER;
 	}
@@ -473,9 +477,19 @@ FLumenMinimalRayResult TraceLumenMinimalRay(
 
 #if MEGA_LIGHTS_LIGHTING_CHANNELS
 	const uint DefaultLightingChannelMask = 1;
-	bool bUsesLightingChannels = Context.LightingChannelMask != DefaultLightingChannelMask;
-	if(bUsesLightingChannels)
+
+	if ((Context.LightingChannelMask & RayTracingSceneLightingChannelAndMask) != 0)
 	{
+		// All instances share at least a single channel with this ray, so we can skip testing
+	}
+	else if (Context.LightingChannelMask & DefaultLightingChannelMask)
+	{
+		// If ray has a default lighting channel then we only need to run AHS filtering on instances without such a channel (marked as non-opaque)
+		RayFlags &= ~RAY_FLAG_FORCE_OPAQUE;
+	}
+	else
+	{
+		// If ray doesn't have a default lighting channel then we need to run AHS filtering on everything
 		RayFlags &= ~RAY_FLAG_FORCE_OPAQUE;
 		RayFlags |= RAY_FLAG_FORCE_NON_OPAQUE;
 	}
@@ -485,6 +499,9 @@ FLumenMinimalRayResult TraceLumenMinimalRay(
 	{
 		FTraceRayInlineContext TraceRayInlineContext = CreateTraceRayInlineContext();
 		TraceRayInlineContext.MaxIterations = Context.MaxTraversalIterations;
+#if PLATFORM_SUPPORTS_RAYTRACING_CLUSTER_OPS && NANITE_RAY_TRACING
+		TraceRayInlineContext.bOutputClusterID = UsingCLAS;
+#endif
 
 		FLumenTraceRayInlineCallback LumenCallback;
 		LumenCallback.HitGroupData = Context.HitGroupData;
@@ -527,9 +544,30 @@ FLumenMinimalRayResult TraceLumenMinimalRay(
 #if PLATFORM_SUPPORTS_INLINE_RAY_TRACING_TRIANGLE_NORMALS
 				WorldNormal = TraceResult.WorldGeometryNormal;
 #elif PLATFORM_SUPPORTS_INLINE_RAY_TRACING_TRIANGLE_ATTRIBUTES
+				float3 LocalEdges[2];
 #	if NANITE_RAY_TRACING
 				FInstanceSceneData InstanceData = GetInstanceSceneData(TraceResult.InstanceID);
 				FPrimitiveSceneData PrimitiveData = GetPrimitiveData(InstanceData.PrimitiveId);
+				
+#		if PLATFORM_SUPPORTS_RAYTRACING_CLUSTER_OPS
+				if (UsingCLAS && PrimitiveData.NaniteResourceID != uint(-1))
+				{
+					const uint AssemblyTransformIndex = NANITE_MAX_ASSEMBLY_TRANSFORMS;
+
+					const uint PageIndex = TraceResult.ClusterID & NANITE_MAX_GPU_PAGES_MASK;
+					const uint ClusterIndex = (TraceResult.ClusterID >> NANITE_MAX_GPU_PAGES_BITS) & NANITE_MAX_CLUSTERS_PER_PAGE_MASK;
+	
+					GetNaniteTriangleEdges(
+						PageIndex,
+						ClusterIndex,
+						TraceResult.PrimitiveIndex,
+						AssemblyTransformIndex,
+						PrimitiveData.NaniteAssemblyTransformOffset,
+						LocalEdges[0],
+						LocalEdges[1]);
+				}
+				else
+#		endif // PLATFORM_SUPPORTS_RAYTRACING_CLUSTER_OPS
 				if (PrimitiveData.NaniteRayTracingDataOffset != uint(-1))
 				{
 					const uint HitGroupFirstPrimitive = GetInlineRayTracingHitGroupFirstPrimitive(
@@ -539,11 +577,7 @@ FLumenMinimalRayResult TraceLumenMinimalRay(
 						TraceResult.GeometryIndex
 					);
 					
-					float3 LocalEdges[2];
 					GetNaniteTriangleEdges(PrimitiveData.NaniteRayTracingDataOffset + HitGroupFirstPrimitive + TraceResult.PrimitiveIndex, PrimitiveData.NaniteAssemblyTransformOffset, LocalEdges[0], LocalEdges[1]);
-
-					float3 LocalNormal = cross(LocalEdges[1], LocalEdges[0]);
-					WorldNormal = normalize(mul(LocalNormal, (float3x3)TraceResult.WorldToObject3x4));
 				}
 				else
 #	endif // NANITE_RAY_TRACING
@@ -556,9 +590,12 @@ FLumenMinimalRayResult TraceLumenMinimalRay(
 						TraceResult.PrimitiveIndex
 					);
 
-					float3 LocalNormal = cross(Attributes.LocalPositions[2] - Attributes.LocalPositions[0], Attributes.LocalPositions[1] - Attributes.LocalPositions[0]);
-					WorldNormal = normalize(mul(LocalNormal, (float3x3)TraceResult.WorldToObject3x4));
+					LocalEdges[0] = Attributes.LocalPositions[1] - Attributes.LocalPositions[0];
+					LocalEdges[1] = Attributes.LocalPositions[2] - Attributes.LocalPositions[0];
 				}
+
+				const float3 LocalNormal = cross(LocalEdges[1], LocalEdges[0]);
+				WorldNormal = normalize(mul(LocalNormal, (float3x3)TraceResult.WorldToObject3x4));
 #else // !PLATFORM_SUPPORTS_INLINE_RAY_TRACING_TRIANGLE_ATTRIBUTES
 				WorldNormal = 0.0f;
 #endif // !PLATFORM_SUPPORTS_INLINE_RAY_TRACING_TRIANGLE_ATTRIBUTES
@@ -578,7 +615,9 @@ FLumenMinimalRayResult TraceLumenMinimalRay(
 		{
 			Payload.SetMiss();
 		}
+
 		MinimalRayResult.bCompleted = TraceResult.bIsCompleted;
+		MinimalRayResult.NumIterations = TraceResult.TraversalStatistics.TriangleIntersectionCount + TraceResult.TraversalStatistics.NodeIntersectionCount + TraceResult.TraversalStatistics.ClusterIntersectionCount;
 	}
 	#else
 	{
@@ -666,7 +705,6 @@ FSurfaceCacheSample SampleLumenMinimalRayHit(
 		else
 		{
 			SurfaceCacheSample.Radiance = 0.0f;
-			SurfaceCacheSample.Opacity = 1.0f;
 			SurfaceCacheSample.bValid = false;
 		}
 	}
@@ -1021,6 +1059,7 @@ FRayTracedLightingResult TraceAndCalculateRayTracedLighting(
 				Result.bIsHit = true;
 				Result.TraceHitDistance = Payload.HitT;
 				Result.GeometryWorldNormal = Payload.GetGeometryNormal();
+				Result.bFrontface = Payload.IsFrontFace();
 			}
 			else if (Payload.IsHit())
 			{
@@ -1054,6 +1093,7 @@ FRayTracedLightingResult TraceAndCalculateRayTracedLighting(
 					Result.bIsHit = true;
 					Result.TraceHitDistance = Payload.HitT;
 					Result.GeometryWorldNormal = Payload.GetGeometryNormal();
+					Result.bFrontface = Payload.IsFrontFace();
 
 				#if RECURSIVE_REFRACTION_TRACES
 					// Prepare next refraction event
@@ -1193,26 +1233,10 @@ FRayTracedLightingResult TraceSurfaceCacheRay(
 	#endif
 
 	FSurfaceCacheSample SurfaceCacheSample = InitSurfaceCacheSample();
-	if (MinimalRayResult.bHit && MinimalRayResult.bCompleted && !(Context.bIsShadowRay && !SURFACE_CACHE_ALPHA_MASKING))
+	if (MinimalRayResult.bHit && MinimalRayResult.bCompleted && !Context.bIsShadowRay)
 	{
 		SurfaceCacheSample = SampleLumenMinimalRayHit(Ray, Context, MinimalRayResult);
 	}
-
-#if !RECURSIVE_REFRACTION_TRACES && SURFACE_CACHE_ALPHA_MASKING
-	// If we trace for translucent, then we want to consider all the surfaces and not do any Opacity based masking.
-	// If we trace only for opaque, we do a single re-trace when hit masked part of surface cache
-	if (MinimalRayResult.bHit && MinimalRayResult.bCompleted && SurfaceCacheSample.bValid && SurfaceCacheSample.Opacity < 0.5f)
-	{
-		Ray.TMin = MinimalRayResult.HitT + 0.01f;
-		MinimalRayResult = TraceLumenMinimalRay(TLAS, Ray, Context);
-
-		SurfaceCacheSample = InitSurfaceCacheSample();
-		if (MinimalRayResult.bHit && MinimalRayResult.bCompleted)
-		{
-			SurfaceCacheSample = SampleLumenMinimalRayHit(Ray, Context, MinimalRayResult);
-		}
-	}
-#endif
 
 	return CreateRayTracedLightingResult(Ray, Context, MinimalRayResult, SurfaceCacheSample);
 }

@@ -136,6 +136,11 @@ struct FOptimusDeformerInstanceComponentBinding
 	OPTIMUSCORE_API static TSoftObjectPtr<UActorComponent> GetActorComponent(AActor const* InActor, FString const& InName);
 };
 
+/**
+ * Delegate called per non-primary binding during GetComponentBindings to supply an explicit component.
+ * If bound and returns non-null, the result bypasses tag/class auto-resolution for that binding. 
+ */
+DECLARE_DELEGATE_RetVal_OneParam(UActorComponent*, FOptimusComponentBindingResolver, FName /*BindingName*/)
 
 UCLASS(MinimalAPI, Blueprintable, BlueprintType)
 class UOptimusDeformerInstanceSettings :
@@ -152,6 +157,9 @@ class UOptimusDeformerInstanceSettings :
 	TArray<FOptimusDeformerInstanceComponentBinding> Bindings;
 
 public:
+	/** Optional resolver called for each non-primary binding before tag/class auto-resolution to supply explicit components programmatically. */
+	FOptimusComponentBindingResolver ComponentResolver;
+	
 	/** Setup the object. This initializes the binding names and the primary binding component. */
 	UE_API void InitializeSettings(UOptimusDeformer* InDeformer, UMeshComponent* InPrimaryComponent);
 
@@ -310,9 +318,13 @@ public:
 	
 	/** Making sure compute graphs belong to this instance does not run before instances before it */
 	int32 GraphSortPriorityOffset = 0;
-	
-	/** Used to see which buffers have valid data produced by dispatched instances and are safe to access for the current instance */	
-	EMeshDeformerOutputBuffer OutputBuffersFromPreviousInstances = EMeshDeformerOutputBuffer::None;
+
+	/** The execution group name for the current EnqueueWork call (e.g. EndOfFrameUpdate, BeginInitViews).
+	 *  Set on game thread before GetRenderProxy() calls, used by read/write proxies to inform the tracking extension. */
+	FName CurrentExecutionGroupName = NAME_None;
+
+	/** Get the primary mesh component that owns this deformer instance. */
+	UMeshComponent* GetMeshComponent() const { return MeshComponent.Get(); }
 protected:
 	friend class UOptimusDeformerDynamicInstanceManager;
 

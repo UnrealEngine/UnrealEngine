@@ -16,10 +16,10 @@ public class HttpClientExtensionTests
 		AssertRedactedUri("http://a.com/path?AWSACCESSKEYID=redacted&foo=bar", "http://a.com/path?AWSACCESSKEYID=bar&foo=bar");
 		AssertRedactedUri("http://a.com/path", "http://a.com/path");
 	}
-	
+
 	private static void AssertRedactedUri(string expectedUri, string actualUri)
 	{
-		using HttpRequestMessage req = new (HttpMethod.Get, actualUri);
+		using HttpRequestMessage req = new(HttpMethod.Get, actualUri);
 		Assert.AreEqual(expectedUri, req.RedactedRequestUri()!.ToString());
 	}
 }

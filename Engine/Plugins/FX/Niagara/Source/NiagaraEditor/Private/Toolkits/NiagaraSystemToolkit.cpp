@@ -71,9 +71,6 @@
 
 DECLARE_CYCLE_STAT(TEXT("Niagara - SystemToolkit - OnApply"), STAT_NiagaraEditor_SystemToolkit_OnApply, STATGROUP_NiagaraEditor);
 
-const FName FNiagaraSystemToolkit::DefaultModeName(TEXT("Default"));
-const FName FNiagaraSystemToolkit::ScalabilityModeName(TEXT("Scalability"));
-
 static int32 GbLogNiagaraSystemChanges = 0;
 static FAutoConsoleVariableRef CVarLogNiagaraSystemChanges(
 	TEXT("fx.LogNiagaraSystemChanges"),
@@ -316,8 +313,8 @@ void FNiagaraSystemToolkit::InitializeInternal(const EToolkitMode::Type Mode, co
 	
 	SystemViewModel->GetDocumentViewModel()->InitializePostTabManager(SharedThis(this));
 
-	AddApplicationMode(DefaultModeName, MakeShared<FNiagaraSystemToolkitMode_Default>(SharedThis(this)));
-	AddApplicationMode(ScalabilityModeName, MakeShared<FNiagaraSystemToolkitMode_Scalability>(SharedThis(this)));
+	AddApplicationMode(FNiagaraSystemToolkitModeBase::DefaultModeName, MakeShared<FNiagaraSystemToolkitMode_Default>(SharedThis(this)));
+	AddApplicationMode(FNiagaraSystemToolkitModeBase::ScalabilityModeName, MakeShared<FNiagaraSystemToolkitMode_Scalability>(SharedThis(this)));
 
 	// set up the versioning widget
 	VersionMetadata = NewObject<UNiagaraVersionMetaData>(ToolkitObject, "VersionMetadata", RF_Transient);
@@ -334,7 +331,7 @@ void FNiagaraSystemToolkit::InitializeInternal(const EToolkitMode::Type Mode, co
 			}
 		});
 	
-	SetCurrentMode(DefaultModeName);
+	SetCurrentMode(FNiagaraSystemToolkitModeBase::DefaultModeName);
 	
 	FNiagaraEditorModule& NiagaraEditorModule = FModuleManager::LoadModuleChecked<FNiagaraEditorModule>("NiagaraEditor");
 	AddMenuExtender(NiagaraEditorModule.GetMenuExtensibilityManager()->GetAllExtenders(GetToolkitCommands(), GetEditingObjects()));
@@ -966,6 +963,10 @@ void FNiagaraSystemToolkit::ToggleShowEmitterBounds(TSharedRef<FNiagaraEmitterHa
 	if (FNiagaraEmitterHandle* EmitterHandle = EmitterViewModel->GetEmitterHandle())
 	{
 		EmitterHandle->SetDebugShowBounds(!EmitterHandle->GetDebugShowBounds());
+		if (Viewport.IsValid())
+		{
+			Viewport->RefreshViewport();
+		}
 	}
 }
 
@@ -1196,17 +1197,6 @@ void FNiagaraSystemToolkit::UpdateOriginalEmitter()
 		// Restore RF_Standalone and RF_Public on the original emitter, as it had been removed from the preview emitter so that it could be GC'd.
 		Source->SetFlags(RF_Standalone | RF_Public);
 
-		// clear out any resolved data on the scripts for the emitter so that we don't reference anything connected to the transient system
-		Source->ForEachVersionData([&](const FVersionedNiagaraEmitterData& EmitterData)
-		{
-			TArray<UNiagaraScript*> AllSourceScripts;
-			EmitterData.GetScripts(AllSourceScripts, true);
-			for (UNiagaraScript* SourceScript : AllSourceScripts)
-			{
-				SourceScript->ClearResolvedData();
-			}
-		});
-
 		Source->PostEditChange();
 
 		TArray<UNiagaraScript*> EmitterScripts;
@@ -1352,7 +1342,7 @@ void FNiagaraSystemToolkit::SaveAsset_Execute()
 	SystemViewModel->NotifyPreSave();
 	if (SystemToolkitMode == ESystemToolkitMode::Emitter)
 	{
-		UE_LOG(LogNiagaraEditor, Log, TEXT("Saving and Compiling NiagaraEmitter %s"), *GetEditingObjects()[0]->GetName());
+		UE_LOGF(LogNiagaraEditor, Log, "Saving and Compiling NiagaraEmitter %ls", *GetEditingObjects()[0]->GetName());
 		UpdateOriginalEmitter();
 	}
 	FAssetEditorToolkit::SaveAsset_Execute();
@@ -1364,7 +1354,7 @@ void FNiagaraSystemToolkit::SaveAssetAs_Execute()
 	SystemViewModel->NotifyPreSave();
 	if (SystemToolkitMode == ESystemToolkitMode::Emitter)
 	{
-		UE_LOG(LogNiagaraEditor, Log, TEXT("Saving and Compiling NiagaraEmitter %s"), *GetEditingObjects()[0]->GetName());
+		UE_LOGF(LogNiagaraEditor, Log, "Saving and Compiling NiagaraEmitter %ls", *GetEditingObjects()[0]->GetName());
 		UpdateOriginalEmitter();
 	}
 	FAssetEditorToolkit::SaveAssetAs_Execute();

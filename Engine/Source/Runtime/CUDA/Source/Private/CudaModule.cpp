@@ -16,9 +16,14 @@
 	#include "d3d12.h"
 	#include "d3d11.h"
 	#include "Windows/HideWindowsPlatformTypes.h"
+
+	#include "ID3D11DynamicRHI.h"
+	#include "ID3D12DynamicRHI.h"
 #endif
 
 #include "HAL/UnrealMemory.h"
+
+#include "Engine/Engine.h"
 
 DEFINE_LOG_CATEGORY(LogCUDA);
 
@@ -27,17 +32,34 @@ DEFINE_LOG_CATEGORY(LogCUDA);
 
 void FCUDAModule::StartupModule()
 {
-	// Attempt to load the CUDA library and wire up our post-init delegate if loading was successful
+	// Attempt to load the CUDA library, if library loading was successful:
+	// When the plugin loading happens in the engine initialization, wire up our post-init delegate.
+	// If the plugin loading is on demand, calls InitCuda directly.
 	if (LoadCuda() == true)
 	{
-		FCoreDelegates::OnPostEngineInit.AddRaw(this, &FCUDAModule::InitCuda);
-		UE_LOG(LogCUDA, Display, TEXT("CUDA module ready pending PostEngineInit."));
+		if (!GEngine || !GEngine->IsInitialized())
+		{
+			PostEngineInitHandle = FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FCUDAModule::InitCuda);
+
+			UE_LOGF(LogCUDA, Display, "CUDA module ready pending PostEngineInit.");
+		}
+		else
+		{
+			FCUDAModule::InitCuda();
+			UE_LOGF(LogCUDA, Display, "CUDA module loading directly as PostEngineInit has passed.");
+		}
 	}
 }
 
 void FCUDAModule::ShutdownModule()
 {
 	UnloadCuda();
+
+	if (PostEngineInitHandle.IsValid())
+	{
+		FCoreDelegates::GetOnPostEngineInit().Remove(PostEngineInitHandle);
+		PostEngineInitHandle.Reset();
+	}
 }
 
 bool FCUDAModule::IsAvailable()
@@ -103,7 +125,7 @@ bool FCUDAModule::IsDeviceIndexRHISelected(int DeviceIndex)
 #endif
 	if (DriverLibrary == nullptr || &DriverApiPtrs == nullptr)
 	{
-		UE_LOG(LogCUDA, Warning, TEXT("Failed to check IsRHISelectedDevice at %s:%u"), ANSI_TO_TCHAR(__FILE__), __LINE__);
+		UE_LOGF(LogCUDA, Warning, "Failed to check IsRHISelectedDevice at %ls:%u", ANSI_TO_TCHAR(__FILE__), __LINE__);
 		return false;
 	}
 #ifdef _MSC_VER
@@ -115,7 +137,7 @@ bool FCUDAModule::IsDeviceIndexRHISelected(int DeviceIndex)
 	CUresult getDeviceErr = DriverApiPtrs.cuDeviceGet(&cuDevice, DeviceIndex);
 	if (getDeviceErr != CUDA_SUCCESS)
 	{
-		UE_LOG(LogCUDA, Warning, TEXT("Could not get CUDA device at device %d."), DeviceIndex);
+		UE_LOGF(LogCUDA, Warning, "Could not get CUDA device at device %d.", DeviceIndex);
 		return false;
 	}
 
@@ -140,7 +162,7 @@ bool FCUDAModule::IsRHISelectedDevice(CUdevice cuDevice)
 		CUresult getUuidErr = DriverApiPtrs.cuDeviceGetUuid(&cudaDeviceUUID, cuDevice);
 		if (getUuidErr != CUDA_SUCCESS)
 		{
-			UE_LOG(LogCUDA, Warning, TEXT("Could not get CUDA device UUID at device %d."), cuDevice);
+			UE_LOGF(LogCUDA, Warning, "Could not get CUDA device UUID at device %d.", cuDevice);
 			return false;
 		}
 
@@ -157,18 +179,18 @@ bool FCUDAModule::IsRHISelectedDevice(CUdevice cuDevice)
 			CUresult getLuidErr = DriverApiPtrs.cuDeviceGetLuid(DeviceLuid, &DeviceNodeMask, cuDevice);
 			if (getLuidErr != CUDA_SUCCESS)
 			{
-				UE_LOG(LogCUDA, Warning, TEXT("Could not get CUDA device LUID at device %d."), cuDevice);
+				UE_LOGF(LogCUDA, Warning, "Could not get CUDA device LUID at device %d.", cuDevice);
 				return false;
 			}
 
-			ID3D11Device* NativeD3D11Device = static_cast<ID3D11Device*>(GDynamicRHI->RHIGetNativeDevice());
+			ID3D11Device* NativeD3D11Device = GetID3D11DynamicRHI()->RHIGetDevice();
 
 			TRefCountPtr<IDXGIDevice> DXGIDevice;
 
 			HRESULT Result = NativeD3D11Device->QueryInterface(__uuidof(IDXGIDevice), (void**)DXGIDevice.GetInitReference());
 			if (FAILED(Result))
 			{
-				UE_LOG(LogCUDA, Error, TEXT("Failed to get DXGIDevice when trying to resolve to CUDA device at %s:%u \n with error %u"), ANSI_TO_TCHAR(__FILE__), __LINE__, Result);
+				UE_LOGF(LogCUDA, Error, "Failed to get DXGIDevice when trying to resolve to CUDA device at %ls:%u \n with error %u", ANSI_TO_TCHAR(__FILE__), __LINE__, Result);
 				return false;
 			}
 
@@ -198,11 +220,11 @@ bool FCUDAModule::IsRHISelectedDevice(CUdevice cuDevice)
 			CUresult getLuidErr = DriverApiPtrs.cuDeviceGetLuid(DeviceLuid, &DeviceNodeMask, cuDevice);
 			if (getLuidErr != CUDA_SUCCESS)
 			{
-				UE_LOG(LogCUDA, Warning, TEXT("Could not get CUDA device LUID at device %d."), cuDevice);
+				UE_LOGF(LogCUDA, Warning, "Could not get CUDA device LUID at device %d.", cuDevice);
 				return false;
 			}
 
-			ID3D12Device* NativeD3D12Device = static_cast<ID3D12Device*>(GDynamicRHI->RHIGetNativeDevice());
+			ID3D12Device* NativeD3D12Device = GetID3D12DynamicRHI()->RHIGetDevice_NoMGPU();
 
 			LUID AdapterLUID = NativeD3D12Device->GetAdapterLuid();
 
@@ -216,14 +238,14 @@ bool FCUDAModule::IsRHISelectedDevice(CUdevice cuDevice)
 		}
 		else if (RHIType == ERHIInterfaceType::OpenGL)
 		{
-			UE_LOG(LogCUDA, Warning, TEXT("CUDA is unsupported on OpenGL."));
+			UE_LOGF(LogCUDA, Warning, "CUDA is unsupported on OpenGL.");
 			return false;
 		}
 		else
 	#endif // PLATFORM_WINDOWS
 #endif	   // PLATFORM_SUPPORTS_CUDA
 		{
-			UE_LOG(LogCUDA, Warning, TEXT("Unsupported RHI or Platform for CUDA."));
+			UE_LOGF(LogCUDA, Warning, "Unsupported RHI or Platform for CUDA.");
 		}
 
 	return false;
@@ -231,13 +253,20 @@ bool FCUDAModule::IsRHISelectedDevice(CUdevice cuDevice)
 
 void FCUDAModule::InitCuda()
 {
+	// Remove the binding
+	if (PostEngineInitHandle.IsValid())
+	{
+		FCoreDelegates::GetOnPostEngineInit().Remove(PostEngineInitHandle);
+		PostEngineInitHandle.Reset();
+	}
+
 	// Unload CUDA if we are not running the RHI on an NVIDIA device this can happen if the NVIDIA drivers
 	// are present on a system with an AMD GPU
 	// TODO is there the potential case that someone will want to use CUDA on a 2nd GPU
 	// when running the rendering on an AMD one?
 	if (!IsRHIDeviceNVIDIA())
 	{
-		UE_LOG(LogCUDA, Display, TEXT("RHI device not NVIDIA unloading CUDA support"));
+		UE_LOGF(LogCUDA, Display, "RHI device not NVIDIA unloading CUDA support");
 		UnloadCuda();
 		return;
 	}
@@ -248,16 +277,16 @@ void FCUDAModule::InitCuda()
 #if PLATFORM_SUPPORTS_CUDA
 	// Initialise CUDA API
 	{
-		UE_LOG(LogCUDA, Display, TEXT("Initialising CUDA API..."));
+		UE_LOGF(LogCUDA, Display, "Initialising CUDA API...");
 
 		CUresult err = DriverApiPtrs.cuInit(0);
 		if (err == CUDA_SUCCESS)
 		{
-			UE_LOG(LogCUDA, Display, TEXT("CUDA API initialised successfully."));
+			UE_LOGF(LogCUDA, Display, "CUDA API initialised successfully.");
 		}
 		else
 		{
-			UE_LOG(LogCUDA, Error, TEXT("CUDA API failed to initialise."));
+			UE_LOGF(LogCUDA, Error, "CUDA API failed to initialise.");
 			UnloadCuda();
 			return;
 		}
@@ -268,16 +297,16 @@ void FCUDAModule::InitCuda()
 	CUresult deviceCountErr = DriverApiPtrs.cuDeviceGetCount(&device_count);
 	if (deviceCountErr == CUDA_SUCCESS)
 	{
-		UE_LOG(LogCUDA, Display, TEXT("Found %d CUDA capable devices."), device_count);
+		UE_LOGF(LogCUDA, Display, "Found %d CUDA capable devices.", device_count);
 	}
 	else
 	{
-		UE_LOG(LogCUDA, Error, TEXT("Could not count how many graphics devices there are using CUDA."));
+		UE_LOGF(LogCUDA, Error, "Could not count how many graphics devices there are using CUDA.");
 	}
 
 	if (device_count == 0)
 	{
-		UE_LOG(LogCUDA, Error, TEXT("There are no available device(s) that support CUDA. If that is untrue check CUDA is installed."));
+		UE_LOGF(LogCUDA, Error, "There are no available device(s) that support CUDA. If that is untrue check CUDA is installed.");
 		return;
 	}
 
@@ -291,7 +320,7 @@ void FCUDAModule::InitCuda()
 		CUresult getDeviceErr = DriverApiPtrs.cuDeviceGet(&cuDevice, current_device);
 		if (getDeviceErr != CUDA_SUCCESS)
 		{
-			UE_LOG(LogCUDA, Warning, TEXT("Could not get CUDA device at device %d."), current_device);
+			UE_LOGF(LogCUDA, Warning, "Could not get CUDA device at device %d.", current_device);
 			continue;
 		}
 
@@ -302,41 +331,41 @@ void FCUDAModule::InitCuda()
 		if (getNameErr == CUDA_SUCCESS)
 		{
 			deviceName = FString(UTF8_TO_TCHAR(deviceNameArr));
-			UE_LOG(LogCUDA, Display, TEXT("Found device %d called \"%s\"."), current_device, *deviceName);
+			UE_LOGF(LogCUDA, Display, "Found device %d called \"%ls\".", current_device, *deviceName);
 		}
 		else
 		{
-			UE_LOG(LogCUDA, Warning, TEXT("Could not get name of CUDA device %d."), current_device);
+			UE_LOGF(LogCUDA, Warning, "Could not get name of CUDA device %d.", current_device);
 		}
 
 		// Compare the CUDA device with current RHI selected device.
 		if (this->IsRHISelectedDevice(cuDevice))
 		{
-			UE_LOG(LogCUDA, Display, TEXT("Attempting to create CUDA context on GPU Device %d..."), current_device);
+			UE_LOGF(LogCUDA, Display, "Attempting to create CUDA context on GPU Device %d...", current_device);
 
 			CUresult createCtxErr = DriverApiPtrs.cuCtxCreate(&cudaContext, 0, current_device);
 			if (createCtxErr == CUDA_SUCCESS)
 			{
-				UE_LOG(LogCUDA, Display, TEXT("Created CUDA context on device \"%s\"."), *deviceName);
+				UE_LOGF(LogCUDA, Display, "Created CUDA context on device \"%ls\".", *deviceName);
 				contextMap.Add(current_device, cudaContext);
 				rhiDeviceIndex = current_device;
 				break;
 			}
 			else
 			{
-				UE_LOG(LogCUDA, Error, TEXT("CUDA module could not create CUDA context on RHI device \"%s\"."), *deviceName);
+				UE_LOGF(LogCUDA, Error, "CUDA module could not create CUDA context on RHI device \"%ls\".", *deviceName);
 				return;
 			}
 		}
 		else
 		{
-			UE_LOG(LogCUDA, Verbose, TEXT("CUDA device %d \"%s\" does not match RHI device."), current_device, *deviceName);
+			UE_LOGF(LogCUDA, Verbose, "CUDA device %d \"%ls\" does not match RHI device.", current_device, *deviceName);
 		}
 	}
 
 	if (rhiDeviceIndex == -1)
 	{
-		UE_LOG(LogCUDA, Error, TEXT("CUDA module failed to create a CUDA context on the RHI selected device."));
+		UE_LOGF(LogCUDA, Error, "CUDA module failed to create a CUDA context on the RHI selected device.");
 		return;
 	}
 	else
@@ -345,7 +374,7 @@ void FCUDAModule::InitCuda()
 	}
 #else
 
-	UE_LOG(LogCUDA, Error, TEXT("CUDA attemped to be initialized on unsupported Platform (Currently supported platforms are Win32, Win64, Linux and LinuxAArch64)."));
+	UE_LOGF(LogCUDA, Error, "CUDA attemped to be initialized on unsupported Platform (Currently supported platforms are Win32, Win64, Linux and LinuxAArch64).");
 
 #endif // PLATFORM_SUPPORTS_CUDA
 }
@@ -354,13 +383,13 @@ CUcontext FCUDAModule::GetCudaContext()
 {
 	if (IsAvailable() == false)
 	{
-		UE_LOG(LogCUDA, Error, TEXT("You have requested a CUDA context when the CUDA Driver API is not loaded."));
+		UE_LOGF(LogCUDA, Error, "You have requested a CUDA context when the CUDA Driver API is not loaded.");
 		return nullptr;
 	}
 
 	if (rhiDeviceIndex == -1)
 	{
-		UE_LOG(LogCUDA, Error, TEXT("You have requested a CUDA context when the RHI selected device does not have a CUDA context, did initialisation fail?"));
+		UE_LOGF(LogCUDA, Error, "You have requested a CUDA context when the RHI selected device does not have a CUDA context, did initialisation fail?");
 		return nullptr;
 	}
 
@@ -376,7 +405,7 @@ CUcontext FCUDAModule::GetCudaContextForDevice(int DeviceIndex)
 {
 	if (IsAvailable() == false)
 	{
-		UE_LOG(LogCUDA, Fatal, TEXT("You have requested a CUDA context when the CUDA Driver API is not loaded."));
+		UE_LOGF(LogCUDA, Fatal, "You have requested a CUDA context when the CUDA Driver API is not loaded.");
 	}
 
 	if (!contextMap.Contains(DeviceIndex))
@@ -385,12 +414,12 @@ CUcontext FCUDAModule::GetCudaContextForDevice(int DeviceIndex)
 		CUresult createCtxErr = DriverApiPtrs.cuCtxCreate(&cudaContext, 0, DeviceIndex);
 		if (createCtxErr == CUDA_SUCCESS)
 		{
-			UE_LOG(LogCUDA, Display, TEXT("Created a new CUDA context on device %d on request."), DeviceIndex);
+			UE_LOGF(LogCUDA, Display, "Created a new CUDA context on device %d on request.", DeviceIndex);
 			contextMap.Add(DeviceIndex, cudaContext);
 		}
 		else
 		{
-			UE_LOG(LogCUDA, Error, TEXT("Failed to create a CUDA context on device %d on request."), DeviceIndex);
+			UE_LOGF(LogCUDA, Error, "Failed to create a CUDA context on device %d on request.", DeviceIndex);
 			return cudaContext;
 		}
 	}

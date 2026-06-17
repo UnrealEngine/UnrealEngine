@@ -55,24 +55,45 @@ void UFont::PostLoad()
 
 	// Cache the character count and the maximum character height for this font
 	CacheCharacterCountAndMaxCharHeight();
-
+	
+#if WITH_EDITOR
 	for( int32 TextureIndex = 0 ; TextureIndex < Textures.Num() ; ++TextureIndex )
 	{
 		UTexture2D* Texture = Textures[TextureIndex];
 		if( Texture )
 		{	
 			Texture->SetFlags(RF_Public);
-			Texture->LODGroup = TEXTUREGROUP_UI;
-			Texture->ConditionalPostLoad();
+			
+			// Texture changes like this should NOT be done in PostLoad
+
+			bool bTextureChanged = false;
+			if ( Texture->LODGroup != TEXTUREGROUP_UI )
+			{
+				bTextureChanged = true;
+				Texture->PreEditChange(nullptr);
+
+				Texture->LODGroup = TEXTUREGROUP_UI;
+			}
 
 			// Fix up compression type for distance field fonts.
 			if (Texture->CompressionSettings == TC_Displacementmap && !Texture->SRGB)
 			{
+				if ( ! bTextureChanged )
+				{
+					bTextureChanged = true;
+					Texture->PreEditChange(nullptr);
+				}
+
 				Texture->CompressionSettings = TC_DistanceFieldFont;
-				Texture->UpdateResource();
+			}
+
+			if ( bTextureChanged )
+			{
+				Texture->PostEditChange();
 			}
 		}
 	}
+#endif
 
 #if WITH_EDITORONLY_DATA
 	if (FontCacheType == EFontCacheType::Runtime)

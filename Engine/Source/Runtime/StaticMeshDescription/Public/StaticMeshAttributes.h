@@ -78,6 +78,7 @@ public:
 	}	
 
 	STATICMESHDESCRIPTION_API void RegisterTriangleNormalAndTangentAttributes();
+	STATICMESHDESCRIPTION_API void UnregisterTriangleNormalAndTangentAttributes();
 
 	/** Registers a mesh attribute that is used to store the name of the object that contributed to each polygon. Used to partition the mesh
 	 *  into sub-objects, if needed.

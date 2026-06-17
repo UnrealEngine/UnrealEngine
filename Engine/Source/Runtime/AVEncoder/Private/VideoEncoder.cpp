@@ -16,7 +16,7 @@ FVideoEncoder::~FVideoEncoder()
 	{
 		if (layer)
 		{
-			UE_LOG(LogVideoEncoder, Warning, TEXT("Encoder layer may not have been cleaned up!"));
+			UE_LOGF(LogVideoEncoder, Warning, "Encoder layer may not have been cleaned up!");
 			break;
 		}
 	}
@@ -28,7 +28,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 {
     if (GetNumLayers() >= GetMaxLayers())
     {
-        UE_LOG(LogVideoEncoder, Error, TEXT("Encoder does not support more than %d layers."), GetMaxLayers());
+        UE_LOGF(LogVideoEncoder, Error, "Encoder does not support more than %d layers.", GetMaxLayers());
         return false;
     }
 
@@ -47,7 +47,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 {
 	if (layerIdx >= GetNumLayers())
 	{
-		UE_LOG(LogVideoEncoder, Error, TEXT("FVideoEncoder::GetLayerConfig: Layer index %d out of range."), layerIdx);
+		UE_LOGF(LogVideoEncoder, Error, "FVideoEncoder::GetLayerConfig: Layer index %d out of range.", layerIdx);
 		return {};
 	}
 
@@ -63,7 +63,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 {
     if (layerIdx >= GetNumLayers())
     {
-        UE_LOG(LogVideoEncoder, Error, TEXT("FVideoEncoder::UpdateLayerConfig: Layer index %d out of range."), layerIdx);
+        UE_LOGF(LogVideoEncoder, Error, "FVideoEncoder::UpdateLayerConfig: Layer index %d out of range.", layerIdx);
         return;
     }
 

@@ -217,11 +217,17 @@ bool FPCGAttributeNoiseElement::ExecuteInternal(FPCGContext* InContext) const
 	const UPCGAttributeNoiseSettings* Settings = Context->GetInputSettings<UPCGAttributeNoiseSettings>();
 	check(Settings);
 
-	TArray<FPCGTaggedData> Inputs = Context->InputData.GetInputsByPin(PCGPinConstants::DefaultInputLabel);
+	const TArray<FPCGTaggedData>& Inputs = Context->CachedInputs;
 	TArray<FPCGTaggedData>& Outputs = Context->OutputData.TaggedData;
 
 	// Precompute a seed based on the settings one and the component one
 	const int Seed = Context->GetSeed();
+
+	if (!Context->bInputsGathered)
+	{
+		Context->CachedInputs = Context->InputData.GetInputsByPin(PCGPinConstants::DefaultInputLabel);
+		Context->bInputsGathered = true;
+	}
 
 	while (Context->CurrentInput < Inputs.Num())
 	{

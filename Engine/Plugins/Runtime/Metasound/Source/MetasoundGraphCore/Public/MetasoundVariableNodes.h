@@ -19,34 +19,15 @@ namespace Metasound
 {
 	namespace VariableNames
 	{
-		METASOUND_PARAM(InputData, "Value", "Value")
-		METASOUND_PARAM(OutputData, "Value", "Value")
-		METASOUND_PARAM(InputVariable, "Variable", "Variable")
-		METASOUND_PARAM(OutputVariable, "Variable", "Variable")
+		DECLARE_METASOUND_PARAM(METASOUNDGRAPHCORE_API, InputData)
+		DECLARE_METASOUND_PARAM(METASOUNDGRAPHCORE_API, OutputData)
+		DECLARE_METASOUND_PARAM(METASOUNDGRAPHCORE_API, InputVariable)
+		DECLARE_METASOUND_PARAM(METASOUNDGRAPHCORE_API, OutputVariable)
 
-		static const FDataVertexMetadata InputDataMetadata
-		{
-			  FText::GetEmpty() // description
-			, METASOUND_GET_PARAM_DISPLAYNAME(InputData) // display name
-		};
-
-		static const FDataVertexMetadata OutputDataMetadata
-		{
-			  FText::GetEmpty() // description
-			, METASOUND_GET_PARAM_DISPLAYNAME(OutputData) // display name
-		};
-
-		static const FDataVertexMetadata InputVariableMetadata
-		{
-			  FText::GetEmpty() // description
-			, METASOUND_GET_PARAM_DISPLAYNAME(InputVariable) // display name
-		};
-
-		static const FDataVertexMetadata OutputVariableMetadata
-		{
-			  FText::GetEmpty() // description
-			, METASOUND_GET_PARAM_DISPLAYNAME(OutputVariable) // display name
-		};
+		extern METASOUNDGRAPHCORE_API const FDataVertexMetadata InputDataMetadata;
+		extern METASOUNDGRAPHCORE_API const FDataVertexMetadata OutputDataMetadata;
+		extern METASOUNDGRAPHCORE_API const FDataVertexMetadata InputVariableMetadata;
+		extern METASOUNDGRAPHCORE_API const FDataVertexMetadata OutputVariableMetadata;
 
 		/** Class name for variable node. */
 		METASOUNDGRAPHCORE_API FNodeClassName GetVariableNodeClassName(const FName& InDataTypeName);
@@ -197,7 +178,7 @@ namespace Metasound
 				else 
 				{
 					// Nothing to do if there's no input data.
-					UE_LOG(LogMetaSound, Verbose, TEXT("Missing internal variable connection. Failed to create valid \"SetVariable\" operator"));
+					UE_LOGF(LogMetaSound, Verbose, "Missing internal variable connection. Failed to create valid \"SetVariable\" operator");
 					return MakeUnique<FNoOpOperator>();
 				}
 			}
@@ -352,7 +333,7 @@ namespace Metasound
 				else 
 				{
 					// Nothing to do if there's no input data.
-					UE_LOG(LogMetaSound, Verbose, TEXT("Missing internal variable connection. Failed to create valid \"GetDelayedVariable\" operator"));
+					UE_LOGF(LogMetaSound, Verbose, "Missing internal variable connection. Failed to create valid \"GetDelayedVariable\" operator");
 					return MakeUnique<FNoOpOperator>();
 				}
 			}
@@ -450,7 +431,7 @@ namespace Metasound
 				else 
 				{
 					// Nothing to do if there's no input data.
-					UE_LOG(LogMetaSound, Verbose, TEXT("Missing internal variable connection. Failed to create valid \"GetVariable\" operator"));
+					UE_LOGF(LogMetaSound, Verbose, "Missing internal variable connection. Failed to create valid \"GetVariable\" operator");
 					return MakeUnique<FNoOpOperator>();
 				}
 			}

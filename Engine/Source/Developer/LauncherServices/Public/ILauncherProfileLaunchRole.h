@@ -134,6 +134,7 @@ public:
 	 *
 	 * @param Archive The archive to serialize from or into.
 	 */
+	UE_DEPRECATED(5.8, "please use the Json Save/Load API")
 	virtual void Serialize( FArchive& Archive ) = 0;
 
 	/**
@@ -186,5 +187,5 @@ public:
 public:
 
 	/** Virtual destructor. */
-	virtual ~ILauncherProfileLaunchRole( ) { }
+	virtual ~ILauncherProfileLaunchRole( ) = default;
 };

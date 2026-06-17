@@ -5,6 +5,7 @@
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
 #include "Containers/Array.h"
+#include "HAL/LowLevelMemTracker.h"
 #include "HAL/Platform.h"
 #include "Misc/AssertionMacros.h"
 #include "Templates/AlignmentTemplates.h"
@@ -14,6 +15,8 @@
 #include <atomic>
 #include <cstddef>
 
+LLM_DECLARE_TAG_API(Libpas, COREUOBJECT_API);
+
 class FThread;
 
 namespace UE
@@ -21,8 +24,6 @@ namespace UE
 class FConditionVariable;
 class FMutex;
 } // namespace UE
-
-extern "C" struct pas_heap;
 
 namespace Verse
 {
@@ -62,7 +63,7 @@ public:
 	};
 
 	// Must call this before doing anything with the heap.
-	COREUOBJECT_API static void Initialize();
+	AUTORTFM_DISABLE COREUOBJECT_API static void Initialize();
 
 	COREUOBJECT_API static void Deinitialize();
 
@@ -280,9 +281,10 @@ public:
 	// This function clears the contents of the MarkStack you give it.
 	COREUOBJECT_API static void AddExternalMarkStack(FMarkStack&&);
 
-	// It doesn't mean it's actually a valid cell, but it does mean
-	// that libpas owns this address.
-	COREUOBJECT_API static bool OwnsAddress(void*);
+	// It doesn't mean it's actually a valid cell, but it does mean that libpas owns this address.
+	// This doesn't alter the contents of the heap, so it's safe to call from the closed, and can be useful
+	// if you need to do pointer sanity-checking.
+	AUTORTFM_OPEN COREUOBJECT_API static bool OwnsAddress(void*);
 
 	static double GetTotalTimeSpentCollecting()
 	{
@@ -307,6 +309,8 @@ private:
 
 	static void CollectorThreadMain();
 	static void CollectorThreadBody(FIOContext Context);
+
+	static void OnLowLevelMemTrackerTick();
 
 	static void WaitForTrigger(FIOContext Context);
 
@@ -345,6 +349,7 @@ private:
 	static bool bWithoutThreading;
 
 	static FThread* CollectorThread;
+	static FDelegateHandle OnLLMTickHandle;
 
 	static UE::FMutex GlobalRootMutex;
 	static TNeverDestroyed<TArray<FGlobalHeapRoot*>> GlobalRoots;

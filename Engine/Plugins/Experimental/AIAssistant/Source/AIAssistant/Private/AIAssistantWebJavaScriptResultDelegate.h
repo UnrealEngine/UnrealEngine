@@ -4,6 +4,7 @@
 #include "Async/Mutex.h"
 #include "Async/Future.h"
 #include "Containers/UnrealString.h"
+#include "Misc/CoreDelegates.h"
 #include "Misc/Guid.h"
 #include "Templates/Function.h"
 #include "Templates/SharedPointer.h"
@@ -11,6 +12,7 @@
 #include "Templates/UnrealTemplate.h"
 #include "UObject/Object.h"
 
+#include "ToolsetRegistry/DelegateHandle.h"
 #include "AIAssistantWebJavaScriptDelegateBinder.h"
 
 #include "AIAssistantWebJavaScriptResultDelegate.generated.h"
@@ -51,14 +53,23 @@ public:
 		FString HandlerId;
 	};
 
+	// Whether or not the handler should remain registered or be unregistered after running.
+	enum class EHandlerStatus
+	{
+		Continue,
+		Unregister
+	};
+
 	// Handles a JavaScript execution result.
-	// This functor should return true to unregister the handler or false to leave the handler
-	// registered for future callbacks.
-	using FResultHandler = TFunction<bool(FResultHandlerContext&&)>;
+	// This functor should return EHandlerStatus::Unregister to unregister the handler or
+	// EHandlerStatus::Continue to leave the handler registered for future callbacks.
+	using FResultHandler = TFunction<EHandlerStatus(FResultHandlerContext&&)>;
 
 public:
 	// Bind this object to a JavaScript execution environment as Name ("aiassistantresultdelegate").
-	void Bind(UE::AIAssistant::IWebJavaScriptDelegateBinder& WebJavaScriptDelegateBinder);
+	void Bind(
+		UE::AIAssistant::IWebJavaScriptDelegateBinder& WebJavaScriptDelegateBinder,
+		FSimpleMulticastDelegate& UnbindDelegate = FCoreDelegates::OnPreExit);
 
 	// Unregister this object from the previous JavaScript delegate binder.
 	// NOTE: This must be called before the bound IWebJavaScriptDelegateBinder is destroyed. It's not
@@ -73,6 +84,13 @@ public:
 	// Register a handler that completes a future when it's executed.
 	// This handler will always only be executed once.
 	TPair<FString, TFuture<FResult>> RegisterResultHandlerForFuture();
+
+	// Register a callback that may be called multiple times. Return EHandlerStatus::Unregister
+	// from the callback to unregister the handler, or explicitly call UnregisterResultHandler.
+	FString RegisterResultHandlerForCallback(TFunction<EHandlerStatus(FResult)> Callback);
+
+	// Unregister a previously registered handler with the specified ID.
+	void UnregisterResultHandler(const FString& HandlerId);
 
 	// Generate a FString::Format() format string to call the JavaScript function associated with
 	// the handler using the specified ID. The returned format string has two arguments "{0}"
@@ -119,6 +137,8 @@ private:
 		ScopedWebJavaScriptDelegateBinder;
 	UE::FMutex PendingPromisesByIdLock; // Guards PendingPromisesById
 	TMap<FString, TPromise<FResult>> PendingPromisesById;
+
+	UE::ToolsetRegistry::FDelegateHandleRaii OnPreExitDelegateHandle;
 
 private:
 	// Create a handler ID.

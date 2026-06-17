@@ -171,7 +171,7 @@ FReply SSequencerTransformBox::OnPlusButtonClicked()
 	{
 		TSharedPtr<FSequencer> Sequencer = SequencerPtr.Pin();
 
-		Sequencer->TransformSelectedKeysAndSections(DeltaTime.GetValue(), 1.f);
+		Sequencer->TransformSelection(DeltaTime.GetValue(), 1.f);
 	}
 
 	return FReply::Handled();
@@ -188,7 +188,7 @@ FReply SSequencerTransformBox::OnMinusButtonClicked()
 	{
 		TSharedPtr<FSequencer> Sequencer = SequencerPtr.Pin();
 	
-		Sequencer->TransformSelectedKeysAndSections(-DeltaTime.GetValue(), 1.f);
+		Sequencer->TransformSelection(-DeltaTime.GetValue(), 1.f);
 	}
 
 	return FReply::Handled();
@@ -200,7 +200,7 @@ FReply SSequencerTransformBox::OnMultiplyButtonClicked()
 	{
 		TSharedPtr<FSequencer> Sequencer = SequencerPtr.Pin();
 		
-		Sequencer->TransformSelectedKeysAndSections(0, ScaleFactor);
+		Sequencer->TransformSelection(0, ScaleFactor);
 	}
 
 	return FReply::Handled();
@@ -212,7 +212,7 @@ FReply SSequencerTransformBox::OnDivideButtonClicked()
 	{
 		TSharedPtr<FSequencer> Sequencer = SequencerPtr.Pin();
 
-		Sequencer->TransformSelectedKeysAndSections(0, 1.f/ScaleFactor);
+		Sequencer->TransformSelection(0, 1.f/ScaleFactor);
 	}
 	return FReply::Handled();
 }

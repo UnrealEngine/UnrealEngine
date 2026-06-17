@@ -2,14 +2,14 @@
 
 #pragma once
 
-#include "MassEntityHandle.h"
+#include "Mass/EntityHandle.h"
 #include "MassEntityTypes.h"
 #include "Engine/ActorInstanceHandle.h"
 #include "MassCommonFragments.h"
 #include "Misc/MTAccessDetector.h"
 #include "UObject/ObjectKey.h"
 #include "MassSubsystemBase.h"
-#include "MassExternalSubsystemTraits.h"
+#include "Mass/ExternalSubsystemTraits.h"
 #include "MassActorSubsystem.generated.h"
 
 #define UE_API MASSACTORS_API
@@ -24,6 +24,12 @@ struct FMassGuidFragment : public FObjectWrapperFragment
 {
 	GENERATED_BODY()
 
+	bool operator==(const FMassGuidFragment& Other) const
+	{
+		return Guid == Other.Guid;
+	}
+
+	UPROPERTY()
 	FGuid Guid;
 };
 

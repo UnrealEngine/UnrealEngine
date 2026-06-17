@@ -45,6 +45,21 @@ extern UNREALED_API UEditorEngine* GEditor;
 
 namespace UE::MVVM::BindingEntry
 {
+struct FMVVMBindingClipboardData
+{
+	UWidgetBlueprint* Blueprint = nullptr;
+
+	using Type = TVariant<FMVVMBlueprintViewBinding, UMVVMBlueprintViewCondition*, UMVVMBlueprintViewEvent*>;
+	TArray<Type> Items;
+
+	/* 
+	* When copy/pasting the following import objects are the target outer chain when importing condition and event objects.
+	*/
+	UWidgetBlueprint* ImportBlueprint = nullptr;
+	UMVVMBlueprintView* ImportView = nullptr;
+	UMVVMWidgetBlueprintExtension_View* ImportExtensionView = nullptr;
+};
+
 
 namespace Private
 {
@@ -52,15 +67,7 @@ namespace Private
 // Using a non-printable character because all objects and structs are exported as readable text.
 static constexpr TStaticArray<FString::ElementType, 1> BindingClipboardDelimiter = { 0x1f };
 
-struct FBindingClipboardData
-{
-	UWidgetBlueprint* Blueprint = nullptr;
-
-	using Type = TVariant<FMVVMBlueprintViewBinding, UMVVMBlueprintViewCondition*, UMVVMBlueprintViewEvent*>;
-	TArray<Type> Items;
-};
-
-bool ExportClipboardData(UMVVMBlueprintView* BlueprintView, const TArray<TSharedPtr<FBindingEntry>>& Entries, FBindingClipboardData& OutClipboardData)
+bool ExportClipboardData(UMVVMBlueprintView* BlueprintView, const TArray<TSharedPtr<FBindingEntry>>& Entries, FMVVMBindingClipboardData& OutClipboardData)
 {
 	TArray<TSharedPtr<FBindingEntry>> EntriesToExport;
 	EntriesToExport.Append(Entries);
@@ -75,7 +82,7 @@ bool ExportClipboardData(UMVVMBlueprintView* BlueprintView, const TArray<TShared
 		{
 			if (FMVVMBlueprintViewBinding* Binding = Entry->GetBinding(BlueprintView))
 			{
-				FBindingClipboardData::Type Item;
+				FMVVMBindingClipboardData::Type Item;
 				Item.Set<FMVVMBlueprintViewBinding>(*Binding);
 				OutClipboardData.Items.Add(Item);
 			}
@@ -83,14 +90,14 @@ bool ExportClipboardData(UMVVMBlueprintView* BlueprintView, const TArray<TShared
 		}
 		case FBindingEntry::ERowType::Event:
 		{
-			FBindingClipboardData::Type Item;
+			FMVVMBindingClipboardData::Type Item;
 			Item.Set<UMVVMBlueprintViewEvent*>(Entry->GetEvent());
 			OutClipboardData.Items.Add(Item);
 			break;
 		}
 		case FBindingEntry::ERowType::Condition:
 		{
-			FBindingClipboardData::Type Item;
+			FMVVMBindingClipboardData::Type Item;
 			Item.Set<UMVVMBlueprintViewCondition*>(Entry->GetCondition());
 			OutClipboardData.Items.Add(Item);
 			break;
@@ -129,12 +136,12 @@ bool ExportClipboardData(UMVVMBlueprintView* BlueprintView, const TArray<TShared
 	return !OutClipboardData.Items.IsEmpty();
 }
 
-bool ImportClipboardData(UMVVMBlueprintView* BlueprintView, FBindingClipboardData& OutClipboardData)
+bool ImportClipboardData(UMVVMBlueprintView* BlueprintView, FMVVMBindingClipboardData& OutClipboardData)
 {
 	class FClipboardObjectFactory : public FCustomizableTextObjectFactory
 	{
 	public:
-		FClipboardObjectFactory(FBindingClipboardData& ClipboardData)
+		FClipboardObjectFactory(FMVVMBindingClipboardData& ClipboardData)
 			: FCustomizableTextObjectFactory(GWarn)
 			, ClipboardData(ClipboardData)
 		{}
@@ -154,13 +161,13 @@ bool ImportClipboardData(UMVVMBlueprintView* BlueprintView, FBindingClipboardDat
 			}
 			else if (NewObject->GetClass() == UMVVMBlueprintViewCondition::StaticClass())
 			{
-				FBindingClipboardData::Type Item;
+				FMVVMBindingClipboardData::Type Item;
 				Item.Set<UMVVMBlueprintViewCondition*>(StaticCast<UMVVMBlueprintViewCondition*>(NewObject));
 				ClipboardData.Items.Add(Item);
 			}
 			else if (NewObject->GetClass() == UMVVMBlueprintViewEvent::StaticClass())
 			{
-				FBindingClipboardData::Type Item;
+				FMVVMBindingClipboardData::Type Item;
 				Item.Set<UMVVMBlueprintViewEvent*>(StaticCast<UMVVMBlueprintViewEvent*>(NewObject));
 				ClipboardData.Items.Add(Item);
 			}
@@ -170,7 +177,7 @@ bool ImportClipboardData(UMVVMBlueprintView* BlueprintView, FBindingClipboardDat
 			}
 		}
 	private:
-		FBindingClipboardData& ClipboardData;
+		FMVVMBindingClipboardData& ClipboardData;
 	};
 
 	FString TextToImport;
@@ -182,6 +189,9 @@ bool ImportClipboardData(UMVVMBlueprintView* BlueprintView, FBindingClipboardDat
 	TArray<FString> Items;
 	TextToParse.ParseIntoArray(Items, BindingClipboardDelimiter.GetData());
 
+	OutClipboardData.ImportBlueprint = NewObject<UWidgetBlueprint>(); 
+	OutClipboardData.ImportExtensionView = NewObject<UMVVMWidgetBlueprintExtension_View>(OutClipboardData.ImportBlueprint); 
+	OutClipboardData.ImportView = NewObject<UMVVMBlueprintView>(OutClipboardData.ImportExtensionView ); 
 	for (const FString& ItemText : Items)
 	{
 		const FString StructId = TBaseStructure<FMVVMBlueprintViewBinding>::Get()->GetFName().ToString();
@@ -194,14 +204,14 @@ bool ImportClipboardData(UMVVMBlueprintView* BlueprintView, FBindingClipboardDat
 			FStringOutputDevice ErrorOutput;
 			FMVVMBlueprintViewBinding::StaticStruct()->ImportText(ItemTextData, &BindingCopied, BlueprintView, PPF_None, &ErrorOutput, StructId);
 
-			FBindingClipboardData::Type Item;
+			FMVVMBindingClipboardData::Type Item;
 			Item.Set<FMVVMBlueprintViewBinding>(BindingCopied);
 			OutClipboardData.Items.Add(Item);
 		}
 		else
 		{
 			FClipboardObjectFactory Factory(OutClipboardData);
-			Factory.ProcessBuffer(GetTransientPackage(), RF_Transient, ItemText);
+			Factory.ProcessBuffer(OutClipboardData.ImportView, RF_NoFlags, ItemText);
 		}
 	}
 
@@ -539,7 +549,7 @@ void FRowHelper::CopyEntries(UWidgetBlueprint* WidgetBlueprint, UMVVMBlueprintVi
 		return;
 	}
 		
-	Private::FBindingClipboardData ClipboardData;
+	FMVVMBindingClipboardData ClipboardData;
 	if (!Private::ExportClipboardData(BlueprintView, Entries, ClipboardData))
 	{
 		return;
@@ -565,7 +575,7 @@ void FRowHelper::CopyEntries(UWidgetBlueprint* WidgetBlueprint, UMVVMBlueprintVi
 		}
 	}
 
-	for (Private::FBindingClipboardData::Type Item : ClipboardData.Items)
+	for (FMVVMBindingClipboardData::Type Item : ClipboardData.Items)
 	{
 		bool bFailed = false;
 		UScriptStruct* Struct = nullptr;
@@ -675,7 +685,7 @@ void FRowHelper::PasteEntries(UWidgetBlueprint* WidgetBlueprint, UMVVMBlueprintV
 		return;
 	}
 
-	Private::FBindingClipboardData ClipboardData;
+	FMVVMBindingClipboardData ClipboardData;
 	Private::ImportClipboardData(BlueprintView, ClipboardData);
 
 	if (Entries.IsEmpty())
@@ -684,7 +694,7 @@ void FRowHelper::PasteEntries(UWidgetBlueprint* WidgetBlueprint, UMVVMBlueprintV
 		FScopedTransaction Transaction(LOCTEXT("PasteBindingsTransaction", "Paste Bindings"));
 		BlueprintView->Modify();
 
-		for (const Private::FBindingClipboardData::Type& Item : ClipboardData.Items)
+		for (const FMVVMBindingClipboardData::Type& Item : ClipboardData.Items)
 		{
 			if (Item.IsType<FMVVMBlueprintViewBinding>())
 			{
@@ -721,7 +731,7 @@ void FRowHelper::PasteEntries(UWidgetBlueprint* WidgetBlueprint, UMVVMBlueprintV
 	}
 
 	const TSharedPtr<FBindingEntry> Entry = Entries.Last();
-	const Private::FBindingClipboardData::Type& ClipboardItem = ClipboardData.Items.Last();
+	const FMVVMBindingClipboardData::Type& ClipboardItem = ClipboardData.Items.Last();
 	UMVVMEditorSubsystem* EditorSubsystem = GEditor->GetEditorSubsystem<UMVVMEditorSubsystem>();
 
 	const UMVVMBlueprintView* ClipboardBlueprintView = Private::FindMVVMBlueprintView(ClipboardData.Blueprint);
@@ -1183,12 +1193,12 @@ FMenuBuilder FRowHelper::CreateContextMenu(UWidgetBlueprint* WidgetBlueprint, UM
 				bCanPasteEntry = false;
 
 				// Only allow pasting a single entry into entry of same type
-				Private::FBindingClipboardData ClipboardData;
+				FMVVMBindingClipboardData ClipboardData;
 				Private::ImportClipboardData(View, ClipboardData);
 				if (ClipboardData.Items.Num() == 1)
 				{
 					const TSharedPtr<FBindingEntry> Entry = Entries.Last();
-					const Private::FBindingClipboardData::Type& Item = ClipboardData.Items.Last();
+					const FMVVMBindingClipboardData::Type& Item = ClipboardData.Items.Last();
 
 					if (Item.IsType<FMVVMBlueprintViewBinding>())
 					{

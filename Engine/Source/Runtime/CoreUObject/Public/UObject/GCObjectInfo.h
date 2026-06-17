@@ -67,6 +67,11 @@ public:
 	 */
 	COREUOBJECT_API UObject* TryResolveObject();
 
+	FName GetName() const
+	{
+		return Name;
+	}
+
 	FGCObjectInfo* GetClass() const
 	{
 		return Class;

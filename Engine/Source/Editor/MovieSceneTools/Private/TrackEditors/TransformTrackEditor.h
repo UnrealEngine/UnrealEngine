@@ -51,6 +51,15 @@ public:
 	 */
 	static TSharedRef<ISequencerTrackEditor> CreateTrackEditor( TSharedRef<ISequencer> OwningSequencer );
 
+
+	/**
+	*
+	* Cached version of the current track editor, that lets other animaiton tools call specific functions. in particularly setting keys on
+	* current values
+	*
+	**/
+	static F3DTransformTrackEditor* CurrentEditor;
+
 public:
 
 	// ISequencerTrackEditor interface
@@ -65,6 +74,7 @@ public:
 	virtual bool HasTransformKeyBindings() const override { return true; }
 	virtual bool CanAddTransformKeysForSelectedObjects() const override;
 	virtual void OnAddTransformKeysForSelectedObjects(EMovieSceneTransformChannel Channel) override;
+	virtual void OnDeleteTransformKeysForSelectedObjects(EMovieSceneTransformChannel Channel) override;
 	virtual void OnPreSaveWorld(UWorld* World) override;
 	virtual void OnPostSaveWorld(UWorld* World) override;
 
@@ -158,14 +168,6 @@ private:
 	 */
 	void AddTransformKeysForHandle( TArray<FGuid> ObjectHandles, EMovieSceneTransformChannel ChannelToKey, ESequencerKeyMode KeyMode );
 
-	/**
-	* Adds transform keys to a specific object.
-
-	* @param Object The object to add keys to.
-	* @param ChannelToKey The channels to add keys to.
-	* @param KeyParams Parameters which control how the keys are added.
-	*/
-	void AddTransformKeysForObject( UObject* Object, EMovieSceneTransformChannel ChannelToKey, ESequencerKeyMode KeyMode );
 
 	/**
 	* Adds keys to a specific actor.
@@ -179,6 +181,15 @@ private:
 
 	FTransformData RecomposeTransform(const FTransformData& InTransformData, UObject* AnimatedObject, UMovieSceneSection* Section);
 
+public:
+	/**
+	* Adds transform keys to a specific object.
+
+	* @param Object The object to add keys to.
+	* @param ChannelToKey The channels to add keys to.
+	* @param KeyParams Parameters which control how the keys are added.
+	*/
+	void AddTransformKeysForObject(UObject* Object, EMovieSceneTransformChannel ChannelToKey, ESequencerKeyMode KeyMode);
 private:
 
 	/** ConstraintChannel Delegates*/

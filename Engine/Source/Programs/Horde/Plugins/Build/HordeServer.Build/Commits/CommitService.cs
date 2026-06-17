@@ -2,31 +2,47 @@
 
 using EpicGames.Horde.Commits;
 using EpicGames.Horde.Streams;
-using HordeServer.VersionControl.Perforce;
 using HordeServer.Streams;
 using Microsoft.Extensions.Options;
+using HordeServer.VersionControl;
 
 namespace HordeServer.Commits
 {
 	/// <summary>
 	/// Provides commit information for streams
 	/// </summary>
-	class CommitService : ICommitService
+	public class CommitService : ICommitService
 	{
-		readonly IPerforceService _perforceService;
 		readonly IOptionsMonitor<BuildConfig> _buildConfig;
+
+		readonly Dictionary<string, IVersionControlService> _vcsServices = new Dictionary<string, IVersionControlService>(StringComparer.OrdinalIgnoreCase);
 
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		public CommitService(IPerforceService perforceService, IOptionsMonitor<BuildConfig> buildConfig)
+		public CommitService(IEnumerable<IVersionControlService> versionControlServices, IOptionsMonitor<BuildConfig> buildConfig)
 		{
-			_perforceService = perforceService;
 			_buildConfig = buildConfig;
+
+			foreach (IVersionControlService service in versionControlServices)
+			{
+				if (!_vcsServices.TryAdd(service.Name, service))
+				{
+					throw new InvalidOperationException($"Duplicate VCS service registered with name '{service.Name}' (existing: {_vcsServices[service.Name].GetType().Name}, new: {service.GetType().Name})");
+				}
+			}
 		}
 
 		/// <inheritdoc/>
-		public ICommitCollection GetCollection(StreamConfig streamConfig) => _perforceService.GetCommits(streamConfig);
+		public ICommitCollection GetCollection(StreamConfig streamConfig)
+		{
+			if (!_vcsServices.TryGetValue(streamConfig.VCS, out IVersionControlService? vcs))
+			{
+				throw new KeyNotFoundException($"Unknown VCS Service {streamConfig.VCS}");
+			}
+
+			return vcs.GetCommits(streamConfig);
+		}
 
 		/// <inheritdoc/>
 		public async ValueTask<CommitIdWithOrder> GetOrderedAsync(StreamId streamId, CommitId commitId, CancellationToken cancellationToken = default)

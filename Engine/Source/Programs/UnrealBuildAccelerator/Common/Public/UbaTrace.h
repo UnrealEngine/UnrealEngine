@@ -2,10 +2,10 @@
 
 #pragma once
 
-#include "UbaFileMapping.h"
-#include "UbaLogger.h"
 #include "UbaProcessStats.h"
 #include "UbaThread.h"
+#include "UbaTraceChannel.h"
+#include "UbaUnorderedMap.h"
 #include "UbaWorkManager.h"
 
 namespace uba
@@ -14,24 +14,6 @@ namespace uba
 
 	struct ProcessLogLine;
 	struct ProcessStats;
-
-	class TraceChannel
-	{
-	public:
-		TraceChannel(Logger& logger);
-		~TraceChannel();
-
-		bool Init(const tchar* channelName = TC("Default"));
-		void Deinit();
-		bool Write(const tchar* traceName, const tchar* ifMatching = nullptr);
-		bool Read(StringBufferBase& outTraceName);
-		bool IsInitialized();
-
-		Logger& m_logger;
-		MutexHandle m_mutex = InvalidMutexHandle;
-		FileMappingHandle m_memHandle;
-		void* m_mem = nullptr;
-	};
 
 	#define UBA_TRACE_TYPES \
 		UBA_TRACE_TYPE(SessionAdded) \
@@ -73,6 +55,10 @@ namespace uba
 		UBA_TRACE_TYPE(SchedulerUpdate) \
 		UBA_TRACE_TYPE(SchedulerKillProcess) \
 		UBA_TRACE_TYPE(SessionInfo) \
+		UBA_TRACE_TYPE(StringAdd) \
+		UBA_TRACE_TYPE(StatusUpdate2) \
+		UBA_TRACE_TYPE(TableUpdate) \
+		UBA_TRACE_TYPE(ProcessRace) \
 
 	enum TraceType : u8
 	{
@@ -81,7 +67,7 @@ namespace uba
 		#undef UBA_TRACE_TYPE
 	};
 
-	static constexpr u32 TraceVersion = 49;
+	static constexpr u32 TraceVersion = 52;
 	static constexpr u32 TraceReadCompatibilityVersion = 6;
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -120,11 +106,12 @@ namespace uba
 		void SessionSummary(u32 sessionId, const u8* data, u64 dataSize);
 		void SessionDisconnect(u32 sessionId);
 		void ProcessAdded(u32 sessionId, u32 processId, StringView description, StringView breadcrumbs);
-		void ProcessEnvironmentUpdated(u32 processId, StringView reason, const u8* data, u64 dataSize, StringView breadcrumbs);
+		void ProcessEnvironmentUpdated(u32 processId, StringView reason, u32 prevExitCode, const u8* prevStats, u64 prevStatsSize, StringView breadcrumbs);
 		void ProcessExited(u32 processId, u32 exitCode, const u8* data, u64 dataSize, const Vector<ProcessLogLine>& logLines);
 		void ProcessExited(u32 processId, u32 exitCode);
 		void ProcessReturned(u32 processId, StringView reason);
 		void ProcessAddBreadcrumbs(u32 processId, StringView breadcrumbs, bool deleteOld);
+		void ProcessRace(u32 processId, u32 remoteProcess);
 		void ProxyCreated(u32 clientId, const tchar* proxyName);
 		void ProxyUsed(u32 clientId, const tchar* proxyName);
 		void FileFetchLight(u32 clientId, const CasKey& key, u64 fileSize);
@@ -138,10 +125,12 @@ namespace uba
 		void WorkEnd(u32 workIndex);
 		void ProgressUpdate(u32 processesTotal, u32 processesDone, u32 errorCount);
 		void StatusUpdate(u32 statusRow, u32 statusColumn, StringView statusText, LogEntryType statusType, StringView statusLink = {});
+		u32  StringAdd(StringView string);
+		void StatusUpdate2(u32 statusRow, u32 statusColumn, u32 stringId);
 		void DriveUpdate(const tchar drive, u8 busyPercent, u32 readCount, u64 readBytes, u32 writeCount, u64 writeBytes);
 		void RemoteExecutionDisabled();
 		void SchedulerUpdate(bool spawnPaused);
-		void SchedulerKillProcess(u32 processId);
+		void SchedulerKillProcess(u32 processId, StringView reason);
 
 		void CacheBeginFetch(u32 fetchId, const tchar* description);
 		void CacheEndFetch(u32 fetchId, bool success, const u8* data, u64 dataSize);
@@ -152,6 +141,8 @@ namespace uba
 		void TaskBegin(u32 processId, StringView description, StringView details, const Color& color);
 		void TaskHint(u32 processId, StringView hint);
 		void TaskEnd(u32 processId, bool success);
+
+		void TableUpdate(u32 name, u32 rowCharWidth, u32 rowMaxCount, const u32* items, u32 itemCount);
 
 		virtual u32 TrackWorkStart(const StringView& desc, const Color& color) final override;
 		virtual void TrackWorkHint(u32 id, const StringView& hint, u64 startTime = 0) final override;
@@ -183,7 +174,7 @@ namespace uba
 		Futex m_stringsLock;
 		UnorderedMap<StringKey, u32> m_strings;
 
-		Atomic<u32> m_workCounter;
+		Atomic<u32> m_workCounter = 0;
 
 		Futex m_threadCallbackLock;
 		Function<void()> m_threadCallback;

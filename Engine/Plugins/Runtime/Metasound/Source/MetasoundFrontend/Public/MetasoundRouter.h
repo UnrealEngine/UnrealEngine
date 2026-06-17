@@ -446,7 +446,7 @@ namespace Metasound
 			{
 				if (bMessageDataTypeError)
 				{
-					UE_LOG(LogMetaSound, Error, TEXT("Failed to send data. Data type [TypeName:%s] cannot be parsed from literal [Literal:%s]."), *GetMetasoundDataTypeString<TDataType>(), *LexToString(InLiteral));
+					UE_LOGF(LogMetaSound, Error, "Failed to send data. Data type [TypeName:%ls] cannot be parsed from literal [Literal:%ls].", *GetMetasoundDataTypeString<TDataType>(), *LexToString(InLiteral));
 					bMessageDataTypeError = false;
 				}
 				return false;
@@ -523,7 +523,7 @@ namespace Metasound
 	template<typename TDataType>
 	class TReceiver : public IReceiver
 	{
-		static_assert(std::is_copy_constructible<TDataType>::value, "The generic TDataChannel requires the DataType it is specialized with to be copy constructible.");
+	
 	public:
 
 		bool CanPop() const
@@ -546,9 +546,16 @@ namespace Metasound
 		{
 			DataChannel->PopOpaque(*this);
 
-			check(Payload.IsValid());
-			OutValue = *Payload;
-			return true;
+			if constexpr (std::is_copy_assignable<TDataType>::value)
+			{
+				check(Payload.IsValid());
+				OutValue = *Payload;
+				return true;
+			}
+			else
+			{
+				return false;
+			}
 		}
 
 		static FName GetDataTypeName()
@@ -591,7 +598,7 @@ namespace Metasound
 	template<typename TDataType>
 	class TCopyableDataChannel : public IDataChannel
 	{
-		static_assert(std::is_copy_constructible<TDataType>::value, "The generic TDataChannel requires the DataType it is specialized with to be copy constructible.");
+		
 
 	public:
 

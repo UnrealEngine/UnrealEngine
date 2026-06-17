@@ -4,11 +4,15 @@
 #include "Engine/DataTable.h"
 #include "HAL/IConsoleManager.h"
 #include "Serialization/JsonSerializer.h"
+#include "StructUtils/InstancedStruct.h"
+#include "UObject/CoreRedirects.h"
 #include "UObject/EnumProperty.h"
 
 
 namespace UE::DataTableJSON
 {
+	constexpr const TCHAR* InstancedStructTypeFieldName = TEXT("_structType");
+
 	const TCHAR* JSONTypeToString(const EJson InType)
 	{
 		switch(InType)
@@ -204,6 +208,22 @@ bool TDataTableExporterJSON<CharType>::WriteStructUsingFieldIterator(
 	, const void* InStructData
 	, const FString* FieldToSkip)
 {
+	// FInstancedStruct: emit a runtime type marker and recurse into the inner struct. 
+	if (InStruct == TBaseStructure<FInstancedStruct>::Get())
+	{
+		const FInstancedStruct* Instanced = static_cast<const FInstancedStruct*>(InStructData);
+		if (const UScriptStruct* RuntimeStruct = Instanced->GetScriptStruct())
+		{
+			if (const uint8* RuntimeMemory = Instanced->GetMemory())
+			{
+				JsonWriter->WriteValue(UE::DataTableJSON::InstancedStructTypeFieldName, RuntimeStruct->GetPathName());
+				return WriteStructUsingFieldIterator(RuntimeStruct, RuntimeMemory, FieldToSkip);
+			}
+		}
+
+		return true;
+	}
+
 	for (TFieldIterator<const FProperty> It(InStruct); It; ++It)
 	{
 		const FProperty* BaseProp = *It;
@@ -420,7 +440,8 @@ bool TDataTableExporterJSON<CharType>::WriteStructUsingVisitor(TNotNull<const US
 	using namespace UE::DataTableJSON;
 
 	// Keep a stack of identifier overrides since when entering arrays we don't want struct to output their identifier
-	// We always push override for structs and arrays so an empty override list or an unset value on top of the stack
+	// We always push override for structs (when UseJsonObjectsForStructs is set in the export flags) and arrays 
+	// so an empty override list or an unset value on top of the stack
 	// indicates that no override is effective and the property export name should be used.
 	TArray<TOptional<FString>> IdentifierOverrides;
 
@@ -476,10 +497,9 @@ bool TDataTableExporterJSON<CharType>::WriteStructUsingVisitor(TNotNull<const US
 					{
 						JsonWriter->WriteObjectStart(Identifier);
 					}
+					// Push a "no override" entry when entering a struct to export it as json object. If UseJsonObjectsForStructs is not used the struct is saved as string value.
+					IdentifierOverrides.AddDefaulted();
 				}
-
-				// Push a "no override" entry when entering a struct
-				IdentifierOverrides.AddDefaulted();
 			}
 		};
 
@@ -514,9 +534,10 @@ bool TDataTableExporterJSON<CharType>::WriteStructUsingVisitor(TNotNull<const US
 			{
 				if (EnumHasAnyFlags(DTExportFlags, EDataTableExportFlags::UseJsonObjectsForStructs))
 				{
+					// Only close object and pop override if saving structs as json objects. If not they are saved as string values so no need to close it
 					JsonWriter->WriteObjectEnd();
+					IdentifierOverrides.Pop();
 				}
-				IdentifierOverrides.Pop();
 			}
 
 			// Process static array last to properly close an array of structs
@@ -552,6 +573,25 @@ bool TDataTableExporterJSON<CharType>::WriteStructUsingVisitor(TNotNull<const US
 				const FString Identifier = (DataTableUtils::GetPropertyValueAsString(Property, static_cast<uint8*>(InContext.Data.PropertyData), DTExportFlags));
 				JsonWriter->WriteObjectStart(Identifier);
 				return EPropertyVisitorControlFlow::StepOver;
+			}
+
+			// FInstancedStruct: emit a "_structType" marker at the current level and recurse into the struct
+			if (const FStructProperty* StructProp = CastField<const FStructProperty>(Property))
+			{
+				if (StructProp->Struct == TBaseStructure<FInstancedStruct>::Get()
+					&& EnumHasAnyFlags(DTExportFlags, EDataTableExportFlags::UseJsonObjectsForStructs))
+				{
+					const FInstancedStruct* Instanced = static_cast<const FInstancedStruct*>(InContext.Data.PropertyData);
+					if (const UScriptStruct* RuntimeStruct = Instanced->GetScriptStruct())
+					{
+						JsonWriter->WriteValue(InstancedStructTypeFieldName, RuntimeStruct->GetPathName());
+						if (Instanced->GetMemory())
+						{
+							WriteStructUsingVisitor(RuntimeStruct, Instanced->GetMemory(), /*FieldToSkip=*/nullptr);
+						}
+					}
+					return EPropertyVisitorControlFlow::StepOver;
+				}
 			}
 
 			// Use override identifier if one is set on the stack
@@ -765,20 +805,20 @@ bool FDataTableImporterJSON::ReadRow(const TSharedRef<FJsonObject>& InParsedTabl
 	if (!DataTable->bIgnoreExtraFields)
 	{
 		TArray<FString> TempPropertyImportNames;
-		for (const TPair<FString, TSharedPtr<FJsonValue>>& ParsedPropertyKeyValuePair : InParsedTableRowObject->Values)
+		for (const TPair<FJsonObject::FStringType, TSharedPtr<FJsonValue>>& ParsedPropertyKeyValuePair : InParsedTableRowObject->Values)
 		{
-			if (ParsedPropertyKeyValuePair.Key == RowKey)
+			if (FStringView(ParsedPropertyKeyValuePair.Key) == RowKey)
 			{
 				// Skip the row name, as that doesn't match a property
 				continue;
 			}
 
-			FName PropName = DataTableUtils::MakeValidName(ParsedPropertyKeyValuePair.Key);
+			FName PropName = DataTableUtils::MakeValidName(FString(ParsedPropertyKeyValuePair.Key));
 			FProperty* ColumnProp = FindFProperty<FProperty>(DataTable->RowStruct, PropName);
 			for (TFieldIterator<FProperty> It(DataTable->RowStruct); It && !ColumnProp; ++It)
 			{
 				DataTableUtils::GetPropertyImportNames(*It, TempPropertyImportNames);
-				ColumnProp = TempPropertyImportNames.Contains(ParsedPropertyKeyValuePair.Key) ? *It : nullptr;
+				ColumnProp = TempPropertyImportNames.Contains(FString(ParsedPropertyKeyValuePair.Key)) ? *It : nullptr;
 			}
 
 			if (!ColumnProp)
@@ -801,6 +841,41 @@ bool FDataTableImporterJSON::ReadRow(const TSharedRef<FJsonObject>& InParsedTabl
 
 bool FDataTableImporterJSON::ReadStruct(const TSharedRef<FJsonObject>& InParsedObject, UScriptStruct* InStruct, const FName InRowName, void* InStructData)
 {
+	// FInstancedStruct: resolve the struct type from the "_structType" marker
+	// emitted by the exporter, then recurse into the inner struct.
+	if (InStruct == TBaseStructure<FInstancedStruct>::Get())
+	{
+		FInstancedStruct* Instanced = static_cast<FInstancedStruct*>(InStructData);
+		FString StructPathName;
+		if (!InParsedObject->TryGetStringField(UE::DataTableJSON::InstancedStructTypeFieldName, StructPathName)
+			|| StructPathName.IsEmpty())
+		{
+			// No marker - treat as empty InstancedStruct
+			Instanced->Reset();
+			return true;
+		}
+
+		// Honor core redirects
+		FCoreRedirectObjectName OldName(StructPathName);
+		FCoreRedirectObjectName NewName = FCoreRedirects::GetRedirectedName(
+			ECoreRedirectFlags::Type_Struct, OldName, ECoreRedirectMatchFlags::AllowPartialMatch);
+		if (OldName != NewName)
+		{
+			StructPathName = NewName.ToString();
+		}
+
+		UScriptStruct* StructTypePtr = LoadObject<UScriptStruct>(nullptr, *StructPathName);
+		if (!StructTypePtr)
+		{
+			ImportProblems.Add(FString::Printf(TEXT("Row '%s' InstancedStruct type '%s' could not be resolved."),
+				*InRowName.ToString(), *StructPathName));
+			Instanced->Reset();
+			return false;
+		}
+		Instanced->InitializeAs(StructTypePtr);
+		return ReadStruct(InParsedObject, StructTypePtr, InRowName, Instanced->GetMutableMemory());
+	}
+
 	// Now read in each property
 	TArray<FString> TempPropertyImportNames;
 	for (TFieldIterator<FProperty> It(InStruct); It; ++It)
@@ -826,7 +901,7 @@ bool FDataTableImporterJSON::ReadStruct(const TSharedRef<FJsonObject>& InParsedO
 #if WITH_EDITOR
 			// If the structure has specified the property as optional for import (gameplay code likely doing a custom fix-up or parse of that property),
 			// then avoid warning about it
-			static const FName DataTableImportOptionalMetadataKey(TEXT("DataTableImportOptional"));
+			static const FName DataTableImportOptionalMetadataKey("DataTableImportOptional");
 			if (BaseProp->HasMetaData(DataTableImportOptionalMetadataKey))
 			{
 				continue;
@@ -1006,7 +1081,7 @@ bool FDataTableImporterJSON::ReadStructEntry(const TSharedRef<FJsonValue>& InPar
 			uint8* MapValueData = MapHelper.GetValuePtr(NewEntryIndex);
 
 			// JSON object keys are always strings
-			const FString KeyError = DataTableUtils::AssignStringToPropertyDirect(PropertyValuePair.Key, MapHelper.GetKeyProperty(), MapKeyData);
+			const FString KeyError = DataTableUtils::AssignStringToPropertyDirect(*PropertyValuePair.Key, MapHelper.GetKeyProperty(), MapKeyData);
 			if (KeyError.Len() > 0)
 			{
 				MapHelper.RemoveAt(NewEntryIndex);

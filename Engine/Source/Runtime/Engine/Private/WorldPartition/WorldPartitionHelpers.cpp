@@ -85,7 +85,7 @@ bool FWorldPartitionHelpers::IsActorDescClassCompatibleWith(const FWorldPartitio
 
 			if (!ActorBaseClass)
 			{
-				UE_LOG(LogWorldPartition, Warning, TEXT("Failed to find actor base class: %s."), *ActorBasePath.ToString());
+				UE_LOGF(LogWorldPartition, Warning, "Failed to find actor base class: %ls.", *ActorBasePath.ToString());
 				ActorBaseClass = ActorNativeClass;
 			}
 		}
@@ -189,19 +189,22 @@ void FWorldPartitionHelpers::ForEachActorWithLoading(UWorldPartition* WorldParti
 	{
 		if (Algo::AnyOf(Params.ActorClasses, [ActorDescInstance](UClass* ActorClass) { return IsActorDescClassCompatibleWith(ActorDescInstance->GetActorDesc(), ActorClass); }))
 		{
-			if (!Params.FilterActorDesc || Params.FilterActorDesc(ActorDescInstance->GetActorDesc()))
+			if (!Params.FilterActorDescInstance || Params.FilterActorDescInstance(ActorDescInstance))
 			{
-				WorldPartitionHelpers::LoadReferences(WorldPartition, ActorDescInstance->GetGuid(), Result.ActorReferences);
-
-				FWorldPartitionReference ActorReference(WorldPartition, ActorDescInstance->GetGuid());
-				if (!Func(*ActorReference))
+				if (!Params.FilterActorDesc || Params.FilterActorDesc(ActorDescInstance->GetActorDesc()))
 				{
-					return false;
-				}
+					WorldPartitionHelpers::LoadReferences(WorldPartition, ActorDescInstance->GetGuid(), Result.ActorReferences);
 
-				if (!Params.bKeepReferences && (Params.bGCPerActor || FWorldPartitionHelpers::ShouldCollectGarbage()))
-				{
-					CallGarbageCollect();
+					FWorldPartitionReference ActorReference(WorldPartition, ActorDescInstance->GetGuid());
+					if (!Func(*ActorReference))
+					{
+						return false;
+					}
+
+					if (!Params.bKeepReferences && (Params.bGCPerActor || FWorldPartitionHelpers::ShouldCollectGarbage()))
+					{
+						CallGarbageCollect();
+					}
 				}
 			}
 		}
@@ -268,7 +271,7 @@ void FWorldPartitionHelpers::DoCollectGarbage()
 	CollectGarbage(IsRunningCommandlet() ? RF_NoFlags : GARBAGE_COLLECTION_KEEPFLAGS, true);
 	const FPlatformMemoryStats MemStatsAfter = FPlatformMemory::GetStats();
 
-	UE_LOG(LogWorldPartition, Log, TEXT("GC Performed - Available Physical: %.2fGB, Available Virtual: %.2fGB"),
+	UE_LOGF(LogWorldPartition, Log, "GC Performed - Available Physical: %.2fGB, Available Virtual: %.2fGB",
 		(int64)MemStatsAfter.AvailablePhysical / (1024.0 * 1024.0 * 1024.0),
 		(int64)MemStatsAfter.AvailableVirtual / (1024.0 * 1024.0 * 1024.0)
 	);
@@ -319,18 +322,6 @@ bool FWorldPartitionHelpers::ConvertRuntimePathToEditorPath(const FSoftObjectPat
 	}
 
 	return false;
-}
-
-bool FWorldPartitionHelpers::FixupRedirectedAssetPath(FSoftObjectPath& InOutSoftObjectPath)
-{
-	UAssetRegistryHelpers::FixupRedirectedAssetPath(InOutSoftObjectPath);
-	return true;
-}
-
-bool FWorldPartitionHelpers::FixupRedirectedAssetPath(FName& InOutAssetPath)
-{
-	UAssetRegistryHelpers::FixupRedirectedAssetPath(InOutAssetPath);
-	return true;
 }
 
 TMap<FGuid, AActor*> FWorldPartitionHelpers::GetLoadedActorsForLevel(const ULevel* InLevel)

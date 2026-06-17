@@ -14,7 +14,7 @@ UEnhancedInputDeveloperSettings::UEnhancedInputDeveloperSettings(const FObjectIn
 	, DefaultPlayerMappableKeyProfileClass(UEnhancedPlayerMappableKeyProfile::StaticClass())
 	, DefaultWorldInputClass(UEnhancedPlayerInput::StaticClass())
 	, bSendTriggeredEventsWhenInputIsFlushed(true)
-	, bEnableUserSettings(false)
+	, bEnableUserSettings(true)
 	, bEnableDefaultMappingContexts(true)
 	, bShouldOnlyTriggerLastActionInChord(true)
 	, bEnableInputModeFiltering(true)

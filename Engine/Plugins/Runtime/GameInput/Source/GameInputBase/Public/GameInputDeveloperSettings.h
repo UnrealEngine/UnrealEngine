@@ -53,6 +53,25 @@ struct FGameInputDeviceIdentifier
 };
 
 /**
+* UPROP friendly representation of GameInput's GameInputDeviceFamily type.
+*/
+UENUM(meta = (BitFlags, UseEnumValuesAsMaskValuesInEditor = "true"))
+enum class EGameInputDeviceFamily : uint32
+{
+	None 	  =  0 UMETA(Hidden),
+	Virtual   =  1 << 0,
+	Unknown   =  1 << 1,
+	XboxOne   =  1 << 2,
+	Xbox360   =  1 << 3,
+	Hid       =  1 << 4,
+	I8042     =  1 << 5,
+	Aggregate =  1 << 6,
+	All		  =  Virtual | Unknown | XboxOne | Xbox360 | Hid | I8042 | Aggregate UMETA(Hidden),
+};
+
+ENUM_CLASS_FLAGS(EGameInputDeviceFamily)
+
+/**
 * Configuration of an individual axis from a Game Input Controller device type.
 * 
 * These settings would be used for one individual reading from a "GetControllerAxisState" call.
@@ -109,6 +128,10 @@ enum class ERawDeviceReportTranslationBehavior : uint8
 	// Treat this as two raw values, where one axis is the "lower" bits of an int16 and 
 	// one is the "higher" bits of the int16. 
 	TreatAsPackedAxisPair = 4,
+
+	// Treat this raw report index as two values, reporting two different sets of buttons.
+	// The lower 4 bits represent one set of buttons, and the upper 4 bits represent another set of buttons.
+	TreatAsPackedAxisUint8 = 5,
 };
 
 /**
@@ -131,7 +154,7 @@ struct FGameInputRawDeviceReportData
 	 * 
 	 * Note: This value only matters for Translation Behaviors other then the button bitmask.
 	 */
-	UPROPERTY(EditAnywhere, Config, Category = "Game Input Device", meta=(EditCondition="TranslationBehavior != ERawDeviceReportTranslationBehavior::TreatAsButtonBitmask", EditConditionHides))
+	UPROPERTY(EditAnywhere, Config, Category = "Game Input Device", meta=(EditCondition="TranslationBehavior != ERawDeviceReportTranslationBehavior::TreatAsButtonBitmask && TranslationBehavior != ERawDeviceReportTranslationBehavior::TreatAsPackedAxisUint8", EditConditionHides))
 	FName KeyName = NAME_None;
 
 	/**
@@ -174,12 +197,31 @@ struct FGameInputRawDeviceReportData
 	UPROPERTY(EditAnywhere, Config, Category = "Game Input Device", meta=(EditCondition="TranslationBehavior == ERawDeviceReportTranslationBehavior::TreatAsButtonBitmask", EditConditionHides))
 	TMap<int32, FName> ButtonBitMaskMappings;
 
-
 	UPROPERTY(EditAnywhere, Config, Category = "Game Input Device", meta = (EditCondition = "TranslationBehavior == ERawDeviceReportTranslationBehavior::TreatAsPackedAxisPair", EditConditionHides))
 	uint8 LowerBitAxisIndex = 0;
 	
 	UPROPERTY(EditAnywhere, Config, Category = "Game Input Device", meta = (EditCondition = "TranslationBehavior == ERawDeviceReportTranslationBehavior::TreatAsPackedAxisPair", EditConditionHides))
 	uint8 HigherBitAxisIndex = 0;
+
+	/**
+	* Array of FKey names to report when the lower bits of this raw value index are detected. Each element of this array will be reported once per-frame, known as an "input chord"
+	*/
+	UPROPERTY(EditAnywhere, Config, Category = "Game Input Device", meta = (EditCondition = "TranslationBehavior == ERawDeviceReportTranslationBehavior::TreatAsPackedAxisUint8", EditConditionHides))
+	TArray<FName> LowerBitKeys;
+
+	/**
+	* Array of FKey names to report when the upper bits of this raw value index are detected. Each element of this array will be reported once per-frame, known as an "input chord" 
+	*/
+	UPROPERTY(EditAnywhere, Config, Category = "Game Input Device", meta = (EditCondition = "TranslationBehavior == ERawDeviceReportTranslationBehavior::TreatAsPackedAxisUint8", EditConditionHides))
+	TArray<FName> UpperBitKeys;
+
+	/**
+	 * If true, then this packed bitmask value will be treated as an analog button.
+	 * This means that it will use "OnControllerAnalog", reporting a float value, instead of "OnControllerButtonPressed" using input events. 
+	 */
+	UPROPERTY(EditAnywhere, Config, Category = "Game Input Device", meta = (EditCondition = "TranslationBehavior == ERawDeviceReportTranslationBehavior::TreatAsPackedAxisUint8", EditConditionHides))
+	bool bTreatValuesAsAnalog = false;
+
 };
 
 /**
@@ -216,14 +258,14 @@ struct FGameInputDeviceConfiguration
 	* it is really some specially manufactured hardware for your game that you would like 
 	* to have access to at the Gameplay layer in UE.
 	*/
-	UPROPERTY(EditAnywhere, Config, Category = "Device Settings", meta = (InlineEditConditionToggle))
+	UPROPERTY(EditAnywhere, Config, Category = "Device Settings", meta = (InlineEditConditionToggle, ConfigRestartRequired=true))
 	bool bOverrideHardwareDeviceIdString;
 
 	/**
 	* The name of this device that should be used for FInputDeviceScope's to determine 
 	* when it has been connected or input events came from it.
 	*/
-	UPROPERTY(EditAnywhere, Config, Category = "Device Settings", meta=(EditCondition="bOverrideHardwareDeviceIdString"))
+	UPROPERTY(EditAnywhere, Config, Category = "Device Settings", meta=(EditCondition="bOverrideHardwareDeviceIdString", ConfigRestartRequired=true))
 	FString OverriddenHardwareDeviceId;
 
 	/** If true, this device will attempt to process Game Input Button states. */
@@ -357,6 +399,15 @@ public:
 	bool bProcessMouse = true;
 
 	/**
+	 * If true, then we will process the GameInputKindSensors type such as Gyrometer, Orientation, and Accelerometer.
+	 *
+	 * Experimental.
+	 */
+	UE_EXPERIMENTAL(5.8, "Experimental, API may change in the future")
+	UPROPERTY(Config, EditAnywhere, Category="Processing Options")
+	bool bProcessSensors = false;
+
+	/**
 	 * If true, then we will process the GameInputKindRacingWheel type.
 	 * 
 	 * Racing Wheels often times need to be used in conjunction with the "Controller" or "Gamepad" processors as well
@@ -446,6 +497,13 @@ public:
 	 * Returns a pointer to the device configuration that may exist for the given hardware ID
 	 */
 	UE_API const FGameInputDeviceConfiguration* FindDeviceConfiguration(const FGameInputDeviceIdentifier& HardwareID) const;
+
+	/**
+	* Returns true if the gien device should be completely ignored by GameInput processing.
+	* If a device is ignored, then it will not even fire connection event delegates.
+	*/
+	bool ShouldIgnoreDevice(const GameInputDeviceInfo* const Info) const; 
+	
 #endif	 // GAME_INPUT_SUPPORT
 
 	UE_API UGameInputDeveloperSettings(const FObjectInitializer& Initializer);
@@ -474,6 +532,22 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "Game Input|Platform Options")
 	FPerPlatformSettings PlatformSpecificSettings;
 
+	/**
+	 * A list of devices for game input to completely ignore. If a device is connected that is in this list,
+	 * no processors will ever be created for it at all.
+	 */
+	UPROPERTY(EditAnywhere, Config, Category = "Device Settings")
+	TArray<FGameInputDeviceIdentifier> DevicesToIgnore;
+
+	/**
+	 * A bitmask of which GameInput device families you want to support. 
+	 * If a family is not enabled as a part of this list, it will be ignored.
+	 * 
+	 * Default: All families are supported.
+	 */
+	UPROPERTY(EditAnywhere, Config, Category = "Device Settings", meta = (Bitmask, BitmaskEnum = "/Script/GameInputBase.EGameInputDeviceFamily"))
+	uint32 SupportedDeviceFamilies;
+
 public:
 	/**
 	* If true, when you have multiple input devices mapped to a single FPlatformUserId,
@@ -493,6 +567,24 @@ public:
 	*/
 	UPROPERTY(Config, EditAnywhere, Category="Game Input")
 	bool bDoNotProcessDuplicateCapabilitiesForSingleUser;
+
+	/**
+	 * @return True if this build target supports haptics (UE_GAME_INPUT_SUPPORTS_HAPTICS) and the project setting
+	 * for enabling haptic support is true.
+	 */
+	bool IsHapticSupportEnabled() const;
+	
+protected:
+	
+	/**
+	 * If true, then Game Input will listen for the GameInputDeviceHapticInfoReady device status on platforms
+	 * which UE_GAME_INPUT_SUPPORTS_HAPTICS is true.
+	 *
+	 * Haptic sensor support is like a "fancy" force feedback. On supported devices, an audio endpoint is created.
+	 * You can use audio files to drive sound and vibration on the devices.
+	 */
+	UPROPERTY(Config, EditAnywhere, Category="Experimental|Game Input")
+	bool bEnableHapticSensorSupport;
 
 #if WITH_EDITOR
 public:

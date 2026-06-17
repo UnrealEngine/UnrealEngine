@@ -46,5 +46,5 @@ public:
 public:
 
 	/** Virtual destructor. */
-	virtual ~IMessageSender() { }
+	virtual ~IMessageSender() = default;
 };

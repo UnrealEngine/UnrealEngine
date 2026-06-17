@@ -54,15 +54,14 @@ static inline bool ShouldCacheNNERuntimeIREEShader(const FNNERuntimeIREEShaderTy
 }
 
 /** Hashes the kernel specific part of this shader map Id. */
-void FNNERuntimeIREEShaderMapId::GetKernelHash(FSHAHash& OutHash) const
+uint64 FNNERuntimeIREEShaderMapId::GetKernelHash() const
 {
-	FSHA1 HashState;
+	FXxHash64Builder HashState;
 
 	HashState.Update((const uint8*)&ShaderCodeHash, sizeof(ShaderCodeHash));
 	HashState.Update((const uint8*)&FeatureLevel, sizeof(FeatureLevel));
 
-	HashState.Final();
-	HashState.GetHash(&OutHash.Hash[0]);
+	return HashState.Finalize().Hash;
 }
 
 /** 
@@ -120,7 +119,7 @@ void FNNERuntimeIREEShaderType::BeginCompileShader(
 {
 	FShaderCompileJob* NewJob = GShaderCompilingManager->PrepareShaderCompileJob(
 		InShaderMapId, 
-		FShaderCompileJobKey(this, nullptr, PermutationId),
+		FShaderCompileJobKey(this, InPlatform, nullptr, PermutationId),
 		EShaderCompileJobPriority::Normal
 		);
 
@@ -134,13 +133,13 @@ void FNNERuntimeIREEShaderType::BeginCompileShader(
 	NewJob->Input.VirtualSourceFilePath = SourceFilePath;
 	NewJob->Input.EntryPointName = InKernel->GetEntryPoint();
 	NewJob->Input.Environment.IncludeVirtualPathToContentsMap.Add(GeneratedFilePath, InKernel->GetHLSLSource());
-	UE_LOG(LogNNERuntimeIREEShader, Verbose, TEXT("%s"), *InKernel->GetHLSLSource());
+	UE_LOGF(LogNNERuntimeIREEShader, Verbose, "%ls", *InKernel->GetHLSLSource());
 	
 	AddUniformBufferIncludesToEnvironment(NewJob->Input.Environment, InPlatform);
 
 	FShaderCompilerEnvironment& ShaderEnvironment = NewJob->Input.Environment;
 
-	UE_LOG(LogNNERuntimeIREEShader, Verbose, TEXT("			%s"), GetName());
+	UE_LOGF(LogNNERuntimeIREEShader, Verbose, "			%ls", GetName());
 	COOK_STAT(NNERuntimeIREEShaderCookStats::ShadersCompiled++);
 
 	// InKernel->SetupCompileEnvironment(PermutationId, ShaderEnvironment);
@@ -169,7 +168,7 @@ void FNNERuntimeIREEShaderType::BeginCompileShader(
  * @param InCurrentJob - Compile job that was enqueued by BeginCompileShader.
  */
 FShader* FNNERuntimeIREEShaderType::FinishCompileShader(
-	const FSHAHash& InShaderMapHash,
+	uint64 InShaderMapHash,
 	const FShaderCompileJob& InCurrentJob,
 	const FString& InDebugDescription
 	) const
@@ -226,7 +225,7 @@ void FNNERuntimeIREEShaderMap::Compile(
 {
 	if (FPlatformProperties::RequiresCookedData())
 	{
-		UE_LOG(LogNNERuntimeIREEShader, Fatal, TEXT("Trying to compile NNERuntimeIREE shader %s at run-time, which is not supported on consoles!"), *InKernel->GetFriendlyName() );
+		UE_LOGF(LogNNERuntimeIREEShader, Fatal, "Trying to compile NNERuntimeIREE shader %ls at run-time, which is not supported on consoles!", *InKernel->GetFriendlyName() );
 	}
 	else
 	{
@@ -246,7 +245,7 @@ void FNNERuntimeIREEShaderMap::Compile(
 		{
 			// Assign a unique identifier so that shaders from this shader map can be associated with it after a deferred compile
 			CompilingId = FShaderCommonCompileJob::GetNextJobId();
-			UE_LOG(LogNNERuntimeIREEShader, Verbose, TEXT("CompilingId = %p %d"), InKernel, CompilingId);
+			UE_LOGF(LogNNERuntimeIREEShader, Verbose, "CompilingId = %p %d", InKernel, CompilingId);
 			InKernel->AddCompileId(CompilingId);
 
 			// Setup the compilation environment.
@@ -297,13 +296,13 @@ void FNNERuntimeIREEShaderMap::Compile(
 
 					FString Message = FString::Printf(TEXT("%s: Compilation not supported on %s."), *InKernel->GetFriendlyName(), *ShaderFormatName);
 					// InKernel->NotifyCompilationFinished(Message);
-					UE_LOG(LogNNERuntimeIREEShader, Fatal, TEXT("%s"), *Message);
+					UE_LOGF(LogNNERuntimeIREEShader, Fatal, "%ls", *Message);
 				}
 			}
   
 			if (!Kernel)
 			{
-				UE_LOG(LogNNERuntimeIREEShader, Verbose, TEXT("		%u Shaders"), NumShaders);
+				UE_LOGF(LogNNERuntimeIREEShader, Verbose, "		%u Shaders", NumShaders);
 			}
 
 			// Register this shader map in the global NNERuntimeIREE->shadermap map
@@ -335,7 +334,7 @@ void FNNERuntimeIREEShaderMap::Compile(
 	}
 }
 
-FShader* FNNERuntimeIREEShaderMap::ProcessCompilationResultsForSingleJob(FShaderCompileJob& CurrentJob, const FSHAHash& InShaderMapHash)
+FShader* FNNERuntimeIREEShaderMap::ProcessCompilationResultsForSingleJob(FShaderCompileJob& CurrentJob, uint64 InShaderMapHash)
 {
 	check(CurrentJob.Id == CompilingId);
 
@@ -363,8 +362,7 @@ bool FNNERuntimeIREEShaderMap::ProcessCompilationResults(const TArray<FShaderCom
 
 	double StartTime = FPlatformTime::Seconds();
 
-	FSHAHash ShaderMapHash;
-	GetContent()->ShaderMapId.GetKernelHash(ShaderMapHash);
+	uint64 ShaderMapHash = GetContent()->ShaderMapId.GetKernelHash();
 
 	do
 	{
@@ -404,7 +402,7 @@ bool FNNERuntimeIREEShaderMap::IsIREEShaderComplete(const FNNERuntimeIREEResourc
 			{
 				if (!bSilent)
 				{
-					UE_LOG(LogNNERuntimeIREEShader, Warning, TEXT("Incomplete shader %s, missing FNNERuntimeIREEShader %s."), *InKernel->GetFriendlyName(), InShaderType->GetName());
+					UE_LOGF(LogNNERuntimeIREEShader, Warning, "Incomplete shader %ls, missing FNNERuntimeIREEShader %ls.", *InKernel->GetFriendlyName(), InShaderType->GetName());
 				}
 				return false;
 			}
@@ -445,7 +443,7 @@ bool FNNERuntimeIREEShaderMap::IsComplete(const FNNERuntimeIREEResource* InKerne
 
 void FNNERuntimeIREEShaderMap::GetShaderList(TMap<FShaderId, TShaderRef<FShader>>& OutShaders) const
 {
-	GetContent()->GetShaderList(*this, FSHAHash(), OutShaders);
+	GetContent()->GetShaderList(*this, 0u, OutShaders);
 }
 
 void FNNERuntimeIREEShaderMap::GetShaderList(TMap<FHashedName, TShaderRef<FShader>>& OutShaders) const

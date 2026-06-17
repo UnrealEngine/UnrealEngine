@@ -95,8 +95,6 @@ public:
 	TSharedPtr<FUICommandInfo> PlayInSettings;
 	TSharedPtr<FUICommandInfo> PlayInNetworkSettings;
 
-	TArray< TSharedPtr< FUICommandInfo > > PlayInTargetedMobilePreviewDevices;
-
 	/** SIE & PIE controls */
 	TSharedPtr<FUICommandInfo> ResumePlaySession;
 	TSharedPtr<FUICommandInfo> PausePlaySession;
@@ -126,12 +124,6 @@ protected:
 	 * @return	Menu content widget
 	 */
 	static UNREALED_API TSharedRef< SWidget > GeneratePlayMenuContent( TSharedRef<FUICommandList> InCommandList );
-
-	// Add mobile PIE preview device commands
-	UNREALED_API void AddPIEPreviewDeviceCommands();
-
-	// Add mobile PIE preview device actions
-	static UNREALED_API void AddPIEPreviewDeviceActions(const FPlayWorldCommands &Commands, FUICommandList &ActionList);
 };
 
 
@@ -146,6 +138,26 @@ public:
 	 */
 	static UNREALED_API void StartPlayFromHere();
 	static UNREALED_API void StartPlayFromHere(const TOptional<FVector>& Location, const TOptional<FRotator>& Rotation, const TSharedPtr<IAssetViewport>& ActiveLevelViewport);
+
+	enum EPlayFromHereMode
+	{
+		/** Provide value for Location, Rotation */
+		Custom,
+		/** Determines value for Location, Rotation based on click position in viewport */
+		Click,
+		/** Determines values for Location, Rotation based on the selected actor in level */
+		SelectedActor
+	};
+
+	struct FStartPlayFromHereOptions
+	{
+		EPlayFromHereMode Mode = EPlayFromHereMode::Custom;
+		TOptional<FVector> Location;
+		TOptional<FRotator> Rotation;
+		TSharedPtr<IAssetViewport> DestinationSlateViewport;
+	};
+
+	static UNREALED_API bool StartPlayFromHere(const FStartPlayFromHereOptions& InOptions);
 
 	static UNREALED_API void ResumePlaySession_Clicked();
 	static UNREALED_API void PausePlaySession_Clicked();

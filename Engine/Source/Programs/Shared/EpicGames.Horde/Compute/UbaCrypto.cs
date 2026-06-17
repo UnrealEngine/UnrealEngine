@@ -15,10 +15,10 @@ public class UbaCrypto : IDisposable
 {
 	private const int AesBlockSize = 16;
 	private static readonly byte[] s_fixedIvLe = [0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00];
-	
+
 	private readonly ThreadLocal<Aes> _aes;
 	private bool _disposed;
-	
+
 	/// <summary>
 	/// Constructor
 	/// </summary>
@@ -30,7 +30,7 @@ public class UbaCrypto : IDisposable
 		{
 			throw new ArgumentException("Key must be exactly 16 bytes");
 		}
-		
+
 		_aes = new ThreadLocal<Aes>(() =>
 		{
 			Aes aes = Aes.Create();
@@ -40,7 +40,7 @@ public class UbaCrypto : IDisposable
 			return aes;
 		});
 	}
-	
+
 	/// <summary>
 	/// Encrypts the specified data
 	/// </summary>
@@ -50,7 +50,7 @@ public class UbaCrypto : IDisposable
 	/// Only complete 16-byte blocks are encrypted; remaining bytes are left unmodified.
 	/// </returns>
 	public byte[] Encrypt(byte[] data) => Transform(data, encrypt: true);
-	
+
 	/// <summary>
 	/// Decrypts the specified data.
 	/// </summary>
@@ -60,7 +60,7 @@ public class UbaCrypto : IDisposable
 	/// Only complete 16-byte blocks are decrypted; remaining bytes are left unmodified.
 	/// </returns>
 	public byte[] Decrypt(byte[] data) => Transform(data, encrypt: false);
-	
+
 	/// <summary>
 	/// Decrypt/encrypt method ported from C++ UBA
 	/// </summary>
@@ -74,11 +74,11 @@ public class UbaCrypto : IDisposable
 		{
 			return [];
 		}
-		
+
 		// Avoid modifying caller's buffer
 		byte[] buf = (byte[])src.Clone();
 		int size = buf.Length;
-		
+
 		// Messages smaller than one block -> XOR with length and return
 		if (size < AesBlockSize)
 		{
@@ -89,10 +89,10 @@ public class UbaCrypto : IDisposable
 			}
 			return buf;
 		}
-		
+
 		int aligned = size / AesBlockSize * AesBlockSize;
 		int overflow = size - aligned;
-		
+
 		// If encrypting and we have overflowing bytes, XOR them
 		if (overflow > 0 && encrypt)
 		{
@@ -101,14 +101,14 @@ public class UbaCrypto : IDisposable
 				buf[aligned + i] ^= buf[i];
 			}
 		}
-		
+
 		// AES-CBC on the aligned prefix
 		Aes aes = _aes.Value!;
 		byte[] clonedId = (byte[])s_fixedIvLe.Clone();
 		using ICryptoTransform tr = encrypt ? aes.CreateEncryptor(aes.Key, clonedId) : aes.CreateDecryptor(aes.Key, clonedId);
 		byte[] prefix = tr.TransformFinalBlock(buf, 0, aligned);
 		Buffer.BlockCopy(prefix, 0, buf, 0, aligned);
-		
+
 		// If decrypting and we have overflowing bytes, XOR them
 		if (overflow > 0 && !encrypt)
 		{
@@ -117,17 +117,17 @@ public class UbaCrypto : IDisposable
 				buf[aligned + i] ^= buf[i];
 			}
 		}
-		
+
 		return buf;
 	}
-	
+
 	/// <inheritdoc />
 	public void Dispose()
 	{
 		Dispose(true);
 		GC.SuppressFinalize(this);
 	}
-	
+
 	/// <summary>
 	/// Dispose
 	/// </summary>

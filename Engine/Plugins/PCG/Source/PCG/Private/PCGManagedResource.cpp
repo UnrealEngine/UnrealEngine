@@ -7,7 +7,9 @@
 #include "Helpers/PCGActorHelpers.h"
 #include "Helpers/PCGHelpers.h"
 
+#include "Algo/AllOf.h"
 #include "Algo/AnyOf.h"
+#include "Algo/NoneOf.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/InstancedSkinnedMeshComponent.h"
 #include "Components/SplineMeshComponent.h"
@@ -15,12 +17,72 @@
 #include "UObject/Package.h"
 #include "Utils/PCGGeneratedResourcesLogging.h"
 
+#if WITH_EDITOR
+#include "WorldPartition/WorldPartition.h"
+#include "WorldPartition/WorldPartitionHelpers.h"
+#endif
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGManagedResource)
 
 static TAutoConsoleVariable<bool> CVarForceReleaseResourcesOnGenerate(
 	TEXT("pcg.ForceReleaseResourcesOnGenerate"),
 	false,
 	TEXT("Purges all tracked generated resources on generate"));
+
+static TAutoConsoleVariable<bool> CVarLoadManagedActorsForCleanup(
+	TEXT("pcg.LoadManagedActorsForCleanup"),
+	true,
+	TEXT("When enabled unloaded actors will get loaded before clean up"));
+
+bool FPCGMoveResourceParams::Accepts(const UObject* InObject) const
+{
+	if (!InObject) // Never accept nullptrs
+	{
+		return false;
+	}
+	else if (RequiredTags.IsEmpty() && ExcludedTags.IsEmpty()) // Always accept if there are no requirements
+	{
+		return true;
+	}
+	else if (const AActor* Actor = Cast<AActor>(InObject))
+	{
+		auto TestActorTags = [Actor](FName Tag) { return Actor->Tags.Contains(Tag); };
+
+		return (RequiredTags.IsEmpty() || Algo::AllOf(RequiredTags, TestActorTags)) &&
+			(ExcludedTags.IsEmpty() || Algo::NoneOf(ExcludedTags, TestActorTags));
+	}
+	else if (const UActorComponent* Component = Cast<UActorComponent>(InObject))
+	{
+		auto TestComponentTags = [Component](FName Tag) { return Component->ComponentHasTag(Tag); };
+
+		return (RequiredTags.IsEmpty() || Algo::AllOf(RequiredTags, TestComponentTags)) &&
+			(ExcludedTags.IsEmpty() || Algo::NoneOf(ExcludedTags, TestComponentTags));
+	}
+	else
+	{
+		// Unknown object type, assume we accept it.
+		return true;
+	}
+}
+
+bool FPCGMoveResourceParams::Accepts(const FPCGTaggedData& InData) const
+{
+	if (!InData.Data)
+	{
+		return false;
+	}
+	else if (RequiredTags.IsEmpty() && ExcludedTags.IsEmpty())
+	{
+		return true;
+	}
+	else
+	{
+		auto TestDataTags = [&InData](FName Tag) { return InData.Tags.Contains(Tag.ToString()); };
+
+		return (RequiredTags.IsEmpty() || Algo::AllOf(RequiredTags, TestDataTags)) &&
+			(ExcludedTags.IsEmpty() || Algo::NoneOf(ExcludedTags, TestDataTags));
+	}
+}
 
 void UPCGManagedResource::PostApplyToComponent()
 {
@@ -56,6 +118,13 @@ bool UPCGManagedResource::CanBeUsed() const
 #endif
 }
 
+void UPCGManagedResource::MarkAsUsed()
+{
+	ensure(CanBeUsed()); 
+	bIsMarkedUnused = false;
+	Crc = FPCGCrc();
+}
+
 bool UPCGManagedResource::DebugForcePurgeAllResourcesOnGenerate()
 {
 	return CVarForceReleaseResourcesOnGenerate.GetValueOnAnyThread();
@@ -73,6 +142,71 @@ void UPCGManagedResource::ChangeTransientState(EPCGEditorDirtyMode NewEditingMod
 	bIsPreview = (NewEditingMode == EPCGEditorDirtyMode::Preview);
 }
 #endif // WITH_EDITOR
+
+bool UPCGManagedResource::MoveResourceToNewActor(AActor* NewActor, const AActor* ExpectedPreviousOwner)
+{
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	return MoveResourceToNewActor(NewActor);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+}
+
+bool UPCGManagedResource::MoveResource(const FPCGMoveResourceParams& Params)
+{
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	return MoveResourceToNewActor(Params.GetTarget<AActor>(), Params.GetExpectedPreviousOwner<AActor>());
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+}
+
+FPCGManagedActorLoadingScope::FPCGManagedActorLoadingScope()
+{
+#if WITH_EDITOR
+	bShouldLoadActors = ensure(!IsGarbageCollecting()) && CVarLoadManagedActorsForCleanup.GetValueOnAnyThread();
+#endif
+}
+
+FPCGManagedActorLoadingScope::FPCGManagedActorLoadingScope(bool bInShouldLoadActors)
+{
+#if WITH_EDITOR
+	bShouldLoadActors = ensure(!IsGarbageCollecting()) && bInShouldLoadActors;
+#endif
+}
+
+void FPCGManagedActorLoadingScope::AddResources(IPCGGraphExecutionSource* InExecutionSource, const TArray<UPCGManagedResource*>& InManagedResources)
+{
+#if WITH_EDITOR
+	if (!bShouldLoadActors)
+	{
+		return;
+	}
+
+	if (!InExecutionSource || !InExecutionSource->GetExecutionState().GetWorld() || InExecutionSource->GetExecutionState().GetWorld()->IsGameWorld())
+	{
+		return;
+	}
+
+	// @todo_pcg: check that this is valid way of getting WP here
+	UWorldPartition* WorldPartition = FWorldPartitionHelpers::GetWorldPartition(InExecutionSource->GetExecutionState().GetWorld());
+	if (!WorldPartition)
+	{
+		return;
+	}
+
+	for (UPCGManagedResource* ManagedResource : InManagedResources)
+	{
+		if (UPCGManagedActors* ManagedActors = Cast<UPCGManagedActors>(ManagedResource))
+		{
+			for (const TSoftObjectPtr<AActor>& ManagedActor : ManagedActors->GetConstGeneratedActors())
+			{
+				if (const FWorldPartitionActorDescInstance* ActorDescInstance = WorldPartition->GetActorDescInstanceByPath(ManagedActor.ToSoftObjectPath()))
+				{
+					LoadedActors.Add(FWorldPartitionReference(WorldPartition, ActorDescInstance->GetGuid()));
+				}
+			}
+		}
+	}
+#endif // WITH_EDITOR 
+}
+
 
 void UPCGManagedActors::PostEditImport()
 {
@@ -180,14 +314,30 @@ bool UPCGManagedActors::ReleaseIfUnused(TSet<TSoftObjectPtr<AActor>>& OutActorsT
 
 bool UPCGManagedActors::MoveResourceToNewActor(AActor* NewActor)
 {
-	check(NewActor);
-
-	for (TSoftObjectPtr<AActor>& Actor : GeneratedActorsArray)
+	FPCGMoveResourceParams Params
 	{
-		if (!Actor.IsValid())
+		.Target = NewActor
+	};
+
+	return MoveResource(Params);
+}
+
+bool UPCGManagedActors::MoveResource(const FPCGMoveResourceParams& Params)
+{
+	AActor* TargetActor = Params.GetTarget<AActor>();
+	check(TargetActor);
+	bool bMovedResource = false;
+
+	for(int ActorIndex = GeneratedActorsArray.Num() - 1; ActorIndex >=0; --ActorIndex)
+	{
+		TSoftObjectPtr<AActor> Actor = GeneratedActorsArray[ActorIndex];
+
+		if (!Actor.IsValid() || !Params.Accepts(Actor.Get()))
 		{
 			continue;
 		}
+
+		bMovedResource = true;
 
 		const bool bWasAttached = (Actor->GetAttachParentActor() != nullptr);
 
@@ -195,13 +345,13 @@ bool UPCGManagedActors::MoveResourceToNewActor(AActor* NewActor)
 		{
 			Actor->DetachFromActor(FDetachmentTransformRules::KeepWorldTransform);
 			Actor->SetOwner(nullptr);
-			Actor->AttachToActor(NewActor, FAttachmentTransformRules::KeepWorldTransform);
+			Actor->AttachToActor(TargetActor, FAttachmentTransformRules::KeepWorldTransform);
 		}
+
+		GeneratedActorsArray.RemoveAtSwap(ActorIndex);
 	}
 
-	GeneratedActorsArray.Empty();
-
-	return true;
+	return bMovedResource;
 }
 
 void UPCGManagedActors::MarkAsUsed()
@@ -384,6 +534,15 @@ void UPCGManagedComponent::HideComponent()
 	if (GeneratedComponent.IsValid())
 	{
 		GeneratedComponent->UnregisterComponent();
+
+		// If transient on load, hide for PIE
+		if (bMarkedTransientOnLoad)
+		{
+			if (USceneComponent* SceneComponent = Cast<USceneComponent>(GeneratedComponent.Get()))
+			{
+				SceneComponent->bHiddenInGame = true;
+			}
+		}
 	}
 }
 
@@ -392,6 +551,15 @@ void UPCGManagedComponentList::HideComponent(int32 ComponentIndex)
 	if (GeneratedComponents[ComponentIndex].IsValid())
 	{
 		GeneratedComponents[ComponentIndex]->UnregisterComponent();
+
+		// If transient on load, hide for PIE
+		if (bMarkedTransientOnLoad)
+		{
+			if (USceneComponent* SceneComponent = Cast<USceneComponent>(GeneratedComponents[ComponentIndex].Get()))
+			{
+				SceneComponent->bHiddenInGame = true;
+			}
+		}
 	}
 }
 #endif // WITH_EDITOR
@@ -563,7 +731,19 @@ bool UPCGManagedComponentList::ReleaseIfUnused(TSet<TSoftObjectPtr<AActor>>& Out
 
 bool UPCGManagedComponentBase::MoveResourceToNewActor(AActor* NewActor, const AActor* ExpectedPreviousOwner)
 {
-	check(NewActor);
+	FPCGMoveResourceParams Params
+	{
+		.Target = NewActor,
+		.ExpectedPreviousOwner = ExpectedPreviousOwner
+	};
+
+	return MoveResource(Params);
+}
+
+bool UPCGManagedComponentBase::MoveResource(const FPCGMoveResourceParams& Params)
+{
+	AActor* TargetActor = Params.GetTarget<AActor>();
+	check(TargetActor);
 
 	bool bMovedResources = false;
 
@@ -572,7 +752,7 @@ bool UPCGManagedComponentBase::MoveResourceToNewActor(AActor* NewActor, const AA
 	{
 		TSoftObjectPtr<UActorComponent> GeneratedComponent = GeneratedComponents[ComponentIndex];
 
-		if (!GeneratedComponent.IsValid())
+		if (!GeneratedComponent.IsValid() || !Params.Accepts(GeneratedComponent.Get()))
 		{
 			continue;
 		}
@@ -580,40 +760,39 @@ bool UPCGManagedComponentBase::MoveResourceToNewActor(AActor* NewActor, const AA
 		TObjectPtr<AActor> OldOwner = GeneratedComponent->GetOwner();
 		check(OldOwner);
 
-		// Prevent moving of components on external (or spawned) actors
-		if (ExpectedPreviousOwner && OldOwner != ExpectedPreviousOwner)
+		// Prevent moving of components on external (or spawned) actors, but still transfer resource
+		if (!Params.ExpectedPreviousOwner || OldOwner == Params.ExpectedPreviousOwner)
 		{
-			continue;
-		}
+			bool bDetached = false;
+			bool bAttached = false;
 
-		bool bDetached = false;
-		bool bAttached = false;
+			GeneratedComponent->UnregisterComponent();
 
-		GeneratedComponent->UnregisterComponent();
+			// Need to change owner first to avoid that the PCG Component will react to this component changes.
+			GeneratedComponent->Rename(nullptr, TargetActor);
 
-		// Need to change owner first to avoid that the PCG Component will react to this component changes.
-		GeneratedComponent->Rename(nullptr, NewActor);
-
-		// Check if it is a scene component, and if so, use its method to attach/detach to root component
-		if (TObjectPtr<USceneComponent> GeneratedSceneComponent = Cast<USceneComponent>(GeneratedComponent.Get()))
-		{
-			GeneratedSceneComponent->DetachFromComponent(FDetachmentTransformRules::KeepWorldTransform);
-			bDetached = true;
-			bAttached = GeneratedSceneComponent->AttachToComponent(NewActor->GetRootComponent(), FAttachmentTransformRules::KeepWorldTransform);
-		}
-
-		// Otherwise use the default one.
-		if (!bAttached)
-		{
-			if (!bDetached)
+			// Check if it is a scene component, and if so, use its method to attach/detach to root component
+			if (TObjectPtr<USceneComponent> GeneratedSceneComponent = Cast<USceneComponent>(GeneratedComponent.Get()))
 			{
-				OldOwner->RemoveInstanceComponent(GeneratedComponent.Get());
+				GeneratedSceneComponent->DetachFromComponent(FDetachmentTransformRules::KeepWorldTransform);
+				bDetached = true;
+				bAttached = GeneratedSceneComponent->AttachToComponent(TargetActor->GetRootComponent(), FAttachmentTransformRules::KeepWorldTransform);
 			}
 
-			NewActor->AddInstanceComponent(GeneratedComponent.Get());
+			// Otherwise use the default one.
+			if (!bAttached)
+			{
+				if (!bDetached)
+				{
+					OldOwner->RemoveInstanceComponent(GeneratedComponent.Get());
+				}
+
+				TargetActor->AddInstanceComponent(GeneratedComponent.Get());
+			}
+
+			GeneratedComponent->RegisterComponent();
 		}
 
-		GeneratedComponent->RegisterComponent();
 		ForgetComponent(ComponentIndex);
 		bMovedResources = true;
 	}
@@ -818,6 +997,10 @@ void UPCGManagedISMComponent::MarkAsUsed()
 		return;
 	}
 
+	DataCrc = FPCGCrc();
+	DataCrcReuseCount = INDEX_NONE;
+	CrcReuseCount = INDEX_NONE;
+
 	if (UInstancedStaticMeshComponent* ISMC = GetComponent())
 	{
 		const bool bHasPreviousRootLocation = bHasRootLocation;
@@ -850,6 +1033,9 @@ void UPCGManagedISMComponent::MarkAsUsed()
 void UPCGManagedISMComponent::MarkAsReused()
 {
 	Super::MarkAsReused();
+
+	CrcReuseCount = INDEX_NONE;
+	DataCrcReuseCount = INDEX_NONE;
 
 	if (UInstancedStaticMeshComponent* ISMC = GetComponent())
 	{
@@ -1032,13 +1218,50 @@ void UPCGManagedISKMComponent::SetComponent(UInstancedSkinnedMeshComponent* InCo
 	GeneratedComponent = InComponent;
 }
 
+void UPCGManagedSplineMeshComponent::PostLoad()
+{
+	Super::PostLoad();
+
+	// Cache raw ptr
+	CacheAndGetComponent();
+}
+
+void UPCGManagedSplineMeshComponent::ForgetComponent()
+{
+	Super::ForgetComponent();
+	CachedGeneratedComponent.Reset();
+}
+
 USplineMeshComponent* UPCGManagedSplineMeshComponent::GetComponent() const
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGManagedSplineMeshComponent::GetComponent);
-	return Cast<USplineMeshComponent>(GeneratedComponent.Get());
+	// Read first, if it is cached, return it.
+	{
+		PCG::TSharedScopeLock ReadLock(CachedLock);
+		if (USplineMeshComponent* GeneratedComponentPtr = CachedGeneratedComponent.Get())
+		{
+			return GeneratedComponentPtr;
+		}
+	}
+	
+	// Otherwise, lock on write, check again and cache it if needed.
+	return CacheAndGetComponent();
 }
 
 void UPCGManagedSplineMeshComponent::SetComponent(USplineMeshComponent* InComponent)
 {
 	GeneratedComponent = InComponent;
+	CachedGeneratedComponent = InComponent;
+}
+
+USplineMeshComponent* UPCGManagedSplineMeshComponent::CacheAndGetComponent() const
+{
+	PCG::TUniqueScopeLock WriteLock(CachedLock);
+	USplineMeshComponent* GeneratedComponentPtr = CachedGeneratedComponent.Get();
+	if (!GeneratedComponentPtr)
+	{
+		GeneratedComponentPtr = Cast<USplineMeshComponent>(GeneratedComponent.Get());
+		CachedGeneratedComponent = GeneratedComponentPtr;
+	}
+		
+	return GeneratedComponentPtr;
 }

@@ -14,6 +14,8 @@ struct FActiveSound;
 struct FSoundParseParameters;
 struct FWaveInstance;
 
+DECLARE_TS_MULTICAST_DELEGATE_TwoParams(FOnDialogueSoundWaveProxyParsed, const FActiveSound&, const UDialogueSoundWaveProxy*);
+
 /**
  Sound node that contains a reference to the dialogue table to pull from and be played
 */
@@ -36,6 +38,10 @@ public:
 
 	// Subtitles need to be able to grab the UDialogueSoundWaveProxy to for localized text and duration.
 	ENGINE_API const UDialogueSoundWaveProxy* GetContextualDialogueSoundWaveProxy() const;
+
+	// Fired on the audio thread the first time ParseNodes resolves a valid proxy for a given active sound.
+	// Listeners can use this to queue subtitles only for dialogue waves that are actually playing.
+	static ENGINE_API FOnDialogueSoundWaveProxyParsed OnDialogueSoundWaveProxyParsed;
 
 	//~ Begin USoundNode Interface
 	virtual int32 GetMaxChildNodes() const override;

@@ -5,6 +5,7 @@
 
 namespace Chaos
 {
+
 	namespace Private
 	{
 		FPBDCollisionConstraintPtr FCollisionContextAllocator::CreateConstraint(
@@ -93,15 +94,14 @@ namespace Chaos
 
 		void FCollisionConstraintAllocator::ProcessNewNonCcdConstraints(const TArray<FPBDCollisionConstraint*>& NewConstraints, TArray<FPBDCollisionConstraint*>& AllCCDConstraints)
 		{
-			int32 NumTasks = !!GSingleThreadedPhysics ? 1 : FMath::Min(FTaskGraphInterface::Get().GetNumWorkerThreads(), Chaos::MaxNumWorkers);
-			NumTasks = FMath::Max(FMath::Min(NumTasks, NewConstraints.Num()), 1);
-
 			const int32 NumConstraints = NewConstraints.Num();
-			const int32 ConstraintByTask = FMath::Max(FMath::DivideAndRoundUp(NumConstraints, NumTasks), 1);
-			const int32 NumBatches = FMath::DivideAndRoundUp(NumConstraints, ConstraintByTask);
 
-			if (Chaos::ShouldExecuteTasksInParallel(NumBatches))
+			if (Chaos::ShouldExecuteTasks(NumConstraints))
 			{
+				const int32 NumTasks = FMath::Max(FMath::Min(FTaskGraphInterface::Get().GetNumWorkerThreads(), Chaos::MaxNumWorkers), 1);
+				const int32 ConstraintByTask = FMath::Max(FMath::DivideAndRoundUp(NumConstraints, NumTasks), CollisionSmallBatchSize);
+				const int32 NumBatches = FMath::DivideAndRoundUp(NumConstraints, ConstraintByTask);
+
 				TArray<UE::Tasks::FTask> PendingTasks;
 				PendingTasks.Reserve(NumBatches);
 
@@ -112,7 +112,7 @@ namespace Chaos
 				{
 					const int32 StartIndex = BatchIndex * ConstraintByTask;
 					int32 EndIndex = (BatchIndex + 1) * ConstraintByTask;
-					EndIndex = BatchIndex == NumBatches - 1 ? FMath::Min(NumConstraints, EndIndex) : EndIndex;
+					EndIndex = FMath::Min(NumConstraints, EndIndex);
 
 					TArray<FPBDCollisionConstraint*>& CCDConstraints = CCDConstraintsBatch[BatchIndex];
 
@@ -159,15 +159,17 @@ namespace Chaos
 
 		void FCollisionConstraintAllocator::ProcessNewCcdConstraints()
 		{
-			int32 NumTasks = !!GSingleThreadedPhysics ? 1 : FMath::Min(FTaskGraphInterface::Get().GetNumWorkerThreads(), Chaos::MaxNumWorkers);
-			NumTasks = FMath::Max(FMath::Min(NumTasks, ActiveCCDConstraints.Num()), 1);
 
+			
 			const int32 NumConstraints = ActiveCCDConstraints.Num();
-			const int32 ConstraintByTask = FMath::Max(FMath::DivideAndRoundUp(NumConstraints, NumTasks), 1);
-			const int32 NumBatches = FMath::DivideAndRoundUp(NumConstraints, ConstraintByTask);
+			
 
-			if (Chaos::ShouldExecuteTasksInParallel(NumBatches))
+			if (Chaos::ShouldExecuteTasks(NumConstraints))
 			{
+				const int32 NumTasks = FMath::Max(FMath::Min(FTaskGraphInterface::Get().GetNumWorkerThreads(), Chaos::MaxNumWorkers), 1);
+				const int32 ConstraintByTask = FMath::Max(FMath::DivideAndRoundUp(NumConstraints, NumTasks), CollisionSmallBatchSize);
+				const int32 NumBatches = FMath::DivideAndRoundUp(NumConstraints, ConstraintByTask);
+
 				TArray<UE::Tasks::FTask> PendingTasks;
 				PendingTasks.Reserve(NumBatches);
 
@@ -221,8 +223,16 @@ namespace Chaos
 
 		void FCollisionConstraintAllocator::ProcessNewItems()
 		{
-			if (Chaos::ShouldExecuteTasksInParallel(2))
+
+			
+			const int32 NumConstraints = ContextAllocators.IsEmpty() ? 0 : ContextAllocators[0]->NewActiveConstraints.Num();
+			
+			if (Chaos::ShouldExecuteTasks(NumConstraints))
 			{
+				const int32 NumTasks = FMath::Max(FMath::Min(FTaskGraphInterface::Get().GetNumWorkerThreads(), Chaos::MaxNumWorkers), 1);
+				const int32 ConstraintByTask = FMath::Max(FMath::DivideAndRoundUp(NumConstraints, NumTasks), CollisionSmallBatchSize);
+				const int32 NumBatches = FMath::DivideAndRoundUp(NumConstraints, ConstraintByTask);
+
 				UE::Tasks::FTask PendingTask = UE::Tasks::Launch(UE_SOURCE_LOCATION, [this] 
 				{
 					ProcessNewMidPhases();

@@ -13,6 +13,11 @@
 #include "MassEntityTrace.h"
 #include "MassProcessingContext.h"
 #include "Misc/StringOutputDevice.h"
+#include "MassProcessingQueue.h"
+#include "ObjectTraceDefines.h"
+#if OBJECT_TRACE_ENABLED
+#include "ObjectTrace.h"
+#endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MassProcessingPhaseManager)
 
@@ -25,16 +30,18 @@ namespace UE::Mass::Tweakables
 {
 	bool bFullyParallel = MASS_DO_PARALLEL;
 	bool bMakePrePhysicsTickFunctionHighPriority = true;
+	bool bUseProcessingQueue = true;
 
 	FAutoConsoleVariableRef CVars[] = {
 		{TEXT("mass.FullyParallel"), bFullyParallel, TEXT("Enables mass processing distribution to all available thread (via the task graph)")},
 		{TEXT("mass.MakePrePhysicsTickFunctionHighPriority"), bMakePrePhysicsTickFunctionHighPriority, TEXT("Whether to make the PrePhysics tick function high priority - can minimise GameThread waits by starting parallel work as soon as possible")},
+		{TEXT("mass.UseProcessingQueue"), bUseProcessingQueue, TEXT("Enable MassProcessingQueue for executing processing phases.")},
 	};
-}
+} // namespace UE::Mass::Tweakables
 
 namespace UE::Mass::Private
 {
-	ETickingGroup PhaseToTickingGroup[int(EMassProcessingPhase::MAX)]
+	ETickingGroup PhaseToTickingGroup[static_cast<int32>(EMassProcessingPhase::MAX)]
 	{
 		ETickingGroup::TG_PrePhysics, // EMassProcessingPhase::PrePhysics
 		ETickingGroup::TG_StartPhysics, // EMassProcessingPhase::StartPhysics
@@ -43,7 +50,7 @@ namespace UE::Mass::Private
 		ETickingGroup::TG_PostPhysics,	// EMassProcessingPhase::PostPhysics
 		ETickingGroup::TG_LastDemotable, // EMassProcessingPhase::FrameEnd
 	};
-} // UE::Mass::Private
+} // namespace UE::Mass::Private
 
 //----------------------------------------------------------------------//
 //  FMassProcessingPhase
@@ -79,20 +86,44 @@ void FMassProcessingPhase::ExecuteTick(float DeltaTime, ELevelTick TickType, ENa
 	
 	FMassEntityManager& EntityManager = PhaseManager->GetEntityManagerRef();
 
-	bIsDuringMassProcessing = true;
+	bIsDuringMassProcessing = true;	
 
-	if (bRunInParallelMode && PhaseManager->IsPaused() == false)
+	if (UE::Mass::Tweakables::bUseProcessingQueue && PhaseManager->IsPaused() == false)
+	{
+		ObserversLockPtr = EntityManager.GetOrMakeObserversLock().ToSharedPtr();
+		FMassProcessingContext Context(EntityManager, DeltaTime);
+		auto OnProcessingDone = [this, DeltaTime]()
+			{
+				OnParallelExecutionDone(DeltaTime);
+			};
+		auto OnPreCommandFlush = [this]()
+			{
+				bIsDuringMassProcessing = false;
+				ObserversLockPtr = nullptr;
+			};
+		ProcessingQueue.Execute(MoveTemp(Context), OnProcessingDone, CurrentThread, OnPreCommandFlush);
+		ObserversLockPtr = nullptr;
+	}
+	else if (bRunInParallelMode && PhaseManager->IsPaused() == false)
 	{
 		bool bWorkRequested = false;
 		if (PhaseProcessor->IsEmpty() == false)
 		{
+			ObserversLockPtr = EntityManager.GetOrMakeObserversLock().ToSharedPtr();
 			FMassProcessingContext Context(EntityManager, DeltaTime);
-			const FGraphEventRef PipelineCompletionEvent = UE::Mass::Executor::TriggerParallelTasks(*PhaseProcessor, MoveTemp(Context), [this, DeltaTime]()
+
+			auto OnProcessingDone = [this, DeltaTime]()
 				{
 					OnParallelExecutionDone(DeltaTime);
-				}
-				, CurrentThread);
+				};
 
+			auto OnPreCommandFlush = [this]()
+				{
+					ObserversLockPtr = nullptr;
+				};
+
+			const FGraphEventRef PipelineCompletionEvent = UE::Mass::Executor::TriggerParallelTasks(*PhaseProcessor, MoveTemp(Context), 
+				OnProcessingDone, CurrentThread, OnPreCommandFlush);
 			if (PipelineCompletionEvent.IsValid())
 			{
 				MyCompletionGraphEvent->DontCompleteUntil(PipelineCompletionEvent);
@@ -101,6 +132,7 @@ void FMassProcessingPhase::ExecuteTick(float DeltaTime, ELevelTick TickType, ENa
 		}
 		if (bWorkRequested == false)
 		{
+			ObserversLockPtr = nullptr;
 			OnParallelExecutionDone(DeltaTime);
 		}
 	}
@@ -108,25 +140,31 @@ void FMassProcessingPhase::ExecuteTick(float DeltaTime, ELevelTick TickType, ENa
 	{
 		if (PhaseManager->IsPaused() == false)
 		{
+			ObserversLockPtr = EntityManager.GetOrMakeObserversLock().ToSharedPtr();
 			// note that it's important to create the processing context in this scope
 			// so that it wraps up its destruction before we call OnPhaseEnd, which in turn will cause
 			// the main EntityManager's command buffer to flush
 			FMassProcessingContext Context(EntityManager, DeltaTime);
 			UE::Mass::Executor::Run(*PhaseProcessor, Context);
+			
+			// release the observer lock before the FMassProcessingContext is destroyed and commands are flushed
+			ObserversLockPtr = nullptr;
+
 		}
 
+		bIsDuringMassProcessing = false;
 		{
 			LLM_SCOPE_BYNAME(TEXT("Mass/PhaseEndDelegate"));
 			OnPhaseEnd.Broadcast(DeltaTime);
 		}
 		PhaseManager->OnPhaseEnd(*this);
-		bIsDuringMassProcessing = false;
 	}
 }
 
 void FMassProcessingPhase::OnParallelExecutionDone(const float DeltaTime)
 {
 	bIsDuringMassProcessing = false;
+	ObserversLockPtr = nullptr;
 	{
 		LLM_SCOPE_BYNAME(TEXT("Mass/PhaseEndDelegate"));
 		OnPhaseEnd.Broadcast(DeltaTime);
@@ -265,9 +303,9 @@ void FMassProcessingPhaseManager::Initialize(UObject& InOwner, TConstArrayView<F
 	ProcessorExecutionFlags = UE::Mass::Utils::DetermineProcessorExecutionFlags(World, ProcessorExecutionFlags);
 	const uint8 SupportedTickTypes = UE::Mass::Utils::DetermineProcessorSupportedTickTypes(World);
 
-	for (int PhaseAsInt = 0; PhaseAsInt < int(EMassProcessingPhase::MAX); ++PhaseAsInt)
+	for (int32 PhaseAsInt = 0; PhaseAsInt < static_cast<int32>(EMassProcessingPhase::MAX); ++PhaseAsInt)
 	{		
-		const EMassProcessingPhase Phase = EMassProcessingPhase(PhaseAsInt);
+		const EMassProcessingPhase Phase = static_cast<EMassProcessingPhase>(PhaseAsInt);
 		FMassProcessingPhase& ProcessingPhase = ProcessingPhases[PhaseAsInt];
 
 		UMassCompositeProcessor* PhaseProcessor = NewObject<UMassCompositeProcessor>(&InOwner, UMassCompositeProcessor::StaticClass()
@@ -289,6 +327,8 @@ void FMassProcessingPhaseManager::Initialize(UObject& InOwner, TConstArrayView<F
 	}
 
 	bIsAllowedToTick = true;
+
+	UE_LOGF(LogMass, Log, "FMassProcessingPhaseManager::Initialize complete. bUseProcessingQueue=%ls", UE::Mass::Tweakables::bUseProcessingQueue ? TEXT("true") : TEXT("false"));
 }
 
 void FMassProcessingPhaseManager::Deinitialize()
@@ -324,7 +364,7 @@ const FGraphEventRef& FMassProcessingPhaseManager::TriggerPhase(const EMassProce
 
 	if (bIsAllowedToTick)
 	{
-		ProcessingPhases[(int)Phase].ExecuteTick(DeltaTime, LEVELTICK_All, CurrentThread, MyCompletionGraphEvent);
+		ProcessingPhases[static_cast<int32>(Phase)].ExecuteTick(DeltaTime, LEVELTICK_All, CurrentThread, MyCompletionGraphEvent);
 	}
 
 	return MyCompletionGraphEvent;
@@ -502,7 +542,7 @@ void FMassProcessingPhaseManager::OnPhaseStart(FMassProcessingPhase& Phase)
 	ensure(CurrentPhase == EMassProcessingPhase::MAX);
 	CurrentPhase = Phase.Phase;
 
-	const int32 PhaseAsInt = int32(Phase.Phase);
+	const int32 PhaseAsInt = static_cast<int32>(Phase.Phase);
 
 	// The VERY FIRST thing we do in the first phase is to change the Pause state if needed.
 	// This way any code that depends on knowing the pause state (if any) gets consistent results.
@@ -532,6 +572,10 @@ void FMassProcessingPhaseManager::OnPhaseStart(FMassProcessingPhase& Phase)
 		HandlePendingDynamicProcessorOperations(PhaseAsInt);
 	}
 
+#if OBJECT_TRACE_ENABLED
+	UE_TRACE_MASS_SET_RECORDING_TIME(FObjectTrace::GetWorldElapsedTime(EntityManager->GetWorld()))
+#endif
+
 	UE_TRACE_MASS_PHASE_BEGIN(PhaseAsInt)
 
 	if (Owner.IsValid()
@@ -556,6 +600,18 @@ void FMassProcessingPhaseManager::OnPhaseStart(FMassProcessingPhase& Phase)
 			Configurator.Configure(DynamicProcessors, RemovedDynamicProcessors, ProcessorExecutionFlags, EntityManager.ToSharedRef(), GraphBuildState.LastResult);
 
 			GraphBuildState.bInitialized = true;
+
+			if (UE::Mass::Tweakables::bUseProcessingQueue)
+			{
+				UE::Mass::FProcessingQueue& PhaseQueue = ProcessingPhases[PhaseAsInt].ProcessingQueue;
+				TConstArrayView<UMassProcessor*> Processors = PhaseProcessor->GetChildProcessorsView();
+				UE_LOGF(LogMass, Log, "FMassProcessingPhaseManager::OnPhaseStart SetProcessors: Phase=%d ProcessorCount=%d", PhaseAsInt, Processors.Num());
+				for (int32 i = 0; i < Processors.Num(); ++i)
+				{
+					UE_LOGF(LogMass, Log, "  [%d] %ls", i, Processors[i] ? *Processors[i]->GetName() : TEXT("null"));
+				}
+				PhaseQueue.SetProcessors(Processors);
+			}
 
 #if WITH_MASSENTITY_DEBUG
 			UObject* OwnerPtr = Owner.Get();
@@ -609,7 +665,7 @@ void FMassProcessingPhaseManager::RegisterDynamicProcessor(UMassProcessor& Proce
 	if (ensureMsgf(Processor.GetProcessingPhase() != EMassProcessingPhase::MAX
 		, TEXT("%hs, Misconfigured processor %s, marked as ProcessingPhase == MAX"), __FUNCTION__, *Processor.GetName()))
 	{
-		PendingDynamicProcessors[int32(Processor.GetProcessingPhase())].Enqueue(&Processor, EDynamicProcessorOperationType::Add);
+		PendingDynamicProcessors[static_cast<int32>(Processor.GetProcessingPhase())].Enqueue(&Processor, EDynamicProcessorOperationType::Add);
 	}
 }
 
@@ -629,7 +685,7 @@ void FMassProcessingPhaseManager::UnregisterDynamicProcessor(UMassProcessor& Pro
 	if (ensureMsgf(Processor.GetProcessingPhase() != EMassProcessingPhase::MAX
 		, TEXT("%hs, Misconfigured processor %s, marked as ProcessingPhase == MAX"), __FUNCTION__, *Processor.GetName()))
 	{
-		PendingDynamicProcessors[int32(Processor.GetProcessingPhase())].Enqueue(&Processor, EDynamicProcessorOperationType::Remove);
+		PendingDynamicProcessors[static_cast<int32>(Processor.GetProcessingPhase())].Enqueue(&Processor, EDynamicProcessorOperationType::Remove);
 	}
 }
 
@@ -639,7 +695,7 @@ void FMassProcessingPhaseManager::UnregisterDynamicProcessorInternal(TNotNull<UM
 	if (DynamicProcessors.Find(Processor, Index))
 	{
 		DynamicProcessors.RemoveAtSwap(Index, 1, EAllowShrinking::No);
-		ProcessingGraphBuildStates[int32(Processor->GetProcessingPhase())].bProcessorsNeedRebuild = true;
+		ProcessingGraphBuildStates[static_cast<int32>(Processor->GetProcessingPhase())].bProcessorsNeedRebuild = true;
 
 		// it's possible that the given dynamic processor is a part of processing graph at the moment
 		// we need to store the information about its removal and use it when rebuilding the graph next time around.

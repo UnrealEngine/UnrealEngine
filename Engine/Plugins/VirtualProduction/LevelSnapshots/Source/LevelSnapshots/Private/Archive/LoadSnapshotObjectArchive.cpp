@@ -41,7 +41,7 @@ void UE::LevelSnapshots::Private::FLoadSnapshotObjectArchive::ApplyToSnapshotWor
 	FProcessObjectDependency ProcessObjectDependency,
 	const FString& InLocalisationNamespace)
 {
-	UE_LOG(LogLevelSnapshots, Verbose, TEXT("Loading snapshot object %s (class %s)"), *InObjectToRestore->GetPathName(), *InObjectToRestore->GetClass()->GetPathName());
+	UE_LOGF(LogLevelSnapshots, Verbose, "Loading snapshot object %ls (class %ls)", *InObjectToRestore->GetPathName(), *InObjectToRestore->GetClass()->GetPathName());
 	
 	FLoadSnapshotObjectArchive Archive(InObjectData, InSharedData, InObjectToRestore, ProcessObjectDependency, Cache);
 #if USE_STABLE_LOCALIZATION_KEYS
@@ -69,6 +69,6 @@ UE::LevelSnapshots::Private::FLoadSnapshotObjectArchive::FLoadSnapshotObjectArch
 	, Cache(Cache)
 {
 #if UE_BUILD_DEBUG
-	UE_LOG(LogLevelSnapshots, VeryVerbose, TEXT("FLoadSnapshotObjectArchive: %s (%s)"), *InSerializedObject->GetPathName(), *InSerializedObject->GetClass()->GetPathName());
+	UE_LOGF(LogLevelSnapshots, VeryVerbose, "FLoadSnapshotObjectArchive: %ls (%ls)", *InSerializedObject->GetPathName(), *InSerializedObject->GetClass()->GetPathName());
 #endif
 }

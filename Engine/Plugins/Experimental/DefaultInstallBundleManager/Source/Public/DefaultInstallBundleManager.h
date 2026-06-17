@@ -156,6 +156,7 @@ protected:
 		TArray<TPair<FString, FPakMountOptions>> ContentPaths;
 		TArray<FString> AdditionalRootDirs;
 		FString ProjectName;
+		int32 PakOrder = INDEX_NONE;
 		bool bContainsChunks = false;
 	};
 
@@ -337,7 +338,7 @@ protected:
 	{
 		TMap<FName, TArray<FInstallBundleSourceType>> BundlesToEvictFromSourcesMap;
 
-		virtual ~FCacheEvictionRequestor() {}
+		virtual ~FCacheEvictionRequestor() = default;
 
 		virtual FString GetEvictionRequestorName() const = 0;
 		virtual ECacheEvictionRequestorType GetEvictionRequestorType() const = 0;
@@ -379,14 +380,14 @@ protected:
 	struct FContentRequest : FCacheEvictionRequestor
 	{
 		~FContentRequest();
-
+		
+		int32 iStep = INDEX_NONE;
 		EContentRequestStepResult StepResult = EContentRequestStepResult::Done;
 		TArray<EContentRequestState> Steps;
-		int32 iStep = INDEX_NONE;
 		TStaticArray<int32, EContentRequestBatch::Count> iOnCanceledStep{ InPlace, INDEX_NONE };
 
-		TArray<EBundlePrereqs> Prereqs;
 		int32 iPrereq = INDEX_NONE;
+		TArray<EBundlePrereqs> Prereqs;
 		FDelegateHandle CheckLastestClientDelegateHandle;
 
 		EInstallBundleRequestFlags Flags = EInstallBundleRequestFlags::None;
@@ -398,12 +399,12 @@ protected:
 		bool bFinishWhenCanceled = true;  // Whether to run cleanup and callback when canceled
 		bool bDidCacheHintRequested = false; // Whether this request hinted to the bundle caches that the bundle was requested
 		bool bContentWasInstalled = false;
-		EInstallBundleResult Result = EInstallBundleResult::OK;
-
 		FName BundleName;
 
-		TMap<FInstallBundleSourceType, EInstallBundlePauseFlags> SourcePauseFlags;
+		EInstallBundleResult Result = EInstallBundleResult::OK;
+
 		EInstallBundlePauseFlags LastSentPauseFlags = EInstallBundlePauseFlags::None;
+		TMap<FInstallBundleSourceType, EInstallBundlePauseFlags> SourcePauseFlags;
 		bool bForcePauseCallback = false;
 
 		EInstallBundleCacheReserveResult LastCacheReserveResult = EInstallBundleCacheReserveResult::Success;
@@ -568,7 +569,7 @@ protected:
 
 	UE_API void MountPaks(FContentRequestRef Request);
 
-	static UE_API bool MountPaksInList(TArrayView<TPair<FString, FPakMountOptions>> Paths, TValueOrError<void, UE::UnifiedError::FError>& OutResult, ELogVerbosity::Type LogVerbosityOverride);
+	static UE_API bool MountPaksInList(TArrayView<TPair<FString, FPakMountOptions>> Paths, TValueOrError<void, UE::UnifiedError::FError>& OutResult, ELogVerbosity::Type LogVerbosityOverride, const int32 PakOrder = INDEX_NONE);
 
 	UE_API void UnmountPaks(FContentReleaseRequestRef Request);
 
@@ -664,6 +665,8 @@ public:
 	UE_API virtual FDelegateHandle GetInstallState(TArrayView<const FName> BundleNames, bool bAddDependencies, FInstallBundleGetInstallStateDelegate Callback, FName RequestTag = NAME_None) override;
 
 	UE_API virtual TValueOrError<FInstallBundleCombinedInstallState, EInstallBundleResult> GetInstallStateSynchronous(TArrayView<const FName> BundleNames, bool bAddDependencies) const override;
+	UE_API virtual EInstallBundleResult GetAllMountedBundles(TArray<FName>& OutBundleNames) const override;
+	UE_API virtual EInstallBundleResult GetAllBundlesWithState(EInstallBundleInstallState InstallState, TArray<FName>& OutBundleNames) const override;
 
 	UE_API virtual void CancelAllGetInstallStateRequestsForTag(FName RequestTag) override;
 	UE_API virtual void CancelAllGetInstallStateRequests(FDelegateHandle Handle) override;
@@ -694,6 +697,7 @@ public:
 	UE_API virtual EInstallBundleRequestFlags GetModifyableContentRequestFlags() const override;
 	UE_API virtual void UpdateContentRequestFlags(TArrayView<const FName> BundleNames, EInstallBundleRequestFlags AddFlags, EInstallBundleRequestFlags RemoveFlags) override;
 	UE_API virtual void SetCellularPreference(int32 Value) override;
+	UE_API virtual void SetLimitedDataPreference(int32 Value) override;
 
 	UE_API virtual void SetCacheSize(FName CacheName, uint64 CacheSize) override;
 
@@ -831,10 +835,14 @@ protected:
 
 protected:
 	// Analytics
-	TSharedPtr<IAnalyticsProviderET> AnalyticsProvider;
+	TSharedPtr<IAnalyticsProviderET> AnalyticsProvider;	// use SetAnalyticsProvider() to update!
 	TSharedRef<InstallBundleUtil::FContentRequestStatsMap> StatsMap;
 	TMap<FName, FBundleRequestCompleteInfo> BundleRequestCompleteInfoMap;	// BundleName as key
 	TMap<FName, TArray<FInstallBundleChunkDownloadInfo> > ChunkDownloadInfoMap;	// BundleName as key
+
+	// Only to be called on the game thread, updates already initialized bundles with the new analytics provider,
+	// and sets the new provider internally.
+	UE_API void SetAnalyticsProvider(TSharedPtr<IAnalyticsProviderET> NewAnalyticsProvider);
 };
 
 

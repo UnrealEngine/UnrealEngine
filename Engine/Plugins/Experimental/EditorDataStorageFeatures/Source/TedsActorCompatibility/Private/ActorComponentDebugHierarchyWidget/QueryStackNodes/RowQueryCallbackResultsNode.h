@@ -21,10 +21,15 @@ namespace UE::Editor::DataStorage::QueryStack
 	public:
 		using EmitRowFn = TFunctionRef<void(TArrayView<const RowHandle>)>;
 		using CallbackFn = TFunction<void(IDirectQueryContext&, TArrayView<const RowHandle>, EmitRowFn EmitRows)>;
+		
 		FRowQueryCallbackResultsNode(
 			ICoreProvider& Storage,
 			TSharedPtr<IQueryNode> InQueryNode,
-			ESyncFlags SyncFlags,
+			CallbackFn InCallback);
+		FRowQueryCallbackResultsNode(
+			ICoreProvider& Storage,
+			TSharedPtr<IQueryNode> InQueryNode,
+			ESyncActions SyncAction,
 			CallbackFn InCallback);
 	
 	protected:

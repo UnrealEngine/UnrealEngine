@@ -34,7 +34,7 @@ namespace UE::Chaos::ClothAsset
 		friend class FSKMClothingSimulation;
 
 		FSKMClothingSimulationContext() : IClothingSimulationContext() {}
-		virtual ~FSKMClothingSimulationContext() override {}
+		virtual ~FSKMClothingSimulationContext() override = default;
 
 		/** Simulation timestep. */
 		float DeltaTime = 0.f;
@@ -100,7 +100,6 @@ namespace UE::Chaos::ClothAsset
 
 		virtual void AddExternalCollisions(const FClothCollisionData& Data) override;
 		virtual void ClearExternalCollisions() override;
-		virtual void GetCollisions(FClothCollisionData& OutCollisions, bool bIncludeExternal = true) const override;
 		virtual int32 GetNumCloths() const override { return ClothSimulationProxy.IsValid() ? ClothSimulationProxy->GetNumCloths() : 0; }
 		virtual int32 GetNumKinematicParticles() const override { return ClothSimulationProxy.IsValid() ? ClothSimulationProxy->GetNumKinematicParticles() : 0; }
 		virtual int32 GetNumDynamicParticles() const override { return ClothSimulationProxy.IsValid() ? ClothSimulationProxy->GetNumDynamicParticles() : 0; }
@@ -117,8 +116,9 @@ namespace UE::Chaos::ClothAsset
 			return *CollisionSources;
 		}
 		virtual TArray<const UChaosClothAssetBase*> GetAssets() const override;
+		virtual TSharedPtr<const FChaosClothSimulationModel> GetActiveClothSimulationModel(const UChaosClothAssetBase* Asset, int32 ModelIndex) const override;
 		virtual int32 GetSimulationGroupId(const UChaosClothAssetBase* Asset, int32 ModelIndex) const override;
-
+		virtual int32 GetNextLinkedSimulationGroupId(int32 PrevSimulationGroupId) const override;
 		virtual const FReferenceSkeleton* GetReferenceSkeleton() const override;
 		virtual EClothingTeleportMode GetClothTeleportMode() const override;
 		virtual bool IsSimulationEnabled() const override;
@@ -135,6 +135,7 @@ namespace UE::Chaos::ClothAsset
 		virtual float GetClothGeometryScale() const override;
 		virtual const TArray<TSharedPtr<const FManagedArrayCollection>>& GetPropertyCollections(const UChaosClothAssetBase* Asset, int32 ModelIndex) const override;
 		virtual const TArray<TSharedPtr<const FManagedArrayCollection>>& GetSolverPropertyCollections() const override;
+		virtual void ClearPropertyCollectionsDirtyFlags(int32 LodIndex) const override;
 		virtual bool HasAnySimulationMeshData(int32 LodIndex) const override;
 		//~ End IClothComponentAdapter Interface
 

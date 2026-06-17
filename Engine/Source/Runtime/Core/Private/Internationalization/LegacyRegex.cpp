@@ -38,6 +38,16 @@ bool FRegexMatcher::FindNext()
 	return false;
 }
 
+FString FRegexMatcher::ReplaceFirst(FStringView Replacement)
+{
+	return FString();
+}
+
+FString FRegexMatcher::ReplaceAll(FStringView Replacement)
+{
+	return FString();
+}
+
 int32 FRegexMatcher::GetMatchBeginning()
 {
 	return INDEX_NONE;

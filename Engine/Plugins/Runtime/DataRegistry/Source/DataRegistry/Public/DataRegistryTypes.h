@@ -488,10 +488,6 @@ struct FDataRegistryResolverScope
 	/** Unregister a global scope, must have been registered already */
 	static UE_API void UnregisterGlobalResolver(const TSharedPtr<FDataRegistryResolver>& ScopeResolver);
 
-	/** Use the stack to resolve an ID, will return the resolver used if found */
-	UE_DEPRECATED(5.3, "Use ResolveNameFromId instead to allow support temporary scope resolvers by raw pointer.")
-	static UE_API TSharedPtr<FDataRegistryResolver> ResolveIdToName(FName& OutResolvedName, const FDataRegistryId& ItemId, const class UDataRegistry* Registry, const class UDataRegistrySource* RegistrySource);
-
 	/** Use the stack to resolve an ID, will return the resolver as raw pointer if found */
 	static UE_API FDataRegistryResolver* ResolveNameFromId(FName& OutResolvedName, const FDataRegistryId& ItemId, const class UDataRegistry* Registry, const class UDataRegistrySource* RegistrySource);
 

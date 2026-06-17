@@ -9,6 +9,7 @@
 #include "Misc/CoreDelegates.h"
 #include "Interfaces/IPluginManager.h"
 #include "ShaderCore.h"
+#include "GenericPlatform/GenericPlatformCrashContext.h"
 
 #if WITH_EDITOR
 	#include "ISettingsModule.h"
@@ -26,6 +27,7 @@ TSharedPtr<class IXRTrackingSystem, ESPMode::ThreadSafe> FAppleARKitModule::Crea
 	auto NewARKitSystem = AppleARKitSupport::CreateAppleARKitSystem();
 	NewARKitSystem->GetARCompositionComponent()->InitializeARSystem();
 	FAppleARKitARKitSystemPtr = NewARKitSystem;
+	FGenericCrashContext::SetEngineData(TEXT("XR"), TEXT("XR AppleARKit"));
     return NewARKitSystem;
 #else
 	return TSharedPtr<class IXRTrackingSystem, ESPMode::ThreadSafe>();
@@ -51,7 +53,7 @@ void FAppleARKitModule::StartupModule()
 	FCoreDelegates::OnPreExit.AddRaw(this, &FAppleARKitModule::PreExit);
 
 #if WITH_EDITOR
-	FCoreDelegates::OnPostEngineInit.AddRaw(this, &FAppleARKitModule::PostEngineInit);
+	FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FAppleARKitModule::PostEngineInit);
 #endif
 	
 	FString PluginShaderDir = FPaths::Combine(IPluginManager::Get().FindPlugin(TEXT("AppleARKit"))->GetBaseDir(), TEXT("Shaders"));

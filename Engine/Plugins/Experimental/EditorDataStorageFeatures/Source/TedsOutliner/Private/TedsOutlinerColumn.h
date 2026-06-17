@@ -14,11 +14,11 @@ namespace UE::Editor::Outliner
 
 	struct FTedsOutlinerUiColumnInitParams
 	{
-		FTedsOutlinerUiColumnInitParams(DataStorage::FQueryDescription& InQuery, DataStorage::ICoreProvider& InStorage,
+		FTedsOutlinerUiColumnInitParams(const DataStorage::FMetaData& InMetaData, DataStorage::ICoreProvider& InStorage,
 			DataStorage::IUiProvider& InStorageUi, DataStorage::ICompatibilityProvider& InStorageCompatibility);
 		
-		// The query used for this column
-		DataStorage::FQueryDescription& Query;
+		// The metadata used for this column
+		DataStorage::FMetaData MetaData;
 
 		// Data storage interfaces
 		DataStorage::ICoreProvider& Storage;
@@ -30,8 +30,8 @@ namespace UE::Editor::Outliner
 
 		// TEDS UI info
 		TArray<TWeakObjectPtr<const UScriptStruct>> ColumnTypes;
-		TSharedPtr<FTypedElementWidgetConstructor> HeaderWidgetConstructor;
-		TSharedPtr<FTypedElementWidgetConstructor> CellWidgetConstructor;
+		DataStorage::IUiProvider::FWidgetConstructorPtr HeaderWidgetConstructor;
+		DataStorage::IUiProvider::FWidgetConstructorPtr CellWidgetConstructor;
 
 		// Fallbacks to work with legacy columns
 		TSharedPtr<ISceneOutlinerColumn> FallbackColumn;
@@ -63,7 +63,6 @@ namespace UE::Editor::Outliner
 		const TSharedRef<SWidget> ConstructRowWidget(FSceneOutlinerTreeItemRef TreeItem, const STableRow<FSceneOutlinerTreeItemPtr>& Row) override;
 		virtual void PopulateSearchStrings( const ISceneOutlinerTreeItem& Item, TArray< FString >& OutSearchStrings ) const override;
 		
-		void SetHighlightText(SWidget& Widget);
 		bool IsRowVisible(const DataStorage::RowHandle InRowHandle) const;
 
 	protected:
@@ -74,7 +73,6 @@ namespace UE::Editor::Outliner
 		DataStorage::ICoreProvider& Storage;
 		DataStorage::IUiProvider& StorageUi;
 		DataStorage::ICompatibilityProvider& StorageCompatibility;
-		DataStorage::FQueryDescription QueryDescription;
 		DataStorage::FMetaData MetaData;
 		FName NameId;
 		TSharedPtr<ISceneOutlinerColumn> FallbackColumn;

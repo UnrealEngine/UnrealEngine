@@ -271,7 +271,7 @@ void FSkinnedLevelSetBuilder::AddBoneInfluence(int32 PrimaryBoneIndex, const TAr
 	TArray<float> Weights;
 	Weights.SetNumUninitialized(SubGrid.GetNumNodes());
 	constexpr int32 MaxIter = 10000;
-	constexpr float Res = 1e-4;
+	constexpr float Res = 1e-4f;
 	constexpr bool bCheckResidual = true;
 	constexpr int32 MinParallelBatchSize = 10000;
 	Chaos::PoissonSolve<float, double, true>(ConstrainedNodes, ConstrainedWeights, SubGrid, MaxIter, Res, Weights, bCheckResidual, MinParallelBatchSize);

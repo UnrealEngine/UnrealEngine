@@ -3,7 +3,6 @@
 #include "RivermaxOutStream.h"
 
 #include "Async/Async.h"
-#include "CudaModule.h"
 #include "IRivermaxCoreModule.h"
 #include "IRivermaxBoundaryMonitor.h"
 #include "IRivermaxManager.h"
@@ -15,6 +14,13 @@
 #include "RivermaxTracingUtils.h"
 #include "RivermaxTypes.h"
 #include "RivermaxUtils.h"
+
+#if PLATFORM_WINDOWS
+#include "CudaModule.h"
+#elif PLATFORM_LINUX
+#include <pthread.h>
+#include <sched.h>
+#endif // PLATFORM_WINDOWS || PLATFORM_LINUX
 
 #define GET_FRAME_INDEX(OUTPUT_FRAME) OUTPUT_FRAME->GetFrameCounter() % Options.NumberOfBuffers
 namespace UE::RivermaxCore::Private
@@ -59,9 +65,26 @@ namespace UE::RivermaxCore::Private
 		TEXT("Configures Rivermax stream to use a single memblock potentially improving SDK performance."),
 		ECVF_Default);
 
-	static TAutoConsoleVariable<int32> CVarRivermaxOutputRandomDelay(
-		TEXT("Rivermax.Output.TriggerRandomDelay"), 0,
-		TEXT("Will cause a delay of variable amount of time when next frame is sent."),
+	static TAutoConsoleVariable<float> CVarRivermaxOutputRandomDelay(
+		TEXT("Rivermax.Output.TriggerRandomDelayMs"), 0.0,
+		TEXT("Will cause a delay of selected amount of time when next frame is sent in milliseconds."),
+		ECVF_Default);
+
+	enum class ETimingIssueMode : int32
+	{
+		Disabled = 0,
+		Immediate = 1,
+		Delay = 2,
+		RandomContinuous = 3,
+	};
+
+	static TAutoConsoleVariable<int32> CVarRivermaxOutputTriggerTimingIssue(
+		TEXT("Rivermax.Output.TriggerTimingIssue"), 0,
+		TEXT("This is a debugging Cvar to introduce artificial timing issue.\n\
+		0: disabled \n\
+		1: set to this value to do it once, \n\
+		2: set to this value to skip one frame in rougly 10 seconds.\n\
+		3: set to this value to continuosly and randomly skip 10% of the frames."),
 		ECVF_Default);
 
 	static TAutoConsoleVariable<int32> CVarRivermaxOutputEnableTimingProtection(
@@ -85,16 +108,12 @@ namespace UE::RivermaxCore::Private
 		ECVF_Default);
 
 	static TAutoConsoleVariable<float> CVarRivermaxOutputCommitChunksOffsetPercent(
-		TEXT("Rivermax.Output.CommitChunksOffsetPercent"), 0.3,
+		TEXT("Rivermax.Output.CommitChunksOffsetPercent"), 0.3f,
 		TEXT("This CVar will allow for chunks to be committed before the next alignment point if it is at all possible.\n\
 		The value indicates in percent of frame time how much earlier the Rivermax plugin will attempt to commit chunks."),
 		ECVF_Default);
 
-	static bool GbTriggerRandomTimingIssue = false;
-	FAutoConsoleVariableRef CVarTriggerRandomTimingIssue(
-		TEXT("Rivermax.Sync.TriggerRandomTimingIssue")
-		, UE::RivermaxCore::Private::GbTriggerRandomTimingIssue
-		, TEXT("Randomly triggers a timing issue to test self repair."), ECVF_Cheat);
+
 
 	FRivermaxOutStream::FRivermaxOutStream(const TArray<char>& InSDPDescription)
 		: bIsActive(false)
@@ -115,7 +134,7 @@ namespace UE::RivermaxCore::Private
 		RivermaxModule = FModuleManager::GetModulePtr<IRivermaxCoreModule>(TEXT("RivermaxCore"));
 		if (RivermaxModule->GetRivermaxManager()->ValidateLibraryIsLoaded() == false)
 		{
-			UE_LOG(LogRivermax, Warning, TEXT("Can't create Rivermax Output Stream. Library isn't initialized."));
+			UE_LOGF(LogRivermax, Warning, "Can't create Rivermax Output Stream. Library isn't initialized.");
 			return false;
 		}
 
@@ -125,6 +144,11 @@ namespace UE::RivermaxCore::Private
 		if (IConsoleVariable* CvarDelay = CVarRivermaxOutputRandomDelay.AsVariable())
 		{
 			CvarDelay->OnChangedDelegate().AddRaw(this, &FRivermaxOutStream::OnCVarRandomDelayChanged);
+		}
+
+		if (IConsoleVariable* CvarDelay = CVarRivermaxOutputTriggerTimingIssue.AsVariable())
+		{
+			CvarDelay->OnChangedDelegate().AddRaw(this, &FRivermaxOutStream::OnCVarTriggerTimingIssueChanged);
 		}
 
 		CacheCVarValues();
@@ -220,24 +244,24 @@ namespace UE::RivermaxCore::Private
 
 							LogStreamDescriptionOnCreation();
 							FString SDPAsAString(ANSI_TO_TCHAR(&SDPDescription[0]));
-							UE_LOG(LogRivermax, Verbose, TEXT("Created stream using SDP:\n%s"), *SDPAsAString);
+							UE_LOGF(LogRivermax, Verbose, "Created stream using SDP:\n%ls", *SDPAsAString);
 
 							bIsActive = true;
 							RivermaxThread.Reset(FRunnableThread::Create(this, TEXT("Rmax OutputStream Thread"), 128 * 1024, TPri_TimeCritical, FPlatformAffinity::GetPoolThreadMask()));
 						}
 						else
 						{
-							UE_LOG(LogRivermax, Warning, TEXT("Failed querying destination address. Output Stream won't be created. Status: %d"), Status);
+							UE_LOGF(LogRivermax, Warning, "Failed querying destination address. Output Stream won't be created. Status: %d", Status);
 						}
 					}
 					else
 					{
-						UE_LOG(LogRivermax, Warning, TEXT("Failed querying local address. Output Stream won't be created. Status: %d"), Status);
+						UE_LOGF(LogRivermax, Warning, "Failed querying local address. Output Stream won't be created. Status: %d", Status);
 					}
 				}
 				else
 				{
-					UE_LOG(LogRivermax, Warning, TEXT("Failed to create Rivermax output stream. Status: %d"), Status);
+					UE_LOGF(LogRivermax, Warning, "Failed to create Rivermax output stream. Status: %d", Status);
 				}
 			}
 
@@ -262,10 +286,15 @@ namespace UE::RivermaxCore::Private
 
 			RivermaxModule->GetRivermaxBoundaryMonitor().StopMonitoring(MonitoringGuid, GetFrameRate());
 			
-			UE_LOG(LogRivermax, Log, TEXT("Rivermax Output stream has shutdown"));
+			UE_LOGF(LogRivermax, Log, "Rivermax Output stream has shutdown");
 		}
 
 		if (IConsoleVariable* CvarDelay = CVarRivermaxOutputRandomDelay.AsVariable())
+		{
+			CvarDelay->OnChangedDelegate().RemoveAll(this);
+		}
+
+		if (IConsoleVariable* CvarDelay = CVarRivermaxOutputTriggerTimingIssue.AsVariable())
 		{
 			CvarDelay->OnChangedDelegate().RemoveAll(this);
 		}
@@ -293,7 +322,7 @@ namespace UE::RivermaxCore::Private
 			rmx_status Status = CachedAPI->rmx_output_media_cancel_unsent_chunks(&StreamData.ChunkHandle);
 			if (Status != RMX_OK)
 			{
-				UE_LOG(LogRivermax, Warning, TEXT("Could not cancel unsent chunks when destroying output stream. Status: %d"), Status);
+				UE_LOGF(LogRivermax, Warning, "Could not cancel unsent chunks when destroying output stream. Status: %d", Status);
 			}
 		};
 
@@ -316,7 +345,7 @@ namespace UE::RivermaxCore::Private
 
 		if (Status == RMX_BUSY)
 		{
-			UE_LOG(LogRivermax, Warning, TEXT("Could not destroy the stream. StreamId: %d"), StreamId);
+			UE_LOGF(LogRivermax, Warning, "Could not destroy the stream. StreamId: %d", StreamId);
 		}
 	}
 
@@ -408,7 +437,7 @@ namespace UE::RivermaxCore::Private
 				const uint64 OvershootSleep = AfterSleepTimeNanosec > StreamData.NextAlignmentPointNanosec ? AfterSleepTimeNanosec - StreamData.NextAlignmentPointNanosec : 0;
 				const double OvershootSleepSec = OvershootSleep / 1e9;
 
-				UE_LOG(LogRivermax, Verbose, TEXT("CurrentTime %llu. OvershootSleep: %0.9f. ExpectedWait: %0.9f. RealWait: %0.9f, Scheduling at %llu. NextAlign %llu. ")
+				UE_LOGF(LogRivermax, Verbose, "CurrentTime %llu. OvershootSleep: %0.9f. ExpectedWait: %0.9f. RealWait: %0.9f, Scheduling at %llu. NextAlign %llu. "
 					, CurrentTimeNanosec
 					, OvershootSleepSec
 					, (double)WaitTimeNanosec / 1E9
@@ -422,11 +451,10 @@ namespace UE::RivermaxCore::Private
 			if (StreamData.bHasValidNextFrameNumber && CachedCVars.bShowOutputStats)
 			{
 				const uint64 AfterSleepTimeNanosec = RivermaxModule->GetRivermaxManager()->GetTime();
-				UE_LOG(LogRivermax, Verbose, TEXT("Early data available. CurrentTime %llu. Scheduling at %llu. NextAlign %llu. ")
+				UE_LOGF(LogRivermax, Verbose, "Early data available. CurrentTime %llu. Scheduling at %llu. NextAlign %llu. "
 					, AfterSleepTimeNanosec
 					, StreamData.NextScheduleTimeNanosec
-					, StreamData.NextAlignmentPointNanosec
-					, (StreamData.NextScheduleTimeNanosec - AfterSleepTimeNanosec));
+					, StreamData.NextAlignmentPointNanosec);
 			}
 		}
 
@@ -467,14 +495,14 @@ namespace UE::RivermaxCore::Private
 				if (!bHasAddedTrace)
 				{
 					Stats.LastFrameChunkRetries++;
-					UE_LOG(LogRivermax, Verbose, TEXT("No free chunks to get for chunk '%u'. Waiting"), CurrentFrame->ChunkNumber);
+					UE_LOGF(LogRivermax, Verbose, "No free chunks to get for chunk '%u'. Waiting", CurrentFrame->ChunkNumber);
 					TRACE_CPUPROFILER_EVENT_SCOPE(GetNextChunk::NoFreeChunk);
 					bHasAddedTrace = true;
 				}
 			}
 			else
 			{
-				UE_LOG(LogRivermax, Error, TEXT("Invalid error happened while trying to get next chunks. Status: %d"), Status);
+				UE_LOGF(LogRivermax, Error, "Invalid error happened while trying to get next chunks. Status: %d", Status);
 				Listener->OnStreamError();
 				Stop();
 			}
@@ -539,13 +567,13 @@ namespace UE::RivermaxCore::Private
 			}
 			else if (Status == RMX_HW_COMPLETION_ISSUE)
 			{
-				UE_LOG(LogRivermax, Error, TEXT("Completion issue while trying to commit next round of chunks."));
+				UE_LOGF(LogRivermax, Error, "Completion issue while trying to commit next round of chunks.");
 				Listener->OnStreamError();
 				Stop();
 			}
 			else
 			{
-				UE_LOG(LogRivermax, Error, TEXT("Unhandled error (%d) while trying to commit next round of chunks."), Status);
+				UE_LOGF(LogRivermax, Error, "Unhandled error (%d) while trying to commit next round of chunks.", Status);
 				Listener->OnStreamError();
 				Stop();
 			}
@@ -554,7 +582,7 @@ namespace UE::RivermaxCore::Private
 
 		if (bIsActive && CurrentFrame->ChunkNumber == 0 && CachedCVars.bShowOutputStats)
 		{
-			UE_LOG(LogRivermax, Verbose, TEXT("Committed frame [%u]. Scheduled for '%llu'. Aligned with '%llu'. Current time '%llu'. Was late: %d. Slack: %llu. Errorcount: %d")
+			UE_LOGF(LogRivermax, Verbose, "Committed frame [%llu]. Scheduled for '%llu'. Aligned with '%llu'. Current time '%llu'. Was late: %d. Slack: %llu. Errorcount: %d"
 				, CurrentFrame->GetFrameCounter()
 				, ScheduleTime
 				, StreamData.NextAlignmentPointNanosec
@@ -703,7 +731,7 @@ namespace UE::RivermaxCore::Private
 		}
 		else
 		{
-			UE_LOG(LogRivermax, Error, TEXT("Unexpected error, no frame was available."));
+			UE_LOGF(LogRivermax, Error, "Unexpected error, no frame was available.");
 			Listener->OnStreamError();
 			Stop();
 		}
@@ -713,7 +741,13 @@ namespace UE::RivermaxCore::Private
 	{
 		if (CachedCVars.bEnableTimeCriticalThread)
 		{
+#if PLATFORM_WINDOWS
 			::SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
+#elif PLATFORM_LINUX
+			sched_param SchedParam;
+			SchedParam.sched_priority = sched_get_priority_max(SCHED_FIFO);
+			pthread_setschedparam(pthread_self(), SCHED_FIFO, &SchedParam);
+#endif // PLATFORM_WINDOWS
 		}
 
 		// Initial wait for a frame to be produced
@@ -832,7 +866,7 @@ namespace UE::RivermaxCore::Private
 			if (!StreamMemory.bUseIntermediateBuffer)
 			{
 				// No frame to send, keep last one and restart its internal counters
-				UE_LOG(LogRivermax, Verbose, TEXT("No frame to send. Reusing last frame with Frame Counter: %u"), CurrentFrame->GetFrameCounter());
+				UE_LOGF(LogRivermax, Verbose, "No frame to send. Reusing last frame with Frame Counter: %llu", CurrentFrame->GetFrameCounter());
 
 				// Since we want to resend last frame, we need to fast forward chunk pointer to re-point to the one we just sent
 				SkipChunks(StreamMemory.ChunksPerFrameField * (Options.NumberOfBuffers - 1));
@@ -864,52 +898,39 @@ namespace UE::RivermaxCore::Private
 				PacketsInFrameField *= 2;
 			}
 
-			// TODO: Need to add proper TRoffset calculation for other stream types.
-			if (StreamType == ERivermaxStreamType::ST2110_20)
+			auto ComputeVideoTROMultiplier = [](bool bProgressive, int32 AlignedHeight) -> double
 			{
-				double RActive;
-				double TRODefaultMultiplier;
-				TSharedPtr<FRivermaxVideoOutputOptions> VideoOptions = Options.GetStreamOptions<FRivermaxVideoOutputOptions>(StreamType);
-
 				// See https://ieeexplore.ieee.org/stamp/stamp.jsp?tp=&arnumber=8165971 for reference
-				// Gapped PRS doesn't support non standard resolution. Linear PRS would but Rivermax doesn't support it.
-				if (bIsProgressive)
+				// Gapped PRS doesn't support non standard resolution.
+				if (bProgressive)
 				{
-					RActive = (1080.0 / 1125.0);
-					if (VideoOptions->AlignedResolution.Y >= FullHDHeight)
-					{
-						// As defined by SMPTE 2110-21 6.3.2
-						TRODefaultMultiplier = (43.0 / 1125.0);
-					}
-					else
-					{
-						TRODefaultMultiplier = (28.0 / 750.0);
-					}
+					// As defined by SMPTE 2110-21 6.3.2
+					return AlignedHeight >= FullHDHeight ? (43.0 / 1125.0) : (28.0 / 750.0);
 				}
 				else
 				{
-					if (VideoOptions->AlignedResolution.Y >= FullHDHeight)
-					{
-						// As defined by SMPTE 2110-21 6.3.3
-						RActive = (1080.0 / 1125.0);
-						TRODefaultMultiplier = (22.0 / 1125.0);
-					}
-					else if (VideoOptions->AlignedResolution.Y >= 576)
-					{
-						RActive = (576.0 / 625.0);
-						TRODefaultMultiplier = (26.0 / 625.0);
-					}
-					else
-					{
-						RActive = (487.0 / 525.0);
-						TRODefaultMultiplier = (20.0 / 525.0);
-					}
+					// As defined by SMPTE 2110-21 6.3.3
+					if (AlignedHeight >= FullHDHeight) { return (22.0 / 1125.0); }
+					if (AlignedHeight >= 576)          { return (26.0 / 625.0);  }
+					return (20.0 / 525.0);
 				}
+			};
 
-				// Need to reinvestigate the implication of this and possibly add cvar to control it runtime
-				const double TRSNano = (FrameIntervalNs * RActive) / PacketsInFrameField;
-				TransmitOffsetNanosec = (uint64)((TRODefaultMultiplier * FrameIntervalNs));
+			if (StreamType == ERivermaxStreamType::ST2110_20)
+			{
+				TSharedPtr<FRivermaxVideoOutputOptions> VideoOptions = Options.GetStreamOptions<FRivermaxVideoOutputOptions>(StreamType);
+				TransmitOffsetNanosec = (uint64)(ComputeVideoTROMultiplier(bIsProgressive, VideoOptions->AlignedResolution.Y) * FrameIntervalNs);
 			}
+			else if (StreamType == ERivermaxStreamType::ST2110_40 || StreamType == ERivermaxStreamType::ST2110_40_TC)
+			{
+				// ST2110-40 ANC TRoffset matches the companion video stream (SMPTE ST 2110-40 Sec. 7).
+				TSharedPtr<FRivermaxVideoOutputOptions> VideoOptions = Options.GetStreamOptions<FRivermaxVideoOutputOptions>(ERivermaxStreamType::ST2110_20);
+				if (VideoOptions.IsValid())
+				{
+					TransmitOffsetNanosec = (uint64)(ComputeVideoTROMultiplier(bIsProgressive, VideoOptions->AlignedResolution.Y) * FrameIntervalNs);
+				}
+			}
+			// TODO: Add TRoffset for ST2110_30 audio.
 		}
 
 		StreamData.DeltaTimePerChunkNs = (static_cast<uint64>(StreamData.FrameFieldTimeIntervalNs) - TransmitOffsetNanosec) / StreamMemory.ChunksPerFrameField;
@@ -961,7 +982,7 @@ namespace UE::RivermaxCore::Private
 		check(StreamTypeToStrMap.Num() == ERivermaxStreamType::MAX);
 
 		StreamDescription.Appendf(TEXT("StreamType = %s "), *StreamTypeToStrMap[StreamType]);
-		UE_LOG(LogRivermax, Display, TEXT("%s"), *FString(StreamDescription));
+		UE_LOGF(LogRivermax, Display, "%ls", *FString(StreamDescription));
 	}
 
 
@@ -973,7 +994,7 @@ namespace UE::RivermaxCore::Private
 			if (CurrentTime - LastStatsShownTimestamp > CachedCVars.ShowOutputStatsIntervalSeconds)
 			{
 				LastStatsShownTimestamp = CurrentTime;
-				UE_LOG(LogRivermax, Log, TEXT("Stats: FrameSent: %llu. CommitImmediate: %u. CommitRetries: %u. ChunkRetries: %u. ChunkSkippingRetries: %u. Timing issues: %llu"), Stats.FramesSentCounter, Stats.CommitImmediate, Stats.CommitRetries, Stats.TotalChunkRetries, Stats.ChunkSkippingRetries, Stats.TimingIssueCount);
+				UE_LOGF(LogRivermax, Log, "Stats: FrameSent: %llu. CommitImmediate: %u. CommitRetries: %u. ChunkRetries: %u. ChunkSkippingRetries: %u. Timing issues: %llu", Stats.FramesSentCounter, Stats.CommitImmediate, Stats.CommitRetries, Stats.TotalChunkRetries, Stats.ChunkSkippingRetries, Stats.TimingIssueCount);
 			}
 		}
 	}
@@ -1004,7 +1025,7 @@ namespace UE::RivermaxCore::Private
 			if (CurrentFrameNumber == StreamData.NextAlignmentPointFrameNumber - 1)
 			{
 				NextFrameNumber = StreamData.NextAlignmentPointFrameNumber + 1;
-				UE_LOG(LogRivermax, Verbose, TEXT("Scheduling last frame was faster than expected. (CurrentFrame: '%llu' LastScheduled: '%llu') Scheduling for following expected one.")
+				UE_LOGF(LogRivermax, Verbose, "Scheduling last frame was faster than expected. (CurrentFrame: '%llu' LastScheduled: '%llu') Scheduling for following expected one."
 					, CurrentFrameNumber
 					, StreamData.NextAlignmentPointFrameNumber);
 			}
@@ -1016,8 +1037,8 @@ namespace UE::RivermaxCore::Private
 					// Verify if last frame had timing issues. If yes, we skip next interval
 					if (CurrentFrame && CurrentFrame->bCaughtTimingIssue)
 					{
-						NextFrameNumber = CurrentFrameNumber + 2;
-						UE_LOG(LogRivermax, Warning, TEXT("Timing issue detected during frame %llu. Skipping frame %llu to keep sync."), CurrentFrameNumber, CurrentFrameNumber + 1);
+						NextFrameNumber = StreamData.NextAlignmentPointFrameNumber + 2;
+						UE_LOG(LogRivermax, Warning, TEXT("Timing issue detected during frame %llu. Skipping frame %llu to keep sync."), StreamData.NextAlignmentPointFrameNumber, StreamData.NextAlignmentPointFrameNumber + 1);
 					}
 					else
 					{
@@ -1025,7 +1046,7 @@ namespace UE::RivermaxCore::Private
 						const uint64 DeltaFrames = CurrentFrameNumber - StreamData.NextAlignmentPointFrameNumber;
 						if (DeltaFrames >= 1)
 						{
-							UE_LOG(LogRivermax, Warning, TEXT("Output missed %llu frames."), DeltaFrames);
+							UE_LOGF(LogRivermax, Warning, "Output missed %llu frames.", DeltaFrames);
 
 							// If we missed a sync point, this means that last scheduled frame might still be ongoing and 
 							// sending it might be crossing the frame boundary so we skip one entire frame to empty the queue.
@@ -1173,6 +1194,20 @@ namespace UE::RivermaxCore::Private
 		bTriggerRandomDelay = true;
 	}
 
+	void FRivermaxOutStream::OnCVarTriggerTimingIssueChanged(IConsoleVariable* Var)
+	{
+		ScheduledTimeForArtificialTimingIssue = 0.0;
+		ETimingIssueMode State = static_cast<ETimingIssueMode>(Var->GetInt());
+		if (State == ETimingIssueMode::Delay)
+		{
+			ScheduledTimeForArtificialTimingIssue = FPlatformTime::Seconds() + 10.;
+		}
+		else if (State == ETimingIssueMode::Immediate)
+		{
+			ScheduledTimeForArtificialTimingIssue = FPlatformTime::Seconds();
+		}
+	}
+
 	void FRivermaxOutStream::CalculateFrameTimestamp()
 	{
 		using namespace UE::RivermaxCore::Private::Utils;
@@ -1206,7 +1241,7 @@ namespace UE::RivermaxCore::Private
 					// Wait until there are enough free chunk to be skipped
 					if (!bHasAddedTrace)
 					{
-						UE_LOG(LogRivermax, Warning, TEXT("No chunks ready to skip. Waiting"));
+						UE_LOGF(LogRivermax, Warning, "No chunks ready to skip. Waiting");
 						TRACE_CPUPROFILER_EVENT_SCOPE(NoFreeChunk);
 						bHasAddedTrace = true;
 					}
@@ -1214,7 +1249,7 @@ namespace UE::RivermaxCore::Private
 				else
 				{
 					ensure(false);
-					UE_LOG(LogRivermax, Error, TEXT("Invalid error happened while trying to skip chunks. Status: %d."), Status);
+					UE_LOGF(LogRivermax, Error, "Invalid error happened while trying to skip chunks. Status: %d.", Status);
 					Listener->OnStreamError();
 					Stop();
 				}
@@ -1231,7 +1266,7 @@ namespace UE::RivermaxCore::Private
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(FRivermaxOutStream::RandomDelay);
 			bTriggerRandomDelay = false;
-			FPlatformProcess::SleepNoStats(FMath::RandRange(2e-3, 4e-3));
+			FPlatformProcess::SleepNoStats(CVarRivermaxOutputRandomDelay.GetValueOnRenderThread()/1000.);
 		}
 
 		// Calculate frame's timestamp only once and reuse in RTP build
@@ -1241,10 +1276,12 @@ namespace UE::RivermaxCore::Private
 		TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FRivermaxTracingUtils::RmaxOutSendingFrameTraceEvents[MediaFrameNumber % 10]);
 
 		TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FRivermaxTracingUtils::RmaxOutMediaCapturePipeTraceEvents[CurrentFrame->GetFrameCounter() % 10]);
-		UE_LOG(LogRivermax, VeryVerbose, TEXT("RmaxRX Sending frame number %u with timestamp %u."), MediaFrameNumber, CurrentFrame->MediaTimestamp);
+		UE_LOGF(LogRivermax, VeryVerbose, "RmaxRX Sending frame number %u with timestamp %u.", MediaFrameNumber, CurrentFrame->MediaTimestamp);
 
 		// Process completions of the previous frame's chunks.
 		Stats.ChunkCompletionTracker->PollAndReportCompletionOfTrackedChunks();
+
+		ETimingIssueMode TriggerTimingIssue = static_cast<ETimingIssueMode>(CVarRivermaxOutputTriggerTimingIssue.GetValueOnAnyThread());
 
 		do
 		{
@@ -1274,17 +1311,16 @@ namespace UE::RivermaxCore::Private
 					const bool bIsChunkOnTime = IsChunkOnTime();
 					CurrentFrame->bCaughtTimingIssue = !bIsChunkOnTime;
 
-					if (UE::RivermaxCore::Private::GbTriggerRandomTimingIssue)
+					if ((TriggerTimingIssue == ETimingIssueMode::Immediate ||
+						TriggerTimingIssue == ETimingIssueMode::Delay)
+						&& (FPlatformTime::Seconds() > ScheduledTimeForArtificialTimingIssue && ScheduledTimeForArtificialTimingIssue > 0.0))
 					{
-						FRandomStream RandomStream(FPlatformTime::Cycles64());
-						const bool bTriggerDesync = (RandomStream.FRandRange(0.0, 1.0) > 0.7) ? true : false;
-						if (bTriggerDesync)
-						{
-							TRACE_CPUPROFILER_EVENT_SCOPE(RmaxOut::ForceTimingIssue);
-							CurrentFrame->bCaughtTimingIssue = true;
-						}
-
-						UE::RivermaxCore::Private::GbTriggerRandomTimingIssue = false;
+						CurrentFrame->bCaughtTimingIssue = true;
+						ScheduledTimeForArtificialTimingIssue = 0.0;
+					}
+					else if (TriggerTimingIssue == ETimingIssueMode::RandomContinuous && FMath::FRandRange(0., 1.) < .1)
+					{
+						CurrentFrame->bCaughtTimingIssue = true;
 					}
 				}
 
@@ -1385,7 +1421,7 @@ namespace UE::RivermaxCore::Private
 			const rmx_output_chunk_completion* ChunkCompletion = CachedAPI->rmx_output_media_get_last_completion(&ChunkHandle);
 			if (!ChunkCompletion)
 			{
-				UE_LOG(LogRivermax, Error, TEXT("ChunkCompletion is invalid. Rivermax stream is either shut down or chunk handle is invalid."));
+				UE_LOGF(LogRivermax, Error, "ChunkCompletion is invalid. Rivermax stream is either shut down or chunk handle is invalid.");
 				continue;
 			}
 			RecordedToken = ((const rmx_output_chunk_completion_metadata*)(const void*)ChunkCompletion)->user_token;
@@ -1404,19 +1440,19 @@ namespace UE::RivermaxCore::Private
 			int64 TimeDeltaAlignmentPoint = (static_cast<int64>(TimeStamp) - static_cast<int64>(FrameScheduledTimeNs))/1000;
 			int64 TimeDeltaExpectedChunkCompletionTime = (static_cast<int64>(TimeStamp) - static_cast<int64>(TrackedChunk.ExpectedCompletionTime)) / 1000;
 
-			UE_LOG(LogRivermax, VeryVerbose, TEXT("Chunk \"%s\" was completed with timestamp: %u nanoseconds, which is %d microseconds away from the expected alignment point.\n")
-											TEXT("The chunk is %d microseconds away from the predicted chunk completion time.")
-											, *HumanReadableString, TimeStamp, TimeDeltaAlignmentPoint, TimeDeltaExpectedChunkCompletionTime);
+			UE_LOGF(LogRivermax, VeryVerbose, "Chunk \"%ls\" was completed with timestamp: %llu nanoseconds, which is %lld microseconds away from the expected alignment point.\n"
+				"The chunk is %lld microseconds away from the predicted chunk completion time."
+				, *HumanReadableString, TimeStamp, TimeDeltaAlignmentPoint, TimeDeltaExpectedChunkCompletionTime);
 
 			if (TimeDeltaAlignmentPoint < 0)
 			{
-				UE_LOG(LogRivermax, Error, TEXT("Chunk \"%s\" was completed %d microseconds before the first packet was expected to be on the wire. "), *HumanReadableString, FMath::Abs(TimeDeltaAlignmentPoint));
+				UE_LOGF(LogRivermax, Error, "Chunk \"%ls\" was completed %lld microseconds before the first packet was expected to be on the wire. ", *HumanReadableString, FMath::Abs(TimeDeltaAlignmentPoint));
 			}
 
 			// ExpectedCompletionTime is more of a prediction and isn't precise. It also depends on Rivermax internal workings. Therefore not being on time in this case is not an error.
 			if (TimeStamp > TrackedChunk.ExpectedCompletionTime)
 			{
-				UE_LOG(LogRivermax, Verbose, TEXT("Chunk \"%s\" was completed %d microseconds after it was expected to be completed. "), *HumanReadableString, FMath::Abs(TimeDeltaExpectedChunkCompletionTime));
+				UE_LOGF(LogRivermax, Verbose, "Chunk \"%ls\" was completed %lld microseconds after it was expected to be completed. ", *HumanReadableString, FMath::Abs(TimeDeltaExpectedChunkCompletionTime));
 			}
 
 			LastTimeStamp = TimeStamp;

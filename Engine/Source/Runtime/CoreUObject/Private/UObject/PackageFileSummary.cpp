@@ -7,6 +7,7 @@
 #include "Runtime/Launch/Resources/Version.h"
 #include "Serialization/StructuredArchive.h"
 #include "UObject/Linker.h"
+#include "UObject/LinkerLoad.h"
 #include "UObject/UObjectGlobals.h"
 
 FPackageFileSummary::FPackageFileSummary()
@@ -60,8 +61,8 @@ void operator<<(FStructuredArchive::FSlot Slot, FPackageFileSummary& Sum)
 		ArchiveSize = BaseArchive.TotalSize();
 		const int64 MinimumPackageSize = 32; // That should get us safely to Sum.TotalHeaderSize
 		bCanStartSerializing = ArchiveSize >= MinimumPackageSize;
-		UE_CLOG(!bCanStartSerializing, LogLinker, Warning,
-			TEXT("Failed to read package file summary, the file \"%s\" is too small (%lld bytes, expected at least %lld bytes)"),
+		UE_CLOGF(!bCanStartSerializing, LogLinker, Warning,
+			"Failed to read package file summary, the file \"%ls\" is too small (%lld bytes, expected at least %lld bytes)",
 			*BaseArchive.GetArchiveName(), ArchiveSize, MinimumPackageSize);
 	}
 
@@ -152,7 +153,7 @@ void operator<<(FStructuredArchive::FSlot Slot, FPackageFileSummary& Sum)
 					{
 						// The editor cannot safely load unversioned content so exit before we apply the current version
 						// to the summary. This will cause calls to ::IsFileVersionTooOld to return false
-						UE_LOG(LogLinker, Warning, TEXT("Failed to read package file summary, the file \"%s\" is unversioned and we cannot safely load unversioned files in the editor."), *BaseArchive.GetArchiveName());
+						UE_LOGF(LogLinker, Warning, "Failed to read package file summary, the file \"%ls\" is unversioned and we cannot safely load unversioned files in the editor.", *BaseArchive.GetArchiveName());
 						return;
 					}
 #endif
@@ -162,14 +163,13 @@ void operator<<(FStructuredArchive::FSlot Slot, FPackageFileSummary& Sum)
 					Sum.FileVersionLicenseeUE = GPackageFileLicenseeUEVersion;
 				}
 
-				if (Sum.FileVersionUE < VER_UE4_OLDEST_LOADABLE_PACKAGE || Sum.IsFileVersionTooNew())
+				if (Sum.FileVersionUE < VER_UE4_OLDEST_LOADABLE_PACKAGE 
+					|| (IsEnforcePackageCompatibleVersionCheck() && Sum.IsFileVersionTooNew()))
 				{
 					// We early exit as soon as possible if the fileversion is too old or too new so that changes can
 					// be made to the expected format after this point, and still have older versions of the editor
 					// gracefully abort the load of the newer package rather than crashing. They might crash on format
 					// differences if they try to serialize arrays from the wrong offset.
-					Sum.FileVersionUE.Reset();
-					Sum.FileVersionLicenseeUE = 0;
 					return;
 				}
 
@@ -442,7 +442,7 @@ void operator<<(FStructuredArchive::FSlot Slot, FPackageFileSummary& Sum)
 		Record << SA_VALUE(TEXT("CompressionFlags"), Sum.CompressionFlags);
 		if (!FCompression::VerifyCompressionFlagsValid(Sum.CompressionFlags))
 		{
-			UE_LOG(LogLinker, Warning, TEXT("Failed to read package file summary, the file \"%s\" has invalid compression flags (%d)."), *BaseArchive.GetArchiveName(), Sum.CompressionFlags);
+			UE_LOGF(LogLinker, Warning, "Failed to read package file summary, the file \"%ls\" has invalid compression flags (%d).", *BaseArchive.GetArchiveName(), Sum.CompressionFlags);
 			Sum.InvalidateFileVersion();
 			return;
 		}
@@ -453,7 +453,7 @@ void operator<<(FStructuredArchive::FSlot Slot, FPackageFileSummary& Sum)
 		if (CompressedChunks.Num())
 		{
 			// this file has package level compression, we won't load it.
-			UE_LOG(LogLinker, Warning, TEXT("Failed to read package file summary, the file \"%s\" is has package level compression (and is probably cooked). These old files cannot be loaded in the editor."), *BaseArchive.GetArchiveName());
+			UE_LOGF(LogLinker, Warning, "Failed to read package file summary, the file \"%ls\" is has package level compression (and is probably cooked). These old files cannot be loaded in the editor.", *BaseArchive.GetArchiveName());
 			Sum.InvalidateFileVersion();
 			return; // we can't safely load more than this because we just changed the version to something it is not.
 		}

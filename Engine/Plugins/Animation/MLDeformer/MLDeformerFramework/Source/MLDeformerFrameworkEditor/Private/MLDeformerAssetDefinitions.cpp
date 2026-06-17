@@ -29,7 +29,10 @@ TSoftClassPtr<UObject> UAssetDefinition_MLDeformer::GetAssetClass() const
 
 TConstArrayView<FAssetCategoryPath> UAssetDefinition_MLDeformer::GetAssetCategories() const
 { 
-	static const auto Categories = { EAssetCategoryPaths::Animation }; 
+	static const auto Categories = 
+		{
+			FAssetCategoryPath(EAssetCategoryPaths::Animation, LOCTEXT("AssetDefinition_MLDeformerSubMenu", "Deformers"))
+		};
 	return Categories;
 }
 
@@ -51,7 +54,7 @@ EAssetCommandResult UAssetDefinition_MLDeformer::OpenAssets(const FAssetOpenArgs
 	FSimpleDelegate::CreateLambda([]()
 	{
 		// TODO: Could alternatively open editor here and just log that python isn't available
-		UE_LOG(LogMLDeformer, Warning, TEXT("MLDeformer toolkit may not function properly without Python enabled"));
+		UE_LOGF(LogMLDeformer, Warning, "MLDeformer toolkit may not function properly without Python enabled");
 	}));
 	return EAssetCommandResult::Handled;
 }

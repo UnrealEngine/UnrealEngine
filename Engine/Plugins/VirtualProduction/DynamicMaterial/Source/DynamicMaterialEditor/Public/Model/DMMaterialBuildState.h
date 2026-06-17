@@ -169,4 +169,6 @@ private:
 	TMap<const UDMMaterialStageSource*, TArray<UMaterialExpression*>> StageSources;
 	TSet<UMaterialExpression*> OtherExpressions;
 	TMap<FName, UMaterialExpression*> GlobalExpressions;
+
+	void BuildMaterial();
 };

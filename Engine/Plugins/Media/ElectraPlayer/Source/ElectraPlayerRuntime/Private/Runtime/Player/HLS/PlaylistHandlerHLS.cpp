@@ -25,6 +25,8 @@ public:
 	FPlaylistHandlerHLS(IPlayerSessionServices* InPlayerSessionServices);
 	virtual ~FPlaylistHandlerHLS();
 
+	EMediaFormatType GetMediaFormatType() const override
+	{ return EMediaFormatType::HLS; }
 	void Close() override;
 	void HandleOnce() override;
 	const FString& GetPlaylistType() const override

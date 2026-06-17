@@ -474,8 +474,8 @@ uint MaxRefractionBounces;
 
 LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenVisualizeHardwareRayTracing)
 {
-	uint ThreadIndex = DispatchThreadIndex.x;
-	uint GroupIndex = DispatchThreadIndex.y;
+	uint GroupIndex = DispatchThreadIndex.x;
+	uint ThreadIndex = DispatchThreadIndex.y;
 	uint RayIndex = GroupIndex * THREADGROUP_SIZE_1D + ThreadIndex;
 
 	if (RayIndex < RayAllocator[0])
@@ -483,11 +483,15 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenVisualizeHardwareRayTracing)
 		FRayData RayData = UnpackRayData(RayDataPacked[RayIndex]);
 		uint2 TraceCoord = RayData.TraceCoord;
 		uint2 OutputScreenCoord = TraceCoord + OutputViewOffset;
-		float2 ViewportUV = (TraceCoord + 0.5f) / OutputViewSize;
+
+		// Remove sub-pixel jitter as we are rendering after TSR
+		float2 ViewportUV = (TraceCoord + 0.5f) / OutputViewSize + float2(0.5, -0.5) * View.TemporalAAJitter.xy;
 		float2 BufferUV = (ViewportUV * View.ViewRectMinAndSize.zw + View.ViewRectMinAndSize.xy) * View.BufferSizeAndInvSize.zw;
 
-		// We are rendering after TAAU, remove jitter
-		BufferUV += View.TemporalAAJitter.xy * View.ScreenPositionScaleBias.xy;
+		if (!IsInsideVisualizeRect(TraceCoord, OutputViewSize, OutputViewOffset))
+		{
+			return;
+		}
 
 		FRayDesc Ray = CreatePrimaryRay(BufferUV);
 
@@ -575,6 +579,14 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenVisualizeHardwareRayTracing)
 
 			Result = TraceSurfaceCacheRay(TLAS, Ray, Context);
 
+			#define DEBUG_VISUALIZE_BACKFACE_HITS 0
+			#if DEBUG_VISUALIZE_BACKFACE_HITS
+			if (Result.bIsHit)
+			{
+				Result.Radiance = (Result.bFrontface || Result.bHitTwoSided) ? 0 : float3(1, 0, 0);
+			}
+			#endif
+
 			#if ENABLE_FAR_FIELD_TRACING
 			if (!Result.bIsHit)
 			{
@@ -629,15 +641,16 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenVisualizeHardwareRayTracing)
 			ApplySkylightToTraceResult(Ray.Direction, TraceResult);
 		}
 
-		//TraceResult.Lighting += GetSkylightLeaking(Ray.Direction, TraceResult.OpaqueHitDistance);
+		#define DEBUG_VISUALIZE_SKYLIGHT_LEAKING 0
+		#if DEBUG_VISUALIZE_SKYLIGHT_LEAKING
+		TraceResult.Lighting += GetSkylightLeaking(Ray.Direction, TraceResult.OpaqueHitDistance);
+		#endif
 
 		TraceResult.Lighting *= View.PreExposure;
 
 		if (SampleHeightFog > 0)
 		{
-			float CoverageForFog = 1.0; // There is always something or the sky fallback.
-			float3 OriginToCollider = Ray.Direction * TraceResult.OpaqueHitDistance;
-			TraceResult.Lighting.rgb = GetFogOnLuminance(TraceResult.Lighting.rgb, CoverageForFog, Ray.Origin, Ray.Direction, TraceResult.OpaqueHitDistance);
+			TraceResult.Lighting.rgb = GetFogOnLuminance(TraceResult.Lighting.rgb, Ray.Origin, Ray.Direction, TraceResult.OpaqueHitDistance, Result.bIsHit);
 		}
 
 		LumenVisualizationFinalize(

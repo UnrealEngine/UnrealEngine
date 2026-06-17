@@ -54,6 +54,8 @@ struct CLONEREFFECTORMESHBUILDER_API FCEMeshBuilder
 	{
 		/** Merge same meshes material slot in the final result */
 		bool bMergeMaterials = false;
+		/** Whether to call the PreMeshChangedEvent and MeshChangedEvents during the build */
+		bool bNotifyMeshChangeEvents = false;
 	};
 
 	struct FCEMeshBuilderAppendParams

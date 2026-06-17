@@ -46,7 +46,7 @@ namespace EpicGames.Slack.Blocks
 		/// <param name="text">Text for the header</param>
 		public static void AddHeader(this ISlackBlockContainer container, PlainTextObject text)
 		{
-			HeaderBlock block = new HeaderBlock(text);
+			HeaderBlock block = new(text);
 			container.Blocks.Add(block);
 		}
 

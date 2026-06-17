@@ -1,6 +1,15 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#define UBA_FIND_MEMCPY_ACCESS_VIOLATION 1
+#define UBA_ASSERT_ON_DETOURED_STD_PIPE 0 // Errors on clang on llvm-symbolizer.exe.. needs investigation
+
+static inline BOOL SetLastErrorFromNtStatus(NTSTATUS status)
+{
+	if (status)
+		SetLastError(RtlNtStatusToDosError(status));
+	else
+		SetLastError(ERROR_SUCCESS);
+	return status == 0;
+}
 
 DWORD Local_GetLongPathNameW(LPCWSTR lpszShortPath, LPWSTR lpszLongPath, DWORD cchBuffer)
 {
@@ -12,14 +21,19 @@ DWORD Local_GetLongPathNameW(LPCWSTR lpszShortPath, LPWSTR lpszLongPath, DWORD c
 		u32 len = u32(wcslen(longPath));
 		if (len == 0)
 		{
+			DEBUG_LOG_DETOURED(L"GetLongPathNameW", L"(NOT_FOUND) (%s) -> 0", lpszShortPath);
 			SetLastError(ERROR_FILE_NOT_FOUND);
 			return 0;
 		}
 		SetLastError(ERROR_SUCCESS);
 		if (cchBuffer <= len)
+		{
+			DEBUG_LOG_DETOURED(L"GetLongPathNameW", L"(BUFFER_SMALL) (%s) -> %u", lpszShortPath, len + 1);
 			return len + 1;
-
+		}
 		memcpy(lpszLongPath, longPath, (len + 1) * 2);
+
+		DEBUG_LOG_DETOURED(L"GetLongPathNameW", L"(%s) -> %u", lpszShortPath, len + 1);
 		return len + 1;
 	}
 
@@ -33,8 +47,7 @@ DWORD Local_GetLongPathNameW(LPCWSTR lpszShortPath, LPWSTR lpszLongPath, DWORD c
 		{
 			RPC_MESSAGE(GetLongPathName, longPathName)
 			writer.WriteString(lpszShortPath);
-			writer.Flush();
-			BinaryReader reader;
+			BinaryReader reader = writer.Flush();
 			errorCode = reader.ReadU32();
 			reader.ReadString(longName);
 		}
@@ -83,6 +96,17 @@ LPWSTR Detoured_GetCommandLineW()
 	return str;
 }
 
+VOID Detoured_GetSystemInfo(LPSYSTEM_INFO lpSystemInfo)
+{
+	DETOURED_CALL(GetSystemInfo);
+	DEBUG_LOG_TRUE(L"GetSystemInfo", L"");
+	True_GetSystemInfo(lpSystemInfo);
+
+	// This is a limitation in wine. There is a MAXIMUM_PROCESSORS preventing it from creating all registry keys under HARDWARE\DESCRIPTION\System\CentralProcessor
+	if (g_isRunningWine && lpSystemInfo->dwNumberOfProcessors > 64)
+		lpSystemInfo->dwNumberOfProcessors = 64;
+}
+
 DWORD Detoured_GetCurrentDirectoryW(DWORD nBufferLength, LPWSTR lpBuffer)
 {
 	DETOURED_CALL(GetCurrentDirectoryW);
@@ -125,7 +149,7 @@ void Shared_SetCurrentDirectory(const wchar_t* workingDirBuffer)
 {
 	u32 charLen = 0;
 	wchar_t temp[256];
-	FixPath2(workingDirBuffer, g_virtualWorkingDir.data, g_virtualWorkingDir.count, temp, sizeof_array(temp), &charLen);
+	FixPath2(workingDirBuffer, ~0u, g_virtualWorkingDir.data, g_virtualWorkingDir.count, temp, sizeof_array(temp), &charLen);
 	g_virtualWorkingDir.Clear().Append(temp).Append('\\');
 }
 
@@ -148,15 +172,25 @@ BOOL Detoured_SetCurrentDirectoryW(LPCWSTR lpPathName)
 
 BOOL Detoured_DuplicateHandle(HANDLE hSourceProcessHandle, HANDLE hSourceHandle, HANDLE hTargetProcessHandle, LPHANDLE lpTargetHandle, DWORD dwDesiredAccess, BOOL bInheritHandle, DWORD dwOptions)
 {
+	if (isDetouredHandle(hTargetProcessHandle))
+		hTargetProcessHandle = asDetouredHandle(hTargetProcessHandle).trueHandle;
+
 	DETOURED_CALL(DuplicateHandle);
 	if (hSourceHandle == PseudoHandle || !isDetouredHandle(hSourceHandle))
 	{
 		auto res = True_DuplicateHandle(hSourceProcessHandle, hSourceHandle, hTargetProcessHandle, lpTargetHandle, dwDesiredAccess, bInheritHandle, dwOptions);
-		DEBUG_LOG_TRUE(L"DuplicateHandle", L"%llu to %llu -> %ls", uintptr_t(hSourceHandle), lpTargetHandle ? uintptr_t(*lpTargetHandle) : 0ull, ToString(res));
+		DEBUG_LOG_TRUE(L"DuplicateHandle",L"%llu (%llu) to %llu (%llu) -> %ls", uintptr_t(hSourceHandle), uintptr_t(hSourceProcessHandle), lpTargetHandle ? uintptr_t(*lpTargetHandle) : 0ull, uintptr_t(hTargetProcessHandle), ToString(res));
+		return res;
+	}
+	if (hSourceProcessHandle != hTargetProcessHandle)
+	{
+		// This is not good. Means that the hosting process likely has hit the detour handle range. Large cooks can cause this
+		//UBA_ASSERTF(false, TC("Duplicating detoured handles from one process to the other not supported..(SourceProcess: %llu SourceHandle: %llu)"), u64(hSourceProcessHandle), u64(hSourceHandle));
+		auto res = True_DuplicateHandle(hSourceProcessHandle, hSourceHandle, hTargetProcessHandle, lpTargetHandle, dwDesiredAccess, bInheritHandle, dwOptions);
+		DEBUG_LOG_TRUE(L"DuplicateHandle",L"%llu (%llu) to %llu (%llu) -> %ls", uintptr_t(hSourceHandle), uintptr_t(hSourceProcessHandle), lpTargetHandle ? uintptr_t(*lpTargetHandle) : 0ull, uintptr_t(hTargetProcessHandle), ToString(res));
 		return res;
 	}
 
-	UBA_ASSERT(hSourceProcessHandle == hTargetProcessHandle);
 	UBA_ASSERT(!(dwOptions & DUPLICATE_CLOSE_SOURCE));
 	auto& dh = asDetouredHandle(hSourceHandle);
 
@@ -179,117 +213,141 @@ BOOL Detoured_DuplicateHandle(HANDLE hSourceProcessHandle, HANDLE hSourceHandle,
 		InterlockedIncrement(&fo->refCount);
 	}
 	*lpTargetHandle = makeDetouredHandle(newDh);
-	DEBUG_LOG_DETOURED(L"DuplicateHandle", L"%llu to %llu -> %ls", uintptr_t(hSourceHandle), uintptr_t(*lpTargetHandle), ToString(res));
+	DEBUG_LOG_DETOURED(L"DuplicateHandle", L"%llu (%llu) to %llu/%llu (%llu) -> %ls", u64(hSourceHandle), u64(hSourceProcessHandle), u64(*lpTargetHandle), u64(targetHandle), u64(hTargetProcessHandle), ToString(res));
 	return res;
-}
-
-HANDLE Detoured_CreateFileW(LPCWSTR lpFileName, DWORD dwDesiredAccess, DWORD dwShareMode, LPSECURITY_ATTRIBUTES lpSecurityAttributes, DWORD dwCreationDisposition, DWORD dwFlagsAndAttributes, HANDLE hTemplateFile)
-{
-	DETOURED_CALL(CreateFileW);
-	DEBUG_LOG_DETOURED(L"CreateFileW", L"%ls", lpFileName);
-	u32 disallowDetour = !lpFileName || Equals(lpFileName, L"nul");
-	t_disallowDetour += disallowDetour;
-	t_createFileFileName = lpFileName;
-	HANDLE h = True_CreateFileW(lpFileName, dwDesiredAccess, dwShareMode, lpSecurityAttributes, dwCreationDisposition, dwFlagsAndAttributes, hTemplateFile);
-	t_createFileFileName = nullptr;
-	t_disallowDetour -= disallowDetour;
-	return h;
-}
-
-// Calls directly to NtCreateFile so need to be detoured
-HANDLE Detoured_CreateFileA(LPCSTR lpFileName, DWORD dwDesiredAccess, DWORD dwShareMode, LPSECURITY_ATTRIBUTES lpSecurityAttributes, DWORD dwCreationDisposition, DWORD dwFlagsAndAttributes, HANDLE hTemplateFile)
-{
-	DETOURED_CALL(CreateFileA);
-	DEBUG_LOG_TRUE(L"CreateFileA", L"%hs", lpFileName);
-	StringBuffer<> fileName;
-	fileName.Appendf(L"%hs", lpFileName);
-	u32 disallowDetour = fileName.Equals(L"nul");
-	t_disallowDetour += disallowDetour;
-	t_createFileFileName = fileName.data;
-	HANDLE h = True_CreateFileA(lpFileName, dwDesiredAccess, dwShareMode, lpSecurityAttributes, dwCreationDisposition, dwFlagsAndAttributes, hTemplateFile);
-	t_createFileFileName = nullptr;
-	t_disallowDetour -= disallowDetour;
-	return h;
 }
 
 BOOL Detoured_CreateDirectoryW(LPCWSTR lpPathName, LPSECURITY_ATTRIBUTES lpSecurityAttributes)
 {
 	DETOURED_CALL(CreateDirectoryW);
 
-	StringBuffer<> pathName;
-	FixPath(pathName, lpPathName);
-
-	if (pathName.StartsWith(g_systemTemp.data))
+	StringBuffer<> dirPath;
+	if (!FixPath(dirPath, lpPathName))
 	{
-		SuppressCreateFileDetourScope s;
-		BOOL res = True_CreateDirectoryW(lpPathName, lpSecurityAttributes);
-		DEBUG_LOG_TRUE(L"CreateDirectoryW", L"%ls -> %ls", lpPathName, ToString(res));
-		return res;
+		SetLastError(ERROR_INVALID_NAME);
+		DEBUG_LOG_DETOURED(L"CreateDirectoryW", L"%s -> %s (ERROR_INVALID_NAME)", lpPathName, ToString(false));
+		return false;
 	}
 
-	DevirtualizePath(pathName);
-
-	u32 directoryTableSize;
-	BOOL res;
-	u32 errorCode = 0;
-	StringKey pathNameKey = ToStringKeyLower(pathName);
-
+	if (IsTrackingInput() && dirPath.EndsWith(TCV("__pycache__"))) // If we are populating cache we need to make sure not to use pycache
 	{
-		RPC_MESSAGE(CreateDirectory, createFile)
-		writer.WriteStringKey(pathNameKey);
-		writer.WriteString(pathName);
-		writer.Flush();
-		BinaryReader reader;
-		res = reader.ReadBool();
-		errorCode = reader.ReadU32();
-		directoryTableSize = reader.ReadU32();
+		SetLastError(ERROR_ACCESS_DENIED);
+		DEBUG_LOG_DETOURED(L"CreateDirectoryW", L"(NOPYCACHE) %s -> %s (ERROR_ACCESS_DENIED)", dirPath.data, ToString(false));
+		return false;
 	}
+
+	DevirtualizePath(dirPath);
+	
+	bool checkDir = false;
+	if (dirPath.count == 3 && dirPath[2] == PathSeparator) // Root
+	{
+		dirPath.Resize(2);
+		checkDir = true;
+	}
+
+	auto runError = [&](u32 error, const tchar* errorStr)
+		{
+			SetLastError(error);
+			DEBUG_LOG_DETOURED(L"CreateDirectoryW", L"%s -> %s (%s)", dirPath.data, ToString(false), errorStr);
+			return false;
+		};
+
+	StringKey dirPathKey = ToStringKeyLower(dirPath);
+
+	DirectoryTable::EntryInformation dirEntryInfo;
+	if (Rpc_GetEntryInformation(dirEntryInfo, dirPathKey, dirPath, checkDir))
+		return runError(ERROR_ALREADY_EXISTS, TC("ERROR_ALREADY_EXISTS"));
+
+	const tchar* lastSeparator = dirPath.Last(PathSeparator);
+	if (!lastSeparator)
+		return runError(ERROR_PATH_NOT_FOUND, TC("ERROR_PATH_NOT_FOUND???"));
+
+	StringView parentDirPath(dirPath.data, u32(lastSeparator - dirPath.data));
+	DirectoryTable::EntryInformation parentDirEntryInfo;
+	if (!Rpc_GetEntryInformation(parentDirEntryInfo, ToStringKeyLower(parentDirPath), parentDirPath, false))
+		return runError(ERROR_PATH_NOT_FOUND, TC("ERROR_PATH_NOT_FOUND"));
+
+	// This should be a guaranteed create
+	RPC_MESSAGE(CreateDirectory, createFile)
+	writer.WriteStringKey(dirPathKey);
+	writer.WriteString(dirPath);
+	BinaryReader reader = writer.Flush();
+	DirTableSize directoryTableSize = FromU64(reader.ReadU64());
+	RPC_MESSAGE_END
 
 	g_directoryTable.ParseDirectoryTable(directoryTableSize);
 
-	SetLastError(errorCode);
-	DEBUG_LOG_DETOURED(L"CreateDirectoryW", L"%ls -> %ls (%u)", pathName.data, ToString(res), errorCode);
-	return res;
+	SetLastError(ERROR_SUCCESS);
+	DEBUG_LOG_DETOURED(L"CreateDirectoryW", L"%s -> %s", dirPath.data, ToString(true));
+	return true;
 }
+
+#if DETOURED_INCLUDE_DEBUG
+thread_local bool t_calledRemoveDirectoryW;
+#endif
 
 BOOL Detoured_RemoveDirectoryW(LPCWSTR lpPathName)
 {
 	DETOURED_CALL(RemoveDirectoryW);
 
-	StringBuffer<> pathName;
-	FixPath(pathName, lpPathName);
+	#if DETOURED_INCLUDE_DEBUG
+	t_calledRemoveDirectoryW = true;
+	#endif
 
-	if (pathName.StartsWith(g_systemTemp.data))
+	StringBuffer<> dirPath;
+	FixPath(dirPath, lpPathName);
+	DevirtualizePath(dirPath);
+
+	StringKey dirPathKey = ToStringKeyLower(dirPath);
+
+	DirectoryTable::EntryInformation dirEntryInfo;
+	if (!Rpc_GetEntryInformation(dirEntryInfo, dirPathKey, dirPath, true))
 	{
-		SuppressCreateFileDetourScope s; // TODO: Revisit this.. will not work remotely
-		BOOL res = True_RemoveDirectoryW(lpPathName);
-		DEBUG_LOG_TRUE(L"RemoveDirectoryW", L"%ls -> %ls", lpPathName, ToString(res));
-		return res;
+		SetLastError(ERROR_FILE_NOT_FOUND);
+		DEBUG_LOG_DETOURED(L"RemoveDirectoryW", L"%s -> %s (ERROR_FILE_NOT_FOUND)", dirPath.data, ToString(false));
+		return false;
 	}
 
-	DevirtualizePath(pathName);
-
-	u32 directoryTableSize;
-	BOOL res;
-	u32 errorCode = 0;
-	StringKey pathNameKey = ToStringKeyLower(pathName);
-
+	if (!IsDirectory(dirEntryInfo.attributes))
 	{
-		RPC_MESSAGE(RemoveDirectory, deleteFile)
-		writer.WriteStringKey(pathNameKey);
-		writer.WriteString(pathName);
-		writer.Flush();
-		BinaryReader reader;
-		res = reader.ReadBool();
-		errorCode = reader.ReadU32();
-		directoryTableSize = reader.ReadU32();
+		SetLastError(ERROR_DIRECTORY);
+		DEBUG_LOG_DETOURED(L"RemoveDirectoryW", L"%s -> %s (ERROR_DIRECTORY)", dirPath.data, ToString(false));
+		return false;
 	}
+
+	auto findIt = g_directoryTable.m_lookup.find(dirPathKey);
+	UBA_ASSERT(findIt != g_directoryTable.m_lookup.end());
+	auto& dir = findIt->second;
+	if (!g_directoryTable.IsDirectoryUpToDate(dir))
+	{
+		StringBuffer<> dirPathLower(dirPath);
+		dirPathLower.MakeLower();
+		DirHash hash(dirPathLower);
+		g_directoryTable.PopulateDirectory(hash.open, dir);
+	}
+
+	for (auto& f : dir.files)
+	{
+		if (g_directoryTable.GetAttributes(f.second) == 0)
+			continue;
+
+		SetLastError(ERROR_DIR_NOT_EMPTY);
+		DEBUG_LOG_DETOURED(L"RemoveDirectoryW", L"%s -> %s (ERROR_DIR_NOT_EMPTY)", dirPath.data, ToString(false));
+		return false;
+	}
+
+	RPC_MESSAGE(RemoveDirectory, deleteFile)
+	writer.WriteStringKey(dirPathKey);
+	writer.WriteString(dirPath);
+	BinaryReader reader = writer.Flush();
+	DirTableSize directoryTableSize = FromU64(reader.ReadU64());
+	RPC_MESSAGE_END
 
 	g_directoryTable.ParseDirectoryTable(directoryTableSize);
 
-	SetLastError(errorCode);
-	DEBUG_LOG_DETOURED(L"RemoveDirectoryW", L"%ls -> %ls (%u)", pathName.data, ToString(res), errorCode);
-	return res;
+	SetLastError(ERROR_SUCCESS);
+	DEBUG_LOG_DETOURED(L"RemoveDirectoryW", L"%s -> %s", dirPath.data, ToString(true));
+	return true;
 }
 
 BOOL Detoured_LockFile(HANDLE hFile, DWORD dwFileOffsetLow, DWORD dwFileOffsetHigh, DWORD nNumberOfBytesToLockLow, DWORD nNumberOfBytesToLockHigh)
@@ -300,7 +358,8 @@ BOOL Detoured_LockFile(HANDLE hFile, DWORD dwFileOffsetLow, DWORD dwFileOffsetHi
 	{
 		auto& dh = asDetouredHandle(hFile);
 		trueHandle = dh.trueHandle;
-		UBA_ASSERT(trueHandle != INVALID_HANDLE_VALUE);
+		if (trueHandle == INVALID_HANDLE_VALUE) // Used by metallib compiler.. not sure why. But this file is only in memory so no point to lock it (I think?)
+			return true;
 	}
 	DEBUG_LOG_TRUE(L"LockFile", L"%llu (%ls)", uintptr_t(hFile), HandleToName(hFile));
 	return True_LockFile(trueHandle, dwFileOffsetLow, dwFileOffsetHigh, nNumberOfBytesToLockLow, nNumberOfBytesToLockHigh);
@@ -314,7 +373,8 @@ BOOL Detoured_LockFileEx(HANDLE hFile, DWORD dwFlags, DWORD dwReserved, DWORD nN
 	{
 		auto& dh = asDetouredHandle(hFile);
 		trueHandle = dh.trueHandle;
-		UBA_ASSERT(trueHandle != INVALID_HANDLE_VALUE);
+		if (trueHandle == INVALID_HANDLE_VALUE)
+			return true;
 	}
 	DEBUG_LOG_TRUE(L"LockFileEx", L"%llu %ls", uintptr_t(hFile), HandleToName(hFile));
 	return True_LockFileEx(trueHandle, dwFlags, dwReserved, nNumberOfBytesToLockLow, nNumberOfBytesToLockHigh, lpOverlapped);
@@ -330,8 +390,9 @@ BOOL Detoured_UnlockFile(HANDLE hFile, DWORD dwFileOffsetLow, DWORD dwFileOffset
 		trueHandle = dh.trueHandle;
 		UBA_ASSERT(trueHandle != INVALID_HANDLE_VALUE);
 	}
-	DEBUG_LOG_TRUE(L"UnlockFile", L"%llu (%ls)", uintptr_t(hFile), HandleToName(hFile));
-	return True_UnlockFile(trueHandle, dwFileOffsetLow, dwFileOffsetHigh, nNumberOfBytesToUnlockLow, nNumberOfBytesToUnlockHigh);
+	BOOL res = True_UnlockFile(trueHandle, dwFileOffsetLow, dwFileOffsetHigh, nNumberOfBytesToUnlockLow, nNumberOfBytesToUnlockHigh);
+	DEBUG_LOG_TRUE(L"UnlockFile", L"%llu (%ls) -> %s", uintptr_t(hFile), HandleToName(hFile), ToString(res));
+	return res;
 }
 
 BOOL Detoured_UnlockFileEx(HANDLE hFile, DWORD dwReserved, DWORD nNumberOfBytesToUnlockLow, DWORD nNumberOfBytesToUnlockHigh, LPOVERLAPPED lpOverlapped)
@@ -344,74 +405,10 @@ BOOL Detoured_UnlockFileEx(HANDLE hFile, DWORD dwReserved, DWORD nNumberOfBytesT
 		trueHandle = dh.trueHandle;
 		UBA_ASSERT(trueHandle != INVALID_HANDLE_VALUE);
 	}
-	DEBUG_LOG_TRUE(L"UnlockFile", L"%llu (%ls)", uintptr_t(hFile), HandleToName(hFile));
-	return True_UnlockFileEx(trueHandle, dwReserved, nNumberOfBytesToUnlockLow, nNumberOfBytesToUnlockHigh, lpOverlapped);
-}
-
-BOOL Detoured_ReadFile(HANDLE hFile, LPVOID lpBuffer, DWORD nNumberOfBytesToRead, LPDWORD lpNumberOfBytesRead, LPOVERLAPPED lpOverlapped)
-{
-	DETOURED_CALL(ReadFile);
-	HANDLE trueHandle = hFile;
-	UBA_ASSERT(!isListDirectoryHandle(hFile));
-	if (isDetouredHandle(hFile))
-	{
-		auto& dh = asDetouredHandle(hFile);
-
-		if (dh.type == HandleType_StdIn) // HACK HACK
-		{
-			UBA_ASSERTF(false, L"Trying to read input from stdin while application is running in a way console can not be accessed");
-			memcpy(lpBuffer, "Y\r\n", 3);
-			*lpNumberOfBytesRead = 3;
-			return TRUE;
-		}
-
-		auto& fo = *dh.fileObject;
-		fo.wasUsed = true;
-
-		FileInfo& fi = *fo.fileInfo;
-
-		if (fi.isFileMap || fi.memoryFile)
-		{
-			// TODO: Handle lpOverlapped - If a read happen and there is 0 left it should return 0 with SetLastError(ERROR_HANDLE_EOF)
-			if (!EnsureMapped(dh))
-			{
-				DEBUG_LOG_DETOURED(L"ReadFile", L"%llu %u (%ls) -> FAILED TO MAP", uintptr_t(hFile), nNumberOfBytesToRead, HandleToName(hFile));
-				return FALSE;
-			}
-			UBA_ASSERTF(fi.fileMapMem || !fi.memoryFile->isThrowAway, TC("Trying to read throw-away file %s"), HandleToName(hFile));
-
-			u8* mem = fi.fileMapMem ? fi.fileMapMem : fi.memoryFile->baseAddress;
-			u64 size = fi.fileMapMem ? fi.fileMapMemSize : fi.memoryFile->writtenSize;
-			u64 readPos = dh.pos;
-			if (lpOverlapped)
-			{
-				UBA_ASSERT(!lpOverlapped->hEvent);
-				readPos = ToLargeInteger(lpOverlapped->OffsetHigh, lpOverlapped->Offset).QuadPart;
-			}
-			UBA_ASSERTF(readPos <= size, L"ReadFile - Read position is higher than size of file (pointer: %llu, size: %llu) (%ls)", readPos, size, HandleToName(hFile));
-			u64 leftToRead = size - readPos;
-			if (nNumberOfBytesToRead > leftToRead)
-				nNumberOfBytesToRead = (DWORD)leftToRead;
-			if (nNumberOfBytesToRead)
-				memcpy(lpBuffer, mem + readPos, nNumberOfBytesToRead);
-			if (!lpOverlapped)
-				dh.pos += nNumberOfBytesToRead;
-			if (lpNumberOfBytesRead)
-				*lpNumberOfBytesRead = nNumberOfBytesToRead;
-			SetLastError(ERROR_SUCCESS);
-			DEBUG_LOG_DETOURED(L"ReadFile", L"%llu %u (%ls) -> Success", uintptr_t(hFile), nNumberOfBytesToRead, HandleToName(hFile));
-			return TRUE;
-		}
-		UBA_ASSERT(dh.trueHandle != INVALID_HANDLE_VALUE);
-		trueHandle = dh.trueHandle;
-	}
-
-	TimerScope ts(g_kernelStats.readFile);
-	BOOL res = True_ReadFile(trueHandle, lpBuffer, nNumberOfBytesToRead, lpNumberOfBytesRead, lpOverlapped);
-	DEBUG_LOG_TRUE(L"ReadFile", L"%llu %u/%u (%ls) -> %ls", uintptr_t(hFile), lpNumberOfBytesRead ? *lpNumberOfBytesRead : ~0u, nNumberOfBytesToRead, HandleToName(hFile), ToString(res));
+	BOOL res = True_UnlockFileEx(trueHandle, dwReserved, nNumberOfBytesToUnlockLow, nNumberOfBytesToUnlockHigh, lpOverlapped);
+	DEBUG_LOG_TRUE(L"UnlockFileEx", L"%llu (%ls) -> %s", uintptr_t(hFile), HandleToName(hFile), ToString(res));
 	return res;
 }
-
 
 BOOL Detoured_WriteConsoleA(HANDLE hConsoleOutput, const VOID* lpBuffer, DWORD nNumberOfCharsToWrite, LPDWORD lpNumberOfCharsWritten, LPVOID lpReserved)
 {
@@ -436,11 +433,17 @@ BOOL Detoured_WriteConsoleW(HANDLE hConsoleOutput, const VOID* lpBuffer, DWORD n
 BOOL Detoured_ReadConsoleW(HANDLE hConsoleInput, LPVOID lpBuffer, DWORD nNumberOfCharsToRead, LPDWORD lpNumberOfCharsRead, PCONSOLE_READCONSOLE_CONTROL pInputControl)
 {
 	DETOURED_CALL(ReadConsoleW);
-	#if UBA_DEBUG
-	Rpc_WriteLogf(L"WARNING Got call to ReadConsoleW.. this is not handled by Uba yet"); // seems like wine's cmd.exe likes calling this
-	#endif
-	return 0;
-	//return True_ReadConsoleW(hConsoleInput, lpBuffer, nNumberOfCharsToRead, lpNumberOfCharsRead, pInputControl);
+	//DEBUG_LOG_DETOURED(L"ReadConsoleW", L"(%llu)", u64(hConsoleInput)); // Too much spam
+	HANDLE trueHandle = hConsoleInput;
+	if (isDetouredHandle(hConsoleInput))
+	{
+		auto& dh = asDetouredHandle(hConsoleInput);
+		trueHandle = dh.trueHandle;
+		if (dh.type == HandleType_StdIn)
+			trueHandle = True_GetStdHandle(STD_INPUT_HANDLE);
+		UBA_ASSERTF(trueHandle != INVALID_HANDLE_VALUE, TC("ReadConsoleW got handle that can't be resolved %llu (%s)"), u64(hConsoleInput), HandleToName(hConsoleInput));
+	}
+	return True_ReadConsoleW(trueHandle, lpBuffer, nNumberOfCharsToRead, lpNumberOfCharsRead, pInputControl);
 }
 
 UINT Detoured_GetDriveTypeW(LPCWSTR lpRootPathName)
@@ -493,30 +496,47 @@ BOOL Detoured_GetVolumeInformationByHandleW(HANDLE hFile, LPWSTR lpVolumeNameBuf
 	DETOURED_CALL(GetVolumeInformationByHandleW);
 	HANDLE trueHandle = hFile;
 
-	u32 entryOffset = ~u32(0);
+	DirTableOffset entryOffset;
 
 	if (isDetouredHandle(hFile))
 	{
 		DetouredHandle& dh = asDetouredHandle(hFile);
 		trueHandle = dh.trueHandle;
 		entryOffset = dh.dirTableOffset;
-		UBA_ASSERT(entryOffset != ~u32(0) || trueHandle != INVALID_HANDLE_VALUE);
+		UBA_ASSERT(IsValidEntry(entryOffset) || trueHandle != INVALID_HANDLE_VALUE);
 	}
 	else if (isListDirectoryHandle(hFile))
 	{
 		auto& listHandle = asListDirectoryHandle(hFile);
-		if (listHandle.dir.tableOffset != InvalidTableOffset)
-			entryOffset = listHandle.dir.tableOffset | 0x80000000;
-		else
-			UBA_ASSERT(false);
+		entryOffset = listHandle.dirTableOffset;
 		trueHandle = INVALID_HANDLE_VALUE;
 	}
 
-	if (entryOffset != ~u32(0))
+	if (IsValidEntry(entryOffset))
 	{
 		UBA_ASSERT(!lpVolumeNameBuffer);
 		UBA_ASSERT(!lpMaximumComponentLength);
-		UBA_ASSERT(!lpFileSystemFlags);
+		if (lpFileSystemFlags) // esbuild.exe query this
+		{
+			// Standard nfts flags. It might be that we want to comment some of these outs because UBA (especially remotely) don't want to support these
+			*lpFileSystemFlags = 0
+			| FILE_CASE_SENSITIVE_SEARCH
+			| FILE_CASE_PRESERVED_NAMES
+			| FILE_UNICODE_ON_DISK
+			| FILE_PERSISTENT_ACLS
+			| FILE_FILE_COMPRESSION
+			| FILE_VOLUME_QUOTAS
+			| FILE_SUPPORTS_SPARSE_FILES
+			| FILE_SUPPORTS_REPARSE_POINTS
+			| FILE_SUPPORTS_OBJECT_IDS
+			| FILE_SUPPORTS_ENCRYPTION
+			| FILE_NAMED_STREAMS
+			| FILE_SUPPORTS_HARD_LINKS
+			| FILE_SUPPORTS_EXTENDED_ATTRIBUTES
+			| FILE_SUPPORTS_OPEN_BY_FILE_ID
+			| FILE_SUPPORTS_USN_JOURNAL
+			;
+		}
 		DirectoryTable::EntryInformation entryInfo;
 		g_directoryTable.GetEntryInformation(entryInfo, entryOffset);
 		if (lpVolumeSerialNumber)
@@ -530,13 +550,24 @@ BOOL Detoured_GetVolumeInformationByHandleW(HANDLE hFile, LPWSTR lpVolumeNameBuf
 		DEBUG_LOG_DETOURED(L"GetVolumeInformationByHandleW", L"%llu (Serial: %u) (%ls) -> Success", uintptr_t(hFile), entryInfo.volumeSerial, HandleToName(hFile));
 		return true;
 	}
-	bool res = True_GetVolumeInformationByHandleW(trueHandle, lpVolumeNameBuffer, nVolumeNameSize, lpVolumeSerialNumber, lpMaximumComponentLength, lpFileSystemFlags, lpFileSystemNameBuffer, nFileSystemNameSize);
-	return res;
+
+	DEBUG_LOG_TRUE(L"GetVolumeInformationByHandleW", L"%llu (%ls)", u64(hFile), HandleToName(hFile));
+	return True_GetVolumeInformationByHandleW(trueHandle, lpVolumeNameBuffer, nVolumeNameSize, lpVolumeSerialNumber, lpMaximumComponentLength, lpFileSystemFlags, lpFileSystemNameBuffer, nFileSystemNameSize);
 }
 
 BOOL Detoured_GetVolumeInformationW(LPCWSTR lpRootPathName, LPWSTR lpVolumeNameBuffer, DWORD nVolumeNameSize, LPDWORD lpVolumeSerialNumber, LPDWORD lpMaximumComponentLength, LPDWORD lpFileSystemFlags, LPWSTR lpFileSystemNameBuffer, DWORD nFileSystemNameSize)
 {
 	DETOURED_CALL(GetVolumeInformationW);
+
+	tchar buffer[128];
+	if (IsVfsEnabled() && lpRootPathName)
+	{
+		UBA_ASSERT(lpRootPathName[1] == ':');
+		TStrcpy_s(buffer, sizeof_array(buffer), lpRootPathName);
+		buffer[0] = DevirtualizeDrive(buffer[0]);
+		lpRootPathName = buffer;
+	}
+
 	if (g_runningRemote)
 	{
 		if (lpVolumeSerialNumber)
@@ -555,6 +586,8 @@ BOOL Detoured_GetVolumeInformationW(LPCWSTR lpRootPathName, LPWSTR lpVolumeNameB
 		DEBUG_LOG_DETOURED(L"GetVolumeInformationW", L"%ls", lpRootPathName);
 		return true;
 	}
+
+	DEBUG_LOG_TRUE(L"GetVolumeInformationW", L"%ls", lpRootPathName);
 	SuppressCreateFileDetourScope s;
 	auto res = True_GetVolumeInformationW(lpRootPathName, lpVolumeNameBuffer, nVolumeNameSize, lpVolumeSerialNumber, lpMaximumComponentLength, lpFileSystemFlags, lpFileSystemNameBuffer, nFileSystemNameSize);
 	return res;
@@ -593,58 +626,25 @@ LPVOID Detoured_VirtualAlloc(LPVOID lpAddress, SIZE_T dwSize, DWORD flAllocation
 	return nullptr;
 }
 
-BOOL Detoured_GetQueuedCompletionStatusEx(HANDLE CompletionPort, LPOVERLAPPED_ENTRY lpCompletionPortEntries, ULONG ulCount, PULONG ulNumEntriesRemoved, DWORD dwMilliseconds, BOOL fAlertable)
+BOOL Detoured_PathSearchAndQualifyW(LPCWSTR pszPath, LPWSTR pszBuf, UINT cchBuf)
 {
-	DETOURED_CALL(GetQueuedCompletionStatusEx);
-	DEBUG_LOG_TRUE(L"GetQueuedCompletionStatusEx", L"%llu (Timeout: %ums)", u64(CompletionPort), dwMilliseconds);
-	bool res = True_GetQueuedCompletionStatusEx(CompletionPort, lpCompletionPortEntries, ulCount, ulNumEntriesRemoved, dwMilliseconds, fAlertable);
-	if (res)
-		Rpc_UpdateTables(); // This is a bit ugly but we know this is how msbuild worker nodes sync with each other..
-	return res;
+	FixPath2(pszPath, TStrlen(pszPath), g_virtualWorkingDir.data, g_virtualWorkingDir.count, pszBuf, cchBuf, nullptr);
+	DEBUG_LOG_DETOURED(L"PathSearchAndQualifyW", L"(%ls) -> %s (%s)", pszPath, ToString(true), pszBuf);
+	return true;
+	//BOOL res = True_PathSearchAndQualifyW(pszPath, pszBuf, cchBuf);
+	//DEBUG_LOG_TRUE(L"PathSearchAndQualifyW", L"(%ls) -> %s (%s)", pszPath, ToString(res), pszBuf);
+	//return res;
 }
 
-DWORD Detoured_GetSecurityInfo(HANDLE handle, SE_OBJECT_TYPE ObjectType, SECURITY_INFORMATION SecurityInfo, PSID* ppsidOwner, PSID* ppsidGroup, PACL* ppDacl, PACL* ppSacl, PSECURITY_DESCRIPTOR* ppSecurityDescriptor)
+BOOL Detoured_InitializeSynchronizationBarrier(LPSYNCHRONIZATION_BARRIER lpBarrier, LONG lTotalThreads, LONG lSpinCount)
 {
-	DETOURED_CALL(GetSecurityInfo);
-	if (isDetouredHandle(handle))
-	{
-		handle = asDetouredHandle(handle).trueHandle;
-		UBA_ASSERTF(handle != INVALID_HANDLE_VALUE, L"GetSecurityInfo");
-	}
-
-	DEBUG_LOG_TRUE(L"GetSecurityInfo", L"");
-	return True_GetSecurityInfo(handle, ObjectType, SecurityInfo, ppsidOwner, ppsidGroup, ppDacl, ppSacl, ppSecurityDescriptor);
+	Rpc_WriteLogf(TC("You need a newer version of wine to be able to call InitializeSynchronizationBarrier (%s)"), g_virtualApplication.data);
+	return false;
 }
 
-StringBuffer<32 * 1024> g_stdFile;
-ReaderWriterLock& g_stdFileLock = *new ReaderWriterLock();
-
-void WriteStdFile(LPCVOID lpBuffer, DWORD nNumberOfBytesToWrite, bool isError)
+BOOL Detoured_DeleteSynchronizationBarrier(LPSYNCHRONIZATION_BARRIER lpBarrier)
 {
-	if (!g_conEnabled[isError?0:1] || g_suppressLogging)
-		return;
-
-	SCOPED_WRITE_LOCK(g_stdFileLock, lock);
-	u32 start = 0;
-	u32 i = 0;
-	auto bufferStr = (const char*)lpBuffer;
-	while (i != nNumberOfBytesToWrite)
-	{
-		if (bufferStr[i] == '\n')
-		{
-			int len = i - start;
-			if (len > 0 && bufferStr[i - 1] == '\r')
-				--len;
-			if (len)
-				g_stdFile.Appendf(L"%.*hs", len, bufferStr + start);
-			Rpc_WriteLog(g_stdFile.data, g_stdFile.count, false, isError);
-			g_stdFile.Clear();
-			start = i + 1;
-		}
-		++i;
-	}
-	if (u32 left = nNumberOfBytesToWrite - start)
-		g_stdFile.Appendf(L"%.*hs", left, bufferStr + start);
+	return false;
 }
 
 HANDLE Detoured_CreateToolhelp32Snapshot(DWORD dwFlags, DWORD th32ProcessID)
@@ -654,145 +654,6 @@ HANDLE Detoured_CreateToolhelp32Snapshot(DWORD dwFlags, DWORD th32ProcessID)
 	SetLastError(ERROR_ACCESS_DENIED);
 	return INVALID_HANDLE_VALUE;
 	//return True_CreateToolhelp32Snapshot(dwFlags, th32ProcessID);
-}
-
-#if UBA_FIND_MEMCPY_ACCESS_VIOLATION
-struct MemoryFileData
-{
-	u8* baseAddress = nullptr;
-	u64 reserveSize = 0;
-	u64 mappedSize = 0;
-	u64 committedSize = 0;
-	u64 writtenSize = 0;
-};
-int LogAccessViolation(PEXCEPTION_POINTERS ep, MemoryFile& mf, MemoryFileData& data, HANDLE hFile, DWORD nNumberOfBytesToWrite)
-{
-	if (ep->ExceptionRecord->ExceptionCode == EXCEPTION_ACCESS_VIOLATION)// && r->NumberParameters >= 2 && r->ExceptionInformation[0] == 1)
-	{
-		StringBuffer<> buf;
-		buf.Appendf(L"Failed to write %llu bytes to memory file %s\r\n", nNumberOfBytesToWrite, HandleToName(hFile));
-		buf.Appendf(L" Before %p %llu %llu %llu %llu\r\n", data.baseAddress, data.reserveSize, data.mappedSize, data.committedSize, data.writtenSize);
-		buf.Appendf(L"  After %p %llu %llu %llu %llu", mf.baseAddress, mf.reserveSize, mf.mappedSize, mf.committedSize, mf.writtenSize);
-		Rpc_WriteLog(buf.data, buf.count, true, true);
-	}
-	return EXCEPTION_CONTINUE_SEARCH;
-}
-#endif
-
-BOOL Detoured_WriteFile(HANDLE hFile, LPCVOID lpBuffer, DWORD nNumberOfBytesToWrite, LPDWORD lpNumberOfBytesWritten, LPOVERLAPPED lpOverlapped)
-{
-	DWORD temp = 0;
-	if (!lpNumberOfBytesWritten)
-		lpNumberOfBytesWritten = &temp;
-
-	DETOURED_CALL(WriteFile);
-	HANDLE trueHandle = hFile;
-	UBA_ASSERT(!isListDirectoryHandle(hFile));
-	if (isDetouredHandle(hFile))
-	{
-		auto& dh = asDetouredHandle(hFile);
-		auto& fo = *dh.fileObject;
-
-		if (dh.type >= HandleType_StdErr)
-		{
-			if (dh.type != HandleType_StdIn)
-			{
-				//DEBUG_LOG_DETOURED(L"WriteStdFile1", L"%llu", uintptr_t(hFile));
-				WriteStdFile(lpBuffer, nNumberOfBytesToWrite, dh.type == HandleType_StdErr);
-			}
-			*lpNumberOfBytesWritten = nNumberOfBytesToWrite;
-			SetLastError(ERROR_SUCCESS);
-			return true;
-		}
-
-		auto& fi = *fo.fileInfo;
-		if (MemoryFile* mf = fi.memoryFile)
-		{
-			if (lpOverlapped)
-			{
-				u64 offset = ToLargeInteger(lpOverlapped->OffsetHigh, lpOverlapped->Offset).QuadPart;
-				u64 writtenSize = offset + nNumberOfBytesToWrite;
-				{
-					SCOPED_WRITE_LOCK(mf->lock, lock);
-					mf->EnsureCommitted(dh, writtenSize);
-					mf->writtenSize = Max(mf->writtenSize, writtenSize);
-					mf->isReported = false;
-				}
-				memcpy(mf->baseAddress + offset, lpBuffer, nNumberOfBytesToWrite);
-				//dh.pos = writtenSize;
-				if (lpOverlapped->hEvent)
-					SetEvent(lpOverlapped->hEvent);
-			}
-			else
-			{
-				SCOPED_WRITE_LOCK(mf->lock, lock);
-
-#if UBA_FIND_MEMCPY_ACCESS_VIOLATION
-				MemoryFileData data;
-				data.baseAddress = mf->baseAddress;
-				data.reserveSize = mf->reserveSize;
-				data.mappedSize = mf->mappedSize;
-				data.committedSize = mf->committedSize;
-				data.writtenSize = mf->writtenSize;
-
-				__try
-				{
-					//*(int*)nullptr = 123;
-#endif
-					mf->Write(dh, lpBuffer, nNumberOfBytesToWrite);
-#if UBA_FIND_MEMCPY_ACCESS_VIOLATION
-				}
-				__except(LogAccessViolation(GetExceptionInformation(), *mf, data, hFile, nNumberOfBytesToWrite))
-				{
-				}
-#endif
-			}
-
-			*lpNumberOfBytesWritten = nNumberOfBytesToWrite;
-			SetLastError(ERROR_SUCCESS);
-			DEBUG_LOG_DETOURED(L"WriteFile", L"(MEMORY)%s %llu (%ls) ToWrite: %u -> Success", (lpOverlapped ? L" OVERLAPPED" : L""), uintptr_t(hFile), HandleToName(hFile), nNumberOfBytesToWrite);
-			return TRUE;
-		}
-		UBA_ASSERTF(!fi.isFileMap, L"Trying to write to file %ls which is a filemap. This is not supported\n", HandleToName(hFile));
-		UBA_ASSERTF(dh.trueHandle != INVALID_HANDLE_VALUE, L"Trying to write to file %ls which does not have a valid handle\n", HandleToName(hFile));
-		trueHandle = dh.trueHandle;
-	}
-	else if (hFile == PseudoHandle)
-	{
-		DEBUG_LOG_DETOURED(L"WriteFile", L"(PseudoHandle) -> Success");
-		SetLastError(ERROR_SUCCESS);
-		return true;
-	}
-	else if (hFile == g_stdHandle[1] || hFile == g_stdHandle[0])
-	{
-		//DEBUG_LOG_DETOURED(L"WriteStdFile2", L"%llu", uintptr_t(hFile));
-		WriteStdFile(lpBuffer, nNumberOfBytesToWrite, hFile == g_stdHandle[0]);
-		*lpNumberOfBytesWritten = nNumberOfBytesToWrite;
-		SetLastError(ERROR_SUCCESS);
-		return true;
-		//if (GetFileType(trueHandle) != FILE_TYPE_CHAR )
-		//return True_WriteFile(trueHandle, lpBuffer, nNumberOfBytesToWrite, lpNumberOfBytesWritten, lpOverlapped);
-	}
-
-	TimerScope ts(g_kernelStats.writeFile);
-	BOOL res = True_WriteFile(trueHandle, lpBuffer, nNumberOfBytesToWrite, lpNumberOfBytesWritten, lpOverlapped);
-
-	g_kernelStats.writeFile.bytes += *lpNumberOfBytesWritten;
-	DEBUG_LOG_TRUE(L"WriteFile", L"%llu (%ls) -> %ls", uintptr_t(hFile), HandleToName(hFile), ToString(res));
-	return res;
-}
-
-BOOL Detoured_WriteFileEx(HANDLE hFile, LPCVOID lpBuffer, DWORD nNumberOfBytesToWrite, LPOVERLAPPED lpOverlapped, LPOVERLAPPED_COMPLETION_ROUTINE lpCompletionRoutine)
-{
-	DETOURED_CALL(WriteFileEx);
-	//DEBUG_LOG_TRUE(L"WriteFileEx", L"%llu (%ls)", uintptr_t(hFile), HandleToName(hFile));
-	//UBA_ASSERT(!isDetouredHandle(hFile));
-	UBA_ASSERT(isDetouredHandle(hFile));
-	DetouredHandle& h = asDetouredHandle(hFile);
-	UBA_ASSERT(h.trueHandle != INVALID_HANDLE_VALUE);
-
-	TimerScope ts(g_kernelStats.writeFile);
-	return True_WriteFileEx(h.trueHandle, lpBuffer, nNumberOfBytesToWrite, lpOverlapped, lpCompletionRoutine);
 }
 
 BOOL Detoured_FlushFileBuffers(HANDLE hFile)
@@ -819,204 +680,6 @@ BOOL Detoured_FlushFileBuffers(HANDLE hFile)
 	return res;
 }
 
-DWORD Detoured_GetFileSize(HANDLE hFile, LPDWORD lpFileSizeHigh)
-{
-	DETOURED_CALL(GetFileSize);
-
-	HANDLE trueHandle = hFile;
-	if (isDetouredHandle(hFile))
-	{
-		auto& dh = asDetouredHandle(hFile);
-		FileInfo& fi = *dh.fileObject->fileInfo;
-		if (fi.size != InvalidValue)
-		{
-			LARGE_INTEGER li = ToLargeInteger(fi.size);
-			if (lpFileSizeHigh)
-				*lpFileSizeHigh = li.HighPart;
-			DEBUG_LOG_DETOURED(L"GetFileSize", L"%llu (%ls) -> %u", uintptr_t(hFile), HandleToName(hFile), li.LowPart);
-			SetLastError(ERROR_SUCCESS);
-			return li.LowPart;
-		}
-		if (fi.memoryFile)
-		{
-			LARGE_INTEGER li = ToLargeInteger(fi.memoryFile->writtenSize);
-			if (lpFileSizeHigh)
-				*lpFileSizeHigh = li.HighPart;
-			DEBUG_LOG_DETOURED(L"GetFileSize", L"%llu (%ls) -> %u", uintptr_t(hFile), HandleToName(hFile), li.LowPart);
-			SetLastError(ERROR_SUCCESS);
-			return li.LowPart;
-		}
-		trueHandle = dh.trueHandle;
-		UBA_ASSERT(trueHandle != INVALID_HANDLE_VALUE);
-	}
-
-	DEBUG_LOG_TRUE(L"GetFileSize", L"%llu (%ls)", uintptr_t(hFile), HandleToName(hFile));
-	return True_GetFileSize(trueHandle, lpFileSizeHigh); // Calls NtQueryInformationFile
-}
-
-DWORD Detoured_GetFileSizeEx(HANDLE hFile, PLARGE_INTEGER lpFileSize)
-{
-	DETOURED_CALL(GetFileSizeEx);
-	HANDLE trueHandle = hFile;
-	if (isDetouredHandle(hFile))
-	{
-		DetouredHandle& dh = asDetouredHandle(hFile);
-		FileInfo& fi = *dh.fileObject->fileInfo;
-		if (fi.size != InvalidValue)
-		{
-			*lpFileSize = ToLargeInteger(fi.size);
-			SetLastError(ERROR_SUCCESS);
-			DEBUG_LOG_DETOURED(L"GetFileSizeEx", L"%llu (%ls) (Size:%llu) -> 1", uintptr_t(hFile), HandleToName(hFile), fi.size);
-			return 1;
-		}
-		if (fi.memoryFile)
-		{
-			*lpFileSize = ToLargeInteger(fi.memoryFile->writtenSize);
-			SetLastError(ERROR_SUCCESS);
-			DEBUG_LOG_DETOURED(L"GetFileSizeEx", L"%llu (%ls) (Size:%llu) -> 1", uintptr_t(hFile), HandleToName(hFile), fi.memoryFile->writtenSize);
-			return 1;
-		}
-
-		trueHandle = dh.trueHandle;
-		
-		if (trueHandle == INVALID_HANDLE_VALUE)
-		{
-			u32 entryOffset = dh.dirTableOffset;
-			if (entryOffset != ~u32(0))
-			{
-				DirectoryTable::EntryInformation entryInfo;
-				g_directoryTable.GetEntryInformation(entryInfo, entryOffset);
-				*lpFileSize = ToLargeInteger(entryInfo.size);
-				SetLastError(ERROR_SUCCESS);
-				DEBUG_LOG_DETOURED(L"GetFileSizeEx", L"%llu (%ls) (Size:%llu) -> 1", uintptr_t(hFile), HandleToName(hFile), entryInfo.size);
-				return 1;
-			}
-			UBA_ASSERTF(false, L"GetFileSizeEx (%s)", HandleToName(hFile));
-		}
-	}
-	DEBUG_LOG_TRUE(L"GetFileSizeEx", L"%llu (%ls)", uintptr_t(hFile), HandleToName(hFile));
-	return True_GetFileSizeEx(trueHandle, lpFileSize); // This ends up in Detoured_NtQueryInformationFile
-}
-
-DWORD Detoured_SetFilePointer(HANDLE hFile, LONG lDistanceToMove, PLONG lpDistanceToMoveHigh, DWORD dwMoveMethod)
-{
-	DETOURED_CALL(SetFilePointer);
-
-	HANDLE trueHandle = hFile;
-	if (isDetouredHandle(hFile))
-	{
-		auto& dh = asDetouredHandle(hFile);
-		FileInfo& fi = *dh.fileObject->fileInfo;
-		if (fi.memoryFile || fi.isFileMap)
-		{
-			LARGE_INTEGER liDistanceToMove;
-			liDistanceToMove.LowPart = 0;
-			liDistanceToMove.HighPart = lpDistanceToMoveHigh ? *lpDistanceToMoveHigh : 0;
-			liDistanceToMove.QuadPart += lDistanceToMove;
-
-			if (dwMoveMethod == FILE_BEGIN)
-				dh.pos = liDistanceToMove.QuadPart;
-			else if (dwMoveMethod == FILE_CURRENT)
-				dh.pos += liDistanceToMove.QuadPart;
-			else if (dwMoveMethod == FILE_END)
-			{
-				u64 size = 0;
-				if (fi.memoryFile)
-					size = fi.memoryFile->writtenSize;
-				else
-				{
-					//UBA_ASSERT(fi.fileMapMemEnd);
-					size = fi.size;// fi.fileMapMemSize;
-				}
-				dh.pos = Max(0ll, (LONGLONG)size + liDistanceToMove.QuadPart);
-			}
-			DEBUG_LOG_DETOURED(L"SetFilePointer", L"%llu %lli %u (%ls) -> %u", uintptr_t(hFile), liDistanceToMove.QuadPart, dwMoveMethod, HandleToName(hFile), DWORD(dh.pos));
-			SetLastError(ERROR_SUCCESS);
-			return DWORD(dh.pos);
-		}
-
-		trueHandle = dh.trueHandle;
-		UBA_ASSERTF(trueHandle != INVALID_HANDLE_VALUE, TC("SetFilePointer got detoured handle %llu that was not memory file or filemap (%ls)"), uintptr_t(hFile), HandleToName(hFile));
-	}
-
-	DEBUG_LOG_TRUE(L"SetFilePointer", L"%llu (%ls)", uintptr_t(hFile), HandleToName(hFile));
-	return True_SetFilePointer(trueHandle, lDistanceToMove, lpDistanceToMoveHigh, dwMoveMethod);
-}
-
-DWORD Detoured_SetFilePointerEx(HANDLE hFile, LARGE_INTEGER liDistanceToMove, PLARGE_INTEGER lpNewFilePointer, DWORD dwMoveMethod)
-{
-	DETOURED_CALL(SetFilePointerEx);
-	HANDLE trueHandle = hFile;
-	if (isDetouredHandle(hFile))
-	{
-		DetouredHandle& dh = asDetouredHandle(hFile);
-		if (dh.type >= HandleType_StdErr)
-		{
-			if (lpNewFilePointer)
-				*lpNewFilePointer = ToLargeInteger(0);
-			// TODO: What should we do with this?
-			SetLastError(ERROR_SUCCESS);
-			DEBUG_LOG_DETOURED(L"SetFilePointerEx", L"%llu %lli %u (%ls) -> Success", uintptr_t(hFile), liDistanceToMove.QuadPart, dwMoveMethod, HandleToName(hFile));
-			return TRUE;
-		}
-
-		FileInfo& fi = *dh.fileObject->fileInfo;
-		if (fi.memoryFile || fi.isFileMap)
-		{
-			if (dwMoveMethod == FILE_BEGIN)
-				dh.pos = liDistanceToMove.QuadPart;
-			else if (dwMoveMethod == FILE_CURRENT)
-				dh.pos += liDistanceToMove.QuadPart;
-			else if (dwMoveMethod == FILE_END)
-			{
-				u64 size = 0;
-				if (fi.memoryFile)
-					size = fi.memoryFile->writtenSize;
-				else if (fi.fileMapMem)
-					size = fi.fileMapMemSize;
-				else
-					size = fi.size;
-				dh.pos = Max(0ll, (LONGLONG)size + liDistanceToMove.QuadPart);
-			}
-			if (lpNewFilePointer)
-				*lpNewFilePointer = ToLargeInteger(dh.pos);
-			SetLastError(ERROR_SUCCESS);
-			DEBUG_LOG_DETOURED(L"SetFilePointerEx", L"%llu %lli %u (%ls) -> Success", uintptr_t(hFile), liDistanceToMove.QuadPart, dwMoveMethod, HandleToName(hFile));
-			return TRUE;
-		}
-		trueHandle = dh.trueHandle;
-		UBA_ASSERTF(trueHandle != INVALID_HANDLE_VALUE, TC("SetFilePointer got detoured handle %llu that was not memory file or filemap (%ls)"), uintptr_t(hFile), HandleToName(hFile));
-	}
-	DEBUG_LOG_TRUE(L"SetFilePointerEx", L"%llu %lli %u (%ls)", uintptr_t(hFile), liDistanceToMove.QuadPart, dwMoveMethod, HandleToName(hFile));
-	return True_SetFilePointerEx(trueHandle, liDistanceToMove, lpNewFilePointer, dwMoveMethod); // This ends up in NtSetInformationFile
-}
-
-BOOL Detoured_SetEndOfFile(HANDLE hFile)
-{
-	DETOURED_CALL(SetEndOfFile);
-	HANDLE trueHandle = hFile;
-	if (isDetouredHandle(hFile))
-	{
-		auto& dh = asDetouredHandle(hFile);
-		FileInfo& fi = *dh.fileObject->fileInfo;
-		if (MemoryFile* mf = fi.memoryFile)
-		{
-			DEBUG_LOG_DETOURED(L"SetEndOfFile (MEMORY)", L"%llu (%ls) -> Success", uintptr_t(hFile), HandleToName(hFile));
-			mf->writtenSize = dh.pos;
-			mf->isReported = false;
-			mf->EnsureCommitted(dh, mf->writtenSize);
-			SetLastError(ERROR_SUCCESS);
-			return true;
-		}
-		trueHandle = dh.trueHandle;
-		UBA_ASSERT(trueHandle != INVALID_HANDLE_VALUE);
-	}
-
-	BOOL res = True_SetEndOfFile(trueHandle);
-	DEBUG_LOG_TRUE(L"SetEndOfFile", L"%llu (%ls) -> %ls", uintptr_t(hFile), HandleToName(hFile), ToString(res));
-	return res;
-}
-
 BOOL Detoured_SetFileTime(HANDLE hFile, const FILETIME* lpCreationTime, const FILETIME* lpLastAccessTime, const FILETIME* lpLastWriteTime)
 {
 	DETOURED_CALL(SetFileTime);
@@ -1030,39 +693,16 @@ BOOL Detoured_SetFileTime(HANDLE hFile, const FILETIME* lpCreationTime, const FI
 		}
 		DetouredHandle& dh = asDetouredHandle(hFile);
 		trueHandle = dh.trueHandle;
-		UBA_ASSERTF(trueHandle != INVALID_HANDLE_VALUE, L"Want to SetFileTime on %ls which has no true file handle set", HandleToName(hFile));
+		if (trueHandle == INVALID_HANDLE_VALUE)
+		{
+			// TODO: THIS NEED TO BE TRANSFERRED TO HOST
+			Rpc_WriteLogf(L"SetFileTime called for %s. Must implement", dh.fileObject->fileInfo->originalName);
+			DEBUG_LOG_DETOURED(L"SetFileTime", L"%llu MUSTIMPLEMENT (%ls)", uintptr_t(hFile), HandleToName(hFile));
+			return true;
+		}
 	}
 	DEBUG_LOG_TRUE(L"SetFileTime", L"%llu (%ls)", uintptr_t(hFile), HandleToName(hFile));
 	return True_SetFileTime(trueHandle, lpCreationTime, lpLastAccessTime, lpLastWriteTime);
-}
-
-BOOL Detoured_GetFileTime(HANDLE hFile, LPFILETIME lpCreationTime, LPFILETIME lpLastAccessTime, LPFILETIME lpLastWriteTime)
-{
-	DETOURED_CALL(GetFileTime);
-	HANDLE trueHandle = hFile;
-	if (isDetouredHandle(hFile))
-	{
-		DetouredHandle& dh = asDetouredHandle(hFile);
-		u32 entryOffset = dh.dirTableOffset;
-		if (entryOffset != ~u32(0))
-		{
-			DirectoryTable::EntryInformation entryInfo;
-			g_directoryTable.GetEntryInformation(entryInfo, entryOffset);
-			if (lpLastWriteTime)
-				*(u64*)lpLastWriteTime = entryInfo.lastWrite;
-			if (lpCreationTime)
-				*(u64*)lpCreationTime = entryInfo.lastWrite;
-			if (lpLastAccessTime)
-				*(u64*)lpLastAccessTime = entryInfo.lastWrite;
-			//UBA_ASSERT(!lpLastAccessTime);
-			DEBUG_LOG_DETOURED(L"GetFileTime", L"%llu (%ls)", uintptr_t(hFile), HandleToName(hFile));
-			return TRUE;
-		}
-		trueHandle = asDetouredHandle(hFile).trueHandle;
-		UBA_ASSERT(trueHandle != INVALID_HANDLE_VALUE);
-	}
-	DEBUG_LOG_TRUE(L"GetFileTime", L"%llu (%ls)", uintptr_t(hFile), HandleToName(hFile));
-	return True_GetFileTime(trueHandle, lpCreationTime, lpLastAccessTime, lpLastWriteTime);
 }
 
 DWORD Detoured_GetFileType(HANDLE hFile)
@@ -1095,25 +735,15 @@ DWORD Detoured_GetFileType(HANDLE hFile)
 	}
 
 	DEBUG_LOG_TRUE(L"GetFileType", L"%llu (%ls)", uintptr_t(hFile), HandleToName(hFile));
-	return True_GetFileType(hFile); // Calling NtQueryVolumeInformationFile
+	return True_GetFileType(hFile); // Calling NtQueryVolumeInformationFile FileFsDeviceInformation
 }
 
 BOOL Shared_GetFileAttributesExW(const tchar* caller, StringView fileName, GET_FILEEX_INFO_LEVELS fInfoLevelId, LPVOID lpFileInformation, LPCWSTR originalName)
 {
 	FileAttributes attr;
-	const wchar_t* realName = Shared_GetFileAttributes(attr, fileName);
-
-	if (!attr.useCache)
-	{
-		DEBUG_LOG_TRUE(L"GetFileAttributesExW", L"(%s) (%s)", caller, originalName);
-		TimerScope ts(g_kernelStats.getFileInfo);
-		return True_GetFileAttributesExW(realName, fInfoLevelId, lpFileInformation);
-	}
-
+	Shared_GetFileAttributes(attr, fileName);
 	SetLastError(attr.lastError);
-
 	memcpy(lpFileInformation, &attr.data, sizeof(WIN32_FILE_ATTRIBUTE_DATA));
-
 	DEBUG_LOG_DETOURED(caller, L"(%ls) -> %s", originalName, (attr.exists ? L"Exists" : L"NotFound"));
 	return attr.exists;
 }
@@ -1121,7 +751,8 @@ BOOL Shared_GetFileAttributesExW(const tchar* caller, StringView fileName, GET_F
 BOOL Detoured_GetFileAttributesExW(LPCWSTR lpFileName, GET_FILEEX_INFO_LEVELS fInfoLevelId, LPVOID lpFileInformation)
 {
 	DETOURED_CALL(GetFileAttributesExW);
-	if (!CanDetour(lpFileName) || Contains(lpFileName, L"::")) // Some weird .net path used by dotnet.exe ... ignore for now!
+	StringView dosName(ToView(lpFileName));
+	if (!CanDetour(dosName) || dosName.Contains(L"::")) // Some weird .net path used by dotnet.exe ... ignore for now!
 	{
 		//UBA_ASSERTF(!g_runningRemote, TC("GetFileAttributesExW can't handle this path when running remote: %s"), lpFileName);
 		DEBUG_LOG_TRUE(L"GetFileAttributesExW", L"(%ls)", lpFileName);
@@ -1130,7 +761,7 @@ BOOL Detoured_GetFileAttributesExW(LPCWSTR lpFileName, GET_FILEEX_INFO_LEVELS fI
 	}
 
 	StringBuffer<MaxPath> fixedName;
-	FixPath(fixedName, lpFileName);
+	FixPath(fixedName, dosName);
 	DevirtualizePath(fixedName);
 
 	if (!g_rules->CanExist(fixedName))
@@ -1146,7 +777,8 @@ BOOL Detoured_GetFileAttributesExW(LPCWSTR lpFileName, GET_FILEEX_INFO_LEVELS fI
 DWORD Detoured_GetFileAttributesW(LPCWSTR lpFileName)
 {
 	DETOURED_CALL(GetFileAttributesW);
-	if (!CanDetour(lpFileName))
+	StringView dosName(ToView(lpFileName));
+	if (!CanDetour(dosName))
 	{
 		TimerScope ts(g_kernelStats.getFileInfo);
 		DWORD res = True_GetFileAttributesW(lpFileName);
@@ -1155,8 +787,12 @@ DWORD Detoured_GetFileAttributesW(LPCWSTR lpFileName)
 	}
 
 	StringBuffer<MaxPath> fixedPath;
-	if (!FixPath(fixedPath, lpFileName))
+	if (!FixPath(fixedPath, dosName))
+	{
+		DEBUG_LOG_DETOURED(L"GetFileAttributesW", L"(BAD_PATH) (%ls) -> INVALID_FILE_ATTRIBUTES", lpFileName);
+		SetLastError(ERROR_INVALID_NAME);
 		return INVALID_FILE_ATTRIBUTES;
+	}
 	DevirtualizePath(fixedPath);
 
 	WIN32_FILE_ATTRIBUTE_DATA data;
@@ -1182,12 +818,29 @@ BOOL Detoured_SetFileAttributesW(LPCWSTR lpFileName, DWORD dwFileAttributes)
 
 	if (isMapped || g_rules->IsThrowAway(fixedFile, g_runningRemote))
 	{
-		DEBUG_LOG_DETOURED(L"SetFileAttributesW", L"(IGNORED) (%ls) %u", lpFileName, dwFileAttributes);
+		DEBUG_LOG_DETOURED(L"SetFileAttributesW", L"(IGNORED) (%ls) %u -> %s", lpFileName, dwFileAttributes, ToString(true));
 		SetLastError(ERROR_SUCCESS);
 		return true;
 	}
 
-	DEBUG_LOG_TRUE(L"SetFileAttributesW", L"(%ls) %u", lpFileName, dwFileAttributes);
+	// TODO: This should be tracked in overlay instead and applied afterwards
+	if (g_runningRemote && !fixedFile.StartsWith(g_systemTemp))
+	{
+		StringKey fileNameKey = ToStringKeyLower(fixedFile);
+		DirectoryTable::EntryInformation info;
+		if (Rpc_GetEntryInformation(info, fileNameKey, fixedFile, true))
+		{
+			UBA_ASSERTF(info.attributes == dwFileAttributes, TC("Not implemented - Remote process wants to SetFileAttributes on file %s"), fixedFile.data);
+			DEBUG_LOG_DETOURED(L"SetFileAttributesW", L"(IGNORED_REMOTE) (%ls) %u", lpFileName, dwFileAttributes);
+			return true;
+		}
+		DEBUG_LOG_DETOURED(L"SetFileAttributesW", L"(NotFound) (%ls) %u -> %s", lpFileName, dwFileAttributes, ToString(false));
+		SetLastError(ERROR_FILE_NOT_FOUND);
+		return FALSE;
+	}
+
+	DEBUG_LOG_TRUE(L"SetFileAttributesW", L"(SUPPRESS)(%ls) %u", lpFileName, dwFileAttributes);
+	SuppressDetourScope _;
 	TimerScope ts(g_kernelStats.setFileInfo);
 	return True_SetFileAttributesW(lpFileName, dwFileAttributes);
 }
@@ -1279,6 +932,7 @@ DWORD Detoured_GetFullPathNameA(LPCSTR lpFileName, DWORD nBufferLength, LPSTR lp
 	DETOURED_CALL(GetFullPathNameA);
 	if (!lpFileName)
 	{
+		DEBUG_LOG(L"GetFullPathNameA (NULL_NAME)");
 		SetLastError(ERROR_INVALID_NAME);
 		return 0;
 	}
@@ -1288,7 +942,10 @@ DWORD Detoured_GetFullPathNameA(LPCSTR lpFileName, DWORD nBufferLength, LPSTR lp
 	FixPath(fullPath, temp.data);
 	u64 requiredSize = fullPath.count + 1;
 	if (nBufferLength < requiredSize)
+	{
+		DEBUG_LOG(L"GetFullPathNameA (BUFFER_SMALL) %S", lpFileName);
 		return DWORD(requiredSize);
+	}
 	if (!fullPath.Parse(lpBuffer, requiredSize))
 	{
 		DEBUG_LOG(L"GetFullPathNameA failed to parse %s to ansi", fullPath.data);
@@ -1324,6 +981,10 @@ BOOL Detoured_GetVolumePathNameW(LPCWSTR lpszFileName, LPWSTR lpszVolumePathName
 
 	DEBUG_LOG_TRUE(L"GetVolumePathNameW", L"(%ls)", lpszFileName);
 	SuppressCreateFileDetourScope cfs;
+
+
+	// TODO: This is causing TONS of kernel calls
+
 	auto res = True_GetVolumePathNameW(lpszFileName, lpszVolumePathName, cchBufferLength);
 	return res;
 }
@@ -1342,8 +1003,7 @@ DWORD Shared_GetModuleFileNameInner(const tchar* func, HMODULE hModule, const St
 		return nSize;
 	}
 
-	memcpy(lpFilename, moduleName.data, moduleName.count * 2);
-	lpFilename[moduleName.count] = 0;
+	memcpy(lpFilename, moduleName.data, (moduleName.count+1) * 2);
 	DEBUG_LOG_DETOURED(func, L"%llu  %u (%ls) -> %u", uintptr_t(hModule), nSize, lpFilename, moduleName.count);
 	SetLastError(ERROR_SUCCESS);
 	return moduleName.count;
@@ -1357,6 +1017,8 @@ DWORD Shared_GetModuleFileNameW(const tchar* func, HMODULE hModule, LPWSTR lpFil
 		if (g_virtualApplication.EndsWith(L".bat"))
 		{
 			DWORD res = True_GetModuleFileNameW(hModule, lpFilename, nSize);
+			if (res == nSize && nSize && g_isRunningWine && GetLastError() == ERROR_INSUFFICIENT_BUFFER) // Wine bug, not terminating
+				lpFilename[nSize-1] = 0;
 			DEBUG_LOG_TRUE(L"GetModuleFileNameW", L"%llu  %u (%ls) -> %u", uintptr_t(hModule), nSize, lpFilename, res);
 			return res;
 		}
@@ -1374,6 +1036,8 @@ DWORD Shared_GetModuleFileNameW(const tchar* func, HMODULE hModule, LPWSTR lpFil
 	if (!g_runningRemote && !IsVfsEnabled())
 	{
 		DWORD res = True_GetModuleFileNameW(hModule, lpFilename, nSize);
+		if (res == nSize && nSize && g_isRunningWine && GetLastError() == ERROR_INSUFFICIENT_BUFFER) // Wine bug, not terminating
+			lpFilename[nSize-1] = 0;
 		DEBUG_LOG_TRUE(L"GetModuleFileNameW", L"%llu  %u (%ls) -> %u", uintptr_t(hModule), nSize, lpFilename, res);
 		return res;
 	}
@@ -1381,6 +1045,8 @@ DWORD Shared_GetModuleFileNameW(const tchar* func, HMODULE hModule, LPWSTR lpFil
 	StringBuffer<512> moduleName;
 	{
 		DWORD res = True_GetModuleFileNameW(hModule, moduleName.data, moduleName.capacity);
+		if (res == nSize && nSize && g_isRunningWine && GetLastError() == ERROR_INSUFFICIENT_BUFFER) // Wine bug, not terminating
+			lpFilename[nSize-1] = 0;
 		DEBUG_LOG_TRUE(L"GetModuleFileNameW", L"(INTERNAL) %llu  %u (%ls) -> %u", uintptr_t(hModule), moduleName.capacity, moduleName.data, res);
 		if (res == 0)
 			return res;
@@ -1412,10 +1078,17 @@ DWORD Detoured_GetModuleFileNameExW(HANDLE hProcess, HMODULE hModule, LPWSTR lpF
 {
 	if (hProcess != (HANDLE)-1)
 	{
-		UBA_ASSERT(!g_runningRemote); // Not implemented
-		DWORD res = True_GetModuleFileNameExW(hProcess, hModule, lpFilename, nSize);
-		DEBUG_LOG_TRUE(L"GetModuleFileNameExW", L"%llu  %u (%ls) -> %u", uintptr_t(hModule), nSize, lpFilename, res);
-		return res;
+		HANDLE trueHandle = hProcess;
+		if (isDetouredHandle(hProcess))
+			trueHandle = asDetouredHandle(hProcess).trueHandle;
+		if (GetProcessId(trueHandle) != GetCurrentProcessId())
+		{
+			DWORD res = True_GetModuleFileNameExW(trueHandle, hModule, lpFilename, nSize);
+			DEBUG_LOG_TRUE(L"GetModuleFileNameExW", L"%llu  %u (%ls) -> %u", uintptr_t(hModule), nSize, lpFilename, res);
+			UBA_ASSERTF(!isDetouredHandle(hProcess), TC("GetModuleFileNameExW getting module filename from detoured process, path is potentially wrong. Need implementation"));
+			UBA_ASSERTF(!g_runningRemote, TC("GetModuleFileNameExW on other processes not implemented (%s)"), lpFilename); // Not implemented
+			return res;
+		}
 	}
 	return Shared_GetModuleFileNameW(L"GetModuleFileNameExW", hModule, lpFilename, nSize);
 }
@@ -1451,18 +1124,27 @@ DWORD Detoured_GetModuleFileNameExA(HANDLE hProcess, HMODULE hModule, LPSTR lpFi
 	DETOURED_CALL(GetModuleFileNameExA);
 	if (hProcess != (HANDLE)-1)
 	{
-		UBA_ASSERT(!g_runningRemote); // Not implemented
-		DWORD res = True_GetModuleFileNameExA(hProcess, hModule, lpFilename, nSize);
-		DEBUG_LOG_TRUE(L"GetModuleFileNameExA", L"%llu  %u (%hs) -> %u", uintptr_t(hModule), nSize, lpFilename, res);
-		return res;
+		HANDLE trueHandle = hProcess;
+		if (isDetouredHandle(hProcess))
+			trueHandle = asDetouredHandle(hProcess).trueHandle;
+		if (GetProcessId(trueHandle) != GetCurrentProcessId())
+		{
+			DWORD res = True_GetModuleFileNameExA(trueHandle, hModule, lpFilename, nSize);
+			DEBUG_LOG_TRUE(L"GetModuleFileNameExA", L"%llu  %u (%hs) -> %u", uintptr_t(hModule), nSize, lpFilename, res);
+			UBA_ASSERTF(!isDetouredHandle(hProcess), TC("GetModuleFileNameExA getting module filename from detoured process, path is potentially wrong. Need implementation"));
+			UBA_ASSERTF(!g_runningRemote, TC("GetModuleFileNameExA on other processes not implemented (%hs)"), lpFilename); // Not implemented
+			return res;
+		}
 	}
 	return Shared_GetModuleFileNameA(L"GetModuleFileNameExA", hModule, lpFilename, nSize);
 }
 
 BOOL Detoured_GetModuleHandleExW(DWORD dwFlags, LPCWSTR lpModuleName, HMODULE *phModule)
 {
+	bool isAddress = dwFlags & GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS;
+
 	StringBuffer<> path;
-	if (lpModuleName && IsAbsolutePath(lpModuleName))
+	if (!isAddress && lpModuleName && IsAbsolutePath(lpModuleName))
 	{
 		FixPath(path, lpModuleName);
 		DevirtualizePath(path);
@@ -1474,151 +1156,171 @@ BOOL Detoured_GetModuleHandleExW(DWORD dwFlags, LPCWSTR lpModuleName, HMODULE *p
 	if (g_runningRemote)
 		t_ntOpenFileDisallowed = true;
 
-	DEBUG_LOG_TRUE(L"GetModuleHandleExW", L"%s", lpModuleName);
 	BOOL res = True_GetModuleHandleExW(dwFlags, lpModuleName, phModule);
+
+	DEBUG_LOG_TRUE(L"GetModuleHandleExW", L"%s -> %s (%llu)", isAddress ? TC("GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS") : lpModuleName, ToString(res), u64(*phModule));
 
 	if (g_runningRemote)
 		t_ntOpenFileDisallowed = false;
 	return res;
 }
 
-BOOL Detoured_CopyFileExW(LPCWSTR lpExistingFileName, LPCWSTR lpNewFileName, LPPROGRESS_ROUTINE lpProgressRoutine, LPVOID lpData, LPBOOL pbCancel, DWORD dwCopyFlags)
+BOOL Shared_CopyFileExW(const tchar* func, bool isHardlink, LPCWSTR lpExistingFileName, LPCWSTR lpNewFileName, LPPROGRESS_ROUTINE lpProgressRoutine, LPVOID lpData, LPBOOL pbCancel, DWORD dwCopyFlags, LPSECURITY_ATTRIBUTES lpSecurityAttributes)
 {
-	DETOURED_CALL(CopyFileExW);
+	StringBuffer<> fromPath;
+	FixPath(fromPath, lpExistingFileName);
+	DevirtualizePath(fromPath);
+	StringKey fromKey = ToStringKeyLower(fromPath);
 
-	StringBuffer<> fromName;
-	FixPath(fromName, lpExistingFileName);
-	DevirtualizePath(fromName);
-	StringKey fromKey = ToStringKeyLower(fromName);
-
-	StringBuffer<> toName;
-	FixPath(toName, lpNewFileName);
-	DevirtualizePath(toName);
-	StringKey toKey = ToStringKeyLower(toName);
-
-	StringBuffer<> newFromName;
-	StringBuffer<> newToName;
-	u32 closeId;
-	u32 lastError;
-	u32 directoryTableSize;
+	DirectoryTable::EntryInformation fromEntryInfo;
+	if (!Rpc_GetEntryInformation(fromEntryInfo, fromKey, fromPath, false))
 	{
-		RPC_MESSAGE(CopyFile, copyFile)
-		writer.WriteStringKey(fromKey);
-		writer.WriteString(fromName);
-		writer.WriteStringKey(toKey);
-		writer.WriteString(toName);
-		writer.Flush();
-		BinaryReader reader;
-		reader.ReadString(newFromName);
-		reader.ReadString(newToName);
-		closeId = reader.ReadU32();
-		lastError = reader.ReadU32();
-		directoryTableSize = reader.ReadU32();
+		DEBUG_LOG_DETOURED(func, L"%s to %s flags: %u -> Error (ERROR_FILE_NOT_FOUND)", lpExistingFileName, lpNewFileName, dwCopyFlags);
+		SetLastError(ERROR_FILE_NOT_FOUND);
+		return false;
 	}
+	UBA_ASSERT(!IsDirectory(fromEntryInfo.attributes));
+
+	StringBuffer<> toPath;
+	FixPath(toPath, lpNewFileName);
+	DevirtualizePath(toPath);
+	StringKey toKey = ToStringKeyLower(toPath);
+
+	DirectoryTable::EntryInformation toEntryInfo;
+	Rpc_GetEntryInformation(toEntryInfo, toKey, toPath, false);
+	if (toEntryInfo.attributes && (dwCopyFlags & COPY_FILE_FAIL_IF_EXISTS))
+	{
+		DEBUG_LOG_DETOURED(func, L"%s to %s flags: %u -> Error (ERROR_ALREADY_EXISTS)", lpExistingFileName, lpNewFileName, dwCopyFlags);
+		SetLastError(ERROR_ALREADY_EXISTS);
+		return false;
+	}
+	UBA_ASSERT(!IsDirectory(toEntryInfo.attributes));
+
+	// Once past this point the copy is expected to always succeed
+
+	StringBuffer<> newFromPath;
+	StringBuffer<> newToPath;
+
+	RPC_MESSAGE(CopyFile, copyFile)
+	writer.WriteStringKey(fromKey);
+	writer.WriteString(fromPath);
+	writer.WriteU64(fromEntryInfo.size);
+	writer.WriteU64(fromEntryInfo.lastWrite);
+	writer.WriteU32(fromEntryInfo.attributes);
+	writer.WriteStringKey(toKey);
+	writer.WriteString(toPath);
+	BinaryReader reader = writer.Flush();
+	reader.ReadString(newFromPath);
+	reader.ReadString(newToPath);
+	u32 closeId = reader.ReadU32();
+	u32 lastError = reader.ReadU32();
+	DirTableSize directoryTableSize = FromU64(reader.ReadU64());
+	RPC_MESSAGE_END;
+
+	g_directoryTable.ParseDirectoryTable(directoryTableSize);
 
 	if (closeId == ~0u) // Copy was made server side
 	{
-		g_directoryTable.ParseDirectoryTable(directoryTableSize);
 		UBA_ASSERT(g_runningRemote);
 		SetLastError(lastError);
+		DEBUG_LOG_DETOURED(func, L"(File was copied server side)");
 		return lastError == ERROR_SUCCESS;
 	}
 
+	UBA_ASSERT(newFromPath[0] != MemoryHandleChar);
+	UBA_ASSERT(newFromPath[0] != FreeableMemoryHandleChar);
+	UBA_ASSERT(newFromPath[0] != WrittenMemoryHandleChar);
+
+	if (newFromPath[0] == '#')
+		newFromPath.Clear().Append(fromPath);
+
+
 	// TODO: This copy should probably be moved to session process instead.. to handle failing to copy better
 
+	bool keepToFileInMemory = g_allowKeepFilesInMemory && g_rules->KeepInMemory(newToPath, g_systemTemp, g_runningRemote, true);
+
 	bool res;
+	if (keepToFileInMemory)
+	{
+		UBA_ASSERTF(false, TC("%s copying to memory file is not implemented (Used by link.exe -PGOOptimize). Either change application rules or implement code path (Destination file: %s)"), func, newToPath.data);
+		SetLastError(ERROR_IO_DEVICE);
+		return false;
+	}
+	else
 	{
 		SuppressCreateFileDetourScope cfs;
-		res = True_CopyFileExW(newFromName.data, newToName.data, lpProgressRoutine, lpData, pbCancel, dwCopyFlags);
+		if (isHardlink)
+			res = True_CreateHardLinkW(newToPath.data, newFromPath.data, lpSecurityAttributes);
+		else
+			res = True_CopyFileExW(newFromPath.data, newToPath.data, lpProgressRoutine, lpData, pbCancel, dwCopyFlags);
 	}
-	DEBUG_LOG_TRUE(L"CopyFileExW", L"%ls to %ls flags: %u (%ls to %ls) -> %ls", lpExistingFileName, lpNewFileName, dwCopyFlags, newFromName.data, newToName.data, ToString(res));
+	DEBUG_LOG_TRUE(func, L"%ls to %ls flags: %u (%ls to %ls) -> %s (%s)", lpExistingFileName, lpNewFileName, dwCopyFlags, newFromPath.data, newToPath.data, ToString(res), LastErrorToText().data);
 
 	// We need to report the new file that has been added (and we must do it _after_ it has been copied
 	if (!closeId)
 		return res;
 
 	bool deleteOnClose = res == false; // If failing to copy we set deleteOnClose
-	Rpc_UpdateCloseHandle(newToName.data, closeId, deleteOnClose, L"", {}, 0, true);
+	Rpc_UpdateCloseHandle(newToPath.data, closeId, deleteOnClose, L"", {}, fromEntryInfo.size, fromEntryInfo.lastWrite, fromEntryInfo.attributes, true);
 
 	return res;
+}
+
+BOOL Detoured_CopyFileExW(LPCWSTR lpExistingFileName, LPCWSTR lpNewFileName, LPPROGRESS_ROUTINE lpProgressRoutine, LPVOID lpData, LPBOOL pbCancel, DWORD dwCopyFlags)
+{
+	DETOURED_CALL(CopyFileExW);
+	return Shared_CopyFileExW(TC("CopyFileExW"), false, lpExistingFileName, lpNewFileName, lpProgressRoutine, lpData, pbCancel, dwCopyFlags, NULL);
 }
 
 BOOL Detoured_CopyFileW(LPCWSTR lpExistingFileName, LPCWSTR lpNewFileName, BOOL bFailIfExists)
 {
 	DETOURED_CALL(CopyFileW);
-	DEBUG_LOG_TRUE(L"CopyFileW", L"");
-	return Detoured_CopyFileExW(lpExistingFileName, lpNewFileName, (LPPROGRESS_ROUTINE)NULL, (LPVOID)NULL, (LPBOOL)NULL, bFailIfExists ? (DWORD)COPY_FILE_FAIL_IF_EXISTS : 0);
+	return Shared_CopyFileExW(TC("CopyFileW"), false, lpExistingFileName, lpNewFileName, (LPPROGRESS_ROUTINE)NULL, (LPVOID)NULL, (LPBOOL)NULL, bFailIfExists ? (DWORD)COPY_FILE_FAIL_IF_EXISTS : 0, NULL);
 }
 
 
 BOOL Detoured_CreateHardLinkW(LPCWSTR lpFileName, LPCWSTR lpExistingFileName, LPSECURITY_ATTRIBUTES lpSecurityAttributes)
 {
 	DETOURED_CALL(CreateHardLinkW);
-
-	// TODO: Merge this code with CopyFileEx which is identical
-
-	StringBuffer<> fromName;
-	FixPath(fromName, lpExistingFileName);
-	DevirtualizePath(fromName);
-	StringKey fromKey = ToStringKeyLower(fromName);
-
-	StringBuffer<> toName;
-	FixPath(toName, lpFileName);
-	DevirtualizePath(toName);
-	StringKey toKey = ToStringKeyLower(toName);
-
-	StringBuffer<> newFromName;
-	StringBuffer<> newToName;
-	u32 closeId;
-	{
-		RPC_MESSAGE(CopyFile, copyFile)
-		writer.WriteStringKey(fromKey);
-		writer.WriteString(fromName);
-		writer.WriteStringKey(toKey);
-		writer.WriteString(toName);
-		writer.Flush();
-		BinaryReader reader;
-		reader.ReadString(newFromName);
-		reader.ReadString(newToName);
-		closeId = reader.ReadU32();
-	}
-
-	bool res;
-	{
-		SuppressCreateFileDetourScope cfs;
-		res = True_CreateHardLinkW(newToName.data, newFromName.data, lpSecurityAttributes);
-	}
-	DEBUG_LOG_TRUE(L"CreateHardLinkW", L"%ls to %ls  (%ls to %ls) -> %ls", lpExistingFileName, lpFileName, newFromName.data, newToName.data, ToString(res));
-
-	// We need to report the new file that has been added (and we must do it _after_ it has been copied
-	if (closeId)
-		Rpc_UpdateCloseHandle(newToName.data, closeId, false, L"", {}, 0, true);
-
-	return res;
+	return Shared_CopyFileExW(TC("CreateHardLinkW"), true, lpExistingFileName, lpFileName, NULL, NULL, NULL, COPY_FILE_FAIL_IF_EXISTS, lpSecurityAttributes);
 }
+
+#if DETOURED_INCLUDE_DEBUG
+thread_local bool t_calledDeleteFileW;
+#endif
 
 BOOL Detoured_DeleteFileW(LPCWSTR lpFileName)
 {
 	DETOURED_CALL(DeleteFileW);
-	LPCWSTR original = lpFileName;
+	#if DETOURED_INCLUDE_DEBUG
+	t_calledDeleteFileW = true;
+	#endif
 
-	if (!CanDetour(lpFileName))
+	LPCWSTR original = lpFileName;
+	StringView dosName(ToView(lpFileName));
+
+	if (!CanDetour(dosName))
 	{
 		DEBUG_LOG_TRUE(L"DeleteFileW", L"(%ls)", original);
 		return True_DeleteFileW(original);
 	}
 
 	StringBuffer<> fixedName;
-	FixPath(fixedName, lpFileName);
-
+	FixPath(fixedName, dosName);
 	DevirtualizePath(fixedName);
 
-	StringBuffer<> fixedNameLower(fixedName);
-	fixedNameLower.MakeLower();
+	StringKey fileNameKey = ToStringKeyLower(fixedName);
 
-	StringKey fileNameKey = ToStringKey(fixedNameLower);
+	DirectoryTable::EntryInformation info;
+	if (!Rpc_GetEntryInformation(info, fileNameKey, fixedName, false))
+	{
+		DEBUG_LOG_DETOURED(L"DeleteFileW", L"(%ls) -> Error (ERROR_FILE_NOT_FOUND)", lpFileName);
+		SetLastError(ERROR_FILE_NOT_FOUND);
+		return false;
+	}
+	UBA_ASSERT(!IsDirectory(info.attributes));
 
-	u32 directoryTableSize;
+	DirTableSize directoryTableSize;
 	bool result;
 	u32 errorCode;
 	{
@@ -1627,11 +1329,10 @@ BOOL Detoured_DeleteFileW(LPCWSTR lpFileName)
 		writer.WriteString(fixedName);
 		writer.WriteStringKey(fileNameKey);
 		writer.WriteU32(closeId);
-		writer.Flush();
-		BinaryReader reader;
+		BinaryReader reader = writer.Flush();
 		result = reader.ReadBool();
 		errorCode = reader.ReadU32();
-		directoryTableSize = reader.ReadU32();
+		directoryTableSize = FromU64(reader.ReadU64());
 		pcs.Leave();
 		DEBUG_LOG_PIPE(L"DeleteFile", L"%ls", lpFileName);
 	}
@@ -1650,14 +1351,36 @@ bool Shared_MoveFile(const tchar* func, LPCWSTR lpExistingFileName, LPCWSTR lpNe
 	StringBuffer<> source;
 	FixPath(source, lpExistingFileName);
 	DevirtualizePath(source);
+	StringKey sourceKey = ToStringKeyLower(source);
+
+	DirectoryTable::EntryInformation sourceEntryInfo;
+	if (!Rpc_GetEntryInformation(sourceEntryInfo, sourceKey, source, false))
+	{
+		DEBUG_LOG_DETOURED(func, L"%s to %s -> Error (ERROR_FILE_NOT_FOUND)", lpExistingFileName, lpNewFileName);
+		SetLastError(ERROR_FILE_NOT_FOUND);
+		return false;
+	}
+	UBA_ASSERT(!IsDirectory(sourceEntryInfo.attributes));
+
 
 	StringBuffer<> dest;
 	FixPath(dest, lpNewFileName);
 	DevirtualizePath(dest);
+	StringKey destKey = ToStringKeyLower(dest);
 
-	StringKey sourceKey = ToStringKeyLower(source);
+	DirectoryTable::EntryInformation destEntryInfo;
+	if (Rpc_GetEntryInformation(destEntryInfo, destKey, dest, false))
+	{
+		if (!(dwFlags & MOVEFILE_REPLACE_EXISTING))
+		{
+			DEBUG_LOG_DETOURED(func, L"%s to %s -> Error (ERROR_ALREADY_EXISTS)", lpExistingFileName, lpNewFileName);
+			SetLastError(ERROR_ALREADY_EXISTS);
+			return false;
+		}
+	}
+	UBA_ASSERT(!IsDirectory(destEntryInfo.attributes));
 
-#if 0 // This path needs to be revisited... [hka] I can't figure out how to hit this... but KeepInMemory should not be used outside of NtCreateFile anymore
+	#if 0 // This path needs to be revisited... [hka] I can't figure out how to hit this... but KeepInMemory should not be used outside of NtCreateFile anymore
 	if (KeepInMemory(source, false))
 	{
 		UBA_ASSERT(false);
@@ -1670,7 +1393,6 @@ bool Shared_MoveFile(const tchar* func, LPCWSTR lpExistingFileName, LPCWSTR lpNe
 
 		if (g_allowOutputFiles && g_rules->IsOutputFile(dest, g_systemTemp))
 		{
-			sourceInfo.deleted = true;
 			UBA_ASSERT(!sourceInfo.memoryFile->isLocalOnly);
 			dest.MakeLower();
 			StringKey destKey = ToStringKey(dest);
@@ -1717,33 +1439,27 @@ bool Shared_MoveFile(const tchar* func, LPCWSTR lpExistingFileName, LPCWSTR lpNe
 			toWrite -= written;
 		}
 		SetLastError(ERROR_SUCCESS);
-		sourceInfo.deleted = true;
 		return true;
 	}
 #endif
 
-	StringKey destKey = ToStringKeyLower(dest);
+	RPC_MESSAGE(MoveFile, moveFile)
+	writer.WriteStringKey(sourceKey);
+	writer.WriteString(source);
+	writer.WriteU64(sourceEntryInfo.size);
+	writer.WriteU64(sourceEntryInfo.lastWrite);
+	writer.WriteU32(sourceEntryInfo.attributes);
+	writer.WriteStringKey(destKey);
+	writer.WriteString(dest);
+	writer.WriteU32(dwFlags);
+	BinaryReader reader = writer.Flush();
+	bool result = reader.ReadBool();
+	u32 errorCode = reader.ReadU32();
+	DirTableSize directoryTableSize = FromU64(reader.ReadU64());
+	RPC_MESSAGE_END;
+	DEBUG_LOG_PIPE(func, L"%ls to %ls", lpExistingFileName, lpNewFileName);
 
-	u32 directoryTableSize;
-	u32 errorCode;
-	bool result;
-	{
-		RPC_MESSAGE(MoveFile, moveFile)
-		writer.WriteStringKey(sourceKey);
-		writer.WriteString(source);
-		writer.WriteStringKey(destKey);
-		writer.WriteString(dest);
-		writer.WriteU32(dwFlags);
-		writer.Flush();
-		BinaryReader reader;
-		result = reader.ReadBool();
-		errorCode = reader.ReadU32();
-		directoryTableSize = reader.ReadU32();
-		pcs.Leave();
-		DEBUG_LOG_PIPE(L"MoveFile", L"%ls to %ls", lpExistingFileName, lpNewFileName);
-	}
-
-	DEBUG_LOG_DETOURED(L"MoveFileExW", L"(PIPE) (%ls to %ls) -> %ls (%u)", lpExistingFileName, lpNewFileName, ToString(result), errorCode);
+	DEBUG_LOG_DETOURED(func, L"(PIPE) (%ls to %ls) -> %ls (%u)", lpExistingFileName, lpNewFileName, ToString(result), errorCode);
 
 	if (result)
 	{
@@ -1804,7 +1520,7 @@ bool Shared_GetNextFile(WIN32_FIND_DATA& outData, ListDirectoryHandle& listHandl
 		}
 
 		DirectoryTable::EntryInformation info;
-		u32 fileTableOffset = listHandle.fileTableOffsets[listHandle.it++];
+		DirTableOffset fileTableOffset = listHandle.fileTableOffsets[listHandle.it++];
 		g_directoryTable.GetEntryInformation(info, fileTableOffset, outData.cFileName, maxLen);
 		if (info.attributes == 0) // File was deleted
 			continue;
@@ -1845,7 +1561,8 @@ __forceinline HANDLE Shared_FindFirstFileExW(LPCWSTR lpFileName, FINDEX_INFO_LEV
 	FixPath(lowerName, lpFileName);
 	DevirtualizePath(lowerName);
 
-	if (lowerName.StartsWith(g_systemTemp.data) || lowerName.StartsWith(g_systemRoot.data))
+	//if (lowerName.StartsWith(g_systemTemp.data) || lowerName.StartsWith(g_systemRoot.data))
+	if (g_systemRoot.count && lowerName.StartsWith(g_systemRoot.data))
 		return Local_FindFirstFileExW(lpFileName, fInfoLevelId, lpFindFileData, fSearchOp, lpSearchFilter, dwAdditionalFlags, funcName);
 
 	lowerName.MakeLower();
@@ -1884,9 +1601,10 @@ __forceinline HANDLE Shared_FindFirstFileExW(LPCWSTR lpFileName, FINDEX_INFO_LEV
 			Rpc_UpdateDirectory(hash.key, buf, bufChars, false);
 	}
 	bool exists = false;
-	if (dir.tableOffset != InvalidTableOffset)
+	if (dir.latestOffset != InvalidTableOffset || dir.latestOverlayOffset != InvalidTableOffset)
 	{
-		u32 entryOffset = dir.tableOffset | 0x80000000;
+		DirTableOffset entryOffset;
+		g_directoryTable.GetLatestOffset(entryOffset, dir);
 		DirectoryTable::EntryInformation entryInfo;
 		g_directoryTable.GetEntryInformation(entryInfo, entryOffset);
 		exists = entryInfo.attributes != 0;
@@ -1907,8 +1625,8 @@ __forceinline HANDLE Shared_FindFirstFileExW(LPCWSTR lpFileName, FINDEX_INFO_LEV
 
 	if (!exists)
 	{
-		if (g_systemTemp.StartsWith(lowerName.data)) // TODO: This is a big hack. We should make sure the uba system temp folder is virtualized and is always some root path that never can collide with the host file system
-			return Local_FindFirstFileExW(lpFileName, fInfoLevelId, lpFindFileData, fSearchOp, lpSearchFilter, dwAdditionalFlags, funcName);
+		//if (g_systemTemp.StartsWith(lowerName.data)) // TODO: This is a big hack. We should make sure the uba system temp folder is virtualized and is always some root path that never can collide with the host file system
+		//	return Local_FindFirstFileExW(lpFileName, fInfoLevelId, lpFindFileData, fSearchOp, lpSearchFilter, dwAdditionalFlags, funcName);
 
 		DEBUG_LOG_DETOURED(funcName, L"(%ls) -> NotFound", lpFileName);
 		SetLastError(ERROR_FILE_NOT_FOUND);
@@ -1951,8 +1669,8 @@ __forceinline HANDLE Shared_FindFirstFileExW(LPCWSTR lpFileName, FINDEX_INFO_LEV
 		if (!Shared_GetNextFile(data, *listHandle))
 		{
 			delete listHandle;
-			if (g_systemTemp.StartsWith(lowerName.data)) // TODO: This is a big hack. We should make sure the uba system temp folder is virtualized and is always some root path that never can collide with the host file system
-				return Local_FindFirstFileExW(lpFileName, fInfoLevelId, lpFindFileData, fSearchOp, lpSearchFilter, dwAdditionalFlags, funcName);
+			//if (g_systemTemp.StartsWith(lowerName.data)) // TODO: This is a big hack. We should make sure the uba system temp folder is virtualized and is always some root path that never can collide with the host file system
+			//	return Local_FindFirstFileExW(lpFileName, fInfoLevelId, lpFindFileData, fSearchOp, lpSearchFilter, dwAdditionalFlags, funcName);
 			DEBUG_LOG_DETOURED(funcName, L"(%ls) -> NotFound(2)", lpFileName);
 			return INVALID_HANDLE_VALUE;
 		}
@@ -1992,6 +1710,10 @@ BOOL Detoured_FindNextFileW(HANDLE hFindFile, LPWIN32_FIND_DATAW lpFindFileData)
 				SetLastError(ERROR_NO_MORE_FILES);
 				return false;
 			}
+
+			if (IsTrackingInput() && Equals(data.cFileName, L"__pycache__")) // If we are populating cache we need to make sure not to use pycache
+				continue;
+
 			if (listHandle.wildcard.empty() || PathMatchSpecW(data.cFileName, listHandle.wildcard.c_str()))
 			{
 				DEBUG_LOG_DETOURED(L"FindNextFileW", L"%llu (%ls) -> True", u64(hFindFile), data.cFileName);
@@ -2062,7 +1784,7 @@ BOOL Detoured_GetFileInformationByHandleEx(HANDLE hFile, FILE_INFO_BY_HANDLE_CLA
 
 	HANDLE trueHandle = hFile;
 
-	u32 entryOffset = ~u32(0);
+	DirTableOffset entryOffset;
 
 #if UBA_DEBUG_VALIDATE
 	const wchar_t* originalName = nullptr;
@@ -2080,12 +1802,12 @@ BOOL Detoured_GetFileInformationByHandleEx(HANDLE hFile, FILE_INFO_BY_HANDLE_CLA
 		FileInfo& fi = *fo.fileInfo;
 		fileSize = fi.size;
 
-		if (entryOffset == ~u32(0) && trueHandle == INVALID_HANDLE_VALUE)
+		if (!IsValidEntry(entryOffset) && trueHandle == INVALID_HANDLE_VALUE)
 		{
 			MemoryFile* mf = fi.memoryFile;
-			UBA_ASSERTF(mf, L"GetFileInformationByHandleEx called on file %s which has no entry offset or real handle", HandleToName(hFile));
+			UBA_ASSERTF(mf || fi.name[0] == '$', L"GetFileInformationByHandleEx called on file %s which has no entry offset or real handle", HandleToName(hFile));
 
-			DEBUG_LOG_DETOURED(L"GetFileInformationByHandleEx", L"(MEMORY) (%u) %llu (%ls)", fileInformationClass, uintptr_t(hFile), HandleToName(hFile));
+			DEBUG_LOG_DETOURED(L"GetFileInformationByHandleEx", L"(MEMORY) (%u) %llu (%ls) -> %s", fileInformationClass, uintptr_t(hFile), HandleToName(hFile), ToString(TRUE));
 
 			if (fileInformationClass == FileIdInfo)
 			{
@@ -2106,10 +1828,30 @@ BOOL Detoured_GetFileInformationByHandleEx(HANDLE hFile, FILE_INFO_BY_HANDLE_CLA
 				data.Directory = false;
 				return TRUE;
 			}
+			else if (fileInformationClass == FileRemoteProtocolInfo)
+			{
+				UBA_ASSERT(fi.name[0] == '$');
+				auto& data = *(FILE_REMOTE_PROTOCOL_INFO*)lpFileInformation;
+				memset(&data, 0, sizeof(FILE_REMOTE_PROTOCOL_INFO));
+				data.StructureVersion = 1;
+				data.StructureSize = sizeof(FILE_REMOTE_PROTOCOL_INFO);
+				data.Protocol = 0;  // means "not remote"
+				data.ProtocolMajorVersion = 0;
+				data.ProtocolMinorVersion = 0;
+				data.ProtocolRevision = 0;
+				data.Flags = 0;
+				return TRUE;
+			}
 			else
 			{
 				UBA_ASSERTF(!mf, L"GetFileInformationByHandleEx called for memory file using class %u which is not implemented (%s)", fileInformationClass, HandleToName(hFile));
 			}
+		}
+		else if (fileInformationClass == FileIdBothDirectoryRestartInfo || fileInformationClass == FileIdBothDirectoryInfo)
+		{
+			DEBUG_LOG_DETOURED(L"GetFileInformationByHandleEx", L"(NOT_SUPPORTED) (%u) %llu (%ls) -> FALSE (ERROR_ACCESS_DENIED)", fileInformationClass, uintptr_t(hFile), HandleToName(hFile));
+			SetLastError(ERROR_ACCESS_DENIED);
+			return FALSE;
 		}
 
 #if UBA_DEBUG_VALIDATE
@@ -2118,18 +1860,34 @@ BOOL Detoured_GetFileInformationByHandleEx(HANDLE hFile, FILE_INFO_BY_HANDLE_CLA
 	}
 	else if (isListDirectoryHandle(hFile))
 	{
+		if (fileInformationClass == FileFullDirectoryRestartInfo  || fileInformationClass == FileFullDirectoryInfo)
+		{
+			DEBUG_LOG_DETOURED(L"GetFileInformationByHandleEx", L"(FileFullDirectoryInfo) %llu (%ls)", uintptr_t(hFile), HandleToName(hFile));
+			IO_STATUS_BLOCK io;
+			NTSTATUS status = Detoured_NtQueryDirectoryFile(hFile, NULL, NULL, NULL, &io, lpFileInformation, dwBufferSize, FileDirectoryInformation, TRUE, NULL, (fileInformationClass == FileFullDirectoryRestartInfo));
+			return SetLastErrorFromNtStatus(status);
+		}
+		if (fileInformationClass == FileIdBothDirectoryRestartInfo || fileInformationClass == FileIdBothDirectoryInfo)
+		{
+			DEBUG_LOG_DETOURED(L"GetFileInformationByHandleEx", L"(FileIdBothDirectoryInfo) %llu (%ls)", uintptr_t(hFile), HandleToName(hFile));
+			IO_STATUS_BLOCK io;
+			NTSTATUS status = Detoured_NtQueryDirectoryFile(hFile, NULL, NULL, NULL, &io, lpFileInformation, dwBufferSize, FileIdBothDirectoryInformation, TRUE, NULL, (fileInformationClass == FileIdBothDirectoryRestartInfo));
+			return SetLastErrorFromNtStatus(status);
+		}
+
 		auto& listHandle = asListDirectoryHandle(hFile);
-		if (listHandle.dir.tableOffset != InvalidTableOffset)
-			entryOffset = listHandle.dir.tableOffset | 0x80000000;
-		else
+		if (!g_directoryTable.GetLatestOffset(entryOffset, listHandle.dir))
 			UBA_ASSERT(false);
 		trueHandle = INVALID_HANDLE_VALUE;
 	}
 
-	if (entryOffset != ~u32(0))
+	if (IsValidEntry(entryOffset))
 	{
 		DirectoryTable::EntryInformation entryInfo;
 		g_directoryTable.GetEntryInformation(entryInfo, entryOffset);
+
+		UBA_ASSERT(entryInfo.attributes);
+
 		if (fileInformationClass == FileBasicInfo)
 		{
 			auto& data = *(FILE_BASIC_INFO*)lpFileInformation;
@@ -2138,7 +1896,7 @@ BOOL Detoured_GetFileInformationByHandleEx(HANDLE hFile, FILE_INFO_BY_HANDLE_CLA
 			data.LastWriteTime = ToLargeInteger(entryInfo.lastWrite);
 			data.ChangeTime = ToLargeInteger(entryInfo.lastWrite);
 			data.FileAttributes = entryInfo.attributes;
-			DEBUG_LOG_DETOURED(L"GetFileInformationByHandleEx", L"(DIRTABLE) (FileBasicInfo) %llu (%ls)", uintptr_t(hFile), HandleToName(hFile));
+			DEBUG_LOG_DETOURED(L"GetFileInformationByHandleEx", L"(DIRTABLE) (FileBasicInfo) %llu (%ls) -> %s", uintptr_t(hFile), HandleToName(hFile), ToString(TRUE));
 			return TRUE;
 		}
 		else if (fileInformationClass == FileIdInfo)
@@ -2186,17 +1944,8 @@ BOOL Detoured_GetFileInformationByHandleEx(HANDLE hFile, FILE_INFO_BY_HANDLE_CLA
 		else if (fileInformationClass == FileRemoteProtocolInfo)
 		{
 			SetLastError(ERROR_INVALID_PARAMETER);
+			DEBUG_LOG_DETOURED(L"GetFileInformationByHandleEx", L"(DIRTABLE) (FileRemoteProtocolInfo) %llu (%s) -> %s", uintptr_t(hFile), HandleToName(hFile), ToString(FALSE));
 			return FALSE;
-			/*
-			auto& data = *(FILE_REMOTE_PROTOCOL_INFO*)lpFileInformation;
-
-			SuppressCreateFileDetourScope s;
-			HANDLE h = CreateFile(HandleToName(hFile), FILE_READ_ATTRIBUTES|FILE_LIST_DIRECTORY|FILE_WRITE_EA, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, NULL);
-			BOOL res = GetFileInformationByHandleEx(h, FileRemoteProtocolInfo, lpFileInformation, dwBufferSize);
-			auto err = GetLastError();
-			CloseHandle(h);
-			return FALSE;
-			*/
 		}
 		else if (fileInformationClass == FileAttributeTagInfo)
 		{
@@ -2211,7 +1960,7 @@ BOOL Detoured_GetFileInformationByHandleEx(HANDLE hFile, FILE_INFO_BY_HANDLE_CLA
 			UBA_ASSERTF(trueHandle != INVALID_HANDLE_VALUE, L"GetFileInformationByHandleEx with class %u not Implemented (%ls)", fileInformationClass, HandleToName(hFile));
 		}
 	}
-	DEBUG_LOG_TRUE(L"GetFileInformationByHandleEx", L"(%ls)", HandleToName(hFile));
+	DEBUG_LOG_TRUE(L"GetFileInformationByHandleEx", L"(%u) %llu (%ls)", u32(fileInformationClass), uintptr_t(hFile), HandleToName(hFile));
 	TimerScope ts(g_kernelStats.getFileInfo);
 	return True_GetFileInformationByHandleEx(trueHandle, fileInformationClass, lpFileInformation, dwBufferSize); /// calls GetFileInformationByHandleEx
 }
@@ -2224,12 +1973,12 @@ BOOL Detoured_GetFileInformationByHandle(HANDLE hFile, LPBY_HANDLE_FILE_INFORMAT
 	if (isDetouredHandle(hFile))
 	{
 		auto& dh = asDetouredHandle(hFile);
-		u32 dirTableOffset = dh.dirTableOffset;
+		DirTableOffset dirTableOffset = dh.dirTableOffset;
 
 		UBA_ASSERT(dh.fileObject->fileInfo);
 		FileInfo& fi = *dh.fileObject->fileInfo;
 
-		if (dirTableOffset != ~u32(0))
+		if (IsValidEntry(dirTableOffset))
 		{
 			DirectoryTable::EntryInformation entryInfo;
 			g_directoryTable.GetEntryInformation(entryInfo, dirTableOffset);
@@ -2244,8 +1993,11 @@ BOOL Detoured_GetFileInformationByHandle(HANDLE hFile, LPBY_HANDLE_FILE_INFORMAT
 			lpFileInformation->nNumberOfLinks = 1;//~u32(0); // TODO
 			u64 fileSize = fi.size;
 			if (fileSize == InvalidValue)
+			{
 				fileSize = entryInfo.size;
-
+				if (fileSize == InvalidValue) // File is still open?
+					fileSize = 0;
+			}
 #if UBA_DEBUG_VALIDATE
 			if (g_validateFileAccess && !(entryInfo.attributes & FILE_ATTRIBUTE_DIRECTORY))
 			{
@@ -2281,6 +2033,7 @@ BOOL Detoured_GetFileInformationByHandle(HANDLE hFile, LPBY_HANDLE_FILE_INFORMAT
 			lpFileInformation->nFileSizeHigh = li.HighPart;
 			lpFileInformation->nFileSizeLow = li.LowPart;
 			DEBUG_LOG_DETOURED(L"GetFileInformationByHandle", L"(file) %llu (%ls) -> Success (size: %llu)", uintptr_t(hFile), HandleToName(hFile), fileSize);
+			SetLastError(ERROR_SUCCESS);
 			return TRUE;
 		}
 
@@ -2299,6 +2052,7 @@ BOOL Detoured_GetFileInformationByHandle(HANDLE hFile, LPBY_HANDLE_FILE_INFORMAT
 			li = ToLargeInteger(mf->writtenSize);
 			lpFileInformation->nFileSizeHigh = li.HighPart;
 			lpFileInformation->nFileSizeLow = li.LowPart;
+			SetLastError(ERROR_SUCCESS);
 			return TRUE;
 		}
 
@@ -2310,19 +2064,35 @@ BOOL Detoured_GetFileInformationByHandle(HANDLE hFile, LPBY_HANDLE_FILE_INFORMAT
 			FileAttributes attr;
 			Shared_GetFileAttributes(attr, fixedName);
 
-			if (attr.useCache)
+			if (!attr.exists)
 			{
-				if (!attr.exists)
+				// this could be a file that was created locally and is not propagated to directory table
+
+
+				SetLastError(ERROR_FILE_NOT_FOUND);
+				DEBUG_LOG_DETOURED(L"GetFileInformationByHandle", L"(remote) %llu (%ls) -> NotFound", uintptr_t(hFile), HandleToName(hFile));
+				return false;
+			}
+
+			if (attr.fileIndex || dh.trueHandle == INVALID_HANDLE_VALUE)
+			{
+				UBA_ASSERTF(attr.fileIndex, TC("No file index set for %s"), HandleToName(hFile));
+
+				// TODO: This scenario can happen in very complicated python scripts.. might need more investigation
+				LARGE_INTEGER test;
+				test.LowPart = attr.data.nFileSizeLow;
+				test.HighPart = attr.data.nFileSizeHigh;
+				if (test.QuadPart == InvalidValue)
 				{
-					// this could be a file that was created locally and is not propagated to directory table
+					//auto findIt = g_mappedFileTable.m_lookup.find(fi.fileNameKey);
+					//UBA_ASSERT(findIt != g_mappedFileTable.m_lookup.end());
 
-
-					SetLastError(ERROR_FILE_NOT_FOUND);
-					DEBUG_LOG_DETOURED(L"GetFileInformationByHandle", L"remote %llu (%ls) -> NotFound", uintptr_t(hFile), HandleToName(hFile));
-					return false;
+					UBA_ASSERT(!fi.isFileMap && dh.trueHandle != INVALID_HANDLE_VALUE);
+					TimerScope ts(g_kernelStats.getFileInfo);
+					auto res = True_GetFileInformationByHandle(dh.trueHandle, lpFileInformation); // Calls NtQueryInformationFile
+					DEBUG_LOG_TRUE(L"GetFileInformationByHandle", L"(SPECIAL) %llu (%ls) -> %u (Size: %llu)", uintptr_t(hFile), HandleToName(hFile), res, ToLargeInteger(lpFileInformation->nFileSizeHigh, lpFileInformation->nFileSizeLow).QuadPart);
+					return res;
 				}
-
-				UBA_ASSERT(attr.fileIndex);
 
 				LARGE_INTEGER li = ToLargeInteger(attr.fileIndex);
 				/*
@@ -2343,7 +2113,7 @@ BOOL Detoured_GetFileInformationByHandle(HANDLE hFile, LPBY_HANDLE_FILE_INFORMAT
 				*/
 				SetLastError(ERROR_SUCCESS);
 
-				UBA_ASSERT(attr.volumeSerial);
+				UBA_ASSERTF(attr.volumeSerial, TC("No volume serial set for %s"), HandleToName(hFile));
 
 				lpFileInformation->dwFileAttributes = attr.data.dwFileAttributes;
 				lpFileInformation->ftCreationTime = attr.data.ftCreationTime;
@@ -2356,7 +2126,7 @@ BOOL Detoured_GetFileInformationByHandle(HANDLE hFile, LPBY_HANDLE_FILE_INFORMAT
 				lpFileInformation->nNumberOfLinks = 1;//~u32(0); // TODO
 				lpFileInformation->nFileSizeHigh = attr.data.nFileSizeHigh;
 				lpFileInformation->nFileSizeLow = attr.data.nFileSizeLow;
-				DEBUG_LOG_DETOURED(L"GetFileInformationByHandle", L"remote %llu (%ls) -> Success", uintptr_t(hFile), HandleToName(hFile));
+				DEBUG_LOG_DETOURED(L"GetFileInformationByHandle", L"(remote) %llu (%ls) -> Success", uintptr_t(hFile), HandleToName(hFile));
 				return TRUE;
 			}
 		}
@@ -2370,77 +2140,90 @@ BOOL Detoured_GetFileInformationByHandle(HANDLE hFile, LPBY_HANDLE_FILE_INFORMAT
 	return res;
 }
 
+BOOL Detoured_GetFileInformationByName(PCWSTR FileName, FILE_INFO_BY_NAME_CLASS FileInformationClass, PVOID FileInfoBuffer, ULONG FileInfoBufferSize)
+{
+	DETOURED_CALL(GetFileInformationByName);
+
+#if 0
+	enum FILE_INFO_BY_NAME_CLASS
+	{
+		FileStatByNameInfo,
+		FileStatLxByNameInfo,
+		FileCaseSensitiveByNameInfo,
+		FileStatBasicByNameInfo,
+		MaximumFileInfoByNameClass
+	};
+	
+	if (FileInformationClass == FileStatBasicByNameInfo)
+	{
+		struct FILE_STAT_BASIC_INFORMATION
+		{
+			LARGE_INTEGER FileId;
+			LARGE_INTEGER CreationTime;
+			LARGE_INTEGER LastAccessTime;
+			LARGE_INTEGER LastWriteTime;
+			LARGE_INTEGER ChangeTime;
+			LARGE_INTEGER AllocationSize;
+			LARGE_INTEGER EndOfFile;
+			ULONG FileAttributes;
+			ULONG ReparseTag;
+			ULONG NumberOfLinks;
+			ACCESS_MASK EffectiveAccess;
+		};
+		FILE_STAT_BASIC_INFORMATION
+	}
+#endif
+	if (g_runningRemote)
+	{
+		SetLastError(ERROR_CALL_NOT_IMPLEMENTED);
+		DEBUG_LOG_DETOURED(L"GetFileInformationByName", L"(%ls) (class %u) -> %s (ERROR_CALL_NOT_IMPLEMENTED)", FileName, FileInformationClass, ToString(false));
+		return false;
+	}
+
+	StringBuffer<> pathName;
+	FixPath(pathName, FileName);
+	DevirtualizePath(pathName);
+	StringKey sourceKey = ToStringKeyLower(pathName);
+
+#if UBA_DEBUG
+	SCOPED_WRITE_LOCK(g_mappedFileTable.m_lookupLock, lock);
+	auto it = g_mappedFileTable.m_lookup.find(sourceKey);
+	if (it != g_mappedFileTable.m_lookup.end())
+	{
+		FileInfo& fi = it->second;
+		UBA_ASSERT(!fi.memoryFile);
+	}
+	lock.Leave();
+#endif
+
+	BOOL res = True_GetFileInformationByName(pathName.data, FileInformationClass, FileInfoBuffer, FileInfoBufferSize);
+	DEBUG_LOG_TRUE(L"GetFileInformationByName", L"(%ls) (class %u) -> %s", pathName.data, FileInformationClass, ToString(res));
+	return res;
+}
+
+
 BOOL Detoured_SetFileInformationByHandle(HANDLE hFile, FILE_INFO_BY_HANDLE_CLASS FileInformationClass, LPVOID lpFileInformation, DWORD dwBufferSize)
 {
 	DETOURED_CALL(SetFileInformationByHandle);
 
-	if (!isDetouredHandle(hFile))
+	if (g_isRunningWine)
 	{
-		DEBUG_LOG_TRUE(L"SetFileInformationByHandle", L"%llu (%u)", uintptr_t(hFile), FileInformationClass);
-		return True_SetFileInformationByHandle(hFile, FileInformationClass, lpFileInformation, dwBufferSize);
-	}
-
-	auto& dh = asDetouredHandle(hFile);
-	FileObject& fo = *dh.fileObject;
-	FileInfo& fi = *fo.fileInfo;
-
-	if (FileInformationClass == FileRenameInfo)
-	{
-		DEBUG_LOG_TRUE(L"SetFileInformationByHandle", L"%llu (FileRenameInfo)", uintptr_t(hFile));
-		auto& info = *(FILE_RENAME_INFO*)lpFileInformation;
-		StringBuffer<> newName;
-		newName.Append(info.FileName, info.FileNameLength / 2);
-		t_renameFileNewName = newName.data;
-		bool res = True_SetFileInformationByHandle(hFile, FileInformationClass, lpFileInformation, dwBufferSize);
-		t_renameFileNewName = nullptr;
-		return res;
-	}
-	else if (FileInformationClass == FileDispositionInfo)
-	{
-		auto& info = *(FILE_DISPOSITION_INFO*)lpFileInformation;
-
-		if (info.DeleteFileW)
+		if (FileInformationClass == FileRenameInfoEx) // DOES NOT EXIST IN WINE 10.7
 		{
-			DEBUG_LOG_DETOURED(L"SetFileInformationByHandle", L"File is set to be deleted on close (%ls)", HandleToName(hFile));
-			fo.deleteOnClose = true;
+			auto& info = *(FILE_RENAME_INFO*)lpFileInformation;
+			DWORD flags = info.Flags;
+			UBA_ASSERT(flags == 0x00000001); // FILE_RENAME_REPLACE_IF_EXISTS
+			info.ReplaceIfExists = true;
+
+			DEBUG_LOG_TRUE(L"SetFileInformationByHandle", L"%llu (FileRenameInfoEx)", uintptr_t(hFile));
+			bool res = True_SetFileInformationByHandle(hFile, FileRenameInfo, lpFileInformation, dwBufferSize);
+			info.Flags = flags;
+			return res;
 		}
-		else if (fo.deleteOnClose)
+		if (FileInformationClass == FileAllocationInfo) // DOES NOT CALL NtSetFileInformation in wine
 		{
-			DEBUG_LOG_DETOURED(L"SetFileInformationByHandle", L"File is set to NOT be deleted on close (%ls)", HandleToName(hFile));
-			fo.deleteOnClose = false;
-		}
-		else
-		{
-			DEBUG_LOG_DETOURED(L"SetFileInformationByHandle", L"%llu (FileDispositionInfo %u)", uintptr_t(hFile), info.DeleteFileW);
-		}
-
-		if (fo.fileInfo->memoryFile)
-			return true;
-
-		DEBUG_LOG_TRUE(L"SetFileInformationByHandle", L"%llu (FileDispositionInfo)", uintptr_t(hFile));
-		return True_SetFileInformationByHandle(hFile, FileInformationClass, lpFileInformation, dwBufferSize); // In here to be tabbed in log
-	}
-	else if (FileInformationClass == FileAllocationInfo)
-	{
-		if (MemoryFile* mf = fi.memoryFile)
-		{
-			auto& info = *(FILE_ALLOCATION_INFO*)lpFileInformation;
-			mf->EnsureCommitted(dh, info.AllocationSize.QuadPart);
-			DEBUG_LOG_TRUE(L"SetFileInformationByHandle", L"%llu (FileAllocationInfo) Size: %llu", uintptr_t(hFile), info.AllocationSize.QuadPart);
-			return true;
-		}
-	}
-	else if (FileInformationClass == FileEndOfFileInfo)
-	{
-		if (MemoryFile* mf = fi.memoryFile)
-		{
-			auto& info = *(FILE_END_OF_FILE_INFO*)lpFileInformation;
-			mf->writtenSize = info.EndOfFile.QuadPart;
-			mf->isReported = false;
-			mf->EnsureCommitted(dh, mf->writtenSize);
-			SetLastError(ERROR_SUCCESS);
-			DEBUG_LOG_TRUE(L"SetFileInformationByHandle", L"%llu (FileEndOfFileInfo) End: %llu", uintptr_t(hFile), info.EndOfFile.QuadPart);
-			return true;
+			IO_STATUS_BLOCK io;
+			return SetLastErrorFromNtStatus(Detoured_NtSetInformationFile(hFile, &io, lpFileInformation, dwBufferSize, FileAllocationInformation));
 		}
 	}
 
@@ -2546,6 +2329,8 @@ HANDLE Detoured_OpenFileMappingW(DWORD dwDesiredAccess, BOOL bInheritHandle, LPC
 	return mappingHandle;
 }
 
+auto& g_specialViews = *new List<SharedMemoryView>();
+
 LPVOID Detoured_MapViewOfFileEx(HANDLE hFileMappingObject, DWORD dwDesiredAccess, DWORD dwFileOffsetHigh, DWORD dwFileOffsetLow, SIZE_T dwNumberOfBytesToMap, LPVOID lpBaseAddress)
 {
 	DETOURED_CALL(MapViewOfFileEx);
@@ -2560,56 +2345,35 @@ LPVOID Detoured_MapViewOfFileEx(HANDLE hFileMappingObject, DWORD dwDesiredAccess
 			FileInfo& fi = *dh.fileObject->fileInfo;
 			if (fi.fileMapMem && lpBaseAddress && lpBaseAddress != fi.fileMapMem) // This scenario happens with pch files in msvc cl.exe
 			{
-				if (dh.trueHandle == INVALID_HANDLE_VALUE) // This means we are using the "built-in" mapping handle
-					trueMappingObject = fi.trueFileMapHandle;
+				// This is really hacky.. cl.exe keeps the old mapping and creates a new one with an offset which is set copy-on-write..
+				// This is where cl.exe "continues" its compile from the pch
+				UBA_ASSERT(dwDesiredAccess == FILE_MAP_COPY);
 
-				u8* res;
-
-				// This actually uses more memory because "offset" can be really high
-				//if (res = (u8*)True_MapViewOfFileEx(trueMappingObject, dwDesiredAccess, ToHigh(fi.trueFileMapOffset), ToLow(fi.trueFileMapOffset), dwNumberOfBytesToMap + offset, (u8*)lpBaseAddress - offset))
-				//{
-				//	// If we don't have any real MapViewOfFile on existing fileMapMem we can just drop the old one and use the new one.
-				//	SCOPED_WRITE_LOCK(g_mappedFileTable.m_memLookupLock, lock);
-				//	auto it = g_mappedFileTable.m_memLookup.find(fi.fileMapMem);
-				//	if (it == g_mappedFileTable.m_memLookup.end())
-				//	{
-				//		if (!True_UnmapViewOfFile(fi.fileMapMem))
-				//		{
-				//			UBA_ASSERT(false);
-				//		}
-				//		fi.fileMapMem = (u8*)res;
-				//		fi.fileMapMemSize = dwNumberOfBytesToMap;
-				//		g_mappedFileTable.m_memLookup[res + offset] = 1;
-				//	}
-				//	res += offset;
-				//}
-				//else
-				{
-					offset += fi.trueFileMapOffset;
-
-					// We have retry here because this is typically where oom happen. Some of these mappings are 1gb pch files
-					u32 counter = 0;
-					do
-					{
-						TimerScope ts(g_kernelStats.mapViewOfFile);
-						res = (u8*)True_MapViewOfFileEx(trueMappingObject, dwDesiredAccess, ToHigh(offset), ToLow(offset), dwNumberOfBytesToMap, lpBaseAddress);
-						if (res)
-							break;
-						DWORD error = GetLastError();
-						if (error != ERROR_NOT_ENOUGH_MEMORY && error != ERROR_COMMITMENT_LIMIT)
-							break;
-						Rpc_AllocFailed(L"MapViewOfFile", error);
-						++counter;
-					} while (counter <= 10);
-				}
-
+				SharedMemoryView& view = g_specialViews.emplace_back(g_sharedMemoryFileMappingBackend);
+				RPC_MESSAGE(GetSharedMemory, getSharedMemory)
+				writer.WriteU64(fi.trueFileMapHandle.ToU64());
+				writer.WriteU64(offset + fi.trueFileMapOffset);
+				writer.WriteU64(dwNumberOfBytesToMap);
+				BinaryReader reader = writer.Flush();
+				view.Init(g_sharedMemoryAllocator, dwNumberOfBytesToMap, lpBaseAddress);
+				pcs.Leave();
+				UBA_FOR_ASSERT(bool success =) view.AddRequestedMemory(g_sharedMemoryAllocator, reader, SharedMemoryMapType_CopyOnWrite, 0);
+				UBA_ASSERT(success);
+				SetLastError(ERROR_SUCCESS);
+				//UBA_ASSERT(!fi.trueFileMapOffset);
+				void* res = view.GetMemory();
 				DEBUG_LOG_TRUE(L"MapViewOfFileEx", L"(INTERNAL) New FileObject for different base address %llu (%s) -> 0x%llx", uintptr_t(hFileMappingObject), HandleToName(hFileMappingObject), uintptr_t(res));
 				return res;
 			}
 			else if (!fi.fileMapMem)
 				fi.fileMapViewDesiredAccess = dwDesiredAccess;
 
-			if (!EnsureMapped(dh, dwFileOffsetHigh, dwFileOffsetLow, dwNumberOfBytesToMap, lpBaseAddress))
+			SharedMemoryMapType type = SharedMemoryMapType_ReadOnly;
+			if (dwDesiredAccess & FILE_MAP_COPY)
+				type = SharedMemoryMapType_CopyOnWrite;
+
+
+			if (!EnsureMapped(dh, dwFileOffsetHigh, dwFileOffsetLow, dwNumberOfBytesToMap, lpBaseAddress, type))
 				return nullptr;
 
 			SetLastError(ERROR_SUCCESS);
@@ -2623,7 +2387,7 @@ LPVOID Detoured_MapViewOfFileEx(HANDLE hFileMappingObject, DWORD dwDesiredAccess
 
 			DEBUG_LOG_DETOURED(L"MapViewOfFileEx", L"%llu Size %llu (%s) -> 0x%llx", uintptr_t(hFileMappingObject), dwNumberOfBytesToMap, HandleToName(hFileMappingObject), u64(mem));
 
-			SCOPED_WRITE_LOCK(g_mappedFileTable.m_memLookupLock, lock);
+			SCOPED_FUTEX(g_mappedFileTable.m_memLookupLock, lock);
 			auto& entry = g_mappedFileTable.m_memLookup[mem];
 			if (!entry.handle)
 			{
@@ -2652,12 +2416,19 @@ LPVOID Detoured_MapViewOfFile(HANDLE hFileMappingObject, DWORD dwDesiredAccess, 
 	return Detoured_MapViewOfFileEx(hFileMappingObject, dwDesiredAccess, dwFileOffsetHigh, dwFileOffsetLow, dwNumberOfBytesToMap, nullptr);
 }
 
+BOOL Detoured_FlushViewOfFile(LPCVOID lpBaseAddress, SIZE_T dwNumberOfBytesToFlush)
+{
+	DETOURED_CALL(FlushViewOfFile);
+	DEBUG_LOG_DETOURED(L"FlushViewOfFile", L"(NO-OP!!!!) %p (size %llu) -> true", lpBaseAddress, dwNumberOfBytesToFlush);
+	return true;
+}
+
 BOOL Detoured_UnmapViewOfFileEx(PVOID lpBaseAddress, ULONG UnmapFlags)
 {
 	DETOURED_CALL(UnmapViewOfFileEx);
 
 	{
-		SCOPED_WRITE_LOCK(g_mappedFileTable.m_memLookupLock, lock);
+		SCOPED_FUTEX(g_mappedFileTable.m_memLookupLock, lock);
 		auto it = g_mappedFileTable.m_memLookup.find(lpBaseAddress);
 		if (it != g_mappedFileTable.m_memLookup.end())
 		{
@@ -2671,6 +2442,15 @@ BOOL Detoured_UnmapViewOfFileEx(PVOID lpBaseAddress, ULONG UnmapFlags)
 			SetLastError(ERROR_SUCCESS);
 			return true;
 		}
+	}
+
+	for (auto i=g_specialViews.begin(), e=g_specialViews.end(); i!=e; ++i)
+	{
+		if (i->GetMemory() != lpBaseAddress)
+			continue;
+		g_specialViews.erase(i);
+		SetLastError(ERROR_SUCCESS);
+		return true;
 	}
 
 	auto res = True_UnmapViewOfFileEx(lpBaseAddress, UnmapFlags); (void)res;
@@ -2728,7 +2508,7 @@ DWORD Detoured_GetFinalPathNameByHandleW(HANDLE hFile, LPTSTR lpszFilePath, DWOR
 			buffer.data[0] = ToUpper(buffer.data[0]);
 			if (dwFlags == 2)
 				buffer.Prepend(AsView(L"\\??\\"));
-			UBA_ASSERT(requiredBufferSize == buffer.count);
+			UBA_ASSERTF(requiredBufferSize == buffer.count, TC("Length mismatch %u vs %u (%s)"), requiredBufferSize, buffer.count, buffer.data);
 
 			memcpy(lpszFilePath, buffer.data, (buffer.count + 1) * sizeof(tchar));
 			DEBUG_LOG_DETOURED(L"GetFinalPathNameByHandleW", L"%llu (%u) (%ls) -> Success", uintptr_t(hFile), dwFlags, lpszFilePath);
@@ -2764,7 +2544,7 @@ DWORD Detoured_SearchPathW(LPCWSTR lpPath, LPCWSTR lpFileName, LPCWSTR lpExtensi
 	}
 
 	DWORD res = True_SearchPathW(lpPath, lpFileName, lpExtension, nBufferLength, lpBuffer, lpFilePart);
-	if (res && IsVfsEnabled() && !StartsWith(lpBuffer, g_systemRoot.data))
+	if (res && IsVfsEnabled() && (!g_systemRoot.count || !StartsWith(lpBuffer, g_systemRoot.data)))
 	{
 		UBA_ASSERT(res < nBufferLength);
 		StringBuffer<> temp(lpBuffer);
@@ -2782,7 +2562,7 @@ DWORD Detoured_SearchPathW(LPCWSTR lpPath, LPCWSTR lpFileName, LPCWSTR lpExtensi
 }
 
 using AdditionalLoads = Vector<HMODULE, GrowingAllocator<HMODULE>>;
-using VisitedModules = std::unordered_set<StringKey, std::hash<StringKey>, std::equal_to<StringKey>, GrowingAllocator<StringKey>>;
+using VisitedModules = UnorderedSet<StringKey, std::hash<StringKey>, std::equal_to<StringKey>, GrowingAllocator<StringKey>>;
 
 HMODULE Recursive_LoadLibraryExW(const StringView& filePath, LPCWSTR originalName, DWORD dwFlags, AdditionalLoads& additionalLoads, VisitedModules& visitedModules)
 {
@@ -2791,12 +2571,12 @@ HMODULE Recursive_LoadLibraryExW(const StringView& filePath, LPCWSTR originalNam
 
 	// Important that this code is not doing allocations.. it could cause a recursive stack overflow
 	struct Import { wchar_t name[128]; bool isKnown;  Import(const wchar_t* s, bool ik) : isKnown(ik) { wcscpy_s(name, sizeof_array(name), s); } };
-	std::vector<Import, GrowingAllocator<Import>> importedModules(g_memoryBlock);
+	Vector<Import, GrowingAllocator<Import>> importedModules(g_memoryBlock);
 	{
 		SuppressCreateFileDetourScope cfs;
 		StringBuffer<256> error;
 		BinaryInfo info;
-		if (!ParseBinary(filePath, {}, info, [&](const wchar_t* import, bool isKnown, const char* const* importLoaderPaths)
+		if (!ParseBinary(filePath, {}, info, [&](const wchar_t* import, bool isKnown, const tchar* const* importLoaderPaths)
 			{
 				if (!GetModuleHandleW(import))
 					importedModules.emplace_back(import, isKnown);
@@ -2833,7 +2613,8 @@ HMODULE Recursive_LoadLibraryExW(const StringView& filePath, LPCWSTR originalNam
 				path = lastSlash + 1;
 		u64 pathLen = wcslen(path);
 		StringBuffer<512> tempBuf;
-		Rpc_GetFullFileName(path, pathLen, tempBuf, false);
+		if (g_runningRemote)
+			Rpc_GetFullFileName(path, pathLen, tempBuf, false);
 
 		if (HMODULE r = Recursive_LoadLibraryExW(ToView(path), importedModule.name, dwFlags, additionalLoads, visitedModules))
 			additionalLoads.push_back(r);
@@ -2846,7 +2627,7 @@ HMODULE Recursive_LoadLibraryExW(const StringView& filePath, LPCWSTR originalNam
 		originalName = newName.data;
 	}
 
-	TrackInput(originalName);
+	TrackInput(ToView(originalName));
 
 	DEBUG_LOG_TRUE(L"INTERNAL LoadLibraryExW", L"%ls", originalName);
 
@@ -2871,46 +2652,65 @@ HMODULE Recursive_LoadLibraryExW(const StringView& filePath, LPCWSTR originalNam
 	#define ReadTebOffset(offset) __readgsqword(offset)
 #endif
 
-HMODULE GetModuleHandleNoSyscall(const tchar* moduleName)
+HMODULE LoadModuleNoSyscall(StringView moduleName)
 {
-#if 1
-	const tchar* moduleFileName = GetFileName(moduleName);
+	ULONG disp;
+	PVOID cookie;
+	LdrLockLoaderLock(0, &disp, &cookie);
+	auto lockGuard = MakeGuard([&](){ LdrUnlockLoaderLock(0, cookie); });
+
+	StringView moduleFileName = moduleName.GetFileName();
 	PPEB peb = (PPEB)ReadTebOffset(0x60);
 	PPEB_LDR_DATA ldr = peb->Ldr;
 	PLIST_ENTRY head = &ldr->InMemoryOrderModuleList;
-	PLIST_ENTRY entry = head->Flink;
-	while (entry != head)
+	for (PLIST_ENTRY entry = head->Flink; entry != head; entry = entry->Flink)
 	{
 		PLDR_DATA_TABLE_ENTRY mod = CONTAINING_RECORD(entry, LDR_DATA_TABLE_ENTRY, InMemoryOrderLinks);
-		StringView view(mod->FullDllName.Buffer, mod->FullDllName.Length/2);
-		if (view.EndsWith(moduleFileName))
-			return (HMODULE)mod->DllBase;
-		entry = entry->Flink;
+		StringView fullDllName(mod->FullDllName.Buffer, mod->FullDllName.Length/2);
+		StringView dllName = fullDllName.GetFileName();
+		if (!dllName.Equals(moduleFileName))
+			continue;
+
+		// Check if memory is still committed.. if not it might have been unloaded
+		MEMORY_BASIC_INFORMATION mbi;
+		bool res = VirtualQuery(mod->DllBase, &mbi, sizeof(mbi));
+		UBA_ASSERT(res);
+		if (!res)
+			return NULL;
+		if (mbi.State != MEM_COMMIT)
+			return nullptr;
+		NTSTATUS ntRes = LdrAddRefDll(0, mod->DllBase);
+		UBA_ASSERT(ntRes == STATUS_SUCCESS);
+		if (ntRes != STATUS_SUCCESS)
+			return NULL;
+		return (HMODULE)mod->DllBase;
 	}
 	return NULL;  // Module not found
-#else
-	SuppressCreateFileDetourScope cfs;
-	return GetModuleHandle(moduleName);
-#endif
 }
 
 HMODULE Shared_LoadLibrary(LPCWSTR lpLibFileName, HANDLE hFile, DWORD dwFlags, bool& mightExist)
 {
-	if (!g_runningRemote && !g_trackInputsMem || t_disallowDetour)
+	if (!g_runningRemote && !IsTrackingInput() || t_disallowDetour)
 		return NULL;
 
+	StringView pathView(ToView(lpLibFileName));
+	if (pathView.StartsWith(TCV("\\\\?\\")))
+		pathView = pathView.Skip(4);
+
 	StringBuffer<> path;
-	path.Append(lpLibFileName).FixPathSeparators();
+	path.Append(pathView).FixPathSeparators();
 
-	bool detourDll = path.EndsWith(L".exe") || path.EndsWith(L".dll");
-	if (detourDll && path.StartsWith(g_systemRoot.data))
+	bool detourDll = path.EndsWith(L".exe") || path.EndsWith(L".dll") || path.EndsWith(L".node");
+	if (detourDll && g_systemRoot.count && path.StartsWith(g_systemRoot.data))
 		detourDll = g_runningRemote && GetFileAttributes(path.data) == INVALID_FILE_ATTRIBUTES; // It might be that remote machine actually doesn't have the file in system32. then we need to detour
-
-	if (detourDll)
-		detourDll = !GetModuleHandleNoSyscall(lpLibFileName); // This internally can end up calling NtCreate and we don't want NtCreate to handle the download of the file because of paths
 
 	if (!detourDll)
 		return NULL;
+		
+	// When running remote the path will not be correct (since the dll is loaded from a temporary local folder)
+	// This code assumes that we never load the same dll (same exact name) from different paths and will break if we do.
+	if (HMODULE res = LoadModuleNoSyscall(path))
+		return res;
 
 	u64 pathLen = path.count;
 	u64 toSkip = 0;
@@ -2944,10 +2744,12 @@ HMODULE Shared_LoadLibrary(LPCWSTR lpLibFileName, HANDLE hFile, DWORD dwFlags, b
 HMODULE Detoured_LoadLibraryExW(LPCWSTR lpLibFileName, HANDLE hFile, DWORD dwFlags)
 {
 	DETOURED_CALL(LoadLibraryExW);
-	DEBUG_LOG_DETOURED(L"LoadLibraryExW", L"(%ls)", lpLibFileName);
 
 	if (!g_rules->AllowLoadLibrary(lpLibFileName))
+	{
+		DEBUG_LOG_DETOURED(L"LoadLibraryExW", L"SKIPPED (%ls)", lpLibFileName);
 		return 0;
+	}
 
 	if (IsKnownSystemFile(lpLibFileName))
 	{
@@ -2956,8 +2758,10 @@ HMODULE Detoured_LoadLibraryExW(LPCWSTR lpLibFileName, HANDLE hFile, DWORD dwFla
 		if (auto lastSeparator = TStrrchr(fileName, PathSeparator))
 			fileName = lastSeparator + 1;
 		DEBUG_LOG_TRUE(L"LoadLibraryExW", L"%ls (%s)", lpLibFileName, fileName);
-		return True_LoadLibraryExW(fileName, hFile, dwFlags);
+		return True_LoadLibraryExW(fileName, hFile, LOAD_LIBRARY_SEARCH_SYSTEM32);
 	}
+
+	DEBUG_LOG_DETOURED(L"LoadLibraryExW", L"(%ls)", lpLibFileName);
 
 	bool mightExist = true;
 	if (HMODULE res = Shared_LoadLibrary(lpLibFileName, hFile, dwFlags, mightExist))
@@ -3005,7 +2809,10 @@ BOOL Detoured_SetStdHandle(DWORD nStdHandle, HANDLE hHandle)
 	DETOURED_CALL(SetStdHandle);
 
 	if (g_isDetachedProcess)
+	{
+		DEBUG_LOG_DETOURED(L"SetStdHandle", L"(SKIPPED!) %s %llu -> Success", StdToString(nStdHandle), u64(hHandle));
 		return true;
+	}
 
 	if (nStdHandle == STD_OUTPUT_HANDLE)
 		g_stdHandle[1] = (hHandle != g_nullFile && GetFileType(hHandle) == FILE_TYPE_CHAR) ? hHandle : 0;
@@ -3023,11 +2830,11 @@ BOOL Detoured_SetStdHandle(DWORD nStdHandle, HANDLE hHandle)
 		trueHandle = dh.trueHandle;
 		UBA_ASSERT(trueHandle != INVALID_HANDLE_VALUE);
 	}
-	DEBUG_LOG_TRUE(L"SetStdHandle", L"%u -> %llu", nStdHandle, u64(trueHandle));
-
 	g_setStdHandleCalled = true;
 
-	return True_SetStdHandle(nStdHandle, trueHandle);
+	auto res = True_SetStdHandle(nStdHandle, trueHandle);
+	DEBUG_LOG_TRUE(L"SetStdHandle", L"%s %llu -> %s", StdToString(nStdHandle), u64(trueHandle), ToString(res));
+	return res;
 }
 
 
@@ -3053,7 +2860,7 @@ BOOL Detoured_GetConsoleMode(HANDLE hConsoleHandle, LPDWORD lpMode)
 	}
 
 	auto res = True_GetConsoleMode(hConsoleHandle, lpMode);
-	DEBUG_LOG_TRUE(L"GetConsoleMode", L"%llu %u-> %ls", uintptr_t(hConsoleHandle), *lpMode, ToString(res));
+	DEBUG_LOG_TRUE(L"GetConsoleMode", L"%llu %u -> %ls", uintptr_t(hConsoleHandle), *lpMode, ToString(res));
 	return res;
 }
 
@@ -3101,6 +2908,7 @@ BOOL Detoured_GetConsoleTitleW(LPTSTR lpConsoleTitle, DWORD nSize)
 {
 	DETOURED_CALL(GetConsoleTitleW);
 	DEBUG_LOG_DETOURED(L"GetConsoleTitleW", L"");
+	SetLastError(ERROR_SUCCESS);
 	*lpConsoleTitle = 0;
 	return true;
 }
@@ -3111,7 +2919,7 @@ BOOL Detoured_CreateProcessW(LPCWSTR lpApplicationName, LPWSTR lpCommandLine, LP
 	StringView originalCmd = ToView(lpCommandLine ? lpCommandLine : TC(""));
 
 	DETOURED_CALL(CreateProcessW);
-	DEBUG_LOG_DETOURED(L"CreateProcessW", L"%ls %ls CreationFlags: 0x%x StartupFlags: 0x%u Stdin: %llu Stdout: %llu Stderr: %llu WorkDir: %s", lpApplicationName, originalCmd.data, dwCreationFlags, lpStartupInfo->dwFlags, u64(lpStartupInfo->hStdInput), u64(lpStartupInfo->hStdOutput), u64(lpStartupInfo->hStdError), (lpCurrentDirectory ? lpCurrentDirectory : L""));
+	DEBUG_LOG_DETOURED(L"CreateProcessW", L"%ls %ls CreationFlags: 0x%x StartupFlags: 0x%u Stdin: %llu Stdout: %llu Stderr: %llu WorkDir: %s Inherit: %s Env: %llu", lpApplicationName, originalCmd.data, dwCreationFlags, lpStartupInfo->dwFlags, u64(lpStartupInfo->hStdInput), u64(lpStartupInfo->hStdOutput), u64(lpStartupInfo->hStdError), (lpCurrentDirectory ? lpCurrentDirectory : L""), bInheritHandles?L"true":L"false", u64(lpEnvironment));
 
 	StringView testName = ToView(lpApplicationName ? lpApplicationName : TC(""));
 
@@ -3126,6 +2934,21 @@ BOOL Detoured_CreateProcessW(LPCWSTR lpApplicationName, LPWSTR lpCommandLine, LP
 		testName = originalCmd;
 	}
 
+	// Don't know if this is sufficient. But we can't have child processes inherit detoured handles and maybe this detouring has to happen further down the stack
+	// TODO: Maybe not modify lpStartupInfo directly
+	if (lpStartupInfo->cbReserved2)
+	{
+		BYTE* p = lpStartupInfo->lpReserved2;
+		DWORD count = *(DWORD*)p;
+		BYTE*   flags   = p + sizeof(DWORD);
+		HANDLE* handles = (HANDLE*)(flags + count);
+		for (DWORD i = 0; i < count; i++)
+		{
+			HANDLE h = handles[i];
+			if (h != INVALID_HANDLE_VALUE && isDetouredHandle(h))
+				handles[i] = asDetouredHandle(h).trueHandle;
+		}
+	}
 
 	// Debug binaries started when process crash... we don't want to detour these.
 	if (testName.Contains(L"winedbg") || testName.Contains(L"werfault.exe") || testName.Contains(L"vsjitdebugger.exe") || testName.Contains(L"crashpad_handler.exe"))
@@ -3146,7 +2969,7 @@ BOOL Detoured_CreateProcessW(LPCWSTR lpApplicationName, LPWSTR lpCommandLine, LP
 
 	bool isChild = true;
 	// We don't care about tracking mspdbsrv or vctip.. they are services just spawned by this process
-	if (testName.Contains(L"mspdbsrv.exe") || testName.Contains(L"vctip.exe") || testName.Contains(L"git.exe"))
+	if (testName.Contains(L"mspdbsrv.exe") || testName.Contains(L"vctip.exe"))
 	{
 		if (!g_runningRemote)
 		{
@@ -3156,6 +2979,10 @@ BOOL Detoured_CreateProcessW(LPCWSTR lpApplicationName, LPWSTR lpCommandLine, LP
 		isChild = false;
 	}
 
+	tchar* tempAllocated = nullptr;
+	tchar* finalCommandLine = lpCommandLine;
+	auto g = MakeGuard([&]() { if (tempAllocated) delete[] tempAllocated; });
+
 	StringView commandLineWithoutApplication;
 	{
 		const tchar* endOfApplication;
@@ -3164,6 +2991,17 @@ BOOL Detoured_CreateProcessW(LPCWSTR lpApplicationName, LPWSTR lpCommandLine, LP
 			const tchar* quoteEnd = TStrchr(originalCmd.data+1, '"');
 			UBA_ASSERT(quoteEnd);
 			endOfApplication = quoteEnd + 1;
+
+			// This is an annoying special case that it seems like DetourCreateProcessWithDllsW does not like.. it does not separate the arguments properly
+			// so if there is "link.exe"/LIB as a command it will not produce proper wmain(argv)
+			if (*endOfApplication != ' ')
+			{
+				finalCommandLine = tempAllocated = new tchar[originalCmd.count + 1];
+				u64 firstPart = endOfApplication - originalCmd.data;
+				memcpy(finalCommandLine, originalCmd.data, firstPart*sizeof(tchar));
+				finalCommandLine[firstPart] = ' ';
+				memcpy(finalCommandLine + firstPart + 1, endOfApplication, (originalCmd.count - firstPart + 1)*sizeof(tchar));
+			}
 		}
 		else if (const tchar* firstSpace = TStrchr(originalCmd.data, ' '))
 			endOfApplication = firstSpace + 1;
@@ -3187,6 +3025,8 @@ BOOL Detoured_CreateProcessW(LPCWSTR lpApplicationName, LPWSTR lpCommandLine, LP
 		StringBuffer<512> temp;
 		if (originalCmd.data[0] == '"')
 			temp.Append(originalCmd.data+1, commandLineWithoutApplication.data - originalCmd.data - 2);
+		else if (commandLineWithoutApplication.count == 0)
+			temp.Append(originalCmd);
 		else
 			temp.Append(originalCmd.data, commandLineWithoutApplication.data - originalCmd.data - 1);
 		if (temp[1] == ':')
@@ -3194,6 +3034,8 @@ BOOL Detoured_CreateProcessW(LPCWSTR lpApplicationName, LPWSTR lpCommandLine, LP
 		else
 			application.Append(temp.data);
 		UBA_ASSERTF(application.count, TC("Invalid application from command line (name: %s)"), originalCmd.data);
+		if (application.count < 4 || application[application.count - 4] != '.')
+			application.Append(TCV(".exe")); // TODO: Maybe also handle other extensions?
 	}
 	DevirtualizePath(application);
 
@@ -3213,34 +3055,76 @@ BOOL Detoured_CreateProcessW(LPCWSTR lpApplicationName, LPWSTR lpCommandLine, LP
 		}
 		Rpc_UpdateTables();
 
+		UBA_ASSERT(g_systemRoot.count);
 		StringBuffer<256> cmdExe;
 		cmdExe.Append(g_systemRoot).EnsureEndsWithSlash().Append(TCV("system32\\cmd.exe"));
 		SuppressDetourScope _;
 		return True_CreateProcessW(cmdExe.data, (LPWSTR)TC("cmd.exe /c exit 0"), lpProcessAttributes, lpThreadAttributes, bInheritHandles, dwCreationFlags, lpEnvironment, workingDir.data, lpStartupInfo, lpProcessInformation);
 	}
 
+	// Need to turn into cmd.exe manually since we don't it to tamper with the path (remote execution will end up using the true path instead of virtualized)
+	if (application.EndsWith(TCV(".bat")))
+	{
+		//UBA_ASSERT(false);
+		StringView extra(TCV("cmd.exe /C "));
+		UBA_ASSERT(!application.Contains(' '));
+		u64 len = finalCommandLine ? TStrlen(finalCommandLine) : 0;
+		tchar* newCommandLine = new tchar[application.count + extra.count + len + 1];
+		memcpy(newCommandLine, extra.data, application.count*sizeof(tchar));
+		memcpy(newCommandLine + extra.count, application.data, application.count*sizeof(tchar));
+		memcpy(newCommandLine + extra.count + application.count, finalCommandLine ? finalCommandLine : TC(""), (len + 1)*sizeof(tchar));
+		delete[] tempAllocated;
+		finalCommandLine = tempAllocated = newCommandLine;
+		application.Clear().Append(TCV("C:\\Windows\\system32\\cmd.exe"));
+	}
+
+	bool is32Bit = application.EndsWith(TC("gperf.exe")); // Hard coded for 32-bit application gperf.exe... this could be extended but will only work for apps that does not produce output files since we don't track non-detoured applications
+	if (is32Bit)
+	{
+		const wchar_t* realApplication = application.data;
+		u64 pathLen = application.count;
+		StringBuffer<512> tempBuf;
+		if (g_runningRemote)
+			Rpc_GetFullFileName(realApplication, pathLen, tempBuf, false);
+		SuppressDetourScope _;
+		return True_CreateProcessW(realApplication, finalCommandLine, lpProcessAttributes, lpThreadAttributes, bInheritHandles, dwCreationFlags, lpEnvironment, lpCurrentDirectory, lpStartupInfo, lpProcessInformation);
+	}
+
 	TString currentDir;
 	u32 processId = 0;
-	char dll[1024];
+	char dllBuffer[1024];
+	char* dllIt = dllBuffer;
+	u32 dllCount = 0;
+	LPCSTR dlls[2];
 	{
 		RPC_MESSAGE(CreateProcess, createProcess)
 		writer.WriteString(application);
-		writer.WriteLongString(commandLineWithoutApplication);
+		writer.WriteLongString(commandLineWithoutApplication, CommunicationMemSize - 4096); // don't compress if there is room in the writer memory
 		writer.WriteString(workingDir);
 		writer.WriteBool(startSuspended);
 		writer.WriteBool(isChild);
-		writer.Flush();
-		BinaryReader reader;
+		BinaryReader reader = writer.Flush();
 		processId = reader.ReadU32();
-		UBA_ASSERTF(processId > 0, L"Failed to create process %s", originalCmd.data);
 		if (!processId)
+		{
+			pcs.Leave();
+			UBA_ASSERTF(processId > 0, L"Failed to create process %s", originalCmd.data);
+			SetLastError(ERROR_ACCESS_DENIED); // This is wrong but there should be info in the log
 			return FALSE;
+		}
 
 		reader.Skip(sizeof(u32)); // Rules index
 
-		u32 dllNameSize = reader.ReadU32();
-		reader.ReadBytes(dll, dllNameSize);
-		dll[dllNameSize] = 0;
+		while (true)
+		{
+			u32 dllNameSize = reader.ReadU32();
+			if (!dllNameSize)
+				break;
+			dlls[dllCount++] = dllIt;
+			reader.ReadBytes(dllIt, dllNameSize);
+			dllIt += dllNameSize;
+			*dllIt++ = 0;
+		}
 
 		currentDir = reader.ReadString();
 		reader.ReadString(application.Clear());
@@ -3262,7 +3146,10 @@ BOOL Detoured_CreateProcessW(LPCWSTR lpApplicationName, LPWSTR lpCommandLine, LP
 			if (dh.trueHandle != INVALID_HANDLE_VALUE)
 				return;
 
+			#if UBA_ASSERT_ON_DETOURED_STD_PIPE
 			auto assertGuard = MakeGuard([&]() { UBA_ASSERTF(false, L"%s is detoured and there is no proper handle (%s)", name, lpApplicationName); });
+			#endif
+
 			if (dh.type != HandleType_File)
 				return;
 			if (!dh.fileObject)
@@ -3276,8 +3163,11 @@ BOOL Detoured_CreateProcessW(LPCWSTR lpApplicationName, LPWSTR lpCommandLine, LP
 				return;
 			if (mf->isLocalOnly)
 				return;
+
 			// TODO: This is a memory file
+			#if UBA_ASSERT_ON_DETOURED_STD_PIPE
 			assertGuard.Cancel();
+			#endif
 		};
 
 
@@ -3294,38 +3184,161 @@ BOOL Detoured_CreateProcessW(LPCWSTR lpApplicationName, LPWSTR lpCommandLine, LP
 			lpStartupInfo->hStdInput = g_isDetachedProcess ? 0 : True_GetStdHandle(STD_ERROR_HANDLE);
 		else
 		{
-			UBA_ASSERTF(false, L"hStdInput is detoured (%s)", lpApplicationName);
+			#if UBA_ASSERT_ON_DETOURED_STD_PIPE
+			UBA_ASSERTF(false, L"hStdInput is detoured (type %i, true: %llu) (%s)", int(dh.type), dh.trueHandle, lpApplicationName);
+			#endif
+			
 			lpStartupInfo->hStdInput = dh.trueHandle;
 		}
 	}
 
-	//if (dwCreationFlags & EXTENDED_STARTUPINFO_PRESENT) // 0x00080000
-	//{
-	//	auto& siex = *(STARTUPINFOEXW*)lpStartupInfo;
-	//	(void)siex;
-	//}
+	bool allowCreationFlagChange = true;
+	if (dwCreationFlags & EXTENDED_STARTUPINFO_PRESENT)
+	{
+		struct PROC_THREAD_ATTRIBUTE { DWORD_PTR Attribute; SIZE_T Size; ULONG_PTR Value; };
+		struct PROC_THREAD_ATTRIBUTE_LIST_INTERNAL { DWORD Unknown1; DWORD AttributeCount; DWORD Unknown2; DWORD Unknown3; DWORD Unknown4; DWORD Unknown5; PROC_THREAD_ATTRIBUTE Attributes[1]; };
+		auto& siex = *(STARTUPINFOEXW*)lpStartupInfo;
+		if (auto attrList = (PROC_THREAD_ATTRIBUTE_LIST_INTERNAL*)siex.lpAttributeList)
+		{
+			for (DWORD i = 0; i < attrList->AttributeCount; i++)
+			{
+				DWORD_PTR attr = attrList->Attributes[i].Attribute;
+				SIZE_T size = attrList->Attributes[i].Size;
+				ULONG_PTR value = attrList->Attributes[i].Value;
+				DWORD attrType = attr & 0x0000FFFF;
+				if (attrType == ProcThreadAttributeHandleList)
+				{
+					HANDLE* handles = (HANDLE*)value;
+					DWORD handleCount = (DWORD)(size / sizeof(HANDLE));
+					for (DWORD h = 0; h < handleCount; h++)
+					{
+						if (isDetouredHandle(handles[h]))
+						{
+							DetouredHandle& dh = asDetouredHandle(handles[h]);
+							UBA_ASSERT(dh.trueHandle != INVALID_HANDLE_VALUE);
+							handles[h] = dh.trueHandle;
+						}
+						
+					}
+					allowCreationFlagChange = false;
+				}
+				else if (attrType == ProcThreadAttributeParentProcess)
+				{
+					UBA_ASSERT(!isDetouredHandle(*(HANDLE*)value));
+				}
+				else if (attrType == 1) // ProcThreadAttributeExtendedFlags
+				{
+					//struct PS_ATTRIBUTE { ULONG  Attribute; SIZE_T Size; union { ULONG_PTR Value; PVOID ValuePtr; }; PSIZE_T ReturnLength; };
+				}
+				else
+				{
+					// Don't know what 1 is, Ignore
+					UBA_ASSERTF(false, TC("Check if thread attribute %u needs to be handled"), attrType);
+				}
+			}
+		}
+	}
 
-	lpStartupInfo->dwFlags |= STARTF_USESHOWWINDOW;
-	lpStartupInfo->wShowWindow = SW_HIDE;
+	#if UBA_DEBUG
+	bool debugWineCalls = false;//application.EndsWith(L"node.exe");
+	if (debugWineCalls && !lpEnvironment)
+		lpEnvironment = True_GetEnvironmentStringsW();
+	#endif
 
-	if (g_rules->AllowDetach())
-		dwCreationFlags |= DETACHED_PROCESS;
-	else if (!g_setStdHandleCalled) // If console mode has been called there are probably some sort of stdin/out rerouting stuff.. so let's not set CREATE_NO_WINDOW
-		dwCreationFlags |= CREATE_NO_WINDOW;
+	// Sometimes programs decides to change environment variables such as TEMP/TMP/SystemRoot etc which will break when running remotely
+	Vector<tchar> tempEnvironment;
+	if (lpEnvironment)
+	{
+		u32 reserveSize = g_systemTemp.count*2 + 4 + 5 + 3; // Two paths plus TEMP=/TMP= and 3 terminators
+		for(StringView env = ToView((tchar*)lpEnvironment); env.count; env = ToView(env.data + env.count + 1))
+			reserveSize += env.count+1;
+		tempEnvironment.reserve(reserveSize);
+
+		auto addChars = [&](StringView text)
+			{
+				u64 destPos = tempEnvironment.size();
+				tempEnvironment.resize(tempEnvironment.size() + text.count);
+				tchar* dest = tempEnvironment.data() + destPos;
+				memcpy(dest, text.data, text.count*sizeof(tchar));
+			};
+		UBA_ASSERT(dwCreationFlags & CREATE_UNICODE_ENVIRONMENT);
+
+		int addTempIndex = 0;
+		for(StringView env = ToView((tchar*)lpEnvironment); env.count;)
+		{
+			u32 equalPos;
+			env.Contains('=', &equalPos);
+			StringView nameAndEquals = env.SubStr(0, equalPos+1);
+			if (nameAndEquals.Equals(TCV("TEMP=")) || nameAndEquals.Equals(TCV("TMP="))) // We skip the already existing ones
+			{
+				env = ToView(env.data + env.count + 1);
+				continue;
+			}
+			if (addTempIndex == 2) // Both TEMP and TMP are added, just add the rest
+			{
+				addChars({env.data, env.count+1});
+				env = ToView(env.data + env.count + 1);
+				continue;
+			}
+			StringView toAdd = addTempIndex == 0 ? TCV("TEMP=") : TCV("TMP=");
+			int diff = _wcsnicmp(env.data, toAdd.data, toAdd.count); // Add them sorted, TEMP first and TMP second
+			if (diff < 0)
+			{
+				addChars({env.data, env.count+1});
+				env = ToView(env.data + env.count + 1);
+				continue;
+			}
+			UBA_ASSERT(diff != 0);
+			addChars({toAdd.data, toAdd.count});
+			addChars({g_systemTemp.data, g_systemTemp.count+1});
+			++addTempIndex;
+		}
+		while (addTempIndex < 2)
+		{
+			StringView toAdd = addTempIndex == 0 ? TCV("TEMP=") : TCV("TMP=");
+			addChars({toAdd.data, toAdd.count});
+			addChars({g_systemTemp.data, g_systemTemp.count+1});
+			++addTempIndex;
+		}
+
+		#if UBA_DEBUG
+		if (debugWineCalls)
+			addChars(TCV("WINEDEBUG=,+file\0")); //"WINEDEBUG=+relay,+process,+file\0"
+		#endif
+
+		tempEnvironment.push_back(0);
+		lpEnvironment = tempEnvironment.data();
+	}
+
+	// CREATE_NO_WINDOW is an optimization that prevents additional overhead per spawned child process.
+	// .. disabled for now because there are hierarchies of processes that does not like this. Haven't figured out exactly why
+	// .. can be reproed by running some of the very complex cmake/python scripts when compiling clang (lto.exports etc)
+	bool createNoWindow = false; //!g_setStdHandleCalled; // If console mode has been called there are probably some sort of stdin/out rerouting stuff.. so let's not set CREATE_NO_WINDOW
+
+	if (allowCreationFlagChange && (dwCreationFlags & (DETACHED_PROCESS | CREATE_NO_WINDOW)) == 0)
+	{
+		if (g_rules->AllowDetach())
+			dwCreationFlags |= DETACHED_PROCESS;
+		else if (createNoWindow)
+			dwCreationFlags |= CREATE_NO_WINDOW;
+		else
+		{
+			lpStartupInfo->dwFlags |= STARTF_USESHOWWINDOW;
+			lpStartupInfo->wShowWindow = SW_HIDE;
+		}
+	}
 
 	dwCreationFlags |= CREATE_SUSPENDED;
 	BOOL res = true;
 	u32 lastError = ERROR_SUCCESS;
 	u32 retryCount = 0;
 
-	++t_disallowDetour;
-
-	LPCSTR dlls[] = { dll };
+	DisallowDetourIncrement();
 
 	while (true)
 	{
 		res = true;
-		if (DetourCreateProcessWithDllsW(application.data, lpCommandLine, NULL, NULL, bInheritHandles, dwCreationFlags, lpEnvironment, currentDir.c_str(), lpStartupInfo, lpProcessInformation, sizeof_array(dlls), dlls, True_CreateProcessW))
+		if (DetourCreateProcessWithDllsW(application.data, finalCommandLine, NULL, NULL, bInheritHandles, dwCreationFlags, lpEnvironment, currentDir.c_str(), lpStartupInfo, lpProcessInformation, dllCount, dlls, True_CreateProcessW))
 			break;
 		res = false;
 		lastError = GetLastError();
@@ -3341,8 +3354,19 @@ BOOL Detoured_CreateProcessW(LPCWSTR lpApplicationName, LPWSTR lpCommandLine, LP
 		Sleep(100 + (rand() % 200)); // We have no idea
 		continue;
 	}
-	--t_disallowDetour;
+	DisallowDetourDecrement();
 
+	#if UBA_DEBUG
+	USHORT processMachine = 0;
+	USHORT nativeMachine = 0;
+	if (IsWow64Process2(lpProcessInformation->hProcess, &processMachine, &nativeMachine))
+	{
+		bool is64Bit = processMachine == IMAGE_FILE_MACHINE_UNKNOWN;
+		UBA_ASSERTF(is64Bit, TC("Can't detour 32-bit application %s"), application.data);
+	}
+	#endif
+
+	u32 trueProcessId = lpProcessInformation->dwProcessId;
 	if (isChild)
 	{
 		RPC_MESSAGE(StartProcess, createProcess)
@@ -3351,17 +3375,16 @@ BOOL Detoured_CreateProcessW(LPCWSTR lpApplicationName, LPWSTR lpCommandLine, LP
 		writer.WriteBool(res);
 		writer.WriteU32(lastError);
 		writer.WriteU64(u64(lpProcessInformation->hProcess));
-		writer.WriteU32(lpProcessInformation->dwProcessId);
+		writer.WriteU32(trueProcessId);
 		writer.WriteU64(u64(lpProcessInformation->hThread));
 		writer.Flush();
 		DEBUG_LOG_PIPE(L"StartProcess", L"%ls %ls", application.data, originalCmd.data);
 	}
 
-	UBA_ASSERTF(res, L"Failed to spawn process %ls (Error code: %u)", originalCmd.data, lastError);
+	UBA_ASSERTF(res, L"Failed to spawn process %ls (Error code: %u)", finalCommandLine, lastError);
 
 	HANDLE trueHandle = lpProcessInformation->hProcess;
-
-	if (!res || trueHandle == INVALID_HANDLE_VALUE)
+	if (!res || trueHandle == NULL)
 	{
 		DEBUG_LOG_DETOURED(L"CreateProcessW", L"FAILED");
 		return FALSE;
@@ -3370,7 +3393,7 @@ BOOL Detoured_CreateProcessW(LPCWSTR lpApplicationName, LPWSTR lpCommandLine, LP
 	detouredHandle->trueHandle = trueHandle;
 	lpProcessInformation->hProcess = makeDetouredHandle(detouredHandle);
 
-	DEBUG_LOG_DETOURED(L"CreateProcessW", L"%llu (0x%llx)", u64(lpProcessInformation->hProcess), u64(trueHandle));
+	DEBUG_LOG_DETOURED(L"CreateProcessW", L"(RESULT) %s %llu (true: %llu pid: %u)", application.data, u64(lpProcessInformation->hProcess), u64(trueHandle), trueProcessId);
 	return TRUE;
 }
 
@@ -3407,50 +3430,13 @@ BOOL Detoured_CreateProcessA(LPCSTR lpApplicationName, LPSTR lpCommandLine, LPSE
 	return Detoured_CreateProcessW(lpApplicationNameW, lpCommandLineW, lpProcessAttributes, lpThreadAttributes, bInheritHandles, dwCreationFlags, lpEnvironment, lpCurrentDirectoryW, &lpStartupInfoW, lpProcessInformation);
 }
 
-void Detoured_ExitProcess(UINT uExitCode)
+BOOL Detoured_RegisterWaitForSingleObject(PHANDLE phNewWaitObject, HANDLE hObject, WAITORTIMERCALLBACK Callback, PVOID Context, ULONG dwMilliseconds, ULONG dwFlags)
 {
-	// Can't log this one
-	DETOURED_CALL(ExitProcess);
-	//DEBUG_LOG_TRUE(L"ExitProcess", L"(%u)", uExitCode);
+	HANDLE trueHandle = hObject;
+	if (isDetouredHandle(hObject))
+		trueHandle = asDetouredHandle(hObject).trueHandle;
 
-	{
-		CloseCaches();
-		SendExitMessage((DWORD)uExitCode, GetTime());
-		PostDeinit();
-	}
-
-#if UBA_DEBUG_LOG_ENABLED
-	FlushDebugLog();
-#endif
-	True_ExitProcess(uExitCode);
-}
-
-BOOL Detoured_TerminateProcess(HANDLE hProcess, UINT uExitCode)
-{
-	DETOURED_CALL(TerminateProcess);
-	DEBUG_LOG_DETOURED(L"TerminateProcess", L"%llu (%ls) ExitCode: %u", u64(hProcess), HandleToName(hProcess), uExitCode);
-
-	// Some processes actually call terminateprocess on themselves when exiting, ugh.
-	if (hProcess == INVALID_HANDLE_VALUE)
-	{
-		CloseCaches();
-		SendExitMessage((DWORD)uExitCode, GetTime());
-		PostDeinit();
-	}
-	else
-	{
-		if (isDetouredHandle(hProcess))
-			hProcess = asDetouredHandle(hProcess).trueHandle;
-
-		if (GetProcessId(hProcess) == GetCurrentProcessId())
-		{
-			CloseCaches();
-			SendExitMessage((DWORD)uExitCode, GetTime());
-			PostDeinit();
-		}
-	}
-
-	return True_TerminateProcess(hProcess, uExitCode);
+	return True_RegisterWaitForSingleObject(phNewWaitObject, trueHandle, Callback, Context, dwMilliseconds, dwFlags);
 }
 
 BOOL Detoured_GetExitCodeProcess(HANDLE hProcess, LPDWORD lpExitCode)
@@ -3656,7 +3642,13 @@ BOOL Detoured_GetThreadPreferredUILanguages(DWORD dwFlags, PULONG pulNumLanguage
 	}
 }
 
-#if defined(DETOURED_INCLUDE_DEBUG)
+#if DETOURED_INCLUDE_DEBUG
+
+BOOL Detoured_DeviceIoControl(HANDLE hDevice, DWORD dwIoControlCode, LPVOID lpInBuffer, DWORD nInBufferSize, LPVOID lpOutBuffer, DWORD  nOutBufferSize, LPDWORD lpBytesReturned, LPOVERLAPPED lpOverlapped)
+{
+	DEBUG_LOG_PROXY(L"DeviceIoControl", L"");
+	return True_DeviceIoControl(hDevice, dwIoControlCode, lpInBuffer, nInBufferSize, lpOutBuffer, nOutBufferSize, lpBytesReturned, lpOverlapped);
+}
 
 BOOL Detoured_GetDiskFreeSpaceExA(LPCSTR lpDirectoryName, PULARGE_INTEGER lpFreeBytesAvailableToCaller, PULARGE_INTEGER lpTotalNumberOfBytes, PULARGE_INTEGER lpTotalNumberOfFreeBytes)
 {
@@ -3680,17 +3672,73 @@ BOOL Detoured_GetVolumePathNameA(LPCSTR lpszFileName, LPSTR lpszVolumePathName, 
 	return True_GetVolumePathNameA(lpszFileName, lpszVolumePathName, cchBufferLength);
 }
 
+HANDLE Detoured_CreateFileW(LPCWSTR lpFileName, DWORD dwDesiredAccess, DWORD dwShareMode, LPSECURITY_ATTRIBUTES lpSecurityAttributes, DWORD dwCreationDisposition, DWORD dwFlagsAndAttributes, HANDLE hTemplateFile)
+{
+	DETOURED_CALL(CreateFileW);
+	DEBUG_LOG_PROXY(L"CreateFileW", L"%ls", lpFileName);
+	return True_CreateFileW(lpFileName, dwDesiredAccess, dwShareMode, lpSecurityAttributes, dwCreationDisposition, dwFlagsAndAttributes, hTemplateFile);
+}
+
+HANDLE Detoured_CreateFileA(LPCSTR lpFileName, DWORD dwDesiredAccess, DWORD dwShareMode, LPSECURITY_ATTRIBUTES lpSecurityAttributes, DWORD dwCreationDisposition, DWORD dwFlagsAndAttributes, HANDLE hTemplateFile)
+{
+	DETOURED_CALL(CreateFileA);
+	DEBUG_LOG_TRUE(L"CreateFileA", L"%hs", lpFileName);
+	return True_CreateFileA(lpFileName, dwDesiredAccess, dwShareMode, lpSecurityAttributes, dwCreationDisposition, dwFlagsAndAttributes, hTemplateFile);
+}
+
+DWORD Detoured_GetFileSize(HANDLE hFile, LPDWORD lpFileSizeHigh)
+{
+	DETOURED_CALL(GetFileSize);
+	DEBUG_LOG_PROXY(L"GetFileSize", L"%llu (%ls)", uintptr_t(hFile), HandleToName(hFile));
+	return True_GetFileSize(hFile, lpFileSizeHigh); // Calls NtQueryInformationFile
+}
+
+DWORD Detoured_GetFileSizeEx(HANDLE hFile, PLARGE_INTEGER lpFileSize)
+{
+	DETOURED_CALL(GetFileSizeEx);
+	DEBUG_LOG_PROXY(L"GetFileSizeEx", L"%llu (%ls)", uintptr_t(hFile), HandleToName(hFile));
+	return True_GetFileSizeEx(hFile, lpFileSize); // Calls NtQueryInformationFile
+}
+
+BOOL Detoured_GetFileTime(HANDLE hFile, LPFILETIME lpCreationTime, LPFILETIME lpLastAccessTime, LPFILETIME lpLastWriteTime)
+{
+	DETOURED_CALL(GetFileTime);
+	DEBUG_LOG_TRUE(L"GetFileTime", L"%llu (%ls)", uintptr_t(hFile), HandleToName(hFile));
+	return True_GetFileTime(hFile, lpCreationTime, lpLastAccessTime, lpLastWriteTime);
+}
+
+DWORD Detoured_SetFilePointer(HANDLE hFile, LONG lDistanceToMove, PLONG lpDistanceToMoveHigh, DWORD dwMoveMethod)
+{
+	DETOURED_CALL(SetFilePointer);
+	DEBUG_LOG_PROXY(L"SetFilePointer", L"%llu %lli %u (%ls)", uintptr_t(hFile), ToLargeInteger(lpDistanceToMoveHigh ? *lpDistanceToMoveHigh : 0ll, lDistanceToMove).QuadPart, dwMoveMethod, HandleToName(hFile));
+	return True_SetFilePointer(hFile, lDistanceToMove, lpDistanceToMoveHigh, dwMoveMethod);
+}
+
+DWORD Detoured_SetFilePointerEx(HANDLE hFile, LARGE_INTEGER liDistanceToMove, PLARGE_INTEGER lpNewFilePointer, DWORD dwMoveMethod)
+{
+	DETOURED_CALL(SetFilePointerEx);
+	DEBUG_LOG_PROXY(L"SetFilePointerEx", L"%llu %lli %u (%ls)", uintptr_t(hFile), liDistanceToMove.QuadPart, dwMoveMethod, HandleToName(hFile));
+	return True_SetFilePointerEx(hFile, liDistanceToMove, lpNewFilePointer, dwMoveMethod); // This ends up in NtQueryInformationFile and NtSetInformationFile
+}
+
+BOOL Detoured_SetEndOfFile(HANDLE hFile)
+{
+	DETOURED_CALL(SetEndOfFile);
+	DEBUG_LOG_PROXY(L"SetEndOfFile", L"%llu (%ls)", uintptr_t(hFile), HandleToName(hFile));
+	return True_SetEndOfFile(hFile);
+}
+
 DWORD Detoured_GetFileAttributesA(LPCSTR lpFileName)
 {
 	// Is verified that both windows and wine are calling GetFileAttributesW
-	DEBUG_LOG_TRUE(L"GetFileAttributesA", L"");
+	DEBUG_LOG_TRUE(L"GetFileAttributesA", L"%S", lpFileName);
 	return True_GetFileAttributesA(lpFileName);
 }
 
 BOOL Detoured_GetFileAttributesExA(LPCSTR lpFileName, GET_FILEEX_INFO_LEVELS fInfoLevelId, LPVOID lpFileInformation)
 {
 	DETOURED_CALL(GetFileAttributesExA);
-	DEBUG_LOG_TRUE(L"GetFileAttributesExA", L""); // Calls ExW on both windows and wine
+	DEBUG_LOG_TRUE(L"GetFileAttributesExA", L"%S", lpFileName); // Calls ExW on both windows and wine
 	return True_GetFileAttributesExA(lpFileName, fInfoLevelId, lpFileInformation);
 }
 
@@ -3804,14 +3852,23 @@ HANDLE Detoured_ReOpenFile(HANDLE hOriginalFile, DWORD dwDesiredAccess, DWORD dw
 	return True_ReOpenFile(hOriginalFile, dwDesiredAccess, dwShareMode, dwFlagsAndAttributes);
 }
 
+BOOL Detoured_ReadFile(HANDLE hFile, LPVOID lpBuffer, DWORD nNumberOfBytesToRead, LPDWORD lpNumberOfBytesRead, LPOVERLAPPED lpOverlapped)
+{
+	DETOURED_CALL(ReadFile);
+	t_ntReadFileCalled = false;
+	BOOL res = True_ReadFile(hFile, lpBuffer, nNumberOfBytesToRead, lpNumberOfBytesRead, lpOverlapped);
+	UBA_ASSERT(t_ntReadFileCalled);
+	return res;
+}
+
 BOOL Detoured_ReadFileEx(HANDLE hFile, LPVOID lpBuffer, DWORD nNumberOfBytesToRead, LPOVERLAPPED lpOverlapped, LPOVERLAPPED_COMPLETION_ROUTINE lpCompletionRoutine)
 {
 	DETOURED_CALL(ReadFileEx);
 	DEBUG_LOG_TRUE(L"ReadFileEx", L"%llu (%ls)", uintptr_t(hFile), HandleToName(hFile));
-	UBA_ASSERT(!isDetouredHandle(hFile));
-	UBA_ASSERT(!isListDirectoryHandle(hFile));
-	TimerScope ts(g_kernelStats.readFile);
-	return True_ReadFileEx(hFile, lpBuffer, nNumberOfBytesToRead, lpOverlapped, lpCompletionRoutine);
+	t_ntReadFileCalled = false;
+	BOOL res = True_ReadFileEx(hFile, lpBuffer, nNumberOfBytesToRead, lpOverlapped, lpCompletionRoutine);
+	UBA_ASSERT(t_ntReadFileCalled);
+	return res;
 }
 
 BOOL Detoured_ReadFileScatter(HANDLE hFile, FILE_SEGMENT_ELEMENT* aSegmentArray, DWORD nNumberOfBytesToRead, LPDWORD lpReserved, LPOVERLAPPED lpOverlapped)
@@ -3821,6 +3878,22 @@ BOOL Detoured_ReadFileScatter(HANDLE hFile, FILE_SEGMENT_ELEMENT* aSegmentArray,
 	UBA_ASSERT(!isDetouredHandle(hFile));
 	UBA_ASSERT(!isListDirectoryHandle(hFile));
 	return True_ReadFileScatter(hFile, aSegmentArray, nNumberOfBytesToRead, lpReserved, lpOverlapped);
+}
+
+BOOL Detoured_WriteFile(HANDLE hFile, LPCVOID lpBuffer, DWORD nNumberOfBytesToWrite, LPDWORD lpNumberOfBytesWritten, LPOVERLAPPED lpOverlapped)
+{
+	t_ntWriteFileCalled = false;
+	BOOL res = True_WriteFile(hFile, lpBuffer, nNumberOfBytesToWrite, lpNumberOfBytesWritten, lpOverlapped);
+	UBA_ASSERT(t_ntWriteFileCalled);
+	return res;
+}
+
+BOOL Detoured_WriteFileEx(HANDLE hFile, LPCVOID lpBuffer, DWORD nNumberOfBytesToWrite, LPOVERLAPPED lpOverlapped, LPOVERLAPPED_COMPLETION_ROUTINE lpCompletionRoutine)
+{
+	t_ntWriteFileCalled = false;
+	BOOL res = True_WriteFileEx(hFile, lpBuffer, nNumberOfBytesToWrite, lpOverlapped, lpCompletionRoutine);
+	UBA_ASSERT(t_ntWriteFileCalled);
+	return res;
 }
 
 #if !defined(_M_ARM64)
@@ -3870,10 +3943,34 @@ BOOL Detoured_CreateHardLinkA(LPCSTR lpFileName, LPCSTR lpExistingFileName, LPSE
 
 BOOL Detoured_DeleteFileA(LPCSTR lpFileName)
 {
-	UBA_ASSERT(!g_runningRemote);
 	DETOURED_CALL(DeleteFileA);
-	DEBUG_LOG_TRUE(L"DeleteFileA", L"");
-	return True_DeleteFileA(lpFileName);
+	DEBUG_LOG_PROXY(L"DeleteFileA", L"");
+	t_calledDeleteFileW = false;
+	BOOL res = True_DeleteFileA(lpFileName);
+	UBA_ASSERT(t_calledDeleteFileW);
+	return res;
+}
+
+DWORD Detoured_GetShortPathNameW(LPCWSTR lpszLongPath, LPWSTR lpszShortPath, DWORD cchBuffer)
+{
+	// This is using FindFirstFileExW/FindClose so it is fine to let it through
+	DETOURED_CALL(GetShortPathNameW);
+	DEBUG_LOG_TRUE(L"GetShortPathNameW", L"");
+	return True_GetShortPathNameW(lpszLongPath, lpszShortPath, cchBuffer);
+}
+
+BOOL Detoured_NeedCurrentDirectoryForExePathW(LPCWSTR ExeName)
+{
+	//UBA_ASSERT(!g_runningRemote); // This is probably fine
+	DEBUG_LOG_TRUE(L"NeedCurrentDirectoryForExePathW", L"");
+	return True_NeedCurrentDirectoryForExePathW(ExeName);
+}
+
+BOOL Detoured_ReadDirectoryChangesW(HANDLE hDirectory, LPVOID lpBuffer, DWORD nBufferLength, BOOL bWatchSubtree, DWORD dwNotifyFilter, LPDWORD lpBytesReturned, LPOVERLAPPED lpOverlapped, LPOVERLAPPED_COMPLETION_ROUTINE lpCompletionRoutine)
+{
+	UBA_ASSERT(!g_runningRemote && !isDetouredHandle(hDirectory));
+	DEBUG_LOG_TRUE(L"ReadDirectoryChangesW", L"");
+	return True_ReadDirectoryChangesW(hDirectory, lpBuffer, nBufferLength, bWatchSubtree, dwNotifyFilter, lpBytesReturned, lpOverlapped, lpCompletionRoutine);
 }
 
 BOOL Detoured_SetCurrentDirectoryA(LPCSTR lpPathName)
@@ -3925,8 +4022,8 @@ DWORD Detoured_GetEnvironmentVariableA(LPCSTR lpName, LPSTR lpBuffer, DWORD nSiz
 LPWCH Detoured_GetEnvironmentStringsW()
 {
 	DETOURED_CALL(GetEnvironmentStringsW);
-	DEBUG_LOG_TRUE(L"GetEnvironmentStringsW", L"");
 	auto res = True_GetEnvironmentStringsW();
+	DEBUG_LOG_TRUE(L"GetEnvironmentStringsW", L"-> 0x%llu", u64(res));
 
 	#if 0 // Enable to print out environment variables in the log
 	auto it = res;
@@ -3940,11 +4037,34 @@ LPWCH Detoured_GetEnvironmentStringsW()
 	return res;
 }
 
+DWORD Detoured_GetTempPathW(DWORD nBufferLength, LPWSTR lpBuffer)
+{
+	DETOURED_CALL(GetTempPathW);
+	DWORD res = True_GetTempPathW(nBufferLength, lpBuffer);
+	DEBUG_LOG_TRUE(L"GetTempPathW", L"%s -> %u", lpBuffer, res);
+	return res;
+}
+
+DWORD Detoured_GetTempPath2W(DWORD nBufferLength, LPWSTR lpBuffer)
+{
+	DETOURED_CALL(GetTempPathW);
+	DWORD res = True_GetTempPath2W(nBufferLength, lpBuffer);
+	DEBUG_LOG_TRUE(L"GetTempPath2W", L"%s -> %u", lpBuffer, res);
+	return res;
+}
+
 DWORD Detoured_ExpandEnvironmentStringsW(LPCWSTR lpSrc, LPWSTR lpDst, DWORD nSize)
 {
 	DETOURED_CALL(ExpandEnvironmentStringsW);
 	DEBUG_LOG_TRUE(L"ExpandEnvironmentStringsW", L"%ls", lpSrc);
 	return True_ExpandEnvironmentStringsW(lpSrc, lpDst, nSize);
+}
+
+HANDLE Detoured_FindFirstFileNameW(LPCWSTR lpFileName, DWORD dwFlags, LPDWORD StringLength, PWSTR LinkName)
+{
+	DETOURED_CALL(FindFirstFileNameW);
+	DEBUG_LOG_TRUE(L"FindFirstFileNameW", L"%ls", lpFileName);
+	return True_FindFirstFileNameW(lpFileName, dwFlags, StringLength, LinkName);
 }
 
 UINT Detoured_GetTempFileNameW(LPCWSTR lpPathName, LPCWSTR lpPrefixString, UINT uUnique, LPTSTR lpTempFileName)
@@ -3954,11 +4074,55 @@ UINT Detoured_GetTempFileNameW(LPCWSTR lpPathName, LPCWSTR lpPrefixString, UINT 
 	return True_GetTempFileNameW(lpPathName, lpPrefixString, uUnique, lpTempFileName);
 }
 
+DWORD Detoured_GetShortPathNameA(LPCSTR lpszLongPath, LPSTR lpszShortPath, DWORD cchBuffer)
+{
+	// This is using FindFirstFileExW/FindClose so it is fine to let it through
+	DETOURED_CALL(GetShortPathNameA);
+	DWORD res = True_GetShortPathNameA(lpszLongPath, lpszShortPath, cchBuffer);
+	DEBUG_LOG_TRUE(L"GetShortPathNameA", L"%hs (%u) -> %u (%hs)", lpszLongPath, cchBuffer, res, res ? lpszShortPath : "error");
+	return res;
+}
+
+DWORD Detoured_GetTempPathA(DWORD nBufferLength, LPSTR lpBuffer)
+{
+	DETOURED_CALL(GetTempPathA);
+	DEBUG_LOG_TRUE(L"GetTempPathA", L"");
+	return True_GetTempPathA(nBufferLength, lpBuffer);
+}
+
+UINT Detoured_GetTempFileNameA(LPCSTR lpPathName, LPCSTR lpPrefixString, UINT uUnique, LPSTR lpTempFileName)
+{
+	DETOURED_CALL(GetTempFileNameA);
+	DEBUG_LOG_TRUE(L"GetTempFileNameA", L"");
+	return True_GetTempFileNameA(lpPathName, lpPrefixString, uUnique, lpTempFileName);
+}
+
 BOOL Detoured_CreateDirectoryExW(LPCWSTR lpTemplateDirectory, LPCWSTR lpNewDirectory, LPSECURITY_ATTRIBUTES lpSecurityAttributes)
 {
 	DETOURED_CALL(CreateDirectoryExW);
 	DEBUG_LOG_TRUE(L"CreateDirectoryExW", L"");
 	return True_CreateDirectoryExW(lpTemplateDirectory, lpNewDirectory, lpSecurityAttributes);
+}
+
+BOOL Detoured_RemoveDirectoryA(LPCSTR lpPathName)
+{
+	t_calledRemoveDirectoryW = false;
+	BOOL res = True_RemoveDirectoryA(lpPathName);
+	UBA_ASSERT(t_calledRemoveDirectoryW);
+	return res;
+}
+/*
+DWORD Detoured_GetSecurityInfo(HANDLE handle, SE_OBJECT_TYPE ObjectType, SECURITY_INFORMATION SecurityInfo, PSID* ppsidOwner, PSID* ppsidGroup, PACL* ppDacl, PACL* ppSacl, PSECURITY_DESCRIPTOR* ppSecurityDescriptor)
+{
+	DETOURED_CALL(GetSecurityInfo);
+	if (isDetouredHandle(handle))
+	{
+		handle = asDetouredHandle(handle).trueHandle;
+		UBA_ASSERTF(handle != INVALID_HANDLE_VALUE, L"GetSecurityInfo");
+	}
+
+	DEBUG_LOG_TRUE(L"GetSecurityInfo", L"");
+	return True_GetSecurityInfo(handle, ObjectType, SecurityInfo, ppsidOwner, ppsidGroup, ppDacl, ppSacl, ppSecurityDescriptor);
 }
 
 BOOL Detoured_DecryptFileW(LPCWSTR lpFileName, DWORD dwReserved)
@@ -4002,7 +4166,7 @@ DWORD Detoured_OpenEncryptedFileRawA(LPCSTR lpFileName, ULONG ulFlags, PVOID* pv
 	DEBUG_LOG_TRUE(L"OpenEncryptedFileRawA", L"");
 	return True_OpenEncryptedFileRawA(lpFileName, ulFlags, pvContext);
 }
-
+*/
 HANDLE Detoured_OpenFileById(HANDLE hFile, LPFILE_ID_DESCRIPTOR lpFileID, DWORD dwDesiredAccess, DWORD dwShareMode, LPSECURITY_ATTRIBUTES lpSecurityAttributes, DWORD dwFlags)
 {
 	DETOURED_CALL(OpenFileById);
@@ -4054,18 +4218,63 @@ HANDLE Detoured_CreateWaitableTimerExW(LPSECURITY_ATTRIBUTES lpTimerAttributes, 
 HANDLE Detoured_CreateIoCompletionPort(HANDLE FileHandle, HANDLE ExistingCompletionPort, ULONG_PTR CompletionKey, DWORD NumberOfConcurrentThreads)
 {
 	DETOURED_CALL(CreateIoCompletionPort);
-	DEBUG_LOG_TRUE(L"CreateIoCompletionPort", L"%llu %llu", u64(FileHandle), u64(ExistingCompletionPort));
+	UBA_ASSERT(!isDetouredHandle(FileHandle));
 	HANDLE trueHandle = FileHandle;
 	if (isDetouredHandle(FileHandle))
 		trueHandle = asDetouredHandle(FileHandle).trueHandle;
-	return True_CreateIoCompletionPort(trueHandle, ExistingCompletionPort, CompletionKey, NumberOfConcurrentThreads);
+	HANDLE res = True_CreateIoCompletionPort(trueHandle, ExistingCompletionPort, CompletionKey, NumberOfConcurrentThreads);
+	DEBUG_LOG_TRUE(L"CreateIoCompletionPort", L"%llu %llu (%llu) -> %llu", u64(FileHandle), u64(ExistingCompletionPort), u64(CompletionKey), u64(res));
+	return res;
+}
+
+HANDLE Detoured_CreateRemoteThread(HANDLE hProcess, LPSECURITY_ATTRIBUTES lpThreadAttributes, SIZE_T dwStackSize, LPTHREAD_START_ROUTINE lpStartAddress, LPVOID lpParameter, DWORD dwCreationFlags, LPDWORD lpThreadId)
+{
+	DEBUG_LOG_TRUE(L"CreateRemoteThread", L"");
+	return True_CreateRemoteThread(hProcess, lpThreadAttributes, dwStackSize, lpStartAddress, lpParameter, dwCreationFlags, lpThreadId);
+}
+
+BOOL Detoured_PostQueuedCompletionStatus(HANDLE CompletionPort, DWORD dwNumberOfBytesTransferred, ULONG_PTR dwCompletionKey, LPOVERLAPPED lpOverlapped)
+{
+	UBA_ASSERT(!isDetouredHandle(CompletionPort));
+	DEBUG_LOG_TRUE(L"PostQueuedCompletionStatus", L"%llu", u64(dwCompletionKey));
+	return True_PostQueuedCompletionStatus(CompletionPort, dwNumberOfBytesTransferred, dwCompletionKey, lpOverlapped);
+}
+
+BOOL Detoured_GetQueuedCompletionStatusEx(HANDLE CompletionPort, LPOVERLAPPED_ENTRY lpCompletionPortEntries, ULONG ulCount, PULONG ulNumEntriesRemoved, DWORD dwMilliseconds, BOOL fAlertable)
+{
+	DETOURED_CALL(GetQueuedCompletionStatusEx);
+	//DEBUG_LOG_PROXY(L"GetQueuedCompletionStatusEx", L""); // Ends up in NtRemoveIoCompletionEx
+	return True_GetQueuedCompletionStatusEx(CompletionPort, lpCompletionPortEntries, ulCount, ulNumEntriesRemoved, dwMilliseconds, fAlertable);
+}
+
+BOOL Detoured_CancelIo(HANDLE hFile)
+{
+	UBA_ASSERT(!isDetouredHandle(hFile));
+	DEBUG_LOG_TRUE(L"CancelIo", L"");
+	return True_CancelIo(hFile);
+}
+
+BOOL Detoured_CancelIoEx(HANDLE hFile, LPOVERLAPPED lpOverlapped)
+{
+	UBA_ASSERT(!isDetouredHandle(hFile));
+	DEBUG_LOG_TRUE(L"CancelIoEx", L"");
+	return True_CancelIoEx(hFile, lpOverlapped);
+}
+
+BOOL Detoured_SetFileCompletionNotificationModes(HANDLE FileHandle, UCHAR Flags)
+{
+	UBA_ASSERT(!isDetouredHandle(FileHandle));
+	DEBUG_LOG_TRUE(L"SetFileCompletionNotificationModes", L"");
+	return True_SetFileCompletionNotificationModes(FileHandle, Flags);
 }
 
 BOOL Detoured_CreatePipe(PHANDLE hReadPipe, PHANDLE hWritePipe, LPSECURITY_ATTRIBUTES lpPipeAttributes, DWORD nSize)
 {
 	DETOURED_CALL(CreatePipe);
 	DEBUG_LOG_TRUE(L"CreatePipe", L"");
-	return True_CreatePipe(hReadPipe, hWritePipe, lpPipeAttributes, nSize);
+	bool res = True_CreatePipe(hReadPipe, hWritePipe, lpPipeAttributes, nSize);
+	DEBUG_LOG_TRUE(L"CreatePipe", L"(POST) %llu %llu -> %s", u64(*hReadPipe), u64(*hWritePipe), ToString(res));
+	return res;
 }
 
 
@@ -4094,15 +4303,17 @@ BOOL Detoured_CallNamedPipeW(LPCWSTR lpNamedPipeName, LPVOID lpInBuffer, DWORD n
 BOOL Detoured_PeekNamedPipe(HANDLE hNamedPipe, LPVOID lpBuffer, DWORD nBufferSize, LPDWORD lpBytesRead, LPDWORD lpTotalBytesAvail, LPDWORD lpBytesLeftThisMessage)
 {
 	UBA_ASSERT(!isDetouredHandle(hNamedPipe));
+	DEBUG_LOG_TRUE(L"PeekNamedPipe", L"");
 	return True_PeekNamedPipe(hNamedPipe, lpBuffer, nBufferSize, lpBytesRead, lpTotalBytesAvail, lpBytesLeftThisMessage);
 }
 
 BOOL Detoured_GetKernelObjectSecurity(HANDLE Handle, SECURITY_INFORMATION RequestedInformation, PSECURITY_DESCRIPTOR pSecurityDescriptor, DWORD nLength, LPDWORD lpnLengthNeeded)
 {
-	HANDLE trueHandle = Handle;
-	if (isDetouredHandle(Handle))
-		trueHandle = asDetouredHandle(Handle).trueHandle;
-	return True_GetKernelObjectSecurity(trueHandle, RequestedInformation, pSecurityDescriptor, nLength, lpnLengthNeeded);
+	DEBUG_LOG_TRUE(L"GetKernelObjectSecurity", L"%llu", uintptr_t(Handle));
+	t_ntQuerySecurityObjectCalled = false;
+	BOOL res = True_GetKernelObjectSecurity(Handle, RequestedInformation, pSecurityDescriptor, nLength, lpnLengthNeeded);
+	UBA_ASSERT(t_ntQuerySecurityObjectCalled);
+	return res;
 }
 
 BOOL Detoured_ImpersonateNamedPipeClient(HANDLE hNamedPipe)
@@ -4170,11 +4381,91 @@ BOOL Detoured_IsProcessorFeaturePresent(DWORD ProcessorFeature)
 	return res;
 }
 
+PVOID Detoured_VirtualAlloc2(HANDLE Process, PVOID BaseAddress, SIZE_T Size, ULONG AllocationType, ULONG PageProtection, MEM_EXTENDED_PARAMETER *ExtendedParameters, ULONG ParameterCount)
+{
+	UBA_ASSERT(!isDetouredHandle(Process));
+	auto res = True_VirtualAlloc2(Process, BaseAddress, Size, AllocationType, PageProtection, ExtendedParameters, ParameterCount);
+	//DEBUG_LOG_TRUE(L"VirtualAlloc2", L"-> 0x%llx", uintptr_t(res)); // Calling NtAllocateVirtualMemoryEx
+	return res;
+}
+
+PVOID Detoured_VirtualAlloc2FromApp(HANDLE Process, PVOID BaseAddress, SIZE_T Size, ULONG AllocationType, ULONG PageProtection, MEM_EXTENDED_PARAMETER *ExtendedParameters, ULONG ParameterCount)
+{
+	UBA_ASSERT(!isDetouredHandle(Process));
+	auto res = True_VirtualAlloc2FromApp(Process, BaseAddress, Size, AllocationType, PageProtection, ExtendedParameters, ParameterCount);
+	DEBUG_LOG_TRUE(L"VirtualAlloc2FromApp", L"-> 0x%llx", uintptr_t(res));
+	return res;
+}
+
+PVOID Detoured_MapViewOfFile3(HANDLE FileMapping, HANDLE Process, PVOID BaseAddress, ULONG64 Offset, SIZE_T ViewSize, ULONG AllocationType, ULONG PageProtection, MEM_EXTENDED_PARAMETER *ExtendedParameters, ULONG ParameterCount)
+{
+	UBA_ASSERT(!isDetouredHandle(FileMapping));
+	UBA_ASSERT(!isDetouredHandle(Process));
+	//DEBUG_LOG_TRUE(L"MapViewOfFile3", L""); // Spammy since SharedMemoryAllocator use it
+	return True_MapViewOfFile3(FileMapping, Process, BaseAddress, Offset, ViewSize, AllocationType, PageProtection, ExtendedParameters, ParameterCount);
+}
+
 BOOL Detoured_UnmapViewOfFile2(HANDLE Process, PVOID BaseAddress, ULONG UnmapFlags)
 {
 	DETOURED_CALL(UnmapViewOfFile2);
 	auto res = True_UnmapViewOfFile2(Process, BaseAddress, UnmapFlags);
-	DEBUG_LOG_TRUE(L"UnmapViewOfFile2", L"0x%llx -> %ls", uintptr_t(BaseAddress), ToString(res));
+	//DEBUG_LOG_TRUE(L"UnmapViewOfFile2", L"0x%llx -> %ls", uintptr_t(BaseAddress), ToString(res)); // Spammy since SharedMemoryAllocator use it
+	return res;
+}
+
+BOOL Detoured_GetComputerNameA(LPSTR lpBuffer, LPDWORD nSize)
+{
+	DETOURED_CALL(GetComputerNameA);
+	auto res = True_GetComputerNameA(lpBuffer, nSize);
+	DEBUG_LOG_TRUE(L"GetComputerNameA", L"-> %s", ToString(res));
+	return res;
+}
+
+HMODULE Detoured_GetModuleHandleW(LPCWSTR lpModuleName)
+{
+	DETOURED_CALL(GetModuleHandleW);
+	auto res = True_GetModuleHandleW(lpModuleName);
+	DEBUG_LOG_TRUE(L"GetModuleHandleW", L"%s -> %llx", lpModuleName, u64(res));
+	return res;
+}
+
+VOID Detoured_GetStartupInfoW(LPSTARTUPINFOW lpStartupInfo)
+{
+	DETOURED_CALL(GetStartupInfoW);
+	True_GetStartupInfoW(lpStartupInfo);
+	DEBUG_LOG_TRUE(L"GetStartupInfoW", L"stdout: %llu", u64(lpStartupInfo->hStdOutput));
+	
+	if (lpStartupInfo->cbReserved2 && lpStartupInfo->lpReserved2)
+	{
+		BYTE* p = lpStartupInfo->lpReserved2;
+		DWORD count = *(DWORD*)p;
+		BYTE*   flags   = p + sizeof(DWORD);
+		HANDLE* handles = (HANDLE*)(flags + count);  // may be unaligned, but x64 handles it
+
+		for (DWORD i = 0; i < count; i++)
+		{
+			HANDLE h = handles[i];
+			if (h == INVALID_HANDLE_VALUE)
+				continue;
+			UBA_ASSERT(!isDetouredHandle(h)); // Detoured handles can't be inherited. This is not good
+			// flags[i] bits: FOPEN=0x01, FTEXT=0x80, FPIPE=0x08, FDEV=0x40, etc.
+			// do something with h and flags[i]
+		}
+	}
+}
+
+VOID Detoured_GetSystemTimeAsFileTime(LPFILETIME lpSystemTimeAsFileTime)
+{
+	DETOURED_CALL(GetSystemTimeAsFileTime);
+	DEBUG_LOG_TRUE(L"GetSystemTimeAsFileTime", L"");
+	True_GetSystemTimeAsFileTime(lpSystemTimeAsFileTime);
+}
+
+SIZE_T Detoured_GetLargePageMinimum()
+{
+	DETOURED_CALL(GetLargePageMinimum);
+	auto res = True_GetLargePageMinimum();
+	DEBUG_LOG_TRUE(L"GetLargePageMinimum", L"-> %llu", u64(res));
 	return res;
 }
 
@@ -4193,6 +4484,11 @@ BOOL Detoured_UnmapViewOfFile2(HANDLE Process, PVOID BaseAddress, ULONG UnmapFla
 //	return True_CreateFileMappingNumaW(hFile, lpFileMappingAttributes, flProtect, dwMaximumSizeHigh, dwMaximumSizeLow, lpName, nndPreferred);
 //}
 
+void Detoured_ExitProcess(UINT uExitCode)
+{
+	return True_ExitProcess(uExitCode);
+}
+
 LPSTR Detoured_GetCommandLineA()
 {
 	DETOURED_CALL(GetCommandLineA);
@@ -4206,6 +4502,19 @@ LPWSTR* Detoured_CommandLineToArgvW(LPCWSTR lpCmdLine, int *pNumArgs)
 	DETOURED_CALL(CommandLineToArgvW);
 	LPWSTR* res = True_CommandLineToArgvW(lpCmdLine, pNumArgs);
 	DEBUG_LOG_TRUE(L"CommandLineToArgvW", L" -> %ls", res[0]);
+	return res;
+}
+
+void* Detoured_GetProcAddress(HMODULE hModule, LPCSTR lpProcName)
+{
+	void* res = True_GetProcAddress(hModule, lpProcName);
+
+	StringBuffer<> func;
+	if ((ULONG_PTR)lpProcName >> 16)
+		func.Append(lpProcName);
+	else
+		func.Append(TCV("Ordinal:")).AppendValue(LOWORD(lpProcName));
+	DEBUG_LOG_TRUE(L"GetProcAddress", L"%s -> 0x%p", func.data, res);
 	return res;
 }
 
@@ -4233,13 +4542,13 @@ LSTATUS Detoured_RegOpenKeyExW(HKEY hKey, LPCWSTR lpSubKey, DWORD ulOptions, REG
 	//UBA_NOT_IMPLEMENTED();
 	SuppressCreateFileDetourScope cfs;
 	auto res = True_RegOpenKeyExW(hKey, lpSubKey, ulOptions, samDesired, phkResult);
-	DEBUG_LOG_TRUE(L"RegOpenKeyExW", L"(%ls) -> %ls", lpSubKey, ToString(res == ERROR_SUCCESS));
+	DEBUG_LOG_TRUE(L"RegOpenKeyExW", L"(%ls) -> %ls (%llu)", lpSubKey, ToString(res == ERROR_SUCCESS), phkResult ? u64(*phkResult) : 0ull);
 	return res;
 }
 
 LSTATUS Detoured_RegCreateKeyExW(HKEY hKey, LPCWSTR lpSubKey, DWORD Reserved, LPWSTR lpClass, DWORD dwOptions, REGSAM samDesired, const LPSECURITY_ATTRIBUTES lpSecurityAttributes, PHKEY phkResult, LPDWORD lpdwDisposition)
 {
-	DETOURED_CALL(RegOpenKeyExW);
+	DETOURED_CALL(RegCreateKeyExW);
 	//UBA_NOT_IMPLEMENTED();
 	SuppressCreateFileDetourScope cfs;
 	auto res = True_RegCreateKeyExW(hKey, lpSubKey, Reserved, lpClass, dwOptions, samDesired, lpSecurityAttributes, phkResult, lpdwDisposition);
@@ -4269,6 +4578,43 @@ HANDLE Detoured_CreateConsoleScreenBuffer(DWORD dwDesiredAccess, DWORD dwShareMo
 	return True_CreateConsoleScreenBuffer(dwDesiredAccess, dwShareMode, lpSecurityAttributes, dwFlags, lpScreenBufferData);
 }
 
+HANDLE Detoured_OpenProcess(DWORD dwDesiredAccess, BOOL bInheritHandle, DWORD dwProcessId)
+{
+	DETOURED_CALL(OpenProcess);
+	HANDLE h = True_OpenProcess(dwDesiredAccess, bInheritHandle, dwProcessId);
+	DEBUG_LOG_TRUE(L"OpenProcess", L"%u -> %llu", dwProcessId, u64(h));
+	return h;
+}
+
+PVOID Detoured_AddVectoredExceptionHandler(ULONG First, PVECTORED_EXCEPTION_HANDLER Handler)
+{
+	DEBUG_LOG_TRUE(L"AddVectoredExceptionHandler", L"");
+	return True_AddVectoredExceptionHandler(First, Handler);
+}
+
+ULONG Detoured_RemoveVectoredExceptionHandler(PVOID Handle)
+{
+	DEBUG_LOG_TRUE(L"RemoveVectoredExceptionHandler", L"");
+	return True_RemoveVectoredExceptionHandler(Handle);
+}
+
+VOID Detoured_RaiseFailFastException(PEXCEPTION_RECORD pExceptionRecord, PCONTEXT pContextRecord, DWORD dwFlags)
+{
+	DEBUG_LOG_TRUE(L"RaiseFailFastException", L"");
+	return True_RaiseFailFastException(pExceptionRecord, pContextRecord, dwFlags);
+}
+
+BOOL Detoured_TerminateJobObject(HANDLE hJob, UINT uExitCode)
+{
+	DEBUG_LOG_TRUE(L"TerminateJobObject", L"");
+	return True_TerminateJobObject(hJob, uExitCode);
+}
+
+UINT Detoured_SetErrorMode(UINT uMode)
+{
+	DEBUG_LOG_TRUE(L"SetErrorMode", L"%u", uMode);
+	return True_SetErrorMode(uMode);
+}
 BOOL Detoured_CreateProcessAsUserW(HANDLE hToken, LPCWSTR lpApplicationName, LPWSTR lpCommandLine, LPSECURITY_ATTRIBUTES lpProcessAttributes, LPSECURITY_ATTRIBUTES lpThreadAttributes, BOOL bInheritHandles, DWORD dwCreationFlags, LPVOID lpEnvironment, LPCWSTR lpCurrentDirectory, LPSTARTUPINFOW lpStartupInfo, LPPROCESS_INFORMATION lpProcessInformation)
 {
 	DETOURED_CALL(CreateProcessAsUserW);
@@ -4286,7 +4632,7 @@ BOOL WINAPI Detoured_SetConsoleCtrlHandler(PHANDLER_ROUTINE HandlerRoutine, BOOL
 UINT Detoured_GetConsoleOutputCP()
 {
 	DETOURED_CALL(GetConsoleOutputCP);
-	DEBUG_LOG_DETOURED(L"GetConsoleOutputCP", L"");
+	DEBUG_LOG_DETOURED(L"GetConsoleOutputCP", L"-> 437");
 	return 437;
 	//auto res = True_GetConsoleOutputCP();
 	//return res;
@@ -4311,6 +4657,7 @@ BOOL Detoured_SetConsoleCursorPosition(HANDLE hConsoleOutput, COORD dwCursorPosi
 {
 	DETOURED_CALL(SetConsoleCursorPosition);
 	DEBUG_LOG_DETOURED(L"SetConsoleCursorPosition", L"");
+	UBA_ASSERT(!isDetouredHandle(hConsoleOutput));
 	return True_SetConsoleCursorPosition(hConsoleOutput, dwCursorPosition);
 }
 
@@ -4318,9 +4665,9 @@ BOOL Detoured_SetConsoleCursorPosition(HANDLE hConsoleOutput, COORD dwCursorPosi
 BOOL Detoured_GetConsoleScreenBufferInfo(HANDLE hConsoleOutput, PCONSOLE_SCREEN_BUFFER_INFO lpConsoleScreenBufferInfo)
 {
 	DETOURED_CALL(GetConsoleScreenBufferInfo);
-	DEBUG_LOG_DETOURED(L"GetConsoleScreenBufferInfo", L"");
-
-	return True_GetConsoleScreenBufferInfo(hConsoleOutput, lpConsoleScreenBufferInfo);
+	bool res = True_GetConsoleScreenBufferInfo(hConsoleOutput, lpConsoleScreenBufferInfo);
+	DEBUG_LOG_DETOURED(L"GetConsoleScreenBufferInfo", L"(%llu) -> %s", u64(hConsoleOutput), ToString(res));
+	return res;
 	/*
 	// We make these up just to make clang output errors with proper line breaks..
 	lpConsoleScreenBufferInfo->dwSize = COORD{ 120,200 };
@@ -4357,7 +4704,13 @@ BOOL Detoured_FlushConsoleInputBuffer(HANDLE hConsoleInput)
 {
 	DETOURED_CALL(FlushConsoleInputBuffer);
 	DEBUG_LOG_DETOURED(L"FlushConsoleInputBuffer", L"");
-	return True_FlushConsoleInputBuffer(hConsoleInput);
+	HANDLE trueHandle = hConsoleInput;
+	if (isDetouredHandle(hConsoleInput))
+	{
+		trueHandle = asDetouredHandle(hConsoleInput).trueHandle;
+		UBA_ASSERT(trueHandle != INVALID_HANDLE_VALUE);
+	}
+	return True_FlushConsoleInputBuffer(trueHandle);
 }
 
 BOOL Detoured_SetConsoleTextAttribute(HANDLE hConsoleOutput, WORD wAttributes)
@@ -4429,6 +4782,18 @@ BOOL Detoured_PathIsDirectoryEmptyW(LPCWSTR pszPath)
 	auto res = True_PathIsDirectoryEmptyW(pszPath);
 	DEBUG_LOG_TRUE(L"PathIsDirectoryEmptyW", L"(%ls) -> %u", pszPath, res);
 	return res;
+}
+
+void Detoured_UrlCreateFromPathW(PCWSTR pszPath, PWSTR pszUrl, DWORD* pcchUrl, DWORD dwFlags)
+{
+	DEBUG_LOG_TRUE(L"UrlCreateFromPathW", L"(%ls)", pszPath);
+	True_UrlCreateFromPathW(pszPath, pszUrl, pcchUrl, dwFlags);
+}
+
+void Detoured_PathCreateFromUrlW(PCWSTR pszUrl, PWSTR pszPath, DWORD* pcchPath, DWORD dwFlags)
+{
+	DEBUG_LOG_TRUE(L"PathCreateFromUrlW", L"(%ls)", pszUrl);
+	True_PathCreateFromUrlW(pszUrl, pszPath, pcchPath, dwFlags);
 }
 
 HRESULT Detoured_SHCreateStreamOnFileW(LPCWSTR pszFile, DWORD grfMode, IStream** ppstm)

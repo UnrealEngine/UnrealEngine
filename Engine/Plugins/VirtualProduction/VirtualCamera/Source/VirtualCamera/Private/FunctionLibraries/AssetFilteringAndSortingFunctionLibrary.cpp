@@ -30,7 +30,7 @@ namespace UE::VirtualCamera::Private
 			}
 			else
 			{
-				UE_LOG(LogAssetFilteringAndSorting, Warning, TEXT("Not all assets have the tag '%s'"), *MetaDataTag.ToString());
+				UE_LOGF(LogAssetFilteringAndSorting, Warning, "Not all assets have the tag '%ls'", *MetaDataTag.ToString());
 				return false;
 			}
 		}

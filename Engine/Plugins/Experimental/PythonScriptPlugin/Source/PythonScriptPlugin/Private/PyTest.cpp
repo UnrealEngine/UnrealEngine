@@ -153,7 +153,7 @@ int32 UPyTestObject::DelegatePropertyCallback(const int32 InValue) const
 {
 	if (InValue != Int)
 	{
-		UE_LOG(LogPython, Error, TEXT("Given value (%d) did not match the Int property value (%d)"), InValue, Int);
+		UE_LOGF(LogPython, Error, "Given value (%d) did not match the Int property value (%d)", InValue, Int);
 	}
 
 	return InValue;
@@ -163,7 +163,7 @@ void UPyTestObject::MulticastDelegatePropertyCallback(FString InStr) const
 {
 	if (InStr != String)
 	{
-		UE_LOG(LogPython, Error, TEXT("Given value (%s) did not match the String property value (%s)"), *InStr, *String);
+		UE_LOGF(LogPython, Error, "Given value (%ls) did not match the String property value (%ls)", *InStr, *String);
 	}
 }
 

@@ -13,9 +13,9 @@ int32 FOverlapResult::GetItemIndexInternal() const
 
 int32 FOverlapResult::GetItemIndex() const
 {
-	if (const UPrimitiveComponent* OwnerComponent = GetComponent())
+	if (const IPhysicsBodyInstanceOwner* BodyInstanceOwner = IPhysicsBodyInstanceOwner::GetPhysicsBodyInstanceOwnerFromOverlapResult(*this))
 	{
-		return OwnerComponent->bMultiBodyOverlap ? ItemIndex : INDEX_NONE;
+		return BodyInstanceOwner->IsMultiBodyOverlap() ? ItemIndex : INDEX_NONE;
 	}
 	return INDEX_NONE;
 }

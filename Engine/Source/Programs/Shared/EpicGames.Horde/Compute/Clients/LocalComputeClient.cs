@@ -17,12 +17,12 @@ namespace EpicGames.Horde.Compute.Clients
 	/// </summary>
 	public sealed class LocalComputeClient : IComputeClient, IAsyncDisposable
 	{
-		private static readonly ClusterId s_cluster = new ("_local");
-		
+		private static readonly ClusterId s_cluster = new("_local");
+
 		class LeaseImpl : IComputeLease
 		{
 			public ClusterId Cluster { get; } = s_cluster;
-			public IReadOnlyList<string> Properties { get; } = new List<string>();
+			public IReadOnlyList<string> Properties { get; } = [];
 			public IReadOnlyDictionary<string, int> AssignedResources => new Dictionary<string, int>();
 			public RemoteComputeSocket Socket => _socket;
 			public string Ip => "127.0.0.1";
@@ -87,18 +87,18 @@ namespace EpicGames.Horde.Compute.Clients
 			await worker.RunAsync(socket, cancellationToken);
 			await socket.CloseAsync(cancellationToken);
 		}
-		
+
 		/// <inheritdoc/>
 		public Task<ClusterId> GetClusterAsync(Requirements? requirements, string? requestId, ConnectionMetadataRequest? connection, ILogger logger, CancellationToken cancellationToken = default)
 		{
 			return Task.FromResult(s_cluster);
 		}
-		
+
 		/// <inheritdoc/>
 		public Task<IComputeLease?> TryAssignWorkerAsync(ClusterId? clusterId, Requirements? requirements, string? requestId, ConnectionMetadataRequest? connection, bool? useUbaCache, ILogger logger, CancellationToken cancellationToken)
 		{
 #pragma warning disable CA2000 // Dispose objects before losing scope
-			RemoteComputeSocket socket = new RemoteComputeSocket(new TcpTransport(_socket), ComputeProtocol.Latest, logger);
+			RemoteComputeSocket socket = new(new TcpTransport(_socket), ComputeProtocol.Latest, logger);
 			return Task.FromResult<IComputeLease?>(new LeaseImpl(socket));
 #pragma warning restore CA2000 // Dispose objects before losing scope
 		}
@@ -108,7 +108,7 @@ namespace EpicGames.Horde.Compute.Clients
 		{
 			return Task.CompletedTask;
 		}
-		
+
 		/// <inheritdoc/>
 		public Task<UbaConfig> AllocateUbaCacheServerAsync(ClusterId clusterId, CancellationToken cancellationToken = default)
 		{

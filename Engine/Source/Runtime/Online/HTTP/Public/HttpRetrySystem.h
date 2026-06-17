@@ -50,6 +50,13 @@ namespace FHttpRetrySystem
 			, ActiveIndex(0)
 		{}
 
+		FRetryDomains(TArray<FString>&& InDomains, const int32 InActiveIndex, const FString& InConfigSection, const FString& InConfigKeyName)
+			: Domains(MoveTemp(InDomains))
+			, ActiveIndex(InActiveIndex)
+			, ConfigSection(InConfigSection)
+			, ConfigKeyName(InConfigKeyName)
+		{}
+
 		/** The domains to use */
 		TArray<FString> Domains;
 		/**
@@ -57,6 +64,12 @@ namespace FHttpRetrySystem
 		 * Domains are cycled through on some errors, and when we succeed on one domain, we remain on that domain until that domain results in an error
 		 */
 		TAtomic<int32> ActiveIndex;
+
+		/** Config section name that can be used for storing active domain for reusing during next sessions */
+		const FString ConfigSection;
+
+		/** Config key name that can be used for storing active domain for reusing during next sessions */
+		const FString ConfigKeyName;
 	};
 	typedef TSharedPtr<FRetryDomains, ESPMode::ThreadSafe> FRetryDomainsPtr;
 
@@ -83,6 +96,7 @@ namespace FHttpRetrySystem
 		HTTP_API bool IsValid() const;
 		HTTP_API float Compute(uint32 RetryNumber) const;
 	};
+	using FRetryExponentialBackoffCurvePtr = TSharedPtr<FExponentialBackoffCurve, ESPMode::ThreadSafe>;
 
 	/**
 	 * Read the number of seconds a HTTP request is throttled for from the response
@@ -128,8 +142,8 @@ namespace FHttpRetrySystem
 		friend class FManager;
 
 		HTTP_API FRequest(
-			TSharedRef<FManager> InManager,
-			const TSharedRef<IHttpRequest>& HttpRequest,
+			TSharedRef<FManager, ESPMode::ThreadSafe> InManager,
+			const TSharedRef<IHttpRequest, ESPMode::ThreadSafe>& HttpRequest,
 			const FRetryLimitCountSetting& InRetryLimitCountOverride = FRetryLimitCountSetting(),
 			const FRetryTimeoutRelativeSecondsSetting& InRetryTimeoutRelativeSecondsOverride = FRetryTimeoutRelativeSecondsSetting(),
 			const FRetryResponseCodes& InRetryResponseCodes = FRetryResponseCodes(),
@@ -167,6 +181,7 @@ namespace FHttpRetrySystem
 		TWeakPtr<FManager> RetryManager;
 		/** Save the last response before the retry */
 		FHttpResponsePtr LastResponse;
+		EHttpFailureReason LastFailureReason = EHttpFailureReason::None;
 		bool bLastSucceeded = false;
 
 		/** Exponential backoff curve */
@@ -217,7 +232,6 @@ protected:
 	{
 		FHttpRetryRequestEntry(TSharedRef<FRequest, ESPMode::ThreadSafe>& InRequest);
 
-		bool bShouldCancel;
 		uint32 CurrentRetryCount;
 		uint32 CurrentRetryCountForConnectionError;
 		double RequestStartTimeAbsoluteSeconds;

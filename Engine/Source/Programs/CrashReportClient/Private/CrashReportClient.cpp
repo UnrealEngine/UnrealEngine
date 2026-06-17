@@ -346,7 +346,7 @@ bool FCrashReportClient::Tick(float UnusedDeltaTime)
 	// Optional attachments are only supported by the Data Router uploader.
 	if (bSendData && bSendOptionalAttachments && DataRouterUploader.IsEnabled())
 	{
-		UE_LOG(CrashReportClientLog, Log, TEXT("User has requested to upload optional attachments"));
+		UE_LOGF(CrashReportClientLog, Log, "User has requested to upload optional attachments");
 
 		// Wait until the base report has been sent (successfully or not).
 		if (!DataRouterUploader.IsFinished())
@@ -365,7 +365,7 @@ bool FCrashReportClient::Tick(float UnusedDeltaTime)
 		}
 		else
 		{
-			UE_LOG(CrashReportClientLog, Warning, TEXT("User has requested to upload optional attachments but the base report wasn't uploaded successfully: cancelling optional attachments upload"));
+			UE_LOGF(CrashReportClientLog, Warning, "User has requested to upload optional attachments but the base report wasn't uploaded successfully: cancelling optional attachments upload");
 			bSendOptionalAttachments = false;
 		}
 	}

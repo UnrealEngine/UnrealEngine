@@ -27,6 +27,73 @@
 
 #define LOCTEXT_NAMESPACE "MovieGraphConfig"
 
+namespace
+{
+	void RecurseUpGlobalsBranchToFindOutputDirectory_Internal(const UMovieGraphConfig* InGraph, const UMovieGraphNode* InNode, FString& OutOutputDirectory, TArray<const UMovieGraphConfig*>& VisitedGraphStack, TSet<const UMovieGraphNode*>& VisitedNodes)
+	{
+		// If there's no Node, or we've already visited this node, there is no way to continue so we early out.
+		if (!InGraph || !InNode || VisitedNodes.Contains(InNode))
+		{
+			return;
+		}
+
+		VisitedNodes.Add(InNode);
+
+		if (const UMovieGraphGlobalOutputSettingNode* SettingsNode = Cast<UMovieGraphGlobalOutputSettingNode>(InNode))
+		{
+			if (!SettingsNode->IsDisabled() && SettingsNode->bOverride_OutputDirectory)
+			{
+				OutOutputDirectory = SettingsNode->OutputDirectory.Path;
+				return;
+			}
+		}
+
+		// Only globals can connect to globals linearly, so we only need to look at the first connected input.
+		// The only exception being subgraph nodes which will need to be separately evaluated.
+		const UMovieGraphPin* DownstreamGlobalsPin = InNode->GetFirstConnectedInputPin();
+		if (!DownstreamGlobalsPin)
+		{
+			return;
+		}
+
+		const UMovieGraphPin* UpstreamGlobalsPin = DownstreamGlobalsPin->GetFirstConnectedPin();
+		if (!UpstreamGlobalsPin)
+		{
+			return;
+		}
+
+		const UMovieGraphNode* ConnectedNode = UpstreamGlobalsPin->Node;
+
+		// Overrides can be set within Subgraphs.
+		if (const UMovieGraphSubgraphNode* SubgraphNode = Cast<UMovieGraphSubgraphNode>(ConnectedNode); SubgraphNode && !SubgraphNode->IsDisabled())
+		{
+			const UMovieGraphConfig* SubgraphConfig = SubgraphNode->GetSubgraphAsset();
+
+			// Stop recursing if circular references are found.
+			if (SubgraphConfig && !VisitedGraphStack.Contains(SubgraphConfig) && OutOutputDirectory.IsEmpty())
+			{
+				VisitedGraphStack.Push(SubgraphConfig);
+
+				const UMovieGraphPin* SubgraphGlobalsPin =
+					SubgraphConfig->GetOutputNode()->GetInputPin(UMovieGraphNode::GlobalsPinName);
+
+				if (SubgraphGlobalsPin && SubgraphGlobalsPin->IsConnected())
+				{
+					RecurseUpGlobalsBranchToFindOutputDirectory_Internal(SubgraphConfig, SubgraphGlobalsPin->Node, OutOutputDirectory, VisitedGraphStack, VisitedNodes);
+				}
+
+				VisitedGraphStack.Pop(EAllowShrinking::No);
+			}
+		}
+
+		// Keep looking upstream if we haven't found any overrides.
+		if (OutOutputDirectory.IsEmpty())
+		{
+			RecurseUpGlobalsBranchToFindOutputDirectory_Internal(InGraph, UpstreamGlobalsPin->Node, OutOutputDirectory, VisitedGraphStack, VisitedNodes);
+		}
+	}
+}
+
 UMovieGraphConfig* UMovieGraphMember::GetOwningGraph() const
 {
 	return GetTypedOuter<UMovieGraphConfig>();
@@ -274,25 +341,57 @@ bool UMovieGraphGlobalVariable::CanRename(const FText& InNewName, FText& OutErro
 UMovieGraphGlobalVariable_ShotName::UMovieGraphGlobalVariable_ShotName()
 {
 	Name = FString(TEXT("shot_name"));
-	SetValueType(EMovieGraphValueType::String);
+
+	// SetValueType() will result in a PostEditChangeProperty call; ensure it's only called on the game thread
+	AsyncTask(ENamedThreads::GameThread, [WeakThis = TWeakObjectPtr(this)]()
+	{
+		if (UMovieGraphGlobalVariable_ShotName* ShotVariable = WeakThis.Get())
+		{
+			ShotVariable->SetValueType(EMovieGraphValueType::String);
+		}
+	});
 }
 
 UMovieGraphGlobalVariable_SequenceName::UMovieGraphGlobalVariable_SequenceName()
 {
 	Name = FString(TEXT("seq_name"));
-	SetValueType(EMovieGraphValueType::String);
+
+	// SetValueType() will result in a PostEditChangeProperty call; ensure it's only called on the game thread
+	AsyncTask(ENamedThreads::GameThread, [WeakThis = TWeakObjectPtr(this)]()
+	{
+		if (UMovieGraphGlobalVariable_SequenceName* SequenceVariable = WeakThis.Get())
+		{
+			SequenceVariable->SetValueType(EMovieGraphValueType::String);
+		}
+	});
 }
 
 UMovieGraphGlobalVariable_FrameNumber::UMovieGraphGlobalVariable_FrameNumber()
 {
 	Name = FString(TEXT("frame_num"));
-	SetValueType(EMovieGraphValueType::Int32);
+
+	// SetValueType() will result in a PostEditChangeProperty call; ensure it's only called on the game thread
+	AsyncTask(ENamedThreads::GameThread, [WeakThis = TWeakObjectPtr(this)]()
+	{
+		if (UMovieGraphGlobalVariable_FrameNumber* FrameVariable = WeakThis.Get())
+		{
+			FrameVariable->SetValueType(EMovieGraphValueType::Int32);
+		}
+	});
 }
 
 UMovieGraphGlobalVariable_CameraName::UMovieGraphGlobalVariable_CameraName()
 {
 	Name = FString(TEXT("camera_name"));
-	SetValueType(EMovieGraphValueType::String);
+
+	// SetValueType() will result in a PostEditChangeProperty call; ensure it's only called on the game thread
+	AsyncTask(ENamedThreads::GameThread, [WeakThis = TWeakObjectPtr(this)]()
+	{
+		if (UMovieGraphGlobalVariable_CameraName* CameraVariable = WeakThis.Get())
+		{
+			CameraVariable->SetValueType(EMovieGraphValueType::String);
+		}
+	});
 }
 
 void UMovieGraphGlobalVariable_ShotName::UpdateValue(const FMovieGraphTraversalContext* InTraversalContext, const UMovieGraphPipeline* InPipeline)
@@ -512,7 +611,7 @@ void UMovieGraphConfig::PostLoad()
 			{
 				if (!Node)
 				{
-					UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Encountered invalid source node (nullptr) when building Movie Pipeline Editor graph, skipping creating an editor graph node for the invalid source node."))
+					UE_LOGF(LogMovieRenderPipeline, Warning, "Encountered invalid source node (nullptr) when building Movie Pipeline Editor graph, skipping creating an editor graph node for the invalid source node.")
 					return true;
 				}
 				return false;
@@ -781,6 +880,113 @@ bool UMovieGraphConfig::RemoveOutboundEdges(UMovieGraphNode* InNode, const FName
 	//#endif
 
 	return bChanged;
+}
+
+UMovieGraphNode* UMovieGraphConfig::InsertBefore(UMovieGraphNode* InTargetNode, const TSubclassOf<UMovieGraphNode> InNodeClass, const FName& InTargetPinLabel)
+{
+	if (!IsValid(InTargetNode))
+	{
+		UE_LOGF(LogMovieRenderPipeline, Warning, "[%s]: InTargetNode is not valid.", __FUNCTION__);
+		return nullptr;
+	}
+
+	if (!InNodeClass)
+	{
+		UE_LOGF(LogMovieRenderPipeline, Warning, "[%s]: InNodeClass is null.", __FUNCTION__);
+		return nullptr;
+	}
+
+	if (!InTargetNode->GetInputPin(InTargetPinLabel))
+	{
+		UE_LOGF(LogMovieRenderPipeline, Warning, "[%s]: Target node '%ls' (%ls) has no input pin '%ls'.",
+			__FUNCTION__, *InTargetNode->GetName(), *InTargetNode->GetClass()->GetName(), *InTargetPinLabel.ToString());
+		return nullptr;
+	}
+
+	// Save info about the node currently upstream of the target before the connection is broken by AddLabeledEdge
+	UMovieGraphNode* UpstreamNode = nullptr;
+	FName UpstreamOutputPinLabel;
+	if (const UMovieGraphPin* ConnectedPin = InTargetNode->GetInputPin(InTargetPinLabel)->GetFirstConnectedPin())
+	{
+		UpstreamNode = ConnectedPin->Node;
+		UpstreamOutputPinLabel = ConnectedPin->Properties.Label;
+	}
+
+	Modify();
+
+	UMovieGraphNode* NewNode = CreateNodeByClass(InNodeClass);
+	if (!NewNode)
+	{
+		return nullptr;
+	}
+
+	// Connect the new node to the target; input pins only allow one connection, so this auto-breaks
+	// the existing UpstreamNode → InTargetNode edge
+	AddLabeledEdge(NewNode, FName(), InTargetNode, InTargetPinLabel);
+
+	// Reconnect the previously upstream node to the new node's input
+	if (UpstreamNode)
+	{
+		AddLabeledEdge(UpstreamNode, UpstreamOutputPinLabel, NewNode, FName());
+	}
+
+	return NewNode;
+}
+
+UMovieGraphNode* UMovieGraphConfig::InsertAfter(UMovieGraphNode* InTargetNode, const TSubclassOf<UMovieGraphNode> InNodeClass, const FName& InTargetPinLabel)
+{
+	if (!IsValid(InTargetNode))
+	{
+		UE_LOGF(LogMovieRenderPipeline, Warning, "[%s]: InTargetNode is not valid.", __FUNCTION__);
+		return nullptr;
+	}
+
+	if (!InNodeClass)
+	{
+		UE_LOGF(LogMovieRenderPipeline, Warning, "[%s]: InNodeClass is null.", __FUNCTION__);
+		return nullptr;
+	}
+
+	if (!InTargetNode->GetOutputPin(InTargetPinLabel))
+	{
+		UE_LOGF(LogMovieRenderPipeline, Warning, "[%s]: Target node '%ls' (%ls) has no output pin '%ls'.",
+			__FUNCTION__, *InTargetNode->GetName(), *InTargetNode->GetClass()->GetName(), *InTargetPinLabel.ToString());
+		return nullptr;
+	}
+
+	// Save info about the node currently downstream of the target so it can be reconnected after insertion.
+	// The downstream pin's label is preserved so named branch pins (e.g. on the output node) are handled correctly.
+	UMovieGraphNode* DownstreamNode = nullptr;
+	FName DownstreamInputPinLabel;
+	if (const UMovieGraphPin* ConnectedPin = InTargetNode->GetOutputPin(InTargetPinLabel)->GetFirstConnectedPin())
+	{
+		DownstreamNode = ConnectedPin->Node;
+		DownstreamInputPinLabel = ConnectedPin->Properties.Label;
+	}
+
+	Modify();
+
+	UMovieGraphNode* NewNode = CreateNodeByClass(InNodeClass);
+	if (!NewNode)
+	{
+		return nullptr;
+	}
+
+	// Explicitly break the existing InTargetNode → DownstreamNode edge before reconnecting; output pins allow
+	// multiple connections so AddLabeledEdge alone will not remove the old edge
+	if (DownstreamNode)
+	{
+		RemoveLabeledEdge(InTargetNode, InTargetPinLabel, DownstreamNode, DownstreamInputPinLabel);
+	}
+
+	// Connect the target to the new node, then reconnect the new node to what was previously downstream
+	AddLabeledEdge(InTargetNode, InTargetPinLabel, NewNode, FName());
+	if (DownstreamNode)
+	{
+		AddLabeledEdge(NewNode, FName(), DownstreamNode, DownstreamInputPinLabel);
+	}
+
+	return NewNode;
 }
 
 void UMovieGraphConfig::AddNode(UMovieGraphNode* InNode)
@@ -1297,58 +1503,18 @@ void UMovieGraphConfig::GetAllContainedSubgraphs(TSet<UMovieGraphConfig*>& OutSu
 
 void UMovieGraphConfig::RecurseUpGlobalsBranchToFindOutputDirectory(const UMovieGraphNode* InNode, FString& OutOutputDirectory, TArray<const UMovieGraphConfig*>& VisitedGraphStack) const
 {
-	// If there's no Node, no upstream pin or no downstream pin for whatever reason,
-	// there is no way to continue so we early out
-	if (!InNode) { return; }
-
-	// Only globals can connect to globals linearly, so we only need to look at the first connected input
-	// The only exception being subgraph nodes which will need to be separately evaluated
-	const UMovieGraphPin* DownstreamGlobalsPin = InNode->GetFirstConnectedInputPin();
-	if (!DownstreamGlobalsPin) { return; }
-
-	const UMovieGraphPin* UpstreamGlobalsPin = DownstreamGlobalsPin->GetFirstConnectedPin();
-	if (!UpstreamGlobalsPin) { return; }
-
-	UMovieGraphNode* ConnectedNode = UpstreamGlobalsPin->Node;
-
-	VisitedGraphStack.Push(this);
-
-	// Overrides can be set within Subgraphs
-	if (const UMovieGraphSubgraphNode* SubgraphNode = Cast<UMovieGraphSubgraphNode>(ConnectedNode))
+	TSet<const UMovieGraphNode*> VisitedNodes;
+	const bool bPushedThisGraph = !VisitedGraphStack.Contains(this);
+	if (bPushedThisGraph)
 	{
-		const UMovieGraphConfig* SubgraphConfig = SubgraphNode->GetSubgraphAsset();
-
-		// Stop recursing if circular references are found
-		if (VisitedGraphStack.Contains(SubgraphConfig))
-		{
-			return;
-		}
-		
-		if (SubgraphConfig && OutOutputDirectory.IsEmpty())
-		{
-			const UMovieGraphPin* SubgraphGlobalsPin =
-				SubgraphConfig->GetOutputNode()->GetInputPin(UMovieGraphNode::GlobalsPinName);
-
-			if (SubgraphGlobalsPin && SubgraphGlobalsPin->IsConnected())
-			{
-				SubgraphConfig->RecurseUpGlobalsBranchToFindOutputDirectory(SubgraphGlobalsPin->Node, OutOutputDirectory, VisitedGraphStack);
-			}
-		}
-
-		VisitedGraphStack.Pop();
-	}
-	else if (const UMovieGraphGlobalOutputSettingNode* SettingsNode = Cast<UMovieGraphGlobalOutputSettingNode>(InNode))
-	{
-		if (OutOutputDirectory.IsEmpty() && SettingsNode->bOverride_OutputDirectory)
-		{
-			OutOutputDirectory = SettingsNode->OutputDirectory.Path;
-		}
+		VisitedGraphStack.Push(this);
 	}
 
-	// Keep looking upstream if we haven't found any overrides
-	if (OutOutputDirectory.IsEmpty())
+	RecurseUpGlobalsBranchToFindOutputDirectory_Internal(this, InNode, OutOutputDirectory, VisitedGraphStack, VisitedNodes);
+
+	if (bPushedThisGraph)
 	{
-		RecurseUpGlobalsBranchToFindOutputDirectory(UpstreamGlobalsPin->Node, OutOutputDirectory, VisitedGraphStack);
+		VisitedGraphStack.Pop(EAllowShrinking::No);
 	}
 };
 
@@ -2150,7 +2316,7 @@ UMovieGraphEvaluatedConfig* UMovieGraphConfig::CreateFlattenedGraph(const FMovie
 				if (!IsValid(Edge))
 				{
 					const FText InvalidNodeError = FText::Format(LOCTEXT("TraversalError_InvalidNodeInBranch", "Found an invalid node in branch [{0}]. Aborting graph evaluation."), { FText::FromName(BranchName) });
-					UE_LOG(LogMovieRenderPipeline, Error, TEXT("%s"), *InvalidNodeError.ToString());
+					UE_LOGF(LogMovieRenderPipeline, Error, "%ls", *InvalidNodeError.ToString());
 					OutError = InvalidNodeError.ToString();
 					return nullptr;
 				}
@@ -2161,7 +2327,7 @@ UMovieGraphEvaluatedConfig* UMovieGraphConfig::CreateFlattenedGraph(const FMovie
 					const bool bTraversalSuccessful = CreateFlattenedGraph_Recursive(NewContext, /*InOut*/ BranchConfig, StackContext, OtherPin);
 					if (!bTraversalSuccessful)
 					{
-						UE_LOG(LogMovieRenderPipeline, Error, TEXT("%s"), *StackContext.TraversalError.ToString());
+						UE_LOGF(LogMovieRenderPipeline, Error, "%ls", *StackContext.TraversalError.ToString());
 						OutError = StackContext.TraversalError.ToString();
 						return nullptr;
 					}
@@ -2190,7 +2356,7 @@ UMovieGraphEvaluatedConfig* UMovieGraphConfig::CreateFlattenedGraph(const FMovie
 						const bool bTraversalSuccessful = CreateFlattenedGraph_Recursive(NewContext, /*InOut*/ BranchConfig, GlobalStackContext, OtherPin);
 						if (!bTraversalSuccessful)
 						{
-							UE_LOG(LogMovieRenderPipeline, Error, TEXT("%s"), *StackContext.TraversalError.ToString());
+							UE_LOGF(LogMovieRenderPipeline, Error, "%ls", *StackContext.TraversalError.ToString());
 							OutError = StackContext.TraversalError.ToString();
                             return nullptr;
 						}
@@ -2227,7 +2393,7 @@ UMovieGraphEvaluatedConfig* UMovieGraphConfig::CreateFlattenedGraph(const FMovie
 				{
 					const FText InvalidNodeTypesError = FText::Format(LOCTEXT("TraversalError_SameTypeSameBranchConflict", "Found multiple nodes with type [{0}] and the same instance name [{1}] on the same branch [{2}]. Some may have been injected by other nodes. Aborting graph evaluation."),
 						{ FText::FromString(InjectedNode->GetClass()->GetName()), FText::FromString(InjectedNode->GetNodeInstanceName()), FText::FromName(BranchName) });
-					UE_LOG(LogMovieRenderPipeline, Error, TEXT("%s"), *InvalidNodeTypesError.ToString());
+					UE_LOGF(LogMovieRenderPipeline, Error, "%ls", *InvalidNodeTypesError.ToString());
 					OutError = InvalidNodeTypesError.ToString();
 					return nullptr;
 				}
@@ -2365,7 +2531,7 @@ UMovieGraphEvaluatedConfig* UMovieGraphConfig::CreateFlattenedGraph(const FMovie
 	if (!bHasRenderLayerNode)
 	{
 		// NOTE: While this doesn't cover all cases, we ensure the presence of at least one render layer node.
-		UE_CALL_ONCE([] { UE_LOG(LogMovieRenderPipeline, Error, TEXT("For render jobs to succeed, one or more render layer node(s) must be present.")); });
+		UE_CALL_ONCE([] { UE_LOGF(LogMovieRenderPipeline, Error, "For render jobs to succeed, one or more render layer node(s) must be present."); });
 	}
 
 	return NewContext;

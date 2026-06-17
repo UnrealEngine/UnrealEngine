@@ -65,7 +65,7 @@ public:
 			const FParameters* InParameters,
 			int32 InPermutationId,
 			const FShaderCompilerOutput& CompilerOutput,
-			const FSHAHash& InOCIOShaderMapHash,
+			uint64 InOCIOShaderMapHash,
 			const FString& InDebugDescription
 			)
 		: FShaderCompiledShaderInitializerType(InType, InParameters, InPermutationId, CompilerOutput, InOCIOShaderMapHash, nullptr, nullptr)
@@ -80,10 +80,13 @@ public:
 		const TCHAR* InFunctionName,
 		uint32 InFrequency,					// ugly - ignored for OCIO shaders but needed for IMPLEMENT_SHADER_TYPE macro magic
 		int32 InTotalPermutationCount,
+		int32 InTotalSpecializationCount,
 		ConstructSerializedType InConstructSerializedRef,
 		ConstructCompiledType InConstructCompiledRef,
 		ShouldCompilePermutationType InShouldCompilePermutationRef,
 		ShouldPrecachePermutationType InShouldPrecachePermutationRef,
+		GetUnspecializedIdType InGetUnspecializedIdRef,
+		GetSpecializationValuesType InGetSpecializationValuesRef,
 		GetRayTracingPayloadTypeType InGetRayTracingPayloadTypeRef,
 		GetShaderBindingLayoutType InGetShaderBindingLayoutTypeRef,
 #if WITH_EDITOR
@@ -96,12 +99,15 @@ public:
 #if WITH_EDITOR
 		, GetPermutationIdStringType InGetPermutationIdStringRef = nullptr
 #endif // WITH_EDITOR
-		):
-		FShaderType(EShaderTypeForDynamicCast::OCIO, InTypeLayout, InName, InSourceFilename, InFunctionName, SF_Pixel, InTotalPermutationCount,
+	):
+		FShaderType(EShaderTypeForDynamicCast::OCIO, InTypeLayout, InName, InSourceFilename, InFunctionName, SF_Pixel, InTotalPermutationCount, InTotalSpecializationCount,
+
 			InConstructSerializedRef,
 			InConstructCompiledRef,
 			InShouldCompilePermutationRef,
 			InShouldPrecachePermutationRef,
+			InGetUnspecializedIdRef,
+			InGetSpecializationValuesRef,
 			InGetRayTracingPayloadTypeRef,
 			InGetShaderBindingLayoutTypeRef,
 #if WITH_EDITOR
@@ -135,10 +141,13 @@ public:
 
 	/**
 	 * Either creates a new instance of this type or returns an equivalent existing shader.
+	 * @param InOCIOShaderMapHash - The hash value of the shadermap which will reference this shader
 	 * @param CurrentJob - Compile job that was enqueued by BeginCompileShader.
+	 * @param InDebugDescription - Description of the shader job (type, permutation ID, etc.)
+	 * @return The constructed FShader instance for the completed job
 	 */
 	FShader* FinishCompileShader(
-		const FSHAHash& InOCIOShaderMapHash,
+		uint64 InOCIOShaderMapHash,
 		const FShaderCompileJob& CurrentJob,
 		const FString& InDebugDescription
 		) const;

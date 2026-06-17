@@ -7,6 +7,8 @@
 #include "ToolMenuSection.h"
 #include "VariantManagerContentEditorModule.h"
 #include "ToolMenus.h"
+#include "VariantManagerContentStyle.h"
+#include "Styling/SlateStyleRegistry.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AssetDefinition_LevelVariantSets)
 
@@ -35,7 +37,10 @@ EAssetCommandResult UAssetDefinition_LevelVariantSets::OpenAssets(const FAssetOp
 
 TConstArrayView<FAssetCategoryPath> UAssetDefinition_LevelVariantSets::GetAssetCategories() const
 {
-	static const auto Categories = { EAssetCategoryPaths::Misc };
+	static const TArray<FAssetCategoryPath> Categories = 
+		{
+			FAssetCategoryPath(EAssetCategoryPaths::Data, LOCTEXT("LevelVariantSets", "Other"), ECategoryMenuType::Section)
+		};
 	return Categories;
 }
 
@@ -47,6 +52,11 @@ FAssetSupportResponse UAssetDefinition_LevelVariantSets::CanLocalize(const FAsse
 FAssetOpenSupport UAssetDefinition_LevelVariantSets::GetAssetOpenSupport(const FAssetOpenSupportArgs& OpenSupportArgs) const
 {
 	return FAssetOpenSupport(OpenSupportArgs.OpenMethod,OpenSupportArgs.OpenMethod == EAssetOpenMethod::Edit, EToolkitMode::WorldCentric); 
+}
+
+const FSlateBrush* UAssetDefinition_LevelVariantSets::GetThumbnailBrush(const FAssetData& InAssetData, const FName InClassName) const
+{
+	return FVariantManagerContentStyle::Get().GetBrush("VariantManager.Icon");
 }
 
 namespace MenuExtension_LevelVariantSets

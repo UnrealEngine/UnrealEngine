@@ -15,6 +15,9 @@ class ITargetPlatform;
 class FArchive;
 namespace UE::ZenFileSystemManifest { class FFileFilter; }
 namespace UE::ZenFileSystemManifest { class FManifestGenerator; }
+#if WITH_EDITOR
+namespace UE::Cook { class ICookSandbox; }
+#endif
 
 struct FZenFileSystemManifestEntry
 {
@@ -28,6 +31,11 @@ class FZenFileSystemManifest
 public:
 	FZenFileSystemManifest(const ITargetPlatform& InTargetPlatform, FString InCookDirectory);
 	
+#if WITH_EDITOR
+	void ConstructReferencedSetClientPath(const FString& MetadataDirectoryPath);
+	void SetCookSandbox(UE::Cook::ICookSandbox* InCookSandbox);
+#endif
+
 	/**
 	 * Scan the local Cooked folder for files on disk, create and append Entries for any files not already
 	 * present in the manifest. Files in the manifest do not contain any payload data, so no update is necessary
@@ -78,6 +86,7 @@ private:
 	TOptional<FZenFileSystemManifestEntry> ReferencedSet;
 #if WITH_EDITOR
 	FString ReferencedSetClientPath;
+	UE::Cook::ICookSandbox* CookSandbox = nullptr;
 #endif
 
 	static const FZenFileSystemManifestEntry InvalidEntry;

@@ -6,7 +6,7 @@
 
 #pragma once
 
-#include "Common.ush"
+#include "Skinning/SkinningDataDecode.ush"
 
 // These offsets are in uint32/floats; they attempt to match TGPUSkinVertexBase<> & derived classes:
 //	TGPUSkinVertexBase
@@ -196,32 +196,57 @@ FGPUSkinIndexAndWeight GetBlendIndicesAndWeights(Buffer<uint> InWeightBuffer, ui
 
 #define FBoneMatrix float3x4
 
-FBoneMatrix InternalGetBoneMatrix(Buffer<float4> InBoneMatrices, uint In) 
-{ 
-	return FBoneMatrix(InBoneMatrices[In*3], InBoneMatrices[In*3 + 1], InBoneMatrices[In*3 + 2]); 
-} 
-
-// Get bone matrix with a bone matrix buffer
-FBoneMatrix ComputeBoneMatrixWithLimitedInfluences(Buffer<float4> InBoneMatrices, FGPUSkinIndexAndWeight In, bool bExtraInfluences = GPUSKIN_USE_EXTRA_INFLUENCES)
+struct FComputeBoneMatrixInputs
 {
-	FBoneMatrix 
-	BoneMatrix  = In.BlendWeights.x * InternalGetBoneMatrix(InBoneMatrices, In.BlendIndices.x);
-	BoneMatrix += In.BlendWeights.y * InternalGetBoneMatrix(InBoneMatrices, In.BlendIndices.y);
+	FCompressedBoneTransformBuffer BoneMatrices;
+	Buffer<uint> SectionBoneMap;
+	uint SectionBoneOffset;
+	uint BoneTransformOffset;
+	uint TransformStorageMode;
+};
+
+FComputeBoneMatrixInputs GetComputeBoneMatrixInputs(FCompressedBoneTransformBuffer BoneMatrices)
+{
+	FComputeBoneMatrixInputs Inputs;
+	Inputs.BoneMatrices = BoneMatrices;
+	Inputs.SectionBoneOffset   = 0;
+	Inputs.BoneTransformOffset = 0;
+	Inputs.TransformStorageMode = GPUSKIN_TRANSFORM_STORAGE_BONE_MAP;
+	return Inputs;
+}
+
+uint GetSkinningBoneTransformOffset(uint TransformBufferOffset, uint InstanceOffset, uint CurrentTransformSlot, uint MaxTransformCount, bool bPreviousTransform)
+{
+	return TransformBufferOffset + (InstanceOffset + (bPreviousTransform ^ CurrentTransformSlot)) * MaxTransformCount;
+}
+
+FBoneMatrix LoadSkinningBoneTransform(FComputeBoneMatrixInputs Inputs, uint TransformIndex)
+{
+	uint TransformBufferIndex = Inputs.BoneTransformOffset + Inputs.SectionBoneOffset + TransformIndex;
+
+	return LoadCompressedBoneTransformTransposed(Inputs.BoneMatrices, 0, TransformBufferIndex);
+}
+
+FBoneMatrix ComputeBoneMatrixWithLimitedInfluences(FComputeBoneMatrixInputs Inputs, FGPUSkinIndexAndWeight In, bool bExtraInfluences = GPUSKIN_USE_EXTRA_INFLUENCES)
+{
+	FBoneMatrix
+	BoneMatrix = In.BlendWeights.x * LoadSkinningBoneTransform(Inputs, In.BlendIndices.x);
+	BoneMatrix += In.BlendWeights.y * LoadSkinningBoneTransform(Inputs, In.BlendIndices.y);
 #if !GPUSKIN_LIMIT_2BONE_INFLUENCES
-	BoneMatrix += In.BlendWeights.z * InternalGetBoneMatrix(InBoneMatrices, In.BlendIndices.z);
-	BoneMatrix += In.BlendWeights.w * InternalGetBoneMatrix(InBoneMatrices, In.BlendIndices.w);
+	BoneMatrix += In.BlendWeights.z * LoadSkinningBoneTransform(Inputs, In.BlendIndices.z);
+	BoneMatrix += In.BlendWeights.w * LoadSkinningBoneTransform(Inputs, In.BlendIndices.w);
 	if (bExtraInfluences)
 	{
-		BoneMatrix += In.BlendWeights2.x * InternalGetBoneMatrix(InBoneMatrices, In.BlendIndices2.x);
-		BoneMatrix += In.BlendWeights2.y * InternalGetBoneMatrix(InBoneMatrices, In.BlendIndices2.y);
-		BoneMatrix += In.BlendWeights2.z * InternalGetBoneMatrix(InBoneMatrices, In.BlendIndices2.z);
-		BoneMatrix += In.BlendWeights2.w * InternalGetBoneMatrix(InBoneMatrices, In.BlendIndices2.w);
+		BoneMatrix += In.BlendWeights2.x * LoadSkinningBoneTransform(Inputs, In.BlendIndices2.x);
+		BoneMatrix += In.BlendWeights2.y * LoadSkinningBoneTransform(Inputs, In.BlendIndices2.y);
+		BoneMatrix += In.BlendWeights2.z * LoadSkinningBoneTransform(Inputs, In.BlendIndices2.z);
+		BoneMatrix += In.BlendWeights2.w * LoadSkinningBoneTransform(Inputs, In.BlendIndices2.w);
 	}
 #endif // GPUSKIN_LIMIT_2BONE_INFLUENCES
 	return BoneMatrix;
 }
 
-FBoneMatrix ComputeBoneMatrixWithUnlimitedInfluences(Buffer<float4> InBoneMatrices, Buffer<uint> InVertexWeights, uint InWeightIndexSize, uint InBlendOffsetCount)
+FBoneMatrix ComputeBoneMatrixWithUnlimitedInfluences(FComputeBoneMatrixInputs Inputs, Buffer<uint> InVertexWeights, uint InWeightIndexSize, uint InBlendOffsetCount)
 {
 	int NumBoneInfluences = InBlendOffsetCount & 0xff;
 	int StreamOffset = InBlendOffsetCount >> 8;
@@ -242,13 +267,13 @@ FBoneMatrix ComputeBoneMatrixWithUnlimitedInfluences(Buffer<float4> InBoneMatric
 			half BoneWeight;
 			if (BoneWeightSize > 1)
 			{
-				BoneWeight = half(InVertexWeights[BoneWeightOffset + 1] << 8 | InVertexWeights[BoneWeightOffset]) / 65535.0;
+				BoneWeight = half( (InVertexWeights[BoneWeightOffset + 1] << 8 | InVertexWeights[BoneWeightOffset]) / 65535.0 );
 			}
 			else
 			{
 				BoneWeight = half(InVertexWeights[BoneWeightOffset]) / 255.0f;
 			}
-			BoneMatrix += BoneWeight * InternalGetBoneMatrix(InBoneMatrices, BoneIndex);
+			BoneMatrix += BoneWeight * LoadSkinningBoneTransform(Inputs, BoneIndex);
 		}
 		else
 		{
@@ -256,14 +281,26 @@ FBoneMatrix ComputeBoneMatrixWithUnlimitedInfluences(Buffer<float4> InBoneMatric
 			half BoneWeight;
 			if (BoneWeightSize > 1)
 			{
-				BoneWeight = half(InVertexWeights[BoneWeightOffset + 1] << 8 | InVertexWeights[BoneWeightOffset]) / 65535.0;
+				BoneWeight = half( (InVertexWeights[BoneWeightOffset + 1] << 8 | InVertexWeights[BoneWeightOffset]) / 65535.0 );
 			}
 			else
 			{
 				BoneWeight = half(InVertexWeights[BoneWeightOffset]) / 255.0f;
 			}
-			BoneMatrix += BoneWeight * InternalGetBoneMatrix(InBoneMatrices, BoneIndex);
+			BoneMatrix += BoneWeight * LoadSkinningBoneTransform(Inputs, BoneIndex);
 		}
 	}
 	return BoneMatrix;
+}
+
+FBoneMatrix ComputeBoneMatrixWithLimitedInfluences(FCompressedBoneTransformBuffer BoneMatrices, FGPUSkinIndexAndWeight In, bool bExtraInfluences = GPUSKIN_USE_EXTRA_INFLUENCES)
+{
+	FComputeBoneMatrixInputs Inputs = GetComputeBoneMatrixInputs(BoneMatrices);
+	return ComputeBoneMatrixWithLimitedInfluences(Inputs, In, bExtraInfluences);
+}
+
+FBoneMatrix ComputeBoneMatrixWithUnlimitedInfluences(FCompressedBoneTransformBuffer BoneMatrices, Buffer<uint> InVertexWeights, uint InWeightIndexSize, uint InBlendOffsetCount)
+{
+	FComputeBoneMatrixInputs Inputs = GetComputeBoneMatrixInputs(BoneMatrices);
+	return ComputeBoneMatrixWithUnlimitedInfluences(Inputs, InVertexWeights, InWeightIndexSize, InBlendOffsetCount);
 }

@@ -4,39 +4,56 @@
 
 #include "ConcertLogGlobal.h"
 #include "Replication/Messages/ObjectReplication.h"
+#include "Replication/Processing/IReplicationDataItem.h"
 #include "Trace/ConcertProtocolTrace.h"
 
 namespace UE::ConcertSyncCore
 {
-	void FReplicationDataQueuer::ForEachPendingObject(TFunctionRef<void(const FPendingObjectReplicationInfo&)> ProcessItemFunc) const
+namespace DataQueuer
+{
+	class FDataQueuerItem : public IReplicationDataItem
 	{
-		for (auto It = PendingEvents.CreateConstIterator(); It; ++It)
+		TSharedPtr<const FConcertReplication_ObjectReplicationEvent> DataToApply;
+		TFunctionRef<void()> RemoveItemFunc;
+		bool bAlreadyExtracted = false;
+	public:
+		
+		explicit FDataQueuerItem(
+			const TSharedPtr<const FConcertReplication_ObjectReplicationEvent>& DataToApply, 
+			const TFunctionRef<void()>& RemoveItemFunc
+			)
+			: DataToApply(DataToApply)
+			, RemoveItemFunc(RemoveItemFunc)
+		{}
+
+		virtual void ExtractReplicationDataForObject(
+			TFunctionRef<void(const FConcertSessionSerializedPayload& Payload)> ProcessCopyable,
+			TFunctionRef<void(FConcertSessionSerializedPayload&& Payload)> ProcessMoveable
+			) override
 		{
-			ProcessItemFunc({ It->Key, It->Value.SequenceId });
+			if (!ensure(!bAlreadyExtracted))
+			{
+				return;
+			}
+			bAlreadyExtracted = true;
+			
+			RemoveItemFunc();
+			// Event may be shared by other FReplicationDataQueuers since it originates from the replication cache, so sadly no move.
+			ProcessCopyable(DataToApply->SerializedPayload);
 		}
-	}
-
-	int32 FReplicationDataQueuer::NumObjects() const
-	{
-		return PendingEvents.Num();
-	}
-
-	bool FReplicationDataQueuer::ExtractReplicationDataForObject(
-		const FConcertReplicatedObjectId& Object,
-		TFunctionRef<void(const FConcertSessionSerializedPayload& Payload)> ProcessCopyable,
-		TFunctionRef<void(FConcertSessionSerializedPayload&& Payload)> ProcessMoveable
+	};
+}
+	void FReplicationDataQueuer::ConsumePendingObjects(
+		TFunctionRef<void(const FPendingObjectReplicationInfo& Info, IReplicationDataItem& Item)> InProcess
 		)
 	{
-		FPendingObjectData EventData;
-		const bool bSuccess = PendingEvents.RemoveAndCopyValue(Object, EventData);
-		if (!ensureMsgf(bSuccess, TEXT("ExtractReplicationDataForObject for an item that was not returned by ForEachPendingObject")))
+		for (auto It = PendingEvents.CreateIterator(); It; ++It)
 		{
-			return false;
+			const FPendingObjectReplicationInfo Info{ It->Key, It->Value.SequenceId };
+			const auto RemoveItem = [&It]{ It.RemoveCurrent(); };
+			DataQueuer::FDataQueuerItem Item(It->Value.DataToApply, RemoveItem);
+			InProcess(Info, Item);
 		}
-
-		// Event may be shared by other FReplicationDataQueuers since it originates from the replication cache, so sadly no move.
-		ProcessCopyable(EventData.DataToApply->SerializedPayload);
-		return true;
 	}
 
 	void FReplicationDataQueuer::OnDataCached(const FConcertReplicatedObjectId& Object, FSequenceId SequenceId, TSharedRef<const FConcertReplication_ObjectReplicationEvent> Data)

@@ -300,7 +300,7 @@ void FMovieSceneEventUtils::RemoveEndpointsForEventSection(UMovieSceneEventSecti
 			UEdGraphNode* Endpoint = FMovieSceneEventUtils::FindEndpoint(&EntryPoint, EventSection, DirectorBP);
 			if (Endpoint)
 			{
-				UE_LOG(LogMovieScene, Display, TEXT("Removing event: %s from: %s"), *GetNameSafe(Endpoint), *GetNameSafe(DirectorBP));
+				UE_LOGF(LogMovieScene, Display, "Removing event: %ls from: %ls", *GetNameSafe(Endpoint), *GetNameSafe(DirectorBP));
 				SequenceEventGraph->RemoveNode(Endpoint);
 			}
 		}
@@ -351,7 +351,7 @@ void FMovieSceneEventUtils::ClearInvalidEndpointsForEventSection(UMovieSceneEven
 				Info.ExpireDuration = 3.f;
 				FSlateNotificationManager::Get().AddNotification(Info);
 
-				UE_LOG(LogMovieScene, Display, TEXT("Clearing event %s from %s because it refers to a different sequence %s"), *GetNameSafe(EndPoint), *GetNameSafe(Sequence), *GetNameSafe(FunctionBlueprintSequence));
+				UE_LOGF(LogMovieScene, Display, "Clearing event %ls from %ls because it refers to a different sequence %ls", *GetNameSafe(EndPoint), *GetNameSafe(Sequence), *GetNameSafe(FunctionBlueprintSequence));
 
 				// Clear this entry point
 				*EntryPoint = FMovieSceneEvent();
@@ -400,7 +400,7 @@ void FMovieSceneEventUtils::RemoveUnusedCustomEvents(const TArray<TWeakObjectPtr
 				Info.ExpireDuration = 3.f;
 				FSlateNotificationManager::Get().AddNotification(Info);
 				
-				UE_LOG(LogMovieScene, Display, TEXT("Remove unused custom event %s from %s"), *GetNameSafe(ExistingNode), *GetNameSafe(DirectorBP));
+				UE_LOGF(LogMovieScene, Display, "Remove unused custom event %ls from %ls", *GetNameSafe(ExistingNode), *GetNameSafe(DirectorBP));
 
 				DirectorBP->Modify();
 

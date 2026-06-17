@@ -2,8 +2,11 @@
 
 #include "TedsTableViewerModel.h"
 
+#include "TedsRowFilterNode.h"
 #include "DataStorage/Features.h"
 #include "Elements/Columns/TypedElementUIColumns.h"
+#include "Elements/Framework/TypedElementQueryCapabilities.h"
+#include "Elements/Framework/TypedElementQueryContext.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "Elements/Interfaces/TypedElementDataStorageUiInterface.h"
 #include "TedsRowOrderInversionNode.h"
@@ -15,18 +18,26 @@ DEFINE_LOG_CATEGORY_STATIC(LogTableViewer, Log, All)
 
 namespace UE::Editor::DataStorage
 {
-	FTedsTableViewerModel::FTedsTableViewerModel(const TSharedPtr<QueryStack::IRowNode>& InRowQueryStack,
-		const TArray<TWeakObjectPtr<const UScriptStruct>>& InRequestedColumns, const IUiProvider::FPurposeID& InCellWidgetPurpose,
-		const IUiProvider::FPurposeID& InHeaderWidgetPurpose, const FIsItemVisible& InIsItemVisibleDelegate)
-		: RequestedTedsColumns(InRequestedColumns)
-		, CellWidgetPurpose(InCellWidgetPurpose)
-		, HeaderWidgetPurpose(InHeaderWidgetPurpose)
-		, IsItemVisible(InIsItemVisibleDelegate)
+	FTedsTableViewerModel::FTedsTableViewerModel(const FArguments& Args)
+		: RequestedTedsColumns(Args.RequestedColumns)
+		, GenericMetaData(Args.GenericMetaData)
+		, ColumnMetaData(Args.ColumnMetaData)
+		, CellWidgetPurpose(Args.CellWidgetPurpose)
+		, HeaderWidgetPurpose(Args.HeaderWidgetPurpose)
+		, IsItemVisible(Args.IsItemVisibleDelegate)
+		, PrimaryColumn(Args.PrimaryColumn)
+		, bShowHiddenRows(Args.bShowHiddenRows)
 	{
+		if (!GenericMetaData.IsValid())
+		{
+			GenericMetaData = MakeShared<FMetaData>();
+		}
+
 		Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
 		StorageUi = GetMutableDataStorageFeature<IUiProvider>(UiFeatureName);
-		
-		SetQueryStack(InRowQueryStack);
+
+		ExecutorInstanceName = FName("TableViewerModel", InstanceCounter++);
+		SetQueryStack(Args.RowQueryStack, false);
 
 		TickerHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateRaw(this, &FTedsTableViewerModel::Tick), 0);
 
@@ -46,11 +57,8 @@ namespace UE::Editor::DataStorage
 		
 		for(const RowHandle RowHandle : Rows)
 		{
-			if(IsRowDisplayable(RowHandle))
-			{
-				FTedsRowHandle TedsRowHandle{ .RowHandle = RowHandle };
-				Items.Add(TedsRowHandle);
-			}
+			FTedsRowHandle TedsRowHandle{ .RowHandle = RowHandle };
+			Items.Add(TedsRowHandle);
 		}
 
 		CachedRowQueryStackRevision = RowQueryStack->GetRevision();
@@ -58,14 +66,14 @@ namespace UE::Editor::DataStorage
 		OnModelChanged.Broadcast();
 	}
 
-	bool FTedsTableViewerModel::IsRowDisplayable(RowHandle InRowHandle) const
-	{
-		return !Storage->HasColumns<FHideRowFromUITag>(InRowHandle);
-	}
-
 	TSharedPtr<QueryStack::IRowNode> FTedsTableViewerModel::GetRowNode() const
 	{
 		return RowQueryStack;
+	}
+
+	FName FTedsTableViewerModel::GetPrimaryColumnName() const
+	{
+		return PrimaryUIColumnName;
 	}
 
 	void FTedsTableViewerModel::ValidateRequestedColumns()
@@ -74,7 +82,7 @@ namespace UE::Editor::DataStorage
 		{
 			if (ColumnUtils::IsDynamicTemplate(Column.Get()))
 			{
-				UE_LOG(LogTableViewer, Log, TEXT("%s Column is a dynamic template which cannot be displayed in the table viewer and has been removed!"),
+				UE_LOGF(LogTableViewer, Log, "%ls Column is a dynamic template which cannot be displayed in the table viewer and has been removed!",
 						*Column->GetName());
 				return true;
 			}
@@ -85,7 +93,7 @@ namespace UE::Editor::DataStorage
 
 	bool FTedsTableViewerModel::Tick(float DeltaTime)
 	{
-		RowQueryStack->Update();
+		QueryStackExecutor.Update();
 
 		// If the revision ID has changed, refresh to update our rows
 		if(RowQueryStack->GetRevision() != CachedRowQueryStackRevision)
@@ -155,15 +163,36 @@ namespace UE::Editor::DataStorage
 		return OnModelChanged;
 	}
 
-	void FTedsTableViewerModel::SetQueryStack(const TSharedPtr<QueryStack::IRowNode>& InRowQueryStack)
+	void FTedsTableViewerModel::SetQueryStack(const TSharedPtr<QueryStack::IRowNode>& InRowQueryStack, bool bUpdateExecutor /*= true*/)
 	{
 		checkf(InRowQueryStack, TEXT("The TEDS Table Viewer requires a valid query stack to provide it with rows to process."));
+				
+		using namespace UE::Editor::DataStorage::Queries;
+		
+		TSharedPtr<QueryStack::IRowNode> QueryStack = InRowQueryStack;
+
+		if (!bShowHiddenRows)
+		{
+			QueryStack = MakeShared<QueryStack::FRowFilterNode>(Storage, QueryStack, 
+			[](TConstQueryContext<SingleRowInfo, CurrentTableInfo> Context)
+			{
+				return !Context.CurrentTableHasColumns<FHideRowFromUITag>();
+			});
+		}
+		
 		// If the sorting nodes have been made and are just being reset to a new query stack, persist the sorting state
-		RowSecondarySortingNode = MakeShared<QueryStack::FRowSortNode>(*Storage, InRowQueryStack, RowSecondarySortingNode ? RowSecondarySortingNode->GetColumnSorter() : nullptr);
+		RowSecondarySortingNode = MakeShared<QueryStack::FRowSortNode>(*Storage, QueryStack, RowSecondarySortingNode ? RowSecondarySortingNode->GetColumnSorter() : nullptr);
 		RowSecondaryInversionNode = MakeShared<QueryStack::FRowOrderInversionNode>(RowSecondarySortingNode, RowSecondaryInversionNode ? RowSecondaryInversionNode->IsEnabled() : false);
 		RowPrimarySortingNode = MakeShared<QueryStack::FRowSortNode>(*Storage, RowSecondaryInversionNode, RowPrimarySortingNode ? RowPrimarySortingNode->GetColumnSorter() : nullptr);
 		RowPrimaryInversionNode = MakeShared<QueryStack::FRowOrderInversionNode>(RowPrimarySortingNode, RowPrimaryInversionNode ? RowPrimaryInversionNode->IsEnabled() : false);
 		RowQueryStack = RowPrimaryInversionNode;
+		
+		QueryStackExecutor = QueryStack::FExplicitUpdateExecutor(ExecutorInstanceName, RowQueryStack);
+
+		if (bUpdateExecutor)
+		{
+			QueryStackExecutor.Update();
+		}
 		
 		Refresh();
 	}
@@ -216,17 +245,19 @@ namespace UE::Editor::DataStorage
 		
 		// Lambda to create the constructor for a given list of columns
 		auto ColumnConstructor = [this, &IndexOffset, &NewColumnMap, HeaderWidgetPurposeRow](
-			TUniquePtr<FTypedElementWidgetConstructor> Constructor, TConstArrayView<TWeakObjectPtr<const UScriptStruct>> MatchedColumns)
+			IUiProvider::FWidgetConstructorPtr CellConstructor, TConstArrayView<TWeakObjectPtr<const UScriptStruct>> MatchedColumns)
 			{
-				TSharedPtr<FTypedElementWidgetConstructor> CellConstructor(Constructor.Release());
-
-				TSharedPtr<FTypedElementWidgetConstructor> HeaderConstructor =
-					TableViewerUtils::CreateHeaderWidgetConstructor(*StorageUi, FMetaDataView(), MatchedColumns, HeaderWidgetPurposeRow);
+				IUiProvider::FWidgetConstructorPtr HeaderConstructor =
+					TableViewerUtils::CreateHeaderWidgetConstructor(*StorageUi, FColumnsMetaDataView(ColumnMetaData), MatchedColumns, HeaderWidgetPurposeRow);
 			
 				FName NameId = TableViewerUtils::FindLongestMatchingName(MatchedColumns, IndexOffset);
 
 				TArray<TWeakObjectPtr<const UScriptStruct>> MatchedColumnsCopy(MatchedColumns);
-				TSharedRef<FTedsTableViewerColumn> Column = MakeShared<FTedsTableViewerColumn>(NameId, CellConstructor, MoveTemp(MatchedColumnsCopy), HeaderConstructor);
+
+				// Currently we are passing in metadata for all columns to individual columns, we might want to only pass in the metadata for the matched columns
+				// for each one
+				TSharedRef<FTedsTableViewerColumn> Column = MakeShared<FTedsTableViewerColumn>(NameId, CellConstructor, MoveTemp(MatchedColumnsCopy), HeaderConstructor,
+					*GenericMetaData, ColumnMetaData);
 			
 				Column->SetIsRowVisibleDelegate(FTedsTableViewerColumn::FIsRowVisible::CreateRaw(this, &FTedsTableViewerModel::IsRowVisible));
 				Column->SetSortDelegates(FTedsTableViewerColumn::FSortHandler
@@ -246,7 +277,7 @@ namespace UE::Editor::DataStorage
 
 		// Create the widget constructors for the columns
 		StorageUi->CreateWidgetConstructors(CellWidgetPurposeRow, MatchApproach::LongestMatch, ColumnsCopy, 
-			FMetaDataView(), ColumnConstructor);
+			FColumnsMetaDataView(ColumnMetaData), ColumnConstructor);
 		
 		// Add the actual UI columns in the order the Teds Columns were specified
 		for (const TWeakObjectPtr<const UScriptStruct>& ColumnType : RequestedTedsColumns)
@@ -260,6 +291,28 @@ namespace UE::Editor::DataStorage
 					ColumnsView.Add(*FoundColumn);
 				}
 			}
+		}
+
+		// Cache the primary UI column name since it can only change when we regenerate the columns
+		if (const TSharedRef<FTedsTableViewerColumn>* FoundPrimaryColumn = NewColumnMap.Find(PrimaryColumn))
+		{
+			PrimaryUIColumnName = (*FoundPrimaryColumn)->GetColumnName();
+
+			// Initialize default sorting with the primary column, if it exists
+			// Eventually there will be a use case to make this into a separate parameter, but for now this is sufficient for current user needs
+			const FMetaDataEntryView MetaDataEntryView = (*FoundPrimaryColumn)->GetMetaData().FindForColumnOrGeneric(PrimaryColumn, "bColumnInitialSortIsAscending");
+			const bool* bColumnInitialSortIsAscending = MetaDataEntryView.TryGetExact<bool>();
+			EColumnSortMode::Type SortMode = EColumnSortMode::Ascending;
+			if (bColumnInitialSortIsAscending)
+			{
+				SortMode = *bColumnInitialSortIsAscending ? EColumnSortMode::Ascending : EColumnSortMode::Descending;
+			}
+			(*FoundPrimaryColumn)->SetInitialSortMode(SortMode);
+			(*FoundPrimaryColumn)->OnSortCallback(EColumnSortPriority::Primary, PrimaryUIColumnName, SortMode);
+		}
+		else
+		{
+			PrimaryUIColumnName = NAME_None;
 		}
 	}
 
@@ -289,30 +342,20 @@ namespace UE::Editor::DataStorage
 		{
 			if (Priority == EColumnSortPriority::Secondary)
 			{
-				if (Direction == EColumnSortMode::Type::Ascending)
+				if (RowSecondarySortingNode->GetColumnSorter() != ColumnSorter)
 				{
 					RowSecondarySortingNode->SetColumnSorter(ColumnSorter);
-					RowSecondaryInversionNode->Enable(false);
 				}
-				else
-				{
-					// Since sorting always happens in ascending first and then descending, use this knowledge to avoid resorting the current
-					// list to get the exact same result and just invert the current list instead.
-					RowSecondaryInversionNode->Enable(true);
-				}
+				RowSecondaryInversionNode->Enable(Direction != EColumnSortMode::Type::Ascending);
 				SecondarySortColumnName = ColumnName;
 			}
 			else
 			{
-				if (Direction == EColumnSortMode::Type::Ascending)
+				if (RowPrimarySortingNode->GetColumnSorter() != ColumnSorter)
 				{
 					RowPrimarySortingNode->SetColumnSorter(ColumnSorter);
-					RowPrimaryInversionNode->Enable(false);
 				}
-				else
-				{
-					RowPrimaryInversionNode->Enable(true);
-				}
+				RowPrimaryInversionNode->Enable(Direction != EColumnSortMode::Type::Ascending);
 				PrimarySortColumnName = ColumnName;
 				
 				// Reset the secondary sorter.

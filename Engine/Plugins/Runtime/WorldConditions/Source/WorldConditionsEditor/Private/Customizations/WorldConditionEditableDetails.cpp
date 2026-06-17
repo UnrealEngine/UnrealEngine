@@ -16,6 +16,8 @@
 #include "WorldConditionSchema.h"
 #include "Editor.h"
 #include "Modules/ModuleManager.h"
+#include "HAL/PlatformApplicationMisc.h"
+#include "ScopedTransaction.h"
 
 #define LOCTEXT_NAMESPACE "WorldCondition"
 
@@ -81,6 +83,10 @@ void FWorldConditionEditableDetails::CustomizeHeader(TSharedRef<IPropertyHandle>
 	const FResetToDefaultOverride ResetOverride = FResetToDefaultOverride::Create(IsResetVisible, ResetHandler);
 
 	HeaderRow
+		.CopyAction(FUIAction(FExecuteAction::CreateSP(this, &FWorldConditionEditableDetails::OnCopyCondition)))
+		.PasteAction(FUIAction(
+			FExecuteAction::CreateSP(this, &FWorldConditionEditableDetails::OnPasteCondition),
+			FCanExecuteAction::CreateSP(this, &FWorldConditionEditableDetails::CanPasteCondition)))
 		.WholeRowContent()
 		.VAlign(VAlign_Center)
 		[
@@ -648,6 +654,59 @@ void FWorldConditionEditableDetails::OnStructPicked(const UScriptStruct* InStruc
 	if (PropUtils)
 	{
 		PropUtils->ForceRefresh();
+	}
+}
+
+void FWorldConditionEditableDetails::OnCopyCondition() const
+{
+	FString Value;
+	StructProperty->GetValueAsFormattedString(Value, PPF_Copy);
+	FPlatformApplicationMisc::ClipboardCopy(*Value);
+}
+
+bool FWorldConditionEditableDetails::CanPasteCondition() const
+{
+	// Never allowing pasting with no schema, we are not supporting anything basically.
+	if (!Schema)
+	{
+		return false;
+	}
+
+	FString ClipboardText;
+	FPlatformApplicationMisc::ClipboardPaste(ClipboardText);
+	if (ClipboardText.IsEmpty())
+	{
+		return false;
+	}
+
+	// Try to deserialize the clipboard data as a FWorldConditionEditable.
+	FWorldConditionEditable TempEditable;
+	const TCHAR* Buffer = *ClipboardText;
+	const TCHAR* Result = FWorldConditionEditable::StaticStruct()->ImportText(
+		Buffer, &TempEditable, nullptr, PPF_Copy, nullptr, FWorldConditionEditable::StaticStruct()->GetName());
+	if (!Result)
+	{
+		return false;
+	}
+
+	// If the condition is valid, check if the struct type is allowed.
+	if (TempEditable.Condition.IsValid())
+	{
+		return Schema->IsStructAllowed(TempEditable.Condition.GetScriptStruct());
+	}
+
+	return true;
+}
+
+void FWorldConditionEditableDetails::OnPasteCondition() const
+{
+	FString Value;
+	FPlatformApplicationMisc::ClipboardPaste(Value);
+
+	if (!Value.IsEmpty())
+	{
+		FScopedTransaction Transaction(LOCTEXT("PasteCondition", "Paste Condition"));
+		StructProperty->SetValueFromFormattedString(Value, EPropertyValueSetFlags::InstanceObjects);
 	}
 }
 

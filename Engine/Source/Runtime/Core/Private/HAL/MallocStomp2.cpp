@@ -9,6 +9,7 @@
 #include "HAL/IConsoleManager.h"
 #include "GenericPlatform/GenericPlatformMemory.h"
 #include "Algo/BinarySearch.h"
+#include "Templates/AlignmentTemplates.h"
 
 CORE_API FMallocStomp2* GMallocStomp2 = nullptr;
 CORE_API bool GMallocStomp2Enabled = false;
@@ -61,20 +62,18 @@ void* FMallocStomp2::Malloc(SIZE_T Size, uint32 Alignment)
 
 void* FMallocStomp2::TryMalloc(SIZE_T Size, uint32 Alignment)
 {
-#if PLATFORM_64BITS
 	// 64-bit ABIs on x86_64 expect a 16-byte alignment
 	Alignment = FMath::Max<uint32>(Alignment, 16U);
-#endif
 
 	void* FullAllocationPointer = nullptr;
 
-	if (Size < MinSize || Size >= MaxSize || FPlatformTLS::GetTlsValue(FMallocStomp2::DisableTlsSlot) != 0 )
+	if (Size < MinSize || Size >= MaxSize || Alignment > PageSize || FPlatformTLS::GetTlsValue(FMallocStomp2::DisableTlsSlot) != 0)
 	{
 		return UsedMalloc->Malloc(Size, Alignment);
 	}
 
-	const SIZE_T AlignedSize = GetAlignedSize(Size, Alignment);
-	const SIZE_T AllocFullPageSize = GetAlignedSize(AlignedSize + sizeof(FAllocationData), PageSize);
+	const SIZE_T AlignedSize = Align(Size, Alignment);
+	const SIZE_T AllocFullPageSize = Align(AlignedSize + sizeof(FAllocationData), PageSize);
 	const SIZE_T TotalAllocationSize = AllocFullPageSize + PageSize;
 
 
@@ -102,7 +101,7 @@ void* FMallocStomp2::TryMalloc(SIZE_T Size, uint32 Alignment)
 
 	if(bUseUnderrunMode)
 	{
-		const SIZE_T AlignedAllocationData = (Alignment > 0U) ? ((AllocationDataSize + Alignment - 1U) & -static_cast<int32>(Alignment)) : AllocationDataSize;
+		const SIZE_T AlignedAllocationData = Align(AllocationDataSize, Alignment);
 		ReturnedPointer = reinterpret_cast<void*>(reinterpret_cast<uint8*>(FullAllocationPointer) + PageSize + AlignedAllocationData);
 	}
 	else
@@ -358,6 +357,8 @@ FMalloc* FMallocStomp2::OverrideIfEnabled(FMalloc* InUsedAlloc)
 		FParse::Value(CommandLine, TEXT("MallocStomp2MinSize="), MinSize);
 		FParse::Value(CommandLine, TEXT("MallocStomp2MaxSize="), MaxSize);
 		bool bUseUnderrunMode = FParse::Param(CommandLine, TEXT("MallocStomp2UnderrunMode"));
+		ensureMsgf(MaxSize > 0, TEXT("MallocStomp2 has been enabled but MallocStomp2MaxSize is set to 0 - this will not produce meaningful results."));
+		ensureMsgf(MaxSize >= MinSize, TEXT("MallocStomp2 has been enabled but MallocStomp2MaxSize is smaller than MallocStomp2MinSize - this will not produce meaningful results."));
 #else
 		bool bUseUnderrunMode = false;
 #endif

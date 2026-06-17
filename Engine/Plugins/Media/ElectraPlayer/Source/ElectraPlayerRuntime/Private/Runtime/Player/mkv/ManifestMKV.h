@@ -12,6 +12,7 @@
 #include "ElectraPlayerPrivate.h"
 #include "Player/PlayerStreamReader.h"
 #include "Utilities/URLParser.h"
+#include "MediaStreamMetadata.h"
 
 
 namespace Electra
@@ -29,6 +30,10 @@ public:
 
 	FErrorDetail Build(TSharedPtrTS<IParserMKV> MP4Parser, const FString& URL, const HTTP::FConnectionInfo& InConnectionInfo);
 
+	EMediaFormatType GetMediaFormatType() const override;
+	bool ReloadsPlaylistPeriodically() const override;
+	bool SupportsMultipleTracksPerKind() const override;
+	bool OrderOfTracksCanChangeDynamically() const override;
 	EType GetPresentationType() const override;
 	EReplayEventType GetReplayType() const override
 	{ return IManifest::EReplayEventType::NoReplay; }
@@ -57,7 +62,7 @@ public:
 	void ClearDefaultEndTime() override
 	{ DefaultEndTime.SetToInvalid(); }
 	void GetTrackMetadata(TArray<FTrackMetadata>& OutMetadata, EStreamType StreamType) const override;
-	void UpdateRunningMetaData(TSharedPtrTS<UtilsMP4::FMetadataParser> InUpdatedMetaData) override;
+	void UpdateRunningMetaData(TSharedPtrTS<FMetadataParser> InUpdatedMetaData) override;
 	FTimeValue GetMinBufferTime() const override;
 	FTimeValue GetDesiredLiveLatency() const override
 	{ return FTimeValue(); }
@@ -81,8 +86,7 @@ public:
 	class FRepresentationMKV : public IPlaybackAssetRepresentation
 	{
 	public:
-		virtual ~FRepresentationMKV()
-		{ }
+		virtual ~FRepresentationMKV() = default;
 
 		FErrorDetail CreateFrom(const IParserMKV::ITrack* InTrack, const FString& URL);
 
@@ -110,8 +114,7 @@ public:
 	class FAdaptationSetMKV : public IPlaybackAssetAdaptationSet
 	{
 	public:
-		virtual ~FAdaptationSetMKV()
-		{ }
+		virtual ~FAdaptationSetMKV() = default;
 
 		FErrorDetail CreateFrom(const IParserMKV::ITrack* InTrack, const FString& URL);
 
@@ -144,8 +147,7 @@ public:
 			: PlayerSessionServices(nullptr)
 		{ }
 
-		virtual ~FTimelineAssetMKV()
-		{ }
+		virtual ~FTimelineAssetMKV() = default;
 
 		FErrorDetail Build(IPlayerSessionServices* InPlayerSessionServices, TSharedPtrTS<IParserMKV> InMKVParser, const FString& InURL);
 

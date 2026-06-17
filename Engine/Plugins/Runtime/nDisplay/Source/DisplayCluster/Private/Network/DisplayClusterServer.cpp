@@ -48,7 +48,7 @@ bool FDisplayClusterServer::Start(const FString& Address, const uint16 Port)
 		return true;
 	}
 
-	UE_LOG(LogDisplayClusterNetwork, Log, TEXT("%s starting..."), *InstanceName);
+	UE_LOGF(LogDisplayClusterNetwork, Log, "%ls starting...", *InstanceName);
 
 	// Instantiate internal listener
 	Listener = MakeShared<FDisplayClusterTcpListener>(false, InstanceName + FString(TEXT("_listener")));
@@ -57,7 +57,7 @@ bool FDisplayClusterServer::Start(const FString& Address, const uint16 Port)
 
 	if (!Listener->StartListening(Address, Port))
 	{
-		UE_LOG(LogDisplayClusterNetwork, Error, TEXT("%s couldn't start connection listener [%s:%d]"), *InstanceName, *Address, Port);
+		UE_LOGF(LogDisplayClusterNetwork, Error, "%ls couldn't start connection listener [%ls:%d]", *InstanceName, *Address, Port);
 		return false;
 	}
 
@@ -147,7 +147,7 @@ bool FDisplayClusterServer::ConnectionHandler(FDisplayClusterSessionInfo& Sessio
 
 	if (IsRunning() && (IsConnectionAllowedDelegate.IsBound() ? IsConnectionAllowedDelegate.Execute(SessionInfo) : true))
 	{
-		UE_LOG(LogDisplayClusterNetwork, Verbose, TEXT("Connection %s is allowed %s"),
+		UE_LOGF(LogDisplayClusterNetwork, Verbose, "Connection %ls is allowed %ls",
 			*SessionInfo.ToString(),
 			IsConnectionAllowedDelegate.IsBound() ? TEXT("by a validator") : TEXT("(no validation)"));
 
@@ -173,7 +173,7 @@ bool FDisplayClusterServer::ConnectionHandler(FDisplayClusterSessionInfo& Sessio
 	}
 	else
 	{
-		UE_LOG(LogDisplayClusterNetwork, Log, TEXT("Connection request %s has been rejected"), *SessionInfo.ToString());
+		UE_LOGF(LogDisplayClusterNetwork, Log, "Connection request %ls has been rejected", *SessionInfo.ToString());
 	}
 
 	return false;
@@ -185,7 +185,7 @@ void FDisplayClusterServer::ProcessSessionOpened(const FDisplayClusterSessionInf
 
 	if (IsRunning())
 	{
-		UE_LOG(LogDisplayClusterNetwork, Verbose, TEXT("Session start: %s"), *SessionInfo.SessionName);
+		UE_LOGF(LogDisplayClusterNetwork, Verbose, "Session start: %ls", *SessionInfo.SessionName);
 
 		// Change session status from 'Pending' to 'Active'
 		TSharedPtr<IDisplayClusterSession> Session;
@@ -202,7 +202,7 @@ void FDisplayClusterServer::ProcessSessionClosed(const FDisplayClusterSessionInf
 
 	if (IsRunning())
 	{
-		UE_LOG(LogDisplayClusterNetwork, Verbose, TEXT("Session end: %s"), *SessionInfo.SessionName);
+		UE_LOGF(LogDisplayClusterNetwork, Verbose, "Session end: %ls", *SessionInfo.SessionName);
 
 		// Change session status from 'Active' to 'PendingKill'
 		TSharedPtr<IDisplayClusterSession> Session;
@@ -230,7 +230,7 @@ void FDisplayClusterServer::ShutdownImpl()
 			return;
 		}
 
-		UE_LOG(LogDisplayClusterNetwork, Log, TEXT("%s stopping..."), *InstanceName);
+		UE_LOGF(LogDisplayClusterNetwork, Log, "%ls stopping...", *InstanceName);
 
 		// Update server state so no new sessions allowed anymore
 		bIsRunning = false;
@@ -275,7 +275,7 @@ void FDisplayClusterServer::CleanPendingKillSessions()
 	{
 		if ((CurrentTime - SessionIt->Value->GetSessionInfo().TimeEnd) > FDisplayClusterServer::CleanSessionResourcesSafePeriod)
 		{
-			UE_LOG(LogDisplayClusterNetwork, Verbose, TEXT("%s - cleaning session resources, SessionId=%llu..."), *InstanceName, SessionIt->Key);
+			UE_LOGF(LogDisplayClusterNetwork, Verbose, "%ls - cleaning session resources, SessionId=%llu...", *InstanceName, SessionIt->Key);
 			SessionIt.RemoveCurrent();
 		}
 	}

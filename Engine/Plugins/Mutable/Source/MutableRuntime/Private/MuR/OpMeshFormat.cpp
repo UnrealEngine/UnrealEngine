@@ -169,7 +169,7 @@ namespace UE::Mutable::Private
 				// Special case for derived channel data
 				bool generated = false;
 
-				// If we have to add colour channels, we will add them as white, to be neutral.
+				// If we have to add color channels, we will add them as white, to be neutral.
 				// \todo: normal channels also should have special values.
 				if (ResultChannel.Semantic == EMeshBufferSemantic::Color)
 				{
@@ -667,11 +667,15 @@ namespace UE::Mutable::Private
 			return;
 		}
 
-		Result->CopyFrom(*Format);
-		Result->MeshIDPrefix = Source->MeshIDPrefix;
+		EMeshCopyFlags CopyFlags = EMeshCopyFlags::AllFlags;
+		EnumRemoveFlags(CopyFlags, EMeshCopyFlags::WithVertexBuffers | EMeshCopyFlags::WithIndexBuffers | EMeshCopyFlags::WithLayouts);
+
+		Result->CopyFrom(*Source, CopyFlags);
 
 		if (bFormatVertices)
 		{
+			Result->VertexBuffers = Format->VertexBuffers;
+
 			UpdateBoneIndexFormatIfNeeded(Source, Result->GetVertexBuffers());
 
 			FormatBufferSet(Source->GetVertexBuffers(), Result->GetVertexBuffers(),
@@ -684,6 +688,8 @@ namespace UE::Mutable::Private
 
 		if (bFormatIndices)
 		{
+			Result->IndexBuffers = Format->IndexBuffers;
+
 			// \todo Make sure that the vertex indices will fit in this format, or extend it.
 			FormatBufferSet(Source->GetIndexBuffers(), Result->GetIndexBuffers(), bKeepSystemBuffers,
 				bIgnoreMissingChannels, false);
@@ -693,31 +699,11 @@ namespace UE::Mutable::Private
 			Result->IndexBuffers = Source->GetIndexBuffers();
 		}
 
-		// Copy the rest of the data
-		Result->SetSkeleton(Source->GetSkeleton());
-		Result->SetPhysicsBody(Source->GetPhysicsBody());
-
-		Result->Layouts.Empty();
-		for (const TSharedPtr<const FLayout>& Layout : Source->Layouts)
+		Result->Layouts.Reset(Source->Layouts.Num());
+		for (const TManagedPtr<const FLayout>& Layout : Source->Layouts)
 		{
 			Result->Layouts.Add(Layout->Clone());
 		}
-
-		Result->Tags = Source->Tags;
-		Result->StreamedResources = Source->StreamedResources;
-		Result->SkeletalMeshes = Source->SkeletalMeshes;
-
-		Result->AdditionalBuffers = Source->AdditionalBuffers;
-
-		Result->BonePoses = Source->BonePoses;
-		Result->BoneMap = Source->BoneMap;
-
-		Result->SkeletonIDs = Source->SkeletonIDs;
-
-		// A shallow copy is done here, it should not be a problem.
-		Result->AdditionalPhysicsBodies = Source->AdditionalPhysicsBodies;
-
-		Result->Surfaces = Source->Surfaces;
 
 		Result->ResetStaticFormatFlags();
 		Result->EnsureSurfaceData();

@@ -5,6 +5,7 @@
 #include "CoreTypes.h"
 #include "Containers/Map.h"
 #include "Containers/UnrealString.h"
+#include "ProfilingDebugging/MiscTrace.h"
 #include "UObject/NameTypes.h"
 
 namespace UE::Insights
@@ -33,9 +34,7 @@ public:
 		RegisterDefaultToggleOptions();
 	}
 
-	~FTimingViewSettings()
-	{
-	}
+	~FTimingViewSettings() = default;
 
 	void Reset()
 	{
@@ -153,7 +152,7 @@ private:
 		RegisterToggleOptions(Option_ShowGpuWorkOverlays, true);
 		RegisterToggleOptions(Option_ShowGpuWorkExtendedLines, true);
 		RegisterToggleOptions(Option_ShowGpuFencesRelations, true);
-		RegisterToggleOptions(Option_ShowGpuFencesTracks, true);
+		RegisterToggleOptions(Option_ShowGpuFencesTracks, false);
 		RegisterToggleOptions(Option_ShowGpuFencesExtendedLines, true);
 
 		RegisterToggleOptions(Option_ShowAllVerseTracks, true);
@@ -344,6 +343,14 @@ public:
 	void SetPanningOnScreenEdges(bool bOnOff) { bAllowPanningOnScreenEdges = bOnOff; }
 	void SetAndSavePanningOnScreenEdges(bool bOnOff) { SET_AND_SAVE(bAllowPanningOnScreenEdges, bOnOff); }
 
+	int32 GetTimingTrackDepthLimitMin() const { return TimingTrackDepthLimitMin; }
+	void SetTimingTrackDepthLimitMin(int32 DepthLimit) { TimingTrackDepthLimitMin = DepthLimit; }
+	void SetAndSaveTimingTrackDepthLimitMin(int32 DepthLimit) { SET_AND_SAVE(TimingTrackDepthLimitMin, DepthLimit); }
+
+	int32 GetTimingTrackDepthLimitMax() const { return TimingTrackDepthLimitMax; }
+	void SetTimingTrackDepthLimitMax(int32 DepthLimit) { TimingTrackDepthLimitMax = DepthLimit; }
+	void SetAndSaveTimingTrackDepthLimitMax(int32 DepthLimit) { SET_AND_SAVE(TimingTrackDepthLimitMax, DepthLimit); }
+
 	bool IsAutoScrollEnabled() const { return bAutoScroll; }
 	void SetAutoScroll(bool bOnOff) { bAutoScroll = bOnOff; }
 	void SetAndSaveAutoScroll(bool bOnOff) { SET_AND_SAVE(bAutoScroll, bOnOff); }
@@ -363,6 +370,10 @@ public:
 	double GetThreadRatio() const { return ThreadsToUseRatio; }
 	void SetThreadRatio(double Ratio) { ThreadsToUseRatio = Ratio; }
 	void SetAndSaveThreadRatio(double Ratio) { SET_AND_SAVE(ThreadsToUseRatio, Ratio); }
+
+	bool GetShowFormatInTimerNames() const { return bShowFormatInTimerNames; }
+	void SetShowFormatInTimerNames(bool Value) { bShowFormatInTimerNames = Value; }
+	void SetAndSaveShowFormatInTimerNames(bool Value) { SET_AND_SAVE(bShowFormatInTimerNames, Value); }
 
 	//////////////////////////////////////////////////
 	// [Insights.TimingProfiler.FramesView]
@@ -474,9 +485,9 @@ public:
 	void SetTimersViewRenderingFrameVisibleColumns(const TArray<FString>& Columns) { TimersViewRenderingFrameVisibleColumns = Columns; }
 	void SetAndSaveTimersViewRenderingFrameVisibleColumns(const TArray<FString>& Columns) { SET_AND_SAVE(TimersViewRenderingFrameVisibleColumns, Columns); }
 
-	int32 GetTimersViewMode() const { return TimersViewMode; }
-	void SetTimersViewMode(int32 InMode) { TimersViewMode = InMode; }
-	void SetAndSaveTimersViewMode(int32 InMode) { SET_AND_SAVE(TimersViewMode, InMode); }
+	int32 GetTimersViewAggregationMode() const { return TimersViewAggregationMode; }
+	void SetTimersViewAggregationMode(int32 InMode) { TimersViewAggregationMode = InMode; }
+	void SetAndSaveTimersViewAggregationMode(int32 InMode) { SET_AND_SAVE(TimersViewAggregationMode, InMode); }
 
 	int32 GetTimersViewGroupingMode() const { return TimersViewGroupingMode; }
 	void SetTimersViewGroupingMode(int32 InValue) { TimersViewGroupingMode = InValue; }
@@ -501,6 +512,44 @@ public:
 	bool GetTimersViewShowZeroCountTimers() const { return bTimersViewShowZeroCountTimers; }
 	void SetTimersViewShowZeroCountTimers(bool InValue) { bTimersViewShowZeroCountTimers = InValue; }
 	void SetAndSaveTimersViewShowZeroCountTimers(bool InValue) { SET_AND_SAVE(bTimersViewShowZeroCountTimers, InValue); }
+
+	//////////////////////////////////////////////////
+	// [Insights.GoToFrame]
+
+	ETraceFrameType GetGoToFrameType() const { return GoToFrameType; }
+	void SetGoToFrameType(ETraceFrameType InType) { GoToFrameType = InType; }
+	void SetAndSaveGoToFrameType(ETraceFrameType InType) { SET_AND_SAVE(GoToFrameType, InType); }
+
+	int64 GetGoToFrameFrameNumber() const { return GoToFrameFrameNumber; }
+	void SetGoToFrameFrameNumber(int64 InFrameNumber) { GoToFrameFrameNumber = InFrameNumber; }
+	void SetAndSaveGoToFrameFrameNumber(int64 InFrameNumber) { SET_AND_SAVE(GoToFrameFrameNumber, InFrameNumber); }
+
+	bool IsGoToFrameZoomTimingViewEnabled() const { return bGoToFrameZoomTimingView; }
+	void SetGoToFrameZoomTimingView(bool bOnOff) { bGoToFrameZoomTimingView = bOnOff; }
+	void SetAndSaveGoToFrameZoom(bool bOnOff) { SET_AND_SAVE(bGoToFrameZoomTimingView, bOnOff); }
+
+	bool IsGoToFrameSelectTimeRangeEnabled() const { return bGoToFrameSelectTimeRange; }
+	void SetGoToFrameSelectTimeRange(bool bOnOff) { bGoToFrameSelectTimeRange = bOnOff; }
+	void SetAndSaveGoToFrameSelectTimeRange(bool bOnOff) { SET_AND_SAVE(bGoToFrameSelectTimeRange, bOnOff); }
+
+	//////////////////////////////////////////////////
+	// [Insights.GoToTime]
+
+	double GetGoToTimeTime() const { return GoToTimeTime; }
+	void SetGoToTimeTime(double InTime) { GoToTimeTime = InTime; }
+	void SetAndSaveGoToTimeTime(double InTime) { SET_AND_SAVE(GoToTimeTime, InTime); }
+
+	double GetGoToTimeTimeRangeDuration() const { return GoToTimeTimeRangeDuration; }
+	void SetGoToTimeTimeRangeDuration(double InDuration) { GoToTimeTimeRangeDuration = InDuration; }
+	void SetAndSaveGoToTimeTimeRangeDuration(double InDuration) { SET_AND_SAVE(GoToTimeTimeRangeDuration, InDuration); }
+
+	bool IsGoToTimeZoomTimingViewEnabled() const { return bGoToTimeZoomTimingView; }
+	void SetGoToTimeZoomTimingView(bool bOnOff) { bGoToTimeZoomTimingView = bOnOff; }
+	void SetAndSaveGoToTimeZoom(bool bOnOff) { SET_AND_SAVE(bGoToTimeZoomTimingView, bOnOff); }
+
+	bool IsGoToTimeSelectTimeRangeEnabled() const { return bGoToTimeSelectTimeRange; }
+	void SetGoToTimeSelectTimeRange(bool bOnOff) { bGoToTimeSelectTimeRange = bOnOff; }
+	void SetAndSaveGoToTimeSelectTimeRange(bool bOnOff) { SET_AND_SAVE(bGoToTimeSelectTimeRange, bOnOff); }
 
 	//////////////////////////////////////////////////
 	// [Insights]
@@ -551,6 +600,12 @@ private:
 	/** If enabled, the panning is allowed to continue when mouse cursor reaches the edges of the screen. */
 	bool bAllowPanningOnScreenEdges = false;
 
+	/** The minimum number of lanes in a timing events track. */
+	int32 TimingTrackDepthLimitMin;
+
+	/** The maximum number of lanes in a timing events track. */
+	int32 TimingTrackDepthLimitMax;
+
 	/** If enabled, the Timing View will start with auto-scroll enabled. */
 	bool bAutoScroll = false;
 
@@ -569,6 +624,9 @@ private:
 
 	/** The ratio of available threads to use when performing per-frame aggregations. */
 	double ThreadsToUseRatio = 0.75;
+
+	/** When enabled, the format will be appended to the timers static name for events with metadata specs. */
+	bool bShowFormatInTimerNames = true;
 
 	//////////////////////////////////////////////////
 	// [Insights.TimingProfiler.FramesView]
@@ -637,9 +695,9 @@ private:
 
 	/**
 	 * The mode for the timers panel.
-	 * See ETraceFrameType in MiscTrace.h.
+	 * See ETimerAggregationMode in TimingProfiler\ViewModels\TimerAggregator.h.
 	 */
-	int32 TimersViewMode = 2; // (int32)TraceFrameType_Count
+	int32 TimersViewAggregationMode = 0; // 0=Instance, 1=GameFrame, 2=RenderingFrame
 
 	/** The grouping mode for the timers panel. */
 	int32 TimersViewGroupingMode = 3; // ByType
@@ -658,6 +716,36 @@ private:
 
 	/** If enabled, timers with no instances in the selected interval will still be displayed in the Timers View. */
 	bool bTimersViewShowZeroCountTimers = true;
+
+	//////////////////////////////////////////////////
+	// [Insights.GoToFrame]
+
+	/** Last selected frame type in the Go to Frame dialog. */
+	ETraceFrameType GoToFrameType = TraceFrameType_Game;
+
+	/** Last frame number entered in the Go to Frame dialog. */
+	int64 GoToFrameFrameNumber = 0;
+
+	/** If true, zooms in on the target frame; if false, centers the view on it. */
+	bool bGoToFrameZoomTimingView = true;
+
+	/** If true, selects the frame's time range when navigating. */
+	bool bGoToFrameSelectTimeRange = true;
+
+	//////////////////////////////////////////////////
+	// [Insights.GoToTime]
+
+	/** Last time (in seconds) entered in the Go to Time dialog. Negative if none saved. */
+	double GoToTimeTime = -1.0;
+
+	/** Time range duration in seconds used for selection and/or zoom when navigating to a time. */
+	double GoToTimeTimeRangeDuration = 1.0;
+
+	/** If true, zooms in on the target time; if false, centers the view on it. */
+	bool bGoToTimeZoomTimingView = true;
+
+	/** If true, selects the time range starting at the target time. */
+	bool bGoToTimeSelectTimeRange = true;
 
 	//////////////////////////////////////////////////
 	// [Insights]

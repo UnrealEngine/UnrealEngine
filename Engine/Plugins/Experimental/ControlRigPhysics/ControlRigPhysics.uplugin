@@ -12,8 +12,9 @@
 	"SupportURL": "",
 	"CanContainContent": true,
 	"CanContainVerse": false,
-	"IsBetaVersion": false,
-	"IsExperimentalVersion": true,
+	"IsBetaVersion": true,
+	"IsExperimentalVersion": false,
+	"EnabledByDefault": true,
 	"Installed": false,
 	"Plugins": [
 		{
@@ -23,7 +24,7 @@
 		{
 			"Name": "PhysicsControl",
 			"Enabled": true
-		},
+		}
 	],
 	"Modules": [
 		{
@@ -31,5 +32,10 @@
 			"Type": "Runtime",
 			"LoadingPhase": "Default"
 		},
+		{
+			"Name": "ControlRigPhysicsEditor",
+			"Type": "Editor",
+			"LoadingPhase": "Default"
+		}
 	]
 }

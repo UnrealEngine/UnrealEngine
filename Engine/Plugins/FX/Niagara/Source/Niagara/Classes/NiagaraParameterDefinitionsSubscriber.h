@@ -43,10 +43,14 @@ class INiagaraParameterDefinitionsSubscriber
 {
 #if WITH_EDITORONLY_DATA
 public:
-	NIAGARA_API virtual ~INiagaraParameterDefinitionsSubscriber();
+	using FDeferredSyncFunction = TFunction<TArray<INiagaraParameterDefinitionsSubscriber*>(UObject*)>;
 
-	NIAGARA_API void PostLoadDefinitionsSubscriptions();
-	NIAGARA_API void CleanupDefinitionsSubscriptions();
+	virtual ~INiagaraParameterDefinitionsSubscriber() = default;
+
+	// Post load definitions
+	// If the asset registry has not finished loading files the DeferredSync will be called when it has done so with the first argument being resolved Owner
+	// The callback is expected to return all of the subsribers that WeakOwner contains
+	NIAGARA_API void PostLoadDefinitionsSubscriptions(TWeakObjectPtr<UObject> WeakOwner, FDeferredSyncFunction DeferredSync);
 
 	//~ Begin Pure Virtual Methods
 	virtual const TArray<FParameterDefinitionsSubscription>& GetParameterDefinitionsSubscriptions() const = 0;
@@ -79,8 +83,6 @@ public:
 
 private:
 	FOnSubscribedParameterDefinitionsChanged OnSubscribedParameterDefinitionsChangedDelegate;
-
-	FDelegateHandle OnDeferredSyncAllNameMatchParametersHandle;
 
 private:
 	/** Update the cached change Id of specified Synchronized Subscribed Parameter Definition subscriptions so that they are not marked pending sync. */

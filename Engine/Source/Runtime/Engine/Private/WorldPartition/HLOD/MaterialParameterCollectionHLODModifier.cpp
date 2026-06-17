@@ -25,7 +25,7 @@ void UMaterialParameterCollectionHLODModifier::BeginHLODBuild(const FHLODBuildCo
 	HLODBuildContext = &InHLODBuildContext;
 	if (MPC != nullptr)
 	{
-		if (UMaterialParameterCollectionInstance* Instance = HLODBuildContext->World->GetParameterCollectionInstance(MPC))
+		if (UMaterialParameterCollectionInstance* Instance = HLODBuildContext->BuildWorld->GetParameterCollectionInstance(MPC))
 		{
 			ApplyScalarParameterOverrides(Instance);
 		}
@@ -36,7 +36,7 @@ void UMaterialParameterCollectionHLODModifier::EndHLODBuild(TArray<UActorCompone
 {
 	if (MPC != nullptr)
 	{
-		if (UMaterialParameterCollectionInstance* Instance = HLODBuildContext->World->GetParameterCollectionInstance(MPC))
+		if (UMaterialParameterCollectionInstance* Instance = HLODBuildContext->BuildWorld->GetParameterCollectionInstance(MPC))
 		{
 			RestoreScalarParameterValues(Instance);
 		}

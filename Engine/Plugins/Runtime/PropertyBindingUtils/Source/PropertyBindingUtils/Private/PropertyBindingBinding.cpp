@@ -9,25 +9,24 @@
 FString UE::PropertyBinding::GetDescriptorAndPathAsString(const FPropertyBindingBindableStructDescriptor& InDescriptor
 	, const FPropertyBindingPath& InPath)
 {
-	FStringBuilderBase Result;
+	TStringBuilder<256> Result;
 
-	Result += InDescriptor.ToString();
+	Result << InDescriptor.ToString();
 
 	if (!InPath.IsPathEmpty())
 	{
-		Result += TEXT(" ");
-		Result += InPath.ToString();
+		Result << TEXT(" ");
+		Result << InPath.ToString();
 	}
 
-	return Result.ToString();
+	return FString(Result);
 }
 
 FString FPropertyBindingBinding::ToString() const
 {
-	FStringBuilderBase Result;
-	Result += SourcePropertyPath.ToString();
-	Result += TEXT(" --> ");
-	Result += TargetPropertyPath.ToString();
-
-	return *Result;
+	TStringBuilder<256> Result;
+	Result << SourcePropertyPath.ToString();
+	Result << TEXT(" --> ");
+	Result << TargetPropertyPath.ToString();
+	return FString(Result);
 }

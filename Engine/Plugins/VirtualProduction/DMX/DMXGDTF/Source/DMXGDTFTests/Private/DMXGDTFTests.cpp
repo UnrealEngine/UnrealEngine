@@ -52,8 +52,8 @@ namespace UE::DMX::GDTF
 
 		if (GDTFFilenames.IsEmpty())
 		{
-			UE_LOG(LogDMXGDTFTests, Warning, TEXT("No GDTF files are present in DMXGDTFTests plugin content. Cannot run tests without files."));
-			UE_LOG(LogDMXGDTFTests, Warning, TEXT("Put one or more GDTFs into the content folder of the DMXGDTF plugin to test specific GDTFs."));
+			UE_LOGF(LogDMXGDTFTests, Warning, "No GDTF files are present in DMXGDTFTests plugin content. Cannot run tests without files.");
+			UE_LOGF(LogDMXGDTFTests, Warning, "Put one or more GDTFs into the content folder of the DMXGDTF plugin to test specific GDTFs.");
 		}
 
 		TArray<FDMXGDTFTestFile> Files;
@@ -70,21 +70,21 @@ namespace UE::DMX::GDTF
 
 				if (!FileHandle->Read(Buffer.GetData(), FileSize))
 				{
-					UE_LOG(LogDMXGDTFTests, Warning, TEXT("Cannot open gdtf file '%s', skipping file."), *GDTFFilename);
+					UE_LOGF(LogDMXGDTFTests, Warning, "Cannot open gdtf file '%ls', skipping file.", *GDTFFilename);
 					continue;
 				}
 
 				FDMXZipper Zip;
 				if (!Zip.LoadFromData(Buffer))
 				{
-					UE_LOG(LogDMXGDTFTests, Warning, TEXT("Cannot unzip gdtf '%s', skipping file."), *GDTFFilename);
+					UE_LOGF(LogDMXGDTFTests, Warning, "Cannot unzip gdtf '%ls', skipping file.", *GDTFFilename);
 					continue;
 				}
 
 				TArray64<uint8> DescriptionXmlData;
 				if (!Zip.GetFileContent(TEXT("description.xml"), DescriptionXmlData))
 				{
-					UE_LOG(LogDMXGDTFTests, Warning, TEXT("Cannot find description.xml in gdtf '%s', skipping file."), *GDTFFilename);
+					UE_LOGF(LogDMXGDTFTests, Warning, "Cannot find description.xml in gdtf '%ls', skipping file.", *GDTFFilename);
 					continue;
 				}
 
@@ -94,7 +94,7 @@ namespace UE::DMX::GDTF
 				const TSharedPtr<FXmlFile> XmlFile = MakeShared<FXmlFile>();
 				if (!XmlFile->LoadFile(DescriptionXmlString, EConstructMethod::ConstructFromBuffer))
 				{
-					UE_LOG(LogDMXGDTFTests, Warning, TEXT("Cannot read description.xml in '%s', skipping file."), *GDTFFilename);
+					UE_LOGF(LogDMXGDTFTests, Warning, "Cannot read description.xml in '%ls', skipping file.", *GDTFFilename);
 					continue;
 				}
 
@@ -107,10 +107,10 @@ namespace UE::DMX::GDTF
 
 	void GenerateTarget(TArray<FDMXGDTFTestFile>& InOutFiles)
 	{
-		UE_LOG(LogDMXGDTFTests, Log, TEXT("Parsing GDTF files:"));
+		UE_LOGF(LogDMXGDTFTests, Log, "Parsing GDTF files:");
 		for (FDMXGDTFTestFile& File : InOutFiles)
 		{
-			UE_LOG(LogDMXGDTFTests, Log, TEXT("		* %s"), *File.Filename);
+			UE_LOGF(LogDMXGDTFTests, Log, "		* %ls", *File.Filename);
 
 			UDMXGDTF* GDTF = NewObject<UDMXGDTF>();
 			GDTF->InitializeFromData(File.Data);
@@ -152,7 +152,7 @@ namespace UE::DMX::GDTF
 		CleanTargetString.ParseIntoArray(TargetStringArray, TEXT(","));
 		if (SourceStringArray.Num() != TargetStringArray.Num())
 		{
-			UE_LOG(LogDMXGDTFTests, Warning, TEXT("Number of components in possible vector do not match, source is '%s' but target is '%s'"), *InSourceString, *InTargetString);
+			UE_LOGF(LogDMXGDTFTests, Warning, "Number of components in possible vector do not match, source is '%ls' but target is '%ls'", *InSourceString, *InTargetString);
 			bOutEquals = false;
 			return false;
 		}
@@ -328,16 +328,16 @@ namespace UE::DMX::GDTF
 
 		if (!NodesOnlyPresentInSource.IsEmpty() || !NodesOnlyPresentInTarget.IsEmpty())
 		{
-			UE_LOG(LogDMXGDTFTests, Warning, TEXT("Detected child count mismatch with source node '%s' and target node '%s':"), *SourceNodeTag, *TargetNodeTag);
+			UE_LOGF(LogDMXGDTFTests, Warning, "Detected child count mismatch with source node '%ls' and target node '%ls':", *SourceNodeTag, *TargetNodeTag);
 
 			for (const FXmlNode* PresentInSource : NodesOnlyPresentInSource)
 			{
-				UE_LOG(LogDMXGDTFTests, Warning, TEXT("XML node only present in source:     * %s"), *PresentInSource->GetTag());
+				UE_LOGF(LogDMXGDTFTests, Warning, "XML node only present in source:     * %ls", *PresentInSource->GetTag());
 			}
 
 			for (const FXmlNode* PresentInTarget : NodesOnlyPresentInTarget)
 			{
-				UE_LOG(LogDMXGDTFTests, Warning, TEXT("XML node only present in target:     * %s"), *PresentInTarget->GetTag());
+				UE_LOGF(LogDMXGDTFTests, Warning, "XML node only present in target:     * %ls", *PresentInTarget->GetTag());
 			}
 		}
 	}
@@ -403,7 +403,7 @@ namespace UE::DMX::GDTF
 		check(Source.Filename == Target.Filename && Source.XmlFile.IsValid() && Target.XmlFile.IsValid());
 
 		const FString Filename = Source.Filename;
-		UE_LOG(LogDMXGDTFTests, Log, TEXT("Testing GDTF file %s"), *Filename);
+		UE_LOGF(LogDMXGDTFTests, Log, "Testing GDTF file %ls", *Filename);
 
 		const FXmlNode* SourceRoot = Source.XmlFile->GetRootNode();
 		const FXmlNode* TargetRoot = Target.XmlFile->GetRootNode();
@@ -440,7 +440,7 @@ namespace UE::DMX::GDTF
 						}
 						else
 						{
-							UE_LOG(LogDMXGDTFTests, Warning, TEXT("Cannot find attribute '%s' in target with node '%s'."), *SourceAttribute.GetTag(), *SourceTag);
+							UE_LOGF(LogDMXGDTFTests, Warning, "Cannot find attribute '%ls' in target with node '%ls'.", *SourceAttribute.GetTag(), *SourceTag);
 							return false;
 						}
 					}
@@ -456,14 +456,14 @@ namespace UE::DMX::GDTF
 						{
 							if (!bVectorsEqual)
 							{
-								UE_LOG(LogDMXGDTFTests, Warning, TEXT("Source value is '%s' but target value is '%s' for attribute '%s' in node '%s'."), *SourceAttribute.GetValue(), *(*TargetAttributePtr).GetValue(), *SourceAttribute.GetTag(), *SourceTag);
+								UE_LOGF(LogDMXGDTFTests, Warning, "Source value is '%ls' but target value is '%ls' for attribute '%ls' in node '%ls'.", *SourceAttribute.GetValue(), *(*TargetAttributePtr).GetValue(), *SourceAttribute.GetTag(), *SourceTag);
 								return false;
 							}
 						}
 						else if(!CanOmitDerprecatedAttribute(Source, SourceAttribute) ||
 							!CanOmitAttributeWithDefaultValue(Target, *TargetAttributePtr))
 						{
-							UE_LOG(LogDMXGDTFTests, Warning, TEXT("Source value is '%s' but target value is '%s' for attribute '%s' in node '%s'."), *SourceAttribute.GetValue(), *(*TargetAttributePtr).GetValue(), *SourceAttribute.GetTag(), *SourceTag);
+							UE_LOGF(LogDMXGDTFTests, Warning, "Source value is '%ls' but target value is '%ls' for attribute '%ls' in node '%ls'.", *SourceAttribute.GetValue(), *(*TargetAttributePtr).GetValue(), *SourceAttribute.GetTag(), *SourceTag);
 							return false;
 						}
 					}
@@ -478,7 +478,7 @@ namespace UE::DMX::GDTF
 
 					if (!SourceAttributePtr && !CanOmitAttributeWithDefaultValue(Target, TargetAttribute))
 					{
-						UE_LOG(LogDMXGDTFTests, Warning, TEXT("Cannot find attribute '%s' in source with node '%s'. Maybe node initializer sets the wrong default."), *TargetAttribute.GetTag(), *TargetTag);
+						UE_LOGF(LogDMXGDTFTests, Warning, "Cannot find attribute '%ls' in source with node '%ls'. Maybe node initializer sets the wrong default.", *TargetAttribute.GetTag(), *TargetTag);
 						return false;
 					}
 					// Value mismatch is already tested above

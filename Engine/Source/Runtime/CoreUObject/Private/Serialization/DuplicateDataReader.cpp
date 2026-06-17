@@ -20,7 +20,7 @@
  * @param	InDuplicatedObjects		map of original object to copy of that object
  * @param	InObjectData			object data to read from
  */
-FDuplicateDataReader::FDuplicateDataReader( class FUObjectAnnotationSparse<FDuplicatedObject,false>& InDuplicatedObjects ,const FLargeMemoryData& InObjectData, uint32 InPortFlags, UObject* InDestOuter )
+FDuplicateDataReader::FDuplicateDataReader(FDuplicatedObjectAnnotation& InDuplicatedObjects ,const FLargeMemoryData& InObjectData, uint32 InPortFlags, UObject* InDestOuter )
 	: DuplicatedObjectAnnotation(InDuplicatedObjects)
 	, ObjectData(InObjectData)
 	, Offset(0)
@@ -39,9 +39,14 @@ FDuplicateDataReader::FDuplicateDataReader( class FUObjectAnnotationSparse<FDupl
 #endif // USE_STABLE_LOCALIZATION_KEYS
 }
 
+void FDuplicateDataReader::SetDuplicatedCells(Verse::FDuplicationContext& InDuplicatedCells)
+{
+	DuplicatedCells = &InDuplicatedCells;
+}
+
 void FDuplicateDataReader::SerializeFail()
 {
-	UE_LOG(LogObj, Fatal, TEXT("FDuplicateDataReader Overread. SerializedObject = %s SerializedProperty = %s"), *GetFullNameSafe(FUObjectThreadContext::Get().GetSerializeContext()->SerializedObject), *GetFullNameSafe(GetSerializedProperty()));
+	UE_LOGF(LogObj, Fatal, "FDuplicateDataReader Overread. SerializedObject = %ls SerializedProperty = %ls", *GetFullNameSafe(FUObjectThreadContext::Get().GetSerializeContext()->SerializedObject), *GetFullNameSafe(GetSerializedProperty()));
 }
 
 FArchive& FDuplicateDataReader::operator<<(FName& N)
@@ -74,6 +79,16 @@ FArchive& FDuplicateDataReader::operator<<( UObject*& Object )
 
 	return *this;
 }
+
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+FArchive& FDuplicateDataReader::operator<<( Verse::VCell*& Cell )
+{
+	Verse::VCell* SourceCell = Cell;
+	Serialize(&SourceCell, sizeof(Verse::VCell*));
+	Cell = DuplicatedCells->ReadCellReference(SourceCell);
+	return *this;
+}
+#endif
 
 FArchive& FDuplicateDataReader::operator<<(FObjectPtr& ObjectPtr)
 {

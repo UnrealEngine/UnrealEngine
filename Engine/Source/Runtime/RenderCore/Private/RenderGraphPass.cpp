@@ -3,6 +3,7 @@
 #include "RenderGraphPass.h"
 #include "RenderGraphPrivate.h"
 #include "RenderGraphBuilder.h"
+#include "RenderTracing.h"
 
 FEmptyShaderParameters FRDGSentinelPass::EmptyShaderParameters;
 
@@ -119,7 +120,7 @@ FRHICommandList* FRDGDispatchPassBuilder::CreateCommandList()
 {
 	FRHICommandList* RHICmdList = nullptr;
 	
-	if (RenderPassInfo && Pass->bParallelExecute && GRHISupportsParallelRenderPasses)
+	if (RenderPassInfo && Pass->bParallelExecute && GRHIGlobals.ParallelRenderPasses.Supported)
 	{
 		FRHISubCommandList* SubCmdList = new FRHISubCommandList(Pass->GetGPUMask(), RenderPassInfo);
 		SubCmdList->SwitchPipeline(Pass->GetPipeline());
@@ -149,7 +150,17 @@ FRHICommandList* FRDGDispatchPassBuilder::CreateCommandList()
 	
 	RHICmdList->SetStaticUniformBuffers(StaticUniformBuffers);
 
+	IF_RENDER_TRACING_ENABLED(RenderTracing::AddDispatchPassCommandList(*Pass, *RHICmdList));
+
 	return RHICmdList;
+}
+
+void FRDGDispatchPassBuilder::AddPrerequisite(const UE::Tasks::FTask& Task)
+{
+	if (Task.IsValid())
+	{
+		Prerequisites.Add(Task);
+	}
 }
 
 void FRDGDispatchPassBuilder::Finish()
@@ -157,6 +168,7 @@ void FRDGDispatchPassBuilder::Finish()
 	// With serial execution the pass commands are embedded in the immediate command list instead.
 	if (!Pass->bParallelExecute)
 	{
+		IF_RENDER_TRACING_ENABLED(RenderTracing::EndExecuteDispatchPass(*Pass, nullptr));
 		Pass->CommandListsEvent.Trigger();
 		return;
 	}
@@ -196,6 +208,8 @@ void FRDGDispatchPassBuilder::Finish()
 	
 	FRDGBuilder::ExecutePassEpilogue(*RHICmdList, Pass);
 	FRDGBuilder::PopPreScopes(*RHICmdList, Pass);
+
+	IF_RENDER_TRACING_ENABLED(RenderTracing::EndExecuteDispatchPass(*Pass, RHICmdList));
 
 	RHICmdList->FinishRecording();
 }
@@ -274,7 +288,7 @@ void FRDGBarrierBatchBegin::Submit(FRHIComputeCommandList& RHICmdList, ERHIPipel
 	}
 
 #if RDG_STATS
-	GRDGStatTransitionBatchCount++;
+	GRDGStatTransitionBatchCount.fetch_add(1, std::memory_order_relaxed);
 #endif
 }
 

@@ -5,50 +5,105 @@
 =============================================================================*/
 
 #include "SceneHitProxyRendering.h"
-#include "Engine/Engine.h"
-#include "RendererInterface.h"
+#include "CoreMinimal.h"
 #include "BatchedElements.h"
-#include "Materials/Material.h"
-#include "PostProcess/SceneRenderTargets.h"
-#include "MaterialShaderType.h"
-#include "MeshMaterialShader.h"
-#include "ShaderBaseClasses.h"
-#include "SceneRendering.h"
+#include "ClearQuad.h"
+#include "Containers/ArrayView.h"
+#include "Containers/IndirectArray.h"
+#include "Containers/SparseSet.h"
+#include "Containers/StaticArray.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "DeferredShadingRenderer.h"
-#include "ScenePrivate.h"
-#include "DynamicPrimitiveDrawing.h"
-#include "ClearQuad.h"
-#include "VisualizeTexture.h"
-#include "MeshPassProcessor.inl"
-#include "GPUScene.h"
-#include "Rendering/ColorVertexBuffer.h"
-#include "Rendering/NaniteResources.h"
-#include "Rendering/NaniteStreamingManager.h"
-#include "ShaderPrint.h"
+#include "Engine/Engine.h"
+#include "Engine/EngineTypes.h"
+#include "Experimental/ConcurrentLinearAllocator.h"
 #include "FXSystem.h"
-#include "GPUSortManager.h"
-#include "VT/VirtualTextureSystem.h"
-#include "SceneRenderingUtils.h"
-#include "InstanceCulling/InstanceCullingManager.h"
+#include "GlobalRenderResources.h"
+#include "GlobalShader.h"
 #include "GPUMessaging.h"
+#include "GPUScene.h"
+#include "GPUSortManager.h"
 #include "HairStrands/HairStrandsData.h"
-#include "SimpleMeshDrawCommandPass.h"
-#include "StaticMeshSceneProxy.h"
-#include "PixelShaderUtils.h"
-#include "ViewData.h"
-#include "GPUSkinCache.h"
+#include "HitProxies.h"
+#include "InstanceCulling/InstanceCullingContext.h"
+#include "InstanceCulling/InstanceCullingManager.h"
+#include "Logging/LogMacros.h"
+#include "Lumen/LumenSceneData.h"
 #include "MaterialCache/MaterialCacheTagProvider.h"
+#include "MaterialDomain.h"
+#include "Materials/Material.h"
+#include "Materials/MaterialRenderProxy.h"
+#include "MaterialShader.h"
+#include "MaterialShaderType.h"
+#include "MaterialShared.h"
+#include "Math/Color.h"
+#include "MeshBatch.h"
+#include "MeshDrawCommands.h"
+#include "MeshDrawShaderBindings.h"
+#include "MeshMaterialShader.h"
+#include "MeshMaterialShaderType.h"
+#include "MeshPassProcessor.h"
+#include "MeshPassProcessor.inl"
+#include "Nanite/NaniteCullRaster.h"
+#include "Nanite/NaniteEditor.h"
+#include "Nanite/NaniteShared.h"
+#include "Nanite/NaniteVisibility.h"
+#include "PixelShaderUtils.h"
+#include "PostProcess/LensDistortion.h"
+#include "PrimitiveSceneInfo.h"
+#include "PrimitiveSceneProxy.h"
+#include "RendererInterface.h"
+#include "RenderGraphBuilder.h"
+#include "RenderGraphUtils.h"
+#include "Rendering/ColorVertexBuffer.h"
+#include "Rendering/NaniteStreamingManager.h"
+#include "RHI.h"
+#include "RHICommandList.h"
+#include "RHIResources.h"
+#include "RHIStaticStates.h"
+#include "SceneExtensions.h"
+#include "SceneInterface.h"
+#include "SceneManagement.h"
+#include "ScenePrivate.h"
+#include "SceneRendering.h"
+#include "SceneRenderTargetParameters.h"
+#include "SceneTextures.h"
+#include "SceneTexturesConfig.h"
+#include "SceneUniformBuffer.h"
+#include "SceneUtils.h"
+#include "SceneView.h"
+#include "SceneVisibility.h"
+#include "ScreenPass.h"
+#include "Shader.h"
+#include "Shader.h"
+#include "ShaderParameterMacros.h"
+#include "ShaderParameterStruct.h"
+#include "ShaderPrint.h"
+#include "SimpleMeshDrawCommandPass.h"
+#include "Stats/Stats.h"
+#include "SystemTextures.h"
+#include "VertexFactory.h"
+#include "ViewData.h"
+#include "VT/VirtualTextureSystem.h"
+
+static bool RequiresEditorPermutations(const FMeshMaterialShaderPermutationParameters& Parameters)
+{
+	const bool bSupportEditor = EnumHasAllFlags(Parameters.Flags, EShaderPermutationFlags::HasEditorOnlyData);
+	const bool bSupportCookedEditor = IsPCPlatform(Parameters.Platform) && !IsMobilePlatform(Parameters.Platform);
+	return bSupportEditor || bSupportCookedEditor;
+}
 
 class FHitProxyShaderElementData : public FMeshMaterialShaderElementData
 {
 public:
-	FHitProxyShaderElementData(FHitProxyId InBatchHitProxyId)
+	FHitProxyShaderElementData(FHitProxyId InBatchHitProxyId, bool bInEditorSelectionPass = false)
 		: BatchHitProxyId(InBatchHitProxyId)
+		, bEditorSelectionPass(bInEditorSelectionPass)
 	{
 	}
 
 	FHitProxyId BatchHitProxyId;
+	bool bEditorSelectionPass; // When true, BatchHitProxyId is treated as OverlayColor
 };
 
 /**
@@ -61,8 +116,9 @@ class FHitProxyVS : public FMeshMaterialShader
 public:
 	static bool ShouldCompilePermutation(const FMeshMaterialShaderPermutationParameters& Parameters)
 	{
-		// Only compile the hit proxy vertex shader on desktop editor platforms
-		return IsPCPlatform(Parameters.Platform)// && EnumHasAllFlags(Parameters.Flags, EShaderPermutationFlags::HasEditorOnlyData)
+
+		// Only compile the hit proxy vertex shader on desktop platforms
+		return RequiresEditorPermutations(Parameters)
 			// and only compile for the default material or materials that are masked.
 			&& (Parameters.MaterialParameters.bIsSpecialEngineMaterial ||
 				!Parameters.MaterialParameters.bWritesEveryPixel ||
@@ -117,8 +173,8 @@ public:
 
 	static bool ShouldCompilePermutation(const FMeshMaterialShaderPermutationParameters& Parameters)
 	{
-		// Only compile the hit proxy vertex shader on desktop editor platforms
-		return IsPCPlatform(Parameters.Platform)// && EnumHasAllFlags(Parameters.Flags, EShaderPermutationFlags::HasEditorOnlyData)
+		// Only compile the hit proxy vertex shader on editor platforms
+		return RequiresEditorPermutations(Parameters)
 			// and only compile for default materials or materials that are masked.
 			&& (Parameters.MaterialParameters.bIsSpecialEngineMaterial ||
 				!Parameters.MaterialParameters.bWritesEveryPixel ||
@@ -131,6 +187,7 @@ public:
 		FMeshMaterialShader(Initializer)
 	{
 		HitProxyId.Bind(Initializer.ParameterMap,TEXT("HitProxyId"), SPF_Optional); // There is no way to guarantee that this parameter will be preserved in a material that kill()s all fragments as the optimiser can remove the global - this happens in various projects.
+		WriteInstanceHitProxyId.Bind(Initializer.ParameterMap, TEXT("WriteInstanceHitProxyId"), SPF_Optional);
 	}
 
 	FHitProxyPS() {}
@@ -148,29 +205,37 @@ public:
 
 		FHitProxyId hitProxyId = ShaderElementData.BatchHitProxyId;
 
+		// In the editor-selection pass, HitProxyId is actually the primitive's OverlayColor and must pass through untouched.
+		if (!ShaderElementData.bEditorSelectionPass)
+		{
 #if WITH_EDITOR
-		if (PrimitiveSceneProxy && PrimitiveSceneProxy->GetCustomHitProxyIdBuffer())
-		{
-			hitProxyId = FColor(0);
-		}
-		else 
+			if (PrimitiveSceneProxy && PrimitiveSceneProxy->GetCustomHitProxyIdBuffer())
+			{
+				hitProxyId = FColor(0);
+			}
+			else
 #endif
-		if (PrimitiveSceneProxy && ShaderElementData.BatchHitProxyId == FHitProxyId())
-		{
-			hitProxyId = PrimitiveSceneProxy->GetPrimitiveSceneInfo()->DefaultDynamicHitProxyId;
-		}
+			if (PrimitiveSceneProxy && ShaderElementData.BatchHitProxyId == FHitProxyId())
+			{
+				hitProxyId = PrimitiveSceneProxy->GetPrimitiveSceneInfo()->DefaultDynamicHitProxyId;
+			}
 
-		// Per-instance hitproxies are supplied by the vertex factory.
-		if (PrimitiveSceneProxy && PrimitiveSceneProxy->HasPerInstanceHitProxies())
-		{
-			hitProxyId = FColor(0);
+			// Per-instance hitproxies are supplied by the vertex factory.
+			if (PrimitiveSceneProxy && PrimitiveSceneProxy->HasPerInstanceHitProxies())
+			{
+				hitProxyId = FColor(0);
+			}
 		}
 
 		ShaderBindings.Add(HitProxyId, hitProxyId.GetColor().ReinterpretAsLinear());
+
+		// This prevents the per-instance hit proxy ID from being added to the output when we're writing overlay color
+		ShaderBindings.Add(WriteInstanceHitProxyId, ShaderElementData.bEditorSelectionPass ? 0.0f : 1.0f);
 	}
 
 private:
 	LAYOUT_FIELD(FShaderParameter, HitProxyId)
+	LAYOUT_FIELD(FShaderParameter, WriteInstanceHitProxyId)
 };
 
 IMPLEMENT_MATERIAL_SHADER_TYPE(,FHitProxyPS,TEXT("/Engine/Private/HitProxyPixelShader.usf"),TEXT("Main"),SF_Pixel);
@@ -306,7 +371,7 @@ static void DoRenderHitProxies(
 				RHICmdList.SetViewport(View.ViewRect.Min.X, View.ViewRect.Min.Y, 0.0f, View.ViewRect.Max.X, View.ViewRect.Max.Y, 1.0f);
 				DrawClearQuad(RHICmdList, true, FLinearColor::White, false, 0, false, 0, HitProxyTextureExtent, FIntRect());
 				// Clear the depth buffer for each DPG.
-				DrawClearQuad(RHICmdList, false, FLinearColor(), true, (float)ERHIZBuffer::FarPlane, true, 0, HitProxyTextureExtent, FIntRect());
+				DrawClearQuad(RHICmdList, false, FLinearColor(), true, 0.f, true, 0, HitProxyTextureExtent, FIntRect());
 			}
 		});
 	}
@@ -718,11 +783,12 @@ void FDeferredShadingSceneRenderer::RenderHitProxies(FRDGBuilder& GraphBuilder, 
 		Nanite::FSharedContext SharedContext{};
 		SharedContext.FeatureLevel = Scene->GetFeatureLevel();
 		SharedContext.ShaderMap = GetGlobalShaderMap(SharedContext.FeatureLevel);
-		SharedContext.Pipeline = Nanite::EPipeline::HitProxy;
+		SharedContext.Pipeline = Nanite::ERasterPipeline::HitProxy;
 
 		FIntRect HitProxyTextureRect(0, 0, HitProxyTextureSize.X, HitProxyTextureSize.Y);
 
-		Nanite::FRasterContext RasterContext = Nanite::InitRasterContext(GraphBuilder, SharedContext, ViewFamily, HitProxyTextureSize, HitProxyTextureRect);
+		const Nanite::FRasterContextInitParams RasterInitParams { .TextureSize = HitProxyTextureSize, .TextureRect = HitProxyTextureRect };
+		Nanite::FRasterContext RasterContext = Nanite::InitRasterContext(GraphBuilder, SharedContext, ViewFamily, RasterInitParams);
 
 		Nanite::FConfiguration CullingConfig = {0};
 
@@ -1021,7 +1087,7 @@ bool FEditorSelectionMeshProcessor::Process(
 	PassDrawRenderState.SetStencilRef(StencilRef);
 
 	const FHitProxyId OverlayColor = PrimitiveSceneProxy->GetOverlayColor();
-	FHitProxyShaderElementData ShaderElementData(OverlayColor);
+	FHitProxyShaderElementData ShaderElementData(OverlayColor, /*bEditorSelectionPass =*/ true);
 	ShaderElementData.InitializeMeshMaterialData(ViewIfDynamicMeshCommand, PrimitiveSceneProxy, MeshBatch, StaticMeshId, false);
 
 	const FMeshDrawCommandSortKey SortKey = CalculateMeshStaticSortKey(HitProxyPassShaders.VertexShader, HitProxyPassShaders.PixelShader);
@@ -1054,7 +1120,15 @@ int32 FEditorSelectionMeshProcessor::GetStencilValue(const FSceneView* View, con
 	static constexpr int UniqueIdBits = BitsAvailable - ColorBits;
 	static constexpr int MaxColor = (1 << ColorBits);
 	static constexpr int MaxUniqueId = (1 << UniqueIdBits);
-	
+
+	// Keep Selection Outline color index (0) just for selection.
+	// It is handled differently by EncodeSelectionStencilValue lambda below.
+	// Using 0 index for other colors might have the function generate the same stencil value for different elements,
+	// preventing the shader from distinguishing them as separate objects.
+	static constexpr int SelectionOutlineColorIndex = 0; // See FSceneView::SelectionOutlineColor
+	static constexpr int SubduedSelectionOutlineColorIndex = 1; // See FSceneView::SubduedSelectionOutlineColor
+	static constexpr int PreselectionOutlineColorIndex = SubduedSelectionOutlineColorIndex;
+
 	auto EncodeSelectionStencilValue = [](int32 ColorIndex, int32 UniqueId) -> int32
 	{
 		uint8 Bits = 0;
@@ -1094,13 +1168,19 @@ int32 FEditorSelectionMeshProcessor::GetStencilValue(const FSceneView* View, con
 	else if (PrimitiveSceneProxy->IsParentSelected())
 	{
 		int Color = PrimitiveSceneProxy->GetSelectionOutlineColorIndex();
-		if (bActorSelectionColorIsSubdued && (Color == 0))
+		if (bActorSelectionColorIsSubdued && (Color == SelectionOutlineColorIndex))
 		{
-			Color = 1;
+			Color = SubduedSelectionOutlineColorIndex;
 		}
 		const int UniqueId = ActorNameToStencilIndex.Num();
 
 		StencilValue = EncodeSelectionStencilValue(Color, UniqueId);
+		ActorNameToStencilIndex.Add(PrimitiveSceneProxy->GetOwnerName(), StencilValue);
+	}
+	else if (PrimitiveSceneProxy->IsHovered())
+	{
+		const int UniqueId = ActorNameToStencilIndex.Num();
+		StencilValue = EncodeSelectionStencilValue(PreselectionOutlineColorIndex, UniqueId);
 		ActorNameToStencilIndex.Add(PrimitiveSceneProxy->GetOwnerName(), StencilValue);
 	}
 

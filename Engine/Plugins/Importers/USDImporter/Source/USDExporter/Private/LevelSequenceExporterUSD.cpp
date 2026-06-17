@@ -4,6 +4,7 @@
 
 #include "LevelExporterUSDOptions.h"
 #include "LevelSequenceExporterUSDOptions.h"
+#include "USDSetUtils.h"
 #include "UnrealUSDWrapper.h"
 #include "USDClassesModule.h"
 #include "USDConversionUtils.h"
@@ -29,6 +30,7 @@
 #include "CameraRig_Rail.h"
 #include "Compilation/MovieSceneCompiledDataManager.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Components/SpotLightComponent.h"
 #include "Editor.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/SphereReflectionCapture.h"
@@ -759,7 +761,7 @@ namespace UE::LevelSequenceExporterUSD::Private
 		const UMovieSceneAudioTrack& AudioTrack,
 		const FMovieSceneSequenceTransform& SequenceTransform,
 		UE::FUsdPrim& Prim,
-		TMap<FString, int32>& AudioTracksPerPrim
+		UsdUtils::TCaseSensitiveStringMap<int32>& AudioTracksPerPrim
 	)
 	{
 		FString PrimPath = Prim.GetPrimPath().GetString();
@@ -1105,7 +1107,16 @@ namespace UE::LevelSequenceExporterUSD::Private
 
 				// We will define a prim here so that we can apply schemas and use the shortcut CreateXAttribute functions,
 				// and not have to worry about attribute names and types. Later on we will convert these prims back into just 'overs' though
-				return UsdStage.DefinePrim(UE::FSdfPath{*PrimPath}, *SchemaName);
+				UE::FUsdPrim Prim = UsdStage.DefinePrim(UE::FSdfPath{*PrimPath}, *SchemaName);
+
+				// For the spot light case we also have to author our API schema here, or else our property bakers will fail to see this
+				// as a valid prim for a spot light
+				if (Prim && Component.IsA<USpotLightComponent>())
+				{
+					Prim.ApplyAPI(TEXT("ShapingAPI"));
+				}
+
+				return Prim;
 			};
 
 			UE::FUsdPrim Prim = GetPrimForComponent(*BoundComponent, &PrimPath);
@@ -1179,7 +1190,7 @@ namespace UE::LevelSequenceExporterUSD::Private
 				}
 			}
 
-			TMap<FString, int32> AudioTracksPerPrim;
+			UsdUtils::TCaseSensitiveStringMap<int32> AudioTracksPerPrim;
 			if (const FMovieSceneBinding* Binding = MovieScene->FindBinding(InstanceKey.Key))
 			{
 				for (const UMovieSceneTrack* Track : Binding->GetTracks())

@@ -30,6 +30,13 @@ struct FMovieScenePossessable;
 
 DECLARE_LOG_CATEGORY_EXTERN(LogLevelSequenceEditor, Log, All);
 
+DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnLevelSequenceGlobalTimeChanged);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnLevelSequencePlayEvent);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnLevelSequenceStopEvent);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnLevelSequenceRecordEvent);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnLevelSequenceBeginScrubbingEvent);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnLevelSequenceEndScrubbingEvent);
+
 class ACineCameraActor;
 class FExtender;
 class FMenuBuilder;
@@ -43,6 +50,7 @@ class USequencerCurveEditorObject;
 class UMovieSceneCustomBinding;
 class IMenu;
 class UMovieSceneTrackRowMetadataHelper;
+class SWidget;
 
 USTRUCT(BlueprintType)
 struct FMovieSceneScriptingParams
@@ -82,6 +90,9 @@ public:
 	// List of locator info for a particular binding
 	UPROPERTY(EditAnywhere, Category = "Binding Properties")
 	TArray<FMovieSceneBindingPropertyInfo> Bindings;
+
+	// The Sequencer that the Bindings are sourced from
+	TWeakPtr<ISequencer> Sequencer;
 };
 
 /**
@@ -109,6 +120,30 @@ public:
 	/** Retrieve the curve editor */
 	UFUNCTION(BlueprintPure, Category = "Level Sequence Editor")
 	UE_API USequencerCurveEditorObject* GetCurveEditor();
+
+	/** Called when the global time changes in the active sequencer */
+	UPROPERTY(BlueprintAssignable, Category = "Level Sequence Editor")
+	FOnLevelSequenceGlobalTimeChanged OnGlobalTimeChanged;
+
+	/** Called when the active sequencer begins playing */
+	UPROPERTY(BlueprintAssignable, Category = "Level Sequence Editor")
+	FOnLevelSequencePlayEvent OnPlayEvent;
+
+	/** Called when the active sequencer stops playing */
+	UPROPERTY(BlueprintAssignable, Category = "Level Sequence Editor")
+	FOnLevelSequenceStopEvent OnStopEvent;
+
+	/** Called when the active sequencer toggles recording */
+	UPROPERTY(BlueprintAssignable, Category = "Level Sequence Editor")
+	FOnLevelSequenceRecordEvent OnRecordEvent;
+
+	/** Called when the user begins scrubbing in the active sequencer */
+	UPROPERTY(BlueprintAssignable, Category = "Level Sequence Editor")
+	FOnLevelSequenceBeginScrubbingEvent OnBeginScrubbingEvent;
+
+	/** Called when the user ends scrubbing in the active sequencer */
+	UPROPERTY(BlueprintAssignable, Category = "Level Sequence Editor")
+	FOnLevelSequenceEndScrubbingEvent OnEndScrubbingEvent;
 
 	/** Add existing actors to Sequencer. Tracks will be automatically added based on default track settings. */
 	UFUNCTION(BlueprintCallable, Category = "Level Sequence Editor")
@@ -293,7 +328,7 @@ private:
 	};
 
 	UPROPERTY()
-	TObjectPtr<UMovieSceneBindingPropertyInfoList> BindingPropertyInfoList = nullptr;
+	TArray<TObjectPtr<UMovieSceneBindingPropertyInfoList>> BindingPropertyInfoLists;
 
 	UPROPERTY()
 	TArray<TObjectPtr<UMovieSceneTrackRowMetadataHelper>> TrackRowMetadataHelperList;
@@ -304,24 +339,13 @@ private:
 
 	UE_API void AddBindingDetailCustomizations(TSharedRef<IDetailsView> DetailsView, TSharedPtr<ISequencer> ActiveSequencer, FGuid BindingGuid);
 	UE_API void AddTrackRowMetadataCustomizations(TSharedRef<IDetailsView> DetailsView, TSharedPtr<ISequencer> ActiveSequencer, UMovieSceneSequence* Sequence);
-	UE_API void OnBindingPropertyMenuBeingDestroyed(const TSharedRef<IMenu>& Menu, TSharedRef<IDetailsView> DetailsView);
 	UE_API void OnTrackRowMetadataMenuBeingDestroyed(const TSharedRef<IMenu>& Menu, TSharedRef<IDetailsView> DetailsView);
 
 	UE_API TSharedPtr<ISequencer> GetActiveSequencer();
 	
-	UE_API void SnapSectionsToTimelineUsingSourceTimecodeInternal();
-	UE_API void SyncSectionsUsingSourceTimecodeInternal();
-	UE_API void AddActorsToBindingInternal();
-	UE_API void ReplaceBindingWithActorsInternal();
-	UE_API void RemoveActorsFromBindingInternal();
-	UE_API void RemoveAllBindingsInternal();
-	UE_API void RemoveInvalidBindingsInternal();
 	UE_API void RebindComponentInternal(const FName& ComponentName);
 
-	UE_API void AddAssignActorMenu(FMenuBuilder& MenuBuilder);
 	UE_API void AddBindingPropertiesMenu(FMenuBuilder& MenuBuilder);
-	UE_API void AddConvertBindingsMenu(FMenuBuilder& MenuBuilder);
-
 	
 	UE_API void FillDirectorBlueprintBindingSubMenu(FMenuBuilder& MenuBuilder, TSharedRef<ISequencer> Sequencer, const TArray<FSequencerChangeBindingInfo>& BindingsToChange, bool bConvert, TFunction<void()> OnBindingChanged, const TSubclassOf<UMovieSceneCustomBinding>& CustomBindingType);
 	UE_API void PopulateQuickBindSubMenu(FMenuBuilder& MenuBuilder, TSharedRef<ISequencer> Sequencer, const TArray<FSequencerChangeBindingInfo>& BindingsToChange, bool bConvert, TFunction<void()> OnBindingChanged, const TSubclassOf<UMovieSceneCustomBinding>& CustomBindingType);
@@ -333,21 +357,47 @@ private:
 
 	UE_API void AddTrackRowMetadataMenu(FMenuBuilder& MenuBuilder);
 public:
-	UE_API void AddBindingPropertiesSidebar(FMenuBuilder& MenuBuilder); 
-	
+	UE_API void AddBindingPropertiesSidebar(FMenuBuilder& MenuBuilder);
+
+	UE_API TSharedRef<SWidget> BuildBindingPropertiesDetailsWidget(TSharedRef<ISequencer> Sequencer);
+	UE_API void RefreshBindingDetails(TSharedRef<ISequencer> Sequencer, IDetailsView* DetailsView, FGuid ObjectBindingID);
+
 	/* Creates a menu for changing or converting a binding type. If bConvert is true, it will only show types that state they are able to be converted to from the passed in bindings
 	and will attempt to convert them. If bConvert is false, it will change the binding type and reset to a default binding of that type.*/
 	UE_API void AddChangeBindingTypeMenu(FMenuBuilder& MenuBuilder, TSharedRef<ISequencer> Sequencer, const TArray<FSequencerChangeBindingInfo>& BindingsToChange, bool bConvert, TFunction<void()> OnBindingChanged);
 
+	/** Add the default movie scene tracks for the given actor to its binding in the sequencer's focused sequence. */
+	UE_API void AddDefaultTracksForActor(TSharedRef<ISequencer> InSequencer, AActor& Actor, const FGuid Binding);
+
 private:
-	UE_API void OnFinishedChangingLocators(const FPropertyChangedEvent& PropertyChangedEvent, TSharedRef<IDetailsView> DetailsView, FGuid ObjectBindingID);
+	void OnFinishedChangingLocators(const FPropertyChangedEvent& PropertyChangedEvent, TWeakPtr<ISequencer> WeakSequencer, TSharedRef<IDetailsView> DetailsView, FGuid ObjectBindingID);
 
 	UE_API void OnFinishedChangingTrackRowMetadata(const FPropertyChangedEvent& PropertyChangedEvent, TSharedRef<IDetailsView> DetailsView);
 
 	UE_API void GetRebindComponentNames(TArray<FName>& OutComponentNames);
 	UE_API void RebindComponentMenu(FMenuBuilder& MenuBuilder);
 
-	UE_API bool IsSelectedBindingRootPossessable();
+	UMovieSceneBindingPropertyInfoList* GetBindingPropertyInfoList(TSharedRef<ISequencer> Sequencer);
+
+	UE_API void CreatePlaybackDelegates(TSharedRef<ISequencer> InSequencer);
+
+	void HandleGlobalTimeChanged();
+	void HandlePlayEvent();
+	void HandleStopEvent();
+	void HandleRecordEvent();
+	void HandleBeginScrubbingEvent();
+	void HandleEndScrubbingEvent();
+
+	struct FSequencerPlaybackDelegateHandles
+	{
+		FDelegateHandle GlobalTimeChanged;
+		FDelegateHandle PlayEvent;
+		FDelegateHandle StopEvent;
+		FDelegateHandle RecordEvent;
+		FDelegateHandle BeginScrubbing;
+		FDelegateHandle EndScrubbing;
+	};
+	TMap<TWeakPtr<ISequencer>, FSequencerPlaybackDelegateHandles> SequencerPlaybackDelegateHandles;
 
 	FDelegateHandle OnSequencerCreatedHandle;
 
@@ -360,13 +410,6 @@ private:
 	UPROPERTY()
 	TArray<TObjectPtr<USequencerCurveEditorObject>> CurveEditorArray;
 
-	TSharedPtr<FUICommandList> CommandList;
-
-	TSharedPtr<FExtender> TransformMenuExtender;
-	TSharedPtr<FExtender> FixActorReferencesMenuExtender;
-
-	TSharedPtr<FExtender> AssignActorMenuExtender;
-	TSharedPtr<FExtender> BindingPropertiesMenuExtender;
 	TSharedPtr<FExtender> RebindComponentMenuExtender;
 	TSharedPtr<FExtender> SidebarMenuExtender;
 

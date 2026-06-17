@@ -160,6 +160,25 @@ void FGizmoElementMeshRenderStateAttributes::Update(FGizmoElementMeshRenderState
 
 FLinearColor FGizmoElementLineRenderStateAttributes::GetLineColor(EGizmoElementInteractionState InteractionState)
 {
+	return GetLineColorInternal(InteractionState);
+}
+
+FLinearColor FGizmoElementLineRenderStateAttributes::GetLineColor(EGizmoElementInteractionState InteractionState) const
+{
+	return GetLineColorInternal(InteractionState);
+}
+
+void FGizmoElementLineRenderStateAttributes::Update(FGizmoElementLineRenderStateAttributes& InChildAttributes)
+{
+	LineColor.UpdateState(InChildAttributes.LineColor);
+	HoverLineColor.UpdateState(InChildAttributes.HoverLineColor);
+	InteractLineColor.UpdateState(InChildAttributes.InteractLineColor);
+	SelectLineColor.UpdateState(InChildAttributes.SelectLineColor);
+	SubdueLineColor.UpdateState(InChildAttributes.SubdueLineColor);
+}
+
+FLinearColor FGizmoElementLineRenderStateAttributes::GetLineColorInternal(EGizmoElementInteractionState InteractionState) const
+{
 	switch (InteractionState)
 	{
 	case EGizmoElementInteractionState::Hovering:
@@ -179,13 +198,4 @@ FLinearColor FGizmoElementLineRenderStateAttributes::GetLineColor(EGizmoElementI
 	}
 
 	return LineColor.GetColor();
-}
-
-void FGizmoElementLineRenderStateAttributes::Update(FGizmoElementLineRenderStateAttributes& InChildAttributes)
-{
-	LineColor.UpdateState(InChildAttributes.LineColor);
-	HoverLineColor.UpdateState(InChildAttributes.HoverLineColor);
-	InteractLineColor.UpdateState(InChildAttributes.InteractLineColor);
-	SelectLineColor.UpdateState(InChildAttributes.SelectLineColor);
-	SubdueLineColor.UpdateState(InChildAttributes.SubdueLineColor);
 }

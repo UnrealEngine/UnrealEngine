@@ -45,7 +45,7 @@ public:
 	 */
 	SLATE_API FMultiBoxBuilder( const EMultiBoxType InType, FMultiBoxCustomization InCustomization, const bool bInShouldCloseWindowAfterMenuSelection, const TSharedPtr< const FUICommandList >& InCommandList, TSharedPtr<FExtender> InExtender = TSharedPtr<FExtender>(), FName InTutorialHighlightName = NAME_None, FName InMenuName = NAME_None );
 
-	virtual ~FMultiBoxBuilder() {}
+	virtual ~FMultiBoxBuilder() = default;
 
 	/**
 	 * Adds an editable text entry
@@ -650,7 +650,7 @@ public:
 	 * @param	InUserInterfaceActionType	Optional user interface action type to use if a command isn't bound. If a command is bound, we use the action type associated with the command instead.
 	 * @param	InResizeParams			Optional resize parameters to control how this entry behaves during toolbar resizing.
 	 */
-	SLATE_API void AddComboButton(
+	SLATE_API TSharedPtr<class FToolBarComboButtonBlock> AddComboButton(
 		const FUIAction& InAction,
 		const FOnGetContent& InMenuContentGenerator,
 		const TAttribute<FText>& InLabelOverride = TAttribute<FText>(),

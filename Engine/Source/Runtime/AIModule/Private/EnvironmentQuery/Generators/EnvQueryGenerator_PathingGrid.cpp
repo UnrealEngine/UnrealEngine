@@ -53,7 +53,7 @@ void UEnvQueryGenerator_PathingGrid::ProjectAndFilterNavPoints(TArray<FNavLocati
 	FSharedConstNavQueryFilter NavQueryFilter = NavigationFilter ? UNavigationQueryFilter::GetQueryFilter(*NavMeshData, DataOwner, NavigationFilter) : NavMeshData->GetDefaultQueryFilter();
 	if (!NavQueryFilter.IsValid())
 	{
-		UE_LOG(LogEQS, Error, TEXT("%s (%d:%s) can't obtain navigation filter! NavData:%s FilterClass:%s"),
+		UE_LOGF(LogEQS, Error, "%ls (%d:%ls) can't obtain navigation filter! NavData:%ls FilterClass:%ls",
 			*QueryInstance.QueryName, QueryInstance.OptionIndex, *OptionName,
 			*GetNameSafe(NavMeshData), *GetNameSafe(NavigationFilter.Get()));
 		return;

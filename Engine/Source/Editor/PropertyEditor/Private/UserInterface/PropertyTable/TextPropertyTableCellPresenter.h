@@ -16,7 +16,7 @@ public:
 
 	FTextPropertyTableCellPresenter( const TSharedRef< class FPropertyEditor >& InPropertyEditor, const TSharedRef< class IPropertyTableUtilities >& InPropertyUtilities, FSlateFontInfo InFont = FAppStyle::GetFontStyle( PropertyTableConstants::NormalFontStyle ), const TSharedPtr< IPropertyTableCell >& InCell = nullptr );
 
-	virtual ~FTextPropertyTableCellPresenter() {}
+	virtual ~FTextPropertyTableCellPresenter() = default;
 
 	virtual TSharedRef< class SWidget > ConstructDisplayWidget() override;
 

@@ -19,7 +19,7 @@ namespace Chaos
 	{
 	public:
 
-		virtual ~IBufferResource() {}
+		virtual ~IBufferResource() = default;
 
 		virtual EMultiBufferMode GetBufferMode() = 0;
 		virtual ResourceType* AccessProducerBuffer() = 0;
@@ -42,7 +42,7 @@ namespace Chaos
 	public:
 
 		FSingleBuffer() {}
-		virtual ~FSingleBuffer() {}
+		virtual ~FSingleBuffer() = default;
 
 		virtual EMultiBufferMode GetBufferMode() override { return EMultiBufferMode::Single; }
 		virtual ResourceType* AccessProducerBuffer() override { return &Data; }
@@ -69,7 +69,7 @@ namespace Chaos
 		    : Data_Producer(&Data1)
 		    , Data_Consumer(&Data2)
 		{}
-		virtual ~FDoubleBuffer() {}
+		virtual ~FDoubleBuffer() = default;
 
 		virtual EMultiBufferMode GetBufferMode() override { return EMultiBufferMode::Double; }
 		virtual ResourceType* AccessProducerBuffer() override { return Data_Producer; }
@@ -112,7 +112,7 @@ namespace Chaos
 		    , ReadIndex(0)
 		{
 		}
-		virtual ~FTripleBuffer() {}
+		virtual ~FTripleBuffer() = default;
 
 		virtual EMultiBufferMode GetBufferMode() override { return EMultiBufferMode::Triple; }
 		virtual ResourceType* AccessProducerBuffer() override { return &Data[GetWriteIndex()]; }

@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "CurveEditorZoomScaleConfig.h"
 #include "Filters/SequencerFilterBarConfig.h"
+#include "Filters/SequencerFilterAreaConfig.h"
 #include "Misc/SequencerThumbnailCaptureSettings.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/Object.h"
@@ -15,6 +16,7 @@
 
 #define UE_API SEQUENCER_API
 
+class ISequencer;
 struct FPropertyChangedEvent;
 enum class EAutoChangeMode : uint8;
 enum class EAllowEditsMode : uint8;
@@ -57,6 +59,16 @@ enum ESequencerLoopMode : int
 
 	/** Loop Selection Range. */
 	SLM_LoopSelectionRange UMETA(DisplayName="Loop Selection Range"),
+};
+
+UENUM()
+enum ESequencerPlayheadScrubbingLimit : int
+{
+	SPSL_None UMETA(DisplayName="None"),
+
+	SPSL_PlaybackRange UMETA(DisplayName="Playback Range"),
+
+	SPSL_SelectionRange UMETA(DisplayName="Selection Range")
 };
 
 UENUM()
@@ -141,8 +153,6 @@ public:
 	DECLARE_MULTICAST_DELEGATE_OneParam( FOnAllowEditsModeChanged, EAllowEditsMode );
 	DECLARE_MULTICAST_DELEGATE(FOnLoopStateChanged);
 	DECLARE_MULTICAST_DELEGATE(FOnTimeDisplayFormatChanged);
-	
-	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 
 	/** Gets the current auto change mode. */
 	UE_API EAutoChangeMode GetAutoChangeMode() const;
@@ -178,8 +188,13 @@ public:
 
 	/** Gets whether or not to show the time range slider. */
 	UE_API bool GetShowRangeSlider() const;
-	/** Sets whether or not to show frame numbers. */
+	/** Sets whether or not to show the time range slider. */
 	UE_API void SetShowRangeSlider(bool InbShowRangeSlider);
+
+	/** Gets whether or not to show the bottom time slider. */
+	UE_API bool GetShowBottomTimeSlider() const;
+	/** Sets whether or not to show the bottom time slider. */
+	UE_API void SetShowBottomTimeSlider(const bool bInbShow);
 
 	/** Gets whether or not snapping is enabled. */
 	UE_API bool GetIsSnapEnabled() const;
@@ -279,14 +294,21 @@ public:
 	UE_API void SetLinkCurveEditorTimeRange(bool InbLinkCurveEditorTimeRange);
 
 	/** Gets whether or not to link sequence filters with the curve editor tree */
+	UE_DEPRECATED(5.8, "Linked filtering replaces this feature")
 	UE_API bool GetLinkFiltersWithCurveEditor() const;
 	/** Sets whether or not to link sequence filters with the curve editor tree */
+	UE_DEPRECATED(5.8, "Linked filtering replaces this feature")
 	UE_API void SetLinkFiltersWithCurveEditor(bool bInLinkFiltersWithCurveEditor);
 
-	/** Return true if we are to synchronize the curve editor and sequencer trees */
+	/** Return true whether changing the sequencer tree selection will also select the relevant nodes in the curve editor tree if possible */
 	bool ShouldSyncCurveEditorSelection() const { return bSynchronizeCurveEditorSelection; }
-	/** Assign whether we are to synchronize the curve editor and sequencer trees */
+	/** Assign whether changing the sequencer tree selection will also select the relevant nodes in the curve editor tree if possible */
 	UE_API void SyncCurveEditorSelection(bool bInSynchronizeCurveEditorSelection);
+	
+	/** Return true whether changing the curve editor tree selection will also select the relevant nodes in the outliner tree.*/
+	bool ShouldSyncOutlinerSelectionToCurveEditor() const { return bSynchronizeOutlinerSelectionToCurveEditor; }
+	/** Assign whether changing the curve editor tree selection will also select the relevant nodes in the outliner tree. */
+	UE_API void SyncOutlinerSelectionToCurveEditor(bool bInValue);
 
 	/** Return true if we should filter the curve editor tree to only nodes that are relevant to the current sequencer selection */
 	bool ShouldIsolateToCurveEditorSelection() const { return bIsolateCurveEditorToSelection; }
@@ -313,10 +335,12 @@ public:
 	/** Set whether or not the cursor should be reset when navigating in and out of subsequences */
 	UE_API void SetResetPlayheadWhenNavigating(bool bInResetPlayheadWhenNavigating);
 
-	/** @return true if the cursor should be kept within the playback (or subsequence/shot) range while scrubbing in sequencer, false otherwise */
-	UE_API bool ShouldKeepCursorInPlayRangeWhileScrubbing() const;
-	/** Set whether or not the cursor should be kept within the playback (or subsequence/shot) range while scrubbing in sequencer */
-	UE_API void SetKeepCursorInPlayRangeWhileScrubbing(bool bInKeepCursorInPlayRangeWhileScrubbing);
+	/** @return the limit that the playhead should be restricted to when scrubbing */
+	UE_API ESequencerPlayheadScrubbingLimit GetPlayheadScrubbingLimit() const;
+	/** Set the limit that the playhead should be restricted to when scrubbing */
+	UE_API void SetPlayheadScrubbingLimit(ESequencerPlayheadScrubbingLimit InPlayheadScrubbingLimit);
+	/** Get the actual frame number range that the playhead should be restricted to when scrubbing */
+	UE_API TRange<FFrameNumber> GetPlayheadScrubbingRange(TWeakPtr<ISequencer> InSequencer) const;
 
 	/** @return true if the playback range should be synced to the section bounds, false otherwise */
 	UE_API bool ShouldKeepPlayRangeInSectionBounds() const;
@@ -371,7 +395,7 @@ public:
 	/** @return true if showing sequencer toolbar */
 	UE_API bool GetShowSequencerToolbar() const;
 	/** Set whether to show sequencer toolbar bar */
-	UE_API void SetShowSequencerToolbar(bool bInDrawTickLines);
+	UE_API void SetShowSequencerToolbar(bool bInShowSequencerToolbar);
 
 	/** @return true if showing marked frames */
 	UE_API bool GetShowMarkedFrames() const;
@@ -431,6 +455,16 @@ public:
 	UE_API TArray<FColor> GetSectionColorTints() const;
 	/** Set the section color tints */
 	UE_API void SetSectionColorTints(const TArray<FColor>& InSectionColorTints);
+
+	/** @return The alpha opacity to use for section background colors */
+	UE_API float GetSectionColorAlpha() const;
+	/** Set the alpha opacity to use for section background colors */
+	UE_API void SetSectionColorAlpha(const float InAlpha);
+
+	/** @return True if horizontal track separator lines should be drawn in the track area */
+	UE_API bool ShouldDrawHorizontalTrackSeparatorLines() const;
+	/** Set if horizontal track separator lines should be drawn in the track area */
+	UE_API void SetDrawHorizontalTrackSeparatorLines(const bool bInDraw);
 
 	/** @return Whether to playback in clean mode (game view, hide viewport UI) */
 	UE_API bool GetCleanPlaybackMode() const;
@@ -498,7 +532,11 @@ public:
 	/** Sets whether or not to expand the outliner tree view when a child element is selected (from outside of the tree view). */
 	UE_API void SetAutoExpandNodesOnSelection(bool bInAutoExpandNodesOnSelection);
 
-
+	/** Gets whether when selecting items in Sequencer's Outliner will expand Curve Editor's tree view to show the item. */
+	bool GetAutoExpandCurveEditorOnSelection() const { return bAutoExpandOnCurveEditorSelection; }
+	/** Sets whether when selecting items in Sequencer's Outliner will expand Curve Editor's tree view to show the item. */
+	UE_API void SetAutoExpandCurveEditorOnSelection(bool bValue);
+	
 	/**
 	 * Gets whether unlocking a camera cut track should return the viewport to its original location, or keep it where
 	 * the camera cut was.
@@ -510,9 +548,9 @@ public:
 	 */
 	UE_API void SetRestoreOriginalViewportOnCameraCutUnlock(bool bInRestoreOriginalViewportOnCameraCutUnlock);
 
-	/** Gets the tree view width percentage */
+	/** Gets the tree view width in pixels */
 	float GetTreeViewWidth() const { return TreeViewWidth; }
-	/** Sets the tree view width percentage */
+	/** Sets the tree view width in pixels */
 	UE_API void SetTreeViewWidth(float InTreeViewWidth);
 
 	/** Gets the saved view density */
@@ -548,6 +586,11 @@ public:
 	UE_API FSequencerFilterBarConfig& FindOrAddTrackFilterBar(const FName InIdentifier, const bool bInSaveConfig);
 	UE_API FSequencerFilterBarConfig* FindTrackFilterBar(const FName InIdentifier);
 	UE_API bool RemoveTrackFilterBar(const FName InIdentifier);
+	
+	UE_API FSequencerFilterAreaConfig& FindOrAddTrackFilterArea(const FName InIdentifier, bool bInSaveConfig = true);
+	UE_API FSequencerFilterAreaConfig* FindTrackFilterArea(const FName InIdentifier);
+	UE_API bool RemoveTrackFilterArea(const FName InIdentifier);
+	
 
 	UE_API bool GetIncludePinnedInFilter() const;
 	UE_API void SetIncludePinnedInFilter(const bool bInIncludePinned);
@@ -558,24 +601,53 @@ public:
 	UE_API bool GetUseFilterSubmenusForCategories() const;
 	UE_API void SetUseFilterSubmenusForCategories(const bool bInUseFilterSubmenusForCategories);
 
+	UE_DEPRECATED(5.8, "Use the version that takes in an identifier instead.")
 	UE_API bool IsFilterBarVisible() const;
+	UE_DEPRECATED(5.8, "Use the version that takes in an identifier instead.")
 	UE_API void SetFilterBarVisible(const bool bInVisible);
 
+	UE_DEPRECATED(5.8, "Sequencer now only uses horizontal layout")
 	UE_API EFilterBarLayout GetFilterBarLayout() const;
+	UE_DEPRECATED(5.8, "Sequencer now only uses horizontal layout")
 	UE_API void SetFilterBarLayout(const EFilterBarLayout InLayout);
 
 	UE_API float GetLastFilterBarSizeCoefficient() const;
-	UE_API void SetLastFilterBarSizeCoefficient(const float bInSizeCoefficient);
+	UE_API void SetLastFilterBarSizeCoefficient(const float bInSizeCoefficient, const bool bInSaveConfig);
 	
 	/** Gets the settings that determine how the asset thumbnail is captured when the sequence is saved. */
 	const FSequencerThumbnailCaptureSettings& GetThumbnailCaptureSettings() const { return ThumbnailCaptureSettings; }
 	/** Sets how the asset thumbnail is captured when the sequence is saved.  */
 	UE_API void SetThumbnailCaptureSettings(const FSequencerThumbnailCaptureSettings& InNewValue);
 
-	/** @return True if the Navigation Tool is visible */
+	/** @return True if the Sequence Navigator is visible */
 	bool IsNavigationToolVisible() const { return bNavigationToolVisible; }
-	/** Sets the visibility of the Navigation Tool */
+	/** Sets the visibility of the Sequence Navigator */
 	UE_API void SetNavigationToolVisible(const bool bInVisible);
+
+	/** @return True if the selection details are popped out from the Sequencer tab to their own tab */
+	bool IsSelectionDetailsPoppedOut() const { return bSelectionDetailsPoppedOut; }
+	/** Sets the popped out state of the selection details in the Sequencer tab */
+	UE_API void SetSelectionDetailsPoppedOut(const bool bInPoppedOut);
+
+	/** @return True if the transport control panel is visible in the Sequencer tab */
+	UE_API bool ShouldShowTransportControls() const;
+	/** Sets the visibility of the transport control panel in the Sequencer tab */
+	UE_API void SetShowTransportControls(const bool bInShow);
+
+	/** @return True if the transport control panel is popped out from the Sequencer tab to its own tab */
+	UE_API bool AreTransportControlsPoppedOut() const;
+	/** Sets the popped out state of the transport controls panel in the Sequencer tab */
+	UE_API void SetTransportControlsPoppedOut(const bool bInPoppedOut);
+
+	/** @return True if the persisted preference for restoring transport controls in a popped-out state when shown. */
+	bool ShouldRestoreTransportControlsPoppedOut() const;
+	/** Sets the persisted preference for restoring transport controls in a popped-out state when shown. */
+	void SetRestoreTransportControlsPoppedOut(const bool bInRestorePoppedOut);
+
+	/** @return True if the last the time Sequencer was open, it was in the simplified view and not the full view */
+	bool IsSimpleView() const { return bSimpleView; }
+	/** Switches between full Sequencer and a simplified Sequencer view */
+	void SetIsSimpleView(const bool bInSimpleView);
 
 protected:
 
@@ -610,6 +682,10 @@ protected:
 	/** Show the in/out range in the timeline with respect to the start/end range. */
 	UPROPERTY( config, EditAnywhere, Category=Timeline )
 	bool bShowRangeSlider;
+
+	/** Show the bottom time slider, which is only visible if bShowRangeSlider is false. */
+	UPROPERTY( config, EditAnywhere, Category=Timeline )
+	bool bShowBottomTimeSlider;
 
 	/** Enable or disable snapping in the timeline. */
 	UPROPERTY( config, EditAnywhere, Category=Snapping )
@@ -690,17 +766,26 @@ protected:
 	bool bLinkCurveEditorTimeRange;
 
 	/** Enable or disable linking sequence filters with the curve editor tree */
-	UPROPERTY(config, EditAnywhere, Category = CurveEditor)
-	bool bLinkFiltersWithCurveEditor;
+	UE_DEPRECATED(5.8, "Linked filtering replaces this feature")
+	UPROPERTY(config)
+	bool bLinkFiltersWithCurveEditor_DEPRECATED;
 
 	/** When enabled, changing the sequencer tree selection will also select the relevant nodes in the curve editor tree if possible. */
-	UPROPERTY( config, EditAnywhere, Category=CurveEditor )
+	UPROPERTY(config, EditAnywhere, Category=CurveEditor, meta = (DisplayName = "Synchronize Curve Editor Selection to Outliner"))
 	bool bSynchronizeCurveEditorSelection;
 
+	/** When enabled, changing the curve editor tree selection will also select the relevant nodes in the outliner tree. */
+	UPROPERTY(config, EditAnywhere, Category=CurveEditor)
+	bool bSynchronizeOutlinerSelectionToCurveEditor; 
+	
 	/** When enabled, changing the sequencer tree selection will isolate (auto-filter) the selected nodes in the curve editor. */
 	UPROPERTY(config, EditAnywhere, Category=CurveEditor)
 	bool bIsolateCurveEditorToSelection;
-
+	
+	/** When enabled, selecting items in Sequencer's Outliner will expand Curve Editor's tree view to show the item. */
+	UPROPERTY(config, EditAnywhere, Category=CurveEditor)
+	bool bAutoExpandOnCurveEditorSelection;
+	
 	/** Whether the curve editor is visible */
 	UPROPERTY(config, EditAnywhere, Category=CurveEditor)
 	bool bCurveEditorVisible;
@@ -717,9 +802,9 @@ protected:
 	UPROPERTY(config, EditAnywhere, Category = Timeline, meta = (DisplayName = "Reset Playhead When Navigating"))
 	bool bResetPlayheadWhenNavigating;
 
-	/** Enable or disable keeping the playhead in the current playback range while scrubbing. */
-	UPROPERTY(config, EditAnywhere, Category = Timeline, meta = (DisplayName = "Keep Playhead in Play Range While Scrubbing"))
-	bool bKeepCursorInPlayRangeWhileScrubbing;
+	/** The limit that the playhead should be restricted to when scrubbing */
+	UPROPERTY(config, EditAnywhere, Category = Timeline, meta = (DisplayName = "Playhead Scrubbing Limit"))
+	TEnumAsByte<ESequencerPlayheadScrubbingLimit> PlayheadScrubbingLimit;
 
 	/** Enable or disable keeping the playback range constrained to the section bounds. */
 	UPROPERTY( config, EditAnywhere, Category=Timeline )
@@ -809,6 +894,14 @@ protected:
 	UPROPERTY(config, EditAnywhere, Category = General)
 	TArray<FColor> SectionColorTints;
 
+	/** Alpha transparency to use for section background colors */
+	UPROPERTY(config, EditAnywhere, Category = General, meta = (ClampMin = "0.0", ClampMax = "1.0", UIMin = "0.1", UIMax = "1.0"))
+	float SectionColorAlpha;
+
+	/** Draw horizontal track separator lines in the track area */
+	UPROPERTY(config, EditAnywhere, Category = General)
+	bool bDrawHorizontalTrackSeparatorLines;
+
 	/** When enabled, sequencer will playback in clean mode (game view, hide viewport UI) */
 	UPROPERTY(config, EditAnywhere, Category = General)
 	bool bCleanPlaybackMode;
@@ -861,8 +954,8 @@ protected:
 	UPROPERTY(config, EditAnywhere, Category=General)
 	bool bRestoreOriginalViewportOnCameraCutUnlock;
 
-	/** The tree view width percentage */
-	UPROPERTY(config, EditAnywhere, Category = General)
+	/** The tree view width in pixels */
+	UPROPERTY(config, EditAnywhere, Category = General, meta = (ClampMin = "150", UIMin = "150"))
 	float TreeViewWidth;
 
 	UPROPERTY(config, EditAnywhere, Category = General)
@@ -888,9 +981,20 @@ protected:
 	UPROPERTY(config)
 	TMap<FName, FSidebarState> SidebarState;
 
-	/** Saved settings for each unique filter bar instance mapped by instance identifier */
+	/** 
+	 * Saved settings for each unique filter bar instance mapped by instance identifier.
+	 * Filter bar instances live in a filter bar areas. 
+	 * @see TrackFilterAreas For settings independent whether the filter bar is in linked or instanced mode, such as visibility.
+	 */
 	UPROPERTY(config, EditAnywhere, Category = Filtering)
 	TMap<FName, FSequencerFilterBarConfig> TrackFilterBars;
+	
+	/**
+	 * Saved settings for each filter UI area. 
+	 * @see TrackFilterBars For settings that are specific to the linked or instanced mode, such as the filter active state.
+	 */
+	UPROPERTY(config, EditAnywhere, Category = Filtering)
+	TMap<FName, FSequencerFilterAreaConfig> TrackFilterAreas;
 
 	/** Apply filtering to pinned tracks that would otherwise ignore filters */
 	UPROPERTY(config, EditAnywhere, Category = Filtering)
@@ -909,8 +1013,9 @@ protected:
 	bool bFilterBarVisible;
 
 	/** Last saved layout orientation of the filter bar to restore after closed */
-	UPROPERTY(config, EditAnywhere, Category = Filtering)
-	EFilterBarLayout LastFilterBarLayout;
+	UE_DEPRECATED(5.8, "Sequencer now only uses horizontal layout")
+	UPROPERTY(config)
+	EFilterBarLayout LastFilterBarLayout_DEPRECATED;
 
 	/** Last saved size of the filter bar to restore after closed */
 	UPROPERTY(config)
@@ -920,9 +1025,30 @@ protected:
 	UPROPERTY(config, EditAnywhere, Category = General, meta = (EditCondition="ShouldShowThumbnailCaptureSettings()", EditConditionHides))
 	FSequencerThumbnailCaptureSettings ThumbnailCaptureSettings;
 
-	/** Last saved visibility of the Navigation Tool to restore after closed */
-	UPROPERTY(config, EditAnywhere, Category = General)
+	/** Last saved visibility of the Sequence Navigator to restore after closed */
+	UPROPERTY(config, EditAnywhere, Category = General, meta = (DisplayName = "Sequence Navigator Visible"))
 	bool bNavigationToolVisible;
+
+	/** Last saved popped out state of the selection details */
+	UPROPERTY(config, EditAnywhere, Category = General)
+	bool bSelectionDetailsPoppedOut;
+
+	/** Last saved visibility of the transport controls */
+	UPROPERTY(config, EditAnywhere, Category = General)
+	bool bShowTransportControls;
+
+	/** Last saved state of the transport controls: popped out to its own tab (that can be docked/undocked,
+	 * thus the term of "Popout" is used) instead of "Dock" or popped into inline content */
+	UPROPERTY(config, EditAnywhere, Category = General)
+	bool bTransportControlsPoppedOut;
+
+	/** Hidden persisted preference for whether transport controls should reopen popped out when shown again */
+	UPROPERTY(config)
+	bool bRestoreTransportControlsPoppedOut = false;
+
+	/** Last saved state of the Sequencer view: full or simple */
+	UPROPERTY(config)
+	bool bSimpleView;
 
 	UFUNCTION()
 	static UE_API bool ShouldShowThumbnailCaptureSettings();

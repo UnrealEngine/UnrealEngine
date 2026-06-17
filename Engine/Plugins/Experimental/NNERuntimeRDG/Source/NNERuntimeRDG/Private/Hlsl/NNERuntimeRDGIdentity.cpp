@@ -56,7 +56,6 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 			const FTensorRDG& Output = *OutputTensors[0];
 
 			RDG_EVENT_SCOPE_STAT(GraphBuilder, FNNEOperatorIdentity, "NNE.Operator.Hlsl.Identity");
-			RDG_GPU_STAT_SCOPE(GraphBuilder, FNNEOperatorIdentity);
 
 			AddCopyBufferPass(GraphBuilder, Output.GetBuffer(), Data.GetBuffer());
 		}

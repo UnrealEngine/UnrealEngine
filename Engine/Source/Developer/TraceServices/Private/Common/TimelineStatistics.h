@@ -2,15 +2,21 @@
 
 #pragma once
 
+#include "CoreTypes.h"
+
 #include "Containers/Map.h"
 #include "Containers/Queue.h"
-#include "CoreTypes.h"
-#include <cfloat>
 #include "Misc/QueuedThreadPool.h"
 #include "Tasks/Task.h"
 #include "Templates/SharedPointer.h"
+
+// TraceServices
 #include "TraceServices/Common/CancellationToken.h"
+#include "TraceServices/Containers/Allocators.h"
+#include "TraceServices/Containers/SlabAllocator.h"
 #include "TraceServices/Containers/Timelines.h"
+
+#include <cfloat>
 
 namespace TraceServices
 {
@@ -40,15 +46,68 @@ struct FFrameData
 class FTimelineStatistics
 {
 public:
-	template<typename TimelineType, typename BucketMappingFunc, typename BucketKeyType>
-	static void CreateAggregation(const TArray<const TimelineType*>& Timelines,
-								  BucketMappingFunc BucketMapper,
-								  double IntervalStart,
-								  double IntervalEnd,
-								  TSharedPtr<FCancellationToken> CancellationToken,
-								  TMap<BucketKeyType, FAggregatedTimingStats>& Result)
+	template<typename KeyType, typename ValueType>
+	class TAggregationResult
 	{
-		TMap<BucketKeyType, FInternalAggregationEntry> InternalResult;
+	private:
+		static constexpr uint64 AllocatorSlabSize = 1 * 1024 * 1024;
+
+	public:
+		TAggregationResult()
+			: Allocator(AllocatorSlabSize)
+		{
+		}
+
+		TAggregationResult(TSparseMap<KeyType, ValueType>& InMap)
+			: Allocator(AllocatorSlabSize)
+			, Map(InMap)
+		{
+		}
+
+		// Non-copyable
+		TAggregationResult(const TAggregationResult&) = delete;
+		TAggregationResult& operator=(const TAggregationResult&) = delete;
+
+		~TAggregationResult()
+		{
+		}
+
+		ILinearAllocator& GetAllocator()
+		{
+			return Allocator;
+		}
+
+		TSparseMap<KeyType, ValueType>& GetMap()
+		{
+			return Map;
+		}
+
+		const TSparseMap<KeyType, ValueType>& GetMap() const
+		{
+			return Map;
+		}
+
+	private:
+		FSlabAllocator Allocator; // to allocate extra data for histograms
+		TSparseMap<KeyType, ValueType> Map;
+	};
+
+public:
+	template<
+		typename TimelineType,
+		typename BucketMappingFunc,
+		typename BucketKeyType
+	>
+	static void CreateAggregation(
+		const TArray<const TimelineType*>& Timelines,
+		BucketMappingFunc BucketMapper,
+		double IntervalStart,
+		double IntervalEnd,
+		TSharedPtr<FCancellationToken> CancellationToken,
+		TAggregationResult<BucketKeyType, FAggregatedTimingStats>& Result)
+	{
+		TAggregationResult<BucketKeyType, FInternalAggregationEntry> InternalResult;
+
 		// Compute instance count and total/min/max inclusive/exclusive times for each timer.
 		for (const TimelineType* Timeline : Timelines)
 		{
@@ -58,14 +117,15 @@ public:
 			}
 			ProcessTimeline(Timeline, BucketMapper, UpdateTotalMinMaxTimerAggregationStats, IntervalStart, IntervalEnd, InternalResult);
 		}
+
 		// Now, as we know min/max inclusive/exclusive times for each timer, we can compute histogram and median values.
-		const bool ComputeMedian = true;
-		if (ComputeMedian)
+		const bool bComputeMedian = true;
+		if (bComputeMedian)
 		{
 			// Update bucket size (DT) for computing histogram.
-			for (auto& KV : InternalResult)
+			for (auto& KV : InternalResult.GetMap())
 			{
-				PreComputeHistogram(KV.Value);
+				InitHistogram(KV.Value, InternalResult.GetAllocator());
 			}
 
 			// Compute histogram.
@@ -75,31 +135,42 @@ public:
 				{
 					return;
 				}
-
-				ProcessTimeline(Timeline, BucketMapper, UpdateHistogramForTimerStats, IntervalStart, IntervalEnd, InternalResult);
+				ProcessTimeline(Timeline, BucketMapper, UpdateHistogram, IntervalStart, IntervalEnd, InternalResult);
 			}
 		}
 
 		// Compute average and median inclusive/exclusive times.
-		for (auto& KV : InternalResult)
+		for (auto& KV : InternalResult.GetMap())
 		{
-			PostProcessTimerStats(KV.Value, ComputeMedian);
-			Result.Add(KV.Key, KV.Value.Stats);
+			PostProcessTimerStats(KV.Value, bComputeMedian);
+			Result.GetMap().Add(KV.Key, KV.Value.Stats);
 		}
 	};
 
-	template<typename TimelineType, typename BucketMappingFunc, typename BucketKeyType>
-	static void CreateFrameStatsAggregation(const TArray<const TimelineType*>& Timelines,
-											BucketMappingFunc BucketMapper,
-											const TArray<FFrameData>& Frames,
-											TSharedPtr<FCancellationToken> CancellationToken,
-											TMap<BucketKeyType, FAggregatedTimingStats>& Result,
-											double RatioOfThreadsToUse)
+	template<
+		typename TimelineType,
+		typename BucketMappingFunc,
+		typename BucketKeyType
+	>
+	static void CreateFrameStatsAggregation(
+		const TArray<const TimelineType*>& Timelines,
+		BucketMappingFunc BucketMapper,
+		const TArray<FFrameData>& Frames,
+		TSharedPtr<FCancellationToken> CancellationToken,
+		TAggregationResult<BucketKeyType, FAggregatedTimingStats>& Result,
+		double RatioOfThreadsToUse)
 	{
-		TMap<BucketKeyType, FInternalFrameAggregationEntry> GlobalResult;
-		TMap<BucketKeyType, FAggregatedTimingStats> InitialTimerMap;
+		int32 FramesNum = Frames.Num();
+		if (FramesNum == 0)
+		{
+			return;
+		}
+
+		TAggregationResult<BucketKeyType, FInternalFrameAggregationEntry> GlobalResult;
+		TAggregationResult<BucketKeyType, FAggregatedTimingStats> InitialTimerMap;
+
 		double StartTime = Frames[0].StartTime;
-		double EndTime = Frames[Frames.Num() - 1].EndTime;
+		double EndTime = Frames[FramesNum - 1].EndTime;
 
 		// Gather the keys for all timers so we have a stable map (no insertions necessary) for the next step.
 		// This is to guarantee that GlobalResult and FrameResult have the same iteration order.
@@ -108,12 +179,11 @@ public:
 			GatherKeysFromTimeline(Timeline, BucketMapper, StartTime, EndTime, InitialTimerMap);
 		}
 
-		int32 FramesNum = Frames.Num();
-
 		// For very large numbers of timers or frames, an out of memory is possible so don't compute the median.
 		constexpr int64 MaxSize = 5 * 100 * 1000 * 1000;
-		bool bComputeMedian = InitialTimerMap.Num() * (int64)FramesNum < MaxSize;
-		for (auto& KV : InitialTimerMap)
+		bool bComputeMedian = InitialTimerMap.GetMap().Num() * (int64)FramesNum < MaxSize;
+
+		for (auto& KV : InitialTimerMap.GetMap())
 		{
 			FInternalFrameAggregationEntry Entry;
 			if (bComputeMedian)
@@ -122,11 +192,11 @@ public:
 				Entry.FrameExclusiveTimes.AddUninitialized(Frames.Num());
 			}
 			Entry.Inner.Stats = KV.Value;
-			GlobalResult.Add(KV.Key, MoveTemp(Entry));
+			GlobalResult.GetMap().Add(KV.Key, MoveTemp(Entry));
 		}
 
-		TQueue<TSharedPtr<TMap<BucketKeyType, FAggregatedTimingStats>>, EQueueMode::Mpsc> FrameResultsQueue;
-		
+		TQueue<TSharedPtr<TAggregationResult<BucketKeyType, FAggregatedTimingStats>>, EQueueMode::Mpsc> FrameResultsQueue;
+
 		int32 NumTasks = FMath::Max(1, (int32)((float)GThreadPool->GetNumThreads() * RatioOfThreadsToUse));
 		NumTasks = FMath::Min((int32)NumTasks, Frames.Num());
 		int32 FramesPerTask = Frames.Num() / NumTasks;
@@ -139,65 +209,69 @@ public:
 		TArray<UE::Tasks::TTask<void>> AsyncTasks;
 		for (int32 Index = 0; Index < NumTasks; ++Index)
 		{
-			AsyncTasks.Add(UE::Tasks::Launch(UE_SOURCE_LOCATION, [StartIndex, EndIndex, &Timelines, bComputeMedian, BucketMapper, &Frames, &FrameResultsQueue, &InitialTimerMap, &GlobalResult, CancellationToken]()
-			{
-				if (CancellationToken.IsValid() && CancellationToken->ShouldCancel())
-				{
-					return;
-				}
-
-				TSharedPtr<TMap<BucketKeyType, FAggregatedTimingStats>> TaskResult = MakeShared<TMap<BucketKeyType, FAggregatedTimingStats>>(InitialTimerMap);
-				TMap<BucketKeyType, FAggregatedTimingStats> FrameResult(InitialTimerMap);
-
-				for(int FrameIndex = StartIndex; FrameIndex < EndIndex; ++FrameIndex)
+			AsyncTasks.Add(UE::Tasks::Launch(UE_SOURCE_LOCATION,
+				[StartIndex, EndIndex, &Timelines, bComputeMedian, BucketMapper, &Frames, &FrameResultsQueue, &InitialTimerMap, &GlobalResult, CancellationToken]()
 				{
 					if (CancellationToken.IsValid() && CancellationToken->ShouldCancel())
 					{
 						return;
 					}
 
-					// Compute instance count and total/min/max inclusive/exclusive times for each timer.
-					for (const TimelineType* Timeline : Timelines)
+					TSharedPtr<TAggregationResult<BucketKeyType, FAggregatedTimingStats>> TaskResult = MakeShared<TAggregationResult<BucketKeyType, FAggregatedTimingStats>>(InitialTimerMap.GetMap());
+					TAggregationResult<BucketKeyType, FAggregatedTimingStats> FrameResult(InitialTimerMap.GetMap());
+
+					for (int FrameIndex = StartIndex; FrameIndex < EndIndex; ++FrameIndex)
 					{
-						ProcessTimelineForFrameStats(Timeline, BucketMapper, UpdateTotalMinMaxTimerStats, Frames[FrameIndex].StartTime, Frames[FrameIndex].EndTime, FrameResult);
-					}
-
-					typename TMap<BucketKeyType, FAggregatedTimingStats>::TIterator FrameResultIterator(FrameResult);
-					typename TMap<BucketKeyType, FAggregatedTimingStats>::TIterator TaskResultIterator(*TaskResult);
-					typename TMap<BucketKeyType, FInternalFrameAggregationEntry>::TIterator GlobalResultIterator(GlobalResult);
-					while (FrameResultIterator)
-					{
-						FAggregatedTimingStats& FrameStats = FrameResultIterator->Value;
-						FAggregatedTimingStats& TaskResultStats = TaskResultIterator->Value;
-
-						TaskResultStats.InstanceCount += FrameStats.InstanceCount;
-
-						TaskResultStats.TotalInclusiveTime += FrameStats.TotalInclusiveTime;
-						TaskResultStats.MinInclusiveTime = FMath::Min(TaskResultStats.MinInclusiveTime, FrameStats.TotalInclusiveTime);
-						TaskResultStats.MaxInclusiveTime = FMath::Max(TaskResultStats.MaxInclusiveTime, FrameStats.TotalInclusiveTime);
-
-						TaskResultStats.TotalExclusiveTime += FrameStats.TotalExclusiveTime;
-						TaskResultStats.MinExclusiveTime = FMath::Min(TaskResultStats.MinExclusiveTime, FrameStats.TotalExclusiveTime);
-						TaskResultStats.MaxExclusiveTime = FMath::Max(TaskResultStats.MaxExclusiveTime, FrameStats.TotalExclusiveTime);
-
-						if (bComputeMedian)
+						if (CancellationToken.IsValid() && CancellationToken->ShouldCancel())
 						{
-							GlobalResultIterator->Value.FrameInclusiveTimes[FrameIndex] = FrameStats.TotalInclusiveTime;
-							GlobalResultIterator->Value.FrameExclusiveTimes[FrameIndex] = FrameStats.TotalExclusiveTime;
+							return;
 						}
 
-						// Reset the per frame stats.
-						FrameStats = FAggregatedTimingStats();
+						// Compute instance count and total/min/max inclusive/exclusive times for each timer.
+						for (const TimelineType* Timeline : Timelines)
+						{
+							ProcessTimelineForFrameStats(Timeline, BucketMapper, UpdateTotalMinMaxTimerStats, Frames[FrameIndex].StartTime, Frames[FrameIndex].EndTime, FrameResult);
+						}
 
-						++FrameResultIterator;
-						++TaskResultIterator;
-						++GlobalResultIterator;
+						typename TSparseMap<BucketKeyType, FAggregatedTimingStats>::TIterator FrameResultIterator(FrameResult.GetMap());
+						typename TSparseMap<BucketKeyType, FAggregatedTimingStats>::TIterator TaskResultIterator(TaskResult->GetMap());
+						typename TSparseMap<BucketKeyType, FInternalFrameAggregationEntry>::TIterator GlobalResultIterator(GlobalResult.GetMap());
+						while (FrameResultIterator)
+						{
+							check(FrameResultIterator->Key == TaskResultIterator->Key);
+							check(GlobalResultIterator->Key == TaskResultIterator->Key);
+
+							FAggregatedTimingStats& FrameStats = FrameResultIterator->Value;
+							FAggregatedTimingStats& TaskResultStats = TaskResultIterator->Value;
+
+							TaskResultStats.InstanceCount += FrameStats.InstanceCount;
+
+							TaskResultStats.TotalInclusiveTime += FrameStats.TotalInclusiveTime;
+							TaskResultStats.MinInclusiveTime = FMath::Min(TaskResultStats.MinInclusiveTime, FrameStats.TotalInclusiveTime);
+							TaskResultStats.MaxInclusiveTime = FMath::Max(TaskResultStats.MaxInclusiveTime, FrameStats.TotalInclusiveTime);
+
+							TaskResultStats.TotalExclusiveTime += FrameStats.TotalExclusiveTime;
+							TaskResultStats.MinExclusiveTime = FMath::Min(TaskResultStats.MinExclusiveTime, FrameStats.TotalExclusiveTime);
+							TaskResultStats.MaxExclusiveTime = FMath::Max(TaskResultStats.MaxExclusiveTime, FrameStats.TotalExclusiveTime);
+
+							if (bComputeMedian)
+							{
+								FInternalFrameAggregationEntry& GlobalResultValue = GlobalResultIterator->Value;
+								GlobalResultValue.FrameInclusiveTimes[FrameIndex] = FrameStats.TotalInclusiveTime;
+								GlobalResultValue.FrameExclusiveTimes[FrameIndex] = FrameStats.TotalExclusiveTime;
+							}
+
+							// Reset the per frame stats.
+							FrameStats = FAggregatedTimingStats();
+
+							++FrameResultIterator;
+							++TaskResultIterator;
+							++GlobalResultIterator;
+						}
 					}
 
-				}
-
-				FrameResultsQueue.Enqueue(MoveTemp(TaskResult));
-			}));
+					FrameResultsQueue.Enqueue(MoveTemp(TaskResult));
+				}));
 
 			StartIndex = EndIndex;
 			EndIndex = StartIndex + FramesPerTask + (ExtraFrameTasks > 0 ? 1 : 0);
@@ -221,14 +295,16 @@ public:
 				continue;
 			}
 
-			TSharedPtr<TMap<BucketKeyType, FAggregatedTimingStats>> TaskResult;
+			TSharedPtr<TAggregationResult<BucketKeyType, FAggregatedTimingStats>> TaskResult;
 			ensure(FrameResultsQueue.Dequeue(TaskResult));
 			++ProcessedResults;
 
-			typename TMap<BucketKeyType, FAggregatedTimingStats>::TIterator TaskResultIterator(*TaskResult);
-			typename TMap<BucketKeyType, FInternalFrameAggregationEntry>::TIterator ResultIterator(GlobalResult);
+			typename TSparseMap<BucketKeyType, FAggregatedTimingStats>::TIterator TaskResultIterator(TaskResult->GetMap());
+			typename TSparseMap<BucketKeyType, FInternalFrameAggregationEntry>::TIterator ResultIterator(GlobalResult.GetMap());
 			while (ResultIterator)
 			{
+				check(ResultIterator->Key == TaskResultIterator->Key);
+
 				FAggregatedTimingStats& TaskStats = TaskResultIterator->Value;
 				FAggregatedTimingStats& ResultStats = ResultIterator->Value.Inner.Stats;
 
@@ -250,60 +326,53 @@ public:
 		if (bComputeMedian)
 		{
 			// Compute the median inclusive and exclusive time.
-			for (auto& KV : GlobalResult)
+			for (auto& KV : GlobalResult.GetMap())
 			{
-				if (KV.Value.Inner.Stats.InstanceCount == 0)
+				FInternalFrameAggregationEntry& FrameEntry = KV.Value;
+				FInternalAggregationEntry& AggregationEntry = FrameEntry.Inner;
+
+				if (AggregationEntry.Stats.InstanceCount == 0)
 				{
 					// Some timers might have 0 instances because the gathering phase also searched between frames.
 					continue;
 				}
-				PreComputeHistogram(KV.Value.Inner);
 
-				for (int Index = 0; Index < FramesNum; ++Index)
+				InitHistogram(AggregationEntry, GlobalResult.GetAllocator());
+
+				for (int32 Index = 0; Index < FramesNum; ++Index)
 				{
-					UpdateHistogramForTimerStats(KV.Value.Inner, KV.Value.FrameInclusiveTimes[Index], KV.Value.FrameExclusiveTimes[Index]);
+					UpdateHistogram(AggregationEntry, FrameEntry.FrameInclusiveTimes[Index], FrameEntry.FrameExclusiveTimes[Index]);
 				}
 
-				ComputeFrameStatsMedian(KV.Value.Inner, FramesNum);
+				ComputeMedianFromHistogram(AggregationEntry);
 			}
 		}
 
-		for (auto& KV : GlobalResult)
+		for (auto& KV : GlobalResult.GetMap())
 		{
-			KV.Value.Inner.Stats.AverageInclusiveTime = KV.Value.Inner.Stats.TotalInclusiveTime / FramesNum;
-			KV.Value.Inner.Stats.AverageExclusiveTime = KV.Value.Inner.Stats.TotalExclusiveTime / FramesNum;
-			KV.Value.Inner.Stats.AverageInstanceCount = static_cast<double>(KV.Value.Inner.Stats.InstanceCount) / FramesNum;
+			FAggregatedTimingStats& Stats = KV.Value.Inner.Stats;
 
-			Result.Add(KV.Key, KV.Value.Inner.Stats);
+			Stats.AverageInclusiveTime = Stats.TotalInclusiveTime / FramesNum;
+			Stats.AverageExclusiveTime = Stats.TotalExclusiveTime / FramesNum;
+			Stats.AverageInstanceCount = static_cast<double>(Stats.InstanceCount) / FramesNum;
+
+			Result.GetMap().Add(KV.Key, Stats);
 		}
 	}
 
 private:
-	enum
-	{
-		HistogramLen = 100
-	};
-
 	struct FInternalAggregationEntry
 	{
-		FInternalAggregationEntry()
-		{
-			FMemory::Memzero(InclHistogram, sizeof(int32) * HistogramLen);
-			InclDT = 1.0;
-
-			FMemory::Memzero(ExclHistogram, sizeof(int32) * HistogramLen);
-			ExclDT = 1.0;
-		}
-
-		// Histogram for computing median inclusive time.
-		int32 InclHistogram[HistogramLen];
-		double InclDT; // bucket size
-
-		// Histogram for computing median exclusive time.
-		int32 ExclHistogram[HistogramLen];
-		double ExclDT; // bucket size
+		FInternalAggregationEntry() = default;
+		~FInternalAggregationEntry();
 
 		FAggregatedTimingStats Stats;
+
+		// Histogram for computing median inclusive time.
+		class FInternalHistogram* InclHistogram = nullptr;
+
+		// Histogram for computing median exclusive time.
+		class FInternalHistogram* ExclHistogram = nullptr;
 	};
 
 	struct FInternalFrameAggregationEntry
@@ -314,8 +383,19 @@ private:
 		TArray<double> FrameExclusiveTimes;
 	};
 
-	template<typename TimelineType, typename BucketMappingFunc, typename BucketKeyType, typename CallbackType>
-	static void ProcessTimeline(const TimelineType* Timeline, BucketMappingFunc BucketMapper, CallbackType Callback, double IntervalStart, double IntervalEnd, TMap<BucketKeyType, FInternalAggregationEntry>& InternalResult)
+	template<
+		typename TimelineType,
+		typename BucketMappingFunc,
+		typename BucketKeyType,
+		typename CallbackType
+	>
+	static void ProcessTimeline(
+		const TimelineType* Timeline,
+		BucketMappingFunc BucketMapper,
+		CallbackType Callback,
+		double IntervalStart,
+		double IntervalEnd,
+		TAggregationResult<BucketKeyType, FInternalAggregationEntry>& InternalResult)
 	{
 		struct FStackEntry
 		{
@@ -327,51 +407,62 @@ private:
 		TArray<FStackEntry> Stack;
 		Stack.Reserve(1024);
 		double LastTime = 0.0;
-		Timeline->EnumerateEvents(IntervalStart, IntervalEnd, [BucketMapper, Callback, IntervalStart, IntervalEnd, &Stack, &LastTime, &InternalResult](bool IsEnter, double Time, const typename TimelineType::EventType& Event)
-		{
-			Time = FMath::Clamp(Time, IntervalStart, IntervalEnd);
-			BucketKeyType BucketKey = BucketMapper(Event);
-			if (Stack.Num())
+		Timeline->EnumerateEvents(IntervalStart, IntervalEnd,
+			[BucketMapper, Callback, IntervalStart, IntervalEnd, &Stack, &LastTime, &InternalResult]
+			(bool IsEnter, double Time, const typename TimelineType::EventType& Event)
 			{
-				FStackEntry& StackEntry = Stack.Top();
-				StackEntry.ExclusiveTime += Time - LastTime;
-			}
-			LastTime = Time;
-			if (IsEnter)
-			{
-				FStackEntry& StackEntry = Stack.AddDefaulted_GetRef();
-				StackEntry.StartTime = Time;
-				StackEntry.ExclusiveTime = 0.0;
-				StackEntry.BucketKey = BucketKey;
-				if (!InternalResult.Contains(BucketKey))
+				Time = FMath::Clamp(Time, IntervalStart, IntervalEnd);
+				BucketKeyType BucketKey = BucketMapper(Event);
+				if (Stack.Num())
 				{
-					InternalResult.Add(BucketKey);
+					FStackEntry& StackEntry = Stack.Top();
+					StackEntry.ExclusiveTime += Time - LastTime;
 				}
-			}
-			else
-			{
-				FStackEntry& StackEntry = Stack.Last();
-				double EventInclusiveTime = Time - StackEntry.StartTime;
-				check(EventInclusiveTime >= 0.0);
-				double EventExclusiveTime = StackEntry.ExclusiveTime;
-				check(EventExclusiveTime >= 0.0 && EventExclusiveTime <= EventInclusiveTime);
-				Stack.Pop(EAllowShrinking::No);
-				double EventNonRecursiveInclusiveTime = EventInclusiveTime;
-				for (const FStackEntry& AncestorStackEntry : Stack)
+				LastTime = Time;
+				if (IsEnter)
 				{
-					if (AncestorStackEntry.BucketKey == BucketKey)
+					FStackEntry& StackEntry = Stack.AddDefaulted_GetRef();
+					StackEntry.StartTime = Time;
+					StackEntry.ExclusiveTime = 0.0;
+					StackEntry.BucketKey = BucketKey;
+					InternalResult.GetMap().FindOrAdd(BucketKey);
+				}
+				else
+				{
+					check(Stack.Num() > 0);
+					FStackEntry& StackEntry = Stack.Last();
+					double EventInclusiveTime = Time - StackEntry.StartTime;
+					check(EventInclusiveTime >= 0.0);
+					double EventExclusiveTime = StackEntry.ExclusiveTime;
+					check(EventExclusiveTime >= 0.0 && EventExclusiveTime <= EventInclusiveTime);
+					Stack.Pop(EAllowShrinking::No);
+					double EventNonRecursiveInclusiveTime = EventInclusiveTime;
+					for (const FStackEntry& AncestorStackEntry : Stack)
 					{
-						EventNonRecursiveInclusiveTime = 0.0;
+						if (AncestorStackEntry.BucketKey == BucketKey)
+						{
+							EventNonRecursiveInclusiveTime = 0.0;
+						}
 					}
+					Callback(InternalResult.GetMap()[BucketKey], EventNonRecursiveInclusiveTime, EventExclusiveTime);
 				}
-				Callback(InternalResult[BucketKey], EventNonRecursiveInclusiveTime, EventExclusiveTime);
-			}
-			return EEventEnumerate::Continue;
-		});
+				return EEventEnumerate::Continue;
+			});
 	}
 
-	template<typename TimelineType, typename BucketMappingFunc, typename BucketKeyType, typename CallbackType>
-	static void ProcessTimelineForFrameStats(const TimelineType* Timeline, BucketMappingFunc BucketMapper, CallbackType Callback, double IntervalStart, double IntervalEnd, TMap<BucketKeyType, FAggregatedTimingStats>& InternalResult)
+	template<
+		typename TimelineType,
+		typename BucketMappingFunc,
+		typename BucketKeyType,
+		typename CallbackType
+	>
+	static void ProcessTimelineForFrameStats(
+		const TimelineType* Timeline,
+		BucketMappingFunc BucketMapper,
+		CallbackType Callback,
+		double IntervalStart,
+		double IntervalEnd,
+		TAggregationResult<BucketKeyType, FAggregatedTimingStats>& InternalResult)
 	{
 		struct FStackEntry
 		{
@@ -383,253 +474,81 @@ private:
 		TArray<FStackEntry> Stack;
 		Stack.Reserve(1024);
 		double LastTime = 0.0;
-		Timeline->EnumerateEvents(IntervalStart, IntervalEnd, [BucketMapper, Callback, IntervalStart, IntervalEnd, &Stack, &LastTime, &InternalResult](bool IsEnter, double Time, const typename TimelineType::EventType& Event)
-		{
-			Time = FMath::Clamp(Time, IntervalStart, IntervalEnd);
-			BucketKeyType BucketKey = BucketMapper(Event);
-			if (Stack.Num())
+		Timeline->EnumerateEvents(IntervalStart, IntervalEnd,
+			[BucketMapper, Callback, IntervalStart, IntervalEnd, &Stack, &LastTime, &InternalResult]
+			(bool IsEnter, double Time, const typename TimelineType::EventType& Event)
 			{
-				FStackEntry& StackEntry = Stack.Top();
-				StackEntry.ExclusiveTime += Time - LastTime;
-			}
-			LastTime = Time;
-			if (IsEnter)
-			{
-				FStackEntry& StackEntry = Stack.AddDefaulted_GetRef();
-				StackEntry.StartTime = Time;
-				StackEntry.ExclusiveTime = 0.0;
-				StackEntry.BucketKey = BucketKey;
-			}
-			else
-			{
-				FStackEntry& StackEntry = Stack.Last();
-				double EventInclusiveTime = Time - StackEntry.StartTime;
-				check(EventInclusiveTime >= 0.0);
-				double EventExclusiveTime = StackEntry.ExclusiveTime;
-				check(EventExclusiveTime >= 0.0 && EventExclusiveTime <= EventInclusiveTime);
-				Stack.Pop(EAllowShrinking::No);
-				double EventNonRecursiveInclusiveTime = EventInclusiveTime;
-				for (const FStackEntry& AncestorStackEntry : Stack)
+				Time = FMath::Clamp(Time, IntervalStart, IntervalEnd);
+				BucketKeyType BucketKey = BucketMapper(Event);
+				if (Stack.Num())
 				{
-					if (AncestorStackEntry.BucketKey == BucketKey)
+					FStackEntry& StackEntry = Stack.Top();
+					StackEntry.ExclusiveTime += Time - LastTime;
+				}
+				LastTime = Time;
+				if (IsEnter)
+				{
+					FStackEntry& StackEntry = Stack.AddDefaulted_GetRef();
+					StackEntry.StartTime = Time;
+					StackEntry.ExclusiveTime = 0.0;
+					StackEntry.BucketKey = BucketKey;
+				}
+				else
+				{
+					check(Stack.Num() > 0);
+					FStackEntry& StackEntry = Stack.Last();
+					double EventInclusiveTime = Time - StackEntry.StartTime;
+					check(EventInclusiveTime >= 0.0);
+					double EventExclusiveTime = StackEntry.ExclusiveTime;
+					check(EventExclusiveTime >= 0.0 && EventExclusiveTime <= EventInclusiveTime);
+					Stack.Pop(EAllowShrinking::No);
+					double EventNonRecursiveInclusiveTime = EventInclusiveTime;
+					for (const FStackEntry& AncestorStackEntry : Stack)
 					{
-						EventNonRecursiveInclusiveTime = 0.0;
+						if (AncestorStackEntry.BucketKey == BucketKey)
+						{
+							EventNonRecursiveInclusiveTime = 0.0;
+						}
 					}
+					Callback(InternalResult.GetMap()[BucketKey], EventNonRecursiveInclusiveTime, EventExclusiveTime);
 				}
-				Callback(InternalResult[BucketKey], EventNonRecursiveInclusiveTime, EventExclusiveTime);
-			}
-			return EEventEnumerate::Continue;
-		});
+				return EEventEnumerate::Continue;
+			});
 	}
 
-	static void UpdateTotalMinMaxTimerAggregationStats(FInternalAggregationEntry& AggregationEntry, double InclTime, double ExclTime)
+	template<
+		typename TimelineType,
+		typename BucketMappingFunc,
+		typename BucketKeyType
+	>
+	static void GatherKeysFromTimeline(
+		const TimelineType* Timeline,
+		BucketMappingFunc BucketMapper,
+		double IntervalStart,
+		double IntervalEnd,
+		TAggregationResult<BucketKeyType, FAggregatedTimingStats>& InternalResult)
 	{
-		UpdateTotalMinMaxTimerStats(AggregationEntry.Stats, InclTime, ExclTime);
-	}
-
-	static void UpdateTotalMinMaxTimerStats(FAggregatedTimingStats& Stats, double InclTime, double ExclTime)
-	{
-		Stats.TotalInclusiveTime += InclTime;
-		if (InclTime < Stats.MinInclusiveTime)
-		{
-			Stats.MinInclusiveTime = InclTime;
-		}
-		if (InclTime > Stats.MaxInclusiveTime)
-		{
-			Stats.MaxInclusiveTime = InclTime;
-		}
-
-		Stats.TotalExclusiveTime += ExclTime;
-		if (ExclTime < Stats.MinExclusiveTime)
-		{
-			Stats.MinExclusiveTime = ExclTime;
-		}
-		if (ExclTime > Stats.MaxExclusiveTime)
-		{
-			Stats.MaxExclusiveTime = ExclTime;
-		}
-
-		Stats.InstanceCount++;
-	}
-
-	static void PreComputeHistogram(FInternalAggregationEntry& AggregationEntry)
-	{
-		const FAggregatedTimingStats& Stats = AggregationEntry.Stats;
-
-		// Each bucket (Histogram[i]) will be centered on a value.
-		// I.e. First bucket (bucket 0) is centered on Min value: [Min-DT/2, Min+DT/2)
-		// and last bucket (bucket N-1) is centered on Max value: [Max-DT/2, Max+DT/2).
-
-		constexpr double InvHistogramLen = 1.0 / static_cast<double>(HistogramLen - 1);
-
-		if (Stats.MaxInclusiveTime == Stats.MinInclusiveTime)
-		{
-			AggregationEntry.InclDT = 1.0; // single large bucket
-		}
-		else
-		{
-			AggregationEntry.InclDT = (Stats.MaxInclusiveTime - Stats.MinInclusiveTime) * InvHistogramLen;
-		}
-
-		if (Stats.MaxExclusiveTime == Stats.MinExclusiveTime)
-		{
-			AggregationEntry.ExclDT = 1.0; // single large bucket
-		}
-		else
-		{
-			AggregationEntry.ExclDT = (Stats.MaxExclusiveTime - Stats.MinExclusiveTime) * InvHistogramLen;
-		}
-	}
-
-	static void UpdateHistogramForTimerStats(FInternalAggregationEntry& AggregationEntry, double InclTime, double ExclTime)
-	{
-		const FAggregatedTimingStats& Stats = AggregationEntry.Stats;
-
-		int32 InclIndex = static_cast<int32>((InclTime - Stats.MinInclusiveTime + AggregationEntry.InclDT / 2) / AggregationEntry.InclDT);
-		ensure(InclIndex >= 0);
-		if (InclIndex < 0)
-		{
-			InclIndex = 0;
-		}
-		ensure(InclIndex < HistogramLen);
-		if (InclIndex >= HistogramLen)
-		{
-			InclIndex = HistogramLen - 1;
-		}
-		AggregationEntry.InclHistogram[InclIndex]++;
-
-		int32 ExclIndex = static_cast<int32>((ExclTime - Stats.MinExclusiveTime + AggregationEntry.ExclDT / 2) / AggregationEntry.ExclDT);
-		ensure(ExclIndex >= 0);
-		if (ExclIndex < 0)
-		{
-			ExclIndex = 0;
-		}
-		ensure(ExclIndex < HistogramLen);
-		if (ExclIndex >= HistogramLen)
-		{
-			ExclIndex = HistogramLen - 1;
-		}
-		AggregationEntry.ExclHistogram[ExclIndex]++;
-	}
-
-	static void PostProcessTimerStats(FInternalAggregationEntry& AggregationEntry, bool ComputeMedian)
-	{
-		FAggregatedTimingStats& Stats = AggregationEntry.Stats;
-
-		// Compute average inclusive/exclusive times.
-		ensure(Stats.InstanceCount > 0);
-		double InvCount = 1.0f / static_cast<double>(Stats.InstanceCount);
-		Stats.AverageInclusiveTime = Stats.TotalInclusiveTime * InvCount;
-		Stats.AverageExclusiveTime = Stats.TotalExclusiveTime * InvCount;
-		Stats.AverageInstanceCount = static_cast<double>(Stats.InstanceCount);
-
-		if (ComputeMedian)
-		{
-			const int32 HalfCount = static_cast<int32>(Stats.InstanceCount / 2);
-
-			// Compute median inclusive time.
-			int32 InclCount = 0;
-			for (int32 HistogramIndex = 0; HistogramIndex < HistogramLen; HistogramIndex++)
-			{
-				InclCount += AggregationEntry.InclHistogram[HistogramIndex];
-				if (InclCount > HalfCount)
-				{
-					Stats.MedianInclusiveTime = Stats.MinInclusiveTime + HistogramIndex * AggregationEntry.InclDT;
-					if (HistogramIndex > 0 &&
-						Stats.InstanceCount % 2 == 0 &&
-						InclCount - AggregationEntry.InclHistogram[HistogramIndex] == HalfCount)
-					{
-						const double PrevMedian = Stats.MinInclusiveTime + (HistogramIndex - 1) * AggregationEntry.InclDT;
-						Stats.MedianInclusiveTime = (Stats.MedianInclusiveTime + PrevMedian) / 2;
-					}
-					break;
-				}
-			}
-
-			// Compute median exclusive time.
-			int32 ExclCount = 0;
-			for (int32 HistogramIndex = 0; HistogramIndex < HistogramLen; HistogramIndex++)
-			{
-				ExclCount += AggregationEntry.ExclHistogram[HistogramIndex];
-				if (ExclCount > HalfCount)
-				{
-					Stats.MedianExclusiveTime = Stats.MinExclusiveTime + HistogramIndex * AggregationEntry.ExclDT;
-					if (HistogramIndex > 0 &&
-						Stats.InstanceCount % 2 == 0 &&
-						ExclCount - AggregationEntry.ExclHistogram[HistogramIndex] == HalfCount)
-					{
-						const double PrevMedian = Stats.MinExclusiveTime + (HistogramIndex - 1) * AggregationEntry.ExclDT;
-						Stats.MedianExclusiveTime = (Stats.MedianExclusiveTime + PrevMedian) / 2;
-					}
-					break;
-				}
-			}
-		}
-	}
-
-	static void ComputeFrameStatsMedian(FInternalAggregationEntry& AggregationEntry, uint32 NumFrames)
-	{
-		FAggregatedTimingStats& Stats = AggregationEntry.Stats;
-
-		const int32 HalfCount = static_cast<int32>(NumFrames / 2);
-
-		// Compute median inclusive time.
-		int32 InclCount = 0;
-		for (int32 HistogramIndex = 0; HistogramIndex < HistogramLen; HistogramIndex++)
-		{
-			InclCount += AggregationEntry.InclHistogram[HistogramIndex];
-			if (InclCount > HalfCount)
-			{
-				Stats.MedianInclusiveTime = Stats.MinInclusiveTime + HistogramIndex * AggregationEntry.InclDT;
-				if (HistogramIndex > 0 &&
-					NumFrames % 2 == 0 &&
-					InclCount - AggregationEntry.InclHistogram[HistogramIndex] == HalfCount)
-				{
-					const double PrevMedian = Stats.MinInclusiveTime + (HistogramIndex - 1) * AggregationEntry.InclDT;
-					Stats.MedianInclusiveTime = (Stats.MedianInclusiveTime + PrevMedian) / 2;
-				}
-				break;
-			}
-		}
-
-		// Compute median exclusive time.
-		int32 ExclCount = 0;
-		for (int32 HistogramIndex = 0; HistogramIndex < HistogramLen; HistogramIndex++)
-		{
-			ExclCount += AggregationEntry.ExclHistogram[HistogramIndex];
-			if (ExclCount > HalfCount)
-			{
-				Stats.MedianExclusiveTime = Stats.MinExclusiveTime + HistogramIndex * AggregationEntry.ExclDT;
-				if (HistogramIndex > 0 &&
-					NumFrames % 2 == 0 &&
-					ExclCount - AggregationEntry.ExclHistogram[HistogramIndex] == HalfCount)
-				{
-					const double PrevMedian = Stats.MinExclusiveTime + (HistogramIndex - 1) * AggregationEntry.ExclDT;
-					Stats.MedianExclusiveTime = (Stats.MedianExclusiveTime + PrevMedian) / 2;
-				}
-				break;
-			}
-		}
-	}
-
-	template<typename TimelineType, typename BucketMappingFunc, typename BucketKeyType>
-	static void GatherKeysFromTimeline(const TimelineType* Timeline, BucketMappingFunc BucketMapper, double IntervalStart, double IntervalEnd, TMap<BucketKeyType, FAggregatedTimingStats>& InternalResult)
-	{
-		Timeline->EnumerateEvents(IntervalStart, IntervalEnd, [BucketMapper, IntervalStart, IntervalEnd, &InternalResult](bool IsEnter, double Time, const typename TimelineType::EventType& Event)
+		Timeline->EnumerateEvents(IntervalStart, IntervalEnd,
+			[BucketMapper, IntervalStart, IntervalEnd, &InternalResult]
+			(bool IsEnter, double Time, const typename TimelineType::EventType& Event)
 			{
 				BucketKeyType BucketKey = BucketMapper(Event);
 
 				if (IsEnter)
 				{
-					if (!InternalResult.Contains(BucketKey))
-					{
-						InternalResult.Add(BucketKey);
-					}
+					InternalResult.GetMap().FindOrAdd(BucketKey);
 				}
 
 				return EEventEnumerate::Continue;
 			});
 	}
+
+	static void UpdateTotalMinMaxTimerAggregationStats(FInternalAggregationEntry& AggregationEntry, double InclTime, double ExclTime);
+	static void UpdateTotalMinMaxTimerStats(FAggregatedTimingStats& Stats, double InclTime, double ExclTime);
+	static void InitHistogram(FInternalAggregationEntry& AggregationEntry, ILinearAllocator& Allocator);
+	static void UpdateHistogram(FInternalAggregationEntry& AggregationEntry, double InclTime, double ExclTime);
+	static void ComputeMedianFromHistogram(FInternalAggregationEntry& AggregationEntry);
+	static void PostProcessTimerStats(FInternalAggregationEntry& AggregationEntry, bool bComputeMedian);
 };
 
 } // namespace TraceServices

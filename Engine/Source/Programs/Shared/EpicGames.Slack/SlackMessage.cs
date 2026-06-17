@@ -22,12 +22,12 @@ namespace EpicGames.Slack
 		/// <summary>
 		/// A JSON-based array of structured blocks, presented as a URL-encoded string.
 		/// </summary>
-		public List<Block> Blocks { get; } = new List<Block>();
+		public List<Block> Blocks { get; } = [];
 
 		/// <summary>
 		/// Attachments for the message
 		/// </summary>
-		public List<SlackAttachment> Attachments { get; } = new List<SlackAttachment>();
+		public List<SlackAttachment> Attachments { get; } = [];
 
 		/// <summary>
 		/// Pass true to enable unfurling of primarily text-based content.
@@ -45,7 +45,7 @@ namespace EpicGames.Slack
 		/// <param name="text"></param>
 		public static implicit operator SlackMessage(string text)
 		{
-			SlackMessage message = new SlackMessage();
+			SlackMessage message = new();
 			message.Text = text;
 			return message;
 		}

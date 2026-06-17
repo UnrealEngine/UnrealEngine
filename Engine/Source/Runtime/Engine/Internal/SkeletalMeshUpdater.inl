@@ -3,14 +3,13 @@
 ///////////////////////////////////////////////////////////////////////////////
 
 template <typename SkeletalMeshMeshDynamicDataType>
-bool FSkeletalMeshUpdateHandle::Update(SkeletalMeshMeshDynamicDataType* MeshDynamicData)
+void FSkeletalMeshUpdateHandle::Update(SkeletalMeshMeshDynamicDataType* MeshDynamicData)
 {
 	if (ensure(Channel))
 	{
 		checkf(Channel->IsChannelFor<SkeletalMeshMeshDynamicDataType>(), TEXT("Provided MeshDynamicData is not the correct type for this handle."));
-		return Channel->Update(*this, MeshDynamicData);
+		Channel->Update(*this, MeshDynamicData);
 	}
-	return false;
 }
 
 inline void FSkeletalMeshUpdateHandle::Release()
@@ -23,42 +22,16 @@ inline void FSkeletalMeshUpdateHandle::Release()
 
 ///////////////////////////////////////////////////////////////////////////////
 
-inline void FSkeletalMeshUpdateChannel::FDynamicDataList::Add(FSkeletalMeshDynamicData* Command)
-{
-	if (!Head)
-	{
-		Head = Tail = Command;
-	}
-	else
-	{
-		Tail->Next = Command;
-		Tail       = Command;
-	}
-}
-
-template <typename LambdaType>
-void FSkeletalMeshUpdateChannel::FDynamicDataList::Consume(LambdaType&& Lambda)
-{
-	for (FSkeletalMeshDynamicData* Current = Head; Current; )
-	{
-		FSkeletalMeshDynamicData* Next = Current->Next;
-		Current->Next = nullptr;
-		Lambda(Current, Next != nullptr);
-		Current = Next;
-	}
-	Head = Tail = nullptr;
-}
-
-///////////////////////////////////////////////////////////////////////////////
-
 template <typename SkeletalMeshUpdatePacketType>
-void FSkeletalMeshUpdateChannel::Replay(FRHICommandList& RHICmdList, SkeletalMeshUpdatePacketType& UpdatePacket)
+void FSkeletalMeshUpdateChannel::Replay(FRHICommandList& RHICmdList, SkeletalMeshUpdatePacketType& UpdatePacket, TArray<FSkeletalMeshUpdateEvent, FConcurrentLinearArrayAllocator>& Events)
 {
 	check(IsInParallelRenderingThread());
 	TRACE_CPUPROFILER_EVENT_SCOPE(FSkeletalMeshUpdateChannel::Replay);
 
 	using MeshObjectType      = typename SkeletalMeshUpdatePacketType::MeshObjectType;
 	using MeshDynamicDataType = typename SkeletalMeshUpdatePacketType::MeshDynamicDataType;
+
+	Events.Reserve(OpStream.NumUpdates);
 
 	for (FOp Op : OpStream.Ops)
 	{
@@ -78,10 +51,10 @@ void FSkeletalMeshUpdateChannel::Replay(FRHICommandList& RHICmdList, SkeletalMes
 		case FOp::EType::Remove:
 		{
 			FSlot& Slot = SlotRegistry.Slots[Op.HandleIndex];
-			Slot.UpdateList.Consume([&](FSkeletalMeshDynamicData* MeshDynamicDataBase, bool bHasNext)
+			if (Slot.DynamicData)
 			{
-				UpdatePacket.Free(static_cast<MeshDynamicDataType*>(MeshDynamicDataBase));
-			});
+				UpdatePacket.Free(static_cast<MeshDynamicDataType*>(Slot.DynamicData));
+			}
 			Slot = {};
 			SlotRegistry.SlotBits[Op.HandleIndex] = false;
 		}
@@ -90,7 +63,9 @@ void FSkeletalMeshUpdateChannel::Replay(FRHICommandList& RHICmdList, SkeletalMes
 		{
 			FSlot& Slot = SlotRegistry.Slots[Op.HandleIndex];
 			check(Slot.MeshObject);
-			Slot.UpdateList.Add(Op.Data_Update.MeshDynamicData);
+			const int32 LODIndex = Op.Data_Update.MeshDynamicData->LODIndex;
+			Slot.DynamicData = Op.Data_Update.MeshDynamicData;
+			Slot.LODIndex = LODIndex;
 			SlotRegistry.SlotBits[Op.HandleIndex] = true;
 		}
 		break;
@@ -101,18 +76,15 @@ void FSkeletalMeshUpdateChannel::Replay(FRHICommandList& RHICmdList, SkeletalMes
 	{
 		FSlot& Slot = SlotRegistry.Slots[It.GetIndex()];
 		auto* MeshObject = static_cast<MeshObjectType*>(Slot.MeshObject);
-		Slot.UpdateList.Consume([&] (FSkeletalMeshDynamicData* MeshDynamicDataBase, bool bHasNext)
+		UpdatePacket.Add(MeshObject, static_cast<MeshDynamicDataType*>(Slot.DynamicData));
+
+		Events.Emplace(FSkeletalMeshUpdateEvent
 		{
-			auto* MeshDynamicData = static_cast<MeshDynamicDataType*>(MeshDynamicDataBase);
-			if (bHasNext)
-			{
-				UpdatePacket.UpdateImmediate(RHICmdList, MeshObject, MeshDynamicData);
-			}
-			else
-			{
-				UpdatePacket.Add(MeshObject, MeshDynamicData);
-			}
+			  .MeshObject = Slot.MeshObject
+			, .LODIndex   = Slot.LODIndex
 		});
+
+		Slot.DynamicData = nullptr;
 	}
 
 	SlotRegistry.SlotBits.Init(false, SlotRegistry.SlotBits.Num());

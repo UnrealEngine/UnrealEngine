@@ -184,6 +184,10 @@ enum EMaterialProperty : int
 	MP_MaterialAttributes,
 	MP_CustomOutput UMETA(Hidden),
 	MP_MAX UMETA(DisplayName = "None"),
+
+	// Aliases
+	MP_LastCustomizedUVs = MP_CustomizedUVs7,
+	MP_NumCustomizedUVs = MP_LastCustomizedUVs - MP_CustomizedUVs0 + 1,
 };
 
 /** Blend modes supported for simple element rendering */

@@ -641,7 +641,7 @@ void FNiagaraRendererComponents::PostSystemTick_GameThread(const UNiagaraRendere
 			static int32 MaxWarnings = 50;
 			if (MaxWarnings > 0)
 			{
-				UE_LOG(LogNiagara, Warning, TEXT("System %s has over %i active components spawned from the effect. Either adjust the effect's component renderer or change the warning limit with fx.Niagara.WarnComponentRenderCount."),
+				UE_LOGF(LogNiagara, Warning, "System %ls has over %i active components spawned from the effect. Either adjust the effect's component renderer or change the warning limit with fx.Niagara.WarnComponentRenderCount.",
 					*SystemInstance->GetSystem()->GetName(), GNiagaraWarnComponentRenderCount);
 				--MaxWarnings;
 			}

@@ -36,6 +36,8 @@ public class AvalancheMedia : ModuleRules
 			{
 				"ApplicationCore",
 				"AssetRegistry",
+				"AvalancheCore",
+				"AvalancheMaterial",
 				"AvalancheRemoteControl",
 				"HeadMountedDisplay",
 				"Json",

@@ -32,7 +32,7 @@ class FGameMapsSettingsCustomization
 public:
 
 	/** Virtual destructor. */
-	virtual ~FGameMapsSettingsCustomization( ) { }
+	virtual ~FGameMapsSettingsCustomization( ) = default;
 
 public:
 

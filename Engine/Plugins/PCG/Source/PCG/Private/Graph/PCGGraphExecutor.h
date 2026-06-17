@@ -4,23 +4,23 @@
 
 #include "PCGContext.h"
 #include "PCGElement.h"
-#include "PCGGraphPerExecutionCache.h"
 #include "PCGPin.h"
 #include "PCGSettings.h"
 #include "PCGSubsystem.h"
 #include "Graph/PCGGraphCache.h"
 #include "Graph/PCGGraphCompiler.h"
+#include "Graph/PCGGraphPerExecutionCache.h"
 #include "Graph/PCGGraphTask.h"
 #include "Graph/PCGStackContext.h"
 
-#include "Misc/SpinLock.h"
+#include "Containers/MpscQueue.h"
+#include "HAL/Runnable.h"
 #include "Tasks/Task.h"
 #include "Templates/UniquePtr.h"
 #include "UObject/GCObject.h"
 
 #if WITH_EDITOR
 #include "Editor/IPCGEditorProgressNotification.h"
-#include "WorldPartition/WorldPartitionHandle.h" // Needed for FWorldPartitionReference
 #endif
 
 #include "PCGGraphExecutor.generated.h"
@@ -164,36 +164,19 @@ private:
 
 	FPCGPerExecutionCache PerExecutionCache;
 
-	UPCGData* GetPCGData(FPCGTaskId InGraphExecutionTaskId, bool& bOutFound) { return PerExecutionCache.GetExecutionCachePCGData(InGraphExecutionTaskId, EPCGPerExecutionCacheDataType::PCGData, bOutFound); }
-	UPCGData* GetInputPCGData(FPCGTaskId InGraphExecutionTaskId, bool& bOutFound) { return PerExecutionCache.GetExecutionCachePCGData(InGraphExecutionTaskId, EPCGPerExecutionCacheDataType::InputData, bOutFound); }
-	UPCGData* GetActorPCGData(FPCGTaskId InGraphExecutionTaskId, bool& bOutFound) { return PerExecutionCache.GetExecutionCachePCGData(InGraphExecutionTaskId, EPCGPerExecutionCacheDataType::ActorData, bOutFound); }
-	UPCGData* GetLandscapePCGData(FPCGTaskId InGraphExecutionTaskId, bool& bOutFound) { return PerExecutionCache.GetExecutionCachePCGData(InGraphExecutionTaskId, EPCGPerExecutionCacheDataType::LandscapeData, bOutFound); }
-	UPCGData* GetLandscapeHeightPCGData(FPCGTaskId InGraphExecutionTaskId, bool& bOutFound) { return PerExecutionCache.GetExecutionCachePCGData(InGraphExecutionTaskId, EPCGPerExecutionCacheDataType::LandscapeHeightData, bOutFound); }
-	UPCGData* GetOriginalActorPCGData(FPCGTaskId InGraphExecutionTaskId, bool& bOutFound) { return PerExecutionCache.GetExecutionCachePCGData(InGraphExecutionTaskId, EPCGPerExecutionCacheDataType::OriginalActorData, bOutFound); }
-	TOptional<FBox> GetBounds(FPCGTaskId InGraphExecutionTaskId) { return PerExecutionCache.GetExecutionCacheBounds(InGraphExecutionTaskId, EPCGPerExecutionCacheDataType::Bounds); }
-	TOptional<FBox> GetOriginalBounds(FPCGTaskId InGraphExecutionTaskId) { return PerExecutionCache.GetExecutionCacheBounds(InGraphExecutionTaskId, EPCGPerExecutionCacheDataType::OriginalBounds); }
-	TOptional<FBox> GetLocalSpaceBounds(FPCGTaskId InGraphExecutionTaskId) { return PerExecutionCache.GetExecutionCacheBounds(InGraphExecutionTaskId, EPCGPerExecutionCacheDataType::LocalSpaceBounds); }
-	TOptional<FBox> GetOriginalLocalSpaceBounds(FPCGTaskId InGraphExecutionTaskId) { return PerExecutionCache.GetExecutionCacheBounds(InGraphExecutionTaskId, EPCGPerExecutionCacheDataType::OriginalLocalSpaceBounds); }
+	double GetTickBudgetInSeconds() const;
+	int32 GetMaxNumProcessingTasks() const;
+	float GetMaxPercentageOfThreadsToUse() const;
+	float GetMaxPercentageOfExecutingThreads() const;
+	int32 GetMaxExecutingThreads() const;
+	bool IsPostExecuteConsumerThreadEnabled() const;
+	double GetPostExecuteConsumerThreadBudgetInSeconds() const;
 
-		
-	void SetPCGData(FPCGTaskId InGraphExecutionTaskId, UPCGData* InData) { PerExecutionCache.SetExecutionCachePCGData(InGraphExecutionTaskId, EPCGPerExecutionCacheDataType::PCGData, InData); }
-	void SetInputPCGData(FPCGTaskId InGraphExecutionTaskId, UPCGData* InData) { PerExecutionCache.SetExecutionCachePCGData(InGraphExecutionTaskId, EPCGPerExecutionCacheDataType::InputData, InData); }
-	void SetActorPCGData(FPCGTaskId InGraphExecutionTaskId, UPCGData* InData) { PerExecutionCache.SetExecutionCachePCGData(InGraphExecutionTaskId, EPCGPerExecutionCacheDataType::ActorData, InData); }
-	void SetLandscapePCGData(FPCGTaskId InGraphExecutionTaskId, UPCGData* InData) { PerExecutionCache.SetExecutionCachePCGData(InGraphExecutionTaskId, EPCGPerExecutionCacheDataType::LandscapeData, InData); }
-	void SetLandscapeHeightPCGData(FPCGTaskId InGraphExecutionTaskId, UPCGData* InData) { PerExecutionCache.SetExecutionCachePCGData(InGraphExecutionTaskId, EPCGPerExecutionCacheDataType::LandscapeHeightData, InData); }
-	void SetOriginalActorPCGData(FPCGTaskId InGraphExecutionTaskId, UPCGData* InData) { PerExecutionCache.SetExecutionCachePCGData(InGraphExecutionTaskId, EPCGPerExecutionCacheDataType::OriginalActorData, InData); }
-	void SetBounds(FPCGTaskId InGraphExecutionTaskId, const FBox& InBounds) { PerExecutionCache.SetExecutionCacheBounds(InGraphExecutionTaskId, EPCGPerExecutionCacheDataType::Bounds, InBounds); }
-	void SetOriginalBounds(FPCGTaskId InGraphExecutionTaskId, const FBox& InBounds) { PerExecutionCache.SetExecutionCacheBounds(InGraphExecutionTaskId, EPCGPerExecutionCacheDataType::OriginalBounds, InBounds); }
-	void SetLocalSpaceBounds(FPCGTaskId InGraphExecutionTaskId, const FBox& InBounds) { PerExecutionCache.SetExecutionCacheBounds(InGraphExecutionTaskId, EPCGPerExecutionCacheDataType::LocalSpaceBounds, InBounds); }
-	void SetOriginalLocalSpaceBounds(FPCGTaskId InGraphExecutionTaskId, const FBox& InBounds) { PerExecutionCache.SetExecutionCacheBounds(InGraphExecutionTaskId, EPCGPerExecutionCacheDataType::OriginalLocalSpaceBounds, InBounds); }
-
-	static double GetTickBudgetInSeconds();
-		
 	struct FCachedResult
 	{
 		FPCGTaskId TaskId = InvalidPCGTaskId;
 		FPCGDataCollection Output;
-		const FPCGStack* Stack = nullptr;
+		FPCGStackHandle Stack;
 		const UPCGNode* Node = nullptr;
 		bool bDoDynamicTaskCulling = false;
 		bool bIsPostGraphTask = false;		
@@ -215,6 +198,8 @@ private:
 	FPCGTaskId ScheduleSingleElement(TSharedRef<IPCGElement> Element, bool bHasAbortCallbacks, IPCGGraphExecutionSource* InExecutionSource,
 		const TArray<FPCGTaskId>& TaskExecutionDependencies, const TArray<FPCGTaskId>& TaskDataDependencies);
 
+	void ProcessAsyncExecuteResult(TSharedPtr<FPCGGraphActiveTask> Task, bool bIsDone, bool bIsPaused, double EndTime);
+	void StartPostExecuteConsumerThread();
 	void PostTaskExecute(TSharedPtr<FPCGGraphActiveTask> ActiveTask, bool bIsDone);
 	bool ProcessScheduledTasks(double EndTime);
 	void ExecuteTasksEnded();
@@ -223,19 +208,23 @@ private:
 
 	TSet<IPCGGraphExecutionSource*> Cancel(TFunctionRef<bool(TWeakInterfacePtr<IPCGGraphExecutionSource>)> CancelFilter);
 	void ClearAllTasks();
-	void QueueNextTasks(FPCGTaskId FinishedTask);
-	TArray<FCachedResult*> QueueNextTasksInternal(FPCGTaskId FinishedTask);
+	
+	using FCachedResults = TArray<FCachedResult*, TInlineAllocator<16>>;
+	using FTaskIds = TArray<FPCGTaskId, TInlineAllocator<32>>;
+	
+	void QueueNextTasks(TConstArrayView<FPCGTaskId> FinishedTasks);
+	void QueueNextTasksInternal(TConstArrayView<FPCGTaskId> FinishedTasks, FCachedResults& OutCachedResults);
 
 	bool CancelNextTasks(FPCGTaskId CancelledTask, TSet<IPCGGraphExecutionSource*>& OutCancelledExecutionSources);
 	void RemoveTaskFromInputSuccessors(FPCGTaskId CancelledTask, const TArray<FPCGGraphTaskInput>& CancelledTaskInputs);
 	void RemoveTaskFromInputSuccessorsNoLock(FPCGTaskId CancelledTask, const TArray<FPCGGraphTaskInput>& CancelledTaskInputs);
 	
 	/** Called from QueueNextTasks/ProcessScheduledTasks will try and setup/prepare task for execution */
-	void OnTaskInputsReady(FPCGGraphTask& Task, TArray<FCachedResult*>& OutCachedResults, bool bIsInGameThread);
+	void OnTaskInputsReady(TArrayView<FPCGGraphTask> InNewReadyTasks, FCachedResults& OutCachedResults, bool bIsInGameThread);
 
 	/** SetupTask will call BuildTaskInput and assign a IPCGElement to the FPCGGraphTask */
-	bool SetupTask(FPCGGraphTask& Task, TArray<FPCGTaskId>& ResultsToMarkAsRead);
-	void BuildTaskInput(FPCGGraphTask& Task, TArray<FPCGTaskId>& ResultsToMarkAsRead);
+	bool SetupTask(FPCGGraphTask& Task, FTaskIds& ResultsToMarkAsRead);
+	void BuildTaskInput(FPCGGraphTask& Task, FTaskIds& ResultsToMarkAsRead);
 	/** Will check the cache for existing result or create and initialize the FPCGContext to the task */
 	void PrepareForExecute(FPCGGraphTask& Task, FCachedResult*& OutCachedResult, bool bLiveTasksLockAlreadyLocked);
 
@@ -244,12 +233,20 @@ private:
 #endif
 
 	/** Store cache results and Queue next tasks */
-	void ProcessCachedResults(TArray<FCachedResult*> CachedResults);
-	TArray<FPCGTaskId> ProcessCachedResultsInternal(TArray<FCachedResult*> CachedResults);
+	void ProcessCachedResults(TConstArrayView<FCachedResult*> CachedResults);
+	void ProcessCachedResultsInternal(TConstArrayView<FCachedResult*> CachedResults, FTaskIds& OutNextTasks);
 
 	/** Combine all param data on the Overrides pin into a single output, if needed.*/
 	void CombineParams(FPCGGraphTask& Task);
-	void StoreResults(FPCGTaskId InTaskId, const FPCGDataCollection& InTaskOutput, bool bNeedsManualClear);
+
+	struct FTaskResult
+	{
+		FPCGTaskId TaskId;
+		const FPCGDataCollection* TaskOutput = nullptr;
+		bool bNeedsManualClear = false;
+	};
+
+	void StoreResults(TConstArrayView<FTaskResult> Results);
 	void ClearResults();
 	void MarkInputResults(TArrayView<const FPCGTaskId> InInputResults);
 
@@ -294,20 +291,19 @@ private:
 	 * Define a Lock level for future reference. Rule is when we have a lock, we can't lock a lower or equal level lock to prevent deadlocks.
 	 * Example: When locking LiveTasksLock we can't lock ScheduleLock or CollectGCReferenceTasksLock 
 	 */
-	using FPCGLock = UE::FSpinLock;
 
 	/** Lock level - 1 (top most lock) */
-	FPCGLock ScheduleLock;
+	PCG::FLock ScheduleLock;
 	TArray<FPCGGraphScheduleTask> ScheduledTasks;
 	std::atomic<bool> SchedulingDisabled = false;
 
 	/** Lock level 2 */
-	mutable FPCGLock TasksLock;
+	mutable PCG::FLock TasksLock;
 	TMap<FPCGTaskId, FPCGGraphTask> Tasks;
 	TMap<FPCGTaskId, TSet<FPCGTaskId>> TaskSuccessors;
 
 	/** Lock level 3 */
-	FPCGLock LiveTasksLock;
+	PCG::FLock LiveTasksLock;
 	TArray<FPCGGraphTask> ReadyTasks;
 	TArray<TSharedPtr<FPCGGraphActiveTask>> ActiveTasks;
 	TArray<TSharedPtr<FPCGGraphActiveTask>> ActiveTasksGameThreadOnly;
@@ -315,7 +311,7 @@ private:
 	bool bNeedToCheckPausedTasks = false;
 
 	/** Lock level leaf */
-	FPCGLock CollectGCReferenceTasksLock;
+	PCG::FLock CollectGCReferenceTasksLock;
 	TSet<TSharedPtr<FPCGGraphActiveTask>> CollectGCReferenceTasks;
 			
 	/** Map of node instances to their output, could be cleared once execution is done */
@@ -332,27 +328,54 @@ private:
 	};
 
 	/** Lock level 4 */
-	UE::FSpinLock PausedTaskSuccessorsLock;
+	PCG::FLock PausedTaskSuccessorsLock;
 	TMap<FPCGTaskId, TArray<TSharedPtr<FPCGGraphActiveTask>>> PausedTaskSuccessors;
 	
 	/** Lock level leaf */
-	FPCGLock CachingResultsLock;
+	PCG::FLock CachingResultsLock;
 	// Used to keep GC references to in flight caching results (not yet stored to output and might not be in cache anymore)
 	TMap<FPCGTaskId, TUniquePtr<FCachedResult>> CachingResultsForGC;
 
 	/** Lock level leaf */
-	FPCGLock ReleasedContextLock;
+	PCG::FLock ReleasedContextLock;
 	TSet<FPCGContext*> ReleasedContextsForGC;
 
 	/** Lock level leaf */
-	FPCGLock TaskOutputsLock;
+	PCG::FSharedLock TaskOutputsLock;
 	TMap<FPCGTaskId, FOutputDataInfo> TaskOutputs;
 	
 	/** Monotonically increasing id. Should be reset once all tasks are executed, should be protected by the ScheduleLock */
 	FPCGTaskId NextTaskId = 0;
 
+	/** To protect element creation. */
+	PCG::FLock DefaultElementsLock;
+
 	std::atomic<bool> bNeedToExecuteTasksEnded = false;
 	std::atomic<int32> NewReadyTaskCount = 0;
+
+	struct FPostTaskExecuteItem
+	{
+		TSharedPtr<FPCGGraphActiveTask> Task;
+		bool bIsDone = false;
+		bool bIsPaused = false;
+	};
+
+	struct FPostTaskExecuteConsumerThread : public FRunnable
+	{
+		FPCGGraphExecutor* Owner = nullptr;
+
+		FRunnableThread* Thread = nullptr;
+		TMpscQueue<FPostTaskExecuteItem> Queue;
+		FEventRef Event{ EEventMode::AutoReset };
+		bool bQuit = false;
+
+		FPostTaskExecuteConsumerThread(FPCGGraphExecutor* InOwner);
+		virtual ~FPostTaskExecuteConsumerThread();
+
+		virtual uint32 Run() override;
+	};
+
+	TUniquePtr<FPostTaskExecuteConsumerThread> PostTaskExecuteConsumerThread;
 
 #if WITH_EDITOR
 	TWeakPtr<IPCGEditorProgressNotification> GenerationProgressNotification;
@@ -384,17 +407,31 @@ protected:
 	virtual bool ExecuteInternal(FPCGContext* Context) const override;
 	virtual bool IsPassthrough(const UPCGSettings* InSettings) const override { return true; }
 	virtual bool SupportsBasePointDataInputs(FPCGContext* InContext) const override { return true; }
+	virtual bool SupportsGPUResidentData(FPCGContext* InContext) const override { return true; }
 };
 
+/**
+ * Potential first task executed in a graph that will do some verifications to make sure the graph can be executed.
+ * Will also execute some pre task logic provided by the ExecutionSource (ExecutePreGraph) and will freeze the user parameters
+ * of the graph for them to be accessed in multi-thread through the graph execution.
+ * Note that by default, the user parameters are pulled from the ExecutionSource graph, but in a case where we schedule a different graph
+ * than the one on the ExecutionSource, the PreGraph element can be setup with a graph override.
+ */
 class FPCGPreGraphElement : public IPCGElement
 {
 public:
+	FPCGPreGraphElement(const UPCGGraphInterface* InGraphOverride = nullptr);
+	
 	virtual bool IsCacheable(const UPCGSettings* InSettings) const override { return false; }
 	virtual bool CanExecuteOnlyOnMainThread(FPCGContext* Context) const override { return true; }
 protected:
 	virtual bool ExecuteInternal(FPCGContext* Context) const override;
 	virtual bool IsPassthrough(const UPCGSettings* InSettings) const override { return true; }
 	virtual bool SupportsBasePointDataInputs(FPCGContext* InContext) const override { return true; }
+	virtual bool SupportsGPUResidentData(FPCGContext* InContext) const override { return true; }
+
+private:
+	TWeakObjectPtr<const UPCGGraphInterface> GraphOverride;
 };
 
 class FPCGGenericElement : public IPCGElement
@@ -448,6 +485,7 @@ protected:
 	virtual void AbortInternal(FPCGContext* Context) const override;
 	virtual bool IsCancellable() const override { return false; }
 	virtual bool SupportsBasePointDataInputs(FPCGContext* InContext) const override { return bSupportBasePointDataInput; }
+	virtual bool SupportsGPUResidentData(FPCGContext* InContext) const override { return true; }
 
 #if WITH_EDITOR
 	virtual bool ShouldLog() const override { return false; }
@@ -473,12 +511,11 @@ struct FPCGGridLinkageContext : public FPCGContext
 namespace PCGGraphExecutor
 {
 	/** Marshals data across grid sizes at execution time. */
-	class FPCGGridLinkageElement : public FPCGGenericElement
+	class FPCGGridLinkageElement : public IPCGElementWithCustomContext<FPCGGridLinkageContext>
 	{
 	public:
-		FPCGGridLinkageElement(TFunction<bool(FPCGContext*)> InOperation, const FContextAllocator& InContextAllocator, EPCGHiGenGrid InFromGrid, EPCGHiGenGrid InToGrid, EPCGHiGenGrid InGenerationGrid, const FString& InResourceKey, const UPCGPin* InUpstreamPin)
-			: FPCGGenericElement(InOperation, InContextAllocator)
-			, FromGrid(InFromGrid)
+		FPCGGridLinkageElement(uint32 InFromGrid, uint32 InToGrid, uint32 InGenerationGrid, const FString& InResourceKey, const UPCGPin* InUpstreamPin)
+			: FromGrid(InFromGrid)
 			, ToGrid(InToGrid)
 			, GenerationGrid(InGenerationGrid)
 			, ResourceKey(InResourceKey)
@@ -486,16 +523,26 @@ namespace PCGGraphExecutor
 			if (IsValid(InUpstreamPin))
 			{
 				UpstreamPin = TWeakObjectPtr(InUpstreamPin);
+				UpstreamPinLabel = InUpstreamPin->Properties.Label;
 			}
 		}
 
 		//~Begin IPCGElement interface
+	public:
 		virtual bool IsGridLinkage() const override { return true; }
+		virtual bool ExecuteInternal(FPCGContext* Context) const override;
+
+	protected:
 		virtual bool SupportsGPUResidentData(FPCGContext* InContext) const override;
 		virtual bool SupportsBasePointDataInputs(FPCGContext* InContext) const override { return true; }
 		//~End IPCGElement interface
 
+	public:
+		void OnUpstreamLinkCulled(IPCGGraphExecutionSource* InSource) const;
+
 		const UPCGPin* GetUpstreamPin() const { return UpstreamPin.Get(); }
+		uint32 GetFromGridSize() const { return FromGrid; }
+		uint32 GetToGridSize() const { return ToGrid; }
 
 #if WITH_EDITOR
 		/** Return true if the grid sizes & path match. */
@@ -503,22 +550,22 @@ namespace PCGGraphExecutor
 #endif
 
 	private:
-		// These values are stored here so that we can compare two grid linkage elements for equivalence.
-		EPCGHiGenGrid FromGrid = EPCGHiGenGrid::Uninitialized;
-		EPCGHiGenGrid ToGrid = EPCGHiGenGrid::Uninitialized;
+		uint32 FromGrid = PCGHiGenGrid::UninitializedGridSize();
+		uint32 ToGrid = PCGHiGenGrid::UninitializedGridSize();
 
 		// This tells us which side of the From/To relationship this grid linkage is on.
-		EPCGHiGenGrid GenerationGrid = EPCGHiGenGrid::Uninitialized; 
+		uint32 GenerationGrid = PCGHiGenGrid::UninitializedGridSize();
 
 		FString ResourceKey;
+		FName UpstreamPinLabel = NAME_None;
 		TWeakObjectPtr<const UPCGPin> UpstreamPin = nullptr;
 	};
 
 	/** Compares InFromGrid and InToGrid and performs data storage/retrieval as necessary to marshal data across execution grids. */
 	bool ExecuteGridLinkage(
-		EPCGHiGenGrid InGenerationGrid,
-		EPCGHiGenGrid InFromGrid,
-		EPCGHiGenGrid InToGrid,
+		uint32 InGenerationGridSize,
+		uint32 InFromGridSize,
+		uint32 InToGridSize,
 		const FString& InResourceKey,
 		FName InUpstreamPinLabel,
 		FPCGGridLinkageContext* InContext);
@@ -537,13 +584,13 @@ protected:
 
 public:
 	UPROPERTY()
-	EPCGHiGenGrid FromGrid = EPCGHiGenGrid::Uninitialized;
+	uint32 FromGrid = PCGHiGenGrid::UninitializedGridSize();
 
 	UPROPERTY()
-	EPCGHiGenGrid ToGrid = EPCGHiGenGrid::Uninitialized;
+	uint32 ToGrid = PCGHiGenGrid::UninitializedGridSize();
 
 	UPROPERTY()
-	EPCGHiGenGrid GenerationGrid = EPCGHiGenGrid::Uninitialized;
+	uint32 GenerationGrid = PCGHiGenGrid::UninitializedGridSize();
 
 	UPROPERTY()
 	FString ResourceKey;

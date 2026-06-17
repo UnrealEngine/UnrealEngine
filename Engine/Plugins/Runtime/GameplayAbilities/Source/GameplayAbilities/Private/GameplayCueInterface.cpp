@@ -12,6 +12,12 @@
 
 DEFINE_LOG_CATEGORY_STATIC(LogGameplayCues, Log, All);
 
+#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+	#define CANTREPLICATEPARAMS_SEVERITY Warning
+#else
+	#define CANTREPLICATEPARAMS_SEVERITY Verbose
+#endif
+
 namespace GameplayCueInterfacePrivate
 {
 	struct FCueNameAndUFunction
@@ -137,7 +143,7 @@ void IGameplayCueInterface::HandleGameplayCue(UObject* Self, FGameplayTag Gamepl
 
 	if (UE_LOG_ACTIVE(LogGameplayCues, Verbose))
 	{
-		UE_LOG(LogGameplayCues, Verbose, TEXT("%s::%hs %s %s"), *GetNameSafe(Self), __func__, *GameplayCueTag.ToString(), *UEnum::GetValueAsString(EventType));
+		UE_LOGF(LogGameplayCues, Verbose, "%ls::%s %ls %ls", *GetNameSafe(Self), __func__, *GameplayCueTag.ToString(), *UEnum::GetValueAsString(EventType));
 		UE_VLOG(Self, LogGameplayCues, Verbose, TEXT("%hs %s %s"), __func__, *GameplayCueTag.ToString(), *UEnum::GetValueAsString(EventType));
 	}
 
@@ -259,7 +265,7 @@ void FActiveGameplayCue::PreReplicatedRemove(const struct FActiveGameplayCueCont
 	{
 		const UObject* PropertyOwner = GameplayCueInterfacePrivate::GetPropertyOwner(InArray);
 		const FString PropertyName = GameplayCueInterfacePrivate::FindNameOfProperty(&InArray, PropertyOwner);
-		UE_LOG(LogGameplayCues, VeryVerbose, TEXT("%s.%s::%hs %s %s"), *GetNameSafe(PropertyOwner), *PropertyName, __func__, *GameplayCueTag.ToString(), *PredictionKey.ToString());
+		UE_LOGF(LogGameplayCues, VeryVerbose, "%ls.%ls::%s %ls %ls", *GetNameSafe(PropertyOwner), *PropertyName, __func__, *GameplayCueTag.ToString(), *PredictionKey.ToString());
 		UE_VLOG(PropertyOwner, LogGameplayCues, VeryVerbose, TEXT("%s::%hs %s %s"), *PropertyName, __func__, *GameplayCueTag.ToString(), *PredictionKey.ToString());
 	}
 
@@ -284,7 +290,7 @@ void FActiveGameplayCue::PostReplicatedAdd(const struct FActiveGameplayCueContai
 	{
 		const UObject* PropertyOwner = GameplayCueInterfacePrivate::GetPropertyOwner(InArray);
 		const FString PropertyName = GameplayCueInterfacePrivate::FindNameOfProperty(&InArray, PropertyOwner);
-		UE_LOG(LogGameplayCues, VeryVerbose, TEXT("%s.%s::%hs %s %s"), *GetNameSafe(PropertyOwner), *PropertyName, __func__, *GameplayCueTag.ToString(), *PredictionKey.ToString());
+		UE_LOGF(LogGameplayCues, VeryVerbose, "%ls.%ls::%s %ls %ls", *GetNameSafe(PropertyOwner), *PropertyName, __func__, *GameplayCueTag.ToString(), *PredictionKey.ToString());
 		UE_VLOG(PropertyOwner, LogGameplayCues, VeryVerbose, TEXT("%s::%hs %s %s"), *PropertyName, __func__, *GameplayCueTag.ToString(), *PredictionKey.ToString());
 	}
 
@@ -313,7 +319,7 @@ void FActiveGameplayCueContainer::AddCue(const FGameplayTag& Tag, const FPredict
 	{
 		const UObject* PropertyOwner = GameplayCueInterfacePrivate::GetPropertyOwner(*this);
 		const FString PropertyName = GameplayCueInterfacePrivate::FindNameOfProperty(this, PropertyOwner);
-		UE_LOG(LogGameplayCues, VeryVerbose, TEXT("%s.%s::%hs %s %s"), *GetNameSafe(PropertyOwner), *PropertyName, __func__, *Tag.ToString(), *PredictionKey.ToString());
+		UE_LOGF(LogGameplayCues, VeryVerbose, "%ls.%ls::%s %ls %ls", *GetNameSafe(PropertyOwner), *PropertyName, __func__, *Tag.ToString(), *PredictionKey.ToString());
 		UE_VLOG(PropertyOwner, LogGameplayCues, VeryVerbose, TEXT("%s::%hs %s %s"), *PropertyName, __func__, *Tag.ToString(), *PredictionKey.ToString());
 	}
 
@@ -338,7 +344,7 @@ void FActiveGameplayCueContainer::RemoveCue(const FGameplayTag& Tag)
 	{
 		const UObject* PropertyOwner = GameplayCueInterfacePrivate::GetPropertyOwner(*this);
 		const FString PropertyName = GameplayCueInterfacePrivate::FindNameOfProperty(this, PropertyOwner);
-		UE_LOG(LogGameplayCues, VeryVerbose, TEXT("%s.%s::%hs %s"), *GetNameSafe(PropertyOwner), *PropertyName, __func__, *Tag.ToString());
+		UE_LOGF(LogGameplayCues, VeryVerbose, "%ls.%ls::%s %ls", *GetNameSafe(PropertyOwner), *PropertyName, __func__, *Tag.ToString());
 		UE_VLOG(PropertyOwner, LogGameplayCues, VeryVerbose, TEXT("%s::%hs %s"), *PropertyName, __func__, *Tag.ToString());
 	}
 
@@ -504,14 +510,22 @@ void FMinimalGameplayCueReplicationProxy::SetOwner(UAbilitySystemComponent* ASC)
 	Owner = ASC;
 	if (Owner && ReplicatedTags.Num() > 0)
 	{
+		const bool bLocationsValid = ensure(ReplicatedLocations.Num() >= ReplicatedTags.Num());
+
 		// Invoke events in case we skipped them during ::NetSerialize
 		FGameplayCueParameters Parameters;
 		InitGameplayCueParametersFunc(Parameters, Owner);
 
-		for (FGameplayTag& Tag : ReplicatedTags)
+		const FVector OriginalLocationParameter = Parameters.Location;
+
+		for (int32 idx=0; idx < ReplicatedTags.Num(); ++idx)
 		{
-			Owner->SetTagMapCount(Tag, 1);
-			Owner->InvokeGameplayCueEvent(Tag, EGameplayCueEvent::WhileActive, Parameters);
+			if (bLocationsValid)
+			{
+				Parameters.Location = ReplicatedLocations[idx].IsZero() ? OriginalLocationParameter : ReplicatedLocations[idx];
+			}
+			Owner->SetTagMapCount(ReplicatedTags[idx], 1);
+			Owner->InvokeGameplayCueEvent(ReplicatedTags[idx], EGameplayCueEvent::WhileActive, Parameters);
 		}
 	}
 }
@@ -521,6 +535,48 @@ void FMinimalGameplayCueReplicationProxy::PreReplication(const FActiveGameplayCu
 	if (LastSourceArrayReplicationKey != SourceContainer.ArrayReplicationKey)
 	{
 		LastSourceArrayReplicationKey = SourceContainer.ArrayReplicationKey;
+
+		if (UE_LOG_ACTIVE(LogGameplayCues, CANTREPLICATEPARAMS_SEVERITY))
+		{
+			// Check if any new cue has parameters that we won't be able to replicate and warn the user
+			FGameplayCueParameters ParamsThatCanReplicate;
+			for (const FActiveGameplayCue& Cue : SourceContainer.GameplayCues)
+			{
+				// Look for new tags
+				if (!ReplicatedTags.Contains(Cue.GameplayCueTag))
+				{
+					ParamsThatCanReplicate.bReplicateLocationWhenUsingMinimalRepProxy = Cue.Parameters.bReplicateLocationWhenUsingMinimalRepProxy;
+					ParamsThatCanReplicate.Location = ParamsThatCanReplicate.bReplicateLocationWhenUsingMinimalRepProxy ? Cue.Parameters.Location : FVector::ZeroVector;
+
+					// Those don't replicate
+					ParamsThatCanReplicate.MatchedTagName = Cue.Parameters.MatchedTagName;
+					ParamsThatCanReplicate.OriginalTag = Cue.Parameters.OriginalTag;
+
+					// Effect context is default constructed at some places so do not warn about it
+					ParamsThatCanReplicate.EffectContext = Cue.Parameters.EffectContext;
+
+					if (Cue.Parameters != ParamsThatCanReplicate)
+					{
+						TPropertyValueIterator<const FProperty> CueParams(FGameplayCueParameters::StaticStruct(), &Cue.Parameters);
+						TPropertyValueIterator<const FProperty> ReplicatedParams(FGameplayCueParameters::StaticStruct(), &ParamsThatCanReplicate);
+
+						for (; CueParams && ReplicatedParams; ++CueParams, ++ReplicatedParams)
+						{
+							if (!ensure(CueParams->Key != nullptr))
+							{
+								continue;
+							}
+
+							if (!CueParams->Key->Identical(CueParams->Value, ReplicatedParams->Value))
+							{
+								UE_LOGF(LogGameplayCues, CANTREPLICATEPARAMS_SEVERITY, "%s: Parameter %ls on gameplay cue %ls is set but cannot be replicated", __FUNCTION__, *CueParams->Key->GetName(), *Cue.GameplayCueTag.ToString());
+							}
+						}
+					}
+				}
+			}
+		}
+
 		ReplicatedTags.SetNum(SourceContainer.GameplayCues.Num(), EAllowShrinking::No);
 		ReplicatedLocations.SetNum(SourceContainer.GameplayCues.Num(), EAllowShrinking::No);
 		for (int32 idx=0; idx < SourceContainer.GameplayCues.Num(); ++idx)
@@ -689,3 +745,5 @@ void FMinimalGameplayCueReplicationProxy::RemoveAllCues()
 		Owner->InvokeGameplayCueEvent(GameplayCueTag, EGameplayCueEvent::Removed, Parameters);
 	}
 }
+
+#undef CANTREPLICATEPARAMS_SEVERITY

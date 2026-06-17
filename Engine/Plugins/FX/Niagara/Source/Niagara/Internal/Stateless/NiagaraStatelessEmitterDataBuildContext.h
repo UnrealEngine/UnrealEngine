@@ -10,6 +10,7 @@ struct FNiagaraDataSetCompiledData;
 struct FNiagaraParameterBinding;
 struct FNiagaraParameterBindingWithValue;
 struct FNiagaraParameterStore;
+struct FNiagaraStatelessEmitterData;
 namespace NiagaraStateless
 {
 	class FParticleSimulationContext;
@@ -22,15 +23,8 @@ class FNiagaraStatelessEmitterDataBuildContext
 public:
 	UE_NONCOPYABLE(FNiagaraStatelessEmitterDataBuildContext);
 
-	FNiagaraStatelessEmitterDataBuildContext(FNiagaraDataSetCompiledData& InParticleDataSet, FNiagaraParameterStore& InRendererBindings, TArray<TPair<int32, FInstancedStruct>>& InExpressions, TArray<uint8>& InBuiltData, TArray<uint8>& InStaticDataBuffer, NiagaraStateless::FParticleSimulationExecData* InParticleExecData)
-		: ParticleDataSet(InParticleDataSet)
-		, RendererBindings(InRendererBindings)
-		, Expressions(InExpressions)
-		, BuiltData(InBuiltData)
-		, StaticDataBuffer(InStaticDataBuffer)
-		, ParticleExecData(InParticleExecData)
-	{
-	}
+	explicit FNiagaraStatelessEmitterDataBuildContext(FNiagaraStatelessEmitterData& InEmitterData);
+	~FNiagaraStatelessEmitterDataBuildContext();
 
 	void PreModuleBuild(int32 InShaderParameterOffset);
 
@@ -42,14 +36,21 @@ public:
 	uint32 AddStaticData(TConstArrayView<FVector4f> StaticData) const;
 	uint32 AddStaticData(TConstArrayView<FLinearColor> StaticData) const;
 
+	NIAGARA_API void* AllocateBuiltData(uint32 Size, uint32 Alingment) const;
+	NIAGARA_API void* AllocateSharedBuiltData(FName DataName, uint32 Size, uint32 Alingment) const;
+
 	template<typename T>
 	T* AllocateBuiltData() const
 	{
 		static_assert(TIsTrivial<T>::Value, "Only trivial types can be used for built data");
+		void* NewData = AllocateBuiltData(sizeof(T), alignof(T));
+		return new(NewData) T();
+	}
 
-		const int32 Offset = Align(BuiltData.Num(), alignof(T));
-		BuiltData.AddZeroed(Offset + sizeof(T) - BuiltData.Num());
-		void* NewData = BuiltData.GetData() + Offset;
+	template<typename T>
+	T* AllocateSharedBuiltData() const
+	{
+		void* NewData = AllocateSharedBuiltData(T::GetName(), sizeof(T), alignof(T));
 		return new(NewData) T();
 	}
 
@@ -240,16 +241,11 @@ public:
 	NIAGARA_API int32 FindParticleVariableIndex(const FNiagaraVariableBase& Variable) const;
 
 private:
-	FNiagaraDataSetCompiledData&					ParticleDataSet;
-	FNiagaraParameterStore&							RendererBindings;
-	TArray<TPair<int32, FInstancedStruct>>&			Expressions;
-	TArray<uint8>&									BuiltData;
-	TArray<uint8>&									StaticDataBuffer;
-	NiagaraStateless::FParticleSimulationExecData*	ParticleExecData = nullptr;
+	FNiagaraStatelessEmitterData&	EmitterData;
 
-	int32											ModuleBuiltDataOffset = 0;
-	int32											ShaderParameterOffset = 0;
-	int32											RandomSeedOffest = 0;
+	int32							ModuleBuiltDataOffset = 0;
+	int32							ShaderParameterOffset = 0;
+	int32							RandomSeedOffest = 0;
 
 	struct FTransientObject
 	{

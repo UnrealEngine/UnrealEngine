@@ -54,6 +54,9 @@ struct FGenerateConvexHullSettings
 	int32 SimplifyToTriangleCount = 50;
 
 	UPROPERTY(EditAnywhere, Category = "Geometry Flow")
+	double GeometricToleranceAfterTarget = 0.;
+
+	UPROPERTY(EditAnywhere, Category = "Geometry Flow")
 	bool bPrefilterVertices = true;
 
 	UPROPERTY(EditAnywhere, Category = "Geometry Flow")

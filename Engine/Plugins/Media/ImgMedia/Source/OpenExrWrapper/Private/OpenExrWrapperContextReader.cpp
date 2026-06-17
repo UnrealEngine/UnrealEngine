@@ -33,7 +33,7 @@ namespace
 	{
 		if (Result != EXR_ERR_SUCCESS)
 		{
-			UE_LOG(LogOpenEXRWrapperHeaderReader, Error, TEXT("OpenExr FOpenExrHeaderReader: Issue extracting data via C Interface."));
+			UE_LOGF(LogOpenEXRWrapperHeaderReader, Error, "OpenExr FOpenExrHeaderReader: Issue extracting data via C Interface.");
 		}
 		return Result == EXR_ERR_SUCCESS;
 	}
@@ -119,12 +119,20 @@ FFrameRate FOpenExrHeaderReader::GetFrameRate(const FFrameRate& DefaultValue) co
 	return FFrameRate(Attribute->rational->num, Attribute->rational->denom);
 }
 
-int32 FOpenExrHeaderReader::GetUncompressedSize() const
+int64 FOpenExrHeaderReader::GetUncompressedSize() const
 {
 	const int32 TexelSize = GetPixelSize();
 	const FIntPoint Window = GetDataWindow();
 
-	return (Window.X * Window.Y * TexelSize);
+	return (static_cast<int64>(Window.X) * static_cast<int64>(Window.Y) * static_cast<int64>(TexelSize));
+}
+
+int64 FOpenExrHeaderReader::GetUncompressedMipSize(int32 InMipLevel) const
+{
+	const int32 TexelSize = GetPixelSize();
+	const int32 MipLevelDiv = 1 << InMipLevel;
+	const FIntPoint MipWindow = (GetDataWindow() / MipLevelDiv).ComponentMax(FIntPoint(1,1));
+	return (static_cast<int64>(MipWindow.X) * static_cast<int64>(MipWindow.Y) * static_cast<int64>(TexelSize));
 }
 
 int32 FOpenExrHeaderReader::GetNumChannels() const
@@ -173,6 +181,17 @@ bool FOpenExrHeaderReader::ContainsMips() const
 	return false;
 }
 
+int32 FOpenExrHeaderReader::GetNumMipLevels() const
+{
+	int32_t NumLevelsX = 0, NumLevelsY = 0;
+	exr_result_t Result = exr_get_tile_levels(*((exr_context_t*)FileContext.Get()), 0, &NumLevelsX, &NumLevelsY);
+	if (Result == EXR_ERR_SUCCESS)
+	{
+		return FMath::Min(NumLevelsX, NumLevelsY);
+	}
+	return 1;
+}
+
 int32 FOpenExrHeaderReader::CalculateNumMipLevels(const FIntPoint& NumTiles) const
 {
 	const exr_attribute_t* Attribute = nullptr;
@@ -218,6 +237,29 @@ bool FOpenExrHeaderReader::GetTileSize(FIntPoint& OutTileSize) const
 bool FOpenExrHeaderReader::HasInputFile() const
 {
 	return FileContext != nullptr;
+}
+
+void FOpenExrHeaderReader::GetChannelNames(TArray<FString>& OutChannelNames) const
+{
+	OutChannelNames.Reset();
+
+	if (!FileContext.IsValid())
+	{
+		return;
+	}
+
+	const exr_attribute_t* Attribute = nullptr;
+	exr_result_t Result = exr_get_attribute_by_name(*((exr_context_t*)FileContext.Get()), 0, "channels", &Attribute);
+
+	if (Result != EXR_ERR_SUCCESS || Attribute == nullptr)
+	{
+		return;
+	}
+
+	for (int32 ChannelId = 0; ChannelId < Attribute->chlist->num_channels; ChannelId++)
+	{
+		OutChannelNames.Add(ANSI_TO_TCHAR(Attribute->chlist->entries[ChannelId].name.str));
+	}
 }
 
 bool FOpenExrHeaderReader::GetIntAttribute(const FString& Name, int32& Value)

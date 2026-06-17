@@ -199,7 +199,7 @@ namespace PerfSummaries
 
 			if (bWriteHtml)
 			{
-				htmlSection = new HtmlSection("Peaks Summary", bStartCollapsed);
+				htmlSection = new HtmlSection("Peaks Summary", bStartCollapsed, MakeSectionId("Peaks"));
 			}
 
 			foreach (PeakSummarySection section in peakSummarySections)

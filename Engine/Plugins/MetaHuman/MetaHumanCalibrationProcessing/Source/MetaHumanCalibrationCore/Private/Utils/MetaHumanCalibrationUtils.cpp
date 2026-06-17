@@ -8,8 +8,13 @@
 #include "IImageWrapperModule.h"
 #include "Modules/ModuleManager.h"
 
+#include "ImageUtils.h"
+
 #include "ImageSequenceUtils.h"
 #include "ImgMediaSource.h"
+
+#include "CaptureMetadata.h"
+#include "UObject/Package.h"
 
 #include "Async/ParallelFor.h"
 
@@ -91,28 +96,14 @@ FString GetStringFromTimespan(const FTimespan& InTimespan)
 
 TOptional<FImage> GetGrayscaleImage(const FString& InFullImagePath)
 {
-	IImageWrapperModule& ImageWrapperModule =
-		FModuleManager::Get().LoadModuleChecked<IImageWrapperModule>(TEXT("ImageWrapper"));
+	TOptional<FImage> ImageOpt = GetImage(InFullImagePath);
 
-	EImageFormat ImageFormat = ImageWrapperModule.GetImageFormatFromExtension(*InFullImagePath);
-	if (ImageFormat == EImageFormat::Invalid)
+	if (!ImageOpt.IsSet())
 	{
 		return {};
 	}
 
-	TArray<uint8> RawFileData;
-	if (!FFileHelper::LoadFileToArray(RawFileData, *InFullImagePath))
-	{
-		return {};
-	}
-
-	TSharedPtr<IImageWrapper> ImageWrapper = ImageWrapperModule.CreateImageWrapper(ImageFormat);
-
-	FImage Image;
-	if (!ImageWrapperModule.DecompressImage(RawFileData.GetData(), RawFileData.Num(), Image))
-	{
-		return {};
-	}
+	FImage Image = MoveTemp(ImageOpt.GetValue());
 
 	FImage Grayscale;
 	if (Image.Format == ERawImageFormat::BGRA8)
@@ -157,6 +148,34 @@ TArray64<uint8> GetGrayscaleImageData(const FString& InFullImagePath)
 	}
 
 	return ImageData;
+}
+
+TOptional<FImage> GetImage(const FString& InFullImagePath)
+{
+	FImage Image;
+	bool bSuccess = FImageUtils::LoadImage(*InFullImagePath, Image);
+	if (!bSuccess)
+	{
+		return {};
+	}
+
+	if (Image.Format != ERawImageFormat::BGRA8)
+	{
+		Image.ChangeFormat(ERawImageFormat::BGRA8, EGammaSpace::sRGB);
+	}
+
+	return Image;
+}
+
+TArray64<uint8> GetImageData(const FString& InFullImagePath)
+{
+	TOptional<FImage> MaybeImage = GetImage(InFullImagePath);
+	if (MaybeImage.IsSet())
+	{
+		return MaybeImage.GetValue().RawData;
+	}
+
+	return TArray64<uint8>();
 }
 
 TPair<TArray<FString>, TArray<FString>> FilterFramePaths(const UFootageCaptureData* InCaptureData, FFilteringPredicate InPredicate)
@@ -238,6 +257,24 @@ TArray<int32> FilterFrameIndices(const TPair<TArray<FString>, TArray<FString>>& 
 	}
 
 	return FrameIndices;
+}
+
+FString GetCameraId(TObjectPtr<const UObject> InObject)
+{
+	check(InObject);
+	UPackage* Package = InObject->GetPackage();
+
+	check(Package);
+
+	FMetaData& Metadata = Package->GetMetaData();
+	FName CameraIdTag = GET_MEMBER_NAME_CHECKED(UCaptureMetadata, CameraId);
+
+	if (Metadata.HasValue(InObject, CameraIdTag))
+	{
+		return Metadata.GetValue(InObject, CameraIdTag);
+	}
+
+	return InObject->GetName();
 }
 
 }

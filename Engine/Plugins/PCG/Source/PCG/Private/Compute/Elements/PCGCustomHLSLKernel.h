@@ -9,6 +9,17 @@
 
 #include "PCGCustomHLSLKernel.generated.h"
 
+/** Helper struct for serializing per-pin created attribute key lists. */
+USTRUCT()
+struct FPCGKernelAttributeKeyList
+{
+    GENERATED_BODY()
+
+public:
+    UPROPERTY()
+    TArray<FPCGKernelAttributeKey> Keys;
+};
+
 USTRUCT()
 struct FPCGParsedAttributeFunction
 {
@@ -114,7 +125,7 @@ class UPCGCustomHLSLKernel : public UPCGComputeKernel
 
 	// ~Begin UPCGComputeKernel interface
 public:
-	virtual bool IsKernelDataValid(FPCGContext* InContext) const override;
+	virtual bool IsKernelDataValid(const UPCGDataBinding* InDataBinding, FPCGContext* InContext) const override;
 	virtual TSharedPtr<const FPCGDataCollectionDesc> ComputeOutputBindingDataDesc(FName InOutputPinLabel, UPCGDataBinding* InBinding) const override;
 #if WITH_EDITOR
 	virtual FString GetCookedSource(FPCGGPUCompilationContext& InOutContext) const override;
@@ -129,6 +140,9 @@ public:
 	virtual void GetInputPins(TArray<FPCGPinProperties>& OutPins) const override;
 	virtual void GetOutputPins(TArray<FPCGPinPropertiesGPU>& OutPins) const override;
 
+	void SetOutputPinRequiresZeroInitialization(FName InOutputPinLabel) { PinsRequiringZeroInitialization.AddUnique(InOutputPinLabel); }
+	virtual bool DoesOutputPinRequireZeroInitialization(FName InOutputPinLabel) const override { return PinsRequiringZeroInitialization.Contains(InOutputPinLabel); }
+
 protected:
 #if WITH_EDITOR
 	virtual void InitializeInternal() override;
@@ -136,7 +150,7 @@ protected:
 	// ~End UPCGComputeKernel interface
 
 	void InitEntryPoint();
-	void PopulateAttributeKeysFromPinSettings();
+	void PopulateAttributeKeys();
 	void ParseShaderSource();
 	void CreateParsedSources();
 	void CollectDataLabels(const FPCGCustomHLSLParsedSource& InParsedSource);
@@ -150,7 +164,7 @@ protected:
 
 	/** Will the ThreadCountMultiplier value be applied when calculating the dispatch thread count. */
 	bool IsThreadCountMultiplierInUse() const;
-	bool AreAttributesValid(FPCGContext* InContext, FText* OutErrorText) const;
+	bool AreAttributesValid(const UPCGDataBinding* InDataBinding, FPCGContext* InContext, FText* OutErrorText) const;
 
 	const FPCGPinProperties* GetFirstInputPin() const;
 	const FPCGPinPropertiesGPU* GetFirstOutputPin() const;
@@ -174,7 +188,26 @@ protected:
 	UPROPERTY()
 	FPCGPinDataLabels PinDataLabels;
 
+	/** Per-output-pin created attribute keys, combining manually authored CreatedKernelAttributeKeys and
+	 *  keys inferred from HLSL Set/AtomicAdd calls. Populated during editor init, serialized for runtime use. */
+	UPROPERTY()
+	TMap<FName, FPCGKernelAttributeKeyList> PinCreatedAttributeKeys;
+
 	/** Properties that need to be fully allocated per pin. Note, we use an integer instead of EPCGPointNativeProperties directly because bitflag enums don't serialize correctly. */
 	UPROPERTY()
-	TMap<FName, /*EPCGPointNativeProperties*/int32> PinAllocatedProperties;
+	TMap<FName, /*EPCGPointNativeProperties*/int32> PinToPropertiesWithSetters;
+
+	/** Properties written exclusively with constant literal expressions per pin. These are stripped from any inherited input allocation so the output uses a single-slot constant value range (CVR) instead of a
+	 *  per-element buffer. Disjoint with PinToPropertiesWithSetters: a non-constant setter always wins. */
+	UPROPERTY()
+	TMap<FName, /*EPCGPointNativeProperties*/int32> PinToPropertiesWithSingleConstantSetters;
+
+	/** Per-output-pin fine-grained TRS setter tracking for smart init. Bit 0 = SetPosition was called, Bit 1 = SetRotation was called, Bit 2 = SetScale was called. SetPointTransform sets all three bits.
+	 *  Separate from PinToPropertiesWithSetters which uses the combined Transform bit; allows smart-init to handle e.g. rotation/scale independently when only position is written. */
+	UPROPERTY()
+	TMap<FName, int32> PinWrittenTransformSetters;
+
+	/** Pins for which the output buffer should be statically initialized to 0 before execution. */
+	UPROPERTY()
+	TArray<FName> PinsRequiringZeroInitialization;
 };

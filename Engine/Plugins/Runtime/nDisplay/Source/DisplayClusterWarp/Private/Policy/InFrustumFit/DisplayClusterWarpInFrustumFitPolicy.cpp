@@ -171,9 +171,10 @@ void FDisplayClusterWarpInFrustumFitPolicy::Tick(IDisplayClusterViewportManager*
 #if WITH_EDITOR
 	if (GDisplayClusterWarpInFrustumFitPolicyDrawFrustum)
 	{
-		for (const TSharedPtr<IDisplayClusterViewport, ESPMode::ThreadSafe>& Viewport : InViewportManager->GetEntireClusterViewportsForWarpPolicy(SharedThis(this)))
+		if (TArray<TSharedPtr<IDisplayClusterViewport, ESPMode::ThreadSafe>> Viewports = InViewportManager->GetEntireClusterViewportsForWarpPolicy(SharedThis(this)); Viewports.Num() > 0)
 		{
 			// Getting data from the first viewport, since all viewports use the same ViewPoint component
+			const TSharedPtr<IDisplayClusterViewport, ESPMode::ThreadSafe>& Viewport = Viewports[0];
 			if (UDisplayClusterInFrustumFitCameraComponent* SceneCameraComponent = Cast<UDisplayClusterInFrustumFitCameraComponent>(Viewport->GetViewPointCameraComponent(EDisplayClusterRootActorType::Scene)))
 			{
 				if (ADisplayClusterRootActor* SceneRootActor = InViewportManager->GetConfiguration().GetRootActor(EDisplayClusterRootActorType::Scene))
@@ -186,8 +187,6 @@ void FDisplayClusterWarpInFrustumFitPolicy::Tick(IDisplayClusterViewportManager*
 					DrawDebugGroupBoundingBox(SceneRootActor, FColor::Red);
 				}
 			}
-
-			break;
 		}
 	}
 #endif
@@ -240,8 +239,8 @@ void FDisplayClusterWarpInFrustumFitPolicy::OnUpdateDisplayDeviceMeshAndMaterial
 
 	// Process only viewports with a projection policy based on the warpblend interface.
 	TSharedPtr<IDisplayClusterWarpBlend, ESPMode::ThreadSafe> WarpBlend;
-	IDisplayClusterViewport* InViewport = InViewportPreview.GetViewport();
-	if (!InViewport || !InViewport->GetProjectionPolicy().IsValid() || !InViewport->GetProjectionPolicy()->GetWarpBlendInterface(WarpBlend))
+	TSharedPtr<IDisplayClusterViewport, ESPMode::ThreadSafe> OwningViewport = InViewportPreview.GetOwningViewport();
+	if (!OwningViewport .IsValid()|| !OwningViewport->GetProjectionPolicy().IsValid() || !OwningViewport->GetProjectionPolicy()->GetWarpBlendInterface(WarpBlend))
 	{
 		return;
 	}

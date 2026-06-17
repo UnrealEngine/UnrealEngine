@@ -203,7 +203,7 @@ namespace GLTF
 			, Type(EType::Point)
 		    , Color(1.f)
 		    , Intensity(1.f)
-		    , Range(1e+20)
+		    , Range(1e+20f)
 		{
 		}
 	};

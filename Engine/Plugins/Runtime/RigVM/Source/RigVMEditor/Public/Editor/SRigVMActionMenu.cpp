@@ -13,13 +13,16 @@
 #include "Editor/RigVMActionMenuUtils.h"
 #include "BlueprintEditorSettings.h"
 #include "BlueprintNodeSpawner.h"
+#include "BlueprintNodeTemplateCache.h"
 #include "K2Node_Variable.h"
 #include "RigVMActionMenuItem.h"
 #include "RigVMBlueprintLegacy.h"
 #include "RigVMBlueprintUtils.h"
+#include "EdGraph/NodeSpawners/RigVMEdGraphNodeSpawner.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Widgets/SToolTip.h"
+#include "RigVMDeveloperTypeUtils.h"
 
 #define LOCTEXT_NAMESPACE "SRigVMGraphContextMenu"
 
@@ -41,7 +44,7 @@ struct FRigVMAction_PromoteVariable : public FEdGraphSchemaAction
 	{
 		if( ( ParentGraph != NULL ) && ( FromPin != NULL ) )
 		{
-			if (FRigVMAssetInterfacePtr RigVMBlueprint = FRigVMBlueprintUtils::FindAssetForGraph(ParentGraph))
+			if (FRigVMEditorAssetInterfacePtr RigVMBlueprint = FRigVMBlueprintUtils::FindAssetForGraph(ParentGraph))
 			{
 				if (URigVMController* Controller = RigVMBlueprint->GetController(ParentGraph))
 				{
@@ -73,7 +76,36 @@ struct FRigVMAction_PromoteVariable : public FEdGraphSchemaAction
 
 SRigVMActionMenu::~SRigVMActionMenu()
 {
+	OnClosedCallback.ExecuteIfBound();
 	
+}
+
+UEdGraphNode* FRigVMGraphSchemaAction_NewNode::PerformAction(class UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2f& Location, bool bSelectNewNode)
+{
+	if (URigVMEdGraph* RigVMEdGraph = Cast<URigVMEdGraph>(ParentGraph))
+	{
+		if (URigVMEdGraphNode* NewNode = NodeSpawner->Invoke(RigVMEdGraph, FVector2D(Location)))
+		{
+			if (FBlueprintNodeTemplateCache::IsTemplateOuter(ParentGraph))
+			{
+				return NewNode;
+			}
+			
+			FRigVMEditorAssetInterfacePtr Blueprint = FRigVMBlueprintUtils::FindAssetForGraph(ParentGraph);
+			URigVMController* Controller = Blueprint->GetController(ParentGraph);
+			if (FromPin)
+			{
+				RigVMEdGraph->GetRigVMEdGraphSchema()->AutowireNewNode(NewNode, FromPin);
+			}
+
+			if (bSelectNewNode)
+			{
+				Controller->SelectNode(NewNode->GetModelNode(), true);
+			}
+		}
+	}
+
+	return nullptr;
 }
 
 void SRigVMActionMenu::Construct( const FArguments& InArgs, TSharedPtr<IRigVMEditor> InEditor )
@@ -83,6 +115,7 @@ void SRigVMActionMenu::Construct( const FArguments& InArgs, TSharedPtr<IRigVMEdi
 	this->GraphObj = InArgs._GraphObj;
 	this->DraggedFromPins = InArgs._DraggedFromPins;
 	this->NewNodePosition = InArgs._NewNodePosition;
+	this->OnClosedCallback = InArgs._OnClosedCallback;
 	this->EditorPtr = InEditor;
 
 	// Generate the context display; showing the user what they're picking something for
@@ -167,10 +200,12 @@ void SRigVMActionMenu::Construct( const FArguments& InArgs, TSharedPtr<IRigVMEdi
 				[
 					SAssignNew(GraphActionMenu, SGraphActionMenu)
 						.OnActionSelected(this, &SRigVMActionMenu::OnActionSelected)
+						.OnActionDoubleClicked(this, &SRigVMActionMenu::OnActionSelected, ESelectInfo::OnMouseClick)
 						.OnCreateWidgetForAction(SGraphActionMenu::FOnCreateWidgetForAction::CreateSP(this, &SRigVMActionMenu::OnCreateWidgetForAction))
 						.OnGetActionList(this, &SRigVMActionMenu::OnGetActionList)
 						.DraggedFromPins(DraggedFromPins)
 						.GraphObj(GraphObj)
+						
 				]
 
 				// PROGRESS BAR
@@ -272,15 +307,41 @@ TSharedRef<FGraphActionListBuilderBase> SRigVMActionMenu::OnGetActionList()
 	}
 
 	ContextMenuBuilder = MakeShared<FRigVMActionMenuBuilder>(ConfigFlags);
+	FRigVMEditorAssetInterfacePtr Asset = BlueprintEditor->GetRigVMAssetInterface();
+	if (IRigVMEditorModule* RigVMEditorModule = Asset->GetEditorModule())
+	{
+		TArray<TSharedRef<URigVMEdGraphNodeSpawner>> NodeSpawners;
+		RigVMEditorModule->GetTypeActions(Asset, NodeSpawners);
+		RigVMEditorModule->GetInstanceActions(Asset, NodeSpawners);
+		
+		for (TSharedRef<URigVMEdGraphNodeSpawner>& NodeSpawner : NodeSpawners)
+		{
+			TSharedPtr<FRigVMGraphSchemaAction_NewNode> NewNodeAction(new FRigVMGraphSchemaAction_NewNode(
+					NodeSpawner->GetMenuCategory(),
+					NodeSpawner->GetMenuName(),
+					NodeSpawner->GetMenuTooltip(),
+					0
+				));
+			NewNodeAction->NodeSpawner = NodeSpawner;
+
+			ContextMenuBuilder->AddAction(NewNodeAction);
+		}
+	}
 
 	// NOTE: cannot call GetGraphContextActions() during serialization and GC due to its use of FindObject()
-	if (!GIsSavingPackage && !IsGarbageCollecting() && FilterContext.Blueprints.Num() > 0)
+	if (!UE::IsSavingPackage() && !IsGarbageCollecting() && FilterContext.Blueprints.Num() > 0)
 	{
 		FRigVMActionMenuUtils::MakeContextMenu(FilterContext, bIsContextSensitive, ContextTargetMask, *ContextMenuBuilder);
 	}
 
 	// also try adding promote to variable if we can do so.
-	TryInsertPromoteToVariable(FilterContext, *ContextMenuBuilder); 
+	//TryInsertPromoteToVariable(FilterContext, *ContextMenuBuilder);
+
+	// give the schema the opportunity to add another action
+	if (const URigVMEdGraphSchema* Schema = Cast<const URigVMEdGraphSchema>(GraphObj->GetSchema()))
+	{
+		Schema->InsertAdditionalActions({Asset}, FilterContext.Graphs, FilterContext.Pins, *ContextMenuBuilder);
+	}
 
 	return ContextMenuBuilder.ToSharedRef();
 }
@@ -323,7 +384,7 @@ TSharedRef<SEditableTextBox> SRigVMActionMenu::GetFilterTextBox()
 
 TSharedRef<SWidget> SRigVMActionMenu::OnCreateWidgetForAction(FCreateWidgetForActionData* const InCreateData)
 {
-	InCreateData->bHandleMouseButtonDown = true;
+	//InCreateData->bHandleMouseButtonDown = true;
 
 	TSharedPtr<FEdGraphSchemaAction> GraphAction = InCreateData->Action;
 	TWeakPtr<FEdGraphSchemaAction> WeakGraphAction = GraphAction;
@@ -355,6 +416,11 @@ TSharedRef<SWidget> SRigVMActionMenu::OnCreateWidgetForAction(FCreateWidgetForAc
 				FProperty* Property = TemplateNode->GetPropertyForVariable();
 				IconBrush = FRigVMEditorBase::GetVarIconAndColorFromProperty(Property, IconColor, SecondaryBrush, SecondaryIconColor);
 			}
+		}
+		else if (GraphAction->GetTypeId() == FRigVMGraphSchemaAction_NewNode::StaticGetTypeId())
+		{
+			FRigVMGraphSchemaAction_NewNode* NodeSpawnerAction = (FRigVMGraphSchemaAction_NewNode*)GraphAction.Get();
+			IconBrush = NodeSpawnerAction->NodeSpawner->GetMenuIcon().GetOptionalIcon();
 		}
 	}
 	TSharedRef<SWidget> IconWidget = SPinTypeSelector::ConstructPinTypeImage(
@@ -404,7 +470,8 @@ TSharedRef<SWidget> SRigVMActionMenu::OnCreateWidgetForAction(FCreateWidgetForAc
 					.Text_Lambda([MenuDesc](){return MenuDesc;})
 					.HighlightText(InCreateData->HighlightText)
 					.ToolTip(ToolTipWidget)
-					.IsSelected(InCreateData->IsRowSelectedDelegate)
+					//.IsSelected(InCreateData->IsRowSelectedDelegate)
+					.IsReadOnly(true)
 			];
 		return DisplayWidget.ToSharedRef();
 	};

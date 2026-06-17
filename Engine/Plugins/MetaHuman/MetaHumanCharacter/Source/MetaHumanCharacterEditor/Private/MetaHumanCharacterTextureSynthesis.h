@@ -24,7 +24,7 @@ public:
 	 * 
 	 * NOTE: This texture object cannot be used with the texture synthesize APIs below
 	 */
-	static UTexture2D* CreateFaceTextureFromSource(EFaceTextureType InTextureType, FImageView InTextureImage);
+	static UTexture2D* CreateFaceTextureFromSource(EFaceTextureType InTextureType, FImageView InTextureImage, bool bInMakeVirtualIfSupported);
 
 
 public:

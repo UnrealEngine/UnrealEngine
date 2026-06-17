@@ -57,7 +57,7 @@ struct EditorPerfCaptureParameters
 */
 void EditorPerfDump(EditorPerfCaptureParameters& EditorPerfStats)
 {
-	UE_LOG(LogEditorAutomationTests, Log, TEXT("Begin generating the editor performance charts."));
+	UE_LOGF(LogEditorAutomationTests, Log, "Begin generating the editor performance charts.");
 
 	//The file location where to save the data.
 	FString DataFileLocation = FPaths::Combine(*FPaths::AutomationLogDir(), TEXT("Performance"), *EditorPerfStats.MapName);
@@ -136,13 +136,13 @@ void EditorPerfDump(EditorPerfCaptureParameters& EditorPerfStats)
 	}
 
 	//Display the test results to the user.
-	UE_LOG(LogEditorAutomationTests, Display, TEXT("AVG FPS: '%.1f'"), AverageFPS);
-	UE_LOG(LogEditorAutomationTests, Display, TEXT("AVG Frame Time: '%.1f' ms"), AverageFrameTime);
-	UE_LOG(LogEditorAutomationTests, Display, TEXT("AVG Used Physical Memory: '%.0f' kb"), MemoryUsedPhysical);
-	UE_LOG(LogEditorAutomationTests, Display, TEXT("AVG Used Virtual Memory: '%.0f' kb"), MemoryUsedVirtualAvg);
-	UE_LOG(LogEditorAutomationTests, Display, TEXT("Performance csv file is located here: %s"), *FPaths::ConvertRelativePathToFull(PerfCSVFilePath));
-	UE_LOG(LogEditorAutomationTests, Log, TEXT("Performance csv file is located here: %s"), *FPaths::ConvertRelativePathToFull(PerfCSVFilePath));
-	UE_LOG(LogEditorAutomationTests, Log, TEXT("Raw performance csv file is located here: %s"), *FPaths::ConvertRelativePathToFull(RAWCSVFilePath));
+	UE_LOGF(LogEditorAutomationTests, Display, "AVG FPS: '%.1f'", AverageFPS);
+	UE_LOGF(LogEditorAutomationTests, Display, "AVG Frame Time: '%.1f' ms", AverageFrameTime);
+	UE_LOGF(LogEditorAutomationTests, Display, "AVG Used Physical Memory: '%.0f' kb", MemoryUsedPhysical);
+	UE_LOGF(LogEditorAutomationTests, Display, "AVG Used Virtual Memory: '%.0f' kb", MemoryUsedVirtualAvg);
+	UE_LOGF(LogEditorAutomationTests, Display, "Performance csv file is located here: %ls", *FPaths::ConvertRelativePathToFull(PerfCSVFilePath));
+	UE_LOGF(LogEditorAutomationTests, Log, "Performance csv file is located here: %ls", *FPaths::ConvertRelativePathToFull(PerfCSVFilePath));
+	UE_LOGF(LogEditorAutomationTests, Log, "Raw performance csv file is located here: %ls", *FPaths::ConvertRelativePathToFull(RAWCSVFilePath));
 }
 
 void CaptureEditorData(EditorPerfCaptureParameters& OutEditorPerfStats)
@@ -285,18 +285,18 @@ bool FMapPerformanceInEditor::RunTest(const FString& Parameters)
 			//If the duration is less than 0 then we fail this test.
 			if (EditorPerformanceData.TestDuration == 0)
 			{
-				UE_LOG(LogEditorAutomationTests, Warning, TEXT("Please set the test timer for '%s' in the automation preferences or engine.ini."), *EditorPerformanceData.MapName);
+				UE_LOGF(LogEditorAutomationTests, Warning, "Please set the test timer for '%ls' in the automation preferences or engine.ini.", *EditorPerformanceData.MapName);
 			}
 			else
 			if (EditorPerformanceData.TestDuration < 0)
 			{
-				UE_LOG(LogEditorAutomationTests, Error, TEXT("Test timer preference option for '%s' is less than 0."), *EditorPerformanceData.MapName);
+				UE_LOGF(LogEditorAutomationTests, Error, "Test timer preference option for '%ls' is less than 0.", *EditorPerformanceData.MapName);
 				return false;
 			}
 		}
 	}
 
-	UE_LOG(LogEditorAutomationTests, Log, TEXT("Running the performance capture test for %.0i seconds on %s"), EditorPerformanceData.TestDuration, *EditorPerformanceData.MapName);
+	UE_LOGF(LogEditorAutomationTests, Log, "Running the performance capture test for %.0i seconds on %ls", EditorPerformanceData.TestDuration, *EditorPerformanceData.MapName);
 	
 	//Move the viewport views to the first bookmark
 	ADD_LATENT_AUTOMATION_COMMAND(FChangeViewportToFirstAvailableBookmarkCommand);

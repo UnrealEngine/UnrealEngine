@@ -260,7 +260,7 @@ void FCustomizableObjectMacroLibraryEditor::PostUndo(bool bSuccess)
 	{
 		//TODO(Max): Select the correct macro after an undo.
 		/*FTransactionContext TransactionContext = GEditor->GetTransactionName();
-		UE_LOG(LogTemp, Warning, TEXT("Transaction: %s"), *TransactionContext.Title.ToString());*/
+		UE_LOGF(LogTemp, Warning, "Transaction: %ls", *TransactionContext.Title.ToString());*/
 
 		MacroSelector->GenerateRowView();
 	}

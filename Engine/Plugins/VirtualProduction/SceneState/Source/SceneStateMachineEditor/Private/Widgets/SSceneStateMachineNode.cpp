@@ -41,8 +41,6 @@ void SStateMachineNode::UpdateGraphNode()
 
 	RightNodeBox.Reset();
 	LeftNodeBox.Reset();
-
-	ContentScale.Bind(this, &SGraphNode::GetContentScale);
 }
 
 void SStateMachineNode::CreateStandardPinWidget(UEdGraphPin* InPin)

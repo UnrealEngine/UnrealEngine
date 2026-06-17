@@ -81,7 +81,7 @@ void UParticleModuleTrailSource::PostEditChangeProperty(FPropertyChangedEvent& P
 	FProperty* PropertyThatChanged = PropertyChangedEvent.Property;
 	if (PropertyThatChanged)
 	{
-		if (PropertyThatChanged->GetFName() == FName(TEXT("SourceOffsetCount")))
+		if (PropertyThatChanged->GetFName() == FName("SourceOffsetCount"))
 		{
 			if (SourceOffsetDefaults.Num() > 0)
 			{

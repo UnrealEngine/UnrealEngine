@@ -8,6 +8,45 @@
 
 #if WITH_RHI_BREADCRUMBS
 
+thread_local FRHIBreadcrumbAllocatorArray FRHIBreadcrumbAllocator::PendingDestruction;
+thread_local int32 FRHIBreadcrumbAllocator::DestructionDepth = 0;
+
+FRHIBreadcrumbAllocator::~FRHIBreadcrumbAllocator()
+{
+	//
+	// There can be frames, particularly in the editor, where there are hundreds of RHI breadcrumb allocators
+	// chained together via the Parents field. Limit the recursive stack depth of the destructor to prevent
+	// stack overflow in these cases.
+	// 
+	// Allowing some recursion avoids paying the cost of using the PendingDestruction array in the general
+	// gameplay case where the chain is only a few allocators long.
+	//
+	if (DestructionDepth > 2)
+	{
+		if (PendingDestruction.IsEmpty())
+		{
+			PendingDestruction = MoveTemp(Parents);
+		}
+		else
+		{
+			for (TSharedRef<FRHIBreadcrumbAllocator>& Item : Parents)
+			{
+				PendingDestruction.Emplace(Item);
+			}
+		}
+	}
+	else
+	{
+		TGuardValue Guard(DestructionDepth, DestructionDepth + 1);
+		Parents.Reset();
+
+		while (PendingDestruction.Num())
+		{
+			FRHIBreadcrumbAllocatorArray ToDelete = MoveTemp(PendingDestruction);
+		}
+	}
+}
+
 // Constructor for the sentinel node
 FRHIBreadcrumbNode::FRHIBreadcrumbNode(FRHIBreadcrumbData const& Data)
 	: Data(Data)
@@ -16,7 +55,7 @@ FRHIBreadcrumbNode::FRHIBreadcrumbNode(FRHIBreadcrumbData const& Data)
 RHI_API FRHIBreadcrumbNode* const FRHIBreadcrumbNode::Sentinel = []()
 {
 	using namespace UE::RHI::Breadcrumbs::Private;
-	static TRHIBreadcrumbDesc<0> StaticData(FRHIBreadcrumbData(TEXT("Sentinel"), __FILE__, __LINE__, RHI_GPU_STAT_ARGS_NONE), nullptr);
+	static TRHIBreadcrumbDesc<0> StaticData(FRHIBreadcrumbData(TEXT("Sentinel"), __FILE__, __LINE__), nullptr);
 	static TRHIBreadcrumb<TRHIBreadcrumbDesc<0>> SentinelNode(StaticData);
 	return &SentinelNode;
 }();
@@ -117,7 +156,7 @@ RHI_API void FRHIBreadcrumbNode::WriteCrashData(struct FCrashContextExtendedWrit
 	FCString::Snprintf(ReportName, UE_ARRAY_COUNT(ReportName), TEXT("Breadcrumbs_%s_%d"), ThreadName, ReportID++);
 
 	Writer.AddString(ReportName, String);
-	UE_LOG(LogRHI, Error, TEXT("%s"), String);
+	UE_LOGF(LogRHI, Error, "%ls", String);
 }
 
 RHI_API void FRHIBreadcrumbState::DumpActiveBreadcrumbs(TMap<FQueueID, TArray<FRHIBreadcrumbRange>> const& QueueRanges, EVerbosity Verbosity) const
@@ -276,7 +315,7 @@ RHI_API void FRHIBreadcrumbState::DumpActiveBreadcrumbs(TMap<FQueueID, TArray<FR
 			{
 				int32 Level = FRHIBreadcrumbNode::GetLevel(Node);
 
-				FString Tabs = TEXT("");
+				FString Tabs;
 				for (int32 Index = 0; Index < Level - 1; ++Index)
 				{
 					Tabs += TEXT("\t");
@@ -339,9 +378,9 @@ RHI_API void FRHIBreadcrumbState::DumpActiveBreadcrumbs(TMap<FQueueID, TArray<FR
 
 	switch (Verbosity)
 	{
-	case EVerbosity::Log    : UE_LOG(LogRHI, Log    , TEXT("Active GPU breadcrumbs:%s\r\n"), *Tree); break; 
-	case EVerbosity::Warning: UE_LOG(LogRHI, Warning, TEXT("Active GPU breadcrumbs:%s\r\n"), *Tree); break;
-	case EVerbosity::Error  : UE_LOG(LogRHI, Error  , TEXT("Active GPU breadcrumbs:%s\r\n"), *Tree); break;
+	case EVerbosity::Log    : UE_LOGF(LogRHI, Log    , "Active GPU breadcrumbs:%ls\r\n", *Tree); break; 
+	case EVerbosity::Warning: UE_LOGF(LogRHI, Warning, "Active GPU breadcrumbs:%ls\r\n", *Tree); break;
+	case EVerbosity::Error  : UE_LOGF(LogRHI, Error  , "Active GPU breadcrumbs:%ls\r\n", *Tree); break;
 	}
 	
 }

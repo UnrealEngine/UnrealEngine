@@ -99,7 +99,7 @@ FZoneGraphDataHandle UZoneGraphSubsystem::RegisterZoneGraphData(AZoneGraphData& 
 
 	if (InZoneGraphData.IsRegistered())
 	{
-		UE_LOG(LogZoneGraph, Error, TEXT("Trying to register already registered ZoneGraphData \'%s\'"), *InZoneGraphData.GetName());
+		UE_LOGF(LogZoneGraph, Error, "Trying to register already registered ZoneGraphData \'%ls\'", *InZoneGraphData.GetName());
 		return FZoneGraphDataHandle();
 	}
 
@@ -107,7 +107,7 @@ FZoneGraphDataHandle UZoneGraphSubsystem::RegisterZoneGraphData(AZoneGraphData& 
 
 	if (RegisteredZoneGraphData.FindByPredicate([&InZoneGraphData](const FRegisteredZoneGraphData& Item) { return Item.bInUse && Item.ZoneGraphData == &InZoneGraphData; }) != nullptr)
 	{
-		UE_LOG(LogZoneGraph, Error, TEXT("ZoneGraphData \'%s\' already exists in RegisteredZoneGraphData."), *InZoneGraphData.GetName());
+		UE_LOGF(LogZoneGraph, Error, "ZoneGraphData \'%ls\' already exists in RegisteredZoneGraphData.", *InZoneGraphData.GetName());
 		return FZoneGraphDataHandle();
 	}
 
@@ -133,7 +133,7 @@ void UZoneGraphSubsystem::UnregisterZoneGraphData(AZoneGraphData& InZoneGraphDat
 	const int32 Index = RegisteredZoneGraphData.IndexOfByPredicate([&InZoneGraphData](const FRegisteredZoneGraphData& Item) { return Item.bInUse && Item.ZoneGraphData == &InZoneGraphData; });
 	if (Index == INDEX_NONE)
 	{
-		UE_LOG(LogZoneGraph, Error, TEXT("Trying to remove ZoneGraphData \'%s\' that does not exists in RegisteredZoneGraphData."), *InZoneGraphData.GetName());
+		UE_LOGF(LogZoneGraph, Error, "Trying to remove ZoneGraphData \'%ls\' that does not exists in RegisteredZoneGraphData.", *InZoneGraphData.GetName());
 		return;
 	}
 
@@ -165,13 +165,13 @@ void UZoneGraphSubsystem::UnregisterStaleZoneGraphDataInstances()
 			const AZoneGraphData* ZoneGraphData = RegisteredZoneGraphData[Index].ZoneGraphData;
 			if (!IsValid(ZoneGraphData))
 			{
-				UE_LOG(LogZoneGraph, Error, TEXT("Removing stale ZoneGraphData \'%s\' that does not exists in RegisteredZoneGraphData."), *GetNameSafe(ZoneGraphData));
+				UE_LOGF(LogZoneGraph, Error, "Removing stale ZoneGraphData \'%ls\' that does not exists in RegisteredZoneGraphData.", *GetNameSafe(ZoneGraphData));
 				RemoveRegisteredDataItem(Index);
 				Index--;
 			}
 			else if (!ZoneGraphData->IsRegistered())
 			{
-				UE_LOG(LogZoneGraph, Error, TEXT("Removing unregistered ZoneGraphData \'%s\' that does not exists in RegisteredZoneGraphData."), *GetNameSafe(ZoneGraphData));
+				UE_LOGF(LogZoneGraph, Error, "Removing unregistered ZoneGraphData \'%ls\' that does not exists in RegisteredZoneGraphData.", *GetNameSafe(ZoneGraphData));
 				RemoveRegisteredDataItem(Index);
 				Index--;
 			}

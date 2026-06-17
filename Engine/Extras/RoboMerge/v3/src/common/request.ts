@@ -16,10 +16,15 @@ export interface PostArgs extends GetArgs {
 	contentType?: string
 }
 
-export function req(args: GetArgs, method: string) {
+export interface ResponseWithHeaders {
+	body: string
+	headers: http.IncomingHttpHeaders
+}
+
+export function reqWithHeaders(args: GetArgs, method: string) {
 	const IS_POST = method === 'POST' || method === 'PUT'
 
-	return new Promise<string>((done, fail) => {
+	return new Promise<ResponseWithHeaders>((done, fail) => {
 		const url = new _url.URL(args.url);
 
 		let response = '';
@@ -41,7 +46,7 @@ export function req(args: GetArgs, method: string) {
 
 		const callback = (res: http.IncomingMessage) => {
 			res.on('data', chunk => response += chunk)
-			res.on('end', () => done(response))
+			res.on('end', () => done({body: response, headers: res.headers}))
 		}
 
 		let req: http.ClientRequest = url.protocol === 'http:'
@@ -56,12 +61,21 @@ export function req(args: GetArgs, method: string) {
 	});
 }
 
+export async function req(args: GetArgs, method: string) {
+	const response = await reqWithHeaders(args, method)
+	return response.body
+}
+
 export function get(args: GetArgs) {
 	return req(args, 'GET')
 }
 
 export function post(args: PostArgs) {
 	return req(args, 'POST')
+}
+
+export function postWithHeaders(args: PostArgs) {
+	return reqWithHeaders(args, 'POST')
 }
 
 export function put(args: PostArgs) {

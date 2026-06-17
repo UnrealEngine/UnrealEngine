@@ -10,7 +10,7 @@
 #include "MaterialExpressionVirtualTextureFeatureSwitch.generated.h"
 
 /** Material output expression to switch logic according to whether virtual texturing is supported on this project, platform and feature level. */
-UCLASS(collapsecategories, hidecategories = Object)
+UCLASS(collapsecategories, hidecategories = Object, meta=(MIR_OnDemandInputRequest))
 class UMaterialExpressionVirtualTextureFeatureSwitch : public UMaterialExpression
 {
 	GENERATED_BODY()

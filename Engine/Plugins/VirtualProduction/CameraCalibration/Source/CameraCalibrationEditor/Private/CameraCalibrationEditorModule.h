@@ -37,6 +37,12 @@ private:
 	/** Unregister overlay materials */
 	void UnregisterOverlayMaterials();
 
+	/** Register Charuco board texture generator with the calibration subsystem */
+	void RegisterCharucoBoardTextureGenerator();
+
+	/** Unregister Charuco board texture generator */
+	void UnregisterCharucoBoardTextureGenerator();
+
 	/** Gathers the Info on the Virtual Production Place Actors Category */
 	const FPlacementCategoryInfo* GetVirtualProductionCategoryRegisteredInfo() const;
 
@@ -44,6 +50,9 @@ private:
 
 	TArray<TSharedRef<IAssetTypeActions>> RegisteredAssetTypeActions;
 	FDelegateHandle PostEngineInitHandle;
+	FDelegateHandle PostEngineInitHandle_PlacementMode;
+	FDelegateHandle PostEngineInitHandle_OverlayMaterials;
+	FDelegateHandle PostEngineInitHandle_CharucoGenerator;
 
 	TArray<TOptional<FPlacementModeID>> PlaceActors;
 };

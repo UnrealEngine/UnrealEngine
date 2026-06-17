@@ -50,13 +50,13 @@ namespace EpicGames.Horde.Compute.Buffers
 		/// <param name="name">Name of the buffer</param>
 		/// <param name="numChunks">Number of chunks in the buffer</param>
 		/// <param name="chunkLength">Length of each chunk</param>
-		public static unsafe SharedMemoryBuffer CreateNew(string? name, int numChunks, int chunkLength) => new SharedMemoryBuffer(SharedMemoryBufferDetail.CreateNew(name, numChunks, chunkLength));
+		public static unsafe SharedMemoryBuffer CreateNew(string? name, int numChunks, int chunkLength) => new(SharedMemoryBufferDetail.CreateNew(name, numChunks, chunkLength));
 
 		/// <summary>
 		/// Open an existing buffer by name
 		/// </summary>
 		/// <param name="name">Name of the buffer to open</param>
-		public static unsafe SharedMemoryBuffer OpenExisting(string name) => new SharedMemoryBuffer(SharedMemoryBufferDetail.OpenExisting(name));
+		public static unsafe SharedMemoryBuffer OpenExisting(string name) => new(SharedMemoryBufferDetail.OpenExisting(name));
 	}
 
 	/// <summary>
@@ -100,12 +100,12 @@ namespace EpicGames.Horde.Compute.Buffers
 
 			MemoryMappedFile memoryMappedFile = MemoryMappedFile.CreateNew($"{name}_M", capacity, MemoryMappedFileAccess.ReadWrite, MemoryMappedFileOptions.None, HandleInheritability.Inheritable);
 			MemoryMappedViewAccessor memoryMappedViewAccessor = memoryMappedFile.CreateViewAccessor();
-			MemoryMappedView memoryMappedView = new MemoryMappedView(memoryMappedViewAccessor);
+			MemoryMappedView memoryMappedView = new(memoryMappedViewAccessor);
 
 			Native.EventHandle writerEvent = Native.EventHandle.CreateNew($"{name}_W", EventResetMode.AutoReset, true, HandleInheritability.Inheritable);
 			Native.EventHandle readerEvent = Native.EventHandle.CreateNew($"{name}_R0", EventResetMode.AutoReset, true, HandleInheritability.Inheritable);
 
-			HeaderPtr headerPtr = new HeaderPtr((ulong*)memoryMappedView.GetPointer(), 1, numChunks, chunkLength);
+			HeaderPtr headerPtr = new((ulong*)memoryMappedView.GetPointer(), 1, numChunks, chunkLength);
 			Memory<byte>[] chunks = CreateChunks(headerPtr.NumChunks, headerPtr.ChunkLength, memoryMappedView);
 
 			return new SharedMemoryBufferDetail(name, headerPtr, chunks, memoryMappedFile, memoryMappedViewAccessor, memoryMappedView, readerEvent, writerEvent);
@@ -124,12 +124,12 @@ namespace EpicGames.Horde.Compute.Buffers
 
 			MemoryMappedFile memoryMappedFile = MemoryMappedFile.OpenExisting($"{name}_M");
 			MemoryMappedViewAccessor memoryMappedViewAccessor = memoryMappedFile.CreateViewAccessor();
-			MemoryMappedView memoryMappedView = new MemoryMappedView(memoryMappedViewAccessor);
+			MemoryMappedView memoryMappedView = new(memoryMappedViewAccessor);
 
 			Native.EventHandle readerEvent = Native.EventHandle.OpenExisting($"{name}_R0");
 			Native.EventHandle writerEvent = Native.EventHandle.OpenExisting($"{name}_W");
 
-			HeaderPtr headerPtr = new HeaderPtr((ulong*)memoryMappedView.GetPointer());
+			HeaderPtr headerPtr = new((ulong*)memoryMappedView.GetPointer());
 			Memory<byte>[] chunks = CreateChunks(headerPtr.NumChunks, headerPtr.ChunkLength, memoryMappedView);
 
 			return new SharedMemoryBufferDetail(name, headerPtr, chunks, memoryMappedFile, memoryMappedViewAccessor, memoryMappedView, readerEvent, writerEvent);

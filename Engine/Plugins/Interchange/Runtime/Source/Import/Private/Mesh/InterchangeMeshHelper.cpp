@@ -36,7 +36,9 @@
 #include "InterchangeCommonPipelineDataFactoryNode.h"
 #include "InterchangeHelper.h"
 #include "InterchangeImportLog.h"
+#include "InterchangeJointNode.h"
 #include "InterchangeMaterialFactoryNode.h"
+#include "InterchangeMeshDefinitions.h"
 #include "InterchangeMeshNode.h"
 #include "InterchangeSceneNode.h"
 #include "InterchangeStaticMeshFactoryNode.h"
@@ -768,6 +770,9 @@ namespace UE::Interchange::Private::MeshHelper
 			}
 		}
 
+		const UInterchangeSceneNode* MeshSceneNode = nullptr;
+		FTransform MeshGlobalTransform = FTransform::Identity;
+
 		for (const FString& SocketUid : SocketUids)
 		{
 			if (const UInterchangeSceneNode* SceneNode = Cast<UInterchangeSceneNode>(Arguments.NodeContainer->GetNode(SocketUid)))
@@ -784,6 +789,46 @@ namespace UE::Interchange::Private::MeshHelper
 				if (bBakeMeshes)
 				{
 					SceneNode->GetCustomGlobalTransform(Arguments.NodeContainer, GlobalOffsetTransform, Transform);
+				}
+				else
+				{
+					// In case we are not baking, we need to find the relative transform of the socket from the mesh non-baked origin.
+					if (!MeshSceneNode)
+					{
+						// For this we need the current global transform for the mesh holding those sockets.
+						// Since all sockets share the same mesh, we can do a search once and use the computed MeshGlobalTransform for every other sockets.
+						TArray<FString> MeshNodeUids;
+						FactoryNode->GetTargetNodeUids(MeshNodeUids);
+
+						if (ensure(MeshNodeUids.Num() > 0))
+						{
+							const FString MeshNodeUid = MeshNodeUids[0];
+
+							MeshSceneNode = Cast<UInterchangeSceneNode>(Arguments.NodeContainer->GetNode(SceneNode->GetParentUid()));
+							while (MeshSceneNode)
+							{
+								FString MeshUid;
+								if (MeshSceneNode->GetCustomAssetInstanceUid(MeshUid) && MeshUid == MeshNodeUid)
+								{
+									break;
+								}
+
+								MeshSceneNode = Cast<UInterchangeSceneNode>(Arguments.NodeContainer->GetNode(MeshSceneNode->GetParentUid()));
+							}
+
+							if (ensure(MeshSceneNode))
+							{
+								MeshSceneNode->GetCustomGlobalTransform(Arguments.NodeContainer, FTransform::Identity, MeshGlobalTransform);
+							}
+						}
+					}
+
+					if (MeshSceneNode)
+					{
+						FTransform SocketGlobalTransform;
+						SceneNode->GetCustomGlobalTransform(Arguments.NodeContainer, FTransform::Identity, SocketGlobalTransform);
+						Transform = SocketGlobalTransform.GetRelativeTransform(MeshGlobalTransform);
+					}
 				}
 
 				UE::Interchange::Private::MeshHelper::AddSceneNodeGeometricAndPivotToGlobalTransform(
@@ -891,7 +936,188 @@ namespace UE::Interchange::Private::MeshHelper
 				SceneNodeGeometricTransform.SetIdentity();
 			}
 		}
-		GlobalTransform = bBakeMeshes ? SceneNodeGeometricTransform * GlobalTransform : SceneNodeGeometricTransform;
+		GlobalTransform = SceneNodeGeometricTransform * GlobalTransform;
+	}
+
+	//Resolves the optional RootJointParentGlobalInverseMatrix, or in case it's not set, 
+	// it traverses the parent hierarchy of the SceneNode until it finds the RootJoint's Parent (RootJoint's Parent, is the first SceneNode that is not a JointNode) and acquire the GlobalInverseMatrix from found node.
+	FMatrix ResolveRootJointParentGlobalInverseMatrix(UInterchangeBaseNodeContainer& BaseNodeContainer, const UInterchangeSceneNode* SceneNode, const FTransform& GlobalOffsetTransform, const TOptional<TPair<FString, FMatrix>>& RootJointParentUidAndGlobalInverseMatrixOptional)
+	{
+		FMatrix RootJointParentGlobalInverseMatrix = FMatrix::Identity;
+		if (RootJointParentUidAndGlobalInverseMatrixOptional.IsSet())
+		{
+			RootJointParentGlobalInverseMatrix = RootJointParentUidAndGlobalInverseMatrixOptional.GetValue().Value;
+		}
+		else
+		{
+			const UInterchangeSceneNode* Current = SceneNode;
+			const UInterchangeSceneNode* Candidate = Cast<UInterchangeSceneNode>(BaseNodeContainer.GetNode(Current->GetParentUid()));
+
+			//In this case we will try to identify the root joint node via iterating through Parents until we hit the top or a non-UInterchangeJointNode.
+			static const uint32 MaxDepthCheckLimit = UINT16_MAX;
+			uint32 MaxDepthChecker = 0;
+			while (Candidate && Candidate->IsA<UInterchangeJointNode>())
+			{
+				Current = Candidate;
+				Candidate = Cast<UInterchangeSceneNode>(BaseNodeContainer.GetNode(Current->GetParentUid()));
+				MaxDepthChecker++;
+				if (MaxDepthChecker > MaxDepthCheckLimit)
+				{
+					Candidate = nullptr;
+					break;
+				}
+			}
+
+			if (Candidate)
+			{
+				FTransform RootJointParentGlobalTransform = FTransform::Identity;
+				Candidate->GetCustomGlobalTransform(&BaseNodeContainer, GlobalOffsetTransform, RootJointParentGlobalTransform);
+
+				RootJointParentGlobalInverseMatrix = RootJointParentGlobalTransform.ToMatrixWithScale().Inverse();
+			}
+		}
+
+		return RootJointParentGlobalInverseMatrix;
+	}
+
+	/**
+	* When we are trying to acquire the wanted/needed transform for a MeshNode we have to combine/calculate with the following transforms:
+	*		- GlobalTransform: only if bBakeMeshes is true. (Global transform of the instantiating SceneNode)
+	*		- GeometricTransform
+	*		- PivotTransform: only if !bBakeMeshes && bBakePivotMeshes.
+	* To do this we use the following function: UE::Interchange::Private::MeshHelper::AddSceneNodeGeometricAndPivotToGlobalTransform
+	* The complete setup should be as follows:
+	*		Transform:= MeshTransform * PivotNodeTransform * GeometricTransform * GlobalSceneNodeTransform
+	*			MeshTransform is specific to LODMeshes (UInterchangeMeshLODContainerNode->FInterchangeLODMeshData.Transform)
+	*				and it is not handled directly within this function.
+	* In case the input SceneNode is a JointNode we are going to calculate the SkeletonTransform of the given Node (for bBakeMeshes=false)
+	*/
+	FTransform CalculateCompleteSceneNodeTransform(
+		UInterchangeBaseNodeContainer* BaseNodeContainer, const UInterchangeSceneNode* SceneNode, 
+		const bool bBakeMeshes, const bool bBakePivotMeshes, 
+		const FTransform& GlobalOffsetTransform,
+		const bool bUseTimeZeroAsBindPose,
+		const TOptional<TPair<FString, FMatrix>>& RootJointParentUidAndGlobalInverseMatrixOptional,
+		const bool bProcessingSkeletalMesh,
+		const bool bAlignSkeletalMeshInScene)
+	{
+		if (!BaseNodeContainer || !SceneNode)
+		{
+			return FTransform::Identity;
+		}
+
+		FTransform OutGlobalTransform = FTransform::Identity;
+		
+		if (const UInterchangeJointNode* JointNode = Cast<UInterchangeJointNode>(SceneNode))
+		{
+			FTransform JointNodeSkeletonTransform = FTransform::Identity;
+
+			if (!bUseTimeZeroAsBindPose || !JointNode->GetTimeZeroGlobalTransform(BaseNodeContainer, GlobalOffsetTransform, JointNodeSkeletonTransform))
+			{
+				//Even if BindPose transform is not present it will fallback to Local Transform for the GlobalTransform generation
+				//in case that fails, there is no other fallback mechanism to be applied.
+				//Hence the reason why we can ignore the success check returned from GetBindPoseGlobalTransform.
+				JointNode->GetBindPoseGlobalTransform(BaseNodeContainer, GlobalOffsetTransform, JointNodeSkeletonTransform);
+			}
+
+			if (bBakeMeshes)
+			{
+				OutGlobalTransform = JointNodeSkeletonTransform;
+			}
+			else
+			{
+				FMatrix RootJointParentGlobalInverseMatrix = ResolveRootJointParentGlobalInverseMatrix(*BaseNodeContainer, SceneNode, GlobalOffsetTransform, RootJointParentUidAndGlobalInverseMatrixOptional);
+
+				//We calculate the 'Skeleton Transform' here:
+				// In other words the Global/Relative transform to the RootJointNode's Parent.
+
+				FMatrix JointNodeGlobalMatrix = JointNodeSkeletonTransform.ToMatrixWithScale();
+				FTransform SkeletonTransform(JointNodeGlobalMatrix * RootJointParentGlobalInverseMatrix);
+
+				OutGlobalTransform = SkeletonTransform;
+			}
+		}
+		else if (bBakeMeshes)
+		{
+			FTransform SceneNodeGlobalTransform;
+			if (SceneNode->GetCustomGlobalTransform(BaseNodeContainer, GlobalOffsetTransform, SceneNodeGlobalTransform))
+			{
+				OutGlobalTransform = SceneNodeGlobalTransform;
+			}
+
+			if (!bAlignSkeletalMeshInScene && 
+				bProcessingSkeletalMesh && 
+				RootJointParentUidAndGlobalInverseMatrixOptional.IsSet())
+			{
+				//**bAlignSkeletalMeshInScene==FALSE**
+				//If the SK and SKM was aligned prior to the Scene Composition,
+				//in that case we have to make sure we are baking the final SKM Instantiating Node's transform.
+				// Which is the SkeletonRoot's Parent Global transform.
+				//This is already part of the Mesh's SceneNode's GlobalTransform, IF the SceneNode is a child of the RootJoint's ParentNode,
+				if (!BaseNodeContainer->GetIsAncestor(SceneNode->GetUniqueID(), RootJointParentUidAndGlobalInverseMatrixOptional.GetValue().Key))
+				{
+					//But if the SceneNode is not part of the RootJointParent children tree (aka GetIsAncestor returns false), 
+					// then we need to apply the RootJointParentGlobalMatrix:
+					//So for example, this scenario:
+					//		SceneRoot
+					//			RootJointParent
+					//				RootJoint (aka Skeleton)
+					//					BoneXYZ
+					//					...
+					//			TransformNodeABC
+					//				Mesh (Mesh referenced)
+					//	As the bAlignSkeletalMeshInScene==false, which means the alignment is happening outside of the Scene Composition (prior to it).
+					//
+					//In this case the RootJointParent's Global Matrix needs to be additionally baked.
+					// Test file for this: glTF 2.0 example file RiggedFigure.
+					FMatrix RootJointParentGlobalMatrix = ResolveRootJointParentGlobalInverseMatrix(*BaseNodeContainer, SceneNode, GlobalOffsetTransform, RootJointParentUidAndGlobalInverseMatrixOptional).Inverse();
+					FTransform SkeletonTransform(OutGlobalTransform.ToMatrixWithScale() * RootJointParentGlobalMatrix);
+
+					OutGlobalTransform = SkeletonTransform;
+				}
+			}
+		}
+		else if (bAlignSkeletalMeshInScene && bProcessingSkeletalMesh && RootJointParentUidAndGlobalInverseMatrixOptional.IsSet())
+		{
+			//**bAlignSkeletalMeshInScene==TRUE**
+			//If it is expected that SKM and SK is aligned in the Scene (via the Scene Composition).
+			//Then we have to bake the complete transform for the mesh (SceneNode), regardless of the bBakeMesh setting.
+			// However we do have to remove the final SKM Instantiating Node's global transform 
+			// (aka the RootJointParentGlobalTransfrom needs to be inverse applied, so that we keep SKM and SK allignment.)
+			// So for example, for this scenario:
+			//		SceneRoot
+			//			RootJointParent
+			//				RootJoint (aka Skeleton)
+			//					BoneXYZ
+			//					...
+			//				TransformNodeABC
+			//					Mesh (Mesh referenced)
+			//	We have to remove the RootJointParent Global Transform in case bBakeMesh==false (which is this else if branch) 
+			// And we also have to remove the RootJointParent Global Transform (aka apply the RootJointParentGlobalTransform.Inverse())
+			//		for this scenario:
+			//			SceneRoot
+			//				RootJointParent
+			//					RootJoint (aka Skeleton)
+			//						BoneXYZ
+			//						...
+			//				TransformNodeABC
+			//					Mesh (Mesh referenced)
+
+
+			FTransform SceneNodeGlobalTransform;
+			if (SceneNode->GetCustomGlobalTransform(BaseNodeContainer, GlobalOffsetTransform, SceneNodeGlobalTransform))
+			{
+				OutGlobalTransform = SceneNodeGlobalTransform;
+			}
+
+			FMatrix RootJointParentGlobalInverseMatrix = ResolveRootJointParentGlobalInverseMatrix(*BaseNodeContainer, SceneNode, GlobalOffsetTransform, RootJointParentUidAndGlobalInverseMatrixOptional);
+			FTransform SkeletonTransform(OutGlobalTransform.ToMatrixWithScale() * RootJointParentGlobalInverseMatrix);
+
+			OutGlobalTransform = SkeletonTransform;
+		}
+
+		UE::Interchange::Private::MeshHelper::AddSceneNodeGeometricAndPivotToGlobalTransform(OutGlobalTransform, SceneNode, bBakeMeshes, bBakePivotMeshes);
+		return OutGlobalTransform;
 	}
 
 	template<typename MaterialType>
@@ -1265,6 +1491,18 @@ namespace UE::Interchange::Private::MeshHelper
 			const UInterchangeBaseMaterialFactoryNode* MaterialFactoryNode = Cast<UInterchangeBaseMaterialFactoryNode>(NodeContainer->GetNode(SlotMaterialDependency.Value));
 			if (!MaterialFactoryNode)
 			{
+				// Fallback: the dependency value may be a content path to an existing material rather than a node UID. 
+				// Use ResolveObject instead of TryLoad as this can run on a background thread
+				FSoftObjectPath ContentPath(SlotMaterialDependency.Value);
+				if (ContentPath.IsValid())
+				{
+					if (UMaterialInterface* MaterialInterface = Cast<UMaterialInterface>(ContentPath.ResolveObject()))
+					{
+						UpdateOrAddMaterial(MaterialSlotName, MaterialInterface, ImportedMaterialIndex);
+						continue;
+					}
+				}
+
 				UpdateOrAddMaterial(MaterialSlotName, nullptr, ImportedMaterialIndex);
 				continue;
 			}
@@ -1347,7 +1585,7 @@ namespace UE::Interchange::Private::MeshHelper
 			const TOptional<UE::Interchange::FMeshPayloadData>& MorphTargetPayloadData = Pair.Value;
 			if (!MorphTargetPayloadData.IsSet())
 			{
-				UE_LOG(LogInterchangeImport, Error, TEXT("Empty morph target optional payload data [%s]."), *MorphTargetUniqueId);
+				UE_LOGF(LogInterchangeImport, Error, "Empty morph target optional payload data [%ls].", *MorphTargetUniqueId);
 				continue;
 			}
 
@@ -1357,7 +1595,7 @@ namespace UE::Interchange::Private::MeshHelper
 			const int32 DestinationVertexIndexMax = VertexOffset + SourceMeshVertexCount;
 			if (DestinationMeshDescription.Vertices().Num() <= (DestinationVertexIndexMax - 1))
 			{
-				UE_LOG(LogInterchangeImport, Error, TEXT("Corrupted morph target optional payload data [%s]."), *MorphTargetUniqueId);
+				UE_LOGF(LogInterchangeImport, Error, "Corrupted morph target optional payload data [%ls].", *MorphTargetUniqueId);
 				continue;
 			}
 
@@ -1389,8 +1627,6 @@ namespace UE::Interchange::Private::MeshHelper
 		TVertexAttributesConstRef<FVector3f> DestinationMeshVertexPositions = DestinationMeshAttributes.GetVertexPositions();
 		TVertexInstanceAttributesConstRef<FVector3f> DestinationMeshVertexInstanceNormals = DestinationMeshAttributes.GetVertexInstanceNormals();
 
-		const bool bUseMorphTargetNormals = true;
-
 		TSet<FName> UsedMorphTargetNames;
 		UsedMorphTargetNames.Append(DestinationMeshAttributes.GetMorphTargetNames());
 		UsedMorphTargetNames.Reserve(UsedMorphTargetNames.Num() + MorphTargetCount);
@@ -1408,13 +1644,16 @@ namespace UE::Interchange::Private::MeshHelper
 
 			if (MorphTargetName != MorphTargetNameBase)
 			{
-				UE_LOG(LogInterchangeImport, Warning, TEXT("Duplicate morph target '%s' found, renamed to '%s'."), *MorphTargetNameBase, *MorphTargetName.ToString());
+				UE_LOGF(LogInterchangeImport, Warning, "Duplicate morph target '%ls' found, renamed to '%ls'.", *MorphTargetNameBase, *MorphTargetName.ToString());
 			}
 
-			DestinationMeshAttributes.RegisterMorphTargetAttribute(MorphTargetName, bUseMorphTargetNormals);
+			//Systemic morph target normals registration can be memory expensive for large mesh description (UE-348667).
+			//If they are needed, they will be registered later when processing NDeltas, but for now, do not register them.
+			DestinationMeshAttributes.RegisterMorphTargetAttribute(MorphTargetName, false);
 
 			TVertexAttributesRef<FVector3f> DestinationMeshMorphPosDeltas = DestinationMeshAttributes.GetVertexMorphPositionDelta(MorphTargetName);
-			TVertexInstanceAttributesRef<FVector3f> DestinationMeshMorphNormals = DestinationMeshAttributes.GetVertexInstanceMorphNormalDelta(MorphTargetName);
+			TOptional<TVertexInstanceAttributesRef<FVector3f>> DestinationMeshMorphNormals;
+			ensure(!DestinationMeshMorphNormals.IsSet());
 
 			for (const FString& MorphTargetKey : NamePerUIDs.Value)
 			{
@@ -1424,68 +1663,63 @@ namespace UE::Interchange::Private::MeshHelper
 					continue;
 				}
 
-				const FMeshDescription& MorphTargetMeshDescription = MorphTargetPayloadData.GetValue().MeshDescription;
-				const int32 VertexOffset = MorphTargetPayloadData.GetValue().VertexOffset;
+				const FMeshDescription& MorphTargetMeshDescription = MorphTargetPayloadData->MeshDescription;
+				const int32 VertexOffset = MorphTargetPayloadData->VertexOffset;
 
 				FStaticMeshConstAttributes MorphTargetMeshAttributes(MorphTargetMeshDescription);
 
 				TVertexAttributesConstRef<FVector3f> MorphTargetMeshVertexPositions = MorphTargetMeshAttributes.GetVertexPositions();
 				TVertexInstanceAttributesConstRef<FVector3f> MorphTargetMeshVertexInstanceNormals = MorphTargetMeshAttributes.GetVertexInstanceNormals();
 
-				bool bSetNormals = bUseMorphTargetNormals && MorphTargetMeshVertexInstanceNormals.IsValid() && (MorphTargetMeshVertexInstanceNormals.GetNumElements() > 0);
+				const bool bHasVertexInstanceNormals = MorphTargetMeshVertexInstanceNormals.IsValid() && (MorphTargetMeshVertexInstanceNormals.GetNumElements() > 0);
 
 				//Populate the deltas in the target mesh description
 				//Note: We don't have to apply GlobalTransform to MorphTarget Position/Normal here anymore, as it is now passed to PayloadRequest.
 				//VertexInstanceNormals will always be present as the Attribute registration will create it 
-				// and it will have the elements inside it due to VertexInstance creation automatically adds emtpy elements. (only exception if we don't have vertexinstances set to begin with)
+				// and it will have the elements inside it due to VertexInstance creation automatically adds empty elements. (only exception if we don't have VertexInstances set to begin with)
 
-				if (bSetNormals)
+				for (FVertexID MorphTargetVertexID : MorphTargetMeshDescription.Vertices().GetElementIDs())
 				{
-					for (FVertexID MorphTargetVertexID : MorphTargetMeshDescription.Vertices().GetElementIDs())
+					FVertexID DestinationVertexID = MorphTargetVertexID + VertexOffset;
+
+					if ((DestinationMeshMorphPosDeltas.GetNumElements() > DestinationVertexID) &&
+						(DestinationMeshVertexPositions.GetNumElements() > DestinationVertexID) &&
+						(MorphTargetMeshVertexPositions.GetNumElements() > MorphTargetVertexID))
 					{
-						FVertexID DestinationVertexID = MorphTargetVertexID + VertexOffset;
+						FVector3f PositionDelta = MorphTargetMeshVertexPositions[MorphTargetVertexID] - DestinationMeshVertexPositions[DestinationVertexID];
 
-						if ((DestinationMeshMorphPosDeltas.GetNumElements() > DestinationVertexID) &&
-							(DestinationMeshVertexPositions.GetNumElements() > DestinationVertexID) &&
-							(MorphTargetMeshVertexPositions.GetNumElements() > MorphTargetVertexID))
+						DestinationMeshMorphPosDeltas[DestinationVertexID] = PositionDelta;
+					}
+
+					if (bHasVertexInstanceNormals)
+					{
+						const TArrayView<const FVertexInstanceID> DestinationVertexInstanceIDs = DestinationMeshDescription.GetVertexVertexInstanceIDs(DestinationVertexID);
+						const TArrayView<const FVertexInstanceID> MorphTargetVertexInstanceIDs = MorphTargetMeshDescription.GetVertexVertexInstanceIDs(MorphTargetVertexID);
+
+						if (DestinationVertexInstanceIDs.Num() == MorphTargetVertexInstanceIDs.Num())
 						{
-
-							FVector3f PositionDelta = MorphTargetMeshVertexPositions[MorphTargetVertexID] - DestinationMeshVertexPositions[DestinationVertexID];
-
-							DestinationMeshMorphPosDeltas[DestinationVertexID] = PositionDelta;
-
-							TArrayView<const FVertexInstanceID> DestinationVertexInstanceIDs = DestinationMeshDescription.GetVertexVertexInstanceIDs(DestinationVertexID);
-							TArrayView<const FVertexInstanceID> MorphTargetVertexInstanceIDs = MorphTargetMeshDescription.GetVertexVertexInstanceIDs(MorphTargetVertexID);
-
-							if (DestinationVertexInstanceIDs.Num() == MorphTargetVertexInstanceIDs.Num())
+							for (size_t VertexInstanceIndex = 0; VertexInstanceIndex < DestinationVertexInstanceIDs.Num(); VertexInstanceIndex++)
 							{
-								for (size_t VertexInstanceIndex = 0; VertexInstanceIndex < DestinationVertexInstanceIDs.Num(); VertexInstanceIndex++)
-								{
-									const FVertexInstanceID DestinationVertexInstanceID = DestinationVertexInstanceIDs[VertexInstanceIndex];
-									const FVertexInstanceID MorphTargetVertexInstanceID = MorphTargetVertexInstanceIDs[VertexInstanceIndex];
+								const FVertexInstanceID DestinationVertexInstanceID = DestinationVertexInstanceIDs[VertexInstanceIndex];
+								const FVertexInstanceID MorphTargetVertexInstanceID = MorphTargetVertexInstanceIDs[VertexInstanceIndex];
 
-									const FVector3f TargetVertexInstanceNormal = DestinationMeshVertexInstanceNormals.Get(DestinationVertexInstanceID);
-									const FVector3f SourceVertexInstanceNormal = MorphTargetMeshVertexInstanceNormals.Get(MorphTargetVertexInstanceID);
-									const FVector3f NDelta(SourceVertexInstanceNormal - TargetVertexInstanceNormal);
-									DestinationMeshMorphNormals.Set(DestinationVertexInstanceID, NDelta);
+								const FVector3f TargetVertexInstanceNormal = DestinationMeshVertexInstanceNormals.Get(DestinationVertexInstanceID);
+								const FVector3f SourceVertexInstanceNormal = MorphTargetMeshVertexInstanceNormals.Get(MorphTargetVertexInstanceID);
+								const FVector3f NDelta(SourceVertexInstanceNormal - TargetVertexInstanceNormal);
+
+								if (!NDelta.IsNearlyZero())
+								{
+									if (!DestinationMeshMorphNormals.IsSet())
+									{
+										//We only register morph target normals when finding at least one non-zero NDelta.
+										DestinationMeshAttributes.RegisterMorphTargetAttribute(MorphTargetName, true);
+										DestinationMeshMorphNormals = DestinationMeshAttributes.GetVertexInstanceMorphNormalDelta(MorphTargetName);
+									}
+
+									ensure(DestinationMeshMorphNormals.IsSet());
+									DestinationMeshMorphNormals->Set(DestinationVertexInstanceID, NDelta);
 								}
 							}
-						}
-					}
-				}
-				else
-				{
-					for (FVertexID MorphTargetVertexID : MorphTargetMeshDescription.Vertices().GetElementIDs())
-					{
-						FVertexID DestinationVertexID = MorphTargetVertexID + VertexOffset;
-						
-						if ((DestinationMeshMorphPosDeltas.GetNumElements() > DestinationVertexID) &&
-							(DestinationMeshVertexPositions.GetNumElements() > DestinationVertexID) &&
-							(MorphTargetMeshVertexPositions.GetNumElements() > MorphTargetVertexID))
-						{
-							FVector3f PositionDelta = MorphTargetMeshVertexPositions[MorphTargetVertexID] - DestinationMeshVertexPositions[DestinationVertexID];
-
-							DestinationMeshMorphPosDeltas[DestinationVertexID] = PositionDelta;
 						}
 					}
 				}
@@ -1638,6 +1872,39 @@ namespace UE::Interchange::Private::MeshHelper
 	}
 #endif
 
+	EInterchangeMeshCollision GetMeshCollisionFromName(const FString& Name)
+	{
+		EInterchangeMeshCollision CollisionType = EInterchangeMeshCollision::None;
+
+		if (Name.StartsWith(TEXT("UBX_")))
+		{
+			CollisionType = EInterchangeMeshCollision::Box;
+		}
+		else if (Name.StartsWith(TEXT("UCX_")) || Name.StartsWith(TEXT("MCDCX_")))
+		{
+			CollisionType = EInterchangeMeshCollision::Convex18DOP;
+		}
+		else if (Name.StartsWith(TEXT("USP_")))
+		{
+			CollisionType = EInterchangeMeshCollision::Sphere;
+		}
+		else if (Name.StartsWith(TEXT("UCP_")))
+		{
+			CollisionType = EInterchangeMeshCollision::Capsule;
+		}
+
+		return CollisionType;
+	}
+
+	bool HasPotentialMeshCollisionPrefix(const FString& Name)
+	{
+		return Name.StartsWith(TEXT("UBX")) ||
+			Name.StartsWith(TEXT("UCX")) ||
+			Name.StartsWith(TEXT("USP")) ||
+			Name.StartsWith(TEXT("UCP")) ||
+			Name.StartsWith(TEXT("MCDCX"));
+	}
+
 #if WITH_EDITOR
 	/** Nanite assembly builder abstract base class (to hide underlying USkeletalMesh/UStaticMesh templated type) */
 
@@ -1750,8 +2017,8 @@ namespace UE::Interchange::Private::MeshHelper
 			// bone influence data (based on the description's supplied stride data) later on is safe. 
 			if (FString Reason; !Description.IsValid(&Reason))
 			{
-				UE_LOG(LogInterchangeImport, Warning 
-					,TEXT("Invalid description while building nanite assembly data for mesh '%s' - %s")
+				UE_LOGF(LogInterchangeImport, Warning 
+					,"Invalid description while building nanite assembly data for mesh '%ls' - %ls"
 					,*MeshFactoryNode->GetDisplayLabel()
 					,*Reason
 				);
@@ -1761,9 +2028,9 @@ namespace UE::Interchange::Private::MeshHelper
 			// Skeletal mesh assemblies must have binding data.
 			if (IsSkeletalMesh() && Description.BoneInfluences.IsEmpty())
 			{
-				UE_LOG(LogInterchangeImport, Warning
-					,TEXT("Invalid description while building nanite assembly data for mesh '%s' - Skeletal "
-						  "meshes must have at least one bone influence per instance.")
+				UE_LOGF(LogInterchangeImport, Warning
+					,"Invalid description while building nanite assembly data for mesh '%ls' - Skeletal "
+						  "meshes must have at least one bone influence per instance."
 					,*MeshFactoryNode->GetDisplayLabel()
 				);
 				return;
@@ -1825,8 +2092,8 @@ namespace UE::Interchange::Private::MeshHelper
 			// Report invalid instance indices
 			if (NumInstancesWithInvalidPartIndex > 0)
 			{
-				UE_LOG(LogInterchangeImport, Warning
-					, TEXT("Nanite assembly description part index data for mesh '%s' contains one or more invalid indices.")
+				UE_LOGF(LogInterchangeImport, Warning
+					, "Nanite assembly description part index data for mesh '%ls' contains one or more invalid indices."
 					, *MeshFactoryNode->GetDisplayLabel()
 				);
 			}
@@ -1844,8 +2111,8 @@ namespace UE::Interchange::Private::MeshHelper
 
 			if (!Builder.GetData().IsValid())
 			{
-				UE_LOG(LogInterchangeImport, Warning
-					,TEXT("Nanite assembly builder data for mesh '%s' is invalid, skipping.")
+				UE_LOGF(LogInterchangeImport, Warning
+					,"Nanite assembly builder data for mesh '%ls' is invalid, skipping."
 					, *MeshFactoryNode->GetDisplayLabel()
 				);
 				return;
@@ -1870,8 +2137,8 @@ namespace UE::Interchange::Private::MeshHelper
 			{
 				SetNaniteEnabled(bOriginalNaniteEnabledValue);
 
-				UE_LOG(LogInterchangeImport, Warning
-					, TEXT("Failed to apply assembly builder data to mesh '%s', skipping.")
+				UE_LOGF(LogInterchangeImport, Warning
+					, "Failed to apply assembly builder data to mesh '%ls', skipping."
 					, * MeshFactoryNode->GetDisplayLabel()
 				);
 				return;
@@ -2053,7 +2320,7 @@ namespace UE::Interchange::Private::MeshHelper
 				{
 					Message.Append(FString::Printf(TEXT("... %s\n"), *PartUid));
 				}
-				UE_LOG(LogInterchangeImport, Warning, TEXT("%s"), *Message);
+				UE_LOGF(LogInterchangeImport, Warning, "%ls", *Message);
 			}
 
 			return bFoundAtLeastOnePartObject;

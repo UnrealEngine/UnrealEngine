@@ -6,6 +6,10 @@
 
 #ifdef __clang__
 
+#ifndef UE_CLANG_SUPPRESS
+	#define UE_CLANG_SUPPRESS [[clang::suppress]]
+#endif
+
 #pragma clang diagnostic warning "-Wdeprecated-declarations"
 
 #ifndef PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -63,13 +67,15 @@
 		_Pragma("clang diagnostic pop")
 #endif // PRAGMA_ENABLE_CPP20_EXTENSION_WARNINGS
 
-// Unreachable not being evaluated on clang... yet
 #ifndef PRAGMA_DISABLE_UNREACHABLE_CODE_WARNINGS
-	#define PRAGMA_DISABLE_UNREACHABLE_CODE_WARNINGS
+	#define PRAGMA_DISABLE_UNREACHABLE_CODE_WARNINGS \
+		_Pragma("clang diagnostic push") \
+		_Pragma("clang diagnostic ignored \"-Wunreachable-code-aggressive\"")
 #endif // PRAGMA_DISABLE_UNREACHABLE_CODE_WARNINGS
 
 #ifndef PRAGMA_RESTORE_UNREACHABLE_CODE_WARNINGS
-	#define PRAGMA_RESTORE_UNREACHABLE_CODE_WARNINGS
+	#define PRAGMA_RESTORE_UNREACHABLE_CODE_WARNINGS \
+		_Pragma("clang diagnostic pop")
 #endif // PRAGMA_RESTORE_UNREACHABLE_CODE_WARNINGS
 
 #ifndef PRAGMA_PUSH_ATTRIBUTE_MINSIZE_FUNCTIONS
@@ -210,6 +216,17 @@
 		_Pragma("clang diagnostic ignored \"-Wmacro-redefined\"")
 #endif // PRAGMA_DISABLE_MACRO_REDEFINED_WARNINGS
 
+#ifndef PRAGMA_DISABLE_IGNORED_PRAGMAS_WARNINGS
+	#define PRAGMA_DISABLE_IGNORED_PRAGMAS_WARNINGS \
+		_Pragma("clang diagnostic push") \
+		_Pragma("clang diagnostic ignored \"-Wignored-pragmas\"")
+#endif // PRAGMA_DISABLE_IGNORED_PRAGMAS_WARNINGS
+
+#ifndef PRAGMA_ENABLE_IGNORED_PRAGMAS_WARNINGS
+	#define PRAGMA_ENABLE_IGNORED_PRAGMAS_WARNINGS \
+		_Pragma("clang diagnostic pop")
+#endif // PRAGMA_ENABLE_IGNORED_PRAGMAS_WARNINGS
+
 #ifndef PRAGMA_DISABLE_UNUSED_PRIVATE_FIELDS_WARNINGS
 #define PRAGMA_DISABLE_UNUSED_PRIVATE_FIELDS_WARNINGS \
 		_Pragma("clang diagnostic push") \
@@ -294,6 +311,24 @@
 		_Pragma("clang diagnostic pop")
 #endif // PRAGMA_ENABLE_NONPORTABLE_INCLUDE_PATH_WARNING
 
+#ifndef PRAGMA_DISABLE_CAST_FUNCTION_TYPE_MISMATCH_WARNINGS
+	#if __has_warning("-Wcast-function-type-mismatch")
+		#define PRAGMA_DISABLE_CAST_FUNCTION_TYPE_MISMATCH_WARNINGS \
+			_Pragma("clang diagnostic push") \
+			_Pragma("clang diagnostic ignored \"-Wcast-function-type-mismatch\"") // cast from 'FARPROC' (aka 'long long (*)()') to 'blah' (aka '<signature>') converts to incompatible function type
+	#else
+		#define PRAGMA_DISABLE_CAST_FUNCTION_TYPE_MISMATCH_WARNINGS
+	#endif // __has_warning("-Wcast-function-type-mismatch")
+#endif // PRAGMA_DISABLE_CAST_FUNCTION_TYPE_MISMATCH_WARNINGS
+
+#ifndef PRAGMA_ENABLE_CAST_FUNCTION_TYPE_MISMATCH_WARNINGS
+	#if __has_warning("-Wcast-function-type-mismatch")
+		#define PRAGMA_ENABLE_CAST_FUNCTION_TYPE_MISMATCH_WARNINGS \
+			_Pragma("clang diagnostic pop")
+	#else
+		#define PRAGMA_ENABLE_CAST_FUNCTION_TYPE_MISMATCH_WARNINGS
+	#endif // __has_warning("-Wcast-function-type-mismatch")
+#endif // PRAGMA_ENABLE_CAST_FUNCTION_TYPE_MISMATCH_WARNINGS
 
 #ifndef PRAGMA_POP
 	#define PRAGMA_POP \
@@ -301,21 +336,24 @@
 #endif // PRAGMA_POP
 
 #ifndef PRAGMA_PUSH_PLATFORM_DEFAULT_PACKING
-	#define PRAGMA_PUSH_PLATFORM_DEFAULT_PACKING
+	#define PRAGMA_PUSH_PLATFORM_DEFAULT_PACKING \
+		_Pragma("pack(push)") \
+		_Pragma("pack()")
 #endif // PRAGMA_PUSH_PLATFORM_DEFAULT_PACKING
 	
 #ifndef PRAGMA_POP_PLATFORM_DEFAULT_PACKING
-	#define PRAGMA_POP_PLATFORM_DEFAULT_PACKING
+	#define PRAGMA_POP_PLATFORM_DEFAULT_PACKING \
+		_Pragma("pack(pop)")
 #endif // PRAGMA_POP_PLATFORM_DEFAULT_PACKING
 
 #ifndef EMIT_CUSTOM_WARNING_AT_LINE
 	#define EMIT_CUSTOM_WARNING_AT_LINE(Line, Warning) \
-		_Pragma(PREPROCESSOR_TO_STRING(message(Warning)))
+		_Pragma(UE_STRINGIZE(message(Warning)))
 #endif // EMIT_CUSTOM_WARNING_AT_LINE
 
 #ifndef EMIT_CUSTOM_ERROR_AT_LINE
 	#define EMIT_CUSTOM_ERROR_AT_LINE(Line, Error) \
-		_Pragma(PREPROCESSOR_TO_STRING(message(Error)))
+		_Pragma(UE_STRINGIZE(message(Error)))
 #endif // EMIT_CUSTOM_ERROR_AT_LINE
 
 #ifndef UE_COMPILER_THIRD_PARTY_INCLUDES_START

@@ -68,7 +68,7 @@ void FNiagaraDebugger::ExecConsoleCommand(const TCHAR* Cmd, bool bRequiresWorld)
 
 	auto SendExecCommand = [&](FNiagaraDebugger::FClientInfo& Client)
 	{
-		UE_LOG(LogNiagaraDebugger, Log, TEXT("Sending console command %s. | Session: %s | Instance: %s |"), Cmd, *Client.SessionId.ToString(), *Client.InstanceId.ToString());
+		UE_LOGF(LogNiagaraDebugger, Log, "Sending console command %ls. | Session: %ls | Instance: %ls |", Cmd, *Client.SessionId.ToString(), *Client.InstanceId.ToString());
 		MessageEndpoint->Send(FMessageEndpoint::MakeMessage<FNiagaraDebuggerExecuteConsoleCommand>(Cmd, bRequiresWorld), EMessageFlags::Reliable, nullptr, TArrayBuilder<FMessageAddress>().Add(Client.Address), FTimespan::Zero(), FDateTime::MaxValue());
 	};
 
@@ -98,7 +98,7 @@ void FNiagaraDebugger::UpdateDebugHUDSettings()
 			FNiagaraDebugHUDSettingsData* Message = FMessageEndpoint::MakeMessage<FNiagaraDebugHUDSettingsData>();
 			FNiagaraDebugHUDSettingsData::StaticStruct()->CopyScriptStruct(Message, &Settings->Data);
 
-			UE_LOG(LogNiagaraDebugger, Log, TEXT("Sending updated debug HUD settings. | Session: %s | Instance: %s |"), *Client.SessionId.ToString(), *Client.InstanceId.ToString());
+			UE_LOGF(LogNiagaraDebugger, Log, "Sending updated debug HUD settings. | Session: %ls | Instance: %ls |", *Client.SessionId.ToString(), *Client.InstanceId.ToString());
 			MessageEndpoint->Send(Message, EMessageFlags::Reliable, nullptr, TArrayBuilder<FMessageAddress>().Add(Client.Address), FTimespan::Zero(), FDateTime::MaxValue());
 		};
 
@@ -123,7 +123,7 @@ void FNiagaraDebugger::RequestUpdatedClientInfo()
 	auto RequestUpdate = [&](FNiagaraDebugger::FClientInfo& Client)
 	{
 		FNiagaraRequestSimpleClientInfoMessage* Message = FMessageEndpoint::MakeMessage<FNiagaraRequestSimpleClientInfoMessage>();
-		UE_LOG(LogNiagaraDebugger, Log, TEXT("Requesting updated simple client info. | Session: %s | Instance: %s |"), *Client.SessionId.ToString(), *Client.InstanceId.ToString());
+		UE_LOGF(LogNiagaraDebugger, Log, "Requesting updated simple client info. | Session: %ls | Instance: %ls |", *Client.SessionId.ToString(), *Client.InstanceId.ToString());
 		MessageEndpoint->Send(Message, EMessageFlags::Reliable, nullptr, TArrayBuilder<FMessageAddress>().Add(Client.Address), FTimespan::Zero(), FDateTime::MaxValue());
 	};
 
@@ -182,7 +182,7 @@ void FNiagaraDebugger::TriggerOutlinerCapture()
 				FNiagaraOutlinerCaptureSettings* Message = FMessageEndpoint::MakeMessage<FNiagaraOutlinerCaptureSettings>();
 				FNiagaraOutlinerCaptureSettings::StaticStruct()->CopyScriptStruct(Message, &Outliner->CaptureSettings);
 
-				UE_LOG(LogNiagaraDebugger, Log, TEXT("Sending updated outliner settings. | Session: %s | Instance: %s |"), *Client.SessionId.ToString(), *Client.InstanceId.ToString());
+				UE_LOGF(LogNiagaraDebugger, Log, "Sending updated outliner settings. | Session: %ls | Instance: %ls |", *Client.SessionId.ToString(), *Client.InstanceId.ToString());
 				MessageEndpoint->Send(Message, EMessageFlags::Reliable, nullptr, TArrayBuilder<FMessageAddress>().Add(Client.Address), FTimespan::Zero(), FDateTime::MaxValue());
 			};
 
@@ -243,7 +243,7 @@ void FNiagaraDebugger::TriggerSimCacheCapture(FName ComponentName, int32 Capture
 		Message->CaptureFrames = CaptureFrames;
 		Message->ComponentName = ComponentName;
 
-		UE_LOG(LogNiagaraDebugger, Log, TEXT("Sending request to capture sim cache for component %s. | Session: %s | Instance: %s |"), *ComponentName.ToString(), *Client.SessionId.ToString(), *Client.InstanceId.ToString());
+		UE_LOGF(LogNiagaraDebugger, Log, "Sending request to capture sim cache for component %ls. | Session: %ls | Instance: %ls |", *ComponentName.ToString(), *Client.SessionId.ToString(), *Client.InstanceId.ToString());
 		MessageEndpoint->Send(Message, EMessageFlags::Reliable, nullptr, TArrayBuilder<FMessageAddress>().Add(Client.Address), FTimespan::Zero(), FDateTime::MaxValue());
 	};
 
@@ -277,7 +277,7 @@ void FNiagaraDebugger::SessionManager_OnSessionSelectionChanged(const TSharedPtr
 	TArray<FClientInfo> ToClose;
 	if (Session.IsValid())
 	{
-		UE_LOG(LogNiagaraDebugger, Log, TEXT("Session selection changed. Dropping connections not from this session. | Session: %s (%s)"), *Session->GetSessionId().ToString(), *Session->GetSessionName());
+		UE_LOGF(LogNiagaraDebugger, Log, "Session selection changed. Dropping connections not from this session. | Session: %ls (%ls)", *Session->GetSessionId().ToString(), *Session->GetSessionName());
 		for (FClientInfo& Client : ConnectedClients)
 		{
 			if (Client.SessionId != Session->GetSessionId())
@@ -295,7 +295,7 @@ void FNiagaraDebugger::SessionManager_OnSessionSelectionChanged(const TSharedPtr
 	}
 	else
 	{
-		UE_LOG(LogNiagaraDebugger, Log, TEXT("Session selection changed. Dropping all connections."));
+		UE_LOGF(LogNiagaraDebugger, Log, "Session selection changed. Dropping all connections.");
 		ToClose.Append(ConnectedClients);
 		ToClose.Append(PendingClients);
 	}
@@ -320,19 +320,19 @@ void FNiagaraDebugger::SessionManager_OnInstanceSelectionChanged(const TSharedPt
 			int32 FoundActive = FindActiveConnection(SessionId, InstanceId);
 			if (FoundActive != INDEX_NONE)
 			{
-				UE_LOG(LogNiagaraDebugger, Log, TEXT("Session Instance selection callback for existing active connection. Ignored. | Session: %s | Instance: %s (%s)."), *SessionId.ToString(), *InstanceId.ToString(), *Instance->GetInstanceName());
+				UE_LOGF(LogNiagaraDebugger, Log, "Session Instance selection callback for existing active connection. Ignored. | Session: %ls | Instance: %ls (%ls).", *SessionId.ToString(), *InstanceId.ToString(), *Instance->GetInstanceName());
 				return;
 			}
 
 			int32 FoundPending = FindPendingConnection(SessionId, InstanceId);
 			if (FoundPending != INDEX_NONE)
 			{
-				UE_LOG(LogNiagaraDebugger, Log, TEXT("Session Instance selection callback for existing pending connection. Ignored. | Session: %s | Instance: %s (%s)."), *SessionId.ToString(), *InstanceId.ToString(), *Instance->GetInstanceName());
+				UE_LOGF(LogNiagaraDebugger, Log, "Session Instance selection callback for existing pending connection. Ignored. | Session: %ls | Instance: %ls (%ls).", *SessionId.ToString(), *InstanceId.ToString(), *Instance->GetInstanceName());
 				return;
 			}
 
 			FNiagaraDebuggerRequestConnection* ConnectionRequestMessage = FMessageEndpoint::MakeMessage<FNiagaraDebuggerRequestConnection>(SessionId, InstanceId);
-			UE_LOG(LogNiagaraDebugger, Log, TEXT("Establishing connection. | Session: %s | Instance: %s (%s)."), *SessionId.ToString(), *InstanceId.ToString(), *Instance->GetInstanceName());
+			UE_LOGF(LogNiagaraDebugger, Log, "Establishing connection. | Session: %ls | Instance: %ls (%ls).", *SessionId.ToString(), *InstanceId.ToString(), *Instance->GetInstanceName());
 			MessageEndpoint->Publish(ConnectionRequestMessage);
 
 			FClientInfo& NewPendingConnection = PendingClients.AddDefaulted_GetRef();
@@ -370,7 +370,7 @@ void FNiagaraDebugger::CloseConnection(FGuid SessionId, FGuid InstanceId)
 		FClientInfo Pending = PendingClients[FoundPending];
 		PendingClients.RemoveAtSwap(FoundPending);
 		MessageEndpoint->Publish(FMessageEndpoint::MakeMessage<FNiagaraDebuggerConnectionClosed>(Pending.SessionId, Pending.InstanceId));
-		UE_LOG(LogNiagaraDebugger, Log, TEXT("Closing pending connection. | Session: %s | Instance: %s |"), *SessionId.ToString(), *InstanceId.ToString());
+		UE_LOGF(LogNiagaraDebugger, Log, "Closing pending connection. | Session: %ls | Instance: %ls |", *SessionId.ToString(), *InstanceId.ToString());
 
 		OnConnectionClosedDelegate.Broadcast(Pending);
 	}
@@ -379,7 +379,7 @@ void FNiagaraDebugger::CloseConnection(FGuid SessionId, FGuid InstanceId)
 		FClientInfo Active = ConnectedClients[FoundActive];
 		ConnectedClients.RemoveAtSwap(FoundActive);
 		MessageEndpoint->Send(FMessageEndpoint::MakeMessage<FNiagaraDebuggerConnectionClosed>(Active.SessionId, Active.InstanceId), EMessageFlags::Reliable, nullptr, TArrayBuilder<FMessageAddress>().Add(Active.Address), FTimespan::Zero(), FDateTime::MaxValue());
-		UE_LOG(LogNiagaraDebugger, Log, TEXT("Closing active connection. | Session: %s | Instance: %s |"), *SessionId.ToString(), *InstanceId.ToString());
+		UE_LOGF(LogNiagaraDebugger, Log, "Closing active connection. | Session: %ls | Instance: %ls |", *SessionId.ToString(), *InstanceId.ToString());
 
 		OnConnectionClosedDelegate.Broadcast(Active);
 	}
@@ -390,14 +390,14 @@ void FNiagaraDebugger::HandleConnectionAcceptedMessage(const FNiagaraDebuggerAcc
 	int32 FoundActive = FindActiveConnection(Message.SessionId, Message.InstanceId);
 	if (FoundActive != INDEX_NONE)
 	{
-		UE_LOG(LogNiagaraDebugger, Log, TEXT("Received connection accepted message from an already connected client. Ignored. | Session: %s | Instance: %s |"), *Message.SessionId.ToString(), *Message.InstanceId.ToString());
+		UE_LOGF(LogNiagaraDebugger, Log, "Received connection accepted message from an already connected client. Ignored. | Session: %ls | Instance: %ls |", *Message.SessionId.ToString(), *Message.InstanceId.ToString());
 		return;
 	}
 
 	int32 FoundPending = FindPendingConnection(Message.SessionId, Message.InstanceId);
 	if (FoundPending != INDEX_NONE)
 	{
-		UE_LOG(LogNiagaraDebugger, Log, TEXT("Connection accepted. | Session: %s | Instance: %s |"), *Message.SessionId.ToString(), *Message.InstanceId.ToString());
+		UE_LOGF(LogNiagaraDebugger, Log, "Connection accepted. | Session: %ls | Instance: %ls |", *Message.SessionId.ToString(), *Message.InstanceId.ToString());
 		PendingClients.RemoveAtSwap(FoundPending);
 
 		FClientInfo& NewConnection = ConnectedClients.AddDefaulted_GetRef();
@@ -417,7 +417,7 @@ void FNiagaraDebugger::HandleConnectionAcceptedMessage(const FNiagaraDebuggerAcc
 	}
 	else
 	{
-		UE_LOG(LogNiagaraDebugger, Log, TEXT("Received connection accepted message from a client that is not in our pending list. Ignored. | Session: %s | Instance: %s |"), *Message.SessionId.ToString(), *Message.InstanceId.ToString());
+		UE_LOGF(LogNiagaraDebugger, Log, "Received connection accepted message from a client that is not in our pending list. Ignored. | Session: %ls | Instance: %ls |", *Message.SessionId.ToString(), *Message.InstanceId.ToString());
 	}
 }
 
@@ -430,13 +430,13 @@ void FNiagaraDebugger::HandleConnectionClosedMessage(const FNiagaraDebuggerConne
 
 	if (FoundPending != INDEX_NONE)
 	{
-		UE_LOG(LogNiagaraDebugger, Log, TEXT("Pending connection closed by the client. | Session: %s | Instance: %s |"), *Message.SessionId.ToString(), *Message.InstanceId.ToString());
+		UE_LOGF(LogNiagaraDebugger, Log, "Pending connection closed by the client. | Session: %ls | Instance: %ls |", *Message.SessionId.ToString(), *Message.InstanceId.ToString());
 		OnConnectionClosedDelegate.Broadcast(PendingClients[FoundPending]);
 		PendingClients.RemoveAtSwap(FoundPending);
 	}
 	if (FoundActive != INDEX_NONE)
 	{
-		UE_LOG(LogNiagaraDebugger, Log, TEXT("Active connection closed by the client. | Session: %s | Instance: %s |"), *Message.SessionId.ToString(), *Message.InstanceId.ToString());
+		UE_LOGF(LogNiagaraDebugger, Log, "Active connection closed by the client. | Session: %ls | Instance: %ls |", *Message.SessionId.ToString(), *Message.InstanceId.ToString());
 		OnConnectionClosedDelegate.Broadcast(ConnectedClients[FoundActive]);
 		ConnectedClients.RemoveAtSwap(FoundActive);
 	}
@@ -444,7 +444,7 @@ void FNiagaraDebugger::HandleConnectionClosedMessage(const FNiagaraDebuggerConne
 
 void FNiagaraDebugger::HandleOutlinerUpdateMessage(const FNiagaraDebuggerOutlinerUpdate& Message, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context)
 {
-	UE_LOG(LogNiagaraDebugger, Log, TEXT("Received outliner update. | Sender: %s "), *Context->GetSender().ToString());
+	UE_LOGF(LogNiagaraDebugger, Log, "Received outliner update. | Sender: %ls ", *Context->GetSender().ToString());
 	if(UNiagaraOutliner* Outliner = GetOutliner())
 	{
 		Outliner->UpdateData(Message.OutlinerData);
@@ -453,14 +453,14 @@ void FNiagaraDebugger::HandleOutlinerUpdateMessage(const FNiagaraDebuggerOutline
 
 void FNiagaraDebugger::UpdateSimpleClientInfo(const FNiagaraSimpleClientInfo& Message, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context)
 {
-	UE_LOG(LogNiagaraDebugger, Log, TEXT("Received simple client info update. | Sender: %s "), *Context->GetSender().ToString());
+	UE_LOGF(LogNiagaraDebugger, Log, "Received simple client info update. | Sender: %ls ", *Context->GetSender().ToString());
 	SimpleClientInfo = Message;
 	OnSimpleClientInfoChangedDelegate.Broadcast(SimpleClientInfo);
 }
 
 void FNiagaraDebugger::HandleSimCacheCaptureReply(const FNiagaraSystemSimCacheCaptureReply& Message, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context)
 {
-	UE_LOG(LogNiagaraDebugger, Log, TEXT("Received Niagara Sim Cache Capture Reply. | Sender: %s "), *Context->GetSender().ToString());
+	UE_LOGF(LogNiagaraDebugger, Log, "Received Niagara Sim Cache Capture Reply. | Sender: %ls ", *Context->GetSender().ToString());
 	
 	if (UNiagaraOutliner* Outliner = GetOutliner())
 	{

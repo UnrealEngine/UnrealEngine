@@ -17,6 +17,7 @@ enum class EInterchangeLightUnits : uint8
 	Candelas,
 	Lumens,
 	EV,
+	Nits,
 };
 
 // Mirrors ESkyLightSourceType
@@ -149,9 +150,16 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | PointLight")
 	UE_API bool SetCustomLightFalloffExponent(float AttributeValue);
 
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | PointLight")
+	UE_API bool GetCustomSourceRadius(float& AttributeValue) const;
+
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | PointLight")
+	UE_API bool SetCustomSourceRadius(float AttributeValue);
+
 private:
 	IMPLEMENT_NODE_ATTRIBUTE_KEY(UseInverseSquaredFalloff)
 	IMPLEMENT_NODE_ATTRIBUTE_KEY(LightFalloffExponent)
+	IMPLEMENT_NODE_ATTRIBUTE_KEY(SourceRadius)
 };
 
 UCLASS(MinimalAPI, BlueprintType)
@@ -215,6 +223,15 @@ class UInterchangeDirectionalLightNode : public UInterchangeBaseLightNode
 public:
 
 	UE_API virtual FString GetTypeName() const override;
+
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | DirectionalLight")
+	UE_API bool GetCustomLightSourceAngle(float& AttributeValue) const;
+
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | DirectionalLight")
+	UE_API bool SetCustomLightSourceAngle(float AttributeValue);
+
+private:
+	IMPLEMENT_NODE_ATTRIBUTE_KEY(LightSourceAngle)
 };
 
 UCLASS(MinimalAPI, BlueprintType)

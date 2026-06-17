@@ -16,7 +16,7 @@ public:
 		: RpcClient(InRpc)
 	{ }
 
-	virtual ~FPortalPackageInstallerProxy() { }
+	virtual ~FPortalPackageInstallerProxy() = default;
 
 public:
 

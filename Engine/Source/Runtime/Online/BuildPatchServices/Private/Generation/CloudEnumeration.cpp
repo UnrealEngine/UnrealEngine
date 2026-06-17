@@ -1,36 +1,65 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Generation/CloudEnumeration.h"
-#include "HAL/FileManager.h"
-#include "Misc/ScopeLock.h"
-#include "Async/Future.h"
+
 #include "Async/Async.h"
-#include "Core/BlockStructure.h"
+#include "Async/Future.h"
 #include "BuildPatchManifest.h"
 #include "BuildPatchUtil.h"
+#include "Core/BlockStructure.h"
+#include "HAL/FileManager.h"
+#include "Misc/ConfigCacheIni.h"
+#include "Misc/FileHelper.h"
+#include "Misc/ScopeLock.h"
 
 DECLARE_LOG_CATEGORY_EXTERN(LogCloudEnumeration, Log, All);
 DEFINE_LOG_CATEGORY(LogCloudEnumeration);
 
 namespace BuildPatchServices
 {
+	struct FTriggerExitScope
+	{
+		FTriggerExitScope(FEvent* InEvent)
+			: Event(InEvent)
+		{}
+		~FTriggerExitScope()
+		{
+			Event->Trigger();
+		}
+		FEvent* Event;
+	};
+
 	class FCloudEnumeration
 		: public ICloudEnumeration
 	{
 	public:
-		FCloudEnumeration(const FString& CloudDirectory, const FDateTime& ManifestAgeThreshold, const EFeatureLevel& OutputFeatureLevel, FStatsCollector* StatsCollector);
+		/**
+		 * Creates an instance of FCloudEnumeration for managing cloud uploaded manifests and chunks.
+		 *
+		 * @param CloudDirectory The cloud root directory.
+		 * @param ManifestAgeThreshold The threshold age for manifest files; files older than this will be ignored.
+		 * @param Predicate A callable that takes a const reference to an IBuildManifest and returns true to include the manifest, or false to ignore it.
+		 * @param OutputFeatureLevel The desired feature level for enumerated output.
+		 * @param StatsCollector A pointer to the statistics collector for recording related data.
+		 */
+		FCloudEnumeration(const FString& CloudDirectory, const FDateTime& ManifestAgeThreshold, const TFunction<bool(const IBuildManifest&)>& InPredicate, const EFeatureLevel& InOutputFeatureLevel, FStatsCollector* StatsCollector);
 		virtual ~FCloudEnumeration();
 
 		virtual bool IsComplete() const override;
 		virtual const TSet<uint32>& GetUniqueWindowSizes() const override;
 		virtual const TMap<uint64, TSet<FGuid>>& GetChunkInventory() const override;
 		virtual const TMap<FGuid, int64>& GetChunkFileSizes() const override;
+		virtual const TMap<FGuid, int64>& GetChunkCompressedSizes() const override;
 		virtual const TMap<FGuid, FSHAHash>& GetChunkShaHashes() const override;
+		virtual const TMap<FGuid, FAESAuthTag>& GetChunkAESAuthTags() const override;
 		virtual const TMap<FGuid, uint32>& GetChunkWindowSizes() const override;
+		virtual const TMap<FGuid, FGuid>& GetChunkSecretIds() const override;
 		virtual bool IsChunkFeatureLevelMatch(const FGuid& ChunkId) const override;
 		virtual const uint64& GetChunkHash(const FGuid& ChunkId) const override;
 		virtual const FSHAHash& GetChunkShaHash(const FGuid& ChunkId) const override;
 		virtual const TMap<FSHAHash, TSet<FGuid>>& GetIdenticalChunks() const override;
+		virtual const TArray<FString>& GetUnsupportedFeatureLevelBuilds() const override;
+
 	private:
 		void EnumerateCloud();
 		TFuture<FBuildPatchAppManifestPtr> AsyncLoadManifest(const FString& ManifestFilename);
@@ -40,18 +69,26 @@ namespace BuildPatchServices
 	private:
 		const FString CloudDirectory;
 		const FDateTime ManifestAgeThreshold;
+		const TFunction<bool(const IBuildManifest&)> Predicate;
 		const TCHAR* FeatureLevelChunkSubdir;
+		FEvent* ManifestLoadedEvent;
 		TMap<uint64, TSet<FGuid>> ChunkInventory;
 		TMap<FGuid, int64> ChunkFileSizes;
+		TMap<FGuid, int64> ChunkCompressedSizes;
 		TMap<FGuid, uint64> ChunkHashes;
 		TMap<FGuid, FSHAHash> ChunkShaHashes;
+		TMap<FGuid, FAESAuthTag> ChunkAESAuthTags;
 		TSet<uint32> UniqueWindowSizes;
 		TMap<FGuid, uint32> ChunkWindowSizes;
 		TMap<uint32, TSet<FGuid>> WindowsSizeChunks;
 		TSet<FGuid> FeatureLevelMatchedChunks;
 		TMap<FSHAHash, TSet<FGuid>> IdenticalChunks;
+		TMap<FGuid, FGuid> ChunkSecretIds;
+		TArray<FString> UnsupportedBuildVersions;
 		FStatsCollector* StatsCollector;
 		TFuture<void> Future;
+		volatile FStatsCollector::FAtomicValue* StatManifestsFound;
+		volatile FStatsCollector::FAtomicValue* StatManifestsLoading;
 		volatile FStatsCollector::FAtomicValue* StatManifestsLoaded;
 		volatile FStatsCollector::FAtomicValue* StatManifestsRejected;
 		volatile FStatsCollector::FAtomicValue* StatChunksEnumerated;
@@ -60,13 +97,17 @@ namespace BuildPatchServices
 		volatile FStatsCollector::FAtomicValue* StatUniqueWindowSizes;
 	};
 
-	FCloudEnumeration::FCloudEnumeration(const FString& InCloudDirectory, const FDateTime& InManifestAgeThreshold, const EFeatureLevel& OutputFeatureLevel, FStatsCollector* InStatsCollector)
+	FCloudEnumeration::FCloudEnumeration(const FString& InCloudDirectory, const FDateTime& InManifestAgeThreshold, const TFunction<bool(const IBuildManifest&)>& InPredicate, const EFeatureLevel& InOutputFeatureLevel, FStatsCollector* InStatsCollector)
 		: CloudDirectory(InCloudDirectory)
 		, ManifestAgeThreshold(InManifestAgeThreshold)
-		, FeatureLevelChunkSubdir(ManifestVersionHelpers::GetChunkSubdir(OutputFeatureLevel))
+		, Predicate(InPredicate)
+		, FeatureLevelChunkSubdir(ManifestVersionHelpers::GetChunkSubdir(InOutputFeatureLevel))
+		, ManifestLoadedEvent(FPlatformProcess::GetSynchEventFromPool())
 		, StatsCollector(InStatsCollector)
 	{
 		// Create statistics.
+		StatManifestsFound = StatsCollector->CreateStat(TEXT("Cloud Enumeration: Manifests Found"), EStatFormat::Value);
+		StatManifestsLoading = StatsCollector->CreateStat(TEXT("Cloud Enumeration: Manifests Loading"), EStatFormat::Value);
 		StatManifestsLoaded = StatsCollector->CreateStat(TEXT("Cloud Enumeration: Manifests Loaded"), EStatFormat::Value);
 		StatManifestsRejected = StatsCollector->CreateStat(TEXT("Cloud Enumeration: Manifests Rejected"), EStatFormat::Value);
 		StatChunksEnumerated = StatsCollector->CreateStat(TEXT("Cloud Enumeration: Chunks Enumerated"), EStatFormat::Value);
@@ -82,6 +123,7 @@ namespace BuildPatchServices
 	FCloudEnumeration::~FCloudEnumeration()
 	{
 		Future.Wait();
+		FPlatformProcess::ReturnSynchEventToPool(ManifestLoadedEvent);
 	}
 
 	bool FCloudEnumeration::IsComplete() const
@@ -107,16 +149,34 @@ namespace BuildPatchServices
 		return ChunkFileSizes;
 	}
 
+	const TMap<FGuid, int64>& FCloudEnumeration::GetChunkCompressedSizes() const
+	{
+		Future.Wait();
+		return ChunkCompressedSizes;
+	}
+
 	const TMap<FGuid, FSHAHash>& FCloudEnumeration::GetChunkShaHashes() const
 	{
 		Future.Wait();
 		return ChunkShaHashes;
+	}
+	
+	const TMap<FGuid, FAESAuthTag>& FCloudEnumeration::GetChunkAESAuthTags() const
+	{
+		Future.Wait();
+		return ChunkAESAuthTags;
 	}
 
 	const TMap<FGuid, uint32>& FCloudEnumeration::GetChunkWindowSizes() const
 	{
 		Future.Wait();
 		return ChunkWindowSizes;
+	}
+
+	const TMap<FGuid, FGuid>& FCloudEnumeration::GetChunkSecretIds() const
+	{
+		Future.Wait();
+		return ChunkSecretIds;
 	}
 
 	bool FCloudEnumeration::IsChunkFeatureLevelMatch(const FGuid& ChunkId) const
@@ -143,10 +203,21 @@ namespace BuildPatchServices
 		return IdenticalChunks;
 	}
 
+	const TArray<FString>& FCloudEnumeration::GetUnsupportedFeatureLevelBuilds() const
+	{
+		Future.Wait();
+		return UnsupportedBuildVersions;
+	}
+
 	void FCloudEnumeration::EnumerateCloud()
 	{
-		uint64 EnumerationTimer;
+		// Grab a config for parallel load count.
+		int32 NumParallelManifestLoads = 10;
+		GConfig->GetInt(TEXT("Portal.BuildPatch"), TEXT("CloudParallelManifestLoads"), NumParallelManifestLoads, GEngineIni);
+		NumParallelManifestLoads = FMath::Clamp(NumParallelManifestLoads, 1, 100);
+		UE_LOGF(LogCloudEnumeration, Log, "Loading manifests %d at a time", NumParallelManifestLoads);
 
+		uint64 EnumerationTimer;
 		IFileManager& FileManager = IFileManager::Get();
 
 		// Find all manifest files
@@ -155,31 +226,46 @@ namespace BuildPatchServices
 		{
 			TArray<FString> AllManifestFilenames;
 			FileManager.FindFiles(AllManifestFilenames, *(CloudDirectory / TEXT("*.manifest")), true, false);
+			FStatsCollector::Set(StatManifestsFound, AllManifestFilenames.Num());
 			FStatsCollector::AccumulateTimeEnd(StatTotalTime, EnumerationTimer);
 			FStatsCollector::AccumulateTimeBegin(EnumerationTimer);
 
-			// Load all manifest files
-			TArray<TFuture<FBuildPatchAppManifestPtr>> AllManifestFutures;
-			for (const FString& ManifestFilename : AllManifestFilenames)
+			// Load and process all manifest files
+			TArray<TFuture<FBuildPatchAppManifestPtr>> ManifestFutures;
+			while (AllManifestFilenames.Num() > 0 || ManifestFutures.Num() > 0)
 			{
-				AllManifestFutures.Add(AsyncLoadManifest(CloudDirectory / ManifestFilename));
-			}
-			// Process all manifest files
-			for (const TFuture<FBuildPatchAppManifestPtr>& ManifestFuture : AllManifestFutures)
-			{
-				// Determine chunks from manifest file
-				FBuildPatchAppManifestPtr BuildManifest = ManifestFuture.Get();
-				if (BuildManifest.IsValid())
+				// Process all completed manifests
+				TArray<TFuture<FBuildPatchAppManifestPtr>> TempManifestFutures = MoveTemp(ManifestFutures);
+				for (TFuture<FBuildPatchAppManifestPtr>& ManifestFuture : TempManifestFutures)
 				{
-					EnumerateManifestData(BuildManifest.ToSharedRef());
+					if (ManifestFuture.IsReady())
+					{
+						// Determine chunks from manifest file
+						FBuildPatchAppManifestPtr BuildManifest = ManifestFuture.Get();
+						if (BuildManifest.IsValid())
+						{
+							EnumerateManifestData(BuildManifest.ToSharedRef());
+						}
+						FStatsCollector::AccumulateTimeEnd(StatTotalTime, EnumerationTimer);
+						FStatsCollector::AccumulateTimeBegin(EnumerationTimer);
+					}
+					else
+					{
+						ManifestFutures.Add(MoveTemp(ManifestFuture));
+					}
 				}
-				FStatsCollector::AccumulateTimeEnd(StatTotalTime, EnumerationTimer);
-				FStatsCollector::AccumulateTimeBegin(EnumerationTimer);
+				// Kick off new manifests
+				while (ManifestFutures.Num() < NumParallelManifestLoads && AllManifestFilenames.Num() > 0)
+				{
+					ManifestFutures.Add(AsyncLoadManifest(CloudDirectory / AllManifestFilenames.Pop()));
+				}
+				// Wait for any manifest to complete (with defensive max 20s).
+				ManifestLoadedEvent->Wait(2000);
 			}
 		}
 		else
 		{
-			UE_LOG(LogCloudEnumeration, Log, TEXT("Cloud directory does not exist: %s"), *CloudDirectory);
+			UE_LOGF(LogCloudEnumeration, Log, "Cloud directory does not exist: %ls", *CloudDirectory);
 		}
 		FStatsCollector::AccumulateTimeEnd(StatTotalTime, EnumerationTimer);
 	}
@@ -188,21 +274,44 @@ namespace BuildPatchServices
 	{
 		return Async(EAsyncExecution::ThreadPool, [this, ManifestFilename]() -> FBuildPatchAppManifestPtr
 		{
-			if (IFileManager::Get().GetTimeStamp(*ManifestFilename) < ManifestAgeThreshold)
+			FTriggerExitScope TriggerExitScope(ManifestLoadedEvent);
+			FStatsScopedCounter StatsScopedCounter(StatManifestsLoading);
+			const uint64 TimeStampStart = FStatsCollector::GetCycles();
+			const FDateTime TimeStamp = IFileManager::Get().GetTimeStamp(*ManifestFilename);
+			const uint64 TimeStampEnd = FStatsCollector::GetCycles();
+			UE_LOGF(LogCloudEnumeration, Log, "Timestamp %ls for manifest %ls (in %.2f sec)", *TimeStamp.ToString(), *ManifestFilename, FStatsCollector::CyclesToSeconds(TimeStampEnd - TimeStampStart));
+			if (TimeStamp < ManifestAgeThreshold)
 			{
 				FStatsCollector::Accumulate(StatManifestsRejected, 1);
 				return nullptr;
 			}
+			TArray<uint8> FileData;
+			const uint64 LoadStart = FStatsCollector::GetCycles();
+			const bool bLoadSuccess = FFileHelper::LoadFileToArray(FileData, *ManifestFilename);
+			const uint64 LoadEnd = FStatsCollector::GetCycles();
+			UE_LOGF(LogCloudEnumeration, Log, "Loaded manifest %ls (%ls in %.2f sec)", *ManifestFilename, *FText::AsMemory(FileData.Num(), EMemoryUnitStandard::SI).ToString(), FStatsCollector::CyclesToSeconds(LoadEnd - LoadStart));
 			FBuildPatchAppManifestRef BuildManifest = MakeShareable(new FBuildPatchAppManifest());
-			if (BuildManifest->LoadFromFile(ManifestFilename))
+			const uint64 DeserializeStart = FStatsCollector::GetCycles();
+			if (bLoadSuccess && BuildManifest->DeserializeFromData(FileData))
 			{
+				const uint64 DeserializeEnd = FStatsCollector::GetCycles();
+				UE_LOGF(LogCloudEnumeration, Log, "Deserialized manifest %ls (%ls in %.2f sec)", *ManifestFilename, *FText::AsMemory(FileData.Num(), EMemoryUnitStandard::SI).ToString(), FStatsCollector::CyclesToSeconds(DeserializeEnd - DeserializeStart));
+				UE_LOGF(LogCloudEnumeration, Log, "Manifest %ls details: BuildVersion: %ls, FeatureLevel: %ls", *ManifestFilename, *BuildManifest->GetVersionString(), LexToString(BuildManifest->GetFeatureLevel()));
+				// if predicate specified and returns false
+				if (Predicate && !Predicate(*BuildManifest))
+				{
+					FStatsCollector::Accumulate(StatManifestsRejected, 1);
+					UE_LOGF(LogCloudEnumeration, Warning, "Manifest '%ls' rejected by custom predicate.", *ManifestFilename);
+					return nullptr;
+				}
+
 				FStatsCollector::Accumulate(StatManifestsLoaded, 1);
 				return BuildManifest;
 			}
 			else
 			{
 				FStatsCollector::Accumulate(StatManifestsRejected, 1);
-				UE_LOG(LogCloudEnumeration, Warning, TEXT("Could not read Manifest file. Data recognition will suffer (%s)"), *ManifestFilename);
+				UE_LOGF(LogCloudEnumeration, Warning, "Could not read Manifest file. Data recognition will suffer (%ls)", *ManifestFilename);
 			}
 			return nullptr;
 		});
@@ -213,6 +322,10 @@ namespace BuildPatchServices
 		typedef TTuple<TSet<uint32>, TMap<FGuid, uint32>> FWindowSizes;
 		// Check if this chunk will already beling to our matching feature level sub dir - ptr==ptr test is fine, no need to string compare.
 		const bool bMatchingChunkSubdir = FeatureLevelChunkSubdir == ManifestVersionHelpers::GetChunkSubdir(Manifest->GetFeatureLevel());
+		if (Manifest->GetFeatureLevel() > EFeatureLevel::Latest)
+		{
+			UnsupportedBuildVersions.Add(Manifest->GetVersionString());
+		}
 		TFuture<FWindowSizes> CalculateChunkWindowSizesFuture = Async(EAsyncExecution::TaskGraph, [&](){ return CalculateChunkWindowSizes(Manifest); });
 		TArray<FGuid> DataList;
 		Manifest->GetDataList(DataList);
@@ -230,10 +343,19 @@ namespace BuildPatchServices
 					{
 						// Added new chunk, fill out all the various tracking data.
 						ChunkFileSizes.Add(DataGuid, Manifest->GetDataSize(DataGuid));
+						if (ChunkInfo->DataSizeCompressed > 0)
+						{
+							ChunkCompressedSizes.Add(DataGuid, ChunkInfo->DataSizeCompressed);
+						}
 						ChunkHashes.Add(DataGuid, ChunkInfo->Hash);
 						FMemory::Memcpy(ChunkShaHashes.FindOrAdd(DataGuid).Hash, ChunkInfo->ShaHash.Hash, FSHA1::DigestSize);
-						UniqueWindowSizes.Add(ChunkInfo->WindowSize);
-						ChunkWindowSizes.Add(DataGuid, ChunkInfo->WindowSize);
+						if (ChunkInfo->EncryptionSecretId.IsValid())
+						{
+							FMemory::Memcpy(ChunkAESAuthTags.FindOrAdd(DataGuid).AuthTag, ChunkInfo->AESAuthTag.AuthTag, AES256_GCM_AuthTagSizeInBytes);
+							ChunkSecretIds.Add(DataGuid, ChunkInfo->EncryptionSecretId);
+						}
+						UniqueWindowSizes.Add(ChunkInfo->DataSizeUncompressed);
+						ChunkWindowSizes.Add(DataGuid, ChunkInfo->DataSizeUncompressed);
 						IdenticalChunks.FindOrAdd(ChunkInfo->ShaHash).Add(DataGuid);
 						FStatsCollector::Accumulate(StatChunksEnumerated, 1);
 					}
@@ -328,8 +450,8 @@ namespace BuildPatchServices
 		return DiscoveredDetails;
 	}
 
-	ICloudEnumeration* FCloudEnumerationFactory::Create(const FString& CloudDirectory, const FDateTime& ManifestAgeThreshold, const EFeatureLevel& OutputFeatureLevel, FStatsCollector* StatsCollector)
+	ICloudEnumeration* FCloudEnumerationFactory::Create(const FString& CloudDirectory, const FDateTime& ManifestAgeThreshold, const TFunction<bool(const IBuildManifest&)>& Predicate, const EFeatureLevel& OutputFeatureLevel, FStatsCollector* StatsCollector)
 	{
-		return new FCloudEnumeration(CloudDirectory, ManifestAgeThreshold, OutputFeatureLevel, StatsCollector);
+		return new FCloudEnumeration(CloudDirectory, ManifestAgeThreshold, Predicate ? Predicate : [](const IBuildManifest&) {return true; }, OutputFeatureLevel, StatsCollector);
 	}
 }

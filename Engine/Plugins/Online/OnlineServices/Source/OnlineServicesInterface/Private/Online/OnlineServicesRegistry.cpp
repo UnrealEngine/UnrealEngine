@@ -58,6 +58,8 @@ void FOnlineServicesRegistry::RegisterServicesFactory(EOnlineServices OnlineServ
 	FFactoryAndPriority* ExistingFactoryAndPriority = ServicesFactories.Find(OnlineServices);
 	if (ExistingFactoryAndPriority == nullptr || ExistingFactoryAndPriority->Priority < Priority)
 	{
+		UE_LOGF(LogOnlineServices, Log, "%s Type=%ls Priority=%d",
+			__FUNCTION__, LexToString(OnlineServices), Priority);
 		ServicesFactories.Add(OnlineServices, FFactoryAndPriority(MoveTemp(Factory), Priority));
 	}
 }
@@ -69,6 +71,8 @@ void FOnlineServicesRegistry::UnregisterServicesFactory(EOnlineServices OnlineSe
 	FFactoryAndPriority* ExistingFactoryAndPriority = ServicesFactories.Find(OnlineServices);
 	if (ExistingFactoryAndPriority != nullptr && ExistingFactoryAndPriority->Priority == Priority)
 	{
+		UE_LOGF(LogOnlineServices, Log, "%s Type=%ls Priority=%d",
+			__FUNCTION__, LexToString(OnlineServices), Priority);
 		ServicesFactories.Remove(OnlineServices);
 	}
 
@@ -134,7 +138,7 @@ void FOnlineServicesRegistry::DestroyNamedServicesInstance(EOnlineServices Onlin
 	{
 		(*ServicesPtr)->Destroy();
 
-		UE_CLOG(!ServicesPtr->IsUnique(), LogOnlineServices, Error, TEXT("%s online services is still been referenced after shutting down"), LexToString((*ServicesPtr)->GetServicesProvider()));
+		UE_CLOGF(!ServicesPtr->IsUnique(), LogOnlineServices, Error, "%ls online services is still been referenced after shutting down", LexToString((*ServicesPtr)->GetServicesProvider()));
 		NamedServiceInstances.FindOrAdd(OnlineServices).Remove({ InstanceName, InstanceConfigName });
 	}
 }
@@ -148,7 +152,7 @@ void FOnlineServicesRegistry::DestroyAllNamedServicesInstances(EOnlineServices O
 		for (const TPair<FInstanceNameInstanceConfigNamePair, TSharedRef<IOnlineServices>>& ServicesEntryRef : *ServicesMapPtr)
 		{
 			ServicesEntryRef.Value->Destroy();
-			UE_CLOG(!ServicesEntryRef.Value.IsUnique(), LogOnlineServices, Error, TEXT("%s online services is still been referenced after shutting down"), LexToString(ServicesEntryRef.Value->GetServicesProvider()));
+			UE_CLOGF(!ServicesEntryRef.Value.IsUnique(), LogOnlineServices, Error, "%ls online services is still been referenced after shutting down", LexToString(ServicesEntryRef.Value->GetServicesProvider()));
 		}
 
 		NamedServiceInstances.Remove(OnlineServices);
@@ -166,7 +170,7 @@ void FOnlineServicesRegistry::DestroyAllServicesInstancesWithName(FName Instance
 				TSharedRef<IOnlineServices> Service = InstanceIterator->Value;
 				Service->Destroy();
 				InstanceIterator.RemoveCurrent();
-				UE_CLOG(!Service.IsUnique(), LogOnlineServices, Error, TEXT("%s online services is still been referenced after shutting down"), LexToString(Service->GetServicesProvider()));
+				UE_CLOGF(!Service.IsUnique(), LogOnlineServices, Error, "%ls online services is still been referenced after shutting down", LexToString(Service->GetServicesProvider()));
 			}
 		}
 
@@ -192,12 +196,12 @@ TSharedPtr<IOnlineServices> FOnlineServicesRegistry::CreateServices(EOnlineServi
 		Services = FactoryAndPriority->Factory->Create(InstanceName, InstanceConfigName);
 		if (Services)
 		{
-			UE_LOG(LogOnlineServices, Verbose, TEXT("[service_creation_succeeded] OnlineServices=[%s], InstanceName=[%s], InstanceConfigName=[%s]"), LexToString(OnlineServices), *InstanceName.ToString(), *InstanceConfigName.ToString());
+			UE_LOGF(LogOnlineServices, Verbose, "[service_creation_succeeded] OnlineServices=[%ls], InstanceName=[%ls], InstanceConfigName=[%ls]", LexToString(OnlineServices), *InstanceName.ToString(), *InstanceConfigName.ToString());
 			Services->Init();
 		}
 		else
 		{
-			UE_LOG(LogOnlineServices, Verbose, TEXT("[service_creation_failed] OnlineServices=[%s], InstanceName=[%s], InstanceConfigName=[%s]"), LexToString(OnlineServices), *InstanceName.ToString(), *InstanceConfigName.ToString());
+			UE_LOGF(LogOnlineServices, Verbose, "[service_creation_failed] OnlineServices=[%ls], InstanceName=[%ls], InstanceConfigName=[%ls]", LexToString(OnlineServices), *InstanceName.ToString(), *InstanceConfigName.ToString());
 		}
 	}
 

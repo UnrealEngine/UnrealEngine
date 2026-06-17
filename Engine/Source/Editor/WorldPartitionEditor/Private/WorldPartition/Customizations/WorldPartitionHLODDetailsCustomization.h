@@ -27,10 +27,15 @@ private:
 
 	bool CanBuildHLOD() const;
 	FReply OnBuildHLOD();
+	FReply OnForceBuildHLOD();
+	FReply OnBuildHLODInternal(bool bForceBuild);
 
 	static bool CanExportHLODAssets(const AWorldPartitionHLOD* HLODActor);
 	bool CanExportAssets() const;
 	FReply OnExportAssets();
+
+	bool CanCompareHLOD() const;
+	FReply OnCompareHLOD();
 
 private:
 	TArray<TWeakObjectPtr<UObject>> SelectedObjects;

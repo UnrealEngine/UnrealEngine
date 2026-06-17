@@ -60,7 +60,7 @@ namespace UE::Interchange::Private
 		{
 		}
 
-		FString FindTextureFile(const ufbx_texture& Texture)
+		static FString FindTextureFile(const FUfbxParser& Parser, const ufbx_texture& Texture)
 		{
 			// #ufbx_todo: maybe just for each of "filename" always check absolute/relative? Just need to decide on the order...
 
@@ -70,7 +70,15 @@ namespace UE::Interchange::Private
 			{
 				return TextureFilepath;
 			}
+
 			FString FileBasePath = FPaths::GetPath(Parser.SourceFilename);
+
+			FString RelativeToFileBasePath = FileBasePath / FPaths::GetCleanFilename(TextureFilepath);
+			FPaths::NormalizeFilename(RelativeToFileBasePath);
+			if (FPaths::FileExists(RelativeToFileBasePath))
+			{
+				return RelativeToFileBasePath;
+			}
 
 			FString RelativeToFBXTextureFilepath = FileBasePath / Convert::ToUnrealString(Texture.relative_filename);
 			FPaths::NormalizeFilename(RelativeToFBXTextureFilepath);
@@ -104,37 +112,51 @@ namespace UE::Interchange::Private
 
 		const UInterchangeTexture2DNode* CreateTexture2DNode(const ufbx_texture& Texture)
 		{
-			const FString TextureFilename = FindTextureFile(Texture);
-			if (TextureFilename.IsEmpty() || !FPaths::FileExists(TextureFilename))
-			{
-				if (!GIsAutomationTesting)
-				{
-					UInterchangeResultTextureDisplay_TextureFileDoNotExist* Message = Parser.AddMessage<UInterchangeResultTextureDisplay_TextureFileDoNotExist>();
-					Message->TextureName = TextureFilename;
-					Message->MaterialName = MaterialInstance.GetDisplayLabel();
-				}
-
-				return nullptr;
-			}
-			return CreateTexture2DNode(TextureFilename);
+			return CreateTexture2DNode(Parser, NodeContainer, Texture, &MaterialInstance);
 		}
 
-		// Expected normalized full path for existing file textures
-		const UInterchangeTexture2DNode* CreateTexture2DNode(const FString& TextureFilePath)
+		static const UInterchangeTexture2DNode* CreateTexture2DNode(FUfbxParser& Parser, UInterchangeBaseNodeContainer& NodeContainer, const ufbx_texture& Texture, UInterchangeBaseNode* InMaterialInstance=nullptr)
 		{
-			const FString TextureName = FPaths::GetBaseFilename(TextureFilePath);
-			const FString TextureNodeID = UInterchangeTextureNode::MakeNodeUid(TextureName);
+			if (Texture.type != UFBX_TEXTURE_FILE)
+			{
+				return nullptr;
+			}
+			const FString TextureFilename = FindTextureFile(Parser, Texture);
+
+			if (TextureFilename.IsEmpty() || !FPaths::FileExists(TextureFilename))
+			{
+				// Texture might be embedded
+				if (Texture.content.data && Texture.content.size > 0)
+				{
+#if WITH_ENGINE
+					Parser.PayloadContexts.Add(TextureFilename, FPayloadContext(FPayloadContext::Element, Texture.element_id));
+#endif
+				}
+				else 
+				{
+					if (!GIsAutomationTesting)
+					{
+						UInterchangeResultTextureDisplay_TextureFileDoNotExist* Message = Parser.AddMessage<UInterchangeResultTextureDisplay_TextureFileDoNotExist>();
+						Message->TextureName = TextureFilename;
+						Message->MaterialName = InMaterialInstance ? InMaterialInstance->GetDisplayLabel() : FString();
+					}
+					return nullptr;
+				}
+			}
+
+			FString TextureName;
+			FString TextureNodeID;
+			ensure(UInterchangeTextureNode::ExtractNodeUidAndNameFromFilePath(TextureFilename, TextureNodeID, TextureName));
 
 			if (const UInterchangeTexture2DNode* TextureNode = Cast<const UInterchangeTexture2DNode>(NodeContainer.GetNode(TextureNodeID)))
 			{
 				return TextureNode;
 			}
 
-			UInterchangeTexture2DNode* NewTextureNode = UInterchangeTexture2DNode::Create(&NodeContainer, TextureNodeID);
-			NewTextureNode->SetDisplayLabel(TextureName);
+			UInterchangeTexture2DNode* NewTextureNode = UInterchangeTexture2DNode::Create(&NodeContainer, TextureNodeID, TextureName);
 
 			//All texture translator expect a file as the payload key
-			NewTextureNode->SetPayLoadKey(TextureFilePath);
+			NewTextureNode->SetPayLoadKey(TextureFilename);
 
 			return NewTextureNode;
 		}
@@ -147,10 +169,17 @@ namespace UE::Interchange::Private
 	UInterchangeMaterialInstanceNode* CreateMaterialInstanceNode(UInterchangeBaseNodeContainer& NodeContainer, const FString& NodeUID, const FString& NodeLabel)
 	{
 		UInterchangeMaterialInstanceNode* MaterialInstanceNode = NewObject<UInterchangeMaterialInstanceNode>(&NodeContainer);
-		MaterialInstanceNode->SetCustomParent(TEXT("/InterchangeAssets/Materials/FBXLegacyPhongSurfaceMaterial.FBXLegacyPhongSurfaceMaterial"));
 		NodeContainer.SetupNode(MaterialInstanceNode, NodeUID, NodeLabel, EInterchangeNodeContainerType::TranslatedAsset);
 
 		return MaterialInstanceNode;
+	}
+
+	void FUfbxMaterial::AddAllTextures(UInterchangeBaseNodeContainer& NodeContainer)
+	{
+		for (const ufbx_texture* Texture : Parser.Scene->textures)
+		{
+			FMaterialMapConverter::CreateTexture2DNode(Parser, NodeContainer, *Texture);
+		}
 	}
 
 	void FUfbxMaterial::AddMaterials(UInterchangeBaseNodeContainer& NodeContainer)
@@ -164,7 +193,7 @@ namespace UE::Interchange::Private
 				continue;
 			}
 
-			FString MaterialLabel = Parser.GetMaterialLabel(*Material).ToString();
+			FString MaterialLabel = Parser.GetMaterialLabel(*Material);
 			
 			FString MaterialUid = Parser.GetMaterialUid(*Material);
 			UInterchangeMaterialInstanceNode* MaterialInstanceNode = CreateMaterialInstanceNode(NodeContainer, MaterialUid, MaterialLabel);
@@ -189,7 +218,10 @@ namespace UE::Interchange::Private
 				if (Map.value_components >=3)
 				{
 					const FString InputAttributeKey = InputName.ToString();
-					FLinearColor PropertyValue(Convert::ConvertVec4(Map.value_vec4) * Factor);
+
+					FLinearColor PropertyValue = (Map.value_components == 4) 
+					? FLinearColor(Convert::ConvertVec4(Map.value_vec4) * Factor)
+					: FLinearColor(Convert::ConvertVec3(Map.value_vec3) * Factor);
 					if (Filter(PropertyValue))
 					{
 						return MaterialInstanceNode->AddVectorParameterValue(InputAttributeKey, PropertyValue);
@@ -206,45 +238,34 @@ namespace UE::Interchange::Private
 				return MaterialInstanceNode->AddScalarParameterValue(InputAttributeKey, PropertyValue);
 			};
 
-			auto SetTextureFromMap = [&MaterialInstanceNode, &MaterialMapConverter, &bHasUVTransform](FName InputName, const ufbx_material_map& Map, float Factor) -> bool
+			auto SetTextureFromMap = [&MaterialInstanceNode, &MaterialMapConverter, &bHasUVTransform](FName InputName, const ufbx_material_map& Map, float Factor) -> const UInterchangeTexture2DNode*
 			{
 				const ufbx_texture* Texture = Map.texture_enabled ? Map.texture : nullptr;
 				if (!Texture)
 				{
-					return false;	
+					return nullptr;	
 				}
 
 				const UInterchangeTexture2DNode* TextureNode = MaterialMapConverter.CreateTexture2DNode(*Texture);
 
 				if (!TextureNode)
 				{
-					return false;
+					return nullptr;
 				}
 
-				MaterialInstanceNode->AddTextureParameterValue(InputName.ToString() + TEXT("Map"), TextureNode->GetUniqueID());
+				const FString TextureMapInput = InputName.ToString() + TEXT("Map");
+				MaterialInstanceNode->AddTextureParameterValue(TextureMapInput, TextureNode->GetUniqueID());
 
-				MaterialInstanceNode->AddScalarParameterValue(InputName.ToString() + TEXT("MapWeight"), Factor);
+				// Using MapWeight=1.0 to have same behavior as FBX SDK/legacy parser
+				MaterialInstanceNode->AddScalarParameterValue(TextureMapInput + TEXT("Weight"), 1.0);
 
-				// #ufbx_todo: Handle texture transform
-				// Current material asset used as parent of the material instance does not handle UV transform yet.
-				// Note that handling of UV transform should also be added to FBX SDK based parser
-				// Begin of future handling of UV transform
-				//if (Texture->has_uv_transform)
-				//{
-				//	bHasUVTransform = true;
-				//	const ufbx_transform& UVTransform = Texture->uv_transform;
-				//	FVector4f OffsetScale(
-				//		UVTransform.translation.x, UVTransform.translation.y, 
-				//		UVTransform.scale.x, UVTransform.scale.y);
-				//	MaterialInstanceNode->AddVectorParameterValue(InputName.ToString() + TEXT("Map") + Inputs::PostFix::OffsetScale, OffsetScale);
+				if (Texture->has_uv_transform)
+				{
+					MaterialInstanceNode->AddScalarParameterValue(TextureMapInput + TEXT("TilingU"), Texture->uv_transform.scale.x);
+					MaterialInstanceNode->AddScalarParameterValue(TextureMapInput + TEXT("TilingV"), Texture->uv_transform.scale.y);
+				}
 
-				//	FString RotationParameterName = InputName.ToString() + TEXT("Map") + Inputs::PostFix::Rotation;
-				//	Math::TVector<double> AttributeValue = Convert::ConvertQuat(UVTransform.rotation).Euler();
-				//	MaterialInstanceNode->AddScalarParameterValue(RotationParameterName, FMath::DegreesToRadians(AttributeValue.Z));
-				//}
-				// End of future handling of UV transform
-
-				return true;
+				return TextureNode;
 			};
 
 			bool bHasInput = false;
@@ -276,7 +297,9 @@ namespace UE::Interchange::Private
 				const float Factor = GET_VALLUE_FROM_FACTOR_MAP(Material->fbx.emission_factor);
 				const ufbx_material_map& Map = Material->fbx.emission_color;
 
-				bHasInput |= SetTextureFromMap(InputName, Map, Factor) ? true : SetColorFromMap(InputName, Map, Factor);
+				bHasInput |= SetTextureFromMap(InputName, Map, Factor) ? true 
+				: Convert::ConvertVec3(Material->fbx.emission_color.value_vec3).IsNearlyZero() ? false 
+				: SetColorFromMap(InputName, Map, Factor);
 			}
 
 			bool bIsPhong = false;
@@ -314,6 +337,8 @@ namespace UE::Interchange::Private
 				bHasInput |= bIsPhong;
 			}
 
+			FString BumpMaterial;
+
 			// Normal
 			if (Material->fbx.normal_map.has_value)
 			{
@@ -323,14 +348,30 @@ namespace UE::Interchange::Private
 				}
 				else if (SetTextureFromMap(Phong::Parameters::Normal, Material->fbx.bump, 1.f))
 				{
-					MaterialInstanceNode->AddStaticSwitchParameterValue(TEXT("bHasBump"), true);
+					BumpMaterial = TEXT("Bump");
 					bHasInput = true;
 				}
 			}
 
 			MaterialInstanceNode->AddStaticSwitchParameterValue(TEXT("bIsPhong"), bIsPhong);
 
+
 			// Opacity
+
+			// A Legacy Material might be opaque but with fbx.transparency_color - still should be treated as opaque
+			bool bOpaque = false;
+			if (Material->shader_type == UFBX_SHADER_FBX_PHONG
+				|| Material->shader_type == UFBX_SHADER_FBX_LAMBERT)
+			{
+				for (const ufbx_prop& Prop : Material->props.props)
+				{
+					if (Convert::ToUnrealString(Prop.name) == TEXT("Opacity"))
+					{
+						bOpaque = Prop.value_real >= 1.f;
+					}
+				}
+			}
+
 			// Connect only if transparency is either a texture or different from 0.f
 			// Check fbx.transparency first...
 			if (Material->fbx.transparency_color.has_value)
@@ -344,31 +385,46 @@ namespace UE::Interchange::Private
 					FString HasOpacity{ TEXT("bHasOpacity") };
 					EBlendMode BlendMode = EBlendMode::BLEND_Translucent;
 
-					// The texture must be hooked to the OpacityMask when transparency_color.value_int is equal to 0
-					if (ColorMap.value_int == 0)
+					// When material is opaque but has texture this means it has opacity map
+					if (bOpaque && ColorMap.value_int == 0)
 					{
 						InputName = Phong::Parameters::OpacityMask;
 						BlendMode = EBlendMode::BLEND_Masked;
-						MaterialInstanceNode->AddStaticSwitchParameterValue(TEXT("bHasOpacityMaskMap"), true);
 						HasOpacity += TEXT("Mask");
 					}
 
 					HasOpacity += TEXT("Map");
-					MaterialInstanceNode->AddStaticSwitchParameterValue(HasOpacity, true);
 					MaterialInstanceNode->SetCustomBlendMode(BlendMode);
-					
-					bHasInput |= SetTextureFromMap(InputName, ColorMap, Factor);
+
+					if (const UInterchangeTexture2DNode* Texture2DNode = SetTextureFromMap(InputName, ColorMap, 1.0f))
+					{
+						bHasInput = true;
+
+						// When alpha is present in the image use it as opacity, instead of RGB
+						if (Parser.DoesTextureHaveAlpha(*Texture2DNode->GetPayLoadKey(), *ColorMap.texture))
+						{
+							MaterialInstanceNode->AddScalarParameterValue(TEXT("OpacitySourceChannel"), 1);
+						}
+					}
 				}
 				else
 				{
-					const float TransparencyScalar = Factor * ColorMap.value_real;
-					const float OpacityScalar = 1.f - FMath::Clamp(TransparencyScalar, 0.f, 1.f);
-					if (OpacityScalar < 1.f)
+					if (!bOpaque)
 					{
-						bHasInput |= MaterialInstanceNode->AddScalarParameterValue(InputName.ToString(), OpacityScalar);
+						const float TransparencyScalar = Factor * ColorMap.value_real;
+						const float OpacityScalar = 1.f - FMath::Clamp(TransparencyScalar, 0.f, 1.f);
+						if (OpacityScalar < 1.f)
+						{
+							MaterialInstanceNode->SetCustomBlendMode(EBlendMode::BLEND_Translucent);
+							bHasInput |= MaterialInstanceNode->AddScalarParameterValue(InputName.ToString(), OpacityScalar);
+						}
 					}
 				}
 			}
+
+			FString ShadingModel = bIsPhong ? TEXT("Phong") : TEXT("Lambert");
+			FString ParentMaterial{ TEXT("FBXLegacy") + ShadingModel + TEXT("SurfaceMaterial") + BumpMaterial };
+			MaterialInstanceNode->SetCustomParent(TEXT("/InterchangeAssets/Materials/") + ParentMaterial + TEXT('.') + ParentMaterial);
 
 			// If no valid property found, create a material anyway
 			TArray<FString> InputNames;

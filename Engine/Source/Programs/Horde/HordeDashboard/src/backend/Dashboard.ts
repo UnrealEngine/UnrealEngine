@@ -14,12 +14,22 @@ export enum StatusColor {
     Skipped,
     Aborted,
     Running,
+    User1,
+    User2,
+    User3,
     Unspecified
 }
 
 export enum WebBrowser {
     Chromium = "Chromium",
     Safari = "Safari",
+    Other = "Other"
+}
+
+export enum UserPlatform {
+    Windows = "Windows",
+    Mac = "Mac",
+    Linux = "Linux",
     Other = "Other"
 }
 
@@ -159,8 +169,12 @@ export class Dashboard {
         return user[0].value?.length ? user[0].value : undefined;
     }
 
-    get hordeAdmin():boolean {        
+    get hordeAdmin(): boolean {
         return !!this.claims?.find(c => c.type === "groups" && c.value === "app-horde-admins");
+    }
+
+    get hordeGenericAdmin(): boolean {
+        return this.hordeAdmin || !!this.claims?.find(c => c.type === "http://epicgames.com/ue/horde/role" && c.value === "admin");
     }
 
     get preview(): boolean {
@@ -200,6 +214,24 @@ export class Dashboard {
 
     }
 
+    get platform(): UserPlatform {
+
+        const uaData = (window.navigator as any).userAgentData?.platform?.toLowerCase() ?? "";
+        if (uaData) {
+            if (uaData === "windows") return UserPlatform.Windows;
+            if (uaData === "macos") return UserPlatform.Mac;
+            if (uaData === "linux") return UserPlatform.Linux;
+        }
+
+        const userAgent = window.navigator.userAgent.toLowerCase();
+        if (userAgent.indexOf("windows") > -1) return UserPlatform.Windows;
+        if (userAgent.indexOf("macintosh") > -1 || userAgent.indexOf("mac os") > -1) return UserPlatform.Mac;
+        if (userAgent.indexOf("linux") > -1) return UserPlatform.Linux;
+        return UserPlatform.Other;
+
+    }
+
+
     get helpEmail(): string | undefined {
         return this.config?.helpEmailAddress;
     }
@@ -226,6 +258,10 @@ export class Dashboard {
 
     get deviceProblemCooldownMinutes(): number {
         return this.config?.deviceProblemCooldownMinutes ?? 30;
+    }
+
+    get configVersion(): number | undefined {
+        return this.config?.configVersion;
     }
 
     get swarmUrl(): string | undefined {
@@ -499,6 +535,9 @@ export class Dashboard {
             [StatusColor.Waiting, dark ? "#474542" : "#A19F9D"],
             [StatusColor.Ready, dark ? "#474542" : "#A19F9D"],
             [StatusColor.Skipped, dark ? "#63625c" : "#C3C2C1"],
+            [StatusColor.User1, dark ? "#8e4747" : "#8e4747"],
+            [StatusColor.User2, dark ? "#785EF0" : "#785EF0"],
+            [StatusColor.User3, dark ? "#FE6100" : "#FE6100"],            
             [StatusColor.Unspecified, "#646464"]
         ]);
 
@@ -518,12 +557,18 @@ export class Dashboard {
         const warning = this.getPreference(DashboardPreference.ColorWarning);
         const error = this.getPreference(DashboardPreference.ColorError);
         const running = this.getPreference(DashboardPreference.ColorRunning);
+        const user1 = this.getPreference(DashboardPreference.ColorUser1);
+        const user2 = this.getPreference(DashboardPreference.ColorUser2);
+        const user3 = this.getPreference(DashboardPreference.ColorUser3 );
 
         const colors = new Map<StatusColor, string>([
             [StatusColor.Success, success ? success : defaultStatusColors.get(StatusColor.Success)!],
             [StatusColor.Warnings, warning ? warning : defaultStatusColors.get(StatusColor.Warnings)!],
             [StatusColor.Failure, error ? error : defaultStatusColors.get(StatusColor.Failure)!],
             [StatusColor.Running, running ? running : defaultStatusColors.get(StatusColor.Running)!],
+            [StatusColor.User1, user1 ? user1 : defaultStatusColors.get(StatusColor.User1)!],
+            [StatusColor.User2, user2 ? user2 : defaultStatusColors.get(StatusColor.User2)!],
+            [StatusColor.User3, user3 ? user3 : defaultStatusColors.get(StatusColor.User3)!],
             [StatusColor.Waiting, defaultStatusColors.get(StatusColor.Waiting)!],
             [StatusColor.Ready, defaultStatusColors.get(StatusColor.Ready)!],
             [StatusColor.Skipped, defaultStatusColors.get(StatusColor.Skipped)!],
@@ -607,7 +652,7 @@ export class Dashboard {
 
                     }
 
-                    // @todo: detect changed                
+                    // @todo: detect changed
                     this.setUpdated();
 
                 }

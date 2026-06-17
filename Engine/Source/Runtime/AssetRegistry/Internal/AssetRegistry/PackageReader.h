@@ -11,10 +11,15 @@
 struct FAssetData;
 class FAssetPackageData;
 class FLinkerTables;
+class FMetaData;
 class FPackageDependencyData;
+class FWorldTileInfo;
+namespace UE { class FPackageTrailer; }
 namespace UE::AssetRegistry { enum class EExtraDependencyFlags : uint32; }
+namespace UE::Serialization::Private { class FImportTypeHierarchy; }
 struct FGatherableTextData;
 struct FObjectFullNameAndThumbnail;
+
 
 class FPackageReader : public FArchiveUObject
 {
@@ -88,11 +93,39 @@ public:
 	/** Reads the list of thumbnails if not already read and returns a copy. */
 	ASSETREGISTRY_API bool GetThumbnails(TArray<FObjectFullNameAndThumbnail>& OutThumbnails);
 
+	/** Reads the searchable names and returns them. Not cached, reparsed each call. */
+	ASSETREGISTRY_API bool ReadSearchableNames(TMap<FTopLevelAssetPath, TArray<FName>>& OutSearchableNames);
 	/** Reads information from the AR section and converts it to FAssetData. Not cached, reparsed each call. */
 	ASSETREGISTRY_API bool ReadAssetRegistryData(TArray<FAssetData*>& AssetDataList, bool& bOutIsCookedWithoutAssetData);
 
+#if WITH_METADATA
+	/** 
+	 * Reads information from the metadata section. Not cached, reparsed each call. 
+	 * Note that metadata redirects are not applied here, what's in the file is returned as-is.
+	 */
+	ASSETREGISTRY_API bool ReadMetaData(FMetaData& OutMetaData);
+#endif // WITH_METADATA
+
 	/** Reads Imports if not already read and parses the names of imported classes out of the Imports. */
 	ASSETREGISTRY_API bool ReadImportedClasses(TArray<FName>& OutClassNames);
+	
+	/** Reads import type hierarchy information. Not cached, reparsed each call. */ 
+	ASSETREGISTRY_API bool ReadImportTypeHierarchies(TMap<FSoftObjectPath, UE::Serialization::Private::FImportTypeHierarchy>& OutTypeHierarchies);
+
+	/** Reads VCell exports. Not cached, reparsed each call. */
+	ASSETREGISTRY_API bool ReadCellExports(TArray<FCellExport>& OutExports);
+
+	/** Reads VCell imports. Not cached, reparsed each call. */
+	ASSETREGISTRY_API bool ReadCellImports(TArray<FCellImport>& OutImports);
+
+	/** Reads FWorldTileInfo. Not cached, reparsed each call. */
+	ASSETREGISTRY_API bool ReadWorldTileInfo(FWorldTileInfo& OutInfo);
+	
+	/** Reads the package trailer. Not cached, reparsed each call. */
+	ASSETREGISTRY_API bool ReadPackageTrailer(UE::FPackageTrailer& OutTrailer);
+
+	/** Reads the data resource map. Parses export indices in FObjectDataResource into FSoftObjectPath. Not cached, reparsed each call. */
+	ASSETREGISTRY_API bool ReadDataResourceMap(TArray<TTuple<FSoftObjectPath, FObjectDataResource>>& OutDataResources);
 
 	/**
 	 * Reads LinkerTables if not already read, reads the Editor-Only flags (not cached, reparsed each call), 
@@ -122,6 +155,7 @@ public:
 	ASSETREGISTRY_API virtual int64 Tell() override;
 	ASSETREGISTRY_API virtual int64 TotalSize() override;
 	ASSETREGISTRY_API virtual FArchive& operator<<( FName& Name ) override;
+	ASSETREGISTRY_API virtual FArchive& operator<<(FSoftObjectPath& Name) override;
 	virtual FString GetArchiveName() const override
 	{
 		return PackageFilename;
@@ -149,6 +183,12 @@ private:
 	bool SerializeAssetRegistryDependencyData(TBitArray<>& OutImportUsedInGame, TBitArray<>& OutSoftPackageUsedInGame,
 		TArray<TPair<FName, UE::AssetRegistry::EExtraDependencyFlags>>& OutExtraPackageDependencies);
 	bool SerializePackageTrailer(FAssetPackageData& PackageData);
+
+	/** 
+	 * Convert an index into the linker tables to a full object path. Requires ImportMap and ExportMap to have been serialized.
+	 * Less efficient than ConvertLinkerTableToPaths.
+	 */
+	TOptional<FSoftObjectPath> LinkerIndexToSoftObjectPath(FPackageIndex Index);
 
 	void ApplyRelocationToImportMapAndSoftPackageReferenceList(FStringView LoadedPackageName,
 		TArray<FName>& InOutSoftPackageReferenceList, 

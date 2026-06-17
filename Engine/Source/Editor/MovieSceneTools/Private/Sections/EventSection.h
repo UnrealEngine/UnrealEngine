@@ -74,3 +74,4 @@ public:
 	virtual int32 OnPaintSection(FSequencerSectionPainter& Painter) const override;
 	virtual FReply OnSectionDoubleClicked(const FGeometry& SectionGeometry, const FPointerEvent& MouseEvent) override;
 };
+

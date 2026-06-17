@@ -8,8 +8,8 @@
 #include "PostProcess/PostProcessDownsample.h"
 #include "PixelShaderUtils.h"
 #include "TextureResource.h"
-#include "ScenePrivate.h"
 #include "PostProcess/SceneFilterRendering.h"
+#include "SceneRendering.h"
 
 DECLARE_GPU_STAT(LensFlare);
 
@@ -28,7 +28,7 @@ TAutoConsoleVariable<int32> CVarLensFlareQuality(
 
 // The RDG inputs shared by all lens flare passes.
 BEGIN_SHADER_PARAMETER_STRUCT(FLensFlarePassParameters, )
-	SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D, InputTexture)
+	SHADER_PARAMETER_RDG_TEXTURE_NON_PIXEL_SRV(Texture2D, InputTexture)
 	SHADER_PARAMETER_STRUCT_INCLUDE(FViewShaderParameters, View)
 	RENDER_TARGET_BINDING_SLOTS()
 END_SHADER_PARAMETER_STRUCT()
@@ -408,7 +408,6 @@ FScreenPassTexture AddLensFlaresPass(
 	const FPostProcessSettings& Settings = View.FinalPostProcessSettings;
 
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, LensFlare, "LensFlare");
-	RDG_GPU_STAT_SCOPE(GraphBuilder, LensFlare);
 
 	FRHITexture* BokehTextureRHI = GWhiteTexture->TextureRHI;
 

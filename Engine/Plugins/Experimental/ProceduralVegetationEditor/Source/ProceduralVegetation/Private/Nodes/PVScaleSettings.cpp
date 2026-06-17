@@ -7,20 +7,33 @@
 #include "GeometryCollection/ManagedArrayCollection.h"
 #include "Helpers/PCGSettingsHelpers.h"
 #include "Implementations/PVScale.h"
+#include "PVCommon.h"
 
 #define LOCTEXT_NAMESPACE "PVScaleSettings"
 
 #if WITH_EDITOR
+FLinearColor UPVScaleSettings::GetNodeTitleColor() const
+{
+	return PV::NodeColors::PostGrowthModifiers;
+}
+
+FText UPVScaleSettings::GetCategoryOverride() const
+{
+	return PV::Categories::PostGrowthModifiers;
+}
+
+
 FText UPVScaleSettings::GetDefaultNodeTitle() const
 { 
 	return LOCTEXT("NodeTitle", "Scale"); 
 }
 
 FText UPVScaleSettings::GetNodeTooltipText() const
-{ 
+{
 	return LOCTEXT("NodeTooltip",
-		"This node defines how large or small vegetation elements appear within the generated structure. Scaling affects trunks, branches, leaves, or entire sub-structures."
-		"\n\nPress Ctrl + L to lock/unlock node output"
+		"Uniformly scale a grown plant up or down."
+		"\n\n"
+		"Multiplies every point's position and scale attribute by a single factor."
 	);
 }
 #endif

@@ -2,13 +2,19 @@
 
 #include "Tasks/AnimNextStateTreeGraphInstanceTask.h"
 
-#include "AnimNextAnimGraphSettings.h"
 #include "StateTreeLinker.h"
 #include "StateTreeExecutionContext.h"
-#include "Factory/AnimNextFactoryParams.h"
-#include "AnimNextStateTreeContext.h"
+#include "UAFStateTreeContext.h"
+#include "Asset/UAFAnimGraphAssetData.h"
 #include "Factory/AnimGraphFactory.h"
+#include "Traits/BlendSpacePlayerTraitData.h"
+#include "Traits/SequencePlayerTraitData.h"
+#include "UAF/UAFAssetFactory.h"
 #include "UObject/FortniteMainBranchObjectVersion.h"
+#include "UAF/AnimNodeCore/UAFAnimNode.h"
+#include "UAF/AnimNodes/IUAFAnimNodeTimeline.h"
+
+#define LOCTEXT_NAMESPACE "AnimNextStateTreeGraphInstanceTask"
 
 #if WITH_EDITORONLY_DATA
 bool FAnimNextGraphInstanceTaskInstanceData::Serialize(FArchive& Ar)
@@ -19,55 +25,83 @@ bool FAnimNextGraphInstanceTaskInstanceData::Serialize(FArchive& Ar)
 
 void FAnimNextGraphInstanceTaskInstanceData::PostSerialize(const FArchive& Ar)
 {
-	if (Ar.IsLoading() && Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::AnimNextVariableReferences)
+	if (Ar.IsLoading() == false)
+	{
+		return;
+	}
+
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
+	int32 CustomVersion = Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID);
+	
+	// We've had multiple deprecations here so we need to do things in stages
+	// History is we went from Payload -> Parameters + Object* -> UAF Asset
+	
+	// First, create a UAF asset from a deprecated object ptr
+	// We must do this first since its the only way to get the default parameters
+	if (CustomVersion < FFortniteMainBranchObjectVersion::UAFAssetData)
 	{
 		// Prior to this we only supported 'imprecise' payloads so try to do our best be existing content, but some data loss is possible
-		if (Asset != nullptr && !Asset->IsA<UAnimNextAnimationGraph>())
+		if (Asset_DEPRECATED != nullptr && AssetData.IsValid() == false)
 		{
-			Parameters = UE::UAF::FAnimGraphFactory::GetDefaultParamsForObject(Asset);
+			AssetData = UE::UAF::FAssetDataFactory::CreateUAFAssetDataFromObject<FUAFGraphFactoryAsset>(Asset_DEPRECATED);
+		}
+	}
+
+	// now handle conversion of payload -> parameters
+	if (CustomVersion < FFortniteMainBranchObjectVersion::AnimNextVariableReferences)
+	{
+		// Prior to this we only supported 'imprecise' payloads so try to do our best be existing content, but some data loss is possible
+		if (AssetData.IsValid() && !AssetData.GetPtr<FUAFGraphFactoryAsset_Graph>())
+		{
+			Parameters_DEPRECATED = UE::UAF::FAnimGraphFactory::GetDefaultParamsForAsset(AssetData);
 
 			// Match any legacy parameter values by name
-			if(Payload_DEPRECATED.GetNumPropertiesInBag() > 0 && Parameters.Builder.Stacks.Num() > 0)
+			if (Payload_DEPRECATED.GetNumPropertiesInBag() > 0 && Parameters_DEPRECATED.Builder.Stacks.Num() > 0)
 			{
 				const UPropertyBag* PropertyBag = Payload_DEPRECATED.GetPropertyBagStruct();
 				const uint8* SourceContainerPtr = Payload_DEPRECATED.GetValue().GetMemory();
 
 				auto PatchInLegacyPropertyByName = [this, SourceContainerPtr](const FPropertyBagPropertyDesc& InDesc)
-				{
-					for (TInstancedStruct<FAnimNextTraitSharedData>& Struct : Parameters.Builder.Stacks[0].TraitStructs)
 					{
-						uint8* TargetContainerPtr = Struct.GetMutableMemory();
-						for (TFieldIterator<FProperty> It(Struct.GetScriptStruct()); It; ++It)
+						for (FAnimNextSimpleAnimGraphBuilderTraitDesc& TraitDesc : Parameters_DEPRECATED.Builder.Stacks[0].TraitDescs)
 						{
-							auto NameMatches = [](const FProperty* InProperty, FName InNameA, FName InNameB)
+							uint8* TargetContainerPtr = TraitDesc.TraitData.GetMutableMemory();
+							const UScriptStruct* ScriptStruct = TraitDesc.TraitData.GetScriptStruct();
+							if (TargetContainerPtr && ScriptStruct)
 							{
-								if (InNameA == InNameB)
+								for (TFieldIterator<FProperty> It(ScriptStruct); It; ++It)
 								{
-									return true;
-								}
+									auto NameMatches = [](const FProperty* InProperty, FName InNameA, FName InNameB)
+									{
+										if (InNameA == InNameB)
+										{
+											return true;
+										}
 
-								// Match bool properties with no 'b' prefix
-								if (InProperty->IsA<FBoolProperty>())
-								{
-									FString StringA = InNameA.ToString();
-									StringA.RemoveFromStart(TEXT("b"));
-									FString StringB = InNameB.ToString();
-									StringB.RemoveFromStart(TEXT("b"));
-									return StringA.Equals(StringB, ESearchCase::IgnoreCase);
-								}
-								return false; 
-							};
+										// Match bool properties with no 'b' prefix
+										if (InProperty->IsA<FBoolProperty>())
+										{
+											FString StringA = InNameA.ToString();
+											StringA.RemoveFromStart(TEXT("b"));
+											FString StringB = InNameB.ToString();
+											StringB.RemoveFromStart(TEXT("b"));
+											return StringA.Equals(StringB, ESearchCase::IgnoreCase);
+										}
+										return false;
+									};
 
-							if (NameMatches(*It, It->GetFName(), InDesc.Name) && It->GetClass() == InDesc.CachedProperty->GetClass())
-							{
-								const uint8* SourcePtr = InDesc.CachedProperty->ContainerPtrToValuePtr<uint8>(SourceContainerPtr);
-								uint8* TargetPtr = It->ContainerPtrToValuePtr<uint8>(TargetContainerPtr);
-								It->CopyCompleteValue(TargetPtr, SourcePtr);
-								break;
+									if (NameMatches(*It, It->GetFName(), InDesc.Name) && It->GetClass() == InDesc.CachedProperty->GetClass())
+									{
+										const uint8* SourcePtr = InDesc.CachedProperty->ContainerPtrToValuePtr<uint8>(SourceContainerPtr);
+										uint8* TargetPtr = It->ContainerPtrToValuePtr<uint8>(TargetContainerPtr);
+										It->CopyCompleteValue(TargetPtr, SourcePtr);
+										break;
+									}
+								}
 							}
 						}
-					}
-				};
+					};
 
 				for (const FPropertyBagPropertyDesc& Desc : PropertyBag->GetPropertyDescs())
 				{
@@ -76,6 +110,53 @@ void FAnimNextGraphInstanceTaskInstanceData::PostSerialize(const FArchive& Ar)
 			}
 		}
 	}
+
+	// Now handle conversion of parameters -> UAF asset
+	if (CustomVersion < FFortniteMainBranchObjectVersion::UAFAssetData)
+	{
+		if (AssetData.IsValid())
+		{
+			// Do some manual conversion of parameters to asset data
+			// only check first entry in stack
+			if (Parameters_DEPRECATED.Builder.Stacks.Num() > 0)
+			{
+				auto FindTraitByType = []<typename TTraitData>(const TArray<FAnimNextSimpleAnimGraphBuilderTraitDesc>& TraitDescs)
+				{
+					const FAnimNextSimpleAnimGraphBuilderTraitDesc* FoundItem = TraitDescs.FindByPredicate( [](const FAnimNextSimpleAnimGraphBuilderTraitDesc& Candidate)
+					{
+						return Candidate.TraitData.IsValid() && Candidate.TraitData.GetScriptStruct() == TTraitData::StaticStruct(); 
+					});
+
+					return FoundItem != nullptr ? FoundItem->TraitData.GetPtr<TTraitData>() : nullptr;
+				};
+				
+				if (FUAFGraphFactoryAsset_Animation* AnimationAsset = AssetData.GetMutablePtr<FUAFGraphFactoryAsset_Animation>())
+				{
+					if (const UE::UAF::FSequencePlayerData* SequenceTraitData = FindTraitByType.operator()<UE::UAF::FSequencePlayerData>(Parameters_DEPRECATED.Builder.Stacks[0].TraitDescs))
+					{
+						if (ensure(AnimationAsset->AnimationSequence == SequenceTraitData->AnimSequence)) // We expect this to have been equal in the first place
+						{
+							AnimationAsset->LoopMode = SequenceTraitData->LoopMode;
+							AnimationAsset->PlayRate = SequenceTraitData->PlayRate;
+						}
+					}
+				}
+				else if (FUAFGraphFactoryAsset_BlendSpace* BlendSpaceAsset = AssetData.GetMutablePtr<FUAFGraphFactoryAsset_BlendSpace>())
+				{
+					if (const UE::UAF::FBlendSpacePlayerData* BlendSpaceData = FindTraitByType.operator()<UE::UAF::FBlendSpacePlayerData>(Parameters_DEPRECATED.Builder.Stacks[0].TraitDescs))
+					{
+						if (ensure(BlendSpaceAsset->BlendSpace == BlendSpaceData->BlendSpace)) // We expect this to have been equal in the first place
+						{
+							BlendSpaceAsset->XAxisSamplePoint = BlendSpaceData->XAxisSamplePoint;
+							BlendSpaceAsset->YAxisSamplePoint = BlendSpaceData->YAxisSamplePoint;
+							BlendSpaceAsset->PlayRate = BlendSpaceData->PlayRate;
+						}
+					}
+				}
+			}
+		}
+	}
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 #endif
 
@@ -93,10 +174,10 @@ bool FAnimNextStateTreeGraphInstanceTask::Link(FStateTreeLinker& Linker)
 
 EStateTreeRunStatus FAnimNextStateTreeGraphInstanceTask::EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const
 {
-	FAnimNextStateTreeTraitContext& ExecContext = Context.GetExternalData(TraitContextHandle);
+	FUAFStateTreeContext& ExecContext = Context.GetExternalData(TraitContextHandle);
 	FInstanceDataType& InstanceData = Context.GetInstanceData(*this);
 
-	if (ExecContext.PushAssetOntoBlendStack(InstanceData.Asset.Get(), InstanceData.BlendOptions, InstanceData.Parameters))
+	if (ExecContext.PushAssetOntoBlendStack(InstanceData.AssetData, InstanceData.BlendOptions, InstanceData.BlendProfile))
 	{
 		return EStateTreeRunStatus::Running;
 	}
@@ -107,14 +188,18 @@ EStateTreeRunStatus FAnimNextStateTreeGraphInstanceTask::EnterState(FStateTreeEx
 EStateTreeRunStatus FAnimNextStateTreeGraphInstanceTask::Tick(FStateTreeExecutionContext& Context, const float DeltaTime) const
 {
 	FInstanceDataType& InstanceData = Context.GetInstanceData(*this);
+
+	FUAFStateTreeContext& ExecContext = Context.GetExternalData(TraitContextHandle);
+
 	if (InstanceData.bContinueTicking)
 	{
-		FAnimNextStateTreeTraitContext& ExecContext = Context.GetExternalData(TraitContextHandle);
-
-		InstanceData.PlaybackRatio = ExecContext.QueryPlaybackRatio();
-		InstanceData.Duration = ExecContext.QueryDuration();
-		InstanceData.TimeLeft = ExecContext.QueryTimeLeft();
-		InstanceData.bIsLooping = ExecContext.QueryIsLooping();
+		FUAFStateTreeContext::FPlaybackInfo PlaybackInfo;
+		ExecContext.QueryPlaybackInfo(PlaybackInfo);
+		
+		InstanceData.PlaybackRatio = PlaybackInfo.PlaybackRatio;
+		InstanceData.Duration = PlaybackInfo.Duration;
+		InstanceData.TimeLeft = PlaybackInfo.TimeLeft;
+		InstanceData.bIsLooping = PlaybackInfo.bIsLooping;
 
 		// We can get a fallback timeline with duration of 0.0f during graph init / compile.
 		// Avoid finishing the task for this edge case
@@ -139,37 +224,31 @@ void FAnimNextStateTreeGraphInstanceTask::ExitState(FStateTreeExecutionContext& 
 }
 
 #if WITH_EDITOR
-void FAnimNextStateTreeGraphInstanceTask::PostEditInstanceDataChangeChainProperty(const FPropertyChangedChainEvent& PropertyChangedEvent, FStateTreeDataView InstanceDataView)
+
+FText FAnimNextStateTreeGraphInstanceTask::GetDescription(const FGuid& ID, FStateTreeDataView InstanceDataView, const IStateTreeBindingLookup& BindingLookup, EStateTreeNodeFormatting Formatting) const
 {
-	const FProperty* Property = PropertyChangedEvent.Property;
-	if(Property == nullptr)
+	if (InstanceDataView.IsValid())
 	{
-		return;
-	}
-
-	if(Property->GetFName() == GET_MEMBER_NAME_CHECKED(FAnimNextGraphInstanceTaskInstanceData, Asset))
-	{
-		// Repopulate payload property bag if the selected asset changes
-		FAnimNextGraphInstanceTaskInstanceData& InstanceData = InstanceDataView.GetMutable<FAnimNextGraphInstanceTaskInstanceData>();
-
-		if (InstanceData.Asset == nullptr || InstanceData.Asset.IsA<UAnimNextAnimationGraph>())
+		const UE::UAF::FAssetHandle& AssetHandle = InstanceDataView.Get<FAnimNextGraphInstanceTaskInstanceData>().AssetData;
+		if (AssetHandle.IsValid())
 		{
-			InstanceData.Parameters.Reset();
-		}
-		else
-		{
-			// TODO: Copy over matching values before overwrite to avoid losing user edits to matching trait data
-			InstanceData.Parameters = UE::UAF::FAnimGraphFactory::GetDefaultParamsForObject(InstanceData.Asset);
+			return FText::Format(LOCTEXT("UAF_Task_Desc", "UAF Task ({0})"), FText::FromString(AssetHandle.Get().GetName()));
 		}
 	}
+	return LOCTEXT("UAF_Task_AssetMissingDesc", "UAF Task (NONE)");
 }
 
 void FAnimNextStateTreeGraphInstanceTask::GetObjectReferences(TArray<const UObject*>& OutReferencedObjects, FStateTreeDataView InstanceDataView) const
 {
 	if (InstanceDataView.IsValid())
 	{
-		OutReferencedObjects.Add(InstanceDataView.Get<FAnimNextGraphInstanceTaskInstanceData>().Asset.Get());
-	}	
+		const UE::UAF::FAssetHandle& AssetHandle = InstanceDataView.Get<FAnimNextGraphInstanceTaskInstanceData>().AssetData;
+		if (AssetHandle.IsValid())
+		{
+			AssetHandle.Get().GetObjectReferences(OutReferencedObjects);
+		}
+	}
 }
 #endif
 
+#undef LOCTEXT_NAMESPACE

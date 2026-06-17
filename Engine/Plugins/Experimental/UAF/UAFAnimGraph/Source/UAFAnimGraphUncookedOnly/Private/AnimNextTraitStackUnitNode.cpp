@@ -67,3 +67,11 @@ void UAnimNextTraitStackUnitNode::HandlePinDefaultValueChanged(UAnimNextControll
 		Template->GetDefaultObject<UUAFGraphNodeTemplate>()->HandlePinDefaultValueChanged(InController, InPin);
 	}
 }
+
+void UAnimNextTraitStackUnitNode::HandleAssetRenamed(UAnimNextController* InController, const FAssetData& InAssetData, const FString& InOldName)
+{
+	if (Template.Get() != nullptr)
+	{
+		Template->GetDefaultObject<UUAFGraphNodeTemplate>()->HandleAssetRenamed(InController, this, InAssetData, InOldName);
+	}
+}

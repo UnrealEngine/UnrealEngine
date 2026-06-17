@@ -173,7 +173,7 @@ namespace
 			FString DescScoreW = FString::Printf(TEXT("%.2f"), ScoreW);
 			FString DescScoreN = (ScoreN == UEnvQueryTypes::SkippedItemValue) ? TEXT("SKIP") : FString::Printf(TEXT("%.2f"), ScoreN);
 
-			PRINT_TABLE_ROW(FString(TEXT(" | ")) + DescScoreW + FString(" ") + DescScoreN, LogLine.Line, 15);
+			PRINT_TABLE_ROW(FString(" | ") + DescScoreW + FString(" ") + DescScoreN, LogLine.Line, 15);
 		}
 	}
 }
@@ -199,7 +199,7 @@ void UEnvQueryDebugHelpers::LogQueryInternal(FEnvQueryInstance& Query, const FNa
 	if (EQSLocalData.NumValidItems > 0)
 	{
 		const int32 NumTests = EQSLocalData.Tests.Num();
-		Line.Line += FString(TEXT("\n"));
+		Line.Line += FString("\n");
 
 		// draw test weights for best X items
 		const int32 NumItems = EQSLocalData.Items.Num();
@@ -225,13 +225,13 @@ void UEnvQueryDebugHelpers::LogQueryInternal(FEnvQueryInstance& Query, const FNa
 
 			Line.Line += HeaderString;
 		}
-		Line.Line += FString(TEXT("\n"));
+		Line.Line += FString("\n");
 
 		// valid items
 		for (int32 Idx = 0; Idx < NumItems; Idx++)
 		{
 			DrawEQSItemDetails(EQSLocalData, Idx, Line);
-			Line.Line += FString(TEXT("\n"));
+			Line.Line += FString("\n");
 		}
 	}
 	CurrentEntry->LogLines.Add(Line);

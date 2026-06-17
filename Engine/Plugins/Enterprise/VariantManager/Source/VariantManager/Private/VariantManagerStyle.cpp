@@ -10,13 +10,16 @@
 
 FVariantManagerStyle::FVariantManagerStyle() : FSlateStyleSet("VariantManagerEditorStyle")
 {
-	SetContentRoot(IPluginManager::Get().FindPlugin(TEXT("VariantManager"))->GetContentDir());
+	if (TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(TEXT("VariantManager")))
+	{
+		SetContentRoot(Plugin->GetContentDir());
+	}
 
 	// Const icon sizes
 	const FVector2D Icon8x8(8.0f, 8.0f);
 	const FVector2D Icon16x16(16.0f, 16.0f);
 	const FVector2D Icon20x20(20.0f, 20.0f);
-	const FVector2D Icon40x40(40.0f, 40.0f);
+	const FVector2D Icon64x64(64.0f, 64.0f);
 
 	/** Color used for the background of the entire variant manager as well as the spacer border */
 	Set( "VariantManager.Panels.LightBackgroundColor", FLinearColor( FColor( 96, 96, 96, 255 ) ) );
@@ -33,11 +36,22 @@ FVariantManagerStyle::FVariantManagerStyle() : FSlateStyleSet("VariantManagerEdi
 	/** The amount to indent child nodes of the layout tree */
 	Set( "VariantManager.Spacings.IndentAmount", 10.0f );
 
-	Set( "VariantManager.Icon", new IMAGE_BRUSH_SVG("VariantManager", Icon16x16) );
+	Set( "VariantManager.Icon.Small", new IMAGE_BRUSH_SVG("VariantManager", Icon16x16) );
+	Set( "VariantManager.Icon", new IMAGE_BRUSH_SVG("VariantManager_64", Icon64x64) );
+	Set( "VariantManager.VariantSet", new IMAGE_BRUSH_SVG("VariantSet_64", Icon64x64) );
+	Set( "VariantManager.VariantSet.Small", new IMAGE_BRUSH_SVG("VariantSet_16", Icon16x16) );
+	Set( "VariantManager.Variant", new IMAGE_BRUSH_SVG("Variant_64", Icon64x64) );
+	Set( "VariantManager.Variant.Small", new IMAGE_BRUSH_SVG("Variant_16", Icon16x16) );
+
+	Set( "VariantManager.AddFunction", new IMAGE_BRUSH_SVG("AddFunction_16", Icon16x16) );
+	Set( "VariantManager.AddBinding", new IMAGE_BRUSH_SVG("AddBinding_16", Icon16x16) );
 
 	Set("VariantManager.AutoCapture.Icon", new IMAGE_BRUSH_SVG("AutoCapture", Icon20x20));
 
 	SetContentRoot(FPaths::EngineContentDir());
+	
+	Set("VariantManager.IconFavorite", new IMAGE_BRUSH_SVG("/Slate/Starship/Common/Favorite", Icon16x16));
+
 	const FCheckBoxStyle RadioButtonStyle = FCheckBoxStyle()
 		.SetUncheckedImage(IMAGE_BRUSH_SVG("/Slate/Starship/CoreWidgets/CheckBox/radio-off", Icon16x16))
 		.SetUncheckedHoveredImage(IMAGE_BRUSH_SVG("/Slate/Starship/CoreWidgets/CheckBox/radio-off", Icon16x16, FLinearColor(0.5f, 0.5f, 0.5f, 1.0f)))
@@ -48,4 +62,9 @@ FVariantManagerStyle::FVariantManagerStyle() : FSlateStyleSet("VariantManagerEdi
 	Set("VariantManager.VariantRadioButton", RadioButtonStyle);
 
 	FSlateStyleRegistry::RegisterSlateStyle(*this);
+}
+
+const FName FVariantManagerStyle::GetAppStyleSetName()
+{
+	return FName("VariantManagerEditorStyle");
 }

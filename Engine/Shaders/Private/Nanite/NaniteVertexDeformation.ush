@@ -43,8 +43,8 @@ struct FNanitePostDeformVertex
 	// Post-deformed tangent basis of the vertex
 	FNaniteTangentBasis TangentBasis;
 
-	// Normalized distance along the spline (spline meshes only)
-	half SplineDist;
+	// Curve radius (used only by curve geometry)
+	float CurveRadius;
 
 	// Vertex color
 	float4 Color;
@@ -69,7 +69,6 @@ FNanitePostDeformVertex DeformLocalNaniteVoxelVertex(FReconstructedVoxelData Vox
 	FNanitePostDeformVertex Output;
 	Output.VertIndex						= Input.VertIndex;
 	Output.TangentBasis						= MakeTangentBasis(Input.RawAttributeData);
-	Output.SplineDist						= 0.0f;
 	Output.PointLocal						= VoxelData.LocalPosition;
 	Output.Position							= VoxelData.PostDeformPosition;
 	Output.PrevPosition						= VoxelData.PrevPostDeformPosition;
@@ -94,11 +93,11 @@ FNanitePostDeformVertex DeformLocalNaniteVertex(FPrimitiveSceneData PrimitiveDat
 	FNanitePostDeformVertex Output;
 	Output.VertIndex			= Input.VertIndex;
 	Output.TangentBasis			= MakeTangentBasis(Input.RawAttributeData);
-	Output.SplineDist			= 0.0f;
 	Output.PointLocal			= Input.Position;
 	Output.Position				= Input.Position;
 	Output.PrevPosition			= Input.PrevPosition;
 	Output.PreSkinnedNormal		= Output.TangentBasis.TangentZ;
+	Output.CurveRadius			= Input.RawAttributeData.CurveRadius;
 	Output.Color				= Input.RawAttributeData.Color;
 	Output.TexCoords			= Input.RawAttributeData.TexCoords;
 
@@ -116,6 +115,9 @@ FNanitePostDeformVertex DeformLocalNaniteVertex(FPrimitiveSceneData PrimitiveDat
 		float3 SkinnedNormal = float3(0.0f, 0.0f, 0.0f);
 		float3 SkinnedTangent = float3(0.0f, 0.0f, 0.0f);
 
+		const int CurrBoneTransformOffset = GetSkinningBoneTransformOffset(SkinningHeader, InstanceData.SkinningData, false);
+		const int PrevBoneTransformOffset = GetSkinningBoneTransformOffset(SkinningHeader, InstanceData.SkinningData, true);
+
 		LOOP
 		for (uint InfluenceIndex = 0; InfluenceIndex < BoneInfluenceHeader.NumVertexBoneInfluences; ++InfluenceIndex)
 		{
@@ -123,15 +125,13 @@ FNanitePostDeformVertex DeformLocalNaniteVertex(FPrimitiveSceneData PrimitiveDat
 			float BoneWeight = 0.0f;
 			DecodeVertexBoneInfluence(BoneInfluenceHeader, Input.VertIndex, InfluenceIndex, BoneIndex, BoneWeight);
 
-			const uint BoneTransformIndex = SkinningHeader.TransformBufferOffset + InstanceData.SkinningData * SkinningHeader.MaxTransformCount + BoneIndex;
-			const float4x3 BoneTransform = LoadSkinningBoneTransform(BoneTransformIndex);
+			const float4x3 BoneTransform = LoadSkinningBoneTransform(CurrBoneTransformOffset + BoneIndex);
 			SkinnedPosition	+= mul(float4(Input.Position, 1.0f), BoneTransform) * BoneWeight;
 			SkinnedNormal	+= mul(Output.TangentBasis.TangentZ, (float3x3)BoneTransform) * BoneWeight;
 			SkinnedTangent	+= mul(Output.TangentBasis.TangentXAndSign.xyz, (float3x3)BoneTransform) * BoneWeight;
 
 			// Skin the prev position, too (NOTE: this should DCE unless base pass velocity is enabled)
-			const uint PrevBoneTransformIndex = BoneTransformIndex + SkinningHeader.MaxTransformCount;
-			const float4x3 PrevBoneTransform = LoadSkinningBoneTransform(PrevBoneTransformIndex);
+			const float4x3 PrevBoneTransform = LoadSkinningBoneTransform(PrevBoneTransformOffset + BoneIndex);
 			PrevSkinnedPosition	+= mul(float4(Input.PrevPosition, 1.0f), PrevBoneTransform) * BoneWeight;
 		}
 
@@ -155,7 +155,7 @@ FNanitePostDeformVertex DeformLocalNaniteVertex(FPrimitiveSceneData PrimitiveDat
 		// Deform the local position and tangent basis along the spline
 		// NOTE: Storing off the spline distance for use later when calculating tangent frame.
 		FSplineMeshShaderParams SplineMeshParams = SplineMeshLoadParamsFromInstancePayload(InstanceData);
-		Output.SplineDist = SplineMeshDeformLocalPosNormalTangent(
+		SplineMeshDeformLocalPosNormalTangent(
 			SplineMeshParams,
 			Output.Position,
 			Output.TangentBasis.TangentZ,
@@ -205,8 +205,8 @@ void SampleVoxelPerBrickSkinningTransforms(FInstanceSceneData InstanceData, FSki
 	inout float4x3 OutSkinningTransform, inout float4x3 OutPrevSkinningTransform)
 {
 	// TODO: Implement support for multiple influences per brick?
-	OutSkinningTransform		= LoadSkinningBoneTransform(SkinningHeader.TransformBufferOffset + (InstanceData.SkinningData * SkinningHeader.MaxTransformCount) + Brick.BoneIndex);
-	OutPrevSkinningTransform	= LoadSkinningBoneTransform(SkinningHeader.TransformBufferOffset + (InstanceData.SkinningData * SkinningHeader.MaxTransformCount) + SkinningHeader.MaxTransformCount + Brick.BoneIndex);
+	OutSkinningTransform		= LoadSkinningBoneTransform(GetSkinningBoneTransformOffset(SkinningHeader, InstanceData.SkinningData, false) + Brick.BoneIndex);
+	OutPrevSkinningTransform	= LoadSkinningBoneTransform(GetSkinningBoneTransformOffset(SkinningHeader, InstanceData.SkinningData, true)  + Brick.BoneIndex);
 }
 
 
@@ -220,29 +220,28 @@ float4x3 SampleVoxelPerBrickSkinningTransform(FInstanceSceneData InstanceData, F
 void SampleVoxelPerClusterSkinningTransforms(FInstanceSceneData InstanceData, FCluster Cluster, FSkinningHeader SkinningHeader,
 	inout float4x3 OutSkinningTransform, inout float4x3 OutPrevSkinningTransform)
 {
+	uint CurrBoneTransformOffset = GetSkinningBoneTransformOffset(SkinningHeader, InstanceData.SkinningData, false);
+	uint PrevBoneTransformOffset = GetSkinningBoneTransformOffset(SkinningHeader, InstanceData.SkinningData, true);
+
 #if NANITE_MAX_VOXEL_ANIMATION_BONE_INFLUENCES > 1
 	OutSkinningTransform = (float4x3)0;
 	OutPrevSkinningTransform = (float4x3)0;
+
 	LOOP
 	for (uint InfluenceIndex = 0; InfluenceIndex < Cluster.NumClusterBoneInfluences; ++InfluenceIndex)
 	{
 		FBoneInfluence Influence = DecodeVoxelBoneInfluence(Cluster, InfluenceIndex);
 
-		const uint BoneTransformIndex = SkinningHeader.TransformBufferOffset + (InstanceData.SkinningData * SkinningHeader.MaxTransformCount) + Influence.BoneIndex;
-		const float4x3 BoneTransform = LoadSkinningBoneTransform(BoneTransformIndex);
+		const float4x3 BoneTransform = LoadSkinningBoneTransform(CurrBoneTransformOffset + Influence.BoneIndex);
 		OutSkinningTransform += BoneTransform * Influence.Weight;
 
-		const uint PrevBoneTransformIndex = BoneTransformIndex + SkinningHeader.MaxTransformCount;
-		const float4x3 PrevBoneTransform = LoadSkinningBoneTransform(PrevBoneTransformIndex);
+		const float4x3 PrevBoneTransform = LoadSkinningBoneTransform(PrevBoneTransformOffset + Influence.BoneIndex);
 		OutPrevSkinningTransform += PrevBoneTransform * Influence.Weight;
 	}
 #else
 	FBoneInfluence Influence = DecodeVoxelBoneInfluence(Cluster, 0);
-	const uint BoneTransformIndex = SkinningHeader.TransformBufferOffset + (InstanceData.SkinningData * SkinningHeader.MaxTransformCount) + Influence.BoneIndex;
-	OutSkinningTransform = LoadSkinningBoneTransform(BoneTransformIndex);
-	
-	const uint PrevBoneTransformIndex = BoneTransformIndex + SkinningHeader.MaxTransformCount;
-	OutPrevSkinningTransform = LoadSkinningBoneTransform(PrevBoneTransformIndex);
+	OutSkinningTransform = LoadSkinningBoneTransform(CurrBoneTransformOffset + Influence.BoneIndex);
+	OutPrevSkinningTransform = LoadSkinningBoneTransform(PrevBoneTransformOffset + Influence.BoneIndex);
 #endif
 }
 
@@ -258,11 +257,14 @@ void SkinClusterBounds(FCluster Cluster, FInstanceSceneData InstanceData, FSkinn
 	float3 BoundsMin =  1e20f;
 	float3 BoundsMax = -1e20f;
 
+	uint BoneTransformOffset = GetSkinningBoneTransformOffset(SkinningHeader, InstanceData.SkinningData, false);
+
+	LOOP
 	for (uint i = 0; i < Cluster.NumClusterBoneInfluences; ++i)
 	{
 		const FClusterBoneInfluence BoneInfluence = DecodeClusterBoneInfluence(Cluster, i);
 		
-		const float4x3 BoneTransform = LoadSkinningBoneTransform(SkinningHeader.TransformBufferOffset + (InstanceData.SkinningData * SkinningHeader.MaxTransformCount) + BoneInfluence.BoneIndex);
+		const float4x3 BoneTransform = LoadSkinningBoneTransform(BoneTransformOffset + BoneInfluence.BoneIndex);
 
 		const float3 Center	= mul(float4(BoxCenter, 1.0f), BoneTransform);
 		const float3 Delta	= mul(BoxExtent, abs((float3x3)BoneTransform));
@@ -297,9 +299,8 @@ float4x4 SkinNaniteHierarchyAssemblyTransform(FPrimitiveSceneData PrimitiveData,
 	const FNaniteAssemblyBoneInfluenceHeader Header = DecodeHierarchyAssemblyTransformBoneInfluenceHeader(AssemblyTransformOffset, NumTransforms, AssemblyTransformIndex);
 	if (Header.NumInfluences > 0)
 	{
-		const FSkinningHeader SkinningHeader = LoadSkinningHeader(InstanceData.PrimitiveId);
-		const uint SkinningBufferOffset = SkinningHeader.TransformBufferOffset + (InstanceData.SkinningData + (bPrevTransform ? 1u : 0u)) * SkinningHeader.MaxTransformCount;
-			
+		const uint SkinningBufferOffset = GetSkinningBoneTransformOffset(InstanceData.PrimitiveId, InstanceData.SkinningData, bPrevTransform);
+
 		float4x3 SkinningTransform;
 		if (Header.NumInfluences == 1)
 		{
@@ -310,6 +311,7 @@ float4x4 SkinNaniteHierarchyAssemblyTransform(FPrimitiveSceneData PrimitiveData,
 		{
 			// Multiple influences
 			SkinningTransform = (float4x3)0;
+			LOOP
 			for (uint InfluenceIndex = 0; InfluenceIndex < Header.NumInfluences; ++InfluenceIndex)
 			{
 				const FBoneInfluence Influence = DecodeHierarchyAssemblyTransformBoneInfluence(Header.InfluenceBufferOffset, InfluenceIndex);
@@ -342,9 +344,20 @@ ENCODED_VELOCITY_TYPE CalculateNaniteVelocity(FNaniteView NaniteView, FInstanceS
 
 	// TODO: Skipping this means the AA smears the foliage such that it looks like there's movement, is this a good idea or a bug?
 	const bool bActiveSkinning = Cluster.bSkinning && GetInstanceViewData(InstanceData.InstanceId, NaniteView.SceneRendererPrimaryViewId).bIsDeforming;
-
-	const FDFVector3 WorldPos = SvPositionToWorld(SvPosition);
-	const float3 PostDeformPos = DFMultiplyDemote(WorldPos, InstanceData.WorldToLocal);
+	
+	const float4 HomTranslatedWorldPos = mul(float4(SvPosition.xyz, 1.0f), NaniteView.SVPositionToTranslatedWorld);
+	float3 TranslatedWorldPos = HomTranslatedWorldPos.xyz / HomTranslatedWorldPos.w;
+	
+	// If this is a first person primitive, we're technically in first person "space" after unprojecting,
+	// so we need to undo the first person transform to get to actual (translated) world space.
+	if ((PrimitiveFlags & PRIMITIVE_SCENE_DATA_FLAG_IS_FIRST_PERSON) != 0)
+	{
+		TranslatedWorldPos = mul(TranslatedWorldPos, NaniteView.InvFirstPersonTransform);
+	}
+	
+	// Applying the WorldToLocal matrix requires world space inputs.
+	const FDFVector3 WorldPos = DFFastSubtract(TranslatedWorldPos, NaniteView.PreViewTranslation);
+	const float3 PostDeformPos = DFMultiplyAffineDemote(WorldPos, InstanceData.WorldToLocal);
 	float3 PrevPostDeformPos = PostDeformPos;
 
 #if USE_SKINNING
@@ -393,7 +406,10 @@ ENCODED_VELOCITY_TYPE CalculateNaniteVelocity(FNaniteView NaniteView, FInstanceS
 				CurrentPosition[0] = float3(0.0f, 0.0f, 0.0f);
 				CurrentPosition[1] = float3(0.0f, 0.0f, 0.0f);
 				CurrentPosition[2] = float3(0.0f, 0.0f, 0.0f);
-					
+
+				const uint CurrBoneTransformOffset = GetSkinningBoneTransformOffset(SkinningHeader, InstanceData.SkinningData, false);
+				const uint PrevBoneTransformOffset = GetSkinningBoneTransformOffset(SkinningHeader, InstanceData.SkinningData, true);
+
 				LOOP
 				for (uint InfluenceIndex = 0; InfluenceIndex < BoneInfluenceHeader.NumVertexBoneInfluences; ++InfluenceIndex)
 				{
@@ -410,9 +426,9 @@ ENCODED_VELOCITY_TYPE CalculateNaniteVelocity(FNaniteView NaniteView, FInstanceS
 					DecodeVertexBoneInfluence(BoneInfluenceHeader, TriIndices.z, InfluenceIndex, BoneIndex2, BoneWeight2);
 
 					float4x3 CurrentBoneTransform[3];
-					CurrentBoneTransform[0] = LoadSkinningBoneTransform(SkinningHeader.TransformBufferOffset + (InstanceData.SkinningData * SkinningHeader.MaxTransformCount) + BoneIndex0);
-					CurrentBoneTransform[1] = LoadSkinningBoneTransform(SkinningHeader.TransformBufferOffset + (InstanceData.SkinningData * SkinningHeader.MaxTransformCount) + BoneIndex1);
-					CurrentBoneTransform[2] = LoadSkinningBoneTransform(SkinningHeader.TransformBufferOffset + (InstanceData.SkinningData * SkinningHeader.MaxTransformCount) + BoneIndex2);
+					CurrentBoneTransform[0] = LoadSkinningBoneTransform(CurrBoneTransformOffset + BoneIndex0);
+					CurrentBoneTransform[1] = LoadSkinningBoneTransform(CurrBoneTransformOffset + BoneIndex1);
+					CurrentBoneTransform[2] = LoadSkinningBoneTransform(CurrBoneTransformOffset + BoneIndex2);
 
 					CurrentPosition[0] += mul(float4(PointLocal[0], 1.0f), CurrentBoneTransform[0]) * BoneWeight0;
 					CurrentPosition[1] += mul(float4(PointLocal[1], 1.0f), CurrentBoneTransform[1]) * BoneWeight1;
@@ -459,9 +475,9 @@ ENCODED_VELOCITY_TYPE CalculateNaniteVelocity(FNaniteView NaniteView, FInstanceS
 					DecodeVertexBoneInfluence(BoneInfluenceHeader, TriIndices.z, InfluenceIndex, BoneIndex2, BoneWeight2);
 
 					float4x3 PreviousBoneTransform[3];
-					PreviousBoneTransform[0] = LoadSkinningBoneTransform(SkinningHeader.TransformBufferOffset + SkinningHeader.MaxTransformCount + (InstanceData.SkinningData * SkinningHeader.MaxTransformCount) + BoneIndex0);
-					PreviousBoneTransform[1] = LoadSkinningBoneTransform(SkinningHeader.TransformBufferOffset + SkinningHeader.MaxTransformCount + (InstanceData.SkinningData * SkinningHeader.MaxTransformCount) + BoneIndex1);
-					PreviousBoneTransform[2] = LoadSkinningBoneTransform(SkinningHeader.TransformBufferOffset + SkinningHeader.MaxTransformCount + (InstanceData.SkinningData * SkinningHeader.MaxTransformCount) + BoneIndex2);
+					PreviousBoneTransform[0] = LoadSkinningBoneTransform(PrevBoneTransformOffset + BoneIndex0);
+					PreviousBoneTransform[1] = LoadSkinningBoneTransform(PrevBoneTransformOffset + BoneIndex1);
+					PreviousBoneTransform[2] = LoadSkinningBoneTransform(PrevBoneTransformOffset + BoneIndex2);
 
 					PrevPostDeformPos += mul(float4(PointLocal[0], 1.0f), PreviousBoneTransform[0]) * (BoneWeight0 * Barycentrics.Value.x);
 					PrevPostDeformPos += mul(float4(PointLocal[1], 1.0f), PreviousBoneTransform[1]) * (BoneWeight1 * Barycentrics.Value.y);
@@ -570,4 +586,59 @@ FReconstructedVoxelData ReconstructVoxel(FNaniteView NaniteView, FPrimitiveScene
 #endif
 
 	return VoxelData;
+}
+
+// Group of transforms needed to transform a Nanite vertex
+struct FNaniteVertTransforms
+{
+	float4x4 LocalToTranslatedWorld;
+	float4x4 PrevLocalToTranslatedWorld;
+	float4x4 TranslatedWorldToClip;
+	float3x3 LocalToWorldNoScale;
+	float3x3 PrevLocalToWorldNoScale;
+	float3x3 WorldToLocalVector;
+	float3x3 PrevWorldToLocalVector;
+	float3x3 TranslatedWorldToFirstPerson;
+	float3x3 PrevTranslatedWorldToFirstPerson;
+};
+
+FNaniteVertTransforms CalculateNaniteVertexTransforms(FInstanceSceneData InstanceData, FInstanceDynamicData InstanceDynamicData, FNaniteView NaniteView)
+{
+	const float4x4 LocalToTranslatedWorld = InstanceDynamicData.LocalToTranslatedWorld;
+	const float4x4 PrevLocalToTranslatedWorld = InstanceDynamicData.PrevLocalToTranslatedWorld;
+	const float3 InvNonUniformScale = InstanceData.InvNonUniformScale;
+
+	// Should be Pow2(InvScale) but that requires renormalization
+	float3x3 LocalToWorldNoScale = (float3x3)LocalToTranslatedWorld;
+	LocalToWorldNoScale[0] *= InvNonUniformScale.x;
+	LocalToWorldNoScale[1] *= InvNonUniformScale.y;
+	LocalToWorldNoScale[2] *= InvNonUniformScale.z;
+
+	float3x3 PrevLocalToWorldNoScale = (float3x3)PrevLocalToTranslatedWorld;
+	PrevLocalToWorldNoScale[0] *= InvNonUniformScale.x;
+	PrevLocalToWorldNoScale[1] *= InvNonUniformScale.y;
+	PrevLocalToWorldNoScale[2] *= InvNonUniformScale.z;
+
+	float3x3 WorldToLocalVector = DFToFloat3x3(InstanceData.WorldToLocal);
+	
+	// TODO: We need PrevWorldToLocal here, but we don't have it
+	const float3 SqInvNonUniformScale = Pow2(InvNonUniformScale);
+	float3x3 PrevWorldToLocalVector = DFToFloat3x3(InstanceData.PrevLocalToWorld);
+	PrevWorldToLocalVector[0] *= SqInvNonUniformScale.x;
+	PrevWorldToLocalVector[1] *= SqInvNonUniformScale.y;
+	PrevWorldToLocalVector[2] *= SqInvNonUniformScale.z;
+	PrevWorldToLocalVector = transpose(PrevWorldToLocalVector);
+
+	FNaniteVertTransforms Transforms;
+	Transforms.LocalToTranslatedWorld		= LocalToTranslatedWorld;
+	Transforms.PrevLocalToTranslatedWorld	= PrevLocalToTranslatedWorld;
+	Transforms.TranslatedWorldToClip		= NaniteView.TranslatedWorldToClip;
+	Transforms.LocalToWorldNoScale			= LocalToWorldNoScale;
+	Transforms.PrevLocalToWorldNoScale		= PrevLocalToWorldNoScale;
+	Transforms.WorldToLocalVector			= WorldToLocalVector;
+	Transforms.PrevWorldToLocalVector		= PrevWorldToLocalVector;
+	Transforms.TranslatedWorldToFirstPerson = NaniteView.FirstPersonTransform;
+	Transforms.PrevTranslatedWorldToFirstPerson = NaniteView.PrevFirstPersonTransform;
+
+	return Transforms;
 }

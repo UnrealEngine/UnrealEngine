@@ -3,9 +3,9 @@
 #include "Utils/Google/ElectraBitstreamProcessorVPx.h"
 #include "Utils/Google/ElectraUtilsVPxVideo.h"
 #include "Utils/MPEG/ElectraUtilsMPEGVideo.h"	// because information may be carried in mp4 specific boxes
-#include "Utilities/UtilitiesMP4.h"
 #include "IElectraDecoderFeaturesAndOptions.h"
 #include "ElectraDecodersUtils.h"
+#include "Misc/Optional.h"
 
 
 
@@ -27,6 +27,7 @@ public:
 		bSentColorimetry = false;
 		bSentMDCV = false;
 		bSentCLLI = false;
+		LastVP9Header.Reset();
 		// Do not clear out any error message!
 	}
 
@@ -35,8 +36,9 @@ public:
 		return LastErrorMessage;
 	}
 
-	bool ProcessInputForDecoding(FElectraDecoderInputAccessUnit& InOutAccessUnit, const TMap<FString, FVariant>& InAccessUnitSidebandData)
+	bool ProcessInputForDecoding(bool& OutCSDChanged, FElectraDecoderInputAccessUnit& InOutAccessUnit, const TMap<FString, FVariant>& InAccessUnitSidebandData)
 	{
+		OutCSDChanged = false;
 		InOutAccessUnit.Flags &= ~EElectraDecoderFlags::IsDiscardable;
 		if (Version == EVersion::VP8)
 		{
@@ -66,9 +68,27 @@ public:
 				LastErrorMessage = FString::Printf(TEXT("Failed to parse VP9 header"));
 				return false;
 			}
+
 			if (Header.IsKeyframe())
 			{
 				InOutAccessUnit.Flags |= EElectraDecoderFlags::IsSyncSample;
+
+				if (LastVP9Header.IsSet())
+				{
+					const ElectraDecodersUtil::VPxVideo::FVP9UncompressedHeader& prv(LastVP9Header.GetValue());
+					OutCSDChanged = Header.frame_width != prv.frame_width ||
+									Header.frame_height != prv.frame_height ||
+									Header.render_width != prv.render_width ||
+									Header.render_height != prv.render_height ||
+									Header.profile_low_bit != prv.profile_low_bit ||
+									Header.profile_high_bit != prv.profile_high_bit ||
+									Header.ten_or_twelve_bit != prv.ten_or_twelve_bit ||
+									Header.color_space != prv.color_space ||
+									Header.color_range != prv.color_range ||
+									Header.subsampling_x != prv.subsampling_x ||
+									Header.subsampling_y != prv.subsampling_y;
+				}
+				LastVP9Header = Header;
 			}
 			else
 			{
@@ -199,6 +219,7 @@ private:
 	TArray<uint8> COLRBox;
 	TArray<uint8> MDCVBox;
 	TArray<uint8> CLLIBox;
+	TOptional<ElectraDecodersUtil::VPxVideo::FVP9UncompressedHeader> LastVP9Header;
 	FString LastErrorMessage;
 	bool bSentColorimetry = false;
 	bool bSentMDCV = false;
@@ -210,16 +231,33 @@ FElectraDecoderBitstreamProcessorVPx::~FElectraDecoderBitstreamProcessorVPx()
 {
 }
 
-FElectraDecoderBitstreamProcessorVPx::FElectraDecoderBitstreamProcessorVPx(const TMap<FString, FVariant>& InDecoderParams, const TMap<FString, FVariant>& InFormatParams)
+FElectraDecoderBitstreamProcessorVPx::FElectraDecoderBitstreamProcessorVPx(const TMap<FString, FVariant>& InDecoderParams, const Electra::FCodecTypeFormat& InInitialCodecFormat, const TMap<FString, FVariant>& InAdditionalFormatParams)
 {
-	uint32 Codec4CC = (uint32)ElectraDecodersUtil::GetVariantValueSafeU64(InFormatParams, TEXT("codec_4cc"), 0);
+	uint32 Codec4CC = InInitialCodecFormat.FourCC;
 	check(Codec4CC == ElectraDecodersUtil::Make4CC('v','p','0','8') || Codec4CC == ElectraDecodersUtil::Make4CC('v','p','0','9'));
 
 	Impl = MakePimpl<FImpl>(Codec4CC == ElectraDecodersUtil::Make4CC('v','p','0','8') ? FImpl::EVersion::VP8 : FImpl::EVersion::VP9);
-	Impl->SetColorimetryFromCOLRBox(ElectraDecodersUtil::GetVariantValueUInt8Array(InFormatParams, TEXT("$colr_box")));
-	Impl->SetMasteringDisplayColorVolumeFromMDCVBox(ElectraDecodersUtil::GetVariantValueUInt8Array(InFormatParams, TEXT("$mdcv_box")));
-	Impl->SetContentLightLevelFromCOLLBox(ElectraDecodersUtil::GetVariantValueUInt8Array(InFormatParams, TEXT("$coll_box")));
-	Impl->SetContentLightLevelInfoFromCLLIBox(ElectraDecodersUtil::GetVariantValueUInt8Array(InFormatParams, TEXT("$clli_box")));
+	const TArray<uint8>* colr_Box = InInitialCodecFormat.ExtraBoxes.Find(ElectraDecodersUtil::Make4CC('c','o','l','r'));
+	const TArray<uint8>* mdcv_Box = InInitialCodecFormat.ExtraBoxes.Find(ElectraDecodersUtil::Make4CC('m','d','c','v'));
+	const TArray<uint8>* coll_Box = InInitialCodecFormat.ExtraBoxes.Find(ElectraDecodersUtil::Make4CC('c','o','l','l'));
+	const TArray<uint8>* clli_Box = InInitialCodecFormat.ExtraBoxes.Find(ElectraDecodersUtil::Make4CC('c','l','l','i'));
+
+	if (colr_Box)
+	{
+		Impl->SetColorimetryFromCOLRBox(*colr_Box);
+	}
+	if (mdcv_Box)
+	{
+		Impl->SetMasteringDisplayColorVolumeFromMDCVBox(*mdcv_Box);
+	}
+	if (coll_Box)
+	{
+		Impl->SetContentLightLevelFromCOLLBox(*coll_Box);
+	}
+	if (clli_Box)
+	{
+		Impl->SetContentLightLevelInfoFromCLLIBox(*clli_Box);
+	}
 }
 
 bool FElectraDecoderBitstreamProcessorVPx::WillModifyBitstreamInPlace()
@@ -234,12 +272,6 @@ void FElectraDecoderBitstreamProcessorVPx::Clear()
 	Impl->Clear();
 }
 
-IElectraDecoderBitstreamProcessor::EProcessResult FElectraDecoderBitstreamProcessorVPx::GetCSDFromConfigurationRecord(TArray<uint8>& OutCSD, const TMap<FString, FVariant>& InParamsWithDCRorCSD)
-{
-	OutCSD.Empty();
-	return EProcessResult::Ok;
-}
-
 IElectraDecoderBitstreamProcessor::EProcessResult FElectraDecoderBitstreamProcessorVPx::ProcessInputForDecoding(TSharedPtr<IElectraDecoderBitstreamInfo, ESPMode::ThreadSafe>& OutBSI, FElectraDecoderInputAccessUnit& InOutAccessUnit, const TMap<FString, FVariant>& InAccessUnitSidebandData)
 {
 	if ((InOutAccessUnit.Flags & EElectraDecoderFlags::InputIsProcessed) == EElectraDecoderFlags::InputIsProcessed)
@@ -248,12 +280,13 @@ IElectraDecoderBitstreamProcessor::EProcessResult FElectraDecoderBitstreamProces
 	}
 
 	InOutAccessUnit.Flags |= EElectraDecoderFlags::InputIsProcessed;
-	if (!Impl->ProcessInputForDecoding(InOutAccessUnit, InAccessUnitSidebandData))
+	bool bCSDChanged = false;
+	if (!Impl->ProcessInputForDecoding(bCSDChanged, InOutAccessUnit, InAccessUnitSidebandData))
 	{
 		return EProcessResult::Error;
 	}
 
-	return EProcessResult::Ok;
+	return bCSDChanged ? EProcessResult::CSDChanged : EProcessResult::Ok;
 }
 
 void FElectraDecoderBitstreamProcessorVPx::SetPropertiesOnOutput(TMap<FString, FVariant>& InOutProperties, TSharedPtr<IElectraDecoderBitstreamInfo, ESPMode::ThreadSafe> InBSI)

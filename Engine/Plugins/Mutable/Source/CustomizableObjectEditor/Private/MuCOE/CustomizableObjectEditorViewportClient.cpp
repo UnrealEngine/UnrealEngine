@@ -35,8 +35,6 @@
 #include "MuCOE/Nodes/CustomizableObjectNodeModifierClipWithMesh.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeModifierTransformInMesh.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeProjectorConstant.h"
-#include "MuCOE/Nodes/CustomizableObjectNodeProjectorParameter.h"
-#include "MuCOE/Nodes/CONodeModifierTransformWithBone.h"
 #include "MuCOE/UnrealEditorPortabilityHelpers.h"
 #include "Preferences/PersonaOptions.h"
 #include "SceneView.h"
@@ -46,8 +44,12 @@
 #include "MuCOE/UnrealBakeHelpers.h"
 #include "MuCO/CustomizableObjectPrivate.h"
 #include "MuCO/LoadUtils.h"
+#include "Nodes/CONodeClipMeshWithMesh.h"
+#include "Nodes/CONodeClipSkeletalMeshWithSkeletalMesh.h"
+#include "Nodes/CONodeTransformInMesh.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SEditableTextBox.h"
+#include "Widgets/Layout/SExpandableArea.h"
 #include "Widgets/Layout/SUniformGridPanel.h"
 #include "Widgets/Notifications/SNotificationList.h"
 
@@ -66,8 +68,8 @@ namespace EMutableAnimationPlaybackSpeeds
 }
 
 
-FCustomizableObjectEditorViewportClient::FCustomizableObjectEditorViewportClient(TWeakPtr<ICustomizableObjectInstanceEditor> InCustomizableObjectEditor, FPreviewScene* InPreviewScene, const TSharedPtr<SEditorViewport>& EditorViewportWidget)
-	: FEditorViewportClient(&GLevelEditorModeTools(), InPreviewScene, EditorViewportWidget)
+FCustomizableObjectEditorViewportClient::FCustomizableObjectEditorViewportClient(TWeakPtr<ICustomizableObjectInstanceEditor> InCustomizableObjectEditor, FEditorModeTools* InModeTools, FPreviewScene* InPreviewScene, const TSharedPtr<SEditorViewport>& EditorViewportWidget)
+	: FEditorViewportClient(InModeTools, InPreviewScene, EditorViewportWidget)
 	, CustomizableObjectEditorPtr(InCustomizableObjectEditor)
 	, CustomizableObject(nullptr)
 {
@@ -158,8 +160,8 @@ FCustomizableObjectEditorViewportClient::FCustomizableObjectEditorViewportClient
 		ClipMeshMaterial = TStrongObjectPtr<UMaterial>(UMaterial::GetDefaultMaterial(MD_Surface));
 	}
 	
-	const float FOVMin = 5.f;
-	const float FOVMax = 170.f;
+	constexpr float FOVMin = 5.f;
+	constexpr float FOVMax = 170.f;
 	ViewFOV = FMath::Clamp<float>(53.43f, FOVMin, FOVMax);
 
 	SetRealtime(true);
@@ -173,7 +175,7 @@ FCustomizableObjectEditorViewportClient::FCustomizableObjectEditorViewportClient
 	
 	StateChangeShowGeometryDataFlag = false;
 
-	// Register delegate to update the show flags when the post processing is turned on or off
+	// Register delegate to update the show flags when the post-processing is turned on or off
 	UAssetViewerSettings::Get()->OnAssetViewerSettingsChanged().AddRaw(this, &FCustomizableObjectEditorViewportClient::OnAssetViewerSettingsChanged);
 	// Set correct flags according to current profile settings
 	SetAdvancedShowFlagsForScene(UAssetViewerSettings::Get()->Profiles[GetMutableDefault<UEditorPerProjectUserSettings>()->AssetViewerProfileIndex].bPostProcessingEnabled);
@@ -232,7 +234,7 @@ void FCustomizableObjectEditorViewportClient::Draw(const FSceneView* View, FPrim
 				// Draw outer light cone
 				DrawWireSphereCappedCone(PDI, TransformNoScale, SpotLightComp->AttenuationRadius, SpotLightComp->OuterConeAngle, 32, 8, 10, FColor(200, 255, 255), SDPG_World);
 
-				// Draw inner light cone (if non zero)
+				// Draw inner light cone (if non-zero)
 				if (SpotLightComp->InnerConeAngle > UE_KINDA_SMALL_NUMBER)
 				{
 					DrawWireSphereCappedCone(PDI, TransformNoScale, SpotLightComp->AttenuationRadius, SpotLightComp->InnerConeAngle, 32, 8, 10, FColor(150, 200, 255), SDPG_World);
@@ -643,22 +645,45 @@ void FCustomizableObjectEditorViewportClient::ShowGizmoClipMesh(UCustomizableObj
 	{
 		TransformExternallyChangedDelegateHandle = NodeModifierTransformInMesh->TransformChangedDelegate.AddSP(this, &FCustomizableObjectEditorViewportClient::UpdateGizmoClipMeshTransform);
 	}
-	else if (UCONodeModifierTransformWithBone* NodeModifierTransformWithBone = Cast<UCONodeModifierTransformWithBone>(ClipMeshNode.Get()))
+	else if (UCONodeClipMeshWithMesh* NodeClipMeshWithMesh = Cast<UCONodeClipMeshWithMesh>(ClipMeshNode.Get()))
 	{
-		TransformExternallyChangedDelegateHandle = NodeModifierTransformWithBone->TransformChangedDelegate.AddSP(this, &FCustomizableObjectEditorViewportClient::UpdateGizmoClipMeshTransform);
+		TransformExternallyChangedDelegateHandle = NodeClipMeshWithMesh->TransformChangedDelegate.AddSP(this, &FCustomizableObjectEditorViewportClient::UpdateGizmoClipMeshTransform);
+	}
+	else if (UCONodeClipSkeletalMeshWithSkeletalMesh* NodeClipSkeletalMeshWithSkeletalMesh = Cast<UCONodeClipSkeletalMeshWithSkeletalMesh>(ClipMeshNode.Get()))
+	{
+		TransformExternallyChangedDelegateHandle = NodeClipSkeletalMeshWithSkeletalMesh->TransformChangedDelegate.AddSP(this, &FCustomizableObjectEditorViewportClient::UpdateGizmoClipMeshTransform);
+	}
+	else if (UCONodeTransformInMesh* NodeTransformInMesh = Cast<UCONodeTransformInMesh>(ClipMeshNode.Get()))
+	{
+		TransformExternallyChangedDelegateHandle = NodeTransformInMesh->TransformChangedDelegate.AddSP(this, &FCustomizableObjectEditorViewportClient::UpdateGizmoClipMeshTransform);
 	}
 	else
 	{
 		unimplemented();
 	}
 
+	UMaterial* TargetMaterial = ClipMeshMaterial.Get();
+	
 	if (UStaticMesh* StaticMesh = Cast<UStaticMesh>(&InClipMesh))
 	{
 		ClipMeshStaticMeshComp->SetStaticMesh(StaticMesh);
 		ClipMeshStaticMeshComp->SetVisibility(true);
 		ClipMeshStaticMeshComp->SetWorldTransform(*ClipMeshTransform);
 		ClipMeshStaticMeshComp->EmptyOverrideMaterials();
-		ClipMeshStaticMeshComp->SetMaterial(MaterialSlotIndex, ClipMeshMaterial.Get());
+		
+		if (MaterialSlotIndex >= 0)
+		{
+			ClipMeshStaticMeshComp->SetMaterial(MaterialSlotIndex, TargetMaterial);
+		}
+		else
+		{
+			const int32 StaticMaterialCount = StaticMesh->GetStaticMaterials().Num();
+			for (int32 SlotIndex = 0; SlotIndex < StaticMaterialCount; SlotIndex++)
+			{
+				ClipMeshStaticMeshComp->SetMaterial(SlotIndex, TargetMaterial);
+			}
+		}
+		
 		ClipMeshStaticMeshComp->SetSectionPreview(SectionIndex);
 	}
 	else if (USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(&InClipMesh))
@@ -668,7 +693,20 @@ void FCustomizableObjectEditorViewportClient::ShowGizmoClipMesh(UCustomizableObj
 		ClipMeshSkeletalMeshComp->SetWorldTransform(*ClipMeshTransform);
 		ClipMeshSkeletalMeshComp->SetForcedLOD(LODIndex);
 		ClipMeshSkeletalMeshComp->EmptyOverrideMaterials();
-		ClipMeshSkeletalMeshComp->SetMaterial(MaterialSlotIndex, ClipMeshMaterial.Get());
+		
+		if (MaterialSlotIndex >= 0)
+		{
+			ClipMeshSkeletalMeshComp->SetMaterial(MaterialSlotIndex, TargetMaterial);
+		}
+		else
+		{
+			const int32 StaticMaterialCount = SkeletalMesh->GetNumMaterials();
+			for (int32 SlotIndex = 0; SlotIndex < StaticMaterialCount; SlotIndex++)
+			{
+				ClipMeshSkeletalMeshComp->SetMaterial(SlotIndex, TargetMaterial);
+			}
+		}
+		
 		ClipMeshSkeletalMeshComp->SetSectionPreview(SectionIndex);
 	}
 	else
@@ -709,9 +747,17 @@ void FCustomizableObjectEditorViewportClient::HideGizmoClipMesh()
 			{
 				NodeModifierTransformInMesh->TransformChangedDelegate.Remove(TransformExternallyChangedDelegateHandle);
 			}
-			else if (UCONodeModifierTransformWithBone* NodeModifierTransformWithBone = Cast<UCONodeModifierTransformWithBone>(ClipMeshNode.Get()))
+			else if (UCONodeClipMeshWithMesh* NodeClipMeshWithMesh = Cast<UCONodeClipMeshWithMesh>(ClipMeshNode.Get()))
 			{
-				NodeModifierTransformWithBone->TransformChangedDelegate.Remove(TransformExternallyChangedDelegateHandle);
+				NodeClipMeshWithMesh->TransformChangedDelegate.Remove(TransformExternallyChangedDelegateHandle);
+			}
+			else if (UCONodeClipSkeletalMeshWithSkeletalMesh* NodeClipSkeletalMeshWithSkeletalMesh = Cast<UCONodeClipSkeletalMeshWithSkeletalMesh>(ClipMeshNode.Get()))
+			{
+				NodeClipSkeletalMeshWithSkeletalMesh->TransformChangedDelegate.Remove(TransformExternallyChangedDelegateHandle);
+			}
+			else if (UCONodeTransformInMesh* NodeTransformInMesh = Cast<UCONodeTransformInMesh>(ClipMeshNode.Get()))
+			{
+				NodeTransformInMesh->TransformChangedDelegate.Remove(TransformExternallyChangedDelegateHandle);
 			}
 			else
 			{
@@ -875,9 +921,9 @@ void FCustomizableObjectEditorViewportClient::OnPreSetSkeletalMesh(const FPreSet
 	}
 
 	// Add new components
-	for (int32 ObjectComponentIndex = 0; ObjectComponentIndex < CO->GetComponentCount(); ++ObjectComponentIndex)
+	for (UE::Mutable::Private::FComponentId ComponentId = 0; ComponentId < CO->GetComponentCount(); ++ComponentId)
 	{
-		FName Name = CO->GetPrivate()->GetComponentName(FCustomizableObjectComponentIndex(ObjectComponentIndex));
+		FName Name = CO->GetPrivate()->GetComponentName(ComponentId);
 		if (Instance->GetComponentMeshSkeletalMesh(Name))
 		{
 			if (!SkeletalMeshComponents.Contains(Name))
@@ -896,7 +942,7 @@ void FCustomizableObjectEditorViewportClient::OnPreSetSkeletalMesh(const FPreSet
 
 				UCustomizableSkeletalComponent* CustomizableComponent = NewObject<UCustomizableSkeletalComponent>(DebugComponent);
 				CustomizableComponent->SetSkipSetReferenceSkeletalMesh(true);
-				CustomizableComponent->CustomizableObjectInstance = Instance;
+				CustomizableComponent->SetCustomizableObjectInstance(Instance);
 				CustomizableComponent->SetComponentName(Name);
 				CustomizableComponent->AttachToComponent(DebugComponent, FAttachmentTransformRules::KeepRelativeTransform);
 				CustomizableComponent->RegisterComponent();
@@ -1573,31 +1619,35 @@ public:
 
 	void Construct(const FArguments& InArgs);
 
-public:
 	/** Displays the dialog in a blocking fashion */
 	EAppReturnType::Type ShowModal();
-
-	/** Gets the resulting asset path */
-	FString GetAssetPath();
-
-	/** FileName getter */
-	FString GetFileName();
-
-	bool GetExportAllResources() const;
-	bool GetGenerateConstantMaterialInstances() const;
+	
+	/** Get the object that contins all the user provided settings. It gets filled when the user interacts with the UI so it is always up to date. */
+	FBakingConfiguration GetCustomBakingConfiguration() const;
 
 protected:
 	void OnPathChange(const FString& NewPath);
 	FReply OnButtonClick(EAppReturnType::Type ButtonID);
+	
 	void OnNameChange(const FText& NewName, ETextCommit::Type CommitInfo);
-	void OnBoolParameterChanged(ECheckBoxState InCheckboxState);
-	void OnConstantMaterialInstancesBoolParameterChanged(ECheckBoxState InCheckboxState);
+	
+	void OnExportAllResourcesValueChanged(ECheckBoxState InCheckboxState);
+	void OnGenerateConstantMaterialInstancesValueChanged(ECheckBoxState InCheckboxState);
+	void OnRemoveRestrictedCharactersValueChanged(ECheckBoxState InCheckboxState);
+
+	void OnSkeletalMeshPrefixStringChange(const FText& NewPrefix, ETextCommit::Type CommitInfo);
+	void OnSkeletonPrefixStringChange(const FText& NewPrefix, ETextCommit::Type CommitInfo);
+	void OnPhysicsAssetPrefixStringChange(const FText& NewPrefix, ETextCommit::Type CommitInfo);
+	void OnTexturePrefixStringChange(const FText& NewPrefix, ETextCommit::Type CommitInfo);
+	void OnMaterialPrefixStringChange(const FText& NewPrefix, ETextCommit::Type CommitInfo);
+	void OnMaterialInstancePrefixStringChange(const FText& NewPrefix, ETextCommit::Type CommitInfo);
+	void OnMaterialDynamicInstancePrefixStringChange(const FText& NewPrefix, ETextCommit::Type CommitInfo);
+	void OnMaterialConstantInstancePrefixStringChange(const FText& NewPrefix, ETextCommit::Type CommitInfo);
+
 
 	EAppReturnType::Type UserResponse = EAppReturnType::Cancel; 
-	FText AssetPath;
-	FText FileName;
-	bool bExportAllResources = false;
-	bool bGenerateConstantMaterialInstances = false;
+	
+	FBakingConfiguration BakeConfiguration;
 };
 
 
@@ -1612,7 +1662,7 @@ void FCustomizableObjectEditorViewportClient::BakeInstance()
 	UCustomizableObjectInstance* Instance = CustomizableObjectEditorPtr.Pin()->GetPreviewInstance();
 	if (!Instance)
 	{
-		UE_LOG(LogMutable, Error, TEXT("No Mutable Customizable Object instance was found in the current editor."));
+		UE_LOGF(LogMutable, Error, "No Mutable Customizable Object instance was found in the current editor.");
 		return;
 	}
 	
@@ -1620,7 +1670,7 @@ void FCustomizableObjectEditorViewportClient::BakeInstance()
 	TObjectPtr<UCustomizableObject> InstanceToBakeCO = Instance->GetCustomizableObject();
 	if (!InstanceToBakeCO)
 	{
-		UE_LOG(LogMutable, Error, TEXT("The Customizable Object instance provided for the baking does not have a Customizable Object set."));
+		UE_LOGF(LogMutable, Error, "The Customizable Object instance provided for the baking does not have a Customizable Object set.");
 		return;
 	}
 
@@ -1641,7 +1691,7 @@ void FCustomizableObjectEditorViewportClient::OnCOForBakingCompilationEnd(const 
 {
 	if (InCompileCallbackParams.bRequestFailed || InCompileCallbackParams.bErrors)
 	{
-		UE_LOG(LogMutable, Warning ,TEXT("The Customizable Object failed the compilation. Skipping instance baking"));
+		UE_LOGF(LogMutable, Warning , "The Customizable Object failed the compilation. Skipping instance baking");
 		return;
 	}
 	
@@ -1660,7 +1710,7 @@ void FCustomizableObjectEditorViewportClient::OnInstanceForBakingUpdate(const FU
 	// Early exit if update result is not success
 	if (!UCustomizableObjectSystem::IsUpdateResultValid(Result.UpdateResult))
 	{
-		UE_LOG(LogMutable, Warning ,TEXT("Instance finished update with an error state : %s. Skipping instance baking"), *UEnum::GetValueAsString(Result.UpdateResult));
+		UE_LOGF(LogMutable, Warning , "Instance finished update with an error state : %ls. Skipping instance baking", *UEnum::GetValueAsString(Result.UpdateResult));
 		BakeTempInstance = nullptr;
 		return;
 	}
@@ -1679,20 +1729,10 @@ void FCustomizableObjectEditorViewportClient::OnInstanceForBakingUpdate(const FU
 	
 		if (FolderDlg->ShowModal() != EAppReturnType::Cancel)
 		{
-			FBakingConfiguration Configuration;
-			Configuration.OutputFilesBaseName = FolderDlg->GetFileName();
-			Configuration.OutputPath = FolderDlg->GetAssetPath();
-			Configuration.bExportAllResourcesOnBake = FolderDlg->GetExportAllResources();
-			Configuration.bGenerateConstantMaterialInstancesOnBake = FolderDlg->GetGenerateConstantMaterialInstances();
-
-			// TODO: UE-266716 Add a way to setup the prefixes from the editor dialog
-		
-			TMap<UPackage*, EPackageSaveResolutionType> SavedPackages;
 			BakeCustomizableObjectInstance(
 				*BakeTempInstance,
-				Configuration,
-				false,
-				SavedPackages);
+				FolderDlg->GetCustomBakingConfiguration(),
+				false);
 		}
 	
 		BakeTempInstance = nullptr;
@@ -1721,14 +1761,12 @@ void FCustomizableObjectEditorViewportClient::ShowInstanceGeometryInformation(FC
 		if (SkeletalMeshComponent && SkeletalMeshComponent->GetSkinnedAsset())
 		{
 			const FSkeletalMeshRenderData* MeshRes = SkeletalMeshComponent->GetSkinnedAsset()->GetResourceForRendering();
-			int32 NumTriangles;
-			int32 NumVertices;
 			int32 NumLODLevel = MeshRes->LODRenderData.Num();
 
 			for (int32 i = 0; i < NumLODLevel; ++i)
 			{
-				NumTriangles = 0;
-				NumVertices = 0;
+				int32 NumTriangles = 0;
+				int32 NumVertices = 0;
 				const FSkeletalMeshLODRenderData& lodModel = MeshRes->LODRenderData[i];
 				for (int32 j = 0; j < lodModel.RenderSections.Num(); ++j)
 				{
@@ -2112,17 +2150,13 @@ FText FCustomizableObjectEditorViewportClient::GetMeshInfoText() const
 			continue;
 		}
 
-		// Draw stats about the mesh
-		int32 NumBonesInUse;
-		int32 NumBonesMappedToVerts;
-		int32 NumSectionsInUse;
-
 		const int32 LODIndex = FMath::Clamp(PreviewMeshComponent->GetPredictedLODLevel(), 0, SkelMeshResource->LODRenderData.Num() - 1);
 		FSkeletalMeshLODRenderData& LODData = SkelMeshResource->LODRenderData[LODIndex];
 
-		NumBonesInUse = LODData.RequiredBones.Num();
-		NumBonesMappedToVerts = LODData.ActiveBoneIndices.Num();
-		NumSectionsInUse = LODData.RenderSections.Num();
+		// Draw stats about the mesh
+		const int32 NumBonesInUse = LODData.RequiredBones.Num();
+		const int32 NumBonesMappedToVerts = LODData.ActiveBoneIndices.Num();
+		const int32 NumSectionsInUse = LODData.RenderSections.Num();
 
 		// Calculate polys based on non clothing sections so we don't duplicate the counts.
 		uint32 NumTotalTriangles = 0;
@@ -2365,18 +2399,18 @@ void FCustomizableObjectEditorViewportClient::SetWidgetType(EWidgetType Type)
 //////////////////////////////////////////////////
 void SMutableSelectFolderDlg::Construct(const FArguments& InArgs)
 {
-	AssetPath = FText::FromString(FPackageName::GetLongPackagePath(InArgs._DefaultAssetPath.ToString()));
-	FileName = InArgs._DefaultFileName;
-
-	bExportAllResources = false;
-
-	if (AssetPath.IsEmpty())
+	// Output Path handling
+	BakeConfiguration.OutputPath = FPackageName::GetLongPackagePath(InArgs._DefaultAssetPath.ToString());
+	if (BakeConfiguration.OutputPath.IsEmpty())
 	{
-		AssetPath = FText::FromString(TEXT("/Game"));
+		BakeConfiguration.OutputPath = TEXT("/Game");
 	}
+	
+	// File name
+	BakeConfiguration.OutputFilesBaseName = InArgs._DefaultFileName.ToString();
 
 	FPathPickerConfig PathPickerConfig;
-	PathPickerConfig.DefaultPath = AssetPath.ToString();
+	PathPickerConfig.DefaultPath = BakeConfiguration.OutputPath;
 	PathPickerConfig.OnPathSelected = FOnPathSelected::CreateSP(this, &SMutableSelectFolderDlg::OnPathChange);
 	PathPickerConfig.bAddDefaultPath = true;
 
@@ -2387,102 +2421,363 @@ void SMutableSelectFolderDlg::Construct(const FArguments& InArgs)
 		.SupportsMinimize(false)
 		.SupportsMaximize(false)
 		//.SizingRule( ESizingRule::Autosized )
-		.ClientSize(FVector2D(450, 450))
+		.ClientSize(FVector2D(450, 700))
 		[
 			SNew(SVerticalBox)
 
 			+ SVerticalBox::Slot() // Add user input block
-		.Padding(2)
-		[
-			SNew(SBorder)
-			.BorderImage(UE_MUTABLE_GET_BRUSH("ToolPanel.GroupBorder"))
-		[
-			SNew(SVerticalBox)
+			.Padding(2)
+			[
+				SNew(SBorder)
+				.BorderImage(UE_MUTABLE_GET_BRUSH("ToolPanel.GroupBorder"))
+				[
+					SNew(SVerticalBox)
+
+					+ SVerticalBox::Slot()
+					.AutoHeight()
+					[
+						SNew(STextBlock)
+						.Text(LOCTEXT("SelectPath", "Select Path"))
+						.Font(FSlateFontInfo(FCoreStyle::GetDefaultFont(), 14, "Regular"))
+					]
+
+					+ SVerticalBox::Slot()
+					.FillHeight(1)
+					.Padding(3)
+					[
+						ContentBrowserModule.Get().CreatePathPicker(PathPickerConfig)
+					]
+
+					// FileName
+					+ SVerticalBox::Slot()
+					.AutoHeight()
+					[
+						SNew(SHorizontalBox)
+
+						+ SHorizontalBox::Slot()
+						[
+							SNew(STextBlock)
+							.Text(LOCTEXT("FileName", "File Name"))
+							.Font(FSlateFontInfo(FCoreStyle::GetDefaultFont(), 14, "Regular"))
+						]
+
+						+ SHorizontalBox::Slot()
+						[
+							SNew(SEditableTextBox)
+							.Text(InArgs._DefaultFileName)
+							.OnTextCommitted(this, &SMutableSelectFolderDlg::OnNameChange)
+							.MinDesiredWidth(250)
+						]
+					]
+				]
+			]
 
 			+ SVerticalBox::Slot()
-		.AutoHeight()
-		[
-			SNew(STextBlock)
-			.Text(LOCTEXT("SelectPath", "Select Path"))
-			.Font(FSlateFontInfo(FCoreStyle::GetDefaultFont(), 14, "Regular"))
-		]
-
-	+ SVerticalBox::Slot()
-		.FillHeight(1)
-		.Padding(3)
-		[
-			ContentBrowserModule.Get().CreatePathPicker(PathPickerConfig)
-		]
-
-	+ SVerticalBox::Slot()
-		.AutoHeight()
-		[
-			SNew(STextBlock)
-			.Text(LOCTEXT("FileName", "File Name"))
-			.Font(FSlateFontInfo(FCoreStyle::GetDefaultFont(), 14, "Regular"))
-		]
-
-	+ SVerticalBox::Slot()
-		.AutoHeight()
-		[
-			SNew(SEditableTextBox)
-			.Text(InArgs._DefaultFileName)
-			.OnTextCommitted(this, &SMutableSelectFolderDlg::OnNameChange)
-			.MinDesiredWidth(250)
-		]
-
-		]
-		]
-
-	+ SVerticalBox::Slot()
-		.AutoHeight()
-		[
-			SNew(SHorizontalBox)
-			+ SHorizontalBox::Slot()
-			.AutoWidth()
-			.HAlign(HAlign_Left)
+			.Padding(2)
+			.AutoHeight()
 			[
-				SNew(STextBlock)
-				.Text(LOCTEXT("ExportAllUsedResources", "Export all used resources  "))
-				.Font(FSlateFontInfo(FCoreStyle::GetDefaultFont(), 12, "Regular"))
-				.ToolTipText(LOCTEXT("Export all used Resources", "All the resources used by the object will be baked/stored in the target folder. Otherwise, only the assets that Mutable modifies will be baked/stored."))
-			]
-			+ SHorizontalBox::Slot()
-			.HAlign(HAlign_Left)
-			.AutoWidth()
-			[
-				SNew(SCheckBox)
-				.ToolTipText(LOCTEXT("ExportAllResources", "Export all resources"))
-				.HAlign(HAlign_Right)
-				.IsChecked(bExportAllResources ? ECheckBoxState::Checked : ECheckBoxState::Unchecked)
-				.OnCheckStateChanged(this, &SMutableSelectFolderDlg::OnBoolParameterChanged)
-			]
-		]
+				SNew(SExpandableArea)
+				.InitiallyCollapsed(false)
+				.AreaTitle(LOCTEXT("FilePrefixSettingsTitle", "File Prefix Settings"))
+				.AreaTitleFont(FSlateFontInfo(FCoreStyle::GetDefaultFont(), 12, "Regular"))
+				.BodyContent()
+				[
+					SNew(SVerticalBox)
+					
+					// SKM 
+					+ SVerticalBox::Slot()
+					.AutoHeight()
+					.Padding(2)
+					[
+						SNew(SHorizontalBox)
 
-	+ SVerticalBox::Slot()
-		.AutoHeight()
-		[
-			SNew(SHorizontalBox)
-			+ SHorizontalBox::Slot()
-			.AutoWidth()
-			.HAlign(HAlign_Left)
-			[
-				SNew(STextBlock)
-				.Text(LOCTEXT("GenerateConstantMaterialInstances", "Generate Constant Material Instances  "))
-				.Font(FSlateFontInfo(FCoreStyle::GetDefaultFont(), 12, "Regular"))
-				.ToolTipText(LOCTEXT("Generate Constant Material Instances", "All the material instances in the baked skeletal meshes will be constant instead of dynamic. They cannot be changed at runtime but they are lighter and required for UEFN."))
+						+ SHorizontalBox::Slot()
+						.VAlign(VAlign_Center)
+						[
+							SNew(STextBlock)
+							.Text(LOCTEXT("SkeletalMeshPrefix", "Skeletal Mesh"))
+						]
+
+						+ SHorizontalBox::Slot()
+						.VAlign(VAlign_Center)
+						[
+							SNew(SEditableTextBox)
+							.Text(FText::FromString(BakeConfiguration.SkeletalMeshAssetPrefix))
+							.OnTextCommitted(this, &SMutableSelectFolderDlg::OnSkeletalMeshPrefixStringChange)
+							.MinDesiredWidth(20)
+						]
+					]
+
+
+					// Skeleton 
+					+ SVerticalBox::Slot()
+					.AutoHeight()
+					.Padding(2)
+					[
+						SNew(SHorizontalBox)
+
+						+ SHorizontalBox::Slot()
+						.VAlign(VAlign_Center)
+						[
+							SNew(STextBlock)
+							.Text(LOCTEXT("SkeletonPrefix", "Skeleton"))
+						]
+
+						+ SHorizontalBox::Slot()
+						.VAlign(VAlign_Center)
+						[
+							SNew(SEditableTextBox)
+							.Text(FText::FromString(BakeConfiguration.SkeletonAssetPrefix))
+							.OnTextCommitted(this, &SMutableSelectFolderDlg::OnSkeletonPrefixStringChange)
+							.MinDesiredWidth(20)
+						]
+					]
+
+					// Physics asset 
+					+ SVerticalBox::Slot()
+					.AutoHeight()
+					.Padding(2)
+					[
+						SNew(SHorizontalBox)
+
+						+ SHorizontalBox::Slot()
+						.VAlign(VAlign_Center)
+						[
+							SNew(STextBlock)
+							.Text(LOCTEXT("PhysicsAssetPrefix", "Physics Asset"))
+						]
+
+						+ SHorizontalBox::Slot()
+						.VAlign(VAlign_Center)
+						[
+							SNew(SEditableTextBox)
+							.Text(FText::FromString(BakeConfiguration.PhysicsAssetPrefix))
+							.OnTextCommitted(this, &SMutableSelectFolderDlg::OnPhysicsAssetPrefixStringChange)
+							.MinDesiredWidth(20)
+						]
+					]
+
+					// Texture
+					+ SVerticalBox::Slot()
+					.AutoHeight()
+					.Padding(2)
+					[
+						SNew(SHorizontalBox)
+
+						+ SHorizontalBox::Slot()
+						.VAlign(VAlign_Center)
+						[
+							SNew(STextBlock)
+							.Text(LOCTEXT("TexturePrefix", "Texture"))
+						]
+
+						+ SHorizontalBox::Slot()
+						.VAlign(VAlign_Center)
+						[
+							SNew(SEditableTextBox)
+							.Text(FText::FromString(BakeConfiguration.TextureAssetPrefix))
+							.OnTextCommitted(this, &SMutableSelectFolderDlg::OnTexturePrefixStringChange)
+							.MinDesiredWidth(20)
+						]
+					]
+
+					// Material
+					+ SVerticalBox::Slot()
+					.AutoHeight()
+					.Padding(2)
+					[
+						SNew(SHorizontalBox)
+
+						+ SHorizontalBox::Slot()
+						.VAlign(VAlign_Center)
+						[
+							SNew(STextBlock)
+							.Text(LOCTEXT("MaterialPrefix", "Material"))
+						]
+
+						+ SHorizontalBox::Slot()
+						.VAlign(VAlign_Center)
+						[
+							SNew(SEditableTextBox)
+							.Text(FText::FromString(BakeConfiguration.MaterialAssetPrefix))
+							.OnTextCommitted(this, &SMutableSelectFolderDlg::OnMaterialPrefixStringChange)
+							.MinDesiredWidth(20)
+						]
+					]
+
+					// Material Instance
+					+ SVerticalBox::Slot()
+					.AutoHeight()
+					.Padding(2)
+					[
+						SNew(SHorizontalBox)
+
+						+ SHorizontalBox::Slot()
+						.VAlign(VAlign_Center)
+						[
+							SNew(STextBlock)
+							.Text(LOCTEXT("MaterialInstancePrefix", "Material Instance"))
+						]
+
+						+ SHorizontalBox::Slot()
+						.VAlign(VAlign_Center)
+						[
+							SNew(SEditableTextBox)
+							.Text(FText::FromString(BakeConfiguration.MaterialInstanceAssetPrefix))
+							.OnTextCommitted(this, &SMutableSelectFolderDlg::OnMaterialInstancePrefixStringChange)
+							.MinDesiredWidth(20)
+						]
+					]
+
+					// Material Dynamic Instance
+					+ SVerticalBox::Slot()
+					.AutoHeight()
+					.Padding(2)
+					[
+						SNew(SHorizontalBox)
+
+						+ SHorizontalBox::Slot()
+						.VAlign(VAlign_Center)
+						[
+							SNew(STextBlock)
+							.Text(LOCTEXT("MaterialDynamicInstance", "Material Dynamic Instance"))
+						]
+
+						+ SHorizontalBox::Slot()
+						.VAlign(VAlign_Center)
+						[
+							SNew(SEditableTextBox)
+							.Text(FText::FromString(BakeConfiguration.MaterialDynamicInstanceAssetPrefix))
+							.OnTextCommitted(this, &SMutableSelectFolderDlg::OnMaterialDynamicInstancePrefixStringChange)
+							.MinDesiredWidth(20)
+						]
+					]
+
+					// Material Constant Instance
+					+ SVerticalBox::Slot()
+					.AutoHeight()
+					.Padding(2)
+					[
+						SNew(SHorizontalBox)
+
+						+ SHorizontalBox::Slot()
+						.VAlign(VAlign_Center)
+						[
+							SNew(STextBlock)
+							.Text(LOCTEXT("MaterialConstantInstancePrefix", "Material Constant Instance"))
+						]
+
+						+ SHorizontalBox::Slot()
+						.VAlign(VAlign_Center)
+						[
+							SNew(SEditableTextBox)
+							.Text(FText::FromString(BakeConfiguration.MaterialConstantInstanceAssetPrefix))
+							.OnTextCommitted(this, &SMutableSelectFolderDlg::OnMaterialConstantInstancePrefixStringChange)
+							.MinDesiredWidth(20)
+						]
+					]
+				]
 			]
-			+ SHorizontalBox::Slot()
-			.HAlign(HAlign_Left)
-			.AutoWidth()
+
+			+ SVerticalBox::Slot()
+			.Padding(2)
+			.AutoHeight()
 			[
-				SNew(SCheckBox)
-				.ToolTipText(LOCTEXT("GenerateConstantMaterialInstances_Checkbox", "Generate Constant Material Instances"))
-				.HAlign(HAlign_Right)
-				.IsChecked(bGenerateConstantMaterialInstances ? ECheckBoxState::Checked : ECheckBoxState::Unchecked)
-				.OnCheckStateChanged(this, &SMutableSelectFolderDlg::OnConstantMaterialInstancesBoolParameterChanged)
+				SNew(SExpandableArea)
+				.AreaTitle(LOCTEXT("OtherSettingsTitle", "Other Settings"))
+				.AreaTitleFont(FSlateFontInfo(FCoreStyle::GetDefaultFont(), 12, "Regular"))
+				.BodyContent()
+				[
+					SNew(SVerticalBox)
+
+					+ SVerticalBox::Slot()
+					.AutoHeight()
+					.Padding(2)
+					[
+						SNew(SHorizontalBox)
+						
+						+ SHorizontalBox::Slot()
+						.AutoWidth()
+						.HAlign(HAlign_Left)
+						.VAlign(VAlign_Center)
+						[
+							SNew(STextBlock)
+							.Text(LOCTEXT("ExportAllUsedResources", "Export all used resources  "))
+							.ToolTipText(LOCTEXT("Export all used Resources", "All the resources used by the object will be baked/stored in the target folder. Otherwise, only the assets that Mutable modifies will be baked/stored."))
+						]
+						
+						+ SHorizontalBox::Slot()
+						.HAlign(HAlign_Left)
+						.VAlign(VAlign_Center)
+						.AutoWidth()
+						[
+							SNew(SCheckBox)
+							.ToolTipText(LOCTEXT("ExportAllResources", "Export all resources"))
+							.HAlign(HAlign_Right)
+							.IsChecked(BakeConfiguration.bExportAllResourcesOnBake ? ECheckBoxState::Checked : ECheckBoxState::Unchecked)
+							.OnCheckStateChanged(this, &SMutableSelectFolderDlg::OnExportAllResourcesValueChanged)
+						]
+					]
+				
+					+ SVerticalBox::Slot()
+					.AutoHeight()
+					.Padding(2)
+					[
+						SNew(SHorizontalBox)
+						
+						+ SHorizontalBox::Slot()
+						.AutoWidth()
+						.HAlign(HAlign_Left)
+						.VAlign(VAlign_Center)
+						[
+							SNew(STextBlock)
+							.Text(LOCTEXT("GenerateConstantMaterialInstances", "Generate Constant Material Instances  "))
+							.ToolTipText(LOCTEXT("Generate Constant Material Instances", "All the material instances in the baked skeletal meshes will be constant instead of dynamic. They cannot be changed at runtime but they are lighter and required for UEFN."))
+						]
+						
+						+ SHorizontalBox::Slot()
+						.HAlign(HAlign_Left)
+						.VAlign(VAlign_Center)
+						.AutoWidth()
+						[
+							SNew(SCheckBox)
+							.ToolTipText(LOCTEXT("GenerateConstantMaterialInstances_Checkbox", "Generate Constant Material Instances"))
+							.HAlign(HAlign_Right)
+							.IsChecked(BakeConfiguration.bGenerateConstantMaterialInstancesOnBake ? ECheckBoxState::Checked : ECheckBoxState::Unchecked)
+							.OnCheckStateChanged(this, &SMutableSelectFolderDlg::OnGenerateConstantMaterialInstancesValueChanged)
+						]
+					]
+
+					+ SVerticalBox::Slot()
+					.AutoHeight()
+					.Padding(2)
+					[
+						SNew(SHorizontalBox)
+
+						+ SHorizontalBox::Slot()
+						.AutoWidth()
+						.HAlign(HAlign_Left)
+						.VAlign(VAlign_Center)
+						[
+							SNew(STextBlock)
+							.Text(LOCTEXT("RemoveRestrictedCharacters", "Remove Restricted Characters  "))
+							.ToolTipText(LOCTEXT("RemoveRestrictedCharacters_Tooltip", "Replaces invalid characters in the final composed resource names with '_'."))
+						]
+
+						+ SHorizontalBox::Slot()
+						.HAlign(HAlign_Left)
+						.VAlign(VAlign_Center)
+						.AutoWidth()
+						[
+							SNew(SCheckBox)
+							.ToolTipText(LOCTEXT("RemoveRestrictedCharacters_Checkbox", "Remove Restricted Characters"))
+							.HAlign(HAlign_Right)
+							.IsChecked(BakeConfiguration.bReplaceRestrictedCharacters ? ECheckBoxState::Checked : ECheckBoxState::Unchecked)
+							.OnCheckStateChanged(this, &SMutableSelectFolderDlg::OnRemoveRestrictedCharactersValueChanged)
+						]
+					]
+				]
 			]
-		]
 
 	+ SVerticalBox::Slot()
 		.AutoHeight()
@@ -2491,32 +2786,34 @@ void SMutableSelectFolderDlg::Construct(const FArguments& InArgs)
 		[
 			SNew(SUniformGridPanel)
 			.SlotPadding(UE_MUTABLE_GET_MARGIN("StandardDialog.SlotPadding"))
-		.MinDesiredSlotWidth(UE_MUTABLE_GET_FLOAT("StandardDialog.MinDesiredSlotWidth"))
-		.MinDesiredSlotHeight(UE_MUTABLE_GET_FLOAT("StandardDialog.MinDesiredSlotHeight"))
-		+ SUniformGridPanel::Slot(0, 0)
-		[
-			SNew(SButton)
-			.HAlign(HAlign_Center)
-		.ContentPadding(UE_MUTABLE_GET_MARGIN("StandardDialog.ContentPadding"))
-		.Text(LOCTEXT("OK", "OK"))
-		.OnClicked(this, &SMutableSelectFolderDlg::OnButtonClick, EAppReturnType::Ok)
+			.MinDesiredSlotWidth(UE_MUTABLE_GET_FLOAT("StandardDialog.MinDesiredSlotWidth"))
+			.MinDesiredSlotHeight(UE_MUTABLE_GET_FLOAT("StandardDialog.MinDesiredSlotHeight"))
+			+ SUniformGridPanel::Slot(0, 0)
+			[
+				SNew(SButton)
+				.HAlign(HAlign_Center)
+				.ContentPadding(UE_MUTABLE_GET_MARGIN("StandardDialog.ContentPadding"))
+				.Text(LOCTEXT("OK", "OK"))
+				.OnClicked(this, &SMutableSelectFolderDlg::OnButtonClick, EAppReturnType::Ok)
+			]
+			+ SUniformGridPanel::Slot(1, 0)
+			[
+				SNew(SButton)
+				.HAlign(HAlign_Center)
+				.ContentPadding(UE_MUTABLE_GET_MARGIN("StandardDialog.ContentPadding"))
+				.Text(LOCTEXT("Cancel", "Cancel"))
+				.OnClicked(this, &SMutableSelectFolderDlg::OnButtonClick, EAppReturnType::Cancel)
+			]
 		]
-	+ SUniformGridPanel::Slot(1, 0)
-		[
-			SNew(SButton)
-			.HAlign(HAlign_Center)
-		.ContentPadding(UE_MUTABLE_GET_MARGIN("StandardDialog.ContentPadding"))
-		.Text(LOCTEXT("Cancel", "Cancel"))
-		.OnClicked(this, &SMutableSelectFolderDlg::OnButtonClick, EAppReturnType::Cancel)
-		]
-		]
-		]);
+	]);
 }
+
 
 void SMutableSelectFolderDlg::OnPathChange(const FString& NewPath)
 {
-	AssetPath = FText::FromString(NewPath);
+	BakeConfiguration.OutputPath = NewPath;
 }
+
 
 FReply SMutableSelectFolderDlg::OnButtonClick(EAppReturnType::Type ButtonID)
 {
@@ -2530,20 +2827,74 @@ FReply SMutableSelectFolderDlg::OnButtonClick(EAppReturnType::Type ButtonID)
 
 void SMutableSelectFolderDlg::OnNameChange(const FText& NewName, ETextCommit::Type CommitInfo)
 {
-	FileName = NewName;
+	BakeConfiguration.OutputFilesBaseName = NewName.ToString();
 }
 
 
-void SMutableSelectFolderDlg::OnBoolParameterChanged(ECheckBoxState InCheckboxState)
+void SMutableSelectFolderDlg::OnExportAllResourcesValueChanged(ECheckBoxState InCheckboxState)
 {
-	bExportAllResources = InCheckboxState == ECheckBoxState::Checked;
+	BakeConfiguration.bExportAllResourcesOnBake = InCheckboxState == ECheckBoxState::Checked;
 }
 
 
-void SMutableSelectFolderDlg::OnConstantMaterialInstancesBoolParameterChanged(ECheckBoxState InCheckboxState)
+void SMutableSelectFolderDlg::OnGenerateConstantMaterialInstancesValueChanged(ECheckBoxState InCheckboxState)
 {
-	bGenerateConstantMaterialInstances = InCheckboxState == ECheckBoxState::Checked;
+	BakeConfiguration.bGenerateConstantMaterialInstancesOnBake = InCheckboxState == ECheckBoxState::Checked;
 }
+
+
+void SMutableSelectFolderDlg::OnRemoveRestrictedCharactersValueChanged(ECheckBoxState InCheckboxState)
+{
+	BakeConfiguration.bReplaceRestrictedCharacters = InCheckboxState == ECheckBoxState::Checked;
+}
+
+
+void SMutableSelectFolderDlg::OnSkeletalMeshPrefixStringChange(const FText& NewPrefix, ETextCommit::Type CommitInfo)
+{
+	BakeConfiguration.SkeletalMeshAssetPrefix = NewPrefix.ToString();
+}
+
+
+void SMutableSelectFolderDlg::OnSkeletonPrefixStringChange(const FText& NewPrefix, ETextCommit::Type CommitInfo)
+{
+	BakeConfiguration.SkeletonAssetPrefix = NewPrefix.ToString();
+}
+
+
+void SMutableSelectFolderDlg::OnPhysicsAssetPrefixStringChange(const FText& NewPrefix, ETextCommit::Type CommitInfo)
+{
+	BakeConfiguration.PhysicsAssetPrefix = NewPrefix.ToString();
+}
+
+
+void SMutableSelectFolderDlg::OnTexturePrefixStringChange(const FText& NewPrefix, ETextCommit::Type CommitInfo)
+{
+	BakeConfiguration.TextureAssetPrefix = NewPrefix.ToString();
+}	
+
+
+void SMutableSelectFolderDlg::OnMaterialPrefixStringChange(const FText& NewPrefix, ETextCommit::Type CommitInfo)
+{
+	BakeConfiguration.MaterialAssetPrefix = NewPrefix.ToString();
+}	
+
+
+void SMutableSelectFolderDlg::OnMaterialInstancePrefixStringChange(const FText& NewPrefix, ETextCommit::Type CommitInfo)
+{
+	BakeConfiguration.MaterialInstanceAssetPrefix = NewPrefix.ToString();
+}	
+
+
+void SMutableSelectFolderDlg::OnMaterialDynamicInstancePrefixStringChange(const FText& NewPrefix, ETextCommit::Type CommitInfo)
+{
+	BakeConfiguration.MaterialDynamicInstanceAssetPrefix = NewPrefix.ToString();
+}	
+	
+
+void SMutableSelectFolderDlg::OnMaterialConstantInstancePrefixStringChange(const FText& NewPrefix, ETextCommit::Type CommitInfo)
+{
+	BakeConfiguration.MaterialConstantInstanceAssetPrefix = NewPrefix.ToString();
+}	
 
 
 EAppReturnType::Type SMutableSelectFolderDlg::ShowModal()
@@ -2552,27 +2903,10 @@ EAppReturnType::Type SMutableSelectFolderDlg::ShowModal()
 	return UserResponse;
 }
 
-FString SMutableSelectFolderDlg::GetAssetPath()
+
+FBakingConfiguration SMutableSelectFolderDlg::GetCustomBakingConfiguration() const
 {
-	return AssetPath.ToString();
-}
-
-
-FString SMutableSelectFolderDlg::GetFileName()
-{
-	return FileName.ToString();
-}
-
-
-bool SMutableSelectFolderDlg::GetExportAllResources() const
-{
-	return bExportAllResources;
-}
-
-
-bool SMutableSelectFolderDlg::GetGenerateConstantMaterialInstances() const
-{
-	return bGenerateConstantMaterialInstances;
+	return BakeConfiguration;
 }
 
 #undef LOCTEXT_NAMESPACE 

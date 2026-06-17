@@ -10,18 +10,39 @@
 
 void SCustomizableObjectNodePin::Construct(const FArguments& InArgs, UEdGraphPin* InGraphPinObj)
 {
-	SGraphPin::Construct(SGraphPin::FArguments(), InGraphPinObj);
+	const SGraphPin::FArguments SGraphPinArguments = SGraphPin::FArguments();
+	SGraphPin::Construct(SGraphPinArguments, InGraphPinObj);
+
+	// Snippet from SGraphPin::Construct(SGraphPin::FArguments(), InGraphPinObj); of the creation and setup of the ValueWidget
+	// Since the base class does no longer support having an editable text box for the outputs of the node we do create our own
+	if (InGraphPinObj->Direction == EEdGraphPinDirection::EGPD_Output)
+	{
+		ValueWidget = GetDefaultValueWidget();
+
+		if (ValueWidget != SNullWidget::NullWidget)
+		{
+			TSharedPtr<SBox> ValueBox;
+			LabelAndValue->AddSlot()
+				.Padding(FMargin(SGraphPinArguments._SideToSideMargin, 0.0f, 0, 0.0f))
+				.VAlign(VAlign_Center)
+				[
+					SAssignNew(ValueBox, SBox)
+					.Padding(0.0f)
+					[
+						ValueWidget.ToSharedRef()
+					]
+				];
+
+			if (!DoesWidgetHandleSettingEditingEnabled())
+			{
+				ValueBox->SetEnabled(TAttribute<bool>(this, &SGraphPin::IsEditingEnabled));
+			}
+		}
+	}
 
 	// Cache pin icons.
 	PassThroughImageConnected = UE_MUTABLE_GET_BRUSH(TEXT("Graph.ExecPin.Connected"));
 	PassThroughImageDisconnected = UE_MUTABLE_GET_BRUSH(TEXT("Graph.ExecPin.Disconnected"));
-
-	// Hide pin Icon and Label
-	if (InGraphPinObj->bNotConnectable)
-	{
-		SetShowLabel(false);
-		PinImage->SetVisibility(EVisibility::Collapsed);
-	}
 }
 
 
@@ -33,10 +54,23 @@ TSharedRef<SWidget> SCustomizableObjectNodePin::GetDefaultValueWidget()
 		UCustomizableObjectNode* Node = CastChecked<UCustomizableObjectNode>(GetPinObj()->GetOwningNode());
 		if (Node && Node->CanRenamePin(*GraphPin))
 		{
-			return SNew(SEditableTextBox)
-				.Text(this, &SCustomizableObjectNodePin::GetNodeStringValue)
-				.OnTextCommitted(this, &SCustomizableObjectNodePin::OnTextCommited)
-				.Visibility(this, &SCustomizableObjectNodePin::GetWidgetVisibility);
+			switch (Node->GetEditablePinNameVisibilityPolicy(*GraphPin))
+			{
+			case EEditablePinNameBoxVisibilityPolicy::ALWAYS_VISIBLE:
+				{
+					return SNew(SEditableTextBox)
+						.Text(this, &SCustomizableObjectNodePin::GetNodeStringValue)
+						.OnTextCommitted(this, &SCustomizableObjectNodePin::OnTextCommited)
+						.Visibility(EVisibility::Visible);
+				}
+			case EEditablePinNameBoxVisibilityPolicy::HIDE_IF_LINKED:
+				{
+					return SNew(SEditableTextBox)
+						.Text(this, &SCustomizableObjectNodePin::GetNodeStringValue)
+						.OnTextCommitted(this, &SCustomizableObjectNodePin::OnTextCommited)
+						.Visibility(this, &SCustomizableObjectNodePin::GetHideIfLinkedWidgetVisibility);
+				}
+			}
 		}	
 	}
 
@@ -46,27 +80,16 @@ TSharedRef<SWidget> SCustomizableObjectNodePin::GetDefaultValueWidget()
 
 const FSlateBrush* SCustomizableObjectNodePin::GetPinIcon() const
 {
-	UEdGraphPin* GraphPin = GetPinObj();
-	if (GraphPin && !GraphPin->IsPendingKill())
+	if (UEdGraphSchema_CustomizableObject::IsPassthrough(GraphPinObj->PinType.PinCategory))
 	{
-		UCustomizableObjectNode* Node = CastChecked<UCustomizableObjectNode>(GetPinObj()->GetOwningNode());
-		if (Node)
-		{
-			if (Node->IsPassthrough(*GraphPin))
-			{
-				if (GraphPinObj->LinkedTo.IsEmpty())
-				{
-					return PassThroughImageDisconnected;
-				}
-				else
-				{
-					return PassThroughImageConnected;
-				}
-			}
-		}
+		return GraphPinObj->LinkedTo.Num() ?
+			PassThroughImageConnected :
+			PassThroughImageDisconnected;
 	}
-	
-	return SGraphPin::GetPinIcon();
+	else
+	{
+		return SGraphPin::GetPinIcon();
+	}
 }
 
 
@@ -132,7 +155,7 @@ void SCustomizableObjectNodePin::OnTextCommited(const FText& InValue, ETextCommi
 }
 
 
-EVisibility SCustomizableObjectNodePin::GetWidgetVisibility() const
+EVisibility SCustomizableObjectNodePin::GetHideIfLinkedWidgetVisibility() const
 {
 	return GraphPinObj->LinkedTo.Num() ? EVisibility::Collapsed : EVisibility::Visible;
 }

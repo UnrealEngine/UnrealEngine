@@ -51,7 +51,6 @@ namespace UE::IoStoreInsights
 						[
 							SNew(SProgressBar)
 								.Percent(Item->CountAsPctNormalized)
-								.RefreshRate(0)
 								.BorderPadding(FVector2D(4, 4))
 								.BarFillStyle(EProgressBarFillStyle::Scale)
 								.BackgroundImage(FAppStyle::Get().GetBrush("NoBrush"))

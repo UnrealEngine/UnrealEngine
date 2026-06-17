@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 import { ContextualLogger } from 'common/logger';
-import { AlreadyIntegrated, Blockage, Branch, BranchArg, branchesMatch } from './branch-interfaces';
+import { AlreadyIntegrated, Blockage, Branch, BranchArg, branchesMatch, ExclusiveLockInfo } from './branch-interfaces';
 import { ChangeInfo, ForcedCl, resolveBranchArg } from './branch-interfaces';
 import { ConflictStatusFields } from './status-types';
 import { PersistentConflict, PersistentConflictToString, Resolution } from './conflict-interfaces';
@@ -26,6 +26,27 @@ function conflictMatchesByChangeCl(conflict: PersistentConflict, changeCl: numbe
 }
 
 
+const MAX_SNAPSHOT_ENTRIES = 500
+
+function buildDetailsSnapshot(blockage: Blockage): { snapshot: string[], truncated: boolean } {
+	let entries: string[]
+	if (blockage.failure.kind === 'Merge conflict' && blockage.failure.details) {
+		entries = blockage.failure.details.split('\n').map(s => s.trim()).filter(Boolean).sort()
+	}
+	else if (blockage.failure.kind === 'Exclusive check-out') {
+		const lockInfo = blockage.failure.additionalInfo as ExclusiveLockInfo | undefined
+		entries = (lockInfo?.exclusiveFiles ?? [])
+			.map(f => `${f.user.toLowerCase()}:${f.depotPath}`)
+			.sort()
+	}
+	else {
+		// Syntax error and all other kinds: snapshot the description text for change detection
+		entries = blockage.failure.description ? [blockage.failure.description] : []
+	}
+	const truncated = entries.length > MAX_SNAPSHOT_ENTRIES
+	return { snapshot: entries.slice(0, MAX_SNAPSHOT_ENTRIES), truncated }
+}
+
 function makePersistentConflict(blockage: Blockage): PersistentConflict {
 	const sourceChange = blockage.change
 	const result: PersistentConflict = {
@@ -35,6 +56,7 @@ function makePersistentConflict(blockage: Blockage): PersistentConflict {
 		author: sourceChange.author,
 		owner: blockage.owner,
 		kind: blockage.failure.kind,
+		disableStompReason: blockage.failure.additionalInfo?.disableStompReason,
 		time: blockage.time,
 		nagCount: 0,
 		ugsIssue: -1
@@ -45,6 +67,14 @@ function makePersistentConflict(blockage: Blockage): PersistentConflict {
 
 		if (blockage.action.branch.stream) {
 			result.targetStream = blockage.action.branch.stream
+		}
+	}
+
+	const { snapshot, truncated } = buildDetailsSnapshot(blockage)
+	if (snapshot.length > 0) {
+		result.detailsSnapshot = snapshot
+		if (truncated) {
+			result.detailsSnapshotTruncated = true
 		}
 	}
 
@@ -188,6 +218,15 @@ export class Conflicts {
 			const conflict = this.conflicts[index]
 			if (conflictMatches(conflict, replacement.sourceCl, replacement.targetBranchName)) {
 
+				// Detect if failure circumstances changed before replacing
+				const oldConflict = conflict
+				const kindChanged = oldConflict.kind !== replacement.kind
+				// Only compare when both snapshots are present — avoids false positives after
+				// a service restart or BSON-shrink that cleared the persisted snapshot
+				const snapshotChanged = oldConflict.detailsSnapshot && replacement.detailsSnapshot
+					? JSON.stringify(oldConflict.detailsSnapshot) !== JSON.stringify(replacement.detailsSnapshot)
+					: false
+
 				// maintain certain fields case-by-case
 				const acknowledger = conflict.acknowledger
 				if (acknowledger) {
@@ -202,6 +241,10 @@ export class Conflicts {
 				this.persist()
 
 				this.eventTriggers.reportBlockage(blockage, false)
+
+				if (kindChanged || snapshotChanged) {
+					this.eventTriggers.reportBlockageStatusChanged({ previousConflict: oldConflict, newBlockage: blockage })
+				}
 				return
 			}
 		}
@@ -247,6 +290,10 @@ export class Conflicts {
 
 			if (!conflict.targetBranchName ) {
 				if (nodeCL < conflict.cl) {
+					remainingConflicts.push(conflict)
+					continue
+				}
+				else if (conflict.kind == 'Syntax error' && [...edges.values()].some(edgeBot => edgeBot.lastCl < conflict.cl)) {
 					remainingConflicts.push(conflict)
 					continue
 				}
@@ -339,11 +386,12 @@ export class Conflicts {
 		}
 	}
 
-	// If a forced CL is the same as a conflict CL, the conflict as skipped.
-	// Otherwise we'll notify that the branch has been forced to a CL
+	// If a forced CL is the same as a conflict CL, the conflict is skipped.
+	// Otherwise we'll notify that the branch has been forced to a CL, unless the
+	// caller flagged this as a skip (in which case the conflict was already gone).
 	onForcedLastCl(forced: ForcedCl) {
 		this.eventTriggers.reportForcedLastCl(forced)
-		if (!this.notifyConflictSkipped(forced)) {
+		if (!this.notifyConflictSkipped(forced) && !forced.isSkip) {
 			this.eventTriggers.reportNonSkipLastClChange(forced)
 		}
 	}
@@ -359,39 +407,63 @@ export class Conflicts {
 	}
 
 	private notifyConflictSkipped(forced: ForcedCl) {
-		if (forced.forcedCl <= forced.previousCl) {
-			return false
-		}
+		const isForward = forced.forcedCl > forced.previousCl
+		const isBackward = forced.forcedCl < forced.previousCl
 
 		const remainingConflicts: PersistentConflict[] = []
-		const unblocksToReport: PersistentConflict[] = []
+		const skippedToReport: PersistentConflict[] = []
+		const cancelledToReport: PersistentConflict[] = []
 
 		for (const conflict of this.conflicts) {
-			// If the forced CL is the same as our conflict CL, count this conflict as skipped
+			const onSameEdge = conflict.blockedBranchName === forced.sourceBranchUpperName &&
+				conflict.targetBranchName === forced.targetBranchUpperName
+			let resolution: Resolution = Resolution.DUNNO
+
 			if (conflict.cl === forced.forcedCl) {
-				conflict.resolvingAuthor = forced.culprit
-				conflict.resolution = Resolution.SKIPPED
+				resolution = Resolution.SKIPPED
 				conflict.resolvingReason = forced.reason
+				skippedToReport.push(conflict)
+			}
+			else if (onSameEdge) {
+				if (isForward && conflict.cl < forced.forcedCl) {
+					resolution = Resolution.CANCELLED
+					conflict.resolvingReason = 'Bot position was advanced past this CL'
+					cancelledToReport.push(conflict)
+				}
+				else if (isBackward && conflict.cl > forced.forcedCl) {
+					resolution = Resolution.CANCELLED
+					conflict.resolvingReason = 'Bot position was reset to an earlier CL'
+					cancelledToReport.push(conflict)
+				}
+			}
+			if (resolution != Resolution.DUNNO) {
+				conflict.resolvingAuthor = forced.culprit
+				conflict.resolution = resolution
 				setResolvedTimeAsNow(conflict)
-				unblocksToReport.push(conflict)
 			}
 			else {
 				remainingConflicts.push(conflict)
 			}
 		}
 
-		if (unblocksToReport.length === 0) {
+		if (skippedToReport.length === 0 && cancelledToReport.length === 0) {
 			return false
 		}
 
 		this.conflictLogger.debug(`notifyConflictSkipped -- ${forced.nodeOrEdgeName} @ CL# ${forced.forcedCl}`)
 		this.setConflicts(remainingConflicts)
 
-		for (const unblock of unblocksToReport) {
+		for (const unblock of skippedToReport) {
 			this.conflictLogger.info('Reporting unblocked (skipped) ' + unblock.cl)
 			this.reportUnblocked(unblock)
 		}
-		return true
+		for (const unblock of cancelledToReport) {
+			this.conflictLogger.info('Reporting unblocked (cancelled) ' + unblock.cl)
+			this.reportUnblocked(unblock)
+		}
+
+		// Only suppress reportNonSkipLastClChange when a conflict was explicitly skipped
+		return skippedToReport.length > 0
 	}
 
 	persist() {
@@ -424,6 +496,7 @@ export class Conflicts {
 			}
 
 			conflictObj.kind = conflict.kind
+			conflictObj.disableStompReason = conflict.disableStompReason
 			conflictObj.author = conflict.author
 			conflictObj.owner = conflict.owner
 

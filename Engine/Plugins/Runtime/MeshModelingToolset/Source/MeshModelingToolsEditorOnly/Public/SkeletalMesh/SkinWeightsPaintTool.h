@@ -3,12 +3,15 @@
 #pragma once
 
 #include "DynamicMeshBrushTool.h"
+#include "Curves/LinearColorRamp.h"
 #include "BaseTools/MeshSurfacePointMeshEditingTool.h"
 #include "MeshDescription.h"
 #include "DynamicMesh/DynamicVerticesOctree3.h"
 #include "BoneWeights.h"
 #include "DynamicSubmesh3.h"
 #include "GroupTopology.h"
+#include "ISkeletalMeshGeometryIsolationAwareTool.h"
+#include "IHotkeyHintProvider.h"
 #include "SkeletalMeshAttributes.h"
 #include "Misc/Optional.h"
 #include "Containers/Map.h"
@@ -19,6 +22,8 @@
 #include "TargetInterfaces/MeshTargetInterfaceTypes.h"
 #include "ToolMeshSelector.h"
 #include "ToolTargetManager.h"
+#include "Framework/Commands/Commands.h"
+
 
 #include "SkinWeightsPaintTool.generated.h"
 
@@ -28,10 +33,17 @@
 class USkeletalMeshComponentReadOnlyToolTarget;
 struct FMeshDescription;
 class USkinWeightsPaintTool;
+class UMeshElementsVisualizer;
 class UPolygonSelectionMechanic;
 class UPersonaEditorModeManagerContext;
 class FEditorViewportClient;
 class UVolumetricBrushStampIndicator;
+class USkeletonModifier;
+class USkinWeightsPaintTool;
+class SButton;
+class SReferenceSkeletonTree;
+class FSkeletalMeshNotifierBindScope;
+enum class ESkinWeightsPaintToolPropertiesCustomVersion : uint32;
 
 namespace UE::Geometry 
 {
@@ -169,20 +181,54 @@ namespace SkinPaintTool
 			bool bPruneInfluence,
 			const TArray<VertexWeights>& InPreChangeWeights);
 		void MergeEdits(const FSingleBoneWeightEdits& BoneWeightEdits);
-		float GetVertexDeltaFromEdits(const int32 BoneIndex, const int32 VertexIndex);
-		void AddEditedVerticesToSet(TSet<int32>& OutEditedVertexSet) const;
-		
+
 		// map of bone indices to weight edits made to that bone
 		TMap<BoneIndex, FSingleBoneWeightEdits> PerBoneWeightEdits;
 	};
-	
+
+	// Sparse first-touch gate over a fixed vertex window. Mask gives O(1) dedup;
+	// Vertices gives O(touched) iteration. Clear() only wipes the bits that were
+	// set, so clearing scales with what was touched, not with mesh size.
+	struct FVertexChangeTracker
+	{
+		TBitArray<> Mask;
+		TArray<int32> Vertices;
+
+		void Init(int32 NumVertices)
+		{
+			Mask.Init(false, NumVertices);
+			Vertices.Reset();
+		}
+
+		// Returns true on the first Mark this window; false if already marked.
+		bool Mark(int32 VertexID)
+		{
+			if (Mask[VertexID]) { return false; }
+			Mask[VertexID] = true;
+			Vertices.Add(VertexID);
+			return true;
+		}
+
+		void Clear()
+		{
+			for (const int32 V : Vertices) { Mask[V] = false; }
+			Vertices.Reset();
+		}
+
+		bool IsEmpty() const { return Vertices.IsEmpty(); }
+	};
+
+	// Captures a per-vertex Before/After snapshot of weights touched in a stroke. Storing the
+	// full VertexWeights avoids per-bone delta replay and order-dependent eviction at undo time.
 	class FMeshSkinWeightsChange : public FToolCommandChange
 	{
 	public:
-		FMeshSkinWeightsChange(const FName InSkinWeightProfile)
+		FMeshSkinWeightsChange(const FName InSkinWeightProfile, int32 NumVertices)
 			: FToolCommandChange()
 			, SkinWeightProfile(InSkinWeightProfile)
-		{}
+		{
+			PerTransactionVertexChangeTracker.Init(NumVertices);
+		}
 
 		virtual FString ToString() const override
 		{
@@ -190,17 +236,29 @@ namespace SkinPaintTool
 		}
 
 		virtual void Apply(UObject* Object) override;
-
 		virtual void Revert(UObject* Object) override;
 
-		void StoreBoneWeightEdit(const FSingleBoneWeightEdits& BoneWeightEdit, const TFunction<int32(int32)>& VertexIndexConverter);
-		
-		void StoreMultipleWeightEdits(const FMultiBoneWeightEdits& WeightEdits, const TFunction<int32(int32)>& VertexIndexConverter);
+		// Called per stamp during a stroke to accumulate touched vertices/bones into the change.
+		void StoreMultipleWeightEdits(const FMultiBoneWeightEdits& WeightEdits);
+
+		// Captures Before/After snapshots from the tool's weight buffers. Must run before
+		// SyncWeightBuffers (which overwrites PreChangeWeights).
+		void Close(USkinWeightsPaintTool* Tool);
 
 	private:
-		FMultiBoneWeightEdits AllWeightEdits;
+		static void RestoreVertexFromSnapshot(USkinWeightsPaintTool* Tool, int32 VertexID, const VertexWeights& Snapshot);
+
 		FName SkinWeightProfile = FSkeletalMeshAttributesShared::DefaultSkinWeightProfileName;
-		
+
+		// First-touch-this-transaction gate. Mark() dedups touches; Vertices drives Close's
+		// snapshot capture and Apply/Revert's replay.
+		FVertexChangeTracker PerTransactionVertexChangeTracker;
+
+		// Parallel with PerTransactionVertexChangeTracker.Vertices, populated by Close.
+		TArray<VertexWeights> BeforeStates;
+		TArray<VertexWeights> AfterStates;
+
+		TSet<BoneIndex> ChangedBones;
 	};
 
 	// intermediate storage of the weight maps for duration of tool
@@ -208,9 +266,11 @@ namespace SkinPaintTool
 	{
 		// copy the initial weight values from the skeletal mesh
 		void InitializeSkinWeights(
-			USkinWeightsPaintTool* Tool,
+			USkinWeightsPaintTool* InTool,
 			const FDynamicMesh3& Mesh);
 
+		bool IsInitialized() const;
+		
 		// applies an edit to a single vertex weight on a single bone, then normalizes the remaining weights while
 		// keeping the edited weight intact (ie, adapts OTHER influences to achieve normalization)
 		void CreateWeightEditForVertex(
@@ -232,21 +292,9 @@ namespace SkinPaintTool
 			const float NewWeight,
 			const TArray<VertexWeights>& InVertexWeights);
 
-		void SetWeightOfBoneOnVertex(
-			const int32 BoneIndex,
-			const int32 VertexID,
-			const float Weight,
-			TArray<VertexWeights>& InOutVertexData);
-
 		void RemoveInfluenceFromVertex(
 			const VertexIndex VertexID,
 			const BoneIndex BoneID,
-			TArray<VertexWeights>& InOutVertexWeights);
-
-		void AddNewInfluenceToVertex(
-			const VertexIndex VertexID,
-			const BoneIndex BoneIndex,
-			const float Weight,
 			TArray<VertexWeights>& InOutVertexWeights);
 
 		// some weight editing operations are RELATIVE to existing weights before the change started (Multiply, Add etc)
@@ -256,7 +304,7 @@ namespace SkinPaintTool
 
 		float SetCurrentFalloffAndGetMaxFalloffThisStroke(int32 VertexID, float CurrentStrength);
 
-		void ApplyEditsToCurrentWeights(const FMultiBoneWeightEdits& Edits);
+		void ApplyEditsToCurrentWeights(const FMultiBoneWeightEdits& Edits, FVertexChangeTracker& InOutVertexChangeTracker);
 
 		void UpdateIsBoneWeighted(BoneIndex BoneToUpdate);
 
@@ -274,6 +322,14 @@ namespace SkinPaintTool
 		// of modification (add/replace/relax etc) that was encountered for the duration of the stroke.
 		TArray<float> MaxFalloffPerVertexThisStroke;
 
+		// Per-stamp scratch used by ApplyEditsToCurrentWeights. Persistent allocation; reset
+		// in place between calls. PerWeightEditVertexChangeTracker gates the first touch of a
+		// vertex's slot during a stamp and drives the patch-back loop.
+		using BoneWeight = TPair<BoneIndex, float>;
+		using UnlimitedVertexWeights = TArray<BoneWeight, TInlineAllocator<16>>;
+		TArray<UnlimitedVertexWeights> PerWeightEditScratchPad;
+		FVertexChangeTracker PerWeightEditVertexChangeTracker;
+
 		// record which bones have any weight assigned to them
 		TArray<bool> IsBoneWeighted;
 
@@ -282,6 +338,8 @@ namespace SkinPaintTool
 
 		// which skin profile is currently edited
 		FName Profile = FSkeletalMeshAttributesShared::DefaultSkinWeightProfileName;
+
+		TWeakObjectPtr<USkinWeightsPaintTool> Tool;
 	};
 
 	struct FSkinMirrorData
@@ -316,6 +374,26 @@ namespace SkinPaintTool
 	
 }
 
+class FSkinWeightsPaintToolCommands : public TCommands<FSkinWeightsPaintToolCommands>
+{
+public:
+	FSkinWeightsPaintToolCommands();
+
+	virtual void RegisterCommands() override;
+	
+	TSharedPtr<FUICommandInfo> IsolateSelectedBones;
+	TSharedPtr<FUICommandInfo> ToggleSelectedBonesLockState;
+	
+	TSharedPtr<FUICommandInfo> LockSelectedBones;
+	TSharedPtr<FUICommandInfo> UnlockSelectedBones;
+
+	TSharedPtr<FUICommandInfo> LockAllBones;
+	TSharedPtr<FUICommandInfo> UnlockAllBones;
+
+	TSharedPtr<FUICommandInfo> BypassLocks;
+};	
+
+
 UCLASS(MinimalAPI)
 class USkinWeightsPaintToolBuilder : public UMeshSurfacePointMeshEditingToolBuilder
 {
@@ -328,7 +406,11 @@ protected:
 	UE_API virtual const FToolTargetTypeRequirements& GetTargetRequirements() const override;
 };
 
-// for saveing/restoring the brush settings separately for each brush mode (Add, Replace, etc...)
+// for saving/restoring the brush settings separately for each brush mode (Add, Replace, etc...)
+// Note: Radius and FalloffMode are stored per-mode for serialization compatibility, but at
+// runtime they behave as shared values — every writer propagates to all four per-mode configs
+// (see USkinWeightsPaintToolProperties::SetSharedRadius / SetSharedFalloffMode) and
+// RestoreProperties forces all four entries into sync on load.
 USTRUCT()
 struct FSkinWeightBrushConfig
 {
@@ -345,6 +427,16 @@ struct FSkinWeightBrushConfig
 
 	UPROPERTY()
 	EWeightBrushFalloffMode FalloffMode = EWeightBrushFalloffMode::Surface;
+};
+
+USTRUCT()
+struct FSkinWeightRelaxBrushAdvancedConfig
+{
+	GENERATED_BODY()
+
+	// When true, Relax stamps read CurrentWeights so wiggling the brush keeps smoothing.
+	UPROPERTY()
+	bool bAccumulate = true;
 };
 
 struct FDirectEditWeightState
@@ -369,6 +461,9 @@ class USkinWeightsPaintToolProperties : public UBrushBaseProperties
 	UE_API USkinWeightsPaintToolProperties();
 	
 public:
+	//~ Begin UInteractiveToolPropertySet interface
+	virtual void RestoreProperties(UInteractiveTool* RestoreToTool, const FString& CacheIdentifier = TEXT("")) override;
+	//~ End UInteractiveToolPropertySet interface
 
 	// brush vs selection modes
 	UPROPERTY(Config)
@@ -386,8 +481,25 @@ public:
 	// weight color properties
 	UPROPERTY(EditAnywhere, Config, Category = MeshDisplay)
 	EWeightColorMode ColorMode;
-	UPROPERTY(EditAnywhere, Config, Category = MeshDisplay)
+
+	UE_DEPRECATED(5.8, "Use LinearColorRamp instead")
+	UPROPERTY(Config, meta = (DeprecatedProperty, DeprecationMessage = "Use LinearColorRamp instead."))
 	TArray<FLinearColor> ColorRamp;
+	
+	UPROPERTY(EditAnywhere, Config, Category = MeshDisplay, Meta = (EditCondition="ColorMode==EWeightColorMode::Ramp", EditConditionHides))
+	FLinearColorRamp LinearColorRamp;
+
+	/** Show polygroup boundary edges in the viewport. */
+	UPROPERTY(EditAnywhere, Config, Category = MeshDisplay)
+	bool bShowGroupBoundaries = true;
+
+	/** Color of polygroup boundary edges. */
+	UPROPERTY(EditAnywhere, Config, Category = MeshDisplay)
+	FColor GroupBoundaryColor = FColor(220, 100, 220);
+
+	/** Thickness multiplier for polygroup boundary edges. Drives the visualizer's ThicknessScale since the visualizer renders only polygroup edges. */
+	UPROPERTY(EditAnywhere, Config, Category = MeshDisplay)
+	float GroupBoundaryThickness = 1.5f;
 
 	// weight editing arguments
 	UPROPERTY(Config)
@@ -395,7 +507,7 @@ public:
 	UPROPERTY(Config)
 	EMirrorDirection MirrorDirection = EMirrorDirection::PositiveToNegative;
 	UPROPERTY(Config)
-	float PruneValue = 0.01;
+	float PruneValue = 0.01f;
 	UPROPERTY(Config)
 	int32 ClampValue = 8;
 	UPROPERTY(Config)
@@ -423,8 +535,29 @@ public:
 	UPROPERTY(Config)
 	FSkinWeightBrushConfig BrushConfigRelax;
 
+	UPROPERTY(Config)
+	FSkinWeightRelaxBrushAdvancedConfig RelaxBrushAdvancedConfig;
+
+	// Persisted form of USkinWeightsPaintTool::LockedBoneIndices. Stored by name so a
+	// renamed/removed bone between launches drops the lock instead of mis-locking.
+	UPROPERTY()
+	TArray<FName> LockedBoneNames;
+
+	// Cache key for the per-mesh RestoreProperties/SaveProperties round-trip; populated
+	// at Setup from the skeletal mesh asset path. Transient.
+	FString PropertySetCacheIdentifier;
+
+	// Radius and FalloffMode behave as shared brush state across all brush modes (matching the
+	// sculpt tool's pattern). Storage is still per-mode for config serialization compatibility;
+	// these setters propagate the value to every BrushConfig entry so the modes stay in lockstep.
+	UE_API void SetSharedRadius(float InRadius);
+	UE_API void SetSharedFalloffMode(EWeightBrushFalloffMode InFalloffMode);
+
+	UPROPERTY(config)
+	bool bSyncBrushRadiusAcrossModes = true;
+
 	UPROPERTY(EditAnywhere, Category = SkinWeightLayer, meta = (DisplayName = "Active Profile", GetOptions = GetTargetSkinWeightProfilesFunc))
-	FName ActiveSkinWeightProfile = FSkeletalMeshAttributesShared::DefaultSkinWeightProfileName;
+	FName SkinWeightProfileOption = FSkeletalMeshAttributesShared::DefaultSkinWeightProfileName;
 	
 	// new profile properties
 	UPROPERTY(meta = (TransientToolProperty))
@@ -433,12 +566,22 @@ public:
 		EditCondition = bShowNewProfileName, HideEditConditionToggle, NoResetToDefault))
 	FName NewSkinWeightProfile = "Profile";
 
-	UE_API FName GetActiveSkinWeightProfile() const;
+	UE_API FName GetDesiredSkinWeightProfileForTool() const;
 	
 	// pointer back to paint tool
 	TObjectPtr<USkinWeightsPaintTool> WeightTool;
 
+	UE_DEPRECATED(5.8, "Instead use SetComponentSelectionMode")
 	UE_API void SetComponentMode(EComponentSelectionMode InComponentMode);
+	
+	/** 
+	 * Sets the component selection mode 
+	 * 
+	 * @param InComponentMode		The component selection mode to set
+	 * @param bInConvertSelection	When set to true, converts the current selection to the new mode
+	 */
+	UE_API void SetComponentSelectionMode(const EComponentSelectionMode InComponentMode, const bool bInConvertSelection);
+	
 	UE_API void SetFalloffMode(EWeightBrushFalloffMode InFalloffMode);
 	UE_API void SetColorMode(EWeightColorMode InColorMode);
 	UE_API void SetBrushMode(EWeightEditOperation InBrushMode);
@@ -462,6 +605,13 @@ private:
 	UE_API TArray<FName> GetSourceLODsFunc() const;
 	UFUNCTION()
 	UE_API TArray<FName> GetSourceSkinWeightProfilesFunc() const;
+
+	/** 
+	 * Defines a fully custom version stored in the UInteractiveToolPropertySet system.
+	 * This allows to bump property versions much like common UObject allow bumping post load.
+	 */
+	UPROPERTY(Config)
+	ESkinWeightsPaintToolPropertiesCustomVersion CustomVersion;
 };
 
 // this class wraps the all the components to enable selection on a single mesh in the skin weights tool
@@ -552,9 +702,12 @@ public:
 	// call every tick to apply deferred changes to mesh
 	UE_API void UpdateIsolatedSelection();
 
-	// returns true if any triangles are currently isolated
-	UE_API bool IsSelectionIsolated() const;
+	// returns true if further isolation can be performed
+	UE_API bool CanIsolate() const;
 
+	// returns true if any triangles are currently isolated
+	UE_API bool IsMeshIsolated() const;
+	
 	// isolate the current selection
 	UE_API void IsolateSelectionAsTransaction();
 
@@ -567,8 +720,18 @@ public:
 	// restores the whole mesh
 	UE_API void RestoreFullMesh();
 	
+	// apply weights directly
+	UE_API void ApplyWeightsToFullMesh() const;
+	
 	// get the current triangles that are isolated
 	const TArray<int32>& GetIsolatedTriangles() { return CurrentlyIsolatedTriangles; };
+
+	// get the partial submesh mapping (valid only when IsMeshIsolated() is true)
+	const UE::Geometry::FDynamicSubmesh3& GetPartialSubmesh() const { return PartialSubMesh; }
+
+	// get the weight tool this isolator is attached to
+	USkinWeightsPaintTool& GetWeightTool() const { return *WeightTool; }
+
 
 	// convert to/from partial-isolated and full mesh vertex indices
 	UE_API int32 PartialToFullMeshVertexIndex(int32 PartialMeshVertexIndex) const;
@@ -585,12 +748,12 @@ private:
 	TObjectPtr<USkinWeightsPaintTool> WeightTool;
 		
 	// when selection is isolated, we hide the full mesh and show a submesh
-	// when islated selection is unhidden, we remap all changes from the submesh back to the full mesh
+	// when isolated selection is unhidden, we remap all changes from the submesh back to the full mesh
 	TArray<int32> CurrentlyIsolatedTriangles;
-	UE::Geometry::FGeometrySelection IsolatedSelectionToRestoreVertices;
-	UE::Geometry::FGeometrySelection IsolatedSelectionToRestoreEdges;
-	UE::Geometry::FGeometrySelection IsolatedSelectionToRestoreFaces;
+
+	/** Flag to indicate the isolated mesh needs to be updated, handled on the next OnTick */
 	bool bIsolatedMeshNeedsUpdated = false;
+
 	// isolate selection sub-meshes
 	UE::Geometry::FDynamicSubmesh3 PartialSubMesh;
 };
@@ -610,16 +773,25 @@ public:
 
 // An interactive tool for painting and editing skin weights.
 UCLASS(MinimalAPI)
-class USkinWeightsPaintTool : public UDynamicMeshBrushTool, public ISkeletalMeshEditingInterface
+class USkinWeightsPaintTool : 
+	public UDynamicMeshBrushTool, 
+	public ISkeletalMeshEditingInterface, 
+	public ISkeletalMeshGeometryIsolationAwareTool,
+	public IInteractiveToolManageGeometrySelectionAPI,
+	public IHotkeyHintProvider
 {
 	GENERATED_BODY()
 
+	// Undo/redo writes vertex snapshots straight into Weights.
+	friend class SkinPaintTool::FMeshSkinWeightsChange;
+
 public:
+	static constexpr const TCHAR* ActionCommandsContextName = TEXT("SkeletalMeshModelingToolsSkinWeightsPaintTool");
+
 	// Derived tools can optionally override these if they are invoked in editors that don't offer skeletal mesh editor context object
 	UE_API virtual EMeshLODIdentifier GetEditingLOD();
 	UE_API virtual const TArray<FTransform>& GetComponentSpaceBoneTransforms();
 	UE_API virtual void ToggleBoneManipulation(bool bEnable);
-	
 
 	// UBaseBrushTool overrides
 	virtual bool HasCancel() const override { return true; }
@@ -642,6 +814,8 @@ public:
 	UE_API virtual void DrawHUD(FCanvas* Canvas, IToolsContextRenderAPI* RenderAPI) override;
 	UE_API virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
 
+	UE_API FName GetActiveSkinWeightProfileName() const;
+	
 	// IInteractiveToolCameraFocusAPI
 	virtual bool SupportsWorldSpaceFocusBox() override { return true; }
 	UE_API virtual FBox GetWorldSpaceFocusBox() override;
@@ -650,11 +824,8 @@ public:
 	UE_API virtual void OnUpdateModifierState(int ModifierID, bool bIsOn) override;
 	UE_API virtual FInputRayHit CanBeginClickDragSequence(const FInputDeviceRay& InPressPos) override;
 
-	// using when ToolChange is applied via Undo/Redo
-	UE_API void ExternalUpdateWeights(const int32 BoneIndex, const TMap<int32, float>& IndexValues);
+	// Switches active skin profile during undo/redo replay.
 	UE_API void ExternalUpdateSkinWeightLayer(const FName InSkinWeightProfile);
-	UE_API void ExternalAddInfluenceToVertices(const BoneIndex InfluenceToAdd, const TArray<VertexIndex>& Vertices);
-	UE_API void ExternalRemoveInfluenceFromVertices(const BoneIndex InfluenceToRemove, const TArray<VertexIndex>& Vertices);
 
 	// weight editing operations (selection based)
 	UE_API void MirrorWeights(EAxis::Type Axis, EMirrorDirection Direction);
@@ -666,16 +837,25 @@ public:
 
 	// HELPER functions for modifying weights
 	//
-	// given a map of BoneIndex > Weight values for a single vertex, modify the map by removing the smallest weights to fit in Max Influences
-	static UE_API void TruncateWeightMap(TMap<BoneIndex, float>& InOutWeights);
-	// given a map of BoneIndex > Weight values for a single vertex, modify the weights to sum to 1
-	static UE_API void NormalizeWeightMap(TMap<BoneIndex, float>& InOutWeights);
-	// sum all the weights on all bones for a given list of vertices (results we not be normalized!)
+	// given a map of BoneIndex > Weight values for a single vertex, modify the map by removing the smallest weights to fit in Max Influences - NumLockedBones
+	static UE_API void TruncateWeightMap(TMap<BoneIndex, float>& InOutWeights, int32 NumLockedBones = 0);
+	// given a map of BoneIndex > Weight values for a single vertex, modify the weights to sum to ExpectedSum
+	static UE_API void NormalizeWeightMap(TMap<BoneIndex, float>& InOutWeights, float ExpectedSum = 1.0f);
+	// sum all the weights on all bones for a given list of vertices (results are not normalized!)
 	static UE_API void AccumulateWeights(
 		const TArray<SkinPaintTool::VertexWeights>& AllWeights,
 		const TArray<VertexIndex>& VerticesToAccumulate,
-		TMap<BoneIndex, float>& OutWeights);
+		const TSet<BoneIndex>& ExcludedBones,
+		TMap<BoneIndex, float>& OutAccumulatedWeights);
 
+	// query information about how weights are locked on a specific vertex
+	static UE_API void GetLockedWeight(
+		const TArray<SkinPaintTool::VertexWeights>& AllWeights,
+		VertexIndex InVertexID,
+		const TSet<BoneIndex>& LockedBones,
+		float& OutTotalLockedWeight,
+		int32& OutNumLockedBones);
+	
 	// copy paste
 	UE_API void CopyWeights();
 	UE_API void PasteWeights();
@@ -740,12 +920,31 @@ public:
 	// get access to the selection isolation system
 	UWeightToolSelectionIsolator* GetSelectionIsolator() const { return SelectionIsolator; };
 
+	// get access to the mesh-element visualizer (used for polygroup-boundary edge rendering)
+	UMeshElementsVisualizer* GetMeshElementsDisplay() const { return MeshElementsDisplay; };
+
 	// get the tool properties
 	UE_API USkinWeightsPaintToolProperties* GetWeightToolProperties() const;
 
 	// get access to the mesh being edited
-	UE_API FDynamicMesh3& GetMesh() {return EditedMesh;};
+	FDynamicMesh3& GetMesh() {return EditedMesh;};
 
+	// Returns default isolation triangles from the editor context (empty if none).
+	// Stable for the tool's lifetime — the mode saves/restores isolation around tool activation.
+	UE_API const TArray<int32>& GetDefaultIsolationTriangles() const;
+
+	// get the set of bones whose weights are actually locked, taking into account bBypassAllLocks
+	UE_API const TSet<int32>& GetFinalLockedBoneIndices();
+
+	// get the set of bones whose weights are locked by user, does not consider bBypassAllLocks
+	UE_API const TSet<int32>& GetRawLockedBoneIndices();
+
+	// whether weight edits should respect locks or not
+	UE_API bool IsBypassingAllLocks() const;;
+	
+	// Certain operations do not support bone locking yet, show a dialog to check if user still want to proceed
+	UE_API bool ShouldProceedWithAllBonesUnlocked();
+	
 	// HOW TO EDIT WEIGHTS WITH UNDO/REDO:
 	//
 	// "Interactive" Edits:
@@ -778,11 +977,27 @@ public:
 	DECLARE_MULTICAST_DELEGATE(FOnWeightsChanged);
 	FOnWeightsChanged OnWeightsChanged;
 
+	/** Returns the skeleton tree displayed when using this tool */
+	const TSharedPtr<SReferenceSkeletonTree>& GetToolSkeletonTree() const { return ToolSkeletonTree; }
+
+	// ISkeletalMeshGeometryIsolationAwareTool
+	UE_API virtual bool IsInputIsolationValidOnOutput() const override;
+	
+	// IInteractiveToolManageGeometrySelectionAPI
+	UE_API virtual bool IsInputSelectionValidOnOutput() override;
+
+	// IHotkeyHintProvider
+	UE_API virtual void GetHotkeyHints(TArray<FHotkeyHint>& OutHints) const override;
 protected:
+	// UInteractiveTool overrides
+	UE_API virtual void RegisterActions(FInteractiveToolActionSet& ActionSet) override;
 
 	UE_API virtual void ApplyStamp(const FBrushStampData& Stamp);
-	UE_API void OnShutdown(EToolShutdownType ShutdownType) override;
-	UE_API void OnTick(float DeltaTime) override;
+	UE_API virtual void OnShutdown(EToolShutdownType ShutdownType) override;
+	UE_API virtual void OnTick(float DeltaTime) override;
+
+	/** Called when linear color ramp curves changed */
+	void OnLinearColorRampChanged(TArray<FRichCurve*> ChangedCurves);
 
 	// stamp
 	UE_API float CalculateBrushFalloff(float Distance) const;
@@ -797,6 +1012,11 @@ protected:
 	bool bStampPending;
 	int32 TriangleUnderStamp;
 	FVector StampLocalPos;
+
+	// Last accepted stamp's world-space position/radius; consulted by the Relax-accumulate
+	// dwell throttle in ApplyStamp.
+	TOptional<FVector3d> LastStampWorldPosition;
+	double LastStampWorldRadius = 0.0;
 	
 	// generating bone weight edits to be stored in a transaction
 	// does not actually change the weight buffers
@@ -807,12 +1027,14 @@ protected:
 		const TArray<float>& VertexFalloffs,
 		const float InValue,
 		SkinPaintTool::FMultiBoneWeightEdits& InOutWeightEdits);
-	// same as CreateWeightEditsForVertices() but specific to relaxation (topology aware operation)
+	// Single smoothing pass. To iterate, pair each call with ApplyWeightEditsWithoutTransaction
+	// so CurrentWeights advances before the next call. bUsePreChangeWeight=false reads
+	// CurrentWeights for cross-call compounding; true reads the at-stroke-start snapshot.
 	UE_API void CreateWeightEditsToRelaxVertices(
 		TArray<int32> VerticesToEdit,
 		TArray<float> VertexFalloffs,
 		const float Strength,
-		const int32 Iterations,
+		const bool bUsePreChangeWeight,
 		SkinPaintTool::FMultiBoneWeightEdits& InOutWeightEdits);
 
 	// used to accelerate mesh queries
@@ -831,6 +1053,8 @@ protected:
 	
 	// the currently edited mesh descriptions
 	FDynamicMesh3 EditedMesh;
+	
+	FName ActiveSkinWeightProfileName = FSkeletalMeshAttributesShared::DefaultSkinWeightProfileName;
 
 	// storage of vertex weights per bone 
 	SkinPaintTool::FSkinToolWeights Weights;
@@ -844,19 +1068,20 @@ protected:
 	// Smooth weights data source and operator
 	TUniquePtr<UE::Geometry::TBoneWeightsDataSource<int32, float>> SmoothWeightsDataSource;
 	TUniquePtr<UE::Geometry::TSmoothBoneWeights<int32, float>> SmoothWeightsOp;
-	UE_API void InitializeSmoothWeightsOperator();
+	UE_API void InitializeSmoothWeightsOperator(const FDynamicMesh3& RestPoseMesh);
 
 	// vertex colors updated when switching current bone or initializing whole mesh
 	UE_API void UpdateVertexColorForAllVertices();
 	bool bVertexColorsNeedUpdated = false;
-	// vertex colors updated when make sparse edits to subset of vertices
+	// Per-tick gate for vertex-color refresh. OnTick consumes and Clear()s.
 	UE_API void UpdateVertexColorForSubsetOfVertices();
-	TSet<int32> VerticesToUpdateColor;
+	SkinPaintTool::FVertexChangeTracker PerColorUpdateVertexChangeTracker;
 	UE_API FVector4f GetColorOfVertex(VertexIndex InVertexIndex, BoneIndex InBoneIndex) const;
 
 	// which bone are we currently painting?
 	UE_API void UpdateCurrentBone(const FName &BoneName);
 	UE_API BoneIndex GetBoneIndexFromName(const FName BoneName) const;
+	UE_API bool HasSelectedBone() const;
 	FName CurrentBone = NAME_None;
 	TOptional<FName> PendingCurrentBone;
 	TArray<FName> SelectedBoneNames;
@@ -864,7 +1089,27 @@ protected:
 
 	// ISkeletalMeshEditingInterface
 	UE_API virtual void HandleSkeletalMeshModified(const TArray<FName>& InBoneNames, const ESkeletalMeshNotifyType InNotifyType) override;
+	UE_API virtual TSharedPtr<SWidget> GetCustomSkeletonTreeWidget(TSharedPtr<ISkeletalMeshEditorBinding> EditorBinding) override;
+	
+	// used to spawn a tool skeleton tree widget
+	UPROPERTY()
+	TObjectPtr<USkeletonModifier> SkeletonReader = nullptr;
 
+	// skin weight locking
+	UE_API virtual TSharedRef<SWidget> OnGetLockWidget(FName BoneName);
+	UE_API void SetLockAllBones(bool bLock);
+	UE_API void SetLockSelectedBones(bool bLock);
+	UE_API void IsolateSelectedBones();
+	UE_API void ToggleSelectedBonesLockState();
+	UE_API void ToggleBypassLocks();
+	UE_API void SetLockBone(BoneIndex InBoneIndex, bool bLock);
+
+	TMap<BoneIndex, TSharedPtr<SButton>> LockButtons;
+	TSet<BoneIndex> LockedBoneIndices;
+	TSet<BoneIndex> UnlockedBoneIndices;
+	bool bBypassLocks = false;
+
+	
 	// the selection system for the main mesh
 	UPROPERTY()
 	TObjectPtr<UToolMeshSelector> MeshSelector;
@@ -889,13 +1134,38 @@ protected:
 	// manages isolating a selection of the mesh
 	UPROPERTY()
 	TObjectPtr<UWeightToolSelectionIsolator> SelectionIsolator = nullptr;
-	
+
+	// fast retained-mode wireframe for polygroup boundary edges and other mesh elements
+	UPROPERTY()
+	TObjectPtr<class UMeshElementsVisualizer> MeshElementsDisplay = nullptr;
+
+	/** True while the config changed but wasn't saved yet */
+	bool bConfigDirty = false;
+
+	/** The skeleton tree displayed when using this tool */
+	TSharedPtr<SReferenceSkeletonTree> ToolSkeletonTree;
+
 	// editor state to restore when exiting the paint tool
 	FString PreviewProfileToRestore;
 
 	TArray<FTransform> DefaultComponentSpaceBoneTransforms;
 
+	TUniquePtr<FSkeletalMeshNotifierBindScope> SkeletonTreeNotifierBindScope;
+	
 	friend SkinPaintTool::FSkinToolDeformer;
+	
+	// Need to reisolate the mesh if making structural changes to the edited mesh
+	// submesh needs to be recreated
+	struct FScopedSuspendIsolation
+	{
+		FScopedSuspendIsolation(USkinWeightsPaintTool* InTool);
+		~FScopedSuspendIsolation();
+		
+		USkinWeightsPaintTool* Tool;
+		TArray<int32> SavedIsolatedTriangles;
+	};
+	
+	FName GetValidNewProfileName(const FName& InProposedName) const;
 };
 
 #undef UE_API

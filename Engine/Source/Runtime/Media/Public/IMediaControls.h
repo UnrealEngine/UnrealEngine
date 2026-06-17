@@ -333,5 +333,5 @@ public:
 public:
 
 	/** Virtual destructor. */
-	virtual ~IMediaControls() { }
+	virtual ~IMediaControls() = default;
 };

@@ -3,11 +3,17 @@
 #include "NiagaraTypeRegistry.h"
 
 #include "Algo/Transform.h"
+#include "Containers/Array.h"
+#include "Containers/ArrayView.h"
+#include "Containers/ContainersFwd.h"
+#include "HAL/CriticalSection.h"
 #include "Interfaces/IPluginManager.h"
 #include "Misc/LazySingleton.h"
 #include "NiagaraDataInterfaceBase.h"
 #include "NiagaraDebugVis.h" // IWYU pragma: keep
 #include "UObject/CoreRedirects.h"
+#include "UObject/NameTypes.h"
+#include <atomic>
 
 // these two globals are intended to help ensure that a global variable is accessible to natvis (as defined in Niagara.natvis)
 // while debugging.  GCoreTypeRegistrySingletonPtr is the pointer to the actual data stored within the TLazySingleton<FNiagaraTypeRegistry>
@@ -33,12 +39,24 @@ namespace NiagaraTypeRegistryLocal
 
 	static FDelegateHandle PluginUnmountedHandle;
 
+	static std::atomic<int32> GSuspendPluginUnmountCounter = 0;
+	static FCriticalSection GPluginUnmountSync;
+	static TArray<FString> GPluginMountPointsToUnmount;
+
 	void PluginUnmounted(IPlugin& Plugin)
 	{
 		const FString MountedPath = Plugin.GetMountedAssetPath();
 
-		// go through all of the registered types and see if any of them are from the plugin being unmounted.
-		FNiagaraTypeRegistry::Get().InvalidateTypesByPath(MountedPath);
+		if (GSuspendPluginUnmountCounter.load(std::memory_order_acquire) > 0)
+		{
+			FScopeLock Guard(&NiagaraTypeRegistryLocal::GPluginUnmountSync);
+			NiagaraTypeRegistryLocal::GPluginMountPointsToUnmount.Add(MountedPath);
+		}
+		else
+		{
+			// go through all of the registered types and see if any of them are from the plugin being unmounted.
+			FNiagaraTypeRegistry::Get().InvalidateTypesByPath(MountedPath);
+		}
 	}
 }
 
@@ -151,8 +169,36 @@ void FNiagaraTypeRegistry::TearDown()
 	TLazySingleton<FNiagaraTypeRegistry>::TearDown();
 }
 
+void FNiagaraTypeRegistry::SuspendPluginUnmount()
+{
+	NiagaraTypeRegistryLocal::GSuspendPluginUnmountCounter.fetch_add(1, std::memory_order_acq_rel);
+}
+
+void FNiagaraTypeRegistry::ResumePluginUnmount()
+{
+	if (NiagaraTypeRegistryLocal::GSuspendPluginUnmountCounter.fetch_sub(1, std::memory_order_acq_rel) == 1)
+	{
+		TArray<FString> LocalListOfPaths;
+		{
+			FScopeLock Guard(&NiagaraTypeRegistryLocal::GPluginUnmountSync);
+			LocalListOfPaths = MoveTemp(NiagaraTypeRegistryLocal::GPluginMountPointsToUnmount);
+		}
+		InvalidateTypesByPaths(LocalListOfPaths);
+	}
+}
+
 void FNiagaraTypeRegistry::InvalidateTypesByPath(const FString& AssetPath)
 {
+	InvalidateTypesByPaths({AssetPath});
+}
+
+void FNiagaraTypeRegistry::InvalidateTypesByPaths(TConstArrayView<FString> AssetPaths)
+{
+	if (AssetPaths.IsEmpty())
+	{
+		return;
+	}
+
 	FNiagaraTypeRegistry& Registry = Get();
 
 	if (!Registry.bModuleInitialized)
@@ -160,17 +206,25 @@ void FNiagaraTypeRegistry::InvalidateTypesByPath(const FString& AssetPath)
 		return;
 	}
 
+	TRACE_CPUPROFILER_EVENT_SCOPE(NiagaraTypeRegistry_InvalidateTypesByPaths);
+
 	TArray<int32> TypesToInvalidate;
 
 	{
 		FReadScopeLock Lock(Registry.RegistrationLock);
 
+		FNameBuilder RegistryTypeNameStr;
 		const int32 TypeCount = Registry.RegisteredSoftObjectPaths.Num();
 		for (int32 TypeIt = 0; TypeIt < TypeCount; ++TypeIt)
 		{
-			if (Registry.RegisteredSoftObjectPaths[TypeIt].GetLongPackageName().StartsWith(AssetPath))
+			Registry.RegisteredSoftObjectPaths[TypeIt].GetLongPackageFName().ToString(RegistryTypeNameStr);
+			const FStringView RegistryTypeName = RegistryTypeNameStr.ToView();
+			for (const FString& AssetPath : AssetPaths)
 			{
-				TypesToInvalidate.Add(TypeIt);
+				if (RegistryTypeName.StartsWith(AssetPath))
+				{
+					TypesToInvalidate.Add(TypeIt);
+				}
 			}
 		}
 	}
@@ -196,6 +250,7 @@ void FNiagaraTypeRegistry::InvalidateTypesByPath(const FString& AssetPath)
 			}
 		}
 
+#if DO_ENSURE
 		{
 			FReadScopeLock Lock(Registry.RegistrationLock);
 
@@ -220,6 +275,7 @@ void FNiagaraTypeRegistry::InvalidateTypesByPath(const FString& AssetPath)
 				//RegisteredSoftObjectPaths
 			}
 		}
+#endif
 	}
 }
 
@@ -231,12 +287,9 @@ int32 FNiagaraTypeRegistry::RegisterTypeInternal(const FNiagaraTypeDefinition& N
 		NiagaraTypeRegistryLocal::RegisteredTypeIndexCacheTLS.Reset();
 	}
 
-	uint32 TypeHash = 0;
-
+	const uint32 TypeHash = GetTypeHash(NewType);
 	if (NewType.RegisteredTypeDefIndex == INDEX_NONE)
 	{
-		TypeHash = GetTypeHash(NewType);
-
 		// first see if we're in the TLS cache
 		if (const int32* ExistingIndex = NiagaraTypeRegistryLocal::RegisteredTypeIndexCacheTLS.Find(TypeHash))
 		{
@@ -273,8 +326,16 @@ int32 FNiagaraTypeRegistry::RegisterTypeInternal(const FNiagaraTypeDefinition& N
 				UE::TReadScopeLock ReadLock(RegisteredTypesLock);
 				if (ensure(RegisteredTypes.IsValidIndex(NewType.RegisteredTypeDefIndex)))
 				{
-					bNeedsRegistration = !RegisteredTypes[NewType.RegisteredTypeDefIndex]->IsValid();
-					check(bNeedsRegistration || (NewType == *RegisteredTypes[NewType.RegisteredTypeDefIndex]));
+					const FNiagaraTypeDefinition& OldType = *RegisteredTypes[NewType.RegisteredTypeDefIndex]; 
+					bNeedsRegistration = !OldType.IsValid();
+					checkf(bNeedsRegistration || (NewType == OldType),
+						TEXT("bNeedsRegistration: %d, NewType: %s, OldType: %s NewTypeHash: %x OldTypeHash: %x"), 
+						bNeedsRegistration, 
+						*NewType.GetNameText().ToString(),
+						*OldType.GetNameText().ToString(),
+						TypeHash,
+						GetTypeHash(OldType)
+					);
 				}
 			}
 
@@ -290,17 +351,25 @@ int32 FNiagaraTypeRegistry::RegisterTypeInternal(const FNiagaraTypeDefinition& N
 	}
 	else
 	{
-		// we need to create a new entry for a registered type
+		// We may need to create a new entry for a registered type
+		// Between the read and the write it could have been added so we need to do an addition search to make sure we don't double register
 		{
 			UE::TWriteScopeLock Lock(RegisteredTypesLock);
-			NewType.RegisteredTypeDefIndex = RegisteredTypes.Num();
-			RegisteredTypes.Add(MakeUnique<FNiagaraTypeDefinition>(NewType));
+			NewType.RegisteredTypeDefIndex = RegisteredTypes.IndexOfByPredicate([NewType](const TUniquePtr<FNiagaraTypeDefinition>& InDef) {return *InDef.Get() == NewType; });
+			if (NewType.RegisteredTypeDefIndex == INDEX_NONE)
+			{
+				NewType.RegisteredTypeDefIndex = RegisteredTypes.Num();
+				RegisteredTypes.Add(MakeUnique<FNiagaraTypeDefinition>(NewType));
+			}
 		}
 
 		{
 			FRWScopeLock Lock(RegistrationLock, SLT_Write);
-			RegisteredSoftObjectPaths.Emplace(NewType.ClassStructOrEnum);
-			RegisteredTypeIndexMap.Add(TypeHash, NewType.RegisteredTypeDefIndex);
+			if (!RegisteredTypeIndexMap.Contains(TypeHash))
+			{
+				RegisteredSoftObjectPaths.Emplace(NewType.ClassStructOrEnum);
+				RegisteredTypeIndexMap.Add(TypeHash, NewType.RegisteredTypeDefIndex);
+			}
 		}
 	}
 

@@ -129,6 +129,4 @@ void FOptimusEditorMode::RegisterTabFactories(TSharedPtr<FTabManager> InTabManag
 		// HostingApp->RegisterTabSpawners(InTabManager.ToSharedRef());
 		HostingApp->PushTabFactories(TabFactories);
 	}
-
-	FApplicationMode::RegisterTabFactories(InTabManager);
 }

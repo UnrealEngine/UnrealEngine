@@ -81,8 +81,7 @@ void GeneSplicerDNAReaderImpl::setBlendShapeTargets(std::uint16_t meshIndex, Vec
 }
 
 void GeneSplicerDNAReaderImpl::unload(DataLayer layer) {
-    if ((layer == DataLayer::All) ||
-        (layer == DataLayer::Descriptor)) {
+    if ((layer == DataLayer::All) || (layer == DataLayer::Descriptor)) {
         dna = DNA{dna.layers.unknownPolicy, dna.layers.upgradePolicy, memRes};
     } else if (layer == DataLayer::TwistSwingBehavior) {
         dna.unloadTwistSwingBehavior();

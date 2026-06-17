@@ -4,15 +4,23 @@
 #include "AssetRegistry/IAssetRegistry.h"
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetRegistryState.h"
+#include "Async/ParallelFor.h"
 #include "CoreGlobals.h"
 #include "Engine/AssetManager.h"
 #include "GameFeatureData.h"
+#include "GameFeaturesProjectPolicies.h"
 #include "GameFeaturesSubsystem.h"
 #include "GameFeaturesSubsystemSettings.h"
+#include "IO/IoDispatcherInternal.h"
 #include "Misc/App.h"
 #include "Misc/ConfigCacheIni.h"
+#include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "Misc/PathViews.h"
+#include "Misc/TVariant.h"
+#include "Serialization/MemoryReader.h"
+#include "Serialization/MemoryWriter.h"
+#include "String/Split.h"
 #include "HAL/FileManager.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"
@@ -32,11 +40,19 @@ namespace GameFeatureVersePathMapper
 	{
 		FString DevARPath;
 
+		/**
+		 * From -ReferencedSet=path. Non-empty enables DevAR row filtering against the cook's ReferencedSet.txt
+		 * (written by JoinCookOutputs). Legacy callers that don't pass the flag run unfiltered.
+		 */
+		FString ReferencedSetPath;
+
 		FString OutputPath;
 
 		const ITargetPlatform* TargetPlatform = nullptr;
 
-		bool bWithCloudCookedPlugins = true;
+		bool bWithDynamicCookPlugins = true;
+
+		bool bSerializeVerseLookupBinary = false;
 
 		static TOptional<FArgs> Parse(const TCHAR* CmdLineParams)
 		{
@@ -88,15 +104,66 @@ namespace GameFeatureVersePathMapper
 				return {};
 			}
 
-			bool bSkipCloudCooked = false;
-			if (FParse::Bool(CmdLineParams, TEXT("-SkipCloudCookPlugins="), bSkipCloudCooked))
+			bool bSkipDynamicCooked = false;
+			if (FParse::Bool(CmdLineParams, TEXT("-SkipDynamicCookPlugins="), bSkipDynamicCooked))
 			{
-				Args.bWithCloudCookedPlugins = !bSkipCloudCooked;
+				Args.bWithDynamicCookPlugins = !bSkipDynamicCooked;
 			}
+
+			FString ReferencedSetFilename;
+			if (FParse::Value(CmdLineParams, TEXT("-ReferencedSet="), ReferencedSetFilename))
+			{
+				if (IFileManager::Get().FileExists(*ReferencedSetFilename))
+				{
+					Args.ReferencedSetPath = MoveTemp(ReferencedSetFilename);
+				}
+				else
+				{
+					UE_LOGFMT(LogGameFeatureVersePathMapper, Error, "-ReferencedSet did not specify a valid path.");
+					return {};
+				}
+			}
+
+			Args.bSerializeVerseLookupBinary = FParse::Param(CmdLineParams, TEXT("WriteLookupBinary"));
 
 			return Args;
 		}
 	};
+
+	static const TMap<FString, TArray<FString>> GetImplicitDependenciesConfig()
+	{
+		TMap<FString, TArray<FString>> Result;
+
+		TArray<FString> ConfigLines;
+		GConfig->GetArray(
+			TEXT("/Script/DependentPluginsEditor.DependentPluginsSettings"),
+			TEXT("DependentPlugins"),
+			ConfigLines,
+			TEXT("DefaultDependentPlugins"));
+
+		for (const FString& ConfigLine : ConfigLines)
+		{
+			FString PluginName;
+			if (FParse::Value(*ConfigLine, TEXT("Plugin="), PluginName))
+			{
+				PluginName = PluginName.Replace(TEXT("\""), TEXT(""));
+
+				FString DependenciesString;
+				if (FParse::Value(*ConfigLine, TEXT("DependentPlugins="), DependenciesString))
+				{
+					DependenciesString.RemoveFromStart(TEXT("("));
+					DependenciesString.RemoveFromEnd(TEXT(")"));
+
+					TArray<FString> Dependencies;
+					DependenciesString.ParseIntoArray(Dependencies, TEXT(","), true);
+
+					Result.FindOrAdd(PluginName).Append(Dependencies);
+				}
+			}
+		}
+
+		return Result;
+	}
 
 	FString GetVerseAppDomain()
 	{
@@ -124,6 +191,7 @@ namespace GameFeatureVersePathMapper
 	{
 		TArray<TPair<FString, TArray<FRegexPattern>>> BundleRegexList;
 		TMap<FString, FString> RegexMatchCache;
+		FTransactionallySafeRWLock CachedRegexMatchLock;
 
 	public:
 		FInstallBundleResolver(const TCHAR* IniPlatformName = nullptr)
@@ -142,12 +210,17 @@ namespace GameFeatureVersePathMapper
 			FString InstallBundleName = UGameFeaturesSubsystem::Get().GetInstallBundleName(PluginName);
 			if (InstallBundleName.IsEmpty() && !ChunkPattern.IsEmpty())
 			{
-				if (FString* CachedInstallBundleName = RegexMatchCache.Find(ChunkPattern))
 				{
-					InstallBundleName = *CachedInstallBundleName;
+					UE::TReadScopeLock ReadLock(CachedRegexMatchLock);
+					if (FString* CachedInstallBundleName = RegexMatchCache.Find(ChunkPattern))
+					{
+						InstallBundleName = *CachedInstallBundleName;
+						return InstallBundleName;
+					}
 				}
-				else if (InstallBundleUtil::MatchBundleRegex(BundleRegexList, ChunkPattern, InstallBundleName))
+				if (InstallBundleUtil::MatchBundleRegex(BundleRegexList, ChunkPattern, InstallBundleName))
 				{
+					UE::TWriteScopeLock WriteLock(CachedRegexMatchLock);
 					RegexMatchCache.Add(ChunkPattern, InstallBundleName);
 				}
 			}
@@ -242,8 +315,72 @@ namespace GameFeatureVersePathMapper
 		return {};
 	}
 
+	/**
+	 * ReferencedSet.txt v1 contract (written by UCookOnTheFlyServer::WriteReferencedSet / JoinCookOutputs):
+	 *   - Line 1: # Version 1 header.
+	 *   - Subsequent lines: one package path per line; comments may begin with `#`; blank lines are ignored.
+	 * FName comparison is case-insensitive, so package names stored in the set match AssetData.PackageName
+	 * regardless of the cooker's case normalization.
+	 */
+	static bool TryLoadReferencedSetFromFile(const FString& FilePath, TSet<FName>& OutReferencedPackages)
+	{
+		TArray<FString> LoadedLines;
+		if (!FFileHelper::LoadFileToStringArray(LoadedLines, *FilePath))
+		{
+			UE_LOGFMT(LogGameFeatureVersePathMapper, Error, "Failed to read ReferencedSet file '{Path}'", FilePath);
+			return false;
+		}
+		if (LoadedLines.IsEmpty())
+		{
+			UE_LOGFMT(LogGameFeatureVersePathMapper, Error, "ReferencedSet file '{Path}' is empty.", FilePath);
+			return false;
+		}
+
+		// First non-empty line must be the recognized version header; anything else indicates a format
+		// we don't understand yet and we refuse to silently misinterpret the body.
+		bool bHeaderValidated = false;
+		for (const FString& Line : LoadedLines)
+		{
+			const FStringView Trimmed = FStringView(Line).TrimStartAndEnd();
+			if (Trimmed.IsEmpty())
+			{
+				continue;
+			}
+			if (!Trimmed.StartsWith(TEXTVIEW("# Version 1")))
+			{
+				UE_LOGFMT(LogGameFeatureVersePathMapper, Error, "ReferencedSet file '{Path}' has unexpected header '{Line}'; expected '# Version 1'.", ("Path", FilePath), ("Line", FString(Trimmed)));
+				return false;
+			}
+			bHeaderValidated = true;
+			break;
+		}
+		if (!bHeaderValidated)
+		{
+			UE_LOGFMT(LogGameFeatureVersePathMapper, Error, "ReferencedSet file '{Path}' contained no header line.", FilePath);
+			return false;
+		}
+
+		for (const FString& Line : LoadedLines)
+		{
+			const FStringView Trimmed = FStringView(Line).TrimStartAndEnd();
+			if (Trimmed.IsEmpty() || Trimmed.StartsWith(TEXT('#')))
+			{
+				continue;
+			}
+			OutReferencedPackages.Add(FName(Trimmed));
+		}
+
+		if (OutReferencedPackages.IsEmpty())
+		{
+			UE_LOGFMT(LogGameFeatureVersePathMapper, Error, "ReferencedSet file '{Path}' contained no package lines.", FilePath);
+			return false;
+		}
+
+		return true;
+	}
+
 	template<class EnumeratorFunc>
-	static TMap<FString, int32> FindGFPChunksImpl(const EnumeratorFunc& Enumerator)
+	static TMap<FString, int32> FindGFPChunksImpl(const EnumeratorFunc& Enumerator, const TSet<FName>* ReferencedPackageNames)
 	{
 		const IAssetRegistry& AR = IAssetRegistry::GetChecked();
 
@@ -261,7 +398,7 @@ namespace GameFeatureVersePathMapper
 		TMap<FString, int32> GFPChunks;
 
 		FNameBuilder PackagePathBuilder;
-		auto FindGFDChunks = [&PackagePathBuilder, &GFPChunks](const FAssetData& AssetData) -> bool
+		auto FindGFDChunks = [&PackagePathBuilder, &GFPChunks, ReferencedPackageNames](const FAssetData& AssetData) -> bool
 		{
 			int32 ChunkId = -1;
 			if (AssetData.GetChunkIDs().Num() > 0)
@@ -277,6 +414,19 @@ namespace GameFeatureVersePathMapper
 			{
 				// Ignore "Developers" data
 				return true;
+			}
+			// DevAR produced by a prior incremental cook may still contain UGameFeatureData rows for
+			// plugins that have since been disabled or removed. BuildLookup resolves each row to a
+			// plugin via IPluginManager::FindPlugin and emits errors for rows whose plugin no longer
+			// exists. ReferencedSet (written by this cook's JoinCookOutputs) is the authoritative list
+			// of packages actually referenced by the cook session, so we intersect the DevAR
+			// enumeration against it to drop stale rows.
+			if (ReferencedPackageNames)
+			{
+				if (!ReferencedPackageNames->Contains(AssetData.PackageName))
+				{
+					return true;
+				}
 			}
 			FStringView PackageRoot = FPathViews::GetMountPointNameFromPath(PackagePathBuilder);
 			GFPChunks.Emplace(PackageRoot, ChunkId);
@@ -313,14 +463,14 @@ namespace GameFeatureVersePathMapper
 		return GFPChunks;
 	}
 
-	static TMap<FString, int32> FindGFPChunks(const FAssetRegistryState& DevAR)
+	static TMap<FString, int32> FindGFPChunks(const FAssetRegistryState& DevAR, const TSet<FName>* ReferencedPackageNames)
 	{
 		return FindGFPChunksImpl([&DevAR](const FARCompiledFilter& Filter, TFunctionRef<bool(const FAssetData&)> Callback)
 		{
 			DevAR.EnumerateAssets(Filter, {}, Callback, 
 				UE::AssetRegistry::EEnumerateAssetsFlags::AllowUnmountedPaths | 
 				UE::AssetRegistry::EEnumerateAssetsFlags::AllowUnfilteredArAssets);
-		});
+		}, ReferencedPackageNames);
 	}
 
 	static TMap<FString, int32> FindGFPChunks()
@@ -329,7 +479,7 @@ namespace GameFeatureVersePathMapper
 		return FindGFPChunksImpl([&AR](const FARCompiledFilter& Filter, TFunctionRef<bool(const FAssetData&)> Callback)
 		{
 			AR.EnumerateAssets(Filter, Callback, UE::AssetRegistry::EEnumerateAssetsFlags::AllowUnmountedPaths);
-		});
+		}, nullptr);
 	}
 
 	TArray<FDLCInfo> FindGFPToDLC(const ITargetPlatform* TargetPlatform)
@@ -362,9 +512,16 @@ namespace GameFeatureVersePathMapper
 			if (!InstallBundleConfig->GetArray(*Section, TEXT("Plugins"), Plugins))
 				continue;
 
-			FString DLCName = Section.RightChop(DLCInfoSectionPrefix.Len());
+			FString DLCAndBundle = Section.RightChop(DLCInfoSectionPrefix.Len());
+			FStringView DLCAndBundleView = FStringView(DLCAndBundle);
+			FStringView DLCName;
+			FStringView DLCBundleName;
+			if (!UE::String::SplitFirstChar(DLCAndBundleView, TEXT('#'), DLCName, DLCBundleName))
+			{
+				DLCName = DLCAndBundleView;
+			}
 			FDLCInfo& NewDLCInfo = FoundDLCInfo.Emplace_GetRef();
-			NewDLCInfo.DLCName = MoveTemp(DLCName);
+			NewDLCInfo.DLCName = DLCName;
 			NewDLCInfo.InstallBundleName = MoveTemp(InstallBundleName);
 			NewDLCInfo.Plugins = MoveTemp(Plugins);
 		}
@@ -483,15 +640,85 @@ namespace GameFeatureVersePathMapper
 			});
 	}
 
+	static constexpr uint32 VerseLookupBinaryMagic   = 0x50564647; // 'G','F','V','P'
+	static constexpr uint32 VerseLookupBinaryVersion = 1;
+
+	FString GetVerseLookupBinaryPath(FStringView PlatformName)
+	{
+		if (PlatformName.IsEmpty())
+		{
+			return FPaths::Combine(FPaths::ProjectDir(), TEXT("GameFeatureVersePaths.bin"));
+		}
+		return FPaths::Combine(
+			FPaths::ProjectSavedDir(), TEXT("Cooked"), PlatformName,
+			FApp::GetProjectName(), TEXT("GameFeatureVersePaths.bin"));
+	}
+
+	bool SerializeLookupBinary(FArchive& Ar, FGameFeatureVersePathLookup& Lookup)
+	{
+		uint32 Magic = VerseLookupBinaryMagic;
+		Ar << Magic;
+		if (Ar.IsLoading() && Magic != VerseLookupBinaryMagic)
+		{
+			UE_LOGFMT(LogGameFeatureVersePathMapper, Error, "Binary lookup: unexpected magic {Magic}", Magic);
+			return false;
+		}
+
+		uint32 Version = VerseLookupBinaryVersion;
+		Ar << Version;
+		if (Ar.IsLoading() && Version != VerseLookupBinaryVersion)
+		{
+			UE_LOGFMT(LogGameFeatureVersePathMapper, Error, "Binary lookup: unsupported version {Version}", Version);
+			return false;
+		}
+
+		Ar << Lookup.VersePathToGfpMap;
+		Ar << Lookup.GfpInfoMap;
+		return !Ar.IsError();
+	}
+
 	TOptional<FGameFeatureVersePathLookup> BuildLookup(
 		const ITargetPlatform* TargetPlatform /*= nullptr*/,
 		const FAssetRegistryState* DevAR /*= nullptr*/,
-		EBuildLookupOptions Options /*= EBuildLookupOptions::None*/)
+		EBuildLookupOptions Options /*= EBuildLookupOptions::None*/,
+		const TSet<FName>* ReferencedPackageNames /*= nullptr*/)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE_STR("GameFeatureVersePathMapper::BuildLookup");
-		const TMap<FString, int32> GFPChunks = DevAR ? FindGFPChunks(*DevAR) : FindGFPChunks();
+
+		// At runtime in a cooked build (no cook target platform), prefer the pre-built binary produced by the commandlet.
+		// The binary provides a stable mapping that does not depend on the AR being loaded or mounted,
+		// which is not guaranteed in cooked builds after map load and AR unmounting.
+		
+		const bool bHasCookedData = FIoDispatcherInternal::HasPackageData();
+#if !WITH_EDITOR
+		// cooked editor assumed all plugins will be file type.
+		if (TargetPlatform == nullptr && bHasCookedData)
+		{
+			static FGameFeatureVersePathLookup BinaryLookup = []()
+				{
+					FGameFeatureVersePathLookup ReturnBinaryLookup;
+					const FString BinaryPath = GetVerseLookupBinaryPath();
+					TArray<uint8> FileData;
+					if (FFileHelper::LoadFileToArray(FileData, *BinaryPath, FILEREAD_Silent))
+					{
+						FMemoryReader MemoryReader(FileData, true);
+						if (SerializeLookupBinary(MemoryReader, ReturnBinaryLookup))
+						{
+							UE_LOGFMT(LogGameFeatureVersePathMapper, Log, "BuildLookup: loaded from binary '{Path}'", BinaryPath);
+						}
+						UE_LOGFMT(LogGameFeatureVersePathMapper, Log, "BuildLookup: failed to deserialize binary '{Path}', falling back to AR scan", BinaryPath);
+					}
+					return ReturnBinaryLookup;
+				}();
+			if (BinaryLookup.GfpInfoMap.Num() > 0)
+			{
+				return BinaryLookup;
+			}
+		}
+#endif // !WITH_EDITOR
+
+		const TMap<FString, int32> GFPChunks = DevAR ? FindGFPChunks(*DevAR, ReferencedPackageNames) : FindGFPChunks();
 		const TArray<FDLCInfo> DLCInfos = FindGFPToDLC(TargetPlatform);
-		TSet<FString> PossibleGFPs;
 		IPluginManager& PluginMan = IPluginManager::Get();
 
 		FInstallBundleResolver InstallBundleResolver(TargetPlatform ? *TargetPlatform->IniPlatformName() : nullptr);
@@ -513,170 +740,250 @@ namespace GameFeatureVersePathMapper
 			// legacy change of windows -> win64 as that's how SupportedTargetPlatforms expects windows.
 			TargetPlatformName = TEXT("Win64");
 		}
-		struct ChunkOrBundle
+		struct FGFPBundleInfo
 		{
-			int32 Chunk = INDEX_NONE;
-			FString BundleName;
+			TVariant<int32, FString> ChunkOrBundle;
+			FGameFeaturePluginInfo GfpInfo;
+			bool bSkipped = false;
 		};
-		TMap<FString, ChunkOrBundle> GFPToChunkOrBundle;
+		TMap<FString, FGFPBundleInfo> GFPToChunkOrBundle;
 		GFPToChunkOrBundle.Reserve(GFPChunks.Num());
-		PossibleGFPs.Reserve(GFPChunks.Num());
 		for (const TPair<FString, int32>& Pair : GFPChunks)
 		{
-			ChunkOrBundle& NewChunkOrBundle = GFPToChunkOrBundle.Add(Pair.Key);
-			NewChunkOrBundle.Chunk = Pair.Value;
-			PossibleGFPs.Add(Pair.Key);
+			FGFPBundleInfo& NewChunkOrBundle = GFPToChunkOrBundle.Add(Pair.Key);
+			NewChunkOrBundle.ChunkOrBundle.Set<int32>(Pair.Value);
 		}
 		
 		for (const FDLCInfo& DLC : DLCInfos)
 		{
-			PossibleGFPs.Reserve(PossibleGFPs.Num() + DLC.Plugins.Num());
 			for (const FString& Plugin : DLC.Plugins)
 			{
-				ChunkOrBundle& NewChunkOrBundle = GFPToChunkOrBundle.FindOrAdd(Plugin);
-				if (NewChunkOrBundle.Chunk == 0 || NewChunkOrBundle.Chunk == INDEX_NONE)
+				FGFPBundleInfo& NewChunkOrBundle = GFPToChunkOrBundle.FindOrAdd(Plugin);
+				if (NewChunkOrBundle.ChunkOrBundle.IsType<int32>())
 				{
-					NewChunkOrBundle.BundleName = DLC.InstallBundleName;
-				}
-				PossibleGFPs.Add(Plugin);
-			}
-		}
-
-		FGameFeatureVersePathLookup Output;
-		for (const TPair<FString, ChunkOrBundle>& Pair : GFPToChunkOrBundle)
-		{
-			TSharedPtr<IPlugin> Plugin = PluginMan.FindPlugin(Pair.Key);
-			if (!Plugin)
-			{
-				UE_LOGFMT(LogGameFeatureVersePathMapper, Error, "Could not find uplugin {PluginName}", Pair.Key);
-				continue;
-			}
-
-			FStringView PluginNameView(Plugin->GetName());
-			FName PluginName(PluginNameView);
-			if (EnumHasAnyFlags(Options, EBuildLookupOptions::OnlyBaseBuildPlugins))
-			{
-				if (!IsGFPUpluginInBaseBuild(PluginNameView))
-				{
-					continue;
-				}
-			}
-
-			// Skip plugins that won't be enabled on the platform.
-			if (!Plugin->GetDescriptor().SupportsTargetPlatform(TargetPlatformName))
-			{
-				continue;
-			}
-
-			auto PluginIsCloudCooked = [](const TSharedRef<IPlugin>& Plugin) -> bool
-				{
-					bool bDynamicModule = false;
-					FGameFeaturePluginDetails PluginDetails;
-					if (UGameFeaturesSubsystem::Get().GetBuiltInGameFeaturePluginDetails(Plugin, PluginDetails))
+					if (NewChunkOrBundle.ChunkOrBundle.Get<int32>() == 0)
 					{
-						const TSharedPtr<FJsonValue>& CookBehavior = PluginDetails.AdditionalMetadata.FindRef(TEXT("CookBehavior"));
-						if (CookBehavior.IsValid() && CookBehavior->Type == EJson::Object)
-						{
-							FString CookType;
-							CookBehavior->AsObject()->TryGetStringField(TEXT("Type"), CookType);
-							bDynamicModule = CookType.Compare(TEXT("ContentWorker"), ESearchCase::IgnoreCase) == 0;
-						}
-
+						NewChunkOrBundle.ChunkOrBundle.Set<FString>(DLC.InstallBundleName);
 					}
-					return bDynamicModule;
-				};
-			
-			if (!EnumHasAnyFlags(Options, EBuildLookupOptions::WithCloudCookPlugins) && PluginIsCloudCooked(Plugin.ToSharedRef()))
-			{
-				continue;
-			}
-
-			Output.VersePathToGfpMap.Add(FPaths::Combine(GameFeatureRootVersePath, PluginNameView), PluginName);
-
-			// Add a virtual GFP to support plugin specified Verse paths
-			if (!Plugin->GetVersePath().IsEmpty() && 
-				Plugin->GetVersePath() != AppDomain) // Filter out references to the root path, we don't wan't to allow resolving all content (and we don't register sub-paths)
-			{
-				// Add a virtual GFP with this Verse path that depends on this GFP
-				FName& VirtualGFPName = Output.VersePathToGfpMap.FindOrAdd(Plugin->GetVersePath());
-				if (VirtualGFPName.IsNone())
-				{
-					VirtualGFPName = FName(FStringView(TEXTVIEW("V_") + Plugin->GetVersePath()));
-				}
-
-				FGameFeaturePluginInfo& GfpInfo = Output.GfpInfoMap.FindOrAdd(VirtualGFPName);
-				GfpInfo.Dependencies.Add(PluginName);
-			}
-
-			FGameFeaturePluginInfo& GfpInfo = Output.GfpInfoMap.Add(PluginName);
-
-			const FString DescriptorFileName = FPaths::CreateStandardFilename(Plugin->GetDescriptorFileName());
-
-			const ChunkOrBundle& ChunkOrBundle = Pair.Value;
-			FString InstallBundleName;
-			if (!ChunkOrBundle.BundleName.IsEmpty())
-			{
-				InstallBundleName = ChunkOrBundle.BundleName;
-			}
-			else
-			{
-				const bool bIsChunkAlwaysResident = bPlatformChunksAreAlwaysResident;
-				FString ChunkPattern;
-				if (bIsChunkAlwaysResident)
-				{
-					// pass. ChunkPattern is empty.
-				}
-				else if (ChunkIdStringOverride.Contains(ChunkOrBundle.Chunk))
-				{
-					ChunkPattern = GetChunkPattern(NamedChunkPatternFormat, Plugin->GetName());
 				}
 				else
 				{
-					ChunkPattern = GetChunkPattern(ChunkPatternFormat, ChunkOrBundle.Chunk);
+					// hasn't been set yet.
+					NewChunkOrBundle.ChunkOrBundle.Set<FString>(DLC.InstallBundleName);
 				}
-				InstallBundleName = bIsChunkAlwaysResident ? FString() : InstallBundleResolver.Resolve(PluginNameView, ChunkPattern);
 			}
+		}
 
-			GfpInfo.GfpUri = (InstallBundleName.IsEmpty()) ?
-				UGameFeaturesSubsystem::GetPluginURL_FileProtocol(DescriptorFileName) :
-				UGameFeaturesSubsystem::GetPluginURL_InstallBundleProtocol(DescriptorFileName, InstallBundleName);
-
-			for (const FPluginReferenceDescriptor& Dependency : Plugin->GetDescriptor().Plugins)
+		auto PluginIsDynamicCooked = [](const TSharedRef<IPlugin>& Plugin) -> bool
 			{
-				// Currently GameFeatureSubsystem only checks bEnabled to determine if it should wait on a dependency, so match that logic here
-				if (!Dependency.bEnabled)
+				bool bDynamicModule = false;
+				if (TSharedPtr<const FGameFeaturePluginDetails> PluginDetails = UGameFeaturesSubsystem::Get().GetBuiltInGameFeaturePluginDetails(Plugin))
 				{
-					continue;
+					const TSharedPtr<FJsonValue>& CookBehavior = PluginDetails->AdditionalMetadata.FindRef(PLUGIN_TEXT("CookBehavior"));
+					if (CookBehavior.IsValid() && CookBehavior->Type == EJson::Object)
+					{
+						FString CookType;
+						CookBehavior->AsObject()->TryGetStringField(TEXT("Type"), CookType);
+						bDynamicModule = CookType.Compare(TEXT("ContentWorker"), ESearchCase::IgnoreCase) == 0;
+					}
+				}
+				return bDynamicModule;
+			};
+
+		UGameFeaturesSubsystem& GameFeaturesSubsystem = UGameFeaturesSubsystem::Get();
+		const UGameFeaturesProjectPolicies& Policy = GameFeaturesSubsystem.GetPolicy();
+		ParallelFor(GFPToChunkOrBundle.Num(), [&GFPToChunkOrBundle, &PluginIsDynamicCooked, &PluginMan, &Policy, &ChunkIdStringOverride, &InstallBundleResolver, Options, TargetPlatformName, NamedChunkPatternFormat, ChunkPatternFormat, bPlatformChunksAreAlwaysResident, bHasCookedData](int32 Index)
+			{
+				TPair<FString, FGFPBundleInfo>& PluginGFPInfoPair = GFPToChunkOrBundle.Get(FSetElementId::FromInteger(Index));
+				const FString& PluginName = PluginGFPInfoPair.Key;
+				FGFPBundleInfo& ChunkOrBundle = PluginGFPInfoPair.Value;
+
+				TSharedPtr<IPlugin> Plugin = PluginMan.FindPlugin(PluginName);
+				if (!Plugin)
+				{
+					UE_LOGFMT(LogGameFeatureVersePathMapper, Error, "Could not find uplugin {PluginName}", PluginName);
+					return;
 				}
 
-				if (!PossibleGFPs.Contains(Dependency.Name))
+				FStringView PluginNameView(PluginName);
+				if (EnumHasAnyFlags(Options, EBuildLookupOptions::OnlyBaseBuildPlugins))
 				{
-					// Dependency is not a GFP
-					continue;
+					if (!IsGFPUpluginInBaseBuild(PluginNameView))
+					{
+						ChunkOrBundle.bSkipped = true;
+						return;
+					}
 				}
 
-				if (!Dependency.IsSupportedTargetPlatform(TargetPlatformName))
+				// Skip plugins that won't be enabled on the platform.
+				if (!Plugin->GetDescriptor().SupportsTargetPlatform(TargetPlatformName))
 				{
-					continue;
+					ChunkOrBundle.bSkipped = true;
+					return;
 				}
-				TSharedPtr<IPlugin> DepPlugin = PluginMan.FindPlugin(Dependency.Name);
-				if (!DepPlugin)
+			
+				if (!EnumHasAnyFlags(Options, EBuildLookupOptions::WithDynamicCookPlugins) && PluginIsDynamicCooked(Plugin.ToSharedRef()))
 				{
-					UE_LOGFMT(LogGameFeatureVersePathMapper, Error, "Could not find uplugin dependency {PluginName}", Dependency.Name);
-					continue;
+					ChunkOrBundle.bSkipped = true;
+					return;
 				}
-				if (!DepPlugin->GetDescriptor().SupportsTargetPlatform(TargetPlatformName))
+				
+				FString InstallBundleName;
+				if (ChunkOrBundle.ChunkOrBundle.IsType<FString>() && !ChunkOrBundle.ChunkOrBundle.Get<FString>().IsEmpty())
 				{
-					continue;
+					// Allow a specific bundle to be defined for a plugin.
+					InstallBundleName = UGameFeaturesSubsystem::Get().GetInstallBundleName(PluginNameView);
+					if (InstallBundleName.IsEmpty())
+					{
+						InstallBundleName = ChunkOrBundle.ChunkOrBundle.Get<FString>();
+					}
+				}
+				else
+				{
+					const bool bIsChunkAlwaysResident = bPlatformChunksAreAlwaysResident;
+					FString ChunkPattern;
+					if (bIsChunkAlwaysResident)
+					{
+						// pass. ChunkPattern is empty.
+					}
+					else if (ChunkIdStringOverride.Contains(ChunkOrBundle.ChunkOrBundle.Get<int32>()))
+					{
+						FString NamedChunkStr = Plugin->GetName();
+						
+						TSharedPtr<FJsonObject> ObjectPtr;
+						FString FileContents;
+						const FString& PluginDescriptorFilename = Plugin->GetDescriptorFileName();
+						if (FFileHelper::LoadFileToString(FileContents, *PluginDescriptorFilename))
+						{
+							TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(FileContents);
+							if (FJsonSerializer::Deserialize(Reader, ObjectPtr) && ObjectPtr.IsValid())
+							{
+								FString CookToNamePakChunk;
+								if (ObjectPtr->TryGetStringField(TEXT("CookToNamePakChunk"), CookToNamePakChunk))
+								{
+									NamedChunkStr = CookToNamePakChunk;
+								}
+							}
+						}
+						
+						ChunkPattern = GetChunkPattern(NamedChunkPatternFormat, NamedChunkStr);
+					}
+					else
+					{
+						ChunkPattern = GetChunkPattern(ChunkPatternFormat, ChunkOrBundle.ChunkOrBundle.Get<int32>());
+					}
+					InstallBundleName = bIsChunkAlwaysResident ? FString() : InstallBundleResolver.Resolve(PluginNameView, ChunkPattern);
 				}
 
-				if (!EnumHasAnyFlags(Options, EBuildLookupOptions::WithCloudCookPlugins) && PluginIsCloudCooked(DepPlugin.ToSharedRef()))
-				{
-					continue;
-				}
+				const FString DescriptorFileName = FPaths::CreateStandardFilename(Plugin->GetDescriptorFileName());
+				ChunkOrBundle.GfpInfo.GfpUri = (InstallBundleName.IsEmpty()) ?
+					UGameFeaturesSubsystem::GetPluginURL_FileProtocol(DescriptorFileName) :
+					UGameFeaturesSubsystem::GetPluginURL_InstallBundleProtocol(DescriptorFileName, InstallBundleName);
 
-				GfpInfo.Dependencies.Emplace(FStringView(Dependency.Name));
+				ChunkOrBundle.GfpInfo.Dependencies.Reserve(Plugin->GetDescriptor().Plugins.Num());
+				const FString PluginURLFromFile = UGameFeaturesSubsystem::GetPluginURL_FileProtocol(DescriptorFileName);
+				for (const FPluginReferenceDescriptor& Dependency : Plugin->GetDescriptor().Plugins)
+				{
+					// Currently GameFeatureSubsystem only checks bEnabled to determine if it should wait on a dependency, so match that logic here
+					if (!Dependency.bEnabled)
+					{
+						continue;
+					}
+
+					if (!GFPToChunkOrBundle.Contains(Dependency.Name))
+					{
+						// Dependency is not a GFP
+						continue;
+					}
+#if WITH_EDITOR
+					if (!bHasCookedData)
+					{
+						// if we are in uncooked then resolve dependencies as they might be stripped as part of the cook and packaging
+						TValueOrError<FString, FString> DependencyURLInfo = Policy.ResolvePluginDependency(PluginURLFromFile, Dependency.Name);
+						if (DependencyURLInfo.HasError() || DependencyURLInfo.GetValue().IsEmpty())
+						{
+							continue;
+						}
+					}
+#endif // WITH_EDITOR
+					if (!Dependency.IsSupportedTargetPlatform(TargetPlatformName))
+					{
+						continue;
+					}
+					TSharedPtr<IPlugin> DepPlugin = PluginMan.FindPlugin(Dependency.Name);
+					if (!DepPlugin)
+					{
+						UE_LOGFMT(LogGameFeatureVersePathMapper, Error, "Could not find uplugin dependency {PluginName}", Dependency.Name);
+						continue;
+					}
+					if (!DepPlugin->GetDescriptor().SupportsTargetPlatform(TargetPlatformName))
+					{
+						continue;
+					}
+
+					if (!EnumHasAnyFlags(Options, EBuildLookupOptions::WithDynamicCookPlugins) && PluginIsDynamicCooked(DepPlugin.ToSharedRef()))
+					{
+						if (!PluginIsDynamicCooked(Plugin.ToSharedRef()))
+						{
+							UE_LOGFMT(LogGameFeatureVersePathMapper, Error, "Static plugin '{PluginName}' depends on dynamic plugin '{DependentPluginName}'. Remove the dependency or mark {PluginName} as CookBehavior.ContentWorker",
+								("PluginName", Plugin->GetName()), ("DependentPluginName", Dependency.Name));
+						}
+						else
+						{
+							continue;
+						}
+					}
+
+					ChunkOrBundle.GfpInfo.Dependencies.Emplace(FStringView(Dependency.Name));
+				}
+			});
+
+		FGameFeatureVersePathLookup Output;
+		Output.VersePathToGfpMap.Reserve(GFPToChunkOrBundle.Num());
+		Output.GfpInfoMap.Reserve(GFPToChunkOrBundle.Num());
+		const TMap<FString, TArray<FString>> ImplicitDependenciesConfig = GetImplicitDependenciesConfig();
+		for (TPair<FString, FGFPBundleInfo>& Pair : GFPToChunkOrBundle)
+		{
+			const FString& PluginName = Pair.Key;
+
+			TSharedPtr<IPlugin> Plugin = PluginMan.FindPlugin(PluginName);
+			if (!Plugin)
+			{
+				continue;
 			}
+			if (Pair.Value.bSkipped)
+			{
+				continue;
+			}
+
+			const FName PluginFName(PluginName);
+			FStringView PluginNameView(PluginName);
+			Output.VersePathToGfpMap.Add(FPaths::Combine(GameFeatureRootVersePath, PluginNameView), PluginFName);
+
+			// Add a virtual GFP to support plugin specified Verse paths
+			const FString& VersePath = Plugin->GetVersePath();
+			if (!VersePath.IsEmpty() &&
+				VersePath != AppDomain) // Filter out references to the root path, we don't wan't to allow resolving all content (and we don't register sub-paths)
+			{
+				// Add a virtual GFP with this Verse path that depends on this GFP
+				FName& VirtualGFPName = Output.VersePathToGfpMap.FindOrAdd(VersePath);
+				if (VirtualGFPName.IsNone())
+				{
+					VirtualGFPName = FName(FStringView(TEXTVIEW("V_") + VersePath));
+				}
+
+				FGameFeaturePluginInfo& GfpInfo = Output.GfpInfoMap.FindOrAdd(VirtualGFPName);
+
+				const TArray<FString>* ImplicitDependencies = ImplicitDependenciesConfig.Find(PluginName);
+				if (ImplicitDependencies && !ImplicitDependencies->IsEmpty())
+				{
+					GfpInfo.ImplicitDependencies.Append(*ImplicitDependencies);
+				}
+
+				GfpInfo.Dependencies.Add(PluginFName);
+			}
+
+			Output.GfpInfoMap.Add(PluginFName, MoveTemp(Pair.Value.GfpInfo));
 		}
 
 		check(Output.VersePathToGfpMap.Num() == Output.GfpInfoMap.Num());
@@ -696,31 +1003,77 @@ int32 UGameFeatureVersePathMapperCommandlet::Main(const FString& CmdLineParams)
 	const GameFeatureVersePathMapper::FArgs& Args = MaybeArgs.GetValue();
 
 	FString DevArPath = GameFeatureVersePathMapper::GetDevARPath(Args);
-	if (DevArPath.IsEmpty() && !FPaths::FileExists(DevArPath))
+
+	// If no DevAR path was provided, run against the global asset registry (BuildLookup supports DevAR=nullptr).
+	// Filtering has nothing to filter in that mode, so we force it off regardless of the opt-in flag.
+	FAssetRegistryState DevAR;
+	const FAssetRegistryState* DevARPtr = nullptr;
+	if (!DevArPath.IsEmpty())
 	{
-		UE_LOGFMT(LogGameFeatureVersePathMapper, Error, "Could not find development asset registry at '{Path}'", DevArPath);
-		return 1;
+		if (!FPaths::FileExists(DevArPath))
+		{
+			UE_LOGFMT(LogGameFeatureVersePathMapper, Error, "Could not find development asset registry at '{Path}'", DevArPath);
+			return 1;
+		}
+		if (!FAssetRegistryState::LoadFromDisk(*DevArPath, FAssetRegistryLoadOptions(), DevAR))
+		{
+			UE_LOGFMT(LogGameFeatureVersePathMapper, Error, "Failed to load development asset registry from {Path}", DevArPath);
+			return 1;
+		}
+		DevARPtr = &DevAR;
+	}
+	else
+	{
+		UE_LOGFMT(LogGameFeatureVersePathMapper, Display, "No -DevAR= provided; using the global asset registry.");
 	}
 
-	FAssetRegistryState DevAR;
-	if (!FAssetRegistryState::LoadFromDisk(*DevArPath, FAssetRegistryLoadOptions(), DevAR))
+	// Filtering is opt-in: callers enable it by passing -ReferencedSet=path.
+	// Absent the flag, the commandlet runs unfiltered.
+	TSet<FName> ReferencedPackages;
+	const TSet<FName>* ReferencedPackageNamesPtr = nullptr;
+	if (!Args.ReferencedSetPath.IsEmpty() && DevARPtr)
 	{
-		UE_LOGFMT(LogGameFeatureVersePathMapper, Error, "Failed to load development asset registry from {Path}", DevArPath);
-		return 1;
+		if (!GameFeatureVersePathMapper::TryLoadReferencedSetFromFile(Args.ReferencedSetPath, ReferencedPackages))
+		{
+			return 1;
+		}
+		ReferencedPackageNamesPtr = &ReferencedPackages;
+		UE_LOGFMT(LogGameFeatureVersePathMapper, Display, "Filtering DevAR GFP enumeration using ReferencedSet '{Path}' ({Count} packages)", ("Path", Args.ReferencedSetPath), ("Count", ReferencedPackages.Num()));
 	}
 
 	GameFeatureVersePathMapper::EBuildLookupOptions BuildOptions = GameFeatureVersePathMapper::EBuildLookupOptions::None;
-	if (Args.bWithCloudCookedPlugins)
+	if (Args.bWithDynamicCookPlugins)
 	{
-		BuildOptions |= GameFeatureVersePathMapper::EBuildLookupOptions::WithCloudCookPlugins;
+		BuildOptions |= GameFeatureVersePathMapper::EBuildLookupOptions::WithDynamicCookPlugins;
 	}
-	TOptional<GameFeatureVersePathMapper::FGameFeatureVersePathLookup> MaybeLookup = GameFeatureVersePathMapper::BuildLookup(Args.TargetPlatform, &DevAR, BuildOptions);
+	TOptional<GameFeatureVersePathMapper::FGameFeatureVersePathLookup> MaybeLookup = GameFeatureVersePathMapper::BuildLookup(Args.TargetPlatform, DevARPtr, BuildOptions, ReferencedPackageNamesPtr);
 	if (!MaybeLookup)
 	{
 		// BuildLookup will emit errors
 		return 1;
 	}
 	GameFeatureVersePathMapper::FGameFeatureVersePathLookup& Lookup = *MaybeLookup;
+
+	// Write the binary before building the JSON: the JSON builder MoveTemps GfpUri out of each entry.
+	if (Args.TargetPlatform && Args.bSerializeVerseLookupBinary)
+	{
+		const FString BinaryOutputPath = GameFeatureVersePathMapper::GetVerseLookupBinaryPath(Args.TargetPlatform->PlatformName());
+		IFileManager::Get().MakeDirectory(*FPaths::GetPath(BinaryOutputPath));
+
+		TArray<uint8> Data;
+		FMemoryWriter MemoryWriter(Data, true);
+		if (!GameFeatureVersePathMapper::SerializeLookupBinary(MemoryWriter, Lookup))
+		{
+			UE_LOGFMT(LogGameFeatureVersePathMapper, Error, "Failed to serialize binary lookup to {Path}", BinaryOutputPath);
+			return 1;
+		}
+		if (!FFileHelper::SaveArrayToFile(Data, *BinaryOutputPath))
+		{
+			UE_LOGFMT(LogGameFeatureVersePathMapper, Error, "Failed to write binary lookup to {Path}", BinaryOutputPath);
+			return 1;
+		}
+		UE_LOGFMT(LogGameFeatureVersePathMapper, Display, "Wrote binary lookup to {Path}", BinaryOutputPath);
+	}
 
 	TSharedRef<FJsonObject> OutJsonObject = MakeShared<FJsonObject>();
 	{
@@ -750,28 +1103,33 @@ int32 UGameFeatureVersePathMapperCommandlet::Main(const FString& CmdLineParams)
 				},
 				[&TempGfpVersePathMap, GfpVersePathMap](FName OutPlugin, const FString& OutGfpUri)
 				{
-					GfpVersePathMap->Values.Add(OutPlugin.ToString(), TempGfpVersePathMap.FindChecked(OutPlugin));
+					GfpVersePathMap->SetField(OutPlugin.ToString(), TempGfpVersePathMap.FindChecked(OutPlugin));
 				});
 
-			OutJsonObject->Values.Add(TEXT("GfpVersePathMap"), MakeShared<FJsonValueObject>(GfpVersePathMap));
+			OutJsonObject->SetField(TEXT("GfpVersePathMap"), MakeShared<FJsonValueObject>(GfpVersePathMap));
 		}
 
 		{
 			TSharedRef<FJsonObject> GfpInfoMap = MakeShared<FJsonObject>();
-			for (TPair<FName, GameFeatureVersePathMapper::FGameFeaturePluginInfo>& Pair : Lookup.GfpInfoMap)
+			for (TPair<FName, FGameFeaturePluginInfo>& Pair : Lookup.GfpInfoMap)
 			{
 				TSharedRef<FJsonObject> GfpInfo = MakeShared<FJsonObject>();
-				GfpInfo->Values.Add(TEXT("GfpUri"), MakeShared<FJsonValueString>(MoveTemp(Pair.Value.GfpUri)));
+				GfpInfo->SetField(TEXT("GfpUri"), MakeShared<FJsonValueString>(MoveTemp(Pair.Value.GfpUri)));
 
 				TArray<TSharedPtr<FJsonValue>> Dependencies;
 				Dependencies.Reserve(Pair.Value.Dependencies.Num());
 				Algo::Transform(Pair.Value.Dependencies, Dependencies, [](FName Name) { return MakeShared<FJsonValueString>(Name.ToString()); });
-				GfpInfo->Values.Add(TEXT("Dependencies"), MakeShared<FJsonValueArray>(MoveTemp(Dependencies)));
+				GfpInfo->SetField(TEXT("Dependencies"), MakeShared<FJsonValueArray>(MoveTemp(Dependencies)));
 
-				GfpInfoMap->Values.Add(Pair.Key.ToString(), MakeShared<FJsonValueObject>(GfpInfo));
+				TArray<TSharedPtr<FJsonValue>> ImplicitDependencies;
+				ImplicitDependencies.Reserve(Pair.Value.ImplicitDependencies.Num());
+				Algo::Transform(Pair.Value.ImplicitDependencies, ImplicitDependencies, [](FName Name) { return MakeShared<FJsonValueString>(Name.ToString()); });
+				GfpInfo->SetField(TEXT("ImplicitDependencies"), MakeShared<FJsonValueArray>(MoveTemp(ImplicitDependencies)));
+
+				GfpInfoMap->SetField(Pair.Key.ToString(), MakeShared<FJsonValueObject>(GfpInfo));
 			}
 
-			OutJsonObject->Values.Add(TEXT("GfpInfoMap"), MakeShared<FJsonValueObject>(GfpInfoMap));
+			OutJsonObject->SetField(TEXT("GfpInfoMap"), MakeShared<FJsonValueObject>(GfpInfoMap));
 		}
 	}
 
@@ -791,4 +1149,11 @@ int32 UGameFeatureVersePathMapperCommandlet::Main(const FString& CmdLineParams)
 /*static*/ FString UGameFeatureVersePathMapperCommandlet::GetGameFeatureRootVersePath()
 {
 	return FPaths::Combine(GameFeatureVersePathMapper::GetVerseAppDomain(), TEXTVIEW("GameFeatures"));
+}
+
+bool FGameFeaturePluginInfo::Serialize(FArchive& Ar)
+{
+	UScriptStruct* Struct = FGameFeaturePluginInfo::StaticStruct();
+	Struct->SerializeTaggedProperties(Ar, reinterpret_cast<uint8*>(this), Struct, nullptr);
+	return true;
 }

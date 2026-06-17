@@ -63,7 +63,6 @@ public:
 		if (Scale3D.ContainsNaN())
 		{
 			logOrEnsureNanError(TEXT("TTransform<T> Scale3D contains NaN: %s"), *Scale3D.ToString());
-			const_cast<TTransform<T>*>(this)->Scale3D = TVector<T>::OneVector;
 		}
 	}
 
@@ -72,7 +71,6 @@ public:
 		if (Translation.ContainsNaN())
 		{
 			logOrEnsureNanError(TEXT("TTransform<T> Translation contains NaN: %s"), *Translation.ToString());
-			const_cast<TTransform<T>*>(this)->Translation = TVector<T>::ZeroVector;
 		}
 	}
 
@@ -81,7 +79,6 @@ public:
 		if (Rotation.ContainsNaN())
 		{
 			logOrEnsureNanError(TEXT("TTransform<T> Rotation contains NaN: %s"), *Rotation.ToString());
-			const_cast<TTransform<T>*>(this)->Rotation = TQuat<T>::Identity;
 		}
 	}
 

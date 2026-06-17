@@ -62,7 +62,7 @@ public:
 		{
 			CallstackText[0] = 0;
 			FPlatformStackWalk::ProgramCounterToHumanReadableString(CallstackIndex - TypedHandleRefTrackingSkipCount, Callstack[CallstackIndex], CallstackText, UE_ARRAY_COUNT(CallstackText));
-			UE_LOG(LogCore, Error, TEXT("%s"), ANSI_TO_TCHAR(CallstackText));
+			UE_LOGF(LogCore, Error, "%ls", ANSI_TO_TCHAR(CallstackText));
 		}
 	}
 
@@ -109,19 +109,19 @@ public:
 	void LogReferences() const
 	{
 		FScopeLock ReferencesLock(&ReferencesCS);
-		UE_LOG(LogCore, Error, TEXT("==============================================="));
-		UE_LOG(LogCore, Error, TEXT("External Element References:"));
+		UE_LOGF(LogCore, Error, "===============================================");
+		UE_LOGF(LogCore, Error, "External Element References:");
 		for (const FTypedElementReference& Reference : References)
 		{
-			UE_LOG(LogCore, Error, TEXT("-----------------------------------------------"));
+			UE_LOGF(LogCore, Error, "-----------------------------------------------");
 			Reference.LogReference();
 		}
-		UE_LOG(LogCore, Error, TEXT("==============================================="));
+		UE_LOGF(LogCore, Error, "===============================================");
 		if (DestructionRequestCallstack)
 		{
-			UE_LOG(LogCore, Error, TEXT("Destruction requested by:"));
+			UE_LOGF(LogCore, Error, "Destruction requested by:");
 			DestructionRequestCallstack->LogReference();
-			UE_LOG(LogCore, Error, TEXT("==============================================="));
+			UE_LOGF(LogCore, Error, "===============================================");
 		}
 	}
 
@@ -131,11 +131,11 @@ public:
 #if DO_CHECK
 		if (DestructionRequestCallstack)
 		{
-			UE_LOG(LogCore, Error, TEXT("==============================================="));
-			UE_LOG(LogCore, Error, TEXT("Destruction requested by:"));
+			UE_LOGF(LogCore, Error, "===============================================");
+			UE_LOGF(LogCore, Error, "Destruction requested by:");
 			DestructionRequestCallstack->LogReference();
-			UE_LOG(LogCore, Error, TEXT("==============================================="));
-			UE_LOG(LogCore, Fatal, TEXT("Element has already had its destruction callstack set! (see above)"));
+			UE_LOGF(LogCore, Error, "===============================================");
+			UE_LOGF(LogCore, Fatal, "Element has already had its destruction callstack set! (see above)");
 		}
 #endif	// DO_CHECK
 		DestructionRequestCallstack = MakeUnique<FTypedElementReference>();
@@ -283,18 +283,18 @@ public:
 		if (LocalRefCount > 1)
 		{
 #if UE_TYPED_ELEMENT_HAS_REFTRACKING
-			UE_LOG(LogCore, Warning, TEXT("Element '%s' is still externally referenced when being destroyed. Ref-count: %d;"), *GetDebugId(), LocalRefCount);
+			UE_LOGF(LogCore, Warning, "Element '%ls' is still externally referenced when being destroyed. Ref-count: %d;", *GetDebugId(), LocalRefCount);
 			if (References)
 			{
 				References->LogReferences();
 			}
 			else
 			{
-				UE_LOG(LogCore, Warning, TEXT("Enable CVar 'TypedElements.EnableReferenceTracking' for Element reference tracking."));
+				UE_LOGF(LogCore, Warning, "Enable CVar 'TypedElements.EnableReferenceTracking' for Element reference tracking.");
 			}
 #else	// UE_TYPED_ELEMENT_HAS_REFTRACKING
-			UE_LOG(LogCore, Warning, TEXT("Element '%s' is still externally referenced when being destroyed. Ref-count: %d"), *GetDebugId(), LocalRefCount);
-			UE_LOG(LogCore, Warning, TEXT("UE_TYPED_ELEMENT_HAS_REFTRACKING is disabled. Enable it, recompile and enable CVar 'TypedElements.EnableReferenceTracking' for reference tracking."));
+			UE_LOGF(LogCore, Warning, "Element '%ls' is still externally referenced when being destroyed. Ref-count: %d", *GetDebugId(), LocalRefCount);
+			UE_LOGF(LogCore, Warning, "UE_TYPED_ELEMENT_HAS_REFTRACKING is disabled. Enable it, recompile and enable CVar 'TypedElements.EnableReferenceTracking' for reference tracking.");
 #endif	// UE_TYPED_ELEMENT_HAS_REFTRACKING
 		}
 #endif	// DO_CHECK
@@ -641,7 +641,7 @@ public:
 
 		ElementIdToArrayIndex.Add(InOutElementId, InternalDataArrayIndex);
 
-		TTypedElementInternalData<void>& InternalData = InternalDataArray[InOutElementId];
+		TTypedElementInternalData<void>& InternalData = InternalDataArray[InternalDataArrayIndex];
 		InternalData.Initialize(InTypeId, InOutElementId);
 		return InternalData;
 	}
@@ -675,7 +675,7 @@ public:
 
 		checkSlow(InternalDataArray.IsValidIndex(InternalDataArrayIndex));
 
-		TTypedElementInternalData<void>& InternalData = InternalDataArray[InElementId];
+		TTypedElementInternalData<void>& InternalData = InternalDataArray[InternalDataArrayIndex];
 		checkf(InExpectedDataPtr == &InternalData, TEXT("Internal data pointer did not match the expected value! Does this handle belong to a different element registry?"));
 		InternalData.LogExternalReferencesOnDestruction();
 		InternalData.Reset();

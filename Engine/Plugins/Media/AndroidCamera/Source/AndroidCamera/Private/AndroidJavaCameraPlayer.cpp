@@ -435,7 +435,8 @@ jobject FJavaAndroidCameraPlayer::GetVideoLastMediaFrameData(int32& CurrentPosit
 
 			UpdateScaleRotationOffset();
 
-			jobject GlobalBRFrameData = FAndroidApplication::GetJavaEnv()->NewGlobalRef(BRFrameData);
+			jobject GlobalBRFrameData = JEnv->NewGlobalRef(BRFrameData);
+			JEnv->DeleteLocalRef(BRFrameData);
 			return GlobalBRFrameData;
 		}
 	}

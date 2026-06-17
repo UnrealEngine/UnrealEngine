@@ -9,9 +9,9 @@
 #endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "MassEntityTypes.h"
 #include "MassArchetypeTypes.h"
-#include "MassArchetypeGroup.h"
+#include "Mass/ArchetypeGroup.h"
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
-#include "MassExternalSubsystemTraits.h"
+#include "Mass/ExternalSubsystemTraits.h"
 #endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "MassRequirements.h"
 
@@ -97,8 +97,14 @@ public:
 	 */
 	UE_API void ForEachEntityChunk(FMassExecutionContext& ExecutionContext, UE::Mass::FExecutionLimiter& Limiter, const FMassExecuteFunction& ExecuteFunction);
 	
-	/** Will first verify that the archetype given with Collection matches the query's requirements, and if so will run the other, more generic ForEachEntityChunk implementation */
+	/**
+	 * Executes provided ExecuteFunction for entities in EntityCollection. If EntityCollection's archetype
+	 * doesn't match the query's requirements then ExecuteFunction won't be executed.
+	 */
 	UE_API void ForEachEntityChunk(const FMassArchetypeEntityCollection& EntityCollection
+		, FMassExecutionContext& ExecutionContext, const FMassExecuteFunction& ExecuteFunction);
+
+	UE_API void ForEachEntityChunk(FMassArchetypeEntityCollection&& EntityCollection
 		, FMassExecutionContext& ExecutionContext, const FMassExecuteFunction& ExecuteFunction);
 
 	/**
@@ -148,14 +154,34 @@ public:
 			|| bRequiresMutatingWorldAccess;
 	}
 
-	void RequireMutatingWorldAccess() { bRequiresMutatingWorldAccess = true; }
+	void RequireMutatingWorldAccess()
+	{
+		bRequiresMutatingWorldAccess = true;
+	}
 
-	bool IsEmpty() const { return FMassFragmentRequirements::IsEmpty() && FMassSubsystemRequirements::IsEmpty(); }
+	bool IsEmpty() const
+	{
+		return FMassFragmentRequirements::IsEmpty() && FMassSubsystemRequirements::IsEmpty();
+	}
 
 	const TArray<FMassArchetypeHandle>& GetArchetypes() const
 	{ 
 		return ValidArchetypes; 
 	}
+
+	/**
+	 * Calculates a hash of the entity order revisions in all archetypes. If returned value ever differs from
+	 * a previous call it indicates that one or more archetypes associated with this query have been updated
+	 * by having the entity order changed.
+	 */
+	UE_API uint64 CalculateArchetypeEntityOrderHash();
+	
+	/**
+	 * Calculates a hash of the version of all archetypes. If returned value ever differs from
+	 * a previous call it indicates that one or more archetypes associated with this query have been updated
+	 * by having entities added, removed or re-ordered.
+	 */
+	UE_API uint64 CalculateArchetypeVersionHash();
 
 	/** 
 	 * Goes through ValidArchetypes and sums up the number of entities contained in them.
@@ -196,9 +222,15 @@ public:
 	 */
 	void SetChunkFilter(const FMassChunkConditionFunction& InFunction);
 
-	void ClearChunkFilter() { ChunkCondition.Reset(); }
+	void ClearChunkFilter()
+	{
+		ChunkCondition.Reset();
+	}
 
-	bool HasChunkFilter() const { return bool(ChunkCondition); }
+	bool HasChunkFilter() const
+	{
+		return bool(ChunkCondition);
+	}
 
 	UE_API void GroupBy(UE::Mass::FArchetypeGroupType GroupType);
 	UE_API void GroupBy(UE::Mass::FArchetypeGroupType GroupType, const TFunction<bool(const UE::Mass::FArchetypeGroupID, const UE::Mass::FArchetypeGroupID)>& Predicate);
@@ -229,13 +261,31 @@ public:
 	 * Controls whether ParallelForEachEntityChunk creates separate command buffers for each job.
 	 * @see bAllowParallelCommands for more details
 	 */
-	void SetParallelCommandBufferEnabled(const bool bInAllowParallelCommands) { bAllowParallelCommands = bInAllowParallelCommands; }
+	void SetParallelCommandBufferEnabled(const bool bInAllowParallelCommands)
+	{
+		bAllowParallelCommands = bInAllowParallelCommands;
+	}
 
 	/**
 	 * Configures the query to support per-entity logging based on their individual UObject "owners",
 	 * as declared via debug fragments.
 	 */
 	UE_API void DebugEnableEntityOwnerLogging();
+
+	void AddCreatedArchetype(const FMassElementBitSet& InComposition)
+	{
+		EntityCreationRequirements.AddCreatedArchetype(InComposition);
+	}
+
+	void AddCreatedArchetype(FMassElementBitSet&& InComposition)
+	{
+		EntityCreationRequirements.AddCreatedArchetype(InComposition);
+	}
+
+	FMassEntityCreationRequirements& GetEntityCreationRequirements()
+	{
+		return EntityCreationRequirements;
+	}
 
 private:
 	/**
@@ -248,6 +298,11 @@ private:
 	 * and have it reflect the order of ValidArchetypes.
 	 */
 	void BuildOrderedArchetypeIndices(const int32 FirstNewArchetypeIndex = 0);
+	
+	/**
+	 * Internal function to hash any value for all archetypes associated with this query.
+	 */
+	uint64 CalculateArchetypeHash_Internal(TFunctionRef<uint32(const FMassArchetypeData*)> HashValueGetter);
 
 	/** 
 	 * This function represents a condition that will be called for every chunk to be processed before the actual 
@@ -275,6 +330,8 @@ private:
 	};
 	TArray<FArchetypeGroupingStep> GroupSortingSteps;
 	TArray<TArray<UE::Mass::FArchetypeGroupID>> CachedGroupIDs;
+
+	FMassEntityCreationRequirements EntityCreationRequirements;
 
 	/** 
 	 * Controls whether ParallelForEachEntityChunk created dedicated command buffer for each job. This is required 

@@ -9,6 +9,7 @@
 #include "Engine/Blueprint.h"
 #include "Framework/Commands/GenericCommands.h"
 #include "GraphEditorActions.h"
+#include "ISceneStateSchemaProvider.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Kismet2/KismetEditorUtilities.h"
 #include "Nodes/SceneStateMachineConduitNode.h"
@@ -20,8 +21,11 @@
 #include "Nodes/SceneStateMachineTransitionNode.h"
 #include "SceneStateMachineGraph.h"
 #include "SceneStateMachineNodeConnectionType.h"
+#include "SceneStateSchema.h"
+#include "SceneStateUtils.h"
 #include "ScopedTransaction.h"
 #include "Tasks/SceneStateTask.h"
+#include "Tasks/SceneStateTaskMetadata.h"
 #include "ToolMenu.h"
 #include "ToolMenuSection.h"
 #include "UObject/UObjectIterator.h"
@@ -152,91 +156,8 @@ void USceneStateMachineGraphSchema::CreateDefaultNodesForGraph(UEdGraph& InGraph
 
 void USceneStateMachineGraphSchema::GetGraphContextActions(FGraphContextMenuBuilder& InContextMenuBuilder) const
 {
-	using namespace UE::SceneState::Graph;
-
-	constexpr int32 Grouping = 0; 
-
-	FString DefaultCategory;
-
-	// Add State
-	Private::AddAction<FStateMachineAction_NewNode>(InContextMenuBuilder, DefaultCategory
-		, NewObject<USceneStateMachineStateNode>(InContextMenuBuilder.OwnerOfTemporaries)
-		, FText::GetEmpty()
-		, LOCTEXT("AddState", "Add State")
-		, LOCTEXT("AddStateTooltip", "A new state")
-		, Grouping);
-
-	// Add Conduit
-	Private::AddAction<FStateMachineAction_NewNode>(InContextMenuBuilder, DefaultCategory
-		, NewObject<USceneStateMachineConduitNode>(InContextMenuBuilder.OwnerOfTemporaries)
-		, FText::GetEmpty()
-		, LOCTEXT("AddConduit", "Add Conduit")
-		, LOCTEXT("AddConduitTooltip", "Add new conduit")
-		, Grouping);
-
-	// Add Entry Point (only if it doesn't already exist)
-	bool bHasEntryNode = InContextMenuBuilder.CurrentGraph->Nodes.ContainsByPredicate(
-		[](UEdGraphNode* InNode)
-		{
-			return InNode && InNode->IsA<USceneStateMachineEntryNode>();
-		});
-
-	if (!bHasEntryNode)
-	{
-		Private::AddAction<FStateMachineAction_NewNode>(InContextMenuBuilder, DefaultCategory
-			, NewObject<USceneStateMachineEntryNode>(InContextMenuBuilder.OwnerOfTemporaries)
-			, FText::GetEmpty()
-			, LOCTEXT("AddEntry", "Add Entry Point")
-			, LOCTEXT("AddEntryTooltip", "Define the state machine's entry point")
-			, Grouping);
-	}
-
-	// Add Exit Point
-	Private::AddAction<FStateMachineAction_NewNode>(InContextMenuBuilder, DefaultCategory
-		, NewObject<USceneStateMachineExitNode>(InContextMenuBuilder.OwnerOfTemporaries)
-		, FText::GetEmpty()
-		, LOCTEXT("AddExit", "Add Exit Point")
-		, LOCTEXT("AddExitTooltip", "Define a state machine's exit point")
-		, Grouping);
-
-	// Add Comment
-	if (!InContextMenuBuilder.FromPin)
-	{
-		Private::AddAction<FStateMachineAction_NewComment>(InContextMenuBuilder, DefaultCategory
-			, FText::GetEmpty()
-			, LOCTEXT("AddComment", "Add Comment")
-			, LOCTEXT("CreateCommentSelectionTooltip", "Create a resizeable comment box around selected nodes.")
-			, Grouping);
-	}
-
-	const FString TaskCategory(TEXT("Tasks"));
-	const FTopLevelAssetPath TaskBlueprintPath(TEXT("/Script/SceneStateBlueprint.SceneStateTaskBlueprint"));
-
-	TArray<FAssetData> TaskAssets;
-	IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(FName("AssetRegistry")).Get();
-	AssetRegistry.GetAssetsByClass(TaskBlueprintPath, TaskAssets, true);
-
-	// Add all Blueprint Tasks
-	for (const FAssetData& TaskAsset : TaskAssets)
-	{
-		Private::AddAction<FStateMachineAction_NewBlueprintTask>(InContextMenuBuilder, TaskCategory, TaskAsset, Grouping);
-	}
-
-	const FName MD_Hidden(TEXT("Hidden"));
-
-	// Add all Native Tasks
-	for (UScriptStruct* Struct : TObjectRange<UScriptStruct>())
-	{
-		if (Struct->HasMetaData(MD_Hidden) || !Struct->IsChildOf<FSceneStateTask>())
-		{
-			continue;
-		}
-
-		Private::AddAction<FStateMachineAction_NewTask>(InContextMenuBuilder
-			, TaskCategory
-			, Struct
-			, Grouping);
-	}
+	GetGraphContextCoreActions(InContextMenuBuilder);
+	GetGraphContextTaskActions(InContextMenuBuilder);
 }
 
 void USceneStateMachineGraphSchema::GetContextMenuActions(UToolMenu* InMenu, UGraphNodeContextMenuContext* InContext) const
@@ -482,7 +403,7 @@ void USceneStateMachineGraphSchema::GetGraphDisplayInformation(const UEdGraph& I
 {
 	OutDisplayInfo.PlainName = FText::FromName(InGraph.GetFName());
 	OutDisplayInfo.DisplayName = OutDisplayInfo.PlainName;
-	OutDisplayInfo.Tooltip = LOCTEXT("GraphTooltip", "Graph used to transition between different states");
+	OutDisplayInfo.Tooltip = InGraph.GetClass()->GetToolTipText();
 }
 
 void USceneStateMachineGraphSchema::BreakNodeLinks(UEdGraphNode& InTargetNode) const
@@ -535,6 +456,162 @@ void USceneStateMachineGraphSchema::CreateConnectionWithTransition(const FTransi
 	else
 	{
 		TransitionNode->CreateConnections(InParams.TargetNode, InParams.SourceNode);
+	}
+}
+
+void USceneStateMachineGraphSchema::GetGraphContextCoreActions(FGraphContextMenuBuilder& InContextMenuBuilder) const
+{
+	using namespace UE::SceneState;
+
+	const FString CoreCategory; // Category left empty
+	constexpr int32 CoreSectionId = 1; 
+
+	// Add State
+	Graph::Private::AddAction<Graph::FStateMachineAction_NewNode>(InContextMenuBuilder
+		, CoreCategory
+		, NewObject<USceneStateMachineStateNode>(InContextMenuBuilder.OwnerOfTemporaries)
+		, FText::GetEmpty()
+		, LOCTEXT("AddState", "Add State")
+		, LOCTEXT("AddStateTooltip", "A new state")
+		, CoreSectionId);
+
+	// Add Conduit
+	Graph::Private::AddAction<Graph::FStateMachineAction_NewNode>(InContextMenuBuilder
+		, CoreCategory
+		, NewObject<USceneStateMachineConduitNode>(InContextMenuBuilder.OwnerOfTemporaries)
+		, FText::GetEmpty()
+		, LOCTEXT("AddConduit", "Add Conduit")
+		, LOCTEXT("AddConduitTooltip", "Add new conduit")
+		, CoreSectionId);
+
+	// Add Entry Point (only if it doesn't already exist)
+	bool bHasEntryNode = InContextMenuBuilder.CurrentGraph->Nodes.ContainsByPredicate(
+		[](UEdGraphNode* InNode)
+		{
+			return InNode && InNode->IsA<USceneStateMachineEntryNode>();
+		});
+
+	if (!bHasEntryNode)
+	{
+		Graph::Private::AddAction<Graph::FStateMachineAction_NewNode>(InContextMenuBuilder
+			, CoreCategory
+			, NewObject<USceneStateMachineEntryNode>(InContextMenuBuilder.OwnerOfTemporaries)
+			, FText::GetEmpty()
+			, LOCTEXT("AddEntry", "Add Entry Point")
+			, LOCTEXT("AddEntryTooltip", "Define the state machine's entry point")
+			, CoreSectionId);
+	}
+
+	// Add Exit Point
+	Graph::Private::AddAction<Graph::FStateMachineAction_NewNode>(InContextMenuBuilder
+		, CoreCategory
+		, NewObject<USceneStateMachineExitNode>(InContextMenuBuilder.OwnerOfTemporaries)
+		, FText::GetEmpty()
+		, LOCTEXT("AddExit", "Add Exit Point")
+		, LOCTEXT("AddExitTooltip", "Define a state machine's exit point")
+		, CoreSectionId);
+
+	// Add Comment
+	if (!InContextMenuBuilder.FromPin)
+	{
+		Graph::Private::AddAction<Graph::FStateMachineAction_NewComment>(InContextMenuBuilder
+			, CoreCategory
+			, FText::GetEmpty()
+			, LOCTEXT("AddComment", "Add Comment")
+			, LOCTEXT("CreateCommentSelectionTooltip", "Create a resizeable comment box around selected nodes.")
+			, CoreSectionId);
+	}
+}
+
+void USceneStateMachineGraphSchema::GetGraphContextTaskActions(FGraphContextMenuBuilder& InContextMenuBuilder) const
+{
+	using namespace UE::SceneState;
+
+	const ISceneStateSchemaProvider* const SchemaProvider = Cast<ISceneStateSchemaProvider>(FBlueprintEditorUtils::FindBlueprintForGraph(InContextMenuBuilder.CurrentGraph));
+	if (!SchemaProvider)
+	{
+		return;
+	}
+
+	const USceneStateSchema* const SceneStateSchema = SchemaProvider->GetSceneStateSchemaClass().GetDefaultObject();
+	if (!SceneStateSchema)
+	{
+		return;
+	}
+
+	const FString TaskCategory; // Category left empty
+	constexpr int32 TaskSectionId = 0;
+
+	const bool bContextObjectImplementsWorld = 
+		[SceneStateSchema] 
+		{
+			const UObject* const DefaultContextObject = SceneStateSchema->GetContextObjectClass().GetDefaultObject();
+			return DefaultContextObject && DefaultContextObject->ImplementsGetWorld();
+		}();
+
+	// Buffer for task struct allocation to minimize memory allocations
+	TArray<uint8, TInlineAllocator<64>> TaskBuffer;
+
+	// C++ Tasks
+	for (UScriptStruct* Struct : TObjectRange<UScriptStruct>())
+	{
+		constexpr bool bIncludeSuperStructs = true;
+		if (Editor::StructHasMetaData(Struct, Editor::MD_Hidden, !bIncludeSuperStructs) || !Struct->IsChildOf<FSceneStateTask>())
+		{
+			continue;
+		}
+
+		if (!SceneStateSchema->IsTaskStructAllowed(Struct))
+		{
+			continue;
+		}
+
+		// If context does not implement world, skip structs that require world context
+		if (!bContextObjectImplementsWorld && Editor::StructHasMetaData(Struct, Editor::MD_RequiresContextWorld, bIncludeSuperStructs))
+		{
+			continue;
+		}
+
+		// For structs that implement WithSupportSchema, create an instance of the struct and check for support
+		if (Editor::StructHasMetaData(Struct, Editor::MD_WithSupportsSchema, bIncludeSuperStructs))
+		{
+			const int32 StructSize = Struct->GetStructureSize(); // same as Align(PropertiesSize, MinAlignment)
+			const int32 MinAlignment = Struct->GetMinAlignment();
+
+			TaskBuffer.SetNum(StructSize + MinAlignment, EAllowShrinking::No);
+
+			uint8* const StructBytes = Align(TaskBuffer.GetData(), MinAlignment);
+			Struct->InitializeStruct(StructBytes);
+
+			const FSceneStateTask* Task = reinterpret_cast<const FSceneStateTask*>(StructBytes);
+			const bool bTaskSupportsSchema = Task->SupportsSchema(SceneStateSchema);
+
+			Struct->DestroyStruct(StructBytes);
+
+			if (!bTaskSupportsSchema)
+			{
+				continue;
+			}
+		}
+
+		Graph::Private::AddAction<Graph::FStateMachineAction_NewTask>(InContextMenuBuilder, TaskCategory, Struct, TaskSectionId);
+	}
+
+	// Blueprint Tasks
+	{
+		const FTopLevelAssetPath TaskBlueprintPath(TEXT("/Script/SceneStateBlueprint.SceneStateTaskBlueprint"));
+
+		TArray<FAssetData> TaskAssets;
+		IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(FName("AssetRegistry")).Get();
+		AssetRegistry.GetAssetsByClass(TaskBlueprintPath, TaskAssets, /*bSearchSubClasses*/true);
+
+		for (const FAssetData& TaskAsset : TaskAssets)
+		{
+			if (SceneStateSchema->IsTaskAssetAllowed(TaskAsset))
+			{
+				Graph::Private::AddAction<Graph::FStateMachineAction_NewBlueprintTask>(InContextMenuBuilder, TaskCategory, TaskAsset, TaskSectionId);
+			}
+		}
 	}
 }
 

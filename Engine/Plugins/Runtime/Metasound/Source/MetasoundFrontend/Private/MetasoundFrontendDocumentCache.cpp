@@ -463,10 +463,10 @@ namespace Metasound::Frontend
 
 	void FDocumentGraphInterfaceCache::OnInputNameChanged(FName OldName, FName NewName)
 	{
-		int32* Index = InputNameToIndex.Find(OldName);
-		check(Index);
-		InputNameToIndex.Remove(OldName);
-		InputNameToIndex.Add(NewName, *Index);
+		int32 Index = INDEX_NONE;
+		const bool bRemoved = InputNameToIndex.RemoveAndCopyValue(OldName, Index);
+		check(bRemoved);
+		InputNameToIndex.Add(NewName, Index);
 
 		++TransactionCount;
 	}
@@ -476,7 +476,7 @@ namespace Metasound::Frontend
 		++TransactionCount;
 	}
 
-	void FDocumentGraphInterfaceCache::OnInputDefaultChanged(int32 NewIndex)
+	void FDocumentGraphInterfaceCache::OnInputDefaultChanged(const FDocumentArrayPagedInputArgs& Args)
 	{
 		++TransactionCount;
 	}
@@ -536,10 +536,10 @@ namespace Metasound::Frontend
 
 	void FDocumentGraphInterfaceCache::OnOutputNameChanged(FName OldName, FName NewName)
 	{
-		int32* Index = OutputNameToIndex.Find(OldName);
-		check(Index);
-		OutputNameToIndex.Remove(OldName);
-		OutputNameToIndex.Add(NewName, *Index);
+		int32 Index = INDEX_NONE;
+		const bool bRemoved = OutputNameToIndex.RemoveAndCopyValue(OldName, Index);
+		check(bRemoved);
+		OutputNameToIndex.Add(NewName, Index);
 
 		++TransactionCount;
 	}
@@ -1137,7 +1137,7 @@ namespace Metasound::Frontend
 #if !NO_LOGGING
 			if (IDToIndex.Contains(Class.ID))
 			{
-				UE_LOG(LogMetaSound, Display, TEXT("MetaSound document with class name %s found containing multiple dependencies with the same ID while initializing builder cache. Document may be currently versioning or require versioning past version 1.15"), *InDocument.RootGraph.Metadata.GetClassName().ToString());
+				UE_LOGF(LogMetaSound, Display, "MetaSound document with class name %ls found containing multiple dependencies with the same ID while initializing builder cache. Document may be currently versioning or require versioning past version 1.15", *InDocument.RootGraph.Metadata.GetClassName().ToString());
 			}
 #endif // !NO_LOGGING
 			IDToIndex.Add(Class.ID, Index);

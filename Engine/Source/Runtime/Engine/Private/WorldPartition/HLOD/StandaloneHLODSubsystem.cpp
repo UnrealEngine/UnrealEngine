@@ -6,13 +6,14 @@
 
 #if WITH_EDITOR
 
+#include "FileHelpers.h"
 #include "LevelInstance/LevelInstanceActor.h"
 #include "Settings/EditorExperimentalSettings.h"
 #include "WorldPartition/ActorDescContainerSubsystem.h"
 #include "WorldPartition/HLOD/StandaloneHLODActor.h"
 #include "WorldPartition/LevelInstance/LevelInstanceActorDesc.h"
 #include "WorldPartition/WorldPartition.h"
-#include "WorldPartition/RuntimeHashSet/WorldPartitionRuntimeHashSet.h"
+#include "WorldPartition/WorldPartitionRuntimeHash.h"
 #include "WorldPartition/WorldPartitionSubsystem.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogStandaloneHLODSubsystem, Log, All);
@@ -248,6 +249,8 @@ void UWorldPartitionStandaloneHLODSubsystem::UpdateStandaloneHLODActorsRecursive
 
 void UWorldPartitionStandaloneHLODSubsystem::UpdateStandaloneHLODActors(UWorldPartitionStandaloneHLODSubsystem::FStandaloneHLODActorParams InStandaloneHLODActorParams)
 {
+	const FString HLODSuffix = TEXT("_HLOD");
+
 	TArray<AWorldPartitionStandaloneHLOD*>* HLODActorsPtr = StandaloneHLODActors.Find(InStandaloneHLODActorParams.Guid);
 	if (HLODActorsPtr)
 	{
@@ -255,7 +258,8 @@ void UWorldPartitionStandaloneHLODSubsystem::UpdateStandaloneHLODActors(UWorldPa
 
 		for (AWorldPartitionStandaloneHLOD* HLODActor : HLODActors)
 		{
-			int32 Position = HLODActor->GetActorLabel().Find(TEXT("_HLOD"), ESearchCase::IgnoreCase, ESearchDir::FromEnd);
+			int32 Position = HLODActor->GetActorLabel().Find(HLODSuffix, ESearchCase::IgnoreCase, ESearchDir::FromEnd);
+			check(Position != INDEX_NONE);
 			FString NameSuffix = HLODActor->GetActorLabel().RightChop(Position);
 			FString NewActorLabel = InStandaloneHLODActorParams.ActorLabel + NameSuffix;
 
@@ -271,6 +275,8 @@ void UWorldPartitionStandaloneHLODSubsystem::UpdateStandaloneHLODActors(UWorldPa
 		TArray<FString> Packages;
 		FPackageName::FindPackagesInDirectory(Packages, FolderPath);
 
+		TMap<int32, FActorContainerID> HLODIndexToContainer;
+
 		for (const FString& Package : Packages)
 		{
 			if (!Package.Contains(LevelPackagePrefix))
@@ -279,22 +285,28 @@ void UWorldPartitionStandaloneHLODSubsystem::UpdateStandaloneHLODActors(UWorldPa
 			}
 
 			FString PackageName = FPackageName::FilenameToLongPackageName(Package);
+			if (!FEditorFileUtils::IsMapPackageAsset(PackageName))
+			{
+				continue;
+			}
+
 			const FSoftObjectPath LODWorldPackagePath(FTopLevelAssetPath(FName(*PackageName), FName(*FPackageName::GetLongPackageAssetName(PackageName))));
 
-			int32 Position = PackageName.Find(TEXT("_HLOD"), ESearchCase::IgnoreCase, ESearchDir::FromEnd);
+			int32 Position = PackageName.Find(HLODSuffix, ESearchCase::IgnoreCase, ESearchDir::FromEnd);
+			check(Position != INDEX_NONE); // Guaranteed by LevelPackagePrefix returned by GetStandaloneHLODFolderPathAndPackagePrefix
 			FString NameSuffix = PackageName.RightChop(Position);
 			FString ActorLabel = InStandaloneHLODActorParams.ActorLabel + NameSuffix;
-			int32 HLODIndex = FCString::Atoi(*NameSuffix.RightChop(4));
+			int32 HLODIndex = FCString::Atoi(*NameSuffix.RightChop(HLODSuffix.Len()));
 
 			FActorSpawnParameters SpawnParams;
 			SpawnParams.ObjectFlags = RF_Transient;
 			SpawnParams.Name = FName(ActorLabel);
 			SpawnParams.NameMode = FActorSpawnParameters::ESpawnActorNameMode::Requested;
 
-			UWorldPartitionRuntimeHashSet* WorldHash = GetWorld()->GetWorldPartition() ? Cast<UWorldPartitionRuntimeHashSet>(GetWorld()->GetWorldPartition()->RuntimeHash) : nullptr;
+			UWorldPartitionRuntimeHash* WorldHash = GetWorld()->GetWorldPartition() ? GetWorld()->GetWorldPartition()->RuntimeHash.Get() : nullptr;
 			if (!WorldHash)
 			{
-				UE_LOG(LogStandaloneHLODSubsystem, Log, TEXT("RuntimeHashSet not found in World %s"), *GetWorld()->GetName());
+				UE_LOGF(LogStandaloneHLODSubsystem, Log, "RuntimeHash not found in World %ls", *GetWorld()->GetName());
 				return;
 			}
 
@@ -321,18 +333,32 @@ void UWorldPartitionStandaloneHLODSubsystem::UpdateStandaloneHLODActors(UWorldPa
 
 			if (RuntimeGrid == NAME_None)
 			{
-				UE_LOG(LogStandaloneHLODSubsystem, Log, TEXT("Couldn't resolve Runtime Grid for %s, HLODIndex %d"), *WorldHash->GetDefaultGrid().ToString(), HLODIndex);
+				UE_LOGF(LogStandaloneHLODSubsystem, Log, "Couldn't resolve Runtime Grid for %ls, HLODIndex %d", *WorldHash->GetDefaultGrid().ToString(), HLODIndex);
 				return;
 			}
 
 			AWorldPartitionStandaloneHLOD* HLODActor = GetWorld()->SpawnActor<AWorldPartitionStandaloneHLOD>(AWorldPartitionStandaloneHLOD::StaticClass(), InStandaloneHLODActorParams.Transform, SpawnParams);
 			HLODActor->SetWorldAsset(TSoftObjectPtr<UWorld>(LODWorldPackagePath));
 			HLODActor->SetActorLabel(ActorLabel);
-			HLODActor->SetRuntimeGrid(RuntimeGrid);
 			HLODActor->SetFolderPath(TEXT("HLOD"));
 			HLODActor->RegisterAllComponents();
 
 			StandaloneHLODActors.FindOrAdd(InStandaloneHLODActorParams.Guid).Add(HLODActor);
+
+			HLODIndexToContainer.Add(HLODIndex, HLODActor->GetLevelInstanceID().GetContainerID());
+		}
+
+		// Create a mapping from HLOD container to container with child HLOD actors
+		// e.g. container with HLOD1 actors maps to the container with HLOD0 actors
+		HLODIndexToContainer.KeySort(TLess<int32>());
+		const FActorContainerID* ChildContainer = nullptr;
+		for (const TPair<int32, FActorContainerID>& Entry : HLODIndexToContainer)
+		{
+			if (ChildContainer)
+			{
+				HLODContainerToChildHLODActorsContainer.Add(Entry.Value, *ChildContainer);
+			}
+			ChildContainer = &Entry.Value;
 		}
 	}
 }
@@ -379,6 +405,19 @@ void UWorldPartitionStandaloneHLODSubsystem::ForEachStandaloneHLODActor(TFunctio
 	}
 }
 
+void UWorldPartitionStandaloneHLODSubsystem::ForEachStandaloneHLODActorWithLevelInstanceGuid(TFunctionRef<void(AWorldPartitionStandaloneHLOD*, const FGuid& LevelInstanceGuid)> Func) const
+{
+	for (const TPair<FGuid, TArray<AWorldPartitionStandaloneHLOD*>>& Pair : StandaloneHLODActors)
+	{
+		const FGuid& LevelInstanceGuid = Pair.Key;
+		const TArray<AWorldPartitionStandaloneHLOD*>& HLODActors = Pair.Value;
+		for (AWorldPartitionStandaloneHLOD* HLODActor : HLODActors)
+		{
+			Func(HLODActor, LevelInstanceGuid);
+		}
+	}
+}
+
 void UWorldPartitionStandaloneHLODSubsystem::ForEachStandaloneHLODActorFiltered(FGuid InGuid, TFunctionRef<void(AWorldPartitionStandaloneHLOD*)> Func) const
 {
 	const TArray<AWorldPartitionStandaloneHLOD*>* HLODActorsPtr = StandaloneHLODActors.Find(InGuid);
@@ -400,5 +439,15 @@ bool UWorldPartitionStandaloneHLODSubsystem::GetStandaloneHLODFolderPathAndPacka
 	OutPackagePrefix = FString::Printf(TEXT("%s_HLOD"), *SourceShortPackageName);
 
 	return true;
+}
+
+bool UWorldPartitionStandaloneHLODSubsystem::GetChildHLODActorsContainer(const FActorContainerID& InContainerID, FActorContainerID& OutChildContainerID) const
+{
+	if (const FActorContainerID* ChildContainerID = HLODContainerToChildHLODActorsContainer.Find(InContainerID))
+	{
+		OutChildContainerID = *ChildContainerID;
+		return true;
+	}
+	return false;
 }
 #endif

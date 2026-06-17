@@ -66,13 +66,13 @@ struct FNiagaraBool
 	inline int32 GetRawValue() const { return Value; }
 
 	bool IsValid() const { return Value == True || Value == False; }
-	
+
 	FNiagaraBool() : Value(False) {}
 	FNiagaraBool(bool bInValue) : Value(bInValue ? True : False) {}
 	inline operator bool() const { return GetValue(); }
 
 private:
-	UPROPERTY(EditAnywhere, Category = Parameters)// Must be either FNiagaraBool::True or FNiagaraBool::False.
+	UPROPERTY(EditAnywhere, Category = Parameters)// Must be either FNiagaraBool::True(-1) or FNiagaraBool::False(0).
 	int32 Value = False;
 };
 
@@ -293,14 +293,16 @@ struct FNiagaraStructConversionStep
 	void CopyToSim(const uint8* LWCData, uint8* SimulationData, int32 Count, int32 LWCStride, int32 SimulationStride) const;
 	void CopyFromSim(uint8* LWCData, const uint8* SimulationData, int32 Count, int32 LWCStride, int32 SimulationStride) const;
 
-	template<typename DstType, typename SrcType>
+	template<typename TDstType, typename TSrcType>
 	void CopyInternal(uint8* DestinationData, int32 DestStride, int32 DestOffset, const uint8* SourceData, int32 SourceStride, int32 SourceOffset, int32 Count)const
 	{
 		for (int32 i = 0; i < Count; ++i)
 		{
-			DstType* Dst = reinterpret_cast<DstType*>((DestinationData + i * DestStride) + DestOffset);
-			const SrcType* Src = reinterpret_cast<const SrcType*>((SourceData + i * SourceStride) + SourceOffset);			
-			*Dst = DstType(*Src);
+			TSrcType SrcValue;
+			FMemory::Memcpy(&SrcValue, (SourceData + i * SourceStride) + SourceOffset, sizeof(TSrcType));
+
+			TDstType DstValue = TDstType(SrcValue);
+			FMemory::Memcpy((DestinationData + i * DestStride) + DestOffset, &DstValue, sizeof(TDstType));
 		}
 	}
 };
@@ -658,7 +660,7 @@ enum class ENiagaraOrientationAxis : uint32
 	ZAxis UMETA(DisplayName = "Z Axis"),
 };
 
-USTRUCT()
+USTRUCT(BlueprintInternalUseOnly)
 struct FNiagaraTypeDefinition
 {
 	GENERATED_USTRUCT_BODY()
@@ -967,8 +969,8 @@ public:
 	{
 		ClassStructOrEnum = nullptr;
 		UnderlyingTypePathNameHash = 0;
-	}
-
+	}	
+	
 	NIAGARA_API bool AppendCompileHash(FNiagaraCompileHashVisitor* InVisitor) const;
 
 #if WITH_EDITORONLY_DATA
@@ -1193,6 +1195,12 @@ private:
 	friend inline uint32 GetTypeHash(const FNiagaraTypeDefinition& Type)
 	{
 		return HashCombine(HashCombine(Type.UnderlyingTypePathNameHash, GetTypeHash(Type.UnderlyingType)), GetTypeHash(Type.GetFlags()));
+	}
+
+	friend inline uint32 GetPersistentTypeHash(const FNiagaraTypeDefinition& Type)
+	{
+		const FString PathName = GetPathNameSafe(Type.ClassStructOrEnum);
+		return HashCombine(HashCombine(GetTypeHash(PathName), GetTypeHash(Type.UnderlyingType)), GetTypeHash(Type.GetFlags()));
 	}
 };
 
@@ -1422,9 +1430,16 @@ protected:
 	FNiagaraTypeDefinition TypeDef_DEPRECATED;
 #endif
 
+	// note that this implementation uses the hash of the variable's FName which is not consistent from run to run.  Use GetPersistentTypeHash()
+	// if the hash is being used in serialized data
 	friend inline uint32 GetTypeHash(const FNiagaraVariableBase& Var)
 	{
 		return HashCombine(GetTypeHash(Var.GetType()), GetTypeHash(Var.GetName()));
+	}
+
+	friend inline uint32 GetPersistentTypeHash(const FNiagaraVariableBase& Var)
+	{
+		return HashCombine(GetPersistentTypeHash(Var.GetType()), GetTypeHash(Var.GetName().ToString()));
 	}
 };
 

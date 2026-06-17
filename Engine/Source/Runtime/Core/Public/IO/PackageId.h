@@ -42,12 +42,6 @@ public:
 		return Id;
 	}
 
-	UE_DEPRECATED(5.5, "Use LexToString()")
-	inline uint64 ValueForDebugging() const
-	{
-		return Id;
-	}
-
 	inline bool operator<(FPackageId Other) const
 	{
 		return Id < Other.Id;
@@ -80,6 +74,8 @@ public:
 };
 
 CORE_API FString LexToString(const FPackageId& PackageId);
+CORE_API void LexFromString(FPackageId& Out, FStringView String);
+CORE_API void LexFromString(FPackageId& Out, const TCHAR* String);
 
 template <typename CharType>
 TStringBuilderBase<CharType>& operator<<(TStringBuilderBase<CharType>& Builder, const FPackageId& PackageId)

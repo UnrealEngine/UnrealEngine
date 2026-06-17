@@ -10,11 +10,11 @@
  * FMaterialExternalCodeEnvironmentDefine
  */
 
-void FMaterialExternalCodeEnvironmentDefine::UpdateHash(FSHA1& Hasher) const
+void FMaterialExternalCodeEnvironmentDefine::UpdateHash(FXxHash64Builder& Hasher) const
 {
 	FString NameString = Name.ToString();
-	Hasher.UpdateWithString(*NameString, NameString.Len());
-	Hasher.Update(ShaderFrequency);
+	Hasher.Update(*NameString, NameString.NumBytesWithoutNull());
+	Hasher.Update(&ShaderFrequency, sizeof(ShaderFrequency));
 }
 
 
@@ -22,23 +22,24 @@ void FMaterialExternalCodeEnvironmentDefine::UpdateHash(FSHA1& Hasher) const
  * FMaterialExternalCodeDeclaration 
  */
 
-void FMaterialExternalCodeDeclaration::UpdateHash(FSHA1& Hasher) const
+void FMaterialExternalCodeDeclaration::UpdateHash(FXxHash64Builder& Hasher) const
 {
 	const uint8 bIsInlinedByte = bIsInlined ? 1 : 0;
 	Hasher.Update(&bIsInlinedByte, sizeof(bIsInlinedByte));
 
-	Hasher.Update(ReturnType);
+	Hasher.Update(&ReturnType, sizeof(ReturnType));
 
 	FString NameString = Name.ToString();
-	Hasher.UpdateWithString(*NameString, NameString.Len());
+	Hasher.Update(*NameString, NameString.NumBytesWithoutNull());
 
-	Hasher.UpdateWithString(*Definition, Definition.Len());
-	Hasher.Update(Derivative);
-	Hasher.Update(ShaderFrequency);
+	Hasher.Update(*Definition, Definition.NumBytesWithoutNull());
+	Hasher.Update(&Derivative, sizeof(Derivative));
+	Hasher.Update(&ShaderFrequency, sizeof(ShaderFrequency));
 
 	for (const TEnumAsByte<EMaterialDomain>& InDomain : Domains)
 	{
-		Hasher.Update(InDomain.GetValue());
+		EMaterialDomain Domain = InDomain.GetValue();
+		Hasher.Update(&Domain, sizeof(Domain));
 	}
 
 	for (const FMaterialExternalCodeEnvironmentDefine& InEnvironmentDefine : EnvironmentDefines)
@@ -92,7 +93,7 @@ void UMaterialExternalCodeCollection::PostInitProperties()
 
 		if (InvalidPropertiesList.Len() > 0)
 		{
-			UE_LOG(LogMaterial, Error, TEXT("External HLSL code declaration '%s' is invalid: %s"), *ExternalCode.Name.ToString(), *InvalidPropertiesList);
+			UE_LOGF(LogMaterial, Error, "External HLSL code declaration '%ls' is invalid: %ls", *ExternalCode.Name.ToString(), *InvalidPropertiesList);
 		}
 	}
 }
@@ -123,7 +124,7 @@ void MaterialExternalCodeRegistry::BuildMapToExternalDeclarations()
 		{
 			if (ExternalCodeDeclarationMap.Contains(InExternalCode.Name))
 			{
-				UE_LOG(LogMaterial, Fatal, TEXT("External HLSL code declarations for materials must not be overloaded, but '%s' is defined more than once"), *InExternalCode.Name.ToString());
+				UE_LOGF(LogMaterial, Fatal, "External HLSL code declarations for materials must not be overloaded, but '%ls' is defined more than once", *InExternalCode.Name.ToString());
 			}
 			ExternalCodeDeclarationMap.Add(InExternalCode.Name) = &InExternalCode;
 		}

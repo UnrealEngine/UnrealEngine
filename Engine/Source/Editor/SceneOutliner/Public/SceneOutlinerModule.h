@@ -61,16 +61,16 @@ public:
 
 
 	/** Register a factory to create a custom Scene Outliner */
-	virtual void RegisterCustomSceneOutlinerFactory(FName ID, FSceneOutlinerFactory InOutlinerFactory);
+	UE_INTERNAL SCENEOUTLINER_API virtual void RegisterCustomSceneOutlinerFactory(FName ID, FSceneOutlinerFactory InOutlinerFactory) final;
 
 	/** Unregister a factory to create a custom Scene Outliner */
-	virtual void UnregisterCustomSceneOutlinerFactory(FName ID);
+	UE_INTERNAL SCENEOUTLINER_API virtual void UnregisterCustomSceneOutlinerFactory(FName ID) final;
 
 	/** Try to create a custom scene outliner using a registered factory (nullptr if ID was not registered) */
-	virtual TSharedPtr<ISceneOutliner> CreateCustomRegisteredOutliner(FName ID, FSceneOutlinerInitializationOptions InInitOptions);
+	UE_INTERNAL SCENEOUTLINER_API virtual TSharedPtr<ISceneOutliner> CreateCustomRegisteredOutliner(FName ID, FSceneOutlinerInitializationOptions InInitOptions) final;
 
 	/** Check if a custom scene outliner factory is registered with the given ID */
-	virtual bool IsCustomSceneOutlinerFactoryRegistered(FName ID);
+	UE_INTERNAL SCENEOUTLINER_API virtual bool IsCustomSceneOutlinerFactoryRegistered(FName ID) final;
 
 	/** Add the columns present in the level editor's Outliner (Actor Browser) to the given init options
 	 *  @param InWorld The world the Outliner initialized by InInitOptions will look it, defaults to the level editor's world if nullptr
@@ -83,6 +83,10 @@ public:
 	/** Delegate that broadcasts when column permission list changes. */
 	DECLARE_MULTICAST_DELEGATE(FOnColumnPermissionListChanged);
 	FOnColumnPermissionListChanged& OnColumnPermissionListChanged() { return ColumnPermissionListChanged; }
+
+	/** Delegate that broadcasts when creating actor browser columns. */
+	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnCreateActorBrowserColumns, FSceneOutlinerInitializationOptions&, UWorld*);
+	FOnCreateActorBrowserColumns& OnCreateActorBrowserColumns() { return CreateActorBrowserColumnsDelegate; }
 
 public:
 	/** Register a new type of column available to all scene outliners */
@@ -136,7 +140,6 @@ public:
 	}
 
 	void CreateActorInfoColumns(FSceneOutlinerInitializationOptions& InInitOptions, UWorld* WorldPtr = nullptr) const;
-	void CreateWorldPartitionColumns(FSceneOutlinerInitializationOptions& InInitOptions, UWorld* WorldPtr = nullptr) const;
 	
 	/** Map of column type name -> default column info */
 	TMap< FName, FSceneOutlinerColumnInfo> DefaultColumnMap;
@@ -151,6 +154,9 @@ private:
 
 	/** Delegate that broadcasts when column permission list changes. */
 	FOnColumnPermissionListChanged ColumnPermissionListChanged;
+
+	/** Delegate that broadcasts when creating actor browser columns. */
+	FOnCreateActorBrowserColumns CreateActorBrowserColumnsDelegate;
 	
 	TMap< FName, FSceneOutlinerFactory> CustomOutlinerFactories;
 

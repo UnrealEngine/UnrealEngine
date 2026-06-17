@@ -157,10 +157,10 @@ namespace EpicGames.UHT.Parsers
 			SetMetaData(specifierContext, "DevelopmentStatus", "EarlyAccess");
 		}
 
-		[UhtSpecifier(Extends = UhtTableNames.Default, ValueType = UhtSpecifierValueType.None, When = UhtSpecifierWhen.Immediate)]
-		private static void DocumentationPolicySpecifier(UhtSpecifierContext specifierContext)
+		[UhtSpecifier(Extends = UhtTableNames.Default, ValueType = UhtSpecifierValueType.String, When = UhtSpecifierWhen.Immediate)]
+		private static void DocumentationPolicySpecifier(UhtSpecifierContext specifierContext, StringView value)
 		{
-			SetMetaData(specifierContext, UhtNames.DocumentationPolicy, "Strict");
+			SetMetaData(specifierContext, UhtNames.DocumentationPolicy, value);
 		}
 
 		[UhtSpecifier(Extends = UhtTableNames.Default, ValueType = UhtSpecifierValueType.String, When = UhtSpecifierWhen.Immediate)]
@@ -204,7 +204,7 @@ namespace EpicGames.UHT.Parsers
 		[UhtSpecifierValidator(Extends = UhtTableNames.Default)]
 		private static void DevelopmentStatusSpecifierValidator(UhtType type, UhtMetaData metaData, UhtMetaDataKey key, StringView value)
 		{
-			string[] allowedValues = { "EarlyAccess", "Experimental" };
+			string[] allowedValues = ["EarlyAccess", "Experimental"];
 			foreach (string allowedValue in allowedValues)
 			{
 				if (value.Equals(allowedValue, StringComparison.OrdinalIgnoreCase))
@@ -219,9 +219,11 @@ namespace EpicGames.UHT.Parsers
 		private static void DocumentationPolicySpecifierValidator(UhtType type, UhtMetaData metaData, UhtMetaDataKey key, StringView value)
 		{
 			const string StrictValue = "Strict";
-			if (!value.Span.Equals(StrictValue, StringComparison.OrdinalIgnoreCase))
+			const string NoneValue = "None";
+			if (!value.Span.Equals(StrictValue, StringComparison.OrdinalIgnoreCase) &&
+				!value.Span.Equals(NoneValue, StringComparison.OrdinalIgnoreCase))
 			{
-				type.LogError(metaData.LineNumber, $"'{key}' metadata was '{value}' but it must be '{StrictValue}'");
+				type.LogError(metaData.LineNumber, $"'{key}' metadata was '{value}' but it must be '{StrictValue}' or '{NoneValue}'");
 			}
 		}
 
@@ -243,7 +245,6 @@ namespace EpicGames.UHT.Parsers
 			}
 		}
 
-  
 		/// <summary>
 		/// Validator for metadata on various types which must be a long path name to another type/function/etc.
 		/// </summary>
@@ -267,7 +268,7 @@ namespace EpicGames.UHT.Parsers
 				if (!UhtUtilities.IsValidLongPathName(element))
 				{
 					UhtType? found = type.FindType(UhtFindOptions.TypesMask | UhtFindOptions.EngineName | UhtFindOptions.NoSelf, element);
-					string message = found is not null 
+					string message = found is not null
 						? $"MetaData {key} on {type.EngineName} has value '{element}' which is not a valid long path name. Did you mean '{found.PathName}' ?"
 						: $"MetaData {key} on {type.EngineName} has value '{element}' which is not a valid long path name. Replace it with a full path name specifying the package containing the type.";
 					type.LogError(message);

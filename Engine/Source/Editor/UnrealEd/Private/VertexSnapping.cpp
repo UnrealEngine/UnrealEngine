@@ -326,7 +326,7 @@ void FVertexSnappingImpl::DrawSnappingHelpers(const FSceneView* View,FPrimitiveD
 
 struct FVertexSnappingArgs
 {
-	FVertexSnappingArgs( const FPlane& InActorPlane, const FVector& InCurrentLocation, FLevelEditorViewportClient* InViewportClient, const FSceneView* InView, const FVector2D& InMousePosition, EAxisList::Type InCurrentAxis, bool bInDrawVertexHelpers )
+	FVertexSnappingArgs( const FPlane& InActorPlane, const FVector& InCurrentLocation, TNotNull<FEditorViewportClient*> InViewportClient, const FSceneView* InView, const FVector2D& InMousePosition, EAxisList::Type InCurrentAxis, bool bInDrawVertexHelpers )
 		: ActorPlane( InActorPlane )
 		, CurrentLocation( InCurrentLocation )
 		, ViewportClient( InViewportClient )
@@ -341,7 +341,7 @@ struct FVertexSnappingArgs
 	/** Current pre-snap location that is being snapped */
 	const FVector& CurrentLocation;
 	/** Viewport client being used */
-	FLevelEditorViewportClient* ViewportClient;
+	TNotNull<FEditorViewportClient*> ViewportClient;
 	/** 2D position of the mouse */
 	const FVector2D MousePosition;
 	/** Our current view */
@@ -538,7 +538,7 @@ FSnappingVertex FVertexSnappingImpl::GetClosestVertex( const TArray<FSnapActor>&
 	return ClosestLocation;
 }
 
-void FVertexSnappingImpl::GetPossibleSnapActors( const FBox& AllowedBox, FIntPoint MouseLocation, FLevelEditorViewportClient* ViewportClient, const FSceneView* View, EAxisList::Type CurrentAxis, TSet< TWeakObjectPtr<AActor> >& ActorsToIgnore, TArray<FSnapActor>& OutActorsInBox )
+void FVertexSnappingImpl::GetPossibleSnapActors( const FBox& AllowedBox, FIntPoint MouseLocation, TNotNull<FEditorViewportClient*> ViewportClient, const FSceneView* View, EAxisList::Type CurrentAxis, const TSet< TWeakObjectPtr<AActor> >& ActorsToIgnore, TArray<FSnapActor>& OutActorsInBox )
 {
 	if( CurrentAxis == EAxisList::Screen && !ViewportClient->IsOrtho() )
 	{
@@ -548,7 +548,6 @@ void FVertexSnappingImpl::GetPossibleSnapActors( const FBox& AllowedBox, FIntPoi
 			AActor* HitProxyActor = static_cast<HActor*>(HitProxy)->Actor ;
 			if( HitProxyActor && !ActorsToIgnore.Contains(HitProxyActor)  )
 			{
-				ActorsToIgnore.Add( HitProxyActor );
 				OutActorsInBox.Add( FSnapActor( HitProxyActor, HitProxyActor->GetComponentsBoundingBox(true) ) );
 			}
 		}
@@ -579,8 +578,8 @@ void FVertexSnappingImpl::GetActorsInsideBox( const FBox& Box, UWorld* World, TA
 	}
 }
 
-
-bool FVertexSnappingImpl::SnapLocationToNearestVertex( FVector& Location, const FVector2D& MouseLocation, FLevelEditorViewportClient* ViewportClient, FVector& OutVertexNormal, bool bDrawVertexHelpers )
+bool FVertexSnappingImpl::SnapLocationToNearestVertex(FVector& Location, const FVector2D& MouseLocation, TNotNull<FEditorViewportClient*> ViewportClient,
+	FVector& OutVertexNormal, bool bDrawVertexHelpers, const TSet<TWeakObjectPtr<AActor>>& ActorsToIgnore)
 {
 	bool bSnapped = false;
 
@@ -596,10 +595,6 @@ bool FVertexSnappingImpl::SnapLocationToNearestVertex( FVector& Location, const 
 	FSceneView* View = ViewportClient->CalcSceneView( &ViewFamily );
 
 	TArray<FSnapActor> ActorsInBox;
-	TSet<TWeakObjectPtr<AActor> > ActorsToIgnore;
-	// Ignore actors currently being moved
-	ActorsToIgnore.Append( ViewportClient->GetDropPreviewActors() );
-
 	GetPossibleSnapActors( AllowedSnappingBox, MouseLocation.IntPoint(), ViewportClient, View, EAxisList::Screen, ActorsToIgnore, ActorsInBox );
 
 	FViewportCursorLocation Cursor(View, ViewportClient, static_cast<int32>(MouseLocation.X), static_cast<int32>(MouseLocation.Y));
@@ -658,7 +653,7 @@ static void GetActorsToIgnore( AActor* Actor, TSet< TWeakObjectPtr<AActor> >& Ac
 	}
 }
 
-bool FVertexSnappingImpl::SnapDraggedActorsToNearestVertex( FVector& DragDelta, FLevelEditorViewportClient* ViewportClient )
+bool FVertexSnappingImpl::SnapDraggedActorsToNearestVertex( FVector& DragDelta, TNotNull<FEditorViewportClient*> ViewportClient )
 {
 	int32 MouseX = ViewportClient->Viewport->GetMouseX();
 	int32 MouseY = ViewportClient->Viewport->GetMouseY();
@@ -669,9 +664,6 @@ bool FVertexSnappingImpl::SnapDraggedActorsToNearestVertex( FVector& DragDelta, 
 	bool bSnapped = false;
 	if( !DragDelta.IsNearlyZero() )
 	{
-		// Are there selected actors?
-		USelection* Selection = GEditor->GetSelectedActors();
-
 		FVector Direction = DragDelta.GetSafeNormal();
 
 		FSceneViewFamilyContext ViewFamily(FSceneViewFamily::ConstructionValues(
@@ -740,7 +732,7 @@ void FVertexSnappingImpl::SnapDragDelta( FVertexSnappingArgs& InArgs, const FVec
 	const FVector2D& MousePosition = InArgs.MousePosition;
 	const EAxisList::Type CurrentAxis = InArgs.CurrentAxis;
 	const FPlane ActorPlane = InArgs.ActorPlane;
-	FLevelEditorViewportClient* ViewportClient = InArgs.ViewportClient;
+	TNotNull<FEditorViewportClient*> ViewportClient = InArgs.ViewportClient;
 
 	TArray<FSnapActor> PossibleSnapPointActors;
 	GetPossibleSnapActors( AllowedSnappingBox, MousePosition.IntPoint(), ViewportClient, View, CurrentAxis, ActorsToIgnore, PossibleSnapPointActors );
@@ -813,7 +805,7 @@ void FVertexSnappingImpl::SnapDragDelta( FVertexSnappingArgs& InArgs, const FVec
 	}
 }
 
-bool FVertexSnappingImpl::SnapDragLocationToNearestVertex( const FVector& BaseLocation, FVector& DragDelta, FLevelEditorViewportClient* ViewportClient )
+bool FVertexSnappingImpl::SnapDragLocationToNearestVertex( const FVector& BaseLocation, FVector& DragDelta, TNotNull<FEditorViewportClient*> ViewportClient )
 {
 	int32 MouseX = ViewportClient->Viewport->GetMouseX();
 	int32 MouseY = ViewportClient->Viewport->GetMouseY();

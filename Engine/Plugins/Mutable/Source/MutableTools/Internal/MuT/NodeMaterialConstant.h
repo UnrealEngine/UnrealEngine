@@ -3,8 +3,10 @@
 #pragma once
 
 #include "HAL/Platform.h"
+#include "MuR/Material.h"
 #include "MuR/Ptr.h"
 #include "MuR/RefCounted.h"
+#include "MuR/PassthroughObject.h"
 #include "MuT/NodeMaterial.h"
 #include "MuT/NodeImage.h"
 #include "MuR/Types.h"
@@ -23,16 +25,16 @@ namespace UE::Mutable::Private
 		virtual const FNodeType* GetType() const override { return &StaticType; }
 		static const FNodeType* GetStaticType() { return &StaticType; }
 
-		int32 MaterialId = INDEX_NONE;
+		PASSTHROUGH_ID MaterialId = PASSTHROUGH_ID_INVALID;
 
-		TMap<FName, FVector4f> ColorValues;
-		TMap<FName, float> ScalarValues;
-		TMap<FName, Ptr<NodeImage>> ImageValues;
+		TMap<FParameterKey, FVector4f> ColorValues;
+		TMap<FParameterKey, float> ScalarValues;
+		TMap<FParameterKey, Ptr<NodeImage>> ImageValues;
 
 	protected:
 
 		// Forbidden. Manage with the Ptr<> template.
-		inline ~NodeMaterialConstant() {}
+		inline ~NodeMaterialConstant() = default;
 
 	private:
 

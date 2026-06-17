@@ -4,12 +4,14 @@
 
 #include "OptimusComputeDataInterface.h"
 #include "ComputeFramework/ComputeDataProvider.h"
+#include "PrimitiveComponentId.h"
 
 #include "OptimusDataInterfaceDuplicateVertices.generated.h"
 
 #define UE_API OPTIMUSCORE_API
 
 class FDuplicateVerticesDataInterfaceParameters;
+class FSceneInterface;
 class FSkeletalMeshObject;
 class USkinnedMeshComponent;
 
@@ -72,7 +74,8 @@ public:
 private:
 	using FParameters = FDuplicateVerticesDataInterfaceParameters;
 
-	FSkeletalMeshObject* SkeletalMeshObject;
+	FSceneInterface* SceneInterface = nullptr;
+	FPrimitiveComponentId ComponentId;
 };
 
 #undef UE_API

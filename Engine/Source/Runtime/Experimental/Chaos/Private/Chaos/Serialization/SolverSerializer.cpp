@@ -44,7 +44,7 @@ namespace Chaos
 
 			if (!ensure(InParticle))
 			{
-				UE_LOG(LogChaos, Warning, TEXT("[%hs]: Failed to serialize particle | Invalid Particle"), __func__);
+				UE_LOGF(LogChaos, Warning, "[%s]: Failed to serialize particle | Invalid Particle", __func__);
 				return;
 			}
 
@@ -135,7 +135,7 @@ namespace Chaos
 
 		if (!ensure(ConstraintHandlePtr))
 		{
-			UE_LOG(LogChaos, Warning, TEXT("[%hs]: Failed to serialize constraint | Invalid Handle"), __func__);
+			UE_LOGF(LogChaos, Warning, "[%s]: Failed to serialize constraint | Invalid Handle", __func__);
 			return;
 		}
 
@@ -169,7 +169,7 @@ namespace Chaos
 
 		if (!ensure(GTConstraintPtr))
 		{
-			UE_LOG(LogChaos, Warning, TEXT("[%hs]: Failed to serialize constraint | Invalid Constraint"), __func__);
+			UE_LOGF(LogChaos, Warning, "[%s]: Failed to serialize constraint | Invalid Constraint", __func__);
 			return;
 		}
 
@@ -195,7 +195,7 @@ namespace Chaos
 			case EConstraintType::NoneType:
 			default:
 				{
-					ensureMsgf(false, TEXT("Attempted to Serialize a Constraint type not supported yet | Constraint Type [%d]"), ConstraintType);
+					ensureMsgf(false, TEXT("Attempted to Serialize a Constraint type not supported yet | Constraint Type [%d]"), EnumToUnderlyingType(ConstraintType));
 					break;
 				}
 		}
@@ -241,6 +241,8 @@ namespace Chaos
 			InParticleState.ParticleDynamicsMisc.CopyWithoutStateTo<TPBDRigidParticle<FReal, 3>, FRigidParticleControlFlags, ESleepType>(*RigidParticle);
 			RigidParticle->SetObjectState(static_cast<EObjectStateType>(InParticleState.ParticleDynamicsMisc.MObjectState));
 		}
+
+		GTParticle->DirtyFlags().SetBits(InParticleState.DirtyFlagsBits);
 
 		// TODO: Add support for Cluster unions and Geometry Collections
 	}
@@ -321,7 +323,7 @@ namespace Chaos
 		}
 		else
 		{
-			UE_LOG(LogChaos, Warning, TEXT("Attempted to apply a serialized state to an unsupported constraint type | Type [%s]. The data will be discarded"), *ConstraintHandlePtr->GetType().ToString())
+			UE_LOGF(LogChaos, Warning, "Attempted to apply a serialized state to an unsupported constraint type | Type [%ls]. The data will be discarded", *ConstraintHandlePtr->GetType().ToString())
 		}
 	}
 
@@ -345,7 +347,7 @@ namespace Chaos
 			case EConstraintType::CharacterGroundConstraintType:
 			default:
 				{
-					ensureMsgf(false, TEXT("Attempted to serialize an unsupported constraint type | Type [%d]"), Type);
+					ensureMsgf(false, TEXT("Attempted to serialize an unsupported constraint type | Type [%d]"), EnumToUnderlyingType(Type));
 					break;
 				}
 		}

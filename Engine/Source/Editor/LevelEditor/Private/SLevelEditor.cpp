@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SLevelEditor.h"
+#include "DataDrivenShaderPlatformInfo.h"
 #include "Components/StaticMeshComponent.h"
 #include "Framework/MultiBox/MultiBoxExtender.h"
 #include "Materials/MaterialInterface.h"
@@ -61,8 +62,12 @@
 #include "EnvironmentLightingModule.h"
 #include "Misc/MessageDialog.h"
 #include "ThumbnailRendering/ThumbnailManager.h"
+#include "DataStorage/Features.h"
+#include "Columns/SceneOutlinerColumns.h"
 #include "Elements/Framework/TypedElementSelectionSet.h"
 #include "Elements/Framework/TypedElementCommonActions.h"
+#include "Elements/Interfaces/TypedElementDataStorageInterface.h"
+#include "Elements/Interfaces/TypedElementDataStorageUiInterface.h"
 #include "Elements/Interfaces/TypedElementDetailsInterface.h"
 #include "Elements/Actor/ActorElementLevelEditorSelectionCustomization.h"
 #include "Elements/Actor/ActorElementLevelEditorCommonActionsCustomization.h"
@@ -81,21 +86,42 @@
 #include "LevelEditorOutlinerSettings.h"
 #include "IWorldHierarchy.h"
 #include "LevelViewportActions.h"
-#include "EditorDragTools/DragToolsBehaviourSource.h"
+#include "Containers/VersePath.h"
 #include "Tools/EdModeInteractiveToolsContext.h"
 #include "Framework/Commands/GenericCommands.h"
-#include "ViewportInteractions/ViewportCommandsInteraction.h"
+#include "ViewportInteractions/LevelViewportClickSelection.h"
 #include "ViewportInteractions/ViewportInteractionsBehaviorSource.h"
 #include "ViewportInteractions/ViewportInteractionsUtilities.h"
+#include "ActorFolders/TypedElements/ActorFolderTypedElementSupport.h"
+#include "DataStorage/Scope/EditorDataScope.h"
+#include "DataStorage/Scope/EditorDataScopeColumns.h"
+#include "DataStorage/Features.h"
+#include "Elements/ActorFolder/ActorFolderElementLevelEditorCommonActionsCustomization.h"
+#include "Elements/Columns/TypedElementLabelColumns.h"
+#include "Elements/CommonActions/LevelEditorCommonActions.h"
 
 #define LOCTEXT_NAMESPACE "SLevelEditor"
 
 class UViewportOrbitInteraction;
 static const FName MainFrameModuleName("MainFrame");
 static const FName LevelEditorModuleName("LevelEditor");
+static const FName SceneOutlinerModuleName("SceneOutliner");
 static const FName WorldBrowserHierarchyTab("WorldBrowserHierarchy");
 static const FName WorldBrowserDetailsTab("WorldBrowserDetails");
 static const FName WorldBrowserCompositionTab("WorldBrowserComposition");
+
+TAutoConsoleVariable<FString> CVarSetOutlinerPurposeStr(
+	TEXT("TEDS.UI.SetOutlinerPurpose"),
+	TEXT("ActorOutliner"),
+	TEXT("Set the purpose name to switch the current Outliner, ex:'ActorOutliner', 'TEDSOutliner'"),
+	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* /*CVar*/)
+	{
+		if (FModuleManager::Get().IsModuleLoaded(LevelEditorModuleName))
+		{
+			FLevelEditorModule& LevelEditorModule = FModuleManager::GetModuleChecked<FLevelEditorModule>(LevelEditorModuleName);
+			LevelEditorModule.RefreshLevelEditorOutliners();
+		}
+	}));
 
 SLevelEditor::SLevelEditor()
 	: World(nullptr)
@@ -106,21 +132,10 @@ SLevelEditor::SLevelEditor()
 	if (UModeManagerInteractiveToolsContext* const ModeManagerInteractiveToolsContext =
 			SLevelEditor::GetEditorModeManager().GetInteractiveToolsContext())
 	{
-		ModeManagerInteractiveToolsContext->SetDragToolsEnabled(true);
-		ModeManagerInteractiveToolsContext->SetInputToolsEnabled(true);
+		ModeManagerInteractiveToolsContext->SetViewportInteractionsEnabled(true);
 
-		RegisterViewportInteractions();
+		ModeManagerInteractiveToolsContext->OnBuildViewportInteractions().AddRaw(this, &SLevelEditor::RegisterViewportInteractions);
 	}
-
-	// This is used while working with both legacy and ITF interactions. Once ITF is shipped as default, it shouldn't be needed anymore
-	UE::Editor::ViewportInteractions::OnEditorViewportInteractionsActivated().AddRaw(
-		this, &SLevelEditor::RegisterViewportInteractions
-	);
-
-	UEditorInteractiveGizmoManager::OnUsesNewTRSGizmosChangedDelegate().AddLambda([this](bool bInUsesExperimentalGizmos)
-	{
-		RegisterViewportInteractions();
-	});
 }
 
 void SLevelEditor::BindCommands()
@@ -238,7 +253,7 @@ void SLevelEditor::RegisterMenus()
 
 void SLevelEditor::Construct( const SLevelEditor::FArguments& InArgs)
 {
-	ActorDetailsSCSEditorUICustomization = FActorDetailsSCSEditorUICustomization::GetInstance();
+	ActorDetailsSCSEditorUICustomization = FActorDetailsSCSEditorUICustomization::NewInstance();
 	
 	// Important: We use raw bindings here because we are releasing our binding in our destructor (where a weak pointer would be invalid)
 	// It's imperative that our delegate is removed in the destructor for the level editor module to play nicely with reloading.
@@ -271,31 +286,36 @@ void SLevelEditor::Construct( const SLevelEditor::FArguments& InArgs)
 		GEditor->GetEditorWorldContext(true).AddRef(World);
 
 		// Set the initial preview feature level.
-		World->ChangeFeatureLevel(GEditor->GetActiveFeatureLevelPreviewType());
+		World->ShaderPlatformChanged(GEditor->GetActiveShaderPlatform());
 
 		LevelActorDeletedHandle = GEditor->OnLevelActorDeleted().AddSP(this, &SLevelEditor::OnLevelActorDeleted);
 		LevelActorOuterChangedHandle = GEditor->OnLevelActorOuterChanged().AddSP(this, &SLevelEditor::OnLevelActorOuterChanged);
 	}
 
-	// Patch into the OnPreviewFeatureLevelChanged() delegate to swap out the current feature level with a user selection.
-	PreviewFeatureLevelChangedHandle = GEditor->OnPreviewFeatureLevelChanged().AddLambda([this](ERHIFeatureLevel::Type NewFeatureLevel)
+	PreviewPlatformChangedHandle = GEditor->OnPreviewShaderPlatformChanged().AddLambda([this](EShaderPlatform NewShaderPlatform)
 		{
 			// Do one recapture if atleast one ReflectionComponent is dirty
 			// BuildReflectionCapturesOnly_Execute in LevelEditorActions relies on this happening on toggle between SM5->ES31. If you remove this, update that code!
+			ERHIFeatureLevel::Type NewFeatureLevel = GetMaxSupportedFeatureLevel(NewShaderPlatform);
 			if (World->NumUnbuiltReflectionCaptures >= 1 && NewFeatureLevel == ERHIFeatureLevel::ES3_1 && GEditor != nullptr)
 			{
 				GEditor->BuildReflectionCaptures();
 			}
-			World->ChangeFeatureLevel(NewFeatureLevel, true, true);
+			World->ShaderPlatformChanged(NewShaderPlatform, true);
 		});
-
-	PreviewPlatformChangedHandle = GEditor->OnPreviewPlatformChanged().AddLambda([this]()
+	// Create the level editor scope row, parented to the current context (root)
+	{
+		using namespace UE::Editor::DataStorage;
+		using namespace UE::Editor::DataStorage::Scope;
+		if (ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
 		{
-			World->ShaderPlatformChanged();
-		});
-
+			LevelEditorScopeRow = Storage->AddScopeRow(TEXT("Level Editor"));
+			Storage->SetParentScope(LevelEditorScopeRow, GetCurrentScope());
+		}
+	}
 	FEditorDelegates::MapChange.AddRaw(this, &SLevelEditor::HandleEditorMapChange);
 	FEditorDelegates::OnAssetsDeleted.AddRaw(this, &SLevelEditor::HandleAssetsDeleted);
+
 	HandleEditorMapChange(MapChangeEventFlags::NewMap);
 
 	// Register the display names of the outliners
@@ -307,6 +327,9 @@ void SLevelEditor::Construct( const SLevelEditor::FArguments& InArgs)
 
 void SLevelEditor::Initialize( const TSharedRef<SDockTab>& OwnerTab, const TSharedRef<SWindow>& OwnerWindow )
 {
+	// Push the level editor context so child widgets constructed during Initialize see it
+	UE::Editor::DataStorage::Scope::FPushScopeGuard PushScopeGuard(LevelEditorScopeRow);
+
 	SelectedElements = NewObject<UTypedElementSelectionSet>(GetTransientPackage(), NAME_None, RF_Transactional);
 	SelectedElements->AddToRoot();
 
@@ -334,7 +357,7 @@ void SLevelEditor::Initialize( const TSharedRef<SDockTab>& OwnerTab, const TShar
 	// Setup a callback to deselect instances of Instanced Static Meshes so there are no lingering references.
 	FSMInstanceElementIdMap::Get().OnInstancePreRemoval().AddSP(this, &SLevelEditor::OnIsmInstanceRemoving);
 
-	CommonActions = NewObject<UTypedElementCommonActions>();
+	CommonActions = NewObject<ULevelEditorCommonActions>();
 	CommonActions->AddToRoot();
 
 	// Register the level editor specific selection behavior
@@ -347,6 +370,11 @@ void SLevelEditor::Initialize( const TSharedRef<SDockTab>& OwnerTab, const TShar
 		TUniquePtr<FComponentElementLevelEditorCommonActionsCustomization> ComponentCustomization = MakeUnique<FComponentElementLevelEditorCommonActionsCustomization>();
 		ComponentCustomization->SetToolkitHost(this);
 		CommonActions->RegisterInterfaceCustomizationByTypeName(NAME_Components, MoveTemp(ComponentCustomization));
+	}
+	{
+		TUniquePtr<FActorFolderElementLevelEditorCommonActionsCustomization> FolderCustomization = MakeUnique<FActorFolderElementLevelEditorCommonActionsCustomization>();
+		FolderCustomization->SetToolkitHost(this);
+		CommonActions->RegisterInterfaceCustomizationByTypeName(UE::Editor::ActorFolders::NAME_ActorFolder, MoveTemp(FolderCustomization));
 	}
 
 	// Bind the level editor tab's label to the currently loaded level name string in the main frame
@@ -415,6 +443,16 @@ void SLevelEditor::ConstructTitleBarMessages()
 
 SLevelEditor::~SLevelEditor()
 {
+	// Clean up the scope row
+	{
+		using namespace UE::Editor::DataStorage;
+		if (ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
+		{
+			Storage->RemoveScopeRow(LevelEditorScopeRow);
+		}
+		LevelEditorScopeRow = InvalidRowHandle;
+	}
+
 	ActorDetailsSCSEditorUICustomization = nullptr;
 
 	// We're going away now, so make sure all toolkits that are hosted within this level editor are shut down
@@ -439,8 +477,7 @@ SLevelEditor::~SLevelEditor()
 
 	if (GEngine)
 	{
-		CastChecked<UEditorEngine>(GEngine)->OnPreviewFeatureLevelChanged().Remove(PreviewFeatureLevelChangedHandle);
-		CastChecked<UEditorEngine>(GEngine)->OnPreviewPlatformChanged().Remove(PreviewPlatformChangedHandle);
+		CastChecked<UEditorEngine>(GEngine)->OnPreviewShaderPlatformChanged().Remove(PreviewPlatformChangedHandle);
 	}
 
 	if (GEditor)
@@ -475,9 +512,11 @@ SLevelEditor::~SLevelEditor()
 		GUnrealEd->GetSelectedComponents()->SetElementSelectionSet(nullptr);
 	}
 
-	// This will be likely removed once ITF interactions become the default, and legacy ones are removed/deactivated
-	UE::Editor::ViewportInteractions::OnEditorViewportInteractionsActivated().RemoveAll(this);
-	UEditorInteractiveGizmoManager::OnUsesNewTRSGizmosChangedDelegate().RemoveAll(this);
+	if (UModeManagerInteractiveToolsContext* const ModeManagerInteractiveToolsContext =
+			SLevelEditor::GetEditorModeManager().GetInteractiveToolsContext())
+	{
+		ModeManagerInteractiveToolsContext->OnBuildViewportInteractions().RemoveAll(this);
+	}
 }
 
 FText SLevelEditor::GetTabTitle() const
@@ -538,6 +577,9 @@ bool SLevelEditor::HasActivePlayInEditorViewport() const
 
 void SLevelEditor::Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime)
 {
+	// Push the level editor context so child widget ticks see it via TLS
+	UE::Editor::DataStorage::Scope::FPushScopeGuard PushScopeGuard(LevelEditorScopeRow);
+
 	// Update the ActiveViewport
 	TSharedPtr<SLevelViewport> LastActiveViewport = CachedActiveViewport.Pin();
 	if (!LastActiveViewport || &LastActiveViewport->GetLevelViewportClient() != GCurrentLevelEditingViewportClient)
@@ -734,6 +776,46 @@ TSharedPtr<SDockTab> SLevelEditor::AttachSequencer( TSharedPtr<SWidget> Sequence
 	return nullptr;
 }
 
+void SLevelEditor::GetSceneOutlinerInitializationOptions(const FName TabIdentifier, FSceneOutlinerInitializationOptions& OutInitOptions)
+{
+	OutInitOptions.bShowTransient = true;
+
+	/**
+	 * Pass level editor commands to allow scene outliner tab to handle them properly
+	 * even if outliner scene tab is undocked and events are not processed by SLevelEditor since they do not share the same window anymore
+	 */
+	OutInitOptions.CommandList = LevelEditorCommands;
+
+	{
+		static const FName MenuName = "LevelEditor.LevelEditorSceneOutliner.ContextMenu";
+		FLevelEditorContextMenu::RegisterAsDerivedMenu(MenuName, "SceneOutliner.DefaultContextMenuBase", 
+			FToolMenuInsert("MainSection", EToolMenuInsertType::Before));
+
+		TWeakPtr<SLevelEditor> WeakLevelEditor = SharedThis(this);
+		OutInitOptions.ModifyContextMenu.BindLambda([=](FName& OutMenuName, FToolMenuContext& MenuContext)
+			{
+				OutMenuName = MenuName;
+
+				if (WeakLevelEditor.IsValid())
+				{
+					FLevelEditorContextMenu::InitMenuContext(MenuContext, WeakLevelEditor, ELevelEditorMenuContext::SceneOutliner);
+				}
+			});
+	}
+
+	OutInitOptions.OutlinerIdentifier = TabIdentifier;
+	OutInitOptions.FilterBarOptions.bHasFilterBar = true;
+	
+	// All level editor outliners share their custom text filters
+	OutInitOptions.FilterBarOptions.bUseSharedSettings = true;
+
+	FLevelEditorModule& LevelEditorModule = FModuleManager::GetModuleChecked<FLevelEditorModule>(LevelEditorModuleName);
+	
+	TSharedPtr<FLevelEditorOutlinerSettings> OutlinerSettings = LevelEditorModule.GetLevelEditorOutlinerSettings();
+	OutlinerSettings->GetOutlinerFilters(OutInitOptions.FilterBarOptions);
+	OutInitOptions.FilterBarOptions.CategoryToExpand = OutlinerSettings->GetFilterCategory(FLevelEditorOutlinerBuiltInCategories::Common());
+}
+
 TArray<TWeakPtr<ISceneOutliner>> SLevelEditor::GetAllSceneOutliners() const
 {
 	TArray<TWeakPtr<ISceneOutliner>> OutValueArray;
@@ -770,22 +852,22 @@ void SLevelEditor::ResetMostRecentOutliner()
 	SceneOutlinerPtr.Reset();
 }
 
-void SLevelEditor::RegisterViewportInteractions() const
+void SLevelEditor::RegisterViewportInteractions(UViewportInteractionsBehaviorSource* Source) const
 {
-	if (UModeManagerInteractiveToolsContext* const ModeManagerInteractiveToolsContext =
-			SLevelEditor::GetEditorModeManager().GetInteractiveToolsContext())
-	{
-		if (UViewportInteractionsBehaviorSource* InputToolsSource =
-				ModeManagerInteractiveToolsContext->GetViewportInteractionsBehaviorSource())
-		{
-			InputToolsSource->Reset();
+	UE::Editor::ViewportInteractions::AddDefaultCameraMovementInteractions(Source);
+	UE::Editor::ViewportInteractions::AddDefaultDragToolsInteractions(Source);
 
-			UE::Editor::ViewportInteractions::AddDefaultCameraMovementInteractions(InputToolsSource);
+	// Left Mouse Click
+	Source->AddInteraction<ULevelViewportClickSelection>();
 
-			// make sure to register all BehaviorSources
-			InputToolsSource->RegisterBehaviorSources();
-		}
-	}
+	// Right Mouse Click - summons context menu
+	Source->AddInteraction<ULevelViewportClickContextMenu>();
+	
+	// Middle Mouse Click
+	Source->AddInteraction<ULevelViewportSetPivot>();
+
+	// Double click
+	Source->AddInteraction<ULevelViewportDoubleClick>();
 }
 
 TSharedPtr<ISceneOutliner> SLevelEditor::GetMostRecentlyUsedSceneOutliner()
@@ -838,71 +920,68 @@ TSharedRef<SDockTab> SLevelEditor::SummonDetailsPanel( FName TabIdentifier )
 
 TSharedRef<ISceneOutliner> SLevelEditor::CreateSceneOutliner(FName TabIdentifier)
 {
-	FSceneOutlinerInitializationOptions InitOptions;
-	InitOptions.bShowTransient = true;
-	{
-		UToolMenus* ToolMenus = UToolMenus::Get();
-		static const FName MenuName = "LevelEditor.LevelEditorSceneOutliner.ContextMenu";
-		if (!ToolMenus->IsMenuRegistered(MenuName))
-		{
-			UToolMenu* Menu = ToolMenus->RegisterMenu(MenuName, "SceneOutliner.DefaultContextMenuBase");
-			FToolMenuSection& Section = Menu->AddDynamicSection("LevelEditorContextMenu", FNewToolMenuDelegate::CreateLambda([](UToolMenu* InMenu)
-			{
-				ULevelEditorContextMenuContext* LevelEditorContext = InMenu->FindContext<ULevelEditorContextMenuContext>();
-				if (!LevelEditorContext)
-				{
-					return;
-				}
-
-				FName LevelContextMenuName = FLevelEditorContextMenu::GetContextMenuName(ELevelEditorMenuContext::SceneOutliner, LevelEditorContext->CurrentSelection);
-				if (LevelContextMenuName != NAME_None)
-				{
-					// Extend the menu even if no actors selected, as Edit menu should always exist for scene outliner
-					UToolMenu* OtherMenu = UToolMenus::Get()->GenerateMenu(LevelContextMenuName, InMenu->Context);
-					InMenu->Sections.Append(OtherMenu->Sections);
-				}
-			}));
-			Section.InsertPosition = FToolMenuInsert("MainSection", EToolMenuInsertType::Before);
-		}
-
-		TWeakPtr<SLevelEditor> WeakLevelEditor = SharedThis(this);
-		InitOptions.ModifyContextMenu.BindLambda([=](FName& OutMenuName, FToolMenuContext& MenuContext)
-			{
-				OutMenuName = MenuName;
-
-				if (WeakLevelEditor.IsValid())
-				{
-					FLevelEditorContextMenu::InitMenuContext(MenuContext, WeakLevelEditor, ELevelEditorMenuContext::SceneOutliner);
-				}
-			});
-	}
-
-	InitOptions.OutlinerIdentifier = TabIdentifier;
-	InitOptions.FilterBarOptions.bHasFilterBar = true;
+	using namespace UE::Editor::DataStorage;
 	
-	// All level editor outliners share their custom text filters
-	InitOptions.FilterBarOptions.bUseSharedSettings = true;
-
-	FLevelEditorModule& LevelEditorModule = FModuleManager::GetModuleChecked<FLevelEditorModule>(LevelEditorModuleName);
-	
-	TSharedPtr<FLevelEditorOutlinerSettings> OutlinerSettings = LevelEditorModule.GetLevelEditorOutlinerSettings();
-	OutlinerSettings->GetOutlinerFilters(InitOptions.FilterBarOptions);
-	InitOptions.FilterBarOptions.CategoryToExpand = OutlinerSettings->GetFilterCategory(FLevelEditorOutlinerBuiltInCategories::Common());
-
-	FSceneOutlinerModule& SceneOutlinerModule = FModuleManager::Get().LoadModuleChecked<FSceneOutlinerModule>("SceneOutliner");
 	TSharedPtr<ISceneOutliner> NewSceneOutlinerPtr;
 
-	// Check if the Typed Element Registry has registered a custom outliner factory for us to use
-	if(SceneOutlinerModule.IsCustomSceneOutlinerFactoryRegistered(UTypedElementRegistry::GetInstance()->GetFName()))
+	ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+	IUiProvider* StorageUi = GetMutableDataStorageFeature<IUiProvider>(UiFeatureName);
+	if (Storage && StorageUi)
 	{
-		NewSceneOutlinerPtr = SceneOutlinerModule.CreateCustomRegisteredOutliner(UTypedElementRegistry::GetInstance()->GetFName(), InitOptions);
-	}
-	// Fallback to the regular Actor Browser otherwise
-	else
-	{
-		NewSceneOutlinerPtr = SceneOutlinerModule.CreateActorBrowser(
-			InitOptions);
+		IUiProvider::FWidgetConstructorPtr OutSceneOutlinerConstructorPtr;
 
+		auto AssignWidgetToColumn = [&OutSceneOutlinerConstructorPtr] (IUiProvider::FWidgetConstructorPtr WidgetConstructor, TConstArrayView<TWeakObjectPtr<const UScriptStruct>>)
+		{
+			OutSceneOutlinerConstructorPtr = MoveTemp(WidgetConstructor);
+			return false;
+		};
+
+		const FName TEDSOutlinerId = FName(*CVarSetOutlinerPurposeStr->GetString());
+		RowHandle WidgetPurposeRow = StorageUi->FindPurpose(
+			IUiProvider::FPurposeInfo(LevelEditorModuleName, SceneOutlinerModuleName, TEDSOutlinerId).GeneratePurposeID());
+		
+		// If the String given by the CVar isn't a valid purpose, fallback to the base outliner and let the user know
+		if (!ensureAlwaysMsgf(Storage->IsRowAvailable(WidgetPurposeRow),
+			TEXT("The given Outliner purpose was not found, falling back to using the base Non-TEDS Outliner")))
+		{
+			WidgetPurposeRow = StorageUi->FindPurpose(
+				IUiProvider::FPurposeInfo(LevelEditorModuleName, SceneOutlinerModuleName, "ActorOutliner").GeneratePurposeID());
+		}
+		StorageUi->CreateWidgetConstructors(WidgetPurposeRow, FMetaDataView(), AssignWidgetToColumn);
+
+		if (OutSceneOutlinerConstructorPtr)
+		{
+			const FName NamePurposeTableName = TEXT("Editor_WidgetTable");
+			
+			if (RowHandle RowHandle = Storage->AddRow(Storage->FindTable(NamePurposeTableName));
+				Storage->IsRowAvailable(RowHandle))
+			{
+				UE::Editor::DataStorage::FMetaData OutlinerMetaData;
+				OutlinerMetaData.AddImmutableData(TEXT("OutlinerIdentifier"), TabIdentifier.ToString());
+
+				// "Pin" the Outliner Widget so that the WeakPtr in FSceneOutlinerColumn will be valid
+				const TSharedPtr<SWidget> OutlinerWidget = StorageUi->ConstructWidget(RowHandle, *OutSceneOutlinerConstructorPtr, FGenericMetaDataView(OutlinerMetaData));
+				if (OutlinerWidget)
+				{
+					// Scene Outliner constructors should assign the FSceneOutlinerColumn to signify that a valid ISceneOutliner was created
+					const FSceneOutlinerColumn* OutlinerColumn = Storage->GetColumn<FSceneOutlinerColumn>(RowHandle);
+					if (OutlinerColumn && OutlinerColumn->Outliner.IsValid())
+					{
+						NewSceneOutlinerPtr = OutlinerColumn->Outliner.Pin();
+					}
+				}
+			}
+		}
+	}
+
+	// Always fallback to the standard way of creating the Outliner if TEDS isn't available or widget construction failed
+	if (!NewSceneOutlinerPtr)
+	{
+		FSceneOutlinerModule& SceneOutlinerModule = FModuleManager::Get().LoadModuleChecked<FSceneOutlinerModule>(SceneOutlinerModuleName);
+		FSceneOutlinerInitializationOptions InitOptions;
+		GetSceneOutlinerInitializationOptions(TabIdentifier, InitOptions);
+		
+		NewSceneOutlinerPtr = SceneOutlinerModule.CreateActorBrowser(InitOptions);
 	}
 	
 	// Add this to the map of all outliners
@@ -979,6 +1058,8 @@ FText SLevelEditor::GetSceneOutlinerLabel(FName SceneOutlinerTabIdentifier)
 /** Method to call when a tab needs to be spawned by the FLayoutService */
 TSharedRef<SDockTab> SLevelEditor::SpawnLevelEditorTab( const FSpawnTabArgs& Args, FName TabIdentifier, FString InitializationPayload )
 {
+	UE::Editor::DataStorage::Scope::FPushScopeGuard PushScopeGuard(LevelEditorScopeRow);
+	
 	if( TabIdentifier == LevelEditorTabIds::LevelEditorViewport)
 	{
 		return this->BuildViewportTab( NSLOCTEXT("LevelViewportTypes", "LevelEditorViewport", "Viewport 1"), TEXT("Viewport 1"), InitializationPayload );
@@ -1719,7 +1800,7 @@ TSharedRef<SWidget> SLevelEditor::RestoreContentArea( const TSharedRef<SDockTab>
 		// FMessageDialog - Notify the user that the layout version was updated and the current layout uses a deprecated one
 		const FText WarningText = FText::Format(LOCTEXT("LevelEditorVersionErrorBody", "The expected Unreal Level Editor layout version is \"{0}\", while only version \"{1}\" was found. I.e., the current layout was created with a previous version of Unreal that is deprecated and no longer compatible.\n\nUnreal will continue with the default layout for its current version, the deprecated one has been removed.\n\nYou can create and save your custom layouts with \"Window\"->\"Save Layout\"->\"Save Layout As...\"."),
 			FText::FromString(LayoutName.ToString()), FText::FromString(RemovedOlderLayoutVersions[0]));
-		UE_LOG(LogSlate, Warning, TEXT("%s"), *WarningText.ToString());
+		UE_LOGF(LogSlate, Warning, "%ls", *WarningText.ToString());
 		// If user is trying to load a specific layout with "Load", also warn them with a message dialog
 		if (bIsBeingRecreated)
 		{
@@ -1743,7 +1824,7 @@ TSharedRef<SWidget> SLevelEditor::RestoreContentArea( const TSharedRef<SDockTab>
 		ContentAreaWidget = LevelEditorTabManager->RestoreFrom(DefaultLayout, OwnerWindow, bEmbedTitleAreaContent, EOutputCanBeNullptr::Never);
 		// Warn user/developer
 		const FString WarningMessage = FString::Format(TEXT("Level editor layout could not be loaded from the config file {0}, trying to reset this config file to the default one."), { *GEditorLayoutIni });
-		UE_LOG(LogTemp, Warning, TEXT("%s"), *WarningMessage);
+		UE_LOGF(LogTemp, Warning, "%ls", *WarningMessage);
 		ensureMsgf(false, TEXT("Some additional testing of that layout file should be done."));
 	}
 	check(ContentAreaWidget.IsValid());
@@ -1992,6 +2073,60 @@ TArray< TSharedPtr< SLevelViewport > > SLevelEditor::GetViewports() const
 
 	return OutViewports;
 }
+
+TMap<int32, TArray<TSharedPtr<SLevelViewport>>> SLevelEditor::GetViewportsByTab() const
+{
+	constexpr int32 ExternalViewportIndex = 4;
+
+	TMap< int32, TArray< TSharedPtr< SLevelViewport > > > OutViewports;
+	OutViewports.Reserve(5); // 4 tabs and 1 standalone
+
+	for (int32 TabIndex = 0; TabIndex < ViewportTabs.Num(); ++TabIndex)
+	{
+		TArray< TSharedPtr< SLevelViewport > > TabViewportList;
+		TabViewportList.Reserve(4);
+
+		TSharedPtr<FLevelViewportTabContent> ViewportTab = ViewportTabs[TabIndex].Pin();
+
+		if (ViewportTab.IsValid())
+		{
+			const TMap< FName, TSharedPtr< IEditorViewportLayoutEntity > >* LevelViewports = ViewportTab->GetViewports();
+
+			if (LevelViewports != NULL)
+			{
+				for (auto& Pair : *LevelViewports)
+				{
+					TSharedPtr<SLevelViewport> Viewport = StaticCastSharedPtr<ILevelViewportLayoutEntity>(Pair.Value)->AsLevelViewport();
+					if (Viewport.IsValid())
+					{
+						TabViewportList.Add(Viewport);
+					}
+				}
+			}
+		}
+
+		OutViewports.Add(TabIndex, TabViewportList);
+	}
+
+	// Also add any standalone viewports
+	{
+		TArray< TSharedPtr< SLevelViewport > > StandaloneViewportList;
+		StandaloneViewportList.Reserve(StandaloneViewports.Num());
+
+		for (const TWeakPtr< SLevelViewport >& StandaloneViewportWeakPtr : StandaloneViewports)
+		{
+			const TSharedPtr< SLevelViewport > Viewport = StandaloneViewportWeakPtr.Pin();
+			if (Viewport.IsValid())
+			{
+				StandaloneViewportList.Add(Viewport);
+			}
+		}
+
+		OutViewports.Add(ExternalViewportIndex, StandaloneViewportList);
+	}
+
+	return OutViewports;
+}
  
 TSharedPtr<SLevelViewport> SLevelEditor::GetActiveViewportInterface()
 {
@@ -2015,6 +2150,25 @@ void SLevelEditor::HandleEditorMapChange( uint32 MapChangeFlags )
 	if (WorldSettingsView.IsValid())
 	{
 		WorldSettingsView->SetObject(GetWorld()->GetWorldSettings(), true);
+	}
+
+	// Update the editing verse scope on the scope row when a new map is loaded
+	if (MapChangeFlags == MapChangeEventFlags::NewMap)
+	{
+		using namespace UE::Editor::DataStorage;
+		if (ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
+		{
+			if (Storage->IsRowAvailable(LevelEditorScopeRow))
+			{
+				FEditingVerseScope Scope;
+				if (UWorld* EditorWorld = GetWorld())
+				{
+					UE::Core::FVersePath VersePath = EditorWorld->GetVersePath();
+					Scope.EditingScopeVersePath = VersePath.ToString();
+				}
+				Storage->SetScopeData<FEditingVerseScope>(LevelEditorScopeRow, MoveTemp(Scope));
+			}
+		}
 	}
 
 	// We want to recreate all the Scene Outliners on loading a new map
@@ -2230,8 +2384,7 @@ void SLevelEditor::AddStandaloneLevelViewport( const TSharedRef<SLevelViewport>&
 
 TSharedRef<SWidget> SLevelEditor::CreateActorDetails( const FName TabIdentifier )
 {
-	TSharedRef<SActorDetails> ActorDetails = SNew( SActorDetails, GetMutableElementSelectionSet(), TabIdentifier, LevelEditorCommands, GetTabManager())
-		.SCSEditorUICustomization(ActorDetailsSCSEditorUICustomization);
+	TSharedRef<SActorDetails> ActorDetails = SNew( SActorDetails, GetMutableElementSelectionSet(), TabIdentifier, LevelEditorCommands, GetTabManager(), ActorDetailsSCSEditorUICustomization);
 
 	ActorDetails->SetActorDetailsRootCustomization(ActorDetailsObjectFilter, ActorDetailsRootCustomization);
 

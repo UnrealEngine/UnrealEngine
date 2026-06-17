@@ -16,7 +16,7 @@ public:
 	}
 
 	SContentBundleOutliner() {}
-	virtual ~SContentBundleOutliner() {}
+	virtual ~SContentBundleOutliner() = default;
 
 	void SelectContentBundle(const TWeakPtr<FContentBundleEditor>& ContentBundle);
 };

@@ -8,7 +8,6 @@
 
 #include "/Engine/Shared/LumenDefinitions.h"
 
-#define CARD_TILE_SIZE 8
 #define NULL_PACKED_CARD_TILE 0xFFFFFFFF
 
 struct FCardTileData
@@ -120,11 +119,16 @@ uint2 PackLightTileForLightPass(FLightTileForLightPass Tile)
 float4x4 FrustumTranslatedWorldToClip[LUMEN_MAX_VIEWS];
 float4 PreViewTranslationHigh[LUMEN_MAX_VIEWS];
 float4 PreViewTranslationLow[LUMEN_MAX_VIEWS];
-float2 ViewExposure;
+DECLARE_SCALAR_ARRAY(float, ViewExposure, LUMEN_MAX_VIEWS);
 
 FDFVector3 GetPreViewTranslation(uint ViewIndex)
 {
 	return MakeDFVector3(PreViewTranslationHigh[ViewIndex].xyz, PreViewTranslationLow[ViewIndex].xyz);
+}
+
+float GetViewExposure(uint ViewIndex)
+{
+	return GET_SCALAR_ARRAY_ELEMENT(ViewExposure, ViewIndex);
 }
 
 uint GetCardViewIndex(FLumenCardPageData CardPage, FLumenCardData Card, float2 UVMin, float2 UVMax, float2 CardTileDepthRange, uint NumViews, bool bPrioritizeWhenInFrustum)

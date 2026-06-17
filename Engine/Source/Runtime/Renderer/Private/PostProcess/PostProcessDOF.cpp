@@ -15,6 +15,7 @@
 #include "PostProcess/PostProcessing.h"
 #include "ClearQuad.h"
 #include "PipelineStateCache.h"
+#include "SceneRendering.h"
 
 FVector4f GetDepthOfFieldParameters(const FPostProcessSettings& PostProcessSettings)
 {

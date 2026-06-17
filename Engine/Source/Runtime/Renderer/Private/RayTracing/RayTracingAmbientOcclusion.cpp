@@ -150,7 +150,6 @@ void FDeferredShadingSceneRenderer::RenderRayTracingAmbientOcclusion(
 #if RHI_RAYTRACING
 {
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, RayTracingAmbientOcclusion, "Ray Tracing Ambient Occlusion");
-	RDG_GPU_STAT_SCOPE(GraphBuilder, RayTracingAmbientOcclusion);
 
 	const FRayTracingScene& RayTracingScene = Scene->RayTracingScene;
 

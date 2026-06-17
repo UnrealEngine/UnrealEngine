@@ -35,7 +35,20 @@ struct FMovieSceneAnimMixerEvaluationModifier : public UE::UAF::IEvaluationModif
 USTRUCT(meta=(DisplayName="UAF Module Injection"))
 struct MOVIESCENEANIMMIXER_API FMovieSceneAnimNextInjectionTarget : public FMovieSceneMixedAnimationTarget
 {
-	GENERATED_BODY() 
+	GENERATED_BODY()
+
+	FMovieSceneAnimNextInjectionTarget(const FAnimNextSoftVariableReference& InVariableReference)
+		: InjectionSite(InVariableReference)
+	{
+
+	}
+
+	FMovieSceneAnimNextInjectionTarget()
+		: InjectionSite()
+	{
+
+	}
+
 
 	UPROPERTY()
 	FName InjectionSiteName_DEPRECATED;
@@ -53,11 +66,22 @@ struct MOVIESCENEANIMMIXER_API FMovieSceneAnimNextInjectionTarget : public FMovi
 	bool Serialize(FArchive& Ar);
 	void PostSerialize(const FArchive& Ar);
 #endif
+
+#if WITH_EDITOR
+	virtual FText GetShortDisplayName() const override
+	{
+		if (!InjectionSite.IsNone())
+		{
+			return FText::FromName(InjectionSite.GetName());
+		}
+		return NSLOCTEXT("MovieSceneAnimNextInjectionTarget", "UAFModuleInjection", "UAF Module Injection");
+	}
+#endif
 };
 
 struct FMovieSceneAnimNextTargetData
 {
-	TWeakObjectPtr<UAnimNextComponent> AnimNextComponent = nullptr;
+	TWeakObjectPtr<UUAFComponent> AnimNextComponent = nullptr;
 	UE::UAF::FInjectionSite InjectionSite;
 	UE::UAF::FInjectionRequestPtr InjectionRequestHandle = nullptr;
 	TSharedPtr<FMovieSceneAnimMixerEvaluationModifier> Modifier = nullptr;

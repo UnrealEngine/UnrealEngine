@@ -35,6 +35,7 @@
 #include "Preferences/UnrealEdOptions.h"
 #include "Widgets/Input/SComboButton.h"
 #include "ToolMenus.h"
+#include "HAL/FileManager.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraNodeFunctionCall)
 
@@ -205,14 +206,14 @@ void UNiagaraNodeFunctionCall::UpgradeDIFunctionCalls()
 	FString UpgradeNote;
 	if (!UpgradeNote.IsEmpty())
 	{
-		UE_LOG(LogNiagaraEditor, Log, TEXT("Upgradeing Niagara Data Interface fuction call node. This may cause unnessessary recompiles. Please resave these assets if this occurs. Or use fx.UpgradeAllNiagaraAssets."));
-		UE_LOG(LogNiagaraEditor, Log, TEXT("Node: %s"), *GetFullName());
+		UE_LOGF(LogNiagaraEditor, Log, "Upgradeing Niagara Data Interface fuction call node. This may cause unnessessary recompiles. Please resave these assets if this occurs. Or use fx.UpgradeAllNiagaraAssets.");
+		UE_LOGF(LogNiagaraEditor, Log, "Node: %ls", *GetFullName());
 		if (InterfaceCDO)
 		{
-			UE_LOG(LogNiagaraEditor, Log, TEXT("Interface: %s"), *InterfaceCDO->GetFullName());
+			UE_LOGF(LogNiagaraEditor, Log, "Interface: %ls", *InterfaceCDO->GetFullName());
 		}
-		UE_LOG(LogNiagaraEditor, Log, TEXT("Function: %s"), *Signature.GetName());
-		UE_LOG(LogNiagaraEditor, Log, TEXT("Upgrade Note: %s"),* UpgradeNote);
+		UE_LOGF(LogNiagaraEditor, Log, "Function: %ls", *Signature.GetName());
+		UE_LOGF(LogNiagaraEditor, Log, "Upgrade Note: %ls",* UpgradeNote);
 	}
 #endif
 }
@@ -305,7 +306,7 @@ UEdGraphPin* UNiagaraNodeFunctionCall::AddStaticSwitchInputPin(FNiagaraVariable 
 	TOptional<FGuid> ScriptVariableGuid = Graph->GetScriptVariableGuid(Input);
 	if (SwitchDefaultValue.IsSet() && ScriptVariableGuid.IsSet())
 	{
-		checkf(Input.GetType().GetSize() == sizeof(FNiagaraInt32), TEXT("Incorrectly sized Input variable for UNiagaraNodeFunctionCall::AddStaticSwitchInputPin().  Size: %d (should be %d). Type: %s. Name: %s. Node: %s. ScriptVariableGuid: %s"),
+		checkf(Input.GetType().GetSize() == sizeof(FNiagaraInt32), TEXT("Incorrectly sized Input variable for UNiagaraNodeFunctionCall::AddStaticSwitchInputPin().  Size: %d (should be %zu). Type: %s. Name: %s. Node: %s. ScriptVariableGuid: %s"),
 			Input.GetType().GetSize(), sizeof(FNiagaraInt32),
 			*Input.GetType().GetName(),
 			*Input.GetName().ToString(),
@@ -440,7 +441,7 @@ void UNiagaraNodeFunctionCall::AllocateDefaultPins()
 			}
 			else
 			{
-				UE_LOG(LogNiagaraEditor, Warning, TEXT("Static switch input %s on function call node %s is invalid"), *Input.GetName().ToString(), *GetPathName());
+				UE_LOGF(LogNiagaraEditor, Warning, "Static switch input %ls on function call node %ls is invalid", *Input.GetName().ToString(), *GetPathName());
 			}
 		}
 

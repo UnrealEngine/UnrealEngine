@@ -5,6 +5,7 @@
 #include "ISequencer.h"
 #include "SSequencer.h"
 #include "Misc/ConsoleVariables.h"
+#include "MovieScene.h"
 #include "MVVM/ViewModels/ViewDensity.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SequencerSettings)
@@ -20,6 +21,7 @@ USequencerSettings::USequencerSettings( const FObjectInitializer& ObjectInitiali
 	SpawnPosition = SSP_Origin;
 	bCreateSpawnableCameras = true;
 	bShowRangeSlider = false;
+	bShowBottomTimeSlider = true;
 	bIsSnapEnabled = true;
 	bSnapKeyTimesToElements = false;
 	bSnapSectionTimesToElements = false;
@@ -36,13 +38,13 @@ USequencerSettings::USequencerSettings( const FObjectInitializer& ObjectInitiali
 	ZoomPosition = ESequencerZoomPosition::SZP_CurrentTime;
 	bAutoScrollEnabled = false;
 	bLinkCurveEditorTimeRange = false;
-	bLinkFiltersWithCurveEditor = false;
 	bSynchronizeCurveEditorSelection = true;
+	bSynchronizeOutlinerSelectionToCurveEditor = true;
 	bIsolateCurveEditorToSelection = true;
 	bCurveEditorVisible = false;
 	LoopMode = ESequencerLoopMode::SLM_NoLoop;
 	bResetPlayheadWhenNavigating = false;
-	bKeepCursorInPlayRangeWhileScrubbing = false;
+	PlayheadScrubbingLimit = ESequencerPlayheadScrubbingLimit::SPSL_None;
 	bKeepPlayRangeInSectionBounds = true;
 	bCompileDirectorOnEvaluate = true;
 	bLeftMouseDragDoesMarquee = false;
@@ -61,6 +63,8 @@ USequencerSettings::USequencerSettings( const FObjectInitializer& ObjectInitiali
 	PlaybackRangeStartColor = FLinearColor(0.1f, 0.5f, 0.1f, 1.0f);
 	PlaybackRangeEndColor = FLinearColor(0.5f, 0.01f, 0.01f, 1.0f);
 	MarkedFrameColor = FLinearColor(0.f, 1.f, 1.f, 0.4f);
+	SectionColorAlpha = 1.0f;
+	bDrawHorizontalTrackSeparatorLines = false;
 	bCleanPlaybackMode = true;
 	bActivateRealtimeViewports = true;
 	bEvaluateSubSequencesInIsolation = false;
@@ -71,8 +75,9 @@ USequencerSettings::USequencerSettings( const FObjectInitializer& ObjectInitiali
 	TrajectoryPathCap = 250;
 	FrameNumberDisplayFormat = EFrameNumberDisplayFormats::Seconds;
 	bAutoExpandNodesOnSelection = true;
+	bAutoExpandOnCurveEditorSelection = true;
 	bRestoreOriginalViewportOnCameraCutUnlock = true;
-	TreeViewWidth = 0.3f;
+	TreeViewWidth = SSequencer::DefaultOutlinerWidth;
 	bShowTickLines = true;
 	bShowSequencerToolbar = true;
 	bShowMarkedFrames = true;
@@ -80,7 +85,12 @@ USequencerSettings::USequencerSettings( const FObjectInitializer& ObjectInitiali
 	ViewDensity = "Relaxed";
 	AssetBrowserWidth = 500.f;
 	AssetBrowserHeight = 300.f;
+	bFilterBarVisible = true;
 	bNavigationToolVisible = false;
+	bSelectionDetailsPoppedOut = false;
+	bShowTransportControls = true;
+	bTransportControlsPoppedOut = false;
+	bRestoreTransportControlsPoppedOut = false;
 
 	SectionColorTints.Add(FColor(88, 102, 142, 255)); // blue
 	SectionColorTints.Add(FColor(99, 137, 132, 255)); // blue-green
@@ -98,11 +108,6 @@ USequencerSettings::USequencerSettings( const FObjectInitializer& ObjectInitiali
 	CurveEditorZoomScaling.bLimitVerticalZoomOut = false;
 	CurveEditorZoomScaling.MaxHorizontalZoomOut = 900; // Cannot zoom out more than 900 seconds = 15 minutes.
 	CurveEditorZoomScaling.MaxVerticalZoomOut = 10000;
-}
-
-void USequencerSettings::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
-{
-	Super::PostEditChangeProperty(PropertyChangedEvent);
 }
 
 EAutoChangeMode USequencerSettings::GetAutoChangeMode() const
@@ -201,6 +206,20 @@ void USequencerSettings::SetShowRangeSlider(bool InbShowRangeSlider)
 	if ( bShowRangeSlider != InbShowRangeSlider )
 	{
 		bShowRangeSlider = InbShowRangeSlider;
+		SaveConfig();
+	}
+}
+
+bool USequencerSettings::GetShowBottomTimeSlider() const
+{
+	return bShowBottomTimeSlider;
+}
+
+void USequencerSettings::SetShowBottomTimeSlider(const bool bInShow)
+{
+	if (bShowBottomTimeSlider != bInShow)
+	{
+		bShowBottomTimeSlider = bInShow;
 		SaveConfig();
 	}
 }
@@ -493,18 +512,38 @@ void USequencerSettings::SetResetPlayheadWhenNavigating(bool bInResetPlayheadWhe
 	}
 }
 
-bool USequencerSettings::ShouldKeepCursorInPlayRangeWhileScrubbing() const
+ESequencerPlayheadScrubbingLimit USequencerSettings::GetPlayheadScrubbingLimit() const
 {
-	return bKeepCursorInPlayRangeWhileScrubbing;
+	return PlayheadScrubbingLimit;
 }
 
-void USequencerSettings::SetKeepCursorInPlayRangeWhileScrubbing(bool bInKeepCursorInPlayRangeWhileScrubbing)
+void USequencerSettings::SetPlayheadScrubbingLimit(ESequencerPlayheadScrubbingLimit InPlayheadScrubbingLimit)
 {
-	if (bKeepCursorInPlayRangeWhileScrubbing != bInKeepCursorInPlayRangeWhileScrubbing)
+	if (PlayheadScrubbingLimit != InPlayheadScrubbingLimit)
 	{
-		bKeepCursorInPlayRangeWhileScrubbing = bInKeepCursorInPlayRangeWhileScrubbing;
+		PlayheadScrubbingLimit = InPlayheadScrubbingLimit;
 		SaveConfig();
 	}
+}
+
+TRange<FFrameNumber> USequencerSettings::GetPlayheadScrubbingRange(TWeakPtr<ISequencer> InSequencer) const
+{
+	TSharedPtr<ISequencer> Sequencer = InSequencer.Pin();
+	if (!Sequencer)
+	{
+		return TRange<FFrameNumber>::Empty();
+	}
+
+	TRange<FFrameNumber> PlayheadScrubbingRange;
+	if (PlayheadScrubbingLimit == ESequencerPlayheadScrubbingLimit::SPSL_PlaybackRange)
+	{
+		return PlayheadScrubbingRange = Sequencer->GetSubSequenceRange().Get(Sequencer->GetFocusedMovieSceneSequence()->GetMovieScene()->GetPlaybackRange());
+	}
+	else if (PlayheadScrubbingLimit == ESequencerPlayheadScrubbingLimit::SPSL_SelectionRange)
+	{
+		return PlayheadScrubbingRange = Sequencer->GetFocusedMovieSceneSequence()->GetMovieScene()->GetSelectionRange();
+	}
+	return TRange<FFrameNumber>::Empty();
 }
 
 bool USequencerSettings::ShouldKeepPlayRangeInSectionBounds() const
@@ -536,25 +575,38 @@ void USequencerSettings::SetLinkCurveEditorTimeRange(bool InbLinkCurveEditorTime
 	}
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 bool USequencerSettings::GetLinkFiltersWithCurveEditor() const
 {
-	return bLinkFiltersWithCurveEditor;
+	return bLinkFiltersWithCurveEditor_DEPRECATED;
 }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 void USequencerSettings::SetLinkFiltersWithCurveEditor(bool bInLinkFiltersWithCurveEditor)
 {
-	if (bLinkFiltersWithCurveEditor != bInLinkFiltersWithCurveEditor)
+	if (bLinkFiltersWithCurveEditor_DEPRECATED != bInLinkFiltersWithCurveEditor)
 	{
-		bLinkFiltersWithCurveEditor = bInLinkFiltersWithCurveEditor;
+		bLinkFiltersWithCurveEditor_DEPRECATED = bInLinkFiltersWithCurveEditor;
 		SaveConfig();
 	}
 }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 void USequencerSettings::SyncCurveEditorSelection(bool bInSynchronizeCurveEditorSelection)
 {
 	if (bSynchronizeCurveEditorSelection != bInSynchronizeCurveEditorSelection)
 	{
 		bSynchronizeCurveEditorSelection = bInSynchronizeCurveEditorSelection;
+		SaveConfig();
+	}
+}
+
+void USequencerSettings::SyncOutlinerSelectionToCurveEditor(bool bInValue)
+{
+	if (bSynchronizeOutlinerSelectionToCurveEditor != bInValue)
+	{
+		bSynchronizeOutlinerSelectionToCurveEditor = bInValue;
 		SaveConfig();
 	}
 }
@@ -712,7 +764,7 @@ bool USequencerSettings::GetShowSequencerToolbar() const
 
 void USequencerSettings::SetShowSequencerToolbar(bool bInShowSequencerToolbar)
 {
-	if(bShowSequencerToolbar != bInShowSequencerToolbar)
+	if (bShowSequencerToolbar != bInShowSequencerToolbar)
 	{
 		bShowSequencerToolbar = bInShowSequencerToolbar;
 		SaveConfig();
@@ -931,6 +983,34 @@ void USequencerSettings::SetSectionColorTints(const TArray<FColor>& InSectionCol
 	}
 }
 
+float USequencerSettings::GetSectionColorAlpha() const
+{
+	return SectionColorAlpha;
+}
+
+void USequencerSettings::SetSectionColorAlpha(const float InAlpha)
+{
+	if (SectionColorAlpha != InAlpha)
+	{
+		SectionColorAlpha = InAlpha;
+		SaveConfig();
+	}
+}
+
+bool USequencerSettings::ShouldDrawHorizontalTrackSeparatorLines() const
+{
+	return bDrawHorizontalTrackSeparatorLines;
+}
+
+void USequencerSettings::SetDrawHorizontalTrackSeparatorLines(const bool bInDraw)
+{
+	if (bDrawHorizontalTrackSeparatorLines != bInDraw)
+	{
+		bDrawHorizontalTrackSeparatorLines = bInDraw;
+		SaveConfig();
+	}
+}
+
 bool USequencerSettings::GetCleanPlaybackMode() const
 {
 	return bCleanPlaybackMode;
@@ -1084,6 +1164,15 @@ void USequencerSettings::SetAutoExpandNodesOnSelection(bool bInAutoExpandNodesOn
 	}
 }
 
+void USequencerSettings::SetAutoExpandCurveEditorOnSelection(bool bValue)
+{
+	if (bValue != bAutoExpandOnCurveEditorSelection)
+	{
+		bAutoExpandOnCurveEditorSelection = bValue;
+		SaveConfig();
+	}
+}
+
 void USequencerSettings::SetRestoreOriginalViewportOnCameraCutUnlock(bool bInRestoreOriginalViewportOnCameraCutUnlock)
 {
 	if (bInRestoreOriginalViewportOnCameraCutUnlock != bRestoreOriginalViewportOnCameraCutUnlock)
@@ -1189,6 +1278,34 @@ bool USequencerSettings::RemoveTrackFilterBar(const FName InIdentifier)
 	return RemovedCount > 0;
 }
 
+FSequencerFilterAreaConfig& USequencerSettings::FindOrAddTrackFilterArea(const FName InIdentifier, bool bInSaveConfig)
+{
+	FSequencerFilterAreaConfig& FilterBarSettings = TrackFilterAreas.FindOrAdd(InIdentifier);
+
+	if (bInSaveConfig)
+	{
+		SaveConfig();
+	}
+
+	return FilterBarSettings;
+}
+
+FSequencerFilterAreaConfig* USequencerSettings::FindTrackFilterArea(const FName InIdentifier)
+{
+	return TrackFilterAreas.Find(InIdentifier);
+}
+
+bool USequencerSettings::RemoveTrackFilterArea(const FName InIdentifier)
+{
+	const int32 RemovedCount = TrackFilterBars.Remove(InIdentifier) > 0;
+	const bool bHasChanged = RemovedCount > 0;
+	if (bHasChanged)
+	{
+		SaveConfig();
+	}
+	return bHasChanged;
+}
+
 bool USequencerSettings::GetIncludePinnedInFilter() const
 {
 	return bIncludePinnedInFilter;
@@ -1233,26 +1350,37 @@ void USequencerSettings::SetFilterBarVisible(const bool bInVisible)
 	SaveConfig();
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 EFilterBarLayout USequencerSettings::GetFilterBarLayout() const
 {
-	return LastFilterBarLayout;
+	return LastFilterBarLayout_DEPRECATED;
 }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 void USequencerSettings::SetFilterBarLayout(const EFilterBarLayout InLayout)
 {
-	LastFilterBarLayout = InLayout;
+	LastFilterBarLayout_DEPRECATED = InLayout;
 	SaveConfig();
 }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 float USequencerSettings::GetLastFilterBarSizeCoefficient() const
 {
 	return LastFilterBarSizeCoefficient;
 }
 
-void USequencerSettings::SetLastFilterBarSizeCoefficient(const float bInSizeCoefficient)
+void USequencerSettings::SetLastFilterBarSizeCoefficient(const float bInSizeCoefficient, const bool bInSaveConfig)
 {
-	LastFilterBarSizeCoefficient = bInSizeCoefficient;
-	SaveConfig();
+	if (LastFilterBarSizeCoefficient != bInSizeCoefficient)
+	{
+		LastFilterBarSizeCoefficient = bInSizeCoefficient;
+
+		if (bInSaveConfig)
+		{
+			SaveConfig();
+		}
+	}
 }
 
 void USequencerSettings::SetThumbnailCaptureSettings(const FSequencerThumbnailCaptureSettings& InNewValue)
@@ -1271,6 +1399,66 @@ void USequencerSettings::SetNavigationToolVisible(const bool bInVisible)
 	if (bNavigationToolVisible != bInVisible)
 	{
 		bNavigationToolVisible = bInVisible;
+		SaveConfig();
+	}
+}
+
+void USequencerSettings::SetSelectionDetailsPoppedOut(const bool bInPoppedOut)
+{
+	if (bSelectionDetailsPoppedOut != bInPoppedOut)
+	{
+		bSelectionDetailsPoppedOut = bInPoppedOut;
+		SaveConfig();
+	}
+}
+
+bool USequencerSettings::ShouldShowTransportControls() const
+{
+	return bShowTransportControls;
+}
+
+void USequencerSettings::SetShowTransportControls(const bool bInShowTransportControls)
+{
+	if (bShowTransportControls != bInShowTransportControls)
+	{
+		bShowTransportControls = bInShowTransportControls;
+		SaveConfig();
+	}
+}
+
+bool USequencerSettings::AreTransportControlsPoppedOut() const
+{
+	return bTransportControlsPoppedOut;
+}
+
+void USequencerSettings::SetTransportControlsPoppedOut(const bool bInPoppedOut)
+{
+	if (bTransportControlsPoppedOut != bInPoppedOut)
+	{
+		bTransportControlsPoppedOut = bInPoppedOut;
+		SaveConfig();
+	}
+}
+
+bool USequencerSettings::ShouldRestoreTransportControlsPoppedOut() const
+{
+	return bRestoreTransportControlsPoppedOut;
+}
+
+void USequencerSettings::SetRestoreTransportControlsPoppedOut(const bool bInRestorePoppedOut)
+{
+	if (bRestoreTransportControlsPoppedOut != bInRestorePoppedOut)
+	{
+		bRestoreTransportControlsPoppedOut = bInRestorePoppedOut;
+		SaveConfig();
+	}
+}
+
+void USequencerSettings::SetIsSimpleView(const bool bInSimpleView)
+{
+	if (bSimpleView != bInSimpleView)
+	{
+		bSimpleView = bInSimpleView;
 		SaveConfig();
 	}
 }

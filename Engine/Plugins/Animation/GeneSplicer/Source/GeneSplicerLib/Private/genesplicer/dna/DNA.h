@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "genesplicer/Macros.h"
 #include "genesplicer/TypeDefs.h"
 #include "genesplicer/dna/Extd.h"
 #include "genesplicer/dna/LODMapping.h"
@@ -9,7 +10,7 @@
 #include "genesplicer/types/ExpectedValue.h"
 #include "genesplicer/types/Signature.h"
 
-#include <dna/DataLayer.h>
+#include <dna/Configuration.h>
 #include <terse/types/Anchor.h>
 #include <terse/types/ArchiveOffset.h>
 #include <terse/types/ArchiveSize.h>
@@ -32,7 +33,84 @@
     #pragma warning(pop)
 #endif
 
+namespace tdm {
+
+#ifndef TDM_ROT_SEQ_SERIALIZER_DEFINED
+    #define TDM_ROT_SEQ_SERIALIZER_DEFINED
+
+template<typename Archive>
+void load(Archive& archive, tdm::rot_seq& value) {
+    archive.label("value");
+    std::uint32_t tmp = {};
+    archive(tmp);
+    value = static_cast<tdm::rot_seq>(tmp);
+}
+
+template<typename Archive>
+void save(Archive& archive, tdm::rot_seq& value) {
+    archive.label("value");
+    archive(static_cast<std::uint32_t>(value));
+}
+
+#endif  // TDM_ROT_SEQ_SERIALIZER_DEFINED
+
+#ifndef TDM_ROT_SIGN_SERIALIZER_DEFINED
+    #define TDM_ROT_SIGN_SERIALIZER_DEFINED
+
+template<typename Archive>
+void load(Archive& archive, tdm::rot_sign& value) {
+    std::uint32_t tmp = {};
+
+    archive.label("x");
+    archive(tmp);
+    value.x = static_cast<tdm::rot_dir>(tmp);
+
+    archive.label("y");
+    archive(tmp);
+    value.y = static_cast<tdm::rot_dir>(tmp);
+
+    archive.label("z");
+    archive(tmp);
+    value.z = static_cast<tdm::rot_dir>(tmp);
+}
+
+template<typename Archive>
+void save(Archive& archive, tdm::rot_sign& value) {
+    archive.label("x");
+    archive(static_cast<std::uint32_t>(value.x));
+
+    archive.label("y");
+    archive(static_cast<std::uint32_t>(value.y));
+
+    archive.label("z");
+    archive(static_cast<std::uint32_t>(value.z));
+}
+
+#endif  // TDM_ROT_SIGN_SERIALIZER_DEFINED
+
+}  // namespace tdm
+
 namespace gs4 {
+
+using dna::CoordinateSystem;
+using dna::RotationDirection;
+using dna::RotationSequence;
+using dna::RotationSign;
+using dna::FaceWindingOrder;
+
+template<typename Archive>
+void load(Archive& archive, FaceWindingOrder& value) {
+    archive.label("value");
+    std::uint8_t tmp = {};
+    archive(tmp);
+    value = static_cast<FaceWindingOrder>(tmp);
+}
+
+template<typename Archive>
+void save(Archive& archive, FaceWindingOrder& value) {
+    archive.label("value");
+    archive(static_cast<std::uint8_t>(value));
+}
 
 template<typename TVersion, TVersion... Args>
 struct Dispatcher;
@@ -41,7 +119,7 @@ template<typename TVersion, TVersion Fallback>
 struct Dispatcher<TVersion, Fallback> {
 
     template<class Archive, typename TSerializable>
-    void operator()(Archive& archive, TSerializable& object, TVersion  /*unused*/, bool transparent) {
+    void operator()(Archive& archive, TSerializable& object, TVersion /*unused*/, bool transparent) {
         // Dispatching occurs only after DNA version has already been read, identified and confirmed
         // to be supported (the unknown enum won't be passed here ever). Likewise, if a newer
         // version is encountered than the latest version listed here, it will be dispatched to the
@@ -53,7 +131,6 @@ struct Dispatcher<TVersion, Fallback> {
             archive(versionedObject);
         }
     }
-
 };
 
 template<typename TVersion, TVersion Expected, TVersion... Rest>
@@ -73,14 +150,11 @@ struct Dispatcher<TVersion, Expected, Rest...> : Dispatcher<TVersion, Rest...> {
             Super::operator()(archive, object, version, transparent);
         }
     }
-
 };
 
 static constexpr std::uint32_t sid4(const char* name) {
-    return ((static_cast<std::uint32_t>(name[0]) << 24u) +
-            (static_cast<std::uint32_t>(name[1]) << 16u) +
-            (static_cast<std::uint32_t>(name[2]) << 8u) +
-            (static_cast<std::uint32_t>(name[3]) << 0u));
+    return ((static_cast<std::uint32_t>(name[0]) << 24u) + (static_cast<std::uint32_t>(name[1]) << 16u) +
+            (static_cast<std::uint32_t>(name[2]) << 8u) + (static_cast<std::uint32_t>(name[3]) << 0u));
 }
 
 static constexpr std::uint32_t rev(std::uint16_t generation, std::uint16_t version) {
@@ -102,16 +176,27 @@ enum FileVersion : std::uint64_t {
     v23 = rev(2, 3),
     v24 = rev(2, 4),
     v25 = rev(2, 5),
-    latest = v25
+    v26 = rev(2, 6),
+    v27 = rev(2, 7),
+    v28 = rev(2, 8),
+    latest = v28
 };
 
-using Dispatch = Dispatcher<FileVersion, FileVersion::v21, FileVersion::v22, FileVersion::v23, FileVersion::v24>;
+using Dispatch = Dispatcher<FileVersion,
+                            FileVersion::v21,
+                            FileVersion::v22,
+                            FileVersion::v23,
+                            FileVersion::v24,
+                            FileVersion::v25,
+                            FileVersion::v26,
+                            FileVersion::v27,
+                            FileVersion::v28>;
 
 template<typename A, FileVersion B>
 using IfHigher = typename std::enable_if<(A::value() > B), void>::type;
 
 template<typename A, FileVersion B>
-using IfLower = typename std::enable_if < (A::value() < B), void > ::type;
+using IfLower = typename std::enable_if<(A::value() < B), void>::type;
 
 enum class UpgradeFormatPolicy {
     Disallowed,
@@ -152,7 +237,6 @@ struct Version {
     bool supported() const {
         return (generation == Version{FileVersion::latest}.generation);
     }
-
 };
 
 struct SectionLookupTable {
@@ -184,7 +268,6 @@ struct SectionLookupTable {
         archive.label("geometry");
         archive(geometry);
     }
-
 };
 
 struct Index {
@@ -215,13 +298,13 @@ struct Index {
         archive.label("size");
         archive(size);
     }
-
 };
 
 struct IndexTable {
     Vector<Index> entries;
 
-    explicit IndexTable(MemoryResource* memRes) : entries{memRes} {
+    explicit IndexTable(MemoryResource* memRes) :
+        entries{memRes} {
     }
 
     Index* get(std::uint32_t id, std::uint32_t version) {
@@ -244,9 +327,11 @@ struct IndexTable {
     }
 
     void destroy(std::uint32_t id, std::uint32_t version) {
-        entries.erase(std::remove_if(entries.begin(), entries.end(), [id, version](const Index& index) {
-                return (index.id == id) && (index.version == version);
-            }), entries.end());
+        entries.erase(
+            std::remove_if(entries.begin(),
+                           entries.end(),
+                           [id, version](const Index& index) { return (index.id == id) && (index.version == version); }),
+            entries.end());
     }
 
     template<class Archive>
@@ -254,7 +339,6 @@ struct IndexTable {
         archive.label("entries");
         archive(entries);
     }
-
 };
 
 struct UnknownLayer {
@@ -262,7 +346,10 @@ struct UnknownLayer {
     std::uint32_t version;
     Blob<char> data;
 
-    UnknownLayer(std::uint32_t id_, std::uint32_t version_, MemoryResource* memRes) : id{id_}, version{version_}, data{memRes} {
+    UnknownLayer(std::uint32_t id_, std::uint32_t version_, MemoryResource* memRes) :
+        id{id_},
+        version{version_},
+        data{memRes} {
     }
 
     std::uint32_t layerId() {
@@ -273,7 +360,7 @@ struct UnknownLayer {
         return version;
     }
 
-    bool layerSupported(FileVersion  /*unused*/) {
+    bool layerSupported(FileVersion /*unused*/) {
         return true;
     }
 
@@ -290,18 +377,20 @@ struct UnknownLayer {
         archive(terse::proxy(index->offset));
         terse::Anchor<std::uint32_t> base;
         archive(base);
-        data.setSize(index->size.value);
+        // Clamp against stream size on input archives to reject malformed/maliciously
+        // constructed indices before allocating; output archives are identity.
+        data.setSize(archive.boundSize(static_cast<std::size_t>(index->size.value)));
         archive(data);
         archive(terse::proxy(index->size, base));
     }
-
 };
 
 template<std::uint32_t Id, std::uint32_t Version, typename TData, FileVersion AvailableFromFileVersion>
 struct Layer : TData {
 
-    template<typename ... Args>
-    explicit Layer(Args&& ... args) : TData{std::forward<Args>(args)...} {
+    template<typename... Args>
+    explicit Layer(Args&&... args) :
+        TData{std::forward<Args>(args)...} {
     }
 
     std::uint32_t layerId() {
@@ -332,10 +421,9 @@ struct Layer : TData {
         Dispatch()(archive, static_cast<TData&>(*this), context->version, false);
         archive(terse::proxy(index->size, base));
     }
-
 };
 
-template<typename ... TLayer>
+template<typename... TLayer>
 struct LayerContainer;
 
 template<>
@@ -345,7 +433,9 @@ struct LayerContainer<> {
     Vector<UnknownLayer> unknownLayers;
 
     LayerContainer(UnknownLayerPolicy unknownPolicy_, UpgradeFormatPolicy upgradePolicy_, MemoryResource* memRes) :
-        unknownPolicy{unknownPolicy_}, upgradePolicy{upgradePolicy_}, unknownLayers{memRes} {
+        unknownPolicy{unknownPolicy_},
+        upgradePolicy{upgradePolicy_},
+        unknownLayers{memRes} {
     }
 
     template<typename TArchive>
@@ -373,13 +463,12 @@ struct LayerContainer<> {
         }
     }
 
-    void updateIndexTable(IndexTable&  /*unused*/, FileVersion  /*unused*/) {
+    void updateIndexTable(IndexTable& /*unused*/, FileVersion /*unused*/) {
         // Unknown layers are already in the index (that's the only way they could have been encountered)
     }
-
 };
 
-template<typename TLayer, typename ... TRest>
+template<typename TLayer, typename... TRest>
 struct LayerContainer<TLayer, TRest...> : LayerContainer<TRest...> {
     using Super = LayerContainer<TRest...>;
 
@@ -389,7 +478,7 @@ struct LayerContainer<TLayer, TRest...> : LayerContainer<TRest...> {
                    UpgradeFormatPolicy upgradePolicy_,
                    MemoryResource* memRes,
                    TLayer* layer_,
-                   TRest* ... rest) :
+                   TRest*... rest) :
         Super{unknownPolicy_, upgradePolicy_, memRes, std::forward<TRest*>(rest)...},
         layer{layer_} {
     }
@@ -420,7 +509,6 @@ struct LayerContainer<TLayer, TRest...> : LayerContainer<TRest...> {
         }
         Super::updateIndexTable(indexTable, fileVersion);
     }
-
 };
 
 template<typename TFrom, typename TTo = TFrom>
@@ -434,13 +522,22 @@ struct RawSurjectiveMapping : public SurjectiveMapping<TFrom, TTo> {
         archive.label("to");
         archive(this->to);
     }
-
 };
 
 struct RawCoordinateSystem {
     std::uint16_t xAxis;
     std::uint16_t yAxis;
     std::uint16_t zAxis;
+
+    bool operator==(const CoordinateSystem& coordinateSystem) const {
+        return (static_cast<std::uint16_t>(coordinateSystem.x) == xAxis &&
+                static_cast<std::uint16_t>(coordinateSystem.y) == yAxis &&
+                static_cast<std::uint16_t>(coordinateSystem.z) == zAxis);
+    }
+
+    bool operator!=(const CoordinateSystem& coordinateSystem) const {
+        return !(*this == coordinateSystem);
+    }
 
     template<class Archive>
     void serialize(Archive& archive) {
@@ -451,7 +548,6 @@ struct RawCoordinateSystem {
         archive.label("zAxis");
         archive(zAxis);
     }
-
 };
 
 struct RawLODMapping : public LODMapping {
@@ -464,11 +560,10 @@ struct RawLODMapping : public LODMapping {
         archive.label("indices");
         archive(indices);
     }
-
 };
 
 struct RawDescriptor {
-    using StringPair = std::tuple<String<char>, String<char> >;
+    using StringPair = std::tuple<String<char>, String<char>>;
 
     String<char> name;
     std::uint16_t archetype;
@@ -525,7 +620,67 @@ struct RawDescriptor {
         archive.label("dbName");
         archive(dbName);
     }
+};
 
+struct RawDescriptorExt {
+    RotationSequence rotationSequence;
+    RotationSign rotationSign;
+    FaceWindingOrder faceWindingOrder;
+
+    explicit RawDescriptorExt(MemoryResource* memRes) :
+        rotationSequence{RotationSequence::xyz},
+        rotationSign{RotationDirection::positive, RotationDirection::positive, RotationDirection::positive},
+        faceWindingOrder{FaceWindingOrder::ccw} {
+        UNUSED(memRes);
+    }
+
+    template<class Archive>
+    void serialize(Archive& archive, terse::Version<FileVersion::v21> /*unused*/) {
+        archive.label("rotationSequence");
+        archive(rotationSequence);
+        archive.label("rotationSign");
+        archive(rotationSign);
+    }
+
+    template<class Archive>
+    void serialize(Archive& archive, terse::Version<FileVersion::v22> /*unused*/) {
+        serialize(archive, terse::Version<FileVersion::v21>{});
+    }
+
+    template<class Archive>
+    void serialize(Archive& archive, terse::Version<FileVersion::v23> /*unused*/) {
+        serialize(archive, terse::Version<FileVersion::v21>{});
+    }
+
+    template<class Archive>
+    void serialize(Archive& archive, terse::Version<FileVersion::v24> /*unused*/) {
+        serialize(archive, terse::Version<FileVersion::v21>{});
+    }
+
+    template<class Archive>
+    void serialize(Archive& archive, terse::Version<FileVersion::v25> /*unused*/) {
+        serialize(archive, terse::Version<FileVersion::v21>{});
+    }
+
+    template<class Archive>
+    void serialize(Archive& archive, terse::Version<FileVersion::v26> /*unused*/) {
+        serialize(archive, terse::Version<FileVersion::v21>{});
+    }
+
+    template<class Archive>
+    void serialize(Archive& archive, terse::Version<FileVersion::v27> /*unused*/) {
+        serialize(archive, terse::Version<FileVersion::v21>{});
+    }
+
+    template<class Archive, typename AnyVersion>
+    void serialize(Archive& archive, AnyVersion /*unused*/) {
+        archive.label("rotationSequence");
+        archive(rotationSequence);
+        archive.label("rotationSign");
+        archive(rotationSign);
+        archive.label("faceWindingOrder");
+        archive(faceWindingOrder);
+    }
 };
 
 struct RawVector3Vector {
@@ -600,21 +755,19 @@ struct RawVector3Vector {
             zs[i] = it->z;
         }
     }
-
 };
-
 
 struct RawDefinition {
     RawLODMapping lodJointMapping;
     RawLODMapping lodBlendShapeMapping;
     RawLODMapping lodAnimatedMapMapping;
     RawLODMapping lodMeshMapping;
-    Vector<String<char> > guiControlNames;
-    Vector<String<char> > rawControlNames;
-    Vector<String<char> > jointNames;
-    Vector<String<char> > blendShapeChannelNames;
-    Vector<String<char> > animatedMapNames;
-    Vector<String<char> > meshNames;
+    Vector<String<char>> guiControlNames;
+    Vector<String<char>> rawControlNames;
+    Vector<String<char>> jointNames;
+    Vector<String<char>> blendShapeChannelNames;
+    Vector<String<char>> animatedMapNames;
+    Vector<String<char>> meshNames;
     RawSurjectiveMapping<std::uint16_t> meshBlendShapeChannelMapping;
     DynArray<std::uint16_t> jointHierarchy;
     RawVector3Vector neutralJointTranslations;
@@ -668,7 +821,6 @@ struct RawDefinition {
         archive.label("neutralJointRotations");
         archive(neutralJointRotations);
     }
-
 };
 
 struct RawConditionalTable {
@@ -703,7 +855,6 @@ struct RawConditionalTable {
         archive.label("cutValues");
         archive(cutValues);
     }
-
 };
 
 struct RawPSDMatrix {
@@ -726,7 +877,6 @@ struct RawPSDMatrix {
         archive.label("values");
         archive(values);
     }
-
 };
 
 struct RawControls {
@@ -749,7 +899,6 @@ struct RawControls {
         archive.label("psds");
         archive(psds);
     }
-
 };
 
 struct RawJointGroup {
@@ -789,7 +938,6 @@ struct RawJointGroup {
         archive.label("jointIndices");
         archive(jointIndices);
     }
-
 };
 
 struct RawJoints {
@@ -812,7 +960,6 @@ struct RawJoints {
         archive.label("jointGroups");
         archive(jointGroups);
     }
-
 };
 
 struct RawBlendShapeChannels {
@@ -835,7 +982,6 @@ struct RawBlendShapeChannels {
         archive.label("outputIndices");
         archive(outputIndices);
     }
-
 };
 
 struct RawAnimatedMaps {
@@ -854,7 +1000,6 @@ struct RawAnimatedMaps {
         archive.label("conditionals");
         archive(conditionals);
     }
-
 };
 
 struct RawBehavior {
@@ -871,7 +1016,7 @@ struct RawBehavior {
     }
 
     template<class Archive>
-    void serialize(Archive& archive, terse::Version<FileVersion::v21>  /*unused*/) {
+    void serialize(Archive& archive, terse::Version<FileVersion::v21> /*unused*/) {
         auto context = static_cast<SerializationContext*>(archive.getUserData());
         auto sections = static_cast<SectionLookupTable*>(context->data);
 
@@ -903,7 +1048,6 @@ struct RawBehavior {
         archive.label("animatedMaps");
         archive(animatedMaps);
     }
-
 };
 
 struct RawTextureCoordinateVector {
@@ -932,7 +1076,6 @@ struct RawTextureCoordinateVector {
         us.clear();
         vs.clear();
     }
-
 };
 
 struct RawVertexLayoutVector {
@@ -966,7 +1109,6 @@ struct RawVertexLayoutVector {
         textureCoordinates.clear();
         normals.clear();
     }
-
 };
 
 struct RawFace {
@@ -981,7 +1123,6 @@ struct RawFace {
         archive.label("layoutIndices");
         archive(layoutIndices);
     }
-
 };
 
 struct RawVertexSkinWeights {
@@ -1000,7 +1141,6 @@ struct RawVertexSkinWeights {
         archive.label("jointIndices");
         archive(jointIndices);
     }
-
 };
 
 struct RawBlendShapeTarget {
@@ -1023,7 +1163,6 @@ struct RawBlendShapeTarget {
         archive.label("blendShapeChannelIndex");
         archive(blendShapeChannelIndex);
     }
-
 };
 
 struct RawMesh {
@@ -1064,7 +1203,7 @@ struct RawMesh {
     }
 
     template<class Archive>
-    void serialize(Archive& archive, terse::Version<FileVersion::v21>  /*unused*/) {
+    void serialize(Archive& archive, terse::Version<FileVersion::v21> /*unused*/) {
         // Old format uses a hacky absolute file offset pointing to the next Mesh start
         archive.label("offset");
         archive(offset);
@@ -1117,13 +1256,13 @@ struct RawMesh {
         // Offset is not written into file
         archive(sizeMarker);
     }
-
 };
 
 struct RawGeometry {
     Vector<RawMesh> meshes;
 
-    explicit RawGeometry(MemoryResource* memRes) : meshes{memRes} {
+    explicit RawGeometry(MemoryResource* memRes) :
+        meshes{memRes} {
     }
 
     template<class Archive>
@@ -1131,14 +1270,15 @@ struct RawGeometry {
         archive.label("meshes");
         archive(meshes);
     }
-
 };
 
 struct RawActivationFunction {
     std::uint16_t functionId;
     DynArray<float> parameters;
 
-    explicit RawActivationFunction(MemoryResource* memRes) : functionId{}, parameters{memRes} {
+    explicit RawActivationFunction(MemoryResource* memRes) :
+        functionId{},
+        parameters{memRes} {
     }
 
     template<class Archive>
@@ -1148,7 +1288,6 @@ struct RawActivationFunction {
         archive.label("parameters");
         archive(parameters);
     }
-
 };
 
 struct RawNeuralNetworkLayer {
@@ -1171,7 +1310,6 @@ struct RawNeuralNetworkLayer {
         archive.label("activationFunction");
         archive(activationFunction);
     }
-
 };
 
 struct RawNeuralNetwork {
@@ -1204,12 +1342,11 @@ struct RawNeuralNetwork {
         archive(layers);
         archive(sizeMarker);
     }
-
 };
 
 struct RawMeshRegionMembership {
-    Matrix<String<char> > regionNames;  // [meshIndex][regionIndex]
-    Vector<Matrix<std::uint16_t> > indices;  // [meshIndex][regionIndex][neuralNetworkIndices...]
+    Matrix<String<char>> regionNames;       // [meshIndex][regionIndex]
+    Vector<Matrix<std::uint16_t>> indices;  // [meshIndex][regionIndex][neuralNetworkIndices...]
 
     explicit RawMeshRegionMembership(MemoryResource* memRes) :
         regionNames{memRes},
@@ -1223,11 +1360,10 @@ struct RawMeshRegionMembership {
         archive.label("indices");
         archive(indices);
     }
-
 };
 
 struct RawMachineLearnedBehavior {
-    Vector<String<char> > mlControlNames;
+    Vector<String<char>> mlControlNames;
     RawLODMapping lodNeuralNetworkMapping;
     RawMeshRegionMembership neuralNetworkToMeshRegion;
     Vector<RawNeuralNetwork> neuralNetworks;
@@ -1250,7 +1386,6 @@ struct RawMachineLearnedBehavior {
         archive.label("neuralNetworks");
         archive(neuralNetworks);
     }
-
 };
 
 struct RawRBFPose {
@@ -1269,7 +1404,6 @@ struct RawRBFPose {
         archive.label("scale");
         archive(scale);
     }
-
 };
 
 struct RawRBFPoseExt {
@@ -1292,7 +1426,6 @@ struct RawRBFPoseExt {
         archive.label("outputControlWeights");
         archive(outputControlWeights);
     }
-
 };
 
 struct RawRBFSolver {
@@ -1361,7 +1494,6 @@ struct RawRBFSolver {
         archive(twistAxis);
         archive(sizeMarker);
     }
-
 };
 
 struct RawRBFBehavior {
@@ -1384,11 +1516,10 @@ struct RawRBFBehavior {
         archive.label("poses");
         archive(poses);
     }
-
 };
 
 struct RawRBFBehaviorExt {
-    Vector<String<char> > poseControlNames;
+    Vector<String<char>> poseControlNames;
     Vector<RawRBFPoseExt> poses;
 
     explicit RawRBFBehaviorExt(MemoryResource* memRes) :
@@ -1403,7 +1534,6 @@ struct RawRBFBehaviorExt {
         archive.label("poses");
         archive(poses);
     }
-
 };
 
 struct RawJointRepresentation {
@@ -1420,7 +1550,6 @@ struct RawJointRepresentation {
         archive.label("scale");
         archive(scale);
     }
-
 };
 
 struct RawJointBehaviorMetadata {
@@ -1435,7 +1564,6 @@ struct RawJointBehaviorMetadata {
         archive.label("jointRepresentations");
         archive(jointRepresentations);
     }
-
 };
 
 struct RawTwist {
@@ -1462,7 +1590,6 @@ struct RawTwist {
         archive.label("twistAxis");
         archive(twistAxis);
     }
-
 };
 
 struct RawSwing {
@@ -1489,7 +1616,6 @@ struct RawSwing {
         archive.label("twistAxis");
         archive(twistAxis);
     }
-
 };
 
 struct RawTwistSwingBehavior {
@@ -1508,7 +1634,94 @@ struct RawTwistSwingBehavior {
         archive.label("swings");
         archive(swings);
     }
+};
 
+struct RawMLOperation {
+    DynArray<std::uint32_t> parameters;
+    DynArray<std::uint16_t> mlOperationSetDependencyIndices;
+    DynArray<std::uint16_t> mlOperationDependencyIndices;
+    std::uint16_t operationType;
+
+    explicit RawMLOperation(MemoryResource* memRes) :
+        parameters{memRes},
+        mlOperationSetDependencyIndices{memRes},
+        mlOperationDependencyIndices{memRes},
+        operationType{} {
+    }
+
+    template<class Archive>
+    void serialize(Archive& archive) {
+        archive.label("parameters");
+        archive(parameters);
+        archive.label("mlOperationSetDependencyIndices");
+        archive(mlOperationSetDependencyIndices);
+        archive.label("mlOperationDependencyIndices");
+        archive(mlOperationDependencyIndices);
+        archive.label("operationType");
+        archive(operationType);
+    }
+};
+
+struct RawMachineLearnedBehaviorTypeData {
+    Vector<RawLODMapping> lodMLOperationMappings;
+    Matrix<RawMLOperation> operations;
+
+    explicit RawMachineLearnedBehaviorTypeData(MemoryResource* memRes) :
+        lodMLOperationMappings{memRes},
+        operations{memRes} {
+    }
+
+    template<class Archive>
+    void serialize(Archive& archive) {
+        archive.label("lodMLOperationMappings");
+        archive(lodMLOperationMappings);
+        archive.label("operations");
+        archive(operations);
+    }
+};
+
+struct RawMachineLearnedBehaviorJoints {
+    DynArray<std::uint16_t> parameterKeys;
+    DynArray<std::uint16_t> parameterValues;
+    DynArray<std::uint16_t> inputIndices;
+    DynArray<std::uint16_t> outputIndices;
+
+    explicit RawMachineLearnedBehaviorJoints(MemoryResource* memRes) :
+        parameterKeys{memRes},
+        parameterValues{memRes},
+        inputIndices{memRes},
+        outputIndices{memRes} {
+    }
+
+    template<class Archive>
+    void serialize(Archive& archive) {
+        archive.label("parameterKeys");
+        archive(parameterKeys);
+        archive.label("parameterValues");
+        archive(parameterValues);
+        archive.label("inputIndices");
+        archive(inputIndices);
+        archive.label("outputIndices");
+        archive(outputIndices);
+    }
+};
+
+struct RawMachineLearnedBehaviorExt {
+    Vector<RawMachineLearnedBehaviorTypeData> mlbTypeData;
+    RawMachineLearnedBehaviorJoints mlbJoints;
+
+    explicit RawMachineLearnedBehaviorExt(MemoryResource* memRes) :
+        mlbTypeData{memRes},
+        mlbJoints{memRes} {
+    }
+
+    template<class Archive>
+    void serialize(Archive& archive) {
+        archive.label("mlbTypeData");
+        archive(mlbTypeData);
+        archive.label("mlbJoints");
+        archive(mlbJoints);
+    }
 };
 
 struct DNA {
@@ -1525,18 +1738,20 @@ struct DNA {
     Layer<sid4("rbfe"), rev(1, 0), RawRBFBehaviorExt, FileVersion::v25> rbfBehaviorExt;
     Layer<sid4("jbmd"), rev(1, 0), RawJointBehaviorMetadata, FileVersion::v24> jointBehaviorMetadata;
     Layer<sid4("twsw"), rev(1, 0), RawTwistSwingBehavior, FileVersion::v24> twistSwingBehavior;
+    Layer<sid4("mlbe"), rev(1, 0), RawMachineLearnedBehaviorExt, FileVersion::v26> machineLearnedBehaviorExt;
+    Layer<sid4("dsce"), rev(1, 0), RawDescriptorExt, FileVersion::v27> descriptorExt;
 
-
-    using Layers =
-        LayerContainer<decltype(descriptor),
-                       decltype(definition),
-                       decltype(behavior),
-                       decltype(geometry),
-                       decltype(machineLearnedBehavior),
-                       decltype(rbfBehavior),
-                       decltype(rbfBehaviorExt),
-                       decltype(jointBehaviorMetadata),
-                       decltype(twistSwingBehavior)>;
+    using Layers = LayerContainer<decltype(descriptor),
+                                  decltype(definition),
+                                  decltype(behavior),
+                                  decltype(geometry),
+                                  decltype(machineLearnedBehavior),
+                                  decltype(rbfBehavior),
+                                  decltype(rbfBehaviorExt),
+                                  decltype(jointBehaviorMetadata),
+                                  decltype(twistSwingBehavior),
+                                  decltype(machineLearnedBehaviorExt),
+                                  decltype(descriptorExt)>;
     Layers layers;
 
     DNA(UnknownLayerPolicy unknownPolicy, UpgradeFormatPolicy upgradePolicy, MemoryResource* memRes_) :
@@ -1551,12 +1766,26 @@ struct DNA {
         rbfBehaviorExt{memRes},
         jointBehaviorMetadata{memRes},
         twistSwingBehavior{memRes},
-        layers{unknownPolicy, upgradePolicy, memRes, &descriptor, &definition, &behavior, &geometry,
-               &machineLearnedBehavior, &rbfBehavior, &rbfBehaviorExt, &jointBehaviorMetadata, &twistSwingBehavior} {
+        machineLearnedBehaviorExt{memRes},
+        descriptorExt{memRes},
+        layers{unknownPolicy,
+               upgradePolicy,
+               memRes,
+               &descriptor,
+               &definition,
+               &behavior,
+               &geometry,
+               &machineLearnedBehavior,
+               &rbfBehavior,
+               &rbfBehaviorExt,
+               &jointBehaviorMetadata,
+               &twistSwingBehavior,
+               &machineLearnedBehaviorExt,
+               &descriptorExt} {
     }
 
-    explicit DNA(MemoryResource* memRes_) : DNA{UnknownLayerPolicy::Preserve, UpgradeFormatPolicy::Allowed,
-                                                memRes_} {
+    explicit DNA(MemoryResource* memRes_) :
+        DNA{UnknownLayerPolicy::Preserve, UpgradeFormatPolicy::Allowed, memRes_} {
     }
 
     template<class Archive>
@@ -1602,7 +1831,6 @@ struct DNA {
 
         Signature<3> eof{{'A', 'N', 'D'}};
         archive(eof);
-        assert(eof.matches());
 
         context->data = nullptr;
     }
@@ -1653,9 +1881,8 @@ struct DNA {
         if (rbfBehaviorExt.poses.empty() && !rbfBehavior.poses.empty()) {
             rbfBehaviorExt.poses.resize(rbfBehavior.poses.size(), RawRBFPoseExt{memRes});
             rbfBehaviorExt.poseControlNames.resize(rbfBehavior.poses.size());
-            const auto controlOffset = (definition.rawControlNames.size() +
-                                        behavior.controls.psdCount +
-                                        machineLearnedBehavior.mlControlNames.size());
+            const auto controlOffset =
+                (definition.rawControlNames.size() + behavior.controls.psdCount + machineLearnedBehavior.mlControlNames.size());
             for (std::size_t pi = {}; pi < rbfBehaviorExt.poses.size(); ++pi) {
                 rbfBehaviorExt.poseControlNames[pi] = rbfBehavior.poses[pi].name;
                 rbfBehaviorExt.poses[pi].outputControlIndices.resize(1ul);
@@ -1680,6 +1907,7 @@ struct DNA {
 
     void unloadMachineLearnedBehavior() {
         static_cast<RawMachineLearnedBehavior&>(machineLearnedBehavior) = RawMachineLearnedBehavior{memRes};
+        static_cast<RawMachineLearnedBehaviorExt&>(machineLearnedBehaviorExt) = RawMachineLearnedBehaviorExt{memRes};
     }
 
     void unloadRBFBehavior() {
@@ -1694,7 +1922,6 @@ struct DNA {
     void unloadTwistSwingBehavior() {
         static_cast<RawTwistSwingBehavior&>(twistSwingBehavior) = RawTwistSwingBehavior{memRes};
     }
-
 };
 
 }  // namespace gs4

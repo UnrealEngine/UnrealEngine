@@ -4,6 +4,7 @@
 
 #include "Cluster/IPDisplayClusterClusterManager.h"
 #include "Cluster/DisplayClusterClusterEvent.h"
+#include "Cluster/CustomStates/DisplayClusterCustomStateHelpers.h"
 #include "HAL/Event.h"
 #include "Misc/Optional.h"
 #include "Misc/QualifiedFrameTime.h"
@@ -33,7 +34,6 @@ public:
 	virtual void Release() override;
 	virtual bool StartSession(UDisplayClusterConfigurationData* InConfigData, const FString& NodeID) override;
 	virtual void EndSession() override;
-	virtual bool StartScene(UWorld* World) override;
 	virtual void EndScene() override;
 	virtual void StartFrame(uint64 FrameNum) override;
 	virtual void EndFrame(uint64 FrameNum) override;
@@ -62,6 +62,11 @@ public:
 
 	virtual void RegisterSyncObject(IDisplayClusterClusterSyncObject* SyncObj, EDisplayClusterSyncGroup SyncGroup) override;
 	virtual void UnregisterSyncObject(IDisplayClusterClusterSyncObject* SyncObj) override;
+
+	virtual bool RegisterCustomState(const FName& UniqueStateName, TSharedPtr<IDisplayClusterCustomState>& StateVariable) override;
+	virtual bool UnregisterCustomState(const FName& UniqueStateName) override;
+	virtual TSet<FName> GetRegisteredCustomStateNames() const override;
+	virtual bool IsCustomStateRegistered(const FName& UniqueStateName) const override;
 
 	virtual TSharedRef<IDisplayClusterGenericBarriersClient> CreateGenericBarriersClient() override;
 
@@ -98,11 +103,14 @@ public:
 	virtual void ExportTimeData(      double& OutDeltaTime,      double& OutGameTime,      TOptional<FQualifiedFrameTime>& OutFrameTime) override;
 	virtual void ImportTimeData(const double& InDeltaTime, const double& InGameTime, const TOptional<FQualifiedFrameTime>& InFrameTime) override;
 
+	// Sync states
+	virtual void SyncStates() override;
+
 	// Sync objects
 	virtual void SyncObjects(EDisplayClusterSyncGroup SyncGroup) override;
 	virtual void CacheObjects(EDisplayClusterSyncGroup SyncGroup) override;
-	virtual void ExportObjectsData(const EDisplayClusterSyncGroup InSyncGroup,       TMap<FString, FString>& OutObjectsData) override;
-	virtual void ImportObjectsData(const EDisplayClusterSyncGroup InSyncGroup, const TMap<FString, FString>& InObjectsData) override;
+	virtual void ExportObjectsData(const EDisplayClusterSyncGroup InSyncGroup,       TMap<FString, TArray<uint8>>& OutObjectsData) override;
+	virtual void ImportObjectsData(const EDisplayClusterSyncGroup InSyncGroup, const TMap<FString, TArray<uint8>>& InObjectsData) override;
 
 	// Sync cluster events
 	virtual void SyncEvents()  override;
@@ -111,8 +119,8 @@ public:
 	virtual void ImportEventsData(const TArray<TSharedPtr<FDisplayClusterClusterEventJson>>& InJsonEvents, const TArray<TSharedPtr<FDisplayClusterClusterEventBinary>>& InBinaryEvents) override;
 
 	// Sync native input
-	virtual void ExportNativeInputData(TMap<FString, FString>& OutNativeInputData) override;
-	virtual void ImportNativeInputData(TMap<FString, FString>& InNativeInputData) override;
+	virtual void ExportNativeInputData(TMap<FString, TArray<uint8>>& OutNativeInputData) override;
+	virtual void ImportNativeInputData(TMap<FString, TArray<uint8>>& InNativeInputData) override;
 
 	//~ End IPDisplayClusterClusterManager
 
@@ -161,6 +169,27 @@ private:
 
 private:
 
+	using FClusterStateBlob = UE::nDisplay::Cluster::Private::FCustomStateResponseBlob;
+
+	/** Updates frame bound data on the state instances */
+	void AdvanceFrameOnCustomStates();
+
+	/**
+	 * Serializes local cluster states before propagation
+	 * 
+	 * @param OutLocalStatesData - [out] Serialized state of all local state instanfces
+	 */
+	void GenerateLocalStatesPropagationData(TArray<uint8>& OutLocalStatesData);
+
+	/**
+	 * Deserializes response data, and propagate the updates among local state instances
+	 * 
+	 * @param ClusterStatesData - Serialized state of all states from every node
+	 */
+	void ProcessClusterStatesData(const TArray<uint8>& ClusterStatesData);
+
+private:
+
 	/** Networking controller */
 	TSharedRef<IDisplayClusterClusterNodeController> NodeCtrl;
 
@@ -203,9 +232,6 @@ private:
 	mutable FCriticalSection ActiveClusterNodeIdsCS;
 
 
-	// Current world
-	UWorld* CurrentWorld = nullptr;
-
 	FEventRef TimeDataCacheReadySignal{ EEventMode::ManualReset };
 	double DeltaTimeCache = 0.f;
 	double GameTimeCache  = 0.f;
@@ -216,11 +242,11 @@ private:
 	mutable FCriticalSection ObjectsToSyncCS;
 	// Sync objects - replication
 	TMap<EDisplayClusterSyncGroup, FEvent*> ObjectsToSyncCacheReadySignals;
-	TMap<EDisplayClusterSyncGroup, TMap<FString, FString>> ObjectsToSyncCache;
+	TMap<EDisplayClusterSyncGroup, TMap<FString, TArray<uint8>>> ObjectsToSyncCache;
 
 	// Native input - replication
 	FEventRef NativeInputCacheReadySignal{ EEventMode::ManualReset };
-	TMap<FString, FString> NativeInputCache;
+	TMap<FString, TArray<uint8>> NativeInputCache;
 
 	// JSON events
 	TMap<bool, TMap<FString, TSharedPtr<FDisplayClusterClusterEventJson>>> ClusterEventsJson;
@@ -242,4 +268,8 @@ private:
 	// Cluster event listeners
 	mutable FCriticalSection ClusterEventListenersCS;
 	TArray<TScriptInterface<IDisplayClusterClusterEventListener>> ClusterEventListeners;
+
+	// Custom states
+	mutable FCriticalSection CustomStatesCS;
+	TMap<FName, TSharedPtr<IDisplayClusterCustomState>> CustomStates;
 };

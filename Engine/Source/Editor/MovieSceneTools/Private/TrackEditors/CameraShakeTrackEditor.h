@@ -38,7 +38,7 @@ public:
 	FCameraShakeTrackEditor(TSharedRef<ISequencer> InSequencer);
 
 	/** Virtual destructor. */
-	virtual ~FCameraShakeTrackEditor() { }
+	virtual ~FCameraShakeTrackEditor() = default;
 
 	/**
 	* Creates an instance of this class.  Called by a sequencer

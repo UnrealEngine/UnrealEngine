@@ -14,6 +14,7 @@ StaticMeshUpdate.cpp: Helpers to stream in and out static mesh LODs.
 #include "ContentStreaming.h"
 #include "RHIResourceReplace.h"
 #include "ProfilingDebugging/IoStoreTrace.h"
+#include "ProfilingDebugging/RealtimeGPUProfiler.h"
 
 int32 GStreamingMaxReferenceChecks = 2;
 static FAutoConsoleVariableRef CVarStreamingMaxReferenceChecksBeforeStreamOut(
@@ -95,7 +96,7 @@ void FStaticMeshStreamIn::FIntermediateBuffers::TransferBuffers(FStaticMeshLODRe
 
 void FStaticMeshStreamIn::FIntermediateRayTracingGeometry::CreateFromCPUData(FRHICommandListBase& RHICmdList, FRayTracingGeometry& RayTracingGeometry)
 {
-	Initializer = RayTracingGeometry.Initializer;
+	Initializer = RayTracingGeometry.GetInitializer();
 	Initializer.Type = ERayTracingGeometryInitializerType::StreamingSource;
 
 	if (RayTracingGeometry.RawData.Num())
@@ -174,7 +175,7 @@ void FStaticMeshStreamIn::CreateBuffers(const FContext& Context)
 			if (IsRayTracingEnabled() && LODResource.RayTracingGeometry != nullptr && LODResource.GetNumVertices() > 0)
 			{
 #if DO_CHECK
-				CheckRayTracingGeometryInitializer(LODResource, ERayTracingGeometryInitializerType::StreamingDestination, LODResource.RayTracingGeometry->Initializer);
+				CheckRayTracingGeometryInitializer(LODResource, ERayTracingGeometryInitializerType::StreamingDestination, LODResource.RayTracingGeometry->GetInitializer());
 #endif
 
 				IntermediateRayTracingGeometry[LODIdx].CreateFromCPUData(*StreamingRHICmdList, *LODResource.RayTracingGeometry);
@@ -249,7 +250,7 @@ void FStaticMeshStreamIn::DoFinishUpdate(const FContext& Context)
 #if DO_CHECK
 				// Streaming LODs in/out shouldn't affect the ray tracing geometry initializer
 				// Here we check that assumption
-				CheckRayTracingGeometryInitializer(LODResource, ERayTracingGeometryInitializerType::Rendering, LODResource.RayTracingGeometry->Initializer);
+				CheckRayTracingGeometryInitializer(LODResource, ERayTracingGeometryInitializerType::Rendering, LODResource.RayTracingGeometry->GetInitializer());
 
 				check(EnumHasAllFlags(LODResource.RayTracingGeometry->GetGeometryState(), FRayTracingGeometry::EGeometryStateFlags::StreamedIn));
 #endif
@@ -325,7 +326,7 @@ void FStaticMeshStreamOut::CheckReferencesAndDiscardCPUData(const FContext& Cont
 		if (NumExternalReferences > PreviousNumberOfExternalReferences && NumReferenceChecks > 0)
 		{
 			PreviousNumberOfExternalReferences = NumExternalReferences;
-			UE_LOG(LogContentStreaming, Warning, TEXT("[%s] Streamed out LODResources got referenced while in pending stream out."), *Mesh->GetName());
+			UE_LOGF(LogContentStreaming, Warning, "[%ls] Streamed out LODResources got referenced while in pending stream out.", *Mesh->GetName());
 		}
 	}
 
@@ -347,7 +348,7 @@ void FStaticMeshStreamOut::CheckReferencesAndDiscardCPUData(const FContext& Cont
 		++NumReferenceChecks;
 		if (NumReferenceChecks >= GStreamingMaxReferenceChecks)
 		{
-			UE_LOG(LogContentStreaming, Warning, TEXT("[%s] Streamed out LODResources references are not getting released."), *Mesh->GetName());
+			UE_LOGF(LogContentStreaming, Warning, "[%ls] Streamed out LODResources references are not getting released.", *Mesh->GetName());
 		}
 
 		bDeferExecution = true;
@@ -517,7 +518,7 @@ void FStaticMeshStreamIn_IO::ReportIOError(const FContext& Context)
 			StreamingManager.MarkMountedStateDirty(Context.Mesh->GetMipIoFilenameHash(MipIndex));
 		}
 
-		UE_LOG(LogContentStreaming, Warning, TEXT("[%s] StaticMesh stream in request failed due to IO error (LOD %d-%d)."), *Context.Mesh->GetName(), PendingFirstLODIdx, CurrentFirstLODIdx - 1);
+		UE_LOGF(LogContentStreaming, Warning, "[%ls] StaticMesh stream in request failed due to IO error (LOD %d-%d).", *Context.Mesh->GetName(), PendingFirstLODIdx, CurrentFirstLODIdx - 1);
 	}
 }
 
@@ -543,8 +544,8 @@ void FStaticMeshStreamIn_IO::SerializeLODData(const FContext& Context)
 			// Attempt to recover from possibly corrupted data if allowed
 			if (Ar.IsError())
 			{
-				UE_LOG(LogContentStreaming, Error,
-					TEXT("[%s] StaticMesh stream in failed due to possibly corrupted data. LOD %d %d-%d. BulkData %#x offset %lld size %lld flags %#x."),
+				UE_LOGF(LogContentStreaming, Error,
+					"[%ls] StaticMesh stream in failed due to possibly corrupted data. LOD %d %d-%d. BulkData %#x offset %lld size %lld flags %#x.",
 					*Mesh->GetPathName(),
 					LODIdx,
 					PendingFirstLODIdx,
@@ -561,7 +562,7 @@ void FStaticMeshStreamIn_IO::SerializeLODData(const FContext& Context)
 #else
 				GLog->FlushThreadedLogs();
 				GLog->Flush();
-				UE_LOG(LogContentStreaming, Fatal, TEXT("Possibly corrupted static mesh LOD data detected."));
+				UE_LOGF(LogContentStreaming, Fatal, "Possibly corrupted static mesh LOD data detected.");
 #endif
 			}
 		}

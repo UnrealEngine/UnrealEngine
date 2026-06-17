@@ -51,6 +51,9 @@
 #include "Templates/UnrealTemplate.h"
 #include "TextFilterKeyValueHandlers.h"
 #include "TextFilterValueHandlers.h"
+#include "DataStorage/Features.h"
+#include "DataStorage/MapKey.h"
+#include "Elements/Columns/TypedElementMiscColumns.h"
 #include "Textures/SlateIcon.h"
 #include "UObject/Class.h"
 #include "UObject/Object.h"
@@ -1677,4 +1680,49 @@ FFrontendFilter_Unsupported::FFrontendFilter_Unsupported(TSharedPtr<FFrontendFil
 bool FFrontendFilter_Unsupported::PassesFilter(FAssetFilterType InItem) const
 {
 	return !InItem.IsSupported();
+}
+
+/////////////////////////////////////////
+// FFrontendFilter_Favorites
+/////////////////////////////////////////
+
+FFrontendFilter_Favorites::FFrontendFilter_Favorites(TSharedPtr<FFrontendFilterCategory> InCategory)
+	:FFrontendFilter(InCategory)
+{
+	using namespace UE::Editor::DataStorage;
+	DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+}
+
+bool FFrontendFilter_Favorites::PassesFilter(FAssetFilterType InItem) const
+{
+	using namespace UE::Editor::DataStorage;
+
+	if (!DataStorage)
+	{
+		return false;
+	}
+
+	FMapKey Path;
+
+	if (InItem.GetItemType() == EContentBrowserItemFlags::Type_File)
+	{
+		if (FAssetData AssetData; InItem.Legacy_TryGetAssetData(AssetData))
+		{
+			Path = FMapKey(AssetData.GetSoftObjectPath());
+		}
+	}
+
+	if (!Path.IsSet())
+	{
+		return false;
+	}
+
+	const RowHandle Row = DataStorage->LookupMappedRow("Asset", Path);
+
+	if (DataStorage->IsRowAvailable(Row))
+	{
+		return DataStorage->HasColumns<FFavoriteTag>(Row);
+	}
+
+	return false;
 }

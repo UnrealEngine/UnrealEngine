@@ -4,6 +4,7 @@
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
+#include "AutoRTFM/Defines.h"
 #include "VerseVM/Inline/VVMIntInline.h"
 #include "VerseVM/Inline/VVMValueInline.h"
 #include "VerseVM/VVMArray.h"
@@ -31,8 +32,6 @@ inline bool IsEmptyContainer(VValue Value)
 template <typename HandlePlaceholderFunction>
 inline ECompares VValue::Equal(FAllocationContext Context, VValue Left, VValue Right, HandlePlaceholderFunction HandlePlaceholder)
 {
-	AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
-
 	if (Left.IsPlaceholder() || Right.IsPlaceholder())
 	{
 		HandlePlaceholder(Left, Right);

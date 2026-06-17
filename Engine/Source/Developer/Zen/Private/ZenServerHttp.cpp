@@ -2,8 +2,6 @@
 
 #include "ZenServerHttp.h"
 
-#if UE_WITH_ZEN
-
 #include "ZenBackendUtils.h"
 #include "ZenSerialization.h"
 
@@ -60,17 +58,15 @@ namespace UE::Zen {
 #endif //PLATFORM_WINDOWS
 	};
 
-	FZenHttpRequest::FZenHttpRequest(const FZenServiceEndpoint& InEndpoint, bool bInLogErrors, uint32 ConnectTimeoutMS)
+	FZenHttpRequest::FZenHttpRequest(const FZenServiceEndpoint& InEndpoint, bool bInLogErrors, uint32 InConnectTimeoutMS, uint32 InTimeoutMS)
 		: bLogErrors(bInLogErrors)
+		, ConnectTimeoutMS(InConnectTimeoutMS)
+		, TimeoutMS(InTimeoutMS)
 		, Domain(InEndpoint.GetURL())
 		, Endpoint(InEndpoint)
 	{
 		Curl = curl_easy_init();
 		Reset();
-		if (ConnectTimeoutMS != 0)
-		{
-			curl_easy_setopt(Curl, CURLOPT_CONNECTTIMEOUT_MS, ConnectTimeoutMS);
-		}
 	}
 
 	FZenHttpRequest::~FZenHttpRequest()
@@ -95,13 +91,17 @@ namespace UE::Zen {
 		curl_easy_reset(Curl);
 
 		// Options that are always set for all connections.
-		curl_easy_setopt(Curl, CURLOPT_CONNECTTIMEOUT, 5L);
+		curl_easy_setopt(Curl, CURLOPT_CONNECTTIMEOUT_MS, ConnectTimeoutMS > 0 ? ConnectTimeoutMS : 5000L);
+		if (TimeoutMS > 0)
+		{
+			curl_easy_setopt(Curl, CURLOPT_TIMEOUT_MS, TimeoutMS);
+		}
 		curl_easy_setopt(Curl, CURLOPT_EXPECT_100_TIMEOUT_MS, 0);
 		curl_easy_setopt(Curl, CURLOPT_NOSIGNAL, 1L);
 		curl_easy_setopt(Curl, CURLOPT_DNS_CACHE_TIMEOUT, -1L); // Don't re-resolve names mid-session
 		curl_easy_setopt(Curl, CURLOPT_BUFFERSIZE, 256 * 1024L);
 		curl_easy_setopt(Curl, CURLOPT_NOPROXY, "*");
-		//curl_easy_setopt(Curl, CURLOPT_UPLOAD_BUFFERSIZE, 256 * 1024L);
+		curl_easy_setopt(Curl, CURLOPT_UPLOAD_BUFFERSIZE, 2 * 1024L * 1024L); // Max buffer size is 2MB. 
 		// Response functions
 		curl_easy_setopt(Curl, CURLOPT_HEADERDATA, this);
 		curl_easy_setopt(Curl, CURLOPT_HEADERFUNCTION, &FZenHttpRequest::FStatics::StaticWriteHeaderFn);
@@ -525,10 +525,10 @@ namespace UE::Zen {
 
 			if (bSuccess)
 			{
-				UE_LOG(
+				UE_LOGF(
 					LogZenHttp,
 					Verbose,
-					TEXT("Finished %s zen data (response %ld) from %s. %s"),
+					"Finished %ls zen data (response %ld) from %ls. %ls",
 					VerbStr,
 					ResponseCode,
 					Uri,
@@ -541,10 +541,10 @@ namespace UE::Zen {
 				FString Response = GetAnsiBufferAsString(ResponseBuffer.Num() > 0 ? ResponseBuffer : ResponseHeader);
 				Response.ReplaceCharInline(TEXT('\n'), TEXT(' '));
 				Response.ReplaceCharInline(TEXT('\r'), TEXT(' '));
-				UE_LOG(
+				UE_LOGF(
 					LogZenHttp,
 					Error,
-					TEXT("Failed %s zen data (response %ld) from %s. Response: %s"),
+					"Failed %ls zen data (response %ld) from %ls. Response: %ls",
 					VerbStr,
 					ResponseCode,
 					Uri,
@@ -554,10 +554,10 @@ namespace UE::Zen {
 		}
 		else if (bLogErrors)
 		{
-			UE_LOG(
+			UE_LOGF(
 				LogZenHttp,
 				Error,
-				TEXT("Error while connecting to %s: %s"),
+				"Error while connecting to %ls: %ls",
 				*Domain,
 				ANSI_TO_TCHAR(curl_easy_strerror(Result))
 			);
@@ -574,6 +574,33 @@ namespace UE::Zen {
 	FString FZenHttpRequest::GetResponseAsString() const
 	{
 		return GetAnsiBufferAsString(ResponseBuffer);
+	}
+
+	FString FZenHttpRequest::GetDetailedResultString(FStringView Uri) const
+	{
+		TStringBuilder<256> SB;
+		if (CurlResult != CURLE_OK)
+		{
+			SB << TEXTVIEW("Failed: ") << GetError();
+			SB << TEXTVIEW(" (") << CurlResult << TEXTVIEW(") ");
+		}
+		SB << TEXTVIEW("Url: ") << Uri;
+
+		if (ResponseCode != 0)
+		{
+			SB << TEXTVIEW(" Response: ") << LexResponseCodeToString(ResponseCode) << TEXTVIEW(" (") << ResponseCode << TEXTVIEW(")");
+		}
+
+		FString ResponseString = GetResponseAsString();
+		if (!ResponseString.IsEmpty())
+		{
+			SB << TEXTVIEW(" \"") << ResponseString << TEXTVIEW("\"");
+		}
+		else if (int64 PayloadSize = ResponseBuffer.Num(); PayloadSize > 0)
+		{
+			SB << TEXTVIEW(" ") << PayloadSize << TEXTVIEW(" bytes");
+		}
+		return SB.ToString();
 	}
 
 	FCbObjectView FZenHttpRequest::GetResponseAsObject() const
@@ -601,34 +628,34 @@ namespace UE::Zen {
 					FString DebugText = FString::ConstructFromPtrSize(ConvertedString.Get(), ConvertedString.Length());
 					DebugText.ReplaceInline(TEXT("\n"), TEXT(""), ESearchCase::CaseSensitive);
 					DebugText.ReplaceInline(TEXT("\r"), TEXT(""), ESearchCase::CaseSensitive);
-					UE_LOG(LogZenHttp, VeryVerbose, TEXT("CURL %p: '%s'"), Request, *DebugText);
+					UE_LOGF(LogZenHttp, VeryVerbose, "CURL %p: '%ls'", Request, *DebugText);
 				}
 				break;
 
 			case CURLINFO_HEADER_IN:
-				UE_LOG(LogZenHttp, VeryVerbose, TEXT("CURL %p: Received header (%zd bytes)"), Request, DebugInfoSize);
-				UE_LOG(LogZenHttp, VeryVerbose, TEXT("CURL HEADER <<< %*S"), DebugInfoSize, DebugInfo);
+				UE_LOGF(LogZenHttp, VeryVerbose, "CURL %p: Received header (%zd bytes)", Request, DebugInfoSize);
+				UE_LOGF(LogZenHttp, VeryVerbose, "CURL HEADER <<< %*s", uint32(DebugInfoSize), DebugInfo);
 				break;
 
 			case CURLINFO_HEADER_OUT:
-				UE_LOG(LogZenHttp, VeryVerbose, TEXT("CURL %p: Send header (%zd bytes)"), Request, DebugInfoSize);
-				UE_LOG(LogZenHttp, VeryVerbose, TEXT("CURL HEADER >>> %*S"), DebugInfoSize, DebugInfo);
+				UE_LOGF(LogZenHttp, VeryVerbose, "CURL %p: Send header (%zd bytes)", Request, DebugInfoSize);
+				UE_LOGF(LogZenHttp, VeryVerbose, "CURL HEADER >>> %*s", uint32(DebugInfoSize), DebugInfo);
 				break;
 
 			case CURLINFO_DATA_IN:
-				UE_LOG(LogZenHttp, VeryVerbose, TEXT("CURL %p: Received data (%zd bytes)"), Request, DebugInfoSize);
+				UE_LOGF(LogZenHttp, VeryVerbose, "CURL %p: Received data (%zd bytes)", Request, DebugInfoSize);
 				break;
 
 			case CURLINFO_DATA_OUT:
-				UE_LOG(LogZenHttp, VeryVerbose, TEXT("CURL %p: Sent data (%zd bytes)"), Request, DebugInfoSize);
+				UE_LOGF(LogZenHttp, VeryVerbose, "CURL %p: Sent data (%zd bytes)", Request, DebugInfoSize);
 				break;
 
 			case CURLINFO_SSL_DATA_IN:
-				UE_LOG(LogZenHttp, VeryVerbose, TEXT("CURL %p: Received SSL data (%zd bytes)"), Request, DebugInfoSize);
+				UE_LOGF(LogZenHttp, VeryVerbose, "CURL %p: Received SSL data (%zd bytes)", Request, DebugInfoSize);
 				break;
 
 			case CURLINFO_SSL_DATA_OUT:
-				UE_LOG(LogZenHttp, VeryVerbose, TEXT("CURL %p: Sent SSL data (%zd bytes)"), Request, DebugInfoSize);
+				UE_LOGF(LogZenHttp, VeryVerbose, "CURL %p: Sent SSL data (%zd bytes)", Request, DebugInfoSize);
 				break;
 		}
 
@@ -823,4 +850,3 @@ namespace UE::Zen {
 		check(false);
 	}
 }
-#endif // UE_WITH_ZEN

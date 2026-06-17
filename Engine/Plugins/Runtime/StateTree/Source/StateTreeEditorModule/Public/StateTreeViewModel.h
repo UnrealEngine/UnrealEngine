@@ -5,6 +5,8 @@
 #include "UObject/WeakObjectPtr.h"
 #include "EditorUndoClient.h"
 #include "IStateTreeEditorHost.h"
+#include "StateTreeTransitionViewModel.h"
+
 #include "StateTreeViewModel.generated.h"
 
 #define UE_API STATETREEEDITORMODULE_API
@@ -14,15 +16,24 @@ namespace UE::StateTreeEditor
 	struct FClipboardEditorData;
 }
 
+struct FStateTreeEditorNode;
 struct FStateTreeTransition;
 class FMenuBuilder;
 class UStateTree;
 class UStateTreeEditorData;
+class UStateTreeSchema;
 class UStateTreeState;
 
 enum class ECheckBoxState : uint8;
 enum class EStateTreeBreakpointType : uint8;
+enum class EStateTreeNodeFormatting : uint8;
+enum class EStateTreeTransitionTrigger : uint8;
+enum class EStateTreeTransitionType : uint8;
+enum class EStateTreeVisitor : uint8;
 
+struct FGameplayTag;
+struct FSlateBrush;
+struct FPropertyBindingPath;
 struct FPropertyChangedEvent;
 struct FStateTreeDebugger;
 struct FStateTreeDebuggerBreakpoint;
@@ -34,6 +45,15 @@ enum class EStateTreeViewModelInsert : uint8
 	Before,
 	After,
 	Into,
+};
+
+enum class EStateTreeViewModelColorAdjustment : uint8
+{
+	Normal,
+	Bright,
+	Brighter,
+	Dark,
+	Darker,
 };
 
 enum class UE_DEPRECATED(5.6, "Use the enum with the E prefix") FStateTreeViewModelInsert : uint8
@@ -58,6 +78,7 @@ public:
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnStateNodesChanged, const UStateTreeState* /*AffectedState*/);
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnSelectionChanged, const TArray<TWeakObjectPtr<UStateTreeState>>& /*SelectedStates*/);
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnBringNodeToFocus, const UStateTreeState* /*State*/, const FGuid /*NodeID*/);
+	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnBringBindingPathToFocus, const UStateTreeState* /*State*/, const FPropertyBindingPath& /*BindingPath*/);
 
 	UE_API FStateTreeViewModel();
 	UE_API virtual ~FStateTreeViewModel() override;
@@ -77,16 +98,25 @@ public:
 	UE_API void GetSelectedStates(TArray<UStateTreeState*>& OutSelectedStates) const;
 	UE_API void GetSelectedStates(TArray<TWeakObjectPtr<UStateTreeState>>& OutSelectedStates) const;
 	UE_API bool HasSelection() const;
+	UE_API UStateTreeState* GetLastSelectedState() const;
 
 	UE_API void BringNodeToFocus(UStateTreeState* State, const FGuid NodeID);
+	UE_API void BringBindingPathToFocus(const FPropertyBindingPath& InBindingPath);
+
+	// The view state is the last selected state, or first root if that is invalid. Nullptr if neither of those exist.
+	UE_API UStateTreeState* GetViewState() const;
 	
 	// Returns associated state tree asset.
 	UE_API const UStateTree* GetStateTree() const;
 
 	UE_API const UStateTreeEditorData* GetStateTreeEditorData() const;
+	UE_API const UStateTreeSchema* GetStateTreeSchema() const;
 
 	UE_API const UStateTreeState* GetStateByID(const FGuid StateID) const;
 	UE_API UStateTreeState* GetMutableStateByID(const FGuid StateID) const;
+
+	UE_API const FStateTreeTransition* GetTransitionByID(const FGuid TransitionID) const;
+	UE_API FStateTreeTransition* GetMutableTransitionByID(const FGuid TransitionID) const;
 	
 	// Returns array of subtrees to edit.
 	UE_API TArray<TObjectPtr<UStateTreeState>>* GetSubTrees() const;
@@ -95,6 +125,9 @@ public:
 
 	/** Find the states that are linked to the provided StateID. */
 	UE_API void GetLinkStates(FGuid StateID, TArray<FGuid>& LinkingIn, TArray<FGuid>& LinkedOut) const;
+
+	/** Find the states that the transition go to. */
+	UE_API UStateTreeState* GetTransitionToState(TNotNull<const UStateTreeState*> TransitionOwningState, FGuid TransitionID) const;
 
 	// Gets and sets StateTree view expansion state store in the asset.
 	UE_API void SetPersistentExpandedStates(TSet<TWeakObjectPtr<UStateTreeState>>& InExpandedStates);
@@ -118,6 +151,37 @@ public:
 	UE_API bool CanPasteNodesToSelectedStates() const;
 	UE_API void SetSelectedStatesEnabled(bool bEnable);
 
+	// State utility methods
+	UE_API void ForEachParent(TNotNull<UStateTreeState*> State, TFunctionRef<EStateTreeVisitor(UStateTreeState& ParentState)> InFunc) const;
+	UE_API void ForEachInTransition(TNotNull<UStateTreeState*> State, TFunctionRef<EStateTreeVisitor(FStateTreeTransition& TransitionToState)> InFunc) const;
+	UE_API void ForEachOutTransition(TNotNull<UStateTreeState*> State, TFunctionRef<EStateTreeVisitor(FStateTreeTransition& TransitionFromState)> InFunc) const;
+	UE_API void ForEachChild(TNotNull<UStateTreeState*> State, TFunctionRef<EStateTreeVisitor(UStateTreeState& ChildState)> InFunc) const;
+
+	UE_API TArray<UStateTreeState*> GetStateParents(TNotNull<UStateTreeState*> State) const;
+	UE_API TArray<FStateTreeTransition*> GetStateInTransitions(TNotNull<UStateTreeState*> State) const;
+	UE_API TArray<FStateTreeTransition*> GetStateOutTransitions(TNotNull<UStateTreeState*> State) const;
+	UE_API TArray<UStateTreeState*> GetStateChildren(TNotNull<UStateTreeState*> State) const;
+
+	UE_API const UStateTreeState* GetSourceStateFromTransition(TNotNull<const FStateTreeTransition*> Transition) const;
+	UE_API const UStateTreeState* GetSourceParentStateFromTransition(TNotNull<const FStateTreeTransition*> Transition) const;
+	UE_API const UStateTreeState* GetTargetStateFromTransition(TNotNull<const FStateTreeTransition*> Transition) const;
+	UE_API const UStateTreeState* GetTargetParentStateFromTransition(TNotNull<const FStateTreeTransition*> Transition) const;
+
+	// Transition Manipulation
+	UE_API FStateTreeTransition& AddTransition(TNotNull<UStateTreeState*> State, const EStateTreeTransitionTrigger InTrigger, const EStateTreeTransitionType InType, const UStateTreeState* InState = nullptr) const;
+	UE_API FStateTreeTransition& AddTransition(TNotNull<UStateTreeState*> State, const EStateTreeTransitionTrigger InTrigger, const FGameplayTag InEventTag, const EStateTreeTransitionType InType, const UStateTreeState* InState = nullptr) const;
+	UE_API void RemoveTransition(TNotNull<UStateTreeState*> State, const FGuid TransitionID);
+
+	// Color manipulation
+	UE_API FLinearColor GetStateColor(TNotNull<const UStateTreeState*> State, EStateTreeViewModelColorAdjustment ColorAdjustment = EStateTreeViewModelColorAdjustment::Normal) const;
+	UE_API FLinearColor GetHierarchyBasedHighlightColor(TNotNull<const UStateTreeState*> State, EStateTreeViewModelColorAdjustment ColorAdjustment = EStateTreeViewModelColorAdjustment::Normal) const;
+	UE_API FLinearColor GetHierarchyBasedBackgroundColor(TNotNull<const UStateTreeState*> State, EStateTreeViewModelColorAdjustment ColorAdjustment = EStateTreeViewModelColorAdjustment::Normal) const;
+
+	UE_API FLinearColor GetColorAdjusted(const FLinearColor& InColor, EStateTreeViewModelColorAdjustment ColorAdjustment) const;
+
+	UE_API const FSlateBrush* GetSelectorIcon(TNotNull<const UStateTreeState*> State) const;
+	UE_API FText GetNodeDescription(const FStateTreeEditorNode& Node, const EStateTreeNodeFormatting Formatting) const;
+
 	// EditorNode and Transition manipulation
 	// @todo: support ReplaceWith and Rename
 	UE_API void DeleteNode(TWeakObjectPtr<UStateTreeState> State, const FGuid& ID);
@@ -126,6 +190,8 @@ public:
 	UE_API void CopyAllNodes(TWeakObjectPtr<UStateTreeState> State, const FGuid& ID);
 	UE_API void PasteNode(TWeakObjectPtr<UStateTreeState> State, const FGuid& ID);
 	UE_API void PasteNodesToSelectedStates();
+	UE_API void PasteNodesToStates(TConstArrayView<UStateTreeState*> States);
+	UE_API void MoveNode(TWeakObjectPtr<UStateTreeState> From, TWeakObjectPtr<UStateTreeState> To, const FGuid& ID);
 	UE_API void DuplicateNode(TWeakObjectPtr<UStateTreeState> State, const FGuid& ID);
 
 	// Force to update the view externally.
@@ -204,6 +270,22 @@ public:
 		return OnBringNodeToFocus;
 	}
 
+	FOnBringBindingPathToFocus& GetOnBringBindingPathToFocus()
+	{
+		return OnBringBindingPathToFocus;
+	}
+
+	// Get View Model for transitions. Holds various callbacks for transtions added / modified / etc.
+	FStateTreeTransitionViewModel& GetTransitionViewModel()
+	{
+		return TransitionViewModel;
+	}
+
+	const FStateTreeTransitionViewModel& GetTransitionViewModel() const
+	{
+		return TransitionViewModel;
+	}
+
 protected:
 	UE_API void GetExpandedStatesRecursive(UStateTreeState* State, TSet<TWeakObjectPtr<UStateTreeState>>& ExpandedStates);
 
@@ -219,6 +301,7 @@ protected:
 
 	TWeakObjectPtr<UStateTreeEditorData> TreeDataWeak;
 	TSet<TWeakObjectPtr<UStateTreeState>> SelectedStates;
+	FGuid LastSelectedState;
 
 #if WITH_STATETREE_TRACE_DEBUGGER
 	UE_API void HandleBreakpointsChanged(const UStateTree& StateTree);
@@ -236,6 +319,10 @@ protected:
 	FOnStateNodesChanged OnStateNodesChanged;
 	FOnSelectionChanged OnSelectionChanged;
 	FOnBringNodeToFocus OnBringNodeToFocus;
+	FOnBringBindingPathToFocus OnBringBindingPathToFocus;
+
+	/** Viewmodel for transition modifications */
+	FStateTreeTransitionViewModel TransitionViewModel;
 };
 
 /** Helper class to allow to copy bindings into clipboard. */

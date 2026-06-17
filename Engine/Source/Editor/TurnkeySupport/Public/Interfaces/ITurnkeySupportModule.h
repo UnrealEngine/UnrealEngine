@@ -119,7 +119,7 @@ public:
 	/**
 	 * Virtual destructor.
 	 */
-	virtual ~ITurnkeySupportModule( ) { }
+	virtual ~ITurnkeySupportModule( ) = default;
 };
 
 #endif // UE_WITH_TURNKEY_SUPPORT

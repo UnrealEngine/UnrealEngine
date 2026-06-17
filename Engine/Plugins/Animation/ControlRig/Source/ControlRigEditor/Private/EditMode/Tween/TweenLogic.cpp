@@ -22,7 +22,7 @@ FTweenLogicWidgets FTweenLogic::MakeWidget() const
 	TAttribute<TOptional<float>> OverrideSliderPosition =
 		TAttribute<TOptional<float>>::CreateLambda([this]()
 		{
-			return Controllers.MouseSlidingController.GetCurrentSliderPosition();
+			return Controllers.GetCurrentSliderPosition();
 		});
 	
 	FSlimHorizontalToolBarBuilder ToolBarBuilder(CommandList, FMultiBoxCustomization::None);

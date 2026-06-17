@@ -33,6 +33,9 @@ public:
 	UE_API ETranslationUnit GetTranslationUnit() const override;
 	UE_API ERotationUnit GetRotationUnit() const override;
 	UE_API FCoordinateSystem GetCoordinateSystem() const override;
+	UE_API ERotationSequence GetRotationSequence() const override;
+	UE_API FRotationSign GetRotationSign() const override;
+	UE_API EFaceWindingOrder GetFaceWindingOrder() const override;
 	UE_API uint16 GetLODCount() const override;
 	UE_API uint16 GetDBMaxLOD() const override;
 	UE_API FString GetDBComplexity() const override;
@@ -179,8 +182,23 @@ public:
 	UE_API TArrayView<const uint16> GetSwingInputControlIndices(uint16 SwingIndex) const override;
 	UE_API TArrayView<const uint16> GetSwingOutputJointIndices(uint16 SwingIndex) const override;
 	UE_API TArrayView<const float> GetSwingBlendWeights(uint16 SwingIndex) const override;
-
+	// MachineLearnedBehaviorExtReader
+	UE_API uint16 GetMLTypeCount() const override;
+	UE_API uint16 GetMLOperationSetCount(uint16 MLTypeIndex) const override;
+	UE_API uint16 GetMLOperationCount(uint16 MLTypeIndex, uint16 MLOperationSetIndex) const override;
+	UE_API EMachineLearnedBehaviorOperationType GetMLOperationType(uint16 MLTypeIndex, uint16 MLOperationSetIndex, uint16 MLOperationIndex) const override;
+	UE_API TArrayView<const uint32> GetMLOperationParameters(uint16 MLTypeIndex, uint16 MLOperationSetIndex, uint16 MLOperationIndex) const override;
+	UE_API TArrayView<const uint16> GetMLOperationDependencyOperationSetIndices(uint16 MLTypeIndex, uint16 MLOperationSetIndex, uint16 MLOperationIndex) const override;
+	UE_API TArrayView<const uint16> GetMLOperationDependencyOperationIndices(uint16 MLTypeIndex, uint16 MLOperationSetIndex, uint16 MLOperationIndex) const override;
+	UE_API uint16 GetMLOperationIndexListCount(uint16 MLTypeIndex, uint16 MLOperationSetIndex) const override;
+	UE_API TArrayView<const uint16> GetMLOperationIndicesForLOD(uint16 MLTypeIndex, uint16 MLOperationSetIndex, uint16 LOD) const override;
+	UE_API TArrayView<const uint16> GetMLJointsInputIndices() const override;
+	UE_API TArrayView<const uint16> GetMLJointsOutputIndices() const override;
+	UE_API TArrayView<const uint16> GetMLJointsParameterKeys() const override;
+	UE_API TArrayView<const uint16> GetMLJointsParameterValues() const override;
 	UE_API void Unload(EDNADataLayer layer) override;
+
+	UE_API const FDNAConfig& GetConfig() const override;
 
 	UE_API dna::Reader* Unwrap() const override;
 

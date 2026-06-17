@@ -42,7 +42,7 @@ BEGIN_SHADER_PARAMETER_STRUCT(FNiagaraMeshCommonParameters, NIAGARAVERTEXFACTORI
 
 	SHADER_PARAMETER(FVector3f, MeshScale)
 	SHADER_PARAMETER(FVector3f, MeshOffset)
-	SHADER_PARAMETER(FVector4f, MeshRotation)
+	SHADER_PARAMETER(FQuat4f, MeshRotation)
 	SHADER_PARAMETER(int, bMeshOffsetIsWorldSpace)
 
 	SHADER_PARAMETER(uint32, bLockedAxisEnable)
@@ -61,12 +61,12 @@ BEGIN_SHADER_PARAMETER_STRUCT(FNiagaraMeshCommonParameters, NIAGARAVERTEXFACTORI
 	SHADER_PARAMETER(int, PrevCameraOffsetDataOffset)
 
 	SHADER_PARAMETER(FVector3f, DefaultScale)
-	SHADER_PARAMETER(FVector4f, DefaultRotation)
+	SHADER_PARAMETER(FQuat4f, DefaultRotation)
 	SHADER_PARAMETER(FVector3f, DefaultPosition)
 	SHADER_PARAMETER(FVector3f, DefaultVelocity)
 	SHADER_PARAMETER(float, DefaultCameraOffset)
 	SHADER_PARAMETER(FVector3f, DefaultPrevScale)
-	SHADER_PARAMETER(FVector4f, DefaultPrevRotation)
+	SHADER_PARAMETER(FQuat4f, DefaultPrevRotation)
 	SHADER_PARAMETER(FVector3f, DefaultPrevPosition)
 	SHADER_PARAMETER(FVector3f, DefaultPrevVelocity)
 	SHADER_PARAMETER(float, DefaultPrevCameraOffset)

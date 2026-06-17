@@ -725,10 +725,6 @@ private:
 	void OnFallbackRelativeErrorChanged(float NewValue);
 	void OnFallbackRelativeErrorCommitted(float NewValue, ETextCommit::Type TextCommitType);
 
-	float GetLOD1PercentTriangles() const;
-	void OnLOD1PercentTrianglesChanged(float NewValue);
-	void OnLOD1PercentTrianglesCommitted(float NewValue, ETextCommit::Type TextCommitType);
-
 	float GetFoliageOverOcclusionBias() const;
 	void OnFoliageOverOcclusionBiasChanged(float NewValue);
 	void OnFoliageOverOcclusionBiasCommitted(float NewValue, ETextCommit::Type TextCommitType);

@@ -5,7 +5,9 @@
 #include "MetaHumanCharacterEditorActor.h"
 #include "ToolTargetManager.h"
 #include "MetaHumanCharacterEditorSubsystem.h"
+#include "TargetInterfaces/PrimitiveComponentBackedTarget.h"
 #include "Editor.h"
+#include "Misc/NotNull.h"
 
 
 void UMetaHumanCharacterEditorSubToolsProperties::RegisterSubTools(const TMap<TSharedPtr<FUICommandInfo>, TObjectPtr<UInteractiveToolPropertySet>>& InSubTools
@@ -99,25 +101,61 @@ bool UMetaHumanCharacterEditorToolWithToolTargetsBuilder::CanBuildTool(const FTo
 		});
 
 
-	bool bIsRiggedOrPending = false;
+	// Restrict the tool to a single target which is being edited
+	return NumTargets == 1;
+}
 
-	UActorComponent* Component = ToolBuilderUtil::FindFirstComponent(InSceneState, [&](UActorComponent* Component)
+const FToolTargetTypeRequirements& UMetaHumanCharacterEditorToolWithToolTargetsBuilder::GetTargetRequirements() const
+{
+	static FToolTargetTypeRequirements TypeRequirements(
+		TArray<const UClass*>
 		{
-			return IsValid(Component) && Component->GetOwner()->Implements<UMetaHumanCharacterEditorActorInterface>();;
+			UPrimitiveComponentBackedTarget::StaticClass(),
+		}
+	);
+
+	return TypeRequirements;
+}
+
+UMetaHumanCharacter* UMetaHumanCharacterEditorToolWithToolTargetsBuilder::GetMetaHumanCharacter(const FToolBuilderState& InSceneState)
+{
+	UActorComponent* Component = ToolBuilderUtil::FindFirstComponent(InSceneState, [](UActorComponent* Component)
+		{
+			return IsValid(Component) && Component->GetOwner()->Implements<UMetaHumanCharacterEditorActorInterface>();
 		});
 
-
-	if (Component)
+	if (!Component)
 	{
-		IMetaHumanCharacterEditorActorInterface* CharacterActorInterface = Cast<IMetaHumanCharacterEditorActorInterface>(Component->GetOwner());
-		if (GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>()->GetRiggingState(CharacterActorInterface->GetCharacter()) !=
-			EMetaHumanCharacterRigState::Unrigged)
-		{
-			bIsRiggedOrPending = true;
-		}
+		return nullptr;
 	}
 
+	IMetaHumanCharacterEditorActorInterface* CharacterActorInterface = Cast<IMetaHumanCharacterEditorActorInterface>(Component->GetOwner());
+	if (!CharacterActorInterface)
+	{
+		return nullptr;
+	}
 
-	// Restrict the tool to a single target which is being edited
-	return NumTargets == 1 && !bIsRiggedOrPending;
+	return CharacterActorInterface->GetCharacter();
+}
+
+bool UMetaHumanCharacterEditorToolWithToolTargetsBuilder::IsCharacterRigged(const FToolBuilderState& InSceneState)
+{
+	UMetaHumanCharacter* Character = GetMetaHumanCharacter(InSceneState);
+	if (!Character)
+	{
+		return false;
+	}
+
+	return UMetaHumanCharacterEditorSubsystem::Get()->GetRiggingState(Character) != EMetaHumanCharacterRigState::Unrigged;
+}
+
+bool UMetaHumanCharacterEditorToolWithToolTargetsBuilder::IsCharacterRequestingHighResTextures(const FToolBuilderState& InSceneState)
+{
+	UMetaHumanCharacter* Character = GetMetaHumanCharacter(InSceneState);
+	if (!Character)
+	{
+		return false;
+	}
+
+	return UMetaHumanCharacterEditorSubsystem::Get()->IsRequestingHighResolutionTextures(Character);
 }

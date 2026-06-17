@@ -224,6 +224,9 @@ public:
 
 	ENGINE_API virtual void Reset() override;
 	ENGINE_API virtual void Destroyed() override;
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	ENGINE_API virtual FRemoteServerId GetPreferredRemoteServer() const override;
+#endif
 	//~ End AActor Interface
 
 	/** Getter for Pawn */

@@ -94,15 +94,18 @@ UMetaSoundPatch::UMetaSoundPatch(const FObjectInitializer& ObjectInitializer)
 	RootMetaSoundDocument.RootGraph.ID = FGuid(0x4d657461, 0x536f756e, 0x64506174, 0x63680000);
 }
 
-Metasound::Frontend::FDocumentAccessPtr UMetaSoundPatch::GetDocumentAccessPtr()
+Metasound::Frontend::FDocumentAccessPtr UMetaSoundPatch::GetDocumentAccessPtr(bool bReloadBuilder)
 {
 	using namespace Metasound::Frontend;
 
 	// Mutation of a document via the soft deprecated access ptr/controller system is not tracked by
 	// the builder registry, so the document cache is invalidated here.
-	if (IDocumentBuilderRegistry* BuilderRegistry = IDocumentBuilderRegistry::Get())
+	if (bReloadBuilder)
 	{
-		BuilderRegistry->ReloadBuilder(RootMetaSoundDocument.RootGraph.Metadata.GetClassName());
+		if (IDocumentBuilderRegistry* BuilderRegistry = IDocumentBuilderRegistry::Get())
+		{
+			BuilderRegistry->ReloadBuilder(RootMetaSoundDocument.RootGraph.Metadata.GetClassName());
+		}
 	}
 
 	// Return document using FAccessPoint to inform the TAccessPtr when the 
@@ -155,7 +158,9 @@ void UMetaSoundPatch::PostDuplicate(EDuplicateMode::Type InDuplicateMode)
 void UMetaSoundPatch::PostEditUndo()
 {
 	Super::PostEditUndo();
-	Metasound::Engine::FAssetHelper::PostEditUndo(*this);
+
+	TScriptInterface<IMetaSoundDocumentInterface> DocInterface(this);
+	Metasound::Engine::FAssetHelper::PostEditUndo(DocInterface);
 }
 
 EDataValidationResult UMetaSoundPatch::IsDataValid(FDataValidationContext& Context) const
@@ -227,7 +232,12 @@ FTopLevelAssetPath UMetaSoundPatch::GetAssetPathChecked() const
 void UMetaSoundPatch::PostLoad() 
 {
 	Super::PostLoad();
-	Metasound::Engine::FAssetHelper::PostLoad(*this);
+
+#if WITH_EDITORONLY_DATA
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	Metasound::Engine::FAssetHelper::PostLoad(*this, ReferenceAssetClassCache);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+#endif // WITH_EDITORONLY_DATA
 }
 
 #if WITH_EDITOR
@@ -248,20 +258,17 @@ TSharedPtr<Audio::IProxyData> UMetaSoundPatch::CreateProxyData(const Audio::FPro
 	return FMetasoundAssetBase::CreateProxyData(InitParams);
 }
 
-TArray<FMetasoundAssetBase*> UMetaSoundPatch::GetReferencedAssets()
+TArray<FMetasoundAssetBase*> UMetaSoundPatch::GetReferencedAssets() const
 {
 	return Metasound::Engine::FAssetHelper::GetReferencedAssets(*this);
 }
 
-const TSet<FSoftObjectPath>& UMetaSoundPatch::GetAsyncReferencedAssetClassPaths() const 
-{
-	return ReferenceAssetClassCache;
-}
-
+#if WITH_EDITORONLY_DATA
 void UMetaSoundPatch::OnAsyncReferencedAssetsLoaded(const TArray<FMetasoundAssetBase*>& InAsyncReferences)
 {
 	Metasound::Engine::FAssetHelper::OnAsyncReferencedAssetsLoaded(*this, InAsyncReferences);
 }
+#endif // WITH_EDITORONLY_DATA
 
 bool UMetaSoundPatch::IsActivelyBuilding() const
 {
@@ -274,7 +281,7 @@ void UMetaSoundPatch::OnBeginActiveBuilder()
 
 	if (bIsBuilderActive)
 	{
-		UE_LOG(LogMetaSound, Error, TEXT("OnBeginActiveBuilder() call while prior builder is still active. This may indicate that multiple builders are attempting to modify the MetaSound %s concurrently."), *GetOwningAssetName())
+		UE_LOGF(LogMetaSound, Error, "OnBeginActiveBuilder() call while prior builder is still active. This may indicate that multiple builders are attempting to modify the MetaSound %ls concurrently.", *GetOwningAssetName())
 	}
 
 	// If a builder is activating, make sure any in-flight registration

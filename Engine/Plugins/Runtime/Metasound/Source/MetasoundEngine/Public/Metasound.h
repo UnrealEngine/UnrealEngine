@@ -87,14 +87,14 @@ protected:
 	UPROPERTY()
 	TSet<TObjectPtr<UObject>> ReferencedAssetClassObjects;
 
-	UPROPERTY()
+#if WITH_EDITORONLY_DATA
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Soft reference cache is no longer supported"))
 	TSet<FSoftObjectPath> ReferenceAssetClassCache;
 
-#if WITH_EDITORONLY_DATA
 	UPROPERTY(meta=(DeprecatedProperty, DeprecationMessage = "Use EditorGraph instead as it is now transient and generated via the FrontendDocument dynamically."))
 	TObjectPtr<UMetasoundEditorGraphBase> Graph;
 
-	UPROPERTY(Transient)
+	UPROPERTY(Transient, NonTransactional)
 	TObjectPtr<UMetasoundEditorGraphBase> EditorGraph;
 #endif // WITH_EDITORONLY_DATA
 
@@ -175,9 +175,12 @@ public:
 	{
 		return ReferencedAssetClassKeys;
 	}
-	UE_API virtual TArray<FMetasoundAssetBase*> GetReferencedAssets() override;
-	UE_API virtual const TSet<FSoftObjectPath>& GetAsyncReferencedAssetClassPaths() const override;
+	UE_API virtual TArray<FMetasoundAssetBase*> GetReferencedAssets() const override;
+
+#if WITH_EDITORONLY_DATA
+	UE_DEPRECATED(5.8, "This is deprecated behavior and will become UE_INTERNAL API in a future release for back compat.")
 	UE_API virtual void OnAsyncReferencedAssetsLoaded(const TArray<FMetasoundAssetBase*>& InAsyncReferences) override;
+#endif // WITH_EDITORONLY_DATA
 
 	UObject* GetOwningAsset() override
 	{
@@ -199,7 +202,7 @@ protected:
 	UE_DEPRECATED(5.6, "AccessPtrs are actively being deprecated. Writable access outside of the builder API "
 		"is particularly problematic as in so accessing, the builder's caches are reset which can cause major "
 		"editor performance regressions.")
-	UE_API Metasound::Frontend::FDocumentAccessPtr GetDocumentAccessPtr() override;
+	UE_API Metasound::Frontend::FDocumentAccessPtr GetDocumentAccessPtr(bool bReloadBuilder = true) override;
 	UE_API Metasound::Frontend::FConstDocumentAccessPtr GetDocumentConstAccessPtr() const override;
 
 private:

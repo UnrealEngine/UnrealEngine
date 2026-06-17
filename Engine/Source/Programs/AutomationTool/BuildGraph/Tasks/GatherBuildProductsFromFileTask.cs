@@ -16,10 +16,16 @@ namespace AutomationTool.Tasks
 	public class GatherBuildProductsFromFileTaskParameters
 	{
 		/// <summary>
-		/// 
+		/// Path to the file containing the list of build products
 		/// </summary>
 		[TaskParameter]
 		public string BuildProductsFile { get; set; }
+
+		/// <summary>
+		/// Optional base directory to apply to entries in the BuildProducts file
+		/// </summary>
+		[TaskParameter(Optional = true)]
+		public string BaseDirectory { get; set; }
 	}
 
 	[TaskElement("GatherBuildProductsFromFile", typeof(GatherBuildProductsFromFileTaskParameters))]
@@ -39,8 +45,13 @@ namespace AutomationTool.Tasks
 				string[] fileBuildProducts = await File.ReadAllLinesAsync(_parameters.BuildProductsFile);
 				foreach (string buildProduct in fileBuildProducts)
 				{
-					Logger.LogInformation("Adding file to build products: {BuildProduct}", buildProduct);
-					buildProducts.Add(new FileReference(buildProduct));
+					string fullPath = buildProduct;
+					if (!String.IsNullOrEmpty(_parameters.BaseDirectory) && !Path.IsPathRooted(buildProduct))
+					{
+						fullPath = Path.Combine(_parameters.BaseDirectory, buildProduct);
+					}
+					Logger.LogInformation("Adding file to build products: {BuildProduct}", fullPath);
+					buildProducts.Add(new FileReference(fullPath));
 				}
 			}
 			catch (Exception ex)

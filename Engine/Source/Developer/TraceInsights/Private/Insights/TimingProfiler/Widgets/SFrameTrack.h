@@ -24,6 +24,7 @@ class SScrollBar;
 namespace UE::Insights::TimingProfiler
 {
 
+class FUserAnnotationStore;
 class STimingView;
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -166,29 +167,25 @@ protected:
 	TSharedRef<SWidget> CreateThresholdPresetsWidget();
 	void CreateSelectedFrameMenu(FMenuBuilder& MenuBuilder);
 
-	void ContextMenu_ShowGameFrames_Execute();
-	bool ContextMenu_ShowGameFrames_CanExecute();
-	bool ContextMenu_ShowGameFrames_IsChecked();
-
-	void ContextMenu_ShowRenderingFrames_Execute();
-	bool ContextMenu_ShowRenderingFrames_CanExecute();
-	bool ContextMenu_ShowRenderingFrames_IsChecked();
+	void ContextMenu_ShowFrameSeries_Execute(ETraceFrameType FrameType);
+	bool ContextMenu_ShowFrameSeries_CanExecute(ETraceFrameType FrameType) const;
+	bool ContextMenu_ShowFrameSeries_IsChecked(ETraceFrameType FrameType) const;
 
 	void ContextMenu_ShowFrameStats_Execute(ETraceFrameType FrameType, uint32 TimerId);
-	bool ContextMenu_ShowFrameStats_CanExecute(ETraceFrameType FrameType, uint32 TimerId);
-	bool ContextMenu_ShowFrameStats_IsChecked(ETraceFrameType FrameType, uint32 TimerId);
+	bool ContextMenu_ShowFrameStats_CanExecute(ETraceFrameType FrameType, uint32 TimerId) const;
+	bool ContextMenu_ShowFrameStats_IsChecked(ETraceFrameType FrameType, uint32 TimerId) const;
 
 	void ContextMenu_AutoZoom_Execute();
-	bool ContextMenu_AutoZoom_CanExecute();
-	bool ContextMenu_AutoZoom_IsChecked();
+	bool ContextMenu_AutoZoom_CanExecute() const;
+	bool ContextMenu_AutoZoom_IsChecked() const;
 	void AutoZoom();
 
 	void ContextMenu_ZoomTimingViewOnFrameSelection_Execute();
-	bool ContextMenu_ZoomTimingViewOnFrameSelection_CanExecute();
-	bool ContextMenu_ZoomTimingViewOnFrameSelection_IsChecked();
+	bool ContextMenu_ZoomTimingViewOnFrameSelection_CanExecute() const;
+	bool ContextMenu_ZoomTimingViewOnFrameSelection_IsChecked() const;
 
 	void ContextMenu_ScrollLogView_Execute();
-	bool ContextMenu_ScrollLogView_CanExecute();
+	bool ContextMenu_ScrollLogView_CanExecute() const;
 
 	/** Binds our UI commands to delegates. */
 	void BindCommands();
@@ -287,6 +284,21 @@ protected:
 	FDelegateHandle OnTrackVisibilityChangedHandle;
 	FDelegateHandle OnTrackAddedHandle;
 	FDelegateHandle OnTrackRemovedHandle;
+
+	//////////////////////////////////////////////////
+	// User Annotations
+
+	/** Weak reference to the user annotation store, for drawing indicators. */
+	TWeakPtr<FUserAnnotationStore> AnnotationStoreWeak;
+
+	/** Handle for the annotations-extender "store available" subscription. Unsubscribed in the
+	 *  destructor so we don't fire into a dead widget if the module outlives the tab. */
+	FDelegateHandle OnAnnotationStoreChangedHandle;
+
+	/** Refreshes AnnotationStoreWeak from the current session's store. Invoked on subscribe
+	 *  (catches the already-active session) and on the extender's broadcast (catches later
+	 *  session begin or store-sharing swaps). */
+	void RefreshAnnotationStore();
 
 	// Debug stats
 	int32 NumUpdatedFrames = 0;

@@ -93,7 +93,7 @@ public:
 	/**
 	 * A sink for the video data received once this connection has finished negotiating.
 	 */
-	UPROPERTY(EditDefaultsOnly, Category = "Properties", META = (DisplayName = "Pixel Streaming Video Consumer", AllowPrivateAccess = true))
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Properties", META = (DisplayName = "Pixel Streaming Video Consumer", AllowPrivateAccess = true))
 	TObjectPtr<UPixelStreaming2MediaTexture> VideoConsumer = nullptr;
 
 private:
@@ -117,7 +117,7 @@ private:
 
 public:
 	// Begin IPixelStreaming2AudioConsumer Callbacks
-	virtual void ConsumeRawPCM(const int16_t* AudioData, int InSampleRate, size_t NChannels, size_t NFrames) override;
+	virtual void ConsumeRawPCM(const int16_t* AudioData, int SampleRate, size_t NumChannels, size_t NumFrames) override;
 	virtual void OnAudioConsumerAdded() override;
 	virtual void OnAudioConsumerRemoved() override;
 	// End IPixelStreaming2AudioConsumer Callbacks
@@ -162,7 +162,7 @@ public:
 
 	// Begin IPixelStreaming2DataTrackObserver
 	virtual void OnDataTrackState(EpicRtcDataTrackInterface* DataTrack, const EpicRtcTrackState State) override;
-	virtual void OnDataTrackMessage(EpicRtcDataTrackInterface* DataTrack) override;
+	virtual void OnDataTrackMessage(EpicRtcDataTrackInterface* DataTrack, const EpicRtcDataFrame& DataFrame) override;
 	virtual void OnDataTrackError(EpicRtcDataTrackInterface* DataTrack, const EpicRtcErrorCode Error) override;
 	// End IPixelStreaming2DataTrackObserver
 

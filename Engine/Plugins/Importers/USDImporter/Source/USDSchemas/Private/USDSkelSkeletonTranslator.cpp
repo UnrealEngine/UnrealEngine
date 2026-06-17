@@ -20,6 +20,7 @@
 #include "USDMemory.h"
 #include "USDObjectUtils.h"
 #include "USDPrimConversion.h"
+#include "USDSetUtils.h"
 #include "USDSkeletalDataConversion.h"
 #include "USDTranslatorUtils.h"
 #include "USDTypesConversion.h"
@@ -179,11 +180,10 @@ namespace UsdSkelSkeletonTranslatorImpl
 
 				if (Material)
 				{
-					bool bNeedsRecompile = false;
-					Material->GetMaterial()->SetMaterialUsage(bNeedsRecompile, MATUSAGE_SkeletalMesh);
+					Material->SetMaterialUsage(MATUSAGE_SkeletalMesh);
 					if (bSkeletalMeshHasMorphTargets)
 					{
-						Material->GetMaterial()->SetMaterialUsage(bNeedsRecompile, MATUSAGE_MorphTargets);
+						Material->SetMaterialUsage(MATUSAGE_MorphTargets);
 					}
 				}
 
@@ -424,7 +424,7 @@ namespace UsdSkelSkeletonTranslatorImpl
 
 	bool LoadAllSkeletalData(
 		const pxr::UsdSkelBinding& InSkeletonBinding,
-		const pxr::UsdSkelCache& InSkelCache,
+		pxr::UsdSkelCache& InSkelCache,
 		TArray<FSkeletalMeshImportData>& OutLODIndexToSkeletalMeshImportData,
 		TArray<UsdUtils::FUsdPrimMaterialAssignmentInfo>& OutLODIndexToMaterialInfo,
 		FUsdCombinedPrimMetadata& LODMetadata,
@@ -491,7 +491,7 @@ namespace UsdSkelSkeletonTranslatorImpl
 
 		TMap<int32, FSkeletalMeshImportData> LODIndexToSkeletalMeshImportDataMap;
 		TMap<int32, UsdUtils::FUsdPrimMaterialAssignmentInfo> LODIndexToMaterialInfoMap;
-		TSet<FString> ProcessedLODParentPaths;
+		UsdUtils::FCaseSensitiveStringSet ProcessedLODParentPaths;
 
 		// Since we may need to switch variants to parse LODs, we could invalidate references to SkinningQuery objects, so we need
 		// to keep track of these by path and construct one whenever we need them
@@ -656,6 +656,7 @@ namespace UsdSkelSkeletonTranslatorImpl
 		}
 
 		// Repopulate the skeleton cache because flipping through LODs can invalidate some stuff like skeleton references
+		InSkelCache.Clear();
 		InSkelCache.Populate(pxr::UsdSkelRoot{Stage->GetPrimAtPath(SkelRootPrimPath)}, pxr::UsdTraverseInstanceProxies());
 
 		// Place the LODs in order as we can't have e.g. LOD0 and LOD2 without LOD1, and there's no reason downstream code needs to care about
@@ -793,7 +794,7 @@ namespace UsdSkelSkeletonTranslatorImpl
 			return true;
 		};
 
-		TSet<FString> ProcessedLODParentPaths;
+		UsdUtils::FCaseSensitiveStringSet ProcessedLODParentPaths;
 
 		// Because we combine all skinning target meshes into a single skeletal mesh, we'll have to reconstruct the combined
 		// material assignment info that this SkelRoot wants in order to compare with the existing assignments.
@@ -1347,6 +1348,7 @@ namespace UsdSkelSkeletonTranslatorImpl
 			bool bSuccess = false;
 
 			ClosestParentSkelRoot = pxr::UsdSkelRoot{UsdUtils::GetClosestParentSkelRoot(SkeletonPrim)};
+			SkelCache.Get().Clear();
 			if (ClosestParentSkelRoot.Get() && SkelCache.Get().Populate(ClosestParentSkelRoot.Get(), pxr::UsdTraverseInstanceProxies()))
 			{
 				bSuccess = UsdUtils::GetSkelQueries(
@@ -1394,6 +1396,7 @@ namespace UsdSkelSkeletonTranslatorImpl
 			}
 		}
 
+		InOutSkelCache.Clear();
 		InOutSkelCache.Populate(InSkelRootPrim, pxr::UsdTraverseInstanceProxies());
 		ensure(UsdUtils::GetSkelQueries(InSkelRootPrim, InSkeletonPrim, InOutSkelBinding, InOutSkeletonQuery, &InOutSkelCache));
 	}
@@ -2026,20 +2029,6 @@ void FUsdSkelSkeletonTranslator::UpdateComponents(USceneComponent* SceneComponen
 	{
 		PrimWithLiveLinkSchema = SkeletonPrim;
 	}
-	else if (UsdUtils::PrimHasSchema(ClosestSkelRootPrim, UnrealIdentifiers::LiveLinkAPI))
-	{
-		PrimWithLiveLinkSchema = ClosestSkelRootPrim;
-
-		// Commenting the usual deprecation macro so that we can find this with search and replace later
-		// UE_DEPRECATED(5.4, "schemas")
-		USD_LOG_USERWARNING(FText::Format(
-			LOCTEXT(
-				"DeprecatedSchemas",
-				"Placing integration schemas (Live Link, Control Rig, Groom Binding) on SkelRoot prims (like '{0}') has been deprecated on version 5.4 and will be unsupported in a future release. Please place your integration schemas directly on the Skeleton prims instead!"
-			),
-			FText::FromString(ClosestSkelRootPrim.GetPrimPath().GetString())
-		));
-	}
 	const bool bPrimHasLiveLinkSchema = static_cast<bool>(PrimWithLiveLinkSchema);
 
 	bool bPrimHasLiveLinkEnabled = bPrimHasLiveLinkSchema;
@@ -2188,24 +2177,9 @@ void FUsdSkelSkeletonTranslator::UpdateComponents(USceneComponent* SceneComponen
 	}
 
 	// If the prim has a GroomBinding schema, apply the target groom to its associated GroomComponent
+	if (UsdUtils::PrimHasSchema(SkeletonPrim, UnrealIdentifiers::GroomBindingAPI))
 	{
-		if (UsdUtils::PrimHasSchema(SkeletonPrim, UnrealIdentifiers::GroomBindingAPI))
-		{
-			UsdGroomTranslatorUtils::SetGroomFromPrim(SkeletonPrim, *Context->PrimLinkCache, SceneComponent);
-		}
-		else if (UsdUtils::PrimHasSchema(ClosestSkelRootPrim, UnrealIdentifiers::GroomBindingAPI))
-		{
-			// Commenting the usual deprecation macro so that we can find this with search and replace later
-			// UE_DEPRECATED(5.4, "schemas")
-			USD_LOG_USERWARNING(FText::Format(
-				LOCTEXT(
-					"DeprecatedSchemas",
-					"Placing integration schemas (Live Link, Control Rig, Groom Binding) on SkelRoot prims (like '{0}') has been deprecated on version 5.4 and will be unsupported in a future release. Please place your integration schemas directly on the Skeleton prims instead!"
-				),
-				FText::FromString(ClosestSkelRootPrim.GetPrimPath().GetString())
-			));
-			UsdGroomTranslatorUtils::SetGroomFromPrim(ClosestSkelRootPrim, *Context->PrimLinkCache, SceneComponent);
-		}
+		UsdGroomTranslatorUtils::SetGroomFromPrim(SkeletonPrim, *Context->PrimLinkCache, SceneComponent);
 	}
 #endif	  // WITH_EDITOR
 }

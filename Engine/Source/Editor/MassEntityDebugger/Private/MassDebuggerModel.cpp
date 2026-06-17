@@ -21,6 +21,8 @@
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonWriter.h"
 #include "Dom/JsonObject.h"
+#include "Misc/PackageName.h"
+#include "UObject/CoreRedirects.h"
 
 #define LOCTEXT_NAMESPACE "SMassDebugger"
 
@@ -38,17 +40,17 @@ namespace UE::Mass::Debugger::Private
 
 		check(TotalLength > 0);
 
-		return float(BitSetDistance(A.Composition.GetFragments(), B.Composition.GetFragments())
-			+ BitSetDistance(A.Composition.GetTags(), B.Composition.GetTags())
-			+ BitSetDistance(A.Composition.GetChunkFragments(), B.Composition.GetChunkFragments())
-			+ BitSetDistance(A.Composition.GetSharedFragments(), B.Composition.GetSharedFragments())) 
+		return float(BitSetDistance(A.Composition.GetElementsBitSet(), B.Composition.GetElementsBitSet())) 
 			/ TotalLength;
 	}
 
 	void MakeDisplayName(const FString& InName, FString& OutDisplayName)
 	{
 		OutDisplayName = InName;
-		if (GET_MASSDEBUGGER_CONFIG_VALUE(bStripMassPrefix) == false)
+
+		const UMassDebuggerSettings* DebuggerSettings = GetDefault<UMassDebuggerSettings>();
+		check(DebuggerSettings);
+		if (DebuggerSettings->bStripMassPrefix == false)
 		{
 			return;
 		}
@@ -254,6 +256,7 @@ FMassDebuggerArchetypeData::FMassDebuggerArchetypeData(const FMassArchetypeHandl
 #if WITH_MASSENTITY_DEBUG
 	Handle = ArchetypeHandle;
 	Composition = FMassDebugger::GetArchetypeComposition(ArchetypeHandle);
+	SparseElementsBitset = FMassDebugger::GetArchetypeSparseElementsBitset(ArchetypeHandle);
 
 	// @todo should ensure we're using same hashing as the EntityManager here
 	CompositionHash = Composition.CalculateHash();
@@ -275,9 +278,9 @@ FMassDebuggerArchetypeData::FMassDebuggerArchetypeData(const FMassArchetypeHandl
 		PrimaryDebugName = HashAsString;
 
 		// Use first fragment as name
-		if (FMassFragmentBitSet::FIndexIterator It = Composition.GetFragments().GetIndexIterator())
+		if (FMassFragmentBitSet::FIndexIterator It = Composition.DebugGetFragments().GetIndexIterator())
 		{
-			const FName FirstStructName = Composition.GetFragments().DebugGetStructTypeName(*It);
+			const FName FirstStructName = Composition.DebugGetFragments().DebugGetStructTypeName(*It);
 			TStringBuilder<256> StringBuilder;
 			StringBuilder.Append(FirstStructName.ToString());
 			StringBuilder.Append(TEXT("..."));
@@ -1758,7 +1761,7 @@ namespace UE::MassDebugger
 
 		for (const TSharedPtr<FMassDebuggerFragmentData>& TagData : DebuggerModel.CachedTagData)
 		{
-			const UScriptStruct& StructType = *TagData->Fragment.Get();
+			const UScriptStruct* StructType = TagData->Fragment.Get();
 			EMassFragmentPresence Presence = EMassFragmentPresence::All;
 
 			if (AllTags.Contains(StructType))
@@ -1783,7 +1786,7 @@ namespace UE::MassDebugger
 			}
 
 			TSharedPtr<FFragmentEntry> Entry = MakeShared<FFragmentEntry>();
-			Entry->StructType = &StructType;
+			Entry->StructType = StructType;
 			Entry->Presence = Presence;
 			TagRequirements.Add(Entry);
 		}
@@ -1840,25 +1843,63 @@ namespace UE::MassDebugger
 		{
 			return false;
 		}
-		const FString StructPath = JsonObject->GetStringField(TEXT("StructType"));
-		if (!StructPath.IsEmpty())
+		FString StructPath = JsonObject->GetStringField(TEXT("StructType"));
+		if (StructPath.IsEmpty())
 		{
-			UScriptStruct* Found = FindObject<UScriptStruct>(nullptr, *StructPath);
-			StructType = Found;
+			return false;
 		}
-		else
+
+		// Honor struct redirects so JSON authored against an older struct path (e.g. before a USTRUCT
+		// was moved between modules) still resolves. FindObject/LoadObject only consult Type_Package
+		// redirects internally; Type_Struct must be applied explicitly here. Mirrors the pattern in
+		// FInstancedStruct::ImportTextItem.
 		{
-			StructType = nullptr;
+			const FCoreRedirectObjectName OldName(StructPath);
+			const FCoreRedirectObjectName NewName = FCoreRedirects::GetRedirectedName(
+				ECoreRedirectFlags::Type_Struct, OldName, ECoreRedirectMatchFlags::AllowPartialMatch);
+			if (OldName != NewName)
+			{
+				StructPath = NewName.ToString();
+			}
+		}
+
+		// Validate before LoadObject to suppress the warning it emits internally on malformed paths
+		// (clipboard JSON can carry arbitrary strings).
+		if (!FPackageName::IsValidObjectPath(StructPath))
+		{
+			UE_LOGF(LogMass, Warning, "Mass Debugger: invalid struct path '%ls' - entry skipped.", *StructPath);
+			return false;
+		}
+
+		// LoadObject (rather than FindObject) so the new struct's module is loaded if it isn't already
+		// — important when a redirect points to a package the editor session hasn't touched yet.
+		UScriptStruct* const Found = LoadObject<UScriptStruct>(nullptr, *StructPath);
+		if (Found == nullptr)
+		{
+			UE_LOGF(LogMass, Warning, "Mass Debugger: cannot resolve struct type '%ls' - entry skipped.", *StructPath);
+			return false;
 		}
 
 		const FString AccessStr = JsonObject->GetStringField(TEXT("AccessMode"));
 		UEnum* AccessEnum = StaticEnum<EMassFragmentAccess>();
-		int64 AccessVal = AccessEnum->GetValueByNameString(AccessStr);
-		AccessMode = (EMassFragmentAccess)AccessVal;
+		const int64 AccessVal = AccessEnum->GetValueByNameString(AccessStr);
+		if (AccessVal == INDEX_NONE)
+		{
+			UE_LOGF(LogMass, Warning, "Mass Debugger: cannot resolve AccessMode '%ls' for type '%ls' - entry skipped.", *AccessStr, *StructPath);
+			return false;
+		}
 
 		const FString PresenceStr = JsonObject->GetStringField(TEXT("Presence"));
 		UEnum* PresenceEnum = StaticEnum<EMassFragmentPresence>();
-		int64 PresenceVal = PresenceEnum->GetValueByNameString(PresenceStr);
+		const int64 PresenceVal = PresenceEnum->GetValueByNameString(PresenceStr);
+		if (PresenceVal == INDEX_NONE)
+		{
+			UE_LOGF(LogMass, Warning, "Mass Debugger: cannot resolve Presence '%ls' for type '%ls' - entry skipped.", *PresenceStr, *StructPath);
+			return false;
+		}
+
+		StructType = Found;
+		AccessMode = (EMassFragmentAccess)AccessVal;
 		Presence = (EMassFragmentPresence)PresenceVal;
 
 		return true;
@@ -1884,17 +1925,31 @@ namespace UE::MassDebugger
 
 		TArray<TSharedPtr<FJsonValue>> JsonFragments;
 		JsonFragments.Reserve(FragmentRequirements.Num());
-		for (auto& Entry : FragmentRequirements)
+		for (const TSharedPtr<FFragmentEntry>& Entry : FragmentRequirements)
 		{
-			JsonFragments.Add(MakeShared<FJsonValueObject>(Entry->SerializeToJson()));
+			if (!Entry.IsValid())
+			{
+				continue;
+			}
+			if (TSharedPtr<FJsonObject> EntryJson = Entry->SerializeToJson())
+			{
+				JsonFragments.Add(MakeShared<FJsonValueObject>(MoveTemp(EntryJson)));
+			}
 		}
 		JsonObject->SetArrayField(TEXT("FragmentRequirements"), MoveTemp(JsonFragments));
 
 		TArray<TSharedPtr<FJsonValue>> JsonTags;
 		JsonTags.Reserve(TagRequirements.Num());
-		for (auto& Entry : TagRequirements)
+		for (const TSharedPtr<FFragmentEntry>& Entry : TagRequirements)
 		{
-			JsonTags.Add(MakeShared<FJsonValueObject>(Entry->SerializeToJson()));
+			if (!Entry.IsValid())
+			{
+				continue;
+			}
+			if (TSharedPtr<FJsonObject> EntryJson = Entry->SerializeToJson())
+			{
+				JsonTags.Add(MakeShared<FJsonValueObject>(MoveTemp(EntryJson)));
+			}
 		}
 		JsonObject->SetArrayField(TEXT("TagRequirements"), MoveTemp(JsonTags));
 
@@ -1924,7 +1979,8 @@ namespace UE::MassDebugger
 					TSharedPtr<FFragmentEntry> Entry = MakeShared<FFragmentEntry>();
 					if (!Entry->DeserializeFromJson(Obj))
 					{
-						return false;
+						// Skip individual unresolvable entries so the rest of the query still loads.
+						continue;
 					}
 					Entry->bShowAccessMode = true;
 					FragmentRequirements.Add(MoveTemp(Entry));
@@ -1943,7 +1999,7 @@ namespace UE::MassDebugger
 					TSharedPtr<FFragmentEntry> Entry = MakeShared<FFragmentEntry>();
 					if (!Entry->DeserializeFromJson(Obj))
 					{
-						return false;
+						continue;
 					}
 					Entry->bShowAccessMode = false;
 					TagRequirements.Add(MoveTemp(Entry));

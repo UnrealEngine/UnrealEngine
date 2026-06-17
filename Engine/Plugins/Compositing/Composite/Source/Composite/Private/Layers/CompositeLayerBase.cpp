@@ -3,30 +3,39 @@
 #include "Layers/CompositeLayerBase.h"
 
 #include "CompositeActor.h"
-#include "CompositeRenderTargetPool.h"
+#include "Components/PrimitiveComponent.h"
+#include "Components/SceneCaptureComponent2D.h"
+#include "UObject/FortniteMainBranchObjectVersion.h"
 
 UCompositeLayerBase::UCompositeLayerBase(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
-	// Ensure instances are always transactional
-	if (!HasAnyFlags(RF_ClassDefaultObject))
-	{
-		SetFlags(RF_Transactional);
-	}
-
-#if WITH_EDITOR
-	Name = GetClass()->GetName();
-	
-	const int32 NameNumber = GetFName().GetNumber();
-	if (NameNumber > 1)
-	{
-		Name.AppendInt(NameNumber);
-	}
-#endif
+	// Marked RF_Transactional if non-CDO in parent UCompositePassBase
 }
 
 UCompositeLayerBase::~UCompositeLayerBase() = default;
 
+void UCompositeLayerBase::PostLoad()
+{
+	Super::PostLoad();
+
+#if WITH_EDITORONLY_DATA
+	const bool bDeprecatedNameMigration = GetLinkerCustomVersion(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::Composite_LayerNameDeprecation;
+
+	if (bDeprecatedNameMigration && !Name_DEPRECATED.IsEmpty() && (DisplayName.IsEmpty() || DisplayName == GetClass()->GetName()))
+	{
+		DisplayName = Name_DEPRECATED;
+	}
+#endif
+}
+
+void UCompositeLayerBase::BeginDestroy()
+{
+	Super::BeginDestroy();
+
+	constexpr bool bEnabled = false;
+	RegisterEndOfFrameUpdate(bEnabled);
+}
 
 #if WITH_EDITOR
 bool UCompositeLayerBase::CanEditChange(const FProperty* InProperty) const
@@ -67,17 +76,65 @@ void UCompositeLayerBase::PostEditChangeProperty(FPropertyChangedEvent& Property
 }
 #endif //WITH_EDITOR
 
-bool UCompositeLayerBase::IsEnabled() const
+FCompositeCorePassProxy* UCompositeLayerBase::GetProxy(
+	const UE::CompositeCore::FPassInputDecl& /*InputDecl*/,
+	FCompositeTraversalContext& /*InContext*/,
+	FSceneRenderingBulkObjectAllocator& /*InFrameAllocator*/) const
 {
-	return bIsEnabled;
+	return nullptr;
 }
 
-void UCompositeLayerBase::SetEnabled(bool bInEnabled)
+void UCompositeLayerBase::UpdateSceneCaptureComponents(USceneCaptureComponent2D& SceneCaptureComponent, TArrayView<TSoftObjectPtr<AActor>> InActors)
 {
-	bIsEnabled = bInEnabled;
+	auto UpdateComponentsFn = [InActors](TArray<TWeakObjectPtr<UPrimitiveComponent>>& InComponents) -> void
+		{
+			InComponents.Reset(InActors.Num());
+
+			for (const TSoftObjectPtr<AActor>& SoftActor : InActors)
+			{
+				if (const AActor* Actor = SoftActor.Get())
+				{
+					for (UActorComponent* Component : Actor->GetComponents())
+					{
+						if (UPrimitiveComponent* PrimitiveComponent = Cast<UPrimitiveComponent>(Component))
+						{
+							InComponents.Add(PrimitiveComponent);
+						}
+					}
+				}
+			}
+		};
+	
+	if (SceneCaptureComponent.PrimitiveRenderMode == ESceneCapturePrimitiveRenderMode::PRM_UseShowOnlyList)
+	{
+		UpdateComponentsFn(SceneCaptureComponent.ShowOnlyComponents);
+	}
+	else
+	{
+		UpdateComponentsFn(SceneCaptureComponent.HiddenComponents);
+	}
 }
 
-void UCompositeLayerBase::AddChildPasses(UE::CompositeCore::FPassInputDecl& InBasePassInput, FTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator, TArrayView<const TObjectPtr<UCompositePassBase>> InPasses) const
+void UCompositeLayerBase::RegisterEndOfFrameUpdate(bool bInEnabled)
+{
+	if (bInEnabled)
+	{
+		if (!OnWorldPreSendAllEndOfFrameUpdatesHandle.IsValid())
+		{
+			OnWorldPreSendAllEndOfFrameUpdatesHandle = FWorldDelegates::OnWorldPreSendAllEndOfFrameUpdates.AddUObject(this, &UCompositeLayerBase::ConditionalOnEndOfFrameUpdate);
+		}
+	}
+	else
+	{
+		if (OnWorldPreSendAllEndOfFrameUpdatesHandle.IsValid())
+		{
+			FWorldDelegates::OnWorldPreSendAllEndOfFrameUpdates.Remove(OnWorldPreSendAllEndOfFrameUpdatesHandle);
+			OnWorldPreSendAllEndOfFrameUpdatesHandle.Reset();
+		}
+	}
+}
+
+void UCompositeLayerBase::AddChildPasses(UE::CompositeCore::FPassInputDecl& InBasePassInput, FCompositeTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator, TArrayView<const TObjectPtr<UCompositePassBase>> InPasses) const
 {
 	// Iterate backwards so that lower passes in the UI are executed first
 	// TODO: Flip back once we have UI customization displaying passes in the correct bottom-up order
@@ -85,81 +142,52 @@ void UCompositeLayerBase::AddChildPasses(UE::CompositeCore::FPassInputDecl& InBa
 	{
 		const TObjectPtr<UCompositePassBase>& SubPass = InPasses[PassIndex];
 
-		if (IsValid(SubPass) && SubPass->IsActive())
+		if (IsValid(SubPass) && SubPass->GetIsActive())
 		{
-			FCompositeCorePassProxy* ChildPassProxy;
-			if (SubPass->GetProxy(InBasePassInput, InFrameAllocator, ChildPassProxy))
+			FCompositeCorePassProxy* ChildPassProxy = SubPass->GetProxy(InBasePassInput, InContext, InFrameAllocator);
+			if (ChildPassProxy != nullptr)
 			{
 				// Next pass should receive the output of the current child pass.
 				InBasePassInput.Set<const FCompositeCorePassProxy*>(ChildPassProxy);
-
-				if (SubPass->NeedsSceneTextures())
-				{
-					InContext.bNeedsSceneTextures = true;
-				}
 			}
 		}
 	}
 }
 
-const FIntPoint UCompositeLayerBase::GetRenderResolution() const
-{
-	const ACompositeActor* CompositeActor = GetTypedOuter<ACompositeActor>();
-	
-	if (IsValid(CompositeActor))
-	{
-		return CompositeActor->RenderResolution;
-	}
-
-	return FCompositeRenderTargetPool::DefaultSize;
-}
-
-ECompositeCoreMergeOp UCompositeLayerBase::GetMergeOperation(const FTraversalContext& InContext) const
+ECompositeCoreMergeOp UCompositeLayerBase::GetMergeOperation(const FCompositeTraversalContext& InContext) const
 {
 	return InContext.bIsSolo ? ECompositeCoreMergeOp::None : Operation;
 }
 
-UE::CompositeCore::FPassInputDecl UCompositeLayerBase::GetDefaultSecondInput(const FTraversalContext& InContext) const
+UE::CompositeCore::FPassInputDecl UCompositeLayerBase::GetDefaultSecondInput(const FCompositeTraversalContext& InContext) const
 {
 	using namespace UE::CompositeCore;
-
-	UE::CompositeCore::FPassInputDecl InputDecl;
 
 	if (InContext.bIsFirstPass)
 	{
 		// Force an empty previous texture on the first pass
-		FPassExternalResourceDesc Desc1;
-		Desc1.Id = BUILT_IN_EMPTY_ID;
-		InputDecl.Set<FPassExternalResourceDesc>(Desc1);
+		return MakeExternalInput(ResourceId::BuiltInEmpty);
 	}
 	else
 	{
-		InputDecl.Set<FPassInternalResourceDesc>({});
+		return MakeInternalInput();
 	}
-
-	return InputDecl;
 }
 
-UE::CompositeCore::ResourceId UCompositeLayerBase::FTraversalContext::FindOrCreateExternalTexture(TWeakObjectPtr<UTexture> InTexture, UE::CompositeCore::FResourceMetadata InMetadata)
+void UCompositeLayerBase::ConditionalOnEndOfFrameUpdate(UWorld* InWorld)
 {
-	int32 TextureIndex = ExternalTextures.IndexOfByPredicate([&InTexture, &InMetadata](const UE::CompositeCore::FExternalTexture& InExternalTexture)
-		{
-			return (InExternalTexture.Texture.Get() == InTexture.Get()) && (InExternalTexture.Metadata == InMetadata);
-		}
-	);
-
-	if (TextureIndex == INDEX_NONE)
+	/**
+	 * Only call the virtual end-of-frame method if our layer hasn't been disabled or removed.
+	 * This is simpler than unregistering and re-registering if the removal is undone.
+	*/
+	if (GetIsEnabled())
 	{
-		ExternalTextures.Add(UE::CompositeCore::FExternalTexture{ MoveTemp(InTexture), MoveTemp(InMetadata) });
-		
-		TextureIndex = ExternalTextures.Num() - 1;
+		ACompositeActor* CompositeActor = GetTypedOuter<ACompositeActor>();
+
+		if (IsValid(CompositeActor) && CompositeActor->GetCompositeLayers().Contains(this))
+		{
+			OnEndOfFrameUpdate(InWorld);
+		}
 	}
-
-	return UE::CompositeCore::EXTERNAL_RANGE_START_ID + TextureIndex;
-}
-
-const TArray<UE::CompositeCore::FExternalTexture>& UCompositeLayerBase::FTraversalContext::GetExternalTextures() const
-{
-	return ExternalTextures;
 }
 

@@ -20,7 +20,6 @@ public class RivermaxCore : ModuleRules
 
 		PrivateDependencyModuleNames.AddRange(
 			new string[] {
-				"D3D12RHI",
 				"Engine",
 				"Networking",
 				"RenderCore",
@@ -43,6 +42,8 @@ public class RivermaxCore : ModuleRules
 
 		if (Target.Platform.IsInGroup(UnrealPlatformGroup.Windows))
 		{
+			//CUDA/GPU-direct are Windows-only for now
+			PrivateDependencyModuleNames.Add("D3D12RHI");
 			AddEngineThirdPartyPrivateStaticDependencies(Target, "CUDA", "DX12");
 		}
 

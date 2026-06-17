@@ -8,7 +8,6 @@
 
 #include "Render/Viewport/DisplayClusterViewport.h"
 #include "Render/Viewport/DisplayClusterViewportManager.h"
-#include "Render/Viewport/DisplayClusterViewportStrings.h"
 #include "Render/Viewport/RenderFrame/DisplayClusterRenderFrameSettings.h"
 
 #include "DisplayClusterRootActor.h"
@@ -17,34 +16,43 @@
 #include "Misc/DisplayClusterLog.h"
 #include "Misc/Parse.h"
 
-///////////////////////////////////////////////////////////////////
-// FDisplayClusterViewportConfiguration_Tile
-///////////////////////////////////////////////////////////////////
+/**
+ * Iterate over tile source viewports that are ready to split.
+ *
+ * @param Configuration Viewport configuration.
+ * @param Pred          Callable invoked as Pred(Viewport, TilePosition) for each matching viewport.
+ */
 template <typename Predicate>
-void FDisplayClusterViewportConfiguration_Tile::ForEachTileViewport(Predicate Pred) const
+void ForEachReadyToSplitTileSourceViewport(const FDisplayClusterViewportConfiguration& Configuration, Predicate Pred)
 {
 	if (FDisplayClusterViewportManager* ViewportManager = Configuration.GetViewportManagerImpl())
-{
-	for (const TSharedPtr<FDisplayClusterViewport, ESPMode::ThreadSafe>& ViewportIt : ViewportManager->ImplGetCurrentRenderFrameViewports())
 	{
-		if (ViewportIt.IsValid() && ViewportIt->GetRenderSettings().TileSettings.GetType() == EDisplayClusterViewportTileType::Source)
+		for (const TSharedPtr<FDisplayClusterViewport, ESPMode::ThreadSafe>& ViewportIt : ViewportManager->ImplGetCurrentRenderFrameViewports())
 		{
-			const FIntPoint& TileSize = ViewportIt->GetRenderSettings().TileSettings.GetSize();
+			if (ViewportIt.IsValid() && ViewportIt->GetRenderSettings().TileSettings.GetType() == EDisplayClusterViewportTileType::Source)
+			{
+				// Check if the viewport can be split into tiles.
+				if (!ViewportIt->CanSplitIntoTiles())
+				{
+					continue;
+				}
+
+				const FIntPoint& TileSize = ViewportIt->GetRenderSettings().TileSettings.GetSize();
 
 				// Iterate over all tile viewports
-			for (int32 PosX = 0; PosX < TileSize.X; PosX++)
-			{
-				for (int32 PosY = 0; PosY < TileSize.Y; PosY++)
+				for (int32 PosX = 0; PosX < TileSize.X; PosX++)
 				{
+					for (int32 PosY = 0; PosY < TileSize.Y; PosY++)
+					{
 						::Invoke(Pred, *ViewportIt, FIntPoint(PosX, PosY));
+					}
 				}
 			}
 		}
 	}
-	}
 	else
 	{
-		UE_LOG(LogDisplayClusterViewport, Warning, TEXT("Tile:ForEachTileViewport - ViewportManager not found. "));
+		UE_LOGF(LogDisplayClusterViewport, Warning, "ForEachReadyToSplitTileSourceViewport() - ViewportManager not found. ");
 	}
 }
 
@@ -52,7 +60,7 @@ void FDisplayClusterViewportConfiguration_Tile::Update()
 {
 	ImplBeginReallocateViewports();
 
-	ForEachTileViewport([](FDisplayClusterViewport& InSourceViewport, const FIntPoint& InTilePos)
+	ForEachReadyToSplitTileSourceViewport(Configuration, [](FDisplayClusterViewport& InSourceViewport, const FIntPoint& InTilePos)
 	{
 		// Split the source viewports into multiple tiles.
 		FDisplayClusterViewportConfigurationHelpers_Tile::GetOrCreateTileViewport(InSourceViewport, InTilePos);
@@ -75,7 +83,7 @@ void FDisplayClusterViewportConfiguration_Tile::ImplBeginReallocateViewports() c
 	}
 	else
 	{
-		UE_LOG(LogDisplayClusterViewport, Warning, TEXT("Tile:BeginReallocate - ViewportManager not found. "));
+		UE_LOGF(LogDisplayClusterViewport, Warning, "Tile:BeginReallocate - ViewportManager not found. ");
 	}
 }
 
@@ -107,6 +115,6 @@ void FDisplayClusterViewportConfiguration_Tile::ImplFinishReallocateViewports() 
 	}
 	else
 	{
-		UE_LOG(LogDisplayClusterViewport, Warning, TEXT("Tile:FinishReallocate - ViewportManager not found. "));
+		UE_LOGF(LogDisplayClusterViewport, Warning, "Tile:FinishReallocate - ViewportManager not found. ");
 	}
 }

@@ -2,6 +2,7 @@
 
 #include "InterchangeInstancedFoliageTypeFactory.h"
 
+#include "Engine/StaticMesh.h"
 #include "FoliageType_InstancedStaticMesh.h"
 #include "InterchangeSourceData.h"
 #include "InterchangeStaticMeshFactoryNode.h"

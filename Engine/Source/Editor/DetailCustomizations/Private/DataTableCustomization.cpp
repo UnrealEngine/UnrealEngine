@@ -3,6 +3,7 @@
 #include "DataTableCustomization.h"
 
 #include "AssetRegistry/AssetData.h"
+#include "Components/WrapBox.h"
 #include "Containers/Map.h"
 #include "DataTableEditorUtils.h"
 #include "Delegates/Delegate.h"
@@ -23,6 +24,7 @@
 #include "Templates/Casts.h"
 #include "UObject/Class.h"
 #include "UObject/Object.h"
+#include "UObject/PropertyAccessUtil.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/Text/STextBlock.h"
 
@@ -41,16 +43,46 @@ void FDataTableCustomizationLayout::CustomizeHeader(TSharedRef<class IPropertyHa
 		RowFilterStruct = UClass::TryFindTypeSlow<UScriptStruct>(RowType);
 	}
 
+	if (StructPropertyHandle->HasMetaData(TEXT("RowPreviewProperty")))
+	{
+		RowPreviewPropertyName = FName(*StructPropertyHandle->GetMetaData(TEXT("RowPreviewProperty")));
+	}
+	else
+	{
+		RowPreviewPropertyName = NAME_None;
+	}
+
 	FSimpleDelegate OnDataTableChangedDelegate = FSimpleDelegate::CreateSP(this, &FDataTableCustomizationLayout::OnDataTableChanged);
 	StructPropertyHandle->SetOnPropertyValueChanged(OnDataTableChangedDelegate);
+}
 	
-	HeaderRow
-	.NameContent()
-	[
-		InStructPropertyHandle->CreatePropertyNameWidget()
-	];
+FText FDataTableCustomizationLayout::GetPreviewText() const
+{
+	UDataTable *CurrentDataTable = nullptr;
+	FName CurrentRowName;
+	if (!RowPreviewPropertyName.IsNone() && GetCurrentValue(CurrentDataTable, CurrentRowName) && CurrentDataTable)
+	{
+		FProperty* DataTableRowProperty = PropertyAccessUtil::FindPropertyByName(RowPreviewPropertyName, CurrentDataTable->GetRowStruct());
+		uint8* DataTableRow = CurrentDataTable->FindRowUnchecked(CurrentRowName);
 
-	FDataTableEditorUtils::AddSearchForReferencesContextMenu(HeaderRow, FExecuteAction::CreateSP(this, &FDataTableCustomizationLayout::OnSearchForReferences));
+		if (DataTableRowProperty && DataTableRow)
+		{
+			uint8* RowData = DataTableRowProperty->ContainerPtrToValuePtr<uint8>(DataTableRow, 0);
+
+			FString PreviewValue;
+			DataTableRowProperty->ExportText_Direct(
+				PreviewValue,
+				RowData,
+				RowData,
+				nullptr,
+				PPF_PropertyWindow | PPF_Delimited | PPF_SimpleObjectText
+			);
+
+			return FText::FromString(FString::Printf(TEXT("%s = %s"), *RowPreviewPropertyName.ToString(), *PreviewValue));
+		}
+	}
+
+	return FText::GetEmpty();
 }
 
 void FDataTableCustomizationLayout::CustomizeChildren(TSharedRef<class IPropertyHandle> InStructPropertyHandle, class IDetailChildrenBuilder& StructBuilder, IPropertyTypeCustomizationUtils& StructCustomizationUtils)
@@ -66,43 +98,64 @@ void FDataTableCustomizationLayout::CustomizeChildren(TSharedRef<class IProperty
 		FSimpleDelegate OnDataTableChangedDelegate = FSimpleDelegate::CreateSP(this, &FDataTableCustomizationLayout::OnDataTableChanged);
 		DataTablePropertyHandle->SetOnPropertyValueChanged(OnDataTableChangedDelegate);
 
-		/** Construct a asset picker widget with a custom filter */
-		StructBuilder.AddCustomRow(LOCTEXT("DataTable_TableName", "Data Table"))
-			.RowTag(PropertyName)
-			.NameContent()
-			[
-				SNew(STextBlock)
-				.Text(LOCTEXT("DataTable_TableName", "Data Table"))
-				.Font(StructCustomizationUtils.GetRegularFont())
-			]
-			.ValueContent()
-			.MaxDesiredWidth(0.0f) // don't constrain the combo button width
-			[
-				SNew(SObjectPropertyEntryBox)
-				.PropertyHandle(DataTablePropertyHandle)
-				.AllowedClass(UDataTable::StaticClass())
-				.OnShouldFilterAsset(this, &FDataTableCustomizationLayout::ShouldFilterAsset)
-			];
-
 		FPropertyComboBoxArgs ComboArgs(RowNamePropertyHandle, 
 			FOnGetPropertyComboBoxStrings::CreateSP(this, &FDataTableCustomizationLayout::OnGetRowStrings), 
 			FOnGetPropertyComboBoxValue::CreateSP(this, &FDataTableCustomizationLayout::OnGetRowValueString));
 		ComboArgs.ShowSearchForItemCount = 1;
 
-		/** Construct a combo box widget to select from a list of valid options */
-		StructBuilder.AddCustomRow(LOCTEXT("DataTable_RowName", "Row Name"))
-			.RowTag(PropertyName)
+		FUIAction CopyAction;
+		FUIAction PasteAction;
+		InStructPropertyHandle->CreateDefaultPropertyCopyPasteActions(CopyAction, PasteAction);
+
+		FDetailWidgetRow& InlineRow = StructBuilder.AddCustomRow(LOCTEXT("DataTableRowHandle", "Data Table Row Handle"))
+			.CopyAction(CopyAction)
+			.PasteAction(PasteAction)
 			.NameContent()
 			[
-				SNew(STextBlock)
-				.Text(LOCTEXT("DataTable_RowName", "Row Name"))
-				.Font(StructCustomizationUtils.GetRegularFont())
+				InStructPropertyHandle->CreatePropertyNameWidget()
 			]
 			.ValueContent()
-			.MaxDesiredWidth(0.0f) // don't constrain the combo button width
+			.MinDesiredWidth(800.f)
 			[
-				PropertyCustomizationHelpers::MakePropertyComboBox(ComboArgs)
-			];
+				SNew(SWrapBox)
+				.UseAllottedSize(true)
+				.Orientation(Orient_Horizontal)
+				.HAlign(HAlign_Fill)
+				+ SWrapBox::Slot()
+					[
+						SNew(SObjectPropertyEntryBox)
+						.PropertyHandle(DataTablePropertyHandle)
+						.AllowedClass(UDataTable::StaticClass())
+						.OnShouldFilterAsset(this, &FDataTableCustomizationLayout::ShouldFilterAsset)
+					]
+				+ SWrapBox::Slot()
+					[
+						PropertyCustomizationHelpers::MakePropertyComboBox(ComboArgs)
+					]			
+				+ SWrapBox::Slot()
+					.Padding(8, 0)
+					[
+						SNew(STextBlock)
+							.Visibility_Lambda([this]() { return RowPreviewPropertyName.IsNone() ? EVisibility::Hidden : EVisibility::Visible; })
+							.Text(this, &FDataTableCustomizationLayout::GetPreviewText)
+					]
+			]
+			.OverrideResetToDefault(FResetToDefaultOverride::Create(
+				TAttribute<bool>::CreateLambda([InStructPropertyHandle]() -> bool
+				{
+					return InStructPropertyHandle->IsValidHandle() && InStructPropertyHandle->DiffersFromDefault();
+				}),
+				FSimpleDelegate::CreateLambda([InStructPropertyHandle]()
+				{
+					if (InStructPropertyHandle->IsValidHandle())
+					{
+						InStructPropertyHandle->ResetToDefault();
+					}
+				})
+			)
+		);
+
+		FDataTableEditorUtils::AddSearchForReferencesContextMenu(InlineRow, FExecuteAction::CreateSP(this, &FDataTableCustomizationLayout::OnSearchForReferences));				
 	}
 }
 

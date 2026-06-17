@@ -196,6 +196,10 @@ class ULandscapeSplineControlPoint : public UObject
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Collision, meta = (ShowOnlyInnerProperties))
 	FBodyInstance BodyInstance;
 
+	/** Custom HLOD layer to use for this spline control point. Only relevant when using World Partition with spline partitioning. */
+	UPROPERTY(EditAnywhere, Category = HLOD, AdvancedDisplay)
+	TObjectPtr<UHLODLayer> HLODLayerOverrideForSplinePartitioning;
+
 protected:
 	UPROPERTY(Transient)
 	uint32 bSelected : 1;
@@ -284,6 +288,7 @@ public:
 	virtual void PostDuplicate(bool bDuplicateForPIE) override;
 	virtual void PostEditImport() override;
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	virtual bool IsCapturingAsRootObjectForTransaction() const override { return true; }
 	//~ End UObject Interface
 #endif // WITH_EDITOR
 

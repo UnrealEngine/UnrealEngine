@@ -11,7 +11,7 @@ bool FSVGParser_FastXml::Parse(bool bInTryToImportWithError /* = true */)
 {
 	if (SVGString.IsEmpty())
 	{
-		UE_LOG(SVGImporterEditorLog, Warning, TEXT("Trying to parse empty SVG string."));
+		UE_LOGF(SVGImporterEditorLog, Warning, "Trying to parse empty SVG string.");
 		return false;
 	}
 	

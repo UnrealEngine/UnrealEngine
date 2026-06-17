@@ -86,7 +86,7 @@ void UNearestNeighborAnimStream::Init(USkeleton* InSkeleton)
 {
 	if (!InSkeleton)
 	{
-		UE_LOG(LogNearestNeighborModel, Error, TEXT("Skeleton is None when initializing NearestNeighborAnimStream"));
+		UE_LOGF(LogNearestNeighborModel, Error, "Skeleton is None when initializing NearestNeighborAnimStream");
 		return;
 	}
 	Skeleton = InSkeleton;
@@ -142,7 +142,7 @@ bool UNearestNeighborAnimStream::AppendFrames(const UAnimSequence* Anim, TArray<
 		TArray<FTransform> BoneTransforms = AnimEval.GetBoneTransforms(Anim, Frame);
 		if (BoneTransforms.IsEmpty()) // Frame not found
 		{
-			UE_LOG(LogNearestNeighborModel, Error, TEXT("Frame %d not found in AnimSequence"), Frame);
+			UE_LOGF(LogNearestNeighborModel, Error, "Frame %d not found in AnimSequence", Frame);
 			return false;
 		}
 		check (BoneTransforms.Num() == NumBones);
@@ -205,7 +205,7 @@ void UNearestNeighborGeometryCacheStream::Init(const UGeometryCache* InTemplateC
 {
 	if (!InTemplateCache)
 	{
-		UE_LOG(LogNearestNeighborModel, Error, TEXT("TemplateCache is None when initializing NearestNeighborGeometryCacheStream"));
+		UE_LOGF(LogNearestNeighborModel, Error, "TemplateCache is None when initializing NearestNeighborGeometryCacheStream");
 		return;
 	}
 	TemplateCache = InTemplateCache;
@@ -217,7 +217,7 @@ void UNearestNeighborGeometryCacheStream::Init(const UGeometryCache* InTemplateC
 		const int32 NumVertices = UE::NearestNeighborModel::Private::GetNumVertices(*Track);
 		if (NumVertices == 0)
 		{
-			UE_LOG(LogNearestNeighborModel, Warning, TEXT("Track %d has no vertices"), TrackIndex);
+			UE_LOGF(LogNearestNeighborModel, Warning, "Track %d has no vertices", TrackIndex);
 		}
 		TemplateTrackNumVertices[TrackIndex] = NumVertices;
 	}
@@ -240,14 +240,14 @@ bool UNearestNeighborGeometryCacheStream::AppendFrames(const UGeometryCache* Cac
 	const int32 NumTracks = Cache->Tracks.Num();
 	if (NumTracks != TemplateNumTracks)
 	{
-		UE_LOG(LogNearestNeighborModel, Error, TEXT("Number of tracks in Cache (%d) is different from TemplateCache (%d)"), NumTracks, TemplateNumTracks);
+		UE_LOGF(LogNearestNeighborModel, Error, "Number of tracks in Cache (%d) is different from TemplateCache (%d)", NumTracks, TemplateNumTracks);
 		return false;
 	}
 	for (int32 Frame : Frames)
 	{
 		if (Frame < 0 || Frame >= NumCacheFrames) // Frame not found
 		{
-			UE_LOG(LogNearestNeighborModel, Error, TEXT("Frame %d not found in GeometryCache"), Frame);
+			UE_LOGF(LogNearestNeighborModel, Error, "Frame %d not found in GeometryCache", Frame);
 			return false;
 		}
 		for (int32 TrackIndex = 0; TrackIndex < NumTracks; ++TrackIndex)
@@ -256,13 +256,13 @@ bool UNearestNeighborGeometryCacheStream::AppendFrames(const UGeometryCache* Cac
 			FGeometryCacheMeshData MeshData;
 			if (!Track->GetMeshDataAtSampleIndex(Frame, MeshData))
 			{
-				UE_LOG(LogNearestNeighborModel, Error, TEXT("Frame %d cannot be retrieved in GeometryCache"), Frame);
+				UE_LOGF(LogNearestNeighborModel, Error, "Frame %d cannot be retrieved in GeometryCache", Frame);
 				return false;
 			}
 			TArray<FVector3f>& Positions = MeshData.Positions;
 			if (Positions.Num() != TemplateTrackNumVertices[TrackIndex])
 			{
-				UE_LOG(LogNearestNeighborModel, Error, TEXT("Number of vertices in Frame %d of Track %d (%d) is different from TemplateCache (%d)"), Frame, TrackIndex, Positions.Num(), TemplateTrackNumVertices[TrackIndex]);
+				UE_LOGF(LogNearestNeighborModel, Error, "Number of vertices in Frame %d of Track %d (%d) is different from TemplateCache (%d)", Frame, TrackIndex, Positions.Num(), TemplateTrackNumVertices[TrackIndex]);
 				return false;
 			}
 			TArray<TArray<FVector3f>>& FrameToPositions = TrackToFrameToPositions[TrackIndex];
@@ -276,12 +276,12 @@ bool UNearestNeighborGeometryCacheStream::ToGeometryCache(UGeometryCache* OutCac
 {
 	if (!OutCache)
 	{
-		UE_LOG(LogNearestNeighborModel, Error, TEXT("OutCache is None when converting NearestNeighborGeometryCacheStream to GeometryCache"));
+		UE_LOGF(LogNearestNeighborModel, Error, "OutCache is None when converting NearestNeighborGeometryCacheStream to GeometryCache");
 		return false;
 	}
 	if (!IsValid())
 	{
-		UE_LOG(LogNearestNeighborModel, Error, TEXT("TemplateCache is None when converting NearestNeighborGeometryCacheStream to GeometryCache"));
+		UE_LOGF(LogNearestNeighborModel, Error, "TemplateCache is None when converting NearestNeighborGeometryCacheStream to GeometryCache");
 		return false;
 	}
 	using UE::GeometryCacheHelpers::FGeometryCacheConstantTopologyWriter;

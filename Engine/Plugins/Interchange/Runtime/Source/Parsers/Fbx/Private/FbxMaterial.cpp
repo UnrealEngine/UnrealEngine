@@ -5,6 +5,7 @@
 #include "FbxAPI.h"
 #include "FbxHelper.h"
 #include "FbxInclude.h"
+#include "IImageWrapperModule.h"
 #include "Fbx/InterchangeFbxMessages.h"
 #include "InterchangeMaterialDefinitions.h"
 #include "InterchangeMaterialInstanceNode.h"
@@ -13,6 +14,7 @@
 #include "InterchangeTexture2DNode.h"
 #include "InterchangeTextureNode.h"
 #include "Misc/Paths.h"
+#include "Modules/ModuleManager.h"
 #include "Nodes/InterchangeBaseNodeContainer.h"
 
 #define LOCTEXT_NAMESPACE "InterchangeFbxMaterial"
@@ -23,10 +25,47 @@ namespace UE
 	{
 		namespace Private
 		{
+			FString FindTextureFilePath(const FFbxParser& Parser, FbxFileTexture& FbxTexture)
+			{
+				// try opening from absolute path
+				FString AbsoluteTextureFilepath = UTF8_TO_TCHAR(FbxTexture.GetFileName());
+				FPaths::NormalizeFilename(AbsoluteTextureFilepath);
+				if (FPaths::FileExists(AbsoluteTextureFilepath))
+				{
+					return AbsoluteTextureFilepath;
+				}
+
+				FString FileBasePath = FPaths::GetPath(Parser.GetSourceFilename());
+
+				FString RelativeToFileBasePath = FileBasePath / FPaths::GetCleanFilename(AbsoluteTextureFilepath);
+				FPaths::NormalizeFilename(RelativeToFileBasePath);
+				if (FPaths::FileExists(RelativeToFileBasePath))
+				{
+					return RelativeToFileBasePath;
+				}
+
+				// try fbx file base path + relative path
+				FString RelativeToFBXTextureFilepath = FileBasePath / UTF8_TO_TCHAR(FbxTexture.GetRelativeFileName());
+				FPaths::NormalizeFilename(RelativeToFBXTextureFilepath);
+				if (FPaths::FileExists(RelativeToFBXTextureFilepath))
+				{
+					return RelativeToFBXTextureFilepath;
+				}
+
+				// Some fbx files do not store the actual absolute filename as absolute and it is actually relative.  Try to get it relative to the FBX file we are importing
+				FString AbosluteAsRelativeToFBXTextureFilepath = FileBasePath / UTF8_TO_TCHAR(FbxTexture.GetFileName());
+				FPaths::NormalizeFilename(AbosluteAsRelativeToFBXTextureFilepath);
+				if (FPaths::FileExists(AbosluteAsRelativeToFBXTextureFilepath))
+				{
+					return AbosluteAsRelativeToFBXTextureFilepath;
+				}
+
+				return FString();
+			}
+
 			UInterchangeMaterialInstanceNode* FFbxMaterial::CreateMaterialInstanceNode(UInterchangeBaseNodeContainer& NodeContainer, const FString& NodeUID, const FString& NodeName)
 			{
 				UInterchangeMaterialInstanceNode* MaterialInstanceNode = NewObject<UInterchangeMaterialInstanceNode>(&NodeContainer);
-				MaterialInstanceNode->SetCustomParent(TEXT("/InterchangeAssets/Materials/FBXLegacyPhongSurfaceMaterial.FBXLegacyPhongSurfaceMaterial"));
 				NodeContainer.SetupNode(MaterialInstanceNode, NodeUID, NodeName, EInterchangeNodeContainerType::TranslatedAsset);
 
 				return MaterialInstanceNode;
@@ -44,16 +83,18 @@ namespace UE
 				{
 					return nullptr;
 				}
-				const FString TextureName = FPaths::GetBaseFilename(TextureFilePath);
-				const FString TextureNodeID = UInterchangeTextureNode::MakeNodeUid(TextureName);
 
-				if (const UInterchangeTexture2DNode* TextureNode = Cast<const UInterchangeTexture2DNode>(NodeContainer.GetNode(TextureNodeID)))
+				FString TextureName;
+				FString TextureNodeUid;
+				
+				ensure(UInterchangeTextureNode::ExtractNodeUidAndNameFromFilePath(NormalizeFilePath, TextureNodeUid, TextureName));
+
+				if (const UInterchangeTexture2DNode* TextureNode = Cast<const UInterchangeTexture2DNode>(NodeContainer.GetNode(TextureNodeUid)))
 				{
 					return TextureNode;
 				}
 
-				UInterchangeTexture2DNode* NewTextureNode = UInterchangeTexture2DNode::Create(&NodeContainer, TextureNodeID);
-				NewTextureNode->SetDisplayLabel(TextureName);
+				UInterchangeTexture2DNode* NewTextureNode = UInterchangeTexture2DNode::Create(&NodeContainer, TextureNodeUid, TextureName);
 
 				//All texture translator expect a file as the payload key
 				NewTextureNode->SetPayLoadKey(NormalizeFilePath);
@@ -68,35 +109,7 @@ namespace UE
 					return nullptr;
 				}
 
-				const FString TextureFilename = [this, FbxTexture]
-				{
-					// try opening from absolute path
-					FString AbsoluteTextureFilepath = UTF8_TO_TCHAR(FbxTexture->GetFileName());
-					FPaths::NormalizeFilename(AbsoluteTextureFilepath);
-					if (FPaths::FileExists(AbsoluteTextureFilepath))
-					{
-						return AbsoluteTextureFilepath;
-					}
-
-					FString FileBasePath = FPaths::GetPath(Parser.GetSourceFilename());
-					// try fbx file base path + relative path
-					FString RelativeToFBXTextureFilepath = FileBasePath / UTF8_TO_TCHAR(FbxTexture->GetRelativeFileName());
-					FPaths::NormalizeFilename(RelativeToFBXTextureFilepath);
-					if (FPaths::FileExists(RelativeToFBXTextureFilepath))
-					{
-						return RelativeToFBXTextureFilepath;
-					}
-
-					// Some fbx files do not store the actual absolute filename as absolute and it is actually relative.  Try to get it relative to the FBX file we are importing
-					FString AbosluteAsRelativeToFBXTextureFilepath = FileBasePath / UTF8_TO_TCHAR(FbxTexture->GetFileName());
-					FPaths::NormalizeFilename(AbosluteAsRelativeToFBXTextureFilepath);
-					if (FPaths::FileExists(AbosluteAsRelativeToFBXTextureFilepath))
-					{
-						return AbosluteAsRelativeToFBXTextureFilepath;
-					}
-
-					return FString();
-				}();
+				const FString TextureFilename = FindTextureFilePath(Parser, *FbxTexture);
 
 				// Return incomplete texture sampler if texture file does not exist
 				if (TextureFilename.IsEmpty() || !FPaths::FileExists(TextureFilename))
@@ -115,63 +128,99 @@ namespace UE
 				return TextureNode;
 			}
 
-			bool FFbxMaterial::ConvertPropertyToMaterialInstanceNode(UInterchangeBaseNodeContainer& NodeContainer, UInterchangeMaterialInstanceNode* MaterialInstanceNode, FbxProperty& Property, float Factor, FName InputName, const TVariant<FLinearColor, float>& DefaultValue, bool bInverse)
+			void FFbxMaterial::ConvertValuePropertyToMaterialInstanceNode(UInterchangeMaterialInstanceNode* MaterialInstanceNode, FbxProperty& Property, float Factor, FName InputName, const TVariant<FLinearColor, float>& DefaultValue, bool bInverse)
 			{
 				using namespace Materials::Standard::Nodes;
 
-				const int32 TextureCount = Property.GetSrcObjectCount<FbxFileTexture>();
+				const FString InputAttributeKey = InputName.ToString();
+
 				const EFbxType DataType = Property.GetPropertyDataType().GetType();
-				FString InputToConnectTo = InputName.ToString();
-
-				if (TextureCount == 0)
+				if (DataType == eFbxDouble || DataType == eFbxFloat || DataType == eFbxInt)
 				{
-					const FString InputAttributeKey = InputName.ToString();
+					const float PropertyValue = Property.Get<float>() * Factor;
+					MaterialInstanceNode->AddScalarParameterValue(InputAttributeKey, bInverse ? 1.f - PropertyValue : PropertyValue);
+				}
+				else if (DataType == eFbxDouble3 || DataType == eFbxDouble4)
+				{
+					FbxDouble3 Color = DataType == eFbxDouble3 ? Property.Get<FbxDouble3>() : Property.Get<FbxDouble4>();
+					FVector3f FbxValue = FVector3f(Color[0], Color[1], Color[2]) * Factor;
+					FLinearColor PropertyValue = bInverse ? FVector3f::OneVector - FbxValue : FbxValue;
 
-					if (DataType == eFbxDouble || DataType == eFbxFloat || DataType == eFbxInt)
+					if (DefaultValue.IsType<FLinearColor>())
 					{
-						const float PropertyValue = Property.Get<float>() * Factor;
-						MaterialInstanceNode->AddScalarParameterValue(InputAttributeKey, bInverse ? 1.f - PropertyValue : PropertyValue);
+						MaterialInstanceNode->AddVectorParameterValue(InputAttributeKey, PropertyValue);
 					}
-					else if (DataType == eFbxDouble3 || DataType == eFbxDouble4)
+					else if (DefaultValue.IsType<float>())
 					{
-						FbxDouble3 Color = DataType == eFbxDouble3 ? Property.Get<FbxDouble3>() : Property.Get<FbxDouble4>();
-						FVector3f FbxValue = FVector3f(Color[0], Color[1], Color[2]) * Factor;
-						FLinearColor PropertyValue = bInverse ? FVector3f::OneVector - FbxValue : FbxValue;
-
-						if (DefaultValue.IsType<FLinearColor>())
-						{
-							MaterialInstanceNode->AddVectorParameterValue(InputAttributeKey, PropertyValue);
-						}
-						else if (DefaultValue.IsType<float>())
-						{
-							// We're connecting a linear color to a float input. Ideally, we'd go through a desaturate, but for now we'll just take the red channel and ignore the rest.
-							MaterialInstanceNode->AddScalarParameterValue(InputAttributeKey, PropertyValue.R);
-						}
+						// We're connecting a linear color to a float input. Ideally, we'd go through a desaturate, but for now we'll just take the red channel and ignore the rest.
+						MaterialInstanceNode->AddScalarParameterValue(InputAttributeKey, PropertyValue.R);
 					}
+				}
+			}
 
+			const UInterchangeTexture2DNode* FFbxMaterial::ConvertTexturePropertyToMaterialInstanceNode(UInterchangeBaseNodeContainer& NodeContainer, UInterchangeMaterialInstanceNode* MaterialInstanceNode, FName InputName, FbxFileTexture* FbxTexture)
+			{
+				if (const UInterchangeTexture2DNode* TextureNode = CreateTexture2DNode(FbxTexture, NodeContainer, MaterialInstanceNode))
+				{
+					const FString TextureMapInput = InputName.ToString() + TEXT("Map");
+					MaterialInstanceNode->AddTextureParameterValue(TextureMapInput, TextureNode->GetUniqueID());
+					MaterialInstanceNode->AddScalarParameterValue(TextureMapInput + TEXT("Weight"), 1.f);
+					MaterialInstanceNode->AddScalarParameterValue(TextureMapInput + TEXT("TilingU"), FbxTexture->GetScaleU()); //-V595
+					MaterialInstanceNode->AddScalarParameterValue(TextureMapInput + TEXT("TilingV"), FbxTexture->GetScaleV()); //-V595
+					return TextureNode;
+				}
+
+				if (!GIsAutomationTesting)
+				{
+					UInterchangeResultTextureDisplay_TextureFileDoNotExist* Message = Parser.AddMessage<UInterchangeResultTextureDisplay_TextureFileDoNotExist>();
+					Message->TextureName = FbxTexture ? UTF8_TO_TCHAR(FbxTexture->GetFileName()) : TEXT("Undefined");
+					Message->MaterialName = MaterialInstanceNode->GetDisplayLabel();
+				}
+				return nullptr;
+			}
+
+			bool FFbxMaterial::ConvertPropertyToMaterialInstanceNode(UInterchangeBaseNodeContainer& NodeContainer, UInterchangeMaterialInstanceNode* MaterialInstanceNode, FbxProperty& Property, float Factor, FName InputName, const TVariant<FLinearColor, float>& DefaultValue, bool bInverse)
+			{
+				if (Property.GetSrcObjectCount<FbxFileTexture>() == 0)
+				{
+					ConvertValuePropertyToMaterialInstanceNode(MaterialInstanceNode, Property, Factor, InputName, DefaultValue, bInverse);
 					return true;
 				}
 
 				// Handles max one texture per property.
 				FbxFileTexture* FbxTexture = Property.GetSrcObject<FbxFileTexture>(0);
-				if (const UInterchangeTexture2DNode* TextureNode = CreateTexture2DNode(FbxTexture, NodeContainer, MaterialInstanceNode))
-				{
-					MaterialInstanceNode->AddTextureParameterValue(InputName.ToString() + TEXT("Map"), TextureNode->GetUniqueID());
-					MaterialInstanceNode->AddScalarParameterValue(InputName.ToString() + TEXT("MapWeight"), 1.f);
-				}
-				else
-				{
-					if (!GIsAutomationTesting)
-					{
-						UInterchangeResultTextureDisplay_TextureFileDoNotExist* Message = Parser.AddMessage<UInterchangeResultTextureDisplay_TextureFileDoNotExist>();
-						Message->TextureName = FbxTexture ? UTF8_TO_TCHAR(FbxTexture->GetFileName()) : TEXT("Undefined");
-						Message->MaterialName = MaterialInstanceNode->GetDisplayLabel();
-					}
+				return ConvertTexturePropertyToMaterialInstanceNode(NodeContainer, MaterialInstanceNode, InputName, FbxTexture) != nullptr;
+			}
 
+			bool DoesTextureHaveAlpha(const FString& TextureFilename)
+			{
+				IImageWrapperModule& ImageWrapperModule = FModuleManager::LoadModuleChecked<IImageWrapperModule>(FName("ImageWrapper"));
+
+				TArray64<uint8> ImageData;
+
+				if (!FFileHelper::LoadFileToArray(ImageData, *TextureFilename) || ImageData.IsEmpty())
+				{
 					return false;
 				}
 
-				return true;
+				switch (ImageWrapperModule.DetectImageFormat(ImageData.GetData(), ImageData.Num()))
+				{
+					case EImageFormat::Invalid:
+						// Early exit for Jpeg, which doesn't support alpha
+					case EImageFormat::JPEG:
+					case EImageFormat::GrayscaleJPEG:
+					case EImageFormat::UEJPEG:
+					case EImageFormat::GrayscaleUEJPEG:
+						return false;
+				}
+
+				FImage LoadedImage;
+				if (ImageWrapperModule.DecompressImage(ImageData.GetData(), ImageData.Num(), LoadedImage))
+				{
+					return FImageCore::DetectAlphaChannel(LoadedImage);
+				}
+
+				return false;
 			}
 
 			const UInterchangeMaterialInstanceNode* FFbxMaterial::AddMaterialInstanceNode(FbxSurfaceMaterial* SurfaceMaterial, UInterchangeBaseNodeContainer& NodeContainer)
@@ -192,6 +241,8 @@ namespace UE
 					return ExistingMaterialInstanceNode;
 				}
 
+				FString ShadingModel;
+				FString BumpMaterial;
 
 				UInterchangeMaterialInstanceNode* MaterialInstanceNode = CreateMaterialInstanceNode(NodeContainer, NodeUid, MaterialName);
 				if (MaterialInstanceNode == nullptr)
@@ -278,7 +329,7 @@ namespace UE
 						bool bHasBump = ConnectInput(Phong::Parameters::Normal, FbxSurfaceMaterial::sBump, FactorBump, DefaultValue, false);
 						if (bHasBump)
 						{
-							MaterialInstanceNode->AddStaticSwitchParameterValue(TEXT("bHasBump"), true);
+							BumpMaterial = TEXT("Bump");
 						}
 						bHasInput |= bHasBump;
 					}
@@ -297,7 +348,6 @@ namespace UE
 							TVariant<FLinearColor, float> DefaultValue;
 							DefaultValue.Set<float>(0.f); // Opaque
 							FName InputName = Phong::Parameters::Opacity;
-							FString HasOpacity{ TEXT("bHasOpacity") };
 							EBlendMode BlendMode = EBlendMode::BLEND_Translucent;							
 
 							// The texture is hooked to the OpacityMask when transparency is with a texture
@@ -305,15 +355,29 @@ namespace UE
 							{
 								InputName = Phong::Parameters::OpacityMask;
 								BlendMode = EBlendMode::BLEND_Masked;
-								MaterialInstanceNode->AddStaticSwitchParameterValue(TEXT("bHasOpacityMaskMap"), true);
-								HasOpacity += TEXT("Mask");
 							}
 
-							HasOpacity += TEXT("Map");
-							MaterialInstanceNode->AddStaticSwitchParameterValue(HasOpacity, true);
 							MaterialInstanceNode->SetCustomBlendMode(BlendMode);
-							
-							bHasInput |= ConvertPropertyToMaterialInstanceNode(NodeContainer, MaterialInstanceNode, MaterialProperty, Factor, InputName, DefaultValue, true);
+
+							if (MaterialProperty.GetSrcObjectCount<FbxFileTexture>() == 0)
+							{
+								ConvertValuePropertyToMaterialInstanceNode(MaterialInstanceNode, MaterialProperty, Factor, InputName, DefaultValue, true);
+								bHasInput = true;
+							}
+							else
+							{
+								FbxFileTexture* FbxTexture = MaterialProperty.GetSrcObject<FbxFileTexture>(0);
+								if (const UInterchangeTexture2DNode* Texture2DNode = ConvertTexturePropertyToMaterialInstanceNode(NodeContainer, MaterialInstanceNode, InputName, FbxTexture))
+								{
+									bHasInput = true;
+
+									// When alpha is present in the image use it as opacity, instead of RGB
+									if (DoesTextureHaveAlpha(*Texture2DNode->GetPayLoadKey()))
+									{
+										MaterialInstanceNode->AddScalarParameterValue(TEXT("OpacitySourceChannel"), 1);
+									}
+								}
+							}
 						}
 						else
 						{
@@ -327,15 +391,15 @@ namespace UE
 					}
 				}
 
-				// if it has no specular no shininess then just take a Lambert material
-				bool bIsPhong = false;
+				// Default to Phong, if there's no specular, no shininess then it's a Lambert material
+				bool bIsPhong = true;
 
 				// Specular
 				{
 					const float Factor = GetFactor(FbxSurfaceMaterial::sSpecularFactor);
 					TVariant<FLinearColor, float> DefaultValue;
 					DefaultValue.Set<FLinearColor>(FLinearColor::Black);
-					bIsPhong |= ConnectInput(Phong::Parameters::SpecularColor, FbxSurfaceMaterial::sSpecular, Factor, DefaultValue, false);
+					bIsPhong &= ConnectInput(Phong::Parameters::SpecularColor, FbxSurfaceMaterial::sSpecular, Factor, DefaultValue, false);
 					bHasInput |= bIsPhong;
 				}
 
@@ -346,17 +410,14 @@ namespace UE
 					{
 						TVariant<FLinearColor, float> DefaultValue;
 						DefaultValue.Set<float>(20.f);
-						if (ShininessProperty.GetSrcObjectCount<FBXSDK_NAMESPACE::FbxTexture>() > 0)
-						{
-							MaterialInstanceNode->AddStaticSwitchParameterValue(TEXT("bHasShininessMap"), true);
-						}
-
 						bIsPhong |= ConnectInput(Phong::Parameters::Shininess, FbxSurfaceMaterial::sShininess, 1.f, DefaultValue, false);
 						bHasInput |= bIsPhong;
 					}
 				}
 
-				MaterialInstanceNode->AddStaticSwitchParameterValue(TEXT("bIsPhong"), bIsPhong);
+				ShadingModel = bIsPhong ? TEXT("Phong") : TEXT("Lambert");
+				FString ParentMaterial{ TEXT("FBXLegacy") + ShadingModel + TEXT("SurfaceMaterial") + BumpMaterial };
+				MaterialInstanceNode->SetCustomParent(TEXT("/InterchangeAssets/Materials/") + ParentMaterial + TEXT('.') + ParentMaterial);
 
 				// If no valid property found, create a material anyway
 				TArray<FString> InputNames;
@@ -379,25 +440,29 @@ namespace UE
 				int32 TextureCount = SDKScene->GetSrcObjectCount<FbxFileTexture>();
 				for (int32 TextureIndex = 0; TextureIndex < TextureCount; ++TextureIndex)
 				{
-					FbxFileTexture* Texture = SDKScene->GetSrcObject<FbxFileTexture>(TextureIndex);
-					FString TextureFilename = UTF8_TO_TCHAR(Texture->GetFileName());
-					//Only import texture that exist on disk
-					if (!FPaths::FileExists(TextureFilename))
+					if (FbxFileTexture* Texture = SDKScene->GetSrcObject<FbxFileTexture>(TextureIndex))
 					{
-						if (!GIsAutomationTesting)
+						const FString TextureFilename = FindTextureFilePath(Parser, *Texture);
+						
+						//Only import texture that exist on disk
+						if (TextureFilename.IsEmpty() || !FPaths::FileExists(TextureFilename))
 						{
-							UInterchangeResultTextureDisplay_TextureFileDoNotExist* Message = Parser.AddMessage<UInterchangeResultTextureDisplay_TextureFileDoNotExist>();
-							Message->TextureName = TextureFilename;
-							Message->MaterialName.Empty();
+							if (!GIsAutomationTesting)
+							{
+								UInterchangeResultTextureDisplay_TextureFileDoNotExist* Message = Parser.AddMessage<UInterchangeResultTextureDisplay_TextureFileDoNotExist>();
+								Message->TextureName = TextureFilename;
+								Message->MaterialName.Empty();
+							}
+							continue;
 						}
-						continue;
-					}
-					//Create a texture node and make it child of the material node
-					const FString TextureName = FPaths::GetBaseFilename(TextureFilename);
-					const UInterchangeTexture2DNode* TextureNode = Cast<UInterchangeTexture2DNode>(NodeContainer.GetNode(UInterchangeTextureNode::MakeNodeUid(TextureName)));
-					if (!TextureNode)
-					{
-						CreateTexture2DNode(NodeContainer, TextureFilename);
+
+						//Create a texture node and make it child of the material node
+						const FString TextureName = FPaths::GetBaseFilename(TextureFilename);
+						const UInterchangeTexture2DNode* TextureNode = Cast<UInterchangeTexture2DNode>(NodeContainer.GetNode(UInterchangeTextureNode::MakeNodeUid(TextureName)));
+						if (!TextureNode)
+						{
+							CreateTexture2DNode(NodeContainer, TextureFilename);
+						}
 					}
 				}
 			}

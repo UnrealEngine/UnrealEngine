@@ -2,9 +2,11 @@
 
 #include "GameFeaturePluginStateMachine.h"
 
+#include "Algo/RandomShuffle.h"
 #include "AssetRegistry/AssetRegistryState.h"
 #include "Engine/StreamableManager.h"
 #include "GameFeatureData.h"
+#include "GameFeaturesSubsystem.h"
 #include "GameplayTagsManager.h"
 #include "Engine/AssetManager.h"
 #include "GenericPlatform/GenericPlatformMisc.h"
@@ -17,27 +19,32 @@
 #include "Internationalization/PackageLocalizationManager.h"
 #include "Internationalization/StringTable.h"
 #include "IO/IoStoreOnDemand.h"
+#include "Logging/LogVerbosity.h"
 #include "Logging/StructuredLog.h"
 #include "Materials/MaterialInterface.h"
 #include "Misc/AsciiSet.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/ConfigUtilities.h"
 #include "Misc/CoreDelegates.h"
+#include "Misc/CoreMiscDefines.h"
 #include "Misc/EnumRange.h"
 #include "Misc/FileHelper.h"
 #include "Misc/PackageName.h"
+#include "Misc/ScopeExit.h"
 #include "Misc/ScopedSlowTask.h"
 #include "Misc/WildcardString.h"
 #include "Algo/Accumulate.h"
 #include "Algo/AllOf.h"
 #include "Algo/Find.h"
 #include "Misc/TVariantMeta.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "RenderDeferredCleanup.h"
 #include "Serialization/MemoryReader.h"
 #include "String/ParseTokens.h"
 #include "String/LexFromString.h"
 #include "Tasks/Pipe.h"
 #include "GameFeaturesProjectPolicies.h"
+#include "Templates/UnrealTemplate.h"
 #include "UObject/NameTypes.h"
 #include "UObject/ObjectRename.h"
 #include "UObject/ReferenceChainSearch.h"
@@ -61,11 +68,50 @@
 
 LLM_DEFINE_TAG(GFP, TEXT("GameFeatures"), TEXT("UObject"));
 
+#define GFP_STATE_LOG(VERBOSITY, MSG, ...) UE_LOGFMT(LogGameFeatures, VERBOSITY, \
+	"{Plugin}[{State}] " MSG, StateProperties.PluginIdentifier.GetPluginName(), State __VA_OPT__(,) __VA_ARGS__);
+
 namespace UE::GameFeatures
 {
 	static const FString StateMachineErrorNamespace(TEXT("GameFeaturePlugin.StateMachine."));
 
 	static UE::GameFeatures::FResult CanceledResult = MakeError(StateMachineErrorNamespace + TEXT("Canceled"));
+
+	bool bUseNewExecutor = true;
+	static FAutoConsoleVariableRef CVarUseNewExecutor(TEXT("GameFeaturePlugin.UseNewExecutor"),
+		bUseNewExecutor,
+		TEXT("Should control of state machine updates be handled by the GameFeaturesSubsystem (new behavior) to all more batch & parallel processing."),
+	ECVF_ReadOnly | ECVF_SaveForNextBoot);
+
+	// Options for how to defer execution of state updates and how to order those updates
+	struct FExecutionOptions
+	{
+		// Group by current state before executing
+		bool bGrouped = true;
+		// Execute the update requests (potentially within each group) in a random order
+		bool bShuffle = false;
+		// Reverse the order of update requests so that deferred request are executed in LIFO order
+		bool bReverse = false;
+	} ExecutionOptions;
+
+	static FAutoConsoleVariableRef CVarExecutionGrouped(TEXT("GameFeaturePlugin.Execution.Grouped"),
+		ExecutionOptions.bGrouped,
+		TEXT("Group deferred updates by current state before executing. This is the intended future default path."),
+		ECVF_Default);
+	static FAutoConsoleVariableRef CVarExecutionShuffle(TEXT("GameFeaturePlugin.Execution.Shuffle"),
+		ExecutionOptions.bShuffle,
+		TEXT("Shuffle deferred updates before execution (within a group if .Grouped is set). For testing implicit dependencies."),
+		ECVF_Default);
+	static FAutoConsoleVariableRef CVarExecutionReverse(TEXT("GameFeaturePlugin.Execution.Reverse"),
+		ExecutionOptions.bReverse,
+		TEXT("Reverse deferred updates before execution to execute in LIFO order. For testing deferred dependencies."),
+		ECVF_Default);
+
+	bool bLoadBuiltin_DeferExecution = true;
+	static FAutoConsoleVariableRef CVarLoadBuiltin_DeferExecution (TEXT("GameFeaturePlugin.LoadBuiltins.DeferExecution"),
+		bLoadBuiltin_DeferExecution ,
+		TEXT("When GameFeaturePlugin.UseNewExecutor is true, should execution of state machine updates in LoadBuiltInGameFeaturePlugins be deferred until all state transitions have been queued?"),
+	ECVF_ReadOnly);
 
 	static int32 ShouldLogMountedFiles = 0;
 	static FAutoConsoleVariableRef CVarShouldLogMountedFiles(TEXT("GameFeaturePlugin.ShouldLogMountedFiles"),
@@ -86,10 +132,6 @@ namespace UE::GameFeatures
 	static TAutoConsoleVariable<bool> CVarAsyncLoad(TEXT("GameFeaturePlugin.AsyncLoad"),
 		true,
 		TEXT("Enable to use async loading as well async downloading and registering"));
-
-	static TAutoConsoleVariable<bool> CVarAllowForceMonolithicShaderLibrary(TEXT("GameFeaturePlugin.AllowForceMonolithicShaderLibrary"),
-		true,
-		TEXT("Enable to force only searching for monolithic shader libs when possible"));
 
 	static TAutoConsoleVariable<bool> CVarForceSyncRegisterStartupPlugins(TEXT("GameFeaturePlugin.ForceSyncRegisterStartupPlugins"),
 		true,
@@ -119,6 +161,48 @@ namespace UE::GameFeatures
 		false,
 		TEXT("Don't fail on missing on demand (IAD) asset dependencies"));
 
+
+	static TAutoConsoleVariable<bool> CVarForceGFPIADDownload(TEXT("GameFeaturePlugin.ForceGFPIADDownload"),
+		false,
+		TEXT("Enable batch processing when processing multiple plugins and specified in protocol options."));
+
+#if !UE_BUILD_SHIPPING
+	FString DebugGFPNameMatch = "";
+	static FAutoConsoleVariableRef CVarDebugGFPNameMatch(TEXT("GameFeaturePlugin.DebugGFPName"), DebugGFPNameMatch, TEXT("Set cvar and add breakpoint to \"ShouldDebugGFPNameMatch()\" To debug"));
+
+	bool ShouldDebugGFP(const FString& GFPName)
+	{
+		static FString CachedDebugName;
+		static TUniquePtr<FRegexPattern> Pattern;
+		if (CachedDebugName != DebugGFPNameMatch)
+		{
+			CachedDebugName = DebugGFPNameMatch;
+			if (DebugGFPNameMatch.IsEmpty())
+			{
+				Pattern = nullptr;
+			}
+			else
+			{
+				Pattern.Reset(new FRegexPattern(DebugGFPNameMatch));
+			}
+		}
+
+		if (Pattern.IsValid())
+		{
+			FRegexMatcher Matcher(*Pattern, GFPName);
+			if (Matcher.FindNext())
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+#else
+	bool ShouldDebugGFP(const FString& GFPName)
+	{
+		return false;
+	}
+#endif
 	bool ShouldDeferLocalizationDataLoad()
 	{
 		// Note: We don't defer localization data loading in the editor, as the editor only needs to mount plugins to use them
@@ -128,13 +212,13 @@ namespace UE::GameFeatures
 	void MountLocalizationData(UGameFeaturePluginStateMachine* CurrentMachine, FGameFeaturePluginStateMachineProperties& StateProperties)
 	{
 		check(IsInGameThread());
-		check(CurrentMachine && &CurrentMachine->GetProperties() == &StateProperties);
+		check(CurrentMachine && &CurrentMachine->StateProperties == &StateProperties);
 
 		StateProperties.bIsLoadingLocalizationData = true;
 		IPluginManager::Get().MountExplicitlyLoadedPluginLocalizationData(StateProperties.PluginName, [WeakMachine = TWeakObjectPtr<UGameFeaturePluginStateMachine>(CurrentMachine), &StateProperties, bAllowAsyncLoading = StateProperties.AllowAsyncLoading()](bool bLoadedLocalization, const FString& PluginName)
 		{
 			if (UGameFeaturePluginStateMachine* StateMachine = WeakMachine.Get();
-				StateMachine && ensureAlways(&StateMachine->GetProperties() == &StateProperties))
+				StateMachine && ensureAlways(&StateMachine->StateProperties == &StateProperties))
 			{
 				if (IsInGameThread())
 				{
@@ -145,10 +229,10 @@ namespace UE::GameFeatures
 					ExecuteOnGameThread(UE_SOURCE_LOCATION, [WeakMachine, &StateProperties]()
 					{
 						if (UGameFeaturePluginStateMachine* StateMachine = WeakMachine.Get();
-							StateMachine && ensureAlways(&StateMachine->GetProperties() == &StateProperties))
+							StateMachine && ensureAlways(&StateMachine->StateProperties == &StateProperties))
 						{
 							StateProperties.bIsLoadingLocalizationData = false;
-							StateProperties.OnRequestUpdateStateMachine.ExecuteIfBound();
+							StateProperties.UpdateStateMachineImmediate();
 						}
 					});
 				}
@@ -195,11 +279,13 @@ namespace UE::GameFeatures
 				// keep iterating in case we find a world 
 			}
 			return true;
-		}, false);
+		}, EGetObjectsFlags::None);
 		return Priority;
 	}
 
-	static bool bRealtimeMode = false;
+	bool bRealtimeMode = false;
+	constexpr double RealtimeMaxFrameTime = 0.033; // 30fps
+	constexpr double RealtimeAllottedTime = RealtimeMaxFrameTime / 2;
 
 	class FRealtimeMode : public TSharedFromThis<FRealtimeMode>
 	{
@@ -211,16 +297,17 @@ namespace UE::GameFeatures
 				FTSTicker::RemoveTicker(MoveTemp(TickHandle));
 			}
 
-			FGameFeaturePluginRequestUpdateStateMachine UpdateRequest;
+			int64 UpdateRequest = 0;
+			UGameFeaturesSubsystem& Subsystem = UGameFeaturesSubsystem::Get();
 			while (UpdateRequests.Dequeue(UpdateRequest))
 			{
-				UpdateRequest.ExecuteIfBound();
+				Subsystem.TryUpdateStateMachineImmediate(UpdateRequest);
 			}
 		}
 
-		void AddUpdateRequest(FGameFeaturePluginRequestUpdateStateMachine UpdateRequest)
+		void AddUpdateRequest(FGameFeaturePluginStateMachineProperties StateProperties)
 		{
-			UpdateRequests.Enqueue(MoveTemp(UpdateRequest));
+			UpdateRequests.Enqueue(StateProperties.Id);
 			EnableTick();
 		}
 
@@ -239,17 +326,16 @@ namespace UE::GameFeatures
 			TSharedRef<FRealtimeMode> SelfRef = AsShared();
 
 			{
-				constexpr double MaxFrameTime = 0.033; // 30fps
-				constexpr double AllottedTime = MaxFrameTime / 2;
 				const double StartTime = FPlatformTime::Seconds();
 
-				FGameFeaturePluginRequestUpdateStateMachine UpdateRequest;
+				UGameFeaturesSubsystem& Subsystem = UGameFeaturesSubsystem::Get();
+				int64 UpdateRequest = 0;
 				while (UpdateRequests.Dequeue(UpdateRequest))
 				{
-					UpdateRequest.ExecuteIfBound();
+					Subsystem.TryUpdateStateMachineImmediate(UpdateRequest);
 
 					const double ElapsedTime = FPlatformTime::Seconds() - StartTime;
-					if ((ElapsedTime > AllottedTime) || ((DeltaTime + ElapsedTime) > MaxFrameTime))
+					if ((ElapsedTime > RealtimeAllottedTime) || ((DeltaTime + ElapsedTime) > RealtimeMaxFrameTime))
 					{
 						break;
 					}
@@ -268,7 +354,7 @@ namespace UE::GameFeatures
 		}
 
 	private:
-		TQueue<FGameFeaturePluginRequestUpdateStateMachine> UpdateRequests;
+		TQueue<int64> UpdateRequests;
 		FTSTicker::FDelegateHandle TickHandle;
 	};
 
@@ -280,6 +366,11 @@ namespace UE::GameFeatures
 		FConsoleVariableDelegate::CreateLambda(
 			[](IConsoleVariable* Var)
 			{
+				if (bUseNewExecutor)
+				{
+					// new executor reads bRealtimeMode directly and enforces timings
+					return;
+				}
 				if (Var->GetBool())
 				{
 					if (!RealtimeMode)
@@ -296,7 +387,7 @@ namespace UE::GameFeatures
 			ECVF_ReadOnly);
 
 #if WITH_EDITOR
-	TMap<FString, FGameFeaturePluginRequestUpdateStateMachine> PluginsToUnloadAssets;
+	TMap<FString, int64> PluginsToUnloadAssets;
 	FTSTicker::FDelegateHandle UnloadPluginAssetsHandle;
 
 	bool TickUnloadPluginAssets(float /*DeltaTime*/)
@@ -304,33 +395,34 @@ namespace UE::GameFeatures
 		UnloadPluginAssetsHandle.Reset();
 	
 		TArray<FString> PluginNames;
-		TArray<FGameFeaturePluginRequestUpdateStateMachine> UpdateStateMachineDelegates;
+		TArray<int64> UpdateStateMachineIds;
 		{
 			PluginNames.Reserve(PluginsToUnloadAssets.Num());
-			UpdateStateMachineDelegates.Reserve(PluginsToUnloadAssets.Num());
-			for (TPair<FString, FGameFeaturePluginRequestUpdateStateMachine>& PluginsToUnloadAsset : PluginsToUnloadAssets)
+			UpdateStateMachineIds.Reserve(PluginsToUnloadAssets.Num());
+			for (TPair<FString, int64>& PluginsToUnloadAsset : PluginsToUnloadAssets)
 			{
 				PluginNames.Add(PluginsToUnloadAsset.Key);
-				UpdateStateMachineDelegates.Add(MoveTemp(PluginsToUnloadAsset.Value));
+				UpdateStateMachineIds.Add(PluginsToUnloadAsset.Value);
 			}
 			PluginsToUnloadAssets.Empty();
 		}
 
 		verify(FPluginUtils::UnloadPluginsAssets(PluginNames));
 
-		for (const FGameFeaturePluginRequestUpdateStateMachine& UpdateStateMachineDelegate : UpdateStateMachineDelegates)
+		UGameFeaturesSubsystem& Subsystem = UGameFeaturesSubsystem::Get();
+		for (int64 Id : UpdateStateMachineIds)
 		{
-			UpdateStateMachineDelegate.ExecuteIfBound();
+			Subsystem.TryUpdateStateMachineImmediate(Id);
 		}
 
 		return false;
 	}
 
-	void ScheduleUnloadPluginAssets(const FString& PluginName, const FGameFeaturePluginRequestUpdateStateMachine& UpdateStateMachineDelegate)
+	void ScheduleUnloadPluginAssets(const FString& PluginName, const FGameFeaturePluginStateMachineProperties& StateProperties)
 	{
 		check(IsInGameThread());
 		ensure(!PluginsToUnloadAssets.Contains(PluginName));
-		PluginsToUnloadAssets.Add(PluginName, UpdateStateMachineDelegate);
+		PluginsToUnloadAssets.Add(PluginName, StateProperties.Id);
 		if (!UnloadPluginAssetsHandle.IsValid())
 		{
 			UnloadPluginAssetsHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateStatic(&TickUnloadPluginAssets));
@@ -348,7 +440,7 @@ namespace UE::GameFeatures
 	struct FPluginInstallBundleReferencers
 	{
 		// GFPs using an install bundle and the relevant state of that GFP
-		TMap<FStringView, EGFPInstallLevel> GFPs;
+		TMap<FString, EGFPInstallLevel> GFPs;
 	};
 
 	struct FPluginIoStoreOnDemandHandles
@@ -431,7 +523,7 @@ namespace UE::GameFeatures
 						}
 					}
 
-					for (TPair<FStringView, EGFPInstallLevel>& GFPRef : PluginRefs->GFPs)
+					for (TPair<FString, EGFPInstallLevel>& GFPRef : PluginRefs->GFPs)
 					{
 						if (GFPRef.Value >= InLevel)
 						{
@@ -553,6 +645,180 @@ namespace UE::GameFeatures
 
 		return FName(TEXT("Unknown"));
 	};
+
+	// Default next state to transition to when transitioning down towards Terminal
+	static constexpr EGameFeaturePluginState NextStateTowardsTerminal[EGameFeaturePluginState::MAX] = 
+	{
+		/* Uninitialized */ 				EGameFeaturePluginState::Uninitialized,
+		/* Terminal */ 						EGameFeaturePluginState::Terminal,
+		/* UnknownStatus */ 				EGameFeaturePluginState::Terminal,
+		/* Uninstalled */ 					EGameFeaturePluginState::Terminal,
+		/* Uninstalling */					EGameFeaturePluginState::Uninstalled,
+		/* ErrorUninstalling */ 			EGameFeaturePluginState::Uninstalling, // NOTE: May not need to uninstall
+		/* CheckingStatus */ 				EGameFeaturePluginState::StatusKnown, // NOTE: No down transition
+		/* ErrorCheckingStatus */ 			EGameFeaturePluginState::Terminal,
+		/* ErrorUnavailable */ 				EGameFeaturePluginState::Terminal,
+		/* StatusKnown */ 					EGameFeaturePluginState::Uninstalling, // NOTE: May not need to uninstall
+		/* Releasing */ 					EGameFeaturePluginState::StatusKnown,
+		/* ErrorManagingData */ 			EGameFeaturePluginState::Releasing, // TODO: Confirm
+		/* Downloading */ 					EGameFeaturePluginState::Installed, // NOTE: No down transition
+		/* Installed */ 					EGameFeaturePluginState::Releasing,
+		/* ErrorMounting */ 				EGameFeaturePluginState::Unmounting,
+		/* ErrorWaitingForDependencies */	EGameFeaturePluginState::Unmounting,
+		/* ErrorRegistering */		 		EGameFeaturePluginState::Unregistering,
+		/* WaitingForDependencies */ 		EGameFeaturePluginState::AssetDependencyStreaming, // NOTE: No down transition
+		/* AssetDependencyStreamOut */	 	EGameFeaturePluginState::Unmounting,
+		/* ErrorAssetDependencyStreaming */ EGameFeaturePluginState::AssetDependencyStreamOut,
+		/* AssetDependencyStreaming */ 		EGameFeaturePluginState::Registering, // NOTE: No down transition
+		/* Unmounting */ 					EGameFeaturePluginState::Installed,
+		/* Mounting */ 						EGameFeaturePluginState::WaitingForDependencies, // NOTE: No down transition
+		/* Unregistering */ 				EGameFeaturePluginState::AssetDependencyStreamOut,
+		/* Registering */ 					EGameFeaturePluginState::Registered, // NOTE: No down transition
+		/* Registered */ 					EGameFeaturePluginState::Unregistering,
+		/* ErrorLoading */					EGameFeaturePluginState::Unloading,
+		/* Unloading */ 					EGameFeaturePluginState::Registered,
+		/* Loading */ 						EGameFeaturePluginState::Loaded, // NOTE: No down transitoin
+		/* Loaded */ 						EGameFeaturePluginState::Unloading,
+		/* ErrorActivatingDependencies */	EGameFeaturePluginState::Unloading,
+		/* ActivatingDependencies */ 		EGameFeaturePluginState::Activating, // NOTE: No down transition
+		/* Deactivating */ 					EGameFeaturePluginState::Loaded,
+		/* ErrorDeactivatingDependencies */	EGameFeaturePluginState::DeactivatingDependencies,
+		/* DeactivatingDependencies */ 		EGameFeaturePluginState::Deactivating,
+		/* Activating */ 					EGameFeaturePluginState::Active, // NOTE: No down transition
+		/* Active */ 						EGameFeaturePluginState::DeactivatingDependencies,
+	};
+	// Default next state to transition to when transitioning up towards Active
+	static constexpr EGameFeaturePluginState NextStateTowardsActive[EGameFeaturePluginState::MAX] = 
+	{
+		/* Uninitialized */ 				EGameFeaturePluginState::UnknownStatus,
+		/* Terminal */ 						EGameFeaturePluginState::Terminal, // No up transition, must be recreated
+		/* UnknownStatus */ 				EGameFeaturePluginState::CheckingStatus,
+		/* Uninstalled */ 					EGameFeaturePluginState::CheckingStatus,
+		/* Uninstalling */					EGameFeaturePluginState::Uninstalled, // NOTE: No up transition
+		/* ErrorUninstalling */ 			EGameFeaturePluginState::StatusKnown,
+		/* CheckingStatus */ 				EGameFeaturePluginState::StatusKnown,
+		/* ErrorCheckingStatus */ 			EGameFeaturePluginState::CheckingStatus,
+		/* ErrorUnavailable */ 				EGameFeaturePluginState::CheckingStatus,
+		/* StatusKnown */ 					EGameFeaturePluginState::Downloading, // NOTE: May go straight to Installed
+		/* Releasing */ 					EGameFeaturePluginState::StatusKnown, // NOTE: No up transition
+		/* ErrorManagingData */ 			EGameFeaturePluginState::Downloading,
+		/* Downloading */ 					EGameFeaturePluginState::Installed,
+		/* Installed */ 					EGameFeaturePluginState::Mounting,
+		/* ErrorMounting */ 				EGameFeaturePluginState::Mounting,
+		/* ErrorWaitingForDependencies */	EGameFeaturePluginState::WaitingForDependencies,
+		/* ErrorRegistering */		 		EGameFeaturePluginState::Registering,
+		/* WaitingForDependencies */ 		EGameFeaturePluginState::AssetDependencyStreaming,
+		/* AssetDependencyStreamOut */	 	EGameFeaturePluginState::Unmounting, // NOTE: No up transition
+		/* ErrorAssetDependencyStreaming */ EGameFeaturePluginState::AssetDependencyStreaming,
+		/* AssetDependencyStreaming */ 		EGameFeaturePluginState::Registering,
+		/* Unmounting */ 					EGameFeaturePluginState::Installed, // NOTE: No up transition
+		/* Mounting */ 						EGameFeaturePluginState::WaitingForDependencies,
+		/* Unregistering */ 				EGameFeaturePluginState::AssetDependencyStreamOut, // NOTE: No up transition
+		/* Registering */ 					EGameFeaturePluginState::Registered,
+		/* Registered */ 					EGameFeaturePluginState::Loading,
+		/* ErrorLoading */					EGameFeaturePluginState::Loading,
+		/* Unloading */ 					EGameFeaturePluginState::Registered, // NOTE: No up transition
+		/* Loading */ 						EGameFeaturePluginState::Loaded,
+		/* Loaded */ 						EGameFeaturePluginState::ActivatingDependencies,
+		/* ErrorActivatingDependencies */	EGameFeaturePluginState::ActivatingDependencies,
+		/* ActivatingDependencies */ 		EGameFeaturePluginState::Activating,
+		/* Deactivating */ 					EGameFeaturePluginState::Loaded, // NOTE: No up transition
+		/* ErrorDeactivatingDependencies */	EGameFeaturePluginState::DeactivatingDependencies,
+		/* DeactivatingDependencies */ 		EGameFeaturePluginState::Deactivating, // NOTE: No up transition
+		/* Activating */ 					EGameFeaturePluginState::Active,
+		/* Active */ 						EGameFeaturePluginState::Active
+	};
+	// Default next state to transition to when encountering an error
+	static constexpr EGameFeaturePluginState NextStateOnError[EGameFeaturePluginState::MAX] = 
+	{
+		/* Uninitialized */ 				EGameFeaturePluginState::Uninitialized,// No errors handled
+		/* Terminal */ 						EGameFeaturePluginState::Terminal, // No errors handled
+		/* UnknownStatus */ 				EGameFeaturePluginState::UnknownStatus, // No errors handled
+		/* Uninstalled */ 					EGameFeaturePluginState::Uninstalled, // No errors handled
+		/* Uninstalling */					EGameFeaturePluginState::ErrorUninstalling, 
+		/* ErrorUninstalling */ 			EGameFeaturePluginState::ErrorUninstalling, // Already an error state
+		/* CheckingStatus */ 				EGameFeaturePluginState::ErrorCheckingStatus,
+		/* ErrorCheckingStatus */ 			EGameFeaturePluginState::ErrorCheckingStatus, // Already an error state
+		/* ErrorUnavailable */ 				EGameFeaturePluginState::ErrorUnavailable, // Already an error state
+		/* StatusKnown */ 					EGameFeaturePluginState::StatusKnown, // No errors handled
+		/* Releasing */ 					EGameFeaturePluginState::ErrorManagingData, 
+		/* ErrorManagingData */ 			EGameFeaturePluginState::ErrorManagingData, // Already an error state
+		/* Downloading */ 					EGameFeaturePluginState::ErrorManagingData,
+		/* Installed */ 					EGameFeaturePluginState::Installed, // No errors handled
+		/* ErrorMounting */ 				EGameFeaturePluginState::ErrorMounting, // Already an error state
+		/* ErrorWaitingForDependencies */	EGameFeaturePluginState::ErrorWaitingForDependencies, // Already an error state
+		/* ErrorRegistering */		 		EGameFeaturePluginState::ErrorRegistering, // Already an error state
+		/* WaitingForDependencies */ 		EGameFeaturePluginState::ErrorWaitingForDependencies,
+		/* AssetDependencyStreamOut */	 	EGameFeaturePluginState::ErrorAssetDependencyStreaming, 
+		/* ErrorAssetDependencyStreaming */ EGameFeaturePluginState::ErrorAssetDependencyStreaming, // Already an error state
+		/* AssetDependencyStreaming */ 		EGameFeaturePluginState::ErrorAssetDependencyStreaming,
+		/* Unmounting */ 					EGameFeaturePluginState::ErrorMounting,
+		/* Mounting */ 						EGameFeaturePluginState::ErrorMounting,
+		/* Unregistering */ 				EGameFeaturePluginState::AssetDependencyStreamOut, // NOTE: No up transition
+		/* Registering */ 					EGameFeaturePluginState::ErrorRegistering,
+		/* Registered */ 					EGameFeaturePluginState::Registered, // No errors handled
+		/* ErrorLoading */					EGameFeaturePluginState::Loading,
+		/* Unloading */ 					EGameFeaturePluginState::ErrorLoading, 
+		/* Loading */ 						EGameFeaturePluginState::ErrorLoading,
+		/* Loaded */ 						EGameFeaturePluginState::Loaded, // No errors handled
+		/* ErrorActivatingDependencies */	EGameFeaturePluginState::ErrorActivatingDependencies, // Already an error state
+		/* ActivatingDependencies */ 		EGameFeaturePluginState::ErrorActivatingDependencies,
+		/* Deactivating */ 					EGameFeaturePluginState::Deactivating, // No errors handled
+		/* ErrorDeactivatingDependencies */	EGameFeaturePluginState::ErrorActivatingDependencies, // Already an error state
+		/* DeactivatingDependencies */ 		EGameFeaturePluginState::ErrorDeactivatingDependencies, 
+		/* Activating */ 					EGameFeaturePluginState::Activating, // No errors handled
+		/* Active */ 						EGameFeaturePluginState::Active // No errors handled
+	};
+	static constexpr EGameFeaturePluginStateType StateType[EGameFeaturePluginState::MAX] = 
+	{
+		/* Uninitialized */ 				EGameFeaturePluginStateType::Transition,
+		/* Terminal */ 						EGameFeaturePluginStateType::Destination,
+		/* UnknownStatus */ 				EGameFeaturePluginStateType::Destination,
+		/* Uninstalled */ 					EGameFeaturePluginStateType::Destination,
+		/* Uninstalling */					EGameFeaturePluginStateType::Transition,
+		/* ErrorUninstalling */ 			EGameFeaturePluginStateType::Error,
+		/* CheckingStatus */ 				EGameFeaturePluginStateType::Transition,
+		/* ErrorCheckingStatus */ 			EGameFeaturePluginStateType::Error,
+		/* ErrorUnavailable */ 				EGameFeaturePluginStateType::Error,
+		/* StatusKnown */ 					EGameFeaturePluginStateType::Destination,
+		/* Releasing */ 					EGameFeaturePluginStateType::Transition,
+		/* ErrorManagingData */ 			EGameFeaturePluginStateType::Error,
+		/* Downloading */ 					EGameFeaturePluginStateType::Transition,
+		/* Installed */ 					EGameFeaturePluginStateType::Destination,
+		/* ErrorMounting */ 				EGameFeaturePluginStateType::Error,
+		/* ErrorWaitingForDependencies */	EGameFeaturePluginStateType::Error,
+		/* ErrorRegistering */		 		EGameFeaturePluginStateType::Error,
+		/* WaitingForDependencies */ 		EGameFeaturePluginStateType::Transition,
+		/* AssetDependencyStreamOut */	 	EGameFeaturePluginStateType::Transition,
+		/* ErrorAssetDependencyStreaming */ EGameFeaturePluginStateType::Error,
+		/* AssetDependencyStreaming */ 		EGameFeaturePluginStateType::Transition,
+		/* Unmounting */ 					EGameFeaturePluginStateType::Transition,
+		/* Mounting */ 						EGameFeaturePluginStateType::Transition,
+		/* Unregistering */ 				EGameFeaturePluginStateType::Transition,
+		/* Registering */ 					EGameFeaturePluginStateType::Transition,
+		/* Registered */ 					EGameFeaturePluginStateType::Destination,
+		/* ErrorLoading */					EGameFeaturePluginStateType::Error,
+		/* Unloading */ 					EGameFeaturePluginStateType::Transition,
+		/* Loading */ 						EGameFeaturePluginStateType::Transition,
+		/* Loaded */ 						EGameFeaturePluginStateType::Destination,
+		/* ErrorActivatingDependencies */	EGameFeaturePluginStateType::Error,
+		/* ActivatingDependencies */ 		EGameFeaturePluginStateType::Transition,
+		/* Deactivating */ 					EGameFeaturePluginStateType::Transition,
+		/* ErrorDeactivatingDependencies */	EGameFeaturePluginStateType::Error,
+		/* DeactivatingDependencies */ 		EGameFeaturePluginStateType::Transition,
+		/* Activating */ 					EGameFeaturePluginStateType::Transition,
+		/* Active */ 						EGameFeaturePluginStateType::Destination,
+	};
+}
+
+void SerializeForLog(FCbWriter& Writer, FGameFeaturePluginStateRange InRange)
+{
+	Writer.BeginObject();
+	Writer.AddString(ANSITEXTVIEW("$type"), ANSITEXTVIEW("GameFeaturePluginStateRange"));
+	Writer.AddString(ANSITEXTVIEW("$format"), ANSITEXTVIEW("({MinState}, {MaxState})"));
+	Writer << ANSITEXTVIEW("MinState") << InRange.MinState;
+	Writer << ANSITEXTVIEW("MaxState") <<  InRange.MaxState;
+	Writer.EndObject();
 }
 
 void FGameFeaturePluginStateStatus::SetTransition(EGameFeaturePluginState InTransitionToState)
@@ -605,6 +871,16 @@ UE::GameFeatures::FResult FGameFeaturePluginState::GetErrorResult(const FString&
 	return MoveTemp(BaseResult);
 }
 
+void SerializeForLog(FCbWriter& Writer, EGameFeaturePluginState State)
+{
+#define STATE_TO_STRING(NAME, LOCNAME) case EGameFeaturePluginState::NAME: Writer.AddString(TEXT(#NAME)); break;
+	switch (State)
+	{
+GAME_FEATURE_PLUGIN_STATE_LIST(STATE_TO_STRING)
+	}
+#undef STATE_TO_STRING
+	
+}
 
 FGameFeaturePluginState::~FGameFeaturePluginState()
 {
@@ -649,25 +925,31 @@ FErrorGameFeaturePluginState* FGameFeaturePluginState::AsErrorState()
 
 void FGameFeaturePluginState::UpdateStateMachineDeferred(float Delay /*= 0.0f*/) const
 {
+	// If the shared executor is enabled, don't create an individual callback for this state
+	if (StateProperties.UpdateStateMachineDeferred(Delay))
+	{
+		return;
+	}
 	CleanupDeferredUpdateCallbacks();
 
+	GFP_STATE_LOG(VeryVerbose, "queueing deferred update");
 	TickHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([this](float dts) mutable
 	{
 		// @note Release FGameFeaturePluginState::TickHandle first in case the termination callback triggers a GC and destroys the state machine
 		TickHandle.Reset();
-		StateProperties.OnRequestUpdateStateMachine.ExecuteIfBound();
+		StateProperties.UpdateStateMachineImmediate();
 		return false;
 	}), Delay);
 }
 
 void FGameFeaturePluginState::UpdateStateMachineImmediate() const
 {
-	StateProperties.OnRequestUpdateStateMachine.ExecuteIfBound();
+	StateProperties.UpdateStateMachineImmediate();
 }
 
 void FGameFeaturePluginState::UpdateProgress(float Progress) const
 {
-	StateProperties.OnFeatureStateProgressUpdate.ExecuteIfBound(Progress);
+	StateProperties.StateProgress = Progress; 
 }
 
 bool FGameFeaturePluginState::CanBatchProcess() const
@@ -743,6 +1025,26 @@ bool FGameFeaturePluginState::UseAsyncLoading() const
 	return AllowAsyncLoading() && UE::GameFeatures::CVarAsyncLoad.GetValueOnGameThread();
 }
 
+void FDestinationGameFeaturePluginState::UpdateState(FGameFeaturePluginStateStatus& StateStatus)
+{
+	if (StateProperties.Destination < StateProperties.CurrentState)
+	{
+		StateStatus.SetTransition(UE::GameFeatures::NextStateTowardsTerminal[StateProperties.CurrentState]);
+	}
+	else if (StateProperties.Destination > StateProperties.CurrentState)
+	{
+		StateStatus.SetTransition(UE::GameFeatures::NextStateTowardsActive[StateProperties.CurrentState]);
+	}
+}
+
+void FDestinationGameFeaturePluginState::TryCancelState()
+{
+}
+
+void FDestinationGameFeaturePluginState::EndState()
+{
+}
+
 /*
 =========================================================
   States
@@ -752,9 +1054,7 @@ bool FGameFeaturePluginState::UseAsyncLoading() const
 template<typename TransitionPolicy>
 struct FTransitionDependenciesGameFeaturePluginState : public FGameFeaturePluginState
 {
-	FTransitionDependenciesGameFeaturePluginState(FGameFeaturePluginStateMachineProperties& InStateProperties)
-		: FGameFeaturePluginState(InStateProperties)
-	{}
+	using FGameFeaturePluginState::FGameFeaturePluginState;
 
 	virtual ~FTransitionDependenciesGameFeaturePluginState()
 	{
@@ -779,7 +1079,7 @@ struct FTransitionDependenciesGameFeaturePluginState : public FGameFeaturePlugin
 			bCheckedRealtimeMode = true;
 			if (UE::GameFeatures::RealtimeMode)
 			{
-				UE::GameFeatures::RealtimeMode->AddUpdateRequest(StateProperties.OnRequestUpdateStateMachine);
+				UE::GameFeatures::RealtimeMode->AddUpdateRequest(StateProperties);
 				return;
 			}
 		}
@@ -801,34 +1101,43 @@ struct FTransitionDependenciesGameFeaturePluginState : public FGameFeaturePlugin
 
 			bRequestedDependencies = true;
 
-			UE_CLOG(Dependencies.Num() > 0, LogGameFeatures, Verbose, TEXT("Found %i dependencies for %s"), Dependencies.Num(), *StateProperties.PluginName);
+			UE_CLOGFMT(Dependencies.Num() > 0, LogGameFeatures, Verbose, "Found {Count} dependencies for {PluginName} : {Dependencies}", 
+				Dependencies.Num(), StateProperties.PluginName,
+				[&](){
+					TArray<FString> DependencyNames;
+					for (UGameFeaturePluginStateMachine* SM : Dependencies)
+					{
+						DependencyNames.Add(SM->StateProperties.PluginName);
+					}
+					return DependencyNames;
+				}());
 
 			const bool bAllowAsyncLoading = AllowAsyncLoading();
 			RemainingDependencies.Reserve(Dependencies.Num());
 			for (UGameFeaturePluginStateMachine* Dependency : Dependencies)
 			{
-				ensureMsgf(bAllowAsyncLoading || !Dependency->AllowAsyncLoading(), 
+				ensureMsgf(bAllowAsyncLoading || !GameFeaturesSubsystem.AllowAsyncLoading(Dependency), 
 					TEXT("FGameFeaturePluginState::AllowAsyncLoading is false for %s but true for dependency being waited on %s"), 
-					*StateProperties.PluginName, *Dependency->GetPluginURL());
+					*StateProperties.PluginName, *GameFeaturesSubsystem.GetPluginURL(Dependency));
 
 				if (TransitionPolicy::ShouldWaitForDependencies() && 
-					Dependency->IsInErrorState() &&
-					Dependency->IsErrorStateUnrecoverable())
+					GameFeaturesSubsystem.IsInErrorState(Dependency) &&
+					GameFeaturesSubsystem.IsErrorStateUnrecoverable(Dependency))
 				{
-					const EGameFeaturePluginState DependencyState = Dependency->GetCurrentState();
+					const EGameFeaturePluginState DependencyState = GameFeaturesSubsystem.GetCurrentState(Dependency);
 					const FStringView ShortUrl = StateProperties.PluginIdentifier.GetIdentifyingString();
-					const FStringView DepShortUrl = Dependency->GetPluginIdentifier().GetIdentifyingString();
-					UE_LOG(LogGameFeatures, Error, TEXT("Plugin (%.*s) dependency (%.*s) failed and is in state %s"),
+					const FStringView DepShortUrl = GameFeaturesSubsystem.GetPluginIdentifier(Dependency).GetIdentifyingString();
+					UE_LOGF(LogGameFeatures, Error, "Plugin (%.*ls) dependency (%.*ls) failed and is in state %ls",
 						ShortUrl.Len(), ShortUrl.GetData(),
 						DepShortUrl.Len(), DepShortUrl.GetData(),
 						*UE::GameFeatures::ToString(DependencyState));
 					StateStatus.SetTransitionError(TransitionPolicy::GetErrorState(), GetErrorResult(TEXT("Failed_Dependency_Transition")));
 					if (UGameFeaturePluginStateMachine* CurrentMachine = GameFeaturesSubsystem.FindGameFeaturePluginStateMachine(StateProperties.PluginIdentifier))
 					{
-						UE_LOG(LogGameFeatures, Error, TEXT("Setting plugin (%.*s) to be in unrecoverable error because dependency (%.*s) is in unrecoverable error"), 
+						UE_LOGF(LogGameFeatures, Error, "Setting plugin (%.*ls) to be in unrecoverable error because dependency (%.*ls) is in unrecoverable error", 
 							ShortUrl.Len(), ShortUrl.GetData(),
 							DepShortUrl.Len(), DepShortUrl.GetData());
-						CurrentMachine->SetUnrecoverableError();
+						GameFeaturesSubsystem.SetUnrecoverableError(CurrentMachine);
 					}
 					return;
 				}
@@ -853,20 +1162,20 @@ struct FTransitionDependenciesGameFeaturePluginState : public FGameFeaturePlugin
 			if (Pair.Value.HasError())
 			{
 				const FStringView ShortUrl = StateProperties.PluginIdentifier.GetIdentifyingString();
-				const FStringView DepShortUrl = RemainingDependency->GetPluginIdentifier().GetIdentifyingString();
-				UE_LOG(LogGameFeatures, Error, TEXT("Plugin (%.*s) dependency (%.*s) failed to transition with error %s"),
+				const FStringView DepShortUrl = GameFeaturesSubsystem.GetPluginIdentifier(RemainingDependency).GetIdentifyingString();
+				UE_LOGF(LogGameFeatures, Error, "Plugin (%.*ls) dependency (%.*ls) failed to transition with error %ls",
 					ShortUrl.Len(), ShortUrl.GetData(),
 					DepShortUrl.Len(), DepShortUrl.GetData(),
 					*Pair.Value.GetError());
 				StateStatus.SetTransitionError(TransitionPolicy::GetErrorState(), GetErrorResult(TEXT("Failed_Dependency_Transition")));
-				if (RemainingDependency->IsErrorStateUnrecoverable())
+				if (GameFeaturesSubsystem.IsErrorStateUnrecoverable(RemainingDependency))
 				{
 					if (UGameFeaturePluginStateMachine* CurrentMachine = GameFeaturesSubsystem.FindGameFeaturePluginStateMachine(StateProperties.PluginIdentifier))
 					{
-						UE_LOG(LogGameFeatures, Error, TEXT("Setting plugin (%.*s) to be in unrecoverable error because dependency (%.*s) is in unrecoverable error"),
+						UE_LOGF(LogGameFeatures, Error, "Setting plugin (%.*ls) to be in unrecoverable error because dependency (%.*ls) is in unrecoverable error",
 							ShortUrl.Len(), ShortUrl.GetData(),
 							DepShortUrl.Len(), DepShortUrl.GetData());
-						CurrentMachine->SetUnrecoverableError();
+						GameFeaturesSubsystem.SetUnrecoverableError(CurrentMachine);
 					}
 				}
 				return;
@@ -883,19 +1192,20 @@ struct FTransitionDependenciesGameFeaturePluginState : public FGameFeaturePlugin
 	{
 		bool bSetDestination = false;
 
+		UGameFeaturesSubsystem& GameFeaturesSubsystem = UGameFeaturesSubsystem::Get();
 		if (TransitionPolicy::ExcludeDepedenciesFromBatchProcessing())
 		{
-			Dependency->ExcludeFromBatchProcessing();
+			GameFeaturesSubsystem.ExcludeFromBatchProcessing(Dependency);
 		}
 		
 		if (TransitionPolicy::ShouldWaitForDependencies())
 		{
-			bSetDestination = Dependency->SetDestination(TransitionPolicy::GetDependencyStateRange(),
+			bSetDestination = GameFeaturesSubsystem.SetDestination(Dependency, TransitionPolicy::GetDependencyStateRange(),
 				FGameFeatureStateTransitionComplete::CreateRaw(this, &FTransitionDependenciesGameFeaturePluginState::OnDependencyTransitionComplete));
 		}
 		else
 		{
-			bSetDestination = Dependency->SetDestination(TransitionPolicy::GetDependencyStateRange(), 
+			bSetDestination = GameFeaturesSubsystem.SetDestination(Dependency, TransitionPolicy::GetDependencyStateRange(), 
 				FGameFeatureStateTransitionComplete::CreateStatic(&FTransitionDependenciesGameFeaturePluginState::OnDependencyTransitionCompleteNoWait));
 			if (bSetDestination)
 			{
@@ -905,7 +1215,7 @@ struct FTransitionDependenciesGameFeaturePluginState : public FGameFeaturePlugin
 
 		if (!bSetDestination)
 		{
-			const bool bCancelPending = Dependency->TryCancel(
+			const bool bCancelPending = GameFeaturesSubsystem.TryCancel(Dependency,
 				FGameFeatureStateTransitionCanceled::CreateRaw(this, &FTransitionDependenciesGameFeaturePluginState::OnDependencyTransitionCanceled));
 			if (!ensure(bCancelPending))
 			{
@@ -916,19 +1226,20 @@ struct FTransitionDependenciesGameFeaturePluginState : public FGameFeaturePlugin
 
 	void OnDependencyTransitionCanceled(UGameFeaturePluginStateMachine* Dependency)
 	{
+		UGameFeaturesSubsystem& GameFeaturesSubsystem = UGameFeaturesSubsystem::Get();
 		// Special case for terminal state since it cannot be exited, we need to make a new machine
-		if (Dependency->GetCurrentState() == EGameFeaturePluginState::Terminal)
+		if (GameFeaturesSubsystem.GetCurrentState(Dependency) == EGameFeaturePluginState::Terminal)
 		{
 			// Inherit dep protocol options if possible
 			FGameFeatureProtocolOptions DepProtocolOptions;
-			EGameFeaturePluginProtocol DepProtocol = Dependency->GetPluginIdentifier().GetPluginProtocol();
+			EGameFeaturePluginProtocol DepProtocol = GameFeaturesSubsystem.GetPluginIdentifier(Dependency).GetPluginProtocol();
 			if (DepProtocol == EGameFeaturePluginProtocol::InstallBundle && StateProperties.ProtocolOptions.HasSubtype<FInstallBundlePluginProtocolOptions>())
 			{
 				DepProtocolOptions = StateProperties.RecycleProtocolOptions();
 			}
 
-			UGameFeaturePluginStateMachine* NewMachine = UGameFeaturesSubsystem::Get().FindOrCreateGameFeaturePluginStateMachine(Dependency->GetPluginURL(), DepProtocolOptions);
-			checkf(NewMachine != Dependency, TEXT("Game Feature Plugin %s should have already been removed from subsystem!"), *Dependency->GetPluginURL());
+			UGameFeaturePluginStateMachine* NewMachine = UGameFeaturesSubsystem::Get().FindOrCreateGameFeaturePluginStateMachine(GameFeaturesSubsystem.GetPluginURL(Dependency), DepProtocolOptions);
+			checkf(NewMachine != Dependency, TEXT("Game Feature Plugin %s should have already been removed from subsystem!"), *GameFeaturesSubsystem.GetPluginURL(Dependency));
 
 			const int32 Index = RemainingDependencies.IndexOfByPredicate([Dependency](const FDepResultPair& Pair)
 				{
@@ -939,8 +1250,8 @@ struct FTransitionDependenciesGameFeaturePluginState : public FGameFeaturePlugin
 			FDepResultPair& FoundDep = RemainingDependencies[Index];
 			FoundDep.Key = NewMachine;
 
-			Dependency->RemovePendingTransitionCallback(this);
-			Dependency->RemovePendingCancelCallback(this);
+			GameFeaturesSubsystem.RemovePendingTransitionCallback(Dependency, this);
+			GameFeaturesSubsystem.RemovePendingCancelCallback(Dependency, this);
 
 			Dependency = NewMachine;
 		}
@@ -949,12 +1260,12 @@ struct FTransitionDependenciesGameFeaturePluginState : public FGameFeaturePlugin
 		bool bSetDestination = false;
 		if (TransitionPolicy::ShouldWaitForDependencies())
 		{
-			bSetDestination = Dependency->SetDestination(TransitionPolicy::GetDependencyStateRange(),
+			bSetDestination = GameFeaturesSubsystem.SetDestination(Dependency, TransitionPolicy::GetDependencyStateRange(),
 				FGameFeatureStateTransitionComplete::CreateRaw(this, &FTransitionDependenciesGameFeaturePluginState::OnDependencyTransitionComplete));
 		}
 		else
 		{
-			bSetDestination = Dependency->SetDestination(TransitionPolicy::GetDependencyStateRange(), 
+			bSetDestination = GameFeaturesSubsystem.SetDestination(Dependency, TransitionPolicy::GetDependencyStateRange(), 
 				FGameFeatureStateTransitionComplete::CreateStatic(&FTransitionDependenciesGameFeaturePluginState::OnDependencyTransitionCompleteNoWait));
 			if (bSetDestination)
 			{
@@ -994,19 +1305,20 @@ struct FTransitionDependenciesGameFeaturePluginState : public FGameFeaturePlugin
 
 	static void OnDependencyTransitionCompleteNoWait(UGameFeaturePluginStateMachine* Dependency, const UE::GameFeatures::FResult& Result)
 	{
+		UGameFeaturesSubsystem& GameFeaturesSubsystem = UGameFeaturesSubsystem::Get();
 		if (Result.HasError())
 		{
 			if (Result.GetError() == UE::GameFeatures::CanceledResult.GetError())
 			{
 				UE_LOGFMT(LogGameFeatures, Warning, "Dependency {Dep} failed to transition because it was cancelled by another request {Error}",
-					("Dep", Dependency->GetPluginIdentifier().GetIdentifyingString()),
+					("Dep", GameFeaturesSubsystem.GetPluginIdentifier(Dependency).GetIdentifyingString()),
 					("Error", Result.GetError()));
 			}
 			else
 			{
 
 				UE_LOGFMT(LogGameFeatures, Error, "Dependency {Dep} failed to transition with error {Error}",
-					("Dep", Dependency->GetPluginIdentifier().GetIdentifyingString()),
+					("Dep", GameFeaturesSubsystem.GetPluginIdentifier(Dependency).GetIdentifyingString()),
 					("Error", Result.GetError()));
 			}
 		}
@@ -1016,13 +1328,14 @@ struct FTransitionDependenciesGameFeaturePluginState : public FGameFeaturePlugin
 	{
 		if (RemainingDependencies.Num() > 0)
 		{
+			UGameFeaturesSubsystem& GameFeaturesSubsystem = UGameFeaturesSubsystem::Get();
 			for (FDepResultPair& Pair : RemainingDependencies)
 			{
 				UGameFeaturePluginStateMachine* RemainingDependency = Pair.Key.Get();
 				if (RemainingDependency)
 				{
-					RemainingDependency->RemovePendingTransitionCallback(this);
-					RemainingDependency->RemovePendingCancelCallback(this);
+					GameFeaturesSubsystem.RemovePendingTransitionCallback(RemainingDependency, this);
+					GameFeaturesSubsystem.RemovePendingCancelCallback(RemainingDependency, this);
 				}
 			}
 
@@ -1044,7 +1357,7 @@ struct FTransitionDependenciesGameFeaturePluginState : public FGameFeaturePlugin
 
 struct FGameFeaturePluginState_Uninitialized : public FGameFeaturePluginState
 {
-	FGameFeaturePluginState_Uninitialized(FGameFeaturePluginStateMachineProperties& InStateProperties) : FGameFeaturePluginState(InStateProperties) {}
+	using FGameFeaturePluginState::FGameFeaturePluginState;
 
 	virtual void UpdateState(FGameFeaturePluginStateStatus& StateStatus) override
 	{
@@ -1054,8 +1367,7 @@ struct FGameFeaturePluginState_Uninitialized : public FGameFeaturePluginState
 
 struct FGameFeaturePluginState_Terminal : public FDestinationGameFeaturePluginState
 {
-	FGameFeaturePluginState_Terminal(FGameFeaturePluginStateMachineProperties& InStateProperties) : FDestinationGameFeaturePluginState(InStateProperties) {}
-
+	using FDestinationGameFeaturePluginState::FDestinationGameFeaturePluginState;
 	bool bEnteredTerminalState = false;
 
 	virtual UE::GameFeatures::FResult TryUpdateProtocolOptions(const FGameFeatureProtocolOptions& NewOptions) override
@@ -1075,32 +1387,23 @@ struct FGameFeaturePluginState_Terminal : public FDestinationGameFeaturePluginSt
 
 struct FGameFeaturePluginState_UnknownStatus : public FDestinationGameFeaturePluginState
 {
-	FGameFeaturePluginState_UnknownStatus(FGameFeaturePluginStateMachineProperties& InStateProperties) : FDestinationGameFeaturePluginState(InStateProperties) {}
+	using FDestinationGameFeaturePluginState::FDestinationGameFeaturePluginState;
 
-	virtual void UpdateState(FGameFeaturePluginStateStatus& StateStatus) override
-	{
-		if (StateProperties.Destination < EGameFeaturePluginState::UnknownStatus)
-		{
-			StateStatus.SetTransition(EGameFeaturePluginState::Terminal);
-		}
-		else if (StateProperties.Destination > EGameFeaturePluginState::UnknownStatus)
-		{
-			StateStatus.SetTransition(EGameFeaturePluginState::CheckingStatus);
-
-			UGameFeaturesSubsystem::Get().OnGameFeatureCheckingStatus(StateProperties.PluginIdentifier);
-		}
-	}
+	static_assert(UE::GameFeatures::NextStateTowardsTerminal[EGameFeaturePluginState::UnknownStatus] == EGameFeaturePluginState::Terminal);
+	static_assert(UE::GameFeatures::NextStateTowardsActive[EGameFeaturePluginState::UnknownStatus] == EGameFeaturePluginState::CheckingStatus);
 };
 
 struct FGameFeaturePluginState_CheckingStatus : public FGameFeaturePluginState
 {
-	FGameFeaturePluginState_CheckingStatus(FGameFeaturePluginStateMachineProperties& InStateProperties) : FGameFeaturePluginState(InStateProperties) {}
+	using FGameFeaturePluginState::FGameFeaturePluginState;
 
 	bool bParsedURL = false;
 	bool bIsAvailable = false;
 
 	virtual void BeginState() override
 	{
+		UGameFeaturesSubsystem::Get().OnGameFeatureCheckingStatus(StateProperties.PluginIdentifier);
+
 		bParsedURL = false;
 		bIsAvailable = false;
 	}
@@ -1187,122 +1490,52 @@ struct FGameFeaturePluginState_CheckingStatus : public FGameFeaturePluginState
 
 struct FGameFeaturePluginState_ErrorCheckingStatus : public FErrorGameFeaturePluginState
 {
-	FGameFeaturePluginState_ErrorCheckingStatus(FGameFeaturePluginStateMachineProperties& InStateProperties) : FErrorGameFeaturePluginState(InStateProperties) {}
+	using FErrorGameFeaturePluginState::FErrorGameFeaturePluginState;
 
-	virtual void UpdateState(FGameFeaturePluginStateStatus& StateStatus) override
-	{
-		if (StateProperties.Destination < EGameFeaturePluginState::ErrorCheckingStatus)
-		{
-			StateStatus.SetTransition(EGameFeaturePluginState::Terminal);
-		}
-		else if (StateProperties.Destination > EGameFeaturePluginState::ErrorCheckingStatus)
-		{
-			StateStatus.SetTransition(EGameFeaturePluginState::CheckingStatus);
-		}
-	}
+	static_assert(UE::GameFeatures::NextStateTowardsTerminal[EGameFeaturePluginState::ErrorCheckingStatus] == EGameFeaturePluginState::Terminal);
+	static_assert(UE::GameFeatures::NextStateTowardsActive[EGameFeaturePluginState::ErrorCheckingStatus] == EGameFeaturePluginState::CheckingStatus);
 };
 
 struct FGameFeaturePluginState_ErrorUnavailable : public FErrorGameFeaturePluginState
 {
-	FGameFeaturePluginState_ErrorUnavailable(FGameFeaturePluginStateMachineProperties& InStateProperties) : FErrorGameFeaturePluginState(InStateProperties) {}
+	using FErrorGameFeaturePluginState::FErrorGameFeaturePluginState;
 
-	virtual void UpdateState(FGameFeaturePluginStateStatus& StateStatus) override
-	{
-		if (StateProperties.Destination < EGameFeaturePluginState::ErrorUnavailable)
-		{
-			StateStatus.SetTransition(EGameFeaturePluginState::Terminal);
-		}
-		else if (StateProperties.Destination > EGameFeaturePluginState::ErrorUnavailable)
-		{
-			StateStatus.SetTransition(EGameFeaturePluginState::CheckingStatus);
-		}
-	}
+	static_assert(UE::GameFeatures::NextStateTowardsTerminal[EGameFeaturePluginState::ErrorUnavailable] == EGameFeaturePluginState::Terminal);
+	static_assert(UE::GameFeatures::NextStateTowardsActive[EGameFeaturePluginState::ErrorUnavailable] == EGameFeaturePluginState::CheckingStatus);
 };
 
 struct FGameFeaturePluginState_StatusKnown : public FDestinationGameFeaturePluginState
 {
-	FGameFeaturePluginState_StatusKnown(FGameFeaturePluginStateMachineProperties& InStateProperties) : FDestinationGameFeaturePluginState(InStateProperties) {}
+	using FDestinationGameFeaturePluginState::FDestinationGameFeaturePluginState;
 
-	virtual void UpdateState(FGameFeaturePluginStateStatus& StateStatus) override
-	{
-		if (StateProperties.Destination < EGameFeaturePluginState::StatusKnown)
-		{
-			if (ShouldVisitUninstallStateBeforeTerminal())
-			{
-				StateStatus.SetTransition(EGameFeaturePluginState::Uninstalling);
-			}
-			else
-			{
-				StateStatus.SetTransition(EGameFeaturePluginState::Terminal);
-			}
-		}
-		else if (StateProperties.Destination > EGameFeaturePluginState::StatusKnown)
-		{
-			if (StateProperties.GetPluginProtocol() != EGameFeaturePluginProtocol::File)
-			{
-				StateStatus.SetTransition(EGameFeaturePluginState::Downloading);
-			}
-			else
-			{
-				StateStatus.SetTransition(EGameFeaturePluginState::Installed);
-			}
-		}
-	}
+	static_assert(UE::GameFeatures::NextStateTowardsTerminal[EGameFeaturePluginState::StatusKnown] == EGameFeaturePluginState::Uninstalling);
+	static_assert(UE::GameFeatures::NextStateTowardsActive[EGameFeaturePluginState::StatusKnown] == EGameFeaturePluginState::Downloading);
 };
 
 struct FGameFeaturePluginState_ErrorManagingData : public FErrorGameFeaturePluginState
 {
-	FGameFeaturePluginState_ErrorManagingData(FGameFeaturePluginStateMachineProperties& InStateProperties) : FErrorGameFeaturePluginState(InStateProperties) {}
-
-	virtual void UpdateState(FGameFeaturePluginStateStatus& StateStatus) override
-	{
-		if (StateProperties.Destination < EGameFeaturePluginState::ErrorManagingData)
-		{			
-			StateStatus.SetTransition(EGameFeaturePluginState::Releasing);
-		}
-		else if (StateProperties.Destination > EGameFeaturePluginState::ErrorManagingData)
-		{
-			StateStatus.SetTransition(EGameFeaturePluginState::Downloading);
-		}
-	}
+	using FErrorGameFeaturePluginState::FErrorGameFeaturePluginState;
+	static_assert(UE::GameFeatures::NextStateTowardsTerminal[EGameFeaturePluginState::ErrorManagingData] == EGameFeaturePluginState::Releasing);
+	static_assert(UE::GameFeatures::NextStateTowardsActive[EGameFeaturePluginState::ErrorManagingData] == EGameFeaturePluginState::Downloading);
 };
 
 struct FGameFeaturePluginState_ErrorUninstalling : public FErrorGameFeaturePluginState
 {
-	FGameFeaturePluginState_ErrorUninstalling(FGameFeaturePluginStateMachineProperties& InStateProperties) : FErrorGameFeaturePluginState(InStateProperties) {}
+	using FErrorGameFeaturePluginState::FErrorGameFeaturePluginState;
 
-	virtual void UpdateState(FGameFeaturePluginStateStatus& StateStatus) override
-	{
-		if (StateProperties.Destination < EGameFeaturePluginState::ErrorUninstalling)
-		{
-			if (ShouldVisitUninstallStateBeforeTerminal())
-			{
-				StateStatus.SetTransition(EGameFeaturePluginState::Uninstalling);
-			}
-			else
-			{
-				StateStatus.SetTransition(EGameFeaturePluginState::Terminal);
-			}
-		}
-		else if (StateProperties.Destination > EGameFeaturePluginState::ErrorUninstalling)
-		{
-			StateStatus.SetTransition(EGameFeaturePluginState::StatusKnown);
-		}
-	}
+	static_assert(UE::GameFeatures::NextStateTowardsTerminal[EGameFeaturePluginState::ErrorUninstalling] == EGameFeaturePluginState::Uninstalling);
+	static_assert(UE::GameFeatures::NextStateTowardsActive[EGameFeaturePluginState::ErrorUninstalling] == EGameFeaturePluginState::StatusKnown);
 };
 
 //Base class for our states that want to request to release data from InstallBundleManager
 struct FBaseDataReleaseGameFeaturePluginState : public FGameFeaturePluginState
 {
-	FBaseDataReleaseGameFeaturePluginState(FGameFeaturePluginStateMachineProperties& InStateProperties) 
-		: FGameFeaturePluginState(InStateProperties) 
-		, Result(MakeValue())
-	{}
+	using FGameFeaturePluginState::FGameFeaturePluginState;
 
 	virtual ~FBaseDataReleaseGameFeaturePluginState()
 	{}
 
-	UE::GameFeatures::FResult Result;
+	UE::GameFeatures::FResult Result = MakeValue();
 	bool bWasDeleted = false;
 	TArray<FName> PendingBundles;
 
@@ -1361,7 +1594,7 @@ struct FBaseDataReleaseGameFeaturePluginState : public FGameFeaturePluginState
 		// Always set ExplicitRemoveList, GFPSharedInstallTracker has filtered out shared dependencies
 		EInstallBundleReleaseRequestFlags ReleaseFlags = GetReleaseRequestFlags() | EInstallBundleReleaseRequestFlags::ExplicitRemoveList;
 		TValueOrError<FInstallBundleReleaseRequestInfo, EInstallBundleResult> MaybeRequestInfo = BundleManager->RequestReleaseContent(
-			InstallBundlesToRelease, ReleaseFlags);
+			InstallBundlesToRelease, ReleaseFlags, TArrayView<const FName>(), ELogVerbosity::Verbose);
 
 		if (MaybeRequestInfo.HasError())
 		{
@@ -1462,26 +1695,28 @@ struct FBaseDataReleaseGameFeaturePluginState : public FGameFeaturePluginState
 
 struct FGameFeaturePluginState_Uninstalled : public FDestinationGameFeaturePluginState
 {
-	FGameFeaturePluginState_Uninstalled(FGameFeaturePluginStateMachineProperties& InStateProperties) : FDestinationGameFeaturePluginState(InStateProperties) {}
+	using FDestinationGameFeaturePluginState::FDestinationGameFeaturePluginState;
 
-	virtual void UpdateState(FGameFeaturePluginStateStatus& StateStatus) override
-	{
-		if (StateProperties.Destination < EGameFeaturePluginState::Uninstalled)
-		{
-			StateStatus.SetTransition(EGameFeaturePluginState::Terminal);
-		}
-		else if (StateProperties.Destination > EGameFeaturePluginState::Uninstalled)
-		{
-			StateStatus.SetTransition(EGameFeaturePluginState::CheckingStatus);
-		}
-	}
+	static_assert(UE::GameFeatures::NextStateTowardsTerminal[EGameFeaturePluginState::Uninstalled] == EGameFeaturePluginState::Terminal);
+	static_assert(UE::GameFeatures::NextStateTowardsActive[EGameFeaturePluginState::Uninstalled] == EGameFeaturePluginState::CheckingStatus);
 };
 
 struct FGameFeaturePluginState_Uninstalling : public FBaseDataReleaseGameFeaturePluginState
 {
-	FGameFeaturePluginState_Uninstalling(FGameFeaturePluginStateMachineProperties& InStateProperties)
-		: FBaseDataReleaseGameFeaturePluginState(InStateProperties)
-	{}
+	using FBaseDataReleaseGameFeaturePluginState::FBaseDataReleaseGameFeaturePluginState;
+
+	virtual void BeginState() override
+	{
+		if (ShouldVisitUninstallStateBeforeTerminal())
+		{
+			FBaseDataReleaseGameFeaturePluginState::BeginState();
+		}
+		else
+		{
+			Result = MakeValue();
+			bWasDeleted = true;
+		}
+	}
 
 	virtual EGameFeaturePluginState GetSuccessTransitionState() const override
 	{
@@ -1531,9 +1766,7 @@ struct FGameFeaturePluginState_Uninstalling : public FBaseDataReleaseGameFeature
 
 struct FGameFeaturePluginState_Releasing : public FBaseDataReleaseGameFeaturePluginState
 {
-	FGameFeaturePluginState_Releasing(FGameFeaturePluginStateMachineProperties& InStateProperties)
-		: FBaseDataReleaseGameFeaturePluginState(InStateProperties)
-	{}
+	using FBaseDataReleaseGameFeaturePluginState::FBaseDataReleaseGameFeaturePluginState;
 
 	virtual void BeginState() override
 	{
@@ -1558,17 +1791,14 @@ struct FGameFeaturePluginState_Releasing : public FBaseDataReleaseGameFeaturePlu
 
 struct FGameFeaturePluginState_Downloading : public FGameFeaturePluginState
 {
-	FGameFeaturePluginState_Downloading(FGameFeaturePluginStateMachineProperties& InStateProperties)
-		: FGameFeaturePluginState(InStateProperties)
-		, Result(MakeValue())
-	{}
+	using FGameFeaturePluginState::FGameFeaturePluginState;
 
 	virtual ~FGameFeaturePluginState_Downloading()
 	{
 		Cleanup();
 	}
 
-	UE::GameFeatures::FResult Result;
+	UE::GameFeatures::FResult Result = MakeValue();
 	bool bSuppressResultErrorLog = false;
 	bool bPluginDownloaded = false;
 
@@ -1766,6 +1996,14 @@ struct FGameFeaturePluginState_Downloading : public FGameFeaturePluginState
 		IoStoreOnDemandContext = MakeShared<FIoStoreOnDemandContext>();
 		IoStoreOnDemandContext->PendingInstalls = MetaData.InstallBundlesWithAssetDependencies.Num();
 
+#if !UE_BUILD_SHIPPING
+		static bool bBreakOnInstallBundlesWithAssetDependencies = true;
+		if (bBreakOnInstallBundlesWithAssetDependencies && MetaData.InstallBundlesWithAssetDependencies.IsEmpty())
+		{
+			static int i = 0;
+			++i;
+		}
+#endif
 		for (const FName InstallBundle : MetaData.InstallBundlesWithAssetDependencies)
 		{
 			UE::IoStore::FOnDemandInstallArgs InstallArgs;
@@ -1773,13 +2011,14 @@ struct FGameFeaturePluginState_Downloading : public FGameFeaturePluginState
 			InstallArgs.TagSets.Emplace(TEXTVIEW("mount")); // May not be a real tagset, but this will install all the mandatory untagged chunks
 			InstallArgs.Options |= UE::IoStore::EOnDemandInstallOptions::InstallSoftReferences;
 			InstallArgs.Options |= UE::IoStore::EOnDemandInstallOptions::CallbackOnGameThread;
-			if (Options.bDoNotDownload)
+			if (Options.bDoNotDownload && !UE::GameFeatures::CVarForceGFPIADDownload.GetValueOnGameThread())
 			{
 				InstallArgs.Options |= UE::IoStore::EOnDemandInstallOptions::DoNotDownload;
 			}
 			
 			InstallArgs.ContentHandle = UE::GameFeatures::GFPSharedInstallTracker.AddOnDemandContentHandle(
 				InstallBundle, UE::GameFeatures::EGFPInstallLevel::Download);
+			InstallArgs.DebugName = StateProperties.PluginName;
 			check(InstallArgs.ContentHandle.IsValid());
 
 			// This should be pretty small, so not going to worry about progress here.
@@ -1823,7 +2062,7 @@ struct FGameFeaturePluginState_Downloading : public FGameFeaturePluginState
 			UpdateProgress(Progress);
 
 			const FStringView ShortUrl = StateProperties.PluginIdentifier.GetIdentifyingString();
-			UE_LOG(LogGameFeatures, VeryVerbose, TEXT("Download Progress: %f for PluginURL(%.*s)"), Progress, ShortUrl.Len(), ShortUrl.GetData());
+			UE_LOGF(LogGameFeatures, VeryVerbose, "Download Progress: %f for PluginURL(%.*ls)", Progress, ShortUrl.Len(), ShortUrl.GetData());
 		}
 
 		return true;
@@ -1873,7 +2112,8 @@ struct FGameFeaturePluginState_Downloading : public FGameFeaturePluginState
 	{
 		Cleanup();
 
-		if (!ensure(ShouldDownloadContent()))
+		if ((StateProperties.GetPluginProtocol() == EGameFeaturePluginProtocol::File) 
+		|| !ensure(ShouldDownloadContent()))
 		{
 			bPluginDownloaded = true;
 			UpdateProgress(1.0f);
@@ -1896,7 +2136,7 @@ struct FGameFeaturePluginState_Downloading : public FGameFeaturePluginState
 
 		// Handle bDoNotDownload flag before doing any async ops
 		// if not up to date, check to see if we allow downloading
-		if (Options.bDoNotDownload && !bAllUpToDate)
+		if ((Options.bDoNotDownload && !UE::GameFeatures::CVarForceGFPIADDownload.GetValueOnGameThread()) && !bAllUpToDate)
 		{
 			Result = GetErrorResult(TEXT("GFPStateMachine.DownloadNotAllowed"));
 			bSuppressResultErrorLog = true; // Don't log an error if the user disallowed the download
@@ -2045,6 +2285,7 @@ struct FGameFeaturePluginState_Downloading : public FGameFeaturePluginState
 		//without SkipMount and then mount the data, this allows us to pre-download data without mounting it
 		EInstallBundleRequestFlags InstallFlags = StateProperties.ProtocolOptions.GetSubtype<FInstallBundlePluginProtocolOptions>().InstallBundleFlags;
 		InstallFlags |= EInstallBundleRequestFlags::SkipMount;
+		InstallFlags |= EInstallBundleRequestFlags::ExplicitUpdateList; // avoid chasing depends for the install bundles
 		return InstallFlags;
 	}
 
@@ -2062,76 +2303,40 @@ struct FGameFeaturePluginState_Downloading : public FGameFeaturePluginState
 
 struct FGameFeaturePluginState_Installed : public FDestinationGameFeaturePluginState
 {
-	FGameFeaturePluginState_Installed(FGameFeaturePluginStateMachineProperties& InStateProperties) : FDestinationGameFeaturePluginState(InStateProperties) {}
+	using FDestinationGameFeaturePluginState::FDestinationGameFeaturePluginState;
 
-	virtual void UpdateState(FGameFeaturePluginStateStatus& StateStatus) override
-	{
-		if (StateProperties.Destination > EGameFeaturePluginState::Installed)
-		{
-			StateStatus.SetTransition(EGameFeaturePluginState::Mounting);
-		}
-		else if (StateProperties.Destination < EGameFeaturePluginState::Installed)
-		{
-			StateStatus.SetTransition(EGameFeaturePluginState::Releasing);
-		}
-	}
+	static_assert(UE::GameFeatures::NextStateTowardsActive[EGameFeaturePluginState::Installed] == EGameFeaturePluginState::Mounting);
+	static_assert(UE::GameFeatures::NextStateTowardsTerminal[EGameFeaturePluginState::Installed] == EGameFeaturePluginState::Releasing);
 };
 
 struct FGameFeaturePluginState_ErrorMounting : public FErrorGameFeaturePluginState
 {
-	FGameFeaturePluginState_ErrorMounting(FGameFeaturePluginStateMachineProperties& InStateProperties) : FErrorGameFeaturePluginState(InStateProperties) {}
+	using FErrorGameFeaturePluginState::FErrorGameFeaturePluginState;
 
-	virtual void UpdateState(FGameFeaturePluginStateStatus& StateStatus) override
-	{
-		if (StateProperties.Destination < EGameFeaturePluginState::ErrorMounting)
-		{
-			StateStatus.SetTransition(EGameFeaturePluginState::Unmounting);
-		}
-		else if (StateProperties.Destination > EGameFeaturePluginState::ErrorMounting)
-		{
-			StateStatus.SetTransition(EGameFeaturePluginState::Mounting);
-		}
-	}
+	static_assert(UE::GameFeatures::NextStateTowardsTerminal[EGameFeaturePluginState::ErrorMounting] == EGameFeaturePluginState::Unmounting);
+	static_assert(UE::GameFeatures::NextStateTowardsActive[EGameFeaturePluginState::ErrorMounting] == EGameFeaturePluginState::Mounting);
 };
 
 struct FGameFeaturePluginState_ErrorWaitingForDependencies : public FErrorGameFeaturePluginState
 {
-	FGameFeaturePluginState_ErrorWaitingForDependencies(FGameFeaturePluginStateMachineProperties& InStateProperties) : FErrorGameFeaturePluginState(InStateProperties) {}
+	using FErrorGameFeaturePluginState::FErrorGameFeaturePluginState;
 
-	virtual void UpdateState(FGameFeaturePluginStateStatus& StateStatus) override
-	{
-		if (StateProperties.Destination < EGameFeaturePluginState::ErrorWaitingForDependencies)
-		{
-			// There is no cleaup state equivalent to EGameFeaturePluginState::WaitingForDependencies so just go back to unmounting
-			StateStatus.SetTransition(EGameFeaturePluginState::Unmounting);
-		}
-		else if (StateProperties.Destination > EGameFeaturePluginState::ErrorWaitingForDependencies)
-		{
-			StateStatus.SetTransition(EGameFeaturePluginState::WaitingForDependencies);
-		}
-	}
+	static_assert(UE::GameFeatures::NextStateTowardsTerminal[EGameFeaturePluginState::ErrorWaitingForDependencies] == EGameFeaturePluginState::Unmounting);
+	static_assert(UE::GameFeatures::NextStateTowardsActive[EGameFeaturePluginState::ErrorWaitingForDependencies] == EGameFeaturePluginState::WaitingForDependencies);
+
 };
 
 struct FGameFeaturePluginState_ErrorRegistering : public FErrorGameFeaturePluginState
 {
-	FGameFeaturePluginState_ErrorRegistering(FGameFeaturePluginStateMachineProperties& InStateProperties) : FErrorGameFeaturePluginState(InStateProperties) {}
+	using FErrorGameFeaturePluginState::FErrorGameFeaturePluginState;
 
-	virtual void UpdateState(FGameFeaturePluginStateStatus& StateStatus) override
-	{
-		if (StateProperties.Destination < EGameFeaturePluginState::ErrorRegistering)
-		{
-			StateStatus.SetTransition(EGameFeaturePluginState::Unregistering);
-		}
-		else if (StateProperties.Destination > EGameFeaturePluginState::ErrorRegistering)
-		{
-			StateStatus.SetTransition(EGameFeaturePluginState::Registering);
-		}
-	}
+	static_assert(UE::GameFeatures::NextStateTowardsTerminal[EGameFeaturePluginState::ErrorRegistering] == EGameFeaturePluginState::Unregistering);
+	static_assert(UE::GameFeatures::NextStateTowardsActive[EGameFeaturePluginState::ErrorRegistering] == EGameFeaturePluginState::Registering);
 };
 
 struct FGameFeaturePluginState_Unmounting : public FGameFeaturePluginState
 {
-	FGameFeaturePluginState_Unmounting(FGameFeaturePluginStateMachineProperties& InStateProperties) : FGameFeaturePluginState(InStateProperties) {}
+	using FGameFeaturePluginState::FGameFeaturePluginState;
 
 	UE::GameFeatures::FResult Result = MakeValue();
 	TArray<FName> PendingBundles;
@@ -2197,7 +2402,7 @@ struct FGameFeaturePluginState_Unmounting : public FGameFeaturePluginState
 			EInstallBundleReleaseRequestFlags::SkipReleaseUnmountOnly |
 			EInstallBundleReleaseRequestFlags::ExplicitRemoveList; // Always set ExplicitRemoveList, GFPSharedInstallTracker has filtered out shared dependencies
 		TValueOrError<FInstallBundleReleaseRequestInfo, EInstallBundleResult> MaybeRequestInfo = BundleManager->RequestReleaseContent(
-			InstallBundlesToRelease, ReleaseFlags);
+			InstallBundlesToRelease, ReleaseFlags, TArrayView<const FName>(), ELogVerbosity::Verbose);
 
 		if (MaybeRequestInfo.HasError())
 		{
@@ -2271,7 +2476,7 @@ struct FGameFeaturePluginState_Unmounting : public FGameFeaturePluginState
 			bCheckedRealtimeMode = true;
 			if (UE::GameFeatures::RealtimeMode)
 			{
-				UE::GameFeatures::RealtimeMode->AddUpdateRequest(StateProperties.OnRequestUpdateStateMachine);
+				UE::GameFeatures::RealtimeMode->AddUpdateRequest(StateProperties);
 				return;
 			}
 		}
@@ -2293,6 +2498,8 @@ struct FGameFeaturePluginState_Unmounting : public FGameFeaturePluginState
 			return;
 		}
 
+		static_assert(UE::GameFeatures::NextStateTowardsTerminal[EGameFeaturePluginState::Unmounting] == EGameFeaturePluginState::Installed);
+		static_assert(UE::GameFeatures::NextStateTowardsActive[EGameFeaturePluginState::Unmounting] == EGameFeaturePluginState::Installed);
 		StateStatus.SetTransition(EGameFeaturePluginState::Installed);
 	}
 
@@ -2304,10 +2511,7 @@ struct FGameFeaturePluginState_Unmounting : public FGameFeaturePluginState
 
 struct FGameFeaturePluginState_Mounting : public FGameFeaturePluginState
 {
-	FGameFeaturePluginState_Mounting(FGameFeaturePluginStateMachineProperties& InStateProperties)
-		: FGameFeaturePluginState(InStateProperties)
-		, Result(MakeValue())
-	{}
+	using FGameFeaturePluginState::FGameFeaturePluginState;
 
 	enum class ESubState : uint8
 	{
@@ -2321,11 +2525,10 @@ struct FGameFeaturePluginState_Mounting : public FGameFeaturePluginState
 	int32 NumExpectedPostMountPausers = 0;
 	TArray<FName> PendingBundles;
 	FDelegateHandle PakFileMountedDelegateHandle;
-	UE::GameFeatures::FResult Result;
+	UE::GameFeatures::FResult Result = MakeValue();
 	ESubState StartedSubStates = ESubState::None;
 	ESubState CompletedSubStates = ESubState::None;
 	bool bCheckedRealtimeMode = false;
-	bool bForceMonolithicShaderLibrary = true;	// use monolithic unless a DLC plugin is chunked
 
 	static UE::Tasks::FPipe ShaderlibPipe;
 
@@ -2350,11 +2553,6 @@ struct FGameFeaturePluginState_Mounting : public FGameFeaturePluginState
 			}
 		}
 
-		if (bForceMonolithicShaderLibrary && BundleResult.bContainsChunks)
-		{
-			bForceMonolithicShaderLibrary = false;
-		}
-
 		if (PendingBundles.IsEmpty())
 		{
 			IInstallBundleManager::InstallBundleCompleteDelegate.RemoveAll(this);
@@ -2373,12 +2571,12 @@ struct FGameFeaturePluginState_Mounting : public FGameFeaturePluginState
 		if (FPakFile* Pak = (FPakFile*)(&PakFile))
 		{
 			const FStringView ShortUrl = StateProperties.PluginIdentifier.GetIdentifyingString();
-			UE_LOG(LogGameFeatures, Display, TEXT("Mounted Pak File for (%.*s) with following files:"), ShortUrl.Len(), ShortUrl.GetData());
+			UE_LOGF(LogGameFeatures, Display, "Mounted Pak File for (%.*ls) with following files:", ShortUrl.Len(), ShortUrl.GetData());
 			TArray<FString> OutFileList;
 			Pak->GetPrunedFilenames(OutFileList);
 			for (const FString& FileName : OutFileList)
 			{
-				UE_LOG(LogGameFeatures, Display, TEXT("(%s)"), *FileName);
+				UE_LOGF(LogGameFeatures, Display, "(%ls)", *FileName);
 			}
 		}
 	}
@@ -2389,7 +2587,7 @@ struct FGameFeaturePluginState_Mounting : public FGameFeaturePluginState
 		ensure(NumExpectedPostMountPausers != INDEX_NONE);
 		++NumObservedPostMountPausers;
 
-		UE_LOG(LogGameFeatures, Display, TEXT("Post-mount of %s resumed by %.*s"), *StateProperties.PluginName, InPauserTag.Len(), InPauserTag.GetData());
+		UE_LOGF(LogGameFeatures, Display, "Post-mount of %ls resumed by %.*ls", *StateProperties.PluginName, InPauserTag.Len(), InPauserTag.GetData());
 
 		if (NumObservedPostMountPausers == NumExpectedPostMountPausers)
 		{
@@ -2420,16 +2618,12 @@ struct FGameFeaturePluginState_Mounting : public FGameFeaturePluginState
 		StartedSubStates = ESubState::None;
 		CompletedSubStates = ESubState::None;
 		bCheckedRealtimeMode = false;
-		bForceMonolithicShaderLibrary = false;
 
 		if (StateProperties.GetPluginProtocol() != EGameFeaturePluginProtocol::InstallBundle)
 		{
 			return;
 		}
 
-		// Assume monolithic shader, will be set to false if chunks are detected
-		bForceMonolithicShaderLibrary = UE::GameFeatures::CVarAllowForceMonolithicShaderLibrary.GetValueOnGameThread();
-		
 		TSharedPtr<IInstallBundleManager> BundleManager = IInstallBundleManager::GetPlatformInstallBundleManager();
 
 		const FInstallBundlePluginProtocolMetaData& MetaData = StateProperties.ProtocolMetadata.GetSubtype<FInstallBundlePluginProtocolMetaData>();
@@ -2438,8 +2632,9 @@ struct FGameFeaturePluginState_Mounting : public FGameFeaturePluginState
 		UE::GameFeatures::GFPSharedInstallTracker.AddBundleRefs(StateProperties.PluginName, UE::GameFeatures::EGFPInstallLevel::Mount, InstallBundles);
 
 		const FInstallBundlePluginProtocolOptions& Options = StateProperties.ProtocolOptions.GetSubtype<FInstallBundlePluginProtocolOptions>();
-		const EInstallBundleRequestFlags InstallFlags = UseAsyncLoading() ?
+		EInstallBundleRequestFlags InstallFlags = UseAsyncLoading() ?
 			(Options.InstallBundleFlags | EInstallBundleRequestFlags::AsyncMount) : Options.InstallBundleFlags;
+		InstallFlags |= EInstallBundleRequestFlags::ExplicitUpdateList; // skip over collecting all the depends here, as we do this in CheckingStatus state
 
 		// Make bundle manager use verbose log level for most logs.
 		// We are already done with downloading, so we don't care about logging too much here unless mounting fails.
@@ -2472,14 +2667,6 @@ struct FGameFeaturePluginState_Mounting : public FGameFeaturePluginState
 			{
 				// Track with a delegate handle to avoid unbinding if we don't use this. Unbinding this causes an occaisonal perf spike.
 				PakFileMountedDelegateHandle = FCoreDelegates::GetOnPakFileMounted2().AddRaw(this, &FGameFeaturePluginState_Mounting::OnPakFileMounted);
-			}
-		}
-
-		for (const FInstallBundleRequestResultInfo& BundleResult : RequestInfo.BundleResults)
-		{
-			if (bForceMonolithicShaderLibrary && BundleResult.bContainsChunks)
-			{
-				bForceMonolithicShaderLibrary = false;
 			}
 		}
 	}
@@ -2567,7 +2754,7 @@ struct FGameFeaturePluginState_Mounting : public FGameFeaturePluginState
 			if (bManuallyOpenPluginShaderLibrary)
 			{
 				TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(StateProperties.PluginName);
-				FShaderCodeLibrary::OpenPluginShaderLibrary(*Plugin, bForceMonolithicShaderLibrary);
+				FShaderCodeLibrary::OpenPluginShaderLibrary(*Plugin);
 			}
 			CompletedSubStates |= ESubState::MountPlugin;
 			return;
@@ -2587,7 +2774,7 @@ struct FGameFeaturePluginState_Mounting : public FGameFeaturePluginState
 			// TEMP HACK - use a pipe because if this goes too wide we can end up blocking all available tasks.
 			ShaderlibPipe.Launch(UE_SOURCE_LOCATION, [this, Plugin]
 			{
-				FShaderCodeLibrary::OpenPluginShaderLibrary(*Plugin, bForceMonolithicShaderLibrary);
+				FShaderCodeLibrary::OpenPluginShaderLibrary(*Plugin);
 
 				ExecuteOnGameThread(UE_SOURCE_LOCATION, [this]
 				{
@@ -2667,11 +2854,9 @@ struct FGameFeaturePluginState_Mounting : public FGameFeaturePluginState
 
 		if (!UseAsyncLoading())
 		{
-			FAssetRegistryState PluginAssetRegistryState;
-			if (FAssetRegistryState::LoadFromDisk(*PluginAssetRegistry, FAssetRegistryLoadOptions(), PluginAssetRegistryState))
+			IAssetRegistry& AssetRegistry = UAssetManager::Get().GetAssetRegistry();
+			if (AssetRegistry.ActiveMountsRegisterAndLoadFilePathSynchronous(PluginAssetRegistry))
 			{
-				IAssetRegistry& AssetRegistry = UAssetManager::Get().GetAssetRegistry();
-				AssetRegistry.AppendState(PluginAssetRegistryState);
 				RefreshPackageLocalizationCacheForPlugin();
 			}
 			else
@@ -2684,41 +2869,59 @@ struct FGameFeaturePluginState_Mounting : public FGameFeaturePluginState
 		}
 
 		const bool bForceSyncAssetRegistryAppend = UE::GameFeatures::CVarForceSyncAssetRegistryAppend.GetValueOnGameThread();
-		UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, PluginAssetRegistry=MoveTemp(PluginAssetRegistry), bForceSyncAssetRegistryAppend, RefreshPackageLocalizationCacheForPlugin]
+		if (bForceSyncAssetRegistryAppend)
 		{
-			bool bSuccess = false;
-			TSharedPtr<FAssetRegistryState> PluginAssetRegistryState = MakeShared<FAssetRegistryState>();
-			if (FAssetRegistryState::LoadFromDisk(*PluginAssetRegistry, FAssetRegistryLoadOptions(), *PluginAssetRegistryState))
+			// ActiveMountsRegisterAndLoadFilePath does not support bForceSyncAssetRegistryAppend; we have to load the AssetRegistry file
+			// ourselves into an FAssetRegistryState to be able to append it on the game thread.
+			UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, PluginAssetRegistry=MoveTemp(PluginAssetRegistry), RefreshPackageLocalizationCacheForPlugin]
 			{
-				IAssetRegistry& AssetRegistry = UAssetManager::Get().GetAssetRegistry();
-				if (!bForceSyncAssetRegistryAppend)
+				TSharedPtr<FAssetRegistryState> PluginAssetRegistryState = MakeShared<FAssetRegistryState>();
+				bool bSuccess = FAssetRegistryState::LoadFromDisk(*PluginAssetRegistry, FAssetRegistryLoadOptions(),
+					*PluginAssetRegistryState);
+
+				ExecuteOnGameThread(UE_SOURCE_LOCATION, [this, PluginAssetRegistryState, bSuccess, RefreshPackageLocalizationCacheForPlugin]
 				{
-					AssetRegistry.AppendState(*PluginAssetRegistryState);
-					RefreshPackageLocalizationCacheForPlugin();
-				}
-				bSuccess = true;
-			}
+					TRACE_CPUPROFILER_EVENT_SCOPE(GFP_Mounting_ARComplete);
 
-			ExecuteOnGameThread(UE_SOURCE_LOCATION, [this, PluginAssetRegistryState, bSuccess, bForceSyncAssetRegistryAppend, RefreshPackageLocalizationCacheForPlugin]
-			{
-				TRACE_CPUPROFILER_EVENT_SCOPE(GFP_Mounting_ARComplete);
+					if (!bSuccess)
+					{
+						Result = GetErrorResult(TEXT("Failed_To_Load_Plugin_AssetRegistry"));
+					}
+					else
+					{
+						IAssetRegistry& AssetRegistry = UAssetManager::Get().GetAssetRegistry();
+						AssetRegistry.AppendState(*PluginAssetRegistryState);
+						RefreshPackageLocalizationCacheForPlugin();
+					}
 
-				if (!bSuccess)
+					CompletedSubStates |= ESubState::LoadAssetRegistry;
+					UpdateStateMachineImmediate();
+				});
+
+			}, UE::Tasks::ETaskPriority::BackgroundHigh);
+		}
+		else
+		{
+			IAssetRegistry& AssetRegistry = UAssetManager::Get().GetAssetRegistry();
+			AssetRegistry.ActiveMountsRegisterAndLoadFilePathAsync(PluginAssetRegistry,
+				[this, RefreshPackageLocalizationCacheForPlugin](bool bSuccess)
 				{
-					Result = GetErrorResult(TEXT("Failed_To_Load_Plugin_AssetRegistry"));
-				}
-				else if (bForceSyncAssetRegistryAppend)
-				{
-					IAssetRegistry& AssetRegistry = UAssetManager::Get().GetAssetRegistry();
-					AssetRegistry.AppendState(*PluginAssetRegistryState);
-					RefreshPackageLocalizationCacheForPlugin();
-				}
-
-				CompletedSubStates |= ESubState::LoadAssetRegistry;
-				UpdateStateMachineImmediate();
-			});
-
-		}, UE::Tasks::ETaskPriority::BackgroundHigh);
+					if (bSuccess)
+					{
+						RefreshPackageLocalizationCacheForPlugin();
+					}
+					ExecuteOnGameThread(UE_SOURCE_LOCATION, [this, bSuccess]
+						{
+							TRACE_CPUPROFILER_EVENT_SCOPE(GFP_Mounting_ARComplete);
+							if (!bSuccess)
+							{
+								Result = GetErrorResult(TEXT("Failed_To_Load_Plugin_AssetRegistry"));
+							}
+							CompletedSubStates |= ESubState::LoadAssetRegistry;
+							UpdateStateMachineImmediate();
+						});
+				}, UE::Tasks::ETaskPriority::BackgroundHigh);
+		}
 	}
 
 	virtual void UpdateState(FGameFeaturePluginStateStatus& StateStatus) override
@@ -2746,7 +2949,7 @@ struct FGameFeaturePluginState_Mounting : public FGameFeaturePluginState
 			bCheckedRealtimeMode = true;
 			if (UE::GameFeatures::RealtimeMode)
 			{
-				UE::GameFeatures::RealtimeMode->AddUpdateRequest(StateProperties.OnRequestUpdateStateMachine);
+				UE::GameFeatures::RealtimeMode->AddUpdateRequest(StateProperties);
 				return;
 			}
 		}
@@ -2782,6 +2985,8 @@ struct FGameFeaturePluginState_Mounting : public FGameFeaturePluginState
 		}
 		else
 		{
+			static_assert(UE::GameFeatures::NextStateTowardsTerminal[EGameFeaturePluginState::Mounting] == EGameFeaturePluginState::WaitingForDependencies);
+			static_assert(UE::GameFeatures::NextStateTowardsActive[EGameFeaturePluginState::Mounting] == EGameFeaturePluginState::WaitingForDependencies);
 			StateStatus.SetTransition(EGameFeaturePluginState::WaitingForDependencies);
 		}
 	}
@@ -2838,17 +3043,13 @@ struct FWaitingForDependenciesTransitionPolicy
 
 struct FGameFeaturePluginState_WaitingForDependencies : public FTransitionDependenciesGameFeaturePluginState<FWaitingForDependenciesTransitionPolicy>
 {
-	FGameFeaturePluginState_WaitingForDependencies(FGameFeaturePluginStateMachineProperties& InStateProperties)
-		: FTransitionDependenciesGameFeaturePluginState(InStateProperties)
-	{
-	}
+	using Super = FTransitionDependenciesGameFeaturePluginState<FWaitingForDependenciesTransitionPolicy>;
+	using Super::Super;
 };
 
 struct FGameFeaturePluginState_AssetDependencyStreamOut : public FGameFeaturePluginState
 {
-	FGameFeaturePluginState_AssetDependencyStreamOut(FGameFeaturePluginStateMachineProperties& InStateProperties)
-		: FGameFeaturePluginState(InStateProperties)
-	{}
+	using FGameFeaturePluginState::FGameFeaturePluginState;
 
 	virtual void BeginState() override
 	{
@@ -2865,34 +3066,23 @@ struct FGameFeaturePluginState_AssetDependencyStreamOut : public FGameFeaturePlu
 
 	virtual void UpdateState(FGameFeaturePluginStateStatus& StateStatus) override
 	{
+		static_assert(UE::GameFeatures::NextStateTowardsActive[EGameFeaturePluginState::AssetDependencyStreamOut] == EGameFeaturePluginState::Unmounting);
+		static_assert(UE::GameFeatures::NextStateTowardsTerminal[EGameFeaturePluginState::AssetDependencyStreamOut] == EGameFeaturePluginState::Unmounting);
 		StateStatus.SetTransition(EGameFeaturePluginState::Unmounting);
 	}
 };
 
 struct FGameFeaturePluginState_ErrorAssetDependencyStreaming : public FErrorGameFeaturePluginState
 {
-	FGameFeaturePluginState_ErrorAssetDependencyStreaming(FGameFeaturePluginStateMachineProperties& InStateProperties) 
-		: FErrorGameFeaturePluginState(InStateProperties) 
-	{}
+	using FErrorGameFeaturePluginState::FErrorGameFeaturePluginState;
 
-	virtual void UpdateState(FGameFeaturePluginStateStatus& StateStatus) override
-	{
-		if (StateProperties.Destination < EGameFeaturePluginState::ErrorAssetDependencyStreaming)
-		{
-			StateStatus.SetTransition(EGameFeaturePluginState::AssetDependencyStreamOut);
-		}
-		else if (StateProperties.Destination > EGameFeaturePluginState::ErrorAssetDependencyStreaming)
-		{
-			StateStatus.SetTransition(EGameFeaturePluginState::AssetDependencyStreaming);
-		}
-	}
+	static_assert(UE::GameFeatures::NextStateTowardsTerminal[EGameFeaturePluginState::ErrorAssetDependencyStreaming] == EGameFeaturePluginState::AssetDependencyStreamOut);
+	static_assert(UE::GameFeatures::NextStateTowardsActive[EGameFeaturePluginState::ErrorAssetDependencyStreaming] == EGameFeaturePluginState::AssetDependencyStreaming);
 };
 
 struct FGameFeaturePluginState_AssetDependencyStreaming : public FGameFeaturePluginState
 {
-	FGameFeaturePluginState_AssetDependencyStreaming(FGameFeaturePluginStateMachineProperties& InStateProperties)
-		: FGameFeaturePluginState(InStateProperties)
-	{}
+	using FGameFeaturePluginState::FGameFeaturePluginState;
 
 	virtual ~FGameFeaturePluginState_AssetDependencyStreaming()
 	{
@@ -2938,7 +3128,13 @@ struct FGameFeaturePluginState_AssetDependencyStreaming : public FGameFeaturePlu
 	virtual void BeginState() override
 	{
 		Cleanup();
-
+#if !UE_BUILD_SHIPPING
+		if (UE::GameFeatures::ShouldDebugGFP(StateProperties.PluginName))
+		{
+			static int32 I = 0; 
+			++I;
+		}
+#endif
 		if (StateProperties.GetPluginProtocol() != EGameFeaturePluginProtocol::InstallBundle)
 		{
 			bComplete = true;
@@ -2991,10 +3187,11 @@ struct FGameFeaturePluginState_AssetDependencyStreaming : public FGameFeaturePlu
 			if (InstallMode == EStreamingAssetInstallMode::GfpRequiredOnly)
 			{
 				InstallArgs.TagSets.Emplace(TEXTVIEW("required"));
+				InstallArgs.TagSets.Emplace(StateProperties.PluginName);
 			}
 			InstallArgs.Options |= UE::IoStore::EOnDemandInstallOptions::InstallSoftReferences;
 			InstallArgs.Options |= UE::IoStore::EOnDemandInstallOptions::CallbackOnGameThread;
-			if (Options.bDoNotDownload)
+			if (Options.bDoNotDownload && !UE::GameFeatures::CVarForceGFPIADDownload.GetValueOnGameThread())
 			{
 				InstallArgs.Options |= UE::IoStore::EOnDemandInstallOptions::DoNotDownload;
 			}
@@ -3003,12 +3200,14 @@ struct FGameFeaturePluginState_AssetDependencyStreaming : public FGameFeaturePlu
 				InstallArgs.Options |= UE::IoStore::EOnDemandInstallOptions::AllowMissingDependencies;
 			}
 
+			InstallArgs.DebugName = StateProperties.PluginName;
+
 			InstallArgs.ContentHandle = UE::GameFeatures::GFPSharedInstallTracker.AddOnDemandContentHandle(
 				InstallBundle, UE::GameFeatures::EGFPInstallLevel::AssetStream);
 
 			IoStoreOnDemandContext->InstallRequests.Add(IoStore->Install(MoveTemp(InstallArgs),
 				// On Complete
-				[this, LambdaOnDemandContext = IoStoreOnDemandContext](const UE::IoStore::FOnDemandInstallResult& OnDemandInstallResult)
+				[this, LambdaOnDemandContext = IoStoreOnDemandContext, DebugName = InstallArgs.DebugName](const UE::IoStore::FOnDemandInstallResult& OnDemandInstallResult)
 				{
 					if (!LambdaOnDemandContext->bStateValid)
 					{
@@ -3023,6 +3222,9 @@ struct FGameFeaturePluginState_AssetDependencyStreaming : public FGameFeaturePlu
 
 						ErrorCode.ReplaceCharInline(TEXT(' '), TEXT('_'), ESearchCase::CaseSensitive);
 						Result = GetErrorResult(TEXT("IoStoreOnDemand.OnComplete."), ErrorCode, ErrorMessage);
+						UE_LOGFMT(LogGameFeatures, Error, "Failed to install request {DebugName} due to error {Error}",
+							("DebugName", DebugName),
+							("Error", Result.GetError()));
 						TryCancelState();
 					}
 
@@ -3055,7 +3257,7 @@ struct FGameFeaturePluginState_AssetDependencyStreaming : public FGameFeaturePlu
 						&UE::IoStore::FOnDemandInstallProgress::Combine);
 					const float OverallProgress = SumProgress.GetRelativeProgress();
 
-					StateProperties.OnFeatureStateProgressUpdate.ExecuteIfBound(OverallProgress);
+					StateProperties.StateProgress = OverallProgress;
 				}));
 		}
 	}
@@ -3073,6 +3275,8 @@ struct FGameFeaturePluginState_AssetDependencyStreaming : public FGameFeaturePlu
 			return;
 		}
 
+		static_assert(UE::GameFeatures::NextStateTowardsActive[EGameFeaturePluginState::AssetDependencyStreaming] == EGameFeaturePluginState::Registering);
+		static_assert(UE::GameFeatures::NextStateTowardsTerminal[EGameFeaturePluginState::AssetDependencyStreaming] == EGameFeaturePluginState::Registering);
 		StateStatus.SetTransition(EGameFeaturePluginState::Registering);
 	}
 
@@ -3095,7 +3299,7 @@ struct FGameFeaturePluginState_AssetDependencyStreaming : public FGameFeaturePlu
 
 struct FGameFeaturePluginState_Unregistering : public FGameFeaturePluginState
 {
-	FGameFeaturePluginState_Unregistering(FGameFeaturePluginStateMachineProperties& InStateProperties) : FGameFeaturePluginState(InStateProperties) {}
+	using FGameFeaturePluginState::FGameFeaturePluginState;
 
 	bool bHasUnloaded = false;
 #if WITH_EDITOR
@@ -3114,6 +3318,8 @@ struct FGameFeaturePluginState_Unregistering : public FGameFeaturePluginState
 	{
 		if (bHasUnloaded)
 		{
+			static_assert(UE::GameFeatures::NextStateTowardsActive[EGameFeaturePluginState::Unregistering] == EGameFeaturePluginState::AssetDependencyStreamOut);
+			static_assert(UE::GameFeatures::NextStateTowardsTerminal[EGameFeaturePluginState::Unregistering] == EGameFeaturePluginState::AssetDependencyStreamOut);
 			StateStatus.SetTransition(EGameFeaturePluginState::AssetDependencyStreamOut);
 			return;
 		}
@@ -3156,7 +3362,7 @@ struct FGameFeaturePluginState_Unregistering : public FGameFeaturePluginState
 		else
 		{
 			bRequestedUnloadPluginAssets = true;
-			UE::GameFeatures::ScheduleUnloadPluginAssets(StateProperties.PluginName, StateProperties.OnRequestUpdateStateMachine);
+			UE::GameFeatures::ScheduleUnloadPluginAssets(StateProperties.PluginName, StateProperties);
 		}
 #else
 		bHasUnloaded = true;
@@ -3167,6 +3373,8 @@ struct FGameFeaturePluginState_Unregistering : public FGameFeaturePluginState
 
 struct FGameFeaturePluginState_Registering : public FGameFeaturePluginState
 {
+	using FGameFeaturePluginState::FGameFeaturePluginState;
+
 	enum class ELoadGFDState : uint8
 	{
 		Pending = 0,
@@ -3180,14 +3388,13 @@ struct FGameFeaturePluginState_Registering : public FGameFeaturePluginState
 	bool bCheckedRealtimeMode = false;
 	TArray<FString, TInlineAllocator<2>> GameFeatureDataPaths;
 
-	FGameFeaturePluginState_Registering(FGameFeaturePluginStateMachineProperties& InStateProperties) : FGameFeaturePluginState(InStateProperties) {}
-	
 	void TryAsyncLoadGameFeatureData(int32 Attempt = 0)
 	{
 		check(LoadGFDState == ELoadGFDState::Pending);
 
 		if (!GameFeatureDataPaths.IsValidIndex(Attempt))
 		{
+			GFP_STATE_LOG(VeryVerbose, "Ran out of game feature paths to try");
 			LoadGFDState = ELoadGFDState::Failed;
 			UpdateStateMachineDeferred();
 			return;
@@ -3195,9 +3402,11 @@ struct FGameFeaturePluginState_Registering : public FGameFeaturePluginState
 
 		bool bIsLoading = false;
 
+		GFP_STATE_LOG(VeryVerbose, "Trying to load game feature data {GameFeatureData}", GameFeatureDataPaths[Attempt]);
 		GameFeatureDataHandle = UGameFeaturesSubsystem::LoadGameFeatureData(GameFeatureDataPaths[Attempt], true /*bStartStalled*/);
 		if (GameFeatureDataHandle && GameFeatureDataHandle->IsLoadingInProgress())
 		{
+			GFP_STATE_LOG(VeryVerbose, "Waiting for load of game feature data {GameFeatureData}", GameFeatureDataPaths[Attempt]);
 			// CurrentMachine owns `this`, so use it as a lifetime check for the `this` captured in the lambdas below, as they may be called after `this` is destroyed
 			UGameFeaturePluginStateMachine* CurrentMachine = UGameFeaturesSubsystem::Get().FindGameFeaturePluginStateMachine(StateProperties.PluginIdentifier);
 
@@ -3205,12 +3414,13 @@ struct FGameFeaturePluginState_Registering : public FGameFeaturePluginState
 			{
 				if (GameFeatureDataHandle != Handle)
 				{
+					GFP_STATE_LOG(VeryVerbose, "Ignoring cancel of game feature data load as we are no longer in a relevant state");
 					// We're no longer in a state where we want to process this callback (maybe we already went through EndState)
 					return;
 				}
 
 				const FStringView ShortUrl = StateProperties.PluginIdentifier.GetIdentifyingString();
-				UE_LOG(LogGameFeatures, Error, TEXT("Game Feature Data loading was cancelled for URL %.*s"), ShortUrl.Len(), ShortUrl.GetData());
+				GFP_STATE_LOG(Error, "Game Feature Data loading was cancelled for URL {ShortURL}", ShortUrl);
 
 				LoadGFDState = ELoadGFDState::Cancelled;
 				UpdateStateMachineDeferred();
@@ -3220,6 +3430,7 @@ struct FGameFeaturePluginState_Registering : public FGameFeaturePluginState
 			{
 				if (GameFeatureDataHandle != Handle)
 				{
+					GFP_STATE_LOG(VeryVerbose, "Ignoring completion of game feature data load as we are no longer in a relevant state");
 					// We're no longer in a state where we want to process this callback (maybe we already went through EndState)
 					return;
 				}
@@ -3233,21 +3444,13 @@ struct FGameFeaturePluginState_Registering : public FGameFeaturePluginState
 
 				if (StateProperties.GameFeatureData)
 				{
+					GFP_STATE_LOG(VeryVerbose, "Loaded GameFeatureData {GameFeatureData}", FSoftObjectPath(StateProperties.GameFeatureData));
 					LoadGFDState = ELoadGFDState::Success;
 				}
 				else
 				{
-					LoadGFDState = ELoadGFDState::Failed;
-
-					const FStringView ShortUrl = StateProperties.PluginIdentifier.GetIdentifyingString();
-					if (const TOptional<UE::UnifiedError::FError>& Error = GameFeatureDataHandle->GetError())
-					{
-						UE_LOG(LogGameFeatures, Error, TEXT("Game Feature Data loading failed with error [%s] for URL %.*s"), *LexToString(*Error), ShortUrl.Len(), ShortUrl.GetData());
-					}
-					else
-					{
-						UE_LOG(LogGameFeatures, Error, TEXT("Game Feature Data loading failed without an error for URL %.*s"), ShortUrl.Len(), ShortUrl.GetData());
-					}
+					// This will set LoadGFDState
+					HandleMissingGameFeatureData();
 				}
 				
 				UpdateStateMachineDeferred();
@@ -3275,6 +3478,44 @@ struct FGameFeaturePluginState_Registering : public FGameFeaturePluginState
 		return FGameFeaturePluginState::UseAsyncLoading();
 	}
 
+	UGameFeatureData* CreateTransientGameFeatureData()
+	{
+		return NewObject<UGameFeatureData>(GetTransientPackage(), FName(*StateProperties.PluginName), RF_Transient);
+	}
+
+	void HandleMissingGameFeatureData()
+	{
+		const FStringView ShortUrl = StateProperties.PluginIdentifier.GetIdentifyingString();
+		if (UGameFeaturesSubsystem::Get().GetPolicy().ShouldAllowMissingGameFeatureData(StateProperties.PluginName))
+		{
+			UE_LOGF(LogGameFeatures, Log, "Game Feature Data package not found for URL %.*ls. Creating a transient GameFeatureData as a placeholder.", ShortUrl.Len(), ShortUrl.GetData());
+			StateProperties.GameFeatureData = CreateTransientGameFeatureData();
+
+			LoadGFDState = ELoadGFDState::Success;
+		}
+		else
+		{
+			if (GameFeatureDataHandle.IsValid())
+			{
+				if (GameFeatureDataHandle->HasError())
+				{
+					const TOptional<UE::UnifiedError::FError>& Error = GameFeatureDataHandle->GetError();
+					UE_LOGF(LogGameFeatures, Error, "Game Feature Data loading failed with error [%ls] for URL %.*ls", *LexToString(*Error), ShortUrl.Len(), ShortUrl.GetData());
+				}
+				else
+				{
+					UE_LOGF(LogGameFeatures, Error, "Game Feature Data loading failed without an error for URL %.*ls", ShortUrl.Len(), ShortUrl.GetData());
+				}
+			}
+			else
+			{
+				UE_LOGF(LogGameFeatures, Error, "Game Feature Data package not found for URL %.*ls", ShortUrl.Len(), ShortUrl.GetData());
+			}
+
+			LoadGFDState = ELoadGFDState::Failed;
+		}
+	}
+
 	virtual void BeginState() override
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(GFP_Registering_Begin);
@@ -3296,7 +3537,8 @@ struct FGameFeaturePluginState_Registering : public FGameFeaturePluginState
 		// If the plugin contains content then load the GameFeatureData otherwise procedurally create one that is transient.
 		if (!Plugin->GetDescriptor().bCanContainContent)
 		{
-			StateProperties.GameFeatureData = NewObject<UGameFeatureData>(GetTransientPackage(), FName(*StateProperties.PluginName), RF_Transient);
+			GFP_STATE_LOG(VeryVerbose, "Creating transient GameFeatureData for non-content plugin");
+			StateProperties.GameFeatureData = CreateTransientGameFeatureData();
 			LoadGFDState = ELoadGFDState::Success;
 			return;
 		}
@@ -3346,10 +3588,8 @@ struct FGameFeaturePluginState_Registering : public FGameFeaturePluginState
 			}
 			else
 			{
-				const FStringView ShortUrl = StateProperties.PluginIdentifier.GetIdentifyingString();
-				UE_LOG(LogGameFeatures, Error, TEXT("Game Feature Data package not found for URL %.*s"), ShortUrl.Len(), ShortUrl.GetData());
-
-				LoadGFDState = ELoadGFDState::Failed;
+				// This will set LoadGFDState
+				HandleMissingGameFeatureData();
 				return;
 			}
 		}
@@ -3368,6 +3608,7 @@ struct FGameFeaturePluginState_Registering : public FGameFeaturePluginState
 			
 			for (const FString& Path : GameFeatureDataPaths)
 			{
+				GFP_STATE_LOG(VeryVerbose, "Synchronously loading GameFeatureData {Path}", Path);
 				GameFeatureDataHandle = UGameFeaturesSubsystem::LoadGameFeatureData(Path);
 				if (GameFeatureDataHandle)
 				{
@@ -3386,17 +3627,9 @@ struct FGameFeaturePluginState_Registering : public FGameFeaturePluginState
 			}
 			else
 			{
-				LoadGFDState = ELoadGFDState::Failed;
-
-				const FStringView ShortUrl = StateProperties.PluginIdentifier.GetIdentifyingString();
-				if (const TOptional<UE::UnifiedError::FError>& Error = GameFeatureDataHandle->GetError())
-				{
-					UE_LOG(LogGameFeatures, Error, TEXT("Game Feature Data loading failed with error [%s] for URL %.*s"), *LexToString(*Error), ShortUrl.Len(), ShortUrl.GetData());
-				}
-				else
-				{
-					UE_LOG(LogGameFeatures, Error, TEXT("Game Feature Data loading failed without an error for URL %.*s"), ShortUrl.Len(), ShortUrl.GetData());
-				}
+				GFP_STATE_LOG(VeryVerbose, "Failed to synchronously load GameFeatureData");
+				// This will set LoadGFDState
+				HandleMissingGameFeatureData();
 			}
 		}
 	}
@@ -3410,13 +3643,14 @@ struct FGameFeaturePluginState_Registering : public FGameFeaturePluginState
 	virtual void UpdateState(FGameFeaturePluginStateStatus& StateStatus) override
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(GFP_Registering_Update);
-
+		UGameFeaturesSubsystem& GameFeaturesSubsystem = UGameFeaturesSubsystem::Get();
+		
 		if (!bCheckedRealtimeMode)
 		{
 			bCheckedRealtimeMode = true;
 			if (UE::GameFeatures::RealtimeMode)
 			{
-				UE::GameFeatures::RealtimeMode->AddUpdateRequest(StateProperties.OnRequestUpdateStateMachine);
+				UE::GameFeatures::RealtimeMode->AddUpdateRequest(StateProperties);
 				return;
 			}
 		}
@@ -3441,12 +3675,14 @@ struct FGameFeaturePluginState_Registering : public FGameFeaturePluginState
 		{
 			check(LoadGFDState == ELoadGFDState::Success);
 
+			static_assert(UE::GameFeatures::NextStateTowardsActive[EGameFeaturePluginState::Registering] == EGameFeaturePluginState::Registered);
+			static_assert(UE::GameFeatures::NextStateTowardsTerminal[EGameFeaturePluginState::Registering] == EGameFeaturePluginState::Registered);
 			StateStatus.SetTransition(EGameFeaturePluginState::Registered);
 
 			check(StateProperties.AddedPrimaryAssetTypes.Num() == 0);
-			UGameFeaturesSubsystem::Get().AddGameFeatureToAssetManager(StateProperties.GameFeatureData, StateProperties.PluginName, StateProperties.AddedPrimaryAssetTypes);
+			GameFeaturesSubsystem.AddGameFeatureToAssetManager(StateProperties.GameFeatureData, StateProperties.PluginName, StateProperties.AddedPrimaryAssetTypes);
 
-			UGameFeaturesSubsystem::Get().OnGameFeatureRegistering(StateProperties.GameFeatureData, StateProperties.PluginName, StateProperties.PluginIdentifier);
+			GameFeaturesSubsystem.OnGameFeatureRegistering(StateProperties.GameFeatureData, StateProperties.PluginName, StateProperties.PluginIdentifier);
 		}
 		else
 		{
@@ -3457,8 +3693,8 @@ struct FGameFeaturePluginState_Registering : public FGameFeaturePluginState
 			if (UGameFeaturePluginStateMachine* CurrentMachine = UGameFeaturesSubsystem::Get().FindGameFeaturePluginStateMachine(StateProperties.PluginIdentifier))
 			{
 				const FStringView ShortUrl = StateProperties.PluginIdentifier.GetIdentifyingString();
-				UE_LOG(LogGameFeatures, Error, TEXT("Setting %.*s to be in unrecoverable error as GameFeatureData is missing"), ShortUrl.Len(), ShortUrl.GetData());
-				CurrentMachine->SetUnrecoverableError();
+				UE_LOGF(LogGameFeatures, Error, "Setting %.*ls to be in unrecoverable error as GameFeatureData is missing", ShortUrl.Len(), ShortUrl.GetData());
+				GameFeaturesSubsystem.SetUnrecoverableError(CurrentMachine);
 			}
 		}
 	}
@@ -3466,41 +3702,23 @@ struct FGameFeaturePluginState_Registering : public FGameFeaturePluginState
 
 struct FGameFeaturePluginState_Registered : public FDestinationGameFeaturePluginState
 {
-	FGameFeaturePluginState_Registered(FGameFeaturePluginStateMachineProperties& InStateProperties) : FDestinationGameFeaturePluginState(InStateProperties) {}
+	using FDestinationGameFeaturePluginState::FDestinationGameFeaturePluginState;
 
-	virtual void UpdateState(FGameFeaturePluginStateStatus& StateStatus) override
-	{
-		if (StateProperties.Destination > EGameFeaturePluginState::Registered)
-		{
-			StateStatus.SetTransition(EGameFeaturePluginState::Loading);
-		}
-		else if (StateProperties.Destination < EGameFeaturePluginState::Registered)
-		{
-			StateStatus.SetTransition( EGameFeaturePluginState::Unregistering);
-		}
-	}
+	static_assert(UE::GameFeatures::NextStateTowardsActive[EGameFeaturePluginState::Registered] == EGameFeaturePluginState::Loading);
+	static_assert(UE::GameFeatures::NextStateTowardsTerminal[EGameFeaturePluginState::Registered] == EGameFeaturePluginState::Unregistering);
 };
 
 struct FGameFeaturePluginState_ErrorLoading : public FErrorGameFeaturePluginState
 {
-	FGameFeaturePluginState_ErrorLoading(FGameFeaturePluginStateMachineProperties& InStateProperties) : FErrorGameFeaturePluginState(InStateProperties) {}
+	using FErrorGameFeaturePluginState::FErrorGameFeaturePluginState;
 
-	virtual void UpdateState(FGameFeaturePluginStateStatus& StateStatus) override
-	{
-		if (StateProperties.Destination < EGameFeaturePluginState::ErrorLoading)
-		{
-			StateStatus.SetTransition(EGameFeaturePluginState::Unloading);
-		}
-		else if (StateProperties.Destination > EGameFeaturePluginState::ErrorLoading)
-		{
-			StateStatus.SetTransition(EGameFeaturePluginState::Loading);
-		}
-	}
+	static_assert(UE::GameFeatures::NextStateTowardsTerminal[EGameFeaturePluginState::ErrorLoading] == EGameFeaturePluginState::Unloading);
+	static_assert(UE::GameFeatures::NextStateTowardsActive[EGameFeaturePluginState::ErrorLoading] == EGameFeaturePluginState::Loading);
 };
 
 struct FGameFeaturePluginState_Unloading : public FGameFeaturePluginState
 {
-	FGameFeaturePluginState_Unloading(FGameFeaturePluginStateMachineProperties& InStateProperties) : FGameFeaturePluginState(InStateProperties) {}
+	using FGameFeaturePluginState::FGameFeaturePluginState;
 
 	virtual void BeginState() override
 	{
@@ -3515,6 +3733,8 @@ struct FGameFeaturePluginState_Unloading : public FGameFeaturePluginState
 		UnloadGameFeatureBundles(StateProperties.GameFeatureData);
 		UGameFeaturesSubsystem::Get().OnGameFeatureUnloading(StateProperties.GameFeatureData, StateProperties.PluginIdentifier);
 
+		static_assert(UE::GameFeatures::NextStateTowardsActive[EGameFeaturePluginState::Unloading] == EGameFeaturePluginState::Registered);
+		static_assert(UE::GameFeatures::NextStateTowardsTerminal[EGameFeaturePluginState::Unloading] == EGameFeaturePluginState::Registered);
 		StateStatus.SetTransition(EGameFeaturePluginState::Registered);
 	}
 
@@ -3547,7 +3767,7 @@ struct FGameFeaturePluginState_Unloading : public FGameFeaturePluginState
 
 struct FGameFeaturePluginState_Loading : public FGameFeaturePluginState
 {
-	FGameFeaturePluginState_Loading(FGameFeaturePluginStateMachineProperties& InStateProperties) : FGameFeaturePluginState(InStateProperties) {}
+	using FGameFeaturePluginState::FGameFeaturePluginState;
 
 	TSharedPtr<FStreamableHandle> BundleHandle;
 
@@ -3597,6 +3817,8 @@ struct FGameFeaturePluginState_Loading : public FGameFeaturePluginState
 
 		UGameFeaturesSubsystem::Get().OnGameFeatureLoading(StateProperties.GameFeatureData, StateProperties.PluginIdentifier);
 
+		static_assert(UE::GameFeatures::NextStateTowardsTerminal[EGameFeaturePluginState::Loading] == EGameFeaturePluginState::Loaded);
+		static_assert(UE::GameFeatures::NextStateTowardsActive[EGameFeaturePluginState::Loading] == EGameFeaturePluginState::Loaded);
 		StateStatus.SetTransition(EGameFeaturePluginState::Loaded);
 	}
 
@@ -3630,7 +3852,7 @@ struct FGameFeaturePluginState_Loading : public FGameFeaturePluginState
 				}
 
 				const FStringView ShortUrl = StateProperties.PluginIdentifier.GetIdentifyingString();
-				UE_LOG(LogGameFeatures, Error, TEXT("Game Feature preloading was cancelled for URL %.*s"), ShortUrl.Len(), ShortUrl.GetData());
+				UE_LOGF(LogGameFeatures, Error, "Game Feature preloading was cancelled for URL %.*ls", ShortUrl.Len(), ShortUrl.GetData());
 				UpdateStateMachineDeferred();
 			});
 
@@ -3645,8 +3867,10 @@ struct FGameFeaturePluginState_Loading : public FGameFeaturePluginState
 
 				UpdateStateMachineDeferred();
 			});
-
-			BundleHandle = UAssetManager::Get().LoadPrimaryAssets(AssetIdsToLoad, Policy.GetPreloadBundleStateForGameFeature(), MoveTemp(LoadParams));
+			
+			FString PluginName;
+			GameFeatureToLoad->GetPluginName(PluginName);
+			BundleHandle = UAssetManager::Get().LoadPrimaryAssets(AssetIdsToLoad, Policy.GetPreloadBundleStateForPlugin(PluginName), MoveTemp(LoadParams));
 		}
 		else
 		{
@@ -3657,36 +3881,18 @@ struct FGameFeaturePluginState_Loading : public FGameFeaturePluginState
 
 struct FGameFeaturePluginState_Loaded : public FDestinationGameFeaturePluginState
 {
-	FGameFeaturePluginState_Loaded(FGameFeaturePluginStateMachineProperties& InStateProperties) : FDestinationGameFeaturePluginState(InStateProperties) {}
+	using FDestinationGameFeaturePluginState::FDestinationGameFeaturePluginState;
 
-	virtual void UpdateState(FGameFeaturePluginStateStatus& StateStatus) override
-	{
-		if (StateProperties.Destination > EGameFeaturePluginState::Loaded)
-		{
-			StateStatus.SetTransition(EGameFeaturePluginState::ActivatingDependencies);
-		}
-		else if (StateProperties.Destination < EGameFeaturePluginState::Loaded)
-		{
-			StateStatus.SetTransition(EGameFeaturePluginState::Unloading);
-		}
-	}
+	static_assert(UE::GameFeatures::NextStateTowardsActive[EGameFeaturePluginState::Loaded] == EGameFeaturePluginState::ActivatingDependencies);
+	static_assert(UE::GameFeatures::NextStateTowardsTerminal[EGameFeaturePluginState::Loaded] == EGameFeaturePluginState::Unloading);
 };
 
 struct FGameFeaturePluginState_ErrorDeactivatingDependencies : public FErrorGameFeaturePluginState
 {
-	FGameFeaturePluginState_ErrorDeactivatingDependencies(FGameFeaturePluginStateMachineProperties& InStateProperties) : FErrorGameFeaturePluginState(InStateProperties) {}
+	using FErrorGameFeaturePluginState::FErrorGameFeaturePluginState;
 
-	virtual void UpdateState(FGameFeaturePluginStateStatus& StateStatus) override
-	{
-		if (StateProperties.Destination < EGameFeaturePluginState::ErrorDeactivatingDependencies)
-		{
-			StateStatus.SetTransition(EGameFeaturePluginState::DeactivatingDependencies);
-		}
-		else if (StateProperties.Destination > EGameFeaturePluginState::ErrorDeactivatingDependencies)
-		{
-			StateStatus.SetTransition(EGameFeaturePluginState::DeactivatingDependencies);
-		}
-	}
+	static_assert(UE::GameFeatures::NextStateTowardsTerminal[EGameFeaturePluginState::ErrorDeactivatingDependencies] == EGameFeaturePluginState::DeactivatingDependencies);
+	static_assert(UE::GameFeatures::NextStateTowardsActive[EGameFeaturePluginState::ErrorDeactivatingDependencies] == EGameFeaturePluginState::DeactivatingDependencies);
 };
 
 struct FDeactivatingDependenciesTransitionPolicy
@@ -3727,15 +3933,13 @@ struct FDeactivatingDependenciesTransitionPolicy
 
 struct FGameFeaturePluginState_DeactivatingDependencies : public FTransitionDependenciesGameFeaturePluginState<FDeactivatingDependenciesTransitionPolicy>
 {
-	FGameFeaturePluginState_DeactivatingDependencies(FGameFeaturePluginStateMachineProperties& InStateProperties)
-		: FTransitionDependenciesGameFeaturePluginState(InStateProperties)
-	{
-	}
+	using Super = FTransitionDependenciesGameFeaturePluginState<FDeactivatingDependenciesTransitionPolicy>;
+	using Super::Super;
 };
 
 struct FGameFeaturePluginState_Deactivating : public FGameFeaturePluginState
 {
-	FGameFeaturePluginState_Deactivating(FGameFeaturePluginStateMachineProperties& InStateProperties) : FGameFeaturePluginState(InStateProperties) {}
+	using FGameFeaturePluginState::FGameFeaturePluginState;
 
 	int32 NumObservedPausers = 0;
 	int32 NumExpectedPausers = 0;
@@ -3755,8 +3959,11 @@ struct FGameFeaturePluginState_Deactivating : public FGameFeaturePluginState
 			FName Tag = *StateProperties.PluginName;
 			UE::DynamicConfig::PerformDynamicConfig(Tag, [Tag](FConfigModificationTracker* ChangeTracker)
 			{
+				// note that we are unloading the GFP so we don't call LoadObject iuuselessly
+				ChangeTracker->bIsUnloadingPlugin = true;
 				FConfigCacheIni::RemoveTagFromAllBranches(Tag, ChangeTracker);
 				IConsoleManager::Get().UnsetAllConsoleVariablesWithTag(Tag);
+				UE::DynamicConfig::RemovePluginHotfixesFromDynamicBranch.Broadcast(Tag);
 			});
 		}
 	}
@@ -3767,7 +3974,7 @@ struct FGameFeaturePluginState_Deactivating : public FGameFeaturePluginState
 		ensure(NumExpectedPausers != INDEX_NONE);
 		++NumObservedPausers;
 
-		UE_LOG(LogGameFeatures, Display, TEXT("Deactivation of %s resumed by %.*s"), *StateProperties.PluginName, InPauserTag.Len(), InPauserTag.GetData());
+		UE_LOGF(LogGameFeatures, Display, "Deactivation of %ls resumed by %.*ls", *StateProperties.PluginName, InPauserTag.Len(), InPauserTag.GetData());
 
 		if (NumObservedPausers == NumExpectedPausers)
 		{
@@ -3780,6 +3987,8 @@ struct FGameFeaturePluginState_Deactivating : public FGameFeaturePluginState
 		if (bHasUnloaded)
 		{
 			check(NumExpectedPausers == NumObservedPausers);
+			static_assert(UE::GameFeatures::NextStateTowardsTerminal[EGameFeaturePluginState::Deactivating] == EGameFeaturePluginState::Loaded);
+			static_assert(UE::GameFeatures::NextStateTowardsActive[EGameFeaturePluginState::Deactivating] == EGameFeaturePluginState::Loaded);
 			StateStatus.SetTransition(EGameFeaturePluginState::Loaded);
 			return;
 		}
@@ -3827,27 +4036,17 @@ struct FGameFeaturePluginState_Deactivating : public FGameFeaturePluginState
 		}
 		else
 		{
-			UE_LOG(LogGameFeatures, Log, TEXT("Game feature %s deactivation paused until %d observer tasks complete their deactivation"), *GetPathNameSafe(StateProperties.GameFeatureData), NumExpectedPausers - NumObservedPausers);
+			UE_LOGF(LogGameFeatures, Log, "Game feature %ls deactivation paused until %d observer tasks complete their deactivation", *GetPathNameSafe(StateProperties.GameFeatureData), NumExpectedPausers - NumObservedPausers);
 		}
 	}
 };
 
 struct FGameFeaturePluginState_ErrorActivatingDependencies : public FErrorGameFeaturePluginState
 {
-	FGameFeaturePluginState_ErrorActivatingDependencies(FGameFeaturePluginStateMachineProperties& InStateProperties) : FErrorGameFeaturePluginState(InStateProperties) {}
+	using FErrorGameFeaturePluginState::FErrorGameFeaturePluginState;
 
-	virtual void UpdateState(FGameFeaturePluginStateStatus& StateStatus) override
-	{
-		if (StateProperties.Destination < EGameFeaturePluginState::ErrorActivatingDependencies)
-		{
-			// There is no cleaup state equivalent to EGameFeaturePluginState::ErrorActivatingDependencies so just go back to Unloading
-			StateStatus.SetTransition(EGameFeaturePluginState::Unloading);
-		}
-		else if (StateProperties.Destination > EGameFeaturePluginState::ErrorActivatingDependencies)
-		{
-			StateStatus.SetTransition(EGameFeaturePluginState::ActivatingDependencies);
-		}
-	}
+	static_assert(UE::GameFeatures::NextStateTowardsTerminal[EGameFeaturePluginState::ErrorActivatingDependencies] == EGameFeaturePluginState::Unloading);
+	static_assert(UE::GameFeatures::NextStateTowardsActive[EGameFeaturePluginState::ErrorActivatingDependencies] == EGameFeaturePluginState::ActivatingDependencies);
 };
 
 struct FActivatingDependenciesTransitionPolicy
@@ -3888,15 +4087,13 @@ struct FActivatingDependenciesTransitionPolicy
 
 struct FGameFeaturePluginState_ActivatingDependencies : public FTransitionDependenciesGameFeaturePluginState<FActivatingDependenciesTransitionPolicy>
 {
-	FGameFeaturePluginState_ActivatingDependencies(FGameFeaturePluginStateMachineProperties& InStateProperties)
-		: FTransitionDependenciesGameFeaturePluginState(InStateProperties)
-	{
-	}
+	using Super = FTransitionDependenciesGameFeaturePluginState<FActivatingDependenciesTransitionPolicy>;
+	using Super::Super;
 };
 
 struct FGameFeaturePluginState_Activating : public FGameFeaturePluginState
 {
-	FGameFeaturePluginState_Activating(FGameFeaturePluginStateMachineProperties& InStateProperties) : FGameFeaturePluginState(InStateProperties) {}
+	using FGameFeaturePluginState::FGameFeaturePluginState;
 
 	bool CanBatchProcess() const override
 	{
@@ -3941,6 +4138,8 @@ struct FGameFeaturePluginState_Activating : public FGameFeaturePluginState
 			UGameFeaturesSubsystem::Get().OnGameFeatureActivating(StateProperties.GameFeatureData, StateProperties.PluginName, Context, StateProperties.PluginIdentifier);
 		}
 
+		static_assert(UE::GameFeatures::NextStateTowardsTerminal[EGameFeaturePluginState::Activating] == EGameFeaturePluginState::Active);
+		static_assert(UE::GameFeatures::NextStateTowardsActive[EGameFeaturePluginState::Activating] == EGameFeaturePluginState::Active);
 		StateStatus.SetTransition(EGameFeaturePluginState::Active);
 	}
 
@@ -3954,7 +4153,7 @@ struct FGameFeaturePluginState_Activating : public FGameFeaturePluginState
 
 		for (const UGameFeaturePluginStateMachine* GFPSM : GFPs)
 		{
-			PluginInstalledFilenames.Emplace(GFPSM->GetProperties().PluginInstalledFilename);
+			PluginInstalledFilenames.Emplace(GFPSubSys.GetProperties(GFPSM).PluginInstalledFilename);
 		}
 
 		{
@@ -3966,7 +4165,7 @@ struct FGameFeaturePluginState_Activating : public FGameFeaturePluginState
 
 struct FGameFeaturePluginState_Active : public FDestinationGameFeaturePluginState
 {
-	FGameFeaturePluginState_Active(FGameFeaturePluginStateMachineProperties& InStateProperties) : FDestinationGameFeaturePluginState(InStateProperties) {}
+	using FDestinationGameFeaturePluginState::FDestinationGameFeaturePluginState;
 
 	virtual void BeginState() override
 	{
@@ -3979,13 +4178,8 @@ struct FGameFeaturePluginState_Active : public FDestinationGameFeaturePluginStat
 		}
 	}
 
-	virtual void UpdateState(FGameFeaturePluginStateStatus& StateStatus) override
-	{
-		if (StateProperties.Destination < EGameFeaturePluginState::Active)
-		{
-			StateStatus.SetTransition(EGameFeaturePluginState::DeactivatingDependencies);
-		}
-	}
+	static_assert(UE::GameFeatures::NextStateTowardsTerminal[EGameFeaturePluginState::Active] == EGameFeaturePluginState::DeactivatingDependencies);
+	static_assert(UE::GameFeatures::NextStateTowardsActive[EGameFeaturePluginState::Active] == EGameFeaturePluginState::Active);
 };
 
 /*
@@ -4050,54 +4244,379 @@ namespace UE::GameFeatures
 
 UGameFeaturePluginStateMachine::UGameFeaturePluginStateMachine(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
-	, CurrentStateInfo(EGameFeaturePluginState::Uninitialized)
 	, bInUpdateStateMachine(false)
 	, bRegisteredAsTransitioningGFPSM(false)
 {
 
 }
 
-void UGameFeaturePluginStateMachine::InitStateMachine(FGameFeaturePluginIdentifier InPluginIdentifier, const FGameFeatureProtocolOptions& InProtocolOptions)
+FDestinationGameFeaturePluginState* AsDestinationState(FGameFeaturePluginState* InState)
+{
+	if (InState)
+	{
+		return InState->AsDestinationState();
+	}
+	return nullptr;
+}
+
+UE::GameFeatures::FScopedPauseStateMachineExecution::FScopedPauseStateMachineExecution(UE::GameFeatures::FStateMachineExecutor* InExecutor)
+: Executor(InExecutor)
+{
+	if (Executor)
+	{
+		bOldPaused = Executor->PauseExecution();	
+	}
+}
+
+UE::GameFeatures::FScopedPauseStateMachineExecution::~FScopedPauseStateMachineExecution()
+{
+	if (Executor)
+	{
+		Executor->TryResumeExecution(bOldPaused);
+	}
+}
+
+UE::GameFeatures::FStateMachineExecutor::FStateMachineExecutor(UGameFeaturesSubsystem* InOwningSubsystem)
+	: OwningSubsystem(InOwningSubsystem)
+{
+}
+UE::GameFeatures::FStateMachineExecutor::~FStateMachineExecutor()
+{
+}
+
+bool UE::GameFeatures::FStateMachineExecutor::PauseExecution()
+{
+	bool OldValue = bPauseImmediateExecution;
+	bPauseImmediateExecution = true;
+	return OldValue;
+}
+
+void UE::GameFeatures::FStateMachineExecutor::TryResumeExecution(bool bStayPaused)
+{
+	bPauseImmediateExecution = bStayPaused;
+	if (!bPauseImmediateExecution)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE_STR("FStateMachineExecutor::TryResumeExecution")
+		// No time limit based on delta time here, just use the per-frame budget
+		UpdateStateMachines(0.0f); 
+	}
+}
+
+bool UE::GameFeatures::FStateMachineExecutor::UpdateStateMachines(float DeltaTime, int32 MaxIterations)
+{
+	const double StartTime = UE::GameFeatures::bRealtimeMode ? FPlatformTime::Seconds() : 0.0;
+	UAssetManager& LocalAssetManager = UAssetManager::Get();
+	LocalAssetManager.PushBulkScanning();
+	ON_SCOPE_EXIT 
+	{
+		LocalAssetManager.PopBulkScanning();
+	};
+
+	if (UE::GameFeatures::ExecutionOptions.bGrouped)
+	{
+		// New execution style, group by state and only allow state machines to make one transition at a time, hoisting the repetition to an outer loop here 
+		// Pause execution of re-entrant calls but do not use TryResumeExecution which will try and execute anything queued immediately.
+		TGuardValue<bool> GuardPause(bPauseImmediateExecution, true);
+		// Separate queues of GFPs to update by current state
+		TArray<UGameFeaturePluginStateMachine*> Queues[EGameFeaturePluginState::MAX];
+		for (int32 Iteration = 0; Iteration < MaxIterations; ++Iteration)
+		{ 
+			if (UE::GameFeatures::ExecutionOptions.bShuffle)
+			{
+				Algo::RandomShuffle(OrderedUpdateQueue);
+			}
+			else if (UE::GameFeatures::ExecutionOptions.bReverse)
+			{
+				Algo::Reverse(OrderedUpdateQueue);
+			}
+
+			// On every iteration, gather newly queued updates per state so that batches are as large as possible
+			for (FStateMachineId Id : OrderedUpdateQueue)
+			{
+				UGameFeaturePluginStateMachine* StateMachine = OwningSubsystem->GameFeaturePluginStateMachines.FindRef(Id);
+				if (ensureMsgf(StateMachine, TEXT("State machine %lld wasn't present in subsystem when trying to update it"), Id))
+				{
+					StateMachine->StateProperties.bQueuedForUpdate = false;
+					Queues[StateMachine->StateProperties.CurrentState].Add(StateMachine);
+				}
+			}
+			OrderedUpdateQueue.Reset();
+
+			// Find the earliest state with work to do
+			EGameFeaturePluginState State = EGameFeaturePluginState::UnknownStatus;
+			for (EGameFeaturePluginState It : TEnumRange<EGameFeaturePluginState>())
+			{
+				if (Queues[It].Num() > 0)
+				{
+					State = It;
+					break;
+				}
+			}
+
+			if (Queues[State].IsEmpty())
+			{
+				// No more work to do
+				break;
+			}
+
+			bool bTimeLimitReached = UpdateStateMachinesGrouped(StartTime, DeltaTime, State, MakeArrayView(Queues[State]));
+			Queues[State].Reset();
+			if (bTimeLimitReached)
+			{
+				OrderedUpdateQueue.Reserve(OrderedUpdateQueue.Num() + Algo::TransformAccumulate(Queues, UE_PROJECTION(GetNum), 0));
+				// UpdateStateMachinesGrouped will already have requeued Queues[State], all other queues need to be requeued
+				// They can be queued at the end because we'll sort again next time
+				for (EGameFeaturePluginState It : TEnumRange<EGameFeaturePluginState>())
+				{
+					Algo::Transform(Queues[It], OrderedUpdateQueue, [](UGameFeaturePluginStateMachine* StateMachine)
+					{
+						StateMachine->StateProperties.bQueuedForUpdate = true;
+						return StateMachine->StateProperties.Id;
+					});
+				}
+				break;
+			}
+		}
+	}
+	else 
+	{
+		if (UE::GameFeatures::ExecutionOptions.bShuffle)
+		{
+			Algo::RandomShuffle(OrderedUpdateQueue);
+		}
+		else if (UE::GameFeatures::ExecutionOptions.bReverse)
+		{
+			Algo::Reverse(OrderedUpdateQueue);
+		}
+
+		// Closer to original execution style, update all deferred state machines and allow them to make as many transitions as they want, and update other state machines immediately
+		TArray<UGameFeaturePluginStateMachine*> LocalUpdateQueue;
+		LocalUpdateQueue.Reserve(OrderedUpdateQueue.Num());
+		for (const FStateMachineId& Id : OrderedUpdateQueue)
+		{
+			UGameFeaturePluginStateMachine* StateMachine = OwningSubsystem->GameFeaturePluginStateMachines.FindRef(Id);
+			if (ensureMsgf(StateMachine, TEXT("State machine %lld wasn't present in subsystem when trying to update it"), Id))
+			{
+				LocalUpdateQueue.Add(StateMachine);
+				StateMachine->StateProperties.bQueuedForUpdate = false;
+			}
+		}
+		OrderedUpdateQueue.Reset();
+
+		UpdateStateMachinesRealtime(StartTime, DeltaTime, LocalUpdateQueue);
+	}
+
+	// Return if this function should be called again next frame
+	return OrderedUpdateQueue.Num() > 0;
+}
+
+bool UE::GameFeatures::FStateMachineExecutor::UpdateStateMachinesRealtime(double StartTime, float DeltaTime, TConstArrayView<UGameFeaturePluginStateMachine*> LocalUpdateQueue)
+{
+	if (bRealtimeMode)
+	{
+		for (int32 i=0; i < LocalUpdateQueue.Num(); ++i)
+		{
+			UGameFeaturePluginStateMachine* StateMachine = LocalUpdateQueue[i];
+			OwningSubsystem->UpdateStateMachine(StateMachine, {});
+
+			const double ElapsedTime = FPlatformTime::Seconds() - StartTime;
+			if ((ElapsedTime > RealtimeAllottedTime) || ((DeltaTime + ElapsedTime) > RealtimeMaxFrameTime))
+			{
+				// Put anything we didn't finish back at the head of the queue
+				//-1 because we updated the machine at index i
+				TConstArrayView<UGameFeaturePluginStateMachine*> Remaining = LocalUpdateQueue.RightChop(i+1);
+				OrderedUpdateQueue.InsertZeroed(0, Remaining.Num());
+				for (int32 j=0; j < Remaining.Num(); ++j)
+				{
+					UGameFeaturePluginStateMachine* StateMachineToRequeue = Remaining[j];
+					StateMachineToRequeue->StateProperties.bQueuedForUpdate = true;
+					OrderedUpdateQueue[j] = StateMachineToRequeue->StateProperties.Id;
+				}
+
+				return true;
+			}
+		}
+	}
+	else
+	{ 
+		for (UGameFeaturePluginStateMachine* StateMachine : LocalUpdateQueue)
+		{
+			OwningSubsystem->UpdateStateMachine(StateMachine, {});
+		}
+	}
+	return false;
+}
+
+bool UE::GameFeatures::FStateMachineExecutor::UpdateStateMachinesGrouped(double StartTime, float DeltaTime, EGameFeaturePluginState State, TConstArrayView<UGameFeaturePluginStateMachine*> StateMachines)
+{
+	switch (State)
+	{
+#define GFP_STATE_OP(STATE_NAME, TXT) \
+	case EGameFeaturePluginState::STATE_NAME: \
+		{ \
+			TRACE_CPUPROFILER_EVENT_SCOPE_STR("UpdateStateMachinesGrouped<" #STATE_NAME ">"); \
+			return UpdateStateMachinesGrouped<EGameFeaturePluginState::STATE_NAME>(StartTime, DeltaTime, StateMachines);\
+		} \
+		break;
+	GAME_FEATURE_PLUGIN_STATE_LIST(GFP_STATE_OP)
+#undef GFP_STATE_OP
+	}
+	return false;
+}
+
+template<EGameFeaturePluginState State>
+bool UE::GameFeatures::FStateMachineExecutor::UpdateStateMachinesGrouped(double StartTime, float DeltaTime, TConstArrayView<UGameFeaturePluginStateMachine*> StateMachines)
+{
+	return UpdateStateMachinesRealtime(StartTime, DeltaTime, StateMachines);
+}
+
+void UE::GameFeatures::FStateMachineExecutor::QueueUpdateStateMachine(FGameFeaturePluginStateMachineProperties& InProperties)
+{
+	if (!InProperties.bQueuedForUpdate)
+	{ 
+		ensureMsgf(OwningSubsystem->GameFeaturePluginStateMachines.FindRef(InProperties.Id), 
+			TEXT("State machine %lld wasn't present in subsystem when trying to update it"), InProperties.Id);
+		OwningSubsystem->EnableTick();
+		OrderedUpdateQueue.Add(InProperties.Id);
+		InProperties.bQueuedForUpdate = true;
+	}
+}
+
+void UE::GameFeatures::FStateMachineExecutor::TryUpdateStateMachineImmediate(int64 Id)
+{
+	UGameFeaturePluginStateMachine* StateMachine = OwningSubsystem->GameFeaturePluginStateMachines.FindRef(Id);
+	if (ensureMsgf(StateMachine, TEXT("State machine %lld wasn't present in subsystem when trying to update it immediately"), Id))
+	{
+		if (StateMachine->StateProperties.bQueuedForUpdate)
+		{
+			return;
+		}
+		else if (bPauseImmediateExecution)
+		{
+			QueueUpdateStateMachine(StateMachine->StateProperties);
+		}
+		else
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE_STR("FStateMachineExecutor Exectuting State Machine Immediately");
+			OwningSubsystem->UpdateStateMachine(StateMachine);
+		}
+	}
+}
+
+void UE::GameFeatures::FStateMachineExecutor::TryUpdateStateMachineImmediate(FGameFeaturePluginStateMachineProperties& InProperties)
+{
+	if (InProperties.bQueuedForUpdate)
+	{
+		return;
+	}
+	else if (bPauseImmediateExecution)
+	{
+		QueueUpdateStateMachine(InProperties);
+	}
+	else 
+	{
+		UGameFeaturePluginStateMachine* StateMachine = OwningSubsystem->GameFeaturePluginStateMachines.FindRef(InProperties.Id);
+		if (ensureMsgf(StateMachine, TEXT("State machine %lld wasn't present in subsystem when trying to update it immediately"), InProperties.Id))
+		{
+			OwningSubsystem->UpdateStateMachine(StateMachine);
+		}
+	}
+}
+
+void UGameFeaturesSubsystem::InitStateMachine(
+	UGameFeaturePluginStateMachine* This,
+	int64 InId,
+	FGameFeaturePluginIdentifier InPluginIdentifier,
+	const FGameFeatureProtocolOptions& InProtocolOptions) 
 {
 	LLM_SCOPE_BYTAG(GFP);
 
-	check(GetCurrentState() == EGameFeaturePluginState::Uninitialized);
-	CurrentStateInfo.State = EGameFeaturePluginState::UnknownStatus;
-	StateProperties = FGameFeaturePluginStateMachineProperties(
+	check(GetCurrentState(This) == EGameFeaturePluginState::Uninitialized);
+	FString PluginName{InPluginIdentifier.GetPluginName()};
+
+	FGameFeaturePluginRequestUpdateStateMachine UpdateCallback;
+	if (!StateMachineExecutor)
+	{
+		UpdateCallback.BindWeakLambda(this, 
+			[this, PluginName, WeakThis=MakeWeakObjectPtr(This)]()
+			{
+				if (UGameFeaturePluginStateMachine* This = WeakThis.Get())
+				{
+					UpdateStateMachine(This);
+				}
+				else
+				{
+					UE_LOGFMT(LogGameFeatures, Warning, "State machine pointer for {Plugin} became unexpectedly null.", PluginName);
+				}
+			});
+	}
+
+	constexpr EGameFeaturePluginState InitialState  = EGameFeaturePluginState::UnknownStatus;
+	This->StateProperties = FGameFeaturePluginStateMachineProperties(
+		InId,
 		MoveTemp(InPluginIdentifier),
-		FGameFeaturePluginStateRange(CurrentStateInfo.State),
-		FGameFeaturePluginRequestUpdateStateMachine::CreateUObject(this, &ThisClass::UpdateStateMachine),
-		FGameFeatureStateProgressUpdate::CreateUObject(this, &ThisClass::UpdateCurrentStateProgress));
+		InitialState,
+		StateMachineExecutor.Get(),
+		UpdateCallback);
 
-	StateProperties.ProtocolOptions = InProtocolOptions;
+	This->StateProperties.ProtocolOptions = InProtocolOptions;
+	This->Executor = StateMachineExecutor.Get();
 
-#define GAME_FEATURE_PLUGIN_STATE_MAKE_STATE(inEnum, inText) AllStates[EGameFeaturePluginState::inEnum] = MakeUnique<FGameFeaturePluginState_##inEnum>(StateProperties);
+#define GAME_FEATURE_PLUGIN_STATE_MAKE_STATE(inEnum, inText) This->AllStates[EGameFeaturePluginState::inEnum] = MakeUnique<FGameFeaturePluginState_##inEnum>(EGameFeaturePluginState::inEnum, This->StateProperties);
 	GAME_FEATURE_PLUGIN_STATE_LIST(GAME_FEATURE_PLUGIN_STATE_MAKE_STATE)
 #undef GAME_FEATURE_PLUGIN_STATE_MAKE_STATE
 
-	CheckAddBatchingRequestForCurrentState();
-	AllStates[CurrentStateInfo.State]->BeginState();
+	CheckAddBatchingRequestForCurrentState(This);
+	This->AllStates[This->StateProperties.CurrentState]->BeginState();
 }
 
-bool UGameFeaturePluginStateMachine::SetDestination(FGameFeaturePluginStateRange InDestination, FGameFeatureStateTransitionComplete OnFeatureStateTransitionComplete, FDelegateHandle* OutCallbackHandle /*= nullptr*/)
+bool UGameFeaturesSubsystem::SetDestination(UGameFeaturePluginStateMachine* This, FGameFeaturePluginStateRange InDestination, FGameFeatureStateTransitionComplete OnFeatureStateTransitionComplete, FDelegateHandle* OutCallbackHandle /*= nullptr*/)
 {
 	LLM_SCOPE_BYTAG(GFP);
 
-	check(IsValidDestinationState(InDestination.MinState));
-	check(IsValidDestinationState(InDestination.MaxState));
+	check(IsValidDestinationState(This, InDestination.MinState));
+	check(IsValidDestinationState(This, InDestination.MaxState));
 
 	bool bDestinationSet = false;
 	bool bDestinationChanged = false;
 
+#if !UE_BUILD_SHIPPING
+	ON_SCOPE_EXIT
+	{
+		if (bDestinationChanged && GetPluginDebugStateEnabled(GetPluginURL(This)))
+		{
+			PLATFORM_BREAK();
+		}
+	};
+#endif
+
+
 	if (!InDestination.IsValid())
 	{
 		// Invalid range
+		return false;
 	}
-	else if (CurrentStateInfo.State == EGameFeaturePluginState::Terminal && !InDestination.Contains(EGameFeaturePluginState::Terminal))
+	else if (This->StateProperties.CurrentState == EGameFeaturePluginState::Terminal && !InDestination.Contains(EGameFeaturePluginState::Terminal))
 	{
-		// Can't tranistion away from terminal state
+		// Can't transition away from terminal state
+		return false;
 	}
-	else if (!IsRunning())
+
+	// Limit destination to allowed maximum. If requested minimum is beyond that we fail, if requested maximum is beyond it we simply clamp.
+	if (InDestination.MinState > This->StateProperties.MaximumState)
+	{
+		UE_LOGFMT(LogGameFeatures, Warning, "Ignoring request to change game feature destination to {DestinationRange} because maximum state is {MaximumState}",
+			InDestination, This->StateProperties.MaximumState);
+		return false;
+	}
+
+	if (InDestination.MaxState > This->StateProperties.MaximumState)
+	{
+		InDestination.MaxState = This->StateProperties.MaximumState;
+		UE_LOGFMT(LogGameFeatures, Log, "Limited state transition for GFP {Name} to maximum state {MaximumState}", GetGameFeatureName(This), This->StateProperties.MaximumState);
+	}
+
+	if (!IsRunning(This))
 	{
 		// Not running so any new range is acceptable
 
@@ -4106,26 +4625,26 @@ bool UGameFeaturePluginStateMachine::SetDestination(FGameFeaturePluginStateRange
 			OutCallbackHandle->Reset();
 		}
 
-		FDestinationGameFeaturePluginState* CurrState = AllStates[CurrentStateInfo.State]->AsDestinationState();
+		FDestinationGameFeaturePluginState* CurrState = This->AllStates[This->StateProperties.CurrentState]->AsDestinationState();
 
-		if (InDestination.Contains(CurrentStateInfo.State))
+		if (InDestination.Contains(This->StateProperties.CurrentState))
 		{
-			OnFeatureStateTransitionComplete.ExecuteIfBound(this, MakeValue());
+			OnFeatureStateTransitionComplete.ExecuteIfBound(This, MakeValue());
 		}
 		else
 		{
-			if (CurrentStateInfo.State < InDestination)
+			if (This->StateProperties.CurrentState < InDestination)
 			{
-				FDestinationGameFeaturePluginState* MinDestState = AllStates[InDestination.MinState]->AsDestinationState();
+				FDestinationGameFeaturePluginState* MinDestState = This->AllStates[InDestination.MinState]->AsDestinationState();
 				FDelegateHandle CallbackHandle = MinDestState->OnDestinationStateReached.Add(MoveTemp(OnFeatureStateTransitionComplete));
 				if (OutCallbackHandle)
 				{
 					*OutCallbackHandle = CallbackHandle;
 				}
 			}
-			else if (CurrentStateInfo.State > InDestination)
+			else if (This->StateProperties.CurrentState > InDestination)
 			{
-				FDestinationGameFeaturePluginState* MaxDestState = AllStates[InDestination.MaxState]->AsDestinationState();
+				FDestinationGameFeaturePluginState* MaxDestState = This->AllStates[InDestination.MaxState]->AsDestinationState();
 				FDelegateHandle CallbackHandle = MaxDestState->OnDestinationStateReached.Add(MoveTemp(OnFeatureStateTransitionComplete));
 				if (OutCallbackHandle)
 				{
@@ -4133,14 +4652,14 @@ bool UGameFeaturePluginStateMachine::SetDestination(FGameFeaturePluginStateRange
 				}
 			}
 
-			StateProperties.Destination = InDestination;
-			UpdateStateMachine();
+			This->StateProperties.Destination = InDestination;
+			This->StateProperties.UpdateStateMachineImmediate();
 			bDestinationChanged = true;
 		}
 
 		bDestinationSet = true;
 	}
-	else if (TOptional<FGameFeaturePluginStateRange> NewDestination = StateProperties.Destination.Intersect(InDestination))
+	else if (TOptional<FGameFeaturePluginStateRange> NewDestination = This->StateProperties.Destination.Intersect(InDestination))
 	{
 		// The machine is already running so we can only transition to this range if it overlaps with our current range.
 		// We can satisfy both ranges in this case.
@@ -4150,17 +4669,18 @@ bool UGameFeaturePluginStateMachine::SetDestination(FGameFeaturePluginStateRange
 			OutCallbackHandle->Reset();
 		}
 
-		if (CurrentStateInfo.State < StateProperties.Destination)
+		if (This->StateProperties.CurrentState < This->StateProperties.Destination)
 		{
-			StateProperties.Destination = *NewDestination;
+			This->StateProperties.Destination = *NewDestination;
 
-			if (InDestination.Contains(CurrentStateInfo.State))
+			if (InDestination.Contains(This->StateProperties.CurrentState))
 			{
-				OnFeatureStateTransitionComplete.ExecuteIfBound(this, MakeValue());
+				// TODO: Consider deferring for executor 
+				OnFeatureStateTransitionComplete.ExecuteIfBound(This, MakeValue());
 			}
 			else
 			{
-				FDestinationGameFeaturePluginState* MinDestState = AllStates[InDestination.MinState]->AsDestinationState();
+				FDestinationGameFeaturePluginState* MinDestState = This->AllStates[InDestination.MinState]->AsDestinationState();
 				FDelegateHandle CallbackHandle = MinDestState->OnDestinationStateReached.Add(MoveTemp(OnFeatureStateTransitionComplete));
 				if (OutCallbackHandle)
 				{
@@ -4169,17 +4689,18 @@ bool UGameFeaturePluginStateMachine::SetDestination(FGameFeaturePluginStateRange
 				bDestinationChanged = true;
 			}
 		}
-		else if(CurrentStateInfo.State > StateProperties.Destination)
+		else if(This->StateProperties.CurrentState > This->StateProperties.Destination)
 		{
-			StateProperties.Destination = *NewDestination;
+			This->StateProperties.Destination = *NewDestination;
 
-			if (InDestination.Contains(CurrentStateInfo.State))
+			if (InDestination.Contains(This->StateProperties.CurrentState))
 			{
-				OnFeatureStateTransitionComplete.ExecuteIfBound(this, MakeValue());
+				// TODO: Consider deferring for executor 
+				OnFeatureStateTransitionComplete.ExecuteIfBound(This, MakeValue());
 			}
 			else
 			{
-				FDestinationGameFeaturePluginState* MaxDestState = AllStates[InDestination.MaxState]->AsDestinationState();
+				FDestinationGameFeaturePluginState* MaxDestState = This->AllStates[InDestination.MaxState]->AsDestinationState();
 				FDelegateHandle CallbackHandle = MaxDestState->OnDestinationStateReached.Add(MoveTemp(OnFeatureStateTransitionComplete));
 				if (OutCallbackHandle)
 				{
@@ -4200,63 +4721,56 @@ bool UGameFeaturePluginStateMachine::SetDestination(FGameFeaturePluginStateRange
 		// The requested state range is completely outside the the current state range so reject the request
 	}
 
-#if !UE_BUILD_SHIPPING
-	if (bDestinationChanged && UGameFeaturesSubsystem::Get().GetPluginDebugStateEnabled(GetPluginURL()))
-	{
-		PLATFORM_BREAK();
-	}
-#endif
-
 	return bDestinationSet;
 }
 
-bool UGameFeaturePluginStateMachine::TryCancel(FGameFeatureStateTransitionCanceled OnFeatureStateTransitionCanceled, FDelegateHandle* OutCallbackHandle /*= nullptr*/)
+bool UGameFeaturesSubsystem::TryCancel(UGameFeaturePluginStateMachine* This, FGameFeatureStateTransitionCanceled OnFeatureStateTransitionCanceled, FDelegateHandle* OutCallbackHandle /*= nullptr*/) const
 {
-	if (!IsRunning())
+	if (!IsRunning(This))
 	{
 		return false;
 	}
 
 	LLM_SCOPE_BYTAG(GFP);
 
-	StateProperties.bTryCancel = true;
-	FDelegateHandle CallbackHandle = StateProperties.OnTransitionCanceled.Add(MoveTemp(OnFeatureStateTransitionCanceled));
+	This->StateProperties.bTryCancel = true;
+	FDelegateHandle CallbackHandle = This->StateProperties.OnTransitionCanceled.Add(MoveTemp(OnFeatureStateTransitionCanceled));
 	if(OutCallbackHandle)
 	{
 		*OutCallbackHandle = CallbackHandle;
 	}
 
-	const EGameFeaturePluginState CurrentState = GetCurrentState();
-	AllStates[CurrentState]->TryCancelState();
+	const EGameFeaturePluginState CurrentState = GetCurrentState(This);
+	This->AllStates[CurrentState]->TryCancelState();
 
 	return true;
 }
 
-UE::GameFeatures::FResult UGameFeaturePluginStateMachine::TryUpdatePluginProtocolOptions(const FGameFeatureProtocolOptions& InOptions, bool& bOutDidUpdate)
+UE::GameFeatures::FResult UGameFeaturesSubsystem::TryUpdatePluginProtocolOptions(UGameFeaturePluginStateMachine* This, const FGameFeatureProtocolOptions& InOptions, bool& bOutDidUpdate) const
 {
 	bOutDidUpdate = false;
 
-	if (StateProperties.ProtocolOptions == InOptions)
+	if (This->StateProperties.ProtocolOptions == InOptions)
 	{
 		return MakeValue();
 	}
 
 	LLM_SCOPE_BYTAG(GFP);
 
-	const EGameFeaturePluginState CurrentState = GetCurrentState();
-	UE::GameFeatures::FResult Result = AllStates[CurrentState]->TryUpdateProtocolOptions(InOptions);
+	const EGameFeaturePluginState CurrentState = GetCurrentState(This);
+	UE::GameFeatures::FResult Result = This->AllStates[CurrentState]->TryUpdateProtocolOptions(InOptions);
 	bOutDidUpdate = Result.HasValue();
 
 	return Result;
 }
 
-void UGameFeaturePluginStateMachine::RemovePendingTransitionCallback(FDelegateHandle InHandle)
+void UGameFeaturesSubsystem::RemovePendingTransitionCallback(UGameFeaturePluginStateMachine* This, FDelegateHandle InHandle) const
 {
 	for (std::underlying_type<EGameFeaturePluginState>::type iState = 0;
 		iState < EGameFeaturePluginState::MAX;
 		++iState)
 	{
-		if (FDestinationGameFeaturePluginState* DestState = AllStates[iState]->AsDestinationState())
+		if (FDestinationGameFeaturePluginState* DestState = AsDestinationState(This->AllStates[iState].Get()))
 		{
 			if (DestState->OnDestinationStateReached.Remove(InHandle))
 			{
@@ -4266,13 +4780,13 @@ void UGameFeaturePluginStateMachine::RemovePendingTransitionCallback(FDelegateHa
 	}
 }
 
-void UGameFeaturePluginStateMachine::RemovePendingTransitionCallback(FDelegateUserObject DelegateObject)
+void UGameFeaturesSubsystem::RemovePendingTransitionCallback(UGameFeaturePluginStateMachine* This, FDelegateUserObject DelegateObject) const
 {
 	for (std::underlying_type<EGameFeaturePluginState>::type iState = 0;
 		iState < EGameFeaturePluginState::MAX;
 		++iState)
 	{
-		if (FDestinationGameFeaturePluginState* DestState = AllStates[iState]->AsDestinationState())
+		if (FDestinationGameFeaturePluginState* DestState = AsDestinationState(This->AllStates[iState].Get()))
 		{
 			if (DestState->OnDestinationStateReached.RemoveAll(DelegateObject))
 			{
@@ -4282,215 +4796,249 @@ void UGameFeaturePluginStateMachine::RemovePendingTransitionCallback(FDelegateUs
 	}
 }
 
-void UGameFeaturePluginStateMachine::RemovePendingCancelCallback(FDelegateHandle InHandle)
+void UGameFeaturesSubsystem::RemovePendingCancelCallback(UGameFeaturePluginStateMachine* This, FDelegateHandle InHandle) const
 {
-	StateProperties.OnTransitionCanceled.Remove(InHandle);
+	This->StateProperties.OnTransitionCanceled.Remove(InHandle);
 }
 
-void UGameFeaturePluginStateMachine::RemovePendingCancelCallback(FDelegateUserObject DelegateObject)
+void UGameFeaturesSubsystem::RemovePendingCancelCallback(UGameFeaturePluginStateMachine* This, FDelegateUserObject DelegateObject) const
 {
-	StateProperties.OnTransitionCanceled.RemoveAll(DelegateObject);
+	This->StateProperties.OnTransitionCanceled.RemoveAll(DelegateObject);
 }
 
-const FString& UGameFeaturePluginStateMachine::GetGameFeatureName() const
+const FString& UGameFeaturesSubsystem::GetGameFeatureName(const UGameFeaturePluginStateMachine* This) const
 {
 	FString PluginFilename;
-	if (!StateProperties.PluginName.IsEmpty())
+	if (!This->StateProperties.PluginName.IsEmpty())
 	{
-		return StateProperties.PluginName;
+		return This->StateProperties.PluginName;
 	}
 	else
 	{
-		return StateProperties.PluginIdentifier.GetFullPluginURL();
+		return This->StateProperties.PluginIdentifier.GetFullPluginURL();
 	}
 }
 
-const FGameFeaturePluginIdentifier& UGameFeaturePluginStateMachine::GetPluginIdentifier() const
+const FGameFeaturePluginIdentifier& UGameFeaturesSubsystem::GetPluginIdentifier(const UGameFeaturePluginStateMachine* This) const
 {
-	return StateProperties.PluginIdentifier;
+	return This->StateProperties.PluginIdentifier;
 }
 
-const FString& UGameFeaturePluginStateMachine::GetPluginURL() const
+const FString& UGameFeaturesSubsystem::GetPluginURL(const UGameFeaturePluginStateMachine* This) const
 {
-	return StateProperties.PluginIdentifier.GetFullPluginURL();
+	return This->StateProperties.PluginIdentifier.GetFullPluginURL();
 }
 
-const FGameFeatureProtocolMetadata& UGameFeaturePluginStateMachine::GetProtocolMetadata() const
+const FGameFeatureProtocolMetadata& UGameFeaturesSubsystem::GetProtocolMetadata(const UGameFeaturePluginStateMachine* This) const
 {
-	return StateProperties.ProtocolMetadata;
+	return This->StateProperties.ProtocolMetadata;
 }
 
-const FGameFeatureProtocolOptions& UGameFeaturePluginStateMachine::GetProtocolOptions() const
+const FGameFeatureProtocolOptions& UGameFeaturesSubsystem::GetProtocolOptions(const UGameFeaturePluginStateMachine* This) const
 {
-	return StateProperties.ProtocolOptions;
+	return This->StateProperties.ProtocolOptions;
 }
 
-FGameFeatureProtocolOptions UGameFeaturePluginStateMachine::RecycleProtocolOptions() const
+FGameFeatureProtocolOptions UGameFeaturesSubsystem::RecycleProtocolOptions(const UGameFeaturePluginStateMachine* This) const
 {
-	return StateProperties.RecycleProtocolOptions();
+	return This->StateProperties.RecycleProtocolOptions();
 }
 
-const FString& UGameFeaturePluginStateMachine::GetPluginName() const
+const FString& UGameFeaturesSubsystem::GetPluginName(const UGameFeaturePluginStateMachine* This) const
 {
-	return StateProperties.PluginName;
+	return This->StateProperties.PluginName;
 }
 
-bool UGameFeaturePluginStateMachine::GetPluginFilename(FString& OutPluginFilename) const
+bool UGameFeaturesSubsystem::GetPluginFilename(const UGameFeaturePluginStateMachine* This, FString& OutPluginFilename) const
 {
-	OutPluginFilename = StateProperties.PluginInstalledFilename;
+	OutPluginFilename = This->StateProperties.PluginInstalledFilename;
 	return !OutPluginFilename.IsEmpty();
 }
 
-EGameFeaturePluginState UGameFeaturePluginStateMachine::GetCurrentState() const
+EGameFeaturePluginState UGameFeaturesSubsystem::GetCurrentState(const UGameFeaturePluginStateMachine* This) const
 {
-	return GetCurrentStateInfo().State;
+	return GetCurrentStateInfo(This).State;
 }
 
-FGameFeaturePluginStateRange UGameFeaturePluginStateMachine::GetDestination() const
+FGameFeaturePluginStateRange UGameFeaturesSubsystem::GetDestination(const UGameFeaturePluginStateMachine* This) const
 {
-	return StateProperties.Destination;
+	return This->StateProperties.Destination;
 }
 
-const FGameFeaturePluginStateInfo& UGameFeaturePluginStateMachine::GetCurrentStateInfo() const
+FGameFeaturePluginStateInfo UGameFeaturesSubsystem::GetCurrentStateInfo(const UGameFeaturePluginStateMachine* This) const
 {
-	return CurrentStateInfo;
+	return FGameFeaturePluginStateInfo{ This->StateProperties.CurrentState, This->StateProperties.StateProgress };
 }
 
-bool UGameFeaturePluginStateMachine::IsRunning() const
+bool UGameFeaturesSubsystem::IsRunning(const UGameFeaturePluginStateMachine* This) const
 {
-	return !StateProperties.Destination.Contains(CurrentStateInfo.State);
+	return !This->StateProperties.Destination.Contains(This->StateProperties.CurrentState);
 }
 
-bool UGameFeaturePluginStateMachine::IsStatusKnown() const
+bool UGameFeaturesSubsystem::IsStatusKnown(const UGameFeaturePluginStateMachine* This) const
 {
-	return GetCurrentState() == EGameFeaturePluginState::ErrorUnavailable || 
-		   GetCurrentState() == EGameFeaturePluginState::Uninstalling || 
-		   GetCurrentState() == EGameFeaturePluginState::ErrorUninstalling ||
-		   GetCurrentState() >= EGameFeaturePluginState::StatusKnown;
+	return GetCurrentState(This) == EGameFeaturePluginState::ErrorUnavailable || 
+		   GetCurrentState(This) == EGameFeaturePluginState::Uninstalling || 
+		   GetCurrentState(This) == EGameFeaturePluginState::ErrorUninstalling ||
+		   GetCurrentState(This) >= EGameFeaturePluginState::StatusKnown;
 }
 
-bool UGameFeaturePluginStateMachine::IsAvailable() const
+bool UGameFeaturesSubsystem::IsAvailable(const UGameFeaturePluginStateMachine* This) const
 {
-	ensure(IsStatusKnown());
-	return GetCurrentState() >= EGameFeaturePluginState::StatusKnown;
+	ensure(IsStatusKnown(This));
+	return GetCurrentState(This) >= EGameFeaturePluginState::StatusKnown;
 }
 
-bool UGameFeaturePluginStateMachine::IsInErrorState() const
+bool UGameFeaturesSubsystem::IsInErrorState(const UGameFeaturePluginStateMachine* This) const
 {
-	return IsValidErrorState(GetCurrentState());
+	return IsValidErrorState(This, GetCurrentState(This));
 }
 
-bool UGameFeaturePluginStateMachine::AllowAsyncLoading() const
+bool UGameFeaturesSubsystem::AllowAsyncLoading(const UGameFeaturePluginStateMachine* This) const
 {
-	return StateProperties.AllowAsyncLoading();
+	return This->StateProperties.AllowAsyncLoading();
 }
 
-bool UGameFeaturePluginStateMachine::HasAssetStreamingDependencies() const
+bool UGameFeaturesSubsystem::HasAssetStreamingDependencies(const UGameFeaturePluginStateMachine* This) const
 {
-	ensure(IsStatusKnown());
-	if (StateProperties.ProtocolMetadata.HasSubtype<FInstallBundlePluginProtocolMetaData>())
+	ensure(IsStatusKnown(This));
+	if (This->StateProperties.ProtocolMetadata.HasSubtype<FInstallBundlePluginProtocolMetaData>())
 	{
-		const FInstallBundlePluginProtocolMetaData& ProtocolData = StateProperties.ProtocolMetadata.GetSubtype<FInstallBundlePluginProtocolMetaData>();
+		const FInstallBundlePluginProtocolMetaData& ProtocolData = This->StateProperties.ProtocolMetadata.GetSubtype<FInstallBundlePluginProtocolMetaData>();
 		return !ProtocolData.InstallBundlesWithAssetDependencies.IsEmpty();
 	}
 	return false;
 }
 
-void UGameFeaturePluginStateMachine::SetWasLoadedAsBuiltIn()
+void UGameFeaturesSubsystem::SetWasLoadedAsBuiltIn(UGameFeaturePluginStateMachine* This)
 {
-	StateProperties.bWasLoadedAsBuiltInGameFeaturePlugin = true;
+	This->StateProperties.bWasLoadedAsBuiltInGameFeaturePlugin = true;
 }
 
-bool UGameFeaturePluginStateMachine::WasLoadedAsBuiltIn() const
+bool UGameFeaturesSubsystem::WasLoadedAsBuiltIn(const UGameFeaturePluginStateMachine* This) const
 {
-	return StateProperties.bWasLoadedAsBuiltInGameFeaturePlugin;
+	return This->StateProperties.bWasLoadedAsBuiltInGameFeaturePlugin;
 }
 
-UGameFeatureData* UGameFeaturePluginStateMachine::GetGameFeatureDataForActivePlugin()
+UGameFeatureData* UGameFeaturesSubsystem::GetGameFeatureDataForActivePlugin(UGameFeaturePluginStateMachine* This) const
 {
-	if (GetCurrentState() == EGameFeaturePluginState::Active)
+	if (GetCurrentState(This) == EGameFeaturePluginState::Active)
 	{
-		return StateProperties.GameFeatureData;
+		return This->StateProperties.GameFeatureData;
 	}
 
 	return nullptr;
 }
 
-UGameFeatureData* UGameFeaturePluginStateMachine::GetGameFeatureDataForRegisteredPlugin(bool bCheckForRegistering /*= false*/)
+const UGameFeatureData* UGameFeaturesSubsystem::GetGameFeatureDataForActivePlugin(const UGameFeaturePluginStateMachine* This) const
 {
-	const EGameFeaturePluginState CurrentState = GetCurrentState();
+	if (GetCurrentState(This) == EGameFeaturePluginState::Active)
+	{
+		return This->StateProperties.GameFeatureData;
+	}
+
+	return nullptr;
+}
+
+UGameFeatureData* UGameFeaturesSubsystem::GetGameFeatureDataForRegisteredPlugin(UGameFeaturePluginStateMachine* This, bool bCheckForRegistering /*= false*/) const
+{
+	const EGameFeaturePluginState CurrentState = GetCurrentState(This);
 
 	if (CurrentState >= EGameFeaturePluginState::Registered || (bCheckForRegistering && (CurrentState == EGameFeaturePluginState::Registering)))
 	{
-		return StateProperties.GameFeatureData;
+		return This->StateProperties.GameFeatureData;
 	}
 
 	return nullptr;
 }
 
-const FGameFeaturePluginStateMachineProperties& UGameFeaturePluginStateMachine::GetProperties() const
+const UGameFeatureData* UGameFeaturesSubsystem::GetGameFeatureDataForRegisteredPlugin(const UGameFeaturePluginStateMachine* This, bool bCheckForRegistering /*= false*/) const
 {
-	return StateProperties;
+	const EGameFeaturePluginState CurrentState = GetCurrentState(This);
+
+	if (CurrentState >= EGameFeaturePluginState::Registered || (bCheckForRegistering && (CurrentState == EGameFeaturePluginState::Registering)))
+	{
+		return This->StateProperties.GameFeatureData;
+	}
+
+	return nullptr;
 }
 
-bool UGameFeaturePluginStateMachine::IsErrorStateUnrecoverable() const
+const FGameFeaturePluginStateMachineProperties& UGameFeaturesSubsystem::GetProperties(const UGameFeaturePluginStateMachine* This) const
 {
-	return bIsInUnrecoverableError;
+	return This->StateProperties;
 }
 
-void UGameFeaturePluginStateMachine::SetUnrecoverableError()
+bool UGameFeaturesSubsystem::IsErrorStateUnrecoverable(const UGameFeaturePluginStateMachine* This) const
 {
-	bIsInUnrecoverableError = true;
+	return This->bIsInUnrecoverableError;
 }
 
-bool UGameFeaturePluginStateMachine::IsValidTransitionState(EGameFeaturePluginState InState) const
+void UGameFeaturesSubsystem::SetUnrecoverableError(UGameFeaturePluginStateMachine* This) const
+{
+	This->bIsInUnrecoverableError = true;
+}
+
+bool UGameFeaturesSubsystem::IsValidTransitionState(const UGameFeaturePluginStateMachine* This, EGameFeaturePluginState InState) const
 {
 	check(InState != EGameFeaturePluginState::MAX);
-	return AllStates[InState]->GetStateType() == EGameFeaturePluginStateType::Transition;
+	return This->AllStates[InState]->GetStateType() == EGameFeaturePluginStateType::Transition;
 }
 
-bool UGameFeaturePluginStateMachine::IsValidDestinationState(EGameFeaturePluginState InDestinationState) const
+bool UGameFeaturesSubsystem::IsValidDestinationState(const UGameFeaturePluginStateMachine* This, EGameFeaturePluginState InDestinationState) const
 {
 	check(InDestinationState != EGameFeaturePluginState::MAX);
-	return AllStates[InDestinationState]->GetStateType() == EGameFeaturePluginStateType::Destination;
+	return This->AllStates[InDestinationState]->GetStateType() == EGameFeaturePluginStateType::Destination;
 }
 
-bool UGameFeaturePluginStateMachine::IsValidErrorState(EGameFeaturePluginState InDestinationState) const
+bool UGameFeaturesSubsystem::IsValidErrorState(const UGameFeaturePluginStateMachine* This, EGameFeaturePluginState InDestinationState) const
 {
 	check(InDestinationState != EGameFeaturePluginState::MAX);
-	return AllStates[InDestinationState]->GetStateType() == EGameFeaturePluginStateType::Error;
+	return This->AllStates[InDestinationState]->GetStateType() == EGameFeaturePluginStateType::Error;
 }
 
 UE_TRACE_EVENT_BEGIN(Cpu, GFP_UpdateStateMachine, NoSync)
 	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, PluginName)
 UE_TRACE_EVENT_END()
 
-void UGameFeaturePluginStateMachine::UpdateStateMachine()
+UE_TRACE_EVENT_BEGIN(Cpu, GFP_UpdateStateMachine_BeginState, NoSync)
+	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, State)
+UE_TRACE_EVENT_END()
+
+UE_TRACE_EVENT_BEGIN(Cpu, GFP_UpdateStateMachine_UpdateState, NoSync)
+	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, State)
+UE_TRACE_EVENT_END()
+
+UE_TRACE_EVENT_BEGIN(Cpu, GFP_UpdateStateMachine_EndState, NoSync)
+	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, State)
+UE_TRACE_EVENT_END()
+
+void UGameFeaturesSubsystem::UpdateStateMachine(UGameFeaturePluginStateMachine* This, TOptional<int32> InMaxTransitions) 
 {
 	LLM_SCOPE_BYTAG(GFP);
 
-	const EGameFeaturePluginState InitialState = GetCurrentState();
+	const EGameFeaturePluginState InitialState = GetCurrentState(This);
 	EGameFeaturePluginState CurrentState = InitialState;
-	if (bInUpdateStateMachine)
+	if (This->bInUpdateStateMachine)
 	{
-		UE_LOG(LogGameFeatures, Verbose, TEXT("Game feature state machine skipping update for %s in ::UpdateStateMachine. Current State: %s"), *GetGameFeatureName(), *UE::GameFeatures::ToString(CurrentState));
+		UE_LOGF(LogGameFeatures, Verbose, "Game feature state machine skipping update for %ls in ::UpdateStateMachine. Current State: %ls", *GetGameFeatureName(This), *UE::GameFeatures::ToString(CurrentState));
 		return;
 	}
 
 	UE_TRACE_LOG_SCOPED_T(Cpu, GFP_UpdateStateMachine, CpuChannel)
-		<< GFP_UpdateStateMachine.PluginName(*GetGameFeatureName());
+		<< GFP_UpdateStateMachine.PluginName(*GetGameFeatureName(This));
 
-	TOptional<TGuardValue<bool>> ScopeGuard(InPlace, bInUpdateStateMachine, true);
+	TOptional<TGuardValue<bool>> ScopeGuard(InPlace, This->bInUpdateStateMachine, true);
 	
 	using StateIt = std::underlying_type<EGameFeaturePluginState>::type;
 
-	auto DoCallbacks = [this](const UE::GameFeatures::FResult& Result, StateIt Begin, StateIt End)
+	auto DoCallbacks = [This](const UE::GameFeatures::FResult& Result, StateIt Begin, StateIt End)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(GFP_UpdateStateMachine_DoCallbacks);
 
 		for (StateIt iState = Begin; iState < End; ++iState)
 		{
-			if (FDestinationGameFeaturePluginState* DestState = AllStates[iState]->AsDestinationState())
+			if (FDestinationGameFeaturePluginState* DestState = This->AllStates[iState]->AsDestinationState())
 			{
 				// Use a local callback on the stack. If SetDestination() is called from the callback then we don't want to stomp the callback
 				// for the new state transition request.
@@ -4498,7 +5046,7 @@ void UGameFeaturePluginStateMachine::UpdateStateMachine()
 				UE::GameFeatures::FBroadcastingOnDestinationStateReached LocalOnDestinationStateReached(MoveTemp(DestState->OnDestinationStateReached));
 				DestState->OnDestinationStateReached.Clear();
 
-				LocalOnDestinationStateReached.CallbackDelegate.Broadcast(this, Result);
+				LocalOnDestinationStateReached.CallbackDelegate.Broadcast(This, Result);
 			}
 		}
 	};
@@ -4508,50 +5056,54 @@ void UGameFeaturePluginStateMachine::UpdateStateMachine()
 		DoCallbacks(Result, InState, InState + 1);
 	};
 
-	RegisterAsTransitioningStateMachine();
+	RegisterAsTransitioningStateMachine(This);
 
 	bool bKeepProcessing = false;
 	int32 NumTransitions = 0;
-	const int32 MaxTransitions = 10000;
+	const int32 MaxTransitions = InMaxTransitions.Get(10000);
 	do
 	{
 		bKeepProcessing = false;
 
 		FGameFeaturePluginStateStatus StateStatus;
 		{
-			const FGameFeaturePluginStateMachineProperties& Props = AllStates[CurrentState]->StateProperties;
+			const FGameFeaturePluginStateMachineProperties& Props = This->AllStates[CurrentState]->StateProperties;
 			FName LoaderName = Props.GameFeatureData ? Props.GameFeatureData->GetPackage()->GetFName() : FName(Props.PluginName);
 			UE_TRACK_REFERENCING_PACKAGE_SCOPED(LoaderName, UE::GameFeatures::GetStateName(CurrentState));
 
-			TRACE_CPUPROFILER_EVENT_SCOPE(GFP_UpdateStateMachine_UpdateState);
-			AllStates[CurrentState]->UpdateState(StateStatus);
+			UE_TRACE_LOG_SCOPED_T(Cpu, GFP_UpdateStateMachine_UpdateState, CpuChannel)
+				<< GFP_UpdateStateMachine_UpdateState.State(*UE::GameFeatures::ToString(CurrentState));
+			This->AllStates[CurrentState]->UpdateState(StateStatus);
 		}
 
 		if (StateStatus.TransitionToState == CurrentState)
 		{
-			UE_LOG(LogGameFeatures, Fatal, TEXT("Game feature state %s transitioning to itself. GameFeature: %s"), *UE::GameFeatures::ToString(CurrentState), *GetGameFeatureName());
+			UE_LOGF(LogGameFeatures, Fatal, "Game feature state %ls transitioning to itself. GameFeature: %ls", *UE::GameFeatures::ToString(CurrentState), *GetGameFeatureName(This));
 		}
 
 		if (StateStatus.TransitionToState != EGameFeaturePluginState::Uninitialized)
 		{
-			UE_LOG(LogGameFeatures, Verbose, TEXT("Game feature '%s' transitioning state (%s -> %s)"), *GetGameFeatureName(), *UE::GameFeatures::ToString(CurrentState), *UE::GameFeatures::ToString(StateStatus.TransitionToState));
+			UE_LOGF(LogGameFeatures, Verbose, "Game feature '%ls' transitioning state (%ls -> %ls)", *GetGameFeatureName(This), *UE::GameFeatures::ToString(CurrentState), *UE::GameFeatures::ToString(StateStatus.TransitionToState));
 			{
-				TRACE_CPUPROFILER_EVENT_SCOPE(GFP_UpdateStateMachine_EndState);
-				AllStates[CurrentState]->EndState();
-				CheckAndCancelBatchingRequestForCurrentState();
+				UE_TRACE_LOG_SCOPED_T(Cpu, GFP_UpdateStateMachine_EndState, CpuChannel)
+					<< GFP_UpdateStateMachine_EndState.State(*UE::GameFeatures::ToString(CurrentState));
+				This->AllStates[CurrentState]->EndState();
+				CheckAndCancelBatchingRequestForCurrentState(This);
 			}
-			CurrentStateInfo = FGameFeaturePluginStateInfo(StateStatus.TransitionToState);
+			This->StateProperties.CurrentState = StateStatus.TransitionToState;
+			This->StateProperties.StateProgress = 0.0f;
 			CurrentState = StateStatus.TransitionToState;
 			check(CurrentState != EGameFeaturePluginState::MAX);
 
-			const FGameFeaturePluginStateMachineProperties& Props = AllStates[CurrentState]->StateProperties;
+			const FGameFeaturePluginStateMachineProperties& Props = This->AllStates[CurrentState]->StateProperties;
 			FName LoaderName = Props.GameFeatureData ? Props.GameFeatureData->GetPackage()->GetFName() : FName(Props.PluginName);
 			UE_TRACK_REFERENCING_PACKAGE_SCOPED(LoaderName, UE::GameFeatures::GetStateName(CurrentState));
 
 			{
-				TRACE_CPUPROFILER_EVENT_SCOPE(GFP_UpdateStateMachine_BeginState);
-				CheckAddBatchingRequestForCurrentState();
-				AllStates[CurrentState]->BeginState();
+				UE_TRACE_LOG_SCOPED_T(Cpu, GFP_UpdateStateMachine_BeginState, CpuChannel)
+					<< GFP_UpdateStateMachine_BeginState.State(*UE::GameFeatures::ToString(CurrentState));
+				CheckAddBatchingRequestForCurrentState(This);
+				This->AllStates[CurrentState]->BeginState();
 			}
 
 			if (CurrentState == EGameFeaturePluginState::Terminal)
@@ -4560,35 +5112,35 @@ void UGameFeaturePluginStateMachine::UpdateStateMachine()
 
 				// Remove from gamefeature subsystem before calling back in case this GFP is reloaded on callback,
 				// but make sure we don't get destroyed from a GC during a callback
-				UGameFeaturesSubsystem::Get().BeginTermination(this);
+				BeginTermination(This);
 			}
 
-			if (StateProperties.bTryCancel && AllStates[CurrentState]->GetStateType() != EGameFeaturePluginStateType::Transition)
+			if (This->StateProperties.bTryCancel && This->AllStates[CurrentState]->GetStateType() != EGameFeaturePluginStateType::Transition)
 			{
-				StateProperties.Destination = FGameFeaturePluginStateRange(CurrentState);
+				This->StateProperties.Destination = FGameFeaturePluginStateRange(CurrentState);
 
-				StateProperties.bTryCancel = false;
+				This->StateProperties.bTryCancel = false;
 				bKeepProcessing = false;
 
-				// Make sure bInUpdateStateMachine is not set while processing callbacks if we are at our destination
+				// Make sure This->bInUpdateStateMachine is not set while processing callbacks if we are at our destination
 				ScopeGuard.Reset();
 
 				// For all callbacks, return the CanceledResult
 				DoCallbacks(UE::GameFeatures::CanceledResult, 0, EGameFeaturePluginState::MAX);
 
 				// Must be called after transtition callbacks, UGameFeaturesSubsystem::ChangeGameFeatureTargetStateComplete may remove the this machine from the subsystem
-				UE::GameFeatures::FBroadcastingOnTransitionCanceled LocalOnTransitionCanceled(MoveTemp(StateProperties.OnTransitionCanceled));
-				StateProperties.OnTransitionCanceled.Clear();
-				LocalOnTransitionCanceled.CallbackDelegate.Broadcast(this);
+				UE::GameFeatures::FBroadcastingOnTransitionCanceled LocalOnTransitionCanceled(MoveTemp(This->StateProperties.OnTransitionCanceled));
+				This->StateProperties.OnTransitionCanceled.Clear();
+				LocalOnTransitionCanceled.CallbackDelegate.Broadcast(This);
 			}
 			else if (const bool bError = !StateStatus.TransitionResult.HasValue(); bError)
 			{
-				check(IsValidErrorState(CurrentState));
-				StateProperties.Destination = FGameFeaturePluginStateRange(CurrentState);
+				check(IsValidErrorState(This, CurrentState));
+				This->StateProperties.Destination = FGameFeaturePluginStateRange(CurrentState);
 
 				bKeepProcessing = false;
 				
-				// Make sure bInUpdateStateMachine is not set while processing callbacks if we are at our destination
+				// Make sure This->bInUpdateStateMachine is not set while processing callbacks if we are at our destination
 				ScopeGuard.Reset();
 
 				// In case of an error, callback all possible callbacks
@@ -4596,10 +5148,10 @@ void UGameFeaturePluginStateMachine::UpdateStateMachine()
 			}
 			else
 			{
-				bKeepProcessing = AllStates[CurrentState]->GetStateType() == EGameFeaturePluginStateType::Transition || !StateProperties.Destination.Contains(CurrentState);
+				bKeepProcessing = This->AllStates[CurrentState]->GetStateType() == EGameFeaturePluginStateType::Transition || !This->StateProperties.Destination.Contains(CurrentState);
 				if (!bKeepProcessing)
 				{
-					// Make sure bInUpdateStateMachine is not set while processing callbacks if we are at our destination
+					// Make sure This->bInUpdateStateMachine is not set while processing callbacks if we are at our destination
 					ScopeGuard.Reset();
 				}
 
@@ -4608,24 +5160,24 @@ void UGameFeaturePluginStateMachine::UpdateStateMachine()
 
 			if (!bKeepProcessing)
 			{
-				UnregisterAsTransitioningStateMachine();
+				UnregisterAsTransitioningStateMachine(This);
 			}
 
 			if (CurrentState == EGameFeaturePluginState::Terminal)
 			{
 				TRACE_CPUPROFILER_EVENT_SCOPE(GFP_UpdateStateMachine_FinishTerm);
 
-				UnregisterAsTransitioningStateMachine();
+				UnregisterAsTransitioningStateMachine(This);
 
 				check(bKeepProcessing == false);
 				// Now that callbacks are done this machine can be cleaned up
-				UGameFeaturesSubsystem::Get().FinishTermination(this);
-				MarkAsGarbage();
+				FinishTermination(This);
+				This->MarkAsGarbage();
 			}
 		}
-		else if(!IsRunning())
+		else if(!IsRunning(This))
 		{
-			UnregisterAsTransitioningStateMachine();
+			UnregisterAsTransitioningStateMachine(This);
 		}
 
 		// Log our final state if we've finished transitioning
@@ -4637,103 +5189,105 @@ void UGameFeaturePluginStateMachine::UpdateStateMachine()
 				if (StateStatus.bSuppressErrorLog)
 				{
 					UE_LOG(LogGameFeatures, Display, ErrLogFmt,
-						*GetGameFeatureName(),
+						*GetGameFeatureName(This),
 						*UE::GameFeatures::ToString(CurrentState),
-						*UE::GameFeatures::ToString(StateProperties.Destination.MinState),
-						*UE::GameFeatures::ToString(StateProperties.Destination.MaxState),
+						*UE::GameFeatures::ToString(This->StateProperties.Destination.MinState),
+						*UE::GameFeatures::ToString(This->StateProperties.Destination.MaxState),
 						*UE::GameFeatures::ToString(StateStatus.TransitionResult));
 				}
 				else
 				{
 					UE_LOG(LogGameFeatures, Error, ErrLogFmt,
-						*GetGameFeatureName(),
+						*GetGameFeatureName(This),
 						*UE::GameFeatures::ToString(CurrentState),
-						*UE::GameFeatures::ToString(StateProperties.Destination.MinState),
-						*UE::GameFeatures::ToString(StateProperties.Destination.MaxState),
+						*UE::GameFeatures::ToString(This->StateProperties.Destination.MinState),
+						*UE::GameFeatures::ToString(This->StateProperties.Destination.MaxState),
 						*UE::GameFeatures::ToString(StateStatus.TransitionResult));
 				}
 			}
-			else if (StateProperties.Destination.Contains(CurrentState))
+			else if (This->StateProperties.Destination.Contains(CurrentState))
 			{
-				UE_LOG(LogGameFeatures, Display, TEXT("Game feature '%s' transitioned successfully. Ending state: %s [%s, %s]"),
-					*GetGameFeatureName(),
+				UE_LOGF(LogGameFeatures, Display, "Game feature '%ls' transitioned successfully. Ending state: %ls [%ls, %ls]",
+					*GetGameFeatureName(This),
 					*UE::GameFeatures::ToString(CurrentState),
-					*UE::GameFeatures::ToString(StateProperties.Destination.MinState),
-					*UE::GameFeatures::ToString(StateProperties.Destination.MaxState));
+					*UE::GameFeatures::ToString(This->StateProperties.Destination.MinState),
+					*UE::GameFeatures::ToString(This->StateProperties.Destination.MaxState));
 			}
 		}
 
-		if (NumTransitions++ > MaxTransitions)
+		if (++NumTransitions >= MaxTransitions)
 		{
-			UE_LOG(LogGameFeatures, Fatal, TEXT("Infinite loop in game feature state machine transitions. Current state %s. GameFeature: %s"), *UE::GameFeatures::ToString(CurrentState), *GetGameFeatureName());
+			UE_CLOGF(!InMaxTransitions.IsSet(), LogGameFeatures, Fatal, "Infinite loop in game feature state machine transitions. Current state %ls. GameFeature: %ls", *UE::GameFeatures::ToString(CurrentState), *GetGameFeatureName(This));
+			// If we aren't attempting to do all transitions at once, make sure we queue up another UpdateStateMachine if there was still work to do
+			// (e.g. we just transitioned to a new state which wants UpdateState to be called for the first time)
+			if (bKeepProcessing)
+			{
+				This->StateProperties.UpdateStateMachineDeferred(0.0f);
+			}
+			break;
 		}
 	} while (bKeepProcessing);
 }
 
-void UGameFeaturePluginStateMachine::UpdateCurrentStateProgress(float Progress)
+void UGameFeaturesSubsystem::RegisterAsTransitioningStateMachine(UGameFeaturePluginStateMachine* This) 
 {
-	CurrentStateInfo.Progress = Progress;
-}
-
-void UGameFeaturePluginStateMachine::RegisterAsTransitioningStateMachine()
-{
-	if (bRegisteredAsTransitioningGFPSM)
+	if (This->bRegisteredAsTransitioningGFPSM)
 	{
 		return;
 	}
 
-	UGameFeaturesSubsystem::Get().RegisterRunningStateMachine(this);
-	bRegisteredAsTransitioningGFPSM = true;
+	RegisterRunningStateMachine(This);
+	This->bRegisteredAsTransitioningGFPSM = true;
 }
 
-void UGameFeaturePluginStateMachine::UnregisterAsTransitioningStateMachine()
+void UGameFeaturesSubsystem::UnregisterAsTransitioningStateMachine(UGameFeaturePluginStateMachine* This) 
 {
-	if (!bRegisteredAsTransitioningGFPSM)
+	if (!This->bRegisteredAsTransitioningGFPSM)
 	{
 		return;
 	}
 
-	UGameFeaturesSubsystem::Get().UnregisterRunningStateMachine(this);
-	bRegisteredAsTransitioningGFPSM = false;
+	UnregisterRunningStateMachine(This);
+	This->bRegisteredAsTransitioningGFPSM = false;
 }
 
-void UGameFeaturePluginStateMachine::CheckAddBatchingRequestForCurrentState()
+void UGameFeaturesSubsystem::CheckAddBatchingRequestForCurrentState(UGameFeaturePluginStateMachine* This) 
 {
-	check(!StateProperties.BatchProcessingHandle.IsValid());
+	check(!This->StateProperties.BatchProcessingHandle.IsValid());
 
 	const bool bCanBatchProcess =
-		UE::GameFeatures::BatchProcessingHelperFunctors[CurrentStateInfo.State].ImplementsBatchProcess() &&
-		StateProperties.CanBatchProcess() &&
-		AllStates[CurrentStateInfo.State]->CanBatchProcess();
+		UE::GameFeatures::BatchProcessingHelperFunctors[This->StateProperties.CurrentState].ImplementsBatchProcess() &&
+		This->StateProperties.CanBatchProcess() &&
+		This->AllStates[This->StateProperties.CurrentState]->CanBatchProcess();
 	
 	if (bCanBatchProcess)
 	{
-		UE_LOG(LogGameFeatures, Verbose, TEXT("Game feature '%s' awaiting batch processing of state (%s)"), *GetGameFeatureName(), *UE::GameFeatures::ToString(CurrentStateInfo.State));
-		StateProperties.BatchProcessingHandle = UGameFeaturesSubsystem::Get().AddBatchingRequest(
-			CurrentStateInfo.State,
-			StateProperties.OnRequestUpdateStateMachine);
+		UE_LOGF(LogGameFeatures, Verbose, "Game feature '%ls' awaiting batch processing of state (%ls)", *GetGameFeatureName(This), *UE::GameFeatures::ToString(This->StateProperties.CurrentState));
+		This->StateProperties.BatchProcessingHandle = AddBatchingRequest(
+			This->StateProperties.CurrentState,
+			This->StateProperties.OnRequestUpdateStateMachine);
 	}
 }
 
-void UGameFeaturePluginStateMachine::CheckAndCancelBatchingRequestForCurrentState()
+void UGameFeaturesSubsystem::CheckAndCancelBatchingRequestForCurrentState(UGameFeaturePluginStateMachine* This) 
 {
 	// Reset batch processing state.
-	StateProperties.bWasBatchProcessed = false;
+	This->StateProperties.bWasBatchProcessed = false;
 
 	// If we are currently awaiting batch processing, cancel and update the state machine.
-	if (StateProperties.IsWaitingForBatchProcessing())
+	if (This->StateProperties.IsWaitingForBatchProcessing())
 	{
-		UE_LOG(LogGameFeatures, Verbose, TEXT("Game feature '%s' cancelled batch processing of state (%s)"), *GetGameFeatureName(), *UE::GameFeatures::ToString(CurrentStateInfo.State));
-		UGameFeaturesSubsystem::Get().CancelBatchingRequest(
-			CurrentStateInfo.State,
-			StateProperties.BatchProcessingHandle);
+		UE_LOGF(LogGameFeatures, Verbose, "Game feature '%ls' cancelled batch processing of state (%ls)", *GetGameFeatureName(This), *UE::GameFeatures::ToString(This->StateProperties.CurrentState));
+		CancelBatchingRequest(
+			This->StateProperties.CurrentState,
+			This->StateProperties.BatchProcessingHandle);
 
-		StateProperties.BatchProcessingHandle.Reset();
-		UpdateStateMachine();
+		This->StateProperties.BatchProcessingHandle.Reset();
+		UpdateStateMachine(This);
 	}
 }
 
-/* static */ void UGameFeaturePluginStateMachine::BatchProcess(EGameFeaturePluginState State, TConstArrayView<UGameFeaturePluginStateMachine*> GFPSMs)
+/* static */ void UGameFeaturesSubsystem::BatchProcess(EGameFeaturePluginState State, TConstArrayView<UGameFeaturePluginStateMachine*> GFPSMs)
 {
 	UE::GameFeatures::BatchProcessingHelperFunctors[State].BatchProcess(GFPSMs);
 	for (UGameFeaturePluginStateMachine* GFPSM : GFPSMs)
@@ -4743,33 +5297,70 @@ void UGameFeaturePluginStateMachine::CheckAndCancelBatchingRequestForCurrentStat
 	}
 }
 
-void UGameFeaturePluginStateMachine::ExcludeFromBatchProcessing()
+void UGameFeaturesSubsystem::ExcludeFromBatchProcessing(UGameFeaturePluginStateMachine* This) 
 {
 	// Ensure protocol options are updated to reflect the exclusion of this state machine from batch processing.
-	if (StateProperties.ProtocolOptions.bBatchProcess)
+	if (This->StateProperties.ProtocolOptions.bBatchProcess)
 	{
-		UE_LOG(LogGameFeatures, Verbose, TEXT("Game feature '%s' excluded from batch processing"), *GetGameFeatureName());
+		UE_LOGF(LogGameFeatures, Verbose, "Game feature '%ls' excluded from batch processing", *GetGameFeatureName(This));
 
-		FGameFeatureProtocolOptions NewOptions = StateProperties.ProtocolOptions;
+		FGameFeatureProtocolOptions NewOptions = This->StateProperties.ProtocolOptions;
 		NewOptions.bBatchProcess = false;
 
 		bool bOutDidUpdate = false;
-		TryUpdatePluginProtocolOptions(NewOptions, bOutDidUpdate);
+		TryUpdatePluginProtocolOptions(This, NewOptions, bOutDidUpdate);
 		check(bOutDidUpdate);
-		CheckAndCancelBatchingRequestForCurrentState();
+		CheckAndCancelBatchingRequestForCurrentState(This);
 	}	
 }
 
-FGameFeaturePluginStateMachineProperties::FGameFeaturePluginStateMachineProperties(
-	FGameFeaturePluginIdentifier InPluginIdentifier,
-	const FGameFeaturePluginStateRange& DesiredDestination,
-	const FGameFeaturePluginRequestUpdateStateMachine& RequestUpdateStateMachineDelegate,
-	const FGameFeatureStateProgressUpdate& FeatureStateProgressUpdateDelegate)
-	: PluginIdentifier(MoveTemp(InPluginIdentifier))
-	, Destination(DesiredDestination)
-	, OnRequestUpdateStateMachine(RequestUpdateStateMachineDelegate)
-	, OnFeatureStateProgressUpdate(FeatureStateProgressUpdateDelegate)
+void UGameFeaturesSubsystem::TryUpdateStateMachineImmediate(int64 Id)
 {
+	if (StateMachineExecutor)
+	{
+		StateMachineExecutor->TryUpdateStateMachineImmediate(Id);
+	}
+	else if (UGameFeaturePluginStateMachine* StateMachine = GameFeaturePluginStateMachines.FindRef(Id))
+	{
+		UpdateStateMachine(StateMachine);
+	}
+}
+
+FGameFeaturePluginStateMachineProperties::FGameFeaturePluginStateMachineProperties(
+	int64 InId,
+	FGameFeaturePluginIdentifier InPluginIdentifier,
+	EGameFeaturePluginState InitialState,
+	UE::GameFeatures::FStateMachineExecutor* InExecutor,
+	const FGameFeaturePluginRequestUpdateStateMachine& RequestUpdateStateMachineDelegate)
+	: Id(InId)
+	, CurrentState(InitialState)
+	, PluginIdentifier(MoveTemp(InPluginIdentifier))
+	, Destination(FGameFeaturePluginStateRange(InitialState))
+	, OnRequestUpdateStateMachine(RequestUpdateStateMachineDelegate)
+	, Executor(InExecutor)
+{
+}
+
+void FGameFeaturePluginStateMachineProperties::UpdateStateMachineImmediate() 
+{
+	if (Executor)
+	{
+		Executor->TryUpdateStateMachineImmediate(*this);
+	}
+	else
+	{
+		OnRequestUpdateStateMachine.ExecuteIfBound();
+	}
+}
+
+bool FGameFeaturePluginStateMachineProperties::UpdateStateMachineDeferred(float Delay) 
+{
+	if (Executor)
+	{
+		Executor->QueueUpdateStateMachine(*this);
+		return true;
+	}
+	return false;
 }
 
 EGameFeaturePluginProtocol FGameFeaturePluginStateMachineProperties::GetPluginProtocol() const
@@ -4795,7 +5386,7 @@ FString FInstallBundlePluginProtocolMetaData::ToString() const
 	ReturnedString.Append(BundlesList);
 
 	// Only the generic version of CountBits is constexpr...
-	static_assert(FGenericPlatformMath::CountBits(static_cast<uint64>(EGameFeatureURLOptions::All)) == 1, "Update this function to handle the newly added EGameFeatureInstallBundleProtocolOptions value!");
+	static_assert(FGenericPlatformMath::CountBits64(static_cast<uint64>(EGameFeatureURLOptions::All)) == 1, "Update this function to handle the newly added EGameFeatureInstallBundleProtocolOptions value!");
 
 	return ReturnedString;
 }
@@ -4815,7 +5406,7 @@ TValueOrError<FInstallBundlePluginProtocolMetaData, FString> FInstallBundlePlugi
 	if (!bParseSuccess || InstallBundles.Num() == 0)
 	{
 		bParseSuccess = false;
-		UE_LOG(LogGameFeatures, Error, TEXT("Error parsing InstallBundle protocol options URL %.*s"), URLOptionsString.Len(), URLOptionsString.GetData());
+		UE_LOGF(LogGameFeatures, Error, "Error parsing InstallBundle protocol options URL %.*ls", URLOptionsString.Len(), URLOptionsString.GetData());
 		return MakeError(TEXTVIEW("Bad_PluginURL"));
 	}
 
@@ -4950,7 +5541,7 @@ bool FGameFeaturePluginStateMachineProperties::AllowAsyncLoading() const
 
 bool FGameFeaturePluginStateMachineProperties::CanBatchProcess() const
 {
-	return ProtocolOptions.bBatchProcess && UE::GameFeatures::CVarEnableBatchProcessing.GetValueOnGameThread();
+	return ProtocolOptions.bBatchProcess && !UE::GameFeatures::bUseNewExecutor && UE::GameFeatures::CVarEnableBatchProcessing.GetValueOnGameThread();
 }
 
 bool FGameFeaturePluginStateMachineProperties::IsWaitingForBatchProcessing() const

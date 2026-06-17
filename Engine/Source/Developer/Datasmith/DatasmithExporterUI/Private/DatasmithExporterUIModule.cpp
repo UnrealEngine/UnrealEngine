@@ -7,6 +7,8 @@
 
 #include <atomic>
 
+IMPLEMENT_MODULE( FDatasmithExporterUIModule, DatasmithExporterUI );
+
 std::atomic<class FDatasmithExporterUIModule*> GExporterUIModule(nullptr);
 
 IDatasmithExporterUIModule* IDatasmithExporterUIModule::Get()

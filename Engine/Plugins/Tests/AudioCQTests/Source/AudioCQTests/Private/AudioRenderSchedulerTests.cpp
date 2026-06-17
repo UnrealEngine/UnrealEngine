@@ -7,7 +7,7 @@
 #include "CoreMinimal.h"
 #include "CQTest.h"
 
-TEST_CLASS(AudioRenderSchedulerTests, "Audio.RenderScheduler")
+TEST_CLASS_WITH_TAGS(AudioRenderSchedulerTests, "Audio.RenderScheduler", "[MustPass]")
 {
 	TUniquePtr<IAudioRenderSchedulerTester> Tester;
 	TArray<int> Results;

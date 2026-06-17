@@ -15,6 +15,30 @@
 #include "TextureResource.h"
 #endif
 
+static bool SupportsMetal()
+{
+	// default to NOT supporting metal
+	bool bSupportsMetal = false;
+	GConfig->GetBool(TEXT("/Script/IOSRuntimeSettings.IOSRuntimeSettings"), TEXT("bSupportsMetal"), bSupportsMetal, GEngineIni);
+	return bSupportsMetal;
+}
+
+// Metal Mobile SM5 represents the SM5 variant of metal for iOS/tvOS
+static bool SupportsMetalMobileSM5()
+{
+	bool bSupportsMetalMobileSM5 = false;
+	GConfig->GetBool(TEXT("/Script/IOSRuntimeSettings.IOSRuntimeSettings"), TEXT("bSupportsMetalMobileSM5"), bSupportsMetalMobileSM5, GEngineIni);
+	return bSupportsMetalMobileSM5;
+}
+
+// Metal Mobile SM6 represents the SM6 variant of metal for iOS
+static bool SupportsMetalMobileSM6()
+{
+	bool bSupportsMetalMobileSM6 = false;
+	GConfig->GetBool(TEXT("/Script/IOSRuntimeSettings.IOSRuntimeSettings"), TEXT("bSupportsMetalMobileSM6"), bSupportsMetalMobileSM6, GEngineIni);
+	return bSupportsMetalMobileSM6;
+}
+
 /* FIOSTargetPlatformSettings structors
  *****************************************************************************/
 
@@ -46,7 +70,14 @@ bool FIOSTargetPlatformSettings::GetIsDistanceField() const
 
 		GetConfigSystem()->GetBool(TEXT("/Script/Engine.RendererSettings"), TEXT("r.DistanceFields"), bDistanceField.GetValue(), GEngineIni);
 #endif
+		
+		// If we support Mobile SM6, force distance fields on
+		if (SupportsMetalMobileSM6())
+		{
+			bDistanceField.GetValue() = true;
+		}
 	}
+	
 	return bDistanceField.GetValue();
 }
 
@@ -95,30 +126,6 @@ FIOSTargetPlatformSettings::~FIOSTargetPlatformSettings()
 
 /* ITargetPlatform interface
  *****************************************************************************/
-static bool SupportsMetal()
-{
-	// default to NOT supporting metal
-	bool bSupportsMetal = false;
-	GConfig->GetBool(TEXT("/Script/IOSRuntimeSettings.IOSRuntimeSettings"), TEXT("bSupportsMetal"), bSupportsMetal, GEngineIni);
-	return bSupportsMetal;
-}
-
-// MetalMRT (Multiple Render Target) represent the SM5 variant of metal for IOS 
-static bool SupportsMetalMRT()
-{
-	// default to NOT supporting metal MRT
-	bool bSupportsMetalMRT = false;
-	GConfig->GetBool(TEXT("/Script/IOSRuntimeSettings.IOSRuntimeSettings"), TEXT("bSupportsMetalMRT"), bSupportsMetalMRT, GEngineIni);
-	return bSupportsMetalMRT;
-}
-
-static bool SupportsA8Devices()
-{
-    // default to NOT supporting A8 devices
-    bool bSupportAppleA8 = false;
-    GConfig->GetBool(TEXT("/Script/IOSRuntimeSettings.IOSRuntimeSettings"), TEXT("bSupportAppleA8"), bSupportAppleA8, GEngineIni);
-    return bSupportAppleA8;
-}
 
 bool FIOSTargetPlatformSettings::SupportsFeature( ETargetPlatformFeatures Feature ) const
 {
@@ -134,17 +141,13 @@ bool FIOSTargetPlatformSettings::SupportsFeature( ETargetPlatformFeatures Featur
 			
 		case ETargetPlatformFeatures::DeferredRendering:
 		case ETargetPlatformFeatures::HighQualityLightmaps:
-			return SupportsMetalMRT();
+			return SupportsMetalMobileSM5() || SupportsMetalMobileSM6();
 
 		case ETargetPlatformFeatures::DistanceFieldAO:
 			return UsesDistanceFields();
 
 		case ETargetPlatformFeatures::NormalmapLAEncodingMode:
-		{
-			static IConsoleVariable* CompressorCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("cook.ASTCTextureCompressor"));
-			const bool bUsesARMCompressor = (CompressorCVar ? (CompressorCVar->GetInt() != 0) : false);
-			return bUsesARMCompressor;
-		}
+			return true;
 
 		case ETargetPlatformFeatures::SupportsMultipleConnectionTypes:
 			return true;
@@ -161,19 +164,20 @@ void FIOSTargetPlatformSettings::GetAllPossibleShaderFormats( TArray<FName>& Out
 	static FName NAME_SF_METAL_ES3_1_IOS(TEXT("SF_METAL_ES3_1_IOS"));
 	static FName NAME_SF_METAL_SIM(TEXT("SF_METAL_SIM"));
 	static FName NAME_SF_METAL_SM5_IOS(TEXT("SF_METAL_SM5_IOS"));
+	static FName NAME_SF_METAL_SM6_IOS(TEXT("SF_METAL_SM6_IOS"));
 	static FName NAME_SF_METAL_ES3_1_TVOS(TEXT("SF_METAL_ES3_1_TVOS"));
 	static FName NAME_SF_METAL_SM5_TVOS(TEXT("SF_METAL_SM5_TVOS"));
 
 	if (bIsTVOS)
 	{
-		if (SupportsMetalMRT())
+		if (SupportsMetalMobileSM5())
 		{
 			OutFormats.AddUnique(NAME_SF_METAL_SM5_TVOS);
 		}
 
 		// because we are currently using IOS settings, we will always use metal, even if Metal isn't listed as being supported
-		// however, if MetalMRT is specific and Metal is set to false, then we will just use MetalMRT
-		if (SupportsMetal() || !SupportsMetalMRT())
+		// however, if MetalMobileSM5 is specified and Metal is set to false, then we will just use MetalMobileSM5
+		if (SupportsMetal() || !SupportsMetalMobileSM5())
 		{
 			OutFormats.AddUnique(NAME_SF_METAL_ES3_1_TVOS);
 		}
@@ -183,20 +187,36 @@ void FIOSTargetPlatformSettings::GetAllPossibleShaderFormats( TArray<FName>& Out
 		if (SupportsMetal())
 		{
 			OutFormats.AddUnique(NAME_SF_METAL_ES3_1_IOS);
-
-			bool bEnableSimulatorSupport = false;
-			GConfig->GetBool(TEXT("/Script/IOSRuntimeSettings.IOSRuntimeSettings"), TEXT("bEnableSimulatorSupport"), bEnableSimulatorSupport, GEngineIni);
-			if (bEnableSimulatorSupport)
-			{
-				OutFormats.AddUnique(NAME_SF_METAL_SIM);
-			}
 		}
 
-		if (SupportsMetalMRT())
+		if (SupportsMetalMobileSM6())
+		{
+			OutFormats.AddUnique(NAME_SF_METAL_SM6_IOS);
+		}
+
+		if (SupportsMetalMobileSM5())
 		{
 			OutFormats.AddUnique(NAME_SF_METAL_SM5_IOS);
 		}
 	}
+}
+
+bool FIOSTargetPlatformSettings::UsesRayTracing() const
+{
+	bool bEnableRayTracing = false;
+	GConfig->GetBool(TEXT("/Script/IOSRuntimeSettings.IOSRuntimeSettings"), TEXT("bEnableRayTracing"), bEnableRayTracing, GEngineIni);
+ 
+	return bEnableRayTracing;
+}
+
+ERayTracingRuntimeMode FIOSTargetPlatformSettings::GetRayTracingMode() const
+{
+	if (!TTargetPlatformSettingsBase<FIOSPlatformProperties>::UsesRayTracing())
+	{
+		return ERayTracingRuntimeMode::Disabled;
+	}
+
+	return TTargetPlatformSettingsBase<FIOSPlatformProperties>::ParseRuntimeRayTracingMode(TEXT("/Script/IOSRuntimeSettings.IOSRuntimeSettings"));
 }
 
 void FIOSTargetPlatformSettings::GetAllTargetedShaderFormats( TArray<FName>& OutFormats ) const
@@ -210,7 +230,7 @@ void FIOSTargetPlatformSettings::GetReflectionCaptureFormats( TArray<FName>& Out
 {
 	const bool bMobileDeferredShading = (GetMobileShadingPath() == 1);
 
-	if (SupportsMetalMRT() || bMobileDeferredShading || GetIsMobileForwardEnableClusteredReflections())
+	if (SupportsMetalMobileSM5() || SupportsMetalMobileSM6() || bMobileDeferredShading || GetIsMobileForwardEnableClusteredReflections())
 	{
 		OutFormats.Add(FName(TEXT("FullHDR")));
 	}

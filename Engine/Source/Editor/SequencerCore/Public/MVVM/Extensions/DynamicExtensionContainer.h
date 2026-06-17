@@ -38,7 +38,7 @@ public:
 
 	UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID_API(UE_API, IDynamicExtension)
 
-	virtual ~IDynamicExtension(){}
+	virtual ~IDynamicExtension()= default;
 
 	/** Called when the extension is created on a data model */
 	virtual void OnCreated(TSharedRef<FViewModel> InWeakOwner) {}
@@ -58,7 +58,7 @@ class FDynamicExtensionContainer
 {
 public:
 
-	virtual ~FDynamicExtensionContainer() {}
+	virtual ~FDynamicExtensionContainer() = default;
 
 	FDynamicExtensionContainer() = default;
 

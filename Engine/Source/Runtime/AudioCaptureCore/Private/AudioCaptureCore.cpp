@@ -213,7 +213,7 @@ namespace Audio
 					}
 					else
 					{
-						UE_LOG(LogAudioCaptureCore, Warning, TEXT("Attempt to write past end of buffer in OpenDefaultStream [%u]"), AudioCaptureData.Num() + NumSamples);
+						UE_LOGF(LogAudioCaptureCore, Warning, "Attempt to write past end of buffer in OpenDefaultStream [%u]", AudioCaptureData.Num() + NumSamples);
 					}
 				}
 			};
@@ -223,10 +223,15 @@ namespace Audio
 
 			FAudioCaptureDeviceParams Params = FAudioCaptureDeviceParams();
 
-			// Start the stream here to avoid hitching the audio render thread. 
+			// Start the stream here to avoid hitching the audio render thread.
 			if (AudioCapture.OpenAudioCaptureStream(Params, MoveTemp(OnCapture), 1024))
 			{
-				AudioCapture.StartStream();
+				if (!AudioCapture.StartStream())
+				{
+					UE_LOGF(LogAudioCaptureCore, Error, "FAudioCaptureSynth::OpenDefaultStream: Failed to start audio capture stream.");
+					AudioCapture.CloseStream();
+					bSuccess = false;
+				}
 			}
 			else
 			{
@@ -296,7 +301,7 @@ namespace Audio
 			}
 			else
 			{
-				UE_LOG(LogAudioCaptureCore, Warning, TEXT("Attempt to write past end of buffer in GetAudioData"));
+				UE_LOGF(LogAudioCaptureCore, Warning, "Attempt to write past end of buffer in GetAudioData");
 				return false;
 			}
 

@@ -2,6 +2,8 @@
 
 #include "EditorFolderUtils.h"
 
+#include "EditorActorFolders.h"
+
 FName FEditorFolderUtils::GetLeafName(const FName& InPath)
 {
 	FString PathString = InPath.ToString();
@@ -28,4 +30,25 @@ bool FEditorFolderUtils::PathIsChildOf(const FString& PotentialChild, const FStr
 bool FEditorFolderUtils::PathIsChildOf(const FName& PotentialChild, const FName& Parent)
 {
 	return PathIsChildOf(PotentialChild.ToString(), Parent.ToString());
+}
+
+void FEditorFolderUtils::RenameFolder(const FFolder& InFolder, const FText& NewFolderName, UWorld* World)
+{
+	if (!World)
+	{
+		return;
+	}
+		
+	FName NewPath = InFolder.GetParent().GetPath();
+	if (NewPath.IsNone())
+	{
+		NewPath = FName(*NewFolderName.ToString());
+	}
+	else
+	{
+		NewPath = FName(*(NewPath.ToString() / NewFolderName.ToString()));
+	}
+		
+	const FFolder TreeItemNewFolder(InFolder.GetRootObject(), NewPath);
+	FActorFolders::Get().RenameFolderInWorld(*World, InFolder, TreeItemNewFolder);
 }

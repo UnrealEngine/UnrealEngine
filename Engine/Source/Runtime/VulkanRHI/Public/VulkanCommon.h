@@ -18,13 +18,6 @@
 // ONLY used for debugging binding table/descriptor set bugs/mismatches.
 #define VULKAN_ENABLE_BINDING_DEBUG_NAMES						0
 
-// Bindless uses one descriptor set per resource type plus one for single use UBs, for a total of 9.
-// On platforms that have a maximum below 9, use mutable descriptors to lower total count to 6 by
-// creating a descriptor set per resource type rather than per descriptor type.  On most platforms,
-// these descriptors have the same size and should still be packed tightly.
-// NOTE: Should invalidate Vulkan shaders when changing this value (for example, update VulkanCommon GUID).
-#define VULKAN_REDUCE_BINDLESS_DESCRIPTOR_SET_COUNT				0
-
 namespace ShaderStage
 {
 	// There should be one value for each value in EShaderFrequency.
@@ -102,32 +95,23 @@ namespace ShaderStage
 namespace VulkanBindless
 {
 	static constexpr uint32 MaxUniformBuffersPerStage = 16;
+	static constexpr uint32 MaxUniformBuffersTotal = 32;  // Guaranteed to be min 32 by Vulkan 1.4
 
 	enum EDescriptorSets
 	{
 		BindlessSamplerSet = 0,
+		BindlessResourceSet = 1,
 
-#if VULKAN_REDUCE_BINDLESS_DESCRIPTOR_SET_COUNT
-		BindlessStorageBufferSet = 1,
-		BindlessUniformBufferSet = 1,
+		BindlessStorageBufferSet = BindlessResourceSet,
+		BindlessUniformBufferSet = BindlessResourceSet,
 
-		BindlessStorageImageSet = 2,
-		BindlessSampledImageSet = 2,
+		BindlessStorageImageSet = BindlessResourceSet,
+		BindlessSampledImageSet = BindlessResourceSet,
 
-		BindlessStorageTexelBufferSet = 3,
-		BindlessUniformTexelBufferSet = 3,
-#else
-		BindlessStorageBufferSet,
-		BindlessUniformBufferSet,
+		BindlessStorageTexelBufferSet = BindlessResourceSet,
+		BindlessUniformTexelBufferSet = BindlessResourceSet,
 
-		BindlessStorageImageSet,
-		BindlessSampledImageSet,
-
-		BindlessStorageTexelBufferSet,
-		BindlessUniformTexelBufferSet,
-#endif
-
-		BindlessAccelerationStructureSet,
+		BindlessAccelerationStructureSet = BindlessResourceSet,
 
 		// Number of sets reserved for samplers/resources
 		NumBindlessSets,
@@ -138,6 +122,38 @@ namespace VulkanBindless
 		// Total number of descriptor sets used in a bindless pipeline
 		MaxNumSets = NumBindlessSets + 1
 	};
+
+	inline int32 GetOffsetForFrequency(EShaderFrequency Frequency)
+	{
+		// Stages that run alone or that are likely to contain more UBs start at 0
+		// The second stage follows starting at +MaxUniformBuffersPerStage
+		// The third stage returns -1 to signal descriptors are allocated from the end 
+		// The sum of second and third stage must never go beyond MaxUniformBuffersPerStage
+
+		switch (Frequency)
+		{
+		case SF_Pixel:			return 0;
+
+		case SF_Vertex:			return MaxUniformBuffersPerStage;
+		case SF_Geometry:		return -1;
+
+		case SF_Mesh:			return MaxUniformBuffersPerStage;
+		case SF_Amplification:	return -1;
+
+		case SF_Compute:		return 0;
+
+		case SF_RayGen:			
+		case SF_RayMiss:
+		case SF_RayHitGroup:
+		case SF_RayCallable:	return 0;
+		default:
+			checkf(false, TEXT("Invalid shader frequency %d"), (int32)Frequency);
+			break;
+		}
+
+		return 0;
+	}
+
 };
 
 DECLARE_LOG_CATEGORY_EXTERN(LogVulkan, Display, All);
@@ -151,4 +167,11 @@ static inline void ZeroVulkanStruct(T& Struct, int32 VkStructureType)
 	// Horrible way to coerce the compiler to not have to know what T::sType is so we can have this header not have to include vulkan.h
 	(int32&)Struct.sType = VkStructureType;
 	FMemory::Memzero(((uint8*)&Struct) + sizeof(VkStructureType), sizeof(T) - sizeof(VkStructureType));
+}
+
+template <typename ExistingChainType, typename NewStructType>
+static inline void AddToPNext(ExistingChainType& Existing, NewStructType& Added)
+{
+	Added.pNext = (void*)Existing.pNext;
+	Existing.pNext = (void*)&Added;
 }

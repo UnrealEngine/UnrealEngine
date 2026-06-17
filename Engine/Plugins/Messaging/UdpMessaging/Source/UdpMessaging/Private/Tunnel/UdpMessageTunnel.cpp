@@ -33,7 +33,7 @@ FUdpMessageTunnel::FUdpMessageTunnel(const FIPv4Endpoint& InUnicastEndpoint, con
 
 	if (UnicastSocket == nullptr)
 	{
-		UE_LOG(LogUdpMessaging, Error, TEXT("UdpMessageTunnel failed to create unicast socket on %s"), *InUnicastEndpoint.ToString());
+		UE_LOGF(LogUdpMessaging, Error, "UdpMessageTunnel failed to create unicast socket on %ls", *InUnicastEndpoint.ToString());
 		Stopping = true;
 	}
 
@@ -58,7 +58,7 @@ FUdpMessageTunnel::FUdpMessageTunnel(const FIPv4Endpoint& InUnicastEndpoint, con
 
 	if (MulticastSocket == nullptr)
 	{
-		UE_LOG(LogUdpMessaging, Error, TEXT("UdpMessageTunnel failed to create multicast socket on %s, joined to %s"), *InUnicastEndpoint.ToString(), *InMulticastEndpoint.ToString());
+		UE_LOGF(LogUdpMessaging, Error, "UdpMessageTunnel failed to create multicast socket on %ls, joined to %ls", *InUnicastEndpoint.ToString(), *InMulticastEndpoint.ToString());
 		Stopping = true;
 	}
 

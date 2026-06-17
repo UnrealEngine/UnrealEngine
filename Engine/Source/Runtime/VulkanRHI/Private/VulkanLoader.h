@@ -149,6 +149,7 @@
 	EnumMacro(PFN_vkCmdBeginRenderPass, vkCmdBeginRenderPass) \
 	EnumMacro(PFN_vkCmdNextSubpass, vkCmdNextSubpass) \
 	EnumMacro(PFN_vkCmdEndRenderPass, vkCmdEndRenderPass) \
+	EnumMacro(PFN_vkCmdEndRenderPass2KHR, vkCmdEndRenderPass2KHR) \
 	EnumMacro(PFN_vkCmdExecuteCommands, vkCmdExecuteCommands) \
 	EnumMacro(PFN_vkCreateSwapchainKHR, vkCreateSwapchainKHR) \
 	EnumMacro(PFN_vkDestroySwapchainKHR, vkDestroySwapchainKHR) \
@@ -206,6 +207,7 @@
 	EnumMacro(PFN_vkCmdBeginRenderPass2KHR, vkCmdBeginRenderPass2KHR) \
 	EnumMacro(PFN_vkCmdBeginRenderingKHR, vkCmdBeginRenderingKHR) \
 	EnumMacro(PFN_vkCmdEndRenderingKHR, vkCmdEndRenderingKHR) \
+	EnumMacro(PFN_vkCmdEndRendering2KHR, vkCmdEndRendering2KHR) \
 	EnumMacro(PFN_vkGetDeviceImageMemoryRequirementsKHR, vkGetDeviceImageMemoryRequirementsKHR) \
 	EnumMacro(PFN_vkGetDeviceBufferMemoryRequirementsKHR, vkGetDeviceBufferMemoryRequirementsKHR) \
 	EnumMacro(PFN_vkResetQueryPoolEXT, vkResetQueryPoolEXT) \
@@ -222,6 +224,7 @@
 	EnumMacro(PFN_vkGetDescriptorSetLayoutBindingOffsetEXT, vkGetDescriptorSetLayoutBindingOffsetEXT) \
 	EnumMacro(PFN_vkCmdBindDescriptorBuffersEXT, vkCmdBindDescriptorBuffersEXT) \
 	EnumMacro(PFN_vkCmdSetDescriptorBufferOffsetsEXT, vkCmdSetDescriptorBufferOffsetsEXT) \
+	EnumMacro(PFN_vkCmdSetDescriptorBufferOffsets2EXT, vkCmdSetDescriptorBufferOffsets2EXT) \
 	EnumMacro(PFN_vkGetDescriptorEXT, vkGetDescriptorEXT) \
 	EnumMacro(PFN_vkCreateDeferredOperationKHR, vkCreateDeferredOperationKHR) \
 	EnumMacro(PFN_vkDestroyDeferredOperationKHR, vkDestroyDeferredOperationKHR) \
@@ -271,11 +274,33 @@
 	EnumMacro(PFN_vkCmdSetAlphaToCoverageEnableEXT, vkCmdSetAlphaToCoverageEnableEXT) \
 	EnumMacro(PFN_vkCmdSetAlphaToOneEnableEXT, vkCmdSetAlphaToOneEnableEXT) \
 	EnumMacro(PFN_vkCmdSetLogicOpEnableEXT, vkCmdSetLogicOpEnableEXT) \
+	EnumMacro(PFN_vkCmdSetSampleMaskEXT, vkCmdSetSampleMaskEXT) \
+	EnumMacro(PFN_vkCmdSetFragmentShadingRateKHR, vkCmdSetFragmentShadingRateKHR) \
 	EnumMacro(PFN_vkCopyMemoryToImageEXT, vkCopyMemoryToImageEXT) \
-	EnumMacro(PFN_vkTransitionImageLayoutEXT, vkTransitionImageLayoutEXT)
-
-
-
+	EnumMacro(PFN_vkTransitionImageLayoutEXT, vkTransitionImageLayoutEXT) \
+	EnumMacro(PFN_vkCmdPushDescriptorSetKHR, vkCmdPushDescriptorSetKHR) \
+	EnumMacro(PFN_vkCmdPushDescriptorSet2KHR, vkCmdPushDescriptorSet2KHR) \
+	EnumMacro(PFN_vkCmdExecuteGeneratedCommandsEXT, vkCmdExecuteGeneratedCommandsEXT) \
+	EnumMacro(PFN_vkCmdPreprocessGeneratedCommandsEXT, vkCmdPreprocessGeneratedCommandsEXT) \
+	EnumMacro(PFN_vkCreateIndirectCommandsLayoutEXT, vkCreateIndirectCommandsLayoutEXT) \
+	EnumMacro(PFN_vkCreateIndirectExecutionSetEXT, vkCreateIndirectExecutionSetEXT) \
+	EnumMacro(PFN_vkDestroyIndirectCommandsLayoutEXT, vkDestroyIndirectCommandsLayoutEXT) \
+	EnumMacro(PFN_vkDestroyIndirectExecutionSetEXT, vkDestroyIndirectExecutionSetEXT) \
+	EnumMacro(PFN_vkGetGeneratedCommandsMemoryRequirementsEXT, vkGetGeneratedCommandsMemoryRequirementsEXT) \
+	EnumMacro(PFN_vkUpdateIndirectExecutionSetPipelineEXT, vkUpdateIndirectExecutionSetPipelineEXT) \
+	EnumMacro(PFN_vkUpdateIndirectExecutionSetShaderEXT, vkUpdateIndirectExecutionSetShaderEXT) \
+	EnumMacro(PFN_vkGetPastPresentationTimingEXT, vkGetPastPresentationTimingEXT) \
+	EnumMacro(PFN_vkGetSwapchainTimeDomainPropertiesEXT, vkGetSwapchainTimeDomainPropertiesEXT) \
+	EnumMacro(PFN_vkGetSwapchainTimingPropertiesEXT, vkGetSwapchainTimingPropertiesEXT) \
+	EnumMacro(PFN_vkSetSwapchainPresentTimingQueueSizeEXT, vkSetSwapchainPresentTimingQueueSizeEXT) \
+	EnumMacro(PFN_vkCmdBindResourceHeapEXT, vkCmdBindResourceHeapEXT) \
+	EnumMacro(PFN_vkCmdBindSamplerHeapEXT, vkCmdBindSamplerHeapEXT) \
+	EnumMacro(PFN_vkCmdPushDataEXT, vkCmdPushDataEXT) \
+	EnumMacro(PFN_vkGetPhysicalDeviceDescriptorSizeEXT, vkGetPhysicalDeviceDescriptorSizeEXT) \
+	EnumMacro(PFN_vkWriteResourceDescriptorsEXT, vkWriteResourceDescriptorsEXT) \
+	EnumMacro(PFN_vkWriteSamplerDescriptorsEXT, vkWriteSamplerDescriptorsEXT) \
+	EnumMacro(PFN_vkCmdSetRenderingAttachmentLocationsKHR, vkCmdSetRenderingAttachmentLocationsKHR) \
+	EnumMacro(PFN_vkCmdSetRenderingInputAttachmentIndicesKHR, vkCmdSetRenderingInputAttachmentIndicesKHR)
 
 
 

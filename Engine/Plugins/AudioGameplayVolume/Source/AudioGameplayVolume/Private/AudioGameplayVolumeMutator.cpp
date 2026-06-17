@@ -91,35 +91,6 @@ FProxyVolumeMutator::FProxyVolumeMutator()
 	MutatorName = MutatorBaseName;
 }
 
-void FProxyVolumeMutator::UpdatePriority(FAudioProxyMutatorPriorities& Priorities) const
-{
-	if (!Priorities.bFilterPayload || HasPayloadType(Priorities.PayloadType))
-	{
-		int32 DefaultValue = INDEX_NONE;
-		int32& CurrentPriority = Priorities.PriorityMap.FindOrAdd(MutatorName, DefaultValue);
-		if (Priority > CurrentPriority)
-		{
-			CurrentPriority = Priority;
-		}
-	}
-}
-
-bool FProxyVolumeMutator::CheckPriority(const FAudioProxyMutatorPriorities& Priorities) const
-{
-	if (!Priorities.bFilterPayload || HasPayloadType(Priorities.PayloadType))
-	{
-		if (const int32* HighestPriority = Priorities.PriorityMap.Find(MutatorName))
-		{
-			if (Priority == *HighestPriority)
-			{
-				return true;
-			}
-		}
-	}
-
-	return false;
-}
-
 void FProxyVolumeMutator::Apply(FInteriorSettings& InteriorSettings) const
 {
 	InteriorSettings.bIsWorldSettings = false;

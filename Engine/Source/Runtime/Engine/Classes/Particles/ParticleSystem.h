@@ -6,6 +6,7 @@
 #include "CoreMinimal.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/Object.h"
+#include "UObject/ObjectKey.h"
 #include "UObject/ScriptMacros.h"
 #include "Particles/ParticlePerfStats.h"
 #include "Async/TaskGraphInterfaces.h"
@@ -137,17 +138,20 @@ public:
 	mutable FParticlePerfStats* ParticlePerfStats = nullptr;
 #endif
 
+	virtual void PrecacheAssetPSOs() {};
 	const bool HasLaunchedPSOPrecaching() const { return PSOPrecachingLaunched; }
 	const FGraphEventRef& GetPrecachePSOsEvent() const { return PrecachePSOsEvent; }
 	const TArray<FMaterialPSOPrecacheRequestID>& GetMaterialPSOPrecacheRequestIDs() const { return MaterialPSOPrecacheRequestIDs; }
-
+	ENGINE_API bool IsLoadingPSOCache(UMaterialInterface* Material) const;
+	
 protected:
 	
-	ENGINE_API void LaunchPSOPrecaching(const FMaterialInterfacePSOPrecacheParamsList& VFsPerMaterials);
+	ENGINE_API void LaunchPSOPrecachingInternal(const FMaterialInterfacePSOPrecacheParamsList& PSOPrecacheParamsList);
 
 	bool PSOPrecachingLaunched = false;
 	FGraphEventRef PrecachePSOsEvent;
 	TArray<FMaterialPSOPrecacheRequestID> MaterialPSOPrecacheRequestIDs;
+	TMap<FObjectKey, FGraphEventArray> MaterialPSORequests;
 };
 
 /**
@@ -433,7 +437,7 @@ public:
 
 	//~ End UObject Interface.
 
-	void PrecachePSOs();
+	virtual void PrecacheAssetPSOs() override;
 
 	bool CanBePooled()const;
 

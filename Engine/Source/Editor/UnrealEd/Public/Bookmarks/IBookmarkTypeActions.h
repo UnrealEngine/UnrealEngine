@@ -13,7 +13,7 @@ class IBookmarkTypeActions
 {
 public:
 
-	virtual ~IBookmarkTypeActions() {}
+	virtual ~IBookmarkTypeActions() = default;
 
 	/**
 	 * Gets the class of bookmarks with which these actions can be used.

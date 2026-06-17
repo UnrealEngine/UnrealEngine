@@ -23,6 +23,12 @@ public:
 	void RefreshView();
 	
 private:
+	//~ Begin SWidget
+	virtual FReply OnKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent) override;
+	//~ End SWidget
+
+	void ExecuteFindInContentBrowserAction();
+	bool CanExecuteFindInContentBrowserAction();
 
 	FReply OnExportButtonClicked();
 	bool IsExportButtonEnabled() const;
@@ -45,6 +51,9 @@ private:
 
 	/** remember the path the user chose between exports */
 	FString PrevBatchOutputPath = "";
+	
+	/** Commands to execute */
+	TSharedPtr<FUICommandList> CommandList;
 
 	friend FIKRetargetEditorController;
 };

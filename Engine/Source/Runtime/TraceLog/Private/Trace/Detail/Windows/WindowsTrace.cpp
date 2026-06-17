@@ -91,10 +91,23 @@ static void TcpSocketInitialize()
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-static bool TcpSocketSetNonBlocking(SOCKET Socket, bool bNonBlocking)
+int TcpSocketNative(UPTRINT Socket)
+{
+	return int(Socket-1);
+}
+
+////////////////////////////////////////////////////////////////////////////////
+static bool TcpSocketSetNonBlockingInternal(SOCKET Socket, bool bNonBlocking)
 {
 	unsigned long NonBlockingMode = !!bNonBlocking;
 	return ioctlsocket(Socket, FIONBIO, &NonBlockingMode) != SOCKET_ERROR;
+}
+
+////////////////////////////////////////////////////////////////////////////////
+bool TcpSocketSetNonBlocking(UPTRINT Socket, bool bNonBlocking)
+{
+	SOCKET Inner = (SOCKET) TcpSocketNative(Socket);
+	return TcpSocketSetNonBlockingInternal(Inner, bNonBlocking);
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -145,7 +158,7 @@ UPTRINT TcpSocketConnect(const ANSICHAR* Host, uint16 Port)
 		return 0;
 	}
 
-	if (!TcpSocketSetNonBlocking(Socket, 0))
+	if (!TcpSocketSetNonBlockingInternal(Socket, 0))
 	{
 		FSetLastErrorScope _(GetLastError());
 		closesocket(Socket);
@@ -187,7 +200,7 @@ UPTRINT TcpSocketListen(uint16 Port)
 		return 0;
 	}
 
-	if (!TcpSocketSetNonBlocking(Socket, 1))
+	if (!TcpSocketSetNonBlockingInternal(Socket, 1))
 	{
 		FSetLastErrorScope _(GetLastError());
 		closesocket(Socket);
@@ -198,9 +211,9 @@ UPTRINT TcpSocketListen(uint16 Port)
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-int32 TcpSocketAccept(UPTRINT Socket, UPTRINT& Out)
+int32 TcpSocketAccept(UPTRINT Socket, UPTRINT& Out, bool bAsNonBlocking /*= false*/)
 {
-	SOCKET Inner = Socket - 1;
+	SOCKET Inner = (SOCKET) TcpSocketNative(Socket);
 
 	Inner = accept(Inner, nullptr, nullptr);
 	if (Inner == INVALID_SOCKET)
@@ -208,7 +221,7 @@ int32 TcpSocketAccept(UPTRINT Socket, UPTRINT& Out)
 		return (WSAGetLastError() == WSAEWOULDBLOCK) - 1; // 0 if would block else -1
 	}
 
-	if (!TcpSocketSetNonBlocking(Inner, 0))
+	if (!TcpSocketSetNonBlockingInternal(Inner, bAsNonBlocking))
 	{
 		FSetLastErrorScope _(GetLastError());
 		closesocket(Inner);
@@ -222,13 +235,30 @@ int32 TcpSocketAccept(UPTRINT Socket, UPTRINT& Out)
 ////////////////////////////////////////////////////////////////////////////////
 bool TcpSocketHasData(UPTRINT Socket)
 {
-	SOCKET Inner = Socket - 1;
+	SOCKET Inner = (SOCKET) TcpSocketNative(Socket);
 	fd_set FdSet = { 1, { Inner }, };
 	TIMEVAL TimeVal = {};
 	return (select(0, &FdSet, nullptr, nullptr, &TimeVal) != 0);
 }
 
 
+////////////////////////////////////////////////////////////////////////////////
+bool TcpSocketPeerName(UPTRINT Socket, char* Name, uint32 NameSize)
+{
+	sockaddr_storage Addr;
+	socklen_t AddrLen = sizeof(Addr);
+
+	getpeername(int(Socket-1), (sockaddr*) &Addr, &AddrLen);
+	if (Addr.ss_family != AF_INET)
+	{
+		return false;
+	}
+
+	sockaddr_in* Ip4Addr = (sockaddr_in*) &Addr;
+	inet_ntop(AF_INET, &Ip4Addr->sin_addr, Name, NameSize);
+
+	return true;
+}
 
 ////////////////////////////////////////////////////////////////////////////////
 bool IoWrite(UPTRINT Handle, const void* Data, uint32 Size)

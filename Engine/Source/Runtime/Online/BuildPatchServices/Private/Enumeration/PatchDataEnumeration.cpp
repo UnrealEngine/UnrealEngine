@@ -8,9 +8,10 @@
 #include "Common/FileSystem.h"
 #include "Data/ChunkData.h"
 #include "BuildPatchManifest.h"
+#include "BuildPatchMergeManifests.h"
 #include "BuildPatchUtil.h"
 
-DECLARE_LOG_CATEGORY_CLASS(LogDataEnumeration, Log, All);
+DEFINE_LOG_CATEGORY(LogDataEnumeration);
 
 namespace EnumerationHelpers
 {
@@ -50,7 +51,7 @@ namespace EnumerationHelpers
 	{
 		TArray<FGuid> DataList;
 		Manifest.GetDataList(DataList);
-		UE_LOG(LogDataEnumeration, Verbose, TEXT("Data file list:-"));
+		UE_LOGF(LogDataEnumeration, Verbose, "Data file list:-");
 		for (FGuid& DataGuid : DataList)
 		{
 			bool bAlreadyInSet = false;
@@ -63,7 +64,7 @@ namespace EnumerationHelpers
 					uint64 FileSize = Manifest.GetDataSize(DataGuid);
 					OutputLine += FString::Printf(TEXT("\t%" UINT64_FMT), FileSize);
 				}
-				UE_LOG(LogDataEnumeration, Verbose, TEXT("%s"), *OutputLine);
+				UE_LOGF(LogDataEnumeration, Verbose, "%ls", *OutputLine);
 				OutFiles.Add(MoveTemp(OutputLine));
 			}
 		}
@@ -77,7 +78,7 @@ namespace BuildPatchServices
 	{
 	public:
 
-		FPatchDataEnumeration(const FPatchDataEnumerationConfiguration& InConfiguration);
+		FPatchDataEnumeration(FPatchDataEnumerationConfiguration InConfiguration);
 		~FPatchDataEnumeration();
 
 		// IPatchDataEnumeration interface begin.
@@ -96,8 +97,8 @@ namespace BuildPatchServices
 		TUniquePtr<IFileSystem> FileSystem;
 	};
 
-	FPatchDataEnumeration::FPatchDataEnumeration(const FPatchDataEnumerationConfiguration& InConfiguration)
-		: Configuration(InConfiguration)
+	FPatchDataEnumeration::FPatchDataEnumeration(FPatchDataEnumerationConfiguration InConfiguration)
+		: Configuration(MoveTemp(InConfiguration))
 		, CloudDir(FPaths::GetPath(Configuration.InputFile))
 		, FileSystem(FFileSystemFactory::Create())
 	{
@@ -116,12 +117,12 @@ namespace BuildPatchServices
 			FString FullOutput = FString::Join(FullOutputList, TEXT("\r\n"));
 			if (FFileHelper::SaveStringToFile(FullOutput, *Configuration.OutputFile))
 			{
-				UE_LOG(LogDataEnumeration, Log, TEXT("Saved out to %s"), *Configuration.OutputFile);
+				UE_LOGF(LogDataEnumeration, Log, "Saved out to %ls", *Configuration.OutputFile);
 				bSuccess = true;
 			}
 			else
 			{
-				UE_LOG(LogDataEnumeration, Error, TEXT("Failed to save output %s"), *Configuration.OutputFile);
+				UE_LOGF(LogDataEnumeration, Error, "Failed to save output %ls", *Configuration.OutputFile);
 				bSuccess = false;
 			}
 		}
@@ -135,6 +136,10 @@ namespace BuildPatchServices
 		if (File.IsValid())
 		{
 			bSuccess = RunInternal(*File, FullOutputList);
+		}
+		else
+		{
+			UE_LOGF(LogDataEnumeration, Error, "Failed to open the file %ls", *Configuration.InputFile);
 		}
 		return bSuccess;
 	}
@@ -179,18 +184,18 @@ namespace BuildPatchServices
 							uint64 FileSize = File->TotalSize();
 							OutputLine += FString::Printf(TEXT("\t%" UINT64_FMT), FileSize);
 						}
-						UE_LOG(LogDataEnumeration, Verbose, TEXT("%s"), *OutputLine);
+						UE_LOGF(LogDataEnumeration, Verbose, "%ls", *OutputLine);
 						OutFiles.Add(MoveTemp(OutputLine));
 					}
 					else
 					{
-						UE_LOG(LogDataEnumeration, Error, TEXT("Failed to deserialise delta %s"), *DeltaOptimisationFile);
+						UE_LOGF(LogDataEnumeration, Error, "Failed to deserialise delta %ls", *DeltaOptimisationFile);
 						bSuccess = false;
 					}
 				}
 				else
 				{
-					UE_LOG(LogDataEnumeration, Error, TEXT("Failed to load delta %s"), *DeltaOptimisationFile);
+					UE_LOGF(LogDataEnumeration, Error, "Failed to load delta %ls", *DeltaOptimisationFile);
 					bSuccess = false;
 				}
 			}
@@ -200,9 +205,17 @@ namespace BuildPatchServices
 				EnumerationHelpers::AppendManifestDataList(*Manifest.Get(), OutFiles, VisitedDataSet, Configuration.bIncludeSizes);
 				for (const TUniquePtr<FBuildPatchAppManifest>& DeltaFile : DeltaFiles)
 				{
-					EnumerationHelpers::AppendManifestDataList(*DeltaFile.Get(), OutFiles, VisitedDataSet, Configuration.bIncludeSizes);
+					FBuildPatchAppManifestPtr MergedManifest = FBuildMergeManifests::MergeDeltaManifest(*Manifest.Get(), *DeltaFile.Get());
+					if (MergedManifest.IsValid())
+					{
+						EnumerationHelpers::AppendManifestDataList(*MergedManifest.Get(), OutFiles, VisitedDataSet, Configuration.bIncludeSizes);
+					}
 				}
 			}
+		}
+		else
+		{
+			UE_LOGF(LogDataEnumeration, Error, "Failed to extract a manifest data from archive");
 		}
 		return bSuccess;
 	}
@@ -216,7 +229,7 @@ namespace BuildPatchServices
 		if (!Archive.IsError())
 		{
 			bSuccess = true;
-			UE_LOG(LogDataEnumeration, Verbose, TEXT("Data file list:-"));
+			UE_LOGF(LogDataEnumeration, Verbose, "Data file list:-");
 			for (const FChunkLocation& Location : ChunkDbHeader.Contents)
 			{
 				FChunkHeader ChunkHeader;
@@ -227,7 +240,7 @@ namespace BuildPatchServices
 				{
 					OutputLine += FString::Printf(TEXT("\t%u"), Location.ByteSize);
 				}
-				UE_LOG(LogDataEnumeration, Verbose, TEXT("%s"), *OutputLine);
+				UE_LOGF(LogDataEnumeration, Verbose, "%ls", *OutputLine);
 				OutFiles.Add(MoveTemp(OutputLine));
 				// If the header did not give valid info, mark as failed but continue.
 				if (!ChunkHeader.Guid.IsValid())
@@ -244,11 +257,15 @@ namespace BuildPatchServices
 				}
 			}
 		}
+		else
+		{
+			UE_LOGF(LogDataEnumeration, Error, "Archive serialization failed because of internal error");
+		}
 		return bSuccess;
 	}
 
-	IPatchDataEnumeration* FPatchDataEnumerationFactory::Create(const FPatchDataEnumerationConfiguration& Configuration)
+	IPatchDataEnumeration* FPatchDataEnumerationFactory::Create(FPatchDataEnumerationConfiguration Configuration)
 	{
-		return new FPatchDataEnumeration(Configuration);
+		return new FPatchDataEnumeration(MoveTemp(Configuration));
 	}
 }

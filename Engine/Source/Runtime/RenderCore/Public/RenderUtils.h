@@ -236,7 +236,7 @@ RENDERCORE_API void CopyTextureData2D(const void* Source,void* Dest,uint32 SizeY
 /**
  *  Returns the valid channels for this pixel format
  * 
- * @return e.g. EPixelFormatChannelFlags::G for PF_G8
+ * @return e.g. EPixelFormatChannelFlags::R for PF_R8
  */
 RENDERCORE_API EPixelFormatChannelFlags GetPixelFormatValidChannels(EPixelFormat InPixelFormat);
 
@@ -320,15 +320,13 @@ RENDERCORE_API bool MobileForwardEnableClusteredReflections(const FStaticShaderP
 
 RENDERCORE_API bool MobileUsesShadowMaskTexture(const FStaticShaderPlatform Platform);
 
-RENDERCORE_API bool MobileUsesExtenedGBuffer(const FStaticShaderPlatform Platform);
+RENDERCORE_API bool MobileUsesExtendedGBuffer(const FStaticShaderPlatform Platform);
 
 RENDERCORE_API bool MobileUsesGBufferCustomData(const FStaticShaderPlatform Platform);
 
 RENDERCORE_API bool MobileBasePassAlwaysUsesCSM(const FStaticShaderPlatform Platform);
 
 RENDERCORE_API bool MobileUsesFullDepthPrepass(const FStaticShaderPlatform Platform);
-
-RENDERCORE_API bool MobileSupportsSM5MaterialNodes(const FStaticShaderPlatform Platform);
 
 RENDERCORE_API bool ShouldForceFullDepthPass(const FStaticShaderPlatform Platform);
 
@@ -345,6 +343,9 @@ RENDERCORE_API bool IsForwardShadingEnabled(const FStaticShaderPlatform Platform
 
 /** Return true if all forward shaded material should blend the interpolated sky boxes for higher quality. */
 RENDERCORE_API bool ForwardShadingForcesSkyLightCubemapBlending(const FStaticShaderPlatform Platform);
+
+/** Return true the sky light capture can affect the height fog. */
+RENDERCORE_API bool SupportsSkyLightCaptureAffectsHeightFogInScattering(const FStaticShaderPlatform Platform);
 
 /** Returns if the GBuffer is used. Only valid for the current platform. */
 RENDERCORE_API bool IsUsingGBuffers(const FStaticShaderPlatform Platform);
@@ -373,6 +374,10 @@ RENDERCORE_API bool IsStencilForLODDitherEnabled(const FStaticShaderPlatform Pla
 /** Returns shading path node material override. Returns -1 if no override. */
 RENDERCORE_API int32 GetMaterialShadingPathNodeOverride(const FStaticShaderPlatform Platform);
 
+/** Returns whether to simulate mobile for low material quality. */
+RENDERCORE_API bool GetMaterialSimulateMobileForLowQuality(const FStaticShaderPlatform Platform);
+
+UE_DEPRECATED(5.8, "This function is deprecated, please use UseGPUScene now by only passing the EShaderPlatform as an argument")
 RENDERCORE_API bool UseGPUScene(const FStaticShaderPlatform Platform, const FStaticFeatureLevel FeatureLevel);
 
 RENDERCORE_API bool UseGPUScene(const FStaticShaderPlatform Platform);
@@ -390,6 +395,8 @@ RENDERCORE_API bool VelocitySupportsPixelShaderMotionVectorWorldOffset(const FSt
 RENDERCORE_API bool PlatformSupportsOpenXRMotionVectors(const FStaticShaderPlatform Platform);
 
 RENDERCORE_API bool VelocityIncludeStationaryPrimitives(const FStaticShaderPlatform Platform);
+
+RENDERCORE_API bool PlatformSupportsSeparatedSubsurfaceDiffuse(const FStaticShaderPlatform Platform);
 
 /** Unit cube vertex buffer (VertexDeclarationFVector4) */
 RENDERCORE_API FBufferRHIRef& GetUnitCubeVertexBuffer();
@@ -416,10 +423,16 @@ RENDERCORE_API bool UseVirtualTexturing(const FStaticShaderPlatform InShaderPlat
 
 RENDERCORE_API bool NaniteAtomicsSupported();
 RENDERCORE_API bool NaniteWorkGraphMaterialsSupported();
+RENDERCORE_API bool NaniteMeshShadersSupported(EShaderPlatform Platform);
 RENDERCORE_API bool NaniteSplineMeshesSupported();
 RENDERCORE_API bool NaniteSkinnedMeshesSupported();
+RENDERCORE_API bool NaniteTranslucencySupported();
 RENDERCORE_API bool NaniteAssembliesSupported();
 RENDERCORE_API bool NaniteVoxelsSupported();
+RENDERCORE_API bool NaniteCurvesSupported();
+
+RENDERCORE_API bool UseNaniteBindlessShading(EShaderPlatform Platform);
+RENDERCORE_API bool UseNaniteBindlessRasterization(EShaderPlatform Platform);
 
 RENDERCORE_API bool UseNaniteFastTileClear();
 RENDERCORE_API bool UseNaniteTessellation();
@@ -427,6 +440,7 @@ RENDERCORE_API bool UseNaniteTessellation();
 RENDERCORE_API bool DoesPlatformSupportNanite(EShaderPlatform Platform, bool bCheckForProjectSetting = true);
 RENDERCORE_API bool DoesRuntimeSupportNanite(EShaderPlatform ShaderPlatform, bool bCheckForAtomicSupport, bool bCheckForProjectSetting);
 RENDERCORE_API bool DoesTargetPlatformSupportNanite(const ITargetPlatform* TargetPlatform);
+RENDERCORE_API bool DoesMaterialQualitySupportNanite(EShaderPlatform ShaderPlatform, int32 MaterialQualityLevel);
 
 /**
  * Returns true if Nanite rendering should be used for the given shader platform.
@@ -437,6 +451,11 @@ RENDERCORE_API bool UseNanite(EShaderPlatform ShaderPlatform, bool bCheckForAtom
 * Returns true if Nanite Fallback Meshes are enabled for the given shader platform.
 */
 RENDERCORE_API bool AreNaniteFallbackMeshesEnabledForPlatform(const FStaticShaderPlatform Platform);
+
+/**
+* Returns true if classic (non-virtual) shadow map techniques are supported on the given shader platform.
+*/
+RENDERCORE_API bool DoesPlatformSupportClassicShadowMaps(EShaderPlatform Platform);
 
 /**
  * Returns true if Virtual Shadow Maps should be used for the given shader platform.
@@ -457,7 +476,7 @@ RENDERCORE_API bool UseVirtualShadowMaps(EShaderPlatform ShaderPlatform, const F
 RENDERCORE_API bool DoesPlatformSupportVirtualShadowMaps(EShaderPlatform Platform);
 
 /**
-* Returns true if non-Nanite virtual shadow maps are enabled by CVar r.Shadow.Virtual.NonNaniteVSM
+* Returns true if non-Nanite virtual shadow maps are enabled by CVar r.Shadow.Virtual.NonNanite.ProjectEnabled
 * and the runtime supports Nanite/virtual shadow maps.
 */
 RENDERCORE_API bool DoesPlatformSupportNonNaniteVirtualShadowMaps(EShaderPlatform ShaderPlatform);
@@ -496,6 +515,11 @@ RENDERCORE_API bool UseSparseVolumeTextures(EShaderPlatform Platform);
 RENDERCORE_API bool IsSingleLayerWaterDepthPrepassEnabled(const FStaticShaderPlatform Platform, FStaticFeatureLevel FeatureLevel);
 
 /**
+*	(Runtime) Whether platform uses translucent fallback for SLW rendering.
+*/
+RENDERCORE_API bool IsUsingSingleLayerWaterFallback(FStaticShaderPlatform Platform);
+
+/**
 *	Checks if virtual texturing lightmap enabled and supported
 */
 RENDERCORE_API bool UseVirtualTextureLightmap(const FStaticShaderPlatform Platform, const ITargetPlatformSettings* TargetPlatform = nullptr);
@@ -521,6 +545,11 @@ RENDERCORE_API bool UseShaderPipelines(EShaderPlatform ShaderPlatform);
 RENDERCORE_API bool UseRemoveUnsedInterpolators(EShaderPlatform ShaderPlatform);
 
 /**
+ *   Checks if inline skinning shaders are enabled for the platform (via r.SkinCache.CompileShaders)
+ */
+RENDERCORE_API bool AreInlineSkinningShadersEnabled(EShaderPlatform Platform);
+
+/**
  *   Checks if skin cache shaders are enabled for the platform (via r.SkinCache.CompileShaders)
  */
 RENDERCORE_API bool AreSkinCacheShadersEnabled(EShaderPlatform Platform);
@@ -534,6 +563,11 @@ RENDERCORE_API bool IsGPUSkinCacheAllowed(EShaderPlatform Platform);
  * Can the skin cache be used (ie shaders added, etc)
  */
 RENDERCORE_API bool IsGPUSkinCacheAvailable(EShaderPlatform Platform);
+
+/**
+ * Checks if mesh deformers can be used for a specific platform.
+ */
+RENDERCORE_API bool AreMeshDeformersAvailable(EShaderPlatform Platform);
 
 /**
  * Does the platform support GPUSkinPassthrough permutations.
@@ -612,6 +646,8 @@ RENDERCORE_API bool DoesProjectSupportLumenGI(EShaderPlatform Platform);
 extern RENDERCORE_API bool DoesPlatformSupportLumenGI(EShaderPlatform Platform, bool bSkipProjectCheck = false);
 extern RENDERCORE_API bool DoesProjectSupportLumenRayTracedTranslucentRefraction();
 
+RENDERCORE_API bool ShouldCompileMegaLightsShaders(EShaderPlatform ShaderPlatform);
+
 RENDERCORE_API bool DoesProjectSupportExpFogMatchesVolumetricFog();
 
 /** Whether or not the platform supports the scene spline texture for spline meshes */
@@ -626,17 +662,18 @@ namespace Substrate
 	RENDERCORE_API bool IsStochasticLightingEnabled(EShaderPlatform InPlatform);
 	RENDERCORE_API bool IsRoughDiffuseEnabled();
 	RENDERCORE_API bool IsRoughDiffuseEnabled(EShaderPlatform InPlatform);
-	UE_DEPRECATED(5.7, "Plase use IsGlintEnabled(EShaderPlatform InPlatform)")
+	UE_DEPRECATED(5.7, "Please use IsGlintEnabled(EShaderPlatform InPlatform)")
 	RENDERCORE_API bool IsGlintEnabled();
 	RENDERCORE_API bool IsGlintEnabled(EShaderPlatform InPlatform);
 	RENDERCORE_API uint32 GlintLUTIndex();
 	RENDERCORE_API float GlintLevelBias();
 	RENDERCORE_API float GlintLevelMin();
+	RENDERCORE_API bool IsToonProfileEnabled();
 	RENDERCORE_API bool IsSpecularProfileEnabled();
 	RENDERCORE_API bool IsSpecularProfileEnabled(EShaderPlatform InPlatform);
 	RENDERCORE_API bool IsDBufferPassEnabled(EShaderPlatform InPlatform);
 	RENDERCORE_API bool IsOpaqueRoughRefractionEnabled(EShaderPlatform InPlatform);
-	UE_DEPRECATED(5.7, "Plase use IsAdvancedVisualizationEnabled(EShaderPlatform InPlatform)")
+	UE_DEPRECATED(5.7, "Please use IsAdvancedVisualizationEnabled(EShaderPlatform InPlatform)")
 	RENDERCORE_API bool IsAdvancedVisualizationEnabled();
 	RENDERCORE_API bool IsAdvancedVisualizationEnabled(EShaderPlatform InPlatform);
 	RENDERCORE_API bool IsMaterialLayeringSupportEnabled();
@@ -644,15 +681,23 @@ namespace Substrate
 	RENDERCORE_API bool IsHiddenMaterialAssetConversionEnabled();
 
 	RENDERCORE_API bool AreLightingPassesTiled();
+	RENDERCORE_API bool UseTileSize16();
 
 	RENDERCORE_API uint32 GetRayTracingMaterialPayloadSizeInBytes(bool bFullySimplifiedMaterial);
 
 	RENDERCORE_API uint32 GetBytePerPixel(EShaderPlatform InPlatform);
+
+	UE_DEPRECATED(5.8, "GetClosurePerPixel(EShaderPlatform InPlatform, uint8 InMaterialQualityLevel)")
 	RENDERCORE_API uint32 GetClosurePerPixel(EShaderPlatform InPlatform);
+
+	const uint8 IgnoreMaterialQualityLevelsForClosurePerPixel = 255;
+	RENDERCORE_API uint32 GetClosurePerPixel(EShaderPlatform InPlatform, uint8 InMaterialQualityLevel);
 
 	RENDERCORE_API uint32 GetNormalQuality();
 
+	UE_DEPRECATED(5.8, "This function is no longer used. It will always return 1.")
 	RENDERCORE_API uint32 GetSheenQuality();
+	UE_DEPRECATED(5.8, "This function is no longer used. It will always return 1.")
 	RENDERCORE_API uint32 GetSheenQuality(EShaderPlatform InPlatform);
 
 	RENDERCORE_API uint32 GetShadingQuality();

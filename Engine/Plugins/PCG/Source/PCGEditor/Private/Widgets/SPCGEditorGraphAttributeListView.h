@@ -16,8 +16,8 @@
 #include "Widgets/Views/STableRow.h"
 
 enum class EPCGMetadataTypes : uint8;
-enum class EPCGEditorPanel;
 struct FPCGDataCollection;
+struct FPCGInspectionData;
 class FPCGEditor;
 struct FPCGEditorInspectionDataEntry;
 class FPCGEditorInspectionDataManager;
@@ -57,6 +57,7 @@ struct FPCGColumnData
 {
 	TSharedPtr<const IPCGAttributeAccessor> DataAccessor;
 	TSharedPtr<const IPCGAttributeAccessorKeys> DataKeys;
+	const FPCGMetadataAttributeBase* UnderlyingAttribute = nullptr;
 };
 
 typedef TSharedPtr<FPCGListViewItem> PCGListViewItemPtr;
@@ -163,7 +164,7 @@ public:
 	void SetIsLocked(bool bInIsLocked) { bIsLocked = bInIsLocked; }
 
 	TSharedPtr<SPCGEditorViewport> GetViewportWidget() const { return ViewportWidget; }
-	void SetViewportWidget(TSharedPtr<SPCGEditorViewport> InViewportWidget, EPCGEditorPanel InViewportEditorPanel);
+	void SetViewportWidget(TSharedPtr<SPCGEditorViewport> InViewportWidget, FName InViewportEditorPanel);
 
 	/** Resets/clears the viewport scene. */
 	void ResetViewport();
@@ -173,6 +174,9 @@ public:
 private:
 	void OnTick();
 	TSharedRef<SHeaderRow> CreateHeaderRowWidget() const;
+
+	/** Read back any GPU data in the inspection data. Returns true when read backs complete. */
+	bool ReadbackGPUData() const;
 
 	void OnInspectedStackChanged(const FPCGStack& InPCGStack);
 
@@ -204,7 +208,8 @@ private:
 		bool bIsOutputPin = true;
 	};
 
-	const FPCGDataCollection* GetInspectionData(const TSharedPtr<FPinComboBoxItem>& EditorPin) const;
+	TSharedPtr<FPCGInspectionData> GetInspectionDataPtr(const TSharedPtr<FPinComboBoxItem>& EditorPin) const;
+	bool InspectData(const TSharedPtr<FPinComboBoxItem>& EditorPin, TFunctionRef<void(const FPCGDataCollection&)> InspectFunc) const;
 	const FPCGDataCollection* GetInspectionData() const;
 
 	FText OnGenerateSelectedPinText() const;
@@ -226,7 +231,7 @@ private:
 	ECheckBoxState GetAnyAttributeEnabledState() const;
 	bool IsAttributeEnabled(FName InAttributeName) const;
 
-	FPCGDataCollection BuildDataCollectionForSave(bool bUsePinComboIndex, bool bUseDataComboIndex) const;
+	bool BuildDataCollectionForSave(bool bUsePinComboIndex, bool bUseDataComboIndex, FPCGDataCollection* OutData) const;
 	void SaveData(bool bUsePinIndex, bool bUseDataIndex);
 	bool CanSaveData(bool bUsePinIndex, bool bUseDataIndex) const;
 
@@ -278,8 +283,8 @@ private:
 	/** Data visualization viewport. */
 	TSharedPtr<SPCGEditorViewport> ViewportWidget;
 
-	/** Data visualization viewport editor panel. */
-	EPCGEditorPanel ViewportEditorPanel;
+	/** Data visualization viewport editor panel id. */
+	FName ViewportEditorPanel;
 
 	/** Cached PCGGraphNode being viewed */
 	TWeakObjectPtr<UPCGEditorGraphNodeBase> PCGEditorGraphNode;
@@ -333,6 +338,9 @@ private:
 
 	bool bNeedsRefresh : 1 = false;
 	bool bViewportNeedsRefresh : 1 = false;
+	bool bTickForced : 1 = false;
+
+	bool bKeepDataComboBoxSelection = true;
 
 	/** True if this property view is currently locked (i.e. The objects being observed are not changed automatically due to user selection)*/
 	bool bIsLocked : 1 = false;

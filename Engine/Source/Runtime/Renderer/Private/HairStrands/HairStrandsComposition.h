@@ -10,13 +10,15 @@
 #include "RenderGraphFwd.h"
 
 class FViewInfo;
+struct FSingleLayerWaterPrePassResult;
 
 void RenderHairComposition(
 	FRDGBuilder& GraphBuilder,
 	const FViewInfo& View,
 	FRDGTextureRef SceneColorTexture,
 	FRDGTextureRef SceneDepthTexture, 
-	FRDGTextureRef VelocityTexture);
+	FRDGTextureRef VelocityTexture,
+	const FSingleLayerWaterPrePassResult* SingleLayerWaterPrePassResult = nullptr);
 
 void RenderHairComposition(
 	FRDGBuilder& GraphBuilder, 
@@ -24,4 +26,12 @@ void RenderHairComposition(
 	FRDGTextureRef SceneColorTexture,
 	FRDGTextureRef SceneDepthTexture,
 	FRDGTextureRef VelocityTexture,
-	struct FTranslucencyPassResourcesMap& TranslucencyResourceMap);
+	struct FTranslucencyPassResourcesMap& TranslucencyResourceMap,
+	const FSingleLayerWaterPrePassResult* SingleLayerWaterPrePassResult = nullptr);
+
+void RenderHairCompositionForSLW(
+	FRDGBuilder& GraphBuilder,
+	TArrayView<const FViewInfo> Views,
+	FRDGTextureRef SLWDepthTexture,
+	FRDGTextureRef SceneColorTexture,
+	FRDGTextureRef SceneDepthTexture);

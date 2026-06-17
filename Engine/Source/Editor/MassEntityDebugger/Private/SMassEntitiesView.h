@@ -3,7 +3,7 @@
 
 #include "SMassDebuggerViewBase.h"
 #include "Widgets/Views/SListView.h"
-#include "MassEntityHandle.h"
+#include "Mass/EntityHandle.h"
 #include "MassArchetypeTypes.h"
 #include "MassEntityQuery.h"
 

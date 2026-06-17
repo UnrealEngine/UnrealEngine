@@ -20,6 +20,7 @@
 #include "LandscapeEditorDetailCustomization_NewLandscape.h"
 #include "LandscapeEditorObject.h"
 #include "LandscapeEdModeTools.h"
+#include "LandscapeSettings.h"
 #include "LevelEditor.h"
 #include "Layers/LayersSubsystem.h"
 #include "Tests/AutomationEditorCommon.h"
@@ -247,7 +248,7 @@ TEST_CLASS_WITH_FLAGS(LandscapeCoreWorkflow, "Editor.Landscape", EAutomationTest
 		const FEdModeLandscape* LandscapeEditMode = static_cast<FEdModeLandscape*>(EditorModeTools.GetActiveMode(FBuiltinEditorModes::EM_Landscape));
 		if (!LandscapeEditMode)
 		{
-			UE_LOG(LandscapeTestsLog, Error, TEXT("Failed to retrieve the Landscape Edit Mode."));
+			UE_LOGF(LandscapeTestsLog, Error, "Failed to retrieve the Landscape Edit Mode.");
 			return nullptr;
 		}
 
@@ -258,6 +259,12 @@ TEST_CLASS_WITH_FLAGS(LandscapeCoreWorkflow, "Editor.Landscape", EAutomationTest
 		LandscapeEditMode->UISettings->NewLandscape_ComponentCount.Y = 8;
 		LandscapeEditMode->UISettings->NewLandscape_ClampSize();
 
+		// The tests expect the default landscape material, not the cached material from the editor ini.
+		if (const ULandscapeSettings* LandscapeSettings = GetDefault<ULandscapeSettings>())
+		{
+			LandscapeEditMode->UISettings->NewLandscape_Material = LandscapeSettings->GetDefaultLandscapeMaterial().LoadSynchronous();
+		}
+
 		// Call the function that triggers the landscape creation
 		const TSharedPtr<FLandscapeEditorDetailCustomization_NewLandscape> Customization = MakeShareable(new FLandscapeEditorDetailCustomization_NewLandscape);
 		const FReply Reply = Customization->OnCreateButtonClicked();
@@ -265,7 +272,7 @@ TEST_CLASS_WITH_FLAGS(LandscapeCoreWorkflow, "Editor.Landscape", EAutomationTest
 		// Ensure that the function executed successfully
 		if (!Reply.IsEventHandled())
 		{
-			UE_LOG(LandscapeTestsLog, Error, TEXT("Create button click event was not handled successfully."));
+			UE_LOGF(LandscapeTestsLog, Error, "Create button click event was not handled successfully.");
 			return nullptr;
 		}
 
@@ -280,7 +287,7 @@ TEST_CLASS_WITH_FLAGS(LandscapeCoreWorkflow, "Editor.Landscape", EAutomationTest
 		}
 
 		// If no landscape was found, log the failure and return nullptr
-		UE_LOG(LandscapeTestsLog, Error, TEXT("No landscape was created in the viewport."));
+		UE_LOGF(LandscapeTestsLog, Error, "No landscape was created in the viewport.");
 		return nullptr;
 	}
 };

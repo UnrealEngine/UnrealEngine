@@ -224,29 +224,29 @@ private:
 			FName PackageName = Manager.PackageRegistry.Get(PackageId);
 			if (Package.Status == EPackageStatus::Cooked)
 			{
-				UE_LOG(LogCookOnTheFly, Verbose, TEXT("0x%s was already cooked"), *LexToString(PackageId));
+				UE_LOGF(LogCookOnTheFly, Verbose, "0x%ls was already cooked", *LexToString(PackageId));
 				OutEntry = Package.Entry;
 				return EPackageStoreEntryStatus::Ok;
 			}
 			else if (Package.Status == EPackageStatus::Failed)
 			{
-				UE_LOG(LogCookOnTheFly, Warning, TEXT("Failed to cook package 0x%s '%s'"), *LexToString(PackageId), *PackageName.ToString());
+				UE_LOGF(LogCookOnTheFly, Warning, "Failed to cook package 0x%ls '%ls'", *LexToString(PackageId), *PackageName.ToString());
 				return EPackageStoreEntryStatus::Missing;
 			}
 			else if (Package.Status == EPackageStatus::Cooking)
 			{
-				UE_LOG(LogCookOnTheFly, Verbose, TEXT("0x%s was already cooking"), *LexToString(PackageId));
+				UE_LOGF(LogCookOnTheFly, Verbose, "0x%ls was already cooking", *LexToString(PackageId));
 				return EPackageStoreEntryStatus::Pending;
 			}
 			if (PackageName.IsNone())
 			{
-				UE_LOG(LogCookOnTheFly, Warning, TEXT("Received cook request for unknown package 0x%s"), *LexToString(PackageId));
+				UE_LOGF(LogCookOnTheFly, Warning, "Received cook request for unknown package 0x%ls", *LexToString(PackageId));
 				return EPackageStoreEntryStatus::Missing;
 			}
 			FString Filename;
 			if (FPackageName::TryConvertLongPackageNameToFilename(PackageName.ToString(), Filename))
 			{
-				UE_LOG(LogCookOnTheFly, Verbose, TEXT("Cooking package 0x%s '%s'"), *LexToString(PackageId), *PackageName.ToString());
+				UE_LOGF(LogCookOnTheFly, Verbose, "Cooking package 0x%ls '%ls'", *LexToString(PackageId), *PackageName.ToString());
 				Package.Status = EPackageStatus::Cooking;
 				const bool bEnqueued = InCookOnTheFlyServer.EnqueueCookRequest(UE::Cook::FCookPackageRequest{ PlatformName, Filename });
 				check(bEnqueued);
@@ -254,7 +254,7 @@ private:
 			}
 			else
 			{
-				UE_LOG(LogCookOnTheFly, Warning, TEXT("Failed to cook package 0x%s '%s' (File not found)"), *LexToString(PackageId), *PackageName.ToString());
+				UE_LOGF(LogCookOnTheFly, Warning, "Failed to cook package 0x%ls '%ls' (File not found)", *LexToString(PackageId), *PackageName.ToString());
 				Package.Status = EPackageStatus::Failed;
 				return EPackageStoreEntryStatus::Missing;
 			}
@@ -265,20 +265,20 @@ private:
 			FPackage& Package = GetPackage(PackageId);
 			if (Package.Status != EPackageStatus::Cooked && Package.Status != EPackageStatus::Failed)
 			{
-				UE_LOG(LogCookOnTheFly, Verbose, TEXT("Skipping recook of package 0x%s '%s' that was not cooked"), *LexToString(PackageId), *PackageName.ToString());
+				UE_LOGF(LogCookOnTheFly, Verbose, "Skipping recook of package 0x%ls '%ls' that was not cooked", *LexToString(PackageId), *PackageName.ToString());
 				return;
 			}
 			FString Filename;
 			if (FPackageName::TryConvertLongPackageNameToFilename(PackageName.ToString(), Filename))
 			{
-				UE_LOG(LogCookOnTheFly, Verbose, TEXT("Recooking package 0x%s '%s'"), *LexToString(PackageId), *PackageName.ToString());
+				UE_LOGF(LogCookOnTheFly, Verbose, "Recooking package 0x%ls '%ls'", *LexToString(PackageId), *PackageName.ToString());
 				Package.Status = EPackageStatus::Cooking;
 				const bool bEnqueued = InCookOnTheFlyServer.EnqueueCookRequest(UE::Cook::FCookPackageRequest{ PlatformName, Filename });
 				check(bEnqueued);
 			}
 			else
 			{
-				UE_LOG(LogCookOnTheFly, Warning, TEXT("Failed to recook package 0x%s '%s' (File not found)"), *LexToString(PackageId), *PackageName.ToString());
+				UE_LOGF(LogCookOnTheFly, Warning, "Failed to recook package 0x%ls '%ls' (File not found)", *LexToString(PackageId), *PackageName.ToString());
 				Package.Status = EPackageStatus::Failed;
 			}
 		}
@@ -297,7 +297,7 @@ private:
 
 		void MarkAsCooked(FPackageId PackageId, const FPackageStoreEntryResource& Entry, UE::ZenCookOnTheFly::Messaging::FCompletedPackages& OutCompletedPackages)
 		{
-			UE_LOG(LogCookOnTheFly, Verbose, TEXT("0x%s cooked"), *LexToString(PackageId));
+			UE_LOGF(LogCookOnTheFly, Verbose, "0x%ls cooked", *LexToString(PackageId));
 			FPackage& Package = GetPackage(PackageId);
 			Package.Status = EPackageStatus::Cooked;
 			Package.Entry = Entry;
@@ -426,7 +426,7 @@ private:
 	virtual void OnPackageGenerated(const FName& PackageName) override
 	{
 		FPackageId PackageId = FPackageId::FromName(PackageName);
-		UE_LOG(LogCookOnTheFly, Verbose, TEXT("Package 0x%s '%s' generated"), *LexToString(PackageId), *PackageName.ToString());
+		UE_LOGF(LogCookOnTheFly, Verbose, "Package 0x%ls '%ls' generated", *LexToString(PackageId), *PackageName.ToString());
 		PackageRegistry.Add(PackageName);
 	}
 
@@ -464,12 +464,12 @@ private:
 				UPackage* Package = FindObjectFast<UPackage>(nullptr, PackageName);
 				if (Package)
 				{
-					UE_LOG(LogCookOnTheFly, Warning, TEXT("Can't recook package '%s'"), *PackageName.ToString());
+					UE_LOGF(LogCookOnTheFly, Warning, "Can't recook package '%ls'", *PackageName.ToString());
 					FReferenceChainSearch::FindAndPrintStaleReferencesToObject(Package, EPrintStaleReferencesOptions::Display);
 				}
 				else
 				{
-					UE_LOG(LogCookOnTheFly, Verbose, TEXT("Recooking package '%s'"), *PackageName.ToString());
+					UE_LOGF(LogCookOnTheFly, Verbose, "Recooking package '%ls'", *PackageName.ToString());
 				}
 			}
 		}
@@ -544,7 +544,7 @@ private:
 			}
 		}
 
-		UE_LOG(LogCookOnTheFly, Display, TEXT("New client connected"));
+		UE_LOGF(LogCookOnTheFly, Display, "New client connected");
 		{
 			FScopeLock _(&ClientsCriticalSection);
 			Clients.Add(&Connection);
@@ -575,12 +575,12 @@ private:
 
 		const double StartTime = FPlatformTime::Seconds();
 
-		UE_LOG(LogCookOnTheFly, Verbose, TEXT("Received: %s, Size='%lld'"), *Request.GetHeader().ToString(), Request.TotalSize());
+		UE_LOGF(LogCookOnTheFly, Verbose, "Received: %ls, Size='%lld'", *Request.GetHeader().ToString(), Request.TotalSize());
 
 		FCookOnTheFlyResponse Response(Request);
 		bool bRequestOk = false;
 
-		UE_LOG(LogCookOnTheFly, Verbose, TEXT("New request, Type='%s', Client='%s'"), LexToString(Request.GetHeader().MessageType), *Connection.GetPlatformName().ToString());
+		UE_LOGF(LogCookOnTheFly, Verbose, "New request, Type='%ls', Client='%ls'", LexToString(Request.GetHeader().MessageType), *Connection.GetPlatformName().ToString());
 
 		switch (Request.GetMessageType())
 		{ 
@@ -608,7 +608,7 @@ private:
 		
 		const double Duration = FPlatformTime::Seconds() - StartTime;
 
-		UE_LOG(LogCookOnTheFly, Verbose, TEXT("Request handled, Type='%s', Client='%s', Status='%s', Duration='%.6lfs'"),
+		UE_LOGF(LogCookOnTheFly, Verbose, "Request handled, Type='%ls', Client='%ls', Status='%ls', Duration='%.6lfs'",
 			LexToString(Request.GetMessageType()),
 			*Connection.GetPlatformName().ToString(),
 			bRequestOk ? TEXT("Ok") : TEXT("Failed"),
@@ -624,7 +624,7 @@ private:
 
 		if (PlatformName.IsNone())
 		{
-			UE_LOG(LogCookOnTheFly, Warning, TEXT("GetCookedPackagesRequest from editor client"));
+			UE_LOGF(LogCookOnTheFly, Warning, "GetCookedPackagesRequest from editor client");
 			Response.SetStatus(ECookOnTheFlyMessageStatus::Error);
 			return true;
 		}
@@ -650,7 +650,7 @@ private:
 
 		if (PlatformName.IsNone())
 		{
-			UE_LOG(LogCookOnTheFly, Warning, TEXT("Received cook package request for unknown platform '%s'"), *PlatformName.ToString());
+			UE_LOGF(LogCookOnTheFly, Warning, "Received cook package request for unknown platform '%ls'", *PlatformName.ToString());
 			Response.SetStatus(UE::Cook::ECookOnTheFlyMessageStatus::Error);
 			return true;
 		}
@@ -665,7 +665,7 @@ private:
 
 		for (const FPackageId& PackageId : CookRequest.PackageIds)
 		{
-			UE_LOG(LogCookOnTheFly, Verbose, TEXT("Received cook request 0x%s"), *LexToString(PackageId));
+			UE_LOGF(LogCookOnTheFly, Verbose, "Received cook request 0x%ls", *LexToString(PackageId));
 
 			FPackageStoreEntryResource Entry;
 			EPackageStoreEntryStatus PackageStatus = EPackageStoreEntryStatus::Pending;
@@ -717,7 +717,7 @@ private:
 
 		FRecookPackagesRequest RecookRequest = Request.GetBodyAs<FRecookPackagesRequest>();
 
-		UE_LOG(LogCookOnTheFly, Display, TEXT("Received recook request for %d packages"), RecookRequest.PackageIds.Num());
+		UE_LOGF(LogCookOnTheFly, Display, "Received recook request for %d packages", RecookRequest.PackageIds.Num());
 
 		{
 			FScopeLock _(&PackagesToRecookCritical);
@@ -740,7 +740,7 @@ private:
 
 		if (PlatformName.IsNone())		// only accept this request from non-editor clients
 		{
-			UE_LOG(LogCookOnTheFly, Warning, TEXT("GetAllOnDiskPackages from editor client"));
+			UE_LOGF(LogCookOnTheFly, Warning, "GetAllOnDiskPackages from editor client");
 			Response.SetStatus(UE::Cook::ECookOnTheFlyMessageStatus::Error);
 			return true;
 		}
@@ -774,7 +774,7 @@ private:
 	{
 		using namespace UE::Cook;
 
-		UE_LOG(LogCookOnTheFly, Verbose, TEXT("Sending: %s, Size='%lld'"), *Message.GetHeader().ToString(), Message.TotalSize());
+		UE_LOGF(LogCookOnTheFly, Verbose, "Sending: %ls, Size='%lld'", *Message.GetHeader().ToString(), Message.TotalSize());
 
 		TArray<ICookOnTheFlyClientConnection*, TInlineAllocator<4>> ClientsToBroadcast;
 		{
@@ -794,7 +794,7 @@ private:
 		{
 			if (!Client->SendMessage(Message))
 			{
-				UE_LOG(LogCookOnTheFly, Warning, TEXT("Failed to send message '%s' to client (Platform='%s')"),
+				UE_LOGF(LogCookOnTheFly, Warning, "Failed to send message '%ls' to client (Platform='%ls')",
 					LexToString(Message.GetHeader().MessageType), *Client->GetPlatformName().ToString());
 
 				bBroadcasted = false;
@@ -831,7 +831,7 @@ private:
 
 			for (const ICookedPackageWriter::FAdditionalFileInfo& FileInfo : EventArgs.AdditionalFiles)
 			{
-				UE_LOG(LogCookOnTheFly, Verbose, TEXT("Sending additional cooked file '%s'"), *FileInfo.Filename);
+				UE_LOGF(LogCookOnTheFly, Verbose, "Sending additional cooked file '%ls'", *FileInfo.Filename);
 				Filenames.Add(FileInfo.Filename);
 				ChunkIds.Add(FileInfo.ChunkId);
 			}
@@ -893,7 +893,7 @@ private:
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(CookOnTheFly::SendCookedPackagesMessage);
 
-			UE_LOG(LogCookOnTheFly, Verbose, TEXT("Sending '%s' message, Cooked='%d', Failed='%d'"),
+			UE_LOGF(LogCookOnTheFly, Verbose, "Sending '%ls' message, Cooked='%d', Failed='%d'",
 				LexToString(ECookOnTheFlyMessage::PackagesCooked),
 				NewCompletedPackages.CookedPackages.Num(),
 				NewCompletedPackages.FailedPackages.Num());

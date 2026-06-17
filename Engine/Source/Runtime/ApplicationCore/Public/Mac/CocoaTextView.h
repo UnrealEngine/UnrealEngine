@@ -2,6 +2,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Mac/MacSystemIncludes.h"
 #include "GenericPlatform/ITextInputMethodSystem.h"
 #if WITH_ACCESSIBILITY
 #include "Mac/Accessibility/CocoaAccessibilityView.h"

@@ -161,7 +161,7 @@ TSharedRef<ISlateStyle> FStarshipCoreStyle::Create()
 	if (!FPaths::FileExists(CanaryPath))
 	{
 		// Checkerboard is the default brush so we check for that. No slate fonts are required as those will fall back properly
-		UE_LOG(LogSlate, Warning, TEXT("FStarshipCoreStyle assets not detected, skipping FStarshipCoreStyle initialization"));
+		UE_LOGF(LogSlate, Warning, "FStarshipCoreStyle assets not detected, skipping FStarshipCoreStyle initialization");
 
 		return Style;
 	}
@@ -1021,7 +1021,7 @@ TSharedRef<ISlateStyle> FStarshipCoreStyle::Create()
 			{
 				if (NormalIconPath.StartsWith(TEXT("/Platforms/")))
 				{
-#define PLATFORM_IMAGE_BRUSH( Platform, PlatformPath, ... ) FSlateImageBrush( PlatformPath.Replace(*(FString(TEXT("/Platforms/")) + Platform.ToString() + TEXT("/")), *FPaths::EnginePlatformExtensionDir(*Platform.ToString())) + TEXT(".png") , __VA_ARGS__ )
+#define PLATFORM_IMAGE_BRUSH( Platform, PlatformPath, ... ) FSlateImageBrush( PlatformPath.Replace(*(FString("/Platforms/") + Platform.ToString() + TEXT("/")), *FPaths::EnginePlatformExtensionDir(*Platform.ToString())) + TEXT(".png") , __VA_ARGS__ )
 					Style->Set(PlatformInfo.GetIconStyleName(EPlatformIconSize::Normal), new PLATFORM_IMAGE_BRUSH(PlatformInfo.IniPlatformName, NormalIconPath, Icon24x24));
 					Style->Set(PlatformInfo.GetIconStyleName(EPlatformIconSize::Large), new PLATFORM_IMAGE_BRUSH(PlatformInfo.IniPlatformName, PlatformInfo.GetIconPath(EPlatformIconSize::Large), Icon64x64));
 					Style->Set(PlatformInfo.GetIconStyleName(EPlatformIconSize::XLarge), new PLATFORM_IMAGE_BRUSH(PlatformInfo.IniPlatformName, PlatformInfo.GetIconPath(EPlatformIconSize::XLarge), Icon128x128));
@@ -1051,6 +1051,50 @@ TSharedRef<ISlateStyle> FStarshipCoreStyle::Create()
 		}
 #endif
 
+	}
+
+	// Vertical ToolBar
+	{
+		FToolBarStyle FVerticalToolBarStyle = Style->GetWidgetStyle<FToolBarStyle>("SlimToolBar");
+
+		FTextBlockStyle FVerticalToolBarLabelStyle = FTextBlockStyle(Style->GetWidgetStyle<FTextBlockStyle>("SmallText"));
+		FVerticalToolBarLabelStyle.SetOverflowPolicy(ETextOverflowPolicy::Ellipsis);
+
+		FVerticalToolBarStyle.SetLabelStyle(FVerticalToolBarLabelStyle);
+		FVerticalToolBarStyle.SetLabelPadding(FMargin(4.0f, 2.0f, 4.0f, 4.0f));
+		FVerticalToolBarStyle.SetButtonContentMaxWidth(64.0f);
+		FVerticalToolBarStyle.SetButtonContentFillWidth(1.0f);
+
+		FVerticalToolBarStyle.SetButtonPadding(FMargin(0.0f, 0.0f, 0.0f, 0.0f));
+		//not this
+		FVerticalToolBarStyle.SetCheckBoxPadding(FMargin(0.0f, 0.0f));
+		FVerticalToolBarStyle.SetComboButtonPadding(FMargin(0.0f, 0.0f));
+		FVerticalToolBarStyle.SetIndentedBlockPadding(FMargin(0.0f, 0.0f));
+		FVerticalToolBarStyle.SetBackgroundPadding(FMargin(6.0f, 4.0f));
+		FVerticalToolBarStyle.ButtonStyle.SetNormalPadding(FMargin(12.0f, 6.0f));
+		FVerticalToolBarStyle.ButtonStyle.SetPressedPadding(FMargin(12.0f, 6.0f));
+		FVerticalToolBarStyle.SetIconPadding(FMargin(8.0f, 8.0f));
+		FVerticalToolBarStyle.SetIconPaddingWithVisibleLabel(FMargin(8.0f, 8.0f, 8.0f, 2.0f));
+
+		FVerticalToolBarStyle.WrapButtonStyle.SetExpandBrush(IMAGE_BRUSH_SVG("Starship/Common/ellipsis-horizontal-narrow", Icon16x16));
+		FCheckBoxStyle CheckBoxStyle = FCheckBoxStyle(FVerticalToolBarStyle.ToggleButton)
+			.SetCheckedImage(FSlateRoundedBoxBrush(FStyleColors::Primary, 4.f, FLinearColor(0.f, 0.f, 0.f, .8f), 0.5f))
+			.SetCheckedHoveredImage(FSlateRoundedBoxBrush(FStyleColors::PrimaryHover, 4.f, FLinearColor(0.f, 0.f, 0.f, .8f), 0.5f))
+			.SetCheckedPressedImage(FSlateRoundedBoxBrush(FStyleColors::PrimaryPress, 4.f, FLinearColor(0.f, 0.f, 0.f, .8f), 0.5f))
+			.SetForegroundColor(FStyleColors::Foreground)
+			.SetPressedForegroundColor(FStyleColors::ForegroundHover)
+			.SetHoveredForegroundColor(FStyleColors::ForegroundHover)
+			.SetCheckedForegroundColor(FStyleColors::ForegroundHover)
+			.SetCheckedPressedForegroundColor(FStyleColors::ForegroundHover)
+			.SetCheckedHoveredForegroundColor(FStyleColors::ForegroundHover)
+			.SetPadding(0.f);
+
+		Style->Set("FVerticalToolBar.ToggleButton", CheckBoxStyle);
+
+		FVerticalToolBarStyle.SetButtonPadding(FMargin(0.0f, 4.0f));
+		FVerticalToolBarStyle.SetToggleButtonStyle(CheckBoxStyle);
+		FVerticalToolBarStyle.SetSeparatorPadding(FMargin(-5.0f, 4.0f));
+		Style->Set("FVerticalToolBar", FVerticalToolBarStyle);
 	}
 
 	return Style;
@@ -1100,6 +1144,7 @@ void FStarshipCoreStyle::SetStyle(const TSharedRef< ISlateStyle >& NewStyle)
 
 void FStarshipCoreStyle::SetupColors(TSharedRef<FStyle>& Style)
 {
+	Style->Set("Colors.Transparent", FStyleColors::Transparent);
 	Style->Set("Colors.Black", FStyleColors::Black);
 	Style->Set("Colors.Title", FStyleColors::Title);
 	Style->Set("Colors.WindowBorder", FStyleColors::WindowBorder);
@@ -1149,6 +1194,7 @@ void FStarshipCoreStyle::SetupColors(TSharedRef<FStyle>& Style)
 	Style->Set("Colors.Warning", FStyleColors::Warning);
 	Style->Set("Colors.Error", FStyleColors::Error);
 
+	Style->Set("Brushes.Transparent", new FSlateColorBrush(FStyleColors::Transparent));
 	Style->Set("Brushes.Black", new FSlateColorBrush(FStyleColors::Black));
 	Style->Set("Brushes.Title", new FSlateColorBrush(FStyleColors::Title));
 	Style->Set("Brushes.Foldout", new FSlateColorBrush(FStyleColors::Foldout));
@@ -1355,6 +1401,11 @@ void FStarshipCoreStyle::SetupTextStyles(TSharedRef<FStyle>& Style)
 		);
 	}
 
+	const FTextBlockStyle HintText = FTextBlockStyle(NormalText)
+		.SetFont(DEFAULT_FONT("Italic", 8))
+		.SetColorAndOpacity(FSlateColor::UseSubduedForeground());
+	Style->Set("HintText", HintText);
+
 	// SInlineEditableTextBlock
 	{
 		// Normal Editable Text 
@@ -1378,12 +1429,14 @@ void FStarshipCoreStyle::SetupTextStyles(TSharedRef<FStyle>& Style)
 			.SetEditableTextBoxStyle(InlineEditableTextBlockSmallEditable);
 
 		Style->Set("InlineEditableTextBlockSmallStyle", InlineEditableTextBlockSmallStyle);
-	}
 
-	const FTextBlockStyle HintText = FTextBlockStyle(NormalText)
-		.SetFont(DEFAULT_FONT("Italic", 8))
-		.SetColorAndOpacity(FSlateColor::UseSubduedForeground());
-	Style->Set("HintText", HintText);
+		// Hint Editable Text 
+		FInlineEditableTextBlockStyle InlineEditableHintTextBlockStyle = FInlineEditableTextBlockStyle()
+			.SetTextStyle(HintText)
+			.SetEditableTextBoxStyle(NormalEditableTextBoxStyle);
+
+		Style->Set("InlineEditableTextBlockHintStyle", InlineEditableHintTextBlockStyle);
+	}
 }
 
 void FStarshipCoreStyle::SetupButtonStyles(TSharedRef<FStyle>& Style)
@@ -1824,7 +1877,7 @@ void FStarshipCoreStyle::SetupDockingStyles(TSharedRef<FStyle>& Style)
 		FDockTabStyle()
 		.SetCloseButtonStyle(CloseButton)
 		.SetNormalBrush(FSlateNoResource())
-		.SetHoveredBrush(BOX_BRUSH("/Starship/Docking/DockTab_Foreground", 4.0f / 20.0f, FStyleColors::Panel.GetSpecifiedColor().CopyWithNewOpacity(0.8))) // Panel + 20% Black
+		.SetHoveredBrush(BOX_BRUSH("/Starship/Docking/DockTab_Foreground", 4.0f / 20.0f, FStyleColors::Panel.GetSpecifiedColor().CopyWithNewOpacity(0.8f))) // Panel + 20% Black
 		.SetForegroundBrush(BOX_BRUSH("/Starship/Docking/DockTab_Foreground", 4.0f / 20.0f, FStyleColors::Panel))
 		.SetColorOverlayTabBrush(FSlateColorBrush(FStyleColors::Foreground))
 		.SetColorOverlayIconBrush(FSlateNoResource())
@@ -1849,7 +1902,7 @@ void FStarshipCoreStyle::SetupDockingStyles(TSharedRef<FStyle>& Style)
 	Style->Set("Docking.MajorTab", FDockTabStyle()
 		.SetCloseButtonStyle(CloseButton)
 		.SetNormalBrush(FSlateNoResource())
-		.SetHoveredBrush(BOX_BRUSH("/Starship/Docking/DockTab_Foreground", 4.0f / 20.0f, FStyleColors::Panel.GetSpecifiedColor().CopyWithNewOpacity(0.8))) // Panel + 20% Black
+		.SetHoveredBrush(BOX_BRUSH("/Starship/Docking/DockTab_Foreground", 4.0f / 20.0f, FStyleColors::Panel.GetSpecifiedColor().CopyWithNewOpacity(0.8f))) // Panel + 20% Black
 		.SetForegroundBrush(BOX_BRUSH("/Starship/Docking/DockTab_Foreground", 4.0f / 20.0f, FStyleColors::Panel))
 
 		.SetColorOverlayTabBrush(FSlateColorBrush(FStyleColors::Foreground))
@@ -2097,8 +2150,8 @@ void FStarshipCoreStyle::SetupColorPickerStyles(TSharedRef<FStyle>& Style)
 	{
 		FButtonStyle ColorPreviewButton = Style->GetWidgetStyle<FButtonStyle>("Button");
 		ColorPreviewButton.SetNormal(FSlateRoundedBoxBrush(FStyleColors::Transparent, InputFocusRadius, FStyleColors::Transparent, InputFocusThickness));
-		ColorPreviewButton.SetHovered(FSlateRoundedBoxBrush(FLinearColor(0.0, 0.0, 0.0, 0.4), InputFocusRadius, FStyleColors::Transparent, InputFocusThickness));
-		ColorPreviewButton.SetPressed(FSlateRoundedBoxBrush(FLinearColor(0.0, 0.0, 0.0, 0.4), InputFocusRadius, FStyleColors::Transparent, InputFocusThickness));
+		ColorPreviewButton.SetHovered(FSlateRoundedBoxBrush(FLinearColor(0.0, 0.0, 0.0, 0.4f), InputFocusRadius, FStyleColors::Transparent, InputFocusThickness));
+		ColorPreviewButton.SetPressed(FSlateRoundedBoxBrush(FLinearColor(0.0, 0.0, 0.0, 0.4f), InputFocusRadius, FStyleColors::Transparent, InputFocusThickness));
 		ColorPreviewButton.SetDisabled(FSlateRoundedBoxBrush(FStyleColors::Transparent, InputFocusRadius, FStyleColors::Transparent, InputFocusThickness));
 
 		Style->Set("ColorPicker.ColorPreviewButton", ColorPreviewButton);
@@ -2144,6 +2197,8 @@ void FStarshipCoreStyle::SetupTableViewStyles(TSharedRef<FStyle>& Style)
 		.SetDropIndicator_Below(BOX_BRUSH("Common/DropZoneIndicator_Below", FMargin(10.0f / 16.0f, 0.f, 0.f, 10.0f / 16.0f), SelectionColor));
 
 	Style->Set("TableView.Row", DefaultTableRowStyle);
+
+	Style->Set("ListView.PinnedItemShadow", new IMAGE_BRUSH("Starship/CoreWidgets/TableView/PinnedItemShadow", FVector2f(16.f, 8.f)));
 
 
 	const FTableRowStyle SimpleTableRowStyle = FTableRowStyle()
@@ -2484,8 +2539,8 @@ void FStarshipCoreStyle::SetupMultiboxStyles(TSharedRef<FStyle>& Style)
 		Style->Set("Menu.Heading.Padding", FMargin(12.0f, 6.f, 12.f, 6.f));
 
 		/* Set images for various SCheckBox states associated with menu check box items... */
-		FLinearColor Transparent20 = FLinearColor(1.0, 1.0, 1.0, 0.2);
-		FLinearColor Transparent01 = FLinearColor(1.0, 1.0, 1.0, 0.01);
+		FLinearColor Transparent20 = FLinearColor(1.0f, 1.0f, 1.0f, 0.2f);
+		FLinearColor Transparent01 = FLinearColor(1.0f, 1.0f, 1.0f, 0.01f);
 
 
 

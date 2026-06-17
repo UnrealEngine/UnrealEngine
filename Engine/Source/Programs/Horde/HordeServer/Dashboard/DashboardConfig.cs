@@ -55,9 +55,9 @@ namespace HordeServer.Dashboard
 		public bool ShowDeviceManager { get; set; } = true;
 
 		/// <summary>
-		/// Show automated tests on the server menu
+		/// Show automated tests (legacy) on the server menu
 		/// </summary>
-		public bool ShowTests { get; set; } = true;
+		public bool ShowTests { get; set; } = false;
 
 		/// <summary>
 		/// Configuration for different agent pages

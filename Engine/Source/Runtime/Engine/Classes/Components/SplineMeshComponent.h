@@ -173,6 +173,9 @@ class USplineMeshComponent : public UStaticMeshComponent, public IInterface_Coll
 #if WITH_EDITORONLY_DATA
 	UPROPERTY(transient)
 	uint8 bSelected:1;
+
+	UPROPERTY(EditAnywhere, Category = HLOD, AdvancedDisplay)
+	TObjectPtr<UHLODLayer> HLODLayerOverrideForSplinePartitioning;
 #endif
 
 private:
@@ -191,6 +194,7 @@ public:
 	ENGINE_API virtual void Serialize(FArchive& Ar) override;
 #if WITH_EDITOR
 	ENGINE_API bool IsRelevantForSplinePartitioning() const;
+	ENGINE_API UHLODLayer* GetHLODLayerForSplinePartitioning() const;
 	ENGINE_API virtual bool IsEditorOnly() const override;
 	ENGINE_API virtual bool Modify(bool bAlwaysMarkDirty = true) override;
 	ENGINE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
@@ -213,6 +217,12 @@ public:
 protected:
 	ENGINE_API virtual void OnCreatePhysicsState() override;
 
+public:
+	// OnCreatePhysicsState calls RecreateCollision() which uses DuplicateObject
+	// and other GT-only operations, making it unsafe for async execution.
+	virtual bool AllowsAsyncPhysicsStateCreation() const override { return false; }
+	virtual bool AllowsAsyncPhysicsStateDestruction() const override { return false; }
+
 	float ComputeRatioAlongSpline(float DistanceAlong) const;
 
 	/** Returns the normalized range on the spline where the visual mesh is located taking custom range into account. */
@@ -231,6 +241,7 @@ protected:
 	FBox ComputeDistortedBounds(const FTransform& InLocalToWorld, const FBoxSphereBounds& InMeshBounds, const FBoxSphereBounds* InBoundsToDistort = nullptr) const;
 
 public:
+	ENGINE_API virtual bool SupportsDefaultCollision() override;
 	ENGINE_API virtual class UBodySetup* GetBodySetup() override;
 	ENGINE_API class UBodySetup* GetBodySetup() const;
 #if WITH_EDITOR

@@ -41,7 +41,7 @@ class UBTTask_RunBehavior : public UBTTaskNode
 protected:
 
 	/** behavior to run */
-	UPROPERTY(Category = Node, EditAnywhere)
+	UPROPERTY(Category = Node, EditAnywhere, BlueprintReadOnly)
 	TObjectPtr<UBehaviorTree> BehaviorAsset;
 
 	/** called when subtree is removed from active stack */

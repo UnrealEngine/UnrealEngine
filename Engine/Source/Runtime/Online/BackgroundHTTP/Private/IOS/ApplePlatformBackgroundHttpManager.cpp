@@ -14,7 +14,7 @@
 
 #include "Stats/Stats.h"
 
-#include "IOS/IOSBackgroundURLSessionHandler.h"
+#include "BackgroundURLSessionHandler.h"
 
 #include "PlatformBackgroundHttp.h"
 
@@ -23,14 +23,22 @@ FApplePlatformBackgroundHttpManager::FApplePlatformBackgroundHttpManager()
 	, PendingRemoveRequests()
 	, PendingRemoveRequestLock()
 {
-	OnDownloadCompletedHandle = FBackgroundURLSessionHandler::OnDownloadCompleted.AddRaw(this, &FApplePlatformBackgroundHttpManager::OnDownloadCompleted);
+	OnDownloadCompletedHandle = FBackgroundURLSessionHandler::OnDownloadCompletedExtended.AddRaw(this, &FApplePlatformBackgroundHttpManager::OnDownloadCompletedExtended);
 	OnDownloadMetricsExtendedHandle = FBackgroundURLSessionHandler::OnDownloadMetricsExtended.AddRaw(this, &FApplePlatformBackgroundHttpManager::OnDownloadMetricsExtended);
+	
+	FBackgroundURLSessionHandler::CleanupOldTempDownloads();
 }
 
 FApplePlatformBackgroundHttpManager::~FApplePlatformBackgroundHttpManager()
 {
-	FBackgroundURLSessionHandler::OnDownloadCompleted.Remove(OnDownloadCompletedHandle);
+	FBackgroundURLSessionHandler::OnDownloadCompletedExtended.Remove(OnDownloadCompletedHandle);
 	FBackgroundURLSessionHandler::OnDownloadMetricsExtended.Remove(OnDownloadMetricsExtendedHandle);
+}
+
+void FApplePlatformBackgroundHttpManager::Initialize(bool bClearPreExistingRequestsAtStartup)
+{
+	FBackgroundURLSessionHandler::ClearPreExistingRequestsAtStartup(bClearPreExistingRequestsAtStartup);
+	FBackgroundHttpManagerImpl::Initialize(bClearPreExistingRequestsAtStartup);
 }
 
 void FApplePlatformBackgroundHttpManager::AddRequest(const FBackgroundHttpRequestPtr GenericRequest)
@@ -46,7 +54,7 @@ void FApplePlatformBackgroundHttpManager::AddRequest(const FBackgroundHttpReques
 		return;
 	}
 
-	const uint64 DownloadId = FBackgroundURLSessionHandler::CreateOrFindDownload(Request->GetURLList(), Request->GetNSURLSessionPriority(), GetFileHashHelper(), Request->GetExpectedResultSize());
+	const uint64 DownloadId = FBackgroundURLSessionHandler::CreateOrFindDownload(Request->GetURLList(), Request->GetNSURLSessionPriority(), GetFileHashHelper(), Request->GetExpectedResultSize(), Request->GetRequestID());
 	Request->SetInternalDownloadId(DownloadId);
 
 	// Should never happen in practice
@@ -72,9 +80,74 @@ void FApplePlatformBackgroundHttpManager::RemoveRequest(const FBackgroundHttpReq
 	PendingRemoveRequests.Add(GenericRequest);
 }
 
+void FApplePlatformBackgroundHttpManager::RequeueRequest(const FBackgroundHttpRequestPtr GenericRequest)
+{
+	ensureAlwaysMsgf(IsInGameThread(), TEXT("RequeueRequest called from unexpected thread!"));
+
+	FAppleBackgroundHttpRequestPtr Request = StaticCastSharedPtr<FApplePlatformBackgroundHttpRequest>(GenericRequest);
+	if (!ensureAlwaysMsgf(Request.IsValid(), TEXT("Re-queuing a non-Apple background request! This is not supported.")))
+	{
+		return;
+	}
+
+	// Cancel the old NSURLSession download immediately (NOT deferred).
+	// This avoids the race where deferred removal would cancel the new download instead.
+	const uint64 OldDownloadId = Request->GetInternalDownloadId();
+	if (OldDownloadId != FBackgroundURLSessionHandler::InvalidDownloadId)
+	{
+		FBackgroundURLSessionHandler::CancelDownload(OldDownloadId);
+	}
+
+	// Rotate URL list so the retry hits a different CDN
+	Request->RotateURLList();
+
+	// Create a fresh download with rotated URLs — new DownloadId, fresh TaskData, fresh retry counts
+	const uint64 NewDownloadId = FBackgroundURLSessionHandler::CreateOrFindDownload(
+		Request->GetURLList(),
+		Request->GetNSURLSessionPriority(),
+		GetFileHashHelper(),
+		Request->GetExpectedResultSize(),
+		Request->GetRequestID());
+	Request->SetInternalDownloadId(NewDownloadId);
+
+	if (NewDownloadId == FBackgroundURLSessionHandler::InvalidDownloadId)
+	{
+		UE_LOGF(LogBackgroundHttpManager, Error, "RequeueRequest failed to create new download for RequestID:%ls", *Request->GetRequestID());
+		return;
+	}
+
+	// Reset progress tracking for the new download
+	Request->ResetProgressTracking();
+
+	UE_LOGF(LogBackgroundHttpManager, Display, "RequeueRequest succeeded - RequestID:%ls OldDownloadId:%llu NewDownloadId:%llu", *Request->GetRequestID(), OldDownloadId, NewDownloadId);
+}
+
+void FApplePlatformBackgroundHttpManager::GetActiveDownloadRequestIDs(TSet<FString>& OutActiveIDs) const
+{
+	OutActiveIDs.Reset();
+
+	TSet<uint64> ActiveDownloadIDs;
+	FBackgroundURLSessionHandler::GetActiveDownloadIDs(ActiveDownloadIDs);
+
+	FRWScopeLock ScopeLock(ActiveRequestLock, SLT_ReadOnly);
+	for (const FBackgroundHttpRequestPtr& GenericRequest : ActiveRequests)
+	{
+		FAppleBackgroundHttpRequestPtr Request = StaticCastSharedPtr<FApplePlatformBackgroundHttpRequest>(GenericRequest);
+		if (Request.IsValid() && ActiveDownloadIDs.Contains(Request->GetInternalDownloadId()))
+		{
+			OutActiveIDs.Add(Request->GetRequestID());
+		}
+	}
+}
+
 void FApplePlatformBackgroundHttpManager::SetCellularPreference(int32 Value)
 {
 	FBackgroundURLSessionHandler::AllowCellular(Value > 0);
+}
+
+void FApplePlatformBackgroundHttpManager::SetLimitedDataPreference(int32 Value)
+{
+	FBackgroundURLSessionHandler::AllowConstrained(Value > 0);
 }
 
 bool FApplePlatformBackgroundHttpManager::Tick(float DeltaTime)
@@ -118,7 +191,7 @@ bool FApplePlatformBackgroundHttpManager::Tick(float DeltaTime)
 	return true;
 }
 
-void FApplePlatformBackgroundHttpManager::OnDownloadCompleted(const uint64 DownloadId, const bool bSuccess)
+void FApplePlatformBackgroundHttpManager::OnDownloadCompletedExtended(const uint64 DownloadId, EBackgroundHttpRequestCompletionResult Result)
 {
 	// Assuming this function will be called rarily (once a few seconds) and overall amount of downloads is limited (<500),
 	// it's then faster to just iterate over array to find the corresponding request.
@@ -131,7 +204,7 @@ void FApplePlatformBackgroundHttpManager::OnDownloadCompleted(const uint64 Downl
 		{
 			if (Request->GetInternalDownloadId() == DownloadId)
 			{
-				Request->NotifyNotificationObjectOfComplete(bSuccess);
+				Request->NotifyNotificationObjectOfComplete(Result);
 				return;
 			}
 		}
@@ -153,5 +226,5 @@ void FApplePlatformBackgroundHttpManager::OnDownloadMetricsExtended(const uint64
 			}
 		}
 	}
-	UE_LOG(LogBackgroundHttpManager, Warning, TEXT("Fail to NotifyRequestMetricsExtendedAvailable - RequestID:%llu | TotalBytesDownloaded:%d | DownloadDuration:%f"), DownloadId, MetricsExtended.TotalBytesDownloaded, MetricsExtended.DownloadDuration);
+	UE_LOGF(LogBackgroundHttpManager, Warning, "Fail to NotifyRequestMetricsExtendedAvailable - RequestID:%llu | TotalBytesDownloaded:%d | DownloadDuration:%f", DownloadId, MetricsExtended.TotalBytesDownloaded, MetricsExtended.DownloadDuration);
 }

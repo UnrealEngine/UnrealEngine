@@ -15,6 +15,11 @@ inline const uint8*			GetValues(FLeafRangeView Range)		{ return Range.Values; }
 inline FRangeSchema			GetSchema(FRangeView Range)			{ return Range.Schema; }
 inline FMemoryView			GetValues(FRangeView Range)			{ return Range.Values; }
 
+inline FOptionalEnumSchemaId GetEnumSchemaId(FLeafRangeView Range)
+{
+	return Range.Enum;
+}
+
 template<typename MemberType, typename IndexType>
 TConstArrayView<MemberType> GrabInnerRangeTypes(TConstArrayView<MemberType> InnerRangeTypes, IndexType& InOutIdx)
 {
@@ -92,6 +97,7 @@ struct TSchemaRange
 	T&								First() const					{ return *reinterpret_cast<T*>(Base + Offsets[0]); }
 	T&								Last() const					{ return *reinterpret_cast<T*>(Base + Offsets.Last()); }
 	T&								operator[](uint32 Idx) const	{ return *reinterpret_cast<T*>(Base + Offsets[Idx]); }
+	int32							Num() const						{ return Offsets.Num(); }
 
 	uintptr_t						Base;
 	TConstArrayView<uint32>			Offsets;

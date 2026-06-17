@@ -4,6 +4,7 @@
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
+#include "AutoRTFM/Defines.h"
 #include "VVMClass.h"
 #include "VVMFalse.h"
 #include "VVMGlobalTrivialEmergentTypePtr.h"
@@ -13,7 +14,6 @@
 namespace Verse
 {
 enum class EValueStringFormat;
-struct VProcedure;
 struct VUniqueString;
 
 struct VFunction : VHeapValue
@@ -23,7 +23,8 @@ struct VFunction : VHeapValue
 
 	using Args = TArray<VValue, TInlineAllocator<8>>;
 
-	TWriteBarrier<VProcedure> Procedure;
+	/// Either a VProcedure or a VNativeProcedure.
+	TWriteBarrier<VValue> Procedure;
 
 	/// If specified, the object instance that this function belongs to. Can either be a `VObject` or a `UObject`.
 	/// When not bound, this should be an uninitialized `VValue` for methods and `VFalse` for functions. This is
@@ -33,51 +34,51 @@ struct VFunction : VHeapValue
 	/// The lexical scope that this function is allocated with. This includes all lexical captures, including `(super:)`.
 	TWriteBarrier<VScope> ParentScope;
 
-	V_FORCEINLINE FOpResult Invoke(FRunningContext Context, VValue Argument, TWriteBarrier<VUniqueString>* NamedArg = nullptr)
+	AUTORTFM_DISABLE V_FORCEINLINE FOpResult Invoke(FRunningContext Context, VValue Argument, TWriteBarrier<VUniqueString>* NamedArg = nullptr)
 	{
 		return InvokeWithSelf(Context, Self.Get(), Argument, NamedArg);
 	}
-	V_FORCEINLINE FOpResult Invoke(FRunningContext Context, Args&& Arguments, TArray<TWriteBarrier<VUniqueString>>* NamedArgs = nullptr, Args* NamedArgVals = nullptr)
+	AUTORTFM_DISABLE V_FORCEINLINE FOpResult Invoke(FRunningContext Context, Args&& Arguments, TArrayView<TWriteBarrier<VUniqueString>> NamedArgs = {}, TArrayView<VValue> NamedArgVals = {})
 	{
 		return InvokeWithSelf(Context, Self.Get(), MoveTemp(Arguments), NamedArgs, NamedArgVals);
 	}
-	COREUOBJECT_API FOpResult InvokeWithSelf(FRunningContext Context, VValue Self, VValue Argument, TWriteBarrier<VUniqueString>* NamedArg = nullptr);
-	COREUOBJECT_API FOpResult InvokeWithSelf(FRunningContext Context, VValue Self, Args&& Arguments, TArray<TWriteBarrier<VUniqueString>>* NamedArgs = nullptr, Args* NamedArgVals = nullptr, bool bRequireConcreteEffectToken = true);
-	COREUOBJECT_API static FOpResult Spawn(FRunningContext Context, VValue Callee, Args&& Arguments, TArray<TWriteBarrier<VUniqueString>>* NamedArgs = nullptr, Args* NamedArgVals = nullptr);
+	AUTORTFM_DISABLE COREUOBJECT_API FOpResult InvokeWithSelf(FRunningContext Context, VValue Self, VValue Argument, TWriteBarrier<VUniqueString>* NamedArg = nullptr);
+	AUTORTFM_DISABLE COREUOBJECT_API FOpResult InvokeWithSelf(FRunningContext Context, VValue Self, Args&& Arguments, TArrayView<TWriteBarrier<VUniqueString>> NamedArgs = {}, TArrayView<VValue> NamedArgVals = {}, bool bRequireConcreteEffectToken = true);
+	AUTORTFM_DISABLE COREUOBJECT_API FOpResult Spawn(FRunningContext Context, Args&& Arguments, TArrayView<TWriteBarrier<VUniqueString>> NamedArgs = {}, TArrayView<VValue> NamedArgVals = {});
 
-	static VFunction& New(FAllocationContext Context, VProcedure& Procedure, VValue Self, VScope* ParentScope = nullptr)
+	AUTORTFM_DISABLE static VFunction& New(FAllocationContext Context, VValue Procedure, VValue Self, VScope* ParentScope = nullptr)
 	{
-		return *new (Context.AllocateFastCell(sizeof(VFunction))) VFunction(Context, &Procedure, Self, ParentScope);
+		return *new (Context.AllocateFastCell(sizeof(VFunction))) VFunction(Context, Procedure, Self, ParentScope);
 	}
 
 	/// Use this when you're constructing a function where you passing captures to it for its lexical scope - i.e. a
 	/// method that binds `Self` lazily at runtime, but captures `(super:)` in its current scope.
-	static VFunction& NewUnbound(FAllocationContext Context, VProcedure& Procedure, VScope& InScope)
+	AUTORTFM_DISABLE static VFunction& NewUnbound(FAllocationContext Context, VValue Procedure, VScope& InScope)
 	{
-		return *new (Context.AllocateFastCell(sizeof(VFunction))) VFunction(Context, &Procedure, VValue(), &InScope);
+		return *new (Context.AllocateFastCell(sizeof(VFunction))) VFunction(Context, Procedure, VValue(), &InScope);
 	}
 
-	VFunction& Bind(FAllocationContext Context, VValue InSelf)
+	AUTORTFM_DISABLE VFunction& Bind(FAllocationContext Context, VValue InSelf)
 	{
 		checkf(!HasSelf(), TEXT("Attempting to bind `Self` to a `VFunction` that already has it set; this is probably a mistake in the code generation."));
 		checkf(ParentScope, TEXT("The function should already have had its scope set; this is probably a mistake in the code generation."));
 		return *new (Context.AllocateFastCell(sizeof(VFunction))) VFunction(Context, Procedure.Get(), InSelf, ParentScope.Get());
 	}
 
-	VProcedure& GetProcedure() { return *Procedure.Get(); }
-
 	/// Checks if the function is already bound.
 	COREUOBJECT_API bool HasSelf() const;
 
-	COREUOBJECT_API void AppendToStringImpl(FAllocationContext Context, FUtf8StringBuilderBase& Builder, EValueStringFormat Format, TSet<const void*>& VisitedObjects, uint32 RecursionDepth);
+	AUTORTFM_DISABLE COREUOBJECT_API void AppendToStringImpl(FAllocationContext Context, FUtf8StringBuilderBase& Builder, EValueStringFormat Format, TSet<const void*>& VisitedObjects, uint32 RecursionDepth);
 
-	static void SerializeLayout(FAllocationContext Context, VFunction*& This, FStructuredArchiveVisitor& Visitor);
-	void SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor);
+	AUTORTFM_DISABLE static void SerializeLayout(FAllocationContext Context, VFunction*& This, FStructuredArchiveVisitor& Visitor);
+	AUTORTFM_DISABLE void SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor);
+
+	static constexpr bool InstancedCell = true;
 
 private:
-	VFunction(FAllocationContext Context, VProcedure* InFunction, VValue InSelf, VScope* InParentScope)
+	AUTORTFM_DISABLE VFunction(FAllocationContext Context, VValue InProcedure, VValue InSelf, VScope* InParentScope)
 		: VHeapValue(Context, &GlobalTrivialEmergentType.Get(Context))
-		, Procedure(Context, InFunction)
+		, Procedure(Context, InProcedure)
 		, Self(Context, InSelf)
 		, ParentScope(Context, InParentScope)
 	{

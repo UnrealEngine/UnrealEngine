@@ -4,6 +4,7 @@
 #include "VerseVM/VVMContextImpl.h"
 #include "AutoRTFM.h"
 #include "Experimental/Async/MultiUniqueLock.h"
+#include "Misc/StringBuilder.h"
 #include "VerseVM/VVMBytecode.h"
 #include "VerseVM/VVMBytecodesAndCaptures.h"
 #include "VerseVM/VVMConservativeStackEntryFrame.h"
@@ -14,6 +15,7 @@
 #include "VerseVM/VVMFrame.h"
 #include "VerseVM/VVMHardHandshakeContext.h"
 #include "VerseVM/VVMLog.h"
+#include "VerseVM/VVMNativeProcedure.h"
 #include "VerseVM/VVMNeverDestroyed.h"
 #include "VerseVM/VVMRuntimeError.h"
 #include "VerseVM/VVMSamplingProfiler.h"
@@ -22,6 +24,7 @@
 #include "VerseVM/VVMThreadLocalContextHolder.h"
 #include "VerseVM/VVMTransaction.h"
 #include "VerseVM/VVMTrue.h"
+#include "VerseVM/VVMUniqueString.h"
 #include "VerseVM/VVMVerseHangDetection.h"
 #include "VerseVM/VVMWeakCellMap.h"
 #include "verse_heap_ue.h"
@@ -166,7 +169,7 @@ FContextImpl* FContextImpl::ClaimOrAllocateContext(EContextHeapRole HeapRole)
 	FContextImpl* Result;
 	Result = CurrentThreadContext.Get();
 	auto ApplyDebuggingBits = [](FContextImpl* Context) {
-		if (GetDebugger())
+		if (GetDebugger() && GetDebugger()->HasConnectedClient())
 		{
 			Context->State |= HasDebuggerBit;
 		}
@@ -630,7 +633,7 @@ V_NO_SANITIZE_ADDRESS void FContextImpl::MarkConservativeStack()
 	size_t NumMarked = NumMarkedAfter - NumMarkedBefore;
 	if (NumMarked)
 	{
-		UE_LOG(LogVerseGC, Verbose, TEXT("Conservatively marked %zu cells in %p"), NumMarked, this);
+		UE_LOGF(LogVerseGC, Verbose, "Conservatively marked %zu cells in %p", NumMarked, this);
 	}
 }
 
@@ -808,19 +811,24 @@ void FContextImpl::DetachedDebugger()
 
 void FNativeFrame::Start(FRunningContext Context) const
 {
-	FailureContext->Trail.Enter(Context);
+	V_DIE_UNLESS(EffectToken.Follow() == VValue::EffectDoneMarker());
 	FailureContext->Transaction.Start(Context);
 }
 
-bool FNativeFrame::IsCurrent(FRunningContext Context) const
+bool FNativeFrame::IsCurrent(FAccessContext Context) const
 {
 	return &FailureContext->Transaction == Context.CurrentTransaction();
 }
 
 void FNativeFrame::CommitIfNoAbort(FRunningContext Context) const
 {
-	if (!FailureContext->Transaction.bHasAborted)
+	if (FailureContext->Transaction.IsActive())
 	{
+		// TODO: We are checking for this here as we don't yet have any handling for exiting the VM
+		// without a concrete effect token... in which case we should not be commiting our transaction yet
+		V_DIE_UNLESS(EffectToken.Follow() == VValue::EffectDoneMarker());
+
+		FailureContext->FinishedExecuting(Context);
 		FailureContext->Transaction.Commit(Context);
 		FailureContext->Trail.Exit(Context);
 	}
@@ -834,6 +842,17 @@ VFailureContext* FNativeFrame::RootFailureContext() const
 		Context = Context->Parent.Get();
 	}
 	return Context;
+}
+
+void FNativeFrame::GetStackDescription(FStringBuilderBase& StringBuilder) const
+{
+	if (Callee)
+	{
+		if (const VUniqueString* Name = Callee->Name.Get(); Name && !Name->AsStringView().IsEmpty())
+		{
+			StringBuilder << TEXT("\t[native] ") << Name->AsStringView() << TEXT("\n");
+		}
+	}
 }
 
 void FContextImpl::StartComputationWatchdog()
@@ -852,18 +871,28 @@ void FContextImpl::StartComputationWatchdog()
 					continue;
 				}
 
+				// Every 3s, check if the current transaction has exceeded the computation time limit
+				UE::FEventCountToken StopToken = StopWatchdogEvent.PrepareWait();
+				if (!bStopRequested)
+				{
+					StopWatchdogEvent.WaitFor(StopToken, UE::FMonotonicTimeSpan::FromSeconds(3.0f));
+				}
+
 				if (bStopRequested)
 				{
 					return;
 				}
 
-				// Every 3s, check if the current transaction has exceeded the computation time limit
-				FPlatformProcess::Sleep(3.0f);
-
-				if (bVerseIsRunning && VerseHangDetection::IsComputationLimitExceeded(StartTime))
+				if (bVerseIsRunning && !HasDebugger())
 				{
-					RequestRuntimeError();
-					UE_LOG(LogVerseVM, Log, TEXT("Current top-level transaction has exceeded its maximum running time. Possible infinite loop or excessive computation."));
+					// Account for overhead time by adjusting the time limit accordingly.
+					const double OverheadTime = VerseHangDetection::ShouldExcludeOverhead() ? TotalOverheadTime.load() : 0.0;
+
+					if (VerseHangDetection::IsComputationLimitExceeded(StartTime, VerseHangDetection::VerseHangThreshold() + OverheadTime))
+					{
+						RequestRuntimeError();
+						UE_LOGF(LogVerseVM, Log, "Current top-level transaction has exceeded its maximum running time. Possible infinite loop or excessive computation.");
+					}
 				}
 			}
 		};
@@ -876,30 +905,48 @@ void FContextImpl::StartComputationWatchdog()
 			EThreadPriority::TPri_Normal,
 			FThreadAffinity(),
 			FThread::Forkable);
+
+		VerseHangDetection::InstallOverheadTracking(
+			/* OnOverheadBegin */ [this]() {
+				// Prevent the watchdog from firing during expensive overhead scopes (e.g. stack walks).
+				PauseComputationWatchdog(); },
+			/* OnOverheadEnd   */ [this](double Duration) {
+				// Adjust overhead time based on time spent in this overhead scope.
+				AddOverheadTime(Duration);
+				ResumeComputationWatchdog(); });
 	}
 
-	bVerseIsRunning.store(true, std::memory_order_seq_cst);
 	StartTime.store(FPlatformTime::Seconds(), std::memory_order_seq_cst);
+	TotalOverheadTime.store(0.0, std::memory_order_seq_cst);
+	bVerseIsRunning.store(true, std::memory_order_seq_cst);
+	WaitForVerseEvent.Notify();
+}
+
+void FContextImpl::AddOverheadTime(double Duration)
+{
+	const double OldOverheadTime = TotalOverheadTime.load(std::memory_order_relaxed);
+	TotalOverheadTime.store(OldOverheadTime + Duration, std::memory_order_seq_cst);
+}
+
+void FContextImpl::ResumeComputationWatchdog()
+{
+	bVerseIsRunning.store(true, std::memory_order_seq_cst);
 	WaitForVerseEvent.Notify();
 }
 
 void FContextImpl::StopComputationWatchdog()
 {
+	VerseHangDetection::UninstallOverheadTracking();
+
 	StartTime.store(0.0, std::memory_order_seq_cst);
+	TotalOverheadTime.store(0.0, std::memory_order_seq_cst);
 	bStopRequested.store(true, std::memory_order_seq_cst);
 	bVerseIsRunning.store(true, std::memory_order_seq_cst);
 	WaitForVerseEvent.Notify();
+	StopWatchdogEvent.Notify();
 	if (ComputationWatchdog.IsJoinable())
 	{
 		ComputationWatchdog.Join();
-	}
-}
-
-FNativeFrame::~FNativeFrame()
-{
-	if (FSamplingProfiler* SamplingProfiler = GetSamplingProfiler())
-	{
-		SamplingProfiler->CachedNativeFrameCallstacks.Remove(this);
 	}
 }
 
@@ -956,90 +1003,39 @@ VPackage* FContextImpl::PackageForCell(VCell* Cell)
 	return nullptr;
 }
 
-FOpResult FRunningContext::HandleAutoRTFMFailure(AutoRTFM::EContextStatus Status)
+FOpResult FAccessContext::HandleAutoRTFMFailure(AutoRTFM::ETransactionStatus Status)
 {
-	AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
-
 	FNativeFrame* const Native = NativeFrame();
-
-	// Has the failure context already aborted?
-	// This can happen if:
-	// * The native function called into RaiseVerseRuntimeError(), in which case
-	//   all the transactions have already been aborted.
-	// * The native function called back into the VM, a failure was raised which
-	//   called into HandleAutoRTFMFailure(), and we've unwound back to the
-	//   outer native call which called HandleAutoRTFMFailure() again.
-	const bool bAlreadyAborted = Native->FailureContext->Transaction.bHasAborted;
-
-	// The AutoRTFM::Close() call will have already aborted and popped the
-	// inner AutoRTFM transaction. To prevent a future call to
-	// Verse::FTransaction::Abort() attempting to rollback this transaction
-	// a second time, set bHasRolledBackAutoRTFMTransaction to true.
-	V_DIE_IF(bAlreadyAborted != Native->FailureContext->Transaction.bHasRolledBackAutoRTFMTransaction);
-	Native->FailureContext->Transaction.bHasRolledBackAutoRTFMTransaction = true;
 
 	switch (Status)
 	{
-		case AutoRTFM::EContextStatus::AbortedByRequest:
-			// Returning FOpResult::Fail will cause the FRunningContext::Fail()
-			// to be called on the current failure context, which will abort the
-			// top most transaction.
+		case AutoRTFM::ETransactionStatus::AbortedByRequest:
+		{
+			// AutoRTFM has already aborted the top-most transaction.
+			constexpr auto AbortMode = FTransaction::EAbortMode::AutoRTFMTransactionAlreadyAborted;
+			Native->FailureContext->Fail<AbortMode>(*this);
 			return FOpResult::Fail;
+		}
 
-		case AutoRTFM::EContextStatus::AbortedByLanguage:
-			if (!bAlreadyAborted)
-			{
-				// Clear the status so we can rollback the parent transactions.
-				// The status will be reset to AbortedByCascadingAbort by RaiseVerseRuntimeError().
-				AutoRTFM::ForTheRuntime::ClearTransactionStatus();
-				// Treat an AutoRTFM language failure (e.g. reaching an unsupported instruction)
-				// as a runtime failure.
-				const ERuntimeDiagnostic Diagnostic = ERuntimeDiagnostic::ErrRuntime_TransactionAbortedByLanguage;
-				const SRuntimeDiagnosticInfo& DiagnosticInfo = GetRuntimeDiagnosticInfo(Diagnostic);
-				RaiseVerseRuntimeError(Diagnostic, FText::FromString(DiagnosticInfo.Description));
-			}
+		case AutoRTFM::ETransactionStatus::AbortedByLanguage:
+		{
+			// Treat an AutoRTFM language failure (e.g. reaching an unsupported instruction)
+			// as a runtime failure.
+			const ERuntimeDiagnostic Diagnostic = ERuntimeDiagnostic::ErrRuntime_TransactionAbortedByLanguage;
+			const SRuntimeDiagnosticInfo& DiagnosticInfo = GetRuntimeDiagnosticInfo(Diagnostic);
+			RaiseVerseRuntimeError(Diagnostic, FText::FromString(DiagnosticInfo.Description));
+		}
 			return FOpResult::Error;
 
-		case AutoRTFM::EContextStatus::AbortedByCascadingAbort:
-			if (!bAlreadyAborted)
-			{
-				// Clear the status so we can rollback the parent transactions.
-				// The status will be restored to AbortedByCascadingAbort by
-				// CascadingAbortRollbackTransaction().
-				AutoRTFM::ForTheRuntime::ClearTransactionStatus();
-
-				// Rollback all the transactions owned by the VVM.
-				Native->RootFailureContext()->Fail(*this);
-
-				// Propagate the cascade-abort to the outer transaction.
-				// This immediately rolls back the transaction, but does not
-				// immediately pop it from the AutoRTFM transaction stack.
-				// Once execution reaches the open -> closed boundary, this
-				// transaction is popped and all outer transactions will be aborted.
-				AutoRTFM::ForTheRuntime::CascadingAbortRollbackTransaction();
-			}
+		case AutoRTFM::ETransactionStatus::AbortedByCascadingAbort:
+		case AutoRTFM::ETransactionStatus::AbortedByCascadingRetry:
+		{
+			// AutoRTFM will have already rolled-back and popped all of its transactions.
+			constexpr auto AbortMode = FTransaction::EAbortMode::AutoRTFMTransactionAlreadyAborted;
+			// Mark the root failure context as failed and revert the trail log.
+			Native->RootFailureContext()->Fail<AbortMode>(*this);
 			return FOpResult::Error;
-
-		case AutoRTFM::EContextStatus::AbortedByCascadingRetry:
-			if (!bAlreadyAborted)
-			{
-				// Clear the status so we can rollback the parent transactions.
-				// The status will be restored to AbortedByCascadingRetry by
-				// CascadingRetryRollbackTransaction().
-				AutoRTFM::ForTheRuntime::ClearTransactionStatus();
-
-				// Rollback all the transactions owned by the VVM.
-				Native->RootFailureContext()->Fail(*this);
-
-				// Propagate the cascade-retry to the outer transaction.
-				// This immediately rolls back the transaction, but does not
-				// immediately pop it from the AutoRTFM transaction stack.
-				// Once execution reaches the open -> closed boundary, this
-				// transaction is popped and all outer transactions will be aborted,
-				// then the top-most transaction will be attempted again.
-				AutoRTFM::ForTheRuntime::CascadingRetryRollbackTransaction();
-			}
-			return FOpResult::Error;
+		}
 
 		default:
 			V_DIE("Unexpected EContextStatus value: %d", static_cast<int>(Status));

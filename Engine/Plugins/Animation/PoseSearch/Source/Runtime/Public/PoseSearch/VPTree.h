@@ -82,7 +82,7 @@ struct FVPTreeResultSet
 #if !NO_LOGGING
 		if (InNumNeighbors > HeapDefaultMaxSize)
 		{
-			UE_LOG(LogPoseSearch, Warning, TEXT("FVPTreeResultSet - preallocated Heap data size 'HeapDefaultMaxSize' of %d is less than requested %d num neighbors. Performances will be negatively impacted"), HeapDefaultMaxSize, InNumNeighbors);
+			UE_LOGF(LogPoseSearch, Warning, "FVPTreeResultSet - preallocated Heap data size 'HeapDefaultMaxSize' of %d is less than requested %d num neighbors. Performances will be negatively impacted", HeapDefaultMaxSize, InNumNeighbors);
 		}
 #endif // !NO_LOGGING
     }
@@ -120,7 +120,7 @@ struct FVPTreeResultSet
 #if VALIDATE_FINDNEIGHBORS
 			if (BestIndex != INDEX_NONE && Removed.Index == BestIndex)
 			{
-				UE_LOG(LogPoseSearch, Error, TEXT("FVPTreeResultSet::AddPoint - we removed the best node from the ResultSet..."));
+				UE_LOGF(LogPoseSearch, Error, "FVPTreeResultSet::AddPoint - we removed the best node from the ResultSet...");
 			}
 #endif // VALIDATE_FINDNEIGHBORS
 
@@ -274,7 +274,7 @@ struct FVPTree
 
 					if (!bOtherNodeIndexContainsBestNodeIndex)
 					{
-						UE_LOG(LogPoseSearch, Error, TEXT("FVPTree::FindNeighbors - we couldn't find the best node..."));
+						UE_LOGF(LogPoseSearch, Error, "FVPTree::FindNeighbors - we couldn't find the best node...");
 					}
 				}
 			}
@@ -302,7 +302,7 @@ struct FVPTree
 #if VALIDATE_FINDNEIGHBORS
 			else if (NodeIndex == BestNodeIndex)
 			{
-				UE_LOG(LogPoseSearch, Error, TEXT("FVPTree::FindNeighbors - we had the best node in our hands and let it slipped away..."));
+				UE_LOGF(LogPoseSearch, Error, "FVPTree::FindNeighbors - we had the best node in our hands and let it slipped away...");
 			}
 
 			bool bIsBestNodeStillReachable = false;
@@ -313,7 +313,7 @@ struct FVPTree
 #if !NO_LOGGING
 				if (NodesToSearch.Num() > NodesToSearchDefaultMaxSize)
 				{
-					UE_LOG(LogPoseSearch, Warning, TEXT("FVPTree::FindNeighbors - requested more than preallocated NodesToSearch data size 'NodesToSearchDefaultMaxSize' (%d / %d)"), NodesToSearch.Num(), NodesToSearchDefaultMaxSize);
+					UE_LOGF(LogPoseSearch, Warning, "FVPTree::FindNeighbors - requested more than preallocated NodesToSearch data size 'NodesToSearchDefaultMaxSize' (%d / %d)", NodesToSearch.Num(), NodesToSearchDefaultMaxSize);
 				}
 #endif // !NO_LOGGING
 
@@ -334,7 +334,7 @@ struct FVPTree
 #if !NO_LOGGING
 				if (NodesToSearch.Num() > NodesToSearchDefaultMaxSize)
 				{
-					UE_LOG(LogPoseSearch, Warning, TEXT("FVPTree::FindNeighbors - requested more than preallocated NodesToSearch data size 'NodesToSearchDefaultMaxSize' (%d / %d)"), NodesToSearch.Num(), NodesToSearchDefaultMaxSize);
+					UE_LOGF(LogPoseSearch, Warning, "FVPTree::FindNeighbors - requested more than preallocated NodesToSearch data size 'NodesToSearchDefaultMaxSize' (%d / %d)", NodesToSearch.Num(), NodesToSearchDefaultMaxSize);
 				}
 #endif // !NO_LOGGING
 
@@ -352,7 +352,7 @@ struct FVPTree
 #if VALIDATE_FINDNEIGHBORS
 			if (bNodeIndexContainsBestNodeIndex != bIsBestNodeStillReachable)
 			{
-				UE_LOG(LogPoseSearch, Error, TEXT("FVPTree::FindNeighbors - we lost strack of the best node..."));
+				UE_LOGF(LogPoseSearch, Error, "FVPTree::FindNeighbors - we lost strack of the best node...");
 			}
 #endif // VALIDATE_FINDNEIGHBORS
 		}

@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "IOS/IOSApplication.h"
+
+#include "Apple/AppleStringUtils.h"
 #include "IOS/IOSInputInterface.h"
 #include "IOS/IOSCursor.h"
 #include "IOS/IOSView.h"
@@ -10,6 +12,7 @@
 #include "IInputDeviceModule.h"
 #include "GenericPlatform/IInputInterface.h"
 #include "IInputDevice.h"
+#include "Apple/AppleMouseController.h"
 #include "Misc/ScopeLock.h"
 #include "HAL/IConsoleManager.h"
 #include "IOS/IOSAsyncTask.h"
@@ -34,6 +37,27 @@ FIOSApplication::FIOSApplication()
 #endif
 {
 	[IOSAppDelegate GetDelegate].IOSApplication = this;
+	
+	if (TSharedPtr<FAppleKeyboardController> KeyboardController = InputInterface->GetKeyboardController().Pin())
+	{
+		KeyboardController->OnAvailabilityChanged().AddRaw(this, &FIOSApplication::HandlePhysicalKeyboardConnectionChanged);
+		
+		if (KeyboardController->IsAnyKeyboardConnected())
+		{
+			HandlePhysicalKeyboardConnectionChanged();
+		}
+	}
+	
+	if (TSharedPtr<FAppleMouseController> MouseController = InputInterface->GetMouseController().Pin())
+	{
+		MouseController->OnAvailabilityChanged().AddRaw(this, &FIOSApplication::HandlePhysicalMouseConnectionChanged);
+		MouseController->OnMovementDispatched().AddRaw(this, &FIOSApplication::HandleMouseMovement);
+		
+		if (MouseController->IsAnyMouseConnected())
+		{
+			HandlePhysicalMouseConnectionChanged();
+		}
+	}
 }
 
 FIOSApplication::~FIOSApplication()
@@ -47,6 +71,84 @@ FIOSApplication::~FIOSApplication()
 		[AccessibilityAnnouncementDelayTimer release ];
 	}
 #endif
+	
+	if (TSharedPtr<FAppleKeyboardController> KeyboardController = InputInterface->GetKeyboardController().Pin())
+	{
+		KeyboardController->OnAvailabilityChanged().RemoveAll(this);
+	}
+	
+	if (TSharedPtr<FAppleMouseController> MouseController = InputInterface->GetMouseController().Pin())
+	{
+		MouseController->OnAvailabilityChanged().RemoveAll(this);
+		MouseController->OnMovementDispatched().RemoveAll(this);
+	}
+}
+
+void FIOSApplication::HandlePhysicalKeyboardConnectionChanged()
+{
+	IOSViewController* ViewController = [[IOSAppDelegate GetDelegate] IOSController];
+	
+	if (!ensure(ViewController))
+	{
+		return;
+	}
+
+	if (InputInterface->IsAnyPhysicalKeyboardConnected())
+	{
+		ViewController.controllerUserInteractionEnabled = false;
+		[ViewController becomeFirstResponder];
+		UE_LOGF(LogIOS, Log, "[%s] External keyboard connected.", __func__);
+	}
+	else
+	{
+		ViewController.controllerUserInteractionEnabled = true;
+		[ViewController resignFirstResponder];
+
+		UE_LOGF(LogIOS, Log, "[%s] All external keyboards disconnected", __func__);
+	}
+}
+
+void FIOSApplication::HandlePhysicalMouseConnectionChanged()
+{
+	bool bWasAttached = bIsMouseAttached;
+	TSharedPtr<FAppleMouseController> MouseController = InputInterface->GetMouseController().Pin();
+	if (MouseController && MouseController->IsAnyMouseConnected())
+	{	
+		bIsMouseAttached = true;
+		UE_LOGF(LogIOS, Log, "[%s] External Mouse connected.", __func__);
+	}
+	else
+	{
+		bIsMouseAttached = false;
+		UE_LOGF(LogIOS, Log, "[%s] All external mice disconnected", __func__);
+	}
+	
+	if (bWasAttached != bIsMouseAttached)
+	{
+		Cursor->Show(bIsMouseAttached);
+		MessageHandler->OnCursorSet();
+	}
+}
+
+void FIOSApplication::HandleMouseMovement(FIntVector2 MovementDelta)
+{
+	const FVector2D TargetPos = Cursor->GetPosition() + FVector2D(MovementDelta);
+	Cursor->SetPosition(FMath::TruncToInt(TargetPos.X), FMath::TruncToInt(TargetPos.Y));
+}
+
+FModifierKeysState FIOSApplication::GetModifierKeys() const
+{ 
+	if (TSharedPtr<FAppleKeyboardController> KeyboardController = InputInterface->GetKeyboardController().Pin())
+	{
+		return KeyboardController->GetModifierKeys();
+	}
+
+	return FModifierKeysState(); 
+}
+
+bool FIOSApplication::IsMouseAttached() const
+{
+	return bIsMouseAttached;
 }
 
 void FIOSApplication::InitializeWindow( const TSharedRef< FGenericWindow >& InWindow, const TSharedRef< FGenericWindowDefinition >& InDefinition, const TSharedPtr< FGenericWindow >& InParent, const bool bShowImmediately )
@@ -271,7 +373,9 @@ void FIOSApplication::CacheDisplayMetrics(UIInterfaceOrientation Orientation)
 		CachedInsets = OrientatedInsets;
 	}
 
+#if IOS_ROTATION_DEBUG_LOGGING
 	FPlatformMisc::LowLevelOutputDebugStringf(TEXT("[rotation] CachedInsets top:%f left:%f bottom:%f right:%f\n"), CachedInsets.top, CachedInsets.left, CachedInsets.bottom, CachedInsets.right);
+#endif
 }
 #endif
 
@@ -284,7 +388,9 @@ TSharedRef< FGenericWindow > FIOSApplication::MakeWindow()
 
 void FIOSApplication::OrientationChanged(UIInterfaceOrientation NewOrientation)
 {
+#if IOS_ROTATION_DEBUG_LOGGING
 	FPlatformMisc::LowLevelOutputDebugStringf(TEXT("[rotation] FIOSApplication::OrientationChanged: %d\n"), NewOrientation);
+#endif
 
 	// queue up the size as we see it now all the way to the RHI 
 	[FAppleAsyncTask CreateTaskWithBlock : ^ bool(void)
@@ -331,7 +437,9 @@ void FIOSApplication::UpdateSafeZoneAfterRotation()
 		FDisplayMetrics::RebuildDisplayMetrics(DisplayMetrics);
 		App->BroadcastDisplayMetricsChanged(DisplayMetrics);
 		FCoreDelegates::OnSafeFrameChangedEvent.Broadcast();
+#if IOS_ROTATION_DEBUG_LOGGING
 		FPlatformMisc::LowLevelOutputDebugStringf(TEXT("[rotation] UpdateSafeZoneAfterRotation top:%f left:%f bottom:%f right:%f\n"), CachedInsets.top, CachedInsets.left, CachedInsets.bottom, CachedInsets.right);
+#endif
 		return true;
 	}];
 }

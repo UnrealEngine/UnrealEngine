@@ -218,6 +218,7 @@ bool FNiagaraBakerRendererOutputStaticMesh::ConvertReadbackResultsToStaticMesh(c
 		FMeshBuildSettings& MeshBuildSettings = StaticMesh->GetSourceModel(0).BuildSettings;
 		MeshBuildSettings.bRecomputeNormals = false;
 		MeshBuildSettings.bRecomputeTangents = false;
+		MeshBuildSettings.bGenerateLightmapUVs = false;
 	}
 
 	StaticMesh->SetStaticMaterials(StaticMaterials);

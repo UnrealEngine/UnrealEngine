@@ -99,7 +99,7 @@ namespace Chaos::Softs
 	FAutoConsoleVariableRef CVarDeformableXPBDCorotatedBatchThreshold(TEXT("p.Chaos.Deformable.XPBDBatchThreshold"), GDeformableXPBDCorotatedParams.XPBDCorotatedBatchThreshold, TEXT("Batch threshold for physics parallel for. [def: 5]"));
 	FAutoConsoleVariableRef CVarDeformableXPBDCorotatedBatchNumLogExtremeParticle(TEXT("p.Chaos.Deformable.NumLogExtremeParticle"), GDeformableXPBDCorotatedParams.NumLogExtremeParticle, TEXT("Number of most deformed particles logged. [def: 0]"));
 
-	FDeformableXPBDWeakConstraintParams GDeformableXPBDWeakConstraintParams;
+	FDeformableXPBDWeightedSpringConstraintParams GDeformableXPBDWeakConstraintParams;
 	FAutoConsoleVariableRef CVarDeformableXPBDWeakConstraintLineWidth(TEXT("p.Chaos.Deformable.XPBDWeakConstraintLineWidth"), GDeformableXPBDWeakConstraintParams.DebugLineWidth, TEXT("Line width for visualizing the double bindings in XPBD weak constraints. [def: 5]"));
 	FAutoConsoleVariableRef CVarDeformableXPBDWeakConstraintParticleWidth(TEXT("p.Chaos.Deformable.XPBDWeakConstraintParticleWidth"), GDeformableXPBDWeakConstraintParams.DebugParticleWidth, TEXT("Line width for visualizing the double bindings in XPBD weak constraints. [def: 20]"));
 	FAutoConsoleVariableRef CVarDeformableXPBDWeakConstraintDebugDraw(TEXT("p.Chaos.Deformable.XPBDWeakConstraintEnableDraw"), GDeformableXPBDWeakConstraintParams.bVisualizeBindings, TEXT("Debug draw the double bindings in XPBD weak constraints. [def: false]"));
@@ -183,12 +183,12 @@ namespace Chaos::Softs
 			AllTetAlphaJArray.Reset(new TArray<FSolverReal>());
 			AllCorotatedCodEMeshArray.Reset(new TArray<FSolverReal>());
 			AllSkinEMeshArray.Reset(new TArray<FSolverReal>());
-			GSWeakConstraints.Reset(new FGaussSeidelWeakConstraints<FSolverReal, FSolverParticles>({}, {}, {}, {}, {}, GDeformableXPBDWeakConstraintParams));
-			GSDynamicWeakConstraints.Reset(new FGaussSeidelDynamicWeakConstraints<FSolverReal, FSolverParticles>(GDeformableXPBDWeakConstraintParams));
-			GSSphereRepulsionConstraints.Reset(new FGaussSeidelSphereRepulsionConstraints<FSolverReal, FSolverParticles>(Property.SphereRepulsionRadius, Property.SphereRepulsionStiffness, Evolution->Particles(), GDeformableXPBDWeakConstraintParams));
-			GSVolumeConstraints.Reset(new FGaussSeidelUnilateralTetConstraints<Softs::FSolverReal, Softs::FSolverParticles>(Evolution->Particles(), {}, {}));
+			GSWeakConstraints.Reset(new FGaussSeidelSpringConstraints({}, {}, {}, {}, {}, {}, {}, GDeformableXPBDWeakConstraintParams));
+			GSDynamicWeakConstraints.Reset(new FGaussSeidelDynamicSpringConstraints(GDeformableXPBDWeakConstraintParams));
+			GSSphereRepulsionConstraints.Reset(new FGaussSeidelParticleSphereRepulsionConstraints(Property.SphereRepulsionRadius, Property.SphereRepulsionStiffness, Evolution->Particles(), GDeformableXPBDWeakConstraintParams));
+			GSVolumeConstraints.Reset(new FGaussSeidelUnilateralVolumeConstraints(Evolution->Particles(), {}, {}));
 			MuscleIndexOffset.Empty();
-			MuscleActivationConstraints.Reset(new FMuscleActivationConstraints<FSolverReal, FSolverParticles>());
+			MuscleActivationConstraints.Reset(new FMuscleActivationTetrahedralConstraints());
 		}
 		AllUnconstrainedSurfaceElementsCorotatedCod.Reset(new TArray<Chaos::TVec3<int32>>());
 		AllUnconstrainedSurfaceElementsSkin.Reset(new TArray<Chaos::TVec3<int32>>());
@@ -649,7 +649,7 @@ namespace Chaos::Softs
 							if (!bHavePrintedLog)
 							{
 								bHavePrintedLog = true;
-								UE_LOG(LogChaosDeformableSolver, Warning, TEXT("Detected deprecated kinematic initialization, reevaluate input asset"));
+								UE_LOGF(LogChaosDeformableSolver, Warning, "Detected deprecated kinematic initialization, reevaluate input asset");
 							}
 							int32 ParticleIndex = Range.Start + vdx;
 							Evolution->Particles().InvM(ParticleIndex) = 0.f;
@@ -724,8 +724,8 @@ namespace Chaos::Softs
 				int32 InitIndex = Evolution->AddConstraintInitRange(1, true);
 				int32 ConstraintIndex = Evolution->AddConstraintRuleRange(1, true);
 
-				FXPBDWeakConstraints<FSolverReal, FSolverParticles>* WeakConstraint =
-					new FXPBDWeakConstraints<FSolverReal, FSolverParticles>(Evolution->Particles(),
+				FXPBDWeightedSpringConstraints* WeakConstraint =
+					new FXPBDWeightedSpringConstraints(Evolution->Particles(),
 						PositionTargetIndices, PositionTargetWeights, PositionTargetStiffness, PositionTargetSecondIndices, PositionTargetSecondWeights, GDeformableXPBDWeakConstraintParams);
 
 				Evolution->ConstraintInits()[InitIndex] =
@@ -740,7 +740,7 @@ namespace Chaos::Softs
 					WeakConstraint->ApplyInParallel(InParticles, Dt);
 				};
 
-				WeakConstraints.Add(TUniquePtr<FXPBDWeakConstraints<FSolverReal, FSolverParticles>>(WeakConstraint));
+				WeakConstraints.Add(TUniquePtr<FXPBDWeightedSpringConstraints>(WeakConstraint));
 			}
 		}
 
@@ -760,10 +760,10 @@ namespace Chaos::Softs
 			}
 			InStiffnessArray[ConstraintIdx] = VolumeConstraint.GetStiffness(ConstraintIdx);
 		}
-		GSVolumeConstraints.Reset(new FGaussSeidelUnilateralTetConstraints<Softs::FSolverReal, Softs::FSolverParticles>(Evolution->Particles(), MoveTemp(InConstraints), MoveTemp(InStiffnessArray)));
+		GSVolumeConstraints.Reset(new FGaussSeidelUnilateralVolumeConstraints(Evolution->Particles(), MoveTemp(InConstraints), MoveTemp(InStiffnessArray)));
 		if (GSVolumeConstraints->NumConstraints() && !Property.bUseGaussSeidelConstraints)
 		{
-			UE_LOG(LogChaosDeformableSolver, Error, TEXT("Error: must check [Use Gauss Seidel constraints] for volume constraints."));
+			UE_LOGF(LogChaosDeformableSolver, Error, "Error: must check [Use Gauss Seidel constraints] for volume constraints.");
 		}
 	}
 
@@ -887,7 +887,7 @@ namespace Chaos::Softs
 					for (auto& AddConstraints : ConstraintsInputBuffer->Added)
 					{
 						//@todo (defered initilziation) : Save the added constraint into a buffer for processing later. 
-						UE_LOG(LogChaosDeformableSolver, Log, TEXT("Process Constraint : %s"), *Proxy.GetOwner()->GetName());
+						UE_LOGF(LogChaosDeformableSolver, Log, "Process Constraint : %ls", *Proxy.GetOwner()->GetName());
 
 						if (Proxies.Contains(AddConstraints.Get<0>()) && Proxies.Contains(AddConstraints.Get<1>()))
 						{
@@ -905,11 +905,11 @@ namespace Chaos::Softs
 								TArray<GeometryCollection::Facades::TetrahedralParticleEmbedding> Intersections;
 								if (Geom.Intersection(Samples, TetVertices, Intersections))
 								{
-									UE_LOG(LogChaosDeformableSolver, Log, TEXT("... Intersections : %d"), Intersections.Num());
+									UE_LOGF(LogChaosDeformableSolver, Log, "... Intersections : %d", Intersections.Num());
 									if (GSDynamicWeakConstraints && Property.bEnableDynamicSprings)
 									{
 										float Stiffness = AddConstraints.Parameters.Stiffness;
-										TArray<const FGaussSeidelWeakConstraints<Softs::FSolverReal, Softs::FSolverParticles>::FGaussSeidelConstraintHandle*> ConstraintHandles = GSDynamicWeakConstraints -> AddParticleTetrahedraConstraints(Geom, Evolution->Particles(), Intersections, SampleRange, TargetRange, Stiffness);
+										TArray<const FGaussSeidelSpringConstraints::FGaussSeidelConstraintHandle*> ConstraintHandles = GSDynamicWeakConstraints -> AddParticleTetrahedraConstraints(Geom, Evolution->Particles(), Intersections, SampleRange, TargetRange, Stiffness);
 										Chaos::Softs::FConstraintObjectParticleHandel& HandleValue = Proxy.Constraints.FindOrAdd(AddConstraints);
 										HandleValue.Handles = ConstraintHandles;
 										bDynamicConstraintIsUpdated = true;
@@ -1104,8 +1104,8 @@ namespace Chaos::Softs
 
 						if (Property.bDoBlended)
 						{
-							FBlendedXPBDCorotatedConstraints<FSolverReal, FSolverParticles>* BlendedCorotatedConstraint =
-								new FBlendedXPBDCorotatedConstraints<FSolverReal, FSolverParticles>(
+							FBlendedXPBDCorotatedTetrahedralConstraints* BlendedCorotatedConstraint =
+								new FBlendedXPBDCorotatedTetrahedralConstraints(
 									Evolution->Particles(), Elements, TetStiffness, (FSolverReal).3,/*bRecordMetric = */false, Property.BlendedZeta);
 
 							Evolution->ConstraintInits()[InitIndex] =
@@ -1120,13 +1120,13 @@ namespace Chaos::Softs
 									BlendedCorotatedConstraint->ApplyInParallel(InParticles, Dt);
 								};
 
-							BlendedCorotatedConstraints.Add(TUniquePtr<FBlendedXPBDCorotatedConstraints<FSolverReal, FSolverParticles>>(BlendedCorotatedConstraint));
+							BlendedCorotatedConstraints.Add(TUniquePtr<FBlendedXPBDCorotatedTetrahedralConstraints>(BlendedCorotatedConstraint));
 
 						}
 						else
 						{
-							FXPBDCorotatedConstraints<FSolverReal, FSolverParticles>* CorotatedConstraint =
-								new FXPBDCorotatedConstraints<FSolverReal, FSolverParticles>(
+							FXPBDCorotatedTetrahedralConstraints* CorotatedConstraint =
+								new FXPBDCorotatedTetrahedralConstraints(
 									Evolution->Particles(), Elements, TetStiffness, TetNu, MoveTemp(AlphaJMesh), GDeformableXPBDCorotatedParams);
 
 							Evolution->ConstraintInits()[InitIndex] =
@@ -1141,7 +1141,7 @@ namespace Chaos::Softs
 									CorotatedConstraint->ApplyInParallel(InParticles, Dt);
 								};
 
-							CorotatedConstraints.Add(TUniquePtr<FXPBDCorotatedConstraints<FSolverReal, FSolverParticles>>(CorotatedConstraint));
+							CorotatedConstraints.Add(TUniquePtr<FXPBDCorotatedTetrahedralConstraints>(CorotatedConstraint));
 						}
 					}
 
@@ -1391,8 +1391,8 @@ namespace Chaos::Softs
 									{
 										if (FleshInputBuffer)
 										{
-											TArray<int32> BoneIndices = WeightsFacade.GetBoneIndices()[ObjectVertexIndex];
-											TArray<float> BoneWeights = WeightsFacade.GetBoneWeights()[ObjectVertexIndex];
+											const TArray<int32>& BoneIndices = WeightsFacade.GetBoneIndices()[ObjectVertexIndex];
+											const TArray<float>& BoneWeights = WeightsFacade.GetBoneWeights()[ObjectVertexIndex];
 
 											FFleshThreadingProxy::FFleshInputBuffer* PreviousFleshBuffer = nullptr;
 											if (this->PreviousInputPackage && this->PreviousInputPackage->ObjectMap.Contains(Owner))
@@ -1647,7 +1647,7 @@ namespace Chaos::Softs
 	{
 		PERF_SCOPE(STAT_ChaosDeformableSolver_InitializeGridBasedConstraintVariables);
 
-		GridBasedCorotatedConstraint.Reset(new Chaos::Softs::FXPBDGridBasedCorotatedConstraints<FSolverReal, FSolverParticles>(
+		GridBasedCorotatedConstraint.Reset(new Chaos::Softs::FXPBDGridBasedCorotatedTetrahedralConstraints(
 			Evolution->Particles(), *AllElements, Property.GridDx, /*bRecordMetric = */false, (Chaos::Softs::FSolverReal).1, (Chaos::Softs::FSolverReal).01, (Chaos::Softs::FSolverReal).4, (Chaos::Softs::FSolverReal)1000.0));
 		Evolution->ResetConstraintRules();
 		int32 InitIndex1 = Evolution->AddConstraintInitRange(1, true);
@@ -1674,18 +1674,18 @@ namespace Chaos::Softs
 	{
 		PERF_SCOPE(STAT_ChaosDeformableSolver_InitializeGaussSeidelConstraintVariables);
 
-		GSMainConstraint.Reset(new Chaos::Softs::FGaussSeidelMainConstraint<FSolverReal, FSolverParticles>(Evolution->Particles(), Property.bDoQuasistatics, Property.bUseSOR, Property.OmegaSOR, GSParallelMax, MaxDxRatio));
+		GSMainConstraint.Reset(new Chaos::Softs::FGaussSeidelMainConstraints(Evolution->Particles(), Property.bDoQuasistatics, Property.bUseSOR, Property.OmegaSOR, GSParallelMax, MaxDxRatio));
 
 		if (AllUnconstrainedSurfaceElementsCorotatedCod->Num() > 0) 
 		{
-			GSCorotatedCodConstraints.Reset(new Chaos::Softs::FGaussSeidelCorotatedCodimensionalConstraints<FSolverReal, FSolverParticles>(
+			GSCorotatedCodConstraints.Reset(new Chaos::Softs::FGaussSeidelCorotatedTriangleConstraints(
 				Evolution->Particles(), *AllUnconstrainedSurfaceElementsCorotatedCod, *AllCorotatedCodEMeshArray));
 			TArray<TArray<int32>> IncidentElements, IncidentElementsLocal;
 			GSMainConstraint->AddStaticConstraints(GSCorotatedCodConstraints->GetConstraintsArray(), IncidentElements, IncidentElementsLocal);
 
 			int32 StaticIndex = GSMainConstraint->AddStaticConstraintResidualAndHessianRange(1);
 
-			GSMainConstraint->StaticConstraintResidualAndHessian()[StaticIndex] = [this](const FSolverParticles& Particles, const int32 ElementIndex, const int32 ElementIndexLocal, const FSolverReal Dt, TVec3<FSolverReal>& ParticleResidual, Chaos::PMatrix<FSolverReal, 3, 3>& ParticleHessian)
+			GSMainConstraint->StaticConstraintResidualAndHessian()[StaticIndex] = [this](const FSolverParticlesRange& Particles, const int32 ElementIndex, const int32 ElementIndexLocal, const FSolverReal Dt, TVec3<FSolverReal>& ParticleResidual, Chaos::PMatrix<FSolverReal, 3, 3>& ParticleHessian)
 			{
 				this->GSCorotatedCodConstraints->AddHyperelasticResidualAndHessian(Particles, ElementIndex, ElementIndexLocal, Dt, ParticleResidual, ParticleHessian);
 			};
@@ -1693,14 +1693,14 @@ namespace Chaos::Softs
 
 		if (AllUnconstrainedSurfaceElementsSkin->Num() > 0)
 		{
-			GSLinearCodConstraints.Reset(new Chaos::Softs::FGaussSeidelLinearCodimensionalConstraints<FSolverReal, FSolverParticles>(
+			GSLinearCodConstraints.Reset(new Chaos::Softs::FGaussSeidelLinearTriangleConstraints(
 				Evolution->Particles(), *AllUnconstrainedSurfaceElementsSkin, *AllSkinEMeshArray));
 			TArray<TArray<int32>> IncidentElements, IncidentElementsLocal;
 			GSMainConstraint->AddStaticConstraints(GSLinearCodConstraints->GetConstraintsArray(), IncidentElements, IncidentElementsLocal);
 
 			int32 StaticIndex = GSMainConstraint->AddStaticConstraintResidualAndHessianRange(1);
 
-			GSMainConstraint->StaticConstraintResidualAndHessian()[StaticIndex] = [this](const FSolverParticles& Particles, const int32 ElementIndex, const int32 ElementIndexLocal, const FSolverReal Dt, TVec3<FSolverReal>& ParticleResidual, Chaos::PMatrix<FSolverReal, 3, 3>& ParticleHessian)
+			GSMainConstraint->StaticConstraintResidualAndHessian()[StaticIndex] = [this](const FSolverParticlesRange& Particles, const int32 ElementIndex, const int32 ElementIndexLocal, const FSolverReal Dt, TVec3<FSolverReal>& ParticleResidual, Chaos::PMatrix<FSolverReal, 3, 3>& ParticleHessian)
 			{
 				this->GSLinearCodConstraints->AddHyperelasticResidualAndHessian(Particles, ElementIndex, ElementIndexLocal, Dt, ParticleResidual, ParticleHessian);
 			};
@@ -1708,7 +1708,7 @@ namespace Chaos::Softs
 
 		if (Property.bUseGSNeohookean)
 		{
-			GSNeohookeanConstraints.Reset(new Chaos::Softs::FGaussSeidelNeohookeanConstraints<FSolverReal, FSolverParticles>(
+			GSNeohookeanConstraints.Reset(new Chaos::Softs::FGaussSeidelNeohookeanTetrahedralConstraints(
 				Evolution->Particles(), *AllElements, *AllTetEMeshArray, *AllTetNuMeshArray, MoveTemp(*AllTetAlphaJArray), MoveTemp(*AllIncidentElements), MoveTemp(*AllIncidentElementsLocal), 0, Evolution->Particles().Size(), Property.bDoQuasistatics, Property.bUseSOR, Property.OmegaSOR, GDeformableXPBDCorotatedParams));
 			Evolution->ResetConstraintRules();
 			
@@ -1731,14 +1731,14 @@ namespace Chaos::Softs
 
 			int32 StaticIndex = GSMainConstraint->AddStaticConstraintResidualAndHessianRange(1);
 
-			GSMainConstraint->StaticConstraintResidualAndHessian()[StaticIndex] = [this](const FSolverParticles& Particles, const int32 ElementIndex, const int32 ElementIndexLocal, const FSolverReal Dt, TVec3<FSolverReal>& ParticleResidual, Chaos::PMatrix<FSolverReal, 3, 3>& ParticleHessian)
+			GSMainConstraint->StaticConstraintResidualAndHessian()[StaticIndex] = [this](const FSolverParticlesRange& Particles, const int32 ElementIndex, const int32 ElementIndexLocal, const FSolverReal Dt, TVec3<FSolverReal>& ParticleResidual, Chaos::PMatrix<FSolverReal, 3, 3>& ParticleHessian)
 			{
 				this->GSNeohookeanConstraints->AddHyperelasticResidualAndHessian(Particles, ElementIndex, ElementIndexLocal, Dt, ParticleResidual, ParticleHessian);
 			};
 		} 
 		else
 		{
-			GSCorotatedConstraints.Reset(new Chaos::Softs::FGaussSeidelCorotatedConstraints<FSolverReal, FSolverParticles>(
+			GSCorotatedConstraints.Reset(new Chaos::Softs::FGaussSeidelCorotatedTetrahedralConstraints(
 				Evolution->Particles(), *AllElements, *AllTetEMeshArray, *AllTetNuMeshArray, MoveTemp(*AllTetAlphaJArray), MoveTemp(*AllIncidentElements), MoveTemp(*AllIncidentElementsLocal), 0, Evolution->Particles().Size(), Property.bDoQuasistatics, Property.bUseSOR, Property.OmegaSOR, GDeformableXPBDCorotatedParams));
 			Evolution->ResetConstraintRules();
 
@@ -1761,7 +1761,7 @@ namespace Chaos::Softs
 
 			int32 StaticIndex = GSMainConstraint->AddStaticConstraintResidualAndHessianRange(1);
 
-			GSMainConstraint->StaticConstraintResidualAndHessian()[StaticIndex] = [this](const FSolverParticles& Particles, const int32 ElementIndex, const int32 ElementIndexLocal, const FSolverReal Dt, TVec3<FSolverReal>& ParticleResidual, Chaos::PMatrix<FSolverReal, 3, 3>& ParticleHessian)
+			GSMainConstraint->StaticConstraintResidualAndHessian()[StaticIndex] = [this](const FSolverParticlesRange& Particles, const int32 ElementIndex, const int32 ElementIndexLocal, const FSolverReal Dt, TVec3<FSolverReal>& ParticleResidual, Chaos::PMatrix<FSolverReal, 3, 3>& ParticleHessian)
 				{
 					this->GSCorotatedConstraints->AddHyperelasticResidualAndHessian(Particles, ElementIndex, ElementIndexLocal, Dt, ParticleResidual, ParticleHessian);
 				};
@@ -1771,12 +1771,13 @@ namespace Chaos::Softs
 		{
 			GSWeakConstraints->ComputeInitialWCData(Evolution->Particles());
 
-			TArray<TArray<int32>> StaticIncidentElements, StaticIncidentElementsLocal;
+			const TArray<TArray<int32>>* StaticIncidentElements = nullptr;
+			const TArray<TArray<int32>>* StaticIncidentElementsLocal = nullptr;
 			const TArray<TArray<int32>>& StaticConstraints = GSWeakConstraints->GetStaticConstraintArrays(StaticIncidentElements, StaticIncidentElementsLocal);
-			GSMainConstraint->AddStaticConstraints(StaticConstraints, StaticIncidentElements, StaticIncidentElementsLocal);
+			GSMainConstraint->AddStaticConstraints(StaticConstraints, *StaticIncidentElements, *StaticIncidentElementsLocal);
 
 			const int32 StaticIndex1 = GSMainConstraint->AddStaticConstraintResidualAndHessianRange(1);
-			GSMainConstraint->StaticConstraintResidualAndHessian()[StaticIndex1] = [this](const FSolverParticles& Particles, const int32 ConstraintIndex, const int32 ConstraintIndexLocal, const FSolverReal Dt, TVec3<FSolverReal>& ParticleResidual, Chaos::PMatrix<FSolverReal, 3, 3>& ParticleHessian)
+			GSMainConstraint->StaticConstraintResidualAndHessian()[StaticIndex1] = [this](const FSolverParticlesRange& Particles, const int32 ConstraintIndex, const int32 ConstraintIndexLocal, const FSolverReal Dt, TVec3<FSolverReal>& ParticleResidual, Chaos::PMatrix<FSolverReal, 3, 3>& ParticleHessian)
 				{
 					this->GSWeakConstraints->AddWCResidual(Particles, ConstraintIndex, ConstraintIndexLocal, Dt, ParticleResidual, ParticleHessian);
 				};
@@ -1790,12 +1791,13 @@ namespace Chaos::Softs
 
 		if (GSVolumeConstraints->NumConstraints())
 		{
-			TArray<TArray<int32>> StaticIncidentElements, StaticIncidentElementsLocal;
-			const TArray<TArray<int32>> StaticConstraints = GSVolumeConstraints->GetStaticConstraintArrays(StaticIncidentElements, StaticIncidentElementsLocal);
-			GSMainConstraint->AddStaticConstraints(StaticConstraints, StaticIncidentElements, StaticIncidentElementsLocal);
+			const TArray<TArray<int32>>* StaticIncidentElements = nullptr;
+			const TArray<TArray<int32>>* StaticIncidentElementsLocal = nullptr;
+			const TArray<TArray<int32>>& StaticConstraints = GSVolumeConstraints->GetStaticConstraintArrays(StaticIncidentElements, StaticIncidentElementsLocal);
+			GSMainConstraint->AddStaticConstraints(StaticConstraints, *StaticIncidentElements, *StaticIncidentElementsLocal);
 
 			const int32 StaticIndex1 = GSMainConstraint->AddStaticConstraintResidualAndHessianRange(1);
-			GSMainConstraint->StaticConstraintResidualAndHessian()[StaticIndex1] = [this](const FSolverParticles& Particles, const int32 ConstraintIndex, const int32 ConstraintIndexLocal, const FSolverReal Dt, TVec3<FSolverReal>& ParticleResidual, Chaos::PMatrix<FSolverReal, 3, 3>& ParticleHessian)
+			GSMainConstraint->StaticConstraintResidualAndHessian()[StaticIndex1] = [this](const FSolverParticlesRange& Particles, const int32 ConstraintIndex, const int32 ConstraintIndexLocal, const FSolverReal Dt, TVec3<FSolverReal>& ParticleResidual, Chaos::PMatrix<FSolverReal, 3, 3>& ParticleHessian)
 				{
 					this->GSVolumeConstraints->AddResidualAndHessian(
 						Evolution->Particles(),
@@ -1818,7 +1820,7 @@ namespace Chaos::Softs
 		if (Property.bEnableDynamicSprings)
 		{
 			int32 DynamicIndex = GSMainConstraint->AddDynamicConstraintResidualAndHessianRange(1);
-			GSMainConstraint->DynamicConstraintResidualAndHessian()[DynamicIndex] = [this](const FSolverParticles& Particles, const int32 ConstraintIndex, const int32 ConstraintIndexLocal, const FSolverReal Dt, TVec3<FSolverReal>& ParticleResidual, Chaos::PMatrix<FSolverReal, 3, 3>& ParticleHessian)
+			GSMainConstraint->DynamicConstraintResidualAndHessian()[DynamicIndex] = [this](const FSolverParticlesRange& Particles, const int32 ConstraintIndex, const int32 ConstraintIndexLocal, const FSolverReal Dt, TVec3<FSolverReal>& ParticleResidual, Chaos::PMatrix<FSolverReal, 3, 3>& ParticleHessian)
 			{
 				this->GSDynamicWeakConstraints->AddWCResidual(Particles, ConstraintIndex, ConstraintIndexLocal, Dt, ParticleResidual, ParticleHessian);
 			};
@@ -1839,10 +1841,11 @@ namespace Chaos::Softs
 					this->GSDynamicWeakConstraints->Init(InParticles, Dt);
 					if (this->bDynamicConstraintIsUpdated)
 					{
-						TArray<TArray<int32>> WCDynamicIncidentElements,WCDynamicIncidentElementsLocal;
+						const TArray<TArray<int32>>* WCDynamicIncidentElements = nullptr;
+						const TArray<TArray<int32>>* WCDynamicIncidentElementsLocal = nullptr;
 						const TArray<TArray<int32>>& DynamicConstraints = GSDynamicWeakConstraints->GetStaticConstraintArrays(WCDynamicIncidentElements, WCDynamicIncidentElementsLocal);
 						GSMainConstraint->ResetDynamicConstraints();
-						GSMainConstraint->AddDynamicConstraints(DynamicConstraints, WCDynamicIncidentElements, WCDynamicIncidentElementsLocal, true);
+						GSMainConstraint->AddDynamicConstraints(DynamicConstraints, *WCDynamicIncidentElements, *WCDynamicIncidentElementsLocal, true);
 						this->GSMainConstraint->InitDynamicColor(InParticles);
 					}
 				};
@@ -1851,9 +1854,9 @@ namespace Chaos::Softs
 		if (Property.bDoSpringCollision)
 		{
 			int32 TransientIndex = GSMainConstraint->AddTransientConstraintResidualAndHessianRange(1);
-			GSMainConstraint->TransientConstraintResidualAndHessian()[TransientIndex] = [this](const FSolverParticles& Particles, const int32 ConstraintIndex, const int32 ConstraintIndexLocal, const FSolverReal Dt, TVec3<FSolverReal>& ParticleResidual, Chaos::PMatrix<FSolverReal, 3, 3>& ParticleHessian)
+			GSMainConstraint->TransientConstraintResidualAndHessian()[TransientIndex] = [this](const FSolverParticlesRange& Particles, const int32 ConstraintIndex, const int32 ConstraintIndexLocal, const FSolverReal Dt, TVec3<FSolverReal>& ParticleResidual, Chaos::PMatrix<FSolverReal, 3, 3>& ParticleHessian)
 				{
-					this->GSWeakConstraints->AddWCResidual(Particles, ConstraintIndex + this->GSWeakConstraints->InitialWCSize, ConstraintIndexLocal, Dt, ParticleResidual, ParticleHessian);
+					this->GSWeakConstraints->AddWCResidual(Particles, ConstraintIndex + this->GSWeakConstraints->GetInitialWCSize(), ConstraintIndexLocal, Dt, ParticleResidual, ParticleHessian);
 				};
 
 			if (!Property.bEnablePositionTargets)
@@ -1886,7 +1889,7 @@ namespace Chaos::Softs
 		}
 		if (Property.bDoSphereRepulsion)
 		{
-			GSSphereRepulsionConstraints.Reset(new FGaussSeidelSphereRepulsionConstraints<FSolverReal, FSolverParticles>(Property.SphereRepulsionRadius, Property.SphereRepulsionStiffness, Evolution->Particles(), GDeformableXPBDWeakConstraintParams));
+			GSSphereRepulsionConstraints.Reset(new FGaussSeidelParticleSphereRepulsionConstraints(Property.SphereRepulsionRadius, Property.SphereRepulsionStiffness, Evolution->Particles(), GDeformableXPBDWeakConstraintParams));
 			int32 InitIndex = Evolution->AddConstraintInitRange(1, true);
 			
 			Evolution->ConstraintInits()[InitIndex] 
@@ -1902,20 +1905,10 @@ namespace Chaos::Softs
 
 			int32 TransientIndex = GSMainConstraint->AddTransientConstraintResidualAndHessianRange(1);
 			GSMainConstraint->TransientConstraintResidualAndHessian()[TransientIndex] =
-				[this](const FSolverParticles& Particles, const int32 ConstraintIndex, const int32 ConstraintIndexLocal, const FSolverReal Dt, TVec3<FSolverReal>& ParticleResidual, Chaos::PMatrix<FSolverReal, 3, 3>& ParticleHessian)
+				[this](const FSolverParticlesRange& Particles, const int32 ConstraintIndex, const int32 ConstraintIndexLocal, const FSolverReal Dt, TVec3<FSolverReal>& ParticleResidual, Chaos::PMatrix<FSolverReal, 3, 3>& ParticleHessian)
 				{
 					this->GSSphereRepulsionConstraints->AddSphereRepulsionResidualAndHessian(Particles, ConstraintIndex, ConstraintIndexLocal, Dt, ParticleResidual, ParticleHessian);
 				};
-
-			if (!Property.bEnablePositionTargets)
-			{
-				int32 PerNodeIndex = GSMainConstraint->AddPerNodeHessianRange(1);
-				GSMainConstraint->PerNodeHessian()[PerNodeIndex] = 
-					[this](const int32 p, const FSolverReal Dt, Chaos::PMatrix<FSolverReal, 3, 3>& ParticleHessian)
-					{
-						this->GSSphereRepulsionConstraints->AddSphereRepulsionHessian(p, Dt, ParticleHessian);
-					};
-			}
 		}
 		if (Property.bEnableGravity && Property.bDoQuasistatics) // Quasistatic PBD evolution does not apply gravity, add here
 		{
@@ -2041,11 +2034,11 @@ namespace Chaos::Softs
 		MuscleIndexOffset.Empty();
 		AllUnconstrainedSurfaceElementsCorotatedCod.Reset(new TArray<Chaos::TVec3<int32>>());
 		AllUnconstrainedSurfaceElementsSkin.Reset(new TArray<Chaos::TVec3<int32>>());
-		GSWeakConstraints.Reset(new FGaussSeidelWeakConstraints<FSolverReal, FSolverParticles>({}, {}, {}, {}, {}, GDeformableXPBDWeakConstraintParams));
-		GSDynamicWeakConstraints.Reset(new FGaussSeidelDynamicWeakConstraints<FSolverReal, FSolverParticles>(GDeformableXPBDWeakConstraintParams));
-		GSSphereRepulsionConstraints.Reset(new FGaussSeidelSphereRepulsionConstraints<FSolverReal, FSolverParticles>(Property.SphereRepulsionRadius, Property.SphereRepulsionStiffness, Evolution->Particles(), GDeformableXPBDWeakConstraintParams));
-		GSVolumeConstraints.Reset(new FGaussSeidelUnilateralTetConstraints<Softs::FSolverReal, Softs::FSolverParticles>(Evolution->Particles(), {}, {}));
-		MuscleActivationConstraints.Reset(new FMuscleActivationConstraints<FSolverReal, FSolverParticles>());
+		GSWeakConstraints.Reset(new FGaussSeidelSpringConstraints({}, {}, {}, {}, {}, {}, {}, GDeformableXPBDWeakConstraintParams));
+		GSDynamicWeakConstraints.Reset(new FGaussSeidelDynamicSpringConstraints(GDeformableXPBDWeakConstraintParams));
+		GSSphereRepulsionConstraints.Reset(new FGaussSeidelParticleSphereRepulsionConstraints(Property.SphereRepulsionRadius, Property.SphereRepulsionStiffness, Evolution->Particles(), GDeformableXPBDWeakConstraintParams));
+		GSVolumeConstraints.Reset(new FGaussSeidelUnilateralVolumeConstraints(Evolution->Particles(), {}, {}));
+		MuscleActivationConstraints.Reset(new FMuscleActivationTetrahedralConstraints());
 	}
 
 	void FDeformableSolver::RemoveSimulationObjects()
@@ -2540,7 +2533,7 @@ namespace Chaos::Softs
 				});
 			for (int32 i = 0; i < FMath::Min(GDeformableXPBDCorotatedParams.NumLogExtremeParticle, DistIndices.Num()); ++i)
 			{
-				UE_LOG(LogChaosDeformableSolver, Warning, TEXT("Particle index %d has average deformation ratio %f"), DistIndices[i], DistRatio[DistIndices[i]]);
+				UE_LOGF(LogChaosDeformableSolver, Warning, "Particle index %d has average deformation ratio %f", DistIndices[i], DistRatio[DistIndices[i]]);
 			}
 		}
 #endif
@@ -2560,9 +2553,9 @@ namespace Chaos::Softs
 				file.Append(TEXT("/DebugOutput/DtLog.txt"));
 				if (Frame == 0)
 				{
-					FFileHelper::SaveStringToFile(FString(TEXT("DeltaTime\r\n")), *file);
+					FFileHelper::SaveStringToFile(FString("DeltaTime\r\n"), *file);
 				}
-				FFileHelper::SaveStringToFile((FString::SanitizeFloat(DeltaTime) + FString(TEXT("\r\n"))), *file, FFileHelper::EEncodingOptions::AutoDetect, &IFileManager::Get(), EFileWrite::FILEWRITE_Append);
+				FFileHelper::SaveStringToFile((FString::SanitizeFloat(DeltaTime) + FString("\r\n")), *file, FFileHelper::EEncodingOptions::AutoDetect, &IFileManager::Get(), EFileWrite::FILEWRITE_Append);
 			}
 		}
 	}
@@ -2579,28 +2572,28 @@ namespace Chaos::Softs
 
 		// We will use this FileManager to deal with the file.
 		IPlatformFile& FileManager = FPlatformFileManager::Get().GetPlatformFile();
-		FFileHelper::SaveStringToFile(FString(TEXT("PGEOMETRY V5\r\n")), *file);
-		FString HeaderInfo = FString(TEXT("NPoints ")) + FString::FromInt(Np) + FString(TEXT(" NPrims ")) + FString::FromInt(NPrims) + FString(TEXT("\r\n"));
-		FString MoreHeader = FString(TEXT("NPointGroups 0 NPrimGroups 0\r\nNPointAttrib 0 NVertexAttrib 0 NPrimAttrib 0 NAttrib 0\r\n"));
+		FFileHelper::SaveStringToFile(FString("PGEOMETRY V5\r\n"), *file);
+		FString HeaderInfo = FString("NPoints ") + FString::FromInt(Np) + FString(" NPrims ") + FString::FromInt(NPrims) + FString("\r\n");
+		FString MoreHeader = FString("NPointGroups 0 NPrimGroups 0\r\nNPointAttrib 0 NVertexAttrib 0 NPrimAttrib 0 NAttrib 0\r\n");
 
 		FFileHelper::SaveStringToFile(HeaderInfo, *file, FFileHelper::EEncodingOptions::AutoDetect, &IFileManager::Get(), EFileWrite::FILEWRITE_Append);
 		FFileHelper::SaveStringToFile(MoreHeader, *file, FFileHelper::EEncodingOptions::AutoDetect, &IFileManager::Get(), EFileWrite::FILEWRITE_Append);
 
 		for (int32 i = 0; i < Np; i++) {
 
-			FString ParticleInfo = FString::SanitizeFloat(Particles.GetX(i)[0]) + FString(TEXT(" ")) + FString::SanitizeFloat(Particles.GetX(i)[1]) + FString(TEXT(" ")) + FString::SanitizeFloat(Particles.GetX(i)[2]) + FString(TEXT(" ")) + FString::FromInt(1) + FString(TEXT("\r\n"));
+			FString ParticleInfo = FString::SanitizeFloat(Particles.GetX(i)[0]) + FString(" ") + FString::SanitizeFloat(Particles.GetX(i)[1]) + FString(" ") + FString::SanitizeFloat(Particles.GetX(i)[2]) + FString(" ") + FString::FromInt(1) + FString("\r\n");
 			FFileHelper::SaveStringToFile(ParticleInfo, *file, FFileHelper::EEncodingOptions::AutoDetect, &IFileManager::Get(), EFileWrite::FILEWRITE_Append);
 
 		}
 
 		for (int32 i = 0; i < Mesh.Num(); i++) {
 			//outstream << "Poly 3 < ";
-			FString ElementToWrite = FString(TEXT("Poly 3 < ")) + FString::FromInt(Mesh[i][0]) + FString(TEXT(" ")) + FString::FromInt(Mesh[i][1]) + FString(TEXT(" ")) + FString::FromInt(Mesh[i][2]) + FString(TEXT("\r\n"));
+			FString ElementToWrite = FString("Poly 3 < ") + FString::FromInt(Mesh[i][0]) + FString(" ") + FString::FromInt(Mesh[i][1]) + FString(" ") + FString::FromInt(Mesh[i][2]) + FString("\r\n");
 			FFileHelper::SaveStringToFile(ElementToWrite, *file, FFileHelper::EEncodingOptions::AutoDetect, &IFileManager::Get(), EFileWrite::FILEWRITE_Append);
 		}
 
-		FFileHelper::SaveStringToFile(FString(TEXT("beginExtra\n")), *file, FFileHelper::EEncodingOptions::AutoDetect, &IFileManager::Get(), EFileWrite::FILEWRITE_Append);
-		FFileHelper::SaveStringToFile(FString(TEXT("endExtra\n")), *file, FFileHelper::EEncodingOptions::AutoDetect, &IFileManager::Get(), EFileWrite::FILEWRITE_Append);
+		FFileHelper::SaveStringToFile(FString("beginExtra\n"), *file, FFileHelper::EEncodingOptions::AutoDetect, &IFileManager::Get(), EFileWrite::FILEWRITE_Append);
+		FFileHelper::SaveStringToFile(FString("endExtra\n"), *file, FFileHelper::EEncodingOptions::AutoDetect, &IFileManager::Get(), EFileWrite::FILEWRITE_Append);
 
 	}
 

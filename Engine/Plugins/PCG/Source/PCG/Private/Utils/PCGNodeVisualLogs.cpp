@@ -26,7 +26,7 @@ void FPCGNodeVisualLogs::Log(const FPCGStack& InPCGStack, ELogVerbosity::Type In
 	bool bAdded = false;
 
 	{
-		FWriteScopeLock ScopedWriteLock(LogsLock);
+		PCG::TUniqueScopeLock WriteLock(LogsLock);
 
 		FPCGPerNodeVisualLogs& NodeLogs = StackToLogs.FindOrAdd(InPCGStack);
 
@@ -81,7 +81,7 @@ void FPCGNodeVisualLogs::Log(const FPCGStack& InPCGStack, ELogVerbosity::Type In
 
 bool FPCGNodeVisualLogs::HasLogs(const FPCGStack& InPCGStack) const
 {
-	FReadScopeLock ScopedReadLock(LogsLock);
+	PCG::TSharedScopeLock ReadLock(LogsLock);
 
 	for (const TPair<FPCGStack, FPCGPerNodeVisualLogs>& Entry : StackToLogs)
 	{
@@ -98,7 +98,7 @@ bool FPCGNodeVisualLogs::HasLogs(const FPCGStack& InPCGStack, ELogVerbosity::Typ
 {
 	OutMinVerbosity = ELogVerbosity::All;
 	
-	FReadScopeLock ScopedReadLock(LogsLock);
+	PCG::TSharedScopeLock ReadLock(LogsLock);
 
 	for (const TPair<FPCGStack, FPCGPerNodeVisualLogs>& Entry : StackToLogs)
 	{
@@ -116,7 +116,7 @@ bool FPCGNodeVisualLogs::HasLogs(const FPCGStack& InPCGStack, ELogVerbosity::Typ
 
 bool FPCGNodeVisualLogs::HasLogsOfVerbosity(const FPCGStack& InPCGStack, ELogVerbosity::Type InVerbosity) const
 {
-	FReadScopeLock ScopedReadLock(LogsLock);
+	PCG::TSharedScopeLock ReadLock(LogsLock);
 
 	for (const TPair<FPCGStack, FPCGPerNodeVisualLogs>& Entry : StackToLogs)
 	{
@@ -147,7 +147,7 @@ FPCGPerNodeVisualLogs FPCGNodeVisualLogs::GetLogs(const FPCGStack& InPCGStack) c
 
 void FPCGNodeVisualLogs::ForAllMatchingLogs(const FPCGStack& InPCGStack, TFunctionRef<bool(const FPCGStack&, const FPCGPerNodeVisualLogs&)> InFunc) const
 {
-	FReadScopeLock ScopedReadLock(LogsLock);
+	PCG::TSharedScopeLock ReadLock(LogsLock);
 	for (const TPair<FPCGStack, FPCGPerNodeVisualLogs>& Entry : StackToLogs)
 	{
 		if (Entry.Key.BeginsWith(InPCGStack))
@@ -165,7 +165,7 @@ void FPCGNodeVisualLogs::GetLogsAndSources(const UPCGNode* InNode, FPCGPerNodeVi
 	OutLogs.Reset();
 	OutExecutionSources.Reset();
 
-	FReadScopeLock ScopedReadLock(LogsLock);
+	PCG::TSharedScopeLock ReadLock(LogsLock);
 	for (const TPair<FPCGStack, FPCGPerNodeVisualLogs>& Entry : StackToLogs)
 	{
 		const FPCGStack& Stack = Entry.Key;
@@ -281,7 +281,7 @@ void FPCGNodeVisualLogs::ClearLogs(const FPCGStack& InPCGStack)
 
 	{
 		FGCScopeGuard Guard;
-		FWriteScopeLock ScopedWriteLock(LogsLock);
+		PCG::TUniqueScopeLock WriteLock(LogsLock);
 
 		TArray<FPCGStack> StacksToRemove;
 		for (const TPair<FPCGStack, FPCGPerNodeVisualLogs>& Entry : StackToLogs)
@@ -293,7 +293,7 @@ void FPCGNodeVisualLogs::ClearLogs(const FPCGStack& InPCGStack)
 			{
 				if (!bSourceValid)
 				{
-					UE_LOG(LogPCG, Verbose, TEXT("Cleared out logs for null source."));
+					UE_LOGF(LogPCG, Verbose, "Cleared out logs for null source.");
 				}
 
 				StacksToRemove.Add(Entry.Key);

@@ -5,8 +5,7 @@
 #include "TraitCore/ExecutionContext.h"
 #include "TraitCore/NodeInstance.h"
 #include "Graph/AnimNextGraphInstance.h"
-
-#include UE_INLINE_GENERATED_CPP_BY_NAME(SubGraphHost)
+#include "Module/AnimNextModuleInstance.h"
 
 namespace UE::UAF
 {
@@ -27,17 +26,8 @@ namespace UE::UAF
 	{
 		FTrait::FInstanceData::Construct(Context, Binding);
 
-		IGarbageCollection::RegisterWithGC(Context, Binding);
-
 		const FSharedData* SharedData = Binding.GetSharedData<FSharedData>();
 		ReferencePoseChildPtr = Context.AllocateNodeInstance(Binding, SharedData->ReferencePoseChild);
-	}
-
-	void FSubGraphHostTrait::FInstanceData::Destruct(const FExecutionContext& Context, const FTraitBinding& Binding)
-	{
-		FTrait::FInstanceData::Destruct(Context, Binding);
-
-		IGarbageCollection::UnregisterWithGC(Context, Binding);
 	}
 
 	uint32 FSubGraphHostTrait::GetNumChildren(const FExecutionContext& Context, const TTraitBinding<IHierarchy>& Binding) const
@@ -71,7 +61,7 @@ namespace UE::UAF
 
 		const bool bHasActiveSubGraph = InstanceData->CurrentlyActiveSubGraphIndex != INDEX_NONE;
 
-		TObjectPtr<const UAnimNextAnimationGraph> CurrentActiveAnimationGraph;
+		TObjectPtr<const UUAFAnimGraph> CurrentActiveAnimationGraph;
 		FName CurrentActiveEntryPoint = NAME_None;
 		if (bHasActiveSubGraph)
 		{
@@ -82,7 +72,7 @@ namespace UE::UAF
 			SubGraphSlot.bWasRelevant = true;
 		}
 
-		const TObjectPtr<const UAnimNextAnimationGraph> DesiredAnimationGraph = SharedData->GetAnimationGraph(Binding);
+		const TObjectPtr<const UUAFAnimGraph> DesiredAnimationGraph = SharedData->GetAnimationGraph(Binding);
 		const FName EntryPoint = SharedData->GetEntryPoint(Binding);
 
 		// Check for re-entrancy and early-out if we are linking back to the current instance or one of its parents
@@ -226,9 +216,8 @@ namespace UE::UAF
 				FAnimNextGraphInstance& Owner = Binding.GetTraitPtr().GetNodeInstance()->GetOwner();
 				SubGraphEntry.GraphInstance = SubGraphEntry.AnimationGraph->AllocateInstance(
 					{
-						.ModuleInstance = Owner.GetModuleInstance(),
-						.ParentContext = &Context,
-						.ParentGraphInstance = &Binding.GetTraitPtr().GetNodeInstance()->GetOwner(),
+						.SystemReference = Owner.GetModuleInstance()->GetReference(),
+						.ParentGraphInstance = Owner.AsShared(),
 						.EntryPoint = SubGraphEntry.EntryPoint
 					});
 			}

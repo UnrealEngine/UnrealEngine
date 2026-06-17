@@ -23,6 +23,7 @@ namespace UE::Mass::Debug
 {
 	const FName TraitFailedValidation(TEXT("TraitFailedValidation"));
 	const FName TraitIgnored(TEXT("TraitIgnored"));
+	const FName TraitOverridden(TEXT("TraitOverridden"));
 
 	static bool bReportDuplicatedFragmentsAsWarnings = false;
 	// anonymous namespace to force CVars's uniqueness - we use the same name in many places, sometimes withing same namespaces
@@ -112,11 +113,16 @@ bool FMassEntityTemplateBuildContext::BuildFromTraits(TConstArrayView<UMassEntit
 	ensureMsgf(bBuildInProgress == false, TEXT("Unexpected occurrence - it suggests FMassEntityTemplateBuildContext::BuildFromTraits "
 		"has been called as a consequence of some UMassEntityTraitBase::BuildTemplate call. Check the callstack."));
 
+	const EProcessorExecutionFlags WorldProcessingFlags = World.IsGameWorld()
+		? UE::Mass::Utils::DetermineProcessorExecutionFlags(&World)
+		: EProcessorExecutionFlags::All;
+
 	bBuildInProgress = true;
 	for (const UMassEntityTraitBase* Trait : Traits)
 	{
 		check(Trait);
-		if (SetTraitBeingProcessed(Trait))
+		if (static_cast<bool>(Trait->ValidTargetConfig & WorldProcessingFlags)
+			&& SetTraitBeingProcessed(Trait))
 		{
 			Trait->BuildTemplate(*this, World);
 		}
@@ -126,7 +132,7 @@ bool FMassEntityTemplateBuildContext::BuildFromTraits(TConstArrayView<UMassEntit
 	for (FRemovedType& Removed : RemovedTypes)
 	{
 		check(Removed.TypeRemoved);
-		TemplateData.RemoveTag(*CastChecked<UScriptStruct>(Removed.TypeRemoved));
+		TemplateData.RemoveTag(CastChecked<UScriptStruct>(Removed.TypeRemoved));
 	}
 
 	bBuildInProgress = false;
@@ -146,7 +152,7 @@ bool FMassEntityTemplateBuildContext::SetTraitBeingProcessed(const UMassEntityTr
 		return true;
 	}
 
-	UE_LOG(LogMass, Warning, TEXT("Attempting to add %s to FMassEntityTemplateBuildContext while this or another instance of the trait class has already been added.")
+	UE_LOGF(LogMass, Warning, "Attempting to add %ls to FMassEntityTemplateBuildContext while this or another instance of the trait class has already been added."
 		, *GetNameSafe(Trait));
 
 	IgnoredTraits.Add(Trait);
@@ -163,6 +169,7 @@ bool FMassEntityTemplateBuildContext::ValidateBuildContext(const UWorld& World)
 
 	int32 ErrorCount = 0;
 	int32 WarningCount = 0;
+	int32 InfosCount = 0;
 
 	// Doing the trait-specific validation first since it can add required elements to the build context
 	for (FTraitData& TraitData : TraitsData)
@@ -192,8 +199,8 @@ bool FMassEntityTemplateBuildContext::ValidateBuildContext(const UWorld& World)
 				if (UE::Mass::Debug::bReportDuplicatedFragmentsAsWarnings)
 				{
 					// we report this only if it wasn't added twice by the same trait, the one we're processing right now
-					UE_CLOG(SourceTrait != TraitData.Trait
-						, LogMass, Warning, TEXT("%s: Fragment %s already added by %s. Check the entity config for conflicting traits")
+					UE_CLOGF(SourceTrait != TraitData.Trait
+						, LogMass, Warning, "%ls: Fragment %ls already added by %ls. Check the entity config for conflicting traits"
 						, *GetNameSafe(TraitData.Trait), *GetNameSafe(TypeAdded), *SourceTrait->GetName());
 					++WarningCount;
 				}
@@ -226,7 +233,7 @@ bool FMassEntityTemplateBuildContext::ValidateBuildContext(const UWorld& World)
 		{
 			if (TypesAlreadyAdded.Contains(TypeRequired) == false)
 			{
-				UE_LOG(LogMass, Error, TEXT("%s: Missing required element of type %s")
+				UE_LOGF(LogMass, Error, "%ls: Missing required element of type %ls"
 					, *GetNameSafe(TraitData.Trait), *GetNameSafe(TypeRequired));
 				++ErrorCount;
 				IF_MESSAGES(
@@ -252,6 +259,14 @@ bool FMassEntityTemplateBuildContext::ValidateBuildContext(const UWorld& World)
 		);
 		++WarningCount;
 	}
+
+	for (const UMassEntityTraitBase* Trait : OverriddenTraits)
+	{
+		IF_MESSAGES(
+			FMassDebugger::DebugEvent(UE::Mass::Debug::TraitOverridden, FConstStructView::Make(FMassGenericDebugEvent{Trait}));
+		);
+		++InfosCount;
+	}
 	
 	// @todo add dependencies on trait classes? might be hard if traits are unrelated, like requiring UMassLODCollectorTrait 
 	// or UMassDistanceLODCollectorTrait - both supply alternative implementations of a given functionality, but are unrelated.
@@ -259,10 +274,10 @@ bool FMassEntityTemplateBuildContext::ValidateBuildContext(const UWorld& World)
 	// not worth it since we don't even have a use case for it right now.
 
 #if WITH_UNREAL_DEVELOPER_TOOLS && WITH_EDITOR
-	if (GEditor && (ErrorCount || WarningCount))
+	if (GEditor && (ErrorCount || WarningCount || InfosCount))
 	{
 		FMassEditorNotification Notification;
-		Notification.Message = FText::FormatOrdered(LOCTEXT("TraitResult", "Mass Entity Template validation:\n{0} errors and {1} warnings found"), ErrorCount, WarningCount);
+		Notification.Message = FText::FormatOrdered(LOCTEXT("TraitResult", "Mass Entity Template validation:\n{0} errors and {1} warnings found. {2} notes."), ErrorCount, WarningCount, InfosCount);
 		Notification.Severity = ErrorCount ? EMessageSeverity::Error : EMessageSeverity::Warning;
 		Notification.bIncludeSeeOutputLogForDetails = true;
 		Notification.Show();

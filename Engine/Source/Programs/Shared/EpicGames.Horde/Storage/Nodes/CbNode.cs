@@ -2,7 +2,6 @@
 
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using EpicGames.Core;
 using EpicGames.Serialization;
 
@@ -48,8 +47,8 @@ namespace EpicGames.Horde.Storage.Nodes
 		/// <inheritdoc/>
 		public override CbNode Read(IBlobReader reader, BlobSerializerOptions options)
 		{
-			CbObject obj = new CbObject(reader.GetMemory().ToArray());
-			return new CbNode(obj, reader.Imports.ToArray());
+			CbObject obj = new(reader.GetMemory().ToArray());
+			return new CbNode(obj, [.. reader.Imports]);
 		}
 
 		/// <inheritdoc/>

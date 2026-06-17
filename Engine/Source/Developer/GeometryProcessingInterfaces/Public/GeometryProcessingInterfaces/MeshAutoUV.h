@@ -17,7 +17,7 @@
 class IGeometryProcessing_MeshAutoUV : public IModularFeature
 {
 public:
-	virtual ~IGeometryProcessing_MeshAutoUV() {}
+	virtual ~IGeometryProcessing_MeshAutoUV() = default;
 
 	enum class EAutoUVMethod : uint8
 	{

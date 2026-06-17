@@ -9,6 +9,7 @@
 #include "VisualizeTexture.h"
 #include "ProfilingDebugging/CsvProfiler.h"
 #include "Async/ParallelFor.h"
+#include "RenderTracing.h"
 
 struct FParallelPassSet : public FRHICommandListImmediate::FQueuedCommandList
 {
@@ -110,7 +111,12 @@ void EnumerateTextureAccess(FRDGParameterStruct PassParameters, ERDGPassFlags Pa
 		case UBMT_RDG_TEXTURE:
 			if (FRDGTextureRef Texture = Parameter.GetAsTexture())
 			{
-				AccessFunction(nullptr, Texture, SRVAccess, NoneFlags, Texture->GetSubresourceRangeSRV());
+				ERHIAccess CurrentSRVAccess = SRVAccess;
+				if (GRHIGlobals.SupportsDedicatedSRVGraphicsNonPixelAccess)
+				{
+					EnumRemoveFlags(CurrentSRVAccess, ERHIAccess::SRVGraphicsNonPixel);
+				}
+				AccessFunction(nullptr, Texture, CurrentSRVAccess, NoneFlags, Texture->GetSubresourceRangeSRV());
 			}
 		break;
 		case UBMT_RDG_TEXTURE_ACCESS:
@@ -132,15 +138,20 @@ void EnumerateTextureAccess(FRDGParameterStruct PassParameters, ERDGPassFlags Pa
 		}
 		break;
 		case UBMT_RDG_TEXTURE_SRV:
-		case UBMT_RDG_TEXTURE_NON_PIXEL_SRV:
 			if (FRDGTextureSRVRef SRV = Parameter.GetAsTextureSRV())
 			{
 				ERHIAccess CurrentSRVAccess = SRVAccess;
-				if (Parameter.GetType() == UBMT_RDG_TEXTURE_NON_PIXEL_SRV)
+				if (GRHIGlobals.SupportsDedicatedSRVGraphicsNonPixelAccess)
 				{
-					EnumRemoveFlags(CurrentSRVAccess, ERHIAccess::SRVGraphicsPixel);
+					EnumRemoveFlags(CurrentSRVAccess, ERHIAccess::SRVGraphicsNonPixel);
 				}
 				AccessFunction(SRV, SRV->GetParent(), CurrentSRVAccess, NoneFlags, SRV->GetSubresourceRange());
+			}
+		break;
+		case UBMT_RDG_TEXTURE_NON_PIXEL_SRV:
+			if (FRDGTextureSRVRef SRV = Parameter.GetAsTextureSRV())
+			{
+				AccessFunction(SRV, SRV->GetParent(), SRVAccess, NoneFlags, SRV->GetSubresourceRange());
 			}
 		break;
 		case UBMT_RDG_TEXTURE_UAV:
@@ -626,10 +637,10 @@ FRDGBuilder::FRDGBuilder(FRHICommandListImmediate& InRHICmdList, FRDGEventName I
 
 #if RDG_ENABLE_DEBUG
 	UserValidation.SetParallelExecuteEnabled(ParallelExecute.TaskMode != ERDGPassTaskMode::Inline);
-	if (GRDGAllowRHIAccessAsync != bParallelExecuteAllowedAsync)
+	if (GRDGAllowRHIAccessAsync.load(std::memory_order_relaxed) != bParallelExecuteAllowedAsync)
 	{
 		WaitForAsyncExecuteTask();
-		GRDGAllowRHIAccessAsync = bParallelExecuteAllowedAsync;
+		GRDGAllowRHIAccessAsync.store(bParallelExecuteAllowedAsync, std::memory_order_relaxed);
 	}
 #endif
 }
@@ -869,9 +880,9 @@ FRHIUniformBuffer* FRDGBuilder::ConvertToExternalUniformBuffer(FRDGUniformBuffer
 		if (!UniformBuffer->GetRHIUnchecked())
 		{
 			// It's safe to reset the access to false because validation won't allow this call during execution.
-			IF_RDG_ENABLE_DEBUG(GRDGAllowRHIAccess = true);
+			IF_RDG_ENABLE_DEBUG(GRDGAllowRHIAccess.store(true, std::memory_order_relaxed));
 			UniformBuffer->InitRHI();
-			IF_RDG_ENABLE_DEBUG(GRDGAllowRHIAccess = false);
+			IF_RDG_ENABLE_DEBUG(GRDGAllowRHIAccess.store(false, std::memory_order_relaxed));
 		}
 	}
 	return UniformBuffer->GetRHIUnchecked();
@@ -1788,7 +1799,7 @@ void FRDGBuilder::Execute()
 	UE::Tasks::FTask CreateViewsTask;
 
 	IF_RDG_ENABLE_DEBUG(UserValidation.ValidateExecuteBegin());
-	IF_RDG_ENABLE_DEBUG(GRDGAllowRHIAccess = true);
+	IF_RDG_ENABLE_DEBUG(GRDGAllowRHIAccess.store(true, std::memory_order_relaxed));
 
 	FCollectResourceContext CollectResourceContext;
 
@@ -2025,7 +2036,7 @@ void FRDGBuilder::Execute()
 	EndFlushResourcesRHI();
 	WaitForParallelSetupTasks(ERDGSetupTaskWaitPoint::Execute);
 
-	IF_RDG_ENABLE_DEBUG(GRDGAllowRHIAccess = ParallelExecute.IsEnabled());
+	IF_RDG_ENABLE_DEBUG(GRDGAllowRHIAccess.store(ParallelExecute.IsEnabled(), std::memory_order_relaxed));
 	IF_RDG_ENABLE_TRACE(Trace.OutputGraphBegin());
 
 	bCompiling = false;
@@ -2150,8 +2161,7 @@ void FRDGBuilder::Execute()
 
 				if (GRDGDebugFlushGPU && !bSupportsAsyncCompute)
 				{
-					RHICmdList.SubmitCommandsAndFlushGPU();
-					RHICmdList.BlockUntilGPUIdle();
+					RHICmdList.SubmitAndBlockUntilGPUIdle();
 				}
 			}
 		}
@@ -2210,7 +2220,7 @@ void FRDGBuilder::Execute()
 	IF_RDG_ENABLE_TRACE(Trace.OutputGraphEnd(*this));
 
 	IF_RDG_ENABLE_DEBUG(UserValidation.ValidateExecuteEnd());
-	IF_RDG_ENABLE_DEBUG(GRDGAllowRHIAccess = false);
+	IF_RDG_ENABLE_DEBUG(GRDGAllowRHIAccess.store(false, std::memory_order_relaxed));
 
 #if RDG_STATS
 	GRDGStatBufferCount += Buffers.Num();
@@ -3079,8 +3089,27 @@ void FRDGBuilder::SetupDispatchPassExecute()
 			IF_RDG_ENABLE_DEBUG(UserValidation.ValidateExecutePassBegin(DispatchPass));
 
 			FRDGDispatchPassBuilder DispatchPassBuilder(DispatchPass);
+
+			IF_RENDER_TRACING_ENABLED(RenderTracing::BeginExecuteDispatchPass(*DispatchPass));
+
 			DispatchPass->LaunchDispatchPassTasks(DispatchPassBuilder);
 			DispatchPassBuilder.Finish();
+
+			for (const UE::Tasks::FTask& Task : DispatchPassBuilder.Prerequisites)
+			{
+				if (ParallelExecute.TasksAsync)
+				{
+					ParallelExecute.TasksAsync->AddPrerequisites(Task);
+				}
+				else if (ParallelExecute.TasksAwait)
+				{
+					ParallelExecute.TasksAwait->AddPrerequisites(Task);
+				}
+				else
+				{
+					Task.Wait();
+				}
+			}
 
 			IF_RDG_ENABLE_DEBUG(UserValidation.ValidateExecutePassEnd(DispatchPass));
 		}
@@ -3481,6 +3510,8 @@ void FRDGBuilder::ExecutePassEpilogue(FRHIComputeCommandList& RHICmdListPass, FR
 
 void FRDGBuilder::ExecutePass(FRHIComputeCommandList& RHICmdListPass, FRDGPass* Pass)
 {
+	IF_RENDER_TRACING_ENABLED(RenderTracing::BeginExecuteRDGPass(*Pass, RHICmdListPass));
+
 	// Note that we must do this before doing anything with RHICmdListPass.
 	// For example, if this pass only executes on GPU 1 we want to avoid adding a
 	// 0-duration event for this pass on GPU 0's time line.
@@ -3492,6 +3523,8 @@ void FRDGBuilder::ExecutePass(FRHIComputeCommandList& RHICmdListPass, FRDGPass* 
 	Pass->Execute(RHICmdListPass);
 
 	ExecutePassEpilogue(RHICmdListPass, Pass);
+
+	IF_RENDER_TRACING_ENABLED(RenderTracing::EndExecuteRDGPass(*Pass));
 }
 
 void FRDGBuilder::ExecuteSerialPass(FRHIComputeCommandList& RHICmdListPass, FRDGPass* Pass)

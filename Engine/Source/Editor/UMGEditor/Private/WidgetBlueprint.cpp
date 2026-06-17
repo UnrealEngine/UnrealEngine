@@ -51,9 +51,6 @@
 
 #define LOCTEXT_NAMESPACE "UMG"
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-FWidgetBlueprintDelegates::FGetAssetTags FWidgetBlueprintDelegates::GetAssetTags;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS;
 FWidgetBlueprintDelegates::FGetAssetTagsWithContext FWidgetBlueprintDelegates::GetAssetTagsWithContext;
 
 FEditorPropertyPathSegment::FEditorPropertyPathSegment()
@@ -708,27 +705,18 @@ void UWidgetBlueprint::ReplaceDeprecatedNodes()
 void UWidgetBlueprint::PreSave(FObjectPreSaveContext ObjectSaveContext)
 {
 	Super::PreSave(ObjectSaveContext);
+
+	if (UWidgetBlueprintGeneratedClass* BPGC = Cast< UWidgetBlueprintGeneratedClass>(GeneratedClass))
+	{
+		FWidgetBlueprintCompilerContext::ClearGeneratedClassWidgetTree(BPGC, false);
+		FWidgetBlueprintCompilerContext::UpdateGeneratedClassWidgetTree(this, BPGC, BPGC->GetWidgetTreeArchetype(), nullptr);
+	}
 }
 
-void UWidgetBlueprint::GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const
-{
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-	Super::GetAssetRegistryTags(OutTags);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS;
-}
 
 void UWidgetBlueprint::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
 {
 	Super::GetAssetRegistryTags(Context);
-
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-	TArray<UObject::FAssetRegistryTag> DeprecatedFunctionTags;
-	FWidgetBlueprintDelegates::GetAssetTags.Broadcast(this, DeprecatedFunctionTags);
-	for (UObject::FAssetRegistryTag& Tag : DeprecatedFunctionTags)
-	{
-		Context.AddTag(MoveTemp(Tag));
-	}
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS;
 
 	// Add AvailableNamedSlots,  also available on generated class, to the WidgetBlueprint
 	if (const UWidgetBlueprintGeneratedClass* WidgetBPGeneratedClass = Cast<const UWidgetBlueprintGeneratedClass>(GeneratedClass))
@@ -790,9 +778,23 @@ EDataValidationResult UWidgetBlueprint::IsDataValid(FDataValidationContext& Cont
 {
 	EDataValidationResult Result = UBlueprint::IsDataValid(Context);
 
-	const bool bFoundLeak = DetectSlateWidgetLeaks(Context);
+	// Check for leaks
+	if (IsInGameThread())
+	{
+		if (DetectSlateWidgetLeaks(Context))
+		{
+			Result = CombineDataValidationResults(Result, EDataValidationResult::Invalid);
+		}
+	}
 
-	return bFoundLeak ? EDataValidationResult::Invalid : Result;
+	// Check the ui components
+	if (const UUIComponentWidgetBlueprintExtension* UIExtension =
+		UWidgetBlueprintExtension::GetExtension<UUIComponentWidgetBlueprintExtension>(this))
+	{
+		Result = CombineDataValidationResults(Result, UIExtension->ValidateComponents(Context));
+	}
+
+	return Result;
 }
 
 bool UWidgetBlueprint::DetectSlateWidgetLeaks(FDataValidationContext& Context) const
@@ -1503,7 +1505,15 @@ static bool HasLatentActions(UEdGraph* Graph)
 	return false;
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 void UWidgetBlueprint::UpdateTickabilityStats(bool& OutHasLatentActions, bool& OutHasAnimations, bool& OutClassRequiresNativeTick)
+{
+	bool bDummyFlag = false;
+	UpdateTickabilityStatsAndInputRegistration(OutHasLatentActions, OutHasAnimations, OutClassRequiresNativeTick, bDummyFlag);
+}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+void UWidgetBlueprint::UpdateTickabilityStatsAndInputRegistration(bool& OutHasLatentActions, bool& OutHasAnimations, bool& OutClassRequiresNativeTick, bool& OutClassRequiresInputReg)
 {
 	if (GeneratedClass && GeneratedClass->ClassConstructor)
 	{
@@ -1516,12 +1526,20 @@ void UWidgetBlueprint::UpdateTickabilityStats(bool& OutHasLatentActions, bool& O
 		bool bHasLatentActions = false;
 		bool bHasAnimations = false;
 		const bool bHasScriptImplementedTick = DefaultWidget->bHasScriptImplementedTick;
+		bool bParentsRequireInputReg = false;
 
 		for (UBlueprint* Blueprint : BlueprintParents)
 		{
 			UWidgetBlueprint* WidgetBP = Cast<UWidgetBlueprint>(Blueprint);
 			if (WidgetBP)
 			{
+				// Check this blueprint parent for if it requires input registration
+				UWidgetBlueprintGeneratedClass* GenClass = CastChecked<UWidgetBlueprintGeneratedClass>(WidgetBP->GeneratedClass);
+				if (const UUserWidget* WidgetBPCDO = GenClass->GetDefaultObject<UUserWidget>())
+				{
+					bParentsRequireInputReg |= WidgetBPCDO->bAutomaticallyRegisterInputOnConstruction;
+				}                           		                   	
+            	
 				bHasAnimations |= WidgetBP->Animations.Num() > 0;
 
 				if (!bHasLatentActions)
@@ -1533,8 +1551,7 @@ void UWidgetBlueprint::UpdateTickabilityStats(bool& OutHasLatentActions, bool& O
 					{
 						if (HasLatentActions(Graph))
 						{
-							bHasLatentActions = true;
-							break;
+							bHasLatentActions = true;						
 						}
 					}
 				}
@@ -1602,6 +1619,7 @@ void UWidgetBlueprint::UpdateTickabilityStats(bool& OutHasLatentActions, bool& O
 		OutHasLatentActions = bHasLatentActions;
 		OutHasAnimations = bHasAnimations;
 		OutClassRequiresNativeTick = bClassRequiresNativeTick;
+		OutClassRequiresInputReg = bParentsRequireInputReg;
 	}
 }
 

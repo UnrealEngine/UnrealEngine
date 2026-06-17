@@ -53,7 +53,7 @@ namespace ResonanceAudio {
 
 		bIsInitialized = true;
 
-		UE_LOG(LogResonanceAudio, Log, TEXT("Google Resonance Audio Spatialization is initialized."));
+		UE_LOGF(LogResonanceAudio, Log, "Google Resonance Audio Spatialization is initialized.");
 	}
 
 	bool FResonanceAudioSpatialization::IsSpatializationEffectInitialized() const
@@ -89,7 +89,7 @@ namespace ResonanceAudio {
 
 		if (SpatializationSettings[SourceId] == nullptr)
 		{
-			UE_LOG(LogResonanceAudio, Error, TEXT("No Spatialization Settings Preset added to the sound source! Please create a new preset or add an existing one."));
+			UE_LOGF(LogResonanceAudio, Error, "No Spatialization Settings Preset added to the sound source! Please create a new preset or add an existing one.");
 			return;
 		}
 
@@ -101,26 +101,26 @@ namespace ResonanceAudio {
 			{
 			case ERaQualityMode::STEREO_PANNING:
 				ResonanceRenderingMode = vraudio::RenderingMode::kStereoPanning;
-				UE_LOG(LogResonanceAudio, Verbose, TEXT("ResonanceAudioSpatializer::OnInitSource: STEREO_PANNING mode chosen."));
+				UE_LOGF(LogResonanceAudio, Verbose, "ResonanceAudioSpatializer::OnInitSource: STEREO_PANNING mode chosen.");
 				break;
 
 			case ERaQualityMode::BINAURAL_LOW:
 				ResonanceRenderingMode = vraudio::RenderingMode::kBinauralLowQuality;
-				UE_LOG(LogResonanceAudio, Verbose, TEXT("ResonanceAudioSpatializer::OnInitSource: BINAURAL_LOW mode chosen."));
+				UE_LOGF(LogResonanceAudio, Verbose, "ResonanceAudioSpatializer::OnInitSource: BINAURAL_LOW mode chosen.");
 				break;
 
 			case ERaQualityMode::BINAURAL_MEDIUM:
 				ResonanceRenderingMode = vraudio::RenderingMode::kBinauralMediumQuality;
-				UE_LOG(LogResonanceAudio, Verbose, TEXT("ResonanceAudioSpatializer::OnInitSource: BINAURAL_MEDIUM mode chosen."));
+				UE_LOGF(LogResonanceAudio, Verbose, "ResonanceAudioSpatializer::OnInitSource: BINAURAL_MEDIUM mode chosen.");
 				break;
 
 			case ERaQualityMode::BINAURAL_HIGH:
 				ResonanceRenderingMode = vraudio::RenderingMode::kBinauralHighQuality;
-				UE_LOG(LogResonanceAudio, Verbose, TEXT("ResonanceAudioSpatializer::OnInitSource: BINAURAL_HIGH mode chosen."));
+				UE_LOGF(LogResonanceAudio, Verbose, "ResonanceAudioSpatializer::OnInitSource: BINAURAL_HIGH mode chosen.");
 				break;
 
 			default:
-				UE_LOG(LogResonanceAudio, Error, TEXT("ResonanceAudioSpatializer::OnInitSource: Unknown quality mode!"));
+				UE_LOGF(LogResonanceAudio, Error, "ResonanceAudioSpatializer::OnInitSource: Unknown quality mode!");
 				break;
 			}
 		}
@@ -156,14 +156,14 @@ namespace ResonanceAudio {
 			ResonanceAudioApi->SetSourceDistanceModel(BinauralSource.Id, vraudio::DistanceRolloffModel::kNone, SCALE_FACTOR * SpatializationSettings[SourceId]->MinDistance, SCALE_FACTOR * SpatializationSettings[SourceId]->MaxDistance);
 			break;
 		default:
-			UE_LOG(LogResonanceAudio, Error, TEXT("ResonanceAudioSpatializer::OnInitSource: Undefined distance roll-off model!"));
+			UE_LOGF(LogResonanceAudio, Error, "ResonanceAudioSpatializer::OnInitSource: Undefined distance roll-off model!");
 			break;
 		}
 
 
 		if (ExtraResonanceLoggingCVar)
 		{
-			UE_LOG(LogResonanceAudio, Warning, TEXT("Source initialized (Our source ID: %i) (Binaural SourceId: %i)."), SourceId, BinauralSource.Id);
+			UE_LOGF(LogResonanceAudio, Warning, "Source initialized (Our source ID: %i) (Binaural SourceId: %i).", SourceId, BinauralSource.Id);
 		}
 	}
 
@@ -183,7 +183,7 @@ namespace ResonanceAudio {
 
 		if (ExtraResonanceLoggingCVar)
 		{
-			UE_LOG(LogResonanceAudio, Warning, TEXT("Destroying Source (Our Source ID: %i)(Binaural Source ID: %i)"), SourceId, BinauralSource.Id);
+			UE_LOGF(LogResonanceAudio, Warning, "Destroying Source (Our Source ID: %i)(Binaural Source ID: %i)", SourceId, BinauralSource.Id);
 		}
 	}
 
@@ -229,7 +229,7 @@ namespace ResonanceAudio {
 
 			if (ExtraResonanceLoggingCVar && (ResonanceAudioBuffersProcessecdCounter++ % NumBuffersBetweenLogs) == 0)
 			{
-				UE_LOG(LogResonanceAudio, Warning, TEXT("FResonanceAudioSpatialization::ProcessAudio() has been called %i times"), NumBuffersBetweenLogs);
+				UE_LOGF(LogResonanceAudio, Warning, "FResonanceAudioSpatialization::ProcessAudio() has been called %i times", NumBuffersBetweenLogs);
 			}
 		}
 	}

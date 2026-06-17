@@ -31,7 +31,7 @@ public:
 
 	}
 
-	virtual ~FObjectNameTableCellPresenter() {}
+	virtual ~FObjectNameTableCellPresenter() = default;
 
 	virtual TSharedRef< class SWidget > ConstructDisplayWidget() override
 	{

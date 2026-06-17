@@ -569,7 +569,9 @@ void SWindow::ConstructWindowInternals()
 	UpdateWindowContentVisibility();
 
 	// create window
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	if ((Type == EWindowType::Normal || Type == EWindowType::GameWindow) && !bHasOSWindowBorder && !bVirtualWindow)
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 		// create window content slot
 		MainWindowArea->AddSlot()
@@ -1407,20 +1409,25 @@ void SWindow::NotifyWindowBeingDestroyed()
 #if WITH_EDITOR
 	if(bIsModalWindow)
 	{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		FCoreDelegates::PostSlateModal.Broadcast();
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		FCoreDelegates::PostSlateModalWithContext.Broadcast({ .WindowIdentifier = (intptr_t)this });
 	}
 #endif
 
 	// Logging to track down window shutdown issues
 	if (IsRegularWindow())
 	{
-		UE_LOG(LogSlate, Log, TEXT("Window '%s' being destroyed"), *GetTitle().ToString());
+		UE_LOGF(LogSlate, Log, "Window '%ls' being destroyed", *GetTitle().ToString());
 	}
 }
 
 /** Make the window visible */
 void SWindow::ShowWindow()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(SWindow::ShowWindow);
+
 	// Make sure the viewport is setup for this window
 	if( !bHasEverBeenShown )
 	{
@@ -1840,7 +1847,7 @@ bool SWindow::ComputeVolatility() const
 void SWindow::OnGlobalInvalidationToggled(bool bGlobalInvalidationEnabled)
 {
 	InvalidateRootChildOrder();
-	UE_LOG(LogSlate, Log, TEXT("Toggling fast path.  New State: %d"), bGlobalInvalidationEnabled);
+	UE_LOGF(LogSlate, Log, "Toggling fast path.  New State: %d", bGlobalInvalidationEnabled);
 }
 
 const TArray< TSharedRef<SWindow> >& SWindow::GetChildWindows() const
@@ -1922,26 +1929,22 @@ bool PointWithinSlateRect(const FVector2f& Point, const FSlateRect& Rect)
 
 EWindowZone::Type SWindow::GetCurrentWindowZone(UE::Slate::FDeprecateVector2DParameter LocalMousePosition)
 {
-	const bool bIsFullscreenMode = GetWindowMode() == EWindowMode::WindowedFullscreen || GetWindowMode() == EWindowMode::Fullscreen;
-	const bool bIsBorderlessGameWindow = Type == EWindowType::GameWindow && !bHasOSWindowBorder;
-
 	const float WindowDPIScale = FSlateApplicationBase::Get().GetApplicationScale() * (NativeWindow.IsValid() ? GetDPIScaleFactor() : 1.0f);
 
 	const FMargin DPIScaledResizeBorder = UserResizeBorder * WindowDPIScale;
 
-	const bool bIsCursorVisible = FSlateApplicationBase::Get().GetPlatformCursor()->GetType() != EMouseCursor::None;
-
-	// Don't allow position/resizing of window while in fullscreen mode by ignoring Title Bar/Border Zones
-	if ( (bIsFullscreenMode && !bIsBorderlessGameWindow) || !bIsCursorVisible )
+	if (FSlateApplicationBase::Get().GetPlatformCursor()->GetType() == EMouseCursor::None)
 	{
 		return EWindowZone::ClientArea;
 	}
-	else if(LocalMousePosition.X >= 0 && LocalMousePosition.X < Size.X &&
-			LocalMousePosition.Y >= 0 && LocalMousePosition.Y < Size.Y)
+	if (LocalMousePosition.X >= 0 && LocalMousePosition.X < Size.X && LocalMousePosition.Y >= 0 && LocalMousePosition.Y < Size.Y)
 	{
 		int32 Row = 1;
 		int32 Col = 1;
-		if (SizingRule == ESizingRule::UserSized && !bIsFullscreenMode && !NativeWindow->IsMaximized())
+		EWindowMode::Type Mode = GetWindowMode();
+		const bool bFullscreen = Mode == EWindowMode::Fullscreen || Mode == EWindowMode::WindowedFullscreen;
+		const bool bResizable = SizingRule == ESizingRule::UserSized && !bFullscreen && !NativeWindow->IsMaximized();
+		if (bResizable)
 		{
 			if (LocalMousePosition.X < (DPIScaledResizeBorder.Left + 5))
 			{
@@ -1986,11 +1989,13 @@ EWindowZone::Type SWindow::GetCurrentWindowZone(UE::Slate::FDeprecateVector2DPar
 		if (InZone == EWindowZone::ClientArea)
 		{
 			// Hittest to see if the widget under the mouse should be treated as a title bar (i.e. should move the window)
-			FWidgetPath HitTestResults = FSlateApplicationBase::Get().GetHitTesting().LocateWidgetInWindow(FSlateApplicationBase::Get().GetCursorPos(), SharedThis(this), false, INDEX_NONE);
+			constexpr bool bIgnoreEnabledStatus = false;
+			FWidgetPath HitTestResults = FSlateApplicationBase::Get().GetHitTesting()
+				.LocateWidgetInWindow(GetPositionInScreen() + LocalMousePosition, SharedThis(this), bIgnoreEnabledStatus, INDEX_NONE);
 			if( HitTestResults.Widgets.Num() > 0 )
 			{
 				const EWindowZone::Type ZoneOverride = HitTestResults.Widgets.Last().Widget->GetWindowZoneOverride();
-				if( ZoneOverride != EWindowZone::Unspecified )
+				if (ZoneOverride != EWindowZone::Unspecified && (bResizable || !EWindowZone::IsBorder(ZoneOverride)))
 				{
 					// The widget overrode the window zone
 					InZone = ZoneOverride;

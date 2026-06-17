@@ -208,7 +208,6 @@ UStaticMeshComponent::UStaticMeshComponent(const FObjectInitializer& ObjectIniti
 	WireframeColorOverride = FColor(255, 255, 255, 255);
 
 	MinLOD = 0;
-	bPrecachedPSOs = false;
 	bOverrideLightMapRes = false;
 	OverriddenLightMapRes = 64;
 	SubDivisionStepSize = 32;
@@ -776,7 +775,7 @@ static UTexture* RecreateMeshPaintTexture(UTexture* InTexture, UPrimitiveCompone
 	FImage Image;
 	if (InTexture->Source.GetMipImage(Image, 0))
 	{
-		NewTexture = NewObject<UMeshPaintVirtualTexture>(InComponent->GetOutermost());
+		NewTexture = NewObject<UMeshPaintVirtualTexture>(InComponent);
 		NewTexture->Source.Init(Image);
 		NewTexture->OwningComponent = MakeWeakObjectPtr(InComponent);
 		NewTexture->UpdateResource();
@@ -873,7 +872,7 @@ void UStaticMeshComponent::OnRegister()
 	if (FApp::CanEverRender() && IsComponentPSOPrecachingEnabled())
 	{
 		bool bCanSkipPrecachePSOs = false;
-		if (bPrecachedPSOs && GetWorld() && GetWorld()->IsGameWorld())
+		if (PSOPrecacheComponentData.IsPSOPrecacheCalled() && GetWorld() && GetWorld()->IsGameWorld())
 		{
 			// World transform might have changes causing negative determinant which changes the culling mode
 			const bool bIsLocalToWorldDeterminantNegative = GetRenderMatrix().Determinant() < 0;
@@ -895,13 +894,11 @@ void UStaticMeshComponent::OnUnregister()
 
 	Super::OnUnregister();
 	ReleaseMaterialCacheTextures();
-	bPrecachedPSOs = false;
 }
 
 void UStaticMeshComponent::PrecachePSOs()
 {
 	Super::PrecachePSOs();
-	bPrecachedPSOs = true;
 }
 
 void UStaticMeshComponent::BeginPlay()
@@ -917,6 +914,11 @@ bool UStaticMeshComponent::RequiresGameThreadEndOfFrameRecreate() const
 void UStaticMeshComponent::CreateRenderState_Concurrent(FRegisterComponentContext* Context)
 {
 	LLM_SCOPE(ELLMTag::StaticMesh);
+
+	if (bWritesToMaterialCache)
+	{
+		UpdateMaterialCacheTextures();
+	}
 
 #if WITH_STATE_STREAM_ACTOR
 	if (UseStaticMeshStateStream)
@@ -1061,7 +1063,7 @@ bool UStaticMeshComponent::RemapActorTextureStreamingBuiltDataToLevel(const UAct
 		if (TextureLevelIndex == InvalidRegisteredStreamableTexture)
 		{
 			// If remapping failed, invalidate built texture streaming data (this should not happen with newly generated texture streaming build data)
-			UE_LOG(LogStaticMesh, Warning, TEXT("Clearing invalid texture streaming built data for %s"), *GetFullName());
+			UE_LOGF(LogStaticMesh, Warning, "Clearing invalid texture streaming built data for %ls", *GetFullName());
 			ClearStreamingTextureData();
 			return false;
 		}
@@ -1147,7 +1149,7 @@ bool UStaticMeshComponent::BuildTextureStreamingDataImpl(ETextureStreamingBuildT
 				}
 				else
 				{
-					UE_LOG(LogStaticMesh, Warning, TEXT("No texture streaming container found : Can't build texture streaming data for %s"), *GetFullName());
+					UE_LOGF(LogStaticMesh, Warning, "No texture streaming container found : Can't build texture streaming data for %ls", *GetFullName());
 					bBuildDataValid = false;
 				}
 			}
@@ -1234,6 +1236,16 @@ float UStaticMeshComponent::GetTextureStreamingTransformScale() const
 	return GetComponentTransform().GetMaximumAxisScale();
 }
 
+UStreamableRenderAsset* UStaticMeshComponent::GetStreamableNaniteAsset() const
+{
+	if (StaticMesh == nullptr || !StaticMesh->HasValidNaniteData() || !StaticMesh->GetStreamableResourceState().bSupportsStreaming)
+	{
+		return nullptr;
+	}
+
+	return StaticMesh;
+}
+
 void UStaticMeshComponent::GetStreamingRenderAssetInfo(FStreamingTextureLevelContext& LevelContext, TArray<FStreamingRenderAssetPrimitiveInfo>& OutStreamingRenderAssets) const
 {
 	if (bIgnoreInstanceForTextureStreaming || !GetStaticMesh() || GetStaticMesh()->IsCompiling() || !(GetStaticMesh()->HasValidRenderData() || GetStaticMesh()->HasValidNaniteData()))
@@ -1301,6 +1313,15 @@ void UStaticMeshComponent::GetUsedTextures(TArray<UTexture*>& OutTextures, EMate
 
 UBodySetup* UStaticMeshComponent::GetBodySetup()
 {
+	if (!IsInGameThread() && !IsInParallelGameThread() && IsAsyncCreatePhysicsStateRunning())
+	{
+		const FBodyInstancePhysicsCreationInputs* Cached = BodyInstance.GetAsyncPhysicsCreationInputs();
+		if (ensureAlwaysMsgf(Cached, TEXT("UStaticMeshComponent::GetBodySetup called outside of game thread, expected a valid cache for %s"), *GetFullName()))
+		{
+			return Cached->ResolvedBodySetup;
+		}
+	}
+
 	if (GetStaticMesh())
 	{
 		return GetStaticMesh()->GetBodySetup();
@@ -1600,12 +1621,12 @@ void UStaticMeshComponent::CachePaintedDataIfNecessary()
 					// At this point we can't resolve the colors, so just discard any isolated data we still have
 					if (CurCompLODInfo.OverrideVertexColors && CurCompLODInfo.OverrideVertexColors->GetNumVertices() > 0)
 					{
-						UE_LOG(LogStaticMesh, Warning, TEXT("Level requires re-saving! Outdated vertex color overrides have been discarded for %s %s LOD%d. "), *GetFullName(), *GetStaticMesh()->GetFullName(), LODIter.GetIndex());
+						UE_LOGF(LogStaticMesh, Warning, "Level requires re-saving! Outdated vertex color overrides have been discarded for %ls %ls LOD%d. ", *GetFullName(), *GetStaticMesh()->GetFullName(), LODIter.GetIndex());
 						CurCompLODInfo.ReleaseOverrideVertexColorsAndBlock();
 					}
 					else
 					{
-						UE_LOG(LogStaticMesh, Warning, TEXT("Unable to cache painted data for mesh component. Vertex color overrides will be lost if the mesh is modified. %s %s LOD%d."), *GetFullName(), *GetStaticMesh()->GetFullName(), LODIter.GetIndex() );
+						UE_LOGF(LogStaticMesh, Warning, "Unable to cache painted data for mesh component. Vertex color overrides will be lost if the mesh is modified. %ls %ls LOD%d.", *GetFullName(), *GetStaticMesh()->GetFullName(), LODIter.GetIndex() );
 					}
 				}
 			}
@@ -1905,6 +1926,7 @@ void UStaticMeshComponent::PostEditUndo()
 
 	// If the StaticMesh was also involved in this transaction, it may need reinitialization first
 	// In this case, the StaticMesh will have PostEditUndo called later in this transaction, which is too late to register this component
+	// TODO: should also check !GetStaticMesh()->IsCompiling() here? (UE-365996)
 	if (GetStaticMesh() && !GetStaticMesh()->AreRenderingResourcesInitialized())
 	{
 		// We need to recreate the render state of any components using the static mesh before modifying its rendering resources
@@ -1916,23 +1938,14 @@ void UStaticMeshComponent::PostEditUndo()
 
 	// The component's light-maps are loaded from the transaction, so their resources need to be reinitialized.
 	InitResources();
-
-	// Debug check command trying to track down undo related uninitialized resource
-	if (GetStaticMesh() != NULL && GetStaticMesh()->GetRenderData() && GetStaticMesh()->GetRenderData()->LODResources.Num() > 0)
-	{
-		const int32 LODResourceIdx = GetStaticMesh()->GetRenderData()->GetCurrentFirstLODIdx(0);
-		if (LODResourceIdx != INDEX_NONE)
-		{
-			FRenderResource* Resource = &GetStaticMesh()->GetRenderData()->LODResources[LODResourceIdx].IndexBuffer;
-			ENQUEUE_RENDER_COMMAND(ResourceCheckCommand)(
-				[Resource](FRHICommandList& RHICmdList)
-				{
-					check(Resource->IsInitialized());
-				}
-				);
-		}
-	}
 	Super::PostEditUndo();
+}
+
+void UStaticMeshComponent::PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent)
+{
+	NotifyIfStaticMeshChanged();
+
+	Super::PostEditChangeChainProperty(PropertyChangedEvent);
 }
 
 void UStaticMeshComponent::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
@@ -2064,14 +2077,25 @@ void UStaticMeshComponent::ReleaseMaterialCacheTextures()
 	// Unregister all textures against the scene
 	for (TObjectPtr VirtualTexture : MaterialCacheTextures)
 	{
-		VirtualTexture->Unregister();
+		if (VirtualTexture->OwningComponent == this)
+		{
+			VirtualTexture->Unregister();
+			VirtualTexture->ReleaseResource();
+		}
 	}
-
-	MaterialCacheTextures.Empty();
 }
 
 void UStaticMeshComponent::UpdateMaterialCacheTextures()
 {
+	// Ensure persistent textures are ready
+	for (TObjectPtr VirtualTexture : MaterialCacheTextures)
+	{
+		if (!VirtualTexture->GetResource())
+		{
+			VirtualTexture->UpdateResource();
+		}
+	}
+	
 	for (int32 i = 0; i < GetNumMaterials(); i++)
 	{
 		UMaterialInterface* Material = GetMaterial(i);
@@ -2097,7 +2121,7 @@ void UStaticMeshComponent::UpdateMaterialCacheTextures()
 			VirtualTexture->OwningComponent = this;
 			VirtualTexture->Tag = Tag;
 			VirtualTexture->TileCount = MaterialCacheTileCount;
-			VirtualTexture->UpdateResourceWithParams(UTexture::EUpdateResourceFlags::None);
+			VirtualTexture->UpdateResource();
 			MaterialCacheTextures.Add(VirtualTexture);
 		}
 	}
@@ -2106,7 +2130,7 @@ void UStaticMeshComponent::UpdateMaterialCacheTextures()
 UMaterialCacheVirtualTexture* UStaticMeshComponent::GetMaterialCacheVirtualTexture(FGuid TagGuid) const
 {
 	// Linear search
-	for (TObjectPtr MaterialCacheVirtualTexture : MaterialCacheTextures)
+	for (TObjectPtr<UMaterialCacheVirtualTexture> MaterialCacheVirtualTexture : MaterialCacheTextures)
 	{
 		UMaterialCacheVirtualTextureTag* TagHandle = MaterialCacheVirtualTexture->Tag.Get();
 		if ((TagHandle ? TagHandle->Guid : FGuid()) == TagGuid)
@@ -2234,7 +2258,10 @@ void UStaticMeshComponent::PostLoad()
 	}
 
 	// Legacy content may contain a lightmap resolution of 0, which was valid when vertex lightmaps were supported, but not anymore with only texture lightmaps
-	OverriddenLightMapRes = FMath::Max(OverriddenLightMapRes, 4);
+	if (OverriddenLightMapRes < 4)
+	{
+		OverriddenLightMapRes = 4;
+	}
 
 	// Initialize the resources for the freshly loaded component.
 	InitResources();
@@ -2256,7 +2283,7 @@ bool UStaticMeshComponent::ShouldCreateRenderState() const
 {
 	if (!Super::ShouldCreateRenderState())
 	{
-		UE_LOG(LogStaticMesh, Verbose, TEXT("ShouldCreateRenderState returned false for %s (Base class was false)"), *GetFullName());
+		UE_LOGF(LogStaticMesh, Verbose, "ShouldCreateRenderState returned false for %ls (Base class was false)", *GetFullName());
 		return false;
 	}
 
@@ -2266,14 +2293,14 @@ bool UStaticMeshComponent::ShouldCreateRenderState() const
 	// doesn't have to be run in the first place.
 	if (GetStaticMesh() == nullptr)
 	{
-		UE_LOG(LogStaticMesh, Verbose, TEXT("ShouldCreateRenderState returned false for %s (StaticMesh is null)"), *GetFullName());
+		UE_LOGF(LogStaticMesh, Verbose, "ShouldCreateRenderState returned false for %ls (StaticMesh is null)", *GetFullName());
 		return false;
 	}
 
 	// The render state will be recreated after compilation finishes in case it is skipped here.
 	if (GetStaticMesh()->IsCompiling())
 	{
-		UE_LOG(LogStaticMesh, Verbose, TEXT("ShouldCreateRenderState returned false for %s (StaticMesh is not ready)"), *GetFullName());
+		UE_LOGF(LogStaticMesh, Verbose, "ShouldCreateRenderState returned false for %ls (StaticMesh is not ready)", *GetFullName());
 		return false;
 	}
 	
@@ -2504,6 +2531,8 @@ void UStaticMeshComponent::SetEvaluateWorldPositionOffsetInRayTracing(bool NewVa
 
 	if (bHasChanged)
 	{
+		PrecachePSOs();
+
 		// Update render thread data
 		ENQUEUE_RENDER_COMMAND(UpdateEvaluateWPORTCmd)
 			([NewValue, SceneProxy = SceneProxy](FRHICommandList& RHICmdList)
@@ -3122,7 +3151,7 @@ void UStaticMeshComponent::RegisterLODStreamingCallback(FLODStreamingCallback&& 
 		{
 			LODIdx = Mesh->GetMinLODIdx(true);
 		}
-		Mesh->RegisterMipLevelChangeCallback(this, LODIdx, TimeoutSecs, bOnStreamIn, MoveTemp(Callback));
+		Mesh->RegisterMipLevelChangeCallback(GetPrimitiveComponentInterface(), LODIdx, TimeoutSecs, bOnStreamIn, MoveTemp(Callback));
 		bMipLevelCallbackRegistered = true;
 	}
 }
@@ -3131,7 +3160,7 @@ void UStaticMeshComponent::RegisterLODStreamingCallback(FLODStreamingCallback&& 
 {
 	if (UStaticMesh* Mesh = GetStaticMesh())
 	{
-		Mesh->RegisterMipLevelChangeCallback(this, TimeoutStartSecs, MoveTemp(CallbackStreamingStart), TimeoutDoneSecs, MoveTemp(CallbackStreamingDone));
+		Mesh->RegisterMipLevelChangeCallback(GetPrimitiveComponentInterface(), TimeoutStartSecs, MoveTemp(CallbackStreamingStart), TimeoutDoneSecs, MoveTemp(CallbackStreamingDone));
 		bMipLevelCallbackRegistered = true;
 	}
 }
@@ -3181,7 +3210,7 @@ void UStaticMeshComponent::SetMeshPaintTextureOverride(UTexture* OverrideTexture
 
 int32 UStaticMeshComponent::GetMeshPaintTextureCoordinateIndex() const
 {
-	const int32 NumTexCoords = StaticMesh->GetNumTexCoords(0);
+	const int32 NumTexCoords = StaticMesh ? StaticMesh->GetNumTexCoords(0) : 0;
 	if (bOverrideMeshPaintTextureCoordinateIndex)
 	{
 		return FMath::Clamp(OverriddenMeshPaintTextureCoordinateIndex, 0, NumTexCoords - 1);
@@ -3724,7 +3753,7 @@ void FStaticMeshComponentLODInfo::ExportText(FString& ValueStr)
 		ValueStr += FString::Printf(TEXT("(Normal=(X=%f,Y=%f,Z=%f,W=%f),"), Vert.Normal.X, Vert.Normal.Y, Vert.Normal.Z, Vert.Normal.W);
 		ValueStr += FString::Printf(TEXT("(Color=(B=%d,G=%d,R=%d,A=%d))"), Vert.Color.B, Vert.Color.G, Vert.Color.R, Vert.Color.A);
 
-		// Seperate each vertex entry with a comma
+		// Separate each vertex entry with a comma
 		if ((i + 1) != PaintedVertices.Num())
 		{
 			ValueStr += TEXT(",");
@@ -3894,7 +3923,7 @@ FArchive& operator<<(FArchive& Ar,FStaticMeshComponentLODInfo& I)
 				//When IsSaving, we cannot have this situation since it is check before
 				if (I.OverrideVertexColors->GetNumVertices() <= 0 || I.OverrideVertexColors->GetStride() <= 0)
 				{
-					UE_LOG(LogStaticMesh, Log, TEXT("Loading a staticmesh component that is flag with override vertex color buffer, but the buffer is empty after loading(serializing) it. Resave the map to fix the component override vertex color data."));
+					UE_LOGF(LogStaticMesh, Log, "Loading a staticmesh component that is flag with override vertex color buffer, but the buffer is empty after loading(serializing) it. Resave the map to fix the component override vertex color data.");
 					//Avoid saving an empty array
 					delete I.OverrideVertexColors;
 					I.OverrideVertexColors = nullptr;
@@ -3942,33 +3971,4 @@ void UStaticMeshComponent::GetPrimitiveStats(FPrimitiveStats& PrimitiveStats) co
 	}
 }
 
-#if WITH_EDITOR
-void FActorStaticMeshComponentInterface::OnMeshRebuild(bool bRenderDataChanged)
-{
-	UStaticMeshComponent::GetStaticMeshComponent(this)->OnMeshRebuild(bRenderDataChanged);
-}
-
-void FActorStaticMeshComponentInterface::PreStaticMeshCompilation()
-{
-	UStaticMeshComponent::GetStaticMeshComponent(this)->PreStaticMeshCompilation();
-}
-
-void FActorStaticMeshComponentInterface::PostStaticMeshCompilation()
-{
-	UStaticMeshComponent::GetStaticMeshComponent(this)->PostStaticMeshCompilation();
-}
-#endif
-
-UStaticMesh* FActorStaticMeshComponentInterface::GetStaticMesh() const
-{
-	return UStaticMeshComponent::GetStaticMeshComponent(this)->GetStaticMesh();
-}
-
-IPrimitiveComponent* FActorStaticMeshComponentInterface::GetPrimitiveComponentInterface() 
-{
-	return UStaticMeshComponent::GetStaticMeshComponent(this)->GetPrimitiveComponentInterface();
-}
-
-
 #undef LOCTEXT_NAMESPACE
-

@@ -3,12 +3,11 @@
 #include "uLang/Toolchain/AvailableAttributeVstFilter.h"
 
 #include "uLang/Common/Containers/SharedPointer.h"
+#include "uLang/Common/Misc/Optional.h"
 
 namespace
 {
-    using namespace uLang;
-
-    const CUTF8String* GetIdentifierString(const Verse::Vst::Node* Node)
+    const uLang::CUTF8String* GetIdentifierString(const Verse::Vst::Node* Node)
     {
         if (Node != nullptr)
         {
@@ -22,13 +21,13 @@ namespace
         return nullptr;
     }
 
-    TOptional<int64_t> FindIntegerInitValueByName(const char* TargetIdentifier, const Verse::Vst::Clause* ParentClause)
+    uLang::TOptional<int64_t> FindIntegerInitValueByName(const char* TargetIdentifier, const Verse::Vst::Clause* ParentClause)
     {
         for (const Verse::Vst::Node* ChildNode : ParentClause->GetChildren())
         {
             if (const Verse::Vst::Definition* ChildDef = ChildNode->AsNullable<Verse::Vst::Definition>())
             {
-                const CUTF8String* IdentStr = GetIdentifierString(ChildDef->GetOperandLeft());
+                const uLang::CUTF8String* IdentStr = GetIdentifierString(ChildDef->GetOperandLeft());
                 if (IdentStr && IdentStr->ToStringView() == TargetIdentifier)
                 {
                     if (const Verse::Vst::Node* ValueNode = ChildDef->GetOperandRight())
@@ -40,20 +39,20 @@ namespace
                             {
                                 const Verse::string& IntValue = IntValueLiteral->GetStringValue();
                                 long long value = ::strtoll(IntValue.AsCString(), nullptr, 0);
-                                return TOptional<int64_t>(value);
+                                return uLang::TOptional<int64_t>(value);
                             }
                         }
                     }
                 }
             }
         }
-        return TOptional<int64_t>();
+        return uLang::TOptional<int64_t>();
     }
 
-    bool ExtractAvailableAttribute(TSPtr<Verse::Vst::Node> DefinitionVstNode, const SBuildVersionInfo& BuildVersion)
+    bool ExtractAvailableAttribute(Verse::Vst::TNodePtr<Verse::Vst::Node> DefinitionVstNode, const uLang::SBuildVersionInfo& BuildVersion)
     {
         // Prepended @attributes are in the Aux data
-        if (TSPtr<Verse::Vst::Clause> Aux = DefinitionVstNode->GetAux())
+        if (Verse::Vst::TNodePtr<Verse::Vst::Clause> Aux = DefinitionVstNode->GetAux())
         {
             // Each child can be an attribute
             for (const Verse::Vst::Node* Child : Aux->GetChildren())
@@ -74,13 +73,13 @@ namespace
                         // Check that name == "available"
                         if (const Verse::Vst::Macro* VersionAttribMacro = ChildClause->GetChildren()[0]->AsNullable<Verse::Vst::Macro>())
                         {
-                            const CUTF8String* VersionIdentStr = GetIdentifierString(VersionAttribMacro->GetName());
+                            const uLang::CUTF8String* VersionIdentStr = GetIdentifierString(VersionAttribMacro->GetName());
                             if (VersionIdentStr && VersionIdentStr->ToStringView() == "available")
                             {
                                 if (Verse::Vst::Clause* VersionBodyClause = VersionAttribMacro->GetClause(0))
                                 {
                                     // Each child is a Clause/Definition representing one initialized value
-                                    if (TOptional<int64_t> MinUploadedAtFNVersion = FindIntegerInitValueByName("MinUploadedAtFNVersion", VersionBodyClause))
+                                    if (uLang::TOptional<int64_t> MinUploadedAtFNVersion = FindIntegerInitValueByName("MinUploadedAtFNVersion", VersionBodyClause))
                                     {
                                         if (MinUploadedAtFNVersion.GetValue() > BuildVersion.UploadedAtFNVersion)
                                         {
@@ -103,7 +102,7 @@ namespace
 
 namespace uLang
 {
-void CAvailableAttributeVstFilter::StaticFilter(const TSRef<Verse::Vst::Node>& VstNode, const SBuildContext& BuildContext)
+void CAvailableAttributeVstFilter::StaticFilter(const Verse::Vst::TNodeRef<Verse::Vst::Node>& VstNode, const SBuildContext& BuildContext)
 {
     SBuildVersionInfo VersionInfo{ BuildContext._Params._UploadedAtFNVersion };
 
@@ -117,7 +116,7 @@ void CAvailableAttributeVstFilter::StaticFilter(const TSRef<Verse::Vst::Node>& V
 }
 
 void CAvailableAttributeVstFilter::StaticFilterHelper(
-    const TSRef<Verse::Vst::Node>& VstNode,
+    const Verse::Vst::TNodeRef<Verse::Vst::Node>& VstNode,
     const SBuildContext& BuildContext,
     const SBuildVersionInfo& InBuildVersion)
 {
@@ -161,7 +160,7 @@ void CAvailableAttributeVstFilter::StaticFilterHelper(
 
     for (int32_t NodeChildIndex = 0; NodeChildIndex < VstNode->GetChildCount(); ++NodeChildIndex)
     {
-        TSRef<Node> ChildNode = VstNode->GetChildren()[NodeChildIndex];
+        TNodeRef<Node> ChildNode = VstNode->GetChildren()[NodeChildIndex];
 
         if (ExtractAvailableAttribute(ChildNode, *BuildVersion))
         {

@@ -163,7 +163,7 @@ void UText3DStyleBase::OnStylePropertiesChanged()
 	{
 		if (UText3DComponent* Text3DComponent = GetTypedOuter<UText3DComponent>())
 		{
-			Text3DComponent->RequestUpdate(EText3DRendererFlags::All, /** Immediate */false);
+			Text3DComponent->RequestUpdate(EText3DRendererFlags::All);
 		}
 		else if (UText3DStyleSet* StyleSet = GetTypedOuter<UText3DStyleSet>())
 		{

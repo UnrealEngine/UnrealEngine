@@ -11,7 +11,6 @@
 #include "Curves/RealCurve.h"
 #include "AnimSeqExportOption.generated.h"
 
-
 UCLASS(MinimalAPI, BlueprintType)
 class UAnimSeqExportOption : public UObject
 {
@@ -34,6 +33,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, AdvancedDisplay, Category = Export)
 	bool bExportMaterialCurves = true;
 
+	/** If enabled, we will skip any curves that have only zero values */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, AdvancedDisplay, Category = Export)
+	bool bSkipCurvesWithZeroValue = true;
+
 	/** If enabled we record in World Space otherwise we record from 0,0,0 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, AdvancedDisplay, Category = Export)
 	bool bRecordInWorldSpace = false;
@@ -41,6 +44,10 @@ public:
 	/** If true we evaluate all other skeletal mesh components under the same actor, this may be needed for example, to get physics to get baked*/
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, AdvancedDisplay, Category = Export);	
 	bool bEvaluateAllSkeletalMeshComponents = true;
+
+	/** If enabled set the retarget source asset from current skel mesh component */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, AdvancedDisplay, Category = Export)
+	bool bSetRetargetSourceAsset = false;
 
 	/** This defines how values between keys are calculated for transforms*/
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, AdvancedDisplay, Category = Export);
@@ -57,6 +64,10 @@ public:
 	/** Exclude all animation bones/curves that match this list */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, AdvancedDisplay, Category = Export);
 	TArray<FString> ExcludeAnimationNames;
+
+	/** If enabled, curves in ExcludeAnimationNames that already exist in the target sequence will be removed at the start of recording */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, AdvancedDisplay, Category = Export)
+	bool bRemoveExcludedCurves = false;
 
 	/** Number of Display Rate frames to evaluate before doing the export. It will evaluate after any Delay. This will use frames before the start frame. Use it if there is some post anim BP effects you want to run before export start time.*/
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, AdvancedDisplay, Category = Export);
@@ -105,29 +116,8 @@ public:
 	/** Custom frame rate that the anim sequence will be recorded at*/
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, meta = (EditCondition = bUseCustomFrameRate), AdvancedDisplay, Category = Export)
 	FFrameRate CustomFrameRate = FFrameRate(30, 1);
-
-
-	void ResetToDefault()
-	{
-		bExportTransforms = true;
-		bExportMorphTargets = true;
-		bExportAttributeCurves = true;
-		bExportMaterialCurves = true;
-		bRecordInWorldSpace = false;
-		Interpolation = EAnimInterpolationType::Linear;
-		CurveInterpolation = ERichCurveInterpMode::RCIM_Linear;
-		bEvaluateAllSkeletalMeshComponents = true;
-		WarmUpFrames = 0;
-		DelayBeforeStart = 0;
-		bTransactRecording = true;
-		bBakeTimecode = false;
-		bTimecodeRateOverride = false;
-		OverrideTimecodeRate = FFrameRate(30, 1);
-		bUseCustomTimeRange = false;
-		CustomStartFrame = 0;
-		CustomEndFrame = 120;
-		CustomDisplayRate = FFrameRate(30, 1);
-		bUseCustomFrameRate = false;
-		CustomFrameRate = FFrameRate(30, 1);
-	}
+	
+	UNREALED_API void ResetToDefault();
 };
+
+#undef UE_API

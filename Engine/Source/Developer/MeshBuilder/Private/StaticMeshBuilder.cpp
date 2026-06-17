@@ -189,12 +189,12 @@ static bool PrepareNaniteStaticMeshBuild(
 	const FMeshDescription* LOD0MeshDescription = LOD0SourceModel.GetOrCacheMeshDescription();
 	if (LOD0MeshDescription == nullptr)
 	{
-		UE_LOG(LogStaticMeshBuilder, Error, TEXT("Invalid mesh description during Nanite build [%s]."), *StaticMesh->GetFullName());
+		UE_LOGF(LogStaticMeshBuilder, Error, "Invalid mesh description during Nanite build [%ls].", *StaticMesh->GetFullName());
 		return false;
 	}
 	if (LOD0MeshDescription->IsEmpty())
 	{
-		UE_LOG(LogStaticMeshBuilder, Error, TEXT("Empty mesh description during Nanite build [%s]."), *StaticMesh->GetFullName());
+		UE_LOGF(LogStaticMeshBuilder, Error, "Empty mesh description during Nanite build [%ls].", *StaticMesh->GetFullName());
 		return false;
 	}
 
@@ -210,9 +210,8 @@ static bool PrepareNaniteStaticMeshBuild(
 		{
 			if (HiResMeshDescription->IsEmpty())
 			{
-				UE_LOG(LogStaticMeshBuilder, Display,
-					TEXT("Invalid hi-res mesh description during Nanite build [%s]. The hi-res mesh is empty. ")
-					TEXT("This is not supported and LOD 0 will be used as a fallback to build Nanite data."),
+				UE_LOGF(LogStaticMeshBuilder, Display,
+					"Invalid hi-res mesh description during Nanite build [%ls]. The hi-res mesh is empty. " "This is not supported and LOD 0 will be used as a fallback to build Nanite data.",
 					*StaticMesh->GetFullName());
 			}
 			else
@@ -222,19 +221,16 @@ static bool PrepareNaniteStaticMeshBuild(
 				const int32 NumLOD0PolyGroups = LOD0MeshDescription->PolygonGroups().Num();
 				if (HiResMeshDescription->PolygonGroups().Num() > NumLOD0PolyGroups)
 				{
-					UE_LOG(LogStaticMeshBuilder, Display,
-						TEXT("Invalid hi-res mesh description during Nanite build [%s]. ")
-						TEXT("The number of sections from the hires mesh is higher than LOD 0 section count. ")
-						TEXT("This is not supported and LOD 0 will be used as a fallback to build Nanite data."),
+					UE_LOGF(LogStaticMeshBuilder, Display,
+						"Invalid hi-res mesh description during Nanite build [%ls]. " "The number of sections from the hires mesh is higher than LOD 0 section count. " "This is not supported and LOD 0 will be used as a fallback to build Nanite data.",
 						*StaticMesh->GetFullName());
 				}
 				else
 				{
 					if (HiResMeshDescription->PolygonGroups().Num() < NumLOD0PolyGroups)
 					{
-						UE_LOG(LogStaticMeshBuilder, Display,
-							TEXT("Nanite hi-res mesh description for [%s] has fewer sections than lod 0. ")
-							TEXT("Verify you have the proper material id result when Nanite is turned on."),
+						UE_LOGF(LogStaticMeshBuilder, Display,
+							"Nanite hi-res mesh description for [%ls] has fewer sections than lod 0. " "Verify you have the proper material id result when Nanite is turned on.",
 							*StaticMesh->GetFullName());
 					}
 					bUseHiResSourceModel = true;
@@ -255,10 +251,8 @@ static bool PrepareNaniteStaticMeshBuild(
 	// Disable voxelization and warn about it if voxels are not supported
 	if (OutContext.Settings.ShapePreservation == ENaniteShapePreservation::Voxelize && !NaniteVoxelsSupported())
 	{
-		UE_LOG(LogStaticMeshBuilder, Warning,
-			TEXT("Static mesh %s has Shape Preservation set to \"Voxelize\", but voxels aren't enabled for the project. ")
-			TEXT("Voxelization will be disabled for the mesh. Enable Nanite Foliage in the project settings or configure ")
-			TEXT("r.Nanite.AllowVoxels=1 to enable support."),
+		UE_LOGF(LogStaticMeshBuilder, Warning,
+			"Static mesh %ls has Shape Preservation set to \"Voxelize\", but voxels aren't enabled for the project. " "Voxelization will be disabled for the mesh. Enable Nanite Foliage in the project settings or configure " "r.Nanite.AllowVoxels=1 to enable support.",
 			*StaticMesh->GetFullName());
 		OutContext.Settings.ShapePreservation = ENaniteShapePreservation::None;
 	}
@@ -282,16 +276,16 @@ static bool InitNaniteBuildInput(
 	FMeshDescription MeshDescription; 
 	if (!Context.SourceModel->CloneMeshDescription(MeshDescription))
 	{
-		UE_LOG(LogStaticMeshBuilder, Error,
-			TEXT("Failed to clone mesh description during Nanite build [%s]."),
+		UE_LOGF(LogStaticMeshBuilder, Error,
+			"Failed to clone mesh description during Nanite build [%ls].",
 			*Context.StaticMesh->GetFullName());
 		return false;
 	}
 
 	if (MeshDescription.IsEmpty())
 	{
-		UE_LOG(LogStaticMeshBuilder, Error,
-			TEXT("Cannot build an empty mesh description during Nanite build [%s]."),
+		UE_LOGF(LogStaticMeshBuilder, Error,
+			"Cannot build an empty mesh description during Nanite build [%ls].",
 			*Context.StaticMesh->GetFullName());
 		return false;
 	}
@@ -554,6 +548,9 @@ static void BuildNaniteFallbackMeshDescription(
 			);
 		}
 
+		// No CurveRadius for static meshes
+		check(InMeshData.Vertices.CurveRadius.Num() == 0);
+
 		const float BinormalSign = GetBasisDeterminantSign(FVector(TangentX), FVector(TangentY), FVector(TangentZ));
 		const FColor Color = InMeshData.Vertices.Color.IsValidIndex(InVertIndex) ?
 			InMeshData.Vertices.Color[InVertIndex] : FColor::White;
@@ -594,7 +591,7 @@ static void BuildNaniteFallbackMeshDescription(
 
 struct FRayTracingFallbackBuildContext
 {
-	TArray<float, TInlineAllocator<2>> PercentTriangles;
+	TArray<uint32, TInlineAllocator<2>> MaxNumOfTriangles;
 	TArray<FMeshDescription> MeshDescriptions;
 	Nanite::FRayTracingFallbackBuildSettings Settings;
 
@@ -761,6 +758,7 @@ bool PrepareRayTracingFallbackBuild(
 	if (StaticMesh->bSupportRayTracing && TargetPlatform->UsesRayTracing())
 	{
 		static const TConsoleVariableData<bool>* CVarRayTracingProxies = IConsoleManager::Get().FindTConsoleVariableDataBool(TEXT("r.StaticMesh.RayTracingProxies"));
+		static const TConsoleVariableData<int32>* CVarRayTracingProxiesLOD1MaxNumOfTriangles = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.StaticMesh.RayTracingProxies.LOD1MaxNumOfTriangles"));
 
 		const FMeshRayTracingProxySettings& Settings = StaticMesh->GetRayTracingProxySettings();
 		const bool bNeedsRayTracingProxy =
@@ -769,10 +767,13 @@ bool PrepareRayTracingFallbackBuild(
 
 		if (bNeedsRayTracingProxy)
 		{
+			const uint32 LOD1MaxNumOfTriangles = CVarRayTracingProxiesLOD1MaxNumOfTriangles->GetValueOnAnyThread();
+
 			// LOD0 is generated by Nanite build and is already simplified so no need to reduce
-			OutBuildContext.PercentTriangles.Add(1.f);
-			OutBuildContext.PercentTriangles.Add(Settings.LOD1PercentTriangles);
-			OutBuildContext.MeshDescriptions.SetNum(OutBuildContext.PercentTriangles.Num());
+			OutBuildContext.MaxNumOfTriangles.Add(MAX_uint32);
+			OutBuildContext.MaxNumOfTriangles.Add(LOD1MaxNumOfTriangles);
+
+			OutBuildContext.MeshDescriptions.SetNum(OutBuildContext.MaxNumOfTriangles.Num());
 
 			FMeshNaniteSettings NaniteSettings;
 			NaniteSettings.FallbackTarget = Settings.FallbackTarget;
@@ -800,7 +801,7 @@ bool FStaticMeshBuilder::Build(FStaticMeshRenderData& StaticMeshRenderData, cons
 {
 	if (BuildParameters.TargetPlatform == nullptr)
 	{
-		UE_LOG(LogStaticMeshBuilder, Error, TEXT("Provided FStaticMeshBuildParameters must have a valid TargetPlatform."));
+		UE_LOGF(LogStaticMeshBuilder, Error, "Provided FStaticMeshBuildParameters must have a valid TargetPlatform.");
 		return false;
 	}
 
@@ -815,7 +816,7 @@ bool FStaticMeshBuilder::Build(FStaticMeshRenderData& StaticMeshRenderData, cons
 	if (!StaticMesh->IsMeshDescriptionValid(0))
 	{
 		//Warn the user that there is no mesh description data
-		UE_LOG(LogStaticMeshBuilder, Error, TEXT("Cannot find a valid mesh description to build the asset."));
+		UE_LOGF(LogStaticMeshBuilder, Error, "Cannot find a valid mesh description to build the asset.");
 		return false;
 	}
 
@@ -827,7 +828,7 @@ bool FStaticMeshBuilder::Build(FStaticMeshRenderData& StaticMeshRenderData, cons
 	if (StaticMeshRenderData.LODResources.Num() > 0)
 	{
 		//At this point the render data is suppose to be empty
-		UE_LOG(LogStaticMeshBuilder, Error, TEXT("Cannot build static mesh render data twice [%s]."), *StaticMesh->GetFullName());
+		UE_LOGF(LogStaticMeshBuilder, Error, "Cannot build static mesh render data twice [%ls].", *StaticMesh->GetFullName());
 		
 		//Crash in debug
 		checkSlow(StaticMeshRenderData.LODResources.Num() == 0);
@@ -915,7 +916,7 @@ bool FStaticMeshBuilder::Build(FStaticMeshRenderData& StaticMeshRenderData, cons
 		constexpr double ThresholdForAbnormalGrowthOfBBox = UE_DOUBLE_SQRT_3; // the reduced mesh must stay in the bounding sphere 
 		if (BBoxReducedMeshSize > BBoxInitMeshSize * ThresholdForAbnormalGrowthOfBBox)
 		{
-			UE_LOG(LogStaticMeshBuilder, Warning, TEXT("The generation of LOD could have generated spikes on the mesh for %s"), *StaticMesh->GetName());
+			UE_LOGF(LogStaticMeshBuilder, Warning, "The generation of LOD could have generated spikes on the mesh for %ls", *StaticMesh->GetName());
 		}
 	};
 
@@ -1244,11 +1245,11 @@ bool FStaticMeshBuilder::Build(FStaticMeshRenderData& StaticMeshRenderData, cons
 			FMeshDescriptionHelper MeshDescriptionHelper(&LODBuildSettings);
 
 			FMeshReductionSettings ReductionSettings;
-			ReductionSettings.PercentTriangles = FMath::Max(RayTracingFallbackBuildContext.PercentTriangles[LodIndex], .001);
+			ReductionSettings.MaxNumOfTriangles = RayTracingFallbackBuildContext.MaxNumOfTriangles[LodIndex];
 			ReductionSettings.TerminationCriterion = EStaticMeshReductionTerimationCriterion::Triangles;
 
-			const bool bUseReduction = ReductionSettings.PercentTriangles < 1.f;
 			TArray<FMeshDescription>& RayTracingMeshDescriptions = RayTracingFallbackBuildContext.MeshDescriptions;
+			const bool bUseReduction = ReductionSettings.PercentTriangles < 1.f || ReductionSettings.MaxNumOfTriangles < (uint32)RayTracingMeshDescriptions[BaseReduceLodIndex].Triangles().Num();
 
 			// Reduce LODs
 			if (bUseReduction)
@@ -1415,17 +1416,16 @@ bool FStaticMeshBuilder::BuildMeshVertexPositions(
 	if (!SourceModel.IsMeshDescriptionValid())
 	{
 		//Warn the user that there is no mesh description data
-		UE_LOG(LogStaticMeshBuilder, Error, TEXT("Cannot find a valid mesh description to build the asset."));
+		UE_LOGF(LogStaticMeshBuilder, Error, "Cannot find a valid mesh description to build the asset.");
 		return false;
 	}
 
 	FMeshDescription MeshDescription;
 	const bool bIsMeshDescriptionValid = SourceModel.CloneMeshDescription(MeshDescription);
-	check(bIsMeshDescriptionValid);
 
 	if (MeshDescription.IsEmpty())
 	{
-		UE_LOG(LogStaticMeshBuilder, Error, TEXT("Cannot build the asset from an empty mesh description."));
+		UE_LOGF(LogStaticMeshBuilder, Error, "Cannot build the asset from an empty mesh description.");
 		return false;
 	}
 
@@ -1500,6 +1500,7 @@ struct FPendingVertex
 	FVector3f TangentX;
 	FVector3f TangentY;
 	FVector3f TangentZ;
+	float CurveRadius;
 	FColor Color;
 	TStaticArray<FVector2f, MAX_STATIC_TEXCOORDS> UVs;
 };
@@ -1525,6 +1526,14 @@ bool AreVerticesEqual(const FPendingVertex& Vertex, const FMeshBuildVertexData& 
 	if (!NormalsEqual(Vertex.TangentY, VertexData.TangentY[CompareVertex]))
 	{
 		return false;
+	}
+
+	if (VertexData.CurveRadius.Num() > 0)
+	{
+		if (Vertex.CurveRadius != VertexData.CurveRadius[CompareVertex])
+		{
+			return false;
+		}
 	}
 
 	if (VertexData.Color.Num() > 0)
@@ -1586,6 +1595,9 @@ void BuildVertexBuffer(
 	const int32 NumTextureCoord = VertexInstanceUVs.IsValid() ? VertexInstanceUVs.GetNumChannels() : 0;
 	const FVector3f BuildScale(BuildSettings.BuildScale3D);
 
+	// No curve radius for meshes
+	const bool bValidCurveRadius = false;
+
 	// set up vertex buffer elements
 	BuildVertexData.Position.Reserve(NumVertexInstances);
 	BuildVertexData.TangentX.Reserve(NumVertexInstances);
@@ -1637,7 +1649,11 @@ void BuildVertexBuffer(
 	for (const FTriangleID TriangleID : MeshDescription.Triangles().GetElementIDs())
 	{
 		const FPolygonGroupID PolygonGroupID = MeshDescription.GetTrianglePolygonGroup(TriangleID);
-		const int32 SectionIndex = PolygonGroupToSectionIndex[PolygonGroupID];
+		
+		const int32* FoundSectionIndex = PolygonGroupToSectionIndex.Find(PolygonGroupID);
+		const int32 SectionIndex = 
+			ensureMsgf(FoundSectionIndex, TEXT("Static mesh builder found mesh description triangle with invalid polygon group ID not in the mesh description polygon groups list: %d"), PolygonGroupID.GetValue()) 
+			? *FoundSectionIndex : 0;
 		TArray<uint32>& SectionIndices = OutPerSectionIndices[SectionIndex];
 
 		TArrayView<const FVertexID> VertexIDs = MeshDescription.GetTriangleVertices(TriangleID);
@@ -1856,6 +1872,12 @@ void BuildAllBufferOptimizations(FStaticMeshLODResources& StaticMeshLOD, const F
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(BuildAllBufferOptimizations);
 
+	static const TConsoleVariableData<int32>* CVarDepthOnlyIndexBuffers = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.SupportDepthOnlyIndexBuffers"));
+	static const TConsoleVariableData<int32>* CVarReversedIndexBuffers = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.SupportReversedIndexBuffers"));
+
+	const bool bDepthOnlyIndexBuffers = !!CVarDepthOnlyIndexBuffers->GetValueOnAnyThread();
+	const bool bReversedIndexBuffers = !!CVarReversedIndexBuffers->GetValueOnAnyThread();
+
 	if (StaticMeshLOD.AdditionalIndexBuffers == nullptr)
 	{
 		StaticMeshLOD.AdditionalIndexBuffers = new FAdditionalStaticMeshIndexBuffers();
@@ -1864,7 +1886,7 @@ void BuildAllBufferOptimizations(FStaticMeshLODResources& StaticMeshLOD, const F
 	const EIndexBufferStride::Type IndexBufferStride = bNeeds32BitIndices ? EIndexBufferStride::Force32Bit : EIndexBufferStride::Force16Bit;
 
 	// Build the reversed index buffer.
-	if (LODBuildSettings.bBuildReversedIndexBuffer)
+	if (LODBuildSettings.bBuildReversedIndexBuffer && bReversedIndexBuffers)
 	{
 		TArray<uint32> InversedIndices;
 		const int32 IndexCount = IndexBuffer.Num();
@@ -1885,6 +1907,7 @@ void BuildAllBufferOptimizations(FStaticMeshLODResources& StaticMeshLOD, const F
 
 	// Build the depth-only index buffer.
 	TArray<uint32> DepthOnlyIndices;
+	if (bDepthOnlyIndexBuffers)
 	{
 		BuildOptimizationHelper::BuildDepthOnlyIndexBuffer(
 			DepthOnlyIndices,
@@ -1902,7 +1925,7 @@ void BuildAllBufferOptimizations(FStaticMeshLODResources& StaticMeshLOD, const F
 	}
 
 	// Build the inversed depth only index buffer.
-	if (LODBuildSettings.bBuildReversedIndexBuffer)
+	if (LODBuildSettings.bBuildReversedIndexBuffer && bReversedIndexBuffers && bDepthOnlyIndexBuffers)
 	{
 		TArray<uint32> ReversedDepthOnlyIndices;
 		const int32 IndexCount = DepthOnlyIndices.Num();

@@ -15,7 +15,7 @@ USTRUCT(meta = (Experimental))
 struct FMakeMutableTextureParametersArrayNode : public FMakeMutableParametersArrayBaseNode
 {
 	GENERATED_USTRUCT_BODY()
-	DATAFLOW_NODE_DEFINE_INTERNAL(FMakeMutableTextureParametersArrayNode, "MakeMutableTextureParametersArray", "Mutable", "")
+	DATAFLOW_NODE_DEFINE_INTERNAL(FMakeMutableTextureParametersArrayNode, "MakeMutableTextureParametersArray", "Mutable|Parameters", "")
 
 private:
 	UPROPERTY()

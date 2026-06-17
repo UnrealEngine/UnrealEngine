@@ -79,7 +79,7 @@ void UEnvQueryNode::PostEditChangeProperty(FPropertyChangedEvent& PropertyChange
 					UAIDataProvider_QueryParams* QueryParamProvider = Cast<UAIDataProvider_QueryParams>(PropertyValue->DataBinding);
 					if (QueryParamProvider && QueryParamProvider->ParamName.IsNone())
 					{
-						FString Stripped = TEXT("");
+						FString Stripped;
 						const FString NodeName = GetFName().GetPlainNameString();
 						if (NodeName.Split(TEXT("_"), nullptr, &Stripped))
 						{

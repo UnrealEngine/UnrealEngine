@@ -7,9 +7,6 @@
 #include "Containers/Map.h"
 #include "Delegates/IDelegateInstance.h"
 #include "Engine/EngineBaseTypes.h"
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_4
-#include "Engine/HitResult.h"
-#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_4
 #include "IMeshPainter.h"
 #include "InputCoreTypes.h"
 #include "Internationalization/Text.h"

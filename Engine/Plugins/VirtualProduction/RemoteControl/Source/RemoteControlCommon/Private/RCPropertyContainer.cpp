@@ -38,7 +38,7 @@ namespace PropertyContainers
 
 #if WITH_EDITOR
 	// Adapted from FKismetCompilerUtilities::CreatePrimitiveProperty
-	FProperty* CreatePropertyInternal(const FFieldVariant& InParent, const FFieldVariant& InChild, const FName& InPropertyName, EObjectFlags InObjectFlags = RF_Public)
+	FProperty* CreatePropertyInternal(const FFieldVariant& InParent, const FFieldVariant& InChild, const FName& InPropertyName)
 	{
 		const FFieldVariant PropertyScope = InParent;
 
@@ -58,7 +58,7 @@ namespace PropertyContainers
 				const bool bIsInterface = SubType->HasAnyClassFlags(CLASS_Interface);
 				if (bIsInterface)
 				{
-					FInterfaceProperty* NewPropertyObj = new FInterfaceProperty(PropertyScope, InPropertyName, InObjectFlags);
+					FInterfaceProperty* NewPropertyObj = new FInterfaceProperty(PropertyScope, InPropertyName);
 					// we want to use this setter function instead of setting the 
 					// InterfaceClass member directly, because it properly handles  
 					// placeholder classes (classes that are stubbed in during load)
@@ -70,11 +70,11 @@ namespace PropertyContainers
 					FObjectPropertyBase* NewPropertyObj = nullptr;
 					if (FieldClassTypeName == NAME_SoftObjectProperty)
 					{
-						NewPropertyObj = new FSoftObjectProperty(PropertyScope, InPropertyName, InObjectFlags);
+						NewPropertyObj = new FSoftObjectProperty(PropertyScope, InPropertyName);
 					}
 					else
 					{
-						NewPropertyObj = new FObjectProperty(PropertyScope, InPropertyName, InObjectFlags);
+						NewPropertyObj = new FObjectProperty(PropertyScope, InPropertyName);
 					}
 
 					// Is the property a reference to something that should default to instanced?
@@ -99,7 +99,7 @@ namespace PropertyContainers
 				FString StructureError;
 				if (FStructureEditorUtils::EStructureError::Ok == FStructureEditorUtils::IsStructureValid(SubType, nullptr, &StructureError))
 				{
-					FStructProperty* NewPropertyStruct = new FStructProperty(PropertyScope, InPropertyName, InObjectFlags);
+					FStructProperty* NewPropertyStruct = new FStructProperty(PropertyScope, InPropertyName);
 					NewPropertyStruct->Struct = SubType;
 					NewProperty = NewPropertyStruct;
 
@@ -116,8 +116,8 @@ namespace PropertyContainers
 				}
 				else
 				{
-					UE_LOG(LogRemoteControlCommon, Error,
-						TEXT("Invalid property '%s' structure '%s' error: %s"),
+					UE_LOGF(LogRemoteControlCommon, Error,
+						"Invalid property '%ls' structure '%ls' error: %ls",
 						*InPropertyName.ToString(),
 						*SubType->GetName(),
 						*StructureError);
@@ -133,8 +133,8 @@ namespace PropertyContainers
 				// If this is from a degenerate pin, because the object type has been removed, default this to a UObject subtype so we can make a dummy term for it to allow the compiler to continue
 				SubType = UObject::StaticClass();
 
-				UE_LOG(LogRemoteControlCommon, Error,
-					TEXT("Invalid property '%s' class, replaced with Object.  Please fix or remove."),
+				UE_LOGF(LogRemoteControlCommon, Error,
+					"Invalid property '%ls' class, replaced with Object.  Please fix or remove.",
 					*InPropertyName.ToString());
 			}
 
@@ -142,7 +142,7 @@ namespace PropertyContainers
 			{
 				if (InParent.IsA<FSoftClassProperty>())
 				{
-					FSoftClassProperty* SoftClassProperty = new FSoftClassProperty(PropertyScope, InPropertyName, InObjectFlags);
+					FSoftClassProperty* SoftClassProperty = new FSoftClassProperty(PropertyScope, InPropertyName);
 					// we want to use this setter function instead of setting the 
 					// MetaClass member directly, because it properly handles  
 					// placeholder classes (classes that are stubbed in during load)
@@ -153,7 +153,7 @@ namespace PropertyContainers
 				}
 				else
 				{
-					FClassProperty* NewPropertyClass = new FClassProperty(PropertyScope, InPropertyName, InObjectFlags);
+					FClassProperty* NewPropertyClass = new FClassProperty(PropertyScope, InPropertyName);
 					// we want to use this setter function instead of setting the 
 					// MetaClass member directly, because it properly handles  
 					// placeholder classes (classes that are stubbed in during load)
@@ -168,7 +168,7 @@ namespace PropertyContainers
 		// Bool
 		else if (FieldClassTypeName == NAME_BoolProperty)
 		{
-			FBoolProperty* BoolProperty = new FBoolProperty(PropertyScope, InPropertyName, InObjectFlags);
+			FBoolProperty* BoolProperty = new FBoolProperty(PropertyScope, InPropertyName);
 			BoolProperty->SetBoolSize(sizeof(bool), true);
 			NewProperty = BoolProperty;
 		}
@@ -179,8 +179,8 @@ namespace PropertyContainers
 			UEnum* Enum = InChild.Get<UEnum>();
 			if(Enum)
 			{
-				FEnumProperty* EnumProp = new FEnumProperty(PropertyScope, InPropertyName, InObjectFlags);
-				FNumericProperty* UnderlyingProp = new FByteProperty(EnumProp, TEXT("UnderlyingType"), InObjectFlags);
+				FEnumProperty* EnumProp = new FEnumProperty(PropertyScope, InPropertyName);
+				FNumericProperty* UnderlyingProp = new FByteProperty(EnumProp, TEXT("UnderlyingType"));
 
 				EnumProp->SetEnum(Enum);
 				EnumProp->AddCppProperty(UnderlyingProp);
@@ -192,7 +192,7 @@ namespace PropertyContainers
 		// Numeric
 		else if(FieldClassTypeName == NAME_Int8Property)
 		{
-			NewProperty = new FInt8Property(PropertyScope, InPropertyName, InObjectFlags);
+			NewProperty = new FInt8Property(PropertyScope, InPropertyName);
 			NewProperty->SetPropertyFlags(CPF_HasGetValueTypeHash);
 		}
 		else if (FieldClassTypeName == NAME_ByteProperty)
@@ -200,8 +200,8 @@ namespace PropertyContainers
 			UEnum* Enum = InChild.Get<UEnum>();
 			if (Enum && Enum->GetCppForm() == UEnum::ECppForm::EnumClass)
 			{
-				FEnumProperty* EnumProp = new FEnumProperty(PropertyScope, InPropertyName, InObjectFlags);
-				FNumericProperty* UnderlyingProp = new FByteProperty(EnumProp, TEXT("UnderlyingType"), InObjectFlags);
+				FEnumProperty* EnumProp = new FEnumProperty(PropertyScope, InPropertyName);
+				FNumericProperty* UnderlyingProp = new FByteProperty(EnumProp, TEXT("UnderlyingType"));
 
 				EnumProp->SetEnum(Enum);
 				EnumProp->AddCppProperty(UnderlyingProp);
@@ -210,7 +210,7 @@ namespace PropertyContainers
 			}
 			else
 			{
-				FByteProperty* ByteProp = new FByteProperty(PropertyScope, InPropertyName, InObjectFlags);
+				FByteProperty* ByteProp = new FByteProperty(PropertyScope, InPropertyName);
 				ByteProp->Enum = InChild.Get<UEnum>();
 
 				NewProperty = ByteProp;
@@ -220,64 +220,64 @@ namespace PropertyContainers
 		}
 		else if(FieldClassTypeName == NAME_Int16Property)
 		{
-			NewProperty = new FInt16Property(PropertyScope, InPropertyName, InObjectFlags);
+			NewProperty = new FInt16Property(PropertyScope, InPropertyName);
 			NewProperty->SetPropertyFlags(CPF_HasGetValueTypeHash);
 		}
 		else if(FieldClassTypeName == NAME_UInt16Property)
 		{
-			NewProperty = new FUInt16Property(PropertyScope, InPropertyName, InObjectFlags);
+			NewProperty = new FUInt16Property(PropertyScope, InPropertyName);
 			NewProperty->SetPropertyFlags(CPF_HasGetValueTypeHash);
 		}
 		else if (FieldClassTypeName == NAME_IntProperty)
 		{ 
-			NewProperty = new FIntProperty(PropertyScope, InPropertyName, InObjectFlags);
+			NewProperty = new FIntProperty(PropertyScope, InPropertyName);
 			NewProperty->SetPropertyFlags(CPF_HasGetValueTypeHash);
 		}
 		else if(FieldClassTypeName == NAME_UInt32Property)
 		{
-			NewProperty = new FUInt32Property(PropertyScope, InPropertyName, InObjectFlags);
+			NewProperty = new FUInt32Property(PropertyScope, InPropertyName);
 			NewProperty->SetPropertyFlags(CPF_HasGetValueTypeHash);
 		}
 		else if (FieldClassTypeName == NAME_Int64Property)
 		{
-			NewProperty = new FInt64Property(PropertyScope, InPropertyName, InObjectFlags);
+			NewProperty = new FInt64Property(PropertyScope, InPropertyName);
 			NewProperty->SetPropertyFlags(CPF_HasGetValueTypeHash);
 		}
 		else if(FieldClassTypeName == NAME_UInt64Property)
 		{
-			NewProperty = new FUInt64Property(PropertyScope, InPropertyName, InObjectFlags);
+			NewProperty = new FUInt64Property(PropertyScope, InPropertyName);
 			NewProperty->SetPropertyFlags(CPF_HasGetValueTypeHash);
 		}
 		else if (FieldClassTypeName == NAME_FloatProperty)
 		{
-			NewProperty = new FFloatProperty(PropertyScope, InPropertyName, InObjectFlags);
+			NewProperty = new FFloatProperty(PropertyScope, InPropertyName);
 			NewProperty->SetPropertyFlags(CPF_HasGetValueTypeHash);
 		}
 		else if (FieldClassTypeName == NAME_DoubleProperty)
 		{
-			NewProperty = new FDoubleProperty(PropertyScope, InPropertyName, InObjectFlags);
+			NewProperty = new FDoubleProperty(PropertyScope, InPropertyName);
 			NewProperty->SetPropertyFlags(CPF_HasGetValueTypeHash);
 		}
 
 		// Stringish
 		else if (FieldClassTypeName == NAME_StrProperty)
 		{
-			NewProperty = new FStrProperty(PropertyScope, InPropertyName, InObjectFlags);
+			NewProperty = new FStrProperty(PropertyScope, InPropertyName);
 			NewProperty->SetPropertyFlags(CPF_HasGetValueTypeHash);
 		}
 		else if (FieldClassTypeName == NAME_NameProperty)
 		{
-			NewProperty = new FNameProperty(PropertyScope, InPropertyName, InObjectFlags);
+			NewProperty = new FNameProperty(PropertyScope, InPropertyName);
 			NewProperty->SetPropertyFlags(CPF_HasGetValueTypeHash);
 		}
 		else if (FieldClassTypeName == NAME_TextProperty)
 		{
-			NewProperty = new FTextProperty(PropertyScope, InPropertyName, InObjectFlags);
+			NewProperty = new FTextProperty(PropertyScope, InPropertyName);
 		}
 		
 		else if (InParent.IsA<FFieldPathProperty>())
 		{
-			FFieldPathProperty* NewFieldPathProperty = new FFieldPathProperty(PropertyScope, InPropertyName, InObjectFlags);
+			FFieldPathProperty* NewFieldPathProperty = new FFieldPathProperty(PropertyScope, InPropertyName);
 			NewFieldPathProperty->PropertyClass = FProperty::StaticClass();
 			NewFieldPathProperty->SetPropertyFlags(CPF_HasGetValueTypeHash);
 			NewProperty = NewFieldPathProperty;
@@ -285,7 +285,7 @@ namespace PropertyContainers
 		else
 		{
 			// Failed to resolve the type-subtype, create a generic property to survive VM bytecode emission
-			NewProperty = new FIntProperty(PropertyScope, InPropertyName, InObjectFlags);
+			NewProperty = new FIntProperty(PropertyScope, InPropertyName);
 			NewProperty->SetPropertyFlags(CPF_HasGetValueTypeHash);
 		}
 
@@ -293,7 +293,7 @@ namespace PropertyContainers
 	}
 
 	// Adapted from FKismetCompilerUtilities::CreatePropertyOnScope
-	FProperty* CreateProperty(const FFieldVariant& InParent, const FFieldVariant& InChild, const FName& InPropertyName, EObjectFlags InObjectFlags)
+	FProperty* CreateProperty(const FFieldVariant& InParent, const FFieldVariant& InChild, const FName& InPropertyName)
 	{
 		FFieldVariant PropertyScope = InParent;
 
@@ -315,21 +315,21 @@ namespace PropertyContainers
 		if(FieldClassTypeName == NAME_ArrayProperty)
 		{
 			bIsArray = true;
-			NewArrayProperty = new FArrayProperty(PropertyScope, PropertyName, InObjectFlags);
+			NewArrayProperty = new FArrayProperty(PropertyScope, PropertyName);
 			PropertyScope = NewArrayProperty;
 			NewContainerProperty = NewArrayProperty;
 		}
 		else if(FieldClassTypeName == NAME_MapProperty)
 		{
 			bIsMap = true;
-			NewMapProperty = new FMapProperty(PropertyScope, PropertyName, InObjectFlags);
+			NewMapProperty = new FMapProperty(PropertyScope, PropertyName);
 			PropertyScope = NewMapProperty;
 			NewContainerProperty = NewMapProperty;			
 		}
 		else if(FieldClassTypeName == NAME_SetProperty)
 		{
 			bIsSet = true;
-			NewSetProperty = new FSetProperty(PropertyScope, PropertyName, InObjectFlags);
+			NewSetProperty = new FSetProperty(PropertyScope, PropertyName);
 			PropertyScope = NewSetProperty;
 			NewContainerProperty = NewSetProperty;
 		}
@@ -344,7 +344,7 @@ namespace PropertyContainers
 		}
 		else
 		{
-			NewProperty = CreatePropertyInternal(PropertyScope, InChild, PropertyName, InObjectFlags);
+			NewProperty = CreatePropertyInternal(PropertyScope, InChild, PropertyName);
 		}
 
 		if(NewContainerProperty && NewProperty && NewProperty->HasAnyPropertyFlags(CPF_ContainsInstancedReference | CPF_InstancedReference))
@@ -372,7 +372,7 @@ namespace PropertyContainers
 			{
 				if(!NewProperty->HasAnyPropertyFlags(CPF_HasGetValueTypeHash))
 				{
-					UE_LOG(LogRemoteControlCommon, Error, TEXT("Property has key of type %s which cannot be hashed and is therefore invalid."), TEXT("@todo"));
+					UE_LOGF(LogRemoteControlCommon, Error, "Property has key of type %ls which cannot be hashed and is therefore invalid.", TEXT("@todo"));
 				}
 
 				NewMapProperty->KeyProp = NewProperty;
@@ -409,7 +409,7 @@ namespace PropertyContainers
 			{
 				if(!NewProperty->HasAnyPropertyFlags(CPF_HasGetValueTypeHash))
 				{
-					UE_LOG(LogRemoteControlCommon, Error, TEXT("Property is set of type %s which cannot be hashed and is therefore invalid."), TEXT("@todo"));
+					UE_LOGF(LogRemoteControlCommon, Error, "Property is set of type %ls which cannot be hashed and is therefore invalid.", TEXT("@todo"));
 					NewProperty->SetPropertyFlags(CPF_HasGetValueTypeHash);
 				}
 				
@@ -497,7 +497,7 @@ URCPropertyContainerBase* URCPropertyContainerRegistry::CreateContainer(UObject*
 	}
 	else
 	{
-		UE_LOG(LogRemoteControlCommon, Warning, TEXT("Could not create PropertyContainer found for %s"), *SanitizedName.ToString());
+		UE_LOGF(LogRemoteControlCommon, Warning, "Could not create PropertyContainer found for %ls", *SanitizedName.ToString());
 		return nullptr;
 	}
 }
@@ -527,7 +527,6 @@ TSubclassOf<URCPropertyContainerBase>& URCPropertyContainerRegistry::FindOrAddCo
 #if WITH_EDITORONLY_DATA
 	FField::CopyMetaData(InValueSrcProperty, ValueProperty);
 #endif
-	ValueProperty->SetFlags(RF_Transient);
 	ValueProperty->PropertyFlags |= CPF_Edit; // add this flag(s)
 	//ValueProperty->PropertyFlags &= ~CPF_BlueprintVisible; // clear this flag(s)
 

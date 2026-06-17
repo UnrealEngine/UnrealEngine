@@ -20,8 +20,8 @@ FMovieSceneNiagaraColorParameterSectionTemplate::FMovieSceneNiagaraColorParamete
 
 void FMovieSceneNiagaraColorParameterSectionTemplate::GetAnimatedParameterValue(FFrameTime InTime, const FNiagaraVariableBase& InTargetParameter, const TArray<uint8>& InCurrentValueData, TArray<uint8>& OutAnimatedValueData) const
 {
-	FLinearColor const* CurrentValue = (FLinearColor const*)InCurrentValueData.GetData();
-	FLinearColor AnimatedValue = *CurrentValue;
+	FLinearColor AnimatedValue;
+	FMemory::Memcpy(&AnimatedValue, InCurrentValueData.GetData(), sizeof(FLinearColor));
 
 	RedChannel.Evaluate(InTime, AnimatedValue.R);
 	GreenChannel.Evaluate(InTime, AnimatedValue.G);

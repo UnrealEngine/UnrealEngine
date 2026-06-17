@@ -1,10 +1,14 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Text.Json;
+using System.Threading;
 using System.Threading.Tasks;
 using EpicGames.Core;
+using EpicGames.Perforce;
 using Microsoft.Extensions.Logging;
 using UnrealGameSync;
 using UnrealGameSyncCmd.Utils;
@@ -20,33 +24,43 @@ namespace UnrealGameSyncCmd.Commands
 		public string User { get; set; } = String.Empty;
 	}
 
-	internal class SettingsCommand : Command
+	internal class SettingsCommand : ICommand
 	{
-		public override async Task ExecuteAsync(CommandContext context)
+		public static async Task ExecuteAsync(ILogger logger, ILoggerFactory loggerFactory, CommandLineArguments args, UserSettings? globalSettings, GlobalSettingsFile? userSettings)
 		{
-			ILogger logger = context.Logger;
-
-			SettingsCommandOptions options = context.Arguments.ApplyTo<SettingsCommandOptions>(logger);
-			context.Arguments.CheckAllArgumentsUsed();
+			SettingsCommandOptions options = args.ApplyTo<SettingsCommandOptions>(logger);
+			args.CheckAllArgumentsUsed();
 
 			if (!String.IsNullOrWhiteSpace(options.Global))
 			{
-				if (context.GlobalSettings != null)
+				if (globalSettings != null)
 				{
 					logger.LogInformation("Writing global settings to {Global}", options.Global);
-					await WriteSettings(options.Global, context.GlobalSettings);
+					await WriteSettings(options.Global, globalSettings);
 				}
-				else if (context.UserSettings != null)
+				else if (userSettings != null)
 				{
 					logger.LogInformation("Writing global settings to {Global}", options.Global);
-					await WriteSettings(options.Global, context.UserSettings);
+					await WriteSettings(options.Global, userSettings);
 				}
 			}
 
 			if (!String.IsNullOrWhiteSpace(options.User))
 			{
-				UserWorkspaceSettings userWorkspaceSettings = UserSettingsUtils.ReadRequiredUserWorkspaceSettings();
 				logger.LogInformation("Writing user settings to {User}", options.User);
+				UserWorkspaceSettings userWorkspaceSettings = UserSettingsUtils.ReadRequiredUserWorkspaceSettings();
+
+				IPerforceConnection perforce = await PerforceConnectionUtils.ConnectAsync(userWorkspaceSettings, loggerFactory);
+
+				// get the local path for the project
+				List<WhereRecord> records = await perforce.WhereAsync($"//{userWorkspaceSettings.ClientName}{userWorkspaceSettings.ProjectPath}", CancellationToken.None).Where(x => !x.Unmap).ToListAsync();
+				if (records.Count == 0)
+				{
+					throw new Exception($"Unable to find a local path for the project. Client: {userWorkspaceSettings.ClientName}, ProjectPath: {userWorkspaceSettings.ProjectPath}");
+				}
+
+				userWorkspaceSettings.LocalProjectPath = new FileReference(records[0].Path);
+
 				await WriteSettings(options.User, userWorkspaceSettings);
 			}
 		}

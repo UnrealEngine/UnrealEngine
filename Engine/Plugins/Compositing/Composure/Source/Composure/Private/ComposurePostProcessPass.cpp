@@ -41,21 +41,21 @@ void UComposurePostProcessPass::SetSetupMaterial(UMaterialInterface* Material)
 {
 	if (!Material)
 	{
-		UE_LOG(Composure, Error, TEXT("Can't set setup a null material to a UComposurePostProcessPass."));
+		UE_LOGF(Composure, Error, "Can't set setup a null material to a UComposurePostProcessPass.");
 		return;
 	}
 	UMaterial* BaseMaterial = Material->GetMaterial();
 	if (BaseMaterial->MaterialDomain != MD_PostProcess)
 	{
-		UE_LOG(Composure, Error,
-			TEXT("Can't set setup material %s: is not in the post process domain."),
+		UE_LOGF(Composure, Error,
+			"Can't set setup material %ls: is not in the post process domain.",
 			*BaseMaterial->GetName());
 		return;
 	}
 	else if (Material->GetBlendableLocation(BaseMaterial) != BL_SceneColorBeforeDOF)
 	{
-		UE_LOG(Composure, Error,
-			TEXT("Can't set setup material %s: is not at the before translucency post process location."),
+		UE_LOGF(Composure, Error,
+			"Can't set setup material %ls: is not at the before translucency post process location.",
 			*BaseMaterial->GetName());
 		return;
 	}

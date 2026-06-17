@@ -662,12 +662,12 @@ void UParticleModuleTypeDataBeam2::PostEditChangeProperty(FPropertyChangedEvent&
 	if (PropertyThatChanged)
 	{
 		// Make sure that 0 <= beam count <= FDynamicBeam2EmitterData::MaxBeams.
-		if (PropertyThatChanged->GetFName() == FName(TEXT("MaxBeamCount")))
+		if (PropertyThatChanged->GetFName() == FName("MaxBeamCount"))
 		{
 			MaxBeamCount = FMath::Clamp<int32>(MaxBeamCount, 0, FDynamicBeam2EmitterData::MaxBeams);
 		}
 		// Make sure that the interpolation count is > 0.
-		if (PropertyThatChanged->GetFName() == FName(TEXT("InterpolationPoints")))
+		if (PropertyThatChanged->GetFName() == FName("InterpolationPoints"))
 		{
 			// Clamp the interpolation points to FDynamicBeam2EmitterData::MaxInterpolationPoints...
 			InterpolationPoints = FMath::Clamp<int32>(InterpolationPoints, 0, FDynamicBeam2EmitterData::MaxInterpolationPoints);
@@ -763,7 +763,7 @@ void UParticleModuleTypeDataBeam2::CacheModuleInfo(UParticleEmitter* Emitter)
 				{
 					if (LOD_BeamModule_Source[LODIdx])
 					{
-						UE_LOG(LogParticles, Log, TEXT("Warning: Multiple beam source modules!"));
+						UE_LOGF(LogParticles, Log, "Warning: Multiple beam source modules!");
 					}
 					else
 					{
@@ -775,7 +775,7 @@ void UParticleModuleTypeDataBeam2::CacheModuleInfo(UParticleEmitter* Emitter)
 				{
 					if (LOD_BeamModule_Target[LODIdx])
 					{
-						UE_LOG(LogParticles, Log, TEXT("Warning: Multiple beam Target modules!"));
+						UE_LOGF(LogParticles, Log, "Warning: Multiple beam Target modules!");
 					}
 					else
 					{
@@ -787,7 +787,7 @@ void UParticleModuleTypeDataBeam2::CacheModuleInfo(UParticleEmitter* Emitter)
 				{
 					if (LOD_BeamModule_Noise[LODIdx])
 					{
-						UE_LOG(LogParticles, Log, TEXT("Warning: Multiple beam Noise modules!"));
+						UE_LOGF(LogParticles, Log, "Warning: Multiple beam Noise modules!");
 					}
 					else
 					{
@@ -833,10 +833,10 @@ bool UParticleModuleTypeDataBeam2::AddModuleCurvesToEditor(UInterpCurveEdSetup* 
 	// Until then, any new distributions added to this module will have to be
 	// hand-checked for in this function!!!!
 	FCurveEdEntry* CurveA = NULL;
-	bNewCurve |= EdSetup->AddCurveToCurrentTab(Distance.Distribution, FString(TEXT("Distance")), ModuleEditorColor, &CurveA);
+	bNewCurve |= EdSetup->AddCurveToCurrentTab(Distance.Distribution, FString("Distance"), ModuleEditorColor, &CurveA);
 	OutCurveEntries.Add( CurveA );
 	FCurveEdEntry* CurveB = NULL;
-	bNewCurve |= EdSetup->AddCurveToCurrentTab(TaperFactor.Distribution, FString(TEXT("TaperFactor")), ModuleEditorColor, &CurveB);
+	bNewCurve |= EdSetup->AddCurveToCurrentTab(TaperFactor.Distribution, FString("TaperFactor"), ModuleEditorColor, &CurveB);
 	OutCurveEntries.Add( CurveB );
 #endif // WITH_EDITORONLY_DATA
 	return bNewCurve;
@@ -1217,15 +1217,15 @@ void UParticleModuleBeamModifier::GetCurveObjects(TArray<FParticleCurvePair>& Ou
 	NewCurve = new(OutCurves) FParticleCurvePair;
 	check(NewCurve);
 	NewCurve->CurveObject = Position.Distribution;
-	NewCurve->CurveName = FString(TEXT("Position"));
+	NewCurve->CurveName = FString("Position");
 	NewCurve = new(OutCurves) FParticleCurvePair;
 	check(NewCurve);
 	NewCurve->CurveObject = Tangent.Distribution;
-	NewCurve->CurveName = FString(TEXT("Tangent"));
+	NewCurve->CurveName = FString("Tangent");
 	NewCurve = new(OutCurves) FParticleCurvePair;
 	check(NewCurve);
 	NewCurve->CurveObject = Strength.Distribution;
-	NewCurve->CurveName = FString(TEXT("Strength"));
+	NewCurve->CurveName = FString("Strength");
 }
 
 bool UParticleModuleBeamModifier::AddModuleCurvesToEditor(UInterpCurveEdSetup* EdSetup, TArray<const FCurveEdEntry*>& OutCurveEntries)
@@ -1607,7 +1607,7 @@ void UParticleModuleBeamNoise::PostEditChangeProperty(FPropertyChangedEvent& Pro
 	if (PartSys && PropertyThatChanged)
 	{
 		// Make sure that the interpolation count is > 0.
-		if (PropertyThatChanged->GetFName() == FName(TEXT("NoiseTessellation")))
+		if (PropertyThatChanged->GetFName() == FName("NoiseTessellation"))
 		{
 			// Clamp the tessellation
 			NoiseTessellation = FMath::Clamp<int32>(NoiseTessellation, 0, UParticleModuleBeamNoise::MaxNoiseTessellation);

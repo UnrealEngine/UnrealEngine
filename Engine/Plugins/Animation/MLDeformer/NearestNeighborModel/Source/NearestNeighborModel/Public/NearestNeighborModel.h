@@ -195,13 +195,6 @@ public:
 	static FName GetAttributeNamePropertyName() { return GET_MEMBER_NAME_CHECKED(UNearestNeighborModelSection, AttributeName); }
 	static FName GetExternalTxtFilePropertyName() { return GET_MEMBER_NAME_CHECKED(UNearestNeighborModelSection, ExternalTxtFile); }
 #endif
-#if WITH_EDITORONLY_DATA
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	UE_DEPRECATED(5.4, "InitFromClothPartData is deprecated. This function is only used for backward compatibility.")
-	UE_API void InitFromClothPartData(FClothPartData& InPart);
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-#endif
-
 protected:
 #if WITH_EDITORONLY_DATA
 	/** Poses of the nearest neighbor ROM. */
@@ -352,8 +345,6 @@ public:
 
 	// UObject overrides.
 	UE_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
-	UE_DEPRECATED(5.4, "Implement the version that takes FAssetRegistryTagsContext instead.")
-	UE_API virtual void GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const override;
 #if WITH_EDITOR
 	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	UE_API virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent) override;
@@ -364,7 +355,6 @@ public:
 	// UMLDeformerModel overrides.
 	UE_API virtual void PostLoad() override;
 	UE_API virtual void Serialize(FArchive& Archive) override;
-	virtual bool DoesSupportQualityLevels() const override { return false; }
 	UE_API virtual UMLDeformerModelInstance* CreateModelInstance(UMLDeformerComponent* Component) override;
 	UE_API virtual UMLDeformerInputInfo* CreateInputInfo() override;
 	UE_API virtual FString GetDisplayName() const override;

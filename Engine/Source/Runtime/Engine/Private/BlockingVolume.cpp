@@ -7,7 +7,7 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(BlockingVolume)
 
-static FName InvisibleWall_NAME(TEXT("InvisibleWall"));
+static FName InvisibleWall_NAME("InvisibleWall");
 
 ABlockingVolume::ABlockingVolume(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
@@ -18,7 +18,7 @@ ABlockingVolume::ABlockingVolume(const FObjectInitializer& ObjectInitializer)
 
 #if WITH_EDITOR
 
-static FName InvisibleWallDynamic_NAME(TEXT("InvisibleWallDynamic"));
+static FName InvisibleWallDynamic_NAME("InvisibleWallDynamic");
 
 void ABlockingVolume::LoadedFromAnotherClass(const FName& OldClassName)
 {
@@ -26,7 +26,7 @@ void ABlockingVolume::LoadedFromAnotherClass(const FName& OldClassName)
 
 	if(GetLinkerUEVersion() < VER_UE4_REMOVE_DYNAMIC_VOLUME_CLASSES)
 	{
-		static FName DynamicBlockingVolume_NAME(TEXT("DynamicBlockingVolume"));
+		static FName DynamicBlockingVolume_NAME("DynamicBlockingVolume");
 
 		if(OldClassName == DynamicBlockingVolume_NAME)
 		{
@@ -46,7 +46,7 @@ void ABlockingVolume::PostEditChangeChainProperty(FPropertyChangedChainEvent& Pr
 
 	// Get 'deepest' property name we changed.
 	const FName TailPropName = PropertyChangedEvent.PropertyChain.GetTail()->GetValue()->GetFName();
-	static FName Mobility_NAME(TEXT("Mobility"));
+	static FName Mobility_NAME("Mobility");
 	if( TailPropName == Mobility_NAME )
 	{
 		// If the collision profile is one of the 'default' ones for a BlockingVolume, make sure it is the correct one

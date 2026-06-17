@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
+ // IWYU pragma: begin_exports
+
 #include "CoreTypes.h"
 #include "GenericPlatform/GenericPlatformProperties.h"
 
@@ -8,6 +10,8 @@
 // the Properties.h files are included in all other places, so just use #ifdef not #if in this special case
 #define PROPERTY_HEADER_SHOULD_DEFINE_TYPE
 
-#include COMPILED_PLATFORM_HEADER(PlatformProperties.h) // IWYU pragma: export
+#include COMPILED_PLATFORM_HEADER(PlatformProperties.h)
 
 #undef PROPERTY_HEADER_SHOULD_DEFINE_TYPE
+
+ // IWYU pragma: end_exports

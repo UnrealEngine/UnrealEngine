@@ -7,6 +7,8 @@
 
 #include "DetailsCustomizations/UVUnwrapToolCustomizations.h"
 #include "Properties/RecomputeUVsProperties.h"
+#include "SkeletalMesh/SkeletonEditingTool.h"
+#include "SkeletalMesh/SkinWeightsPaintTool.h"
 
 #define LOCTEXT_NAMESPACE "FMeshModelingToolsEditorOnlyModule"
 
@@ -16,8 +18,10 @@ void FMeshModelingToolsEditorOnlyModule::StartupModule()
 {
 	// This code will execute after your module is loaded into memory; the exact timing is specified in the .uplugin file per-module
 
-	FCoreDelegates::OnPostEngineInit.AddRaw(this, &FMeshModelingToolsEditorOnlyModule::OnPostEngineInit);
-
+	FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FMeshModelingToolsEditorOnlyModule::OnPostEngineInit);
+	
+	FSkeletonEditingToolCommands::Register();
+	FSkinWeightsPaintToolCommands::Register();
 }
 
 void FMeshModelingToolsEditorOnlyModule::ShutdownModule()
@@ -25,7 +29,7 @@ void FMeshModelingToolsEditorOnlyModule::ShutdownModule()
 	// This function may be called during shutdown to clean up your module.  For modules that support dynamic reloading,
 	// we call this function before unloading the module.
 
-	FCoreDelegates::OnPostEngineInit.RemoveAll(this);
+	FCoreDelegates::GetOnPostEngineInit().RemoveAll(this);
 
 	// Unregister customizations
 	FPropertyEditorModule* PropertyEditorModule = FModuleManager::GetModulePtr<FPropertyEditorModule>("PropertyEditor");

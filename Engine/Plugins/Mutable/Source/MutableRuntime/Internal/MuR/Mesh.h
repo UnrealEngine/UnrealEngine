@@ -7,6 +7,7 @@
 #include "HAL/PlatformMath.h"
 #include "Math/Transform.h"
 #include "Math/VectorRegister.h"
+#include "Math/Rotator.h"
 #include "Misc/AssertionMacros.h"
 #include "Misc/EnumClassFlags.h"
 #include "MuR/Layout.h"
@@ -16,16 +17,22 @@
 #include "MuR/RefCounted.h"
 #include "MuR/Serialisation.h"
 #include "MuR/Skeleton.h"
+#include "MuR/PassthroughObject.h"
+#include "MuR/ManagedPointer.h"
+#include "MuR/Cloth.h"
 #include "Templates/Tuple.h"
-
 #include "UObject/StrongObjectPtr.h"
 
 #include <type_traits>
 
+
 #define UE_API MUTABLERUNTIME_API
 
+class UAnimInstance;
 class FString;
 class USkeletalMesh;
+class UPhysicsAsset;
+class USkeleton;
 
 namespace UE::Mutable::Private
 {
@@ -42,9 +49,7 @@ namespace UE::Mutable::Private
 		int32 VertexEnd = 0;
 		int32 IndexBegin = 0;
 		int32 IndexEnd = 0;
-
-		uint32 ExternalId = 0;
-
+		
 		friend bool operator==(const FSurfaceSubMesh& Lhs, const FSurfaceSubMesh& Rhs)
 		{
 			return FMemory::Memcmp(&Lhs, &Rhs, sizeof(FSurfaceSubMesh)) == 0;
@@ -55,6 +60,23 @@ namespace UE::Mutable::Private
 	MUTABLE_DEFINE_POD_SERIALISABLE(FSurfaceSubMesh);
 	MUTABLE_DEFINE_POD_VECTOR_SERIALISABLE(FSurfaceSubMesh);
 
+	enum class EMorphUsageFlags : uint8
+	{
+		None     = 0,
+
+		Baked    = 1 << 0,
+		RealTime = 1 << 1,
+		External = 1 << 2,
+
+		Merged   = RealTime | External,
+
+		AllFlags = 0xFF,
+	};
+
+	ENUM_CLASS_FLAGS(EMorphUsageFlags);
+	MUTABLE_DEFINE_POD_SERIALISABLE(EMorphUsageFlags);
+	MUTABLE_DEFINE_POD_VECTOR_SERIALISABLE(EMorphUsageFlags);
+
 	struct FMeshSurface
 	{
 		TArray<FSurfaceSubMesh, TInlineAllocator<1>> SubMeshes; 
@@ -62,6 +84,9 @@ namespace UE::Mutable::Private
 		uint32 BoneMapIndex = 0;
 		uint32 BoneMapCount = 0;
 		uint32 Id = 0;
+		bool bCastShadow = false;
+		bool bRecomputeTangent = false;
+
 
 		friend bool operator==(const FMeshSurface& Lhs, const FMeshSurface& Rhs)
 		{
@@ -69,7 +94,9 @@ namespace UE::Mutable::Private
 				Lhs.Id == Rhs.Id &&
 				Lhs.BoneMapIndex == Rhs.BoneMapIndex &&
 				Lhs.BoneMapCount == Rhs.BoneMapCount &&
-				Lhs.SubMeshes == Rhs.SubMeshes;
+				Lhs.SubMeshes == Rhs.SubMeshes &&
+				Lhs.bCastShadow == Rhs.bCastShadow &&
+				Lhs.bRecomputeTangent == Rhs.bRecomputeTangent;
 		}
 
 		inline void Serialise(FOutputArchive& Arch) const;
@@ -102,11 +129,73 @@ namespace UE::Mutable::Private
 		TArray<uint32> BatchStartOffsetPerMorph;
 		TArray<uint32> BatchesPerMorph;
 		
+		TArray<TArray<int32, TInlineAllocator<1>>> SurfacesInUsePerMorph;
+
+		TArray<EMorphUsageFlags> UsageFlagsPerMorph;
+
 		uint32 NumTotalBatches = 0;
 		float PositionPrecision = 0.0f; // TODO MORPHS Due to merging, this must be per block
 		float TangentZPrecision = 0.0f; // TODO MORPHS Due to merging, this must be per block
+
+		bool operator==(const FMeshMorph&) const = default;
+
+		void Serialise(FOutputArchive&) const;
+		void Unserialise(FInputArchive&);
 	};
 
+
+	struct FSkinWeightProfile
+	{
+		FName Name;
+		
+		bool bDefaultProfile = false;
+		int8 DefaultProfileFromLODIndex = 0;
+
+		uint8 NumBoneInfluences   = 0;
+		bool bUse16BitBoneIndex  = false;
+		bool bUse16BitBoneWeight = false;
+
+		TArray<uint8> BoneIDs;
+		TArray<uint8> BoneWeights;
+
+		struct FVertexInfo
+		{
+			uint32 VertexIndex;
+			uint32 InfluenceOffset;
+
+			bool operator==(const FVertexInfo&) const = default;
+		};
+		TArray<FVertexInfo> VertexIndexToInfluenceOffset;
+
+		void CopyMetadata(const FSkinWeightProfile& From);
+
+		bool operator==(const FSkinWeightProfile&) const = default;
+
+		void Serialise(FOutputArchive&) const;
+		void Unserialise(FInputArchive&);
+	};
+	static_assert(std::has_unique_object_representations_v<FSkinWeightProfile::FVertexInfo>);
+
+	MUTABLE_DEFINE_POD_SERIALISABLE(FSkinWeightProfile::FVertexInfo);
+	MUTABLE_DEFINE_POD_VECTOR_SERIALISABLE(FSkinWeightProfile::FVertexInfo);
+
+	struct FMeshSocket
+	{
+		FName SocketName;
+		FName BoneName;
+		FVector RelativeLocation = FVector::ZeroVector;
+		FRotator RelativeRotation = FRotator::ZeroRotator;
+		FVector RelativeScale = FVector::ZeroVector;
+
+		bool bForceAlwaysAnimated = false;
+
+		int8 Priority = 0; // Not serialized. AddMetadata may modify it
+
+		bool operator==(const FMeshSocket&) const = default;
+
+		void Serialise(FOutputArchive&) const;
+		void Unserialise(FInputArchive&);
+	};
 	
 	/** Fill an array with the indices of all triangles belonging to the same UV island as InFirstTriangle.
 	*/
@@ -134,6 +223,19 @@ namespace UE::Mutable::Private
 	};
 
 	ENUM_CLASS_FLAGS(EBoneUsageFlags);
+
+	enum EBaseMeshBufferType : uint8
+	{
+		Position,
+		TexCoords,
+		Tangent,
+		Color,
+		Skinning,
+		Indices,
+
+		None,
+		NumTypes = None
+	};
 
 	//!
 	enum class EMeshBufferType
@@ -163,6 +265,11 @@ namespace UE::Mutable::Private
 		ReshapeMaskWeight = 1,
 		ReshapeClusterId = 2
 	};
+	
+	inline uint32 GetTypeHash(const EVertexColorUsage& Usage)
+	{
+		return GetTypeHash(static_cast<uint32>(Usage));
+	}
 
 	enum class EMeshCopyFlags : uint32
 	{
@@ -172,18 +279,23 @@ namespace UE::Mutable::Private
 		WithSkeleton = 1 << 3,
 		WithPhysicsBody = 1 << 4,
 		WithFaceGroups = 1 << 5,
-		WithTags = 1 << 6,
+		WithGameplayTags = 1 << 6,
 		WithVertexBuffers = 1 << 7,
 		WithIndexBuffers = 1 << 8,
-		// deprecated WithFaceBuffers = 1 << 9,
+		WithSockets = 1 << 9,
 		WithAdditionalBuffers = 1 << 10,
 		WithLayouts = 1 << 11,
 		WithPoses = 1 << 12,
 		WithBoneMap = 1 << 13,
 		WithSkeletonIDs = 1 << 14,
 		WithAdditionalPhysics = 1 << 15,
-		WithStreamedResources = 1 << 16,
+		WithAssetUserData = 1 << 16,
 		WithMorphData = 1 << 17,
+		WithMorphMetaData = 1 << 18,
+		WithClothData = 1 << 19,
+		WithAnimSlots = 1 << 20,
+		WithSkinWeightProfileData = 1 << 21,
+		WithSkinWeightProfileMetaData = 1 << 22,
 
 		AllFlags = 0xFFFFFFFF
 	};
@@ -213,13 +325,6 @@ namespace UE::Mutable::Private
 
 		/** The mesh is formatted to be used for wrapping projection */
 		ProjectWrappingFormat = 1 << 1,
-
-		/** The mesh is a reference to an external resource mesh. */
-		IsResourceReference = 1 << 2,
-
-		/** The mesh is a reference to an external resource mesh and must be loaded when first referenced. */
-		IsResourceForceLoad = 1 << 3,
-
 	};
 
 
@@ -241,20 +346,20 @@ namespace UE::Mutable::Private
         //-----------------------------------------------------------------------------------------
 				
 		/** Create a new empty mesh that repreents an external resource mesh. */
-		static UE_API TSharedPtr<FMesh> CreateAsReference(uint32 ID, bool bForceLoad);
+		static UE_API TManagedRef<FMesh> CreateAsReference(const TPassthroughObjectPtr<USkeletalMesh>& PasstroughObjectPtr);
 
         /** Deep clone this mesh. */
-        UE_API TSharedPtr<FMesh> Clone() const;
+        UE_API TManagedPtr<FMesh> Clone() const;
 		
 		/** Clone with flags allowing to not include some parts in the cloned mesh */
-		UE_API TSharedPtr<FMesh> Clone(EMeshCopyFlags Flags) const;
+		UE_API TManagedPtr<FMesh> Clone(EMeshCopyFlags Flags) const;
 
 		/** Copy form another mesh. */
 		UE_API void CopyFrom(const FMesh& From, EMeshCopyFlags Flags = EMeshCopyFlags::AllFlags);
 
         /** Serialisation */
         static UE_API void Serialise(const FMesh* InMesh, FOutputArchive& Arch );
-        static UE_API TSharedPtr<FMesh> StaticUnserialise(FInputArchive& Arch);
+        static UE_API TManagedPtr<FMesh> StaticUnserialise(FInputArchive& Arch);
 
 		// Resource interface
 		UE_API int32 GetDataSize() const override;
@@ -265,13 +370,7 @@ namespace UE::Mutable::Private
 
 		/** Return true if this is a reference to an engine image. */
 		UE_API bool IsReference() const;
-
-		/** If true, this is a reference that must be resolved at compile time. */
-		UE_API bool IsForceLoad() const;
-
-		/** Return the id of the engine referenced mesh. Only valid if IsReference. */
-		UE_API uint32 GetReferencedMesh() const;
-
+    	
 		/** Mesh references can actually reference a morphed mesh. In that case you can set and get the morph with these functions. */
 		UE_API void SetReferencedMorph(const FString& MorphName);
 		UE_API const FString& GetReferencedMorph() const;
@@ -329,61 +428,40 @@ namespace UE::Mutable::Private
         //! \{
 
         //!
-        UE_API void AddLayout( TSharedPtr<const FLayout> );
+        UE_API void AddLayout( TManagedPtr<const FLayout> );
 
         //!
         UE_API int32 GetLayoutCount() const;
 
         //!
-		UE_API TSharedPtr<const FLayout> GetLayout( int32 Index) const;
+		UE_API TManagedPtr<const FLayout> GetLayout( int32 Index) const;
 
         //!
-        UE_API void SetLayout( int32 Index, TSharedPtr<const FLayout> );
+        UE_API void SetLayout( int32 Index, TManagedPtr<const FLayout> );
         //! \}
 
         //! \name Skeleton information
         //! \{
 
-        UE_API void SetSkeleton(TSharedPtr<const FSkeleton> );
-		UE_API TSharedPtr<const FSkeleton> GetSkeleton() const;
+        UE_API void SetSkeleton(const TManagedPtr<const FSkeleton>&);
+		UE_API TManagedPtr<const FSkeleton> GetSkeleton() const;
+
+		UE_API void ConvertBoneIdsToIndices();
 
         //! \}
 
         //! \name PhysicsBody information
         //! \{
 
-        UE_API void SetPhysicsBody(TSharedPtr<const FPhysicsBody> );
-		UE_API TSharedPtr<const FPhysicsBody> GetPhysicsBody() const;
+        UE_API void SetPhysicsBody(const TManagedPtr<const FPhysicsBody>&);
+		UE_API TManagedPtr<const FPhysicsBody> GetPhysicsBody() const;
 
-		UE_API int32 AddAdditionalPhysicsBody(TSharedPtr<const FPhysicsBody>);
-		UE_API TSharedPtr<const FPhysicsBody> GetAdditionalPhysicsBody(int32 I) const;
+		UE_API int32 AddAdditionalPhysicsBody(const TManagedPtr<const FPhysicsBody>&);
+		UE_API TManagedPtr<const FPhysicsBody> GetAdditionalPhysicsBody(int32 I) const;
 		//int32 GetAdditionalPhysicsBodyExternalId(int32 I) const;
-
-        //! \}
-
-        //! \name Tags
-        //! \{
-
-        //!
-        UE_API void SetTagCount( int32 Count );
-
-        //!
-        UE_API int32 GetTagCount() const;
-
-        //!
-        UE_API const FString& GetTag( int32 TagIndex ) const;
-
-        //!
-        UE_API void SetTag( int32 TagIndex, const FString& Name );
-
+    	
 		//!
-		UE_API void AddStreamedResource(uint64 ResourceId);
-
-		//!
-		UE_API const TArray<uint64>& GetStreamedResources() const;
-
-		//!
-		UE_API int32 FindBonePose(const FBoneName& BoneName) const;
+		UE_API int32 FindBonePoseByBoneIndex(int32 Index) const;
 		
 		//!
 		UE_API void SetBonePoseCount(int32 Count);
@@ -392,10 +470,10 @@ namespace UE::Mutable::Private
 		UE_API int32 GetBonePoseCount() const;
 
 		//!
-		UE_API void SetBonePose(int32 Index, const FBoneName& BoneName, FTransform3f Transform, EBoneUsageFlags BoneUsageFlags);
+		UE_API void SetBonePose(int32 Index, FBoneIdOrIndex BoneName, FTransform3f Transform, EBoneUsageFlags BoneUsageFlags, int8 Priority = 0);
 
 		//! @return - Bone identifier of the pose at 'Index'.
-		UE_API const FBoneName& GetBonePoseId(int32 BoneIndex) const;
+		UE_API FBoneIdOrIndex GetBonePoseId(int32 BoneIndex) const;
 
 		//! Return a matrix stored per bone. It is a set of 16-float values.
 		UE_API void GetBonePoseTransform(int32 BoneIndex, FTransform3f& Transform) const;
@@ -404,21 +482,10 @@ namespace UE::Mutable::Private
 		UE_API EBoneUsageFlags GetBoneUsageFlags(int32 BoneIndex) const;
 
 		//! Set the bonemap of this mesh
-		UE_API void SetBoneMap(const TArray<FBoneName>& InBoneMap);
+		UE_API void SetBoneMap(const TArray<FBoneIdOrIndex>& InBoneMap);
 
 		//! Return an array containing the bonemaps of all surfaces in the mesh.
-		UE_API const TArray<FBoneName>& GetBoneMap() const;
-
-		//!
-		UE_API int32 GetSkeletonIDsCount() const;
-
-		//!
-		UE_API int32 GetSkeletonID(int32 SkeletonIndex) const;
-
-		//!
-		UE_API void AddSkeletonID(int32 SkeletonID);
-
-        //! \}
+		UE_API const TArray<FBoneIdOrIndex>& GetBoneMap() const;
 
         /** 
 		 * Get an internal identifier used to reference this mesh in operations like deferred
@@ -427,9 +494,9 @@ namespace UE::Mutable::Private
         UE_API uint32 GetId() const;
 
     	UE_API bool HasMorphs() const;
-    
-	public:
 
+    	UE_API bool HasClothing() const;
+    	
 		template<typename Type>
 		using TMemoryTrackedArray = TArray<Type, FDefaultMemoryTrackingAllocator<MemoryCounters::FMeshMemoryCounter>>;
 
@@ -442,11 +509,8 @@ namespace UE::Mutable::Private
 		 */
 		mutable EMeshFlags Flags = EMeshFlags::None;
 
-		/** Skeletal Meshes involved in the generation of the mesh. Meshes from Mesh Parameters.*/
-		TArray<TStrongObjectPtr<USkeletalMesh>> SkeletalMeshes;
-
-		/** Only valid if the right flags are set, this identifies a referenced mesh. */
-		uint32 ReferenceID = 0;
+		/** Passthrough Id or TStrongObjectPtr. */
+		TPassthroughObjectPtr<USkeletalMesh> PassthroughObject; // TODO GMT It should not be a TPassthroughObject but instead directly UObject.
 
 		/** If the mesh is a reference the referenced morph name is stored here. Otherwise it is an empty string. */
 		FString ReferencedMorph;
@@ -470,36 +534,53 @@ namespace UE::Mutable::Private
 
     	FMeshMorph Morph;
     	
-		/** Externally provided SkeletonIDs of the skeletons required by this mesh. */
-		TArray<uint32> SkeletonIDs;
+    	/** Only valid if the mesh is a LOD (has multiple sections). */
+    	TArray<FCloth> ClothSections;
+    	
+		/** SkinWeight Profiles */
+		TArray<FSkinWeightProfile> SkinWeightProfiles;
+
+		/** Externally provided skeletons required by this mesh. */
+		TArray<TPassthroughObjectPtr<USkeleton>> SkeletonObjects;
 
 		/** 
 		 * This skeleton and physicsbody are not owned and may be used by other meshes, so it cannot be modified
 		 * once the mesh has been fully created.
 		 */
-		TSharedPtr<const FSkeleton> Skeleton;
-		TSharedPtr<const FPhysicsBody> PhysicsBody;
+		TManagedPtr<const FSkeleton> Skeleton;
+		TManagedPtr<const FPhysicsBody> PhysicsBody;
     	
 		/** Additional physics bodies referenced by the mesh that don't merge. */
-		TArray<TSharedPtr<const FPhysicsBody>> AdditionalPhysicsBodies;
+		TArray<TManagedPtr<const FPhysicsBody>> AdditionalPhysicsBodies;
+
+		/** Physics assets referenced by the mesh to be merged. */
+		TArray<TPassthroughObjectPtr<UPhysicsAsset>> PhysicsAssets;
+
+		/** Additional physics assets referenced by the mesh that don't merge. */
+		TArray<TPassthroughObjectPtr<UPhysicsAsset>> AdditionalPhysicsAssets;
 
 		/** 
 		 * Texture Layout blocks attached to this mesh. They are const because they could be shared with
 		 * other meshes, so they need to be cloned and replaced if a modification is needed.
 		 */
-		TArray<TSharedPtr<const FLayout>> Layouts;		
+		TArray<TManagedPtr<const FLayout>> Layouts;		
 
-		TArray<FString> Tags;
+		TArray<FName> GameplayTags;
 
-		/** Opaque handle to external resources. */
-		TArray<uint64> StreamedResources;
+		TArray<TPassthroughObjectPtr<UAssetUserData>> AssetUserData;
+		
+    	TArray<TPair<FName, TPassthroughObjectPtr<UClass>>> AnimationSlots;
 
 		struct FBonePose
 		{
 			// Identifier built from the bone FName.
-			FBoneName BoneId;
+			FBoneIdOrIndex BoneId;
 
 			EBoneUsageFlags BoneUsageFlags = EBoneUsageFlags::None;
+			
+			// Not serialized. Add Metadata may overwrite it. 
+			int8 BonePosePriority = 0;
+
 			FTransform3f BoneTransform;
 
 			inline void Serialise(FOutputArchive& arch) const;
@@ -509,6 +590,7 @@ namespace UE::Mutable::Private
 			{
 				return BoneUsageFlags == Other.BoneUsageFlags &&
 				BoneId == Other.BoneId &&
+				BonePosePriority == Other.BonePosePriority &&
 				BoneTransform.Equals(Other.BoneTransform);
 			}
 		};
@@ -520,8 +602,11 @@ namespace UE::Mutable::Private
 		TMemoryTrackedArray<FBonePose> BonePoses;
 
 		/** Array containing the bonemaps of all surfaces in the mesh. */
-		TArray<FBoneName> BoneMap;
+		TArray<FBoneIdOrIndex> BoneMap;
     	
+		/** Array containing the sockets of this mesh. Not serialized. Added with Metadata */
+		TArray<FMeshSocket> Sockets;
+
 		inline void Serialise(FOutputArchive& arch) const;
 
 		inline void Unserialise(FInputArchive& arch);
@@ -531,7 +616,7 @@ namespace UE::Mutable::Private
 		{
 			bool bEqual = true;
 
-			if (bEqual) bEqual = (ReferenceID == Other.ReferenceID);
+			if (bEqual) bEqual = (PassthroughObject == Other.PassthroughObject);
 			if (bEqual) bEqual = (MeshIDPrefix == Other.MeshIDPrefix);
 			if (bEqual) bEqual = (IndexBuffers == Other.IndexBuffers);
 			if (bEqual) bEqual = (VertexBuffers == Other.VertexBuffers);
@@ -560,10 +645,11 @@ namespace UE::Mutable::Private
 					bEqual = false;
 				}
 			}
-			if (bEqual) bEqual = (StreamedResources == Other.StreamedResources);
+			if (bEqual) bEqual = (AssetUserData == Other.AssetUserData);
+			if (bEqual) bEqual = (AnimationSlots == Other.AnimationSlots);
 			if (bEqual) bEqual = (Surfaces == Other.Surfaces);
-			if (bEqual) bEqual = (Tags == Other.Tags);
-			if (bEqual) bEqual = (SkeletonIDs == Other.SkeletonIDs);
+			if (bEqual) bEqual = (GameplayTags == Other.GameplayTags);
+			if (bEqual) bEqual = (SkeletonObjects == Other.SkeletonObjects);
 
 			for (int32 i = 0; bEqual && i < Layouts.Num(); ++i)
 			{
@@ -582,6 +668,8 @@ namespace UE::Mutable::Private
 				bEqual &= BonePoses[i] == Other.BonePoses[i];
 			}
 
+			bEqual &= Sockets == Other.Sockets;
+
 			if (bEqual) bEqual = BoneMap == Other.BoneMap;
 
 			bEqual &= AdditionalPhysicsBodies.Num() == Other.AdditionalPhysicsBodies.Num();
@@ -589,6 +677,11 @@ namespace UE::Mutable::Private
 			{
 				bEqual &= *AdditionalPhysicsBodies[i] == *Other.AdditionalPhysicsBodies[i];
 			}
+
+			bEqual = bEqual && ClothSections == Other.ClothSections;
+			bEqual = bEqual && Morph == Other.Morph;
+			bEqual = bEqual && MorphDataBuffer == Other.MorphDataBuffer;
+			bEqual = bEqual && SkinWeightProfiles == Other.SkinWeightProfiles;
 
 			return bEqual;
 		}
@@ -647,6 +740,7 @@ namespace UE::Mutable::Private
 
 
 	MUTABLE_DEFINE_ENUM_SERIALISABLE(EBoneUsageFlags)
+	MUTABLE_DEFINE_ENUM_SERIALISABLE(EBaseMeshBufferType)
 	MUTABLE_DEFINE_ENUM_SERIALISABLE(EMeshBufferType)
 	MUTABLE_DEFINE_ENUM_SERIALISABLE(EShapeBindingMethod)
 	MUTABLE_DEFINE_ENUM_SERIALISABLE(EVertexColorUsage)

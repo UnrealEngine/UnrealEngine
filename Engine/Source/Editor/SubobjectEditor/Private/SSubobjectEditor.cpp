@@ -1,7 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SSubobjectEditor.h"
+
+#include "DataStorage/Scope/EditorDataScope.h"
+#include "DataStorage/Features.h"
 #include "Editor.h"
+#include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "ClassIconFinder.h"
 #include "ScopedTransaction.h"
 #include "ComponentAssetBroker.h"		// FComponentAssetBrokerage
@@ -60,6 +64,8 @@
 #include "K2Node_Variable.h"		// Nodes for FSubobjectRowDragDropOp
 #include "K2Node_VariableGet.h"
 #include "AssetSelection.h"
+#include "DataStorage/Features.h"
+#include "Elements/Columns/TypedElementCompatibilityColumns.h"
 #include "Settings/BlueprintEditorProjectSettings.h"
 #include "Misc/FeedbackContext.h"
 
@@ -483,6 +489,25 @@ void FSubobjectEditorTreeNode::SetOngoingCreateTransaction(TUniquePtr<FScopedTra
 void FSubobjectEditorTreeNode::CloseOngoingCreateTransaction()
 {
 	OngoingCreateTransaction.Reset();
+}
+
+void FSubobjectEditorTreeNode::ForEachNodeImpl(TFunctionRef<void(FSubobjectEditorTreeNode& Data)> Ftor)
+{
+	for(const FSubobjectEditorTreeNodePtrType& Child : Children)
+	{
+		Child->ForEachNodeImpl(Ftor);
+	}
+	
+	Ftor(*this);
+}
+
+void FSubobjectEditorTreeNode::DisposeUnsafe()
+{
+	if(FSubobjectData* Data = GetDataSource())
+	{
+		Data->DisposeUnsafe();
+	}
+	ParentNodePtr = FSubobjectEditorTreeNodePtrType();
 }
 
 //////////////////////////////////////////////////////////////////////////
@@ -1411,8 +1436,7 @@ FReply SSubobject_RowWidget::HandleOnAcceptDrop(const FDragDropEvent& DragDropEv
 		TSharedPtr<SSubobjectEditorDragDropTree> TreeWidget = PinnedEditor.IsValid() ? PinnedEditor->GetDragDropTree() : nullptr;
 		if (TreeWidget.IsValid())
 		{
-			// The widget geometry is irrelevant to the tree widget's OnDrop
-			PinnedEditor->GetDragDropTree()->OnDrop(FGeometry(), DragDropEvent);
+			return PinnedEditor->TryHandleAssetDragDropOperation(DragDropEvent, TargetItem);
 		}
 	}
 	
@@ -1553,7 +1577,7 @@ TSharedRef<SToolTip> SSubobject_RowWidget::CreateComponentTooltipWidget(const FS
 				[
 					SNew(STextBlock)
 					.TextStyle(FAppStyle::Get(), "SCSEditor.ComponentTooltip.Title")
-					.Text(this, &SSubobject_RowWidget::GetTooltipText)
+					.Text(this, &SSubobject_RowWidget::GetToolTipText)
 				]
 			]
 		]
@@ -1570,7 +1594,7 @@ TSharedRef<SToolTip> SSubobject_RowWidget::CreateComponentTooltipWidget(const FS
 		]
 	];
 
-	return IDocumentation::Get()->CreateToolTip(TAttribute<FText>(this, &SSubobject_RowWidget::GetTooltipText),
+	return IDocumentation::Get()->CreateToolTip(TAttribute<FText>(this, &SSubobject_RowWidget::GetToolTipText),
 	                                            TooltipContent, InfoBox, GetDocumentationLink(),
 	                                            GetDocumentationExcerptName());
 }
@@ -1633,7 +1657,7 @@ TSharedRef<SToolTip> SSubobject_RowWidget::CreateActorTooltipWidget(const FSubob
 	return IDocumentation::Get()->CreateToolTip(TAttribute<FText>(this, &SSubobject_RowWidget::GetActorDisplayText), TooltipContent, InfoBox, TEXT(""), TEXT(""));
 }
 
-FText SSubobject_RowWidget::GetTooltipText() const
+FText SSubobject_RowWidget::GetToolTipText() const
 {
 	const FSubobjectData* Data = GetSubobjectPtr()->GetDataSource();
 
@@ -1665,16 +1689,7 @@ FText SSubobject_RowWidget::GetTooltipText() const
 	}
 	else
 	{
-		const UClass* Class = (Data->GetComponentTemplate() != nullptr)
-			                      ? Data->GetComponentTemplate()->GetClass()
-			                      : nullptr;
-		const FText ClassDisplayName = FBlueprintEditorUtils::GetFriendlyClassDisplayName(Class);
-
-		FFormatNamedArguments Args;
-		Args.Add(TEXT("ClassName"), ClassDisplayName);
-		Args.Add(TEXT("NodeName"), FText::FromString(Data->GetDisplayString()));
-
-		return FText::Format(LOCTEXT("ComponentTooltip", "{NodeName} ({ClassName})"), Args);
+		return Data->GetToolTipText();
 	}
 }
 
@@ -1756,7 +1771,8 @@ TSharedRef<SWidget> SSubobject_RowWidget::GetInheritedLinkWidget()
 	{
 		if (const ISCSEditorUICustomization* UICustomization = PinnedSubobjectEditor->GetUICustomization())
 		{
-			if (TSharedPtr<SWidget> ControlsWidget = UICustomization->GetControlsWidget(*Data))
+			TSharedRef<SSubobjectEditor> SubobjectEditorRef = PinnedSubobjectEditor.ToSharedRef();
+			if (TSharedPtr<SWidget> ControlsWidget = UICustomization->GetControlsWidget(SubobjectEditorRef, *Data))
 			{
 				return ControlsWidget.ToSharedRef();
 			}
@@ -2115,6 +2131,30 @@ FMenuBuilder SSubobjectEditor::CreateMenuBuilder()
 	return EditBlueprintMenuBuilder;
 }
 
+void SSubobjectEditor::InitScopeRow(FStringView Label)
+{
+	using namespace UE::Editor::DataStorage;
+	using namespace UE::Editor::DataStorage::Scope;
+	if (ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
+	{
+		ScopeRow = Storage->AddScopeRow(Label);
+		Storage->SetParentScope(ScopeRow, GetCurrentScope());
+	}
+}
+
+SSubobjectEditor::~SSubobjectEditor()
+{
+	using namespace UE::Editor::DataStorage;
+	if (ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
+	{
+		if (Storage->IsRowAvailable(ScopeRow))
+		{
+			Storage->RemoveScopeRow(ScopeRow);
+		}
+	}
+	ScopeRow = InvalidRowHandle;
+}
+
 void SSubobjectEditor::ConstructTreeWidget()
 {
 	TSharedPtr<SHeaderRow> HeaderRow = SNew(SHeaderRow)
@@ -2338,9 +2378,27 @@ FSubobjectEditorTreeNodePtrType SSubobjectEditor::GetSceneRootNode() const
 	return nullptr;
 }
 
+EVisibility SSubobjectEditor::GetDesiredVisibility() const
+{
+	EVisibility CustomizationVisibility = EVisibility::Collapsed;
+	UE::Editor::FSubobjectEditorContext Context;
+	Context.ObjectContext = GetObjectContext();
+	Context.SelectionSet = SelectionSet;
+	if (UICustomization && UICustomization->OverrideDesiredVisibility(Context, CustomizationVisibility))
+	{
+		return CustomizationVisibility;
+	}
+
+	return Context.ObjectContext ? EVisibility::Visible : EVisibility::Collapsed;
+}
+
 void SSubobjectEditor::UpdateSelectionFromNodes(const TArray<FSubobjectEditorTreeNodePtrType>& SelectedNodes)
 {
 	bUpdatingSelection = true;
+
+	// Push our scope row so that downstream code (e.g. property visibility checks
+	// in the details panel) sees the correct editing scope via GetCurrentScope()
+	UE::Editor::DataStorage::Scope::FPushScopeGuard PushScopeGuard(ScopeRow);
 
 	// Notify that the selection has updated
 	OnSelectionUpdated.ExecuteIfBound(SelectedNodes);
@@ -2522,9 +2580,16 @@ void SSubobjectEditor::UpdateTree(bool bRegenerateTreeNodes /* = true */)
 		{
 			TreeWidget->ClearSelection();
 		}
+		// recursively purge nodes because their ownership is a mess - and the expected
+		// cascaded delete does not happen automatically:
+		ForEachNode([](FSubobjectEditorTreeNode& Tree) 
+			{
+				Tree.DisposeUnsafe();
+			}
+		);
 		RootNodes.Empty();
 
-		if (UObject* Context = GetObjectContext())
+		if (GetDesiredVisibility() == EVisibility::Visible)
 		{
 			ensureMsgf(FModuleManager::Get().LoadModule("SubobjectDataInterface"), TEXT("The Subobject Data Interface module is required."));
 
@@ -2533,10 +2598,14 @@ void SSubobjectEditor::UpdateTree(bool bRegenerateTreeNodes /* = true */)
 
 			TArray<FSubobjectDataHandle> SubobjectData;
 
-			DataSubsystem->GatherSubobjectData(Context, SubobjectData);
+			UE::Editor::FSubobjectEditorContext Params;
+			Params.ObjectContext = GetObjectContext();
+			Params.SelectionSet = SelectionSet;
+			DataSubsystem->GatherSubobjectData(Params, SubobjectData);
 
 			if (UICustomization)
 			{
+				UICustomization->FilterSubobjectData(SubobjectData);
 				UICustomization->SortSubobjectData(SubobjectData);
 			}
 
@@ -2633,6 +2702,14 @@ void SSubobjectEditor::RefreshSelectionDetails()
 	UpdateSelectionFromNodes(TreeWidget->GetSelectedItems());
 }
 
+void SSubobjectEditor::PrePotentialTargetChange()
+{
+	if (UICustomization)
+	{
+		UICustomization->PrePotentialTargetChange(*this);
+	}
+}
+
 void SSubobjectEditor::ClearSelection()
 {
 	if (bUpdatingSelection == false)
@@ -2640,6 +2717,18 @@ void SSubobjectEditor::ClearSelection()
 		check(TreeWidget.IsValid());
 		TreeWidget->ClearSelection();
 	}
+}
+
+void SSubobjectEditor::SelectDefaultSubobject()
+{
+	if (UICustomization)
+	{
+		if (UICustomization->SelectDefaultSubobject(*this))
+		{
+			return;
+		}
+	}
+	SelectRoot();
 }
 
 void SSubobjectEditor::RestoreSelectionState(TArray<FSubobjectEditorTreeNodePtrType>& SelectedTreeNodes, bool bFallBackToVariableName)
@@ -2695,9 +2784,24 @@ FReply SSubobjectEditor::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent&
 	return FReply::Unhandled();
 }
 
+void SSubobjectEditor::SetSelectionSet(UTypedElementSelectionSet* InSelectionSet)
+{
+	SelectionSet = InSelectionSet;
+}
+
+UTypedElementSelectionSet* SSubobjectEditor::GetSelectionSet() const
+{
+	return SelectionSet.Get();
+}
+
 FReply SSubobjectEditor::TryHandleAssetDragDropOperation(const FDragDropEvent& DragDropEvent)
 {
-	TSharedPtr<FDragDropOperation> Operation = DragDropEvent.GetOperation();
+	return TryHandleAssetDragDropOperation(DragDropEvent, nullptr);
+}
+
+FReply SSubobjectEditor::TryHandleAssetDragDropOperation(const FDragDropEvent& InDragDropEvent, FSubobjectEditorTreeNodePtrType InTargetItem)
+{
+	TSharedPtr<FDragDropOperation> Operation = InDragDropEvent.GetOperation();
 	if (Operation.IsValid() && (Operation->IsOfType<FExternalDragOperation>() || Operation->IsOfType<FAssetDragDropOp>()))
 	{
 		TArray< FAssetData > DroppedAssetData = AssetUtil::ExtractAssetDataFromDrag(Operation);
@@ -2754,10 +2858,20 @@ FReply SSubobjectEditor::TryHandleAssetDragDropOperation(const FDragDropEvent& D
 				TUniquePtr<FScopedTransaction> AddTransaction = MakeUnique<FScopedTransaction>(LOCTEXT("AddComponent", "Add Component"));
 
 				FAddNewSubobjectParams NewComponentParams;
+				
+				// Attach to the target item if any
+				if (InTargetItem)
+				{
+					NewComponentParams.ParentHandle = InTargetItem->GetDataHandle();
+				}
 
 				// Attach to the currently selected handle, if there are none then select the root object
-				const TArray<FSubobjectDataHandle>& SelectedHandles = GetSelectedHandles();
-				NewComponentParams.ParentHandle = SelectedHandles.IsEmpty() ? GetObjectContextHandle() : SelectedHandles[0];
+				if (!NewComponentParams.ParentHandle.IsValid())
+				{
+					const TArray<FSubobjectDataHandle>& SelectedHandles = GetSelectedHandles();
+					NewComponentParams.ParentHandle = SelectedHandles.IsEmpty() ? GetObjectContextHandle() : SelectedHandles[0];
+				}
+
 				NewComponentParams.BlueprintContext = ShouldModifyBPOnAssetDrop() ? GetBlueprint() : nullptr;
 
 				FText FailReason;
@@ -2938,6 +3052,15 @@ bool SSubobjectEditor::CanDuplicateComponent() const
 		return false;
 	}
 	
+	TArray<FSubobjectDataHandle> SelectedHandles = GetSelectedHandles();
+	if(USubobjectDataSubsystem* System = USubobjectDataSubsystem::Get())
+	{
+		if (!RootNodes.IsEmpty())
+		{
+			return System->CanDuplicateSubobjects(RootNodes[0]->GetDataHandle(), SelectedHandles);
+		}
+	}
+
 	return CanCopyNodes();
 }
 
@@ -3013,6 +3136,15 @@ FSubobjectDataHandle SSubobjectEditor::GetObjectContextHandle() const
 	
 }
 
+FSubobjectData* SSubobjectEditor::GetDataContextHandle() const
+{
+	if (RootNodes.Num() > 0)
+	{
+		return RootNodes[0]->GetDataHandle().GetData();
+	}
+	return nullptr;
+}
+
 UBlueprint* SSubobjectEditor::GetBlueprint() const
 {
 	if (AActor* Actor = Cast<AActor>(GetObjectContext()))
@@ -3062,21 +3194,68 @@ FSubobjectEditorTreeNodePtrType SSubobjectEditor::FindSlateNodeForHandle(const F
 	FSubobjectEditorTreeNodePtrType OutNodePtr;
 	if (InHandleToFind.IsValid() && RootNodes.Num() > 0)
 	{
-		FSubobjectData* DataToFind = InHandleToFind.GetSharedDataPtr().Get();
-		
-		TSet<FSubobjectEditorTreeNodePtrType> VisitedNodes;
-		DepthFirstTraversal(RootNodes[0], VisitedNodes,
-            [&OutNodePtr, &DataToFind](
-            const FSubobjectEditorTreeNodePtrType& CurNodePtr)
-            {
-            	if(CurNodePtr->GetDataHandle().IsValid())
-            	{
-            		if(CurNodePtr->GetDataHandle().GetSharedDataPtr()->GetObject() == DataToFind->GetObject())
-            		{
-                        OutNodePtr = CurNodePtr;
-                    }
-            	}
-            });
+		const FSubobjectDataSubsystemContextData_SingleUObjectContextObject* const AsSingleUObject = InHandleToFind.GetData()->GetContextData().GetPtr<FSubobjectDataSubsystemContextData_SingleUObjectContextObject>();
+		const FSubobjectDataSubsystemContextData_TedsRow* const AsTedsRow = InHandleToFind.GetData()->GetContextData().GetPtr<FSubobjectDataSubsystemContextData_TedsRow>();
+
+		if (AsSingleUObject)
+		{
+			FSubobjectData* DataToFind = InHandleToFind.GetSharedDataPtr().Get();
+			TSet<FSubobjectEditorTreeNodePtrType> VisitedNodes;
+			DepthFirstTraversal(RootNodes[0], VisitedNodes,
+				[&OutNodePtr, &DataToFind](
+					const FSubobjectEditorTreeNodePtrType& CurNodePtr)
+				{
+					if (CurNodePtr->GetDataHandle().IsValid())
+					{
+						if (CurNodePtr->GetDataHandle().GetSharedDataPtr()->GetObject() == DataToFind->GetObject())
+						{
+							OutNodePtr = CurNodePtr;
+						}
+					}
+				});
+		}
+		else if (AsTedsRow)
+		{
+			using namespace UE::Editor::DataStorage;
+			const ICoreProvider* const CoreProvider = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+			check(CoreProvider);
+
+			auto GetObjectFromTedsRow = [CoreProvider](RowHandle Row) -> UObject*
+			{
+				if (const FSubobjectDataSubsystemRowReferenceCollection* const Collection = CoreProvider->GetColumn<FSubobjectDataSubsystemRowReferenceCollection>(Row))
+				{
+					for (const RowHandle CollectionRow : Collection->Rows)
+					{
+						const FTypedElementUObjectColumn* const UObjectColumn = CoreProvider->GetColumn<FTypedElementUObjectColumn>(CollectionRow);
+						if (UObjectColumn)
+						{
+							return UObjectColumn->Object.Get();
+						}
+					}
+				}
+				return nullptr;
+			};
+
+			if (const UObject* const QueryObject = GetObjectFromTedsRow(AsTedsRow->GetRow()))
+			{
+				TSet<FSubobjectEditorTreeNodePtrType> VisitedNodes;
+				DepthFirstTraversal(RootNodes[0], VisitedNodes, [&OutNodePtr, QueryObject, GetObjectFromTedsRow, CoreProvider](const FSubobjectEditorTreeNodePtrType& CurNodePtr)
+				{
+					if (CurNodePtr->GetDataHandle().IsValid())
+					{
+						if (const FSubobjectDataSubsystemContextData_TedsRow* const TestTedsRow = CurNodePtr->GetDataHandle().GetData()->GetContextData().GetPtr<FSubobjectDataSubsystemContextData_TedsRow>())
+						{
+							const UObject* const TestObject = GetObjectFromTedsRow(TestTedsRow->GetRow());
+							if (QueryObject == TestObject)
+							{
+								OutNodePtr = CurNodePtr;
+							}
+						}
+					}
+				});
+			}
+		}
+
 	}
 
 	return OutNodePtr;
@@ -3196,14 +3375,14 @@ void SSubobjectEditor::DumpTree()
 		ProjectileMovement (Inherited)
 	*/
 
-	UE_LOG(LogSubobjectEditor, Log, TEXT("---------------------"));
-	UE_LOG(LogSubobjectEditor, Log, TEXT(" STreeView NODE DUMP"));
-	UE_LOG(LogSubobjectEditor, Log, TEXT("---------------------"));
+	UE_LOGF(LogSubobjectEditor, Log, "---------------------");
+	UE_LOGF(LogSubobjectEditor, Log, " STreeView NODE DUMP");
+	UE_LOGF(LogSubobjectEditor, Log, "---------------------");
 
 	//TSet<FSubobjectEditorTreeNodePtrType> VisitedNodes;
 	//DepthFirstTraversal(RootNodes[0], VisitedNodes, [](const FSubobjectEditorTreeNodePtrType& InNode)
 	//{
-	//	UE_LOG(LogSubobjectEditor, Log, TEXT(""));
+	//	UE_LOGF(LogSubobjectEditor, Log, "");
 	//});
 }
 
@@ -3337,13 +3516,53 @@ void SSubobjectEditor::GetSelectedItemsForContextMenu(TArray<FComponentEventCons
 		NewItem.VariableName = Data->GetVariableName();
 		const UObject* ContextObject = GetObjectContext();
 		const AActor* ContextAsActor = Cast<AActor>(ContextObject);
-		if (!ContextObject->HasAnyFlags(RF_ClassDefaultObject) && ContextAsActor)
+		if (ContextObject && !ContextObject->HasAnyFlags(RF_ClassDefaultObject) && ContextAsActor)
 		{
 			NewItem.Component = const_cast<UActorComponent*>(Data->FindComponentInstanceInActor(ContextAsActor));
 		}
-		else
+		else if (const UObject* BlueprintObject = Data->GetObjectForBlueprint(GetBlueprint()))
 		{
-			NewItem.Component = const_cast<UObject*>(Data->GetObjectForBlueprint(GetBlueprint()));
+			NewItem.Component = const_cast<UObject*>(BlueprintObject);
+		}
+		else if (Data->GetContextData().IsValid())
+		{
+			const TInstancedStruct<FSubobjectDataSubsystemContextDataBase>& ContextData = Data->GetContextData();
+			const auto* AsTedsRow = ContextData.GetPtr<FSubobjectDataSubsystemContextData_TedsRow>();
+			const auto* AsSingleUObject = ContextData.GetPtr<FSubobjectDataSubsystemContextData_SingleUObjectContextObject>();
+
+			if (AsTedsRow)
+			{
+				using namespace UE::Editor::DataStorage;
+				ICoreProvider* CoreProvider = UE::Editor::DataStorage::GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+				check(CoreProvider);
+
+				RowHandle ComponentRowHandle = AsTedsRow->GetRow();
+				if (const FSubobjectDataSubsystemRowReferenceCollection* Collection = CoreProvider->GetColumn<FSubobjectDataSubsystemRowReferenceCollection>(ComponentRowHandle))
+				{
+					for (UE::Editor::DataStorage::RowHandle Row : Collection->Rows)
+					{
+						const FTypedElementUObjectColumn* UObjectColumn = CoreProvider->GetColumn<FTypedElementUObjectColumn>(Row);
+						if (UObjectColumn)
+						{
+							UObject* Object = UObjectColumn->Object.Get();
+							FComponentEventConstructionData& ContextItem = OutSelectedItems.AddDefaulted_GetRef();
+							ContextItem.Component = Object;
+						}
+					}
+				}
+				
+			}
+			else if (AsSingleUObject)
+			{
+				if (TStrongObjectPtr<UObject> Object = AsSingleUObject->Object.Pin())
+				{
+					FComponentEventConstructionData& ContextItem = OutSelectedItems.AddDefaulted_GetRef();
+					ContextItem.Component = Object.Get();
+				}
+			}
+
+			// Skip adding the partially constructed NewItem since we handled that in our loop above
+			continue;
 		}
 		OutSelectedItems.Add(NewItem);
 	}
@@ -3673,6 +3892,14 @@ void SSubobjectEditor::Utils::PopulateHandlesArray(const TArray<FSubobjectEditor
     {
     	OutHandles.Add(DroppedNodePtr->GetDataHandle());
     }
+}
+
+void SSubobjectEditor::ForEachNode(TFunctionRef<void(FSubobjectEditorTreeNode& Data)> Ftor)
+{
+	for(const TSharedPtr<class FSubobjectEditorTreeNode>& Node : RootNodes)
+	{
+		Node->ForEachNodeImpl(Ftor);
+	}
 }
 
 void SSubobjectEditor::RefreshComponentTypesList()

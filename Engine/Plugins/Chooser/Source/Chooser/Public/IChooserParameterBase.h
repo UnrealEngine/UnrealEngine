@@ -27,7 +27,19 @@ struct FChooserParameterBase
 
 	virtual void PostLoad() {};
 	virtual void Compile(IHasContextClass* Owner, bool bForce) {};
-	virtual bool HasCompileErrors(FText& OutMessage) { return false; }
+	virtual bool HasCompileErrors(FText& OutMessage) const { return false; }
 
-	virtual ~FChooserParameterBase() {}
+#if WITH_EDITOR
+	virtual FName GetIconName() const
+	{
+		FText Unused;
+		return HasCompileErrors(Unused) ? FName("Icons.WarningWithColor") : FName("Kismet.Tabs.Variables");
+	}
+	virtual FLinearColor GetIconColor() const
+	{
+		return FLinearColor(0.0f, 0.1f, 0.6f, 1.0f);
+	}
+#endif
+
+	virtual ~FChooserParameterBase() = default;
 };

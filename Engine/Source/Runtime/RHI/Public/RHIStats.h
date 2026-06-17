@@ -74,10 +74,7 @@ extern RHI_API int32 GNumPrimitivesDrawnRHI[MAX_NUM_GPUS];
 
 struct FRHIDrawStatsCategory
 {
-	RHI_API FRHIDrawStatsCategory();
 	RHI_API FRHIDrawStatsCategory(FName InName);
-
-	bool ShouldCountDraws() const { return Index != -1; }
 
 	FName  const Name;
 	uint32 const Index;
@@ -89,20 +86,42 @@ struct FRHIDrawStatsCategory
 		TStaticArray<FRHIDrawStatsCategory*, MAX_DRAWCALL_CATEGORY> Array;
 
 		// A backup of the counts that can be used to display on screen to avoid flickering.
-		TStaticArray<TStaticArray<int32, MAX_NUM_GPUS>, MAX_DRAWCALL_CATEGORY> DisplayCounts;
+
+		struct FDrawCountsPerGPU : public TStaticArray<int32, MAX_NUM_GPUS>
+		{
+			FDrawCountsPerGPU()
+				: TStaticArray<int32, MAX_NUM_GPUS>(InPlace, 0)
+			{}
+		};
+
+		struct FDrawCounts : public TStaticArray<FDrawCountsPerGPU, MAX_DRAWCALL_CATEGORY>
+		{
+			FDrawCounts()
+				: TStaticArray<FDrawCountsPerGPU, MAX_DRAWCALL_CATEGORY>(InPlace)
+			{}
+		};
+
+		// Used to track the max number of draws per frame.
+		FDrawCounts CurrentCounts;
+
+		// Copy of CurrentCounts updated periodically to use for displaying the "stat drawcount" text on screen.
+		FDrawCounts DisplayCounts;
+		mutable FCriticalSection DisplayCountsCS;
 
 		int32 NumCategory;
 
 		RHI_API FManager();
+
+		void AccumulateFrameStats(FDrawCounts const& Counts);
 	};
 
 	RHI_API static FManager& GetManager();
 };
 
-// RHI counter stats.
-DECLARE_DWORD_COUNTER_STAT_EXTERN(TEXT("DrawPrimitive calls"), STAT_RHIDrawPrimitiveCalls, STATGROUP_RHI, RHI_API);
-DECLARE_DWORD_COUNTER_STAT_EXTERN(TEXT("Triangles drawn"), STAT_RHITriangles, STATGROUP_RHI, RHI_API);
-DECLARE_DWORD_COUNTER_STAT_EXTERN(TEXT("Lines drawn"), STAT_RHILines, STATGROUP_RHI, RHI_API);
+DECLARE_DWORD_COUNTER_STAT_EXTERN(TEXT("Draws"     ), STAT_RHIDraws     , STATGROUP_RHI, RHI_API);
+DECLARE_DWORD_COUNTER_STAT_EXTERN(TEXT("Dispatches"), STAT_RHIDispatches, STATGROUP_RHI, RHI_API);
+DECLARE_DWORD_COUNTER_STAT_EXTERN(TEXT("Primitives"), STAT_RHIPrimitives, STATGROUP_RHI, RHI_API);
+DECLARE_DWORD_COUNTER_STAT_EXTERN(TEXT("Vertices"  ), STAT_RHIVertices  , STATGROUP_RHI, RHI_API);
 
 #else
 
@@ -115,123 +134,16 @@ struct FRHIDrawStatsCategory
 
 // Macros for use inside RHI context Draw/Dispatch functions.
 // Updates the Stats structure on the executing RHI command list
-#if RHI_NEW_GPU_PROFILER
-	#define RHI_DRAW_CALL_STATS(Type,Verts,Prims,Instances)                \
-	do                                                                     \
-	{                                                                      \
-		StatEvent.NumDraws++;                                              \
-		StatEvent.NumPrimitives += Prims * FMath::Max(1u, Instances);      \
-		StatEvent.NumVertices   += Verts * FMath::Max(1u, Instances);      \
-		GetExecutingCommandList().Stats_AddDrawAndPrimitives(Type, Prims); \
+#define RHI_DRAW_CALL_STATS(Type,Verts,Prims,Instances)					\
+	do																	\
+	{																	\
+		StatEvent.NumDraws++;											\
+		StatEvent.NumPrimitives += Prims * FMath::Max(1u, Instances);	\
+		StatEvent.NumVertices   += Verts * FMath::Max(1u, Instances);	\
 	} while (false)
 
-	#define RHI_DRAW_CALL_INC()                             do { StatEvent.NumDraws++; GetExecutingCommandList().Stats_AddDraw(); } while (false)
-	#define RHI_DISPATCH_CALL_INC()			                do { StatEvent.NumDispatches++; } while (false)
-#else
-	#define RHI_DRAW_CALL_INC()                             do { GetExecutingCommandList().Stats_AddDraw(); } while (false)
-	#define RHI_DRAW_CALL_STATS(Type,Verts,Prims,Instances) do { GetExecutingCommandList().Stats_AddDrawAndPrimitives(Type, Prims); } while (false)
-	#define RHI_DISPATCH_CALL_INC()			                do { } while (false)
-#endif
-
-struct FRHIDrawStats
-{
-#if HAS_GPU_STATS
-	// The +1 is for "uncategorised"
-	static constexpr int32 NumCategories = FRHIDrawStatsCategory::MAX_DRAWCALL_CATEGORY + 1;
-#else
-	static constexpr int32 NumCategories = 1;
-#endif
-
-	static constexpr int32 NoCategory = NumCategories - 1;
-
-	struct FPerCategory
-	{
-		uint32 Draws;
-		uint32 Triangles;
-		uint32 Lines;
-		uint32 Quads;
-		uint32 Points;
-		uint32 Rectangles;
-
-		uint32 GetTotalPrimitives() const
-		{
-			return Triangles
-				+ Lines
-				+ Quads
-				+ Points
-				+ Rectangles;
-		}
-
-		FPerCategory& operator += (FPerCategory const& RHS)
-		{
-			Draws      += RHS.Draws;
-			Triangles  += RHS.Triangles;
-			Lines      += RHS.Lines;
-			Quads      += RHS.Quads;
-			Points     += RHS.Points;
-			Rectangles += RHS.Rectangles;
-			return *this;
-		}
-	};
-
-	struct FPerGPU
-	{
-		friend struct FRHIDrawStats;
-		FPerCategory Categories[NumCategories];
-	};
-
-	FPerGPU& GetGPU(uint32 GPUIndex)
-	{
-		checkSlow(GPUIndex < UE_ARRAY_COUNT(GPUs));
-		return GPUs[GPUIndex];
-	}
-
-	FRHIDrawStats()
-	{
-		Reset();
-	}
-
-	void Reset()
-	{
-		FMemory::Memzero(*this);
-	}
-
-	void AddDraw(FRHIGPUMask GPUMask, FRHIDrawStatsCategory const* Category)
-	{
-		uint32 CategoryIndex = Category ? Category->Index : NoCategory;
-		for (uint32 GPUIndex : GPUMask)
-		{
-			FPerCategory& Stats = GPUs[GPUIndex].Categories[CategoryIndex];
-			Stats.Draws++;
-		}
-	}
-
-	void AddDrawAndPrimitives(FRHIGPUMask GPUMask, FRHIDrawStatsCategory const* Category, EPrimitiveType PrimitiveType, uint32 NumPrimitives)
-	{
-		uint32 CategoryIndex = Category ? Category->Index : NoCategory;
-		for (uint32 GPUIndex : GPUMask)
-		{
-			FPerCategory& Stats = GPUs[GPUIndex].Categories[CategoryIndex];
-			Stats.Draws++;
-
-			switch (PrimitiveType)
-			{
-			case PT_TriangleList : Stats.Triangles  += NumPrimitives; break;
-			case PT_TriangleStrip: Stats.Triangles  += NumPrimitives; break;
-			case PT_LineList     : Stats.Lines      += NumPrimitives; break;
-			case PT_QuadList     : Stats.Quads      += NumPrimitives; break;
-			case PT_PointList    : Stats.Points     += NumPrimitives; break;
-			case PT_RectList     : Stats.Rectangles += NumPrimitives; break;
-			}
-		}
-	}
-
-	RHI_API void Accumulate(FRHIDrawStats& RHS);
-	RHI_API void ProcessAsFrameStats();
-
-private:
-	FPerGPU GPUs[MAX_NUM_GPUS];
-};
+#define RHI_DRAW_CALL_INC()			do { StatEvent.NumDraws++;      } while (false)
+#define RHI_DISPATCH_CALL_INC()		do { StatEvent.NumDispatches++; } while (false)
 
 // RHI memory stats.
 DECLARE_MEMORY_STAT_POOL_EXTERN(TEXT("Render Target 2D Memory"), STAT_RenderTargetMemory2D, STATGROUP_RHI, FPlatformMemory::MCR_GPU, RHI_API);
@@ -267,25 +179,21 @@ DECLARE_MEMORY_STAT_POOL_EXTERN(TEXT("Bindless Resource Heap"), STAT_BindlessRes
 DECLARE_DWORD_ACCUMULATOR_STAT_EXTERN(TEXT("Bindless Sampler Descriptors Allocated"), STAT_BindlessSamplerDescriptorsAllocated, STATGROUP_RHI, RHI_API);
 DECLARE_DWORD_ACCUMULATOR_STAT_EXTERN(TEXT("Bindless Resource Descriptors Allocated"), STAT_BindlessResourceDescriptorsAllocated, STATGROUP_RHI, RHI_API);
 
-#if PLATFORM_MICROSOFT
-
-// D3D memory stats.
-struct FD3DMemoryStats
+struct FRHIMemoryStats
 {
-	// Budget assigned by the OS. This can be considered the total memory
-	// the application should use, but an application can also go over-budget.
-	uint64 BudgetLocal = 0;
-	uint64 BudgetSystem = 0;
+	// Budget assigned by the OS/driver. Total memory the app should use.
+	uint64 BudgetLocal = 0;   // GPU VRAM budget
+	uint64 BudgetSystem = 0;  // System/host memory budget
 
-	// Used memory.
-	uint64 UsedLocal = 0;
-	uint64 UsedSystem = 0;
+	// Currently used memory.
+	uint64 UsedLocal = 0;     // GPU VRAM used
+	uint64 UsedSystem = 0;    // System/host memory used
 
-	// Over-budget memory. This is Budget - Used if Used > Budget.
+	// Over-budget memory
 	uint64 DemotedLocal = 0;
 	uint64 DemotedSystem = 0;
 
-	// Available memory within budget. This is Budget - Used clamped to 0 if over-budget.
+	// Available memory within budget
 	uint64 AvailableLocal = 0;
 	uint64 AvailableSystem = 0;
 
@@ -293,7 +201,14 @@ struct FD3DMemoryStats
 	{
 		return DemotedLocal > 0 || DemotedSystem > 0;
 	}
+
+	bool IsValid() const
+	{
+		return BudgetLocal > 0 || BudgetSystem > 0;
+	}
 };
+
+#if PLATFORM_MICROSOFT
 
 DECLARE_STATS_GROUP(TEXT("D3D Video Memory"), STATGROUP_D3DMemory, STATCAT_Advanced);
 DECLARE_MEMORY_STAT_EXTERN(TEXT("Total Video Memory (Budget)"), STAT_D3DTotalVideoMemory, STATGROUP_D3DMemory, );
@@ -307,6 +222,6 @@ DECLARE_MEMORY_STAT_EXTERN(TEXT("Demoted System Memory"), STAT_D3DDemotedSystemM
 DECLARE_CYCLE_STAT_EXTERN(TEXT("Video Memory stats update time"), STAT_D3DUpdateVideoMemoryStats, STATGROUP_D3DMemory, RHI_API);
 
 // Update D3D memory stat counters and CSV profiler stats, if enabled.
-RHI_API void UpdateD3DMemoryStatsAndCSV(const FD3DMemoryStats& MemoryStats, bool bUpdateCSV);
+RHI_API void UpdateD3DMemoryStatsAndCSV(const FRHIMemoryStats& MemoryStats, bool bUpdateCSV);
 
 #endif // PLATFORM_MICROSOFT

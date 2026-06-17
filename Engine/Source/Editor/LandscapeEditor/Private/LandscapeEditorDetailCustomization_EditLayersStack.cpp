@@ -629,7 +629,6 @@ void FLandscapeEditorCustomNodeBuilder_Layers::OnLayerDoubleClick(int32 InLayerI
 {
 	if (FEdModeLandscape* LandscapeEdMode = GetEditorMode(); LandscapeEdMode && LandscapeEdMode->CurrentToolMode)
 	{
-		FScopedTransaction Transaction(LOCTEXT("Landscape_Layers_SetCurrentLayer", "Set Current Layer"));
 		const ULandscapeEditLayerBase* EditLayer = LandscapeEdMode->GetEditLayerConst(InLayerIndex);
 		LandscapeEdMode->ToggleSplinesTool(EditLayer);
 	}
@@ -738,7 +737,7 @@ TOptional<SDragAndDropVerticalBox::EItemDropZone> FLandscapeEditorCustomNodeBuil
 	TSharedPtr<FLandscapeListElementDragDropOp> DragDropOperation = DragDropEvent.GetOperationAs<FLandscapeListElementDragDropOp>();
 	const FEdModeLandscape* LandscapeEdMode = GetEditorMode();
 
-	if (DragDropOperation->IsOfType<FLandscapeBrushDragDropOp>() && DragDropOperation.IsValid() && LandscapeEdMode)
+	if (LandscapeEdMode && DragDropOperation.IsValid() && DragDropOperation->IsOfType<FLandscapeBrushDragDropOp>())
 	{
 		const int32 DestinationLayerIndex = SlotIndexToLayerIndex(SlotIndex);
 		

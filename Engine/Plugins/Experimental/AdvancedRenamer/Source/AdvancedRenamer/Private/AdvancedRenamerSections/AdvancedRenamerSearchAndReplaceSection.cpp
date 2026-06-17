@@ -283,7 +283,7 @@ FString FAdvancedRenamerSearchAndReplaceSection::RegexReplace(const FString& InO
 				{
 					if (Matcher.GetCaptureGroupBeginning(GroupIndex) == INDEX_NONE)
 					{
-						UE_LOG(LogARP, Error, TEXT("Regex: Capture group does not exist %d."), GroupIndex);
+						UE_LOGF(LogARP, Error, "Regex: Capture group does not exist %d.", GroupIndex);
 					}
 
 					Output += Matcher.GetCaptureGroup(GroupIndex);
@@ -296,7 +296,7 @@ FString FAdvancedRenamerSearchAndReplaceSection::RegexReplace(const FString& InO
 				// An unescaped $
 				else
 				{
-					UE_LOG(LogARP, Error, TEXT("Regex: Unescaped %s."), *GroupString);
+					UE_LOGF(LogARP, Error, "Regex: Unescaped %ls.", *GroupString);
 
 					Output += GroupString;
 				}
@@ -326,7 +326,7 @@ FString FAdvancedRenamerSearchAndReplaceSection::RegexReplace(const FString& InO
 				// If the last char is a \ assume that it's not an escape char
 				if (Char == NullChar)
 				{
-					UE_LOG(LogARP, Error, TEXT("Regex: Unescaped %s."), *EscapeString);
+					UE_LOGF(LogARP, Error, "Regex: Unescaped %ls.", *EscapeString);
 
 					Output += EscapeChar;
 				}

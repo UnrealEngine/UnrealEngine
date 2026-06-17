@@ -7,8 +7,11 @@ public class WebAuth : ModuleRules
 {
 	public WebAuth(ReadOnlyTargetRules Target) : base(Target)
 	{
+		bRequiresPlatformSDK = true;
+		
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 
+		bRequiresPlatformSDK = true;
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{

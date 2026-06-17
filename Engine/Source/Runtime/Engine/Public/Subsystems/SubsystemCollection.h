@@ -9,6 +9,8 @@
 class USubsystem;
 class UDynamicSubsystem;
 
+struct FSubsystemCollectionInitialization;
+
 DECLARE_LOG_CATEGORY_EXTERN(LogSubsystemCollection, Log, All);
 
 class FSubsystemCollectionBase
@@ -74,10 +76,25 @@ protected:
 	ENGINE_API USubsystem* GetSubsystemInternal(UClass* SubsystemClass) const;
 
 	// Fetch a list of subsystems that derive from the given class, populating the cache if necessary
+	UE_DEPRECATED("5.8", "FindAndPopulateSubsystemArrayInternal has been deprecated. Use GetSubsystemArrayCopy instead.")
 	ENGINE_API FSubsystemArray& FindAndPopulateSubsystemArrayInternal(UClass* SubsystemClass) const;
 
 	/** Get a list of Subsystems by type */
-	ENGINE_API TArray<USubsystem*> GetSubsystemArrayCopy(UClass* SubsystemClass) const;
+	TArray<USubsystem*> GetSubsystemArrayCopy(UClass* SubsystemClass) const
+	{
+		return GetSubsystemArrayCopy<USubsystem>(SubsystemClass);
+	}
+
+	/** Get a list of Subsystems by type */
+	template<typename SubsystemType>
+	TArray<SubsystemType*> GetSubsystemArrayCopy(UClass* SubsystemClass) const
+	{
+		if (const FSubsystemArray* Referenced = FindAndPopulateSubsystemArray(SubsystemClass))
+		{
+			return TArray<SubsystemType*>(reinterpret_cast<SubsystemType* const*>(Referenced->Subsystems.GetData()), Referenced->Subsystems.Num());
+		}
+		return {};
+	}
 
 	/** 
 	 *  Run the given operation on each registered subsystem.
@@ -92,32 +109,65 @@ protected:
 	/** Remove all subsystems in this list of packages */
 	ENGINE_API void RemoveSubsystemsInPackages(TConstArrayView<UPackage*> Packages);
 
-private:
+	/** Get the outer object associated with this collection */
+	UObject* GetOuter() const { return Outer; }
+
+	/** Adds a subsystem to the collection and initializes it */
 	ENGINE_API USubsystem* AddAndInitializeSubsystem(UClass* SubsystemClass);
 
+	/** Add and initialize many subsystems at once, handling dependencies between them as with Initialize */
+	ENGINE_API void AddAndInitializeSubsystems(TConstArrayView<UClass*> SubsystemClasses);
+
+	/** Removes a subsystem to the collection and deinitializes it */
 	ENGINE_API void RemoveAndDeinitializeSubsystem(USubsystem* Subsystem);
+
+	// True if we're adding subsystems either from Initialize or piecemeal
+	[[nodiscard]] bool IsPopulating() const;
+
+	/* Hooks for subclasses such as FWorldSubsystemCollection */
+	// Called after a subsystem has been initialized and added to the collection
+	virtual void OnSubsystemAdded(TNonNullPtr<USubsystem> Subsystem) { }
+
+	// Called before a subsystem is de-initialized and remove from the collection 
+	virtual void OnPreRemoveSubsystem(TNonNullPtr<USubsystem> Subsystem) { }
+
+private:
 
 	TMap<TObjectPtr<UClass>, TObjectPtr<USubsystem>> SubsystemMap;
 
+	// Keys for this map should be a base class or interface implemented by a class in SubsystemMap
 	mutable TMap<UClass*, TUniquePtr<FSubsystemArray>> SubsystemArrayMap;
 
 	UClass* BaseType;
 
 	UObject* Outer;
 
-	bool bPopulating;
+	// Non-null inside Initialize and other places that we add subsystems
+	FSubsystemCollectionInitialization* Initialization = nullptr;
+
 	mutable bool bIterating = false; // True if iterating over SubsystemMap
+
+	bool bDeinitComplete = false; // True if the subsystem collection has finished being Deinitialized
 
 	FDelegateHandle ModulesUnloadedHandle;
 
 private:
 	friend class FSubsystemModuleWatcher;
 
-	/** Add Instances of the specified Subsystem class to all existing SubsystemCollections of the correct type */
-	static ENGINE_API void AddAllInstances(UClass* SubsystemClass);
+	/** For a class which has already been validated as something we should create, initialize the subsystem and add it to the collection */
+	USubsystem* AddAndInitializeValidatedSubsystem(UClass* SubsystemClass);
 
-	/** Remove Instances of the specified Subsystem class from all existing SubsystemCollections of the correct type */
-	static ENGINE_API void RemoveAllInstances(UClass* SubsystemClass);
+	/**
+	 * Private to keep space for making this threadsafe in future as it returns a reference
+	 * If this returns a non-null pointer, there will be at least one element in the array
+	 */
+	ENGINE_API const FSubsystemArray* FindAndPopulateSubsystemArray(UClass* SubsystemClass) const;
+
+	/** Add Instances of the specified Subsystem classes to all existing SubsystemCollections of the correct type */
+	static ENGINE_API void AddAllInstances(TConstArrayView<UClass*> SubsystemClasses);
+
+	/** Remove Instances of the specified Subsystem classes from all existing SubsystemCollections of the correct type */
+	static ENGINE_API void RemoveAllInstances(TConstArrayView<UClass*> SubsystemClasses);
 };
 
 template<typename TBaseType>
@@ -140,9 +190,7 @@ public:
 	{
 		// Force a compile time check that TSubsystemClass derives from TBaseType, the internal code only enforces it's a USubsystem
 		TSubclassOf<TBaseType> SubsystemBaseClass = SubsystemClass;
-
-		FSubsystemArray& Array = FindAndPopulateSubsystemArrayInternal(SubsystemBaseClass);
-		return TArray<TSubsystemClass*>(reinterpret_cast<TSubsystemClass**>(Array.Subsystems.GetData()), Array.Subsystems.Num());
+		return FSubsystemCollectionBase::GetSubsystemArrayCopy<TSubsystemClass>(SubsystemBaseClass);
 	}
 
 	/** Perform an operation on all subsystems of a given type in the collection */
@@ -195,9 +243,7 @@ public:
 	{
 		// Force a compile time check that TSubsystemClass derives from TBaseType, the internal code only enforces it's a USubsystem
 		TSubclassOf<TBaseType> SubsystemBaseClass = SubsystemClass;
-
-		FSubsystemArray& Array = FindAndPopulateSubsystemArrayInternal(SubsystemBaseClass);
-		return TArray<TSubsystemClass*>(reinterpret_cast<TSubsystemClass**>(Array.Subsystems.GetData()), Array.Subsystems.Num());
+		return FSubsystemCollectionBase::GetSubsystemArrayCopy<TSubsystemClass>(SubsystemBaseClass);
 	}
 
 	/** Perform an operation on all subsystems in the collection */
@@ -226,4 +272,3 @@ public:
 	{
 	}
 };
-

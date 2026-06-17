@@ -22,8 +22,7 @@ namespace Electra
 class FStreamSegmentRequestMPEGAudio : public IStreamSegment
 {
 public:
-	virtual ~FStreamSegmentRequestMPEGAudio()
-	{}
+	virtual ~FStreamSegmentRequestMPEGAudio() = default;
 
 	void SetPlaybackSequenceID(uint32 InPlaybackSequenceID) override
 	{ PlaybackSequenceID = InPlaybackSequenceID; }
@@ -40,7 +39,11 @@ public:
 	void GetRequestedStreams(TArray<TSharedPtrTS<IStreamSegment>>& OutRequestedStreams) override;
 	void GetEndedStreams(TArray<TSharedPtrTS<IStreamSegment>>& OutAlreadyEndedStreams) override;
 	FTimeValue GetFirstPTS() const override
-	{ return FirstPTS; }
+	{ 
+		FTimeValue First(FirstPTS);
+		First.SetSequenceIndex(TimestampSequenceIndex);
+		return First;
+	}
 	FTimeRange GetTimeRange() const override;
 
 	int32 GetQualityIndex() const override
@@ -99,11 +102,12 @@ class FStreamReaderMPEGAudio : public IStreamReader, public FMediaThread
 public:
 	FStreamReaderMPEGAudio();
 	virtual ~FStreamReaderMPEGAudio();
-	virtual UEMediaError Create(IPlayerSessionServices* PlayerSessionService, const CreateParam &createParam) override;
-	virtual void Close() override;
-	virtual EAddResult AddRequest(uint32 CurrentPlaybackSequenceID, TSharedPtrTS<IStreamSegment> Request) override;
-	virtual void CancelRequest(EStreamType StreamType, bool bSilent) override;
-	virtual void CancelRequests() override;
+	UEMediaError Create(IPlayerSessionServices* PlayerSessionService, const CreateParam &createParam) override;
+	bool LoadsMultiplexedTracksSequentially() override;
+	void Close() override;
+	EAddResult AddRequest(uint32 CurrentPlaybackSequenceID, TSharedPtrTS<IStreamSegment> Request) override;
+	void CancelRequest(EStreamType StreamType, bool bSilent) override;
+	void CancelRequests() override;
 
 private:
 	void WorkerThread();

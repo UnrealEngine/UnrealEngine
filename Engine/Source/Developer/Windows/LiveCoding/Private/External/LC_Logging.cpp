@@ -46,13 +46,13 @@ namespace
 		switch (type)
 		{
 		case Logging::Type::LOG_WARNING:
-			UE_LOG(LogLiveCoding, Warning, TEXT("%s"), *MessageWithoutNewline);
+			UE_LOGF(LogLiveCoding, Warning, "%ls", *MessageWithoutNewline);
 			break;
 		case Logging::Type::LOG_ERROR:
-			UE_LOG(LogLiveCoding, Error, TEXT("%s"), *MessageWithoutNewline);
+			UE_LOGF(LogLiveCoding, Error, "%ls", *MessageWithoutNewline);
 			break;
 		default:
-			UE_LOG(LogLiveCoding, Display, TEXT("%s"), *MessageWithoutNewline);
+			UE_LOGF(LogLiveCoding, Display, "%ls", *MessageWithoutNewline);
 			break;
 		}
 	}

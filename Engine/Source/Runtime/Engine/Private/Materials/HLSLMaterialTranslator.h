@@ -52,8 +52,8 @@
 #include "Containers/LazyPrintf.h"
 #include "Containers/HashTable.h"
 #include "Engine/Texture2D.h"
-#include "SubstrateMaterial.h"
 #include "HLSLMaterialDerivativeAutogen.h"
+#include "SubstrateTranslatorCommon.h"
 #endif
 
 class Error;
@@ -76,7 +76,7 @@ enum EMaterialExpressionVisitResult
 class IMaterialExpressionVisitor
 {
 public:
-	virtual ~IMaterialExpressionVisitor() {}
+	virtual ~IMaterialExpressionVisitor() = default;
 	virtual EMaterialExpressionVisitResult Visit(UMaterialExpression* InExpression) = 0;
 };
 
@@ -213,13 +213,6 @@ enum class EMaterialCastFlags : uint32
 };
 ENUM_CLASS_FLAGS(EMaterialCastFlags);
 
-enum ESubstrateCompilationContext : uint8
-{
-	SCC_Default = 0u,
-	SCC_FullySimplified = 1u,
-	SCC_MAX = 2u
-};
-
 /** 
  * Enumerates Translate() results.
  * If RetryWithoutDDC is returned, the caller should call Translate() again
@@ -233,6 +226,9 @@ enum class EHLSLMaterialTranslatorResult
 	Failure,
 	RetryWithoutDDC,
 };
+
+// Specify which shader frequency an entry appears in
+using FShaderFrequencyMask = uint64;
 
 class FHLSLMaterialTranslator : public FMaterialCompiler
 {
@@ -272,6 +268,7 @@ protected:
 		uint64 PageTableHash;
 		uint64 PageTableUniformHash;
 		int32 CodeIndex;
+		EShaderFrequency ShaderFrequency;
 	};
 
 	/** Discovered tags during translation */
@@ -339,13 +336,22 @@ protected:
 
 	TMap<FName, FMaterialLocalVariableEntry> LocalVariables[SF_NumFrequencies];
 
+	struct FUniformExpressionInPreshader
+	{
+		TRefCountPtr<FMaterialUniformExpression> UniformExpression;
+		EMaterialValueType CodeChunkMaterialValueType = (EMaterialValueType)0;
+	};
+
 	// Uniform expressions used across all material properties
 	TArray<FShaderCodeChunk> UniformExpressions;
 	TArray<TRefCountPtr<FMaterialUniformExpressionTexture> > UniformTextureExpressions[NumMaterialTextureParameterTypes];
 	TArray<TRefCountPtr<FMaterialUniformExpressionTextureCollection>> UniformTextureCollectionExpressions;
 	TArray<TRefCountPtr<FMaterialUniformExpressionExternalTexture>> UniformExternalTextureExpressions;
+	TArray<FUniformExpressionInPreshader> UniformExpressionShaderFrequencies;
+
 	TMap<UE::Shader::FValue, uint32> DefaultUniformValues;
 	uint32 UniformPreshaderOffset = 0u;
+	uint32 UniformPreshaderOffsetVS = 0u;
 	uint32 CurrentBoolUniformOffset = ~0u;
 	uint32 CurrentNumBoolComponents = 32u;
 
@@ -457,20 +463,6 @@ protected:
 	/** True if this material write anisotropy material property */
 	uint32 bUsesAnisotropy : 1;
 
-	/** True whether Substrate is enabled */
-	uint32 bSubstrateEnabled : 1;
-
-	/** True if the material is detected as a Substrate material at compile time.
-	 * This is decoupled from runtime FMaterialResource::IsSubstrateMaterial but practically fine since this is only temporary until Substrate is the main shading system. Only really used at runtime for translucency dual source blending.
-	 */
-	uint32 bMaterialIsSubstrate : 1;
-
-	/** True if Substrate hidden conversion from the root node is used by this material. (enabled for the project, FrontMaterial is not plugged in). */
-	uint32 bMaterialUsesRootNodeToSubstrateHiddenConversion : 1;
-
-	/** True if Substrate hidden conversion from the root node is enabled for the project.*/
-	uint32 bProjectSubstrateHiddenMaterialAssetConversionEnabled : 1;
-
 	/** True if the opacity input is plugged in */
 	uint32 bOpacityPropertyIsUsed : 1;
 	
@@ -509,137 +501,13 @@ protected:
 
 	struct FEnvironmentDefines;
 
-	// Describe the simplification status. Once the material has been compiled, it can be used to understand if and how it has been simplified.
-	struct FSubstrateSimplificationStatus
-	{
-		bool bMaterialFitsInMemoryBudget = false;	// Track whether or not the material fits.
-
-		uint32 OriginalRequestedByteSize = 0;
-		uint32 OriginalRequestedClosureCount = 0;
-		bool bRunFullSimplification = false;	// Simple implementation for now: if the material does not fit, we simply everything.
-		bool bFullSimplificationStepHasBeenRun = false;
-
-		bool bSlabSimplificationStepHasBeenRun = false;
-
-		struct FOperatorToSimplify
-		{
-			union
-			{
-				uint32 PackedData;
-				struct
-				{
-					uint32 Index : 16; // Index of the operator
-					uint32 Depth : 16; // Depth of the operator
-				} Data;
-			};
-
-			FORCEINLINE bool operator!=(FOperatorToSimplify B) const
-			{
-				return PackedData != B.PackedData;
-			}
-
-			FORCEINLINE bool operator<(FOperatorToSimplify B) const
-			{
-				return PackedData < B.PackedData;
-			}
-		};
-		TArray<FOperatorToSimplify> OperatorSimplificationOrder;
-	};
-
-	/** Represent a shared local basis description with its associated code. */
-	struct FSubstrateSharedLocalBasesInfo
-	{
-		FSubstrateRegisteredSharedLocalBasis SharedData;
-		FString NormalCode;
-		FString TangentCode;
-	};
-
-	struct FSubstrateCompilationContext
-	{
-		FSubstrateCompilationContext();
-
-		FSubstrateCompilationContext(ESubstrateCompilationContext InCompilationContext);
-
-		ESubstrateCompilationContext CompilationContextIndex;
-
-		/** The code initializing the array of shared local bases. */
-		FString SubstratePixelNormalInitializerValues;
-		/** The next free index that can be used to represent a unique macros pointing to the position in the array of shared local bases written to memory once the shader is executed. */
-		uint8 NextFreeSubstrateShaderNormalIndex;
-		/** The effective final shared local bases count used by the final shader. */
-		uint8 FinalUsedSharedLocalBasesCount;
-		/** Tracks shared local bases used by Substrate materials, mapping a normal code chunk hash to a SharedMaterialInfo.
-		 * A normal code chunk hash can point to multiple shared info in case it is paired with different tangents. */
-		TMultiMap<uint64, FSubstrateSharedLocalBasesInfo> CodeChunkToSubstrateSharedLocalBasis;
-
-		TMap<FGuid, int32> SubstrateMaterialExpressionToOperatorIndex;
-		TArray<FSubstrateOperator> SubstrateMaterialExpressionRegisteredOperators;
-		FSubstrateOperator* SubstrateMaterialRootOperator;
-		uint32 SubstrateMaterialEffectiveClosureCount; // Also acts as requested 
-		uint32 SubstrateMaterialRequestedSizeByte;
-		uint32 SubstrateMaterialClosureCount;
-		FSubstrateMaterialComplexity SubstrateMaterialComplexity;
-		bool bSubstrateMaterialIsUnlitNode;
-
-		bool bSubstrateWritesEmissive;
-		bool bSubstrateWritesAmbientOcclusion;
-
-		/** Stack of unique id for each node of the Substrate tree
-		* This is transient and updated on the fly in the exact same way when parsing node for
-		*  1- SubstrateGenerateMaterialTopologyTree: generating a picture of the Substrate material tree for code generation and simplifications.
-		*  2- CompilePropertyAndSetMaterialProperty(MP_ShadingModel): compiling the code with some features enabled/disabled and accounting for tree simplification decided beforehand.
-		* It is not valid to use that information outside of those functions.
-		*/
-		TArray<FGuid> SubstrateNodeIdentifierStack;
-
-		/**
-		 * This can be used to know if the Substrate tree we are trying to build is too deep and we should stop the compilation.
-		 * True means that we have likely encountered node re-entry leading to cyclic graph we cannot handle and compile internally: we must fail the compilation.
-		 */
-		bool bSubstrateTreeOutOfStackDepthOccurred;
-
-		/** Stack of thickness input used for propagating thickness information from root node and vertical operation
-		* This is transient and updated when calling SubstrateGenerateMaterialTopologyTree. The information is then stored into the FStratOperator
-		*/
-		struct FSubstrateThicknessExpression
-		{
-			FExpressionInput* ExpressionInput = nullptr;
-			FScalarMaterialInput* MaterialInput = nullptr;
-		};
-		TArray<int32> SubstrateThicknessStack;
-		TArray<FSubstrateThicknessExpression> SubstrateThicknessIndexToExpressionInput;
-
-		FSubstrateSimplificationStatus SubstrateSimplificationStatus;
-
-		bool SubstrateGenerateDerivedMaterialOperatorData(FHLSLMaterialTranslator* Compiler);
-
-		void SubstrateEvaluateSharedLocalBases(FHLSLMaterialTranslator* Compiler, uint8& RequestedSharedLocalBasesCount, FEnvironmentDefines* OutEnvironment);
-
-		FSubstrateSharedLocalBasesInfo SubstrateCompilationInfoGetMatchingSharedLocalBasisInfo(const FSubstrateRegisteredSharedLocalBasis& SearchedSharedLocalBasis);
-
-	private:
-		void Initialise();
-	};
-	FSubstrateCompilationContext SubstrateCompilationContext[ESubstrateCompilationContext::SCC_MAX];
-
-	ESubstrateCompilationContext CurrentSubstrateCompilationContext = ESubstrateCompilationContext::SCC_Default;
-	int32 FullySimplifiedSubstrateFrontMaterialCodeChunk = INDEX_NONE;
-	FString FullySimplifiedSubstrateFrontMaterialTranslatedCodeChunkDefinitions;
-	FString FullySimplifiedSubstrateFrontMaterialTranslatedCodeChunks;
-
-	bool bSubstrateWritesEmissive;
-	bool bSubstrateWritesAmbientOcclusion;
-
-	bool bSubstrateUsesConversionFromLegacy;
-	bool bSubstrateOutputsOpaqueRoughRefractions;
+	/** Substrate data for a Translator*/
+	Substrate::FSubstrateTranslatorData SubstrateTranslatorData;
 
 	/** Tracks the total number of vt samples in the shader. */
 	uint32 NumVtSamples;
 
 	const ITargetPlatform* TargetPlatform;
-
-	/** Substrate material compilation and simplification configuration. */
-	FSubstrateCompilationConfig SubstrateCompilationConfig;
 	
 	/** The DDC key for the material translation results */
 	FIoHash DDCKeyHash;
@@ -658,7 +526,7 @@ public:
 		ERHIFeatureLevel::Type InFeatureLevel,
 		const ITargetPlatform* InTargetPlatform = nullptr,
 		const FSubstrateCompilationConfig* InSubstrateCompilationConfig = nullptr,
-		FString MaterialTranslationDDCKeyString = {});
+		const FString& MaterialTranslationDDCKeyString = {});
 
 	~FHLSLMaterialTranslator();
 
@@ -863,6 +731,8 @@ protected:
 	int32 AccessUniformExpression(int32 Index);
 
 	int32 AccessMaterialAttribute(int32 CodeIndex, const FGuid& AttributeID);
+
+	const TCHAR* GetCurrentMaterialUniformBufferName() const;
 
 	// GetParameterType
 	virtual EMaterialValueType GetParameterType(int32 Index) const override;
@@ -1229,6 +1099,8 @@ protected:
 	virtual int32 Clamp(int32 X, int32 A, int32 B) override;
 	virtual int32 Saturate(int32 X) override;
 	virtual int32 ComponentMask(int32 Vector, bool R, bool G, bool B, bool A) override;
+	virtual int32 VectorComponent(int32 Vector, int32 Component) override;
+	virtual int32 BitfieldExtract(int32 Value, int32 BitOffset, int32 BitCount) override;
 	virtual int32 AppendVector(int32 A, int32 B) override;
 	virtual int32 HsvToRgb(int32 X) override;
 	virtual int32 RgbToHsv(int32 X) override;
@@ -1315,7 +1187,7 @@ protected:
 	virtual int32 DistanceToNearestSurface(int32 PositionArg, EPositionOrigin PositionOrigin) override;
 	virtual int32 DistanceFieldGradient(int32 PositionArg, EPositionOrigin PositionOrigin) override;
 	virtual int32 DistanceFieldApproxAO(int32 PositionArg, EPositionOrigin PositionOrigin, int32 NormalArg, int32 BaseDistanceArg, int32 RadiusArg, uint32 NumSteps, float StepScale) override;
-	virtual int32 SamplePhysicsField(int32 PositionArg, EPositionOrigin PositionOrigin, const int32 OutputType, const int32 TargetIndex) override;
+	virtual int32 ProcessPhysicsField(int32 PositionArg, EPositionOrigin PositionOrigin, const int32 OutputType, const int32 TargetIndex, const bool bSampleField) override;
 	virtual int32 AtmosphericFogColor(int32 WorldPosition, EPositionOrigin PositionOrigin) override;
 	virtual int32 AtmosphericLightVector() override;
 	virtual int32 AtmosphericLightColor() override;
@@ -1327,8 +1199,9 @@ protected:
 	virtual int32 SkyAtmosphereViewLuminance(int32 WorldDirectionOverrideCodeChunk) override;
 	virtual int32 SkyAtmosphereAerialPerspective(int32 WorldPosition, EPositionOrigin PositionOrigin) override;
 	virtual int32 SkyAtmosphereDistantLightScatteredLuminance() override;
-
 	virtual int32 SkyLightEnvMapSample(int32 DirectionCodeChunk, int32 RoughnessCodeChunk) override;
+	virtual int32 MainDirectionalLightIlluminance() override;
+	virtual int32 MainDirectionalLightDirection() override;
 
 	// Water
 	virtual int32 SceneDepthWithoutWater(int32 Offset, int32 ViewportUV, bool bUseOffset, float FallbackDepth) override;
@@ -1413,6 +1286,13 @@ protected:
 		int32 BaseColor, int32 Metallic, int32 Specular, int32 Roughness, 
 		int32 EmissiveColor, int32 TopMaterialOpacity, int32 WaterAlbedo, int32 WaterExtinction, int32 WaterPhaseG, 
 		int32 ColorScaleBehindWater, int32 Normal, const FString& SharedLocalBasisIndexMacro, FSubstrateOperator* PromoteToOperator) override;
+	virtual int32 SubstrateToonBSDF(
+		int32 ToonProfileId,
+		int32 BaseColor, int32 Metallic, int32 Specular, int32 Roughness,
+		int32 EmissiveColor, int32 Normal,
+		int32 PatternUVs,
+		int32 Anisotropy, int32 Tangent,
+		const FString& SharedLocalBasisIndexMacro, FSubstrateOperator* PromoteToOperator) override;
 	virtual int32 SubstrateHorizontalMixing(int32 Background, int32 Foreground, int32 Mix, int OperatorIndex, uint32 MaxDistanceFromLeaves) override;
 	virtual int32 SubstrateHorizontalMixingParameterBlending(int32 Background, int32 Foreground, int32 HorizontalMixCodeChunk, int32 NormalMixCodeChunk, const FString& SharedLocalBasisIndexMacro, int32 BackgroundBSDFNormalCodeChunk, int32 ForegroundBSDFNormalCodeChunk, FSubstrateOperator* PromoteToOperator) override;
 	virtual int32 SubstrateVerticalLayering(int32 Top, int32 Base, int32 Thickness, int OperatorIndex, uint32 MaxDistanceFromLeaves) override;
@@ -1440,6 +1320,8 @@ protected:
 	virtual int32 SubstrateThicknessStackPush(UMaterialExpression* Expression, FScalarMaterialInput* Input) override;
 	virtual int32 SubstrateThicknessStackPush(UMaterialExpression* Expression, FExpressionInput* Input) override;
 	virtual void SubstrateThicknessStackPop() override;
+
+	virtual struct FSubstrateTranslatorDataInterface& GetSubstrateTranslatorData() override;
 
 	virtual FSubstrateOperator& SubstrateCompilationRegisterOperator(int32 OperatorType, FGuid SubstrateExpressionGuid, FGuid ChildMaterialExpressionGuid, UMaterialExpression* Parent, FGuid SubstrateParentExpressionGuid, bool bUseParameterBlending = false) override;
 	virtual FSubstrateOperator& SubstrateCompilationGetOperator(FGuid SubstrateExpressionGuid) override;
@@ -1547,6 +1429,10 @@ protected:
 	 * Prepares the Environment Defines array based on compilation results.
 	 */
 	void PrepareEnvironmentDefines();
+
+
+	void GenerateUniformExpressionMacro(FStringBuilderBase& FormattedCode, const FShaderCodeChunk&	CodeChunk);
+	FString GenerateUniformExpressionMacroDefinitions();
 
 	/** The final compilation output. */
 	FMaterialCompilationOutput& MaterialCompilationOutput;

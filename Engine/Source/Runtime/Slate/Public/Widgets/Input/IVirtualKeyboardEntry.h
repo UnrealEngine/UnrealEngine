@@ -52,7 +52,7 @@ class IVirtualKeyboardEntry
 {
 
 public:
-	virtual ~IVirtualKeyboardEntry() {}
+	virtual ~IVirtualKeyboardEntry() = default;
 
 	/**
 	* Sets the text to that entered by the virtual keyboard

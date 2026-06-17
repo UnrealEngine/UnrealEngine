@@ -7,9 +7,6 @@
 #pragma once
 
 #include "Containers/ContainersFwd.h"
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_4
-#include "GlobalShader.h"
-#endif
 #include "OpenColorIOShaderType.h"
 #include "OpenColorIOShared.h"
 #include "ShaderParameters.h"
@@ -25,12 +22,6 @@ BEGIN_SHADER_PARAMETER_STRUCT(FOpenColorIOPixelShaderParameters, )
 	SHADER_PARAMETER(uint32, TransformAlpha)
 	RENDER_TARGET_BINDING_SLOTS()
 END_SHADER_PARAMETER_STRUCT()
-
-namespace OpenColorIOShader
-{
-	UE_DEPRECATED(5.6, "This limit is now deprecated.")
-	static constexpr uint32 MaximumTextureSlots = 8;
-}
 
 class FOpenColorIOPixelShader : public FGlobalShader
 {
@@ -62,8 +53,5 @@ public:
 
 	using FParameters = FOpenColorIOInvalidShaderParameters;
 };
-
-UE_DEPRECATED(5.6, "This shader parameter binding function is now deprecated.")
-OPENCOLORIO_API bool OpenColorIOBindTextureResources(FOpenColorIOPixelShaderParameters* Parameters, const TSortedMap<int32, FTextureResource*>& InTextureResources);
 
 FRHITexture* OpenColorIOGetMiniFontTexture();

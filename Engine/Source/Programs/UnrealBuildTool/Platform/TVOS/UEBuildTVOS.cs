@@ -97,6 +97,7 @@ namespace UnrealBuildTool
 		{
 			base.SetUpEnvironment(Target, CompileEnvironment, LinkEnvironment);
 			CompileEnvironment.Definitions.Add("PLATFORM_TVOS=1");
+			CompileEnvironment.Definitions.Add("UE_PLATFORM_TVOS=1");
 
 			// TVOS uses only IOS header files, so use it's platform headers
 			CompileEnvironment.Definitions.Add("OVERRIDE_PLATFORM_HEADER_NAME=IOS");

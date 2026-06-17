@@ -95,6 +95,22 @@ static FAutoConsoleVariableRef CVarDisplayClusterPreviewEnableConfiguratorViewSt
 	ECVF_RenderThreadSafe
 );
 
+int32 GDisplayClusterEnableViewStateForLightCard = 1;
+static FAutoConsoleVariableRef CVarDisplayClusterEnableViewStateForLightCard(
+	TEXT("nDisplay.render.ViewState.LightCard"),
+	GDisplayClusterEnableViewStateForLightCard,
+	TEXT("Enable view state for LightCard (0 - disable).\n"),
+	ECVF_RenderThreadSafe
+);
+
+int32 GDisplayClusterEnableViewStateForChromakey = 0;
+static FAutoConsoleVariableRef CVarDisplayClusterEnableViewStateForChromakey(
+	TEXT("nDisplay.render.ViewState.Chromakey"),
+	GDisplayClusterEnableViewStateForChromakey,
+	TEXT("Enable view state for Chromakey (0 - disable).\n"),
+	ECVF_RenderThreadSafe
+);
+
 
 ///////////////////////////////////////////////////////////////////////////////////////
 // FDisplayClusterViewport
@@ -120,7 +136,7 @@ void FDisplayClusterViewport::ResetRuntimeParameters(const UDisplayClusterConfig
 	RenderSettings.AssignMediaStates(AllMediaStates);
 
 	// Read general settings from the configuration
-	if (InConfigurationViewport)
+	if (InConfigurationViewport && Configuration->IsICVFXEnabled())
 	{
 		if (const FDisplayClusterConfigurationICVFX_StageSettings* StageSettings = Configuration->GetStageSettings())
 		{
@@ -237,8 +253,11 @@ bool FDisplayClusterViewport::ShouldDisableViewportResources() const
 	if (RenderSettings.TileSettings.GetType() == EDisplayClusterViewportTileType::Tile
 		&& !RenderSettings.TileSettings.HasAnyTileFlags(EDisplayClusterViewportTileFlags::AllowUnboundRender))
 	{
-		// Skip unbound tile viewports.
-		return true;
+		// Skip unbound tile viewports if not in preview.
+		if (!Configuration->IsPreviewRendering())
+		{
+			return true;
+		}
 	}
 
 	return false;
@@ -356,11 +375,46 @@ bool FDisplayClusterViewport::CanSplitIntoTiles() const
 		return false;
 	}
 
+	// nDisplay tile splitting is ignored when MRP is active; MRP has its own tile rendering system.
+	if (Configuration->IsMoviePipelineRendering())
+	{
+		return false;
+	}
+
 	return true;
 }
 
 bool FDisplayClusterViewport::IsResourceUsedImpl(const EDisplayClusterViewportResource InResourceType) const
 {
+	if (Configuration->IsMoviePipelineRendering())
+	{
+		// In MRP rendering mode, MRP manages all standard viewport resources itself.
+		// The only resources allocated here are the two warp-blend temporaries:
+		//   InputShaderResources          - warp shader input  (RTT copy-in)
+		//   AdditionalTargetableResources - warp shader output (RTT copy-out)
+		// All other resource types are suppressed.
+		if (ProjectionPolicy.IsValid() && ProjectionPolicy->IsWarpBlendSupported(this))
+		{
+			switch (InResourceType)
+			{
+			case EDisplayClusterViewportResource::InputShaderResources:
+				return true;
+
+			case EDisplayClusterViewportResource::AdditionalTargetableResources:
+				if (ProjectionPolicy->ShouldUseAdditionalTargetableResource(this))
+				{
+					return true;
+				}
+				break;
+
+			default:
+				break;
+			};
+		}
+
+		return false;
+	}
+
 	if (RenderSettings.TileSettings.GetType() == EDisplayClusterViewportTileType::Tile)
 	{
 		// The tiled viewport does not use internal resources.
@@ -539,6 +593,12 @@ bool FDisplayClusterViewport::ShouldUseFullSizeFrameTargetableResource() const
 
 bool FDisplayClusterViewport::ShouldFreezeRender() const
 {
+	// Never freeze when the DCRA is exclusively locked.
+	if (Configuration->IsRootActorExclusivelyLocked())
+	{
+		return false;
+	}
+
 	// Freeze preview rendering for all viewport
 	if (Configuration->GetRenderFrameSettings().IsPreviewFreezeRender())
 	{
@@ -573,28 +633,28 @@ bool FDisplayClusterViewport::ShouldUseViewStates() const
 	// RenderMode rules
 	switch (Configuration->GetRenderFrameSettings().RenderMode)
 	{
-		// Cluster node rendering
-	case EDisplayClusterRenderFrameMode::Mono:
-	case EDisplayClusterRenderFrameMode::Stereo:
-	case EDisplayClusterRenderFrameMode::SideBySide:
-	case EDisplayClusterRenderFrameMode::TopBottom:
-		// These modes use ViewState from ULocalPLayer, outside of nDisplay.
+
+	// MRQ has its own ViewState management.
+	case EDisplayClusterRenderFrameMode::MRQ_Mono:
+	case EDisplayClusterRenderFrameMode::MRQ_Stereo:
 		return false;
 
-		// MRQ rendering
-	case EDisplayClusterRenderFrameMode::MRQ_Mono:
-		// These modes use ViewState from MRQ, outside of nDisplay.
+	// MRG has its own ViewState management.
+	case EDisplayClusterRenderFrameMode::MRG_Mono:
+	case EDisplayClusterRenderFrameMode::MRG_Stereo:
 		return false;
 
 	// Preview-In-Scene
 	case EDisplayClusterRenderFrameMode::PreviewProxyHitInScene:
 	case EDisplayClusterRenderFrameMode::PreviewInScene:
+
+		// CVar 'nDisplay.preview.EnableViewState' disables ViewState for preview in the scene.
 		if (GDisplayClusterPreviewEnableViewState == 0)
 		{
 			return false;
 		}
 
-		// Disable ViewState for the preview inside the Configurator.
+		// CVar 'nDisplay.preview.EnableConfiguratorViewState' disables ViewState for preview inside the Configurator.
 		if (GDisplayClusterPreviewEnableConfiguratorViewState == 0 && Configuration->IsCurrentWorldHasAnyType(EWorldType::EditorPreview))
 		{
 			return false;
@@ -602,26 +662,24 @@ bool FDisplayClusterViewport::ShouldUseViewStates() const
 
 		break;
 
-		// PIE
-	case EDisplayClusterRenderFrameMode::PIE_Mono:
-	case EDisplayClusterRenderFrameMode::PIE_SideBySide:
-	case EDisplayClusterRenderFrameMode::PIE_TopBottom:
-		// We don't have any rules for PIE rendering
-		break;
-
-
 	default:
+		break;
+	}
+
+	// ICVFX Rules
+
+	// CVar 'nDisplay.render.ViewState.Chromakey' disables ViewState for Chromakey.
+	if (!GDisplayClusterEnableViewStateForChromakey
+	&& EnumHasAnyFlags(RenderSettingsICVFX.RuntimeFlags, EDisplayClusterViewportRuntimeICVFXFlags::Chromakey))
+	{
 		return false;
 	}
 
-	// Viewport type rules
-	switch (RenderSettings.CaptureMode)
+	// CVar 'nDisplay.render.ViewState.LightCard' disables ViewState for LightCard.
+	if (!GDisplayClusterEnableViewStateForLightCard
+		&& EnumHasAnyFlags(RenderSettingsICVFX.RuntimeFlags, EDisplayClusterViewportRuntimeICVFXFlags::Lightcard | EDisplayClusterViewportRuntimeICVFXFlags::UVLightcard))
 	{
-	case EDisplayClusterViewportCaptureMode::Chromakey:
 		return false;
-
-	default:
-		break;
 	}
 
 	return true;

@@ -27,16 +27,26 @@ namespace Metasound
 
 	namespace SendNodePrivate
 	{
+		UE_INTERNAL
+		METASOUNDFRONTEND_API FVertexInterface CreateVertexInterface(const FName& InDataTypeName);
+
+		UE_INTERNAL
+		METASOUNDFRONTEND_API FNodeClassName CreateNodeClassName(const FName& InDataTypeName);
+
+		UE_INTERNAL
+		METASOUNDFRONTEND_API Frontend::FNodeClassRegistryKey CreateNodeClassRegistryKey(const FName& InDataTypeName);
+
+		UE_INTERNAL
+		METASOUNDFRONTEND_API FNodeClassMetadata CreateNodeClassMetadata(const FName& InDataTypeName, const FText& InDataTypeDisplayText);
+
+		UE_INTERNAL
+		METASOUNDFRONTEND_API const FName& GetSendInputName(const FName& InDataTypeName);
+
 		template<typename TDataType>
 		class TSendOperator : public TExecutableOperator<TSendOperator<TDataType>>
 		{
 		public:
 
-			static const FVertexName& GetSendInputName()
-			{
-				static const FVertexName& SendInput = GetMetasoundDataTypeName<TDataType>();
-				return SendInput;
-			}
 
 			TSendOperator(TDataReadReference<TDataType> InInputData, TDataReadReference<FSendAddress> InSendAddress, const FOperatorSettings& InOperatorSettings)
 				: InputData(InInputData)
@@ -56,8 +66,10 @@ namespace Metasound
 			virtual void BindInputs(FInputVertexInterfaceData& InOutVertexData) override
 			{
 				using namespace SendVertexNames; 
+				using namespace SendNodePrivate;
+
 				InOutVertexData.BindReadVertex<FSendAddress>(METASOUND_GET_PARAM_NAME(AddressInput), SendAddress);
-				InOutVertexData.BindReadVertex<TDataType>(GetSendInputName(), InputData);
+				InOutVertexData.BindReadVertex<TDataType>(GetSendInputName(GetMetasoundDataTypeName<TDataType>()), InputData);
 			}
 
 			virtual void BindOutputs(FOutputVertexInterfaceData& InOutVertexData) override
@@ -87,62 +99,24 @@ namespace Metasound
 
 			static FVertexInterface DeclareVertexInterface()
 			{
-				using namespace SendVertexNames; 
-				static const FDataVertexMetadata AddressInputMetadata
-				{
-					  FText::GetEmpty() // description
-					, METASOUND_GET_PARAM_DISPLAYNAME(AddressInput) // display name
-				};
-
-				return FVertexInterface(
-					FInputVertexInterface(
-						TInputDataVertex<FSendAddress>(METASOUND_GET_PARAM_NAME(AddressInput), AddressInputMetadata),
-						TInputDataVertex<TDataType>(GetSendInputName(), FDataVertexMetadata{ FText::GetEmpty() })
-					),
-					FOutputVertexInterface(
-					)
-				);
+				return CreateVertexInterface(GetMetasoundDataTypeName<TDataType>());
 			}
 
 			static const FNodeClassMetadata& GetNodeInfo()
 			{
-				auto InitNodeInfo = []() -> FNodeClassMetadata
-				{
-					const FVertexName& InputName = GetSendInputName();
-					FNodeClassMetadata Info;
-
-					Info.ClassName = { "Send", GetMetasoundDataTypeName<TDataType>(), FName() };
-					Info.MajorVersion = 1;
-					Info.MinorVersion = 0;
-					Info.DisplayName = METASOUND_LOCTEXT_FORMAT("Metasound_SendNodeDisplayNameFormat", "Send {0}", GetMetasoundDataTypeDisplayText<TDataType>());
-					Info.Description = METASOUND_LOCTEXT("Metasound_SendNodeDescription", "Sends data from a send node with the same name.");
-					Info.Author = PluginAuthor;
-					Info.PromptIfMissing = PluginNodeMissingPrompt;
-					Info.DefaultInterface = DeclareVertexInterface();
-					Info.CategoryHierarchy = { METASOUND_LOCTEXT("Metasound_TransmissionNodeCategory", "Transmission") };
-					Info.Keywords = { };
-
-					// Then send & receive nodes do not work as expected, particularly 
-					// around multiple-consumer scenarios. Deprecate them to avoid
-					// metasound assets from relying on send & receive nodes. 
-					EnumAddFlags(Info.AccessFlags, ENodeClassAccessFlags::Deprecated);
-
-					return Info;
-				};
-
-				static const FNodeClassMetadata Info = InitNodeInfo();
-
+				static const FNodeClassMetadata Info = CreateNodeClassMetadata(GetMetasoundDataTypeName<TDataType>(), GetMetasoundDataTypeDisplayText<TDataType>());
 				return Info;
 			}
 
 			static TUniquePtr<IOperator> CreateOperator(const FBuildOperatorParams& InParams, FBuildResults& OutResults)
 			{
 				using namespace SendVertexNames;
+				using namespace SendNodePrivate;
 
-				if (InParams.InputData.IsVertexBound(GetSendInputName()))
+				if (InParams.InputData.IsVertexBound(GetSendInputName(GetMetasoundDataTypeName<TDataType>())))
 				{
 					return MakeUnique<SendNodePrivate::TSendOperator<TDataType>>(
-						InParams.InputData.GetOrCreateDefaultDataReadReference<TDataType>(GetSendInputName(), InParams.OperatorSettings),
+						InParams.InputData.GetOrCreateDefaultDataReadReference<TDataType>(GetSendInputName(GetMetasoundDataTypeName<TDataType>()), InParams.OperatorSettings),
 						InParams.InputData.GetOrCreateDefaultDataReadReference<FSendAddress>(METASOUND_GET_PARAM_NAME(AddressInput), InParams.OperatorSettings),
 						InParams.OperatorSettings
 					);
@@ -188,6 +162,8 @@ namespace Metasound
 		};
 	}
 
+
+
 	template<typename TDataType>
 	class TSendNode : public TNodeFacade<SendNodePrivate::TSendOperator<TDataType>>
 	{
@@ -196,11 +172,13 @@ namespace Metasound
 		using FSuper = TNodeFacade<SendNodePrivate::TSendOperator<TDataType>>;
 		using FSuper::FSuper;
 
+		UE_DEPRECATED(5.8, "This will no longer be supported")
 		static const FVertexName& GetSendInputName()
 		{
-			return FOperator::GetSendInputName();
+			return SendNodePrivate::GetSendInputName(GetMetasoundDataTypeName<TDataType>());
 		}
 
+		UE_DEPRECATED(5.8, "This will no longer be supported")
 		static FVertexInterface DeclareVertexInterface()
 		{
 			return FOperator::DeclareVertexInterface();

@@ -72,52 +72,11 @@ public:
 		}
 	}
 };
-
-/** Keeps the flyout widget temporarily repositioned for as long as the user keeps SummonToCursorCommand pressed down. */
-class FSummonToCursorInputProcessor : public IInputProcessor, public TSharedFromThis<FSummonToCursorInputProcessor>
-{
-	const TSharedPtr<FUICommandInfo> SummonToCursorCommand;
-	const TSharedPtr<FFlyoutTemporaryPositionOverride> KeepAliveOverride;
-public:
-
-	explicit FSummonToCursorInputProcessor(
-		TSharedPtr<FUICommandInfo> InSummonToCursorCommand, TSharedPtr<FFlyoutTemporaryPositionOverride> InKeepAliveOverride
-		)
-		: SummonToCursorCommand(MoveTemp(InSummonToCursorCommand))
-		, KeepAliveOverride(MoveTemp(InKeepAliveOverride))
-	{}
-
-	virtual bool HandleKeyUpEvent(FSlateApplication&, const FKeyEvent& InKeyEvent) override
-	{
-		if (!SummonToCursorCommand)
-		{
-			return false;
-		}
-
-		const FKey Key = InKeyEvent.GetKey();
-		const TSharedRef<const FInputChord> PrimaryChord = SummonToCursorCommand->GetActiveChord(EMultipleKeyBindingIndex::Primary);
-		const bool bHasStoppedPressing = PrimaryChord->Key == Key
-			|| (PrimaryChord->NeedsShift() && (Key == EKeys::LeftShift || Key == EKeys::RightShift))
-			|| (PrimaryChord->NeedsAlt() && (Key == EKeys::LeftAlt || Key == EKeys::RightAlt))
-			|| (PrimaryChord->NeedsControl() && (Key == EKeys::LeftControl || Key == EKeys::RightControl))
-			|| (PrimaryChord->NeedsCommand() && (Key == EKeys::LeftCommand || Key == EKeys::RightCommand));
-		if (bHasStoppedPressing)
-		{
-			FSlateApplication::Get().UnregisterInputPreProcessor(SharedThis(this));
-		}
-		
-		return false;
-	}
-
-	virtual void Tick(const float DeltaTime, FSlateApplication& SlateApp, TSharedRef<ICursor> Cursor) override {}
-};
 }
 	
 FFlyoutOverlayManager::FFlyoutOverlayManager(FFlyoutWidgetArgs InArgs)
 	: Args(MoveTemp(InArgs))
 {
-	BindCommands();
-
 	if (InArgs.StateToRestoreFrom && InArgs.StateToRestoreFrom->bWasVisible)
 	{
 		ShowWidget();
@@ -146,8 +105,6 @@ FFlyoutOverlayManager::~FFlyoutOverlayManager()
 	{
 		FSlateApplication::Get().OnWindowBeingDestroyed().RemoveAll(this);
 	}
-
-	UnbindCommands();
 }
 
 void FFlyoutOverlayManager::ShowWidget()
@@ -162,25 +119,27 @@ void FFlyoutOverlayManager::ShowWidget()
 	{
 		DragWidget = SNew(ToolWidgets::SDraggableBoxOverlay)
 			.OnUserDraggedToNewPosition_Raw(this, &FFlyoutOverlayManager::SaveWidgetState)
-			.IsDraggable_Raw(this, &FFlyoutOverlayManager::CanDragWidget)
+			.Draggable_Raw(this, &FFlyoutOverlayManager::CanDragWidget)
 			.Visibility_Lambda([this]
 			{
 				// Don't show the widget while in PIE because it prevents interaction with UMG widgets.
 				const bool bIsPlaying = GEditor && (GEditor->bIsSimulatingInEditor || GEditor->PlayWorld);
-				return !bIsPlaying && bShouldShowWidget ? EVisibility::Visible : EVisibility::Collapsed;
+				// Use SelfHitTestInvisible (not Visible) so the overlay itself doesn't block mouse events in empty
+				// areas of the viewport — only the SDraggableBox child (the actual content) is hit-testable.
+				return !bIsPlaying && bShouldShowWidget ? EVisibility::SelfHitTestInvisible : EVisibility::Collapsed;
 			})
 			.Content()
 			[
 				SAssignNew(ContentWidget, Private::SFlyoutWidgetWrapper)
-				.OnMouseEnter_Raw(this, &FFlyoutOverlayManager::OnMouseEnterContent)
-				.OnMouseLeft_Raw(this, &FFlyoutOverlayManager::OnMouseLeftContent)
+				.OnMouseEnter_Raw(this, &FFlyoutOverlayManager::HandleMouseEnterContent)
+				.OnMouseLeft_Raw(this, &FFlyoutOverlayManager::HandleMouseLeftContent)
 				.Content()[ Args.GetWidgetDelegate.Execute() ]
 			];
 		Args.WidgetHost->AddWidgetToHost(DragWidget.ToSharedRef());
 
 		if (Args.StateToRestoreFrom)
 		{
-			DragWidget->RestoreFromDragBoxPosition(Args.StateToRestoreFrom->Position);
+			DragWidget->SetDragBoxPosition(Args.StateToRestoreFrom->Position);
 		}
 
 		TrySubdueContent();
@@ -236,6 +195,9 @@ TSharedPtr<FFlyoutTemporaryPositionOverride> FFlyoutOverlayManager::TryTemporari
 		return nullptr;
 	}
 
+	// If the widget was hidden, its geometry may be stale from a previous viewport (the widget moved via OnActiveViewportChanged while collapsed
+	// and never repainted in the new viewport). We must defer so that ShowWidget() triggers a repaint and the geometry is updated.
+	const bool bWasAlreadyVisible = IsShowingWidget();
 	ShowWidget();
 	if (!ensure(DragWidget))
 	{
@@ -244,7 +206,7 @@ TSharedPtr<FFlyoutTemporaryPositionOverride> FFlyoutOverlayManager::TryTemporari
 
 	// The widget's size is required in order to center it around the mouse cursor. For that the widget needs to paint at least once.
 	const FVector2f LocalSize = DragWidget->GetTickSpaceGeometry().GetLocalSize();
-	const bool bWasEverTicked = !LocalSize.IsNearlyZero();
+	const bool bWasEverTicked = !LocalSize.IsNearlyZero() && bWasAlreadyVisible;
 	if (!bWasEverTicked)
 	{
 		const TSharedRef<FFlyoutTemporaryPositionOverride> LatentOverride = MakeShared<FFlyoutTemporaryPositionOverride>(
@@ -278,17 +240,6 @@ TSharedPtr<FFlyoutTemporaryPositionOverride> FFlyoutOverlayManager::TryTemporari
 	return nullptr;
 }
 	
-TSharedPtr<FFlyoutTemporaryPositionOverride> FFlyoutOverlayManager::SummonToCursorUntilMouseLeave(bool bHideAtEnd)
-{
-	const ETemporaryFlyoutPositionFlags Flags = bHideAtEnd ? ETemporaryFlyoutPositionFlags::HideAtEnd : ETemporaryFlyoutPositionFlags::None;
-	if (const TSharedPtr<FFlyoutTemporaryPositionOverride> Override = TryTemporarilyPositionWidgetAtCursor(Flags))
-	{
-		FSlateApplication::Get().RegisterInputPreProcessor(MakeShared<Private::FSummonToCursorInputProcessor>(Args.SummonToCursorCommand, Override));
-		CommandTriggeredPositionOverride = Override;
-	}
-	return nullptr;
-}
-	
 void FFlyoutOverlayManager::TrySubdueContent(bool bForce) const
 {
 	if (bForce ||
@@ -303,57 +254,6 @@ void FFlyoutOverlayManager::TrySubdueContent(bool bForce) const
 void FFlyoutOverlayManager::UnsubdueContent() const
 {
 	ContentWidget->SetColorAndOpacity(FLinearColor(1.f, 1.f, 1.f, 1.f));
-}
-
-void FFlyoutOverlayManager::BindCommands()
-{
-	const TSharedPtr<FUICommandList> CommandList = Args.CommandList.Get();
-	if (!CommandList)
-	{
-		return;
-	}
-
-	// The commands are optional... if the API user does not specify them, they don't want that feature.
-	if (Args.ToggleVisibilityCommand)
-	{
-		CommandList->MapAction(
-			Args.ToggleVisibilityCommand,
-			FExecuteAction::CreateRaw(this, &FFlyoutOverlayManager::ToggleVisibility)
-		);
-	}
-	if (Args.SummonToCursorCommand)
-	{
-		CommandList->MapAction(
-			Args.SummonToCursorCommand,
-			FExecuteAction::CreateRaw(this, &FFlyoutOverlayManager::HandleSummonToCursorCommand)
-		);
-	}
-}
-
-void FFlyoutOverlayManager::UnbindCommands() const
-{
-	const TSharedPtr<FUICommandList> CommandList = Args.CommandList.Get();
-	if (!CommandList) // Command list may have been destroyed already... in that case there is nothing to clean up.
-	{
-		return;
-	}
-
-	if (Args.ToggleVisibilityCommand)
-	{
-		CommandList->UnmapAction(Args.ToggleVisibilityCommand);
-	}
-	if (Args.SummonToCursorCommand)
-	{
-		CommandList->UnmapAction(Args.SummonToCursorCommand);
-	}
-}
-
-void FFlyoutOverlayManager::HandleSummonToCursorCommand()
-{
-	if (!TemporaryMoveOperation && !IsShowingWidget())
-	{
-		SummonToCursorUntilMouseLeave(true);
-	}
 }
 	
 bool FFlyoutOverlayManager::TemporarilyMoveWidgetToCursor(ETemporaryFlyoutPositionFlags InFlags)
@@ -391,7 +291,7 @@ void FFlyoutOverlayManager::StopTemporaryWidgetPosition(bool bSkipHideEvenIfRequ
 {
 	if (TemporaryMoveOperation)
 	{
-		DragWidget->RestoreFromDragBoxPosition(TemporaryMoveOperation->RestorePosition);
+		DragWidget->SetDragBoxPosition(TemporaryMoveOperation->RestorePosition);
 
 		const bool bHide = TemporaryMoveOperation->bHideWidgetAtEnd; 
 		TemporaryMoveOperation.Reset();
@@ -413,7 +313,10 @@ bool FFlyoutOverlayManager::InternalPositionWidgetAt(const FVector2f& InAbsolute
 	const FSlateLayoutTransform AbsoluteToWidget = DragWidget->GetTickSpaceGeometry().GetAccumulatedLayoutTransform().Inverse();
 
 	// If the cursor is outside of the parent widget (e.g. the viewport), there's no point to continue because
-	const FVector2f LocalNormalizedCursorPosition = AbsoluteToWidget.TransformPoint(InAbsoluteScreenPosition) / LocalSize;
+	// the widget can't be placed there. Use the actual cursor position for this check, not InAbsoluteScreenPosition,
+	// which may already have a centering offset applied that pushes it outside the viewport (e.g. near the left border).
+	const FVector2f CursorPos = FSlateApplication::Get().GetCursorPos();
+	const FVector2f LocalNormalizedCursorPosition = AbsoluteToWidget.TransformPoint(CursorPos) / LocalSize;
 	const bool bClickedOutsideOfParent = LocalNormalizedCursorPosition.X < 0.f || LocalNormalizedCursorPosition.X > 1.f
 		|| LocalNormalizedCursorPosition.Y < 0.f || LocalNormalizedCursorPosition.Y > 1.f;
 	if (bClickedOutsideOfParent && !bAllowCursorOutsideOfParent)
@@ -461,21 +364,18 @@ bool FFlyoutOverlayManager::CanDragWidget() const
 	return !TemporaryMoveOperation.IsSet();
 }
 
-void FFlyoutOverlayManager::OnMouseEnterContent()
+void FFlyoutOverlayManager::HandleMouseEnterContent()
 {
 	UnsubdueContent();
 }
 
-void FFlyoutOverlayManager::OnMouseLeftContent()
+void FFlyoutOverlayManager::HandleMouseLeftContent()
 {
 	// If a menu was opened while the mouse hovered the content widget, we'll assume that the menu belongs to our content widget.
 	// We'll defer hiding finishing the operation until the menu is closed.
 	if (!FSlateApplication::Get().AnyMenusVisible())
 	{
-		// The temporary position set by the command is reset once the mouse leaves the widget bounds... 
-		CommandTriggeredPositionOverride.Reset();
-		// ... however CommandTriggeredPositionOverride may not be the reason its subdued because the API user may have started a
-		// TemporaryMoveOperation themselves: this function will check and hide if applicable.
+		OnMouseLeftContentDelegate.Broadcast();
 		TrySubdueContent();
 	}
 }
@@ -491,7 +391,7 @@ void FFlyoutOverlayManager::OnWindowDestroyed(const SWindow&)
 		// ... and here we handle that it's not a sub-menu that was just closed. 
 		&& !FSlateApplication::Get().AnyMenusVisible())
 	{
-		CommandTriggeredPositionOverride.Reset();
+		OnMenuClosedWhileActiveDelegate.Broadcast();
 		TrySubdueContent();
 	}
 }

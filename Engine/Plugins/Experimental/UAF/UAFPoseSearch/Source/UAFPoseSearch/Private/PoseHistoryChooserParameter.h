@@ -24,6 +24,7 @@ public:
 	FAnimNextVariableReference Variable;
 
 	bool GetValue(FChooserEvaluationContext& Context, FPoseHistoryReference& OutResult) const override;
+	bool GetValue(FChooserEvaluationContext& Context, FPoseSearchHistory& OutResult) const override;
 	virtual bool IsBound() const { return !Variable.IsNone(); }
 
 #if WITH_EDITORONLY_DATA

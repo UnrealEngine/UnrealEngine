@@ -127,12 +127,13 @@ private:
 	/** Interface to the profile information */
 	FOnlineLeaderboardsIOSPtr LeaderboardsInterface;
 	
+#if UE_WITH_STORE_KIT
 	/** Interface to the online catalog */
 	FOnlineStoreIOSPtr StoreV2Interface;
 	
 	/** Interface to the store purchasing */
 	FOnlinePurchaseIOSPtr PurchaseInterface;
-
+#endif
 	/** Interface to the online achievements */
 	FOnlineAchievementsIOSPtr AchievementsInterface;
 

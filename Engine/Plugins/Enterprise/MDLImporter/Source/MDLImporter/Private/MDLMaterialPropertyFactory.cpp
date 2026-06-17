@@ -188,14 +188,14 @@ namespace MDLImporterImpl
 		if (Material.TilingFactor != 0.f && Material.TilingFactor != 1.f)
 		{
 			AddValueProperty(Material.TilingFactor, TEXT("Tiling Factor"), Mat::EMaterialParameter::Tiling, MaterialProperties);
-			UE_LOG(LogMDLImporter, Log, TEXT("Material %s has scale: %f"), *Material.Name, Material.TilingFactor);
+			UE_LOGF(LogMDLImporter, Log, "Material %ls has scale: %f", *Material.Name, Material.TilingFactor);
 		}
 
 		if (Material.Tiling != FVector2D(0.f, 0.f) && Material.Tiling != FVector2D(1.f, 1.f))
 		{
 			AddValueProperty(Material.Tiling.X, TEXT("U Tiling"), Mat::EMaterialParameter::TilingU, MaterialProperties);
 			AddValueProperty(Material.Tiling.Y, TEXT("V Tiling"), Mat::EMaterialParameter::TilingV, MaterialProperties);
-			UE_LOG(LogMDLImporter, Log, TEXT("Material %s UV tiling: %f %f"), *Material.Name, Material.Tiling.X, Material.Tiling.Y);
+			UE_LOGF(LogMDLImporter, Log, "Material %ls UV tiling: %f %f", *Material.Name, Material.Tiling.X, Material.Tiling.Y);
 		}
 
 		// carpaint properties

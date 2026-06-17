@@ -44,7 +44,7 @@ namespace Audio
 		}
 		else
 		{
-			UE_LOG(LogAudioCaptureCore, Display, TEXT("No Audio Capture implementations found. Audio input will be silent."));
+			UE_LOGF(LogAudioCaptureCore, Display, "No Audio Capture implementations found. Audio input will be silent.");
 			return TUniquePtr<IAudioCaptureStream>(new FNullAudioCaptureDevice());
 		}
 	}

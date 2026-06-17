@@ -20,6 +20,7 @@ private:
 	enum : uint16
 	{
 		RouteId_ChooserEvaluation,
+		RouteId_ChooserEvaluation2,
 		RouteId_ChooserValue,
 	};
 

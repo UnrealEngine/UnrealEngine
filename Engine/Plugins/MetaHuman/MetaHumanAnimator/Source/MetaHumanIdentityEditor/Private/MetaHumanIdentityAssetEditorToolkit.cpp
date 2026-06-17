@@ -16,7 +16,6 @@
 #include "MetaHumanIdentityAssetEditorContext.h"
 #include "MetaHumanTemplateMeshComponent.h"
 #include "MetaHumanPredictiveSolversTask.h"
-#include "MetaHumanIdentityStateValidator.h"
 #include "MetaHumanTrace.h"
 #include "MetaHumanSupportedRHI.h"
 
@@ -101,8 +100,6 @@ FMetaHumanIdentityAssetEditorToolkit::FMetaHumanIdentityAssetEditorToolkit(UAsse
 	FMetaHumanIdentityEditorCommands::Register();
 
 	LandmarkConfigHelper = MakeShared<FLandmarkConfigIdentityHelper>();
-
-	IdentityStateValidator = MakeShared<FMetaHumanIdentityStateValidator>();
 
 	const FString LayoutString = TEXT("Standalone_MetaHumanIdentityAssetEditorToolkit_Layout_v1");
 	StandaloneDefaultLayout = FTabManager::NewLayout(FName{ LayoutString })
@@ -379,8 +376,6 @@ void FMetaHumanIdentityAssetEditorToolkit::PostInitAssetEditor()
 		bDepthProcessingEnabled = true;
 	}
 	
-	IdentityStateValidator->PostAssetLoadHashInitialization(Identity);
-
 	GetMetaHumanIdentityViewportClient()->UpdateABVisibility();
 }
 
@@ -782,36 +777,6 @@ void FMetaHumanIdentityAssetEditorToolkit::ExtendToolBar()
 							);
 						}
 
-						//NOTE: using Warning Triangle Widget directly here will crash, because Identity being edited could be closed and another one opened with the same widget meanwhile
-						//Instead, we use MetaHumanIdentityAssetEditor->WarningTriangleWidget, which we got a bit above from the Context
-						MetaHumanIdentityAssetEditor->WarningTriangleWidget = SNew(SScaleBox)
-							[
-								SNew(SImage)
-								.Image(FAppStyle::GetBrush("Icons.WarningWithColor"))
-								.ToolTipText(TAttribute<FText>::CreateSP(MetaHumanIdentityAssetEditor, &FMetaHumanIdentityAssetEditorToolkit::GetIdentityInvalidationWarningIconTooltip))
-								.Visibility(TAttribute<EVisibility>::CreateSP(MetaHumanIdentityAssetEditor, &FMetaHumanIdentityAssetEditorToolkit::GetIdentityInvalidationWarningIconVisibility))
-							];
-
-						FText IconName = FText::FromString(TEXT("Invalidated"));
-						//NOTE: the following method is obscuring the ToolTip type for the entry (TAttribute<FText>, which is exactly what we need to be able to change the tooltip text dynamically) - the optional argument
-						//for the tooltip in InitWidget is const FText; luckily, we can bypass this by directly accessing the ToolTip after creation
-						FToolMenuEntry Entry = FToolMenuEntry::InitWidget(
-							"Invalidation",
-							MetaHumanIdentityAssetEditor->WarningTriangleWidget.ToSharedRef(),
-							IconName,
-							false,
-							true,
-							false
-							//tooltip - doesn't work here, as the widget takes precedence, so the tooltip has to go into the SImage widget
-						);
-
-						FToolMenuSection& IdentityInvalidationSection = InMenu->AddSection(TEXT("IdentityInvalidation"));
-						{
-							IdentityInvalidationSection.AddEntry(
-								Entry
-							);
-						}
-
 						FToolMenuSection& AccountSection = InMenu->AddSection(TEXT("Authentication"));
 						{
 							AccountSection.AddEntry
@@ -830,20 +795,6 @@ void FMetaHumanIdentityAssetEditorToolkit::ExtendToolBar()
 			);
 		}
 	}
-}
-
-// TODO: This feature is now disabled. Fix or extract any code related to warning triangle in future engine version
-EVisibility FMetaHumanIdentityAssetEditorToolkit::GetIdentityInvalidationWarningIconVisibility() const
-{
-	return EVisibility::Hidden;
-	//FText InvalidatedText = IdentityStateValidator->GetInvalidationStateToolTip();
-	//EVisibility Visibility = InvalidatedText.IsEmpty () ? EVisibility::Hidden : EVisibility::Visible;
-	//return Visibility;
-}
-
-FText FMetaHumanIdentityAssetEditorToolkit::GetIdentityInvalidationWarningIconTooltip() const
-{
-	return IdentityStateValidator->GetInvalidationStateToolTip();
 }
 
 bool FMetaHumanIdentityAssetEditorToolkit::CanCreateComponents() const
@@ -956,17 +907,25 @@ void FMetaHumanIdentityAssetEditorToolkit::LoadGenericFaceContourTracker()
 		if (!Tracker)
 		{
 			// If neutral pose promoted frames were not found, load generic default tracker.
-			static constexpr const TCHAR* GenericTrackerPath = TEXT("/" UE_PLUGIN_NAME "/GenericTracker/GenericFaceContourTracker.GenericFaceContourTracker");
-			Tracker = LoadObject<UMetaHumanFaceContourTrackerAsset>(GetTransientPackage(), GenericTrackerPath);
+			Tracker = UMetaHumanFaceContourTrackerAsset::LoadDefaultTracker();
 		}
-		const bool bShowProgress = true;
-		Tracker->LoadTrackers(bShowProgress, [=](bool bTrackersLoaded)
+
+		if (Tracker)
 		{
-			if (!bTrackersLoaded)
+			const bool bShowProgress = true;
+			Tracker->LoadTrackers(bShowProgress, [=](bool bTrackersLoaded)
 			{
-				UE_LOG(LogMetaHumanIdentity, Warning, TEXT("Failed to load trackers"));
-			}
-		});
+				if (!bTrackersLoaded)
+				{
+					UE_LOGF(LogMetaHumanIdentity, Warning, "Failed to load trackers");
+				}
+			});
+		}
+		else
+		{
+			UE_LOGF(LogMetaHumanIdentity, Warning, "Failed to load face tracker asset");
+		}
+		
 	}
 }
 
@@ -1344,7 +1303,7 @@ void FMetaHumanIdentityAssetEditorToolkit::HandleConform()
 		{
 			if (!WarnUnknownDeviceModelDialog())
 			{
-				UE_LOG(LogMetaHumanIdentity, Display, TEXT("Conforming cancelled by user"));
+				UE_LOGF(LogMetaHumanIdentity, Display, "Conforming cancelled by user");
 				return;
 			}
 		}
@@ -1354,8 +1313,11 @@ void FMetaHumanIdentityAssetEditorToolkit::HandleConform()
 		const EIdentityErrorCode Conformed = Face->Conform();
 		if (Conformed != EIdentityErrorCode::None)
 		{
-			UMetaHumanIdentity::HandleError(Conformed);
-			return;
+			const bool bIsError = UMetaHumanIdentity::HandleError(Conformed);
+			if (bIsError)
+			{
+				return;
+			}
 		}
 
 		// Reproject the the points for each Promoted Frame so they are shown on top of the template mesh
@@ -1392,8 +1354,6 @@ void FMetaHumanIdentityAssetEditorToolkit::HandleConform()
 			// caching in the MetaHuman scene capture component they might not get redrawn in the new positions
 			GetMetaHumanIdentityViewportClient()->UpdateABVisibility();
 		}
-
-		IdentityStateValidator->MeshConformedStateUpdate();
 	}
 }
 
@@ -1441,7 +1401,7 @@ void FMetaHumanIdentityAssetEditorToolkit::HandleSubmitToAutoRigging()
 {
 	if (Identity->IsAutoRiggingInProgress())
 	{
-		UE_LOG(LogMetaHumanIdentity, Error, TEXT("Autorigging service is already running for this MetaHuman Identity"));
+		UE_LOGF(LogMetaHumanIdentity, Error, "Autorigging service is already running for this MetaHuman Identity");
 		return;
 	}
 
@@ -1507,8 +1467,6 @@ void FMetaHumanIdentityAssetEditorToolkit::HandlePredictiveSolverTraining()
 					{
 						ResultInfo.Text = LOCTEXT("PredictiveSolversTrainingCompleted", "Preparing for Performance completed.");
 						Status = SNotificationItem::CS_Success;
-						
-						IdentityStateValidator->MeshPreparedForPerformanceUpdate();
 					}
 					else
 					{
@@ -1647,7 +1605,7 @@ void FMetaHumanIdentityAssetEditorToolkit::HandleFitTeeth()
 		{
 			if (!WarnUnknownDeviceModelDialog())
 			{
-				UE_LOG(LogMetaHumanIdentity, Display, TEXT("Teeth fitting cancelled by user"));
+				UE_LOGF(LogMetaHumanIdentity, Display, "Teeth fitting cancelled by user");
 				return;
 			}
 		}
@@ -1658,8 +1616,11 @@ void FMetaHumanIdentityAssetEditorToolkit::HandleFitTeeth()
 		const EIdentityErrorCode FitTeeth = Face->FitTeeth();
 		if (FitTeeth != EIdentityErrorCode::None)
 		{
-			UMetaHumanIdentity::HandleError(FitTeeth);
-			return;
+			const bool bIsError = UMetaHumanIdentity::HandleError(FitTeeth);
+			if (bIsError)
+			{
+				return;
+			}
 		}
 
 		constexpr bool bUpdateRigTransform = true;
@@ -1683,8 +1644,6 @@ void FMetaHumanIdentityAssetEditorToolkit::HandleFitTeeth()
 		{
 			UpdateContourDataAfterHeadAlignment(TeethPose);
 		}
-		
-		IdentityStateValidator->TeethFittedUpdate();
 	}
 }
 
@@ -2077,7 +2036,7 @@ bool FMetaHumanIdentityAssetEditorToolkit::CaptureSceneForPromotedFrame(class UM
 		}
 		else
 		{
-			UE_LOG(LogMetaHumanIdentity, Error, TEXT("Failed to read image for tracking from Promoted Frame '%s'"), *InPromotedFrame->GetName());
+			UE_LOGF(LogMetaHumanIdentity, Error, "Failed to read image for tracking from Promoted Frame '%ls'", *InPromotedFrame->GetName());
 		}
 	}
 	else if (UMetaHumanIdentityFootageFrame* FootageFrame = Cast<UMetaHumanIdentityFootageFrame>(InPromotedFrame))
@@ -2085,7 +2044,7 @@ bool FMetaHumanIdentityAssetEditorToolkit::CaptureSceneForPromotedFrame(class UM
 		UFootageCaptureData* FootageCaptureData = GetFootageCaptureData();
 		if (FootageCaptureData)
 		{
-			UFootageCaptureData::FVerifyResult Result = FootageCaptureData->VerifyData(UCaptureData::EInitializedCheck::Full);
+			UFootageCaptureData::FVerifyResult Result = FootageCaptureData->VerifyData(ECaptureDataInitializedCheck::Full);
 
 			if (!Result.HasError())
 			{
@@ -2099,7 +2058,7 @@ bool FMetaHumanIdentityAssetEditorToolkit::CaptureSceneForPromotedFrame(class UM
 			}
 			else
 			{
-				UE_LOG(LogMetaHumanIdentity, Error, TEXT("Footage Capture Data asset doesn't contain valid data: '%s'"), *Result.StealError());
+				UE_LOGF(LogMetaHumanIdentity, Error, "Footage Capture Data asset doesn't contain valid data: '%ls'", *Result.StealError());
 			}
 		}
 	}
@@ -2119,12 +2078,12 @@ bool FMetaHumanIdentityAssetEditorToolkit::UpdatePromotedFrameTexture(const FFra
 		}
 		else
 		{
-			UE_LOG(LogMetaHumanIdentity, Error, TEXT("Failed to load the depth texture: '%s'"), *FilePath);
+			UE_LOGF(LogMetaHumanIdentity, Error, "Failed to load the depth texture: '%ls'", *FilePath);
 		}
 	}
 	else
 	{
-		UE_LOG(LogMetaHumanIdentity, Error, TEXT("Failed to load the image texture: '%s'"), *FilePath);
+		UE_LOGF(LogMetaHumanIdentity, Error, "Failed to load the image texture: '%ls'", *FilePath);
 	}
 
 	return bSuccess;
@@ -2135,7 +2094,7 @@ bool FMetaHumanIdentityAssetEditorToolkit::PopulateImageTextureFromDisk(const FF
 	UFootageCaptureData* FootageCaptureData = GetFootageCaptureData();
 	if (FootageCaptureData)
 	{
-		UFootageCaptureData::FVerifyResult Result = FootageCaptureData->VerifyData(UCaptureData::EInitializedCheck::Full);
+		UFootageCaptureData::FVerifyResult Result = FootageCaptureData->VerifyData(ECaptureDataInitializedCheck::Full);
 
 		if (!Result.HasError())
 		{
@@ -2153,7 +2112,7 @@ bool FMetaHumanIdentityAssetEditorToolkit::PopulateImageTextureFromDisk(const FF
 		}
 		else
 		{
-			UE_LOG(LogMetaHumanIdentity, Error, TEXT("Footage Capture Data asset doesn't contain valid data: '%s'"), *Result.StealError());
+			UE_LOGF(LogMetaHumanIdentity, Error, "Footage Capture Data asset doesn't contain valid data: '%ls'", *Result.StealError());
 		}
 	}
 
@@ -2168,7 +2127,7 @@ bool FMetaHumanIdentityAssetEditorToolkit::PopulateDepthTextureFromDisk(const FF
 	UFootageCaptureData* FootageCaptureData = GetFootageCaptureData();
 	if (FootageCaptureData)
 	{
-		UFootageCaptureData::FVerifyResult Result = FootageCaptureData->VerifyData(UCaptureData::EInitializedCheck::Full);
+		UFootageCaptureData::FVerifyResult Result = FootageCaptureData->VerifyData(ECaptureDataInitializedCheck::Full);
 
 		if (!Result.HasError())
 		{
@@ -2183,7 +2142,7 @@ bool FMetaHumanIdentityAssetEditorToolkit::PopulateDepthTextureFromDisk(const FF
 		}
 		else
 		{
-			UE_LOG(LogMetaHumanIdentity, Error, TEXT("Footage Capture Data asset doesn't contain valid data: '%s'"), *Result.StealError());
+			UE_LOGF(LogMetaHumanIdentity, Error, "Footage Capture Data asset doesn't contain valid data: '%ls'", *Result.StealError());
 		}
 	}
 
@@ -2738,7 +2697,7 @@ void FMetaHumanIdentityAssetEditorToolkit::UpdateTimelineForFootage(UFootageCapt
 
 	if (InFootageCaptureData != nullptr)
 	{
-		UFootageCaptureData::FVerifyResult Result = InFootageCaptureData->VerifyData(UCaptureData::EInitializedCheck::Full);
+		UFootageCaptureData::FVerifyResult Result = InFootageCaptureData->VerifyData(ECaptureDataInitializedCheck::Full);
 
 		int32 ViewIndex = -1;
 
@@ -2821,7 +2780,7 @@ void FMetaHumanIdentityAssetEditorToolkit::UpdateTimelineForFootage(UFootageCapt
 		}
 		else
 		{
-			UE_LOG(LogMetaHumanIdentity, Error, TEXT("Footage Capture Data asset doesn't contain valid data: '%s'"), Result.HasError() ? *Result.StealError() : TEXT("Bad camera"));
+			UE_LOGF(LogMetaHumanIdentity, Error, "Footage Capture Data asset doesn't contain valid data: '%ls'", Result.HasError() ? *Result.StealError() : TEXT("Bad camera"));
 		}
 	}
 }
@@ -2910,14 +2869,14 @@ void FMetaHumanIdentityAssetEditorToolkit::UpdatedViewportForCaptureData(UCaptur
 	{
 		if (UFootageCaptureData* FootageCaptureData = Cast<UFootageCaptureData>(InCaptureData))
 		{
-			UFootageCaptureData::FVerifyResult Result = FootageCaptureData->VerifyData(UCaptureData::EInitializedCheck::Full);
+			UFootageCaptureData::FVerifyResult Result = FootageCaptureData->VerifyData(ECaptureDataInitializedCheck::Full);
 			if (!Result.HasError())
 			{
 				CreateDepthMeshComponent(FootageCaptureData->CameraCalibrations[0]);
 			}
 			else
 			{
-				UE_LOG(LogMetaHumanIdentity, Error, TEXT("Footage Capture Data asset doesn't contain valid data: '%s'"), *Result.StealError());
+				UE_LOGF(LogMetaHumanIdentity, Error, "Footage Capture Data asset doesn't contain valid data: '%ls'", *Result.StealError());
 			}
 
 			UpdateTimelineForFootage(FootageCaptureData, InTimecodeAlignment, InCamera);
@@ -3001,7 +2960,6 @@ void FMetaHumanIdentityAssetEditorToolkit::HandleAutoriggingServiceFinished(bool
 {
 	if (UMetaHumanIdentityFace* Face = Identity->FindPartOfClass<UMetaHumanIdentityFace>())
 	{
-		IdentityStateValidator->MeshAutoriggedUpdate();
 		//if autorigging succeeded and there is the teeth pose present with at least one promoted frame, do FitTeeth automatically
 		UMetaHumanIdentityPose* TeethPose = Face->FindPoseByType(EIdentityPoseType::Teeth);
 		if (InSuccess && TeethPose != nullptr

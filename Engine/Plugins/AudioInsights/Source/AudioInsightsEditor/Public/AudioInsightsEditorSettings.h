@@ -7,6 +7,7 @@
 #include "Engine/DeveloperSettings.h"
 #include "LoudnessMeterRackUnitSettings.h"
 #include "Settings/AudioEventLogSettings.h"
+#include "Settings/SignalFlowSettings.h"
 #include "Settings/SoundDashboardSettings.h"
 
 #include "AudioInsightsEditorSettings.generated.h"
@@ -34,6 +35,10 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category="World Filter")
 	bool bWorldFilterDefaultsToFirstClient = false;
 
+	/** Disable all non - command line trace channels apart from Audio, Audio Mixer and Bookmark when starting a live monitoring / live trace.This will reduce the file size of snapshots / trace sessions while using Audio Insights. */
+	UPROPERTY(Config, EditAnywhere, Category = "Trace Channels")
+	bool bOnlyTraceAudioChannels = true;
+
 	/** Settings for analyzer rack spectrogram widget */
 	UPROPERTY(EditAnywhere, config, Category = Spectrogram, meta = (ShowOnlyInnerProperties))
 	FSpectrogramRackUnitSettings SpectrogramSettings;
@@ -42,10 +47,6 @@ public:
 	UPROPERTY(EditAnywhere, config, Category = SpectrumAnalyzer, meta = (ShowOnlyInnerProperties))
 	FSpectrumAnalyzerRackUnitSettings SpectrumAnalyzerSettings;
 
-	/** Settings for analyzer rack loudness meter widget */
-	UPROPERTY(EditAnywhere, config, Category = LoudnessMeter, meta = (ShowOnlyInnerProperties))
-	FLoudnessMeterRackUnitSettings LoudnessMeterSettings;
-
 	/** Settings for the Event Log */
 	UPROPERTY(EditAnywhere, config, Category = EventLog, meta = (ShowOnlyInnerProperties))
 	FAudioEventLogSettings EventLogSettings;
@@ -53,6 +54,13 @@ public:
 	/** Settings for the Sound Dashboard */
 	UPROPERTY(EditAnywhere, config, Category = SoundDashboard, meta = (ShowOnlyInnerProperties))
 	FSoundDashboardSettings SoundDashboardSettings;
+
+	/** Settings for the Signal Flow Dashboard */
+	UPROPERTY(EditAnywhere, config, Category = SignalFlow, meta = (ShowOnlyInnerProperties))
+	FSignalFlowSettings SignalFlowSettings;
+
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnOnlyTraceAudioChannelsPropertyChanged, const bool);
+	FOnOnlyTraceAudioChannelsPropertyChanged OnOnlyTraceAudioChannelsPropertyChanged;
 
 private:
 	struct EditedEvent
@@ -78,6 +86,9 @@ private:
 
 	FDelegateHandle OnRequestReadSoundDashboardSettingsHandle;
 	FDelegateHandle OnRequestWriteSoundDashboardSettingsHandle;
+
+	FDelegateHandle OnRequestReadSignalFlowSettingsHandle;
+	FDelegateHandle OnRequestWriteSignalFlowSettingsHandle;
 
 	const TMap<FString, TSet<FString>> InBuiltAudioLogEventTypes;
 };

@@ -39,15 +39,22 @@ public class MetasoundExperimentalRuntime : ModuleRules
 				"MetasoundGraphCore",
 				"MetasoundFrontend",
 				"MetasoundStandardNodes",
-				"SignalProcessing"
+				"SignalProcessing",
+				"Serialization",
+				"Projects",
+				"AudioChannelAgnosticCore"
 			}
 		);
-
 		PrivateDefinitions.AddRange(
 			new string[]
 			{
 				"METASOUND_PLUGIN=MetasoundExperimental",
 				"METASOUND_MODULE=MetasoundExperimentalRuntime"
 			});
+		
+		// These should probably move back to the experimental plugin again.
+		RuntimeDependencies.Add("$(PluginDir)/Content/Schemas/ChannelAgnostic/Composite/*.json", StagedFileType.UFS);
+		RuntimeDependencies.Add("$(PluginDir)/Content/Schemas/ChannelAgnostic/Discrete/*.json", StagedFileType.UFS);
+		RuntimeDependencies.Add("$(PluginDir)/Content/Schemas/ChannelAgnostic/Soundfield/*.json", StagedFileType.UFS);
 	}
 }

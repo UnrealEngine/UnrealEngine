@@ -13,8 +13,9 @@
 
 #include "PIEPreviewSettings.generated.h"
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 UCLASS(MinimalAPI, hidecategories = Object, config = PIEPreviewSettings)
-class UPIEPreviewSettings : public UObject
+class UE_DEPRECATED(5.8, "PIEPreviewDeviceProfileSelector is deprecated and will be removed. Please use the new Preview Json System to preview Devices") UPIEPreviewSettings : public UObject
 {
 	GENERATED_UCLASS_BODY()
 
@@ -28,3 +29,4 @@ public:
 	UPROPERTY(config)
 	float WindowScalingFactor;
 };
+PRAGMA_ENABLE_DEPRECATION_WARNINGS

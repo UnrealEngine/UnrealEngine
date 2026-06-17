@@ -21,6 +21,7 @@ class FMessageLog;
 struct FARFilter;
 struct FAssetData;
 class ISourceControlChangelist;
+struct FSourceControlValidationDelegateResult;
 typedef TSharedPtr<class ISourceControlChangelist, ESPMode::ThreadSafe> FSourceControlChangelistPtr;
 typedef TSharedRef<class ISourceControlState, ESPMode::ThreadSafe> FSourceControlStateRef;
 
@@ -81,6 +82,10 @@ struct FValidatorStatistics
 	/** Number of assets that this validator marked as needing validation e.g. because a dependency changed */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Validation")
 	int32 AssetsAddedForValidation = 0;
+
+	/** Total time (in seconds) that this validator spent validating assets */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Validation")
+	double TotalDurationSeconds = 0.0;
 };
 
 USTRUCT(BlueprintType)
@@ -137,6 +142,9 @@ struct FValidateAssetsResults
 	 */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Validation")
 	TMap<FString, FValidateAssetsDetails> AssetsDetails;
+
+	/** Additional validator tokenized messages not specific to a single asset. */
+	TArray<TSharedRef<FTokenizedMessage>> ValidatorMessages;
 };
 
 USTRUCT(BlueprintType)
@@ -188,7 +196,7 @@ struct FValidateAssetsSettings
 	
 	/** If true, captured log warnings during validation are added to the validation results as errors (requires bCaptureLogsDuringValidation) */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Validation")
-	bool bCaptureWarningsDuringValidationAsErrors = true;
+	bool bCaptureWarningsDuringValidationAsErrors = false;
 
 	/** Maximum number of assets to attempt to validate */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Validation")
@@ -412,6 +420,12 @@ public:
 	// Retrieve all assets matching the given filter from the asset registry and then recursively resolve redirectors to produce a single set of assets.
 	UE_API TArray<FAssetData> GetAssetsResolvingRedirectors(FARFilter& InFilter);
 
+	/**
+	 * Gets the full class object path of the UDataValidationCommandlet class to use when the Editor needs to instantiate
+	 * the commandlet to run validation on the entire project. If empty, UDataValidationCommandlet will be used.
+	 */
+	const FString& GetDataValidationCommandletClassName() const { return DataValidationCommandletClassName; }
+
 
 protected:
 	UE_API bool ShouldValidateOnSave(bool bProceduralSave) const;
@@ -437,12 +451,12 @@ protected:
 	/**
 	 * Validates changelist before SCC submit operation
 	 */
-	UE_API void ValidateChangelistPreSubmit(FSourceControlChangelistPtr Changelist, EDataValidationResult& OutResult, TArray<FText>& ValidationErrors, TArray<FText>& ValidationWarnings) const;
+	UE_API void ValidateChangelistPreSubmit(FSourceControlChangelistPtr Changelist, FSourceControlValidationDelegateResult& OutResult) const;
 
 	/**
 	 * Validates files before SCC submit operation
 	 */
-	UE_API void ValidateFilesPreSubmit(TArray<FSourceControlStateRef>& States, EDataValidationResult& OutResult, TArray<FText>& ValidationErrors, TArray<FText>& ValidationWarnings) const;
+	UE_API void ValidateFilesPreSubmit(TArray<FSourceControlStateRef>& States, FSourceControlValidationDelegateResult& OutResult) const;
 
 	/**
 	 * Handle native modules being loaded or unloaded (@see NativeModulesPendingLoad and NativeModulesPendingUnload)
@@ -478,6 +492,7 @@ private:
 	void RemoveValidator_Internal(UEditorValidatorBase* InValidator);
 	void RemoveValidator_Internal(FTopLevelAssetPath InValidatorClass);
 protected:
+	friend class FDataValidationModule;
 
 	/** 
 	 * Validate a set of assets, adding the results to the log/output of a higher level task (e.g. changelist validation).
@@ -509,13 +524,20 @@ protected:
 	TArray<FDirectoryPath> ExcludedDirectories;
 
 	/**
+	 * The full class object path of the UDataValidationCommandlet class to use when the Editor needs to instantiate
+	 * the commandlet to run validation on the entire project. If empty, UDataValidationCommandlet will be used.
+	 */
+	UPROPERTY(config)
+	FString DataValidationCommandletClassName;
+
+	/**
 	 * Whether it should validate assets on save inside the editor
 	 */
 	UPROPERTY(config, meta = (DeprecatedProperty, DeprecationMessage = "Use bValidateOnSave on UDataValidationSettings instead."))
 	bool bValidateOnSave;
 
 	/** List of saved package names to validate next frame */
-	TArray<FName> SavedPackagesToValidate;
+	mutable TSet<FName> SavedPackagesToValidate;
 
 	/**
 	 * Active validator instances, mapped from their class.
@@ -549,7 +571,7 @@ protected:
 	/**
 	 * Counter used by PushDisableValidateOnSave and PopDisableValidateOnSave to know whether "validate on save" is temporarily disabled.
 	 */
-	uint8 DisableValidateOnSaveCount = 0;
+	uint32 DisableValidateOnSaveCount = 0;
 };
 
 #undef UE_API

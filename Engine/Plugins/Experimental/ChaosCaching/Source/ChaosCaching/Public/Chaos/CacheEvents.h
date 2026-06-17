@@ -17,7 +17,7 @@ struct FCacheEventBase
 
 	FCacheEventBase() {}
 
-	virtual ~FCacheEventBase() {}
+	virtual ~FCacheEventBase() = default;
 };
 
 USTRUCT()
@@ -81,7 +81,7 @@ struct FCacheEventTrack
 	{
 		if(!Struct)
 		{
-			UE_LOG(LogChaosCache, Error, TEXT("Attempted to add an event to a track that has no struct"));
+			UE_LOGF(LogChaosCache, Error, "Attempted to add an event to a track that has no struct");
 			return;
 		}
 

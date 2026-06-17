@@ -25,12 +25,210 @@
 #include "Widgets/Views/STableRow.h"
 #include "Widgets/Views/IItemsSource.h"
 #include "Application/SlateApplicationBase.h"
+#include "Framework/Application/SlateApplication.h"
 #if WITH_ACCESSIBILITY
 #include "GenericPlatform/Accessibility/GenericAccessibleInterfaces.h"
 #include "Widgets/Accessibility/SlateCoreAccessibleWidgets.h"
 #include "Widgets/Accessibility/SlateAccessibleWidgetCache.h"
 #include "Widgets/Accessibility/SlateAccessibleMessageHandler.h"
 #endif
+
+template <typename ItemType>
+class SListView;
+
+template <typename ItemType>
+struct TWidgetTypeTraits<SListView<ItemType>>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
+namespace UE::Slate::Private
+{
+	template <typename ItemType>
+	class SListViewPinnedRowWidget;
+}
+
+template <typename ItemType>
+struct TWidgetTypeTraits<class UE::Slate::Private::SListViewPinnedRowWidget<ItemType>>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
+
+namespace UE::Slate::Private
+{
+	/**
+	 * Shared navigation context written by SListView::OnNavigation and read by both
+	 * SListView::OnNavigation (entry with no selection) and SCommonListView::OnFocusReceived.
+	 *
+	 * Feature 1 (cross-list): written when a list escapes its boundary with
+	 * bEnableProximateEntryNavigation = true, consumed by the receiving list to select the spatially
+	 * nearest boundary item instead of always defaulting to item 0.
+	 *
+	 * Feature 2 (intra-entry): the SourceWidget field is also used by SCommonListView::OnNavigation
+	 * to seed FindNextFocusableWidget when routing focus into a non-CommonButtonBase entry.
+	 */
+
+	/**
+	 * Navigation context payload written by SListView::OnNavigation when escaping a boundary.
+	 * Set via FSlateApplication::SetPendingNavigationContext; read during OnFocusReceived on
+	 * the destination list. Cleared automatically at the end of each navigation event.
+	 */
+	struct FListViewNavigationContext : ISlateMetaData
+	{
+		SLATE_METADATA_TYPE(FListViewNavigationContext, ISlateMetaData)
+
+		/** The widget that held focus on the departing list when it escaped its boundary. */
+		TWeakPtr<SWidget> SourceWidget;
+
+		/** Navigation direction that triggered the escape. */
+		EUINavigation NavigationType = EUINavigation::Invalid;
+	};
+} // namespace UE::Slate::Private
+
+namespace UE::Slate::Private
+{
+	// Private class that acts as a wrapper around PinnedRows, to allow for customized styling
+	template <typename ItemType>
+	class SListViewPinnedRowWidget : public SCompoundWidget
+	{
+	public:
+		SLATE_BEGIN_ARGS(SListViewPinnedRowWidget) {}
+
+		SLATE_END_ARGS()
+
+		void Construct(const FArguments& InArgs, TSharedPtr<ITableRow> InPinnedItemRow, TSharedRef<SListView<ItemType>> InOwnerListView, const int32 ItemIndex, const int32 NumPinnedItems)
+		{
+			PinnedItemRow = InPinnedItemRow;
+			OwnerListView = InOwnerListView;
+
+			TSharedPtr<STableRow<ItemType>> PinnedRow = StaticCastSharedPtr<STableRow<ItemType>>(InPinnedItemRow);
+
+			// If the PinnedRow inherits from STableRow (i.e has a custom border already), remove it since we will be adding our own border
+			// Also set the expander arrow to Hidden so it is not available for pinned rows, but still occupies the same space
+			if (PinnedRow.IsValid())
+			{
+				PinnedRow->SetBorderImage(FAppStyle::Get().GetBrush("NoBrush"));
+				PinnedRow->SetExpanderArrowVisibility(EVisibility::Hidden);
+			}
+
+			TSharedRef<SWidget> InPinnedItemRowWidget = InPinnedItemRow->AsWidget();
+			InPinnedItemRowWidget->SetVisibility(EVisibility::HitTestInvisible);
+
+			ChildSlot
+				[
+					SNew(SOverlay)
+					.Visibility(TAttribute<EVisibility>::CreateSP(this, &SListViewPinnedRowWidget::SetPinnedItemVisibility, ItemIndex, NumPinnedItems))
+
+					+ SOverlay::Slot()
+					.Padding(FMargin(0.0f, 0.0f, 0.0f, 0.0f))
+					[
+						SNew(SBorder)
+						.BorderImage_Lambda([this]()
+							{
+								return this->IsHovered() ? FAppStyle::Get().GetBrush("Brushes.Hover") : FAppStyle::Get().GetBrush("Brushes.Header");
+							})
+						.Padding(0.f)
+						.Content()
+						[
+							SNew(SHorizontalBox)
+							+ SHorizontalBox::Slot()
+							.AutoWidth()
+							[
+								InPinnedItemRowWidget
+							]
+							+ SHorizontalBox::Slot()
+							.FillWidth(1.0f)
+							.Padding(2.0f, 2.0f, 0.0f, 0.0f)
+							[
+								// Text Block for ellipses, shows up when some items in the pinned list are collapsed when the number of items > MaxPinnedItems
+								SNew(STextBlock).Text(NSLOCTEXT("SListView", "Ellipses", "..."))
+								.Visibility(this, &SListViewPinnedRowWidget::SetPinnedItemEllipsesVisibility, ItemIndex)
+							]
+						]
+					]
+					+ SOverlay::Slot()
+					.HAlign(HAlign_Fill)
+					.VAlign(VAlign_Top)
+					[
+						// A shadow to indicate parent/child relationship
+						SNew(SImage)
+						.Visibility(EVisibility::HitTestInvisible)
+						.Image(FAppStyle::Get().GetBrush("ListView.PinnedItemShadow"))
+					]
+					
+				];
+
+		}
+
+	protected:
+
+		virtual FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override
+		{
+			if (MouseEvent.GetEffectingButton() == EKeys::LeftMouseButton)
+			{
+				const TObjectPtrWrapTypeOf<ItemType>* PinnedItem = OwnerListView->ItemFromWidget(PinnedItemRow.Get());
+
+				if (PinnedItem)
+				{
+					// Select the pinned item on click 
+					OwnerListView->NavigationSelect(*PinnedItem, MouseEvent);
+					return FReply::Handled();
+				}
+			}
+
+			return FReply::Unhandled();
+		}
+
+	private:
+
+		EVisibility SetPinnedItemVisibility(const int32 IndexInList, const int32 NumPinnedItems) const
+		{
+			// If the hierarchy is not collapsed (i.e all items are visible)
+			if (!OwnerListView->bIsHierarchyCollapsed)
+			{
+				return EVisibility::Visible;
+			}
+
+			int32 CurrentMaxPinnedItems = OwnerListView->GetMaxPinnedItems();
+
+			// If this is the last item, it is visible
+			if (IndexInList == NumPinnedItems - 1)
+			{
+				return EVisibility::Visible;
+			}
+			// Only show a limited number of items depending on MaxPinnedItems
+			else if (IndexInList < CurrentMaxPinnedItems - 1)
+			{
+				return EVisibility::Visible;
+			}
+
+			return EVisibility::Collapsed;
+		}
+
+		EVisibility SetPinnedItemEllipsesVisibility(const int32 IndexInList) const
+		{
+			// If all items are visible, the ...'s are never visible
+			if (!OwnerListView->bIsHierarchyCollapsed)
+			{
+				return EVisibility::Collapsed;
+			}
+
+			int32 CurrentMaxPinnedItems = OwnerListView->GetMaxPinnedItems();
+
+			// If the hierarchy is collapsed, the last item before the collapsed items gets the ellipses
+			return IndexInList == CurrentMaxPinnedItems - 2 ? EVisibility::Visible : EVisibility::Collapsed;
+		}
+
+	private:
+		// A pointer to the ListView that owns this widget
+		TSharedPtr<SListView<ItemType>> OwnerListView;
+
+		// A pointer to the row contained by this widget
+ 		TSharedPtr<ITableRow> PinnedItemRow;
+	};
+}
+
 
 /**
  * A ListView widget observes an array of data items and creates visual representations of these items.
@@ -64,6 +262,8 @@
 template <typename ItemType>
 class SListView : public STableViewBase, TListTypeTraits<ItemType>::SerializerType, public ITypedTableView< ItemType >
 {
+	SLATE_DECLARE_WIDGET(SListView, STableViewBase)
+	static inline SLATE_IMPLEMENT_WIDGET(SListView)
 public:
 	using NullableItemType  = typename TListTypeTraits< ItemType >::NullableType;
 	using MapKeyFuncs       = typename TListTypeTraits<ItemType>::MapKeyFuncs;
@@ -148,6 +348,12 @@ public:
 		
 		SLATE_EVENT( FOnFinishedScrolling, OnFinishedScrolling )
 
+		SLATE_EVENT( FOnTouchStart, OnTouchStart )
+
+		SLATE_EVENT( FOnTouchMove, OnTouchMove )
+
+		SLATE_EVENT( FOnTouchEnd, OnTouchEnd )
+
 		SLATE_ITEMS_SOURCE_ARGUMENT( ItemType, ListItemsSource )
 
 		SLATE_ATTRIBUTE_DEPRECATED( float, ItemHeight, 5.5, "The ItemHeight is only used for Tile. See ShouldArrangeAsTiles")
@@ -208,8 +414,15 @@ public:
 
 		SLATE_ATTRIBUTE(bool, IsFocusable)
 
-		SLATE_ARGUMENT(bool, ReturnFocusToSelection)	
-		
+		SLATE_ARGUMENT(bool, ReturnFocusToSelection)
+
+		/**
+		 * When true, enables spatially proximate focus routing for cross-list navigation
+		 * (awarding focus to the nearest entry) and intra-entry navigation (routing focus to
+		 * the nearest sub-widget within multi-focus entries). Defaults to false.
+		 */
+		SLATE_ARGUMENT(bool, EnableProximateEntryNavigation)
+
 		SLATE_ARGUMENT(bool, ClearScrollVelocityOnSelection)
 
 		/** Assign this to get more diagnostics from the list view. */
@@ -238,6 +451,9 @@ public:
 		this->OnRowReleased = InArgs._OnRowReleased;
 		this->OnItemScrolledIntoView = InArgs._OnItemScrolledIntoView;
 		this->OnFinishedScrolling = InArgs._OnFinishedScrolling;
+		this->OnTouchStart = InArgs._OnTouchStart;
+		this->OnTouchMove = InArgs._OnTouchMove;
+		this->OnTouchEnd = InArgs._OnTouchEnd;
 
 		this->SetItemsSource(InArgs.MakeListItemsSource(this->SharedThis(this)));
 		this->OnContextMenuOpening = InArgs._OnContextMenuOpening;
@@ -246,7 +462,7 @@ public:
 		this->OnDoubleClick = InArgs._OnMouseButtonDoubleClick;
 		this->OnSelectionChanged = InArgs._OnSelectionChanged;
 		this->OnIsSelectableOrNavigable = InArgs._OnIsSelectableOrNavigable;
-		this->SelectionMode = InArgs._SelectionMode;
+		this->SetSelectionMode(InArgs._SelectionMode);
 
 		this->bClearSelectionOnClick = InArgs._ClearSelectionOnClick;
 
@@ -261,6 +477,7 @@ public:
 		this->IsFocusable = InArgs._IsFocusable;
 
 		this->bReturnFocusToSelection = InArgs._ReturnFocusToSelection;
+		this->bEnableProximateEntryNavigation = InArgs._EnableProximateEntryNavigation;
 			
 		this->bClearScrollVelocityOnSelection = InArgs._ClearScrollVelocityOnSelection;
 
@@ -281,7 +498,7 @@ public:
 
 		this->SetShadowBoxStyle(InArgs._ShadowBoxStyle);
 			
-		this->MaxPinnedItems = InArgs._MaxPinnedItems;
+		this->SetMaxPinnedItems(InArgs._MaxPinnedItems);
 		this->DefaultMaxPinnedItems = InArgs._MaxPinnedItems;
 		this->ScrollBarSlotPadding = InArgs._ScrollBarPadding;
 
@@ -336,7 +553,8 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		, ItemToNotifyWhenInView(TListTypeTraits<ItemType>::MakeNullPtr())
 		, ScrollIntoViewAlignment(EScrollIntoViewAlignment::CenterAligned)
 		, IsFocusable(true)
-	{ 
+		, MaxPinnedItemsAttribute(*this, 6)
+	{
 #if WITH_ACCESSIBILITY
 		AccessibleBehavior = EAccessibleBehavior::Auto;
 		bCanChildrenBeAccessible = true;
@@ -452,7 +670,7 @@ protected:
 					ItemType SelectorItemDereference(TListTypeTraits<ItemType>::NullableItemTypeConvertToItemType(SelectorItem));
 
 					// Deselect.
-					if (InKeyEvent.IsControlDown() || SelectionMode.Get() == ESelectionMode::SingleToggle)
+					if (InKeyEvent.IsControlDown() || GetSelectionMode() == ESelectionMode::SingleToggle)
 					{
 						this->Private_SetItemSelection(SelectorItemDereference, !(this->Private_IsItemSelected(SelectorItemDereference)), true);
 						this->Private_SignalSelectionChanged(ESelectInfo::OnKeyPress);
@@ -484,7 +702,7 @@ protected:
 					}
 				}
 				// Select all items
-				else if ( (!InKeyEvent.IsShiftDown() && !InKeyEvent.IsAltDown() && InKeyEvent.IsControlDown() && InKeyEvent.GetKey() == EKeys::A) && SelectionMode.Get() == ESelectionMode::Multi )
+				else if ( (!InKeyEvent.IsShiftDown() && !InKeyEvent.IsAltDown() && InKeyEvent.IsControlDown() && InKeyEvent.GetKey() == EKeys::A) && GetSelectionMode() == ESelectionMode::Multi )
 				{
 					this->Private_ClearSelection();
 
@@ -516,27 +734,34 @@ public:
 		if (this->HasValidItemsSource() && this->bHandleDirectionalNavigation && (this->bHandleGamepadEvents || InNavigationEvent.GetNavigationGenesis() != ENavigationGenesis::Controller))
 		{
 			const TArrayView<const ItemType> ItemsSourceRef = this->GetItems();
+			const int32 NumItems = ItemsSourceRef.Num();
 
 			const int32 NumItemsPerLine = GetNumItemsPerLine();
 			const int32 CurSelectionIndex = (!TListTypeTraits<ItemType>::IsPtrValid(SelectorItem)) ? -1 : ItemsSourceRef.Find(TListTypeTraits<ItemType>::NullableItemTypeConvertToItemType(SelectorItem));
 			int32 AttemptSelectIndex = -1;
 
 			const EUINavigation NavType = InNavigationEvent.GetNavigationType();
-			if ((Orientation == Orient_Vertical && NavType == EUINavigation::Up) ||
-				(Orientation == Orient_Horizontal && NavType == EUINavigation::Left))
+			const bool bNavBackward = (Orientation == Orient_Vertical   && NavType == EUINavigation::Up)   ||
+			                         (Orientation == Orient_Horizontal  && NavType == EUINavigation::Left);
+			const bool bNavForward  = (Orientation == Orient_Vertical   && NavType == EUINavigation::Down)  ||
+			                         (Orientation == Orient_Horizontal  && NavType == EUINavigation::Right);
+			// Any of the four directional nav types - includes cross-axis directions (e.g. Down on a
+			// horizontal list) that leave bNavForward and bNavBackward both false.
+			const bool bIsAnyDirectionalNav = NavType == EUINavigation::Up   || NavType == EUINavigation::Down ||
+			                                  NavType == EUINavigation::Left  || NavType == EUINavigation::Right;
+
+			if (bNavBackward)
 			{
 				// Nav backward by a line
 				AttemptSelectIndex = CurSelectionIndex - NumItemsPerLine;
 			}
-			else if ((Orientation == Orient_Vertical && NavType == EUINavigation::Down) ||
-					 (Orientation == Orient_Horizontal && NavType == EUINavigation::Right))
+			else if (bNavForward)
 			{
 				AttemptSelectIndex = CurSelectionIndex + NumItemsPerLine;
 
 				// The list might be jagged so attempt to determine if there's a partially filled row we can move to
 				if (!ItemsSourceRef.IsValidIndex(AttemptSelectIndex))
 				{
-					const int32 NumItems = ItemsSourceRef.Num();
 					if (NumItems > 0)
 					{
 						// NumItemsWide should never be 0, ensuring for sanity
@@ -555,7 +780,27 @@ public:
 				}
 			}
 
-			// If it's valid we'll scroll it into view and return an explicit widget in the FNavigationReply
+			// Cross-list entry with no current selection: select the proximate boundary item.
+			if (bEnableProximateEntryNavigation && CurSelectionIndex == -1 && bIsAnyDirectionalNav && NumItems > 0)
+			{
+				ensure(NumItemsPerLine > 0);
+				const TSharedPtr<UE::Slate::Private::FListViewNavigationContext> NavContext = FSlateApplication::Get().GetPendingNavigationContext<UE::Slate::Private::FListViewNavigationContext>(InNavigationEvent.GetUserIndex());
+				if (NavContext.IsValid())
+				{
+					const bool bNavForwardForBoundary = NavType == EUINavigation::Down || NavType == EUINavigation::Right;
+					AttemptSelectIndex = FindProximateBoundaryItem(NavContext->SourceWidget.Pin(), NavContext->NavigationType, ItemsSourceRef, NumItems, NumItemsPerLine, bNavForwardForBoundary);
+					FSlateApplication::Get().ClearPendingNavigationContext(InNavigationEvent.GetUserIndex());
+				}
+				else if (NavType == EUINavigation::Up || NavType == EUINavigation::Left)
+				{
+					// Backward entry with no context: land on the first item of the last row.
+					AttemptSelectIndex = ((NumItems - 1) / NumItemsPerLine) * NumItemsPerLine;
+				}
+				// Forward without context: falls through to CurSelectionIndex + NumItemsPerLine
+				// (computed above), which equals NumItemsPerLine - 1 when CurSelectionIndex is -1.
+			}
+
+			// If it's valid we'll scroll it into view and return an explicit widget in the FNavigationReply.
 			if (ItemsSourceRef.IsValidIndex(AttemptSelectIndex) && this->bIsGamepadScrollingEnabled)
 			{
 				TOptional<ItemType> ItemToSelect = Private_FindNextSelectableOrNavigableWithIndexAndDirection(ItemsSourceRef[AttemptSelectIndex], AttemptSelectIndex, AttemptSelectIndex >= CurSelectionIndex);
@@ -565,6 +810,24 @@ public:
 					return FNavigationReply::Explicit(nullptr);
 				}
 			}
+
+			// Escaping this list's boundary: write the navigation context for the receiving list.
+			if (bEnableProximateEntryNavigation && bIsAnyDirectionalNav)
+			{
+				TSharedRef<UE::Slate::Private::FListViewNavigationContext> NavContext = MakeShared<UE::Slate::Private::FListViewNavigationContext>();
+				NavContext->NavigationType = NavType;
+
+				// Capture the source widget for cross-axis proximity calculations.
+				if (TListTypeTraits<ItemType>::IsPtrValid(SelectorItem))
+				{
+					const ItemType CurrentItem = TListTypeTraits<ItemType>::NullableItemTypeConvertToItemType(SelectorItem);
+					if (const TSharedPtr<ITableRow> SelectedRow = this->WidgetFromItem(CurrentItem))
+					{
+						NavContext->SourceWidget = SelectedRow->AsWidget();
+					}
+				}
+				FSlateApplication::Get().SetPendingNavigationContext(InNavigationEvent.GetUserIndex(), NavContext);
+			}
 		}
 
 		return STableViewBase::OnNavigation(MyGeometry, InNavigationEvent);
@@ -573,7 +836,7 @@ public:
 	virtual FReply OnMouseButtonDown( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent ) override
 	{
 		if ( bClearSelectionOnClick
-			&& SelectionMode.Get() != ESelectionMode::None
+			&& GetSelectionMode() != ESelectionMode::None
 			&& MouseEvent.GetEffectingButton() == EKeys::LeftMouseButton
 			&& !MouseEvent.IsControlDown()
 			&& !MouseEvent.IsShiftDown()
@@ -596,7 +859,7 @@ public:
 	virtual FReply OnMouseButtonUp( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent ) override
 	{
 		if ( bClearSelectionOnClick
-			&& SelectionMode.Get() != ESelectionMode::None
+			&& GetSelectionMode() != ESelectionMode::None
 			&& MouseEvent.GetEffectingButton() == EKeys::RightMouseButton
 			&& !MouseEvent.IsControlDown()
 			&& !MouseEvent.IsShiftDown()
@@ -675,7 +938,7 @@ protected:
 			if (Widget.IsValid())
 			{
 				TSharedPtr<SListView<ItemType>> ListView = StaticCastSharedPtr<SListView<ItemType>>(Widget.Pin());
-				return ListView->SelectionMode.Get() == ESelectionMode::Multi;
+				return ListView->GetSelectionMode() == ESelectionMode::Multi;
 			}
 			return false; 
 		}
@@ -700,7 +963,7 @@ public:
 		// current behaviour will red out the  templated type of the listwhich is verbose and unhelpful 
 		// This will read out list twice, but it's the best we can do for now if no label is found 
 		// @TODOAccessibility: Give a better name 
-		static FString Name(TEXT("List"));
+		static FString Name("List");
 		return FText::FromString(Name);
 	}
 #endif
@@ -840,7 +1103,7 @@ private:
 			const bool bGeneratedWidgetsSizeMismatch = WidgetMapToItem.Num() != ItemsWithGeneratedWidgets.Num();
 			if (bMapsMismatch)
 			{
-				UE_LOG(LogSlate, Warning, TEXT("ItemToWidgetMap length (%d) does not match WidgetMapToItem length (%d) in %s. Diagnostics follow. "),
+				UE_LOGF(LogSlate, Warning, "ItemToWidgetMap length (%d) does not match WidgetMapToItem length (%d) in %ls. Diagnostics follow. ",
 					ItemToWidgetMap.Num(),
 					WidgetMapToItem.Num(),
 					OwnerList ? *OwnerList->ToString() : TEXT("null"));
@@ -848,8 +1111,8 @@ private:
 			
 			if (bGeneratedWidgetsSizeMismatch)
 			{
-				UE_LOG(LogSlate, Warning,
-					TEXT("WidgetMapToItem length (%d) does not match ItemsWithGeneratedWidgets length (%d). This is often because the same item is in the list more than once in %s. Diagnostics follow."),
+				UE_LOGF(LogSlate, Warning,
+					"WidgetMapToItem length (%d) does not match ItemsWithGeneratedWidgets length (%d). This is often because the same item is in the list more than once in %ls. Diagnostics follow.",
 					WidgetMapToItem.Num(),
 					ItemsWithGeneratedWidgets.Num(),
 					OwnerList ? *OwnerList->ToString() : TEXT("null"));
@@ -859,31 +1122,31 @@ private:
 			{
 				if (OwnerList->OnItemToString_Debug.IsBound())
 				{
-					UE_LOG(LogSlate, Warning, TEXT(""));
-					UE_LOG(LogSlate, Warning, TEXT("ItemToWidgetMap :"));
+					UE_LOGF(LogSlate, Warning, "");
+					UE_LOGF(LogSlate, Warning, "ItemToWidgetMap :");
 					for (auto ItemWidgetPair = ItemToWidgetMap.CreateConstIterator(); ItemWidgetPair; ++ItemWidgetPair)
 					{
 						const TSharedRef<SWidget> RowAsWidget = ItemWidgetPair.Value()->AsWidget();
 						UE_LOG(LogSlate, Warning, TEXT("%s -> 0x%08" UPTRINT_x_FMT " @ %s"), *OwnerList->OnItemToString_Debug.Execute(ItemWidgetPair.Key()), &RowAsWidget.Get(), *RowAsWidget->ToString() );
 					}
 
-					UE_LOG(LogSlate, Warning, TEXT(""));
-					UE_LOG(LogSlate, Warning, TEXT("WidgetMapToItem:"))
+					UE_LOGF(LogSlate, Warning, "");
+					UE_LOGF(LogSlate, Warning, "WidgetMapToItem:")
 					for (auto WidgetItemPair = WidgetMapToItem.CreateConstIterator(); WidgetItemPair; ++WidgetItemPair)
 					{
 						UE_LOG(LogSlate, Warning, TEXT("0x%08" UPTRINT_x_FMT " -> %s"), WidgetItemPair.Key(), *OwnerList->OnItemToString_Debug.Execute(WidgetItemPair.Value()) );
 					}
 
-					UE_LOG(LogSlate, Warning, TEXT(""));
-					UE_LOG(LogSlate, Warning, TEXT("ItemsWithGeneratedWidgets:"));
+					UE_LOGF(LogSlate, Warning, "");
+					UE_LOGF(LogSlate, Warning, "ItemsWithGeneratedWidgets:");
 					for (int i = 0; i < ItemsWithGeneratedWidgets.Num(); ++i)
 					{
-						UE_LOG(LogSlate, Warning, TEXT("[%d] %s"),i, *OwnerList->OnItemToString_Debug.Execute(ItemsWithGeneratedWidgets[i]));
+						UE_LOGF(LogSlate, Warning, "[%d] %ls",i, *OwnerList->OnItemToString_Debug.Execute(ItemsWithGeneratedWidgets[i]));
 					}
 				}
 				else
 				{
-					UE_LOG(LogSlate, Warning, TEXT("Provide custom 'OnItemToString_Debug' for diagnostics dump."));
+					UE_LOGF(LogSlate, Warning, "Provide custom 'OnItemToString_Debug' for diagnostics dump.");
 				}
 
 				OwnerList->OnEnteredBadState.ExecuteIfBound();
@@ -925,7 +1188,7 @@ public:
 
 	virtual void Private_SetItemSelection( ItemType TheItem, bool bShouldBeSelected, bool bWasUserDirected = false ) override
 	{
-		if ( SelectionMode.Get() == ESelectionMode::None )
+		if ( GetSelectionMode() == ESelectionMode::None )
 		{
 			return;
 		}
@@ -940,7 +1203,7 @@ public:
 		}
 
 		// Move the selector item and range selection start if the user directed this change in selection or if the list view is single selection
-		if( bWasUserDirected || SelectionMode.Get() == ESelectionMode::Single || SelectionMode.Get() == ESelectionMode::SingleToggle )
+		if( bWasUserDirected || GetSelectionMode() == ESelectionMode::Single || GetSelectionMode() == ESelectionMode::SingleToggle )
 		{
 			SelectorItem = TheItem;
 			RangeSelectionStart = TheItem;
@@ -983,7 +1246,7 @@ public:
 
 	virtual void Private_SelectRangeFromCurrentTo( ItemType InRangeSelectionEnd ) override
 	{
-		if ( SelectionMode.Get() == ESelectionMode::None )
+		if ( GetSelectionMode() == ESelectionMode::None )
 		{
 			return;
 		}
@@ -1024,7 +1287,7 @@ public:
 
 	virtual void Private_SignalSelectionChanged(ESelectInfo::Type SelectInfo) override
 	{
-		if ( SelectionMode.Get() == ESelectionMode::None )
+		if ( GetSelectionMode() == ESelectionMode::None )
 		{
 			return;
 		}
@@ -1132,7 +1395,7 @@ public:
 
 	virtual ESelectionMode::Type Private_GetSelectionMode() const override
 	{
-		return SelectionMode.Get();
+		return GetSelectionMode();
 	}
 
 	virtual EOrientation Private_GetOrientation() const override
@@ -1181,147 +1444,8 @@ public:
 	}
 
 private:
-
-	friend class SListViewPinnedRowWidget;
-
-	// Private class that acts as a wrapper around PinnedRows, to allow for customized styling
-	class SListViewPinnedRowWidget : public SCompoundWidget
-	{
-	public:
-		SLATE_BEGIN_ARGS(SListViewPinnedRowWidget) {}
-
-		SLATE_END_ARGS()
-
-		void Construct(const FArguments& InArgs, TSharedPtr<ITableRow> InPinnedItemRow, TSharedRef<SListView> InOwnerListView, const int32 ItemIndex, const int32 NumPinnedItems)
-		{
-			PinnedItemRow = InPinnedItemRow;
-			OwnerListView = InOwnerListView;
-
-			TSharedPtr<STableRow<ItemType>> PinnedRow = StaticCastSharedPtr<STableRow<ItemType>>(InPinnedItemRow);
-
-			// If the PinnedRow inherits from STableRow (i.e has a custom border already), remove it since we will be adding our own border
-			// Also set the expander arrow to Hidden so it is not available for pinned rows, but still occupies the same space
-			if (PinnedRow.IsValid())
-			{
-				PinnedRow->SetBorderImage(FAppStyle::Get().GetBrush("NoBrush"));
-				PinnedRow->SetExpanderArrowVisibility(EVisibility::Hidden);
-			}
-
-			TSharedRef<SWidget> InPinnedItemRowWidget = InPinnedItemRow->AsWidget();
-			InPinnedItemRowWidget->SetVisibility(EVisibility::HitTestInvisible);
-
-			ChildSlot
-				[
-					SNew(SOverlay)
-					.Visibility(TAttribute<EVisibility>::CreateSP(this, &SListViewPinnedRowWidget::SetPinnedItemVisibility, ItemIndex, NumPinnedItems))
-
-					+ SOverlay::Slot()
-					.Padding(FMargin(0.0f, 0.0f, 0.0f, 0.0f))
-					[
-						SNew(SBorder)
-						.BorderImage_Lambda([this]()
-							{
-								return this->IsHovered() ? FAppStyle::Get().GetBrush("Brushes.Hover") : FAppStyle::Get().GetBrush("Brushes.Header");
-							})
-						.Padding(0.f)
-						.Content()
-						[
-							SNew(SHorizontalBox)
-							+ SHorizontalBox::Slot()
-							.AutoWidth()
-							[
-								InPinnedItemRowWidget
-							]
-							+ SHorizontalBox::Slot()
-							.FillWidth(1.0f)
-							.Padding(2.0f, 2.0f, 0.0f, 0.0f)
-							[
-								// Text Block for ellipses, shows up when some items in the pinned list are collapsed when the number of items > MaxPinnedItems
-								SNew(STextBlock).Text(NSLOCTEXT("SListView", "Ellipses", "..."))
-								.Visibility(this, &SListViewPinnedRowWidget::SetPinnedItemEllipsesVisibility, ItemIndex)
-							]
-						]
-					]
-					+ SOverlay::Slot()
-					.HAlign(HAlign_Fill)
-					.VAlign(VAlign_Top)
-					[
-						// A shadow to indicate parent/child relationship
-						SNew(SImage)
-						.Visibility(EVisibility::HitTestInvisible)
-						.Image(FAppStyle::Get().GetBrush("ListView.PinnedItemShadow"))
-					]
-					
-				];
-
-		}
-
-	protected:
-
-		virtual FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override
-		{
-			if (MouseEvent.GetEffectingButton() == EKeys::LeftMouseButton)
-			{
-				const TObjectPtrWrapTypeOf<ItemType>* PinnedItem = OwnerListView->ItemFromWidget(PinnedItemRow.Get());
-
-				if (PinnedItem)
-				{
-					// Select the pinned item on click 
-					OwnerListView->NavigationSelect(*PinnedItem, MouseEvent);
-					return FReply::Handled();
-				}
-			}
-
-			return FReply::Unhandled();
-		}
-
-	private:
-
-		EVisibility SetPinnedItemVisibility(const int32 IndexInList, const int32 NumPinnedItems) const
-		{
-			// If the hierarchy is not collapsed (i.e all items are visible)
-			if (!OwnerListView->bIsHierarchyCollapsed)
-			{
-				return EVisibility::Visible;
-			}
-
-			int32 CurrentMaxPinnedItems = OwnerListView->MaxPinnedItems.Get();
-
-			// If this is the last item, it is visible
-			if (IndexInList == NumPinnedItems - 1)
-			{
-				return EVisibility::Visible;
-			}
-			// Only show a limited number of items depending on MaxPinnedItems
-			else if (IndexInList < CurrentMaxPinnedItems - 1)
-			{
-				return EVisibility::Visible;
-			}
-
-			return EVisibility::Collapsed;
-		}
-
-		EVisibility SetPinnedItemEllipsesVisibility(const int32 IndexInList) const
-		{
-			// If all items are visible, the ...'s are never visible
-			if (!OwnerListView->bIsHierarchyCollapsed)
-			{
-				return EVisibility::Collapsed;
-			}
-
-			int32 CurrentMaxPinnedItems = OwnerListView->MaxPinnedItems.Get();
-
-			// If the hierarchy is collapsed, the last item before the collapsed items gets the ellipses
-			return IndexInList == CurrentMaxPinnedItems - 2 ? EVisibility::Visible : EVisibility::Collapsed;
-		}
-
-	private:
-		// A pointer to the ListView that owns this widget
-		TSharedPtr<SListView> OwnerListView;
-
-		// A pointer to the row contained by this widget
- 		TSharedPtr<ITableRow> PinnedItemRow;
-	};
+	typedef UE::Slate::Private::SListViewPinnedRowWidget<ItemType> SListViewPinnedRowWidget;
+	friend SListViewPinnedRowWidget;
 
 public:	
 
@@ -1329,11 +1453,6 @@ public:
 	{
 		Style = InStyle;
 		SetBackgroundBrush( Style != nullptr ? &Style->BackgroundBrush : FStyleDefaults::GetNoBrush() );
-	}
-
-	void SetShadowBoxStyle(const FScrollBoxStyle* InScrollBoxStyle)
-	{
-		ShadowBoxStyle = InScrollBoxStyle;
 	}
 
 	/** Sets the OnEntryInitializer delegate. This delegate is invoked after initializing an entry being generated, before it may be added to the actual widget hierarchy. */
@@ -1592,15 +1711,15 @@ public:
 		// Check if the User provided an override for MaxPinnedItems, valid until the next time ReGeneratePinnedItems is called
 		if (MaxPinnedItemsOverride != -1)
 		{
-			MaxPinnedItems.Set(MaxPinnedItemsOverride);
+			SetMaxPinnedItems(MaxPinnedItemsOverride);
 		}
 		else
 		{
 			// Reset it back to the default value if there is no override
-			MaxPinnedItems = DefaultMaxPinnedItems;
+			SetMaxPinnedItems(DefaultMaxPinnedItems);
 		}
 
-		int32 CurrentMaxPinnedItems = MaxPinnedItems.Get();
+		int32 CurrentMaxPinnedItems = MaxPinnedItemsAttribute.Get();
 		// There are more items than what we allow to show
 		if (InItems.Num() > CurrentMaxPinnedItems)
 		{
@@ -1818,7 +1937,7 @@ public:
 	 */
 	bool IsItemSelected( const ItemType& InItem ) const
 	{
-		if ( SelectionMode.Get() == ESelectionMode::None )
+		if ( GetSelectionMode() == ESelectionMode::None )
 		{
 			return false;
 		}
@@ -1835,7 +1954,7 @@ public:
 	 */
 	void SetItemSelection( const ItemType& InItem, bool bSelected, ESelectInfo::Type SelectInfo = ESelectInfo::Direct )
 	{
-		if ( SelectionMode.Get() == ESelectionMode::None )
+		if ( GetSelectionMode() == ESelectionMode::None )
 		{
 			return;
 		}
@@ -1853,7 +1972,7 @@ public:
 	 */
 	void SetItemSelection(TConstArrayView<ItemType> InItems, bool bSelected, ESelectInfo::Type SelectInfo = ESelectInfo::Direct)
 	{
-		if ( InItems.Num() == 0 || SelectionMode.Get() == ESelectionMode::None )
+		if ( InItems.Num() == 0 || GetSelectionMode() == ESelectionMode::None )
 		{
 			return;
 		}
@@ -1873,11 +1992,6 @@ public:
 	 */
 	void ClearSelection()
 	{
-		if ( SelectionMode.Get() == ESelectionMode::None )
-		{
-			return;
-		}
-
 		if ( SelectedItems.Num() == 0 )
 		{
 			return;
@@ -2050,38 +2164,26 @@ public:
 	 * If going from multi-select to a type of single-select and one item is selected, it will be maintained (otherwise all will be cleared).
 	 * If disabling selection, any current selections will be cleared.
 	 */
-	void SetSelectionMode(const TAttribute<ESelectionMode::Type>& NewSelectionMode)
+	void SetSelectionMode(TAttribute<ESelectionMode::Type> NewSelectionMode)
 	{
-		const ESelectionMode::Type PreviousMode = SelectionMode.Get();
-		SelectionMode = NewSelectionMode;
-		const ESelectionMode::Type NewMode = NewSelectionMode.Get();
-		if (PreviousMode != NewMode)
-		{
-			if (NewMode == ESelectionMode::None)
-			{
-				ClearSelection();
-			}
-			else if (PreviousMode == ESelectionMode::Multi)
-			{
-				// We've gone to a single-selection mode, so if we already had a single item selected, preserve it
-				if (SelectedItems.Num() == 1)
-				{
-					SetSelection(*SelectedItems.CreateIterator());
-				}
-				else
-				{
-					// Otherwise, there's no way to know accurately which item was selected most recently, so just wipe it all
-					// The caller responsible for changing the mode can decide themselves which item they want to be selected
-					ClearSelection();
-				}
-			}
-		}
+		Private_SetSelectionMode(MoveTemp(NewSelectionMode));
 	}
 
 	/* Sets ScrollIntoViewAlignment which allows to stick the selected item to either side or center */
 	void SetScrollIntoViewAlignment (EScrollIntoViewAlignment NewScrollIntoViewAlignment)
 	{
 		ScrollIntoViewAlignment = NewScrollIntoViewAlignment;
+	}
+
+	void SetReturnFocusToSelection(bool bEnabled)
+	{
+		bReturnFocusToSelection = bEnabled;
+	}
+
+	/** Sets whether spatially proximate focus routing is enabled for cross-list and intra-entry navigation. */
+	void SetEnableProximateEntryNavigation(bool bEnabled)
+	{
+		bEnableProximateEntryNavigation = bEnabled;
 	}
 
 	/**
@@ -2141,6 +2243,30 @@ public:
 	}
 
 protected:
+	virtual void OnSelectionModeChanged(ESelectionMode::Type OldSelectionMode, ESelectionMode::Type NewSelectionMode) override
+	{
+		if (OldSelectionMode != NewSelectionMode)
+		{
+			if (NewSelectionMode == ESelectionMode::None)
+			{
+				ClearSelection();
+			}
+			else if (OldSelectionMode == ESelectionMode::Multi)
+			{
+				// We've gone to a single-selection mode, so if we already had a single item selected, preserve it
+				if (SelectedItems.Num() == 1)
+				{
+					SetSelection(*SelectedItems.CreateIterator());
+				}
+				else
+				{
+					// Otherwise, there's no way to know accurately which item was selected most recently, so just wipe it all
+					// The caller responsible for changing the mode can decide themselves which item they want to be selected
+					ClearSelection();
+				}
+			}
+		}
+	}
 
 	static FOnItemToString_Debug GetDefaultDebugDelegate()
 	{
@@ -2154,7 +2280,28 @@ protected:
 	 */
 	virtual EScrollIntoViewResult ScrollIntoView( const FGeometry& ListViewGeometry ) override
 	{
-		if (HasValidItemsSource() && TListTypeTraits<ItemType>::IsPtrValid(ItemToScrollIntoView))
+		bool bHandledByPixelScroll = false;
+		if (PendingProximateNavType == EUINavigation::Invalid)
+		{
+			if (TSharedPtr<SWidget> ClippedWidget = PendingScrollContextWidget.Pin())
+			{
+				PendingScrollContextWidget.Reset();
+
+				const FGeometry& WidgetGeo = ClippedWidget->GetCachedGeometry();
+				const float ScrollDelta = ComputeScrollDeltaForAlignment(ListViewGeometry, WidgetGeo);
+				if (ScrollDelta != 0.f)
+				{
+					this->ScrollBy(ListViewGeometry, ScrollDelta, EAllowOverscroll::No);
+					bHandledByPixelScroll = true;
+				}
+			}
+		}
+
+		if (bHandledByPixelScroll && TListTypeTraits<ItemType>::IsPtrValid(ItemToScrollIntoView))
+		{
+			TListTypeTraits<ItemType>::ResetPtr(ItemToScrollIntoView);
+		}
+		else if (HasValidItemsSource() && TListTypeTraits<ItemType>::IsPtrValid(ItemToScrollIntoView))
 		{
 			const TArrayView<const ItemType> Items = GetItems();
 			const int32 IndexOfItem = Items.Find( TListTypeTraits<ItemType>::NullableItemTypeConvertToItemType( ItemToScrollIntoView ) );
@@ -2175,102 +2322,134 @@ protected:
 				}
 
 				EndInertialScrolling();
-				
-				const int32 NumFullEntriesInView = (int32)(FMath::FloorToDouble(CurrentScrollOffset + NumLiveWidgets) - FMath::CeilToDouble(CurrentScrollOffset));
+
+				// Pixel-based scroll path for proximate entry navigation. Uses actual widget
+				// geometry instead of item-index math, which is unreliable for polymorphic views
+				// with varying entry heights. Respects ScrollIntoViewAlignment preference.
+				bool bHandledByPixelAlignment = false;
+				if (bEnableProximateEntryNavigation)
+				{
+					if (TSharedPtr<ITableRow> TableRow = WidgetFromItem(Items[IndexOfItem]))
+					{
+						const FGeometry& WidgetGeo = TableRow->AsWidget()->GetCachedGeometry();
+						const float ScrollDelta = ComputeScrollDeltaForAlignment(ListViewGeometry, WidgetGeo);
+
+						if (ScrollDelta != 0.f)
+						{
+							this->ScrollBy(ListViewGeometry, ScrollDelta, EAllowOverscroll::No);
+						}
+						bHandledByPixelAlignment = true;
+					}
+				}
+
+				// Standard item-index scroll path. Used when proximate entry navigation is off,
+				// or when the widget is not yet generated (fall back to item-index positioning
+				// so the list scrolls to the item's range and generates it).
+				if (!bHandledByPixelAlignment)
+				{
+					const int32 NumFullEntriesInView = (int32)(FMath::FloorToDouble(CurrentScrollOffset + NumLiveWidgets) - FMath::CeilToDouble(CurrentScrollOffset));
 
 				// Only scroll the item into view if it's not already in the visible range
 				// When navigating, we don't want to scroll partially visible existing rows all the way to the center, so we count partially displayed indices in the displayed range
 				const double MinDisplayedIndex = bNavigateOnScrollIntoView ? FMath::FloorToDouble(CurrentScrollOffset) : FMath::CeilToDouble(CurrentScrollOffset);
 				const double MaxDisplayedIndex = bNavigateOnScrollIntoView ? FMath::CeilToDouble(CurrentScrollOffset + NumFullEntriesInView) : FMath::FloorToDouble(CurrentScrollOffset + NumFullEntriesInView);
-				if (IndexOfItem < MinDisplayedIndex || IndexOfItem > MaxDisplayedIndex || 
-					ScrollIntoViewAlignment == EScrollIntoViewAlignment::TopOrLeft || 
-					ScrollIntoViewAlignment == EScrollIntoViewAlignment::BottomOrRight)
-				{
-					// Scroll the top of the listview to the item in question
-					double NewScrollOffset = IndexOfItem;
+				const bool bForceAlignmentScroll = (ScrollIntoViewAlignment == EScrollIntoViewAlignment::TopOrLeft || ScrollIntoViewAlignment == EScrollIntoViewAlignment::BottomOrRight);
 
-					switch (ScrollIntoViewAlignment)
+				const bool bTargetNotGeneratedForNav = bNavigateOnScrollIntoView && !WidgetFromItem(Items[IndexOfItem]).IsValid();
+
+				if (IndexOfItem < MinDisplayedIndex || IndexOfItem > MaxDisplayedIndex || bForceAlignmentScroll || bTargetNotGeneratedForNav)
 					{
-					case EScrollIntoViewAlignment::CenterAligned:
-						// Center the list view on the item in question.
-						NewScrollOffset -= (NumLiveWidgets / 2.0);
-						break;
+						// Scroll the top of the listview to the item in question
+						double NewScrollOffset = IndexOfItem;
 
-					case EScrollIntoViewAlignment::IntoView:
-						if (IndexOfItem > MaxDisplayedIndex)
+						switch (ScrollIntoViewAlignment)
 						{
-							// Bring the new item in question to the bottom
-							NewScrollOffset -= (NumLiveWidgets - 1.0);
-						}
-
-						// The alternative is that IndexOfItem < MinDisplayedIndex, and NewScrollOffset is already correct for that case
-						break;
-
-					case EScrollIntoViewAlignment::TopOrLeft:
-						// Set NewScrollOffset to exactly IndexOfItem to ensure it's at the top/left
-						NewScrollOffset = IndexOfItem;
-						break;
-
-					case EScrollIntoViewAlignment::BottomOrRight:
-						// Set NewScrollOffset to position the item at the bottom/right
-						NewScrollOffset = IndexOfItem - (NumLiveWidgets - 1.0);
-						break;
-					}
-
-					// Limit offset to top and bottom of the list.
-					const double MaxScrollOffset = FMath::Max(0.0, static_cast<double>(Items.Num()) - NumLiveWidgets);
-					NewScrollOffset = FMath::Clamp<double>(NewScrollOffset, 0.0, MaxScrollOffset);
-
-					SetScrollOffset((float)NewScrollOffset);
-				}
-				else if (bNavigateOnScrollIntoView)
-				{
-					if (TSharedPtr<ITableRow> TableRow = WidgetFromItem(Items[IndexOfItem]))
-					{
-						const FGeometry& WidgetGeometry = TableRow->AsWidget()->GetCachedGeometry();
-						const FTableViewDimensions WidgetTopLeft(this->Orientation, WidgetGeometry.GetAbsolutePositionAtCoordinates(FVector2D::ZeroVector));
-						const FTableViewDimensions ListViewTopLeft(this->Orientation, ListViewGeometry.GetAbsolutePositionAtCoordinates(FVector2D::ZeroVector));
-
-						double NewScrollOffset = DesiredScrollOffset;
-						// Make sure the existing entry for this item is fully in view
-						if (WidgetTopLeft.ScrollAxis < ListViewTopLeft.ScrollAxis)
-						{
-							// This entry is clipped at the top/left, so simply set it as the new scroll offset target to bump it down into view
-							NewScrollOffset = static_cast<double>(IndexOfItem) - NavigationScrollOffset;
-						}
-						else
-						{
-							const FVector2D BottomRight(1.f, 1.f);
-							const FTableViewDimensions WidgetBottomRight(this->Orientation, WidgetGeometry.GetAbsolutePositionAtCoordinates(BottomRight));
-							const FTableViewDimensions ListViewBottomRight(this->Orientation, ListViewGeometry.GetAbsolutePositionAtCoordinates(BottomRight));
-							
-							if (WidgetBottomRight.ScrollAxis > ListViewBottomRight.ScrollAxis)
+						case EScrollIntoViewAlignment::CenterAligned:
+							if (bTargetNotGeneratedForNav && IndexOfItem > MaxDisplayedIndex)
 							{
-								// This entry is clipped at the end, so we need to determine the exact item offset required to get it fully into view
-								// To do so, we need to push the current offset down by the clipped amount translated into number of items
-								float DistanceRemaining = WidgetBottomRight.ScrollAxis - ListViewBottomRight.ScrollAxis;
-								float AdditionalOffset = 0.f;
-								for (const ItemType& ItemWithWidget : WidgetGenerator.ItemsWithGeneratedWidgets)
-								{
-									FTableViewDimensions WidgetAbsoluteDimensions(this->Orientation, WidgetGenerator.GetWidgetForItem(ItemWithWidget)->AsWidget()->GetCachedGeometry().GetAbsoluteSize());
-									if (WidgetAbsoluteDimensions.ScrollAxis < DistanceRemaining)
-									{
-										DistanceRemaining -= WidgetAbsoluteDimensions.ScrollAxis;
-										AdditionalOffset += 1.f;
-									}
-									else
-									{
-										AdditionalOffset += DistanceRemaining / WidgetAbsoluteDimensions.ScrollAxis;
-										DistanceRemaining = 0.f;
-										break;
-									}
-								}
-
-								NewScrollOffset = DesiredScrollOffset + AdditionalOffset + (FixedLineScrollOffset.IsSet() ? 0.f : NavigationScrollOffset);
+								NewScrollOffset -= (NumLiveWidgets - 1.0);
 							}
+							else
+							{
+								NewScrollOffset -= (NumLiveWidgets / 2.0);
+							}
+							break;
+
+						case EScrollIntoViewAlignment::IntoView:
+							if (IndexOfItem > MaxDisplayedIndex)
+							{
+								// Bring the new item in question to the bottom
+								NewScrollOffset -= (NumLiveWidgets - 1.0);
+							}
+
+							// The alternative is that IndexOfItem < MinDisplayedIndex, and NewScrollOffset is already correct for that case
+							break;
+
+						case EScrollIntoViewAlignment::TopOrLeft:
+							// Set NewScrollOffset to exactly IndexOfItem to ensure it's at the top/left
+							NewScrollOffset = IndexOfItem;
+							break;
+
+						case EScrollIntoViewAlignment::BottomOrRight:
+							// Set NewScrollOffset to position the item at the bottom/right
+							NewScrollOffset = IndexOfItem - (NumLiveWidgets - 1.0);
+							break;
 						}
+
+						// Limit offset to top and bottom of the list.
+						const double MaxScrollOffset = FMath::Max(0.0, static_cast<double>(Items.Num()) - NumLiveWidgets);
+						NewScrollOffset = FMath::Clamp<double>(NewScrollOffset, 0.0, MaxScrollOffset);
 
 						SetScrollOffset((float)NewScrollOffset);
+					}
+					else if (bNavigateOnScrollIntoView)
+					{
+						if (TSharedPtr<ITableRow> TableRow = WidgetFromItem(Items[IndexOfItem]))
+						{
+							const FGeometry& WidgetGeometry = TableRow->AsWidget()->GetCachedGeometry();
+							const FTableViewDimensions WidgetTopLeft(this->Orientation, WidgetGeometry.GetAbsolutePositionAtCoordinates(FVector2D::ZeroVector));
+							const FTableViewDimensions ListViewTopLeft(this->Orientation, ListViewGeometry.GetAbsolutePositionAtCoordinates(FVector2D::ZeroVector));
+
+							double NewScrollOffset = DesiredScrollOffset;
+							if (WidgetTopLeft.ScrollAxis < ListViewTopLeft.ScrollAxis)
+							{
+								NewScrollOffset = static_cast<double>(IndexOfItem) - NavigationScrollOffset;
+							}
+							else
+							{
+								const FVector2D BottomRight(1.f, 1.f);
+								const FTableViewDimensions WidgetBottomRight(this->Orientation, WidgetGeometry.GetAbsolutePositionAtCoordinates(BottomRight));
+								const FTableViewDimensions ListViewBottomRight(this->Orientation, ListViewGeometry.GetAbsolutePositionAtCoordinates(BottomRight));
+								
+								if (WidgetBottomRight.ScrollAxis > ListViewBottomRight.ScrollAxis)
+								{
+									float DistanceRemaining = WidgetBottomRight.ScrollAxis - ListViewBottomRight.ScrollAxis;
+									float AdditionalOffset = 0.f;
+									for (const ItemType& ItemWithWidget : WidgetGenerator.ItemsWithGeneratedWidgets)
+									{
+										FTableViewDimensions WidgetAbsoluteDimensions(this->Orientation, WidgetGenerator.GetWidgetForItem(ItemWithWidget)->AsWidget()->GetCachedGeometry().GetAbsoluteSize());
+										if (WidgetAbsoluteDimensions.ScrollAxis < DistanceRemaining)
+										{
+											DistanceRemaining -= WidgetAbsoluteDimensions.ScrollAxis;
+											AdditionalOffset += 1.f;
+										}
+										else
+										{
+											AdditionalOffset += DistanceRemaining / WidgetAbsoluteDimensions.ScrollAxis;
+											DistanceRemaining = 0.f;
+											break;
+										}
+									}
+
+									NewScrollOffset = DesiredScrollOffset + AdditionalOffset;
+								}
+							}
+
+							if (NewScrollOffset != DesiredScrollOffset)
+							{
+								SetScrollOffset((float)NewScrollOffset);
+							}
+						}
 					}
 				}
 
@@ -2322,11 +2501,33 @@ protected:
 
 			TListTypeTraits<ItemType>::ResetPtr(ItemToNotifyWhenInView);
 		}
+		else if (!TListTypeTraits<ItemType>::IsPtrValid(ItemToScrollIntoView))
+		{
+			// No item to notify and no pending scroll request - bNavigateOnScrollIntoView
+			// is orphaned (e.g. culling guard skipped the scroll block). Clear it to prevent
+			// NotifyItemScrolledIntoView from firing indefinitely.
+			bNavigateOnScrollIntoView = false;
+		}
 	}
 
 	virtual void NotifyFinishedScrolling() override
 	{
 		OnFinishedScrolling.ExecuteIfBound();
+	}
+
+	virtual void NotifyTouchStart() override
+	{
+		OnTouchStart.ExecuteIfBound();
+	}
+
+	virtual void NotifyTouchMove() override
+	{
+		OnTouchMove.ExecuteIfBound();
+	}
+
+	virtual void NotifyTouchEnd() override
+	{
+		OnTouchEnd.ExecuteIfBound();
 	}
 
 	virtual float ScrollBy( const FGeometry& MyGeometry, float ScrollByAmountInSlateUnits, EAllowOverscroll InAllowOverscroll ) override
@@ -2571,7 +2772,7 @@ protected:
 			return;
 		}
 
-		const ESelectionMode::Type CurrentSelectionMode = SelectionMode.Get();
+		const ESelectionMode::Type CurrentSelectionMode = GetSelectionMode();
 
 		if (CurrentSelectionMode != ESelectionMode::None)
 		{
@@ -2624,8 +2825,331 @@ protected:
 		NavigationTypeOnScrollIntoView = bNavigateOnScrollIntoView ? InNavigationEvent.GetNavigationType() : EUINavigation::Invalid;
 	}
 
+protected:
+	int32 GetMaxPinnedItems() const
+	{
+		return MaxPinnedItemsAttribute.Get();
+	}
+	void SetMaxPinnedItems(TAttribute<int32> InMaxPinnedItems)
+	{
+		MaxPinnedItemsAttribute.Assign(*this, MoveTemp(InMaxPinnedItems));
+	}
+	TSlateAttributeRef<int32> GetMaxPinnedItemsAttribute() const
+	{
+		return TSlateAttributeRef<int32>{SharedThis(this), MaxPinnedItemsAttribute};
+	}
+
+	const FTableViewStyle* GetStyle() const { return Style;}
+
+	/**
+	 * Selects the boundary item that is spatially nearest to the source widget stored in the
+	 * navigation context on the cross axis.
+	 *
+	 * Pass 1 - rendered boundary row: iterates the boundary line items, measures each rendered
+	 * widget's cross-axis center and returns the closest one.
+	 * Pass 2 - off-screen fallback: divides the list's cross-axis extent by NumItemsPerLine and
+	 * maps the source center to a column index.  Skipped for single-column lists.
+	 *
+	 * @param SourceWidget      Widget that held focus before navigation (used for cross-axis proximity measurement).
+	 * @param InNavigationType  The navigation direction (Down, Up, Left, Right) used to determine the comparison axis.
+	 * @param ItemsSourceRef   View of the full item array.
+	 * @param NumItems         Cached count of items.
+	 * @param NumItemsPerLine  Number of items per row/column.
+	 * @param bNavForward      True when navigating Down/Right (boundary = first row), false for Up/Left (boundary = last row).
+	 * @return Best boundary index, or BoundaryLineStart on failure.
+	 */
+	int32 FindProximateBoundaryItem(TSharedPtr<SWidget> SourceWidget, EUINavigation InNavigationType, const TArrayView<const ItemType>& ItemsSourceRef, int32 NumItems, int32 NumItemsPerLine, bool bNavForward) const
+	{
+		int32 EffectiveNumItems = NumItems;
+		if (!bNavForward)
+		{
+			for (int32 i = NumItems - 1; i >= 0; --i)
+			{
+				if (this->WidgetFromItem(ItemsSourceRef[i]).IsValid())
+				{
+					EffectiveNumItems = i + 1;
+					break;
+				}
+			}
+		}
+
+		if (!SourceWidget.IsValid())
+		{
+			return bNavForward ? 0 : ((EffectiveNumItems - 1) / NumItemsPerLine) * NumItemsPerLine;
+		}
+
+		// The navigation direction determines which axis we compare for proximity - perpendicular
+		// to the direction of travel. Down/Up -> preserve X (horizontal position).
+		// Left/Right -> preserve Y (vertical position).
+		const EUINavigation NavType = InNavigationType;
+		const bool bCompareOnXAxis  = (NavType == EUINavigation::Down || NavType == EUINavigation::Up);
+
+		// For cross-axis navigation (e.g. Down into a horizontal list), all items share the same
+		// position on the nav axis, so all items are candidates. For primary-axis navigation, only
+		// the boundary row/column is searched.
+		const bool bNavIsCrossAxis =
+			(Orientation == Orient_Vertical   && (NavType == EUINavigation::Left || NavType == EUINavigation::Right)) ||
+			(Orientation == Orient_Horizontal && (NavType == EUINavigation::Up   || NavType == EUINavigation::Down));
+
+		const int32 BoundaryLineStart = bNavIsCrossAxis ? 0
+		                              : bNavForward     ? 0
+		                              :                   ((EffectiveNumItems - 1) / NumItemsPerLine) * NumItemsPerLine;
+		const int32 BoundaryLineEnd   = bNavIsCrossAxis ? EffectiveNumItems - 1
+		                              : bNavForward     ? FMath::Min(NumItemsPerLine, EffectiveNumItems) - 1
+		                              :                   EffectiveNumItems - 1;
+
+		const FSlateRect SourceBounds     = SourceWidget->GetCachedGeometry().GetRenderBoundingRect();
+		const float      SourceCrossCenter = bCompareOnXAxis
+			? (SourceBounds.Left + SourceBounds.Right) * 0.5f
+			: (SourceBounds.Top  + SourceBounds.Bottom) * 0.5f;
+
+		// Pass 1: search rendered boundary items
+		int32 BestIndex = BoundaryLineStart;
+		float BestDist  = TNumericLimits<float>::Max();
+
+		for (int32 Idx = BoundaryLineStart; Idx <= BoundaryLineEnd; ++Idx)
+		{
+			const TSharedPtr<ITableRow> Row = this->WidgetFromItem(ItemsSourceRef[Idx]);
+			if (!Row.IsValid())
+			{
+				continue;
+			}
+			const FSlateRect RowBounds      = Row->AsWidget()->GetCachedGeometry().GetRenderBoundingRect();
+			const float      ItemCrossCenter = bCompareOnXAxis
+				? (RowBounds.Left + RowBounds.Right) * 0.5f
+				: (RowBounds.Top  + RowBounds.Bottom) * 0.5f;
+			const float Dist = FMath::Abs(ItemCrossCenter - SourceCrossCenter);
+			if (Dist < BestDist)
+			{
+				BestDist  = Dist;
+				BestIndex = Idx;
+			}
+		}
+
+		if (BestDist < TNumericLimits<float>::Max())
+		{
+			return BestIndex;
+		}
+
+		// Pass 2: off-screen fallback - map source position to a slot index
+		if (NumItemsPerLine > 1)
+		{
+			const FSlateRect ListBounds    = this->GetCachedGeometry().GetRenderBoundingRect();
+			const float      ListExtent    = bCompareOnXAxis
+				? FMath::Max(ListBounds.Right  - ListBounds.Left, 1.0f)
+				: FMath::Max(ListBounds.Bottom - ListBounds.Top,  1.0f);
+			const float      ListOrigin    = bCompareOnXAxis ? ListBounds.Left : ListBounds.Top;
+			const float      NormalizedPos = FMath::Clamp((SourceCrossCenter - ListOrigin) / ListExtent, 0.0f, 1.0f);
+			const int32      ColumnIdx     = FMath::Clamp(FMath::FloorToInt(NormalizedPos * static_cast<float>(NumItemsPerLine)), 0, NumItemsPerLine - 1);
+			const int32      CandidateIdx  = BoundaryLineStart + ColumnIdx;
+			if (ItemsSourceRef.IsValidIndex(CandidateIdx))
+			{
+				return CandidateIdx;
+			}
+		}
+
+		return BoundaryLineStart;
+	}
+
+	/**
+	 * Resolves ItemNavigatedTo from the pending navigation context when bEnableProximateEntryNavigation is set.
+	 * If ItemNavigatedTo is already valid (e.g. a higher-priority rule already set it), the nav context
+	 * is skipped. Falls back to the previously selected item, then to item 0, when no proximate
+	 * candidate is found.
+	 * @param ItemNavigatedTo  In/out - may be pre-set by the caller; only written if still null.
+	 * @param UserIndex        Slate user index used to look up and clear the pending context.
+	 */
+	void TryResolveProximateFocusEntry(NullableItemType& ItemNavigatedTo, const FFocusEvent& InFocusEvent) const
+	{
+		if (!bEnableProximateEntryNavigation)
+		{
+			return;
+		}
+
+		if (!TListTypeTraits<ItemType>::IsPtrValid(ItemNavigatedTo))
+		{
+			if (const TSharedPtr<UE::Slate::Private::FListViewNavigationContext> NavContext =
+				FSlateApplication::Get().GetPendingNavigationContext<UE::Slate::Private::FListViewNavigationContext>(InFocusEvent.GetUser()))
+			{
+				const TArrayView<const ItemType> Items     = this->GetItems();
+				const int32                      NumItems   = Items.Num();
+				const int32                      NumPerLine = this->GetNumItemsPerLine();
+				if (NumItems > 0 && NumPerLine > 0)
+				{
+					const bool  bNavForward  = (NavContext->NavigationType == EUINavigation::Down || NavContext->NavigationType == EUINavigation::Right);
+					const int32 ProximateIdx = FindProximateBoundaryItem(NavContext->SourceWidget.Pin(), NavContext->NavigationType, Items, NumItems, NumPerLine, bNavForward);
+					if (Items.IsValidIndex(ProximateIdx))
+					{
+						ItemNavigatedTo = Items[ProximateIdx];
+					}
+				}
+				FSlateApplication::Get().ClearPendingNavigationContext(InFocusEvent.GetUser());
+			}
+		}
+
+		// Proximate did not resolve: fall back to the last selected item, then to item 0.
+		if (!TListTypeTraits<ItemType>::IsPtrValid(ItemNavigatedTo) && TListTypeTraits<ItemType>::IsPtrValid(SelectorItem) && InFocusEvent.GetCause() == EFocusCause::SetDirectly)
+		{
+			ItemNavigatedTo = SelectorItem;
+		}
+
+		if (!TListTypeTraits<ItemType>::IsPtrValid(ItemNavigatedTo) && this->GetItems().Num() > 0)
+		{
+			ItemNavigatedTo = this->GetItems()[0];
+		}
+	}
+
+/**
+ * Keeps SelectorItem in sync with the currently focused entry by walking
+ * the widget path below this list. Always updates SelectorItem to match
+ * the focused entry. Only requests a scroll when SelectorItem was
+ * previously unset and the matched row is clipped by this list's viewport.
+ */
+void SyncSelectorItemFromFocusPath(const FWidgetPath& InWidgetPath, uint32 UserIndex)
+{
+	bool bWasUnset = !TListTypeTraits<ItemType>::IsPtrValid(SelectorItem);
+
+	bool bFoundSelf = false;
+	for (int32 i = 0; i < InWidgetPath.Widgets.Num(); ++i)
+	{
+		if (!bFoundSelf)
+		{
+			if (&InWidgetPath.Widgets[i].Widget.Get() == this)
+			{
+				bFoundSelf = true;
+			}
+			continue;
+		}
+
+		const TSharedRef<SWidget>& Candidate = InWidgetPath.Widgets[i].Widget;
+		for (const ItemType& Item : this->GetItems())
+		{
+			if (const TSharedPtr<ITableRow> Row = this->WidgetFromItem(Item))
+			{
+				if (Row->AsWidget() == Candidate)
+				{
+					SelectorItem = Item;
+					if (bWasUnset)
+					{
+						const FGeometry& RowGeo = Row->AsWidget()->GetCachedGeometry();
+						const FGeometry& ListGeo = this->GetCachedGeometry();
+						FTableViewDimensions RowStart(this->Orientation, RowGeo.GetAbsolutePositionAtCoordinates(FVector2D::ZeroVector));
+						FTableViewDimensions RowEnd(this->Orientation, RowGeo.GetAbsolutePositionAtCoordinates(FVector2D(1.f, 1.f)));
+						FTableViewDimensions ListStart(this->Orientation, ListGeo.GetAbsolutePositionAtCoordinates(FVector2D::ZeroVector));
+						FTableViewDimensions ListEnd(this->Orientation, ListGeo.GetAbsolutePositionAtCoordinates(FVector2D(1.f, 1.f)));
+						bool bRowClipped = (RowStart.ScrollAxis < ListStart.ScrollAxis) || (RowEnd.ScrollAxis > ListEnd.ScrollAxis);
+						if (bRowClipped)
+						{
+							RequestScrollIntoView(Item, UserIndex);
+						}
+					}
+					return;
+				}
+			}
+		}
+	}
+}
+
+/** Pixel scroll delta in list-local space required to honor ScrollIntoViewAlignment. */
+float ComputeScrollDeltaForAlignment(
+	const FGeometry& ListGeo,
+	const FGeometry& WidgetGeo) const
+{
+	const FVector2f WidgetStartLocal = ListGeo.AbsoluteToLocal(WidgetGeo.GetAbsolutePositionAtCoordinates(FVector2f(0.f, 0.f)));
+	const FVector2f WidgetEndLocal = ListGeo.AbsoluteToLocal(WidgetGeo.GetAbsolutePositionAtCoordinates(FVector2f(1.f, 1.f)));
+	const float ListSizeOnScrollAxis = (Orientation == Orient_Vertical) ? ListGeo.GetLocalSize().Y : ListGeo.GetLocalSize().X;
+	const float WidgetStart = (Orientation == Orient_Vertical) ? WidgetStartLocal.Y : WidgetStartLocal.X;
+	const float WidgetEnd = (Orientation == Orient_Vertical) ? WidgetEndLocal.Y : WidgetEndLocal.X;
+	const float ListStart = 0.f;
+	const float ListEnd = ListSizeOnScrollAxis;
+	const float TopAlignDelta = WidgetStart - ListStart;
+
+	float ScrollDelta = 0.f;
+	switch (ScrollIntoViewAlignment)
+	{
+	case EScrollIntoViewAlignment::IntoView:
+		if (WidgetEnd > ListEnd)
+		{
+			ScrollDelta = WidgetEnd - ListEnd;
+		}
+		else if (WidgetStart < ListStart)
+		{
+			ScrollDelta = WidgetStart - ListStart;
+		}
+		if (ScrollDelta > 0.f)
+		{
+			ScrollDelta = FMath::Min(ScrollDelta, FMath::Max(0.f, WidgetStart - ListStart));
+		}
+		else if (ScrollDelta < 0.f)
+		{
+			ScrollDelta = FMath::Max(ScrollDelta, FMath::Min(0.f, WidgetEnd - ListEnd));
+		}
+		break;
+	case EScrollIntoViewAlignment::CenterAligned:
+		if ((WidgetEnd - WidgetStart) > ListSizeOnScrollAxis)
+		{
+			ScrollDelta = TopAlignDelta;
+		}
+		else
+		{
+			ScrollDelta = ((WidgetStart + WidgetEnd) * 0.5f) - (ListSizeOnScrollAxis * 0.5f);
+		}
+		break;
+	case EScrollIntoViewAlignment::TopOrLeft:
+		ScrollDelta = TopAlignDelta;
+		break;
+	case EScrollIntoViewAlignment::BottomOrRight:
+		ScrollDelta = WidgetEnd - ListEnd;
+		break;
+	default:
+		break;
+	}
+
+	if ((WidgetStart - ScrollDelta) < ListStart)
+	{
+		ScrollDelta = TopAlignDelta;
+	}
+	return ScrollDelta;
+}
+
+/**
+ * Requests a deferred pixel-based scroll to fully reveal a nested descendant
+ * widget that is clipped by this list's viewport. Intended for ancestor/root
+ * lists only - lists actively handling their own navigation scroll
+ * (bNavigateOnScrollIntoView == true) skip this to avoid double-scrolling.
+ */
+void ScrollNestedClippedWidgetIntoView(const SWidget& InWidget)
+{
+	if (bNavigateOnScrollIntoView) return;
+
+	const FGeometry& ListGeo = this->GetCachedGeometry();
+	const FGeometry& WidgetGeo = InWidget.GetCachedGeometry();
+	FTableViewDimensions WidgetStart(this->Orientation, WidgetGeo.GetAbsolutePositionAtCoordinates(FVector2D::ZeroVector));
+	FTableViewDimensions WidgetEnd(this->Orientation, WidgetGeo.GetAbsolutePositionAtCoordinates(FVector2D(1.f, 1.f)));
+	FTableViewDimensions ListStart(this->Orientation, ListGeo.GetAbsolutePositionAtCoordinates(FVector2D::ZeroVector));
+	FTableViewDimensions ListEnd(this->Orientation, ListGeo.GetAbsolutePositionAtCoordinates(FVector2D(1.f, 1.f)));
+
+	const bool bClipped = (WidgetEnd.ScrollAxis > ListEnd.ScrollAxis) ||
+		(WidgetStart.ScrollAxis < ListStart.ScrollAxis);
+
+	if (bClipped)
+	{
+		// Consumed by ScrollIntoView when PendingProximateNavType == Invalid
+		PendingScrollContextWidget = ConstCastSharedRef<SWidget>(InWidget.AsShared());
+		RequestLayoutRefresh();
+	}
+}
 
 protected:
+	/** Widget cached for deferred scroll/navigation processing. Used for two mutually exclusive cases:
+	 * (1) Cross-entry proximate focus: the navigation source widget, consumed by NotifyItemScrolledIntoView
+	 *     in SCommonListView/SCommonTileView when PendingProximateNavType != Invalid.
+	 * (2) Clipped-widget scroll: the focused descendant clipped by this list's viewport, consumed by
+	 *     ScrollIntoView when PendingProximateNavType == Invalid.
+	 */
+	TWeakPtr<SWidget> PendingScrollContextWidget;
+	EUINavigation     PendingProximateNavType = EUINavigation::Invalid;
+
 	/** A widget generator component */
 	FWidgetGenerator WidgetGenerator;
 
@@ -2658,6 +3182,15 @@ protected:
 
 	/** Delegate to be invoked when TargetScrollOffset is reached at the end of a ::Tick. */
 	FOnFinishedScrolling OnFinishedScrolling;
+
+	/** Delegate to be invoked when the touch has start. */
+	FOnTouchStart OnTouchStart;
+
+	/** Delegate to be invoked when the user has scrolled the list some amount. */
+	FOnTouchMove OnTouchMove;
+
+	/** Delegate to be invoked when the user has lifted its finger after scrolling. */
+	FOnTouchEnd OnTouchEnd;
 
 	/** A set of selected data items */
 	TItemSet SelectedItems;
@@ -2723,6 +3256,12 @@ protected:
 	/** If true, the focus will be returned to the last selected object in a list when navigated to. */
 	bool bReturnFocusToSelection;
 
+	/**
+	 * When true, enables spatially proximate focus routing for cross-list navigation
+	 * and intra-entry navigation within multi-focus entries. Defaults to false.
+	 */
+	bool bEnableProximateEntryNavigation = false;
+
 	/** True to force the scroll velocity to reset to 0 when an item of the list is selected */
 	bool bClearScrollVelocityOnSelection = true;
 
@@ -2732,11 +3271,12 @@ protected:
 	/** Cached navigation direction to forward to navigate widget call */
 	EUINavigation NavigationTypeOnScrollIntoView = EUINavigation::Invalid;
 
-	/** Style resource for the list */
-	const FTableViewStyle* Style;
 
+#if WITH_EDITORONLY_DATA
 	/** The maximum number of pinned items allowed */
-	TAttribute<int32> MaxPinnedItems;
+	UE_DEPRECATED(5.8, "Use SetMaxPinnedItems / GetMaxPinnedItems / GetMaxPinnedItemsAttribute")
+	TSlateDeprecatedTAttribute<int32> MaxPinnedItems;
+#endif
 
 	/** The initial value of MaxPinnedItems (used to restore it back if overriden) */
 	TAttribute<int32> DefaultMaxPinnedItems;
@@ -2745,8 +3285,14 @@ protected:
 	bool bIsHierarchyCollapsed = false;
 
 private:
+	/** Style resource for the list */
+	const FTableViewStyle* Style;
+
 	/** Pointer to the source data that we are observing */
 	TUniquePtr<UE::Slate::ItemsSource::IItemsSource<ItemType>> ViewSource;
+
+	/** The maximum number of pinned items allowed */
+	TSlateAttribute<int32> MaxPinnedItemsAttribute;
 
 private:
 	struct FGenerationPassGuard
@@ -2766,3 +3312,17 @@ private:
 		}
 	};
 };
+
+template<typename ItemType>
+inline void SListView<ItemType>::PrivateRegisterAttributes(FSlateAttributeInitializer& AttributeInitializer)
+{
+	struct FInvalidation
+	{
+		static void RequestLayoutRefresh(SWidget& OwningWidget)
+		{
+			static_cast<SListView<ItemType>&>(OwningWidget).RequestLayoutRefresh();
+		}
+	};
+	SLATE_ADD_MEMBER_ATTRIBUTE_DEFINITION(AttributeInitializer, MaxPinnedItemsAttribute, EInvalidateWidgetReason::Layout)
+		.OnValueChanged(FSlateAttributeDescriptor::FAttributeValueChangedDelegate::CreateStatic(FInvalidation::RequestLayoutRefresh));
+}

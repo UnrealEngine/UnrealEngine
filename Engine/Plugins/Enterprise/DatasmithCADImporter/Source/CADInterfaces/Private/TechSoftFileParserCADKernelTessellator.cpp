@@ -391,7 +391,7 @@ A3DStatus FTechSoftFileParserCADKernelTessellator::AdaptBRepModel()
 	}
 	else if (Ret != A3D_SUCCESS)
 	{
-		CADFileData.LogWarning(FString::Printf(TEXT("File %s failed during BRep adaptation step."), *CADFileData.GetCADFileDescription().GetFileName(), ErrorCount));
+		CADFileData.LogWarning(FString::Printf(TEXT("File %s failed during BRep adaptation step."), *CADFileData.GetCADFileDescription().GetFileName()));
 		return A3D_ERROR;
 	}
 	return A3D_SUCCESS;

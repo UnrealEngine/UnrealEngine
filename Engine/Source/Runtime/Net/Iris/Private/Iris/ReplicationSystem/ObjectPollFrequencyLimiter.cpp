@@ -2,7 +2,7 @@
 
 #include "ObjectPollFrequencyLimiter.h"
 #include "Iris/Core/IrisProfiler.h"
-#include "HAL/IConsoleManager.h"
+#include "Iris/ReplicationSystem/NetRefHandleManager.h"
 #include "Math/VectorRegister.h"
 #include "Templates/AlignmentTemplates.h"
 
@@ -13,20 +13,18 @@ FObjectPollFrequencyLimiter::FObjectPollFrequencyLimiter()
 {
 }
 
-void FObjectPollFrequencyLimiter::Init(uint32 MaxActiveObjectCount)
+void FObjectPollFrequencyLimiter::Init(FInternalNetRefIndex InMaxInternalIndex, const Private::FNetRefHandleManager* InNetRefHandleManager)
 {
-	// We want to be able to easily update 32 objects at a time.
-	const uint32 StorageObjectCount = Align(MaxActiveObjectCount, 32U);
-
-	// Allocate max amount of memory required.
-	FramesBetweenUpdates.SetNumZeroed(StorageObjectCount);
-	FrameCounters.SetNumZeroed(StorageObjectCount);
+	NetRefHandleManager = InNetRefHandleManager;
+	OnMaxInternalNetRefIndexIncreased(InMaxInternalIndex);
 }
 
 void FObjectPollFrequencyLimiter::Deinit()
 {
 	FramesBetweenUpdates.Empty();
 	FrameCounters.Empty();
+	Frequencies.Empty();
+	NetRefHandleManager = nullptr;
 }
 
 void FObjectPollFrequencyLimiter::OnMaxInternalNetRefIndexIncreased(FInternalNetRefIndex NewMaxInternalIndex)
@@ -35,6 +33,7 @@ void FObjectPollFrequencyLimiter::OnMaxInternalNetRefIndexIncreased(FInternalNet
 
 	FramesBetweenUpdates.SetNumZeroed(StorageObjectCount);
 	FrameCounters.SetNumZeroed(StorageObjectCount);
+	Frequencies.SetNumZeroed(StorageObjectCount);
 }
 
 void FObjectPollFrequencyLimiter::Update(const FNetBitArrayView& RelevantObjects, const FNetBitArrayView& DirtyObjects, FNetBitArrayView& OutObjectsToPoll)
@@ -44,7 +43,7 @@ void FObjectPollFrequencyLimiter::Update(const FNetBitArrayView& RelevantObjects
 	typedef FNetBitArrayView::StorageWordType WordType;
 	constexpr uint32 WordBitCount = FNetBitArrayView::WordBitCount;
 
-	if (!MaxInternalHandle)
+	if (!MaxInternalIndex)
 	{
 		return;
 	}
@@ -68,7 +67,7 @@ void FObjectPollFrequencyLimiter::Update(const FNetBitArrayView& RelevantObjects
 		const VectorRegisterInt Zero = _mm_setzero_si128();
 		const VectorRegisterInt One = _mm_set1_epi8(char(1));
 
-		for (uint32 ObjectIndex = 0, ObjectEndIndex = MaxInternalHandle;
+		for (FInternalNetRefIndex ObjectIndex = 0, ObjectEndIndex = MaxInternalIndex;
 			ObjectIndex <= ObjectEndIndex; 
 			ObjectIndex += WordBitCount, CountersData += WordBitCount, FramesBetweenUpdatesData += WordBitCount, ++RelevantObjectsData, ++DirtyObjectsData, ++ObjectsToPollData)
 		{
@@ -112,7 +111,7 @@ void FObjectPollFrequencyLimiter::Update(const FNetBitArrayView& RelevantObjects
 		const int16_t ShiftAmountsData[8] = { -7, -5, -3, -1, 1, 3, 5, 7 };
 		const int16x8_t ShiftAmounts = vld1q_s16(ShiftAmountsData);
 
-		for (uint32 ObjectIndex = 0, ObjectEndIndex = MaxInternalHandle;
+		for (FInternalNetRefIndex ObjectIndex = 0, ObjectEndIndex = MaxInternalIndex;
 			ObjectIndex <= ObjectEndIndex;
 			ObjectIndex += WordBitCount, CountersData += WordBitCount, FramesBetweenUpdatesData += WordBitCount, ++RelevantObjectsData, ++DirtyObjectsData, ++ObjectsToPollData)
 		{
@@ -158,7 +157,7 @@ void FObjectPollFrequencyLimiter::Update(const FNetBitArrayView& RelevantObjects
 #else
 	// Slower path using scalar integer instructions.
 	{
-		for (uint32 ObjectIndex = 0, ObjectEndIndex = MaxInternalHandle;
+		for (FInternalNetRefIndex ObjectIndex = 0, ObjectEndIndex = MaxInternalIndex;
 			ObjectIndex <= ObjectEndIndex;
 			ObjectIndex += WordBitCount, CountersData += WordBitCount, FramesBetweenUpdatesData += WordBitCount, ++RelevantObjectsData, ++DirtyObjectsData, ++ObjectsToPollData)
 		{
@@ -217,6 +216,31 @@ void FObjectPollFrequencyLimiter::Update(const FNetBitArrayView& RelevantObjects
 		}
 	}
 #endif
+}
+
+void FObjectPollFrequencyLimiter::ReinitFramesBetweenUpdates()
+{
+	if (!NetRefHandleManager)
+	{
+		return;
+	}
+
+	auto UpdatePollFrequency = [this](uint32 RootObjectIndex)
+	{
+		const float PollFrequency = Frequencies[RootObjectIndex];
+		SetPollFrequency(RootObjectIndex, PollFrequency);
+
+		// Make sure the subobjects are polled the same frame as the root object.
+		for (const FInternalNetRefIndex SubObjectIndex : NetRefHandleManager->GetSubObjects(RootObjectIndex))
+		{
+			SetPollWithObject(RootObjectIndex, SubObjectIndex);
+		}
+	};
+
+	// Update poll frame periods for all root objects
+	const FNetBitArrayView ReplicatedObjects = NetRefHandleManager->GetGlobalScopableInternalIndices();
+	const FNetBitArrayView SubObjects = MakeNetBitArrayView(NetRefHandleManager->GetSubObjectInternalIndices());
+	FNetBitArrayView::ForAllSetBits(ReplicatedObjects, SubObjects, FNetBitArrayView::AndNotOp, UpdatePollFrequency);
 }
 
 }

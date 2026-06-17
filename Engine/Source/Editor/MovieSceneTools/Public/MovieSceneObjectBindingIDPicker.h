@@ -62,7 +62,7 @@ public:
 	UE_API bool IsEmpty() const;
 
 protected:
-	virtual ~FMovieSceneObjectBindingIDPicker() { }
+	virtual ~FMovieSceneObjectBindingIDPicker() = default;
 
 	/** Get the sequence to look up object bindings within. Only used when no sequencer is available. */
 	virtual UMovieSceneSequence* GetSequence() const = 0;

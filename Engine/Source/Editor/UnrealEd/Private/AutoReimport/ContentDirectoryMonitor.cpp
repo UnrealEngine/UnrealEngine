@@ -312,30 +312,18 @@ void FContentDirectoryMonitor::ProcessAdditions(const DirectoryWatcher::FTimeLim
 				ImportAssetParameters.bReplaceExisting = false;
 				ImportAssetParameters.DestinationName = NewAssetName;
 
-				// Check if this is the Scene import or Asset Import
+				// Priority is given to asset import. Try it first 
+				bImportHandledThroughInterchange = InterchangeManager.ImportAsset(FPaths::GetPath(PackagePath), ScopedSourceData.GetSourceData(), ImportAssetParameters);
+				if (!bImportHandledThroughInterchange)
 				{
-					UE::Interchange::FScopedTranslator ScopedTranslator(ScopedSourceData.GetSourceData());
-					bSceneImport = ScopedTranslator.GetTranslator()->GetTranslatorType() == EInterchangeTranslatorType::Scenes;
-				}
-
-				if (bSceneImport)
-				{
-					if (!InterchangeManager.ImportScene(FPaths::GetPath(PackagePath), ScopedSourceData.GetSourceData(), ImportAssetParameters))
+					// Try a level import then
+					bImportHandledThroughInterchange = InterchangeManager.ImportScene(FPaths::GetPath(PackagePath), ScopedSourceData.GetSourceData(), ImportAssetParameters);
+					if (!bImportHandledThroughInterchange)
 					{
-						// Add the message to the message log letting the user know that the last scene import didn't work.
-						Context.GetMessageLog().Message(EMessageSeverity::Info, FText::Format(LOCTEXT("Info_FailedToImportAsset", "Failed to import file {0}."), FText::FromString(FullFilename)));
+						// Add the message to the message log letting the user know that the import didn't work.
+						Context.GetMessageLog().Message(EMessageSeverity::Info, FText::Format(LOCTEXT("Info_InterchangeFailedToImportAsset", "Interchange: Failed to import file {0}."), FText::FromString(FullFilename)));
 					}
 				}
-				else
-				{
-					if (!InterchangeManager.ImportAsset(FPaths::GetPath(PackagePath), ScopedSourceData.GetSourceData(), ImportAssetParameters))
-					{
-						// Add the message to the message log letting the user know that the last scene import didn't work.
-						Context.GetMessageLog().Message(EMessageSeverity::Info, FText::Format(LOCTEXT("Info_FailedToImportAsset", "Failed to import file {0}."), FText::FromString(FullFilename)));
-					}
-				}
-
-				bImportHandledThroughInterchange = true;
 			}
 		}
 		
@@ -492,7 +480,7 @@ void FContentDirectoryMonitor::ProcessModifications(const DirectoryWatcher::FTim
 			if (Assets.Num() == 1)
 			{
 				UObject* Asset = Assets[0].GetAsset();
-				if (Asset && Utils::ExtractSourceFilePaths(Asset).Num() == 1)
+				if (Asset && Utils::ExtractSourceFilePaths(Asset).Num() == 1 && !MountedContentPath.IsEmpty())
 				{
 					UPackage* ExistingPackage = Asset->GetOutermost();
 

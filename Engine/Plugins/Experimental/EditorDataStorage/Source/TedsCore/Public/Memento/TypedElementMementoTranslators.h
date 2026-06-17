@@ -40,6 +40,17 @@ public:
 	 * Implements the logic to convert a memento to a column
 	 */
 	virtual void TranslateMementoToColumn(const void* TypeErasedMemento, void* TypeErasedColumn) const PURE_VIRTUAL(UTedsMementoTranslatorBase, )
+	
+	/**
+	 * This column (if specified) will be added to the object row after the memento is restored
+	 */
+	const UScriptStruct* GetColumnToAddOnRestore() const;
+	
+protected:
+	
+	// Optional column that will be added to the object row after the memento is restored
+	UPROPERTY()
+	TObjectPtr<const UScriptStruct> ColumnToAddOnRestore = nullptr;
 };
 
 /**

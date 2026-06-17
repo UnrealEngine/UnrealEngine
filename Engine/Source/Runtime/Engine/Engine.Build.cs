@@ -22,7 +22,6 @@ public class Engine : ModuleRules
 				"AudioMixer", 
 				"AudioMixerCore",
 				"InputCore",
-				"IoStoreOnDemand",
 				"MovieSceneCapture", 
 				"PacketHandler", 
 				"Renderer",
@@ -72,7 +71,7 @@ public class Engine : ModuleRules
 			PrivateDependencyModuleNames.AddRange(
 				new string[]
 				{
-					"EditorAnalyticsSession",
+					"EditorAnalyticsSession"
 				}
 			);
 		}
@@ -153,6 +152,7 @@ public class Engine : ModuleRules
 				"AnimationCore",
 				"AutoRTFM",
 				"AppFramework",
+				"BandwidthMeasurementTool",
 				"BuildSettings",
 				"Networking",
 				"Landscape",
@@ -173,6 +173,8 @@ public class Engine : ModuleRules
 				"XmlParser",
 				"IoStoreOnDemand",
 				"HTTP",
+				"GeometryCore",
+				"DownlinkBandwidthManager",
 			}
 		);
 
@@ -218,6 +220,9 @@ public class Engine : ModuleRules
 					"Zen"
 				}
 			);
+
+			// editor telemetry events
+			PrivateDependencyModuleNames.Add("EditorToolEvents");
 		}
 
 		PrivateIncludePathModuleNames.AddRange(
@@ -392,7 +397,9 @@ public class Engine : ModuleRules
 
 		}
 
+		DynamicallyLoadedModuleNames.Add("MassCore");
 		DynamicallyLoadedModuleNames.Add("MassEntity");
+		DynamicallyLoadedModuleNames.Add("MassSignals");
 
 		if (Target.bBuildEditor == true)
 		{
@@ -413,7 +420,6 @@ public class Engine : ModuleRules
 					"HierarchicalLODUtilities",
 					"MeshBuilder",
 					"NaniteBuilder",
-					"PIEPreviewDeviceProfileSelector",
 				}
 			);
 

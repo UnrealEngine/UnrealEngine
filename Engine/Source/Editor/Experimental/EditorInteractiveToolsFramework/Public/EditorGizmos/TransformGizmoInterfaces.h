@@ -24,10 +24,27 @@ enum class EGizmoTransformMode : uint8
 };
 
 UENUM()
+namespace EAxisRotateMode
+{
+	enum Type : uint8
+	{
+		Pull = 0,
+		Arc = 1,
+		ScreenArc = 2, // Like Arc, but in screen space, rather than aligned to the associated axis
+	};
+}
+
+UENUM()
 enum class EGizmoTransformScaleType : uint8
 {
-	Default,
-	PercentageBased
+	/** Apply scale as an additive change to the current scale value. */
+	Default = 0 UMETA(DisplayName="Offset"),
+
+	/** Apply scale proportionally, multiplying the starting scale value. */	
+	PercentageBased = 1,
+
+	/** Use the legacy editor settings to determine how scale is applied. */
+	Legacy = 2
 };
 
 enum class EViewportContext : uint8

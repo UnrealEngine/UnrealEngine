@@ -168,10 +168,6 @@ void FD3D11DynamicRHI::RHIDispatchComputeShader(uint32 ThreadGroupCountX, uint32
 
 	StateCache.SetComputeShader(ComputeShader->Resource);
 
-#if (RHI_NEW_GPU_PROFILER == 0)
-	RegisterGPUDispatch(FIntVector(ThreadGroupCountX, ThreadGroupCountY, ThreadGroupCountZ));
-#endif
-
 	if (ComputeShader->bShaderNeedsGlobalConstantBuffer)
 	{
 		CommitComputeShaderConstants();
@@ -190,10 +186,6 @@ void FD3D11DynamicRHI::RHIDispatchIndirectComputeShader(FRHIBuffer* ArgumentBuff
 	FRHIComputeShader* ComputeShaderRHI = GetCurrentComputeShader();
 	FD3D11ComputeShader* ComputeShader = ResourceCast(ComputeShaderRHI);
 	FD3D11Buffer* ArgumentBuffer = ResourceCast(ArgumentBufferRHI);
-
-#if (RHI_NEW_GPU_PROFILER == 0)
-	RegisterGPUDispatch(FIntVector(1, 1, 1));
-#endif
 
 	StateCache.SetComputeShader(ComputeShader->Resource);
 	
@@ -859,7 +851,7 @@ void FD3D11DynamicRHI::SetRenderTargets(
 					RTTDesc.SampleDesc.Count != DTTDesc.SampleDesc.Count || 
 					RTTDesc.SampleDesc.Quality != DTTDesc.SampleDesc.Quality)
 				{
-					UE_LOG(LogD3D11RHI, Fatal,TEXT("RTV(%i,%i c=%i,q=%i) and DSV(%i,%i c=%i,q=%i) have mismatching dimensions and/or MSAA levels!"),
+					UE_LOGF(LogD3D11RHI, Fatal,"RTV(%i,%i c=%i,q=%i) and DSV(%i,%i c=%i,q=%i) have mismatching dimensions and/or MSAA levels!",
 						RTTDesc.Width,RTTDesc.Height,RTTDesc.SampleDesc.Count,RTTDesc.SampleDesc.Quality,
 						DTTDesc.Width,DTTDesc.Height,DTTDesc.SampleDesc.Count,DTTDesc.SampleDesc.Quality);
 				}
@@ -965,7 +957,7 @@ static D3D11_PRIMITIVE_TOPOLOGY GetD3D11PrimitiveType(EPrimitiveType PrimitiveTy
 	case PT_LineList: return D3D11_PRIMITIVE_TOPOLOGY_LINELIST;
 	case PT_PointList: return D3D11_PRIMITIVE_TOPOLOGY_POINTLIST;
 
-	default: UE_LOG(LogD3D11RHI, Fatal,TEXT("Unknown primitive type: %u"),PrimitiveType);
+	default: UE_LOGF(LogD3D11RHI, Fatal,"Unknown primitive type: %u",PrimitiveType);
 	};
 
 	return D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST;
@@ -1110,10 +1102,6 @@ void FD3D11DynamicRHI::RHIDrawPrimitive(uint32 BaseVertexIndex,uint32 NumPrimiti
 
 	RHI_DRAW_CALL_STATS(PrimitiveType, VertexCount, NumPrimitives, NumInstances);
 
-#if (RHI_NEW_GPU_PROFILER == 0)
-	RegisterGPUWork(NumPrimitives * NumInstances, VertexCount * NumInstances);
-#endif
-
 	StateCache.SetPrimitiveTopology(GetD3D11PrimitiveType(PrimitiveType));
 	if(NumInstances > 1)
 	{
@@ -1133,41 +1121,11 @@ void FD3D11DynamicRHI::RHIDrawPrimitiveIndirect(FRHIBuffer* ArgumentBufferRHI, u
 
 	RHI_DRAW_CALL_INC();
 
-#if (RHI_NEW_GPU_PROFILER == 0)
-	RegisterGPUWork(0);
-#endif
-
 	CommitGraphicsResourceTables();
 	CommitNonComputeShaderConstants();
 
 	StateCache.SetPrimitiveTopology(GetD3D11PrimitiveType(PrimitiveType));
 	Direct3DDeviceIMContext->DrawInstancedIndirect(ArgumentBuffer->Resource,ArgumentOffset);
-
-	EnableUAVOverlap();
-}
-
-void FD3D11DynamicRHI::RHIDrawIndexedIndirect(FRHIBuffer* IndexBufferRHI, FRHIBuffer* ArgumentsBufferRHI, int32 DrawArgumentsIndex, uint32 NumInstances)
-{
-	FD3D11Buffer* IndexBuffer = ResourceCast(IndexBufferRHI);
-	FD3D11Buffer* ArgumentsBuffer = ResourceCast(ArgumentsBufferRHI);
-
-	RHI_DRAW_CALL_INC();
-
-#if (RHI_NEW_GPU_PROFILER == 0)
-	RegisterGPUWork(1);
-#endif
-
-	CommitGraphicsResourceTables();
-	CommitNonComputeShaderConstants();
-
-	// determine 16bit vs 32bit indices
-	const DXGI_FORMAT Format = (IndexBuffer->GetStride() == sizeof(uint16) ? DXGI_FORMAT_R16_UINT : DXGI_FORMAT_R32_UINT);
-
-	TrackResourceBoundAsIB(IndexBuffer);
-	StateCache.SetIndexBuffer(IndexBuffer->Resource, Format, 0);
-	StateCache.SetPrimitiveTopology(GetD3D11PrimitiveType(PrimitiveType));
-
-	Direct3DDeviceIMContext->DrawIndexedInstancedIndirect(ArgumentsBuffer->Resource, DrawArgumentsIndex * 5 * sizeof(uint32));
 
 	EnableUAVOverlap();
 }
@@ -1180,10 +1138,6 @@ void FD3D11DynamicRHI::RHIDrawIndexedPrimitive(FRHIBuffer* IndexBufferRHI, int32
 
 	// called should make sure the input is valid, this avoid hidden bugs
 	ensure(NumPrimitives > 0);
-
-#if (RHI_NEW_GPU_PROFILER == 0)
-	RegisterGPUWork(NumPrimitives * NumInstances, NumVertices * NumInstances);
-#endif
 
 	CommitGraphicsResourceTables();
 	CommitNonComputeShaderConstants();
@@ -1205,7 +1159,7 @@ void FD3D11DynamicRHI::RHIDrawIndexedPrimitive(FRHIBuffer* IndexBufferRHI, int32
 	if (NumInstances > 1 || FirstInstance != 0)
 	{
 		const uint64 TotalIndexCount = (uint64)NumInstances * (uint64)IndexCount + (uint64)StartIndex;
-		checkf(TotalIndexCount <= (uint64)0xFFFFFFFF, TEXT("Instanced Index Draw exceeds maximum d3d11 limit: Total: %llu, NumInstances: %llu, IndexCount: %llu, StartIndex: %llu, FirstInstance: %llu"), TotalIndexCount, NumInstances, IndexCount, StartIndex, FirstInstance);
+		checkf(TotalIndexCount <= (uint64)0xFFFFFFFF, TEXT("Instanced Index Draw exceeds maximum d3d11 limit: Total: %llu, NumInstances: %u, IndexCount: %u, StartIndex: %u, FirstInstance: %u"), TotalIndexCount, NumInstances, IndexCount, StartIndex, FirstInstance);
 		Direct3DDeviceIMContext->DrawIndexedInstanced(IndexCount, NumInstances, StartIndex, BaseVertexIndex, FirstInstance);
 	}
 	else
@@ -1222,10 +1176,6 @@ void FD3D11DynamicRHI::RHIDrawIndexedPrimitiveIndirect(FRHIBuffer* IndexBufferRH
 	FD3D11Buffer* ArgumentBuffer = ResourceCast(ArgumentBufferRHI);
 
 	RHI_DRAW_CALL_INC();
-
-#if (RHI_NEW_GPU_PROFILER == 0)
-	RegisterGPUWork(0);
-#endif
 	
 	CommitGraphicsResourceTables();
 	CommitNonComputeShaderConstants();
@@ -1288,10 +1238,6 @@ void FD3D11DynamicRHI::RHIClearMRTImpl(const bool* bClearColorArray, int32 NumCl
 		}
 		Direct3DDeviceIMContext->ClearDepthStencilView(DepthStencilView,ClearFlags,Depth,Stencil);
 	}
-
-#if (RHI_NEW_GPU_PROFILER == 0)
-	RegisterGPUWork(0);
-#endif
 }
 
 // Blocks the CPU until the GPU catches up and goes idle.
@@ -1327,13 +1273,13 @@ void FD3D11DynamicRHI::EnableDepthBoundsTest(bool bEnable,float MinDepth,float M
 #if PLATFORM_DESKTOP
 	if(MinDepth > MaxDepth)
 	{
-		UE_LOG(LogD3D11RHI, Error,TEXT("RHIEnableDepthBoundsTest(%i,%f, %f) MinDepth > MaxDepth, cannot set DBT."),bEnable,MinDepth,MaxDepth);
+		UE_LOGF(LogD3D11RHI, Error,"RHIEnableDepthBoundsTest(%i,%f, %f) MinDepth > MaxDepth, cannot set DBT.",bEnable,MinDepth,MaxDepth);
 		return;
 	}
 
 	if( MinDepth < 0.f || MaxDepth > 1.f)
 	{
-		UE_LOG(LogD3D11RHI, Verbose,TEXT("RHIEnableDepthBoundsTest(%i,%f, %f) depths out of range, will clamp."),bEnable,MinDepth,MaxDepth);
+		UE_LOGF(LogD3D11RHI, Verbose,"RHIEnableDepthBoundsTest(%i,%f, %f) depths out of range, will clamp.",bEnable,MinDepth,MaxDepth);
 	}
 
 	MinDepth = FMath::Clamp(MinDepth, 0.0f, 1.0f);
@@ -1353,16 +1299,16 @@ void FD3D11DynamicRHI::EnableDepthBoundsTest(bool bEnable,float MinDepth,float M
 				{
 					if (FApp::IsUnattended())
 					{
-						UE_LOG(LogD3D11RHI, Display, TEXT("NvAPI is not available under RenderDoc"));
+						UE_LOGF(LogD3D11RHI, Display, "NvAPI is not available under RenderDoc");
 					}
 					else
 					{
-						UE_LOG(LogD3D11RHI, Warning, TEXT("NvAPI is not available under RenderDoc"));
+						UE_LOGF(LogD3D11RHI, Warning, "NvAPI is not available under RenderDoc");
 					}
 				}
 				else
 				{
-					UE_LOG(LogD3D11RHI, Error, TEXT("NvAPI_D3D11_SetDepthBoundsTest(%i,%f, %f) returned error code %i. **********PLEASE UPDATE YOUR VIDEO DRIVERS*********"), bEnable, MinDepth, MaxDepth, (unsigned int)Result);
+					UE_LOGF(LogD3D11RHI, Error, "NvAPI_D3D11_SetDepthBoundsTest(%i,%f, %f) returned error code %i. **********PLEASE UPDATE YOUR VIDEO DRIVERS*********", bEnable, MinDepth, MaxDepth, (unsigned int)Result);
 				}
 			}
 		}
@@ -1382,16 +1328,16 @@ void FD3D11DynamicRHI::EnableDepthBoundsTest(bool bEnable,float MinDepth,float M
 				{
 					if (FApp::IsUnattended())
 					{
-						UE_LOG(LogD3D11RHI, Display, TEXT("AGS is not available under RenderDoc"));
+						UE_LOGF(LogD3D11RHI, Display, "AGS is not available under RenderDoc");
 					}
 					else
 					{
-						UE_LOG(LogD3D11RHI, Warning, TEXT("AGS is not available under RenderDoc"));
+						UE_LOGF(LogD3D11RHI, Warning, "AGS is not available under RenderDoc");
 					}
 				}
 				else
 				{
-					UE_LOG(LogD3D11RHI, Error, TEXT("agsDriverExtensionsDX11_SetDepthBounds(%i,%f, %f) returned error code %i. **********PLEASE UPDATE YOUR VIDEO DRIVERS*********"), bEnable, MinDepth, MaxDepth, (unsigned int)Result);
+					UE_LOGF(LogD3D11RHI, Error, "agsDriverExtensionsDX11_SetDepthBounds(%i,%f, %f) returned error code %i. **********PLEASE UPDATE YOUR VIDEO DRIVERS*********", bEnable, MinDepth, MaxDepth, (unsigned int)Result);
 				}
 			}
 		}
@@ -1409,9 +1355,9 @@ IRHICommandContext* FD3D11DynamicRHI::RHIGetDefaultContext()
 	return this;
 }
 
-IRHIComputeContext* FD3D11DynamicRHI::RHIGetCommandContext(ERHIPipeline Pipeline, FRHIGPUMask GPUMask)
+IRHIComputeContext* FD3D11DynamicRHI::RHIGetCommandContext(ERHIPipeline Pipeline)
 {
-	UE_LOG(LogRHI, Fatal, TEXT("FD3D11DynamicRHI::RHIGetCommandContext should never be called. D3D11 RHI does not implement parallel command list execution."));
+	UE_LOGF(LogRHI, Fatal, "FD3D11DynamicRHI::RHIGetCommandContext should never be called. D3D11 RHI does not implement parallel command list execution.");
 	return nullptr;
 }
 
@@ -1420,22 +1366,28 @@ struct FD3D11PlatformCommandList : public IRHIPlatformCommandList
 	virtual ~FD3D11PlatformCommandList() = default;
 };
 
-void FD3D11DynamicRHI::RHIFinalizeContext(FRHIFinalizeContextArgs&& Args, TRHIPipelineArray<IRHIPlatformCommandList*>& Output)
+FDynamicRHI::FRHIFinalizeContextsResult FD3D11DynamicRHI::RHIFinalizeContexts(FRHIFinalizeContextsArgs&& Args)
 {
-#if RHI_NEW_GPU_PROFILER
+	checkf(Args.UploadContext == nullptr, TEXT("D3D11 RHI does not implement upload contexts."));
+
 	FlushProfilerStats();
-#endif
 
-	// "Context" will always be the default context, since we don't implement parallel execution.
-	for (IRHIComputeContext* Context : Args.Contexts)
+	FRHIFinalizeContextsResult Result;
+
+	for (ERHIPipeline Pipeline : MakeFlagsRange(ERHIPipeline::All))
 	{
-		// "Context" will always be the default context, since we don't implement parallel execution.
-		check(Context == this);
+		checkf(Pipeline == ERHIPipeline::Graphics || !Args.Contexts[Pipeline], TEXT("Only graphics pipeline contexts are supported in D3D11 RHI."));
 
-#if RHI_NEW_GPU_PROFILER && WITH_RHI_BREADCRUMBS
-		// We need platform command lists to contain the breadcrumb allocators
-		Output[Context->GetPipeline()] = new FD3D11PlatformCommandList;
-#endif
+		if (IRHIComputeContext* Context = Args.Contexts[Pipeline])
+		{
+			// "Context" will always be the default context, since we don't implement parallel execution.
+			check(Context == this);
+
+		#if WITH_RHI_BREADCRUMBS
+			// We need platform command lists to contain the breadcrumb allocators
+			Result.CommandLists[Pipeline] = new FD3D11PlatformCommandList;
+		#endif
+		}
 	}
 
 	// Reset some context state
@@ -1448,15 +1400,17 @@ void FD3D11DynamicRHI::RHIFinalizeContext(FRHIFinalizeContextArgs&& Args, TRHIPi
 			BoundUniformBuffers[Frequency][BindIndex] = nullptr;
 		}
 	}
+
+	return Result;
 }
 
 void FD3D11DynamicRHI::RHISubmitCommandLists(FRHISubmitCommandListsArgs&& Args)
 {
 	// Attempt to readback completed queries and fences
 	PollQueryResults();
-	FD3D11GPUFence::PollFences();
+	FD3D11Sync::PollSyncs();
 
-#if RHI_NEW_GPU_PROFILER && WITH_RHI_BREADCRUMBS
+#if WITH_RHI_BREADCRUMBS
 	for (IRHIPlatformCommandList* CmdList : Args.CommandLists)
 	{
 		FD3D11PlatformCommandList* D3DCmdList = static_cast<FD3D11PlatformCommandList*>(CmdList);
@@ -1589,16 +1543,6 @@ void FD3D11DynamicRHI::RHIEndTransitions(TArrayView<const FRHITransition*> Trans
 	}
 }
 
-void FD3D11DynamicRHI::RHIBeginUAVOverlap()
-{
-	// No need to do anything here. Overlap is always on and the current group is broken up when we see a transition to UAVCompute or UAVGraphics.
-}
-
-void FD3D11DynamicRHI::RHIEndUAVOverlap()
-{
-	// Same as above.
-}
-
 //*********************** StagingBuffer Implementation ***********************//
 
 FStagingBufferRHIRef FD3D11DynamicRHI::RHICreateStagingBuffer()
@@ -1699,87 +1643,25 @@ void FD3D11DynamicRHI::RHIUnlockStagingBuffer(FRHIStagingBuffer* StagingBufferRH
 }
 
 
-TQueue<FD3D11GPUFence::FD3D11Sync, EQueueMode::SingleThreaded> FD3D11GPUFence::ActiveSyncs;
+TSpscQueue<FD3D11Sync> FD3D11Sync::ActiveSyncs;
 
-FD3D11GPUFence::FD3D11GPUFence(FName InName)
-	: FRHIGPUFence(InName)
+void FD3D11Sync::EnqueueSync(FGraphEventRef Event)
 {
+	FD3D11DynamicRHI& RHI = FD3D11DynamicRHI::Get();
+
+	// Insert an event query on the device context
+	D3D11_QUERY_DESC Desc{};
+	Desc.Query = D3D11_QUERY_EVENT;
+
+	TRefCountPtr<ID3D11Query> Query;
+	VERIFYD3D11RESULT(RHI.GetDevice()->CreateQuery(&Desc, Query.GetInitReference()));
+	RHI.GetDeviceContext()->End(Query);
+
+	// Store the query in the list of queries to poll
+	ActiveSyncs.Enqueue(FD3D11Sync(MoveTemp(Event), MoveTemp(Query)));
 }
 
-void FD3D11GPUFence::Clear()
-{
-	Event = nullptr;
-}
-
-bool FD3D11GPUFence::Poll() const
-{
-	return Event && Event->IsComplete();
-}
-
-void FD3D11GPUFence::Wait(FRHICommandListImmediate& RHICmdList, FRHIGPUMask GPUMask) const
-{
-	if (Event && !Event->IsComplete())
-	{
-		//
-		// The fence might get signalled by an earlier RHI command polling them, but we can't be sure that will happen.
-		// The GPU might finish work after the RHI thread has gone idle, and then we'll never see the fence complete.
-		//
-		// Enqueue a command here that will block and wait for the fence if it still hasn't signalled by the time
-		// the RHI thread is done with all prior commands.
-		//
-
-		//
-		// Debug code to investigate FORT-856705 and FORT-900082
-		// 
-		//  - Canary value to determine if the below EnqueueLambda command has actually executed before the hang detector fires.
-		//  - Volatile to ensure this appears in the minidump on the render thread's stack.
-		//  - Critical section and TSharedPtr logic to ensure the RHI thread doesn't set the value on the RT's stack if the RT returns before the command runs.
-		//
-		volatile uint64 Canary = 0x3344334433443344;
-
-		struct FDebugScope
-		{
-			FCriticalSection CS;
-			volatile uint64* Ptr = nullptr;
-		};
-
-		TSharedPtr<FDebugScope> ScopeRef = MakeShared<FDebugScope>();
-		ScopeRef->Ptr = &Canary;
-
-		{
-			RHICmdList.EnqueueLambda([Event = Event, Ref = ScopeRef.ToWeakPtr()](FRHICommandListImmediate&)
-			{
-				if (Event == nullptr)
-				{
-					UE_LOG(LogD3D11RHI, Fatal, TEXT("FD3D11GPUFence::Wait Lambda - Event is nullptr."));
-				}
-				else if (!Event->IsComplete())
-				{
-					PollFencesUntil(Event);
-				}
-
-				// Mark this command as having executed
-				if (TSharedPtr<FDebugScope> Ptr = Ref.Pin())
-				{
-					FScopeLock Lock(&Ptr->CS);
-					if (Ptr->Ptr != nullptr)
-					{
-						*Ptr->Ptr = 0x7788778877887788;
-					}
-				}
-			});
-			RHICmdList.ImmediateFlush(EImmediateFlushType::DispatchToRHIThread);
-
-			Event->Wait();
-		}
-
-		FScopeLock Lock(&ScopeRef->CS);
-		ScopeRef->Ptr = nullptr;
-		Canary = 0x5566556655665566;
-	}
-}
-
-void FD3D11GPUFence::PollFencesUntil(FGraphEvent* Target)
+void FD3D11Sync::PollSyncsUntil(FGraphEvent* Target)
 {
 	FD3D11DynamicRHI& RHI = FD3D11DynamicRHI::Get();
 
@@ -1813,7 +1695,7 @@ void FD3D11GPUFence::PollFencesUntil(FGraphEvent* Target)
 
 		// The fence has completed. Signal the graph event and remove the node.
 		Sync->Event->DispatchSubsequents();
-		ActiveSyncs.Pop();
+		ActiveSyncs.Dequeue();
 
 		if (bFoundTarget)
 		{
@@ -1822,7 +1704,46 @@ void FD3D11GPUFence::PollFencesUntil(FGraphEvent* Target)
 		}
 	}
 
-	UE_CLOG(Target, LogD3D11RHI, Fatal, TEXT("FD3D11GPUFence::PollFencesUntil - Attempt to poll for a specific fence (0x%p), but it was not found in the queue."), Target);
+	UE_CLOGF(Target, LogD3D11RHI, Fatal, "FD3D11Sync::PollSyncsUntil - Attempt to poll for a specific fence (0x%p), but it was not found in the queue.", Target);
+}
+
+FD3D11GPUFence::FD3D11GPUFence(FName InName)
+	: FRHIGPUFence(InName)
+{
+}
+
+void FD3D11GPUFence::Clear()
+{
+	Event = nullptr;
+}
+
+bool FD3D11GPUFence::Poll() const
+{
+	return Event && Event->IsComplete();
+}
+
+void FD3D11GPUFence::Wait(FRHICommandListImmediate& RHICmdList, FRHIGPUMask GPUMask) const
+{
+	if (Event && !Event->IsComplete())
+	{
+		//
+		// The fence might get signalled by an earlier RHI command polling them, but we can't be sure that will happen.
+		// The GPU might finish work after the RHI thread has gone idle, and then we'll never see the fence complete.
+		//
+		// Enqueue a command here that will block and wait for the fence if it still hasn't signalled by the time
+		// the RHI thread is done with all prior commands.
+		//
+		RHICmdList.EnqueueLambda([Event = Event](FRHICommandListImmediate&)
+		{
+			if (!Event->IsComplete())
+			{
+				FD3D11Sync::PollSyncsUntil(Event);
+			}
+		});
+		RHICmdList.ImmediateFlush(EImmediateFlushType::DispatchToRHIThread);
+
+		Event->Wait();
+	}
 }
 
 void FD3D11GPUFence::WriteGPUFence_TopOfPipe(FRHICommandListBase& RHICmdList)
@@ -1831,18 +1752,7 @@ void FD3D11GPUFence::WriteGPUFence_TopOfPipe(FRHICommandListBase& RHICmdList)
 
 	RHICmdList.EnqueueLambda([Event = Event](FRHICommandListBase&) mutable
 	{
-		FD3D11DynamicRHI& RHI = FD3D11DynamicRHI::Get();
-
-		// Insert an event query on the device context
-		D3D11_QUERY_DESC Desc {};
-		Desc.Query = D3D11_QUERY_EVENT;
-
-		TRefCountPtr<ID3D11Query> Query;
-		VERIFYD3D11RESULT(RHI.GetDevice()->CreateQuery(&Desc, Query.GetInitReference()));
-		RHI.GetDeviceContext()->End(Query);
-
-		// Store the query in the list of queries to poll
-		ActiveSyncs.Enqueue(FD3D11Sync(MoveTemp(Event), MoveTemp(Query)));
+		FD3D11Sync::EnqueueSync(Event);
 	});
 }
 

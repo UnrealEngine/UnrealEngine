@@ -212,6 +212,16 @@ void UAudioRadialSlider::HandleOnValueChanged(float InValue)
 	OnValueChanged.Broadcast(InValue);
 }
 
+void UAudioRadialSlider::HandleOnMouseCaptureBegin()
+{
+	OnMouseCaptureBegin.Broadcast();
+}
+
+void UAudioRadialSlider::HandleOnMouseCaptureEnd()
+{
+	OnMouseCaptureEnd.Broadcast();
+}
+
 #if WITH_EDITOR
 const FText UAudioRadialSlider::GetPaletteCategory()
 {
@@ -230,7 +240,9 @@ TSharedRef<SWidget> UAudioRadialSlider::RebuildWidget()
 {
 	MyAudioRadialSlider = SNew(SAudioRadialSlider)
 		.Style(&WidgetStyle)
-		.OnValueChanged(BIND_UOBJECT_DELEGATE(FOnFloatValueChanged, HandleOnValueChanged));
+		.OnValueChanged(BIND_UOBJECT_DELEGATE(FOnFloatValueChanged, HandleOnValueChanged))
+		.OnMouseCaptureBegin(BIND_UOBJECT_DELEGATE(FSimpleDelegate, HandleOnMouseCaptureBegin))
+		.OnMouseCaptureEnd(BIND_UOBJECT_DELEGATE(FSimpleDelegate, HandleOnMouseCaptureEnd));
 
 	return MyAudioRadialSlider.ToSharedRef();
 }
@@ -247,7 +259,9 @@ TSharedRef<SWidget> UAudioVolumeRadialSlider::RebuildWidget()
 {
 	MyAudioRadialSlider = SNew(SAudioVolumeRadialSlider)
 		.Style(&WidgetStyle)
-		.OnValueChanged(BIND_UOBJECT_DELEGATE(FOnFloatValueChanged, HandleOnValueChanged));
+		.OnValueChanged(BIND_UOBJECT_DELEGATE(FOnFloatValueChanged, HandleOnValueChanged))
+		.OnMouseCaptureBegin(BIND_UOBJECT_DELEGATE(FSimpleDelegate, HandleOnMouseCaptureBegin))
+		.OnMouseCaptureEnd(BIND_UOBJECT_DELEGATE(FSimpleDelegate, HandleOnMouseCaptureEnd));
 
 	return MyAudioRadialSlider.ToSharedRef();
 }
@@ -264,7 +278,9 @@ TSharedRef<SWidget> UAudioFrequencyRadialSlider::RebuildWidget()
 {
 	MyAudioRadialSlider = SNew(SAudioFrequencyRadialSlider)
 		.Style(&WidgetStyle)
-		.OnValueChanged(BIND_UOBJECT_DELEGATE(FOnFloatValueChanged, HandleOnValueChanged));
+		.OnValueChanged(BIND_UOBJECT_DELEGATE(FOnFloatValueChanged, HandleOnValueChanged))
+		.OnMouseCaptureBegin(BIND_UOBJECT_DELEGATE(FSimpleDelegate, HandleOnMouseCaptureBegin))
+		.OnMouseCaptureEnd(BIND_UOBJECT_DELEGATE(FSimpleDelegate, HandleOnMouseCaptureEnd));
 
 	return MyAudioRadialSlider.ToSharedRef();
 }

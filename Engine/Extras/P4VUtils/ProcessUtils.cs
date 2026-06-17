@@ -5,6 +5,7 @@ using System.Runtime.InteropServices;
 
 namespace P4VUtils
 {
+	/// <summary>Utilities for launching processes</summary>
 	public static class ProcessUtils
 	{
 		/// <summary>
@@ -13,7 +14,7 @@ namespace P4VUtils
 		/// A .txt file will probably open a text editor, a url will open the
 		/// default browser etc.
 		/// </summary>
-		/// <param name="Path"The path to be opened></param>
+		/// <param name="Path">The path to be opened</param>
 		public static void OpenInNewProcess(string Path)
 		{
 			if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))

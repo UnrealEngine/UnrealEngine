@@ -102,6 +102,7 @@ Audio::FTransformationPtr UWaveformTransformationEffectChain::CreateTransformati
 			}
 		}
 	}
-	
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	return MakeUnique<FWaveTransformationEffectChain>(Effects);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }

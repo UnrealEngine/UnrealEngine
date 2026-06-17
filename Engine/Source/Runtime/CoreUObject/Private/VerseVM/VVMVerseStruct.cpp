@@ -4,6 +4,7 @@
 
 #include "Logging/LogMacros.h"
 #include "Templates/TypeHash.h"
+#include "UObject/AssetRegistryTagsContext.h"
 #include "UObject/ObjectSaveContext.h"
 #include "VerseVM/VVMClass.h"
 #include "VerseVM/VVMEngineEnvironment.h"
@@ -21,6 +22,8 @@
 #endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(VVMVerseStruct)
+
+const FTopLevelAssetPath UVerseStruct::VerseStructTopLevelAssetPath(FName("/Script/CoreUObject"), FName("VerseStruct"));
 
 UVerseStruct::UVerseStruct(
 	const FObjectInitializer& ObjectInitializer,
@@ -70,47 +73,38 @@ void UVerseStruct::Link(FArchive& Ar, bool bRelinkExistingProperties)
 {
 	Super::Link(Ar, bRelinkExistingProperties);
 
-	if (HasAnyFlags(RF_WasLoaded) && !IsUHTNative() && !IsTuple())
+	// For native structs, we need to bind them explicitly here -- we need to do it
+	// after Super::Link() (so it can find named properties/functions)
+	if (IsNativeBound())
 	{
+		Verse::IEngineEnvironment* Environment = Verse::VerseVM::GetEngineEnvironment();
+		ensure(Environment);
+#if WITH_VERSE_BPVM
+		Environment->TryBindVniType(this);
+#endif
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
+		Environment->TryBindVniType(&Class->GetPackage(), this);
+#endif
+	}
+
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+	if (Ar.IsLoading() && !IsUHTNative() && !IsTuple())
+	{
 		Verse::FAllocationContext Context = Verse::FAllocationContextPromise{};
 		SetShape(Context, Class->CreateShapeForExistingUStruct(Context));
-#endif
 	}
 
-#if WITH_VERSE_BPVM
-	// Only do this for classes we're loading from disk/file -- in-memory generated ones
-	// do this in Verse::FUObjectGenerator
-	if (HasAnyFlags(RF_WasLoaded))
-#endif
+	if (IsTuple())
 	{
-		// For native classes, we need to bind them explicitly here -- we need to do it
-		// after Super::Link() (so it can find named properties/functions), but before
-		// CDO creation (since binding can affect property offsets and class size).
-		if (IsNativeBound())
-		{
-			Verse::IEngineEnvironment* Environment = Verse::VerseVM::GetEngineEnvironment();
-			ensure(Environment);
-#if WITH_VERSE_BPVM
-			Environment->TryBindVniType(this);
-#endif
-#if WITH_VERSE_VM || defined(__INTELLISENSE__)
-			Environment->TryBindVniType(&Class->GetPackage(), this);
-#endif
-		}
+		Verse::FAllocationContext Context = Verse::FAllocationContextPromise{};
 
-#if WITH_VERSE_VM || defined(__INTELLISENSE__)
-		if (IsTuple())
-		{
-			Verse::FAllocationContext Context = Verse::FAllocationContextPromise{};
-
-			FUtf8String MangledNameString = GetFName().ToUtf8String();
-			Verse::VUniqueString& MangledName = Verse::VUniqueString::New(Context, MangledNameString);
-			Verse::VTupleType* TupleType = Verse::GlobalProgram->LookupTupleType(Context, MangledName);
-			TupleType->AddUStruct(Context, GetPackage(), this);
-		}
-#endif
+		FUtf8String MangledNameString = GetFName().ToUtf8String();
+		Verse::VUniqueString& MangledName = Verse::VUniqueString::New(Context, MangledNameString);
+		Verse::VTupleType* TupleType = Verse::GlobalProgram->LookupTupleType(Context, MangledName);
+		V_DIE_UNLESS_MSG(TupleType, "Expected TupleTypeMap to contain `%hs`", *MangledNameString);
+		TupleType->AddUStruct(Context, GetPackage(), this);
 	}
+#endif
 }
 
 void UVerseStruct::PreSave(FObjectPreSaveContext ObjectSaveContext)
@@ -164,13 +158,27 @@ uint32 UVerseStruct::GetStructTypeHash(const void* Src) const
 	return CumulativeHash;
 }
 
+void UVerseStruct::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
+{
+	Super::GetAssetRegistryTags(Context);
+
+#if WITH_EDITOR
+	// NOTE: (yiliang.siew) If this is an "internal compiler detail" struct instance, just add the AR tag so that we don't need to load
+	// the whole asset in order to determine this.
+	if (VerseClassFlags & VCLASS_InternalCodegen)
+	{
+		Context.AddTag(FAssetRegistryTag(Verse::InternalCodegenAssetRegistryTagName, TEXT("True"), FAssetRegistryTag::TT_Hidden));
+	}
+#endif
+}
+
 FString UVerseStruct::GetAuthoredNameForField(const FField* Field) const
 {
 #if WITH_EDITORONLY_DATA
 
 	if (Field)
 	{
-		static const FName NAME_DisplayName(TEXT("DisplayName"));
+		static const FName NAME_DisplayName("DisplayName");
 		if (const FString* NativeDisplayName = Field->FindMetaData(NAME_DisplayName))
 		{
 			return *NativeDisplayName;
@@ -230,7 +238,7 @@ void UVerseStruct::AssembleReferenceTokenStream(bool bForce /*= false*/)
 
 	UE::GC::FSchemaBuilder Schema(GetStructureSize());
 	UE::GC::FPropertyStack DebugPath;
-	FStructProperty DummyStructProperty(nullptr, NAME_None, RF_Public);
+	FStructProperty DummyStructProperty(nullptr, NAME_None);
 	DummyStructProperty.Struct = this;
 	TArray<const FStructProperty*> EncounteredStructProps;
 	// By going through FStructProperty::EmitReferenceInfo, we get proper handling of native ARO (ICppStructOps::AddStructReferencedObjects)

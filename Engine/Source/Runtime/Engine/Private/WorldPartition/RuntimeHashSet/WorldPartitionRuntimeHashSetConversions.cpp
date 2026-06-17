@@ -73,7 +73,6 @@ UWorldPartitionRuntimeHashSet* UWorldPartitionRuntimeHashSet::CreateFrom(const U
 			if (!Grid.HLODLayer)
 			{
 				FRuntimePartitionDesc& RuntimePartitionDesc = HashSet->RuntimePartitions.AddDefaulted_GetRef();
-				RuntimePartitionDesc.Class = URuntimePartitionLHGrid::StaticClass();
 				RuntimePartitionDesc.Name = Grid.GridName;
 
 				URuntimePartitionLHGrid* LHGrid = NewObject<URuntimePartitionLHGrid>(HashSet, NAME_None);

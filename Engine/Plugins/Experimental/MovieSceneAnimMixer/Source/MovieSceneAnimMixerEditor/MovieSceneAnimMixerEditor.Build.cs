@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 namespace UnrealBuildTool.Rules
 {
@@ -14,6 +14,9 @@ namespace UnrealBuildTool.Rules
 					"AnimGraphRuntime", 
 					"Core",
 					"CoreUObject",
+					"SequencerCore",
+					"Sequencer",
+					"MovieSceneAnimMixer",
 				}
 			);
 			
@@ -22,16 +25,29 @@ namespace UnrealBuildTool.Rules
 				{
 					"AssetRegistry",
 					"BlueprintGraph",
+					"EditorFramework",
 					"Engine",
+					"InputCore",
+					"LevelEditor",
+					"LevelSequence",
+					"Persona",
 					"MovieScene",
 					"MovieSceneAnimMixer",
 					"MovieSceneTracks",
 					"MovieSceneTools",
 					"Sequencer",
+					"SequencerAnimTools",
 					"SequencerCore",
+					"SequencerWidgets",
 					"Slate",
 					"SlateCore",
+					"ToolMenus",
+					"UAF",
+					"UAFEditor",
+					"UAFUncookedOnly",
 					"UnrealEd",
+					"PropertyEditor",
+					"EditorInteractiveToolsFramework"
 				}
 			);
 		}

@@ -59,6 +59,8 @@ bool FTexture2DArrayMipAllocator_Reallocate::AllocateMips(const FTextureUpdateCo
 
 bool FTexture2DArrayMipAllocator_Reallocate::UploadMips(const FTextureUpdateContext& Context, const FTextureUpdateSyncOptions& SyncOptions)
 {
+	FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
+
 	const uint32 NumSlices = Context.Resource->GetSizeZ();
 
 	// Create new Texture.
@@ -71,24 +73,15 @@ bool FTexture2DArrayMipAllocator_Reallocate::UploadMips(const FTextureUpdateCont
 			.SetFlags(Context.Resource->GetCreationFlags())
 			.SetExtData(Context.Resource->GetExtData());
 
-		IntermediateTextureRHI = RHICreateTexture(Desc);
+		IntermediateTextureRHI = RHICmdList.CreateTexture(Desc);
 	}
 
 	// Copy shared mips.
 	{
-		bool bCopySharedMipsDone = false;
-		ENQUEUE_RENDER_COMMAND(FCopySharedMipsForTexture2DArray)(
-			[&](FRHICommandListImmediate& RHICmdList)
-		{
-			FRHITexture* SrcTexture = Context.Resource->GetTexture2DArrayRHI();
-			FRHITexture* DstTexture = IntermediateTextureRHI.GetReference();
+		FRHITexture* SrcTexture = Context.Resource->GetTexture2DArrayRHI();
+		FRHITexture* DstTexture = IntermediateTextureRHI.GetReference();
 
-			UE::RHI::CopySharedMips_AssumeSRVMaskState(RHICmdList, SrcTexture, DstTexture);
-
-			bCopySharedMipsDone = true;
-		});
-		// Expected to execute immediately since ran on the renderthread.
-		check(bCopySharedMipsDone);
+		UE::RHI::CopySharedMips_AssumeSRVMaskState(RHICmdList, SrcTexture, DstTexture);
 	}
 
 	// Update the streamed in mips if they were not initialized from the bulk data.
@@ -103,9 +96,9 @@ bool FTexture2DArrayMipAllocator_Reallocate::UploadMips(const FTextureUpdateCont
 			for (uint32 SliceIdx = 0; SliceIdx < NumSlices; ++SliceIdx)
 			{
 				uint32 DestStride = 0;
-				void* DestData = RHILockTexture2DArray(IntermediateTextureRHI, SliceIdx, RHIMipIndex, RLM_WriteOnly, DestStride, false);
+				void* DestData = RHICmdList.LockTexture2DArray(IntermediateTextureRHI, SliceIdx, RHIMipIndex, RLM_WriteOnly, DestStride, false);
 				FMemory::Memcpy(DestData, MipData + SliceIdx * SlizeSize, SlizeSize);
-				RHIUnlockTexture2DArray(IntermediateTextureRHI, SliceIdx, RHIMipIndex, false);
+				RHICmdList.UnlockTexture2DArray(IntermediateTextureRHI, SliceIdx, RHIMipIndex, false);
 			}
 
 		}

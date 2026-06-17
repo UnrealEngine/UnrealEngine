@@ -82,7 +82,7 @@ public:
 	/**
 	 * Virtual destructor
 	 */
-	virtual ~ILocalizationServiceProvider() {}
+	virtual ~ILocalizationServiceProvider() = default;
 
 	/** 
 	 * Initialize localization service provider.

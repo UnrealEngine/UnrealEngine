@@ -41,7 +41,7 @@ int32 UWorldConditionSchema::GetContextDataIndexByName(const FName DataName, con
 {
 	return ContextDataDescs.IndexOfByPredicate([DataName, Struct](const FWorldConditionContextDataDesc& Desc)
 	{
-		return Desc.Name == DataName && Desc.Struct->IsChildOf(Struct);
+		return Desc.Name == DataName && Desc.MatchesType(Struct);
 	});
 }
 
@@ -51,16 +51,8 @@ const FWorldConditionContextDataDesc* UWorldConditionSchema::GetContextDataDescB
 	{
 		return Desc.Name == DataName && Algo::AnyOf(Structs, [&Desc] (const UStruct* Struct)
 			{
-				return Desc.Struct->IsChildOf(Struct);
+				return Desc.MatchesType(Struct);
 			});
-	});
-}
-
-const FWorldConditionContextDataDesc* UWorldConditionSchema::GetContextDataDescByName(const FName DataName, const UStruct* Struct) const
-{
-	return ContextDataDescs.FindByPredicate([DataName, Struct](const FWorldConditionContextDataDesc& Desc)
-	{
-		return Desc.Name == DataName && Desc.Struct->IsChildOf(Struct);
 	});
 }
 

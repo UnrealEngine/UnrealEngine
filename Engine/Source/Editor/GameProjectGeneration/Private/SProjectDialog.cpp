@@ -93,7 +93,14 @@ public:
 				.TransformPolicy(ETextTransformPolicy::ToUpper)
 				.ShadowOffset(FVector2D(1, 1))
 				.ShadowColorAndOpacity(FLinearColor(0, 0, 0, .75))
-				.Text(Item->DisplayName)
+				.Text_Lambda([WeakItem = Item.ToWeakPtr()]()
+				{
+					if (const TSharedPtr<FTemplateCategory> TemplateCategory = WeakItem.Pin())
+					{
+						return TemplateCategory->GetDisplayName();
+					}
+					return FText::GetEmpty();
+				})
 				.WrapTextAt(250.0f)
 			]
 			+ SOverlay::Slot()
@@ -257,7 +264,14 @@ public:
 								.Font(FAppStyle::Get().GetFontStyle("ProjectBrowser.ProjectTile.Font"))
 								.WrapTextAt(NewProjectDialogDefs::TemplateTileWidth-4.0f)
 								.LineBreakPolicy(FBreakIterator::CreateCamelCaseBreakIterator())
-								.Text(InArgs._Item->Name)
+								.Text_Lambda([this]()
+								{
+									if (const TSharedPtr<FTemplateItem> ItemPtr = Item.Pin())
+									{
+										return ItemPtr->GetDisplayName();
+									}
+									return FText::GetEmpty();
+								})
 								.ColorAndOpacity_Lambda
 								(
 									[this]()
@@ -720,116 +734,127 @@ TSharedRef<SWidget> SProjectDialog::MakeTemplateProjectView()
 			.Padding(8.0f, 0.0f, 0.0f, 0.0f)
 			.AutoWidth()
 			[
-				SNew(SScrollBox)
-				.Orientation(Orient_Vertical)
-				.ConsumeMouseWheel(EConsumeMouseWheel::WhenScrollingPossible)
-				+ SScrollBox::Slot()
-				.FillSize(1.f)
+				SNew(SVerticalBox)
+				+ SVerticalBox::Slot()
+				.FillHeight(1.f)
+				.VAlign(VAlign_Top)
 				[
+					// Preview image
 					SNew(SVerticalBox)
-					.Clipping(EWidgetClipping::ClipToBounds)
 					+ SVerticalBox::Slot()
-					.FillHeight(1.f)
+					.AutoHeight()
 					.Padding(FMargin(0.0f, 0.0f, 0.0f, 15.f))
 					[
-						// Preview image
-						SNew(SVerticalBox)
-						+ SVerticalBox::Slot()
-						.AutoHeight()
-						.Padding(FMargin(0.0f, 0.0f, 0.0f, 15.f))
+						SNew(SImage)
+						.DesiredSizeOverride(FVector2D(400, 200))
+						.Image(this, &SProjectDialog::GetSelectedTemplatePreviewImage)
+					]
+					// Template Name
+					+ SVerticalBox::Slot()
+					.Padding(FMargin(0.0f, 0.0f, 0.0f, 10.0f))
+					.AutoHeight()
+					[
+						SNew(STextBlock)
+						.AutoWrapText(true)
+						.TextStyle(FAppStyle::Get(), "DialogButtonText")
+						.Font(FAppStyle::Get().GetFontStyle("HeadingExtraSmall"))
+						.ColorAndOpacity(FAppStyle::Get().GetSlateColor("Colors.White"))
+						.Text_Lambda([this]()
+						{
+							if (const TSharedPtr<FTemplateItem> SelectedItem = GetSelectedTemplateItem())
+							{
+								return SelectedItem->GetDisplayName();
+							}
+							return FText::GetEmpty();
+						})
+					]
+					// Template Description
+					+ SVerticalBox::Slot()
+					.FillHeight(1.f)
+					[
+						SNew(SBox)
+						.WidthOverride(358.0f)
 						[
-							SNew(SImage)
-							.DesiredSizeOverride(FVector2D(400, 200))
-							.Image(this, &SProjectDialog::GetSelectedTemplatePreviewImage)
-						]
-						// Template Name
-						+ SVerticalBox::Slot()
-						.Padding(FMargin(0.0f, 0.0f, 0.0f, 10.0f))
-						.AutoHeight()
-						[
-							SNew(STextBlock)
-							.AutoWrapText(true)
-							.TextStyle(FAppStyle::Get(), "DialogButtonText")
-							.Font(FAppStyle::Get().GetFontStyle("HeadingExtraSmall"))
-							.ColorAndOpacity(FAppStyle::Get().GetSlateColor("Colors.White"))
-							.Text(this, &SProjectDialog::GetSelectedTemplateProperty, &FTemplateItem::Name)
-						]
-						// Template Description
-						+ SVerticalBox::Slot()
-						.AutoHeight()
-						[
-							SNew(SBox)
-							.HeightOverride(120.0f)
-							.WidthOverride(358.0f)
-							[
-								SNew(SScrollBox)
-								+ SScrollBox::Slot()
-								[ 
+							SNew(SScrollBox)
+							+ SScrollBox::Slot()
+							[ 
+								SNew(SVerticalBox)
+								+ SVerticalBox::Slot()
+								.Padding(FMargin(0.0f, 0.0f, 0.0f, 10.0f))
+								.AutoHeight()
+								[
+									SNew(STextBlock)
+									.WrapTextAt(350.0f)
+									.Text_Lambda([this]()
+									{
+										if (const TSharedPtr<FTemplateItem> SelectedItem = GetSelectedTemplateItem())
+										{
+											return SelectedItem->GetDescription();
+										}
+										return FText::GetEmpty();
+									})
+								]
+								// Asset types
+								+ SVerticalBox::Slot()
+								.AutoHeight()
+								.Padding(FMargin(0.0f, 5.0f, 0.0f, 5.0f))
+								[
 									SNew(SVerticalBox)
+									.Visibility(this, &SProjectDialog::GetSelectedTemplateAssetVisibility)
 									+ SVerticalBox::Slot()
-									.Padding(FMargin(0.0f, 0.0f, 0.0f, 10.0f))
+									[
+										SNew(STextBlock)
+										.TextStyle(FAppStyle::Get(), "DialogButtonText")
+										.Font(FAppStyle::Get().GetFontStyle("NormalFontBold"))
+										.ColorAndOpacity(FAppStyle::Get().GetSlateColor("Colors.White"))
+										.Text(LOCTEXT("ProjectTemplateAssetTypes", "Asset Type References"))
+									]
+									+ SVerticalBox::Slot()
 									.AutoHeight()
 									[
 										SNew(STextBlock)
-										.WrapTextAt(350.0f)
-										.Text(this, &SProjectDialog::GetSelectedTemplateProperty, &FTemplateItem::Description)
-									]
-									// Asset types
-									+ SVerticalBox::Slot()
-									.AutoHeight()
-									.Padding(FMargin(0.0f, 5.0f, 0.0f, 5.0f))
-									[
-										SNew(SVerticalBox)
-										.Visibility(this, &SProjectDialog::GetSelectedTemplateAssetVisibility)
-										+ SVerticalBox::Slot()
-										[
-											SNew(STextBlock)
-											.TextStyle(FAppStyle::Get(), "DialogButtonText")
-											.Text(LOCTEXT("ProjectTemplateAssetTypes", "Asset Type References"))
-										]
-										+ SVerticalBox::Slot()
-										.AutoHeight()
-										[
-											SNew(STextBlock)
-											.AutoWrapText(true)
-											.Text(this, &SProjectDialog::GetSelectedTemplateAssetTypes)
-										]
-									]
-									// Class types
-									+ SVerticalBox::Slot()
-									.AutoHeight()
-									.Padding(FMargin(0.0f, 5.0f, 0.0f, 5.0f))
-									[
-										SNew(SVerticalBox)
-										.Visibility(this, &SProjectDialog::GetSelectedTemplateClassVisibility)
-										+ SVerticalBox::Slot()
-										[
-											SNew(STextBlock)
-											.TextStyle(FAppStyle::Get(), "DialogButtonText")
-											.Text(LOCTEXT("ProjectTemplateClassTypes", "Class Type References"))
-										]
-										+ SVerticalBox::Slot()
-										.AutoHeight()
-										[
-											SNew(STextBlock)
-											.AutoWrapText(true)
-											.Text(this, &SProjectDialog::GetSelectedTemplateClassTypes)
-										]
+										.AutoWrapText(true)
+										.Text(this, &SProjectDialog::GetSelectedTemplateAssetTypes)
 									]
 								]
+								// Class types
+								+ SVerticalBox::Slot()
+								.AutoHeight()
+								.Padding(FMargin(0.0f, 5.0f, 0.0f, 5.0f))
+								[
+									SNew(SVerticalBox)
+									.Visibility(this, &SProjectDialog::GetSelectedTemplateClassVisibility)
+									+ SVerticalBox::Slot()
+									[
+										SNew(STextBlock)
+										.TextStyle(FAppStyle::Get(), "DialogButtonText")
+										.Font(FAppStyle::Get().GetFontStyle("NormalFontBold"))
+										.ColorAndOpacity(FAppStyle::Get().GetSlateColor("Colors.White"))
+										.Text(LOCTEXT("ProjectTemplateClassTypes", "Class Type References"))
+									]
+									+ SVerticalBox::Slot()
+									.AutoHeight()
+									[
+										SNew(STextBlock)
+										.AutoWrapText(true)
+										.Text(this, &SProjectDialog::GetSelectedTemplateClassTypes)
+									]
+								]
+								// Plugin Information
+								+ SVerticalBox::Slot()
+								.AutoHeight()
+								.Padding(FMargin(0.0f, 5.0f, 0.0f, 0.0f))
+								.Expose(PluginInformationSlot)
 							]
 						]
-						// Project Options
-						+ SVerticalBox::Slot()
-						.Padding(FMargin(0.0f, 0.0f, 0.0f, 15.0f))
-						.AutoHeight()
-						.Expose(ProjectOptionsSlot)
-						// Plugin Information
-						+ SVerticalBox::Slot()
-						.AutoHeight()
-						.Expose(PluginInformationSlot)
 					]
 				]
+				// Project Options
+				+ SVerticalBox::Slot()
+				.Padding(FMargin(0.0f, 0.0f, 0.0f, 15.0f))
+				.AutoHeight()
+				.VAlign(VAlign_Bottom)
+				.Expose(ProjectOptionsSlot)
 			]
 		];
 }
@@ -1155,6 +1180,10 @@ TSharedRef<SWidget> SProjectDialog::MakePluginInformationWidget()
 		PluginIconDynamicImageBrush = MakeShareable(new FSlateDynamicImageBrush(BrushName, FVector2D(Size.X, Size.Y)));
 	}
 
+	const FText PluginName = FText::FromString(Plugin->GetFriendlyName());
+	const FText PluginAuthor = FText::FromString(PluginDescriptor.CreatedBy);
+
+
 	TSharedRef<SWidget> PluginInformationWidget =
 		SNew(SVerticalBox)
 		.Visibility(this, &SProjectDialog::GetProjectSettingsVisibility)
@@ -1162,14 +1191,11 @@ TSharedRef<SWidget> SProjectDialog::MakePluginInformationWidget()
 		+ SVerticalBox::Slot()
 		.AutoHeight()
 		[
-			SNew(SBorder)
-			.Padding(FMargin(10.0f, 7.0f))
-			.BorderImage(FAppStyle::Get().GetBrush("Brushes.Header"))
-			[
-				SNew(STextBlock)
-				.TextStyle(FAppStyle::Get(), "DialogButtonText")
-				.Text(LOCTEXT("PluginInformation", "Plugin Information"))
-			]
+			SNew(STextBlock)
+			.TextStyle(FAppStyle::Get(), "DialogButtonText")
+			.Font(FAppStyle::Get().GetFontStyle("NormalFontBold"))
+			.ColorAndOpacity(FAppStyle::Get().GetSlateColor("Colors.White"))
+			.Text(LOCTEXT("PluginInformation", "Plugin Information"))
 		]
 		// Plugin tile 
 		+ SVerticalBox::Slot()
@@ -1184,48 +1210,73 @@ TSharedRef<SWidget> SProjectDialog::MakePluginInformationWidget()
 				.BorderImage(FAppStyle::Get().GetBrush("Brushes.Panel"))
 				.Padding(0)
 				[
-					SNew(SBorder)
-					.BorderImage(PluginStyle->GetBrush("PluginTile.BorderImage"))
-					.Padding(PaddingAmount + 4.f)
+					SNew(SHorizontalBox)
+					// Thumbnail image
+					+ SHorizontalBox::Slot()
+					.Padding(PaddingAmount, PaddingAmount, PaddingAmount + 10.f, PaddingAmount)
+					.VAlign(VAlign_Center)
+					.AutoWidth()
 					[
-						SNew(SHorizontalBox)
-						// Thumbnail image
-						+ SHorizontalBox::Slot()
-						.Padding(PaddingAmount, PaddingAmount, PaddingAmount + 10.f, PaddingAmount)
-						.VAlign(VAlign_Center)
-						.AutoWidth()
+						SNew(SBox)
+						.WidthOverride(ThumbnailImageSize)
+						.HeightOverride(ThumbnailImageSize)
 						[
-							SNew(SBox)
-							.WidthOverride(ThumbnailImageSize)
-							.HeightOverride(ThumbnailImageSize)
+							SNew(SBorder)
+							.BorderImage(PluginStyle->GetBrush("PluginTile.ThumbnailBorderImage"))
 							[
-								SNew(SBorder)
-								.BorderImage(PluginStyle->GetBrush("PluginTile.ThumbnailBorderImage"))
-								[
-									SNew(SImage)
-									.Image(PluginIconDynamicImageBrush.IsValid() ? PluginIconDynamicImageBrush.Get() : PluginStyle->GetBrush("PluginTile.ThumbnailImageFallBack"))
-								]
+								SNew(SImage)
+								.Image(PluginIconDynamicImageBrush.IsValid() ? PluginIconDynamicImageBrush.Get() : PluginStyle->GetBrush("PluginTile.ThumbnailImageFallBack"))
 							]
 						]
-						+ SHorizontalBox::Slot()
+					]
+					+ SHorizontalBox::Slot()
+					.VAlign(VAlign_Center)
+					[
+
+						SNew(SVerticalBox)
+						+ SVerticalBox::Slot()
+						.VAlign(VAlign_Top)
 						[
-							SNew(SVerticalBox)
+							SNew(SHorizontalBox)
 							// Friendly Name
-							+ SVerticalBox::Slot()
-							.AutoHeight()
-							.Padding(PaddingAmount, PaddingAmount + 3.f, PaddingAmount + 8.f, 0.f)
+							+SHorizontalBox::Slot()
+							.VAlign(VAlign_Center)
+							.HAlign(HAlign_Left)
 							[
 								SNew(STextBlock)
-								.Text(FText::FromString(Plugin->GetFriendlyName()))
-								.TextStyle(PluginStyle, "PluginTile.NameText")
+								.Text(PluginName)
+								.OverflowPolicy(ETextOverflowPolicy::Ellipsis)
+								.ToolTipText(PluginName)
+								.TextStyle(FAppStyle::Get(), "DialogButtonText")
+								.ColorAndOpacity(FAppStyle::Get().GetSlateColor("Colors.White"))
 							]
 							// Created By
-							+ SVerticalBox::Slot()
-							.AutoHeight()
-							.Padding(PaddingAmount, PaddingAmount, 0, 0)
+							+ SHorizontalBox::Slot()
+							.VAlign(VAlign_Center)
+							.HAlign(HAlign_Right)
 							[
 								SNew(STextBlock)
-								.Text(FText::FromString(PluginDescriptor.CreatedBy))
+								.Text(PluginAuthor)
+								.TextStyle(FAppStyle::Get(), "DialogButtonText")
+							]
+						]
+						// Version
+						+ SVerticalBox::Slot()
+						.AutoHeight()
+						.VAlign(VAlign_Bottom)
+						.HAlign(HAlign_Left)
+						.Padding(0.0f, PaddingAmount, 0.0f, 0.0f)
+						[
+							SNew(SHorizontalBox)
+							// version number
+							+ SHorizontalBox::Slot()
+							.AutoWidth()
+							.VAlign(VAlign_Center)
+							.Padding(0.0f, 0.0f, 0.0f, 1.0f) // Lower padding to align font with version number base
+							[
+								SNew(STextBlock)
+								.Text(FText::Format(LOCTEXT("PluginVersionLabel", "Version {0}"), FText::FromString(PluginDescriptor.VersionName)))
+								.TextStyle(FAppStyle::Get(), "DialogButtonText")
 							]
 						]
 					]
@@ -1240,8 +1291,8 @@ TSharedRef<SWidget> SProjectDialog::MakeRecentProjectsTile()
 {
 	RecentProjectsCategory = MakeShared<FTemplateCategory>();
 
-	RecentProjectsCategory->DisplayName = LOCTEXT("RecentProjects", "Recent Projects");
-	RecentProjectsCategory->Description = FText::GetEmpty();
+	RecentProjectsCategory->DisplayNameOverride = LOCTEXT("RecentProjects", "Recent Projects");
+	RecentProjectsCategory->DescriptionOverride = FText::GetEmpty();
 	RecentProjectsCategory->Key = "RecentProjects";
 	RecentProjectsCategory->IsEnterprise = false;
 
@@ -1638,7 +1689,8 @@ TMap<FName, TArray<TSharedPtr<FTemplateItem>> > SProjectDialog::FindTemplateProj
 
 		// @todo: These are all basically just copies of what's in UTemplateProjectDefs, but ignore differences between code and BP 
 		Template->Categories = TemplateCategoryNames;
-		Template->Description = TemplateDefs->GetLocalizedDescription();
+		Template->LocalizedDisplayNames = TemplateDefs->LocalizedDisplayNames;
+		Template->LocalizedDescriptions = TemplateDefs->LocalizedDescriptions;
 		Template->ClassTypes = TemplateDefs->ClassTypes;
 		Template->AssetTypes = TemplateDefs->AssetTypes;
 		Template->HiddenSettings = TemplateDefs->HiddenSettings;
@@ -1646,12 +1698,6 @@ TMap<FName, TArray<TSharedPtr<FTemplateItem>> > SProjectDialog::FindTemplateProj
 		Template->bIsBlankTemplate = TemplateDefs->bIsBlank;
 		Template->bThumbnailAsIcon = TemplateDefs->bThumbnailAsIcon;
 		Template->PluginWeak = Plugin;
-
-		Template->Name = TemplateDefs->GetDisplayNameText();
-		if (Template->Name.IsEmpty())
-		{
-			Template->Name = FText::FromString(TemplateKey);
-		}
 
 		const FString ThumbnailPNGFile = (Folder + TEXT("/Media/") + FoundProjectFiles[0]).Replace(TEXT(".uproject"), TEXT(".png"));
 		if (FPlatformFileManager::Get().GetPlatformFile().FileExists(*ThumbnailPNGFile))
@@ -1699,15 +1745,15 @@ TMap<FName, TArray<TSharedPtr<FTemplateItem>> > SProjectDialog::FindTemplateProj
 
 		if (!bCategoryExists)
 		{
-			UE_LOG(LogGameProjectGeneration, Warning, TEXT("Failed to find category definition named '%s', it is not defined in any TemplateCategories.ini."), *CategoryKey.ToString());
+			UE_LOGF(LogGameProjectGeneration, Warning, "Failed to find category definition named '%ls', it is not defined in any TemplateCategories.ini.", *CategoryKey.ToString());
 		}
 	}
 
 	// Add blank template to empty categories
 	{
 		TSharedPtr<FTemplateItem> BlankTemplate = MakeShareable(new FTemplateItem());
-		BlankTemplate->Name = LOCTEXT("BlankProjectName", "Blank");
-		BlankTemplate->Description = LOCTEXT("BlankProjectDescription", "A clean empty project with no code and default settings.");
+		BlankTemplate->DisplayNameOverride = LOCTEXT("BlankProjectName", "Blank");
+		BlankTemplate->DescriptionOverride = LOCTEXT("BlankProjectDescription", "A clean empty project with no code and default settings.");
 		BlankTemplate->Key = TEXT("Blank");
 		BlankTemplate->SortKey = TEXT("_1");
 		BlankTemplate->Thumbnail = SetupThumbnailBrush(MakeShared<FSlateBrush>(*FAppStyle::GetBrush("GameProjectDialog.BlankProjectThumbnail")));
@@ -1781,7 +1827,7 @@ void SProjectDialog::SetDefaultProjectLocation()
 
 		if (Suffix >= MaxSuffix)
 		{
-			UE_LOG(LogGameProjectGeneration, Warning, TEXT("Failed to find a suffix for the default project name"));
+			UE_LOGF(LogGameProjectGeneration, Warning, "Failed to find a suffix for the default project name");
 			ProjectName = TEXT("");
 		}
 	}
@@ -1989,7 +2035,7 @@ void SProjectDialog::CloseWindowIfAppropriate(bool ForceClose)
 void SProjectDialog::DisplayError(const FText& ErrorText)
 {
 	FString ErrorString = ErrorText.ToString();
-	UE_LOG(LogGameProjectGeneration, Log, TEXT("%s"), *ErrorString);
+	UE_LOGF(LogGameProjectGeneration, Log, "%ls", *ErrorString);
 	if(ErrorString.Contains("\n"))
 	{
 		FMessageDialog::Open(EAppMsgType::Ok, ErrorText);
@@ -2003,7 +2049,7 @@ void SProjectDialog::DisplayError(const FText& ErrorText)
 void SProjectDialog::DisplayWarning(const FText& WarningText)
 {
 	FString WarningString = WarningText.ToString();
-	UE_LOG(LogGameProjectGeneration, Log, TEXT("%s"), *WarningString);
+	UE_LOGF(LogGameProjectGeneration, Log, "%ls", *WarningString);
 	PersistentGlobalWarningLabelText = WarningText;
 }
 
@@ -2061,8 +2107,8 @@ TArray<TSharedPtr<FTemplateCategory>> SProjectDialog::GetAllTemplateCategories()
 
 		TSharedPtr<FTemplateCategory> DefaultCategory = MakeShared<FTemplateCategory>();
 		DefaultCategory->Key = NewProjectDialogDefs::BlankCategoryKey;
-		DefaultCategory->DisplayName = LOCTEXT("ProjectDialog_DefaultCategoryName", "Blank Project");
-		DefaultCategory->Description = LOCTEXT("ProjectDialog_DefaultCategoryDescription", "Create a new blank Unreal project.");
+		DefaultCategory->DisplayNameOverride = LOCTEXT("ProjectDialog_DefaultCategoryName", "Blank Project");
+		DefaultCategory->DescriptionOverride = LOCTEXT("ProjectDialog_DefaultCategoryDescription", "Create a new blank Unreal project.");
 		DefaultCategory->Icon = CustomTemplateBrush;
 
 		AllTemplateCategories.Add(DefaultCategory);

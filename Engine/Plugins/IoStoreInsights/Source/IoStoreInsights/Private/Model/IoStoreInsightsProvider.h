@@ -25,7 +25,7 @@ namespace UE::IoStoreInsights
 		typedef TraceServices::TIntervalTimeline<FIoStoreActivity*, FTimelineSettings> TimelineInternal;
 
 		explicit FIoStoreInsightsProvider(TraceServices::IAnalysisSession& Session);
-		virtual ~FIoStoreInsightsProvider() {};
+		virtual ~FIoStoreInsightsProvider() = default;
 
 		virtual void EnumerateIoStoreRequests(TFunctionRef<bool(const FIoStoreRequest&, const Timeline&)> Callback) const override;
 

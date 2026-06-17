@@ -15,6 +15,7 @@
 #include "Misc/PackageAccessTrackingOps.h"
 #include "UObject/Class.h"
 #include "UObject/Package.h"
+#include "UObject/UObjectGlobals.h"
 #endif
 
 #if UE_WITH_PACKAGE_ACCESS_TRACKING
@@ -29,6 +30,8 @@ void FPackageBuildDependencyTracker::Disable()
 	{
 		UE::CoreUObject::RemoveObjectHandleReadCallback(ObjectHandleReadHandle);
 		ObjectHandleReadHandle = UE::CoreUObject::FObjectHandleTrackingCallbackId {};
+		FCoreUObjectDelegates::GetPostGarbageCollect().RemoveAll(this);
+
 		bEnabled = false;
 	}
 }
@@ -56,18 +59,18 @@ void FPackageBuildDependencyTracker::DumpStats() const
 			++ReferenceCount;
 		}
 	}
-	UE_LOG(LogPackageBuildDependencyTracker, Display, TEXT("Package Accesses (%u referencing packages with a total of %u unique accesses)"), ReferencingPackageCount, ReferenceCount);
+	UE_LOGF(LogPackageBuildDependencyTracker, Display, "Package Accesses (%llu referencing packages with a total of %llu unique accesses)", ReferencingPackageCount, ReferenceCount);
 
 	constexpr bool bDetailedDump = false;
 	if (bDetailedDump)
 	{
-		UE_LOG(LogPackageBuildDependencyTracker, Display, TEXT("========================================================================="));
+		UE_LOGF(LogPackageBuildDependencyTracker, Display, "=========================================================================");
 		for (const TPair<FName, TMap<FBuildDependencyAccessData, FResultProjectionList>>& PackageAccessRecord : Records)
 		{
-			UE_LOG(LogPackageBuildDependencyTracker, Display, TEXT("%s:"), *PackageAccessRecord.Key.ToString());
+			UE_LOGF(LogPackageBuildDependencyTracker, Display, "%ls:", *PackageAccessRecord.Key.ToString());
 			for (const TPair<FBuildDependencyAccessData, FResultProjectionList>& AccessedData : PackageAccessRecord.Value)
 			{
-				UE_LOG(LogPackageBuildDependencyTracker, Display, TEXT("    %s"), *AccessedData.Key.ReferencedPackage.ToString());
+				UE_LOGF(LogPackageBuildDependencyTracker, Display, "    %ls", *AccessedData.Key.ReferencedPackage.ToString());
 			}
 		}
 	}
@@ -87,6 +90,8 @@ TArray<TPair<FBuildDependencyAccessData, FResultProjectionList>> FPackageBuildDe
 FPackageBuildDependencyTracker::FPackageBuildDependencyTracker()
 {
 	ObjectHandleReadHandle = UE::CoreUObject::AddObjectHandleReadCallback(StaticOnObjectHandleRead);
+	FCoreUObjectDelegates::GetPostGarbageCollect().AddRaw(this, &FPackageBuildDependencyTracker::PostGarbageCollect);
+
 	bEnabled = true;
 }
 
@@ -166,11 +171,11 @@ void FPackageBuildDependencyTracker::StaticOnObjectHandleRead(const TArrayView<c
 
 		if (AccumulatedScopeData->OpName == PackageAccessTrackingOps::NAME_NoAccessExpected)
 		{
-			UE_LOG(LogPackageBuildDependencyTracker, Warning, TEXT("Object %s is referencing object %s inside of a NAME_NoAccessExpected scope. Programmer should narrow the scope or debug the reference."),
+			UE_LOGF(LogPackageBuildDependencyTracker, Warning, "Object %ls is referencing object %ls inside of a NAME_NoAccessExpected scope. Programmer should narrow the scope or debug the reference.",
 				*Referencer.ToString(), *Referenced.ToString());
 		}
 
-		LLM_SCOPE_BYNAME(TEXTVIEW("PackageBuildDependencyTracker"));
+		LLM_SCOPE_BYNAME("PackageBuildDependencyTracker");
 
 		FBuildDependencyAccessData AccessData{ Referenced, AccumulatedScopeData->TargetPlatform };
 		UE::TUniqueLock RecordsScopeLock(Singleton.RecordsLock);
@@ -216,6 +221,29 @@ void FPackageBuildDependencyTracker::StaticOnObjectHandleRead(const TArrayView<c
 
 		}
 	}
+}
+
+void FPackageBuildDependencyTracker::PostGarbageCollect()
+{
+	// We expect not to be asked for the records for any package no longer in memory;
+	// Only package saves trigger a request for records, and they only request records for themselves
+	// and for their build dependencies, and they and their build dependencies should be in memory when
+	// they are saved.
+	// Drop these no longer needed records to save memory.
+	// We will recreate them if the package loads again.
+	UE::TUniqueLock RecordsScopeLock(Singleton.RecordsLock);
+	for (TMap<FName, TMap<FBuildDependencyAccessData, FResultProjectionList>>::TIterator Iter(Records); Iter; ++Iter)
+	{
+		FName PackageName = Iter.Key();
+		if (!FindPackage(nullptr, *WriteToString<256>(PackageName)))
+		{
+			Iter.RemoveCurrent();
+		}
+	}
+	Singleton.LastReferencer = NAME_None;
+	Singleton.LastReferencerMap = nullptr;
+	Singleton.LastAccessData = FBuildDependencyAccessData{ NAME_None, nullptr };
+	Singleton.LastCookResultProjection = NAME_None;
 }
 
 void FResultProjectionList::AddProjectionAll(bool* bOutExists)

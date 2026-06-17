@@ -48,8 +48,16 @@ pushd %BUILD_LOCATION%
 
 set NUM_CPU=8
 
+rem For maximum compatibility, we build the binaries for Windows using the
+rem engine's minimum supported version of msvc. This is done by specifying
+rem the toolchain version using cmake's -T option. Ensure this version has
+rem been installed using Visual Studio Installer.
+rem Check "MinimumVisualCppVersion" in the config file here for updates:
+rem     Engine/Config/Windows/Windows_SDK.json
+
 echo Configuring build for %LIBRARY_NAME% version %LIBRARY_VERSION%...
 cmake -G "Visual Studio 17 2022" %SOURCE_LOCATION%^
+    -T "version=14.38"^
     -A %ARCH_NAME%^
     -DCMAKE_INSTALL_PREFIX="%INSTALL_LOCATION%"^
     -DCMAKE_INSTALL_INCLUDEDIR="%INSTALL_INCLUDEDIR%"^
@@ -79,7 +87,8 @@ if %errorlevel% neq 0 exit /B %errorlevel%
 popd
 
 echo Removing legacy-named copies of libraries...
-rmdir /S /Q "%INSTALL_LOCATION%\lib"
+del "%INSTALL_LOCATION%\%INSTALL_LIB_DIR%\tbb.lib"
+del "%INSTALL_LOCATION%\%INSTALL_LIB_DIR%\tbb_debug.lib"
 
 echo Removing share directory (documentation)...
 rmdir /S /Q "%INSTALL_LOCATION%\share"

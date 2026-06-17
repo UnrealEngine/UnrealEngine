@@ -41,7 +41,7 @@
 
 #define LOCTEXT_NAMESPACE "SequencerTools"
 
-DECLARE_LOG_CATEGORY_CLASS(LogSequencer, Log, All);
+DECLARE_LOG_CATEGORY_CLASS(LogSequencerTools, Log, All);
 
 namespace SequencerToolsPrivate
 {
@@ -52,7 +52,7 @@ namespace SequencerToolsPrivate
 	{
 		if (!Condition.IsBound() || !Callback.IsSet() || !World)
 		{
-			UE_LOG(LogSequencer, Error, TEXT("WaitUntil() - One of the parameters is invalid."));
+			UE_LOGF(LogSequencerTools, Error, "WaitUntil() - One of the parameters is invalid.");
 			return;
 		}
 
@@ -107,7 +107,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 		if (!LevelSequenceCapture->LevelSequenceAsset.IsValid())
 		{
-			// UE_LOG(LogSequencer, Warning, TEXT("No Level Sequence Asset specified in UAutomatedLevelSequenceCapture."));
+			// UE_LOGF(LogSequencerTools, Warning, "No Level Sequence Asset specified in UAutomatedLevelSequenceCapture.");
 			FFrame::KismetExecutionMessage(TEXT("No Level Sequence Asset specified in UAutomatedLevelSequenceCapture."), ELogVerbosity::Error);
 			return false;
 		}
@@ -433,7 +433,7 @@ bool USequencerToolsFunctionLibrary::ExportAnimSequenceWaitForDelegate(UWorld* W
 			}
 			else
 			{
-				UE_LOG(LogSequencer, Warning, TEXT("USequencerToolsFunctionLibrary::ExportAnimSequence: No skel mesh found in Sequencer"));
+				UE_LOGF(LogSequencerTools, Warning, "USequencerToolsFunctionLibrary::ExportAnimSequence: No skel mesh found in Sequencer");
 				bResult = false;
 			}
 
@@ -442,7 +442,7 @@ bool USequencerToolsFunctionLibrary::ExportAnimSequenceWaitForDelegate(UWorld* W
 		}
 		else
 		{
-			UE_LOG(LogSequencer, Warning, TEXT("USequencerToolsFunctionLibrary::ExportAnimSequence: One or more of the completion lambda's captured parameters are invalid."));
+			UE_LOGF(LogSequencerTools, Warning, "USequencerToolsFunctionLibrary::ExportAnimSequence: One or more of the completion lambda's captured parameters are invalid.");
 			bResult = false;
 		}
 
@@ -552,9 +552,11 @@ bool USequencerToolsFunctionLibrary::LinkAnimSequence(ULevelSequence*  Sequence,
 							}
 						}
 						LevelAnimLinkItem.PathToAnimSequence = FSoftObjectPath(AnimSequence);
+						LevelAnimLinkItem.bSetRetargetSourceAsset = ExportOptions->bSetRetargetSourceAsset;
 						LevelAnimLinkItem.bExportMorphTargets = ExportOptions->bExportMorphTargets;
 						LevelAnimLinkItem.bExportAttributeCurves = ExportOptions->bExportAttributeCurves;
 						LevelAnimLinkItem.bExportMaterialCurves = ExportOptions->bExportMaterialCurves;
+						LevelAnimLinkItem.bSkipCurvesWithZeroValue = ExportOptions->bSkipCurvesWithZeroValue;
 						LevelAnimLinkItem.bExportTransforms = ExportOptions->bExportTransforms;
 						LevelAnimLinkItem.Interpolation = ExportOptions->Interpolation;
 						LevelAnimLinkItem.CurveInterpolation = ExportOptions->CurveInterpolation;
@@ -563,6 +565,7 @@ bool USequencerToolsFunctionLibrary::LinkAnimSequence(ULevelSequence*  Sequence,
 						
 						LevelAnimLinkItem.IncludeAnimationNames = ExportOptions->IncludeAnimationNames;
 						LevelAnimLinkItem.ExcludeAnimationNames = ExportOptions->ExcludeAnimationNames;
+						LevelAnimLinkItem.bRemoveExcludedCurves = ExportOptions->bRemoveExcludedCurves;
 						LevelAnimLinkItem.WarmUpFrames = ExportOptions->WarmUpFrames;
 						LevelAnimLinkItem.DelayBeforeStart = ExportOptions->DelayBeforeStart;
 						LevelAnimLinkItem.bUseCustomTimeRange = ExportOptions->bUseCustomTimeRange;
@@ -586,17 +589,20 @@ bool USequencerToolsFunctionLibrary::LinkAnimSequence(ULevelSequence*  Sequence,
 				FLevelSequenceAnimSequenceLinkItem LevelAnimLinkItem;
 				LevelAnimLinkItem.SkelTrackGuid = Binding.BindingID;
 				LevelAnimLinkItem.PathToAnimSequence = FSoftObjectPath(AnimSequence);
+				LevelAnimLinkItem.bSetRetargetSourceAsset = ExportOptions->bSetRetargetSourceAsset;
 				LevelAnimLinkItem.bExportMorphTargets = ExportOptions->bExportMorphTargets;
 				LevelAnimLinkItem.bExportAttributeCurves = ExportOptions->bExportAttributeCurves;
 				LevelAnimLinkItem.Interpolation = ExportOptions->Interpolation;
 				LevelAnimLinkItem.CurveInterpolation = ExportOptions->CurveInterpolation;
 				LevelAnimLinkItem.bExportMaterialCurves = ExportOptions->bExportMaterialCurves;
+				LevelAnimLinkItem.bSkipCurvesWithZeroValue = ExportOptions->bSkipCurvesWithZeroValue;
 				LevelAnimLinkItem.bExportTransforms = ExportOptions->bExportTransforms;
 				LevelAnimLinkItem.bRecordInWorldSpace = ExportOptions->bRecordInWorldSpace;
 				LevelAnimLinkItem.bEvaluateAllSkeletalMeshComponents = ExportOptions->bEvaluateAllSkeletalMeshComponents;
 
 				LevelAnimLinkItem.IncludeAnimationNames = ExportOptions->IncludeAnimationNames;
 				LevelAnimLinkItem.ExcludeAnimationNames = ExportOptions->ExcludeAnimationNames;
+				LevelAnimLinkItem.bRemoveExcludedCurves = ExportOptions->bRemoveExcludedCurves;
 				LevelAnimLinkItem.WarmUpFrames = ExportOptions->WarmUpFrames;
 				LevelAnimLinkItem.DelayBeforeStart = ExportOptions->DelayBeforeStart;
 				LevelAnimLinkItem.bUseCustomTimeRange = ExportOptions->bUseCustomTimeRange;

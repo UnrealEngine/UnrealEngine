@@ -37,7 +37,7 @@ class ISequenceAudioRecorder
 public:
 
 	/** Virtual destructor */
-	virtual ~ISequenceAudioRecorder() {}
+	virtual ~ISequenceAudioRecorder() = default;
 	
 	/** Start recording audio data */
 	virtual void Start(const FSequenceAudioRecorderSettings& Settings) = 0;

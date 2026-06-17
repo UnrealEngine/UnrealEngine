@@ -29,7 +29,7 @@ public:
 class IChaosSettingsProvider
 {
 public:
-	virtual ~IChaosSettingsProvider() {}
+	virtual ~IChaosSettingsProvider() = default;
 
 	virtual float GetMinDeltaVelocityForHitEvents() const
 	{

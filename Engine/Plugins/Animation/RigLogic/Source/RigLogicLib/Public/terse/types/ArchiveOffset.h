@@ -31,17 +31,18 @@ struct ArchiveOffset {
     struct Proxy {
         ArchiveOffset* target;
 
-        explicit Proxy(ArchiveOffset& ptr) : target{std::addressof(ptr)} {
-            #if !defined(__clang__) && defined(__GNUC__) && (__GNUC__ >= 12)
-                #pragma GCC diagnostic push
-                #pragma GCC diagnostic ignored "-Wdangling-pointer"
-            #endif
-            #if !defined(__clang_analyzer__)
-                target->proxy = this;
-            #endif
-            #if !defined(__clang__) && defined(__GNUC__) && (__GNUC__ >= 12)
-                #pragma GCC diagnostic pop
-            #endif
+        explicit Proxy(ArchiveOffset& ptr) :
+            target{std::addressof(ptr)} {
+#if !defined(__clang__) && defined(__GNUC__) && (__GNUC__ >= 12)
+    #pragma GCC diagnostic push
+    #pragma GCC diagnostic ignored "-Wdangling-pointer"
+#endif
+#if !defined(__clang_analyzer__)
+            target->proxy = this;
+#endif
+#if !defined(__clang__) && defined(__GNUC__) && (__GNUC__ >= 12)
+    #pragma GCC diagnostic pop
+#endif
         }
 
         ~Proxy() {
@@ -53,31 +54,31 @@ struct ArchiveOffset {
         Proxy(const Proxy&) = delete;
         Proxy& operator=(const Proxy&) = delete;
 
-        Proxy(Proxy&& rhs) : target{nullptr} {
+        Proxy(Proxy&& rhs) :
+            target{nullptr} {
             std::swap(target, rhs.target);
-            #if !defined(__clang__) && defined(__GNUC__) && (__GNUC__ >= 12)
-                #pragma GCC diagnostic push
-                #pragma GCC diagnostic ignored "-Wdangling-pointer"
-            #endif
+#if !defined(__clang__) && defined(__GNUC__) && (__GNUC__ >= 12)
+    #pragma GCC diagnostic push
+    #pragma GCC diagnostic ignored "-Wdangling-pointer"
+#endif
             target->proxy = this;
-            #if !defined(__clang__) && defined(__GNUC__) && (__GNUC__ >= 12)
-                #pragma GCC diagnostic pop
-            #endif
+#if !defined(__clang__) && defined(__GNUC__) && (__GNUC__ >= 12)
+    #pragma GCC diagnostic pop
+#endif
         }
 
         Proxy& operator=(Proxy&& rhs) {
             std::swap(target, rhs.target);
-            #if !defined(__clang__) && defined(__GNUC__) && (__GNUC__ >= 12)
-                #pragma GCC diagnostic push
-                #pragma GCC diagnostic ignored "-Wdangling-pointer"
-            #endif
+#if !defined(__clang__) && defined(__GNUC__) && (__GNUC__ >= 12)
+    #pragma GCC diagnostic push
+    #pragma GCC diagnostic ignored "-Wdangling-pointer"
+#endif
             target->proxy = this;
-            #if !defined(__clang__) && defined(__GNUC__) && (__GNUC__ >= 12)
-                #pragma GCC diagnostic pop
-            #endif
+#if !defined(__clang__) && defined(__GNUC__) && (__GNUC__ >= 12)
+    #pragma GCC diagnostic pop
+#endif
             return *this;
         }
-
     };
 
     // The position of the marker itself in the stream (this is a runtime-only value
@@ -90,7 +91,10 @@ struct ArchiveOffset {
     // When offset is moved, it's associated proxy must be updated about the new address
     Proxy* proxy;
 
-    ArchiveOffset() : position{}, value{}, proxy{nullptr} {
+    ArchiveOffset() :
+        position{},
+        value{},
+        proxy{nullptr} {
     }
 
     ~ArchiveOffset() = default;
@@ -98,7 +102,10 @@ struct ArchiveOffset {
     ArchiveOffset(const ArchiveOffset&) = delete;
     ArchiveOffset& operator=(const ArchiveOffset&) = delete;
 
-    ArchiveOffset(ArchiveOffset&& rhs) : position{}, value{}, proxy{nullptr} {
+    ArchiveOffset(ArchiveOffset&& rhs) :
+        position{},
+        value{},
+        proxy{nullptr} {
         std::swap(position, rhs.position);
         std::swap(value, rhs.value);
         std::swap(proxy, rhs.proxy);
@@ -118,7 +125,6 @@ struct ArchiveOffset {
         }
         return *this;
     }
-
 };
 
 template<typename TOffset>

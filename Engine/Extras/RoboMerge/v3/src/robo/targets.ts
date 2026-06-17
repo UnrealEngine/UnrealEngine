@@ -1,7 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 import { Branch, MergeAction, MergeMode } from './branch-interfaces';
-import { BranchGraphInterface, PendingChange, Target, TargetInfo } from './branch-interfaces';
+import { BranchGraphInterface, ChangeInfo, PendingChange, Target, TargetInfo } from './branch-interfaces';
+import { EdgeOptions, EdgeProperties, NodeOptions } from './branchdefs'
 import { BotName, Edge, GraphAPI, Node, makeTargetName } from './graph';
 import { ContextualLogger } from '../common/logger';
 import { Change } from '../common/perforce';
@@ -34,7 +35,7 @@ export function getIntegrationOwner(arg0: Branch | PendingChange, sourceBranch?:
 
 	// Manual requester or edge reconsider
 	if (pending) {
-		if (pending.action.flags.has('manual') ||
+		if (pending.action.mergeMode === 'manual' ||
 			pending.change.forceCreateAShelf ||
 			pending.change.userRequest == 'edge-reconsider'
 		) {
@@ -191,6 +192,8 @@ export class DescriptionParser {
 
 	errors: string[] = []
 
+	hasDefaultBotDirective = false
+
 	constructor(
 		private isDefaultBot: boolean,
 		private graphBotName: string,
@@ -210,6 +213,7 @@ export class DescriptionParser {
 		this.otherBotArguments = other.otherBotArguments
 
 		this.errors = other.errors
+		this.hasDefaultBotDirective = other.hasDefaultBotDirective
 	}
 
 	append(other: DescriptionParser) {
@@ -219,6 +223,7 @@ export class DescriptionParser {
 		this.otherBotArguments = [...this.otherBotArguments, ...other.otherBotArguments]
 
 		this.errors = [...this.errors, ...other.errors]
+		this.hasDefaultBotDirective = this.hasDefaultBotDirective || other.hasDefaultBotDirective
 	}
 
 	private processNonRoboToken(token: Token_Other) {
@@ -327,6 +332,7 @@ export class DescriptionParser {
 						this.useDefaultFlow = false
 					}
 					else {
+						this.hasDefaultBotDirective = true
 						continue
 					}
 				}
@@ -364,6 +370,23 @@ function isFlag(arg: string) {
 	return ALLOWED_RAW_FLAGS.indexOf(arg.toLowerCase()) >= 0 || '$#'.indexOf(arg[0]) >= 0
 }
 
+export type ChangelistFilterResult = {
+	result: 'allow' | 'skip' | 'block',
+	message?: string
+}
+export class ChangelistFilter {
+
+	static async shouldFilter(_info: ChangeInfo, _action: MergeAction, _edgeProperties: EdgeOptions, _logger: ContextualLogger) : Promise<ChangelistFilterResult> {
+		return {result: 'block'}
+	}
+
+	// Validation function returns a tuple of an array each for errors and warnings
+	static async validate(_branches: NodeOptions[], _edge: EdgeProperties, _isPreviewing: boolean, _logger: ContextualLogger) : Promise<[string[],string[]]> {
+		return [[],[]]
+	}
+}
+
+export const changelistFilters = new Map<string, typeof ChangelistFilter>()
 
 /**
 
@@ -436,7 +459,7 @@ export function processOtherBotTargets(
 			continue
 		}
 
-		const target = '!-'.indexOf(arg[0]) < 0 ? arg : arg.substring(1)
+		const target = '!-~'.indexOf(arg[0]) < 0 ? arg : arg.substring(1)
 		const branch = targetBranchGraph.getBranch(target)
 		if (!branch) {
 			if (!targetBranchGraph.config.macros[target.toLowerCase()] &&
@@ -555,6 +578,10 @@ class RequestedIntegrations {
 
 			case '-':
 				this.integrations.push([arg.substring(1), 'skip'])
+				break
+
+			case '~':
+				this.integrations.push([arg.substring(1), 'manual'])
 				break
 
 			case '$':
@@ -685,6 +712,11 @@ function computeTargetsImpl(
 		.filter(([_, mergeMode]) => mergeMode === 'skip')
 		.map(([branchName, _]) => branchGraph.getBranch(branchName)!)
 
+	// handle multiple routes to manual targets
+	const manualTargets: Branch[] = [...requestedMerges]
+		.filter(([_, mergeMode]) => mergeMode === 'manual')
+		.map(([branchName, _]) => branchGraph.getBranch(branchName)!)
+		.filter(Boolean)
 
 	const merges = new Map<Branch, Branch[]>()
 	for (const [initialEdge, furtherEdges] of integrations) {
@@ -713,6 +745,17 @@ function computeTargetsImpl(
 				logger.info(`adding skip of ${skipTarget.name} to onward integrations for ` +
 					`${initialEdge.source.debugName}->${initialEdge.target.debugName} due to ... todo`)
 				furtherEdgeBranches.push(skipTarget)
+			}
+		}
+		for (const manualTarget of manualTargets) {
+			if (furtherEdgeBranches.indexOf(manualTarget) < 0
+				&&
+				[...furtherEdgeBranches, targetBranch]
+					.map(b => b.forcedDownstream)
+					.filter(ds => (ds || []).map(b => branchGraph.getBranch(b)).indexOf(manualTarget) >= 0)
+					.length > 0
+				) {
+				furtherEdgeBranches.push(manualTarget)
 			}
 		}
 		merges.set(targetBranch, furtherEdgeBranches)
@@ -774,7 +817,7 @@ export function computeTargets(
 	const allDownstream = new Set<Branch>()
 
 	for (const [direct, indirectTargets] of merges.entries()) {
-		const mergeMode : MergeMode = targets.get(direct) || 'normal'
+		const mergeMode : MergeMode = targets.get(direct) || (flags.has('manual') ? 'manual' : 'normal')
 		if (mergeMode === 'skip') {
 			continue
 		}

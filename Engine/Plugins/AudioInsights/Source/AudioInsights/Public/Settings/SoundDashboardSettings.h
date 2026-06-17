@@ -110,6 +110,9 @@ struct FSoundDashboardVisibleColumns : public FVisibleColumnsSettings
 	bool bActorLabel = false;
 
 	UPROPERTY(EditAnywhere, config, Category = SoundDashboard)
+	bool bAudioComponentName = false;
+
+	UPROPERTY(EditAnywhere, config, Category = SoundDashboard)
 	bool bCategory = false;
 
 	virtual const FProperty* FindProperty(const FName& PropertyName) const override

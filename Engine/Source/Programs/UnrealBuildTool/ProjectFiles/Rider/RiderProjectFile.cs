@@ -146,21 +146,6 @@ namespace UnrealBuildTool
 			return true;
 		}
 
-		private bool IsPlatformInHostGroup(UnrealTargetPlatform Platform)
-		{
-			IEnumerable<UnrealPlatformGroup> Groups = UEBuildPlatform.GetPlatformGroups(BuildHostPlatform.Current.Platform);
-			foreach (UnrealPlatformGroup Group in Groups)
-			{
-				// Desktop includes Linux, Mac and Windows.
-				if (UEBuildPlatform.IsPlatformInGroup(Platform, Group) && Group != UnrealPlatformGroup.Desktop)
-				{
-					return true;
-				}
-			}
-
-			return false;
-		}
-
 		private void SerializeTarget(FileReference OutputFile, UEBuildTarget BuildTarget, PlatformProjectGeneratorCollection PlatformProjectGenerators, JsonWriterStyle Minimize, bool bBuildByDefault, ILogger Logger)
 		{
 			DirectoryReference.CreateDirectory(OutputFile.Directory);
@@ -604,7 +589,7 @@ namespace UnrealBuildTool
 			}
 		}
 
-		private string GetBuildScript(UnrealTargetPlatform HostPlatform)
+		private static string GetBuildScript(UnrealTargetPlatform HostPlatform)
 		{
 			DirectoryReference BatchFilesDirectory = DirectoryReference.Combine(Unreal.EngineDirectory, "Build", "BatchFiles");
 			string ScriptExtension = HostPlatform.IsInGroup(UnrealPlatformGroup.Windows) ? ".bat" : ".sh";
@@ -757,8 +742,7 @@ namespace UnrealBuildTool
 				ToolchainInfo.bUpdatedCPPMacro = CurrentTarget.Rules.WindowsPlatform.bUpdatedCPPMacro;
 				WindowsCompiler WindowsPlatformCompiler = CurrentTarget.Rules.WindowsPlatform.Compiler;
 				ToolchainInfo.bStrictConformanceMode = WindowsPlatformCompiler.IsMSVC() && CurrentTarget.Rules.WindowsPlatform.bStrictConformanceMode;
-				ToolchainInfo.bStrictPreprocessorConformanceMode =
-					WindowsPlatformCompiler.IsMSVC() && CurrentTarget.Rules.WindowsPlatform.bStrictPreprocessorConformance;
+				ToolchainInfo.bStrictPreprocessorConformanceMode = WindowsPlatformCompiler.IsMSVC();
 				ToolchainInfo.Compiler = WindowsPlatformCompiler.ToString();
 			}
 			else

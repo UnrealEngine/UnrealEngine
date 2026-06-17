@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "LumenSceneLighting.h"
-#include "RendererPrivate.h"
 #include "ScenePrivate.h"
 #include "PipelineStateCache.h"
 #include "ShaderParameterStruct.h"
@@ -12,6 +11,8 @@
 #include "LumenTracingUtils.h"
 #include "ShaderPrintParameters.h"
 #include "LumenRadiosity.h"
+#include "TextureFallbacksRDG.h"
+#include "DeferredShadingRenderer.h"
 
 static TAutoConsoleVariable<int32> CVarLumenSceneLightingForceFullUpdate(
 	TEXT("r.LumenScene.Lighting.ForceLightingUpdate"),
@@ -145,7 +146,6 @@ class FLumenCardCombineLightingCS : public FGlobalShader
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FLumenCardScene, LumenCardScene)
 		SHADER_PARAMETER(float, DiffuseColorBoost)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, AlbedoAtlas)
-		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, OpacityAtlas)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, EmissiveAtlas)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, DirectLightingAtlas)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, IndirectLightingAtlas)
@@ -184,10 +184,9 @@ void Lumen::CombineLumenSceneLighting(
 	PassParameters->LumenCardScene = FrameTemporaries.LumenCardSceneUniformBuffer;
 	PassParameters->DiffuseColorBoost = 1.0f / FMath::Max(View.FinalPostProcessSettings.LumenDiffuseColorBoost, 1.0f);
 	PassParameters->AlbedoAtlas = FrameTemporaries.AlbedoAtlas;
-	PassParameters->OpacityAtlas = FrameTemporaries.OpacityAtlas;
 	PassParameters->EmissiveAtlas = FrameTemporaries.EmissiveAtlas;
 	PassParameters->DirectLightingAtlas = FrameTemporaries.DirectLightingAtlas;
-	PassParameters->IndirectLightingAtlas = FrameTemporaries.IndirectLightingAtlas;
+	PassParameters->IndirectLightingAtlas = OrBlack2DIfNull(GraphBuilder, FrameTemporaries.IndirectLightingAtlas);
 	PassParameters->BilinearClampedSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
 	PassParameters->CardTiles = GraphBuilder.CreateSRV(CardTileUpdateContext.CardTiles);
 	PassParameters->RWFinalLightingAtlas = GraphBuilder.CreateUAV(FrameTemporaries.FinalLightingAtlas);
@@ -237,7 +236,6 @@ void FDeferredShadingSceneRenderer::RenderLumenSceneLighting(
 		TRACE_CPUPROFILER_EVENT_SCOPE(RenderLumenSceneLighting);
 		QUICK_SCOPE_CYCLE_COUNTER(RenderLumenSceneLighting);
 		RDG_EVENT_SCOPE_STAT(GraphBuilder, LumenSceneLighting, "LumenSceneLighting%s", LumenCardRenderer.bPropagateGlobalLightingChange ? TEXT(" PROPAGATE GLOBAL CHANGE!") : TEXT(""));
-		RDG_GPU_STAT_SCOPE(GraphBuilder, LumenSceneLighting);
 
 		const ERDGPassFlags ComputePassFlags = LumenSceneLighting::UseAsyncCompute(ViewFamily) ? ERDGPassFlags::AsyncCompute : ERDGPassFlags::Compute;
 
@@ -246,13 +244,24 @@ void FDeferredShadingSceneRenderer::RenderLumenSceneLighting(
 		if (LumenSceneData.bDebugClearAllCachedState)
 		{
 			AddClearRenderTargetPass(GraphBuilder, FrameTemporaries.DirectLightingAtlas);
-			AddClearRenderTargetPass(GraphBuilder, FrameTemporaries.IndirectLightingAtlas);
-			AddClearRenderTargetPass(GraphBuilder, FrameTemporaries.RadiosityNumFramesAccumulatedAtlas);
+
+			if (FrameTemporaries.IndirectLightingAtlas)
+			{
+				AddClearRenderTargetPass(GraphBuilder, FrameTemporaries.IndirectLightingAtlas);
+			}
+
+			if (FrameTemporaries.RadiosityNumFramesAccumulatedAtlas)
+			{
+				AddClearRenderTargetPass(GraphBuilder, FrameTemporaries.RadiosityNumFramesAccumulatedAtlas);
+			}
+
 			AddClearRenderTargetPass(GraphBuilder, FrameTemporaries.FinalLightingAtlas);
+
 			if (FrameTemporaries.DiffuseLightingAndSecondMomentHistoryAtlas)
 			{
 				AddClearRenderTargetPass(GraphBuilder, FrameTemporaries.DiffuseLightingAndSecondMomentHistoryAtlas);
 			}
+
 			if (FrameTemporaries.NumFramesAccumulatedHistoryAtlas)
 			{
 				AddClearRenderTargetPass(GraphBuilder, FrameTemporaries.NumFramesAccumulatedHistoryAtlas);
@@ -348,6 +357,7 @@ class FBuildPageUpdatePriorityHistogramCS : public FGlobalShader
 	SHADER_USE_PARAMETER_STRUCT(FBuildPageUpdatePriorityHistogramCS, FGlobalShader);
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, RWPriorityHistogram)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FLumenCardScene, LumenCardScene)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, CardPageLastUsedBuffer)
@@ -422,6 +432,7 @@ class FBuildCardsUpdateListCS : public FGlobalShader
 	SHADER_USE_PARAMETER_STRUCT(FBuildCardsUpdateListCS, FGlobalShader);
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, RWDirectLightingCardPageIndexAllocator)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, RWDirectLightingCardPageIndexData)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, RWIndirectLightingCardPageIndexAllocator)
@@ -657,6 +668,7 @@ void Lumen::BuildCardUpdateContext(
 	// Prepare update priority histogram
 	{
 		FBuildPageUpdatePriorityHistogramCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FBuildPageUpdatePriorityHistogramCS::FParameters>();
+		PassParameters->View = Views[0].ViewUniformBuffer;
 		PassParameters->RWPriorityHistogram = PriorityHistogramUAV;
 		PassParameters->LumenCardScene = FrameTemporaries.LumenCardSceneUniformBuffer;
 		PassParameters->CardPageLastUsedBuffer = CardPageLastUsedBufferSRV;
@@ -708,6 +720,7 @@ void Lumen::BuildCardUpdateContext(
 	// Build list of tiles to update in this frame
 	{
 		FBuildCardsUpdateListCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FBuildCardsUpdateListCS::FParameters>();
+		PassParameters->View = Views[0].ViewUniformBuffer;
 		PassParameters->RWDirectLightingCardPageIndexAllocator = DirectCardPageIndexAllocatorUAV;
 		PassParameters->RWDirectLightingCardPageIndexData = GraphBuilder.CreateUAV(DirectLightingCardUpdateContext.CardPageIndexData);
 		PassParameters->RWIndirectLightingCardPageIndexAllocator = IndirectCardPageIndexAllocatorUAV;

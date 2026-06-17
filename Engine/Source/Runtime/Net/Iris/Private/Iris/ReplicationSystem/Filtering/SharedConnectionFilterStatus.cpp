@@ -11,13 +11,13 @@ bool FSharedConnectionFilterStatus::SetFilterStatus(FConnectionHandle Connection
 {
 	if (!ConnectionHandle.IsValid())
 	{
-		UE_LOG(LogIrisFiltering, Error, TEXT("%s"), TEXT("Trying to set filter status for an invalid FConnectionHandle on an FConnectionHandleFilterGroup"));
+		UE_LOGF(LogIrisFiltering, Error, "%ls", TEXT("Trying to set filter status for an invalid FConnectionHandle on an FConnectionHandleFilterGroup"));
 		return false;
 	}
 
 	if (ParentConnectionId != InvalidConnectionId && ConnectionHandle.GetParentConnectionId() != ParentConnectionId)
 	{
-		UE_LOG(LogIrisFiltering, Error, TEXT("FConnectionHandleFilterGroup ignoring SetFilterStatus call due to connection ID mismatch. Expected %u got %u."), ParentConnectionId, ConnectionHandle.GetParentConnectionId());
+		UE_LOGF(LogIrisFiltering, Error, "FConnectionHandleFilterGroup ignoring SetFilterStatus call due to connection ID mismatch. Expected %u got %u.", ParentConnectionId, ConnectionHandle.GetParentConnectionId());
 		return false;
 	}
 
@@ -56,7 +56,7 @@ void FSharedConnectionFilterStatusCollection::SetFilterStatus(FConnectionHandle 
 {
 	if (!ConnectionHandle.IsValid())
 	{
-		UE_LOG(LogIrisFiltering, Error, TEXT("%s"), TEXT("Trying to set filter status for an invalid FConnectionHandle on an FConnectionHandleFilterGroupCollection"));
+		UE_LOGF(LogIrisFiltering, Error, "%ls", TEXT("Trying to set filter status for an invalid FConnectionHandle on an FConnectionHandleFilterGroupCollection"));
 		return;
 	}
 

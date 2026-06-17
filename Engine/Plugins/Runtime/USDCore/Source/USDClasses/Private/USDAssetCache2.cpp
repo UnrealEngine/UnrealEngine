@@ -25,6 +25,8 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(USDAssetCache2)
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
 static bool GOnDemandCachedAssetLoading = true;
 static FAutoConsoleVariableRef COnDemandCachedAssetLoading(
 	TEXT("USD.OnDemandCachedAssetLoading"),
@@ -265,7 +267,7 @@ namespace UE::AssetCache::Private
 
 		// Collect sub-objects depending on input object including nested objects
 		TArray<UObject*> SubObjectsArray;
-		GetObjectsWithOuter(Object, SubObjectsArray, /*bIncludeNestedObjects = */ true);
+		GetObjectsWithOuter(Object, SubObjectsArray, EGetObjectsFlags::IncludeNestedObjects);
 		TSet<UObject*> AllowedSubObjectsSet(SubObjectsArray);
 
 		// Keep track of which subobjects are actually referenced by our UObject tree.
@@ -415,7 +417,7 @@ namespace UE::AssetCache::Private
 		auto RemoveDefaultDependencies = [](UObject* InObject)
 		{
 			TArray<UObject*> ObjectsWithOuter;
-			GetObjectsWithOuter(InObject, ObjectsWithOuter, /*bIncludeNestedObjects = */ true);
+			GetObjectsWithOuter(InObject, ObjectsWithOuter, EGetObjectsFlags::IncludeNestedObjects);
 
 			for (UObject* ObjectWithOuter : ObjectsWithOuter)
 			{
@@ -488,13 +490,13 @@ namespace UE::AssetCache::Private
 				if (NewOuter != SubObject->GetOuter())
 				{
 					const TCHAR* NewName = nullptr;
-					SubObject->Rename(NewName, NewOuter, REN_NonTransactional | REN_DontCreateRedirectors);
+					SubObject->Rename(NewName, NewOuter, REN_NonTransactional | REN_DontCreateRedirectors | REN_AllowPackageLinkerMismatch);
 				}
 
 				UObject* NoNewOuter = nullptr;
 				if (SubObjectName != SubObject->GetName() && SubObject->Rename(*SubObjectName, NoNewOuter, REN_Test))
 				{
-					SubObject->Rename(*SubObjectName, NoNewOuter, REN_NonTransactional | REN_DontCreateRedirectors);
+					SubObject->Rename(*SubObjectName, NoNewOuter, REN_NonTransactional | REN_DontCreateRedirectors | REN_AllowPackageLinkerMismatch);
 				}
 			}
 		}
@@ -574,12 +576,12 @@ void UUsdAssetCache2::FCachedAssetInfo::Serialize(FArchive& Ar, UObject* Owner)
 		ensure(SavedAssetInfoVersion <= GCurrentAssetInfoVersion);
 	}
 
-	UE_LOG(
+	UE_LOGF(
 		LogUsd,
 		Verbose,
-		TEXT("Serializing Asset Info '%s' (%s) with version %d, storage type: %d, disk bytes: %d, memory bytes: %d, bulkdata size: %d, saving? %d, "
+		"Serializing Asset Info '%ls' (%ls) with version %d, storage type: %d, disk bytes: %lld, memory bytes: %lld, bulkdata size: %lld, saving? %d, "
 			 "persistent? %d, "
-			 "transacting? %d, duplicating? %d, cooking? %d"),
+			 "transacting? %d, duplicating? %d, cooking? %d",
 		*AssetName,
 		*Hash,
 		SavedAssetInfoVersion,
@@ -649,7 +651,7 @@ void UUsdAssetCache2::CacheAsset(const FString& Hash, UObject* Asset, const UObj
 {
 	if (!Asset)
 	{
-		UE_LOG(LogUsd, Warning, TEXT("Attempted to add a null asset to USD Asset Cache with hash '%s'!"), *Hash);
+		UE_LOGF(LogUsd, Warning, "Attempted to add a null asset to USD Asset Cache with hash '%ls'!", *Hash);
 		return;
 	}
 
@@ -662,10 +664,10 @@ void UUsdAssetCache2::CacheAsset(const FString& Hash, UObject* Asset, const UObj
 		{
 			if (FoundInfo->Hash != Hash)
 			{
-				UE_LOG(
+				UE_LOGF(
 					LogUsd,
 					Warning,
-					TEXT("Attempted to store asset '%s' more than once into the USD Asset Cache '%s'! (old hash: '%s', new hash: '%s')"),
+					"Attempted to store asset '%ls' more than once into the USD Asset Cache '%ls'! (old hash: '%ls', new hash: '%ls')",
 					*Asset->GetPathName(),
 					*GetPathName(),
 					*FoundInfo->Hash,
@@ -682,10 +684,10 @@ void UUsdAssetCache2::CacheAsset(const FString& Hash, UObject* Asset, const UObj
 	{
 		if (Asset == ExistingAsset)
 		{
-			UE_LOG(
+			UE_LOGF(
 				LogUsd,
 				Verbose,
-				TEXT("Recaching asset '%s' with hash '%s' into the USD Asset Cache '%s'"),
+				"Recaching asset '%ls' with hash '%ls' into the USD Asset Cache '%ls'",
 				*Asset->GetPathName(),
 				*Hash,
 				*GetPathName()
@@ -707,10 +709,10 @@ void UUsdAssetCache2::CacheAsset(const FString& Hash, UObject* Asset, const UObj
 				if (UObject* OldAsset = RemoveAsset(Hash))
 				{
 					bRemoved = true;
-					UE_LOG(
+					UE_LOGF(
 						LogUsd,
 						Log,
-						TEXT("Overwriting asset '%s' with '%s' (for hash '%s') in the USD Asset Cache '%s'"),
+						"Overwriting asset '%ls' with '%ls' (for hash '%ls') in the USD Asset Cache '%ls'",
 						*OldAsset->GetPathName(),
 						*Asset->GetPathName(),
 						*Hash,
@@ -721,11 +723,11 @@ void UUsdAssetCache2::CacheAsset(const FString& Hash, UObject* Asset, const UObj
 
 			if (!bRemoved)
 			{
-				UE_LOG(
+				UE_LOGF(
 					LogUsd,
 					Error,
-					TEXT("Irrecoverable hash collision! Asset '%s' cannot be cached into USD Asset Cache '%s' as the existing asset '%s' with the "
-						 "same hash '%s' could not be discarded!"),
+					"Irrecoverable hash collision! Asset '%ls' cannot be cached into USD Asset Cache '%ls' as the existing asset '%ls' with the "
+						 "same hash '%ls' could not be discarded!",
 					*Asset->GetPathName(),
 					*GetPathName(),
 					*ExistingAsset->GetPathName(),
@@ -736,7 +738,7 @@ void UUsdAssetCache2::CacheAsset(const FString& Hash, UObject* Asset, const UObj
 		}
 	}
 
-	UE_LOG(LogUsd, Verbose, TEXT("Caching asset '%s' with hash '%s' into the USD Asset Cache '%s'"), *Asset->GetPathName(), *Hash, *GetPathName());
+	UE_LOGF(LogUsd, Verbose, "Caching asset '%ls' with hash '%ls' into the USD Asset Cache '%ls'", *Asset->GetPathName(), *Hash, *GetPathName());
 
 	Modify();
 
@@ -752,7 +754,7 @@ void UUsdAssetCache2::CacheAsset(const FString& Hash, UObject* Asset, const UObj
 	{
 		UObject* NewOuter = this;
 		const FName NewName = MakeUniqueObjectName(NewOuter, Asset->GetClass(), Asset->GetFName());
-		Asset->Rename(*NewName.ToString(), NewOuter, REN_DontCreateRedirectors | REN_NonTransactional);
+		Asset->Rename(*NewName.ToString(), NewOuter, REN_DontCreateRedirectors | REN_NonTransactional | REN_AllowPackageLinkerMismatch);
 	}
 
 	FCachedAssetInfo NewInfo;
@@ -855,10 +857,10 @@ UObject* UUsdAssetCache2::GetCachedAsset(const FString& Hash)
 		FReadScopeLock Lock{RWLock};
 		FoundAsset = AssetStorage.FindRef(Hash);
 	}
-	UE_LOG(
+	UE_LOGF(
 		LogUsd,
 		Verbose,
-		TEXT("Fetching cached asset with hash '%s' for cache '%s'. Loaded in AssetStorage? %d. Size of LRU cache: %d, Pending persistent assets: %d"),
+		"Fetching cached asset with hash '%ls' for cache '%ls'. Loaded in AssetStorage? %d. Size of LRU cache: %d, Pending persistent assets: %d",
 		*Hash,
 		*GetPathName(),
 		FoundAsset != nullptr,
@@ -879,7 +881,7 @@ UObject* UUsdAssetCache2::GetCachedAsset(const FString& Hash)
 		FoundAssetPath = PendingPersistentStorage.Find(Hash);
 		if (!FoundAssetPath)
 		{
-			UE_LOG(LogUsd, Verbose, TEXT("Full cache miss: We do not know about any assets with hash '%s' in cache '%s'"), *Hash, *GetPathName());
+			UE_LOGF(LogUsd, Verbose, "Full cache miss: We do not know about any assets with hash '%ls' in cache '%ls'", *Hash, *GetPathName());
 			return nullptr;
 		}
 	}
@@ -895,10 +897,10 @@ UObject* UUsdAssetCache2::GetCachedAsset(const FString& Hash)
 		UClass* FoundClass = UE::AssetCache::Private::FindClass(*ClassNameString);
 		if (!FoundClass)
 		{
-			UE_LOG(
+			UE_LOGF(
 				LogUsd,
 				Warning,
-				TEXT("Failed to find object class '%s' when deserializing asset '%s' with hash '%s'"),
+				"Failed to find object class '%ls' when deserializing asset '%ls' with hash '%ls'",
 				*ClassNameString,
 				*ObjectInfo->AssetName,
 				*ObjectInfo->Hash
@@ -924,10 +926,10 @@ UObject* UUsdAssetCache2::GetCachedAsset(const FString& Hash)
 		UE::AssetCache::Private::DeserializeObjectAndSubObjects(NewAsset, BulkDataCopy);
 		ensure(NewAsset);
 
-		UE_LOG(
+		UE_LOGF(
 			LogUsd,
 			Log,
-			TEXT("Deserialized asset at '%s' (%s, hash '%s', storage %d) from bulkdata (%.3f MB)"),
+			"Deserialized asset at '%ls' (%ls, hash '%ls', storage %d) from bulkdata (%.3f MB)",
 			*ObjectInfo->AssetName,
 			NewAsset ? *NewAsset->GetPathName() : TEXT("nullptr"),
 			*ObjectInfo->Hash,
@@ -962,7 +964,7 @@ UObject* UUsdAssetCache2::GetCachedAsset(const FString& Hash)
 		}
 		else
 		{
-			UE_LOG(LogUsd, Warning, TEXT("Failed to find info about asset '%s' when deserializing on-demand"), *AssetPath.ToString());
+			UE_LOGF(LogUsd, Warning, "Failed to find info about asset '%ls' when deserializing on-demand", *AssetPath.ToString());
 		}
 	};
 	{
@@ -971,10 +973,10 @@ UObject* UUsdAssetCache2::GetCachedAsset(const FString& Hash)
 	}
 
 	ensure(AssetsToLoad.Num() > 0);
-	UE_LOG(
+	UE_LOGF(
 		LogUsd,
 		Verbose,
-		TEXT("Partial cache miss: Will attempt to load %d assets from bulk data of cache '%s'"),
+		"Partial cache miss: Will attempt to load %d assets from bulk data of cache '%ls'",
 		AssetsToLoad.Num(),
 		*GetPathName()
 	);
@@ -1039,7 +1041,7 @@ bool UUsdAssetCache2::RemoveAssetReference(const UObject* Asset, const UObject* 
 			const int32 NumRemoved = Info->Referencers.Remove(FObjectKey{Referencer});
 			if (NumRemoved > 0)
 			{
-				UE_LOG(LogUsd, Verbose, TEXT("Removed referencer '%s' from asset '%s'"), *Referencer->GetPathName(), *Asset->GetPathName());
+				UE_LOGF(LogUsd, Verbose, "Removed referencer '%ls' from asset '%ls'", *Referencer->GetPathName(), *Asset->GetPathName());
 
 				bRemovedSomething = true;
 			}
@@ -1051,7 +1053,7 @@ bool UUsdAssetCache2::RemoveAssetReference(const UObject* Asset, const UObject* 
 
 			if (NumRemoved > 0)
 			{
-				UE_LOG(LogUsd, Verbose, TEXT("Removed all '%d' referencers for asset '%s'"), NumRemoved, *Asset->GetPathName());
+				UE_LOGF(LogUsd, Verbose, "Removed all '%d' referencers for asset '%ls'", NumRemoved, *Asset->GetPathName());
 
 				bRemovedSomething = true;
 			}
@@ -1348,11 +1350,11 @@ void UUsdAssetCache2::RefreshStorage()
 			Info.CurrentStorageType = ECacheStorageType::Unreferenced;
 		}
 
-		UE_LOG(
+		UE_LOGF(
 			LogUsd,
 			Verbose,
-			TEXT("Asset '%s' (class %s, hash '%s', size %.3f MB on memory, %.3f MB on disk) fits in persistent? %d, fits in unreferenced? %d, "
-				 "referencer count %d, dependency count %d. Target storage: %d"),
+			"Asset '%ls' (class %ls, hash '%ls', size %.3f MB on memory, %.3f MB on disk) fits in persistent? %d, fits in unreferenced? %d, "
+				 "referencer count %d, dependency count %d. Target storage: %d",
 			*AssetPathStr,
 			*AssetClassNameStr,
 			*Info.Hash,
@@ -1404,10 +1406,10 @@ void UUsdAssetCache2::RefreshStorage()
 				}
 
 				UnreferencedAssetsSumBytes += Info.SizeOnMemoryInBytes;
-				UE_LOG(
+				UE_LOGF(
 					LogUsd,
 					Verbose,
-					TEXT("Updated unreferenced sum to %.3f out of max %u MB"),
+					"Updated unreferenced sum to %.3f out of max %llu MB",
 					UnreferencedAssetsSumBytes / 1000000.0,
 					MaxUnreferencedTransientBytes / 1000000
 				);
@@ -1427,10 +1429,10 @@ void UUsdAssetCache2::RefreshStorage()
 				}
 
 				PersistentAssetSumBytes += Info.SizeOnDiskInBytes;
-				UE_LOG(
+				UE_LOGF(
 					LogUsd,
 					Verbose,
-					TEXT("Updated persistent sum to %.3f out of max %u MB"),
+					"Updated persistent sum to %.3f out of max %llu MB",
 					PersistentAssetSumBytes / 1000000.0,
 					MaxPersistentBytes / 1000000
 				);
@@ -1468,10 +1470,10 @@ void UUsdAssetCache2::RefreshStorage()
 
 			if (Info.CurrentStorageType == ECacheStorageType::None)
 			{
-				UE_LOG(
+				UE_LOGF(
 					LogUsd,
 					Verbose,
-					TEXT("Evicting asset '%s' (hash '%s') from the cache '%s'"),
+					"Evicting asset '%ls' (hash '%ls') from the cache '%ls'",
 					*AssetPath.ToString(),
 					*Info.Hash,
 					*GetPathName()
@@ -1512,11 +1514,11 @@ void UUsdAssetCache2::RefreshStorage()
 
 	double ElapsedSeconds = FPlatformTime::ToSeconds64(FPlatformTime::Cycles64() - StartTime);
 
-	UE_LOG(
+	UE_LOGF(
 		LogUsd,
 		Log,
-		TEXT("Finished asset cache '%s' storage refresh in %.3f seconds: %.3f out of max %u MB of unreferenced assets, %.3f out of max %u MB of "
-			 "persistent assets"),
+		"Finished asset cache '%ls' storage refresh in %.3f seconds: %.3f out of max %llu MB of unreferenced assets, %.3f out of max %llu MB of "
+			 "persistent assets",
 		*GetName(),
 		ElapsedSeconds,
 		UnreferencedAssetsSumBytes / 1000000.0,
@@ -1590,7 +1592,7 @@ bool UUsdAssetCache2::TryUnloadAsset(FCachedAssetInfo& InOutInfo)
 
 			const TCHAR* NewName = nullptr;
 			UObject* NewOuter = GetTransientPackage();
-			Asset->Rename(NewName, NewOuter, REN_DontCreateRedirectors | REN_NonTransactional);
+			Asset->Rename(NewName, NewOuter, REN_DontCreateRedirectors | REN_NonTransactional | REN_AllowPackageLinkerMismatch);
 		}
 
 		return InOutInfo.BulkData.UnloadBulkData();
@@ -1615,7 +1617,7 @@ bool UUsdAssetCache2::AddAssetReferenceInternal(const UObject* Asset, const UObj
 	{
 		Info->Referencers.Add(FObjectKey{Referencer});
 
-		UE_LOG(LogUsd, Verbose, TEXT("Added referencer '%s' for asset '%s'"), *Referencer->GetPathName(), *Asset->GetPathName());
+		UE_LOGF(LogUsd, Verbose, "Added referencer '%ls' for asset '%ls'", *Referencer->GetPathName(), *Asset->GetPathName());
 		return true;
 	}
 
@@ -1692,10 +1694,10 @@ void UUsdAssetCache2::Serialize(FArchive& Ar)
 			int32 NumInfos = Ar.IsPersistent() ? PersistentAssetsWithInfo.Num() : LRUCache.Num();
 			Ar << NumInfos;
 
-			UE_LOG(
+			UE_LOGF(
 				LogUsd,
 				Verbose,
-				TEXT("Serializing USD Asset Cache '%s' with %d asset infos. Persistent? %d, transacting? %d, duplicating? %d, cooking? %d"),
+				"Serializing USD Asset Cache '%ls' with %d asset infos. Persistent? %d, transacting? %d, duplicating? %d, cooking? %d",
 				*GetPathName(),
 				NumInfos,
 				Ar.IsPersistent(),
@@ -1713,10 +1715,10 @@ void UUsdAssetCache2::Serialize(FArchive& Ar)
 
 				if (Ar.IsPersistent() && Info.CurrentStorageType != ECacheStorageType::Persistent)
 				{
-					UE_LOG(
+					UE_LOGF(
 						LogUsd,
 						Verbose,
-						TEXT("Skipping serialization of info on asset '%s' (%s) as it will not be persisted"),
+						"Skipping serialization of info on asset '%ls' (%ls) as it will not be persisted",
 						*Info.AssetName,
 						*Info.Hash
 					);
@@ -1755,10 +1757,10 @@ void UUsdAssetCache2::Serialize(FArchive& Ar)
 						Info.SizeOnDiskInBytes = Buffer.Num();
 						ensure(Info.SizeOnDiskInBytes > 0);
 
-						UE_LOG(
+						UE_LOGF(
 							LogUsd,
 							Verbose,
-							TEXT("Serializing asset '%s' (%s) to %d bulk data bytes"),
+							"Serializing asset '%ls' (%ls) to %lld bulk data bytes",
 							*Info.AssetName,
 							*Info.Hash,
 							Info.SizeOnDiskInBytes
@@ -1803,7 +1805,7 @@ void UUsdAssetCache2::Serialize(FArchive& Ar)
 			TArray<FSoftObjectPath> AssetPaths;
 			AssetPaths.Reserve(NumInfos);
 
-			UE_LOG(LogUsd, Verbose, TEXT("Deserializing USD Asset Cache '%s' with %d asset infos"), *GetPathName(), NumInfos);
+			UE_LOGF(LogUsd, Verbose, "Deserializing USD Asset Cache '%ls' with %d asset infos", *GetPathName(), NumInfos);
 
 			for (int32 Index = 0; Index < NumInfos; ++Index)
 			{
@@ -1849,3 +1851,5 @@ FUsdScopedAssetCacheReferencer::~FUsdScopedAssetCacheReferencer()
 		ValidCache->CurrentScopedReferencer = nullptr;
 	}
 }
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS

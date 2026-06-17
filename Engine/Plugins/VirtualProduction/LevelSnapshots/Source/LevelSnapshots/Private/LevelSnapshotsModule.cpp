@@ -48,7 +48,7 @@ UE::LevelSnapshots::Private::FLevelSnapshotsModule& UE::LevelSnapshots::Private:
 {
 	static UE::LevelSnapshots::Private::FLevelSnapshotsModule& ModuleInstance = *[]() -> UE::LevelSnapshots::Private::FLevelSnapshotsModule*
 	{
-		UE_CLOG(!FModuleManager::Get().IsModuleLoaded("LevelSnapshots"), LogLevelSnapshots, Fatal, TEXT("You called GetInternalModuleInstance before the module was initialised."));
+		UE_CLOGF(!FModuleManager::Get().IsModuleLoaded("LevelSnapshots"), LogLevelSnapshots, Fatal, "You called GetInternalModuleInstance before the module was initialised.");
 		return &FModuleManager::GetModuleChecked<FLevelSnapshotsModule>("LevelSnapshots");
 	}();
 	return ModuleInstance;
@@ -68,7 +68,7 @@ void UE::LevelSnapshots::Private::FLevelSnapshotsModule::StartupModule()
 	
 	// Add support for engine features that require specialized case handling.
 	// Since we may depend on dynamic class look-ups (e.g. FPCGRestoration), this is done in OnPostEngineInit.
-	FCoreDelegates::OnPostEngineInit.AddLambda([this]()
+	FCoreDelegates::GetOnPostEngineInit().AddLambda([this]()
 	{
 		EngineTypesRestorationFence::RegisterSpecialEngineTypeSupport(*this);
 	});

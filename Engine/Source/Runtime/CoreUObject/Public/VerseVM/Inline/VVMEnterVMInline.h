@@ -5,12 +5,15 @@
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
 #include "Misc/ScopeExit.h"
+#include "UObject/GarbageCollection.h"
+#include "UObject/UObjectThreadContext.h"
 #include "VerseVM/VVMBytecodesAndCaptures.h"
 #include "VerseVM/VVMContentScope.h"
 #include "VerseVM/VVMContext.h"
 #include "VerseVM/VVMFailureContext.h"
+#include "VerseVM/VVMFloatStateSaveRestore.h"
 #include "VerseVM/VVMFrame.h"
-#include "VerseVM/VVMSamplingProfiler.h"
+#include "VerseVM/VVMLog.h"
 #include "VerseVM/VVMTask.h"
 
 namespace Verse
@@ -23,6 +26,16 @@ template <typename TFunctor>
 void FRunningContext::EnterVM_Internal(EEnterVMMode Mode, TFunctor F)
 {
 	AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
+
+	// TODO(SOL-8993): Concurrent GC incorrectly garbage collects memory that is
+	// in the AutoRTFM write log. Until this is fixed, we depend on the
+	// "FrankenGC" being enabled, which guarantees that GC only happens when
+	// there are no transactions in-flight.
+	V_DIE_UNLESS(UE::GC::IsFrankenGCEnabled());
+
+	// As we enter the VM we need to ensure that we are running in the correct floating-point state for the
+	// VM's operations.
+	FFloatStateSaveRestoreGuard Guard;
 
 	FContextImpl* Impl = GetImpl();
 
@@ -49,12 +62,11 @@ void FRunningContext::EnterVM_Internal(EEnterVMMode Mode, TFunctor F)
 	const bool bTopLevel = Impl->_NativeFrame == nullptr;
 	if (bTopLevel)
 	{
+		// Verse bytecode and AutoRTFM transactions must run on the game thread.
+		// Checking for the async loading thread catches times where the game thread helps with loading work.
+		ensure(IsInGameThread() && (!IsInAsyncLoadingThread() || FUObjectThreadContext::Get().IsRoutingPostLoad));
+
 		Impl->StartComputationWatchdog();
-		if (FSamplingProfiler* Sampler = GetRunningSamplingProfiler())
-		{
-			Sampler->SetMutatorContext(this);
-			Sampler->Start();
-		}
 	}
 
 	auto SetupAndRun = [&]() {
@@ -70,7 +82,14 @@ void FRunningContext::EnterVM_Internal(EEnterVMMode Mode, TFunctor F)
 			// (However, it's valid for the interpreter to just stay in this task and never BeginTask,
 			// if we're just running non-task-y code that never uses spawn/sync/race/etc.)
 			VTask* Task = &VTask::New(*this, &StopInterpreterSentry, VFrame::GlobalEmptyFrame.Get(), /*YieldTask*/ nullptr, /*Parent*/ nullptr);
-			VFailureContext* FailureContext = &VFailureContext::New(*this, Task, nullptr, *VFrame::GlobalEmptyFrame.Get(), VValue(), &StopInterpreterSentry);
+			VFailureContext* FailureContext = &VFailureContext::New(
+				*this,
+				Task,
+				/*Parent*/ nullptr,
+				*VFrame::GlobalEmptyFrame.Get(),
+				/*IncomingEffectToken*/ {},
+				/*BatchedRefs*/ nullptr,
+				&StopInterpreterSentry);
 			FNativeFrame NewNativeFrame{
 				.FailureContext = FailureContext,
 				.Task = Task,
@@ -84,7 +103,14 @@ void FRunningContext::EnterVM_Internal(EEnterVMMode Mode, TFunctor F)
 		else if (Mode == EEnterVMMode::NewTransaction)
 		{
 			const FNativeFrame* NativeFrame = GetImpl()->NativeFrame();
-			VFailureContext* NewFailureContext = &VFailureContext::New(*this, NativeFrame->Task, NativeFrame->FailureContext, *VFrame::GlobalEmptyFrame.Get(), VValue(), &StopInterpreterSentry);
+			VFailureContext* NewFailureContext = &VFailureContext::New(
+				*this,
+				NativeFrame->Task,
+				NativeFrame->FailureContext,
+				*VFrame::GlobalEmptyFrame.Get(),
+				/*IncomingEffectToken*/ {},
+				/*BatchedRefs*/ nullptr,
+				&StopInterpreterSentry);
 			TGuardValue<VFailureContext*> FailureContextGuard(Impl->_NativeFrame->FailureContext, NewFailureContext);
 
 			Impl->_NativeFrame->Start(*this);
@@ -103,7 +129,7 @@ void FRunningContext::EnterVM_Internal(EEnterVMMode Mode, TFunctor F)
 	}
 	else
 	{
-		// `NativeContext.Start` calls `AutoRTFM::ForTheRuntime::StartTransaction()`
+		// `NativeContext.Start` calls `AutoRTFM::StartTransaction()`
 		// which can't start a new transaction stack, so we need to make one first.
 		AutoRTFM::TransactThenOpen([&] { SetupAndRun(); });
 	}
@@ -111,11 +137,6 @@ void FRunningContext::EnterVM_Internal(EEnterVMMode Mode, TFunctor F)
 	if (bTopLevel)
 	{
 		Impl->PauseComputationWatchdog();
-		if (FSamplingProfiler* Sampler = GetRunningSamplingProfiler())
-		{
-			Sampler->Pause();
-			Sampler->SetMutatorContext(nullptr);
-		}
 	}
 }
 

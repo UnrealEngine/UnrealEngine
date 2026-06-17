@@ -95,10 +95,9 @@ private:
 
 	TWeakObjectPtr<UCustomizableObjectNodeObject> BaseObjectNode;
 	TArray< TSharedPtr<FString> > GroupNodeComboOptions;
-	IDetailLayoutBuilder* DetailBuilderPtr = nullptr;
 
 	TArray< TSharedPtr<FString> > ParentComboOptions;
-	TArray< class UCustomizableObjectNodeMaterial* > ParentOptionNode;
+	TArray< class UCONodeSkeletalMeshSection* > ParentOptionNode;
 
 	void OnGroupNodeComboBoxSelectionChanged(TSharedPtr<FString> Selection, ESelectInfo::Type SelectInfo, TSharedRef<IPropertyHandle> ParentProperty);
 	

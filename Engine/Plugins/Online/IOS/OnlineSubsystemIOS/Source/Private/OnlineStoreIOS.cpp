@@ -3,6 +3,7 @@
 #if UE_WITH_STORE_KIT
 
 #include "OnlineStoreIOS.h"
+#include "Apple/AppleStringUtils.h"
 #include "Internationalization/Internationalization.h"
 #include "Internationalization/Culture.h"
 #include "Internationalization/FastDecimalFormat.h"
@@ -14,6 +15,11 @@
 #include "OnlineSubsystemIOS-Swift.h"
 #include "StoreKitSwiftInterop.h"
 #include "IOSAppDelegate.h"
+#include "IOS/IOSAsyncTask.h"
+
+#if !PLATFORM_TVOS && !PLATFORM_VISIONOS
+#include "MarketplaceKit.h"
+#endif
 
 @interface FSKProductsRequestHelper : SKProductsRequest
 {
@@ -251,7 +257,7 @@ void FOnlineStoreIOS::OnProductsRequestResponse(SKProductsResponse* Response, co
                 AddOffer(NewProductOffer);
                 OfferIds.Add(NewProductOffer.Offer->OfferId);
                 
-                UE_LOG_ONLINE_STOREV2(Log, TEXT("Product Identifier: %s, Name: %s, Desc: %s, Long Desc: %s, Price: %s IntPrice: %d"),
+                UE_LOG_ONLINE_STOREV2(Log, TEXT("Product Identifier: %s, Name: %s, Desc: %s, Long Desc: %s, Price: %s IntPrice: %lld"),
                     *NewProductOffer.Offer->OfferId,
                     *NewProductOffer.Offer->Title.ToString(),
                     *NewProductOffer.Offer->Description.ToString(),
@@ -317,6 +323,33 @@ SKProduct* FOnlineStoreIOS::GetSKProductByOfferId(const FUniqueOfferId& OfferId)
 	}
 	
 	return nil;
+}
+
+void FOnlineStoreIOS::QueryStoreCountry()
+{
+	TWeakPtr<FOnlineStoreIOS> WeakThis = AsWeak();
+	[StoreKit2 getCountry: ^ (NSString* _Nonnull Country)
+	{
+		if (TSharedPtr<FOnlineStoreIOS> SharedThis = WeakThis.Pin())
+		{
+			const FString CountryString(Country);
+			SharedThis->StoreCountry = CountryString;
+			SharedThis->bIsStoreCountryInitialized.Store(true);
+			
+			UE_LOG_ONLINE_STOREV2(Verbose, TEXT("Obtained store country: %s"), *CountryString);
+		}
+	}];
+}
+
+FString FOnlineStoreIOS::GetStoreCountry() const
+{
+	if (bIsStoreCountryInitialized.Load())
+	{
+		return StoreCountry;
+	}
+	
+	UE_LOG_ONLINE_STOREV2(Warning, TEXT("Attempting to get store country before it is initialized!"));
+	return "";
 }
 
 #if !UE_BUILD_SHIPPING

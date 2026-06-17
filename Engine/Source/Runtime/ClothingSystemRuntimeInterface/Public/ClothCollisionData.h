@@ -28,7 +28,7 @@ struct FClothCollisionData
 
 	bool IsEmpty() const
 	{
-		return Spheres.IsEmpty() && SphereConnections.IsEmpty() && Convexes.IsEmpty() && Boxes.IsEmpty();
+		return Spheres.IsEmpty() && SphereConnections.IsEmpty() && Convexes.IsEmpty() && Boxes.IsEmpty() && ExtrudedTaperedCapsules.IsEmpty();;
 	}
 
 	// Sphere data
@@ -46,6 +46,10 @@ struct FClothCollisionData
 	// Box data
 	UPROPERTY(EditAnywhere, Category = Collision)
 	TArray<FClothCollisionPrim_Box> Boxes;
+
+	// Extruded tapered capsule data
+	UPROPERTY(EditAnywhere, Category = Collision)
+	TArray<FClothCollisionPrim_ExtrudedTaperedCapsule> ExtrudedTaperedCapsules;
 };
 
 #undef UE_API

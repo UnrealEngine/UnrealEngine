@@ -36,6 +36,8 @@ namespace UE::Mutable::Private
                                      const uint8* BaseData,
                                      uint8* pDestData);
 
+    MUTABLERUNTIME_API extern uint64 GetBeginTokenIterativeDecodeRLE_L(const uint8* Src, int32 NumRows);
+    MUTABLERUNTIME_API extern void IterativeDecodeRLE_L(uint8* Dest, const uint8* Src, uint64& InOutDecodeToken, int32 NumElems);
     //---------------------------------------------------------------------------------------------
     //! This RLE format compresses the data per row. At the beginning of the data there are the row
     //! offsets for direct access.

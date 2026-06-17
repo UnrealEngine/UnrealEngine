@@ -23,7 +23,7 @@ void UPropertyAnimatorCorePropertyPreset::OnPresetApplied(UPropertyAnimatorCoreB
 {
 	if (PropertyPresets.IsEmpty())
 	{
-		UE_LOG(LogPropertyAnimatorCore, Log, TEXT("Preset %s applied on %s animator with %i properties"), *GetPresetName().ToString(), *InAnimator->GetAnimatorMetadata()->Name.ToString(), InProperties.Num())
+		UE_LOGF(LogPropertyAnimatorCore, Log, "Preset %ls applied on %ls animator with %i properties", *GetPresetName().ToString(), *InAnimator->GetAnimatorMetadata()->Name.ToString(), InProperties.Num())
 		return;
 	}
 	
@@ -57,11 +57,11 @@ void UPropertyAnimatorCorePropertyPreset::OnPresetApplied(UPropertyAnimatorCoreB
 			{
 				if (Context->ImportPreset(this, PropertyPreset.Value))
 				{
-					UE_LOG(LogPropertyAnimatorCore, Log, TEXT("Successfully imported preset %s on %s animator for property %s"), *GetPresetName().ToString(), *InAnimator->GetAnimatorMetadata()->Name.ToString(), *Property.GetPropertyDisplayName())
+					UE_LOGF(LogPropertyAnimatorCore, Log, "Successfully imported preset %ls on %ls animator for property %ls", *GetPresetName().ToString(), *InAnimator->GetAnimatorMetadata()->Name.ToString(), *Property.GetPropertyDisplayName())
 				}
 				else
 				{
-					UE_LOG(LogPropertyAnimatorCore, Warning, TEXT("Failed to import preset %s on %s animator for property %s"), *GetPresetName().ToString(), *InAnimator->GetAnimatorMetadata()->Name.ToString(), *Property.GetPropertyDisplayName())
+					UE_LOGF(LogPropertyAnimatorCore, Warning, "Failed to import preset %ls on %ls animator for property %ls", *GetPresetName().ToString(), *InAnimator->GetAnimatorMetadata()->Name.ToString(), *Property.GetPropertyDisplayName())
 				}
 			}
 		}

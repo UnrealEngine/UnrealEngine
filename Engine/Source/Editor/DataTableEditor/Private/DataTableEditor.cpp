@@ -6,6 +6,7 @@
 #include "Containers/Map.h"
 #include "CoreGlobals.h"
 #include "DataTableEditorModule.h"
+#include "DataTableEditorSettings.h"
 #include "DataTableUtils.h"
 #include "DetailsViewArgs.h"
 #include "Dom/JsonObject.h"
@@ -50,6 +51,7 @@
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 #include "Serialization/JsonWriter.h"
+#include "SheetSerialization.h"
 #include "SlotBase.h"
 #include "SourceCodeNavigation.h"
 #include "Styling/AppStyle.h"
@@ -62,6 +64,7 @@
 #include "UObject/Class.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/ObjectPtr.h"
+#include "UObject/OverriddenPropertySet.h"
 #include "UObject/PropertyPortFlags.h"
 #include "UObject/TopLevelAssetPath.h"
 #include "UObject/UObjectBaseUtility.h"
@@ -414,6 +417,52 @@ void FDataTableEditor::OnDuplicateClicked()
 	}
 }
 
+void FDataTableEditor::OnCopySheetClicked()
+{
+	UDataTable* TablePtr = Cast<UDataTable>(GetEditingObject());
+	if (!TablePtr)
+	{
+		return;
+	}
+
+	TArray<FDataTableRowData> Rows;
+	for (const TTuple<FName, unsigned char*>& RowMap : TablePtr->GetRowMap())
+	{
+		Rows.Emplace(RowMap.Key, RowMap.Value);
+	}
+
+	const FString ClipboardValue = USheetSerializationSubSystem::Get()->ExportForSheet(Rows, TablePtr, true);
+	FPlatformApplicationMisc::ClipboardCopy(*ClipboardValue);
+}
+
+void FDataTableEditor::OnPasteSheetClicked()
+{
+	UDataTable* TablePtr = Cast<UDataTable>(GetEditingObject());
+	if (!TablePtr)
+	{
+		return;
+	}
+
+	FString ClipboardValue;
+	FPlatformApplicationMisc::ClipboardPaste(ClipboardValue);
+	ClipboardValue.TrimEndInline();
+
+	const FScopedTransaction Transaction(LOCTEXT("PasteSheetOverTable", "Paste Spreadsheet Over Data Table"));
+	TablePtr->Modify();
+
+	FDataTableEditorUtils::BroadcastPreChange(TablePtr, FDataTableEditorUtils::EDataTableChangeInfo::RowList);
+
+	if (!USheetSerializationSubSystem::Get()->ImportFromSheet(ClipboardValue, TablePtr, GWarn))
+	{
+		FNotificationInfo Info(LOCTEXT("FailedPasteSheet", "Failed to paste rows from sheet"));
+		FSlateNotificationManager::Get().AddNotification(Info);
+	}
+
+	TablePtr->HandleDataTableChanged(NAME_None);
+	TablePtr->MarkPackageDirty();
+	FDataTableEditorUtils::BroadcastPostChange(TablePtr, FDataTableEditorUtils::EDataTableChangeInfo::RowList);
+}
+
 bool FDataTableEditor::CanEditTable() const
 {
 	return HighlightedRowName != NAME_None;
@@ -615,6 +664,21 @@ void FDataTableEditor::FillToolbar(FToolBarBuilder& ToolbarBuilder)
 			LOCTEXT("RemoveRowIconText", "Remove"),
 			LOCTEXT("RemoveRowToolTip", "Remove the currently selected row from the Data Table"),
 			FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Delete"));
+
+		ToolbarBuilder.AddSeparator();
+
+		ToolbarBuilder.AddToolBarButton(
+			FUIAction(FExecuteAction::CreateSP(this, &FDataTableEditor::OnCopySheetClicked)),
+			NAME_None,
+			LOCTEXT("CopySheetText", "Copy Sheet"),
+			LOCTEXT("CopySheetTooltip", "Copy this DataTable as a spreadsheet"),
+			FSlateIcon(FAppStyle::GetAppStyleSetName(), "GenericCommands.Copy"));
+		ToolbarBuilder.AddToolBarButton(
+			FUIAction(FExecuteAction::CreateSP(this, &FDataTableEditor::OnPasteSheetClicked)),
+			NAME_None,
+			LOCTEXT("PasteSheetText", "Paste Sheet"),
+			LOCTEXT("PasteSheetTooltip", "Paste spreadsheet values over the DataTable"),
+			FSlateIcon(FAppStyle::GetAppStyleSetName(), "GenericCommands.Paste"));
 	}
 	ToolbarBuilder.EndSection();
 
@@ -866,7 +930,16 @@ void FDataTableEditor::CopySelectedRow()
 		return;
 
 	FString ClipboardValue;
-	TablePtr->RowStruct->ExportText(ClipboardValue, RowPtr, RowPtr, TablePtr, PPF_Copy, nullptr);
+	if (GetDefault<UDataTableEditorSettings>()->bCopyAsSpreadsheetCells)
+	{
+		TArray<FDataTableRowData> Rows;
+		Rows.Emplace(HighlightedRowName, RowPtr);
+		ClipboardValue = USheetSerializationSubSystem::Get()->ExportForSheet(Rows, TablePtr, false);
+	}
+	else
+	{
+		TablePtr->RowStruct->ExportText(ClipboardValue, RowPtr, RowPtr, TablePtr, PPF_Copy, nullptr);
+	}
 
 	FPlatformApplicationMisc::ClipboardCopy(*ClipboardValue);
 }
@@ -887,7 +960,42 @@ void FDataTableEditor::PasteOnSelectedRow()
 
 	FDataTableEditorUtils::BroadcastPreChange(TablePtr, FDataTableEditorUtils::EDataTableChangeInfo::RowData);
 
-	const TCHAR* Result = TablePtr->RowStruct->ImportText(*ClipboardValue, RowPtr, TablePtr, PPF_Copy, GWarn, GetPathNameSafe(TablePtr->RowStruct));
+	const TCHAR* Result = nullptr;
+
+	if (!ClipboardValue.IsEmpty())
+	{
+		ClipboardValue.TrimEndInline();
+
+		// It is a reasonably safe assumption that if the entire contents is in parentheses, it's in Unreal's own format
+		if (ClipboardValue[0] == TCHAR('(') && ClipboardValue[ClipboardValue.Len() - 1] == TCHAR(')'))
+		{
+			Result = TablePtr->RowStruct->ImportText(*ClipboardValue, RowPtr, TablePtr, PPF_Copy, GWarn, GetPathNameSafe(TablePtr->RowStruct));
+		}
+		// Otherwise, we'll assume it's from a spreadsheet
+		else
+		{
+			FName RowName = HighlightedRowName;
+			if (USheetSerializationSubSystem::Get()->ImportRowFromSheet(ClipboardValue, TablePtr, RowName, RowPtr, GWarn))
+			{
+				Result = *ClipboardValue;
+				if (RowName != HighlightedRowName)
+				{
+					if (!TablePtr->GetRowMap().Contains(RowName))
+					{
+						if (FDataTableEditorUtils::RenameRow(TablePtr, HighlightedRowName, RowName))
+						{
+							SetHighlightedRow(RowName);
+						}
+					}
+					else
+					{
+						FNotificationInfo Info(LOCTEXT("RowNameAlreadyExists", "Unable to rename row. Name already in use."));
+						FSlateNotificationManager::Get().AddNotification(Info);
+					}
+				}
+			}
+		}
+	}
 
 	TablePtr->HandleDataTableChanged(HighlightedRowName);
 	TablePtr->MarkPackageDirty();

@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "AnimNextGraphContextData.h"
+#include "RigUnit_AnimNextShimRoot.h"
 #include "Module/AnimNextModuleContextData.h"
 #include "Graph/AnimNextGraphInstance.h"
 #include "AnimNextGraphLatentPropertiesContextData.generated.h"
@@ -20,8 +21,8 @@ struct FAnimNextGraphLatentPropertiesContextData : public FAnimNextGraphContextD
 
 	FAnimNextGraphLatentPropertiesContextData() = default;
 
-	FAnimNextGraphLatentPropertiesContextData(FAnimNextModuleInstance* InModuleInstance, const FAnimNextGraphInstance* InInstance, const TConstArrayView<UE::UAF::FLatentPropertyHandle>& InLatentHandles, void* InDestinationBasePtr, bool bInIsFrozen, bool bInJustBecameRelevant)
-		: FAnimNextGraphContextData(InModuleInstance, InInstance)
+	FAnimNextGraphLatentPropertiesContextData(FAnimNextGraphInstance& InInstance, const TConstArrayView<UE::UAF::FLatentPropertyHandle>& InLatentHandles, void* InDestinationBasePtr, float InDeltaTime, bool bInIsFrozen, bool bInJustBecameRelevant)
+		: FAnimNextGraphContextData(InInstance, FRigUnit_AnimNextShimRoot::EventName, InDeltaTime)
 		, LatentHandles(InLatentHandles)
 		, DestinationBasePtr(InDestinationBasePtr)
 		, bIsFrozen(bInIsFrozen)

@@ -41,7 +41,7 @@ void FPCGGraphInstanceDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuil
 		}
 	}
 
-	if (SelectedGraphInstances.Num() == 1)
+	if (SelectedGraphInstances.Num() == 1 && SelectedGraphInstances[0]->CanSaveAsAsset())
 	{
 		NewRow.ValueContent()
 		.MaxDesiredWidth(120.f)
@@ -94,7 +94,7 @@ FReply FPCGGraphInstanceDetails::OnSaveInstanceClicked()
 
 	if (NewPCGGraphInstance == nullptr)
 	{
-		UE_LOG(LogPCGEditor, Warning, TEXT("Graph instance asset creation was aborted or failed, abort."));
+		UE_LOGF(LogPCGEditor, Warning, "Graph instance asset creation was aborted or failed, abort.");
 		return FReply::Handled();
 	}
 

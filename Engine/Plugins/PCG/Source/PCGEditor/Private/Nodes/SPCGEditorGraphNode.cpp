@@ -2,65 +2,358 @@
 
 #include "SPCGEditorGraphNode.h"
 
+#include "PCGComponent.h"
+#include "PCGEditor.h"
+#include "PCGEditorGraph.h"
+#include "PCGGraph.h"
 #include "PCGNode.h"
 #include "PCGPin.h"
 #include "PCGSettings.h"
 #include "PCGSettingsWithDynamicInputs.h"
+#include "AssetEditorMode/PCGAssetEdMode.h"
 #include "Metadata/PCGDefaultValueInterface.h"
 
 #include "Nodes/PCGEditorGraphNodeBase.h"
 #include "PCGEditorStyle.h"
 #include "Metadata/PCGMetadataAttributeTraits.h"
+#include "Pins/SPCGEditorGraphNodePin.h"
 #include "Pins/SPCGEditorGraphPinBool.h"
 #include "Pins/SPCGEditorGraphPinNumSlider.h"
 #include "Pins/SPCGEditorGraphPinString.h"
+#include "Pins/SPCGEditorGraphPinQuaternion.h"
+#include "Pins/SPCGEditorGraphPinSoftClassPath.h"
+#include "Pins/SPCGEditorGraphPinSoftObjectPath.h"
+#include "Pins/SPCGEditorGraphPinTransform.h"
 #include "Pins/SPCGEditorGraphPinVectorSlider.h"
 #include "Schema/PCGEditorGraphSchema.h"
 
+#include "AssetThumbnail.h"
 #include "GraphEditorSettings.h"
 #include "IDocumentation.h"
 #include "Nodes/PCGEditorGraphNode.h"
 #include "SCommentBubble.h"
 #include "SGraphPin.h"
 #include "SPinTypeSelector.h"
+#include "AssetRegistry/IAssetRegistry.h"
+#include "ThumbnailRendering/ThumbnailManager.h"
 
 #include "Widgets/SBoxPanel.h"
+#include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Text/SInlineEditableTextBlock.h"
 
 #define LOCTEXT_NAMESPACE "SPCGEditorGraphNode"
 
+namespace PCGEditorGraphNode
+{
+	constexpr float OverlayIconSize = 16.0f;
+	constexpr float OverlayHalfIconSize = OverlayIconSize / 2.0f;
+	constexpr float TitleButtonIconSize = 16.0f;
+
+	constexpr FLinearColor OrphanedOverrideButtonColor(1.0f, 0.5f, 0.0f, 1.0f);
+	constexpr FLinearColor TemporaryManualEditButtonColor(1.0f, 0.9f, 0.0f, 1.0f);
+}
+
 void SPCGEditorGraphNode::Construct(const FArguments& InArgs, UPCGEditorGraphNodeBase* InNode)
 {
+	// Change right Margin from 30.0f to 5.0f (For Tool Start button)
+	// The left-over padding is added to the Title Widget to maintain the same width of the node
+	// The final padding is 4.0f + 16.0f (Button size) + 10.0f (Title Padding) = 30.0f. See PCGEditorGraphNode::TitleButtonIconSize
+	TitleBorderMargin.Right = 4.0f;
+	
 	GraphNode = InNode;
 	PCGEditorGraphNode = InNode;
 
 	if (InNode)
 	{
 		InNode->OnNodeChangedDelegate.BindSP(this, &SPCGEditorGraphNode::OnNodeChanged);
+		InNode->OnRequestPinRenameDelegate.BindSP(this, &SPCGEditorGraphNode::OnRequestPinRename);
 	}
+
+	// Create GPU transfer indicator widgets once and reuse them across GetOverlayWidgets() calls. A stable widget pointer is required so that Slate can match the widget seen
+	// during OnArrangeChildren (hit-testing) with the one seen during Paint, which is the prerequisite for hover state tracking and tooltip display.
+	GPUUploadIndicatorWidget =
+		SNew(SImage)
+		.Image(FPCGEditorStyle::Get().GetBrush(TEXT("PCG.NodeOverlay.GPUUpload")))
+		.ToolTipText(LOCTEXT("GPUUploadTooltip", "One or more outputs of this node were uploaded from the CPU to the GPU. Uploads are often expensive and should be minimized."));
+
+	GPUReadbackIndicatorWidget =
+		SNew(SImage)
+		.Image(FPCGEditorStyle::Get().GetBrush(TEXT("PCG.NodeOverlay.GPUReadback")))
+		.ToolTipText(LOCTEXT("GPUReadbackTooltip", "One or more inputs of this node were read back form the GPU to the CPU. Readbacks are often expensive and should be minimized."));
 
 	UpdateGraphNode();
 }
 
-void SPCGEditorGraphNode::CreateAddPinButtonWidget()
+void SPCGEditorGraphNode::CreateDynamicPinButton(EPCGPinDirection Direction)
 {
-	// Add Pin Button (+) Source Reference: Engine\Source\Editor\GraphEditor\Private\KismetNodes\SGraphNodeK2Sequence.cpp
-	const TSharedPtr<SWidget> AddPinButton = AddPinButtonContent(LOCTEXT("AddSourcePin", "Add Pin"), LOCTEXT("AddSourcePinTooltip", "Add a dynamic source input pin"));
+	const bool bIsInput = (Direction == EPCGPinDirection::Input);
+	const FText TooltipText = bIsInput ? LOCTEXT("AddInputPinTooltip", "Add a dynamic input pin") : LOCTEXT("AddOutputPinTooltip", "Add a dynamic output pin");
 
-	FMargin AddPinPadding = Settings->GetInputPinPadding();
+	// Cannot use AddPinButtonContent() because it hardcodes OnAddPin (input-only).
+	const TSharedRef<SWidget> Icon = SNew(SImage).Image(FAppStyle::GetBrush(TEXT("Icons.PlusCircle")));
+	const TSharedRef<SWidget> Text = SNew(STextBlock).Text(LOCTEXT("AddPin", "Add Pin")).ColorAndOpacity(FLinearColor::White);
+
+	// Icon on the pin side, text on the inner side.
+	TSharedRef<SHorizontalBox> ButtonContent = SNew(SHorizontalBox);
+
+	ButtonContent->AddSlot()
+		.AutoWidth()
+		.VAlign(VAlign_Center)
+		[
+			bIsInput ? Icon : Text
+		];
+
+	ButtonContent->AddSlot()
+		.AutoWidth()
+		.VAlign(VAlign_Center)
+		.Padding(bIsInput ? FMargin(0, 0, 7, 0) : FMargin(7, 0, 0, 0))
+		[
+			bIsInput ? Text : Icon
+		];
+
+	TSharedRef<SButton> AddPinButton = SNew(SButton)
+		.ContentPadding(0)
+		.ButtonStyle(FAppStyle::Get(), "NoBorder")
+		.OnClicked_Lambda([this, Direction]() { return OnAddDynamicPin(Direction); })
+		.IsEnabled(this, &SGraphNode::IsNodeEditable)
+		.ToolTipText(TooltipText)
+		.Visibility_Lambda([this, Direction]() { return IsDynamicPinButtonVisible(Direction); })
+		[
+			ButtonContent
+		];
+
+	AddPinButton->SetCursor(EMouseCursor::Hand);
+
+	FMargin AddPinPadding = bIsInput ? Settings->GetInputPinPadding() : Settings->GetOutputPinPadding();
 	AddPinPadding.Top += 6.0f;
 
-	check(PCGEditorGraphNode->GetPCGNode());
-	const UPCGSettingsWithDynamicInputs* NodeSettings = CastChecked<UPCGSettingsWithDynamicInputs>(PCGEditorGraphNode->GetPCGNode()->GetSettings());
-
-	const int32 Index = NodeSettings->GetStaticInputPinNum() + NodeSettings->GetDynamicInputPinNum();
-	LeftNodeBox->InsertSlot(Index)
+	TSharedPtr<SVerticalBox> TargetBox = bIsInput ? LeftNodeBox : RightNodeBox;
+	TargetBox->AddSlot()
 		.AutoHeight()
 		.VAlign(VAlign_Bottom)
 		.Padding(AddPinPadding)
 		[
-			AddPinButton.ToSharedRef()
+			AddPinButton
+		];
+}
+
+FReply SPCGEditorGraphNode::OnAddDynamicPin(const EPCGPinDirection Direction)
+{
+	check(PCGEditorGraphNode);
+	PCGEditorGraphNode->OnUserAddDynamicPin(Direction);
+	return FReply::Handled();
+}
+
+EVisibility SPCGEditorGraphNode::IsDynamicPinButtonVisible(const EPCGPinDirection Direction) const
+{
+	if (!PCGEditorGraphNode || !PCGEditorGraphNode->IsNodeEnabled() || SGraphNode::IsAddPinButtonVisible() != EVisibility::Visible)
+	{
+		return EVisibility::Hidden;
+	}
+
+	const bool bCanAdd = PCGEditorGraphNode->CanUserAddRemoveDynamicPins(Direction);
+
+	return bCanAdd ? EVisibility::Visible : EVisibility::Hidden;
+}
+
+void SPCGEditorGraphNode::OnRequestPinRename(UEdGraphPin* InPin)
+{
+	if (const TSharedPtr<SGraphPin> PinWidget = FindWidgetForPin(InPin))
+	{
+		if (SPCGEditorGraphNodePin* PCGPin = static_cast<SPCGEditorGraphNodePin*>(PinWidget.Get()))
+		{
+			PCGPin->EnterLabelEditMode();
+		}
+	}
+}
+
+TSharedRef<SWidget> SPCGEditorGraphNode::CreateNodeToolButtonWidget()
+{
+	const FSlateIcon InteractIcon = FSlateIcon(FPCGEditorStyle::Get().GetStyleSetName(), PCGEditorStyleConstants::Node_ToolStart);
+	return SNew(SBox)
+		.Padding(0, 0, 0, 0)
+		.HAlign(HAlign_Right)
+		.Visibility_Lambda([this]()
+		{
+			if (!PCGEditorGraphNode || !PCGEditorGraphNode->IsInteractiveNode())
+			{
+				return EVisibility::Collapsed;
+			}
+
+			const UPCGSettings* NodeSettings = PCGEditorGraphNode->GetSettings();
+			return (NodeSettings && NodeSettings->GetNodeToolStartBehaviour() == EPCGNodeToolStartBehavior::OnToolStartButton) ? EVisibility::Visible : EVisibility::Collapsed;
+		})
+		[
+			SNew(SCheckBox)
+			.ToolTipText(LOCTEXT("ViewportInteractButtonTooltip", "Click for viewport interaction"))
+			.Style(&FAppStyle::Get().GetWidgetStyle<FCheckBoxStyle>("ToggleButtonCheckbox"))
+			.IsFocusable(false)
+			.Padding(0.0f)
+			.IsChecked_Lambda([this]()
+				{
+					if (const UPCGSettings* PCGSettings = PCGEditorGraphNode->GetSettings())
+					{
+						return PCGSettings->IsNodeToolActive() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+					}
+					return ECheckBoxState::Unchecked;
+				})
+			.OnCheckStateChanged_Lambda(
+				[this](ECheckBoxState State)
+					{
+						UPCGEditorGraph* const PCGEditorGraph = Cast<UPCGEditorGraph>(PCGEditorGraphNode->GetGraph());
+						if (!PCGEditorGraph)
+						{
+							return;
+						}
+
+						UPCGGraph* const PCGGraph = PCGEditorGraph->GetPCGGraph();
+						if (!PCGGraph)
+						{
+							return;
+						}
+
+						if (const TSharedPtr<FPCGEditor> PCGEditor = PCGEditorGraph->GetEditor().Pin())
+						{
+							if (State == ECheckBoxState::Checked)
+							{
+								PCGEditor->OnNodeToolStarted(PCGEditorGraphNode);
+							}
+							else if (State == ECheckBoxState::Unchecked)
+							{
+								PCGEditor->OnNodeToolEnded(PCGEditorGraphNode);
+							}
+						}
+					})
+
+			[
+				SNew(SImage)
+				.Image(InteractIcon.GetIcon())
+				.DesiredSizeOverride(FVector2D(PCGEditorGraphNode::TitleButtonIconSize, PCGEditorGraphNode::TitleButtonIconSize))
+				.ColorAndOpacity(FSlateColor::UseForeground())
+			]
+		];
+}
+
+TSharedRef<SWidget> SPCGEditorGraphNode::CreateDataOverrideButton() const
+{
+	const FSlateIcon DataOverrideIcon = FSlateIcon(FPCGEditorStyle::Get().GetStyleSetName(), PCGEditorStyleConstants::Node_DataOverride);
+
+	const TAttribute<EVisibility> ButtonVisibility = TAttribute<EVisibility>::CreateLambda([this]()
+	{
+		return (PCGEditorGraphNode && PCGEditorGraphNode->GetHasDefinedOverrides()) ? EVisibility::Visible : EVisibility::Collapsed;
+	});
+
+	const TAttribute<FSlateColor> ColorAttribute = TAttribute<FSlateColor>::CreateLambda([this]() -> FSlateColor
+	{
+		return (PCGEditorGraphNode && PCGEditorGraphNode->GetHasOrphanedOverrides()) ? FSlateColor(PCGEditorGraphNode::OrphanedOverrideButtonColor) : FSlateColor(FLinearColor::White);
+	});
+
+	return SNew(SCheckBox)
+		.Visibility(ButtonVisibility)
+		.ToolTipText_Lambda([this]() -> FText
+		{
+			if (PCGEditorGraphNode && PCGEditorGraphNode->GetHasOrphanedOverrides())
+			{
+				return LOCTEXT("DataOverrideOrphanedTooltip", "There are orphaned overrides. Open Data Overrides for this node.");
+			}
+			else
+			{
+				return LOCTEXT("DataOverrideTooltip", "Open Data Overrides for this node.");
+			}
+		})
+		.Style(&FAppStyle::Get().GetWidgetStyle<FCheckBoxStyle>("ToggleButtonCheckbox"))
+		.IsFocusable(false)
+		.Padding(0.0f)
+		.IsChecked_Lambda([]() { return ECheckBoxState::Unchecked; })
+		.OnCheckStateChanged_Lambda([this](ECheckBoxState State)
+		{
+			if (State != ECheckBoxState::Checked || !PCGEditorGraphNode)
+			{
+				return;
+			}
+
+			const UPCGEditorGraph* PCGEditorGraph = Cast<UPCGEditorGraph>(PCGEditorGraphNode->GetGraph());
+			if (!PCGEditorGraph)
+			{
+				return;
+			}
+
+			if (const TSharedPtr<FPCGEditor> PCGEditor = PCGEditorGraph->GetEditor().Pin())
+			{
+				PCGEditor->OpenDataOverridesAndInspect(PCGEditorGraphNode);
+			}
+		})
+		[
+			SNew(SImage)
+			.Image(DataOverrideIcon.GetIcon())
+			.DesiredSizeOverride(FVector2D(PCGEditorGraphNode::TitleButtonIconSize, PCGEditorGraphNode::TitleButtonIconSize))
+			.ColorAndOpacity(ColorAttribute)
+		];
+}
+
+TSharedRef<SWidget> SPCGEditorGraphNode::CreateManualEditButton() const
+{
+	const FSlateIcon ManualEditIcon = FSlateIcon(FPCGEditorStyle::Get().GetStyleSetName(), PCGEditorStyleConstants::Node_ManualEdit);
+
+	const TAttribute<EVisibility> ButtonVisibility = TAttribute<EVisibility>::CreateLambda([this]()
+	{
+		if (!PCGEditorGraphNode)
+		{
+			return EVisibility::Collapsed;
+		}
+
+		const UPCGNode* PCGNode = PCGEditorGraphNode->GetPCGNode();
+		const UPCGSettingsInterface* SettingsInterface = PCGNode ? PCGNode->GetSettingsInterface() : nullptr;
+		if (!SettingsInterface || (!SettingsInterface->IsMarkedForManualEditing() && !SettingsInterface->IsTemporaryManualEditingEnabled()))
+		{
+			return EVisibility::Collapsed;
+		}
+
+		const UPCGEditorGraph* PCGEditorGraph = Cast<UPCGEditorGraph>(PCGEditorGraphNode->GetGraph());
+		const TSharedPtr<FPCGEditor> PCGEditor = PCGEditorGraph ? PCGEditorGraph->GetEditor().Pin() : nullptr;
+		if (!PCGEditor.IsValid() || !Cast<UPCGComponent>(PCGEditor->GetPCGSourceBeingInspected()))
+		{
+			return EVisibility::Collapsed;
+		}
+
+		return EVisibility::Visible;
+	});
+
+	const TAttribute<FSlateColor> ColorAttribute = TAttribute<FSlateColor>::CreateLambda([this]() -> FSlateColor
+	{
+		const UPCGNode* PCGNode = PCGEditorGraphNode ? PCGEditorGraphNode->GetPCGNode() : nullptr;
+		const UPCGSettingsInterface* SettingsInterface = PCGNode ? PCGNode->GetSettingsInterface() : nullptr;
+		return (SettingsInterface && SettingsInterface->IsTemporaryManualEditingEnabled()) ? FSlateColor(PCGEditorGraphNode::TemporaryManualEditButtonColor) : FSlateColor(FLinearColor::White);
+	});
+
+	return SNew(SCheckBox)
+		.Visibility(ButtonVisibility)
+		.ToolTipText(LOCTEXT("ManualEditTooltip", "Select parent actor and focus viewport."))
+		.Style(&FAppStyle::Get().GetWidgetStyle<FCheckBoxStyle>("ToggleButtonCheckbox"))
+		.IsFocusable(false)
+		.Padding(0.0f)
+		.IsChecked_Lambda([]() { return ECheckBoxState::Unchecked; })
+		.OnCheckStateChanged_Lambda([this](ECheckBoxState State)
+		{
+			if (State != ECheckBoxState::Checked || !PCGEditorGraphNode)
+			{
+				return;
+			}
+
+			const UPCGEditorGraph* PCGEditorGraph = Cast<UPCGEditorGraph>(PCGEditorGraphNode->GetGraph());
+			const TSharedPtr<FPCGEditor> PCGEditor = PCGEditorGraph ? PCGEditorGraph->GetEditor().Pin() : nullptr;
+			if (PCGEditor.IsValid())
+			{
+				PCGEditor->FocusOwningActorInLevelViewport();
+				PCGEditor->SelectManualEditNode(PCGEditorGraphNode);
+			}
+		})
+		[
+			SNew(SImage)
+			.Image(ManualEditIcon.GetIcon())
+			.DesiredSizeOverride(FVector2D(PCGEditorGraphNode::TitleButtonIconSize, PCGEditorGraphNode::TitleButtonIconSize))
+			.ColorAndOpacity(ColorAttribute)
 		];
 }
 
@@ -68,9 +361,14 @@ void SPCGEditorGraphNode::UpdateGraphNode()
 {
 	SGraphNode::UpdateGraphNode();
 
-	if (PCGEditorGraphNode->CanUserAddRemoveDynamicInputPins())
+	if (PCGEditorGraphNode->CanUserAddRemoveDynamicPins(EPCGPinDirection::Input))
 	{
-		CreateAddPinButtonWidget();
+		CreateDynamicPinButton(EPCGPinDirection::Input);
+	}
+
+	if (PCGEditorGraphNode->CanUserAddRemoveDynamicPins(EPCGPinDirection::Output))
+	{
+		CreateDynamicPinButton(EPCGPinDirection::Output);
 	}
 }
 
@@ -91,22 +389,58 @@ TSharedRef<SWidget> SPCGEditorGraphNode::CreateTitleWidget(TSharedPtr<SNodeTitle
 {
 	// Reimplementation of the SGraphNode::CreateTitleWidget so we can control the style
 	const bool bIsInstanceNode = (PCGEditorGraphNode && PCGEditorGraphNode->GetPCGNode() && PCGEditorGraphNode->GetPCGNode()->IsInstance());
-
-	SAssignNew(InlineEditableText, SInlineEditableTextBlock)
-	.Style(FPCGEditorStyle::Get(), bIsInstanceNode ? "PCG.Node.InstancedNodeTitleInlineEditableText" : "PCG.Node.NodeTitleInlineEditableText")
-	.Text(InNodeTitle.Get(), &SNodeTitle::GetHeadTitle)
-	.OnVerifyTextChanged(this, &SPCGEditorGraphNode::OnVerifyNameTextChanged)
-	.OnTextCommitted(this, &SPCGEditorGraphNode::OnNameTextCommited)
-	.IsReadOnly(this, &SPCGEditorGraphNode::IsNameReadOnly)
-	.IsSelected(this, &SPCGEditorGraphNode::IsSelectedExclusively)
-	.MultiLine(false)
-	.MaximumLength(UPCGEditorGraphNode::MaxNodeNameCharacterCount)
-	.OverflowPolicy(ETextOverflowPolicy::Ellipsis)
-	.DelayedLeftClickEntersEditMode(false);
+	
+	TSharedRef<SBox> ReturnWidget = SNew(SBox)
+		.Padding(0, 0, 10.0f, 0)
+		[
+			SAssignNew(InlineEditableText, SInlineEditableTextBlock)
+			.Style(FPCGEditorStyle::Get(), bIsInstanceNode ? "PCG.Node.InstancedNodeTitleInlineEditableText" : "PCG.Node.NodeTitleInlineEditableText")
+			.Text(InNodeTitle.Get(), &SNodeTitle::GetHeadTitle)
+			.OnVerifyTextChanged(this, &SPCGEditorGraphNode::OnVerifyNameTextChanged)
+			.OnTextCommitted(this, &SPCGEditorGraphNode::OnNameTextCommited)
+			.IsReadOnly(this, &SPCGEditorGraphNode::IsNameReadOnly)
+			.IsSelected(this, &SPCGEditorGraphNode::IsSelectedExclusively)
+			.MultiLine(false)
+			.MaximumLength(UPCGEditorGraphNode::MaxNodeNameCharacterCount)
+			.OverflowPolicy(ETextOverflowPolicy::Ellipsis)
+			.DelayedLeftClickEntersEditMode(false)
+		];
 
 	InlineEditableText->SetColorAndOpacity(TAttribute<FLinearColor>::Create(TAttribute<FLinearColor>::FGetter::CreateSP(this, &SPCGEditorGraphNode::GetNodeTitleTextColor)));
 
-	return InlineEditableText.ToSharedRef();
+	return ReturnWidget;
+}
+
+TSharedRef<SWidget> SPCGEditorGraphNode::CreateTitleRightWidget()
+{
+	if (!PCGEditorGraphNode)
+	{
+		return SGraphNode::CreateTitleRightWidget();
+	}
+
+	return SNew(SBox)
+		.HAlign(HAlign_Right)
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.Padding(2.0f, 0.0f)
+			[
+				CreateDataOverrideButton()
+			]
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.Padding(2.0f, 0.0f)
+			[
+				CreateManualEditButton()
+			]
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.Padding(2.0f, 0.0f)
+			[
+				CreateNodeToolButtonWidget()
+			]
+		];
 }
 
 TSharedPtr<SGraphPin> SPCGEditorGraphNode::CreatePinWidget(UEdGraphPin* InPin) const
@@ -114,10 +448,18 @@ TSharedPtr<SGraphPin> SPCGEditorGraphNode::CreatePinWidget(UEdGraphPin* InPin) c
 	const UPCGNode* PCGNode = PCGEditorGraphNode ? PCGEditorGraphNode->GetPCGNode() : nullptr;
 	UPCGSettings* NodeSettings = PCGNode ? PCGNode->GetSettings() : nullptr;
 
-	if (InPin && NodeSettings && NodeSettings->Implements<UPCGSettingsDefaultValueProvider>())
+	const bool bIsRenameable = PCGEditorGraphNode && PCGEditorGraphNode->CanUserRenameDynamicPin(InPin);
+
+	// Renameable dynamic pins always use the base pin widget so that the inline rename label is available.
+	if (!bIsRenameable && InPin && NodeSettings && NodeSettings->Implements<UPCGSettingsDefaultValueProvider>())
 	{
 		const IPCGSettingsDefaultValueProvider* DefaultValueInterface = CastChecked<IPCGSettingsDefaultValueProvider>(NodeSettings);
-		if (!InPin->HasAnyConnections() && DefaultValueInterface->DefaultValuesAreEnabled() && DefaultValueInterface->IsPinDefaultValueActivated(InPin->PinName))
+		const bool bDefaultIsEnabled = DefaultValueInterface->DefaultValuesAreEnabled();
+		const bool bDefaultIsActivated = DefaultValueInterface->IsPinDefaultValueActivated(InPin->PinName);
+		const bool bInputHasAnyConnections = InPin->HasAnyConnections();
+		const bool bIsInput = InPin->Direction == EGPD_Input;
+		// Output pins (i.e. inline constants) always show the widget and input pins only when unconnected.
+		if (bDefaultIsEnabled && bDefaultIsActivated && (!bIsInput || !bInputHasAnyConnections))
 		{
 			// Set the string default value to match the settings' source of truth.
 			InPin->DefaultValue = DefaultValueInterface->GetPinDefaultValueAsString(InPin->PinName);
@@ -164,38 +506,82 @@ TSharedPtr<SGraphPin> SPCGEditorGraphNode::CreatePinWidget(UEdGraphPin* InPin) c
 				case EPCGMetadataTypes::Rotator:
 					return SNew(SPCGEditorGraphPinVectorSlider<FRotator>, InPin, MoveTemp(OnModify));
 				case EPCGMetadataTypes::Boolean:
-					return SNew(SPCGEditorGraphPinBool, InPin, std::move(OnModify));
-				// @todo_pcg: Will be added once widgets are created.
+					return SNew(SPCGEditorGraphPinBool, InPin, MoveTemp(OnModify));
+				case EPCGMetadataTypes::Quaternion:
+					return SNew(SPCGEditorGraphPinQuaternion, InPin, MoveTemp(OnModify));
+				case EPCGMetadataTypes::Transform:
+					return SNew(SPCGEditorGraphPinTransform, InPin, MoveTemp(OnModify));
 				case EPCGMetadataTypes::SoftObjectPath: // fall-through
-				case EPCGMetadataTypes::SoftClassPath:  // fall-through
-				case EPCGMetadataTypes::Quaternion:     // fall-through
-				case EPCGMetadataTypes::Transform:      // fall-through
+				case EPCGMetadataTypes::SoftObject:
+					return SNew(SPCGEditorGraphPinSoftObjectPath, InPin, MoveTemp(OnModify));
+				case EPCGMetadataTypes::SoftClassPath: // fall-through
+				case EPCGMetadataTypes::SoftClass:
+					return SNew(SPCGEditorGraphPinSoftClassPath, InPin, MoveTemp(OnModify));
 				default:
 					break;
 			}
 		}
 	}
 
-	return SNew(SPCGEditorGraphNodePin, InPin);
+	return SNew(SPCGEditorGraphNodePin, InPin)
+		.IsRenameable(bIsRenameable);
 }
 
 EVisibility SPCGEditorGraphNode::IsAddPinButtonVisible() const
 {
-	if (PCGEditorGraphNode && PCGEditorGraphNode->IsNodeEnabled() && PCGEditorGraphNode->CanUserAddRemoveDynamicInputPins() && SGraphNode::IsAddPinButtonVisible() == EVisibility::Visible)
-	{
-		return EVisibility::Visible;
-	}
-	
-	return EVisibility::Hidden;
+	return IsDynamicPinButtonVisible(EPCGPinDirection::Input);
 }
 
 FReply SPCGEditorGraphNode::OnAddPin()
 {
-	check(PCGEditorGraphNode);
+	return OnAddDynamicPin(EPCGPinDirection::Input);
+}
 
-	PCGEditorGraphNode->OnUserAddDynamicInputPin();
-	
-	return FReply::Handled();
+void SPCGEditorGraphNode::CreateBelowPinControls(const TSharedPtr<SVerticalBox> MainBox)
+{
+	const UPCGSettings* NodeSettings = PCGEditorGraphNode->GetSettings();
+	TSharedPtr<FAssetThumbnailPool> ThumbnailPool = UThumbnailManager::Get().GetSharedThumbnailPool();
+	if (!NodeSettings || !ThumbnailPool.IsValid())
+	{
+		return;
+	}
+
+	if (TOptional<FPCGNodeThumbnailProxy> ThumbnailProxy = NodeSettings->GetNodeThumbnail(); ThumbnailProxy.IsSet())
+	{
+		TSharedPtr<FAssetThumbnail> NodeThumbnail;
+
+		if (ThumbnailProxy->TextureSource.IsType<FSoftObjectPath>())
+		{
+			const FSoftObjectPath& Path = ThumbnailProxy->TextureSource.Get<FSoftObjectPath>();
+			if (const FAssetData Asset = IAssetRegistry::Get()->GetAssetByObjectPath(Path); Asset.IsValid())
+			{
+				NodeThumbnail = MakeShared<FAssetThumbnail>(Asset, 64, 64, ThumbnailPool);
+			}
+		}
+		else if (ensure(ThumbnailProxy->TextureSource.IsType<const UTexture*>()))
+		{
+			// @todo_pcg: handle UTexture here in the future
+		}
+
+		if (NodeThumbnail.IsValid())
+		{
+			FAssetThumbnailConfig ThumbnailConfig;
+			ThumbnailConfig.ThumbnailLabel = EThumbnailLabel::AssetName;
+
+			MainBox->AddSlot()
+			   .AutoHeight()
+			   .HAlign(HAlign_Center)
+			   .Padding(2)
+				[
+					SNew(SBox)
+				   .MaxDesiredWidth(64)
+				   .MaxDesiredHeight(64)
+					[
+						NodeThumbnail->MakeThumbnailWidget(ThumbnailConfig)
+					]
+				];
+		}
+	}
 }
 
 void SPCGEditorGraphNode::AddPin(const TSharedRef<SGraphPin>& PinToAdd)
@@ -259,16 +645,27 @@ TArray<FOverlayWidgetInfo> SPCGEditorGraphNode::GetOverlayWidgets(bool bSelected
 		AddGPUOverlayWidget(OverlayWidgets);
 	}
 
+	if (PCGEditorGraphNode->GetTriggeredGPUUpload())
+	{
+		AddGPUUploadWidget(OverlayWidgets);
+	}
+
+	if (PCGEditorGraphNode->GetTriggeredGPUReadback())
+	{
+		AddGPUReadbackWidget(OverlayWidgets);
+	}
+
 	return OverlayWidgets;
 }
 
 void SPCGEditorGraphNode::GetOverlayBrushes(bool bSelected, const FVector2f& WidgetSize, TArray<FOverlayBrushInfo>& Brushes) const
 {
 	check(PCGEditorGraphNode);
-	
-	float YOffsetLeft = 0.0f;
-	// Start lower down to be clear of grid size label.
-	float YOffsetRight = UsesHiGenOverlay() ? 18.0f : 0.0f;
+
+	// Reserve space already occupied by overlay widgets on the same side so brushes stack below them.
+	float YOffsetLeft = PCGEditorGraphNode->GetTriggeredGPUReadback() ? PCGEditorGraphNode::OverlayIconSize : 0.0f;
+	// Start lower down to be clear of the HiGen grid label and the upload widget (both on the right edge).
+	float YOffsetRight = (UsesHiGenOverlay() ? PCGEditorGraphNode::OverlayIconSize + 2.0f : 0.0f) + (PCGEditorGraphNode->GetTriggeredGPUUpload() ? PCGEditorGraphNode::OverlayIconSize : 0.0f);
 
 	auto AddOverlayBrush = [&YOffsetLeft, &YOffsetRight, &Brushes, this](const FName& BrushName, bool bRightSide = false)
 	{
@@ -292,16 +689,6 @@ void SPCGEditorGraphNode::GetOverlayBrushes(bool bSelected, const FVector2f& Wid
 			YOffset += Brush->GetImageSize().Y;
 		}
 	};
-
-	if (PCGEditorGraphNode->GetTriggeredGPUUpload())
-	{
-		AddOverlayBrush(TEXT("PCG.NodeOverlay.GPUUpload"), /*bRightSide=*/true);
-	}
-
-	if (PCGEditorGraphNode->GetTriggeredGPUReadback())
-	{
-		AddOverlayBrush(TEXT("PCG.NodeOverlay.GPUReadback"));
-	}
 
 	if (PCGEditorGraphNode->IsCulledFromExecution())
 	{
@@ -339,7 +726,7 @@ void SPCGEditorGraphNode::OnNodeChanged()
 
 bool SPCGEditorGraphNode::UsesHiGenOverlay() const
 {
-	return PCGEditorGraphNode->GetInspectedGenerationGrid() != EPCGHiGenGrid::Uninitialized && PCGEditorGraphNode->IsNodeEnabled();
+	return PCGEditorGraphNode->GetInspectedGridSize() != PCGHiGenGrid::UninitializedGridSize() && PCGEditorGraphNode->IsNodeEnabled();
 }
 
 bool SPCGEditorGraphNode::UsesGPUOverlay() const
@@ -361,10 +748,24 @@ bool SPCGEditorGraphNode::UsesDebugBrush() const
 	return Schema ? Schema->ShouldAddDebugBrushOnNode() : true;
 }
 
-FLinearColor SPCGEditorGraphNode::GetGridLabelColor(EPCGHiGenGrid NodeGrid)
+FLinearColor SPCGEditorGraphNode::GetGridLabelColor(uint32 NodeGrid) const
 {
-	// All colours hand tweaked to give a kind of "temperature scale" for the hierarchy.
-	switch (NodeGrid)
+	check(PCGEditorGraphNode);
+
+	EPCGHiGenGrid UnscaledGrid = EPCGHiGenGrid::Uninitialized;
+
+	if (UPCGGraph* Graph = PCGEditorGraphNode->GetPCGNode() ? PCGEditorGraphNode->GetPCGNode()->GetGraph() : nullptr)
+	{
+		// Account for grid scaling.
+		UnscaledGrid = PCGHiGenGrid::ScaledGridSizeToGrid(NodeGrid, Graph->GetGridSizeMultiplier());
+	}
+	else
+	{
+		UnscaledGrid = PCGHiGenGrid::GridSizeToGrid(NodeGrid);
+	}
+
+	// All colors hand tweaked to give a kind of "temperature scale" for the hierarchy.
+	switch (UnscaledGrid)
 	{
 	case EPCGHiGenGrid::Unbounded:
 		return FColor(255, 255, 255, 255);
@@ -412,24 +813,23 @@ void SPCGEditorGraphNode::AddHiGenOverlayWidget(TArray<FOverlayWidgetInfo>& Over
 	check(UsesHiGenOverlay());
 
 	// Higen grid size overlay widget. All magic numbers below hand tweaked to match UI mockup.
-	const EPCGHiGenGrid InspectedGrid = PCGEditorGraphNode->GetInspectedGenerationGrid();
+	const uint32 InspectedGrid = PCGEditorGraphNode->GetInspectedGridSize();
+	const uint32 Grid = PCGEditorGraphNode->GetGenerationGridSize();
 
 	FText GenerationGridText;
-	const EPCGHiGenGrid Grid = PCGEditorGraphNode->GetGenerationGrid();
 
-	if (Grid == EPCGHiGenGrid::Unbounded)
+	if (Grid == PCGHiGenGrid::UnboundedGridSize())
 	{
 		GenerationGridText = FText::FromString(TEXT("UB"));
 	}
 	else
 	{
 		// Meters are easier on the eyes.
-		const uint32 GridSize = PCGHiGenGrid::GridToGridSize(Grid) / 100;
-		GenerationGridText = FText::AsNumber(GridSize, &FNumberFormattingOptions::DefaultNoGrouping());
+		GenerationGridText = FText::AsNumber(Grid / 100, &FNumberFormattingOptions::DefaultNoGrouping());
 	}
 
 	FLinearColor Tint = FLinearColor::White;
-	if (Grid != EPCGHiGenGrid::Uninitialized)
+	if (Grid != PCGHiGenGrid::UninitializedGridSize())
 	{
 		Tint = GetGridLabelColor(Grid);
 	}
@@ -511,7 +911,29 @@ void SPCGEditorGraphNode::AddGPUOverlayWidget(TArray<FOverlayWidgetInfo>& Overla
 	OverlayWidgets.Add(GPUUsageLabelInfo);
 }
 
-const FSlateBrush* SPCGEditorGraphNode::GetBorderBrush(EPCGHiGenGrid InspectedGrid, EPCGHiGenGrid NodeGrid) const
+void SPCGEditorGraphNode::AddGPUUploadWidget(TArray<FOverlayWidgetInfo>& OverlayWidgets) const
+{
+	check(GPUUploadIndicatorWidget.IsValid());
+
+	// Mirror the position used in GetOverlayBrushes: right edge of the node, offset downward when the HiGen label is also visible so the two don't overlap.
+	const float YOffset = (UsesHiGenOverlay() ? PCGEditorGraphNode::OverlayIconSize + 2.0f : 0.0f) - PCGEditorGraphNode::OverlayHalfIconSize;
+
+	FOverlayWidgetInfo Info(GPUUploadIndicatorWidget);
+	Info.OverlayOffset = FVector2D(GetDesiredSize().X - PCGEditorGraphNode::OverlayHalfIconSize, YOffset);
+	OverlayWidgets.Add(Info);
+}
+
+void SPCGEditorGraphNode::AddGPUReadbackWidget(TArray<FOverlayWidgetInfo>& OverlayWidgets) const
+{
+	check(GPUReadbackIndicatorWidget.IsValid());
+
+	// Mirror the position used in GetOverlayBrushes: left edge of the node, top.
+	FOverlayWidgetInfo Info(GPUReadbackIndicatorWidget);
+	Info.OverlayOffset = FVector2D(-PCGEditorGraphNode::OverlayHalfIconSize, -PCGEditorGraphNode::OverlayHalfIconSize);
+	OverlayWidgets.Add(Info);
+}
+
+const FSlateBrush* SPCGEditorGraphNode::GetBorderBrush(uint32 InspectedGrid, uint32 NodeGrid) const
 {
 	if (InspectedGrid == NodeGrid)
 	{

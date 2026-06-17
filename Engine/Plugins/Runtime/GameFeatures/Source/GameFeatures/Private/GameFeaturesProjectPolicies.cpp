@@ -21,9 +21,20 @@ namespace UE::GameFeatures
 	}
 }
 
+
+EGameFeaturesProjectPoliciesThreadSafetyVersion UGameFeaturesProjectPolicies::GetThreadSafetyVersion() const
+{
+	if (   GetClass() == UGameFeaturesProjectPolicies::StaticClass()
+		|| GetClass() == UDefaultGameFeaturesProjectPolicies::StaticClass())
+	{
+		return EGameFeaturesProjectPoliciesThreadSafetyVersion::Initial;
+	}
+	return EGameFeaturesProjectPoliciesThreadSafetyVersion::None;
+}
+
 void UDefaultGameFeaturesProjectPolicies::InitGameFeatureManager()
 {
-	UE_LOG(LogGameFeatures, Log, TEXT("Scanning for built-in game feature plugins"));
+	UE_LOGF(LogGameFeatures, Log, "Scanning for built-in game feature plugins");
 
 	auto AdditionalFilter = [&](const FString& PluginFilename, const FGameFeaturePluginDetails& PluginDetails, FBuiltInGameFeaturePluginBehaviorOptions& OutOptions) -> bool
 	{
@@ -46,7 +57,7 @@ void UDefaultGameFeaturesProjectPolicies::GetGameFeatureLoadingMode(bool& bLoadC
 	bLoadServerData = !IsRunningClientOnly();
 }
 
-const TArray<FName> UDefaultGameFeaturesProjectPolicies::GetPreloadBundleStateForGameFeature() const
+const TArray<FName> UDefaultGameFeaturesProjectPolicies::GetPreloadBundleStateForPlugin(const FString& PluginName) const
 {
 	// By default, use the bundles corresponding to loading mode
 	bool bLoadClientData, bLoadServerData;

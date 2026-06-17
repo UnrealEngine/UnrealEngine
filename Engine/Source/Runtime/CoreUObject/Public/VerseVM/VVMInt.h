@@ -8,7 +8,6 @@
 #include "CoreTypes.h"
 #include "HAL/Platform.h"
 #include "Misc/AssertionMacros.h"
-#include "Templates/TypeHash.h"
 #include "VVMCell.h"
 #include "VVMContext.h"
 #include "VVMHeapInt.h"
@@ -18,20 +17,21 @@
 
 namespace Verse
 {
-struct VInt : VValue
+struct AUTORTFM_DISABLE VInt : VValue
 {
 	// Be careful using this! Only classes expecting a uninitialized int should use this such as:
 	//	TWriteBarrier, VIntType, etc.
-	explicit VInt()
+	AUTORTFM_ENABLE explicit VInt()
 		: VValue()
 	{
 	}
-	explicit VInt(VValue InValue)
+	AUTORTFM_ENABLE VInt(const VInt&) = default;
+	AUTORTFM_ENABLE explicit VInt(VValue InValue)
 		: VValue(InValue)
 	{
 		checkSlow(InValue.IsInt());
 	}
-	explicit VInt(int32 InInt32)
+	AUTORTFM_ENABLE explicit VInt(int32 InInt32)
 		: VValue(VValue::FromInt32(InInt32))
 	{
 	}
@@ -42,7 +42,7 @@ struct VInt : VValue
 					 : VHeapInt::FromInt64(Context, Int64))
 	{
 	}
-	VInt(VHeapInt& N)
+	AUTORTFM_ENABLE VInt(VHeapInt& N)
 		: VValue(N.IsInt32()
 					 ? VValue::FromInt32(N.AsInt32())
 					 : VValue(N))
@@ -69,13 +69,13 @@ struct VInt : VValue
 		return HeapInt.GetSign();
 	}
 
-	bool IsInt64() const;
-	int64 AsInt64() const;
+	AUTORTFM_ENABLE bool IsInt64() const;
+	AUTORTFM_ENABLE int64 AsInt64() const;
 
-	bool IsUint32() const;
-	uint32 AsUint32() const;
+	AUTORTFM_ENABLE bool IsUint32() const;
+	AUTORTFM_ENABLE uint32 AsUint32() const;
 
-	VFloat ConvertToFloat() const;
+	AUTORTFM_ENABLE VFloat ConvertToFloat() const;
 
 	static VInt Add(FAllocationContext Context, VInt Lhs, VInt Rhs);
 	static VInt Sub(FAllocationContext Context, VInt Lhs, VInt Rhs);

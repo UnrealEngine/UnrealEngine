@@ -40,23 +40,23 @@ namespace UE::Net::Private
 			case FReplicationSystemUtil::EType::Any:
 			{
 				return true;
-			} break;
+			}
 
 			case FReplicationSystemUtil::EType::Server:
 			{
 				return System->IsServer();
-			} break;
+			}
 
 			case FReplicationSystemUtil::EType::Client:
 			{
 				return !System->IsServer();
-			} break;
+			}
 
 			default:
 			{
 				ensureMsgf(false, TEXT("EType entry not handled"));
 				return false;
-			} break;
+			}
 		}
 	}
 }
@@ -231,8 +231,26 @@ void FReplicationSystemUtil::ForEachReplicationSystem(TFunctionRef<void(UReplica
 
 UReplicationSystem* FReplicationSystemUtil::GetReplicationSystem(const AActor* Actor)
 {
-	UNetDriver* NetDriver = Actor && Actor->GetWorld() ? Actor->GetNetDriver() : nullptr;
-	return NetDriver ? NetDriver->GetReplicationSystem() : nullptr;
+	if (!Actor)
+	{
+		return nullptr;
+	}
+
+	if (const UNetConnection* NetConnection = Actor->GetNetConnection())
+	{
+		if (NetConnection->Driver)
+		{
+			return NetConnection->Driver->GetReplicationSystem();
+		}
+	}
+
+	UNetDriver* NetDriver = Actor->GetNetDriver();
+	if (!Actor->GetWorld() || !NetDriver)
+	{
+		return nullptr;
+	}
+
+	return NetDriver->GetReplicationSystem();
 }
 
 UReplicationSystem* FReplicationSystemUtil::GetReplicationSystem(const UNetDriver* NetDriver)
@@ -306,15 +324,7 @@ void FReplicationSystemUtil::StartReplicatingActor(AActor* Actor)
 	if (bCallReplicationStarted)
 	{
 		AActor::FOnReplicationStartedParams Params;
-
 		Actor->OnReplicationStartedForIris(Params);	
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		// TODO: Remove as soon as everything is submitted.
-		// Call old callback
-		Actor->BeginReplication();
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 	}
 }
 
@@ -328,12 +338,6 @@ void FReplicationSystemUtil::StopReplicatingActor(AActor* Actor, const FStopRepl
 	// Invoke OnStopReplication before we destroy NetRefHandles etc.
 	AActor::FOnStopReplicationParams OnStopReplicationParams = { .StopReplicatingParams = StopReplicatingParams };
 	Actor->OnStopReplicationForIris(OnStopReplicationParams);
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	// TODO: Remove as soon as everything is submitted.
-	// Call old callback
-	Actor->EndReplication(StopReplicatingParams.EndPlayReason);
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	// If the call is coming from for example destroying an actor then a formerly associated NetRefHandle will no longer be valid.
 	// The bridge itself will verify that the actor is replicated by it so there's no reason to check that either.
@@ -383,12 +387,6 @@ void FReplicationSystemUtil::StartReplicatingActorComponent(const AActor* Actor,
 	{
 		UActorComponent::FOnReplicationStartedParams Params;
 		ActorComp->OnReplicationStartedForIris(Params);
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		// TODO: Remove as soon as everything is submitted.
-		// Call old callback
-		ActorComp->BeginReplication();
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 }
 
@@ -456,8 +454,7 @@ void FReplicationSystemUtil::StartReplicatingActorComponentSubObject(UActorCompo
 							const UObjectReplicationBridge::FSubObjectReplicationParams Params
 							{ 
 								.RootObjectHandle = ActorRefHandle,
-								.InsertRelativeToSubObjectHandle = ActorComponentRefHandle,
-								.InsertionOrder = ESubObjectInsertionOrder::ReplicateWith
+								.ParentSubObjectHandle = ActorComponentRefHandle
 							};
 							const FNetRefHandle SubObjectRefHandle = Bridge->StartReplicatingSubObject(SubObject, Params);
 							if (SubObjectRefHandle.IsValid() && NetCondition != ELifetimeCondition::COND_None)
@@ -482,12 +479,6 @@ void FReplicationSystemUtil::StopReplicatingActorComponent(UActorComponent* Acto
 	// Invoke OnStopReplication before we destroy NetRefHandles etc.
 	UActorComponent::FOnStopReplicationParams OnStopReplicationParams;
 	ActorComponent->OnStopReplicationForIris(OnStopReplicationParams);
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	// TODO: Remove as soon as everything is submitted.
-	// Call old callback
-	ActorComponent->EndReplication();
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	ForEachReplicationSystem([ActorComponent](UReplicationSystem* ReplicationSystem)
 	{
@@ -707,7 +698,7 @@ void FReplicationSystemUtil::FlushNetDormancy(UReplicationSystem* ReplicationSys
 
 	if (!Actor->IsActorInitialized())
 	{
-		UE_LOG(LogIris, Verbose, TEXT("FReplicationSystemUtil::FlushNetDormancy called on %s that isn't fully initialized yet. Ignoring."), ToCStr(GetFullNameSafe(Actor)));
+		UE_LOGF(LogIris, Verbose, "FReplicationSystemUtil::FlushNetDormancy called on %ls that isn't fully initialized yet. Ignoring.", ToCStr(GetFullNameSafe(Actor)));
 		return;
 	}
 
@@ -916,6 +907,79 @@ void FReplicationSystemUtil::SetPollFrequency(const UObject* Object, float PollF
 			}
 		}
 	});
+}
+
+void FDeferredReplicationSystemCalls::StartReplicatingActorDefer(AActor* Actor)
+{
+	if (UWorld* World = Actor->GetWorld())
+	{
+		if (UNetDriver* NetDriver = World->GetNetDriver())
+		{
+			if (UReplicationSystem* ReplicationSystem = NetDriver->GetReplicationSystem())
+			{
+				if (UEngineReplicationBridge* Bridge = ReplicationSystem->GetReplicationBridgeAs<UEngineReplicationBridge>())
+				{
+					Bridge->StartReplicatingActorDefer(Actor);
+				}
+			}
+		}
+	}
+}
+
+void FDeferredReplicationSystemCalls::StopReplicatingActorDefer(AActor* Actor, const FStopReplicatingActorParams& StopReplicatingActorParams)
+{
+	if (UWorld* World = Actor->GetWorld())
+	{
+		if (UNetDriver* NetDriver = World->GetNetDriver())
+		{
+			if (UReplicationSystem* ReplicationSystem = NetDriver->GetReplicationSystem())
+			{
+				if (UEngineReplicationBridge* Bridge = ReplicationSystem->GetReplicationBridgeAs<UEngineReplicationBridge>())
+				{
+					Bridge->StopReplicatingActorDefer(Actor, StopReplicatingActorParams);
+				}
+			}
+		}
+	}
+}
+
+void FDeferredReplicationSystemCalls::StartReplicatingActorComponentDefer(const AActor* Actor, UActorComponent* ActorComponent)
+{
+	if (UWorld* World = ActorComponent->GetWorld())
+	{
+		if (UNetDriver* NetDriver = World->GetNetDriver())
+		{
+			if (UReplicationSystem* ReplicationSystem = NetDriver->GetReplicationSystem())
+			{
+				if (UEngineReplicationBridge* Bridge = ReplicationSystem->GetReplicationBridgeAs<UEngineReplicationBridge>())
+				{
+					Bridge->StartReplicatingComponentDefer(Actor, ActorComponent);
+				}
+			}
+		}
+	}
+}
+
+void FDeferredReplicationSystemCalls::StopReplicatingActorComponentDefer(UActorComponent* ActorComponent, EEndReplicationFlags EndReplicationFlags)
+{
+	if (UWorld* World = ActorComponent->GetWorld())
+	{
+		if (UNetDriver* NetDriver = World->GetNetDriver())
+		{
+			if (UReplicationSystem* ReplicationSystem = NetDriver->GetReplicationSystem())
+			{
+				if (UEngineReplicationBridge* Bridge = ReplicationSystem->GetReplicationBridgeAs<UEngineReplicationBridge>())
+				{
+					Bridge->StopReplicatingComponentDefer(ActorComponent, EndReplicationFlags);
+				}
+			}
+		}
+	}
+}
+
+void FDeferredReplicationSystemCalls::FlushDeferred(UEngineReplicationBridge* Bridge)
+{
+	Bridge->FlushDeferred();
 }
 
 } // end namespace UE::Net

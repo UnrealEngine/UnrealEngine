@@ -33,10 +33,10 @@ public class AutoRTFMTestsTarget : TargetRules
 		// Make a console application under Windows, so entry point is main() everywhere
 		bIsBuildingConsoleApplication = true;
 
-		// Disable unity builds by default for AutoRTFMTest
+		// Disable unity builds (stresses all the corners of the AutoRTFM runtime lookup code).
 		bUseUnityBuild = false;
 
-		// Disable ICU to match the server config
+		// Server has ICU off so use that as the default.
 		bCompileICU = false;
 
 		// Set the RTFM clang compiler
@@ -71,7 +71,6 @@ public class AutoRTFMTestsTarget : TargetRules
 			GlobalDefinitions.Add("ALLOW_LOG_FILE=1");
 		}
 
-		GlobalDefinitions.Add("MALLOC_LEAKDETECTION=1");
 		GlobalDefinitions.Add("PLATFORM_USES_FIXED_GMalloc_CLASS=0");
 
 		GlobalDefinitions.Add("UNIX_PLATFORM_FILE_SPEEDUP_FILE_OPERATIONS=1");
@@ -86,8 +85,17 @@ public class AutoRTFMTestsTarget : TargetRules
 		GlobalDefinitions.Add("CSV_PROFILER=1");
 		GlobalDefinitions.Add("CSV_PROFILER_ENABLE_IN_SHIPPING=1");
 
+		// CallstackTrace tests rely on this being enabled!
+		if (Target.Configuration != UnrealTargetConfiguration.Shipping)
+		{
+			GlobalDefinitions.Add("UE_CALLSTACK_TRACE_ENABLED=1");
+		}
+
 		// Need to force the heartbeat on so we can test with it!
 		GlobalDefinitions.Add("USE_HITCH_DETECTION=1");
+
+		// Support unittests for LowLevelMemTracker
+		// GlobalDefinitions.Add("LLM_ALLOWED_IN_APPLICATION_TYPE=1");
 
 		// For testing insights, this sets `UE_TRACE_ENABLED`.
 		bEnableTrace = true;

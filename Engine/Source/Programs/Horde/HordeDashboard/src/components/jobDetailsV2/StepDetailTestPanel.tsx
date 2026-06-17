@@ -162,12 +162,14 @@ export const StepTestReportPanel: React.FC<{ jobDetails: JobDetailsV2, stepId?: 
       return null;
    }
 
+   const isPreflight = jobDetails.jobData?.preflightCommitId !== undefined;
 
    return (<Stack id={sideRail.url} styles={{ root: { paddingTop: 18, paddingRight: 12 } }}>
       <Stack className={hordeClasses.raised}>
          <Stack tokens={{ childrenGap: 12 }}>
             <Text variant="mediumPlus" styles={{ root: { fontFamily: "Horde Open Sans SemiBold" } }}>Test Report</Text>
             <Stack styles={{ root: { paddingLeft: 4, paddingRight: 0, paddingTop: 8, paddingBottom: 4 } }}>
+               {!isPreflight && <Link className={"view-log-link"} to={`/automation?stream=${jobDetails.stream?.id}`}>Open Automation Hub</Link>}
                {items.map((test) => <Stack key={test.item.id} className={styles.item} horizontal wrap tokens={{ childrenGap: 30 }}>
                   <Link className={"view-log-link"} to={`/testreport/${test.item.id}`}>{test.name}</Link>
                   <ComponentMount component={test.linkComponent} id={test.item.id} fullName={test.item.key} />

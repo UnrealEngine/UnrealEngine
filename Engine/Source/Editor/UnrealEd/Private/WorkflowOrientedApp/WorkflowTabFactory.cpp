@@ -140,7 +140,11 @@ FTabSpawnerEntry& FWorkflowTabFactory::RegisterTabSpawner(TSharedRef<FTabManager
 		.SetDisplayName(ConstructTabName(SpawnInfo).Get())
 		.SetTooltipText(GetTabToolTipText(SpawnInfo));
 
-	if (CurrentApplicationMode)
+	if (Group)
+	{
+		SpawnerEntry.SetGroup(Group.ToSharedRef());
+	}
+	else if (CurrentApplicationMode)
 	{
 		SpawnerEntry.SetGroup(CurrentApplicationMode->GetWorkspaceMenuCategory());
 	}

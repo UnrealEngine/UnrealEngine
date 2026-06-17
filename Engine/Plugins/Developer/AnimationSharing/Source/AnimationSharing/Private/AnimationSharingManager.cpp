@@ -86,7 +86,7 @@ static FAutoConsoleCommandWithWorldAndArgs CVarAnimSharing_Enabled(
 			}
 
 			GAnimationSharingEnabled = bShouldBeEnabled;
-			UE_LOG(LogAnimationSharing, Log, TEXT("Animation Sharing System - %s"), GAnimationSharingEnabled ? TEXT("Enabled") : TEXT("Disabled"));
+			UE_LOGF(LogAnimationSharing, Log, "Animation Sharing System - %ls", GAnimationSharingEnabled ? TEXT("Enabled") : TEXT("Disabled"));
 		}
 	}),
 	ECVF_Cheat);
@@ -233,6 +233,7 @@ void UAnimationSharingManager::AddSetup(const UAnimationSharingSetup* InSetup)
 			NewScalabilitySettings.BlendSignificanceValue = NewScalabilitySettings.BlendSignificanceValue.GetValueForPlatform(PlatformName);
 			NewScalabilitySettings.MaximumNumberConcurrentBlends = NewScalabilitySettings.MaximumNumberConcurrentBlends.GetValueForPlatform(PlatformName);
 			NewScalabilitySettings.TickSignificanceValue = NewScalabilitySettings.TickSignificanceValue.GetValueForPlatform(PlatformName);
+			NewScalabilitySettings.RequireCurvesDuringBlends = NewScalabilitySettings.RequireCurvesDuringBlends.GetValueForPlatform(PlatformName);
 	#endif
 		
 			for (const FPerSkeletonAnimationSharingSetup& SkeletonSetup : InSetup->SkeletonSetups)
@@ -245,12 +246,12 @@ void UAnimationSharingManager::AddSetup(const UAnimationSharingSetup* InSetup)
 		}
 		else
 		{
-			UE_LOG(LogAnimationSharing, Error, TEXT("Passed duplicate UAnimationSharingSetup '%s' to add to AnimationSharingManager!"), *InSetup->GetName());
+			UE_LOGF(LogAnimationSharing, Error, "Passed duplicate UAnimationSharingSetup '%ls' to add to AnimationSharingManager!", *InSetup->GetName());
 		}
 	}
 	else
 	{
-		UE_LOG(LogAnimationSharing, Error, TEXT("Passed null UAnimationSharingSetup to add to AnimationSharingManager!"));
+		UE_LOGF(LogAnimationSharing, Error, "Passed null UAnimationSharingSetup to add to AnimationSharingManager!");
 	}
 }
 
@@ -269,7 +270,7 @@ void UAnimationSharingManager::RemoveSetup(const UAnimationSharingSetup* InSetup
 					// check no associated actors are registered
 					if (PerSkeletonData[PerSkeletonDataIdx]->RegisteredActors.Num() > 0)
 					{
-						UE_LOG(LogAnimationSharing, Error, TEXT("There are still actors registered to skeleton '%s' when animation sharing setup '%s' is being removed."), 
+						UE_LOGF(LogAnimationSharing, Error, "There are still actors registered to skeleton '%ls' when animation sharing setup '%ls' is being removed.", 
 							(Skeletons[PerSkeletonDataIdx]) ? *Skeletons[PerSkeletonDataIdx]->GetName() : TEXT("NULL"), 
 							*InSetup->GetName());
 					}
@@ -293,12 +294,12 @@ void UAnimationSharingManager::RemoveSetup(const UAnimationSharingSetup* InSetup
 		}
 		else
 		{
-			UE_LOG(LogAnimationSharing, Error, TEXT("Passed UAnimationSharingSetup '%s' to remove from AnimationSharingManager that was not registered!"), *InSetup->GetName());
+			UE_LOGF(LogAnimationSharing, Error, "Passed UAnimationSharingSetup '%ls' to remove from AnimationSharingManager that was not registered!", *InSetup->GetName());
 		}
 	}
 	else
 	{
-		UE_LOG(LogAnimationSharing, Error, TEXT("Passed null UAnimationSharingSetup to remove from AnimationSharingManager!"));
+		UE_LOGF(LogAnimationSharing, Error, "Passed null UAnimationSharingSetup to remove from AnimationSharingManager!");
 	}
 }
 
@@ -360,25 +361,25 @@ void UAnimationSharingManager::SetupPerSkeletonData(const FPerSkeletonAnimationS
 				}
 				else
 				{
-					UE_LOG(LogAnimationSharing, Error, TEXT("Errors found when initializing Animation Sharing Data for Skeleton (%s)!"),
+					UE_LOGF(LogAnimationSharing, Error, "Errors found when initializing Animation Sharing Data for Skeleton (%ls)!",
 						Skeleton ? *Skeleton->GetName() : TEXT("None"));
 				}
 
 				if (NextSkeletonID > MaxSkeletonID)
 				{
-					UE_LOG(LogAnimationSharing, Error, TEXT("Reached max number of skeletons IDs supported by anim sharing manager. Skeleton Id will be rolled over!"));
+					UE_LOGF(LogAnimationSharing, Error, "Reached max number of skeletons IDs supported by anim sharing manager. Skeleton Id will be rolled over!");
 					NextSkeletonID = 0;
 				}
 			}
 			else
 			{
-				UE_LOG(LogAnimationSharing, Error, TEXT("Skeleton (%s) is being registered by sharing setup (%s) but skeleton was already added previously!"),
+				UE_LOGF(LogAnimationSharing, Error, "Skeleton (%ls) is being registered by sharing setup (%ls) but skeleton was already added previously!",
 					Skeleton ? *Skeleton->GetName() : TEXT("None"), SharingSetup ? *SharingSetup->GetName() : TEXT("None"));
 			}
 		}
 		else
 		{
-			UE_LOG(LogAnimationSharing, Error, TEXT("Invalid Skeleton (%s), State Enum (%s) or State Processor (%s)!"), 
+			UE_LOGF(LogAnimationSharing, Error, "Invalid Skeleton (%ls), State Enum (%ls) or State Processor (%ls)!", 
 				Skeleton ? *Skeleton->GetName() : TEXT("None"),
 				StateEnum ? *StateEnum->GetName() : TEXT("None"),
 				Processor ? *Processor->GetName() : TEXT("None"));
@@ -386,7 +387,7 @@ void UAnimationSharingManager::SetupPerSkeletonData(const FPerSkeletonAnimationS
 	}
 	else
 	{
-		UE_LOG(LogAnimationSharing, Error, TEXT("Skeleton (%s) could not be added as reached max number of skeletons supported by anim sharing manager!"),
+		UE_LOGF(LogAnimationSharing, Error, "Skeleton (%ls) could not be added as reached max number of skeletons supported by anim sharing manager!",
 			Skeleton ? *Skeleton->GetName() : TEXT("None"));
 	}
 }
@@ -500,11 +501,11 @@ void UAnimationSharingManager::Tick(float DeltaTime)
 
 }
 
-void UAnimationSharingManager::RegisterActor(AActor* InActor, FUpdateActorHandle CallbackDelegate)
+bool UAnimationSharingManager::RegisterActor(AActor* InActor, FUpdateActorHandle CallbackDelegate)
 {
 	if (!UAnimationSharingManager::AnimationSharingEnabled())
 	{
-		return;
+		return false;
 	}
 
 	if (InActor)
@@ -537,15 +538,17 @@ void UAnimationSharingManager::RegisterActor(AActor* InActor, FUpdateActorHandle
 			return CurrentSkeleton;
 		}();
 
-		RegisterActorWithSkeleton(InActor, UsedSkeleton, CallbackDelegate);
+		return RegisterActorWithSkeleton(InActor, UsedSkeleton, CallbackDelegate);
 	}
+
+	return false;
 }
 
-void UAnimationSharingManager::RegisterActorWithSkeleton(AActor* InActor, const USkeleton* SharingSkeleton, FUpdateActorHandle CallbackDelegate)
+bool UAnimationSharingManager::RegisterActorWithSkeleton(AActor* InActor, const USkeleton* SharingSkeleton, FUpdateActorHandle CallbackDelegate)
 {
 	if (!UAnimationSharingManager::AnimationSharingEnabled())
 	{
-		return;
+		return false;
 	}
 
 	const uint32 InstanceIdx = [this, SharingSkeleton]() -> uint32
@@ -603,22 +606,27 @@ void UAnimationSharingManager::RegisterActorWithSkeleton(AActor* InActor, const 
 			const int32 ActorHandle = CreateActorHandle(IntCastChecked<uint8>(Data->SkeletonID), ActorIndex);
 
 			ActorData.UpdateActorHandleDelegate.ExecuteIfBound(ActorHandle);
+
+			return true;
 		}
 	}
+
+	return false;
 }
 
-void UAnimationSharingManager::RegisterActorWithSkeletonBP(AActor* InActor, const USkeleton* SharingSkeleton)
+bool UAnimationSharingManager::RegisterActorWithSkeletonBP(AActor* InActor, const USkeleton* SharingSkeleton)
 {
-	RegisterActorWithSkeleton(InActor, SharingSkeleton, FUpdateActorHandle::CreateLambda([](int32 A) {}));
+	return RegisterActorWithSkeleton(InActor, SharingSkeleton, FUpdateActorHandle::CreateLambda([](int32 A) {}));
 }
 
-void UAnimationSharingManager::UnregisterActor(AActor* InActor)
+bool UAnimationSharingManager::UnregisterActor(AActor* InActor)
 {
 	if (!UAnimationSharingManager::AnimationSharingEnabled())
 	{
-		return;
+		return false;
 	}
 
+	int32 UnregisterCounter = 0;
 	for (int32 SkeletonIndex = 0; SkeletonIndex < PerSkeletonData.Num(); ++SkeletonIndex)
 	{
 		UAnimSharingInstance* SkeletonData = PerSkeletonData[SkeletonIndex];
@@ -696,8 +704,13 @@ void UAnimationSharingManager::UnregisterActor(AActor* InActor)
 
 			SkeletonData->PerActorData.RemoveAtSwap(ActorIndex, EAllowShrinking::No);
 			SkeletonData->RegisteredActors.RemoveAtSwap(ActorIndex, EAllowShrinking::No);
+
+			UnregisterCounter++;
 		}
 	}
+
+	// Return whether or not the actor was unregistered from at least one of the Anim Sharing Instances
+	return UnregisterCounter > 0;
 }
 
 void UAnimationSharingManager::UpdateSignificanceForActorHandle(uint32 InHandle, float InValue)
@@ -849,7 +862,7 @@ USkeletalMeshComponent* UAnimSharingInstance::GetComponent(const FPerComponentDa
 		return Component.WeakComponent.Get();
 	}
 	
-	UE_LOG(LogAnimationSharing, Warning, TEXT("Stale SkeletalMeshComponent\n\tActor Index: %i\n\tActor: %s"), Component.ActorIndex, RegisteredActors[Component.ActorIndex].Get() ? *RegisteredActors[Component.ActorIndex]->GetName() : TEXT("None"));
+	UE_LOGF(LogAnimationSharing, Warning, "Stale SkeletalMeshComponent\n\tActor Index: %i\n\tActor: %ls", Component.ActorIndex, RegisteredActors[Component.ActorIndex].Get() ? *RegisteredActors[Component.ActorIndex]->GetName() : TEXT("None"));
 
 	return nullptr;
 }
@@ -862,7 +875,10 @@ void UAnimSharingInstance::BeginDestroy()
 
 	if (UWorld* World = GetWorld())
 	{
-		World->DestroyActor(SharingActor);
+		if (SharingActor)
+		{
+			World->DestroyActor(SharingActor);
+		}
 	}
 
 	PerStateData.Empty();
@@ -967,13 +983,13 @@ bool UAnimSharingInstance::Setup(UAnimationSharingManager* AnimationSharingManag
 				// Make sure we have at least one component set up
 				if (StateData.Components.Num() == 0)
 				{
-					UE_LOG(LogAnimationSharing, Error, TEXT("No Components available for State %s"), *StateEnum->GetDisplayNameTextByValue(StateValue).ToString());
+					UE_LOGF(LogAnimationSharing, Error, "No Components available for State %ls", *StateEnum->GetDisplayNameTextByValue(StateValue).ToString());
 					bErrors = true;
 				}
 			}
 			else
 			{
-				UE_LOG(LogAnimationSharing, Error, TEXT("Duplicate entries in Animation Setup for State %s"), *StateEnum->GetDisplayNameTextByValue(StateValue).ToString());
+				UE_LOGF(LogAnimationSharing, Error, "Duplicate entries in Animation Setup for State %ls", *StateEnum->GetDisplayNameTextByValue(StateValue).ToString());
 				bErrors = true;
 			}
 		}
@@ -999,6 +1015,8 @@ bool UAnimSharingInstance::Setup(UAnimationSharingManager* AnimationSharingManag
 				BlendComponent->SetVisibility(GLeaderComponentsVisible == 1);
 				BlendComponent->bEnableMaterialParameterCaching = SkeletonSetup.bEnableMaterialParameterCaching;
 
+				BlendComponent->bPropagateCurvesToFollowers = ScalabilitySettings.RequireCurvesDuringBlends.Default;
+
 				BlendComponent->PrimaryComponentTick.AddPrerequisite(AnimSharingManager, AnimSharingManager->GetTickFunction());
 
 				FTransitionBlendInstance* BlendActor = new FTransitionBlendInstance();
@@ -1009,7 +1027,7 @@ bool UAnimSharingInstance::Setup(UAnimationSharingManager* AnimationSharingManag
 	}
 	else
 	{
-		UE_LOG(LogAnimationSharing, Error, TEXT("Invalid Skeletal Mesh or State Processing Class"));
+		UE_LOGF(LogAnimationSharing, Error, "Invalid Skeletal Mesh or State Processing Class");
 		bErrors = true;
 	}
 
@@ -1036,6 +1054,7 @@ void UAnimSharingInstance::SetupState(FPerStateData& StateData, const FAnimation
 	StateData.bReturnToPreviousState = StateEntry.bReturnToPreviousState;
 	StateData.bShouldForwardToState = StateEntry.bSetNextState;
 	StateData.ForwardStateValue = StateEntry.NextState;
+	StateData.bShouldRandomizeOnDemandAnims = StateEntry.bRandomizeOnDemandAnims;
 
 	int32 MaximumNumberOfConcurrentInstances = StateEntry.MaximumNumberOfConcurrentInstances.Default;
 #if WITH_EDITOR
@@ -1072,7 +1091,7 @@ void UAnimSharingInstance::SetupState(FPerStateData& StateData, const FAnimation
 		
 		if (AnimBPClass == nullptr && AnimSequence == nullptr)
 		{
-			UE_LOG(LogAnimationSharing, Error, TEXT("Animation setup entry for state %s without either a valid Animation Blueprint Class or Animation Sequence"), StateEnum ? *StateEnum->GetName() : TEXT("None"));
+			UE_LOGF(LogAnimationSharing, Error, "Animation setup entry for state %ls without either a valid Animation Blueprint Class or Animation Sequence", StateEnum ? *StateEnum->GetName() : TEXT("None"));
 			continue;
 		}
 
@@ -1101,6 +1120,7 @@ void UAnimSharingInstance::SetupState(FPerStateData& StateData, const FAnimation
 					/** Set shared skeletal mesh */
 					Component->SetSkeletalMesh(SkeletalMesh);
 					Component->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
+					// Force component to always run at LOD0, to ensure all follower-components will always be at the same or higher LOD level for bone transforms
 					Component->SetForcedLOD(1);
 					Component->SetVisibility(GLeaderComponentsVisible == 1);
 					Component->bPropagateCurvesToFollowers = StateEntry.bRequiresCurves;
@@ -1125,7 +1145,7 @@ void UAnimSharingInstance::SetupState(FPerStateData& StateData, const FAnimation
 							AnimInstance->StateIndex = StateEntry.State;
 							AnimInstance->ComponentIndex = IntCastChecked<uint8>(Components.Num());
 
-							/** Set the current animation length length */
+							/** Set the current animation length */
 							StateData.AnimationLengths.Add(AnimSequence->GetPlayLength());
 
 							AnimInstance->InitializeAnimation(false);
@@ -1168,6 +1188,8 @@ void UAnimSharingInstance::SetupState(FPerStateData& StateData, const FAnimation
 					AdditiveComponent->RegisterComponent();
 					AdditiveComponent->SetRelativeLocation(SpawnLocation);
 					AdditiveComponent->SetSkeletalMesh(SkeletalMesh);
+					// Force component to always run at LOD0, to ensure all follower-components will always be at the same or higher LOD level for bone transforms
+					AdditiveComponent->SetForcedLOD(1);
 					AdditiveComponent->SetVisibility(GLeaderComponentsVisible == 1);
 					AdditiveComponent->bEnableMaterialParameterCaching = SkeletonSetup.bEnableMaterialParameterCaching;
 
@@ -1177,7 +1199,7 @@ void UAnimSharingInstance::SetupState(FPerStateData& StateData, const FAnimation
 					AdditiveInstance->Initialise(AdditiveComponent, SkeletonSetup.AdditiveAnimBlueprint.Get());
 					StateData.AdditiveInstanceStack.AddInstance(AdditiveInstance);
 					
-					/** Set the current animation length length */
+					/** Set the current animation length  */
 					StateData.AnimationLengths.Add(AnimSequence->GetPlayLength());
 					Components.Add(AdditiveComponent);
 				}
@@ -1442,7 +1464,7 @@ void UAnimSharingInstance::TickOnDemandInstances()
 			SetComponentUsage(false, Instance.State, Instance.UsedPerStateComponentIndex);
 
 #if LOG_STATES 
-			UE_LOG(LogAnimationSharing, Log, TEXT("Finished on demand %s"), *StateEnum->GetDisplayNameTextByValue(Instance.State).ToString());
+			UE_LOGF(LogAnimationSharing, Log, "Finished on demand [%i] %ls", InstanceIndex, *StateEnum->GetDisplayNameTextByValue(Instance.State).ToString());
 #endif
 			auto SetActorState = [this, &Instance](uint32 ActorIndex, uint8 NewState)
 			{
@@ -1489,7 +1511,7 @@ void UAnimSharingInstance::TickOnDemandInstances()
 						const uint8 PreviousActorState = PerActorData[ActorIndex].PreviousState;
 						SetActorState(ActorIndex, PreviousActorState);
 #if LOG_STATES 
-						UE_LOG(LogAnimationSharing, Log, TEXT("Returning [%i] to %s"), ActorIndex, *StateEnum->GetDisplayNameTextByValue(PreviousActorState).ToString());
+						UE_LOGF(LogAnimationSharing, Log, "Returning [%i] to %ls", ActorIndex, *StateEnum->GetDisplayNameTextByValue(PreviousActorState).ToString());
 #endif
 					}
 				}
@@ -1498,7 +1520,7 @@ void UAnimSharingInstance::TickOnDemandInstances()
 					// We could forward it to a different state at this point						
 					SetActorState(ActorIndex, Instance.ForwardState);
 #if LOG_STATES
-					UE_LOG(LogAnimationSharing, Log, TEXT("Forwarding [%i] to %s"), ActorIndex, *StateEnum->GetDisplayNameTextByValue(Instance.ForwardState).ToString());
+					UE_LOGF(LogAnimationSharing, Log, "Forwarding [%i] to %ls", ActorIndex, *StateEnum->GetDisplayNameTextByValue(Instance.ForwardState).ToString());
 #endif						
 				}
 				// Only do this if the state is different than the current on-demand one
@@ -1511,7 +1533,7 @@ void UAnimSharingInstance::TickOnDemandInstances()
 
 						UAnimationSharingManager::SetDebugMaterialForActor(this, ActorIndex, 1);
 #if LOG_STATES 
-						UE_LOG(LogAnimationSharing, Log, TEXT("Setting [%i] to %s"), ActorIndex, *StateEnum->GetDisplayNameTextByValue(CurrentState).ToString());
+						UE_LOGF(LogAnimationSharing, Log, "Setting [%i] to %ls", ActorIndex, *StateEnum->GetDisplayNameTextByValue(CurrentState).ToString());
 #endif
 					}
 				}
@@ -1519,7 +1541,7 @@ void UAnimSharingInstance::TickOnDemandInstances()
 				{
 					// Otherwise what do we do TODO
 #if LOG_STATES 
-					UE_LOG(LogAnimationSharing, Log, TEXT("TODO-ing [%i]"), ActorIndex);
+					UE_LOGF(LogAnimationSharing, Log, "TODO-ing [%i]", ActorIndex);
 #endif
 				}					
 			}			
@@ -1584,8 +1606,10 @@ void UAnimSharingInstance::TickOnDemandInstances()
 					{
 						// TODO what if two actors have a different state they are blending to? --> Store permutation index
 						Instance.BlendToPermutationIndex = BlendInstances[BlendIndex].ToPermutationIndex;
+						// Make sure to update actor data with running blend instance (index)
+						PerActorData[ActorIndex].BlendInstanceIndex = BlendIndex;
 #if LOG_STATES 
-						UE_LOG(LogAnimationSharing, Log, TEXT("Blending [%i] out from %s to %s"), ActorIndex, *StateEnum->GetDisplayNameTextByValue(Instance.State).ToString(), *StateEnum->GetDisplayNameTextByValue(BlendToState).ToString());
+						UE_LOGF(LogAnimationSharing, Log, "Blending [%i] out from %ls to %ls", ActorIndex, *StateEnum->GetDisplayNameTextByValue(Instance.State).ToString(), *StateEnum->GetDisplayNameTextByValue(BlendToState).ToString());
 #endif
 					}
 				}
@@ -1684,7 +1708,7 @@ void UAnimSharingInstance::TickActorStates()
 				auto UpdateState = [&ActorData, ActorIndex, CurrentState, PreviousState]()
 				{
 #if LOG_STATES 
-					UE_LOG(LogAnimationSharing, Log, TEXT("Setting %i state to %i previous %i | %i"), ActorIndex, CurrentState, PreviousState, ActorData.PermutationIndex);
+					UE_LOGF(LogAnimationSharing, Log, "Setting %i state to %i previous %i | %i", ActorIndex, CurrentState, PreviousState, ActorData.PermutationIndex);
 #endif
 					ActorData.PreviousState = PreviousState;
 					ActorData.CurrentState = CurrentState;
@@ -1695,7 +1719,7 @@ void UAnimSharingInstance::TickActorStates()
 				{
 					UpdateState();
 #if LOG_STATES 
-					UE_LOG(LogAnimationSharing, Log, TEXT("Changing state to %s from %s while running on demand %i"), *StateEnum->GetDisplayNameTextByValue(CurrentState).ToString(), *StateEnum->GetDisplayNameTextByValue(ActorData.PreviousState).ToString(), ActorIndex);
+					UE_LOGF(LogAnimationSharing, Log, "Changing state to %ls from %ls while running on demand %i (%i)", *StateEnum->GetDisplayNameTextByValue(CurrentState).ToString(), *StateEnum->GetDisplayNameTextByValue(ActorData.PreviousState).ToString(), ActorIndex, ActorData.PermutationIndex);
 #endif
 				}
 				/** Play additive animation only if actor isn't already playing one */
@@ -1703,12 +1727,46 @@ void UAnimSharingInstance::TickActorStates()
 				{
 					if (!ActorData.bRunningAdditive)
 					{
-						const uint32 AdditiveInstanceIndex = SetupAdditiveInstance(CurrentState, PreviousState, ActorData.PermutationIndex);
-						if (AdditiveInstanceIndex != INDEX_NONE)
+						USkeletalMeshComponent* BaseComponent = nullptr;
+						if (ActorData.bBlending)
 						{
-							ActorData.bRunningAdditive = true;
-							ActorData.AdditiveInstanceIndex = AdditiveInstanceIndex;
-							AdditiveInstances[AdditiveInstanceIndex].ActorIndex = ActorIndex;
+							// When running a blend (either between regular states, or in/out of on-demand states), use the blend component as the additive base
+							if (BlendInstances.IsValidIndex(ActorData.BlendInstanceIndex))
+							{
+								BaseComponent = BlendInstances[ActorData.BlendInstanceIndex].TransitionBlendInstance->GetComponent();
+							}
+							
+						}
+						else if (ActorData.bRunningOnDemand)
+						{
+							// When running an on-demand, use the per-state-component used by/running the on demand instance as the additive base
+							if(OnDemandInstances.IsValidIndex(ActorData.OnDemandInstanceIndex))
+							{
+								const FOnDemandInstance& RunningOnDemandInstance = OnDemandInstances[ActorData.OnDemandInstanceIndex];
+								BaseComponent = PerStateData[RunningOnDemandInstance.State].Components[RunningOnDemandInstance.UsedPerStateComponentIndex];
+							}
+						
+						}
+						else if (PerStateData[PreviousState].Components.IsValidIndex(ActorData.PermutationIndex))
+						{
+							// When running a regular state, use the permutation component as the additive base 
+							BaseComponent = PerStateData[PreviousState].Components[ActorData.PermutationIndex];
+						}
+
+						// If we somehow did not manage to find a valid base component, ignore the additive request
+						if (BaseComponent)
+						{
+							const uint32 AdditiveInstanceIndex = SetupAdditiveInstance(CurrentState, BaseComponent);
+							if (AdditiveInstanceIndex != INDEX_NONE)
+							{
+								ActorData.bRunningAdditive = true;
+								ActorData.AdditiveInstanceIndex = AdditiveInstanceIndex;
+								AdditiveInstances[AdditiveInstanceIndex].ActorIndex = ActorIndex;
+							}
+						}
+						else
+						{
+							UE_LOGF(LogAnimationSharing, Warning, "Failed to setup additive state %ls for %i. OnDemand %i %i. Blend %i %i. State %i %i", *StateEnum->GetDisplayNameTextByValue(CurrentState).ToString(), ActorIndex, ActorData.bRunningOnDemand, ActorData.OnDemandInstanceIndex, ActorData.bBlending, ActorData.BlendInstanceIndex, PreviousState, ActorData.PermutationIndex);
 						}
 					}
 				}
@@ -1772,7 +1830,7 @@ void UAnimSharingInstance::TickActorStates()
 						/** Blend was not succesfully set up so switch anyway */
 						bShouldSwitch = (ActorData.BlendInstanceIndex == INDEX_NONE);
 #if LOG_STATES 
-						UE_LOG(LogAnimationSharing, Log, TEXT("Changing state to %s from %s with blend %i"), *StateEnum->GetDisplayNameTextByValue(CurrentState).ToString(), *StateEnum->GetDisplayNameTextByValue(PreviousState).ToString(), ActorIndex);
+						UE_LOGF(LogAnimationSharing, Log, "Changing state to %ls from %ls with blend %i", *StateEnum->GetDisplayNameTextByValue(CurrentState).ToString(), *StateEnum->GetDisplayNameTextByValue(PreviousState).ToString(), ActorIndex);
 #endif
 					}
 					/** Otherwise just switch it to the new state */
@@ -1780,7 +1838,7 @@ void UAnimSharingInstance::TickActorStates()
 					{
 						SetupFollowerComponent(CurrentState, ActorIndex);
 #if LOG_STATES 
-						UE_LOG(LogAnimationSharing, Log, TEXT("Changing state to %s from %s %i"), *StateEnum->GetDisplayNameTextByValue(CurrentState).ToString(), *StateEnum->GetDisplayNameTextByValue(PreviousState).ToString(), ActorIndex);
+						UE_LOGF(LogAnimationSharing, Log, "Changing state to %ls from %ls %i", *StateEnum->GetDisplayNameTextByValue(CurrentState).ToString(), *StateEnum->GetDisplayNameTextByValue(PreviousState).ToString(), ActorIndex);
 #endif
 					}
 
@@ -1793,11 +1851,11 @@ void UAnimSharingInstance::TickActorStates()
 #if LOG_STATES 
 				if (!PerStateData[ActorData.CurrentState].Components.IsValidIndex(ActorData.PermutationIndex))
 				{
-					UE_LOG(LogAnimationSharing, Log, TEXT("Invalid permutation for actor %i is out of range of %i for state %s by actor %i"), ActorData.PermutationIndex, PerStateData[ActorData.CurrentState].Components.Num(), *StateEnum->GetDisplayNameTextByValue(ActorData.CurrentState).ToString(), ActorIndex);
+					UE_LOGF(LogAnimationSharing, Log, "Invalid permutation for actor %i is out of range of %i for state %ls by actor %i", ActorData.PermutationIndex, PerStateData[ActorData.CurrentState].Components.Num(), *StateEnum->GetDisplayNameTextByValue(ActorData.CurrentState).ToString(), ActorIndex);
 				}
 				else if (!PerStateData[ActorData.CurrentState].Components[ActorData.PermutationIndex]->IsComponentTickEnabled())
 				{
-					UE_LOG(LogAnimationSharing, Log, TEXT("Component not active %i for state %s by actor %i"), ActorData.PermutationIndex, *StateEnum->GetDisplayNameTextByValue(ActorData.CurrentState).ToString(), ActorIndex);
+					UE_LOGF(LogAnimationSharing, Log, "Component not active %i for state %ls by actor %i", ActorData.PermutationIndex, *StateEnum->GetDisplayNameTextByValue(ActorData.CurrentState).ToString(), ActorIndex);
 				}
 #endif 
 
@@ -1844,7 +1902,7 @@ void UAnimSharingInstance::TickBlendInstances()
 		if (Instance.EndTime <= WorldTime)
 		{
 #if LOG_STATES
-			UE_LOG(LogAnimationSharing, Log, TEXT("Finished blend %s from %s"), *StateEnum->GetDisplayNameTextByValue(Instance.StateTo).ToString(), *StateEnum->GetDisplayNameTextByValue(Instance.StateFrom).ToString());
+			UE_LOGF(LogAnimationSharing, Log, "Finished blend %ls from %ls [%i]", *StateEnum->GetDisplayNameTextByValue(Instance.StateTo).ToString(), *StateEnum->GetDisplayNameTextByValue(Instance.StateFrom).ToString(), InstanceIndex);
 #endif
 
 			// Finish blend into unique animation, need to just set it to use the correct component
@@ -1859,7 +1917,7 @@ void UAnimSharingInstance::TickBlendInstances()
 					SetLeaderComponentForActor(ActorIndex, Instance.TransitionBlendInstance->GetToComponent());
 					PerActorData[ActorIndex].PermutationIndex = 0;
 #if LOG_STATES
-					UE_LOG(LogAnimationSharing, Log, TEXT("Setting %i to on-demand component %i"), ActorIndex, Instance.ToOnDemandInstanceIndex);
+					UE_LOGF(LogAnimationSharing, Log, "Setting %i to on-demand component %i [%i]", ActorIndex, Instance.ToOnDemandInstanceIndex, InstanceIndex);
 #endif
 
 					for (uint32 ComponentIndex : PerActorData[ActorIndex].ComponentIndices)
@@ -1880,7 +1938,7 @@ void UAnimSharingInstance::TickBlendInstances()
 					if (PerActorData[ActorIndex].CurrentState == Instance.StateTo)
 					{
 #if LOG_STATES 
-						UE_LOG(LogAnimationSharing, Log, TEXT("Setting %i to state %i | %i"), ActorIndex, Instance.StateTo, Instance.ToPermutationIndex);
+						UE_LOGF(LogAnimationSharing, Log, "Setting %i to state %i | %i [%i]", ActorIndex, Instance.StateTo, Instance.ToPermutationIndex, InstanceIndex);
 #endif
 						SetPermutationFollowerComponent(Instance.StateTo, ActorIndex, Instance.ToPermutationIndex);
 #if !UE_BUILD_SHIPPING
@@ -1904,7 +1962,7 @@ void UAnimSharingInstance::TickBlendInstances()
 			for (uint32 ActorIndex : Instance.ActorIndices)
 			{
 				PerActorData[ActorIndex].BlendInstanceIndex = INDEX_NONE;
-				PerActorData[ActorIndex].bBlending = 0;
+				PerActorData[ActorIndex].bBlending = false;
 			}
 
 			// Remove this blend instance as it has finished
@@ -2008,7 +2066,7 @@ void UAnimSharingInstance::SetComponentUsage(bool bUsage, uint8 StateIndex, uint
 #if LOG_STATES 
 	if (!PerStateData[StateIndex].InUseComponentFrameBits.IsValidIndex(ComponentIndex))
 	{
-		UE_LOG(LogAnimationSharing, Log, TEXT("Invalid set component usage %i is out of range of %i for state %s by component %i"), ComponentIndex, PerStateData[StateIndex].Components.Num(), *StateEnum->GetDisplayNameTextByValue(StateIndex).ToString(), ComponentIndex);
+		UE_LOGF(LogAnimationSharing, Log, "Invalid set component usage %i is out of range of %i for state %ls by component %i", ComponentIndex, PerStateData[StateIndex].Components.Num(), *StateEnum->GetDisplayNameTextByValue(StateIndex).ToString(), ComponentIndex);
 	}
 #endif
 
@@ -2050,7 +2108,11 @@ void UAnimSharingInstance::SetLeaderComponentForActor(uint32 ActorIndex, USkelet
 	const FPerActorData& ActorData = PerActorData[ActorIndex];
 	// Do not update the component of the additive actor itself, otherwise update the base component
 	if (ActorData.bRunningAdditive && AdditiveInstances.IsValidIndex(ActorData.AdditiveInstanceIndex) && AdditiveInstances[ActorData.AdditiveInstanceIndex].AdditiveAnimationInstance->GetComponent() != Component)
-	{		
+	{
+#if LOG_STATES
+		UE_LOGF(LogAnimationSharing, Log, "Updating additive instance base component %ls for %i", *StateEnum->GetDisplayNameTextByValue(AdditiveInstances[ActorData.AdditiveInstanceIndex].State).ToString(), ActorIndex);
+#endif // LOG_STATES
+
 		AdditiveInstances[ActorData.AdditiveInstanceIndex].BaseComponent = Component;
 		AdditiveInstances[ActorData.AdditiveInstanceIndex].AdditiveAnimationInstance->UpdateBaseComponent(Component);
 
@@ -2072,7 +2134,7 @@ void UAnimSharingInstance::SetupFollowerComponent(uint8 CurrentState, uint32 Act
 
 	if (StateData.Components.Num() == 0)
 	{	
-		UE_LOG(LogAnimationSharing, Warning, TEXT("No Leader Components available for state %s, make sure to set up an Animation Sequence/Blueprint "), *StateEnum->GetDisplayNameTextByValue(CurrentState).ToString());
+		UE_LOGF(LogAnimationSharing, Warning, "No Leader Components available for state %ls, make sure to set up an Animation Sequence/Blueprint ", *StateEnum->GetDisplayNameTextByValue(CurrentState).ToString());
 		return;
 	}
 
@@ -2109,7 +2171,7 @@ void UAnimSharingInstance::SetPermutationFollowerComponent(uint8 StateIndex, uin
 #if LOG_STATES 
 	if (!StateData.Components.IsValidIndex(PermutationIndex))
 	{
-		UE_LOG(LogAnimationSharing, Log, TEXT("Invalid set component usage %i is out of range of %i for state %s by actor %i"), PermutationIndex, StateData.Components.Num(), *StateEnum->GetDisplayNameTextByValue(StateIndex).ToString(), ActorIndex);
+		UE_LOGF(LogAnimationSharing, Log, "Invalid set component usage %i is out of range of %i for state %ls by actor %i", PermutationIndex, StateData.Components.Num(), *StateEnum->GetDisplayNameTextByValue(StateIndex).ToString(), ActorIndex);
 	}
 #endif
 
@@ -2248,7 +2310,32 @@ uint32 UAnimSharingInstance::SetupOnDemandInstance(uint8 StateIndex)
 		// Otherwise we'll need to kick one of right now so try and set one up		
 		if (StateData.Components.Num())
 		{
-			const uint32 AvailableIndex = StateData.InUseComponentFrameBits.FindAndSetFirstZeroBit();
+			auto FindRandomAvailableIndex = [&StateData]() -> uint32
+				{
+					TBitArray<>& ComponentFrameBits = StateData.InUseComponentFrameBits;
+					TArray<uint32> ZeroBitIndices;
+					ZeroBitIndices.Reserve(ComponentFrameBits.Num());
+
+					for (int32 Index = 0; Index < ComponentFrameBits.Num(); ++Index)
+					{
+						if (ComponentFrameBits[Index] == 0)
+						{
+							ZeroBitIndices.Add(Index);
+						}
+					}
+
+					if (ZeroBitIndices.Num() > 0)
+					{
+						const uint32 RandomIndex = FMath::RandHelper(ZeroBitIndices.Num());
+						ComponentFrameBits[ZeroBitIndices[RandomIndex]] = 1;
+						return ZeroBitIndices[RandomIndex];
+					}
+
+					// No available components this frame.
+					return INDEX_NONE;
+				};
+
+			const uint32 AvailableIndex = StateData.bShouldRandomizeOnDemandAnims && StateData.InUseComponentFrameBits.Num() > 1 ? FindRandomAvailableIndex() : StateData.InUseComponentFrameBits.FindAndSetFirstZeroBit();
 			
 			if (AvailableIndex != INDEX_NONE)
 			{
@@ -2277,7 +2364,7 @@ uint32 UAnimSharingInstance::SetupOnDemandInstance(uint8 StateIndex)
 				FreeComponent->SetPosition(0.f, false);
 				FreeComponent->Play(false);
 #if LOG_STATES 
-				UE_LOG(LogAnimationSharing, Log, TEXT("Setup on demand state %s"), *StateEnum->GetDisplayNameTextByValue(StateIndex).ToString());
+				UE_LOGF(LogAnimationSharing, Log, "Setup on demand state %ls %i", *StateEnum->GetDisplayNameTextByValue(StateIndex).ToString(), InstanceIndex);
 #endif
 			}
 			else
@@ -2320,7 +2407,7 @@ uint32 UAnimSharingInstance::SetupOnDemandInstance(uint8 StateIndex)
 				else
 				{
 					// No instances available and none actually currently running this state, should probably up the number of available concurrent on demand instances at this point
-					UE_LOG(LogAnimationSharing, Warning, TEXT("No more on demand components available"));
+					UE_LOGF(LogAnimationSharing, Warning, "No more on demand components available");
 				}
 			}
 		}
@@ -2329,7 +2416,7 @@ uint32 UAnimSharingInstance::SetupOnDemandInstance(uint8 StateIndex)
 	return InstanceIndex;
 }
 
-uint32 UAnimSharingInstance::SetupAdditiveInstance(uint8 StateIndex, uint8 FromState, uint8 StateComponentIndex)
+uint32 UAnimSharingInstance::SetupAdditiveInstance(uint8 StateIndex, USkeletalMeshComponent* InBaseComponent)
 {
 	uint32 InstanceIndex = INDEX_NONE;
 
@@ -2340,7 +2427,7 @@ uint32 UAnimSharingInstance::SetupAdditiveInstance(uint8 StateIndex, uint8 FromS
 		FAdditiveInstance& Instance = AdditiveInstances.AddDefaulted_GetRef();
 		Instance.bActive = false;
 		Instance.AdditiveAnimationInstance = AnimationInstance;
-		Instance.BaseComponent = PerStateData[FromState].Components[StateComponentIndex];
+		Instance.BaseComponent = InBaseComponent;
 		const float WorldTimeSeconds = static_cast<float>(GetWorld()->GetTimeSeconds());
 		Instance.EndTime = WorldTimeSeconds + StateData.AdditiveAnimationSequence->GetPlayLength();
 		Instance.State = StateIndex;
@@ -2378,7 +2465,7 @@ void UAnimSharingInstance::KickoffInstances()
 				}
 			}
 #if LOG_STATES 
-			UE_LOG(LogAnimationSharing, Log, TEXT("Starting blend from %s to %s [%s]"), *StateEnum->GetDisplayNameTextByValue(BlendInstance.StateFrom).ToString(), *StateEnum->GetDisplayNameTextByValue(BlendInstance.StateTo).ToString(), *ActorIndicesString);
+			UE_LOGF(LogAnimationSharing, Log, "Starting blend from %ls to %ls [%ls]", *StateEnum->GetDisplayNameTextByValue(BlendInstance.StateFrom).ToString(), *StateEnum->GetDisplayNameTextByValue(BlendInstance.StateTo).ToString(), *ActorIndicesString);
 #endif
 
 			// TODO should be able to assume permutation indices are valid here
@@ -2533,7 +2620,7 @@ bool UAnimationSharingManager::CheckDataForActor(AActor* InActor) const
 
 	if (PerSkeletonDataIdx == INDEX_NONE)
 	{
-		UE_LOG(LogAnimationSharing, Warning, TEXT("CheckActorData Failed! Reason: Actor %s is not registered. PerSkeletonData Num: %d"),
+		UE_LOGF(LogAnimationSharing, Warning, "CheckActorData Failed! Reason: Actor %ls is not registered. PerSkeletonData Num: %d",
 			*GetNameSafe(InActor), PerSkeletonData.Num());
 		return false;
 	}
@@ -2541,7 +2628,7 @@ bool UAnimationSharingManager::CheckDataForActor(AActor* InActor) const
 	const UAnimSharingInstance* SkeletonData = PerSkeletonData[PerSkeletonDataIdx];
 	if (!SkeletonData->PerActorData.IsValidIndex(RegisteredActorsIdx))
 	{
-		UE_LOG(LogAnimationSharing, Warning, TEXT("CheckActorData Failed! Reason: ActorIndex '%d' for '%s' is not a valid index in PerActorData. SkeletonDataIdx: %d"),
+		UE_LOGF(LogAnimationSharing, Warning, "CheckActorData Failed! Reason: ActorIndex '%d' for '%ls' is not a valid index in PerActorData. SkeletonDataIdx: %d",
 			RegisteredActorsIdx, *GetNameSafe(InActor), PerSkeletonDataIdx);
 		return false;
 	}
@@ -2549,7 +2636,7 @@ bool UAnimationSharingManager::CheckDataForActor(AActor* InActor) const
 	const FPerActorData& ActorData = SkeletonData->PerActorData[RegisteredActorsIdx];
 	if (ActorData.ComponentIndices.Num() == 0)
 	{
-		UE_LOG(LogAnimationSharing, Warning, TEXT("CheckActorData Failed! Reason: ComponentIndices for '%s' is empty. SkeletonDataIdx: %d ActorDataIdx: %d"),
+		UE_LOGF(LogAnimationSharing, Warning, "CheckActorData Failed! Reason: ComponentIndices for '%ls' is empty. SkeletonDataIdx: %d ActorDataIdx: %d",
 			*GetNameSafe(InActor), PerSkeletonDataIdx, RegisteredActorsIdx);
 		return false;
 	}
@@ -2558,7 +2645,7 @@ bool UAnimationSharingManager::CheckDataForActor(AActor* InActor) const
 	{
 		if (!SkeletonData->PerComponentData.IsValidIndex(ComponentIndex))
 		{
-			UE_LOG(LogAnimationSharing, Warning, TEXT("CheckActorData Failed! Reason: ComponentIndex '%d' for '%s' is not a valid index in PerComponentData. PerComponentData.Num: %d"),
+			UE_LOGF(LogAnimationSharing, Warning, "CheckActorData Failed! Reason: ComponentIndex '%d' for '%ls' is not a valid index in PerComponentData. PerComponentData.Num: %d",
 				ComponentIndex, *GetNameSafe(InActor), SkeletonData->PerComponentData.Num());
 
 			return false;
@@ -2570,34 +2657,34 @@ bool UAnimationSharingManager::CheckDataForActor(AActor* InActor) const
 
 void UAnimationSharingManager::LogData() const
 {
-	UE_LOG(LogAnimationSharing, Log, TEXT("PerSkeletonData Num: %d"), PerSkeletonData.Num());
+	UE_LOGF(LogAnimationSharing, Log, "PerSkeletonData Num: %d", PerSkeletonData.Num());
 	for (int32 SkeletonIndex = 0; SkeletonIndex < PerSkeletonData.Num(); ++SkeletonIndex)
 	{
 		if (const UAnimSharingInstance* SkeletonData = PerSkeletonData[SkeletonIndex])
 		{
-			UE_LOG(LogAnimationSharing, Log, TEXT("\t RegisteredActors Num: %d"), SkeletonData->RegisteredActors.Num());
+			UE_LOGF(LogAnimationSharing, Log, "\t RegisteredActors Num: %d", SkeletonData->RegisteredActors.Num());
 			for (int32 Idx = 0; Idx < SkeletonData->RegisteredActors.Num(); Idx++)
 			{
-				UE_LOG(LogAnimationSharing, Log, TEXT("\t\t Idx: %d Actor: %s"), Idx, *GetNameSafe(SkeletonData->RegisteredActors[Idx]));
+				UE_LOGF(LogAnimationSharing, Log, "\t\t Idx: %d Actor: %ls", Idx, *GetNameSafe(SkeletonData->RegisteredActors[Idx]));
 			}
 
-			UE_LOG(LogAnimationSharing, Log, TEXT("\t PerActorData Num: %d"), SkeletonData->PerActorData.Num());
+			UE_LOGF(LogAnimationSharing, Log, "\t PerActorData Num: %d", SkeletonData->PerActorData.Num());
 			for (int32 Idx = 0; Idx < SkeletonData->PerActorData.Num(); Idx++)
 			{
 				const FPerActorData& ActorData = SkeletonData->PerActorData[Idx];
 				const FString ComponentIndicesStr = FString::JoinBy(ActorData.ComponentIndices, TEXT(", "), [](uint32 Item) { return FString::FromInt(Item); });
 
-				UE_LOG(LogAnimationSharing, Log, TEXT("\t\t Idx: %d CurrState: %d PrevState: %d PermutationIdx: %d ComponentIndices: %s"),
+				UE_LOGF(LogAnimationSharing, Log, "\t\t Idx: %d CurrState: %d PrevState: %d PermutationIdx: %d ComponentIndices: %ls",
 					Idx, ActorData.CurrentState, ActorData.PreviousState, ActorData.PermutationIndex, *ComponentIndicesStr);
 			}
 
-			UE_LOG(LogAnimationSharing, Log, TEXT("\t PerComponentData Num: %d"), SkeletonData->PerComponentData.Num());
+			UE_LOGF(LogAnimationSharing, Log, "\t PerComponentData Num: %d", SkeletonData->PerComponentData.Num());
 			for (int32 Idx = 0; Idx < SkeletonData->PerComponentData.Num(); Idx++)
 			{
 				const FPerComponentData& PerComponentData = SkeletonData->PerComponentData[Idx];
 				const USkeletalMeshComponent* SkelMeshComp = PerComponentData.WeakComponent.Get();
 
-				UE_LOG(LogAnimationSharing, Log, TEXT("\t\t Idx: %d Comp: %s CompOwner: %s ActorIndex: %d"),
+				UE_LOGF(LogAnimationSharing, Log, "\t\t Idx: %d Comp: %ls CompOwner: %ls ActorIndex: %d",
 					Idx, *GetNameSafe(SkelMeshComp), *GetNameSafe(SkelMeshComp ? SkelMeshComp->GetOwner() : nullptr), PerComponentData.ActorIndex);
 			}
 		}

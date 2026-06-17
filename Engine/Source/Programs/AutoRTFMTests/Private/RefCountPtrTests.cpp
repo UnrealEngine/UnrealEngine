@@ -1,32 +1,102 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AutoRTFM.h"
-#include "AutoRTFMTesting.h"
+#include "AutoRTFM/Testing.h"
 #include "Catch2Includes.h"
 #include "Templates/RefCounting.h"
 
 namespace
 {
-	struct RefCountedInt : public FRefCountBase
+	struct FRefCountedInt : public FRefCountedObject
 	{
-		RefCountedInt(int InValue) : Value(InValue) {}
+		explicit FRefCountedInt(int InValue, bool* InWasDestructed = nullptr) : Value(InValue), WasDestructed(InWasDestructed)
+		{
+			if (WasDestructed)
+			{
+				*WasDestructed = false;
+			}
+		}
+
 		int Value;
+		bool* WasDestructed;
+
+		~FRefCountedInt()
+		{
+			if (WasDestructed)
+			{
+				*WasDestructed = true;
+			}
+		}
 	};
 
-	struct RefCountedMixinInt : public TRefCountingMixin<RefCountedMixinInt>
+	struct FRefCountedMixinInt : public TRefCountingMixin<FRefCountedMixinInt>
 	{
-		RefCountedMixinInt(int InValue) : Value(InValue) {}
+		explicit FRefCountedMixinInt(int InValue, bool* InWasDestructed = nullptr) : Value(InValue), WasDestructed(InWasDestructed)
+		{
+			if (WasDestructed)
+			{
+				*WasDestructed = false;
+			}
+		}
+
 		int Value;
+		bool* WasDestructed;
+
+		~FRefCountedMixinInt()
+		{
+			if (WasDestructed)
+			{
+				*WasDestructed = true;
+			}
+		}
 	};
 
-	struct ThreadSafeRefCountedInt : public FThreadSafeRefCountedObject
+	struct FThreadSafeRefCountedInt : public FRefCountedObject
 	{
-		ThreadSafeRefCountedInt(int InValue) : Value(InValue) {}
+		explicit FThreadSafeRefCountedInt(int InValue, bool* InWasDestructed = nullptr) : Value(InValue), WasDestructed(InWasDestructed)
+		{
+			if (WasDestructed)
+			{
+				*WasDestructed = false;
+			}
+		}
+
 		int Value;
+		bool* WasDestructed;
+
+		~FThreadSafeRefCountedInt()
+		{
+			if (WasDestructed)
+			{
+				*WasDestructed = true;
+			}
+		}
+	};
+
+	struct FQueryableRefCountedInt : public UE::Private::FQueryableRefCountedObject
+	{
+		explicit FQueryableRefCountedInt(int InValue, bool* InWasDestructed = nullptr) : Value(InValue), WasDestructed(InWasDestructed)
+		{
+			if (WasDestructed)
+			{
+				*WasDestructed = false;
+			}
+		}
+
+		int Value;
+		bool* WasDestructed;
+
+		~FQueryableRefCountedInt()
+		{
+			if (WasDestructed)
+			{
+				*WasDestructed = true;
+			}
+		}
 	};
 }
 
-TEMPLATE_TEST_CASE("CheckRefCounts", "[RefCountPtr]", RefCountedInt, RefCountedMixinInt, ThreadSafeRefCountedInt)
+TEMPLATE_TEST_CASE("CheckRefCounts", "[RefCountPtr]", FQueryableRefCountedInt)
 {
 	// Refcounts should be correct outside of a transaction.
 	SECTION("Non-transactional refcounts should be accurate")
@@ -34,13 +104,13 @@ TEMPLATE_TEST_CASE("CheckRefCounts", "[RefCountPtr]", RefCountedInt, RefCountedM
 		TestType* Ptr = new TestType(42);
 
 		REQUIRE(Ptr->GetRefCount() == 0);
-		       (Ptr->AddRef().CheckAtLeast(1));
+		REQUIRE(Ptr->AddRef() == 1);
 		REQUIRE(Ptr->GetRefCount() == 1);
-		       (Ptr->AddRef().CheckAtLeast(2));
+		REQUIRE(Ptr->AddRef() == 2);
 		REQUIRE(Ptr->GetRefCount() == 2);
 		REQUIRE(Ptr->Release() == 1);
 		REQUIRE(Ptr->GetRefCount() == 1);
-		       (Ptr->AddRef().CheckAtLeast(2));
+		REQUIRE(Ptr->AddRef() == 2);
 		REQUIRE(Ptr->GetRefCount() == 2);
 		REQUIRE(Ptr->Release() == 1);
 		REQUIRE(Ptr->GetRefCount() == 1);
@@ -56,95 +126,167 @@ TEMPLATE_TEST_CASE("CheckRefCounts", "[RefCountPtr]", RefCountedInt, RefCountedM
 		{
 			TestType* Ptr = new TestType(42);
 
-			REQUIRE(Ptr->GetRefCount() >= 0);
-				   (Ptr->AddRef().CheckAtLeast(1));
-			REQUIRE(Ptr->GetRefCount() >= 1);
-				   (Ptr->AddRef().CheckAtLeast(2));
-			REQUIRE(Ptr->GetRefCount() >= 2);
-			REQUIRE(Ptr->Release() >= 1);
-			REQUIRE(Ptr->GetRefCount() >= 1);
-				   (Ptr->AddRef().CheckAtLeast(2));
-			REQUIRE(Ptr->GetRefCount() >= 2);
-			REQUIRE(Ptr->Release() >= 1);
-			REQUIRE(Ptr->GetRefCount() >= 1);
-			REQUIRE(Ptr->Release() >= 0);
+			REQUIRE(Ptr->GetRefCount() == 0);
+			REQUIRE(Ptr->AddRef() == 1);
+			REQUIRE(Ptr->GetRefCount() == 1);
+			REQUIRE(Ptr->AddRef() == 2);
+			REQUIRE(Ptr->GetRefCount() == 2);
+			REQUIRE(Ptr->Release() == 1);
+			REQUIRE(Ptr->GetRefCount() == 1);
+			REQUIRE(Ptr->AddRef() == 2);
+			REQUIRE(Ptr->GetRefCount() == 2);
+			REQUIRE(Ptr->Release() == 1);
+			REQUIRE(Ptr->GetRefCount() == 1);
+			REQUIRE(Ptr->Release() == 0);
 
 			// Ptr is dead
 		});
 	}
 }
 
-TEMPLATE_TEST_CASE("PreviouslyAllocated", "[RefCountPtr]", RefCountedInt, RefCountedMixinInt, ThreadSafeRefCountedInt)
+TEMPLATE_TEST_CASE("CheckRefCountsToDeprecate", "[RefCountPtr]", FRefCountedInt, FRefCountedMixinInt, FThreadSafeRefCountedInt)
 {
-	SECTION("Using new T()")
+	// Refcounts should be correct outside of a transaction.
+	SECTION("Non-transactional refcounts should be accurate")
 	{
-		TRefCountPtr<TestType> Foo(new TestType(42));
+		bool bWasDestructed = false;
+
+		{
+			TestType* Ptr = new TestType(42, &bWasDestructed);
+
+			Ptr->AddRef();
+			Ptr->AddRef();
+			Ptr->Release();
+			Ptr->AddRef();
+			Ptr->Release();
+
+			REQUIRE(!bWasDestructed);
+			Ptr->Release();
+
+			// We aren't in a transaction so we will have destructed the reference already!
+			REQUIRE(bWasDestructed);
+		}
+
+		REQUIRE(bWasDestructed);
+	}
+
+	// Refcounts can be inflated inside a transaction, since releases are deferred.
+	SECTION("Transactional refcounts should represent a lower bound")
+	{
+		bool bWasDestructed = false;
 
 		AutoRTFM::Testing::Commit([&]
 		{
-			// Make a copy to bump the reference count.
-			TRefCountPtr<TestType> Copy = Foo;
-			Copy->Value = 13;
+			TestType* Ptr = new TestType(42, &bWasDestructed);
+
+			Ptr->AddRef();
+			Ptr->AddRef();
+			Ptr->Release();
+			Ptr->AddRef();
+			Ptr->Release();
+			Ptr->Release();
+			REQUIRE(!bWasDestructed);
 		});
 
-		REQUIRE(Foo->Value == 13);
-		REQUIRE(Foo.GetRefCount() == 1);
+		REQUIRE(bWasDestructed);
+	}
+}
+
+TEMPLATE_TEST_CASE("PreviouslyAllocated", "[RefCountPtr]", FRefCountedInt, FRefCountedMixinInt, FThreadSafeRefCountedInt, FQueryableRefCountedInt)
+{
+	SECTION("Using new T()")
+	{
+		bool bWasDestructed = false;
+
+		{
+			TRefCountPtr<TestType> Foo(new TestType(42, &bWasDestructed));
+
+			AutoRTFM::Testing::Commit([&]
+			{
+				// Make a copy to bump the reference count.
+				TRefCountPtr<TestType> Copy = Foo;
+				Copy->Value = 13;
+			});
+
+			REQUIRE(Foo->Value == 13);
+			REQUIRE(!bWasDestructed);
+		}
+
+		REQUIRE(bWasDestructed);
 	}
 
 	SECTION("Using MakeRefCount<T>")
 	{
-		TRefCountPtr<TestType> Foo = MakeRefCount<TestType>(42);
+		bool bWasDestructed = false;
 
-		AutoRTFM::Testing::Commit([&]
 		{
-			// Make a copy to bump the reference count.
-			TRefCountPtr<TestType> Copy = Foo;
-			Copy->Value = 13;
-		});
+			TRefCountPtr<TestType> Foo = MakeRefCount<TestType>(42, &bWasDestructed);
 
-		REQUIRE(Foo->Value == 13);
-		REQUIRE(Foo.GetRefCount() == 1);
+			AutoRTFM::Testing::Commit([&]
+			{
+				// Make a copy to bump the reference count.
+				TRefCountPtr<TestType> Copy = Foo;
+				Copy->Value = 13;
+			});
+
+			REQUIRE(Foo->Value == 13);
+			REQUIRE(!bWasDestructed);
+		}
+
+		REQUIRE(bWasDestructed);
 	}
 }
 
-TEMPLATE_TEST_CASE("AbortWithPreviouslyAllocated", "[RefCountPtr]", RefCountedInt, RefCountedMixinInt, ThreadSafeRefCountedInt)
+TEMPLATE_TEST_CASE("AbortWithPreviouslyAllocated", "[RefCountPtr]", FRefCountedInt, FRefCountedMixinInt, FThreadSafeRefCountedInt, FQueryableRefCountedInt)
 {
 	SECTION("Using new T()")
 	{
-		TRefCountPtr<TestType> Foo(new TestType(42));
+		bool bWasDestructed = false;
 
-		AutoRTFM::Testing::Abort([&]
 		{
-			// Make a copy to bump the reference count.
-			TRefCountPtr<TestType> Copy = Foo;
-			Copy->Value = 13;
+			TRefCountPtr<TestType> Foo(new TestType(42, &bWasDestructed));
 
-			AutoRTFM::AbortTransaction();
-		});
+			AutoRTFM::Testing::Abort([&]
+			{
+				// Make a copy to bump the reference count.
+				TRefCountPtr<TestType> Copy = Foo;
+				Copy->Value = 13;
 
-		REQUIRE(Foo->Value == 42);
-		REQUIRE(Foo.GetRefCount() == 1);
+				AutoRTFM::AbortTransaction();
+			});
+
+			REQUIRE(Foo->Value == 42);
+			REQUIRE(!bWasDestructed);
+		}
+
+		REQUIRE(bWasDestructed);
 	}
 
 	SECTION("Using MakeRefCount<T>")
 	{
-		TRefCountPtr<TestType> Foo = MakeRefCount<TestType>(42);
+		bool bWasDestructed = false;
 
-		AutoRTFM::Testing::Abort([&]
 		{
-			// Make a copy to bump the reference count.
-			TRefCountPtr<TestType> Copy = Foo;
-			Copy->Value = 13;
+			TRefCountPtr<TestType> Foo = MakeRefCount<TestType>(42, &bWasDestructed);
 
-			AutoRTFM::AbortTransaction();
-		});
+			AutoRTFM::Testing::Abort([&]
+			{
+				// Make a copy to bump the reference count.
+				TRefCountPtr<TestType> Copy = Foo;
+				Copy->Value = 13;
 
-		REQUIRE(Foo->Value == 42);
-		REQUIRE(Foo.GetRefCount() == 1);
+				AutoRTFM::AbortTransaction();
+			});
+
+			REQUIRE(Foo->Value == 42);
+			REQUIRE(!bWasDestructed);
+		}
+
+		REQUIRE(bWasDestructed);
 	}
 }
 
-TEMPLATE_TEST_CASE("AbortWithNewlyAllocated", "[RefCountPtr]", RefCountedInt, RefCountedMixinInt, ThreadSafeRefCountedInt)
+TEMPLATE_TEST_CASE("AbortWithNewlyAllocated", "[RefCountPtr]", FRefCountedInt, FRefCountedMixinInt, FThreadSafeRefCountedInt, FQueryableRefCountedInt)
 {
 	int Result = 42;
 
@@ -193,7 +335,7 @@ TEMPLATE_TEST_CASE("AbortWithNewlyAllocated", "[RefCountPtr]", RefCountedInt, Re
 	REQUIRE(Result == 42);
 }
 
-TEMPLATE_TEST_CASE("OnCommitCapturingRefCountPtr", "[RefCountPtr]", RefCountedInt, RefCountedMixinInt, ThreadSafeRefCountedInt)
+TEMPLATE_TEST_CASE("OnCommitCapturingRefCountPtr", "[RefCountPtr]", FRefCountedInt, FRefCountedMixinInt, FThreadSafeRefCountedInt, FQueryableRefCountedInt)
 {
 	TRefCountPtr<TestType> Foo = MakeRefCount<TestType>(42);
 
@@ -225,7 +367,7 @@ TEMPLATE_TEST_CASE("OnCommitCapturingRefCountPtr", "[RefCountPtr]", RefCountedIn
 	}
 }
 
-TEMPLATE_TEST_CASE("OnAbortCapturingRefCountPtr", "[RefCountPtr]", RefCountedInt, RefCountedMixinInt, ThreadSafeRefCountedInt)
+TEMPLATE_TEST_CASE("OnAbortCapturingRefCountPtr", "[RefCountPtr]", FRefCountedInt, FRefCountedMixinInt, FThreadSafeRefCountedInt, FQueryableRefCountedInt)
 {
 	TRefCountPtr<TestType> Foo = MakeRefCount<TestType>(42);
 

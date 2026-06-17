@@ -9,7 +9,7 @@ class FExtender;
 class ICurveEditorExtension
 {
 public:
-	virtual ~ICurveEditorExtension() {}
+	virtual ~ICurveEditorExtension() = default;
 
 	/**
 	 * Allows the editors to bind commands.

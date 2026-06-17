@@ -17,7 +17,7 @@ struct FMovieSceneGeometryCollectionParams
 	GENERATED_BODY()
 
 	FMovieSceneGeometryCollectionParams();
-	virtual ~FMovieSceneGeometryCollectionParams() {}
+	virtual ~FMovieSceneGeometryCollectionParams() = default;
 
 	/** Gets the animation duration, modified by play rate */
 	float GetDuration() const
@@ -79,7 +79,7 @@ public:
 	FMovieSceneGeometryCollectionParams Params;
 
 	/** Get Frame Time as Animation Time*/
-    virtual float MapTimeToAnimation(FFrameTime InPosition, FFrameRate InFrameRate) const;
+    virtual float MapTimeToAnimation(FFrameTime InPosition, FFrameRate InTickResolution) const;
 
 protected:
 	//~ UMovieSceneSection interface

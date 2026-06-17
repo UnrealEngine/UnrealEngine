@@ -119,7 +119,7 @@ void FNiagaraGraphDataCache::GetStackFunctionInputsInternal(
 			ValidationVariables.Add(UEdGraphSchema_Niagara::PinToNiagaraVariable(ValidationPin));
 		}
 
-		if (!ensureMsgf(ValidationVariables == OutInputVariables, TEXT("FNiagaraGraphDataCache failed to accurately collect StackFunctionInputPins for Function {0}"), *FunctionCallNode.GetPathName()))
+		if (!ensureMsgf(ValidationVariables == OutInputVariables, TEXT("FNiagaraGraphDataCache failed to accurately collect StackFunctionInputPins for Function %s"), *FunctionCallNode.GetPathName()))
 		{
 			OutInputVariables = ValidationVariables;
 		}

@@ -111,6 +111,12 @@ class UChildActorComponent : public USceneComponent
 
 	TSubclassOf<AActor> GetChildActorClass() const { return ChildActorClass; }
 
+	/**
+	 * Sets whether or not the owner of the child actor will be set to the owner of this component 
+	 * @param bInSetChildActorOwner Will the owner of this component be set as the owner of the child actor
+	 */
+	void SetChildActorOwnerOnCreation(bool bInSetChildActorOwner) { bSetOwner = bInSetChildActorOwner; }
+
 	friend class FChildActorComponentDetails;
 
 private:
@@ -159,6 +165,8 @@ private:
 
 	/** When true, does not modify ChildActorName during spawn such as removing _UAID_ */
 	uint8 bChildActorNameIsExact:1;
+
+	void DeleteCachedInstanceData();
 
 #if WITH_EDITOR
 	ENGINE_API virtual void SetPackageExternal(bool bExternal, bool bShouldDirty) override;

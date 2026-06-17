@@ -101,7 +101,6 @@ void FDaySequenceActorDetails::CustomizeDetails(IDetailLayoutBuilder& DetailLayo
 	// Hide the Environment category that holds our subobject components since that UI is not useful.
 	DetailLayout.HideCategory("Environment");
 	
-	DetailLayout.HideCategory("Rendering");
 	DetailLayout.HideCategory("Physics");
 	DetailLayout.HideCategory("HLOD");
 	DetailLayout.HideCategory("Activation");
@@ -110,8 +109,6 @@ void FDaySequenceActorDetails::CustomizeDetails(IDetailLayoutBuilder& DetailLayo
 	DetailLayout.HideCategory("Actor");
 	DetailLayout.HideCategory("Lod");
 	DetailLayout.HideCategory("Cooking");
-	DetailLayout.HideCategory("DataLayers");
-	DetailLayout.HideCategory("WorldPartition");
 }
 
 #undef LOCTEXT_NAMESPACE

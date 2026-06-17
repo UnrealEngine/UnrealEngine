@@ -25,6 +25,7 @@
 #include "LevelInstance/LevelInstanceSubsystem.h"
 #include "LevelInstance/LevelInstanceEditorInstanceActor.h"
 #include "LevelEditor.h"
+#include "SceneOutlinerHelpers.h"
 #include "Logging/MessageLog.h"
 #include "DragAndDrop/ActorDragDropGraphEdOp.h"
 #include "DragAndDrop/FolderDragDropOp.h"
@@ -34,12 +35,6 @@
 #include "UnrealClient.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogActorMode, Log, All);
-
-static int32 GSceneOutlinerAutoRepresentingWorldNetMode = NM_Client;
-static FAutoConsoleVariableRef CVarAutoRepresentingWorldNetMode(
-	TEXT("SceneOutliner.AutoRepresentingWorldNetMode"),
-	GSceneOutlinerAutoRepresentingWorldNetMode,
-	TEXT("The preferred NetMode of the world shown in the scene outliner when the 'Auto' option is chosen: 0=Standalone, 1=DedicatedServer, 2=ListenServer, 3=Client"));
 
 #define LOCTEXT_NAMESPACE "SceneOutliner_ActorMode"
 
@@ -142,7 +137,7 @@ FActorMode::FActorMode(const FActorModeParams& Params)
 	{
 		if (ILevelInstanceInterface* LevelInstance = Cast<ILevelInstanceInterface>(InFolder.GetRootObjectPtr()))
 		{
-			if (LevelInstance->IsEditing())
+			if (LevelInstance->IsEditing() || LevelInstance->IsEditingPropertyOverrides())
 			{
 				return true;
 			}
@@ -195,64 +190,7 @@ void FActorMode::Rebuild()
 
 void FActorMode::ChooseRepresentingWorld()
 {
-	// Select a world to represent
-
-	RepresentingWorld = nullptr;
-
-	// If a specified world was provided, represent it
-	if (SpecifiedWorldToDisplay.IsValid())
-	{
-		RepresentingWorld = SpecifiedWorldToDisplay.Get();
-	}
-
-	// check if the user-chosen world is valid and in the editor contexts
-
-	if (!RepresentingWorld.IsValid() && UserChosenWorld.IsValid())
-	{
-		for (const FWorldContext& Context : GEngine->GetWorldContexts())
-		{
-			if (UserChosenWorld.Get() == Context.World())
-			{
-				RepresentingWorld = UserChosenWorld.Get();
-				break;
-			}
-		}
-	}
-
-	// If the user did not manually select a world, try to pick the most suitable world context
-	if (!RepresentingWorld.IsValid())
-	{
-		// Ideally we want a PIE world that is standalone or the first client, unless the preferred NetMode is overridden by CVar
-		int32 LowestPIEInstanceSeen = MAX_int32;
-		for (const FWorldContext& Context : GEngine->GetWorldContexts())
-		{
-			UWorld* World = Context.World();
-			if (World && Context.WorldType == EWorldType::PIE)
-			{
-				if (World->GetNetMode() == NM_Standalone)
-				{
-					RepresentingWorld = World;
-					break;
-				}
-				else if ((World->GetNetMode() == ENetMode(GSceneOutlinerAutoRepresentingWorldNetMode)) && (Context.PIEInstance < LowestPIEInstanceSeen))
-				{
-					RepresentingWorld = World;
-					LowestPIEInstanceSeen = Context.PIEInstance;
-				}
-			}
-		}
-	}
-
-	if (RepresentingWorld == nullptr)
-	{
-		// If there is still no world, we query the Level Editor, which prefers the PIE world over the Editor world
-		TWeakPtr<ILevelEditor> LevelEditor = FModuleManager::GetModuleChecked<FLevelEditorModule>(TEXT("LevelEditor")).GetLevelEditorInstance();
-
-		if (TSharedPtr<ILevelEditor> LevelEditorPin = LevelEditor.Pin())
-		{
-			RepresentingWorld = LevelEditorPin->GetEditorModeManager().GetWorld();
-		}
-	}
+	SceneOutliner::FSceneOutlinerHelpers::ChooseRepresentingWorld(RepresentingWorld, SpecifiedWorldToDisplay, UserChosenWorld);
 }
 
 void FActorMode::BuildWorldPickerMenu(FMenuBuilder& MenuBuilder)
@@ -370,34 +308,24 @@ FFolder::FRootObject FActorMode::GetPasteTargetRootObject() const
 
 bool FActorMode::IsActorDisplayable(const SSceneOutliner* SceneOutliner, const AActor* Actor, bool bShowLevelInstanceContent)
 {
-	bool bIsActorDisplayable =	Actor &&
-								!SceneOutliner->GetSharedData().bOnlyShowFolders &&		// Don't show actors if we're only showing folders
-								Actor->IsEditable() &&									// Only show actors that are allowed to be selected and drawn in editor
-								Actor->IsListedInSceneOutliner();
+	const bool bIsActorDisplayable = 	FActorEditorUtils::IsActorDisplayable(Actor) &&
+										!SceneOutliner->GetSharedData().bOnlyShowFolders;		// Don't show actors if we're only showing folders
 	
-	if(bIsActorDisplayable)
+	if(bIsActorDisplayable && Actor->HasAnyFlags(RF_Transient))
 	{
-		if (Actor->HasAnyFlags(RF_Transient))
+		// Level Instance transient actors are shown based on passed in bShowLevelInstanceContent flag
+		if (Actor->IsInLevelInstance())
 		{
-			// Level Instance transient actors are shown based on passed in bShowLevelInstanceContent flag
-			if (Actor->IsInLevelInstance())
-			{
-				bIsActorDisplayable = bShowLevelInstanceContent;
-			}
-			else
-			{
-				// Don't show transient actors in non-play worlds, except if bShowTransient is true
-				bIsActorDisplayable = SceneOutliner->GetSharedData().bShowTransient || (Actor->GetWorld() && Actor->GetWorld()->IsPlayInEditor());
-			}
+			return bShowLevelInstanceContent;
+		}
+		else
+		{
+			// Don't show transient actors in non-play worlds, except if bShowTransient is true
+			return SceneOutliner->GetSharedData().bShowTransient || (Actor->GetWorld() && Actor->GetWorld()->IsPlayInEditor());
 		}
 	}
 
-	return	bIsActorDisplayable &&																	// Previous results
-			!Actor->IsTemplate() &&																	// Should never happen, but we never want CDOs displayed
-			!FActorEditorUtils::IsABuilderBrush(Actor) &&											// Don't show the builder brush
-			!Actor->IsA(AWorldSettings::StaticClass()) &&											// Don't show the WorldSettings actor, even though it is technically editable
-			IsValidChecked(Actor) &&																// We don't want to show actors that are about to go away
-			FLevelUtils::IsLevelVisible(Actor->GetLevel());											// Only show Actors whose level is visible
+	return	bIsActorDisplayable;
 }
 
 bool FActorMode::CanInteract(const ISceneOutlinerTreeItem& Item) const
@@ -1091,7 +1019,7 @@ void FActorMode::OnDrop(ISceneOutlinerTreeItem& DropTarget, const FSceneOutliner
 				TArray<AActor*> MovedActors;
 				if (!EditorLevelUtils::MoveActorsToLevel(InActorsToMove, InDestLevel, bWarnAboutReferences, bWarnAboutRenaming, bMoveAllOrFail, &MovedActors))
 				{
-					UE_LOG(LogActorMode, Warning, TEXT("Failed to move actors because not all actors could be moved"));
+					UE_LOGF(LogActorMode, Warning, "Failed to move actors because not all actors could be moved");
 				}
 				// Once moved, update actors folder path
 				for (AActor* Actor : MovedActors)

@@ -166,7 +166,7 @@ TSharedPtr<IDatasmithLevelVariantSetsElement> FVREDVariantConverter::ConvertVari
 				}
 				else
 				{
-					UE_LOG(LogDatasmithVREDImport, Warning, TEXT("Did not find actor '%s' used by variant '%s'"), *NodeName, *VarName);
+					UE_LOGF(LogDatasmithVREDImport, Warning, "Did not find actor '%ls' used by variant '%ls'", *NodeName, *VarName);
 				}
 			}
 			TArray<TSharedPtr<IDatasmithActorElement>> NodeActorsArray = NodeActors.Array();
@@ -222,7 +222,7 @@ TSharedPtr<IDatasmithLevelVariantSetsElement> FVREDVariantConverter::ConvertVari
 				}
 				else
 				{
-					UE_LOG(LogDatasmithVREDImport, Warning, TEXT("Did not find actor '%s' used by variant '%s'"), *NodeName, *VarName);
+					UE_LOGF(LogDatasmithVREDImport, Warning, "Did not find actor '%ls' used by variant '%ls'", *NodeName, *VarName);
 				}
 			}
 			TArray<TSharedPtr<IDatasmithActorElement>> NodeActorsArray = NodeActors.Array();
@@ -269,7 +269,7 @@ TSharedPtr<IDatasmithLevelVariantSetsElement> FVREDVariantConverter::ConvertVari
 				}
 				else
 				{
-					UE_LOG(LogDatasmithVREDImport, Warning, TEXT("Did not find actor '%s' used by variant '%s'"), *NodeName, *VarName);
+					UE_LOGF(LogDatasmithVREDImport, Warning, "Did not find actor '%ls' used by variant '%ls'", *NodeName, *VarName);
 				}
 			}
 			TArray<TSharedPtr<IDatasmithActorElement>> NodeActorsArray = NodeActors.Array();
@@ -284,7 +284,7 @@ TSharedPtr<IDatasmithLevelVariantSetsElement> FVREDVariantConverter::ConvertVari
 				TSharedPtr<IDatasmithBaseMaterialElement>* DatasmithMaterial = MaterialsByName.Find(FName(*MatName));
 				if (!DatasmithMaterial || !DatasmithMaterial->IsValid())
 				{
-					UE_LOG(LogDatasmithVREDImport, Warning, TEXT("Failed to find material '%s' for variant set '%s'"), *MatName, NewVarSet->GetName());
+					UE_LOGF(LogDatasmithVREDImport, Warning, "Failed to find material '%ls' for variant set '%ls'", *MatName, NewVarSet->GetName());
 					continue;
 				}
 
@@ -314,7 +314,7 @@ TSharedPtr<IDatasmithLevelVariantSetsElement> FVREDVariantConverter::ConvertVari
 				}
 				else
 				{
-					UE_LOG(LogDatasmithVREDImport, Warning, TEXT("Did not find actor '%s' used by variant '%s'"), *NodeName, *VarName);
+					UE_LOGF(LogDatasmithVREDImport, Warning, "Did not find actor '%ls' used by variant '%ls'", *NodeName, *VarName);
 				}
 			}
 			TArray<TSharedPtr<IDatasmithActorElement>> NodeActorsArray = NodeActors.Array();
@@ -356,7 +356,7 @@ TSharedPtr<IDatasmithLevelVariantSetsElement> FVREDVariantConverter::ConvertVari
 			break;
 		}
 		default:
-			UE_LOG(LogDatasmithVREDImport, Warning, TEXT("Unsupported variant type for variant '%s'"), *VarName);
+			UE_LOGF(LogDatasmithVREDImport, Warning, "Unsupported variant type for variant '%ls'", *VarName);
 			continue;
 		}
 	}
@@ -385,7 +385,7 @@ TSharedPtr<IDatasmithLevelVariantSetsElement> FVREDVariantConverter::ConvertVari
 			const TArray<FString>& VMVariantNames = VarSet->VariantSet.ChosenOptions;
 			if (VMVariantSetNames.Num() != VMVariantNames.Num())
 			{
-				UE_LOG(LogDatasmithVREDImport, Warning, TEXT("Number of target VRED variants differs from the number of chosen VRED variant options!"));
+				UE_LOGF(LogDatasmithVREDImport, Warning, "Number of target VRED variants differs from the number of chosen VRED variant options!");
 				continue;
 			}
 
@@ -404,7 +404,7 @@ TSharedPtr<IDatasmithLevelVariantSetsElement> FVREDVariantConverter::ConvertVari
 				}
 				if (!VMVariantSet.IsValid())
 				{
-					UE_LOG(LogDatasmithVREDImport, Warning, TEXT("When trying to create a variant set for group '%s', did not find created variant set '%s'"), *GroupName, *VMVariantSetNames[Index]);
+					UE_LOGF(LogDatasmithVREDImport, Warning, "When trying to create a variant set for group '%ls', did not find created variant set '%ls'", *GroupName, *VMVariantSetNames[Index]);
 					continue;
 				}
 
@@ -424,7 +424,7 @@ TSharedPtr<IDatasmithLevelVariantSetsElement> FVREDVariantConverter::ConvertVari
 				}
 				if (!VMVariant.IsValid())
 				{
-					UE_LOG(LogDatasmithVREDImport, Warning, TEXT("When trying to create a variant set for group '%s', did not find created variant '%s'"), *GroupName, *VMVariantSetNames[Index]);
+					UE_LOGF(LogDatasmithVREDImport, Warning, "When trying to create a variant set for group '%ls', did not find created variant '%ls'", *GroupName, *VMVariantSetNames[Index]);
 					continue;
 				}
 

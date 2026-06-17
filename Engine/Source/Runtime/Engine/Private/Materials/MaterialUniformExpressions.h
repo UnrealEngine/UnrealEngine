@@ -56,7 +56,7 @@ private:
 class FMaterialUniformExpression : public FRefCountedObject
 {
 public:
-	virtual ~FMaterialUniformExpression() {}
+	virtual ~FMaterialUniformExpression() = default;
 
 	virtual FMaterialUniformExpressionType* GetType() const = 0;
 	virtual class FMaterialUniformExpressionTexture* GetTextureUniformExpression() { return nullptr; }
@@ -76,6 +76,8 @@ public:
 
 	/** Index of this uniform in the material translator's list of unique expressions */
 	int32 UniformIndex = INDEX_NONE;
+
+	EShaderFrequencyMask ShaderFrequencyMask = 0;
 };
 
 /**
@@ -450,22 +452,7 @@ private:
 template<typename TextureType>
 static TextureType* GetIndexedTexture(const FMaterial& Material, int32 TextureIndex)
 {
-	UObject* IndexedTexture = nullptr;
-	const TArrayView<const TObjectPtr<UObject>> ReferencedTextures = Material.GetReferencedTextures();
-	if (ReferencedTextures.IsValidIndex(TextureIndex))
-	{
-		IndexedTexture = ReferencedTextures[TextureIndex];
-	}
-
-	if (IndexedTexture == nullptr)
-	{
-		static bool bWarnedOnce = false;
-		if (!bWarnedOnce)
-		{
-			UE_LOG(LogMaterial, Warning, TEXT("%s: Requesting an invalid TextureIndex! (%u / %u)"), *Material.GetFriendlyName(), TextureIndex, ReferencedTextures.Num());
-			bWarnedOnce = true;
-		}
-	}
+	UObject* IndexedTexture = Material.GetMatDefaultTextureAtIdx(TextureIndex);
 
 	// Can return nullptr if TextureType doesn't match type of indexed texture
 	return Cast<TextureType>(IndexedTexture);
@@ -485,7 +472,7 @@ inline UTextureCollection* GetIndexedTextureCollection(const FMaterial& Material
 		static bool bWarnedOnce = false;
 		if (!bWarnedOnce)
 		{
-			UE_LOG(LogMaterial, Warning, TEXT("%s: Requesting an invalid TextureIndex! (%u / %u)"), *Material.GetFriendlyName(), TextureCollectionIndex, ReferencedTextureCollections.Num());
+			UE_LOGF(LogMaterial, Warning, "%ls: Requesting an invalid TextureIndex! (%u / %u)", *Material.GetFriendlyName(), TextureCollectionIndex, ReferencedTextureCollections.Num());
 			bWarnedOnce = true;
 		}
 	}

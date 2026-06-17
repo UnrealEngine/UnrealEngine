@@ -19,6 +19,10 @@
 #include "Misc/DataValidation.h"
 #include "UObject/Package.h"
 
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+#include "UObject/UObjectMigrationContext.h"
+#endif
+
 #define LOCTEXT_NAMESPACE "GameplayAbility"
 
 #include "Iris/ReplicationSystem/ReplicationFragmentUtil.h"
@@ -100,10 +104,6 @@ UGameplayAbility::UGameplayAbility(const FObjectInitializer& ObjectInitializer)
 	NetSecurityPolicy = EGameplayAbilityNetSecurityPolicy::ClientOrServer;
 
 	ScopeLockCount = 0;
-
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	bMarkPendingKillOnAbilityEnd = false;
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 EGameplayAbilityInstancingPolicy::Type UGameplayAbility::GetInstancingPolicy() const
@@ -497,7 +497,7 @@ bool UGameplayAbility::CanActivateAbility(const FGameplayAbilitySpecHandle Handl
 
 		if (FScopedCanActivateAbilityLogEnabler::IsLoggingEnabled())
 		{
-			UE_LOG(LogAbilitySystem, Verbose, TEXT("%s: %s could not be activated due to GetUserAbilityActivationInhibited"), *GetNameSafe(ActorInfo->OwnerActor.Get()), *GetNameSafe(Spec->Ability));
+			UE_LOGF(LogAbilitySystem, Verbose, "%ls: %ls could not be activated due to GetUserAbilityActivationInhibited", *GetNameSafe(ActorInfo->OwnerActor.Get()), *GetNameSafe(Spec->Ability));
 			UE_VLOG(ActorInfo->OwnerActor.Get(), VLogAbilitySystem, Verbose, TEXT("%s could not be activated due to GetUserAbilityActivationInhibited"), *GetNameSafe(Spec->Ability));
 		}
 		return false;
@@ -509,7 +509,7 @@ bool UGameplayAbility::CanActivateAbility(const FGameplayAbilitySpecHandle Handl
 	{
 		if (FScopedCanActivateAbilityLogEnabler::IsLoggingEnabled())
 		{
-			UE_LOG(LogAbilitySystem, Verbose, TEXT("%s: %s could not be activated due to Cooldown (%s)"), *GetNameSafe(ActorInfo->OwnerActor.Get()), *GetNameSafe(Spec->Ability), OptionalRelevantTags ? *OptionalRelevantTags->ToStringSimple() : TEXT("Unknown"));
+			UE_LOGF(LogAbilitySystem, Verbose, "%ls: %ls could not be activated due to Cooldown (%ls)", *GetNameSafe(ActorInfo->OwnerActor.Get()), *GetNameSafe(Spec->Ability), OptionalRelevantTags ? *OptionalRelevantTags->ToStringSimple() : TEXT("Unknown"));
 			UE_VLOG(ActorInfo->OwnerActor.Get(), VLogAbilitySystem, Verbose, TEXT("%s could not be activated due to Cooldown (%s)"), *GetNameSafe(Spec->Ability), OptionalRelevantTags ? *OptionalRelevantTags->ToStringSimple() : TEXT("Unknown"));
 		}
 		return false;
@@ -519,7 +519,7 @@ bool UGameplayAbility::CanActivateAbility(const FGameplayAbilitySpecHandle Handl
 	{
 		if (FScopedCanActivateAbilityLogEnabler::IsLoggingEnabled())
 		{
-			UE_LOG(LogAbilitySystem, Verbose, TEXT("%s: %s could not be activated due to Cost (%s)"), *GetNameSafe(ActorInfo->OwnerActor.Get()), *GetNameSafe(Spec->Ability), OptionalRelevantTags ? *OptionalRelevantTags->ToStringSimple() : TEXT("Unknown"));
+			UE_LOGF(LogAbilitySystem, Verbose, "%ls: %ls could not be activated due to Cost (%ls)", *GetNameSafe(ActorInfo->OwnerActor.Get()), *GetNameSafe(Spec->Ability), OptionalRelevantTags ? *OptionalRelevantTags->ToStringSimple() : TEXT("Unknown"));
 			UE_VLOG(ActorInfo->OwnerActor.Get(), VLogAbilitySystem, Verbose, TEXT("%s could not be activated due to Cost (%s)"), *GetNameSafe(Spec->Ability), OptionalRelevantTags ? *OptionalRelevantTags->ToStringSimple() : TEXT("Unknown"));
 		}
 		return false;
@@ -529,7 +529,7 @@ bool UGameplayAbility::CanActivateAbility(const FGameplayAbilitySpecHandle Handl
 	{	// If the ability's tags are blocked, or if it has a "Blocking" tag or is missing a "Required" tag, then it can't activate.
 		if (FScopedCanActivateAbilityLogEnabler::IsLoggingEnabled())
 		{
-			UE_LOG(LogAbilitySystem, Verbose, TEXT("%s: %s could not be activated due to Blocking Tags or Missing Required Tags (%s)"), *GetNameSafe(ActorInfo->OwnerActor.Get()), *GetNameSafe(Spec->Ability), OptionalRelevantTags ? *OptionalRelevantTags->ToStringSimple() : TEXT("Unknown"));
+			UE_LOGF(LogAbilitySystem, Verbose, "%ls: %ls could not be activated due to Blocking Tags or Missing Required Tags (%ls)", *GetNameSafe(ActorInfo->OwnerActor.Get()), *GetNameSafe(Spec->Ability), OptionalRelevantTags ? *OptionalRelevantTags->ToStringSimple() : TEXT("Unknown"));
 			UE_VLOG(ActorInfo->OwnerActor.Get(), VLogAbilitySystem, Verbose, TEXT("%s could not be activated due to Blocking Tags or Missing Required Tags (%s)"), *GetNameSafe(Spec->Ability), OptionalRelevantTags ? *OptionalRelevantTags->ToStringSimple() : TEXT("Unknown"));
 		}
 		return false;
@@ -540,7 +540,7 @@ bool UGameplayAbility::CanActivateAbility(const FGameplayAbilitySpecHandle Handl
 	{
 		if (FScopedCanActivateAbilityLogEnabler::IsLoggingEnabled())
 		{
-			UE_LOG(LogAbilitySystem, Verbose, TEXT("%s: %s could not be activated due to blocked input ID %d"), *GetNameSafe(ActorInfo->OwnerActor.Get()), *GetNameSafe(Spec->Ability), Spec->InputID);
+			UE_LOGF(LogAbilitySystem, Verbose, "%ls: %ls could not be activated due to blocked input ID %d", *GetNameSafe(ActorInfo->OwnerActor.Get()), *GetNameSafe(Spec->Ability), Spec->InputID);
 			UE_VLOG(ActorInfo->OwnerActor.Get(), VLogAbilitySystem, Verbose, TEXT("%s could not be activated due to blocked input ID %d"), *GetNameSafe(Spec->Ability), Spec->InputID);
 		}
 		return false;
@@ -553,7 +553,7 @@ bool UGameplayAbility::CanActivateAbility(const FGameplayAbilitySpecHandle Handl
 		{
 			if (FScopedCanActivateAbilityLogEnabler::IsLoggingEnabled())
 			{
-				UE_LOG(LogAbilitySystem, Verbose, TEXT("%s: CanActivateAbility on %s failed, Blueprint override returned false"), *GetNameSafe(ActorInfo->OwnerActor.Get()), *GetNameSafe(Spec->Ability));
+				UE_LOGF(LogAbilitySystem, Verbose, "%ls: CanActivateAbility on %ls failed, Blueprint override returned false", *GetNameSafe(ActorInfo->OwnerActor.Get()), *GetNameSafe(Spec->Ability));
 				UE_VLOG(ActorInfo->OwnerActor.Get(), VLogAbilitySystem, Verbose, TEXT("CanActivateAbility on %s failed, Blueprint override returned false"), *GetNameSafe(Spec->Ability));
 			}
 
@@ -744,7 +744,7 @@ void UGameplayAbility::CancelAbility(const FGameplayAbilitySpecHandle Handle, co
 	{
 		if (ScopeLockCount > 0)
 		{
-			UE_LOG(LogAbilitySystem, Verbose, TEXT("Attempting to cancel Ability %s but ScopeLockCount was greater than 0, adding cancel to the WaitingToExecute Array"), *GetName());
+			UE_LOGF(LogAbilitySystem, Verbose, "Attempting to cancel Ability %ls but ScopeLockCount was greater than 0, adding cancel to the WaitingToExecute Array", *GetName());
 			WaitingToExecute.Add(FPostLockDelegate::CreateUObject(this, &UGameplayAbility::CancelAbility, Handle, ActorInfo, ActivationInfo, bReplicateCancelAbility));
 			return;
 		}
@@ -774,7 +774,7 @@ bool UGameplayAbility::IsEndAbilityValid(const FGameplayAbilitySpecHandle Handle
 	// Ending an AbilityState may cause this to be invoked again
 	if ((bIsActive == false || bIsAbilityEnding == true) && GetInstancingPolicy() != EGameplayAbilityInstancingPolicy::NonInstanced)
 	{
-		UE_LOG(LogAbilitySystem, Verbose, TEXT("IsEndAbilityValid returning false on Ability %s due to EndAbility being called multiple times"), *GetName());
+		UE_LOGF(LogAbilitySystem, Verbose, "IsEndAbilityValid returning false on Ability %ls due to EndAbility being called multiple times", *GetName());
 		return false;
 	}
 
@@ -782,7 +782,7 @@ bool UGameplayAbility::IsEndAbilityValid(const FGameplayAbilitySpecHandle Handle
 	UAbilitySystemComponent* AbilityComp = ActorInfo ? ActorInfo->AbilitySystemComponent.Get() : nullptr;
 	if (AbilityComp == nullptr)
 	{
-		UE_LOG(LogAbilitySystem, Verbose, TEXT("IsEndAbilityValid returning false on Ability %s due to AbilitySystemComponent being invalid"), *GetName());
+		UE_LOGF(LogAbilitySystem, Verbose, "IsEndAbilityValid returning false on Ability %ls due to AbilitySystemComponent being invalid", *GetName());
 		return false;
 	}
 
@@ -792,7 +792,7 @@ bool UGameplayAbility::IsEndAbilityValid(const FGameplayAbilitySpecHandle Handle
 
 	if (!bIsSpecActive)
 	{
-		UE_LOG(LogAbilitySystem, Verbose, TEXT("IsEndAbilityValid returning false on Ability %s due spec not being active"), *GetName());
+		UE_LOGF(LogAbilitySystem, Verbose, "IsEndAbilityValid returning false on Ability %ls due spec not being active", *GetName());
 		return false;
 	}
 
@@ -805,7 +805,7 @@ void UGameplayAbility::EndAbility(const FGameplayAbilitySpecHandle Handle, const
 	{
 		if (ScopeLockCount > 0)
 		{
-			UE_LOG(LogAbilitySystem, Verbose, TEXT("Attempting to end Ability %s but ScopeLockCount was greater than 0, adding end to the WaitingToExecute Array"), *GetName());
+			UE_LOGF(LogAbilitySystem, Verbose, "Attempting to end Ability %ls but ScopeLockCount was greater than 0, adding end to the WaitingToExecute Array", *GetName());
 			WaitingToExecute.Add(FPostLockDelegate::CreateUObject(this, &UGameplayAbility::EndAbility, Handle, ActorInfo, ActivationInfo, bReplicateEndAbility, bWasCancelled));
 			return;
 		}
@@ -915,7 +915,7 @@ void UGameplayAbility::ActivateAbility(const FGameplayAbilitySpecHandle Handle, 
 	}
 	else if (bHasBlueprintActivateFromEvent)
 	{
-		UE_LOG(LogAbilitySystem, Warning, TEXT("Ability %s expects event data but none is being supplied. Use 'Activate Ability' instead of 'Activate Ability From Event' in the Blueprint."), *GetName());
+		UE_LOGF(LogAbilitySystem, Warning, "Ability %ls expects event data but none is being supplied. Use 'Activate Ability' instead of 'Activate Ability From Event' in the Blueprint.", *GetName());
 		constexpr bool bReplicateEndAbility = false;
 		constexpr bool bWasCancelled = true;
 		EndAbility(Handle, ActorInfo, ActivationInfo, bReplicateEndAbility, bWasCancelled);
@@ -973,9 +973,16 @@ void UGameplayAbility::PreActivate(const FGameplayAbilitySpecHandle Handle, cons
 	// We could set off a chain that results in calling functions on this ability that rely on the current info being set.
 	SetCurrentInfo(Handle, ActorInfo, ActivationInfo);
 
-	if (TriggerEventData && IsInstantiated())
+	if (IsInstantiated())
 	{
-		CurrentEventData = *TriggerEventData;
+		if (TriggerEventData)
+		{
+			CurrentEventData = *TriggerEventData;
+		}
+		else
+		{
+			CurrentEventData = FGameplayEventData();
+		}
 	}
 
 	Comp->HandleChangeAbilityCanBeCanceled(GetAssetTags(), this, true);
@@ -1090,7 +1097,7 @@ bool UGameplayAbility::CheckCooldown(const FGameplayAbilitySpecHandle Handle, co
 		{
 			// Unless this function is overridden, a CooldownGameplayEffectClass that doesn't grant tags isn't effective as cooldown. 
 			// Log a runtime warning when an ability's cooldown is checked while having this misconfiguration.
-			UE_LOG(LogAbilitySystem, Warning, TEXT("CooldownGameplayEffectClass '%s' grants no tags. A GameplayEffect class must grant tags (Component: Grant Tags to Target Actor) to be used as cooldown."), *CooldownGameplayEffectClass->GetName());
+			UE_LOGF(LogAbilitySystem, Warning, "CooldownGameplayEffectClass '%ls' grants no tags. A GameplayEffect class must grant tags (Component: Grant Tags to Target Actor) to be used as cooldown.", *CooldownGameplayEffectClass->GetName());
 		}
 	}
 	return true;
@@ -1135,10 +1142,6 @@ void UGameplayAbility::ApplyCost(const FGameplayAbilitySpecHandle Handle, const 
 	{
 		ApplyGameplayEffectToOwner(Handle, ActorInfo, ActivationInfo, CostGE, GetAbilityLevel(Handle, ActorInfo));
 	}
-}
-
-void UGameplayAbility::SetMovementSyncPoint(FName SyncName)
-{
 }
 
 float UGameplayAbility::GetCooldownTimeRemaining(const FGameplayAbilityActorInfo* ActorInfo) const
@@ -1228,7 +1231,7 @@ FGameplayAbilityActorInfo UGameplayAbility::GetActorInfo() const
 AActor* UGameplayAbility::GetOwningActorFromActorInfo() const
 {
 	if (!ensureMsgf(UE::AbilitySystem::Private::CVarAllowNonInstancedGAsValue || IsInstantiated(),
-		TEXT("%hs called on the CDO.  NonInstanced abilities are deprecated, thus we always expect this to be called on an instanced object."), __func__))
+		TEXT("GetOwningActorFromActorInfo() called on the CDO for %s.  NonInstanced abilities are deprecated, thus we always expect this to be called on an instanced object."), *GetNameSafe(this)))
 	{
 		return nullptr;
 	}
@@ -1243,7 +1246,7 @@ AActor* UGameplayAbility::GetOwningActorFromActorInfo() const
 AActor* UGameplayAbility::GetAvatarActorFromActorInfo() const
 {
 	ensureMsgf(UE::AbilitySystem::Private::CVarAllowNonInstancedGAsValue || IsInstantiated(),
-		TEXT("%hs called on the CDO.  NonInstanced abilities are deprecated, thus we always expect this to be called on an instanced object."), __func__);
+		TEXT("GetAvatarActorFromActorInfo() called on the CDO for %s.  NonInstanced abilities are deprecated, thus we always expect this to be called on an instanced object."), *GetNameSafe(this));
 
 	if (!ensure(CurrentActorInfo))
 	{
@@ -1255,7 +1258,7 @@ AActor* UGameplayAbility::GetAvatarActorFromActorInfo() const
 USkeletalMeshComponent* UGameplayAbility::GetOwningComponentFromActorInfo() const
 {
 	ensureMsgf(UE::AbilitySystem::Private::CVarAllowNonInstancedGAsValue || IsInstantiated(),
-		TEXT("%hs called on the CDO.  NonInstanced abilities are deprecated, thus we always expect this to be called on an instanced object."), __func__);
+		TEXT("GetOwningComponentFromActorInfo() called on the CDO for %s.  NonInstanced abilities are deprecated, thus we always expect this to be called on an instanced object."), *GetNameSafe(this));
 
 	if (!ensure(CurrentActorInfo))
 	{
@@ -1268,7 +1271,7 @@ USkeletalMeshComponent* UGameplayAbility::GetOwningComponentFromActorInfo() cons
 UAbilitySystemComponent* UGameplayAbility::GetAbilitySystemComponentFromActorInfo() const
 {
 	ensureMsgf(UE::AbilitySystem::Private::CVarAllowNonInstancedGAsValue || IsInstantiated(),
-		TEXT("%hs called on the CDO.  NonInstanced abilities are deprecated, thus we always expect this to be called on an instanced object."), __func__);
+		TEXT("GetAbilitySystemComponentFromActorInfo() called on the CDO for %s.  NonInstanced abilities are deprecated, thus we always expect this to be called on an instanced object."), *GetNameSafe(this));
 
 	if (!ensure(CurrentActorInfo))
 	{
@@ -1307,7 +1310,7 @@ void UGameplayAbility::SetAssetTags(const FGameplayTagContainer& InAssetTags)
 const FGameplayAbilityActorInfo* UGameplayAbility::GetCurrentActorInfo() const
 {
 	if (!ensureMsgf(UE::AbilitySystem::Private::CVarAllowNonInstancedGAsValue || IsInstantiated(),
-		TEXT("%hs called on the CDO.  NonInstanced abilities are deprecated, thus we always expect this to be called on an instanced object."), __func__))
+		TEXT("GetCurrentActorInfo() called on the CDO for %s.  NonInstanced abilities are deprecated, thus we always expect this to be called on an instanced object."), *GetNameSafe(this)))
 	{
 		return nullptr;
 	}
@@ -1318,7 +1321,7 @@ const FGameplayAbilityActorInfo* UGameplayAbility::GetCurrentActorInfo() const
 FGameplayAbilityActivationInfo UGameplayAbility::GetCurrentActivationInfo() const
 {
 	if (!ensureMsgf(UE::AbilitySystem::Private::CVarAllowNonInstancedGAsValue || IsInstantiated(),
-		TEXT("%hs called on the CDO.  NonInstanced abilities are deprecated, thus we always expect this to be called on an instanced object."), __func__))
+		TEXT("GetCurrentActivationInfo() called on the CDO for %s.  NonInstanced abilities are deprecated, thus we always expect this to be called on an instanced object."), *GetNameSafe(this)))
 	{
 		return FGameplayAbilityActivationInfo{};
 	}
@@ -1329,7 +1332,7 @@ FGameplayAbilityActivationInfo UGameplayAbility::GetCurrentActivationInfo() cons
 FGameplayAbilitySpecHandle UGameplayAbility::GetCurrentAbilitySpecHandle() const
 {
 	if (!ensureMsgf(UE::AbilitySystem::Private::CVarAllowNonInstancedGAsValue || IsInstantiated(),
-		TEXT("%hs called on the CDO.  NonInstanced abilities are deprecated, thus we always expect this to be called on an instanced object."), __func__))
+		TEXT("GetCurrentAbilitySpecHandle() called on the CDO for %s.  NonInstanced abilities are deprecated, thus we always expect this to be called on an instanced object."), *GetNameSafe(this)))
 	{
 		return FGameplayAbilitySpecHandle{};
 	}
@@ -1370,7 +1373,7 @@ FGameplayEffectSpecHandle UGameplayAbility::MakeOutgoingGameplayEffectSpec(const
 		{
 			NewHandle.Data->SetByCallerTagMagnitudes = AbilitySpec->SetByCallerTagMagnitudes;
 		}
-
+		BP_EditSpecValues(NewHandle);
 	}
 	return NewHandle;
 }
@@ -1503,7 +1506,7 @@ void UGameplayAbility::MontageStop(float OverrideBlendOutTime)
 void UGameplayAbility::SetCurrentMontage(class UAnimMontage* InCurrentMontage)
 {
 	if (ensureMsgf(UE::AbilitySystem::Private::CVarAllowNonInstancedGAsValue || IsInstantiated(),
-		TEXT("%hs called on the CDO.  NonInstanced abilities are deprecated, thus we always expect this to be called on an instanced object."), __func__))
+		TEXT("SetCurrentMontage() called on the CDO for %s.  NonInstanced abilities are deprecated, thus we always expect this to be called on an instanced object."), *GetNameSafe(this)))
 	{
 		CurrentMontage = InCurrentMontage;
 	}
@@ -1512,7 +1515,7 @@ void UGameplayAbility::SetCurrentMontage(class UAnimMontage* InCurrentMontage)
 UAnimMontage* UGameplayAbility::GetCurrentMontage() const
 {
 	ensureMsgf(UE::AbilitySystem::Private::CVarAllowNonInstancedGAsValue || IsInstantiated(),
-		TEXT("%hs called on the CDO.  NonInstanced abilities are deprecated, thus we always expect this to be called on an instanced object."), __func__);
+		TEXT("GetCurrentMontage() called on the CDO for %s.  NonInstanced abilities are deprecated, thus we always expect this to be called on an instanced object."), *GetNameSafe(this));
 	return CurrentMontage;
 }
 
@@ -1567,7 +1570,7 @@ void UGameplayAbility::OnGameplayTaskInitialized(UGameplayTask& Task)
 void UGameplayAbility::OnGameplayTaskActivated(UGameplayTask& Task)
 {
 	UE_VLOG(CastChecked<AActor>(GetOuter()), LogGameplayTasks, VeryVerbose, TEXT("GameplayAbility Task Started %s"), *Task.GetName());
-	UE_LOG(LogGameplayTasks, VeryVerbose, TEXT("GameplayAbility Task Started %s"), *Task.GetName());
+	UE_LOGF(LogGameplayTasks, VeryVerbose, "GameplayAbility Task Started %ls", *Task.GetName());
 
 	ActiveTasks.Add(&Task);
 }
@@ -1575,11 +1578,11 @@ void UGameplayAbility::OnGameplayTaskActivated(UGameplayTask& Task)
 void UGameplayAbility::OnGameplayTaskDeactivated(UGameplayTask& Task)
 {
 	UE_VLOG(CastChecked<AActor>(GetOuter()), LogGameplayTasks, VeryVerbose, TEXT("GameplayAbility Task Ended %s"), *Task.GetName());
-	UE_LOG(LogGameplayTasks, VeryVerbose, TEXT("GameplayAbility Task Ended %s"), *Task.GetName());
+	UE_LOGF(LogGameplayTasks, VeryVerbose, "GameplayAbility Task Ended %ls", *Task.GetName());
 
 	ActiveTasks.Remove(&Task);
 
-	if (ENABLE_ABILITYTASK_DEBUGMSG)
+	if constexpr (ENABLE_ABILITYTASK_DEBUGMSG)
 	{
 		AddAbilityTaskDebugMessage(&Task, TEXT("Ended."));
 	}
@@ -1928,7 +1931,13 @@ bool UGameplayAbility::IsTriggered() const
 {
 	// Assume that if there is triggered data, then we are triggered. 
 	// If we need to support abilities that can be both, this will need to be expanded.
-	return AbilityTriggers.Num() > 0;
+	if (AbilityTriggers.IsEmpty())
+	{
+		const FGameplayAbilitySpec* AbilitySpec = GetCurrentAbilitySpec();
+		return AbilitySpec != nullptr && !AbilitySpec->DynamicAbilityTriggers.IsEmpty();
+	}
+
+	return true;
 }
 
 bool UGameplayAbility::IsPredictingClient() const
@@ -2054,13 +2063,13 @@ FActiveGameplayEffectHandle UGameplayAbility::ApplyGameplayEffectSpecToOwner(con
 	// This batches all created cues together
 	FScopedGameplayCueSendContext GameplayCueSendContext;
 
-	if (SpecHandle.IsValid() && (HasAuthorityOrPredictionKey(ActorInfo, &ActivationInfo)))
+	if (SpecHandle.IsValid() && ActorInfo && (HasAuthorityOrPredictionKey(ActorInfo, &ActivationInfo)))
 	{
 		UAbilitySystemComponent* const AbilitySystemComponent = ActorInfo->AbilitySystemComponent.Get();
 		FActiveGameplayEffectHandle ReturnHandle = AbilitySystemComponent->ApplyGameplayEffectSpecToSelf(*SpecHandle.Data.Get(), AbilitySystemComponent->GetPredictionKeyForNewAction());
 
 		// Force a net update for predicted effects so that short durations are replicated correctly
-		if (ReturnHandle.IsValid() && ActorInfo && ActorInfo->OwnerActor.IsValid() && ActorInfo->OwnerActor->HasAuthority())
+		if (ReturnHandle.IsValid() && ActorInfo->OwnerActor.IsValid() && ActorInfo->OwnerActor->HasAuthority())
 		{
 			AbilitySystemComponent->GetOwner()->ForceNetUpdate();
 		}
@@ -2330,5 +2339,33 @@ void UGameplayAbility::RegisterReplicationFragments(UE::Net::FFragmentRegistrati
 	// Build descriptors and allocate PropertyReplicationFragments for this object
 	UE::Net::FReplicationFragmentUtil::CreateAndRegisterFragmentsForObject(this, Context, RegistrationFlags);
 }
+
+void UGameplayAbility::Serialize(FArchive& Ar)
+{
+	Super::Serialize(Ar);
+
+	if (Ar.IsMigratingRemoteObjects())
+	{
+		Ar << bHasBlueprintShouldAbilityRespondToEvent;
+		Ar << bHasBlueprintCanUse;
+		Ar << bHasBlueprintActivate;
+		Ar << bHasBlueprintActivateFromEvent;
+		Ar << CurrentSpecHandle;
+		Ar << TrackedGameplayCues;
+	}
+}
+
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+void UGameplayAbility::PostMigrate(const FUObjectMigrationContext& MigrationContext)
+{
+	Super::PostMigrate(MigrationContext);
+
+	if (MigrationContext.MigrationSide == EObjectMigrationSide::Receive)
+	{
+		// Setup our CurrentActorInfo
+		PostNetInit();
+	}
+}
+#endif
 
 #undef LOCTEXT_NAMESPACE

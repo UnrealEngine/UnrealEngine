@@ -14,7 +14,12 @@
 #include "Trace/Trace.inl"
 #include "TraceFilter.h"
 
-UE_TRACE_CHANNEL_DEFINE(MassChannel);
+namespace UE::Mass::Trace
+{
+static double GMassRecordingTime = -1.0;
+}
+
+UE_TRACE_CHANNEL_DEFINE(MassChannel, "Mass Entity system archetypes, queries, and chunk execution.");
 
 UE_TRACE_EVENT_BEGIN(MassTrace, MassPhaseBegin)
 	UE_TRACE_EVENT_FIELD(uint64, Cycle)
@@ -65,17 +70,20 @@ UE_TRACE_EVENT_END()
 
 UE_TRACE_EVENT_BEGIN(MassTrace, MassBulkAddEntity)
 	UE_TRACE_EVENT_FIELD(uint64, Cycle)
+	UE_TRACE_EVENT_FIELD(double, RecordingTime)
 	UE_TRACE_EVENT_FIELD(uint64[], Entities)
 	UE_TRACE_EVENT_FIELD(uint64[], ArchetypeIDs)
 UE_TRACE_EVENT_END()
 
 UE_TRACE_EVENT_BEGIN(MassTrace, MassBulkEntityDestroyed)
 	UE_TRACE_EVENT_FIELD(uint64, Cycle)
+	UE_TRACE_EVENT_FIELD(double, RecordingTime)
 	UE_TRACE_EVENT_FIELD(uint64[], Entities)
 UE_TRACE_EVENT_END()
 
 UE_TRACE_EVENT_BEGIN(MassTrace, MassEntityMoved)
 	UE_TRACE_EVENT_FIELD(uint64, Cycle)
+	UE_TRACE_EVENT_FIELD(double, RecordingTime)
 	UE_TRACE_EVENT_FIELD(uint64, Entity)
 	UE_TRACE_EVENT_FIELD(uint64, NewArchetypeID)
 UE_TRACE_EVENT_END()
@@ -115,14 +123,20 @@ UE_TRACE_EVENT_BEGIN(MassTrace, QueryForEachComplete)
 	UE_TRACE_EVENT_FIELD(int32, EntityCount)
 UE_TRACE_EVENT_END()
 
-enum class FFragmentType : uint8
+enum class EFragmentType : uint8
 {
 	Unknown = 0,
 	Fragment,
 	Tag,
-	SharedFragment
+	SharedFragment,
+	Sparse,
+	ConstSharedFragment,
+	SparseTag
 };
 
+//----------------------------------------------------------------//
+//  FMassTrace
+//----------------------------------------------------------------//
 void FMassTrace::QueryCreated(const FMassEntityQuery* Query)
 {
 	UE_TRACE_LOG(MassTrace, QueryCreated, MassChannel)
@@ -141,7 +155,7 @@ void FMassTrace::QueryRegisteredToProcessor(const FMassEntityQuery* Query, TNotN
 {
 	UE_TRACE_LOG(MassTrace, QueryRegisteredToProcessor, MassChannel)
 		<< QueryRegisteredToProcessor.QueryID(reinterpret_cast<uint64>(Query))
-		<< QueryRegisteredToProcessor.ProcessorID(reinterpret_cast<uint64>((const UMassProcessor*)(Processor)))
+		<< QueryRegisteredToProcessor.ProcessorID(reinterpret_cast<uint64>(static_cast<const UMassProcessor*>(Processor)))
 		<< QueryRegisteredToProcessor.ProcessorName(*Processor->GetProcessorName());
 }
 
@@ -157,11 +171,11 @@ void FMassTrace::QueryArchetypeAdded(const FMassEntityQuery* Query, const FMassA
 	}
 }
 
+//----------------------------------------------------------------//
+//  FMassTrace::FScopedQueryForEachTrace
+//----------------------------------------------------------------//
 FMassTrace::FScopedQueryForEachTrace::FScopedQueryForEachTrace(const FMassEntityQuery* InQuery)
 	: Query(InQuery)
-	, ArchetypeCount(0)
-	, ChunkCount(0)
-	, EntityCount(0)
 {
 	UE_TRACE_LOG(MassTrace, QueryForEachStarted, MassChannel)
 		<< QueryForEachStarted.Cycle(FPlatformTime::Cycles64())
@@ -190,29 +204,42 @@ void FMassTrace::FScopedQueryForEachTrace::ReportArchetype(const FMassArchetypeD
 
 void FMassTrace::OutputRegisterFragment(const UScriptStruct* Struct)
 {
-	const uint64 FragmentId = reinterpret_cast<uint64>(Struct);
-	const FFragmentType FragmentType = [](const UScriptStruct* Struct)
+	// Determine the element type for tracing. Checks derived types before base types
+	// since FMassSparseFragment/FMassSparseTag inherit from FMassFragment/FMassTag.
+	const EFragmentType FragmentType = [](const UScriptStruct* Struct) -> EFragmentType
 		{
-			if (Struct->IsChildOf<FMassFragment>())
+			if (Struct->IsChildOf<FMassSparseFragment>())
 			{
-				return FFragmentType::Fragment;
+				return EFragmentType::Sparse;
 			}
-			else if (Struct->IsChildOf<FMassTag>())
+			if (Struct->IsChildOf<FMassConstSharedFragment>())
 			{
-				return FFragmentType::Tag;
+				return EFragmentType::ConstSharedFragment;
 			}
 			else if (Struct->IsChildOf<FMassSharedFragment>())
 			{
-				return FFragmentType::SharedFragment;
+				return EFragmentType::SharedFragment;
+			}
+			else if (Struct->IsChildOf<FMassFragment>())
+			{
+				return EFragmentType::Fragment;
+			}
+			else if (Struct->IsChildOf<FMassSparseTag>())
+			{
+				return EFragmentType::SparseTag;
+			}
+			else if (Struct->IsChildOf<FMassTag>())
+			{
+				return EFragmentType::Tag;
 			}
 			else
 			{
-				return FFragmentType::Unknown;
+				return EFragmentType::Unknown;
 			}
 		}(Struct);
 
 	UE_TRACE_LOG(MassTrace, RegisterMassFragment, MassChannel)
-		<< RegisterMassFragment.FragmentId(FragmentId)
+		<< RegisterMassFragment.FragmentId(reinterpret_cast<uint64>(Struct))
 		<< RegisterMassFragment.FragmentName(*Struct->GetName())
 		<< RegisterMassFragment.FragmentSize(Struct->GetStructureSize())
 		<< RegisterMassFragment.FragmentType(static_cast<uint8>(FragmentType));
@@ -239,31 +266,28 @@ void FMassTrace::OnPhaseEnd(uint64 PhaseId)
 uint64 FMassTrace::OutputRegisterArchetype(uint64 ArchetypeID, const FMassArchetypeCompositionDescriptor& CompositionDescriptor)
 {
 	TArray<uint64> FragmentsScratch;
-	FragmentsScratch.Reserve(CompositionDescriptor.GetFragments().CountStoredTypes() + CompositionDescriptor.GetTags().CountStoredTypes());
+	const FMassElementBitSet& AllElements = CompositionDescriptor.GetElementsBitSet();
 
-	auto FragmentIterator = CompositionDescriptor.GetFragments().GetIndexIterator();
-	while (FragmentIterator)
+	// Include fragments, tags, shared fragments, AND sparse elements
+	const FMassElementBitSet FragmentsAndTags = AllElements.GetFragmentsAndTags();
+	const FMassElementBitSet SharedFragments = AllElements.GetSharedFragments();
+	const FMassElementBitSet SparseElements = AllElements.GetSparseElements();
+
+	FragmentsScratch.Reserve(FragmentsAndTags.CountStoredTypes() + SharedFragments.CountStoredTypes() + SparseElements.CountStoredTypes());
+
+	auto RegisterElements = [&FragmentsScratch](const FMassElementBitSet& Elements)
 	{
-		const UScriptStruct* FragmentStruct = CompositionDescriptor.GetFragments().GetTypeAtIndex(*FragmentIterator);
-
-		OutputRegisterFragment(FragmentStruct);
-
-		// TODO Should have utility function to go from UScriptStruct to the fragment ID
-		FragmentsScratch.Add(reinterpret_cast<uint64>(FragmentStruct));
-		++FragmentIterator;
-	}
-
-	auto TagIterator = CompositionDescriptor.GetTags().GetIndexIterator();
-	while (TagIterator)
-	{
-		const UScriptStruct* FragmentStruct = CompositionDescriptor.GetTags().GetTypeAtIndex(*TagIterator);
+		for (auto It = Elements.GetIndexIterator(); It; ++It)
 		{
+			const UScriptStruct* FragmentStruct = Elements.GetTypeAtIndex(*It);
 			OutputRegisterFragment(FragmentStruct);
+			FragmentsScratch.Add(reinterpret_cast<uint64>(FragmentStruct));
 		}
-		// TODO Should have utility function to go from UScriptStruct to the fragment ID
-		FragmentsScratch.Add(reinterpret_cast<uint64>(FragmentStruct));
-		++TagIterator;
-	}
+	};
+
+	RegisterElements(FragmentsAndTags);
+	RegisterElements(SharedFragments);
+	RegisterElements(SparseElements);
 
 	UE_TRACE_LOG(MassTrace, RegisterMassArchetype, MassChannel)
 		<< RegisterMassArchetype.ArchetypeID(ArchetypeID)
@@ -313,6 +337,7 @@ void FMassTrace::EntityCreated(FMassEntityHandle Entity, const FMassArchetypeDat
 		const uint64 ArchetypeID = FMassDebugger::GetArchetypeTraceID(Archetype);
 		UE_TRACE_LOG(MassTrace, MassBulkAddEntity, MassChannel)
 			<< MassBulkAddEntity.Cycle(Cycle)
+			<< MassBulkAddEntity.RecordingTime(UE::Mass::Trace::GMassRecordingTime)
 			<< MassBulkAddEntity.Entities(&EntityAsU64, 1)
 			<< MassBulkAddEntity.ArchetypeIDs(&ArchetypeID, 1);
 	}
@@ -326,6 +351,7 @@ void FMassTrace::EntityMoved(FMassEntityHandle Entity, const FMassArchetypeData&
 		const uint64 EntityAsU64 = Entity.AsNumber();
 		UE_TRACE_LOG(MassTrace, MassEntityMoved, MassChannel)
 			<< MassEntityMoved.Cycle(Cycle)
+			<< MassEntityMoved.RecordingTime(UE::Mass::Trace::GMassRecordingTime)
 			<< MassEntityMoved.Entity(EntityAsU64)
 			<< MassEntityMoved.NewArchetypeID(FMassDebugger::GetArchetypeTraceID(NewArchetype));
 	}
@@ -339,6 +365,7 @@ void FMassTrace::EntityDestroyed(FMassEntityHandle Entity)
 		const uint64 EntityAsU64 = Entity.AsNumber();
 		UE_TRACE_LOG(MassTrace, MassBulkEntityDestroyed, MassChannel)
 			<< MassBulkEntityDestroyed.Cycle(Cycle)
+			<< MassBulkEntityDestroyed.RecordingTime(UE::Mass::Trace::GMassRecordingTime)
 			<< MassBulkEntityDestroyed.Entities(&EntityAsU64, 1);
 	}
 }
@@ -354,11 +381,17 @@ void FMassTrace::EntitiesDestroyed(TConstArrayView<FMassEntityHandle> Entities)
 			Entities.Num());
 		UE_TRACE_LOG(MassTrace, MassBulkEntityDestroyed, MassChannel)
 			<< MassBulkEntityDestroyed.Cycle(Cycle)
+			<< MassBulkEntityDestroyed.RecordingTime(UE::Mass::Trace::GMassRecordingTime)
 			<< MassBulkEntityDestroyed.Entities(EntitiesAsU64.GetData(), EntitiesAsU64.Num());
 	}
 }
 
-uint64_t FMassTrace::OutputBeginPhaseWithID(const TCHAR* PhaseName)
+void FMassTrace::SetRecordingTime(const double InRecordingTime)
+{
+	UE::Mass::Trace::GMassRecordingTime = InRecordingTime;
+}
+
+uint64 FMassTrace::OutputBeginPhaseWithID(const TCHAR* PhaseName)
 {
 	if (UE_TRACE_CHANNELEXPR_IS_ENABLED(MassChannel))
 	{

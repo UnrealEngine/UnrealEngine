@@ -361,7 +361,7 @@ namespace UE::MLDeformer
 		const TSharedRef<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create(&OutputString);
 		if (!FJsonSerializer::Serialize(JsonObject, Writer))
 		{
-			UE_LOG(LogMLDeformer, Error, TEXT("Failed to serialize JSON on Copy action in the Input Bones widget."));
+			UE_LOGF(LogMLDeformer, Error, "Failed to serialize JSON on Copy action in the Input Bones widget.");
 			return;
 		}
 		FPlatformApplicationMisc::ClipboardCopy(*OutputString);
@@ -378,7 +378,7 @@ namespace UE::MLDeformer
 			TArray<FString> Names;
 			if (!JsonObject->TryGetStringArrayField(TEXT("Names"), Names))
 			{
-				UE_LOG(LogMLDeformer, Error, TEXT("Failed to get bone names during paste operation."));
+				UE_LOGF(LogMLDeformer, Error, "Failed to get bone names during paste operation.");
 			}
 				
 			FScopedTransaction Transaction(TEXT("SMLDeformerInputBonesWidget"), LOCTEXT("PasteInputBonesText", "Paste Input Bones"), EditorModel->GetModel());
@@ -453,7 +453,7 @@ namespace UE::MLDeformer
 		}
 		else
 		{
-			UE_LOG(LogMLDeformer, Warning, TEXT("No skeleton is available to pick bones from"));
+			UE_LOGF(LogMLDeformer, Warning, "No skeleton is available to pick bones from");
 		}
 	}
 
@@ -545,7 +545,7 @@ namespace UE::MLDeformer
 		FProperty* Property = Model->GetClass()->FindPropertyByName(PropertyName);
 		if (Property == nullptr)
 		{
-			UE_LOG(LogMLDeformer, Error, TEXT("Failed to find property '%s' in class '%s'"), *PropertyName.ToString(), *Model->GetName());
+			UE_LOGF(LogMLDeformer, Error, "Failed to find property '%ls' in class '%ls'", *PropertyName.ToString(), *Model->GetName());
 			return false;
 		}
 

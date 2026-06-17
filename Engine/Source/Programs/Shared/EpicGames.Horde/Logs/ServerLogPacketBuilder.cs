@@ -38,9 +38,9 @@ namespace EpicGames.Horde.Logs
 		static readonly string s_linePropertyName = LogEventPropertyName.Line.ToString();
 		static readonly string s_lineCountPropertyName = LogEventPropertyName.LineCount.ToString();
 
-		static readonly Utf8String s_escapedNewline = new Utf8String("\\n");
+		static readonly Utf8String s_escapedNewline = new("\\n");
 
-		readonly List<JsonLogEvent> _logEvents = new List<JsonLogEvent>();
+		readonly List<JsonLogEvent> _logEvents = [];
 		readonly ArrayBufferWriter<byte> _lineWriter;
 		readonly ArrayBufferWriter<byte> _packetWriter;
 		int _packetLength;
@@ -111,7 +111,7 @@ namespace EpicGames.Horde.Logs
 			}
 			catch (Exception ex)
 			{
-				StringBuilder escapedLineBuilder = new StringBuilder();
+				StringBuilder escapedLineBuilder = new();
 
 				ReadOnlySpan<byte> span = jsonLogEvent.Data.Span;
 				for (int idx = 0; idx < span.Length; idx++)
@@ -127,9 +127,9 @@ namespace EpicGames.Horde.Logs
 				}
 
 				string escapedLine = escapedLineBuilder.ToString();
-				KeyValuePair<string, object?>[] properties = new[] { new KeyValuePair<string, object?>("Text", escapedLine) };
-				LogEvent newLogEvent = new LogEvent(DateTime.UtcNow, LogLevel.Error, default, $"Invalid json log event: {escapedLineBuilder}", "Invalid json log event: {Text}", properties, LogException.FromException(ex));
-				JsonLogEvent newJsonLogEvent = new JsonLogEvent(newLogEvent);
+				KeyValuePair<string, object?>[] properties = [new KeyValuePair<string, object?>("Text", escapedLine)];
+				LogEvent newLogEvent = new(DateTime.UtcNow, LogLevel.Error, default, $"Invalid json log event: {escapedLineBuilder}", "Invalid json log event: {Text}", properties, LogException.FromException(ex));
+				JsonLogEvent newJsonLogEvent = new(newLogEvent);
 
 				return SanitizeAndWriteEventInternal(newJsonLogEvent);
 			}
@@ -165,11 +165,11 @@ namespace EpicGames.Horde.Logs
 		int WriteEventWithFormat(JsonLogEvent jsonLogEvent, JsonObject obj, string format)
 		{
 			// There is an object containing "common" properties
-			IEnumerable<KeyValuePair<string, object?>> propertyValueList = Enumerable.Empty<KeyValuePair<string, object?>>();
+			IEnumerable<KeyValuePair<string, object?>> propertyValueList = [];
 
 			// Split the format string into lines
 			string[] formatLines = format.Split('\n');
-			List<FormattedLine> lines = new List<FormattedLine>();
+			List<FormattedLine> lines = [];
 
 			// Split all the multi-line properties into separate properties
 			JsonObject? properties = obj["properties"] as JsonObject;
@@ -180,7 +180,7 @@ namespace EpicGames.Horde.Logs
 			else
 			{
 				// Get all the current property values
-				Dictionary<string, string> propertyValues = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+				Dictionary<string, string> propertyValues = new(StringComparer.OrdinalIgnoreCase);
 				foreach ((string name, JsonNode? node) in properties)
 				{
 					string value = String.Empty;
@@ -212,7 +212,7 @@ namespace EpicGames.Horde.Logs
 
 						properties!.Remove(propertyName);
 
-						StringBuilder builder = new StringBuilder();
+						StringBuilder builder = new();
 						builder.Append(prefix);
 
 						for (int lineNum = 0; ; lineNum++)
@@ -320,12 +320,12 @@ namespace EpicGames.Horde.Logs
 			}
 
 			_lineWriter.Clear();
-			using (Utf8JsonWriter jsonWriter = new Utf8JsonWriter(_lineWriter))
+			using (Utf8JsonWriter jsonWriter = new(_lineWriter))
 			{
 				obj.WriteTo(jsonWriter);
 			}
 
-			JsonLogEvent nextEvent = new JsonLogEvent(jsonLogEvent.Level, jsonLogEvent.EventId, line, lineCount, _lineWriter.WrittenMemory.ToArray());
+			JsonLogEvent nextEvent = new(jsonLogEvent.Level, jsonLogEvent.EventId, line, lineCount, _lineWriter.WrittenMemory.ToArray());
 			WriteEventInternal(nextEvent);
 		}
 
@@ -343,7 +343,7 @@ namespace EpicGames.Horde.Logs
 					message = message.Substring(0, maxMessageLength);
 				}
 
-				logEvent = new LogEvent(logEvent.Time, logEvent.Level, logEvent.Id, logEvent.LineIndex, logEvent.LineCount, $"{message} [...]", null, null, logEvent.Exception);
+				logEvent = new LogEvent(logEvent.Time, logEvent.Frame, logEvent.Level, logEvent.Id, logEvent.LineIndex, logEvent.LineCount, $"{message} [...]", null, null, logEvent.Exception);
 				jsonLogEvent = new JsonLogEvent(logEvent);
 			}
 

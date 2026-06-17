@@ -31,6 +31,7 @@
 #include "WidgetBlueprintEditorUtils.h"
 #include "ScopedTransaction.h"
 #include "Styling/SlateIconFinder.h"
+#include "WidgetBlueprintOperationUtils.h"
 #include "UMGEditorModule.h"
 #include "UMGEditorProjectSettings.h"
 
@@ -77,6 +78,7 @@ void SWidgetDetailsView::Construct(const FArguments& InArgs, TSharedPtr<FWidgetB
 		.OnCheckStateChanged(this, &SWidgetDetailsView::HandleIsVariableChanged)
 		.IsEnabled(this, &SWidgetDetailsView::IsDetailsPanelEditingAllowed)
 		.Padding(FMargin(3.0f, 1.0f, 18.0f, 1.0f))
+		.AddMetaData<FTagMetaData>(TEXT("Details.IsVariable"))
 		[
 			SNew(STextBlock)
 			.Text(LOCTEXT("IsVariable", "Is Variable"))
@@ -164,6 +166,7 @@ void SWidgetDetailsView::Construct(const FArguments& InArgs, TSharedPtr<FWidgetB
 							.IsEnabled(this, &SWidgetDetailsView::IsWidgetNameFieldEnabled)
 							.OnTextChanged(this, &SWidgetDetailsView::HandleNameTextChanged)
 							.OnTextCommitted(this, &SWidgetDetailsView::HandleNameTextCommitted)
+							.AddMetaData<FTagMetaData>(TEXT("Details.WidgetName"))
 						]
 					]
 
@@ -534,14 +537,24 @@ bool SWidgetDetailsView::IsSingleObjectSelected() const
 void SWidgetDetailsView::HandleNameTextChanged(const FText& Text)
 {
 	FText OutErrorMessage;
-	if ( !HandleVerifyNameTextChanged(Text, OutErrorMessage) )
+	if ( HandleVerifyNameTextChanged(Text, OutErrorMessage) )
 	{
-		NameTextBox->SetError(OutErrorMessage);
+		OutErrorMessage = FText::GetEmpty();
 	}
-	else
-	{
-		NameTextBox->SetError(FText::GetEmpty());
-	}
+
+	// We delay the error message to be sure we are outside of attribute processing.
+	// Otherwise, we might add or remove a widget (the error reporting one) which is not allowed during Prepass
+	TWeakPtr<SEditableTextBox> WeakNameTextBox = NameTextBox;
+	RegisterActiveTimer(0.f, FWidgetActiveTimerDelegate::CreateLambda(
+		[OutErrorMessage = MoveTemp(OutErrorMessage), WeakNameTextBox = MoveTemp(WeakNameTextBox)](double InCurrentTime, float InDeltaTime)
+		{
+			if (TSharedPtr<SEditableTextBox> NameTextBox = WeakNameTextBox.Pin())
+			{
+				NameTextBox->SetError(OutErrorMessage);
+			}
+			return EActiveTimerReturnType::Stop;
+		})
+	);
 }
 
 bool SWidgetDetailsView::HandleVerifyNameTextChanged(const FText& InText, FText& OutErrorMessage)
@@ -575,7 +588,7 @@ void SWidgetDetailsView::HandleNameTextCommitted(const FText& Text, ETextCommit:
 			if ( HandleVerifyNameTextChanged(Text, DummyText) )
 			{
 				UWidget* Widget = Cast<UWidget>(SelectedObjects[0].Get());
-				if (Widget && !Widget->GetLabelText().EqualToCaseIgnored(Text))
+				if (Widget && !Widget->GetLabelText().EqualTo(Text))
 				{
 					FWidgetBlueprintEditorUtils::RenameWidget(BlueprintEditor.Pin().ToSharedRef(), Widget->GetFName(), Text.ToString());
 				}
@@ -637,8 +650,7 @@ void SWidgetDetailsView::HandleIsVariableChanged(ECheckBoxState CheckState)
 			const FScopedTransaction Transaction(LOCTEXT("VariableToggle", "Variable Toggle"));
 			for (UWidget* Widget : WidgetToModify)
 			{
-				Widget->Modify();
-				Widget->bIsVariable = (CheckState == ECheckBoxState::Checked);
+				FWidgetBlueprintOperationUtils::ToggleWidgetAsVariable(Blueprint, Widget, CheckState == ECheckBoxState::Checked, false);
 			}
 
 			// Refresh references and flush editors

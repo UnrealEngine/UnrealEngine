@@ -14,6 +14,7 @@ namespace EpicGames.UHT.Types
 
 	/// <summary>
 	/// How the enumeration was declared
+	/// Must match UEnum::ECppForm
 	/// </summary>
 	public enum UhtEnumCppForm
 	{
@@ -35,6 +36,7 @@ namespace EpicGames.UHT.Types
 
 	/// <summary>
 	/// Underlying type of the enumeration
+	/// Match with UEnum::EUnderlyingType
 	/// </summary>
 	public enum UhtEnumUnderlyingType
 	{
@@ -104,7 +106,28 @@ namespace EpicGames.UHT.Types
 		/// Value of the enumeration or -1 if not parsed.
 		/// </summary>
 		public long Value { get; set; }
+
+		/// <summary>
+		/// Construct a type from the cache
+		/// </summary>
+		/// <param name="reader">Reader</param>
+		public UhtEnumValue(UhtInputCacheReader reader)
+		{
+			Name = reader.ReadString();
+			Value = reader.ReadInt64();
+		}
+
+		/// <summary>
+		/// Write the output type
+		/// </summary>
+		/// <param name="writer"></param>
+		public void Write(UhtInputCacheWriter writer)
+		{
+			writer.WriteString(Name);
+			writer.WriteInt64(Value);
+		}
 	}
+
 	/// <summary>
 	/// Series of flags not part of the engine's enum flags that affect code generation or verification
 	/// </summary>
@@ -116,7 +139,7 @@ namespace EpicGames.UHT.Types
 		/// No export flags
 		/// </summary>
 		None = 0,
-	
+
 		/// <summary>
 		/// Indicates that the StaticEnum function should be exported to other modules
 		/// </summary>
@@ -176,7 +199,7 @@ namespace EpicGames.UHT.Types
 		/// </summary>
 		[JsonConverter(typeof(JsonStringEnumConverter))]
 		public EEnumFlags EnumFlags { get; set; } = EEnumFlags.None;
-		
+
 		/// <summary>
 		/// UHT only script struct flags
 		/// </summary>
@@ -201,7 +224,7 @@ namespace EpicGames.UHT.Types
 		public string CppType { get; set; } = String.Empty;
 
 		/// <summary>
-		/// Fully qualified cpp type name. Inc;ude enclosing namespace as well as CppType (which may include enum's own namespace) 
+		/// Fully qualified cpp type name. Include enclosing namespace as well as CppType (which may include enum's own namespace) 
 		/// </summary>
 		public string FullyQualifiedCppType => _fullyQualifiedCppType ??= $"{Namespace.FullSourceName}{CppType}";
 		private string? _fullyQualifiedCppType = null;
@@ -249,7 +272,38 @@ namespace EpicGames.UHT.Types
 		public UhtEnum(UhtHeaderFile headerFile, UhtNamespace namespaceObj, UhtType outer, int lineNumber) : base(headerFile, namespaceObj, outer, lineNumber)
 		{
 			MetaData.KeyConversion = this;
-			EnumValues = new List<UhtEnumValue>();
+			EnumValues = [];
+		}
+
+		/// <summary>
+		/// Construct a type from the cache
+		/// </summary>
+		/// <param name="reader">Reader</param>
+		/// <param name="outer">Outer type</param>
+		public UhtEnum(UhtInputCacheReader reader, UhtType outer) : base(reader, outer)
+		{
+			MetaData.KeyConversion = this;
+			EnumFlags = (EEnumFlags)reader.ReadUInt64();
+			EnumExportFlags = (UhtEnumExportFlags)reader.ReadUInt64();
+			CppForm = (UhtEnumCppForm)reader.ReadUInt8();
+			UnderlyingType = (UhtEnumUnderlyingType)reader.ReadUInt8();
+			CppType = reader.ReadString()!;
+			EnumValues = reader.ReadList((reader) => new UhtEnumValue(reader));
+		}
+
+		/// <summary>
+		/// Write the output type
+		/// </summary>
+		/// <param name="writer"></param>
+		public override void Write(UhtInputCacheWriter writer)
+		{
+			base.Write(writer);
+			writer.WriteUInt64((ulong)EnumFlags);
+			writer.WriteUInt64((ulong)EnumExportFlags);
+			writer.WriteUInt8((byte)CppForm);
+			writer.WriteUInt8((byte)UnderlyingType);
+			writer.WriteString(CppType);
+			writer.WriteVariableLengthArray(EnumValues, (writer, x) => x.Write(writer));
 		}
 
 		/// <inheritdoc/>
@@ -260,14 +314,16 @@ namespace EpicGames.UHT.Types
 				case UhtEnumCppForm.EnumClass:
 					{
 						UhtEnumUnderlyingType underlyingType = UnderlyingType != UhtEnumUnderlyingType.Unspecified ? UnderlyingType : UhtEnumUnderlyingType.Int32;
-						builder.Append($"enum class {SourceName} : {underlyingType.ToString().ToLower()};");
+#pragma warning disable CA1308 // Normalize strings to uppercase
+						builder.Append($"enum class {SourceName} : {underlyingType.ToString().ToLowerInvariant()};");
+#pragma warning restore CA1308 // Normalize strings to uppercase
 					}
 					break;
-				// no support for other types ATM
+					// no support for other types ATM
 			}
 			return builder;
 		}
-		
+
 		/// <inheritdoc/>
 		protected override bool ResolveSelf(UhtResolvePhase phase)
 		{
@@ -390,7 +446,7 @@ namespace EpicGames.UHT.Types
 					throw new UhtIceException("Unexpected UhtEnumCppForm value");
 			}
 		}
-		
+
 		/// <summary>
 		/// Return the enum name without any namespacing
 		/// </summary>
@@ -403,7 +459,7 @@ namespace EpicGames.UHT.Types
 				case UhtEnumCppForm.Namespaced:
 				case UhtEnumCppForm.EnumClass:
 					int lastColons = longEnumName.LastIndexOf("::", StringComparison.Ordinal);
-					return lastColons == -1 ? longEnumName: longEnumName[(lastColons + 2)..];
+					return lastColons == -1 ? longEnumName : longEnumName[(lastColons + 2)..];
 
 				case UhtEnumCppForm.Regular:
 					return longEnumName;
@@ -545,10 +601,10 @@ namespace EpicGames.UHT.Types
 		{
 			collector.AddExportType(this);
 			collector.AddDeclaration(this, UhtSingletonType.Registered);
-			collector.AddCrossModuleReference(this, UhtSingletonType.Registered);
-			collector.AddCrossModuleReference(Package, UhtSingletonType.Registered);
+			collector.AddObjectReference(this, UhtSingletonType.Registered);
+			collector.AddObjectReference(Package, UhtSingletonType.Registered);
 
-			collector.AddCrossModuleReference(Session.UEnum, UhtSingletonType.ConstInit);
+			collector.AddObjectReference(Session.UEnum, UhtSingletonType.ConstInit);
 		}
 	}
 }

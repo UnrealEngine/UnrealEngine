@@ -658,13 +658,9 @@ void SGameMenuPageWidget::Tick( const FGeometry& AllottedGeometry, const double 
 
 	if (GEngine && GEngine->GameViewport )
 	{
-		if ( GEngine->GameViewport->ViewportFrame != nullptr )
+		if ( GEngine->GameViewport->Viewport != nullptr )
 		{
-			FViewport* Viewport = GEngine->GameViewport->ViewportFrame->GetViewport();
-			if (Viewport)
-			{
-				ScreenRes = Viewport->GetSizeXY();
-			}
+			ScreenRes = GEngine->GameViewport->Viewport->GetSizeXY();
 		}
 		else
 		{

@@ -295,14 +295,6 @@ UE::Landscape::FHeightmapTexel FHeightmapTextureEdgeSnapshot::GetCornerData(UE::
 	return Texel;
 }
 
-TSharedRef<FHeightmapTextureEdgeSnapshot> FHeightmapTextureEdgeSnapshot::CreateEdgeSnapshotFromTextureData(const TArrayView64<UE::Landscape::FHeightmapTexel>& InHeightmapTextureData, int32 InEdgeLength, const FVector& LandscapeGridScale)
-{
-	TRACE_CPUPROFILER_EVENT_SCOPE(ULandscapeHeightmapTextureEdgeSnapshot::CreateEdgeDataFromTextureData);
-	TSharedRef<FHeightmapTextureEdgeSnapshot> NewEdgeSnapshot = MakeShared<FHeightmapTextureEdgeSnapshot>();
-	NewEdgeSnapshot->CaptureEdgeDataFromTextureData_Internal(InHeightmapTextureData, InEdgeLength, LandscapeGridScale);
-	return NewEdgeSnapshot;
-}
-
 #if WITH_EDITOR
 TSharedPtr<FHeightmapTextureEdgeSnapshot> FHeightmapTextureEdgeSnapshot::CreateEdgeSnapshotFromHeightmapSource(UTexture2D* InHeightmap, const FVector& LandscapeGridScale)
 {
@@ -318,13 +310,13 @@ TSharedPtr<FHeightmapTextureEdgeSnapshot> FHeightmapTextureEdgeSnapshot::CreateE
 	{
 		return nullptr;
 	}
-	FGuid TextureSourceID = ULandscapeTextureHash::GetHash(InHeightmap);
+	const FGuid TextureSourceID = ULandscapeTextureHash::GetHash(InHeightmap);
 
 	FIXUP_DEBUG_LOG_DETAIL(TEXT("    CaptureEdgeDataFromHeightmapSource_Internal %p (%s) - ID %s"), InHeightmap, *LandscapeGridScale.ToString(), *TextureSourceID.ToString());
 
 	TArrayView64<FHeightmapTexel> TexelData((FHeightmapTexel*)MipData.GetData(), MipData.Num() / sizeof(FHeightmapTexel));
 	TSharedPtr<FHeightmapTextureEdgeSnapshot> NewEdgeSnapshot = MakeShared<FHeightmapTextureEdgeSnapshot>();
-	NewEdgeSnapshot->CaptureEdgeDataFromTextureData_Internal(TexelData, Source.GetSizeY(), LandscapeGridScale);
+	NewEdgeSnapshot->CaptureEdgeDataFromTextureData_Internal(TexelData, Source.GetSizeY(), LandscapeGridScale, TextureSourceID);
 	return NewEdgeSnapshot;
 }
 #endif // WITH_EDITOR
@@ -616,10 +608,14 @@ void FHeightmapTextureEdgeSnapshot::CaptureSingleEdgeDataAndComputeNormalsAndHas
 	SnapshotEdgeHashes[static_cast<int32>(EdgeOrCorner)] = SnapshotHash;
 }
 
-void FHeightmapTextureEdgeSnapshot::CaptureEdgeDataFromTextureData_Internal(const TArrayView64<UE::Landscape::FHeightmapTexel>& InHeightmapTextureData, int32 InEdgeLength, const FVector& LandscapeGridScale)
+void FHeightmapTextureEdgeSnapshot::CaptureEdgeDataFromTextureData_Internal(const TArrayView64<UE::Landscape::FHeightmapTexel>& InHeightmapTextureData, int32 InEdgeLength, const FVector& LandscapeGridScale, const FGuid& InTextureSourceID)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FHeightmapTextureEdgeSnapshot::CaptureEdgeDataFromTextureData_Internal);
 	using namespace UE::Landscape;
+
+#if WITH_EDITOR
+	TextureSourceID = InTextureSourceID;
+#endif // WITH_EDITOR
 
 	check(InHeightmapTextureData.Num() == InEdgeLength * InEdgeLength);
 	ResizeForEdgeLength(InEdgeLength);
@@ -1145,7 +1141,7 @@ void ULandscapeHeightmapTextureEdgeFixup::PatchTextureEdge_Internal(UE::Landscap
 
 				if (ResourceMipIndex >= (int32) RHIHeightmapTexture->GetNumMips())
 				{
-					UE_LOG(LogLandscape, Error, TEXT("   Can't Update Edge %d Mip %d because the texture resource does not have that mip"), EdgeIndex, ResourceMipIndex);
+					UE_LOGF(LogLandscape, Error, "   Can't Update Edge %d Mip %d because the texture resource does not have that mip", EnumToUnderlyingType(EdgeIndex), ResourceMipIndex);
 				}
 				else
 				{
@@ -1170,17 +1166,20 @@ void ULandscapeHeightmapTextureEdgeFixup::PatchTextureEdge_Internal(UE::Landscap
 					}
 
 					{
-						const uint32 SourcePitch = 4 * SrcWidth;
+						const uint32 SourcePitch = sizeof(UE::Landscape::FHeightmapTexel) * SrcWidth;
 						FUpdateTextureRegion2D UpdateRegion(DstStartX, DstStartY, SrcStartX, SrcStartY, SrcWidth, SrcHeight);
 
-						FIXUP_DEBUG_LOG_RENDER(TEXT("    PatchTextureEdge_Internal [RHIUpdateTexture2D] res:%p e:%d mip:%d reg:[%d %d %d %d %d %d]"), HeightTextureResource, EdgeIndex, MipIndex,
+						FIXUP_DEBUG_LOG_RENDER(TEXT("    PatchTextureEdge_Internal [UpdateTexture2D] res:%p e:%d mip:%d reg:[%d %d %d %d %d %d]"), HeightTextureResource, EdgeIndex, MipIndex,
 							UpdateRegion.DestX, UpdateRegion.DestY, UpdateRegion.SrcX, UpdateRegion.SrcY, UpdateRegion.Width, UpdateRegion.Height);
 
-						RHIUpdateTexture2D(RHIHeightmapTexture, ResourceMipIndex, UpdateRegion, SourcePitch, Buffer);
+						RHICmdList.UpdateTexture2D(RHIHeightmapTexture, ResourceMipIndex, UpdateRegion, SourcePitch, Buffer);
 					}
 				}
 
-				delete Buffer;
+				// free the data buffer (in our specific case, DestView has ownership of the memory)
+				Buffer = nullptr;
+				UE::Landscape::FHeightmapTexel* DestViewData = &DestView[0];
+				delete[] DestViewData;
 			}
 		);
 	}
@@ -1241,10 +1240,10 @@ void ULandscapeHeightmapTextureEdgeFixup::PatchTextureCorner_Internal(UE::Landsc
 
 				FUpdateTextureRegion2D UpdateRegion(DstStartX, DstStartY, SrcStartX, SrcStartY, SrcWidth, SrcHeight);
 
-				FIXUP_DEBUG_LOG_RENDER(TEXT("    PatchTextureCorner_Internal [RHIUpdateTexture2D] res:%p e:%d mip:%d reg:[%d %d %d %d %d %d]"), HeightTextureResource, CornerIndex, ResourceMipIndex,
+				FIXUP_DEBUG_LOG_RENDER(TEXT("    PatchTextureCorner_Internal [UpdateTexture2D] res:%p e:%d mip:%d reg:[%d %d %d %d %d %d]"), HeightTextureResource, CornerIndex, ResourceMipIndex,
 					UpdateRegion.DestX, UpdateRegion.DestY, UpdateRegion.SrcX, UpdateRegion.SrcY, UpdateRegion.Width, UpdateRegion.Height);
 
-				RHIUpdateTexture2D(RHIHeightmapTexture, ResourceMipIndex, UpdateRegion, SourcePitch, Texel.Data);
+				RHICmdList.UpdateTexture2D(RHIHeightmapTexture, ResourceMipIndex, UpdateRegion, SourcePitch, Texel.Data);
 			}
 		}
 	);
@@ -1399,7 +1398,7 @@ UE::Landscape::ENeighborFlags ULandscapeHeightmapTextureEdgeFixup::UpdateEdgeSna
 			// failed to capture an edge snapshot (for example HeightmapTexture could have corrupt data)
 			if (bOutSuccess)
 			{
-				UE_LOG(LogLandscape, Warning, TEXT("Failed to capture edge snapshot from landscape heightmap, landscape edge patching may not work correctly."));
+				UE_LOGF(LogLandscape, Warning, "Failed to capture edge snapshot from landscape heightmap, landscape edge patching may not work correctly.");
 				*bOutSuccess = false;
 			}
 			return ENeighborFlags::None;

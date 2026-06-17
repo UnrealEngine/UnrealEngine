@@ -56,11 +56,11 @@ TSharedPtr<SWidget> FAssetDataLabelWidgetConstructor::CreateWidget(UE::Editor::D
 		// Create the LabelWidget through its General Widget
 		UE::Editor::DataStorage::RowHandle LabelPurposeName = DataStorageUi->FindPurpose(DataStorageUi->GetGeneralWidgetPurposeID());
 
-		TSharedPtr<FTypedElementWidgetConstructor> OutLabelWidgetConstructorPtr;
+		IUiProvider::FWidgetConstructorPtr OutLabelWidgetConstructorPtr;
 
-		auto AssignLabelWidgetToColumn = [&OutLabelWidgetConstructorPtr] (TUniquePtr<FTypedElementWidgetConstructor> Constructor, TConstArrayView<TWeakObjectPtr<const UScriptStruct>>)
+		auto AssignLabelWidgetToColumn = [&OutLabelWidgetConstructorPtr] (IUiProvider::FWidgetConstructorPtr WidgetConstructor, TConstArrayView<TWeakObjectPtr<const UScriptStruct>>)
 		{
-			OutLabelWidgetConstructorPtr = TSharedPtr<FTypedElementWidgetConstructor>(Constructor.Release());
+			OutLabelWidgetConstructorPtr = MoveTemp(WidgetConstructor);
 			return false;
 		};
 

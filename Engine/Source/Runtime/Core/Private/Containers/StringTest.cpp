@@ -245,7 +245,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FStringParseIntoArrayTest, "System.Core.String.
 bool FStringParseIntoArrayTest::RunTest(const FString& Parameters)
 {
 	FString Empty;
-	FString EmptyButAllocated = TEXT("This|is|a|long|string");
+	FString EmptyButAllocated = "This|is|a|long|string";
 	EmptyButAllocated.GetCharArray().Reset();
 
 	const TCHAR* Delim[] = { TEXT("|") };
@@ -254,30 +254,30 @@ bool FStringParseIntoArrayTest::RunTest(const FString& Parameters)
 	{
 		TArray<FString> Parsed;
 
-		Parsed.Reset(); FString(TEXT("|"))  .ParseIntoArray(Parsed, Delim[0], /*cull = */true);  TestTrue(TEXT("parse a single delimiter character with a single delimiter, culling empties"),            Parsed == TArray<FString>{});
-		Parsed.Reset(); FString(TEXT("|"))  .ParseIntoArray(Parsed, Delim, 1, /*cull = */true);  TestTrue(TEXT("parse a single delimiter character with an array of 1 delimiter, culling empties"),       Parsed == TArray<FString>{});
-		Parsed.Reset(); FString{}           .ParseIntoArray(Parsed, Delim[0], /*cull = */true);  TestTrue(TEXT("parse an unallocated string with a single delimiter, culling empties"),                   Parsed == TArray<FString>{});
-		Parsed.Reset(); FString{}           .ParseIntoArray(Parsed, Delim, 1, /*cull = */true);  TestTrue(TEXT("parse an unallocated string with an array of 1 delimiter, culling empties"),              Parsed == TArray<FString>{});
-		Parsed.Reset(); EmptyButAllocated   .ParseIntoArray(Parsed, Delim[0], /*cull = */true);  TestTrue(TEXT("parse an allocated empty string with a single delimiter, culling empties"),               Parsed == TArray<FString>{});
-		Parsed.Reset(); EmptyButAllocated   .ParseIntoArray(Parsed, Delim, 1, /*cull = */true);  TestTrue(TEXT("parse an allocated empty string with an array of 1 delimiter, culling empties"),          Parsed == TArray<FString>{});
-		Parsed.Reset(); FString(TEXT("a|")) .ParseIntoArray(Parsed, Delim[0], /*cull = */true);  TestTrue(TEXT("parse a string with a trailing delimiter with a single delimiter, culling empties"),      Parsed == TArray<FString>{TEXT("a")});
-		Parsed.Reset(); FString(TEXT("a|")) .ParseIntoArray(Parsed, Delim, 1, /*cull = */true);  TestTrue(TEXT("parse a string with a trailing delimiter with an array of 1 delimiter, culling empties"), Parsed == TArray<FString>{TEXT("a")});
-		Parsed.Reset(); FString(TEXT("|b")) .ParseIntoArray(Parsed, Delim[0], /*cull = */true);  TestTrue(TEXT("parse a string with a leading delimiter with a single delimiter, culling empties"),       Parsed == TArray<FString>{TEXT("b")});
-		Parsed.Reset(); FString(TEXT("|b")) .ParseIntoArray(Parsed, Delim, 1, /*cull = */true);  TestTrue(TEXT("parse a string with a leading delimiter with an array of 1 delimiter, culling empties"),  Parsed == TArray<FString>{TEXT("b")});
-		Parsed.Reset(); FString(TEXT("a|b")).ParseIntoArray(Parsed, Delim[0], /*cull = */true);  TestTrue(TEXT("parse a string with a middle delimiter with a single delimiter, culling empties"),        Parsed == TArray<FString>{TEXT("a"), TEXT("b")});
-		Parsed.Reset(); FString(TEXT("a|b")).ParseIntoArray(Parsed, Delim, 1, /*cull = */true);  TestTrue(TEXT("parse a string with a middle delimiter with an array of 1 delimiter, culling empties"),   Parsed == TArray<FString>{TEXT("a"), TEXT("b")});
-		Parsed.Reset(); FString(TEXT("|"))  .ParseIntoArray(Parsed, Delim[0], /*cull = */false); TestTrue(TEXT("parse a single delimiter character with a single delimiter, keeping empties"),            Parsed == TArray<FString>{TEXT(""), TEXT("")});
-		Parsed.Reset(); FString(TEXT("|"))  .ParseIntoArray(Parsed, Delim, 1, /*cull = */false); TestTrue(TEXT("parse a single delimiter character with an array of 1 delimiter, keeping empties"),       Parsed == TArray<FString>{TEXT(""), TEXT("")});
-		Parsed.Reset(); FString{}           .ParseIntoArray(Parsed, Delim[0], /*cull = */false); TestTrue(TEXT("parse an unallocated string with a single delimiter, keeping empties"),                   Parsed == TArray<FString>{TEXT("")});
-		Parsed.Reset(); FString{}           .ParseIntoArray(Parsed, Delim, 1, /*cull = */false); TestTrue(TEXT("parse an unallocated string with an array of 1 delimiter, keeping empties"),              Parsed == TArray<FString>{TEXT("")});
-		Parsed.Reset(); EmptyButAllocated   .ParseIntoArray(Parsed, Delim[0], /*cull = */false); TestTrue(TEXT("parse an allocated empty string with a single delimiter, keeping empties"),               Parsed == TArray<FString>{TEXT("")});
-		Parsed.Reset(); EmptyButAllocated   .ParseIntoArray(Parsed, Delim, 1, /*cull = */false); TestTrue(TEXT("parse an allocated empty string with an array of 1 delimiter, keeping empties"),          Parsed == TArray<FString>{TEXT("")});
-		Parsed.Reset(); FString(TEXT("a|")) .ParseIntoArray(Parsed, Delim[0], /*cull = */false); TestTrue(TEXT("parse a string with a trailing delimiter with a single delimiter, keeping empties"),      Parsed == TArray<FString>{TEXT("a"), TEXT("")});
-		Parsed.Reset(); FString(TEXT("a|")) .ParseIntoArray(Parsed, Delim, 1, /*cull = */false); TestTrue(TEXT("parse a string with a trailing delimiter with an array of 1 delimiter, keeping empties"), Parsed == TArray<FString>{TEXT("a"), TEXT("")});
-		Parsed.Reset(); FString(TEXT("|b")) .ParseIntoArray(Parsed, Delim[0], /*cull = */false); TestTrue(TEXT("parse a string with a leading delimiter with a single delimiter, keeping empties"),       Parsed == TArray<FString>{TEXT(""), TEXT("b")});
-		Parsed.Reset(); FString(TEXT("|b")) .ParseIntoArray(Parsed, Delim, 1, /*cull = */false); TestTrue(TEXT("parse a string with a leading delimiter with an array of 1 delimiter, keeping empties"),  Parsed == TArray<FString>{TEXT(""), TEXT("b")});
-		Parsed.Reset(); FString(TEXT("a|b")).ParseIntoArray(Parsed, Delim[0], /*cull = */false); TestTrue(TEXT("parse a string with a middle delimiter with a single delimiter, keeping empties"),        Parsed == TArray<FString>{TEXT("a"), TEXT("b")});
-		Parsed.Reset(); FString(TEXT("a|b")).ParseIntoArray(Parsed, Delim, 1, /*cull = */false); TestTrue(TEXT("parse a string with a middle delimiter with an array of 1 delimiter, keeping empties"),   Parsed == TArray<FString>{TEXT("a"), TEXT("b")});
+		Parsed.Reset(); FString("|")     .ParseIntoArray(Parsed, Delim[0], /*cull = */true);  TestTrue(TEXT("parse a single delimiter character with a single delimiter, culling empties"),            Parsed == TArray<FString>{});
+		Parsed.Reset(); FString("|")     .ParseIntoArray(Parsed, Delim, 1, /*cull = */true);  TestTrue(TEXT("parse a single delimiter character with an array of 1 delimiter, culling empties"),       Parsed == TArray<FString>{});
+		Parsed.Reset(); FString{}        .ParseIntoArray(Parsed, Delim[0], /*cull = */true);  TestTrue(TEXT("parse an unallocated string with a single delimiter, culling empties"),                   Parsed == TArray<FString>{});
+		Parsed.Reset(); FString{}        .ParseIntoArray(Parsed, Delim, 1, /*cull = */true);  TestTrue(TEXT("parse an unallocated string with an array of 1 delimiter, culling empties"),              Parsed == TArray<FString>{});
+		Parsed.Reset(); EmptyButAllocated.ParseIntoArray(Parsed, Delim[0], /*cull = */true);  TestTrue(TEXT("parse an allocated empty string with a single delimiter, culling empties"),               Parsed == TArray<FString>{});
+		Parsed.Reset(); EmptyButAllocated.ParseIntoArray(Parsed, Delim, 1, /*cull = */true);  TestTrue(TEXT("parse an allocated empty string with an array of 1 delimiter, culling empties"),          Parsed == TArray<FString>{});
+		Parsed.Reset(); FString("a|")    .ParseIntoArray(Parsed, Delim[0], /*cull = */true);  TestTrue(TEXT("parse a string with a trailing delimiter with a single delimiter, culling empties"),      Parsed == TArray<FString>{TEXT("a")});
+		Parsed.Reset(); FString("a|")    .ParseIntoArray(Parsed, Delim, 1, /*cull = */true);  TestTrue(TEXT("parse a string with a trailing delimiter with an array of 1 delimiter, culling empties"), Parsed == TArray<FString>{TEXT("a")});
+		Parsed.Reset(); FString("|b")    .ParseIntoArray(Parsed, Delim[0], /*cull = */true);  TestTrue(TEXT("parse a string with a leading delimiter with a single delimiter, culling empties"),       Parsed == TArray<FString>{TEXT("b")});
+		Parsed.Reset(); FString("|b")    .ParseIntoArray(Parsed, Delim, 1, /*cull = */true);  TestTrue(TEXT("parse a string with a leading delimiter with an array of 1 delimiter, culling empties"),  Parsed == TArray<FString>{TEXT("b")});
+		Parsed.Reset(); FString("a|b")   .ParseIntoArray(Parsed, Delim[0], /*cull = */true);  TestTrue(TEXT("parse a string with a middle delimiter with a single delimiter, culling empties"),        Parsed == TArray<FString>{TEXT("a"), TEXT("b")});
+		Parsed.Reset(); FString("a|b")   .ParseIntoArray(Parsed, Delim, 1, /*cull = */true);  TestTrue(TEXT("parse a string with a middle delimiter with an array of 1 delimiter, culling empties"),   Parsed == TArray<FString>{TEXT("a"), TEXT("b")});
+		Parsed.Reset(); FString("|")     .ParseIntoArray(Parsed, Delim[0], /*cull = */false); TestTrue(TEXT("parse a single delimiter character with a single delimiter, keeping empties"),            Parsed == TArray<FString>{TEXT(""), TEXT("")});
+		Parsed.Reset(); FString("|")     .ParseIntoArray(Parsed, Delim, 1, /*cull = */false); TestTrue(TEXT("parse a single delimiter character with an array of 1 delimiter, keeping empties"),       Parsed == TArray<FString>{TEXT(""), TEXT("")});
+		Parsed.Reset(); FString{}        .ParseIntoArray(Parsed, Delim[0], /*cull = */false); TestTrue(TEXT("parse an unallocated string with a single delimiter, keeping empties"),                   Parsed == TArray<FString>{TEXT("")});
+		Parsed.Reset(); FString{}        .ParseIntoArray(Parsed, Delim, 1, /*cull = */false); TestTrue(TEXT("parse an unallocated string with an array of 1 delimiter, keeping empties"),              Parsed == TArray<FString>{TEXT("")});
+		Parsed.Reset(); EmptyButAllocated.ParseIntoArray(Parsed, Delim[0], /*cull = */false); TestTrue(TEXT("parse an allocated empty string with a single delimiter, keeping empties"),               Parsed == TArray<FString>{TEXT("")});
+		Parsed.Reset(); EmptyButAllocated.ParseIntoArray(Parsed, Delim, 1, /*cull = */false); TestTrue(TEXT("parse an allocated empty string with an array of 1 delimiter, keeping empties"),          Parsed == TArray<FString>{TEXT("")});
+		Parsed.Reset(); FString("a|")    .ParseIntoArray(Parsed, Delim[0], /*cull = */false); TestTrue(TEXT("parse a string with a trailing delimiter with a single delimiter, keeping empties"),      Parsed == TArray<FString>{TEXT("a"), TEXT("")});
+		Parsed.Reset(); FString("a|")    .ParseIntoArray(Parsed, Delim, 1, /*cull = */false); TestTrue(TEXT("parse a string with a trailing delimiter with an array of 1 delimiter, keeping empties"), Parsed == TArray<FString>{TEXT("a"), TEXT("")});
+		Parsed.Reset(); FString("|b")    .ParseIntoArray(Parsed, Delim[0], /*cull = */false); TestTrue(TEXT("parse a string with a leading delimiter with a single delimiter, keeping empties"),       Parsed == TArray<FString>{TEXT(""), TEXT("b")});
+		Parsed.Reset(); FString("|b")    .ParseIntoArray(Parsed, Delim, 1, /*cull = */false); TestTrue(TEXT("parse a string with a leading delimiter with an array of 1 delimiter, keeping empties"),  Parsed == TArray<FString>{TEXT(""), TEXT("b")});
+		Parsed.Reset(); FString("a|b")   .ParseIntoArray(Parsed, Delim[0], /*cull = */false); TestTrue(TEXT("parse a string with a middle delimiter with a single delimiter, keeping empties"),        Parsed == TArray<FString>{TEXT("a"), TEXT("b")});
+		Parsed.Reset(); FString("a|b")   .ParseIntoArray(Parsed, Delim, 1, /*cull = */false); TestTrue(TEXT("parse a string with a middle delimiter with an array of 1 delimiter, keeping empties"),   Parsed == TArray<FString>{TEXT("a"), TEXT("b")});
 	}
 
 	return true;
@@ -294,7 +294,7 @@ bool FStringSubstringTest::RunTest(const FString& Parameters)
 		}
 	};
 
-	const FString TestString(TEXT("0123456789"));
+	const FString TestString("0123456789");
 
 #define SUBSTRINGTEST(TestName, ExpectedResult, Operation, ...) \
 	FString TestName = TestString.Operation(__VA_ARGS__); \
@@ -358,7 +358,7 @@ bool FStringFromStringViewTest::RunTest(const FString& Parameters)
 		const ANSICHAR* AnsiLiteral = "Literal";
 		TestEqual(TEXT("String(StringView)"), FString(FStringView(Literal)), Literal);
 		TestEqual(TEXT("String(AnsiStringView)"), FString(FAnsiStringView(AnsiLiteral)), Literal);
-		TestEqual(TEXT("String = StringView"), FString(TEXT("Temp")) = FStringView(Literal), Literal);
+		TestEqual(TEXT("String = StringView"), FString("Temp") = FStringView(Literal), Literal);
 
 		FStringView EmptyStringView;
 		FString EmptyString(EmptyStringView);
@@ -373,19 +373,19 @@ bool FStringFromStringViewTest::RunTest(const FString& Parameters)
 
 	// Verify assignment from a view of itself.
 	{
-		FString AssignEntireString(TEXT("AssignEntireString"));
+		FString AssignEntireString("AssignEntireString");
 		AssignEntireString = FStringView(AssignEntireString);
 		TestEqual(TEXT("String = StringView(String)"), AssignEntireString, TEXT("AssignEntireString"));
 
-		FString AssignStartOfString(TEXT("AssignStartOfString"));
+		FString AssignStartOfString("AssignStartOfString");
 		AssignStartOfString = FStringView(AssignStartOfString).Left(11);
 		TestEqual(TEXT("String = StringView(String).Left"), AssignStartOfString, TEXT("AssignStart"));
 
-		FString AssignEndOfString(TEXT("AssignEndOfString"));
+		FString AssignEndOfString("AssignEndOfString");
 		AssignEndOfString = FStringView(AssignEndOfString).Right(11);
 		TestEqual(TEXT("String = StringView(String).Right"), AssignEndOfString, TEXT("EndOfString"));
 
-		FString AssignMiddleOfString(TEXT("AssignMiddleOfString"));
+		FString AssignMiddleOfString("AssignMiddleOfString");
 		AssignMiddleOfString = FStringView(AssignMiddleOfString).Mid(6, 6);
 		TestEqual(TEXT("String = StringView(String).Mid"), AssignMiddleOfString, TEXT("Middle"));
 	}
@@ -393,28 +393,28 @@ bool FStringFromStringViewTest::RunTest(const FString& Parameters)
 	// Verify operators taking string views and character arrays
 	{
 		FStringView RhsStringView = FStringView(TEXT("RhsNotSZ"), 3);
-		FString MovePlusSVResult = FString(TEXT("Lhs")) + RhsStringView;
+		FString MovePlusSVResult = FString("Lhs") + RhsStringView;
 		TestEqual(TEXT("Move String + StringView"), MovePlusSVResult, TEXT("LhsRhs"));
 
-		FString CopyLhs(TEXT("Lhs"));
+		FString CopyLhs("Lhs");
 		FString CopyPlusSVResult = CopyLhs + RhsStringView;
 		TestEqual(TEXT("Copy String + StringView"), CopyPlusSVResult, TEXT("LhsRhs"));
 
-		FString MovePlusTCHARsResult = FString(TEXT("Lhs")) + TEXT("Rhs");
+		FString MovePlusTCHARsResult = FString("Lhs") + TEXT("Rhs");
 		TestEqual(TEXT("Move String + TCHAR*"), MovePlusTCHARsResult, TEXT("LhsRhs"));
 
 		FString CopyPlusTCHARsResult = CopyLhs + TEXT("Rhs");
 		TestEqual(TEXT("Copy String + TCHAR*"), CopyPlusTCHARsResult, TEXT("LhsRhs"));
 
 		FStringView LhsStringView = FStringView(TEXT("LhsNotSZ"), 3);
-		FString SVPlusMoveResult = LhsStringView + FString(TEXT("Rhs"));
+		FString SVPlusMoveResult = LhsStringView + FString("Rhs");
 		TestEqual(TEXT("StringView + Move String"), SVPlusMoveResult, TEXT("LhsRhs"));
 
-		FString CopyRhs(TEXT("Rhs"));
+		FString CopyRhs("Rhs");
 		FString SVPlusCopyResult = LhsStringView + CopyRhs;
 		TestEqual(TEXT("StringView + Copy String"), SVPlusCopyResult, TEXT("LhsRhs"));
 
-		FString TCHARsPlusMoveResult = TEXT("Lhs") + FString(TEXT("Rhs"));
+		FString TCHARsPlusMoveResult = TEXT("Lhs") + FString("Rhs");
 		TestEqual(TEXT("TCHAR* + Move String"), TCHARsPlusMoveResult, TEXT("LhsRhs"));
 
 		FString TCHARsPlusCopyResult = TEXT("Lhs") + CopyRhs;
@@ -593,7 +593,7 @@ bool FStringPathConcatCompoundOperatorTest::RunTest(const FString& Parameters)
 
 	// Test empty path /= empty file
 	TEST_EMPTYPATH_EMPTYFILE("NullString", FString());
-	TEST_EMPTYPATH_EMPTYFILE("EmptyString", FString(TEXT("")));
+	TEST_EMPTYPATH_EMPTYFILE("EmptyString", FString());
 	TEST_EMPTYPATH_EMPTYFILE("EmptyAnsiLiteralString", "");
 	TEST_EMPTYPATH_EMPTYFILE("EmptyLiteralString", TEXT(""));
 	TEST_EMPTYPATH_EMPTYFILE("NullStringView", FStringView());
@@ -602,7 +602,7 @@ bool FStringPathConcatCompoundOperatorTest::RunTest(const FString& Parameters)
 
 	// Test valid path /= empty file
 	TEST_VALIDPATH_EMPTYFILE("NullString", FString());
-	TEST_VALIDPATH_EMPTYFILE("EmptyString", FString(TEXT("")));
+	TEST_VALIDPATH_EMPTYFILE("EmptyString", FString());
 	TEST_VALIDPATH_EMPTYFILE("EmptyAnsiLiteralString", "");
 	TEST_VALIDPATH_EMPTYFILE("EmptyLiteralString", TEXT(""));
 	TEST_VALIDPATH_EMPTYFILE("NullStringView", FStringView());

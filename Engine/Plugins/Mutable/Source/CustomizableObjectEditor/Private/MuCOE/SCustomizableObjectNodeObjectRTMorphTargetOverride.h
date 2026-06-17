@@ -75,7 +75,7 @@ class SSkeletalMeshListViewWidget : public SCompoundWidget
         SLATE_ARGUMENT(TWeakPtr<MainWidgetType>, MainWidget)
     SLATE_END_ARGS()
 
-    ~SSkeletalMeshListViewWidget(){}
+    ~SSkeletalMeshListViewWidget()= default;
 
     using ItemType = SkeletalMeshListViewWidget_Internal::FItemInfo;
 
@@ -161,7 +161,7 @@ public:
     SLATE_END_ARGS()
 
     void Construct(const FArguments& InArgs);
-    ~SCustomizableObjectNodeSkeletalMeshRTMorphTargetOverride() {};
+    ~SCustomizableObjectNodeSkeletalMeshRTMorphTargetOverride() = default;
 
     void AddReferencedObjects(FReferenceCollector& Collector) override;
 

@@ -19,12 +19,13 @@
 #include "HttpManager.h"
 #include "ImageUtils.h"
 #include "SkelMeshDNAUtils.h"
+#include "DNA.h"
 
 #include "MetaHumanCharacter.h"
 #include "MetaHumanCharacterEditorActorInterface.h"
 #include "MetaHumanCharacterEditorSubsystem.h"
 #include "MetaHumanCharacterTextureSynthesis.h"
-#include "MetaHumanCharacterInstance.h"
+#include "MetaHumanInstance.h"
 #include "MetaHumanFaceTextureSynthesizer.h"
 #include "MetaHumanCharacterPalette.h"
 #include "MetaHumanCollectionPipeline.h"
@@ -32,6 +33,7 @@
 #include "MetaHumanCollectionEditorPipeline.h"
 #include "MetaHumanWardrobeItem.h"
 #include "MetaHumanRigEvaluatedState.h"
+#include "MetaHumanCharacterSkelMeshUtils.h"
 #include "Cloud/MetaHumanTextureSynthesisServiceRequest.h"
 #include "Cloud/MetaHumanARServiceRequest.h"
 #include "Cloud/MetaHumanTDSUtils.h"
@@ -659,9 +661,9 @@ bool FMetaHumanCharacterEditorViewportPropertiesTest::RunTest(const FString& InP
 		const FString EnvironmentLevelName = FString::Format(TEXT("/Script/Engine.Level'/" UE_PLUGIN_NAME "/LightingEnvironments/{0}.{0}'"), { EnvironmentTypeName });
 
 		UObject* EnvironmentLevelAsset = StaticLoadObject(UObject::StaticClass(), nullptr, *EnvironmentLevelName);
-		const FString EnvironmentExistanceTestName = FString::Format(TEXT("Environment '{0}' loaded succesfully."), { EnvironmentTypeName });
+		const FString EnvironmentExistenceTestName = FString::Format(TEXT("Environment '{0}' loaded successfully."), { EnvironmentTypeName });
 
-		UTEST_NOT_NULL(EnvironmentExistanceTestName, EnvironmentLevelAsset);
+		UTEST_NOT_NULL(EnvironmentExistenceTestName, EnvironmentLevelAsset);
 
 		if (EnvironmentLevelAsset)
 		{
@@ -993,6 +995,10 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMetaHumanCharacterAutoRigServiceTest, "MetaHum
 
 bool FMetaHumanCharacterAutoRigServiceTest::RunTest(const FString& InParams)
 {
+	// EOS SDK reports an expected error during authentication when the user account doesn't have the
+	// 'friends_list' scope - the test does not require it, but the SDK still queries the block list.
+	AddExpectedError(TEXT("insufficient_scopes"), EAutomationExpectedMessageFlags::Contains, 0);
+
 	// Create a transient world where we can spawn an actor
 	FScopedTestWorld TestWorld;
 	UTEST_NOT_NULL_EXPR(TestWorld.World);
@@ -1002,11 +1008,9 @@ bool FMetaHumanCharacterAutoRigServiceTest::RunTest(const FString& InParams)
 	USkeletalMesh* FaceArchetypeMesh = UMetaHumanCharacterEditorSubsystem::GetFaceArchetypeMesh(EMetaHumanCharacterTemplateType::MetaHuman);
 	UTEST_NOT_NULL_EXPR(FaceArchetypeMesh);
 
-	UAssetUserData* UserData = FaceArchetypeMesh->GetAssetUserDataOfClass(UDNAAsset::StaticClass());
-	UTEST_NOT_NULL_EXPR(UserData);
-	UDNAAsset* DNAAsset = Cast<UDNAAsset>(UserData);
+	UDNA* DNAAsset = USkelMeshDNAUtils::GetMeshDNAAsset(FaceArchetypeMesh);
 	UTEST_NOT_NULL_EXPR(DNAAsset);
-	TSharedPtr<IDNAReader> DNAReader = DNAAsset->GetGeometryReader();
+	TSharedPtr<IDNAReader> DNAReader = DNAAsset->GetDNAReader();
 	UTEST_VALID("Archetype DNA is valid", DNAReader);
 	// Map vertices by creating map from skeletal mesh user asset.
 	TSharedPtr<FDNAToSkelMeshMap> FaceArchetypeDnaToSkelMeshMap = TSharedPtr<FDNAToSkelMeshMap>(USkelMeshDNAUtils::CreateMapForUpdatingNeutralMesh(FaceArchetypeMesh));
@@ -1056,11 +1060,9 @@ bool FMetaHumanCharacterAutoRigServiceTest::RunTest(const FString& InParams)
 	}
 
 	// Fetch updated DNA.
-	UserData = CharacterActor->GetFaceComponent()->GetSkeletalMeshAsset()->GetAssetUserDataOfClass(UDNAAsset::StaticClass());
-	UTEST_NOT_NULL_EXPR(UserData);
-	DNAAsset = Cast<UDNAAsset>(UserData);
+	DNAAsset = USkelMeshDNAUtils::GetMeshDNAAsset(CharacterActor->GetFaceComponent()->GetSkeletalMeshAsset());
 	UTEST_NOT_NULL_EXPR(DNAAsset);
-	TSharedPtr<IDNAReader> UpdatedDNAReader = DNAAsset->GetGeometryReader();
+	TSharedPtr<IDNAReader> UpdatedDNAReader = DNAAsset->GetDNAReader();
 	UTEST_VALID("Updated DNA is valid", UpdatedDNAReader);
 
 	// Map joints explicitly.
@@ -1111,6 +1113,18 @@ bool FMetaHumanCharacterAutoRigServiceTest::RunTest(const FString& InParams)
 			if (!FaceDnaToSkelMeshMap->ImportDNAVtxToUEVtxIndex[LODIndex][MeshIndex].IsEmpty())
 			{
 				const int32 VertexCount = UpdatedDNAReader->GetVertexPositionCount(MeshIndex);
+				// Build position-to-normal index mapping for this mesh (mirrors UpdateBaseMesh).
+				TArray<int32> DNAPositionToNormalIndex;
+				DNAPositionToNormalIndex.Init(INDEX_NONE, VertexCount);
+				const int32 NumLayouts = static_cast<int32>(UpdatedDNAReader->GetVertexLayoutCount(MeshIndex));
+				for (int32 LayoutIndex = 0; LayoutIndex < NumLayouts; ++LayoutIndex)
+				{
+					const FVertexLayout Layout = UpdatedDNAReader->GetVertexLayout(MeshIndex, LayoutIndex);
+					if (Layout.Position >= 0 && Layout.Position < VertexCount && Layout.Normal >= 0)
+					{
+						DNAPositionToNormalIndex[Layout.Position] = Layout.Normal;
+					}
+				}
 				for (int32 DNAVertexIndex = 0; DNAVertexIndex < VertexCount; DNAVertexIndex++)
 				{
 					int32 VertexIndex = FaceDnaToSkelMeshMap->ImportDNAVtxToUEVtxIndex[LODIndex][MeshIndex][DNAVertexIndex];
@@ -1119,9 +1133,65 @@ bool FMetaHumanCharacterAutoRigServiceTest::RunTest(const FString& InParams)
 					UTEST_TRUE("Skeletal mesh vertex index valid", Vertices.IsValidIndex(VertexIndex));
 					const FVector UpdatedPosition = UpdatedDNAReader->GetVertexPosition(MeshIndex, DNAVertexIndex);
 					UTEST_EQUAL_TOLERANCE("Skeletal mesh vertex correct position", FVector{ Vertices[VertexIndex].Position }, UpdatedPosition, UE_KINDA_SMALL_NUMBER);
+					if (DNAPositionToNormalIndex.IsValidIndex(DNAVertexIndex) && DNAPositionToNormalIndex[DNAVertexIndex] != INDEX_NONE)
+					{
+						const int32 NormalIndex = DNAPositionToNormalIndex[DNAVertexIndex];
+						const FVector UpdatedNormal = UpdatedDNAReader->GetVertexNormal(MeshIndex, NormalIndex);
+						UTEST_EQUAL_TOLERANCE("Skeletal mesh vertex correct normal", FVector{ Vertices[VertexIndex].TangentZ }, UpdatedNormal, UE_KINDA_SMALL_NUMBER);
+					}
 				}
 			}
 		}
+	}
+
+	// From UE::MetaHuman::FaceToDnaMeshIndexMapping from MetaHumanCharacterEditorSubsystem.cpp
+	const TArray<int32> ConformedMeshIndices = { 0, 1, 3, 4 };
+	constexpr float Tolerance = 0.001f;
+
+	// Check that after AR, the face state head meshes match the returned DNA
+	{
+		TSharedRef<const FMetaHumanCharacterIdentity::FState> FaceState = MetaHumanCharacterSubsystem->GetFaceState(Character);
+		const FMetaHumanRigEvaluatedState Evaluated = FaceState->Evaluate();
+
+		UTEST_TRUE(
+			"Returned/aligned DNA matches face state on conformed meshes after autorig (MH-17828)",
+			FMetaHumanCharacterSkelMeshUtils::CompareDnaToStateVertices(
+				UpdatedDNAReader,
+				Evaluated.Vertices,
+				FaceState,
+				Tolerance,
+				ConformedMeshIndices));
+	}
+
+	// Verify state and DNA match after asset reload
+	{
+		MetaHumanCharacterSubsystem->RemoveObjectToEdit(Character);
+
+		// The persistent buffers must still be there — that's the asset on disk.
+		UTEST_FALSE("FaceStateData persists across edit-mode teardown", Character->GetFaceStateData().GetSize() == 0);
+		UTEST_FALSE("FaceDNABuffer persists across edit-mode teardown", Character->GetFaceDNABuffer().IsEmpty());
+		UTEST_TRUE_EXPR(MetaHumanCharacterSubsystem->TryAddObjectToEdit(Character));
+		UTEST_TRUE_EXPR(Character->IsCharacterValid());
+
+		CharacterActor = MetaHumanCharacterSubsystem->CreateMetaHumanCharacterEditorActor(Character, TestWorld.World);
+		UTEST_NOT_NULL_EXPR(CharacterActor.GetObject());
+
+		UDNA* ReloadedDNAAsset = USkelMeshDNAUtils::GetMeshDNAAsset(CharacterActor->GetFaceComponent()->GetSkeletalMeshAsset());
+		UTEST_NOT_NULL_EXPR(ReloadedDNAAsset);
+		TSharedPtr<IDNAReader> ReloadedDNAReader = ReloadedDNAAsset->GetDNAReader();
+		UTEST_VALID("Reloaded DNA is valid", ReloadedDNAReader);
+
+		TSharedRef<const FMetaHumanCharacterIdentity::FState> ReloadedFaceState = MetaHumanCharacterSubsystem->GetFaceState(Character);
+		const FMetaHumanRigEvaluatedState ReloadedEvaluated = ReloadedFaceState->Evaluate();
+
+		UTEST_TRUE(
+			"Persisted DNA matches face state on conformed meshes after edit-mode reload (MH-17828)",
+			FMetaHumanCharacterSkelMeshUtils::CompareDnaToStateVertices(
+				ReloadedDNAReader,
+				ReloadedEvaluated.Vertices,
+				ReloadedFaceState,
+				Tolerance,
+				ConformedMeshIndices));
 	}
 
 	return true;
@@ -1139,11 +1209,9 @@ bool FMetaHumanCharacterUpdateBodyRigTest::RunTest(const FString& InParams)
 	USkeletalMesh* BodyArchetypeMesh = UMetaHumanCharacterEditorSubsystem::GetBodyArchetypeMesh(EMetaHumanCharacterTemplateType::MetaHuman);
 	UTEST_NOT_NULL_EXPR(BodyArchetypeMesh);
 	
-	UAssetUserData* UserData = BodyArchetypeMesh->GetAssetUserDataOfClass(UDNAAsset::StaticClass());
-	UTEST_NOT_NULL_EXPR(UserData);
-	UDNAAsset* DNAAsset = Cast<UDNAAsset>(UserData);
+	UDNA* DNAAsset = USkelMeshDNAUtils::GetMeshDNAAsset(BodyArchetypeMesh);
 	UTEST_NOT_NULL_EXPR(DNAAsset);
-	TSharedPtr<IDNAReader> DNAReader = DNAAsset->GetGeometryReader();
+	TSharedPtr<IDNAReader> DNAReader = DNAAsset->GetDNAReader();
 	UTEST_VALID("Archetype DNA is valid", DNAReader);
 	// Map vertices by creating map from skeletal mesh user asset.
 	TSharedPtr<FDNAToSkelMeshMap> BodyArchetypeDnaToSkelMeshMap = TSharedPtr<FDNAToSkelMeshMap>(USkelMeshDNAUtils::CreateMapForUpdatingNeutralMesh(BodyArchetypeMesh));
@@ -1194,11 +1262,9 @@ bool FMetaHumanCharacterUpdateBodyRigTest::RunTest(const FString& InParams)
 	UTEST_EQUAL_TOLERANCE("Body constraint applied", ActualHeight, 170, 1.0f);
 
 	// Fetch updated DNA.
-	UserData = CharacterActor->GetBodyComponent()->GetSkeletalMeshAsset()->GetAssetUserDataOfClass(UDNAAsset::StaticClass());
-	UTEST_NOT_NULL_EXPR(UserData);
-	DNAAsset = Cast<UDNAAsset>(UserData);
+	DNAAsset = USkelMeshDNAUtils::GetMeshDNAAsset(CharacterActor->GetBodyComponent()->GetSkeletalMeshAsset());
 	UTEST_NOT_NULL_EXPR(DNAAsset);
-	TSharedPtr<IDNAReader> UpdatedDNAReader = DNAAsset->GetGeometryReader();
+	TSharedPtr<IDNAReader> UpdatedDNAReader = DNAAsset->GetDNAReader();
 	UTEST_VALID("Updated DNA is valid", UpdatedDNAReader);
 
 	UTEST_EQUAL("DNA number of LODs", DNAReader->GetLODCount(), UpdatedDNAReader->GetLODCount());
@@ -1222,7 +1288,57 @@ bool FMetaHumanCharacterUpdateBodyRigTest::RunTest(const FString& InParams)
 	MetaHumanCharacterSubsystem->CommitBodyDNA(Character, UpdatedDNAReader.ToSharedRef());
 	UTEST_TRUE("Body DNA committed", Character->HasBodyDNA());
 	
+	// Test conforming to archetype
+	FMetaHumanCharacterTargetMeshKey TargetMeshKey;
+	TargetMeshKey.BodyMesh = TSoftObjectPtr<UObject>(BodyArchetypeMesh);
+	FMetaHumanCharacterTargetKeyPoints KeyPoints;
+	TMap<FName, EKeyPointType> KeyPointTypes;
+	MetaHumanCharacterSubsystem->CommitTargetMeshKeypoints(Character, TargetMeshKey, KeyPoints, KeyPointTypes);
 	
+	TArray<FVector3f> BodyVertices;
+	TArray<int32> BodyVertexIndices;
+	{
+		constexpr int32 MeshId = 0;
+		const int32 NumVertices = DNAReader->GetVertexPositionCount(MeshId);					
+		BodyVertices.SetNumUninitialized(NumVertices);
+		for (int32 i = 0; i < NumVertices; ++i)
+		{
+			BodyVertices[i] = FVector3f(DNAReader->GetVertexPosition(MeshId, i));
+		}
+		const int32 NumFaces = DNAReader->GetFaceCount(MeshId); 					
+		for (int32 FaceIndex = 0; FaceIndex < NumFaces; ++FaceIndex)
+		{
+			TArrayView<const uint32> LayoutIndices = DNAReader->GetFaceVertexLayoutIndices(MeshId, FaceIndex);
+			for (const uint32 LayoutIndex : LayoutIndices)
+			{
+				int32 PositionIndex = DNAReader->GetVertexLayout(MeshId, LayoutIndex).Position;
+				BodyVertexIndices.Add(PositionIndex);
+			}
+		}
+	}
+		
+	FConformTargetParams TargetParams;
+	TargetParams.ConformTargetMesh.BodyVertices = BodyVertices;
+	TargetParams.ConformTargetMesh.BodyVertexIndices = BodyVertexIndices;
+	TargetParams.BodyConformSolveSettings.Iterations = 1;
+	TargetParams.BodyConformSolveSettings.FaceIterations = 1;
+
+	bool bIterationCalled = false;
+	bool bCompleteCalled = false;
+	MetaHumanCharacterSubsystem->OnAsyncMeshConformIteration(Character).AddLambda([&] (const FMetaHumanRigEvaluatedState& InBodyVerticesAndNormals, const FMetaHumanRigEvaluatedState& InFaceVerticesAndNormals)
+	{
+		bIterationCalled = true;
+    });
+
+	MetaHumanCharacterSubsystem->OnAsyncMeshConformCompleted(Character).AddLambda([&] (bool bSuccess, bool bWasCancelled)
+	{
+		bCompleteCalled = true;
+	});
+		
+	UTEST_TRUE_EXPR(MetaHumanCharacterSubsystem->ConformTargetMeshesAsync(Character, TargetMeshKey, TargetParams, true));
+	UTEST_TRUE("Conform iteration called", bIterationCalled);
+	UTEST_TRUE("Conform completion called", bCompleteCalled);
+
 	return true;
 }
 
@@ -1280,7 +1396,7 @@ bool FMetaHumanCharacterDuplicationTest::RunTest(const FString& InParams)
 			NumSame++;
 		}
 	}
-	UE_LOG(LogMetaHumanCharacterEditorTests, Display, TEXT("Number of vertices which are the same = %d; number which are different = %d"), NumSame, NumDifferent);
+	UE_LOGF(LogMetaHumanCharacterEditorTests, Display, "Number of vertices which are the same = %d; number which are different = %d", NumSame, NumDifferent);
 
 	NumSame = 0;
 	NumDifferent = 0;
@@ -1297,7 +1413,7 @@ bool FMetaHumanCharacterDuplicationTest::RunTest(const FString& InParams)
 			NumSame++;
 		}
 	}
-	UE_LOG(LogMetaHumanCharacterEditorTests, Display, TEXT("Number of vertex normals which are the same = %d; number which are different = %d"), NumSame, NumDifferent);
+	UE_LOGF(LogMetaHumanCharacterEditorTests, Display, "Number of vertex normals which are the same = %d; number which are different = %d", NumSame, NumDifferent);
 
 	return bSuccess;
 }
@@ -1351,8 +1467,8 @@ bool FMetaHumanInitializeFromPresetTest::RunTest(const FString& InParams)
 
 	UTEST_EQUAL("Mutable collection items", TargetItems.Num(), PresetItems.Num());
 
-	TNotNull<UMetaHumanCharacterInstance*> TargetInstance = TargetCollection->GetMutableDefaultInstance();
-	TNotNull<const UMetaHumanCharacterInstance*> PresetInstance = PresetCollection->GetMutableDefaultInstance();
+	TNotNull<UMetaHumanInstance*> TargetInstance = TargetCollection->GetMutableDefaultInstance();
+	TNotNull<const UMetaHumanInstance*> PresetInstance = PresetCollection->GetMutableDefaultInstance();
 	for (int32 ItemIndex = 0; ItemIndex < PresetItems.Num(); ItemIndex++)
 	{
 		const FMetaHumanCharacterPaletteItem& PresetItem = PresetItems[ItemIndex];
@@ -1388,4 +1504,61 @@ bool FMetaHumanInitializeFromPresetTest::RunTest(const FString& InParams)
 
 	return true;
 }
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST( FMetaHumanCharacterTargetKeyPointsChangedBroadcastTest, "MetaHumanCreator.Character.TargetKeyPointsChangedBroadcast", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
+
+bool FMetaHumanCharacterTargetKeyPointsChangedBroadcastTest::RunTest(const FString& InParams)
+{
+	UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
+	UTEST_NOT_NULL_EXPR(Subsystem);
+
+	UMetaHumanCharacter* Character = NewObject<UMetaHumanCharacter>();
+	UTEST_NOT_NULL_EXPR(Character);
+
+	Subsystem->InitializeMetaHumanCharacter(Character);
+	UTEST_TRUE("Character added for editing", Subsystem->TryAddObjectToEdit(Character));
+
+	FMetaHumanCharacterTargetMeshKey TargetMeshKey;
+	TargetMeshKey.CombinedMesh = TSoftObjectPtr<UObject>();
+
+	FMetaHumanCharacterTargetKeyPoints KeyPoints;
+	const FName KeyPointName(TEXT("TestKP1"));
+	KeyPoints.CharacterBodyVertexIndexes.Add(KeyPointName, 42);
+	KeyPoints.TargetBodyPositions.Add(KeyPointName, FVector3f(1.0f, 2.0f, 3.0f));
+
+	TMap<FName, EKeyPointType> KeyPointTypes;
+	KeyPointTypes.Add(KeyPointName, EKeyPointType::Custom);
+
+	int32 BroadcastCount = 0;
+	const FDelegateHandle Handle = Subsystem->OnTargetMeshKeyPointsChanged(Character).AddLambda(
+		[&BroadcastCount]() { ++BroadcastCount; });
+
+	Subsystem->CommitTargetMeshKeypoints(Character, TargetMeshKey, KeyPoints, KeyPointTypes);
+	UTEST_EQUAL("Delegate fired once for live commit", BroadcastCount, 1);
+
+	FMetaHumanCharacterTargetKeyPoints EmptyKeyPoints;
+	TMap<FName, EKeyPointType> EmptyKeyPointTypes;
+	Subsystem->CommitTargetMeshKeypoints(Character, TargetMeshKey, EmptyKeyPoints, EmptyKeyPointTypes);
+	UTEST_EQUAL("Delegate fires again on a follow-up commit (Undo path)", BroadcastCount, 2);
+
+	const FMetaHumanCharacterTargetKeyPoints* StoredKeyPoints =
+		Character->TargetMeshKeyPointsCollection.PerMeshTargetKeyPoints.Find(TargetMeshKey);
+	UTEST_TRUE(
+		"Committed keypoint was removed after second (empty) commit",
+		StoredKeyPoints == nullptr || !StoredKeyPoints->CharacterBodyVertexIndexes.Contains(KeyPointName));
+
+	Subsystem->OnTargetMeshKeyPointsChanged(Character).Remove(Handle);
+
+	UMetaHumanCharacter* UnregisteredCharacter = NewObject<UMetaHumanCharacter>();
+	UTEST_NOT_NULL_EXPR(UnregisteredCharacter);
+
+	// OnTargetMeshKeyPointsChanged() requires a registered character, so we can't attach a probe
+	// here — the assertion is simply that the commit doesn't crash on an unknown character.
+	Subsystem->CommitTargetMeshKeypoints(UnregisteredCharacter, TargetMeshKey, KeyPoints, KeyPointTypes);
+	UTEST_TRUE("Unregistered-character commit did not crash", true);
+
+	Subsystem->RemoveObjectToEdit(Character);
+	return true;
+}
+
 #endif // WITH_DEV_AUTOMATION_TESTS

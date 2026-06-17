@@ -2,6 +2,8 @@
 
 #include "NiagaraStackPropertyRowUtilities.h"
 
+#include "Customizations/NiagaraStackObjectPropertyCustomization.h"
+#include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "IDetailTreeNode.h"
 #include "PropertyHandle.h"
@@ -21,6 +23,12 @@ void FNiagaraStackPropertyRowUtilities::OnFillPropertyRowContextMenu(FMenuBuilde
 	if (PropertyRow == nullptr)
 	{
 		return;
+	}
+
+	// Allow the property customization to contribute context menu actions regardless of copy/paste support.
+	if (TSharedPtr<const FNiagaraStackObjectPropertyCustomization> Customization = PropertyRow->GetCustomization())
+	{
+		Customization->GenerateContextMenuActions(PropertyRow, MenuBuilder);
 	}
 
 	if (PropertyRow->SupportsCopy() && PropertyRow->SupportsPaste())

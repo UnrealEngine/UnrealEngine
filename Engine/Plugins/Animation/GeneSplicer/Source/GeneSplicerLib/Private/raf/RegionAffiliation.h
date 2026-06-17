@@ -45,7 +45,6 @@ struct RawRegionAffiliation {
             archive(regionIndices, values);
         }
     }
-
 };
 
 struct RegionAffiliation {
@@ -53,7 +52,7 @@ struct RegionAffiliation {
     Version version{1, 1};
     Matrix<RawRegionAffiliation> vertexRegions;
     Vector<RawRegionAffiliation> jointRegions;
-    Vector<String<char> > regionNames;
+    Vector<String<char>> regionNames;
     Signature<3> eof{{'F', 'A', 'R'}};
 
     explicit RegionAffiliation(MemoryResource* memRes) :
@@ -99,7 +98,6 @@ struct RegionAffiliation {
 
         archive.setUserData(oldUserData);
     }
-
 };
 
 }  // namespace raf

@@ -6,7 +6,6 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
-using System.Text;
 
 namespace UnrealBuildBase
 {
@@ -41,12 +40,12 @@ namespace UnrealBuildBase
 		public static List<FileReference> EnumeratePlugins(FileReference? ProjectFile)
 		{
 			List<DirectoryReference> BaseDirs = [.. Unreal.GetExtensionDirs(Unreal.EngineDirectory, "Plugins")];
-			if(ProjectFile != null)
+			if (ProjectFile != null)
 			{
 				BaseDirs.AddRange(Unreal.GetExtensionDirs(ProjectFile.Directory, "Plugins"));
 				BaseDirs.AddRange(Unreal.GetExtensionDirs(ProjectFile.Directory, "Mods"));
 			}
-			return BaseDirs.SelectMany(x => EnumeratePlugins(x)).ToList();
+			return [.. BaseDirs.SelectMany(x => EnumeratePlugins(x))];
 		}
 
 		/// <summary>
@@ -68,7 +67,7 @@ namespace UnrealBuildBase
 				}
 
 				// Sort the filenames to ensure that the plugin order is deterministic; otherwise response files will change with each build.
-				FileNames = [.. FileNames.OrderBy(x => x.FullName, StringComparer.OrdinalIgnoreCase)];
+				FileNames.Sort();
 				return FileNames;
 			})).Value;
 		}
@@ -86,9 +85,9 @@ namespace UnrealBuildBase
 				bool bSearchSubDirectories = true;
 				foreach (FileItem PluginFile in ChildDirectory.EnumerateFiles())
 				{
-					if(PluginFile.HasExtension(".uplugin"))
+					if (PluginFile.HasExtension(".uplugin"))
 					{
-						lock(FileNames)
+						lock (FileNames)
 						{
 							FileNames.Add(PluginFile.Location);
 						}
@@ -127,8 +126,8 @@ namespace UnrealBuildBase
 				PluginDirectories.AddRange(Unreal.GetExtensionDirs(ProjectFile.Directory, "Plugins"));
 				PluginDirectories.AddRange(Unreal.GetExtensionDirs(ProjectFile.Directory, "Mods"));
 			}
-			List<FileReference> Plugins = UnrealBuildBase.Rules.FindAllRulesFiles(PluginDirectories, UnrealBuildBase.Rules.RulesFileType.UbtPlugin);
-			Plugins.SortBy(P => P.FullName);
+			Rules.Populate(PluginDirectories);
+			List<FileReference> Plugins = Rules.Get(PluginDirectories, Rules.RulesFileType.UbtPlugin);
 			return Plugins;
 		}
 
@@ -151,10 +150,10 @@ namespace UnrealBuildBase
 				Plugins = null;
 
 				// Collect the list of plugins already build
-				List<FileReference> Built = FoundPlugins.Where(P => UbtPluginFileCache.ContainsKey(P)).ToList();
+				List<FileReference> Built = [.. FoundPlugins.Where(P => UbtPluginFileCache.ContainsKey(P))];
 
 				// Collect the list of plugins not build
-				List<FileReference> NotBuilt = FoundPlugins.Where(P => !UbtPluginFileCache.ContainsKey(P)).ToList();
+				List<FileReference> NotBuilt = [.. FoundPlugins.Where(P => !UbtPluginFileCache.ContainsKey(P))];
 
 				// If we have anything left to build, then build it
 				if (NotBuilt.Count > 0)
@@ -183,7 +182,7 @@ namespace UnrealBuildBase
 			Both,
 		}
 
-		private static bool BuildUbtPluginsInternal(PluginSet PluginSet, FileReference? ProjectFile, 
+		private static bool BuildUbtPluginsInternal(PluginSet PluginSet, FileReference? ProjectFile,
 			List<FileReference> Built, IEnumerable<FileReference> NotBuilt, IEnumerable<string>? DefineConstants, ILogger Logger)
 		{
 			// Collect the work to be done
@@ -223,20 +222,8 @@ namespace UnrealBuildBase
 			// Build the things needing to be built
 			bool bBuildSuccess = true;
 			Dictionary<FileReference, CsProjBuildRecordEntry>? BuiltPlugins =
-				CompileScriptModule.Build(UnrealBuildBase.Rules.RulesFileType.UbtPlugin, [.. NotBuilt],
-				BaseDirectories, DefineConstants, CompileScriptModule.BuildFlags.UseBuildRecords, out bBuildSuccess,
-				Count =>
-				{
-					if (Log.OutputFile != null)
-					{
-						Logger.LogInformation("Building {Count} plugins (see Log '{LogFile}' for more details)", Count, Log.OutputFile);
-					}
-					else
-					{
-						Logger.LogInformation("Building {Count} plugins", Count);
-					}
-				}, Logger
-			);
+				CompileScriptModule.Build(Rules.RulesFileType.UbtPlugin, [.. NotBuilt],
+				BaseDirectories, DefineConstants, CompileScriptModule.BuildFlags.UseBuildRecords, out bBuildSuccess, Logger);
 
 			// Add any built plugins back into the cache
 			foreach (KeyValuePair<FileReference, CsProjBuildRecordEntry> BuiltPlugin in BuiltPlugins)

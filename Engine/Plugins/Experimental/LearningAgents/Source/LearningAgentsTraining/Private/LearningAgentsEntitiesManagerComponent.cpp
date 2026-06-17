@@ -82,7 +82,7 @@ TScriptInterface<ILearningAgentsEntityInterface> ULearningAgentsEntitiesManagerC
 {
 	if (SpawnCount <= 0)
 	{
-		UE_LOG(LogLearning, Warning, TEXT("Spawn Count must be greater than 0 in %s!"), *EntityClass->GetName());
+		UE_LOGF(LogLearning, Warning, "Spawn Count must be greater than 0 in %ls!", *EntityClass->GetName());
 		return TScriptInterface<ILearningAgentsEntityInterface>();
 	}
 
@@ -96,7 +96,7 @@ TScriptInterface<ILearningAgentsEntityInterface> ULearningAgentsEntitiesManagerC
 	}
 	else
 	{
-		UE_LOG(LogLearning, Warning, TEXT("Could not spawn entity from class %s!"), *EntityClass->GetName());
+		UE_LOGF(LogLearning, Warning, "Could not spawn entity from class %ls!", *EntityClass->GetName());
 		return TScriptInterface<ILearningAgentsEntityInterface>();
 	}
 }
@@ -113,7 +113,7 @@ TScriptInterface<ILearningAgentsEntityInterface> ULearningAgentsEntitiesManagerC
 	}
 	else
 	{
-		UE_LOG(LogLearning, Warning, TEXT("Could not spawn entity from class %s!"), *EntityClass->GetName());
+		UE_LOGF(LogLearning, Warning, "Could not spawn entity from class %ls!", *EntityClass->GetName());
 		return TScriptInterface<ILearningAgentsEntityInterface>();
 	}
 }
@@ -125,7 +125,7 @@ TArray<TScriptInterface<ILearningAgentsEntityInterface>> ULearningAgentsEntities
 
 	if (SpawnCount <= 0)
 	{
-		UE_LOG(LogLearning, Warning, TEXT("Spawn Count must be greater than 0 in %s!"), *EntityClass->GetName());
+		UE_LOGF(LogLearning, Warning, "Spawn Count must be greater than 0 in %ls!", *EntityClass->GetName());
 		return SpawnedEntities;
 	}
 
@@ -171,7 +171,7 @@ TArray<TScriptInterface<ILearningAgentsEntityInterface>> ULearningAgentsEntities
 			}
 			else
 			{
-				UE_LOG(LogLearning, Warning, TEXT("Could not spawn entity from class %s because it's not an AActor!"), *EntityClass->GetName());
+				UE_LOGF(LogLearning, Warning, "Could not spawn entity from class %ls because it's not an AActor!", *EntityClass->GetName());
 			}
 		}
 	}
@@ -198,7 +198,7 @@ TArray<TScriptInterface<ILearningAgentsEntityInterface>> ULearningAgentsEntities
 			}
 			else
 			{
-				UE_LOG(LogLearning, Warning, TEXT("Could not spawn entity from class %s because it's not an AActor!"), *EntityClass->GetName());
+				UE_LOGF(LogLearning, Warning, "Could not spawn entity from class %ls because it's not an AActor!", *EntityClass->GetName());
 			}
 		}
 		EntitiesPool.Add(EntityClass->GetFName(), NewSpawnEntitiesInfo);
@@ -228,7 +228,7 @@ void ULearningAgentsEntitiesManagerComponent::ProjectTransform(FTransform& Trans
 	}
 	else
 	{
-		UE_LOG(LogLearning, Warning, TEXT("Entities Manager Component attached to an owner that is not a ALearningAgentsGymBase!"));
+		UE_LOGF(LogLearning, Warning, "Entities Manager Component attached to an owner that is not a ALearningAgentsGymBase!");
 	}
 }
 
@@ -243,7 +243,7 @@ void ULearningAgentsEntitiesManagerComponent::RandomizeTransform(FTransform& Out
 	}
 	else
 	{
-		UE_LOG(LogLearning, Warning, TEXT("Entities Manager Component attached to an owner that is not a ALearningAgentsGymBase!"));
+		UE_LOGF(LogLearning, Warning, "Entities Manager Component attached to an owner that is not a ALearningAgentsGymBase!");
 	}
 }
 
@@ -251,7 +251,7 @@ bool ULearningAgentsEntitiesManagerComponent::CheckEntityClasses() const
 {
 	if (Entities.IsEmpty())
 	{
-		UE_LOG(LogLearning, Error, TEXT("No entity classes are setup for %s!"), *GetName());
+		UE_LOGF(LogLearning, Error, "No entity classes are setup for %ls!", *GetName());
 		return false;
 	}
 
@@ -259,13 +259,13 @@ bool ULearningAgentsEntitiesManagerComponent::CheckEntityClasses() const
 	{
 		if (!EntityInfo.EntityClass)
 		{
-			UE_LOG(LogLearning, Error, TEXT("An entity spawn entry is set to None for %s!"), *GetName());
+			UE_LOGF(LogLearning, Error, "An entity spawn entry is set to None for %ls!", *GetName());
 			return false;
 		}
 
 		if (!EntityInfo.EntityClass->ImplementsInterface(ULearningAgentsEntityInterface::StaticClass()))
 		{
-			UE_LOG(LogLearning, Error, TEXT("Invalid entity class! %s does not implement ILearningAgentsEntityInterface!"), *EntityInfo.EntityClass->GetName());
+			UE_LOGF(LogLearning, Error, "Invalid entity class! %ls does not implement ILearningAgentsEntityInterface!", *EntityInfo.EntityClass->GetName());
 			return false;
 		}
 	}

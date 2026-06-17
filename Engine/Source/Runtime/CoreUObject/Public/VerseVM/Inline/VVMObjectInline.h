@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
+#include "VerseVM/VVMWriteBarrier.h"
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
 #include "UObject/UnrealType.h" // For FProperty
@@ -8,7 +9,7 @@
 #include "VerseVM/Inline/VVMShapeInline.h"
 #include "VerseVM/VVMFunction.h"
 #include "VerseVM/VVMNativeConverter.h"
-#include "VerseVM/VVMNativeFunction.h"
+#include "VerseVM/VVMNativeProcedure.h"
 #include "VerseVM/VVMNativeRef.h"
 #include "VerseVM/VVMNativeStruct.h"
 #include "VerseVM/VVMObject.h"
@@ -38,32 +39,36 @@ bool VObject::AllFields(FAllocationContext Context, TBinaryFunction F)
 	return true;
 }
 
-inline FOpResult VObject::LoadField(FAllocationContext Context, const VUniqueString& Name, FLoadFieldCacheCase* OutCacheCase)
+inline FOpResult VObject::LoadField(FAllocationContext Context, const VUniqueString& Name, VValue Self, FLoadFieldCacheCase* OutCacheCase)
 {
 	VEmergentType* EmergentType = GetEmergentType();
-	return LoadField(Context, *EmergentType, EmergentType->Shape->GetField(Name), OutCacheCase);
+	return LoadField(Context, *EmergentType, EmergentType->Shape->GetField(Name), Self, OutCacheCase);
 }
 
+template <EWriteMode WriteMode>
 inline FOpResult VObject::SetField(FAllocationContext Context, const VShape& Shape, const VUniqueString& Name, void* Data, VValue Value)
 {
 	const VShape::VEntry* Field = Shape.GetField(Name);
 	V_DIE_IF(Field == nullptr);
-	return SetField(Context, *Field, Data, Value);
+	return SetField<WriteMode>(Context, *Field, Data, Value);
 }
 
+template <EWriteMode WriteMode>
 inline FOpResult VObject::SetField(FAllocationContext Context, const VShape::VEntry& Field, void* Data, VValue Value)
 {
+	AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
+
 	switch (Field.Type)
 	{
 		case EFieldType::Offset:
-			BitCast<VRestValue*>(Data)[Field.Index].Set(Context, Value);
+			BitCast<VRestValue*>(Data)[Field.Index].Set<WriteMode>(Context, Value);
 			return {FOpResult::Return};
 		case EFieldType::FProperty:
-			return VNativeRef::Set<false>(Context, nullptr, Data, Field.UProperty, Value);
+			return VNativeRef::Set<WriteMode>(Context, nullptr, Data, Field.UProperty, Value);
 		case EFieldType::FPropertyVar:
-			return VNativeRef::Set<false>(Context, nullptr, Data, Field.UProperty, Value.StaticCast<VRef>().Get(Context));
+			return VNativeRef::Set<WriteMode>(Context, nullptr, Data, Field.UProperty, Value.StaticCast<VRef>().Get(Context));
 		case EFieldType::FVerseProperty:
-			Field.UProperty->ContainerPtrToValuePtr<VRestValue>(Data)->Set(Context, Value);
+			Field.UProperty->ContainerPtrToValuePtr<VRestValue>(Data)->Set<WriteMode>(Context, Value);
 			return {FOpResult::Return};
 		case EFieldType::Constant:
 		default:
@@ -72,10 +77,11 @@ inline FOpResult VObject::SetField(FAllocationContext Context, const VShape::VEn
 	}
 }
 
+template <EWriteMode WriteMode /* = EWriteMode::Default */>
 inline FOpResult VObject::SetField(FAllocationContext Context, const VUniqueString& Name, VValue Value)
 {
 	const VEmergentType* EmergentType = GetEmergentType();
-	return SetField(Context, *EmergentType->Shape, Name, GetData(*EmergentType->CppClassInfo), Value);
+	return SetField<WriteMode>(Context, *EmergentType->Shape, Name, GetData(*EmergentType->CppClassInfo), Value);
 }
 
 } // namespace Verse

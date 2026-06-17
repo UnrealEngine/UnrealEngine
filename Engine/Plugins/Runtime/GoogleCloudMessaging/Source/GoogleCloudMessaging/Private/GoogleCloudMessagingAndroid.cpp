@@ -39,7 +39,7 @@ JNI_METHOD void Java_com_epicgames_unreal_GameActivity_nativeGCMRegisteredForRem
 	jenv->ReleaseStringUTFChars( jGCMToken, GCMTokenChars );
 
 	FSimpleDelegateGraphTask::CreateAndDispatchWhenReady( FSimpleDelegateGraphTask::FDelegate::CreateLambda( [=]() {
-		UE_LOG(LogGoogleCloudMessaging, Display, TEXT("GCM Registration Token: %s"), *GCMToken);
+		UE_LOGF(LogGoogleCloudMessaging, Display, "GCM Registration Token: %ls", *GCMToken);
 
 		GCMTokenBytes = TokenBytes;
 		FCoreDelegates::ApplicationRegisteredForRemoteNotificationsDelegate.Broadcast( GCMTokenBytes );
@@ -55,7 +55,7 @@ JNI_METHOD void Java_com_epicgames_unreal_GameActivity_nativeGCMFailedToRegister
 	jenv->ReleaseStringUTFChars( jErrorMessage, GCMErrorMessageChars );
 
 	FSimpleDelegateGraphTask::CreateAndDispatchWhenReady( FSimpleDelegateGraphTask::FDelegate::CreateLambda( [=]() {
-		UE_LOG(LogGoogleCloudMessaging, Display, TEXT("GCM Registration Error: %s"), *ErrorMessage);
+		UE_LOGF(LogGoogleCloudMessaging, Display, "GCM Registration Error: %ls", *ErrorMessage);
 
 		GCMErrorMessage = ErrorMessage;
 		FCoreDelegates::ApplicationFailedToRegisterForRemoteNotificationsDelegate.Broadcast( GCMErrorMessage );
@@ -81,7 +81,7 @@ JNI_METHOD void Java_com_epicgames_unreal_GameActivity_nativeGCMReceivedRemoteNo
 	}
 
 	FSimpleDelegateGraphTask::CreateAndDispatchWhenReady( FSimpleDelegateGraphTask::FDelegate::CreateLambda( [=]() {
-		UE_LOG(LogGoogleCloudMessaging, Display, TEXT("GCM AppState = %d, Message : %s"), AppState, *Message);
+		UE_LOGF(LogGoogleCloudMessaging, Display, "GCM AppState = %d, Message : %ls", AppState, *Message);
 
 		FCoreDelegates::ApplicationReceivedRemoteNotificationDelegate.Broadcast( Message, AppState );
 	}), TStatId(), nullptr, ENamedThreads::GameThread );

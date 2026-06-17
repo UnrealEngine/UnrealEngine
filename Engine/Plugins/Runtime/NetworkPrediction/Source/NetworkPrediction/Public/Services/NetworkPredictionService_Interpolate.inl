@@ -68,9 +68,6 @@ public:
 	using SyncType = typename StateTypes::SyncType;
 	using AuxType = typename StateTypes::AuxType;
 	using SyncAuxType = TSyncAuxPair<StateTypes>;
-	using PhysicsState = typename ModelDef::PhysicsState;
-
-	static constexpr bool bHasPhysics = FNetworkPredictionDriver<ModelDef>::HasPhysics();
 
 	TFixedInterpolateService(TModelDataStore<ModelDef>* InDataStore)
 		: DataStore(InDataStore) { }
@@ -90,11 +87,6 @@ public:
 		// Point the PresentationView to our managed state. Note this only has to be done once
 		FInstance* InternalInstance = (FInstance*)AllocInfo.Pointer;
 		InstanceData.Info.View->UpdatePresentationView(InternalInstance->SyncState, InternalInstance->AuxState);
-
-		if (bHasPhysics)
-		{
-			FNetworkPredictionDriver<ModelDef>::BeginInterpolatedPhysics(InstanceData.Info.Driver);
-		}
 	}
 
 	void UnregisterInstance(FNetworkPredictionID ID)
@@ -105,11 +97,6 @@ public:
 		TInstanceData<ModelDef>& InstanceData = DataStore->Instances.GetByIndexChecked(ClientRecvData.InstanceIdx);
 		InstanceData.Info.View->ClearPresentationView();
 
-		if (bHasPhysics)
-		{
-			FNetworkPredictionDriver<ModelDef>::EndInterpolatedPhysics(InstanceData.Info.Driver);
-		}
-		
 		FInstance& InterpolationData = Instances[ClientRecvIdx];
 		if (InterpolationData.bTwoValidFrames == false)
 		{
@@ -165,11 +152,6 @@ public:
 					FNetworkPredictionDriver<ModelDef>::SetHiddenForInterpolation(InstanceData.Info.Driver, true);
 				}
 			}
-
-			if (bHasPhysics)
-			{
-				InterpolationData.PhysicsBuffer[LocalFrame] = ClientRecvData.Physics;
-			}			
 
 			// Look for gaps between the current interpolation frame and what we just wrote.
 			if (ToFrame != INDEX_NONE)
@@ -229,11 +211,6 @@ public:
 
 				FNetworkPredictionDriver<ModelDef>::FinalizeFrame(InstanceData.Info.Driver, ClientRecvData.SyncState, ClientRecvData.AuxState);
 
-				if (bHasPhysics)
-				{
-					FNetworkPredictionDriver<ModelDef>::FinalizeInterpolatedPhysics(InstanceData.Info.Driver, ClientRecvData.Physics);
-				}
-
 				InstanceData.Info.View->UpdateView(ToFrame, ClientRecvData.SimTimeMS, &Frames.Buffer[TickState->PendingFrame].InputCmd, &ClientRecvData.SyncState, &ClientRecvData.AuxState);
 
 
@@ -285,14 +262,6 @@ public:
 				TInstanceData<ModelDef>& InstanceData = DataStore->Instances.GetByIndexChecked(Instance.InstanceIdx);
 				FNetworkPredictionDriver<ModelDef>::FinalizeFrame(InstanceData.Info.Driver, Instance.SyncState, Instance.AuxState);
 
-				if (bHasPhysics)
-				{
-					TConditionalState<PhysicsState> PhysicsState;
-
-					FNetworkPredictionDriver<ModelDef>::InterpolatePhysics(Instance.PhysicsBuffer[FromFrame], Instance.PhysicsBuffer[ToFrame], PCT, PhysicsState);
-					FNetworkPredictionDriver<ModelDef>::FinalizeInterpolatedPhysics(InstanceData.Info.Driver, PhysicsState);
-				}
-
 				// Update SimulationView with the frame we are interpolating to
 				// FIXME: so this is kind of bad, we need to do '&Frames.Buffer[TickState->PendingFrame].InputCmd'  to support non-predictive (interpolated) client controlled simulations.
 				// This ensures that View->PendingInputCmd (where ProduceInput service writes to) is always Frames.Buffer[TickState->PendingFrame].InputCmd (where Replicators send cmds from).
@@ -309,7 +278,7 @@ private:
 	struct FInstance
 	{
 		FInstance(int32 InTraceID, int32 InInstanceIdx, int32 InFramesIdx)
-			: TraceID(InTraceID), InstanceIdx(InInstanceIdx), FramesIdx(InFramesIdx), PhysicsBuffer(64) {} // fixme
+			: TraceID(InTraceID), InstanceIdx(InInstanceIdx), FramesIdx(InFramesIdx) {} // fixme
 
 		int32 TraceID;
 		int32 InstanceIdx;
@@ -320,12 +289,6 @@ private:
 		// Last interpolated values. Stored here so that we can maintain FNetworkPredictionStateView to them
 		TConditionalState<SyncType> SyncState;
 		TConditionalState<AuxType> AuxState;
-
-		// If we are doing interpolated physics, we need a place to store it
-		// (since the physics engine itself handles saving physics state, we have no NP managed buffers of physics state)
-		// Given current implementation, it is tempting to manage all interpolated state within the service,
-		// though this goes against the general guidelines of services only storing acceleration/bookkeeping data
-		TNetworkPredictionBuffer<TConditionalState<PhysicsState>> PhysicsBuffer;
 	};
 
 	TSparseArray<FInstance> Instances; // Indices are shared with DataStore->ClientRecv
@@ -342,11 +305,6 @@ private:
 
 		DestFrameData.SyncState = SourceFrameData.SyncState;
 		DestFrameData.AuxState = SourceFrameData.AuxState;
-
-		if (bHasPhysics)
-		{
-			Instance.PhysicsBuffer[DestFrame] = Instance.PhysicsBuffer[SourceFrame];
-		}
 	}
 
 	static void Interpolate(const int32 FromSourceFrame, const int32 ToSourceFrame, const int32 DestFrame, TInstanceFrameState<ModelDef>& Frames, FInstance& Instance, const int32 FixedStepMS)
@@ -371,11 +329,6 @@ private:
 
 		FNetworkPredictionDriver<ModelDef>::Interpolate(SyncAuxType{FromFrameData.SyncState, FromFrameData.AuxState}, SyncAuxType{ToFrameData.SyncState, ToFrameData.AuxState}, 
 			PCT, DestFrameData.SyncState, DestFrameData.AuxState);
-
-		if (bHasPhysics)
-		{
-			FNetworkPredictionDriver<ModelDef>::InterpolatePhysics(Instance.PhysicsBuffer[FromSourceFrame], Instance.PhysicsBuffer[ToSourceFrame], PCT, Instance.PhysicsBuffer[DestFrame]);
-		}
 	}
 };
 
@@ -564,19 +517,19 @@ public:
 
 				if (NetworkPredictionCVars::PrintSyncInterpolation())
 				{
-					UE_LOG(LogNetworkPrediction, Display, TEXT(""));
-					UE_LOG(LogNetworkPrediction, Display, TEXT("Interpolation %s. Frames: %d - %d. InterpolationTimeMS: %d. PCT: %.2f"), ModelDef::GetName(), FromFrame, ToFrame, InterpolationTimeMS, PCT);
+					UE_LOGF(LogNetworkPrediction, Display, "");
+					UE_LOGF(LogNetworkPrediction, Display, "Interpolation %ls. Frames: %d - %d. InterpolationTimeMS: %d. PCT: %.2f", ModelDef::GetName(), FromFrame, ToFrame, InterpolationTimeMS, PCT);
 
-					UE_LOG(LogNetworkPrediction, Display, TEXT("From: %d"), FromTimeMS);
+					UE_LOGF(LogNetworkPrediction, Display, "From: %d", FromTimeMS);
 					FNetworkPredictionDriver<ModelDef>::template LogUserState<SyncType>(FromFrameData.SyncState);
 
-					UE_LOG(LogNetworkPrediction, Display, TEXT("To: %d"), ToTimeMS);
+					UE_LOGF(LogNetworkPrediction, Display, "To: %d", ToTimeMS);
 					FNetworkPredictionDriver<ModelDef>::template LogUserState<SyncType>(ToFromData.SyncState);
 
-					UE_LOG(LogNetworkPrediction, Display, TEXT("Interpolated: "));
+					UE_LOGF(LogNetworkPrediction, Display, "Interpolated: ");
 					FNetworkPredictionDriver<ModelDef>::template LogUserState<SyncType>(Instance.SyncState);
 
-					UE_LOG(LogNetworkPrediction, Display, TEXT(""));
+					UE_LOGF(LogNetworkPrediction, Display, "");
 				}
 			}
 			else
@@ -585,7 +538,7 @@ public:
 
 				if (FMath::Abs(ActualTimeMS - InterpolationTimeMS) > 100)
 				{
-					UE_LOG(LogNetworkPrediction, Display, TEXT("[Interpolate] Interpolation out of sync. We don't have valid frames for this time for this sim. Frame %d. TimeMS: %d. @ %d"), FromFrame, ActualTimeMS, InterpolationTimeMS);
+					UE_LOGF(LogNetworkPrediction, Display, "[Interpolate] Interpolation out of sync. We don't have valid frames for this time for this sim. Frame %d. TimeMS: %d. @ %d", FromFrame, ActualTimeMS, InterpolationTimeMS);
 				}
 
 				typename FInstance::FFrame& FrameData = Instance.ClientRecvFrames[FromFrame];

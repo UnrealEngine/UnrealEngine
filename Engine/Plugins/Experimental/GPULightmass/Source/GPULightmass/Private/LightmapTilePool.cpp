@@ -108,7 +108,7 @@ void FLightmapTilePool::UnmapAll()
 	}
 }
 
-FLightmapTilePoolGPU::FLightmapTilePoolGPU(int32 NumLayers, FIntPoint InSizeInTiles, FIntPoint TileSize)
+FLightmapTilePoolGPU::FLightmapTilePoolGPU(FRHICommandListBase& RHICmdList, int32 NumLayers, FIntPoint InSizeInTiles, FIntPoint TileSize)
 	: FLightmapTilePool(InSizeInTiles.X * InSizeInTiles.Y)
 	, SizeInTiles(InSizeInTiles)
 {
@@ -136,8 +136,6 @@ FLightmapTilePoolGPU::FLightmapTilePoolGPU(int32 NumLayers, FIntPoint InSizeInTi
 			TexCreate_ShaderResource | TexCreate_RenderTargetable | TexCreate_UAV,
 			false);
 
-		FRHICommandListImmediate& RHICmdList = FRHICommandListExecutor::GetImmediateCommandList();
-
 		PooledRenderTargetDebugNames[RenderTargetIndex] = FString::Printf(TEXT("LightmapTilePoolGPU%d"), RenderTargetIndex);
 		GRenderTargetPool.FindFreeElement(RHICmdList, Desc, PooledRenderTargets[RenderTargetIndex], *PooledRenderTargetDebugNames[RenderTargetIndex]);
 
@@ -146,10 +144,10 @@ FLightmapTilePoolGPU::FLightmapTilePoolGPU(int32 NumLayers, FIntPoint InSizeInTi
 		ensure(PooledRenderTargets[RenderTargetIndex].IsValid());
 	}
 
-	// UE_LOG(LogGPULightmass, Log, TEXT("LightmapTilePool created with %.2fMB"), MemorySize / 1024.0f / 1024.0f);
+	// UE_LOGF(LogGPULightmass, Log, "LightmapTilePool created with %.2fMB", MemorySize / 1024.0f / 1024.0f);
 }
 
-void FLightmapTilePoolGPU::Initialize(FRHICommandList& RHICmdList, TArray<FLayerFormatAndTileSize> Layers)
+void FLightmapTilePoolGPU::Initialize(FRHICommandListBase& RHICmdList, TArray<FLayerFormatAndTileSize> Layers)
 {
 	ensure(SizeInTiles.X == SizeInTiles.Y);
 
@@ -181,7 +179,7 @@ void FLightmapTilePoolGPU::Initialize(FRHICommandList& RHICmdList, TArray<FLayer
 		ensure(PooledRenderTargets[RenderTargetIndex].IsValid());
 	}
 
-	UE_LOG(LogGPULightmass, Log, TEXT("LightmapTilePool created with %.2fMB"), MemorySize / 1024.0f / 1024.0f);
+	UE_LOGF(LogGPULightmass, Log, "LightmapTilePool created with %.2fMB", MemorySize / 1024.0f / 1024.0f);
 }
 
 FIntPoint FLightmapTilePoolGPU::GetPositionFromLinearAddress(uint32 Address)

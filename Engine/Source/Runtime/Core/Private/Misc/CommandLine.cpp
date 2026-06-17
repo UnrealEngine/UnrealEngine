@@ -60,25 +60,25 @@ void FCommandLine::Reset()
 
 const TCHAR* FCommandLine::Get()
 {
-	UE_CLOG(!bIsInitialized, LogInit, Fatal, TEXT("Attempting to get the command line but it hasn't been initialized yet."));
+	UE_CLOGF(!bIsInitialized, LogInit, Fatal, "Attempting to get the command line but it hasn't been initialized yet.");
 	return CmdLine;
 }
 
 const TCHAR* FCommandLine::GetForLogging()
 {
-	UE_CLOG(!bIsInitialized, LogInit, Fatal, TEXT("Attempting to get the command line but it hasn't been initialized yet."));
+	UE_CLOGF(!bIsInitialized, LogInit, Fatal, "Attempting to get the command line but it hasn't been initialized yet.");
 	return LoggingCmdLine;
 }
 
 const TCHAR* FCommandLine::GetOriginal()
 {
-	UE_CLOG(!bIsInitialized, LogInit, Fatal, TEXT("Attempting to get the command line but it hasn't been initialized yet."));
+	UE_CLOGF(!bIsInitialized, LogInit, Fatal, "Attempting to get the command line but it hasn't been initialized yet.");
 	return OriginalCmdLine;
 }
 
 const TCHAR* FCommandLine::GetOriginalForLogging()
 {
-	UE_CLOG(!bIsInitialized, LogInit, Fatal, TEXT("Attempting to get the command line but it hasn't been initialized yet."));
+	UE_CLOGF(!bIsInitialized, LogInit, Fatal, "Attempting to get the command line but it hasn't been initialized yet.");
 	return LoggingOriginalCmdLine;
 }
 
@@ -113,7 +113,7 @@ bool FCommandLine::Set(const TCHAR* NewCommandLine)
 			return false;
 		}
 #endif
-		UE_LOG(LogInit, Fatal, TEXT("%s"), *ErrorMessage.ToString());
+		UE_LOGF(LogInit, Fatal, "%ls", *ErrorMessage.ToString());
 	}
 
 	// Check for the '-' that normal ones get converted to in Outlook. It's important to do it AFTER the command line is initialized
@@ -129,7 +129,7 @@ bool FCommandLine::Set(const TCHAR* NewCommandLine)
 			return false;
 		}
 #endif
-		UE_LOG(LogInit, Fatal, TEXT("%s"), *ErrorMessage.ToString());
+		UE_LOGF(LogInit, Fatal, "%ls", *ErrorMessage.ToString());
 	}
 
 	return true;
@@ -374,11 +374,6 @@ void FCommandLine::AddToSubprocessCommandLine_Internal(const TCHAR* Param, EComm
 	SubprocessCommandLine += Param;
 }
 
-void FCommandLine::AddToSubprocessCommandline( const TCHAR* Param )
-{
-	AddToSubprocessCommandLine_Internal(Param, ECommandLineArgumentFlags::AllContexts);
-}
-
 void FCommandLine::AddToSubprocessCommandLine( const TCHAR* Param, ECommandLineArgumentFlags ApplicationContextFlags )
 {
 	if ((ApplicationContextFlags & ECommandLineArgumentFlags::AllContexts) == ECommandLineArgumentFlags::None)
@@ -387,12 +382,6 @@ void FCommandLine::AddToSubprocessCommandLine( const TCHAR* Param, ECommandLineA
 	}
 
 	AddToSubprocessCommandLine_Internal(Param, ApplicationContextFlags);
-}
-
-const FString& FCommandLine::GetSubprocessCommandline()
-{
-	// Get exclusively the arguments that are applied to an AllContexts run
-	return GetSubprocessCommandLine_Internal(ECommandLineArgumentFlags::AllContexts);
 }
 
 void FCommandLine::BuildSubprocessCommandLine(ECommandLineArgumentFlags ApplicationContextFlags, bool bOnlyInherited, FStringBuilderBase& OutCommandline)

@@ -17,6 +17,33 @@ namespace UnrealBuildTool
 		public const string ModulePrefix = "Module.";
 
 		/// <summary>
+		/// Constant used to estimate file size for generated files
+		/// </summary>
+		/// <remarks>
+		/// When sampled, the median size for a generated file going into a Unity module was ~7.3KB.
+		/// 4KB is rounding down to the closest power of two, as generated code has been observed to
+		/// compile faster than non-generated code of equivalent size.
+		/// </remarks>
+		public const long PlaceholderFileSize = 4 * 1024;
+
+		/// <summary>
+		/// Safe way to get file length
+		/// </summary>
+		static long FileLength(FileItem file)
+		{
+			// Temp: Currently there is a race between unity generation and UHT file generation that can cause files to move across Unity TUs
+			// based on whether they've been generated or not yet, which can cause errors about modified build files if multiple targets
+			// generate unity sets for the same intermediates (e.g. DebugGame, Development).
+			// Until this is fixed properly, we'll always use the placeholder size to make this deterministic.
+			if (file.Location.ContainsName("Intermediate", 0))
+			{
+				return PlaceholderFileSize;
+			}
+			// Files outside of an Intermediate directory must never be placeholder.
+			return file.Length;
+		}
+
+		/// <summary>
 		/// A class which represents a list of files and the sum of their lengths.
 		/// </summary>
 		public class FileCollection
@@ -41,9 +68,9 @@ namespace UnrealBuildTool
 			{
 				Files.Add(File);
 
-				long FileLength = File.Length;
-				TotalLength += FileLength;
-				VirtualLength += FileLength;
+				long Length = FileLength(File);
+				TotalLength += Length;
+				VirtualLength += Length;
 			}
 
 			/// <summary>
@@ -68,7 +95,7 @@ namespace UnrealBuildTool
 		{
 			private List<FileCollection> UnityFiles;
 			private FileCollection CurrentCollection;
-			private int SplitLength;
+			private readonly int SplitLength;
 
 			/// <summary>
 			/// Constructs a new UnityFileBuilder.
@@ -88,7 +115,7 @@ namespace UnrealBuildTool
 			/// <param name="File">The file to add.</param>
 			public void AddFile(FileItem File)
 			{
-				if (SplitLength != -1 && File.Length > SplitLength)
+				if (SplitLength != -1 && FileLength(File) > SplitLength)
 				{
 					EndCurrentUnityFile();
 				}
@@ -106,7 +133,7 @@ namespace UnrealBuildTool
 			/// <param name="File">The file to add virtually.  Only the size of the file is tracked.</param>
 			public void AddVirtualFile(FileItem File)
 			{
-				if (SplitLength != -1 && File.Length > SplitLength)
+				if (SplitLength != -1 && FileLength(File) > SplitLength)
 				{
 					EndCurrentUnityFile();
 				}
@@ -183,7 +210,7 @@ namespace UnrealBuildTool
 			List<FileItem> NewSourceFiles = new List<FileItem>();
 
 			// Figure out size of all input files combined. We use this to determine whether to use larger unity threshold or not.
-			long TotalBytesInSourceFiles = SourceFiles.Sum(F => F.Length);
+			long TotalBytesInSourceFiles = SourceFiles.Sum(F => FileLength(F));
 
 			// We have an increased threshold for unity file size if, and only if, all files fit into the same unity file. This
 			// is beneficial when dealing with PCH files. The default PCH creation limit is X unity files so if we generate < X 
@@ -192,7 +219,7 @@ namespace UnrealBuildTool
 			bool bForceIntoSingleUnityFile = Target.bStressTestUnity || (TotalBytesInSourceFiles < NumIncludedBytesPerUnitySource * 2 && Target.bUsePCHFiles);
 
 			// Even if every single file in the module appears in the working set adaptive unity should still be used even if it's slower.
-			GetAdaptiveFiles(Target, SourceFiles, HeaderFiles, CompileEnvironment, WorkingSet, BaseName, IntermediateDirectory, Graph, out NormalFiles, out AdaptiveFiles);
+			GetAdaptiveFiles(Target, SourceFiles, HeaderFiles, CompileEnvironment, WorkingSet, IntermediateDirectory, Graph, out NormalFiles, out AdaptiveFiles);
 
 			// Build the list of unity files.
 			List<FileCollection> AllUnityFiles;
@@ -208,8 +235,8 @@ namespace UnrealBuildTool
 					// declared in the header but are required to link. If they are placed later in the list, you will see
 					// compile errors because the templated function is instantiated but is defined later in the same translation unit
 					// which results in 'error C2908: explicit specialization; '*****' has already been instantiated'
-					bool bAIsGenerated = A.AbsolutePath.EndsWith(".gen.cpp") || CompileEnvironment.FileMatchesExtraGeneratedCPPTypes(A.AbsolutePath);
-					bool bBIsGenerated = B.AbsolutePath.EndsWith(".gen.cpp") || CompileEnvironment.FileMatchesExtraGeneratedCPPTypes(B.AbsolutePath);
+					bool bAIsGenerated = A.AbsolutePath.EndsWith(".gen.cpp", StringComparison.Ordinal) || CompileEnvironment.FileMatchesExtraGeneratedCPPTypes(A.AbsolutePath);
+					bool bBIsGenerated = B.AbsolutePath.EndsWith(".gen.cpp", StringComparison.Ordinal) || CompileEnvironment.FileMatchesExtraGeneratedCPPTypes(B.AbsolutePath);
 					if (bAIsGenerated != bBIsGenerated)
 					{
 						return bAIsGenerated && !bBIsGenerated ? -1 : 1;
@@ -218,8 +245,8 @@ namespace UnrealBuildTool
 					// Sort oversized files to the end of the list so they will be placed into their own unity file
 					if (!bForceIntoSingleUnityFile)
 					{
-						bool bAIsOversized = A.Length > NumIncludedBytesPerUnitySource;
-						bool bBIsOversized = B.Length > NumIncludedBytesPerUnitySource;
+						bool bAIsOversized = FileLength(A) > NumIncludedBytesPerUnitySource;
+						bool bBIsOversized = FileLength(B) > NumIncludedBytesPerUnitySource;
 						if (bAIsOversized != bBIsOversized)
 						{
 							return !bAIsOversized && bBIsOversized ? -1 : 1;
@@ -265,7 +292,9 @@ namespace UnrealBuildTool
 				++CurrentUnityFileCount;
 
 				FileItem FirstFile = UnityFile.Files.FirstOrDefault() ?? UnityFile.VirtualFiles.First();
+#pragma warning disable CA1308 // Normalize strings to uppercase - File extensions are safe to lowercase under normal usage
 				string UnityExt = FirstFile.Location.GetExtension().ToLowerInvariant();
+#pragma warning restore CA1308
 				StringWriter OutputUnitySourceWriter = new();
 
 				OutputUnitySourceWriter.WriteLine($"// This file is automatically generated at compile-time to include some subset of the user-created {UnityExt.Trim('.')} files.");
@@ -326,7 +355,6 @@ namespace UnrealBuildTool
 			List<FileItem> HeaderFiles,
 			CppCompileEnvironment CompileEnvironment,
 			ISourceFileWorkingSet WorkingSet,
-			string BaseName,
 			DirectoryReference IntermediateDirectory,
 			IActionGraphBuilder Graph,
 			out List<FileItem> NormalFiles,
@@ -371,7 +399,11 @@ namespace UnrealBuildTool
 			foreach (FileItem CPPFile in CPPFiles)
 			{
 				bool bHeaderInWorkingSet = false;
-				if (CompileEnvironment.MetadataCache.GetFirstInclude(CPPFile) is string FirstInclude &&
+				if (CPPFile.Name.EndsWith(".gen.cpp", StringComparison.Ordinal))
+				{
+					// Ignore these files, does not need to be in adapt 
+				}
+				else if (CompileEnvironment.MetadataCache.GetFirstInclude(CPPFile) is string FirstInclude &&
 					NameToHeaderFileInWorkingSet.TryGetValue(Path.GetFileName(FirstInclude), out FileItem? HeaderFile))
 				{
 					bHeaderInWorkingSet = true;
@@ -400,6 +432,12 @@ namespace UnrealBuildTool
 			{
 				foreach (FileItem HeaderFile in UnhandledHeaderFilesInWorkingSet)
 				{
+					// If file is skipped by header units it means they can't be compiled by themselves and we must skip them too
+					if (CompileEnvironment.MetadataCache.GetHeaderUnitType(HeaderFile) != HeaderUnitType.Valid)
+					{
+						continue;
+					}
+
 					StringWriter OutputHeaderCPPWriter = new StringWriter();
 					OutputHeaderCPPWriter.WriteLine("// This file is automatically generated at compile-time to include a modified header file.");
 					OutputHeaderCPPWriter.WriteLine($"#include \"{HeaderFile.AbsolutePath.Replace('\\', '/')}\"");

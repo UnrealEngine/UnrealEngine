@@ -1,45 +1,47 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SoundClassEditor.h"
-#include "Modules/ModuleManager.h"
-#include "Styling/AppStyle.h"
+
+#include "AssetToolsModule.h"
+#include "Audio/AudioDebug.h"
+#include "AudioDeviceManager.h"
+#include "AudioEditorModule.h"
+#include "ContentBrowserModule.h"
 #include "EdGraph/EdGraph.h"
-#include "SoundClassGraph/SoundClassGraph.h"
-#include "SoundClassGraph/SoundClassGraphNode.h"
-#include "SoundClassGraph/SoundClassGraphSchema.h"
-#include "Sound/SoundClass.h"
 #include "Editor.h"
-#include "EngineAnalytics.h"
-
-#include "PropertyEditorModule.h"
-#include "IDetailsView.h"
-#include "AssetRegistry/AssetRegistryModule.h"
-
-#include "WorkspaceMenuStructureModule.h"
-
-#include "Kismet2/BlueprintEditorUtils.h"
-#include "ScopedTransaction.h"
-#include "SSoundClassActionMenu.h"
-#include "Widgets/Docking/SDockTab.h"
+#include "Factories/SoundClassFactory.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Commands/GenericCommands.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
-#include "AudioEditorModule.h"
-#include "AssetToolsModule.h"
+#include "Framework/MultiBox/MultiBoxBuilder.h"
+#include "Framework/Notifications/NotificationManager.h"
 #include "IAssetTools.h"
-#include "Factories/SoundClassFactory.h"
+#include "IContentBrowserSingleton.h"
+#include "IDetailsView.h"
+#include "Kismet2/BlueprintEditorUtils.h"
+#include "Modules/ModuleManager.h"
+#include "PropertyEditorModule.h"
+#include "SFindInSoundClassGraph.h"
+#include "SSoundClassActionMenu.h"
+#include "ScopedTransaction.h"
+#include "Sound/SoundClass.h"
+#include "SoundClassEditorCommands.h"
+#include "SoundClassGraph/SoundClassGraph.h"
+#include "SoundClassGraph/SoundClassGraphNode.h"
+#include "SoundClassGraph/SoundClassGraphSchema.h"
+#include "Styling/AppStyle.h"
+#include "Toolkits/GlobalEditorCommonCommands.h"
 #include "UObject/Package.h"
 #include "UObject/UObjectIterator.h"
-#include "SoundClassEditorCommands.h"
-#include "Audio/AudioDebug.h"
-#include "AudioDeviceManager.h"
-#include "Framework/MultiBox/MultiBoxBuilder.h"
+#include "Widgets/Docking/SDockTab.h"
+#include "Widgets/Notifications/SNotificationList.h"
 
 #define LOCTEXT_NAMESPACE "SoundClassEditor"
-DEFINE_LOG_CATEGORY_STATIC( LogSoundClassEditor, Log, All );
+DEFINE_LOG_CATEGORY_STATIC(LogSoundClassEditor, Log, All);
 
-const FName FSoundClassEditor::GraphCanvasTabId( TEXT( "SoundClassEditor_GraphCanvas" ) );
-const FName FSoundClassEditor::PropertiesTabId( TEXT( "SoundClassEditor_Properties" ) );
+const FName FSoundClassEditor::GraphCanvasTabId(TEXT("SoundClassEditor_GraphCanvas"));
+const FName FSoundClassEditor::PropertiesTabId(TEXT("SoundClassEditor_Properties"));
+const FName FSoundClassEditor::FindInSoundClassGraphTabId(TEXT("SoundClassEditor_Find"));
 
 
 void FSoundClassEditor::ExtendToolbar()
@@ -77,23 +79,29 @@ void FSoundClassEditor::RegisterTabSpawners(const TSharedRef<class FTabManager>&
 
 	FAssetEditorToolkit::RegisterTabSpawners(InTabManager);
 
-	InTabManager->RegisterTabSpawner( GraphCanvasTabId, FOnSpawnTab::CreateSP(this, &FSoundClassEditor::SpawnTab_GraphCanvas) )
-		.SetDisplayName( LOCTEXT( "GraphCanvasTab", "Graph" ) )
-		.SetGroup( WorkspaceMenuCategoryRef )
+	InTabManager->RegisterTabSpawner(GraphCanvasTabId, FOnSpawnTab::CreateSP(this, &FSoundClassEditor::SpawnTab_GraphCanvas))
+		.SetDisplayName(LOCTEXT("GraphCanvasTab", "Graph"))
+		.SetGroup(WorkspaceMenuCategoryRef)
 		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "GraphEditor.EventGraph_16x"));
 
-	InTabManager->RegisterTabSpawner( PropertiesTabId, FOnSpawnTab::CreateSP(this, &FSoundClassEditor::SpawnTab_Properties) )
-		.SetDisplayName( LOCTEXT( "PropertiesTab", "Details" ) )
-		.SetGroup( WorkspaceMenuCategoryRef )
+	InTabManager->RegisterTabSpawner(PropertiesTabId, FOnSpawnTab::CreateSP(this, &FSoundClassEditor::SpawnTab_Properties))
+		.SetDisplayName(LOCTEXT("PropertiesTab", "Details"))
+		.SetGroup(WorkspaceMenuCategoryRef)
 		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.Tabs.Details"));
+	
+	InTabManager->RegisterTabSpawner(FindInSoundClassGraphTabId, FOnSpawnTab::CreateSP(this, &FSoundClassEditor::SpawnTab_Find))
+		.SetDisplayName(LOCTEXT("FindTab", "Find in Sound Class Graph"))
+		.SetGroup(WorkspaceMenuCategoryRef)
+		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "Kismet.Tabs.FindResults"));
 }
 
 void FSoundClassEditor::UnregisterTabSpawners(const TSharedRef<class FTabManager>& InTabManager)
 {
 	FAssetEditorToolkit::UnregisterTabSpawners(InTabManager);
 
-	InTabManager->UnregisterTabSpawner( GraphCanvasTabId );
-	InTabManager->UnregisterTabSpawner( PropertiesTabId );
+	InTabManager->UnregisterTabSpawner(GraphCanvasTabId);
+	InTabManager->UnregisterTabSpawner(PropertiesTabId);
+	InTabManager->UnregisterTabSpawner(FindInSoundClassGraphTabId);
 }
 
 void FSoundClassEditor::InitSoundClassEditor( const EToolkitMode::Type Mode, const TSharedPtr< class IToolkitHost >& InitToolkitHost, UObject* ObjectToEdit )
@@ -146,6 +154,9 @@ void FSoundClassEditor::InitSoundClassEditor( const EToolkitMode::Type Mode, con
 			)
 		)
 	);
+	
+	FindWidget = SNew(SFindInSoundClassGraph, GraphEditor)
+		.OnSearchResultActivated(this, &FSoundClassEditor::OnSearchResultActivated);
 
 	const bool bCreateDefaultStandaloneMenu = true;
 	const bool bCreateDefaultToolbar = true;
@@ -164,6 +175,7 @@ void FSoundClassEditor::InitSoundClassEditor( const EToolkitMode::Type Mode, con
 	}	
 #endif
 
+	bool bFoundClass = false;
 	GraphEditor->SelectAllNodes();
 	for (UObject* SelectedNode : GraphEditor->GetSelectedNodes())
 	{
@@ -172,9 +184,23 @@ void FSoundClassEditor::InitSoundClassEditor( const EToolkitMode::Type Mode, con
 		{
 			GraphEditor->ClearSelectionSet();
 			GraphEditor->SetNodeSelection(GraphNode, true);
+			GraphEditor->ZoomToFit(true);
 			DetailsView->SetObject(ObjectToEdit);
+			bFoundClass = true;
 			break;
 		}
+	}
+	
+	if (!bFoundClass)
+	{
+		GraphEditor->ClearSelectionSet();
+		
+		const FText NotificationErrorText = FText::Format(LOCTEXT("SoundClassMalformed", "SoundClass {0} has a parent, but this parent does not have it as child!"), FText::AsCultureInvariant(ObjectToEdit->GetName()));
+		FNotificationInfo Info(NotificationErrorText);
+		Info.ExpireDuration = 3.0f;
+		Info.bFireAndForget = true;
+		Info.Image = FAppStyle::Get().GetBrush("Icons.Error");
+		FSlateNotificationManager::Get().AddNotification(Info);
 	}
 }
 
@@ -201,6 +227,16 @@ void FSoundClassEditor::BindCommands()
 		FExecuteAction::CreateSP(this, &FSoundClassEditor::ToggleMute),
 		FCanExecuteAction::CreateSP(this, &FSoundClassEditor::CanExcuteToggleMute),
 		FIsActionChecked::CreateSP(this, &FSoundClassEditor::IsMuteToggled));
+	
+	ToolkitCommands->MapAction(FGlobalEditorCommonCommands::Get().FindInContentBrowser, 
+		FExecuteAction::CreateSP(this, &FSoundClassEditor::FindInContentBrowser_Execute),
+		FCanExecuteAction::CreateSP(this, &FSoundClassEditor::CanFindInContentBrowser));
+	
+	ToolkitCommands->MapAction(FSoundClassEditorCommands::Get().ViewReferences,
+		FExecuteAction::CreateSP(this, &FSoundClassEditor::OnLaunchReferenceViewer));
+	
+	ToolkitCommands->MapAction(FSoundClassEditorCommands::Get().FindInSoundClassGraph,
+		FExecuteAction::CreateSP(this, &FSoundClassEditor::ShowFindInSoundClassGraph));
 }
 
 FSoundClassEditor::FSoundClassEditor()
@@ -224,7 +260,7 @@ void FSoundClassEditor::AddReferencedObjects( FReferenceCollector& Collector )
 
 TSharedRef<SDockTab> FSoundClassEditor::SpawnTab_GraphCanvas(const FSpawnTabArgs& Args)
 {
-	check( Args.GetTabId() == GraphCanvasTabId );
+	check(Args.GetTabId() == GraphCanvasTabId);
 
 	TSharedRef<SDockTab> SpawnedTab = SNew(SDockTab)
 		.Label(LOCTEXT("GraphCanvasTitle", "Graph"))
@@ -237,12 +273,25 @@ TSharedRef<SDockTab> FSoundClassEditor::SpawnTab_GraphCanvas(const FSpawnTabArgs
 
 TSharedRef<SDockTab> FSoundClassEditor::SpawnTab_Properties(const FSpawnTabArgs& Args)
 {
-	check( Args.GetTabId() == PropertiesTabId );
+	check(Args.GetTabId() == PropertiesTabId);
 
 	TSharedRef<SDockTab> SpawnedTab = SNew(SDockTab)
-		.Label( LOCTEXT( "SoundClassPropertiesTitle", "Details" ) )
+		.Label(LOCTEXT("SoundClassPropertiesTitle", "Details"))
 		[
 			DetailsView.ToSharedRef()
+		];
+	
+	return SpawnedTab;
+}
+
+TSharedRef<SDockTab> FSoundClassEditor::SpawnTab_Find(const FSpawnTabArgs& Args)
+{
+	check(Args.GetTabId() == FindInSoundClassGraphTabId);
+
+	TSharedRef<SDockTab> SpawnedTab = SNew(SDockTab)
+		.Label(LOCTEXT("SoundClassFindTitle", "Find Results")) 
+		[
+			FindWidget.ToSharedRef()
 		];
 	
 	return SpawnedTab;
@@ -295,6 +344,14 @@ TSharedRef<SGraphEditor> FSoundClassEditor::CreateGraphEditorWidget()
 			FExecuteAction::CreateSP( this, &FSoundClassEditor::RemoveSelectedNodes ),
 			FCanExecuteAction::CreateSP( this, &FSoundClassEditor::CanRemoveNodes )
 			);
+		
+		// Node commands
+		GraphEditorCommands->MapAction(FGlobalEditorCommonCommands::Get().FindInContentBrowser, 
+			FExecuteAction::CreateSP(this, &FSoundClassEditor::FindInContentBrowser_Execute),
+			FCanExecuteAction::CreateSP(this, &FSoundClassEditor::CanFindInContentBrowser));
+	
+		GraphEditorCommands->MapAction(FSoundClassEditorCommands::Get().ViewReferences,
+			FExecuteAction::CreateSP(this, &FSoundClassEditor::OnLaunchReferenceViewer));
 	}
 
 	FGraphAppearanceInfo AppearanceInfo;
@@ -466,6 +523,77 @@ bool FSoundClassEditor::IsMuteToggled() const
 	}
 #endif
 	return false;
+}
+
+void FSoundClassEditor::FindInContentBrowser_Execute()
+{
+	if (GraphEditor)
+	{
+		const FGraphPanelSelectionSet& CurrentSelection = GraphEditor->GetSelectedNodes();
+		if (CurrentSelection.Num() > 0)
+		{
+			TArray<FAssetData> AssetDatas;
+			AssetDatas.Reserve(CurrentSelection.Num());
+			for (UObject* Node : CurrentSelection)
+			{
+				USoundClassGraphNode* GraphNode = CastChecked<USoundClassGraphNode>(Node);
+				AssetDatas.Emplace(GraphNode->SoundClass);
+			}
+		
+			FContentBrowserModule& ContentBrowserModule = FModuleManager::Get().LoadModuleChecked<FContentBrowserModule>("ContentBrowser");
+			ContentBrowserModule.Get().SyncBrowserToAssets(AssetDatas);
+			return;
+		}
+	}
+	
+	// If no node selected or impossible to get to the graph, revert to basic toolkit behavior (find "opened" asset)
+	FAssetEditorToolkit::FindInContentBrowser_Execute();
+}
+
+void FSoundClassEditor::OnLaunchReferenceViewer() const
+{
+	TArray<FAssetIdentifier> Assets;
+	
+	const FGraphPanelSelectionSet& CurrentSelection = GraphEditor->GetSelectedNodes();
+	if (CurrentSelection.Num() > 0)
+	{
+		Assets.Reserve(CurrentSelection.Num());
+		for (UObject* Node : CurrentSelection)
+		{
+			USoundClassGraphNode* GraphNode = CastChecked<USoundClassGraphNode>(Node);
+			const FName AssetName(GraphNode->SoundClass->GetPackage()->GetFName());
+			Assets.Add(FAssetIdentifier(AssetName));
+		}
+		
+	}
+	else
+	{
+		Assets.Add(FAssetIdentifier(SoundClass->GetPackage()->GetFName()));
+	}
+	
+	FEditorDelegates::OnOpenReferenceViewer.Broadcast(Assets, FReferenceViewerParams());
+}
+
+void FSoundClassEditor::ShowFindInSoundClassGraph()
+{
+	TabManager->TryInvokeTab(FindInSoundClassGraphTabId);
+	if (SFindInSoundClassGraph* Widget = FindWidget.Get())
+	{
+		Widget->FocusForUse();
+	}
+}
+
+void FSoundClassEditor::OnSearchResultActivated(USoundClassGraphNode* Node)
+{
+	GraphEditor->ClearSelectionSet();
+	
+	constexpr bool bSelect = true;
+	GraphEditor->SetNodeSelection(Node, bSelect);
+	
+	constexpr bool bOnlySelection = true;
+	GraphEditor->ZoomToFit(bOnlySelection);
+	
+	DetailsView->SetObject(Node->SoundClass);
 }
 
 void FSoundClassEditor::CreateSoundClass(UEdGraphPin* FromPin, const FVector2D& Location, const FString& Name)

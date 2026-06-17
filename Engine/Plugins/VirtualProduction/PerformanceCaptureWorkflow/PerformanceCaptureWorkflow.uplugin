@@ -11,8 +11,8 @@
 	"MarketplaceURL": "",
 	"SupportURL": "",
 	"CanContainContent": true,
-	"IsBetaVersion": false,
-	"IsExperimentalVersion": true,
+	"IsBetaVersion": true,
+	"IsExperimentalVersion": false,
 	"Installed": false,
 	"Modules": [
 		{
@@ -81,6 +81,10 @@
 		},
 		{
 			"Name": "LiveLinkUnrealDevice",
+			"Enabled": true
+		},
+		{
+			"Name": "CaptureManagerEditor",
 			"Enabled": true
 		}
 	]

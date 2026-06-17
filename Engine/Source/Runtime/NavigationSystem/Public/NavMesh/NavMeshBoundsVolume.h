@@ -7,13 +7,7 @@
 
 #pragma once
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_4
-#include "CoreMinimal.h"
-#endif
 #include "UObject/ObjectMacros.h"
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_4
-#include "AI/Navigation/NavigationTypes.h"
-#endif
 #include "GameFramework/Volume.h"
 #include "AI/Navigation/NavAgentSelector.h"
 #include "NavMeshBoundsVolume.generated.h"
@@ -26,6 +20,10 @@ class ANavMeshBoundsVolume : public AVolume
 
 	UPROPERTY(EditAnywhere, Category = Navigation)
 	FNavAgentSelector SupportedAgents;
+
+	/* If true, then this volume will have a BodyInstance and calls to EncompassesPoint will function as expected. */
+	UPROPERTY(EditAnywhere, Category = Navigation)
+	uint8 bAllowPhysicsOverlap : 1 = false;
 
 	//~ Begin AActor Interface
 	NAVIGATIONSYSTEM_API virtual void PostRegisterAllComponents() override;

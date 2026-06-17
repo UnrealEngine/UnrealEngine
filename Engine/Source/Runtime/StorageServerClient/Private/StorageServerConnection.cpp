@@ -21,7 +21,11 @@
 #include "BuiltInHttpClient/BuiltInHttpClient.h"
 #include "BuiltInHttpClient/BuiltInHttpClientFSocket.h"
 #include "BuiltInHttpClient/BuiltInHttpClientPlatformSocket.h"
+#if PLATFORM_HAS_BSD_SOCKET_FEATURE_WINSOCKETS
+#include "BuiltInHttpClient/BuiltInHttpClientUDSSocket.h"
+#endif
 #include "HAL/PlatformMath.h"
+#include "HAL/PlatformProcess.h"
 #include "HAL/RunnableThread.h"
 #include "HAL/Event.h"
 
@@ -96,9 +100,11 @@ static FCbObject ProcessResponse(FIoBuffer IoBuffer, EStorageServerContentType C
 	return ResponseObj;
 }
 
-bool FStorageServerConnection::Initialize(TArrayView<const FString> HostAddresses, const int32 Port, const FAnsiStringView& InBaseURI)
+bool FStorageServerConnection::Initialize(TArrayView<const FString> HostAddresses, const int32 Port, const FAnsiStringView& InBaseURI, TArrayView<const FAnsiString> InPersistentHeaders)
 {
 	BaseURI = InBaseURI;
+	PersistentHeaders = InPersistentHeaders;
+
 	TArray<FString> SortedHostAddresses = SortHostAddressesByLocalSubnet(HostAddresses, Port);
 	if (BaseURI.StartsWith("/ws/"))
 	{
@@ -108,10 +114,11 @@ bool FStorageServerConnection::Initialize(TArrayView<const FString> HostAddresse
 	for (const FString& HostAddress : SortedHostAddresses)
 	{
 		HttpClient = CreateHttpClient(HostAddress, Port);
+		HttpClient->SetPersistentHeaders(PersistentHeaders);
 		CurrentHostAddr = HostAddress;
 		if (HandshakeRequest())
 		{
-			UE_LOG(LogStorageServerConnection, Display, TEXT("Zen store connection established to %s:%i."), *CurrentHostAddr, Port);
+			UE_LOGF(LogStorageServerConnection, Display, "Zen store connection established to %ls:%i.", *CurrentHostAddr, Port);
 			SetupCacheStrategy();
 			return true;
 		}
@@ -124,7 +131,7 @@ bool FStorageServerConnection::Initialize(TArrayView<const FString> HostAddresse
 TIoStatusOr<FStorageServerConnection::Workspaces> FStorageServerConnection::GetWorkspaces()
 {
 	IStorageServerHttpClient::FResult ResultTuple = HttpClient->RequestSync(BaseURI, EStorageServerContentType::CbObject);
-	TIoStatusOr<FIoBuffer> RequestResult = ResultTuple.Get<0>();
+	TIoStatusOr<FIoBuffer> RequestResult = ResultTuple.IoStatus;
 	if (RequestResult.IsOk())
 	{
 		FMemoryReaderView Reader(RequestResult.ValueOrDie().GetView());
@@ -216,7 +223,7 @@ TIoStatusOr<FString> FStorageServerConnection::CreateShare(const FString& Worksp
 		PercentEncodeString(ResourceBuilder, Alias);
 	}
 	IStorageServerHttpClient::FResult ResultTuple = HttpClient->RequestSync(*ResourceBuilder, EStorageServerContentType::Unknown, "PUT");
-	TIoStatusOr<FIoBuffer> Result = ResultTuple.Get<0>();
+	TIoStatusOr<FIoBuffer> Result = ResultTuple.IoStatus;
 	if (Result.IsOk())
 	{
 		FMemoryView TextView(Result.ValueOrDie().GetView());
@@ -231,10 +238,10 @@ void FStorageServerConnection::PackageStoreRequest(TFunctionRef<void(FPackageSto
 	ResourceBuilder.Append(BaseURI).Append("/entries?fieldfilter=packagestoreentry");
 
 	IStorageServerHttpClient::FResult ResultTuple = HttpClient->RequestSync(*ResourceBuilder, EStorageServerContentType::CompressedBinary);
-	TIoStatusOr<FIoBuffer> Result = ResultTuple.Get<0>();
+	TIoStatusOr<FIoBuffer> Result = ResultTuple.IoStatus;
 	if (Result.IsOk())
 	{
-		EStorageServerContentType ContentType = ResultTuple.Get<1>();
+		EStorageServerContentType ContentType = ResultTuple.ContentType;
 		FCbObject ResponseObj = ProcessResponse(Result.ValueOrDie(), ContentType);
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(StorageServerPackageStoreRequestParseEntries);
@@ -248,7 +255,7 @@ void FStorageServerConnection::PackageStoreRequest(TFunctionRef<void(FPackageSto
 	}
 	else
 	{
-		UE_LOG(LogStorageServerConnection, Fatal, TEXT("Failed to read oplog from storage server. '%s'"), *Result.Status().ToString());
+		UE_LOGF(LogStorageServerConnection, Fatal, "Failed to read oplog from storage server. '%ls'", *Result.Status().ToString());
 	}
 }
 
@@ -260,10 +267,10 @@ void FStorageServerConnection::FileManifestRequest(TFunctionRef<void(FIoChunkId 
 	ResourceBuilder.Append(BaseURI).Append("/files?refresh=true&fieldnames=id,clientpath,rawsize");
 
 	IStorageServerHttpClient::FResult ResultTuple = HttpClient->RequestSync(*ResourceBuilder, EStorageServerContentType::CompressedBinary);
-	TIoStatusOr<FIoBuffer> Result = ResultTuple.Get<0>();
+	TIoStatusOr<FIoBuffer> Result = ResultTuple.IoStatus;
 	if (Result.IsOk())
 	{
-		EStorageServerContentType ContentType = ResultTuple.Get<1>();
+		EStorageServerContentType ContentType = ResultTuple.ContentType;
 		FCbObject ResponseObj = ProcessResponse(Result.ValueOrDie(), ContentType);
 		for (FCbField& FileArrayEntry : ResponseObj["files"].AsArray())
 		{
@@ -282,7 +289,7 @@ void FStorageServerConnection::FileManifestRequest(TFunctionRef<void(FIoChunkId 
 	}
 	else
 	{
-		UE_LOG(LogStorageServerConnection, Fatal, TEXT("Failed to read file manifest from storage server. '%s'"), *Result.Status().ToString());
+		UE_LOGF(LogStorageServerConnection, Fatal, "Failed to read file manifest from storage server. '%ls'", *Result.Status().ToString());
 	}
 }
 
@@ -294,7 +301,7 @@ void FStorageServerConnection::ChunkInfosRequest(TFunctionRef<void(FIoChunkId Id
 	ResourceBuilder.Append(BaseURI).Append("/chunkinfos?fieldnames=id,rawhash,rawsize");
 
 	IStorageServerHttpClient::FResult ResultTuple = HttpClient->RequestSync(*ResourceBuilder, EStorageServerContentType::CbObject);
-	TIoStatusOr<FIoBuffer> Result = ResultTuple.Get<0>();
+	TIoStatusOr<FIoBuffer> Result = ResultTuple.IoStatus;
 	if (Result.IsOk())
 	{
 		FMemoryReaderView Reader(Result.ValueOrDie().GetView());
@@ -314,7 +321,7 @@ void FStorageServerConnection::ChunkInfosRequest(TFunctionRef<void(FIoChunkId Id
 	}
 	else
 	{
-		UE_LOG(LogStorageServerConnection, Fatal, TEXT("Failed to read file manifest from storage server. '%s'"), *Result.Status().ToString());
+		UE_LOGF(LogStorageServerConnection, Fatal, "Failed to read file manifest from storage server. '%ls'", *Result.Status().ToString());
 	}
 }
 
@@ -338,7 +345,7 @@ int64 FStorageServerConnection::ChunkSizeRequest(const FIoChunkId& ChunkId)
 
 	const double StartTime = FPlatformTime::Seconds();
 	IStorageServerHttpClient::FResult ResultTuple = HttpClient->RequestSync(*ResourceBuilder, EStorageServerContentType::CbObject);
-	TIoStatusOr<FIoBuffer> Result = ResultTuple.Get<0>();
+	TIoStatusOr<FIoBuffer> Result = ResultTuple.IoStatus;
 	if (Result.IsOk())
 	{
 		const double Duration = FPlatformTime::Seconds() - StartTime;
@@ -357,7 +364,7 @@ int64 FStorageServerConnection::ChunkSizeRequest(const FIoChunkId& ChunkId)
 	}
 	else if (Result.Status().GetErrorCode() != EIoErrorCode::NotFound)
 	{
-		UE_LOG(LogStorageServerConnection, Fatal, TEXT("Failed to get chunk size from storage server. '%s'"), *Result.Status().ToString());
+		UE_LOGF(LogStorageServerConnection, Fatal, "Failed to get chunk size from storage server. '%ls'", *Result.Status().ToString());
 	}
 
 	return -1;
@@ -389,7 +396,11 @@ TIoStatusOr<FIoBuffer> FStorageServerConnection::ReadChunkRequest(
 	{
 		bWasCached = true;
 		ZenCacheHit(CacheChunkBuffer.GetSize());
-		ResultTuple = IStorageServerHttpClient::FResult(CacheChunkBuffer, CacheContentType);
+		ResultTuple = IStorageServerHttpClient::FResult{
+			.IoStatus       = TIoStatusOr<FIoBuffer>(CacheChunkBuffer),
+			.ContentType    = CacheContentType,
+			.HttpStatusCode = 200
+		};
 	}
 	else
 	{
@@ -413,13 +424,21 @@ TIoStatusOr<FIoBuffer> FStorageServerConnection::ReadChunkRequest(
 				{
 					ensure(ChunkId == Id);
 					Data.MakeOwned();
-					ResultTuple = IStorageServerHttpClient::FResult(Data, MimeType);
+					ResultTuple = IStorageServerHttpClient::FResult{
+						.IoStatus       = TIoStatusOr<FIoBuffer>(Data),
+						.ContentType    = MimeType,
+						.HttpStatusCode = 200
+					};
 					ResultModTag = ModTag.GetValue(); // ModTag must be present for cache invalidation to work
 				});
 
 			if (!ResultStatus.IsOk())
 			{
-				ResultTuple = IStorageServerHttpClient::FResult(ResultStatus, EStorageServerContentType::Unknown);
+				ResultTuple = IStorageServerHttpClient::FResult{
+					.IoStatus       = TIoStatusOr<FIoBuffer>(ResultStatus),
+					.ContentType    = EStorageServerContentType::Unknown,
+					.HttpStatusCode = 0
+				};
 			}
 		}
 #else
@@ -439,8 +458,8 @@ TIoStatusOr<FIoBuffer> FStorageServerConnection::ReadChunkRequest(
 	{
 		if (!bWasCached && CacheStrategy.IsValid())
 		{
-			ZenCacheMiss(ResultTuple.Key.ValueOrDie().GetSize());
-			CacheStrategy->CacheChunk(ChunkId, Offset, Size, ResultTuple.Key.ValueOrDie(), ResultTuple.Value, ResultModTag);
+			ZenCacheMiss(ResultTuple.IoStatus.ValueOrDie().GetSize());
+			CacheStrategy->CacheChunk(ChunkId, Offset, Size, ResultTuple.IoStatus.ValueOrDie(), ResultTuple.ContentType, ResultModTag);
 		}
 
 		const double Duration = FPlatformTime::Seconds() - StartTime;
@@ -481,7 +500,7 @@ FIoStatus FStorageServerConnection::ReadChunkBatchRequest(const TArray<FChunkBat
 		{
 			if (RequestedChunkIds.Contains(Chunk.ChunkId))
 			{
-				UE_LOG(LogStorageServerConnection, Fatal, TEXT("Multiple requests to the same chunkid are not supported (%s is already present)"), *LexToString(Chunk.ChunkId));
+				UE_LOGF(LogStorageServerConnection, Fatal, "Multiple requests to the same chunkid are not supported (%ls is already present)", *LexToString(Chunk.ChunkId));
 				return FIoStatus::Unknown;
 			}
 
@@ -536,7 +555,7 @@ FIoStatus FStorageServerConnection::ReadChunkBatchRequest(const TArray<FChunkBat
 		EStorageServerContentType::CbObject
 	);
 
-	TIoStatusOr<FIoBuffer> Result = HttpResult.Get<0>();
+	TIoStatusOr<FIoBuffer> Result = HttpResult.IoStatus;
 
 	if (!Result.IsOk())
 	{
@@ -573,7 +592,7 @@ FIoStatus FStorageServerConnection::ReadChunkBatchRequest(const TArray<FChunkBat
 
 	if (Header.Magic != 0xaa77aacc)
 	{
-		UE_LOG(LogStorageServerConnection, Fatal, TEXT("Read incorrect header magic from server response - expected %x, got %x"), 0xaa77aacc, Header.Magic);
+		UE_LOGF(LogStorageServerConnection, Fatal, "Read incorrect header magic from server response - expected %x, got %x", 0xaa77aacc, Header.Magic);
 		return FIoStatus::Unknown;
 	}
 
@@ -834,6 +853,11 @@ bool FStorageServerConnection::IsHostnameAddress(const FString Address)
 	return Address.StartsWith(TEXT("hostname://"));
 }
 
+bool FStorageServerConnection::IsUDSSocketAddress(const FString Address)
+{
+	return Address.EndsWith(TEXT(".sock"));
+}
+
 TUniquePtr<IStorageServerHttpClient> FStorageServerConnection::CreateHttpClient(const FString Address, const int32 Port)
 {
 	TSharedPtr<FInternetAddr> Addr = StringToInternetAddr(Address, Port);
@@ -841,13 +865,23 @@ TUniquePtr<IStorageServerHttpClient> FStorageServerConnection::CreateHttpClient(
 	// Use Address as Hostname if we can't resolve FInternetAddr
 	FString HostName = Addr.IsValid() ? Addr->ToString(false) : Address;
 
-	UE_LOG(LogStorageServerConnection, Display, TEXT("Creating zen store connection to %s:%i (\"%s\")."), *Address, Port, *HostName);
+	UE_LOGF(LogStorageServerConnection, Display, "Creating zen store connection to %ls:%i (\"%ls\").", *Address, Port, *HostName);
 
 	TUniquePtr<IBuiltInHttpClientSocketPool> SocketPool;
 	if (IsPlatformSocketAddress(Address))
 	{
 		SocketPool = MakeUnique<FBuiltInHttpClientPlatformSocketPool>(Address); 
 	}
+#if PLATFORM_HAS_BSD_SOCKET_FEATURE_WINSOCKETS
+	else if (IsUDSSocketAddress(Address))
+	{
+		SocketPool = MakeUnique<FBuiltInHttpClientUDSSocketPool>(Address);
+		// The request will be forwarded by the system that reads from the socket to the right target server
+		// Hence the host name in this case doesn't matter. We overwrite it to something basic such as localhost
+		// so that the socket path such as 'I:/sockets/zenstore.sock' doesn't mess up the URI generation. 
+		HostName = "localhost"; 
+	}
+#endif
 	else
 	{
 		SocketPool = MakeUnique<FBuiltInHttpClientFSocketPool>(Addr, *ISocketSubsystem::Get());
@@ -863,6 +897,10 @@ TSharedPtr<FInternetAddr> FStorageServerConnection::StringToInternetAddr(const F
 	ISocketSubsystem& SocketSubsystem = *ISocketSubsystem::Get();
 
 	if (IsPlatformSocketAddress(HostAddr))
+	{
+		return Result;
+	}
+	else if (IsUDSSocketAddress(HostAddr))
 	{
 		return Result;
 	}
@@ -888,7 +926,7 @@ TSharedPtr<FInternetAddr> FStorageServerConnection::StringToInternetAddr(const F
 		}
 		else
 		{
-			UE_LOG(LogStorageServerConnection, Warning, TEXT("Ignoring storage server host IPV6 address on platform that doesn't support IPV6: %s"), *HostAddr);
+			UE_LOGF(LogStorageServerConnection, Warning, "Ignoring storage server host IPV6 address on platform that doesn't support IPV6: %ls", *HostAddr);
 			return TSharedPtr<FInternetAddr>();
 		}
 #else
@@ -918,31 +956,77 @@ TSharedPtr<FInternetAddr> FStorageServerConnection::StringToInternetAddr(const F
 	return Result;
 }
 
+bool FStorageServerConnection::ShouldRetryRequest(const IStorageServerHttpClient::FResult& Result)
+{
+	// Success doesn't need a retry.
+	if (Result.IoStatus.IsOk())
+	{
+		return false;
+	}
+
+	// 4xx responses encode a deterministic client-side failure (e.g. 400 Bad Request,
+	// 401 Unauthorized, 404 Not Found). Retrying the same request will produce the same
+	// response, so treat the whole 4xx range as terminal and let the caller report it.
+	if (Result.HttpStatusCode >= 400 && Result.HttpStatusCode < 500)
+	{
+		return false;
+	}
+
+	// Everything else - transport errors (HttpStatusCode == 0, e.g. send/recv failed
+	// before getting a response) and 5xx server errors - is potentially transient. Let
+	// the caller retry with backoff.
+	return true;
+}
+
 bool FStorageServerConnection::HandshakeRequest()
 {
-	// Handshakes are done with a limited connection timeout so that we can find out if the destination is unreachable in a timely manner.
-	const float ConnectionTimeoutSeconds = 5.0f;
+	// Handshakes are done with a limited per-attempt connection timeout so that we can
+	// find out if the destination is unreachable in a timely manner. Multiple attempts
+	// (with bounded backoff) tolerate a server that's briefly busy with a full accept
+	// backlog at startup time.
+	const float ConnectionTimeoutSeconds = 2.0f;
+	constexpr uint32 MaxAttempts = 10;
 
-	IStorageServerHttpClient::FResult ResultTuple = HttpClient->RequestSync(
-		BaseURI,
-		EStorageServerContentType::Unknown,
-		"GET",
-		TOptional<FIoBuffer>(),
-		EStorageServerContentType::Unknown,
-		TOptional<FIoBuffer>(),
-		ConnectionTimeoutSeconds,
-		false
-	);
-	TIoStatusOr<FIoBuffer> Result = ResultTuple.Get<0>();
-	if (Result.IsOk())
+	for (uint32 Attempt = 0; Attempt < MaxAttempts; Attempt++)
 	{
-		FMemoryReaderView Reader(Result.ValueOrDie().GetView());
-		FCbObject ResponseObj = LoadCompactBinary(Reader).AsObject();
-		// we currently don't have any concept of protocol versioning, if
-		// we succeed in communicating with the endpoint we're good since
-		// any breaking API change would need to be done in a backward
-		// compatible manner
-		return true;
+		if (Attempt > 0)
+		{
+			// 50ms, 100ms, 200ms, 400ms, 500ms, 500ms, ... cap at 500ms. Total worst-case
+			// backoff across 10 attempts is ~3.25s.
+			const int32 Shift = FMath::Min<int32>((int32)Attempt - 1, 4);
+			const float BackoffSeconds = FMath::Min(0.5f, 0.05f * (float)(1 << Shift));
+			FPlatformProcess::Sleep(BackoffSeconds);
+		}
+
+		IStorageServerHttpClient::FResult ResultTuple = HttpClient->RequestSync(
+			BaseURI,
+			EStorageServerContentType::Unknown,
+			"GET",
+			TOptional<FIoBuffer>(),
+			EStorageServerContentType::Unknown,
+			TOptional<FIoBuffer>(),
+			ConnectionTimeoutSeconds,
+			false
+		);
+		TIoStatusOr<FIoBuffer> Result = ResultTuple.IoStatus;
+		if (Result.IsOk())
+		{
+			FMemoryReaderView Reader(Result.ValueOrDie().GetView());
+			FCbObject ResponseObj = LoadCompactBinary(Reader).AsObject();
+			// we currently don't have any concept of protocol versioning, if
+			// we succeed in communicating with the endpoint we're good since
+			// any breaking API change would need to be done in a backward
+			// compatible manner
+			return true;
+		}
+
+		// Bail out early on a deterministic non-retryable response (e.g. any 4xx).
+		// Burning the remaining attempts on something the server has already definitively
+		// said no to is wasted time and noise in the logs.
+		if (!ShouldRetryRequest(ResultTuple))
+		{
+			break;
+		}
 	}
 
 	return false;
@@ -1180,8 +1264,8 @@ TIoStatusOr<FIoBuffer> FStorageServerConnection::ReadChunkRequestProcessHttpResu
 	const bool bHardwareTargetBuffer
 )
 {
-	TIoStatusOr<FIoBuffer> Result = ResultTuple.Get<0>();
-	EStorageServerContentType MimeType = ResultTuple.Get<1>();
+	TIoStatusOr<FIoBuffer> Result = ResultTuple.IoStatus;
+	EStorageServerContentType MimeType = ResultTuple.ContentType;
 	if (!Result.IsOk())
 	{
 		UE_LOG(LogStorageServerConnection, Warning, TEXT("Failed read chunk from storage server. '%s'  Offset:%" UINT64_FMT "  Size:%" UINT64_FMT), *Result.Status().ToString(), Offset, Size);
@@ -1324,13 +1408,13 @@ bool FStorageServerChunkBatchRequest::Issue(TFunctionRef<void(uint32 ChunkCount,
 	IStorageConnectionSocket* Socket = Send(Owner);
 	if (!Socket)
 	{
-		UE_LOG(LogStorageServerConnection, Fatal, TEXT("Failed to send chunk batch request to storage server."));
+		UE_LOGF(LogStorageServerConnection, Fatal, "Failed to send chunk batch request to storage server.");
 		return false;
 	}
 	FStorageServerResponse Response(Owner, *Socket);
 	if (!Response.IsOk())
 	{
-		UE_LOG(LogStorageServerConnection, Fatal, TEXT("Failed to read chunk batch from storage server. '%s'"), *Response.GetErrorMessage());
+		UE_LOGF(LogStorageServerConnection, Fatal, "Failed to read chunk batch from storage server. '%ls'", *Response.GetErrorMessage());
 		return false;
 	}
 
@@ -1341,13 +1425,13 @@ bool FStorageServerChunkBatchRequest::Issue(TFunctionRef<void(uint32 ChunkCount,
 	Response << Magic;
 	if (Magic != 0xbada'b00f)
 	{
-		UE_LOG(LogStorageServerConnection, Fatal, TEXT("Invalid magic in chunk batch response from storage server."));
+		UE_LOGF(LogStorageServerConnection, Fatal, "Invalid magic in chunk batch response from storage server.");
 		return false;
 	}
 	Response << ChunkCount;
 	if (ChunkCount > INT32_MAX)
 	{
-		UE_LOG(LogStorageServerConnection, Fatal, TEXT("Invalid chunk count in chunk batch response from storage server."));
+		UE_LOGF(LogStorageServerConnection, Fatal, "Invalid chunk count in chunk batch response from storage server.");
 		return false;
 	}
 	Response << Reserved1;

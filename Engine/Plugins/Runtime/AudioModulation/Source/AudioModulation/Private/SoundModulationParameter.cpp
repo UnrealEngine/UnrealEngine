@@ -33,21 +33,27 @@ void USoundModulationParameter::PostEditChangeProperty(struct FPropertyChangedEv
 
 void USoundModulationParameter::RefreshNormalizedValue()
 {
-	const float NewNormalizedValue = ConvertUnitToNormalized(Settings.ValueUnit);
-	const float NewNormalizedValueClamped = FMath::Clamp(NewNormalizedValue, 0.0f, 1.0f);
-	if (!FMath::IsNearlyEqual(NewNormalizedValueClamped, Settings.ValueNormalized))
+	float NewNormalizedValue = ConvertUnitToNormalized(Settings.ValueUnit);
+	if (IsModulationParameterClamped())
 	{
-		Settings.ValueNormalized = NewNormalizedValueClamped;
+		NewNormalizedValue = FMath::Clamp(NewNormalizedValue, 0.0f, 1.0f);
+	}
+	if (!FMath::IsNearlyEqual(NewNormalizedValue, Settings.ValueNormalized))
+	{
+		Settings.ValueNormalized = NewNormalizedValue;
 	}
 }
 
 void USoundModulationParameter::RefreshUnitValue()
 {
-	const float NewUnitValue = ConvertNormalizedToUnit(Settings.ValueNormalized);
-	const float NewUnitValueClamped = FMath::Clamp(NewUnitValue, GetUnitMin(), GetUnitMax());
-	if (!FMath::IsNearlyEqual(NewUnitValueClamped, Settings.ValueUnit))
+	float NewUnitValue = ConvertNormalizedToUnit(Settings.ValueNormalized);
+	if (IsModulationParameterClamped())
 	{
-		Settings.ValueUnit = NewUnitValueClamped;
+		NewUnitValue = FMath::Clamp(NewUnitValue, GetUnitMin(), GetUnitMax());
+	}
+	if (!FMath::IsNearlyEqual(NewUnitValue, Settings.ValueUnit))
+	{
+		Settings.ValueUnit = NewUnitValue;
 	}
 }
 #endif // WITH_EDITOR
@@ -63,6 +69,7 @@ Audio::FModulationParameter USoundModulationParameter::CreateParameter() const
 	Parameter.DefaultValue = GetUnitDefault();
 	Parameter.MinValue = GetUnitMin();
 	Parameter.MaxValue = GetUnitMax();
+	Parameter.bClampToNormalizedRange = Settings.bClampToNormalizedRange;
 	Parameter.TypeHash = GetTypeHash(this);
 
 #if WITH_EDITORONLY_DATA
@@ -71,6 +78,14 @@ Audio::FModulationParameter USoundModulationParameter::CreateParameter() const
 #endif // WITH_EDITORONLY_DATA
 
 	return Parameter;
+}
+
+bool USoundModulationParameter::IsModulationParameterClamped() const
+{
+	bool bClampToNormalizedRange = Settings.bClampToNormalizedRange;
+	Audio::GetModulationParameterClampValue(GetFName(), bClampToNormalizedRange);
+
+	return bClampToNormalizedRange;
 }
 
 bool USoundModulationParameterFrequencyBase::RequiresUnitConversion() const
@@ -242,6 +257,14 @@ Audio::FModulationParameter USoundModulationParameterBipolar::CreateDefaultParam
 	return DefaultParam;
 }
 
+USoundModulationParameterVolume::USoundModulationParameterVolume(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer)
+{
+#if WITH_EDITORONLY_DATA
+	Settings.bShowClampOption = true;
+#endif
+}
+
 bool USoundModulationParameterVolume::RequiresUnitConversion() const
 {
 	return true;
@@ -249,21 +272,39 @@ bool USoundModulationParameterVolume::RequiresUnitConversion() const
 
 Audio::FModulationUnitConversionFunction USoundModulationParameterVolume::GetUnitConversionFunction() const
 {
-	return [InUnitMin = GetUnitMin()](float& InOutValue)
+	return [InUnitMin = GetUnitMin(), InUnitMax = VolumeLimit, bClampToNormalized = IsModulationParameterClamped()](float& InOutValue)
 	{
 		InOutValue = InOutValue > 0.0f
 			? Audio::ConvertToDecibels(InOutValue)
 			: InUnitMin;
+
+		if (bClampToNormalized)
+		{
+			InOutValue = FMath::Clamp(InOutValue, InUnitMin, 0.0f);
+		}
+		else
+		{
+			InOutValue = FMath::Clamp(InOutValue, InUnitMin, InUnitMax);
+		}
 	};
 }
 
 Audio::FModulationNormalizedConversionFunction USoundModulationParameterVolume::GetNormalizedConversionFunction() const
 {
-	return [InUnitMin = GetUnitMin()](float& InOutValue)
+	return [InUnitMin = GetUnitMin(), InUnitMax = VolumeLimit, bClampToNormalized = IsModulationParameterClamped()](float& InOutValue)
 	{
 		InOutValue = InOutValue < InUnitMin || FMath::IsNearlyEqual(InOutValue, InUnitMin)
 			? 0.0f
 			: Audio::ConvertToLinear(InOutValue);
+
+		if (bClampToNormalized)
+		{
+			InOutValue = FMath::Clamp(InOutValue, 0, 1.0f);
+		}
+		else
+		{
+			InOutValue = FMath::Clamp(InOutValue, 0, Audio::ConvertToLinear(InUnitMax));
+		}
 	};
 }
 
@@ -275,6 +316,11 @@ float USoundModulationParameterVolume::GetUnitMin() const
 float USoundModulationParameterVolume::GetUnitMax() const
 {
 	return 0.0f;
+}
+
+TRange<float> USoundModulationParameterVolume::GetNormalizedLimits() const
+{
+	return TRange<float>(0.0f, Audio::ConvertToLinear(VolumeLimit));
 }
 
 Audio::FModulationParameter USoundModulationParameterVolume::CreateDefaultParameter(float MinUnitVolume)
@@ -295,6 +341,15 @@ Audio::FModulationParameter USoundModulationParameterVolume::CreateDefaultParame
 
 	return NewParam;
 }
+
+#if WITH_EDITOR
+void USoundModulationParameterVolume::PostEditChangeProperty(FPropertyChangedEvent& InPropertyChangedEvent)
+{
+	VolumeLimit = FMath::Max(VolumeLimit, MinVolume);
+	
+	Super::PostEditChangeProperty(InPropertyChangedEvent);
+}
+#endif
 
 USoundModulationParameterAdditive::USoundModulationParameterAdditive(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
@@ -362,8 +417,8 @@ namespace AudioModulation
 					Breadcrumb.Append(*InClassName).Append(" '").Append(*InName).Append("'");
 				}
 
-				UE_LOG(LogAudioModulation, Display,
-					TEXT("Parameter '%s' not registered.  Registration forced via '%s'."),
+				UE_LOGF(LogAudioModulation, Display,
+					"Parameter '%ls' not registered.  Registration forced via '%ls'.",
 					*ParamName.ToString(),
 					*Breadcrumb);
 

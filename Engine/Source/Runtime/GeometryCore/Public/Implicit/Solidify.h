@@ -178,9 +178,7 @@ public:
 		this->SeedPoints = SeedPointsIn;
 	}
 
-	virtual ~FWindingNumberBasedSolidify()
-	{
-	}
+	virtual ~FWindingNumberBasedSolidify() = default;
 
 	///
 	/// Inputs

@@ -2,17 +2,24 @@
 
 #include "CineAssembly.h"
 
+#include "Algo/Contains.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "CineAssemblyNamingTokens.h"
 #include "HAL/FileManager.h"
 #include "JsonObjectConverter.h"
 #include "LevelSequenceShotMetaDataLibrary.h"
 #include "MovieScene.h"
+#include "MovieSceneFolder.h"
+#include "MovieSceneSubAssemblySection.h"
+#include "MovieSceneSubAssemblyTrack.h"
 #include "NamingTokensEngineSubsystem.h"
+#include "Sections/MovieSceneCinematicShotSection.h"
 #include "Sections/MovieSceneSubSection.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 #include "Serialization/JsonWriter.h"
+#include "Tracks/MovieSceneCinematicShotTrack.h"
+#include "Tracks/MovieSceneEventTrack.h"
 #include "Tracks/MovieSceneSubTrack.h"
 #include "UniversalObjectLocator.h"
 #include "UObject/AssetRegistryTagsContext.h"
@@ -20,12 +27,22 @@
 #if WITH_EDITOR
 #include "AssetToolsModule.h"
 #include "MovieSceneMetaData.h"
+#include "MovieSceneToolsProjectSettings.h"
 #endif
 
 #define LOCTEXT_NAMESPACE "CineAssembly"
 
+DEFINE_LOG_CATEGORY_STATIC(LogCineAssembly, Log, All)
+
 const FName UCineAssembly::AssetRegistryTag_AssemblyType = "AssemblyType";
+const FName UCineAssembly::AssetRegistryTag_SchemaGuid = "CineAssemblySchemaID";
 const FName UCineAssembly::AssemblyGuidPropertyName = GET_MEMBER_NAME_CHECKED(UCineAssembly, AssemblyGuid);
+
+FOnCineAssemblyMetadataChanged& UCineAssembly::OnAssemblyMetadataChanged()
+{
+	static FOnCineAssemblyMetadataChanged Instance;
+	return Instance;
+}
 
 namespace UE::CineAssembly
 {
@@ -122,16 +139,79 @@ bool UCineAssembly::IsCompatibleAsSubSequence(const UMovieSceneSequence& ParentS
 	return !bIsDataOnly;
 }
 
+#if WITH_EDITOR
+ETrackSupport UCineAssembly::IsTrackSupportedImpl(TSubclassOf<class UMovieSceneTrack> InTrackClass) const
+{
+	// If the UObject that owns this assembly is a Schema (rather than a UPackage, for example), then we know that this Assembly is actually a Schema Template that is only ever edited in the Schema Sequencer.
+	if (GetTypedOuter<UCineAssemblySchema>())
+	{
+		// Event tracks are not supported in the Schema Sequencer
+		// Subsequence Tracks and Cinematic Shot Tracks are not supported in the Schema Sequencer, because the custom SubAssembly Track is used instead
+		if ((InTrackClass == UMovieSceneEventTrack::StaticClass()) || (InTrackClass == UMovieSceneSubTrack::StaticClass()) || (InTrackClass == UMovieSceneCinematicShotTrack::StaticClass()))
+		{
+			return ETrackSupport::NotSupported;
+		}
+	}
+
+	return Super::IsTrackSupportedImpl(InTrackClass);
+}
+#endif //WITH_EDITOR
+
 void UCineAssembly::Initialize()
 {
 	Super::Initialize();
+
+#if WITH_EDITOR
+	const UMovieSceneToolsProjectSettings* MovieSceneToolsProjectSettings = GetDefault<UMovieSceneToolsProjectSettings>();
+
+	const FFrameRate TickResolution = MovieScene->GetTickResolution();
+	const FFrameNumber DefaultStartFrame = (MovieSceneToolsProjectSettings->DefaultStartTime * TickResolution).FloorToFrame();
+	const int32 DefaultDuration = (MovieSceneToolsProjectSettings->DefaultDuration * TickResolution).FloorToFrame().Value;
+
+	MovieScene->SetPlaybackRange(DefaultStartFrame, DefaultDuration);
+#endif // WITH_EDITOR
 }
 
-void UCineAssembly::InitializeFromTemplate(ULevelSequence* Template)
+void UCineAssembly::InitializeFromSchema(UCineAssemblySchema* InSchema, bool bDuplicateMovieScene)
 {
-	Initialize();
+	TSet<const UCineAssemblySchema*> SchemaAncestors;
+	InitializeFromSchemaInternal(InSchema, SchemaAncestors, bDuplicateMovieScene);
+}
+
+void UCineAssembly::InitializeFromSchemaInternal(UCineAssemblySchema* InSchema, TSet<const UCineAssemblySchema*>& SchemaAncestors, bool bDuplicateMovieScene)
+{
+	ChangeSchema(InSchema);
+
+	if (InSchema)
+	{
+		SchemaAncestors.Add(InSchema);
+		InitializeFromTemplate(InSchema->TemplateSequence, bDuplicateMovieScene);
+		ConvertSubAssemblyTracksInternal(SchemaAncestors);
+		SchemaAncestors.Remove(InSchema);
+	}
+}
+
+void UCineAssembly::InitializeFromTemplate(ULevelSequence* Template, bool bDuplicateMovieScene)
+{
+	if (!MovieScene)
+	{
+		Initialize();
+	}
 
 	if (Template == nullptr)
+	{
+		return;
+	}
+
+	if (UCineAssembly* TemplateAssembly = Cast<UCineAssembly>(Template))
+	{
+		PathRelativeToRoot = TemplateAssembly->PathRelativeToRoot;
+		DefaultFolderNames = TemplateAssembly->DefaultFolderNames;
+		AssociatedAssets = TemplateAssembly->AssociatedAssets;
+		MetadataLinks = TemplateAssembly->MetadataLinks;
+	}
+
+	if (!bDuplicateMovieScene)
 	{
 		return;
 	}
@@ -147,7 +227,12 @@ void UCineAssembly::InitializeFromTemplate(ULevelSequence* Template)
 			return;
 		}
 
+		// Cache the display rate of the original initialized movie scene, which will be restored after the movie scene is replaced with the one from the template
+		const FFrameRate OriginalDisplayRate = MovieScene->GetDisplayRate();
+
 		MovieScene = DuplicateMovieScene;
+
+		MovieScene->SetDisplayRate(OriginalDisplayRate);
 
 		// Fix up supported bindings
 		if (const FMovieSceneBindingReferences* TemplateBindingReferences = Template->GetBindingReferences())
@@ -203,7 +288,7 @@ void UCineAssembly::ChangeSchema(UCineAssemblySchema* InSchema)
 	// Reset the assembly's name based on the schema template
 	if (BaseSchema)
 	{
-		AssemblyName.Template = BaseSchema->DefaultAssemblyName;
+		AssemblyName.Template = BaseSchema->GetDefaultAssemblyName();
 	}
 	else
 	{
@@ -248,157 +333,396 @@ void UCineAssembly::ChangeSchema(UCineAssemblySchema* InSchema)
 		}
 	}
 
-	// Reset the list of SubAssembly names to create from the Schema
-	SubAssemblyNames.Reset();
-	if (BaseSchema)
-	{
-		for (const FString& SubAssemblyName : BaseSchema->SubsequencesToCreate)
-		{
-			FTemplateString NewTemplateName;
-			NewTemplateName.Template = SubAssemblyName;
-			SubAssemblyNames.Add(NewTemplateName);
-		}
-	}
-
 	// Reset the list of folders names to create from the Schema
+	PathRelativeToRoot.Template.Reset();
+	PathRelativeToRoot.Resolved = FText::GetEmpty();
 	DefaultFolderNames.Reset();
-	if (BaseSchema)
-	{
-		for (const FString& FolderName : BaseSchema->FoldersToCreate)
-		{
-			FTemplateString NewTemplateName;
-			NewTemplateName.Template = FolderName;
-			DefaultFolderNames.Add(NewTemplateName);
-		}
-	}
 
-	// Update the Data Only flag on the assembly
+	SubAssemblies.Empty();
+
 	if (BaseSchema)
 	{
+		// Update the Data Only flag on the assembly
 		bIsDataOnly = BaseSchema->bIsDataOnly;
+
+		// Apply the schema's default Level if one is specified
+		if (BaseSchema->bOverrideDefaultLevel)
+		{
+			Level = BaseSchema->DefaultLevel;
+		}
 	}
 }
 
 #if WITH_EDITOR
 void UCineAssembly::CreateSubAssemblies()
 {
-	if (!BaseSchema)
+	// Deprecated
+}
+void UCineAssembly::CreateSubFolders()
+{
+	// Deprecated
+}
+#endif // WITH_EDITOR
+
+UCineAssembly* UCineAssembly::CreateSubAssemblyFromTemplate(UObject* TemplateObject, TSet<const UCineAssemblySchema*>& SchemaAncestors)
+{
+	// The new SubAssembly begins as a transient object so that it can be configured before it is named and given a package.
+	// This allows us to set its metadata first before trying to resolve any tokens which might appear in the SubAssemblyName.
+	UCineAssembly* SubAssembly = nullptr;
+
+	if (UCineAssemblySchema* SchemaTemplate = Cast<UCineAssemblySchema>(TemplateObject))
 	{
-		return;
-	}
-
-	// Get the path where the top-level assembly will be created so we can create other assets relative to it
-	FString AssemblyPath;
-	FString AssemblyRootFolder;
-	GetAssetPathAndRootFolder(AssemblyPath, AssemblyRootFolder);
-
-	// Create the default folders for this assembly, based on the schema
-	for (FTemplateString& FolderPath : DefaultFolderNames)
-	{
-		// Resolve any tokens found in the name of the SubAssembly before attempting to create it 
-		FolderPath.Resolved = UCineAssemblyNamingTokens::GetResolvedText(FolderPath.Template, this);
-
-		if (FolderPath.Resolved.IsEmpty())
+		// Early-out if a cycle is detected to prevent infinite recursion
+		if (SchemaAncestors.Contains(SchemaTemplate))
 		{
-			continue;
+			UE_LOGF(LogCineAssembly, Error, "Skipped SubAssembly from Schema '%ls' because the Schema is already an ancestor in the current assembly creation call stack (this would cause infinite recursion)", *SchemaTemplate->GetPathName());
+			return nullptr;
 		}
 
-		const FString PathToCreate = AssemblyRootFolder / FolderPath.Resolved.ToString();
-		const FString RelativeFilePath = FPackageName::LongPackageNameToFilename(PathToCreate);
-		const FString AbsoluteFilePath = FPaths::ConvertRelativePathToFull(RelativeFilePath);
-
-		// Create the directory on disk, then add its path to the asset registry so it appears in Content Browser
-		if (!IFileManager::Get().DirectoryExists(*AbsoluteFilePath))
-		{
-			constexpr bool bCreateParentFoldersIfMissing = true;
-			if (IFileManager::Get().MakeDirectory(*AbsoluteFilePath, bCreateParentFoldersIfMissing))
-			{
-				FAssetRegistryModule& AssetRegistryModule = FModuleManager::GetModuleChecked<FAssetRegistryModule>("AssetRegistry");
-				AssetRegistryModule.Get().AddPath(PathToCreate);
-			}
-		}
+		SubAssembly = NewObject<UCineAssembly>(GetTransientPackage());
+		SubAssembly->InitializeFromSchemaInternal(SchemaTemplate, SchemaAncestors);
 	}
-
-	// Early-out if the subassemblies have already been created (as would be the case if this was a duplicated assembly)
-	if (!SubAssemblies.IsEmpty())
+	else if (UCineAssembly* AssemblyTemplate = Cast<UCineAssembly>(TemplateObject))
 	{
-		return;
-	}
+		SubAssembly = Cast<UCineAssembly>(StaticDuplicateObject(AssemblyTemplate, GetTransientPackage(), NAME_None, RF_Transient));
 
-	IAssetTools& AssetTools = FModuleManager::GetModuleChecked<FAssetToolsModule>("AssetTools").Get();
-
-	// Create a new CineAssembly for each subsequence, set its playback range to match the parent sequence, and add it to the subsequence track
-	for (FTemplateString& SubAssemblyName : SubAssemblyNames)
-	{
-		// Resolve any tokens found in the name of the SubAssembly before attempting to create it 
-		SubAssemblyName.Resolved = UCineAssemblyNamingTokens::GetResolvedText(SubAssemblyName.Template, this);
-
-		const FString SubAssemblyFilename = FPaths::GetBaseFilename(SubAssemblyName.Resolved.ToString());
-
-		if (SubAssemblyFilename.IsEmpty())
+		if (!SubAssembly)
 		{
-			continue;
+			UE_LOGF(LogCineAssembly, Error, "Failed to duplicate the UCineAssembly template '%ls'", *AssemblyTemplate->GetPathName());
+			return nullptr;
 		}
 
-		// Add a subsequence track to the assembly's sequence
-		UMovieSceneSubTrack* SubTrack = Cast<UMovieSceneSubTrack>(MovieScene->AddTrack(UMovieSceneSubTrack::StaticClass()));
-		SubTrack->SetDisplayName(FText::FromString(SubAssemblyFilename));
+		SubAssembly->SourceAssemblyPath = FPaths::GetPath(AssemblyTemplate->GetPathName());
+		SubAssembly->DuplicateManagedSubAssemblies();
+	}
+	else if (ULevelSequence* SequenceTemplate = Cast<ULevelSequence>(TemplateObject))
+	{
+		SubAssembly = NewObject<UCineAssembly>(GetTransientPackage());
+		SubAssembly->InitializeFromTemplate(SequenceTemplate);
 
-		// Before creating each subassembly, sanity check that each one will actually have a unique name (in case there are duplicates in the schema description)
-		FString UniquePackageName;
-		FString UniqueAssetName;
-		AssetTools.CreateUniqueAssetName(AssemblyRootFolder / SubAssemblyName.Resolved.ToString(), TEXT(""), UniquePackageName, UniqueAssetName);
+		SubAssembly->SourceAssemblyPath = FPaths::GetPath(SequenceTemplate->GetPathName());
+	}
+	else
+	{
+		// No template is specified, so create a new blank Assembly
+		SubAssembly = NewObject<UCineAssembly>(GetTransientPackage());
+		SubAssembly->Initialize();
+	}
 
-		const FString SubAssemblyPath = FPaths::GetPath(UniquePackageName);
+	SubAssembly->ParentAssembly = this;
+	return SubAssembly;
+}
 
-		UPackage* SubAssemblyPackage = CreatePackage(*UniquePackageName);
+void UCineAssembly::RemoveAssociatedAsset(const FGuid& InAssetID)
+{
+	Modify();
 
-		const EObjectFlags Flags = RF_Public | RF_Standalone | RF_Transactional;
-		UCineAssembly* SubAssembly = NewObject<UCineAssembly>(SubAssemblyPackage, UCineAssembly::StaticClass(), FName(*UniqueAssetName), Flags);
+	// Remove the input asset from the associate asset list
+	AssociatedAssets.RemoveAll([&InAssetID](const FAssemblyAssociatedAssetDesc& AssetDesc) { return AssetDesc.AssetID == InAssetID; });
 
-		if (SubAssembly)
+	// Remove any metadata links that link to the removed asset
+	for (auto It = MetadataLinks.CreateIterator(); It; ++It)
+	{
+		if (It->Value == InAssetID)
 		{
-			ULevelSequence* Template = nullptr;
-			// Check to see if there is a supplied templated for this Subsequence.
-			if (FSoftObjectPath* TemplatePath = BaseSchema->SubsequenceTemplates.Find(SubAssemblyName.Template))
-			{
-				Template = Cast<ULevelSequence>(TemplatePath->TryLoad());
-			}
-
-			if (Template != nullptr)
-			{
-				SubAssembly->InitializeFromTemplate(Template);
-			}
-			else
-			{
-				SubAssembly->Initialize();
-			}
-
-			const TRange<FFrameNumber> PlaybackRange = MovieScene->GetPlaybackRange();
-			SubAssembly->GetMovieScene()->SetPlaybackRange(PlaybackRange);
-
-			SubAssembly->Level = Level;
-			SubAssembly->ParentAssembly = this;
-			SubAssembly->Production = Production;
-			SubAssembly->ProductionName = ProductionName;
-
-			ULevelSequenceShotMetaDataLibrary::SetIsSubSequence(SubAssembly, true);
-
-			const FFrameNumber StartFrame = PlaybackRange.GetLowerBoundValue();
-			const int32 Duration = PlaybackRange.Size<FFrameNumber>().Value;
-
-			UMovieSceneSubSection* SubSection = SubTrack->AddSequence(SubAssembly, StartFrame, Duration);
-			SubAssemblies.Add(SubSection);
-
-			// Notify the asset registry about the new subassembly
-			FAssetRegistryModule::AssetCreated(SubAssembly);
-
-			// Mark the package dirty
-			SubAssemblyPackage->MarkPackageDirty();
+			It.RemoveCurrent();
 		}
 	}
 }
-#endif
+
+UCineAssembly* UCineAssembly::FindSubAssembly(const FGuid& InAssemblyID) const
+{
+	for (UMovieSceneSubSection* SubSection : SubAssemblies)
+	{
+		if (UCineAssembly* SubAssembly = Cast<UCineAssembly>(SubSection ? SubSection->GetSequence() : nullptr))
+		{
+			if (SubAssembly->GetAssemblyGuid() == InAssemblyID)
+			{
+				return SubAssembly;
+			}
+		}
+	}
+	return nullptr;
+}
+
+void UCineAssembly::ValidateMetadataLinks()
+{
+	if (MetadataLinks.IsEmpty())
+	{
+		return;
+	}
+
+	const UCineAssemblySchema* Schema = BaseSchema.Get() ? BaseSchema.Get() : GetTypedOuter<UCineAssemblySchema>();
+	if (!Schema)
+	{
+		return;
+	}
+
+	// Gather all valid GUIDs from associated assets
+	TSet<FGuid> ValidGUIDs;
+	for (const FAssemblyAssociatedAssetDesc& AssetDesc : AssociatedAssets)
+	{
+		ValidGUIDs.Add(AssetDesc.AssetID);
+	}
+
+	// Gather valid GUIDs from SubAssembly sections in the MovieScene
+	if (UMovieScene* InMovieScene = GetMovieScene())
+	{
+		for (UMovieSceneSection* Section : InMovieScene->GetAllSections())
+		{
+			if (UMovieSceneSubAssemblySection* SubAssemblySection = Cast<UMovieSceneSubAssemblySection>(Section))
+			{
+				ValidGUIDs.Add(SubAssemblySection->GetSectionID());
+			}
+		}
+	}
+
+	// Gather valid GUIDs from managed SubAssemblies
+	for (UMovieSceneSubSection* SubSection : SubAssemblies)
+	{
+		if (UCineAssembly* SubAssembly = Cast<UCineAssembly>(SubSection ? SubSection->GetSequence() : nullptr))
+		{
+			ValidGUIDs.Add(SubAssembly->GetAssemblyGuid());
+		}
+	}
+
+	// Gather valid metadata keys from the schema
+	TSet<FString> ValidKeys;
+	Schema->ForEachMetadataDesc([&ValidKeys](const FAssemblyMetadataDesc& MetadataDesc)
+	{
+		ValidKeys.Add(MetadataDesc.Key);
+		return true;
+	});
+
+	// Remove entries with stale keys or stale GUIDs
+	for (auto It = MetadataLinks.CreateIterator(); It; ++It)
+	{
+		if (!ValidKeys.Contains(It->Key) || !ValidGUIDs.Contains(It->Value))
+		{
+			Modify();
+			It.RemoveCurrent();
+		}
+	}
+}
+
+void UCineAssembly::DuplicateManagedSubAssemblies()
+{
+	if (!MovieScene)
+	{
+		return;
+	}
+
+#if WITH_EDITOR
+	const bool bIsReadOnly = MovieScene->IsReadOnly();
+	MovieScene->SetReadOnly(false);
+#endif // WITH_EDITOR
+
+	for (TObjectPtr<UMovieSceneSubSection>& SubSection : SubAssemblies)
+	{
+		if (!SubSection)
+		{
+			continue;
+		}
+
+		UCineAssembly* OriginalSubAssembly = Cast<UCineAssembly>(SubSection->GetSequence());
+		if (!OriginalSubAssembly)
+		{
+			continue;
+		}
+
+		UCineAssembly* DuplicateSubAssembly = Cast<UCineAssembly>(StaticDuplicateObject(OriginalSubAssembly, GetTransientPackage(), NAME_None, RF_Transient));
+		if (DuplicateSubAssembly)
+		{
+			DuplicateSubAssembly->ParentAssembly = this;
+			DuplicateSubAssembly->SourceAssemblyPath = FPaths::GetPath(OriginalSubAssembly->GetPathName());
+			DuplicateSubAssembly->SourceAssembly = OriginalSubAssembly;
+
+			const bool bIsSectionLocked = SubSection->IsLocked();
+			SubSection->SetIsLocked(false);
+			SubSection->SetSequence(DuplicateSubAssembly);
+			SubSection->SetIsLocked(bIsSectionLocked);
+
+			DuplicateSubAssembly->DuplicateManagedSubAssemblies();
+		}
+	}
+
+#if WITH_EDITOR
+	MovieScene->SetReadOnly(bIsReadOnly);
+#endif // WITH_EDITOR
+}
+
+void UCineAssembly::ConvertSubAssemblyTracks()
+{
+	TSet<const UCineAssemblySchema*> SchemaAncestors;
+	if (BaseSchema)
+	{
+		SchemaAncestors.Add(BaseSchema);
+	}
+	ConvertSubAssemblyTracksInternal(SchemaAncestors);
+	RenameSubAssemblies();
+}
+
+void UCineAssembly::ConvertSubAssemblyTracksInternal(TSet<const UCineAssemblySchema*>& SchemaAncestors)
+{
+	// Replace any SubAssemblyTracks we find with either a MovieSceneSubTrack or MovieSceneCinematicShotTrack, depending on the TrackType
+	while (UMovieSceneSubAssemblyTrack* SubAssemblyTrack = MovieScene->FindTrack<UMovieSceneSubAssemblyTrack>())
+	{
+		// Add a new track to the MovieScene. The SubAssemblyTrack will be removed from the MovieScene at the bottom of this loop.
+		UClass* TrackClass = SubAssemblyTrack->IsSubsequenceTrack() ? UMovieSceneSubTrack::StaticClass() : UMovieSceneCinematicShotTrack::StaticClass();
+		UMovieSceneNameableTrack* NewTrack = Cast<UMovieSceneNameableTrack>(MovieScene->AddTrack(TrackClass));
+
+#if WITH_EDITOR
+		NewTrack->SetDisplayName(SubAssemblyTrack->GetDisplayName());
+#endif // WITH_EDITOR
+
+		for (UMovieSceneSection* Section : SubAssemblyTrack->GetAllSections())
+		{
+			if (UMovieSceneSubAssemblySection* SubAssemblySection = Cast<UMovieSceneSubAssemblySection>(Section))
+			{
+				// Create a new section, with the relevant properties copied from the SubAssemblySection, and add it to the new track
+				UClass* SectionClass = SubAssemblyTrack->IsSubsequenceTrack() ? UMovieSceneSubSection::StaticClass() : UMovieSceneCinematicShotSection::StaticClass();
+				UMovieSceneSubSection* NewSubSection = NewObject<UMovieSceneSubSection>(NewTrack, SectionClass, NAME_None, SubAssemblySection->GetFlags(), SubAssemblySection);
+
+				NewTrack->AddSection(*NewSubSection);
+
+				// Remove the tint from the section that was used in the Schema editor to differentiate between template and reference sections
+				if (NewSubSection->GetColorTint() == UMovieSceneSubAssemblySection::TemplateSectionColorTint)
+				{
+					NewSubSection->SetColorTint(UMovieSceneSubAssemblySection::ReferenceSectionColorTint);
+				}
+
+				if (SubAssemblySection->IsTemplateSection())
+				{
+					UCineAssembly* NewSubAssembly = CreateSubAssemblyFromTemplate(SubAssemblySection->GetAssemblyTemplate(), SchemaAncestors);
+					if (!NewSubAssembly)
+					{
+						continue;
+					}
+
+					// Set the name and path of the new SubAssembly from the data stored in the SubAssembly section
+					NewSubAssembly->AssemblyName.Template = SubAssemblySection->GetSequenceName().ToString();
+					NewSubAssembly->PathRelativeToParent.Template = SubAssemblySection->GetSequencePath();
+
+					// Apply section metadata overrides before name token resolution so tokens like {cat:shotNum} resolve correctly
+					if (!SubAssemblySection->MetadataOverrides.IsEmpty())
+					{
+						NewSubAssembly->ApplyMetadata(SubAssemblySection->MetadataOverrides);
+					}
+
+					// Carry the semantic label from the section to the SubAssembly
+					NewSubAssembly->Label = SubAssemblySection->Label;
+
+					// Track non-empty relative paths as additional default folders
+					const FString& NewPath = NewSubAssembly->PathRelativeToParent.Template;
+					if (!NewPath.IsEmpty() && !Algo::ContainsBy(DefaultFolderNames, NewPath, &FTemplateString::Template))
+					{
+						DefaultFolderNames.Add(NewSubAssembly->PathRelativeToParent);
+					}
+
+					NewSubSection->SetSequence(NewSubAssembly);
+					SubAssemblies.Add(NewSubSection);
+
+					// Remap any MetadataLinks entries that reference this section's SectionID to the new SubAssembly's AssemblyGuid
+					for (TPair<FString, FGuid>& MetadataLink : MetadataLinks)
+					{
+						if (MetadataLink.Value == SubAssemblySection->GetSectionID())
+						{
+							MetadataLink.Value = NewSubAssembly->GetAssemblyGuid();
+						}
+					}
+				}
+			}
+		}
+
+		// Now remove the SubAssemblyTrack from the MovieScene. 
+		MovieScene->RemoveTrack(*SubAssemblyTrack);
+	}
+}
+
+void UCineAssembly::RenameSubAssemblies()
+{
+	for (UMovieSceneSubSection* SubSection : SubAssemblies)
+	{
+		UCineAssembly* SubAssembly = SubSection ? Cast<UCineAssembly>(SubSection->GetSequence()) : nullptr;
+		if (!SubAssembly || SubAssembly->Label.IsNone())
+		{
+			continue;
+		}
+
+		FString DesiredName = SubAssembly->Label.ToString();
+
+		// Only prefix the SubAssembly name if the parent has a meaningful semantic name
+		const bool bUseParentPrefix = !Label.IsNone();
+		if (bUseParentPrefix)
+		{
+			DesiredName = this->GetName() + TEXT("_") + DesiredName;
+		}
+
+		FName TargetName(*DesiredName);
+		if (StaticFindObject(nullptr, GetTransientPackage(), *DesiredName))
+		{
+			TargetName = MakeUniqueObjectName(GetTransientPackage(), UCineAssembly::StaticClass(), TargetName);
+		}
+
+		SubAssembly->Rename(*TargetName.ToString(), GetTransientPackage(), REN_DontCreateRedirectors | REN_DoNotDirty | REN_NonTransactional);
+
+		// Recursively rename any SubAssemblies of this SubAssembly
+		SubAssembly->RenameSubAssemblies();
+	}
+}
+
+#if WITH_EDITOR
+void UCineAssembly::ResolveMovieSceneTokens()
+{
+	// Recursively gather all of the folders in the movie scene
+	TArray<UMovieSceneFolder*> AllFolders;
+	for (UMovieSceneFolder* RootFolder : MovieScene->GetRootFolders())
+	{
+		AllFolders.Add(RootFolder);
+		GetAllMovieSceneFoldersRecursive(RootFolder, AllFolders);
+	}
+
+	// Resolve the tokens in each folder name
+	for (UMovieSceneFolder* Folder : AllFolders)
+	{
+		const FText ResolvedFolderName = UCineAssemblyNamingTokens::GetResolvedText(Folder->GetFolderName().ToString(), this);
+		Folder->SetFolderName(*ResolvedFolderName.ToString());
+	}
+
+	// Resolve the tokens in each track name
+	for (UMovieSceneTrack* Track : MovieScene->GetTracks())
+	{
+		if (UMovieSceneNameableTrack* NameableTrack = Cast<UMovieSceneNameableTrack>(Track))
+		{
+			const FText ResolvedTrackName = UCineAssemblyNamingTokens::GetResolvedText(NameableTrack->GetDisplayName().ToString(), this);
+			NameableTrack->SetDisplayName(ResolvedTrackName);
+		}
+	}
+
+	const TArray<FMovieSceneBinding>& Bindings = Cast<const UMovieScene>(MovieScene)->GetBindings();
+	for (const FMovieSceneBinding& Binding : Bindings)
+	{
+		TArray<UMovieSceneTrack*> Tracks = MovieScene->FindTracks(UMovieSceneNameableTrack::StaticClass(), Binding.GetObjectGuid(), NAME_None);
+		for (UMovieSceneTrack* Track : Tracks)
+		{
+			if (UMovieSceneNameableTrack* NameableTrack = Cast<UMovieSceneNameableTrack>(Track))
+			{
+				const FText ResolvedTrackName = UCineAssemblyNamingTokens::GetResolvedText(NameableTrack->GetDisplayName().ToString(), this);
+				NameableTrack->SetDisplayName(ResolvedTrackName);
+			}
+		}
+	}
+}
+
+void UCineAssembly::GetAllMovieSceneFoldersRecursive(UMovieSceneFolder* RootFolder, TArray<UMovieSceneFolder*>& OutFolders)
+{
+	for (UMovieSceneFolder* ChildFolder : RootFolder->GetChildFolders())
+	{
+		OutFolders.Add(ChildFolder);
+		GetAllMovieSceneFoldersRecursive(ChildFolder, OutFolders);
+	}
+}
+#endif // WITH_EDITOR
 
 void UCineAssembly::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
 {
@@ -407,13 +731,16 @@ void UCineAssembly::GetAssetRegistryTags(FAssetRegistryTagsContext Context) cons
 	const FString AssemblyType = BaseSchema ? BaseSchema->SchemaName : TEXT("");
 	Context.AddTag(FAssetRegistryTag(AssetRegistryTag_AssemblyType, AssemblyType, FAssetRegistryTag::ETagType::TT_Alphabetical, FAssetRegistryTag::TD_None));
 
+	const FGuid SchemaID = BaseSchema ? BaseSchema->GetSchemaGuid() : FGuid();
+	Context.AddTag(FAssetRegistryTag(AssetRegistryTag_SchemaGuid, SchemaID.ToString(), FAssetRegistryTag::TT_Hidden));
+
 	// Add tags associated with the assembly metadata
-	for (const TPair<FString, TSharedPtr<FJsonValue>>& Pair : MetadataJsonObject->Values)
+	for (const TPair<FJsonObject::FStringType, TSharedPtr<FJsonValue>>& Pair : MetadataJsonObject->Values)
 	{
 		if (!Pair.Key.IsEmpty())
 		{
 			FString ValueString;
-			if (MetadataJsonObject->TryGetStringField(Pair.Key, ValueString))
+			if (MetadataJsonObject->TryGetStringField(TStringView<TCHAR>(Pair.Key), ValueString))
 			{
 				Context.AddTag(FAssetRegistryTag(*Pair.Key, ValueString, FAssetRegistryTag::ETagType::TT_Alphabetical, FAssetRegistryTag::TD_None));
 			}
@@ -445,7 +772,7 @@ void UCineAssembly::PostEditChangeProperty(struct FPropertyChangedEvent& Propert
 	}
 }
 
-#endif
+#endif // WITH_EDITOR
 
 void UCineAssembly::Serialize(FArchive& Ar)
 {
@@ -467,9 +794,9 @@ void UCineAssembly::Serialize(FArchive& Ar)
 		FJsonSerializer::Deserialize(JsonReader, MetadataJsonObject);
 
 		// After the JsonObject has been loaded, add a naming token for each of its keys
-		for (const TPair<FString, TSharedPtr<FJsonValue>>& Pair : MetadataJsonObject->Values)
+		for (const TPair<FJsonObject::FStringType, TSharedPtr<FJsonValue>>& Pair : MetadataJsonObject->Values)
 		{
-			AddMetadataNamingToken(Pair.Key);
+			AddMetadataNamingToken(FString(Pair.Key));
 		}
 	}
 }
@@ -526,6 +853,75 @@ TSoftObjectPtr<UCineAssembly> UCineAssembly::GetParentAssembly()
 void UCineAssembly::SetParentAssembly(TSoftObjectPtr<UCineAssembly> InParent)
 {
 	ParentAssembly = InParent.ToSoftObjectPath();
+}
+
+FName UCineAssembly::GetLabel() const
+{
+	return Label;
+}
+
+void UCineAssembly::SetLabel(FName InLabel)
+{
+	Modify();
+	Label = InLabel;
+}
+
+TArray<UCineAssembly*> UCineAssembly::GetSubAssemblies() const
+{
+	TArray<UCineAssembly*> Result;
+	Result.Reserve(SubAssemblies.Num());
+
+	for (const TObjectPtr<UMovieSceneSubSection>& SubSection : SubAssemblies)
+	{
+		if (UCineAssembly* SubAssembly = Cast<UCineAssembly>(SubSection ? SubSection->GetSequence() : nullptr))
+		{
+			Result.Add(SubAssembly);
+		}
+	}
+
+	return Result;
+}
+
+TArray<TSoftObjectPtr<UObject>> UCineAssembly::GetAssociatedAssets() const
+{
+	TArray<TSoftObjectPtr<UObject>> Result;
+	Result.Reserve(AssociatedAssets.Num());
+
+	for (const FAssemblyAssociatedAssetDesc& Desc : AssociatedAssets)
+	{
+		if (!Desc.CreatedAsset.IsNull())
+		{
+			Result.Add(Desc.CreatedAsset);
+		}
+	}
+
+	return Result;
+}
+
+TArray<UCineAssembly*> UCineAssembly::FindSubAssembliesByLabel(FName InLabel) const
+{
+	TArray<UCineAssembly*> Result;
+	for (UCineAssembly* SubAssembly : GetSubAssemblies())
+	{
+		if (SubAssembly && SubAssembly->GetLabel() == InLabel)
+		{
+			Result.Add(SubAssembly);
+		}
+	}
+	return Result;
+}
+
+TArray<TSoftObjectPtr<UObject>> UCineAssembly::FindAssociatedAssetsByLabel(FName InLabel) const
+{
+	TArray<TSoftObjectPtr<UObject>> Result;
+	for (const FAssemblyAssociatedAssetDesc& Desc : AssociatedAssets)
+	{
+		if (Desc.Label == InLabel && !Desc.CreatedAsset.IsNull())
+		{
+			Result.Add(Desc.CreatedAsset);
+		}
+	}
+	return Result;
 }
 
 #if WITH_EDITOR
@@ -587,9 +983,16 @@ FString UCineAssembly::GetFullMetadataString() const
 
 TArray<FString> UCineAssembly::GetMetadataKeys() const
 {
-	TArray<FString> Keys;
+	TArray<FJsonObject::FStringType> Keys;
 	MetadataJsonObject->Values.GetKeys(Keys);
-	return Keys;
+
+	TArray<FString> Result;
+	Result.Reserve(Keys.Num());
+	for (const FJsonObject::FStringType& Key : Keys)
+	{
+		Result.Emplace(FString(Key));
+	}
+	return Result;
 }
 
 void UCineAssembly::SetMetadataAsString(FString InKey, FString InValue)
@@ -597,6 +1000,7 @@ void UCineAssembly::SetMetadataAsString(FString InKey, FString InValue)
 	Modify();
 	MetadataJsonObject->SetStringField(InKey, InValue);
 	AddMetadataNamingToken(InKey);
+	OnAssemblyMetadataChanged().Broadcast(this, InKey);
 }
 
 void UCineAssembly::SetMetadataAsTokenString(FString InKey, FTemplateString InValue)
@@ -605,6 +1009,7 @@ void UCineAssembly::SetMetadataAsTokenString(FString InKey, FTemplateString InVa
 	TSharedPtr<FJsonObject> TemplateStringObject = FJsonObjectConverter::UStructToJsonObject<FTemplateString>(InValue);
 	MetadataJsonObject->SetObjectField(InKey, TemplateStringObject);
 	AddMetadataNamingToken(InKey);
+	OnAssemblyMetadataChanged().Broadcast(this, InKey);
 }
 
 void UCineAssembly::SetMetadataAsBool(FString InKey, bool InValue)
@@ -612,6 +1017,7 @@ void UCineAssembly::SetMetadataAsBool(FString InKey, bool InValue)
 	Modify();
 	MetadataJsonObject->SetBoolField(InKey, InValue);
 	AddMetadataNamingToken(InKey);
+	OnAssemblyMetadataChanged().Broadcast(this, InKey);
 }
 
 void UCineAssembly::SetMetadataAsInteger(FString InKey, int32 InValue)
@@ -619,6 +1025,7 @@ void UCineAssembly::SetMetadataAsInteger(FString InKey, int32 InValue)
 	Modify();
 	MetadataJsonObject->SetNumberField(InKey, InValue);
 	AddMetadataNamingToken(InKey);
+	OnAssemblyMetadataChanged().Broadcast(this, InKey);
 }
 
 void UCineAssembly::SetMetadataAsFloat(FString InKey, float InValue)
@@ -626,6 +1033,7 @@ void UCineAssembly::SetMetadataAsFloat(FString InKey, float InValue)
 	Modify();
 	MetadataJsonObject->SetNumberField(InKey, InValue);
 	AddMetadataNamingToken(InKey);
+	OnAssemblyMetadataChanged().Broadcast(this, InKey);
 }
 
 bool UCineAssembly::GetMetadataAsString(FString InKey, FString& OutValue) const
@@ -688,6 +1096,67 @@ bool UCineAssembly::GetMetadataAsFloat(FString InKey, float& OutValue) const
 	return true;
 }
 
+void UCineAssembly::ApplyMetadata(const TMap<FString, FString>& InMetadata)
+{
+	const UCineAssemblySchema* Schema = GetSchema();
+
+	for (const TPair<FString, FString>& Pair : InMetadata)
+	{
+		if (Pair.Key.IsEmpty())
+		{
+			continue;
+		}
+
+		const FAssemblyMetadataDesc* MetadataDesc = Schema ? Algo::FindBy(Schema->AssemblyMetadata, Pair.Key, &FAssemblyMetadataDesc::Key) : nullptr;
+		if (MetadataDesc)
+		{
+			switch (MetadataDesc->Type)
+			{
+			case ECineAssemblyMetadataType::String:
+				if (MetadataDesc->bEvaluateTokens)
+				{
+					FTemplateString TemplateString;
+					TemplateString.Template = Pair.Value;
+					TemplateString.Resolved = UCineAssemblyNamingTokens::GetResolvedText(TemplateString.Template, this);
+
+					SetMetadataAsTokenString(Pair.Key, TemplateString);
+				}
+				else
+				{
+					SetMetadataAsString(Pair.Key, Pair.Value);
+				}
+				break;
+
+			case ECineAssemblyMetadataType::Bool:
+				SetMetadataAsBool(Pair.Key, Pair.Value.ToBool());
+				break;
+
+			case ECineAssemblyMetadataType::Integer:
+				SetMetadataAsInteger(Pair.Key, FCString::Atoi(*Pair.Value));
+				break;
+
+			case ECineAssemblyMetadataType::Float:
+				SetMetadataAsFloat(Pair.Key, FCString::Atof(*Pair.Value));
+				break;
+
+			case ECineAssemblyMetadataType::AssetPath:
+			case ECineAssemblyMetadataType::CineAssembly:
+				SetMetadataAsString(Pair.Key, Pair.Value);
+				break;
+
+			default:
+				checkNoEntry();
+			}
+		}
+		else
+		{
+			// If the key does not match anything specified by the schema, store it as InstanceMetadata
+			InstanceMetadata.Add(*Pair.Key, Pair.Value);
+			SetMetadataAsString(Pair.Key, Pair.Value);
+		}
+	}
+}
+
 void UCineAssembly::UpdateInstanceMetadata()
 {
 	// Copy our metadata key list so that we can remove keys as we encounter them in the map non-destructively
@@ -744,14 +1213,8 @@ void UCineAssembly::GetAssetPathAndRootFolder(FString& OutAssetPath, FString& Ou
 	const FAssetData AssemblyAssetData = FAssetData(this);
 	OutAssetPath = AssemblyAssetData.PackagePath.ToString();
 
-	OutRootFolder = OutAssetPath;
-	if (BaseSchema)
-	{
-		const FString DefaultAssemblyPath = BaseSchema->DefaultAssemblyPath;
-		const FString ResolvedAssemblyPath = UCineAssemblyNamingTokens::GetResolvedText(DefaultAssemblyPath, this).ToString();
-
-		OutRootFolder = OutRootFolder.Replace(*ResolvedAssemblyPath, TEXT(""));
-	}
+	const FString ResolvedAssemblyPath = UCineAssemblyNamingTokens::GetResolvedText(PathRelativeToRoot.Template, this).ToString();
+	OutRootFolder = OutAssetPath.Replace(*ResolvedAssemblyPath, TEXT(""));
 }
 
 #undef LOCTEXT_NAMESPACE

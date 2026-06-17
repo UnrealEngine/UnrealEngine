@@ -15,8 +15,8 @@ INSIGHTS_IMPLEMENT_RTTI(FFilterConfiguratorNode)
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-FFilterConfiguratorNode::FFilterConfiguratorNode(const FName InName, bool bInIsGroup)
-	: FBaseTreeNode(InName, bInIsGroup)
+FFilterConfiguratorNode::FFilterConfiguratorNode(bool bInIsGroup)
+	: FBaseTreeNode(bInIsGroup)
 {
 	if (bInIsGroup)
 	{
@@ -30,7 +30,7 @@ FFilterConfiguratorNode::FFilterConfiguratorNode(const FName InName, bool bInIsG
 
 TSharedRef<FFilterConfiguratorNode> FFilterConfiguratorNode::DeepCopy(const FFilterConfiguratorNode& InSourceNode)
 {
-	TSharedRef<FFilterConfiguratorNode> NodeCopyPtr = MakeShared<FFilterConfiguratorNode>(InSourceNode.GetName(), InSourceNode.IsGroup());
+	TSharedRef<FFilterConfiguratorNode> NodeCopyPtr = MakeShared<FFilterConfiguratorNode>(InSourceNode.IsGroup());
 	FFilterConfiguratorNode& NodeCopy = *NodeCopyPtr;
 
 	NodeCopy.AvailableFilters = InSourceNode.AvailableFilters;
@@ -65,7 +65,7 @@ TSharedRef<FFilterConfiguratorNode> FFilterConfiguratorNode::DeepCopy(const FFil
 bool FFilterConfiguratorNode::operator==(const FFilterConfiguratorNode& Other) const
 {
 	bool bIsEqual = true;
-	
+
 	if (!IsGroup())
 	{
 		check(FilterState.IsValid());
@@ -189,44 +189,40 @@ void FFilterConfiguratorNode::GetUsedKeys(TSet<int32>& KeysUsed) const
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-bool FFilterConfiguratorNode::ApplyFilters(const FFilterContext& Context) const
+bool FFilterConfiguratorNode::ApplyFilters(const FBaseFilterContext& Context) const
 {
-	bool Ret = true;
 	if (IsGroup())
 	{
 		switch (SelectedFilterGroupOperator->GetType())
 		{
 		case EFilterGroupOperator::And:
 		{
+			bool Ret = true;
 			auto& ChildrenArr = GetChildren();
 			for (int Index = 0; Index < ChildrenArr.Num() && Ret; ++Index)
 			{
 				Ret &= ((FFilterConfiguratorNode*)ChildrenArr[Index].Get())->ApplyFilters(Context);
 			}
-			break;
+			return Ret;
 		}
 		case EFilterGroupOperator::Or:
 		{
+			bool Ret = false;
 			auto& ChildrenArr = GetChildren();
-			if (ChildrenArr.Num() > 0)
-			{
-				Ret = false;
-			}
-
 			for (int Index = 0; Index < ChildrenArr.Num() && !Ret; ++Index)
 			{
 				Ret |= ((FFilterConfiguratorNode*)ChildrenArr[Index].Get())->ApplyFilters(Context);
 			}
-			break;
+			return Ret;
 		}
+		default:
+			return false;
 		}
 	}
 	else
 	{
-		Ret = FilterState->ApplyFilter(Context);
+		return FilterState->ApplyFilter(Context);
 	}
-
-	return Ret;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

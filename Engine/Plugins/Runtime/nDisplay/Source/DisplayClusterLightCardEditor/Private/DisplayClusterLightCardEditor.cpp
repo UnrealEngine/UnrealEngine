@@ -28,6 +28,7 @@
 #include "Components/DisplayClusterLabelComponent.h"
 
 #include "ContentBrowserModule.h"
+#include "EditorModeManager.h"
 #include "FileHelpers.h"
 #include "IContentBrowserSingleton.h"
 #include "LevelEditorActions.h"
@@ -51,6 +52,7 @@
 #include "Misc/ITransaction.h"
 #include "Misc/TransactionObjectEvent.h"
 #include "Styling/SlateIconFinder.h"
+#include "Tests/AutomationCommon.h"
 #include "Toolkits/AssetEditorToolkit.h"
 #include "Widgets/Docking/SDockTab.h"
 #include "Widgets/Input/SComboBox.h"
@@ -129,6 +131,8 @@ void FDisplayClusterLightCardEditor::Initialize(TSharedRef<IDisplayClusterOperat
 	RefreshLabels();
 
 	GEditor->RegisterForUndo(this);
+
+	
 }
 
 TArray<AActor*> FDisplayClusterLightCardEditor::FindAllManagedActors() const
@@ -1126,10 +1130,24 @@ void FDisplayClusterLightCardEditor::RegisterLayoutExtension(FLayoutExtender& In
 
 TSharedRef<SDockTab> FDisplayClusterLightCardEditor::SpawnViewportTab(const FSpawnTabArgs& SpawnTabArgs)
 {
+	TSharedRef<SWidget> ViewportWidget = CreateViewportWidget();
+
+	if (ViewportView.IsValid())
+	{
+		if (const TSharedPtr<FEditorViewportClient>& ViewportClient = ViewportView->GetViewportClient())
+		{
+			if (FEditorModeTools* const ModeTools = ViewportClient->GetModeTools())
+			{
+				// Opt out of new ITF gizmos and viewport inputs for now
+				ModeTools->SetSupportsViewportITF(false);
+			}
+		}
+	}
+
 	return SNew(SDockTab)
 	.TabRole(ETabRole::DocumentTab)
 	[
-		CreateViewportWidget()
+		ViewportWidget
 	];
 }
 
@@ -1328,7 +1346,7 @@ TSharedRef<SWidget> FDisplayClusterLightCardEditor::GeneratePlaceActorsMenu()
 					}
 				}
 			});
-			EntryParams.DirectActions.CanExecuteAction = FCanExecuteAction::CreateSP(this, &FDisplayClusterLightCardEditor::CanAddNewActor);
+			EntryParams.DirectActions.CanExecuteAction = FCanExecuteAction::CreateSP(this, &FDisplayClusterLightCardEditor::CanAddNewActor, Cast<UClass>(ObjectWeakPtr.Get()));
 			
 			MenuBuilder.AddMenuEntry(EntryParams);
 		}

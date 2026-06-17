@@ -84,13 +84,14 @@ struct FValueOrBlackboardKeyBase
 	GENERATED_BODY()
 
 	friend FValueOrBBKeyDetails;
+	virtual ~FValueOrBlackboardKeyBase() = default;
 
 #if WITH_EDITOR
-	virtual ~FValueOrBlackboardKeyBase() = default;
 	virtual bool IsCompatibleType(const UBlackboardKeyType* KeyType) const { return false; };
-	virtual FString ToString() const { return FString(); }
 	AIMODULE_API void PreSave(const UObject* Outer, const UBlackboardData& Blackboard, FName PropertyName);
 #endif // WITH_EDITOR
+
+	virtual FString ToString() const { return FString(); }
 
 	const FName& GetKey() const { return Key; }
 	void SetKey(FName NewKey) { Key = NewKey; }
@@ -137,7 +138,7 @@ struct FValueOrBBKey_Bool : public FValueOrBlackboardKeyBase
 
 	bool SerializeFromMismatchedTag(const FPropertyTag& Tag, FStructuredArchive::FSlot Slot);
 
-	FString ToString() const { return ToStringInternal(DefaultValue); }
+	FString ToString() const override { return ToStringInternal(DefaultValue); }
 
 	UE_DEPRECATED_FORGAME(5.5, "Implicit conversion will be removed next version. Call GetValue instead")
 	operator bool() const { return DefaultValue; }
@@ -166,6 +167,24 @@ struct FValueOrBBKey_Class : public FValueOrBlackboardKeyBase
 		return TSubclassOf<T>(GetValue(BehaviorComp));
 	}
 
+	template <typename T>
+	TSubclassOf<T> GetValue(const UBehaviorTreeComponent* BehaviorComp) const
+	{
+		return TSubclassOf<T>(GetValue(BehaviorComp));
+	}
+
+	template <typename T>
+	TSubclassOf<T> GetValue(const UBlackboardComponent& BlackboardComp) const
+	{
+		return TSubclassOf<T>(GetValue(BlackboardComp));
+	}
+
+	template <typename T>
+	TSubclassOf<T> GetValue(const UBlackboardComponent* BlackboardComp) const
+	{
+		return TSubclassOf<T>(GetValue(BlackboardComp));
+	}
+
 	AIMODULE_API UClass* GetValue(const UBehaviorTreeComponent& BehaviorComp) const;
 	AIMODULE_API UClass* GetValue(const UBehaviorTreeComponent* BehaviorComp) const;
 	AIMODULE_API UClass* GetValue(const UBlackboardComponent& Blackboard) const;
@@ -177,7 +196,7 @@ struct FValueOrBBKey_Class : public FValueOrBlackboardKeyBase
 	AIMODULE_API virtual bool IsCompatibleType(const UBlackboardKeyType* KeyType) const override;
 #endif // WITH_EDITOR
 
-	AIMODULE_API FString ToString() const;
+	AIMODULE_API FString ToString() const override;
 
 	UE_DEPRECATED_FORGAME(5.5, "Implicit conversion will be removed next version. Call GetValue instead")
 	operator UClass*() const { return DefaultValue; }
@@ -211,6 +230,24 @@ struct FValueOrBBKey_Enum : public FValueOrBlackboardKeyBase
 		return static_cast<T>(GetValue(BehaviorComp));
 	}
 
+	template <typename T>
+	T GetValue(const UBehaviorTreeComponent* BehaviorComp) const
+	{
+		return static_cast<T>(GetValue(BehaviorComp));
+	}
+
+	template <typename T>
+	T GetValue(const UBlackboardComponent& BlackboardComp) const
+	{
+		return static_cast<T>(GetValue(BlackboardComp));
+	}
+
+	template <typename T>
+	T GetValue(const UBlackboardComponent* BlackboardComp) const
+	{
+		return static_cast<T>(GetValue(BlackboardComp));
+	}
+
 	AIMODULE_API uint8 GetValue(const UBehaviorTreeComponent& BehaviorComp) const;
 	AIMODULE_API uint8 GetValue(const UBehaviorTreeComponent* BehaviorComp) const;
 	AIMODULE_API uint8 GetValue(const UBlackboardComponent& Blackboard) const;
@@ -222,7 +259,7 @@ struct FValueOrBBKey_Enum : public FValueOrBlackboardKeyBase
 	AIMODULE_API virtual bool IsCompatibleType(const UBlackboardKeyType* KeyType) const override;
 #endif // WITH_EDITOR
 
-	AIMODULE_API FString ToString() const;
+	AIMODULE_API FString ToString() const override;
 
 	UE_DEPRECATED_FORGAME(5.5, "Implicit conversion will be removed next version. Call GetValue instead")
 	operator uint8() const { return DefaultValue; }
@@ -238,7 +275,7 @@ protected:
 
 	/** Name of enum type defined in C++ code, will take priority over asset from EnumType property */
 	UPROPERTY(EditDefaultsOnly, Category = "Value")
-	FString NativeEnumTypeName = TEXT("");
+	FString NativeEnumTypeName;
 };
 
 USTRUCT(BlueprintType)
@@ -259,7 +296,7 @@ struct FValueOrBBKey_Float : public FValueOrBlackboardKeyBase
 	AIMODULE_API virtual bool IsCompatibleType(const UBlackboardKeyType* KeyType) const override;
 #endif // WITH_EDITOR
 
-	AIMODULE_API FString ToString() const;
+	AIMODULE_API FString ToString() const override;
 	AIMODULE_API bool IsBoundOrNonZero() const;
 
 	UE_DEPRECATED_FORGAME(5.5, "Implicit conversion will be removed next version. Call GetValue instead")
@@ -287,7 +324,7 @@ struct FValueOrBBKey_Int32 : public FValueOrBlackboardKeyBase
 	AIMODULE_API virtual bool IsCompatibleType(const UBlackboardKeyType* KeyType) const override;
 #endif // WITH_EDITOR
 
-	FString ToString() const { return ToStringInternal(DefaultValue); }
+	FString ToString() const override { return ToStringInternal(DefaultValue); }
 
 	UE_DEPRECATED_FORGAME(5.5, "Implicit conversion will be removed next version. Call GetValue instead")
 	operator int32() const { return DefaultValue; }
@@ -315,7 +352,7 @@ struct FValueOrBBKey_Name : public FValueOrBlackboardKeyBase
 	AIMODULE_API virtual bool IsCompatibleType(const UBlackboardKeyType* KeyType) const override;
 #endif // WITH_EDITOR
 
-	AIMODULE_API FString ToString() const;
+	AIMODULE_API FString ToString() const override;
 
 	UE_DEPRECATED_FORGAME(5.5, "Implicit conversion will be removed next version. Call GetValue instead")
 	operator FName() const { return DefaultValue; }
@@ -346,7 +383,7 @@ struct FValueOrBBKey_String : public FValueOrBlackboardKeyBase
 	UE_DEPRECATED_FORGAME(5.5, "Implicit conversion will be removed next version. Call GetValue instead")
 	operator FString() const { return DefaultValue; }
 
-	FString ToString() const { return ToStringInternal(DefaultValue); }
+	FString ToString() const override { return ToStringInternal(DefaultValue); }
 
 protected:
 	UPROPERTY(EditAnywhere, Category = "Value")
@@ -371,6 +408,24 @@ struct FValueOrBBKey_Object : public FValueOrBlackboardKeyBase
 		return Cast<T>(GetValue(BehaviorComp));
 	}
 
+	template <typename T>
+	T* GetValue(const UBehaviorTreeComponent* BehaviorComp) const
+	{
+		return Cast<T>(GetValue(BehaviorComp));
+	}
+
+	template <typename T>
+	T* GetValue(const UBlackboardComponent& BlackboardComp) const
+	{
+		return Cast<T>(GetValue(BlackboardComp));
+	}
+
+	template <typename T>
+	T* GetValue(const UBlackboardComponent* BlackboardComp) const
+	{
+		return Cast<T>(GetValue(BlackboardComp));
+	}
+
 	AIMODULE_API UObject* GetValue(const UBehaviorTreeComponent& BehaviorComp) const;
 	AIMODULE_API UObject* GetValue(const UBehaviorTreeComponent* BehaviorComp) const;
 	AIMODULE_API UObject* GetValue(const UBlackboardComponent& Blackboard) const;
@@ -382,7 +437,7 @@ struct FValueOrBBKey_Object : public FValueOrBlackboardKeyBase
 	AIMODULE_API virtual bool IsCompatibleType(const UBlackboardKeyType* KeyType) const override;
 #endif // WITH_EDITOR
 
-	AIMODULE_API FString ToString() const;
+	AIMODULE_API FString ToString() const override;
 
 	UE_DEPRECATED_FORGAME(5.5, "Implicit conversion will be removed next version. Call GetValue instead")
 	operator UObject*() const { return DefaultValue; }
@@ -415,7 +470,7 @@ struct FValueOrBBKey_Rotator : public FValueOrBlackboardKeyBase
 	AIMODULE_API virtual bool IsCompatibleType(const UBlackboardKeyType* KeyType) const override;
 #endif // WITH_EDITOR
 
-	AIMODULE_API FString ToString() const;
+	AIMODULE_API FString ToString() const override;
 
 	UE_DEPRECATED_FORGAME(5.5, "Implicit conversion will be removed next version. Call GetValue instead")
 	operator FRotator() const { return DefaultValue; }
@@ -443,7 +498,7 @@ struct FValueOrBBKey_Vector : public FValueOrBlackboardKeyBase
 	AIMODULE_API virtual bool IsCompatibleType(const UBlackboardKeyType* KeyType) const override;
 #endif // WITH_EDITOR
 
-	AIMODULE_API FString ToString() const;
+	AIMODULE_API FString ToString() const override;
 
 	UE_DEPRECATED_FORGAME(5.5, "Implicit conversion will be removed next version. Call GetValue instead")
 	operator FVector() const { return DefaultValue; }
@@ -467,16 +522,37 @@ public:
 	FValueOrBBKey_Struct() = default;
 
 #if WITH_EDITOR
-	AIMODULE_API virtual bool IsCompatibleType(const UBlackboardKeyType* KeyType) const;
+	AIMODULE_API virtual bool IsCompatibleType(const UBlackboardKeyType* KeyType) const override;
 #endif // WITH_EDITOR
 
-	AIMODULE_API FString ToString() const;
+	AIMODULE_API FString ToString() const override;
 
 	template <typename T>
 	const T& GetValue(const UBehaviorTreeComponent& BehaviorComp) const
 	{
 		check(DefaultValue.GetScriptStruct() == TBaseStructure<T>::Get());
 		return GetValue(BehaviorComp).Get<const T>();
+	}
+
+	template <typename T>
+	const T& GetValue(const UBehaviorTreeComponent* BehaviorComp) const
+	{
+		check(DefaultValue.GetScriptStruct() == TBaseStructure<T>::Get());
+		return GetValue(BehaviorComp).Get<const T>();
+	}
+
+	template <typename T>
+	const T& GetValue(const UBlackboardComponent& BlackboardComp) const
+	{
+		check(DefaultValue.GetScriptStruct() == TBaseStructure<T>::Get());
+		return GetValue(BlackboardComp).Get<const T>();
+	}
+
+	template <typename T>
+	const T& GetValue(const UBlackboardComponent* BlackboardComp) const
+	{
+		check(DefaultValue.GetScriptStruct() == TBaseStructure<T>::Get());
+		return GetValue(BlackboardComp).Get<const T>();
 	}
 
 	bool SerializeFromMismatchedTag(const FPropertyTag& Tag, FStructuredArchive::FSlot Slot);

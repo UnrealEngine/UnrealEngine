@@ -10,7 +10,7 @@ class FNiagaraParameterNotificationWidgetProvider : public INotificationWidget
 public:
 	FNiagaraParameterNotificationWidgetProvider(TSharedRef<SWidget> WidgetToDisplay) : NotificationWidget(WidgetToDisplay) {}
 
-	virtual ~FNiagaraParameterNotificationWidgetProvider() {}
+	virtual ~FNiagaraParameterNotificationWidgetProvider() = default;
 
 	virtual void OnSetCompletionState(SNotificationItem::ECompletionState State) override {}
 	virtual TSharedRef<SWidget> AsWidget() override { return NotificationWidget; }

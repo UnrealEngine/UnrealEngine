@@ -91,7 +91,7 @@ void UHLODBuilder::ComputeHLODHash(FHLODHashBuilder& HashBuilder, const TArray<U
 		}
 		else
 		{
-			UE_LOG(LogHLODBuilder, Warning, TEXT("Can't compute HLOD hash for component of type %s, assuming it is dirty."), *SourceComponent->GetClass()->GetName());
+			UE_LOGF(LogHLODBuilder, Warning, "Can't compute HLOD hash for component of type %ls, assuming it is dirty.", *SourceComponent->GetClass()->GetName());
 			ComponentsHashes.Add(FMath::Rand());
 		}
 	}
@@ -110,7 +110,7 @@ TSubclassOf<UHLODInstancedStaticMeshComponent> UHLODBuilder::GetInstancedStaticM
 	{
 		FString ConfigValue;
 		GConfig->GetString(TEXT("/Script/Engine.HLODBuilder"), TEXT("HLODInstancedStaticMeshComponentClass"), ConfigValue, GEditorIni);
-		UE_LOG(LogHLODBuilder, Error, TEXT("Could not resolve the class specified for HLODInstancedStaticMeshComponentClass. Config value was %s"), *ConfigValue);
+		UE_LOGF(LogHLODBuilder, Error, "Could not resolve the class specified for HLODInstancedStaticMeshComponentClass. Config value was %ls", *ConfigValue);
 
 		// Fallback to standard HLOD ISMC
 		ISMClass = UHLODInstancedStaticMeshComponent::StaticClass();
@@ -125,7 +125,7 @@ TSubclassOf<UHLODInstancedSkinnedMeshComponent> UHLODBuilder::GetInstancedSkinne
 	{
 		FString ConfigValue;
 		GConfig->GetString(TEXT("/Script/Engine.HLODBuilder"), TEXT("HLODInstancedSkinnedMeshComponentClass"), ConfigValue, GEditorIni);
-		UE_LOG(LogHLODBuilder, Error, TEXT("Could not resolve the class specified for HLODInstancedSkinnedMeshComponentClass. Config value was %s"), *ConfigValue);
+		UE_LOGF(LogHLODBuilder, Error, "Could not resolve the class specified for HLODInstancedSkinnedMeshComponentClass. Config value was %ls", *ConfigValue);
 
 		// Fallback to standard HLOD ISMC
 		ISMClass = UHLODInstancedSkinnedMeshComponent::StaticClass();
@@ -187,10 +187,10 @@ TArray<UActorComponent*> UHLODBuilder::BatchInstances(const TArray<UActorCompone
 	// Log filtered out components, this is unexpected
 	if (!FilteredOutComponents.IsEmpty())
 	{
-		UE_LOG(LogHLODBuilder, Warning, TEXT("UHLODBuilder::BatchInstances - Excluding %d unsupported components:"), FilteredOutComponents.Num());
+		UE_LOGF(LogHLODBuilder, Warning, "UHLODBuilder::BatchInstances - Excluding %d unsupported components:", FilteredOutComponents.Num());
 		for (UActorComponent* FilteredOutComponent : FilteredOutComponents)
 		{
-			UE_LOG(LogHLODBuilder, Warning, TEXT("    -> (%s) %s"), *FilteredOutComponent->GetClass()->GetName(), *FilteredOutComponent->GetName());
+			UE_LOGF(LogHLODBuilder, Warning, "    -> (%ls) %ls", *FilteredOutComponent->GetClass()->GetName(), *FilteredOutComponent->GetName());
 		}
 	}
 
@@ -200,7 +200,7 @@ TArray<UActorComponent*> UHLODBuilder::BatchInstances(const TArray<UActorCompone
 		const bool bTransientAsset = InObj && InObj->HasAnyFlags(RF_Transient);
 		if (!InObj || bPrivateAsset || bTransientAsset)
 		{
-			UE_LOG(LogHLODBuilder, Warning, TEXT("Instanced HLOD source component %s points to a %s mesh, ignoring."), *InComponent->GetPathName(), !InObj ? TEXT("null") : bPrivateAsset ? TEXT("private") : TEXT("transient"));
+			UE_LOGF(LogHLODBuilder, Warning, "Instanced HLOD source component %ls points to a %ls mesh, ignoring.", *InComponent->GetPathName(), !InObj ? TEXT("null") : bPrivateAsset ? TEXT("private") : TEXT("transient"));
 			return false;
 		}
 
@@ -310,7 +310,7 @@ static bool ShouldBatchComponent(UActorComponent* ActorComponent)
 			{
 				LogDetails += FString::Printf(TEXT(" using static mesh %s"), SMComponent->GetStaticMesh() ? *SMComponent->GetStaticMesh()->GetName() : TEXT("<null>"));
 			}
-			UE_LOG(LogHLODBuilder, Display, TEXT("EHLODBatchingPolicy::MeshSection is not yet supported by the HLOD builder, falling back to EHLODBatchingPolicy::Instancing for %s."), *LogDetails);
+			UE_LOGF(LogHLODBuilder, Display, "EHLODBatchingPolicy::MeshSection is not yet supported by the HLOD builder, falling back to EHLODBatchingPolicy::Instancing for %ls.", *LogDetails);
 			break;
 		}
 		default:

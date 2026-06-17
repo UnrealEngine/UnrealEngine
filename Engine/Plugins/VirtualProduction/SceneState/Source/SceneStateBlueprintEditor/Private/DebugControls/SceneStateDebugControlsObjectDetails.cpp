@@ -8,7 +8,6 @@
 #include "PropertyCustomizationHelpers.h"
 #include "SceneStateDebugControlsObject.h"
 #include "SceneStateEventUtils.h"
-#include "SceneStateObject.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Text/STextBlock.h"
@@ -22,61 +21,48 @@ void FDebugControlsObjectDetails::CustomizeDetails(IDetailLayoutBuilder& InDetai
 {
 	DebugControls = InDetailBuilder.GetObjectsOfTypeBeingCustomized<USceneStateDebugControlsObject>();
 	CustomizeEventDetails(InDetailBuilder);
-	CustomizeDebuggedObjectDetails(InDetailBuilder);
 }
 
 void FDebugControlsObjectDetails::CustomizeEventDetails(IDetailLayoutBuilder& InDetailBuilder)
 {
-	EventsHandle = InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(USceneStateDebugControlsObject, Events));
+	TSharedRef<IPropertyHandle> EventsHandle = InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(USceneStateDebugControlsObject, Events));
 	EventsHandle->MarkHiddenByCustomization();
 
 	IDetailCategoryBuilder& EventsCategory = InDetailBuilder.EditCategory(TEXT("Events"));
-	EventsCategory.AddProperty(EventsHandle);
-}
 
-USceneStateObject* FDebugControlsObjectDetails::GetDebuggedObject(int32 InIndex) const
-{
-	if (!DebugControls.IsValidIndex(InIndex))
-	{
-		return nullptr;
-	}
+	TSharedRef<SWidget> HeaderContentWidget = SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot()
+		.FillWidth(1.f)
+		.VAlign(VAlign_Center)
+		[
+			SNew(STextBlock)
+			.Text(EventsCategory.GetDisplayName())
+			.Font(IDetailLayoutBuilder::GetDetailFont())
+		]
+		+ SHorizontalBox::Slot()
+		.AutoWidth()
+		.HAlign(HAlign_Right)
+		.VAlign(VAlign_Center)
+		[
+			EventsHandle->CreateDefaultPropertyButtonWidgets()
+		];
 
-	USceneStateDebugControlsObject* const DebugControlsObject = DebugControls[InIndex].Get();
-	if (!DebugControlsObject)
-	{
-		return nullptr;
-	}
+	EventsCategory.HeaderContent(HeaderContentWidget, /*bWholeRowContent*/true);
 
-	return DebugControlsObject->DebuggedObjectWeak.Get();
-}
+	TSharedRef<FDetailArrayBuilder> EventsArrayBuilder = MakeShared<FDetailArrayBuilder>(EventsHandle
+		, /*GenerateHeader*/false
+		, /*DisplayResetToDefault*/false
+		, /*bDisplayElementNum*/false);
 
-void FDebugControlsObjectDetails::CustomizeDebuggedObjectDetails(IDetailLayoutBuilder& InDetailBuilder)
-{
-	TArray<UObject*> DebuggedObjects;
-	DebuggedObjects.Reserve(DebugControls.Num());
+	TWeakPtr<IPropertyUtilities> PropertyUtilitiesWeak = InDetailBuilder.GetPropertyUtilities();
 
-	// Gather all the Debugged objects within the debug controls
-	Algo::Transform(DebugControls, DebuggedObjects,
-		[](const TWeakObjectPtr<USceneStateDebugControlsObject>& InDebugControls)->UObject*
+	EventsArrayBuilder->OnGenerateArrayElementWidget(FOnGenerateArrayElementWidget::CreateLambda(
+		[PropertyUtilitiesWeak](TSharedRef<IPropertyHandle> InPropertyHandle, int32 InArrayIndex, IDetailChildrenBuilder& InChildrenBuilder)
 		{
-			if (USceneStateDebugControlsObject* DebugControl = InDebugControls.Get())
-			{
-				return DebugControl->DebuggedObjectWeak.Get();
-			}
-			return nullptr;
-		});
+			InChildrenBuilder.AddProperty(InPropertyHandle);
+		}));
 
-	DebuggedObjects.RemoveAll(
-		[](UObject* InObject)
-		{
-			return !InObject;
-		});
-
-	InDetailBuilder
-		.EditCategory(TEXT("Debugged Object"))
-		.AddExternalObjects(DebuggedObjects, EPropertyLocation::Default,
-			FAddPropertyParams()
-			.HideRootObjectNode(/*bHideRootObjectNode*/true));
+	EventsCategory.AddCustomBuilder(EventsArrayBuilder);
 }
 
 } // UE::SceneState::Editor

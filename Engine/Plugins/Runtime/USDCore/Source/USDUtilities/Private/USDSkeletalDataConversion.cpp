@@ -2,7 +2,6 @@
 
 #include "USDSkeletalDataConversion.h"
 
-#include "Materials/Material.h"
 #include "UnrealUSDWrapper.h"
 #include "USDAttributeUtils.h"
 #include "USDClassesModule.h"
@@ -13,6 +12,7 @@
 #include "USDMemory.h"
 #include "USDObjectUtils.h"
 #include "USDPrimConversion.h"
+#include "USDSetUtils.h"
 #include "USDShadeConversion.h"
 #include "USDTypesConversion.h"
 
@@ -38,6 +38,7 @@
 #include "IMovieScenePlayer.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"
 #include "MaterialDomain.h"
+#include "Materials/Material.h"
 #include "Misc/CoreMisc.h"
 #include "Misc/MemStack.h"
 #include "Modules/ModuleManager.h"
@@ -2030,29 +2031,6 @@ bool UsdToUnreal::ConvertSkinnedMesh(
 	return true;
 }
 
-bool UsdToUnreal::ConvertSkinnedMesh(
-	const pxr::UsdSkelSkinningQuery& SkinningQuery,
-	const pxr::UsdSkelSkeletonQuery& SkeletonQuery,
-	FSkeletalMeshImportData& SkelMeshImportData,
-	TArray<UsdUtils::FUsdPrimMaterialSlot>& MaterialAssignments,
-	const TMap<FString, TMap<FString, int32>>& MaterialToPrimvarsUVSetNames,
-	const pxr::TfToken& RenderContext,
-	const pxr::TfToken& MaterialPurpose
-)
-{
-	FUsdMeshConversionOptions Options;
-	Options.RenderContext = RenderContext;
-	Options.MaterialPurpose = MaterialPurpose;
-
-	UsdUtils::FUsdPrimMaterialAssignmentInfo TempInfo;
-	TempInfo.Slots = MaterialAssignments;
-
-	const bool bResult = ConvertSkinnedMesh(SkinningQuery, SkeletonQuery, SkelMeshImportData, TempInfo, Options);
-
-	MaterialAssignments = TempInfo.Slots;
-	return bResult;
-}
-
 // Using UsdSkelSkeletonQuery instead of UsdSkelAnimQuery as it automatically does the joint remapping when we ask it to compute joint transforms.
 // It also initializes the joint transforms with the rest pose, if available, in case the animation doesn't provide data for all joints.
 bool UsdToUnreal::ConvertSkelAnim(
@@ -2335,7 +2313,7 @@ bool UsdToUnreal::ConvertSkelAnim(
 				}
 			}
 
-			TSet<FString> ProcessedLODParentPaths;
+			UsdUtils::FCaseSensitiveStringSet ProcessedLODParentPaths;
 
 			// Since we may need to switch variants to parse LODs, we could invalidate references to SkinningQuery objects, so we need
 			// to keep track of these by path and construct one whenever we need them
@@ -2667,48 +2645,6 @@ bool UsdToUnreal::ConvertBlendShape(
 	OutBlendShapes.Append(MoveTemp(InbetweenBlendShapes));
 
 	return true;
-}
-
-USkeletalMesh* UsdToUnreal::GetSkeletalMeshFromImportData(
-	TArray<FSkeletalMeshImportData>& LODIndexToSkeletalMeshImportData,
-	const TArray<SkeletalMeshImportData::FBone>& InSkeletonBones,
-	UsdUtils::FBlendShapeMap& InBlendShapesByPath,
-	EObjectFlags ObjectFlags,
-	const FName& MeshName,
-	const FName& SkeletonName
-)
-{
-	TRACE_CPUPROFILER_EVENT_SCOPE(UsdToUnreal::GetSkeletalMeshFromImportData);
-
-	FName UniqueMeshName = MakeUniqueObjectName(
-		GetTransientPackage(),
-		USkeletalMesh::StaticClass(),
-		*UsdUnreal::ObjectUtils::SanitizeObjectName(MeshName.ToString())
-	);
-	USkeletalMesh* SkeletalMesh = NewObject<USkeletalMesh>(GetTransientPackage(), UniqueMeshName, ObjectFlags);
-
-	// Generate a Skeleton and associate it to the SkeletalMesh
-	FName UniqueSkeletonName = MakeUniqueObjectName(
-		GetTransientPackage(),
-		USkeleton::StaticClass(),
-		*UsdUnreal::ObjectUtils::SanitizeObjectName(SkeletonName.ToString())
-	);
-	USkeleton* Skeleton = NewObject<USkeleton>(GetTransientPackage(), UniqueSkeletonName, ObjectFlags);
-
-	Skeleton->SetPreviewMesh(SkeletalMesh);
-	SkeletalMesh->SetSkeleton(Skeleton);
-
-	bool bSuccess = ConvertSkeletalImportData(LODIndexToSkeletalMeshImportData, InSkeletonBones, InBlendShapesByPath, SkeletalMesh);
-	if (!bSuccess)
-	{
-		SkeletalMesh->MarkAsGarbage();
-		SkeletalMesh = nullptr;
-
-		Skeleton->MarkAsGarbage();
-		Skeleton = nullptr;
-	}
-
-	return SkeletalMesh;
 }
 
 bool UsdToUnreal::ConvertSkeletalImportData(
@@ -3121,17 +3057,6 @@ void UsdUtils::RefreshSkeletalMeshComponent(USkeletalMeshComponent& Component)
 #if USE_USD_SDK
 
 // Adapted from UsdSkel_CacheImpl::ReadScope::_FindOrCreateSkinningQuery because we need to manually create these on UsdGeomMeshes we already have
-pxr::UsdSkelSkinningQuery UsdUtils::CreateSkinningQuery(const pxr::UsdGeomMesh& SkinnedMesh, const pxr::UsdSkelSkeletonQuery& SkeletonQuery)
-{
-	pxr::UsdPrim SkinnedPrim = SkinnedMesh.GetPrim();
-	if (!SkinnedPrim)
-	{
-		return {};
-	}
-
-	return CreateSkinningQuery(SkinnedPrim, SkeletonQuery);
-}
-
 UE::FUsdSkelSkinningQuery UsdUtils::CreateSkinningQuery(const pxr::UsdPrim& SkinnedMeshPrim, const pxr::UsdSkelSkeletonQuery& SkeletonQuery)
 {
 	pxr::UsdSkelBindingAPI SkelBindingAPI{SkinnedMeshPrim};
@@ -3426,7 +3351,7 @@ bool UsdUtils::ApplyBlendShape(
 		{
 			FString InbetweenText = InInbetweenName.IsEmpty() ? FString::Printf(TEXT(" (inbetween '%s')"), *InInbetweenName) : TEXT("");
 			USD_LOG_WARNING(
-				TEXT("Failed to apply position offsets from BlendShape '%s'%s: Expected MeshDescription to have %d vertex positions, but it has %u!"),
+				TEXT("Failed to apply position offsets from BlendShape '%s'%s: Expected MeshDescription to have %zu vertex positions, but it has %u!"),
 				*UsdToUnreal::ConvertPath(InBlendShapePrim.GetPrimPath()),
 				*InbetweenText,
 				PositionOffsets.size(),
@@ -3454,7 +3379,7 @@ bool UsdUtils::ApplyBlendShape(
 		{
 			FString InbetweenText = InInbetweenName.IsEmpty() ? FString::Printf(TEXT(" (inbetween '%s')"), *InInbetweenName) : TEXT("");
 			USD_LOG_WARNING(
-				TEXT("Failed to apply normal offsets from BlendShape '%s'%s: Expected MeshDescription to have %d vertices, but it has %u!"),
+				TEXT("Failed to apply normal offsets from BlendShape '%s'%s: Expected MeshDescription to have %zu vertices, but it has %u!"),
 				*UsdToUnreal::ConvertPath(InBlendShapePrim.GetPrimPath()),
 				*InbetweenText,
 				NormalOffsets.size(),
@@ -3485,7 +3410,7 @@ bool UsdUtils::ApplyBlendShape(
 			FString InbetweenText = InInbetweenName.IsEmpty() ? FString::Printf(TEXT(" (inbetween '%s')"), *InInbetweenName) : TEXT("");
 			USD_LOG_WARNING(
 				TEXT(
-					"Failed to apply indexed position offsets from BlendShape '%s'%s: The blend shape has %u offsets, but %u indices! (those should match)"
+					"Failed to apply indexed position offsets from BlendShape '%s'%s: The blend shape has %zu offsets, but %zu indices! (those should match)"
 				),
 				*UsdToUnreal::ConvertPath(InBlendShapePrim.GetPrimPath()),
 				*InbetweenText,
@@ -3519,7 +3444,7 @@ bool UsdUtils::ApplyBlendShape(
 			FString InbetweenText = InInbetweenName.IsEmpty() ? FString::Printf(TEXT(" (inbetween '%s')"), *InInbetweenName) : TEXT("");
 			USD_LOG_WARNING(
 				TEXT(
-					"Failed to apply indexed normal offsets from BlendShape '%s'%s: The blend shape has %u offsets, but %u indices! (those should match)"
+					"Failed to apply indexed normal offsets from BlendShape '%s'%s: The blend shape has %zu offsets, but %zu indices! (those should match)"
 				),
 				*UsdToUnreal::ConvertPath(InBlendShapePrim.GetPrimPath()),
 				*InbetweenText,
@@ -4315,7 +4240,7 @@ bool UnrealToUsd::ConvertControlRigSection(
 								bRenamedAChannel = true;
 								BlendShapeChannels[BlendShapeIndex] = UnrealToUsd::ConvertToken(*FoundBlendShape->Name).Get();
 								USD_LOG_INFO(
-									TEXT("Updating Mesh '{0}' to bind BlendShape target '{1}' to SkelAnimation curve '{2}'"),
+									TEXT("Updating Mesh '%s' to bind BlendShape target '%s' to SkelAnimation curve '%s'"),
 									*MeshPrim.GetPrimPath().GetString(),
 									*PrimaryBlendShapePath,
 									*FoundBlendShape->Name
@@ -4459,7 +4384,7 @@ bool UnrealToUsd::ConvertControlRigSection(
 
 	return true;
 }
+#endif	  // #if USE_USD_SDK && WITH_EDITOR
 
 #undef LOCTEXT_NAMESPACE
 
-#endif	  // #if USE_USD_SDK && WITH_EDITOR

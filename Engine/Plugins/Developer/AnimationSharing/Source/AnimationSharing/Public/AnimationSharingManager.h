@@ -176,7 +176,7 @@ struct FInstanceStack
 /** Structure which holds data about a unique state which is linked to an enumeration value defined by the user. The data is populated from the user exposed FAnimationStateEntry */
 struct FPerStateData
 {
-	FPerStateData() : bIsOnDemand(false), bIsAdditive(false), BlendTime(0.f), CurrentFrameOnDemandIndex(INDEX_NONE), StateEnumValue(INDEX_NONE), AdditiveAnimationSequence(nullptr) {}
+	FPerStateData() : bIsOnDemand(false), bIsAdditive(false), bShouldRandomizeOnDemandAnims(false), BlendTime(0.f), CurrentFrameOnDemandIndex(INDEX_NONE), StateEnumValue(INDEX_NONE), AdditiveAnimationSequence(nullptr) {}
 
 	/** Flag whether or not this state is an on-demand state, this means that we kick off a unique animation when needed */
 	bool bIsOnDemand;
@@ -189,6 +189,9 @@ struct FPerStateData
 
 	/** Flag whether or not ForwardStateValue should be used hwen the animation has finished*/
 	bool bShouldForwardToState;
+
+	/* Flag to allow random selection of OnDemand components so we don't always get only the first avaialable component. */
+	bool bShouldRandomizeOnDemandAnims;
 
 	/** Duration of blending when blending to this state */
 	float BlendTime;
@@ -316,7 +319,9 @@ public:
 	UE_API uint32 SetupOnDemandInstance(uint8 StateIndex);
 
 	/** Retrieves an additive instance, these are unique and cannot be reused */
-	UE_API uint32 SetupAdditiveInstance(uint8 StateIndex, uint8 FromState, uint8 StateComponentIndex);
+	UE_DEPRECATED(5.8, "SetupAdditiveInstance with state and component index has been deprecated as it causes invalid behaviour, use new signature instead")
+	uint32 SetupAdditiveInstance(uint8 StateIndex, uint8 FromState, uint8 StateComponentIndex) { return INDEX_NONE; }
+	UE_API uint32 SetupAdditiveInstance(uint8 StateIndex, USkeletalMeshComponent* InBaseComponent);
 
 	/** Retrieves the blend-time for this specific state */
 	UE_API float CalculateBlendTime(uint8 StateIndex) const;
@@ -522,7 +527,7 @@ public:
 
 	/** Register an Actor with this Animation Sharing manager, according to the SharingSkeleton */
 	UFUNCTION(BlueprintCallable, Category = AnimationSharing, meta = (DisplayName = "Register Actor"))
-	UE_API void RegisterActorWithSkeletonBP(AActor* InActor, const USkeleton* SharingSkeleton);
+	UE_API bool RegisterActorWithSkeletonBP(AActor* InActor, const USkeleton* SharingSkeleton);
 
 	/** Returns whether or not the animation sharing is enabled */
 	UFUNCTION(BlueprintPure, Category = AnimationSharing)
@@ -532,13 +537,13 @@ public:
 	static UE_API UAnimationSharingManager* GetManagerForWorld(UWorld* InWorld);
 
 	/** Registers actor with the animation sharing system */
-	UE_API void RegisterActor(AActor* InActor, FUpdateActorHandle Delegate);
+	UE_API bool RegisterActor(AActor* InActor, FUpdateActorHandle Delegate);
 
 	/** Registers actor with the animation sharing system according to the SharingSkeleton's sharing setup (if available) */
-	UE_API void RegisterActorWithSkeleton(AActor* InActor, const USkeleton* SharingSkeleton, FUpdateActorHandle Delegate);
+	UE_API bool RegisterActorWithSkeleton(AActor* InActor, const USkeleton* SharingSkeleton, FUpdateActorHandle Delegate);
 
 	/** Unregisters actor with the animation sharing system */
-	UE_API void UnregisterActor(AActor* InActor);
+	UE_API bool UnregisterActor(AActor* InActor);
 
 	/** Update cached significance for registered actor */
 	UE_API void UpdateSignificanceForActorHandle(uint32 InHandle, float InValue);

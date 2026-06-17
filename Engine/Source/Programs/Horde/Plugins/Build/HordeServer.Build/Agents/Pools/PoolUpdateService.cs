@@ -3,8 +3,9 @@
 using EpicGames.Core;
 using EpicGames.Horde.Agents;
 using EpicGames.Horde.Agents.Pools;
-using HordeServer.VersionControl.Perforce;
 using HordeServer.Streams;
+using HordeServer.VersionControl.Perforce;
+using HordeServer.Utilities;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -22,6 +23,7 @@ namespace HordeServer.Agents.Pools
 		readonly IPoolCollection _pools;
 		readonly IClock _clock;
 		readonly IOptionsMonitor<BuildConfig> _buildConfig;
+		readonly IOptionsMonitor<ComputeConfig> _computeConfig;
 		readonly ILogger<PoolUpdateService> _logger;
 		readonly Tracer _tracer;
 		readonly ITicker _updatePoolsTicker;
@@ -31,13 +33,14 @@ namespace HordeServer.Agents.Pools
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		public PoolUpdateService(AgentService agentService, PoolService poolService, IPoolCollection pools, IClock clock, IOptionsMonitor<BuildConfig> buildConfig, Tracer tracer, ILogger<PoolUpdateService> logger)
+		public PoolUpdateService(AgentService agentService, PoolService poolService, IPoolCollection pools, IClock clock, IOptionsMonitor<BuildConfig> buildConfig, IOptionsMonitor<ComputeConfig> computeConfig, Tracer tracer, ILogger<PoolUpdateService> logger)
 		{
 			_agentService = agentService;
 			_poolService = poolService;
 			_pools = pools;
 			_clock = clock;
 			_buildConfig = buildConfig;
+			_computeConfig = computeConfig;
 			_tracer = tracer;
 			_logger = logger;
 			_updatePoolsTicker = clock.AddTicker($"{nameof(PoolUpdateService)}.{nameof(UpdatePoolsAsync)}", TimeSpan.FromSeconds(30.0), UpdatePoolsAsync, logger);
@@ -137,29 +140,9 @@ namespace HordeServer.Agents.Pools
 			List<IAgent> agents = (await _agentService.GetCachedAgentsAsync(cancellationToken))
 				.Where(x => x is { Status: AgentStatus.Stopped, Deleted: false, Enabled: true, Ephemeral: false }).ToList();
 
-			long MegabytesToBytes(long v) => v * 1024 * 1024;
 			foreach (IAgent agent in agents)
 			{
-				long? freeDiskSpace = agent.GetDiskFreeSpace();
-				long conformDiskSpaceNeeded = 0;
-				HashSet<AgentWorkspaceInfo> workspaces = await _poolService.GetWorkspacesAsync(agent, DateTime.UtcNow - TimeSpan.FromHours(1), _buildConfig.CurrentValue, cancellationToken);
-				
-				// Find the largest conform disk space amount needed, if any
-				foreach (AgentWorkspaceInfo workspace in workspaces)
-				{
-					if (workspace.ConformDiskFreeSpace is > 0)
-					{
-						conformDiskSpaceNeeded = Math.Max(conformDiskSpaceNeeded, MegabytesToBytes(workspace.ConformDiskFreeSpace.Value));
-					}
-				}
-
-				if (freeDiskSpace != null && conformDiskSpaceNeeded > 0 && freeDiskSpace < conformDiskSpaceNeeded &&
-				    agent.ConformAttemptCount is null or 0 && !agent.RequestFullConform)
-				{
-					await agent.TryUpdateAsync(new UpdateAgentOptions { RequestFullConform = true }, cancellationToken: cancellationToken);
-					_logger.LogInformation("Auto-conforming {AgentId} as workspace conform disk space needed ({ConformDiskSpace:F1} MB) is less than free disk space ({FreeDiskSpace:F1} MB)",
-						agent.Id.ToString(), conformDiskSpaceNeeded / 1024.0 / 1024.0, freeDiskSpace.Value / 1024.0 / 1024.0);
-				}
+				await ConformUtilities.AutoConformAgentAsync(agent, _poolService, _buildConfig.CurrentValue, _logger, cancellationToken);
 			}
 		}
 
@@ -227,9 +210,15 @@ namespace HordeServer.Agents.Pools
 					}
 				}
 
+				if (_computeConfig.CurrentValue.VersionEnum >= ConfigVersion.PoolsInConfigFiles)
+				{
+					return;
+				}
+
 				// Update the list of workspaces for each pool
 				foreach (IPoolConfig currentPool in currentPools)
 				{
+
 					// Get the new list of workspaces for this pool
 					List<AgentWorkspaceInfo>? newWorkspaces;
 					if (!poolToAgentWorkspaces.TryGetValue(currentPool.Id, out newWorkspaces))

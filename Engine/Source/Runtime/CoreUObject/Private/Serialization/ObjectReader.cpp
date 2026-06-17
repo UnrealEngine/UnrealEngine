@@ -27,6 +27,14 @@ FArchive& FObjectReader::operator<<(UObject*& Res)
 	return *this;
 }
 
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+FArchive& FObjectReader::operator<<(Verse::VCell*& Res)
+{
+	ByteOrderSerialize(&Res, sizeof(Res));
+	return *this;
+}
+#endif
+
 FArchive& FObjectReader::operator<<(FObjectPtr& Value)
 {
 	ByteOrderSerialize(&Value, sizeof(Value));

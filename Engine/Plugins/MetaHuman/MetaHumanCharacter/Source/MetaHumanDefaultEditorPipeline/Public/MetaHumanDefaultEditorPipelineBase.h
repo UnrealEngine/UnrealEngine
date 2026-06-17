@@ -24,7 +24,7 @@ struct FMetaHumanCharacterGeneratedAssets;
 class ITargetPlatform;
 class UControlRigBlueprint;
 class UMetaHumanCharacterEditorPipelineSpecification;
-class UMetaHumanCharacterInstance;
+class UMetaHumanInstance;
 class UTexture2D;
 
 namespace UE::MetaHuman
@@ -65,7 +65,7 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Texture Baking")
 	FName InputParameterName;
 
-	/** 
+	/**
 	 * If the source material slot is part of a group of slots with one for each LOD, set this to
 	 * the best LOD index that the source material is used on.
 	 * 
@@ -80,6 +80,14 @@ USTRUCT()
 struct FMetaHumanOutputTextureProperties
 {
 	GENERATED_BODY()
+
+	/** Category to group this texture in */
+	UPROPERTY(EditAnywhere, Category = "Texture Baking", meta = (GetOptions = "GetTextureCategories"))
+	FName Category;
+
+	/** List of LODs this texture is used. If empty it means the texture is used in all LODs */
+	UPROPERTY(EditAnywhere, Category = "Texture Baking")
+	TArray<int32> UsedInLODs;
 
 	/** The name of the output parameter in the Texture Graph Instance's Export Settings */
 	UPROPERTY(EditAnywhere, Category = "Texture Baking")
@@ -172,8 +180,12 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Texture Baking", meta = (EditCondition = "bOutputsMaterialWithVirtualTextures", EditConditionHides))
 	FName OutputMaterialNameVT;
 
-	/** List of parameters to copy from the input material defined in PrimaryMaterialSlotName */
-	UPROPERTY(EditAnywhere, Category = "Texture Baking")
+	/** Copy all numerical parameters from the input material defined in PrimaryMaterialSlotName */
+	UPROPERTY(EditAnywhere, Category = "Material Parameters")
+	bool bCopyAllNumericalParameters = false;
+
+	/** List of individual parameters to copy from the input material defined in PrimaryMaterialSlotName */
+	UPROPERTY(EditAnywhere, Category = "Material Parameters")
 	TArray<FName> ParametersToCopy;
 };
 
@@ -316,6 +328,7 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Body")
 	class TSoftClassPtr<UAnimInstance> PostProcessAnimBp;
 
+	/**Unpack the body's RigLogic data (RBF solvers and Swing/Twist setup) into standard UE animation assets - PoseAssets/AnimSequences, PoseDriver nodes in the PostProcess AnimBlueprint, and a Control Rig - using the options below. When disabled, RigLogic is evaluated at runtime instead.*/
 	UPROPERTY(EditAnywhere, Category = "Body")
 	bool bUnpackRigLogic = false;
 
@@ -380,6 +393,10 @@ class UMetaHumanMaterialBakingSettings : public UDataAsset
 
 public:
 
+	/** List of categories to group textures. This defines the order in which the categories are dipslayed in the details panel */
+	UPROPERTY(EditAnywhere, Category = "Texture Baking")
+	TArray<FName> TextureCategories;
+
 	/** The Texture Graphs to use for baking */
 	UPROPERTY(EditAnywhere, Category = "Texture Baking")
 	TArray<FMetaHumanTextureGraphOutputProperties> TextureGraphs;
@@ -398,6 +415,12 @@ public:
 	 */
 	UPROPERTY(EditAnywhere, Category = "Texture Baking")
 	bool bGenerateTextureGraphInstanceAssets = false;
+
+public:
+
+	UFUNCTION()
+	const TArray<FName>& GetTextureCategories() const;
+
 };
 
 /**
@@ -418,12 +441,25 @@ struct FMetaHumanMaterialBakingOptions
 	UPROPERTY(EditAnywhere, Category = "Baking")
 	TMap<FName, EMetaHumanBuildTextureResolution> TextureResolutionsOverrides;
 	
-	/**
-	 * Refreshes the list of resolution overrides based on the output textures defined in
-	 * Baking Settings. This action removes entries that are not defined in Baking Settings
-	 * and adds any new ones found
-	 */
+	UE_DEPRECATED(5.8, "Resolution overrides are now managed by the detail customization")
 	void RefreshTextureResolutionsOverrides();
+};
+
+/**
+ * Holds the material baking options for face and body
+ */
+USTRUCT()
+struct FMetaHumanMaterialBakingProperties
+{
+	GENERATED_BODY()
+
+	// Configure the material face baking options
+	UPROPERTY(EditAnywhere, Category = "Baking")
+	FMetaHumanMaterialBakingOptions FaceBakingOptions;
+
+	// Configure the material body baking options
+	UPROPERTY(EditAnywhere, Category = "Baking")
+	FMetaHumanMaterialBakingOptions BodyBakingOptions;
 };
 
 /**
@@ -450,30 +486,29 @@ class METAHUMANDEFAULTEDITORPIPELINE_API UMetaHumanDefaultEditorPipelineBase : p
 public:
 	UMetaHumanDefaultEditorPipelineBase();
 
-	virtual void BuildCollection(
-		TNotNull<const UMetaHumanCollection*> Collection,
-		TNotNull<UObject*> OuterForGeneratedAssets,
-		const TArray<FMetaHumanPinnedSlotSelection>& SortedPinnedSlotSelections,
-		const TArray<FMetaHumanPaletteItemPath>& SortedItemsToExclude,
-		const FInstancedStruct& BuildInput,
-		EMetaHumanCharacterPaletteBuildQuality Quality,
-		ITargetPlatform* TargetPlatform,
-		const FOnBuildComplete& OnComplete) const override;
+	//~Begin UObject interface
+	virtual void PostLoad() override;
+	virtual void PostInitProperties() override;
+	//~End UObject interface
+
+	virtual void BuildCollection(const FBuildCollectionParams& Params, const FOnBuildComplete& OnComplete) const override;
 
 	virtual bool CanBuild() const override;
 
+	virtual bool ShouldCookInstanceAsAssembled(TNotNull<const UMetaHumanInstance*> Instance) const override;
+
 	virtual void UnpackCollectionAssets(
-		TNotNull<UMetaHumanCollection*> Collection,
+		TNotNull<const UMetaHumanCollection*> Collection,
 		FMetaHumanCollectionBuiltData& CollectionBuiltData,
 		const FOnUnpackComplete& OnComplete) const override;
 
 	virtual bool TryUnpackInstanceAssets(
-		TNotNull<UMetaHumanCharacterInstance*> Instance,
+		TNotNull<UMetaHumanInstance*> Instance,
 		FInstancedStruct& AssemblyOutput,
 		TArray<FMetaHumanGeneratedAssetMetadata>& AssemblyAssetMetadata,
 		const FString& TargetFolder) const override;
 
-	virtual bool IsWardrobeItemCompatibleWithSlot(FName InSlotName, TNotNull<const UMetaHumanWardrobeItem*> InWardrobeItem) const override;
+	virtual EMetaHumanWardrobeItemCompatibility TestWardrobeItemCompatibilityWithSlot(FName InSlotName, TNotNull<const UMetaHumanWardrobeItem*> InWardrobeItem) const override;
 
 	virtual void SetValidationContext(TScriptInterface<class IMetaHumanValidationContext> InValidationContext) override;
 
@@ -491,30 +526,46 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Dependencies|Skeletons", meta = (PipelineDisplay = "Advanced"))
 	TSoftObjectPtr<class USkeleton> BodySkeleton;
 
+	/** Bone count optimization. */
+	UPROPERTY(EditAnywhere, Category = "Animation", meta = (
+		PipelineDisplay = "Advanced",
+		ToolTip = "Optimizes bone counts for all generated skeletal meshes except the Body by removing bones that do not have vertices weighted against them from all LODs. The Body mesh is excluded because it serves as the driving skeletal mesh and must retain unweighted bones (such as corrective bones) so other meshes can correctly copy bone transforms from and follow it."))
+	bool bOptimizeBoneCounts = true;
+
 	/**
 	 * If enabled, the materials used in editor will be baked down to textures, so that the built
 	 * MetaHuman can use simplified materials that are faster to render.
 	 */
-	UPROPERTY(EditAnywhere, Category = "Materials")
+	UPROPERTY(EditAnywhere, Category = "Materials", meta = (PipelineDisplay = "Materials"))
 	bool bBakeMaterials;
 
-	// Configure the material face baking options for this pipeline
-	UPROPERTY(EditAnywhere, Category = "Materials", meta = (EditCondition = "bBakeMaterials", EditConditionHides, PipelineDisplay = "Textures"))
-	FMetaHumanMaterialBakingOptions FaceMaterialBakingOptions;
+	/** Whether to enable scalable normals on skin materials */
+	UPROPERTY(EditAnywhere, Category = "Materials", meta = (EditConditionHides, EditCondition = "bBakeMaterials", PipelineDisplay = "Materials"))
+	bool bScalableNormals = false;
 
-	// Configure the material body baking options for this pipeline
-	UPROPERTY(EditAnywhere, Category = "Materials", meta = (EditCondition = "bBakeMaterials", EditConditionHides, PipelineDisplay = "Textures"))
-	FMetaHumanMaterialBakingOptions BodyMaterialBakingOptions;
+	/** Scalable normals preset to apply, configured in MetaHuman Character Editor Settings */
+	UPROPERTY(EditAnywhere, Category = "Materials", meta = (GetOptions = GetScalableNormalsTypeOptions, EditConditionHides, EditCondition = "bScalableNormals && bBakeMaterials", PipelineDisplay = "Materials"))
+	FName ScalableNormalsType;
 
-	// Overrides for the output texture resolutions defined in the face baking options
-	UE_DEPRECATED(5.7, "This property has no effect in the pipeline. Please use FaceMaterialBakingOptions.TextureResolutionsOverrides")
-	UPROPERTY(EditAnywhere, Category = "Materials", meta = (EditCondition = "bBakeMaterials", EditConditionHides))
-	TMap<FName, EMetaHumanBuildTextureResolution> FaceBakedTextureResolutions;
+	// Material baking options for face and body
+	UPROPERTY(EditAnywhere, Category = "Materials", meta = (EditCondition = "bBakeMaterials", EditConditionHides, PipelineDisplay = "Materials"))
+	FMetaHumanMaterialBakingProperties MaterialBakingOptions;
 
-	// Overrides for the output texture resolutions defined in the body baking options
-	UE_DEPRECATED(5.7, "This property has no effect in the pipeline. Please use BodyMaterialBakingOptions.TextureResolutionsOverrides")
-	UPROPERTY(EditAnywhere, Category = "Materials", meta = (EditCondition = "bBakeMaterials", EditConditionHides))
-	TMap<FName, EMetaHumanBuildTextureResolution> BodyBakedTextureResolutions;
+	UE_DEPRECATED(5.8, "Use MaterialBakingOptions.FaceBakingOptions instead")
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Use MaterialBakingOptions.FaceBakingOptions instead"))
+	FMetaHumanMaterialBakingOptions FaceMaterialBakingOptions_DEPRECATED;
+
+	UE_DEPRECATED(5.8, "Use MaterialBakingOptions.BodyBakingOptions instead")
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Use MaterialBakingOptions.BodyBakingOptions instead"))
+	FMetaHumanMaterialBakingOptions BodyMaterialBakingOptions_DEPRECATED;
+
+	UE_DEPRECATED(5.7, "This property has no effect in the pipeline. Please use MaterialBakingOptions.FaceBakingOptions.TextureResolutionsOverrides")
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Use MaterialBakingOptions.FaceBakingOptions.TextureResolutionsOverrides instead"))
+	TMap<FName, EMetaHumanBuildTextureResolution> FaceBakedTextureResolutions_DEPRECATED;
+
+	UE_DEPRECATED(5.7, "This property has no effect in the pipeline. Please use MaterialBakingOptions.BodyBakingOptions.TextureResolutionsOverrides")
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Use MaterialBakingOptions.BodyBakingOptions.TextureResolutionsOverrides instead"))
+	TMap<FName, EMetaHumanBuildTextureResolution> BodyBakedTextureResolutions_DEPRECATED;
 
 	// Configure the maximum resolution for each of the source textures when building the character
 	UPROPERTY(EditAnywhere, Category = "Textures")
@@ -534,13 +585,7 @@ public:
 	FMetaHumanBodyProperties BodyProperties;
 
 private:
-	void OnCharacterPaletteAssetsUnpacked(
-		EMetaHumanBuildStatus Result,
-		TWeakObjectPtr<class UMetaHumanCollection> Palette,
-		TNotNull<FMetaHumanCollectionBuiltData*> CollectionBuiltData,
-		FOnUnpackComplete OnComplete) const;
-
-	bool TryUnpackObject(UObject* Object, UObject* UnpackingAsset, FString& InOutAssetPath, TSet<FString>& OutUnpackedAssetPaths) const;
+	bool TryUnpackObject(UObject* Object, const UObject* UnpackingAsset, FString& InOutAssetPath, TSet<FString>& OutUnpackedAssetPaths) const;
 	bool TryMoveObjectToAssetPackage(UObject* Object, FStringView NewAssetPath) const;
 
 	static void ReplaceReferencesInAssemblyOutput(FInstancedStruct& AssemblyOutput, TNotNull<const UObject*> OriginalObject, TNotNull<UObject*> ReplacementObject);
@@ -567,6 +612,13 @@ private:
 		FMetaHumanCharacterGeneratedAssets& InOutGeneratedAssets,
 		TArray<TObjectPtr<UTexture>>& OutGeneratedTextures,
 		bool bCreateInstancesOfBakedMaterials = true) const;
+
+	/** Get the list of available scalable normal type options */
+	UFUNCTION()
+	TArray<FName> GetScalableNormalsTypeOptions() const;
+
+	/** Ensures ScalableNormalsType is set to a valid key from settings. Assigns the first available option if None or invalid. */
+	void ResolveDefaultScalableNormalsType();
 
 protected:
 	/**
@@ -598,8 +650,15 @@ protected:
 												  TNotNull<USkeleton*> InBaseSkeleton,
 												  const FString& InTargetFolderName,
 												  TNotNull<UObject*> InOuterForGeneratedAssets) const;
+	
+	/**
+	 * Reduce bone count of a skeletal mesh by removing bones that are not used by skin weights, while preserving manually specified bones to keep.
+	 * @param SkeletalMesh The skeletal mesh asset to optimize.
+	 * @param ExtraBonesToKeep Additional bones that must be preserved.
+	 */
+	static void OptimizeBoneCount(USkeletalMesh* SkeletalMesh, int32 LODIndex = 0, const TArray<FName>& ForceKeepBones = {});
 
-	UPROPERTY()
+	UPROPERTY(Transient)
 	TObjectPtr<UMetaHumanCharacterEditorPipelineSpecification> Specification;
 
 	UPROPERTY(Transient)
@@ -612,13 +671,12 @@ private:
 	 */
 	void RemoveLODsIfNeeded(FMetaHumanCharacterGeneratedAssets& InGeneratedAssets, TMap<FName, TObjectPtr<UMaterialInterface>>& OutRemovedMaterialSlots) const;
 
-	void ProcessGroomAndClothSlots(
+	[[nodiscard]] bool ProcessGroomAndClothSlots(
 		TNotNull<const UMetaHumanCollection*> CharacterCollection,
 		FMetaHumanCollectionBuiltData& BuiltData,
-		const TArray<FMetaHumanPinnedSlotSelection>& SortedPinnedSlotSelections,
-		const TArray<FMetaHumanPaletteItemPath>& SortedItemsToExclude,
+		TConstArrayView<FMetaHumanPinnedSlotSelection> SortedPinnedSlotSelections,
+		TConstArrayView<FMetaHumanPaletteItemPath> SortedItemsToExclude,
 		EMetaHumanCharacterPaletteBuildQuality Quality,
-		ITargetPlatform* TargetPlatform,
 		TNotNull<UObject*> OuterForGeneratedAssets,
 		const FString& TextureOutputFolder,
 		TMap<FMetaHumanPaletteItemKey, struct FCharacterPipelineData>& CharacterPipelineData) const;
@@ -633,15 +691,4 @@ private:
 	bool CanResizeOutfits() const;
 
 	bool ConfirmUpdateCommonAssetsForBP(TNotNull<const UObject*> InGeneratedBP, const FString& InAssetPath) const;
-};
-
-// A simple wrapper to allow an FInstancedStruct to be visible to the Garbage Collector
-UCLASS()
-class UMetaHumanStructHost : public UObject
-{
-	GENERATED_BODY()
-
-public:
-	UPROPERTY()
-	FInstancedStruct Struct;
 };

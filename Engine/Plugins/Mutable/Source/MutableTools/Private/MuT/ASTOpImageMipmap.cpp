@@ -7,12 +7,13 @@
 #include "Math/UnrealMathSSE.h"
 #include "Misc/AssertionMacros.h"
 #include "MuR/ImagePrivate.h"
-#include "MuR/ModelPrivate.h"
+#include "MuR/Model.h"
 #include "MuR/MutableMath.h"
 #include "MuR/RefCounted.h"
 #include "MuR/Types.h"
 #include "MuT/ASTOpConditional.h"
 #include "MuT/ASTOpImageCompose.h"
+#include "MuT/ASTOpImageMultiCompose.h"
 #include "MuT/ASTOpImagePatch.h"
 #include "MuT/ASTOpImagePixelFormat.h"
 #include "MuT/ASTOpImageBlankLayout.h"
@@ -53,11 +54,14 @@ namespace UE::Mutable::Private
 	}
 
 
-	uint64 ASTOpImageMipmap::Hash() const
+	uint32 ASTOpImageMipmap::Hash() const
 	{
-		uint64 res = std::hash<void*>()(Source.child().get());
-		hash_combine(res, Levels);
-		return res;
+		uint32 Result = GetTypeHash(GetOpType());
+		
+		Result = HashCombineFast(Result, GetTypeHash(Source));
+		Result = HashCombineFast(Result, Levels);
+
+		return Result;
 	}
 
 
@@ -82,12 +86,12 @@ namespace UE::Mutable::Private
 	}
 
 
-	void ASTOpImageMipmap::Link(FProgram& program, FLinkerOptions*)
+	void ASTOpImageMipmap::Link(FProgram& Program, FLinkerOptions*)
 	{
 		// Already linked?
-		if (!linkedAddress)
+		if (!LinkedAddress)
 		{
-			OP::ImageMipmapArgs Args;
+			FOperation::ImageMipmapArgs Args;
 			FMemory::Memzero(Args);
 
 			Args.levels = Levels;
@@ -95,13 +99,17 @@ namespace UE::Mutable::Private
 			Args.onlyTail = bOnlyTail;
 			Args.AddressMode = AddressMode;
 			Args.FilterType = FilterType;
-			if (Source) Args.source = Source->linkedAddress;
 
-			linkedAddress = (OP::ADDRESS)program.OpAddress.Num();
-			//program.m_code.push_back(op);
-			program.OpAddress.Add((uint32_t)program.ByteCode.Num());
-			AppendCode(program.ByteCode, GetOpType());
-			AppendCode(program.ByteCode, Args);
+			if (Source)
+			{
+				Args.source = Source->LinkedAddress;
+			}
+
+			++Program.NumOps;
+			LinkedAddress = MakeProgramAddress(GetOpType(), Program.ByteCode.Num());
+			
+			AppendCode(Program.ByteCode, GetOpType());
+			AppendCode(Program.ByteCode, Args);
 		}
 	}
 
@@ -145,9 +153,9 @@ namespace UE::Mutable::Private
 			break;
 		}
 
-		case EOpType::IM_PLAINCOLOUR:
+		case EOpType::IM_PLAINCOLOR:
 		{
-			// Set the mipmap generation on the plaincolour operation
+			// Set the mipmap generation on the plaincolor operation
 			Ptr<ASTOpImagePlainColor> mop = UE::Mutable::Private::Clone<ASTOpImagePlainColor>(sourceAt);
 			mop->LODs = Levels;
 			at = mop;
@@ -186,20 +194,20 @@ namespace UE::Mutable::Private
 
 
 	//!
-	FImageDesc ASTOpImageMipmap::GetImageDesc(bool returnBestOption, FGetImageDescContext* context) const
+	FImageDesc ASTOpImageMipmap::GetImageDesc(bool returnBestOption, FGetImageDescContext* Context) const
 	{
-		FImageDesc res;
+		FImageDesc Result;
 
 		// Local context in case it is necessary
-		FGetImageDescContext localContext;
-		if (!context)
+		FGetImageDescContext LocalContext;
+		if (!Context)
 		{
-			context = &localContext;
+			Context = &LocalContext;
 		}
 		else
 		{
 			// Cached result?
-			FImageDesc* PtrValue = context->m_results.Find(this);
+			FImageDesc* PtrValue = Context->m_results.Find(this);
 			if (PtrValue)
 			{
 				return *PtrValue;
@@ -208,7 +216,7 @@ namespace UE::Mutable::Private
 
 		if (Source.child())
 		{
-			res = Source.child()->GetImageDesc(returnBestOption, context);
+			Result = Source.child()->GetImageDesc(returnBestOption, Context);
 		}
 
 		int mipLevels = Levels;
@@ -216,21 +224,17 @@ namespace UE::Mutable::Private
 		if (mipLevels == 0)
 		{
 			mipLevels = FMath::Max(
-				(int)ceilf(logf((float)res.m_size[0]) / logf(2.0f)),
-				(int)ceilf(logf((float)res.m_size[1]) / logf(2.0f))
+				(int)ceilf(logf((float)Result.m_size[0]) / logf(2.0f)),
+				(int)ceilf(logf((float)Result.m_size[1]) / logf(2.0f))
 			);
 		}
 
-		res.m_lods = FMath::Max(res.m_lods, (uint8)mipLevels);
-
+		Result.m_lods = FMath::Max(Result.m_lods, (uint8)mipLevels);
 
 		// Cache the result
-		if (context)
-		{
-			context->m_results.Add(this, res);
-		}
+		Context->m_results.Add(this, Result);
 
-		return res;
+		return Result;
 	}
 
 
@@ -244,12 +248,12 @@ namespace UE::Mutable::Private
 	}
 
 
-	bool ASTOpImageMipmap::IsImagePlainConstant(FVector4f& colour) const
+	bool ASTOpImageMipmap::IsImagePlainConstant(FVector4f& color) const
 	{
 		bool res = false;
 		if (Source.child())
 		{
-			Source.child()->IsImagePlainConstant(colour);
+			Source.child()->IsImagePlainConstant(color);
 		}
 		return res;
 	}
@@ -398,6 +402,30 @@ namespace UE::Mutable::Private
 				newOp->BlockImage = Visit(blockOp, currentMipmapOp);
 
 				newAt = newOp;
+			}
+
+			break;
+		}
+
+		case EOpType::IM_MULTICOMPOSE:
+		{
+			const ASTOpImageMultiCompose* typedAt = static_cast<const ASTOpImageMultiCompose*>(at.get());
+			if (!currentMipmapOp->bOnlyTail
+				//&&
+				// Don't move the mipmapping if we are composing with a mask.
+				// TODO: allow mipmapping in the masks, RLE formats, etc.
+				//!typedAt->Mask
+				)
+			{
+				Ptr<ASTOpImageMultiCompose> NewOp = UE::Mutable::Private::Clone<ASTOpImageMultiCompose>(at);
+
+				Ptr<ASTOp> BaseOp = NewOp->Base.child();
+				NewOp->Base = Visit(BaseOp, currentMipmapOp);
+
+				Ptr<ASTOp> SourceImageOp = NewOp->SourceImage.child();
+				NewOp->SourceImage = Visit(SourceImageOp, currentMipmapOp);
+
+				newAt = NewOp;
 			}
 
 			break;

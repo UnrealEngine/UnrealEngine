@@ -60,7 +60,7 @@ namespace ResonanceAudio
 
 		if (!ResonanceAudioApi.IsValid())
 		{
-			UE_LOG(LogResonanceAudio, Error, TEXT("Failed to initialize Resonance Audio API"));
+			UE_LOGF(LogResonanceAudio, Error, "Failed to initialize Resonance Audio API");
 			return;
 		}
 		else
@@ -89,12 +89,12 @@ namespace ResonanceAudio
 			SpatializationPtr = (FResonanceAudioSpatialization*)CurrentSpatializationPtr;
 			ReverbPtr->SetResonanceAudioApi(ResonanceAudioApi.Get());
 			SpatializationPtr->SetResonanceAudioApi(ResonanceAudioApi.Get());
-			UE_LOG(LogResonanceAudio, Display, TEXT("Resonance Audio Listener is initialized"));
+			UE_LOGF(LogResonanceAudio, Display, "Resonance Audio Listener is initialized");
 		}
 		else if (CurrentReverbPluginName.Equals("Resonance Audio") || CurrentSpatializationPluginName.Equals("Resonance Audio"))
 		{
 			// Only one of reverb or spatializer was set to Resonance. Inform user that both need to be enabled
-			UE_LOG(LogResonanceAudio, Error, TEXT("Resonance Audio requires both Reverb and Spatialization plugins. Please enable them in the Project Settings."));
+			UE_LOGF(LogResonanceAudio, Error, "Resonance Audio requires both Reverb and Spatialization plugins. Please enable them in the Project Settings.");
 			return;
 		}
 	}
@@ -103,7 +103,7 @@ namespace ResonanceAudio
 	{
 		if (!ResonanceAudioApi.IsValid())
 		{
-			UE_LOG(LogResonanceAudio, Error, TEXT("Resonance Audio API not loaded"));
+			UE_LOGF(LogResonanceAudio, Error, "Resonance Audio API not loaded");
 			return;
 		}
 		else
@@ -122,7 +122,7 @@ namespace ResonanceAudio
 			ResonanceAudioModule->UnregisterAudioDevice(AudioDevice);
 		}
 
-		UE_LOG(LogResonanceAudio, Display, TEXT("Resonance Audio Listener is shutdown"));
+		UE_LOGF(LogResonanceAudio, Display, "Resonance Audio Listener is shutdown");
 	}
 
 	void FResonanceAudioPluginListener::OnTick(UWorld* InWorld, const int32 ViewportIndex, const FTransform& ListenerTransform, const float InDeltaSeconds)
@@ -154,7 +154,7 @@ namespace ResonanceAudio
 				else
 				{
 					ReverbPtr->SetPreset(nullptr);
-					UE_LOG(LogResonanceAudio, Verbose, TEXT("Set reverb preset to nullptr"));
+					UE_LOGF(LogResonanceAudio, Verbose, "Set reverb preset to nullptr");
 				}
 			}
 		}

@@ -1,9 +1,11 @@
 // Copyright Epic Games Tools LLC
-//   Licenced under the Unreal Engine EULA 
+//   Licenced under the Unreal Engine EULA
 #pragma once
 
-#include "binkplugin.h"
 #include "MoviePlayer.h"
+
+struct BINK;        // forward declare (HBINK = struct BINK*)
+struct FBinkTextures; // opaque Bink GPU texture state
 
 class FSlateTexture2DRHIRef;
 
@@ -16,7 +18,6 @@ public:
 	virtual ~FBinkMovieStreamer();
 
 	virtual bool Init(const TArray<FString>& MoviePaths, TEnumAsByte<EMoviePlaybackType> inPlaybackType) override;
-	//virtual void PreviousViewportInterface(const TSharedPtr<ISlateViewport>& PreviousViewportInterface) override;
 	virtual void ForceCompletion() override;
 	virtual bool Tick(FRHICommandListBase& RHICmdList, float DeltaTime) override;
 	virtual TSharedPtr<class ISlateViewport> GetViewportInterface() override { return MovieViewport; }
@@ -26,32 +27,21 @@ public:
 	virtual void Cleanup() override;
 	virtual FTextureRHIRef GetTexture() override { return Texture->IsValid() ? Texture->GetRHIRef() : nullptr; }
 
-	//virtual void TickPreEngine() override;
-	//virtual void TickPostEngine() override;
-	//virtual void TickPostRender() override;
-
 	FOnCurrentMovieClipFinished OnCurrentMovieClipFinishedDelegate;
 	virtual FOnCurrentMovieClipFinished& OnCurrentMovieClipFinished() override { return OnCurrentMovieClipFinishedDelegate; }
 
 	bool OpenNextMovie();
 	void CloseMovie();
 
-	// A list of all the stored movie paths we have enqueued for playing
 	TArray<FString> StoredMoviePaths;
 
-	// Texture and viewport data for displaying to Slate
 	TSharedPtr<FMovieViewport> MovieViewport;
 	TSharedPtr<FSlateTexture2DRHIRef, ESPMode::ThreadSafe> Texture;
-
-	// List of textures pending deletion, need to keep this list because we can't immediately
-	// destroy them since they could be getting used on the main thread
 	TArray<TSharedPtr<FSlateTexture2DRHIRef, ESPMode::ThreadSafe>> TextureFreeList;
 
-	/** if true, this sequence will loop when finsihed */
 	TEnumAsByte<EMoviePlaybackType> PlaybackType;
-
-	// The index in to the playlist (StoredMoviePaths) that is currently playing
 	int32 MovieIndex;
 
-	BINKPLUGIN *bnk;
+	struct BINK* bnk;           // HBINK handle
+	FBinkTextures* bink_textures; // render-thread GPU texture state (lazily created)
 };

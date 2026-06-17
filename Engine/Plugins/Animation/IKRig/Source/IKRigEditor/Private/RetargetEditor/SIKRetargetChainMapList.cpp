@@ -7,7 +7,7 @@
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Retargeter/IKRetargeter.h"
 #include "Widgets/Input/SComboBox.h"
-#include "SSearchableComboBox.h"
+#include "Widgets/Input/SSearchableComboBox.h"
 #include "Misc/TextFilterExpressionEvaluator.h"
 #include "Widgets/Input/SSearchBox.h"
 #include "Retargeter/IKRetargetSettings.h"
@@ -345,7 +345,11 @@ void SIKRetargetChainMapList::Construct(const FArguments& InArgs)
 				.ComboButtonStyle(&FAppStyle::Get().GetWidgetStyle<FComboButtonStyle>("SimpleComboButton"))
 				.ForegroundColor(FSlateColor::UseStyle())
 				.ContentPadding(2.0f)
-				.IsEnabled(this, &SIKRetargetChainMapList::IsChainMappingEnabled)
+				.Visibility_Lambda([this]()
+				{
+					const bool bIsVisible = IsChainMappingEnabled();
+					return bIsVisible ? EVisibility::Visible : EVisibility::Collapsed;
+				})
 				.ToolTipText(LOCTEXT("AutoMapButtonToolTip", "Automatically assign source chains based on matching rule."))
 				.OnGetMenuContent( this, &SIKRetargetChainMapList::CreateChainMapMenuWidget )
 				.HasDownArrow(true)
@@ -470,6 +474,14 @@ void SIKRetargetChainMapList::RefreshView()
 		return Chain->IKGoalName != NAME_None;
 	};
 
+	// record selected item to restore
+	FName SelectedChainName = NAME_None;
+	TArray<TSharedPtr<FRetargetChainMapElement>> SelectedItems = ListView->GetSelectedItems();
+	if (!SelectedItems.IsEmpty())
+	{
+		SelectedChainName = SelectedItems[0].Get()->TargetChainName;	
+	}
+
 	// refresh items
 	ListViewItems.Reset();
 
@@ -524,8 +536,14 @@ void SIKRetargetChainMapList::RefreshView()
 		// create an item for this chain
 		TSharedPtr<FRetargetChainMapElement> ChainItem = FRetargetChainMapElement::Make(TargetChainName);
 		ListViewItems.Add(ChainItem);
+
+		// restore selection
+		if (ChainItem.Get()->TargetChainName == SelectedChainName)
+		{
+			ListView->SetSelection(ChainItem);
+		}
 	}
-	
+
 	ListView->RequestListRefresh();
 }
 

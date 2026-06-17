@@ -130,19 +130,19 @@ namespace EpicGames.Horde.Storage
 				return storageObject.Slice(offset, length);
 			}
 
-			public Task<BlobLocator> WriteBlobAsync(Stream stream, IReadOnlyCollection<BlobLocator> imports, string? prefix = null, CancellationToken cancellationToken = default) 
+			public Task<BlobLocator> WriteBlobAsync(Stream stream, IReadOnlyCollection<BlobLocator> imports, string? prefix = null, CancellationToken cancellationToken = default)
 				=> _inner.WriteBlobAsync(stream, imports, prefix, cancellationToken);
 
 			public Task WriteBlobAsync(BlobLocator locator, Stream stream, IReadOnlyCollection<BlobLocator> imports, CancellationToken cancellationToken = default)
 				=> _inner.WriteBlobAsync(locator, stream, imports, cancellationToken);
 
-			public ValueTask<Uri?> TryGetBlobReadRedirectAsync(BlobLocator locator, CancellationToken cancellationToken = default) 
+			public ValueTask<Uri?> TryGetBlobReadRedirectAsync(BlobLocator locator, CancellationToken cancellationToken = default)
 				=> _inner.TryGetBlobReadRedirectAsync(locator, cancellationToken);
 
 			public ValueTask<Uri?> TryGetBlobWriteRedirectAsync(BlobLocator locator, IReadOnlyCollection<BlobLocator> imports, CancellationToken cancellationToken = default)
 				=> _inner.TryGetBlobWriteRedirectAsync(locator, imports, cancellationToken);
 
-			public ValueTask<(BlobLocator, Uri)?> TryGetBlobWriteRedirectAsync(IReadOnlyCollection<BlobLocator> imports, string? prefix = null, CancellationToken cancellationToken = default) 
+			public ValueTask<(BlobLocator, Uri)?> TryGetBlobWriteRedirectAsync(IReadOnlyCollection<BlobLocator> imports, string? prefix = null, CancellationToken cancellationToken = default)
 				=> _inner.TryGetBlobWriteRedirectAsync(imports, prefix, cancellationToken);
 
 			public void GetStats(StorageStats stats)
@@ -169,16 +169,16 @@ namespace EpicGames.Horde.Storage
 				=> _inner.UpdateMetadataAsync(request, cancellationToken);
 		}
 
-		object LockObject => _items;
+		private readonly Lock _lockObject = new();
 
 		readonly MemoryMappedFileCache _memoryMappedFileCache;
 		readonly FileObjectStore _objectStore;
 		readonly long _maxSize;
 		readonly ILogger _logger;
 
-		readonly LinkedList<Item> _items = new LinkedList<Item>();
-		readonly Dictionary<ObjectKey, Item> _keyToItem = new Dictionary<ObjectKey, Item>();
-		readonly Dictionary<ObjectKey, PendingItem> _keyToPendingItem = new Dictionary<ObjectKey, PendingItem>();
+		readonly LinkedList<Item> _items = new();
+		readonly Dictionary<ObjectKey, Item> _keyToItem = [];
+		readonly Dictionary<ObjectKey, PendingItem> _keyToPendingItem = [];
 
 		long _size;
 		long _cleanCount;
@@ -281,7 +281,7 @@ namespace EpicGames.Horde.Storage
 			for (; ; )
 			{
 				PendingItem? pendingItem;
-				lock (LockObject)
+				lock (_lockObject)
 				{
 					Item? item;
 					if (_keyToItem.TryGetValue(key, out item))
@@ -320,7 +320,7 @@ namespace EpicGames.Horde.Storage
 			Interlocked.Add(ref _fetchTimeTicks, openFinishTicks - openStartTicks);
 
 			long cleanStartTicks = openFinishTicks;
-			lock (LockObject)
+			lock (_lockObject)
 			{
 				_size += totalLength;
 
@@ -352,9 +352,9 @@ namespace EpicGames.Horde.Storage
 
 			long writeStartTicks = cleanFinishTicks;
 			await _objectStore.WriteAsync(key, stream, cancellationToken: cancellationToken);
-			lock (LockObject)
+			lock (_lockObject)
 			{
-				Item item = new Item(key, totalLength);
+				Item item = new(key, totalLength);
 				_items.AddFirst(item.ListNode);
 				_keyToItem.Add(key, item);
 

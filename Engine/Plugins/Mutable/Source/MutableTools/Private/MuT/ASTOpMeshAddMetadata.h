@@ -8,11 +8,12 @@
 #include "MuT/AST.h"
 
 
+
 namespace UE::Mutable::Private
 {
 	struct FProgram;
 
-	/** Add tags to a mesh. */
+	/** Add metadata to a mesh. */
 	class ASTOpMeshAddMetadata final : public ASTOp
 	{
 	public:
@@ -21,23 +22,41 @@ namespace UE::Mutable::Private
 		ASTChild Source;
 
 		/** Tags to add. */
-		TArray<FString> Tags;
+		TArray<FName> GameplayTags;
 	
-		/** ResourceIds to add. */
-		TArray<uint64> ResourceIds;
+		TArray<PASSTHROUGH_ID> AssetUserDataIds;
 
-		/** SkeletonIds to add. */
-		TArray<uint32> SkeletonIds;
+		TArray<TPair<FName, PASSTHROUGH_ID>> AnimationSlots;
+		
+		PASSTHROUGH_ID AnimInstanceId = PASSTHROUGH_ID_INVALID;
+		
+		/** SkeletonId to add. */
+		PASSTHROUGH_ID SkeletonId = PASSTHROUGH_ID_INVALID;
 
-	public:
+		TArray<FString> RealTimeMorphNames;
 
+		/** Bone Pose priority when merging two meshes. */
+		int8 BonePosePriority = 0;
+
+		/** Socket priority when merging two meshes. */
+		int8 SocketPriority = 0;
+
+		/** Array of sockets. */
+		TArray<FMeshSocket> Sockets;
+
+		/** PhysicsAsset to add */
+		PASSTHROUGH_ID PhysicsAssetId = PASSTHROUGH_ID_INVALID;
+
+		/** Additional PhysicsAssets */
+		TArray<PASSTHROUGH_ID> AdditionalPhysicsAssetIds;
+	
 		ASTOpMeshAddMetadata();
 		ASTOpMeshAddMetadata(const ASTOpMeshAddMetadata&) = delete;
 		virtual ~ASTOpMeshAddMetadata() override;
 
 		// ASTOp interface
 		virtual EOpType GetOpType() const override { return EOpType::ME_ADDMETADATA; }
-		virtual uint64 Hash() const override;
+		virtual uint32 Hash() const override;
 		virtual void ForEachChild(const TFunctionRef<void(ASTChild&)>) override;
 		virtual bool IsEqual(const ASTOp& OtherUntyped) const override;
 		virtual Ptr<ASTOp> Clone(MapChildFuncRef MapChild) const override;

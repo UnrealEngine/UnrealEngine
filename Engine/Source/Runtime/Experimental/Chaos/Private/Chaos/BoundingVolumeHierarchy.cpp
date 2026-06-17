@@ -180,7 +180,7 @@ namespace Chaos
 			Leafs.Add(MakeNewLeaf<OBJECT_ARRAY, T, d, TPayloadType>(*MObjects, AllObjects, static_cast<LEAF_TYPE*>(nullptr)));
 		}
 		check(Elements[0].LeafIndex < Leafs.Num() || Elements[0].MChildren.Num() > 0);
-		UE_LOG(LogChaos, Verbose, TEXT("Generated Tree with %d Nodes"), Elements.Num());
+		UE_LOGF(LogChaos, Verbose, "Generated Tree with %d Nodes", Elements.Num());
 		//PrintTree("", &Elements[0]);
 	}
 

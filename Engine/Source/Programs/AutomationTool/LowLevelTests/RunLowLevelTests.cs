@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.IO;
+using System.Text;
 using AutomationTool;
 using UnrealBuildTool;
 using UnrealBuildBase;
@@ -43,7 +44,12 @@ namespace LowLevelTests
 				ContextOptions.Build = Path.Combine(Globals.UnrealRootDir, ContextOptions.Build);
 			}
 
-			return RunTests(ContextOptions);
+			var Result = RunTests(ContextOptions);
+
+			Gauntlet.Horde.GenerateStepSummary();
+			Gauntlet.Horde.GenerateJobSummary();
+
+			return Result;
 		}
 
 		public ExitCode RunTests(LowLevelTestExecutorOptions ContextOptions)
@@ -160,6 +166,8 @@ namespace LowLevelTests
 
 		public string Tags;
 
+		public List<string> TestNames { get; set; } = new List<string>();
+
 		[AutoParam(0)]
 		public int Sleep;
 
@@ -190,6 +198,9 @@ namespace LowLevelTests
 		public bool CaptureOutput;
 
 		public Type BuildSourceType { get; protected set; }
+
+		[AutoParam]
+		public string HordeTestDataKey = "";
 
 		[AutoParam(UnrealTargetConfiguration.Development)]
 		public UnrealTargetConfiguration Configuration;
@@ -248,6 +259,21 @@ namespace LowLevelTests
 			TestApp = Globals.Params.ParseValue("testapp=", "");
 
 			Tags = Params.ParseValue("tags=", null);
+
+			// Parse all -testnames= parameters (supports multiple test names)
+			TestNames = new List<string>();
+			foreach (string Arg in Params.AllArguments)
+			{
+				if (Arg.StartsWith("testnames=", StringComparison.OrdinalIgnoreCase))
+				{
+					string TestName = Arg.Substring("testnames=".Length);
+					if (!string.IsNullOrEmpty(TestName))
+					{
+						TestNames.Add(TestName);
+					}
+				}
+			}
+
 			AttachToDebugger = Params.ParseParam("attachtodebugger");
 			VerifyLogin = Params.ParseParam("verifylogin");
 			NoPlayProtect = Params.ParseParam("no-play-protect");
@@ -284,6 +310,7 @@ namespace LowLevelTests
 		public IAppInstance Instance { get; protected set; }
 		private LowLevelTestsBuildSource BuildSource { get; set; }
 		private string Tags { get; set; }
+		private List<string> TestNames { get; set; }
 		private int Sleep { get; set; }
 		private bool AttachToDebugger { get; set; }
 		private bool VerifyLogin { get; set; }
@@ -299,6 +326,8 @@ namespace LowLevelTests
 		{
 			BuildSource = InBuildSource;
 			Tags = InOptions.Tags;
+			TestNames = new List<string>(InOptions.TestNames);
+
 			Sleep = InOptions.Sleep;
 			AttachToDebugger = InOptions.AttachToDebugger;
 			VerifyLogin = InOptions.VerifyLogin;
@@ -349,7 +378,12 @@ namespace LowLevelTests
 				}
 			}
 
-			return UnrealDeviceReservation.TryReserveDevices(RequiredDeviceTypes, 1);
+			bool Reserved = UnrealDeviceReservation.TryReserveDevices(RequiredDeviceTypes, 1);
+			if (!Reserved)
+			{
+				Gauntlet.Horde.UpdateStepMessage(Gauntlet.Horde.GauntletHordeStepMessage.NotEnoughDevices);
+			}
+			return Reserved;
 		}
 
 		/// <summary>
@@ -366,7 +400,7 @@ namespace LowLevelTests
 
 			// TargetDevice<Platform> classes have a hard dependency on UnrealAppConfig instead of IAppConfig.
 			// More refactoring needed to support non-packaged applications that can be run natively from a path on the device.
-			UnrealAppConfig AppConfig = BuildSource.GetUnrealAppConfig(Tags, Sleep, AttachToDebugger, ReportType, PerTestTimeout, TestExtraArgs, Containerized);
+			UnrealAppConfig AppConfig = BuildSource.GetUnrealAppConfig(Tags, Sleep, AttachToDebugger, ReportType, PerTestTimeout, TestExtraArgs, Containerized, TestNames);
 
 			IEnumerable<ITargetDevice> DevicesToInstallOn = UnrealDeviceReservation.ReservedDevices.ToArray();
 			ITargetDevice Device = DevicesToInstallOn.Where(D => D.IsConnected && D.Platform == BuildSource.Platform).First();
@@ -406,6 +440,8 @@ namespace LowLevelTests
 					{
 						Log.Info("Failed to install low level tests app onto device {DeviceName}: {Exception}", Device.Name, Ex.ToString());
 					}
+
+					Gauntlet.Horde.ReportInvalidatingIssue(Gauntlet.Horde.GauntletHordeStepMessage.InstallationFailed, "Unable to install application for session.");
 
 
 					UnrealDeviceReservation.ReleaseDevices();
@@ -488,7 +524,7 @@ namespace LowLevelTests
 
 			// TargetDevice<Platform> classes have a hard dependency on UnrealAppConfig instead of IAppConfig.
 			// More refactoring needed to support non-packaged applications that can be run natively from a path on the device.
-			UnrealAppConfig AppConfig = BuildSource.GetUnrealAppConfig(Tags, Sleep, AttachToDebugger, ReportType, PerTestTimeout, TestExtraArgs, Containerized);
+			UnrealAppConfig AppConfig = BuildSource.GetUnrealAppConfig(Tags, Sleep, AttachToDebugger, ReportType, PerTestTimeout, TestExtraArgs, Containerized, TestNames);
 
 			IEnumerable<ITargetDevice> DevicesToInstallOn = UnrealDeviceReservation.ReservedDevices.ToArray();
 			ITargetDevice Device = DevicesToInstallOn.Where(D => D.IsConnected && D.Platform == BuildSource.Platform).First();
@@ -744,11 +780,12 @@ namespace LowLevelTests
 				}
 
 				// Development executable does not contain configuration or platform name
+				// Note: The executable name may legitimately contain a platform name as part of the test app name
+				// (e.g., OnlineServicesPS4Tests). The Equals check is sufficient to identify Development builds.
 				Log.Verbose("Config type: {0}", InConfiguration);
 				if (InConfiguration == UnrealTargetConfiguration.Development)
 				{
-					if (BuildExecutableName.Equals(InTestApp, StringComparison.OrdinalIgnoreCase)
-						&& !BuildExecutableName.Contains(InPlatform.ToString(), StringComparison.OrdinalIgnoreCase))
+					if (BuildExecutableName.Equals(InTestApp, StringComparison.OrdinalIgnoreCase))
 					{
 						Log.VeryVerbose("Output Development Executable: {0}", Path.GetRelativePath(InBuildPath, Executable));
 						return Path.GetRelativePath(InBuildPath, Executable);
@@ -775,6 +812,7 @@ namespace LowLevelTests
 				Log.VeryVerbose("Output Executable: {0}", Path.GetRelativePath(InBuildPath, Executable));
 				return Path.GetRelativePath(InBuildPath, Executable);
 			}
+			Gauntlet.Horde.ReportInvalidatingIssue(Gauntlet.Horde.GauntletHordeStepMessage.BuildNotFound, "The test was unable to find the necessary executables.");
 			throw new AutomationException("Cannot find low level test executable for {0} in build path {1} for {2} using regex \"{3}\"", InPlatform, InBuildPath, InTestApp, FileRegEx);
 		}
 
@@ -983,7 +1021,7 @@ namespace LowLevelTests
 				.ToArray();
 		}
 
-		public UnrealAppConfig GetUnrealAppConfig(string InTags, int InSleep, bool InAttachToDebugger, string InReportType, int InPerTestTimeout = 0, string InTestExtraArgs = null, bool InContainerized = false)
+		public UnrealAppConfig GetUnrealAppConfig(string InTags, int InSleep, bool InAttachToDebugger, string InReportType, int InPerTestTimeout = 0, string InTestExtraArgs = null, bool InContainerized = false, List<string> InTestNames = null)
 		{
 			if (CachedConfig == null)
 			{
@@ -1009,14 +1047,39 @@ namespace LowLevelTests
 					}
 				}
 
-				//Tags needs to be the first argument, if any are provided via --tags=
+				// Both test names and tags can be provided as positional arguments to Catch2
+				// Multiple test names are passed as quoted strings without spaces between them: "Test1","Test2"
+				// This allows Catch2 to treat them as comma-separated filters (OR logic)
+				// Commas within test names are escaped with backslash (\,) for Catch2
+				if (InTestNames != null && InTestNames.Count > 0)
+				{
+					// Build comma-separated test names as adjacent quoted strings
+					StringBuilder TestNamesBuilder = new StringBuilder();
+					for (int i = 0; i < InTestNames.Count; ++i)
+					{
+						// Escape commas in the test name for Catch2 parsing
+						string EscapedTestName = InTestNames[i].Replace(",", "\\,");
+						TestNamesBuilder.AppendFormat("\"{0}\"", EscapedTestName);
+
+						// Add comma between test names (no space, so shell concatenates them)
+						if (i < InTestNames.Count - 1)
+						{
+							TestNamesBuilder.Append(",");
+						}
+					}
+					// Pass as single argument (e.g., "Test1","Test2" or "Test, with comma\, in name","Test2")
+					CachedConfig.CommandLineParams.Add(TestNamesBuilder.ToString(), null, true);
+				}
 				if (!string.IsNullOrEmpty(InTags))
 				{
+					// Tags/filters as a positional argument
+					// Catch2 applies AND logic when both test names and tags are provided
 					CachedConfig.CommandLineParams.Add(InTags, null, true);
 				}
 
 				// Set reporting options, filters etc
 				CachedConfig.CommandLineParams.AddRawCommandline("--durations=no");
+				CachedConfig.CommandLineParams.AddRawCommandline("--order=decl");
 				if (CachedConfig.Platform == UnrealTargetPlatform.Android)
 				{
 					CachedConfig.CommandLineParams.AddRawCommandline("--reporter=console");

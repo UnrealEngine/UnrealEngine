@@ -9,6 +9,7 @@
 #include "AssetToolsModule.h"
 #include "Containers/ContainerAllocationPolicies.h"
 #include "Containers/StringView.h"
+#include "ContentBrowserCommands.h"
 #include "ContentBrowserConfig.h"
 #include "ContentBrowserDataDragDropOp.h"
 #include "ContentBrowserDataSource.h"
@@ -297,7 +298,8 @@ struct FPathViewData
 {
 public:
 	FPathViewData(FName InContentBrowserName, bool InFlat)
-		: OwningContentBrowserName(InContentBrowserName)
+		: Version(0)
+		, OwningContentBrowserName(InContentBrowserName)
 		, bFlat(InFlat)
 		, FolderPathTextFilter(decltype(FolderPathTextFilter)::FItemToStringArray::CreateStatic(
 			  [](FStringView Input, TArray<FString>& Out) { Out.Emplace(FString(Input)); }))
@@ -345,6 +347,9 @@ public:
 	// Search the tree for the item furthest from the root that matches the given path, if any
 	// Searches all items, not just visible ones according to the current text filter
 	TSharedPtr<FTreeItem> FindBestItemForPath(FStringView InVirtualPath);
+
+	void ProcessVirtualPaths(TConstArrayView<FName> InVirtualPaths, TFunction<FContentBrowserDataCompiledFilter()> CompiledFilterGetter);
+	void ProcessVirtualPaths(TConstArrayView<FName> InVirtualPaths, TFunction<FContentBrowserDataCompiledFilter()> CompiledFilterGetter, TSet <TSharedRef<FTreeItem>>& OutItems);
 
 	// Apply new/modified/removed data notifications to the tree
 	// bFlat parameter adds all items at the root of the tree as in the favorites tree
@@ -435,14 +440,14 @@ void FPathViewData::PopulateFullFolderTree(const FContentBrowserDataCompiledFilt
 			UContentBrowserDataSource* Source = InItemData.GetOwnerDataSource();
 			if (Source && !Source->IsFolderVisible(InItemData.GetVirtualPath(), EmptyFilter.FolderFlags, EmptyFilter.FolderFilter))
 			{
-				UE_LOG(LogPathView, VeryVerbose, TEXT("[%s] Populate: skipping folder %s:%s that fails current pre-text filtering"),
+				UE_LOGF(LogPathView, VeryVerbose, "[%ls] Populate: skipping folder %ls:%ls that fails current pre-text filtering",
 				 	*WriteToString<256>(OwningContentBrowserName),
 					*WriteToString<256>(Source->GetFName()),
 					*WriteToString<256>(InItemData.GetVirtualPath()));
 				return true; // continue enumerating
 			}
 
-			UE_LOG(LogPathView, VeryVerbose, TEXT("[%s] Populate: adding folder %s:%s"),
+			UE_LOGF(LogPathView, VeryVerbose, "[%ls] Populate: adding folder %ls:%ls",
 				*WriteToString<256>(OwningContentBrowserName),
 				*WriteToString<256>(Source->GetFName()),
 				*WriteToString<256>(InItemData.GetVirtualPath()));
@@ -478,9 +483,9 @@ void FPathViewData::PopulateWithFavorites(const FContentBrowserDataCompiledFilte
 				UContentBrowserDataSource* ItemDataSource = InItemData.GetOwnerDataSource();
 				if (!ItemDataSource->IsFolderVisible(InItemData.GetVirtualPath(), EmptyFilter.FolderFlags, EmptyFilter.FolderFilter))
 				{
-					UE_LOG(LogPathView,
+					UE_LOGF(LogPathView,
 						VeryVerbose,
-						TEXT("Hiding folder %s that fails current pre-text filtering"),
+						"Hiding folder %ls that fails current pre-text filtering",
 						*WriteToString<256>(InItemData.GetVirtualPath()));
 					return true; // continue enumerating
 				}
@@ -506,14 +511,14 @@ void FPathViewData::ProcessDataUpdates(TConstArrayView<FContentBrowserItemDataUp
 		UContentBrowserDataSource* ItemDataSource = InItemData.GetOwnerDataSource();
 		if (!ItemDataSource->DoesItemPassFilter(InItemData, CompiledDataFilter))
 		{
-			UE_LOG(LogPathView, VeryVerbose, TEXT("[%s] Fails compiled data filter"),
+			UE_LOGF(LogPathView, VeryVerbose, "[%ls] Fails compiled data filter",
 				*WriteToString<256>(OwningContentBrowserName));
 			return false;
 		}
 
 		if (!ContentBrowserData->IsFolderVisible(InItemData.GetVirtualPath(), EmptyFilter.FolderFlags, EmptyFilter.FolderFilter))
 		{
-			UE_LOG(LogPathView, VeryVerbose, TEXT("[%s] Fails folder visibility filter"),
+			UE_LOGF(LogPathView, VeryVerbose, "[%ls] Fails folder visibility filter",
 				*WriteToString<256>(OwningContentBrowserName));
 			return false;
 		}
@@ -537,7 +542,7 @@ void FPathViewData::ProcessDataUpdates(TConstArrayView<FContentBrowserItemDataUp
 		switch (ItemDataUpdate.GetUpdateType())
 		{
 			case EContentBrowserItemUpdateType::Added:
-				UE_LOG(LogPathView, VeryVerbose, TEXT("[%s] Added item %s:%s"), *WriteToString<256>(OwningContentBrowserName), 
+				UE_LOGF(LogPathView, VeryVerbose, "[%ls] Added item %ls:%ls", *WriteToString<256>(OwningContentBrowserName), 
 					*WriteToString<256>(ItemData.GetOwnerDataSource()->GetFName()),
 					*WriteToString<256>(ItemData.GetVirtualPath()));
 				if (DoesItemPassFilter(ItemData))
@@ -547,7 +552,7 @@ void FPathViewData::ProcessDataUpdates(TConstArrayView<FContentBrowserItemDataUp
 				break;
 
 			case EContentBrowserItemUpdateType::Modified:
-				UE_LOG(LogPathView, VeryVerbose, TEXT("[%s] Modified item %s:%s"), *WriteToString<256>(OwningContentBrowserName), 
+				UE_LOGF(LogPathView, VeryVerbose, "[%ls] Modified item %ls:%ls", *WriteToString<256>(OwningContentBrowserName), 
 					*WriteToString<256>(ItemData.GetOwnerDataSource()->GetFName()),
 					*WriteToString<256>(ItemData.GetVirtualPath()));
 				if (DoesItemPassFilter(ItemData))
@@ -566,7 +571,7 @@ void FPathViewData::ProcessDataUpdates(TConstArrayView<FContentBrowserItemDataUp
 
 			case EContentBrowserItemUpdateType::Moved:
 			{
-				UE_LOG(LogPathView, VeryVerbose, TEXT("[%s] Moved item %s:%s->%s"), *WriteToString<256>(OwningContentBrowserName), 
+				UE_LOGF(LogPathView, VeryVerbose, "[%ls] Moved item %ls:%ls->%ls", *WriteToString<256>(OwningContentBrowserName), 
 					*WriteToString<256>(ItemData.GetOwnerDataSource()->GetFName()),
 					*WriteToString<256>(ItemDataUpdate.GetPreviousVirtualPath()),
 					*WriteToString<256>(ItemData.GetVirtualPath()));
@@ -584,7 +589,14 @@ void FPathViewData::ProcessDataUpdates(TConstArrayView<FContentBrowserItemDataUp
 			break;
 
 			case EContentBrowserItemUpdateType::Removed:
-				UE_LOG(LogPathView, VeryVerbose, TEXT("[%s] Removed item %s:%s"), *WriteToString<256>(OwningContentBrowserName), 
+				UE_LOGF(LogPathView, VeryVerbose, "[%ls] Removed item %ls:%ls", *WriteToString<256>(OwningContentBrowserName), 
+					*WriteToString<256>(ItemData.GetOwnerDataSource()->GetFName()),
+					*WriteToString<256>(ItemData.GetVirtualPath()));
+				TryRemoveFolderItemInternal(ItemData);
+				break;
+
+			case EContentBrowserItemUpdateType::Unmounted:
+				UE_LOGF(LogPathView, VeryVerbose, "[%ls] Unmounted item %ls:%ls", *WriteToString<256>(OwningContentBrowserName),
 					*WriteToString<256>(ItemData.GetOwnerDataSource()->GetFName()),
 					*WriteToString<256>(ItemData.GetVirtualPath()));
 				TryRemoveFolderItemInternal(ItemData);
@@ -726,6 +738,40 @@ TSharedPtr<FTreeItem> FPathViewData::FindBestItemForPath(FStringView InVirtualPa
 	return Found;
 }
 
+void FPathViewData::ProcessVirtualPaths(TConstArrayView<FName> InVirtualPaths, TFunction<FContentBrowserDataCompiledFilter()> CompiledFilterGetter)
+{
+	UContentBrowserDataSubsystem* ContentBrowserData = IContentBrowserDataModule::Get().GetSubsystem();
+
+	TArray<FContentBrowserItemDataUpdate> FolderAtPath;
+	for (const FName& Path : InVirtualPaths)
+	{
+		ContentBrowserData->EnumerateItemsAtPath(Path, EContentBrowserItemTypeFilter::IncludeFolders, [&FolderAtPath](FContentBrowserItemData&& InItem) -> bool
+		{
+			FolderAtPath.Add(FContentBrowserItemDataUpdate::MakeItemAddedUpdate(MoveTemp(InItem)));
+			return true;
+		});
+	}
+
+	if (!FolderAtPath.IsEmpty())
+	{
+		ProcessDataUpdates(FolderAtPath, CompiledFilterGetter());
+	}
+}
+
+void FPathViewData::ProcessVirtualPaths(TConstArrayView<FName> InVirtualPaths, TFunction<FContentBrowserDataCompiledFilter()> CompiledFilterGetter, TSet<TSharedRef<FTreeItem>>& OutItems)
+{
+	ProcessVirtualPaths(InVirtualPaths, MoveTemp(CompiledFilterGetter));
+
+	for (const FName& VirtualPath : InVirtualPaths)
+	{
+		TSharedPtr<FTreeItem> Item = FindTreeItem(VirtualPath);
+		if (Item.IsValid())
+		{
+			OutItems.Add(Item.ToSharedRef());
+		}
+	}
+}
+
 TSharedRef<FTreeItem> FPathViewData::AddFolderItem(FContentBrowserItemData&& InItemData)
 {
 	TSharedRef<FTreeItem> NewOrUpdatedItem = AddFolderItemInternal(MoveTemp(InItemData), nullptr);
@@ -742,7 +788,7 @@ TSharedRef<FTreeItem> FPathViewData::AddFolderItemInternal(FContentBrowserItemDa
 	TSharedPtr<FTreeItem> LeafItem = VirtualPathToItem.FindRef(ItemVirtualPath);
 	if (LeafItem.IsValid())
 	{
-		UE_LOG(LogPathView, VeryVerbose, TEXT("[%s] Appending data to existing item %s:%s"), 
+		UE_LOGF(LogPathView, VeryVerbose, "[%ls] Appending data to existing item %ls:%ls", 
 			*WriteToString<256>(OwningContentBrowserName),
 			*WriteToString<256>(OriginalDataSource->GetFName()),
 			*WriteToString<256>(ItemVirtualPath));
@@ -753,7 +799,7 @@ TSharedRef<FTreeItem> FPathViewData::AddFolderItemInternal(FContentBrowserItemDa
 		return LeafItem.ToSharedRef();
 	}
 
-	UE_LOG(LogPathView, VeryVerbose, TEXT("[%s] Creating new tree item for %s:%s"), 
+	UE_LOGF(LogPathView, VeryVerbose, "[%ls] Creating new tree item for %ls:%ls", 
 		*WriteToString<256>(OwningContentBrowserName),
 		*WriteToString<256>(OriginalDataSource->GetFName()),
 		*WriteToString<256>(ItemVirtualPath));
@@ -784,7 +830,7 @@ TSharedRef<FTreeItem> FPathViewData::AddFolderItemInternal(FContentBrowserItemDa
 			}
 			if (PathView == TEXTVIEW("/"))
 			{
-				UE_LOG(LogPathView, VeryVerbose, TEXT("[%s] Adding root item %s:%.*s"), 
+				UE_LOGF(LogPathView, VeryVerbose, "[%ls] Adding root item %ls:%.*ls", 
 					*WriteToString<256>(OwningContentBrowserName),
 					*WriteToString<256>(OriginalDataSource->GetFName()),
 					PathView.Len(), PathView.GetData());
@@ -798,7 +844,7 @@ TSharedRef<FTreeItem> FPathViewData::AddFolderItemInternal(FContentBrowserItemDa
 			bool bContinue = false;
 			if (!ParentItem.IsValid())
 			{
-				UE_LOG(LogPathView, VeryVerbose, TEXT("[%s] Creating placeholder or virtual parent %s:%.*s"), 
+				UE_LOGF(LogPathView, VeryVerbose, "[%ls] Creating placeholder or virtual parent %ls:%.*ls", 
 					*WriteToString<256>(OwningContentBrowserName),
 					*WriteToString<256>(OriginalDataSource->GetFName()),
 					PathView.Len(), PathView.GetData());
@@ -825,7 +871,7 @@ TSharedRef<FTreeItem> FPathViewData::AddFolderItemInternal(FContentBrowserItemDa
 			}
 			else
 			{
-				UE_LOG(LogPathView, VeryVerbose, TEXT("[%s] Found existing parent %.*s"), 
+				UE_LOGF(LogPathView, VeryVerbose, "[%ls] Found existing parent %.*ls", 
 					*WriteToString<256>(OwningContentBrowserName),
 					PathView.Len(), PathView.GetData());
 			}
@@ -896,6 +942,49 @@ void FPathViewData::RemoveFolderItem(const TSharedRef<FTreeItem>& TreeItem)
 	Version++;
 }
 
+
+SLATE_IMPLEMENT_WIDGET(SPathView)
+void SPathView::PrivateRegisterAttributes(FSlateAttributeInitializer& AttributeInitializer)
+{
+	struct FInvalidation
+	{
+		static void HandleShowRedirectorsChanged(SWidget& OwningWidget)
+		{
+			SPathView& PathView = static_cast<SPathView&>(OwningWidget);
+			UE_LOGF(LogPathView, Verbose, "PathView bShowRedirectors changed to %d", PathView.bShowRedirectorsAttribute.Get());
+			PathView.HandleSettingChanged("ShowRedirectors");
+		}
+		static void RequestTreeRefresh(SWidget& OwningWidget)
+		{
+			SPathView& PathView = static_cast<SPathView&>(OwningWidget);
+			if (ensure(PathView.TreeViewPtr))
+			{
+				PathView.TreeViewPtr->RequestTreeRefresh();
+			}
+		}
+	};
+	SLATE_ADD_MEMBER_ATTRIBUTE_DEFINITION(AttributeInitializer, bShowRedirectorsAttribute, EInvalidateWidgetReason::Paint)
+		.OnValueChanged(FSlateAttributeDescriptor::FAttributeValueChangedDelegate::CreateStatic(FInvalidation::HandleShowRedirectorsChanged));
+	SLATE_ADD_MEMBER_ATTRIBUTE_DEFINITION(AttributeInitializer, TreeDataVersionAttribute, EInvalidateWidgetReason::Paint)
+		.OnValueChanged(FSlateAttributeDescriptor::FAttributeValueChangedDelegate::CreateStatic(FInvalidation::RequestTreeRefresh));
+
+	SLATE_ADD_MEMBER_ATTRIBUTE_DEFINITION(AttributeInitializer, bPopulationRequestedAttribute, [](const SWidget& OwningWidget)
+	{
+		// Invalidate Paint only if value changed to true as this is where we process the Populate
+		return static_cast<const SPathView&>(OwningWidget).bPopulationRequestedAttribute.Get() ? EInvalidateWidgetReason::Paint : EInvalidateWidgetReason::None;
+	});
+	SLATE_ADD_MEMBER_ATTRIBUTE_DEFINITION(AttributeInitializer, bInitialPopulationRequestedAttribute, [](const SWidget& OwningWidget)
+	{
+		// Invalidate Paint only if value changed to true as this is where we process the Populate
+		return static_cast<const SPathView&>(OwningWidget).bInitialPopulationRequestedAttribute.Get() ? EInvalidateWidgetReason::Paint : EInvalidateWidgetReason::None;
+	});
+	SLATE_ADD_MEMBER_ATTRIBUTE_DEFINITION(AttributeInitializer, bPopulationForSettingChangeRequestedAttribute, [](const SWidget& OwningWidget)
+	{
+		// Invalidate Paint only if value changed to true as this is where we process the Populate
+		return static_cast<const SPathView&>(OwningWidget).bPopulationForSettingChangeRequestedAttribute.Get() ? EInvalidateWidgetReason::Paint : EInvalidateWidgetReason::None;
+	});
+}
+
 SPathView::FScopedSelectionChangedEvent::FScopedSelectionChangedEvent(const TSharedRef<SPathView>& InPathView, const bool InShouldEmitEvent)
 	: PathView(InPathView)
 	, bShouldEmitEvent(InShouldEmitEvent)
@@ -936,6 +1025,15 @@ TSet<FName> SPathView::FScopedSelectionChangedEvent::GetSelectionSet() const
 	return SelectionSet;
 }
 
+SPathView::SPathView()
+	: bShowRedirectorsAttribute(*this, false)
+	, TreeDataVersionAttribute(*this, 0)
+	, bPopulationRequestedAttribute(*this, false)
+	, bInitialPopulationRequestedAttribute(*this, false)
+	, bPopulationForSettingChangeRequestedAttribute(*this, false)
+{
+}
+
 SPathView::~SPathView()
 {
 	UE::PathView::AllPathViews.RemoveAllSwap([this](const TWeakPtr<SPathView> Weak) { return Weak.Pin().Get() == this; });
@@ -955,6 +1053,8 @@ SPathView::~SPathView()
 
 void SPathView::Construct( const FArguments& InArgs )
 {
+	SetCanTick(false);
+
 	UE::PathView::AllPathViews.Add(SharedThis(this));
 
 	OwningContentBrowserName = InArgs._OwningContentBrowserName;
@@ -964,11 +1064,9 @@ void SPathView::Construct( const FArguments& InArgs )
 	InitialCategoryFilter = InArgs._InitialCategoryFilter;
 	bAllowClassesFolder = InArgs._AllowClassesFolder;
 	bAllowReadOnlyFolders = InArgs._AllowReadOnlyFolders;
-	bShowRedirectors = InArgs._ShowRedirectors;
 	bCanShowDevelopersFolder = InArgs._CanShowDevelopersFolder;
 	bForceShowEngineContent = InArgs._ForceShowEngineContent;
 	bForceShowPluginContent = InArgs._ForceShowPluginContent;
-	bLastShowRedirectors = bShowRedirectors.Get(false);
 	PreventTreeItemChangedDelegateCount = 0;
 	TreeTitle = LOCTEXT("AssetTreeTitle", "Asset Tree");
 	if ( InArgs._FocusSearchBoxWhenOpened )
@@ -982,7 +1080,6 @@ void SPathView::Construct( const FArguments& InArgs )
 	UContentBrowserDataSubsystem* ContentBrowserData = IContentBrowserDataModule::Get().GetSubsystem();
 	ContentBrowserData->OnItemDataUpdated().AddSP(this, &SPathView::HandleItemDataUpdated);
 	ContentBrowserData->OnItemDataRefreshed().AddSP(this, &SPathView::HandleItemDataRefreshed);
-	ContentBrowserData->OnItemDataDiscoveryComplete().AddSP(this, &SPathView::HandleItemDataDiscoveryComplete);
 
 	FAssetToolsModule& AssetToolsModule = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools");
 	FolderPermissionList = AssetToolsModule.Get().GetFolderPermissionList();
@@ -1162,14 +1259,14 @@ void SPathView::Construct( const FArguments& InArgs )
 
 	CustomFolderPermissionList = InArgs._CustomFolderPermissionList;
 
+	bShowRedirectorsAttribute.Assign(*this, InArgs._ShowRedirectors);
+	TreeDataVersionAttribute.Assign(*this, TAttribute<uint64>::CreateLambda([this](){return TreeData->GetVersion();}));
+
 	// Add all paths currently gathered from the asset registry
-	bInitialPopulationRequested = true;
+	bInitialPopulationRequestedAttribute.Assign(*this, true);
 
 	DefaultPath = InArgs._DefaultPath;
 	bCreateDefaultPath = InArgs._CreateDefaultPath;
-
-	// Temporary turn off the delayed population to investigate navigation issue when the view is not populated
-	Populate();
 }
 
 void SPathView::ConfigureTreeView(STreeView<TSharedPtr<FTreeItem>>::FArguments& InArgs)
@@ -1179,33 +1276,18 @@ void SPathView::ConfigureTreeView(STreeView<TSharedPtr<FTreeItem>>::FArguments& 
 		.HighlightParentNodesForSelection(true);
 }
 
-void SPathView::Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime)
+int32 SPathView::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const
 {
-	Super::Tick(AllottedGeometry, InCurrentTime, InDeltaTime);
+	SPathView* MutableThis = const_cast<SPathView*>(this);
 
 	if (IsPopulationRequested())
 	{
-		Populate();
+		MutableThis->Populate();
 	}
 
-	if (LastTreeDataVersion != TreeData->GetVersion())
-	{
-		LastTreeDataVersion = TreeData->GetVersion();
-		TreeViewPtr->RequestTreeRefresh();
-	}
+	MutableThis->UpdateLastExpandedPathsIfDirty();
 
-	const bool bNewShowRedirectors = bShowRedirectors.Get(false);
-	if (bNewShowRedirectors != bLastShowRedirectors)
-	{
-		UE_LOG(LogPathView, Verbose, TEXT("PathView bShowRedirectors changed to %d"), bNewShowRedirectors);
-		bLastShowRedirectors = bNewShowRedirectors;
-		HandleSettingChanged("ShowRedirectors");
-	}
-
-	if (bLastExpandedPathsDirty)
-	{
-		UpdateLastExpandedPathsIfDirty();
-	}
+	return SCompoundWidget::OnPaint(Args, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId, InWidgetStyle, bParentEnabled);
 }
 
 FReply SPathView::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
@@ -1260,10 +1342,7 @@ void SPathView::PluginPathFilterClicked(TSharedRef<FContentBrowserPluginFilter> 
 {
 	SetPluginPathFilterActive(Filter, !IsPluginPathFilterInUse(Filter));
 	
-	bPopulationRequested = true;
-
-	// Temporary turn off the delayed population to investigate navigation issue when the view is not populated
-	Populate();
+	bPopulationRequestedAttribute.Assign(*this, true);
 }
 
 bool SPathView::IsPluginPathFilterChecked(TSharedRef<FContentBrowserPluginFilter> Filter) const
@@ -1279,9 +1358,9 @@ bool SPathView::IsPluginPathFilterInUse(TSharedRef<FContentBrowserPluginFilter> 
 {
 	if (PluginPathFilters.IsValid())
 	{
-		for (int32 i=0; i < PluginPathFilters->Num(); ++i)
+		for (const TSharedPtr<IFilter<FPluginFilterType>>& PluginFilter : *PluginPathFilters.Get())
 		{
-			if (PluginPathFilters->GetFilterAtIndex(i) == Filter)
+			if (PluginFilter == Filter)
 			{
 				return true;
 			}
@@ -1298,9 +1377,7 @@ void SPathView::ResetPluginPathFilters()
 		SetPluginPathFilterActive(Filter, false);
 	}
 
-	bPopulationRequested = true;
-	// Temporary turn off the delayed population to investigate navigation issue when the view is not populated
-	Populate();
+	bPopulationRequestedAttribute.Assign(*this, true);
 }
 
 bool SPathView::DisablePluginPathFiltersThatHideItems(TConstArrayView<FContentBrowserItem> Items)
@@ -1351,7 +1428,7 @@ void SPathView::SetPluginPathFilterActive(const TSharedRef<FContentBrowserPlugin
 		bActive = !bActive;
 	}
 
-	UE_LOG(LogPathView, Verbose, TEXT("[%s] Setting%s plugin filter %s to %s"), 
+	UE_LOGF(LogPathView, Verbose, "[%ls] Setting%ls plugin filter %ls to %ls", 
 		*WriteToString<64>(OwningContentBrowserName), 
 		Filter->IsInverseFilter() ? TEXT(" inverse") : TEXT(""),
 		*Filter->GetName(), bActive ? TEXT("Active") : TEXT("Inactive"));
@@ -1369,16 +1446,20 @@ void SPathView::SetPluginPathFilterActive(const TSharedRef<FContentBrowserPlugin
 
 	if (FPathViewConfig* PathViewConfig = GetPathViewConfig())
 	{
+		const FString FilterName = Filter->GetName();
 		if (bActive)
 		{
-			PathViewConfig->PluginFilters.Add(Filter->GetName());
+			if (!PathViewConfig->PluginFilters.Contains(FilterName))
+			{
+				PathViewConfig->PluginFilters.Add(FilterName);
+				UContentBrowserConfig::Get()->SaveEditorConfig();
+			}
 		}
 		else
 		{
-			PathViewConfig->PluginFilters.Remove(Filter->GetName());
+			PathViewConfig->PluginFilters.Remove(FilterName);
+			UContentBrowserConfig::Get()->SaveEditorConfig();
 		}
-		
-		UContentBrowserConfig::Get()->SaveEditorConfig();
 	}
 }
 
@@ -1415,6 +1496,26 @@ void SPathView::SetSelectedPaths(const TArray<FString>& Paths)
 	// Clear the selection to start, then add the selected paths as they are found
 	LastSelectedPaths.Empty();
 	TreeViewPtr->ClearSelection();
+
+	if (ShouldDoJustInTimePopulation())
+	{
+		TArray<const FName> InPathToPopulate;
+		for (const FString& Path : Paths)
+		{
+			FName PathAsName = *Path;
+			TSharedPtr<FTreeItem> Item = TreeData->FindTreeItem(PathAsName);
+			if (!Item)
+			{
+				InPathToPopulate.Add(PathAsName);
+			}
+		}
+
+		if (!InPathToPopulate.IsEmpty())
+		{
+			TreeData->ProcessVirtualPaths(InPathToPopulate,
+				[this]() { return CreateCompiledFolderFilter(); });
+		}
+	}
 
 	for (const FString& Path : Paths)
 	{
@@ -1523,7 +1624,7 @@ void SPathView::RenameFolderItem(const FContentBrowserItem& InItem)
 
 FContentBrowserDataCompiledFilter SPathView::CreateCompiledFolderFilter() const
 {
-	UE_LOG(LogPathView, VeryVerbose, TEXT("[%s] Creating folder filter"), *WriteToString<256>(OwningContentBrowserName));
+	UE_LOGF(LogPathView, VeryVerbose, "[%ls] Creating folder filter", *WriteToString<256>(OwningContentBrowserName));
 
 	const UContentBrowserSettings* ContentBrowserSettings = GetDefault<UContentBrowserSettings>();
 	bool bDisplayPluginFolders = ContentBrowserSettings->GetDisplayPluginFolders();
@@ -1539,8 +1640,8 @@ FContentBrowserDataCompiledFilter SPathView::CreateCompiledFolderFilter() const
 	DataFilter.ItemCategoryFilter = GetContentBrowserItemCategoryFilter();
 	DataFilter.ItemAttributeFilter = GetContentBrowserItemAttributeFilter();
 
-	UE_LOG(LogPathView, VeryVerbose, TEXT("[%s] bDisplayPluginFolders:%d ItemCategoryFilter:%d ItemAttributeFilter:%d"), 
-		*WriteToString<256>(OwningContentBrowserName), bDisplayPluginFolders, DataFilter.ItemCategoryFilter, DataFilter.ItemAttributeFilter);
+	UE_LOGF(LogPathView, VeryVerbose, "[%ls] bDisplayPluginFolders:%d ItemCategoryFilter:%d ItemAttributeFilter:%d", 
+		*WriteToString<256>(OwningContentBrowserName), bDisplayPluginFolders, EnumToUnderlyingType(DataFilter.ItemCategoryFilter), EnumToUnderlyingType(DataFilter.ItemAttributeFilter));
 
 	TSharedPtr<FPathPermissionList> CombinedFolderPermissionList = ContentBrowserUtils::GetCombinedFolderPermissionList(FolderPermissionList, bAllowReadOnlyFolders ? nullptr : WritableFolderPermissionList);
 
@@ -1565,7 +1666,7 @@ FContentBrowserDataCompiledFilter SPathView::CreateCompiledFolderFilter() const
 				}
 				PluginFiltersString += PluginPathFilters->GetFilterAtIndex(i)->GetName();
 			}
-			UE_LOG(LogPathView, VeryVerbose, TEXT("[%s] Active plugin filters: %s"), 
+			UE_LOGF(LogPathView, VeryVerbose, "[%ls] Active plugin filters: %ls", 
 				*WriteToString<256>(OwningContentBrowserName), *PluginFiltersString);
 		});
 		TArray<TSharedRef<IPlugin>> Plugins = IPluginManager::Get().GetEnabledPluginsWithContent();
@@ -1585,7 +1686,7 @@ FContentBrowserDataCompiledFilter SPathView::CreateCompiledFolderFilter() const
 		}
 	}
 
-	UE_LOG(LogPathView, VeryVerbose, TEXT("Compiled folder permission list: %s"), CombinedFolderPermissionList.IsValid() ? *CombinedFolderPermissionList->ToString() : TEXT("null"));
+	UE_LOGF(LogPathView, VeryVerbose, "Compiled folder permission list: %ls", CombinedFolderPermissionList.IsValid() ? *CombinedFolderPermissionList->ToString() : TEXT("null"));
 
 	ContentBrowserUtils::AppendAssetFilterToContentBrowserFilter(FARFilter(), nullptr, CombinedFolderPermissionList, DataFilter);
 
@@ -1618,7 +1719,7 @@ EContentBrowserItemCategoryFilter SPathView::GetContentBrowserItemCategoryFilter
 		ItemCategoryFilter &= ~EContentBrowserItemCategoryFilter::IncludeClasses;
 	}
 	ItemCategoryFilter &= ~EContentBrowserItemCategoryFilter::IncludeCollections;
-	if (bShowRedirectors.Get(false))
+	if (bShowRedirectorsAttribute.Get())
 	{
 		ItemCategoryFilter |= EContentBrowserItemCategoryFilter::IncludeRedirectors;
 	}
@@ -1729,33 +1830,39 @@ bool SPathView::InternalPathPassesBlockLists(const FStringView InInternalPath, c
 
 void SPathView::SyncToItems(TArrayView<const FContentBrowserItem> ItemsToSync, const bool bAllowImplicitSync)
 {
-	TArray<FName> VirtualPathsToSync;
-	for (const FContentBrowserItem& Item : ItemsToSync)
+	TSet<TSharedRef<FTreeItem>> SyncTreeItems;
+	TArray<const FName> VirtualPathsNotFound;
+	for (const FContentBrowserItem& ItemToSync : ItemsToSync)
 	{
-		if (Item.IsFile())
+		FName VirtualPathToSync;
+		if (ItemToSync.IsFile())
 		{
 			// Files need to sync their parent folder in the tree, so chop off the end of their path
-			VirtualPathsToSync.Add(*FPaths::GetPath(Item.GetVirtualPath().ToString()));
+			VirtualPathToSync = FName(*FPaths::GetPath(ItemToSync.GetVirtualPath().ToString()));
 		}
 		else
 		{
-			VirtualPathsToSync.Add(Item.GetVirtualPath());
+			VirtualPathToSync = ItemToSync.GetVirtualPath();
 		}
-	}
 
-	SyncToVirtualPaths(VirtualPathsToSync, bAllowImplicitSync);
-}
+		bool bShouldDoJustInTimePopulation = ShouldDoJustInTimePopulation();
 
-void SPathView::SyncToVirtualPaths(TArrayView<const FName> VirtualPathsToSync, const bool bAllowImplicitSync)
-{
-	TSet<TSharedRef<FTreeItem>> SyncTreeItems;
-	for (const FName& VirtualPathToSync : VirtualPathsToSync)
-	{
 		TSharedPtr<FTreeItem> Item = TreeData->FindTreeItem(VirtualPathToSync);
 		if (Item.IsValid())
 		{
 			SyncTreeItems.Add(Item.ToSharedRef());
 		}
+		else if (bShouldDoJustInTimePopulation)
+		{
+			VirtualPathsNotFound.Add(VirtualPathToSync);
+		}
+	}
+
+	if (!VirtualPathsNotFound.IsEmpty())
+	{
+		TreeData->ProcessVirtualPaths(VirtualPathsNotFound,
+			[this]() { return CreateCompiledFolderFilter(); },
+			SyncTreeItems);
 	}
 
 	if (Algo::AnyOf(SyncTreeItems, [](const TSharedRef<FTreeItem>& Item) { return !Item->IsVisible(); }))
@@ -1817,19 +1924,6 @@ void SPathView::SyncToVirtualPaths(TArrayView<const FName> VirtualPathsToSync, c
 	}
 }
 
-void SPathView::SyncToLegacy(TArrayView<const FAssetData> AssetDataList, TArrayView<const FString> FolderList, const bool bAllowImplicitSync)
-{
-	TArray<FName> VirtualPathsToSync;
-	ContentBrowserUtils::ConvertLegacySelectionToVirtualPaths(AssetDataList, FolderList, /*UseFolderPaths*/true, VirtualPathsToSync);
-
-	SyncToVirtualPaths(VirtualPathsToSync, bAllowImplicitSync);
-}
-
-bool SPathView::DoesItemExist(FName InVirtualPath) const
-{
-	return TreeData->FindTreeItem(InVirtualPath).IsValid();
-}
-
 void SPathView::ApplyHistoryData( const FHistoryData& History )
 {
 	// Prevent the selection changed delegate because it would add more history when we are just setting a state
@@ -1847,18 +1941,41 @@ void SPathView::ApplyHistoryData( const FHistoryData& History )
 void SPathView::SaveSettings(const FString& IniFilename, const FString& IniSection, const FString& InstanceName) const
 {
 	FString SelectedPathsString;
-	TArray< TSharedPtr<FTreeItem> > PathItems = TreeViewPtr->GetSelectedItems();
 
-	for (const TSharedPtr<FTreeItem>& Item : PathItems)
+	UContentBrowserDataSubsystem* DataSubsystem = IContentBrowserDataModule::Get().GetSubsystem();
 	{
-		if (SelectedPathsString.Len() > 0)
-		{
-			SelectedPathsString += TEXT(",");
-		}
+		TArray< TSharedPtr<FTreeItem> > PathItems = TreeViewPtr->GetSelectedItems();
 
-		FName InvariantPath;
-		IContentBrowserDataModule::Get().GetSubsystem()->TryConvertVirtualPath(Item->GetItem().GetVirtualPath(), InvariantPath);
-		InvariantPath.AppendString(SelectedPathsString);
+		for (const TSharedPtr<FTreeItem>& Item : PathItems)
+		{
+			if (!SelectedPathsString.IsEmpty())
+			{
+				SelectedPathsString += TEXT(",");
+			}
+
+			FName InvariantPath;
+			DataSubsystem->TryConvertVirtualPath(Item->GetItem().GetVirtualPath(), InvariantPath);
+			InvariantPath.AppendString(SelectedPathsString);
+		}
+	}
+
+	if (SelectedPathsString.IsEmpty())
+	{
+		/**
+		 * We didn't finish selecting the initial paths so save those instead
+		 * This can happen if the we save the settings before the view is populated or the ar scan is finished and the user didn't change the selected paths.
+		 */
+		for (FName SelectedPath : PendingInitialPaths)
+		{
+			if (!SelectedPathsString.IsEmpty())
+			{
+				SelectedPathsString += TEXT(",");
+			}
+
+			FName InvariantPath;
+			DataSubsystem->TryConvertVirtualPath(SelectedPath, InvariantPath);
+			InvariantPath.AppendString(SelectedPathsString);
+		}
 	}
 
 	GConfig->SetString(*IniSection, *(InstanceName + TEXT(".SelectedPaths")), *SelectedPathsString, IniFilename);
@@ -1866,15 +1983,15 @@ void SPathView::SaveSettings(const FString& IniFilename, const FString& IniSecti
 	FString PluginFiltersString;
 	if (PluginPathFilters.IsValid())
 	{
-		for (int32 FilterIdx = 0; FilterIdx < PluginPathFilters->Num(); ++FilterIdx)
+		for (const TSharedPtr<IFilter<FPluginFilterType>>& Filter : *PluginPathFilters.Get())
 		{
 			if (PluginFiltersString.Len() > 0)
 			{
 				PluginFiltersString += TEXT(",");
 			}
 
-			TSharedPtr<FContentBrowserPluginFilter> Filter = StaticCastSharedPtr<FContentBrowserPluginFilter>(PluginPathFilters->GetFilterAtIndex(FilterIdx));
-			PluginFiltersString += Filter->GetName();
+			TSharedPtr<FContentBrowserPluginFilter> PluginFilter = StaticCastSharedPtr<FContentBrowserPluginFilter>(Filter);
+			PluginFiltersString += PluginFilter->GetName();
 		}
 		GConfig->SetString(*IniSection, *(InstanceName + TEXT(".PluginFilters")), *PluginFiltersString, IniFilename);
 	}
@@ -1901,7 +2018,7 @@ void SPathView::LoadSettings(const FString& IniFilename, const FString& IniSecti
 		IContentBrowserDataModule::Get().GetSubsystem()->ConvertInternalPathToVirtual(Path, Path);
 	}
 
-	UE_LOG(LogPathView, Verbose, TEXT("[%s] LoadSettings: SelectedPaths: %s"), 
+	UE_LOGF(LogPathView, Verbose, "[%ls] LoadSettings: SelectedPaths: %ls", 
 		*WriteToString<256>(OwningContentBrowserName), *FString::JoinBy(NewSelectedPaths, TEXT(", "), UE_PROJECTION_MEMBER(FName, ToString)));
 
 	{
@@ -1948,7 +2065,7 @@ void SPathView::LoadSettings(const FString& IniFilename, const FString& IniSecti
 		TArray<FString> NewSelectedFilters;
 		if (FPathViewConfig* PathViewConfig = GetPathViewConfig())
 		{
-			UE_LOG(LogPathView, Verbose, TEXT("[%s] LoadSettings: Loading plugin filters from editor config: %s"), 
+			UE_LOGF(LogPathView, Verbose, "[%ls] LoadSettings: Loading plugin filters from editor config: %ls", 
 				*WriteToString<256>(OwningContentBrowserName), *FString::Join(NewSelectedFilters, TEXT(", ")));
 			NewSelectedFilters = PathViewConfig->PluginFilters;
 		}
@@ -1957,16 +2074,24 @@ void SPathView::LoadSettings(const FString& IniFilename, const FString& IniSecti
 			FString PluginFiltersString;
 			if (GConfig->GetString(*IniSection, *(SettingsString + TEXT(".PluginFilters")), PluginFiltersString, IniFilename))
 			{
-				UE_LOG(LogPathView, Verbose, TEXT("[%s] LoadSettings: Loading plugin filters from ini: %s"), 
+				UE_LOGF(LogPathView, Verbose, "[%ls] LoadSettings: Loading plugin filters from ini: %ls", 
 					*WriteToString<256>(OwningContentBrowserName), *PluginFiltersString);
 				PluginFiltersString.ParseIntoArray(NewSelectedFilters, TEXT(","), /*bCullEmpty*/ true);
 			}
 		}
 
+		bool bAnyFiltersActive = false;
 		for (const TSharedRef<FContentBrowserPluginFilter>& Filter : AllPluginPathFilters)
 		{
 			bool bFilterActive = NewSelectedFilters.Contains(Filter->GetName());
 			SetPluginPathFilterActive(Filter, bFilterActive);
+
+			bAnyFiltersActive |= bFilterActive;
+		}
+
+		if (bAnyFiltersActive)
+		{
+			Populate();
 		}
 	}
 }
@@ -2069,8 +2194,8 @@ TSharedRef<ITableRow> SPathView::GenerateTreeRow( TSharedPtr<FTreeItem> TreeItem
 	check(TreeItem.IsValid());
 
 	return
-		SNew( STableRow< TSharedPtr<FTreeItem> >, OwnerTable )
-		.OnDragDetected( this, &SPathView::OnFolderDragDetected )
+		SNew(STableRow<TSharedPtr<FTreeItem>>, OwnerTable)
+		.OnDragDetected(this, &SPathView::OnFolderDragDetected)
 		[
 			SNew(SAssetTreeItem)
 			.TreeItem(TreeItem)
@@ -2253,39 +2378,36 @@ FText SPathView::GetHighlightText() const
 
 void SPathView::RequestPopulation(FSimpleMulticastDelegate::FDelegate&& AfterPopulation)
 {
-	bPopulationRequested = true;
+	bPopulationRequestedAttribute.Assign(*this, true);
 
 	if (AfterPopulation.IsBound())
 	{
 		OnNextPopulate.Add(MoveTemp(AfterPopulation));
 	}
-
-	// Temporary turn off the delayed population to investigate navigation issue when the view is not populated
-	Populate();
 }
 
 
 void SPathView::Populate(const bool bIsRefreshingFilter)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(SPathView::Populate);
-	UE_LOG(LogPathView, Verbose, TEXT("Repopulating path view"));
+	UE_LOGF(LogPathView, Verbose, "Repopulating path view");
 
 	const bool bFilteringByText = !TreeData->GetFolderPathTextFilter().GetRawFilterText().IsEmpty();
 
 	// Batch the selection changed event
-	// Only emit events when the user isn't filtering or doing the first population.
+	// Only emit events when the user isn't filtering
 	FScopedSelectionChangedEvent ScopedSelectionChangedEvent(SharedThis(this),
-		!bFilteringByText && !bIsRefreshingFilter && !bInitialPopulationRequested);
+		!bFilteringByText && !bIsRefreshingFilter);
 	TreeData->PopulateFullFolderTree(CreateCompiledFolderFilter());
 	TreeData->FilterFullFolderTree();
 	TreeData->SortRootItems();
 
-	if (bPopulationForSettingChangeRequested)
+	if (bPopulationForSettingChangeRequestedAttribute.Get())
 	{
 		PostPopulateHandleSettingChanged(!ScopedSelectionChangedEvent.IsInitialSelectionEmpty());
 	}
 
-	if (bInitialPopulationRequested)
+	if (bInitialPopulationRequestedAttribute.Get())
 	{
 		PostInitialPopulation();
 	}
@@ -2295,7 +2417,7 @@ void SPathView::Populate(const bool bIsRefreshingFilter)
 		return ExplicitlyAddPathToSelection(VirtualPath);
 		}))
 	{
-		UE_LOG(LogPathView, VeryVerbose, TEXT("[%s] Resetting pending initial paths as all are selected"), *WriteToString<256>(OwningContentBrowserName));
+		UE_LOGF(LogPathView, VeryVerbose, "[%ls] Resetting pending initial paths as all are selected", *WriteToString<256>(OwningContentBrowserName));
 		PendingInitialPaths.Reset();
 	}
 
@@ -2307,9 +2429,9 @@ void SPathView::SharedPostPopulate()
 	OnNextPopulate.Broadcast();
 	OnNextPopulate.Clear();
 
-	bPopulationRequested = false;
-	bInitialPopulationRequested = false;
-	bPopulationForSettingChangeRequested = false;
+	bPopulationRequestedAttribute.Assign(*this, false);
+	bInitialPopulationRequestedAttribute.Assign(*this, false);
+	bPopulationForSettingChangeRequestedAttribute.Assign(*this, false);
 }
 
 
@@ -2466,7 +2588,7 @@ void SPathView::HandleItemDataUpdated(TArrayView<const FContentBrowserItemDataUp
 	if (!Algo::AnyOf(InUpdatedItems,
 			[](const FContentBrowserItemDataUpdate& Update) { return Update.GetItemData().IsFolder(); }))
 	{
-		UE_LOG(LogPathView, VeryVerbose, TEXT("[%s] Skipping item data update because there were no folders present"), *WriteToString<256>(OwningContentBrowserName));
+		UE_LOGF(LogPathView, VeryVerbose, "[%ls] Skipping item data update because there were no folders present", *WriteToString<256>(OwningContentBrowserName));
 		return;
 	}
 
@@ -2478,7 +2600,7 @@ void SPathView::HandleItemDataUpdated(TArrayView<const FContentBrowserItemDataUp
 
 	const double HandleItemDataUpdatedStartTime = FPlatformTime::Seconds();
 	TreeData->ProcessDataUpdates(InUpdatedItems, CreateCompiledFolderFilter());
-	UE_LOG(LogPathView, VeryVerbose, TEXT("[%s] PathView - HandleItemDataUpdated completed in %0.4f seconds for %d items"),
+	UE_LOGF(LogPathView, VeryVerbose, "[%ls] PathView - HandleItemDataUpdated completed in %0.4f seconds for %d items",
 		*WriteToString<256>(OwningContentBrowserName),
 		FPlatformTime::Seconds() - HandleItemDataUpdatedStartTime,
 		InUpdatedItems.Num());
@@ -2488,24 +2610,14 @@ void SPathView::HandleItemDataUpdated(TArrayView<const FContentBrowserItemDataUp
 		return ExplicitlyAddPathToSelection(VirtualPath);
 	}))
 	{
-		UE_LOG(LogPathView, VeryVerbose, TEXT("[%s] Resetting pending initial paths as all are selected"), *WriteToString<256>(OwningContentBrowserName));
+		UE_LOGF(LogPathView, VeryVerbose, "[%ls] Resetting pending initial paths as all are selected", *WriteToString<256>(OwningContentBrowserName));
 		PendingInitialPaths.Reset();
 	}
 }
 
 void SPathView::HandleItemDataRefreshed()
 {
-	bPopulationRequested = true;
-
-	// Temporary turn off the delayed population to investigate navigation issue when the view is not populated
-	Populate();
-}
-
-void SPathView::HandleItemDataDiscoveryComplete()
-{
-	// If there were any more initial paths, they no longer exist so clear them now.
-	UE_LOG(LogPathView, VeryVerbose, TEXT("[%s] Resetting pending initial paths at end of asset data discovery"), *WriteToString<256>(OwningContentBrowserName));
-	PendingInitialPaths.Empty();
+	bPopulationRequestedAttribute.Assign(*this, true);
 }
 
 void SPathView::HandleSettingChanged(FName PropertyName)
@@ -2520,18 +2632,15 @@ void SPathView::HandleSettingChanged(FName PropertyName)
 		|| (PropertyName == GET_MEMBER_NAME_CHECKED(UContentBrowserSettings, bDisplayFriendlyNameForPluginFolders))
 		|| (PropertyName == NAME_None)) // @todo: Needed if PostEditChange was called manually, for now
 	{
-		UE_LOG(LogPathView,
+		UE_LOGF(LogPathView,
 			Log,
-			TEXT("[%s][PathView] HandleSettingChanged %s"),
+			"[%ls][PathView] HandleSettingChanged %ls",
 			*WriteToString<256>(OwningContentBrowserName),
 			*WriteToString<256>(PropertyName));
 		const bool bHadSelectedPath = TreeViewPtr->GetNumItemsSelected() > 0;
 
 		// Update our path view so that it can include/exclude the permitted folder
-		bPopulationForSettingChangeRequested = true;
-
-		// Temporary turn off the delayed population to investigate navigation issue when the view is not populated
-		Populate();
+		bPopulationForSettingChangeRequestedAttribute.Assign(*this, true);
 	}
 }
 
@@ -2625,7 +2734,7 @@ void SPathView::PostInitialPopulation()
 
 bool SPathView::IsPopulationRequested() const
 {
-	return bPopulationRequested || bPopulationForSettingChangeRequested || bInitialPopulationRequested;
+	return bPopulationRequestedAttribute.Get() || bPopulationForSettingChangeRequestedAttribute.Get() || bInitialPopulationRequestedAttribute.Get();
 }
 
 TArray<FName> SPathView::GetDefaultPathsToSelect() const
@@ -2670,6 +2779,7 @@ TArray<FName> SPathView::GetDefaultPathsToExpand() const
 void SPathView::DirtyLastExpandedPaths()
 {
 	bLastExpandedPathsDirty = true;
+	Invalidate(EInvalidateWidgetReason::Paint);
 }
 
 void SPathView::UpdateLastExpandedPathsIfDirty()
@@ -2840,6 +2950,138 @@ void SFavoritePathView::ConfigureTreeView(STreeView<TSharedPtr<FTreeItem>>::FArg
 	// Don't bind some stuff that the parent class binds such as item expansion
 }
 
+void SFavoriteAssetTreeItem::Construct(const FArguments& InArgs)
+{
+	SAssetTreeItem::Construct(InArgs._Parent);
+
+	UpdateItem(InArgs._Parent._TreeItem->GetItem().GetItemPath());
+
+	// Once favorites are updated, check if this item is concerned to update alias
+	FContentBrowserSingleton::Get().RegisterOnFavoritesChangedHandler(
+		FOnFavoritesChanged::FDelegate::CreateSP(this, &SFavoriteAssetTreeItem::OnFavoriteUpdated)
+	);
+}
+
+FText SFavoriteAssetTreeItem::GetNameText() const
+{
+	if (!Alias.IsEmpty())
+	{
+		return FText::Format(LOCTEXT("FavoriteAlias", "@{0}"), Alias);
+	}
+
+	return SAssetTreeItem::GetNameText();
+}
+
+FText SFavoriteAssetTreeItem::GetToolTipText() const
+{
+	FText BaseTooltip = SAssetTreeItem::GetToolTipText();
+
+	if (!Shortcut.IsEmpty())
+	{
+		return FText::Format(LOCTEXT("FavoriteTooltip", "{0}\nShortcut : {1}"), BaseTooltip, Shortcut);
+	}
+
+	return BaseTooltip;
+}
+
+void SFavoriteAssetTreeItem::OnDragEnter(const FGeometry& InGeometry, const FDragDropEvent& InDragDropEvent)
+{
+	if (const TSharedPtr<FContentBrowserDataDragDropOp> DragDropOp = GetFavoriteMoveOperation(InDragDropEvent))
+	{
+		DragDropOp->SetToolTip(LOCTEXT("AddOrReorderFavoriteFolder", "Add or Reorder favorite folder"), FAppStyle::GetBrush(TEXT("Graph.ConnectorFeedback.OK")));
+	}
+	else
+	{
+		SAssetTreeItem::OnDragEnter(InGeometry, InDragDropEvent);
+	}
+}
+
+void SFavoriteAssetTreeItem::OnDragLeave(const FDragDropEvent& InDragDropEvent)
+{
+	if (const TSharedPtr<FContentBrowserDataDragDropOp> DragDropOp = GetFavoriteMoveOperation(InDragDropEvent))
+	{
+		DragDropOp->SetToolTip(FText::GetEmpty(), nullptr);
+		bDraggedOver = false;
+	}
+	else
+	{
+		SAssetTreeItem::OnDragLeave(InDragDropEvent);
+	}
+}
+
+FReply SFavoriteAssetTreeItem::OnDragOver(const FGeometry& InGeometry, const FDragDropEvent& InDragDropEvent)
+{
+	if (!GetFavoriteMoveOperation(InDragDropEvent))
+	{
+		return SAssetTreeItem::OnDragOver(InGeometry, InDragDropEvent);
+	}
+
+	// Let the tree handle this
+	return FReply::Unhandled();
+}
+
+FReply SFavoriteAssetTreeItem::OnDrop(const FGeometry& InGeometry, const FDragDropEvent& InDragDropEvent)
+{
+	if (!GetFavoriteMoveOperation(InDragDropEvent))
+	{
+		return SAssetTreeItem::OnDrop(InGeometry, InDragDropEvent);
+	}
+
+	// Let the tree handle this
+	return FReply::Unhandled();
+}
+
+void SFavoriteAssetTreeItem::OnFavoriteUpdated(const FContentBrowserItemPath& InItemPath, bool bInAdded)
+{
+	if (const TSharedPtr<FTreeItem> Item = TreeItem.Pin())
+	{
+		if (Item->GetItem().GetItemPath().GetVirtualPathName() == InItemPath.GetVirtualPathName())
+		{
+			UpdateItem(InItemPath);
+		}
+	}
+}
+
+void SFavoriteAssetTreeItem::UpdateItem(const FContentBrowserItemPath& InPath)
+{
+	if (const FContentBrowserFavoriteItem* FavoriteItem = ContentBrowserUtils::FindFavoriteFolder(InPath))
+	{
+		Alias = FText::FromString(FavoriteItem->Alias);
+
+		FContentBrowserCommands& ContentBrowserCommands = FContentBrowserCommands::Get();
+		const TSharedPtr<FUICommandInfo>* FavoriteShortcut = ContentBrowserCommands.FavoriteShortcuts.FindByPredicate([CommandName = FavoriteItem->ShortcutCommandName](const TSharedPtr<FUICommandInfo>& InCommand)
+		{
+			return CommandName == InCommand->GetCommandName();
+		});
+
+		if (FavoriteShortcut && FavoriteShortcut->IsValid())
+		{
+			Shortcut = (*FavoriteShortcut)->GetInputText();
+		}
+		else
+		{
+			Shortcut = FText::GetEmpty();
+		}
+	}
+}
+
+TSharedPtr<FContentBrowserDataDragDropOp> SFavoriteAssetTreeItem::GetFavoriteMoveOperation(const FDragDropEvent& InDragDropEvent)
+{
+	if (const TSharedPtr<FContentBrowserDataDragDropOp> DragDropOp = InDragDropEvent.GetOperationAs<FContentBrowserDataDragDropOp>())
+	{
+		// Drag operation contains only folders and CTRL is not pressed => Add/Reordering
+		if (!FSlateApplication::Get().GetModifierKeys().IsControlDown()
+			&& !DragDropOp->GetDraggedFolders().IsEmpty() 
+			&& DragDropOp->GetDraggedFiles().IsEmpty())
+		{
+			return DragDropOp;
+		}
+	}
+
+	// Drag operation contains assets files or folders while CTRL is pressed => Move/Copy
+	return nullptr;
+}
+
 SFavoritePathView::SFavoritePathView()
 {
 	bFlat = true;
@@ -2857,30 +3099,9 @@ void SFavoritePathView::Populate(const bool bIsRefreshingFilter)
 	// Don't allow the selection changed delegate to be fired here
 	FScopedPreventTreeItemChangedDelegate DelegatePrevention(SharedThis(this));
 	TreeData->PopulateWithFavorites(CreateCompiledFolderFilter());
-	TreeData->SortRootItems();
 	TreeData->FilterFullFolderTree();
 
 	SharedPostPopulate();
-}
-
-void SFavoritePathView::SaveSettings(const FString& IniFilename, const FString& IniSection, const FString& SettingsString) const
-{
-	SPathView::SaveSettings(IniFilename, IniSection, SettingsString);
-
-	FString FavoritePathsString;
-	const TArray<FString>& FavoritePaths = ContentBrowserUtils::GetFavoriteFolders();
-	for (const FString& PathIt : FavoritePaths)
-	{
-		if (FavoritePathsString.Len() > 0)
-		{
-			FavoritePathsString += TEXT(",");
-		}
-
-		FavoritePathsString += PathIt;
-	}
-
-	GConfig->SetString(*IniSection, TEXT("FavoritePaths"), *FavoritePathsString, IniFilename);
-	GConfig->Flush(false, IniFilename);
 }
 
 void SFavoritePathView::LoadSettings(const FString& IniFilename, const FString& IniSection, const FString& SettingsString)
@@ -2888,24 +3109,25 @@ void SFavoritePathView::LoadSettings(const FString& IniFilename, const FString& 
 	TGuardValue<bool> Guard(bIsLoadingSettings, true);
 	SPathView::LoadSettings(IniFilename, IniSection, SettingsString);
 
-	// We clear the initial selection for the favorite view, as it conflicts with the main paths view and results in a phantomly selected favorite item
-	ClearSelection();
-
-	// Favorite Paths
-	FString FavoritePathsString;
-	TArray<FString> NewFavoritePaths;
-	if (GConfig->GetString(*IniSection, TEXT("FavoritePaths"), FavoritePathsString, IniFilename))
+	// Migrate favorites to new project settings
+	if (UContentBrowserFavoriteProjectSettings* FavoriteSettings = UContentBrowserFavoriteProjectSettings::Get())
 	{
-		FavoritePathsString.ParseIntoArray(NewFavoritePaths, TEXT(","), /*bCullEmpty*/true);
-	}
+		// We clear the initial selection for the favorite view, as it conflicts with the main paths view and results in a phantomly selected favorite item
+		ClearSelection();
 
-	if (NewFavoritePaths.Num() > 0)
-	{
-		// Keep track if we changed at least one source so we know to fire the bulk selection changed delegate later
-		bool bAddedAtLeastOnePath = false;
+		if (FavoriteSettings->FavoriteItems.IsEmpty())
 		{
+			// Favorite Paths
+			FString FavoritePathsString;
+			TArray<FString> NewFavoritePaths;
+			if (GConfig->GetString(*IniSection, TEXT("FavoritePaths"), FavoritePathsString, IniFilename))
+			{
+				FavoritePathsString.ParseIntoArray(NewFavoritePaths, TEXT(","), /*bCullEmpty*/true);
+			}
+
 			// If the selected paths is empty, the path was "All assets"
 			// This should handle that case properly
+			FavoriteSettings->FavoriteItems.Reserve(NewFavoritePaths.Num());
 			for (const FString& InvariantPath : NewFavoritePaths)
 			{
 				FStringView InvariantPathView(InvariantPath);
@@ -2913,23 +3135,26 @@ void SFavoritePathView::LoadSettings(const FString& IniFilename, const FString& 
 				if (!InvariantPathView.IsEmpty() && InvariantPathView != TEXT("None"))
 				{
 					ContentBrowserUtils::AddFavoriteFolder(FContentBrowserItemPath(InvariantPathView, EContentBrowserPathType::Internal));
-					bAddedAtLeastOnePath = true;
 				}
 			}
+
+			UE_LOGF(LogContentBrowser, Log, "Migrated %i editor favorites to project favorites", FavoriteSettings->FavoriteItems.Num())
+
+			// Discard previous data
+			GConfig->RemoveKey(*IniSection, TEXT("FavoritePaths"), IniFilename);
 		}
 
-		if (bAddedAtLeastOnePath)
+		if (!FavoriteSettings->FavoriteItems.IsEmpty())
 		{
 			Populate();
 		}
 	}
 }
 
-
 TSharedPtr<FContentBrowserDataDragDropOp> SFavoritePathView::GetContentBrowserDragDropOpFromEvent(const FDragDropEvent& DragDropEvent) const
 {
 	TSharedPtr<FDragDropOperation> Operation = DragDropEvent.GetOperation();
-	if (Operation.IsValid() && OnFolderFavoriteAdd.IsBound())
+	if (Operation.IsValid() && OnFolderFavoriteUpdated.IsBound())
 	{
 		if (Operation->IsOfType<FContentBrowserDataDragDropOp>())
 		{
@@ -2947,7 +3172,6 @@ TSharedPtr<FContentBrowserDataDragDropOp> SFavoritePathView::GetContentBrowserDr
 
 	return {};
 }
-
 
 void SFavoritePathView::OnDragEnter(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent)
 {
@@ -2970,47 +3194,162 @@ void SFavoritePathView::OnDragLeave(const FDragDropEvent& DragDropEvent)
 FReply SFavoritePathView::OnDrop(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent)
 {
 	TSharedPtr<FContentBrowserDataDragDropOp> DragDropOp = GetContentBrowserDragDropOpFromEvent(DragDropEvent);
-	if (!DragDropOp.IsValid())
+	if (!DragDropOp.IsValid() || !TreeData.IsValid())
 	{
 		return FReply::Unhandled();
 	}
 
-	if (OnFolderFavoriteAdd.IsBound())
+	if (OnFolderFavoriteUpdated.IsBound())
 	{
 		TArray<FString> FolderPaths;
+		FolderPaths.Reserve(DragDropOp->GetDraggedFolders().Num());
 		for (const FContentBrowserItem& BrowserItem: DragDropOp->GetDraggedFolders())
 		{
-			FolderPaths.Add(BrowserItem.GetVirtualPath().ToString());
+			const FName VirtualPath = BrowserItem.GetVirtualPath();
+			if (!TreeData->FindTreeItem(VirtualPath))
+			{
+				FolderPaths.Add(VirtualPath.ToString());
+			}
 		}
-		OnFolderFavoriteAdd.Execute(FolderPaths);
+
+		if (!FolderPaths.IsEmpty())
+		{
+			OnFolderFavoriteUpdated.Execute(FolderPaths, FString(), EItemDropZone::BelowItem);
+		}
 	}
-	
+
 	return FReply::Handled();
 }
 
-void SFavoritePathView::SetOnFolderFavoriteAdd(const FOnFolderFavoriteAdd& InOnFolderFavoriteAdd)
+void SFavoritePathView::SetOnFolderFavoriteUpdated(const FOnFolderFavoriteUpdated& InOnFolderFavoriteUpdated)
 {
-	OnFolderFavoriteAdd = InOnFolderFavoriteAdd;
+	OnFolderFavoriteUpdated = InOnFolderFavoriteUpdated;
 }
-
 
 TSharedRef<ITableRow> SFavoritePathView::GenerateTreeRow(TSharedPtr<FTreeItem> TreeItem, const TSharedRef<STableViewBase>& OwnerTable)
 {
 	check(TreeItem.IsValid());
 
+	SAssetTreeItem::FArguments Arguments;
+	Arguments
+		.TreeItem(TreeItem)
+		.OnNameChanged(this, &SFavoritePathView::FolderNameChanged)
+		.OnVerifyNameChanged(this, &SFavoritePathView::VerifyFolderNameChanged)
+		.IsItemExpanded(false)
+		.HighlightText(this, &SFavoritePathView::GetHighlightText)
+		.IsSelected(this, &SFavoritePathView::IsTreeItemSelected, TreeItem)
+		.FontOverride(UE::ContentBrowser::Private::FContentBrowserStyle::Get().GetFontStyle("ContentBrowser.SourceTreeItemFont"));
+
 	return
-		SNew( STableRow< TSharedPtr<FTreeItem> >, OwnerTable )
-		.OnDragDetected( this, &SFavoritePathView::OnFolderDragDetected )
+		SNew(STableRow<TSharedPtr<FTreeItem>>, OwnerTable)
+		.OnDragDetected(this, &SFavoritePathView::OnFolderDragDetected)
+		.OnCanAcceptDrop(this, &SFavoritePathView::OnFolderCanAcceptDrop)
+		.OnAcceptDrop(this, &SFavoritePathView::OnFolderAcceptDrop)
 		[
-			SNew(SAssetTreeItem)
-			.TreeItem(TreeItem)
-			.OnNameChanged(this, &SFavoritePathView::FolderNameChanged)
-			.OnVerifyNameChanged(this, &SFavoritePathView::VerifyFolderNameChanged)
-			.IsItemExpanded(false)
-			.HighlightText(this, &SFavoritePathView::GetHighlightText)
-			.IsSelected(this, &SFavoritePathView::IsTreeItemSelected, TreeItem)
-			.FontOverride(UE::ContentBrowser::Private::FContentBrowserStyle::Get().GetFontStyle("ContentBrowser.SourceTreeItemFont"))
+			SNew(SFavoriteAssetTreeItem)
+			.Parent(Arguments)
 		];
+}
+
+TOptional<EItemDropZone> SFavoritePathView::OnFolderCanAcceptDrop(const FDragDropEvent& InDragDropEvent, EItemDropZone InItemDropZone, TSharedPtr<FTreeItem> InTreeItem)
+{
+	if (InItemDropZone == EItemDropZone::OntoItem)
+	{
+		return TOptional<EItemDropZone>();
+	}
+
+	TSharedPtr<FContentBrowserDataDragDropOp> DragDropOp = GetContentBrowserDragDropOpFromEvent(InDragDropEvent);
+	if (!DragDropOp.IsValid() || !InTreeItem.IsValid() || !TreeData.IsValid())
+	{
+		return TOptional<EItemDropZone>();
+	}
+
+	const int32 TargetIndex = TreeData->GetVisibleRootItems()->Find(InTreeItem);
+	if (TargetIndex == INDEX_NONE)
+	{
+		return TOptional<EItemDropZone>();
+	}
+
+	TSet<FContentBrowserItemKey> DisallowDropItemKeys
+	{
+		// Don't allow drop on itself
+		FContentBrowserItemKey(InTreeItem->GetItem())
+	};
+
+	if (InItemDropZone == EItemDropZone::BelowItem)
+	{
+		/*
+		 * If we drop onto or below a target item, make sure next item is not contained within dragged items, eg:
+		 * - A <-
+		 * - B
+		 * - C
+		 * - D
+		 * If B,C are dragged, disallow dropping after A and before B, only before A and after D
+		 */
+		if (TreeData->GetVisibleRootItems()->IsValidIndex(TargetIndex + 1))
+		{
+			if (const TSharedPtr<FTreeItem> NextItem = (*TreeData->GetVisibleRootItems())[TargetIndex + 1])
+			{
+				const FContentBrowserItemKey NextItemKey(NextItem->GetItem());
+				DisallowDropItemKeys.Add(NextItemKey);
+			}
+		}
+	}
+	else
+	{
+		/*
+		 * If we drop above a target item, make sure prev item is not contained within dragged items, eg:
+		 * - A
+		 * - B
+		 * - C
+		 * - D <-
+		 * If B,C are dragged, disallow dropping after C and before D, only before A and after D
+		 */
+		if (TreeData->GetVisibleRootItems()->IsValidIndex(TargetIndex - 1))
+		{
+			if (const TSharedPtr<FTreeItem> PrevItem = (*TreeData->GetVisibleRootItems())[TargetIndex - 1])
+			{
+				const FContentBrowserItemKey PrevItemKey(PrevItem->GetItem());
+				DisallowDropItemKeys.Add(PrevItemKey);
+			}
+		}
+	}
+
+	const bool bDropZoneDisallowed = DragDropOp->GetDraggedFolders().ContainsByPredicate([&DisallowDropItemKeys](const FContentBrowserItem& InDraggedFolder)
+		{
+			return DisallowDropItemKeys.Contains(FContentBrowserItemKey(InDraggedFolder));
+		});
+
+	if (bDropZoneDisallowed)
+	{
+		return TOptional<EItemDropZone>();
+	}
+
+	return InItemDropZone;
+}
+
+FReply SFavoritePathView::OnFolderAcceptDrop(const FDragDropEvent& InDragDropEvent, EItemDropZone InItemDropZone, TSharedPtr<FTreeItem> InTreeItem)
+{
+	TSharedPtr<FContentBrowserDataDragDropOp> DragDropOp = GetContentBrowserDragDropOpFromEvent(InDragDropEvent);
+	if (!DragDropOp.IsValid() || !InTreeItem.IsValid())
+	{
+		return FReply::Unhandled();
+	}
+
+	if (OnFolderFavoriteUpdated.IsBound())
+	{
+		TArray<FString> FolderPaths;
+		FolderPaths.Reserve(DragDropOp->GetDraggedFolders().Num());
+		for (const FContentBrowserItem& BrowserItem: DragDropOp->GetDraggedFolders())
+		{
+			FolderPaths.Add(BrowserItem.GetVirtualPath().ToString());
+		}
+
+		const FString FolderContext = InTreeItem->GetItem().GetVirtualPath().ToString();
+		OnFolderFavoriteUpdated.Execute(FolderPaths, FolderContext, InItemDropZone);
+	}
+
+	return FReply::Handled().EndDragDrop();
 }
 
 void SFavoritePathView::OnFavoriteAdded(const FContentBrowserItemPath&, bool)
@@ -3046,7 +3385,7 @@ void SFavoritePathView::HandleItemDataUpdated(TArrayView<const FContentBrowserIt
 	}
 	if (FavoritePaths.Num() == 0)
 	{
-		UE_LOG(LogPathView, VeryVerbose, TEXT("[%s] Skipping item data update because there were no favorites present"), *WriteToString<256>(OwningContentBrowserName));
+		UE_LOGF(LogPathView, VeryVerbose, "[%ls] Skipping item data update because there were no favorites present", *WriteToString<256>(OwningContentBrowserName));
 		return;
 	}
 
@@ -3087,13 +3426,16 @@ void SFavoritePathView::HandleItemDataUpdated(TArrayView<const FContentBrowserIt
 				ContentBrowserUtils::RemoveFavoriteFolder(
 					FContentBrowserItemPath(ItemData.GetVirtualPath(), EContentBrowserPathType::Virtual));
 				break;
+			case EContentBrowserItemUpdateType::Unmounted:
+				// Do not remove favorite because a plugin can be unmounted then mounted again later
+				break;
 			default:
 				checkf(false, TEXT("Unexpected EContentBrowserItemUpdateType!"));
 				break;
 		}
 	}
 
-	UE_LOG(LogPathView, VeryVerbose, TEXT("FavoritePathView - HandleItemDataUpdated completed in %0.4f seconds for %d items"), FPlatformTime::Seconds() - HandleItemDataUpdatedStartTime, InUpdatedItems.Num());
+	UE_LOGF(LogPathView, VeryVerbose, "FavoritePathView - HandleItemDataUpdated completed in %0.4f seconds for %d items", FPlatformTime::Seconds() - HandleItemDataUpdatedStartTime, InUpdatedItems.Num());
 }
 
 void SFavoritePathView::FixupFavoritesFromExternalChange(TArrayView<const AssetViewUtils::FMovedContentFolder> MovedFolders)

@@ -67,14 +67,14 @@ void FMeshPaintEditorModeModule::OnPostEngineInit()
 
 void FMeshPaintEditorModeModule::StartupModule()
 {
-	FCoreDelegates::OnPostEngineInit.AddRaw(this, &FMeshPaintEditorModeModule::OnPostEngineInit);
+	FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FMeshPaintEditorModeModule::OnPostEngineInit);
 }
 
 
 void FMeshPaintEditorModeModule::ShutdownModule()
 {
 	
-	FCoreDelegates::OnPostEngineInit.RemoveAll(this);
+	FCoreDelegates::GetOnPostEngineInit().RemoveAll(this);
 
 	FMeshPaintingToolActionCommands::UnregisterAllToolActions();
 	FMeshPaintEditorModeCommands::Unregister();

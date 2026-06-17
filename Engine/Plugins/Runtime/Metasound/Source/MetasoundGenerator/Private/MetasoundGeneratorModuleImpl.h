@@ -25,5 +25,6 @@ namespace Metasound
 		TSharedPtr<FConcurrentInstanceCounterManager> OperatorInstanceCounterManager;
 
 		FDelegateHandle CsvEndFrameDelegateHandle;
+		FDelegateHandle PreAudioDeviceDestroyedHandle;
 	};
 }

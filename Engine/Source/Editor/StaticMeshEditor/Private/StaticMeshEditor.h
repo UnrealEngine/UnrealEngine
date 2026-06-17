@@ -71,6 +71,7 @@ private:
 	void InitEditorForStaticMesh(UStaticMesh* ObjectToEdit);
 
 	virtual void PostInitAssetEditor() override;
+	virtual void OnBuildViewportInteractions(UViewportInteractionsBehaviorSource* Source) override;
 
 public:
 	virtual void RegisterTabSpawners(const TSharedRef<class FTabManager>& TabManager) override;
@@ -130,6 +131,7 @@ public:
 
 	virtual bool IsPrimValid(const FPrimData& InPrimData) const override;
 	virtual bool HasSelectedPrims() const override;
+	virtual const TArray<FPrimData>& GetSelectedPrims() const override;
 	virtual void AddSelectedPrim(const FPrimData& InPrimData, bool bClearSelection) override;
 	virtual void RemoveSelectedPrim(const FPrimData& InPrimData) override;
 	virtual void RemoveInvalidPrims() override;
@@ -160,6 +162,8 @@ public:
 
 	virtual void RefreshTool() override;
 	virtual void RefreshViewport() override;
+	virtual bool IsShowSimpleCollisionChecked() const override;
+	virtual void ToggleShowSimpleCollision() override;
 	virtual void DoDecomp(uint32 InHullCount, int32 InMaxHullVerts, uint32 InHullPrecision) override;
 
 	virtual TSet< int32 >& GetSelectedEdges() override;

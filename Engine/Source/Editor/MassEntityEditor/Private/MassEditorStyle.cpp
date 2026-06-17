@@ -27,6 +27,7 @@ void FMassEntityEditorStyle::Initialize()
 	}
 
 	const FVector2f Icon8x8(8.0f, 8.0f);
+	const FVector2f Icon16x16(16.0f, 16.0f);
 
 	StyleSet = MakeShared<FSlateStyleSet>(GetStyleSetName());
 
@@ -103,6 +104,9 @@ void FMassEntityEditorStyle::Initialize()
 		.SetInactiveHoveredBrush(IMAGE_BRUSH("Common/Selection", Icon8x8, SelectionColor))
 		.SetSelectorFocusedBrush(IMAGE_BRUSH("Common/Selection", Icon8x8, SelectionColor))
 	);
+
+	// Class icons
+	StyleSet->Set("ClassIcon.MassEntityHandle", new IMAGE_BRUSH_SVG("Icons/AssetIcons/MassEntityHandle_16", Icon16x16));
 
 	FSlateStyleRegistry::RegisterSlateStyle(*StyleSet.Get());
 }

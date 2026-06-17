@@ -26,5 +26,5 @@ public:
 	virtual bool CanTreatPropertyAsOptional(FProperty* TestProperty) const override;
 	virtual void CustomizePinData(UEdGraphPin* Pin, FName SourcePropertyName, int32 ArrayIndex, FProperty* Property) const override;
 
-	void CreateCustomPins(UClass* TargetClass);
+	void CreateCustomPins(UStruct* TargetClass);
 };

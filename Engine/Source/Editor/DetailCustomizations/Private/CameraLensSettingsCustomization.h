@@ -49,6 +49,7 @@ protected:
 
 	void BuildPresetComboList();
 	
+	bool IsPresetEnabled() const;
 	void OnPresetChanged(TSharedPtr<FString> NewSelection, ESelectInfo::Type SelectInfo);
 	TSharedRef<SWidget> MakePresetComboWidget(TSharedPtr<FString> InItem);
 

@@ -4,58 +4,62 @@
 
 #include "Animation/AnimData/AttributeIdentifier.h"
 #include "CoreMinimal.h"
+#include "EditorUndoClient.h"
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/Views/SListView.h"
 
 #include "SAttributesList.generated.h"
 
 class UAbstractSkeletonSetBinding;
+class SInlineEditableTextBlock;
 
-namespace UE::UAF::Sets
+namespace UE::UAF::Editor
 {
 
-	class SAttributesList : public SCompoundWidget
+	class SAttributesList : public SCompoundWidget, public FSelfRegisteringEditorUndoClient
 	{
 	public:
 		SLATE_BEGIN_ARGS(SAttributesList) {}
-			SLATE_ARGUMENT(TWeakObjectPtr<UAbstractSkeletonSetBinding>, SetBinding)
-			SLATE_EVENT(FSimpleDelegate, OnListRefreshed)
 		SLATE_END_ARGS()
 
-		virtual void Construct(const FArguments& InArgs);
-
-		void RepopulateListData();
+		void Construct(const FArguments& InArgs, TWeakObjectPtr<UAbstractSkeletonSetBinding> SetBinding);
 
 		void SetSetBinding(TWeakObjectPtr<UAbstractSkeletonSetBinding> InSetBinding);
 
 	public:
-		struct FColumns
-		{
-			static FName SetId;
-			static FName AttributeId;
-		};
-
-		struct FMenus
-		{
-			static FName AddAttributeId;
-		};
-
 		struct FListItem
 		{
 			FListItem(const FName InSetName, const FAnimationAttributeIdentifier& InAttribute);
 
 			FAnimationAttributeIdentifier Attribute;
 			FName SetName;
+			TWeakPtr<SInlineEditableTextBlock> EditableTextBlock;
 		};
 
 		using FListItemPtr = TSharedPtr<FListItem>;
 
 	private:
-		TSharedRef<ITableRow> ListView_OnGenerateRow(FListItemPtr Item, const TSharedRef<STableViewBase>& OwnerTable);
-		
-		TSharedRef<SWidget> CreateAddAttributeWidget();
+		/** SCompoundWidget */
+		virtual void Tick(const FGeometry& AllocatedGeometry, const double InCurrentTime, const float InDeltaTime) override;
+
+		/** FSelfRegisteringEditorUndoClient interface */
+		virtual void PostUndo(bool bSuccess) override;
+		virtual void PostRedo(bool bSuccess) override;
+
+		void RepopulateListData();
 
 		void RegisterMenus();
+
+		void HandleAddNewAttribute();
+
+		// Called when the bindings inside the set binding asset we're editing have been modified
+		void HandleBindingsChanged();
+
+		TSharedRef<ITableRow> ListView_OnGenerateRow(FListItemPtr Item, const TSharedRef<STableViewBase>& OwnerTable);
+
+		TSharedPtr<SWidget> ListView_OnContextMenuOpening();
+		
+		TSharedRef<SWidget> CreateAddAttributeWidget();
 
 	private:
 		TArray<FListItemPtr> ListItems;
@@ -64,9 +68,9 @@ namespace UE::UAF::Sets
 
 		TWeakObjectPtr<UAbstractSkeletonSetBinding> SetBinding;
 
-		FSimpleDelegate OnListRefreshed;
+		FDelegateHandle OnBindingsChangedHandle;
 
-		bool bRepopulating = false;
+		bool bListDirty = false;
 	};
 
 }
@@ -77,5 +81,5 @@ class UAttributesListMenuContext : public UObject
 	GENERATED_BODY()
 	
 public:
-	TWeakPtr<UE::UAF::Sets::SAttributesList> SetBindingWidget;
+	TWeakPtr<UE::UAF::Editor::SAttributesList> SetBindingWidget;
 };

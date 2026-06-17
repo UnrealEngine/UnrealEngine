@@ -33,6 +33,7 @@ namespace UnrealBuildTool
 		/// <returns></returns>
 		private readonly HashSet<UnrealTargetPlatform> DeprecatedPlatforms = new();
 
+#pragma warning disable IDE0044 // Make field readonly - these private static fields are set by command-line parsing.
 		/// <summary>
 		/// Platforms to generate project files for
 		/// </summary>
@@ -64,20 +65,23 @@ namespace UnrealBuildTool
 		private JsonWriterStyle Minimize = JsonWriterStyle.Readable;
 
 		[CommandLine("-Query=", Description = "Outputs all the available configurations, platforms and targets to a file provided by the user.")]
-		private string Query = string.Empty;
+		private string Query = String.Empty;
 
 		[CommandLine("-TargetDescriptionFile=", Description = "")]
-		private string TargetDescriptionFile = string.Empty;
+		private string TargetDescriptionFile = String.Empty;
 
 		[CommandLine("-WorkspaceGeneratorVersion", Description = "Show version information and exit.")]
 		private bool ShowVersionInfo = false;
 
 		[CommandLine("-GenerateVsConfigOnly", Description = "Generate .vsconfig file with dependencies and exit")]
 		private bool GenerateVsConfigOnly = false;
+#pragma warning restore IDE0044
 
-		public VSWorkspaceProjectFileGenerator(FileReference? InOnlyGameProject,
+		public VSWorkspaceProjectFileGenerator(
+			FileReference? InOnlyGameProject,
+			CSharpProjectCache CSharpProjCache,
 			CommandLineArguments InArguments)
-			: base(InOnlyGameProject)
+			: base(InOnlyGameProject, CSharpProjCache)
 		{
 			Arguments = InArguments;
 			Arguments.ApplyTo(this);
@@ -105,7 +109,7 @@ namespace UnrealBuildTool
 
 		protected override bool WriteProjectFiles(PlatformProjectGeneratorCollection PlatformProjectGenerators, ILogger Logger)
 		{
-			var ProjectGenerationDescriptionData = ReadProjectGenerateDescriptionFilePath()?.Targets;
+			Dictionary<string, AvailableConfiguration>? ProjectGenerationDescriptionData = ReadProjectGenerateDescriptionFilePath()?.Targets;
 			using ProgressWriter Progress = new("Writing project files...", true, Logger);
 			List<ProjectFile> ProjectsToGenerate = new(GeneratedProjectFiles);
 			if (ProjectNames.Any())
@@ -136,7 +140,7 @@ namespace UnrealBuildTool
 
 			List<UnrealTargetConfiguration> Configurations = ConfigurationsToGenerate.ToList();
 			VCProjectFileFormat VCFormat = GetVCProjectFileFormat(Logger);
-			var wroteVCProjectFiles = false;
+			bool wroteVCProjectFiles = false;
 
 			for (int ProjectFileIndex = 0; ProjectFileIndex < ProjectsToGenerate.Count; ++ProjectFileIndex)
 			{
@@ -150,7 +154,7 @@ namespace UnrealBuildTool
 					return false;
 				}
 
-				foreach (var Target in CurrentProject.ProjectTargets.OfType<ProjectTarget>())
+				foreach (ProjectTarget Target in CurrentProject.ProjectTargets.OfType<ProjectTarget>())
 				{
 					if (!TargetTypes.Any() || (Target.TargetRules != null && TargetTypes.Contains(Target.TargetRules.Type)))
 					{
@@ -173,7 +177,7 @@ namespace UnrealBuildTool
 			return true;
 		}
 
-		private bool WriteAvailableConfigurations(PlatformProjectGeneratorCollection PlatformProjectGenerators, ILogger Logger)
+		private bool WriteAvailableConfigurations()
 		{
 			Dictionary<string, AvailableConfiguration> AvailableConfigurations = new Dictionary<string, AvailableConfiguration>();
 			HashSet<UnrealTargetPlatform> PlatformsToGenerate = new(SupportedPlatforms);
@@ -190,7 +194,7 @@ namespace UnrealBuildTool
 					return false;
 				}
 
-				CurrentProject.CollectAvailableConfigurations(AvailableConfigurations, FilteredPlatforms, new HashSet<UnrealTargetConfiguration>(SupportedConfigurations).ToList(), PlatformProjectGenerators, Minimize, Logger);
+				CurrentProject.CollectAvailableConfigurations(AvailableConfigurations, FilteredPlatforms, new HashSet<UnrealTargetConfiguration>(SupportedConfigurations).ToList());
 			}
 
 			FileReference OutputFile = FileReference.Combine(IntermediateProjectFilesPath, ProjectFilesFolder, Query);
@@ -276,9 +280,9 @@ namespace UnrealBuildTool
 				AddAllGameProjects(GameProjects);
 			}
 
-			if (!string.IsNullOrEmpty(Query))
+			if (!String.IsNullOrEmpty(Query))
 			{
-				return WriteAvailableConfigurations(PlatformProjectGenerators, Logger);
+				return WriteAvailableConfigurations();
 			}
 
 			WriteProjectFiles(PlatformProjectGenerators, Logger);
@@ -311,8 +315,8 @@ namespace UnrealBuildTool
 						ProjectPath = g.Select(i => i.ProjectPath).Distinct().Single(),
 						Configurations = g.Select(i => i.Configuration).Distinct().ToList(),
 						Platforms = g.Select(i => i.Platform).Distinct().ToList(),
-						Architectures = g.Select(i => i.Architecture).Where(i => !string.IsNullOrEmpty(i)).Distinct().ToList(),
-						ConfigurationsAndPlatforms = g.Select(i => string.Format("{0}-{1}{2}", i.Configuration, i.Platform, !string.IsNullOrEmpty(i.Architecture) ? "-" + i.Architecture : string.Empty)).Distinct().ToList(),
+						Architectures = g.Select(i => i.Architecture).Where(i => !String.IsNullOrEmpty(i)).Distinct().ToList(),
+						ConfigurationsAndPlatforms = g.Select(i => String.Format("{0}-{1}{2}", i.Configuration, i.Platform, !String.IsNullOrEmpty(i.Architecture) ? "-" + i.Architecture : String.Empty)).Distinct().ToList(),
 					}));
 
 				// The inner Targets object is needed for schema compatibility with the Query Mode API.
@@ -330,7 +334,7 @@ namespace UnrealBuildTool
 			}
 			catch (Exception Ex)
 			{
-				Logger.LogWarning("Exception while writing root project file: {0}", Ex.ToString());
+				Logger.LogWarning(Ex, "Failed to write root project file");
 				return false;
 			}
 
@@ -345,7 +349,7 @@ namespace UnrealBuildTool
 
 		private AvailableTargetsConfigurations? ReadProjectGenerateDescriptionFilePath()
 		{
-			if (string.IsNullOrEmpty(TargetDescriptionFile))
+			if (String.IsNullOrEmpty(TargetDescriptionFile))
 			{
 				return null;
 			}
@@ -366,7 +370,7 @@ namespace UnrealBuildTool
 			{ "NMakeReBuildCommandLine", "$(_UProjectNMakeReBuildCommandLine)" }
 		};
 
-		private readonly static HashSet<string> NodesAllowList = new HashSet<string>
+		private static readonly HashSet<string> NodesAllowList = new HashSet<string>
 		{
 			"CleanDependsOn",
 			"Configuration",
@@ -390,7 +394,7 @@ namespace UnrealBuildTool
 			"xml"
 		};
 
-		private readonly static HashSet<string> NodesBlockedList = new HashSet<string>
+		private static readonly HashSet<string> NodesBlockedList = new HashSet<string>
 		{
 			"AdditionalOptions",
 			"ClCompile",
@@ -417,7 +421,7 @@ namespace UnrealBuildTool
 			new Regex("ProjectForcedIncludeFiles*")
 		};
 
-		private VCProjectFileFormat GetVCProjectFileFormat(ILogger Logger)
+		private static VCProjectFileFormat GetVCProjectFileFormat(ILogger Logger)
 		{
 			// Enumerate all the valid installations. This list is already sorted by preference.
 			List<VisualStudioInstallation> Installations = MicrosoftPlatformSDK.FindVisualStudioInstallations(Logger).Where(x => WindowsPlatform.HasCompiler(x.Compiler, UnrealArch.X64, Logger)).ToList();
@@ -441,7 +445,7 @@ namespace UnrealBuildTool
 			return Format;
 		}
 
-		private bool IncludePlatform(AvailableConfiguration? AvailableConfiguration, UnrealTargetPlatform Platform, IList<UnrealTargetPlatform> FilteredPlatforms)
+		private static bool IncludePlatform(AvailableConfiguration? AvailableConfiguration, UnrealTargetPlatform Platform, IList<UnrealTargetPlatform> FilteredPlatforms)
 		{
 			if (AvailableConfiguration == null || AvailableConfiguration.Platforms.Contains(Platform.ToString()))
 			{
@@ -452,7 +456,7 @@ namespace UnrealBuildTool
 			return false;
 		}
 
-		private bool IncludeConfiguration(AvailableConfiguration? AvailableConfiguration, UnrealTargetConfiguration Configuration, IList<UnrealTargetConfiguration> FilteredConfigurations)
+		private static bool IncludeConfiguration(AvailableConfiguration? AvailableConfiguration, UnrealTargetConfiguration Configuration, IList<UnrealTargetConfiguration> FilteredConfigurations)
 		{
 			if (AvailableConfiguration == null || AvailableConfiguration.Configurations.Contains(Configuration.ToString()))
 			{
@@ -463,7 +467,7 @@ namespace UnrealBuildTool
 			return false;
 		}
 
-		private bool WriteVCProjectFileForTarget(
+		private static bool WriteVCProjectFileForTarget(
 			DirectoryReference RootPath,
 			ProjectTarget Target,
 			VCProjectFileFormat Format,
@@ -512,12 +516,12 @@ namespace UnrealBuildTool
 					FilteredPlatforms = new List<UnrealTargetPlatform>();
 					FilteredConfigurations = new List<UnrealTargetConfiguration>();
 
-					foreach (var Platform in Platforms)
+					foreach (UnrealTargetPlatform Platform in Platforms)
 					{
 						IncludePlatform(AvailableConfiguration, Platform, FilteredPlatforms);
 					}
 
-					foreach (var Configuration in Configurations)
+					foreach (UnrealTargetConfiguration Configuration in Configurations)
 					{
 						IncludeConfiguration(AvailableConfiguration, Configuration, FilteredConfigurations);
 					}
@@ -528,10 +532,10 @@ namespace UnrealBuildTool
 					return true;
 				}
 
-				var Settings = new VCProjectFileSettings();
+				VCProjectFileSettings Settings = new();
 				Settings.MaxSharedIncludePaths = 0;
 
-				var VCProject = new VCProjectFile(Output, RootPath, Format, false, true, null, Settings);
+				VCProjectFile VCProject = new(Output, RootPath, Format, false, true, null, Settings, true);
 				VCProject.ProjectTargets.Add(Target);
 				if (VCProject.WriteProjectFile(FilteredPlatforms, FilteredConfigurations, PlatformProjectGenerators, Logger))
 				{
@@ -546,7 +550,7 @@ namespace UnrealBuildTool
 					while (Nodes.Count != 0)
 					{
 						XmlNode Node = Nodes.Dequeue();
-						using (var NodeList = Node.ChildNodes)
+						using (XmlNodeList NodeList = Node.ChildNodes)
 						{
 							if (NodeList != null)
 							{
@@ -566,7 +570,7 @@ namespace UnrealBuildTool
 										}
 										else
 										{
-											foreach (var RegEx in BlockedNodesListRegEx)
+											foreach (Regex RegEx in BlockedNodesListRegEx)
 											{
 												if (RegEx.Match(ChildNode.Name).Success)
 												{
@@ -581,7 +585,7 @@ namespace UnrealBuildTool
 									}
 									else
 									{
-										if (NodesToUpdate.TryGetValue(Node.Name, out string? NewNodeValue) && !string.IsNullOrEmpty(NewNodeValue))
+										if (NodesToUpdate.TryGetValue(Node.Name, out string? NewNodeValue) && !String.IsNullOrEmpty(NewNodeValue))
 										{
 											Node.InnerText = NewNodeValue;
 										}
@@ -590,7 +594,7 @@ namespace UnrealBuildTool
 							}
 						}
 
-						foreach (var ChildNode in RemovedChildNodes)
+						foreach (XmlNode ChildNode in RemovedChildNodes)
 						{
 							Node.RemoveChild(ChildNode);
 						}
@@ -610,9 +614,9 @@ namespace UnrealBuildTool
 					throw new BuildException("Failed to create workspace project file {0}", Output.FullName);
 				}
 			}
-			catch (Exception)
+			catch (Exception Ex)
 			{
-				Logger.LogWarning("Failed to create workspace project files. Disabling Visual Studio workspace MSBuild integration for target {0}.", Target.Name);
+				Logger.LogWarning(Ex, "Failed to create workspace project files. Disabling Visual Studio workspace MSBuild integration for target {TargetName}.", Target.Name);
 				if (File.Exists(Output.FullName))
 				{
 					File.Delete(Output.FullName);
@@ -691,7 +695,7 @@ namespace UnrealBuildTool
 					{
 						if (SupportedPlatforms.Contains(UnrealTargetPlatform.Win64))
 						{
-							VCCommonTargetFileContent.AppendLine("    <DefaultSystemIncludePaths>{0}</DefaultSystemIncludePaths>", VCToolChain.GetVCIncludePaths(UnrealTargetPlatform.Win64, VCProjectFileGenerator.GetCompilerForIntellisense(Format), null, null, Logger));
+							VCCommonTargetFileContent.AppendLine("    <DefaultSystemIncludePaths>{0}</DefaultSystemIncludePaths>", VCToolChain.GetVCIncludePaths(UnrealTargetPlatform.Win64, VCProjectFileGenerator.GetCompilerForIntellisense(Format), WindowsCompiler.Default, null, null, Logger));
 						}
 					}
 					else
@@ -712,13 +716,13 @@ namespace UnrealBuildTool
 
 				Utils.WriteFileIfChanged(Output, VCCommonTargetFileContent.ToString(), Logger);
 			}
-			catch (Exception)
+			catch (Exception Ex)
 			{
-				Logger.LogWarning("Failed to create workspace project file {0}.", Output.FullName);
+				Logger.LogWarning(Ex, "Failed to create workspace project file {ProjectFilePath}.", Output.FullName);
 			}
 		}
 
-		private bool WriteVsConfigFile(ILogger Logger, DirectoryReference primaryProjectPath)
+		private static bool WriteVsConfigFile(ILogger Logger, DirectoryReference primaryProjectPath)
 		{
 			StringBuilder VsConfigFileContent = new StringBuilder();
 

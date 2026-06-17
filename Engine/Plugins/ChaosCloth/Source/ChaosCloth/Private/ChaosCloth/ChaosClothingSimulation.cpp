@@ -72,6 +72,8 @@ FAutoConsoleVariableRef CVarClothUseLegacyEvolution(TEXT("p.ChaosCloth.UseLegacy
 #if CHAOS_DEBUG_DRAW
 namespace ClothingSimulationCVar
 {
+	TAutoConsoleVariable<int32> DebugDrawSingleVertex       (TEXT("p.ChaosCloth.DebugDrawSingleVertex"        ), -1,    TEXT("Filter Chaos Cloth debug draw to a single vertex. Default = -1 is no filtering."), ECVF_Cheat);
+	TAutoConsoleVariable<FString> DebugDrawFilterSet        (TEXT("p.ChaosCloth.DebugDrawFilterSet"           ), "",    TEXT("Filter Chaos Cloth debug draw to a named sim vertex set. Default ='' is no filtering."), ECVF_Cheat);
 	TAutoConsoleVariable<bool> DebugDrawLocalSpace          (TEXT("p.ChaosCloth.DebugDrawLocalSpace"          ), false, TEXT("Whether to debug draw the Chaos Cloth local space"), ECVF_Cheat);
 	TAutoConsoleVariable<bool> DebugDrawBounds              (TEXT("p.ChaosCloth.DebugDrawBounds"              ), false, TEXT("Whether to debug draw the Chaos Cloth bounds"), ECVF_Cheat);
 	TAutoConsoleVariable<bool> DebugDrawGravity             (TEXT("p.ChaosCloth.DebugDrawGravity"             ), false, TEXT("Whether to debug draw the Chaos Cloth gravity acceleration vector"), ECVF_Cheat);
@@ -96,11 +98,15 @@ namespace ClothingSimulationCVar
 	TAutoConsoleVariable<bool> DebugDrawWindVelocity        (TEXT("p.ChaosCloth.DebugDrawWindVelocity"        ), false, TEXT("Whether to debug draw the Chaos Cloth wind velocity"), ECVF_Cheat);
 	TAutoConsoleVariable<bool> DebugDrawSelfCollision       (TEXT("p.ChaosCloth.DebugDrawSelfCollision"       ), false, TEXT("Whether to debug draw the Chaos Cloth self collision information"), ECVF_Cheat);
 	TAutoConsoleVariable<bool> DebugDrawSelfIntersection    (TEXT("p.ChaosCloth.DebugDrawSelfIntersection"    ), false, TEXT("Whether to debug draw the Chaos Cloth self intersection information"), ECVF_Cheat);
+	TAutoConsoleVariable<bool> DebugDrawSelfCollisionThickness(TEXT("p.ChaosCloth.DebugDrawSelfCollisionThickness"), false, TEXT("Whether to debug draw the Chaos Cloth self collision thickness"), ECVF_Cheat);
+	TAutoConsoleVariable<bool> DebugDrawClothCollisionThickness(TEXT("p.ChaosCloth.DebugDrawClothCollisionThickness"), false, TEXT("Whether to debug draw the Chaos Cloth cloth collision thickness"), ECVF_Cheat);
+	TAutoConsoleVariable<bool> DebugDrawInnerCollisionThickness(TEXT("p.ChaosCloth.DebugDrawInnerCollisionThickness"), false, TEXT("Whether to debug draw the Chaos Cloth inner collision thickness"), ECVF_Cheat);
 	TAutoConsoleVariable<bool> DebugDrawParticleIndices     (TEXT("p.ChaosCloth.DebugDrawParticleIndices"     ), false, TEXT("Whether to debug draw the Chaos Cloth particle indices"), ECVF_Cheat);
 	TAutoConsoleVariable<bool> DebugDrawElementIndices      (TEXT("p.ChaosCloth.DebugDrawElementIndices"      ), false, TEXT("Whether to debug draw the Chaos Cloth element indices"), ECVF_Cheat);
 	TAutoConsoleVariable<bool> DebugDrawClothClothConstraints    (TEXT("p.ChaosCloth.DebugDrawClothClothConstraints"    ), false, TEXT("Whether to debug draw the Chaos Cloth-Cloth constraints"), ECVF_Cheat);
 	TAutoConsoleVariable<bool> DebugDrawTeleportReset(TEXT("p.ChaosCloth.DebugDrawTeleportReset"), false, TEXT("Whether to debug draw the Chaos Cloth teleport/reset status"), ECVF_Cheat);
 	TAutoConsoleVariable<bool> DebugDrawExtremlyDeformedEdges(TEXT("p.ChaosCloth.DebugDrawExtremlyDeformedEdges"), false, TEXT("Whether to debug draw edges that are deformed beyond EdgeDeformationThreshold"), ECVF_Cheat);
+	TAutoConsoleVariable<bool> DebugDrawVelocityScale(TEXT("p.ChaosCloth.DebugDrawVelocityScale"), false, TEXT("Whether to debug draw the Chaos Cloth velocity scale"), ECVF_Cheat);
 }
 #endif  // #if CHAOS_DEBUG_DRAW
 
@@ -152,10 +158,10 @@ namespace ClothingSimulationConsole
 				return;
 			}
 
-			UE_LOG(LogChaosCloth, Display, TEXT("Invalid arguments."));
-			UE_LOG(LogChaosCloth, Display, TEXT("Usage:"));
-			UE_LOG(LogChaosCloth, Display, TEXT("  p.ChaosCloth.Ispc [0|1]|[true|false]|[on|off]"));
-			UE_LOG(LogChaosCloth, Display, TEXT("Example: p.Chaos.Ispc on"));
+			UE_LOGF(LogChaosCloth, Display, "Invalid arguments.");
+			UE_LOGF(LogChaosCloth, Display, "Usage:");
+			UE_LOGF(LogChaosCloth, Display, "  p.ChaosCloth.Ispc [0|1]|[true|false]|[on|off]");
+			UE_LOGF(LogChaosCloth, Display, "Example: p.Chaos.Ispc on");
 		}),
 		ECVF_Cheat);
 #endif // #if INTEL_ISPC
@@ -216,28 +222,28 @@ namespace ClothingSimulationConsole
 			case 1:
 				if (Args[0].Compare(TEXT("Pause"), ESearchCase::IgnoreCase) == 0)
 				{
-					UE_CLOG(bIsPaused, LogChaosCloth, Warning, TEXT("Cloth simulations are already paused!"));
-					UE_CLOG(!bIsPaused, LogChaosCloth, Display, TEXT("Cloth simulations are now pausing..."));
+					UE_CLOGF(bIsPaused, LogChaosCloth, Warning, "Cloth simulations are already paused!");
+					UE_CLOGF(!bIsPaused, LogChaosCloth, Display, "Cloth simulations are now pausing...");
 					bIsPaused = true;
 				}
 				else if (Args[0].Compare(TEXT("Step"), ESearchCase::IgnoreCase) == 0)
 				{
 					if (bIsPaused)
 					{
-						UE_LOG(LogChaosCloth, Display, TEXT("Cloth simulations are now stepping..."));
+						UE_LOGF(LogChaosCloth, Display, "Cloth simulations are now stepping...");
 						++StepCount;
 					}
 					else
 					{
-						UE_LOG(LogChaosCloth, Warning, TEXT("The Cloth simulations aren't paused yet!"));
-						UE_LOG(LogChaosCloth, Display, TEXT("Cloth simulations are now pausing..."));
+						UE_LOGF(LogChaosCloth, Warning, "The Cloth simulations aren't paused yet!");
+						UE_LOGF(LogChaosCloth, Display, "Cloth simulations are now pausing...");
 						bIsPaused = true;
 					}
 				}
 				else if (Args[0].Compare(TEXT("Resume"), ESearchCase::IgnoreCase) == 0)
 				{
-					UE_CLOG(!bIsPaused, LogChaosCloth, Warning, TEXT("Cloth simulations haven't been paused yet!"));
-					UE_CLOG(bIsPaused, LogChaosCloth, Display, TEXT("Cloth simulations are now resuming..."));
+					UE_CLOGF(!bIsPaused, LogChaosCloth, Warning, "Cloth simulations haven't been paused yet!");
+					UE_CLOGF(bIsPaused, LogChaosCloth, Display, "Cloth simulations are now resuming...");
 					bIsPaused = false;
 				}
 				else
@@ -246,14 +252,14 @@ namespace ClothingSimulationConsole
 				}
 				return;
 			}
-			UE_LOG(LogChaosCloth, Display, TEXT("Invalid arguments."));
-			UE_LOG(LogChaosCloth, Display, TEXT("Usage:"));
-			UE_LOG(LogChaosCloth, Display, TEXT("  p.ChaosCloth.DebugStep [Pause|Step|Resume]"));
+			UE_LOGF(LogChaosCloth, Display, "Invalid arguments.");
+			UE_LOGF(LogChaosCloth, Display, "Usage:");
+			UE_LOGF(LogChaosCloth, Display, "  p.ChaosCloth.DebugStep [Pause|Step|Resume]");
 		}
 
 		void Reset()
 		{
-			UE_LOG(LogChaosCloth, Display, TEXT("All cloth simulations have now been asked to reset."));
+			UE_LOGF(LogChaosCloth, Display, "All cloth simulations have now been asked to reset.");
 			++ResetCount;
 		}
 
@@ -377,7 +383,7 @@ void FClothingSimulation::CreateActor(USkeletalMeshComponent* InOwnerComponent, 
 	const UChaosClothConfig* const ClothConfig = Asset->GetClothConfig<UChaosClothConfig>();
 	if (!ClothConfig)
 	{
-		UE_LOG(LogChaosCloth, Warning, TEXT("Missing Chaos config Cloth LOD asset to %s in sim slot %d"), InOwnerComponent->GetOwner() ? *InOwnerComponent->GetOwner()->GetName() : TEXT("None"), InSimDataIndex);
+		UE_LOGF(LogChaosCloth, Warning, "Missing Chaos config Cloth LOD asset to %ls in sim slot %d", InOwnerComponent->GetOwner() ? *InOwnerComponent->GetOwner()->GetName() : TEXT("None"), InSimDataIndex);
 		return;
 	}
 
@@ -413,7 +419,7 @@ void FClothingSimulation::CreateActor(USkeletalMeshComponent* InOwnerComponent, 
 	// Update stats
 	UpdateStats(Cloths[ClothIndex].Get());
 
-	UE_LOG(LogChaosCloth, Verbose, TEXT("Added Cloth asset to %s in sim slot %d"), InOwnerComponent->GetOwner() ? *InOwnerComponent->GetOwner()->GetName() : TEXT("None"), InSimDataIndex);
+	UE_LOGF(LogChaosCloth, Verbose, "Added Cloth asset to %ls in sim slot %d", InOwnerComponent->GetOwner() ? *InOwnerComponent->GetOwner()->GetName() : TEXT("None"), InSimDataIndex);
 }
 
 void FClothingSimulation::EndCreateActor()
@@ -645,30 +651,39 @@ void FClothingSimulation::Simulate_AnyThread(const IClothingSimulationContext* I
 
 	// Debug draw
 #if CHAOS_DEBUG_DRAW
-	if (ClothingSimulationCVar::DebugDrawLocalSpace          .GetValueOnAnyThread()) { DebugDrawLocalSpace          (); }
-	if (ClothingSimulationCVar::DebugDrawBounds              .GetValueOnAnyThread()) { DebugDrawBounds              (); }
-	if (ClothingSimulationCVar::DebugDrawGravity             .GetValueOnAnyThread()) { DebugDrawGravity             (); }
-	if (ClothingSimulationCVar::DebugDrawPhysMeshWired       .GetValueOnAnyThread()) { DebugDrawPhysMeshWired       (); }
-	if (ClothingSimulationCVar::DebugDrawAnimMeshWired       .GetValueOnAnyThread()) { DebugDrawAnimMeshWired       (); }
-	if (ClothingSimulationCVar::DebugDrawPointVelocities     .GetValueOnAnyThread()) { DebugDrawPointVelocities     (); }
-	if (ClothingSimulationCVar::DebugDrawAnimNormals         .GetValueOnAnyThread()) { DebugDrawAnimNormals         (); }
-	if (ClothingSimulationCVar::DebugDrawAnimVelocities      .GetValueOnAnyThread()) { DebugDrawAnimVelocities      (); }
-	if (ClothingSimulationCVar::DebugDrawPointNormals        .GetValueOnAnyThread()) { DebugDrawPointNormals        (); }
-	if (ClothingSimulationCVar::DebugDrawCollision           .GetValueOnAnyThread()) { DebugDrawCollision           (); }
-	if (ClothingSimulationCVar::DebugDrawBackstops           .GetValueOnAnyThread()) { DebugDrawBackstops           (); }
-	if (ClothingSimulationCVar::DebugDrawBackstopDistances   .GetValueOnAnyThread()) { DebugDrawBackstopDistances   (); }
-	if (ClothingSimulationCVar::DebugDrawMaxDistances        .GetValueOnAnyThread()) { DebugDrawMaxDistances        (); }
-	if (ClothingSimulationCVar::DebugDrawMaxDistanceValues   .GetValueOnAnyThread()) { DebugDrawMaxDistanceValues   (); }
-	if (ClothingSimulationCVar::DebugDrawAnimDrive           .GetValueOnAnyThread()) { DebugDrawAnimDrive           (); }
-	if (ClothingSimulationCVar::DebugDrawEdgeConstraint      .GetValueOnAnyThread()) { DebugDrawEdgeConstraint      (); }
-	if (ClothingSimulationCVar::DebugDrawBendingConstraint   .GetValueOnAnyThread()) { DebugDrawBendingConstraint   (); }
-	if (ClothingSimulationCVar::DebugDrawLongRangeConstraint .GetValueOnAnyThread()) { DebugDrawLongRangeConstraint (); }
-	if (ClothingSimulationCVar::DebugDrawWindForces          .GetValueOnAnyThread()) { DebugDrawWindAndPressureForces(); }
-	if (ClothingSimulationCVar::DebugDrawWindVelocity        .GetValueOnAnyThread()) { DebugDrawWindVelocity        (); }
-	if (ClothingSimulationCVar::DebugDrawSelfCollision       .GetValueOnAnyThread()) { DebugDrawSelfCollision       (); }
-	if (ClothingSimulationCVar::DebugDrawSelfIntersection    .GetValueOnAnyThread()) { DebugDrawSelfIntersection    (); }
-	if (ClothingSimulationCVar::DebugDrawTeleportReset       .GetValueOnAnyThread()) { DebugDrawTeleportReset       (); }
-	if (ClothingSimulationCVar::DebugDrawExtremlyDeformedEdges.GetValueOnAnyThread()) { DebugDrawExtremlyDeformedEdges(); }
+	FClothVisualizationNoGC::FDrawContext DrawContext;
+	DrawContext.Filter.SingleVertex = ClothingSimulationCVar::DebugDrawSingleVertex.GetValueOnAnyThread();
+	DrawContext.Filter.VertexSet = ClothingSimulationCVar::DebugDrawFilterSet.GetValueOnAnyThread();
+	FClothVisualizationNoGC::FDrawTextsContext DrawTextsContext;
+	DrawTextsContext.Filter = DrawContext.Filter;
+	
+	if (ClothingSimulationCVar::DebugDrawLocalSpace          .GetValueOnAnyThread()) { Visualization.DrawLocalSpace          (DrawContext); }
+	if (ClothingSimulationCVar::DebugDrawBounds              .GetValueOnAnyThread()) { Visualization.DrawBounds              (DrawContext); }
+	if (ClothingSimulationCVar::DebugDrawGravity             .GetValueOnAnyThread()) { Visualization.DrawGravity             (DrawContext); }
+	if (ClothingSimulationCVar::DebugDrawPhysMeshWired       .GetValueOnAnyThread()) { Visualization.DrawPhysMeshWired       (DrawContext); }
+	if (ClothingSimulationCVar::DebugDrawAnimMeshWired       .GetValueOnAnyThread()) { Visualization.DrawAnimMeshWired       (DrawContext); }
+	if (ClothingSimulationCVar::DebugDrawPointVelocities     .GetValueOnAnyThread()) { Visualization.DrawPointVelocities     (DrawContext); }
+	if (ClothingSimulationCVar::DebugDrawAnimNormals         .GetValueOnAnyThread()) { Visualization.DrawAnimNormals         (DrawContext); }
+	if (ClothingSimulationCVar::DebugDrawAnimVelocities      .GetValueOnAnyThread()) { Visualization.DrawAnimVelocities      (DrawContext); }
+	if (ClothingSimulationCVar::DebugDrawPointNormals        .GetValueOnAnyThread()) { Visualization.DrawPointNormals        (DrawContext); }
+	if (ClothingSimulationCVar::DebugDrawCollision           .GetValueOnAnyThread()) { Visualization.DrawCollision           (DrawContext); }
+	if (ClothingSimulationCVar::DebugDrawBackstops           .GetValueOnAnyThread()) { Visualization.DrawBackstops           (DrawContext); }
+	if (ClothingSimulationCVar::DebugDrawBackstopDistances   .GetValueOnAnyThread()) { Visualization.DrawBackstopDistances   (DrawContext); }
+	if (ClothingSimulationCVar::DebugDrawMaxDistances        .GetValueOnAnyThread()) { Visualization.DrawMaxDistances        (DrawContext); }
+	if (ClothingSimulationCVar::DebugDrawMaxDistanceValues   .GetValueOnAnyThread()) { Visualization.DrawMaxDistanceValues   (DrawTextsContext); }
+	if (ClothingSimulationCVar::DebugDrawAnimDrive           .GetValueOnAnyThread()) { Visualization.DrawAnimDrive           (DrawContext); }
+	if (ClothingSimulationCVar::DebugDrawEdgeConstraint      .GetValueOnAnyThread()) { Visualization.DrawEdgeConstraint      (DrawContext); }
+	if (ClothingSimulationCVar::DebugDrawBendingConstraint   .GetValueOnAnyThread()) { Visualization.DrawBendingConstraint   (DrawContext); }
+	if (ClothingSimulationCVar::DebugDrawLongRangeConstraint .GetValueOnAnyThread()) { Visualization.DrawLongRangeConstraint (DrawContext); }
+	if (ClothingSimulationCVar::DebugDrawWindForces          .GetValueOnAnyThread()) { Visualization.DrawWindAndPressureForces(DrawContext); }
+	if (ClothingSimulationCVar::DebugDrawWindVelocity        .GetValueOnAnyThread()) { Visualization.DrawWindVelocity        (DrawContext); }
+	if (ClothingSimulationCVar::DebugDrawSelfCollision       .GetValueOnAnyThread()) { Visualization.DrawSelfCollision       (DrawContext); }
+	if (ClothingSimulationCVar::DebugDrawSelfIntersection    .GetValueOnAnyThread()) { Visualization.DrawSelfIntersection    (DrawContext); }
+	if (ClothingSimulationCVar::DebugDrawParticleIndices     .GetValueOnAnyThread()) { Visualization.DrawParticleIndices     (DrawTextsContext); }
+	if (ClothingSimulationCVar::DebugDrawElementIndices      .GetValueOnAnyThread()) { Visualization.DrawElementIndices      (DrawTextsContext); }
+	if (ClothingSimulationCVar::DebugDrawTeleportReset       .GetValueOnAnyThread()) { Visualization.DrawTeleportReset       (DrawContext); }
+	if (ClothingSimulationCVar::DebugDrawExtremlyDeformedEdges.GetValueOnAnyThread()) { Visualization.DrawExtremlyDeformedEdges(DrawContext); }
+	if (ClothingSimulationCVar::DebugDrawVelocityScale       .GetValueOnAnyThread()) { Visualization.DrawVelocityScale       (DrawContext); }
 #endif  // #if CHAOS_DEBUG_DRAW
 }
 
@@ -720,7 +735,7 @@ void FClothingSimulation::AppendSimulationData(
 		const int32 ReferenceBoneIndex = InOverrideComponent ? InOwnerComponent->GetLeaderBoneMap()[Cloth->GetReferenceBoneIndex()] : Cloth->GetReferenceBoneIndex();
 		if (!ComponentSpaceTransforms.IsValidIndex(ReferenceBoneIndex))
 		{
-			UE_CLOG(!bHasInvalidReferenceBoneTransforms, LogSkeletalMesh, Warning, TEXT("Failed to write back clothing simulation data for component %s as bone transforms are invalid."), *InOwnerComponent->GetName());
+			UE_CLOGF(!bHasInvalidReferenceBoneTransforms, LogSkeletalMesh, Warning, "Failed to write back clothing simulation data for component %ls as bone transforms are invalid.", *InOwnerComponent->GetName());
 			bHasInvalidReferenceBoneTransforms = true;
 			return;
 		}
@@ -822,33 +837,6 @@ void FClothingSimulation::ClearExternalCollisions()
 	ExternalCollisionData.Reset();
 }
 
-void FClothingSimulation::GetCollisions(FClothCollisionData& OutCollisions, bool bIncludeExternal) const
-{
-	// This code only gathers old apex collisions that don't appear in the physics mesh
-	// It is also never called with bIncludeExternal = true 
-	// but the collisions are then added untransformed and added as external
-	// This function is bound to be deprecated at some point
-
-	OutCollisions.Reset();
-
-	// Add internal asset collisions
-	for (const TUniquePtr<FClothingSimulationCloth>& Cloth : Cloths)
-	{
-		for (const FClothingSimulationCollider* const Collider : Cloth->GetColliders())
-		{
-			OutCollisions.Append(Collider->GetCollisionData(Solver.Get(), Cloth.Get()));
-		}
-	}
-
-	// Add external asset collisions
-	if (bIncludeExternal)
-	{
-		OutCollisions.Append(ExternalCollisionData);
-	}
-
-	UE_LOG(LogChaosCloth, VeryVerbose, TEXT("GetCollisions returned collisions: %d spheres, %d capsules, %d convexes, %d boxes."), OutCollisions.Spheres.Num() - 2 * OutCollisions.SphereConnections.Num(), OutCollisions.SphereConnections.Num(), OutCollisions.Convexes.Num(), OutCollisions.Boxes.Num());
-}
-
 void FClothingSimulation::RefreshClothConfig(const IClothingSimulationContext* InContext)
 {
 	UpdateSimulationFromSharedSimConfig();
@@ -895,7 +883,7 @@ void FClothingSimulation::RefreshClothConfig(const IClothingSimulationContext* I
 		// Update stats
 		UpdateStats(Cloth.Get());
 	}
-	UE_LOG(LogChaosCloth, VeryVerbose, TEXT("RefreshClothConfig, all constraints and self-collisions have been updated for all clothing assets and LODs."));
+	UE_LOGF(LogChaosCloth, VeryVerbose, "RefreshClothConfig, all constraints and self-collisions have been updated for all clothing assets and LODs.");
 }
 
 void FClothingSimulation::RefreshPhysicsAsset()
@@ -903,7 +891,7 @@ void FClothingSimulation::RefreshPhysicsAsset()
 	// A collider update cannot be re-triggered for now, refresh all cloths from the solver instead
 	Solver->RefreshCloths();
 
-	UE_LOG(LogChaosCloth, VeryVerbose, TEXT("RefreshPhysicsAsset, all collisions have been re-added for all clothing assets"));
+	UE_LOGF(LogChaosCloth, VeryVerbose, "RefreshPhysicsAsset, all collisions have been re-added for all clothing assets");
 }
 
 void FClothingSimulation::SetGravityOverride(const FVector& InGravityOverride)

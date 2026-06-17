@@ -153,12 +153,45 @@ bool FDisplayClusterRenderFrameSettings::ShouldUseHoldout() const
 	return false;
 }
 
+bool FDisplayClusterRenderFrameSettings::IsICVFXEnabled() const
+{
+	// MoviePipeline instances can't use ICVFX yet.
+	switch (RenderMode)
+	{
+	case EDisplayClusterRenderFrameMode::MRG_Mono:
+	case EDisplayClusterRenderFrameMode::MRG_Stereo:
+	case EDisplayClusterRenderFrameMode::MRQ_Mono:
+	case EDisplayClusterRenderFrameMode::MRQ_Stereo:
+		return false;
+	}
+
+	return true;
+}
+
 bool FDisplayClusterRenderFrameSettings::IsPreviewRendering() const
 {
 	if (RenderMode == EDisplayClusterRenderFrameMode::PreviewInScene
 		|| RenderMode == EDisplayClusterRenderFrameMode::PreviewProxyHitInScene)
 	{
 		return PreviewSettings.bPreviewEnable;
+	}
+
+	return false;
+}
+
+/** Returns true if this DCRA is using cluster rendering. */
+bool FDisplayClusterRenderFrameSettings::IsClusterRendering() const
+{
+	switch (RenderMode)
+	{
+	case EDisplayClusterRenderFrameMode::Mono:
+	case EDisplayClusterRenderFrameMode::Stereo:
+	case EDisplayClusterRenderFrameMode::SideBySide:
+	case EDisplayClusterRenderFrameMode::TopBottom:
+		return true;
+
+	default:
+		break;
 	}
 
 	return false;
@@ -201,11 +234,20 @@ int32 FDisplayClusterRenderFrameSettings::GetViewPerViewportAmount() const
 {
 	switch (RenderMode)
 	{
+	// Quadbuffer stereo
 	case EDisplayClusterRenderFrameMode::Stereo:
+		return 2;
+
+	// Render stereo on monoscopic display
 	case EDisplayClusterRenderFrameMode::SideBySide:
 	case EDisplayClusterRenderFrameMode::TopBottom:
 	case EDisplayClusterRenderFrameMode::PIE_SideBySide:
 	case EDisplayClusterRenderFrameMode::PIE_TopBottom:
+		return 2;
+
+	// MRQ/MRG stereo
+	case EDisplayClusterRenderFrameMode::MRQ_Stereo:
+	case EDisplayClusterRenderFrameMode::MRG_Stereo:
 		return 2;
 
 	default:

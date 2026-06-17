@@ -8,7 +8,6 @@
 #include "Channels/MovieSceneFloatChannel.h"
 #include "EntitySystem/IMovieSceneEntityProvider.h"
 #include "StructUtils/InstancedStruct.h"
-#include "MovieSceneMixedAnimationTarget.h"
 #include "MovieSceneAnimationMixerTrack.h"
 #include "Animation/AnimationAsset.h"
 #include "EvaluationVM/EvaluationTask.h"
@@ -43,6 +42,9 @@ struct FMovieSceneStitchAnimComponentData
 
 	UPROPERTY()
 	bool bAuthoritativeRootMotion = true;
+	
+	UPROPERTY()
+	FName OverridePoseHistoryTag;
 
 	double MapTimeToSectionSeconds(FFrameTime InPosition, FFrameRate InFrameRate) const;
 };
@@ -107,7 +109,7 @@ UCLASS( MinimalAPI, DisplayName="Animation Stitch")
 class UMovieSceneStitchAnimSection
 	: public UMovieSceneSection
 	, public IMovieSceneEntityProvider
-	, public IMovieSceneAnimationSectionInterface
+	, public IMovieSceneAnimationMixerItemInterface
 {
 	GENERATED_BODY()
 
@@ -128,12 +130,6 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Stitch")
 	FTransform TargetTransform;
 
-	UPROPERTY(EditAnywhere, Category = "Mixed Animation")
-	TInstancedStruct<FMovieSceneMixedAnimationTarget> MixedAnimationTarget;
-
-	UPROPERTY(EditAnywhere, Category = "Mixed Animation")
-	int32 MixedAnimationPriority = 0;
-
 	/** The weight curve for this animation section */
 	UPROPERTY()
 	FMovieSceneFloatChannel Weight;
@@ -144,16 +140,17 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Stitch")
 	bool bAuthoritativeRootMotion = true;
 
+	// When using animation blueprints, can be used to search for a specific pose history node by tag.
+	// This allow you to have a pose history node pre-sequencer for blending into sequences,
+	// but still capture a separate pose history afterwards for blending out.
+	UPROPERTY(EditAnywhere, category = "Stitch")
+	FName OverridePoseHistoryTag;
+
 	//~ UMovieSceneSection interface
 	virtual EMovieSceneChannelProxyType CacheChannelProxy() override;
 	virtual UObject* GetSourceObject() const override;
 
-	virtual int32 GetRowSortOrder() const override
-	{
-		return 0;
-	}
-
-	virtual FColor GetMixerSectionTint() const override
+	virtual FColor GetMixerItemTint() const override
 	{
 		return MixerTintOverride;
 	}

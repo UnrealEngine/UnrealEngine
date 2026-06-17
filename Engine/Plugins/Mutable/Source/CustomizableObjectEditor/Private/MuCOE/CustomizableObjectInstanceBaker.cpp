@@ -23,28 +23,28 @@ void UCustomizableObjectInstanceBaker::BakeInstance(UCustomizableObjectInstance*
 
 	if (Configuration.OutputPath.IsEmpty())
 	{
-		UE_LOG(LogMutable,Error,TEXT("No target save path has been provided."))
+		UE_LOGF(LogMutable,Error, "No target save path has been provided.")
 		FinishBakingOperation(false, nullptr);
 		return;
 	}
 	
 	if (!InTargetInstance)
 	{
-		UE_LOG(LogMutable,Error,TEXT("No instance has been provided."))
+		UE_LOGF(LogMutable,Error, "No instance has been provided.")
 		FinishBakingOperation(false, nullptr);
 		return;
 	}
-	
+
 	if (!InTargetInstance->GetCustomizableObject())
 	{
-		UE_LOG(LogMutable,Error,TEXT("The provided instance does not have a Customizable Object defined."))
+		UE_LOGF(LogMutable,Error, "The provided instance does not have a Customizable Object defined.")
 		FinishBakingOperation(false, nullptr);
 		return;
 	}
 	
 	// We clone the InTargetInstance to ensure that the baked it is not open in a COI editor.
 	InstanceToBake = InTargetInstance->Clone();
-
+	
 	if (ensure(InstanceToBake))
 	{
 		// Request the async compilation of the CO so we can later perform the update safely
@@ -64,7 +64,7 @@ void UCustomizableObjectInstanceBaker::OnCompilationEnd(const FCompileCallbackPa
 	if (InCompileCallbackParams.bRequestFailed || InCompileCallbackParams.bErrors)
 	{
 		// Exit if the compilation failed
-		UE_LOG(LogMutable, Display, TEXT("The Customizable Object compilation for baking failed. Aborting instance baking operation."));
+		UE_LOGF(LogMutable, Display, "The Customizable Object compilation for baking failed. Aborting instance baking operation.");
 		FinishBakingOperation(false, nullptr);
 		return;
 	}
@@ -83,8 +83,8 @@ void UCustomizableObjectInstanceBaker::UpdateInstance()
 	// Once the update finishes successfully the baking operation will engage
 	if (ensure(InstanceToBake))
 	{
-		ScheduleInstanceUpdateForBaking(*InstanceToBake, UpdateDelegate);
-	}
+	ScheduleInstanceUpdateForBaking(*InstanceToBake, UpdateDelegate);
+}
 	else
 	{
 		FinishBakingOperation(false, nullptr);
@@ -95,7 +95,7 @@ void UCustomizableObjectInstanceBaker::UpdateInstance()
 void UCustomizableObjectInstanceBaker::OnInstanceUpdated(const FUpdateContext& Result) const
 {
 	const EUpdateResult InstanceUpdateResult = Result.UpdateResult;
-	UE_LOG(LogMutable, Display, TEXT("Instance finished update with state : %s."), *UEnum::GetValueAsString(InstanceUpdateResult));
+	UE_LOGF(LogMutable, Display, "Instance finished update with state : %ls.", *UEnum::GetValueAsString(InstanceUpdateResult));
 	
 	if (ensure(InstanceToBake) && InstanceToBake->GetPrivate()->SkeletalMeshStatus == ESkeletalMeshStatus::Success)
 	{
@@ -104,7 +104,7 @@ void UCustomizableObjectInstanceBaker::OnInstanceUpdated(const FUpdateContext& R
 	else
 	{
 		// Report a failed baking operation.
-		UE_LOG(LogMutable, Display, TEXT("Instance updating for baking failed. Aborting instance baking operation."));
+		UE_LOGF(LogMutable, Display, "Instance updating for baking failed. Aborting instance baking operation.");
 		FinishBakingOperation(false, nullptr);
 	}
 }
@@ -117,8 +117,8 @@ void UCustomizableObjectInstanceBaker::Bake() const
 	GIsRunningUnattendedScript = true;
 	
 	// Array with all the packages that did get saved. Packages that failed the saving procedure will not appear in this array.
-	TMap<UPackage*, EPackageSaveResolutionType> SavedPackages;
-	
+	TMap<UPackage*, const FResourceBakingData> SavedPackages;
+
 	bool bBakeWasSuccessful = false;
 	if (ensure(InstanceToBake))
 	{
@@ -136,27 +136,34 @@ void UCustomizableObjectInstanceBaker::Bake() const
 	TArray<FBakedResourceData> SavedPackagesData;
 	{
 		// Display a list with the paths of the assets saved
-		UE_LOG(LogMutable, Log, TEXT("Saved assets (%d) :"), SavedPackages.Num());
+		UE_LOGF(LogMutable, Log, "Saved assets (%d) :", SavedPackages.Num());
 		SavedPackagesData.Reserve(SavedPackages.Num());
-		for (const TPair<UPackage*, EPackageSaveResolutionType>& SavedPackagePair : SavedPackages)
+		for (const TPair<UPackage*, const FResourceBakingData>& SavedPackagePair : SavedPackages)
 		{
 			FBakedResourceData BakeData;
 			BakeData.AssetPath = SavedPackagePair.Key->GetPathName();
-			BakeData.SaveType = SavedPackagePair.Value;
+			
+			const FResourceBakingData& PackageData = SavedPackagePair.Value;
+			BakeData.SaveType = PackageData.SaveResolutionType;
+			BakeData.Prefix = PackageData.GetPrefixSection();
+			BakeData.UserGivenName = PackageData.GetUserGivenNameSection();
+			BakeData.ComponentName = PackageData.GetComponentNameSection();
+			BakeData.ResourceName = PackageData.GetResourceNameSection();
+			BakeData.UniqueAssetNameSuffix = PackageData.GetUniqueAssetNameSuffixSection();
 
 			// Sanity checks
 			check(BakeData.SaveType != EPackageSaveResolutionType::None);
 			check(!BakeData.AssetPath.IsEmpty());
 			
 			// Log the path for the caller to know
-			UE_LOG(LogMutable, Log, TEXT("\t%s --- %s"),  *UEnum::GetValueAsString(BakeData.SaveType), *BakeData.AssetPath);
+			UE_LOGF(LogMutable, Log, "\t%ls --- %ls",  *UEnum::GetValueAsString(BakeData.SaveType), *BakeData.AssetPath);
 			
 			SavedPackagesData.Push(BakeData);
 		}
 	}
 
 	// Report that the baking operation has been completed
-	UE_LOG(LogMutable, Display, TEXT("Finishing COI baking procedure."));
+	UE_LOGF(LogMutable, Display, "Finishing COI baking procedure.");
 	FinishBakingOperation(bBakeWasSuccessful, &SavedPackagesData);
 	
 	// Reset the GIsRunningUnattendedScript flag 

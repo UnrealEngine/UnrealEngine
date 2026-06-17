@@ -108,7 +108,7 @@ void UE::ConcertSyncCore::Graphviz::GetEdgeStyle(FGraphStringBuilder& WriteTo, c
 
 FString UE::ConcertSyncCore::Graphviz::ExportToGraphviz(const FActivityDependencyGraph& Graph, const FConcertSyncSessionDatabase& SessionDatabase, ENodeTitleFlags NodeTitleFlags)
 {
-	UE_CLOG(NodeTitleFlags == ENodeTitleFlags::None, LogConcertDebug, Warning, TEXT("No node title flags specified"));
+	UE_CLOGF(NodeTitleFlags == ENodeTitleFlags::None, LogConcertDebug, Warning, "No node title flags specified");
 
 	auto MakeNodeTitle = [&Graph, &SessionDatabase](FGraphStringBuilder& WriteTo, FActivityNodeID ToStringify)
 	{

@@ -47,19 +47,19 @@ namespace EpicGames.Perforce
 		/// </summary>
 		static class ReadOnlyUtf8StringConstants
 		{
-			public static readonly Utf8String Code = new Utf8String("code");
-			public static readonly Utf8String Stat = new Utf8String("stat");
-			public static readonly Utf8String Info = new Utf8String("info");
-			public static readonly Utf8String Error = new Utf8String("error");
-			public static readonly Utf8String Io = new Utf8String("io");
-			public static readonly Utf8String Func = new Utf8String("func");
-			public static readonly Utf8String IsSparse = new Utf8String("isSparse");
+			public static readonly Utf8String Code = new("code");
+			public static readonly Utf8String Stat = new("stat");
+			public static readonly Utf8String Info = new("info");
+			public static readonly Utf8String Error = new("error");
+			public static readonly Utf8String Io = new("io");
+			public static readonly Utf8String Func = new("func");
+			public static readonly Utf8String IsSparse = new("isSparse");
 		}
 
 		/// <summary>
 		/// Standard prefix for a returned record: record indicator, string, 4 bytes, 'code', string, [value]
 		/// </summary>
-		static readonly byte[] s_recordPrefix = { (byte)'{', (byte)'s', 4, 0, 0, 0, (byte)'c', (byte)'o', (byte)'d', (byte)'e', (byte)'s' };
+		static readonly byte[] s_recordPrefix = [(byte)'{', (byte)'s', 4, 0, 0, 0, (byte)'c', (byte)'o', (byte)'d', (byte)'e', (byte)'s'];
 
 		class BufferedPerforceOutput : IPerforceOutput
 		{
@@ -72,7 +72,7 @@ namespace EpicGames.Perforce
 
 			public Task<bool> ReadAsync(CancellationToken cancellationToken) => Task.FromResult(Data.Length > 0);
 			public void Discard(int numBytes) => Data = Data.Slice(numBytes);
-			public ValueTask DisposeAsync() => new ValueTask();
+			public ValueTask DisposeAsync() => new();
 		}
 
 		/// <summary>
@@ -87,7 +87,7 @@ namespace EpicGames.Perforce
 		/// </summary>
 		/// <param name="response">Response to construct from</param>
 		/// <returns>Output object</returns>
-		public static IPerforceOutput FromResponse(PerforceResponse response) => FromResponses(new[] { response });
+		public static IPerforceOutput FromResponse(PerforceResponse response) => FromResponses([response]);
 
 		/// <summary>
 		/// Constructs an <see cref="IPerforceOutput"/> object from a sequence of responses
@@ -96,7 +96,7 @@ namespace EpicGames.Perforce
 		/// <returns>Output object</returns>
 		public static IPerforceOutput FromResponses(IEnumerable<PerforceResponse> responses)
 		{
-			using ChunkedMemoryWriter writer = new ChunkedMemoryWriter();
+			using ChunkedMemoryWriter writer = new();
 			foreach (PerforceResponse response in responses)
 			{
 				writer.WriteFixedLengthBytes(s_recordPrefix);
@@ -120,7 +120,7 @@ namespace EpicGames.Perforce
 		/// <returns>String representation of the buffer</returns>
 		private static string FormatDataAsString(ReadOnlySpan<byte> data)
 		{
-			StringBuilder result = new StringBuilder();
+			StringBuilder result = new();
 			if (data.Length > 0)
 			{
 				for (int idx = 0; idx < data.Length && idx < 1024;)
@@ -171,7 +171,7 @@ namespace EpicGames.Perforce
 		private static string FormatDataAsHexDump(ReadOnlySpan<byte> data, int maxLength = 1024)
 		{
 			// Format the result
-			StringBuilder result = new StringBuilder();
+			StringBuilder result = new();
 
 			const int RowLength = 16;
 			for (int baseIdx = 0; baseIdx < data.Length && baseIdx < maxLength; baseIdx += RowLength)
@@ -223,7 +223,7 @@ namespace EpicGames.Perforce
 		{
 			CachedRecordInfo? statRecordInfo = (statRecordType == null) ? null : PerforceReflection.GetCachedRecordInfo(statRecordType);
 
-			List<PerforceResponse> responses = new List<PerforceResponse>();
+			List<PerforceResponse> responses = [];
 
 			// Read all the records into a list
 			long parsedLen = 0;
@@ -286,7 +286,7 @@ namespace EpicGames.Perforce
 		{
 			CachedRecordInfo? statRecordInfo = (statRecordType == null) ? null : PerforceReflection.GetCachedRecordInfo(statRecordType);
 
-			List<PerforceResponse> responses = new List<PerforceResponse>();
+			List<PerforceResponse> responses = [];
 
 			// Read all the records into a list
 			long maxParsedLen;
@@ -346,7 +346,7 @@ namespace EpicGames.Perforce
 		/// <returns>Async task</returns>
 		public static async Task ReadRecordsAsync(this IPerforceOutput perforce, Action<PerforceRecord> handleRecord, CancellationToken cancellationToken)
 		{
-			PerforceRecord record = new PerforceRecord();
+			PerforceRecord record = new();
 			while (await perforce.ReadAsync(cancellationToken))
 			{
 				// Start a read to add more data

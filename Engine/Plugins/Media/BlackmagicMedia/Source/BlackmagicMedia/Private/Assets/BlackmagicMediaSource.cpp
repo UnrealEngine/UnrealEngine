@@ -110,13 +110,13 @@ bool UBlackmagicMediaSource::Validate() const
 	FString FailureReason;
 	if (!MediaConfiguration.IsValid())
 	{
-		UE_LOG(LogBlackmagicMedia, Warning, TEXT("The MediaConfiguration '%s' is invalid."), *GetName());
+		UE_LOGF(LogBlackmagicMedia, Warning, "The MediaConfiguration '%ls' is invalid.", *GetName());
 		return false;
 	}
 
 	if (!IBlackmagicMediaModule::Get().IsInitialized())
 	{
-		UE_LOG(LogBlackmagicMedia, Warning, TEXT("Can't validate MediaSource '%s'. the Blackmagic library was not initialized."), *GetName());
+		UE_LOGF(LogBlackmagicMedia, Warning, "Can't validate MediaSource '%ls'. the Blackmagic library was not initialized.", *GetName());
 		return false;
 	}
 	
@@ -124,50 +124,50 @@ bool UBlackmagicMediaSource::Validate() const
 	BlackmagicDesign::BlackmagicDeviceScanner::DeviceInfo DeviceInfo;
 	if (!Scanner->GetDeviceInfo(MediaConfiguration.MediaConnection.Device.DeviceIdentifier, DeviceInfo))
 	{
-		UE_LOG(LogBlackmagicMedia, Warning, TEXT("The MediaSource '%s' use the device '%s' that doesn't exist on this machine."), *GetName(), *MediaConfiguration.MediaConnection.Device.DeviceName.ToString());
+		UE_LOGF(LogBlackmagicMedia, Warning, "The MediaSource '%ls' use the device '%ls' that doesn't exist on this machine.", *GetName(), *MediaConfiguration.MediaConnection.Device.DeviceName.ToString());
 		return false;
 	}
 
 	if (!DeviceInfo.bIsSupported)
 	{
-		UE_LOG(LogBlackmagicMedia, Warning, TEXT("The MediaSource '%s' use the device '%s' that is not supported by the Blackmagic SDK."), *GetName(), *MediaConfiguration.MediaConnection.Device.DeviceName.ToString());
+		UE_LOGF(LogBlackmagicMedia, Warning, "The MediaSource '%ls' use the device '%ls' that is not supported by the Blackmagic SDK.", *GetName(), *MediaConfiguration.MediaConnection.Device.DeviceName.ToString());
 		return false;
 	}
 
 	if (!DeviceInfo.bCanDoCapture)
 	{
-		UE_LOG(LogBlackmagicMedia, Warning, TEXT("The MediaSource '%s' use the device '%s' that can't capture."), *GetName(), *MediaConfiguration.MediaConnection.Device.DeviceName.ToString());
+		UE_LOGF(LogBlackmagicMedia, Warning, "The MediaSource '%ls' use the device '%ls' that can't capture.", *GetName(), *MediaConfiguration.MediaConnection.Device.DeviceName.ToString());
 		return false;
 	}
 
 	if (bUseTimeSynchronization && AutoDetectableTimecodeFormat == EMediaIOAutoDetectableTimecodeFormat::None)
 	{
-		UE_LOG(LogBlackmagicMedia, Warning, TEXT("The MediaSource '%s' use time synchronization but doesn't enabled the timecode."), *GetName());
+		UE_LOGF(LogBlackmagicMedia, Warning, "The MediaSource '%ls' use time synchronization but doesn't enabled the timecode.", *GetName());
 		return false;
 	}
 
 
 	if (EvaluationType == EMediaIOSampleEvaluationType::Timecode && (!bUseTimeSynchronization || AutoDetectableTimecodeFormat == EMediaIOAutoDetectableTimecodeFormat::None))
 	{
-		UE_LOG(LogBlackmagicMedia, Warning, TEXT("The MediaSource '%s' uses 'Timecode' evaluation type which requires time synchronization and timecode enabled."), *GetName());
+		UE_LOGF(LogBlackmagicMedia, Warning, "The MediaSource '%ls' uses 'Timecode' evaluation type which requires time synchronization and timecode enabled.", *GetName());
 		return false;
 	}
 
 	if (bFramelock && (!bRenderJIT || !bUseTimeSynchronization || AutoDetectableTimecodeFormat == EMediaIOAutoDetectableTimecodeFormat::None))
 	{
-		UE_LOG(LogBlackmagicMedia, Warning, TEXT("The MediaSource '%s' uses 'Framelock' which requires JIT rendering, time synchronization and timecode enabled."), *GetName());
+		UE_LOGF(LogBlackmagicMedia, Warning, "The MediaSource '%ls' uses 'Framelock' which requires JIT rendering, time synchronization and timecode enabled.", *GetName());
 		return false;
 	}
 
 	if (!bRenderJIT && EvaluationType == EMediaIOSampleEvaluationType::Latest)
 	{
-		UE_LOG(LogBlackmagicMedia, Warning, TEXT("The MediaSource '%s' uses 'Latest' evaluation type which requires JIT rendering."), *GetName());
+		UE_LOGF(LogBlackmagicMedia, Warning, "The MediaSource '%ls' uses 'Latest' evaluation type which requires JIT rendering.", *GetName());
 		return false;
 	}
 
 	if (bFramelock)
 	{
-		UE_LOG(LogBlackmagicMedia, Warning, TEXT("The MediaSource '%s' uses 'Framelock' which has not been implemented yet. This option will be ignored."), *GetName());
+		UE_LOGF(LogBlackmagicMedia, Warning, "The MediaSource '%ls' uses 'Framelock' which has not been implemented yet. This option will be ignored.", *GetName());
 	}
 
 	return true;
@@ -202,9 +202,20 @@ void UBlackmagicMediaSource::GetDetailsPanelInfoElements(TArray<FInfoElement>& O
 	
 	OutInfoElements.Add(FInfoElement(ConfigHeader, LOCTEXT("DeviceLabel", "Device"), FText::FromName(MediaConfiguration.MediaConnection.Device.DeviceName)));
 	OutInfoElements.Add(FInfoElement(ConfigHeader, LOCTEXT("SourceLabel", "Source"), SourceText));
-	OutInfoElements.Add(FInfoElement(ConfigHeader, LOCTEXT("ResolutionLabel", "Resolution"), MediaConfiguration.MediaMode.GetModeName()));
-	OutInfoElements.Add(FInfoElement(ConfigHeader, LOCTEXT("StandardLabel", "Standard"), UEnum::GetDisplayValueAsText(MediaConfiguration.MediaMode.Standard)));
-	OutInfoElements.Add(FInfoElement(ConfigHeader, LOCTEXT("FramerateLabel", "Framerate"), MediaConfiguration.MediaMode.FrameRate.ToPrettyText()));
+
+	// When auto-detect is on, prefer the live-detected mode published by a running player.
+	const bool bShowAuto = bAutoDetectInput;
+	const bool bDetectedConfigurationAvailable = bShowAuto && HasLastDetectedConfiguration();
+	const FMediaIOConfiguration& EffectiveConfig = bDetectedConfigurationAvailable ? GetLastDetectedConfiguration() : MediaConfiguration;
+	const FText AutoNoSignal = LOCTEXT("AutoNoSignal", "Auto (no signal)");
+
+	const FText ResolutionText = (bShowAuto && !bDetectedConfigurationAvailable) ? AutoNoSignal : EffectiveConfig.MediaMode.GetModeName();
+	const FText StandardText = (bShowAuto && !bDetectedConfigurationAvailable) ? AutoNoSignal : UEnum::GetDisplayValueAsText(EffectiveConfig.MediaMode.Standard);
+	const FText FramerateText = (bShowAuto && !bDetectedConfigurationAvailable) ? AutoNoSignal : EffectiveConfig.MediaMode.FrameRate.ToPrettyText();
+
+	OutInfoElements.Add(FInfoElement(ConfigHeader, LOCTEXT("ResolutionLabel", "Resolution"), ResolutionText));
+	OutInfoElements.Add(FInfoElement(ConfigHeader, LOCTEXT("StandardLabel", "Standard"), StandardText));
+	OutInfoElements.Add(FInfoElement(ConfigHeader, LOCTEXT("FramerateLabel", "Framerate"), FramerateText));
 
 	const FText AdditionalHeader = LOCTEXT("AdditionalSettingsHeader", "Additional Settings");
 	const FText DisabledText = LOCTEXT("Disabled", "Disabled");

@@ -93,7 +93,7 @@ private:
 class FContextSupplier
 {
 public:
-	virtual ~FContextSupplier() {}
+	virtual ~FContextSupplier() = default;
 	virtual FString GetContext()=0;
 };
 

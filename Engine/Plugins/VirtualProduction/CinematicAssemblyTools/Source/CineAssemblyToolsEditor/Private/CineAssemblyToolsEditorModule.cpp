@@ -17,6 +17,7 @@
 #include "Editor.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Docking/TabManager.h"
+#include "ISequencerModule.h"
 #include "LevelEditor.h"
 #include "Misc/ConfigCacheIni.h"
 #include "MoviePipelineQueue.h"
@@ -24,6 +25,9 @@
 #include "ProductionSettings.h"
 #include "ProductionSettingsCustomization.h"
 #include "PropertyEditorModule.h"
+#include "Sequencer/CineAssemblySchemaSequencerCustomization.h"
+#include "Sequencer/SubAssemblyTrackEditor.h"
+#include "SequencerCustomizationManager.h"
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "ToolMenus.h"
 #include "UI/CineAssembly/SCineAssemblyPropertyEditor.h"
@@ -37,6 +41,11 @@
 #define LOCTEXT_NAMESPACE "CineAssemblyToolsEditorModule"
 
 DEFINE_LOG_CATEGORY_STATIC(LogCineAssemblyToolsEditorModule, Log, All)
+
+namespace UE::CineAssemblyTools
+{
+	FAssetCategoryPath CineAssemblyAssetCategory = FAssetCategoryPath(EAssetCategoryPaths::Cinematics, LOCTEXT("CineAssemblyCategorySection", "Cinematic Assembly Tools"), ECategoryMenuType::Section);
+}
 
 static const FName ProductionWizardTabName("ProductionWizard");
 
@@ -82,7 +91,7 @@ void FCineAssemblyToolsEditorModule::StartupModule()
 
 	RegisterMenus();
 
-	FCoreDelegates::OnPostEngineInit.AddRaw(this, &FCineAssemblyToolsEditorModule::OnPostEngineInit);
+	FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FCineAssemblyToolsEditorModule::OnPostEngineInit);
 
 	OnSequenceSetHandle = UMoviePipelineExecutorJob::OnSequenceSetEvent().AddRaw(this, &FCineAssemblyToolsEditorModule::OnSequenceSet);
 
@@ -96,6 +105,24 @@ void FCineAssemblyToolsEditorModule::StartupModule()
 		const FString SchemaTabName = FString::Printf(TEXT("CineAssemblySchemaTab%d"), TabIndex);
 		ManagedSchemaTabs.Add(FTabId(*SchemaTabName), FGuid());
 	}
+
+	// Register the SubAssembly Track Editor used by the Schema Sequencer tool
+	ISequencerModule& SequencerModule = FModuleManager::Get().LoadModuleChecked<ISequencerModule>("Sequencer");
+	RegisterSubTrackEditorHandle = SequencerModule.RegisterTrackEditor(FOnCreateTrackEditor::CreateStatic(&FSubAssemblyTrackEditor::CreateTrackEditor));
+
+	// Register a Sequencer customization for UCineAssembly assets being edited in a schema template
+	if (TSharedPtr<FSequencerCustomizationManager> CustomizationManager = SequencerModule.GetSequencerCustomizationManager())
+	{
+		CustomizationManager->RegisterInstancedSequencerCustomization(
+			UCineAssembly::StaticClass(),
+			FOnGetSequencerCustomizationInstance::CreateLambda([]() -> ISequencerCustomization*
+			{
+				return new FCineAssemblySchemaSequencerCustomization();
+			}));
+	}
+
+	// Listen for property changes on UCineAssemblySchema so that the Style brush cache stays in sync
+	SchemaPropertyChangedHandle = FCoreUObjectDelegates::OnObjectPropertyChanged.AddRaw(this, &FCineAssemblyToolsEditorModule::OnSchemaPropertyChanged);
 }
 
 void FCineAssemblyToolsEditorModule::RegisterProductionExtension(const UScriptStruct& DataScriptStruct)
@@ -186,7 +213,8 @@ void FCineAssemblyToolsEditorModule::OnPostEngineInit()
 
 void FCineAssemblyToolsEditorModule::ShutdownModule()
 {
-	FCoreDelegates::OnPostEngineInit.RemoveAll(this);
+	FCoreDelegates::GetOnPostEngineInit().RemoveAll(this);
+	FCoreUObjectDelegates::OnObjectPropertyChanged.Remove(SchemaPropertyChangedHandle);
 	TakeRecorderIntegration.Reset();
 
 	if (UObjectInitialized() && FSlateApplication::IsInitialized())
@@ -215,9 +243,36 @@ void FCineAssemblyToolsEditorModule::ShutdownModule()
 		AssetRegistryModule->Get().OnInMemoryAssetDeleted().RemoveAll(this);
 	}
 
+	if (ISequencerModule* SequencerModule = FModuleManager::GetModulePtr<ISequencerModule>("Sequencer"))
+	{
+		SequencerModule->UnRegisterTrackEditor(RegisterSubTrackEditorHandle);
+
+		if (TSharedPtr<FSequencerCustomizationManager> CustomizationManager = SequencerModule->GetSequencerCustomizationManager())
+		{
+			CustomizationManager->UnregisterInstancedSequencerCustomization(UCineAssembly::StaticClass());
+		}
+	}
+
 	GConfig->EmptySection(*OpenTabSection, GEditorPerProjectIni);
 	SaveOpenTabs(ManagedAssemblyTabs);
 	SaveOpenTabs(ManagedSchemaTabs);
+}
+
+void FCineAssemblyToolsEditorModule::OnSchemaPropertyChanged(UObject* Object, FPropertyChangedEvent& PropertyChangedEvent)
+{
+	const UCineAssemblySchema* Schema = Cast<UCineAssemblySchema>(Object);
+	if (!Schema)
+	{
+		return;
+	}
+
+	if (PropertyChangedEvent.GetPropertyName() != GET_MEMBER_NAME_CHECKED(UCineAssemblySchema, ThumbnailTexture))
+	{
+		return;
+	}
+
+	UTexture2D* Texture = Schema->ThumbnailTexture.LoadSynchronous();
+	FCineAssemblyToolsStyle::Get().SetThumbnailBrushTextureForSchema(Schema->GetSchemaGuid(), Texture);
 }
 
 void FCineAssemblyToolsEditorModule::RegisterTokens()
@@ -427,7 +482,7 @@ void FCineAssemblyToolsEditorModule::OpenAssemblyForEdit(UCineAssembly* Assembly
 	FTabId NewTabId;
 	if (!TryGetNextTab(ManagedAssemblyTabs, NewTabId))
 	{
-		UE_LOG(LogCineAssemblyToolsEditorModule, Warning, TEXT("The Cine Assembly tab could not be opened because the maximum number of Assembly tabs are already open."));
+		UE_LOGF(LogCineAssemblyToolsEditorModule, Warning, "The Cine Assembly tab could not be opened because the maximum number of Assembly tabs are already open.");
 		return;
 	}
 
@@ -456,7 +511,7 @@ void FCineAssemblyToolsEditorModule::OpenSchemaForEdit(UCineAssemblySchema* Sche
 	FTabId NewTabId;
 	if (!TryGetNextTab(ManagedSchemaTabs, NewTabId))
 	{
-		UE_LOG(LogCineAssemblyToolsEditorModule, Warning, TEXT("The Cine Assembly Schema tab could not be opened because the maximum number of Schema tabs are already open."));
+		UE_LOGF(LogCineAssemblyToolsEditorModule, Warning, "The Cine Assembly Schema tab could not be opened because the maximum number of Schema tabs are already open.");
 		return;
 	}
 

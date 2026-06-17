@@ -11,6 +11,12 @@
 	#define ALLOW_LOW_LEVEL_MEM_TRACKER_IN_TEST 1	// enabled in Test by default to facilitate LLM captures in auto perf testing
 #endif
 
+// LLM is usually not enabled in programs, but some programs want it (e.g. unittests).
+// Define LLM_ALLOWED_IN_APPLICATION_TYPE in target.cs if needed in a program or other non-engine application type.
+#ifndef LLM_ALLOWED_IN_APPLICATION_TYPE
+	#define LLM_ALLOWED_IN_APPLICATION_TYPE WITH_ENGINE
+#endif
+
 // LLM_ENABLED_IN_CONFIG can be defined here or in the build environment only.
 // It cannot be defined in platform header files because it is included in c-language compilation units that
 // cannot include those headers.
@@ -19,6 +25,6 @@
 #ifndef LLM_ENABLED_IN_CONFIG 
 	#define LLM_ENABLED_IN_CONFIG ( \
 		!UE_BUILD_SHIPPING && (!UE_BUILD_TEST || ALLOW_LOW_LEVEL_MEM_TRACKER_IN_TEST) && \
-		WITH_ENGINE \
+		LLM_ALLOWED_IN_APPLICATION_TYPE \
 	)
 #endif

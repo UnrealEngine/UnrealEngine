@@ -38,9 +38,14 @@ class UDataLayerAsset : public UDataAsset
 	ENGINE_API virtual bool CanEditChange(const FProperty* InProperty) const override;
 	//~ End UObject interface
 
+	//~ Begin UDataAsset interface
+	ENGINE_API virtual FText GetDisplayNameText() const override;
+	//~ End UDataAsset interface
+
 public:
 	virtual bool CanEditDataLayerType() const;
 	ENGINE_API void SetType(EDataLayerType Type);
+	ENGINE_API void SetLoadFilter(EDataLayerLoadFilter LoadFilter);
 	void SetDebugColor(FColor InDebugColor) { DebugColor = InDebugColor; }
 	ENGINE_API bool CanBeReferencedByActor(AActor* InActor) const;
 	static ENGINE_API bool CanBeReferencedByActor(const TSoftObjectPtr<UDataLayerAsset>& InDataLayerAsset, AActor* InActor);

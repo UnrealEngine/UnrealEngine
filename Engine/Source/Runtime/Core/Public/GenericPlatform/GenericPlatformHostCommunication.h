@@ -86,9 +86,7 @@ public:
 	/**
 	 * Virtual destructor.
 	 */
-	virtual ~IPlatformHostCommunication()
-	{
-	}
+	virtual ~IPlatformHostCommunication() = default;
 };
 
 

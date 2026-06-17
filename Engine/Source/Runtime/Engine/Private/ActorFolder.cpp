@@ -61,20 +61,13 @@ void UActorFolder::PostLoad()
 
 namespace ActorFolder
 {
-	static const FName NAME_FolderGuid(TEXT("FolderGuid"));
-	static const FName NAME_ParentFolderGuid(TEXT("ParentFolderGuid"));
-	static const FName NAME_FolderLabel(TEXT("FolderLabel"));
-	static const FName NAME_FolderInitiallyExpanded(TEXT("FolderInitiallyExpanded"));
-	static const FName NAME_FolderIsDeleted(TEXT("FolderIsDeleted"));
-	static const FName NAME_OuterPackageName(TEXT("OuterPackageName"));
+	static const FName NAME_FolderGuid("FolderGuid");
+	static const FName NAME_ParentFolderGuid("ParentFolderGuid");
+	static const FName NAME_FolderLabel("FolderLabel");
+	static const FName NAME_FolderInitiallyExpanded("FolderInitiallyExpanded");
+	static const FName NAME_FolderIsDeleted("FolderIsDeleted");
+	static const FName NAME_OuterPackageName("OuterPackageName");
 };
-
-void UActorFolder::GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const
-{
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-	Super::GetAssetRegistryTags(OutTags);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS;
-}
 
 void UActorFolder::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
 {

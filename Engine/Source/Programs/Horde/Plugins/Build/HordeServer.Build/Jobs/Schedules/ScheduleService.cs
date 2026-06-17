@@ -12,8 +12,8 @@ using EpicGames.Horde.Streams;
 using EpicGames.Redis;
 using EpicGames.Redis.Utility;
 using EpicGames.Serialization;
+using HordeServer.Acls;
 using HordeServer.Auditing;
-using HordeServer.Commits;
 using HordeServer.Jobs.Graphs;
 using HordeServer.Jobs.Templates;
 using HordeServer.Server;
@@ -67,7 +67,6 @@ namespace HordeServer.Jobs.Schedules
 
 		readonly IAuditLog<ScheduleId> _auditLog;
 		readonly IGraphCollection _graphs;
-		readonly ICommitService _commitService;
 		readonly IJobCollection _jobCollection;
 		readonly IDowntimeService _downtimeService;
 		readonly JobService _jobService;
@@ -86,11 +85,10 @@ namespace HordeServer.Jobs.Schedules
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		public ScheduleService(IAuditLog<ScheduleId> auditLog, IRedisService redis, IGraphCollection graphs, ICommitService commitService, IJobCollection jobCollection, JobService jobService, IDowntimeService downtimeService, IStreamCollection streamCollection, ITemplateCollectionInternal templateCollection, IMongoService mongoService, IClock clock, IOptionsMonitor<BuildConfig> buildConfig, Tracer tracer, ILogger<ScheduleService> logger)
+		public ScheduleService(IAuditLog<ScheduleId> auditLog, IRedisService redis, IGraphCollection graphs, IJobCollection jobCollection, JobService jobService, IDowntimeService downtimeService, IStreamCollection streamCollection, ITemplateCollectionInternal templateCollection, IMongoService mongoService, IClock clock, IOptionsMonitor<BuildConfig> buildConfig, Tracer tracer, ILogger<ScheduleService> logger)
 		{
 			_auditLog = auditLog;
 			_graphs = graphs;
-			_commitService = commitService;
 			_jobCollection = jobCollection;
 			_jobService = jobService;
 			_downtimeService = downtimeService;
@@ -338,7 +336,7 @@ namespace HordeServer.Jobs.Schedules
 			// Trigger this schedule
 			try
 			{
-				await TriggerAsync(stream, templateId, templateRef, schedule, schedule.ActiveJobs.Count - removeJobIds.Count, utcNow, scheduleLogger, cancellationToken);
+				await TriggerAsync(stream, templateId, templateRef, schedule, schedule.ActiveJobs.Count - removeJobIds.Count, utcNow, scheduleLogger, span, cancellationToken);
 			}
 			catch (Exception ex)
 			{
@@ -361,11 +359,13 @@ namespace HordeServer.Jobs.Schedules
 		/// <param name="numActiveJobs"></param>
 		/// <param name="utcNow">The current time</param>
 		/// <param name="scheduleLogger"></param>
+		/// <param name="linkedSpan">Span to link with</param>
 		/// <param name="cancellationToken"></param>
 		/// <returns>Async task</returns>
-		private async Task TriggerAsync(IStream stream, TemplateId templateId, ITemplateRef templateRef, ISchedule schedule, int numActiveJobs, DateTime utcNow, ILogger scheduleLogger, CancellationToken cancellationToken)
+		private async Task TriggerAsync(IStream stream, TemplateId templateId, ITemplateRef templateRef, ISchedule schedule, int numActiveJobs, DateTime utcNow, ILogger scheduleLogger, TelemetrySpan linkedSpan, CancellationToken cancellationToken)
 		{
-			using TelemetrySpan span = _tracer.StartActiveSpan($"{nameof(ScheduleService)}.{nameof(TriggerAsync)}.Full");
+			// Create a new root span as it may contain lots of child spans, this to prevent a huge single trace/span
+			using TelemetrySpan span = _tracer.StartRootSpan($"{nameof(ScheduleService)}.{nameof(TriggerAsync)}.Full", links: [new Link(linkedSpan.Context)]);
 			span.SetAttribute("horde.stream_id", stream.Id);
 			span.SetAttribute("horde.template_id", templateId);
 			span.SetAttribute("horde.active_jobs", numActiveJobs);
@@ -428,6 +428,8 @@ namespace HordeServer.Jobs.Schedules
 			await using IAsyncEnumerator<ICommit> commitEnumerator = commitEnumerable.GetAsyncEnumerator(cancellationToken);
 
 			// Start as many jobs as possible
+			int totalExamined = 0;
+			int totalFiltered = 0;
 			List<(CommitIdWithOrder CommitId, CommitIdWithOrder CodeCommitId)> triggerChanges = new List<(CommitIdWithOrder, CommitIdWithOrder)>();
 			while (triggerChanges.Count < maxNewChanges)
 			{
@@ -442,7 +444,7 @@ namespace HordeServer.Jobs.Schedules
 					commitId = await GetNextChangeForGateAsync(stream.Id, templateId, schedule.Gate, minCommitId, maxCommitId, scheduleLogger, cancellationToken);
 					commit = (commitId != null)? await commits.FindAsync(commitId, commitId, 1, null, cancellationToken).FirstOrDefaultAsync(cancellationToken) : null; // May be a change in a different stream
 				}
-				else if (await commitEnumerator.MoveNextAsync(cancellationToken))
+				else if (await commitEnumerator.MoveNextAsync())
 				{
 					commit = commitEnumerator.Current;
 					commitId = commit.Id;
@@ -471,6 +473,10 @@ namespace HordeServer.Jobs.Schedules
 				}
 
 				// Adjust the changelist for the desired filter
+				if (commit != null)
+				{
+					totalExamined++;
+				}
 				if (commit == null || await ShouldBuildChangeAsync(commit, schedule.Commits, fileFilter, cancellationToken))
 				{
 					CommitIdWithOrder codeCommitId = commitId;
@@ -486,6 +492,10 @@ namespace HordeServer.Jobs.Schedules
 					}
 
 					triggerChanges.Add((commitId, codeCommitId));
+				}
+				else
+				{
+					totalFiltered++;
 				}
 
 				// Check we haven't exceeded the time limit
@@ -507,6 +517,14 @@ namespace HordeServer.Jobs.Schedules
 			if (triggerChanges.Count == 0)
 			{
 				scheduleLogger.LogInformation("Skipping trigger of {StreamName} template {TemplateId} - no candidate changes after CL {LastTriggerChange}", stream.Id, templateId, schedule.LastTriggerCommitId);
+				if (maxNewChanges <= 0)
+				{
+					scheduleLogger.LogInformation("MaxNewChanges is {MaxNewChanges} for {StreamId} template {TemplateId} - no changes were evaluated", maxNewChanges, stream.Id, templateId);
+				}
+				else if (totalExamined > 0)
+				{
+					scheduleLogger.LogInformation("Examined {TotalExamined} changes after CL {LastTriggerChange}, all {TotalFiltered} were filtered out", totalExamined, schedule.LastTriggerCommitId, totalFiltered);
+				}
 				return;
 			}
 
@@ -530,8 +548,9 @@ namespace HordeServer.Jobs.Schedules
 			{
 				cancellationToken.ThrowIfCancellationRequested();
 
-				CreateJobOptions options = new CreateJobOptions(templateRefConfig);
+				CreateJobOptions options = new (templateRefConfig);
 				options.Priority = template.Priority;
+				options.Claims = schedule.Claims?.Select(x => new AclClaimConfig(x.Type, x.Value)).ToList() ?? [];
 				template.GetDefaultParameters(options.Parameters, true);
 				template.GetArgumentsForParameters(options.Parameters, options.Arguments);
 
@@ -580,30 +599,72 @@ namespace HordeServer.Jobs.Schedules
 		/// </summary>
 		private async Task<CommitIdWithOrder?> GetNextChangeForGateAsync(StreamId streamId, TemplateId templateRefId, IScheduleGate gate, CommitIdWithOrder? minCommitId, CommitIdWithOrder? maxCommitId, ILogger scheduleLogger, CancellationToken cancellationToken)
 		{
-			for (; ; )
+			using TelemetrySpan span = _tracer.StartRootSpan($"{nameof(ScheduleService)}.{nameof(GetNextChangeForGateAsync)}");
+			span.SetAttribute("horde.gate.template_id", gate.TemplateId);
+			span.SetAttribute("horde.gate.target", gate.Target);
+			span.SetAttribute("horde.min_commit_id", minCommitId?.ToString());
+			span.SetAttribute("horde.max_commit_id", maxCommitId?.ToString());
+
+			int jobsEvaluated = 0;
+			int jobsSkippedFailed = 0;
+			int jobsSkippedNotComplete = 0;
+			int jobsSkippedNoTarget = 0;
+
+			for (int c = 0; ; c++)
 			{
 				cancellationToken.ThrowIfCancellationRequested();
+				span.SetAttribute("horde.iteration", c);
+				span.AddEvent("Fetching job", new SpanAttributes(new KeyValuePair<string, object?>[] { new("horde.max_commit_id", maxCommitId) }));
 
-				IReadOnlyList<IJob> jobs = await _jobCollection.FindAsync(new FindJobOptions(StreamId: streamId, Templates: new[] { gate.TemplateId }, MinCommitId: minCommitId, MaxCommitId: maxCommitId), count: 2, cancellationToken: cancellationToken);
+				FindJobOptions options = new (StreamId: streamId, Templates: [gate.TemplateId], MinCommitId: minCommitId, MaxCommitId: maxCommitId);
+				IReadOnlyList<IJob> jobs = await _jobCollection.FindAsync(options, count: 2, cancellationToken: cancellationToken);
 
 				IJob? job = jobs.FirstOrDefault(x => maxCommitId == null || x.CommitId < maxCommitId);
 				if (job == null)
 				{
+					span.AddEvent("Gate search exhausted", new SpanAttributes(new KeyValuePair<string, object?>[]
+					{
+						new("horde.jobs_evaluated", jobsEvaluated),
+						new("horde.jobs_skipped_failed", jobsSkippedFailed),
+						new("horde.jobs_skipped_not_complete", jobsSkippedNotComplete),
+						new("horde.jobs_skipped_no_target", jobsSkippedNoTarget)
+					}));
+
+					if (jobsEvaluated > 0)
+					{
+						scheduleLogger.LogInformation("Gate search for {StreamId} template {TemplateId} (gate: {GateTemplateId}/{GateTarget}) exhausted after evaluating {JobsEvaluated} jobs: {Failed} failed, {NotComplete} not complete, {NoTarget} missing target",
+							streamId, templateRefId, gate.TemplateId, gate.Target, jobsEvaluated, jobsSkippedFailed, jobsSkippedNotComplete, jobsSkippedNoTarget);
+					}
 					return null;
 				}
+
+				jobsEvaluated++;
 
 				IGraph? graph = await _graphs.GetAsync(job.GraphHash, cancellationToken);
 				if (graph != null)
 				{
-					(JobStepState, JobStepOutcome)? state = job.GetTargetState(graph, gate.Target);
-					if (state != null && state.Value.Item1 == JobStepState.Completed)
+					(JobStepState stepState, JobStepOutcome stepOutcome)? state = job.GetTargetState(graph, gate.Target);
+
+					if (state == null)
 					{
-						JobStepOutcome outcome = state.Value.Item2;
-						if (outcome == JobStepOutcome.Success || outcome == JobStepOutcome.Warnings)
+						jobsSkippedNoTarget++;
+						_logger.LogDebug("Gate: Job {JobId} (CL {CommitId}) - target '{Target}' not found in graph or missing steps", job.Id, job.CommitId, gate.Target);
+					}
+					else if (state is { stepState: JobStepState.Completed })
+					{
+						if (state is { stepOutcome: JobStepOutcome.Success or JobStepOutcome.Warnings})
 						{
+							span.SetAttribute("horde.jobs_evaluated", jobsEvaluated);
 							return job.CommitId;
 						}
+						jobsSkippedFailed++;
+						_logger.LogDebug("Gate: Job {JobId} (CL {CommitId}) - target '{Target}' completed with {Outcome}", job.Id, job.CommitId, gate.Target, state.Value.stepOutcome);
 						scheduleLogger.LogInformation("Skipping trigger of {StreamName} template {TemplateId} - last {OtherTemplateRefId} job ({JobId}) ended with errors", streamId, templateRefId, gate.TemplateId, job.Id);
+					}
+					else
+					{
+						jobsSkippedNotComplete++;
+						_logger.LogDebug("Gate: Job {JobId} (CL {CommitId}) - target '{Target}' not complete (state: {State})", job.Id, job.CommitId, gate.Target, state.Value.stepState);
 					}
 				}
 

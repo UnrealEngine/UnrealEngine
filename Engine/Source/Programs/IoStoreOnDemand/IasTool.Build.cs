@@ -10,6 +10,7 @@ public class IasTool : ModuleRules
 
 		PrivateDependencyModuleNames.Add("Core");
 		PrivateDependencyModuleNames.Add("IoStoreOnDemand");
+		PrivateDependencyModuleNames.Add("IoStoreOnDemandUtilities");
 		PrivateDependencyModuleNames.Add("Projects");
 	}
 }

@@ -9,6 +9,8 @@
 #include "GameFramework/PlayerController.h"
 #include "HAL/IConsoleManager.h"
 #include "InputMappingContext.h"
+#include "InputModifiers.h"
+#include "InputTriggers.h"
 #include "InputMappingQuery.h"
 #include "PlayerMappableInputConfig.h"
 #include "PlayerMappableKeySettings.h"
@@ -39,6 +41,13 @@ static FAutoConsoleVariableRef CVarRespectIMCPriorityForTriggers(
 	bRespectIMCPriorityForTriggers,
 	TEXT("If true, then when an IMC with the same triggers but a higher priority is added, the triggers on the higher priority IMC will be used.\n")
 		 TEXT("This CVar will be removed in a future release.")
+);
+
+static bool bTrackKeysForAllActionMappings = false;
+static FAutoConsoleVariableRef GCVarTrackKeysForAllActionMappings(
+	TEXT("EnhancedInput.TrackKeysForAllActionMappings"),
+	bTrackKeysForAllActionMappings,
+	TEXT("If true, keep track of ALL keys mapped to each action, regardless of whether that mapping has been configured to consume legacy keys. This is needed for Enhanced Input bindings to respect legacy key consumption.")
 );
 
 template<typename T>
@@ -78,12 +87,17 @@ UEnhancedInputUserSettings* IEnhancedInputSubsystemInterface::GetUserSettings() 
 	return nullptr;
 }
 
+bool IEnhancedInputSubsystemInterface::TrackingKeysForAllActionMappings()
+{
+	return bTrackKeysForAllActionMappings;
+}
+
 void IEnhancedInputSubsystemInterface::BindUserSettingDelegates()
 {
 	UEnhancedInputUserSettings* Settings = GetUserSettings();
 	if (!Settings)
 	{
-		UE_LOG(LogEnhancedInput, Error, TEXT("Unable to get the user settings object!"));
+		UE_LOGF(LogEnhancedInput, Error, "Unable to get the user settings object!");
 		return;
 	}
 
@@ -91,7 +105,7 @@ void IEnhancedInputSubsystemInterface::BindUserSettingDelegates()
 	// but do this in case someone implements this interface
 	if (!GetDefault<UEnhancedInputDeveloperSettings>()->bEnableUserSettings)
 	{
-		UE_LOG(LogEnhancedInput, Error, TEXT("Attempting to bind to user settings delegates but they are disabled in UEnhancedInputDeveloperSettings!"));
+		UE_LOGF(LogEnhancedInput, Error, "Attempting to bind to user settings delegates but they are disabled in UEnhancedInputDeveloperSettings!");
 		return;
 	}
 
@@ -149,12 +163,12 @@ void IEnhancedInputSubsystemInterface::StartContinuousInputInjectionForPlayerMap
 		}
 		else
 		{
-			UE_LOG(LogEnhancedInput, Warning, TEXT("Could not find a Input Action for mapping name '%s'"), *MappingName.ToString());
+			UE_LOGF(LogEnhancedInput, Warning, "Could not find a Input Action for mapping name '%ls'", *MappingName.ToString());
 		}
 	}
 	else
 	{
-		UE_LOG(LogEnhancedInput, Warning, TEXT("Could not find a valid UEnhancedInputUserSettings object, is it enabled in the project settings?"));
+		UE_LOGF(LogEnhancedInput, Warning, "Could not find a valid UEnhancedInputUserSettings object, is it enabled in the project settings?");
 	}
 }
 
@@ -176,12 +190,12 @@ void IEnhancedInputSubsystemInterface::UpdateValueOfContinuousInputInjectionForP
 		}
 		else
 		{
-			UE_LOG(LogEnhancedInput, Warning, TEXT("Could not find a Input Action for mapping name '%s'"), *MappingName.ToString());
+			UE_LOGF(LogEnhancedInput, Warning, "Could not find a Input Action for mapping name '%ls'", *MappingName.ToString());
 		}
 	}
 	else
 	{
-		UE_LOG(LogEnhancedInput, Warning, TEXT("Could not find a valid UEnhancedInputUserSettings object, is it enabled in the project settings?"));
+		UE_LOGF(LogEnhancedInput, Warning, "Could not find a valid UEnhancedInputUserSettings object, is it enabled in the project settings?");
 	}
 }
 
@@ -200,12 +214,12 @@ void IEnhancedInputSubsystemInterface::StopContinuousInputInjectionForPlayerMapp
 		}
 		else
 		{
-			UE_LOG(LogEnhancedInput, Warning, TEXT("Could not find a Input Action for mapping name '%s'"), *MappingName.ToString());
+			UE_LOGF(LogEnhancedInput, Warning, "Could not find a Input Action for mapping name '%ls'", *MappingName.ToString());
 		}
 	}
 	else
 	{
-		UE_LOG(LogEnhancedInput, Warning, TEXT("Could not find a valid UEnhancedInputUserSettings object, is it enabled in the project settings?"));
+		UE_LOGF(LogEnhancedInput, Warning, "Could not find a valid UEnhancedInputUserSettings object, is it enabled in the project settings?");
 	}
 }
 
@@ -225,12 +239,12 @@ void IEnhancedInputSubsystemInterface::InjectInputVectorForPlayerMapping(const F
 		}
 		else
 		{
-			UE_LOG(LogEnhancedInput, Warning, TEXT("Could not find a Input Action for mapping name '%s'"), *MappingName.ToString());
+			UE_LOGF(LogEnhancedInput, Warning, "Could not find a Input Action for mapping name '%ls'", *MappingName.ToString());
 		}
 	}
 	else
 	{
-		UE_LOG(LogEnhancedInput, Warning, TEXT("Could not find a valid UEnhancedInputUserSettings object, is it enabled in the project settings?"));
+		UE_LOGF(LogEnhancedInput, Warning, "Could not find a valid UEnhancedInputUserSettings object, is it enabled in the project settings?");
 	}
 }
 
@@ -285,7 +299,7 @@ void IEnhancedInputSubsystemInterface::AddMappingContext(const UInputMappingCont
 	}
 	else
 	{
-		UE_LOG(LogEnhancedInput, Warning, TEXT("Called AddMappingContext with a null Mapping Context! No changes have been applied."));
+		UE_LOGF(LogEnhancedInput, Warning, "Called AddMappingContext with a null Mapping Context! No changes have been applied.");
 	}
 }
 
@@ -335,8 +349,8 @@ void IEnhancedInputSubsystemInterface::RemoveMappingContext(const UInputMappingC
 
 FGameplayTagContainer IEnhancedInputSubsystemInterface::GetInputMode() const
 {
-	UE_CLOG(!GetDefault<UEnhancedInputDeveloperSettings>()->bEnableInputModeFiltering,		
-		LogEnhancedInput, Warning, TEXT("[%hs] bEnableInputModeFiltering is false in the Enhanced Input developer settings. Nothing will happen."),
+	UE_CLOGF(!GetDefault<UEnhancedInputDeveloperSettings>()->bEnableInputModeFiltering,		
+		LogEnhancedInput, Warning, "[%s] bEnableInputModeFiltering is false in the Enhanced Input developer settings. Nothing will happen.",
 		__func__);
 	
 	if (const UEnhancedPlayerInput* Input = GetPlayerInput())
@@ -344,21 +358,21 @@ FGameplayTagContainer IEnhancedInputSubsystemInterface::GetInputMode() const
 		return Input->GetCurrentInputMode();
 	}
 
-	UE_LOG(LogEnhancedInput, Error, TEXT("[%hs] Null player input, cannot get the current input mode."), __func__);
+	UE_LOGF(LogEnhancedInput, Error, "[%hs] Null player input, cannot get the current input mode.", __func__);
 	
 	return FGameplayTagContainer {};
 }
 
 void IEnhancedInputSubsystemInterface::SetInputMode(const FGameplayTagContainer& NewMode, const FModifyContextOptions& Options)
 {
-	UE_CLOG(!GetDefault<UEnhancedInputDeveloperSettings>()->bEnableInputModeFiltering,
-		LogEnhancedInput, Warning, TEXT("[%hs] bEnableInputModeFiltering is false in the Enhanced Input developer settings. Nothing will happen."),
+	UE_CLOGF(!GetDefault<UEnhancedInputDeveloperSettings>()->bEnableInputModeFiltering,
+		LogEnhancedInput, Warning, "[%s] bEnableInputModeFiltering is false in the Enhanced Input developer settings. Nothing will happen.",
 		__func__);
 	
 	UEnhancedPlayerInput* Input = GetPlayerInput();
 	if (!Input)
 	{
-		UE_LOG(LogEnhancedInput, Error, TEXT("[%hs] Null player input, unable to set the input mode to '%s'"), __func__, *NewMode.ToString());
+		UE_LOGF(LogEnhancedInput, Error, "[%hs] Null player input, unable to set the input mode to '%ls'", __func__, *NewMode.ToString());
 		return;
 	}
 	
@@ -369,14 +383,14 @@ void IEnhancedInputSubsystemInterface::SetInputMode(const FGameplayTagContainer&
 
 void IEnhancedInputSubsystemInterface::AppendTagsToInputMode(const FGameplayTagContainer& TagsToAdd, const FModifyContextOptions& Options)
 {
-	UE_CLOG(!GetDefault<UEnhancedInputDeveloperSettings>()->bEnableInputModeFiltering,
-		LogEnhancedInput, Warning, TEXT("[%hs] bEnableInputModeFiltering is false in the Enhanced Input developer settings. Nothing will happen."),
+	UE_CLOGF(!GetDefault<UEnhancedInputDeveloperSettings>()->bEnableInputModeFiltering,
+		LogEnhancedInput, Warning, "[%s] bEnableInputModeFiltering is false in the Enhanced Input developer settings. Nothing will happen.",
 		__func__);
 	
 	UEnhancedPlayerInput* Input = GetPlayerInput();
 	if (!Input)
 	{
-		UE_LOG(LogEnhancedInput, Error, TEXT("[%hs] Null player input, unable to append tags '%s' to the input mode"), __func__, *TagsToAdd.ToString());
+		UE_LOGF(LogEnhancedInput, Error, "[%hs] Null player input, unable to append tags '%ls' to the input mode", __func__, *TagsToAdd.ToString());
 		return;
 	}
 	
@@ -392,14 +406,14 @@ void IEnhancedInputSubsystemInterface::AddTagToInputMode(const FGameplayTag& Tag
 
 void IEnhancedInputSubsystemInterface::RemoveTagsFromInputMode(const FGameplayTagContainer& TagsToRemove, const FModifyContextOptions& Options)
 {
-	UE_CLOG(!GetDefault<UEnhancedInputDeveloperSettings>()->bEnableInputModeFiltering,
-		LogEnhancedInput, Warning, TEXT("[%hs] bEnableInputModeFiltering is false in the Enhanced Input developer settings. Nothing will happen."),
+	UE_CLOGF(!GetDefault<UEnhancedInputDeveloperSettings>()->bEnableInputModeFiltering,
+		LogEnhancedInput, Warning, "[%s] bEnableInputModeFiltering is false in the Enhanced Input developer settings. Nothing will happen.",
 		__func__);
 	
 	UEnhancedPlayerInput* Input = GetPlayerInput();
 	if (!Input)
 	{
-		UE_LOG(LogEnhancedInput, Error, TEXT("[%hs] Null player input, unable to remove tags '%s' from the input mode"), __func__, *TagsToRemove.ToString());
+		UE_LOGF(LogEnhancedInput, Error, "[%hs] Null player input, unable to remove tags '%ls' from the input mode", __func__, *TagsToRemove.ToString());
 		return;
 	}
 
@@ -710,7 +724,7 @@ TArray<FKey> IEnhancedInputSubsystemInterface::QueryKeysMappedToAction(const UIn
 			{
 				if (Mapping.Action == Action)
 				{
-					MappedKeys.AddUnique(Mapping.Key);
+					MappedKeys.AddUnique(Mapping.Key.GetVirtualKey());
 				}
 			}
 		}
@@ -745,7 +759,7 @@ void IEnhancedInputSubsystemInterface::ValidateTrackedMappingContextsAreUnregist
 		{
 			if (IsValid(Pair.Key) && Pair.Key->GetRegistrationTrackingMode() != EMappingContextRegistrationTrackingMode::Untracked)
 			{
-				UE_LOG(LogEnhancedInput, Warning, TEXT("Input Mapping Context [%s] has tracking mode [%s] but is still applied and might be leaking, unregister it before deinitialization."),
+				UE_LOGF(LogEnhancedInput, Warning, "Input Mapping Context [%ls] has tracking mode [%ls] but is still applied and might be leaking, unregister it before deinitialization.",
 					*Pair.Key->GetName(), *UEnum::GetValueAsString(Pair.Key->GetRegistrationTrackingMode()));
 			}
 		}
@@ -779,7 +793,7 @@ TArray<FEnhancedActionKeyMapping> IEnhancedInputSubsystemInterface::ReorderMappi
 			{
 				if (!Trigger)
 				{
-					UE_LOG(LogEnhancedInput, Error, TEXT("Null input trigger detected in mapping to input action '%s'"), *GetNameSafe(Mapping.Action));
+					UE_LOGF(LogEnhancedInput, Error, "Null input trigger detected in mapping to input action '%ls'", *GetNameSafe(Mapping.Action));
 					continue;
 				}
 				
@@ -835,7 +849,7 @@ TArray<FEnhancedActionKeyMapping> IEnhancedInputSubsystemInterface::ReorderMappi
 		else
 		{
 			++NumEmptyMappings;
-			UE_LOG(LogEnhancedInput, Warning, TEXT("A Key Mapping with a blank action has been added! Ignoring the key mapping to '%s'"), *Mapping.Key.ToString());
+			UE_LOGF(LogEnhancedInput, Warning, "A Key Mapping with a blank action has been added! Ignoring the key mapping to '%ls'", *Mapping.Key.ToString());
 		}
 	}
 
@@ -904,7 +918,7 @@ void IEnhancedInputSubsystemInterface::RebuildControlMappings()
 		{
 			if (!Pair.Key || !Pair.Value)
 			{
-				UE_LOG(LogEnhancedInput, Error, TEXT("An invalid Mapping Context Redirect specified in '%s'"), PlatformSettings->GetConfigOverridePlatform());
+				UE_LOGF(LogEnhancedInput, Error, "An invalid Mapping Context Redirect specified in '%ls'", PlatformSettings->GetConfigOverridePlatform());
 				continue;
 			}
 			
@@ -918,10 +932,10 @@ void IEnhancedInputSubsystemInterface::RebuildControlMappings()
 				// Optional logging that may be helpful for debugging purposes
 				if (PlatformSettings->ShouldLogMappingContextRedirects())
 				{
-					UE_LOG(
+					UE_LOGF(
 						LogEnhancedInput,
 						Log,
-						TEXT("'%s' Redirecting Mapping Context '%s' -> '%s'"),
+						"'%ls' Redirecting Mapping Context '%ls' -> '%ls'",
 						PlatformSettings->GetConfigOverridePlatform(), *Pair.Key->GetName(), *Pair.Value->GetName()
 					);
 				}
@@ -952,6 +966,12 @@ void IEnhancedInputSubsystemInterface::RebuildControlMappings()
 		// Don't apply context specific keys immediately, allowing multiple mappings to the same key within the same context if required.
 		TArray<FKey> ContextAppliedKeys;
 		const UInputMappingContext* MappingContext = ContextPair.Key;
+
+		if (!ensure(IsValid(MappingContext)))
+		{
+			UE_LOGF(LogEnhancedInput, Error, "[%hs] Encountered an invalid mapping context while rebuilding control mappings. Some inputs may be ignored!", __func__);
+			continue;
+		}
 		
 		// Check if this mapping context can be applied in our current input mode on the player
 		// If it can't, then we will not process its mappings..
@@ -959,7 +979,7 @@ void IEnhancedInputSubsystemInterface::RebuildControlMappings()
 			MappingContext->ShouldFilterMappingByInputMode() &&
 			!MappingContext->GetInputModeQuery().Matches(CurrentInputMode))
 		{
-			UE_LOG(LogEnhancedInput, Log, TEXT("[%hs] Not applying mappings from IMC '%s' because it does not meet the requirements of the current input mode '%s'"),
+			UE_LOGF(LogEnhancedInput, Verbose, "[%hs] Not applying mappings from IMC '%ls' because it does not meet the requirements of the current input mode '%ls'",
 				__func__, *GetNameSafe(MappingContext), *CurrentInputMode.ToString());
 				
 			continue;
@@ -999,10 +1019,20 @@ void IEnhancedInputSubsystemInterface::RebuildControlMappings()
 			{
 				Mapping.Key = PlayerMappedKey;
 
-				// If this Input Action is flagged to consume input, then mark it's key state as being consumed every tick.
-				// This has the affect where the base UPlayerInput class will not fire any legacy bindings
-				if (Mapping.Action->bConsumesActionAndAxisMappings)
+				if (bTrackKeysForAllActionMappings)
 				{
+					// Track all key mappings for each action so that we can check if they've already been consumed before executing their action.
+					FKeyConsumptionOptions& Opts = PlayerInput->KeyConsumptionData.FindOrAdd(Mapping.Action);
+					Opts.KeysToConsume.AddUnique(Mapping.Key);
+					if (Mapping.Action->bConsumesActionAndAxisMappings)
+					{
+						Opts.EventsToCauseConsumption |= static_cast<ETriggerEvent>(Mapping.Action->TriggerEventsThatConsumeLegacyKeys);
+					}
+				}
+				else if (Mapping.Action->bConsumesActionAndAxisMappings)
+				{
+					// If this Input Action is flagged to consume input, then mark it's key state as being consumed every tick.
+					// This has the effect where the base UPlayerInput class will not fire any legacy bindings
 					FKeyConsumptionOptions& Opts = PlayerInput->KeyConsumptionData.FindOrAdd(Mapping.Action);
 					Opts.KeysToConsume.AddUnique(Mapping.Key);
 					Opts.EventsToCauseConsumption |= static_cast<ETriggerEvent>(Mapping.Action->TriggerEventsThatConsumeLegacyKeys);
@@ -1080,30 +1110,9 @@ void IEnhancedInputSubsystemInterface::RebuildControlMappings()
 			RemovedActions.Add(ActionInstance.Key.Get());
 		}
 
-		// Return true if the given FKey was in the old Player Input mappings
-		auto WasInOldMapping = [&OldMappings](const FKey& InKey) -> bool
-		{
-			return OldMappings.ContainsByPredicate(
-				[&InKey](const FEnhancedActionKeyMapping& OldMapping){ return OldMapping.Key == InKey; }
-				);
-		};
-	
 		for (FEnhancedActionKeyMapping& Mapping : PlayerInput->EnhancedActionMappings)
 		{
 			RemovedActions.Remove(Mapping.Action);
-
-			// Was this key pressed last frame? If so, then we need to mark it to be ignored by PlayerInput
-			// until it is released to avoid re-processing a triggered event.
-			// This also prevents actions from triggering if the key is being held whilst the IMC is added and bIgnoreAllPressedKeysUntilReleaseOnRebuild
-			// has been set by the user.
-			if (bIgnoreAllPressedKeysUntilReleaseOnRebuild && Mapping.Action->ValueType == EInputActionValueType::Boolean)
-			{				
-				const FKeyState* KeyState = PlayerInput->GetKeyState(Mapping.Key);
-				if(KeyState && KeyState->bDown)
-				{
-					Mapping.bShouldBeIgnored = true;
-				}
-			}
 
 			// Retain old mapping trigger/modifier state for identical key -> action mappings.
 			TArray<FEnhancedActionKeyMapping>::SizeType Idx = OldMappings.IndexOfByPredicate(
@@ -1116,18 +1125,62 @@ void IEnhancedInputSubsystemInterface::RebuildControlMappings()
 					// replace new mappings for old ones with different Trigger and Modifier settings.
 					return Mapping.Equals(Other);
 				});
+			
 			if (Idx != INDEX_NONE)
 			{
-				// Fix for UE-270589, behind a CVar for now just in case projects may have been relying on the old behavior
-				// and need a switch off to retain functionality. 
+				// REBUILT MAPPING: This mapping existed before the rebuild with the same
+				// Action, Key, and trigger/modifier types.
+
+				// Fix for UE-270589: Use triggers from the new (potentially higher-priority) IMC,
+				// but transfer runtime state from the old triggers to prevent false transitions.
+				// Equals() ensures triggers match in class and order, so index pairing is safe.
 				if (bRespectIMCPriorityForTriggers)
 				{
+					// Transfer runtime state (LastValue, HeldDuration, etc.) from old triggers
+					// to new ones via OnTriggerReinstanced before replacement. This prevents
+					// Pressed triggers from re-firing (LastValue preserved as "already actuated"),
+					// preserves timed trigger progress, and avoids needing bShouldBeIgnored which
+					// would break continuous triggers like Down. (UE-372464)
+					const int32 NumTriggers = FMath::Min(Mapping.Triggers.Num(), OldMappings[Idx].Triggers.Num());
+					for (int32 TriggerIdx = 0; TriggerIdx < NumTriggers; ++TriggerIdx)
+					{
+						if (Mapping.Triggers[TriggerIdx] && OldMappings[Idx].Triggers[TriggerIdx])
+						{
+							Mapping.Triggers[TriggerIdx]->OnTriggerReinstanced(OldMappings[Idx].Triggers[TriggerIdx]);
+						}
+					}
+
+					// Transfer runtime state from old modifiers to new ones (e.g. smoothing accumulators).
+					const int32 NumModifiers = FMath::Min(Mapping.Modifiers.Num(), OldMappings[Idx].Modifiers.Num());
+					for (int32 ModifierIdx = 0; ModifierIdx < NumModifiers; ++ModifierIdx)
+					{
+						if (Mapping.Modifiers[ModifierIdx] && OldMappings[Idx].Modifiers[ModifierIdx])
+						{
+							Mapping.Modifiers[ModifierIdx]->OnModifierReinstanced(OldMappings[Idx].Modifiers[ModifierIdx]);
+						}
+					}
+
 					OldMappings[Idx].Triggers = MoveTemp(Mapping.Triggers);
 					OldMappings[Idx].Modifiers = MoveTemp(Mapping.Modifiers);
 				}
 
 				Mapping = MoveTemp(OldMappings[Idx]);
 				OldMappings.RemoveAtSwap(Idx);
+			}
+			else
+			{
+				// This is a NEW key mapping that did not exist on the player before. No matching old mapping exists.
+				// If the key is already held, mark it to be ignored until release to prevent
+				// false trigger events on the first evaluation. This only applies to new
+				// mappings. Rebuilt mappings preserve trigger state in the scope above
+				if (bIgnoreAllPressedKeysUntilReleaseOnRebuild && Mapping.Action->ValueType == EInputActionValueType::Boolean)
+				{
+					const FKeyState* KeyState = PlayerInput->GetKeyState(Mapping.Key);
+					if (KeyState && KeyState->bDown)
+					{
+						Mapping.bShouldBeIgnored = true;
+					}
+				}
 			}
 		}
 

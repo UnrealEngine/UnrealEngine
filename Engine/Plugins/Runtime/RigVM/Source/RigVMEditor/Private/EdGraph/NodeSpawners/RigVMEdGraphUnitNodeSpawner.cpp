@@ -127,14 +127,14 @@ URigVMEdGraphNode* URigVMEdGraphUnitNodeSpawner::Invoke(URigVMEdGraph* ParentGra
 		}
 #endif
 
-		FRigVMAssetInterfacePtr Blueprint = FRigVMBlueprintUtils::FindAssetForGraph(ParentGraph);
+		FRigVMEditorAssetInterfacePtr Blueprint = FRigVMBlueprintUtils::FindAssetForGraph(ParentGraph);
 		NewNode = SpawnNode(ParentGraph, Blueprint, StructTemplate, MethodName, Location);
 	}
 
 	return NewNode;
 }
 
-URigVMEdGraphNode* URigVMEdGraphUnitNodeSpawner::SpawnNode(URigVMEdGraph* ParentGraph, FRigVMAssetInterfacePtr RigBlueprint, UScriptStruct* StructTemplate, const FName& InMethodName, FVector2D const Location)
+URigVMEdGraphNode* URigVMEdGraphUnitNodeSpawner::SpawnNode(URigVMEdGraph* ParentGraph, FRigVMEditorAssetInterfacePtr RigBlueprint, UScriptStruct* StructTemplate, const FName& InMethodName, FVector2D const Location)
 {
 	URigVMEdGraphNode* NewNode = nullptr;
 	URigVMEdGraph* RigGraph = Cast<URigVMEdGraph>(ParentGraph);
@@ -350,7 +350,7 @@ URigVMEdGraphNode* URigVMEdGraphUnitNodeSpawner::SpawnNode(URigVMEdGraph* Parent
 	return NewNode;
 }
 
-void URigVMEdGraphUnitNodeSpawner::HookupMutableNode(URigVMNode* InModelNode, FRigVMAssetInterfacePtr InRigBlueprint)
+void URigVMEdGraphUnitNodeSpawner::HookupMutableNode(URigVMNode* InModelNode, FRigVMEditorAssetInterfacePtr InRigBlueprint)
 {
 	if(!InRigBlueprint->GetRigVMEditorSettings()->bAutoLinkMutableNodes)
 	{

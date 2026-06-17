@@ -6,7 +6,7 @@ MeshDrawCommandSetup.cpp: Mesh draw command setup.
 
 #include "MeshDrawCommands.h"
 #include "BasePassRendering.h"
-#include "RendererModule.h"
+#include "LogRenderer.h"
 #include "ScenePrivate.h"
 #include "TranslucentRendering.h"
 #include "InstanceCulling/InstanceCullingManager.h"
@@ -25,11 +25,20 @@ static TAutoConsoleVariable<int32> CVarMeshDrawCommandsParallelPassSetup(
 	TEXT("Whether to setup mesh draw command pass in parallel."),
 	ECVF_RenderThreadSafe);
 
+static TAutoConsoleVariable<int32> CVarMeshSortingMethodWithoutEarlyZ(
+	TEXT("r.MeshSortingMethodWithoutEarlyZ"),
+	0,
+	TEXT("How to sort mesh commands:\n")
+	TEXT("\t0: Sort by state, roughly front to back (Default).\n")
+	TEXT("\t1: Strict front to back sorting.\n"),
+	ECVF_RenderThreadSafe);
+
 static TAutoConsoleVariable<int32> CVarMobileMeshSortingMethod(
 	TEXT("r.Mobile.MeshSortingMethod"),
-	0,
+	-1,
 	TEXT("How to sort mesh commands on mobile:\n")
-	TEXT("\t0: Sort by state, roughly front to back (Default).\n")
+	TEXT("\t-1: Use r.MeshSortingMethodWithoutEarlyZ (Default).\n")
+	TEXT("\t0: Sort by state, roughly front to back.\n")
 	TEXT("\t1: Strict front to back sorting.\n"),
 	ECVF_RenderThreadSafe);
 
@@ -264,7 +273,7 @@ void MergeMobileBasePassMeshDrawCommands(
 	}
 }
 
-static uint64 GetMobileBasePassSortKey_FrontToBack(bool bMasked, bool bBackground, uint32 PipelineId, int32 StateBucketId, float PrimitiveDistance)
+static uint64 GetSortKey_FrontToBack(bool bMasked, bool bBackground, uint32 PipelineId, int32 StateBucketId, float PrimitiveDistance)
 {
 	union
 	{
@@ -304,7 +313,7 @@ static uint32 DepthBuckets_4(float Distance)
 	return (uint32)FMath::Clamp<int32>(Exp, 0, 15);
 }
 
-static uint64 GetMobileBasePassSortKey_ByState(bool bMasked, bool bBackground, uint32 PipelineId, uint32 StateBucketId, float PipelineDistance, float StateBucketDistance, float PrimitiveDistance)
+static uint64 GetSortKey_ByState(bool bMasked, bool bBackground, uint32 PipelineId, uint32 StateBucketId, float PipelineDistance, float StateBucketDistance, float PrimitiveDistance)
 {
 	// maximum primitive distance for bucketing, aprox 10.5km 
 	constexpr float PrimitiveMaxDepth = (1 << 20);
@@ -338,29 +347,32 @@ static uint64 GetMobileBasePassSortKey_ByState(bool bMasked, bool bBackground, u
 }
 
 /**
-* Compute mesh sort keys for the mobile base pass
-*/
-void UpdateMobilePassMeshSortKeys(
+ * Compute mesh sort keys to reduce overdraw
+ */
+static void UpdateMeshSortKeys(
+	bool bMobile,
 	const FVector& ViewOrigin,
 	const TScenePrimitiveArray<FPrimitiveBounds>& ScenePrimitiveBounds,
 	FMeshCommandOneFrameArray& VisibleMeshCommands
 )
 {
-	QUICK_SCOPE_CYCLE_COUNTER(STAT_UpdateMobilePassMeshSortKeys);
+	QUICK_SCOPE_CYCLE_COUNTER(STAT_UpdateMeshSortKeys);
 
 	// Object radius past which we treat object as part of 'background'
 	constexpr float MIN_BACKGROUND_OBJECT_RADIUS = 500000;
 
-	int32 NumCmds = VisibleMeshCommands.Num();
-	int32 MeshSortingMethod = CVarMobileMeshSortingMethod.GetValueOnAnyThread();
-	
+	const int32 NumCmds = VisibleMeshCommands.Num();
+	const int32 MobileMeshSortingMethod = bMobile ? CVarMobileMeshSortingMethod.GetValueOnAnyThread() : -1;
+	const int32 MeshSortingMethod = (MobileMeshSortingMethod >= 0)
+		? MobileMeshSortingMethod
+		: CVarMeshSortingMethodWithoutEarlyZ.GetValueOnAnyThread();
+
 	if (MeshSortingMethod == 1) //strict front to back sorting
 	{
 		// compute sort key for each mesh command
 		for (int32 CmdIdx = 0; CmdIdx < NumCmds; ++CmdIdx)
 		{
 			FVisibleMeshDrawCommand& Cmd = VisibleMeshCommands[CmdIdx];
-			// Set in MobileBasePass.cpp - GetBasePassStaticSortKey;
 			bool bMasked = Cmd.SortKey.BasePass.Masked == 1;
 			bool bBackground = Cmd.SortKey.BasePass.Background == 1;
 			float PrimitiveDistance = 0;
@@ -374,7 +386,7 @@ void UpdateMobilePassMeshSortKeys(
 			uint32 PipelineId = Cmd.MeshDrawCommand->CachedPipelineId.GetId();
 			// use state bucket if dynamic instancing is enabled, otherwise identify same meshes by index buffer resource
 			uint32 StateBucketId = Cmd.StateBucketId >= 0 ? Cmd.StateBucketId : PointerHash(Cmd.MeshDrawCommand->IndexBuffer);
-			Cmd.SortKey.PackedData = GetMobileBasePassSortKey_FrontToBack(bMasked, bBackground, PipelineId, StateBucketId, PrimitiveDistance);
+			Cmd.SortKey.PackedData = GetSortKey_FrontToBack(bMasked, bBackground, PipelineId, StateBucketId, PrimitiveDistance);
 		}
 	}
 	else
@@ -419,7 +431,6 @@ void UpdateMobilePassMeshSortKeys(
 		for (int32 CmdIdx = 0; CmdIdx < NumCmds; ++CmdIdx)
 		{
 			FVisibleMeshDrawCommand& Cmd = VisibleMeshCommands[CmdIdx];
-			// Set in MobileBasePass.cpp - GetBasePassStaticSortKey;
 			bool bMasked = Cmd.SortKey.BasePass.Masked == 1;
 			bool bBackground = Cmd.SortKey.BasePass.Background == 1;
 			float PrimitiveDistance = 0;
@@ -438,7 +449,7 @@ void UpdateMobilePassMeshSortKeys(
 			uint64 PipelineAndStateBucketId = ((uint64)PipelineId << 32u) | StateBucketId;
 			float StateBucketDistance = StateBucketDistances.FindRef(PipelineAndStateBucketId);
 
-			Cmd.SortKey.PackedData = GetMobileBasePassSortKey_ByState(bMasked, bBackground, PipelineId, StateBucketId, MeanPipelineDistance, StateBucketDistance, PrimitiveDistance);
+			Cmd.SortKey.PackedData = GetSortKey_ByState(bMasked, bBackground, PipelineId, StateBucketId, MeanPipelineDistance, StateBucketDistance, PrimitiveDistance);
 		}
 	}
 }
@@ -1038,8 +1049,11 @@ public:
 		const bool bMobileShadingBasePass = Context.ShadingPath == EShadingPath::Mobile && Context.PassType == EMeshPass::BasePass;
 		// On SM5 Mobile platform, still want the same sorting
 		// Mobile pass expects mesh sorting
-		const bool bNeedsUpdateMobilePassMeshSortKeys = bMobile && (Context.PassType == EMeshPass::DepthPass
-																|| (Context.PassType == EMeshPass::BasePass && Context.Scene->EarlyZPassMode != DDM_AllOpaque));
+		// Also sort if EarlyZPassMode is disabled to reduce overdraw
+		const bool bNeedsUpdateMeshSortKeys =
+			(bMobile || (Context.Scene->EarlyZPassMode == DDM_None)) &&
+			((Context.PassType == EMeshPass::DepthPass) ||
+				((Context.PassType == EMeshPass::BasePass) && Context.Scene->EarlyZPassMode != DDM_AllOpaque));
 
 		if (bMobileShadingBasePass)
 		{
@@ -1107,10 +1121,10 @@ public:
 				);
 			}
 
-			// Update sort keys.
-			if (bNeedsUpdateMobilePassMeshSortKeys)
+			if (bNeedsUpdateMeshSortKeys)
 			{
-				UpdateMobilePassMeshSortKeys(
+				UpdateMeshSortKeys(
+					bMobile,
 					Context.ViewOrigin,
 					*Context.PrimitiveBounds,
 					Context.MeshDrawCommands
@@ -1129,7 +1143,7 @@ public:
 				}
 				else
 				{
-					bInverseSorting &= OIT::IsSortedPixelsEnabledForPass(OITPass_SeperateTranslucency);
+					bInverseSorting &= OIT::IsSortedPixelsEnabledForPass(OITPass_SeparateTranslucency);
 				}
 
 				UpdateTranslucentMeshSortKeys(
@@ -1235,7 +1249,7 @@ void SortAndMergeDynamicPassMeshDrawCommands(
 	const FGPUScenePrimitiveCollector* DynamicPrimitiveCollector)
 {
 	const ERHIFeatureLevel::Type FeatureLevel = SceneView.GetFeatureLevel();
-	const bool bUseGPUScene = UseGPUScene(GMaxRHIShaderPlatform, FeatureLevel);
+	const bool bUseGPUScene = UseGPUScene(SceneView.GetShaderPlatform());
 
 	const int32 NumDrawCommands = VisibleMeshDrawCommands.Num();
 	if (NumDrawCommands > 0)
@@ -1390,7 +1404,7 @@ void FParallelMeshDrawCommandPass::DispatchPassSetup(
 	TaskContext.ShadingPath = GetFeatureLevelShadingPath(View.GetFeatureLevel());
 	TaskContext.ShaderPlatform = Scene->GetShaderPlatform();
 	TaskContext.PassType = PassType;
-	TaskContext.bUseGPUScene = UseGPUScene(GMaxRHIShaderPlatform, View.GetFeatureLevel());
+	TaskContext.bUseGPUScene = UseGPUScene(View.GetShaderPlatform());
 	TaskContext.bDynamicInstancing = IsDynamicInstancingEnabled(View.GetFeatureLevel());
 	TaskContext.bReverseCulling = View.bReverseCulling;
 	TaskContext.bRenderSceneTwoSided = View.bRenderSceneTwoSided;
@@ -1403,7 +1417,7 @@ void FParallelMeshDrawCommandPass::DispatchPassSetup(
 
 	const bool bIsMainViewPass = PassType != EMeshPass::Num && (FPassProcessorManager::GetPassFlags(TaskContext.ShadingPath, TaskContext.PassType) & EMeshPassFlags::MainView) != EMeshPassFlags::None;
 	// GPUCULL_TODO: Note the InstanceFactor is ignored by the GPU-Scene supported instances, but is used for legacy primitives.
-	TaskContext.InstanceFactor = (bIsMainViewPass && View.IsInstancedStereoPass()) ? 2 : 1;
+	TaskContext.InstanceFactor = (bIsMainViewPass && View.IsInstancedStereo() && IStereoRendering::IsAPrimaryView(View)) ? 2 : 1;
 
 	TaskContext.InstanceCullingContext = MoveTemp(InstanceCullingContext); 
 
@@ -1412,7 +1426,7 @@ void FParallelMeshDrawCommandPass::DispatchPassSetup(
 	TaskContext.TranslucentSortPolicy = View.TranslucentSortPolicy;
 	TaskContext.TranslucentSortAxis = View.TranslucentSortAxis;
 	TaskContext.ViewOrigin = View.ViewMatrices.GetViewOrigin();
-	TaskContext.ViewMatrix = View.ViewMatrices.GetViewMatrix();
+	TaskContext.ViewMatrix = View.ViewMatrices.GetWorldToView();
 	TaskContext.PrimitiveBounds = &Scene->PrimitiveBounds;
 
 	switch (PassType)
@@ -1813,10 +1827,10 @@ void FParallelMeshDrawCommandPass::DumpInstancingStats() const
 {
 	if (!PassNameForStats.IsEmpty() && TaskContext.VisibleMeshDrawCommandsNum > 0)
 	{
-		UE_LOG(LogRenderer, Log, TEXT("Instancing stats for %s"), *PassNameForStats);
-		UE_LOG(LogRenderer, Log, TEXT("   %i Mesh Draw Commands in %i instancing state buckets"), TaskContext.VisibleMeshDrawCommandsNum, TaskContext.NewPassVisibleMeshDrawCommandsNum);
-		UE_LOG(LogRenderer, Log, TEXT("   Largest %i"), TaskContext.MaxInstances);
-		UE_LOG(LogRenderer, Log, TEXT("   %.1f Dynamic Instancing draw call reduction factor"), TaskContext.VisibleMeshDrawCommandsNum / (float)TaskContext.NewPassVisibleMeshDrawCommandsNum);
+		UE_LOGF(LogRenderer, Log, "Instancing stats for %ls", *PassNameForStats);
+		UE_LOGF(LogRenderer, Log, "   %i Mesh Draw Commands in %i instancing state buckets", TaskContext.VisibleMeshDrawCommandsNum, TaskContext.NewPassVisibleMeshDrawCommandsNum);
+		UE_LOGF(LogRenderer, Log, "   Largest %i", TaskContext.MaxInstances);
+		UE_LOGF(LogRenderer, Log, "   %.1f Dynamic Instancing draw call reduction factor", TaskContext.VisibleMeshDrawCommandsNum / (float)TaskContext.NewPassVisibleMeshDrawCommandsNum);
 	}
 }
 

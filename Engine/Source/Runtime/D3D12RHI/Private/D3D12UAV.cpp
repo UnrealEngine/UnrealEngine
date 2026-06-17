@@ -427,13 +427,6 @@ void FD3D12CommandContext::ClearUAV(TRHICommandList_RecursiveHazardous<FD3D12Com
 				Context.GraphicsCommandList()->ClearUnorderedAccessViewUint(GPUHandle, OfflineHandle, UAV.GetResource()->GetResource(), *reinterpret_cast<const UINT(*)[4]>(ClearValues), 0, nullptr);
 				Context.UpdateResidency(UAV.GetResource());
 				Context.ConditionalSplitCommandList();
-
-			#if (RHI_NEW_GPU_PROFILER == 0)
-				if (Context.IsDefaultContext())
-				{
-					ParentDevice->RegisterGPUWork(1);
-				}
-			#endif
 			});
 		}
 		else

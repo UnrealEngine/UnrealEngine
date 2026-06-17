@@ -19,7 +19,10 @@ public:
 	virtual TSoftClassPtr<UObject> GetAssetClass() const override { return UCurveTable::StaticClass(); }
 	virtual TConstArrayView<FAssetCategoryPath> GetAssetCategories() const override
 	{
-		static const auto Categories = { EAssetCategoryPaths::Misc };
+		static const TArray<FAssetCategoryPath> Categories = 
+			{
+				FAssetCategoryPath(EAssetCategoryPaths::Data, NSLOCTEXT("AssetDefinition", "AssetDefinition_CurveTableSubMenu", "Curve"), ECategoryMenuType::Section)
+			};
 		return Categories;
 	}
 	virtual bool CanImport() const override { return true; }

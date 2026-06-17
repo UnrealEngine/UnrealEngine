@@ -526,7 +526,7 @@ void SNavigationToolFilterBar::CreateFilterWidgetsFromConfig()
 	FSequencerFilterBarConfig* const Config = ToolSettings->FindFilterBar(InstanceIdentifier);
 	if (!Config)
 	{
-		UE_LOG(LogSequenceNavigator, Error, TEXT("SNavigationToolFilterBar requires that you specify a FilterBarIdentifier to load settings"));
+		UE_LOGF(LogSequenceNavigator, Error, "SNavigationToolFilterBar requires that you specify a FilterBarIdentifier to load settings");
 		return;
 	}
 

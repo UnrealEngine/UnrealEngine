@@ -6,17 +6,21 @@ public class ZenDashboard : ModuleRules
 {
 	public ZenDashboard(ReadOnlyTargetRules Target) : base(Target)
 	{
+		bRequiresPlatformSDK = true;
 		bTreatAsEngineModule = true;
+		PrivateDefinitions.Add("WITH_CURL=1");
 
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{
 				"ApplicationCore",
 				"Core",
+				"HTTP",
 				"Json",
 				"Projects",
 				"Slate",
 				"SlateCore",
+				"SSL",
 				"StandaloneRenderer",
 				"StorageServerWidgets",
 				"Zen"
@@ -32,6 +36,16 @@ public class ZenDashboard : ModuleRules
 			);
 		}
 
+		if (Target.Platform.IsInGroup(UnrealPlatformGroup.Windows) && Target.WindowsPlatform.bUseXCurl)
+		{
+			PublicDependencyModuleNames.Add("XCurl");
+		}
+		else
+		{
+			AddEngineThirdPartyPrivateStaticDependencies(Target, "libcurl");
+		}
+
+		AddEngineThirdPartyPrivateStaticDependencies(Target, "OpenSSL");
 		PublicIncludePathModuleNames.Add("Launch");
 	}
 }

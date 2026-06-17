@@ -9,11 +9,12 @@
 #include "RayTracingInstance.h"
 #include "RayTracingInstanceBufferUtil.h"
 #include "RayTracingPayloadType.h"
-#include "RendererPrivate.h"
-#include "ScenePrivate.h"
 #include "PrimitiveDrawingUtils.h"
 #include "VolumeLighting.h"
 #include "VolumetricFog.h"
+#include "FogRendering.h"
+#include "SceneTextureParameters.h"
+#include "ShaderCompilerCore.h"
 
 #if RHI_RAYTRACING
 FIntVector GetVoxelCoord(uint32 VoxelIndex, FIntVector VolumeResolution)
@@ -170,7 +171,7 @@ void GenerateRayTracingGeometryInstance(
 
 	GeometryInitializer.Segments.Add(Segment);
 	GeometryInitializer.TotalPrimitiveCount = Segment.NumPrimitives;
-	RayTracingGeometries.Add(RHICreateRayTracingGeometry(GeometryInitializer));
+	RayTracingGeometries.Add(GraphBuilder.RHICmdList.CreateRayTracingGeometry(GeometryInitializer));
 	RayTracingTransforms.Add(HeterogeneousVolumeInterface->GetLocalToWorld());
 }
 
@@ -344,6 +345,7 @@ class FRenderLightingCacheWithPreshadingRGS : public FGlobalShader
 
 		// Shadow data
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FForwardLightUniformParameters, ForwardLightStruct)
+		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FForwardDirectionalLightShadowMapParameters, ForwardDirLightShadowStruct)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FVolumeShadowingShaderParameters, VolumeShadowingShaderParameters)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FVirtualShadowMapSamplingParameters, VirtualShadowMapSamplingParameters)
 		SHADER_PARAMETER(int32, VirtualShadowMapId)
@@ -392,8 +394,7 @@ class FRenderLightingCacheWithPreshadingRGS : public FGlobalShader
 	{
 		FMaterialShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
 
-		bool bSupportVirtualShadowMap = IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM5);
-		if (bSupportVirtualShadowMap)
+		if (DoesPlatformSupportVirtualShadowMaps(Parameters.Platform))
 		{
 			OutEnvironment.SetDefine(TEXT("VIRTUAL_SHADOW_MAP"), 1);
 			FVirtualShadowMapArray::SetShaderDefines(OutEnvironment);
@@ -434,6 +435,7 @@ class FRenderSingleScatteringWithPreshadingRGS : public FGlobalShader
 
 		// Shadow data
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FForwardLightUniformParameters, ForwardLightStruct)
+		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FForwardDirectionalLightShadowMapParameters, ForwardDirLightShadowStruct)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FVolumeShadowingShaderParameters, VolumeShadowingShaderParameters)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FVirtualShadowMapSamplingParameters, VirtualShadowMapSamplingParameters)
 		SHADER_PARAMETER(int32, VirtualShadowMapId)
@@ -475,8 +477,7 @@ class FRenderSingleScatteringWithPreshadingRGS : public FGlobalShader
 	{
 		FMaterialShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
 
-		bool bSupportVirtualShadowMap = IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM5);
-		if (bSupportVirtualShadowMap)
+		if (DoesPlatformSupportVirtualShadowMaps(Parameters.Platform))
 		{
 			OutEnvironment.SetDefine(TEXT("VIRTUAL_SHADOW_MAP"), 1);
 			FVirtualShadowMapArray::SetShaderDefines(OutEnvironment);
@@ -632,6 +633,7 @@ void RenderLightingCacheWithPreshadingHardwareRayTracing(
 
 		// Shadow data
 		PassParameters->ForwardLightStruct = View.ForwardLightingResources.ForwardLightUniformBuffer;
+		PassParameters->ForwardDirLightShadowStruct = View.ForwardLightingResources.ForwardDirLightShadowUniformBuffer;
 		if (VisibleLightInfo != nullptr)
 		{
 			const FProjectedShadowInfo* ProjectedShadowInfo = GetShadowForInjectionIntoVolumetricFog(*VisibleLightInfo);
@@ -655,7 +657,7 @@ void RenderLightingCacheWithPreshadingHardwareRayTracing(
 
 		// Global illumination data
 		auto* LumenUniforms = GraphBuilder.AllocParameters<FLumenTranslucencyLightingUniforms>();
-		LumenUniforms->Parameters = GetLumenTranslucencyLightingParameters(GraphBuilder, View.GetLumenTranslucencyGIVolume(), View.LumenFrontLayerTranslucency);
+		LumenUniforms->Parameters = GetLumenTranslucencyLightingParameters(GraphBuilder, View.GetLumenTranslucencyGIVolume());
 		PassParameters->LumenGIVolumeStruct = GraphBuilder.CreateUniformBuffer(LumenUniforms);
 		// TODO: Ambient occlusion pipeline
 		//PassParameters->AmbientOcclusionTexture = AmbientOcclusionTexture;
@@ -670,7 +672,7 @@ void RenderLightingCacheWithPreshadingHardwareRayTracing(
 #if WANTS_DRAW_MESH_EVENTS
 	if (GetEmitDrawEvents())
 	{
-		FString LightName = TEXT("none");
+		FString LightName = "none";
 		if (LightSceneInfo != nullptr)
 		{
 			FSceneRenderer::GetLightNameForDrawEvent(LightSceneInfo->Proxy, LightName);
@@ -797,6 +799,7 @@ void RenderSingleScatteringWithPreshadingHardwareRayTracing(
 
 		// Shadow data
 		PassParameters->ForwardLightStruct = View.ForwardLightingResources.ForwardLightUniformBuffer;
+		PassParameters->ForwardDirLightShadowStruct = View.ForwardLightingResources.ForwardDirLightShadowUniformBuffer;
 		if (VisibleLightInfo != nullptr)
 		{
 			const FProjectedShadowInfo* ProjectedShadowInfo = GetShadowForInjectionIntoVolumetricFog(*VisibleLightInfo);
@@ -823,7 +826,7 @@ void RenderSingleScatteringWithPreshadingHardwareRayTracing(
 
 		// Indirect lighting data
 		auto* LumenUniforms = GraphBuilder.AllocParameters<FLumenTranslucencyLightingUniforms>();
-		LumenUniforms->Parameters = GetLumenTranslucencyLightingParameters(GraphBuilder, View.GetLumenTranslucencyGIVolume(), View.LumenFrontLayerTranslucency);
+		LumenUniforms->Parameters = GetLumenTranslucencyLightingParameters(GraphBuilder, View.GetLumenTranslucencyGIVolume());
 		PassParameters->LumenGIVolumeStruct = GraphBuilder.CreateUniformBuffer(LumenUniforms);
 
 		// Sparse Voxel data
@@ -864,7 +867,7 @@ void RenderSingleScatteringWithPreshadingHardwareRayTracing(
 	TShaderRef<FRenderSingleScatteringWithPreshadingRGS> RayGenerationShader = View.ShaderMap->GetShader<FRenderSingleScatteringWithPreshadingRGS>(PermutationVector);
 	FIntPoint DispatchResolution = View.ViewRect.Size();
 
-	FString LightName = TEXT("none");
+	FString LightName = "none";
 	if (LightSceneInfo != nullptr)
 	{
 		FSceneRenderer::GetLightNameForDrawEvent(LightSceneInfo->Proxy, LightName);

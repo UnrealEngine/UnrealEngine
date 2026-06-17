@@ -12,13 +12,16 @@
 #include "ExrReaderGpu.h"
 #include "RHICommandList.h"
 #include "ExrSwizzlingShader.h"
+#include "MediaShaders.h"
 #include "SceneUtils.h"
 
 
 #include "Engine/TextureRenderTarget2D.h"
 #include "GlobalShader.h"
+#include "Logging/StructuredLog.h"
 #include "CommonRenderResources.h"
-#include "ImgMediaSourceColorSettings.h"
+#include "BaseMediaSourceColorSettings.h"
+#include "ColorManagement/TransferFunctions.h"
 #include "Loader/ImgMediaLoader.h"
 #include "PostProcess/DrawRectangle.h"
 #include "RHIStaticStates.h"
@@ -26,6 +29,7 @@
 #include "ShaderParameterUtils.h"
 #include "TextureResource.h"
 #include "ScreenPass.h"
+#include "ProfilingDebugging/RealtimeGPUProfiler.h"
 
 
 DECLARE_GPU_STAT_NAMED(ExrImgMediaReaderGpu, TEXT("ExrImgGpu"));
@@ -79,14 +83,14 @@ namespace {
 /* FExrImgMediaReaderGpu structors
  *****************************************************************************/
 
-FExrImgMediaReaderGpu::FExrImgMediaReaderGpu(const TSharedRef<FImgMediaLoader, ESPMode::ThreadSafe>& InLoader)
-	: FExrImgMediaReader(InLoader)
+FExrImgMediaReaderGpu::FExrImgMediaReaderGpu(const TSharedRef<FImgMediaLoader, ESPMode::ThreadSafe>& InLoader, const FString& InLayerName)
+	: FExrImgMediaReader(InLoader, InLayerName)
 	, LastTickedFrameCounter((uint64)-1)
 	, bIsShuttingDown(false)
 	, bFallBackToCPU(false)
 {
-
 }
+
 
 FExrImgMediaReaderGpu::~FExrImgMediaReaderGpu()
 {
@@ -110,9 +114,15 @@ FExrImgMediaReaderGpu::~FExrImgMediaReaderGpu()
 	});
 }
 
+bool FExrImgMediaReaderGpu::GetFrameInfo(const FString& ImagePath, FImgMediaFrameInfo& OutInfo)
+{
+	// Skip the CPU reader's single-mip clamp; the GPU path reads in-file mip levels natively.
+	return GetInfo(ImagePath, OutInfo);
+}
+
 FExrImgMediaReader::EReadResult FExrImgMediaReaderGpu::ReadMip
 	( const int32 CurrentMipLevel
-	, const FImgMediaTileSelection& CurrentTileSelection
+	, const FMediaTileSelection& CurrentTileSelection
 	, TSharedPtr<FImgMediaFrame, ESPMode::ThreadSafe> OutFrame
 	, FSampleConverterParameters& ConverterParams
 	, TSharedPtr<FExrMediaTextureSampleConverter, ESPMode::ThreadSafe> SampleConverter
@@ -122,10 +132,14 @@ FExrImgMediaReader::EReadResult FExrImgMediaReaderGpu::ReadMip
 	TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("ExrReaderGpu.ReadMip %d"), CurrentMipLevel));
 
 	// Next mip level.
-	int MipLevelDiv = 1 << CurrentMipLevel;
-	FIntPoint CurrentMipDim = ConverterParams.FullResolution / MipLevelDiv;
+	const int MipLevelDiv = 1 << CurrentMipLevel;
+	const FIntPoint CurrentMipDim = (ConverterParams.FullResolution / MipLevelDiv).ComponentMax(FIntPoint(1,1));
 	const FImgMediaFrameInfo& FrameInfo = ConverterParams.FrameInfo;
-	const SIZE_T BufferSize = GetBufferSize(CurrentMipDim, FrameInfo.NumChannels, FrameInfo.bHasTiles, FrameInfo.NumTiles / MipLevelDiv);
+	const FIntPoint CurrentNumTiles = FIntPoint(
+		FMath::Max(1, FMath::CeilToInt(static_cast<float>(FrameInfo.NumTiles.X) / MipLevelDiv)),
+		FMath::Max(1, FMath::CeilToInt(static_cast<float>(FrameInfo.NumTiles.Y) / MipLevelDiv)));
+
+	const SIZE_T BufferSize = GetBufferSize(CurrentMipDim, FrameInfo.NumChannels, FrameInfo.bHasTiles, CurrentNumTiles);
 	
 	FStructuredBufferPoolItemSharedPtr BufferData = SampleConverter->GetOrCreateMipLevelBuffer(
 		CurrentMipLevel,
@@ -181,7 +195,8 @@ FExrImgMediaReader::EReadResult FExrImgMediaReaderGpu::ReadMip
 			ENQUEUE_RENDER_COMMAND(CopyFromUploadBuffer)([SampleConverter, BufferData, BufferRegionsToCopy, FrameId = ConverterParams.FrameId](FRHICommandListImmediate& RHICmdList)
 				{
 					RHI_BREADCRUMB_EVENT_STAT_F(RHICmdList, ExrImgMediaReaderGpu_CopyUploadBuffer, "ExrReaderGpu.StartCopy", "ExrReaderGpu.StartCopy %d", FrameId);
-					SCOPED_GPU_STAT(RHICmdList, ExrImgMediaReaderGpu_CopyUploadBuffer);
+
+					RHICmdList.Transition(FRHITransitionInfo(BufferData->ShaderAccessBufferRef, ERHIAccess::SRVMask, ERHIAccess::CopyDest));
 
 					if (BufferRegionsToCopy.IsEmpty())
 					{
@@ -194,12 +209,14 @@ FExrImgMediaReader::EReadResult FExrImgMediaReaderGpu::ReadMip
 							RHICmdList.CopyBufferRegion(BufferData->ShaderAccessBufferRef, Region.X, BufferData->UploadBufferRef, Region.X, Region.Y);
 						}
 					}
+
+					RHICmdList.Transition(FRHITransitionInfo(BufferData->ShaderAccessBufferRef, ERHIAccess::CopyDest, ERHIAccess::SRVMask));
 				});
 		}
 	}
 	else
 	{
-		UE_LOG(LogImgMedia, Error, TEXT("Could not load %s"), *ImagePath);
+		UE_LOGF(LogImgMedia, Error, "Could not load %ls", *ImagePath);
 		return Fail;
 	}
 
@@ -209,10 +226,10 @@ FExrImgMediaReader::EReadResult FExrImgMediaReaderGpu::ReadMip
 /* FExrImgMediaReaderGpu interface
  *****************************************************************************/
 
-bool FExrImgMediaReaderGpu::ReadFrame(int32 FrameId, const TMap<int32, FImgMediaTileSelection>& InMipTiles, TSharedPtr<FImgMediaFrame, ESPMode::ThreadSafe> OutFrame)
+bool FExrImgMediaReaderGpu::ReadFrame(int32 FrameId, const TMap<int32, FMediaTileSelection>& InMipTiles, TSharedPtr<FImgMediaFrame, ESPMode::ThreadSafe> OutFrame)
 {
 	// Fall back to cpu?
-	if (bFallBackToCPU)
+	if (bFallBackToCPU.load(std::memory_order_acquire))
 	{
 		return FExrImgMediaReader::ReadFrame(FrameId, InMipTiles, OutFrame);
 	}
@@ -222,7 +239,23 @@ bool FExrImgMediaReaderGpu::ReadFrame(int32 FrameId, const TMap<int32, FImgMedia
 	{
 		return false;
 	}
-	
+
+	/**
+	 * The GPU raw block reader cannot perform per-channel selection. Any file
+	 * that warrants a LayerName almost certainly has more than four channels
+	 * total, which IsOptimizedForGpu() would already have rejected. Delegate
+	 * all layer-name reads to the CPU reader which handles them correctly.
+	 */
+	if (!LayerName.IsEmpty())
+	{
+		UE_LOGFMT(LogImgMedia, Warning,
+			"GPU reader does not support EXR layer selection (layer '{0}'). Falling back to CPU reader.",
+			LayerName);
+		bFallBackToCPU.store(true, std::memory_order_release);
+		
+		return FExrImgMediaReader::ReadFrame(FrameId, InMipTiles, OutFrame);
+	}
+
 	const FString& LargestImagePath = Loader->GetImagePath(FrameId, 0);
 	FImgMediaFrameInfo FrameInfo;
 	if (!GetInfo(LargestImagePath, FrameInfo, OutFrame))
@@ -250,14 +283,14 @@ bool FExrImgMediaReaderGpu::ReadFrame(int32 FrameId, const TMap<int32, FImgMedia
 
 	{
 		// Force mip level to be upscaled to all higher quality mips.
-		TMap<int32, FImgMediaTileSelection> InMipTilesCopy = InMipTiles;
+		TMap<int32, FMediaTileSelection> InMipTilesCopy = InMipTiles;
 		const int32 MipToUpscale = FMath::Clamp(Loader->GetMinimumLevelToUpscale(), -1, ConverterParams.NumMipLevels - 1);
 
 		if (ConverterParams.NumMipLevels > 1 && MipToUpscale >= 0)
 		{
 			ConverterParams.UpscaleMip = MipToUpscale;
 
-			FImgMediaTileSelection FullSelection = FImgMediaTileSelection::CreateForTargetMipLevel(ConverterParams.FullResolution, FrameInfo.TileDimensions, MipToUpscale, true);
+			FMediaTileSelection FullSelection = FMediaTileSelection::CreateForTargetMipLevel(ConverterParams.FullResolution, FrameInfo.TileDimensions, MipToUpscale, true);
 			if (InMipTilesCopy.Contains(MipToUpscale))
 			{
 				InMipTilesCopy[MipToUpscale] = FullSelection;
@@ -269,10 +302,10 @@ bool FExrImgMediaReaderGpu::ReadFrame(int32 FrameId, const TMap<int32, FImgMedia
 		}
 
 		// Loop over all mips.
-		for (const TPair<int32, FImgMediaTileSelection>& TilesPerMip : InMipTilesCopy)
+		for (const TPair<int32, FMediaTileSelection>& TilesPerMip : InMipTilesCopy)
 		{
 			const int32 CurrentMipLevel = TilesPerMip.Key;
-			const FImgMediaTileSelection& CurrentTileSelection = TilesPerMip.Value;
+			const FMediaTileSelection& CurrentTileSelection = TilesPerMip.Value;
 
 			if (!CurrentTileSelection.IsAnyVisible())
 			{
@@ -296,13 +329,13 @@ bool FExrImgMediaReaderGpu::ReadFrame(int32 FrameId, const TMap<int32, FImgMedia
 					{
 						if (Info.CompressionName != "Uncompressed")
 						{
-							UE_LOG(LogImgMedia, Error, TEXT("GPU Reader cannot read compressed file %s."), *ImagePath);
-							UE_LOG(LogImgMedia, Error, TEXT("Compressed and uncompressed files should not be mixed in a single sequence."));
+							UE_LOGF(LogImgMedia, Error, "GPU Reader cannot read compressed file %ls.", *ImagePath);
+							UE_LOGF(LogImgMedia, Error, "Compressed and uncompressed files should not be mixed in a single sequence.");
 						}
 					}
 
 					// Fall back to CPU.
-					bFallBackToCPU = true;
+					bFallBackToCPU.store(true, std::memory_order_release);
 
 					return FExrImgMediaReader::ReadFrame(ConverterParams.FrameId, InMipTiles, OutFrame);
 				}
@@ -322,9 +355,9 @@ bool FExrImgMediaReaderGpu::ReadFrame(int32 FrameId, const TMap<int32, FImgMedia
 		
 		// Create viewport(s) with all mip/tiles present
 		FScopeLock Lock(&OutFrame->MipTilesPresent.CriticalSection);
-		for (const TPair<int32, FImgMediaTileSelection>& TilesPerMip : OutFrame->MipTilesPresent.GetDataUnsafe())
+		for (const TPair<int32, FMediaTileSelection>& TilesPerMip : OutFrame->MipTilesPresent.GetDataUnsafe())
 		{
-			const FImgMediaTileSelection& CurrentTileSelection = TilesPerMip.Value;
+			const FMediaTileSelection& CurrentTileSelection = TilesPerMip.Value;
 			const int32 CurrentMipLevel = TilesPerMip.Key;
 
 			// Skip this viewport since we don't have anything to render.
@@ -334,7 +367,7 @@ bool FExrImgMediaReaderGpu::ReadFrame(int32 FrameId, const TMap<int32, FImgMedia
 			}
 
 			const int32 MipLevelDiv = 1 << CurrentMipLevel;
-			FIntPoint CurrentMipDim = ConverterParams.FullResolution / MipLevelDiv;
+			const FIntPoint CurrentMipDim = (ConverterParams.FullResolution / MipLevelDiv).ComponentMax(FIntPoint(1,1));
 
 			TArray<FIntRect>& Viewports = ConverterParams.Viewports.Add(CurrentMipLevel);
 			for (const FIntRect& TileRegion : CurrentTileSelection.GetVisibleRegions())
@@ -363,7 +396,7 @@ bool FExrImgMediaReaderGpu::ReadFrame(int32 FrameId, const TMap<int32, FImgMedia
 	
 	CreateSampleConverterCallback(SampleConverterPtr);
 
-	UE_LOG(LogImgMedia, Verbose, TEXT("Reader %p: Read Pixels Complete. %i"), this, FrameId);
+	UE_LOGF(LogImgMedia, Verbose, "Reader %p: Read Pixels Complete. %i", this, FrameId);
 	return true;
 }
 
@@ -413,7 +446,7 @@ FExrImgMediaReaderGpu::EReadResult FExrImgMediaReaderGpu::ReadInChunks(uint16* B
 			FScopeLock RegionScopeLock(&CanceledFramesCriticalSection);
 			if (CanceledFrames.Remove(FrameId) > 0)
 			{
-				UE_LOG(LogImgMedia, Verbose, TEXT("Reader %p: Canceling Frame %i At chunk # %i"), this, FrameId, Row);
+				UE_LOGF(LogImgMedia, Verbose, "Reader %p: Canceling Frame %i At chunk # %i", this, FrameId, Row);
 				bResult = Cancelled;
 				break;
 			}
@@ -469,7 +502,6 @@ void FExrImgMediaReaderGpu::CreateSampleConverterCallback(TSharedPtr<FExrMediaTe
 	auto RenderThreadSwizzler = [] (FRHICommandListImmediate& RHICmdList, FTextureRHIRef RenderTargetTextureRHI, TMap<int32, FStructuredBufferPoolItemSharedPtr>& MipBuffers, const FSampleConverterParameters ConverterParams)->bool
 	{
 		RHI_BREADCRUMB_EVENT_STAT_F(RHICmdList, ExrImgMediaReaderGpu, "ExrReaderGpu.Convert", "ExrReaderGpu.Convert %d", ConverterParams.FrameId);
-		SCOPED_GPU_STAT(RHICmdList, ExrImgMediaReaderGpu);
 
 		auto RenderMip = []
 			( FRHICommandListImmediate& RHICmdList
@@ -483,7 +515,6 @@ void FExrImgMediaReaderGpu::CreateSampleConverterCallback(TSharedPtr<FExrMediaTe
 			, const TArray<FIntRect>& MipViewports)
 		{
 			RHI_BREADCRUMB_EVENT_STAT(RHICmdList, ExrImgMediaReaderGpu_MipRender, "ExrImgGpu.MipRender");
-			SCOPED_GPU_STAT(RHICmdList, ExrImgMediaReaderGpu_MipRender);
 
 			FRHIRenderPassInfo RPInfo(RenderTargetTextureRHI, ERenderTargetActions::DontLoad_Store, nullptr, TextureMipLevel);
 			RHICmdList.BeginRenderPass(RPInfo, TEXT("ExrTextureSwizzle"));
@@ -504,11 +535,12 @@ void FExrImgMediaReaderGpu::CreateSampleConverterCallback(TSharedPtr<FExrMediaTe
 			if (ConverterParams.SourceColorSettings.IsValid())
 			{
 				Parameters.bApplyColorTransform = 1u;
-				Parameters.EOTF = static_cast<uint32>(ConverterParams.SourceColorSettings->GetEncodingOverride());
+				const UE::Color::EEncoding EncodingOverride = ConverterParams.SourceColorSettings->GetEncodingOverride();
+				Parameters.EOTF = static_cast<uint32>(EncodingOverride);
 
 				const UE::Color::FColorSpace& DestinationCS = UE::Color::FColorSpace::GetWorking();
 				const UE::Color::FColorSpace& SourceCS = ConverterParams.SourceColorSettings->GetColorSpaceOverride(DestinationCS);
-				
+
 				if (SourceCS.Equals(DestinationCS))
 				{
 					Parameters.ColorSpaceMatrix = FMatrix44f::Identity;
@@ -517,6 +549,13 @@ void FExrImgMediaReaderGpu::CreateSampleConverterCallback(TSharedPtr<FExrMediaTe
 				{
 					const UE::Color::EChromaticAdaptationMethod Method = ConverterParams.SourceColorSettings->GetChromaticAdaptationMethod();
 					Parameters.ColorSpaceMatrix = UE::Color::Transpose<float>(UE::Color::FColorSpaceTransform(SourceCS, DestinationCS, Method));
+				}
+
+				const UE::Color::EReferenceWhite ReferenceWhite = ConverterParams.SourceColorSettings->GetReferenceWhiteOverride();
+				const float NormalizationFactor = UE::Color::GetReferenceWhiteLinearScale(EncodingOverride, ReferenceWhite);
+				if (!FMath::IsNearlyEqual(NormalizationFactor, 1.0f))
+				{
+					Parameters.ColorSpaceMatrix = Parameters.ColorSpaceMatrix.ApplyScale(NormalizationFactor);
 				}
 			}
 			else
@@ -569,28 +608,30 @@ void FExrImgMediaReaderGpu::CreateSampleConverterCallback(TSharedPtr<FExrMediaTe
 			RHICmdList.EndRenderPass();
 		};
 
+		// Using the same transition pattern as ConvertTextureToOutput.
+		RHICmdList.Transition(FRHITransitionInfo(RenderTargetTextureRHI, ERHIAccess::Unknown, ERHIAccess::RTV));
+
 		int32 MipToUpscale = ConverterParams.UpscaleMip;
 
 		// Upscale to all mips below the mip to upscale.
 		for (int32 MipLevel = 0; MipLevel <= MipToUpscale; MipLevel++)
 		{
 			int MipLevelDiv = 1 << MipLevel;
-			FIntPoint Dim = ConverterParams.FullResolution / MipLevelDiv;
+			const FIntPoint Dim = (ConverterParams.FullResolution / MipLevelDiv).ComponentMax(FIntPoint(1,1));
 
 			{
 				RHI_BREADCRUMB_EVENT_STAT(RHICmdList, ExrImgMediaReaderGpu_MipUpscale, "ExrImgGpu.MipRender.MipUpscale");
-				SCOPED_GPU_STAT(RHICmdList, ExrImgMediaReaderGpu_MipUpscale);
 
 				// Sanity check.
 				if (!MipBuffers.Contains(MipToUpscale))
 				{
-					UE_LOG(LogImgMedia, Warning, TEXT("Requested mip could not be found %d"), MipToUpscale);
+					UE_LOGF(LogImgMedia, Warning, "Requested mip could not be found %d", MipToUpscale);
 				}
 
 				FStructuredBufferPoolItemSharedPtr BufferDataToUpscale = MipBuffers[MipToUpscale];
 				TArray<FIntRect> FakeViewport;
 				FakeViewport.Add(FIntRect(FIntPoint(0, 0), Dim));
-				RenderMip(RHICmdList, RenderTargetTextureRHI, ConverterParams, MipToUpscale, MipLevel, BufferDataToUpscale, (ConverterParams.FullResolution / (1 << MipToUpscale)), Dim, FakeViewport);
+				RenderMip(RHICmdList, RenderTargetTextureRHI, ConverterParams, MipToUpscale, MipLevel, BufferDataToUpscale, (ConverterParams.FullResolution / (1 << MipToUpscale)).ComponentMax(FIntPoint(1,1)), Dim, FakeViewport);
 			}
 		}
 
@@ -606,7 +647,7 @@ void FExrImgMediaReaderGpu::CreateSampleConverterCallback(TSharedPtr<FExrMediaTe
 
 			FStructuredBufferPoolItemSharedPtr BufferData = MipBuffers[MipLevel];
 			int MipLevelDiv = 1 << MipLevel;
-			FIntPoint Dim = ConverterParams.FullResolution / MipLevelDiv;
+			const FIntPoint Dim = (ConverterParams.FullResolution / MipLevelDiv).ComponentMax(FIntPoint(1,1));
 
 			if (BufferData.IsValid())
 			{
@@ -623,6 +664,8 @@ void FExrImgMediaReaderGpu::CreateSampleConverterCallback(TSharedPtr<FExrMediaTe
 				RenderMip(RHICmdList, RenderTargetTextureRHI, ConverterParams, MipLevel, MipLevel, BufferData, Dim, Dim, MipLevelViewports.Value);
 			}
 		}
+
+		RHICmdList.Transition(FRHITransitionInfo(RenderTargetTextureRHI, ERHIAccess::RTV, ERHIAccess::SRVMask));
 
 		//Doesn't need further conversion so returning false.
 		return false;
@@ -678,7 +721,6 @@ FStructuredBufferPoolItemSharedPtr FExrImgMediaReaderGpu::AllocateGpuBufferFromP
 				TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("ExrReaderGpu.AllocBuffer_RenderThread %d"), AllocSize));
 
 				RHI_BREADCRUMB_EVENT_STAT(RHICmdList, ExrImgMediaReaderGpu_AllocateBuffer, "ExrImgGpu.MipRender.AllocateBuffer");
-				SCOPED_GPU_STAT(RHICmdList, ExrImgMediaReaderGpu_AllocateBuffer);
 
 				{
 					const FRHIBufferCreateDesc CreateDesc =
@@ -687,6 +729,12 @@ FStructuredBufferPoolItemSharedPtr FExrImgMediaReaderGpu::AllocateGpuBufferFromP
 						.DetermineInitialState();
 					AllocatedBuffer->UploadBufferRef = RHICmdList.CreateBuffer(CreateDesc);
 					AllocatedBuffer->UploadBufferMapped = RHICmdList.LockBuffer(AllocatedBuffer->UploadBufferRef, 0, AllocSize, RLM_WriteOnly);
+
+					if (bExrReaderUseUploadHeap)
+					{
+						// The upload buffer will remain in CopySrc state.
+						RHICmdList.Transition(FRHITransitionInfo(AllocatedBuffer->UploadBufferRef, CreateDesc.InitialState, ERHIAccess::CopySrc));
+					}
 				}
 
 				if (bExrReaderUseUploadHeap)

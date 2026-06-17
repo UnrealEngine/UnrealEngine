@@ -7,12 +7,19 @@
 #include "IConcertClientPackageBridge.h"
 
 #include "ConcertClientPersistData.h"
+#include "IConcertClientModule.h"
+#include "Misc/Attribute.h"
+#include "Sandbox/ConcertPackageSandbox.h"
+#include "Sandbox/IConcertSandbox.h"
 
+
+class FConcertSyncClient;
 class FConcertSyncClientLiveSession;
 class FConcertSandboxPlatformFile;
 class ISourceControlProvider;
 class IConcertFileSharingService;
 class UPackage;
+namespace UE::ConcertSyncClient { class FConcertSandboxLock; }
 
 struct FAssetData;
 struct FConcertPackage;
@@ -33,8 +40,14 @@ public:
 	 * @param InLiveSession The session for which the package manager will be used.
 	 * @param InPackageBridge The package bridge (used by the package manager to register itself for package events)
 	 * @param InFileSharingService Optional service (can be null) used by the client to exchange very large packages with the server.
+	 * @param InClientRole Role of the client. Used by sandbox system to generate lock reason text.
 	 */
-	FConcertClientPackageManager(TSharedRef<FConcertSyncClientLiveSession> InLiveSession, IConcertClientPackageBridge* InPackageBridge, TSharedPtr<IConcertFileSharingService> InFileSharingService);
+	FConcertClientPackageManager(
+		const TSharedRef<FConcertSyncClientLiveSession>& InLiveSession, 
+		IConcertClientPackageBridge* InPackageBridge, 
+		TSharedPtr<IConcertFileSharingService> InFileSharingService,
+		const FString& InClientRole
+		);
 	~FConcertClientPackageManager();
 	
 	/**
@@ -42,18 +55,7 @@ public:
 	 * @return true if dirty even should be ignored for InPackage
 	 */
 	bool ShouldIgnorePackageDirtyEvent(class UPackage* InPackage) const;
-
-	/** 
-	 * @return the map of persisted files to their current package ledger version.
-	 */
-	TMap<FString, int64> GetPersistedFiles() const;
-
-	/**
-	 * Synchronize files that should be considered as already persisted from session.
-	 * @param PersistedFiles Map of persisted files to their package version to mark as persisted if their ledger version match.
-	 */
-	void SynchronizePersistedFiles(const TMap<FString, int64>& PersistedFiles);
-
+	
 	/**
 	 * Discard dirty packages changes by queuing them for hot reload
 	 */
@@ -111,9 +113,18 @@ public:
 	 * Returns true if the named package is participating in a package reload.
 	 */
 	bool IsReloadingPackage(FName PackageName) const;
+	
+	/** Enqueues a package for hot reload. */
+	void EnqueueHotReload(FName InPackageName) { PackagesPendingHotReload.Add(InPackageName); }
+	/** Enqueues a package for purge. */
+	void EnqueuePurge(FName InPackageName) { PackagesPendingPurge.Add(InPackageName); }
 
 private:
-
+	/**
+	 * Is file sharing enabled.
+	 */
+	bool IsFileSharingEnabled() const;
+		
 	/**
 	 * Returns a full path for given package name if it was deleted and exists on the non-sandbox area.
 	 */
@@ -195,10 +206,8 @@ private:
 	void AddPendingReloadForNewExternalMaps(const FConcertPackageInfo& PackageInfo, const FString& PackagePathname);
 
 #if WITH_EDITOR
-	/**
-	 * Sandbox for storing package changes to disk within a Concert session.
-	 */
-	TUniquePtr<FConcertSandboxPlatformFile> SandboxPlatformFile; // TODO: Will need to ensure the sandbox also works on cooked clients
+	/** Sandbox for storing package changes to disk within a Concert session. */
+	TUniquePtr<UE::ConcertSyncClient::FConcertPackageSandbox> SandboxManager; // TODO UE-354294: Will need to ensure the sandbox also works on cooked clients
 #endif
 
 	/**

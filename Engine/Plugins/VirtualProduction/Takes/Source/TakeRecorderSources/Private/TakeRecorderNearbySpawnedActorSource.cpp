@@ -2,20 +2,16 @@
 
 #include "TakeRecorderNearbySpawnedActorSource.h"
 
-#include "AssetRegistry/AssetData.h"
 #include "GameFramework/Pawn.h"
-#include "TakeRecorderSources.h"
 #include "TakeRecorderSource.h"
 #include "TakeRecorderActorSource.h"
 #include "TakeRecorderSourcesUtils.h"
-#include "TakesUtils.h"
 #include "TakesCoreLog.h"
 
 #include "LevelSequence.h"
 #include "Engine/Engine.h"
 #include "GameFramework/PlayerController.h"
 
-#include "Styling/SlateIconFinder.h"
 #include "Math/UnitConversion.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TakeRecorderNearbySpawnedActorSource)
@@ -185,23 +181,12 @@ void UTakeRecorderNearbySpawnedActorSource::HandleActorSpawned(AActor* Actor, cl
 		return;
 	}
 
-	UE_LOG(LogTakesCore, Log, TEXT("Actor: %s IsValid: %d Unreachable: %d PendingKillPending: %d"), *Actor->GetName(), ::IsValid(Actor), Actor->IsUnreachable(), Actor->IsPendingKillPending());
+	UE_LOGF(LogTakesCore, Log, "Actor: %ls IsValid: %d Unreachable: %d PendingKillPending: %d", *Actor->GetName(), ::IsValid(Actor), Actor->IsUnreachable(), Actor->IsPendingKillPending());
 
-	UTakeRecorderSources* Sources = InSequence->FindOrAddMetaData<UTakeRecorderSources>();
-
-	UTakeRecorderActorSource* ActorSource = Sources->AddSource<UTakeRecorderActorSource>();
-	ActorSource->Target = Actor;
-
-	// Send a PropertyChangedEvent so the class catches the callback and rebuilds the property map. We can't rely on the Actor rebuilding the map on PreRecording
-	// because that would wipe out any user adjustments from one added natively.
-	FPropertyChangedEvent PropertyChangedEvent(UTakeRecorderActorSource::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UTakeRecorderActorSource, Target)), EPropertyChangeType::ValueSet);
-	ActorSource->PostEditChangeProperty(PropertyChangedEvent);
-
-	// This has to be called after setting the Target and propegating the change event so that it has a chance to know what to record
-	// about the actor.
-	Sources->StartRecordingSource(TArray<UTakeRecorderSource*>({ ActorSource }), Sources->GetCachedFrameTime());
-
-	SpawnedActorSources.Add(ActorSource);
+	if (UTakeRecorderActorSource* ActorSource = TakeRecorderSourcesUtils::StartRecordingActorDuringSession(Actor, InSequence))
+	{
+		SpawnedActorSources.Add(ActorSource);
+	}
 }
 
 #undef LOCTEXT_NAMESPACE // "UTakeRecorderNearbySpawnedActorSource"

@@ -3,7 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "RigVMAsset.h"
+#include "RigVMEditorAsset.h"
 #include "Input/Reply.h"
 #include "Widgets/Views/STreeView.h"
 #include "EdGraph/EdGraphPin.h"
@@ -12,7 +12,7 @@
 
 #define UE_API RIGVMEDITOR_API
 
-class IRigVMAssetInterface;
+class IRigVMEditorAssetInterface;
 class URigVMBlueprint;
 class SWidget;
 class SDockTab;
@@ -27,12 +27,12 @@ public:
 	virtual ~FRigVMFindResult() = default;
 
 	/* Create a root */
-	UE_DEPRECATED(5.7, "Please use FRigVMFindResult(FRigVMAssetInterfacePtr InBlueprint)")
+	UE_DEPRECATED(5.7, "Please use FRigVMFindResult(FRigVMEditorAssetInterfacePtr InBlueprint)")
 	UE_API explicit FRigVMFindResult(TWeakObjectPtr<URigVMBlueprint> InBlueprint);
-	UE_DEPRECATED(5.7, "Please use FRigVMFindResult(FRigVMAssetInterfacePtr InBlueprint, const FText& InDisplayText)")
+	UE_DEPRECATED(5.7, "Please use FRigVMFindResult(FRigVMEditorAssetInterfacePtr InBlueprint, const FText& InDisplayText)")
 	UE_API explicit FRigVMFindResult(TWeakObjectPtr<URigVMBlueprint> InBlueprint, const FText& InDisplayText);
-	UE_API explicit FRigVMFindResult(TWeakInterfacePtr<IRigVMAssetInterface> InBlueprint);
-	UE_API explicit FRigVMFindResult(TWeakInterfacePtr<IRigVMAssetInterface> InBlueprint, const FText& InDisplayText);
+	UE_API explicit FRigVMFindResult(TWeakInterfacePtr<IRigVMEditorAssetInterface> InBlueprint);
+	UE_API explicit FRigVMFindResult(TWeakInterfacePtr<IRigVMEditorAssetInterface> InBlueprint, const FText& InDisplayText);
 
 	/* Called when user clicks on the search item */
 	UE_API virtual FReply OnClick();
@@ -47,10 +47,10 @@ public:
 	virtual void FinalizeSearchData() {};
 
 	/** gets the blueprint housing all these search results */
-	UE_DEPRECATED(5.7, "Please use FRigVMAssetInterfacePtr GetRigVMAssetInterface()")
+	UE_DEPRECATED(5.7, "Please use FRigVMEditorAssetInterfacePtr GetRigVMAssetInterface()")
 	UE_API URigVMBlueprint* GetBlueprint() const;
-	UE_API FRigVMAssetInterfacePtr GetRigVMAssetInterface();
-	UE_API const FRigVMAssetInterfacePtr GetRigVMAssetInterface() const;
+	UE_API FRigVMEditorAssetInterfacePtr GetRigVMAssetInterface();
+	UE_API const FRigVMEditorAssetInterfacePtr GetRigVMAssetInterface() const;
 
 	/**
 	* Parses search info for specific data important for displaying the search result in an easy to understand format
@@ -61,7 +61,7 @@ public:
 	virtual void ParseSearchInfo(FText InKey, FText InValue) {};
 
 	/** Returns the Object represented by this search information give the Blueprint it can be found in */
-	UE_API virtual UObject* GetObject(FRigVMAssetInterfacePtr InBlueprint) const;
+	UE_API virtual UObject* GetObject(FRigVMEditorAssetInterfacePtr InBlueprint) const;
 
 	/** Returns the display string for the row */
 	UE_API FText GetDisplayString() const;
@@ -74,14 +74,14 @@ public:
 	TWeakPtr<FRigVMFindResult> Parent;
 
 	/*If it exists it is the blueprint*/
-	TWeakInterfacePtr<IRigVMAssetInterface> WeakBlueprint;
+	TWeakInterfacePtr<IRigVMEditorAssetInterface> WeakBlueprint;
 
 	/*The display text for this item */
 	FText DisplayText;
 };
 
-typedef TSharedPtr<FRigVMFindResult> FRigVMSearchResult;
-typedef STreeView<FRigVMSearchResult>  SRigVMTreeViewType;
+typedef TSharedPtr<FRigVMFindResult> FRigVMFindResultPtr;
+typedef STreeView<FRigVMFindResultPtr>  SRigVMFindResultTreeViewType;
 
 /** Some utility functions to help with Find-in-Blueprint functionality */
 namespace RigVMFindReferencesHelpers
@@ -108,24 +108,24 @@ namespace RigVMFindReferencesHelpers
 	/**
 	* Iterates through all the given tree node's children and tells the tree view to expand them
 	*/
-	void ExpandAllChildren(FRigVMSearchResult InTreeNode, TSharedPtr<STreeView<FRigVMSearchResult>> InTreeView);
+	void ExpandAllChildren(FRigVMFindResultPtr InTreeNode, TSharedPtr<STreeView<FRigVMFindResultPtr>> InTreeView);
 }
 
 /** Graph nodes use this class to store their data */
 class FRigVMFindReferencesGraphNode : public FRigVMFindResult
 {
 public:
-	UE_DEPRECATED(5.7, "Please use FRigVMFindReferencesGraphNode(FRigVMAssetInterfacePtr InBlueprint)")
+	UE_DEPRECATED(5.7, "Please use FRigVMFindReferencesGraphNode(FRigVMEditorAssetInterfacePtr InBlueprint)")
 	FRigVMFindReferencesGraphNode(TWeakObjectPtr<URigVMBlueprint> InBlueprint);
-	FRigVMFindReferencesGraphNode(FRigVMAssetInterfacePtr InBlueprint);
-	virtual ~FRigVMFindReferencesGraphNode() {}
+	FRigVMFindReferencesGraphNode(FRigVMEditorAssetInterfacePtr InBlueprint);
+	virtual ~FRigVMFindReferencesGraphNode() = default;
 
 	/** FRigVMFindResult Interface */
 	virtual FReply OnClick() override;
 	virtual TSharedRef<SWidget>	CreateIcon() const override;
 	virtual void ParseSearchInfo(FText InKey, FText InValue) override;
 	virtual void FinalizeSearchData() override;
-	virtual UObject* GetObject(FRigVMAssetInterfacePtr InBlueprint) const override;
+	virtual UObject* GetObject(FRigVMEditorAssetInterfacePtr InBlueprint) const override;
 	virtual FText GetCategory() const override;
 	/** End FRigVMFindResult Interface */
 
@@ -150,10 +150,10 @@ private:
 class FRigVMFindReferencesPin : public FRigVMFindResult
 {
 public:
-	UE_DEPRECATED(5.7, "Plase use FRigVMFindReferencesPin(FRigVMAssetInterfacePtr InBlueprint, FString InSchemaName)")
+	UE_DEPRECATED(5.7, "Plase use FRigVMFindReferencesPin(FRigVMEditorAssetInterfacePtr InBlueprint, FString InSchemaName)")
 	FRigVMFindReferencesPin(TWeakObjectPtr<URigVMBlueprint> InBlueprint, FString InSchemaName);
-	FRigVMFindReferencesPin(FRigVMAssetInterfacePtr InBlueprint, FString InSchemaName);
-	virtual ~FRigVMFindReferencesPin() {}
+	FRigVMFindReferencesPin(FRigVMEditorAssetInterfacePtr InBlueprint, FString InSchemaName);
+	virtual ~FRigVMFindReferencesPin() = default;
 
 	/** FRigVMFindResult Interface */
 	virtual TSharedRef<SWidget>	CreateIcon() const override;
@@ -177,10 +177,10 @@ private:
 class FRigVMFindReferencesVariable : public FRigVMFindResult
 {
 public:
-	UE_DEPRECATED(5.7, "Plase use FRigVMFindReferencesVariable(FRigVMAssetInterfacePtr InBlueprint)")
+	UE_DEPRECATED(5.7, "Plase use FRigVMFindReferencesVariable(FRigVMEditorAssetInterfacePtr InBlueprint)")
 	FRigVMFindReferencesVariable(TWeakObjectPtr<URigVMBlueprint> InBlueprint);
-	FRigVMFindReferencesVariable(FRigVMAssetInterfacePtr InBlueprint);
-	virtual ~FRigVMFindReferencesVariable() {}
+	FRigVMFindReferencesVariable(FRigVMEditorAssetInterfacePtr InBlueprint);
+	virtual ~FRigVMFindReferencesVariable() = default;
 
 	/** FRigVMFindResult Interface */
 	virtual TSharedRef<SWidget>	CreateIcon() const override;
@@ -201,10 +201,10 @@ private:
 class FRigVMFindReferencesGraph : public FRigVMFindResult
 {
 public:
-	UE_DEPRECATED(5.7, "Please use FRigVMFindReferencesGraph(FRigVMAssetInterfacePtr InBlueprint, EGraphType InGraphType)")
+	UE_DEPRECATED(5.7, "Please use FRigVMFindReferencesGraph(FRigVMEditorAssetInterfacePtr InBlueprint, EGraphType InGraphType)")
 	FRigVMFindReferencesGraph(TWeakObjectPtr<URigVMBlueprint> InBlueprint, EGraphType InGraphType);
-	FRigVMFindReferencesGraph(FRigVMAssetInterfacePtr InBlueprint, EGraphType InGraphType);
-	virtual ~FRigVMFindReferencesGraph() {}
+	FRigVMFindReferencesGraph(FRigVMEditorAssetInterfacePtr InBlueprint, EGraphType InGraphType);
+	virtual ~FRigVMFindReferencesGraph() = default;
 
 	/** FRigVMFindResult Interface */
 	virtual FReply OnClick() override;
@@ -249,19 +249,19 @@ private:
 	UE_API void OnSearchTextCommitted(const FText& Text, ETextCommit::Type CommitType);
 
 	/* Get the children of a row */
-	UE_API void OnGetChildren( FRigVMSearchResult InItem, TArray< FRigVMSearchResult >& OutChildren );
+	UE_API void OnGetChildren( FRigVMFindResultPtr InItem, TArray< FRigVMFindResultPtr >& OutChildren );
 
 	/* Called when user double clicks on a new result */
-	UE_API void OnTreeSelectionDoubleClicked( FRigVMSearchResult Item );
+	UE_API void OnTreeSelectionDoubleClicked( FRigVMFindResultPtr Item );
 
 	/* Called when a new row is being generated */
-	UE_API TSharedRef<ITableRow> OnGenerateRow(FRigVMSearchResult InItem, const TSharedRef<STableViewBase>& OwnerTable);
+	UE_API TSharedRef<ITableRow> OnGenerateRow(FRigVMFindResultPtr InItem, const TSharedRef<STableViewBase>& OwnerTable);
 
 	/** Callback to build the context menu when right clicking in the tree */
 	UE_API TSharedPtr<SWidget> OnContextMenuOpening();
 
 	/** Helper function to select all items */
-	UE_API void SelectAllItemsHelper(FRigVMSearchResult InItemToSelect);
+	UE_API void SelectAllItemsHelper(FRigVMFindResultPtr InItemToSelect);
 
 	/** Callback when user attempts to select all items in the search results */
 	UE_API void OnSelectAllAction();
@@ -274,16 +274,16 @@ private:
 	TWeakPtr<class FRigVMEditorBase> EditorPtr;
 	
 	/* The tree view displays the results */
-	TSharedPtr<SRigVMTreeViewType> TreeView;
+	TSharedPtr<SRigVMFindResultTreeViewType> TreeView;
 
 	/** The search text box */
 	TSharedPtr<class SSearchBox> SearchTextField;
 	
 	/* This buffer stores the currently displayed results */
-	TArray<FRigVMSearchResult> ItemsFound;
+	TArray<FRigVMFindResultPtr> ItemsFound;
 
 	/* Map relationship between element hash and its result  */ 
-	TMap<uint32, FRigVMSearchResult> ElementHashToResult;
+	TMap<uint32, FRigVMFindResultPtr> ElementHashToResult;
 
 	/* The string to highlight in the results */
 	FText HighlightText;

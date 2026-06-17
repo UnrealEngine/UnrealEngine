@@ -35,7 +35,7 @@ bool PullPayloadsThreaded(TConstArrayView<FIoHash> PayloadIds, int32 BatchSize, 
 	// periods of times which can cause quite high memory spikes.
 	const int32 ConcurrentTasks = FMath::Min(MaxConcurrentTasks, FTaskGraphInterface::Get().GetNumWorkerThreads() - 1);
 
-	UE_LOG(LogVirtualization, Display, TEXT("Will run up to %d pull batches concurrently"), ConcurrentTasks);
+	UE_LOGF(LogVirtualization, Display, "Will run up to %d pull batches concurrently", ConcurrentTasks);
 
 	FWorkQueue WorkQueue(PayloadIds, BatchSize);
 
@@ -84,7 +84,7 @@ bool PullPayloadsThreaded(TConstArrayView<FIoHash> PayloadIds, int32 BatchSize, 
 			const int32 CurrentCompletedPayloads = NumCompletedPayloads;
 			const float Progress = ((float)CurrentCompletedPayloads / (float)NumPayloads) * 100.0f;
 
-			UE_LOG(LogVirtualization, Display, TEXT("%s Cached %d/%d (%.1f%%)"), 
+			UE_LOGF(LogVirtualization, Display, "%ls Cached %d/%d (%.1f%%)", 
 				ProgressString != nullptr? ProgressString : TEXT("Processed"),
 				CurrentCompletedPayloads, NumPayloads, Progress);
 
@@ -99,7 +99,7 @@ TArray<FString> FindPackages(EFindPackageFlags Flags)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FindPackages);
 
-	UE_LOG(LogVirtualization, Display, TEXT("Searching for packages under the current project..."));
+	UE_LOGF(LogVirtualization, Display, "Searching for packages under the current project...");
 
 	TArray<FString> PackagePaths;
 
@@ -145,7 +145,7 @@ TArray<FString> FindPackages(EFindPackageFlags Flags)
 
 TArray<FString> FindPackagesInDirectory(const FString& DirectoryToSearch)
 {
-	UE_LOG(LogVirtualization, Display, TEXT("Searching for packages under '%s'..."), *DirectoryToSearch);
+	UE_LOGF(LogVirtualization, Display, "Searching for packages under '%ls'...", *DirectoryToSearch);
 
 	TArray<FString> FilesInPackageFolder;
 	FPackageName::FindPackagesInDirectory(FilesInPackageFolder, DirectoryToSearch);

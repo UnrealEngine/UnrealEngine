@@ -13,7 +13,7 @@ namespace UE::DerivedData
 {
 
 class IMemoryCacheStore;
-ILegacyCacheStore* CreateCacheStoreHierarchy(ICacheStoreOwner*& OutOwner, TFunctionRef<void (IMemoryCacheStore*&)> MemoryCacheCreator);
+ILegacyCacheStore* CreateCacheStoreHierarchy(ICacheStoreOwner*& OutOwner, ICacheStoreMaintainer*& OutMaintainer, TFunctionRef<void (IMemoryCacheStore*&)> MemoryCacheCreator);
 
 static FValue CreateHierarchyTestValue(uint32 Value)
 {
@@ -23,14 +23,12 @@ static FValue CreateHierarchyTestValue(uint32 Value)
 TEST_CASE("DerivedData::Cache::Hierarchy::PartialRecordPropagation", "[DerivedData]")
 {
 	ICacheStoreOwner* StoreOwner = nullptr;
-	TUniquePtr<ILegacyCacheStore> Hierarchy(CreateCacheStoreHierarchy(StoreOwner, [](IMemoryCacheStore*& OutCache) { OutCache = nullptr; }));
+	ICacheStoreMaintainer* Maintainer = nullptr;
+	TUniquePtr<ILegacyCacheStore> Hierarchy(CreateCacheStoreHierarchy(StoreOwner, Maintainer, [](IMemoryCacheStore*& OutCache) { OutCache = nullptr; }));
 
-	TUniquePtr<ITestCacheStore> Store0(CreateTestCacheStore(ECacheStoreFlags::Local | ECacheStoreFlags::Query | ECacheStoreFlags::Store, ETestCacheStoreFlags::Async));
-	StoreOwner->Add(Store0.Get(), Store0->GetFlags());
-	TUniquePtr<ITestCacheStore> Store1(CreateTestCacheStore(ECacheStoreFlags::Local | ECacheStoreFlags::Query | ECacheStoreFlags::Store, ETestCacheStoreFlags::Async));
-	StoreOwner->Add(Store1.Get(), Store1->GetFlags());
-	TUniquePtr<ITestCacheStore> Store2(CreateTestCacheStore(ECacheStoreFlags::Local | ECacheStoreFlags::Query | ECacheStoreFlags::Store, ETestCacheStoreFlags::Async));
-	StoreOwner->Add(Store2.Get(), Store2->GetFlags());
+	ITestCacheStore* Store0 = CreateTestCacheStore(TEXT("Store0"), *StoreOwner, ECacheStoreFlags::Local | ECacheStoreFlags::Query | ECacheStoreFlags::Store, ETestCacheStoreFlags::Async);
+	ITestCacheStore* Store1 = CreateTestCacheStore(TEXT("Store1"), *StoreOwner, ECacheStoreFlags::Local | ECacheStoreFlags::Query | ECacheStoreFlags::Store, ETestCacheStoreFlags::Async);
+	ITestCacheStore* Store2 = CreateTestCacheStore(TEXT("Store2"), *StoreOwner, ECacheStoreFlags::Local | ECacheStoreFlags::Query | ECacheStoreFlags::Store, ETestCacheStoreFlags::Async);
 
 	const FValueId Id0 = FValueId::FromName("0");
 	const FValueId Id1 = FValueId::FromName("1");
@@ -130,23 +128,17 @@ TEST_CASE("DerivedData::Cache::Hierarchy::PartialRecordPropagation", "[DerivedDa
 	CHECK(Store0->GetTotalRequestCount() == 2);
 	CHECK(Store1->GetTotalRequestCount() == 2);
 	CHECK(Store2->GetTotalRequestCount() == 1);
-
-	StoreOwner->RemoveNotSafe(Store2.Get());
-	StoreOwner->RemoveNotSafe(Store1.Get());
-	StoreOwner->RemoveNotSafe(Store0.Get());
 }
 
 TEST_CASE("DerivedData::Cache::Hierarchy::PartialNonDeterministicRecordPropagation", "[DerivedData]")
 {
 	ICacheStoreOwner* StoreOwner = nullptr;
-	TUniquePtr<ILegacyCacheStore> Hierarchy(CreateCacheStoreHierarchy(StoreOwner, [](IMemoryCacheStore*& OutCache) { OutCache = nullptr; }));
+	ICacheStoreMaintainer* Maintainer = nullptr;
+	TUniquePtr<ILegacyCacheStore> Hierarchy(CreateCacheStoreHierarchy(StoreOwner, Maintainer, [](IMemoryCacheStore*& OutCache) { OutCache = nullptr; }));
 
-	TUniquePtr<ITestCacheStore> Store0(CreateTestCacheStore(ECacheStoreFlags::Local | ECacheStoreFlags::Query | ECacheStoreFlags::Store, ETestCacheStoreFlags::Async));
-	StoreOwner->Add(Store0.Get(), Store0->GetFlags());
-	TUniquePtr<ITestCacheStore> Store1(CreateTestCacheStore(ECacheStoreFlags::Local | ECacheStoreFlags::Query | ECacheStoreFlags::Store, ETestCacheStoreFlags::Async));
-	StoreOwner->Add(Store1.Get(), Store1->GetFlags());
-	TUniquePtr<ITestCacheStore> Store2(CreateTestCacheStore(ECacheStoreFlags::Local | ECacheStoreFlags::Query | ECacheStoreFlags::Store, ETestCacheStoreFlags::Async));
-	StoreOwner->Add(Store2.Get(), Store2->GetFlags());
+	ITestCacheStore* Store0 = CreateTestCacheStore(TEXT("Store0"), *StoreOwner, ECacheStoreFlags::Local | ECacheStoreFlags::Query | ECacheStoreFlags::Store, ETestCacheStoreFlags::Async);
+	ITestCacheStore* Store1 = CreateTestCacheStore(TEXT("Store1"), *StoreOwner, ECacheStoreFlags::Local | ECacheStoreFlags::Query | ECacheStoreFlags::Store, ETestCacheStoreFlags::Async);
+	ITestCacheStore* Store2 = CreateTestCacheStore(TEXT("Store2"), *StoreOwner, ECacheStoreFlags::Local | ECacheStoreFlags::Query | ECacheStoreFlags::Store, ETestCacheStoreFlags::Async);
 
 	const FValueId Id0 = FValueId::FromName("0");
 	const FValueId Id1 = FValueId::FromName("1");
@@ -279,21 +271,16 @@ TEST_CASE("DerivedData::Cache::Hierarchy::PartialNonDeterministicRecordPropagati
 		CHECK(Store1->GetTotalRequestCount() == 1);
 		CHECK(Store2->GetTotalRequestCount() == 1);
 	}
-
-	StoreOwner->RemoveNotSafe(Store2.Get());
-	StoreOwner->RemoveNotSafe(Store1.Get());
-	StoreOwner->RemoveNotSafe(Store0.Get());
 }
 
 TEST_CASE("DerivedData::Cache::Hierarchy::BlockingRequestOwner", "[DerivedData]")
 {
 	ICacheStoreOwner* StoreOwner = nullptr;
-	TUniquePtr<ILegacyCacheStore> Hierarchy(CreateCacheStoreHierarchy(StoreOwner, [](IMemoryCacheStore*& OutCache) { OutCache = nullptr; }));
+	ICacheStoreMaintainer* Maintainer = nullptr;
+	TUniquePtr<ILegacyCacheStore> Hierarchy(CreateCacheStoreHierarchy(StoreOwner, Maintainer, [](IMemoryCacheStore*& OutCache) { OutCache = nullptr; }));
 
-	TUniquePtr<ITestCacheStore> Store0(CreateTestCacheStore(ECacheStoreFlags::Local | ECacheStoreFlags::Query | ECacheStoreFlags::Store, ETestCacheStoreFlags::Async | ETestCacheStoreFlags::Wait));
-	StoreOwner->Add(Store0.Get(), Store0->GetFlags());
-	TUniquePtr<ITestCacheStore> Store1(CreateTestCacheStore(ECacheStoreFlags::Local | ECacheStoreFlags::Query | ECacheStoreFlags::Store, ETestCacheStoreFlags::Async));
-	StoreOwner->Add(Store1.Get(), Store1->GetFlags());
+	ITestCacheStore* Store0 = CreateTestCacheStore(TEXT("Store0"), *StoreOwner, ECacheStoreFlags::Local | ECacheStoreFlags::Query | ECacheStoreFlags::Store, ETestCacheStoreFlags::Async | ETestCacheStoreFlags::Wait);
+	ITestCacheStore* Store1 = CreateTestCacheStore(TEXT("Store1"), *StoreOwner, ECacheStoreFlags::Local | ECacheStoreFlags::Query | ECacheStoreFlags::Store, ETestCacheStoreFlags::Async);
 
 	const FCacheKey Key{FCacheBucket("Test"), FIoHash::HashBuffer(MakeMemoryView<uint8>({0, 1, 2, 3}))};
 
@@ -312,9 +299,6 @@ TEST_CASE("DerivedData::Cache::Hierarchy::BlockingRequestOwner", "[DerivedData]"
 
 		Owner.Wait();
 	}
-
-	StoreOwner->RemoveNotSafe(Store1.Get());
-	StoreOwner->RemoveNotSafe(Store0.Get());
 }
 
 } // UE::DerivedData

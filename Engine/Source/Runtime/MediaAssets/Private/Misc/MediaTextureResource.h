@@ -77,9 +77,7 @@ public:
 	MEDIAASSETS_API FMediaTextureResource(UMediaTexture& InOwner, FIntPoint& InOwnerDim, SIZE_T& InOwnerSize, FLinearColor InClearColor, FGuid InTextureGuid, bool bEnableGenMips, uint8 InNumMips, UE::Color::EColorSpace OverrideColorSpaceType);
 
 	/** Virtual destructor. */
-	virtual ~FMediaTextureResource() 
-	{
-	}
+	virtual ~FMediaTextureResource() = default; 
 
 public:
 

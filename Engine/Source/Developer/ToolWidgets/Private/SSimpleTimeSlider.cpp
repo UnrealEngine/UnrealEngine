@@ -8,6 +8,14 @@
 
 #define LOCTEXT_NAMESPACE "SSimpleTimeSlider"
 
+namespace ScrubConstants
+{
+	/** The minimum amount of pixels between each major ticks on the widget */
+	const int32 MinPixelsPerDisplayTick = 5;
+
+	/**The smallest number of units between between major tick marks */
+	const float MinDisplayTickSpacing = 0.001f;
+}
 
 void SSimpleTimeSlider::Construct( const SSimpleTimeSlider::FArguments& InArgs )
 {
@@ -22,6 +30,8 @@ void SSimpleTimeSlider::Construct( const SSimpleTimeSlider::FArguments& InArgs )
 	OnBeginScrubberMovement = InArgs._OnBeginScrubberMovement;
 	OnEndScrubberMovement = InArgs._OnEndScrubberMovement;
     OnViewRangeChanged = InArgs._OnViewRangeChanged;
+	OnFormatTickLabel = InArgs._OnFormatTickLabel;
+	MinPixelsPerDisplayTick = InArgs._MinPixelsPerDisplayTick.Get(ScrubConstants::MinPixelsPerDisplayTick);
 	ClampRangeHighlightColor = InArgs._ClampRangeHighlightColor;
 	ClampRangeHighlightSize = InArgs._ClampRangeHighlightSize;
 	DesiredSize = InArgs._DesiredSize;
@@ -48,15 +58,6 @@ int32 SSimpleTimeSlider::OnPaint( const FPaintArgs& Args, const FGeometry& Allot
 FVector2D SSimpleTimeSlider::ComputeDesiredSize( float ) const
 {
 	return UE::Slate::FDeprecateVector2DResult(DesiredSize);
-}
-
-namespace ScrubConstants
-{
-	/** The minimum amount of pixels between each major ticks on the widget */
-	const int32 MinPixelsPerDisplayTick = 5;
-
-	/**The smallest number of units between between major tick marks */
-	const float MinDisplayTickSpacing = 0.001f;
 }
 
 /**
@@ -111,7 +112,7 @@ static float DetermineOptimalSpacing(float InPixelsPerInput, uint32 InMinTick, f
 
 void SSimpleTimeSlider::DrawTicks( FSlateWindowElementList& OutDrawElements, const struct FScrubRangeToScreen& RangeToScreen, FDrawTickArgs& InArgs ) const
 {
-	const float Spacing = DetermineOptimalSpacing( RangeToScreen.PixelsPerInput, ScrubConstants::MinPixelsPerDisplayTick, ScrubConstants::MinDisplayTickSpacing );
+	const float Spacing = DetermineOptimalSpacing( RangeToScreen.PixelsPerInput, MinPixelsPerDisplayTick, ScrubConstants::MinDisplayTickSpacing );
 
 	// Sub divisions
 	const int32 Divider = 10;
@@ -156,7 +157,9 @@ void SSimpleTimeSlider::DrawTicks( FSlateWindowElementList& OutDrawElements, con
 
 			if( !InArgs.bOnlyDrawMajorTicks )
 			{
-				FString FrameString = Spacing == ScrubConstants::MinDisplayTickSpacing ? FString::Printf( TEXT("%.3f"), Seconds ) : FString::Printf( TEXT("%.2f"), Seconds );
+				FString FrameString = OnFormatTickLabel.IsBound()
+					? OnFormatTickLabel.Execute(Seconds)
+					: (Spacing == ScrubConstants::MinDisplayTickSpacing ? FString::Printf(TEXT("%.3f"), Seconds) : FString::Printf(TEXT("%.2f"), Seconds));
 
 				// Space the text between the tick mark but slightly above
 				const TSharedRef< FSlateFontMeasure > FontMeasureService = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();

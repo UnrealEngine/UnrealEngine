@@ -9,16 +9,15 @@
 namespace raf {
 
 class RegionAffiliationBinaryStreamWriterImpl : public WriterImpl<RegionAffiliationBinaryStreamWriter> {
-    public:
-        RegionAffiliationBinaryStreamWriterImpl(BoundedIOStream* stream_, MemoryResource* memRes_);
+public:
+    RegionAffiliationBinaryStreamWriterImpl(BoundedIOStream* stream_, MemoryResource* memRes_);
 
-        void write() override;
+    void write() override;
 
-    private:
-        static sc::StatusProvider status;
+private:
+    static sc::StatusProvider status;
 
-        BoundedIOStream* stream;
-
+    BoundedIOStream* stream;
 };
 
 }  // namespace raf

@@ -202,7 +202,8 @@ private:
 		// winding grid to track whether a voxel is 'new' or not. 
 		// So, using 3D bitmap instead - is updated at end of each pass.
 		TArray<bool> bits;
-		bits.SetNumZeroed(winding.Size());
+		check(winding.Num() <= MAX_int32);
+		bits.SetNumZeroed(static_cast<int32>(winding.Num()));
 
 		TArray<int> cur_front;
 		for (int32 LinearIdx = 0; LinearIdx < bits.Num(); LinearIdx++)
@@ -242,7 +243,7 @@ private:
 					return;
 				}
 
-				FVector3i ijk = winding.ToIndex(cur_front[FrontIdx]);
+				FVector3i ijk = winding.GetCoords(cur_front[FrontIdx]);
 				float val = winding[ijk];
 
 				// check 26-neighbours to see if we have a crossing in any direction
@@ -252,7 +253,8 @@ private:
 					{
 						continue;
 					}
-					int LinearNIJK = winding.ToLinear(nijk);
+					checkSlow(winding.GetIndex(nijk) <= MAX_int32);
+					int LinearNIJK = static_cast<int32>(winding.GetIndex(nijk));
 					float val2 = winding[LinearNIJK];
 					if (val2 == FMathf::MaxReal) {
 						FVector3d gx((float)nijk.X * dx + origin[0], (float)nijk.Y * dx + origin[1], (float)nijk.Z * dx + origin[2]);
@@ -309,7 +311,8 @@ private:
 		FastWinding->Build(false);
 
 		bool abort = false;
-		ParallelFor(winding.Size(), [this, origin, dx, &winding, &abort](int LinearIdx)
+		check(winding.Num() <= MAX_int32);
+		ParallelFor(static_cast<int32>(winding.Num()), [this, origin, dx, &winding, &abort](int LinearIdx)
 		{
 			if (LinearIdx % 100 == 0)
 			{
@@ -319,7 +322,7 @@ private:
 			{
 				return;
 			}
-			FVector3i ijk = winding.ToIndex(LinearIdx);
+			FVector3i ijk = winding.GetCoords(LinearIdx);
 			FVector3d gx((double)ijk.X * dx + origin[0], (double)ijk.Y * dx + origin[1], (double)ijk.Z * dx + origin[2]);
 			winding[LinearIdx] = (float)FastWinding->FastWindingNumber(gx);
 		});

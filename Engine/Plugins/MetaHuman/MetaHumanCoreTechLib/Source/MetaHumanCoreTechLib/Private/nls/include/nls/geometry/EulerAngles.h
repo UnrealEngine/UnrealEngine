@@ -67,43 +67,24 @@ template <typename T>
 Eigen::Vector3<T> RotationMatrixToEulerXYZ(const Eigen::Matrix<T, 3, 3>& R)
 {
     Eigen::Vector3<T> angles = R.eulerAngles(2, 1, 0);
-    auto clampAngle = [](T angle)
+
+    auto wrapToPi = [](T angle) { return std::remainder(angle, T(2 * CARBON_PI)); };
+
+    // Try alternative Euler representation and pick the one with smaller total magnitude
+    if (angles[1] != T(0))
     {
-        while (angle < -T(CARBON_PI))
+        const T sign = angles[1] > T(0) ? T(1) : T(-1);
+        Eigen::Vector3<T> alt;
+        alt[0] = wrapToPi(angles[0] - T(CARBON_PI));
+        alt[1] = sign * T(CARBON_PI) - angles[1];
+        alt[2] = wrapToPi(angles[2] - T(CARBON_PI));
+        if (alt.cwiseAbs().sum() < angles.cwiseAbs().sum())
         {
-            angle += T(2 * CARBON_PI);
-        }
-        while (angle > T(CARBON_PI))
-        {
-            angle -= T(2 * CARBON_PI);
-        }
-        return angle;
-    };
-    // we would like to have all angles in the smallest range, so we may need to shift solutions
-    if (angles[1] > 0)
-    {
-        Eigen::Vector3<T> altAngles = angles;
-        altAngles[0] = clampAngle(angles[0] - T(CARBON_PI));
-        altAngles[1] = T(CARBON_PI) - angles[1];
-        altAngles[2] = clampAngle(angles[2] - T(CARBON_PI));
-        if (altAngles.cwiseAbs().sum() < angles.cwiseAbs().sum())
-        {
-            angles = altAngles;
-        }
-    }
-    if (angles[1] < 0)
-    {
-        Eigen::Vector3<T> altAngles = angles;
-        altAngles[0] = clampAngle(angles[0]-  T(CARBON_PI));
-        altAngles[1] = -T(CARBON_PI) - angles[1];
-        altAngles[2] = clampAngle(angles[2] - T(CARBON_PI));
-        if (altAngles.cwiseAbs().sum() < angles.cwiseAbs().sum())
-        {
-            angles = altAngles;
+            angles = alt;
         }
     }
 
-    // Eigen returns the XYZ angles above in order 2, 1, 0, but we return the result as the x angle, y angle, and z angle
+    // Eigen returns ZYX order, reorder to XYZ
     return Eigen::Vector3<T>(angles[2], angles[1], angles[0]);
 }
 

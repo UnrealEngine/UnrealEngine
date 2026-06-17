@@ -18,5 +18,5 @@ public:
 	virtual FText GetSectionTitle() const override;
 
 private:
-	UMovieSceneNiagaraSystemSpawnSection* Section;
+	TWeakObjectPtr<UMovieSceneNiagaraSystemSpawnSection> Section;
 };

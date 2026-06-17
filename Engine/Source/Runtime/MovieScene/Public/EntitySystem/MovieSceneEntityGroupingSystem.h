@@ -64,7 +64,7 @@ private:
  */
 struct IEntityGroupingHandler
 {
-	virtual ~IEntityGroupingHandler() {}
+	virtual ~IEntityGroupingHandler() = default;
 	virtual void ProcessAllocation(FEntityAllocationIteratorItem Item, FReadEntityIDs EntityIDs, TWrite<FEntityGroupID> GroupIDs, FEntityGroupBuilder* Builder) = 0;
 	virtual void OnGroupIndexFreed(int32 InGroupIndex) {}
 

@@ -40,7 +40,7 @@ void UPCGDataBinding::Initialize(const UPCGComputeGraph* InComputeGraph, FPCGCon
 		
 		if (!PCGComputeHelpers::IsTypeAllowedAsInput(FPCGDataTypeIdentifier{InputData.Data->GetDataTypeId()}))
 		{
-			UE_LOG(LogPCG, Warning, TEXT("Stripped input data '%s' that is not currently supported by GPU execution."), *InputData.Data->GetName());
+			UE_LOGF(LogPCG, Warning, "Stripped input data '%ls' that is not currently supported by GPU execution.", *InputData.Data->GetName());
 			continue;
 		}
 
@@ -49,7 +49,7 @@ void UPCGDataBinding::Initialize(const UPCGComputeGraph* InComputeGraph, FPCGCon
 
 		if (!VirtualInputPinType || !InputDataType.IsChildOf(*VirtualInputPinType))
 		{
-			UE_LOG(LogPCG, Warning, TEXT("Stripped input data '%s' that is not the correct type for pin '%s'."), *InputData.Data->GetName(), *InputData.Pin.ToString());
+			UE_LOGF(LogPCG, Warning, "Stripped input data '%ls' that is not the correct type for pin '%ls'.", *InputData.Data->GetName(), *InputData.Pin.ToString());
 			continue;
 		}
 
@@ -79,17 +79,20 @@ void UPCGDataBinding::InitializeTables(FPCGContext* InContext)
 void UPCGDataBinding::ReleaseTransientResources()
 {
 	KernelParamsCache.Reset();
-	SourceBufferAttributeToGraphAttributeIndex.Reset();
-	GraphAttributeToSourceBufferAttributeIndex.Reset();
-	SourceBufferToGraphStringKey.Reset();
-	GraphToSourceBufferStringKey.Reset();
-	OutputDataCollection.TaggedData.Reset();
-	InputDataCollection.TaggedData.Reset();
-	MeshSpawnersToPrimitives.Reset();
-	DataToDebug.Reset();
-	DataToInspect.Reset();
-	ContextHandle = nullptr;
-	DataDescriptionCache.Reset();
+	SourceBufferAttributeToGraphAttributeIndex.Empty();
+	GraphAttributeToSourceBufferAttributeIndex.Empty();
+	SourceBufferToGraphStringKey.Empty();
+	GraphToSourceBufferStringKey.Empty();
+	InputDataCollection.TaggedData.Empty();
+	OutputDataCollection.TaggedData.Empty();
+	MeshSpawnersToPrimitives.Empty();
+	CompletedMeshSpawners.Empty();
+	DataToDebug.Empty();
+	DataToInspect.Empty();
+	ContextHandle.Reset();
+	DataDescriptionCache.Empty();
+	AttributeTable.Empty();
+	StringTable.Empty();
 }
 
 void UPCGDataBinding::PrimeDataDescriptionCache()
@@ -119,6 +122,13 @@ void UPCGDataBinding::PrimeDataDescriptionCache()
 	bIsDataDescriptionCachePrimed = true;
 }
 
+void UPCGDataBinding::FlushDataDescriptionCache()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGDataBinding::FlushDataDescriptionCache);
+	DataDescriptionCache.Empty();
+	bIsDataDescriptionCachePrimed = false;
+}
+
 TSharedPtr<const FPCGDataCollectionDesc> UPCGDataBinding::ComputeKernelPinDataDesc(const FPCGKernelPin& InKernelPin)
 {
 	if (!ensure(Graph))
@@ -130,7 +140,7 @@ TSharedPtr<const FPCGDataCollectionDesc> UPCGDataBinding::ComputeKernelPinDataDe
 
 	if (GraphBindingIndex == -1)
 	{
-		UE_LOG(LogPCG, Error, TEXT("Failed to compute data description for kernel pin '%s'."), *InKernelPin.PinLabel.ToString());
+		UE_LOGF(LogPCG, Error, "Failed to compute data description for kernel pin '%ls'.", *InKernelPin.PinLabel.ToString());
 		return nullptr;
 	}
 
@@ -139,9 +149,6 @@ TSharedPtr<const FPCGDataCollectionDesc> UPCGDataBinding::ComputeKernelPinDataDe
 
 TSharedPtr<const FPCGDataCollectionDesc> UPCGDataBinding::ComputeKernelBindingDataDesc(int32 InGraphBindingIndex)
 {
-	// Uncomment to be notified when a kernel pin description is computed late:
-	//ensureAlwaysMsgf(!IsInGameThread(), TEXT("Data descriptions should only be computed when priming the cache, which takes place on a worker thread."));
-	ensure(!bIsDataDescriptionCachePrimed);
 	ensure(bTablesInitialized);
 
 	if (!ensure(Graph))
@@ -154,6 +161,8 @@ TSharedPtr<const FPCGDataCollectionDesc> UPCGDataBinding::ComputeKernelBindingDa
 	{
 		return *FoundDesc;
 	}
+
+	ensureMsgf(!bIsDataDescriptionCachePrimed, TEXT("Data description cache miss, investigate why the data description was not cached for this pin during priming."));
 
 	// If the description wasn't found in the cache, compute it now.
 	const TSharedPtr<const FPCGDataCollectionDesc> ComputedDesc = Graph->ComputeKernelBindingDataDesc(InGraphBindingIndex, this);
@@ -169,7 +178,21 @@ TSharedPtr<const FPCGDataCollectionDesc> UPCGDataBinding::GetCachedKernelPinData
 		return nullptr;
 	}
 
-	return GetCachedKernelPinDataDesc(Graph->GetBindingIndex(FPCGKernelPin(InKernel->GetKernelIndex(), InPinLabel, bIsInput)));
+	const int32 GraphBindingIndex = Graph->GetBindingIndex(FPCGKernelPin(InKernel->GetKernelIndex(), InPinLabel, bIsInput));
+
+	if (GraphBindingIndex != INDEX_NONE)
+	{
+		return GetCachedKernelPinDataDesc(GraphBindingIndex);
+	}
+	else
+	{
+		UE_LOGF(LogPCG, Error, "No binding index found for %s pin '%ls' of kernel '%ls'.",
+			bIsInput ? "input" : "output",
+			*InPinLabel.ToString(),
+			*InKernel->GetName());
+
+		return nullptr;
+	}
 }
 
 TSharedPtr<const FPCGDataCollectionDesc> UPCGDataBinding::GetCachedKernelPinDataDesc(int32 InGraphBindingIndex) const
@@ -178,7 +201,7 @@ TSharedPtr<const FPCGDataCollectionDesc> UPCGDataBinding::GetCachedKernelPinData
 
 	if (!ensure(bIsDataDescriptionCachePrimed))
 	{
-		UE_LOG(LogPCG, Error, TEXT("Tried to get a kernel pin data description before the data description cache was primed."));
+		UE_LOGF(LogPCG, Error, "Tried to get a kernel pin data description before the data description cache was primed.");
 		return nullptr;
 	}
 
@@ -187,7 +210,7 @@ TSharedPtr<const FPCGDataCollectionDesc> UPCGDataBinding::GetCachedKernelPinData
 	if (!FoundDescription)
 	{
 		// Should not happen - all data descriptions should have been computed at this point.
-		UE_LOG(LogPCG, Warning, TEXT("Cache miss while retrieving kernel pin data description, binding index %d."), InGraphBindingIndex);
+		UE_LOGF(LogPCG, Error, "Cache miss while retrieving kernel pin data description for binding index (%d).", InGraphBindingIndex);
 		return nullptr;
 	}
 
@@ -199,38 +222,24 @@ void UPCGDataBinding::ReceiveDataFromGPU_GameThread(
 	const UPCGSettings* InProducerSettings,
 	EPCGExportMode InExportMode,
 	FName InPinLabel,
-	FName InPinLabelAlias)
-{
-	ReceiveDataFromGPU_GameThread(InData, InProducerSettings, InExportMode, InPinLabel, InPinLabelAlias, /*InAdditionalTags=*/{});
-}
-
-void UPCGDataBinding::ReceiveDataFromGPU_GameThread(
-	UPCGData* InData,
-	const UPCGSettings* InProducerSettings,
-	EPCGExportMode InExportMode,
-	FName InPinLabel,
 	FName InPinLabelAlias,
-	const TSet<FString>& InAdditionalTags)
+	const FPCGDataDesc& InDataDesc)
 {
 	check(IsInGameThread());
 
-	if (!!(InExportMode & EPCGExportMode::ComputeGraphOutput))
+	TSet<FString> Tags;
+	for (int32 TagStringKey : InDataDesc.GetTagStringKeys())
 	{
-		FPCGTaggedData& TaggedData = OutputDataCollection.TaggedData.Emplace_GetRef();
-		TaggedData.Pin = InPinLabelAlias;
-		TaggedData.Data = InData;
-		TaggedData.Tags = InAdditionalTags;
+		if (GetStringTable().IsValidIndex(TagStringKey) && TagStringKey > 0)
+		{
+			Tags.Add(GetStringTable()[TagStringKey]);
+		}
 	}
 
-	if (!!(InExportMode & EPCGExportMode::DebugVisualization))
-	{
-		DataToDebug.Add(FPCGDataToDebug{ .Data = InData, .ProducerSettings = InProducerSettings, .PinLabel = InPinLabel, .PinLabelAlias = InPinLabelAlias, .AdditionalTags = InAdditionalTags });
-	}
-
-	if (!!(InExportMode & EPCGExportMode::Inspection))
-	{
-		DataToInspect.Add(FPCGDataToDebug{ .Data = InData, .ProducerSettings = InProducerSettings, .PinLabel = InPinLabel, .PinLabelAlias = InPinLabelAlias, .AdditionalTags = InAdditionalTags });
-	}
+	// When deprecated ReceiveDataFromGPU_GameThread functions removed, inline here.
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	ReceiveDataFromGPU_GameThread(InData, InProducerSettings, InExportMode, InPinLabel, InPinLabelAlias, Tags);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 const TMap<UPCGDataBinding::FSourceBufferAndAttributeIndex, int32>& UPCGDataBinding::GetSourceBufferAttributeToGraphAttributeIndex() const
@@ -270,17 +279,12 @@ int32 UPCGDataBinding::GetFirstInputDataIndex(const UPCGComputeKernel* InKernel,
 {
 	int32 FirstDataIndex = INDEX_NONE;
 
-	const int32 BindingIndex = Graph ? Graph->GetBindingIndex(FPCGKernelPin(InKernel->GetKernelIndex(), InPinLabel, /*bIsInput=*/true)) : INDEX_NONE;
-
-	if (ensure(BindingIndex != INDEX_NONE))
+	if (const FName* VirtualLabel = Graph->GetVirtualPinLabelFromKernelInputPin(FPCGKernelPin(InKernel->GetKernelIndex(), InPinLabel, /*bIsInput=*/true)))
 	{
-		if (const FName* VirtualLabel = Graph->GetVirtualPinLabelFromBindingIndex(BindingIndex))
+		FirstDataIndex = InputDataCollection.TaggedData.IndexOfByPredicate([VirtualLabel](const FPCGTaggedData& InData)
 		{
-			FirstDataIndex = InputDataCollection.TaggedData.IndexOfByPredicate([VirtualLabel](const FPCGTaggedData& InData)
-			{
-				return InData.Pin == *VirtualLabel;
-			});
-		}
+			return InData.Pin == *VirtualLabel;
+		});
 	}
 
 	return FirstDataIndex;
@@ -290,20 +294,15 @@ TArray<int32> UPCGDataBinding::GetPinInputDataIndices(const UPCGComputeKernel* I
 {
 	TArray<int32> PinDataIndices;
 
-	const int32 BindingIndex = Graph ? Graph->GetBindingIndex(FPCGKernelPin(InKernel->GetKernelIndex(), InPinLabel, /*bIsInput=*/true)) : INDEX_NONE;
-
-	if (ensure(BindingIndex != INDEX_NONE))
+	if (const FName* VirtualLabel = Graph->GetVirtualPinLabelFromKernelInputPin(FPCGKernelPin(InKernel->GetKernelIndex(), InPinLabel, /*bIsInput=*/true)))
 	{
-		if (const FName* VirtualLabel = Graph->GetVirtualPinLabelFromBindingIndex(BindingIndex))
-		{
-			PinDataIndices.Reserve(InputDataCollection.TaggedData.Num());
+		PinDataIndices.Reserve(InputDataCollection.TaggedData.Num());
 
-			for (int32 DataIndex = 0; DataIndex < InputDataCollection.TaggedData.Num(); ++DataIndex)
+		for (int32 DataIndex = 0; DataIndex < InputDataCollection.TaggedData.Num(); ++DataIndex)
+		{
+			if (InputDataCollection.TaggedData[DataIndex].Pin == *VirtualLabel)
 			{
-				if (InputDataCollection.TaggedData[DataIndex].Pin == *VirtualLabel)
-				{
-					PinDataIndices.Add(DataIndex);
-				}
+				PinDataIndices.Add(DataIndex);
 			}
 		}
 	}
@@ -415,8 +414,37 @@ const FPCGDataCollection& UPCGDataBinding::GetOutputDataCollection() const
 	return OutputDataCollection;
 }
 
+FIntVector UPCGDataBinding::GetMaxNumCullingCells(int32 InCullingCellExtent) const
+{
+	if (InCullingCellExtent <= 0)
+	{
+		return FIntVector(1, 1, 1);
+	}
+
+	const IPCGGraphExecutionSource* ExecSource = GetExecutionSource();
+	if (!ExecSource)
+	{
+		return FIntVector(1, 1, 1);
+	}
+
+	const FBox Bounds = ExecSource->GetExecutionState().GetBounds();
+	const double CellExtent = static_cast<double>(InCullingCellExtent);
+	const FIntVector LowerLeft(FMath::Floor(Bounds.Min.X / CellExtent), FMath::Floor(Bounds.Min.Y / CellExtent), FMath::Floor(Bounds.Min.Z / CellExtent));
+	const FIntVector UpperRight(FMath::Floor(Bounds.Max.X / CellExtent), FMath::Floor(Bounds.Max.Y / CellExtent), FMath::Floor(Bounds.Max.Z / CellExtent));
+	return UpperRight - LowerLeft + FIntVector(1, 1, 1);
+}
+
 void UPCGDataBinding::AddInputDataAttributesToTable()
 {
+	if (InputDataCollection.TaggedData.IsEmpty())
+	{
+		return;
+	}
+
+	AttributeTable.Reserve(16); // Heuristic guess at a reasonable upper bound for many cases.
+
+	FPCGKernelAttributeTable::FAttributeKeyToIndexMap AttributeToGraphAttributeIndex = AttributeTable.GetAttributeKeyToIndex();
+
 	for (const FPCGTaggedData& Data : InputDataCollection.TaggedData)
 	{
 		if (const UPCGProxyForGPUData* Proxy = Cast<UPCGProxyForGPUData>(Data.Data))
@@ -436,7 +464,22 @@ void UPCGDataBinding::AddInputDataAttributesToTable()
 						continue;
 					}
 
-					const int32 GraphAttributeIndex = AttributeTable.AddAttribute(SourceAttrDesc.GetAttributeKey().GetIdentifier(), SourceAttrDesc.GetAttributeKey().GetType());
+					int32 GraphAttributeIndex = INDEX_NONE;
+					if (int32* FoundGraphAttributeIndex = AttributeToGraphAttributeIndex.Find(SourceAttrDesc.GetAttributeKey()))
+					{
+						GraphAttributeIndex = *FoundGraphAttributeIndex;
+					}
+					else
+					{
+						GraphAttributeIndex = AttributeTable.AddAttributeAssumeUnique(SourceAttrDesc.GetAttributeKey());
+						AttributeToGraphAttributeIndex.Add(SourceAttrDesc.GetAttributeKey(), GraphAttributeIndex);
+					}
+
+					if (GraphAttributeIndex == INDEX_NONE)
+					{
+						UE_LOGF(LogPCG, Error, "Attribute table exceeded maximum size (%d), use the 'Dump Data Descriptions' setting on the GPU node(s) to list attributes that are present.", PCGDataCollectionPackingConstants::MAX_NUM_CUSTOM_ATTRS);
+						break;
+					}
 
 					if (GraphAttributeIndex != SourceAttributeTableIndex)
 					{
@@ -471,17 +514,29 @@ void UPCGDataBinding::AddInputDataAttributesToTable()
 				{
 					AttributeIdentifier.MetadataDomain = PCGMetadataDomainID::Default;
 				}
-					
-				const EPCGKernelAttributeType AttributeType = PCGDataDescriptionHelpers::GetAttributeTypeFromMetadataType(AttributeTypes[Index]);
 
-				if (AttributeTable.AddAttribute(AttributeIdentifier, AttributeType) == INDEX_NONE)
+				const EPCGKernelAttributeType AttributeType = PCGDataDescriptionHelpers::GetAttributeTypeFromMetadataType(AttributeTypes[Index]);
+				const FPCGKernelAttributeKey Key(AttributeIdentifier, AttributeType);
+
+				if (!AttributeToGraphAttributeIndex.Contains(Key))
 				{
-					UE_LOG(LogPCG, Error, TEXT("Attribute table exceeded maximum size (%d), use the 'Dump Data Descriptions' setting on the GPU node(s) to list attributes that are present."), PCGDataCollectionPackingConstants::MAX_NUM_CUSTOM_ATTRS);
-					break;
+					const int32 GraphAttributeIndex = AttributeTable.AddAttributeAssumeUnique(Key);
+
+					if (GraphAttributeIndex != INDEX_NONE)
+					{
+						AttributeToGraphAttributeIndex.Add(Key, GraphAttributeIndex);
+					}
+					else
+					{
+						UE_LOGF(LogPCG, Error, "Attribute table exceeded maximum size (%d), use the 'Dump Data Descriptions' setting on the GPU node(s) to list attributes that are present.", PCGDataCollectionPackingConstants::MAX_NUM_CUSTOM_ATTRS);
+						break;
+					}
 				}
 			}
 		}
 	}
+
+	AttributeTable.Shrink();
 
 	ensure(AttributeTable.Num() <= PCGDataCollectionPackingConstants::MAX_NUM_CUSTOM_ATTRS);
 }
@@ -580,7 +635,7 @@ void UPCGDataBinding::AddInputDataStringsToTable()
 					PCGMetadataElementCommon::ApplyOnAccessor<FString>(*Keys, *Accessor, [&StringTable = StringTable](FString&& InValue, int32)
 					{
 						StringTable.AddUnique(std::move(InValue));
-					});
+					}, EPCGAttributeAccessorFlags::AllowBroadcastAndConstructible);
 				}
 			}
 		}
@@ -605,17 +660,56 @@ void UPCGDataBinding::DebugLogDataDescriptions() const
 
 	if (Graph && Graph->bLogDataDescriptions)
 	{
-		UE_LOG(LogPCG, Display, TEXT("\n### METADATA ATTRIBUTE TABLE ###"));
+		UE_LOGF(LogPCG, Display, "\n### METADATA ATTRIBUTE TABLE ###");
 		AttributeTable.DebugLog();
 
-		UE_LOG(LogPCG, Display, TEXT("\n### STRING TABLE ###"));
+		UE_LOGF(LogPCG, Display, "\n### STRING TABLE ###");
 		for (int32 i = 0; i < StringTable.Num(); ++i)
 		{
-			UE_LOG(LogPCG, Display, TEXT("\t%d: %s"), i, *StringTable[i]);
+			UE_LOGF(LogPCG, Display, "\t%d: %ls", i, *StringTable[i]);
 		}
 
-		UE_LOG(LogPCG, Display, TEXT("\n### INPUT PIN DATA DESCRIPTIONS ###"));
+		UE_LOGF(LogPCG, Display, "\n### INPUT PIN DATA DESCRIPTIONS ###");
 		Graph->DebugLogDataDescriptions(this);
 	}
 #endif
+}
+
+// Deprecated
+void UPCGDataBinding::ReceiveDataFromGPU_GameThread(UPCGData* InData, const UPCGSettings* InProducerSettings, EPCGExportMode InExportMode, FName InPinLabel, FName InPinLabelAlias)
+{
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	ReceiveDataFromGPU_GameThread(InData, InProducerSettings, InExportMode, InPinLabel, InPinLabelAlias, /*AdditionalTags*/TSet<FString>());
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+}
+
+// Deprecated
+void UPCGDataBinding::ReceiveDataFromGPU_GameThread(UPCGData* InData, const UPCGSettings* InProducerSettings, EPCGExportMode InExportMode, FName InPinLabel, FName InPinLabelAlias, const TSet<FString>& AdditionalTags)
+{
+	if (!!(InExportMode & EPCGExportMode::ComputeGraphOutput))
+	{
+		FPCGTaggedData& TaggedData = OutputDataCollection.TaggedData.Emplace_GetRef();
+		TaggedData.Pin = InPinLabelAlias;
+		TaggedData.Data = InData;
+		TaggedData.Tags = AdditionalTags;
+	}
+
+	auto SetupDataToDebug = [&](FPCGDataToDebug& Data)
+	{
+		Data.Data = InData;
+		Data.ProducerSettings = InProducerSettings;
+		Data.PinLabel = InPinLabel;
+		Data.PinLabelAlias = InPinLabelAlias;
+		Data.Tags = AdditionalTags;
+	};
+
+	if (!!(InExportMode & EPCGExportMode::DebugVisualization))
+	{
+		SetupDataToDebug(DataToDebug.Emplace_GetRef());
+	}
+
+	if (!!(InExportMode & EPCGExportMode::Inspection))
+	{
+		SetupDataToDebug(DataToInspect.Emplace_GetRef());
+	}
 }

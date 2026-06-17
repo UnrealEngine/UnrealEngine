@@ -20,6 +20,7 @@
 #include "Interfaces/ITargetPlatform.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"
 #include "GroomComponent.h"
+#include "GroomVisualizationData.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(GroomBindingAsset)
 
@@ -197,12 +198,12 @@ void UGroomBindingAsset::WaitUntilAsyncPropertyReleased(EGroomBindingAsyncProper
 
 				if (IsInGameThread())
 				{
-					UE_LOG(
+					UE_LOGF(
 						LogHairStrands,
 						Verbose,
-						TEXT("Accessing property %s of the GroomBindingAsset while it is still being built asynchronously will force it to be compiled before continuing. "
+						"Accessing property %ls of the GroomBindingAsset while it is still being built asynchronously will force it to be compiled before continuing. "
 							"For better performance, consider making the caller async aware so it can wait until the groom binding is ready to access this property."
-							"To better understand where those calls are coming from, you can use Editor.AsyncAssetDumpStallStacks on the console."),
+							"To better understand where those calls are coming from, you can use Editor.AsyncAssetDumpStallStacks on the console.",
 						*PropertyName
 					);
 
@@ -291,7 +292,7 @@ void UGroomBindingAsset::Serialize(FArchive& Ar)
 		}
 		else
 		{
-			UE_LOG(LogHairStrands, Error, TEXT("[Groom] The binding asset (%s) has missing cooked platform data."), *GetName());
+			UE_LOGF(LogHairStrands, Error, "[Groom] The binding asset (%ls) has missing cooked platform data.", *GetName());
 		}
 	}
 #else
@@ -431,8 +432,9 @@ void UGroomBindingAsset::ReleaseResource(bool bResetLoadedSize)
 	{
 		FHairStrandsRestRootResource* InSimRootResources = ResourceToDelete.SimRootResources;
 		FHairStrandsRestRootResource* InRenRootResources = ResourceToDelete.RenRootResources;
+		TArray<FHairStrandsRestRootResource*> InCardsRootResources = ResourceToDelete.CardsRootResources;
 		ENQUEUE_RENDER_COMMAND(ReleaseHairStrandsResourceCommand)(UE::RenderCommandPipe::Groom,
-			[InSimRootResources, InRenRootResources](FRHICommandList& RHICmdList)
+			[InSimRootResources, InRenRootResources, InCardsRootResources](FRHICommandList& RHICmdList)
 		{
 			if (InSimRootResources)
 			{
@@ -444,8 +446,15 @@ void UGroomBindingAsset::ReleaseResource(bool bResetLoadedSize)
 				InRenRootResources->ReleaseResource();
 				delete InRenRootResources;
 			}
+			for (FHairStrandsRestRootResource* InCardRootResource : InCardsRootResources)
+			{
+				if (InCardRootResource)
+				{
+					InCardRootResource->ReleaseResource();
+					delete InCardRootResource;
+				}
+			}
 		});
-		//	#hair_todo: release cards root resources
 	}
 
 	// Process data to be deleted (should happen only in editor)
@@ -644,7 +653,7 @@ bool UGroomBindingAsset::IsCompatible(const USkeletalMesh* InSkeletalMesh, const
 		{
 			if (bIssueWarning)
 			{
-				UE_LOG(LogHairStrands, Warning, TEXT("[Groom] The binding asset (%s) cannot be bound to a SkeletalMesh because it is not the correct binding type."), *InBinding->GetName());
+				UE_LOGF(LogHairStrands, Warning, "[Groom] The binding asset (%ls) cannot be bound to a SkeletalMesh because it is not the correct binding type.", *InBinding->GetName());
 			}
 			return false;
 		}
@@ -653,7 +662,7 @@ bool UGroomBindingAsset::IsCompatible(const USkeletalMesh* InSkeletalMesh, const
 		{
 			if (bIssueWarning)
 			{
-				UE_LOG(LogHairStrands, Warning, TEXT("[Groom] The binding asset (%s) does not have a target skeletal mesh. Falling back onto non-binding version."), *InBinding->GetName());
+				UE_LOGF(LogHairStrands, Warning, "[Groom] The binding asset (%ls) does not have a target skeletal mesh. Falling back onto non-binding version.", *InBinding->GetName());
 			}
 			return false;
 		}
@@ -669,7 +678,7 @@ bool UGroomBindingAsset::IsCompatible(const USkeletalMesh* InSkeletalMesh, const
 		{
 			if (bIssueWarning)
 			{
-				UE_LOG(LogHairStrands, Warning, TEXT("[Groom] The Groom binding (%s) does not reference the same skeletal asset (BindingAsset's skeletal:%s vs. Attached skeletal:%s). The binding asset will not be used."),
+				UE_LOGF(LogHairStrands, Warning, "[Groom] The Groom binding (%ls) does not reference the same skeletal asset (BindingAsset's skeletal:%ls vs. Attached skeletal:%ls). The binding asset will not be used.",
 					*InBinding->GetName(),
 					*InBinding->TargetSkeletalMesh->GetName(),
 					*InSkeletalMesh->GetName());
@@ -684,7 +693,7 @@ bool UGroomBindingAsset::IsCompatible(const USkeletalMesh* InSkeletalMesh, const
 			{
 				if (bIssueWarning)
 				{
-					UE_LOG(LogHairStrands, Warning, TEXT("[Groom] The Groom binding (%s) does not have the same have LOD count (LOD sim:%d) than the skeletal mesh (%s, LOD:%d). The binding asset will not be used."),
+					UE_LOGF(LogHairStrands, Warning, "[Groom] The Groom binding (%ls) does not have the same have LOD count (LOD sim:%d) than the skeletal mesh (%ls, LOD:%d). The binding asset will not be used.",
 						*InBinding->GetName(),
 						Resource.SimRootResources->GetLODCount(),
 						*InSkeletalMesh->GetName(),
@@ -697,7 +706,7 @@ bool UGroomBindingAsset::IsCompatible(const USkeletalMesh* InSkeletalMesh, const
 			{
 				if (bIssueWarning)
 				{
-					UE_LOG(LogHairStrands, Warning, TEXT("[Groom] The Groom binding (%s) does not have the same have LOD count (LOD render:%d) than the skeletal mesh (%s, LOD:%d). The binding asset will not be used."),
+					UE_LOGF(LogHairStrands, Warning, "[Groom] The Groom binding (%ls) does not have the same have LOD count (LOD render:%d) than the skeletal mesh (%ls, LOD:%d). The binding asset will not be used.",
 						*InBinding->GetName(),
 						Resource.RenRootResources->GetLODCount(),
 						*InSkeletalMesh->GetName(),
@@ -719,7 +728,7 @@ bool UGroomBindingAsset::IsCompatible(const UGeometryCache* InGeometryCache, con
 		{
 			if (bIssueWarning)
 			{
-				UE_LOG(LogHairStrands, Warning, TEXT("[Groom] The binding asset (%s) cannot be bound to a GeometryCache because it is not the correct binding type."), *InBinding->GetName());
+				UE_LOGF(LogHairStrands, Warning, "[Groom] The binding asset (%ls) cannot be bound to a GeometryCache because it is not the correct binding type.", *InBinding->GetName());
 			}
 			return false;
 		}
@@ -728,7 +737,7 @@ bool UGroomBindingAsset::IsCompatible(const UGeometryCache* InGeometryCache, con
 		{
 			if (bIssueWarning)
 			{
-				UE_LOG(LogHairStrands, Warning, TEXT("[Groom] The binding asset (%s) does not have a target GeometryCache."), *InBinding->GetName());
+				UE_LOGF(LogHairStrands, Warning, "[Groom] The binding asset (%ls) does not have a target GeometryCache.", *InBinding->GetName());
 			}
 			return false;
 		}
@@ -739,7 +748,7 @@ bool UGroomBindingAsset::IsCompatible(const UGeometryCache* InGeometryCache, con
 		{
 			if (bIssueWarning)
 			{
-				UE_LOG(LogHairStrands, Warning, TEXT("[Groom] Cannot be bound to a non-flattened GeometryCache. Re-import %s with 'Flatten Tracks' enabled."), *InGeometryCache->GetName());
+				UE_LOGF(LogHairStrands, Warning, "[Groom] Cannot be bound to a non-flattened GeometryCache. Re-import %ls with 'Flatten Tracks' enabled.", *InGeometryCache->GetName());
 			}
 			return false;
 		}
@@ -747,7 +756,7 @@ bool UGroomBindingAsset::IsCompatible(const UGeometryCache* InGeometryCache, con
 		{
 			if (bIssueWarning)
 			{
-				UE_LOG(LogHairStrands, Warning, TEXT("[Groom] %s is not a valid GeometryCache to bind to."), *InGeometryCache->GetName());
+				UE_LOGF(LogHairStrands, Warning, "[Groom] %ls is not a valid GeometryCache to bind to.", *InGeometryCache->GetName());
 			}
 			return false;
 		}
@@ -783,13 +792,13 @@ bool UGroomBindingAsset::IsCompatible(const UGroomAsset* InGroom, const UGroomBi
 
 		if (!InBinding->GetGroom())
 		{
-			UE_CLOG(bIssueWarning, LogHairStrands, Warning, TEXT("[Groom] The binding asset (%s) does not reference a groom. Falling back onto non-binding version."), *InBinding->GetName());
+			UE_CLOGF(bIssueWarning, LogHairStrands, Warning, "[Groom] The binding asset (%ls) does not reference a groom. Falling back onto non-binding version.", *InBinding->GetName());
 			return false;
 		}
 
 		if (InGroom->GetPrimaryAssetId() != InBinding->GetGroom()->GetPrimaryAssetId())
 		{
-			UE_LOG(LogHairStrands, Warning, TEXT("[Groom] The Groom binding (%s) does not reference the same groom asset (BindingAsset's groom:%s vs. Groom:%s). The binding asset will not be used."), 
+			UE_LOGF(LogHairStrands, Warning, "[Groom] The Groom binding (%ls) does not reference the same groom asset (BindingAsset's groom:%ls vs. Groom:%ls). The binding asset will not be used.", 
 				*InBinding->GetName(),
 				*InBinding->GetGroom()->GetName(),
 				*InGroom->GetName());
@@ -799,7 +808,7 @@ bool UGroomBindingAsset::IsCompatible(const UGroomAsset* InGroom, const UGroomBi
 		const uint32 GroupCount = InGroom->GetNumHairGroups();
 		if (GroupCount != InBinding->GetGroupInfos().Num())
 		{
-			UE_CLOG(bIssueWarning, LogHairStrands, Warning, TEXT("[Groom] The GroomBinding asset (%s) does not contains the same number of groups (%d vs. %d) than the groom (%s). The binding asset will not be used."),
+			UE_CLOGF(bIssueWarning, LogHairStrands, Warning, "[Groom] The GroomBinding asset (%ls) does not contains the same number of groups (%d vs. %d) than the groom (%ls). The binding asset will not be used.",
 				*InBinding->GetName(),
 				GroupCount,
 				InBinding->GetGroupInfos().Num(),
@@ -816,7 +825,7 @@ bool UGroomBindingAsset::IsCompatible(const UGroomAsset* InGroom, const UGroomBi
 
 				if (GroomCount != 0 && GroomCount != BindingCount)
 				{
-					UE_CLOG(bIssueWarning, LogHairStrands, Warning, TEXT("[Groom] The GroomBinding asset (%s) does not contains the same guides in group %d (%d vs. %d) than the groom (%s). The binding asset will not be used."),
+					UE_CLOGF(bIssueWarning, LogHairStrands, Warning, "[Groom] The GroomBinding asset (%ls) does not contains the same guides in group %d (%d vs. %d) than the groom (%ls). The binding asset will not be used.",
 						*InBinding->GetName(),
 						GroupIt,
 						GroomCount,
@@ -836,7 +845,7 @@ bool UGroomBindingAsset::IsCompatible(const UGroomAsset* InGroom, const UGroomBi
 				// Groom may have stripped strands data so GroomCount would be 0
 				if (GroomCount != 0 && GroomCount != BindingCount)
 				{
-					UE_CLOG(bIssueWarning, LogHairStrands, Warning, TEXT("[Groom] The GroomBinding asset (%s) does not contains the same curves in group %d (%d vs. %d) than the groom (%s). The binding asset will not be used."),
+					UE_CLOGF(bIssueWarning, LogHairStrands, Warning, "[Groom] The GroomBinding asset (%ls) does not contains the same curves in group %d (%d vs. %d) than the groom (%ls). The binding asset will not be used.",
 						*InBinding->GetName(),
 						GroupIt,
 						GroomCount,
@@ -858,7 +867,7 @@ bool UGroomBindingAsset::IsBindingAssetValid(const UGroomBindingAsset* InBinding
 		{
 			if (bIssueWarning)
 			{
-				UE_LOG(LogHairStrands, Warning, TEXT("[Groom] The binding asset (%s) is invalid. It failed to load or build. Falling back onto non-binding version."), *InBinding->GetName());
+				UE_LOGF(LogHairStrands, Warning, "[Groom] The binding asset (%ls) is invalid. It failed to load or build. Falling back onto non-binding version.", *InBinding->GetName());
 			}
 			return false;
 		}
@@ -867,7 +876,7 @@ bool UGroomBindingAsset::IsBindingAssetValid(const UGroomBindingAsset* InBinding
 		{
 			if (bIssueWarning)
 			{
-				UE_LOG(LogHairStrands, Warning, TEXT("[Groom] The binding asset (%s) does not reference a groom. Falling back onto non-binding version."), *InBinding->GetName());
+				UE_LOGF(LogHairStrands, Warning, "[Groom] The binding asset (%ls) does not reference a groom. Falling back onto non-binding version.", *InBinding->GetName());
 			}
 			return false;
 		}
@@ -875,7 +884,7 @@ bool UGroomBindingAsset::IsBindingAssetValid(const UGroomBindingAsset* InBinding
 		{
 			if (bIssueWarning)
 			{
-				UE_LOG(LogHairStrands, Warning, TEXT("[Groom] The GroomBinding asset (Groom:%s) does not contain any groups. It is invalid and can't be assigned. The binding asset will not be used."), *InBinding->GetGroom()->GetName());
+				UE_LOGF(LogHairStrands, Warning, "[Groom] The GroomBinding asset (Groom:%ls) does not contain any groups. It is invalid and can't be assigned. The binding asset will not be used.", *InBinding->GetGroom()->GetName());
 			}
 			return false;
 		}
@@ -887,7 +896,7 @@ bool UGroomBindingAsset::IsBindingAssetValid(const UGroomBindingAsset* InBinding
 			{
 				if (bIssueWarning)
 				{
-					UE_LOG(LogHairStrands, Warning, TEXT("[Groom] The GroomBinding asset (Groom:%s) has group with 0 guides. It is invalid and can't be assigned. The binding asset will not be used."), *InBinding->GetGroom()->GetName());
+					UE_LOGF(LogHairStrands, Warning, "[Groom] The GroomBinding asset (Groom:%ls) has group with 0 guides. It is invalid and can't be assigned. The binding asset will not be used.", *InBinding->GetGroom()->GetName());
 				}
 				return false;
 			}
@@ -897,7 +906,7 @@ bool UGroomBindingAsset::IsBindingAssetValid(const UGroomBindingAsset* InBinding
 			{
 				if (bIssueWarning)
 				{
-					UE_LOG(LogHairStrands, Warning, TEXT("[Groom] The GroomBinding asset (Groom:%s) has group with 0 curves. It is invalid and can't be assigned. The binding asset will not be used."), *InBinding->GetGroom()->GetName());
+					UE_LOGF(LogHairStrands, Warning, "[Groom] The GroomBinding asset (Groom:%ls) has group with 0 curves. It is invalid and can't be assigned. The binding asset will not be used.", *InBinding->GetGroom()->GetName());
 				}
 				return false;
 			}
@@ -1413,7 +1422,7 @@ static void CacheDerivedDatas(
 		bool bHasDataInCache = false;
 		if (Data)
 		{
-			UE_CLOG(IsHairStrandsDDCLogEnable(), LogHairStrands, Log, TEXT("[GroomBinding/DDC] Found (GroomBinding:%s TargetPlatform:%s Async:%s)."), *In->GetName(), *TargetPlatform->PlatformName(), IsInGameThread() ? TEXT("No") : TEXT("Yes"));
+			UE_CLOGF(IsHairStrandsDDCLogEnable(), LogHairStrands, Log, "[GroomBinding/DDC] Found (GroomBinding:%ls TargetPlatform:%ls Async:%ls).", *In->GetName(), *TargetPlatform->PlatformName(), IsInGameThread() ? TEXT("No") : TEXT("Yes"));
 
 			// Header
 			FMemoryReaderView Ar(Data, /*bIsPersistent*/ true);
@@ -1436,7 +1445,7 @@ static void CacheDerivedDatas(
 
 		if (!bHasDataInCache)
 		{
-			UE_CLOG(IsHairStrandsDDCLogEnable(), LogHairStrands, Log, TEXT("[GroomBinding/DDC] Not found (GroomBinding:%s TargetPlatform:%s Async:%s)."), *In->GetName(), *TargetPlatform->PlatformName(), IsInGameThread() ? TEXT("No") : TEXT("Yes"));
+			UE_CLOGF(IsHairStrandsDDCLogEnable(), LogHairStrands, Log, "[GroomBinding/DDC] Not found (GroomBinding:%ls TargetPlatform:%ls Async:%ls).", *In->GetName(), *TargetPlatform->PlatformName(), IsInGameThread() ? TEXT("No") : TEXT("Yes"));
 
 			// Build groom binding data
 			FGroomBindingBuilder::FInput BuilderInput(In, TargetPlatform, SourceMeshLOD, TargetMeshMinLOD);
@@ -1621,7 +1630,7 @@ void UGroomBindingAsset::BeginCacheForCookedPlatformData(const ITargetPlatform* 
 
 				if (!bGroupValid)
 				{
-					UE_LOG(LogHairStrands, Error, TEXT("[Groom] The binding asset (%s) couldn't be built. This binding asset won't be used."), *BindingAsset->GetName());
+					UE_LOGF(LogHairStrands, Error, "[Groom] The binding asset (%ls) couldn't be built. This binding asset won't be used.", *BindingAsset->GetName());
 				}
 			}
 
@@ -1911,7 +1920,7 @@ bool UGroomBindingAsset::RemoveHairGroupResourcesToDelete(FHairGroupResource& Ou
 FName UGroomBindingAsset::GetHairGroupResourcesMemberName()
 {
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	return GET_MEMBER_NAME_CHECKED(UGroomBindingAsset, GroupInfos);
+	return GET_MEMBER_NAME_CHECKED(UGroomBindingAsset, HairGroupResources);
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
@@ -1972,21 +1981,21 @@ void UGroomBindingAsset::RecreateResources()
 
 void UGroomBindingAsset::ChangeFeatureLevel(ERHIFeatureLevel::Type In)
 {
-	// When changing feature level, recreate resources to the correct feature level
-	if (CachedResourcesFeatureLevel != In)
-	{
-		RecreateResources();
-		CachedResourcesFeatureLevel = In;
-	}
+	ChangeShaderPlatform(GShaderPlatformForFeatureLevel[In]);
 }
 
 void UGroomBindingAsset::ChangePlatformLevel(ERHIFeatureLevel::Type In)
 {
-	// When changing platform preview level, recreate resources to the correct platform settings (e.g., r.hairstrands.strands=0/1)
-	if (CachedResourcesPlatformLevel != In)
+	ChangeShaderPlatform(GShaderPlatformForFeatureLevel[In]);
+}
+
+void UGroomBindingAsset::ChangeShaderPlatform(EShaderPlatform InShaderPlatform)
+{
+	// When changing platform preview, recreate resources to the correct platform settings (e.g., r.hairstrands.strands=0/1)
+	if (CachedResourceShaderPlatform != InShaderPlatform)
 	{
 		RecreateResources();
-		CachedResourcesPlatformLevel = In;
+		CachedResourceShaderPlatform = InShaderPlatform;
 	}
 }
 #endif // WITH_EDITOR

@@ -208,7 +208,7 @@ void UGameplayTask::OnDestroy(bool bInOwnerFinished)
 	if (ensureMsgf(IsValidChecked(this), TEXT("OnDestroy called on invalid gameplay task")))
 	{
 		const FString OwnerName = TaskOwner.IsValid() ? TaskOwner.GetObject()->GetName() : TEXT("Invalid GameplayTask Owner");
-		ensureMsgf(TaskState != EGameplayTaskState::Finished, TEXT("%s OnDestroy called, current state: %i, owner name: %s"), *GetName(), TaskState, *OwnerName);
+		ensureMsgf(TaskState != EGameplayTaskState::Finished, TEXT("%s OnDestroy called, current state: %i, owner name: %s"), *GetName(), EnumToUnderlyingType(TaskState), *OwnerName);
 	}
 	TaskState = EGameplayTaskState::Finished;
 
@@ -321,8 +321,8 @@ void UGameplayTask::Resume()
 
 	TaskState = EGameplayTaskState::Active;
 
-	UE_CLOG(TasksComponent.IsValid() == false, LogGameplayTasks, Error
-		, TEXT("%s Resume called while TasksComponent is no longer valid"), *GetName());
+	UE_CLOGF(TasksComponent.IsValid() == false, LogGameplayTasks, Error
+		, "%ls Resume called while TasksComponent is no longer valid", *GetName());
 
 	if (TasksComponent.IsValid())
 	{
@@ -393,6 +393,13 @@ void UGameplayTask::PauseInTaskQueue()
 	}
 }
 
+FString UGameplayTask::GetTaskStateName() const
+{
+	static const UEnum* Enum = StaticEnum<EGameplayTaskState>();
+	check(Enum);
+	return Enum->GetNameStringByValue(int64(TaskState));
+}
+
 #if WITH_GAMEPLAYTASK_DEBUG
 //----------------------------------------------------------------------//
 // debug
@@ -411,14 +418,6 @@ FString UGameplayTask::GenerateDebugDescription() const
 
 	return GetName();
 }
-
-FString UGameplayTask::GetTaskStateName() const
-{
-	static const UEnum* Enum = StaticEnum<EGameplayTaskState>();
-	check(Enum);
-	return Enum->GetNameStringByValue(int64(TaskState));
-}
-
 #endif // WITH_GAMEPLAYTASK_DEBUG
 
 //////////////////////////////////////////////////////////////////////////

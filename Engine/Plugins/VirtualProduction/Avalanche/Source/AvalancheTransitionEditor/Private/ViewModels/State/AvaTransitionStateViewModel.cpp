@@ -17,7 +17,7 @@
 #include "Views/SAvaTransitionStateView.h"
 #include "Widgets/SBoxPanel.h"
 
-#if WITH_STATETREE_DEBUGGER
+#if UE_AVA_WITH_TRANSITION_DEBUG
 #include "Views/Debugger/SAvaTransitionStateDebugInstanceContainer.h"
 #endif
 
@@ -172,7 +172,7 @@ void FAvaTransitionStateViewModel::SetComment(const FString& InComment)
 
 bool FAvaTransitionStateViewModel::HasAnyBreakpoint() const
 {
-#if WITH_STATETREE_DEBUGGER
+#if UE_AVA_WITH_TRANSITION_DEBUG
 	const UStateTreeState* State = GetState();
 	const UStateTreeEditorData* EditorData = GetEditorData();
 	return State && EditorData && EditorData->HasAnyBreakpoint(State->ID);
@@ -183,7 +183,7 @@ bool FAvaTransitionStateViewModel::HasAnyBreakpoint() const
 
 FText FAvaTransitionStateViewModel::GetBreakpointTooltip() const
 {
-#if WITH_STATETREE_DEBUGGER
+#if UE_AVA_WITH_TRANSITION_DEBUG
 	const UStateTreeState* State = GetState();
 	const UStateTreeEditorData* EditorData = GetEditorData();
 	if (State && EditorData)
@@ -240,7 +240,7 @@ void FAvaTransitionStateViewModel::UpdateStateDescription(bool bInSetStateName)
 	}
 }
 
-#if WITH_STATETREE_DEBUGGER
+#if UE_AVA_WITH_TRANSITION_DEBUG
 TSharedRef<SWidget> FAvaTransitionStateViewModel::GetOrCreateDebugIndicatorWidget()
 {
 	if (!DebugIndicatorWidget.IsValid())
@@ -254,7 +254,7 @@ const FAvaTransitionStateDebugInstance* FAvaTransitionStateViewModel::FindDebugI
 {
 	return DebugInstances.FindByKey(InId);
 }
-#endif // WITH_STATETREE_DEBUGGER
+#endif // UE_AVA_WITH_TRANSITION_DEBUG
 
 void FAvaTransitionStateViewModel::GatherChildren(FAvaTransitionViewModelChildren& OutChildren)
 {
@@ -385,7 +385,7 @@ const FGuid& FAvaTransitionStateViewModel::GetGuid() const
 
 void FAvaTransitionStateViewModel::Tick(float InDeltaTime)
 {
-#if WITH_STATETREE_DEBUGGER
+#if UE_AVA_WITH_TRANSITION_DEBUG
 	for (FAvaTransitionStateDebugInstance& StateDebugInstance : DebugInstances)
 	{
 		StateDebugInstance.Tick(InDeltaTime);
@@ -402,10 +402,10 @@ void FAvaTransitionStateViewModel::Tick(float InDeltaTime)
 	{
 		DebugIndicatorWidget->Refresh();
 	}
-#endif // WITH_STATETREE_DEBUGGER
+#endif // UE_AVA_WITH_TRANSITION_DEBUG
 }
 
-#if WITH_STATETREE_DEBUGGER
+#if UE_AVA_WITH_TRANSITION_DEBUG
 void FAvaTransitionStateViewModel::DebugEnter(const FAvaTransitionDebugInfo& InDebugInfo)
 {
 	FAvaTransitionStateDebugInstance* DebugInstance = DebugInstances.FindByKey(InDebugInfo.Id);
@@ -430,6 +430,6 @@ void FAvaTransitionStateViewModel::DebugExit(const FAvaTransitionDebugInfo& InDe
 		DebugInstance->Exit();
 	}
 }
-#endif // WITH_STATETREE_DEBUGGER
+#endif // UE_AVA_WITH_TRANSITION_DEBUG
 
 #undef LOCTEXT_NAMESPACE

@@ -54,7 +54,12 @@ struct FRuntimeType : FDynamicallyTypedValueType
 		checkf(!(GetNumBytes() & (GetMinAlignment() - 1)), TEXT("Misaligned runtime type: kind %u, %zu bytes, %u alignment"), static_cast<uint32>(InKind), GetNumBytes(), GetMinAlignment());
 	}
 
-	virtual ~FRuntimeType() {}
+	virtual ~FRuntimeType() {} // This can _not_ be = default; for reasons I don't understand
+
+	virtual void InitializeValueFromCopy(void* DestData, const void* SourceData) const override
+	{
+		InitializeValueFrom(DestData, SourceData, *this);
+	}
 
 	virtual void AppendDiagnosticString(FUtf8StringBuilderBase& Builder, const void* Data, uint32 RecursionDepth) const = 0;
 
@@ -143,7 +148,7 @@ struct FRuntimeTypeDynamic : FRuntimeType
 	COREUOBJECT_API virtual void MarkValueReachable(void* Data, FReferenceCollector& Collector) const override;
 
 	COREUOBJECT_API virtual void InitializeValue(void* Data) const override;
-	COREUOBJECT_API virtual void InitializeValueFromCopy(void* DestData, const void* SourceData) const override;
+	COREUOBJECT_API virtual void InitializeValueFrom(void* DestData, const void* SourceData, const FRuntimeType& SourceType) const override;
 	COREUOBJECT_API virtual void DestroyValue(void* Data) const override;
 
 #if WITH_VERSE_VM
@@ -162,6 +167,8 @@ struct FRuntimeTypeDynamic : FRuntimeType
 	COREUOBJECT_API virtual void InstanceSubobjects(void* Data, void const* DefaultData, TNotNull<UObject*> Owner, FObjectInstancingGraph* InstanceGraph) const override;
 
 	COREUOBJECT_API virtual bool IsValid(const void* Data) const;
+
+	COREUOBJECT_API virtual void ForEachSubobject(const void* Data, TFunctionRef<void(const UObject*)> ObjectFunc) const override;
 
 private:
 	FRuntimeTypeDynamic()

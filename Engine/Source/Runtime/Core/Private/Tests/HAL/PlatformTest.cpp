@@ -81,8 +81,6 @@ bool FPlatformVerificationTest::RunTest (const FString& Parameters)
 
 	static_assert(alignof(FTestAlign) == 16, "Align of FTestAlign is not 16.");
 
-	FName::AutoTest();
-
 	return true;
 }
 

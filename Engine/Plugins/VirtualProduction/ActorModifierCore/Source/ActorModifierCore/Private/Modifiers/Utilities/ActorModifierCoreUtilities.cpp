@@ -5,7 +5,10 @@
 #include "Modifiers/ActorModifierCoreComponent.h"
 #include "Modifiers/ActorModifierCoreStack.h"
 
-UActorModifierCoreBase* UE::ActorModifierCore::Utilities::FindFirstActorModifierByClass(const AActor* InStartActor, const TSubclassOf<UActorModifierCoreBase>& InModifierClass)
+namespace UE::ActorModifierCore::Utilities
+{
+
+UActorModifierCoreBase* FindFirstActorModifierByClass(const AActor* InStartActor, const TSubclassOf<UActorModifierCoreBase>& InModifierClass)
 {
 	UActorModifierCoreBase* FoundModifier = nullptr;
 
@@ -29,3 +32,14 @@ UActorModifierCoreBase* UE::ActorModifierCore::Utilities::FindFirstActorModifier
 
 	return FindFirstActorModifierByClass(InStartActor->GetAttachParentActor(), InModifierClass);
 }
+
+FString GetActorNameSafe(const AActor* InActor)
+{
+	if (InActor)
+	{
+		return InActor->GetActorNameOrLabel();
+	}
+	return TEXT("None");
+}
+
+} // UE::ActorModifierCore::Utilities

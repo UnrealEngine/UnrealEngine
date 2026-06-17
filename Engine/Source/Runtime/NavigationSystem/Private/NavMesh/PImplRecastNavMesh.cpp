@@ -2,7 +2,7 @@
 
 #include "NavMesh/PImplRecastNavMesh.h"
 #include "NavigationSystem.h"
-#include "TransactionCommon.h"
+#include "Misc/TransactionCommon.h"
 
 #if WITH_RECAST
 
@@ -98,8 +98,8 @@ static void* DetourMalloc(int Size, dtAllocHint Hint)
 		INC_MEMORY_STAT_BY(STAT_Navigation_DetourPERM_TILE_DATA, ActualSize);
 		break;
 
-	case DT_ALLOC_PERM_TILE_DYNLINK_OFFMESH:
-		INC_MEMORY_STAT_BY(STAT_Navigation_DetourPERM_TILE_DYNLINK_OFFMESH, ActualSize);
+	case DT_ALLOC_PERM_TILE_DYNLINK:
+		INC_MEMORY_STAT_BY(STAT_Navigation_DetourPERM_TILE_DYNLINK, ActualSize);
 		break;
 
 	case DT_ALLOC_PERM_TILE_DYNLINK_CLUSTER:
@@ -188,8 +188,8 @@ static void DetourFree(void* Original, dtAllocHint Hint)
 		DEC_MEMORY_STAT_BY(STAT_Navigation_DetourPERM_TILE_DATA, Size);
 		break;
 
-	case DT_ALLOC_PERM_TILE_DYNLINK_OFFMESH:
-		DEC_MEMORY_STAT_BY(STAT_Navigation_DetourPERM_TILE_DYNLINK_OFFMESH, Size);
+	case DT_ALLOC_PERM_TILE_DYNLINK:
+		DEC_MEMORY_STAT_BY(STAT_Navigation_DetourPERM_TILE_DYNLINK, Size);
 		break;
 
 	case DT_ALLOC_PERM_TILE_DYNLINK_CLUSTER:
@@ -364,7 +364,7 @@ void FRecastQueryFilter::SetAllAreaCosts(const float* CostArray, const int32 Cou
 	// need to consider if it's wort a try (not sure there'll be any perf gain)
 	if (Count > RECAST_MAX_AREAS)
 	{
-		UE_LOG(LogNavigation, Warning, TEXT("FRecastQueryFilter: Trying to set cost to more areas than allowed! Discarding redundant values."));
+		UE_LOGF(LogNavigation, Warning, "FRecastQueryFilter: Trying to set cost to more areas than allowed! Discarding redundant values.");
 	}
 
 	const int32 ElementsCount = FPlatformMath::Min(Count, RECAST_MAX_AREAS);
@@ -523,7 +523,7 @@ void FPImplRecastNavMesh::Serialize( FArchive& Ar, int32 NavMeshVersion )
 		{
 			// Ignore (leave TilesToSave empty so no tiles are saved).
 			// Navmesh data are stored in ANavigationDataChunkActor.
-			UE_LOG(LogNavigation, VeryVerbose, TEXT("%s Ar.IsSaving() no tiles are being saved because bIsWorldPartitioned=true in %s."), ANSI_TO_TCHAR(__FUNCTION__), *NavMeshOwner->GetFullName());
+			UE_LOGF(LogNavigation, VeryVerbose, "%ls Ar.IsSaving() no tiles are being saved because bIsWorldPartitioned=true in %ls.", ANSI_TO_TCHAR(__FUNCTION__), *NavMeshOwner->GetFullName());
 		}
 		else
 		{
@@ -553,7 +553,7 @@ void FPImplRecastNavMesh::Serialize( FArchive& Ar, int32 NavMeshVersion )
 		}
 		
 		NumTiles = TilesToSave.Num();
-		UE_LOG(LogNavigation, VeryVerbose, TEXT("%hs Ar.IsSaving() %i tiles in %s."), __FUNCTION__, NumTiles, *NavMeshOwner->GetFullName());
+		UE_LOGF(LogNavigation, VeryVerbose, "%s Ar.IsSaving() %i tiles in %ls.", __FUNCTION__, NumTiles, *NavMeshOwner->GetFullName());
 	}
 
 	Ar << NumTiles;
@@ -563,6 +563,7 @@ void FPImplRecastNavMesh::Serialize( FArchive& Ar, int32 NavMeshVersion )
 	Ar << Params.tileWidth;				///< The width of each tile. (Along the x-axis.)
 	Ar << Params.tileHeight;			///< The height of each tile. (Along the z-axis.)
 	Ar << Params.maxTiles;				///< The maximum number of tiles the navigation mesh can contain.
+	UE_LOGF(LogNavigation, VeryVerbose, "%s maxTiles: %i", __FUNCTION__, Params.maxTiles);
 	Ar << Params.maxPolys;
 
 	if (NavMeshOwner->NavMeshVersion >= NAVMESHVER_TILE_RESOLUTIONS)
@@ -608,6 +609,30 @@ void FPImplRecastNavMesh::Serialize( FArchive& Ar, int32 NavMeshVersion )
 		
 		float DefaultCellSize = NavMeshOwner->GetCellSize(ENavigationDataResolution::Default);
 
+		// Detect mismatch with quantization factor
+		bool bQuantizationFactorMismatch = false;
+		if (NavMeshOwner->NavMeshVersion >= NAVMESHVER_TILE_RESOLUTIONS)
+		{
+			for (uint8 Index = 0; Index < (uint8)ENavigationDataResolution::MAX; Index++)
+			{
+				const double expectedQuantFactor =  (NavMeshOwner->NavMeshResolutionParams[Index].CellSize != 0.f) ? (1.f / NavMeshOwner->NavMeshResolutionParams[Index].CellSize) : 0.f;
+				if (!FMath::IsNearlyEqual(Params.resolutionParams[(uint8)Index].bvQuantFactor, expectedQuantFactor))
+				{
+					UE_LOGF(LogNavigation, Warning, "%s Navmesh %ls will be loaded empty because it has been built with different navmesh settings than the current settings. "
+						"If possible, this will trigger a navmesh rebuild. "
+						"The mismatch was detected on stored quantization factor %f (expected: %f) for CellSize %f (resolution: %i).",
+						__FUNCTION__,
+						*NavMeshOwner->GetName(),
+						Params.resolutionParams[(uint8)Index].bvQuantFactor,
+						expectedQuantFactor,
+						NavMeshOwner->NavMeshResolutionParams[Index].CellSize,
+						Index);
+				
+					bQuantizationFactorMismatch = true;
+				}
+			}
+		}
+
 #if WITH_EDITORONLY_DATA
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		if (NavMeshVersion < NAVMESHVER_TILE_RESOLUTIONS)
@@ -621,8 +646,21 @@ void FPImplRecastNavMesh::Serialize( FArchive& Ar, int32 NavMeshVersion )
 #endif // WITH_EDITORONLY_DATA
 
 		const FVector::FReal ActorsTileSize = static_cast<FVector::FReal>(FMath::TruncToInt(NavMeshOwner->TileSizeUU / DefaultCellSize)) * DefaultCellSize;
+		const bool bTileSizeMismatch = ActorsTileSize != Params.tileWidth;
+		if (bTileSizeMismatch)
+		{
+			UE_LOGF(LogNavigation, Warning, "%hs Navmesh %ls will be loaded empty because it has been built with different navmesh settings than the current settings. "
+				"If possible, this will trigger a navmesh rebuild, else you should rebuild it manually."
+				"The mismatch was detected on tile size %f (expected: %f) for CellSize %f, NavmeshOwnerTileSize %f.",
+				__FUNCTION__,
+				*NavMeshOwner->GetName(),
+				Params.tileWidth,
+				ActorsTileSize,
+				DefaultCellSize,
+				NavMeshOwner->TileSizeUU);
+		}
 
-		if (ActorsTileSize != Params.tileWidth)
+		if (bTileSizeMismatch || bQuantizationFactorMismatch)
 		{
 			// just move archive position
 			ReleaseDetourNavMesh();
@@ -664,6 +702,12 @@ void FPImplRecastNavMesh::Serialize( FArchive& Ar, int32 NavMeshVersion )
 			
 			NavMeshOwner->bHasNoTileData = (NumTiles == 0);	
 
+			// Defer off-mesh point link snapping until after all tiles are loaded
+			// and area cost order is applied. Without this, links using
+			// bSnapToCheapestArea snap by distance instead of cost because
+			// m_areaCostOrder hasn't been initialized yet.
+			DetourNavMesh->setDeferOffMeshLinking(true);
+
 #if WITH_NAVMESH_SEGMENT_LINKS			
 			// Store the tileRefs when iterating over the tile list.
 			// These will be processed again to add the segment link connections.
@@ -696,7 +740,8 @@ void FPImplRecastNavMesh::Serialize( FArchive& Ar, int32 NavMeshVersion )
 					Status = DetourNavMesh->addTile(TileData, TileDataSize, DT_TILE_FREE_DATA, TileRef, NULL);
 					if (dtStatusDetail(Status, DT_OUT_OF_MEMORY))
 					{
-						UE_LOG(LogNavigation, Warning, TEXT("%hs Failed to add tile (%d,%d:%d), %d tile limit reached in %s. If using FixedTilePoolSize, try increasing the TilePoolSize or using bigger tiles."),
+						UE_LOGF(LogNavigation, Warning, 
+							"%s Failed to add tile (%d,%d:%d), %d tile limit reached in %ls. Increase AverageLayersPerTile or, if using FixedTilePoolSize, increase the TilePoolSize or use bigger tiles.",
 							__FUNCTION__, TileHeader->x, TileHeader->y, TileHeader->layer, DetourNavMesh->getMaxTiles(), *NavMeshOwner->GetFullName());
 					}
 
@@ -793,6 +838,7 @@ void FPImplRecastNavMesh::SerializeRecastMeshTile(FArchive& Ar, int32 NavMeshVer
 	// calc sizes for our data so we know how much to allocate and where to read/write stuff
 	// note this may not match the on-disk size or the in-memory size on the machine that generated that data
 
+	// In-memory tile layout always uses latest vertex format (dtTileVert).
 	FDetourTileLayout TileLayout(SizeInfo);
 
 	if (Ar.IsLoading())
@@ -804,9 +850,12 @@ void FPImplRecastNavMesh::SerializeRecastMeshTile(FArchive& Ar, int32 NavMeshVer
 		TileData = (unsigned char*)dtAlloc(sizeof(unsigned char)*TileDataSize, DT_ALLOC_PERM_TILE_DATA);
 		if (!TileData)
 		{
-			UE_LOG(LogNavigation, Error, TEXT("Failed to alloc navmesh tile"));
+			UE_LOGF(LogNavigation, Error, "Failed to alloc navmesh tile");
 		}
-		FMemory::Memset(TileData, 0, TileDataSize);
+		else
+		{
+			FMemory::Memset(TileData, 0, TileDataSize);
+		}
 	}
 	else if (Ar.IsSaving())
 	{
@@ -820,11 +869,11 @@ void FPImplRecastNavMesh::SerializeRecastMeshTile(FArchive& Ar, int32 NavMeshVer
 		// sort out where various data types do/will live
 		unsigned char* d = TileData;
 		dtMeshHeader* Header = (dtMeshHeader*)d; d += TileLayout.HeaderSize;
-		FVector::FReal* NavVerts = (FVector::FReal*)d; d += TileLayout.VertsSize;
+		dtTileVert* NavVerts = (dtTileVert*)d; d += TileLayout.VertsSize;
 		dtPoly* NavPolys = (dtPoly*)d; d += TileLayout.PolysSize;
 		d += TileLayout.LinksSize;			// @fixme, are links autogenerated on addTile?
 		dtPolyDetail* DetailMeshes = (dtPolyDetail*)d; d += TileLayout.DetailMeshesSize;
-		FVector::FReal* DetailVerts = (FVector::FReal*)d; d += TileLayout.DetailVertsSize;
+		dtTileVert* DetailVerts = (dtTileVert*)d; d += TileLayout.DetailVertsSize;
 		unsigned char* DetailTris = (unsigned char*)d; d += TileLayout.DetailTrisSize;
 		dtBVNode* BVTree = (dtBVNode*)d; d += TileLayout.BvTreeSize;
 		dtOffMeshConnection* OffMeshCons = (dtOffMeshConnection*)d; d += TileLayout.OffMeshConsSize;
@@ -869,14 +918,50 @@ void FPImplRecastNavMesh::SerializeRecastMeshTile(FArchive& Ar, int32 NavMeshVer
 		Ar << DummySegmentInt << DummySegmentInt << DummySegmentInt;
 #endif // WITH_NAVMESH_SEGMENT_LINKS
 
-		// mesh and offmesh connection vertices, just an array of reals (one real triplet per vert)
+		// mesh and offmesh connection vertices
+		if (NavMeshVersion < NAVMESHVER_TILEVERT_ENCODING)
 		{
-			FVector::FReal* F = NavVerts;
-			for (int32 VertIdx=0; VertIdx < SizeInfo.VertCount; VertIdx++)
+			// Old format is in world-space (FVector::FReal * 3 per vertex).
+			if (Ar.IsLoading())
 			{
-				Ar << *F; F++;
-				Ar << *F; F++;
-				Ar << *F; F++;
+				// Load old format and convert to tile-local dtTileVert.
+				for (int32 VertIdx = 0; VertIdx < SizeInfo.VertCount; ++VertIdx)
+				{
+					FVector::FReal wx, wy, wz;
+					Ar << wx;
+					Ar << wy;
+					Ar << wz;
+					const dtReal worldPos[3] = {(dtReal)wx, (dtReal)wy, (dtReal)wz};
+					NavVerts[VertIdx].setFromWorld(Header->bmin, worldPos);
+				}
+
+				// Update navigation tile data version to latest so it becomes readable.
+				Header->version = DT_NAVMESH_VERSION;
+			}
+			else
+			{
+				// Save in old format: convert from tile-local dtTileVert to world-space.
+				for (int32 VertIdx = 0; VertIdx < SizeInfo.VertCount; ++VertIdx)
+				{
+					dtReal worldPos[3];
+					NavVerts[VertIdx].toWorld(Header->bmin, worldPos);
+					FVector::FReal wx = (FVector::FReal)worldPos[0];
+					FVector::FReal wy = (FVector::FReal)worldPos[1];
+					FVector::FReal wz = (FVector::FReal)worldPos[2];
+					Ar << wx;
+					Ar << wy;
+					Ar << wz;
+				}
+			}
+		}
+		else
+		{
+			// New format: tile-local floats stored directly in dtTileVert.
+			for (int32 VertIdx = 0; VertIdx < SizeInfo.VertCount; ++VertIdx)
+			{
+				Ar << NavVerts[VertIdx].x;
+				Ar << NavVerts[VertIdx].y;
+				Ar << NavVerts[VertIdx].z;
 			}
 		}
 
@@ -904,14 +989,47 @@ void FPImplRecastNavMesh::SerializeRecastMeshTile(FArchive& Ar, int32 NavMeshVer
 			Ar << DM.vertBase << DM.triBase << DM.vertCount << DM.triCount;
 		}
 
-		// serialize detail verts (one real triplet per vert)
+		// serialize detail verts
+		if (NavMeshVersion < NAVMESHVER_TILEVERT_ENCODING)
 		{
-			FVector::FReal* F = DetailVerts;
-			for (int32 VertIdx=0; VertIdx < SizeInfo.DetailVertCount; ++VertIdx)
+			// Old format is in world-space (FVector::FReal * 3 per vertex).
+			if (Ar.IsLoading())
 			{
-				Ar << *F; F++;
-				Ar << *F; F++;
-				Ar << *F; F++;
+				// Load old format and convert to tile-local dtTileVert.
+				for (int32 VertIdx = 0; VertIdx < SizeInfo.DetailVertCount; ++VertIdx)
+				{
+					FVector::FReal wx, wy, wz;
+					Ar << wx;
+					Ar << wy;
+					Ar << wz;
+					const dtReal worldPos[3] = {(dtReal)wx, (dtReal)wy, (dtReal)wz};
+					DetailVerts[VertIdx].setFromWorld(Header->bmin, worldPos);
+				}
+			}
+			else
+			{
+				// Save in old format: convert from tile-local dtTileVert to world-space.
+				for (int32 VertIdx = 0; VertIdx < SizeInfo.DetailVertCount; ++VertIdx)
+				{
+					dtReal worldPos[3];
+					DetailVerts[VertIdx].toWorld(Header->bmin, worldPos);
+					FVector::FReal wx = (FVector::FReal)worldPos[0];
+					FVector::FReal wy = (FVector::FReal)worldPos[1];
+					FVector::FReal wz = (FVector::FReal)worldPos[2];
+					Ar << wx;
+					Ar << wy;
+					Ar << wz;
+				}
+			}
+		}
+		else
+		{
+			// New format: tile-local floats stored directly in dtTileVert.
+			for (int32 VertIdx = 0; VertIdx < SizeInfo.DetailVertCount; ++VertIdx)
+			{
+				Ar << DetailVerts[VertIdx].x;
+				Ar << DetailVerts[VertIdx].y;
+				Ar << DetailVerts[VertIdx].z;
 			}
 		}
 
@@ -1028,7 +1146,7 @@ void FPImplRecastNavMesh::SerializeCompressedTileCacheData(FArchive& Ar, int32 N
 
 	if (Ar.IsLoading())
 	{
-		// Initialize to 0 if we are loading as this is calculated and used duiring processing.
+		// Initialize to 0 if we are loading as this is calculated and used during processing.
 		CompressedDataSize = 0;
 	}
 	
@@ -1040,7 +1158,7 @@ void FPImplRecastNavMesh::SerializeCompressedTileCacheData(FArchive& Ar, int32 N
 	if (Ar.IsSaving())
 	{
 		// Handle invalid CompressedDataSize ( i.e. CompressedDataSize > 0 and CompressedDataSize < dtAlign(sizeof(dtTileCacheLayerHeader))
-		// as well as valid CompressedDataSize == 0, to make this function atleast as robust as it was.
+		// as well as valid CompressedDataSize == 0, to make this function at least as robust as it was.
 		if (CompressedDataSize < dtAlign(sizeof(dtTileCacheLayerHeader)))
 		{
 			CompressedDataSizeNoHeader = EmptyDataValue;
@@ -1066,9 +1184,12 @@ void FPImplRecastNavMesh::SerializeCompressedTileCacheData(FArchive& Ar, int32 N
 		CompressedData = (unsigned char*)dtAlloc(sizeof(unsigned char)*CompressedDataSize, DT_ALLOC_PERM_TILE_DATA);
 		if (!CompressedData)
 		{
-			UE_LOG(LogNavigation, Error, TEXT("Failed to alloc tile compressed data"));
+			UE_LOGF(LogNavigation, Error, "Failed to alloc tile compressed data");
 		}
-		FMemory::Memset(CompressedData, 0, CompressedDataSize);
+		else
+		{
+			FMemory::Memset(CompressedData, 0, CompressedDataSize);
+		}
 	}
 
 	check(CompressedData != nullptr);
@@ -1643,7 +1764,9 @@ static void StorePathfindingDebugData(const dtNavMeshQuery& NavQuery, const dtNa
 			NodeInfo.NumVerts = NavPoly->vertCount;
 			for (int32 VertIdx = 0; VertIdx < NavPoly->vertCount; VertIdx++)
 			{
-				NodeInfo.Verts.Add((FVector3f)Recast2UnrealPoint(&NavTile->verts[NavPoly->verts[VertIdx] * 3]));
+				dtReal V[3];
+				NavTile->verts[NavPoly->verts[VertIdx]].toWorld(NavTile->header->bmin, V);
+				NodeInfo.Verts.Add((FVector3f)Recast2UnrealPoint(V));
 			}
 		}
 
@@ -2157,7 +2280,8 @@ bool FPImplRecastNavMesh::GetPolyCenter(NavNodeRef PolyID, FVector& OutCenter) c
 
 			for (uint32 VertIdx=0; VertIdx < Poly->vertCount; ++VertIdx)
 			{
-				const FVector::FReal* V = &Tile->verts[Poly->verts[VertIdx]*3];
+				FVector::FReal V[3];
+				Tile->verts[Poly->verts[VertIdx]].toWorld(Tile->header->bmin, V);
 				Center[0] += V[0];
 				Center[1] += V[1];
 				Center[2] += V[2];
@@ -2193,7 +2317,8 @@ bool FPImplRecastNavMesh::GetPolyVerts(NavNodeRef PolyID, TArray<FVector>& OutVe
 			// convert to UE coords and copy verts into output array 
 			for (uint32 VertIdx=0; VertIdx < Poly->vertCount; ++VertIdx)
 			{
-				const FVector::FReal* V = &Tile->verts[Poly->verts[VertIdx]*3];
+				FVector::FReal V[3];
+				Tile->verts[Poly->verts[VertIdx]].toWorld(Tile->header->bmin, V);
 				OutVerts.Add( Recast2UnrVector(V) );
 			}
 
@@ -2245,9 +2370,10 @@ FVector::FReal FPImplRecastNavMesh::GetPolySurfaceArea(NavNodeRef PolyID) const
 			dtReal PolyArea = 0;
 			for (int j = 2; j < Poly->vertCount; ++j)
 			{
-				const dtReal* VA = &Tile->verts[Poly->verts[0] * 3];
-				const dtReal* VB = &Tile->verts[Poly->verts[j - 1] * 3];
-				const dtReal* VC = &Tile->verts[Poly->verts[j] * 3];
+				dtReal VA[3], VB[3], VC[3];
+				Tile->verts[Poly->verts[0]].toWorld(Tile->header->bmin, VA);
+				Tile->verts[Poly->verts[j - 1]].toWorld(Tile->header->bmin, VB);
+				Tile->verts[Poly->verts[j]].toWorld(Tile->header->bmin, VC);
 				PolyArea += dtTriArea2D(VA, VB, VC);
 			}
 
@@ -2394,8 +2520,11 @@ bool FPImplRecastNavMesh::GetPolyEdges(NavNodeRef PolyID, TArray<FNavigationPort
 				if (LinkInfo.edge >= 0 && LinkInfo.edge < Poly->vertCount)
 				{
 					FNavigationPortalEdge NeiData;
-					NeiData.Left = Recast2UnrealPoint(&Tile->verts[3 * Poly->verts[LinkInfo.edge]]);
-					NeiData.Right = bIsNavLink ? NeiData.Left : Recast2UnrealPoint(&Tile->verts[3 * Poly->verts[(LinkInfo.edge + 1) % Poly->vertCount]]);
+					dtReal VLeft[3], VRight[3];
+					Tile->verts[Poly->verts[LinkInfo.edge]].toWorld(Tile->header->bmin, VLeft);
+					Tile->verts[Poly->verts[(LinkInfo.edge + 1) % Poly->vertCount]].toWorld(Tile->header->bmin, VRight);
+					NeiData.Left = Recast2UnrealPoint(VLeft);
+					NeiData.Right = bIsNavLink ? NeiData.Left : Recast2UnrealPoint(VRight);
 					NeiData.ToRef = LinkInfo.ref;
 					Edges.Add(NeiData);
 				}
@@ -2561,7 +2690,8 @@ bool FPImplRecastNavMesh::GetClusterBounds(NavNodeRef ClusterRef, FBox& OutBound
 				const dtPoly* Poly = &Tile->polys[i];
 				for (int32 iVert = 0; iVert < Poly->vertCount; iVert++)
 				{
-					const FVector::FReal* V = &Tile->verts[Poly->verts[iVert]*3];
+					FVector::FReal V[3];
+					Tile->verts[Poly->verts[iVert]].toWorld(Tile->header->bmin, V);
 					OutBounds += Recast2UnrealPoint(V);
 				}
 
@@ -2576,10 +2706,10 @@ bool FPImplRecastNavMesh::GetClusterBounds(NavNodeRef ClusterRef, FBox& OutBound
 
 void FPImplRecastNavMesh::GetEdgesForPathCorridorImpl(const TArray<NavNodeRef>* PathCorridor, TArray<FNavigationPortalEdge>* PathCorridorEdges, const dtNavMeshQuery& NavQuery) const
 {
-	const int32 CorridorLenght = PathCorridor->Num();
+	const int32 CorridorLength = PathCorridor->Num();
 
-	PathCorridorEdges->Empty(CorridorLenght - 1);
-	for (int32 i = 0; i < CorridorLenght - 1; ++i)
+	PathCorridorEdges->Empty(FMath::Max(CorridorLength - 1, 0));
+	for (int32 i = 0; i < CorridorLength - 1; ++i)
 	{
 		unsigned char FromType = 0, ToType = 0;
 		FVector::FReal Left[3] = {0.f}, Right[3] = {0.f};
@@ -2657,7 +2787,9 @@ bool FPImplRecastNavMesh::GetPolysInTile(int32 TileIndex, TArray<FNavPoly>& Poly
 			FVector PolyCenter(0);
 			for (int k = 0; k < Poly->vertCount; ++k)
 			{
-				PolyCenter += Recast2UnrealPoint(&Tile->verts[Poly->verts[k]*3]);
+				dtReal V[3];
+				Tile->verts[Poly->verts[k]].toWorld(Tile->header->bmin, V);
+				PolyCenter += Recast2UnrealPoint(V);
 			}
 			PolyCenter /= Poly->vertCount;
 
@@ -2743,8 +2875,9 @@ void FPImplRecastNavMesh::GetTilePolyEdgesForFilter(const dtMeshTile& Tile, cons
 								if (!IsPolyExterior(*Polyj, *PolyjTile, Link.ref, DetourNavMesh->getPolyRefBase(PolyjTile)))
 								{
 									// Poly i is interior and neighbor j is exterior
-									const FVector::FReal* V0 = &Tile.verts[Poly->verts[Link.edge] * 3];
-									const FVector::FReal* V1 = &Tile.verts[Poly->verts[(Link.edge + 1) % nj] * 3];
+									FVector::FReal V0[3], V1[3];
+									Tile.verts[Poly->verts[Link.edge]].toWorld(Tile.header->bmin, V0);
+									Tile.verts[Poly->verts[(Link.edge + 1) % nj]].toWorld(Tile.header->bmin, V1);
 									OutEdges.Emplace(Recast2UnrVector(V0), Recast2UnrVector(V1));
 								}
 							}
@@ -2761,8 +2894,9 @@ void FPImplRecastNavMesh::GetTilePolyEdgesForFilter(const dtMeshTile& Tile, cons
 					if (!bIsPolyjExterior)
 					{
 						// Poly i is interior and neighbor j is exterior
-						const FVector::FReal* V0 = &Tile.verts[Poly->verts[j] * 3];
-						const FVector::FReal* V1 = &Tile.verts[Poly->verts[(j + 1) % nj] * 3];
+						FVector::FReal V0[3], V1[3];
+						Tile.verts[Poly->verts[j]].toWorld(Tile.header->bmin, V0);
+						Tile.verts[Poly->verts[(j + 1) % nj]].toWorld(Tile.header->bmin, V1);
 						OutEdges.Emplace(Recast2UnrVector(V0), Recast2UnrVector(V1));
 					}
 				}
@@ -2777,8 +2911,9 @@ void FPImplRecastNavMesh::GetTilePolyEdgesForFilter(const dtMeshTile& Tile, cons
 				{
 					// Poly i is interior and neighbor j is exterior
 					// Swap the vertices to keep the same edges orientations
-					const FVector::FReal* V0 = &Tile.verts[Poly->verts[(j + 1) % nj] * 3];
-					const FVector::FReal* V1 = &Tile.verts[Poly->verts[j] * 3];
+					FVector::FReal V0[3], V1[3];
+					Tile.verts[Poly->verts[(j + 1) % nj]].toWorld(Tile.header->bmin, V0);
+					Tile.verts[Poly->verts[j]].toWorld(Tile.header->bmin, V1);
 					OutEdges.Emplace(Recast2UnrVector(V0), Recast2UnrVector(V1));
 				}
 			}
@@ -2846,25 +2981,29 @@ void FPImplRecastNavMesh::GetTilePolyEdges(const dtMeshTile& Tile, bool bGatherI
 				continue;
 			}
 
-			const FVector::FReal* V0 = &Tile.verts[Poly->verts[j] * 3];
-			const FVector::FReal* V1 = &Tile.verts[Poly->verts[(j + 1) % nj] * 3];
+			FVector::FReal V0[3], V1[3];
+			Tile.verts[Poly->verts[j]].toWorld(Tile.header->bmin, V0);
+			Tile.verts[Poly->verts[(j + 1) % nj]].toWorld(Tile.header->bmin, V1);
 
 			// Gather detail mesh edges which align with the actual poly edge.
 			// This is really slow.
 			for (int32 k = 0; k < pd->triCount; ++k)
 			{
 				const unsigned char* t = &(Tile.detailTris[(pd->triBase + k) * 4]);
+				FVector::FReal tvBuf[3][3];
 				const FVector::FReal* tv[3];
 
 				for (int32 m = 0; m < 3; ++m)
 				{
 					if (t[m] < Poly->vertCount)
 					{
-						tv[m] = &Tile.verts[Poly->verts[t[m]] * 3];
+						Tile.verts[Poly->verts[t[m]]].toWorld(Tile.header->bmin, tvBuf[m]);
+						tv[m] = tvBuf[m];
 					}
 					else
 					{
-						tv[m] = &Tile.detailVerts[(pd->vertBase + (t[m] - Poly->vertCount)) * 3];
+						Tile.detailVerts[pd->vertBase + (t[m] - Poly->vertCount)].toWorld(Tile.header->bmin, tvBuf[m]);
+						tv[m] = tvBuf[m];
 					}
 				}
 				for (int m = 0, n = 2; m < 3; n=m++)
@@ -2886,7 +3025,7 @@ void FPImplRecastNavMesh::GetTilePolyEdges(const dtMeshTile& Tile, bool bGatherI
 	}
 }
 
-uint8 GetValidEnds(const dtNavMesh& NavMesh, const dtMeshTile& Tile, const dtPoly& Poly)
+uint8 GetValidEnds(const dtNavMesh& NavMesh, const dtMeshTile& Tile, const dtPoly& Poly, const bool bIsReversed = false)
 {
 	if (Poly.getType() == DT_POLYTYPE_GROUND)
 	{
@@ -2903,11 +3042,11 @@ uint8 GetValidEnds(const dtNavMesh& NavMesh, const dtMeshTile& Tile, const dtPol
 
 		if (link.edge == 0)
 		{
-			ValidEnds |= FRecastDebugGeometry::OMLE_Left;
+			ValidEnds |= bIsReversed ? FRecastDebugGeometry::OMLE_Right : FRecastDebugGeometry::OMLE_Left;
 		}
 		if (link.edge == 1)
 		{
-			ValidEnds |= FRecastDebugGeometry::OMLE_Right;
+			ValidEnds |= bIsReversed ? FRecastDebugGeometry::OMLE_Left : FRecastDebugGeometry::OMLE_Right;
 		}
 	}
 
@@ -3074,28 +3213,28 @@ int32 FPImplRecastNavMesh::GetTilesDebugGeometry(const FRecastNavMeshGenerator* 
 		if (bIsBeingBuilt)
 		{
 			const dtTileRef TileRef = DetourNavMesh->getTileRef(&Tile);
-			UE_LOG(LogNavigation, VeryVerbose, TEXT("%hs TileId: %d Salt: %d TileRef: 0x%llx bIsBeingBuilt"),
+			UE_LOGF(LogNavigation, VeryVerbose, "%s TileId: %d Salt: %d TileRef: 0x%llx bIsBeingBuilt",
 				__FUNCTION__, DetourNavMesh->decodePolyIdTile(TileRef), DetourNavMesh->decodePolyIdSalt(TileRef), TileRef);	
 		}
 	});
 
 	// add all the poly verts
-	FVector::FReal* F = Tile.verts;
 	for (int32 VertIdx = 0; VertIdx < Header->vertCount; ++VertIdx)
 	{
-		FVector const VertPos = Recast2UnrVector(F);
+		FVector::FReal V[3];
+		Tile.verts[VertIdx].toWorld(Header->bmin, V);
+		FVector const VertPos = Recast2UnrVector(V);
 		OutGeometry.MeshVerts.Add(VertPos);
-		F += 3;
 	}
 
 	int32 const DetailVertIndexBase = Header->vertCount;
 	// add the detail verts
-	F = Tile.detailVerts;
 	for (int32 DetailVertIdx = 0; DetailVertIdx < Header->detailVertCount; ++DetailVertIdx)
 	{
-		FVector const VertPos = Recast2UnrVector(F);
+		FVector::FReal V[3];
+		Tile.detailVerts[DetailVertIdx].toWorld(Header->bmin, V);
+		FVector const VertPos = Recast2UnrVector(V);
 		OutGeometry.MeshVerts.Add(VertPos);
-		F += 3;
 	}
 
 #if RECAST_INTERNAL_DEBUG_DATA	
@@ -3192,15 +3331,16 @@ int32 FPImplRecastNavMesh::GetTilesDebugGeometry(const FRecastNavMeshGenerator* 
 		if (OffMeshConnection != NULL)
 		{
 			dtPoly const* const LinkPoly = &Tile.polys[OffMeshConnection->poly];
-			const FVector::FReal* va = &Tile.verts[LinkPoly->verts[0] * 3]; //OffMeshConnection->pos;
-			const FVector::FReal* vb = &Tile.verts[LinkPoly->verts[1] * 3]; //OffMeshConnection->pos[3];
+			FVector::FReal va[3], vb[3];
+			Tile.verts[LinkPoly->verts[0]].toWorld(Tile.header->bmin, va); //OffMeshConnection->pos;
+			Tile.verts[LinkPoly->verts[1]].toWorld(Tile.header->bmin, vb); //OffMeshConnection->pos[3];
 
 			const FRecastDebugGeometry::FOffMeshLink Link = {
 				Recast2UnrVector(va)
 				, Recast2UnrVector(vb)
 				, LinkPoly->getArea()
 				, (uint8)OffMeshConnection->getBiDirectional()
-				, GetValidEnds(*DetourNavMesh, Tile, *LinkPoly)
+				, GetValidEnds(*DetourNavMesh, Tile, *LinkPoly, OffMeshConnection->getIsReversed())
 				, OffMeshConnection->getIsGenerated()
 				, UE_REAL_TO_FLOAT_CLAMPED_MAX(OffMeshConnection->rad)
 			};
@@ -3212,6 +3352,9 @@ int32 FPImplRecastNavMesh::GetTilesDebugGeometry(const FRecastNavMeshGenerator* 
 	}
 
 #if WITH_NAVMESH_SEGMENT_LINKS
+
+	// Note: Segment Links don't currently support the notion of reversed links yet.
+
 	for (int32 i = 0; i < Header->offMeshSegConCount; ++i)
 	{
 		const dtOffMeshSegmentConnection* OffMeshSeg = &Tile.offMeshSeg[i];
@@ -3223,10 +3366,15 @@ int32 FPImplRecastNavMesh::GetTilesDebugGeometry(const FRecastNavMeshGenerator* 
 				dtPoly const* const LinkPoly = &Tile.polys[polyBase + j];
 
 				FRecastDebugGeometry::FOffMeshSegment Link;
-				Link.LeftStart = Recast2UnrealPoint(&Tile.verts[LinkPoly->verts[0] * 3]);
-				Link.LeftEnd = Recast2UnrealPoint(&Tile.verts[LinkPoly->verts[1] * 3]);
-				Link.RightStart = Recast2UnrealPoint(&Tile.verts[LinkPoly->verts[2] * 3]);
-				Link.RightEnd = Recast2UnrealPoint(&Tile.verts[LinkPoly->verts[3] * 3]);
+				FVector::FReal vLS[3], vLE[3], vRS[3], vRE[3];
+				Tile.verts[LinkPoly->verts[0]].toWorld(Tile.header->bmin, vLS);
+				Tile.verts[LinkPoly->verts[1]].toWorld(Tile.header->bmin, vLE);
+				Tile.verts[LinkPoly->verts[2]].toWorld(Tile.header->bmin, vRS);
+				Tile.verts[LinkPoly->verts[3]].toWorld(Tile.header->bmin, vRE);
+				Link.LeftStart = Recast2UnrealPoint(vLS);
+				Link.LeftEnd = Recast2UnrealPoint(vLE);
+				Link.RightStart = Recast2UnrealPoint(vRS);
+				Link.RightEnd = Recast2UnrealPoint(vRE);
 				Link.AreaID = LinkPoly->getArea();
 				Link.Direction = (uint8)OffMeshSeg->getBiDirectional();
 				Link.ValidEnds = GetValidEnds(*DetourNavMesh, Tile, *LinkPoly);
@@ -3313,56 +3461,6 @@ FBox FPImplRecastNavMesh::GetNavMeshBounds() const
 	return Bbox;
 }
 
-// Deprecated
-FBox FPImplRecastNavMesh::GetNavMeshTileBounds(int32 TileIndex) const
-{
-	FBox Bbox(ForceInit);
-
-	if (DetourNavMesh && TileIndex >= 0 && TileIndex < DetourNavMesh->getMaxTiles())
-	{
-		// workaround for privacy issue in the recast API
-		dtNavMesh const* const ConstRecastNavMesh = DetourNavMesh;
-
-		dtMeshTile const* const Tile = ConstRecastNavMesh->getTile(TileIndex);
-		if (Tile)
-		{
-			dtMeshHeader const* const Header = Tile->header;
-			if (Header)
-			{
-				Bbox = Recast2UnrealBox(Header->bmin, Header->bmax);
-			}
-		}
-	}
-
-	return Bbox;
-}
-
-// Deprecated
-/** Retrieves XY coordinates of tile specified by index */
-bool FPImplRecastNavMesh::GetNavMeshTileXY(int32 TileIndex, int32& OutX, int32& OutY, int32& OutLayer) const
-{
-	if (DetourNavMesh && TileIndex >= 0 && TileIndex < DetourNavMesh->getMaxTiles())
-	{
-		// workaround for privacy issue in the recast API
-		dtNavMesh const* const ConstRecastNavMesh = DetourNavMesh;
-
-		dtMeshTile const* const Tile = ConstRecastNavMesh->getTile(TileIndex);
-		if (Tile)
-		{
-			dtMeshHeader const* const Header = Tile->header;
-			if (Header)
-			{
-				OutX = Header->x;
-				OutY = Header->y;
-				OutLayer = Header->layer;
-				return true;
-			}
-		}
-	}
-
-	return false;
-}
-
 bool FPImplRecastNavMesh::GetNavMeshTileXY(const FVector& Point, int32& OutX, int32& OutY) const
 {
 	if (DetourNavMesh)
@@ -3381,42 +3479,6 @@ bool FPImplRecastNavMesh::GetNavMeshTileXY(const FVector& Point, int32& OutX, in
 	}
 
 	return false;
-}
-
-// Deprecated
-void FPImplRecastNavMesh::GetNavMeshTilesAt(int32 TileX, int32 TileY, TArray<int32>& Indices) const
-{
-	if (DetourNavMesh)
-	{
-		// workaround for privacy issue in the recast API
-		dtNavMesh const* const ConstRecastNavMesh = DetourNavMesh;
-
-		const int32 MaxTiles = ConstRecastNavMesh->getTileCountAt(TileX, TileY);
-		TArray<const dtMeshTile*> Tiles;
-		Tiles.AddZeroed(MaxTiles);
-
-		const int32 NumTiles = ConstRecastNavMesh->getTilesAt(TileX, TileY, Tiles.GetData(), MaxTiles);
-		for (int32 i = 0; i < NumTiles; i++)
-		{
-			dtTileRef TileRef = ConstRecastNavMesh->getTileRef(Tiles[i]);
-			if (TileRef)
-			{
-				const int32 TileIndex = (int32)ConstRecastNavMesh->decodePolyIdTile(TileRef);
-				Indices.Add(TileIndex);
-			}
-		}
-	}
-}
-
-// Deprecated
-void FPImplRecastNavMesh::GetNavMeshTilesIn(const TArray<FBox>& InclusionBounds, TArray<int32>& Indices) const
-{
-	TArray<FNavTileRef> Refs;
-	GetNavMeshTilesIn(InclusionBounds, Refs);
-
-	TArray<uint32> UnsignedIndices;
-	FNavTileRef::DeprecatedGetTileIdsFromNavTileRefs(this, Refs, UnsignedIndices);
-	Indices.Append(UnsignedIndices);
 }
 
 void FPImplRecastNavMesh::GetNavMeshTilesIn(const TArray<FBox>& InclusionBounds, TArray<FNavTileRef>& OutRefs) const
@@ -3578,6 +3640,10 @@ void FPImplRecastNavMesh::OnAreaCostChanged()
 		}
 
 		DetourNavMesh->applyAreaCostOrder(AreaCostOrder);
+
+		// If off-mesh linking was deferred during batch tile loading,
+		// connect them now that the cost order is correct.
+		DetourNavMesh->connectDeferredOffMeshLinks();
 	}
 }
 

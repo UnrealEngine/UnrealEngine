@@ -51,8 +51,12 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Textures", Meta=(EditCondition="bImportTextures"))
 	bool bImportUDIMs = true;
 
+	/** Detect if a texture should be imported as long/lat cubemap. The minimum size to detect a cubemap texture is a 512 pixels height. Use the CVar Interchange.Textures.MinCubeMapDetection if you want to control that setting.*/
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Textures", Meta = (EditCondition = "bImportTextures && (bIsReimport == false)"))
+	bool bDetectLongLatCubemap = false;
+
 	/** Specify the file types that should be imported as long/lat cubemaps. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Textures", Meta=(EditCondition="bImportTextures"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Textures", Meta=(EditCondition="bImportTextures && (bDetectLongLatCubemap == false)"))
 	TSet<FString> FileExtensionsToImportAsLongLatCubemap = {"hdr"};
 
 	/** 
@@ -102,6 +106,11 @@ private:
 
 	/** Texture factory assets nodes */
 	TArray<UInterchangeTextureFactoryNode*> TextureFactoryNodes;
+
+#if WITH_EDITORONLY_DATA
+	UPROPERTY()
+	bool bIsReimport = false;
+#endif
 };
 
 #undef UE_API

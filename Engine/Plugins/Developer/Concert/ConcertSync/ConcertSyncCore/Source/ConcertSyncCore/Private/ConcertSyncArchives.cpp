@@ -57,7 +57,7 @@ void GatherDefaultSubobjectPaths(const UObject* Obj, TSet<FSoftObjectPath>& OutS
 			OutSubobjects.Emplace(InnerObj);
 			GatherDefaultSubobjectPaths(InnerObj, OutSubobjects, /*bOuterIsDSO*/true);
 		}
-	}, /*bIncludeNestedObjects*/false);
+	}, EGetObjectsFlags::None);
 }
 
 bool ShouldSkipPropertyDuringReset(const FArchive& Ar, const FProperty* Property, const EPropertyFlags PropertySkipFlags, const FResetValueOptions& Options)

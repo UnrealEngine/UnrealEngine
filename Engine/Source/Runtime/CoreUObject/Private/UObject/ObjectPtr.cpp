@@ -4,6 +4,7 @@
 #include "UObject/Class.h"
 #include "UObject/RemoteObjectPrivate.h"
 #include "UObject/RemoteObjectPathName.h"
+#include "UObject/UObjectHash.h"
 
 #if UE_WITH_OBJECT_HANDLE_LATE_RESOLVE
 
@@ -115,7 +116,7 @@ FString FObjectPtr::GetPathName() const
 			}
 		}
 	}
-	return FString(TEXT("None"));
+	return FString("None");
 }
 
 FName FObjectPtr::GetFName() const
@@ -132,7 +133,8 @@ FName FObjectPtr::GetFName() const
 		}
 		else if (const FRemoteObjectStub* Stub = LocalHandle.ToStub())
 		{
-			if (!Stub->Name.IsNone())
+			const bool bCannotMigrate = !AutoRTFM::IsClosed();
+			if (bCannotMigrate || !Stub->Name.IsNone())
 			{
 				return Stub->Name;
 			}

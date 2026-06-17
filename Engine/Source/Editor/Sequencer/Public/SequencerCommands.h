@@ -108,6 +108,9 @@ public:
 	/** Zoom to fit the selected sections and keys */
 	TSharedPtr< FUICommandInfo > ZoomToFit;
 
+	/** Zoom to fit the selection range (falls back to time bounds if selection is empty) */
+	TSharedPtr< FUICommandInfo > ZoomToFitSelectionRange;
+
 	/** Zoom into the view range */
 	TSharedPtr< FUICommandInfo > ZoomInViewRange;
 
@@ -150,14 +153,23 @@ public:
 	/** Toggle resetting the playhead when navigating in and out of subsequences */
 	TSharedPtr< FUICommandInfo > ToggleResetPlayheadWhenNavigating;
 
-	/** Toggle constraining the time cursor to the playback range while scrubbing */
-	TSharedPtr< FUICommandInfo > ToggleKeepCursorInPlaybackRangeWhileScrubbing;
+	/** While scrubbing, don't restrict the playhead to any range */
+	TSharedPtr< FUICommandInfo > SetPlayheadScrubbingLimitNone;
+
+	/** While scrubbing, restrict the playhead to the playback range */
+	TSharedPtr< FUICommandInfo > SetPlayheadScrubbingLimitPlaybackRange;
+
+	/** While scrubbing, restrict the playhead to the selection range */
+	TSharedPtr< FUICommandInfo > SetPlayheadScrubbingLimitSelectionRange;
 
 	/** Toggle constraining the playback range to the section bounds */
 	TSharedPtr< FUICommandInfo > ToggleKeepPlaybackRangeInSectionBounds;
 
 	/** Toggle auto expand outliner tree on child selection */
 	TSharedPtr< FUICommandInfo > ToggleAutoExpandNodesOnSelection;
+	
+	/** Toggle auto expand outliner tree on child selection */
+	TSharedPtr< FUICommandInfo > ToggleAutoExpandCurveEditorOnSelection;
 
 	/**
 	 * Toggle whether unlocking a camera cut track should return the viewport to its original location, or keep it where
@@ -198,13 +210,16 @@ public:
 	/** Select all sections that fall into the selection range*/
 	TSharedPtr< FUICommandInfo > SelectSectionsInSelectionRange;
 
-	/** Select all keys and sections that fall into the selection range*/
+	/** Select all markers that fall into the selection range*/
+	TSharedPtr< FUICommandInfo > SelectMarkersInSelectionRange;
+
+	/** Select all keys, sections and markers that fall into the selection range*/
 	TSharedPtr< FUICommandInfo > SelectAllInSelectionRange;
 
-	/** Select all keys and sections forward from the current time */
+	/** Select all keys, sections and markers forward from the current time */
 	TSharedPtr< FUICommandInfo > SelectForward;
 
-	/** Select all keys and sections backward from the current time */
+	/** Select all keys, sections and markers backward from the current time */
 	TSharedPtr< FUICommandInfo > SelectBackward;
 
 	/** Select none */
@@ -212,6 +227,9 @@ public:
 
 	/** Add selected actors to sequencer */
 	TSharedPtr< FUICommandInfo > AddActorsToSequencer;
+
+	/** Add selection from content browser */
+	TSharedPtr< FUICommandInfo > AddSelectionFromContentBrowser;
 
 	/** Sets a key at the current time for the selected actor */
 	TSharedPtr< FUICommandInfo > SetKey;
@@ -324,9 +342,6 @@ public:
 	/** Toggle the visibility of the stretch box. */
 	TSharedPtr< FUICommandInfo > ToggleShowStretchBox;
 
-	/** Bake transform tracks */
-	TSharedPtr< FUICommandInfo > BakeTransform;
-
 	/** Opens the director blueprint for a sequence. */
 	TSharedPtr< FUICommandInfo > OpenDirectorBlueprint;
 
@@ -345,8 +360,17 @@ public:
 	/** Remove selected nodes from folder. */
 	TSharedPtr< FUICommandInfo > RemoveFromFolder;
 
+	/** Toggles display of the transport controls panel. */
+	TSharedPtr< FUICommandInfo > ToggleShowTransportControl;
+
+	/** Toggles popped out state of the transport controls panel. */
+	TSharedPtr< FUICommandInfo > ToggleTransportControlsPoppedOut;
+
 	/** Turns the range slider on and off. */
 	TSharedPtr< FUICommandInfo > ToggleShowRangeSlider;
+
+	/** Turns the bottom time slider on and off. */
+	TSharedPtr< FUICommandInfo > ToggleShowBottomTimeSlider;
 
 	/** Turns snapping on and off. */
 	TSharedPtr< FUICommandInfo > ToggleIsSnapEnabled;
@@ -459,6 +483,18 @@ public:
 	/** Sets a scale key at the current time for the selected actor */
 	TSharedPtr< FUICommandInfo > AddScaleKey;
 
+	/** Deletes the transform key at the current time for the selected actor */
+	TSharedPtr< FUICommandInfo > DeleteTransformKey;
+
+	/** Deletes the translation key at the current time for the selected actor */
+	TSharedPtr< FUICommandInfo > DeleteTranslationKey;
+
+	/** Deletes the rotation key at the current time for the selected actor */
+	TSharedPtr< FUICommandInfo > DeleteRotationKey;
+
+	/** Deletes the scale key at the current time for the selected actor */
+	TSharedPtr< FUICommandInfo > DeleteScaleKey;
+
 	/** Set the key to a specified time */
 	TSharedPtr< FUICommandInfo > SetKeyTime;
 
@@ -479,6 +515,9 @@ public:
 
 	/** Toggles the visibility of the Sequencer sidebar */
 	TSharedPtr< FUICommandInfo > ToggleSidebarVisible;
+
+	/** Toggles the state of the Sequencer selection details between docked in the Sequencer tab and being popped out to its own tab window */
+	TSharedPtr< FUICommandInfo > ToggleSelectionDetailsPoppedOut;
 
 	/** Toggles the sidebar "Selection" drawer open or closed */
 	TSharedPtr< FUICommandInfo > ToggleSidebarSelectionDrawerOpen;
@@ -503,6 +542,18 @@ public:
 
 	/** Toggle the soloed state of Sequencer track selection */
 	TSharedPtr< FUICommandInfo > ToggleTrackSelectionSolo;
+
+	/** Toggle between the toolbar panel being visible and hidden */
+	TSharedPtr< FUICommandInfo > ToggleToolBarVisible;
+
+	/** Toggle between the transport controls panel being visible and hidden */
+	TSharedPtr< FUICommandInfo > ToggleTransportPanelVisible;
+
+	/** Toggle between the transport controls panel being popped out in its own tab window and docked within its inline content */
+	TSharedPtr< FUICommandInfo > ToggleTransportPanelDocked;
+
+	/** Toggle between Sequencer simplified view and full views */
+	TSharedPtr< FUICommandInfo > ToggleSimpleView;
 
 	/**
 	 * Initialize commands

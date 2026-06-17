@@ -31,5 +31,10 @@ struct FChooserParameterEnumBase : public FChooserParameterBase
 
 	#if WITH_EDITOR
     	virtual const UEnum* GetEnum() const { return nullptr; }
+
+		virtual FLinearColor GetIconColor() const override
+		{
+			return FLinearColor(0.0f, 0.160000f, 0.131270f, 1.0f);
+		}
     #endif
 };

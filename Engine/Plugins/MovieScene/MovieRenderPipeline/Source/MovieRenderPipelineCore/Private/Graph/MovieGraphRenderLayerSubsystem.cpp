@@ -6,6 +6,13 @@
 #include "Components/SkyAtmosphereComponent.h"
 #include "Components/VolumetricCloudComponent.h"
 #include "Components/ExponentialHeightFogComponent.h"
+#include "Engine/DirectionalLight.h"
+#include "Engine/Engine.h"
+#include "Engine/LevelStreaming.h"
+#include "Engine/PointLight.h"
+#include "Engine/RectLight.h"
+#include "Engine/SkyLight.h"
+#include "Engine/SpotLight.h"
 #include "EngineUtils.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Materials/MaterialInterface.h"
@@ -184,6 +191,7 @@ UMovieGraphRenderPropertyModifier::UMovieGraphRenderPropertyModifier()
 	, bCastShadowWhileHidden(false)
 	, bAffectIndirectLightingWhileHidden(false)
 	, bHoldout(false)
+	, bVisibleInReflections(true)
 	, bProcessEditorOnlyActors(false)
 {
 	// Note: The default modifier values here reflect the defaults on the scene component. If a modifier property is marked as overridden, the
@@ -231,6 +239,7 @@ void UMovieGraphRenderPropertyModifier::ApplyModifier(const UWorld* World)
 			CachedState.bCastShadowWhileHidden = AsPrimitiveComponent->bCastHiddenShadow;
 			CachedState.bAffectIndirectLightingWhileHidden = AsPrimitiveComponent->bAffectIndirectLightingWhileHidden;
 			CachedState.bHoldout = AsPrimitiveComponent->bHoldout;
+			CachedState.bVisibleInReflections = AsPrimitiveComponent->bVisibleInReflections;
 			CachedState.bIsHidden = AsPrimitiveComponent->bHiddenInGame;
 		}
 		// Volumetrics are special cases as they don't inherit from UPrimitiveComponent, and don't support all of the flags.
@@ -251,6 +260,12 @@ void UMovieGraphRenderPropertyModifier::ApplyModifier(const UWorld* World)
 			CachedState.bIsHidden = AsExponentialHeightFogComponent->bHiddenInGame;
 			CachedState.bHoldout = AsExponentialHeightFogComponent->bHoldout;
 			CachedState.bAffectIndirectLightingWhileHidden = !AsExponentialHeightFogComponent->bRenderInMainPass;
+		}
+		else
+		{
+			// General fallback for other USceneComponent types (e.g., lights, decals) that don't inherit
+			// from UPrimitiveComponent. Only bIsHidden is applicable for these component types.
+			CachedState.bIsHidden = InComponent->bHiddenInGame;
 		}
 	};
 
@@ -391,6 +406,16 @@ void UMovieGraphRenderPropertyModifier::SetActorAndComponentState(const TArray<F
 				AsPrimitiveComponent->SetHoldout(InNewComponentState.bHoldout);
 			}
 
+			if (bOverride_bVisibleInReflections)
+			{
+				// There's no Set*() method for Visible in Reflections, so MarkRenderStateDirty() needs to be called manually
+				if (AsPrimitiveComponent->bVisibleInReflections != InNewComponentState.bVisibleInReflections)
+				{
+					AsPrimitiveComponent->bVisibleInReflections = InNewComponentState.bVisibleInReflections;
+					AsPrimitiveComponent->MarkRenderStateDirty();
+				}
+			}
+
 			if (bOverride_bIsHidden)
 			{
 				AsPrimitiveComponent->SetHiddenInGame(InNewComponentState.bIsHidden);
@@ -408,6 +433,15 @@ void UMovieGraphRenderPropertyModifier::SetActorAndComponentState(const TArray<F
 		else if (UExponentialHeightFogComponent* AsExponentialHeightFogComponent = Cast<UExponentialHeightFogComponent>(InComponent))
 		{
 			SetStateForVolumetrics(AsExponentialHeightFogComponent, InNewComponentState);
+		}
+		else if (USceneComponent* AsSceneComponent = Cast<USceneComponent>(InComponent))
+		{
+			// General fallback for other USceneComponent types (e.g., lights, decals) that don't inherit
+			// from UPrimitiveComponent. Only bIsHidden is applicable for these component types.
+			if (bOverride_bIsHidden)
+			{
+				AsSceneComponent->SetHiddenInGame(InNewComponentState.bIsHidden);
+			}
 		}
 	};
 
@@ -438,6 +472,7 @@ void UMovieGraphRenderPropertyModifier::SetActorAndComponentState(const TArray<F
 		NewComponentState.bCastsShadows = bCastsShadows;
 		NewComponentState.bCastShadowWhileHidden = bCastShadowWhileHidden;
 		NewComponentState.bAffectIndirectLightingWhileHidden = bAffectIndirectLightingWhileHidden;
+		NewComponentState.bVisibleInReflections = bVisibleInReflections;
 
 		for (const FComponentState& CachedState : CachedComponentState)
 		{
@@ -493,7 +528,7 @@ void UMovieGraphRenderPropertyModifier::ValidateProjectSettings() const
 			}
 		);
 #else
-		UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Both \"Alpha Output\" and \"Support Primitive Alpha Holdout\" project settings must be enabled, otherwise holdout modifiers will not work properly."));
+		UE_LOGF(LogMovieRenderPipeline, Warning, "Both \"Alpha Output\" and \"Support Primitive Alpha Holdout\" project settings must be enabled, otherwise holdout modifiers will not work properly.");
 #endif
 	}
 }
@@ -639,19 +674,66 @@ bool UMovieGraphConditionGroupQueryBase::IsFirstConditionGroupQuery() const
 	return false;
 }
 
+/**
+ * Finds the counterpart of InSourceActor in InTargetWorld by matching the correct sublevel via
+ * outermost package name, then looking up the actor by name within that level.
+ *
+ * This works more reliably than EditorUtilities::GetSimWorldCounterpartActor / GetEditorWorldCounterpartActor
+ * which can return actors from the wrong sublevel when actor names collide across sublevels.
+ */
+static AActor* FindCounterpartActorInWorld(const AActor* InSourceActor, const UWorld* InTargetWorld)
+{
+	if (!InSourceActor || !InTargetWorld)
+	{
+		return nullptr;
+	}
+
+	const ULevel* SourceLevel = InSourceActor->GetLevel();
+	if (!SourceLevel || !SourceLevel->GetOutermost())
+	{
+		return nullptr;
+	}
+
+	// RemovePIEPrefix is a no-op if the name has no PIE prefix, so this works for both directions.
+	const FString SourceLevelPackageName = UWorld::RemovePIEPrefix(SourceLevel->GetOutermost()->GetName());
+
+	for (FConstLevelIterator LevelIt(InTargetWorld->GetLevelIterator()); LevelIt; ++LevelIt)
+	{
+		if (ULevel* TargetLevel = *LevelIt)
+		{
+			if (!TargetLevel->GetOutermost())
+			{
+				continue;
+			}
+
+			const FString TargetLevelPackageName = UWorld::RemovePIEPrefix(TargetLevel->GetOutermost()->GetName());
+			if (TargetLevelPackageName == SourceLevelPackageName)
+			{
+				return FindObject<AActor>(TargetLevel, *InSourceActor->GetFName().ToString());
+			}
+		}
+	}
+
+	return nullptr;
+}
+
 AActor* UMovieGraphConditionGroupQueryBase::GetActorForCurrentWorld(AActor* InActorToConvert)
 {
-#if WITH_EDITOR
-	const bool bIsPIE = GEditor->IsPlaySessionInProgress();
-#else
-	const bool bIsPIE = false;
-#endif
-	
 	if (!InActorToConvert)
 	{
 		return nullptr;
 	}
-		
+
+#if WITH_EDITOR
+	// Legacy API: subclasses may still call this without an evaluation world.
+	// Guard editor globals because remote MRQ runs editor code without always having an interactive GEditor context.
+	if (!GEditor)
+	{
+		return InActorToConvert;
+	}
+
+	const bool bIsPIE = GEditor->IsPlaySessionInProgress();
+
 	const UWorld* ActorWorld = InActorToConvert->GetWorld();
 	const bool bIsEditorActor = ActorWorld && ActorWorld->IsEditorWorld();
 
@@ -661,18 +743,11 @@ AActor* UMovieGraphConditionGroupQueryBase::GetActorForCurrentWorld(AActor* InAc
 		// Only do PIE -> editor actor conversion when the actor is NOT from the editor
 		if (!bIsEditorActor)
 		{
-#if WITH_EDITOR
-			if (AActor* EditorActor = EditorUtilities::GetEditorWorldCounterpartActor(InActorToConvert))
-			{
-				return EditorActor;
-			}
-#endif
+			return GetActorForCurrentWorld(InActorToConvert, GEditor->EditorWorld);
 		}
-		else
-		{
-			// Just use InActorToConvert as-is if it's not from PIE
-			return InActorToConvert;
-		}
+
+		// Just use InActorToConvert as-is if it's not from PIE
+		return InActorToConvert;
 	}
 
 	// If a PIE session IS active, try to get the PIE equivalent of the editor actor
@@ -681,21 +756,31 @@ AActor* UMovieGraphConditionGroupQueryBase::GetActorForCurrentWorld(AActor* InAc
 		// Only do editor -> PIE actor conversion when the actor is from an editor world
 		if (bIsEditorActor)
 		{
-#if WITH_EDITOR
-			if (AActor* PieActor = EditorUtilities::GetSimWorldCounterpartActor(InActorToConvert))
-			{
-				return PieActor;
-			}
-#endif
+			return GetActorForCurrentWorld(InActorToConvert, GEditor->PlayWorld);
 		}
-		else
-		{
-			// Just use InActorToConvert as-is if it's not from an editor actor
-			return InActorToConvert;
-		}	
+
+		// Just use InActorToConvert as-is if it's not from an editor actor
+		return InActorToConvert;
+	}
+#else
+	return InActorToConvert;
+#endif
+}
+
+AActor* UMovieGraphConditionGroupQueryBase::GetActorForCurrentWorld(AActor* InActorToConvert, const UWorld* InTargetWorld)
+{
+	if (!InActorToConvert || !InTargetWorld)
+	{
+		return nullptr;
 	}
 
-	return nullptr;
+	if (InActorToConvert->GetWorld() == InTargetWorld)
+	{
+		return InActorToConvert;
+	}
+
+	// Prefer the explicit evaluation/render world over global PIE/editor state. Remote MRQ may not have usable editor globals.
+	return FindCounterpartActorInWorld(InActorToConvert, InTargetWorld);
 }
 
 bool FMovieGraphActorQueryEntry::operator==(const FMovieGraphActorQueryEntry& InOther) const
@@ -716,7 +801,7 @@ void UMovieGraphConditionGroupQuery_Actor::EvaluateActorsAndComponents(const TAr
 	// Note: This query does not need to search through InActorsToQuery because it has direct references to actors/components
 	for (const FMovieGraphActorQueryEntry& Entry : ActorsAndComponentsToMatch)
 	{
-		if (AActor* ConvertedActor = GetActorForCurrentWorld(Entry.ActorToMatch.Get()))
+		if (AActor* ConvertedActor = GetActorForCurrentWorld(Entry.ActorToMatch.Get(), InWorld))
 		{
 			if (!Entry.ComponentsToMatch.IsEmpty())
 			{
@@ -1781,6 +1866,119 @@ void UMovieGraphConditionGroupQuery_ActorType::AddActorTypes(const TArray<UClass
 }
 #endif
 
+UMovieGraphConditionGroupQuery_LightActorType::UMovieGraphConditionGroupQuery_LightActorType()
+{
+	// All light actor types are enabled by default.
+	EnabledLightActorTypes = *GetSupportedLightActorTypes();
+}
+
+void UMovieGraphConditionGroupQuery_LightActorType::Evaluate(const TArray<AActor*>& InActorsToQuery, const UWorld* InWorld, TSet<AActor*>& OutMatchingActors) const
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UMovieGraphConditionGroupQuery_LightActorType::Evaluate);
+
+	for (AActor* Actor : InActorsToQuery)
+	{
+		if (EnabledLightActorTypes.Contains(Actor->GetClass()))
+		{
+			OutMatchingActors.Add(Actor);
+		}
+	}
+}
+
+const FSlateIcon& UMovieGraphConditionGroupQuery_LightActorType::GetIcon() const
+{
+	static const FSlateIcon LightActorTypeIcon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "ClassIcon.PointLightComponent");
+	return LightActorTypeIcon;
+}
+
+const FText& UMovieGraphConditionGroupQuery_LightActorType::GetDisplayName() const
+{
+	static const FText DisplayName = LOCTEXT("ConditionGroupQueryDisplayName_LightActorType", "Light Actor Type");
+	return DisplayName;
+}
+
+#if WITH_EDITOR
+TArray<TSharedRef<SWidget>> UMovieGraphConditionGroupQuery_LightActorType::GetWidgets()
+{
+	TArray<TSharedRef<SWidget>> Widgets;
+
+	Widgets.Add(
+		SAssignNew(LightActorTypesList, SMovieGraphSimpleList<UClass*>)
+		.DataSource(GetSupportedLightActorTypes())
+		.CustomSummaryWidget(SNullWidget::NullWidget.ToSharedPtr())
+		.OnGetRowText_Static(&GetRowText)
+		.OnGetRowIcon_Static(&GetRowIcon)
+		.ShowEnableDisable(true)
+		.OnGetRowEnableState_Lambda([this](UClass* InLightActorType)
+		{
+			return GetEnableStateForLightType(InLightActorType);
+		})
+		.OnSetRowEnableState_Lambda([this](UClass* InLightActorType, bool bNewEnableState)
+		{
+			SetEnableStateForLightType(InLightActorType, bNewEnableState);
+		})
+	);
+
+	return Widgets;
+}
+#endif	// WITH_EDITOR
+
+void UMovieGraphConditionGroupQuery_LightActorType::SetEnableStateForLightType(UClass* InLightActorType, const bool bNewEnableState)
+{
+	if (GetSupportedLightActorTypes()->Contains(InLightActorType))
+	{
+#if WITH_EDITOR
+		const FScopedTransaction Transaction(LOCTEXT("UpdateLightActorTypesInCollection", "Update Light Actor Types in Collection"));
+		Modify();
+#endif
+
+		if (bNewEnableState)
+		{
+			EnabledLightActorTypes.AddUnique(InLightActorType);
+		}
+		else
+		{
+			EnabledLightActorTypes.Remove(InLightActorType);
+		}
+	}
+}
+
+bool UMovieGraphConditionGroupQuery_LightActorType::GetEnableStateForLightType(UClass* InLightActorType)
+{
+	return EnabledLightActorTypes.Contains(InLightActorType);
+}
+
+TArray<UClass*>* UMovieGraphConditionGroupQuery_LightActorType::GetSupportedLightActorTypes()
+{
+	// Unfortunately this cannot be const because the list widget doesn't expect a const array
+	static TArray<UClass*> SupportedLightActorTypes = {
+		ADirectionalLight::StaticClass(),
+		APointLight::StaticClass(),
+		ARectLight::StaticClass(),
+		ASkyLight::StaticClass(),
+		ASpotLight::StaticClass()
+	};
+
+	return &SupportedLightActorTypes;
+}
+
+#if WITH_EDITOR
+const FSlateBrush* UMovieGraphConditionGroupQuery_LightActorType::GetRowIcon(UClass* InLightActorType)
+{
+	return FSlateIconFinder::FindIconForClass(InLightActorType).GetIcon();
+}
+
+FText UMovieGraphConditionGroupQuery_LightActorType::GetRowText(UClass* InLightActorType)
+{
+	if (InLightActorType)
+	{
+		return InLightActorType->GetDisplayNameText();
+	}
+
+	return LOCTEXT("MovieGraphLightActorTypeConditionGroupQuery_Invalid", "(invalid light type)");
+}
+#endif	// WITH_EDITOR
+
 UMovieGraphConditionGroupQuery_ComponentTagName::UMovieGraphConditionGroupQuery_ComponentTagName()
 	: bOnlyMatchComponents(true)
 {
@@ -1791,7 +1989,7 @@ void UMovieGraphConditionGroupQuery_ComponentTagName::Evaluate(const TArray<AAct
 {
 	if (bOnlyMatchComponents)
 	{
-		UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Evaluate() called on the Component Tag Name condition, but the condition only matches components. No results will be returned; EvaluateActorsAndComponents() should be used instead."));
+		UE_LOGF(LogMovieRenderPipeline, Warning, "Evaluate() called on the Component Tag Name condition, but the condition only matches components. No results will be returned; EvaluateActorsAndComponents() should be used instead.");
 	}
 	
 	TSet<UActorComponent*> UnusedComponentSet;
@@ -1942,7 +2140,7 @@ TArray<TSharedRef<SWidget>> UMovieGraphConditionGroupQuery_ComponentTagName::Get
 				.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
 				.Text(LOCTEXT("ConditionGroupQueryComponentTagName_OnlyMatchComponents", "Only Match Components"))
 			]
-			.ToolTipText(LOCTEXT("ConditionGroupQueryComponentTagName_OnlyMatchComponentsTooltip", "If checked, only components of the specified type(s) will be matched. If unchecked, actors that contain components of the specified type(s) will be matched."))
+			.ToolTipText(LOCTEXT("ConditionGroupQueryComponentTagName_OnlyMatchComponentsTooltip", "If checked, only components with the specified tag(s) will be matched. If unchecked, actors that contain components with the specified tag(s) will be matched."))
 		]
 	);
 
@@ -1973,7 +2171,7 @@ void UMovieGraphConditionGroupQuery_ComponentType::Evaluate(const TArray<AActor*
 {
 	if (bOnlyMatchComponents)
 	{
-		UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Evaluate() called on the Component Type condition, but the condition only matches components. No results will be returned; EvaluateActorsAndComponents() should be used instead."));
+		UE_LOGF(LogMovieRenderPipeline, Warning, "Evaluate() called on the Component Type condition, but the condition only matches components. No results will be returned; EvaluateActorsAndComponents() should be used instead.");
 	}
 	
 	TSet<UActorComponent*> UnusedComponentSet;
@@ -2170,6 +2368,156 @@ void UMovieGraphConditionGroupQuery_ComponentType::Serialize(FArchive& Ar)
 		bOnlyMatchComponents = false;
 	}
 }
+
+UMovieGraphConditionGroupQuery_ComponentName::UMovieGraphConditionGroupQuery_ComponentName()
+	: bOnlyMatchComponents(true)
+{
+	
+}
+
+void UMovieGraphConditionGroupQuery_ComponentName::Evaluate(
+	const TArray<AActor*>& InActorsToQuery, const UWorld* InWorld, TSet<AActor*>& OutMatchingActors) const
+{
+	if (bOnlyMatchComponents)
+	{
+		UE_LOGF(LogMovieRenderPipeline, Warning, "Evaluate() called on the Component Name condition, but the condition only matches components. No results will be returned; EvaluateActorsAndComponents() should be used instead.");
+	}
+
+	TSet<UActorComponent*> UnusedComponentSet;
+	EvaluateActorsAndComponents(InActorsToQuery, InWorld, OutMatchingActors, UnusedComponentSet);
+}
+
+void UMovieGraphConditionGroupQuery_ComponentName::EvaluateActorsAndComponents(
+	const TArray<AActor*>& InActorsToQuery, const UWorld* InWorld, TSet<AActor*>& OutMatchingActors, TSet<UActorComponent*>& OutMatchingComponents) const
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UMovieGraphConditionGroupQuery_ComponentName::EvaluateActorsAndComponents);
+
+	// Quick early-out if "*" is used as the wildcard. Faster than doing the wildcard matching.
+	if (ComponentNames == TEXT("*"))
+	{
+		if (bOnlyMatchComponents)
+		{
+			TInlineComponentArray<UActorComponent*> MatchingComponents;
+
+			// This will be EXTREMELY slow if there are a lot of actors in the scene with many components
+			for (const AActor* ActorToQuery : InActorsToQuery)
+			{
+				constexpr bool bIncludeFromChildActors = true;
+				ActorToQuery->GetComponents(MatchingComponents, bIncludeFromChildActors);
+
+				OutMatchingComponents.Append(MatchingComponents);
+			}
+		}
+		else
+		{
+			OutMatchingActors.Append(InActorsToQuery);
+		}
+		
+		return;
+	}
+
+	// Component names can be specified on multiple lines
+	TArray<FString> AllComponentNames;
+	ComponentNames.ParseIntoArrayLines(AllComponentNames);
+
+	TInlineComponentArray<UActorComponent*> ActorComponents;
+
+	for (AActor* Actor : InActorsToQuery)
+	{
+		// Include child components so components inside of Blueprints can be found
+		constexpr bool bIncludeFromChildActors = true;
+		Actor->GetComponents<UActorComponent*>(ActorComponents, bIncludeFromChildActors);
+
+		for (UActorComponent* Component : ActorComponents)
+		{
+			for (const FString& ComponentName : AllComponentNames)
+			{
+				if (Component->GetName().MatchesWildcard(ComponentName))
+				{
+					if (bOnlyMatchComponents)
+					{
+						OutMatchingComponents.Add(Component);
+					}
+					else
+					{
+						OutMatchingActors.Add(Actor);
+					}
+				}
+			}
+		}
+
+		ActorComponents.Reset();
+	}
+}
+
+bool UMovieGraphConditionGroupQuery_ComponentName::ShouldEvaluateComponents() const
+{
+	return bOnlyMatchComponents;
+}
+
+const FSlateIcon& UMovieGraphConditionGroupQuery_ComponentName::GetIcon() const
+{
+	static const FSlateIcon ComponentNameIcon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "ClassIcon.TextRenderActor");
+	return ComponentNameIcon;
+}
+
+const FText& UMovieGraphConditionGroupQuery_ComponentName::GetDisplayName() const
+{
+	static const FText DisplayName = LOCTEXT("ConditionGroupQueryDisplayName_ComponentName", "Component Name");
+	return DisplayName;
+}
+
+#if WITH_EDITOR
+TArray<TSharedRef<SWidget>> UMovieGraphConditionGroupQuery_ComponentName::GetWidgets()
+{
+	TArray<TSharedRef<SWidget>> Widgets;
+
+	Widgets.Add(
+		SNew(SVerticalBox)
+
+		+ SVerticalBox::Slot()
+		.HAlign(HAlign_Fill)
+		.AutoHeight()
+		.Padding(7.f, 2.f)
+		[
+			SNew(SMultiLineEditableTextBox)
+			.Text_Lambda([this]() { return FText::FromString(ComponentNames); })
+			.OnTextCommitted_Lambda([this](const FText& InText, ETextCommit::Type TextCommitType)
+			{
+				const FScopedTransaction Transaction(LOCTEXT("UpdateComponentNamesInCollection", "Update Component Names in Collection"));
+				Modify();
+
+				ComponentNames = InText.ToString();
+			})
+			.HintText(LOCTEXT("MovieGraphComponentNameQueryHintText", "A component on the actor must match one or more component names.\nWildcards allowed. Enter each component name on a separate line."))
+		]
+
+		+ SVerticalBox::Slot()
+		.HAlign(HAlign_Right)
+		.AutoHeight()
+		.Padding(8, 0, 8, 2)
+		[
+			SNew(SCheckBox)
+			.OnCheckStateChanged_Lambda([this](ECheckBoxState NewState)
+			{
+				const FScopedTransaction Transaction(LOCTEXT("ConditionGroupQueryComponentName_ToggleOnlyMatchComponents", "Toggle Only Match Components"));
+				Modify();
+
+				bOnlyMatchComponents = (NewState == ECheckBoxState::Checked);
+			})
+			.IsChecked_Lambda([this]() { return bOnlyMatchComponents ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; })
+			[
+				SNew(STextBlock)
+				.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
+				.Text(LOCTEXT("ConditionGroupQueryComponentName_OnlyMatchComponents", "Only Match Components"))
+			]
+			.ToolTipText(LOCTEXT("ConditionGroupQueryComponentName_OnlyMatchComponentsTooltip", "If checked, only components with the specified name(s) will be matched. If unchecked, actors that contain components with the specified name(s) will be matched."))
+		]
+	);
+
+	return Widgets;
+}
+#endif	// WITH_EDITOR
 
 void UMovieGraphConditionGroupQuery_EditorFolder::Evaluate(const TArray<AActor*>& InActorsToQuery, const UWorld* InWorld, TSet<AActor*>& OutMatchingActors) const
 {
@@ -2399,7 +2747,7 @@ void UMovieGraphConditionGroupQuery_Sublevel::Evaluate(const TArray<AActor*>& In
 			const UMovieGraphCollection* ParentCollection = GetTypedOuter<UMovieGraphCollection>();
 			const FString CollectionName = ParentCollection ? ParentCollection->GetCollectionName() : TEXT("<unknown>");
 			
-			UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Sublevel query in collection '%s' is excluding level (%s) because it is not loaded."), *CollectionName, *World.ToString())
+			UE_LOGF(LogMovieRenderPipeline, Warning, "Sublevel query in collection '%ls' is excluding level (%ls) because it is not loaded.", *CollectionName, *World.ToString())
 			continue;
 		}
 
@@ -2412,7 +2760,7 @@ void UMovieGraphConditionGroupQuery_Sublevel::Evaluate(const TArray<AActor*>& In
 		for (const TObjectPtr<AActor>& LevelActor : CurrentLevel->Actors)
 		{
 			// The actors accessed directly from the level may need to be converted into the current world (most likely editor -> PIE)
-			if (AActor* ConvertedActor = GetActorForCurrentWorld(LevelActor.Get()))
+			if (AActor* ConvertedActor = GetActorForCurrentWorld(LevelActor.Get(), InWorld))
 			{
 				OutMatchingActors.Add(ConvertedActor);
 			}
@@ -2564,6 +2912,11 @@ TSharedRef<SWidget> UMovieGraphConditionGroupQuery_Sublevel::GetAddMenuContents(
 		});
 		SublevelPickerConfig.OnShouldFilterAsset = FOnShouldFilterAsset::CreateLambda([this](const FAssetData& InLevelAsset)
 		{
+			if (bOnlyShowSublevelsFromActivePersistentLevel && !IsSublevelInActivePersistentLevel(InLevelAsset.PackageName))
+			{
+				return true;
+			}
+
 			// Don't show sublevels which have already been picked
 			for (const TSoftObjectPtr<UWorld>& Sublevel : Sublevels)
 			{
@@ -2583,9 +2936,44 @@ TSharedRef<SWidget> UMovieGraphConditionGroupQuery_Sublevel::GetAddMenuContents(
 		SNew(SBox)
 		.Padding(0, 10.f, 0, 0)
 		.WidthOverride(400.f)
-		.HeightOverride(300.f)
+		.HeightOverride(330.f)
 		[
-			ContentBrowser.CreateAssetPicker(SublevelPickerConfig)
+			SNew(SVerticalBox)
+
+			+ SVerticalBox::Slot()
+			.HAlign(HAlign_Left)
+			.AutoHeight()
+			.Padding(6.f, 0, 0, 6.f)
+			[
+				SNew(SCheckBox)
+				.ToolTipText(LOCTEXT("ConditionGroupQuerySublevel_OnlyShowActivePersistentLevelSublevelsTooltip", "Filter out sublevels not from the active persistent level."))
+				.OnCheckStateChanged_Lambda([this](ECheckBoxState NewState)
+				{
+					const FScopedTransaction Transaction(LOCTEXT("ConditionGroupQuerySublevel_ToggleOnlyShowActivePersistentLevelSublevels", "Toggle Only Show Active Persistent Level Sublevels"));
+					Modify();
+
+					bOnlyShowSublevelsFromActivePersistentLevel = (NewState == ECheckBoxState::Checked);
+
+					constexpr bool bUpdateSources = true;
+					RefreshLevelPicker.ExecuteIfBound(bUpdateSources);
+				})
+				.IsChecked_Lambda([this]()
+				{
+					return bOnlyShowSublevelsFromActivePersistentLevel ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+				})
+				[
+					SNew(STextBlock)
+					.ColorAndOpacity(FSlateColor::UseSubduedForeground())
+					.Text(LOCTEXT("ConditionGroupQuerySublevel_OnlyShowActivePersistentLevelSublevels", "Only show sublevels from the active persistent level"))
+				]
+			]
+
+			+ SVerticalBox::Slot()
+			.HAlign(HAlign_Fill)
+			.FillHeight(1.f)
+			[
+				ContentBrowser.CreateAssetPicker(SublevelPickerConfig)
+			]
 		];
 }
 
@@ -2606,6 +2994,30 @@ FText UMovieGraphConditionGroupQuery_Sublevel::GetRowText(TSharedPtr<TSoftObject
 	}
 
 	return LOCTEXT("MovieGraphSublevelConditionGroupQuery_InvalidLevel", "(invalid)");
+}
+
+bool UMovieGraphConditionGroupQuery_Sublevel::IsSublevelInActivePersistentLevel(FName InSublevelPackageName)
+{
+	if (InSublevelPackageName.IsNone() || !GEditor)
+	{
+		return false;
+	}
+
+	const UWorld* ActiveWorld = GEditor->GetEditorWorldContext().World();
+	if (!ActiveWorld)
+	{
+		return false;
+	}
+
+	for (const ULevelStreaming* StreamingLevel : ActiveWorld->GetStreamingLevels())
+	{
+		if (StreamingLevel && StreamingLevel->GetWorldAssetPackageFName() == InSublevelPackageName)
+		{
+			return true;
+		}
+	}
+
+	return false;
 }
 
 void UMovieGraphConditionGroupQuery_Sublevel::AddLevels(const TArray<UWorld*>& InLevels, const FMovieGraphConditionGroupQueryContentsChanged& InOnAddFinished)
@@ -3011,8 +3423,8 @@ void UMovieGraphConditionGroupQuery_IsSpawnable::Evaluate(const TArray<AActor*>&
 {
 	for (AActor* InActor : InActorsToQuery)
 	{
-		TOptional<FMovieSceneSpawnableAnnotation> Spawnable = FMovieSceneSpawnableAnnotation::Find(InActor);
-		if (Spawnable.IsSet())
+		const TOptional<FMovieSceneSpawnableAnnotation> Spawnable = FMovieSceneSpawnableAnnotation::Find(InActor);
+		if (Spawnable.IsSet() == bIsSpawnable)
 		{
 			OutMatchingActors.Add(InActor);
 		}
@@ -3367,7 +3779,7 @@ UMovieGraphConditionGroupQueryBase* UMovieGraphConditionGroup::DuplicateQuery(co
 {
 	if (!Queries.IsValidIndex(QueryIndex))
 	{
-		UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Invalid query index provided to DuplicateQuery()."));
+		UE_LOGF(LogMovieRenderPipeline, Warning, "Invalid query index provided to DuplicateQuery().");
 		return nullptr;
 	}
 	
@@ -3383,7 +3795,7 @@ UMovieGraphConditionGroupQueryBase* UMovieGraphConditionGroup::DuplicateQuery(co
 	}
 	else
 	{
-		UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Failed to duplicate condition group query."));
+		UE_LOGF(LogMovieRenderPipeline, Warning, "Failed to duplicate condition group query.");
 	}
 
 	return DuplicateQuery;
@@ -3703,7 +4115,7 @@ bool UMovieGraphRenderLayerSubsystem::AddRenderLayer(UMovieGraphRenderLayer* Ren
 {
 	if (!RenderLayer)
 	{
-		UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Invalid render layer provided to AddRenderLayer()."));
+		UE_LOGF(LogMovieRenderPipeline, Warning, "Invalid render layer provided to AddRenderLayer().");
 		return false;
 	}
 	
@@ -3714,7 +4126,7 @@ bool UMovieGraphRenderLayerSubsystem::AddRenderLayer(UMovieGraphRenderLayer* Ren
 
 	if (bRenderLayerExists)
 	{
-		UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Render layer '%s' already exists in the render layer subsystem; it will not be added again."), *RenderLayer->GetRenderLayerName().ToString());
+		UE_LOGF(LogMovieRenderPipeline, Warning, "Render layer '%ls' already exists in the render layer subsystem; it will not be added again.", *RenderLayer->GetRenderLayerName().ToString());
 		return false;
 	}
 

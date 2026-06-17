@@ -129,6 +129,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category="PropertyValue")
 	UE_API const FString& GetFullDisplayString() const;
 	UE_API FString GetLeafDisplayString() const;
+	UE_API FString GetBaseDisplayString() const;
 	UE_API virtual int32 GetValueSizeInBytes() const;
 	UE_API int32 GetPropertyOffsetInBytes() const;
 

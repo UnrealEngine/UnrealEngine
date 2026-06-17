@@ -202,7 +202,7 @@ void FTestDriver::RunToCompletion()
 		});
 		ForeachServicesInstance([](const IOnlineServicesPtr& Services, FTestPipeline& Func)
 		{
-			UE_LOG(LogOnlineServices, Log, TEXT("INFO %s"), *Func.InfoString());
+			UE_LOGF(LogOnlineServices, Log, "INFO %ls", *Func.InfoString());
 			Func(Services);
 		});
 		FlushCompleted();

@@ -8,7 +8,7 @@
 #if WITH_EDITOR
 bool URuntimePartitionPersistent::GenerateStreaming(const FGenerateStreamingParams& InParams, FGenerateStreamingResult& OutResult)
 {
-	const FString CellName(TEXT("Persistent"));
+	const FString CellName("Persistent");
 	OutResult.RuntimeCellDescs.Emplace(CreateCellDesc(CellName, false, 0, *InParams.ActorSetInstances));
 	return true;
 }

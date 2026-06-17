@@ -27,7 +27,7 @@ const FString FMobileJSScripting::JSMessageHandler = TEXT("com_epicgames_unreal_
 
 namespace
 {
-	const FString ExecuteMethodCommand = TEXT("ExecuteUObjectMethod");
+	const FString ExecuteMethodCommand = "ExecuteUObjectMethod";
 	const FString ScriptingInit =
 		TEXT("(function() {")
 			TEXT("var util = Object.create({")
@@ -355,7 +355,7 @@ bool FMobileJSScripting::OnJsMessageReceived(const FString& Command, const TArra
 	} 
 	else 
 	{
-		UE_LOG(LogMobileJSScripting, Error, TEXT("Unknown JS message received: %s"), *Command);
+		UE_LOGF(LogMobileJSScripting, Error, "Unknown JS message received: %ls", *Command);
 	}
 
 	return Result;
@@ -383,7 +383,7 @@ FString FMobileJSScripting::ConvertObject(UObject* Object)
 
 	FString ObjectGuidString = *PtrToGuid(Object).ToString(EGuidFormats::Digits);
 	bool first = true;
-	FString Result = TEXT("(function(){ return Object.create({");
+	FString Result = "(function(){ return Object.create({";
 	for (TFieldIterator<UFunction> FunctionIt(Class, EFieldIteratorFlags::IncludeSuper); FunctionIt; ++FunctionIt)
 	{
 		UFunction* Function = *FunctionIt;
@@ -471,7 +471,7 @@ void FMobileJSScripting::InvokeJSFunctionRaw(FGuid FunctionId, const FString& Ra
 void FMobileJSScripting::InvokeJSErrorResult(FGuid FunctionId, const FString& Error)
 {
 	FWebJSParam Args[1] = {FWebJSParam(Error)};
-	UE_LOG(LogMobileJSScripting, Error, TEXT("JS Error %s"), *Error);
+	UE_LOGF(LogMobileJSScripting, Error, "JS Error %ls", *Error);
 	InvokeJSFunction(FunctionId, 1, Args, true);
 }
 
@@ -479,7 +479,7 @@ bool FMobileJSScripting::HandleExecuteUObjectMethodMessage(const TArray<FString>
 {
 	if (MessageArgs.Num() != 4)
 	{
-		UE_LOG(LogMobileJSScripting, Error, TEXT("insufficent num of args expected 4 got %d"), MessageArgs.Num());
+		UE_LOGF(LogMobileJSScripting, Error, "insufficent num of args expected 4 got %d", MessageArgs.Num());
 		return false;
 	}
 
@@ -487,7 +487,7 @@ bool FMobileJSScripting::HandleExecuteUObjectMethodMessage(const TArray<FString>
 	if (!FGuid::Parse(MessageArgs[0], ObjectKey))
 	{
 		// Invalid GUID
-		UE_LOG(LogMobileJSScripting, Error, TEXT("JS GUID %s was invalid"), *MessageArgs[0]);
+		UE_LOGF(LogMobileJSScripting, Error, "JS GUID %ls was invalid", *MessageArgs[0]);
 		return false;
 	}
 	// Get the promise callback and use that to report any results from executing this function.
@@ -495,7 +495,7 @@ bool FMobileJSScripting::HandleExecuteUObjectMethodMessage(const TArray<FString>
 	if (!FGuid::Parse(MessageArgs[1], ResultCallbackId))
 	{
 		// Invalid GUID
-		UE_LOG(LogMobileJSScripting, Error, TEXT("JS GUID %s was invalid"), *MessageArgs[1]);
+		UE_LOGF(LogMobileJSScripting, Error, "JS GUID %ls was invalid", *MessageArgs[1]);
 		return false;
 	}
 
@@ -591,7 +591,7 @@ bool FMobileJSScripting::HandleExecuteUObjectMethodMessage(const TArray<FString>
 
 				if (FJsonSerializer::Deserialize(Reader, JsonObj))
 				{
-					FString ReturnValueFieldName = TEXT("ReturnValue");
+					FString ReturnValueFieldName = "ReturnValue";
 					
 					TArray<TSharedPtr<FJsonValue>> ValuesArray;
 					TSharedPtr<FJsonValue> ReturnValueField = JsonObj->TryGetField(ReturnValueFieldName);
@@ -617,6 +617,21 @@ bool FMobileJSScripting::HandleExecuteUObjectMethodMessage(const TArray<FString>
 			InvokeJSFunction(ResultCallbackId, 0, nullptr, false);
 		}
 	}
+
+	if (Params.Num() > 0)
+	{
+		// Invoke the parameters destructors as needed before Params itself gets released
+		for (TFieldIterator<FProperty> It(Function); It && It->HasAnyPropertyFlags(CPF_Parm); ++It)
+		{
+			if (It->HasAnyPropertyFlags(CPF_NoDestructor) || !It->IsInContainer(Function->GetStructureSize()))
+			{
+				continue;
+			}
+
+			It->DestroyValue_InContainer(Params.GetData());
+		}
+	}
+	
 	return true;
 }
 

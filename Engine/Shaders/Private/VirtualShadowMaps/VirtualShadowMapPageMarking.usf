@@ -77,7 +77,7 @@ void MarkPageFroxel(
 	const bool bIsOrtho = bDirectionalLight;
 	const bool bNearClip = !bDirectionalLight;
 
-	uint Flags = VSM_FLAG_ALLOCATED | VSM_FLAG_DETAIL_GEOMETRY;
+	uint Flags = VSM_FLAG_ALLOCATED | VSM_FLAG_DETAIL_GEOMETRY | VSM_FLAG_PRIMARY_REQUEST;
 
 	// TODO: Make it possible to get the Nanite view somehow such that we don't have to re-do this stuff, same for invalidation...
 	//       Though more optimal TODO is probably to calculate the rect once and then scale & bias to clip levels as needed, more scalar data that way.
@@ -129,9 +129,6 @@ void MarkPageFroxel(
 		uint2 VirtualAddress = clamp(uint2(VirtualAddressFloat), 0U, MaxVirtualAddress);
 		uint2 PageAddress = VirtualAddress >> VSM_LOG2_PAGE_SIZE;
 		Print(FroxelDebugDrawSetup.Context, PageAddress, FontGreen);
-		FVSMPageOffset PageOffset = CalcPageOffset(ProjectionData.VirtualShadowMapHandle, 0u, PageAddress);
-		MarkPageAddress(PageOffset, Flags);
-
 	}
 #endif
 
@@ -186,8 +183,6 @@ void MarkPageClipmapFroxel(
 	float ExtraBias = 0.0f,
 	int MinLevelClamp = 0)
 {
-	uint Flags = VSM_FLAG_ALLOCATED | VSM_FLAG_DETAIL_GEOMETRY;
-
 	const int ClipmapLevel = max(MinLevelClamp, GetBiasedClipmapLevel(BaseProjectionData, TranslatedWorldPosition, ExtraBias));
 	int ClipmapIndex = max(0, ClipmapLevel - BaseProjectionData.ClipmapLevel);
 	if (ClipmapIndex < BaseProjectionData.ClipmapLevelCountRemaining)
@@ -824,7 +819,7 @@ void MarkCoarsePages(uint DispatchThreadId : SV_DispatchThreadID)
 		
 	// NOTE: Coarse pages are very large and tend to get invalidated a lot due to anything in the scene moving
 	// Rendering non-nanite geometry into these pages can be very expensive and thus isn't always desirable.
-	uint Flags = VSM_FLAG_ALLOCATED;
+	uint Flags = VSM_FLAG_ALLOCATED | VSM_FLAG_PRIMARY_REQUEST;
 				
 	if (ProjectionData.bUnreferenced)
 	{

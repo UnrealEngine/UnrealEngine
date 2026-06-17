@@ -14,6 +14,7 @@ template <typename CharType> class TStringBuilderBase;
 
 /**
  * I/O error code.
+ * **IMPORTANT** This enum must be kept in sync with error declarations in IoStatusError.h
  */
 enum class EIoErrorCode
 {
@@ -45,6 +46,9 @@ enum class EIoErrorCode
 	FileMoveFailed,
 	FileCloseFailed,
 	FileCorrupt,
+	HttpReadError,
+	FileHandleOpen,
+	PendingDelete,
 	Last
 };
 
@@ -130,7 +134,8 @@ public:
 	const FIoStatus&	Status() const;
 	bool				IsOk() const;
 
-	const T&			ValueOrDie();
+	const T&			ValueOrDie() const;
+	T&					ValueOrDie();
 	T					ConsumeValueOrDie();
 
 	void				Reset();
@@ -154,11 +159,6 @@ protected:
 public:
 	CORE_API explicit	FIoStatusBuilder(EIoErrorCode StatusCode);
 	CORE_API explicit	FIoStatusBuilder(EIoErrorCode StatusCode, uint32 SystemErrorCode);
-
-	CORE_API			FIoStatusBuilder(const TCHAR* NamespaceStr, EIoErrorCode StatusCode, 
-							const uint_least32_t Line = __builtin_LINE(),
-							const uint_least32_t Column = __builtin_COLUMN());
-
 	CORE_API			~FIoStatusBuilder();
 
 	CORE_API			operator FIoStatus();
@@ -170,27 +170,6 @@ public:
 	}
 
 	CORE_API FIoStatusBuilder& operator<<(FStringView String);
-};
-
-/**
- * Creates an FIoStatusBuilder that generates unique messages by prepending a namespace and source location.
- * Yes, this is in fact a builder builder - deal with it!
- */
-class FNamespacedIoStatusBuilderBuilder
-{
-private:
-	const TCHAR* NamespaceStr = nullptr;
-public:
-	FNamespacedIoStatusBuilderBuilder(const TCHAR* InNamespaceStr) : NamespaceStr(InNamespaceStr)
-	{
-	}
-
-	FIoStatusBuilder operator()(EIoErrorCode StatusCode, 
-		const uint_least32_t Line = __builtin_LINE(),
-		const uint_least32_t Column = __builtin_COLUMN()) const
-	{
-		return FIoStatusBuilder(NamespaceStr, StatusCode, Line, Column);
-	}
 };
 
 CORE_API void StatusOrCrash(const FIoStatus& Status);
@@ -208,7 +187,18 @@ void TIoStatusOr<T>::Reset()
 }
 
 template<typename T>
-const T& TIoStatusOr<T>::ValueOrDie()
+const T& TIoStatusOr<T>::ValueOrDie() const
+{
+	if (!StatusValue.IsOk())
+	{
+		StatusOrCrash(StatusValue);
+	}
+
+	return *Value.GetTypedPtr();
+}
+
+template<typename T>
+inline T& TIoStatusOr<T>::ValueOrDie()
 {
 	if (!StatusValue.IsOk())
 	{

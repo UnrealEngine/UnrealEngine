@@ -132,6 +132,7 @@ public:
 	
 	void SetSkeletalMesh(USkeletalMesh* InSkeletalMesh, ERetargetSourceOrTarget SourceOrTarget);
 	void SetRetargetAsset(UIKRetargeter* RetargetAsset);
+	void SetOverrideSets(const TArray<FName>& InOverrideSets);
 	void PlayAnimation(UAnimationAsset* AnimationAsset);
 	bool IsRetargeterValid();
 
@@ -232,6 +233,14 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Retargeter", meta = (EditCondition = "!bAutoGenerateRetargeter"))
 	TObjectPtr<UIKRetargeter> RetargetAsset;
 
+	// Override set from the retargeter to apply during preview and export.
+	// Only available when using a manually supplied retargeter asset.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Retargeter", meta = (EditCondition = "!bAutoGenerateRetargeter", GetOptions = "GetOverrideSetOptions"))
+	FName OverrideSetToApply;
+
+	UFUNCTION()
+	TArray<FString> GetOverrideSetOptions() const;
+
 private:
 	static UBatchRetargetSettings* SingletonInstance;
 };
@@ -316,6 +325,8 @@ private:
 
 	// necessary data collected from UI to run retarget.
 	FIKRetargetBatchOperationContext BatchContext;
+
+	void ApplyOverrideSetToPreview();
 
 	// ui elements
 	TSharedPtr<SRetargetPoseViewport> Viewport;

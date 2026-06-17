@@ -46,8 +46,16 @@ public:
 		return VariantManager;
 	}
 	//~ End FVariantManagerDisplayNode interface
-
+	
+	/**
+	 * Full outliner content for this property node. This includes name, splitter and value content.
+	 */
 	virtual TSharedRef<SWidget> GetCustomOutlinerContent(TSharedPtr<SVariantManagerTableRow> InTableRow) override;
+	
+	/**
+	 * Just value content for this property node.
+	 */
+	virtual TSharedRef<SWidget> GetCustomValueContent();
 
 	/**
 	 * Get the order with which the VariantManager should display this in a property list. Lower values will be shown higher up
@@ -58,6 +66,21 @@ public:
 	 * Set the order with which the VariantManager should display this in a property list. Lower values will be shown higher up
 	 */
 	virtual void SetDisplayOrder(uint32 InDisplayOrder);
+
+	/**
+	 * Flag if this is an Actor or Actor Component property.
+	 */
+	bool IsActorProperty() const;
+
+	/**
+	 * Path without the property name
+	 */
+	FString GetSubPath() const;
+
+	/**
+	 * Name of the property (last part of the path)
+	 */
+	FString GetPropertyName() const;
 
 protected:
 

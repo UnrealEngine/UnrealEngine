@@ -7,6 +7,9 @@
 #include "Sequencer.h"
 #include "SequencerKeyCollection.h"
 #include "SequencerOutlinerItemDragDropOp.h"
+#include "MVVM/ViewModels/TrackRowReorderDragDropOp.h"
+#include "MVVM/ViewModels/TrackRowModel.h"
+#include "MVVM/ViewModels/TrackModel.h"
 
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Framework/Commands/GenericCommands.h"
@@ -89,21 +92,69 @@ void FSequencerOutlinerViewModel::BuildCustomContextMenuForGuid(FMenuBuilder& Me
 
 TSharedRef<FDragDropOperation> FSequencerOutlinerViewModel::InitiateDrag(TArray<TWeakViewModelPtr<IOutlinerExtension>>&& InDraggedModels)
 {
+	// Check if all dragged items are ITrackRowExtensions from the same parent track
+	bool bAllTrackRows = true;
+	TSharedPtr<ITrackExtension> CommonParentTrack;
+
+	for (const TWeakViewModelPtr<IOutlinerExtension>& WeakModel : InDraggedModels)
+	{
+		TViewModelPtr<ITrackRowExtension> RowModel = WeakModel.Pin().ImplicitCast();
+		if (!RowModel)
+		{
+			bAllTrackRows = false;
+			break;
+		}
+
+		TViewModelPtr<ITrackExtension> ParentTrack = RowModel.AsModel()->FindAncestorOfType<ITrackExtension>();
+		if (!ParentTrack)
+		{
+			bAllTrackRows = false;
+			break;
+		}
+
+		// Ensure all rows belong to same track
+		if (!CommonParentTrack.IsValid())
+		{
+			CommonParentTrack = ParentTrack.ImplicitCast();
+		}
+		else if (TSharedPtr<ITrackExtension> OtherParent = ParentTrack.ImplicitCast())
+		{
+			if (CommonParentTrack != OtherParent)
+			{
+				bAllTrackRows = false;
+				break;
+			}
+		}
+		else
+		{
+			bAllTrackRows = false;
+			break;
+		}
+	}
+
+	// If all items are track rows from the same parent, use track row reorder operation
+	if (bAllTrackRows && CommonParentTrack.IsValid())
+	{
+		FText DefaultText = FText::Format(NSLOCTEXT("SequencerOutlinerViewModel", "ReorderTrackRowsFormat", "Reorder {0} track row(s)"), FText::AsNumber(InDraggedModels.Num()));
+		return FTrackRowReorderDragDropOp::New(MoveTemp(InDraggedModels), DefaultText, nullptr);
+	}
+
+	// Otherwise, use generic outliner drag/drop
 	FText DefaultText = FText::Format( NSLOCTEXT( "SequencerOutlinerViewModel", "DefaultDragDropFormat", "Move {0} item(s)" ), FText::AsNumber( InDraggedModels.Num() ) );
 	return FSequencerOutlinerDragDropOp::New( MoveTemp(InDraggedModels), DefaultText, nullptr );
 }
 
-FFrameNumber FSequencerOutlinerViewModel::GetNextKey(const TArray<TSharedRef<UE::Sequencer::FViewModel>>& InNodes, FFrameNumber FrameNumber, EMovieSceneTimeUnit TimeUnit, const TRange<FFrameNumber>& Range)
+FFrameNumber FSequencerOutlinerViewModel::GetNextKey(const TArray<TSharedRef<UE::Sequencer::FViewModel>>& InNodes, FFrameNumber FrameNumber, EMovieSceneTimeUnit TimeUnit, const TRange<FFrameNumber>& Range, const bool bAllowLoop)
 {
-	return GetNextKeyInternal(InNodes, FrameNumber, TimeUnit, Range, EFindKeyDirection::Forwards);
+	return GetNextKeyInternal(InNodes, FrameNumber, TimeUnit, Range, EFindKeyDirection::Forwards, bAllowLoop);
 }
 
-FFrameNumber FSequencerOutlinerViewModel::GetPreviousKey(const TArray<TSharedRef<UE::Sequencer::FViewModel>>& InNodes, FFrameNumber FrameNumber, EMovieSceneTimeUnit TimeUnit, const TRange<FFrameNumber>& Range)
+FFrameNumber FSequencerOutlinerViewModel::GetPreviousKey(const TArray<TSharedRef<UE::Sequencer::FViewModel>>& InNodes, FFrameNumber FrameNumber, EMovieSceneTimeUnit TimeUnit, const TRange<FFrameNumber>& Range, const bool bAllowLoop)
 {
-	return GetNextKeyInternal(InNodes, FrameNumber, TimeUnit, Range, EFindKeyDirection::Backwards);
+	return GetNextKeyInternal(InNodes, FrameNumber, TimeUnit, Range, EFindKeyDirection::Backwards, bAllowLoop);
 }
 
-FFrameNumber FSequencerOutlinerViewModel::GetNextKeyInternal(const TArray<TSharedRef<UE::Sequencer::FViewModel>>& InNodes, FFrameNumber FrameNumber, EMovieSceneTimeUnit TimeUnit, const TRange<FFrameNumber>& Range, EFindKeyDirection Direction)
+FFrameNumber FSequencerOutlinerViewModel::GetNextKeyInternal(const TArray<TSharedRef<UE::Sequencer::FViewModel>>& InNodes, FFrameNumber FrameNumber, EMovieSceneTimeUnit TimeUnit, const TRange<FFrameNumber>& Range, EFindKeyDirection Direction, const bool bAllowLoop)
 {
 	FSequencerEditorViewModel* EditorViewModel = GetEditor()->CastThisChecked<FSequencerEditorViewModel>();
 	TSharedPtr<ISequencer> Sequencer = EditorViewModel->GetSequencer();
@@ -134,7 +185,7 @@ FFrameNumber FSequencerOutlinerViewModel::GetNextKeyInternal(const TArray<TShare
 
 		KeyCollection->Update(FSequencerKeyCollectionSignature::FromNodesRecursive(InNodes, ThresholdFrames));
 
-		TOptional<FFrameNumber> NextKey = KeyCollection->GetNextKey(FrameNumber, Direction, Range, EFindKeyType::FKT_All);
+		TOptional<FFrameNumber> NextKey = KeyCollection->GetNextKey(FrameNumber, Direction, Range, EFindKeyType::FKT_All, bAllowLoop);
 		if (NextKey.IsSet())
 		{
 			if (TimeUnit == EMovieSceneTimeUnit::DisplayRate)

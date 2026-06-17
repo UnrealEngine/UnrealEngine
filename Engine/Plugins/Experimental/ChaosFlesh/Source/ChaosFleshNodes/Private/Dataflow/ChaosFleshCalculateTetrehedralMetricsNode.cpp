@@ -84,11 +84,11 @@ FCalculateTetMetrics::Evaluate(UE::Dataflow::FContext& Context, const FDataflowO
 				MinAR = MaxAR = 0.0f;
 			}
 
-			UE_LOG(LogChaosFlesh, Display,
-				TEXT("'%s' - Tet mesh %d of %d stats:\n"
+			UE_LOGF(LogChaosFlesh, Display,
+				"'%ls' - Tet mesh %d of %d stats:\n"
 				"    Num Tetrahedra: %d\n"
 				"    Volume (min, avg, max): %g, %g, %g\n"
-				"    Aspect ratio (min, avg, max): %g, %g, %g"),
+				"    Aspect ratio (min, avg, max): %g, %g, %g",
 				*GetName().ToString(),
 				(TetMeshIdx+1), TetrahedronStart->Num(),
 				TetMeshCount,

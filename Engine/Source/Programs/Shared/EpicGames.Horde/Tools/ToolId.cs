@@ -39,7 +39,7 @@ namespace EpicGames.Horde.Tools
 	class ToolIdConverter : StringIdConverter<ToolId>
 	{
 		/// <inheritdoc/>
-		public override ToolId FromStringId(StringId id) => new ToolId(id);
+		public override ToolId FromStringId(StringId id) => new(id);
 
 		/// <inheritdoc/>
 		public override StringId ToStringId(ToolId value) => value.Id;

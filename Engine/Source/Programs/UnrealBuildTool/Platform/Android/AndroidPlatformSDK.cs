@@ -100,9 +100,9 @@ namespace UnrealBuildTool
 								continue;
 							}
 
-							if (BashProfileContents[LineIndex].StartsWith("export " + kvp.Key + "="))
+							if (BashProfileContents[LineIndex].StartsWith("export " + kvp.Key + "=", StringComparison.Ordinal))
 							{
-								string PathVar = BashProfileContents[LineIndex].Split('=')[1].Replace("\"", "");
+								string PathVar = BashProfileContents[LineIndex].Split('=')[1].Replace("\"", "", StringComparison.Ordinal);
 								AndroidEnv.Add(kvp.Key, PathVar);
 							}
 						}
@@ -124,7 +124,7 @@ namespace UnrealBuildTool
 			// don't register if we don't have an NDKROOT specified
 			if (!String.IsNullOrEmpty(NDKPath))
 			{
-				return NDKPath.Replace("\"", "");
+				return NDKPath.Replace("\"", "", StringComparison.Ordinal);
 			}
 
 			// set environment variables (don't check config)
@@ -134,7 +134,7 @@ namespace UnrealBuildTool
 			NDKPath = Environment.GetEnvironmentVariable("NDKROOT");
 			if (!String.IsNullOrEmpty(NDKPath))
 			{
-				return NDKPath.Replace("\"", "");
+				return NDKPath.Replace("\"", "", StringComparison.Ordinal);
 			}
 			return null;
 		}
@@ -163,14 +163,14 @@ namespace UnrealBuildTool
 				string[] PropertyContents = File.ReadAllLines(SourcePropFilename);
 				foreach (string PropertyLine in PropertyContents)
 				{
-					if (PropertyLine.StartsWith("Pkg.Revision"))
+					if (PropertyLine.StartsWith("Pkg.Revision", StringComparison.Ordinal))
 					{
 						RevisionString = PropertyLine;
 						break;
 					}
 				}
 
-				int EqualsIndex = RevisionString.IndexOf('=');
+				int EqualsIndex = RevisionString.IndexOf('=', StringComparison.Ordinal);
 				if (EqualsIndex > 0)
 				{
 					string[] RevisionParts = RevisionString.Substring(EqualsIndex + 1).Trim().Split('.');
@@ -201,15 +201,15 @@ namespace UnrealBuildTool
 			}
 			else if (OperatingSystem.IsMacOS())
 			{
-				string Directory = Path.Combine(Environment.GetEnvironmentVariable("HOME")!, "Applications/Android Studio.app");
-				return System.IO.Directory.Exists(Directory) ? Directory : "/Applications/Android Studio.app";
+				string Directory = Path.Combine(Environment.GetEnvironmentVariable("HOME")!, "Applications/Android Studio.app/Contents");
+				return System.IO.Directory.Exists(Directory) ? Directory : "/Applications/Android Studio.app/Contents";
 			}
 			else
 			{
 				Debug.Assert(OperatingSystem.IsWindows());
 
 				string? Directory = Microsoft.Win32.Registry.GetValue(@"HKEY_LOCAL_MACHINE\SOFTWARE\Android Studio", "Path", null) as string;
-				return !string.IsNullOrEmpty(Directory) ? Directory : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), @"Programs\Android Studio");
+				return !String.IsNullOrEmpty(Directory) ? Directory : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), @"Programs\Android Studio");
 			}
 		}
 		
@@ -228,7 +228,7 @@ namespace UnrealBuildTool
 				Debug.Assert(OperatingSystem.IsWindows());
 
 				string? Directory = Microsoft.Win32.Registry.GetValue(@"HKEY_LOCAL_MACHINE\SOFTWARE\Android Studio", "SdkPath", null) as string;
-				return !string.IsNullOrEmpty(Directory) ? Directory : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), @"Android\Sdk");
+				return !String.IsNullOrEmpty(Directory) ? Directory : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), @"Android\Sdk");
 			}
 		}
 
@@ -255,7 +255,7 @@ namespace UnrealBuildTool
 			
 			string? CurrentSdkDir = Environment.GetEnvironmentVariable("ANDROID_HOME");
 			
-			if (string.IsNullOrEmpty(CurrentSdkDir) || !Directory.Exists(Path.Combine(CurrentSdkDir, "platforms", GetPlatformSpecificVersion("platforms"))) || GetInstalledSDKVersion() != SelectedSDKVersion)
+			if (String.IsNullOrEmpty(CurrentSdkDir) || !Directory.Exists(Path.Combine(CurrentSdkDir, "platforms", GetPlatformSpecificVersion("platforms"))) || GetInstalledSDKVersion() != SelectedSDKVersion)
 			{
 				try
 				{
@@ -284,6 +284,11 @@ namespace UnrealBuildTool
 						}
 					}
 
+					if (OperatingSystem.IsMacOS())
+					{
+						JavaDir = Path.Combine(JavaDir, "Contents", "Home");
+					}
+
 					EnvVarValues["JAVA_HOME"] = JavaDir;
 					return true;
 				}
@@ -304,7 +309,7 @@ namespace UnrealBuildTool
 			// convert r<num>[letter] to hex
 			if (!String.IsNullOrEmpty(StringValue))
 			{
-				if (String.Compare(Hint, "Software", true) == 0)
+				if (String.Equals(Hint, "Software", StringComparison.OrdinalIgnoreCase))
 				{
 					// returning a version with a format similar to the ndk version.
 					string VersionString = String.Format("{0}{1:00}{2:00}", StringValue, 0, 0);
@@ -358,7 +363,7 @@ namespace UnrealBuildTool
 
 		private static bool ExtractPath(string Source, out string Path)
 		{
-			int start = Source.IndexOf('"');
+			int start = Source.IndexOf('"', StringComparison.Ordinal);
 			int end = Source.LastIndexOf('"');
 			if (start != 1 && end != -1 && start < end)
 			{
@@ -420,7 +425,7 @@ namespace UnrealBuildTool
 				return false;
 			}
 
-			NDKPath = NDKPath.Replace("\"", "");
+			NDKPath = NDKPath.Replace("\"", "", StringComparison.Ordinal);
 
 			// need a supported llvm
 			if (!Directory.Exists(Path.Combine(NDKPath, @"toolchains/llvm")))
@@ -435,7 +440,7 @@ namespace UnrealBuildTool
 				Logger.LogInformation("JAVA_HOME not set");
 				return false;
 			}
-			JavaPath = JavaPath.Replace("\"", "");
+			JavaPath = JavaPath.Replace("\"", "", StringComparison.Ordinal);
 			string JavaReleaseFile = Path.Combine(JavaPath, "release");
 			if (!File.Exists(JavaReleaseFile))
 			{
@@ -448,12 +453,12 @@ namespace UnrealBuildTool
 			string[] JavaReleaseLines = File.ReadAllLines(JavaReleaseFile);
 			foreach (string LineContents in JavaReleaseLines)
 			{
-				if (LineContents.StartsWith("JAVA_VERSION="))
+				if (LineContents.StartsWith("JAVA_VERSION=", StringComparison.Ordinal))
 				{
 					// JAVA_VERSION="17.0.6"
-					int VersionStartIndex = LineContents.IndexOf("\"");
-					int VersionStopIndex = LineContents.IndexOf(".");
-					Int32.TryParse(LineContents.Substring(VersionStartIndex, VersionStopIndex - VersionStartIndex), out JavaVersion);
+					int VersionStartIndex = LineContents.IndexOf('\"', StringComparison.Ordinal);
+					int VersionStopIndex = LineContents.IndexOf('.', StringComparison.Ordinal);
+					_ = Int32.TryParse(LineContents.Substring(VersionStartIndex, VersionStopIndex - VersionStartIndex), out JavaVersion);
 					break;
 				}
 			}

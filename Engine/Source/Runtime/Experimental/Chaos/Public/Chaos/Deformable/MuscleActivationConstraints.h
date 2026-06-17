@@ -13,16 +13,16 @@ namespace Chaos::Softs
 	using Chaos::TVec3;
 	typedef GeometryCollection::Facades::FMuscleActivationFacade Facade;
 	typedef GeometryCollection::Facades::FMuscleActivationData Data;
-	template <typename T, typename ParticleType>
-	class FMuscleActivationConstraints
+
+	// Stores data for muscle activation and apply rest volume changes to tetrahedral constraints
+	class FMuscleActivationTetrahedralConstraints
 	{
 	public:
-		//Handles muscle activation data
-		FMuscleActivationConstraints(){}
+		FMuscleActivationTetrahedralConstraints(){}
 
-		virtual ~FMuscleActivationConstraints() {}
+		virtual ~FMuscleActivationTetrahedralConstraints() = default;
 
-		void AddMuscles(const ParticleType& RestParticles, const Facade& FMuscleActivation, int32 VertexOffset = 0, int32 ElementOffset = 0)
+		void AddMuscles(const FSolverParticles& RestParticles, const Facade& FMuscleActivation, int32 VertexOffset = 0, int32 ElementOffset = 0)
 		{
 			for (int MuscleIdx = 0; MuscleIdx < FMuscleActivation.NumMuscles(); MuscleIdx++)
 			{
@@ -48,7 +48,7 @@ namespace Chaos::Softs
 						if (!RestParticles.XArray().IsValidIndex(MuscleActivationData.OriginInsertionPair[0]) ||
 							!RestParticles.XArray().IsValidIndex(MuscleActivationData.OriginInsertionPair[1]))
 						{
-							UE_LOG(LogMuscleActivationConstraint, Error, TEXT("Muscle Idx[%d] has invalid origin[%d] or insertion[%d]."),
+							UE_LOGF(LogMuscleActivationConstraint, Error, "Muscle Idx[%d] has invalid origin[%d] or insertion[%d].",
 								MuscleIdx, MuscleActivationData.OriginInsertionPair[0], MuscleActivationData.OriginInsertionPair[1]);
 							continue;
 						}
@@ -69,7 +69,7 @@ namespace Chaos::Softs
 						InflationVolumeScale.Add(MuscleActivationData.InflationVolumeScale);
 						OriginInsertionPair.Add(MuscleActivationData.OriginInsertionPair);
 						MuscleRestLength.Add((RestParticles.GetX(MuscleActivationData.OriginInsertionPair[0]) - RestParticles.GetX(MuscleActivationData.OriginInsertionPair[1])).Size());
-						MuscleActivation.Add(0.f);
+						MuscleActivation.Add(FSolverReal(0));
 						MuscleVertexOffset.Add(FMuscleActivation.MuscleVertexOffset(MuscleIdx));
 						MuscleVertexCount.Add(FMuscleActivation.NumMuscleVertices(MuscleIdx));
 						LengthActivationCurves.Add(FMuscleActivation.GetLengthActivationCurve(MuscleIdx));
@@ -77,13 +77,13 @@ namespace Chaos::Softs
 				}
 				else
 				{
-					UE_LOG(LogMuscleActivationConstraint, Error, TEXT("Muscle Idx[%d] has invalid geometry index[%d]."), 
+					UE_LOGF(LogMuscleActivationConstraint, Error, "Muscle Idx[%d] has invalid geometry index[%d].", 
 						MuscleIdx, MuscleActivationData.GeometryGroupIndex);
 				}
 			}
 		}
 
-		void UpdateLengthBasedMuscleActivation(const ParticleType& InParticles)
+		void UpdateLengthBasedMuscleActivation(const FSolverParticles& InParticles)
 		{
 			for (int32 MuscleIdx = 0; MuscleIdx < MuscleActivationElement.Num(); MuscleIdx++)
 			{
@@ -92,15 +92,15 @@ namespace Chaos::Softs
 					TEXT("MuscleLengthRatioThresholdForMaxActivation %f of muscle indexed %d is out of range (0,1), please check your setup."), MuscleLengthRatioThresholdForMaxActivation[MuscleIdx], MuscleIdx))
 				{
 					// calculate origin/insertion length
-					const float MuscleLengthRatio = (InParticles.P(OriginInsertionPair[MuscleIdx][0]) - InParticles.P(OriginInsertionPair[MuscleIdx][1])).Size() / MuscleRestLength[MuscleIdx];
-					if (MuscleLengthRatio >= 1.f)
+					const FSolverReal MuscleLengthRatio = (InParticles.P(OriginInsertionPair[MuscleIdx][0]) - InParticles.P(OriginInsertionPair[MuscleIdx][1])).Size() / MuscleRestLength[MuscleIdx];
+					if (MuscleLengthRatio >= FSolverReal(1))
 					{
 						// not active
-						MuscleActivation[MuscleIdx] = 0.f;
+						MuscleActivation[MuscleIdx] = FSolverReal(0);
 					}
 					else
 					{
-						float NormalizedMuscleLengthLevel = FMath::Clamp((1.f - MuscleLengthRatio) / (1 - MuscleLengthRatioThresholdForMaxActivation[MuscleIdx]), 0.f, 1.f);
+						FSolverReal NormalizedMuscleLengthLevel = FMath::Clamp((FSolverReal(1) - MuscleLengthRatio) / (FSolverReal(1) - MuscleLengthRatioThresholdForMaxActivation[MuscleIdx]), FSolverReal(0), FSolverReal(1));
 						if (LengthActivationCurves[MuscleIdx].GetNumKeys())
 						{
 							MuscleActivation[MuscleIdx] = LengthActivationCurves[MuscleIdx].Eval(NormalizedMuscleLengthLevel);
@@ -115,7 +115,7 @@ namespace Chaos::Softs
 			}
 		}
 
-		void ApplyMuscleActivation(FXPBDCorotatedConstraints<T,ParticleType>& Constraints) const
+		void ApplyMuscleActivation(FXPBDCorotatedTetrahedralConstraints& Constraints) const
 		{
 			for (int32 MuscleIdx = 0; MuscleIdx < MuscleActivationElement.Num(); MuscleIdx++)
 			{
@@ -125,7 +125,7 @@ namespace Chaos::Softs
 						FiberLengthRatioAtMaxActivation[MuscleIdx] < 1,
 						TEXT("FiberLengthRatioAtMaxActivation %f of muscle indexed %d is out of range (0,1), please check your setup."), FiberLengthRatioAtMaxActivation[MuscleIdx], MuscleIdx))
 				{
-					const float FiberLengthRatio = 1.f - MuscleActivation[MuscleIdx] * (1.f - FiberLengthRatioAtMaxActivation[MuscleIdx]);
+					const FSolverReal FiberLengthRatio = FSolverReal(1) - MuscleActivation[MuscleIdx] * (FSolverReal(1) - FiberLengthRatioAtMaxActivation[MuscleIdx]);
 					for (int32 ElemIdx = 0; ElemIdx < MuscleActivationElement[MuscleIdx].Num(); ElemIdx++)
 					{
 						Constraints.ModifyDmInverseFromMuscleLength(MuscleActivationElement[MuscleIdx][ElemIdx], FiberLengthRatio, FiberDirectionMatrix[MuscleIdx][ElemIdx], ContractionVolumeScale[MuscleIdx][ElemIdx]);
@@ -134,7 +134,7 @@ namespace Chaos::Softs
 			}
 		}
 
-		void ApplyInflationVolumeScale(FXPBDCorotatedConstraints<T, ParticleType>& Constraints) const
+		void ApplyInflationVolumeScale(FXPBDCorotatedTetrahedralConstraints& Constraints) const
 		{
 			for (int32 MuscleIdx = 0; MuscleIdx < MuscleActivationElement.Num(); MuscleIdx++)
 			{
@@ -156,20 +156,20 @@ namespace Chaos::Softs
 		int32 GetMuscleVertexCount(int32 MuscleIndex) { return MuscleVertexCount[MuscleIndex]; };
 
 		/* returns muscle activation of the specified muscle */
-		float GetMuscleActivation(int32 MuscleIndex) const { 
+		FSolverReal GetMuscleActivation(int32 MuscleIndex) const { 
 			if (MuscleActivation.IsValidIndex(MuscleIndex))
 			{
 				return MuscleActivation[MuscleIndex];
 			}
-			return 0.f;  
+			return FSolverReal(0);  
 		};
 
 		/* Sets muscle activation of the specified muscle and returns bool for success*/
-		bool SetMuscleActivation(int32 MuscleIndex, float InMuscleActivation)
+		bool SetMuscleActivation(int32 MuscleIndex, FSolverReal InMuscleActivation)
 		{
 			if (MuscleActivation.IsValidIndex(MuscleIndex))
 			{
-				MuscleActivation[MuscleIndex] = FMath::Clamp(InMuscleActivation, 0.f, 1.f);
+				MuscleActivation[MuscleIndex] = FMath::Clamp(InMuscleActivation, FSolverReal(0), FSolverReal(1));
 				return true;
 			}
 			return false;
@@ -178,17 +178,19 @@ namespace Chaos::Softs
 	private:	
 		TArray<TArray<int32>> MuscleActivationElement;
 		TArray<FIntVector2> OriginInsertionPair;
-		TArray<float> MuscleRestLength;
-		TArray<float> MuscleActivation;
+		TArray<FSolverReal> MuscleRestLength;
+		TArray<FSolverReal> MuscleActivation;
 		TArray<TArray<Chaos::PMatrix33d>> FiberDirectionMatrix;
-		TArray<TArray<float>> ContractionVolumeScale;
-		TArray<float> FiberLengthRatioAtMaxActivation;
-		TArray<float> MuscleLengthRatioThresholdForMaxActivation;
-		TArray<float> InflationVolumeScale;
+		TArray<TArray<FSolverReal>> ContractionVolumeScale;
+		TArray<FSolverReal> FiberLengthRatioAtMaxActivation;
+		TArray<FSolverReal> MuscleLengthRatioThresholdForMaxActivation;
+		TArray<FSolverReal> InflationVolumeScale;
 		TArray<Chaos::FLinearCurve> LengthActivationCurves;
 		TArray<int32> MuscleVertexOffset;
 		TArray<int32> MuscleVertexCount;
 	};
 
+	template <typename T, typename ParticleType>
+	using FMuscleActivationConstraints UE_DEPRECATED(5.8, "Deprecated. this class is to be deleted, use FMuscleActivationTetrahedralConstraints instead") = FMuscleActivationTetrahedralConstraints;
 
 }// End namespace Chaos::Softs

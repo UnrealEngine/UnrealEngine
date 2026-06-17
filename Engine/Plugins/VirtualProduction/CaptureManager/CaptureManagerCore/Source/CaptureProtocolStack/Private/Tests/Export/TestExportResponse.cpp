@@ -14,7 +14,7 @@ namespace UE::CaptureManager
 TStaticArray<uint8, 16> CreateHash()
 {
 	TStaticArray<uint8, 16> StaticArray(0); // Initializing to zeros
-	for (int32 Index = 0; Index < StaticArray.Num(); ++Index) //-V621 //-V654
+	for (int32 Index = 0; Index < StaticArray.Num(); ++Index)
 	{
 		StaticArray[Index] = Index;
 	}

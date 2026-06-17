@@ -2,12 +2,18 @@
 
 #include "UfbxScene.h"
 
-#include "InterchangeFbxSettings.h"
 #include "UfbxConvert.h"
 #include "UfbxParser.h"
+#include "UfbxAnimation.h"
+
+#include "InterchangeFbxSettings.h"
 
 #include "InterchangeMeshNode.h"
-#include "UfbxAnimation.h"
+#include "InterchangeCameraNode.h"
+#include "InterchangeJointNode.h"
+#include "InterchangeLightNode.h"
+#include "InterchangeMeshLODContainerNode.h"
+#include "Math/UnitConversion.h"
 #include "Nodes/InterchangeBaseNodeContainer.h"
 #include "Nodes/InterchangeUserDefinedAttribute.h"
 
@@ -24,9 +30,12 @@ namespace UE::Interchange::Private
 			return TrackNodeUid;
 		}
 
-		UInterchangeSceneNode* CreateTransformNode(FUfbxParser& Parser, UInterchangeBaseNodeContainer& NodeContainer, const FString& NodeDisplayLabel, const FString& NodeUID, const FTransform& LocalTransform, const FString& ParentNodeUID)
+		template<typename T>
+		T* CreateTransformNode(FUfbxParser& Parser, UInterchangeBaseNodeContainer& NodeContainer, const FString& NodeDisplayLabel, const FString& NodeUID, const FTransform& LocalTransform, const FString& ParentNodeUID)
 		{
-			UInterchangeSceneNode* TransformNode = NewObject<UInterchangeSceneNode>(&NodeContainer, NAME_None);
+			static_assert(TIsDerivedFrom<T, UInterchangeSceneNode>::IsDerived, "T must derive from UInterchangeSceneNode");
+
+			T* TransformNode = NewObject<T>(&NodeContainer, NAME_None);
 			if (!ensure(TransformNode))
 			{
 				UInterchangeResultError_Generic* Message = Parser.AddMessage<UInterchangeResultError_Generic>();
@@ -34,26 +43,11 @@ namespace UE::Interchange::Private
 				return nullptr;
 			}
 			NodeContainer.SetupNode(TransformNode, NodeUID, NodeDisplayLabel, EInterchangeNodeContainerType::TranslatedScene, ParentNodeUID);
-			constexpr bool bResetCache = false;
-			TransformNode->SetCustomLocalTransform(&NodeContainer, LocalTransform, bResetCache);
+			TransformNode->SetCustomLocalTransform(&NodeContainer, LocalTransform);
 
 
 			return TransformNode;
 		}
-
-		void InitHierarchyRecursively(FUfbxParser& Parser, UInterchangeBaseNodeContainer& NodeContainer, const ufbx_node& Node, UInterchangeSceneNode* ParentSceneNode)
-		{
-			Convert::FNodeNameAndUid NodeNameAndUid(Parser, ParentSceneNode, Node);
-			UInterchangeSceneNode* SceneNode = CreateTransformNode(Parser,
-				NodeContainer, NodeNameAndUid.Label, NodeNameAndUid.UniqueID, Convert::ConvertTransform(Node.local_transform), ParentSceneNode ? ParentSceneNode->GetUniqueID() : TEXT(""));
-
-			Parser.ElementIdToSceneNode.Add(Node.element_id, SceneNode);
-
-			for (ufbx_node* Child : Node.children)
-			{
-				InitHierarchyRecursively(Parser, NodeContainer, *Child, SceneNode);
-			}
-		};
 
 		// Inspired by UE::Interchange::Private::FFbxScene::FindCommonJointRootNode, to match how FbxParser creates skeleton
 		// This function makes root of the skeleton to be a node just above topmost bone(node participating in skinning)
@@ -143,21 +137,107 @@ namespace UE::Interchange::Private
 		}
 	}
 
-	void FUfbxScene::ProcessNode(UInterchangeBaseNodeContainer& NodeContainer, const ufbx_node& InNode)
+	FMatrix FUfbxScene::GetBindPoseMatrix(const ufbx_node& InNode)
 	{
-		UInterchangeSceneNode** SceneNodeFound = Parser.ElementIdToSceneNode.Find(InNode.element_id);
-		if (!ensureMsgf(SceneNodeFound, TEXT("Expected to have node already created when processing")))
+		if (const FMatrix* Found = BindPose.Find(&InNode))
 		{
+			return *Found;
+		}
+		return Convert::ConvertMatrix(InNode.node_to_world);
+	}
+
+	bool FUfbxScene::IsInSkeleton(const ufbx_node& Node)
+	{
+		if (CommonJointRootNodes.IsEmpty())
+		{
+			return false;
+		}
+
+		for (const ufbx_node* Parent = &Node; Parent; Parent = Parent->parent)
+		{
+			if (CommonJointRootNodes.Contains(Parent))
+			{
+				return true;
+			}
+		}
+		return false;
+
+	};
+
+	void FUfbxScene::InitHierarchyRecursively(TArray<UnrealNodeInfo>& OutNodeInfos, const ufbx_node& Node, const FString& ParentUid)
+	{
+		FString Label(Parser.GetNodeLabel(Node));
+		FString UniqueID(Parser.GetNodeUid(Node));
+
+		OutNodeInfos.Emplace(&Node, Label, UniqueID, ParentUid);
+
+		if (Node.attrib_type == UFBX_ELEMENT_LOD_GROUP)
+		{
+			//In case LOD Group, do not parse children into sceneNodes.
+			//As they should be parsed into MeshLODContainerNodes.
 			return;
 		}
 
-		UInterchangeSceneNode* SceneNode = *SceneNodeFound;
+		for (ufbx_node* Child : Node.children)
+		{
+			InitHierarchyRecursively(OutNodeInfos, *Child, UniqueID);
+		}
+	};
+
+	void FUfbxScene::ParseMeshLODs(UInterchangeMeshLODContainerNode& LODContainerNode,
+		const ufbx_node& Node,
+		int32 LODIndex,
+		const FMatrix& InvTransformMatrix /*Global Inverse Transform Matrix Of LODContainer*/)
+	{
+		//#interchange_LODRefactor_Note: Seems the expectation is that the LODIndex is driven by the Child placement (index) on the eLODGroup.
+		//									(Not the node names.)
+
+		if (Node.mesh)
+		{
+			FString MeshUniqueID = Parser.GetMeshUid(Node.mesh->element);
+
+			FTransform RelativeTransform = FTransform(Convert::ConvertMatrix(Node.node_to_world) * InvTransformMatrix);
+
+			const FTransform GeometryTransform = Convert::ConvertTransform(Node.geometry_transform);
+
+			FTransform CombinedTransform = GeometryTransform * RelativeTransform;
+			LODContainerNode.AddMeshForLODIndex(LODIndex, MeshUniqueID, CombinedTransform);
+		}
+
+		for (ufbx_node* Child : Node.children)
+		{
+			if (Child)
+			{
+				ParseMeshLODs(LODContainerNode, *Child, LODIndex, InvTransformMatrix);
+			}
+		}
+	}
+
+	void FUfbxScene::ProcessNode(UInterchangeBaseNodeContainer& NodeContainer, const ufbx_node& InNode)
+	{
+		UInterchangeSceneNode* SceneNode;
+		{
+			UInterchangeSceneNode** SceneNodeFound = Parser.ElementIdToSceneNode.Find(InNode.element_id);
+			if (!SceneNodeFound)
+			{
+				return;
+			}
+
+			SceneNode = *SceneNodeFound;
+
+			if (!ensure(IsValid(SceneNode)))
+			{
+				return;
+			}
+		}
 
 		const bool bIsRootNode = &InNode == Parser.Scene->root_node;
 		if (bIsRootNode)
 		{
 			SceneNode->SetCustomIsSceneRoot(true);
 		}
+
+		SceneNode->SetCustomActorVisibility(InNode.visible);
 
 		const FTransform GeometryTransform = Convert::ConvertTransform(InNode.geometry_transform);
 		if (!GeometryTransform.Equals(FTransform::Identity))
@@ -173,48 +253,39 @@ namespace UE::Interchange::Private
 			{
 				SceneNode->SetCustomAssetInstanceUid(MeshNode->GetUniqueID());
 			}
-		}
 
-		auto IsInSkeleton = [this](const ufbx_node& Node)
-		{
-			if (CommonJointRootNodes.IsEmpty())
+			// Add override materials
+			int32 MaterialCount = InNode.materials.count;
+			TMap<ufbx_material*, int32> UniqueSlotNames;
+			UniqueSlotNames.Reserve(MaterialCount);
+			for (int32 MaterialIndex = 0; MaterialIndex < MaterialCount; ++MaterialIndex)
 			{
-				return false;
-			}
-
-			for (const ufbx_node* Parent = &Node;Parent;Parent = Parent->parent)
-			{
-				if (CommonJointRootNodes.Contains(Parent->element_id))
+				if (ufbx_material* SurfaceMaterial = InNode.materials[MaterialIndex])
 				{
-					return true;
+					FString MaterialUid = Parser.GetMaterialUid(*SurfaceMaterial);
+
+					int32& SlotMaterialCount = UniqueSlotNames.FindOrAdd(SurfaceMaterial);
+
+					FString MaterialSlotName = Parser.GetMaterialSlotName(SurfaceMaterial).ToString();
+					if (SlotMaterialCount > 0)
+					{
+						MaterialSlotName += TEXT("_Section") + FString::FromInt(SlotMaterialCount);
+					}
+					SceneNode->SetSlotMaterialDependencyUid(MaterialSlotName, MaterialUid);
+					SlotMaterialCount++;
 				}
 			}
-			return false;
-			
-		};
-		
-		if (InNode.bone || IsInSkeleton(InNode))
+		}
+		if (UInterchangeJointNode* JointNode = Cast<UInterchangeJointNode>(SceneNode))
 		{
-			constexpr bool bResetCache = false;
-
-			UInterchangeSceneNode* UnrealNode = SceneNode;
-
-			// To recognize Node as a Joint, see e.g. UInterchangePipelineMeshesUtilities::CreateInterchangePipelineMeshesUtilities
-			UnrealNode->AddSpecializedType(FSceneNodeStaticData::GetJointSpecializeTypeString());
-
-			FString JointNodeName = Parser.GetBoneNodeUid(InNode);
-			UnrealNode->SetDisplayLabel(JointNodeName);
+			FString JointNodeName = Parser.GetBoneNodeName(InNode);
+			JointNode->SetDisplayLabel(JointNodeName);
 
 			//Get the bind pose transform for this joint
 			{
 				// #ufbx_todo: probably, we don't actually need Global transform, as FBX Parser does since FBX SDK returns only evaluate globally, but source is local
 				// so might refactor this carefully to locally evaluated transforms
-				FMatrix GlobalBindPoseJointMatrix = SceneUtils::EvaluateNodeTransformGlobal(Parser, InNode, 0);
-
-				if (FMatrix* Found = JointToBindPoseMap.Find(&InNode))
-				{
-					GlobalBindPoseJointMatrix = *Found;
-				}
+				FMatrix GlobalBindPoseJointMatrix = GetBindPoseMatrix(InNode);
 
 				FTransform GlobalBindPoseJointTransform(GlobalBindPoseJointMatrix);
 
@@ -224,40 +295,36 @@ namespace UE::Interchange::Private
 					MeshIdToGlobalBindPoseReferenceMap = *Found;
 				}
 
-				UnrealNode->SetGlobalBindPoseReferenceForMeshUIDs(MeshIdToGlobalBindPoseReferenceMap);
+				JointNode->SetMeshUIDToGlobalBindPoseReferenceMap(MeshIdToGlobalBindPoseReferenceMap);
 
 				if (const TMap<FString, FMatrix>* Found = JointToMeshIdToGlobalBindPoseJointMap.Find(&InNode))
 				{
 					for (const TPair<FString, FMatrix>& MeshIdAndBindPoseJointMatrix : *Found)
 					{
 						FString AttributeKey = TEXT("JointBindPosePerMesh_") + MeshIdAndBindPoseJointMatrix.Key;
-						UnrealNode->RegisterAttribute<FMatrix>(FAttributeKey(AttributeKey), MeshIdAndBindPoseJointMatrix.Value);
+						JointNode->RegisterAttribute<FMatrix>(FAttributeKey(AttributeKey), MeshIdAndBindPoseJointMatrix.Value);
 					}
 				}
 
 				if (InNode.parent)
 				{
-					FMatrix GlobalFbxParentMatrix = SceneUtils::EvaluateNodeTransformGlobal(Parser, *InNode.parent, 0);
-					if (FMatrix* Found = JointToBindPoseMap.Find(InNode.parent))
-					{
-						GlobalFbxParentMatrix = *Found;
-					}
+					FMatrix GlobalFbxParentMatrix = GetBindPoseMatrix(*InNode.parent);
 
 					FMatrix LocalFbxMatrix = GlobalBindPoseJointMatrix * GlobalFbxParentMatrix.Inverse();
 					FTransform LocalBindPoseJointTransform(LocalFbxMatrix);
 
-					UnrealNode->SetCustomBindPoseLocalTransform(&NodeContainer, LocalBindPoseJointTransform, bResetCache);
+					JointNode->SetBindPoseLocalTransform(&NodeContainer, LocalBindPoseJointTransform);
 				}
 				else
 				{
-					UnrealNode->SetCustomBindPoseLocalTransform(&NodeContainer, GlobalBindPoseJointTransform, bResetCache);
+					JointNode->SetBindPoseLocalTransform(&NodeContainer, GlobalBindPoseJointTransform);
 				}
 			}
 
 			//Get time Zero transform for this joint
 			{
 				FMatrix GlobalFbxMatrix = SceneUtils::EvaluateNodeTransformGlobal(Parser, InNode, 0);
-				UnrealNode->SetCustomGlobalMatrixForT0Rebinding(GlobalFbxMatrix);
+				JointNode->SetGlobalMatrixForT0Rebinding(GlobalFbxMatrix);
 
 				FTransform GlobalTransform(GlobalFbxMatrix);
 
@@ -268,15 +335,15 @@ namespace UE::Interchange::Private
 					FMatrix LocalFbxMatrix = GlobalFbxMatrix * GlobalFbxParentMatrix.Inverse();
 					FTransform LocalTransform(LocalFbxMatrix);
 
-					UnrealNode->SetCustomTimeZeroLocalTransform(&NodeContainer, LocalTransform, bResetCache);
+					JointNode->SetTimeZeroLocalTransform(&NodeContainer, LocalTransform);
 				}
 				else
 				{
-					UnrealNode->SetCustomTimeZeroLocalTransform(&NodeContainer, GlobalTransform, bResetCache);
+					JointNode->SetTimeZeroLocalTransform(&NodeContainer, GlobalTransform);
 				}
 			}
 
-			//Set Default transforms with JointOrientation applied
+			//Set Default transforms
 			{
 				FMatrix GlobalFbxMatrix = Convert::ConvertMatrix(InNode.node_to_world);
 
@@ -287,20 +354,196 @@ namespace UE::Interchange::Private
 					FMatrix	LocalFbxMatrix = GlobalFbxMatrix * GlobalFbxParentMatrix.Inverse();
 					FTransform LocalTransform(LocalFbxMatrix);
 
-					UnrealNode->SetCustomLocalTransform(&NodeContainer, LocalTransform, bResetCache);
+					JointNode->SetCustomLocalTransform(&NodeContainer, LocalTransform);
 				}
 				else
 				{
 					FTransform GlobalTransform(GlobalFbxMatrix);
 					//No parent, set the same matrix has the global
-					UnrealNode->SetCustomLocalTransform(&NodeContainer, GlobalTransform, bResetCache);
+					JointNode->SetCustomLocalTransform(&NodeContainer, GlobalTransform);
 				}
 			}
 		}
 
-		if (InNode.attrib_type == UFBX_ELEMENT_LOD_GROUP)
+		if (InNode.camera)
 		{
-			SceneNode->AddSpecializedType(FSceneNodeStaticData::GetLodGroupSpecializeTypeString());
+			const ufbx_camera& Camera = *InNode.camera;
+
+			FString CameraName = Parser.GetCameraName(Camera);
+			FString CameraLabel = CameraName;
+
+			switch (Camera.projection_mode)
+			{
+			case UFBX_PROJECTION_MODE_PERSPECTIVE:
+			{
+				FString CameraUid = FString(TEXT("\\")) + UInterchangePhysicalCameraNode::StaticAssetTypeName() + TEXT("\\") + CameraName;
+
+				const UInterchangePhysicalCameraNode* CameraNode = Cast<const UInterchangePhysicalCameraNode>(NodeContainer.GetNode(CameraUid));
+				if (!CameraNode)
+				{
+					UInterchangePhysicalCameraNode* NewCameraNode = NewObject<UInterchangePhysicalCameraNode>(&NodeContainer, NAME_None);
+					if (!ensure(NewCameraNode))
+					{
+						UInterchangeResultError_Generic* Message = Parser.AddMessage<UInterchangeResultError_Generic>();
+						Message->Text = LOCTEXT("CannotAllocateNode", "Cannot allocate a node when importing FBX.");
+						return;
+					}
+
+					NodeContainer.SetupNode(NewCameraNode, CameraUid, CameraName, EInterchangeNodeContainerType::TranslatedAsset);
+
+					// ufbx computes fov tan for every aperture mode for we can recalculate focal length
+					float ApertureSize = FUnitConversion::Convert(Camera.aperture_size_inch.x, EUnit::Inches, EUnit::Millimeters);
+					float FocalLength = 0.5f * ApertureSize / FMath::Max(Camera.field_of_view_tan.x, UE_SMALL_NUMBER);
+
+					NewCameraNode->SetCustomFocalLength(FocalLength); //Both FBX and UE have their focal length in mm
+					NewCameraNode->SetCustomSensorHeight(FUnitConversion::Convert(Camera.aperture_size_inch.y, EUnit::Inches, EUnit::Millimeters));
+					NewCameraNode->SetCustomSensorWidth(FUnitConversion::Convert(Camera.aperture_size_inch.x, EUnit::Inches, EUnit::Millimeters));
+
+					CameraNode = NewCameraNode;
+				}
+
+				SceneNode->SetCustomAssetInstanceUid(CameraUid);
+			}
+				break;
+			case UFBX_PROJECTION_MODE_ORTHOGRAPHIC:
+			{
+				FString CameraUid = FString(TEXT("\\")) + UInterchangeStandardCameraNode::StaticAssetTypeName() + TEXT("\\") + CameraName;
+
+				const UInterchangeStandardCameraNode* CameraNode = Cast<const UInterchangeStandardCameraNode>(NodeContainer.GetNode(CameraUid));
+				if (!CameraNode)
+				{
+					UInterchangeStandardCameraNode* NewCameraNode = NewObject<UInterchangeStandardCameraNode>(&NodeContainer, NAME_None);
+					if (!ensure(NewCameraNode))
+					{
+						UInterchangeResultError_Generic* Message = Parser.AddMessage<UInterchangeResultError_Generic>();
+						Message->Text = LOCTEXT("CannotAllocateNode", "Cannot allocate a node when importing FBX.");
+						return;
+					}
+
+					NodeContainer.SetupNode(NewCameraNode, CameraUid, CameraName, EInterchangeNodeContainerType::TranslatedAsset);
+
+					NewCameraNode->SetCustomProjectionMode(EInterchangeCameraProjectionType::Orthographic);
+
+					NewCameraNode->SetCustomWidth(Camera.orthographic_size.x);
+					NewCameraNode->SetCustomNearClipPlane(Camera.near_plane);
+					NewCameraNode->SetCustomFarClipPlane(Camera.far_plane);
+					NewCameraNode->SetCustomAspectRatio(Camera.aspect_ratio);
+
+					CameraNode = NewCameraNode;
+				}
+
+				SceneNode->SetCustomAssetInstanceUid(CameraUid);
+			}
+				break;
+			};
+		}
+
+		if (InNode.light)
+		{
+			const ufbx_light& Light = *InNode.light;
+
+			FString LightName = Parser.GetLightName(Light);
+			FString LightUid = FString(TEXT("\\")) + UInterchangeBaseLightNode::StaticAssetTypeName() + TEXT("\\") + LightName;
+			const UInterchangeBaseLightNode* LightNode = Cast<const UInterchangeBaseLightNode>(NodeContainer.GetNode(LightUid));
+
+			if (!LightNode)
+			{
+				UClass* LightClass;
+
+				switch(Light.type)
+				{
+				case UFBX_LIGHT_POINT:
+				case UFBX_LIGHT_VOLUME:
+					LightClass = UInterchangePointLightNode::StaticClass();
+					break;
+				case UFBX_LIGHT_DIRECTIONAL:
+					LightClass = UInterchangeDirectionalLightNode::StaticClass();
+					break;
+				case UFBX_LIGHT_SPOT:
+					LightClass = UInterchangeSpotLightNode::StaticClass();
+					break;
+				case UFBX_LIGHT_AREA:
+					LightClass = UInterchangeRectLightNode::StaticClass();
+					break;
+				default:
+					LightClass = UInterchangePointLightNode::StaticClass();
+					break;
+				}
+
+				UInterchangeBaseLightNode* BaseLightNode = NewObject<UInterchangeBaseLightNode>(&NodeContainer, LightClass, NAME_None);
+				if (!ensure(BaseLightNode))
+				{
+					UInterchangeResultError_Generic* Message = Parser.AddMessage<UInterchangeResultError_Generic>();
+					Message->Text = LOCTEXT("CannotAllocateNode", "Cannot allocate a node when importing FBX.");
+					return;
+				}
+				else
+				{
+					FString LightLabel = LightName;
+				
+					NodeContainer.SetupNode(BaseLightNode, LightUid, LightLabel, EInterchangeNodeContainerType::TranslatedAsset);
+
+					// ufbx divides intensity by 100, re-multiplied here to match FBX SDK parser
+					BaseLightNode->SetCustomIntensity(static_cast<float>(Light.intensity) * 100.f);
+
+					const ufbx_vec4 Color = { {{Light.color.x, Light.color.y, Light.color.z, 1.0}} };
+					BaseLightNode->SetCustomLightColor(Convert::ConvertColor(Color));
+
+					if (UInterchangeLightNode* InterchangeLightNode = Cast<UInterchangeLightNode>(BaseLightNode))
+					{
+						float CustomAttenuationRadius = Light.decay == UFBX_LIGHT_DECAY_NONE ? FBXSDK_FLOAT_MAX : Light.decay_start;
+						if (CustomAttenuationRadius > 0)
+						{
+							InterchangeLightNode->SetCustomAttenuationRadius(CustomAttenuationRadius);
+						}
+					}
+
+					if (Light.type == UFBX_LIGHT_SPOT )
+					{
+						if (UInterchangeSpotLightNode* SpotLightNode = Cast<UInterchangeSpotLightNode>(BaseLightNode))
+						{
+							SpotLightNode->SetCustomInnerConeAngle(Light.inner_angle);
+							SpotLightNode->SetCustomOuterConeAngle(Light.outer_angle);
+						}
+					}
+
+				}
+			}
+			SceneNode->SetCustomAssetInstanceUid(LightUid);
+		}
+
+		if (InNode.attrib_type == UFBX_ELEMENT_LOD_GROUP)
+		{	
+			FString LODContainerUid = UInterchangeMeshLODContainerNode::MakeMeshLODContainerUid(SceneNode->GetUniqueID());
+
+			UInterchangeMeshLODContainerNode* LODContainerNode = NewObject<UInterchangeMeshLODContainerNode>(&NodeContainer);
+			if (!ensure(LODContainerNode))
+			{
+				return;
+			}
+
+			NodeContainer.SetupNode(
+				LODContainerNode,
+				LODContainerUid,
+				SceneNode->GetDisplayLabel(),
+				EInterchangeNodeContainerType::TranslatedAsset
+			);
+
+			SceneNode->SetCustomAssetInstanceUid(LODContainerUid);
+
+			FMatrix GlobalMatrixInverse = Convert::ConvertMatrix(InNode.node_to_world).Inverse();
+
+			int32 LODIndex = 0;
+			for (ufbx_node* Child : InNode.children)
+			{
+				if (Child)
+				{
+					ParseMeshLODs(*LODContainerNode, *Child, LODIndex, GlobalMatrixInverse);
+				}
+				
+				LODIndex++;
+			}
+
 		}
 
 		for (const ufbx_prop& Prop : InNode.props.props)
@@ -349,6 +592,48 @@ namespace UE::Interchange::Private
 			}
 		}
 
+		for (const ufbx_element* Attrib : InNode.all_attribs)
+		{
+			for (const ufbx_prop& Prop : Attrib->props.props)
+			{
+				if (SceneUtils::IsPropTypeSupported(Prop.type) && Prop.flags & UFBX_PROP_FLAG_ANIMATED)
+				{
+					for (const ufbx_connection& Connection : Attrib->connections_dst)
+					{
+						// Property and its connection have same name string pointer in ufbx
+						if (Connection.dst_prop.data == Prop.name.data)
+						{
+							if (ufbx_anim_value* AnimValue = ufbx_as_anim_value(Connection.src))
+							{
+								FString CurveName;
+								TOptional<bool> bIsStepCurve;
+								TOptional<FString> PayloadKey;
+								if (FUfbxAnimation::AddNodeAttributeCurvesAnimation(Parser, SceneNode->GetUniqueID(), Prop, *AnimValue, PayloadKey, bIsStepCurve, CurveName))
+								{
+									EInterchangeAnimationPayLoadType PayloadType = bIsStepCurve.GetValue() ? EInterchangeAnimationPayLoadType::STEPCURVE : EInterchangeAnimationPayLoadType::CURVE;
+
+									const UInterchangeFbxSettings* InterchangeFbxSettings = GetDefault<UInterchangeFbxSettings>();
+									if (EInterchangePropertyTracks PropertyTrack = InterchangeFbxSettings->GetPropertyTrack(CurveName); PropertyTrack != EInterchangePropertyTracks::None)
+									{
+										UInterchangeAnimationTrackNode* AnimTrackNode = NewObject< UInterchangeAnimationTrackNode >(&NodeContainer);
+										const FString AnimTrackNodeName = SceneNode->GetDisplayLabel() + CurveName;
+										const FString AnimTrackNodeUid = TEXT("\\AnimationTrack\\") + AnimTrackNodeName;
+
+										NodeContainer.SetupNode(AnimTrackNode, AnimTrackNodeUid, AnimTrackNodeName, EInterchangeNodeContainerType::TranslatedAsset);
+
+										AnimTrackNode->SetCustomActorDependencyUid(SceneNode->GetUniqueID());
+										AnimTrackNode->SetCustomAnimationPayloadKey(PayloadKey.GetValue(), PayloadType);
+										AnimTrackNode->SetCustomPropertyTrack(PropertyTrack);
+									}
+
+									SceneNode->SetAnimationCurveTypeForCurveName(CurveName, PayloadType);
+								}
+							}
+						}
+					}
+				}
+			}
+		}
 	}
 
 	void FUfbxScene::ProcessNodes(UInterchangeBaseNodeContainer& NodeContainer)
@@ -361,7 +646,177 @@ namespace UE::Interchange::Private
 
 	FUfbxScene::FUfbxScene(FUfbxParser& InParser): Parser(InParser)
 	{
-		// Collect bind pose matrices
+		// Build bind pose for skinned mesh.
+
+		// Normally correct Bind Pose would be fully defined in fbx - 
+		//   a Pose object for each bone, with Type: "BindPose"
+		// that would identify bone position for mesh at the time of skin association
+		// But BindPose might be missing.
+		// Still, clusters(an object identifying skinning per bone per mesh)
+		// contain bone bind position
+		// But clusters will lack position for bones that are part of skeleton structure but
+		// not affecting mesh. Those will use just initial pose stored in the file.
+
+		TMap<const ufbx_node*, TMap<FString, FMatrix>> BoneToMeshIdToBindToWorldMap;
+		TMap<const ufbx_node*, TMap<FString, FMatrix>> BoneToMeshIdToGeometryToBone;
+
+		// Collect bind_to_world for each bone
+		for (ufbx_mesh* Mesh : Parser.Scene->meshes)
+		{
+			// #ufbx_todo: fix getting existing mesh element Uid using ufbx_mesh param instead of element
+			FString MeshUid = Parser.GetMeshUid(Mesh->element);
+			for (ufbx_skin_deformer* Deformer : Mesh->skin_deformers)
+			{
+				for (ufbx_skin_cluster* Cluster : Deformer->clusters)
+				{
+					
+					TMap<FString, FMatrix>& MeshIdToGlobalBindPoseJointMap = BoneToMeshIdToBindToWorldMap.FindOrAdd(Cluster->bone_node);
+
+					const FMatrix BindMatrix = Convert::ConvertMatrix(Cluster->bind_to_world);
+					MeshIdToGlobalBindPoseJointMap.Add(MeshUid, BindMatrix);
+
+					const FMatrix GeometryToBone = Convert::ConvertMatrix(Cluster->geometry_to_bone);
+					BoneToMeshIdToGeometryToBone.FindOrAdd(Cluster->bone_node).Add(MeshUid, GeometryToBone);
+				}
+			}
+		}
+
+		// Find root bone of each skeleton
+		for (const ufbx_node* Node : Parser.Scene->nodes)
+		{
+			if (Node->bone || BoneToMeshIdToGeometryToBone.Contains(Node))
+			{
+				if (const ufbx_node* SkeletonRoot = SceneUtils::FindSkeletonRoot(Parser, Node))
+				{
+					CommonJointRootNodes.FindOrAdd(SkeletonRoot);
+				}
+			}
+		}
+
+		// Record which node has bind pose defined somehow - in a skin cluster or specified bind pose
+		TSet<const ufbx_node*> bHasPose;
+
+		// Build BindPose from skin clusters
+		for (const ufbx_node* Node : Parser.Scene->nodes)
+		{
+			if (TMap<FString, FMatrix>* Found = BoneToMeshIdToBindToWorldMap.Find(Node))
+			{
+				FString MeshUid;
+				for (const TTuple<FString, FMatrix>& P : *Found)
+				{
+					const FString& NewMeshUid = P.Key;
+					const FMatrix& NewMatrix = P.Value;
+					if (bHasPose.Contains(Node))
+					{
+						FMatrix BindPoseMatrix = BindPose[Node];
+						if (!BindPoseMatrix.Equals(NewMatrix, UE_KINDA_SMALL_NUMBER))
+						{
+							// Normally, each bone is used in one cluster per mesh. But Fbx supports multiple skins on each mesh,
+							// this means there could be different clusters for single bone and with different bind matrices
+							UInterchangeResultWarning_Generic* Message = Parser.AddMessage<UInterchangeResultWarning_Generic>();
+							Message->Text = FText::Format(LOCTEXT("FFbxJointMeshBindPoseGenerator_ConflictingBindPoseMatrices", 
+								"Imported SkeletalMesh and/or Skeleton might be incorrect.\nConflicting Bind Pose Matrices found for Joint [{0}].\n   Currently using Geometry [{1}] for Bind Pose Matrix [{2}].\n   However Geometry [{3}] stores a differing Bind Pose Matrix [{4}]."), 
+								FText::FromString(Parser.GetElementNameRaw(Node->element)), 
+								FText::FromString(MeshUid), FText::FromString(BindPoseMatrix.ToString()),
+								FText::FromString(NewMeshUid), FText::FromString(NewMatrix.ToString()));
+						}
+					}
+					else
+					{
+						MeshUid = NewMeshUid;
+						bHasPose.Add(Node);
+						BindPose.Add(Node, NewMatrix);
+					}
+				}
+			}
+		}
+
+		// Fill bind pose for bones that are not found in clusters from bind_pose found on node
+		bool bClusterVsPoseMissmatch = false;
+		for (ufbx_node* Node : Parser.Scene->nodes)
+		{
+			if (Node->bind_pose && Node->bind_pose->is_bind_pose)
+			{
+				ufbx_bone_pose* Pose = ufbx_get_bone_pose(Node->bind_pose, Node);
+				if (Pose)
+				{
+					const FMatrix BindPoseMatrix = Convert::ConvertMatrix(Pose->bone_to_world);
+					
+					if (!bHasPose.Contains(Node) || !Parser.bConsiderClusterBeforePoseForMeshBindPose)
+					{
+						BindPose.Add(Node, BindPoseMatrix);
+						bHasPose.Add(Node);
+					}
+					else
+					{
+						// Check matrices previously taken from cluster
+						if (const FMatrix* Found = BindPose.Find(Node))
+						{
+							if (!BindPoseMatrix.Equals(*Found, KINDA_SMALL_NUMBER))
+							{
+								bClusterVsPoseMissmatch = true;
+							}
+						}
+						
+					}
+				}
+			}
+		}
+
+		if (bClusterVsPoseMissmatch)
+		{
+			UInterchangeResultWarning_Generic* Message = Parser.AddMessage<UInterchangeResultWarning_Generic>();
+			Message->Text = LOCTEXT("FFbxJointMeshBindPoseGenerator_NonMatchingBindPoses", "BindPose Matrix generation acquired 2 different Matrices from FbxCluster vs FbxPose.\n If import is incorrect, consider using a different setting for FBX option 'bConsiderClusterBeforePoseForMeshBindPose'.");
+		}
+
+		// Set BindPose For nodes not found in bind pose or clusters
+		// This is needed in the first place for rigid animation which is converted to skinned.
+		// Since rigid animation has no bind pose or skin clusters to get bone position from.
+		for (const ufbx_node* Node : Parser.Scene->nodes)
+		{
+			if (!bHasPose.Contains(Node))
+			{
+				// #ufbx_todo: Using first frame of animation instead of Node->node_to_world to match legacy behavior but node_to_world might 
+				// be more convenient to use all the time since this is the 'default' position and we are discarding it otherwise.
+				if (Parser.Scene->anim)
+				{
+					FMatrix GlobalFbxMatrix = SceneUtils::EvaluateNodeTransformGlobal(Parser, *Node, 0);
+					BindPose.Add(Node, GlobalFbxMatrix);
+				}
+				else
+				{
+					BindPose.Add(Node, Convert::ConvertMatrix(Node->node_to_world));
+				}
+			}
+		}
+
+		// Bind pose can be detached from skeleton root(this happens when root bone in not in bind pose/clusters)
+		// then we need to rebase it (assume global transforms of nodes as local to this root)
+		for (TTuple<const ufbx_node*, FMatrix>& P : BindPose)
+		{
+			const ufbx_node* Node = P.Key;
+
+			// Check node ancestors having defined pose when this node has the pose
+			if (bHasPose.Contains(Node))
+			{
+				for(const ufbx_node* Parent = Node->parent; Parent && IsInSkeleton(*Parent); Parent = Parent->parent)
+				{
+					if (BindPose.Contains(Parent) && !bHasPose.Contains(Parent) && CommonJointRootNodes.Contains(Parent))
+					{
+						FMatrix BindPoseMatrix = BindPose[Parent];
+
+						// Rebase node under node without bind pose
+						// When bone has no bind pose (transform defined in cluster)
+						// then we treat children bind poses that are defined under it as relative to this
+						// parent's. Usually they are all global.
+						P.Value = P.Value * BindPoseMatrix;
+						break;
+					}
+				}
+			}
+		}
+
+		// Finally, Collect bind pose matrices for reskin
 		for (ufbx_mesh* Mesh : Parser.Scene->meshes)
 		{
 			// #ufbx_todo: fix getting existing mesh element Uid using ufbx_mesh param instead of element
@@ -373,27 +828,19 @@ namespace UE::Interchange::Private
 				{
 					const FMatrix GeometryToBone = Convert::ConvertMatrix(Cluster->geometry_to_bone);
 					const FMatrix BindToWorld = Convert::ConvertMatrix(Cluster->bind_to_world);
+
 					JointToMeshIdToGlobalBindPoseReferenceMap.FindOrAdd(Cluster->bone_node).Add(MeshUid, GeometryToBone*BindToWorld);
 				}
 			}
+
 			for (ufbx_skin_deformer* Deformer : Mesh->skin_deformers)
 			{
 				for (ufbx_skin_cluster* Cluster : Deformer->clusters)
 				{
-					
 					TMap<FString, FMatrix>& MeshIdToGlobalBindPoseJointMap = JointToMeshIdToGlobalBindPoseJointMap.FindOrAdd(Cluster->bone_node);
 
 					const FMatrix BindMatrix = Convert::ConvertMatrix(Cluster->bind_to_world);
 					MeshIdToGlobalBindPoseJointMap.Add(MeshUid, BindMatrix);
-
-					if (!JointToBindPoseMap.Contains(Cluster->bone_node))
-					{
-						JointToBindPoseMap.Add(Cluster->bone_node, BindMatrix);
-					}
-					else
-					{
-						ensureMsgf(JointToBindPoseMap[Cluster->bone_node].Equals(BindMatrix, KINDA_SMALL_NUMBER), TEXT("Expected to have same joint node in different clusters to have same Bind Pose matrix!"));
-					}
 				}
 			}
 		}
@@ -404,7 +851,25 @@ namespace UE::Interchange::Private
 		ufbx_node* RootNode = Parser.Scene->root_node;
 		Parser.ElementIdToSceneNode.Reserve(Parser.Scene->nodes.count);
 
-		SceneUtils::InitHierarchyRecursively(Parser, NodeContainer, *RootNode, nullptr);
+		// Make unique names for nodes
+		for (const ufbx_node* Node : Parser.Scene->nodes)
+		{
+			FString BaseName = Parser.GetElementNameRaw(Node->element);
+
+
+			if (Node->is_root)
+			{
+				// ufbx doesn't forcefully initialize root node name, so in case it's empty - set it
+				BaseName = TEXT("RootNode");
+			}
+
+			Parser.NodeNames.MakeUniqueName(Node->element, BaseName);
+		}
+
+		TArray<UnrealNodeInfo> UnrealNodeInfos;
+		UnrealNodeInfos.Reserve(Parser.Scene->nodes.count);
+
+		InitHierarchyRecursively(UnrealNodeInfos, *RootNode, TEXT(""));
 
 		for (const ufbx_node* Node : Parser.Scene->nodes)
 		{
@@ -412,18 +877,41 @@ namespace UE::Interchange::Private
 			{
 				continue;
 			}
-			
-			if (Node->bone)
-			{
-				if (uint32 SkeletonRoot = SceneUtils::FindSkeletonRoot(Parser, Node)->element_id)
-				{
-					CommonJointRootNodes.FindOrAdd(SkeletonRoot);
-				}
-			}
+
 
 			if (!Node->parent && (Node->element_id != RootNode->element_id)) 
 			{
-				SceneUtils::InitHierarchyRecursively(Parser, NodeContainer, *Node, nullptr);
+				InitHierarchyRecursively(UnrealNodeInfos, *Node, TEXT(""));
+			}
+		}
+
+		//Create SceneNodes
+		for (const UnrealNodeInfo& Info : UnrealNodeInfos)
+		{
+			UInterchangeSceneNode* SceneNode;
+
+			const ufbx_node* Node = Info.Node;
+			FTransform Transform = Convert::ConvertTransform(Node->local_transform);
+
+			if (Node->camera)
+			{
+				Transform.SetScale3D(FVector::OneVector);
+			}
+
+			if (Node->bone || IsInSkeleton(*Node))
+			{
+				SceneNode = SceneUtils::CreateTransformNode<UInterchangeJointNode>(Parser, NodeContainer,
+					Info.Label, Info.UniqueId, Transform, Info.ParentUid);
+			}
+			else
+			{
+				SceneNode = SceneUtils::CreateTransformNode<UInterchangeSceneNode>(Parser, NodeContainer,
+					Info.Label, Info.UniqueId, Transform, Info.ParentUid);
+			}
+
+			if (ensure(SceneNode))
+			{
+				Parser.ElementIdToSceneNode.Add(Node->element_id, SceneNode);
 			}
 		}
 	}

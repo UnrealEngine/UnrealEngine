@@ -34,11 +34,14 @@ struct FAnimationRecordingSettings
 		, InterpMode(ERichCurveInterpMode::RCIM_Linear)
 		, TangentMode(ERichCurveTangentMode::RCTM_Auto)
 		, bCheckDeltaTimeAtBeginning(true)
+		, bSetRetargetSourceAsset(false)
 		, bRecordTransforms(true)
 		, bRecordMorphTargets(true)
 		, bRecordAttributeCurves(true)
 		, bRecordMaterialCurves(true)
-		, bTransactRecording(true) 
+		, bSkipCurvesWithZeroValue(true)
+		, bRemoveExcludedCurves(false)
+		, bTransactRecording(true)
 	{}
 	
 	/** Whether to record animation in world space, defaults to true */
@@ -76,6 +79,11 @@ struct FAnimationRecordingSettings
 	/** Whether to check DeltaTime at recording for pauses, turned off for TakeRecorder*/
 	bool bCheckDeltaTimeAtBeginning;
 
+	/** Whether or not to set retarget source asset */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	bool bSetRetargetSourceAsset;
+
+
 	/** Whether or not to record transforms */
 	UPROPERTY(EditAnywhere, Category = "Settings")
 	bool bRecordTransforms;
@@ -91,6 +99,14 @@ struct FAnimationRecordingSettings
 	/** Whether or not to record material curves */
 	UPROPERTY(EditAnywhere, Category = "Settings")
 	bool bRecordMaterialCurves;
+
+	/** If enabled, we will skip any curves that have only zero values */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	bool bSkipCurvesWithZeroValue;
+
+	/** If enabled, curves in ExcludeAnimationNames that already exist in the target sequence will be removed at the start of recording */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	bool bRemoveExcludedCurves;
 
 	/** Whether or not to transact recording changes */
 	UPROPERTY(EditAnywhere, Category = "Settings")

@@ -6,9 +6,11 @@
 #include "Algo/Transform.h"
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
+#include "Logging/StructuredLog.h"
 #include "Misc/Guid.h"
 #include "MetasoundFrontendDocument.h"
 #include "MetasoundFrontendDocumentBuilder.h"
+#include "MetasoundFrontendDocumentVersioning.h"
 #include "MetasoundTrace.h"
 
 namespace Metasound::Frontend
@@ -48,7 +50,7 @@ namespace Metasound::Frontend
 			}
 			else
 			{
-				UE_LOG(LogMetaSound, Error, TEXT("Failed to find graph to cook for target page %s on MetaSound %s"), *TargetPage.ToString(), *InBuilder.GetDebugName());
+				UE_LOGF(LogMetaSound, Error, "Failed to find graph to cook for target page %ls on MetaSound %ls", *TargetPage.ToString(), *InBuilder.GetDebugName());
 			}
 		}
 
@@ -60,7 +62,7 @@ namespace Metasound::Frontend
 			bool bDidRemove = InBuilder.RemoveGraphPage(PageIDToRemove);
 			if (bDidRemove)
 			{
-				UE_LOG(LogMetaSound, Display, TEXT("%s: Removed Graph w/PageID '%s'"),
+				UE_LOGF(LogMetaSound, Display, "%ls: Removed Graph w/PageID '%ls'",
 					*InBuilder.GetDebugName(),
 					*PageIDToRemove.ToString());
 				bModified = true;
@@ -70,15 +72,15 @@ namespace Metasound::Frontend
 		// Log results and perform sanity checking
 		const int32 NumRemainingGraphs = Document.RootGraph.GetConstGraphPages().Num();
 
-		checkf(NumRemainingGraphs > 0,
-			TEXT("Document in MetaSound asset '%s' had all default values "
+		UE_CLOGFMT(NumRemainingGraphs <= 0, LogMetaSound, Warning,
+			"Document in MetaSound asset '{AssetPath}' had all default values "
 				"cooked away leaving it in an invalid state. "
-				"Graph must always have at least one implementation."),
-			*InBuilder.GetDebugName());
+				"Graph must always have at least one implementation.",
+			InBuilder.GetDebugName());
 
 		if (NumInitGraphs > NumRemainingGraphs)
 		{
-			UE_LOG(LogMetaSound, Display, TEXT("Cook removed %i graph page(s) from '%s'"), NumInitGraphs - NumRemainingGraphs, *InBuilder.GetDebugName());
+			UE_LOGF(LogMetaSound, Display, "Cook removed %i graph page(s) from '%ls'", NumInitGraphs - NumRemainingGraphs, *InBuilder.GetDebugName());
 		}
 
 		return bModified;
@@ -107,20 +109,19 @@ namespace Metasound::Frontend
 				}
 				else
 				{
-					UE_LOG(LogMetaSound, Error, TEXT("Failed to find class input default to cook for target page %s on MetaSound %s class input %s"), *TargetPage.ToString(), *InBuilder.GetDebugName(), *GraphInput.Name.ToString());
+					UE_LOGF(LogMetaSound, Error, "Failed to find class input default to cook for target page %ls on MetaSound %ls class input %ls", *TargetPage.ToString(), *InBuilder.GetDebugName(), *GraphInput.Name.ToString());
 				}
 			}
 
 			const int32 NumInitDefaults = GraphInput.GetDefaults().Num();
 
-			// Remove unused graphs
+			// Remove unused inputs
 			for (const FGuid& PageIDToRemove : PageIDsToRemove)
 			{
-				constexpr bool bClearInheritsDefault = false;
-				const bool bDidRemove = InBuilder.RemoveGraphInputDefault(GraphInput.Name, PageIDToRemove, bClearInheritsDefault);
+				const bool bDidRemove = InBuilder.StripGraphInputDefault(GraphInput.Name, PageIDToRemove);
 				if (bDidRemove)
 				{
-					UE_LOG(LogMetaSound, Display, TEXT("%s: Removed Graph Input %s w/PageID '%s'"),
+					UE_LOGF(LogMetaSound, Display, "%ls: Removed Graph Input %ls w/PageID '%ls'",
 						*InBuilder.GetDebugName(),
 						*GraphInput.Name.ToString(),
 						*PageIDToRemove.ToString());
@@ -131,16 +132,16 @@ namespace Metasound::Frontend
 			// Log results and perform sanity checking
 			const int32 NumRemainingDefaults = GraphInput.GetDefaults().Num();
 
-			checkf(NumRemainingDefaults > 0,
-				TEXT("Document in MetaSound asset '%s' had all default input values "
-					"cooked away for input %s leaving it in an invalid state. "
-					"Graph must always have at least one implementation."),
-				*InBuilder.GetDebugName(), 
-				*GraphInput.Name.ToString());
+			UE_CLOGFMT(NumRemainingDefaults <= 0, LogMetaSound, Warning,
+				"Document in MetaSound asset '{AssetPath}' had all default input values "
+					"cooked away for input {InputName} leaving it in an invalid state. "
+					"Graph must always have at least one implementation.",
+				InBuilder.GetDebugName(), 
+				GraphInput.Name);
 
 			if (NumInitDefaults > NumRemainingDefaults)
 			{
-				UE_LOG(LogMetaSound, Display, TEXT("Cook removed %i input default page(s) from input %s on '%s'"), NumInitDefaults - NumRemainingDefaults, *GraphInput.Name.ToString(), *InBuilder.GetDebugName());
+				UE_LOGF(LogMetaSound, Display, "Cook removed %i input default page(s) from input %ls on '%ls'", NumInitDefaults - NumRemainingDefaults, *GraphInput.Name.ToString(), *InBuilder.GetDebugName());
 			}
 
 		}
@@ -153,9 +154,15 @@ namespace Metasound::Frontend
 		METASOUND_LLM_SCOPE;
 		METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE(Metasound::Frontend::StripUnusedPages);
 
+		checkf(InBuilder.GetConstDocumentChecked().Metadata.Version.Number == FVersioningManager::GetMaxDocumentVersion(),
+			TEXT("Document must be versioned prior to stripping pages. Expected %s, found %s on asset %s"), 
+			*FVersioningManager::GetMaxDocumentVersion().ToString(),
+			*InBuilder.GetConstDocumentChecked().Metadata.Version.Number.ToString(), 
+			*InBuilder.GetDebugName());
+
 		if (InTargetPages.Num() < 1)
 		{
-			UE_LOG(LogMetaSound, Error, TEXT("Must have at least one target page to strip unused pages in asset %s"), *InBuilder.GetDebugName());
+			UE_LOGF(LogMetaSound, Error, "Must have at least one target page to strip unused pages in asset %ls", *InBuilder.GetDebugName());
 			return false; // Not modified
 		}
 

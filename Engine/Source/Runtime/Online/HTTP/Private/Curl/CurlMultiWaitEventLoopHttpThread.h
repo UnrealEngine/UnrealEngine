@@ -68,7 +68,7 @@ private:
 	UE::EventLoop::IEventLoop& EventLoop;
 	FParams Params;
 	int32 EmptySequentialWaitCount;
-	FEventLoopNotifier EventLoopNotifier;
+	UE::EventLoop::FEventLoopNotifier EventLoopNotifier;
 };
 
 class FCurlMultiWaitEventLoopHttpThread

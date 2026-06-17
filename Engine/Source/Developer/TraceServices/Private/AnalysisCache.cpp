@@ -30,7 +30,7 @@ FAnalysisCache::FFileContents::FFileContents(const TCHAR* FilePath)
 
 	if (FParse::Param(FCommandLine::Get(), TEXT("disableanalysiscache")))
 	{
-		UE_LOG(LogAnalysisCache, Display, TEXT("Putting cache in transient mode."));
+		UE_LOGF(LogAnalysisCache, Display, "Putting cache in transient mode.");
 		bTransientMode = true;
 		return;
 	}
@@ -45,7 +45,7 @@ FAnalysisCache::FFileContents::FFileContents(const TCHAR* FilePath)
 		{
 			if (const bool Result = Load(); !Result)
 			{
-				UE_LOG(LogAnalysisCache, Error, TEXT("Failed to open cache file table of contents."));
+				UE_LOGF(LogAnalysisCache, Error, "Failed to open cache file table of contents.");
 				bTransientMode = true;
 				//todo: Recover by deleting file?
 			}
@@ -55,14 +55,14 @@ FAnalysisCache::FFileContents::FFileContents(const TCHAR* FilePath)
 			uint32 MinimalExpectedSizePerVersion[] = {0, ReservedSizeV1, ReservedSizeV2};
 			if (Version < UE_ARRAY_COUNT(MinimalExpectedSizePerVersion) && FileSize > MinimalExpectedSizePerVersion[Version] && Blocks.IsEmpty())
 			{
-				UE_LOG(LogAnalysisCache, Error, TEXT("Cache file has written several blocks but table of contents contains no blocks. This is likely caused by abnormal program termination. Please delete \"%s\". Putting cache in transient mode."), *CacheFilePath);
+				UE_LOGF(LogAnalysisCache, Error, "Cache file has written several blocks but table of contents contains no blocks. This is likely caused by abnormal program termination. Please delete \"%ls\". Putting cache in transient mode.", *CacheFilePath);
 				IndexEntries.Empty();
 				bTransientMode = true;
 				return;
 			}
 
-			UE_LOG(LogAnalysisCache, VeryVerbose, TEXT("Cache contains %d blocks:"), Blocks.Num());
-			UE_LOG(LogAnalysisCache, VeryVerbose, TEXT("   %10s   %10s   %13s   %13s   %13s"), TEXT("Cache index"), TEXT("Block index"), TEXT("Offset"), TEXT("Uncompressed"), TEXT("Compressed"));
+			UE_LOGF(LogAnalysisCache, VeryVerbose, "Cache contains %d blocks:", Blocks.Num());
+			UE_LOGF(LogAnalysisCache, VeryVerbose, "   %10ls   %10ls   %13ls   %13ls   %13ls", TEXT("Cache index"), TEXT("Block index"), TEXT("Offset"), TEXT("Uncompressed"), TEXT("Compressed"));
 
 			for (const FFileContents::FBlockEntry& Block : Blocks)
 			{
@@ -74,8 +74,8 @@ FAnalysisCache::FFileContents::FFileContents(const TCHAR* FilePath)
 		else
 		{
 			// Unable to open for read. Most likely this is because another instance is using the file
-			UE_LOG(LogAnalysisCache, Warning,
-			       TEXT("Unable to read the cache file %s, possibly already open in another session. Putting cache in transient mode."),
+			UE_LOGF(LogAnalysisCache, Warning,
+			       "Unable to read the cache file %ls, possibly already open in another session. Putting cache in transient mode.",
 			       *CacheFilePath);
 			bTransientMode = true;
 		}
@@ -96,7 +96,7 @@ FAnalysisCache::FFileContents::~FFileContents()
 	{
 		if (const bool Result = Save(); !Result )
 		{
-			UE_LOG(LogAnalysisCache, Error, TEXT("Failed to update cache files table of contents."));
+			UE_LOGF(LogAnalysisCache, Error, "Failed to update cache files table of contents.");
 		}
 	}
 }
@@ -244,11 +244,11 @@ bool FAnalysisCache::FFileContents::Load()
 	Version = ReadHeader(File);
 	if (Version > CurrentVersion)
 	{
-		UE_LOG(LogAnalysisCache, Warning, TEXT("Cache file of unknown version (%u), cannot load."), Version);
+		UE_LOGF(LogAnalysisCache, Warning, "Cache file of unknown version (%u), cannot load.", Version);
 		return false;
 	}
 
-	UE_LOG(LogAnalysisCache, Display, TEXT("Loading cache file (version %u)."), Version);
+	UE_LOGF(LogAnalysisCache, Display, "Loading cache file (version %u).", Version);
 
 	switch(Version)
 	{
@@ -433,7 +433,7 @@ uint64 FAnalysisCache::FFileContents::LoadBlock(FMutableMemoryView Block, BlockK
 	const int32 EntryIndex = Algo::BinarySearchBy(Blocks, BlockKey, [&](const FBlockEntry& InEntry) { return InEntry.BlockKey; });
 	if (EntryIndex == INDEX_NONE)
 	{
-		UE_LOG(LogAnalysisCache, Error, TEXT("Trying to load unknown block 0x%x."), BlockKey);
+		UE_LOGF(LogAnalysisCache, Error, "Trying to load unknown block 0x%x.", BlockKey);
 		return 0;
 	}
 
@@ -476,8 +476,8 @@ IFileHandle* FAnalysisCache::FFileContents::GetFileHandleForWrite()
 	if (!CacheFileWrite.IsValid())
 	{
 		// Unable to open for write. Most likely this is because another instance is using the file
-		UE_LOG(LogAnalysisCache, Warning,
-			   TEXT("Unable to write to the cache file %s, possibly already open in another session. Putting cache in transient mode."),
+		UE_LOGF(LogAnalysisCache, Warning,
+			   "Unable to write to the cache file %ls, possibly already open in another session. Putting cache in transient mode.",
 			   *CacheFilePath);
 		bTransientMode = true;
 		return nullptr;
@@ -511,8 +511,8 @@ IFileHandle* FAnalysisCache::FFileContents::GetFileHandleForRead()
 	if (!CacheFile.IsValid())
 	{
 		// Unable to open for read. Most likely this is because another instance is using the file
-		UE_LOG(LogAnalysisCache, Warning,
-			   TEXT("Unable to read the cache file %s, possibly already open in another session. Putting cache in transient mode."),
+		UE_LOGF(LogAnalysisCache, Warning,
+			   "Unable to read the cache file %ls, possibly already open in another session. Putting cache in transient mode.",
 			   *CacheFilePath);
 		bTransientMode = true;
 		return nullptr;
@@ -549,7 +549,7 @@ FAnalysisCache::~FAnalysisCache()
 	// Delete file contents wrapper
 	Contents.Reset();
 	
-	UE_LOG(LogAnalysisCache, Display, TEXT("Closing analysis cache, %0.2f MiB read, %0.2f MiB written."),
+	UE_LOGF(LogAnalysisCache, Display, "Closing analysis cache, %0.2f MiB read, %0.2f MiB written.",
 	       double(Stats.BytesRead) / (1024.0 * 1024.0), double(Stats.BytesWritten) / (1024.0 * 1024.0));
 }
 
@@ -601,7 +601,7 @@ FSharedBuffer FAnalysisCache::GetBlocks(FCacheId CacheId, uint32 BlockIndexStart
 	const uint32 ExistingBlockCount = IndexBlockCount.FindOrAdd(CacheId);
 	if (BlockIndexStart >= ExistingBlockCount || (BlockIndexStart + BlockCount) > ExistingBlockCount)
 	{
-		UE_LOG(LogAnalysisCache, Error, TEXT("Block range %u to %u is invalid for cache id %u."), BlockIndexStart,
+		UE_LOGF(LogAnalysisCache, Error, "Block range %u to %u is invalid for cache id %u.", BlockIndexStart,
 		       BlockIndexStart + BlockCount, CacheId);
 		return FSharedBuffer();
 	}

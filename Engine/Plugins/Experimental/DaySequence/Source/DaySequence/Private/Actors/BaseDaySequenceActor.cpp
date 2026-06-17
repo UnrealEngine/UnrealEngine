@@ -28,8 +28,11 @@ ABaseDaySequenceActor::ABaseDaySequenceActor(const FObjectInitializer& Init)
 	SunComponent->SetupAttachment(SunRootComponent);
 	
 	ExponentialHeightFogComponent = CreateOptionalDefaultSubobject<UExponentialHeightFogComponent>(TEXT("ExponentialHeightFog"));
-	ExponentialHeightFogComponent->SetupAttachment(RootComponent);
-	ExponentialHeightFogComponent->bEnableVolumetricFog = true;
+	if(ExponentialHeightFogComponent)
+	{
+		ExponentialHeightFogComponent->SetupAttachment(RootComponent);
+		ExponentialHeightFogComponent->bEnableVolumetricFog = true;
+	}
 
 	SkyAtmosphereComponent = CreateDefaultSubobject<USkyAtmosphereComponent>(TEXT("SkyAtmosphere"));
 	SkyAtmosphereComponent->SetupAttachment(RootComponent);
@@ -40,15 +43,21 @@ ABaseDaySequenceActor::ABaseDaySequenceActor(const FObjectInitializer& Init)
 	SkyLightComponent->bLowerHemisphereIsBlack = false;
 
 	VolumetricCloudComponent = CreateOptionalDefaultSubobject<UVolumetricCloudComponent>(TEXT("VolumetricCloud"));
-    VolumetricCloudComponent->SetupAttachment(RootComponent);
+	if(VolumetricCloudComponent)
+	{
+    	VolumetricCloudComponent->SetupAttachment(RootComponent);
+	}
 
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> SkySphereDefaultMesh(TEXT("/Engine/EngineSky/SM_SkySphere.SM_SkySphere"));
 	static ConstructorHelpers::FObjectFinder<UMaterialInterface> SkySphereDefaultMaterial(TEXT("/Engine/EngineSky/M_SimpleSkyDome.M_SimpleSkyDome"));
 	SkySphereComponent = CreateOptionalDefaultSubobject<UStaticMeshComponent>(TEXT("SkySphere"));
-	SkySphereComponent->SetupAttachment(RootComponent);
-	SkySphereComponent->SetStaticMesh(SkySphereDefaultMesh.Object);
-	SkySphereComponent->SetMaterial(0, SkySphereDefaultMaterial.Object.Get());
-	SkySphereComponent->SetRelativeScale3D(FVector(400.f));
+	if(SkySphereComponent)
+	{
+		SkySphereComponent->SetupAttachment(RootComponent);
+		SkySphereComponent->SetStaticMesh(SkySphereDefaultMesh.Object);
+		SkySphereComponent->SetMaterial(0, SkySphereDefaultMaterial.Object.Get());
+		SkySphereComponent->SetRelativeScale3D(FVector(400.f));
+	}
 }
 
 void ABaseDaySequenceActor::BeginPlay()

@@ -46,7 +46,7 @@ float DiagonalStripesPattern(float2 ScreenPos, float Thickness)
     return step(0.5f, V);
 }
 
-float4 MainPS(noperspective float4 UVAndScreenPos : TEXCOORD0, float4 SvPosition : SV_POSITION) : SV_Target0
+float4 MainPS(noperspective float4 UVAndScreenPos : TEXCOORD0, FStereoVSOutput Stereo, float4 SvPosition : SV_POSITION) : SV_Target0
 {
 	float2 UV = UVAndScreenPos.xy;
 	float2 ViewportUV = (int2(SvPosition.xy) - Output_ViewportMin) * Output_ViewportSizeInverse;

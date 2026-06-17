@@ -65,7 +65,7 @@ public:
 	 */
 	void Construct(const FArguments& InArgs);
 
-	virtual ~STimelineCustomTransportControl() {}
+	virtual ~STimelineCustomTransportControl() = default;
 
 	using SWidget::Tick;
 

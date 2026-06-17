@@ -175,7 +175,7 @@ FEvolution::FEvolution(const FCollectionPropertyConstFacade& Properties)
 	Particles.AddArray(&ParticleDampings);
 }
 
-void FEvolution::Reset()
+void FEvolution::Reset(bool bResetGlobalRules)
 {
 	CollisionParticles.Resize(0);
 	Particles.Resize(0);
@@ -185,8 +185,11 @@ void FEvolution::Reset()
 
 	Groups.Reset();
 
-	KinematicUpdate.Reset();
-	CollisionKinematicUpdate.Reset();
+	if (bResetGlobalRules)
+	{
+		KinematicUpdate.Reset();
+		CollisionKinematicUpdate.Reset();
+	}
 }
 
 TArray<uint32> FEvolution::GetActiveGroupsArray() const

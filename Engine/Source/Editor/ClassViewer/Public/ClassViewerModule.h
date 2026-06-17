@@ -18,7 +18,7 @@ class IPropertyHandle;
 class SWidget;
 class UClass;
 
-DEFINE_LOG_CATEGORY_STATIC(LogEditorClassViewer, Log, All);
+CLASSVIEWER_API DECLARE_LOG_CATEGORY_EXTERN(LogEditorClassViewer, Log, All);
 
 /** Delegate used with the Class Viewer in 'class picking' mode.  You'll bind a delegate when the
     class viewer widget is created, which will be fired off when a class is selected in the list */
@@ -80,15 +80,10 @@ struct FClassViewerSortElementInfo
  * Settings for the Class Viewer set by the programmer before spawning an instance of the widget.  This
  * is used to modify the class viewer's behavior in various ways, such as filtering in or out specific classes.
  */
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 class FClassViewerInitializationOptions
 {
 
 public:
-	/** [Deprecated] The filter to use on classes in this instance. */
-	UE_DEPRECATED(5.0, "Please add to the ClassFilters array member instead.")
-	TSharedPtr<IClassViewerFilter> ClassFilter;
-
 	/** The filter(s) to use on classes in this instance. */
 	TArray<TSharedRef<IClassViewerFilter>> ClassFilters;
 
@@ -185,7 +180,6 @@ public:
 	{
 	}
 };
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 /**
  * Class Viewer module

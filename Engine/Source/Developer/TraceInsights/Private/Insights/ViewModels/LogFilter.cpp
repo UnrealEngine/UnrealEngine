@@ -277,11 +277,11 @@ void FLogFilteringAsyncTask::DoWork()
 #if !WITH_EDITOR
 	if (Filter.IsFilterSetByText())
 	{
-		UE_LOG(TraceInsights, Log, TEXT("[LogView] FLogFilteringAsyncTask::DoWork [%d to %d] by Text (\"%s\")"), StartIndex, EndIndex, *Filter.GetFilterText().ToString());
+		UE_LOGF(TraceInsights, Log, "[LogView] FLogFilteringAsyncTask::DoWork [%d to %d] by Text (\"%ls\")", StartIndex, EndIndex, *Filter.GetFilterText().ToString());
 	}
 	else
 	{
-		UE_LOG(TraceInsights, Log, TEXT("[LogView] FLogFilteringAsyncTask::DoWork [%d to %d]"), StartIndex, EndIndex);
+		UE_LOGF(TraceInsights, Log, "[LogView] FLogFilteringAsyncTask::DoWork [%d to %d]", StartIndex, EndIndex);
 	}
 #endif // !WITH_EDITOR
 
@@ -301,13 +301,13 @@ void FLogFilteringAsyncTask::DoWork()
 	{
 		FilteredMessages.Reset();
 #if !WITH_EDITOR
-		UE_LOG(TraceInsights, Log, TEXT("[LogView] FLogFilteringAsyncTask::DoWork CANCELED"));
+		UE_LOGF(TraceInsights, Log, "[LogView] FLogFilteringAsyncTask::DoWork CANCELED");
 #endif // !WITH_EDITOR
 	}
 	else
 	{
 #if !WITH_EDITOR
-		UE_LOG(TraceInsights, Log, TEXT("[LogView] FLogFilteringAsyncTask::DoWork DONE (%d filtered messages)"), FilteredMessages.Num());
+		UE_LOGF(TraceInsights, Log, "[LogView] FLogFilteringAsyncTask::DoWork DONE (%d filtered messages)", FilteredMessages.Num());
 #endif // !WITH_EDITOR
 	}
 }

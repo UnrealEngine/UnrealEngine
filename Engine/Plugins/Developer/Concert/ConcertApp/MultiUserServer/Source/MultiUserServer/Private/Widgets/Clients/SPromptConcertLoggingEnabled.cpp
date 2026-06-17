@@ -16,7 +16,7 @@ void SPromptConcertLoggingEnabled::Construct(const FArguments& InArgs)
 	[
 		SNew(SBorder)
 		.BorderImage(FAppStyle::Get().GetBrush("ToolPanel.GroupBorder"))
-		.BorderBackgroundColor(FSlateColor(FLinearColor(0.6, 0.6, 0.6, 0.8f)))
+		.BorderBackgroundColor(FSlateColor(FLinearColor(0.6f, 0.6f, 0.6f, 0.8f)))
 		.Padding(0)
 		[
 			SNew(SBox)

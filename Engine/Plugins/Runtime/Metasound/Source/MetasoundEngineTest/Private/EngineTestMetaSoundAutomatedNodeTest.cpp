@@ -30,8 +30,8 @@
 
 #if WITH_EDITORONLY_DATA
 
-namespace Metasound::EngineTest{
-
+namespace Metasound::EngineTest
+{
 	// Return audio mixer device if one is available
 	Audio::FMixerDevice* GetAudioMixerDevice()
 	{
@@ -252,7 +252,7 @@ namespace Metasound::EngineTest{
 			if (nullptr == Value)	
 			{
 				// Data references should never be null
-				UE_LOG(LogMetaSound, Error, TEXT("Failed to get data type value of type %s"), *GetMetasoundDataTypeString<DataType>());
+				UE_LOGF(LogMetaSound, Error, "Failed to get data type value of type %ls", *GetMetasoundDataTypeString<DataType>());
 			}
 			return Value;
 		}
@@ -339,7 +339,7 @@ namespace Metasound::EngineTest{
 		{
 			if (!AnalyzableOutput.IsDataReferenceValid())
 			{
-				UE_LOG(LogMetaSound, Warning, TEXT("Invalid output encountered %s %s"), *AnalyzableOutput.VertexName.ToString(), *AnalyzableOutput.DataReferenceToString());
+				UE_LOGF(LogMetaSound, Warning, "Invalid output encountered %ls %ls", *AnalyzableOutput.VertexName.ToString(), *AnalyzableOutput.DataReferenceToString());
 				bAllAreValid = false;
 			}
 		}
@@ -361,7 +361,7 @@ namespace Metasound::EngineTest{
 		{
 			if (!AnalyzableOutput.IsDataReferenceEqualToCapturedValue())
 			{
-				UE_LOG(LogMetaSound, Warning, TEXT("Unequal output encountered %s found: %s expected: %s"), *AnalyzableOutput.VertexName.ToString(), *AnalyzableOutput.DataReferenceToString(), *AnalyzableOutput.CapturedValueToString());
+				UE_LOGF(LogMetaSound, Warning, "Unequal output encountered %ls found: %ls expected: %ls", *AnalyzableOutput.VertexName.ToString(), *AnalyzableOutput.DataReferenceToString(), *AnalyzableOutput.CapturedValueToString());
 				bAllAreEqual = false;
 			}
 		}
@@ -505,7 +505,7 @@ namespace Metasound::EngineTest{
 			else
 			{
 				// Data references should never be null
-				UE_LOG(LogMetaSound, Error, TEXT("Failed to get data type value of type %s"), *GetMetasoundDataTypeString<DataType>());
+				UE_LOGF(LogMetaSound, Error, "Failed to get data type value of type %ls", *GetMetasoundDataTypeString<DataType>());
 				return TEXT("");
 			}
 		}
@@ -524,7 +524,7 @@ namespace Metasound::EngineTest{
 			else
 			{
 				// Data references should never be null
-				UE_LOG(LogMetaSound, Error, TEXT("Failed to get data type value of type %s"), *GetMetasoundDataTypeString<DataType>());
+				UE_LOGF(LogMetaSound, Error, "Failed to get data type value of type %ls", *GetMetasoundDataTypeString<DataType>());
 				return FAnyDataReference{TDataValueReference<int32>::CreateNew()}; // we are going to crash soon.
 			}
 		}
@@ -602,7 +602,7 @@ namespace Metasound::EngineTest{
 				MutableInput.DataReferenceMutator->SetValue(*Value, MutableInput.DataReference);
 			}
 		}
-		UE_LOG(LogMetaSound, Verbose, TEXT("Setting operator input values:%s%s"), LINE_TERMINATOR, *FString::Join(GetInputValueStrings(), LINE_TERMINATOR));
+		UE_LOGF(LogMetaSound, Verbose, "Setting operator input values:%ls%ls", LINE_TERMINATOR, *FString::Join(GetInputValueStrings(), LINE_TERMINATOR));
 	}
 
 	void FInputVertexDataTestController::SetMutableInputsToMin()
@@ -611,7 +611,7 @@ namespace Metasound::EngineTest{
 		{
 			MutableInput.DataReferenceMutator->SetMin(Settings, MutableInput.DataReference);
 		}
-		UE_LOG(LogMetaSound, Verbose, TEXT("Setting operator input values:%s%s"), LINE_TERMINATOR, *FString::Join(GetInputValueStrings(), LINE_TERMINATOR));
+		UE_LOGF(LogMetaSound, Verbose, "Setting operator input values:%ls%ls", LINE_TERMINATOR, *FString::Join(GetInputValueStrings(), LINE_TERMINATOR));
 	}
 
 	void FInputVertexDataTestController::SetMutableInputsToMax()
@@ -620,7 +620,7 @@ namespace Metasound::EngineTest{
 		{
 			MutableInput.DataReferenceMutator->SetMax(Settings, MutableInput.DataReference);
 		}
-		UE_LOG(LogMetaSound, Verbose, TEXT("Setting operator input values:%s%s"), LINE_TERMINATOR, *FString::Join(GetInputValueStrings(), LINE_TERMINATOR));
+		UE_LOGF(LogMetaSound, Verbose, "Setting operator input values:%ls%ls", LINE_TERMINATOR, *FString::Join(GetInputValueStrings(), LINE_TERMINATOR));
 	}
 
 	void FInputVertexDataTestController::SetMutableInputsToDefault()
@@ -629,7 +629,7 @@ namespace Metasound::EngineTest{
 		{
 			MutableInput.DataReferenceMutator->SetDefault(Settings, MutableInput.DataReference);
 		}
-		UE_LOG(LogMetaSound, Verbose, TEXT("Setting operator input values:%s%s"), LINE_TERMINATOR, *FString::Join(GetInputValueStrings(), LINE_TERMINATOR));
+		UE_LOGF(LogMetaSound, Verbose, "Setting operator input values:%ls%ls", LINE_TERMINATOR, *FString::Join(GetInputValueStrings(), LINE_TERMINATOR));
 	}
 
 	void FInputVertexDataTestController::SetMutableInputsToRandom()
@@ -638,7 +638,7 @@ namespace Metasound::EngineTest{
 		{
 			MutableInput.DataReferenceMutator->SetRandom(Settings, MutableInput.DataReference);
 		}
-		UE_LOG(LogMetaSound, Verbose, TEXT("Setting operator input values:%s%s"), LINE_TERMINATOR, *FString::Join(GetInputValueStrings(), LINE_TERMINATOR));
+		UE_LOGF(LogMetaSound, Verbose, "Setting operator input values:%ls%ls", LINE_TERMINATOR, *FString::Join(GetInputValueStrings(), LINE_TERMINATOR));
 	}
 
 	TArray<FString> FInputVertexDataTestController::GetInputValueStrings() const
@@ -671,7 +671,7 @@ namespace Metasound::EngineTest{
 		FMetasoundFrontendClass NodeClass;
 		if (!NodeRegistry->FindFrontendClassFromRegistered(InNodeRegistryKey, NodeClass))
 		{
-			UE_LOG(LogMetaSound, Error, TEXT("Failed to find registered class with registry key %s"), *InNodeRegistryKey.ToString());
+			UE_LOGF(LogMetaSound, Error, "Failed to find registered class with registry key %ls", *InNodeRegistryKey.ToString());
 			return MoveTemp(Node);
 		}
 
@@ -751,67 +751,67 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	void GetAllRegisteredNodes(TArray<FString>& OutBeautifiedNames, TArray <FString>& OutTestCommands, bool bInIncludeDeprecatedNodes)
 	{
-		using namespace Metasound;
+		using namespace Frontend;
 
 		// Get all the classes that have been registered
-		Frontend::ISearchEngine& NodeSearchEngine = Frontend::ISearchEngine::Get();
-		TArray<FMetasoundFrontendClass> AllClasses = NodeSearchEngine.FindAllClasses(true /* IncludeAllVersions */);
+		constexpr bool bIncludeUnloadedAssets = false;
+		ISearchEngine& NodeSearchEngine = ISearchEngine::Get();
+		TArray<FMetaSoundClassInfo> AllClasses = NodeSearchEngine.FindAllClasses(ISearchEngine::EResultVersion::All, bIncludeUnloadedAssets);
 
-		for (const FMetasoundFrontendClass& NodeClass : AllClasses)
+		for (const FMetaSoundClassInfo& NodeClass : AllClasses)
 		{
 			// Exclude template classes because they cannot be created directly from the node registry
-			if (NodeClass.Metadata.GetType() == EMetasoundFrontendClassType::Template)
+			if (NodeClass.ClassType == EMetasoundFrontendClassType::Template)
 			{
 				continue;
 			}
-			else if (!bInIncludeDeprecatedNodes && EnumHasAnyFlags(NodeClass.Metadata.GetAccessFlags(), EMetasoundFrontendClassAccessFlags::Deprecated))
+			else if (!bInIncludeDeprecatedNodes && EnumHasAnyFlags(NodeClass.AccessFlags, EMetasoundFrontendClassAccessFlags::Deprecated))
 			{
 				// Optionally skip deprecated classes. 
 				continue;
 			}
 
-			OutBeautifiedNames.Add(FString::Printf(TEXT("%s %s"), *NodeClass.Metadata.GetClassName().ToString(), *NodeClass.Metadata.GetVersion().ToString()));
+			OutBeautifiedNames.Add(FString::Printf(TEXT("%s %s"), *NodeClass.ClassName.ToString(), *NodeClass.Version.ToString()));
 
 			// Test commands are node registry keys
-			Frontend::FNodeRegistryKey NodeRegistryKey(NodeClass.Metadata);
-			OutTestCommands.Add(NodeRegistryKey.ToString());
+			OutTestCommands.Add(NodeClass.ToRegistryKey().ToString());
 		}
 	}
 
 	void GetAllRegisteredNativeNodes(TArray<FString>& OutBeautifiedNames, TArray <FString>& OutTestCommands, bool bInIncludeDeprecatedNodes)
 	{
-		using namespace Metasound;
+		using namespace Frontend;
 
 		// Get all the classes that have been registered
-		Frontend::ISearchEngine& NodeSearchEngine = Frontend::ISearchEngine::Get();
-		TArray<FMetasoundFrontendClass> AllClasses = NodeSearchEngine.FindAllClasses(true /* IncludeAllVersions */);
+		constexpr bool bIncludeUnloadedAssets = false;
+		ISearchEngine& NodeSearchEngine = Frontend::ISearchEngine::Get();
+		TArray<FMetaSoundClassInfo> AllClasses = NodeSearchEngine.FindAllClasses(Frontend::ISearchEngine::EResultVersion::All, bIncludeUnloadedAssets);
 
 		FMetasoundFrontendRegistryContainer* NodeRegistry = FMetasoundFrontendRegistryContainer::Get();
 		check(nullptr != NodeRegistry);
 
-		Frontend::IMetaSoundAssetManager* AssetManager = Frontend::IMetaSoundAssetManager::Get();
-		for (const FMetasoundFrontendClass& NodeClass : AllClasses)
+		IMetaSoundAssetManager* AssetManager = IMetaSoundAssetManager::Get();
+		for (const FMetaSoundClassInfo& NodeClass : AllClasses)
 		{
 			// Exclude template classes because they cannot be created directly from the node registry
-			if (NodeClass.Metadata.GetType() == EMetasoundFrontendClassType::Template)
+			if (NodeClass.ClassType == EMetasoundFrontendClassType::Template)
 			{
 				continue;
 			}
-			else if (!bInIncludeDeprecatedNodes && EnumHasAnyFlags(NodeClass.Metadata.GetAccessFlags(), EMetasoundFrontendClassAccessFlags::Deprecated))
+			else if (!bInIncludeDeprecatedNodes && EnumHasAnyFlags(NodeClass.AccessFlags, EMetasoundFrontendClassAccessFlags::Deprecated))
 			{
 				// Optionally skip deprecated classes. 
 				continue;
 			}
 
-			Frontend::FNodeRegistryKey NodeRegistryKey(NodeClass.Metadata);
-
 			// Exclude asset-defined node classes
+			const FNodeRegistryKey NodeRegistryKey = NodeClass.ToRegistryKey();
 			if (AssetManager && AssetManager->ContainsKey(NodeRegistryKey))
 			{
 				continue;
 			}
 
-			OutBeautifiedNames.Add(FString::Printf(TEXT("%s %s"), *NodeClass.Metadata.GetClassName().ToString(), *NodeClass.Metadata.GetVersion().ToString()));
+			OutBeautifiedNames.Add(FString::Printf(TEXT("%s %s"), *NodeClass.ClassName.ToString(), *NodeClass.Version.ToString()));
 
 			// Test commands are node registry keys
 			OutTestCommands.Add(NodeRegistryKey.ToString());

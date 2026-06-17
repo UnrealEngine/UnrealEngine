@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MuT/AST.h"
-#include "MuT/ASTOpAddLOD.h"
 #include "MuT/ASTOpConditional.h"
 #include "MuT/ASTOpImageCompose.h"
 #include "MuT/ASTOpImageMipmap.h"
@@ -11,31 +10,32 @@
 #include "MuT/ASTOpImageResizeLike.h"
 #include "MuT/ASTOpImagePlainColor.h"
 #include "MuT/ASTOpImageDisplace.h"
-#include "MuT/ASTOpMeshMorph.h"
-#include "MuT/ASTOpInstanceAdd.h"
-#include "MuT/ASTOpLayoutFromMesh.h"
+#include "MuT/ASTOpMaterialModify.h"
 #include "MuT/ASTOpParameter.h"
 #include "MuT/ASTOpConstantColor.h"
 #include "MuT/CodeOptimiser.h"
 #include "MuT/Compiler.h"
 #include "MuT/CompilerPrivate.h"
 #include "MuT/DataPacker.h"
+#include "MuT/ASTOpLODNew.h"
+#include "MuT/ASTOpSkeletalMeshNew.h"
 #include "MuR/Image.h"
 #include "MuR/ImagePrivate.h"
 #include "MuR/MutableTrace.h"
 #include "MuR/Operations.h"
-#include "MuR/ParametersPrivate.h"
+#include "MuR/Parameters.h"
 #include "MuR/Ptr.h"
 #include "MuR/MutableRuntimeModule.h"
 
 #include "HAL/PlatformCrt.h"
-#include "HAL/PlatformMath.h"
 #include "Logging/LogCategory.h"
 #include "Logging/LogMacros.h"
 #include "Misc/AssertionMacros.h"
-#include "Trace/Detail/Channel.h"
 
 #include <array>
+
+#include "ASTOpSkeletalMeshMaterialModify.h"
+#include "ASTOpSkeletalMeshObjectConvert.h"
 
 
 namespace UE::Mutable::Private
@@ -150,7 +150,7 @@ namespace UE::Mutable::Private
                     case EOpType::CO_PARAMETER:
                     case EOpType::PR_PARAMETER:
 					case EOpType::IM_PARAMETER:
-					case EOpType::ME_PARAMETER:
+					case EOpType::SK_PARAMETER:
 					case EOpType::MA_PARAMETER:
 					{
 						const ASTOpParameter* Typed = static_cast<const ASTOpParameter*>(Op.get());
@@ -280,6 +280,8 @@ namespace UE::Mutable::Private
         // Only process children if there are runtime parameters in the subtree
         processChildren = HasRuntimeParamVisitor.HasAny(At);
 
+		// TODO IM_MULTICOMPOSE
+
         EOpType type = At->GetOpType();
         switch ( type )
         {
@@ -369,13 +371,13 @@ namespace UE::Mutable::Private
             // conditional down
             bool optimised = false;
 
-            if ( !HasRuntimeParamVisitor.HasAny( TypedOp->condition.child() ) )
+            if ( !HasRuntimeParamVisitor.HasAny( TypedOp->condition.child() ) ) 
             {
-                EOpType yesType = TypedOp->yes->GetOpType();
-                EOpType noType = TypedOp->no->GetOpType();
+                EOpType yesType = TypedOp->yes.child().get() ? TypedOp->yes->GetOpType() : EOpType::NONE;
+                EOpType noType = TypedOp->no.child().get() ? TypedOp->no->GetOpType() : EOpType::NONE;
 
-                bool yesHasAny = HasRuntimeParamVisitor.HasAny( TypedOp->yes.child() );
-                bool noHasAny = HasRuntimeParamVisitor.HasAny( TypedOp->no.child() );
+                bool yesHasAny = yesType != EOpType::NONE && HasRuntimeParamVisitor.HasAny( TypedOp->yes.child() );
+                bool noHasAny = noType != EOpType::NONE && HasRuntimeParamVisitor.HasAny( TypedOp->no.child() );
 
                 if ( !optimised && yesHasAny && noHasAny && yesType==noType)
                 {
@@ -438,7 +440,7 @@ namespace UE::Mutable::Private
                 {
                     switch (yesType)
                     {
-                        case EOpType::IM_LAYERCOLOUR:
+                        case EOpType::IM_LAYERCOLOR:
                         {
                             optimised = true;
 
@@ -486,17 +488,17 @@ namespace UE::Mutable::Private
 
 //							OP blackOp;
 //							blackOp.type = EOpType::CO_CONSTANT;
-//							blackOp.args.ColourConstant.value[0] = 0;
-//							blackOp.args.ColourConstant.value[1] = 0;
-//							blackOp.args.ColourConstant.value[2] = 0;
-//							blackOp.args.ColourConstant.value[3] = 1;
+//							blackOp.args.ColorConstant.value[0] = 0;
+//							blackOp.args.ColorConstant.value[1] = 0;
+//							blackOp.args.ColorConstant.value[2] = 0;
+//							blackOp.args.ColorConstant.value[3] = 1;
 
 //							OP plainOp;
-//							plainOp.type = EOpType::IM_PLAINCOLOUR;
-//							plainOp.args.ImagePlainColour.colour = program.AddOp( blackOp );
-//							plainOp.args.ImagePlainColour.format = L_UByte;
-//							plainOp.args.ImagePlainColour.size = ;
-//							plainOp.args.ImagePlainColour.LODs = ;
+//							plainOp.type = EOpType::IM_PLAINCOLOR;
+//							plainOp.args.ImagePlainColor.color = program.AddOp( blackOp );
+//							plainOp.args.ImagePlainColor.format = L_UByte;
+//							plainOp.args.ImagePlainColor.size = ;
+//							plainOp.args.ImagePlainColor.LODs = ;
 
 //							OP resizeOp;
 //							resizeOp.type = EOpType::IM_RESIZELIKE;
@@ -539,7 +541,7 @@ namespace UE::Mutable::Private
                 {
                     switch (noType)
                     {
-                        case EOpType::IM_LAYERCOLOUR:
+                        case EOpType::IM_LAYERCOLOR:
                         {
                             optimised = true;
 
@@ -721,7 +723,7 @@ namespace UE::Mutable::Private
 
 
 //                    // TODO: Other operations
-//                    case EOpType::IM_SOFTLIGHTCOLOUR:
+//                    case EOpType::IM_SOFTLIGHTCOLOR:
 //                    {
 //                        // Move the switch down the base
 //                        OP::ADDRESS baseAt = 0;
@@ -739,7 +741,7 @@ namespace UE::Mutable::Private
 //                            {
 //                                bsw.args.Switch.conditions[b] = it->first;
 //                                bsw.args.Switch.values[b] =
-//                                        program.m_code[it->second].args.ImageLayerColour.base;
+//                                        program.m_code[it->second].args.ImageLayerColor.base;
 //                                ++it;
 //                            }
 
@@ -763,7 +765,7 @@ namespace UE::Mutable::Private
 //                            {
 //                                bsw.args.Switch.conditions[b] = it->first;
 //                                bsw.args.Switch.values[b] =
-//                                        program.m_code[it->second].args.ImageLayerColour.mask;
+//                                        program.m_code[it->second].args.ImageLayerColor.mask;
 //                                ++it;
 //                            }
 
@@ -771,8 +773,8 @@ namespace UE::Mutable::Private
 //                            maskAt = program.AddOp( bsw );
 //                        }
 
-//                        // Move the switch down the colour
-//                        OP::ADDRESS colourAt = 0;
+//                        // Move the switch down the color
+//                        OP::ADDRESS colorAt = 0;
 //                        for ( map<uint16,OP::ADDRESS>::const_iterator it=chain.cases.begin();
 //                              it != chain.cases.end();
 //                              )
@@ -787,19 +789,19 @@ namespace UE::Mutable::Private
 //                            {
 //                                bsw.args.Switch.conditions[b] = it->first;
 //                                bsw.args.Switch.values[b] =
-//                                        program.m_code[it->second].args.ImageLayerColour.colour;
+//                                        program.m_code[it->second].args.ImageLayerColor.color;
 //                                ++it;
 //                            }
 
-//                            bsw.args.Switch.def = colourAt;
-//                            colourAt = program.AddOp( bsw );
+//                            bsw.args.Switch.def = colorAt;
+//                            colorAt = program.AddOp( bsw );
 //                        }
 
 //                        OP top;
 //                        top.type = branchType;
-//                        top.args.ImageLayerColour.base = baseAt;
-//                        top.args.ImageLayerColour.mask = maskAt;
-//                        top.args.ImageLayerColour.colour = colourAt;
+//                        top.args.ImageLayerColor.base = baseAt;
+//                        top.args.ImageLayerColor.mask = maskAt;
+//                        top.args.ImageLayerColor.color = colorAt;
 //                        At = program.AddOp( top );
 //                        optimised = true;
 //                        break;
@@ -851,7 +853,7 @@ namespace UE::Mutable::Private
                 {
                     switch ( blockType )
                     {
-                    case EOpType::IM_LAYERCOLOUR:
+                    case EOpType::IM_LAYERCOLOR:
                     {
                         optimised = true;
 
@@ -984,7 +986,7 @@ namespace UE::Mutable::Private
             {
                 switch ( blockType )
                 {
-                case EOpType::IM_LAYERCOLOUR:
+                case EOpType::IM_LAYERCOLOR:
                 {
                     optimised = true;
 
@@ -1147,7 +1149,7 @@ namespace UE::Mutable::Private
             {
                 switch ( baseType )
                 {
-                case EOpType::IM_LAYERCOLOUR:
+                case EOpType::IM_LAYERCOLOR:
                 {
                     optimised = true;
 
@@ -1283,30 +1285,30 @@ namespace UE::Mutable::Private
                 {
                     switch ( baseType )
                     {
-                    case EOpType::IM_BLENDCOLOUR:
-                    case EOpType::IM_SOFTLIGHTCOLOUR:
-                    case EOpType::IM_HARDLIGHTCOLOUR:
-                    case EOpType::IM_BURNCOLOUR:
-                    case EOpType::IM_SCREENCOLOUR:
-                    case EOpType::IM_OVERLAYCOLOUR:
-                    case EOpType::IM_DODGECOLOUR:
-                    case EOpType::IM_MULTIPLYCOLOUR:
+                    case EOpType::IM_BLENDCOLOR:
+                    case EOpType::IM_SOFTLIGHTCOLOR:
+                    case EOpType::IM_HARDLIGHTCOLOR:
+                    case EOpType::IM_BURNCOLOR:
+                    case EOpType::IM_SCREENCOLOR:
+                    case EOpType::IM_OVERLAYCOLOR:
+                    case EOpType::IM_DODGECOLOR:
+                    case EOpType::IM_MULTIPLYCOLOR:
                     {
                         if ( OptimisationOptions.m_optimiseOverlappedMasks )
                         {
                             OP::ADDRESS maskAt = op.args.ImageLayer.mask;
                             OP::ADDRESS baseMaskAt =
-                                    program.m_code[ op.args.ImageLayer.base ].args.ImageLayerColour.mask;
+                                    program.m_code[ op.args.ImageLayer.base ].args.ImageLayerColor.mask;
                             OP::ADDRESS blendedMaskAt =
-                                    program.m_code[ op.args.ImageLayer.blended ].args.ImageLayerColour.mask;
-                            OP::ADDRESS baseColourAt =
-                                    program.m_code[ op.args.ImageLayer.base ].args.ImageLayerColour.colour;
-                            OP::ADDRESS blendedColourAt =
-                                    program.m_code[ op.args.ImageLayer.blended ].args.ImageLayerColour.colour;
+                                    program.m_code[ op.args.ImageLayer.blended ].args.ImageLayerColor.mask;
+                            OP::ADDRESS baseColorAt =
+                                    program.m_code[ op.args.ImageLayer.base ].args.ImageLayerColor.color;
+                            OP::ADDRESS blendedColorAt =
+                                    program.m_code[ op.args.ImageLayer.blended ].args.ImageLayerColor.color;
 
                             // Check extra conditions on the masks
                             if ( maskAt && baseMaskAt && blendedMaskAt
-                                 && (baseColourAt==blendedColourAt)
+                                 && (baseColorAt==blendedColorAt)
                                  && !AreMasksOverlapping( program, baseMaskAt, blendedMaskAt )
                                  && !AreMasksOverlapping( program, baseMaskAt, maskAt ) )
                             {
@@ -1316,9 +1318,9 @@ namespace UE::Mutable::Private
                                 OP baseOp;
                                 baseOp.type = EOpType::IM_BLEND;
                                 baseOp.args.ImageLayer.base =
-                                        program.m_code[ op.args.ImageLayer.base ].args.ImageLayerColour.base;
+                                        program.m_code[ op.args.ImageLayer.base ].args.ImageLayerColor.base;
                                 baseOp.args.ImageLayer.blended =
-                                        program.m_code[ op.args.ImageLayer.blended ].args.ImageLayerColour.base;
+                                        program.m_code[ op.args.ImageLayer.blended ].args.ImageLayerColor.base;
                                 baseOp.args.ImageLayer.mask = maskAt;
 
                                 // TODO: Find out why these are not equivalent
@@ -1335,9 +1337,9 @@ namespace UE::Mutable::Private
 
                                 OP top;
                                 top.type = baseType;
-                                top.args.ImageLayerColour.base = program.AddOp( baseOp );
-                                top.args.ImageLayerColour.mask = program.AddOp( maskOp );
-                                top.args.ImageLayerColour.colour = baseColourAt;
+                                top.args.ImageLayerColor.base = program.AddOp( baseOp );
+                                top.args.ImageLayerColor.mask = program.AddOp( maskOp );
+                                top.args.ImageLayerColor.color = baseColorAt;
                                 At = program.AddOp( top );
                             }
                         }
@@ -1366,13 +1368,13 @@ namespace UE::Mutable::Private
 
             switch ( sourceOp->GetOpType() )
             {
-            case EOpType::IM_LAYERCOLOUR:
+            case EOpType::IM_LAYERCOLOR:
             {
                 const ASTOpImageLayerColor* typedSource = static_cast<const ASTOpImageLayerColor*>(sourceOp.get());
 
-                bool colourHasRuntime = HasRuntimeParamVisitor.HasAny( typedSource->color.child() );
+                bool colorHasRuntime = HasRuntimeParamVisitor.HasAny( typedSource->color.child() );
 
-                if (colourHasRuntime)
+                if (colorHasRuntime)
                 {
                     bModified = true;
 
@@ -1459,7 +1461,7 @@ namespace UE::Mutable::Private
             switch ( At->GetOpType() )
             {
             // TODO: Code shared with the constant data format optimisation visitor
-            case EOpType::IM_LAYERCOLOUR:
+            case EOpType::IM_LAYERCOLOR:
             {
                 const ASTOpImageLayerColor* TypedOp = static_cast<const ASTOpImageLayerColor*>(At.get());
 
@@ -1550,10 +1552,12 @@ namespace UE::Mutable::Private
 
 
     //---------------------------------------------------------------------------------------------
-    void SubtreeRelevantParametersVisitorAST::Run( Ptr<ASTOp> root )
+    void SubtreeRelevantParametersVisitorAST::Run( Ptr<ASTOp> Root )
     {
+    	MUTABLE_CPUPROFILER_SCOPE(SubtreeRelevantParametersVisitorAST);
+
         // Cached?
-		TSet<FString>* it = ResultCache.Find( FState(root,false) );
+		TSet<FString>* it = ResultCache.Find( FState(Root,false) );
         if (it)
         {
             Parameters = *it;
@@ -1562,84 +1566,77 @@ namespace UE::Mutable::Private
 
         // Not cached
         {
-            MUTABLE_CPUPROFILER_SCOPE(SubtreeRelevantParametersVisitorAST);
 
             Parameters.Empty();
+			
+			ASTOpList Roots;
+			Roots.Add(Root);
+    		
+    		const bool bInitialState = false;
+			Traverse(Roots, bInitialState);
 
-            // The state is the onlyLayoutRelevant flag
-            ASTOp::Traverse_TopDown_Unique_Imprecise_WithState<bool>( root, false,
-                [&]( Ptr<ASTOp>& At, bool& state, TArray<TPair<Ptr<ASTOp>,bool>>& Pending )
-            {
-                (void)state;
-
-                switch ( At->GetOpType() )
-                {
-                case EOpType::NU_PARAMETER:
-                case EOpType::SC_PARAMETER:
-                case EOpType::BO_PARAMETER:
-                case EOpType::CO_PARAMETER:
-                case EOpType::PR_PARAMETER:
-				case EOpType::IM_PARAMETER:
-				case EOpType::ME_PARAMETER:
-				case EOpType::MA_PARAMETER:
-				{
-					const ASTOpParameter* TypedOp = static_cast<const ASTOpParameter*>(At.get());
-                    Parameters.Add(TypedOp->Parameter.Name);
-
-                    // Not interested in the parameters from the parameters decorators.
-                    return false;
-                }
-
-				case EOpType::LA_FROMMESH:
-				{
-					// Manually choose how to recurse this op
-					const ASTOpLayoutFromMesh* TypedOp = static_cast<const ASTOpLayoutFromMesh*>(At.get());
-
-					// For that mesh we only want to know about the layouts
-					if (const ASTChild& Mesh = TypedOp->Mesh)
-					{
-						Pending.Add({ Mesh.Child, true });
-					}
-
-					return false;
-				}
-
-                case EOpType::ME_MORPH:
-                {
-                    // Manually choose how to recurse this op
-					const ASTOpMeshMorph* TypedOp = static_cast<const ASTOpMeshMorph*>( At.get() );
-
-                    if ( TypedOp->Base )
-                    {
-						Pending.Add({ TypedOp->Base.Child, state });
-                    }
-
-                    // Mesh morphs don't modify the layouts, so we can ignore the factor and morphs
-                    if (!state)
-                    {
-                        if ( TypedOp->Factor )
-                        {
-							Pending.Add({ TypedOp->Factor.Child, state });
-                        }
-
-                        if ( TypedOp->Target )
-                        {
-							Pending.Add({ TypedOp->Target.Child, state });
-                        }
-                    }
-
-                    return false;
-                }
-
-                default:
-                    break;
-                }
-
-                return true;
-            });
-
-            ResultCache.Add( FState(root,false), Parameters );
+            ResultCache.Add( FState(Root,false), Parameters );
         }
+    }
+
+
+    bool SubtreeRelevantParametersVisitorAST::Visit(const Ptr<ASTOp>& Op)
+    {
+    	switch (Op->GetOpType())
+    	{
+    	case EOpType::NU_PARAMETER:
+    	case EOpType::SC_PARAMETER:
+    	case EOpType::BO_PARAMETER:
+    	case EOpType::CO_PARAMETER:
+    	case EOpType::PR_PARAMETER:
+    	case EOpType::IM_PARAMETER:
+    	case EOpType::SK_PARAMETER:
+    	case EOpType::MA_PARAMETER:
+    	case EOpType::IS_PARAMETER:
+    		{
+    			const ASTOpParameter* TypedOp = static_cast<const ASTOpParameter*>(Op.get());
+    			Parameters.Add(TypedOp->Parameter.Name);
+
+    			// Not interested in the parameters from the parameters decorators.
+    			return false;
+    		}
+    	
+    	default:
+    		break;
+    	}
+
+    	return true;
+    }
+
+
+    bool SubtreeResourceRelevantParametersVisitorAST::Visit(const Ptr<ASTOp>& Op)
+    {
+    	switch (Op->GetOpType())
+    	{
+    	case EOpType::SK_NEW:
+    		{
+    			const ASTOpSkeletalMeshNew* TypedOp = static_cast<const ASTOpSkeletalMeshNew*>(Op.get());
+    		
+    			for (const ASTChild& LOD : TypedOp->LODs)
+    			{
+    				RecurseWithCurrentState(LOD.child());
+    			}
+
+    			return false;
+    		}
+    		
+    	case EOpType::SK_MATERIALMODIFY:
+    		{
+    			const ASTOpSkeletalMeshMaterialModify* TypedOp = static_cast<const ASTOpSkeletalMeshMaterialModify*>(Op.get());
+    		
+    			RecurseWithCurrentState(TypedOp->SkeletalMesh.child());
+
+    			return false;
+    		}
+    		
+    	default:
+    		return SubtreeRelevantParametersVisitorAST::Visit(Op);
+    	}
     }
 
 
@@ -1651,7 +1648,7 @@ namespace UE::Mutable::Private
     //!   .first IsResourceRoot
     //!   .second ParentIsRuntime
     //---------------------------------------------------------------------------------------------
-    class StateCacheDetectorAST : public Visitor_TopDown_Unique_Const< TPair<bool,bool> >
+    class StateCacheDetectorAST : public Visitor_TopDown_Unique_Const<bool>
     {
     public:
 
@@ -1660,7 +1657,9 @@ namespace UE::Mutable::Private
         {
             ASTOpList roots;
             roots.Add(State->root);
-			Traverse(roots, { false,false });
+        	
+        	const bool bInitialState = false;
+			Traverse(roots, bInitialState);
 
             State->m_updateCache.Empty();
             State->m_dynamicResources.Empty();
@@ -1698,8 +1697,7 @@ namespace UE::Mutable::Private
         {
             bool bThisIsRuntime = HasRuntimeParamVisitor.HasAny( At );
 
-            bool bResourceRoot = GetCurrentState().Key;
-            bool bParentIsRuntime = GetCurrentState().Value;
+            bool bParentIsRuntime = GetCurrentState();
 
 			Cache.FindOrAdd(At, false);
 
@@ -1707,11 +1705,7 @@ namespace UE::Mutable::Private
             if ( GetOpToolsDesc( Type ).bCached )
             {
                 // If parent is runtime, but we are not
-                if ( (!bThisIsRuntime) && bParentIsRuntime
-                     &&
-                     // Resource roots are special, and they don't need to be marked as updateCache
-                     // since the dynamicResource flag takes care of everything.
-                     !bResourceRoot )
+                if (!bThisIsRuntime && bParentIsRuntime)
                 {
                     // We want to cache this result to update the instances.
                     // Mark this as update cache
@@ -1719,47 +1713,15 @@ namespace UE::Mutable::Private
                 }
             }
 
-            if ( !Cache[At] && bResourceRoot && bThisIsRuntime )
+            if ( !Cache[At] && bThisIsRuntime )
             {
                 DynamicResourceRoot.Add(At, true);
             }
 
             if ( !Cache[At] && bThisIsRuntime )
             {
-                switch(Type)
-                {
-                case EOpType::IN_ADDIMAGE:
-                case EOpType::IN_ADDMESH:
-                case EOpType::IN_ADDVECTOR:
-                case EOpType::IN_ADDSCALAR:
-                case EOpType::IN_ADDSTRING:
-                {
-					const ASTOpInstanceAdd* TypedOp = static_cast<const ASTOpInstanceAdd*>(At.get());
-
-                    TPair<bool,bool> NewState;
-                    NewState.Key = false; //resource root
-                    NewState.Value = bThisIsRuntime;
-                    RecurseWithState( TypedOp->instance.child(), NewState );
-
-                    if ( TypedOp->value )
-                    {
-                        NewState.Key = true; //resource root
-                        NewState.Value = bThisIsRuntime;
-                        RecurseWithState( TypedOp->value.child(), NewState );
-                    }
-                    return false;
-                }
-
-                default:
-                {
-                    TPair<bool,bool> NewState;
-                    NewState.Key = false; //resource root
-                    NewState.Value = bThisIsRuntime;
-                    SetCurrentState(NewState);
-                    return true;
-                }
-
-                }
+            	SetCurrentState(bThisIsRuntime);
+            	return true;
             }
 
             return false;
@@ -1855,90 +1817,111 @@ namespace UE::Mutable::Private
     Ptr<ASTOp> RuntimeTextureCompressionRemoverAST::Visit( Ptr<ASTOp> At, bool& processChildren )
     {
         EOpType type = At->GetOpType();
-        processChildren = GetOpDataType(type)== EDataType::Instance;
+        
+    	const EDataType DataType = GetOpDataType(type);
+    	switch (DataType)
+    	{
+	    case EDataType::None:
+	    case EDataType::Material:
+	    case EDataType::Instance:
+	    case EDataType::InstancedStruct:
+		case EDataType::SkeletalMesh:
+	    case EDataType::LOD:
+    		processChildren = true;
+		    break;
+    		
+	    default: 
+    		processChildren = false;
+    	}
 
         // TODO: Finer grained: what if the runtime parameter just selects between compressed
         // textures? We don't want them uncompressed.
-        if( type==EOpType::IN_ADDIMAGE )
+
+        if (type == EOpType::MI_MODIFY)
         {
-			ASTOpInstanceAdd* TypedOp = static_cast<ASTOpInstanceAdd*>(At.get());
-			
-			if (TypedOp && TypedOp->value)
-			{			
-				Ptr<ASTOp> ImageOp = TypedOp->value.child();
+			ASTOpMaterialModify* TypedOp = static_cast<ASTOpMaterialModify*>(At.get());
 
-				// Does it have a runtime parameter in its subtree?
-				bool hasRuntimeParameter = HasRuntimeParamVisitor.HasAny(ImageOp);
+			if (TypedOp)
+			{
+				bool bHasChanged = false;
 
-				if (bAlwaysUncompress || hasRuntimeParameter)
+				// Check if we need to add a compress pixel format to uncompress any texture of the material modify
+				for (TPair<FParameterKey, ASTChild>& Parameter : TypedOp->ParametersToModify)
 				{
-					FImageDesc imageDesc = ImageOp->GetImageDesc( true );
-
-					// Is it a compressed format?
-					EImageFormat format = imageDesc.m_format;
-					EImageFormat uncompressedFormat = GetUncompressedFormat( format );
-					bool isCompressedFormat = (uncompressedFormat != format);
-
-					if (isCompressedFormat)
+					if (!Parameter.Value.Child || !Parameter.Value.Child.get() || GetOpDataType(Parameter.Value.Child->GetOpType()) != EDataType::Image)
 					{
-						Ptr<ASTOpInstanceAdd> NewOp = UE::Mutable::Private::Clone<ASTOpInstanceAdd>(At);
-
-						// Add a new format operation to uncompress the image
-						Ptr<ASTOpImagePixelFormat> fop = new ASTOpImagePixelFormat;
-						fop->Format = uncompressedFormat;
-						fop->FormatIfAlpha = uncompressedFormat;
-						fop->Source = ImageOp;
-
-						NewOp->value = fop;
-						At = NewOp;
+						continue;
 					}
+
+					Ptr<ASTOp> ImageOp = Parameter.Value.child();
+
+					// Does it have a runtime parameter in its subtree?
+					bool hasRuntimeParameter = HasRuntimeParamVisitor.HasAny(ImageOp);
+
+					if (bAlwaysUncompress || hasRuntimeParameter)
+					{
+						FImageDesc imageDesc = ImageOp->GetImageDesc(true);
+
+						// Is it a compressed format?
+						EImageFormat format = imageDesc.m_format;
+						EImageFormat uncompressedFormat = GetUncompressedFormat(format);
+						bool isCompressedFormat = (uncompressedFormat != format);
+
+						if (isCompressedFormat)
+						{
+							bHasChanged = true;
+							break;
+						}
+					}
+				}
+
+				// Clone the operation and add a compressed pixel format operation if needed
+				if (bHasChanged)
+				{
+					Ptr<ASTOpMaterialModify> NewOp = UE::Mutable::Private::Clone<ASTOpMaterialModify>(TypedOp);
+
+					// If needed, add a a compressed pixel format operation for all images 
+					for (TPair<FParameterKey, ASTChild>& Parameter : NewOp->ParametersToModify)
+					{
+						if (GetOpDataType(Parameter.Value.Child->GetOpType()) != EDataType::Image)
+						{
+							continue;
+						}
+
+						Ptr<ASTOp> ImageOp = Parameter.Value.child();
+
+						// Does it have a runtime parameter in its subtree?
+						bool hasRuntimeParameter = HasRuntimeParamVisitor.HasAny(ImageOp);
+
+						if (bAlwaysUncompress || hasRuntimeParameter)
+						{
+							FImageDesc imageDesc = ImageOp->GetImageDesc(true);
+
+							// Is it a compressed format?
+							EImageFormat format = imageDesc.m_format;
+							EImageFormat uncompressedFormat = GetUncompressedFormat(format);
+							bool isCompressedFormat = (uncompressedFormat != format);
+
+							if (isCompressedFormat)
+							{
+								// Add a new format operation to uncompress the image
+								Ptr<ASTOpImagePixelFormat> fop = new ASTOpImagePixelFormat;
+								fop->Format = uncompressedFormat;
+								fop->FormatIfAlpha = uncompressedFormat;
+								fop->Source = ImageOp;
+
+								Parameter.Value = fop;
+							}
+						}
+					}
+
+					At = NewOp;
 				}
 			}
         }
 
         return At;
     }
-
-
-    //---------------------------------------------------------------------------------------------
-    //---------------------------------------------------------------------------------------------
-    //---------------------------------------------------------------------------------------------
-
-	/** Recursively search for the first operation of the given type. */
-	class FFindMesh : public Visitor_TopDown_Unique_Const<uint8_t>
-    {
-    public:
-    	Ptr<ASTOpInstanceAdd> Result;
-    	
-    	FFindMesh(const ASTOpList& Roots)
-    	{
-    		Traverse(Roots, false);
-    	}
-
-    private:
-	    virtual bool Visit(const Ptr<ASTOp>& Node) override
-    	{
-	    	if (Result)
-	    	{
-	    		return false;
-	    	}
-
-		    const EOpType OpType = Node->GetOpType();
-
-	    	if (OpType == EOpType::IN_ADDMESH)
-	    	{
-	    		Result = static_cast<ASTOpInstanceAdd*>(Node.get());
-	    		return false;
-	    	}
-	    	
-	    	if (GetOpDataType(OpType) != EDataType::Instance)
-	    	{
-	    		return false;
-	    	}
-	    	
-    		return true;
-    	}
-    };
 
 
 	LODCountReducerAST::LODCountReducerAST( Ptr<ASTOp>& root, uint8 NumExtraLODsToBuildAfterFirstLOD )
@@ -1952,29 +1935,40 @@ namespace UE::Mutable::Private
     {
         processChildren = true;
 
-        if( At->GetOpType()==EOpType::IN_ADDLOD )
+    	if (At->GetOpType() == EOpType::SKO_CONVERT)
+    	{
+    		ASTOpSkeletalMeshObjectConvert* TypedOp = static_cast<ASTOpSkeletalMeshObjectConvert*>(At.get());
+
+    		const int32 NumLODs = TypedOp->FirstLODAvailable + NumExtraLODs + 1;
+    		
+    		if (TypedOp->NumLODs != NumLODs)
+    		{
+    			Ptr<ASTOpSkeletalMeshObjectConvert> NewOp = UE::Mutable::Private::Clone<ASTOpSkeletalMeshObjectConvert>(TypedOp);
+
+    			NewOp->NumLODs = NumLODs;
+    			NewOp->FirstLODResident = FMath::Clamp(NewOp->FirstLODResident, NewOp->FirstLODAvailable, NewOp->NumLODs - 1);
+    		
+    			At = NewOp;
+    		}
+    	}
+    	else if (At->GetOpType() == EOpType::SK_NEW)
         {
-			ASTOpAddLOD* TypedOp = static_cast<ASTOpAddLOD*>(At.get());
+			ASTOpSkeletalMeshNew* TypedOp = static_cast<ASTOpSkeletalMeshNew*>(At.get());
 
         	// Search for the first LOD that has a valid mesh.
-        	const int32 FirstLOD = TypedOp->lods.IndexOfByPredicate([](const ASTChild& Element)
+        	const int32 FirstLOD = TypedOp->LODs.IndexOfByPredicate([](const ASTChild& Element)
         	{
-        		TArray<UE::Mutable::Private::Ptr<ASTOp>> Roots;
-        		Roots.Add(Element.child());
-        		
-        		FFindMesh SearchMesh(Roots);
-        		
-       			return SearchMesh.Result.get() && SearchMesh.Result->value.child().get();
+       			return Element.child();
         	});
 
         	const int32 NumLODs = FirstLOD + NumExtraLODs + 1;
         	
-            if (TypedOp->lods.Num() > NumLODs)
+            if (TypedOp->LODs.Num() > NumLODs)
             {
-                Ptr<ASTOpAddLOD> NewOp = UE::Mutable::Private::Clone<ASTOpAddLOD>(At);
-                while (NewOp->lods.Num() > NumLODs)
+                Ptr<ASTOpSkeletalMeshNew> NewOp = UE::Mutable::Private::Clone<ASTOpSkeletalMeshNew>(At);
+                while (NewOp->LODs.Num() > NumLODs)
                 {
-                    NewOp->lods.Pop();
+                    NewOp->LODs.Pop();
                 }
                 At = NewOp;
             }
@@ -2039,9 +2033,9 @@ namespace UE::Mutable::Private
 
                     ++NumIterations;
                     --OptimizeIterationsLeft;
-                    UE_LOG(LogMutableCore, Verbose, TEXT("State optimise iteration %d, left %d"), NumIterations, OptimizeIterationsLeft);
+                    UE_LOGF(LogMutableCore, Verbose, "State optimise iteration %d, left %d", NumIterations, OptimizeIterationsLeft);
 
-                    UE_LOG(LogMutableCore, Verbose, TEXT(" - before parameter optimiser"));
+                    UE_LOGF(LogMutableCore, Verbose, " - before parameter optimiser");
 
                     ParameterOptimiserAST param( States[s], Options->GetPrivate()->OptimisationOptions );
 					bModified = param.Apply();
@@ -2049,17 +2043,17 @@ namespace UE::Mutable::Private
                     TArray<Ptr<ASTOp>> Roots;
                     Roots.Add(States[s].root);
 
-                    UE_LOG(LogMutableCore, Verbose, TEXT(" - after parameter optimiser"));
+                    UE_LOGF(LogMutableCore, Verbose, " - after parameter optimiser");
 
                     // All kind of optimisations that depend on the meaning of each operation
-                    UE_LOG(LogMutableCore, Verbose, TEXT(" - semantic optimiser"));
+                    UE_LOGF(LogMutableCore, Verbose, " - semantic optimiser");
 					bModified |= SemanticOptimiserAST(Roots, Options->GetPrivate()->OptimisationOptions, 1 );
 
-                    UE_LOG(LogMutableCore, Verbose, TEXT(" - sink optimiser"));
+                    UE_LOGF(LogMutableCore, Verbose, " - sink optimiser");
 					bModified |= SinkOptimiserAST(Roots, Options->GetPrivate()->OptimisationOptions );
 
                     // Image size operations are treated separately
-                    UE_LOG(LogMutableCore, Verbose, TEXT(" - size optimiser"));
+                    UE_LOGF(LogMutableCore, Verbose, " - size optimiser");
 					bModified |= SizeOptimiserAST(Roots);
 
 					// Some sink optimizations can only be applied after some constant reductions
@@ -2073,10 +2067,10 @@ namespace UE::Mutable::Private
                 TArray<Ptr<ASTOp>> Roots;
                 Roots.Add(States[s].root);
 
-                UE_LOG(LogMutableCore, Verbose, TEXT(" - duplicated data remover"));
+                UE_LOGF(LogMutableCore, Verbose, " - duplicated data remover");
 				bModified |= DuplicatedDataRemoverAST(Roots);
 
-                UE_LOG(LogMutableCore, Verbose, TEXT(" - duplicated code remover"));
+                UE_LOGF(LogMutableCore, Verbose, " - duplicated code remover");
 				bModified |= DuplicatedCodeRemoverAST(Roots);
 
                 States[s].root = Roots[0];
@@ -2105,13 +2099,13 @@ namespace UE::Mutable::Private
             for (FStateCompilationData& s: States )
             {
                 {
-                    UE_LOG(LogMutableCore, Verbose, TEXT(" - state cache"));
+                    UE_LOGF(LogMutableCore, Verbose, " - state cache");
                     MUTABLE_CPUPROFILER_SCOPE(StateCache);
                     StateCacheDetectorAST c( &s );
                 }
 
                 {
-                    UE_LOG(LogMutableCore, Verbose, TEXT(" - state cache format"));
+                    UE_LOGF(LogMutableCore, Verbose, " - state cache format");
                     MUTABLE_CPUPROFILER_SCOPE(StateCacheFormat);
                     StateCacheFormatOptimiserAST f( s, opFormats );
                 }
@@ -2128,28 +2122,28 @@ namespace UE::Mutable::Private
             {
                 ++NumIterations;
                 --OptimizeIterationsLeft;
-                UE_LOG(LogMutableCore, Verbose, TEXT("State reoptimise iteration %d, left %d"), NumIterations, OptimizeIterationsLeft);
+                UE_LOGF(LogMutableCore, Verbose, "State reoptimise iteration %d, left %d", NumIterations, OptimizeIterationsLeft);
 
 				bModified = false;
 
-                UE_LOG(LogMutableCore, Verbose, TEXT(" - semantic optimiser"));
+                UE_LOGF(LogMutableCore, Verbose, " - semantic optimiser");
 				bModified |= SemanticOptimiserAST( Roots, Options->GetPrivate()->OptimisationOptions, Pass );
 
                 // Image size operations are treated separately
-                UE_LOG(LogMutableCore, Verbose, TEXT(" - size optimiser"));
+                UE_LOGF(LogMutableCore, Verbose, " - size optimiser");
 				bModified |= SizeOptimiserAST( Roots );
 			}
 
             for(Ptr<ASTOp>& Root : Roots)
             {
-                UE_LOG(LogMutableCore, Verbose, TEXT(" - constant optimiser"));
+                UE_LOGF(LogMutableCore, Verbose, " - constant optimiser");
 				bModified = ConstantGenerator( Options->GetPrivate(), Root, Pass );
 			}
 
-            UE_LOG(LogMutableCore, Verbose, TEXT(" - duplicated data remover"));
+            UE_LOGF(LogMutableCore, Verbose, " - duplicated data remover");
             DuplicatedDataRemoverAST( Roots );
 
-            UE_LOG(LogMutableCore, Verbose, TEXT(" - duplicated code remover"));
+            UE_LOGF(LogMutableCore, Verbose, " - duplicated code remover");
             DuplicatedCodeRemoverAST( Roots );
 		}
 

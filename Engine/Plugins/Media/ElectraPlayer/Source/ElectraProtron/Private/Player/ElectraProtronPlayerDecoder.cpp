@@ -9,7 +9,7 @@
 #include "Utils/MPEG/ElectraUtilsMPEGVideo_H265.h"
 #include "Utils/MPEG/ElectraUtilsMPEGVideo.h"
 #include "Utils/MPEG/ElectraUtilsMPEGAudio.h"
-#include "TrackFormatInfo.h"
+#include "CodecTypeFormat.h"
 
 #include "IElectraDecoder.h"
 #include "IElectraDecoderOutputVideo.h"
@@ -28,12 +28,12 @@ void FElectraProtronPlayer::FImpl::FDecoderThread::StartThread(const FOpenParam&
 	Params = InParam;
 	SharedPlayParams = InSharedPlayParams;
 	// Video decoder does not need to hold the reference to the audio sample pool.
-	if (DecoderTypeIndex == CodecTypeIndex(ElectraProtronUtils::FCodecInfo::EType::Video))
+	if (DecoderTypeIndex == CodecTypeIndex(Electra::FCodecTypeFormat::EType::Video))
 	{
 		Params.AudioSamplePool.Reset();
 	}
 	// Audio decoder does not need to hold the reference to the texture pool.
-	else if (DecoderTypeIndex == CodecTypeIndex(ElectraProtronUtils::FCodecInfo::EType::Audio))
+	else if (DecoderTypeIndex == CodecTypeIndex(Electra::FCodecTypeFormat::EType::Audio))
 	{
 		Params.TexturePool.Reset();
 	}
@@ -57,6 +57,9 @@ void FElectraProtronPlayer::FImpl::FDecoderThread::StopThread()
 
 uint32 FElectraProtronPlayer::FImpl::FDecoderThread::Run()
 {
+	double PreviousTime = FPlatformTime::Seconds();
+	const double kDefaultMinLoopSleepTime = 0.005;
+	MinLoopSleepTime = kDefaultMinLoopSleepTime;
 	while(!bTerminate)
 	{
 		// When handling to the target seek time we want to go as quickly as possible,
@@ -67,7 +70,14 @@ uint32 FElectraProtronPlayer::FImpl::FDecoderThread::Run()
 		}
 		else
 		{
-			WorkSignal.WaitTimeoutAndReset(1000 * 5);
+			double TimeNow = FPlatformTime::Seconds();
+			double ElapsedTime = TimeNow - PreviousTime;
+			if (ElapsedTime < MinLoopSleepTime)
+			{
+				FPlatformProcess::Sleep(MinLoopSleepTime - ElapsedTime);
+			}
+			PreviousTime = TimeNow;
+			MinLoopSleepTime = kDefaultMinLoopSleepTime;
 		}
 		if (bFlushPending)
 		{
@@ -75,7 +85,8 @@ uint32 FElectraProtronPlayer::FImpl::FDecoderThread::Run()
 			PerformFlush();
 			FlushedSignal->Signal();
 		}
-		HandleOutputFrame();
+		while(HandleOutputFrame())
+		{}
 
 		// If an error occurred, do not do anything to make matters worse.
 		// Just wait for the player to be closed.
@@ -221,7 +232,7 @@ bool FElectraProtronPlayer::FImpl::FDecoderThread::SetLooping(bool bInLooping)
 		// Check if play direction is reverse and non-keyframe only.
 		if ((PlaybackDirection < 0.0f || CurrentRate < 0.0f) && TrackSampleBuffer.IsValid() && !TrackSampleBuffer->TrackAndCodecInfo->bIsKeyframeOnlyFormat)
 		{
-			UE_LOG(LogElectraProtron, Warning, TEXT("Cannot enable looping while playing in reverse for tracks that use a non-keyframe-only codec!"));
+			UE_LOGF(LogElectraProtron, Warning, "Cannot enable looping while playing in reverse for tracks that use a non-keyframe-only codec!");
 			return false;
 		}
 		// Enable
@@ -327,7 +338,7 @@ void FElectraProtronPlayer::FImpl::FDecoderThread::Flush(const TSharedPtr<FMedia
 void FElectraProtronPlayer::FImpl::FDecoderThread::UpdateTrackSampleDurationMap()
 {
 	// Only do this for video tracks.
-	if (DecoderTypeIndex != CodecTypeIndex(ElectraProtronUtils::FCodecInfo::EType::Video))
+	if (DecoderTypeIndex != CodecTypeIndex(Electra::FCodecTypeFormat::EType::Video))
 	{
 		return;
 	}
@@ -344,7 +355,7 @@ void FElectraProtronPlayer::FImpl::FDecoderThread::UpdateTrackSampleDurationMap(
 		FTimespan Duration;
 	};
 	TArray<FSampleTimes> SampleTimeDurations;
-	TSharedPtr<Electra::UtilitiesMP4::FMP4Track::FIterator, ESPMode::ThreadSafe> TkIt = TrackSampleBuffer->TrackAndCodecInfo->MP4Track->CreateIterator();
+	TSharedPtr<MP4Boxes::FMP4Track::FIterator, ESPMode::ThreadSafe> TkIt = TrackSampleBuffer->TrackAndCodecInfo->MP4Track->CreateIterator();
 	SampleTimeDurations.Reserve(TkIt->GetNumSamples());
 	auto It = TrackSampleBuffer->TrackAndCodecInfo->MP4Track->CreateIterator();
 	do
@@ -373,13 +384,11 @@ void FElectraProtronPlayer::FImpl::FDecoderThread::UpdateTrackIterator(const FTi
 		return;
 	}
 
-	TSharedPtr<Electra::UtilitiesMP4::FMP4Track::FIterator, ESPMode::ThreadSafe> TkIt =
-		TrackSampleBuffer->TrackAndCodecInfo->MP4Track->CreateIteratorAtKeyframe(Electra::FTimeValue().SetFromTimespan(InForTime),
-			Electra::FTimeValue().SetFromMilliseconds(TrackSampleBuffer->TrackAndCodecInfo->bIsKeyframeOnlyFormat ? 0 : Config.NextKeyframeThresholdMillis));
+	TSharedPtr<MP4Boxes::FMP4Track::FIterator, ESPMode::ThreadSafe> TkIt = TrackSampleBuffer->TrackAndCodecInfo->MP4Track->CreateIteratorAtKeyframe(InForTime, FTimespan::FromMilliseconds(TrackSampleBuffer->TrackAndCodecInfo->bIsKeyframeOnlyFormat ? 0 : Config.NextKeyframeThresholdMillis));
 	if (!TkIt.IsValid())
 	{
 		LastErrorMessage = TrackSampleBuffer->TrackAndCodecInfo->MP4Track->GetLastError();
-		UE_LOG(LogElectraProtron, Error, TEXT("%s"), *LastErrorMessage);
+		UE_LOGF(LogElectraProtron, Error, "%ls", *LastErrorMessage);
 		return;
 	}
 	// Searching for a keyframe in the track returns the frame on or before the time. When playing in reverse
@@ -449,11 +458,11 @@ void FElectraProtronPlayer::FImpl::FDecoderThread::HandlePlaybackRangeChanges()
 	if (!FirstRangeSampleIt.IsValid())
 	{
 		// Locate the first and last sample numbers for the range
-		FTrackIterator RangeIt = TrackSampleBuffer->TrackAndCodecInfo->MP4Track->CreateIteratorAtKeyframe(Electra::FTimeValue().SetFromTimespan(PlaybackRange.GetLowerBoundValue()), Electra::FTimeValue::GetZero());
+		FTrackIterator RangeIt = TrackSampleBuffer->TrackAndCodecInfo->MP4Track->CreateIteratorAtKeyframe(PlaybackRange.GetLowerBoundValue(), FTimespan(0));
 		if (!RangeIt.IsValid())
 		{
 			LastErrorMessage = TrackSampleBuffer->TrackAndCodecInfo->MP4Track->GetLastError();
-			UE_LOG(LogElectraProtron, Error, TEXT("%s"), *LastErrorMessage);
+			UE_LOGF(LogElectraProtron, Error, "%ls", *LastErrorMessage);
 			return;
 		}
 		FirstRangeSampleIt = RangeIt->Clone();
@@ -507,7 +516,7 @@ void FElectraProtronPlayer::FImpl::FDecoderThread::FlushForEndOrLooping()
 	// Non keyframe-only formats, and all audio formats, require that we drain the decoder to get
 	// all the pending output before we start decoding the next (loop) sequence.
 	bool bNeedsDrain = true;
-	if (DecoderTypeIndex == CodecTypeIndex(ElectraProtronUtils::FCodecInfo::EType::Video) &&
+	if (DecoderTypeIndex == CodecTypeIndex(Electra::FCodecTypeFormat::EType::Video) &&
 		TrackSampleBuffer->TrackAndCodecInfo->bIsKeyframeOnlyFormat)
 	{
 		bNeedsDrain = false;
@@ -537,12 +546,14 @@ void FElectraProtronPlayer::FImpl::FDecoderThread::DecodeOneFrame()
 	{
 		return;
 	}
+
 	// If we are still hanging on to output we could not deliver we will not
 	// decode new data that will likewise not be able to deliver.
 	if (CurrentDecoderOutput.IsValid())
 	{
 		return;
 	}
+
 	// If the end of the stream has been reached we are done.
 	if (bReachedEnd)
 	{
@@ -601,7 +612,7 @@ void FElectraProtronPlayer::FImpl::FDecoderThread::DecodeOneFrame()
 					if (BSResult == IElectraDecoderBitstreamProcessor::EProcessResult::Error)
 					{
 						LastErrorMessage = DecoderBitstreamProcessor->GetLastError();
-						UE_LOG(LogElectraProtron, Error, TEXT("%s"), *LastErrorMessage);
+						UE_LOGF(LogElectraProtron, Error, "%ls", *LastErrorMessage);
 						return;
 					}
 				}
@@ -631,7 +642,7 @@ void FElectraProtronPlayer::FImpl::FDecoderThread::DecodeOneFrame()
 				if (!bWarnedMissingSyncSample)
 				{
 					bWarnedMissingSyncSample = true;
-					UE_LOG(LogElectraProtron, Warning, TEXT("Expected a sync sample at PTS %lld, but did not get one. The stream may be packaged incorrectly. Dropping frames until one arrives, which may take a while. Please wait!"), (long long int)CurrentInputSample->Sample->EffectivePTS.GetTicks());
+					UE_LOGF(LogElectraProtron, Warning, "Expected a sync sample at PTS %lld, but did not get one. The stream may be packaged incorrectly. Dropping frames until one arrives, which may take a while. Please wait!", (long long int)CurrentInputSample->Sample->EffectivePTS.GetTicks());
 				}
 				bSkipDecoding = true;
 				CurrentInputSample.Reset();
@@ -670,7 +681,7 @@ void FElectraProtronPlayer::FImpl::FDecoderThread::DecodeOneFrame()
 					{
 						LastErrorMessage = FString::Printf(TEXT("Lost the decoder"));
 					}
-					UE_LOG(LogElectraProtron, Error, TEXT("%s"), *LastErrorMessage);
+					UE_LOGF(LogElectraProtron, Error, "%ls", *LastErrorMessage);
 					return;
 				}
 				else
@@ -683,7 +694,7 @@ void FElectraProtronPlayer::FImpl::FDecoderThread::DecodeOneFrame()
 					{
 						LastErrorMessage = FString::Printf(TEXT("Decoder error"));
 					}
-					UE_LOG(LogElectraProtron, Error, TEXT("%s"), *LastErrorMessage);
+					UE_LOGF(LogElectraProtron, Error, "%ls", *LastErrorMessage);
 					return;
 				}
 			}
@@ -750,12 +761,13 @@ void FElectraProtronPlayer::FImpl::FDecoderThread::StepTrackIterator()
 }
 
 
-void FElectraProtronPlayer::FImpl::FDecoderThread::HandleOutputFrame()
+bool FElectraProtronPlayer::FImpl::FDecoderThread::HandleOutputFrame()
 {
 	if (!DecoderInstance.IsValid())
 	{
-		return;
+		return false;
 	}
+	bool bGetNext = false;
 
 	// If we still have unhandled output, do not get new output yet.
 	if (!CurrentDecoderOutput.IsValid())
@@ -769,13 +781,13 @@ void FElectraProtronPlayer::FImpl::FDecoderThread::HandleOutputFrame()
 			if (!Out.IsValid())
 			{
 				// No output although advertised?
-				return;
+				return false;
 			}
-			if (DecoderTypeIndex == CodecTypeIndex(ElectraProtronUtils::FCodecInfo::EType::Video) && Out->GetType() == IElectraDecoderOutput::EType::Video)
+			if (DecoderTypeIndex == CodecTypeIndex(Electra::FCodecTypeFormat::EType::Video) && Out->GetType() == IElectraDecoderOutput::EType::Video)
 			{
 				CurrentDecoderOutput = MoveTemp(Out);
 			}
-			else if (DecoderTypeIndex == CodecTypeIndex(ElectraProtronUtils::FCodecInfo::EType::Audio) && Out->GetType() == IElectraDecoderOutput::EType::Audio)
+			else if (DecoderTypeIndex == CodecTypeIndex(Electra::FCodecTypeFormat::EType::Audio) && Out->GetType() == IElectraDecoderOutput::EType::Audio)
 			{
 				CurrentDecoderOutput = MoveTemp(Out);
 			}
@@ -783,14 +795,14 @@ void FElectraProtronPlayer::FImpl::FDecoderThread::HandleOutputFrame()
 			if (Out.IsValid())
 			{
 				Out.Reset();
-				return;
+				return false;
 			}
 			// Find the matching input sample
 			if (!InDecoderInput.RemoveAndCopyValue(CurrentDecoderOutput->GetUserValue(), InputForCurrentDecoderOutput))
 			{
 				check(!"no input for this output?");
 				CurrentDecoderOutput.Reset();
-				return;
+				return false;
 			}
 		}
 		else if (OutputStatus == IElectraDecoder::EOutputStatus::EndOfData)
@@ -821,9 +833,9 @@ void FElectraProtronPlayer::FImpl::FDecoderThread::HandleOutputFrame()
 				{
 					AdjustToTime = X;
 					SeekTimeToHandleTo.Reset();
-					if (DecoderTypeIndex == CodecTypeIndex(ElectraProtronUtils::FCodecInfo::EType::Video) && (SeekTimeNumFramesDecoded + SeekTimeNumFramesSkipped) > 1)
+					if (DecoderTypeIndex == CodecTypeIndex(Electra::FCodecTypeFormat::EType::Video) && (SeekTimeNumFramesDecoded + SeekTimeNumFramesSkipped) > 1)
 					{
-						UE_LOG(LogElectraProtron, Log, TEXT("Processed %d frames to reach seek point, of which %d could be skipped"), SeekTimeNumFramesDecoded + SeekTimeNumFramesSkipped, SeekTimeNumFramesSkipped);
+						UE_LOGF(LogElectraProtron, Log, "Processed %d frames to reach seek point, of which %d could be skipped", SeekTimeNumFramesDecoded + SeekTimeNumFramesSkipped, SeekTimeNumFramesSkipped);
 					}
 				}
 				else
@@ -838,7 +850,7 @@ void FElectraProtronPlayer::FImpl::FDecoderThread::HandleOutputFrame()
 		FTimespan FirstSampleEffectiveStartTime = PlaybackRange.GetLowerBoundValue();
 		FTimespan LatestSampleEffectiveEndTime = PlaybackRange.GetUpperBoundValue();
 
-		if (DecoderTypeIndex == CodecTypeIndex(ElectraProtronUtils::FCodecInfo::EType::Video))
+		if (DecoderTypeIndex == CodecTypeIndex(Electra::FCodecTypeFormat::EType::Video))
 		{
 			AdjustForSeek();
 
@@ -847,7 +859,11 @@ void FElectraProtronPlayer::FImpl::FDecoderThread::HandleOutputFrame()
 
 			// When sending the output we need to wait until there is room to receive it.
 			// If the output is not to be sent we can handle it quickly without waiting.
-			if (!bSendToOutput || Params.SampleQueueInterface->CanEnqueueVideoSample(RawPTS))
+			if (bSendToOutput)
+			{
+				Params.SampleQueueInterface->VideoSampleWillBeReady();
+			}
+			if (!bSendToOutput || (Params.SampleQueueInterface->CanEnqueueVideoSample(RawPTS) && Params.SampleQueueInterface->AreRequiredSamplesReady()))
 			{
 				// First perform any processing that needs to be done regardless of whether the output will be sent or not.
 
@@ -971,15 +987,21 @@ void FElectraProtronPlayer::FImpl::FDecoderThread::HandleOutputFrame()
 				}
 				CurrentDecoderOutput.Reset();
 				InputForCurrentDecoderOutput.Reset();
+				bGetNext = true;
 			}
 		}
-		else if (DecoderTypeIndex == CodecTypeIndex(ElectraProtronUtils::FCodecInfo::EType::Audio))
+		else if (DecoderTypeIndex == CodecTypeIndex(Electra::FCodecTypeFormat::EType::Audio))
 		{
 			AdjustForSeek();
 
 			// When sending the output we need to wait until there is room to receive it.
 			// If the output is not to be sent we can handle it quickly without waiting.
-			if (!bSendToOutput || Params.SampleQueueInterface->CanEnqueueAudioSample())
+			if (bSendToOutput)
+			{
+				Params.SampleQueueInterface->AudioSampleWillBeReady();
+			}
+
+			if (!bSendToOutput || (Params.SampleQueueInterface->CanEnqueueAudioSample() && Params.SampleQueueInterface->AreRequiredSamplesReady()))
 			{
 				TSharedPtr<IElectraDecoderAudioOutput, ESPMode::ThreadSafe> AudioDecoderOutput = StaticCastSharedPtr<IElectraDecoderAudioOutput>(CurrentDecoderOutput);
 
@@ -1068,19 +1090,20 @@ void FElectraProtronPlayer::FImpl::FDecoderThread::HandleOutputFrame()
 					else
 					{
 						LastErrorMessage = FString::Printf(TEXT("Could not initialize the channel mapper"));
-						UE_LOG(LogElectraProtron, Error, TEXT("%s"), *LastErrorMessage);
+						UE_LOGF(LogElectraProtron, Error, "%ls", *LastErrorMessage);
 					}
 				}
 				else
 				{
 					LastErrorMessage = FString::Printf(TEXT("Unsupported audio output format"));
-					UE_LOG(LogElectraProtron, Error, TEXT("%s"), *LastErrorMessage);
+					UE_LOGF(LogElectraProtron, Error, "%ls", *LastErrorMessage);
 				}
 				CurrentDecoderOutput.Reset();
 				InputForCurrentDecoderOutput.Reset();
 			}
 		}
 	}
+	return bGetNext;
 }
 
 
@@ -1132,15 +1155,11 @@ bool FElectraProtronPlayer::FImpl::FDecoderThread::CreateDecoder()
 	CurrentColorimetry.Reset();
 	CurrentHDR.Reset();
 	TMap<FString, FVariant> DecoderCfgParams;
-	const ElectraProtronUtils::FCodecInfo& ci(TrackSampleBuffer->TrackAndCodecInfo->CodecInfo);
-	if (DecoderTypeIndex == CodecTypeIndex(ElectraProtronUtils::FCodecInfo::EType::Video))
+	const Electra::FCodecTypeFormat& ci(TrackSampleBuffer->TrackAndCodecInfo->CodecInfo);
+	if (DecoderTypeIndex == CodecTypeIndex(Electra::FCodecTypeFormat::EType::Video))
 	{
-		check(ci.Type == ElectraProtronUtils::FCodecInfo::EType::Video);
-		const ElectraProtronUtils::FCodecInfo::FVideo& vi(ci.Properties.Get<ElectraProtronUtils::FCodecInfo::FVideo>());
-		DecoderCfgParams.Add(TEXT("width"), FVariant((uint32) vi.Width));
-		DecoderCfgParams.Add(TEXT("height"), FVariant((uint32) vi.Height));
-		DecoderCfgParams.Add(TEXT("max_width"), FVariant((uint32) vi.Width));
-		DecoderCfgParams.Add(TEXT("max_height"), FVariant((uint32) vi.Height));
+		check(ci.Type == Electra::FCodecTypeFormat::EType::Video);
+		const Electra::FCodecTypeFormat::FVideo& vi(ci.Properties.Get<Electra::FCodecTypeFormat::FVideo>());
 		uint32 kNumBufs = Params.SampleQueueInterface->GetMaxVideoFramesToCache() > 0 ? (uint32)Params.SampleQueueInterface->GetMaxVideoFramesToCache() : 8U;
 		// To support playback ranges with GOP codecs we need additional buffers when looping from the range end to its start
 		// since it is possible that we need to decode-discard frames prior to the range. Although these won't be used for display they
@@ -1150,28 +1169,10 @@ bool FElectraProtronPlayer::FImpl::FDecoderThread::CreateDecoder()
 			kNumBufs += 5;
 		}
 		DecoderCfgParams.Add(TEXT("max_output_buffers"), FVariant(kNumBufs));
-		if (vi.FrameRate.IsValid())
-		{
-			DecoderCfgParams.Add(TEXT("fps"), FVariant((double)vi.FrameRate.GetAsDouble()));
-			DecoderCfgParams.Add(TEXT("fps_n"), FVariant((int64)vi.FrameRate.GetNumerator()));
-			DecoderCfgParams.Add(TEXT("fps_d"), FVariant((uint32)vi.FrameRate.GetDenominator()));
-		}
-		else
-		{
-			DecoderCfgParams.Add(TEXT("fps"), FVariant((double)0.0));
-			DecoderCfgParams.Add(TEXT("fps_n"), FVariant((int64)0));
-			DecoderCfgParams.Add(TEXT("fps_d"), FVariant((uint32)1));
-		}
+		DecoderCfgParams.Add(TEXT("max_width"), FVariant((uint32) vi.Width));
+		DecoderCfgParams.Add(TEXT("max_height"), FVariant((uint32) vi.Height));
 	}
-	else if (DecoderTypeIndex == CodecTypeIndex(ElectraProtronUtils::FCodecInfo::EType::Audio))
-	{
-		check(ci.Type == ElectraProtronUtils::FCodecInfo::EType::Audio);
-		const ElectraProtronUtils::FCodecInfo::FAudio& ai(ci.Properties.Get<ElectraProtronUtils::FCodecInfo::FAudio>());
-		DecoderCfgParams.Add(TEXT("channel_configuration"), FVariant((uint32) ai.ChannelConfiguration));
-		DecoderCfgParams.Add(TEXT("num_channels"), FVariant((int32) ai.NumChannels));
-		DecoderCfgParams.Add(TEXT("sample_rate"), FVariant((int32) ai.SampleRate));
-	}
-
+	// Remember the CSD/DCR so it can be passed into the decode call more easily.
 	if (ci.DCR.Num())
 	{
 		CurrentCodecSpecificData.Add(TEXT("dcr"), FVariant(ci.DCR));
@@ -1180,44 +1181,39 @@ bool FElectraProtronPlayer::FImpl::FDecoderThread::CreateDecoder()
 	{
 		CurrentCodecSpecificData.Add(TEXT("csd"), FVariant(ci.CSD));
 	}
-
-	FString DecoderFormat = ci.RFC6381;
-	DecoderCfgParams.Add(TEXT("codec_name"), FVariant(DecoderFormat));
-	DecoderCfgParams.Add(TEXT("codec_4cc"), FVariant((uint32) ci.FourCC));
 	// Add the extra boxes found in the sample description.
 	for(auto& boxIt : ci.ExtraBoxes)
 	{
-		FString BoxName = FString::Printf(TEXT("$%s_box"), *Electra::UtilitiesMP4::Printable4CC(boxIt.Key));
+		FString BoxName = FString::Printf(TEXT("%s"), *MP4Utilities::Printable4CC(boxIt.Key));
 		CurrentCodecSpecificData.Add(BoxName, FVariant(boxIt.Value));
 	}
-	DecoderCfgParams.Append(CurrentCodecSpecificData);
 
 	// Try to find a decoder factory for the format.
 	// This should succeed since we already checked the supported formats earlier.
 	TMap<FString, FVariant> FormatInfo;
-	TSharedPtr<IElectraCodecFactory, ESPMode::ThreadSafe> DecoderFactory = FactoryModule->GetBestFactoryForFormat(FormatInfo, DecoderFormat, false, DecoderCfgParams);
+	TSharedPtr<IElectraCodecFactory, ESPMode::ThreadSafe> DecoderFactory = FactoryModule->GetBestDecoderFactoryForFormat(FormatInfo, ci, DecoderCfgParams);
 	check(DecoderFactory.IsValid());
 	if (!DecoderFactory.IsValid())
 	{
-		LastErrorMessage = FString::Printf(TEXT("No decoder factory found for format \"%s\"."), *DecoderFormat);
+		LastErrorMessage = FString::Printf(TEXT("No decoder factory found for format \"%s\"."), *ci.RFC6381);
 		return false;
 	}
 
 
 	// Create platform specific resources to be used with the new decoder.
 	check(DecoderPlatformResource == nullptr);
-	if (DecoderTypeIndex == CodecTypeIndex(ElectraProtronUtils::FCodecInfo::EType::Video))
+	if (DecoderTypeIndex == CodecTypeIndex(Electra::FCodecTypeFormat::EType::Video))
 	{
 		DecoderPlatformResource = FElectraDecodersPlatformResources::CreatePlatformVideoResource(this, DecoderCfgParams);
 	}
 
 	// Create a decoder instance.
-	DecoderInstance = DecoderFactory->CreateDecoderForFormat(DecoderFormat, DecoderCfgParams);
+	DecoderInstance = DecoderFactory->CreateDecoder(ci, DecoderCfgParams);
 	if (!DecoderInstance.IsValid())
 	{
 		FElectraDecodersPlatformResources::ReleasePlatformVideoResource(this, DecoderPlatformResource);
 		DecoderPlatformResource = nullptr;
-		LastErrorMessage = FString::Printf(TEXT("Failed to create decoder for format \"%s\"."), *DecoderFormat);
+		LastErrorMessage = FString::Printf(TEXT("Failed to create decoder for format \"%s\"."), *ci.RFC6381);
 		return false;
 	}
 	if (DecoderInstance->GetError().IsSet())

@@ -29,9 +29,7 @@ public:
 	{
 	}
 
-	virtual ~FJsonSerializerWriter()
-	{
-	}
+	virtual ~FJsonSerializerWriter() = default;
 
 	/** Is the JSON being read from */
 	virtual bool IsLoading() const override { return false; }

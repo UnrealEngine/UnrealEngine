@@ -15,42 +15,60 @@
 #include "Slate/SceneViewport.h"
 #include "Viewport/AvaViewportQualitySettings.h"
 
-namespace UE::AvaGameInstance::Private
+#if WITH_EDITOR
+#include "Editor.h"
+#include "TickableEditorObject.h"
+#endif
+
+#if WITH_EDITOR
+/**
+ * Editor Ticker Object used to tick the Game Instance World. 
+ * Used instead of GEditor->PostEditorTick so that the world ticks before viewport ticks.
+ * FTickableGameObject::TickObjects(null, ...) is called in Editor Engine conditionally, so cannot be used as a way to tick the Game Instance World in editor.
+ * In addition, other ticking logic could rely on TickObjects(null, ...) to happen after worlds have ticked. 
+ */
+class FAvaGameInstanceEditorTicker : public FTickableEditorObject
 {
-	/* Frame number marked where a synchronous asset loading occured. */
-	static uint64 MarkedSynchronousAssetLoadingFrame = 0;
-
-	/* Frame number marked where delta seconds are ignored. */
-	static uint64 MarkedIgnoreDeltaSecondsFrame = 0;
-
-	static void UpdateFrameMarkers()
+public:
+	explicit FAvaGameInstanceEditorTicker(TDelegate<void(float)>&& InDelegate)
+		: TickDelegate(MoveTemp(InDelegate))
 	{
-		// If the last frame had sync asset loading, mark current frame to ignore delta seconds.
-		if (MarkedSynchronousAssetLoadingFrame != 0 && GFrameCounter > MarkedSynchronousAssetLoadingFrame)
-		{
-			MarkedIgnoreDeltaSecondsFrame = GFrameCounter;
-			MarkedSynchronousAssetLoadingFrame = 0;
-		}
-
-		// Reset marker if stale.
-		if (MarkedIgnoreDeltaSecondsFrame != 0 && GFrameCounter > MarkedIgnoreDeltaSecondsFrame)
-		{
-			MarkedIgnoreDeltaSecondsFrame = 0;
-		}
 	}
 
-	static bool ShouldIgnoreDeltaSecondsForCurrentFrame()
+	//~ Begin FTickableObjectBase
+	virtual ETickableTickType GetTickableTickType() const override
 	{
-		UpdateFrameMarkers();
-		return MarkedIgnoreDeltaSecondsFrame != 0 && GFrameCounter == MarkedIgnoreDeltaSecondsFrame;
+		return ETickableTickType::Always;
 	}
-}
+
+	virtual void Tick(float InDeltaTime) override
+	{
+		TickDelegate.ExecuteIfBound(InDeltaTime);
+	}
+
+	virtual TStatId GetStatId() const override
+	{
+		RETURN_QUICK_DECLARE_CYCLE_STAT(FAvaGameInstanceEditorTicker, STATGROUP_Tickables);
+	}
+	//~ End FTickableObjectBase
+
+private:
+	TDelegate<void(float)> TickDelegate;
+};
+#endif
 
 UAvaGameInstance::FOnAvaGameInstanceEvent UAvaGameInstance::OnEndPlay;
 UAvaGameInstance::FOnAvaGameInstanceEvent UAvaGameInstance::OnRenderTargetReady;
 
+UAvaGameInstance::UAvaGameInstance()
+	: FTickableGameObject(ETickableTickType::Never) // Register tickable when it is needed
+{
+}
+
 UAvaGameInstance* UAvaGameInstance::Create(UObject* InOuter)
 {
+	checkf(IsInGameThread(), TEXT("Motion Design Game Instance creation can only happen in Game Thread"));
+
 	UAvaGameInstance* GameInstance = NewObject<UAvaGameInstance>(InOuter ? InOuter : GEngine);
 
 	// We need to call Init() (and corresponding Shutdown() later) to get SubsystemCollection to initialize.
@@ -96,9 +114,6 @@ bool UAvaGameInstance::CreateWorld()
 			.SetTransactional(false)
 			//TODO: World Settings
 		);
-
-		// Disallow the Engine to tick this World as this Game Instance will be in charge of ticking it
-		PlayWorld->SetShouldTick(false);
 	}
 
 	WorldContext = &GEngine->CreateNewWorldContext(WorldType);
@@ -146,7 +161,7 @@ bool UAvaGameInstance::BeginPlayWorld(const FAvaInstancePlaySettings& InWorldPla
 #endif
 
 	TSharedPtr<SViewport> ViewportWidget;
-	Viewport = MakeShareable(ViewportClient->CreateGameViewport(ViewportWidget));
+	Viewport = ViewportClient->CreateViewport(ViewportWidget);
 	Viewport->SetInitialSize(InWorldPlaySettings.ViewportSize);
 	ViewportClient->Viewport = Viewport.Get();
 
@@ -155,15 +170,29 @@ bool UAvaGameInstance::BeginPlayWorld(const FAvaInstancePlaySettings& InWorldPla
 	LocalPlayer = ViewportClient->SetupInitialLocalPlayer(Error);
 	if (!LocalPlayer)
 	{
-		UE_LOG(LogAva, Error, TEXT("Couldn't create initial local player: %s"), *Error);
+		UE_LOGF(LogAva, Error, "Couldn't create initial local player: %ls", *Error);
 	}
 
 	PlayWorld->InitializeActorsForPlay(PlayWorld->URL);
 
 	if (!LocalPlayer->SpawnPlayActor(TEXT(""), Error, PlayWorld))
 	{
-		UE_LOG(LogAva, Error, TEXT("Couldn't spawn play actor: %s"), *Error);
+		UE_LOGF(LogAva, Error, "Couldn't spawn play actor: %ls", *Error);
 	}
+
+#if WITH_EDITOR
+	if (GEditor)
+	{
+		WorldTickerEditor = MakePimpl<FAvaGameInstanceEditorTicker>(TDelegate<void(float)>::CreateUObject(this, &UAvaGameInstance::EditorTick));
+	}
+	else
+	{
+		WorldTickerEditor.Reset();
+	}
+#endif // WITH_EDITOR
+
+	// Register game instance to tick
+	SetTickableTickType(ETickableTickType::Always);
 
 	PlayWorld->BeginPlay();
 
@@ -238,87 +267,60 @@ void UAvaGameInstance::UpdateSceneViewportSize(const FIntPoint& InViewportSize)
 	}
 }
 
-void UAvaGameInstance::Tick(float DeltaSeconds)
+#if WITH_EDITOR
+void UAvaGameInstance::EditorTick(float InDeltaSeconds)
 {
-	if (bIsTicking)
+	if (!PlayWorld)
 	{
 		return;
 	}
-	TGuardValue TickGuard(bIsTicking, true);
 
-	if (!bWorldPlaying)
+	TRACE_CPUPROFILER_EVENT_SCOPE(UAvaGameInstance::EditorTick);
+	PlayWorld->Tick(ELevelTick::LEVELTICK_All, InDeltaSeconds);
+
+	// Only update reflection captures in game once all 'always loaded' levels have been loaded
+	// This won't work with actual level streaming though
+	if (PlayWorld->AreAlwaysLoadedLevelsLoaded())
+	{
+		// Update sky light first because it's considered direct lighting, sky diffuse will be visible in reflection capture indirect specular
+		USkyLightComponent::UpdateSkyCaptureContents(PlayWorld);
+		UReflectionCaptureComponent::UpdateReflectionCaptureContents(PlayWorld);
+	}
+}
+#endif // WITH_EDITOR
+
+void UAvaGameInstance::TickInternal(float InDeltaSeconds)
+{
+	// Skip if world not playing, or it has already ticked this frame
+	if (!bWorldPlaying || TickedFrame == GFrameCounter)
 	{
 		return;
 	}
+
+	TRACE_CPUPROFILER_EVENT_SCOPE(UAvaGameInstance::Tick);
+	TickedFrame = GFrameCounter;
 
 	if (!PlayWorld)
 	{
-		EndPlayWorld();
+		RequestEndPlayWorld(/*bForceImmediate*/false);
 		return;
 	}
-	
-	{
-		QUICK_SCOPE_CYCLE_COUNTER(STAT_MotionDesignGame_Tick_SetDropDetail);
-		ViewportClient->SetDropDetail(DeltaSeconds);
-	}
-	
-	/*
-	 * Things Removed Here because they're currently unneeded and will possibly never be
-	 * TickWorldTravel
-	 */
 
-	{
-		SCOPE_TIME_GUARD(TEXT("UAvaGameInstance::Tick - World Tick"));
-		PlayWorld->Tick(ELevelTick::LEVELTICK_All, DeltaSeconds);
-	}
+	ViewportClient->Tick(InDeltaSeconds);
+	Viewport->Draw();
 
-	//Removed check for Dedicated Server & Commandlet
+	if (!bIsRenderTargetReady)
 	{
-		QUICK_SCOPE_CYCLE_COUNTER(STAT_UGameEngine_Tick_CheckCaptures);
-		
-		// Only update reflection captures in game once all 'always loaded' levels have been loaded
-		// This won't work with actual level streaming though
-		if (PlayWorld->AreAlwaysLoadedLevelsLoaded())
+		if (!RenderTargetFence.IsValid())
 		{
-			// Update sky light first because it's considered direct lighting, sky diffuse will be visible in reflection capture indirect specular
-			USkyLightComponent::UpdateSkyCaptureContents(PlayWorld.Get());
-			UReflectionCaptureComponent::UpdateReflectionCaptureContents(PlayWorld.Get());
+			RenderTargetFence = MakeUnique<FRenderCommandFence>();
+			RenderTargetFence->BeginFence();
 		}
-	}
-
-	//Rest of the stuff between above Lighting Update and GameViewport Tick removed
-
-	{
-		SCOPE_TIME_GUARD(TEXT("UAvaGameInstance::Tick - TickViewport"));
-		QUICK_SCOPE_CYCLE_COUNTER(STAT_MotionDesignGame_Tick_TickViewport);
-		ViewportClient->Tick(DeltaSeconds);
-	}
-	
-	{
-		Viewport->Draw();
-
-		if (!bIsRenderTargetReady)
+		else
 		{
-			if (!RenderTargetFence.IsValid())
-			{
-				RenderTargetFence = MakeUnique<FRenderCommandFence>();
-				RenderTargetFence->BeginFence();
-			}
-			else
-			{
-				bIsRenderTargetReady = RenderTargetFence->IsFenceComplete();
-				OnRenderTargetReady.Broadcast(this, PlayingChannelName);
-			}
+			bIsRenderTargetReady = RenderTargetFence->IsFenceComplete();
+			OnRenderTargetReady.Broadcast(this, PlayingChannelName);
 		}
-	}
-
-	if (bRequestEndPlayWorld)
-	{
-		EndPlayWorld();
-	}
-	if (bRequestUnloadWorld)
-	{
-		UnloadWorld(/*bShutdown*/true);
 	}
 }
 
@@ -361,6 +363,12 @@ void UAvaGameInstance::EndPlayWorld()
 	bWorldPlaying = false;
 	bRequestEndPlayWorld = false;
 
+	SetTickableTickType(ETickableTickType::Never);
+
+#if WITH_EDITOR
+	WorldTickerEditor.Reset();
+#endif
+
 	FCoreDelegates::OnEndFrame.RemoveAll(this);
 
 	OnEndPlay.Broadcast(this, PlayingChannelName);
@@ -393,18 +401,14 @@ void UAvaGameInstance::EndPlayWorld()
 
 void UAvaGameInstance::OnEndFrameTick()
 {
-	double DeltaSeconds = FApp::GetDeltaTime();
-
-	if (UE::AvaGameInstance::Private::ShouldIgnoreDeltaSecondsForCurrentFrame())
+	if (bRequestEndPlayWorld)
 	{
-		DeltaSeconds = LastDeltaSeconds;
+		EndPlayWorld();
 	}
-	else
+	if (bRequestUnloadWorld)
 	{
-		LastDeltaSeconds = DeltaSeconds;
+		UnloadWorld(/*bShutdown*/true);
 	}
-	
-	Tick(DeltaSeconds);
 }
 
 void UAvaGameInstance::OnEnginePreExit()
@@ -419,6 +423,27 @@ void UAvaGameInstance::OnEnginePreExit()
 		const FAudioDeviceHandle EmptyHandle;
 		PlayWorld->SetAudioDevice(EmptyHandle);
 	}
+}
+
+void UAvaGameInstance::Tick(float InDeltaSeconds)
+{
+	TickInternal(InDeltaSeconds);
+}
+
+TStatId UAvaGameInstance::GetStatId() const
+{
+	RETURN_QUICK_DECLARE_CYCLE_STAT(UAvaGameInstance, STATGROUP_Tickables)
+}
+
+bool UAvaGameInstance::IsTickableInEditor() const
+{
+	return true;
+}
+
+UWorld* UAvaGameInstance::GetTickableGameObjectWorld() const
+{
+	// Explicitly set this to null as the game instance should tick outside of the PlayWorld ticking.
+	return nullptr;
 }
 
 ULocalPlayer* UAvaGameInstance::CreateInitialPlayer(FString& OutError)

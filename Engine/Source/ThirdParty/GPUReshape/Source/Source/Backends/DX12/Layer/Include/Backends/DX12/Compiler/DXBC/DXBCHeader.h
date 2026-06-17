@@ -103,7 +103,7 @@ enum class DXBCPSVBindInfoKind : uint32_t {
     FeedbackTexture2DArray = 18
 };
 
-enum class DXBCShaderFeature {
+enum class DXBCShaderFeature : uint64_t {
     UseDouble = 1 << 0,
     ComputeShadersPlusRawAndStructuredBuffersViaShader4X = 1 << 1,
     UAVsAtEveryStage = 1 << 2,
@@ -415,6 +415,42 @@ enum class DXILSignatureElementSemantic : uint32_t {
     DepthLessEqual = 68,
     StencilRef = 69,
     InnerCoverage = 70,
+};
+
+enum class DXILSemantic : uint32_t {
+    Arbitrary,
+    VertexID,
+    InstanceID,
+    Position,
+    RenderTargetArrayIndex,
+    ViewportArrayIndex,
+    ClipDistance,
+    CullDistance,
+    OutputControlPointID,
+    DomainLocation,
+    PrimitiveID,
+    GSInstanceID,
+    SampleIndex,
+    IsFrontFace,
+    Coverage,
+    InnerCoverage,
+    Target,
+    Depth,
+    DepthLessEqual,
+    DepthGreaterEqual,
+    StencilRef,
+    DispatchThreadID,
+    GroupID,
+    GroupIndex,
+    GroupThreadID,
+    TessFactor,
+    InsideTessFactor,
+    ViewID,
+    Barycentrics,
+    ShadingRate,
+    CullPrimitive,
+    StartVertexLocation,
+    StartInstanceLocation
 };
 
 enum class DXILSignatureElementComponentType : uint32_t {

@@ -22,40 +22,6 @@ struct FArchiveCookContext;
 struct FARFilter;
 struct FAssetData;
 
-namespace EAssetRegistryDependencyType
-{
-	enum UE_DEPRECATED(5.3, "No longer used") Type
-	{
-		// Dependencies which don't need to be loaded for the object to be used (i.e. soft object paths)
-		Soft = 0x01,
-
-		// Dependencies which are required for correct usage of the source asset, and must be loaded at the same time
-		Hard = 0x02,
-
-		// References to specific SearchableNames inside a package
-		SearchableName = 0x04,
-
-		// Indirect management references, these are set through recursion for Primary Assets that manage packages or other primary assets
-		SoftManage = 0x08,
-
-		// Reference that says one object directly manages another object, set when Primary Assets manage things explicitly
-		HardManage = 0x10,
-
-		// Note: Also update FAssetRegistryDependencyOptions when adding more flags
-	};
-
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-	UE_DEPRECATED(5.3, "No longer used")
-	inline static const Type None = (Type)(0);
-	UE_DEPRECATED(5.3, "No longer used")
-	inline static const Type All = (Type)(Soft | Hard | SearchableName | SoftManage | HardManage);
-	UE_DEPRECATED(5.3, "No longer used")
-	inline static const Type Packages = (Type)(Soft | Hard);
-	UE_DEPRECATED(5.3, "No longer used")
-	inline static const Type Manage = (Type)(SoftManage | HardManage);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS;
-}
-
 class IAssetRegistry;
 class UAssetRegistryImpl;
 
@@ -477,9 +443,11 @@ public:
 	 *
 	 * @param PackageName name of the package
 	 * @param OutAssetPackageData out FAssetPackageData
+	 * @param bFailIfLockHeld If the AssetRegistry is currently being written to by another thread this
+	 *	      function will return EExists::Unknown rather than waiting for safe read access.
 	 * @return Return code enum
 	 */
-	virtual UE::AssetRegistry::EExists TryGetAssetPackageData(FName PackageName, class FAssetPackageData& OutPackageData) const = 0;
+	virtual UE::AssetRegistry::EExists TryGetAssetPackageData(FName PackageName, class FAssetPackageData& OutPackageData, bool bFailIfLockHeld = false) const = 0;
 
 	/**
 	 * Tries to get the package data for the specified package name. If found, OutCorrectCasePackageName
@@ -488,9 +456,11 @@ public:
 	 * @param PackageName name of the package
 	 * @param OutAssetPackageData out FAssetPackageData
 	 * @param OutCorrectCasePackageName out FName matching filesystem casing
+	 * @param bFailIfLockHeld If the AssetRegistry is currently being written to by another thread this 
+	 *	      function will return EExists::Unknown rather than waiting for safe read access.
 	 * @return Return code enum
 	 */
-	virtual UE::AssetRegistry::EExists TryGetAssetPackageData(FName PackageName, class FAssetPackageData& OutPackageData, FName& OutCorrectCasePackageName) const = 0;
+	virtual UE::AssetRegistry::EExists TryGetAssetPackageData(FName PackageName, class FAssetPackageData& OutPackageData, FName& OutCorrectCasePackageName, bool bFailIfLockHeld = false) const = 0;
 
 	/**
 	 * Enumerate asset data for all assets that match the filter.

@@ -5,6 +5,13 @@
 =============================================================================*/
 
 #include "MetalPipeline.h"
+
+#if PLATFORM_MAC
+#include "Mac/MacSystemIncludes.h"
+#elif PLATFORM_IOS
+#include "IOS/IOSSystemIncludes.h"
+#endif
+
 #include "MetalRHIPrivate.h"
 #include "MetalVertexDeclaration.h"
 #include "MetalShaderTypes.h"
@@ -45,7 +52,7 @@ extern FString GMetalShaderValidationShaderName;
 
 static uint32 BlendBitOffsets[] = { Offset_BlendState0, Offset_BlendState1, Offset_BlendState2, Offset_BlendState3, Offset_BlendState4, Offset_BlendState5, Offset_BlendState6, Offset_BlendState7 };
 static uint32 RTBitOffsets[] = { Offset_RenderTargetFormat0, Offset_RenderTargetFormat1, Offset_RenderTargetFormat2, Offset_RenderTargetFormat3, Offset_RenderTargetFormat4, Offset_RenderTargetFormat5, Offset_RenderTargetFormat6, Offset_RenderTargetFormat7 };
-static_assert(Offset_RasterEnd < 64 && Offset_End < 128, "Offset_RasterEnd must be < 64 && Offset_End < 128");
+static_assert(Offset_BlendStateEnd < 64 && Offset_End < 128, "Offset_BlendStateEnd must be <= 64 && Offset_End < 128");
 
 static float RoundUpNearestEven(const float f)
 {
@@ -58,17 +65,17 @@ struct FMetalGraphicsPipelineKey
 {
 	FMetalRenderPipelineHash RenderPipelineHash;
 	FMetalHashedVertexDescriptor VertexDescriptorHash;
-	FSHAHash VertexFunction;
+	FShaderHash VertexFunction;
 #if PLATFORM_SUPPORTS_MESH_SHADERS
-    FSHAHash MeshFunction;
-    FSHAHash AmplificationFunction;
+	FShaderHash MeshFunction;
+	FShaderHash AmplificationFunction;
 #endif
-	FSHAHash PixelFunction;
+	FShaderHash PixelFunction;
 
 	template<typename Type>
 	inline void SetHashValue(uint32 Offset, uint32 NumBits, Type Value)
 	{
-		if (Offset < Offset_RasterEnd)
+		if (Offset < Offset_BlendStateEnd)
 		{
 			uint64 BitMask = ((((uint64)1ULL) << NumBits) - 1) << Offset;
 			RenderPipelineHash.RasterBits = (RenderPipelineHash.RasterBits & ~BitMask) | (((uint64)Value << Offset) & BitMask);
@@ -96,12 +103,12 @@ struct FMetalGraphicsPipelineKey
 	friend uint32 GetTypeHash(FMetalGraphicsPipelineKey const& Key)
 	{
 		uint32 H = FCrc::MemCrc32(&Key.RenderPipelineHash, sizeof(Key.RenderPipelineHash), GetTypeHash(Key.VertexDescriptorHash));
-		H = FCrc::MemCrc32(Key.VertexFunction.Hash, sizeof(Key.VertexFunction.Hash), H);
+		H = FCrc::MemCrc32(&Key.VertexFunction.Hash, sizeof(Key.VertexFunction.Hash), H);
 #if PLATFORM_SUPPORTS_MESH_SHADERS
-        H = FCrc::MemCrc32(Key.MeshFunction.Hash, sizeof(Key.MeshFunction.Hash), H);
-        H = FCrc::MemCrc32(Key.AmplificationFunction.Hash, sizeof(Key.AmplificationFunction.Hash), H);
+        H = FCrc::MemCrc32(&Key.MeshFunction.Hash, sizeof(Key.MeshFunction.Hash), H);
+        H = FCrc::MemCrc32(&Key.AmplificationFunction.Hash, sizeof(Key.AmplificationFunction.Hash), H);
 #endif
-		H = FCrc::MemCrc32(Key.PixelFunction.Hash, sizeof(Key.PixelFunction.Hash), H);
+		H = FCrc::MemCrc32(&Key.PixelFunction.Hash, sizeof(Key.PixelFunction.Hash), H);
 		return H;
 	}
 	
@@ -172,9 +179,7 @@ struct FMetalGraphicsPipelineKey
 
 		Key.SetHashValue(Offset_AlphaToCoverage, NumBits_AlphaToCoverage, Init.NumSamples > 1 && BlendState->bUseAlphaToCoverage ? 1 : 0);
 		
-#if PLATFORM_MAC
 		Key.SetHashValue(Offset_PrimitiveTopology, NumBits_PrimitiveTopology, TranslatePrimitiveTopology(Init.PrimitiveType));
-#endif
 
 #if PLATFORM_SUPPORTS_MESH_SHADERS
         FMetalMeshShader* MeshShader = (FMetalMeshShader*)Init.BoundShaderState.GetMeshShader();
@@ -760,12 +765,14 @@ static bool ConfigureRenderPipelineDescriptor(FMetalDevice& Device, TDescriptorT
 	}
 
 	RenderPipelineDesc->setAlphaToCoverageEnabled(NumSamples > 1 && BlendState->bUseAlphaToCoverage);
-#if PLATFORM_MAC
+	
 	if constexpr(bIsRenderPipelineDesc)
 	{
-		RenderPipelineDesc->setInputPrimitiveTopology(TranslatePrimitiveTopology(Init.PrimitiveType));
+		if (Device.SupportsFeature(EMetalFeaturesLayeredRendering))
+		{
+			RenderPipelineDesc->setInputPrimitiveTopology(TranslatePrimitiveTopology(Init.PrimitiveType));
+		}
 	}
-#endif
 	
 	if constexpr(bIsRenderPipelineDesc)
 	{
@@ -853,7 +860,7 @@ static NS::URL* PipelineCacheSaveLocation()
 	NSString* dir = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES)[0];
 	if (!dir)
 	{
-		UE_LOG(LogMetal, Error, TEXT("Metal Pipeline Cache: Unable to find Documents folder"));
+		UE_LOGF(LogMetal, Error, "Metal Pipeline Cache: Unable to find Documents folder");
 	}
 	NSString* path = [dir stringByAppendingString : @"/mtlarchive.bin"];
 	NS::URL* NativeURL = NS::URL::fileURLWithPath(NS::String::string(path.UTF8String, NS::UTF8StringEncoding));
@@ -868,28 +875,28 @@ static void InitializeMetalPipelineCache(FMetalDevice& Device)
 	if (strCacheMode.Compare(TEXT("recreate"), ESearchCase::IgnoreCase) == 0)
 	{
 		GPSOCacheMode = CacheMode::Recreate;
-        UE_LOG(LogMetal, Log, TEXT("Metal Pipeline Cache: recreate PSO cache"));
+        UE_LOGF(LogMetal, Log, "Metal Pipeline Cache: recreate PSO cache");
 	}
 	else if (strCacheMode.Compare(TEXT("append"), ESearchCase::IgnoreCase) == 0)
 	{
 		GPSOCacheMode = CacheMode::Append;
-        UE_LOG(LogMetal, Log, TEXT("Metal Pipeline Cache: append to PSO cache"));
+        UE_LOGF(LogMetal, Log, "Metal Pipeline Cache: append to PSO cache");
 	}
 	else if (strCacheMode.Compare(TEXT("use"), ESearchCase::IgnoreCase) == 0)
 	{
 		GPSOCacheMode = CacheMode::Use;
-        UE_LOG(LogMetal, Log, TEXT("Metal Pipeline Cache: use PSO cache"));
+        UE_LOGF(LogMetal, Log, "Metal Pipeline Cache: use PSO cache");
 	}
 	else
 	{
 		GPSOCacheMode = CacheMode::Ignore;
-        UE_LOG(LogMetal, Log, TEXT("Metal Pipeline Cache: ignore PSO cache"));
+        UE_LOGF(LogMetal, Log, "Metal Pipeline Cache: ignore PSO cache");
 	}
 		
 	if (GPSOCacheMode != CacheMode::Ignore)
 	{
 		NS::URL* url = PipelineCacheSaveLocation();
-        UE_LOG(LogMetal, Log, TEXT("Metal Pipeline Cache: pso cache save location will be: %s"), *FString(url->fileSystemRepresentation()));
+        UE_LOGF(LogMetal, Log, "Metal Pipeline Cache: pso cache save location will be: %ls", *FString(url->fileSystemRepresentation()));
         
         MTL::BinaryArchiveDescriptor* archDesc = MTL::BinaryArchiveDescriptor::alloc()->init();
         check(archDesc);
@@ -900,7 +907,7 @@ static void InitializeMetalPipelineCache(FMetalDevice& Device)
 		GPSOBinaryArchive = MTLDevice->newBinaryArchive(archDesc, &err);
 		if (err)
 		{
-			UE_LOG(LogMetal, Error, TEXT("Error adding Pipeline Functions to Binary Archive: %s"), *FString(url->fileSystemRepresentation()));
+			UE_LOGF(LogMetal, Error, "Error adding Pipeline Functions to Binary Archive: %ls", *FString(url->fileSystemRepresentation()));
 		}
         archDesc->release();
 	}
@@ -916,14 +923,14 @@ static void RelatePipelineStateToCache(const MTL::RenderPipelineDescriptor* Pipe
 			bool bAddedBinaryPSO = GPSOBinaryArchive->addRenderPipelineFunctions(PipelineDesc, &err);
 			if (err)
 			{
-				UE_LOG(LogMetal, Warning, TEXT("Metal Pipeline Cache: Error adding Pipeline Functions to Binary Archive: %s"), *NSStringToFString(err->localizedDescription()));
+				UE_LOGF(LogMetal, Warning, "Metal Pipeline Cache: Error adding Pipeline Functions to Binary Archive: %ls", *NSStringToFString(err->localizedDescription()));
 			}
             else if(bAddedBinaryPSO)
             {
                 GPSOHarvestCount++;
                 if(GMetalBinaryCacheDebugOutput && GPSOHarvestCount % 100)
                 {
-                    UE_LOG(LogMetal, Log, TEXT("Metal Pipeline Cache: Harvested PSO count: %d"), GPSOHarvestCount);
+                    UE_LOGF(LogMetal, Log, "Metal Pipeline Cache: Harvested PSO count: %d", GPSOHarvestCount);
                 }
             }
 		}
@@ -940,14 +947,14 @@ static void RelatePipelineStateToCache(const MTL::ComputePipelineDescriptor* Pip
             bool bAddedBinaryPSO = GPSOBinaryArchive->addComputePipelineFunctions(PipelineDesc, &err);
 			if (err)
 			{
-				UE_LOG(LogMetal, Warning, TEXT("Metal Pipeline Cache: Error adding Pipeline Functions to Binary Archive: %s"), *NSStringToFString(err->localizedDescription()));
+				UE_LOGF(LogMetal, Warning, "Metal Pipeline Cache: Error adding Pipeline Functions to Binary Archive: %ls", *NSStringToFString(err->localizedDescription()));
 			}
             else if(bAddedBinaryPSO)
             {
                 GPSOHarvestCount++;
                 if(GMetalBinaryCacheDebugOutput && GPSOHarvestCount % 100)
                 {
-                    UE_LOG(LogMetal, Log, TEXT("Metal Pipeline Cache: Harvested PSO count: %d"), GPSOHarvestCount);
+                    UE_LOGF(LogMetal, Log, "Metal Pipeline Cache: Harvested PSO count: %d", GPSOHarvestCount);
                 }
             }
 		}
@@ -956,19 +963,19 @@ static void RelatePipelineStateToCache(const MTL::ComputePipelineDescriptor* Pip
 
 void MetalConsoleCommandSavePipelineFileCache()
 {
-	UE_LOG(LogMetal, Log, TEXT("Metal Pipeline Cache: requesting PSO save..."));
+	UE_LOGF(LogMetal, Log, "Metal Pipeline Cache: requesting PSO save...");
 	{
 		if (GPSOBinaryArchive && (GPSOCacheMode == CacheMode::Recreate || GPSOCacheMode == CacheMode::Append))
 		{
 			NS::URL* url = PipelineCacheSaveLocation();
-			UE_LOG(LogMetal, Log, TEXT("Metal Pipeline Cache: Serialize harvested PSOs to: %s"), *FString(url->fileSystemRepresentation()));
-            UE_LOG(LogMetal, Log, TEXT("Metal Pipeline Cache: Serialized PSO Count: %d"), GPSOHarvestCount);
+			UE_LOGF(LogMetal, Log, "Metal Pipeline Cache: Serialize harvested PSOs to: %ls", *FString(url->fileSystemRepresentation()));
+            UE_LOGF(LogMetal, Log, "Metal Pipeline Cache: Serialized PSO Count: %d", GPSOHarvestCount);
             
 			NS::Error* err = nullptr;
 			GPSOBinaryArchive->serializeToURL(url, &err);
 			if (err)
 			{
-				UE_LOG(LogMetal, Error, TEXT("Metal Pipeline Cache: Error Serializing binary archive: %s"), *NSStringToFString(err->localizedDescription()));
+				UE_LOGF(LogMetal, Error, "Metal Pipeline Cache: Error Serializing binary archive: %ls", *NSStringToFString(err->localizedDescription()));
 			}
 		}
 	}
@@ -1084,7 +1091,6 @@ static FMetalShaderPipelinePtr CreateMTLRenderPipeline(FMetalDevice& Device, boo
 		}
 
 		{
-			METAL_GPUPROFILE(FScopedMetalCPUStats CPUStat(FString::Printf(TEXT("NewRenderPipeline: %s"), TEXT("")/**FString([RenderPipelineDesc.GetPtr() description])*/)));
 			RelatePipelineStateToCache(RenderPipelineDesc.get(), &RenderOption);
             
 #if METAL_DEBUG_OPTIONS
@@ -1098,11 +1104,13 @@ static FMetalShaderPipelinePtr CreateMTLRenderPipeline(FMetalDevice& Device, boo
             }
 		}
 		
-		UE_CLOG((Pipeline->RenderPipelineState.get() == nullptr), LogMetal, Error, TEXT("Failed to generate a pipeline state object: %s"), *NSStringToFString(Error->description()));
-		UE_CLOG((Pipeline->RenderPipelineState.get() == nullptr), LogMetal, Error, TEXT("Vertex shader: %s"), *NSStringToFString(VertexShader->GetSourceCode()));
-		UE_CLOG((Pipeline->RenderPipelineState.get() == nullptr), LogMetal, Error, TEXT("Pixel shader: %s"), PixelShader ? *NSStringToFString(PixelShader->GetSourceCode()) : TEXT("NULL"));
-		UE_CLOG((Pipeline->RenderPipelineState.get() == nullptr), LogMetal, Error, TEXT("Descriptor: %s"), *NSStringToFString(RenderPipelineDesc->description()));
-		UE_CLOG((Pipeline->RenderPipelineState.get() == nullptr), LogMetal, Error, TEXT("Failed to generate a render pipeline state object:\n\n %s\n\n"), *NSStringToFString(Error->localizedDescription()));
+		UE_CLOGF((Pipeline->RenderPipelineState.get() == nullptr), LogMetal, Error, "Failed to generate a pipeline state object: %ls", *NSStringToFString(Error->description()));
+		UE_CLOGF((Pipeline->RenderPipelineState.get() == nullptr), LogMetal, Error, "Vertex shader: %ls", *NSStringToFString(VertexShader->GetSourceCode()));
+		UE_CLOGF((Pipeline->RenderPipelineState.get() == nullptr), LogMetal, Error, "Pixel shader: %ls", PixelShader ? *NSStringToFString(PixelShader->GetSourceCode()) : TEXT("NULL"));
+		UE_CLOGF((Pipeline->RenderPipelineState.get() == nullptr), LogMetal, Error, "Descriptor: %ls", *NSStringToFString(RenderPipelineDesc->description()));
+		UE_CLOGF((Pipeline->RenderPipelineState.get() == nullptr), LogMetal, Error, "Vertex Descriptor: %ls", *NSStringToFString(VertexDecl->Layout.VertexDesc->description()));
+		UE_CLOGF((Pipeline->RenderPipelineState.get() == nullptr), LogMetal, Error, "Masked Vertex Descriptor: %ls", *NSStringToFString(MaskedVertexDesc->description()));
+		UE_CLOGF((Pipeline->RenderPipelineState.get() == nullptr), LogMetal, Error, "Failed to generate a render pipeline state object:\n\n %ls\n\n", *NSStringToFString(Error->localizedDescription()));
 		
 		// We need to pass a failure up the chain, so we'll clean up here.
 		if(Pipeline->RenderPipelineState.get() == nullptr)
@@ -1112,6 +1120,9 @@ static FMetalShaderPipelinePtr CreateMTLRenderPipeline(FMetalDevice& Device, boo
 		}
 		
 #if METAL_DEBUG_OPTIONS
+		// Reset the pipeline descriptor to release MTLFunction/MTLLibrary references it retains.
+		Pipeline->RenderDesc.reset();
+
 		Pipeline->VertexSource = VertexShader->GetSourceCode();
         Pipeline->VertexSource->retain();
         
@@ -1125,7 +1136,7 @@ static FMetalShaderPipelinePtr CreateMTLRenderPipeline(FMetalDevice& Device, boo
 #if METAL_DEBUG_OPTIONS
         if (GFrameCounter > 3)
         {
-            UE_LOG(LogMetal, Verbose, TEXT("Created a hitchy pipeline state for hash %llx %llx %llx"), (uint64)Key.RenderPipelineHash.RasterBits, (uint64)(Key.RenderPipelineHash.TargetBits), (uint64)Key.VertexDescriptorHash.VertexDescHash);
+            UE_LOGF(LogMetal, Verbose, "Created a hitchy pipeline state for hash %llx %llx %llx", (uint64)Key.RenderPipelineHash.RasterBits, (uint64)(Key.RenderPipelineHash.TargetBits), (uint64)Key.VertexDescriptorHash.VertexDescHash);
         }
 #endif
     }
@@ -1184,7 +1195,6 @@ static FMetalShaderPipelinePtr CreateMTLRenderPipeline(FMetalDevice& Device, boo
 
         {
             NS::Error* RenderError = nullptr;
-            METAL_GPUPROFILE(FScopedMetalCPUStats CPUStat(FString::Printf(TEXT("NewMeshRenderPipeline: %s"), TEXT("")/**FString([RenderPipelineDesc.GetPtr() description])*/)));
 #if 0
             // Binary Archive does not support Mesh shaders...
             RelatePipelineStateToCache(MeshPipelineDesc, &RenderOption);
@@ -1201,12 +1211,12 @@ static FMetalShaderPipelinePtr CreateMTLRenderPipeline(FMetalDevice& Device, boo
             Error = RenderError;
         }
         
-        UE_CLOG((Pipeline->RenderPipelineState.get() == nullptr), LogMetal, Error, TEXT("Failed to generate a pipeline state object: %s"), *NSStringToFString(Error->description()));
-        UE_CLOG((Pipeline->RenderPipelineState.get() == nullptr), LogMetal, Error, TEXT("Mesh shader: %s"), *NSStringToFString(GeometryShader->GetSourceCode()));
-        UE_CLOG((Pipeline->RenderPipelineState.get() == nullptr), LogMetal, Error, TEXT("Object shader: %s"), *NSStringToFString(VertexShader->GetSourceCode()));
-        UE_CLOG((Pipeline->RenderPipelineState.get() == nullptr), LogMetal, Error, TEXT("Pixel shader: %s"), PixelShader ? *NSStringToFString(PixelShader->GetSourceCode()) : TEXT("NULL"));
-        UE_CLOG((Pipeline->RenderPipelineState.get() == nullptr), LogMetal, Error, TEXT("Descriptor: %s"), *NSStringToFString(MeshPipelineDesc->description()));
-        UE_CLOG((Pipeline->RenderPipelineState.get() == nullptr), LogMetal, Error, TEXT("Failed to generate a mesh render pipeline state object:\n\n %s\n\n"), *NSStringToFString(Error->localizedDescription()));
+        UE_CLOGF((Pipeline->RenderPipelineState.get() == nullptr), LogMetal, Error, "Failed to generate a pipeline state object: %ls", *NSStringToFString(Error->description()));
+        UE_CLOGF((Pipeline->RenderPipelineState.get() == nullptr), LogMetal, Error, "Mesh shader: %ls", *NSStringToFString(GeometryShader->GetSourceCode()));
+        UE_CLOGF((Pipeline->RenderPipelineState.get() == nullptr), LogMetal, Error, "Object shader: %ls", *NSStringToFString(VertexShader->GetSourceCode()));
+        UE_CLOGF((Pipeline->RenderPipelineState.get() == nullptr), LogMetal, Error, "Pixel shader: %ls", PixelShader ? *NSStringToFString(PixelShader->GetSourceCode()) : TEXT("NULL"));
+        UE_CLOGF((Pipeline->RenderPipelineState.get() == nullptr), LogMetal, Error, "Descriptor: %ls", *NSStringToFString(MeshPipelineDesc->description()));
+        UE_CLOGF((Pipeline->RenderPipelineState.get() == nullptr), LogMetal, Error, "Failed to generate a mesh render pipeline state object:\n\n %ls\n\n", *NSStringToFString(Error->localizedDescription()));
         
         // We need to pass a failure up the chain, so we'll clean up here.
 		if(Pipeline->RenderPipelineState.get() == nullptr)
@@ -1214,8 +1224,11 @@ static FMetalShaderPipelinePtr CreateMTLRenderPipeline(FMetalDevice& Device, boo
 			delete Pipeline;
 			return nullptr;
 		}
-        
+
 #if METAL_DEBUG_OPTIONS
+		// Reset the pipeline descriptor to release MTLFunction/MTLLibrary references it retains.
+		Pipeline->MeshRenderDesc.reset();
+
         Pipeline->MeshSource = MeshShader ? MeshShader->GetSourceCode() : GeometryShader->GetSourceCode();
         Pipeline->ObjectSource = AmplificationShader ? AmplificationShader->GetSourceCode() : nil;
         Pipeline->FragmentSource = PixelShader ? PixelShader->GetSourceCode() : nil;
@@ -1263,7 +1276,6 @@ static FMetalShaderPipelinePtr CreateMTLRenderPipeline(FMetalDevice& Device, boo
 
         {
             NS::Error* RenderError;
-            METAL_GPUPROFILE(FScopedMetalCPUStats CPUStat(FString::Printf(TEXT("NewMeshRenderPipeline: %s"), TEXT("")/**FString([RenderPipelineDesc.GetPtr() description])*/)));
 #if 0
             // Binary Archive does not support Mesh shaders...
             RelatePipelineStateToCache(MeshPipelineDesc, &RenderOption);
@@ -1280,12 +1292,12 @@ static FMetalShaderPipelinePtr CreateMTLRenderPipeline(FMetalDevice& Device, boo
             Error = RenderError;
         }
         
-        UE_CLOG((Pipeline->RenderPipelineState.get() == nullptr), LogMetal, Error, TEXT("Failed to generate a pipeline state object: %s"), *NSStringToFString(Error->description()));
-        UE_CLOG((Pipeline->RenderPipelineState.get() == nullptr), LogMetal, Error, TEXT("Mesh shader: %s"), *NSStringToFString(MeshShader->GetSourceCode()));
-        UE_CLOG((Pipeline->RenderPipelineState.get() == nullptr), LogMetal, Error, TEXT("Object shader: %s"), AmplificationShader ? *NSStringToFString(AmplificationShader->GetSourceCode()) : TEXT("NULL"));
-        UE_CLOG((Pipeline->RenderPipelineState.get() == nullptr), LogMetal, Error, TEXT("Pixel shader: %s"), PixelShader ? *NSStringToFString(PixelShader->GetSourceCode()) : TEXT("NULL"));
-        UE_CLOG((Pipeline->RenderPipelineState.get() == nullptr), LogMetal, Error, TEXT("Descriptor: %s"), *NSStringToFString(MeshPipelineDesc->description()));
-        UE_CLOG((Pipeline->RenderPipelineState.get() == nullptr), LogMetal, Error, TEXT("Failed to generate a mesh render pipeline state object:\n\n %s\n\n"), *NSStringToFString(Error->localizedDescription()));
+        UE_CLOGF((Pipeline->RenderPipelineState.get() == nullptr), LogMetal, Error, "Failed to generate a pipeline state object: %ls", *NSStringToFString(Error->description()));
+        UE_CLOGF((Pipeline->RenderPipelineState.get() == nullptr), LogMetal, Error, "Mesh shader: %ls", *NSStringToFString(MeshShader->GetSourceCode()));
+        UE_CLOGF((Pipeline->RenderPipelineState.get() == nullptr), LogMetal, Error, "Object shader: %ls", AmplificationShader ? *NSStringToFString(AmplificationShader->GetSourceCode()) : TEXT("NULL"));
+        UE_CLOGF((Pipeline->RenderPipelineState.get() == nullptr), LogMetal, Error, "Pixel shader: %ls", PixelShader ? *NSStringToFString(PixelShader->GetSourceCode()) : TEXT("NULL"));
+        UE_CLOGF((Pipeline->RenderPipelineState.get() == nullptr), LogMetal, Error, "Descriptor: %ls", *NSStringToFString(MeshPipelineDesc->description()));
+        UE_CLOGF((Pipeline->RenderPipelineState.get() == nullptr), LogMetal, Error, "Failed to generate a mesh render pipeline state object:\n\n %ls\n\n", *NSStringToFString(Error->localizedDescription()));
         
         // We need to pass a failure up the chain, so we'll clean up here.
         if(Pipeline->RenderPipelineState.get() == nullptr)
@@ -1293,8 +1305,11 @@ static FMetalShaderPipelinePtr CreateMTLRenderPipeline(FMetalDevice& Device, boo
 			delete Pipeline;
             return nil;
         }
-        
+
 #if METAL_DEBUG_OPTIONS
+		// Reset the pipeline descriptor to release MTLFunction/MTLLibrary references it retains.
+		Pipeline->MeshRenderDesc.reset();
+
         Pipeline->MeshSource = MeshShader->GetSourceCode();
         Pipeline->ObjectSource = AmplificationShader ? AmplificationShader->GetSourceCode() : nil;
         Pipeline->FragmentSource = PixelShader ? PixelShader->GetSourceCode() : nil;
@@ -1329,6 +1344,9 @@ FMetalPipelineStateCacheManager::FMetalPipelineStateCacheManager(FMetalDevice& D
 	FMetalShaderPipelineCache::Create(Device);
 	
 #if PLATFORM_IOS
+	ApplicationWillDeactivateDelegateHandle = FCoreDelegates::ApplicationWillDeactivateDelegate.AddStatic(&FShaderPipelineCache::PauseBatching);
+	ApplicationHasReactivatedDelegateHandle = FCoreDelegates::ApplicationHasReactivatedDelegate.AddStatic(&FShaderPipelineCache::ResumeBatching);
+	
 	OnShaderPipelineCachePreOpenDelegate = FShaderPipelineCache::GetCachePreOpenDelegate().AddRaw(this, &FMetalPipelineStateCacheManager::OnShaderPipelineCachePreOpen);
 	OnShaderPipelineCacheOpenedDelegate = FShaderPipelineCache::GetCacheOpenedDelegate().AddRaw(this, &FMetalPipelineStateCacheManager::OnShaderPipelineCacheOpened);
 	OnShaderPipelineCachePrecompilationCompleteDelegate = FShaderPipelineCache::GetPrecompilationCompleteDelegate().AddRaw(this, &FMetalPipelineStateCacheManager::OnShaderPipelineCachePrecompilationComplete);
@@ -1337,6 +1355,9 @@ FMetalPipelineStateCacheManager::FMetalPipelineStateCacheManager(FMetalDevice& D
 
 FMetalPipelineStateCacheManager::~FMetalPipelineStateCacheManager()
 {
+	FCoreDelegates::ApplicationWillDeactivateDelegate.Remove(ApplicationWillDeactivateDelegateHandle);
+	FCoreDelegates::ApplicationHasReactivatedDelegate.Remove(ApplicationHasReactivatedDelegateHandle);
+	
 	if (OnShaderPipelineCacheOpenedDelegate.IsValid())
 	{
 		FShaderPipelineCache::GetCacheOpenedDelegate().Remove(OnShaderPipelineCacheOpenedDelegate);

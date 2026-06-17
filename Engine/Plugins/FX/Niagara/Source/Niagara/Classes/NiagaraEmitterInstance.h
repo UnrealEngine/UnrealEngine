@@ -13,6 +13,7 @@ struct INiagaraComputeDataBufferInterface;
 struct FNiagaraComputeExecutionContext;
 struct FNiagaraScriptExecutionContext;
 class UNiagaraDataInterface;
+class UNiagaraParameterCollectionInstance;
 class FNiagaraSystemInstance;
 
 class FNiagaraEmitterInstanceImpl;
@@ -27,7 +28,7 @@ class FNiagaraEmitterInstance
 
 public:
 	explicit FNiagaraEmitterInstance(FNiagaraSystemInstance* InParentSystemInstance);
-	virtual ~FNiagaraEmitterInstance() {}
+	virtual ~FNiagaraEmitterInstance() = default;
 
 	//~Begin: Define Emitter Interface
 	virtual void Init(int32 InEmitterIdx);
@@ -38,6 +39,7 @@ public:
 
 	virtual void BindParameters(bool bExternalOnly) = 0;
 	virtual void UnbindParameters(bool bExternalOnly) = 0;
+	virtual void RebindParameterCollection(UNiagaraParameterCollectionInstance* OldCollection, UNiagaraParameterCollectionInstance* NewCollection) = 0;
 
 	virtual bool ShouldTick() const = 0;
 	virtual void PreTick() {}
@@ -80,6 +82,8 @@ public:
 	void SetFixedBounds(const FBox& InLocalBounds);
 	[[nodiscard]] FBox GetFixedBounds() const;
 	
+	[[nodiscard]] bool IsWaitingForPSOCaching() const { return bWaitingForPSO; }
+	
 #if WITH_EDITORONLY_DATA
 	uint32 GetTickTimeCycles() const { return TickTimeCycles; }
 	NIAGARA_API bool IsDisabledFromIsolation() const;
@@ -98,6 +102,8 @@ public:
 	[[nodiscard]] NIAGARA_API UNiagaraDataInterface* FindDataInterface(const FNiagaraVariable& InVariable) const;
 
 	[[nodiscard]] FNiagaraEmitterID GetEmitterID() const{ return FNiagaraEmitterID(EmitterIndex); }
+	
+	virtual void UpdatePSOStatus();
 
 	//////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -227,6 +233,7 @@ protected:
 	ENiagaraExecutionState				ExecutionState = ENiagaraExecutionState::Active;
 
 	bool								bCachedBoundsDynamic = false;
+	bool								bWaitingForPSO = false;
 	FBox								CachedBounds = FBox(ForceInit);
 	FBox								CachedSystemFixedBounds = FBox(ForceInit);
 

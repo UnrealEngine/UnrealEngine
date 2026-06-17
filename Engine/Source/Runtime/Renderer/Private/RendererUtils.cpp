@@ -7,10 +7,11 @@
 #include "RHIDefinitions.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "VisualizeTexture.h"
-#include "ScenePrivate.h"
 #include "SystemTextures.h"
 #include "UnifiedBuffer.h"
 #include "ComponentRecreateRenderStateContext.h"
+#include "Substrate/Substrate.h"
+#include "SceneTextures.h"
 
 static int32 GSkipNaniteLPIs = 1;
 static FAutoConsoleVariableRef CVarSkipNaniteLPIs(
@@ -199,38 +200,19 @@ FDepthBounds::FDepthBoundsValues FDepthBounds::CalculateNearFarDepthExcludingSky
 {
 	FDepthBounds::FDepthBoundsValues Values;
 
-	if (bool(ERHIZBuffer::IsInverted))
+	float SmallestFloatAbove0;
+
+	if (GPixelFormats[PF_DepthStencil].bIs24BitUnormDepthStencil)
 	{
-		float SmallestFloatAbove0;
-
-		if (GPixelFormats[PF_DepthStencil].bIs24BitUnormDepthStencil)
-		{
-			SmallestFloatAbove0 = 1.0f / 16777215.0f;			// 24bit norm depth
-		}
-		else
-		{
-			SmallestFloatAbove0 = 1.1754943508e-38;				// 32bit float depth
-		}
-
-		Values.MinDepth = SmallestFloatAbove0;
-		Values.MaxDepth = float(ERHIZBuffer::NearPlane);
+		SmallestFloatAbove0 = 1.0f / 16777215.0f;			// 24bit norm depth
 	}
 	else
 	{
-		float SmallestFloatBelow1;
-
-		if (GPixelFormats[PF_DepthStencil].bIs24BitUnormDepthStencil)
-		{
-			SmallestFloatBelow1 = 16777214.0f / 16777215.0f;	// 24bit norm depth
-		}
-		else
-		{
-			SmallestFloatBelow1 = 0.9999999404;					// 32bit float depth
-		}
-
-		Values.MinDepth = float(ERHIZBuffer::NearPlane);
-		Values.MaxDepth = SmallestFloatBelow1;
+		SmallestFloatAbove0 = 1.1754943508e-38f;				// 32bit float depth
 	}
+
+	Values.MinDepth = SmallestFloatAbove0;
+	Values.MaxDepth = 1.f;
 
 	return Values;
 }
@@ -239,29 +221,27 @@ IMPLEMENT_GLOBAL_SHADER_PARAMETER_STRUCT(FSubstratePublicGlobalUniformParameters
 
 namespace Substrate
 {
-	void PreInitViews(FScene& Scene)
+	// This version of the function is deprecated, as FScene no longer contains FSubstrateSceneData, and so is forced to return dummy data.
+	RENDERER_API TRDGUniformBufferRef<FSubstratePublicGlobalUniformParameters> GetPublicGlobalUniformBuffer(FRDGBuilder& GraphBuilder, FScene& Scene)
 	{
-		FSubstrateSceneData& SubstrateScene = Scene.SubstrateSceneData;
-		SubstrateScene.SubstratePublicGlobalUniformParameters = nullptr;
+		if (::Substrate::IsSubstrateEnabled())
+		{
+			return CreatePublicGlobalUniformBuffer(GraphBuilder, nullptr);
+		}
+		return nullptr;
 	}
 
-	void PostRender(FScene& Scene)
-	{
-		FSubstrateSceneData& SubstrateScene = Scene.SubstrateSceneData;
-		SubstrateScene.SubstratePublicGlobalUniformParameters = nullptr;
-	}
-
-	TRDGUniformBufferRef<FSubstratePublicGlobalUniformParameters> GetPublicGlobalUniformBuffer(FRDGBuilder& GraphBuilder, FScene& Scene)
+	TRDGUniformBufferRef<FSubstratePublicGlobalUniformParameters> GetPublicGlobalUniformBuffer(FRDGBuilder& GraphBuilder, const FSceneTextures& SceneTextures)
 	{		
 		if(::Substrate::IsSubstrateEnabled())
 		{
-			FSubstrateSceneData& SubstrateScene = Scene.SubstrateSceneData;
+			const FSubstrateSceneData* SubstrateScene = SceneTextures.SubstrateSceneData.Get();
 
-			if(SubstrateScene.SubstratePublicGlobalUniformParameters == nullptr)
+			if (!SubstrateScene || SubstrateScene->SubstratePublicGlobalUniformParameters == nullptr)
 			{
 				return CreatePublicGlobalUniformBuffer(GraphBuilder, nullptr);//We are creating a dummy here so pass in null for the scene data.
 			}
-			return SubstrateScene.SubstratePublicGlobalUniformParameters;
+			return SubstrateScene->SubstratePublicGlobalUniformParameters;
 		}
 
 		return nullptr;
@@ -280,10 +260,10 @@ namespace Nanite
 	}
 }
 
-void FBufferScatterUploader::UploadTo(FRDGBuilder& GraphBuilder, FRDGBuffer *DestBuffer, FRDGBuffer *ScatterOffsets, FRDGBuffer *Values, uint32 NumScatters, uint32 NumBytesPerElement, int32 NumValuesPerScatter)
+void FBufferScatterUploader::UploadTo(FRDGBuilder& GraphBuilder, FRDGBuffer *DestBuffer, FRDGBuffer *ScatterOffsets, FRDGBuffer *Values, uint32 NumScatters, uint32 NumBytesPerElement, int32 NumValuesPerScatter, EPixelFormat ValuePixelFormat)
 {
 	FScatterCopyParams ScatterCopyParams { NumScatters, NumBytesPerElement, NumValuesPerScatter };
-	ScatterCopyResource(GraphBuilder, DestBuffer, GraphBuilder.CreateSRV(ScatterOffsets), GraphBuilder.CreateSRV(Values), ScatterCopyParams);
+	ScatterCopyResource(GraphBuilder, DestBuffer, GraphBuilder.CreateSRV(ScatterOffsets), GraphBuilder.CreateSRV(Values, ValuePixelFormat), ScatterCopyParams);
 }
 
 void FBufferScatterUploader::UploadTo(FRDGBuilder& GraphBuilder, FRDGBuffer* DestBuffer, FRDGBuffer* ScatterOffsets, FRDGBuffer* Values, TFunction<uint64()>&& GetNumScatters, uint32 NumBytesPerElement, int32 NumValuesPerScatter)

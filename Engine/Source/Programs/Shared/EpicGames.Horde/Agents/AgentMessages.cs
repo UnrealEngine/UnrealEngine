@@ -72,8 +72,10 @@ namespace EpicGames.Horde.Agents
 	/// <param name="Executing"> Whether this lease has started executing on the agent yet </param>
 	/// <param name="Details"> Details of the payload being executed </param>
 	/// <param name="Outcome"> Outcome of the lease </param>
+	/// <param name="OutcomeReasons">List of outcome reasons, in string form</param>
+	/// <param name="OutcomeReasonsFlags">Outcome reasons as a uint64 (bit flags)</param>
 	/// <param name="State"> State of the lease (for AgentLeases) </param>
-	public record GetAgentLeaseResponse(LeaseId Id, LeaseId? ParentId, AgentId? AgentId, double? AgentRate, string Name, LogId? LogId, DateTime StartTime, DateTime? FinishTime, bool Executing, Dictionary<string, string>? Details, LeaseOutcome? Outcome, LeaseState? State);
+	public record GetAgentLeaseResponse(LeaseId Id, LeaseId? ParentId, AgentId? AgentId, double? AgentRate, string Name, LogId? LogId, DateTime StartTime, DateTime? FinishTime, bool Executing, Dictionary<string, string>? Details, LeaseOutcome? Outcome, string[] OutcomeReasons, long? OutcomeReasonsFlags, LeaseState? State);
 
 	/// <summary>
 	/// Information about a workspace synced on an agent
@@ -88,7 +90,7 @@ namespace EpicGames.Horde.Agents
 	/// <param name="MinScratchSpace">Minimum disk space that must be available *after* syncing this workspace (in megabytes)</param>
 	/// <param name="ConformDiskFreeSpace">Threshold for when to trigger an automatic conform of agent. Measured in megabytes free on disk</param>
 	public record GetAgentWorkspaceResponse(string? Cluster, string? UserName, string Identifier, string Stream, List<string>? View, bool BIncremental, string? Method, long? MinScratchSpace, long? ConformDiskFreeSpace);
-	
+
 	/// <summary>
 	/// Information about an agent
 	/// </summary>
@@ -129,5 +131,5 @@ namespace EpicGames.Horde.Agents
 	/// <summary>
 	/// Telemetry data sample
 	/// </summary>
-	public record GetAgentTelemetrySampleResponse(DateTime Time, float UserCpu, float IdleCpu, float SystemCpu, int FreeRam, int UsedRam, int TotalRam, long FreeDisk, long TotalDisk);
+	public record GetAgentTelemetrySampleResponse(DateTime Time, float UserCpu, float IdleCpu, float SystemCpu, int FreeRam, int UsedRam, int TotalRam, long WorkingFreeDisk, long WorkingTotalDisk, long SystemFreeDisk, long SystemTotalDisk);
 }

@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -13,7 +13,7 @@ class FSequencerTrackFilterCollection : public TFilterCollection<FSequencerTrack
 {
 public:
 	FSequencerTrackFilterCollection(ISequencerTrackFilters& InFilterInterface);
-	virtual ~FSequencerTrackFilterCollection() {};
+	virtual ~FSequencerTrackFilterCollection() = default;
 
 	// @todo Maybe this should get moved in to TFilterCollection
 	bool ContainsFilter(const TSharedRef<FSequencerTrackFilter>& InItem) const;

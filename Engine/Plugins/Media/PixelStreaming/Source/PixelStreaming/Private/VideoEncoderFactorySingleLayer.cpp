@@ -102,7 +102,7 @@ namespace UE::PixelStreaming
 				});
 				// Also update our local SelectedCodec to reflect what the state will be
 				SelectedCodec = EPixelStreamingCodec::VP8;
-				UE_LOG(LogPixelStreaming, Warning, TEXT("No more HW encoders available. Falling back to software encoding"));
+				UE_LOGF(LogPixelStreaming, Warning, "No more HW encoders available. Falling back to software encoding");
 				CodecMap.Remove(EPixelStreamingCodec::H264);
 				CodecMap.Remove(EPixelStreamingCodec::AV1);
 			}
@@ -123,7 +123,7 @@ namespace UE::PixelStreaming
 			}
 			else
 			{
-				UE_LOG(LogPixelStreaming, Error, TEXT("Selected codec was not a supported codec."));
+				UE_LOGF(LogPixelStreaming, Error, "Selected codec was not a supported codec.");
 			}
 
 			// We can still support flex-fec even if we're not negotiating codecs

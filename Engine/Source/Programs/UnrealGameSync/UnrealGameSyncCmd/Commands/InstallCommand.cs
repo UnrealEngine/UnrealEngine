@@ -9,7 +9,7 @@ namespace UnrealGameSyncCmd.Commands
 	{
 		public override async Task ExecuteAsync(CommandContext context)
 		{
-			await InstallUtils.UpdateInstallAsync(true, context.Logger);
+			await InstallUtils.UpdateInstallAsync(true, context.Logger!);
 		}
 	}
 }

@@ -2361,7 +2361,7 @@ KEYWORD(110 || ES, 999, ENUM);
 case 146:
 YY_RULE_SETUP
 #line 408 "../../../../../Source/ThirdParty/hlslcc/hlslcc/src/hlslcc_lib/hlsl_lexer.ll"
-KEYWORD(110 || ES, 999, TYPEDEF);
+return TYPEDEF;
 	YY_BREAK
 case 147:
 YY_RULE_SETUP

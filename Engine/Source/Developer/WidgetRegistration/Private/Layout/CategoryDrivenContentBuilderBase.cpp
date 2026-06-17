@@ -10,6 +10,7 @@
 #include "Layout/SeparatorBuilder.h"
 #include "Layout/SeparatorTemplates.h"
 #include "Layout/Visibility.h"
+#include "Widgets/SInvalidationPanel.h"
 
 namespace UE::CategoryDrivenContentBuilderBase::Private
 {
@@ -143,15 +144,31 @@ void FCategoryDrivenContentBuilderBase::CreateWidget()
 		+ SSplitter::Slot()
 		.Resizable(false)
 		.SizeRule(SSplitter::SizeToContent)
+		[
+#if UE_SLATE_WITH_DYNAMIC_INVALIDATION
+			SNew(SInvalidationPanel)
+			.UseDynamicInvalidation(true)
 			[
+#endif
 				CategoryToolbarVBox.ToSharedRef()
+#if UE_SLATE_WITH_DYNAMIC_INVALIDATION
 			]
+#endif
+		]
 
 		+ SSplitter::Slot()
 		.SizeRule(SSplitter::FractionOfParent)
+		[
+#if UE_SLATE_WITH_DYNAMIC_INVALIDATION
+			SNew(SInvalidationPanel)
+			.UseDynamicInvalidation(true)
 			[
+#endif
 				MainContentVerticalBox->AsShared()
-			];
+#if UE_SLATE_WITH_DYNAMIC_INVALIDATION
+			]
+#endif
+		];
 	
 		ToolkitWidgetContainerVBox->AddSlot()
     	.VAlign(VAlign_Fill)

@@ -6,6 +6,7 @@
 #include "MetasoundEditorGraphBuilder.h"
 #include "MetasoundEditorGraphNode.h"
 #include "MetasoundEditorModule.h"
+#include "MetaSoundGraphPanelPinFactory.h"
 #include "Widgets/Layout/SBox.h"
 
 #define LOCTEXT_NAMESPACE "SMetasoundFilterFrequencyResponsePlots"
@@ -17,7 +18,7 @@ namespace Metasound::Editor
 		inline bool IsConnectedAudioOutputPin(const UEdGraphPin* Pin)
 		{
 			const bool bIsPinConnected = !Pin->LinkedTo.IsEmpty();
-			const bool bIsAudioOutputPin = Pin->Direction == EGPD_Output && Pin->PinType.PinCategory == FGraphBuilder::PinCategoryAudio;
+			const bool bIsAudioOutputPin = Pin->Direction == EGPD_Output && Pin->PinType.PinCategory == FMetaSoundGraphPanelPinFactory::PinCategoryAudio;
 			return (bIsAudioOutputPin && bIsPinConnected);
 		}
 	} // namespace SMetasoundFilterFrequencyResponsePlotsPrivate
@@ -453,7 +454,7 @@ namespace Metasound::Editor
 			const bool bHasConnectedAudioOutputPins = GraphNode->Pins.ContainsByPredicate(IsConnectedAudioOutputPin);
 			for (UEdGraphPin* Pin : GraphNode->Pins)
 			{
-				const bool bIsAudioOutputPin = Pin->Direction == EGPD_Output && Pin->PinType.PinCategory == FGraphBuilder::PinCategoryAudio;
+				const bool bIsAudioOutputPin = Pin->Direction == EGPD_Output && Pin->PinType.PinCategory == FMetaSoundGraphPanelPinFactory::PinCategoryAudio;
 				if (bIsAudioOutputPin)
 				{
 					const bool bIsPinConnected = !Pin->LinkedTo.IsEmpty();

@@ -7,6 +7,10 @@
 #pragma once
 
 #include "Algo/Reverse.h"
+#include "Async/TransactionallySafeSharedMutex.h"
+#include "Async/SharedMutex.h"
+#include "Async/TransactionallySafeSharedRecursiveMutex.h"
+#include "Async/SharedRecursiveMutex.h"
 #include "Containers/Array.h"
 #include "Containers/Map.h"
 #include "Containers/Set.h"
@@ -53,6 +57,8 @@ CORE_API DECLARE_LOG_CATEGORY_EXTERN(LogConfig, Log, All);
 #define ALLOW_INI_OVERRIDE_FROM_COMMANDLINE			(UE_SERVER || !(UE_BUILD_SHIPPING))
 #define CONFIG_CAN_SAVE_COMMENTS (WITH_EDITOR)
 
+
+using FConfigSystemMutex = UE::FTransactionallySafeSharedRecursiveMutex;
 
 ///////////////////////////////////////////////////////////////////////////////
 // Info about the deprecation of functions returning non-const FConfigSections:
@@ -509,6 +515,9 @@ public:
 	// input
 	bool bTrackModifiedSections = true;
 	bool bTrackLoadedFiles = false;
+	bool bIsUnloadingPlugin = false;
+	// if this is true and bTrackLoadedFiles is set, then we ignore files in LoadedFiles array
+	bool bSkipLoadingAlreadyLoadedFiles = false;
 
 	// output
 	TMap<FName, TSet<FString>> ModifiedSectionsPerBranch;
@@ -603,6 +612,9 @@ private:
 	// if this is set, then we track changes made to sections for saving or replaying later (currently unused)
 	FConfigCommandStream* ChangeTracker = nullptr;
 	
+	// thread safety for reading while something is modifying this file
+	FConfigSystemMutex SharedMutex;
+	
 #if UE_WITH_CONFIG_TRACKING
 	mutable TRefCountPtr<UE::ConfigAccessTracking::FFile> FileAccess;
 #endif
@@ -661,7 +673,7 @@ public:
 		return FConfigFileMap::GetKeys(Keys);
 	}
 
-	inline int32 Remove(KeyConstPointerType InKey)
+	inline int32 Remove(KeyInitType InKey)
 	{
 		UE::TWriteScopeLock ScopeLock(ConfigFileMapLock);
 		return FConfigFileMap::Remove(InKey);
@@ -720,8 +732,8 @@ public:
 	bool operator==( const FConfigFile& Other ) const;
 	bool operator!=( const FConfigFile& Other ) const;
 
-	CORE_API bool Combine(const FString& Filename);
-	CORE_API void CombineFromBuffer(const FString& Buffer, const FString& FileHint);
+	CORE_API bool Combine(const FString& Filename, bool bHandleSymbolCommands = true);
+	CORE_API void CombineFromBuffer(const FString& Buffer, const FString& FileHint, bool bHandleSymbolCommands = true);
 	CORE_API void Read( const FString& Filename );
 
 	/**
@@ -755,9 +767,10 @@ private:
 	 *  Any section in this array that is not found in InOutSectionTexts will be ignored.
 	 *  Any section in InOutSectionTexts that is not in this array will be appended to the end.
 	 *  Duplicate entries are ignored; the first found index is used.
+	 * @param OriginalContents - [optional] If set, and the string matches the generated string to write out, we skip the write to disk (it will return true)
 	 * @return TRUE if the write was successful
 	 */
-	bool WriteInternal(const FString& Filename, bool bDoRemoteWrite, TMap<FString, FString>& InOutSectionTexts, const TArray<FString>& InSectionOrder);
+	bool WriteInternal(const FString& Filename, bool bDoRemoteWrite, TMap<FString, FString>& InOutSectionTexts, const TArray<FString>& InSectionOrder, FString* OriginalContents);
 
 	/** Write a ConfigFile to InOutText, constructed from the given SectionTexts, in the given order, with sections in *this overriding sections in SectionTexts
 	 * @param InOutText - The string to write to
@@ -1085,12 +1098,22 @@ enum class EBranchReplayMethod : uint8
 };
 
 
-// NOTE: These are currently unused - here for future use
+// this is the ordering within dynamic layers - for any given priority, the order is indeterminate (controlled by discovery of the 
+// file on disk, or pulled down from hotfix server, etc)
 enum class DynamicLayerPriority : uint16
 {
+	// unknown priority, lowest priority
 	Unknown = 0,
-	Plugin = 20,
+	// plugins built into UE (a project can disable them, but these may want to override settings in a project plugin)
+	EnginePlugin = 10,
+	Plugin UE_DEPRECATED(5.8, "DynamicLayerPriority::Plugin is deprecated, use EnginePlugin or ProjectPlugin instead") = 20,
+	// plugins in Project/Plugins, or external locations, that the project has enabled
+	ProjectPlugin = 30,
+	// this special layer allows for a .ini file specified in the project to override any plugin settings, just in cast that is needed
+	ProjectPluginOverrides = 49,
+	// GameFeaturePlugins tend to come and go, and expect to override other plugin settings
 	GameFeature = 50,
+	// hotfixes are generally going to the highest priority to be able to override any setting
 	Hotfix = 80,
 };
 
@@ -1152,12 +1175,9 @@ public:
 	 * Additonally, returns the FConfigFIle object that contains just the loaded sections
 	 * Can return the modified sections if the callers wants to reloadconfig on classes
 	 */
-	CORE_API bool AddDynamicLayerToHierarchy(const FString& Filename, FConfigModificationTracker* ModificationTracker=nullptr, TSet<FString>* GlobalConfigFileCache=nullptr, TSet<FString>* PluginConfigFileCache=nullptr);
-	CORE_API bool AddDynamicLayersToHierarchy(const TArray<FDynamicLayerInfo>& Layers, FConfigModificationTracker* ModificationTracker=nullptr, TSet<FString>* GlobalConfigFileCache=nullptr, TSet<FString>* PluginConfigFileCache=nullptr, bool bForceFullDynamicLayerUpdate=false);
+	CORE_API bool AddDynamicLayerToHierarchy(const FString& Filename, FConfigModificationTracker* ModificationTracker=nullptr, const TSet<FString>* GlobalConfigFileCache=nullptr, const TSet<FString>* PluginConfigFileCache=nullptr);
+	CORE_API bool AddDynamicLayersToHierarchy(const TArray<FDynamicLayerInfo>& Layers, FConfigModificationTracker* ModificationTracker=nullptr, const TSet<FString>* GlobalConfigFileCache=nullptr, const TSet<FString>* PluginConfigFileCache=nullptr, bool bForceFullDynamicLayerUpdate=false);
 
-	UE_DEPRECATED(5.6, "Use AddDynamicLayersToHierarchy that takes a FDynamicLayerInfo list")
-	CORE_API bool AddDynamicLayersToHierarchy(const TArray<FString>& Filenames, FName Tag=NAME_None, DynamicLayerPriority Priority=DynamicLayerPriority::Unknown, FConfigModificationTracker* ModificationTracker =nullptr);
-	
 	// Add a preloaded string as a dynamic layer (useful for hotfixing)
 	CORE_API bool AddDynamicLayerStringToHierarchy(const FString& Filename, const FString& Contents, FName Tag=NAME_None, DynamicLayerPriority Priority=DynamicLayerPriority::Unknown, FConfigModificationTracker* ModificationTracker=nullptr);
 	
@@ -1173,6 +1193,11 @@ public:
 	 */
 	CORE_API void SafeUnload();
 	CORE_API void SafeReload();
+
+	/**
+	 * Updates the inactive timer to the current time
+	 */
+	CORE_API void UpdateInactiveTimer();
 
 	/** Recalculate the usable values from all static and dynamic layers. Useful if you update a layer and need to see results in 
 	 * the InMemoryFile (ie what GConfig->GetXXX returns) 
@@ -1231,7 +1256,7 @@ private:
 	friend class FConfigCacheIni;
 	
 	// when we last Found the branch to pull data from it, this is used to unload after it's been unused for some time
-	TSAN_ATOMIC(double) InactiveTimer;
+	TSAN_ATOMIC(double) InactiveTimer = -1;
 };
 
 
@@ -1357,6 +1382,9 @@ public:
 	/** Same as FindBranch, but this will not reload a formerly SafeUnload'd branch */
 	CORE_API FConfigBranch* FindBranchWithNoReload(FName BaseIniName, const FString& Filename);
 
+	/** Same as FindBranch, but only if the provided tag is found for one of its dynamic layers */
+	CORE_API FConfigBranch* FindBranchWithDynamicLayerTag(FName BaseIniName, FName Tag);
+
 	/** Create a new branch for FIlename, and return it */
 	CORE_API FConfigBranch& AddNewBranch(const FString& Filename);
 	
@@ -1364,8 +1392,7 @@ public:
 	
 	CORE_API TArray<FString> GetFilenames();
 
-
-	CORE_API void Flush(bool bRemoveFromCache, const FString& Filename=TEXT(""));
+	CORE_API bool Flush(bool bRemoveFromCache, const FString& Filename=TEXT(""));
 
 	CORE_API void LoadFile( const FString& InFilename, const FConfigFile* Fallback = NULL, const TCHAR* PlatformString = NULL );
 	CORE_API void SetFile( const FString& InFilename, const FConfigFile* NewConfigFile );

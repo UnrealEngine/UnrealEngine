@@ -1,9 +1,9 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "StateTreeAssetCompilationHandler.h"
 
 #include "AnimNextRigVMAssetEditorData.h"
-#include "AnimNextScopedCompileJob.h"
+#include "UAFCompilationScope.h"
 #include "AnimNextStateTree.h"
 #include "AnimNextStateTree_EditorData.h"
 #include "Editor.h"
@@ -18,10 +18,11 @@ namespace UE::UAF::StateTree
 FStateTreeAssetCompilationHandler::FStateTreeAssetCompilationHandler(UObject* InAsset)
 	: FAssetCompilationHandler(InAsset)
 {
-	UAnimNextStateTree* AnimNextStateTree = Cast<UAnimNextStateTree>(InAsset);
+	UAnimNextStateTree* AnimNextStateTree = CastChecked<UAnimNextStateTree>(InAsset);
+	UStateTree* StateTree = AnimNextStateTree->StateTree;
+	check(AnimNextStateTree->StateTree);
 	CachedStateTree = AnimNextStateTree->StateTree;
 	UStateTreeEditingSubsystem::ValidateStateTree(AnimNextStateTree->StateTree);
-	EditorDataHash = AnimNextStateTree->StateTree->LastCompiledEditorDataHash;
 }
 
 void FStateTreeAssetCompilationHandler::Initialize()
@@ -51,25 +52,25 @@ void FStateTreeAssetCompilationHandler::Compile(TSharedRef<Workspace::IWorkspace
 		return;
 	}
 
-	UE::UAF::UncookedOnly::FScopedCompileJob CompileJob(AnimNextStateTree);
+	UE::UAF::UncookedOnly::FCompilationScope CompileScope(AnimNextStateTree);
+	FCompilerResultsLog& CompileLog = CompileScope.GetLogForObject(AnimNextStateTree);
 
 	// We can't recompile state tree while in PIE
 	if (!GEditor->IsPlaySessionInProgress())
 	{
 		// First compile the state tree
 		FStateTreeCompilerLog Log;
-		bLastCompileSucceeded = UStateTreeEditingSubsystem::CompileStateTree(AnimNextStateTree->StateTree, Log);
-		EditorDataHash = AnimNextStateTree->StateTree->LastCompiledEditorDataHash;
+		UStateTreeEditingSubsystem::CompileStateTree(AnimNextStateTree->StateTree, Log);
 
 		// Add to messages
 		for(const TSharedRef<FTokenizedMessage>& Message : Log.ToTokenizedMessages())
 		{
-			CompileJob.GetLog().AddTokenizedMessage(Message);
+			CompileLog.AddTokenizedMessage(Message);
 		}
 	}
 	else
 	{
-		CompileJob.GetLog().Note(*FString::Printf(TEXT("StateTree '%s' compilation was skipped because PIE was running"), *InAsset->GetName()));
+		CompileLog.Note(*FString::Printf(TEXT("StateTree '%s' compilation was skipped because PIE was running"), *InAsset->GetName()));
 	}
 
 	// Call super to compile the RigVM Asset 
@@ -88,14 +89,13 @@ UE::UAF::Editor::ECompileStatus FStateTreeAssetCompilationHandler::GetCompileSta
 	UE::UAF::Editor::ECompileStatus StateTreeAssetStatus = UE::UAF::Editor::ECompileStatus::Unknown;
 	if (AnimNextStateTree->StateTree)
 	{
-		const bool bCompiledDataResetDuringLoad = AnimNextStateTree->StateTree->LastCompiledEditorDataHash == EditorDataHash && !AnimNextStateTree->StateTree->IsReadyToRun();
-		if (!bLastCompileSucceeded || bCompiledDataResetDuringLoad)
-		{
-			StateTreeAssetStatus = UE::UAF::Editor::ECompileStatus::Error;
-		}
-		else if (AnimNextStateTree->StateTree->LastCompiledEditorDataHash != EditorDataHash)
+		if (AnimNextStateTree->StateTree->IsEditorDataDirty())
 		{
 			StateTreeAssetStatus = UE::UAF::Editor::ECompileStatus::Dirty;
+		}
+		else if (!AnimNextStateTree->StateTree->IsReadyToRun())
+		{
+			StateTreeAssetStatus = UE::UAF::Editor::ECompileStatus::Error;
 		}
 		else
 		{
@@ -115,7 +115,6 @@ void FStateTreeAssetCompilationHandler::UpdateCachedInfo()
 	}
 
 	UStateTreeEditingSubsystem::ValidateStateTree(StateTree);
-	EditorDataHash = UStateTreeEditingSubsystem::CalculateStateTreeHash(StateTree);
 	OnCompileStatusChanged().ExecuteIfBound();
 }
 

@@ -6,10 +6,14 @@
 #include "CoreMinimal.h"
 #include "RHI.h"
 #include "SceneUtils.h"
-#include "ScenePrivate.h"
 #include "SpriteIndexBuffer.h"
 #include "ClearQuad.h"
 #include "DataDrivenShaderPlatformInfo.h"
+#include "ProfilingDebugging/RealtimeGPUProfiler.h"
+#include "RenderGraph.h"
+#include "Shader.h"
+#include "SceneRendering.h"
+#include "SceneTextures.h"
 
 static TAutoConsoleVariable<int32> CVarVoxel(
 	TEXT("r.Voxel"),
@@ -140,6 +144,8 @@ IMPLEMENT_GLOBAL_SHADER_STRUCT( FRayCastTilesCS,		FTileBricksParameters, "/Engin
 IMPLEMENT_GLOBAL_SHADER_STRUCT( FScatterVoxelsCS,		FTileBricksParameters, "/Engine/Private/Nanite/Voxel/ScatterBricks.usf", "ScatterVoxels",	SF_Compute );
 IMPLEMENT_GLOBAL_SHADER_STRUCT( FScatterResolveCS,		FTileBricksParameters, "/Engine/Private/Nanite/Voxel/ScatterBricks.usf", "ScatterResolve",	SF_Compute );
 #endif
+
+#undef IMPLEMENT_GLOBAL_SHADER_STRUCT
 
 BEGIN_SHADER_PARAMETER_STRUCT( FDrawBricksParameters, )
 	SHADER_PARAMETER_STRUCT_REF( FViewUniformShaderParameters, View )
@@ -315,7 +321,6 @@ void DrawVisibleBricks(
 	}
 
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, NaniteVoxel, "NaniteVoxel");
-	RDG_GPU_STAT_SCOPE(GraphBuilder, NaniteVoxel);
 
 	int32 VoxelMethod = CVarVoxelMethod.GetValueOnRenderThread();
 

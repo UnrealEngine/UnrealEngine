@@ -18,6 +18,7 @@ public class InterchangeCore : ModuleRules
 			new string[]
 			{
 				"SlateCore",
+				"Analytics"
 			}
 		);
 	}

@@ -240,7 +240,7 @@ void RigGeometry<T>::CalculateLocalJointTransformsFromWorldTransforms(const std:
     const auto& jointRig = GetJointRig();
     restPose = Eigen::Matrix<T, 3, -1>(3, jointRig.NumJoints());
     restOrientationEulers = Eigen::Matrix<T, 3, -1>(3, jointRig.NumJoints());
-    const T convertToDegrees = 180 / CARBON_PI;
+    const T convertToDegrees = static_cast<T>(180 / CARBON_PI);
 
     for (std::uint16_t jointIndex = 0; jointIndex < jointRig.NumJoints(); jointIndex++)
     {
@@ -2668,7 +2668,7 @@ void RigGeometry<T>::Mirror(const std::map<std::string, std::vector<int>>& symme
             }
 
             auto sIt2 = symmetries.find(symmetricMeshName);
-            if (sIt2 == symmetries.end())
+            if (sIt2 != symmetries.end())
             {
                 if (sIt->second != sIt2->second)
                 {
@@ -2922,12 +2922,16 @@ void RigGeometry<T>::Transfer(int meshIndex, const RigGeometry<T>& otherRig, int
     m->jointRig2.SetSkinningWeights(newMeshData->meshName, otherRig.m->jointRig2.GetSkinningWeights(newMeshData->meshName));
 
     Eigen::Matrix<T, -1, -1> blendshapeMatrixDense;
-
     if (otherMeshData->blendshapeMatrixDense.size() > 0)
     {
         blendshapeMatrixDense = Eigen::Matrix<T, -1, -1>::Zero(newMeshData->mesh.NumVertices() * 3, currMeshData->blendshapeMatrixDense.cols());
         Mesh<T> currMesh = currMeshData->mesh;
         currMesh.Triangulate();
+
+        newMeshData->blendshapeChannels.clear();
+        for (auto blendshapeChannelIndex : currMeshData->blendshapeChannels) {
+            newMeshData->blendshapeChannels.push_back(blendshapeChannelIndex);
+        }
 
         const Mesh<T>& newMesh = newMeshData->mesh;
         if (newMesh.NumTriangles() > 0)

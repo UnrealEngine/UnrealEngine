@@ -36,6 +36,10 @@ protected:
 	TArray<TObjectPtr<UEnvQueryOption>> Options;
 
 public:
+	/** Set to true to not cook this query into client builds. Useful for server-only AI queries. */
+	UPROPERTY(EditAnywhere, Category=Query)
+	uint8 bStripFromClientBuilds : 1 = false;
+
 	/** Gather all required named params */
 	AIMODULE_API void CollectQueryParams(UObject& QueryOwner, TArray<FAIDynamicParam>& NamedValues) const;
 
@@ -47,6 +51,15 @@ public:
 	AIMODULE_API virtual void PostRename(UObject* OldOuter, const FName OldName) override;
 	AIMODULE_API virtual void PostDuplicate(bool bDuplicateForPIE) override;
 #endif // WITH_EDITOR
+
+	virtual bool NeedsLoadForClient() const override
+	{
+		return !bStripFromClientBuilds && Super::NeedsLoadForClient();
+	}
+	virtual bool NeedsLoadForEditorGame() const override
+	{
+		return !bStripFromClientBuilds && Super::NeedsLoadForEditorGame();
+	}
 
 	FName GetQueryName() const { return QueryName; }
 

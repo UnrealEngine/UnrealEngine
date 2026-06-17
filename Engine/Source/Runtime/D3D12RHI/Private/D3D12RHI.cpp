@@ -14,12 +14,20 @@
 #include "D3D12AmdExtensions.h"
 #include "D3D12IntelExtensions.h"
 
+#include "D3D12Tracing.h"
+
 #if !defined(D3D12_PLATFORM_NEEDS_DISPLAY_MODE_ENUMERATION)
 	#define D3D12_PLATFORM_NEEDS_DISPLAY_MODE_ENUMERATION 1
 #endif
 
 DEFINE_LOG_CATEGORY(LogD3D12RHI);
 DEFINE_LOG_CATEGORY(LogD3D12GapRecorder);
+
+int32 GD3D12RequestExitOnGPUTimeout = 0;
+static FAutoConsoleVariableRef CVarD3D12RequestExitOnGPUTimeout(
+	TEXT("D3D12.RequestExitOnGPUTimeout"),
+	GD3D12RequestExitOnGPUTimeout,
+	TEXT("Request exit on GPU timeouts, useful for external crash handlers"));
 
 int32 GD3D12BindResourceLabels = 1;
 static FAutoConsoleVariableRef CVarD3D12BindResourceLabels(
@@ -57,8 +65,8 @@ FD3D12WorkaroundFlags GD3D12WorkaroundFlags;
 
 using namespace D3D12RHI;
 
-FD3D12DynamicRHI::FD3D12DynamicRHI(const TArray<TSharedPtr<FD3D12Adapter>>& ChosenAdaptersIn, bool bInPixEventEnabled)
-	: ChosenAdapters(ChosenAdaptersIn)
+FD3D12DynamicRHI::FD3D12DynamicRHI(TSharedPtr<FD3D12Adapter>& InChosenAdapter, bool bInPixEventEnabled)
+	: ChosenAdapter(InChosenAdapter)
 	, bPixEventEnabled(bInPixEventEnabled)
 	, AmdAgsContext(nullptr)
 	, AmdSupportedExtensionFlags(0)
@@ -226,7 +234,7 @@ FD3D12DynamicRHI::FD3D12DynamicRHI(const TArray<TSharedPtr<FD3D12Adapter>>& Chos
 	GRHISupportsRHIThread = true;
 
 	GRHISupportsParallelRHIExecute = true;
-	GRHISupportsParallelRenderPasses = true;
+	GRHIGlobals.ParallelRenderPasses.Supported = true;
 
 	GRHISupportsRawViewsForAnyBuffer = true;
 
@@ -252,11 +260,15 @@ FD3D12DynamicRHI::FD3D12DynamicRHI(const TArray<TSharedPtr<FD3D12Adapter>>& Chos
 	GRHIGlobals.SupportsVertexShaderUAVs = true;
 
 	GRHIGlobals.NeedsExtraTransitions = true;
+
+#if PLATFORM_WINDOWS
+	InitializeDeviceAgnosticVendorAPI();
+#endif
 }
 
 void FD3D12DynamicRHI::PostInit()
 {
-	for (TSharedPtr<FD3D12Adapter>& Adapter : ChosenAdapters)
+	if (FD3D12Adapter* const Adapter = ChosenAdapter.Get())
 	{
 		Adapter->InitializeExplicitDescriptorHeap();
 
@@ -269,18 +281,16 @@ void FD3D12DynamicRHI::PostInit()
 
 FD3D12DynamicRHI::~FD3D12DynamicRHI()
 {
-	UE_LOG(LogD3D12RHI, Log, TEXT("~FD3D12DynamicRHI"));
+	UE_LOGF(LogD3D12RHI, Log, "~FD3D12DynamicRHI");
 
-	check(ChosenAdapters.Num() == 0);
+	check(!ChosenAdapter.IsValid());
 }
 
 void FD3D12DynamicRHI::ForEachQueue(TFunctionRef<void(FD3D12Queue&)> Callback)
 {
-	for (uint32 AdapterIndex = 0; AdapterIndex < GetNumAdapters(); ++AdapterIndex)
+	if (FD3D12Adapter* const Adapter = ChosenAdapter.Get())
 	{
-		FD3D12Adapter& Adapter = GetAdapter(AdapterIndex);
-
-		for (FD3D12Device* Device : Adapter.GetDevices())
+		for (FD3D12Device* const Device : Adapter->GetDevices())
 		{
 			for (FD3D12Queue& Queue : Device->GetQueues())
 			{
@@ -302,6 +312,15 @@ void FD3D12DynamicRHI::Shutdown()
 	// Reset the RHI initialized flag.
 	GIsRHIInitialized = false;
 
+#if WITH_NVAPI_RAYTRACING_VALIDATION
+	if (RayTracingValidationCallbackHandle)
+	{		
+		const NvAPI_Status NvStatus = NvAPI_D3D12_UnregisterRaytracingValidationMessageCallback(GetAdapter().GetD3DDevice5(), RayTracingValidationCallbackHandle);
+		check(NvStatus == NVAPI_OK);
+		RayTracingValidationCallbackHandle = nullptr;
+	}
+#endif
+
 #if WITH_AMD_AGS
 	if (AmdAgsContext)
 	{
@@ -322,7 +341,7 @@ void FD3D12DynamicRHI::Shutdown()
 	// Ask all initialized FRenderResources to release their RHI resources.
 	FRenderResource::ReleaseRHIForAllResources();
 
-	for (TSharedPtr<FD3D12Adapter>& Adapter : ChosenAdapters)
+	if (FD3D12Adapter* const Adapter = ChosenAdapter.Get())
 	{
 		Adapter->CleanupResources();
 		Adapter->BlockUntilIdle();
@@ -337,7 +356,7 @@ void FD3D12DynamicRHI::Shutdown()
 	check(ObjectsToDelete.Num() == 0);
 
 	// Delete adapters, devices, queues, command contexts etc
-	ChosenAdapters.Empty();
+	ChosenAdapter.Reset();
 
 	check(ObjectsToDelete.Num() == 0);
 
@@ -353,6 +372,11 @@ void FD3D12DynamicRHI::Shutdown()
 		WinPixGpuCapturerHandle = nullptr;
 	}
 #endif
+}
+
+void FD3D12DynamicRHI::RHIGetMemoryStats(FRHIMemoryStats& OutStats)
+{
+	OutStats = MemoryStats;
 }
 
 FD3D12CommandContext* FD3D12DynamicRHI::CreateCommandContext(FD3D12Device* InParent, ED3D12QueueType InQueueType, bool InIsDefaultContext)
@@ -384,11 +408,6 @@ IRHICommandContext* FD3D12DynamicRHI::RHIGetDefaultContext()
 	return DefaultCommandContext;
 }
 
-void FD3D12DynamicRHI::RHIFlushResources()
-{
-	// Nothing to do (yet!)
-}
-
 void FD3D12DynamicRHI::EnqueueEndOfPipeTask(TUniqueFunction<void()> TaskFunc, TUniqueFunction<void(FD3D12Payload&)> ModifyPayloadCallback)
 {
 	SCOPED_NAMED_EVENT_TEXT("EnqueueEndOfPipeTask", FColor::Yellow);
@@ -407,9 +426,11 @@ void FD3D12DynamicRHI::EnqueueEndOfPipeTask(TUniqueFunction<void()> TaskFunc, TU
 	{
 		FD3D12Payload* Payload = new FD3D12Payload(Queue);
 
-		FD3D12SyncPointRef SyncPoint = FD3D12SyncPoint::Create(ED3D12SyncPointType::GPUAndCPU, GetD3DCommandQueueTypeName(Queue.QueueType) );
+		FD3D12SyncPointRef SyncPoint = FD3D12SyncPoint::Create(ED3D12SyncPointType::GPUAndCPU, GetD3DCommandQueueTypeFName(Queue.QueueType));
 		Payload->SyncPointsToSignal.Emplace(SyncPoint);
 		Prereqs.Add(SyncPoint->GetGraphEvent());
+
+		IF_RENDER_TRACING_ENABLED(RenderTracing::D3D12::SignalSyncPoint(Payload, SyncPoint));
 
 		if (ModifyPayloadCallback)
 			ModifyPayloadCallback(*Payload);
@@ -460,12 +481,18 @@ void FD3D12DynamicRHI::RHIProcessDeleteQueue()
 					ObjectToDelete.Heap->Release();
 					break;
 				case FD3D12DeferredDeleteObject::EType::DescriptorHeap:
-					ObjectToDelete.DescriptorHeap->GetParentDevice()->GetDescriptorHeapManager().ImmediateFreeHeap(ObjectToDelete.DescriptorHeap);
+					ObjectToDelete.DescriptorHeap->Release();
 					break;
 				case FD3D12DeferredDeleteObject::EType::D3DObject:
 					ObjectToDelete.D3DObject->Release();
 					break;
 #if PLATFORM_SUPPORTS_BINDLESS_RENDERING
+				case FD3D12DeferredDeleteObject::EType::DescriptorAllocation:
+					ObjectToDelete.DescriptorAllocation.Device->GetBindlessDescriptorAllocator().FreeDescriptors(
+						ObjectToDelete.DescriptorAllocation.Allocation,
+						ObjectToDelete.DescriptorAllocation.TypeMask
+					);
+					break;
 				case FD3D12DeferredDeleteObject::EType::BindlessDescriptor:
 					ObjectToDelete.BindlessDescriptor.Device->GetBindlessDescriptorManager().ImmediateFree(ObjectToDelete.BindlessDescriptor.Handle);
 					break;
@@ -508,12 +535,9 @@ void FD3D12DynamicRHI::RHIProcessDeleteQueue()
 	}
 
 	// Clear all bound resources since we are about to flush pending deletions.
-
-	for (uint32 AdapterIndex = 0; AdapterIndex < GetNumAdapters(); ++AdapterIndex)
+	if (FD3D12Adapter* const Adapter = ChosenAdapter.Get())
 	{
-		FD3D12Adapter& Adapter = GetAdapter(AdapterIndex);
-
-		for (FD3D12Device* Device : Adapter.GetDevices())
+		for (FD3D12Device* const Device : Adapter->GetDevices())
 		{
 			Device->GetDefaultCommandContext().ClearState(FD3D12ContextCommon::EClearStateMode::TransientOnly);
 		}
@@ -522,22 +546,7 @@ void FD3D12DynamicRHI::RHIProcessDeleteQueue()
 
 void FD3D12DynamicRHI::RHIEndFrame_RenderThread(FRHICommandListImmediate& RHICmdList)
 {
-	// Close the GPU profiler frame
-#if (RHI_NEW_GPU_PROFILER == 0)
-	RHICmdList.EnqueueLambdaMultiPipe(GetEnabledRHIPipelines(), FRHICommandListBase::EThreadFence::Enabled, TEXT("D3D12 EndFrame"),
-		[this](FD3D12ContextArray const& Contexts)
-	{
-		for (auto& Adapter : ChosenAdapters)
-		{
-			for (auto& Device : Adapter->GetDevices())
-			{
-				Device->GetGPUProfiler().EndFrame();
-			}
-		}
-	});
-#endif
-
-	for (auto& Adapter : ChosenAdapters)
+	if (FD3D12Adapter* const Adapter = ChosenAdapter.Get())
 	{
 		Adapter->GetFrameFence().AdvanceTOP();
 	}
@@ -549,29 +558,40 @@ void FD3D12DynamicRHI::RHIEndFrame_RenderThread(FRHICommandListImmediate& RHICmd
 	RHICmdList.EnqueueLambdaMultiPipe(GetEnabledRHIPipelines(), FRHICommandListBase::EThreadFence::Enabled, TEXT("D3D12 BeginFrame"),
 		[this](FD3D12ContextArray const& Contexts)
 	{
-		for (auto& Adapter : ChosenAdapters)
+		if (FD3D12Adapter* const Adapter = ChosenAdapter.Get())
 		{
-			for (auto& Device : Adapter->GetDevices())
+			for (FD3D12Device* const Device : Adapter->GetDevices())
 			{
 				Device->GetDefaultBufferAllocator().BeginFrame(Contexts);
 				Device->GetTextureAllocator().BeginFrame(Contexts);
 
-#if D3D12_RHI_RAYTRACING
+			#if D3D12_RHI_RAYTRACING
 				// @todo dev-pr - explicit use of graphics context - nothing is synchronizing async compute - needs refactor
-				Device->GetRayTracingCompactionRequestHandler()->Update(*Contexts[ERHIPipeline::Graphics]->GetSingleDeviceContext(Device->GetGPUIndex()));
-#endif // D3D12_RHI_RAYTRACING
-
-#if (RHI_NEW_GPU_PROFILER == 0)
-				Device->GetGPUProfiler().BeginFrame();
-#endif
+				FD3D12RayTracingCompactionRequestHandler* const RayTracingCompactionRequestHandler = Device->GetRayTracingCompactionRequestHandler();
+				if (RayTracingCompactionRequestHandler)
+				{
+					RayTracingCompactionRequestHandler->Update(*Contexts[ERHIPipeline::Graphics]->GetSingleDeviceContext(Device->GetGPUIndex()));
+				}
+			#endif
 			}
 		}
 	});
 }
 
+#if WITH_NVAPI_RAYTRACING_VALIDATION
+void FD3D12DynamicRHI::FlushRaytracingValidationMessages()
+{
+	if (RayTracingValidationCallbackHandle)
+	{
+		const NvAPI_Status NvStatus = NvAPI_D3D12_FlushRaytracingValidationMessages(GetAdapter().GetD3DDevice5());
+		ensure(NvStatus == NVAPI_OK);
+	}
+}
+#endif
+
 void FD3D12DynamicRHI::RHIEndFrame(const FRHIEndFrameArgs& Args)
 {
-	for (auto& Adapter : ChosenAdapters)
+	if (FD3D12Adapter* const Adapter = ChosenAdapter.Get())
 	{
 		Adapter->EndFrame();
 
@@ -607,7 +627,6 @@ void FD3D12DynamicRHI::RHIEndFrame(const FRHIEndFrameArgs& Args)
 
 		Payload.Timing = CurrentTimingPerQueue.CreateNew(Payload.Queue);
 
-	#if RHI_NEW_GPU_PROFILER
 		ERHIPipeline Pipeline;
 		switch (Payload.Queue.QueueType)
 		{
@@ -622,16 +641,15 @@ void FD3D12DynamicRHI::RHIEndFrame(const FRHIEndFrameArgs& Args)
 		}
 
 		// CPU timestamp for the frame boundary event is filled in by the submission thread
-		Payload.EndFrameEvent = UE::RHI::GPUProfiler::FEvent::FFrameBoundary(0, Args.FrameNumber
-		#if WITH_RHI_BREADCRUMBS
-			, (Pipeline != ERHIPipeline::None) ? Args.GPUBreadcrumbs[Pipeline] : nullptr
-		#endif
-		#if STATS
-			, Args.StatsFrame
-		#endif
-		);
-	#endif
+		Payload.EndFrameEvent = UE::RHI::GPUProfiler::FEvent::FFrameBoundary(Pipeline, Args, 0);
 	});
+
+#if WITH_NVAPI_RAYTRACING_VALIDATION
+	if (RayTracingValidationCallbackHandle)
+	{
+		EnqueueEndOfPipeTask([this]() { FlushRaytracingValidationMessages(); });
+	}
+#endif
 
 	// Pump the interrupt queue to gather completed events
 	// (required if we're not using an interrupt thread).
@@ -642,7 +660,7 @@ TArray<FD3D12MinimalAdapterDesc> FD3D12DynamicRHI::RHIGetAdapterDescs() const
 {
 	TArray<FD3D12MinimalAdapterDesc> Result;
 
-	for (const TSharedPtr<FD3D12Adapter>& Adapter : ChosenAdapters)
+	if (FD3D12Adapter* const Adapter = ChosenAdapter.Get())
 	{
 		FD3D12MinimalAdapterDesc Desc{};
 		Desc.Desc = Adapter->GetDesc().Desc;
@@ -665,6 +683,16 @@ ID3D12CommandQueue* FD3D12DynamicRHI::RHIGetCommandQueue() const
 	return GetAdapter().GetDevice(0)->GetQueue(ED3D12QueueType::Direct).D3DCommandQueue;
 }
 
+ID3D12Device* FD3D12DynamicRHI::RHIGetDevice_NoMGPU() const
+{
+	ensureMsgf(GNumExplicitGPUsForRendering == 1,
+		TEXT("Use of RHIGetDevice_NoMGPU() while multi-GPU is enabled. ")
+		TEXT("The calling code may not be handling multi-GPU scenarios correctly. ")
+		TEXT("Switch to using RHIGetDevice(N) where N is the GPU index if the calling code supports MGPU.")
+	);
+	return GetAdapter().GetDevice(0)->GetDevice();
+}
+
 ID3D12Device* FD3D12DynamicRHI::RHIGetDevice(uint32 InIndex) const
 {
 	return GetAdapter().GetDevice(InIndex)->GetDevice();
@@ -679,6 +707,13 @@ ID3D12GraphicsCommandList* FD3D12DynamicRHI::RHIGetGraphicsCommandList(FRHIComma
 {
 	FD3D12CommandContext& Context = FD3D12CommandContext::Get(ExecutingCmdList, InDeviceIndex);
 	return Context.GraphicsCommandList().Get();
+}
+
+FRHIViewport* FD3D12DynamicRHI::RHIGetSingletonViewport() const
+{
+	return ChosenAdapter->GetViewports().Num() == 1
+		? ChosenAdapter->GetViewports()[0]
+		: nullptr;
 }
 
 DXGI_FORMAT FD3D12DynamicRHI::RHIGetSwapChainFormat(EPixelFormat InFormat) const
@@ -747,12 +782,22 @@ void FD3D12DynamicRHI::RHIFinishExternalComputeWork(FRHICommandListBase& Executi
 	check(InCommandList == Context.GraphicsCommandList().GetNoRefCount());
 
 	Context.StateCache.ForceSetComputeRootSignature();
-	Context.StateCache.GetDescriptorCache()->SetDescriptorHeaps(ED3D12SetDescriptorHeapsFlags::ForceChanged);
+
+	ED3D12SetDescriptorHeapsFlags SetHeapFlags = ED3D12SetDescriptorHeapsFlags::ForceChanged;
+#if PLATFORM_SUPPORTS_BINDLESS_RENDERING
+	// Make sure we restore the correct heaps
+	if (Context.StateCache.GetDescriptorCache()->IsUsingBindlessHeap())
+	{
+		EnumAddFlags(SetHeapFlags, ED3D12SetDescriptorHeapsFlags::Bindless);
+	}
+#endif
+
+	Context.StateCache.GetDescriptorCache()->SetDescriptorHeaps(SetHeapFlags);
 }
 
 void FD3D12DynamicRHI::RHITransitionResource(FRHICommandList& RHICmdList, FRHITexture* InTexture, D3D12_RESOURCE_STATES InState, uint32 InSubResource)
 {
-	UE_LOG(LogD3D12RHI, Error, TEXT("RHITransitionResource is no longer functional. Please use RHICmdList.Transition() instead."));
+	UE_LOGF(LogD3D12RHI, Error, "RHITransitionResource is no longer functional. Please use RHICmdList.Transition() instead.");
 }
 
 void FD3D12DynamicRHI::RHISignalManualFence(FRHICommandList& RHICmdList, ID3D12Fence* Fence, uint64 Value)
@@ -764,13 +809,13 @@ void FD3D12DynamicRHI::RHISignalManualFence(FRHICommandList& RHICmdList, ID3D12F
 	Context.SignalManualFence(Fence, Value);
 }
 
-void FD3D12DynamicRHI::RHIWaitManualFence(FRHICommandList& RHICmdList, ID3D12Fence* Fence, uint64 Value)
+void FD3D12DynamicRHI::RHIWaitManualFence(FRHICommandList& RHICmdList, ID3D12Fence* Fence, uint64 Value, const TSharedPtr<std::atomic<bool>>& bHasSignalled)
 {
 	checkf(FRHIGPUMask::All() == FRHIGPUMask::GPU0(), TEXT("RHIWaitManualFence cannot be used by multi-GPU code"));
 	const uint32 GPUIndex = 0;
 
 	FD3D12CommandContext& Context = FD3D12CommandContext::Get(RHICmdList, GPUIndex);
-	Context.WaitManualFence(Fence, Value);
+	Context.WaitManualFence(Fence, Value, bHasSignalled);
 }
 
 void FD3D12DynamicRHI::RHIVerifyResult(ID3D12Device* Device, HRESULT Result, const ANSICHAR* Code, const ANSICHAR* Filename, uint32 Line, FString Message) const
@@ -810,11 +855,6 @@ void* FD3D12DynamicRHI::RHIGetNativeGraphicsQueue()
 void* FD3D12DynamicRHI::RHIGetNativeComputeQueue()
 {
 	return (void*)RHIGetCommandQueue();
-}
-
-void* FD3D12DynamicRHI::RHIGetNativeInstance()
-{
-	return nullptr;
 }
 
 /**
@@ -872,8 +912,8 @@ void FD3D12DynamicRHI::RHIGetSupportedResolution(uint32& Width, uint32& Height)
 			}
 			else if (HResult == DXGI_ERROR_NOT_CURRENTLY_AVAILABLE)
 			{
-				UE_LOG(LogD3D12RHI, Fatal,
-					TEXT("This application cannot be run over a remote desktop configuration")
+				UE_LOGF(LogD3D12RHI, Fatal,
+					"This application cannot be run over a remote desktop configuration"
 					);
 				return;
 			}
@@ -927,7 +967,7 @@ void FD3D12DynamicRHI::GetBestSupportedMSAASetting(DXGI_FORMAT PlatformFormat, u
 
 void FD3D12DynamicRHI::HandleGpuTimeout(FD3D12Payload* Payload, double SecondsSinceSubmission)
 {
-	UE_LOG(LogD3D12RHI, Warning, TEXT("GPU timeout: A payload (0x%p) on the [0x%p, %s] queue has not completed after %f seconds.")
+	UE_LOGF(LogD3D12RHI, Warning, "GPU timeout: A payload (0x%p) on the [0x%p, %ls] queue has not completed after %f seconds."
 		, Payload
 		, &Payload->Queue
 		, GetD3DCommandQueueTypeName(Payload->Queue.QueueType)
@@ -937,6 +977,12 @@ void FD3D12DynamicRHI::HandleGpuTimeout(FD3D12Payload* Payload, double SecondsSi
 #if WITH_RHI_BREADCRUMBS
 	DumpActiveBreadcrumbs(FRHIBreadcrumbState::EVerbosity::Warning);
 #endif
+
+	if (GD3D12RequestExitOnGPUTimeout)
+	{
+		GIsCriticalError = true;
+		FPlatformMisc::RequestExit(true, TEXT("FD3D12DynamicRHI::HandleGpuTimeout"));
+	}
 }
 
 void FD3D12DynamicRHI::SetupD3D12Debug()

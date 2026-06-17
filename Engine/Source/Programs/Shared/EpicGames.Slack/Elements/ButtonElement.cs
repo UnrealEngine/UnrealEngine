@@ -116,7 +116,7 @@ namespace EpicGames.Slack.Elements
 		/// </summary>
 		public static ISlackElementContainer AddButton(this ISlackElementContainer list, string text, Uri? url = null, string? actionId = null, string? value = null, ButtonStyle? style = null)
 		{
-			ButtonElement button = new ButtonElement(text, url, actionId, value, style);
+			ButtonElement button = new(text, url, actionId, value, style);
 			list.Elements.Add(button);
 			return list;
 		}

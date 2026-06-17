@@ -25,20 +25,16 @@ namespace FixedTagPrivate { class FStoreBuilder; }
  */
 struct FAssetRegistryExportPath
 {
-PRAGMA_DISABLE_DEPRECATION_WARNINGS // Compilers can complain about deprecated members in compiler generated code
 	FAssetRegistryExportPath() = default;
 	FAssetRegistryExportPath(FAssetRegistryExportPath&&) = default;
 	FAssetRegistryExportPath(const FAssetRegistryExportPath&) = default;
 	FAssetRegistryExportPath& operator=(FAssetRegistryExportPath&&) = default;
 	FAssetRegistryExportPath& operator=(const FAssetRegistryExportPath&) = default;
-COREUOBJECT_API PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	explicit FAssetRegistryExportPath(FWideStringView String);
 	COREUOBJECT_API explicit FAssetRegistryExportPath(FAnsiStringView String);
 
 	FTopLevelAssetPath ClassPath;
-	UE_DEPRECATED(5.1, "Class names are now represented by path names. Please use ClassPath member")
-	FName Class;
 	FName Package;
 	FName Object;
 
@@ -172,6 +168,26 @@ namespace FixedTagPrivate
 	};
 } // end namespace FixedTagPrivate
 
+namespace UE::CoreUObject::Private
+{
+	// Base struct for FixedTagPrivate::FStore (defined in AssetDataTagMapSerializationDetails.h), containing members needed
+	// by debug visualizer for FixedTagPrivate::FMapHandle.
+	struct FStoreBase
+	{
+		// Pairs for all unsorted maps that use this store
+		TArrayView<FixedTagPrivate::FNumberedPair> Pairs;
+		TArrayView<FixedTagPrivate::FNumberlessPair> NumberlessPairs;
+
+		// Values for visualizable maps in this store
+		TArrayView<uint32> AnsiStringOffsets;
+		TArrayView<ANSICHAR> AnsiStrings;
+		TArrayView<uint32> WideStringOffsets;
+		TArrayView<WIDECHAR> WideStrings;
+		TArrayView<FDisplayNameEntryId> NumberlessNames;
+		TArrayView<FName> Names;
+	};
+} // end namespace UE::CoreUObject::Private
+
 /**
  * Reference to a tagged value in a FAssetDataTagMapSharedView
  * 
@@ -201,22 +217,7 @@ class FAssetTagValueRef
 		{}
 	};
 
-#if PLATFORM_32BITS
-	class FStringPointer
-	{
-		uint64 Ptr;
-
-	public:
-		FStringPointer() = default;
-		explicit FStringPointer(const FString* InPtr) : Ptr(reinterpret_cast<uint64>(InPtr)) {}
-		FStringPointer& operator=(const FString* InPtr) { Ptr = reinterpret_cast<uint64>(InPtr); return *this; }
-
-		const FString* operator->() const { return reinterpret_cast<const FString*>(Ptr); }
-		operator const FString*() const { return reinterpret_cast<const FString*>(Ptr); }
-	};
-#else
 	using FStringPointer = const FString*;
-#endif
 
 	union
 	{
@@ -225,7 +226,6 @@ class FAssetTagValueRef
 		uint64 Bits = 0;
 	};
 
-	uint64 IsFixed() const { return Fixed.IsFixed(); }
 	FixedTagPrivate::FValueHandle AsFixed() const;
 	const FString& AsLoose() const;
 
@@ -240,6 +240,7 @@ public:
 	FAssetTagValueRef& operator=(FAssetTagValueRef&&) = default;
 
 	bool										IsSet() const { return Bits != 0; }
+	bool										IsFixed() const { return Fixed.IsFixed() != 0; }
 
 	COREUOBJECT_API FString						AsString() const;
 	COREUOBJECT_API FName						AsName() const;

@@ -48,12 +48,10 @@ TSharedPtr<FNetworkingProfilerManager> FNetworkingProfilerManager::CreateInstanc
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 FNetworkingProfilerManager::FNetworkingProfilerManager(TSharedRef<FUICommandList> InCommandList)
-	: bIsInitialized(false)
-	, bIsAvailable(false)
-	, CommandList(InCommandList)
+	: CommandList(InCommandList)
 	, ActionManager(this)
-	, ProfilerWindows()
-	, LogListingName(TEXT("NetworkingInsights"))
+	, MajorTabId(FInsightsManagerTabs::NetworkingProfilerTabId)
+	, LogListingName("NetworkingInsights")
 {
 }
 
@@ -68,7 +66,7 @@ void FNetworkingProfilerManager::Initialize(IUnrealInsightsModule& InsightsModul
 	}
 	bIsInitialized = true;
 
-	UE_LOG(LogNetworkingProfiler, Log, TEXT("Initialize"));
+	UE_LOGF(LogNetworkingProfiler, Log, "Initialize");
 
 	// Register tick functions.
 	OnTick = FTickerDelegate::CreateSP(this, &FNetworkingProfilerManager::Tick);
@@ -110,7 +108,7 @@ void FNetworkingProfilerManager::Shutdown()
 
 	FNetworkingProfilerManager::Instance.Reset();
 
-	UE_LOG(LogNetworkingProfiler, Log, TEXT("Shutdown"));
+	UE_LOGF(LogNetworkingProfiler, Log, "Shutdown");
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -135,17 +133,16 @@ static TSharedPtr<SDockTab> NeverReuse(const FTabId&)
 
 void FNetworkingProfilerManager::RegisterMajorTabs(IUnrealInsightsModule& InsightsModule)
 {
-	const FInsightsMajorTabConfig& Config = InsightsModule.FindMajorTabConfig(FInsightsManagerTabs::NetworkingProfilerTabId);
-
-	if (Config.bIsAvailable)
+	if (!bIsTabRegistered)
 	{
-		// Register tab spawner(s) for the Networking Insights.
-		//for (int32 ReservedId = 0; ReservedId < 10; ++ReservedId)
+		bIsTabRegistered = true;
+		const FInsightsMajorTabConfig& Config = InsightsModule.FindMajorTabConfig(MajorTabId);
+		if (Config.bIsAvailable)
 		{
-			FName TabId = FInsightsManagerTabs::NetworkingProfilerTabId;
-			//TabId.SetNumber(ReservedId);
-			FTabSpawnerEntry& TabSpawnerEntry = FGlobalTabmanager::Get()->RegisterNomadTabSpawner(TabId,
-				FOnSpawnTab::CreateRaw(this, &FNetworkingProfilerManager::SpawnTab), FCanSpawnTab::CreateRaw(this, &FNetworkingProfilerManager::CanSpawnTab))
+			// Register tab spawner for the Networking Insights.
+			FTabSpawnerEntry& TabSpawnerEntry = FGlobalTabmanager::Get()->RegisterNomadTabSpawner(MajorTabId,
+					FOnSpawnTab::CreateRaw(this, &FNetworkingProfilerManager::SpawnTab),
+					FCanSpawnTab::CreateRaw(this, &FNetworkingProfilerManager::CanSpawnTab))
 				.SetReuseTabMethod(FOnFindTabToReuse::CreateStatic(&NeverReuse))
 				.SetDisplayName(Config.TabLabel.IsSet() ? Config.TabLabel.GetValue() : LOCTEXT("NetworkingProfilerTabTitle", "Networking Insights"))
 				.SetTooltipText(Config.TabTooltip.IsSet() ? Config.TabTooltip.GetValue() : LOCTEXT("NetworkingProfilerTooltipText", "Open the Networking Insights tab."))
@@ -161,12 +158,8 @@ void FNetworkingProfilerManager::RegisterMajorTabs(IUnrealInsightsModule& Insigh
 
 void FNetworkingProfilerManager::UnregisterMajorTabs()
 {
-	//for (int32 ReservedId = 0; ReservedId < 10; ++ReservedId)
-	{
-		FName TabId = FInsightsManagerTabs::NetworkingProfilerTabId;
-		//TabId.SetNumber(ReservedId);
-		FGlobalTabmanager::Get()->UnregisterNomadTabSpawner(TabId);
-	}
+	FGlobalTabmanager::Get()->UnregisterNomadTabSpawner(MajorTabId);
+	bIsTabRegistered = false;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -176,7 +169,7 @@ TSharedRef<SDockTab> FNetworkingProfilerManager::SpawnTab(const FSpawnTabArgs& A
 	const TSharedRef<SDockTab> DockTab = SNew(SDockTab)
 		.TabRole(ETabRole::NomadTab);
 
-	// Register OnTabClosed to handle I/O profiler manager shutdown.
+	// Register OnTabClosed to handle Networking profiler manager shutdown.
 	DockTab->SetOnTabClosed(SDockTab::FOnTabClosedCallback::CreateRaw(this, &FNetworkingProfilerManager::OnTabClosed));
 
 	// Create the SNetworkingProfilerWindow widget.
@@ -237,7 +230,10 @@ bool FNetworkingProfilerManager::Tick(float DeltaTime)
 	{
 		uint32 NetTraceVersion = 0;
 
-		TSharedPtr<const TraceServices::IAnalysisSession> Session = FInsightsManager::Get()->GetSession();
+		TSharedPtr<FInsightsManager> InsightsManager = FInsightsManager::Get();
+		check(InsightsManager.IsValid());
+
+		TSharedPtr<const TraceServices::IAnalysisSession> Session = InsightsManager->GetSession();
 		if (Session.IsValid())
 		{
 			TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
@@ -264,35 +260,17 @@ bool FNetworkingProfilerManager::Tick(float DeltaTime)
 		{
 			bIsAvailable = true;
 
-			const FName& TabId = FInsightsManagerTabs::NetworkingProfilerTabId;
-			if (FGlobalTabmanager::Get()->HasTabSpawner(TabId))
-			{
-				// Spawn 2 tabs.
-				UE_LOG(LogNetworkingProfiler, Log, TEXT("Opening the \"Networking Insights\" tabs..."));
-				FGlobalTabmanager::Get()->TryInvokeTab(TabId);
-				FGlobalTabmanager::Get()->TryInvokeTab(TabId);
-			}
-
 			FMessageLogModule& MessageLogModule = FModuleManager::LoadModuleChecked<FMessageLogModule>("MessageLog");
-			MessageLogModule.RegisterLogListing(GetLogListingName(), LOCTEXT("NetworkingInsights", "Networking Profiler Insights"));
+			MessageLogModule.RegisterLogListing(GetLogListingName(), LOCTEXT("NetworkingInsights", "Networking Insights"));
 			MessageLogModule.EnableMessageLogDisplay(true);
 
-			//int32 SpawnTabCount = 2; // we want to spawn 2 tabs
-			//for (int32 ReservedId = 0; SpawnTabCount > 0 && ReservedId < 10; ++ReservedId)
-			//{
-			//	FName TabId = FInsightsManagerTabs::NetworkingProfilerTabId;
-			//	TabId.SetNumber(ReservedId);
-			//
-			//	if (FGlobalTabmanager::Get()->HasTabSpawner(TabId) && 
-			//		!FGlobalTabmanager::Get()->FindExistingLiveTab(TabId).IsValid())
-			//	{
-			//		UE_LOG(LogNetworkingProfiler, Log, TEXT("Opening the \"Networking Insights\" tab..."));
-			//		FGlobalTabmanager::Get()->TryInvokeTab(TabId);
-			//		--SpawnTabCount;
-			//	}
-			//}
-
-			// ActivateTimingInsightsTab();
+			if (FGlobalTabmanager::Get()->HasTabSpawner(MajorTabId))
+			{
+				// Spawn 2 tabs.
+				UE_LOGF(LogNetworkingProfiler, Log, "Opening the \"Networking Insights\" tabs...");
+				FGlobalTabmanager::Get()->TryInvokeTab(MajorTabId);
+				FGlobalTabmanager::Get()->TryInvokeTab(MajorTabId);
+			}
 		}
 	}
 
@@ -303,7 +281,7 @@ bool FNetworkingProfilerManager::Tick(float DeltaTime)
 
 void FNetworkingProfilerManager::OnSessionChanged()
 {
-	UE_LOG(LogNetworkingProfiler, Log, TEXT("OnSessionChanged"));
+	UE_LOGF(LogNetworkingProfiler, Log, "OnSessionChanged");
 
 	bIsAvailable = false;
 	if (FInsightsManager::Get()->GetSession().IsValid())
@@ -318,7 +296,7 @@ void FNetworkingProfilerManager::OnSessionChanged()
 	for (TWeakPtr<SNetworkingProfilerWindow> WndWeakPtr : ProfilerWindows)
 	{
 		TSharedPtr<SNetworkingProfilerWindow> Wnd = WndWeakPtr.Pin();
-		if (Wnd.IsValid())
+		if (Wnd)
 		{
 			Wnd->Reset();
 		}

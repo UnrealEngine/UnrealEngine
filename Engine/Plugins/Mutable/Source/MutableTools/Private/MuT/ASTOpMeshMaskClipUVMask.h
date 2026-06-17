@@ -30,7 +30,7 @@ namespace UE::Mutable::Private
 		~ASTOpMeshMaskClipUVMask();
 
 		EOpType GetOpType() const override { return EOpType::ME_MASKCLIPUVMASK; }
-		uint64 Hash() const override;
+		uint32 Hash() const override;
 		bool IsEqual(const ASTOp& otherUntyped) const override;
 		Ptr<ASTOp> Clone(MapChildFuncRef mapChild) const override;
 		void ForEachChild(const TFunctionRef<void(ASTChild&)>) override;

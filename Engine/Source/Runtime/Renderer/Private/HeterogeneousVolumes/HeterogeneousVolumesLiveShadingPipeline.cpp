@@ -1,22 +1,78 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "HeterogeneousVolumes.h"
+#include "CoreMinimal.h"
+#include "BlueNoise.h"
+#include "Containers/ArrayView.h"
+#include "Containers/SetUtilities.h"
+#include "Containers/SparseSet.h"
+#include "Containers/StaticArray.h"
+#include "ConvexVolume.h"
+#include "DistanceFieldLightingShared.h"
+#include "Experimental/ConcurrentLinearAllocator.h"
+#include "Experimental/Containers/RobinHoodHashTable.h"
+#include "ExtensibleUniformBuffer.h"
+#include "FogRendering.h"
+#include "GlobalShader.h"
+#include "HAL/IConsoleManager.h"
 #include "HeterogeneousVolumeInterface.h"
-
+#include "HeterogeneousVolumes/HeterogeneousVolumes.h"
 #include "LightRendering.h"
+#include "LightSceneInfo.h"
+#include "LightSceneProxy.h"
 #include "LocalVertexFactory.h"
+#include "Logging/LogMacros.h"
+#include "Lumen/LumenTranslucencyVolumeLighting.h"
+#include "MaterialDomain.h"
+#include "Materials/MaterialRenderProxy.h"
+#include "MaterialShader.h"
+#include "MaterialShared.h"
+#include "Math/Color.h"
+#include "Math/Plane.h"
+#include "Math/Sphere.h"
+#include "MeshBatch.h"
+#include "MeshDrawShaderBindings.h"
+#include "MeshMaterialShader.h"
+#include "MeshMaterialShaderType.h"
+#include "MeshPassProcessor.h"
 #include "MeshPassUtils.h"
-#include "PostProcess/PostProcessing.h"
-#include "PixelShaderUtils.h"
-#include "RayTracingDefinitions.h"
-#include "RayTracingInstance.h"
-#include "RayTracingInstanceBufferUtil.h"
-#include "RendererPrivate.h"
+#include "Misc/DelayedAutoRegister.h"
+#include "Misc/LargeWorldCoordinates.h"
+#include "PrimitiveSceneInfo.h"
+#include "PrimitiveSceneProxy.h"
+#include "ProfilingDebugging/CsvProfiler.h"
+#include "RayTracing/RaytracingOptions.h"
+#include "RendererInterface.h"
+#include "RenderGraphBuilder.h"
+#include "RenderGraphParameter.h"
+#include "RenderGraphUtils.h"
+#include "RHI.h"
+#include "RHIBreadcrumbs.h"
+#include "RHICommandList.h"
+#include "RHIResources.h"
+#include "RHIStaticStates.h"
+#include "SceneInterface.h"
+#include "SceneManagement.h"
 #include "ScenePrivate.h"
-#include "PrimitiveDrawingUtils.h"
+#include "SceneRendering.h"
+#include "SceneTextureParameters.h"
+#include "SceneTextures.h"
+#include "SceneTexturesConfig.h"
+#include "SceneTypes.h"
+#include "SceneUniformBuffer.h"
+#include "SceneView.h"
+#include "Shader.h"
+#include "ShaderParameterMacros.h"
+#include "ShaderParameterStruct.h"
+#include "ShaderParameterUtils.h"
+#include "ShadowRendering.h"
+#include "Stats/Stats.h"
+#include "SystemTextures.h"
+#include "UniformBuffer.h"
+#include "VirtualShadowMaps/VirtualShadowMapArray.h"
 #include "VolumeLighting.h"
 #include "VolumetricFog.h"
-#include "BlueNoise.h"
+#include "SceneViewState.h"
+#include "ShaderCompilerCore.h"
 
 static TAutoConsoleVariable<int32> CVarHeterogeneousVolumesScalability(
 	TEXT("r.HeterogeneousVolumes.Scalability"),
@@ -313,6 +369,7 @@ class FRenderLightingCacheWithLiveShadingCS : public FMeshMaterialShader
 		SHADER_PARAMETER(float, ShadowStepSize)
 		SHADER_PARAMETER(float, ShadowStepFactor)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FForwardLightUniformParameters, ForwardLightStruct)
+		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FForwardDirectionalLightShadowMapParameters, ForwardDirLightShadowStruct)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FVolumeShadowingShaderParameters, VolumeShadowingShaderParameters)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FVirtualShadowMapSamplingParameters, VirtualShadowMapSamplingParameters)
 		SHADER_PARAMETER(int32, VirtualShadowMapId)
@@ -418,8 +475,7 @@ class FRenderLightingCacheWithLiveShadingCS : public FMeshMaterialShader
 		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE_2D"), GetThreadGroupSize2D());
 		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE_3D"), GetThreadGroupSize3D());
 
-		bool bSupportVirtualShadowMap = IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM5);
-		if (bSupportVirtualShadowMap)
+		if (DoesPlatformSupportVirtualShadowMaps(Parameters.Platform))
 		{
 			OutEnvironment.SetDefine(TEXT("VIRTUAL_SHADOW_MAP"), 1);
 			FVirtualShadowMapArray::SetShaderDefines(OutEnvironment);
@@ -430,6 +486,7 @@ class FRenderLightingCacheWithLiveShadingCS : public FMeshMaterialShader
 		OutEnvironment.CompilerFlags.Add(CFLAG_AllowTypedUAVLoads);
 
 		OutEnvironment.SetDefine(TEXT("GET_PRIMITIVE_DATA_OVERRIDE"), 1);
+		OutEnvironment.SetDefine(TEXT("USE_INSTANCE_CULLING"), 0);
 	}
 
 	static int32 GetThreadGroupSize1D() { return GetThreadGroupSize2D() * GetThreadGroupSize2D(); }
@@ -496,6 +553,7 @@ class FRenderSingleScatteringWithLiveShadingCS : public FMeshMaterialShader
 		SHADER_PARAMETER(float, ShadowStepSize)
 		SHADER_PARAMETER(float, ShadowStepFactor)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FForwardLightUniformParameters, ForwardLightStruct)
+		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FForwardDirectionalLightShadowMapParameters, ForwardDirLightShadowStruct)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FVolumeShadowingShaderParameters, VolumeShadowingShaderParameters)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FVirtualShadowMapSamplingParameters, VirtualShadowMapSamplingParameters)
 		SHADER_PARAMETER(int32, VirtualShadowMapId)
@@ -622,8 +680,7 @@ class FRenderSingleScatteringWithLiveShadingCS : public FMeshMaterialShader
 		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE_2D"), GetThreadGroupSize2D());
 		OutEnvironment.SetDefine(TEXT("FOG_MATERIALBLENDING_OVERRIDE"), 1);
 
-		bool bSupportVirtualShadowMap = IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM5);
-		if (bSupportVirtualShadowMap)
+		if (DoesPlatformSupportVirtualShadowMaps(Parameters.Platform))
 		{
 			OutEnvironment.SetDefine(TEXT("VIRTUAL_SHADOW_MAP"), 1);
 			FVirtualShadowMapArray::SetShaderDefines(OutEnvironment);
@@ -634,6 +691,7 @@ class FRenderSingleScatteringWithLiveShadingCS : public FMeshMaterialShader
 		OutEnvironment.CompilerFlags.Add(CFLAG_AllowTypedUAVLoads);
 
 		OutEnvironment.SetDefine(TEXT("GET_PRIMITIVE_DATA_OVERRIDE"), 1);
+		OutEnvironment.SetDefine(TEXT("USE_INSTANCE_CULLING"), 0);
 	}
 
 	static int32 GetThreadGroupSize1D() { return GetThreadGroupSize2D() * GetThreadGroupSize2D(); }
@@ -685,6 +743,7 @@ void AddComputePass(
 				ComputeShader->GetShaderBindings(Scene, Scene->GetFeatureLevel(), nullptr, *MaterialRenderProxy, Material, ShaderElementData, SingleShaderBindings);
 				SingleShaderBindings.Add(ComputeShader->template GetUniformBufferParameter<FDeferredLightUniformStruct>(), PassParameters->DeferredLight.GetUniformBuffer());
 				SingleShaderBindings.Add(ComputeShader->template GetUniformBufferParameter<FForwardLightUniformParameters>(), PassParameters->ForwardLightStruct.GetUniformBuffer()->GetRHIRef());
+				SingleShaderBindings.Add(ComputeShader->template GetUniformBufferParameter<FForwardDirectionalLightShadowMapParameters>(), PassParameters->ForwardDirLightShadowStruct.GetUniformBuffer()->GetRHIRef());
 				SingleShaderBindings.Add(ComputeShader->template GetUniformBufferParameter<FVirtualShadowMapUniformParameters>(), PassParameters->VirtualShadowMapSamplingParameters.VirtualShadowMap.GetUniformBuffer()->GetRHIRef());
 				SingleShaderBindings.Add(ComputeShader->template GetUniformBufferParameter<FAdaptiveVolumetricShadowMaps>(), PassParameters->AVSM.GetUniformBuffer()->GetRHIRef());
 				SingleShaderBindings.Add(ComputeShader->template GetUniformBufferParameter<FAdaptiveVolumetricShadowMapUniformBufferParameters>(), PassParameters->AVSM.GetUniformBuffer()->GetRHIRef());
@@ -838,6 +897,7 @@ static void RenderLightingCacheWithLiveShading(
 
 		// Shadow data
 		PassParameters->ForwardLightStruct = View.ForwardLightingResources.ForwardLightUniformBuffer;
+		PassParameters->ForwardDirLightShadowStruct = View.ForwardLightingResources.ForwardDirLightShadowUniformBuffer;
 		if (VisibleLightInfo != nullptr)
 		{
 			const FProjectedShadowInfo* ProjectedShadowInfo = GetShadowForInjectionIntoVolumetricFog(*VisibleLightInfo);
@@ -863,7 +923,7 @@ static void RenderLightingCacheWithLiveShading(
 
 		// Global illumination data
 		auto* LumenUniforms = GraphBuilder.AllocParameters<FLumenTranslucencyLightingUniforms>();
-		LumenUniforms->Parameters = GetLumenTranslucencyLightingParameters(GraphBuilder, View.GetLumenTranslucencyGIVolume(), View.LumenFrontLayerTranslucency);
+		LumenUniforms->Parameters = GetLumenTranslucencyLightingParameters(GraphBuilder, View.GetLumenTranslucencyGIVolume());
 		PassParameters->LumenGIVolumeStruct = GraphBuilder.CreateUniformBuffer(LumenUniforms);
 		PassParameters->AmbientOcclusionTexture = AmbientOcclusionTexture;
 		PassParameters->AmbientOcclusionResolution = HeterogeneousVolumes::GetAmbientOcclusionResolution(HeterogeneousVolumeInterface, LODValue);
@@ -892,7 +952,7 @@ static void RenderLightingCacheWithLiveShading(
 #if WANTS_DRAW_MESH_EVENTS
 	if (GetEmitDrawEvents())
 	{
-		FString LightName = TEXT("none");
+		FString LightName = "none";
 		if (LightSceneInfo != nullptr)
 		{
 			FSceneRenderer::GetLightNameForDrawEvent(LightSceneInfo->Proxy, LightName);
@@ -1288,6 +1348,7 @@ void RenderSingleScatteringWithLiveShading(
 
 		// Shadow data
 		PassParameters->ForwardLightStruct = View.ForwardLightingResources.ForwardLightUniformBuffer;
+		PassParameters->ForwardDirLightShadowStruct = View.ForwardLightingResources.ForwardDirLightShadowUniformBuffer;
 		if (VisibleLightInfo != nullptr)
 		{
 			const FProjectedShadowInfo* ProjectedShadowInfo = GetShadowForInjectionIntoVolumetricFog(*VisibleLightInfo);
@@ -1327,7 +1388,7 @@ void RenderSingleScatteringWithLiveShading(
 		// Indirect lighting data
 		PassParameters->IndirectInscatteringFactor = HeterogeneousVolumes::GetIndirectLightingFactor();
 		auto* LumenUniforms = GraphBuilder.AllocParameters<FLumenTranslucencyLightingUniforms>();
-		LumenUniforms->Parameters = GetLumenTranslucencyLightingParameters(GraphBuilder, View.GetLumenTranslucencyGIVolume(), View.LumenFrontLayerTranslucency);
+		LumenUniforms->Parameters = GetLumenTranslucencyLightingParameters(GraphBuilder, View.GetLumenTranslucencyGIVolume());
 		PassParameters->LumenGIVolumeStruct = GraphBuilder.CreateUniformBuffer(LumenUniforms);
 
 		// Volume data
@@ -1380,7 +1441,8 @@ void RenderSingleScatteringWithLiveShading(
 
 		// Output
 		PassParameters->RWLightingTexture = GraphBuilder.CreateUAV(HeterogeneousVolumeRadianceTexture);
-		if (IsPrimitiveAlphaHoldoutEnabled(View))
+
+		if (IsDeferredPrimitiveAlphaHoldoutSupported())
 		{
 			PassParameters->RWHoldoutTexture = GraphBuilder.CreateUAV(HeterogeneousVolumeHoldoutTexture);
 		}
@@ -1399,7 +1461,7 @@ void RenderSingleScatteringWithLiveShading(
 #if WANTS_DRAW_MESH_EVENTS
 	if (GetEmitDrawEvents())
 	{
-		FString LightName = TEXT("none");
+		FString LightName = "none";
 		if (LightSceneInfo != nullptr)
 		{
 			FSceneRenderer::GetLightNameForDrawEvent(LightSceneInfo->Proxy, LightName);
@@ -1429,7 +1491,7 @@ static void RenderWithTransmittanceVolumePipeline(
 	const FScene* Scene,
 	const FViewInfo& View, int32 ViewIndex,
 	// Shadow data
-	TArray<FVisibleLightInfo, SceneRenderingAllocator>& VisibleLightInfos,
+	const FVisibleLightInfoArray& VisibleLightInfos,
 	const FVirtualShadowMapArray& VirtualShadowMapArray,
 	// Object data
 	const IHeterogeneousVolumeInterface* HeterogeneousVolumeInterface,
@@ -1447,16 +1509,7 @@ static void RenderWithTransmittanceVolumePipeline(
 )
 {
 	// Light culling
-	TArray<FLightSceneInfoCompact, TInlineAllocator<64>> LightSceneInfoCompact;
-	for (auto LightIt = Scene->Lights.CreateConstIterator(); LightIt; ++LightIt)
-	{
-		if (HeterogeneousVolumes::SupportsLightType(LightIt->LightType) &&
-			(View.ViewLightingChannelMask & LightIt->LightSceneInfo->Proxy->GetViewLightingChannelMask()) &&
-			LightIt->AffectsPrimitive(HeterogeneousVolumeInterface->GetBounds(), HeterogeneousVolumeInterface->GetPrimitiveSceneProxy()))
-		{
-			LightSceneInfoCompact.Add(*LightIt);
-		}
-	}
+	TArray<FLightSceneInfoCompact, TInlineAllocator<64>> LightSceneInfoCompact = HeterogeneousVolumes::GatherLights(Scene, View, HeterogeneousVolumeInterface);
 
 	// Light loop:
 	int32 NumPasses = FMath::Max(LightSceneInfoCompact.Num(), 1);
@@ -1587,7 +1640,7 @@ static void RenderWithInscatteringVolumePipeline(
 	const FScene* Scene,
 	const FViewInfo& View, int32 ViewIndex,
 	// Shadow data
-	TArray<FVisibleLightInfo, SceneRenderingAllocator>& VisibleLightInfos,
+	const FVisibleLightInfoArray& VisibleLightInfos,
 	const FVirtualShadowMapArray& VirtualShadowMapArray,
 	// Object data
 	const IHeterogeneousVolumeInterface* HeterogeneousVolumeInterface,
@@ -1612,16 +1665,7 @@ static void RenderWithInscatteringVolumePipeline(
 		SCOPE_CYCLE_COUNTER(STATGROUP_HeterogeneousVolumesLightCache);
 
 		// Light culling
-		TArray<FLightSceneInfoCompact, TInlineAllocator<64>> LightSceneInfoCompact;
-		for (auto LightIt = Scene->Lights.CreateConstIterator(); LightIt; ++LightIt)
-		{
-			if (HeterogeneousVolumes::SupportsLightType(LightIt->LightType) &&
-				(View.ViewLightingChannelMask & LightIt->LightSceneInfo->Proxy->GetViewLightingChannelMask()) &&
-				LightIt->AffectsPrimitive(HeterogeneousVolumeInterface->GetBounds(), HeterogeneousVolumeInterface->GetPrimitiveSceneProxy()))
-			{
-				LightSceneInfoCompact.Add(*LightIt);
-			}
-		}
+		TArray<FLightSceneInfoCompact, TInlineAllocator<64>> LightSceneInfoCompact = HeterogeneousVolumes::GatherLights(Scene, View, HeterogeneousVolumeInterface);
 
 		// Light loop:
 		int32 NumPasses = LightSceneInfoCompact.Num();
@@ -1762,7 +1806,7 @@ void RenderWithLiveShading(
 	const FScene* Scene,
 	const FViewInfo& View, int32 ViewIndex,
 	// Shadow data
-	TArray<FVisibleLightInfo, SceneRenderingAllocator>& VisibleLightInfos,
+	const FVisibleLightInfoArray& VisibleLightInfos,
 	const FVirtualShadowMapArray& VirtualShadowMapArray,
 	// Object data
 	const IHeterogeneousVolumeInterface* HeterogeneousVolumeInterface,
@@ -2059,6 +2103,7 @@ class FRenderVolumetricShadowMapForLightWithLiveShadingCS : public FMeshMaterial
 		OutEnvironment.CompilerFlags.Add(CFLAG_AllowTypedUAVLoads);
 
 		OutEnvironment.SetDefine(TEXT("GET_PRIMITIVE_DATA_OVERRIDE"), 1);
+		OutEnvironment.SetDefine(TEXT("USE_INSTANCE_CULLING"), 0);
 	}
 
 	static int32 GetThreadGroupSize1D() { return GetThreadGroupSize3D() * GetThreadGroupSize3D() * GetThreadGroupSize3D(); }
@@ -2290,7 +2335,7 @@ bool RenderVolumetricShadowMapForLightForHeterogeneousVolumeWithLiveShading(
 #if WANTS_DRAW_MESH_EVENTS
 	if (GetEmitDrawEvents())
 	{
-		FString LightName = TEXT("none");
+		FString LightName = "none";
 		if (LightSceneInfo != nullptr)
 		{
 			FSceneRenderer::GetLightNameForDrawEvent(LightSceneInfo->Proxy, LightName);
@@ -2477,8 +2522,8 @@ bool RenderVolumetricShadowMapForLightWithLiveShading(
 				if (CascadeShadowMode == HeterogeneousVolumes::ECascadeShadowMode::Frustums)
 				{
 					// Define viewing frustum from SplitNear to Split Far
-					const FMatrix ViewMatrix = View.ViewMatrices.GetViewMatrix();
-					const FMatrix ProjectionMatrix = View.ViewMatrices.GetProjectionMatrix();
+					const FMatrix ViewMatrix = View.ViewMatrices.GetWorldToView();
+					const FMatrix ProjectionMatrix = View.ViewMatrices.GetViewToClip();
 					const FVector4 ViewOrigin = View.ViewMatrices.GetViewOrigin();
 
 					float AspectRatio = ProjectionMatrix.M[1][1] / ProjectionMatrix.M[0][0];
@@ -2969,24 +3014,14 @@ void RenderAdaptiveVolumetricShadowMapWithLiveShading(
 	FScene* Scene,
 	FViewInfo& View,
 	// Light data
-	TArray<FVisibleLightInfo, SceneRenderingAllocator>& VisibleLightInfos
+	const FVisibleLightInfoArray& VisibleLightInfos
 )
 {
 	RDG_EVENT_SCOPE(GraphBuilder, "Adaptive Volumetric Shadow Maps");
 	bool bShouldRenderShadowMaps = !View.ViewRect.IsEmpty();
 
 	// Light culling
-	TArray<FLightSceneInfoCompact, TInlineAllocator<64>> LightSceneInfoCompact;
-	for (auto LightIt = Scene->Lights.CreateConstIterator(); LightIt; ++LightIt)
-	{
-		// TODO: Use global bounds information..
-		//if (LightIt->AffectsPrimitive(HeterogeneousVolumeInterface->GetBounds(), HeterogeneousVolumeInterface->GetPrimitiveSceneProxy()))
-		if (HeterogeneousVolumes::SupportsShadowForLightType(LightIt->LightType) &&
-			(View.ViewLightingChannelMask & LightIt->LightSceneInfo->Proxy->GetViewLightingChannelMask()))
-		{
-			LightSceneInfoCompact.Add(*LightIt);
-		}
-	}
+	TArray<FLightSceneInfoCompact, TInlineAllocator<64>> LightSceneInfoCompact = HeterogeneousVolumes::GatherShadowLights(Scene, View.ViewLightingChannelMask);
 
 	// Light loop:
 	int32 NumPasses = LightSceneInfoCompact.Num();
@@ -3203,7 +3238,7 @@ void RenderAdaptiveVolumetricCameraMapWithLiveShading(
 		FIntPoint ShadowMapResolution = HeterogeneousVolumes::GetDownsampledResolution(View.ViewRect.Size(), HeterogeneousVolumes::GetCameraDownsampleFactor());
 
 		// Transform
-		const FMatrix ProjectionMatrix = View.ViewMatrices.GetProjectionMatrix();
+		const FMatrix ProjectionMatrix = View.ViewMatrices.GetViewToClip();
 		float FOV = FMath::Atan(1.0f / ProjectionMatrix.M[0][0]);
 		FMatrix ViewToClip = FPerspectiveMatrix(
 			FOV,
@@ -3458,8 +3493,7 @@ class FRenderVolumetricShadowMaskCS : public FGlobalShader
 		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE_1D"), GetThreadGroupSize1D());
 		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE_2D"), GetThreadGroupSize2D());
 
-		bool bSupportVirtualShadowMap = IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM5);
-		if (bSupportVirtualShadowMap)
+		if (DoesPlatformSupportVirtualShadowMaps(Parameters.Platform))
 		{
 			OutEnvironment.SetDefine(TEXT("VIRTUAL_SHADOW_MAP"), 1);
 			FVirtualShadowMapArray::SetShaderDefines(OutEnvironment);
@@ -3470,6 +3504,7 @@ class FRenderVolumetricShadowMaskCS : public FGlobalShader
 		OutEnvironment.CompilerFlags.Add(CFLAG_AllowTypedUAVLoads);
 
 		OutEnvironment.SetDefine(TEXT("GET_PRIMITIVE_DATA_OVERRIDE"), 1);
+		OutEnvironment.SetDefine(TEXT("USE_INSTANCE_CULLING"), 0);
 	}
 
 	static int32 GetThreadGroupSize1D() { return GetThreadGroupSize2D() * GetThreadGroupSize2D(); }
@@ -3575,7 +3610,6 @@ void RenderVolumetricShadowMaskForLight(
 	FRDGTextureRef& ScreenShadowMaskTexture)
 {
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, VolumetricShadowMask, "VolumetricShadowMask");
-	RDG_GPU_STAT_SCOPE(GraphBuilder, VolumetricShadowMask);
 
 	// Render Volumetric Shadow Mask
 	FRDGTextureDesc Desc = FRDGTextureDesc::Create2D(

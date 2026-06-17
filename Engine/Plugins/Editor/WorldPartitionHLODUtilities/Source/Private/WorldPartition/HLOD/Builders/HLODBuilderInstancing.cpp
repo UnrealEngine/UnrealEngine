@@ -102,7 +102,7 @@ TArray<UActorComponent*> UHLODBuilderInstancing::Build(const FHLODBuildContext& 
 
 	if (NumInstancesRejected > 0)
 	{
-		UE_LOG(LogHLODBuilder, Log, TEXT("UHLODBuilderInstancing: Filter rejected %d out of %d instances"), NumInstancesRejected, NumInstancesTotal);
+		UE_LOGF(LogHLODBuilder, Log, "UHLODBuilderInstancing: Filter rejected %d out of %d instances", NumInstancesRejected, NumInstancesTotal);
 	}
 
 	// If requested, disallow Nanite on components whose mesh is Nanite enabled

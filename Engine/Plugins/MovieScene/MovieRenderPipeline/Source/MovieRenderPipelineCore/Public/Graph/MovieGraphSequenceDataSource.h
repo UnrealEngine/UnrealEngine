@@ -58,6 +58,11 @@ public:
 		const int32 InRightDeltaFrames, const bool bInPrepass) override;
 	UE_API virtual TArray<UE::MovieGraph::FMinimalCameraInfo> GetCameraInformation(UMoviePipelineExecutorShot* InShot, bool bIncludeSidecar) const override;
 	UE_API virtual void InitializeShot(const TObjectPtr<UMoviePipelineExecutorShot>& InShot, const FFrameTime& InEvalTime) override;
+
+public:
+	/** Returns the sequence player used to evaluate the level sequence during rendering. */
+	UE_API UMovieSceneSequencePlayer* GetSequencePlayer() const;
+
 protected:
 	UE_API void OverrideSequencePlaybackRangeFromGlobalOutputSettings(ULevelSequence* InSequence);
 	UE_API void CacheLevelSequenceData(ULevelSequence* InSequence);

@@ -15,6 +15,7 @@
 
 #include "AdvancedPreviewScene.h"
 #include "IDetailRootObjectCustomization.h"
+#include "Misc/MessageDialog.h"
 
 #define LOCTEXT_NAMESPACE "SPrettyPreview"
 
@@ -51,7 +52,7 @@ void SAdvancedPreviewDetailsTab::Construct(const FArguments& InArgs, const TShar
 	PreviewScenePtr = InPreviewScene;
 	DefaultSettings = UAssetViewerSettings::Get();
 	AdditionalSettings = InArgs._AdditionalSettings;
-	ProfileIndex = PerProjectSettings->AssetViewerProfileIndex;
+	ProfileIndex = DefaultSettings->Profiles.IsValidIndex(PerProjectSettings->AssetViewerProfileIndex) ? PerProjectSettings->AssetViewerProfileIndex : 0;
 	DetailCustomizations = InArgs._DetailCustomizations;
 	PropertyTypeCustomizations = InArgs._PropertyTypeCustomizations;
 	Delegates = InArgs._Delegates;
@@ -61,16 +62,6 @@ void SAdvancedPreviewDetailsTab::Construct(const FArguments& InArgs, const TShar
 	this->ChildSlot
 	[
 		SNew(SVerticalBox)
-		+ SVerticalBox::Slot()
-		.Padding(2.0f, 1.0f, 2.0f, 1.0f)
-		[
-			SNew(SHorizontalBox)
-			+SHorizontalBox::Slot()
-			[
-				SettingsView->AsShared()
-			]
-		]
-
 		+SVerticalBox::Slot()		
 		.Padding(2.0f, 1.0f, 2.0f, 1.0f)
 		.AutoHeight()
@@ -79,27 +70,14 @@ void SAdvancedPreviewDetailsTab::Construct(const FArguments& InArgs, const TShar
 			+SHorizontalBox::Slot()
 			.Padding(2.0f)
 			[
-				SNew(SHorizontalBox)
+				SAssignNew(ProfileComboBox, STextComboBox)
 				.ToolTipText(LOCTEXT("SceneProfileComboBoxToolTip", "Allows for switching between scene environment and lighting profiles."))
-				+ SHorizontalBox::Slot()
-				.Padding(0.0f, 0.0f, 2.0f, 0.0f)
-				.AutoWidth()
-				.VAlign(VAlign_Center)
-				[
-					SNew(STextBlock)
-					.Text(LOCTEXT("SceneProfileSettingsLabel", "Profile"))
-				]
-				+ SHorizontalBox::Slot()
-				.VAlign(VAlign_Fill)
-				[
-					SAssignNew(ProfileComboBox, STextComboBox)
-					.OptionsSource(&ProfileNames)
-					.OnSelectionChanged(this, &SAdvancedPreviewDetailsTab::ComboBoxSelectionChanged)				
-					.IsEnabled_Lambda([this]() -> bool
-					{
-						return ProfileNames.Num() > 1;
-					})
-				]
+				.OptionsSource(&ProfileNames)
+				.OnSelectionChanged(this, &SAdvancedPreviewDetailsTab::ComboBoxSelectionChanged)				
+				.IsEnabled_Lambda([this]() -> bool
+				{
+					return !ProfileNames.IsEmpty();
+				})
 			]
 			+ SHorizontalBox::Slot()
 			.Padding(2.0f)
@@ -109,6 +87,15 @@ void SAdvancedPreviewDetailsTab::Construct(const FArguments& InArgs, const TShar
 				.OnClicked(this, &SAdvancedPreviewDetailsTab::AddProfileButtonClick)
 				.Text(LOCTEXT("AddProfileButton", "Add Profile"))
 				.ToolTipText(LOCTEXT("SceneProfileAddProfile", "Adds a new profile."))
+			]
+			+ SHorizontalBox::Slot()
+			.Padding(2.0f)
+			.AutoWidth()
+			[
+				SNew(SButton)
+				.OnClicked(this, &SAdvancedPreviewDetailsTab::CloneProfileButtonClick)
+				.Text(LOCTEXT("CloneProfileButton", "Clone Profile"))
+				.ToolTipText(LOCTEXT("SceneProfileCloneProfile", "Clones this profile into a new profile."))
 			]
 			+ SHorizontalBox::Slot()
 			.Padding(2.0f)
@@ -138,6 +125,15 @@ void SAdvancedPreviewDetailsTab::Construct(const FArguments& InArgs, const TShar
 				})
 			]
 		]
+		+ SVerticalBox::Slot()
+		.Padding(2.0f, 1.0f, 2.0f, 1.0f)
+		[
+			SNew(SHorizontalBox)
+			+SHorizontalBox::Slot()
+			[
+				SettingsView->AsShared()
+			]
+		]
 	];
 
 	UpdateProfileNames();
@@ -150,13 +146,23 @@ void SAdvancedPreviewDetailsTab::ComboBoxSelectionChanged(TSharedPtr<FString> Ne
 
 	if (ProfileNames.Find(NewSelection, NewSelectionIndex))
 	{
-		ProfileIndex = NewSelectionIndex;
-		PerProjectSettings->AssetViewerProfileIndex = ProfileIndex;
-		UpdateSettingsView();	
-		check(PreviewScenePtr.IsValid());
-		if (SelectInfo == ESelectInfo::Type::OnMouseClick)
+		if (const TSharedPtr<FAdvancedPreviewScene> PreviewScene = PreviewScenePtr.Pin())
 		{
-			PreviewScenePtr.Pin()->SetProfileIndex(ProfileIndex);	
+			// No need to refresh anything
+			if (NewSelectionIndex == ProfileIndex 
+				&& ProfileIndex == PerProjectSettings->AssetViewerProfileIndex
+				&& PreviewScene->GetCurrentProfileIndex() == ProfileIndex)
+			{
+				return;
+			}
+
+			ProfileIndex = NewSelectionIndex;
+			PerProjectSettings->AssetViewerProfileIndex = ProfileIndex;
+			UpdateSettingsView();	
+			if (SelectInfo == ESelectInfo::Type::OnMouseClick)
+			{
+				PreviewScene->SetProfileIndex(ProfileIndex);	
+			}
 		}
 	}
 }
@@ -203,7 +209,8 @@ FReply SAdvancedPreviewDetailsTab::AddProfileButtonClick()
 	// Add new profile to settings instance
 	ProfileIndex = DefaultSettings->Profiles.AddDefaulted();
 	FPreviewSceneProfile& NewProfile = DefaultSettings->Profiles.Last();
-	
+	NewProfile.LoadProfileObjects();
+
 	// Try to create a valid profile name when one is added
 	bool bFoundValidName = false;
 	int32 ProfileAppendNum = FMath::Max(0, DefaultSettings->Profiles.Num() - 1);
@@ -241,20 +248,86 @@ FReply SAdvancedPreviewDetailsTab::AddProfileButtonClick()
 	return FReply::Handled();
 }
 
+FReply SAdvancedPreviewDetailsTab::CloneProfileButtonClick()
+{
+	const FScopedTransaction Transaction(LOCTEXT("CloneSceneProfile", "Cloning Preview Scene Profile"));
+    DefaultSettings->Modify();
+
+    // Add new profile to settings instance based on current profile
+	const int32 CurrentProfileIndex = DefaultSettings->Profiles.IsValidIndex(ProfileIndex) ? ProfileIndex : 0;
+	FPreviewSceneProfile CurrentProfile = DefaultSettings->Profiles[CurrentProfileIndex];
+	CurrentProfile.bIsEngineDefaultProfile = false;
+	CurrentProfile.bSharedProfile = false;
+    ProfileIndex = DefaultSettings->Profiles.Add(CurrentProfile);
+    FPreviewSceneProfile& NewProfile = DefaultSettings->Profiles.Last();
+
+    // Try to create a valid profile name when one is added
+    bool bFoundValidName = false;
+    int32 ProfileAppendNum = FMath::Max(0, DefaultSettings->Profiles.Num() - 1);
+    FString NewProfileName;
+    while (!bFoundValidName)
+    {
+    	NewProfileName = FString::Printf(TEXT("Profile_%i"), ProfileAppendNum);
+    
+    	bool bValidName = true;
+    	for (const FPreviewSceneProfile& Profile : DefaultSettings->Profiles)
+    	{
+    		if (Profile.ProfileName == NewProfileName)
+    		{
+    			bValidName = false;				
+    			break;
+    		}
+    	}
+    
+    	if (!bValidName)
+    	{
+    		++ProfileAppendNum;
+    	}
+    
+    	bFoundValidName = bValidName;
+    }
+
+    NewProfile.ProfileName = NewProfileName;
+    PerProjectSettings->AssetViewerProfileIndex = ProfileIndex;
+    DefaultSettings->PostEditChange();
+
+    // Change selection to new profile so the user directly sees the profile that was added
+    Refresh();
+    ProfileComboBox->SetSelectedItem(ProfileNames.Last());
+
+    return FReply::Handled();
+}
+
 FReply SAdvancedPreviewDetailsTab::RemoveOrResetProfileButtonClick()
 {
 	const FPreviewSceneProfile& CurrentProfile = DefaultSettings->Profiles[ProfileIndex];
-	
+
+	const EAppReturnType::Type Result = FMessageDialog::Open(
+		EAppMsgType::YesNo,
+		CurrentProfile.bIsEngineDefaultProfile 
+			? FText::Format(LOCTEXT("ResetSceneProfileDialogMessage", "Do you want to reset this profile ?\n{0}"), FText::FromString(CurrentProfile.ProfileName))
+			: FText::Format(LOCTEXT("RemoveSceneProfileDialogMessage", "Do you want to remove this profile ?\n{0}"), FText::FromString(CurrentProfile.ProfileName))
+	);
+
+	if (Result == EAppReturnType::No || Result == EAppReturnType::Cancel)
+	{
+		return FReply::Handled();
+	}
+
+	const FScopedTransaction Transaction(
+		CurrentProfile.bIsEngineDefaultProfile 
+			? FText::Format(LOCTEXT("ResetSceneProfile", "Reset Preview Scene Profile ({0})"), FText::FromString(CurrentProfile.ProfileName))
+			: FText::Format(LOCTEXT("RemoveSceneProfile", "Remove Preview Scene Profile ({0})"), FText::FromString(CurrentProfile.ProfileName))
+	);
+	DefaultSettings->Modify();
+
 	if (CurrentProfile.bIsEngineDefaultProfile)
 	{
-		const FScopedTransaction Transaction(LOCTEXT("ResetSceneProfile", "Reset Preview Scene Profile"));
-		DefaultSettings->Modify();
-
-		const FPreviewSceneProfile* DefaultEditorProfile = GetMutableDefault<UDefaultEditorProfiles>()->GetProfile(CurrentProfile.ProfileName);
-		if (DefaultEditorProfile)
+		if (const FPreviewSceneProfile* DefaultEditorProfile = GetMutableDefault<UDefaultEditorProfiles>()->GetProfile(CurrentProfile.ProfileName))
 		{
 			// Reset currently selected profile 
 			DefaultSettings->Profiles[ProfileIndex] = *DefaultEditorProfile;
+			DefaultSettings->Profiles[ProfileIndex].LoadProfileObjects();
 			DefaultSettings->PostEditChange();
 			return FReply::Handled();
 		}
@@ -263,15 +336,11 @@ FReply SAdvancedPreviewDetailsTab::RemoveOrResetProfileButtonClick()
 		// in which case we should remove it...
 	}
 
-	const FScopedTransaction Transaction(LOCTEXT("RemoveSceneProfile", "Remove Preview Scene Profile"));
-	DefaultSettings->Modify();
-
 	// Remove currently selected profile 
 	DefaultSettings->Profiles.RemoveAt(ProfileIndex);
 	ProfileIndex = DefaultSettings->Profiles.IsValidIndex(ProfileIndex - 1 ) ? ProfileIndex - 1 : 0;
 	PerProjectSettings->AssetViewerProfileIndex = ProfileIndex;
 	DefaultSettings->PostEditChange();
-	
 	return FReply::Handled();
 }
 
@@ -284,7 +353,9 @@ void SAdvancedPreviewDetailsTab::OnAssetViewerSettingsRefresh(const FName& InPro
 		return;
 	}
 	
-	if (InPropertyName == GET_MEMBER_NAME_CHECKED(FPreviewSceneProfile, ProfileName) || InPropertyName == GET_MEMBER_NAME_CHECKED(FPreviewSceneProfile, bSharedProfile))
+	if (InPropertyName == GET_MEMBER_NAME_CHECKED(FPreviewSceneProfile, ProfileName) 
+		|| InPropertyName == GET_MEMBER_NAME_CHECKED(FPreviewSceneProfile, bSharedProfile)
+		|| ProfileIndex != PreviewScenePtr.Pin()->GetCurrentProfileIndex())
 	{
 		Refresh();
 	}
@@ -341,7 +412,6 @@ void SAdvancedPreviewDetailsTab::OnPreviewSceneChanged(TSharedRef<FAdvancedPrevi
 {
   	PreviewScenePtr = PreviewScene;
 	Refresh();
-
 }
 
 #undef LOCTEXT_NAMESPACE

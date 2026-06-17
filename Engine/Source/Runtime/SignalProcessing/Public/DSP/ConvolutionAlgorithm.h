@@ -57,7 +57,7 @@ namespace Audio
 		public:
 
 			/** virtual destructor for inheritance. */
-			virtual ~IConvolutionAlgorithm() {}
+			virtual ~IConvolutionAlgorithm() = default;
 
 			/** Returns the number of samples in an audio block. */
 			virtual int32 GetNumSamplesInBlock() const = 0;

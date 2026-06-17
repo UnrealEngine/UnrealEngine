@@ -6,7 +6,7 @@
 
 #include "Parameters/SubmitToolParameters.h"
 #include "Framework/SlateDelegates.h"
-#include "Services/Interfaces/ISubmitToolService.h"
+#include "Logic/Services/Interfaces/ISubmitToolService.h"
 
 class FTasksService;
 class FChangelistService;
@@ -21,7 +21,6 @@ class FIntegrationService final : public ISubmitToolService
 public:
 	FIntegrationService(const FIntegrationParameters& InParameters, TWeakPtr<FSubmitToolServiceProvider> InServiceProvider);
 
-	bool OpenIntegrationTool() const;
 	void RequestIntegration(const FOnBooleanValueChanged OnComplete) const;
 
 	const TMap<FString, TSharedPtr<FIntegrationOptionBase>>& GetIntegrationOptions() const

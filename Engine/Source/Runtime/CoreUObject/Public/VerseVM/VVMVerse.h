@@ -30,10 +30,26 @@ public:
 #define V_FORCEINLINE __forceinline
 #endif // UE_BUILD_DEBUG
 
+#if !PLATFORM_COMPILER_CLANG
+#define V_INLINE_UNLESS_DEBUG_BUILD
+#elif UE_BUILD_DEBUG
+#define V_INLINE_UNLESS_DEBUG_BUILD [[clang::noinline]]
+#else
+#define V_INLINE_UNLESS_DEBUG_BUILD [[clang::always_inline]]
+#endif
+
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 #define V_AUTORTFM_OPEN AUTORTFM_OPEN
 #else
 #define V_AUTORTFM_OPEN
 #endif
+
+#if defined(__INTELLISENSE__)
+#define V_PRESERVE_NONE
+#else
+#define V_PRESERVE_NONE __attribute__((preserve_none))
+#endif
+
+const FName InternalCodegenAssetRegistryTagName("VerseInternalCodegen");
 
 } // namespace Verse

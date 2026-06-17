@@ -262,9 +262,9 @@ bool UDataprepAssetProducers::RemoveProducer(int32 IndexToRemove)
 		return true;
 	}
 
-	UE_LOG( LogDataprepCore
+	UE_LOGF( LogDataprepCore
 		, Error
-		, TEXT("The producer to remove is out of bound. (Passed index: %d, Number of producer: %d, DataprepAssetProducers: %s)")
+		, "The producer to remove is out of bound. (Passed index: %d, Number of producer: %d, DataprepAssetProducers: %ls)"
 		, IndexToRemove
 		, AssetProducers.Num()
 		, *GetPathName()
@@ -331,9 +331,9 @@ const UDataprepContentProducer* UDataprepAssetProducers::GetProducer(int32 Index
 		return AssetProducers[Index].Producer;
 	}
 
-	UE_LOG(LogDataprepCore
+	UE_LOGF(LogDataprepCore
 		, Error
-		, TEXT("The producer to retrive is out of bound. (Passed index: %d, Number of producer: %d, DataprepAssetProducers: %s)")
+		, "The producer to retrive is out of bound. (Passed index: %d, Number of producer: %d, DataprepAssetProducers: %ls)"
 		, Index
 		, AssetProducers.Num()
 		, *GetPathName()

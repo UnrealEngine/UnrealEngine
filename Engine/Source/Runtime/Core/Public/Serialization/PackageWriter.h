@@ -3,6 +3,8 @@
 #pragma once
 
 #include "Async/Future.h"
+#include "Containers/ArrayView.h"
+#include "Containers/Map.h"
 #include "Containers/Set.h"
 #include "Containers/StringView.h"
 #include "IO/IoDispatcher.h"
@@ -24,10 +26,32 @@ class FLargeMemoryWriter;
 class ICookedPackageWriter;
 class IPackageStoreWriter;
 class UObject;
+namespace UE::Cook { class ICookSandbox; }
 namespace UE::Cook { class IDeterminismHelper; }
 struct FPackageStoreEntryResource;
 struct FSavePackageArgs;
 struct FSavePackageResultStruct;
+
+
+namespace UE::Cook::Artifact
+{
+	struct FUpdateOplogPackagesContext;
+
+	enum EFieldStorage : uint8
+	{
+		/**
+		* The bytes of the field will be stored in the compact binary of the package's root entry rather than as a separate attachment.
+		* This is useful for fields used as filters since no additional attachment needs to be fetched, but it makes every read of the oplog more expensive.
+		*/
+		Inline,
+		/**
+		* The bytes of the field will be store in an attachment, and the field on the package's root entry will be an
+		* ObjectAttachment - a 20byte pointer to the attachment that holds the bytes of the field.
+		* This should be the default for most added fields, to keep the oplog entries small.
+		*/
+		Attachment,
+	};
+}
 
 enum class EPackageWriterResult : uint8
 {
@@ -86,8 +110,9 @@ public:
 
 	struct FCommitAttachmentInfo
 	{
-		FUtf8StringView Key;
+		FName Key;
 		FCbObject Value;
+		UE::Cook::Artifact::EFieldStorage FieldStorage;
 	};
 	enum class EWriteOptions
 	{
@@ -110,19 +135,9 @@ public:
 	{
 		FName PackageName;
 		FIoHash PackageHash;
-		UE_DEPRECATED(5.4, "Use PackageHash instead")
-		FGuid PackageGuid;
 		TArray<FCommitAttachmentInfo> Attachments;
 		ECommitStatus Status;
 		EWriteOptions WriteOptions;
-
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-		inline FCommitPackageInfo() = default;
-		inline FCommitPackageInfo(const FCommitPackageInfo&) = default;
-		inline FCommitPackageInfo(FCommitPackageInfo&&) = default;
-		inline FCommitPackageInfo& operator=(FCommitPackageInfo&) = default;
-		inline FCommitPackageInfo& operator=(FCommitPackageInfo&&) = default;
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS;
 	};
 
 	/** Finalize a package started with BeginPackage()
@@ -235,7 +250,7 @@ public:
 ENUM_CLASS_FLAGS(IPackageWriter::EWriteOptions);
 
 /** Struct containing hashes computed during cooked package writing. */
-struct FPackageHashes : FThreadSafeRefCountedObject
+struct FPackageHashes : FRefCountedObject
 {
 	/** Hashes for each chunk saved by the package. */
 	TMap<FIoChunkId, FIoHash> ChunkHashes;
@@ -306,6 +321,7 @@ public:
 	virtual bool IsDeterminismDebug() const = 0;
 	virtual void WriteFileOnCookDirector(const FWriteFileData& FileData, FMD5& AccumulatedHash,
 		const TRefCountPtr<FPackageHashes>& PackageHashes, IPackageWriter::EWriteOptions WriteOptions) = 0;
+	virtual UE::Cook::ICookSandbox* GetCookSandbox() = 0;
 
 protected:
 	~ICookerInterface() = default;
@@ -392,8 +408,6 @@ public:
 		TOptional<FReferencedPluginsInfo> ReferencedPlugins;
 		ECookMode CookMode = CookByTheBookMode;
 		bool bFullBuild = true;
-		UE_DEPRECATED(5.6, "Use bLegacyIterativeSharedBuild")
-		bool bIterateSharedBuild = false;
 		bool bLegacyIterativeSharedBuild = false;
 		bool bWorkerOnSharedSandbox = false;
 	};
@@ -414,12 +428,26 @@ public:
 	virtual void EndCook(const FCookInfo& Info) = 0;
 
 	/**
-	 * Returns an AssetRegistry describing the previous cook results. This doesn't mean a cook saved off
-	 * to another directory - it means the AssetRegistry that's living in the directory we are about
-	 * to cook in to.
+	 * Called from UCookOnTheFlyServer::PopulateCookedPackages. Load the oplog of previously cooked packages, if not
+	 * already done, and return the number of them.
 	 */
-	virtual TUniquePtr<FAssetRegistryState> LoadPreviousAssetRegistry() = 0;
-
+	virtual void PopulateOplog(const FAssetRegistryState& PreviousState, int32& OutNumPackagesInOplog) = 0;
+	/**
+	 * Called during CookByTheBookFinished. Remove Ops from the Oplog that have not been referenced recently
+	 * and should be removed to save space in the oplog and in artifacts that cache data about packages.
+	 * 
+	 * @param OplogContext Information that describes which packages were cooked or their previously cooked op
+	 *        inspected (by e.g. incremental cook) in the current cook. The PackageWriter should update the
+	 *        LastReferencedDate for these packages before checking for ops that have not recently been referenced.
+	 */
+	virtual void UpdateLastReferenceDateAndPruneStaleOps(
+		UE::Cook::Artifact::FUpdateOplogPackagesContext& OplogContext) = 0;
+	/**
+	 * Called during CookByTheBookFinished, after UpdateLastReferenceDateAndPruneStaleOps. Return the list of all
+	 * packages that have cooked data from the current or previous cooks. CookArtifacts use this to cull their data
+	 * when previously cooked packages are pruned.
+	 */
+	virtual TArray<FName> GetOplogPackageNames() = 0;
 	/**
 	 * Returns an Attachment that was previously commited for the given PackageName.
 	 * Returns an empty object if not found.
@@ -472,11 +500,6 @@ public:
 	 * and decide whether it should be incrementally skipped.
 	 */
 	virtual void UpdatePackageModifiedStatus(FUpdatePackageModifiedStatusContext& Context)
-	{
-	}
-	UE_DEPRECATED(5.4, "No longer called; override UpdatePackageModifiedStatus instead")
-	virtual void UpdatePackageModificationStatus(FName PackageName, bool bIncrementallyUnmodified,
-		bool& bInOutShouldIncrementallySkip)
 	{
 	}
 
@@ -555,6 +578,14 @@ public:
 	*	the results before that completes. Non-const so that the cooking process can Move the map of hashes.
 	*/
 	virtual TMap<FName, TRefCountPtr<FPackageHashes>>& GetPackageHashes() = 0;
+
+	/**
+	* Store a value under a given key that can be read during staging and in future incremental cooks.
+	* KeyName must not start with /, which identifies packages, and must not equal any existing special op names.
+	*/
+	virtual void AppendOp(FName KeyName, FCbObject Payload)
+	{
+	}
 };
 
 static inline const ANSICHAR* LexToString(IPackageWriter::FBulkDataInfo::EType Value)

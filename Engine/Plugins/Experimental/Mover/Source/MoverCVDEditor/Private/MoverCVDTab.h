@@ -56,7 +56,7 @@ private:
 	TSharedPtr<FMoverCVDSimDataWrapper> MoverSimDataWrapper;
 	TSharedPtr<FMoverSyncState> MoverSyncState;
 	TSharedPtr<FMoverInputCmdContext> MoverInputCmd;
-	TSharedPtr<FMoverDataCollection> MoverLocalSimData;
+	TArray<TPair<FName, TSharedPtr<FMoverDataCollection>>> MoverLocalSimDataSections;
 };
 
 

@@ -38,7 +38,7 @@ FString UVertexDeltaModelInstance::CheckCompatibility(USkeletalMeshComponent* In
 			ErrorText += InputErrorString + "\n";
 			if (bLogIssues)
 			{
-				UE_LOG(LogVertexDeltaModel, Error, TEXT("Deformer '%s': %s"), *(Model->GetDeformerAsset()->GetName()), *InputErrorString);
+				UE_LOGF(LogVertexDeltaModel, Error, "Deformer '%ls': %ls", *(Model->GetDeformerAsset()->GetName()), *InputErrorString);
 			}
 		}
 	}
@@ -165,7 +165,7 @@ void UVertexDeltaModelInstance::CreateNNEModel()
 			const TWeakInterfacePtr<INNERuntimeRDG> RuntimeRDG = UE::NNE::GetRuntime<INNERuntimeRDG>(VertexDeltaModel->GetNNERuntimeName());
 			if (!Runtime.IsValid())
 			{
-				UE_LOG(LogVertexDeltaModel, Error, TEXT("Can't get NNE runtime: %s"), *VertexDeltaModel->GetNNERuntimeName());
+				UE_LOGF(LogVertexDeltaModel, Error, "Can't get NNE runtime: %ls", *VertexDeltaModel->GetNNERuntimeName());
 				return;
 			}
 
@@ -193,7 +193,7 @@ void UVertexDeltaModelInstance::CreateNNEModel()
 					}
 					else
 					{
-						UE_LOG(LogVertexDeltaModel, Error, TEXT("Failed to create NNE RDG Model for VertexDeltaModel."));
+						UE_LOGF(LogVertexDeltaModel, Error, "Failed to create NNE RDG Model for VertexDeltaModel.");
 						return;
 					}
 				}

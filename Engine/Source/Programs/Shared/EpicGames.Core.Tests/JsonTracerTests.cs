@@ -18,7 +18,7 @@ namespace EpicGames.Core.Tests
 		[TestMethod]
 		public void Run()
 		{
-			JsonTracer tracer = new JsonTracer();
+			JsonTracer tracer = new();
 			using (IScope scope1 = tracer.BuildSpan("bogusOp1").StartActive())
 			{
 			}
@@ -28,16 +28,16 @@ namespace EpicGames.Core.Tests
 
 			Assert.AreEqual(2, tracer.GetFinishedSpans().Count);
 		}
-		
+
 		[TestMethod]
 		public void SpansWithTags()
 		{
-			JsonTracer tracer = new JsonTracer();
+			JsonTracer tracer = new();
 			using (IScope scope1 = tracer.BuildSpan("bogusOp1").WithTag("age", 94).StartActive())
-			{ 
+			{
 			}
 			using (IScope scope2 = tracer.BuildSpan("bogusOp1").WithTag("foo", "bar").StartActive())
-			{ 
+			{
 			}
 
 			List<JsonTracerSpan> spans = tracer.GetFinishedSpans();
@@ -49,16 +49,16 @@ namespace EpicGames.Core.Tests
 		[TestMethod]
 		public void SerializeToJson()
 		{
-			JsonTracer tracer = new JsonTracer();
-			using (IScope scope1 = tracer.BuildSpan("bogusOp1").WithTag("age", 94).WithTag("foo", "bar").StartActive()) 
+			JsonTracer tracer = new();
+			using (IScope scope1 = tracer.BuildSpan("bogusOp1").WithTag("age", 94).WithTag("foo", "bar").StartActive())
 			{
 			}
-			using (IScope scope2 = tracer.BuildSpan("bogusOp2").WithTag("Service", "myService").WithTag("Resource", "myResource").StartActive()) 
-			{ 
+			using (IScope scope2 = tracer.BuildSpan("bogusOp2").WithTag("Service", "myService").WithTag("Resource", "myResource").StartActive())
+			{
 			}
 
-			using StringWriter sw = new StringWriter();
-			using JsonWriter jw = new JsonWriter(sw);
+			using StringWriter sw = new();
+			using JsonWriter jw = new(sw);
 			tracer.GetFinishedSpansAsJson(jw);
 			byte[] data = Encoding.ASCII.GetBytes(sw.ToString());
 
@@ -79,7 +79,7 @@ namespace EpicGames.Core.Tests
 		[TestMethod]
 		public void SpansWithParallelFor()
 		{
-			JsonTracer tracer = new JsonTracer();
+			JsonTracer tracer = new();
 			using (IScope parentScope = tracer.BuildSpan("Parent").StartActive())
 			{
 				Parallel.For(0, 100, index =>
@@ -93,7 +93,7 @@ namespace EpicGames.Core.Tests
 				});
 				Assert.AreEqual(tracer.ActiveSpan, parentScope.Span);
 			}
-			Assert.AreEqual(tracer.ActiveSpan, null);
+			Assert.AreEqual(null, tracer.ActiveSpan);
 		}
 
 		private static async Task<bool> AsyncSpanTestAsync(JsonTracer tracer, IScope parentScope)
@@ -102,7 +102,7 @@ namespace EpicGames.Core.Tests
 			{
 				using (IScope asyncChildScope = tracer.BuildSpan("AsyncChild").StartActive())
 				{
-					await Task.Run(() => 
+					await Task.Run(() =>
 					{
 						using (IScope taskChildScope = tracer.BuildSpan("TaskChild").StartActive())
 						{
@@ -122,7 +122,7 @@ namespace EpicGames.Core.Tests
 		[TestMethod]
 		public void SpansWithAsync()
 		{
-			JsonTracer tracer = new JsonTracer();
+			JsonTracer tracer = new();
 			using (IScope parentScope = tracer.BuildSpan("Parent").StartActive())
 			{
 				Assert.AreEqual(tracer.ActiveSpan, parentScope.Span);
@@ -130,12 +130,12 @@ namespace EpicGames.Core.Tests
 				Assert.AreEqual(tracer.ActiveSpan, parentScope.Span);
 			}
 
-			Assert.AreEqual(tracer.ActiveSpan, null);
+			Assert.AreEqual(null, tracer.ActiveSpan);
 		}
 
 		private static async Task ForEachAsyncSpanTestAsync(JsonTracer tracer, IScope parentScope)
 		{
-			int[] values = Enumerable.Range(0, 10000).ToArray();
+			int[] values = [.. Enumerable.Range(0, 10000)];
 			await Parallel.ForEachAsync(values, new ParallelOptions { MaxDegreeOfParallelism = 10000 }, async (i, token) =>
 			{
 				using (IScope childScope = tracer.BuildSpan("Child").StartActive())
@@ -151,7 +151,7 @@ namespace EpicGames.Core.Tests
 		[TestMethod]
 		public void SpansWithParallelForEachAsync()
 		{
-			JsonTracer tracer = new JsonTracer();
+			JsonTracer tracer = new();
 			using (IScope parentScope = tracer.BuildSpan("Parent").StartActive())
 			{
 				Assert.AreEqual(tracer.ActiveSpan, parentScope.Span);
@@ -159,7 +159,7 @@ namespace EpicGames.Core.Tests
 				Assert.AreEqual(tracer.ActiveSpan, parentScope.Span);
 			}
 
-			Assert.AreEqual(tracer.ActiveSpan, null);
+			Assert.AreEqual(null, tracer.ActiveSpan);
 		}
 	}
 }

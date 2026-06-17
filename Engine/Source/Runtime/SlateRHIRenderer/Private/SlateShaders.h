@@ -26,7 +26,7 @@ class FSlateVertexDeclaration : public FRenderResource
 public:
 	FVertexDeclarationRHIRef VertexDeclarationRHI;
 
-	virtual ~FSlateVertexDeclaration() {}
+	virtual ~FSlateVertexDeclaration() = default;
 
 	/** Initializes the vertex declaration RHI resource */
 	virtual void InitRHI(FRHICommandListBase& RHICmdList) override;
@@ -41,7 +41,7 @@ public:
 class FSlateInstancedVertexDeclaration : public FSlateVertexDeclaration
 {
 public:
-	virtual ~FSlateInstancedVertexDeclaration() {}
+	virtual ~FSlateInstancedVertexDeclaration() = default;
 	
 	/** Initializes the vertex declaration RHI resource */
 	virtual void InitRHI(FRHICommandListBase& RHICmdList) override;
@@ -52,7 +52,7 @@ class FSlateMaskingVertexDeclaration : public FRenderResource
 public:
 	FVertexDeclarationRHIRef VertexDeclarationRHI;
 
-	virtual ~FSlateMaskingVertexDeclaration() {}
+	virtual ~FSlateMaskingVertexDeclaration() = default;
 
 	/** Initializes the vertex declaration RHI resource */
 	virtual void InitRHI(FRHICommandListBase& RHICmdList) override;

@@ -129,7 +129,7 @@ bool FMaterialSourceTemplate::Preload(EShaderPlatform ShaderPlatform)
 	FStringTemplate::FErrorInfo ErrorInfo;
 	if (!Templates[ShaderPlatform].Load(MoveTemp(MaterialTemplateString), ErrorInfo))
 	{
-		UE_LOG(LogMaterial, Error, TEXT("Error in MaterialTemplate.ush source template at line %d offset %d: %s"), ErrorInfo.Line, ErrorInfo.Offset, ErrorInfo.Message.GetData());
+		UE_LOGF(LogMaterial, Error, "Error in MaterialTemplate.ush source template at line %d offset %d: %ls", ErrorInfo.Line, ErrorInfo.Offset, ErrorInfo.Message.GetData());
 		return false;
 	}
 

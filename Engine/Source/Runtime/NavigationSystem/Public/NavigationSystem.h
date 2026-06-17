@@ -2,17 +2,11 @@
 
 #pragma once
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_4
-#include "CoreMinimal.h"
-#endif
 #include "UObject/ObjectMacros.h"
 #include "Templates/SubclassOf.h"
 #include "UObject/WeakObjectPtr.h"
 #include "Misc/CoreMisc.h"
 #include "Misc/CoreDelegates.h"
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_4
-#include "NavFilters/NavigationQueryFilter.h"
-#endif
 #include "AI/Navigation/NavigationTypes.h"
 #include "AI/Navigation/NavigationDirtyElement.h"
 #include "AI/Navigation/NavigationInvokerPriority.h"
@@ -47,6 +41,7 @@ struct FDebugText;
 struct FNavigationRelevantData;
 struct FNavigationOctreeElement;
 struct FNavigationElement;
+struct FAssetCompileData;
 
 #if !UE_BUILD_SHIPPING
 #define ALLOW_TIME_SLICE_DEBUG 1
@@ -92,7 +87,7 @@ namespace FNavigationSystem
 	void NAVIGATIONSYSTEM_API MakeAllComponentsNeverAffectNav(AActor& Actor);
 
 #if ALLOW_TIME_SLICE_DEBUG
-	const FName DebugTimeSliceDefaultSectionName = FName(TEXT("DefaultSection"));
+	extern NAVIGATIONSYSTEM_API const FName DebugTimeSliceDefaultSectionName;
 #endif // ALLOW_TIME_SLICE_DEBUG
 }
 
@@ -112,6 +107,7 @@ namespace ENavigationBuildLock
 		NoUpdateInPIE = 1 << 2,			// PIE doesn't allow automatic updates
 		InitialLock = 1 << 3,			// initial lock, release manually after levels are ready for rebuild (e.g. streaming)
 		Custom = 1 << 4,
+		AsyncLoadLock = 1 << 5			// used in editor worlds to prevent automatic update when loading a map using async loading 
 	};
 }
 
@@ -348,6 +344,15 @@ protected:
 	UPROPERTY()
 	uint32 bSupportRebuilding : 1; 
 
+	UPROPERTY()
+	uint32 bDirtyNavDataPackageOnNavigationGenerationFinished : 1;
+
+#if WITH_EDITORONLY_DATA	
+	/** In editor worlds, wait for async loading to finish before allowing to build navigation automatically (true by default). */
+	UPROPERTY(config, EditAnywhere, Category=NavigationSystem)
+	uint32 bWaitForAsyncLoadingBeforeBuildingNavigationAutomatically : 1 = true;
+#endif	
+
 public:
 	/** if set to true will result navigation system not rebuild navigation until 
 	 *	a call to ReleaseInitialBuildingLock() is called. Does not influence 
@@ -478,6 +483,15 @@ private:
 
 	/** Unregisters from the navigation objects repository subsystem delegates */
 	void UnregisterFromRepositoryDelegates() const;
+
+#if WITH_EDITOR	
+	void UpdateDelayedUnlockeRegistration(const TArray<FAssetCompileData>& AssetCompileData);
+	void RegisterDelayedUnlock(float DelayInSeconds);
+	void UnregisterDelayedUnlock();
+
+	FDelegateHandle OnAssetPostCompileEventHandle;
+	FTSTicker::FDelegateHandle DelayedUnlockHandle;
+#endif // WITH_EDITOR
 
 public:
 	//----------------------------------------------------------------------//
@@ -797,7 +811,9 @@ public:
 	/** checks if dirty navigation data can rebuild itself */
 	NAVIGATIONSYSTEM_API bool CanRebuildDirtyNavigation() const;
 
-	inline bool SupportsNavigationGeneration() const { return bSupportRebuilding; }
+	bool SupportsNavigationGeneration() const { return bSupportRebuilding; }
+
+	bool DirtyNavDataPackageOnNavigationGenerationFinished() const;
 
 	static NAVIGATIONSYSTEM_API bool DoesPathIntersectBox(const FNavigationPath* Path, const FBox& Box, uint32 StartingIndex = 0, FVector* AgentExtent = NULL);
 	static NAVIGATIONSYSTEM_API bool DoesPathIntersectBox(const FNavigationPath* Path, const FBox& Box, const FVector& AgentLocation, uint32 StartingIndex = 0, FVector* AgentExtent = NULL);
@@ -957,12 +973,6 @@ public:
 	NAVIGATIONSYSTEM_API void AddDirtyArea(const FBox& NewArea, ENavigationDirtyFlag Flags, const FName& DebugReason = NAME_None);
 	NAVIGATIONSYSTEM_API void AddDirtyArea(const FBox& NewArea, ENavigationDirtyFlag Flags, const TFunction<const TSharedPtr<const FNavigationElement>()>& ElementProviderFunc, const FName& DebugReason = NAME_None);
 	NAVIGATIONSYSTEM_API void AddDirtyAreas(const TArray<FBox>& NewAreas, ENavigationDirtyFlag Flags, const FName& DebugReason = NAME_None);
-	UE_DEPRECATED(5.5, "Use the version taking ENavigationDirtyFlag instead.")
-	NAVIGATIONSYSTEM_API void AddDirtyArea(const FBox& NewArea, int32 Flags, const FName& DebugReason = NAME_None);
-	UE_DEPRECATED(5.5, "Use the version taking ENavigationDirtyFlag instead.")
-	NAVIGATIONSYSTEM_API void AddDirtyArea(const FBox& NewArea, int32 Flags, const TFunction<UObject*()>& ObjectProviderFunc, const FName& DebugReason = NAME_None);
-	UE_DEPRECATED(5.5, "Use the version taking ENavigationDirtyFlag instead.")
-	NAVIGATIONSYSTEM_API void AddDirtyAreas(const TArray<FBox>& NewAreas, int32 Flags, const FName& DebugReason = NAME_None);
 	NAVIGATIONSYSTEM_API bool HasDirtyAreasQueued() const;
 	NAVIGATIONSYSTEM_API int32 GetNumDirtyAreas() const;
 	float GetDirtyAreaWarningSizeThreshold() const { return DirtyAreaWarningSizeThreshold; }
@@ -970,63 +980,42 @@ public:
 	const FNavigationOctree* GetNavOctree() const { return DefaultOctreeController.GetOctree(); }
 	FNavigationOctree* GetMutableNavOctree() { return DefaultOctreeController.GetMutableOctree(); }
 
-	UE_DEPRECATED(5.5, "This method is no longer used by the navigation system.")
-	NAVIGATIONSYSTEM_API static uint32 HashObject(const UObject& Object);
-
 	inline const FOctreeElementId2* GetNavOctreeIdForElement(FNavigationElementHandle Element) const
 	{
 		return DefaultOctreeController.GetNavOctreeIdForElement(Element);
 	}
-	UE_DEPRECATED(5.5, "Use GetNavOctreeIdForElement instead.")
-	NAVIGATIONSYSTEM_API const FOctreeElementId2* GetObjectsNavOctreeId(const UObject& Object) const;
 
 	inline bool HasPendingUpdateForElement(FNavigationElementHandle Element) const
 	{
 		return DefaultOctreeController.HasPendingUpdateForElement(Element);
 	}
-	UE_DEPRECATED(5.5, "Use HasPendingUpdateForElement instead.")
-	NAVIGATIONSYSTEM_API bool HasPendingObjectNavOctreeId(UObject* Object) const;
 
-	UE_DEPRECATED(5.5, "This functionality should not be exposed and will be removed.")
-	NAVIGATIONSYSTEM_API void RemoveObjectsNavOctreeId(const UObject& Object);
+	NAVIGATIONSYSTEM_API void FlushPendingOperations();
 
-	UE_DEPRECATED(5.5, "This functionality should not be exposed publicly and will be removed. Derived classes should use RemoveFromNavOctree instead.")
-	NAVIGATIONSYSTEM_API void RemoveNavOctreeElementId(const FOctreeElementId2& ElementId, int32 UpdateFlags);
-
+	/** Update any pending FNavigationDirtyElement in the navigation system default navigation octree. */
+	NAVIGATIONSYSTEM_API void ProcessPendingOctreeUpdates();
+	
 protected:
-	NAVIGATIONSYSTEM_API void RemoveFromNavOctree(const FOctreeElementId2& ElementId, int32 UpdateFlags);
-public:
+	NAVIGATIONSYSTEM_API void ResetDefaultDirtyAreasController();
 
+	NAVIGATIONSYSTEM_API void RemoveFromNavOctree(const FOctreeElementId2& ElementId, int32 UpdateFlags);
+
+public:
 	NAVIGATIONSYSTEM_API const FNavigationRelevantData* GetDataForElement(FNavigationElementHandle Element) const;
-	UE_DEPRECATED(5.5, "Use GetDataForElement instead.")
-	NAVIGATIONSYSTEM_API const FNavigationRelevantData* GetDataForObject(const UObject& Object) const;
 
 	NAVIGATIONSYSTEM_API FNavigationRelevantData* GetMutableDataForElement(FNavigationElementHandle Element);
-
-	UE_DEPRECATED(5.5, "Use GetMutableDataForElement instead.")
-	NAVIGATIONSYSTEM_API FNavigationRelevantData* GetMutableDataForObject(const UObject& Object);
 
 	/** find all elements in navigation octree within given box (intersection) */
 	NAVIGATIONSYSTEM_API void FindElementsInNavOctree(const FBox& QueryBox, const FNavigationOctreeFilter& Filter, TArray<FNavigationOctreeElement>& Elements);
 
 	/** update single element in navoctree */
 	NAVIGATIONSYSTEM_API void UpdateNavOctreeElement(FNavigationElementHandle Handle, const TSharedRef<const FNavigationElement>& Element, int32 UpdateFlags);
-	UE_DEPRECATED(5.5, "Use the version taking FNavigationElement instead.")
-	void UpdateNavOctreeElement(UObject* ElementOwner, INavRelevantInterface* ElementInterface, int32 UpdateFlags);
-
-	UE_DEPRECATED(5.5, "This method will no longer be public and should not be called directly.")
-	NAVIGATIONSYSTEM_API void UpdateNavOctreeParentChain(UObject* ElementOwner, bool bSkipElementOwnerUpdate = false);
 
 	/** update element's bounds in navigation octree and mark only specified area as dirty, doesn't re-export geometry */
 	NAVIGATIONSYSTEM_API bool UpdateNavOctreeElementBounds(FNavigationElementHandle Handle, const FBox& NewBounds, TConstArrayView<FBox> DirtyAreas);
 
-	UE_DEPRECATED(5.5, "Use the version taking FNavigationElement instead.")
-	NAVIGATIONSYSTEM_API bool UpdateNavOctreeElementBounds(UObject& Object, const FBox& NewBounds, TConstArrayView<FBox> DirtyAreas);
-
 	/** fetched element's data from the octree and replaces occurrences of OldArea with NewArea */
 	NAVIGATIONSYSTEM_API bool ReplaceAreaInOctreeData(FNavigationElementHandle Handle, TSubclassOf<UNavArea> OldArea, TSubclassOf<UNavArea> NewArea, bool bReplaceChildClasses = false);
-	UE_DEPRECATED(5.5, "Use the version taking FNavigationElement instead.")
-	NAVIGATIONSYSTEM_API bool ReplaceAreaInOctreeData(const UObject& Object, TSubclassOf<UNavArea> OldArea, TSubclassOf<UNavArea> NewArea, bool bReplaceChildClasses = false);
 
 	//----------------------------------------------------------------------//
 	// Custom navigation links
@@ -1185,9 +1174,6 @@ public:
 
 	inline bool IsSetUpForLazyGeometryExporting() const { return bGenerateNavigationOnlyAroundNavigationInvokers; }
 
-	UE_DEPRECATED(5.5, "This creation flow is deprecation. Use FNavigationSystem::AddNavigationSystemToWorld instead.")
-	static NAVIGATIONSYSTEM_API UNavigationSystemV1* CreateNavigationSystem(UWorld* WorldOwner);
-
 	static NAVIGATIONSYSTEM_API UNavigationSystemV1* GetCurrent(UWorld* World);
 	static NAVIGATIONSYSTEM_API UNavigationSystemV1* GetCurrent(UObject* WorldContextObject);
 	
@@ -1278,6 +1264,8 @@ protected:
 	UPROPERTY(transient)
 	TObjectPtr<UNavigationObjectRepository> Repository = nullptr;
 
+	TArray<TWeakObjectPtr<ANavigationData>> NavigationDataToRemove;
+
 	// async queries
 	FCriticalSection NavDataRegistrationSection;
 
@@ -1320,10 +1308,14 @@ protected:
 
 	/** delegate handler for PostLoadMap event */
 	NAVIGATIONSYSTEM_API void OnPostLoadMap(UWorld* LoadedWorld);
+	
 #if WITH_EDITOR
+	void OnMapOpened(const FString& Filename, bool bAsTemplate);
+	
 	/** delegate handler for ActorMoved events */
 	NAVIGATIONSYSTEM_API void OnActorMoved(AActor* Actor);
-#endif
+#endif // WITH_EDITOR
+
 	/** delegate handler called when navigation is dirtied*/
 	NAVIGATIONSYSTEM_API void OnNavigationDirtied(const FBox& Bounds);
 
@@ -1347,17 +1339,11 @@ protected:
 	NAVIGATIONSYSTEM_API void OnNavigationAreaEvent(UClass* AreaClass, ENavAreaEvent::Type Event);
 
 	NAVIGATIONSYSTEM_API FSetElementId RegisterNavigationElementWithNavOctree(const TSharedRef<const FNavigationElement>& Element, int32 UpdateFlags);
-	UE_DEPRECATED(5.5, "Use the version taking FNavigationElement as parameter instead.")
-	NAVIGATIONSYSTEM_API FSetElementId RegisterNavOctreeElement(UObject* ElementOwner, INavRelevantInterface* ElementInterface, int32 UpdateFlags);
 
 	NAVIGATIONSYSTEM_API void UnregisterNavigationElementWithOctree(const TSharedRef<const FNavigationElement>& Element, int32 UpdateFlags);
-	UE_DEPRECATED(5.5, "Use the version taking FNavigationElement as parameter instead.")
-	NAVIGATIONSYSTEM_API void UnregisterNavOctreeElement(UObject* ElementOwner, INavRelevantInterface* ElementInterface, int32 UpdateFlags);
 
 	/** read element data from navigation octree */
 	NAVIGATIONSYSTEM_API bool GetNavOctreeElementData(FNavigationElementHandle Element, ENavigationDirtyFlag& OutDirtyFlags, FBox& OutDirtyBounds);
-	UE_DEPRECATED(5.5, "Use the version taking FNavigationElement instead.")
-	NAVIGATIONSYSTEM_API bool GetNavOctreeElementData(const UObject& NodeOwner, int32& DirtyFlags, FBox& DirtyBounds);
 
 	/** Adds given element to NavOctree. No check for owner's validity are performed, 
 	 *	nor its presence in NavOctree - function assumes callee responsibility 
@@ -1450,7 +1436,20 @@ protected:
 	 */
 	NAVIGATIONSYSTEM_API ERuntimeGenerationType GetRuntimeGenerationType() const;
 
+	/** Returns true if any registered navigation data supports runtime generation.
+	 *  Unlike GetRuntimeGenerationType which returns the raw config enum,
+	 *  this also accounts for nav data that was spawned at runtime and needs rebuilding. */
+	NAVIGATIONSYSTEM_API bool DoesAnyNavDataSupportRuntimeGeneration() const;
+
+	/** Returns true if any registered navigation data requires geometry to be stored in the nav octree.
+	 *  This is true for Dynamic nav data, or nav data that was spawned at runtime (which needs a full rebuild).
+	 *  DynamicModifiersOnly does NOT require geometry storage. */
+	NAVIGATIONSYSTEM_API bool DoesAnyNavDataRequireGeometryStorage() const;
+
+	UE_DEPRECATED(5.8, "Use LogNavDataRegistrationResult receiving ANavigationData* instead.")
 	NAVIGATIONSYSTEM_API void LogNavDataRegistrationResult(ERegistrationResult);
+	
+	NAVIGATIONSYSTEM_API void LogNavDataRegistrationResult(ERegistrationResult, const ANavigationData* NavigationData) const;
 
 	/** Whether Navigation System is allowed to rebuild the navmesh
 	 *  Depends on runtime generation settings of each navigation data, always true in the editor
@@ -1494,6 +1493,10 @@ class UNavigationSystemModuleConfig : public UNavigationSystemConfig
 {
 	GENERATED_BODY()
 
+public:
+	UPROPERTY()
+	uint32 bDirtyNavDataPackageOnNavigationGenerationFinished : 1;
+	
 protected:
 	/** Whether at game runtime we expect any kind of dynamic navigation generation */
 	UPROPERTY(EditAnywhere, Category = Navigation)

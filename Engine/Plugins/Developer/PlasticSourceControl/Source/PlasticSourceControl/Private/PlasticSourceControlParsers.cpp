@@ -221,7 +221,7 @@ static EWorkspaceState StateFromStatus(const FString& InFileStatus, const bool b
 	}
 	else
 	{
-		UE_LOG(LogSourceControl, Warning, TEXT("Unknown file status '%s'"), *InFileStatus);
+		UE_LOGF(LogSourceControl, Warning, "Unknown file status '%ls'", *InFileStatus);
 		State = EWorkspaceState::Unknown;
 	}
 
@@ -263,7 +263,7 @@ static FPlasticSourceControlState StateFromStatusResult(const FString& InResult,
 		}
 	}
 
-	UE_LOG(LogSourceControl, Warning, TEXT("%s"), *InResult);
+	UE_LOGF(LogSourceControl, Warning, "%ls", *InResult);
 
 	return FPlasticSourceControlState(FString());
 }
@@ -347,7 +347,7 @@ void ParseFileStatusResult(TArray<FString>&& InFiles, const TArray<FString>& InR
 		// debug log (only for the first few files)
 		if (OutStates.Num() < 20)
 		{
-			UE_LOG(LogSourceControl, Verbose, TEXT("%s = %d:%s"), *File, static_cast<uint32>(FileState.WorkspaceState), FileState.ToString());
+			UE_LOGF(LogSourceControl, Verbose, "%ls = %d:%ls", *File, static_cast<uint32>(FileState.WorkspaceState), FileState.ToString());
 		}
 
 		OutStates.Add(MoveTemp(FileState));
@@ -355,7 +355,7 @@ void ParseFileStatusResult(TArray<FString>&& InFiles, const TArray<FString>& InR
 	// debug log (if too many files)
 	if (OutStates.Num() > 20)
 	{
-		UE_LOG(LogSourceControl, Verbose, TEXT("[...] %d more files"), OutStates.Num() - 20);
+		UE_LOGF(LogSourceControl, Verbose, "[...] %d more files", OutStates.Num() - 20);
 	}
 }
 
@@ -393,7 +393,7 @@ void ParseDirectoryStatusResult(const FString& InDir, const TArray<FString>& InR
 		FPlasticSourceControlState FileState = StateFromStatusResult(InResult, bUsesCheckedOutChanged);
 		if (!FileState.LocalFilename.IsEmpty())
 		{
-			UE_LOG(LogSourceControl, Verbose, TEXT("%s = %d:%s"), *FileState.LocalFilename, static_cast<uint32>(FileState.WorkspaceState), FileState.ToString());
+			UE_LOGF(LogSourceControl, Verbose, "%ls = %d:%ls", *FileState.LocalFilename, static_cast<uint32>(FileState.WorkspaceState), FileState.ToString());
 
 			// If a new state has been found in the directory status, we will update the cached state for the file later, let's remove it from the list
 			CachedStates.RemoveAll([&CachedStates, &FileState](FSourceControlStateRef& PreviousState) {
@@ -594,13 +594,13 @@ void ParseFileinfoResults(const TArray<FString>& InResults, TArray<FPlasticSourc
 		// debug log (only for the first few files)
 		if (IdxResult < 20)
 		{
-			UE_LOG(LogSourceControl, Verbose, TEXT("%s: %d;%d %s by '%s' (%s)"), *File, FileState.LocalRevisionChangeset, FileState.DepotRevisionChangeset, *FileState.RepSpec, *FileState.LockedBy, *FileState.LockedWhere);
+			UE_LOGF(LogSourceControl, Verbose, "%ls: %d;%d %ls by '%ls' (%ls)", *File, FileState.LocalRevisionChangeset, FileState.DepotRevisionChangeset, *FileState.RepSpec, *FileState.LockedBy, *FileState.LockedWhere);
 		}
 	}
 	// debug log (if too many files)
 	if (InResults.Num() > 20)
 	{
-		UE_LOG(LogSourceControl, Verbose, TEXT("[...] %d more files"), InResults.Num() - 20);
+		UE_LOGF(LogSourceControl, Verbose, "[...] %d more files", InResults.Num() - 20);
 	}
 }
 
@@ -977,7 +977,7 @@ bool ParseHistoryResults(const bool bInUpdateHistory, const FString& InXmlFilena
 	}
 	else
 	{
-		UE_LOG(LogSourceControl, Error, TEXT("ParseHistoryResults: XML parse error '%s'"), *XmlFile.GetLastError())
+		UE_LOGF(LogSourceControl, Error, "ParseHistoryResults: XML parse error '%ls'", *XmlFile.GetLastError())
 	}
 
 	return bResult;
@@ -1049,7 +1049,7 @@ bool ParseUpdateResults(const FString& InResults, TArray<FString>& OutFiles)
 	}
 	else
 	{
-		UE_LOG(LogSourceControl, Error, TEXT("ParseUpdateResults: XML parse error '%s'"), *XmlFile.GetLastError())
+		UE_LOGF(LogSourceControl, Error, "ParseUpdateResults: XML parse error '%ls'", *XmlFile.GetLastError())
 	}
 
 	return bResult;
@@ -1271,7 +1271,7 @@ bool ParseChangelistsResults(const FString& InXmlFilename, TArray<FPlasticSource
 	}
 	else
 	{
-		UE_LOG(LogSourceControl, Error, TEXT("ParseChangelistsResults: XML parse error '%s'"), *XmlFile.GetLastError())
+		UE_LOGF(LogSourceControl, Error, "ParseChangelistsResults: XML parse error '%ls'", *XmlFile.GetLastError())
 	}
 
 	return bResult;
@@ -1298,7 +1298,7 @@ EWorkspaceState ParseShelveFileStatus(const TCHAR InFileStatus)
 	}
 	else
 	{
-		UE_LOG(LogSourceControl, Warning, TEXT("Unknown file status '%c'"), InFileStatus);
+		UE_LOGF(LogSourceControl, Warning, "Unknown file status '%c'", InFileStatus);
 		return EWorkspaceState::Unknown;
 	}
 }
@@ -1441,7 +1441,7 @@ bool ParseShelvesResults(const FString& InResults, TArray<FPlasticSourceControlC
 	}
 	else
 	{
-		UE_LOG(LogSourceControl, Error, TEXT("ParseShelvesResults: XML parse error '%s'"), *XmlFile.GetLastError())
+		UE_LOGF(LogSourceControl, Error, "ParseShelvesResults: XML parse error '%ls'", *XmlFile.GetLastError())
 	}
 
 	return bResult;
@@ -1584,7 +1584,7 @@ bool ParseShelvesResult(const FString& InResults, FString& OutComment, FDateTime
 	}
 	else
 	{
-		UE_LOG(LogSourceControl, Error, TEXT("ParseShelvesResult: XML parse error '%s'"), *XmlFile.GetLastError())
+		UE_LOGF(LogSourceControl, Error, "ParseShelvesResult: XML parse error '%ls'", *XmlFile.GetLastError())
 	}
 
 	return bResult;
@@ -1685,7 +1685,7 @@ bool ParseChangesetsResults(const FString& InXmlFilename, TArray<FPlasticSourceC
 	}
 	else
 	{
-		UE_LOG(LogSourceControl, Error, TEXT("ParseChangesetesResults: XML parse error '%s'"), *XmlFile.GetLastError())
+		UE_LOGF(LogSourceControl, Error, "ParseChangesetesResults: XML parse error '%ls'", *XmlFile.GetLastError())
 	}
 
 	return bResult;
@@ -1904,7 +1904,7 @@ bool ParseLogResults(const FString& InXmlFilename, const FPlasticSourceControlCh
 	}
 	else
 	{
-		UE_LOG(LogSourceControl, Error, TEXT("ParseLogResults: XML parse error '%s'"), *XmlFile.GetLastError())
+		UE_LOGF(LogSourceControl, Error, "ParseLogResults: XML parse error '%ls'", *XmlFile.GetLastError())
 	}
 
 	return bResult;
@@ -2009,7 +2009,7 @@ bool ParseBranchesResults(const FString& InXmlFilename, TArray<FPlasticSourceCon
 	}
 	else
 	{
-		UE_LOG(LogSourceControl, Error, TEXT("ParseBranchesResults: XML parse error '%s'"), *XmlFile.GetLastError())
+		UE_LOGF(LogSourceControl, Error, "ParseBranchesResults: XML parse error '%ls'", *XmlFile.GetLastError())
 	}
 
 	return bResult;
@@ -2097,7 +2097,7 @@ bool ParseMergeResults(const FString& InResult, TArray<FString>& OutFiles)
 	}
 	else
 	{
-		UE_LOG(LogSourceControl, Error, TEXT("ParseMergeResults: XML parse error '%s'"), *XmlFile.GetLastError())
+		UE_LOGF(LogSourceControl, Error, "ParseMergeResults: XML parse error '%ls'", *XmlFile.GetLastError())
 	}
 
 	return bResult;

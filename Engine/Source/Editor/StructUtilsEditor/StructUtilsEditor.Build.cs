@@ -2,11 +2,13 @@
 
 namespace UnrealBuildTool.Rules
 {
+	[SupportedTargetTypes(TargetType.Editor, TargetType.Program)]
 	public class StructUtilsEditor : ModuleRules
 	{
 		public StructUtilsEditor(ReadOnlyTargetRules Target) : base(Target)
 		{
 			PCHUsage = ModuleRules.PCHUsageMode.UseExplicitOrSharedPCHs;
+			bAllowUETypesInNamespaces = true;
 
 			PublicIncludePaths.AddRange(
 				new string[] {
@@ -27,6 +29,7 @@ namespace UnrealBuildTool.Rules
 					"AIModule",
 					"DetailCustomizations",
 					"ComponentVisualizers",
+					"DataHierarchyEditor"
 				}
 			);
 
@@ -40,7 +43,7 @@ namespace UnrealBuildTool.Rules
 					"AIGraph",
 					"ToolMenus",
 					"BlueprintGraph",
-					"KismetCompiler",
+					"KismetCompiler"
 				}
 			);
 		}

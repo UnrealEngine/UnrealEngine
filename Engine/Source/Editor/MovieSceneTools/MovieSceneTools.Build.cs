@@ -2,6 +2,7 @@
 
 using UnrealBuildTool;
 
+[SupportedTargetTypes(TargetType.Editor, TargetType.Program)]
 public class MovieSceneTools : ModuleRules
 {
 	public MovieSceneTools(ReadOnlyTargetRules Target) : base(Target)
@@ -20,7 +21,8 @@ public class MovieSceneTools : ModuleRules
 				"CoreUObject",
 				"Engine",
                 "InputCore",
-                "MovieSceneCapture",
+				"LevelSequence",
+				"MovieSceneCapture",
 				"UnrealEd",
 				"Sequencer",
                 "EditorWidgets",
@@ -41,8 +43,8 @@ public class MovieSceneTools : ModuleRules
                 "DesktopPlatform",
                 "Json",
                 "EditorFramework",
-                "JsonUtilities",
-				"LevelSequence",
+				"EditorSubsystem",
+				"JsonUtilities",
                 "LiveLinkInterface",
                 "MessageLog",
 				"MovieScene",

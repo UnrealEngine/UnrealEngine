@@ -290,7 +290,7 @@ void FStackTracker::ToggleTracking(bool bEnable, bool bSilent)
 		{
 			if (!bSilent)
 			{
-				UE_LOG(LogStackTracker, Log, TEXT("Stack tracking is now enabled."));
+				UE_LOGF(LogStackTracker, Log, "Stack tracking is now enabled.");
 			}
 			StartFrameCounter = GFrameCounter;
 		}
@@ -300,7 +300,7 @@ void FStackTracker::ToggleTracking(bool bEnable, bool bSilent)
 			StopFrameCounter = GFrameCounter;
 			if (!bSilent)
 			{
-				UE_LOG(LogStackTracker, Log, TEXT("Stack tracking is now disabled."));
+				UE_LOGF(LogStackTracker, Log, "Stack tracking is now disabled.");
 			}
 		}
 	}

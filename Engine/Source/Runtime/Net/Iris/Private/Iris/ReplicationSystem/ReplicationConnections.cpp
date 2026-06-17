@@ -40,6 +40,14 @@ void FReplicationConnections::SetReplicationView(uint32 ConnectionId, const FRep
 	ReplicationViews[ConnectionId] = View;
 }
 
+void FReplicationConnections::AddConnection(uint32 ConnectionId, ENetConnectionTraits NetConnectionTraits)
+{
+	check(ValidConnections.GetBit(ConnectionId) == false);
+	ValidConnections.SetBit(ConnectionId);
+
+	Connections[ConnectionId].NetConnectionTraits = NetConnectionTraits;
+}
+
 void FReplicationConnections::RemoveConnection(uint32 ConnectionId)
 {
 	check(ValidConnections.GetBit(ConnectionId));
@@ -49,6 +57,26 @@ void FReplicationConnections::RemoveConnection(uint32 ConnectionId)
 
 	Connections[ConnectionId] = FReplicationConnection();
 	ValidConnections.ClearBit(ConnectionId);
+}
+
+bool FReplicationConnections::HasConnectionWithAnyTraits(ENetConnectionTraits NetConnectionTraits) const
+{
+	// For None we  check if there are any valid connections whatsoever.
+	if (NetConnectionTraits == ENetConnectionTraits::None)
+	{
+		return ValidConnections.FindFirstOne() != FNetBitArray::InvalidIndex;
+	}
+
+	for (const FNetBitArray::StorageWordType ConnectionId : ValidConnections)
+	{
+		const FReplicationConnection& Connection = Connections[ConnectionId];
+		if (EnumHasAnyFlags(Connection.NetConnectionTraits, NetConnectionTraits))
+		{
+			return true;
+		}
+	}
+
+	return false;
 }
 
 FNetBitArray FReplicationConnections::GetOpenConnections() const

@@ -125,7 +125,7 @@ TEST_CASE("Parse::InitFromString", "[Parse][Smoke]")
 	SECTION("FVector2D")
 	{
 		FVector2D Value(0.0, 1.0);
-		FString Expected(TEXT("X=0.000 Y=1.000"));
+		FString Expected("X=0.000 Y=1.000");
 		CHECK(Value.ToString() == Expected);
 
 		// Back-and-forth conversion should work :
@@ -162,7 +162,7 @@ TEST_CASE("Parse::InitFromString", "[Parse][Smoke]")
 	SECTION("FVector")
 	{
 		FVector Value(0.0, 1.0, 2.0);
-		FString Expected(TEXT("X=0.000 Y=1.000 Z=2.000"));
+		FString Expected("X=0.000 Y=1.000 Z=2.000");
 		CHECK(Value.ToString() == Expected);
 
 		// Back-and-forth conversion should work :
@@ -200,7 +200,7 @@ TEST_CASE("Parse::InitFromString", "[Parse][Smoke]")
 	SECTION("FVector4")
 	{
 		FVector4 Value(0.0, 1.0, 2.0, 3.0);
-		FString Expected(TEXT("X=0.000 Y=1.000 Z=2.000 W=3.000"));
+		FString Expected("X=0.000 Y=1.000 Z=2.000 W=3.000");
 		CHECK(Value.ToString() == Expected);
 
 		// Back-and-forth conversion should work :
@@ -238,7 +238,7 @@ TEST_CASE("Parse::InitFromString", "[Parse][Smoke]")
 	SECTION("FQuat")
 	{
 		FQuat Value(0.0, 1.0, 2.0, 3.0);
-		FString Expected(TEXT("X=0.000000000 Y=1.000000000 Z=2.000000000 W=3.000000000"));
+		FString Expected("X=0.000000000 Y=1.000000000 Z=2.000000000 W=3.000000000");
 		CHECK(Value.ToString() == Expected);
 
 		// Back-and-forth conversion should work :
@@ -276,7 +276,7 @@ TEST_CASE("Parse::InitFromString", "[Parse][Smoke]")
 	SECTION("FLinearColor")
 	{
 		FLinearColor Value(0.0, 1.0, 2.0, 3.0);
-		FString Expected(TEXT("(R=0.000000,G=1.000000,B=2.000000,A=3.000000)"));
+		FString Expected("(R=0.000000,G=1.000000,B=2.000000,A=3.000000)");
 		CHECK(Value.ToString() == Expected);
 
 		// Back-and-forth conversion should work :
@@ -315,7 +315,7 @@ TEST_CASE("Parse::InitFromString", "[Parse][Smoke]")
 	SECTION("FColor")
 	{
 		FColor Value(0, 1, 2, 3);
-		FString Expected(TEXT("(R=0,G=1,B=2,A=3)"));
+		FString Expected("(R=0,G=1,B=2,A=3)");
 		CHECK(Value.ToString() == Expected);
 
 		// Back-and-forth conversion should work :
@@ -352,7 +352,7 @@ TEST_CASE("Parse::InitFromString", "[Parse][Smoke]")
 	SECTION("FRotator")
 	{
 		FRotator Value(0.0, 1.0, 2.0);
-		FString Expected(TEXT("P=0.000000 Y=1.000000 R=2.000000"));
+		FString Expected("P=0.000000 Y=1.000000 R=2.000000");
 		CHECK(Value.ToString() == Expected);
 
 		// Back-and-forth conversion should work :
@@ -389,7 +389,7 @@ TEST_CASE("Parse::InitFromString", "[Parse][Smoke]")
 	SECTION("FIntPoint")
 	{
 		FIntPoint Value(0, 1);
-		FString Expected(TEXT("X=0 Y=1"));
+		FString Expected("X=0 Y=1");
 		CHECK(Value.ToString() == Expected);
 
 		// Back-and-forth conversion should work :
@@ -429,7 +429,7 @@ TEST_CASE("Parse::InitFromString", "[Parse][Smoke]")
 	SECTION("FIntVector")
 	{
 		FIntVector Value(0, 1, 2);
-		FString Expected(TEXT("X=0 Y=1 Z=2"));
+		FString Expected("X=0 Y=1 Z=2");
 		CHECK(Value.ToString() == Expected);
 
 		// Back-and-forth conversion should work :
@@ -879,8 +879,8 @@ TEST_CASE("Parse::Value::Numbers", "[Smoke]")
 				{ TEXT("a=-3.1415"), -3.1415 },
 				{ TEXT("a=340282346638528859811704183484516925440.0"), 340282346638528859811704183484516925440.0 },
 				{ TEXT("a=-340282346638528859811704183484516925440.0"), -340282346638528859811704183484516925440.0 },
-				{ TEXT("a=" PREPROCESSOR_TO_STRING(DBL_MAX)), DBL_MAX },
-				{ TEXT("a=-" PREPROCESSOR_TO_STRING(DBL_MAX)), -DBL_MAX },
+				{ TEXT("a=" UE_STRINGIZE(DBL_MAX)), DBL_MAX },
+				{ TEXT("a=-" UE_STRINGIZE(DBL_MAX)), -DBL_MAX },
 				// quoted
 				{ TEXT("a=\"0.0\""), 0.0 },
 				{ TEXT("a=\"0.5\""), 0.5 },
@@ -890,8 +890,8 @@ TEST_CASE("Parse::Value::Numbers", "[Smoke]")
 				{ TEXT("a=\"-3.1415\""), -3.1415 },
 				{ TEXT("a=\"340282346638528859811704183484516925440.0\""), 340282346638528859811704183484516925440.0 },
 				{ TEXT("a=\"-340282346638528859811704183484516925440.0\""), -340282346638528859811704183484516925440.0 },
-				{ TEXT("a=\"" PREPROCESSOR_TO_STRING(DBL_MAX) "\""), DBL_MAX},
-				{ TEXT("a=\"-" PREPROCESSOR_TO_STRING(DBL_MAX) "\""), -DBL_MAX },
+				{ TEXT("a=\"" UE_STRINGIZE(DBL_MAX) "\""), DBL_MAX},
+				{ TEXT("a=\"-" UE_STRINGIZE(DBL_MAX) "\""), -DBL_MAX },
 				// broken quotes takes the first number found
 				{ TEXT("a=123\"456\""), 123.0 },
 				{ TEXT("a=\"123\"456"), 123.0 },

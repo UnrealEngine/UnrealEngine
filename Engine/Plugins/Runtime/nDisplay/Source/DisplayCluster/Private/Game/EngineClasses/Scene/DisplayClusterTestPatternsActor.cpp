@@ -239,7 +239,7 @@ void ADisplayClusterTestPatternsActor::UpdatePattern(const TMap<FString, FString
 				}
 				else
 				{
-					UE_LOG(LogDisplayClusterGame, Warning, TEXT("Calibration: Unknown material parameter type: %s"), *StrType);
+					UE_LOGF(LogDisplayClusterGame, Warning, "Calibration: Unknown material parameter type: %ls", *StrType);
 				}
 			}
 		}
@@ -253,7 +253,7 @@ void ADisplayClusterTestPatternsActor::UpdatePattern(const TMap<FString, FString
 			// Skip viewports that don't exist
 			if (!ViewportPPSettings.Contains(ViewportId))
 			{
-				UE_LOG(LogDisplayClusterGame, Warning, TEXT("Calibration: Viewport <%s> not found"), *ViewportId);
+				UE_LOGF(LogDisplayClusterGame, Warning, "Calibration: Viewport <%ls> not found", *ViewportId);
 				continue;
 			}
 
@@ -317,7 +317,7 @@ UMaterialInstanceDynamic* ADisplayClusterTestPatternsActor::CreateMaterialInstan
 {
 	if (!CalibrationPatterns.Contains(PatternName))
 	{
-		UE_LOG(LogDisplayClusterGame, Warning, TEXT("Calibration: no pattern material found: %s"), *PatternName);
+		UE_LOGF(LogDisplayClusterGame, Warning, "Calibration: no pattern material found: %ls", *PatternName);
 		return nullptr;
 	}
 

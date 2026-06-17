@@ -1828,7 +1828,7 @@ void FGPUDefragAllocator::DefragmentMemory(FRelocationStats& Stats)
 	double TotalDuration = EndTime - StartTime;
 	double GPUDuration = EndTime - MidTime;
 	LargestHoleAfter = GetLargestAvailableAllocation(&NumHolesAfter);
-	UE_LOG(LogRHI, Warning, TEXT("DEFRAG: %.1f ms (GPU %.1f ms), Available: %.3f MB, NumRelocations: %d, Relocated: %.3f MB, NumHolesBefore: %d, NumHolesAfter: %d, LargestHoleBefore: %.3f MB, LargestHoleAfter: %.3f MB"),
+	UE_LOGF(LogRHI, Warning, "DEFRAG: %.1f ms (GPU %.1f ms), Available: %.3f MB, NumRelocations: %d, Relocated: %.3f MB, NumHolesBefore: %d, NumHolesAfter: %d, LargestHoleBefore: %.3f MB, LargestHoleAfter: %.3f MB",
 		TotalDuration*1000.0, GPUDuration*1000.0, AvailableMemorySize / 1024.0f / 1024.0f, Stats.NumRelocations, float(Stats.NumBytesRelocated) / 1024.0f / 1024.0f, NumHolesBefore, NumHolesAfter, float(LargestHoleBefore) / 1024.f / 1024.0f, float(LargestHoleAfter) / 1024.0f / 1024.0f);
 #endif
 }
@@ -2133,7 +2133,7 @@ void FGPUDefragAllocator::Benchmark(int32 MinChunkSize, int32 MaxChunkSize, floa
 		OriginalChunkUnlock->LockCount--;
 	}
 
-	UE_LOG(LogRHI, Warning, TEXT("Defrag benchmark: %.1f ms, %d ticks, additional %.1f ms/tick, %.1f MB relocated, defragmentation: %.1f%% (%.1f ms), %.1f%% (%.1f ms), %.1f%% (%.1f ms), %.1f%% (%.1f ms), %.1f%% (%.1f ms)"),
+	UE_LOGF(LogRHI, Warning, "Defrag benchmark: %.1f ms, %d ticks, additional %.1f ms/tick, %.1f MB relocated, defragmentation: %.1f%% (%.1f ms), %.1f%% (%.1f ms), %.1f%% (%.1f ms), %.1f%% (%.1f ms), %.1f%% (%.1f ms)",
 		Duration*1000.0,
 		NumTicks,
 		Duration2*1000.0,

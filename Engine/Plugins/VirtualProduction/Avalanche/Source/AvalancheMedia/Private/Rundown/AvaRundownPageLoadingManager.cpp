@@ -93,8 +93,8 @@ bool FAvaRundownPageLoadingManager::RequestLoadPage(int32 InPageId, bool bInIsPr
 	}
 	else
 	{
-		UE_LOG(LogAvaRundown, Warning,
-			TEXT("Page Loading Manager: Request for page id \"%d\" type: \"%s\" Channel \"%s\" is already in the queue."),
+		UE_LOGF(LogAvaRundown, Warning,
+			"Page Loading Manager: Request for page id \"%d\" type: \"%ls\" Channel \"%ls\" is already in the queue.",
 			InPageId, bInIsPreview ? TEXT("Preview") : TEXT("Program"), *InPreviewChannelName.ToString());
 	}
 	return true;
@@ -171,8 +171,8 @@ void FAvaRundownPageLoadingManager::HandlePlaybackManagerBeginTick(float InDelta
 
 		if (!PlaybackInstance)
 		{
-			UE_LOG(LogAvaRundown, Error,
-				TEXT("Page Loading Manager: Failed to find playback instance Id \"%s\" Path \"%s\" Channel \"%s\"."),
+			UE_LOGF(LogAvaRundown, Error,
+				"Page Loading Manager: Failed to find playback instance Id \"%ls\" Path \"%ls\" Channel \"%ls\".",
 				*InstanceInfo.InstanceId.ToString(), *InstanceInfo.AssetPath.ToString(), *InstanceInfo.ChannelName);
 			
 			InstanceIterator.RemoveCurrent();
@@ -181,8 +181,8 @@ void FAvaRundownPageLoadingManager::HandlePlaybackManagerBeginTick(float InDelta
 
 		if (IsError(PlaybackInstance->GetStatus()))
 		{
-			UE_LOG(LogAvaRundown, Error,
-				TEXT("Page Loading Manager: Failed to load playback instance Id \"%s\" Path \"%s\" Channel \"%s\"."),
+			UE_LOGF(LogAvaRundown, Error,
+				"Page Loading Manager: Failed to load playback instance Id \"%ls\" Path \"%ls\" Channel \"%ls\".",
 				*InstanceInfo.InstanceId.ToString(), *InstanceInfo.AssetPath.ToString(), *InstanceInfo.ChannelName);
 			InstanceIterator.RemoveCurrent();
 			continue;
@@ -201,8 +201,8 @@ void FAvaRundownPageLoadingManager::HandlePlaybackManagerBeginTick(float InDelta
 		// was externally reset.
 		if (IsLoading(InstanceInfo.Status) && !IsLoading(PlaybackInstance->GetStatus()))
 		{
-			UE_LOG(LogAvaRundown, Warning,
-				TEXT("Page Loading Manager: Playback instance Id \"%s\" Path \"%s\" Channel \"%s\" stopped loading."),
+			UE_LOGF(LogAvaRundown, Warning,
+				"Page Loading Manager: Playback instance Id \"%ls\" Path \"%ls\" Channel \"%ls\" stopped loading.",
 					*InstanceInfo.InstanceId.ToString(), *InstanceInfo.AssetPath.ToString(), *InstanceInfo.ChannelName);
 			// TODO: special recovery? Might push the request again back in the queue and try again.
 			InstanceIterator.RemoveCurrent();
@@ -214,8 +214,8 @@ void FAvaRundownPageLoadingManager::HandlePlaybackManagerBeginTick(float InDelta
 		// If a load request times out, we just keep going and request the next page, it will finish eventually.
 		if (CurrentTime - InstanceInfo.SubmitTime > TimeoutSpan)
 		{
-			UE_LOG(LogAvaRundown, Warning,
-				TEXT("Page Loading Manager: Playback instance Id \"%s\" Path \"%s\" Channel \"%s\" loading request timed out."),
+			UE_LOGF(LogAvaRundown, Warning,
+				"Page Loading Manager: Playback instance Id \"%ls\" Path \"%ls\" Channel \"%ls\" loading request timed out.",
 					*InstanceInfo.InstanceId.ToString(), *InstanceInfo.AssetPath.ToString(), *InstanceInfo.ChannelName);
 			InstanceIterator.RemoveCurrent();
 		}

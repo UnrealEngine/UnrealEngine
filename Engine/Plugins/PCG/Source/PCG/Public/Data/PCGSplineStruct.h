@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "PCGCommon.h"
 #include "Metadata/PCGMetadataCommon.h"
 
 #include "CoreMinimal.h"
@@ -31,8 +32,9 @@ enum class EPCGSplineStructProperties : uint8
 UENUM()
 enum class EPCGSplineDataProperties : uint8
 {
-	SplineTransform	 UMETA(Tooltip = "Transform of the spline.", PCG_MetadataDomain="Data"),
-	IsClosed		 UMETA(Tooltip = "If the spline is closed.", PCG_MetadataDomain="Data")
+	SplineTransform  UMETA(Tooltip = "Transform of the spline.", PCG_MetadataDomain="Data"),
+	IsClosed         UMETA(Tooltip = "If the spline is closed.", PCG_MetadataDomain="Data"),
+	Length           UMETA(Tooltip = "Length of the spline", PCG_MetadataDomain="Data")
 };
 
 enum class EPCGControlPointsAccessorTarget
@@ -93,10 +95,12 @@ struct FPCGSplineStruct
 	UE_API float GetAttributeValue(float InputKey, FName ChannelName) const;
 	
 	UE_API void UpdateSpline();
+	UE_API void SetLoopKeyOffset(float LoopKeyOffset);
 
 	UE_API int GetNumberOfSplineSegments() const;
 	UE_API int GetNumberOfPoints() const;
 	bool IsClosedLoop() const { return bClosedLoop; }
+	UE_API float GetLoopKeyOffset() const;
 	UE_API FVector::FReal GetSplineLength() const;
 	UE_API FBox GetBounds() const;
 	UE_API FBox GetSegmentBounds(int32 Index) const;
@@ -175,7 +179,7 @@ private:
 	FSpline Spline;
 	PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
-	mutable UE::FSpinLock SpinLock;
+	mutable PCG::FLock Lock;
 	mutable TArray<FName> CachedSortedAttributeChannelNames;
 
 	UE_API bool ShouldUseSplineCurves() const;

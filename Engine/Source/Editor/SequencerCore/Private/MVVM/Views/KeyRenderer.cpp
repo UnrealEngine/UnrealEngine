@@ -13,6 +13,8 @@
 
 #include "Async/ParallelFor.h"
 #include "Algo/Accumulate.h"
+#include "Containers/Map.h"
+#include "Containers/Set.h"
 
 #include "Rendering/DrawElementPayloads.h"
 
@@ -21,7 +23,26 @@ namespace UE::Sequencer
 
 void FKeyRenderer::Initialize(const FViewModelPtr& InViewModel)
 {
-	WeakViewModel = InViewModel;
+	WeakViewModels = { InViewModel };
+
+	bEvaluatePartialKeysByGroup = false;
+	PartialKeyGroupIDsByModelID.Reset();
+}
+
+void FKeyRenderer::Initialize(const TSet<FWeakViewModelPtr>& InViewModels)
+{
+	WeakViewModels = InViewModels;
+
+	bEvaluatePartialKeysByGroup = false;
+	PartialKeyGroupIDsByModelID.Reset();
+}
+
+void FKeyRenderer::InitializeGrouped(const TSet<FWeakViewModelPtr>& InViewModels, TMap<uint32, uint32> InGroupIDsByModelID)
+{
+	WeakViewModels = InViewModels;
+
+	bEvaluatePartialKeysByGroup = true;
+	PartialKeyGroupIDsByModelID = MoveTemp(InGroupIDsByModelID);
 }
 
 bool FKeyRenderer::HasCurve() const
@@ -29,69 +50,148 @@ bool FKeyRenderer::HasCurve() const
 	return PrecomputedCurve.Num() >= 2;
 }
 
-void FKeyRenderer::HitTestKeys(const FFrameTime& Time, TArray<FKeysForModel>& OutAllKeys) const
+void FKeyRenderer::HitTestKeys(const FFrameTime& Time, TArray<FKeysForModel>& OutAllKeys, const bool bInLeftAlignCollision) const
 {
-	const FFrameTime HalfKeyWidth = KeyWidthInFrames * .5f;
-
-	// Hit test the actual structure used for drawing keys to ensure we are 100% accurate
-	// PrecomputedKeys is an array sorted by time, so we can binary search it to find the hit key
-	const int32 LowerIndex = Algo::LowerBoundBy(PrecomputedKeys, Time - HalfKeyWidth, &FKey::FinalKeyPosition);
-	const int32 UpperIndex = Algo::UpperBoundBy(PrecomputedKeys, Time + HalfKeyWidth, &FKey::FinalKeyPosition);
-
-	if (LowerIndex >= PrecomputedKeys.Num())
+	const int32 PrecomputedKeysCount = PrecomputedKeys.Num();
+	if (PrecomputedKeysCount == 0)
 	{
-		// No hit - we ran off the end of the drawn keys
 		return;
 	}
 
-	// We may have hit many overlapping keys, so we need to choose the one closest to the time
-	// Assume the first one is correct, then keep checking the distance between that and the next
-	// Break as soon as we find a key that is further away than the last (we know we're moving away from the time at that point)
-	int32 HitIndex = LowerIndex;
-	for (int32 Index = LowerIndex+1; Index < UpperIndex && Index < PrecomputedKeys.Num(); ++Index)
+	const FFrameTime HalfKeyWidth = KeyWidthInFrames * .5f;
+
+	int32 HitIndex = INDEX_NONE;
+
+	if (bInLeftAlignCollision)
 	{
-		const FKey& PrevKey = PrecomputedKeys[Index-1];
-		const FKey& ThisKey = PrecomputedKeys[Index];
+		// Left-aligned collision: key occupies [FinalKeyPosition, FinalKeyPosition + KeyWidthInFrames]
+		// Keep it fast:
+		// - candidates are keys whose start is within one key width behind Time, up to Time
+		// - we early-break once Start > Time and we're already getting worse (Start only increases)
+		const FFrameTime KeyWidth = KeyWidthInFrames;
 
-		// Find the distance from the middle of the key to the hit time
-		FFrameTime PrevKeyDistance = FMath::Abs((PrevKey.KeyTickStart + PrevKey.KeyTickEnd) * .5f - Time);
-		FFrameTime ThisKeyDistance = FMath::Abs((ThisKey.KeyTickStart + ThisKey.KeyTickEnd) * .5f - Time);
+		const int32 LowerIndex = Algo::LowerBoundBy(PrecomputedKeys, Time - KeyWidth, &FKey::FinalKeyPosition);
+		const int32 UpperIndex = Algo::UpperBoundBy(PrecomputedKeys, Time,            &FKey::FinalKeyPosition);
 
-		if (ThisKeyDistance <= PrevKeyDistance)
+		if (LowerIndex >= PrecomputedKeys.Num())
 		{
-			HitIndex = Index;
+			return;
 		}
-		else
+
+		FFrameTime BestDistance = TNumericLimits<FFrameNumber>::Max();
+		for (int32 Index = LowerIndex; Index < UpperIndex && Index < PrecomputedKeys.Num(); ++Index)
 		{
-			break;
+			const FKey& Key = PrecomputedKeys[Index];
+
+			const FFrameTime Start = Key.FinalKeyPosition;
+			const FFrameTime End   = Start + KeyWidth;
+
+			FFrameTime Distance = FFrameTime(0);
+
+			if (Time < Start)
+			{
+				Distance = Start - Time;
+			}
+			else if (Time > End)
+			{
+				Distance = Time - End;
+			}
+
+			if (Distance <= BestDistance)
+			{
+				BestDistance = Distance;
+				HitIndex = Index;
+
+				if (Distance == FFrameTime(0))
+				{
+					// Can't do better than a direct hit
+					break;
+				}
+			}
+			else if (Start > Time)
+			{
+				// From here on, Start only increases, so Distance = Start-Time only increases.
+				break;
+			}
+		}
+
+		if (HitIndex == INDEX_NONE)
+		{
+			return;
+		}
+
+		const FFrameTime HitStart = PrecomputedKeys[HitIndex].FinalKeyPosition;
+		const FFrameTime HitEnd   = HitStart + KeyWidth;
+		if (Time < HitStart || Time > HitEnd)
+		{
+			return;
+		}
+	}
+	else // Center-aligned collision
+	{
+		// Hit test the actual structure used for drawing keys to ensure we are 100% accurate
+		// PrecomputedKeys is an array sorted by time, so we can binary search it to find the hit key
+		const int32 LowerIndex = Algo::LowerBoundBy(PrecomputedKeys, Time - HalfKeyWidth, &FKey::FinalKeyPosition);
+		const int32 UpperIndex = Algo::UpperBoundBy(PrecomputedKeys, Time + HalfKeyWidth, &FKey::FinalKeyPosition);
+		
+		if (LowerIndex >= PrecomputedKeysCount)
+		{
+			// No hit - we ran off the end of the drawn keys
+			return;
+		}
+
+		// We may have hit many overlapping keys, so we need to choose the one closest to the time
+		// Assume the first one is correct, then keep checking the distance between that and the next
+		// Break as soon as we find a key that is further away than the last (we know we're moving away from the time at that point)
+		HitIndex = LowerIndex;
+		for (int32 Index = LowerIndex + 1; Index < UpperIndex && Index < PrecomputedKeysCount; ++Index)
+		{
+			const FKey& PrevKey = PrecomputedKeys[Index - 1];
+			const FKey& ThisKey = PrecomputedKeys[Index];
+
+			// Find the distance from the middle of the key to the hit time
+			FFrameTime PrevKeyDistance = FMath::Abs((PrevKey.KeyTickStart + PrevKey.KeyTickEnd) * .5f - Time);
+			FFrameTime ThisKeyDistance = FMath::Abs((ThisKey.KeyTickStart + ThisKey.KeyTickEnd) * .5f - Time);
+
+			if (ThisKeyDistance <= PrevKeyDistance)
+			{
+				HitIndex = Index;
+			}
+			else
+			{
+				break;
+			}
+		}
+
+		if (!(HitIndex < PrecomputedKeys.Num()
+			&& FMath::Abs(PrecomputedKeys[HitIndex].FinalKeyPosition - Time) <= HalfKeyWidth))
+		{
+			return;
 		}
 	}
 
-	if (HitIndex < PrecomputedKeys.Num() && FMath::Abs(PrecomputedKeys[HitIndex].FinalKeyPosition - Time) <= HalfKeyWidth)
+	const FFrameTime Start = PrecomputedKeys[HitIndex].KeyTickStart;
+	const FFrameTime End   = PrecomputedKeys[HitIndex].KeyTickEnd;
+
+	// We have a hit. Gather anything from the key draw info that overlaps the hit range
+	for (const FCachedKeyDrawInformation& Entry : KeyDrawInfo)
 	{
-		FFrameTime Start = PrecomputedKeys[HitIndex].KeyTickStart;
-		FFrameTime End   = PrecomputedKeys[HitIndex].KeyTickEnd;
+		const int32 FrameStart = Algo::LowerBound(Entry.FramesInRange, Start);
+		const int32 FrameEnd   = Algo::UpperBound(Entry.FramesInRange, End);
+		const int32 NumKeys    = FrameEnd - FrameStart;
 
-		// We have a hit. Gather anything from the key draw info that overlaps the hit range
-		for (const FCachedKeyDrawInformation& Entry : KeyDrawInfo)
+		if (NumKeys > 0 && FrameStart < Entry.HandlesInRange.Num())
 		{
-			const int32 FrameStart = Algo::LowerBound(Entry.FramesInRange, Start);
-			const int32 FrameEnd   = Algo::UpperBound(Entry.FramesInRange, End);
-			const int32 NumKeys    = FrameEnd - FrameStart;
+			FKeysForModel Keys;
+			Keys.Model = Entry.WeakKeyExtension.Pin();
+			Keys.Keys.SetNumUninitialized(NumKeys);
 
-			if (NumKeys > 0 && FrameStart < Entry.HandlesInRange.Num())
+			for (int32 Index = 0; Index < NumKeys; ++Index)
 			{
-				FKeysForModel Keys;
-				Keys.Model = Entry.WeakKeyExtension.Pin();
-				Keys.Keys.SetNumUninitialized(NumKeys);
-
-				for (int32 Index = 0; Index < NumKeys; ++Index)
-				{
-					Keys.Keys[Index] = Entry.HandlesInRange[FrameStart + Index];
-				}
-
-				OutAllKeys.Emplace(MoveTemp(Keys));
+				Keys.Keys[Index] = Entry.HandlesInRange[FrameStart + Index];
 			}
+
+			OutAllKeys.Emplace(MoveTemp(Keys));
 		}
 	}
 }
@@ -182,7 +282,10 @@ void FKeyRenderer::Update(const FKeyBatchParameters& Params, const FGeometry& Al
 	}
 
 	FKeyBatchParameters NewParams = Params;
-	NewParams.CacheState |= UpdateViewIndependentData();
+	if (Params.bUpdateViewIndependentData)
+	{
+		NewParams.CacheState |= UpdateViewIndependentData();
+	}
 
 	// We can reuse this key layout - update all the cached key positions
 	UpdateViewDependentData(NewParams, AllottedGeometry);
@@ -204,34 +307,55 @@ void FKeyRenderer::CacheKeyExtensions(const FKeyBatchParameters& Params) const
 {
 	KeyDrawInfo.Empty();
 
-	FViewModelPtr ViewModel = WeakViewModel.Pin();
-	if (!ViewModel)
-	{
-		return;
-	}
+	// Walk through the current models and accumulate key renderer extensions for any collapsed children
+	TMap<uint32, int32> GroupIndices;
 
-	// Walk through the current model and accumulate key renderer extension for any collapsed children
-	constexpr bool bIncludeThis = true;
-	for (FParentFirstChildIterator ChildIt(ViewModel, bIncludeThis) ; ChildIt; ++ChildIt)
+	const auto GetGroupIndex = [this, &GroupIndices](const FViewModelPtr& CurrentViewModel) -> int32
 	{
-		FViewModelPtr CurrentViewModel = *ChildIt;
+		const uint32 ModelID = CurrentViewModel->GetModelID();
+		const uint32* const PartialKeyGroupID = PartialKeyGroupIDsByModelID.Find(ModelID);
+		const uint32 GroupID = PartialKeyGroupID ? *PartialKeyGroupID : ModelID;
 
-		TViewModelPtr<FLinkedOutlinerExtension> OutlinerExtension = CurrentViewModel.ImplicitCast();
-		if (OutlinerExtension && OutlinerExtension->GetLinkedOutlinerItem() && OutlinerExtension->GetLinkedOutlinerItem()->IsFilteredOut())
+		if (int32* const ExistingGroupIndex = GroupIndices.Find(GroupID))
 		{
-			ChildIt.IgnoreCurrentChildren();
+			return *ExistingGroupIndex;
+		}
+
+		const int32 NewGroupIndex = GroupIndices.Num();
+		GroupIndices.Add(GroupID, NewGroupIndex);
+		return NewGroupIndex;
+	};
+
+	for (const FWeakViewModelPtr& WeakViewModel : WeakViewModels)
+	{
+		const TViewModelPtr<FViewModel> ViewModel = WeakViewModel.Pin();
+		if (!ViewModel.IsValid())
+		{
 			continue;
 		}
 
-		TViewModelPtr<IKeyExtension> KeyRenderer = CurrentViewModel.ImplicitCast();
-		if (KeyRenderer)
+		constexpr bool bIncludeThis = true;
+		for (FParentFirstChildIterator ChildIt(ViewModel, bIncludeThis) ; ChildIt; ++ChildIt)
 		{
-			KeyDrawInfo.Emplace(KeyRenderer);
-		}
+			FViewModelPtr CurrentViewModel = *ChildIt;
 
-		if (Params.bCollapseChildren == false)
-		{
-			break;
+			TViewModelPtr<FLinkedOutlinerExtension> OutlinerExtension = CurrentViewModel.ImplicitCast();
+			if (OutlinerExtension && OutlinerExtension->GetLinkedOutlinerItem() && OutlinerExtension->GetLinkedOutlinerItem()->IsFilteredOut())
+			{
+				ChildIt.IgnoreCurrentChildren();
+				continue;
+			}
+
+			if (const TViewModelPtr<IKeyExtension> KeyExtension = CurrentViewModel.ImplicitCast())
+			{
+				const int32 GroupIndex = bEvaluatePartialKeysByGroup ? GetGroupIndex(CurrentViewModel) : 0;
+				KeyDrawInfo.Emplace(KeyExtension, GroupIndex);
+			}
+
+			if (Params.bCollapseChildren == false)
+			{
+				break;
+			}
 		}
 	}
 }
@@ -333,8 +457,24 @@ void FKeyRenderer::UpdateViewDependentData(const FKeyBatchParameters& Params, co
 		// and that we avoid floating point precision issues where there is only one key [(KeyTime + TimeOverlapThreshold) - KeyTime != TimeOverlapThreshold] for some floats
 		double CardinalKeyTime = CardinalKeyFrame + TimeOverlapThreshold*0.9994f;
 
+		TSet<int32> GroupsWithKeyAtCardinalTime;
+
+		if (bEvaluatePartialKeysByGroup)
+		{
+			for (const FCachedKeyDrawInformation& Info : KeyDrawInfo)
+			{
+				if (Info.NextUnhandledIndex < Info.FramesInRange.Num()
+					&& FMath::IsNearlyEqual(Info.FramesInRange[Info.NextUnhandledIndex].AsDecimal(), CardinalKeyTime, TimeOverlapThreshold))
+				{
+					GroupsWithKeyAtCardinalTime.Add(Info.GroupIndex);
+				}
+			}
+		}
+
 		// Track whether all of the keys are within the valid range
 		bool bIsInRange = true;
+		// Track whether a key is on a whole frame or a sub frame
+		bool bIsOnSubFrame = false;
 
 		const FFrameTime ValidPlayRangeMin = Params.ValidPlayRangeMin;
 		const FFrameTime ValidPlayRangeMax = Params.ValidPlayRangeMax;
@@ -346,12 +486,16 @@ void FKeyRenderer::UpdateViewDependentData(const FKeyBatchParameters& Params, co
 		FFrameTime KeyTickEnd   = TNumericLimits<FFrameNumber>::Lowest();
 		EKeyConnectionStyle ConnectionStyle = EKeyConnectionStyle::None;
 
-		auto HandleKey = [&bIsInRange, &AverageKeyTime, &NumKeyTimes, &KeyTickStart, &KeyTickEnd, ValidPlayRangeMin, ValidPlayRangeMax](const FFrameTime& KeyFrame)
+		auto HandleKey = [&bIsInRange, &bIsOnSubFrame, &AverageKeyTime, &NumKeyTimes, &KeyTickStart, &KeyTickEnd
+			, ValidPlayRangeMin, ValidPlayRangeMax]
+		(const FFrameTime& KeyFrame)
 		{
 			if (bIsInRange && (KeyFrame < ValidPlayRangeMin || KeyFrame >= ValidPlayRangeMax))
 			{
 				bIsInRange = false;
 			}
+
+			bIsOnSubFrame = KeyFrame.GetSubFrame() != 0.f;
 
 			KeyTickStart = FMath::Min(KeyFrame, KeyTickStart);
 			KeyTickEnd   = FMath::Max(KeyFrame, KeyTickEnd);
@@ -370,6 +514,7 @@ void FKeyRenderer::UpdateViewDependentData(const FKeyBatchParameters& Params, co
 		int32 NumHovered = 0;
 		int32 TotalNumKeys = 0;
 		int32 NumOverlaps = 0;
+		TMap<int32, FKeyDrawParams> GroupDrawParams;
 
 		static int32 MaxNumKeysToConsider = 500;
 
@@ -384,12 +529,18 @@ void FKeyRenderer::UpdateViewDependentData(const FKeyBatchParameters& Params, co
 			}
 			if (Info.NextUnhandledIndex >= Info.FramesInRange.Num())
 			{
-				NewKey.Flags |= EKeyRenderingFlags::PartialKey;
+				if (!bEvaluatePartialKeysByGroup || GroupsWithKeyAtCardinalTime.Contains(Info.GroupIndex))
+				{
+					NewKey.Flags |= EKeyRenderingFlags::PartialKey;
+				}
 				continue;
 			}
 			else if (!FMath::IsNearlyEqual(Info.FramesInRange[Info.NextUnhandledIndex].AsDecimal(), CardinalKeyTime, TimeOverlapThreshold))
 			{
-				NewKey.Flags |= EKeyRenderingFlags::PartialKey;
+				if (!bEvaluatePartialKeysByGroup || GroupsWithKeyAtCardinalTime.Contains(Info.GroupIndex))
+				{
+					NewKey.Flags |= EKeyRenderingFlags::PartialKey;
+				}
 				continue;
 			}
 
@@ -397,18 +548,34 @@ void FKeyRenderer::UpdateViewDependentData(const FKeyBatchParameters& Params, co
 			do
 			{
 				HandleKey(Info.FramesInRange[Info.NextUnhandledIndex]);
+				const FKeyDrawParams& CurrentDrawParams = Info.DrawParams[Info.NextUnhandledIndex];
 
 				if (!bFoundKey)
 				{
-					NewKey.Params = Info.DrawParams[Info.NextUnhandledIndex];
+					NewKey.Params = CurrentDrawParams;
 					bFoundKey = true;
 				}
-				else if (Info.DrawParams[Info.NextUnhandledIndex] != NewKey.Params)
+				else if (!bEvaluatePartialKeysByGroup && CurrentDrawParams != NewKey.Params)
 				{
 					NewKey.Flags |= EKeyRenderingFlags::PartialKey;
 				}
 
-				NewKey.Params.ConnectionStyle |= Info.DrawParams[Info.NextUnhandledIndex].ConnectionStyle;
+				if (bEvaluatePartialKeysByGroup)
+				{
+					if (const FKeyDrawParams* const ExistingGroupDrawParams = GroupDrawParams.Find(Info.GroupIndex))
+					{
+						if (CurrentDrawParams != *ExistingGroupDrawParams)
+						{
+							NewKey.Flags |= EKeyRenderingFlags::PartialKey;
+						}
+					}
+					else
+					{
+						GroupDrawParams.Add(Info.GroupIndex, CurrentDrawParams);
+					}
+				}
+
+				NewKey.Params.ConnectionStyle |= CurrentDrawParams.ConnectionStyle;
 
 				// Avoid creating FSequencerSelectedKeys unless absolutely necessary
 				FKeyHandle ThisKeyHandle = Info.HandlesInRange[Info.NextUnhandledIndex];
@@ -438,7 +605,7 @@ void FKeyRenderer::UpdateViewDependentData(const FKeyBatchParameters& Params, co
 			NumOverlaps += ThisNumOverlaps;
 		}
 
-		if (NumKeyTimes == 0) //-V547
+		if (NumKeyTimes == 0)
 		{
 			// This is not actually possible since HandleKey must have been called
 			// at least once, but it needs to be here to avoid a static analysis warning
@@ -485,6 +652,11 @@ void FKeyRenderer::UpdateViewDependentData(const FKeyBatchParameters& Params, co
 		if (!bIsInRange)
 		{
 			NewKey.Flags |= EKeyRenderingFlags::OutOfRange;
+		}
+
+		if (bIsOnSubFrame)
+		{
+			NewKey.Flags |= EKeyRenderingFlags::SubFrame;
 		}
 
 		const int32 NumStyles = FMath::CountBits(static_cast<__underlying_type(EKeyConnectionStyle)>(NewKey.Params.ConnectionStyle));
@@ -656,6 +828,9 @@ int32 FKeyRenderer::DrawCurve(const FKeyBatchParameters& Params, const FGeometry
 
 int32 FKeyRenderer::Draw(const FKeyBatchParameters& Params, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, const FKeyRendererPaintArgs& PaintArgs, int32 LayerId) const
 {
+	const FVector2f LocalSize = AllottedGeometry.GetLocalSize();
+	const FVector2f HalfLocalSize = LocalSize * .5f;
+
 	// Draw key bars first
 	{
 		static const FSlateBrush* DottedKeyBarBrush = FAppStyle::GetBrush("Sequencer.KeyBar.Dotted");
@@ -666,7 +841,7 @@ int32 FKeyRenderer::Draw(const FKeyBatchParameters& Params, const FGeometry& All
 		const float KeyBarFadeThresholdPx = KeyBarFadeWidthPx * 0.25f;
 
 		static float KeyBarHeight = 2.f;
-		const float KeyBarTop = AllottedGeometry.GetLocalSize().Y * .5f - KeyBarHeight*.5f;
+		const float KeyBarTop = HalfLocalSize.Y - KeyBarHeight*.5f;
 		for (const FCachedKeyBar& KeyBar : PrecomputedKeyBars)
 		{
 			const float StartPx = Params.TimeToPixel.FrameToPixel(KeyBar.StartTime);
@@ -725,102 +900,176 @@ int32 FKeyRenderer::Draw(const FKeyBatchParameters& Params, const FGeometry& All
 		++LayerId;
 	}
 
+	static constexpr FLinearColor KeyBorderTint = FLinearColor(0.05f, 0.05f, 0.05f, 1.0f);
+	static constexpr FLinearColor KeyOverlapTint = FLinearColor(0.83f, 0.12f, 0.12f, 1.0f); // Red
+
 	for (const FKey& Key : PrecomputedKeys)
 	{
 		FKeyDrawParams KeyDrawParams = Key.Params;
 
-		if (EnumHasAnyFlags(Key.Flags, EKeyRenderingFlags::PartialKey))
+		KeyDrawParams.FillTint = PaintArgs.KeyFillColor;
+		KeyDrawParams.BorderTint = KeyBorderTint;
+
+		const bool bPartialKey = EnumHasAnyFlags(Key.Flags, EKeyRenderingFlags::PartialKey);
+		const bool bSelected = EnumHasAnyFlags(Key.Flags, EKeyRenderingFlags::Selected);
+		const bool bPartiallySelected = EnumHasAnyFlags(Key.Flags, EKeyRenderingFlags::AnySelected);
+		const bool bHovered = EnumHasAnyFlags(Key.Flags, EKeyRenderingFlags::Hovered);
+		const bool bSubFrame = EnumHasAnyFlags(Key.Flags, EKeyRenderingFlags::SubFrame);
+		const bool bOverlapped = EnumHasAnyFlags(Key.Flags, EKeyRenderingFlags::Overlaps);
+
+		if (bPartialKey)
 		{
 			KeyDrawParams.FillOffset = FVector2D(0.f, 0.f);
-			KeyDrawParams.FillTint   = KeyDrawParams.BorderTint  = FLinearColor::White;
-		}
+			KeyDrawParams.FillTint = PaintArgs.PartialKeyFillColor;
+			KeyDrawParams.BorderTint = PaintArgs.PartialKeyFillColor;
+		}		
 
-		const bool bSelected = EnumHasAnyFlags(Key.Flags, EKeyRenderingFlags::Selected);
 		// Determine the key color based on its selection/hover states
 		if (EnumHasAnyFlags(Key.Flags, EKeyRenderingFlags::PreviewSelected))
 		{
-			FLinearColor PreviewSelectionColor = PaintArgs.SelectionColor.LinearRGBToHSV();
+			FLinearColor PreviewSelectionColor = PaintArgs.KeySelectionFillColor.LinearRGBToHSV();
 			PreviewSelectionColor.R += 0.1f; // +10% hue
 			PreviewSelectionColor.G = 0.6f; // 60% saturation
 			KeyDrawParams.BorderTint = KeyDrawParams.FillTint = PreviewSelectionColor.HSVToLinearRGB();
 		}
 		else if (EnumHasAnyFlags(Key.Flags, EKeyRenderingFlags::PreviewNotSelected))
 		{
-			KeyDrawParams.BorderTint = FLinearColor(0.05f, 0.05f, 0.05f, 1.0f);
+			KeyDrawParams.BorderTint = KeyBorderTint;
 		}
 		else if (bSelected)
 		{
-			KeyDrawParams.BorderTint = PaintArgs.SelectionColor;
-			KeyDrawParams.FillTint = FLinearColor(0.05f, 0.05f, 0.05f, 1.0f);
+			KeyDrawParams.BorderTint = PaintArgs.KeySelectionFillColor;
+			KeyDrawParams.FillTint = PaintArgs.KeySelectionFillColor;
 		}
-		else if (EnumHasAnyFlags(Key.Flags, EKeyRenderingFlags::AnySelected))
+		else if (bPartiallySelected)
 		{
-			// partially selected
-			KeyDrawParams.BorderTint = PaintArgs.SelectionColor.CopyWithNewOpacity(0.5f);
-			KeyDrawParams.FillTint = FLinearColor(0.05f, 0.05f, 0.05f, 0.5f);
+			KeyDrawParams.BorderTint = PaintArgs.PartialKeySelectionFillColor;
+			KeyDrawParams.FillTint =  PaintArgs.PartialKeySelectionFillColor;
 		}
-		else if (EnumHasAnyFlags(Key.Flags, EKeyRenderingFlags::Hovered))
+		else if (bHovered)
 		{
-			KeyDrawParams.BorderTint = FLinearColor(1.0f, 1.0f, 1.0f, 1.0f);
-			KeyDrawParams.FillTint = FLinearColor(1.0f, 1.0f, 1.0f, 1.0f);
-		}
-		else
-		{
-			KeyDrawParams.BorderTint = FLinearColor(0.05f, 0.05f, 0.05f, 1.0f);
+			FLinearColor HoveredKeyFillColor = PaintArgs.HoveredKeyFillColor;
+
+			if (PaintArgs.bBlendHoveredKeyColorWithBaseKeyColor)
+			{
+				const float ClampedBlendFactor = FMath::Clamp(PaintArgs.HoveredKeyBlendFactor, 0.f, 1.f);
+				HoveredKeyFillColor = FLinearColor::LerpUsingHSV(KeyDrawParams.FillTint, PaintArgs.HoveredKeyFillColor, ClampedBlendFactor);
+			}
+
+			KeyDrawParams.BorderTint = HoveredKeyFillColor;
+			KeyDrawParams.FillTint = HoveredKeyFillColor;
 		}
 
 		// Color keys with overlaps with a red border
-		if (EnumHasAnyFlags(Key.Flags, EKeyRenderingFlags::Overlaps))
+		if (bOverlapped)
 		{
-			KeyDrawParams.BorderTint = FLinearColor(0.83f, 0.12f, 0.12f, 1.0f); // Red
+			KeyDrawParams.BorderTint = KeyOverlapTint;
 		}
 
-		const ESlateDrawEffect KeyDrawEffects = EnumHasAnyFlags(Key.Flags, EKeyRenderingFlags::OutOfRange) ? ESlateDrawEffect::DisabledEffect : PaintArgs.DrawEffects;
+		const ESlateDrawEffect KeyDrawEffects = EnumHasAnyFlags(Key.Flags, EKeyRenderingFlags::OutOfRange)
+			? ESlateDrawEffect::DisabledEffect : PaintArgs.DrawEffects;
 
 		// draw border
-		const FVector2D KeySize = bSelected ? Params.KeySizePx + PaintArgs.ThrobAmount * PaintArgs.KeyThrobValue : Params.KeySizePx;
-
-		static const float BrushBorderWidth = 2.0f;
-
 		const float KeyPositionPx = Params.TimeToPixel.FrameToPixel(Key.FinalKeyPosition);
 
-		FSlateDrawElement::MakeBox(
-			*PaintArgs.DrawElements,
-			// always draw selected keys on top of other keys
-			bSelected ? LayerId + 1 : LayerId,
-			// Center the key along Y.  Ensure the middle of the key is at the actual key time
-			AllottedGeometry.ToPaintGeometry(
-				KeySize,
-				FSlateLayoutTransform(FVector2f(
-					KeyPositionPx - FMath::CeilToFloat(KeySize.X / 2.0f),
-					((AllottedGeometry.GetLocalSize().Y / 2.0f) - (KeySize.Y / 2.0f))
-				))
-			),
-			KeyDrawParams.BorderBrush,
-			KeyDrawEffects,
-			KeyDrawParams.BorderTint
-		);
+		FVector2D KeySize = bSelected
+			? Params.KeySizePx + (PaintArgs.ThrobAmount * PaintArgs.KeyThrobValue)
+			: Params.KeySizePx;
+		KeySize.X = FMath::Max(KeySize.X, 1.f);
+		const FVector2D HalfKeySize = KeySize * .5f;
 
-		// draw fill
-		FSlateDrawElement::MakeBox(
-			*PaintArgs.DrawElements,
-			// always draw selected keys on top of other keys
-			bSelected ? LayerId + 2 : LayerId + 1,
-			// Center the key along Y.  Ensure the middle of the key is at the actual key time
-			AllottedGeometry.ToPaintGeometry(
-				KeySize - 2.0f * BrushBorderWidth,
-				FSlateLayoutTransform(
-					KeyDrawParams.FillOffset + 
-					FVector2D(
-						(KeyPositionPx - FMath::CeilToFloat((KeySize.X / 2.0f) - BrushBorderWidth)),
-						((AllottedGeometry.GetLocalSize().Y / 2.0f) - ((KeySize.Y / 2.0f) - BrushBorderWidth))
-					)
-				)
-			),
-			KeyDrawParams.FillBrush,
-			KeyDrawEffects,
-			KeyDrawParams.FillTint
-		);
+		if (PaintArgs.KeyStyle == EKeyRendererStyle::Line
+			|| PaintArgs.KeyStyle == EKeyRendererStyle::FrameBlock)
+		{
+			const FPaintGeometry KeyFrameGeometry = AllottedGeometry.ToPaintGeometry(
+				KeySize,
+				FSlateLayoutTransform(FVector2D(KeyPositionPx, 0.) + PaintArgs.KeyOffset)
+			);
+
+			KeyDrawParams.FillBrush = bSubFrame ? FAppStyle::GetBrush(TEXT("Checker"))
+				: FAppStyle::GetBrush(TEXT("Brushes.White"));
+			KeyDrawParams.BorderBrush = FAppStyle::GetBrush(TEXT("PlainBorder"));
+
+			// Draw fill
+			FSlateDrawElement::MakeBox(
+				*PaintArgs.DrawElements,
+				bSelected ? LayerId + 1 : LayerId,
+				KeyFrameGeometry,
+				KeyDrawParams.FillBrush,
+				KeyDrawEffects,
+				KeyDrawParams.FillTint
+			);
+
+			// Draw border
+			if (PaintArgs.KeyStyle == EKeyRendererStyle::FrameBlock)
+			{
+				const bool bFrameBlockAggregateOverlap = PaintArgs.KeyStyle == EKeyRendererStyle::FrameBlock
+					&& Key.KeyTickStart != Key.KeyTickEnd;
+				const bool bShowFrameBlockBorder = bSelected
+					|| bPartiallySelected || bHovered || bOverlapped || bFrameBlockAggregateOverlap;
+				if (bShowFrameBlockBorder)
+				{
+					FSlateDrawElement::MakeBox(
+						*PaintArgs.DrawElements,
+						bSelected ? LayerId + 2 : LayerId + 1,
+						KeyFrameGeometry,
+						KeyDrawParams.BorderBrush,
+						KeyDrawEffects,
+						KeyDrawParams.BorderTint
+					);
+				}
+			}
+		}
+		else if (PaintArgs.KeyStyle == EKeyRendererStyle::Circle || PaintArgs.KeyStyle == EKeyRendererStyle::Diamond)
+		{
+			static constexpr float BrushBorderWidth = 2.f;
+
+			if (PaintArgs.KeyStyle == EKeyRendererStyle::Diamond)
+			{
+				KeyDrawParams.FillBrush = FAppStyle::Get().GetBrush(TEXT("Sequencer.KeyDiamond"));
+			}
+			KeyDrawParams.ConnectionStyle = EKeyConnectionStyle::None;
+
+			// draw border
+			const FVector2D BorderOffset = FVector2D(
+				KeyPositionPx - FMath::CeilToFloat(HalfKeySize.X),
+				HalfLocalSize.Y - HalfKeySize.Y
+			);
+
+			FSlateDrawElement::MakeBox(
+				*PaintArgs.DrawElements,
+				// always draw selected keys on top of other keys
+				bSelected ? LayerId + 1 : LayerId,
+				// Center the key along Y.  Ensure the middle of the key is at the actual key time
+				AllottedGeometry.ToPaintGeometry(
+					KeySize,
+					FSlateLayoutTransform(BorderOffset + PaintArgs.KeyOffset)
+				),
+				KeyDrawParams.FillBrush,
+				KeyDrawEffects,
+				KeyDrawParams.BorderTint
+			);
+
+			// draw fill
+			const FVector2D FillOffset = FVector2D(
+				KeyPositionPx - FMath::CeilToFloat(HalfKeySize.X - BrushBorderWidth),
+				HalfLocalSize.Y - (HalfKeySize.Y - BrushBorderWidth)
+			);
+
+			FSlateDrawElement::MakeBox(
+				*PaintArgs.DrawElements,
+				// always draw selected keys on top of other keys
+				bSelected ? LayerId + 2 : LayerId + 1,
+				// Center the key along Y.  Ensure the middle of the key is at the actual key time
+				AllottedGeometry.ToPaintGeometry(
+					KeySize - (2.f * BrushBorderWidth),
+					FSlateLayoutTransform(FillOffset + KeyDrawParams.FillOffset + PaintArgs.KeyOffset)
+				),
+				KeyDrawParams.FillBrush,
+				KeyDrawEffects,
+				KeyDrawParams.FillTint
+			);
+		}
 	}
 
 	return LayerId + 2;

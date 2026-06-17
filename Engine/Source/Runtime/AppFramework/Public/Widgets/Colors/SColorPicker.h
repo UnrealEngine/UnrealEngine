@@ -216,6 +216,25 @@ public:
 	DECLARE_DELEGATE(FOnColorPickerDestructionOverride);
 	static APPFRAMEWORK_API FOnColorPickerDestructionOverride OnColorPickerDestroyOverride;
 
+	/** Eye dropper button creation args */
+	struct FEyeDropperButtonArgs
+	{
+		/** Invoked when a new value is selected by the dropper */
+		TDelegate<void(FLinearColor)> OnValueChanged;
+
+		/** Invoked when the dropper goes from inactive to active */
+		FSimpleDelegate OnBegin;
+
+		/** Invoked when the dropper goes from active to inactive */
+		TDelegate<void(bool)> OnComplete;
+
+		/** Sets the display Gamma setting - used to correct colors sampled from the screen */
+		TAttribute<float> DisplayGamma = TAttribute<float>();
+	};
+
+	/** Creates a standalone eye dropper button that functions identically to the button within the color picker */
+	static APPFRAMEWORK_API TSharedRef<SButton> CreateStandaloneEyeDropperButton(const FEyeDropperButtonArgs& InArgs);
+
 protected:
 
 	/** Backup all the colors that are being modified */

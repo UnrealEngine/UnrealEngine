@@ -13,7 +13,6 @@
 #include "ToolMenuSection.h"
 #include "WorkspaceMenuStructureModule.h"
 #include "Widgets/Docking/SDockTab.h"
-#include "AssetTypeActions_GroundTruthData.h"
 #include "ToolMenus.h"
 
 #define LOCTEXT_NAMESPACE "EditorAutomation"
@@ -22,7 +21,7 @@ void OpenMapAndFocusActor(const TArray<FString>& Args)
 {
 	if ( Args.Num() != 2 )
 	{
-		UE_LOG(LogConsoleResponse, Display, TEXT("Automate.OpenMapAndFocusActor failed, the number of arguments is wrong.  Automate.OpenMapAndFocusActor MapObjectPath ActorName\n"));
+		UE_LOGF(LogConsoleResponse, Display, "Automate.OpenMapAndFocusActor failed, the number of arguments is wrong.  Automate.OpenMapAndFocusActor MapObjectPath ActorName\n");
 		return;
 	}
 
@@ -116,9 +115,6 @@ class FFunctionalTestingEditorModule : public IFunctionalTestingEditorModule
 		{
 			OnModulesChanged("PlacementMode", EModuleChangeReason::ModuleLoaded);
 		}
-
-		IAssetTools& AssetTools = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools").Get();
-		AssetTools.RegisterAssetTypeActions(MakeShareable(new FAssetTypeActions_GroundTruthData()));
 	}
 
 	void ShutdownModule()

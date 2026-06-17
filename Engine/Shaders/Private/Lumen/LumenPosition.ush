@@ -98,3 +98,9 @@ float3 ComputeHairNormalForPositionBias(float2 ScreenUV, float SceneDepth, float
 	const float3 V = -GetCameraVectorFromTranslatedWorldPosition(TranslatedWorldPosition);
 	return normalize(V - HairN * dot(V, HairN));
 }
+
+// HairN and V are unit vectors
+float ComputeHairNoV(float3 HairN, float3 V)
+{
+	return sqrt(saturate(1.0 - Pow2(dot(HairN, V))));
+}

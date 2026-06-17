@@ -1,14 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "FastGeoWorldPartitionRuntimeCellTransformer.h"
+#include "UObject/FortniteMainBranchObjectVersion.h"
+#include "FastGeoStreamingModule.h"
 
 #if WITH_EDITOR
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
 #include "Engine/Level.h"
 #include "Engine/Blueprint.h"
-#include "Engine/BlueprintGeneratedClass.h"
-#include "EdGraph/EdGraph.h"
 #include "UObject/Package.h"
 #include "Modules/ModuleManager.h"
 #include "Physics/Experimental/PhysScene_Chaos.h"
@@ -19,6 +19,10 @@
 #include "Components/SkinnedMeshComponent.h"
 #include "Components/InstancedSkinnedMeshComponent.h"
 #include "Components/SplineMeshComponent.h"
+#include "Components/DecalComponent.h"
+#include "Components/PointLightComponent.h"
+#include "Components/SpotLightComponent.h"
+#include "Components/RectLightComponent.h"
 #include "GameFramework/WorldSettings.h"
 #include "GameFramework/Info.h"
 #include "WorldPartition/WorldPartition.h"
@@ -30,6 +34,7 @@
 #include "LevelInstance/LevelInstanceEditorInstanceActor.h"
 #include "LevelInstance/LevelInstanceEditorPivotInterface.h"
 #include "ActorEditorUtils.h"
+#include "Animation/AnimBank.h"
 #include "Animation/AnimInstance.h"
 #include "Selection.h"
 #include "FastGeoContainer.h"
@@ -40,11 +45,16 @@
 #include "FastGeoInstancedStaticMeshComponent.h"
 #include "FastGeoSkinnedMeshComponent.h"
 #include "FastGeoInstancedSkinnedMeshComponent.h"
+#include "FastGeoSurrogateActor.h"
+#include "FastGeoSurrogateComponent.h"
+#include "FastGeoSurrogateComponentDescriptor.h"
+#include "FastGeoSurrogateBodyInstanceIndex.h"
 #include "FastGeoLog.h"
 #endif
 
 #if WITH_EDITORONLY_DATA
 #include "WorldPartition/HLOD/HLODActor.h"
+#include "WorldPartition/HLOD/CustomHLODActor.h"
 #endif
 
 #define LOCTEXT_NAMESPACE "WorldPartition"
@@ -61,12 +71,40 @@ namespace FastGeo
 	// Tag use to force exclude actors from FastGeoStreaming
 	static const FName NAME_NoFastGeo(TEXT("NoFastGeo"));
 
-	static bool IsCollisionEnabled(UPrimitiveComponent* Component)
+	static constexpr const TCHAR* LogSeparatorOuter = TEXT("========================================================================");
+	static constexpr const TCHAR* LogSeparator = TEXT("------------------------------------------------------------------------");
+
+	static void LogDebugSelectionMessage(const TCHAR* Message)
 	{
-		return Component->IsCollisionEnabled() && !Component->GetOwner()->IsA<AWorldPartitionHLOD>();
+		UE_LOGF(LogFastGeoStreaming, Log, "%ls", LogSeparatorOuter);
+		UE_LOGF(LogFastGeoStreaming, Log, "FastGeo Debug Selection Mode: %ls", Message);
+		UE_LOGF(LogFastGeoStreaming, Log, "%ls", LogSeparatorOuter);
 	}
 
-	static FString GetComponentShortName(UActorComponent* InComponent)
+	static const IWorldPartitionHLODObject* GetHLODObject(const AActor* Actor)
+	{
+		if (const AWorldPartitionHLOD* HLODActor = Cast<AWorldPartitionHLOD>(Actor))
+		{
+			return HLODActor;
+		}
+		if (const AWorldPartitionCustomHLOD* CustomHLODActor = Cast<AWorldPartitionCustomHLOD>(Actor))
+		{
+			return CustomHLODActor;
+		}
+		return nullptr;
+	}
+
+	static bool IsHLODActor(const AActor* Actor)
+	{
+		return GetHLODObject(Actor) != nullptr;
+	}
+
+	static bool IsCollisionEnabled(const UPrimitiveComponent* Component)
+	{
+		return Component->IsCollisionEnabled() && !IsHLODActor(Component->GetOwner());
+	}
+
+	static FString GetComponentShortName(const UActorComponent* InComponent)
 	{
 		TStringBuilder<256> Builder;
 		Builder += InComponent->GetOwner()->GetName();
@@ -93,22 +131,26 @@ namespace FastGeo
 				const int32 NonTransformableActorCount = FMath::Max(0, TotalActorCount - FullyTransformableActorCount - PartiallyTransformableActorCount);
 				const float NonTransformableActorPercentage = NonTransformableActorCount > 0 ? (100.f * NonTransformableActorCount) / TotalActorCount : 0.f;
 
-				UE_CLOG(FullyTransformableActorCount, LogFastGeoStreaming, Log, TEXT("%s Transformable Actors (Full)    = %d (%3.1f%%)"), InPrefixString, FullyTransformableActorCount, FullyTransformedActorPercentage);
-				UE_CLOG(PartiallyTransformableActorCount,LogFastGeoStreaming, Log, TEXT("%s Transformable Actors (Partial) = %d (%3.1f%%)"), InPrefixString, PartiallyTransformableActorCount, PartiallyTransformedActorPercentage);
-				UE_CLOG(TransformedComponentCount, LogFastGeoStreaming, Log, TEXT("%s Transformable Components       = %d (%3.1f%%)"), InPrefixString, TransformedComponentCount, TransformedComponentPercentage);
-				UE_CLOG(NonTransformableActorCount, LogFastGeoStreaming, Log, TEXT("%s Non-Transformable Actors       = %d (%3.1f%%)"), InPrefixString, NonTransformableActorCount, NonTransformableActorPercentage);
+				UE_CLOGF(FullyTransformableActorCount, LogFastGeoStreaming, Log, "%ls Transformable Actors (Full)    = %d (%3.1f%%)", InPrefixString, FullyTransformableActorCount, FullyTransformedActorPercentage);
+				UE_CLOGF(PartiallyTransformableActorCount,LogFastGeoStreaming, Log, "%ls Transformable Actors (Partial) = %d (%3.1f%%)", InPrefixString, PartiallyTransformableActorCount, PartiallyTransformedActorPercentage);
+				UE_CLOGF(TransformedComponentCount, LogFastGeoStreaming, Log, "%ls Transformable Components       = %d (%3.1f%%)", InPrefixString, TransformedComponentCount, TransformedComponentPercentage);
+				UE_CLOGF(NonTransformableActorCount, LogFastGeoStreaming, Log, "%ls Non-Transformable Actors       = %d (%3.1f%%)", InPrefixString, NonTransformableActorCount, NonTransformableActorPercentage);
 			}
 		}
 	};
 
-	FFastGeoElementType GetFastGeoComponentType(TSubclassOf<UPrimitiveComponent> InClass)
+	FFastGeoElementType GetFastGeoComponentType(TSubclassOf<USceneComponent> InClass)
 	{
-		static const TMap<TSubclassOf<UPrimitiveComponent>, FFastGeoElementType> FastGeoComponentTypeMapping =
+		static const TMap<TSubclassOf<USceneComponent>, FFastGeoElementType> FastGeoComponentTypeMapping =
 		{
 			{ UStaticMeshComponent::StaticClass(), FFastGeoStaticMeshComponent::Type },
 			{ UInstancedStaticMeshComponent::StaticClass(), FFastGeoInstancedStaticMeshComponent::Type },
 			{ USkinnedMeshComponent::StaticClass(), FFastGeoSkinnedMeshComponent::Type },
-			{ UInstancedSkinnedMeshComponent::StaticClass(), FFastGeoInstancedSkinnedMeshComponent::Type }
+			{ UInstancedSkinnedMeshComponent::StaticClass(), FFastGeoInstancedSkinnedMeshComponent::Type },
+			{ UDecalComponent::StaticClass(), FFastGeoDecalComponent::Type },
+			{ UPointLightComponent::StaticClass(), FFastGeoPointLightComponent::Type },
+			{ USpotLightComponent::StaticClass(), FFastGeoSpotLightComponent::Type },
+			{ URectLightComponent::StaticClass(), FFastGeoRectLightComponent::Type },
 		};
 
 		// Walk the component class hierarchy and look for a fast geo mapping
@@ -123,7 +165,22 @@ namespace FastGeo
 		return FFastGeoElementType::Invalid;
 	}
 }
+
+UFastGeoWorldPartitionRuntimeCellTransformer* UFastGeoWorldPartitionRuntimeCellTransformer::CurrentTransformer = nullptr;
 #endif
+
+void UFastGeoTransformerSettings::PostLoad()
+{
+	Super::PostLoad();
+
+#if WITH_EDITOR
+	// Fix old objects that were created when the transformer was missing RF_Transactional
+	if (!HasAnyFlags(RF_ClassDefaultObject | RF_Transactional))
+	{
+		SetFlags(RF_Transactional);
+	}
+#endif
+}
 
 UFastGeoWorldPartitionRuntimeCellTransformer::UFastGeoWorldPartitionRuntimeCellTransformer(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
@@ -133,17 +190,39 @@ UFastGeoWorldPartitionRuntimeCellTransformer::UFastGeoWorldPartitionRuntimeCellT
 	{
 		USelection::SelectionChangedEvent.AddUObject(this, &UFastGeoWorldPartitionRuntimeCellTransformer::OnSelectionChanged);
 	}
+
+	EmbeddedSettings = CreateDefaultSubobject<UFastGeoTransformerSettings>(TEXT("EmbeddedSettings"));
 #endif
 }
 
 void UFastGeoWorldPartitionRuntimeCellTransformer::Serialize(FArchive& Ar)
 {
+	Ar.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
+
 	Super::Serialize(Ar);
 
 #if WITH_EDITOR
 	if (Ar.GetPortFlags() & PPF_DuplicateForPIE)
 	{
 		Ar << bDebugMode;
+	}
+
+	if (Ar.IsLoading())
+	{
+		// Convert setting properties to embedded settings asset
+		if (Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::FastGeoTransformerSettingAssets)
+		{
+			EmbeddedSettings->AllowedActorClasses                   = AllowedActorClasses_DEPRECATED;
+			EmbeddedSettings->AllowedExactActorClasses              = AllowedExactActorClasses_DEPRECATED;
+			EmbeddedSettings->AllowedComponentClasses               = AllowedComponentClasses_DEPRECATED;
+			EmbeddedSettings->AllowedExactComponentClasses          = AllowedExactComponentClasses_DEPRECATED;
+			EmbeddedSettings->DisallowedActorClasses                = DisallowedActorClasses_DEPRECATED;
+			EmbeddedSettings->DisallowedExactActorClasses           = DisallowedExactActorClasses_DEPRECATED;
+			EmbeddedSettings->DisallowedComponentClasses            = DisallowedComponentClasses_DEPRECATED;
+			EmbeddedSettings->DisallowedExactComponentClasses       = DisallowedExactComponentClasses_DEPRECATED;
+			EmbeddedSettings->IgnoredRemainingComponentClasses      = IgnoredRemainingComponentClasses_DEPRECATED;
+			EmbeddedSettings->IgnoredRemainingExactComponentClasses = IgnoredRemainingExactComponentClasses_DEPRECATED;
+		}
 	}
 #endif
 }
@@ -152,16 +231,16 @@ void UFastGeoWorldPartitionRuntimeCellTransformer::Serialize(FArchive& Ar)
 
 bool UFastGeoWorldPartitionRuntimeCellTransformer::IsDebugModeEnabled = false;
 FAutoConsoleVariableRef UFastGeoWorldPartitionRuntimeCellTransformer::CVarIsDebugModeEnabled(
-	TEXT("FastGeo.EnableTransformerDebugMode"),
+	TEXT("FastGeo.Debug.Transformer"),
 	UFastGeoWorldPartitionRuntimeCellTransformer::IsDebugModeEnabled,
-	TEXT("Set to true to enable FastGeoStreaming transformer debug mode (used in PIE and at cook time)."),
+	TEXT("When true, the FastGeo cell transformer logs a structured allow/reject/ignored report at cell transform time (used in PIE and at cook)."),
 	ECVF_Default);
 
-bool UFastGeoWorldPartitionRuntimeCellTransformer::IsFastGeoEnabled = true;
-FAutoConsoleVariableRef UFastGeoWorldPartitionRuntimeCellTransformer::CVarIsFastGeoEnabled(
-	TEXT("FastGeo.Enable"),
-	UFastGeoWorldPartitionRuntimeCellTransformer::IsFastGeoEnabled,
-	TEXT("Set to false to disable FastGeoStreaming (used in PIE and at cook time)."),
+bool UFastGeoWorldPartitionRuntimeCellTransformer::IsFastGeoTransformerEnabled = true;
+FAutoConsoleVariableRef UFastGeoWorldPartitionRuntimeCellTransformer::CVarIsFastGeoTransformerEnabled(
+	TEXT("FastGeo.EnableTransformer"),
+	UFastGeoWorldPartitionRuntimeCellTransformer::IsFastGeoTransformerEnabled,
+	TEXT("Set to false to disable FastGeo cell transformer (used in PIE and at cook time). Has no effect if FastGeo.Enable is false."),
 	ECVF_Default);
 
 void UFastGeoWorldPartitionRuntimeCellTransformer::BeginDestroy()
@@ -181,11 +260,24 @@ bool UFastGeoWorldPartitionRuntimeCellTransformer::IsDebugMode() const
 
 void UFastGeoWorldPartitionRuntimeCellTransformer::OnSelectionChanged(UObject* Object)
 {
-	if (bDebugModeOnSelection && IsEnabled())
+	if (bDebugSelectionMode && IsEnabled())
 	{
-		TArray<AActor*> SelectedActors;
+		if (!FFastGeoStreamingModule::IsFastGeoEnabled())
+		{
+			FastGeo::LogDebugSelectionMessage(TEXT("Skipped - FastGeo.Enable is false."));
+			return;
+		}
 
-		TFunction<void(AActor* InActor)> AddActorToSelection = [this, &SelectedActors, &AddActorToSelection](AActor* InActor)
+		if (!UFastGeoWorldPartitionRuntimeCellTransformer::IsFastGeoTransformerEnabled)
+		{
+			FastGeo::LogDebugSelectionMessage(TEXT("Skipped - FastGeo.EnableTransformer is false."));
+			return;
+		}
+
+		TArray<AActor*> SelectedActors;
+		TArray<AActor*> IgnoredActors;
+
+		TFunction<void(AActor* InActor)> AddActorToSelection = [this, &SelectedActors, &IgnoredActors, &AddActorToSelection](AActor* InActor)
 		{
 			if (!CanAlwaysIgnoreActor(InActor))
 			{
@@ -206,6 +298,10 @@ void UFastGeoWorldPartitionRuntimeCellTransformer::OnSelectionChanged(UObject* O
 					SelectedActors.Add(InActor);
 				}
 			}
+			else if (IsValid(InActor))
+			{
+				IgnoredActors.Add(InActor);
+			}
 		};
 
 		if (USelection* Selection = Cast<USelection>(Object))
@@ -219,27 +315,20 @@ void UFastGeoWorldPartitionRuntimeCellTransformer::OnSelectionChanged(UObject* O
 			}
 		}
 
-		if (!SelectedActors.IsEmpty())
+		if (!SelectedActors.IsEmpty() || !IgnoredActors.IsEmpty())
 		{
-			TGuardValue<bool> Guard(FFastGeoTransformResult::ShouldReport, true);
-
-			UE_LOG(LogFastGeoStreaming, Log, TEXT("------------------------------------------------------------------------"));
-			UE_LOG(LogFastGeoStreaming, Log, TEXT("- FastGeoStreaming Debug Mode: Transformation on %d selected actors "), SelectedActors.Num());
+			TGuardValue<bool> Guard(FFastGeoTransformResult::bShouldCollectReasons, true);
 
 			FTransformationStats Stats;
-			TMap<AActor*, FTransformableActor> TransformableActors;
+			TArray<FActorReport> ActorReports;
+			TArray<TPair<AActor*, FTransformableActor>> TransformableActors;
 
-			GatherTransformableActors(SelectedActors, SelectedActors[0]->GetLevel(), TransformableActors, Stats);
-
-			Stats.DumpStats(TEXT("  - "));
-
-			if (!FPhysScene::SupportsAsyncPhysicsStateCreation() ||
-				!FPhysScene::SupportsAsyncPhysicsStateDestruction())
+			if (!SelectedActors.IsEmpty())
 			{
-				UE_LOG(LogFastGeoStreaming, Warning, TEXT(" - NOTE: FastGeoStreaming requires 'p.Chaos.EnableAsyncInitBody' to be enabled."));
+				GatherTransformableActors(SelectedActors, SelectedActors[0]->GetLevel(), TransformableActors, Stats, &ActorReports);
 			}
 
-			UE_LOG(LogFastGeoStreaming, Log, TEXT("------------------------------------------------------------------------"));
+			DumpDebugReport(TEXT("FastGeo Debug Selection Mode"), IgnoredActors, ActorReports, Stats);
 		}
 	}
 }
@@ -255,31 +344,29 @@ bool UFastGeoWorldPartitionRuntimeCellTransformer::CanAlwaysIgnoreActor(AActor* 
 
 void UFastGeoWorldPartitionRuntimeCellTransformer::Transform(ULevel* InLevel)
 {
-	TGuardValue<bool> Guard(FFastGeoTransformResult::ShouldReport, IsDebugMode());
+	const bool bIsDebugMode = IsDebugMode();
+	TGuardValue<bool> Guard(FFastGeoTransformResult::bShouldCollectReasons, bIsDebugMode);
 
-	if (!UFastGeoWorldPartitionRuntimeCellTransformer::IsFastGeoEnabled)
+	if (!FFastGeoStreamingModule::IsFastGeoEnabled() || !UFastGeoWorldPartitionRuntimeCellTransformer::IsFastGeoTransformerEnabled)
 	{
 		return;
 	}
 
-	if (!FPhysScene::SupportsAsyncPhysicsStateCreation() || 
+	if (!FPhysScene::SupportsAsyncPhysicsStateCreation() ||
 		!FPhysScene::SupportsAsyncPhysicsStateDestruction())
 	{
-		UE_LOG(LogFastGeoStreaming, Error, TEXT("FastGeoStreaming Cell Transformer requires 'p.Chaos.EnableAsyncInitBody' to be enabled."));
+		UE_LOGF(LogFastGeoStreaming, Error, "FastGeoStreaming Cell Transformer requires 'p.Chaos.EnableAsyncInitBody' to be enabled.");
 		return;
 	}
 
 	check(InLevel);
-	
-	if (IsDebugMode())
-	{
-		UE_LOG(LogFastGeoStreaming, Log, TEXT("------------------------------------------------------------------------"));
-		UE_LOG(LogFastGeoStreaming, Log, TEXT("- FastGeoStreaming Debug Mode: Transforming Level '%s'"), *InLevel->GetPathName());
-	}
-	
+	check(!UFastGeoWorldPartitionRuntimeCellTransformer::CurrentTransformer);
+	TGuardValue<UFastGeoWorldPartitionRuntimeCellTransformer*> GuardCurrentTransformer(UFastGeoWorldPartitionRuntimeCellTransformer::CurrentTransformer, this);
+
 	FTransformationStats Stats;
-	TMap<AActor*, FTransformableActor> TransformableActors;
-	GatherTransformableActors(InLevel->Actors, InLevel, TransformableActors, Stats);
+	TArray<TPair<AActor*, FTransformableActor>> TransformableActors;
+	TArray<FActorReport> ActorReports;
+	GatherTransformableActors(InLevel->Actors, InLevel, TransformableActors, Stats, bIsDebugMode ? &ActorReports : nullptr);
 
 	if (!TransformableActors.IsEmpty())
 	{
@@ -289,20 +376,31 @@ void UFastGeoWorldPartitionRuntimeCellTransformer::Transform(ULevel* InLevel)
 
 		TUniquePtr<FFastGeoComponentCluster> LevelComponentCluster(new FFastGeoComponentCluster(FastGeo, *FString::Printf(TEXT("FastGeoComponentCluster_%s"), *CellName)));
 
-		for (TMap<AActor*, FTransformableActor>::TConstIterator It = TransformableActors.CreateConstIterator(); It; ++It)
+		TMap<int32, FFastGeoSurrogateBodyInstanceIndex> LevelSurrogateComponentBodyInstanceCounter;
+		TArray<FFastGeoSurrogateComponentDescriptor> LevelSurrogateComponentDescriptors;
+
+		for (const TPair<AActor*, FTransformableActor>& Entry : TransformableActors)
 		{
-			const TPair<AActor*, FTransformableActor>& Entry = *It;
 			AActor* Actor = Entry.Key;
 
 			FFastGeoComponentCluster* CurrentComponentCluster = LevelComponentCluster.Get();
 			TUniquePtr<FFastGeoHLOD> FastGeoHLOD;
-			if (AWorldPartitionHLOD* HLODActor = Cast<AWorldPartitionHLOD>(Actor))
+			const IWorldPartitionHLODObject* HLODActor = FastGeo::GetHLODObject(Actor);
+			if (HLODActor)
 			{
 				FastGeoHLOD.Reset(new FFastGeoHLOD(FastGeo, *FString::Printf(TEXT("FastGeoHLOD_%s"), *Actor->GetName())));
 				FastGeoHLOD->SetSourceCellGuid(HLODActor->GetSourceCellGuid());
 				FastGeoHLOD->SetRequireWarmup(HLODActor->DoesRequireWarmup());
-				FastGeoHLOD->SetStandaloneHLODGuid(HLODActor->GetStandaloneHLODGuid());
-				FastGeoHLOD->SetCustomHLODGuid(HLODActor->GetCustomHLODGuid());
+
+				if (HLODActor->IsStandalone())
+				{
+					FastGeoHLOD->SetStandaloneHLODGuid(HLODActor->GetStandaloneHLODGuid());
+				}
+				else if (HLODActor->IsCustomHLOD())
+				{
+					FastGeoHLOD->SetCustomHLODGuid(HLODActor->GetCustomHLODGuid());
+				}
+
 				CurrentComponentCluster = FastGeoHLOD.Get();
 			}
 
@@ -316,7 +414,22 @@ void UFastGeoWorldPartitionRuntimeCellTransformer::Transform(ULevel* InLevel)
 				FFastGeoComponent& FastGeoComponent = CurrentComponentCluster->AddComponent(FastGeoComponentType);
 				FastGeoComponent.InitializeFromComponent(Component);
 
-				// Remove the component from the actor
+				if (GetSettings().bGenerateSurrogateComponents)
+				{
+					if (FFastGeoPrimitiveComponent* FastGeoPrimitiveComponent = FastGeoComponent.CastTo<FFastGeoPrimitiveComponent>(); FastGeoPrimitiveComponent && FastGeoPrimitiveComponent->IsCollisionEnabled())
+					{
+						UPrimitiveComponent* PrimitiveComponent = CastChecked<UPrimitiveComponent>(Component);
+						FFastGeoSurrogateComponentDescriptor ComponentDesc(*PrimitiveComponent);
+						FastGeoPrimitiveComponent->SurrogateComponentDescriptorIndex = LevelSurrogateComponentDescriptors.AddUnique(ComponentDesc);
+						FFastGeoSurrogateBodyInstanceIndex& NextAvailableInstanceBodyIndex = LevelSurrogateComponentBodyInstanceCounter.FindOrAdd(FastGeoPrimitiveComponent->SurrogateComponentDescriptorIndex, FFastGeoSurrogateBodyInstanceIndex::Encode(0));
+						FastGeoPrimitiveComponent->ReserveSurrogateInstanceBodyIndices(NextAvailableInstanceBodyIndex);
+					}
+				}
+			}
+
+			// Once all components are transformed, remove them from the actor
+			for (UActorComponent* Component : Components)
+			{
 				Actor->RemoveOwnedComponent(Component);
 				Component->MarkAsGarbage();
 			}
@@ -331,6 +444,7 @@ void UFastGeoWorldPartitionRuntimeCellTransformer::Transform(ULevel* InLevel)
 				// Replace removed root component with a SceneComponent and remap attachment of other components
 				USceneComponent* NewRootComponent = NewObject<USceneComponent>(Actor);
 				NewRootComponent->SetRelativeTransform(OldRootComponent->GetRelativeTransform());
+				NewRootComponent->SetMobility(OldRootComponent->GetMobility());
 				Actor->SetRootComponent(NewRootComponent);
 
 				Actor->ForEachComponent<USceneComponent>(false, [OldRootComponent, NewRootComponent](USceneComponent* Component)
@@ -355,17 +469,41 @@ void UFastGeoWorldPartitionRuntimeCellTransformer::Transform(ULevel* InLevel)
 			FastGeo->AddComponentCluster(LevelComponentCluster.Get());
 		}
 
+		if (LevelSurrogateComponentDescriptors.Num() > 0)
+		{
+			AFastGeoSurrogateActor* SurrogateActor = NewObject<AFastGeoSurrogateActor>(InLevel, AFastGeoSurrogateActor::StaticClass());
+			if (const IWorldPartitionCell* Cell = InLevel->GetWorldPartitionRuntimeCell())
+			{
+				SurrogateActor->SetActorLocation(Cell->GetCellBounds().GetCenter());
+			}
+			SurrogateActor->SurrogateComponentDescriptors = MoveTemp(LevelSurrogateComponentDescriptors);
+			InLevel->Actors.Add(SurrogateActor);
+			check(SurrogateActor->GetLevel() == InLevel);
+
+			for (int32 DescriptorIndex = 0; DescriptorIndex < SurrogateActor->SurrogateComponentDescriptors.Num(); ++DescriptorIndex)
+			{
+				const FFastGeoSurrogateComponentDescriptor& ComponentDesc = SurrogateActor->SurrogateComponentDescriptors[DescriptorIndex];
+				UFastGeoSurrogateComponent* SurrogateComp = NewObject<UFastGeoSurrogateComponent>(SurrogateActor);
+				SurrogateActor->AddInstanceComponent(SurrogateComp);
+				SurrogateComp->DescriptorIndex = DescriptorIndex;
+				SurrogateComp->SetSurrogateComponentDescriptor(ComponentDesc);
+				SurrogateComp->SetupAttachment(SurrogateActor->GetRootComponent());
+			}
+
+			FastGeo->SurrogateActor = SurrogateActor;
+		}
+
 		// Finalize post-creation intialization
 		FastGeo->OnCreated();
 	}
 
 	InLevel->Actors.Remove(nullptr);
 
-	if (IsDebugMode())
+	if (bIsDebugMode)
 	{
-		UE_LOG(LogFastGeoStreaming, Log, TEXT("- Transformation result of Level '%s'"), *InLevel->GetPathName());
-		Stats.DumpStats(TEXT("  - "));
-		UE_LOG(LogFastGeoStreaming, Log, TEXT("------------------------------------------------------------------------"));
+		const FString Title = FString::Printf(TEXT("FastGeo Debug Mode: Level '%s'"), *InLevel->GetPathName());
+		TArray<AActor*> EmptyIgnored;
+		DumpDebugReport(*Title, EmptyIgnored, ActorReports, Stats);
 	}
 }
 
@@ -373,17 +511,18 @@ void UFastGeoWorldPartitionRuntimeCellTransformer::ForEachIgnoredComponentClass(
 {
 	Super::ForEachIgnoredComponentClass(Func);
 
-	for (const TSubclassOf<UActorComponent>& IgnoredComponentClass : IgnoredRemainingComponentClasses)
+	const UFastGeoTransformerSettings& EffectiveSettings = GetSettings();
+
+	for (const TSubclassOf<UActorComponent>& IgnoredRemainingComponentClass : EffectiveSettings.IgnoredRemainingComponentClasses)
 	{
-		if (!Func(IgnoredComponentClass))
+		if (!Func(IgnoredRemainingComponentClass))
 		{
 			return;
 		}
 	}
-
-	for (const TSubclassOf<UActorComponent>& IgnoredComponentClass : BuiltinIgnoredRemainingComponentClasses)
+	for (const TSubclassOf<UActorComponent>& BuiltinIgnoredRemainingComponentClass : BuiltinIgnoredRemainingComponentClasses)
 	{
-		if (!Func(IgnoredComponentClass))
+		if (!Func(BuiltinIgnoredRemainingComponentClass))
 		{
 			return;
 		}
@@ -394,17 +533,18 @@ void UFastGeoWorldPartitionRuntimeCellTransformer::ForEachIgnoredExactComponentC
 {
 	Super::ForEachIgnoredExactComponentClass(Func);
 
-	for (const TSubclassOf<UActorComponent>& IgnoredComponentClass : IgnoredRemainingExactComponentClasses)
+	const UFastGeoTransformerSettings& EffectiveSettings = GetSettings();
+
+	for (const TSubclassOf<UActorComponent>& IgnoredRemainingExactComponentClass : EffectiveSettings.IgnoredRemainingExactComponentClasses)
 	{
-		if (!Func(IgnoredComponentClass))
+		if (!Func(IgnoredRemainingExactComponentClass))
 		{
 			return;
 		}
 	}
-
-	for (const TSubclassOf<UActorComponent>& IgnoredComponentClass : BuiltinIgnoredRemainingExactComponentClasses)
+	for (const TSubclassOf<UActorComponent>& BuiltinIgnoredRemainingExactComponentClass : BuiltinIgnoredRemainingExactComponentClasses)
 	{
-		if (!Func(IgnoredComponentClass))
+		if (!Func(BuiltinIgnoredRemainingExactComponentClass))
 		{
 			return;
 		}
@@ -427,6 +567,12 @@ TMap<AActor*, TArray<AActor*>> UFastGeoWorldPartitionRuntimeCellTransformer::Bui
 		}
 
 		if (CanAlwaysIgnoreActor(ReferencingActor))
+		{
+			continue;
+		}
+
+		// Editor-only actors won't exist at cook time, so their references should not prevent other actors from being transformed.
+		if (ReferencingActor->IsEditorOnly())
 		{
 			continue;
 		}
@@ -484,10 +630,39 @@ TMap<AActor*, TArray<AActor*>> UFastGeoWorldPartitionRuntimeCellTransformer::Bui
 	return ReferencedActors;
 }
 
-void UFastGeoWorldPartitionRuntimeCellTransformer::GatherTransformableActors(const TArray<AActor*>& InActors, const ULevel* InLevel, TMap<AActor*, FTransformableActor>& OutTransformableActors, FTransformationStats& OutStats)
+void UFastGeoWorldPartitionRuntimeCellTransformer::GatherTransformableActors(const TArray<AActor*>& InActors, const ULevel* InLevel, TArray<TPair<AActor*, FTransformableActor>>& OutTransformableActors, FTransformationStats& OutStats, TArray<FActorReport>* OutReports)
 {
-	// Get transformation result for each actor
-	// This will retrieve the transformable components, and whether the actor is fully transformable (ie. if the actor can be deleted)
+	struct FEvaluatedActor
+	{
+		bool bIsFullyTransformable = false;
+		FFastGeoTransformResult Result = EFastGeoTransform::Allow;
+		TOptional<FTransformableActor> TransformData;
+
+		bool IsTransformable() const { return TransformData.IsSet(); }
+		void RejectTransformation() { TransformData.Reset(); }
+	};
+
+	TMap<AActor*, FEvaluatedActor> EvaluatedActors;
+
+	// Evaluate an actor and cache the result. Returns the cached entry.
+	auto EvaluateActor = [this, &EvaluatedActors](AActor* InActor) -> FEvaluatedActor&
+	{
+		if (FEvaluatedActor* Cached = EvaluatedActors.Find(InActor))
+		{
+			return *Cached;
+		}
+		FEvaluatedActor& Entry = EvaluatedActors.Add(InActor);
+		TArray<UActorComponent*> TempComponents;
+		Entry.Result = CanTransformActor(InActor, Entry.bIsFullyTransformable, TempComponents);
+		if (Entry.Result.GetResult() != EFastGeoTransform::Allow)
+		{
+			Entry.bIsFullyTransformable = false;
+		}
+		return Entry;
+	};
+
+	// Evaluate input actors and collect transformation results
+	TMap<const AActor*, int32> ActorReportIndices;
 	for (int32 ActorIndex = 0; ActorIndex < InActors.Num(); ++ActorIndex)
 	{
 		AActor* Actor = InActors[ActorIndex];
@@ -496,60 +671,242 @@ void UFastGeoWorldPartitionRuntimeCellTransformer::GatherTransformableActors(con
 			OutStats.TotalActorCount++;
 			OutStats.TotalComponentCount += Actor->GetComponents().Num();
 
+			TArray<FComponentReport>* ComponentReports = nullptr;
+			if (OutReports)
+			{
+				ActorReportIndices.Add(Actor, OutReports->Num());
+				FActorReport& ActorReport = OutReports->AddDefaulted_GetRef();
+				ActorReport.Actor = Actor;
+				ComponentReports = &ActorReport.ComponentReports;
+			}
+
 			bool bIsActorFullyTransformable;
 			TArray<UActorComponent*> TransformableComponents;
-			FFastGeoTransformResult ActorTransformResult = CanTransformActor(Actor, bIsActorFullyTransformable, TransformableComponents);
-			if (ActorTransformResult.GetResult() == EFastGeoTransform::Allow)
+			FFastGeoTransformResult ActorTransformResult = CanTransformActor(Actor, bIsActorFullyTransformable, TransformableComponents, ComponentReports);
+
+			if (OutReports)
 			{
-				OutTransformableActors.FindOrAdd(Actor, { ActorIndex, bIsActorFullyTransformable, MoveTemp(TransformableComponents) });
+				FActorReport& ActorReport = (*OutReports)[ActorReportIndices[Actor]];
+				ActorReport.Result = ActorTransformResult.GetResult();
+				ActorReport.Reason = ActorTransformResult.GetReason();
+			}
+
+			FEvaluatedActor& EvaluatedActor = EvaluatedActors.Add(Actor);
+			EvaluatedActor.Result = MoveTemp(ActorTransformResult);
+
+			if (EvaluatedActor.Result.GetResult() == EFastGeoTransform::Allow)
+			{
+				EvaluatedActor.bIsFullyTransformable = bIsActorFullyTransformable;
+				// Sort components by pathname to ensure deterministic order
+				TransformableComponents.Sort([](const UActorComponent& A, const UActorComponent& B)
+				{
+					return A.GetPathName() < B.GetPathName();
+				});
+				EvaluatedActor.TransformData.Emplace(FTransformableActor{ ActorIndex, bIsActorFullyTransformable, MoveTemp(TransformableComponents) });
 			}
 		}
 	}
 
 	TMap<AActor*, TArray<AActor*>> ReferencedActors = BuildActorsReferencesMap(InLevel->Actors);
-	for (TMap<AActor*, FTransformableActor>::TIterator It = OutTransformableActors.CreateIterator(); It; ++It)
+
+	// Pre-evaluate all referencers so we don't mutate EvaluatedActors during iteration below
+	for (const TPair<AActor*, TArray<AActor*>>& RefPair : ReferencedActors)
 	{
-		const TPair<AActor*, FTransformableActor>& Entry = *It;
-		const AActor* Actor = Entry.Key;
+		for (AActor* Referencer : RefPair.Value)
+		{
+			EvaluateActor(Referencer);
+		}
+	}
+
+	for (TPair<AActor*, FEvaluatedActor>& Pair : EvaluatedActors)
+	{
+		AActor* Actor = Pair.Key;
+		FEvaluatedActor& EvaluatedActor = Pair.Value;
+
+		// Skip actors that were rejected, discarded, or only evaluated as referencers
+		if (!EvaluatedActor.IsTransformable())
+		{
+			continue;
+		}
 
 		// Exclude actors that have:
 		//  * Non FastGeo referencers
 		//  * FastGeo referencers that are going to be only partially transformed
 		if (const TArray<AActor*>* Referencers = ReferencedActors.Find(Actor))
 		{
-			const AActor* Referencer = nullptr;
-			const FTransformableActor* TransformableReferencer = nullptr;
-			bool bHasNonFastGeoReferencer = Algo::AnyOf(*Referencers, [&Referencer, &TransformableReferencer, OutTransformableActors](const AActor* InReferencer)
+			AActor* const* FailingReferencerPtr = Referencers->FindByPredicate([&EvaluatedActors](AActor* InReferencer)
 			{
-				Referencer = InReferencer;
-				TransformableReferencer = OutTransformableActors.Find(InReferencer);
-				return TransformableReferencer == nullptr || !TransformableReferencer->bIsActorFullyTransformable;
+				return !EvaluatedActors.FindChecked(InReferencer).bIsFullyTransformable;
 			});
 
-			// If one of the referencer is not fully transformed to FastGeo
-			if (bHasNonFastGeoReferencer)
+			if (FailingReferencerPtr)
 			{
-				if (TransformableReferencer)
+				AActor* FailingReferencer = *FailingReferencerPtr;
+				const FEvaluatedActor& ReferencerEval = EvaluatedActors.FindChecked(FailingReferencer);
+				const bool bReferencerIsTransformable = ReferencerEval.Result.GetResult() == EFastGeoTransform::Allow;
+				const FString& ReferencerReason = ReferencerEval.Result.GetReason();
+				FFastGeoTransformResult RejectResult(EFastGeoTransform::Reject, [Actor, FailingReferencer, bReferencerIsTransformable, &ReferencerReason]
 				{
-					FFastGeoTransformResult(EFastGeoTransform::Reject, [Actor, TransformableReferencer, &InActors] { return FString::Printf(TEXT("Actor '%s' is referenced by a non-fully transformed actor ('%s')"), *Actor->GetName(), *InActors[TransformableReferencer->ActorIndex]->GetName()); });
-				}
-				else
+					const TCHAR* ReferencerDesc = bReferencerIsTransformable ? TEXT("non-fully transformed") : TEXT("non-transformable");
+					return FString::Printf(TEXT("Actor '%s' is referenced by a %s actor ('%s'%s)"), *Actor->GetName(), ReferencerDesc, *FailingReferencer->GetName(), *(ReferencerReason.IsEmpty() ? FString() : FString::Printf(TEXT(": %s"), *ReferencerReason)));
+				});
+
+				if (OutReports)
 				{
-					FFastGeoTransformResult(EFastGeoTransform::Reject, [Actor, &Referencer] { return FString::Printf(TEXT("Actor '%s' is referenced by a non transformed actor ('%s')"), *Actor->GetName(), *Referencer->GetName()); });
+					FActorReport& Report = (*OutReports)[ActorReportIndices.FindChecked(Actor)];
+					Report.Result = RejectResult.GetResult();
+					Report.Reason = RejectResult.GetReason();
+					Report.ComponentReports.Empty();
 				}
 
-				It.RemoveCurrent();
+				EvaluatedActor.RejectTransformation();
 				continue;
 			}
 		}
 
-		OutStats.FullyTransformableActorCount += Entry.Value.bIsActorFullyTransformable ? 1 : 0;
-		OutStats.PartiallyTransformableActorCount += !Entry.Value.bIsActorFullyTransformable ? 1 : 0;
-		OutStats.TransformedComponentCount += Entry.Value.TransformableComponents.Num();
+		OutStats.FullyTransformableActorCount += EvaluatedActor.bIsFullyTransformable ? 1 : 0;
+		OutStats.PartiallyTransformableActorCount += !EvaluatedActor.bIsFullyTransformable ? 1 : 0;
+		OutStats.TransformedComponentCount += EvaluatedActor.TransformData->TransformableComponents.Num();
 	}
+
+	// Sort by pathname to ensure deterministic order
+	for (TPair<AActor*, FEvaluatedActor>& Pair : EvaluatedActors)
+	{
+		AActor* Actor = Pair.Key;
+		FEvaluatedActor& EvaluatedActor = Pair.Value;
+		if (EvaluatedActor.IsTransformable())
+		{
+			OutTransformableActors.Emplace(Actor, MoveTemp(EvaluatedActor.TransformData.GetValue()));
+		}
+	}
+	OutTransformableActors.Sort([](const TPair<AActor*, FTransformableActor>& A, const TPair<AActor*, FTransformableActor>& B)
+	{
+		return A.Key->GetPathName() < B.Key->GetPathName();
+	});
 }
 
-void UFastGeoWorldPartitionRuntimeCellTransformer::FTransformationStats::DumpStats(const TCHAR* InPrefixString)
+void UFastGeoWorldPartitionRuntimeCellTransformer::DumpDebugReport(const TCHAR* Title, const TArray<AActor*>& IgnoredActors, const TArray<FActorReport>& ActorReports, const FTransformationStats& Stats)
+{
+	const int32 TotalSelected = IgnoredActors.Num() + Stats.TotalActorCount;
+
+	UE_LOGF(LogFastGeoStreaming, Log, "%ls", FastGeo::LogSeparatorOuter);
+
+	if (IgnoredActors.Num() > 0 && Stats.TotalActorCount == 0)
+	{
+		UE_LOGF(LogFastGeoStreaming, Log, "%ls: %d actors (all always ignored)", Title, IgnoredActors.Num());
+	}
+	else if (IgnoredActors.Num() > 0)
+	{
+		UE_LOGF(LogFastGeoStreaming, Log, "%ls: %d actors (%d always ignored)", Title, TotalSelected, IgnoredActors.Num());
+	}
+	else
+	{
+		UE_LOGF(LogFastGeoStreaming, Log, "%ls: %d actors", Title, TotalSelected);
+	}
+
+	UE_LOGF(LogFastGeoStreaming, Log, "%ls", FastGeo::LogSeparator);
+
+	// Count entries per category
+	int32 NumRejected = 0;
+	int32 NumAllowed = 0;
+	for (const FActorReport& Report : ActorReports)
+	{
+		if (Report.Result == EFastGeoTransform::Allow)
+		{
+			NumAllowed++;
+		}
+		else
+		{
+			NumRejected++;
+		}
+	}
+
+	auto LogSectionHeader = [](const TCHAR* Title, int32 Count)
+	{
+		UE_LOGF(LogFastGeoStreaming, Log, "");
+		UE_LOGF(LogFastGeoStreaming, Log, "%ls", FastGeo::LogSeparator);
+		UE_LOGF(LogFastGeoStreaming, Log, "%ls (%d):", Title, Count);
+		UE_LOGF(LogFastGeoStreaming, Log, "%ls", FastGeo::LogSeparator);
+	};
+
+	// Ignored
+	if (IgnoredActors.Num() > 0)
+	{
+		LogSectionHeader(TEXT("Ignored"), IgnoredActors.Num());
+		for (const AActor* Actor : IgnoredActors)
+		{
+			UE_LOGF(LogFastGeoStreaming, Log, "    * '%ls' (%ls)", *Actor->GetActorNameOrLabel(), *Actor->GetClass()->GetName());
+		}
+	}
+
+	auto GetComponentResultPrefix = [](EFastGeoTransform Result) -> const TCHAR*
+	{
+		switch (Result)
+		{
+		case EFastGeoTransform::Allow:   return TEXT("Allow");
+		case EFastGeoTransform::Reject:  return TEXT("Reject");
+		case EFastGeoTransform::Discard: return TEXT("Discard");
+		default:                         return TEXT("Unknown");
+		}
+	};
+
+	auto LogComponentReports = [&GetComponentResultPrefix](const TArray<FComponentReport>& ComponentReports)
+	{
+		// Allowed components first, then rejected/discarded
+		for (const FComponentReport& Comp : ComponentReports)
+		{
+			UE_CLOGF(Comp.Result == EFastGeoTransform::Allow, LogFastGeoStreaming, Log, "        - Allow: '%ls'", *Comp.Component->GetName());
+		}
+		for (const FComponentReport& Comp : ComponentReports)
+		{
+			UE_CLOGF(Comp.Result != EFastGeoTransform::Allow, LogFastGeoStreaming, Log, "        - %ls: '%ls'%ls", GetComponentResultPrefix(Comp.Result), *Comp.Component->GetName(), *FString(Comp.Reason.IsEmpty() ? TEXT("") : *FString::Printf(TEXT(" - %s"), *Comp.Reason)));
+		}
+	};
+
+	// Rejected/Discarded
+	if (NumRejected > 0)
+	{
+		LogSectionHeader(TEXT("Rejected"), NumRejected);
+		for (const FActorReport& Report : ActorReports)
+		{
+			if (Report.Result != EFastGeoTransform::Allow)
+			{
+				UE_LOGF(LogFastGeoStreaming, Log, "    * '%ls' - %ls", *Report.Actor->GetActorNameOrLabel(), *Report.Reason);
+				if (!Report.ComponentReports.IsEmpty())
+				{
+					LogComponentReports(Report.ComponentReports);
+				}
+			}
+		}
+	}
+
+	// Allowed
+	if (NumAllowed > 0)
+	{
+		LogSectionHeader(TEXT("Allowed"), NumAllowed);
+		for (const FActorReport& Report : ActorReports)
+		{
+			if (Report.Result == EFastGeoTransform::Allow)
+			{
+				UE_LOGF(LogFastGeoStreaming, Log, "    * '%ls' (%d components)", *Report.Actor->GetActorNameOrLabel(), Report.ComponentReports.Num());
+				LogComponentReports(Report.ComponentReports);
+			}
+		}
+	}
+
+	UE_LOGF(LogFastGeoStreaming, Log, "%ls", FastGeo::LogSeparator);
+
+	Stats.DumpStats(TEXT("  -"));
+
+	if (!FPhysScene::SupportsAsyncPhysicsStateCreation() || !FPhysScene::SupportsAsyncPhysicsStateDestruction())
+	{
+		UE_LOGF(LogFastGeoStreaming, Warning, "  - NOTE: FastGeoStreaming requires 'p.Chaos.EnableAsyncInitBody' to be enabled.");
+	}
+
+	UE_LOGF(LogFastGeoStreaming, Log, "%ls", FastGeo::LogSeparatorOuter);
+}
+
+void UFastGeoWorldPartitionRuntimeCellTransformer::FTransformationStats::DumpStats(const TCHAR* InPrefixString) const
 {
 	if (TotalActorCount)
 	{
@@ -559,80 +916,19 @@ void UFastGeoWorldPartitionRuntimeCellTransformer::FTransformationStats::DumpSta
 		const int32 NonTransformableActorCount = FMath::Max(0, TotalActorCount - FullyTransformableActorCount - PartiallyTransformableActorCount);
 		const float NonTransformableActorPercentage = NonTransformableActorCount > 0 ? (100.f * NonTransformableActorCount) / TotalActorCount : 0.f;
 
-		UE_CLOG(FullyTransformableActorCount, LogFastGeoStreaming, Log, TEXT("%s Transformable Actors (Full)    = %d (%3.1f%%)"), InPrefixString, FullyTransformableActorCount, FullyTransformedActorPercentage);
-		UE_CLOG(PartiallyTransformableActorCount, LogFastGeoStreaming, Log, TEXT("%s Transformable Actors (Partial) = %d (%3.1f%%)"), InPrefixString, PartiallyTransformableActorCount, PartiallyTransformedActorPercentage);
-		UE_CLOG(TransformedComponentCount, LogFastGeoStreaming, Log, TEXT("%s Transformable Components       = %d (%3.1f%%)"), InPrefixString, TransformedComponentCount, TransformedComponentPercentage);
-		UE_CLOG(NonTransformableActorCount, LogFastGeoStreaming, Log, TEXT("%s Non-Transformable Actors       = %d (%3.1f%%)"), InPrefixString, NonTransformableActorCount, NonTransformableActorPercentage);
+		UE_CLOGF(FullyTransformableActorCount, LogFastGeoStreaming, Log, "%ls Transformable Actors (Full)    = %d (%3.1f%%)", InPrefixString, FullyTransformableActorCount, FullyTransformedActorPercentage);
+		UE_CLOGF(PartiallyTransformableActorCount, LogFastGeoStreaming, Log, "%ls Transformable Actors (Partial) = %d (%3.1f%%)", InPrefixString, PartiallyTransformableActorCount, PartiallyTransformedActorPercentage);
+		UE_CLOGF(TransformedComponentCount, LogFastGeoStreaming, Log, "%ls Transformable Components       = %d (%3.1f%%)", InPrefixString, TransformedComponentCount, TransformedComponentPercentage);
+		UE_CLOGF(NonTransformableActorCount, LogFastGeoStreaming, Log, "%ls Non-Transformable Actors       = %d (%3.1f%%)", InPrefixString, NonTransformableActorCount, NonTransformableActorPercentage);
 	}
-}
-
-bool UFastGeoWorldPartitionRuntimeCellTransformer::IsBlueprintActorWithLogic(AActor* InActor) const
-{
-	const FName FN_UserConstructionScript(TEXT("UserConstructionScript"));
-
-	UBlueprint* Blueprint = UBlueprint::GetBlueprintFromClass(InActor->GetClass());
-	if (!Blueprint || !Blueprint->GeneratedClass)
-	{
-		return false;
-	}
-
-	check(Blueprint->ParentClass && Blueprint->ParentClass->IsChildOf(AActor::StaticClass()));
-
-	UBlueprintGeneratedClass* BPClass = Cast<UBlueprintGeneratedClass>(Blueprint->GeneratedClass);
-	if (!BPClass)
-	{
-		return false;
-	}
-
-	if (Blueprint->DelegateSignatureGraphs.Num() > 0)
-	{
-		return true;
-	}
-
-	if (Blueprint->ImplementedInterfaces.Num() > 0)
-	{
-		return true;
-	}
-
-	// Check if no extra functions, other than the user construction script (only AActor and subclasses of AActor have)
-	if (Blueprint->FunctionGraphs.Num() > 1)
-	{
-		return true;
-	}
-
-	check(Blueprint->FunctionGraphs.Num() == 0 || Blueprint->FunctionGraphs[0]->GetFName() == FN_UserConstructionScript);
-
-	// Check if the generated class has overridden any functions dynamically
-	for (TFieldIterator<UFunction> It(BPClass, EFieldIteratorFlags::IncludeSuper); It; ++It)
-	{
-		UFunction* Function = *It;
-
-		// Ignore functions from native C++ classes (i.e., inherited but not overridden in BP)
-		if (Function->GetOwnerClass() == BPClass && Function->GetFName() != FN_UserConstructionScript)
-		{
-			return true; // Found an overridden function
-		}
-	}
-
-	// If there is an enabled node in the event graph, the Blueprint is not data only
-	for (UEdGraph* EventGraph : Blueprint->UbergraphPages)
-	{
-		for (UEdGraphNode* GraphNode : EventGraph->Nodes)
-		{
-			if (GraphNode && (GraphNode->GetDesiredEnabledState() != ENodeEnabledState::Disabled))
-			{
-				return true;
-			}
-		}
-	}
-
-	return false;
 }
 
 FFastGeoTransformResult UFastGeoWorldPartitionRuntimeCellTransformer::IsAllowedActorClass(AActor* InActor) const
 {
+	const UFastGeoTransformerSettings& EffectiveSettings = GetSettings();
 	UClass* ActorClass = InActor->GetClass();
-	for (TSubclassOf<AActor> DisallowedActorClass : DisallowedActorClasses)
+
+	for (TSubclassOf<AActor> DisallowedActorClass : EffectiveSettings.DisallowedActorClasses)
 	{
 		if (ActorClass->IsChildOf(DisallowedActorClass))
 		{
@@ -648,15 +944,15 @@ FFastGeoTransformResult UFastGeoWorldPartitionRuntimeCellTransformer::IsAllowedA
 		}
 	}
 
-	for (TSubclassOf<AActor> DisallowedActorClass : DisallowedExactActorClasses)
+	for (TSubclassOf<AActor> DisallowedExactActorClass : EffectiveSettings.DisallowedExactActorClasses)
 	{
-		if (ActorClass == DisallowedActorClass)
+		if (ActorClass == DisallowedExactActorClass)
 		{
-			return { EFastGeoTransform::Reject, [InActor, DisallowedActorClass] { return FString::Printf(TEXT("Actor %s class is a disallowed exact class (%s)"), *InActor->GetName(), *DisallowedActorClass->GetName()); } };
+			return { EFastGeoTransform::Reject, [InActor, DisallowedExactActorClass] { return FString::Printf(TEXT("Actor %s class is a disallowed exact class (%s)"), *InActor->GetName(), *DisallowedExactActorClass->GetName()); } };
 		}
 	}
 
-	for (TSubclassOf<AActor> AllowedActorClass : AllowedActorClasses)
+	for (TSubclassOf<AActor> AllowedActorClass : EffectiveSettings.AllowedActorClasses)
 	{
 		if (ActorClass->IsChildOf(AllowedActorClass))
 		{
@@ -664,17 +960,17 @@ FFastGeoTransformResult UFastGeoWorldPartitionRuntimeCellTransformer::IsAllowedA
 		}
 	}
 
-	for (TSubclassOf<AActor> AllowedActorClass : BuiltinAllowedActorClasses)
+	for (TSubclassOf<AActor> BuiltinAllowedActorClass : BuiltinAllowedActorClasses)
 	{
-		if (ActorClass->IsChildOf(AllowedActorClass))
+		if (ActorClass->IsChildOf(BuiltinAllowedActorClass))
 		{
 			return EFastGeoTransform::Allow;
 		}
 	}
 
-	for (TSubclassOf<AActor> AllowedActorClass : AllowedExactActorClasses)
+	for (TSubclassOf<AActor> AllowedExactActorClass : EffectiveSettings.AllowedExactActorClasses)
 	{
-		if (ActorClass->IsChildOf(AllowedActorClass))
+		if (ActorClass == AllowedExactActorClass)
 		{
 			return EFastGeoTransform::Allow;
 		}
@@ -689,7 +985,36 @@ FFastGeoTransformResult UFastGeoWorldPartitionRuntimeCellTransformer::IsAllowedA
 	return { EFastGeoTransform::Reject, [InActor, ActorClass] { return FString::Printf(TEXT("Actor %s class is an unsupported class (%s)"), *InActor->GetName(), *ActorClass->GetName()); } };
 }
 
-FFastGeoTransformResult UFastGeoWorldPartitionRuntimeCellTransformer::CanTransformActor(AActor* InActor, bool& bOutIsActorFullyTransformable, TArray<UActorComponent*>& OutTransformableComponents) const
+bool UFastGeoWorldPartitionRuntimeCellTransformer::IsComponentMobilitySupported(USceneComponent* InComponent, FString& OutReason) const
+{
+	bool bIsSupported = false;
+	check(InComponent);
+
+	const EComponentMobility::Type Mobility = InComponent->GetMobility();
+	if (InComponent->IsA<UDecalComponent>())
+	{
+		// Allow all Mobility values for DecalComponent, as its mobility is Movable
+		bIsSupported = true;
+	}
+	else if (InComponent->IsA<UPointLightComponent>() || InComponent->IsA<URectLightComponent>() || InComponent->IsA<USpotLightComponent>())
+	{
+		// Allow Stationary support LightComponents as Light Function Materials requires at least Stationary
+		bIsSupported = (Mobility != EComponentMobility::Movable);
+	}
+	else
+	{
+		bIsSupported = (Mobility == EComponentMobility::Static);
+	}
+
+	if (!bIsSupported)
+	{
+		OutReason = FString::Printf(TEXT("(%s) has unsupported Mobility: %s"), *InComponent->GetClass()->GetName(), *StaticEnum<EComponentMobility::Type>()->GetNameStringByValue((int64)Mobility));
+	}
+
+	return bIsSupported;
+}
+
+FFastGeoTransformResult UFastGeoWorldPartitionRuntimeCellTransformer::CanTransformActor(AActor* InActor, bool& bOutIsActorFullyTransformable, TArray<UActorComponent*>& OutTransformableComponents, TArray<FComponentReport>* OutComponentReports) const
 {
 	bOutIsActorFullyTransformable = false;
 
@@ -699,18 +1024,46 @@ FFastGeoTransformResult UFastGeoWorldPartitionRuntimeCellTransformer::CanTransfo
 		return AllowedActorClassResult;
 	}
 
+	// Reject actors containing disallowed component classes
+	{
+		const UFastGeoTransformerSettings& EffectiveSettings = GetSettings();
+		TArray<UActorComponent*> ActorComponents;
+		InActor->GetComponents(ActorComponents);
+
+		for (const UActorComponent* ActorComponent : ActorComponents)
+		{
+			const UClass* ComponentClass = ActorComponent->GetClass();
+
+			for (TSubclassOf<UActorComponent> DisallowedComponentClass : EffectiveSettings.DisallowedActorsContainingComponentClasses)
+			{
+				if (ComponentClass->IsChildOf(DisallowedComponentClass))
+				{
+					return { EFastGeoTransform::Reject, [InActor, ActorComponent, DisallowedComponentClass] { return FString::Printf(TEXT("Actor %s contains a component %s of disallowed class (%s)"), *InActor->GetName(), *FastGeo::GetComponentShortName(ActorComponent), *DisallowedComponentClass->GetName()); } };
+				}
+			}
+
+			for (TSubclassOf<UActorComponent> DisallowedExactComponentClass : EffectiveSettings.DisallowedActorsContainingExactComponentClasses)
+			{
+				if (ComponentClass == DisallowedExactComponentClass)
+				{
+					return { EFastGeoTransform::Reject, [InActor, ActorComponent, DisallowedExactComponentClass] { return FString::Printf(TEXT("Actor %s contains a component %s of disallowed exact class (%s)"), *InActor->GetName(), *FastGeo::GetComponentShortName(ActorComponent), *DisallowedExactComponentClass->GetName()); } };
+				}
+			}
+		}
+	}
+
 	FString Reason;
-	
+
 	if (InActor->ActorHasTag(NAME_CellTransformerIgnoreActor))
 	{
 		return { EFastGeoTransform::Reject, [InActor] { return FString::Printf(TEXT("Actor %s is tagged '%s'"), *InActor->GetName(), *NAME_CellTransformerIgnoreActor.ToString()); } };
 	}
-	
+
 	if (InActor->ActorHasTag(FastGeo::NAME_NoFastGeo))
 	{
 		return { EFastGeoTransform::Reject, [InActor] { return FString::Printf(TEXT("Actor %s is tagged '%s'"), *InActor->GetName(), *FastGeo::NAME_NoFastGeo.ToString()); } };
 	}
-	
+
 	if (!IsActorTransformable(InActor, Reason))
 	{
 		return { EFastGeoTransform::Reject, [InActor, Reason] { return FString::Printf(TEXT("Actor %s [%s]"), *InActor->GetName(), *Reason); } };
@@ -735,9 +1088,15 @@ FFastGeoTransformResult UFastGeoWorldPartitionRuntimeCellTransformer::CanTransfo
 		return { EFastGeoTransform::Reject, [InActor] { return FString::Printf(TEXT("Actor %s is replicated"), *InActor->GetName()); } };
 	}
 
-	if (!InActor->IsRootComponentStatic())
+	if (!InActor->GetRootComponent())
 	{
-		return { EFastGeoTransform::Reject, [InActor] { return FString::Printf(TEXT("Actor %s RootComponent Mobility is not Static"), *InActor->GetName()); } };
+		return { EFastGeoTransform::Reject, [InActor] { return FString::Printf(TEXT("Actor %s RootComponent is invalid"), *InActor->GetName()); } };
+	}
+
+	Reason.Reset();
+	if (!IsComponentMobilitySupported(InActor->GetRootComponent(), Reason))
+	{
+		return { EFastGeoTransform::Reject, [InActor, Reason] { return FString::Printf(TEXT("Actor %s RootComponent %s"), *InActor->GetName(), *Reason); } };
 	}
 
 	if (InActor->IsEditorOnly())
@@ -762,10 +1121,14 @@ FFastGeoTransformResult UFastGeoWorldPartitionRuntimeCellTransformer::CanTransfo
 
 	// Gather transformable components
 	TArray<UActorComponent*> TransformResults[EnumToIndex(EFastGeoTransform::MAX)];
-	InActor->ForEachComponent<UActorComponent>(false, [this, &TransformResults](UActorComponent* Component)
+	InActor->ForEachComponent<UActorComponent>(false, [this, &TransformResults, OutComponentReports](UActorComponent* Component)
 	{
 		FFastGeoTransformResult TransformComponentResult = CanTransformComponent(Component);
 		TransformResults[TransformComponentResult.GetResultIndex()].Add(Component);
+		if (OutComponentReports)
+		{
+			OutComponentReports->Add({ Component, TransformComponentResult.GetResult(), TransformComponentResult.GetReason() });
+		}
 	});
 
 	if (TransformResults[EnumToIndex(EFastGeoTransform::Allow)].IsEmpty())
@@ -776,19 +1139,70 @@ FFastGeoTransformResult UFastGeoWorldPartitionRuntimeCellTransformer::CanTransfo
 	// If actor contains only discardable or transformable components, we can actually get rid of it
 	bOutIsActorFullyTransformable = TransformResults[EnumToIndex(EFastGeoTransform::Reject)].IsEmpty();
 
+	// Reject partial transformation when transformable components are default subobjects.
+	// When an actor is only partially transformed, it persists in the cooked build. The actor's
+	// constructor will recreate any default subobject components that were removed during
+	// transformation, producing phantom geometry with default properties
+	// (e.g. a DecalComponent with no material assigned).
+	if (!bOutIsActorFullyTransformable)
+	{
+		for (UActorComponent* Component : TransformResults[EnumToIndex(EFastGeoTransform::Allow)])
+		{
+			if (Component->HasAnyFlags(RF_DefaultSubObject))
+			{
+				return { EFastGeoTransform::Reject, [InActor, Component] { return FString::Printf(TEXT("Actor %s cannot be partially transformed: component %s is a default subobject that would be recreated by the constructor at load time"), *InActor->GetName(), *FastGeo::GetComponentShortName(Component)); } };
+			}
+		}
+	}
+
+	// Reject transformation when a decal has bDestroyOwnerAfterFade and there are
+	// other non-discardable components. FastGeo has no concept of source actor grouping
+	// and cannot cascade destruction to sibling components when the decal fade completes.
+	// Also check rejected decals: if the original actor self-destructs after fade,
+	// any FastGeo components from the same actor would be orphaned.
+	{
+		const int32 NonDiscardableCount = TransformResults[EnumToIndex(EFastGeoTransform::Allow)].Num() + TransformResults[EnumToIndex(EFastGeoTransform::Reject)].Num();
+		if (NonDiscardableCount > 1)
+		{
+			auto HasDestroyAfterFadeDecal = [](const TArray<UActorComponent*>& Components, UActorComponent*& OutComponent)
+			{
+				for (UActorComponent* Component : Components)
+				{
+					if (UDecalComponent* DecalComp = Cast<UDecalComponent>(Component))
+					{
+						if (DecalComp->bDestroyOwnerAfterFade && (DecalComp->GetFadeDuration() > 0.0f || DecalComp->GetFadeStartDelay() > 0.0f))
+						{
+							OutComponent = Component;
+							return true;
+						}
+					}
+				}
+				return false;
+			};
+
+			UActorComponent* FadingDecal = nullptr;
+			if (HasDestroyAfterFadeDecal(TransformResults[EnumToIndex(EFastGeoTransform::Allow)], FadingDecal) || HasDestroyAfterFadeDecal(TransformResults[EnumToIndex(EFastGeoTransform::Reject)], FadingDecal))
+			{
+				return { EFastGeoTransform::Reject, [InActor, FadingDecal] { return FString::Printf(TEXT("Actor %s has component %s with bDestroyOwnerAfterFade which cannot cascade destruction to sibling components"), *InActor->GetName(), *FastGeo::GetComponentShortName(FadingDecal)); } };
+			}
+		}
+	}
+
+	// BP actors can't be partially transformed (rerun CS will be called in PIE when registering
+	// the component and also called when registering components during cook/save of the level).
+	if (UBlueprint::GetBlueprintFromClass(InActor->GetClass()) && !bOutIsActorFullyTransformable)
+	{
+		return { EFastGeoTransform::Reject, [InActor] { return FString::Printf(TEXT("Blueprint actor %s has non-transformable components"), *InActor->GetName()); } };
+	}
+
 	Reason.Reset();
 	if (!IsFullyTransformedActorDeletable(InActor, Reason))
 	{
 		bOutIsActorFullyTransformable = false;
-		UE_CLOG(FFastGeoTransformResult::ShouldReport, LogFastGeoStreaming, Log, TEXT("  * Can't delete fully transformed actor %s [%s]"), *InActor->GetName(), *Reason);
-	}
-
-	// Can't convert partially a BP actors
-	// Rerun CS will be called in PIE when registering the component and
-	// also called when registering components during cook/save of the level.
-	if (UBlueprint::GetBlueprintFromClass(InActor->GetClass()) && !bOutIsActorFullyTransformable)
-	{
-		return { EFastGeoTransform::Reject, [InActor] { return FString::Printf(TEXT("Actor %s is a Blueprint and can't be fully transformed."), *InActor->GetName()); } };
+		if (UBlueprint::GetBlueprintFromClass(InActor->GetClass()))
+		{
+			return { EFastGeoTransform::Reject, [InActor, Reason] { return FString::Printf(TEXT("Blueprint actor %s can't be deleted [%s]"), *InActor->GetName(), *Reason); } };
+		}
 	}
 
 	OutTransformableComponents = MoveTemp(TransformResults[EnumToIndex(EFastGeoTransform::Allow)]);
@@ -797,6 +1211,8 @@ FFastGeoTransformResult UFastGeoWorldPartitionRuntimeCellTransformer::CanTransfo
 
 FFastGeoTransformResult UFastGeoWorldPartitionRuntimeCellTransformer::IsAllowedComponentClass(UActorComponent* InComponent) const
 {
+	const UFastGeoTransformerSettings& EffectiveSettings = GetSettings();
+
 	FFastGeoElementType FastGeoComponentType = FastGeo::GetFastGeoComponentType(InComponent->GetClass());
 	if (!FastGeoComponentType.IsValid())
 	{
@@ -804,31 +1220,31 @@ FFastGeoTransformResult UFastGeoWorldPartitionRuntimeCellTransformer::IsAllowedC
 	}
 
 	UClass* ComponentClass = InComponent->GetClass();
-	for (TSubclassOf<UActorComponent> DisallowedComponentClass : DisallowedComponentClasses)
+	for (TSubclassOf<UActorComponent> DisallowedComponentClass : EffectiveSettings.DisallowedComponentClasses)
 	{
 		if (ComponentClass->IsChildOf(DisallowedComponentClass))
 		{
 			return { EFastGeoTransform::Reject, [InComponent, DisallowedComponentClass] { return FString::Printf(TEXT("Component %s class is child of a disallowed class (%s)"), *FastGeo::GetComponentShortName(InComponent), *DisallowedComponentClass->GetName()); } };
 		}
 	}
-
-	for (TSubclassOf<UActorComponent> DisallowedComponentClass : BuiltinDisallowedComponentClasses)
+	
+	for (TSubclassOf<UActorComponent> BuiltinDisallowedComponentClass : BuiltinDisallowedComponentClasses)
 	{
-		if (ComponentClass->IsChildOf(DisallowedComponentClass))
+		if (ComponentClass->IsChildOf(BuiltinDisallowedComponentClass))
 		{
-			return { EFastGeoTransform::Reject, [InComponent, DisallowedComponentClass] { return FString::Printf(TEXT("Component %s class is child of a built-in disallowed class (%s)"), *FastGeo::GetComponentShortName(InComponent), *DisallowedComponentClass->GetName()); } };
+			return { EFastGeoTransform::Reject, [InComponent, BuiltinDisallowedComponentClass] { return FString::Printf(TEXT("Component %s class is child of a built-in disallowed class (%s)"), *FastGeo::GetComponentShortName(InComponent), *BuiltinDisallowedComponentClass->GetName()); } };
 		}
 	}
 
-	for (TSubclassOf<UActorComponent> DisallowedComponentClass : DisallowedExactComponentClasses)
+	for (TSubclassOf<UActorComponent> DisallowedExactComponentClass : EffectiveSettings.DisallowedExactComponentClasses)
 	{
-		if (ComponentClass == DisallowedComponentClass)
+		if (ComponentClass == DisallowedExactComponentClass)
 		{
-			return { EFastGeoTransform::Reject, [InComponent, DisallowedComponentClass] { return FString::Printf(TEXT("Component %s class is a disallowed exact class (%s)"), *FastGeo::GetComponentShortName(InComponent), *DisallowedComponentClass->GetName()); } };
+			return { EFastGeoTransform::Reject, [InComponent, DisallowedExactComponentClass] { return FString::Printf(TEXT("Component %s class is a disallowed exact class (%s)"), *FastGeo::GetComponentShortName(InComponent), *DisallowedExactComponentClass->GetName()); } };
 		}
 	}
 
-	for (TSubclassOf<UActorComponent> AllowedComponentClass : AllowedComponentClasses)
+	for (TSubclassOf<UActorComponent> AllowedComponentClass : EffectiveSettings.AllowedComponentClasses)
 	{
 		if (ComponentClass->IsChildOf(AllowedComponentClass))
 		{
@@ -836,17 +1252,17 @@ FFastGeoTransformResult UFastGeoWorldPartitionRuntimeCellTransformer::IsAllowedC
 		}
 	}
 
-	for (TSubclassOf<UActorComponent> AllowedComponentClass : BuiltinAllowedComponentClasses)
+	for (TSubclassOf<UActorComponent> BuiltinAllowedComponentClass : BuiltinAllowedComponentClasses)
 	{
-		if (ComponentClass->IsChildOf(AllowedComponentClass))
+		if (ComponentClass->IsChildOf(BuiltinAllowedComponentClass))
 		{
 			return EFastGeoTransform::Allow;
 		}
 	}
-
-	for (TSubclassOf<UActorComponent> AllowedComponentClass : AllowedExactComponentClasses)
+	
+	for (TSubclassOf<UActorComponent> AllowedExactComponentClass : EffectiveSettings.AllowedExactComponentClasses)
 	{
-		if (ComponentClass == AllowedComponentClass)
+		if (ComponentClass == AllowedExactComponentClass)
 		{
 			return EFastGeoTransform::Allow;
 		}
@@ -857,45 +1273,54 @@ FFastGeoTransformResult UFastGeoWorldPartitionRuntimeCellTransformer::IsAllowedC
 
 FFastGeoTransformResult UFastGeoWorldPartitionRuntimeCellTransformer::CanTransformComponent(UActorComponent* InComponent) const
 {
-	UPrimitiveComponent* PrimitiveComponent = Cast<UPrimitiveComponent>(InComponent);
-	if (!PrimitiveComponent)
+	if (InComponent->IsEditorOnly())
 	{
-		if (CanIgnoreComponent(InComponent))
-		{
-			return { EFastGeoTransform::Discard };
-		}
-		return { EFastGeoTransform::Reject, [InComponent] { return FString::Printf(TEXT("Component %s class %s is not allowed"), *FastGeo::GetComponentShortName(InComponent), *InComponent->GetClass()->GetName()); } }; //-V522
+		return { EFastGeoTransform::Discard, [InComponent] { return FString::Printf(TEXT("Component %s is editor-only"), *FastGeo::GetComponentShortName(InComponent)); } };
 	}
 
-	FFastGeoTransformResult AllowedComponentClassResult = IsAllowedComponentClass(InComponent);
+	if (CanIgnoreComponent(InComponent))
+	{
+		return { EFastGeoTransform::Discard, [InComponent] { return FString::Printf(TEXT("Component %s class is ignored (%s)"), *FastGeo::GetComponentShortName(InComponent), *InComponent->GetClass()->GetName()); } };
+	}
+
+	USceneComponent* SceneComponent = Cast<USceneComponent>(InComponent);
+	if (!SceneComponent)
+	{
+		return { EFastGeoTransform::Reject, [InComponent] { return FString::Printf(TEXT("Component %s class is not allowed (%s)"), *FastGeo::GetComponentShortName(InComponent), *InComponent->GetClass()->GetName()); } }; //-V522
+	}
+
+	const FFastGeoTransformResult AllowedComponentClassResult = IsAllowedComponentClass(InComponent);
 	if (AllowedComponentClassResult.GetResult() != EFastGeoTransform::Allow)
 	{
 		return AllowedComponentClassResult;
 	}
 
 	FString Reason;
-	if (!IsComponentTransformable(PrimitiveComponent, Reason))
+	if (!IsComponentTransformable(SceneComponent, Reason))
 	{
-		return { EFastGeoTransform::Reject, [PrimitiveComponent, Reason] { return FString::Printf(TEXT("Component %s [%s]"), *FastGeo::GetComponentShortName(PrimitiveComponent), *Reason); } };
+		return { EFastGeoTransform::Reject, [SceneComponent, Reason] { return FString::Printf(TEXT("Component %s [%s]"), *FastGeo::GetComponentShortName(SceneComponent), *Reason); } };
 	}
 
-	if (PrimitiveComponent->IsEditorOnly())
+	Reason.Reset();
+	if (!IsComponentMobilitySupported(SceneComponent, Reason))
 	{
-		return { EFastGeoTransform::Discard, [PrimitiveComponent] { return FString::Printf(TEXT("Component %s is editor-only"), *FastGeo::GetComponentShortName(PrimitiveComponent)); } };
+		return { EFastGeoTransform::Reject, [SceneComponent, Reason] { return FString::Printf(TEXT("Component %s %s"), *FastGeo::GetComponentShortName(SceneComponent), *Reason); } };
 	}
 
-	if (PrimitiveComponent->GetLODParentPrimitive())
+	UPrimitiveComponent* PrimitiveComponent = Cast<UPrimitiveComponent>(InComponent);
+	if (PrimitiveComponent && PrimitiveComponent->GetLODParentPrimitive())
 	{
 		return { EFastGeoTransform::Reject, [PrimitiveComponent] { return FString::Printf(TEXT("Component %s has a valid LOD Parent Primitive"), *FastGeo::GetComponentShortName(PrimitiveComponent)); } };
 	}
 
-	if (PrimitiveComponent->Mobility != EComponentMobility::Static)
+	if (PrimitiveComponent && PrimitiveComponent->BodyInstance.bNotifyRigidBodyCollision)
 	{
-		return { EFastGeoTransform::Reject, [PrimitiveComponent] { return FString::Printf(TEXT("Component %s Mobility is not Static"), *FastGeo::GetComponentShortName(PrimitiveComponent)); } };
+		return { EFastGeoTransform::Reject, [PrimitiveComponent] { return FString::Printf(TEXT("Component %s has the 'Simulation Generates Hit Events' flag set"), *FastGeo::GetComponentShortName(PrimitiveComponent)); }};
 	}
 
-	bool bIsComponentVisible = PrimitiveComponent->IsVisible() && !PrimitiveComponent->GetOwner()->IsHidden();
-	bool bShouldAddToRenderScene = bIsComponentVisible || PrimitiveComponent->bCastHiddenShadow || PrimitiveComponent->bAffectIndirectLightingWhileHidden || PrimitiveComponent->bRayTracingFarField;
+	bool bIsSceneComponentVisible = SceneComponent->IsVisible() && !SceneComponent->GetOwner()->IsHidden();
+	bool bIsPrimitiveVisible = PrimitiveComponent && (PrimitiveComponent->bCastHiddenShadow || PrimitiveComponent->bAffectIndirectLightingWhileHidden || PrimitiveComponent->bRayTracingFarField);
+	bool bShouldAddToRenderScene = bIsSceneComponentVisible || bIsPrimitiveVisible;
 
 	if (UStaticMeshComponent* StaticMeshComponent = Cast<UStaticMeshComponent>(PrimitiveComponent))
 	{
@@ -967,35 +1392,50 @@ FFastGeoTransformResult UFastGeoWorldPartitionRuntimeCellTransformer::CanTransfo
 
 	if (UInstancedSkinnedMeshComponent* InstancedSkinnedMeshComponent = Cast<UInstancedSkinnedMeshComponent>(PrimitiveComponent))
 	{
-		const UTransformProviderData* TransformProvider = InstancedSkinnedMeshComponent->GetTransformProvider();
-		if (TransformProvider != nullptr && TransformProvider->IsEnabled())
-		{
-			return { EFastGeoTransform::Reject, [PrimitiveComponent] { return FString::Printf(TEXT("Instanced skinned mesh component %s is animated"), *FastGeo::GetComponentShortName(PrimitiveComponent)); } };
-		}
+		// FastGeo accepts static-pose ISKMCs and ISKMCs driven by a GPU-only TransformProvider
+		// (UTransformProviderData::IsGpuOnly() == true). CPU-driven providers are rejected because
+		// the cell transformer drops the owning component's game-thread tick.
+		//
+		// Note: ISKMC is structurally GPU-driven - FInstancedSkinnedMeshSceneProxyDesc::CreateMeshObject
+		// only returns Nanite/Static/GPUSkin mesh objects, never CPU skin. The platform-specific dispatch
+		// between Nanite and GPU-skin happens at runtime, so we deliberately don't gate on Nanite here.
 
 		if (InstancedSkinnedMeshComponent->GetInstanceCount() == 0)
 		{
 			return { EFastGeoTransform::Discard, [PrimitiveComponent] { return FString::Printf(TEXT("Instanced skinned mesh component %s has no instances"), *FastGeo::GetComponentShortName(PrimitiveComponent)); } };
 		}
+
+		const UTransformProviderData* TransformProvider = InstancedSkinnedMeshComponent->GetTransformProvider();
+		if (TransformProvider && TransformProvider->IsEnabled() && !TransformProvider->IsGpuOnly())
+		{
+			return { EFastGeoTransform::Reject, [PrimitiveComponent] { return FString::Printf(TEXT("Instanced skinned mesh component %s uses a CPU-driven TransformProvider (only GPU-only providers are supported by FastGeo)"), *FastGeo::GetComponentShortName(PrimitiveComponent)); } };
+		}
 	}
 
-	const bool bIsCollisionEnabled = FastGeo::IsCollisionEnabled(PrimitiveComponent);
-
-	// If collision is enabled, only allow if async physics state creation and destruction are supported 
-	if (bIsCollisionEnabled && (!PrimitiveComponent->AllowsAsyncPhysicsStateCreation() || !PrimitiveComponent->AllowsAsyncPhysicsStateDestruction()))
+	if (PrimitiveComponent)
 	{
-		return { EFastGeoTransform::Reject, [PrimitiveComponent] { return FString::Printf(TEXT("Component %s has collision enabled but doesn't allow asynchronous physics state creation/destruction"), *FastGeo::GetComponentShortName(PrimitiveComponent)); } };
+		const bool bIsCollisionEnabled = FastGeo::IsCollisionEnabled(PrimitiveComponent);
+
+		// If collision is enabled, only allow if async physics state creation and destruction are supported 
+		if (bIsCollisionEnabled && (!PrimitiveComponent->AllowsAsyncPhysicsStateCreation() || !PrimitiveComponent->AllowsAsyncPhysicsStateDestruction()))
+		{
+			return { EFastGeoTransform::Reject, [PrimitiveComponent] { return FString::Printf(TEXT("Component %s has collision enabled but doesn't allow asynchronous physics state creation/destruction"), *FastGeo::GetComponentShortName(PrimitiveComponent)); } };
+		}
+
+		// Disallow transform if collision is disabled and component doesn't need to be added to the render scene
+		if (!bIsCollisionEnabled && !bShouldAddToRenderScene)
+		{
+			return { EFastGeoTransform::Discard, [PrimitiveComponent] { return FString::Printf(TEXT("Component %s has no collision and is not visible"), *FastGeo::GetComponentShortName(PrimitiveComponent)); } };
+		}
 	}
-
-	// Disallow transform if collision is disabled and component doesn't need to be added to the render scene
-	if (!bIsCollisionEnabled && !bShouldAddToRenderScene)
+	else if (!bIsSceneComponentVisible)
 	{
-		return { EFastGeoTransform::Discard, [PrimitiveComponent] { return FString::Printf(TEXT("Component %s has no collision and is not visible"), *FastGeo::GetComponentShortName(PrimitiveComponent)); } };
+		return { EFastGeoTransform::Discard, [SceneComponent] { return FString::Printf(TEXT("Component %s is not visible"), *FastGeo::GetComponentShortName(SceneComponent)); } };
 	}
 
 	if (CanIgnoreComponent(InComponent))
 	{
-		return { EFastGeoTransform::Discard };
+		return { EFastGeoTransform::Discard, [InComponent] { return FString::Printf(TEXT("Component %s class is ignored (%s)"), *FastGeo::GetComponentShortName(InComponent), *InComponent->GetClass()->GetName()); } };
 	}
 
 	return EFastGeoTransform::Allow;
@@ -1011,29 +1451,29 @@ void UFastGeoWorldPartitionRuntimeCellTransformer::PostEditChangeProperty(FPrope
 {
 	const FName PropertyName = InPropertyChangedEvent.GetPropertyName();
 	if ((PropertyName == GET_MEMBER_NAME_CHECKED(UFastGeoWorldPartitionRuntimeCellTransformer, bDebugMode) || 
-		 PropertyName == GET_MEMBER_NAME_CHECKED(UFastGeoWorldPartitionRuntimeCellTransformer, bDebugModeOnSelection)) && !FastGeo::GPackageWasDirty)
+		 PropertyName == GET_MEMBER_NAME_CHECKED(UFastGeoWorldPartitionRuntimeCellTransformer, bDebugSelectionMode)) && !FastGeo::GPackageWasDirty)
 	{
 		GetPackage()->ClearDirtyFlag();
 	}
 }
 
-bool FFastGeoTransformResult::ShouldReport = false;
+bool FFastGeoTransformResult::bShouldCollectReasons = false;
 
 FFastGeoTransformResult::FFastGeoTransformResult(EFastGeoTransform InTransformResult, const TCHAR* InFailureReason)
 	: TransformResult(InTransformResult)
 {
-	if (TransformResult != EFastGeoTransform::Allow && InFailureReason && ShouldReport)
+	if (TransformResult != EFastGeoTransform::Allow && InFailureReason && bShouldCollectReasons)
 	{
-		UE_LOG(LogFastGeoStreaming, Log, TEXT("  * Can't transform: %s"), InFailureReason);
+		Reason = InFailureReason;
 	}
 }
 
 FFastGeoTransformResult::FFastGeoTransformResult(EFastGeoTransform InTransformResult, TFunctionRef<FString()> InFailureReasonFunc)
 	: TransformResult(InTransformResult)
 {
-	if (TransformResult != EFastGeoTransform::Allow && ShouldReport)
+	if (TransformResult != EFastGeoTransform::Allow && bShouldCollectReasons)
 	{
-		UE_LOG(LogFastGeoStreaming, Log, TEXT("  * Can't transform: %s"), *InFailureReasonFunc());
+		Reason = InFailureReasonFunc();
 	}
 }
 

@@ -54,10 +54,11 @@ namespace UE::Editor::DataStorage
 		StringBuilder.Append( TEXT("Composition Descriptor:\nColumns: {"));
 		{
 			int32 FragmentsProcessed = 0;
-			const int32 FragmentCount = CompositionDescriptor.GetFragments().CountStoredTypes();
-			for(auto IndexIterator = CompositionDescriptor.GetFragments().GetIndexIterator(); IndexIterator; ++IndexIterator)
+			const FMassFragmentBitSet FragmentBitSet = CompositionDescriptor.Get<FMassFragmentBitSet>();
+			const int32 FragmentCount = FragmentBitSet.CountStoredTypes();
+			for(auto IndexIterator = FragmentBitSet.GetIndexIterator(); IndexIterator; ++IndexIterator)
 			{
-				StringBuilder.Append(CompositionDescriptor.GetFragments().GetTypeAtIndex(*IndexIterator)->GetName());
+				StringBuilder.Append(FragmentBitSet.GetTypeAtIndex(*IndexIterator)->GetName());
 				if (FragmentsProcessed != FragmentCount - 1)
 				{
 					StringBuilder.Append(TEXT(", "));
@@ -68,11 +69,12 @@ namespace UE::Editor::DataStorage
 		}
 		{
 			int32 TagsProcessed = 0;
-			const int32 TagsCount = CompositionDescriptor.GetTags().CountStoredTypes();
+			const FMassTagBitSet TagBitSet = CompositionDescriptor.Get<FMassTagBitSet>();
+			const int32 TagsCount = TagBitSet.CountStoredTypes();
 			StringBuilder.Append(TEXT("Tags: {"));
-			for(auto IndexIterator = CompositionDescriptor.GetTags().GetIndexIterator(); IndexIterator; ++IndexIterator)
+			for(auto IndexIterator = TagBitSet.GetIndexIterator(); IndexIterator; ++IndexIterator)
 			{
-				StringBuilder.Append(CompositionDescriptor.GetTags().GetTypeAtIndex(*IndexIterator)->GetName());
+				StringBuilder.Append(TagBitSet.GetTypeAtIndex(*IndexIterator)->GetName());
 				if (TagsProcessed != TagsCount - 1)
 				{
 					StringBuilder.Append(TEXT(", "));
@@ -81,7 +83,7 @@ namespace UE::Editor::DataStorage
 			}
 			StringBuilder.Append(TEXT("}"));
 		}
-		UE_LOG(LogEditorDataStorage, Error, TEXT("%s"), StringBuilder.ToString());
+		UE_LOGF(LogEditorDataStorage, Error, "%ls", StringBuilder.ToString());
 	}
 	
 	bool FTedsQueryArchetypeMatchOverride::Match(const FMassArchetypeCompositionDescriptor& CompositionDescriptor) const
@@ -96,10 +98,11 @@ namespace UE::Editor::DataStorage
 		if (Query->Description.Conditions)
 		{
 			TArray<TWeakObjectPtr<const UScriptStruct>, TInlineAllocator<64>> ColumnTypes;
-			auto FragmentIterator = CompositionDescriptor.GetFragments().GetIndexIterator(true);
+			FMassFragmentBitSet FragmentBitSet = CompositionDescriptor.Get<FMassFragmentBitSet>();
+			auto FragmentIterator = FragmentBitSet.GetIndexIterator(true);
 			while (FragmentIterator)
 			{
-				const UScriptStruct* FragmentStruct = CompositionDescriptor.GetFragments().GetTypeAtIndex(*FragmentIterator);
+				const UScriptStruct* FragmentStruct = FragmentBitSet.GetTypeAtIndex(*FragmentIterator);
 				ColumnTypes.Add(FragmentStruct);
 				++FragmentIterator;
 			}
@@ -118,10 +121,11 @@ namespace UE::Editor::DataStorage
 			}
 
 			// Then ensure it also matches the query conditions
-			auto TagIterator = CompositionDescriptor.GetTags().GetIndexIterator(true);			
+			const FMassTagBitSet TagBitSet = CompositionDescriptor.Get<FMassTagBitSet>();
+			auto TagIterator = TagBitSet.GetIndexIterator(true);
 			while (TagIterator)
 			{
-				const UScriptStruct* TagStruct = CompositionDescriptor.GetTags().GetTypeAtIndex(*TagIterator);
+				const UScriptStruct* TagStruct = TagBitSet.GetTypeAtIndex(*TagIterator);
 				ColumnTypes.Add(TagStruct);
 				++TagIterator;
 			}
@@ -270,6 +274,17 @@ namespace UE::Editor::DataStorage
 		return QueryData ? QueryData->Description : EmptyDescription;
 	}
 
+	uint64 FExtendedQueryStore::CalculateQueryTablesTopologyHash(Handle Query) const
+	{
+		const FExtendedQuery* QueryData = Get(Query);
+		// Const cast used because CalculateArchetypeVersionHash is not const as it may need to redetermine what
+		// archetypes match with the native query. This is however conceptually const from TEDS' point of view.
+		return
+			QueryData
+			? const_cast<FExtendedQuery*>(QueryData)->NativeQuery.CalculateArchetypeVersionHash()
+			: 0;
+	}
+
 	bool FExtendedQueryStore::IsAlive(Handle Entry) const
 	{
 		return Queries.IsAlive(Entry);
@@ -363,13 +378,13 @@ namespace UE::Editor::DataStorage
 		return Result;
 	}
 
-	template<typename CallbackReference>
+	template<typename CallbackReference, typename ExecutionFlagsType>
 	FQueryResult FExtendedQueryStore::RunQueryCallbackCommon(
 		FMassEntityManager& EntityManager,
 		FEnvironment& Environment,
 		FMassExecutionContext* ParentContext,
 		Handle Query,
-		EDirectQueryExecutionFlags DirectExecutionFlags,
+		ExecutionFlagsType ExecutionFlags,
 		CallbackReference Callback)
 	{
 		FQueryResult Result;
@@ -385,15 +400,19 @@ namespace UE::Editor::DataStorage
 				{
 					if constexpr (std::is_same_v<CallbackReference, DirectQueryCallbackRef>)
 					{
+						static_assert(std::is_same_v<ExecutionFlagsType, EDirectQueryExecutionFlags>, 
+							"Running a direct query requires 'EDirectQueryExecutionFlags' flags.");
 						Result = FTypedElementQueryProcessorData::Execute(
-							Callback, QueryData->Description, QueryData->NativeQuery, EntityManager, Environment, DirectExecutionFlags);
+							Callback, QueryData->Description, QueryData->NativeQuery, EntityManager, Environment, ExecutionFlags);
 					}
 					else if constexpr (std::is_same_v<CallbackReference, Queries::TQueryFunction<void>>)
 					{
 						if (CheckCompatibility(QueryData->Description, Callback))
 						{
+							static_assert(std::is_same_v<ExecutionFlagsType, ERunQueryFlags>, 
+								"Calling run query requires 'ERunQueryFlags' flags.");
 							Result = FTypedElementQueryProcessorData::Execute(
-								Callback, QueryData->Description, QueryData->NativeQuery, EntityManager, Environment, DirectExecutionFlags);
+								Callback, QueryData->Description, QueryData->NativeQuery, EntityManager, Environment, ExecutionFlags);
 						}
 						else
 						{
@@ -404,6 +423,58 @@ namespace UE::Editor::DataStorage
 					{
 						Result = FTypedElementQueryProcessorData::Execute(
 							Callback, QueryData->Description, QueryData->NativeQuery, EntityManager, Environment, *ParentContext);
+					}
+				}
+				else
+				{
+					Result.Completed = FQueryResult::ECompletion::Unsupported;
+				}
+				break;
+			case FQueryDescription::EActionType::Count:
+				// Only the count is requested so no need to trigger the callback.
+				Result.Count = QueryData->NativeQuery.GetNumMatchingEntities();
+				Result.Completed = FQueryResult::ECompletion::Fully;
+				break;
+			default:
+				Result.Completed = FQueryResult::ECompletion::Unsupported;
+				break;
+			}
+		}
+		else
+		{
+			Result.Completed = FQueryResult::ECompletion::Unavailable;
+		}
+
+		return Result;
+	}
+
+	FQueryResult FExtendedQueryStore::RunQueryCallbackCommon(
+		FMassEntityManager& EntityManager,
+		FEnvironment& Environment,
+		FMassExecutionContext* ParentContext,
+		Handle Query,
+		ERunQueryFlags ExecutionFlags,
+		const Queries::TConstQueryFunction<void>& Callback) const
+	{
+		FQueryResult Result;
+		if (const FExtendedQuery* QueryData = Get(Query))
+		{
+			switch (QueryData->Description.Action)
+			{
+			case FQueryDescription::EActionType::None:
+				Result.Completed = FQueryResult::ECompletion::Fully;
+				break;
+			case FQueryDescription::EActionType::Select:
+				if (!QueryData->Processor.IsValid())
+				{
+					if (CheckCompatibility(QueryData->Description, Callback))
+					{
+						Result = FTypedElementQueryProcessorData::Execute(
+							Callback, QueryData->Description, QueryData->NativeQuery, EntityManager, Environment, ExecutionFlags);
+					}
+					else
+					{
+						Result.Completed = FQueryResult::ECompletion::Incompatible;
 					}
 				}
 				else
@@ -440,7 +511,14 @@ namespace UE::Editor::DataStorage
 		FEnvironment& Environment, Handle Query, ERunQueryFlags Flags,
 		const Queries::TQueryFunction<void>& Callback)
 	{
-		return RunQueryCallbackCommon(EntityManager, Environment, nullptr, Query, static_cast<EDirectQueryExecutionFlags>(Flags), Callback);
+		return RunQueryCallbackCommon(EntityManager, Environment, nullptr, Query, Flags, Callback);
+	}
+
+	FQueryResult FExtendedQueryStore::RunQuery(FMassEntityManager& EntityManager,
+		FEnvironment& Environment, Handle Query, ERunQueryFlags Flags,
+		const Queries::TConstQueryFunction<void>& Callback) const
+	{
+		return RunQueryCallbackCommon(EntityManager, Environment, nullptr, Query, Flags, Callback);
 	}
 	
 	FQueryResult FExtendedQueryStore::RunQuery(FMassEntityManager& EntityManager,
@@ -679,15 +757,18 @@ namespace UE::Editor::DataStorage
 				*Query.Hierarchy.ToString());
 			if (HierarchyAccessInterface)
 			{
-				// Must bind the HierarchyDataColumn for Read to allow for GetParent
-				// Note: It would be better to do late binding to avoid the order dependency on query creation and hierarchy registration
-				// but this would require resetting a query's requirements after it has been bound to Mass or swapping out a new query
-				// when the hierarchy is registered
+				// Must bind the HierarchyDataColumn for Read to allow for GetParent.
+				// Relations-backed hierarchies store data on relation rows rather than
+				// participant rows, so GetHierarchyDataColumnType() returns null for them.
+				// Skip adding a null type -- the query still works for those backends.
 				// Note: Optional used to allow a query to match rows that are not currently participating in a relationship (ie. childless root objects)
 				const UScriptStruct* DataColumnType = HierarchyAccessInterface->GetHierarchyDataColumnType();
-				Query.SelectionTypes.Emplace(DataColumnType);
-				Query.SelectionAccessTypes.Emplace(EQueryAccessType::OptionalReadOnly);
-				Query.SelectionMetaData.Emplace(FColumnMetaData(DataColumnType, FColumnMetaData::EFlags::None));
+				if (DataColumnType)
+				{
+					Query.SelectionTypes.Emplace(DataColumnType);
+					Query.SelectionAccessTypes.Emplace(EQueryAccessType::OptionalReadOnly);
+					Query.SelectionMetaData.Emplace(FColumnMetaData(DataColumnType, FColumnMetaData::EFlags::None));
+				}
 			}
 		}
 		return true;
@@ -1318,6 +1399,19 @@ namespace UE::Editor::DataStorage
 		{
 			if (int32 Index = QueryDescription.SelectionTypes.Find(Column);
 				Index == INDEX_NONE || QueryDescription.SelectionAccessTypes[Index] != EQueryAccessType::ReadWrite)
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+
+	bool FExtendedQueryStore::CheckCompatibility(const FQueryDescription& QueryDescription, const Queries::TConstQueryFunction<void> QueryCallback) const
+	{
+		for (const UScriptStruct* Column : QueryCallback.ConstColumnTypes)
+		{
+			if (int32 Index = QueryDescription.SelectionTypes.Find(Column);
+				Index == INDEX_NONE || QueryDescription.SelectionAccessTypes[Index] == EQueryAccessType::OptionalReadOnly)
 			{
 				return false;
 			}

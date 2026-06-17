@@ -2,14 +2,10 @@
 
 #pragma once
 
-#include "MetasoundAccessPtr.h"
-#include "MetasoundBuilderInterface.h"
 #include "MetasoundFrontend.h"
 #include "MetasoundFrontendDocument.h"
 #include "MetasoundFrontendDocumentAccessPtr.h"
 #include "MetasoundFrontendNodeTemplateRegistry.h"
-#include "MetasoundFrontendRegistries.h"
-#include "MetasoundGraph.h"
 #include "MetasoundVertex.h"
 #include "StructUtils/InstancedStruct.h"
 #include "StructUtils/StructView.h"
@@ -454,10 +450,7 @@ namespace Metasound
 			virtual FOutputHandle GetOutputWithVertexName(const FVertexName& InName) = 0;
 			virtual FConstOutputHandle GetConstOutputWithVertexName(const FVertexName& InName) const = 0;
 
-			/** Returns true if node is required to satisfy a document interface. */
 			virtual bool IsInterfaceMember() const = 0;
-
-			/** Returns interface version if node is a required member of a given interface, otherwise returns invalid version. */
 			virtual const FMetasoundFrontendVersion& GetInterfaceVersion() const = 0;
 
 			/**
@@ -597,11 +590,11 @@ namespace Metasound
 			/** Returns the ClassID associated with this graph. */
 			virtual FGuid GetClassID() const = 0;
 
-			/** Return the preset options for the current graph. */
-			virtual const FMetasoundFrontendGraphClassPresetOptions& GetGraphPresetOptions() const = 0;
+			UE_DEPRECATED(5.8, "Preset options are now serialized in the Preset MetaSound Template")
+			virtual const FMetasoundFrontendGraphClassPresetOptions& GetGraphPresetOptions() const;
 
-			/** Sets the preset options for the current graph. */
-			virtual void SetGraphPresetOptions(const FMetasoundFrontendGraphClassPresetOptions& InPresetOptions) = 0;
+			UE_DEPRECATED(5.8, "Preset options are now serialized in the Preset MetaSound Template")
+			virtual void SetGraphPresetOptions(const FMetasoundFrontendGraphClassPresetOptions& InPresetOptions);
 
 			/** Return the metadata for the current graph. */
 			virtual const FMetasoundFrontendClassMetadata& GetGraphMetadata() const = 0;
@@ -656,17 +649,14 @@ namespace Metasound
 			/** Returns all input nodes in the graph. */
 			virtual TArray<FConstNodeHandle> GetConstInputNodes() const = 0;
 
-			/** Returns a set of all input names that are managed */
-			virtual const TSet<FName>& GetInputsInheritingDefault() const = 0;
+			UE_DEPRECATED(5.8, "Preset options are now serialized in the Preset MetaSound Template")
+			virtual const TSet<FName>& GetInputsInheritingDefault() const;
 
-			/** If true, adds an item to the set of all input names
-			  * that are managed.
-			  * Returns true if successfully added/removed, false if not.
-			  */
-			virtual bool SetInputInheritsDefault(FName InName, bool bDefaultIsInherited) = 0;
+			UE_DEPRECATED(5.8, "Preset options are now serialized in the Preset MetaSound Template")
+			virtual bool SetInputInheritsDefault(FName InName, bool bDefaultIsInherited);
 
-			/** Sets managed input names */
-			virtual void SetInputsInheritingDefault(TSet<FName>&& InNames) = 0;
+			UE_DEPRECATED(5.8, "Preset options are now serialized in the Preset MetaSound Template")
+			virtual void SetInputsInheritingDefault(TSet<FName>&& InNames);
 
 			/** Adds a new variable to the graph */
 			virtual FVariableHandle AddVariable(const FName& InDataTypeName) = 0;
@@ -697,11 +687,8 @@ namespace Metasound
 			 */
 			virtual FConstVariableHandle FindVariableContainingNode(const FGuid& InNodeID) const = 0;
 
-			/** Removes the variable with the given ID. 
-			 *
-			 * @param InVariableID - ID of existing variable.
-			 */
-			virtual bool RemoveVariable(const FGuid& InVariableID) = 0;
+			UE_DEPRECATED(5.8, "Use the MetaSound Builder API")
+			virtual bool RemoveVariable(const FGuid& InVariableID) { return false; }
 
 			/* Returns an array of all variables associated with the graph. */
 			virtual TArray<FVariableHandle> GetVariables() = 0;
@@ -910,11 +897,8 @@ namespace Metasound
 			  */
 			virtual void UpdateInterfaceChangeID() = 0;
 
-			/** Clear the current literal for a given input.
-			 *
-			 * @return True on success, false on failure.
-			 */
-			virtual bool ClearLiteralForInput(const FVertexName& InInputName, FGuid InVertexID) = 0;
+			UE_DEPRECATED(5.8, "Use Builder API instead")
+			virtual bool ClearLiteralForInput(const FVertexName& InInputName, FGuid InVertexID) { return false;  }
 
 			/** Add a new node to this graph from the node registry.
 			 *
@@ -994,7 +978,7 @@ namespace Metasound
 			static UE_API FDocumentHandle GetInvalidHandle();
 
 			/** Create a document from FMetasoundFrontendDocument description pointer. */
-			static UE_API FDocumentHandle CreateDocumentHandle(FDocumentAccessPtr InDocument);
+			static UE_API FDocumentHandle CreateDocumentHandle(FDocumentAccessPtr InDocument, bool bReloadBuilder = true);
 			static UE_API FDocumentHandle CreateDocumentHandle(FMetasoundFrontendDocument& InDocument);
 
 			/** Create a document from FMetasoundFrontendDocument description pointer. */
@@ -1072,6 +1056,7 @@ namespace Metasound
 			virtual FGraphHandle AddDuplicateSubgraph(const IGraphController& InGraph) = 0;
 
 			virtual const TSet<FMetasoundFrontendVersion>& GetInterfaceVersions() const = 0;
+
 			virtual void AddInterfaceVersion(const FMetasoundFrontendVersion& InVersion) = 0;
 			virtual void RemoveInterfaceVersion(const FMetasoundFrontendVersion& InVersion) = 0;
 			virtual void ClearInterfaceVersions() = 0;

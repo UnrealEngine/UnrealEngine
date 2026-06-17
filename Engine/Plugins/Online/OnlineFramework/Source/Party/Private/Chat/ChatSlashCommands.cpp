@@ -47,7 +47,7 @@ void FRegisteredSlashCommands::RegisterCommand(const TSharedPtr<FChatSlashComman
 			{
 				if (Cmd->GetCommandNameString() == NewSlashCommand->GetCommandNameString())
 				{
-					UE_LOG(LogParty, Warning, TEXT("Attempting to register duplicate slash command"));
+					UE_LOGF(LogParty, Warning, "Attempting to register duplicate slash command");
 					return;
 				}
 			}
@@ -58,7 +58,7 @@ void FRegisteredSlashCommands::RegisterCommand(const TSharedPtr<FChatSlashComman
 			{
 				if (Cmd->GetCommandNameString() == NewSlashCommand->GetCommandNameString())
 				{
-					UE_LOG(LogParty, Warning, TEXT("Attempting to register duplicate slash command"));
+					UE_LOGF(LogParty, Warning, "Attempting to register duplicate slash command");
 					return;
 				}
 			}
@@ -265,7 +265,7 @@ void FRegisteredSlashCommands::PrepareInteractionAutocompleteStrings(const TArra
 	}
 	else
 	{
-		UE_LOG(LogParty, Warning, TEXT("Warning: Slash Command Component not initialized with a toolkit. Slash commands will be disabled until intialization."));
+		UE_LOGF(LogParty, Warning, "Warning: Slash Command Component not initialized with a toolkit. Slash commands will be disabled until intialization.");
 	}
 }
 
@@ -429,7 +429,7 @@ void FInteractionCommandWrapper::CacheStringDataForLocalization() const
 	}
 	else
 	{
-		//UE_LOG(LogParty, Warning, "null slash command interaction detected, FInteractionCommandWrapper::RecacheForLocalization");
+		//UE_LOGF(LogParty, Warning, "null slash command interaction detected, FInteractionCommandWrapper::RecacheForLocalization");
 	}
 }
 

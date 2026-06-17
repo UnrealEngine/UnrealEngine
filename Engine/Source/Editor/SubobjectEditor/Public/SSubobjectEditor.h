@@ -16,6 +16,7 @@
 #include "BlueprintEditor.h"		// FComponentEventConstructionData
 
 #include "ScopedTransaction.h"
+#include "DataStorage/Handles.h"
 
 #define UE_API SUBOBJECTEDITOR_API
 
@@ -141,7 +142,9 @@ public:
 	/** Sets up the delegate for a rename operation */
 	void SetRenameRequestedDelegate(FOnRenameRequested InRenameRequested) { RenameRequestedDelegate = InRenameRequested; }
 	FOnRenameRequested GetRenameRequestedDelegate() { return RenameRequestedDelegate; }
-
+	
+	void ForEachNodeImpl(TFunctionRef<void(FSubobjectEditorTreeNode& Data)> Ftor);
+	void DisposeUnsafe();
 protected: 
 
 	/** Pointer to the parent of this subobject */
@@ -306,7 +309,7 @@ private:
 	/** Create the tooltip for actor subobjects */
 	TSharedRef<SToolTip> CreateActorTooltipWidget(const FSubobjectEditorTreeNodePtrType& InNode) const;
 	
-	FText GetTooltipText() const;
+	FText GetToolTipText() const;
 	
 	FText GetActorClassNameText() const;
 	FText GetActorSuperClassNameText() const;
@@ -405,16 +408,24 @@ public:
 	
 protected:
 	
-	// Do not allow public construction of this widget! 
+	// Do not allow public construction of this widget!
 	SSubobjectEditor() = default;
 
-	virtual ~SSubobjectEditor() = default;
-	
+	UE_API virtual ~SSubobjectEditor();
+
 	/** Delegate to invoke on selection update. */
 	FOnSelectionUpdated OnSelectionUpdated;
 
 	/** Delegate to invoke when an item in the tree is double clicked. */
 	FOnItemDoubleClicked OnItemDoubleClicked;
+
+	/** Create and parent the Editor Scope Tree row.  Call once from derived Construct(). */
+	UE_API void InitScopeRow(FStringView Label);
+
+	/** Context row owned by this subobject editor for Editor Scope Tree.
+	 *  Created by InitScopeRow(), parented to the current context at that time.
+	 *  Pushed onto TLS in event handlers so property visibility checks see the correct editing scope. */
+	UE::Editor::DataStorage::RowHandle ScopeRow = UE::Editor::DataStorage::InvalidRowHandle;
 
 	/** Attribute that provides access to the Object context for which we are viewing/editing. */
 	TAttribute<UObject*> ObjectContext;
@@ -464,6 +475,10 @@ protected:
 	UE_API virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
 	
 public:
+	UE_API void SetSelectionSet(UTypedElementSelectionSet* InSelectionSet);
+	
+	UE_API UTypedElementSelectionSet* GetSelectionSet() const;
+
 	/** Select the given tree node */
 	UE_API void SelectNode(FSubobjectEditorTreeNodePtrType InNodeToSelect, bool bIsCntrlDown);
 
@@ -471,7 +486,7 @@ public:
 	UE_API void SelectNodeFromHandle(const FSubobjectDataHandle& InHandle, bool bIsCntrlDown);
 	
 	/** Update the contents of the Subobject Tree based on the current context */
-	UE_API void UpdateTree(bool bRegenerateTreeNodes = true);
+	UE_API virtual void UpdateTree(bool bRegenerateTreeNodes = true);
 
 	/** Dumps out the tree view contents to the log (used to assist with debugging widget hierarchy issues) */
 	UE_API void DumpTree();
@@ -481,6 +496,17 @@ public:
 
 	/** Clears the current selection */
 	UE_API void ClearSelection();
+
+	/** 
+	 * Called before a potential change of subobject editor target, so that customizations can be
+	 *  given a chance to gather context they might need for a subsequent SelectDefaultSubobject call.
+	 */
+	UE_EXPERIMENTAL(5.8, "This function is experimental for now.")
+	UE_API void PrePotentialTargetChange();
+
+	/** Select the default subobject, which is typically the root, but may be adjusted by a customization*/
+	UE_EXPERIMENTAL(5.8, "This function is experimental for now.")
+	UE_API void SelectDefaultSubobject();
 
 	/** Select the root of the tree */
 	UE_API void SelectRoot();
@@ -498,9 +524,20 @@ public:
 	UE_API TArray<FSubobjectDataHandle> GetSelectedHandles() const;
 
 	UE_API virtual FSubobjectEditorTreeNodePtrType GetSceneRootNode() const;
+
+	/** 
+	 * Returns whether the editor wants to be visible, which can be optionally used by the containing
+	 *  widget. If not overriden by a customization, this will be Collapsed or Visible depending on 
+	 *  whether ObjectContext was null or not, respectively, but a customization can drive this by
+	 *  some other state.
+	 */
+	UE_API EVisibility GetDesiredVisibility() const;
 	
 	/** Try to handle a drag-drop operation */
 	UE_API FReply TryHandleAssetDragDropOperation(const FDragDropEvent& DragDropEvent);
+	
+	/** Handle drag-drop operation on a tree item */
+	UE_API FReply TryHandleAssetDragDropOperation(const FDragDropEvent& InDragDropEvent, FSubobjectEditorTreeNodePtrType InTargetItem);
 	
 	/** Sets UI customizations of this SCSEditor. */
 	UE_API void SetUICustomization(TSharedPtr<ISCSEditorUICustomization> InUICustomization);
@@ -569,6 +606,14 @@ public:
 	/** SubobjectHandle of the current object that is represented by the subobject editor */
 	UE_API FSubobjectDataHandle GetObjectContextHandle() const;
 
+	/** Get the SubobjectData for the current context represented by the subobject editor
+	 * This is a newer API than GetObjectContext + GetObjectContextHandle.  It is introduced to allow
+	 * access to non-UObject based data and for cases where SubobjectData is a proxy for multiple objects
+	 * in bulk-edit cases.
+	 */
+	UE_EXPERIMENTAL(5.8, "This function is experimental for now.")
+	UE_API FSubobjectData* GetDataContextHandle() const;
+
 	/** Refresh the type list presented by the add component button when clicked */
 	UE_API void RefreshComponentTypesList();
 	
@@ -599,6 +644,8 @@ public:
 	virtual void OnDeleteNodes() = 0;
 	
 protected:
+	friend class FComponentElementSubobjectEditorCommonActionsCustomization;
+
 	UE_API bool CanDuplicateComponent() const;
 	virtual void OnDuplicateComponent() = 0;
 
@@ -765,6 +812,10 @@ protected:
 		/** Populate an array of subobject handles based on an array of the slate node ptr */
 		static void PopulateHandlesArray(const TArray<FSubobjectEditorTreeNodePtrType>& SlateNodePtrs, TArray<FSubobjectDataHandle>& OutHandles);
 	};
+
+	void ForEachNode(TFunctionRef<void(FSubobjectEditorTreeNode& Data)> Ftor);
+private:
+	TWeakObjectPtr<UTypedElementSelectionSet> SelectionSet;
 };
 
 #undef UE_API

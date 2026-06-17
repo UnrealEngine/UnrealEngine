@@ -29,6 +29,9 @@
 #include "Misc/App.h"
 #include "Misc/CommandLine.h"
 #include "Misc/ConfigCacheIni.h"
+#include "Profile/IMediaProfileManager.h"
+#include "Profile/MediaProfile.h"
+#include "Settings/LiveLinkHubMediaProfileHandler.h"
 #include "Recording/LiveLinkHubPlaybackController.h"
 #include "Recording/LiveLinkHubRecordingController.h"
 #include "Recording/LiveLinkHubRecordingListController.h"
@@ -36,6 +39,7 @@
 #include "Session/LiveLinkHubSessionManager.h"
 #include "Settings/LiveLinkHubSettings.h"
 #include "Settings/LiveLinkHubTimeAndSyncSettings.h"
+#include "Settings/LiveLinkHubTimingUtils.h"
 #include "Subjects/LiveLinkHubSubjectController.h"
 #include "UI/Window/LiveLinkHubWindowController.h"
 
@@ -151,7 +155,7 @@ void FLiveLinkHub::Initialize(FLiveLinkHubTicker& Ticker)
 	ILiveLinkHubMessagingModule* MessagingModule = static_cast<ILiveLinkHubMessagingModule*>(FModuleManager::Get().LoadModule("LiveLinkHubMessaging"));
 	MessagingModule->SetHostTopologyMode(GetTopologyMode());
 
-	FCoreDelegates::OnPostEngineInit.AddRaw(this, &FLiveLinkHub::InitializePostEngineInit);
+	FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FLiveLinkHub::InitializePostEngineInit);
 	FCoreDelegates::OnPreExit.AddRaw(this, &FLiveLinkHub::OnEnginePreExit);
 }
 
@@ -200,16 +204,27 @@ void FLiveLinkHub::InitializePostEngineInit()
 
 	PlaybackController->Start();
 
-	const ULiveLinkHubTimeAndSyncSettings* TimeAndSyncSettings = GetDefault<ULiveLinkHubTimeAndSyncSettings>();
+	// Create the handler that manages the transient MediaProfile and its session serialization.
+	MediaProfileHandler = MakePimpl<FLiveLinkHubMediaProfileHandler>();
 
-	if (TimeAndSyncSettings->bUseLiveLinkHubAsTimecodeSource)
-	{
-		TimeAndSyncSettings->ApplyTimecodeProvider();
-	}
+	// Timecode and genlock are now applied via the active MediaProfile.
+	// Observe MediaProfile changes to re-broadcast settings to connected clients.
+	MediaProfileChangedHandle = IMediaProfileManager::Get().OnMediaProfileChanged().AddSP(this, &FLiveLinkHub::OnMediaProfileChanged);
 
-	if (TimeAndSyncSettings->bUseLiveLinkHubAsCustomTimeStepSource)
+	// Also observe property edits within the active MediaProfile (e.g. changing the timecode provider's subject name).
+	ObjectPropertyChangedHandle = FCoreUObjectDelegates::OnObjectPropertyChanged.AddSP(this, &FLiveLinkHub::OnObjectPropertyChanged);
+
+	// Live Link Hub application broadcasts the MediaProfile's custom time step to its clients but should never run a custom timestep itself. 
+	// Hook into GEngine's OnCustomTimeStepChanged so we can synchronously undo any application of the MediaProfile's custom time step inside the 
+	// same call stack as UMediaProfile::Apply() — covering OnMediaProfileChanged, OnMediaProxiesChanged-style re-applies, and any other path 
+	// that goes through GEngine->SetCustomTimeStep().
+	if (GEngine)
 	{
-		TimeAndSyncSettings->ApplyCustomTimeStep();
+		CustomTimeStepChangedHandle = GEngine->OnCustomTimeStepChanged().AddSP(this, &FLiveLinkHub::OnEngineCustomTimeStepChanged);
+
+		// Defend against: if a startup MediaProfile was already applied before this delegate was hooked,
+		// clear it now. Subsequent applications of custom timestep will be caught by the delegate.
+		UE::LiveLinkHubTimingUtils::Private::ClearMediaProfileCustomTimeStepFromEngine();
 	}
 
 	ILiveLinkModule& LiveLinkModule = FModuleManager::Get().GetModuleChecked<ILiveLinkModule>("LiveLink");
@@ -248,10 +263,38 @@ void FLiveLinkHub::OnEnginePreExit()
 			Recording->UnloadRecordingData();
 		}
 	}
+
+	// Tearing down modes before engine tears down singleton objects
+	if (CurrentAppModePtr.IsValid())
+	{
+		CurrentAppModePtr->PreDeactivateMode();
+	}
+	
+	RemoveAllApplicationModes();
+	CurrentAppModePtr.Reset();
 }
 
 FLiveLinkHub::~FLiveLinkHub()
 {
+	if (MediaProfileChangedHandle.IsValid()
+		&& FModuleManager::Get().IsModuleLoaded(TEXT("MediaProfile")))
+	{
+		IMediaProfileManager::Get().OnMediaProfileChanged().Remove(MediaProfileChangedHandle);
+	}
+
+	if (ObjectPropertyChangedHandle.IsValid())
+	{
+		FCoreUObjectDelegates::OnObjectPropertyChanged.Remove(ObjectPropertyChangedHandle);
+	}
+
+	if (CustomTimeStepChangedHandle.IsValid() && GEngine)
+	{
+		GEngine->OnCustomTimeStepChanged().Remove(CustomTimeStepChangedHandle);
+	}
+
+	// Destroy the media profile handler before other systems are torn down.
+	MediaProfileHandler.Reset();
+
 	IModularFeatures::Get().UnregisterModularFeature(IConsoleCommandExecutor::ModularFeatureName(), CommandExecutor.Get());
 	CommandExecutor.Reset();
 
@@ -267,6 +310,43 @@ FLiveLinkHub::~FLiveLinkHub()
 	IModularFeatures::Get().UnregisterModularFeature(ILiveLinkClient::ModularFeatureName, LiveLinkHubClient.Get());
 
 	FCoreDelegates::OnPreExit.RemoveAll(this);
+}
+
+void FLiveLinkHub::OnMediaProfileChanged(UMediaProfile* PreviousProfile, UMediaProfile* NewProfile)
+{
+	// When the active MediaProfile changes, re-broadcast timecode/genlock settings to all connected clients.
+	UE::LiveLinkHubTimingUtils::Private::BroadcastCurrentSettings();
+}
+
+void FLiveLinkHub::OnEngineCustomTimeStepChanged()
+{
+	// Synchronously undo the MediaProfile's application of its custom time step on GEngine.
+	// This fires inside GEngine->SetCustomTimeStep() before any tick can observe the new value.
+	UE::LiveLinkHubTimingUtils::Private::ClearMediaProfileCustomTimeStepFromEngine();
+}
+
+void FLiveLinkHub::OnObjectPropertyChanged(UObject* Object, FPropertyChangedEvent& PropertyChangedEvent)
+{
+	if (!Object || PropertyChangedEvent.ChangeType == EPropertyChangeType::Unspecified)
+	{
+		return;
+	}
+
+	const UMediaProfile* ActiveProfile = IMediaProfileManager::Get().GetCurrentMediaProfile();
+	if (!ActiveProfile)
+	{
+		return;
+	}
+
+	// Check if the changed object is the active MediaProfile itself, or one of its timecode/genlock subobjects.
+	const bool bIsActiveProfile = (Object == ActiveProfile);
+	const bool bIsTimecodeProvider = (ActiveProfile->GetTimecodeProvider() && Object == ActiveProfile->GetTimecodeProvider());
+	const bool bIsCustomTimeStep = (ActiveProfile->GetCustomTimeStep() && Object == ActiveProfile->GetCustomTimeStep());
+
+	if (bIsActiveProfile || bIsTimecodeProvider || bIsCustomTimeStep)
+	{
+		UE::LiveLinkHubTimingUtils::Private::BroadcastCurrentSettings();
+	}
 }
 
 bool FLiveLinkHub::IsInPlayback() const
@@ -395,9 +475,9 @@ bool FLiveLinkHub::CanSetTopologyMode() const
 	return !OverrideTopologyMode.IsSet();
 }
 
-void FLiveLinkHub::UpgradeAndSaveRecording(ULiveLinkUAssetRecording* InRecording)
+void FLiveLinkHub::UpgradeAndSaveRecording(ULiveLinkUAssetRecording* InRecording, bool bUpgradeInPlace)
 {
-	GetPlaybackController()->OnPlaybackReady().AddSP(this, &FLiveLinkHub::OnPlaybackReadyForUpgrade);
+	GetPlaybackController()->OnPlaybackReady().AddSP(this, &FLiveLinkHub::OnPlaybackReadyForUpgrade, bUpgradeInPlace);
 	GetPlaybackController()->PreparePlayback(InRecording);
 }
 
@@ -458,7 +538,7 @@ void FLiveLinkHub::OnFrameDataReceived_AnyThread(const FLiveLinkSubjectKey& InSu
 
 void FLiveLinkHub::OnSubjectMarkedPendingKill_AnyThread(const FLiveLinkSubjectKey& InSubjectKey) const
 {
-	UE_LOG(LogLiveLinkHub, Verbose, TEXT("Removed subject %s"), *InSubjectKey.SubjectName.ToString());
+	UE_LOGF(LogLiveLinkHub, Verbose, "Removed subject %ls", *InSubjectKey.SubjectName.ToString());
 
 	// Send an update to connected clients as well.
 	const FName OverridenName = LiveLinkHubClient->GetRebroadcastName(InSubjectKey);
@@ -557,7 +637,7 @@ void FLiveLinkHub::OnSubjectOutboundNameModified(const FLiveLinkSubjectKey& Subj
 	LiveLinkProvider->RemoveSubject(*PreviousOutboundName);
 }
 
-void FLiveLinkHub::OnPlaybackReadyForUpgrade()
+void FLiveLinkHub::OnPlaybackReadyForUpgrade(bool bUpgradeInPlace)
 {
 	if (!PlaybackController || !RecordingController || !PlaybackController->GetRecording())
 	{
@@ -566,24 +646,27 @@ void FLiveLinkHub::OnPlaybackReadyForUpgrade()
 
 	PlaybackController->OnPlaybackReady().RemoveAll(this);
 
-	// Get the save path before starting the long task.
-	const FString DefaultName = PlaybackController->GetRecording()->GetName() + TEXT("_copy");
-	FString RecordingPath;
-	if (!RecordingController->OpenSaveAsPrompt(RecordingPath, DefaultName))
+	FString RecordingPath = PlaybackController->GetRecording()->GetPackage()->GetPathName();
+	if (!bUpgradeInPlace)
 	{
-		PlaybackController->EjectAndUnload();
-		return;
+		// Get the save path before starting the long task.
+		const FString DefaultName = PlaybackController->GetRecording()->GetName() + TEXT("_copy");
+		if (!RecordingController->OpenSaveAsPrompt(RecordingPath, DefaultName))
+		{
+			PlaybackController->EjectAndUnload();
+			return;
+		}
 	}
 		
 	ULiveLinkUAssetRecording* CurrentRecording = CastChecked<ULiveLinkUAssetRecording>(PlaybackController->GetRecording().Get());
 		
 	TWeakObjectPtr<ULiveLinkUAssetRecording> CurrentRecordingWeakPtr(CurrentRecording);
-	CurrentRecording->GetOnRecordingFullyLoaded().BindLambda([this, CurrentRecordingWeakPtr, RecordingPath]()
+	CurrentRecording->GetOnRecordingFullyLoaded().BindLambda([this, CurrentRecordingWeakPtr, RecordingPath, bUpgradeInPlace]()
 	{
 		const TStrongObjectPtr<ULiveLinkUAssetRecording> CurrentRecordingPin = CurrentRecordingWeakPtr.Pin();
 		if (CurrentRecordingPin.IsValid() && RecordingController)
 		{
-			RecordingController->RecordFromExistingAndSave(CurrentRecordingPin.Get(), RecordingPath);
+			RecordingController->RecordFromExistingAndSave(CurrentRecordingPin.Get(), RecordingPath, bUpgradeInPlace);
 		}
 	});
 

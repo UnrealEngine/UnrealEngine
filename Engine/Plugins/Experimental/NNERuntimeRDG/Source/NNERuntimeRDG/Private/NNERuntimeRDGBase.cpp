@@ -41,12 +41,12 @@ bool FInputValidator::Validate(TConstArrayView<ENNETensorDataType> InputTypes)
 	
 	if (InputTypes.Num() < NumRequiredInput)
 	{
-		UE_LOG(LogNNERuntimeRDGHlsl, Warning, TEXT("Required '%d' inputs but found '%d'."), NumRequiredInput, InputTypes.Num());
+		UE_LOGF(LogNNERuntimeRDGHlsl, Warning, "Required '%d' inputs but found '%d'.", NumRequiredInput, InputTypes.Num());
 		bAreInputValid = false;
 	}
 	if (InputTypes.Num() > NumRequiredInput+NumOptionalInput)
 	{
-		UE_LOG(LogNNERuntimeRDGHlsl, Warning, TEXT("Got a total of '%d' inputs but should have '%d' maximum."), InputTypes.Num(), NumRequiredInput + NumOptionalInput);
+		UE_LOGF(LogNNERuntimeRDGHlsl, Warning, "Got a total of '%d' inputs but should have '%d' maximum.", InputTypes.Num(), NumRequiredInput + NumOptionalInput);
 		bAreInputValid = false;
 	}
 	
@@ -59,7 +59,7 @@ bool FInputValidator::Validate(TConstArrayView<ENNETensorDataType> InputTypes)
 			!(InputTypes[Idx] == ENNETensorDataType::None && Idx >= NumRequiredInput))
 		{
 			FString TargetType = LogHelper::GetTensorDataTypeName(InputTypes[Idx]);
-			UE_LOG(LogNNERuntimeRDGHlsl, Warning, TEXT("Input at index '%d' (from template T%d) is of type '%s' witch is not supported for that input."), Idx, TemplateIdx, *TargetType);
+			UE_LOGF(LogNNERuntimeRDGHlsl, Warning, "Input at index '%d' (from template T%d) is of type '%ls' witch is not supported for that input.", Idx, TemplateIdx, *TargetType);
 			bAreInputValid = false;
 		}
 	}
@@ -125,13 +125,13 @@ bool FAttributeValidator::Validate(const NNERuntimeRDGData::Internal::FAttribute
 		if (FoundAttribute == nullptr)
 		{
 			bAreAttributesValid = false;
-			UE_LOG(LogNNERuntimeRDGHlsl, Warning, TEXT("Required attribute '%s' not found."),
+			UE_LOGF(LogNNERuntimeRDGHlsl, Warning, "Required attribute '%ls' not found.",
 				*RequiredAttributes[Idx].Name);
 		}
 		else if (RequiredAttributes[Idx].Type != FoundAttribute->GetType())
 		{
 			bAreAttributesValid = false;
-			UE_LOG(LogNNERuntimeRDGHlsl, Warning, TEXT("Required attribute '%s' type '%d' does not match expected type '%d'."),
+			UE_LOGF(LogNNERuntimeRDGHlsl, Warning, "Required attribute '%ls' type '%d' does not match expected type '%d'.",
 				*RequiredAttributes[Idx].Name,
 				(int)FoundAttribute->GetType(),
 				(int)RequiredAttributes[Idx].Type);
@@ -146,7 +146,7 @@ bool FAttributeValidator::Validate(const NNERuntimeRDGData::Internal::FAttribute
 		if ((FoundAttribute != nullptr) && (OptionalAttributes[Idx].Type != FoundAttribute->GetType()))
 		{
 			bAreAttributesValid = false;
-			UE_LOG(LogNNERuntimeRDGHlsl, Warning, TEXT("Optional attribute '%s' type '%d' does not match expected type '%d'."),
+			UE_LOGF(LogNNERuntimeRDGHlsl, Warning, "Optional attribute '%ls' type '%d' does not match expected type '%d'.",
 				*OptionalAttributes[Idx].Name,
 				(int)FoundAttribute->GetType(),
 				(int)OptionalAttributes[Idx].Type);
@@ -163,7 +163,7 @@ bool FAttributeValidator::Validate(const NNERuntimeRDGData::Internal::FAttribute
 		if (OptionalAttribute == nullptr && RequiredAttribute == nullptr)
 		{
 			bAreAttributesValid = false;
-			UE_LOG(LogNNERuntimeRDGHlsl, Warning, TEXT("Found unsupported attribute '%s'."), *Name);
+			UE_LOGF(LogNNERuntimeRDGHlsl, Warning, "Found unsupported attribute '%ls'.", *Name);
 		}
 	}
 

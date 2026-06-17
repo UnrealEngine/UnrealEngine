@@ -66,12 +66,13 @@ private:
 	void OnCurvesTabClosed(TSharedRef<SDockTab> InTab);
 
 	void OnCameraObjectInterfaceParameterSelected(UCameraObjectInterfaceParameterBase* Object);
+	void OnSearchCameraObjectInterfaceParameterNodes(UCameraObjectInterfaceParameterBase* Object);
 
 	void OnBuild();
 	void OnFindInCameraRig();
 
-	void OnGetRootObjectsToSearch(TArray<FFindInObjectTreeGraphSource>& OutSources);
-	void OnJumpToObject(UObject* Object, FName PropertyName);
+	void OnGetGraphsToSearch(TArray<FFindInObjectTreeGraphSource>& OutSources);
+	void OnJumpToNode(UEdGraphNode* Node, FName PinName);
 
 	void OnInvokeCurveEditor(UObject* Object, FName PropertyName);
 

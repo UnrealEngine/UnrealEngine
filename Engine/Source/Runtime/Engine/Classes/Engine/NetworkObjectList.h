@@ -111,7 +111,7 @@ struct FNetworkObjectInfo
 /**
  * KeyFuncs to allow using the actor pointer as the comparison key in a set.
  */
-struct FNetworkObjectKeyFuncs : BaseKeyFuncs<TSharedPtr<FNetworkObjectInfo>, AActor*, false>
+struct FNetworkObjectKeyFuncs : BaseKeyFuncs<TSharedPtr<FNetworkObjectInfo>, AActor const*, false>
 {
 	/**
 	 * @return The key used to index the given element.
@@ -177,7 +177,10 @@ public:
 	}
 
 	/** Removes actor from the internal list, and any cleanup that is necessary (i.e. resetting dormancy state) */
-	ENGINE_API void Remove(AActor* const Actor);
+	ENGINE_API void Remove(const AActor* Actor);
+
+	/** Removes an actor with inaccessible memory from the internal list, and any cleanup that is necessary (i.e. resetting dormancy state) */
+	ENGINE_API void RemoveInvalid(const AActor* BadActor);
 
 	/** Marks this object as dormant for the passed in connection */
 	ENGINE_API void MarkDormant(AActor* const Actor, UNetConnection* const Connection, const int32 NumConnections, UNetDriver* NetDriver);

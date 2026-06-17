@@ -12,9 +12,9 @@
 #include "MetaHumanAssetReport.h"
 #include "MetaHumanCharacter.h"
 #include "MetaHumanCollection.h"
-#include "MetaHumanCharacterInstance.h"
+#include "MetaHumanInstance.h"
 #include "MetaHumanWardrobeItem.h"
-#include "MetaHumanCharacterPaletteEditorModule.h"
+#include "MetaHumanSDKEditor.h"
 #include "MetaHumanCharacterEditorSettings.h"
 
 #include "Misc/UObjectToken.h"
@@ -27,6 +27,8 @@
 
 bool UMetaHumanCharacterValidationContext::ValidateWardrobeItem(const class UMetaHumanWardrobeItem* InWardrobeItem)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(UMetaHumanCharacterValidationContext::ValidateWardrobeItem);
+
 	FMetaHumanVerificationOptions VerificationOptions;
 	VerificationOptions.bVerbose = false;
 	VerificationOptions.bTreatWarningsAsErrors = false;
@@ -42,6 +44,8 @@ bool UMetaHumanCharacterValidationContext::ValidateWardrobeItem(const class UMet
 
 	if (IsValid(PrincipalAsset))
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(UMetaHumanCharacterValidationContext::ValidateWardrobeItem_ExtensionVerification);
+
 		// Grooms and Clothing extensions are part of the mhpkg validation, so run them manually here
 		// TODO: Ideally this would be handled automatically by the report system, but in the current version, the
 		//		extensions are verifying all wardrobe items in a path which is not what this validation should do
@@ -61,13 +65,37 @@ bool UMetaHumanCharacterValidationContext::ValidateWardrobeItem(const class UMet
 		}
 	}
 
+	// Only add the rule that corresponds to the principal asset's type to avoid running rules that
+	// do nothing for this asset. UVerifyObjectValid is always added as it is type-agnostic.
 	UMetaHumanVerificationRuleCollection* VerificationCollection = NewObject<UMetaHumanVerificationRuleCollection>();
 	VerificationCollection->AddVerificationRule(NewObject<UVerifyObjectValid>());
-	VerificationCollection->AddVerificationRule(NewObject<UVerifyMetaHumanGroom>());
-	VerificationCollection->AddVerificationRule(NewObject<UVerifyMetaHumanOutfitClothing>());
-	VerificationCollection->AddVerificationRule(NewObject<UVerifyMetaHumanSkeletalClothing>());
 
-	VerificationCollection->ApplyAllRules(PrincipalAsset, AssetReport.Get(), VerificationOptions);
+	if (IsValid(PrincipalAsset))
+	{
+		if (PrincipalAsset->IsA<UGroomBindingAsset>())
+		{
+			// Disable expensive validations that are not required when validating wardrobe items.
+			UVerifyMetaHumanGroom* GroomRule = NewObject<UVerifyMetaHumanGroom>();
+			GroomRule->bDetailedGroomingMeshVerification = false;
+			GroomRule->bVerifyGroomToMeshAlignment = false;
+			GroomRule->bVerifyCardsStrandsAlignment = false;
+			GroomRule->bVerifyMeshesStrandsAlignment = false;
+			VerificationCollection->AddVerificationRule(GroomRule);
+		}
+		else if (PrincipalAsset->IsA<UChaosOutfitAsset>())
+		{
+			VerificationCollection->AddVerificationRule(NewObject<UVerifyMetaHumanOutfitClothing>());
+		}
+		else if (PrincipalAsset->IsA<USkeletalMesh>())
+		{
+			VerificationCollection->AddVerificationRule(NewObject<UVerifyMetaHumanSkeletalClothing>());
+		}
+	}
+
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(UMetaHumanCharacterValidationContext::ValidateWardrobeItem_ApplyAllRules);
+		VerificationCollection->ApplyAllRules(PrincipalAsset, AssetReport.Get(), VerificationOptions);
+	}
 
 	const EMetaHumanOperationResult ReportResult = AssetReport->GetReportResult();
 

@@ -35,7 +35,7 @@ static UObject* GetGeneratorClassOuter(UPackage* InPackage)
 	// so FindAssetInPackage would fail in finding the BP object
 	// the transient flag was needed such that recompile VM does not dirty BP
 	TArray<UObject*> TopLevelObjects;
-	GetObjectsWithOuter(InPackage, TopLevelObjects, false);
+	GetObjectsWithOuter(InPackage, TopLevelObjects, EGetObjectsFlags::None);
 	
 	UObject* AssetObject = nullptr;
 	for (UObject* Object : TopLevelObjects)
@@ -89,9 +89,9 @@ void FRigVMBranchInfo::Serialize(FArchive& Ar)
 
 ERigVMExecuteResult FRigVMLazyBranch::Execute(FRigVMExtendedExecuteContext& Context)
 {
-	check(VM);
 	if(BranchInfo.IsValid())
 	{
+		check(VM);
 		return VM->ExecuteBranch(Context, BranchInfo);
 	}
 
@@ -101,15 +101,11 @@ ERigVMExecuteResult FRigVMLazyBranch::Execute(FRigVMExtendedExecuteContext& Cont
 
 ERigVMExecuteResult FRigVMLazyBranch::ExecuteIfRequired(FRigVMExtendedExecuteContext& Context, uint32 InSliceHash)
 {
-	check(VM);
-
-	const uint32 Hash = GetTypeHash(Context.GetNumExecutions());
-	uint32& StoredHash = Context.LazyBranchExecuteState[BranchInfo.Index].SliceHashToNumInstruction.FindOrAdd(InSliceHash, UINT32_MAX);
-	if(Hash != StoredHash)
+	FRigVMInstructionSetExecuteState& ExecuteState = Context.Frame->LazyBranchExecuteState[BranchInfo.Index];
+	const uint32 HashForLazyBranch = Context.GetHashForLazyBranch();
+	if(ExecuteState.RequiresExecute(InSliceHash, HashForLazyBranch))
 	{
-		const ERigVMExecuteResult Result = Execute(Context);
-		StoredHash = Hash;
-		return Result;
+		return Execute(Context);
 	}
 	
 	return ERigVMExecuteResult::Succeeded;
@@ -135,245 +131,6 @@ bool FRigVMMemoryHandle::ComputeLazyValueIfNecessary(FRigVMExtendedExecuteContex
 {
 	check(IsLazy());
 	return LazyBranch->ExecuteIfRequired(Context, InSliceHash) != ERigVMExecuteResult::Failed;
-}
-
-////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-
-FRigVMPropertyDescription::FRigVMPropertyDescription(const FProperty* InProperty, const FString& InDefaultValue, const FName& InName)
-	: Name(InName)
-	, Property(InProperty)
-	, CPPType()
-	, CPPTypeObject(nullptr)
-	, Containers()
-	, DefaultValue(InDefaultValue)
-{
-	if(InName.IsNone() && Property != nullptr)
-	{
-		Name = Property->GetFName();
-	}
-
-	if(CPPType.IsEmpty() && Property != nullptr)
-	{
-		CPPType = RigVMTypeUtils::GetCPPTypeFromProperty(Property);
-
-		if(CPPType == RigVMTypeUtils::UInt8Type)
-		{
-			if(CastField<FBoolProperty>(Property))
-			{
-				CPPType = RigVMTypeUtils::BoolType;
-			}
-		}
-		else if(CPPType == RigVMTypeUtils::UInt8ArrayType)
-		{
-			if(const FArrayProperty* ArrayProperty = CastField<FArrayProperty>(Property))
-			{
-				if(CastField<FBoolProperty>(ArrayProperty->Inner))
-				{
-					CPPType = RigVMTypeUtils::BoolArrayType;
-				}
-			}
-		}
-	}
-
-	if(CPPTypeObject == nullptr && Property != nullptr)
-	{
-		const FProperty* ValueProperty = Property;
-		while(const FArrayProperty* ArrayProperty = CastField<FArrayProperty>(ValueProperty))
-		{
-			ValueProperty = ArrayProperty->Inner;
-		}
-		if(const FStructProperty* StructProperty = CastField<FStructProperty>(ValueProperty))
-		{
-			CPPTypeObject = StructProperty->Struct;
-		}
-#if UE_RIGVM_UOBJECT_PROPERTIES_ENABLED
-		else if(const FClassProperty* ClassProperty = CastField<FClassProperty>(ValueProperty))
-		{
-			CPPTypeObject = ClassProperty->MetaClass;
-		}
-		else if(const FObjectProperty* ObjectProperty = CastField<FObjectProperty>(ValueProperty))
-		{
-			CPPTypeObject = ObjectProperty->PropertyClass;
-		}
-#endif
-#if UE_RIGVM_UINTERFACE_PROPERTIES_ENABLED
-		else if (const FInterfaceProperty* InterfaceProperty = CastField<FInterfaceProperty>(ValueProperty))
-		{
-			CPPTypeObject = InterfaceProperty->InterfaceClass;
-		}
-#endif
-		else if(const FEnumProperty* EnumProperty = CastField<FEnumProperty>(ValueProperty))
-		{
-			CPPTypeObject = EnumProperty->GetEnum();
-		}
-		else if(const FByteProperty* ByteProperty = CastField<FByteProperty>(ValueProperty))
-		{
-			CPPTypeObject = ByteProperty->Enum;
-		}
-	}
-	
-	// make sure to use valid names only
-	SanitizeName();
-
-	// walk the property until you reach the tail
-	// and build up the container array along the way
-	const FProperty* ChildProperty = InProperty;
-	do
-	{
-		if(ChildProperty->IsA<FObjectProperty>() ||
-			ChildProperty->IsA<FSoftObjectProperty>())
-		{
-			checkf(RigVMCore::SupportsUObjects(), TEXT("UClass types are not supported."));
-		}
-
-		if (ChildProperty->IsA<FInterfaceProperty>())
-		{
-			checkf(RigVMCore::SupportsUInterfaces(), TEXT("UInterface types are not supported."));
-		}
-
-		if(const FArrayProperty* ArrayProperty = CastField<FArrayProperty>(ChildProperty))
-		{
-			Containers.Add(EPinContainerType::Array);
-			ChildProperty = ArrayProperty->Inner;
-		}
-		else if(const FSetProperty* SetProperty = CastField<FSetProperty>(ChildProperty))
-		{
-			checkNoEntry();
-		}
-		else if(const FMapProperty* MapProperty = CastField<FMapProperty>(ChildProperty))
-		{
-			Containers.Add(EPinContainerType::Map);
-			ChildProperty = MapProperty->ValueProp;
-		}
-		else
-		{
-			ChildProperty = nullptr;
-		}
-	}
-	while (ChildProperty);
-}
-
-FRigVMPropertyDescription::FRigVMPropertyDescription(const FName& InName, const FString& InCPPType, UObject* InCPPTypeObject, const FString& InDefaultValue)
-	: Name(InName)
-	, Property(nullptr)
-	, CPPType(InCPPType)
-	, CPPTypeObject(InCPPTypeObject)
-	, Containers()
-	, DefaultValue(InDefaultValue)
-{
-	if(CPPTypeObject)
-	{
-		if(CPPTypeObject->IsA<UClass>())
-		{
-			if (!RigVMCore::SupportsUInterfaces() || !Cast<UClass>(CPPTypeObject)->IsChildOf<UInterface>())
-			{
-				checkf(RigVMCore::SupportsUObjects(), TEXT("UClass types are not supported."));
-			}
-		}
-	}
-
-	// only allow valid names
-	SanitizeName();
-
-	FString TailCPPType = CPPType;
-
-	// build the containers and validate the expected string
-	// for the tail CPP type
-	do
-	{
-		if(TailCPPType.RemoveFromStart(ArrayPrefix))
-		{
-			Containers.Add(EPinContainerType::Array);
-			verify(TailCPPType.RemoveFromEnd(ContainerSuffix));
-		}
-		else if(TailCPPType.RemoveFromStart(MapPrefix))
-		{
-			Containers.Add(EPinContainerType::Map);
-			verify(TailCPPType.RemoveFromEnd(ContainerSuffix));
-		}
-		else
-		{
-			break;
-		}
-	}
-	while(!TailCPPType.IsEmpty());
-
-	// sanity check the CPPType matches the provided struct
-	if(const UScriptStruct* ScriptStruct = Cast<UScriptStruct>(CPPTypeObject))
-	{
-		checkf(TailCPPType == RigVMTypeUtils::GetUniqueStructTypeName(ScriptStruct), TEXT("CPPType '%s' doesn't match provided Struct '%s'"),
-			*TailCPPType, *RigVMTypeUtils::GetUniqueStructTypeName(ScriptStruct));
-	}
-}
-
-FName FRigVMPropertyDescription::SanitizeName(const FName& InName)
-{
-	FString NameString = InName.ToString();
-	SanitizeName(NameString);
-
-	if (NameString != InName.ToString())
-	{
-		return *NameString;
-	}
-
-	return InName;
-
-}
-
-void FRigVMPropertyDescription::SanitizeName(FString& InString)
-{
-	// Sanitize the name
-	for (int32 i = 0; i < InString.Len(); ++i)
-	{
-		TCHAR& C = InString[i];
-
-		const bool bGoodChar = FChar::IsAlpha(C) ||							// Any letter
-			(C == '_') || 													// _ anytime
-			((i > 0) && (FChar::IsDigit(C)));								// 0-9 after the first character
-
-		if (!bGoodChar)
-		{
-			C = '_';
-		}
-	}
-}
-
-void FRigVMPropertyDescription::SanitizeName()
-{
-	Name = SanitizeName(Name);
-}
-
-FString FRigVMPropertyDescription::GetTailCPPType() const
-{
-	FString TailCPPType = CPPType;
-
-	// walk the containers and remove prefix and
-	// suffix from the path. Turns 'TArray<TArray<float>>' to 'float'
-	for(EPinContainerType Container : Containers)
-	{
-		switch(Container)
-		{
-			case EPinContainerType::Array:
-			{
-				verify(TailCPPType.RemoveFromStart(ArrayPrefix));
-				verify(TailCPPType.RemoveFromEnd(ContainerSuffix));
-				break;
-			}		
-			case EPinContainerType::Map:
-			{
-				verify(TailCPPType.RemoveFromStart(MapPrefix));
-				verify(TailCPPType.RemoveFromEnd(ContainerSuffix));
-				break;
-			}		
-			case EPinContainerType::None:
-			default:
-			{
-				break;
-			}
-		}
-	}
-	
-	return TailCPPType;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -435,6 +192,11 @@ void URigVMMemoryStorageGeneratorClass::PostLoad()
 	// rebuild property list and property path list
 	RefreshLinkedProperties();
 	RefreshPropertyPaths();
+
+	// Mark the class as deprecated so it doesn't show up in asset searches
+	// and UI elements. This also avoids the call into
+	// GetStructPathName / GetClassPathName during asset registry searches.
+	ClassFlags |= CLASS_Deprecated;
 }
 
 const FString& URigVMMemoryStorageGeneratorClass::GetClassName(ERigVMMemoryType InMemoryType)
@@ -721,7 +483,7 @@ FProperty* URigVMMemoryStorageGeneratorClass::AddProperty(URigVMMemoryStorageGen
 				case EPinContainerType::Array:
 				{
 					// create an array property as a container for the tail
-					FArrayProperty* ArrayProperty = new FArrayProperty(PropertyOwner, InProperty.Name, RF_Public);
+					FArrayProperty* ArrayProperty = new FArrayProperty(PropertyOwner, InProperty.Name);
 					*ValuePropertyPtr = ArrayProperty;
 					ValuePropertyPtr = &ArrayProperty->Inner;
 					PropertyOwner = ArrayProperty;
@@ -731,7 +493,7 @@ FProperty* URigVMMemoryStorageGeneratorClass::AddProperty(URigVMMemoryStorageGen
 				{
 					// create a map property as a container for the tail
 					checkNoEntry(); // this is not implemented yet
-					FMapProperty* MapProperty = new FMapProperty(PropertyOwner, InProperty.Name, RF_Public);
+					FMapProperty* MapProperty = new FMapProperty(PropertyOwner, InProperty.Name);
 					*ValuePropertyPtr = MapProperty;
 					ValuePropertyPtr = &MapProperty->ValueProp;
 					PropertyOwner = MapProperty;
@@ -755,13 +517,13 @@ FProperty* URigVMMemoryStorageGeneratorClass::AddProperty(URigVMMemoryStorageGen
 		{
 			if(UEnum* Enum = Cast<UEnum>(InProperty.CPPTypeObject))
 			{
-				FByteProperty* EnumProperty = new FByteProperty(PropertyOwner, InProperty.Name, RF_Public);
+				FByteProperty* EnumProperty = new FByteProperty(PropertyOwner, InProperty.Name);
 				EnumProperty->Enum = Enum;
 				(*ValuePropertyPtr) = EnumProperty;
 			}
 			else if(UScriptStruct* ScriptStruct = Cast<UScriptStruct>(InProperty.CPPTypeObject))
 			{
-				FStructProperty* StructProperty = new FStructProperty(PropertyOwner, InProperty.Name, RF_Public);
+				FStructProperty* StructProperty = new FStructProperty(PropertyOwner, InProperty.Name);
 				StructProperty->Struct = ScriptStruct;
 				(*ValuePropertyPtr) = StructProperty;
 			}
@@ -772,13 +534,13 @@ FProperty* URigVMMemoryStorageGeneratorClass::AddProperty(URigVMMemoryStorageGen
 				const bool bIsClass = RigVMTypeUtils::IsUClassType(InProperty.CPPType);
 				if(bIsClass)
 				{
-					FClassProperty* ClassProperty = new FClassProperty(PropertyOwner, InProperty.Name, RF_Public);
+					FClassProperty* ClassProperty = new FClassProperty(PropertyOwner, InProperty.Name);
 					ClassProperty->SetMetaClass(PropertyClass);
 					(*ValuePropertyPtr) = ClassProperty;
 				}
 				else
 				{
-					FObjectProperty* ObjectProperty = new FObjectProperty(PropertyOwner, InProperty.Name, RF_Public);
+					FObjectProperty* ObjectProperty = new FObjectProperty(PropertyOwner, InProperty.Name);
 					ObjectProperty->SetPropertyClass(PropertyClass);
 					(*ValuePropertyPtr) = ObjectProperty;
 				}
@@ -795,34 +557,34 @@ FProperty* URigVMMemoryStorageGeneratorClass::AddProperty(URigVMMemoryStorageGen
 			const FString BaseCPPType = InProperty.GetTailCPPType();
 			if(BaseCPPType.Equals(RigVMTypeUtils::BoolType, ESearchCase::IgnoreCase))
 			{
-				FBoolProperty* BoolProperty = new FBoolProperty(PropertyOwner, InProperty.Name, RF_Public); 
+				FBoolProperty* BoolProperty = new FBoolProperty(PropertyOwner, InProperty.Name); 
 				BoolProperty->SetBoolSize(sizeof(bool), true);
 				(*ValuePropertyPtr) = BoolProperty;
 			}
 			else if(BaseCPPType.Equals(RigVMTypeUtils::Int32Type, ESearchCase::IgnoreCase) ||
 				BaseCPPType.Equals(IntString, ESearchCase::IgnoreCase))
 			{
-				(*ValuePropertyPtr) = new FIntProperty(PropertyOwner, InProperty.Name, RF_Public);;
+				(*ValuePropertyPtr) = new FIntProperty(PropertyOwner, InProperty.Name);
 			}
 			else if(BaseCPPType.Equals(RigVMTypeUtils::UInt32Type, ESearchCase::IgnoreCase))
 			{
-				(*ValuePropertyPtr) = new FUInt32Property(PropertyOwner, InProperty.Name, RF_Public);;
+				(*ValuePropertyPtr) = new FUInt32Property(PropertyOwner, InProperty.Name);
 			}
 			else if(BaseCPPType.Equals(RigVMTypeUtils::FloatType, ESearchCase::IgnoreCase))
 			{
-				(*ValuePropertyPtr) = new FFloatProperty(PropertyOwner, InProperty.Name, RF_Public);;
+				(*ValuePropertyPtr) = new FFloatProperty(PropertyOwner, InProperty.Name);
 			}
 			else if(BaseCPPType.Equals(RigVMTypeUtils::DoubleType, ESearchCase::IgnoreCase))
 			{
-				(*ValuePropertyPtr) = new FDoubleProperty(PropertyOwner, InProperty.Name, RF_Public);;
+				(*ValuePropertyPtr) = new FDoubleProperty(PropertyOwner, InProperty.Name);
 			}
 			else if(BaseCPPType.Equals(RigVMTypeUtils::FStringType, ESearchCase::IgnoreCase))
 			{
-				(*ValuePropertyPtr) = new FStrProperty(PropertyOwner, InProperty.Name, RF_Public);;
+				(*ValuePropertyPtr) = new FStrProperty(PropertyOwner, InProperty.Name);
 			}
 			else if(BaseCPPType.Equals(RigVMTypeUtils::FNameType, ESearchCase::IgnoreCase))
 			{
-				(*ValuePropertyPtr) = new FNameProperty(PropertyOwner, InProperty.Name, RF_Public);;
+				(*ValuePropertyPtr) = new FNameProperty(PropertyOwner, InProperty.Name);
 			}
 			else
 			{
@@ -842,7 +604,7 @@ FProperty* URigVMMemoryStorageGeneratorClass::AddProperty(URigVMMemoryStorageGen
 				{
 					if(RigVMTypeUtils::GetUniqueStructTypeName(BaseStructure) == BaseCPPType)
 					{
-						FStructProperty* StructProperty = new FStructProperty(PropertyOwner, InProperty.Name, RF_Public);
+						FStructProperty* StructProperty = new FStructProperty(PropertyOwner, InProperty.Name);
 						StructProperty->Struct = BaseStructure;
 						(*ValuePropertyPtr) = StructProperty;
 						break;
@@ -1124,7 +886,7 @@ bool URigVMMemoryStorage::CopyProperty(
 
 			if (!ReportedErrors.Contains(Message))
 			{
-				UE_LOG(LogRigVM, Error, TEXT("%s"), *Message);
+				UE_LOGF(LogRigVM, Error, "%ls", *Message);
 				ReportedErrors.Add(Message);
 			}
 			

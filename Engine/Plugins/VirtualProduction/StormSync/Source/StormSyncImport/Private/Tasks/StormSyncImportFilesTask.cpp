@@ -8,7 +8,7 @@
 
 void FStormSyncImportFilesTask::Run()
 {
-	UE_LOG(LogStormSyncImport, Display, TEXT("FStormSyncImportFilesTask::Run for %s"), *Filename);
+	UE_LOGF(LogStormSyncImport, Display, "FStormSyncImportFilesTask::Run for %ls", *Filename);
 	UStormSyncImportSubsystem::Get().PerformFileImport(Filename);
 	FStormSyncCoreDelegates::OnFileImported.Broadcast(Filename);
 }

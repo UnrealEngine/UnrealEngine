@@ -11,6 +11,8 @@
 #include "PropertyBindingPath.h"
 #endif // WITH_EDITOR
 
+#include "Algo/Copy.h"
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PropertyBindingBindingCollection)
 
 #if WITH_EDITOR
@@ -193,31 +195,22 @@ void FPropertyBindingBindingCollection::GetBindingsFor(const FGuid InStructID, T
 	});
 }
 
-void FPropertyBindingBindingCollection::RemoveInvalidBindings(const TMap<FGuid, const FPropertyBindingDataView>& InValidStructs)
+void FPropertyBindingBindingCollection::RemoveInvalidBindings(const TMap<FGuid, const FPropertyBindingDataView>& InValidStructs, EInvalidBindingCriteria InCriteria)
 {
 	const UObject* LogOwner = GetLogOwner();
 	// first pass, we remove invalid ones
-	RemoveBindingsInternal([LogOwner, InValidStructs](const FPropertyBindingBinding& Binding)
+	RemoveBindingsInternal([LogOwner, InValidStructs, InCriteria](const FPropertyBindingBinding& Binding)
 		{
-			// Remove binding if it's target struct has been removed
-			if (!InValidStructs.Contains(Binding.GetTargetPath().GetStructID()))
-			{
-				// Remove
-				return true;
-			}
-
-			// Target path should always have at least one segment (copy bind directly on a target struct/object is not allowed). 
-			if (Binding.GetTargetPath().IsPathEmpty())
-			{
-				return true;
-			}
-
 			constexpr bool bHandleRedirects = true;
 
-			// Remove binding if path containing instanced indirections (e.g. instance struct or object) cannot be resolved.
 			{
 				const FPropertyBindingDataView* SourceValue = InValidStructs.Find(Binding.GetSourcePath().GetStructID());
-				if (SourceValue && SourceValue->IsValid())
+				if (EnumHasAnyFlags(InCriteria, EInvalidBindingCriteria::RemoveMissingSourceStruct) && (!SourceValue || !SourceValue->IsValid()))
+				{
+					return true;
+				}
+
+				if (EnumHasAnyFlags(InCriteria, EInvalidBindingCriteria::RemoveFailedToResolveSourcePath) && SourceValue && SourceValue->IsValid())
 				{
 					FString Error;
 					TArray<FPropertyBindingPathIndirection> Indirections;
@@ -233,16 +226,30 @@ void FPropertyBindingBindingCollection::RemoveInvalidBindings(const TMap<FGuid, 
 			}
 			
 			{
-				const FPropertyBindingDataView TargetValue = InValidStructs.FindChecked(Binding.GetTargetPath().GetStructID());
-				FString Error;
-				TArray<FPropertyBindingPathIndirection> Indirections;
-				if (!Binding.GetTargetPath().ResolveIndirectionsWithValue(TargetValue, Indirections, &Error, bHandleRedirects))
+				const FPropertyBindingDataView* TargetValue = InValidStructs.Find(Binding.GetTargetPath().GetStructID());
+				if (EnumHasAnyFlags(InCriteria, EInvalidBindingCriteria::RemoveMissingTargetStruct) &&(!TargetValue || !TargetValue->IsValid()))
 				{
-					PROPERTY_BINDINGS_LOG(LogOwner, Log, TEXT("Removing binding from '%s' because target path '%s' cannot be resolved: %s"),
-						*GetPathNameSafe(LogOwner), *Binding.GetTargetPath().ToString(), *Error);
-
-					// Remove
 					return true;
+				}
+
+				if (EnumHasAnyFlags(InCriteria, EInvalidBindingCriteria::RemoveFailedToResolveTargetPath) && TargetValue && TargetValue->IsValid())
+				{
+					// Target path should always have at least one segment (copy bind directly on a target struct/object is not allowed). 
+					if (Binding.GetTargetPath().IsPathEmpty())
+					{
+						return true;
+					}
+
+					FString Error;
+					TArray<FPropertyBindingPathIndirection> Indirections;
+					if (!Binding.GetTargetPath().ResolveIndirectionsWithValue(*TargetValue, Indirections, &Error, bHandleRedirects))
+					{
+						PROPERTY_BINDINGS_LOG(LogOwner, Log, TEXT("Removing binding from '%s' because target path '%s' cannot be resolved: %s"),
+							*GetPathNameSafe(LogOwner), *Binding.GetTargetPath().ToString(), *Error);
+
+						// Remove
+						return true;
+					}
 				}
 			}
 
@@ -341,6 +348,8 @@ void FPropertyBindingBindingCollection::Reset()
 
 bool FPropertyBindingBindingCollection::ResolvePaths()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FPropertyBindingBindingCollection::ResolvePaths)
+
 	PropertyIndirections.Reset();
 	PropertyCopies.SetNum(GetNumBindings());
 
@@ -469,7 +478,7 @@ bool FPropertyBindingBindingCollection::ResolvePath(const FPropertyBindingDataVi
 	}
 
 	FString Error;
-	TArray<FPropertyBindingPathIndirection> PathIndirections;
+	TArray<FPropertyBindingPathIndirection, TInlineAllocator<16>> PathIndirections;
 	if (!Path.ResolveIndirectionsWithValue(DataView, PathIndirections, &Error))
 	{
 		PROPERTY_BINDINGS_LOG(GetLogOwner(), Error, TEXT("%hs: %s"), __FUNCTION__, *Error);
@@ -633,10 +642,15 @@ bool FPropertyBindingBindingCollection::ResolveCopyInfoBetweenIndirections(const
 	OutCopyInfo.Type = EPropertyCopyType::None;
 
 	// Flip Copy source and copy target if the copy direction is reversed
-	const FProperty* CopySourceProperty = OutCopyInfo.bCopyFromTargetToSource ? TargetProperty : SourceProperty;
-	const UStruct* CopySourceStruct = OutCopyInfo.bCopyFromTargetToSource ? InTargetIndirection.GetContainerStruct() : InSourceIndirection.GetContainerStruct();
-	const FProperty* CopyTargetProperty = OutCopyInfo.bCopyFromTargetToSource ? SourceProperty : TargetProperty;
-	const UStruct* CopyTargetStruct = OutCopyInfo.bCopyFromTargetToSource ? InSourceIndirection.GetContainerStruct() : InTargetIndirection.GetContainerStruct();
+	const FProperty* CopySourceProperty = SourceProperty;
+	const UStruct* CopySourceStruct = InSourceIndirection.GetContainerStruct();
+	const FProperty* CopyTargetProperty = TargetProperty;
+	const UStruct* CopyTargetStruct = InTargetIndirection.GetContainerStruct();
+	if (OutCopyInfo.bCopyFromTargetToSource)
+	{
+		Swap(CopySourceProperty, CopyTargetProperty);
+		Swap(CopySourceStruct, CopyTargetStruct);
+	}
 
 	if (CopySourceProperty == nullptr)
 	{
@@ -682,7 +696,20 @@ bool FPropertyBindingBindingCollection::ResolveCopyInfoBetweenIndirections(const
 		}
 	}
 
-	const UE::PropertyBinding::EPropertyCompatibility Compatibility = UE::PropertyBinding::GetPropertyCompatibility(CopySourceProperty, CopyTargetProperty);
+	UE::PropertyBinding::EPropertyCompatibility Compatibility = UE::PropertyBinding::GetPropertyCompatibility(CopySourceProperty, CopyTargetProperty);
+
+	if (Compatibility == UE::PropertyBinding::EPropertyCompatibility::Promotable)
+	{
+		const FArrayProperty* CopyTargetArrayProperty = CastField<FArrayProperty>(CopyTargetProperty);
+		const FArrayProperty* CopySourceArrayProperty = CastField<FArrayProperty>(CopySourceProperty);
+		if (CopyTargetArrayProperty && CopySourceArrayProperty)
+		{
+			OutCopyInfo.bPromoteArrayCopy = true;
+			CopyTargetProperty = CopyTargetArrayProperty->Inner;
+			CopySourceProperty = CopySourceArrayProperty->Inner;
+			Compatibility = UE::PropertyBinding::GetPropertyCompatibility(CopySourceProperty, CopyTargetProperty);
+		}
+	}
 
 	// Extract underlying types for enums
 	if (const FEnumProperty* EnumPropertyA = CastField<const FEnumProperty>(CopySourceProperty))
@@ -714,8 +741,10 @@ bool FPropertyBindingBindingCollection::ResolveCopyInfoBetweenIndirections(const
 		}
 		else if (CastField<FObjectPropertyBase>(CopyTargetProperty))
 		{
-			if (CopySourceProperty->IsA<FSoftObjectProperty>()
-				&& CopyTargetProperty->IsA<FSoftObjectProperty>())
+			const bool bBothAreSoftObjectProperty = CopySourceProperty->IsA<FSoftObjectProperty>() && CopyTargetProperty->IsA<FSoftObjectProperty>();
+			const bool bBothAreWeakObjectProperty = CopySourceProperty->IsA<FWeakObjectProperty>() && CopyTargetProperty->IsA<FWeakObjectProperty>();
+			const bool bBothAreLazyObjectProperty = CopySourceProperty->IsA<FLazyObjectProperty>() && CopyTargetProperty->IsA<FLazyObjectProperty>();
+			if (bBothAreSoftObjectProperty || bBothAreWeakObjectProperty || bBothAreLazyObjectProperty)
 			{
 				// Use CopyComplex when copying soft object to another soft object so that we do not try to dereference the object (just copies the path).
 				// This handles soft class too.
@@ -913,7 +942,7 @@ uint8* FPropertyBindingBindingCollection::GetAddress(FPropertyBindingDataView In
 		}
 		case EPropertyBindingPropertyAccessType::WeakObject:
 		{
-			TWeakObjectPtr<UObject>& WeakObjectPtr = *reinterpret_cast<TWeakObjectPtr<UObject>*>(Address + Indirection->Offset);
+			FWeakObjectPtr& WeakObjectPtr = *reinterpret_cast<FWeakObjectPtr*>(Address + Indirection->Offset);
 			UObject* Object = WeakObjectPtr.Get();
 			Address = reinterpret_cast<uint8*>(Object);
 			break;
@@ -1022,11 +1051,12 @@ uint8* FPropertyBindingBindingCollection::GetAddress(FPropertyBindingDataView In
 
 bool FPropertyBindingBindingCollection::PerformCopy(const FPropertyBindingCopyInfo& Copy, uint8* SourceAddress, uint8* TargetAddress) const
 {
-	const FProperty* SourceLeafProperty = Copy.bCopyFromTargetToSource ? Copy.TargetLeafProperty : Copy.SourceLeafProperty;
-	const FProperty* TargetLeafProperty = Copy.bCopyFromTargetToSource ? Copy.SourceLeafProperty : Copy.TargetLeafProperty;
+	const FProperty* SourceLeafProperty = Copy.SourceLeafProperty;
+	const FProperty* TargetLeafProperty = Copy.TargetLeafProperty;
 	if (Copy.bCopyFromTargetToSource)
 	{
 		Swap(SourceAddress, TargetAddress);
+		Swap(SourceLeafProperty, TargetLeafProperty);
 	}
 
 	// 'SourceAddress' can only be nullptr for object copy (e.g., EPropertyCopyType::CopyObject)
@@ -1046,145 +1076,174 @@ bool FPropertyBindingBindingCollection::PerformCopy(const FPropertyBindingCopyIn
 
 	check(TargetLeafProperty);
 	
-	switch (Copy.Type)
-	{
-	case EPropertyCopyType::CopyPlain:
-		FMemory::Memcpy(TargetAddress, SourceAddress, Copy.CopySize);
-		break;
-	case EPropertyCopyType::CopyComplex:
-		TargetLeafProperty->CopyCompleteValue(TargetAddress, SourceAddress);
-		break;
-	case EPropertyCopyType::CopyBool:
-		CastFieldChecked<const FBoolProperty>(TargetLeafProperty)->SetPropertyValue(TargetAddress, CastFieldChecked<const FBoolProperty>(SourceLeafProperty)->GetPropertyValue(SourceAddress));
-		break;
-	case EPropertyCopyType::CopyStruct:
-		// If SourceProperty == nullptr (pointing to the struct source directly), the GetAddress() did the right thing and is pointing to the beginning of the struct. 
-		CastFieldChecked<const FStructProperty>(TargetLeafProperty)->Struct->CopyScriptStruct(TargetAddress, SourceAddress);
-		break;
-	case EPropertyCopyType::CopyObject:
-		if (SourceLeafProperty == nullptr || SourceAddress == nullptr)
+	auto PerformCopyInternal = [Self = this, &Copy](const FProperty* SourceLeafProperty, uint8* SourceAddress, const FProperty* TargetLeafProperty, uint8* TargetAddress)
 		{
-			// Source is pointing at object directly.
-			CastFieldChecked<const FObjectPropertyBase>(TargetLeafProperty)->SetObjectPropertyValue(TargetAddress, reinterpret_cast<UObject*>(SourceAddress));
-		}
-		else
-		{
-			CastFieldChecked<const FObjectPropertyBase>(TargetLeafProperty)->SetObjectPropertyValue(TargetAddress, CastFieldChecked<const FObjectPropertyBase>(SourceLeafProperty)->GetObjectPropertyValue(SourceAddress));
-		}
-		break;
-	case EPropertyCopyType::CopyName:
-		CastFieldChecked<const FNameProperty>(TargetLeafProperty)->SetPropertyValue(TargetAddress, CastFieldChecked<const FNameProperty>(SourceLeafProperty)->GetPropertyValue(SourceAddress));
-		break;
-	case EPropertyCopyType::CopyFixedArray:
+			switch (Copy.Type)
+			{
+			case EPropertyCopyType::CopyPlain:
+				FMemory::Memcpy(TargetAddress, SourceAddress, Copy.CopySize);
+				break;
+			case EPropertyCopyType::CopyComplex:
+				TargetLeafProperty->CopyCompleteValue(TargetAddress, SourceAddress);
+				break;
+			case EPropertyCopyType::CopyBool:
+				CastFieldChecked<const FBoolProperty>(TargetLeafProperty)->SetPropertyValue(TargetAddress, CastFieldChecked<const FBoolProperty>(SourceLeafProperty)->GetPropertyValue(SourceAddress));
+				break;
+			case EPropertyCopyType::CopyStruct:
+				// If SourceProperty == nullptr (pointing to the struct source directly), the GetAddress() did the right thing and is pointing to the beginning of the struct. 
+				CastFieldChecked<const FStructProperty>(TargetLeafProperty)->Struct->CopyScriptStruct(TargetAddress, SourceAddress);
+				break;
+			case EPropertyCopyType::CopyObject:
+				if (SourceLeafProperty == nullptr || SourceAddress == nullptr)
+				{
+					// Source is pointing at object directly.
+					CastFieldChecked<const FObjectPropertyBase>(TargetLeafProperty)->SetObjectPropertyValue(TargetAddress, reinterpret_cast<UObject*>(SourceAddress));
+				}
+				else
+				{
+					CastFieldChecked<const FObjectPropertyBase>(TargetLeafProperty)->SetObjectPropertyValue(TargetAddress, CastFieldChecked<const FObjectPropertyBase>(SourceLeafProperty)->GetObjectPropertyValue(SourceAddress));
+				}
+				break;
+			case EPropertyCopyType::CopyName:
+				CastFieldChecked<const FNameProperty>(TargetLeafProperty)->SetPropertyValue(TargetAddress, CastFieldChecked<const FNameProperty>(SourceLeafProperty)->GetPropertyValue(SourceAddress));
+				break;
+			case EPropertyCopyType::CopyFixedArray:
+			{
+				// Copy into fixed sized array (EditFixedSize). Resizable arrays are copied as Complex, and regular fixed sizes arrays via the regular copies (dim specifies array size).
+				const FArrayProperty* SourceArrayProperty = CastFieldChecked<const FArrayProperty>(SourceLeafProperty);
+				const FArrayProperty* TargetArrayProperty = CastFieldChecked<const FArrayProperty>(TargetLeafProperty);
+				FScriptArrayHelper SourceArrayHelper(SourceArrayProperty, SourceAddress);
+				FScriptArrayHelper TargetArrayHelper(TargetArrayProperty, TargetAddress);
+			
+				const int32 MinSize = FMath::Min(SourceArrayHelper.Num(), TargetArrayHelper.Num());
+				for (int32 ElementIndex = 0; ElementIndex < MinSize; ++ElementIndex)
+				{
+					TargetArrayProperty->Inner->CopySingleValue(TargetArrayHelper.GetRawPtr(ElementIndex), SourceArrayHelper.GetRawPtr(ElementIndex));
+				}
+				break;
+			}
+			case EPropertyCopyType::StructReference:
+			{
+				checkf(Self->PropertyReferenceCopyFunc, TEXT("Not expecting EPropertyCopyType::StructReference if copy functor was not provided"));
+				const FStructProperty* SourceStructProperty = CastFieldChecked<const FStructProperty>(SourceLeafProperty);
+				if (ensure(SourceStructProperty))
+				{
+					Self->PropertyReferenceCopyFunc(*SourceStructProperty, SourceAddress, TargetAddress);
+				}
+				break;
+			}
+			// Bool promotions
+			case EPropertyCopyType::PromoteBoolToByte:
+				*reinterpret_cast<uint8*>(TargetAddress) = (uint8)CastFieldChecked<const FBoolProperty>(SourceLeafProperty)->GetPropertyValue(SourceAddress);
+				break;
+			case EPropertyCopyType::PromoteBoolToInt32:
+				*reinterpret_cast<int32*>(TargetAddress) = (int32)CastFieldChecked<const FBoolProperty>(SourceLeafProperty)->GetPropertyValue(SourceAddress);
+				break;
+			case EPropertyCopyType::PromoteBoolToUInt32:
+				*reinterpret_cast<uint32*>(TargetAddress) = (uint32)CastFieldChecked<const FBoolProperty>(SourceLeafProperty)->GetPropertyValue(SourceAddress);
+				break;
+			case EPropertyCopyType::PromoteBoolToInt64:
+				*reinterpret_cast<int64*>(TargetAddress) = (int64)CastFieldChecked<const FBoolProperty>(SourceLeafProperty)->GetPropertyValue(SourceAddress);
+				break;
+			case EPropertyCopyType::PromoteBoolToFloat:
+				*reinterpret_cast<float*>(TargetAddress) = (float)CastFieldChecked<const FBoolProperty>(SourceLeafProperty)->GetPropertyValue(SourceAddress);
+				break;
+			case EPropertyCopyType::PromoteBoolToDouble:
+				*reinterpret_cast<double*>(TargetAddress) = (double)CastFieldChecked<const FBoolProperty>(SourceLeafProperty)->GetPropertyValue(SourceAddress);
+				break;
+		
+			// Byte promotions	
+			case EPropertyCopyType::PromoteByteToInt32:
+				*reinterpret_cast<int32*>(TargetAddress) = (int32)*reinterpret_cast<const uint8*>(SourceAddress);
+				break;
+			case EPropertyCopyType::PromoteByteToUInt32:
+				*reinterpret_cast<uint32*>(TargetAddress) = (uint32)*reinterpret_cast<const uint8*>(SourceAddress);
+				break;
+			case EPropertyCopyType::PromoteByteToInt64:
+				*reinterpret_cast<int64*>(TargetAddress) = (int64)*reinterpret_cast<const uint8*>(SourceAddress);
+				break;
+			case EPropertyCopyType::PromoteByteToFloat:
+				*reinterpret_cast<float*>(TargetAddress) = (float)*reinterpret_cast<const uint8*>(SourceAddress);
+				break;
+			case EPropertyCopyType::PromoteByteToDouble:
+				*reinterpret_cast<double*>(TargetAddress) = (double)*reinterpret_cast<const uint8*>(SourceAddress);
+				break;
+
+			// Int32 promotions
+			case EPropertyCopyType::PromoteInt32ToInt64:
+				*reinterpret_cast<int64*>(TargetAddress) = (int64)*reinterpret_cast<const int32*>(SourceAddress);
+				break;
+			case EPropertyCopyType::PromoteInt32ToFloat:
+				*reinterpret_cast<float*>(TargetAddress) = (float)*reinterpret_cast<const int32*>(SourceAddress);
+				break;
+			case EPropertyCopyType::PromoteInt32ToDouble:
+				*reinterpret_cast<double*>(TargetAddress) = (double)*reinterpret_cast<const int32*>(SourceAddress);
+				break;
+
+			// Uint32 promotions
+			case EPropertyCopyType::PromoteUInt32ToInt64:
+				*reinterpret_cast<int64*>(TargetAddress) = (int64)*reinterpret_cast<const uint32*>(SourceAddress);
+				break;
+			case EPropertyCopyType::PromoteUInt32ToFloat:
+				*reinterpret_cast<float*>(TargetAddress) = (float)*reinterpret_cast<const uint32*>(SourceAddress);
+				break;
+			case EPropertyCopyType::PromoteUInt32ToDouble:
+				*reinterpret_cast<double*>(TargetAddress) = (double)*reinterpret_cast<const uint32*>(SourceAddress);
+				break;
+
+			// Float promotions
+			case EPropertyCopyType::PromoteFloatToInt32:
+				*reinterpret_cast<int32*>(TargetAddress) = (int32)*reinterpret_cast<const float*>(SourceAddress);
+				break;
+			case EPropertyCopyType::PromoteFloatToInt64:
+				*reinterpret_cast<int64*>(TargetAddress) = (int64)*reinterpret_cast<const float*>(SourceAddress);
+				break;
+			case EPropertyCopyType::PromoteFloatToDouble:
+				*reinterpret_cast<double*>(TargetAddress) = (double)*reinterpret_cast<const float*>(SourceAddress);
+				break;
+
+			// Double promotions
+			case EPropertyCopyType::DemoteDoubleToInt32:
+				*reinterpret_cast<int32*>(TargetAddress) = (int32)*reinterpret_cast<const double*>(SourceAddress);
+				break;
+			case EPropertyCopyType::DemoteDoubleToInt64:
+				*reinterpret_cast<int64*>(TargetAddress) = (int64)*reinterpret_cast<const double*>(SourceAddress);
+				break;
+			case EPropertyCopyType::DemoteDoubleToFloat:
+				*reinterpret_cast<float*>(TargetAddress) = (float)*reinterpret_cast<const double*>(SourceAddress);
+				break;
+
+			default:
+				ensureMsgf(false, TEXT("FStateTreePropertyBindings::PerformCopy: Unhandled copy type %s between '%s' and '%s'"),
+					*StaticEnum<EPropertyCopyType>()->GetValueAsString(Copy.Type), *SourceLeafProperty->GetNameCPP(), *TargetLeafProperty->GetNameCPP());
+				break;
+			}
+		};
+
+	if (!Copy.bPromoteArrayCopy)
 	{
-		// Copy into fixed sized array (EditFixedSize). Resizable arrays are copied as Complex, and regular fixed sizes arrays via the regular copies (dim specifies array size).
+		PerformCopyInternal(SourceLeafProperty, SourceAddress, TargetLeafProperty, TargetAddress);
+	}
+	else
+	{
 		const FArrayProperty* SourceArrayProperty = CastFieldChecked<const FArrayProperty>(SourceLeafProperty);
 		const FArrayProperty* TargetArrayProperty = CastFieldChecked<const FArrayProperty>(TargetLeafProperty);
 		FScriptArrayHelper SourceArrayHelper(SourceArrayProperty, SourceAddress);
 		FScriptArrayHelper TargetArrayHelper(TargetArrayProperty, TargetAddress);
-			
-		const int32 MinSize = FMath::Min(SourceArrayHelper.Num(), TargetArrayHelper.Num());
-		for (int32 ElementIndex = 0; ElementIndex < MinSize; ++ElementIndex)
+
+		const int32 NumberOfElements = SourceArrayHelper.Num();
+		if (TargetArrayProperty->HasAnyPropertyFlags(CPF_EditFixedSize) && TargetArrayHelper.Num() != NumberOfElements)
 		{
-			TargetArrayProperty->Inner->CopySingleValue(TargetArrayHelper.GetRawPtr(ElementIndex), SourceArrayHelper.GetRawPtr(ElementIndex));
+			// The target is of fixed size. The size of the source need to match. It would be bad to copy half or none of the property.
+			PROPERTY_BINDINGS_LOG(GetLogOwner(), Verbose, TEXT("%hs skipped: the target array size do not match '%d'."), __FUNCTION__, NumberOfElements);
+			return false;
 		}
-		break;
-	}
-	case EPropertyCopyType::StructReference:
-	{
-		checkf(PropertyReferenceCopyFunc, TEXT("Not expecting EPropertyCopyType::StructReference if copy functor was not provided"));
-		const FStructProperty* SourceStructProperty = CastFieldChecked<const FStructProperty>(SourceLeafProperty);
-		if (ensure(SourceStructProperty))
+
+		TargetArrayHelper.Resize(NumberOfElements);
+		for (int32 ElementIndex = 0; ElementIndex < NumberOfElements; ++ElementIndex)
 		{
-			PropertyReferenceCopyFunc(*SourceStructProperty, SourceAddress, TargetAddress);
+			PerformCopyInternal(SourceArrayProperty->Inner, SourceArrayHelper.GetRawPtr(ElementIndex), TargetArrayProperty->Inner, TargetArrayHelper.GetRawPtr(ElementIndex));
 		}
-		break;
-	}
-	// Bool promotions
-	case EPropertyCopyType::PromoteBoolToByte:
-		*reinterpret_cast<uint8*>(TargetAddress) = (uint8)CastFieldChecked<const FBoolProperty>(SourceLeafProperty)->GetPropertyValue(SourceAddress);
-		break;
-	case EPropertyCopyType::PromoteBoolToInt32:
-		*reinterpret_cast<int32*>(TargetAddress) = (int32)CastFieldChecked<const FBoolProperty>(SourceLeafProperty)->GetPropertyValue(SourceAddress);
-		break;
-	case EPropertyCopyType::PromoteBoolToUInt32:
-		*reinterpret_cast<uint32*>(TargetAddress) = (uint32)CastFieldChecked<const FBoolProperty>(SourceLeafProperty)->GetPropertyValue(SourceAddress);
-		break;
-	case EPropertyCopyType::PromoteBoolToInt64:
-		*reinterpret_cast<int64*>(TargetAddress) = (int64)CastFieldChecked<const FBoolProperty>(SourceLeafProperty)->GetPropertyValue(SourceAddress);
-		break;
-	case EPropertyCopyType::PromoteBoolToFloat:
-		*reinterpret_cast<float*>(TargetAddress) = (float)CastFieldChecked<const FBoolProperty>(SourceLeafProperty)->GetPropertyValue(SourceAddress);
-		break;
-	case EPropertyCopyType::PromoteBoolToDouble:
-		*reinterpret_cast<double*>(TargetAddress) = (double)CastFieldChecked<const FBoolProperty>(SourceLeafProperty)->GetPropertyValue(SourceAddress);
-		break;
-		
-	// Byte promotions	
-	case EPropertyCopyType::PromoteByteToInt32:
-		*reinterpret_cast<int32*>(TargetAddress) = (int32)*reinterpret_cast<const uint8*>(SourceAddress);
-		break;
-	case EPropertyCopyType::PromoteByteToUInt32:
-		*reinterpret_cast<uint32*>(TargetAddress) = (uint32)*reinterpret_cast<const uint8*>(SourceAddress);
-		break;
-	case EPropertyCopyType::PromoteByteToInt64:
-		*reinterpret_cast<int64*>(TargetAddress) = (int64)*reinterpret_cast<const uint8*>(SourceAddress);
-		break;
-	case EPropertyCopyType::PromoteByteToFloat:
-		*reinterpret_cast<float*>(TargetAddress) = (float)*reinterpret_cast<const uint8*>(SourceAddress);
-		break;
-	case EPropertyCopyType::PromoteByteToDouble:
-		*reinterpret_cast<double*>(TargetAddress) = (double)*reinterpret_cast<const uint8*>(SourceAddress);
-		break;
-
-	// Int32 promotions
-	case EPropertyCopyType::PromoteInt32ToInt64:
-		*reinterpret_cast<int64*>(TargetAddress) = (int64)*reinterpret_cast<const int32*>(SourceAddress);
-		break;
-	case EPropertyCopyType::PromoteInt32ToFloat:
-		*reinterpret_cast<float*>(TargetAddress) = (float)*reinterpret_cast<const int32*>(SourceAddress);
-		break;
-	case EPropertyCopyType::PromoteInt32ToDouble:
-		*reinterpret_cast<double*>(TargetAddress) = (double)*reinterpret_cast<const int32*>(SourceAddress);
-		break;
-
-	// Uint32 promotions
-	case EPropertyCopyType::PromoteUInt32ToInt64:
-		*reinterpret_cast<int64*>(TargetAddress) = (int64)*reinterpret_cast<const uint32*>(SourceAddress);
-		break;
-	case EPropertyCopyType::PromoteUInt32ToFloat:
-		*reinterpret_cast<float*>(TargetAddress) = (float)*reinterpret_cast<const uint32*>(SourceAddress);
-		break;
-	case EPropertyCopyType::PromoteUInt32ToDouble:
-		*reinterpret_cast<double*>(TargetAddress) = (double)*reinterpret_cast<const uint32*>(SourceAddress);
-		break;
-
-	// Float promotions
-	case EPropertyCopyType::PromoteFloatToInt32:
-		*reinterpret_cast<int32*>(TargetAddress) = (int32)*reinterpret_cast<const float*>(SourceAddress);
-		break;
-	case EPropertyCopyType::PromoteFloatToInt64:
-		*reinterpret_cast<int64*>(TargetAddress) = (int64)*reinterpret_cast<const float*>(SourceAddress);
-		break;
-	case EPropertyCopyType::PromoteFloatToDouble:
-		*reinterpret_cast<double*>(TargetAddress) = (double)*reinterpret_cast<const float*>(SourceAddress);
-		break;
-
-	// Double promotions
-	case EPropertyCopyType::DemoteDoubleToInt32:
-		*reinterpret_cast<int32*>(TargetAddress) = (int32)*reinterpret_cast<const double*>(SourceAddress);
-		break;
-	case EPropertyCopyType::DemoteDoubleToInt64:
-		*reinterpret_cast<int64*>(TargetAddress) = (int64)*reinterpret_cast<const double*>(SourceAddress);
-		break;
-	case EPropertyCopyType::DemoteDoubleToFloat:
-		*reinterpret_cast<float*>(TargetAddress) = (float)*reinterpret_cast<const double*>(SourceAddress);
-		break;
-
-	default:
-		ensureMsgf(false, TEXT("FStateTreePropertyBindings::PerformCopy: Unhandled copy type %s between '%s' and '%s'"),
-			*StaticEnum<EPropertyCopyType>()->GetValueAsString(Copy.Type), *SourceLeafProperty->GetNameCPP(), *TargetLeafProperty->GetNameCPP());
-		break;
 	}
 
 	return true;
@@ -1192,6 +1251,8 @@ bool FPropertyBindingBindingCollection::PerformCopy(const FPropertyBindingCopyIn
 
 bool FPropertyBindingBindingCollection::CopyProperty(const FPropertyBindingCopyInfo& Copy, FPropertyBindingDataView SourceStructView, FPropertyBindingDataView TargetStructView) const
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FPropertyBindingBindingCollection::CopyProperty)
+
 	// This is made ensure so that the programmers have the chance to catch it (it's usually programming error not to call ResolvePaths(), and it wont spam log for others.
 	if (!ensureMsgf(bBindingsResolved, TEXT("Bindings must be resolved successfully before copying. See ResolvePaths()")))
 	{
@@ -1230,36 +1291,53 @@ void FPropertyBindingBindingCollection::PerformResetObjects(const FPropertyBindi
 	check(Copy.TargetLeafProperty);
 	check(TargetAddress);
 
-	switch (Copy.Type)
+	auto PerformResetObjectsInternal = [Self = this, Type = Copy.Type](const FProperty* TargetLeafProperty, uint8* TargetAddress)
+		{
+			switch (Type)
+			{
+			case EPropertyCopyType::CopyComplex:
+				TargetLeafProperty->ClearValue(TargetAddress);
+				break;
+			case EPropertyCopyType::CopyStruct:
+				CastFieldChecked<const FStructProperty>(TargetLeafProperty)->Struct->ClearScriptStruct(TargetAddress);
+				break;
+			case EPropertyCopyType::CopyObject:
+				CastFieldChecked<const FObjectPropertyBase>(TargetLeafProperty)->SetObjectPropertyValue(TargetAddress, nullptr);
+				break;
+			case EPropertyCopyType::StructReference:
+				checkf(Self->PropertyReferenceResetFunc, TEXT("Not expecting EPropertyCopyType::StructReference if reset object functor was not provided"));
+				Self->PropertyReferenceResetFunc(TargetAddress);
+				break;
+			case EPropertyCopyType::CopyFixedArray:
+			{
+				// Copy into fixed sized array (EditFixedSize). Resizable arrays are copied as Complex, and regular fixed sizes arrays via the regular copies (dim specifies array size).
+				const FArrayProperty* TargetArrayProperty = CastFieldChecked<const FArrayProperty>(TargetLeafProperty);
+				FScriptArrayHelper TargetArrayHelper(TargetArrayProperty, TargetAddress);
+				for (int32 ElementIndex = 0; ElementIndex < TargetArrayHelper.Num(); ++ElementIndex)
+				{
+					TargetArrayProperty->Inner->ClearValue(TargetArrayHelper.GetRawPtr(ElementIndex));
+				}
+				break;
+			}
+			default:
+				break;
+			}
+		};
+
+	if (!Copy.bPromoteArrayCopy)
 	{
-	case EPropertyCopyType::CopyComplex:
-		Copy.TargetLeafProperty->ClearValue(TargetAddress);
-		break;
-	case EPropertyCopyType::CopyStruct:
-		CastFieldChecked<const FStructProperty>(Copy.TargetLeafProperty)->Struct->ClearScriptStruct(TargetAddress);
-		break;
-	case EPropertyCopyType::CopyObject:
-		CastFieldChecked<const FObjectPropertyBase>(Copy.TargetLeafProperty)->SetObjectPropertyValue(TargetAddress, nullptr);
-		break;
-	case EPropertyCopyType::StructReference:
-		checkf(PropertyReferenceResetFunc, TEXT("Not expecting EPropertyCopyType::StructReference if reset object functor was not provided"));
-		PropertyReferenceResetFunc(TargetAddress);
-		break;
-	case EPropertyCopyType::CopyName:
-		break;
-	case EPropertyCopyType::CopyFixedArray:
+		PerformResetObjectsInternal(Copy.TargetLeafProperty, TargetAddress);
+	}
+	else
 	{
-		// Copy into fixed sized array (EditFixedSize). Resizable arrays are copied as Complex, and regular fixed sizes arrays via the regular copies (dim specifies array size).
 		const FArrayProperty* TargetArrayProperty = CastFieldChecked<const FArrayProperty>(Copy.TargetLeafProperty);
 		FScriptArrayHelper TargetArrayHelper(TargetArrayProperty, TargetAddress);
-		for (int32 ElementIndex = 0; ElementIndex < TargetArrayHelper.Num(); ++ElementIndex)
+		const int32 NumberOfElements = TargetArrayHelper.Num();
+		for (int32 ElementIndex = 0; ElementIndex < NumberOfElements; ++ElementIndex)
 		{
-			TargetArrayProperty->Inner->ClearValue(TargetArrayHelper.GetRawPtr(ElementIndex));
+			PerformResetObjectsInternal(TargetArrayProperty->Inner, TargetArrayHelper.GetRawPtr(ElementIndex));
 		}
-		break;
-	}
-	default:
-		break;
+
 	}
 }
 
@@ -1329,34 +1407,59 @@ bool FPropertyBindingBindingCollection::ContainsAnyStruct(const TSet<const UStru
 		}
 	}
 
-	auto PathContainsStruct = [&InStructs](const FPropertyBindingPath& PropertyPath)
-	{
-		for (const FPropertyBindingPathSegment& Segment : PropertyPath.GetSegments())
-		{
-			if (InStructs.Contains(Segment.GetInstanceStruct()))
-			{
-				return true;
-			}
-		}
-		return false;
-	};
-
+	// @todo: at runtime, we won't be able to check any Container Struct.
+	// Ex: we are able to check Container Structs for FStateTreeEditorPropertyBindings but not FStateTreePropertyBindings 
 	bool bPathContainsStruct = false;
-	VisitBindings([PathContainsStruct, &bPathContainsStruct](const FPropertyBindingBinding& Binding)
-		{
-			if (PathContainsStruct(Binding.GetSourcePath()))
-			{
-				bPathContainsStruct = true;
-				return EVisitResult::Break;
-			}
 
-			if (PathContainsStruct(Binding.GetTargetPath()))
+	TArray<const UStruct*> StructsArray;
+	StructsArray.Reserve(InStructs.Num());
+	Algo::Copy(InStructs, StructsArray, Algo::NoRef);
+
+#if WITH_EDITOR
+	if (const IPropertyBindingBindingCollectionOwner* BindingsOwnerPtr = GetBindingsOwner())
+	{
+		VisitBindings([&bPathContainsStruct, &BindingsOwnerPtr, &StructsArray](const FPropertyBindingBinding& Binding)
 			{
-				bPathContainsStruct = true;
-				return EVisitResult::Break;
-			}
-			return EVisitResult::Continue;
-		});
+				FPropertyBindingDataView SourceDataView;
+				BindingsOwnerPtr->GetBindingDataViewByID(Binding.GetSourcePath().GetStructID(), SourceDataView);
+				if (Binding.GetSourcePath().ContainsAnyStructWithValue(StructsArray, SourceDataView))
+				{
+					bPathContainsStruct = true;
+					return EVisitResult::Break;
+				}
+
+				FPropertyBindingDataView TargetDataView;
+				BindingsOwnerPtr->GetBindingDataViewByID(Binding.GetTargetPath().GetStructID(), TargetDataView);
+				if (Binding.GetTargetPath().ContainsAnyStructWithValue(StructsArray, TargetDataView))
+				{
+					bPathContainsStruct = true;
+					return EVisitResult::Break;
+				}
+
+				return EVisitResult::Continue;
+			});
+	}
+	else
+#endif //WITH_EDITOR
+	{
+		VisitBindings([&bPathContainsStruct, &StructsArray](const FPropertyBindingBinding& Binding)
+			{
+				if (Binding.GetSourcePath().ContainsAnyStruct(StructsArray))
+				{
+					bPathContainsStruct = true;
+					return EVisitResult::Break;
+				}
+
+				if (Binding.GetTargetPath().ContainsAnyStruct(StructsArray))
+				{
+					bPathContainsStruct = true;
+					return EVisitResult::Break;
+				}
+
+				return EVisitResult::Continue;
+			});
+	}
+
 	return bPathContainsStruct;
 }
 
@@ -1370,7 +1473,7 @@ bool FPropertyBindingBindingCollection::ResolveBindingCopyInfo(const FPropertyBi
 #if WITH_EDITOR || WITH_PROPERTYBINDINGUTILS_DEBUG
 FString FPropertyBindingBindingCollection::DebugAsString() const
 {
-	FStringBuilderBase DebugString;
+	TStringBuilder<0> DebugString;
 	/** Array of expected source structs. */
 	DebugString.Appendf(TEXT("\nSourceStructs (%d)\n"), GetNumBindableStructDescriptors());
 	if (GetNumBindableStructDescriptors())
@@ -1393,7 +1496,7 @@ FString FPropertyBindingBindingCollection::DebugAsString() const
 	DebugString.Appendf(TEXT("\nCopyBatches (%d)\n"), CopyBatches.Num());
 	if (CopyBatches.Num())
 	{
-		DebugString.Appendf(TEXT("  [ (Idx) | %-45s | %-45s | %-8s [%-5s:%-5s[ | %-8s [%-5s:%-5s[ ]\n"),
+		DebugString.Appendf(TEXT("  [ (Idx) | %-45s | %-80s | %-8s [%-5s:%-5s[ | %-8s [%-5s:%-5s[ ]\n"),
 			TEXT("Target Type"), TEXT("Target Name"),
 			TEXT("Bindings"), TEXT("Beg"), TEXT("End"),
 			TEXT("ProFunc"), TEXT("Beg"), TEXT("End"));
@@ -1401,7 +1504,7 @@ FString FPropertyBindingBindingCollection::DebugAsString() const
 		{
 			const FPropertyBindingCopyInfoBatch& CopyBatch = CopyBatches[Index];
 			const FPropertyBindingBindableStructDescriptor& Descriptor = CopyBatch.TargetStruct.Get();
-			DebugString.Appendf(TEXT("  | (%3d) | %-45s | %-45s | %8s [%5d:%-5d[ | %8s [%5d:%-5d[ |\n"),
+			DebugString.Appendf(TEXT("  | (%3d) | %-45s | %-80s | %8s [%5d:%-5d[ | %8s [%5d:%-5d[ |\n"),
 				Index,
 				Descriptor.Struct ? *Descriptor.Struct->GetName() : TEXT("null"),
 				*Descriptor.ToString(),
@@ -1471,7 +1574,7 @@ FString FPropertyBindingBindingCollection::DebugAsString() const
 		}
 	}
 
-	return DebugString.ToString();
+	return FString(DebugString);
 }
 #endif // WITH_EDITOR || WITH_PROPERTYBINDINGUTILS_DEBUG
 

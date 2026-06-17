@@ -96,7 +96,7 @@ bool FAutoExposureTest::RunTest(const FString& Parameter)
 
 			GraphBuilder.Execute();
 
-			RHICmdList.BlockUntilGPUIdle();
+			RHICmdList.SubmitAndBlockUntilGPUIdle();
 
 			Signal->Trigger();
 		}

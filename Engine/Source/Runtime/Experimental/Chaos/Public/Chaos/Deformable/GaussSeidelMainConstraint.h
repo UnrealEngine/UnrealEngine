@@ -10,6 +10,8 @@
 #include "Chaos/Framework/Parallel.h"
 #include "Chaos/Deformable/GaussSeidelWeakConstraints.h"
 #include "Chaos/Deformable/GaussSeidelCorotatedConstraints.h"
+#include "Chaos/CollectionPropertyFacade.h"
+#include "Chaos/SoftsSolverParticlesRange.h"
 
 
 #define PERF_SCOPE(X) SCOPE_CYCLE_COUNTER(X); TRACE_CPUPROFILER_EVENT_SCOPE(X);
@@ -19,407 +21,135 @@ DECLARE_CYCLE_STAT(TEXT("Chaos.Deformable.GSMainConstraint.Init"), STAT_ChaosGSM
 DECLARE_CYCLE_STAT(TEXT("Chaos.Deformable.GSMainConstraint.InitTransientColor"), STAT_ChaosGSMainConstraint_InitTransientColor, STATGROUP_Chaos);
 DECLARE_CYCLE_STAT(TEXT("Chaos.Deformable.GSMainConstraint.InitDynamicColor"), STAT_ChaosGSMainConstraint_InitDynamicColor, STATGROUP_Chaos);
 
-DEFINE_LOG_CATEGORY_STATIC(LogDeformableGaussSeidelMainConstraint, Log, All);
+CHAOS_API DECLARE_LOG_CATEGORY_EXTERN(LogDeformableGaussSeidelMainConstraint, Log, All);
 
 namespace Chaos::Softs
 {
-	template <typename T, typename ParticleType>
-	class FGaussSeidelMainConstraint
+	// TFunction type aliases for Gauss-Seidel constraint lambdas
+	// (Particles, ParticleIdx, Dt, OutResidual, OutHessian)
+	using FGSInitialResidualHessianFunc = TFunction<void(const FSolverParticlesRange&, const int32, const FSolverReal, TVec3<FSolverReal>&, Chaos::PMatrix<FSolverReal, 3, 3>&)>;
+	// (Particles, ConstraintIndex, LocalIndex, Dt, OutResidual, OutHessian)
+	using FGSConstraintResidualHessianFunc = TFunction<void(const FSolverParticlesRange&, const int32, const int32, const FSolverReal, TVec3<FSolverReal>&, Chaos::PMatrix<FSolverReal, 3, 3>&)>;
+	// (SourceParticles, TargetParticles, ConstraintIndex, LocalIndex, Dt, OutResidual, OutHessian)
+	using FGSCrossBodyResidualHessianFunc = TFunction<void(const FSolverParticlesRange&, const FSolverParticlesRange&, const int32, const int32, const FSolverReal, TVec3<FSolverReal>&, Chaos::PMatrix<FSolverReal, 3, 3>&)>;
+	// (ParticleIdx, Dt, OutHessian)
+	using FGSPerNodeHessianFunc = TFunction<void(const int32, const FSolverReal, Chaos::PMatrix<FSolverReal, 3, 3>&)>;
+	// (Particles, Dx, OutForceDifferential)
+	using FGSForceDifferentialFunc = TFunction<void(const FSolverParticlesRange&, const TArray<TVec3<FSolverReal>>&, TArray<TVec3<FSolverReal>>&)>;
+
+	class FGaussSeidelMainConstraints
 	{
 
 	public:
-		FGaussSeidelMainConstraint(
-			const ParticleType& InParticles, 
+		CHAOS_API FGaussSeidelMainConstraints(
+			const FSolverParticlesRange& InParticles,
 			const bool bDoQuasistaticsIn = false,
 			const bool bDoSORIn = true,
-			const T InOmegaSOR = (T)1.6,
-			const int32 ParallelMaxIn = 1000, 
-			const T MaxDxRatioIn = T(1),
-			const FDeformableXPBDCorotatedParams& InParams = FDeformableXPBDCorotatedParams())
-			: bDoQuasistatics(bDoQuasistaticsIn)
-			, bDoAcceleration(bDoSORIn)
-			, OmegaSOR(InOmegaSOR)
-			, ParallelMax(ParallelMaxIn)
-			, CorotatedParams(InParams)
-		{
-			Resize((int32)InParticles.Size());
+			const FSolverReal InOmegaSOR = (FSolverReal)1.6,
+			const int32 ParallelMaxIn = 1000,
+			const FSolverReal MaxDxRatioIn = FSolverReal(1),
+			const FDeformableXPBDCorotatedParams& InParams = FDeformableXPBDCorotatedParams());
 
-			InitializeLambdas();
-			
-			TVec3<T> MaxCoord((T)100.), MinCoord((T)-100.);
-			for (int32 i = 0; i < (int32)InParticles.Size(); i++)
-			{
-				for (int32 j = 0; j < 3; j++) 
-				{
-					if (InParticles.X(i)[j] < MinCoord[j])
-					{
-						MinCoord[j] = InParticles.X(i)[j];
-					}
-					if (InParticles.X(i)[j] > MaxCoord[j])
-					{
-						MaxCoord[j] = InParticles.X(i)[j];
-					}
-				}
-			}
-			MaxDxSize = (MaxCoord - MinCoord).Size() * MaxDxRatioIn;
-		}
+		CHAOS_API FGaussSeidelMainConstraints(
+			const FSolverParticles& InParticles,
+			const bool bDoQuasistaticsIn = false,
+			const bool bDoSORIn = true,
+			const FSolverReal InOmegaSOR = (FSolverReal)1.6,
+			const int32 ParallelMaxIn = 1000,
+			const FSolverReal MaxDxRatioIn = FSolverReal(1),
+			const FDeformableXPBDCorotatedParams& InParams = FDeformableXPBDCorotatedParams());
 
-		virtual ~FGaussSeidelMainConstraint() {}
+		CHAOS_API FGaussSeidelMainConstraints(const FSolverParticlesRange& InParticles, const FCollectionPropertyConstFacade& Property, const FSolverReal MaxDxRatioIn);
 
-		void Resize(const int32 NewSize)
-		{
-			xtilde.SetNum(NewSize);
-			StaticIncidentElements.SetNum(NewSize);
-			StaticIncidentElementsLocal.SetNum(NewSize);
-			DynamicIncidentElements.SetNum(NewSize);
-			DynamicIncidentElementsLocal.SetNum(NewSize);
-			TransientIncidentElements.SetNum(NewSize);
-			TransientIncidentElementsLocal.SetNum(NewSize);
-			X_k_1.Init(TVector<T, 3>(T(0.)), NewSize);
-			X_k.Init(TVector<T, 3>(T(0.)), NewSize);
-		}
+		CHAOS_API FGaussSeidelMainConstraints(const FSolverParticles& InParticles, const FCollectionPropertyConstFacade& Property, const FSolverReal MaxDxRatioIn);
 
-		const TArray<TFunction<void(const ParticleType&, const int32, const int32, const T, TVec3<T>&, Chaos::PMatrix<T, 3, 3>&)>>& StaticConstraintResidualAndHessian() const { return AddStaticConstraintResidualAndHessian; }
-		TArray<TFunction<void(const ParticleType&, const int32, const int32, const T, TVec3<T>&, Chaos::PMatrix<T, 3, 3>&)>>& StaticConstraintResidualAndHessian() { return AddStaticConstraintResidualAndHessian; }
-		const TArray<TFunction<void(const ParticleType&, const int32, const int32, const T, TVec3<T>&, Chaos::PMatrix<T, 3, 3>&)>>& TransientConstraintResidualAndHessian() const { return AddTransientConstraintResidualAndHessian; }
-		TArray<TFunction<void(const ParticleType&, const int32, const int32, const T, TVec3<T>&, Chaos::PMatrix<T, 3, 3>&)>>& TransientConstraintResidualAndHessian() { return AddTransientConstraintResidualAndHessian; }
-		const TArray<TFunction<void(const ParticleType&, const int32, const int32, const T, TVec3<T>&, Chaos::PMatrix<T, 3, 3>&)>>& DynamicConstraintResidualAndHessian() const { return AddDynamicConstraintResidualAndHessian; }
-		TArray<TFunction<void(const ParticleType&, const int32, const int32, const T, TVec3<T>&, Chaos::PMatrix<T, 3, 3>&)>>& DynamicConstraintResidualAndHessian() { return AddDynamicConstraintResidualAndHessian; }
-		const TArray<TFunction<void(const int32, const T, Chaos::PMatrix<T, 3, 3>&)>>& PerNodeHessian() const { return AddPerNodeHessian; }
-		TArray<TFunction<void(const int32, const T, Chaos::PMatrix<T, 3, 3>&)>>& PerNodeHessian() { return AddPerNodeHessian; }
-		const TArray<TFunction<void(const ParticleType&, const TArray<TVec3<T>>&, TArray<TVec3<T>>&)>>& InternalForceDifferentials() const { return AddInternalForceDifferentials; }
-		TArray<TFunction<void(const ParticleType&, const TArray<TVec3<T>>&, TArray<TVec3<T>>&)>>& InternalForceDifferentials() { return AddInternalForceDifferentials; }
+		virtual ~FGaussSeidelMainConstraints() = default;
 
-		int32 AddStaticConstraintResidualAndHessianRange(int32 NumConstraints)
-		{
-			int32 CurrentSize = AddStaticConstraintResidualAndHessian.Num();
-			AddStaticConstraintResidualAndHessian.AddDefaulted(NumConstraints);
-			return CurrentSize;
-		}
+		CHAOS_API void Resize(const int32 NewSize);
 
-		int32 AddTransientConstraintResidualAndHessianRange(int32 NumConstraints)
-		{
-			int32 CurrentSize = AddTransientConstraintResidualAndHessian.Num();
-			AddTransientConstraintResidualAndHessian.AddDefaulted(NumConstraints);
-			return CurrentSize;
-		}
+		const TArray<FGSConstraintResidualHessianFunc>& StaticConstraintResidualAndHessian() const { return AddStaticConstraintResidualAndHessian; }
+		TArray<FGSConstraintResidualHessianFunc>& StaticConstraintResidualAndHessian() { return AddStaticConstraintResidualAndHessian; }
+		const TArray<FGSConstraintResidualHessianFunc>& TransientConstraintResidualAndHessian() const { return AddTransientConstraintResidualAndHessian; }
+		TArray<FGSConstraintResidualHessianFunc>& TransientConstraintResidualAndHessian() { return AddTransientConstraintResidualAndHessian; }
+		const TArray<FGSConstraintResidualHessianFunc>& DynamicConstraintResidualAndHessian() const { return AddDynamicConstraintResidualAndHessian; }
+		TArray<FGSConstraintResidualHessianFunc>& DynamicConstraintResidualAndHessian() { return AddDynamicConstraintResidualAndHessian; }
 
-		int32 AddDynamicConstraintResidualAndHessianRange(int32 NumConstraints)
-		{
-			int32 CurrentSize = AddDynamicConstraintResidualAndHessian.Num();
-			AddDynamicConstraintResidualAndHessian.AddDefaulted(NumConstraints);
-			return CurrentSize;
-		}
+		const TArray<FGSCrossBodyResidualHessianFunc>& CrossBodyStaticConstraintResidualAndHessian() const { return AddCrossBodyStaticConstraintResidualAndHessian; }
+		TArray<FGSCrossBodyResidualHessianFunc>& CrossBodyStaticConstraintResidualAndHessian() { return AddCrossBodyStaticConstraintResidualAndHessian; }
+		const TArray<FGSCrossBodyResidualHessianFunc>& CrossBodyTransientConstraintResidualAndHessian() const { return AddCrossBodyTransientConstraintResidualAndHessian; }
+		TArray<FGSCrossBodyResidualHessianFunc>& CrossBodyTransientConstraintResidualAndHessian() { return AddCrossBodyTransientConstraintResidualAndHessian; }
 
-		int32 AddPerNodeHessianRange(int32 NumConstraints)
-		{
-			int32 CurrentSize = AddPerNodeHessian.Num();
-			AddPerNodeHessian.AddDefaulted(NumConstraints);
-			return CurrentSize;
-		}
+		const TArray<FGSPerNodeHessianFunc>& PerNodeHessian() const { return AddPerNodeHessian; }
+		TArray<FGSPerNodeHessianFunc>& PerNodeHessian() { return AddPerNodeHessian; }
+		const TArray<FGSPerNodeHessianFunc>& TransientPerNodeHessian() const { return AddTransientPerNodeHessian; }
+		TArray<FGSPerNodeHessianFunc>& TransientPerNodeHessian() { return AddTransientPerNodeHessian; }
+		const TArray<FGSForceDifferentialFunc>& InternalForceDifferentials() const { return AddInternalForceDifferentials; }
+		TArray<FGSForceDifferentialFunc>& InternalForceDifferentials() { return AddInternalForceDifferentials; }
 
-		int32 AddAddInternalForceDifferentialsRange(int32 NumConstraints)
-		{
-			int32 CurrentSize = AddInternalForceDifferentials.Num();
-			AddInternalForceDifferentials.AddDefaulted(NumConstraints);
-			return CurrentSize;
-		}
+		CHAOS_API int32 AddStaticConstraintResidualAndHessianRange(int32 NumConstraints);
 
-		CHAOS_API void AddStaticConstraints(const TArray<TArray<int32>>& ExtraConstraints, TArray<TArray<int32>>& ExtraIncidentElements, TArray<TArray<int32>>& ExtraIncidentElementsLocal);
+		CHAOS_API int32 AddTransientConstraintResidualAndHessianRange(int32 NumConstraints);
 
-		CHAOS_API void AddTransientConstraints(const TArray<TArray<int32>>& ExtraConstraints, TArray<TArray<int32>>& ExtraIncidentElements, TArray<TArray<int32>>& ExtraIncidentElementsLocal, bool CheckIncidentElements = false);
+		CHAOS_API int32 AddDynamicConstraintResidualAndHessianRange(int32 NumConstraints);
 
-		CHAOS_API void AddDynamicConstraints(const TArray<TArray<int32>>& ExtraConstraints, TArray<TArray<int32>>& ExtraIncidentElements, TArray<TArray<int32>>& ExtraIncidentElementsLocal, bool CheckIncidentElements = false);
+		CHAOS_API int32 AddCrossBodyStaticConstraintResidualAndHessianRange(int32 NumConstraints);
 
-		inline void ResetDynamicConstraints()
-		{
-			DynamicConstraints = {};
-			for (int32 p = 0; p < DynamicIncidentElements.Num(); p++)
-			{
-				DynamicIncidentElements[p].SetNum(0);
-				DynamicIncidentElementsLocal[p].SetNum(0);
-			}
-			DynamicIncidentElementsOffsets = {};	
-		}
+		CHAOS_API int32 AddCrossBodyTransientConstraintResidualAndHessianRange(int32 NumConstraints);
 
+		CHAOS_API int32 AddPerNodeHessianRange(int32 NumConstraints);
 
-		void Apply(ParticleType& Particles, const T Dt, const int32 MaxWriteIters = 10, const bool Write2File = false, const TPBDActiveView<FSolverParticles>* InParticleActiveView = nullptr)
-		{
- 			PERF_SCOPE(STAT_ChaosGSMainConstraint_Apply);
-			
-			if (DebugResidual && PassedIters < MaxWriteIters)
-			{
-				ComputeNewtonResiduals(Particles, Dt, Write2File);
-			}
-			
-			std::atomic<int32> ParticleFailureCounter(0);
+		CHAOS_API int32 AddTransientPerNodeHessianRange(int32 NumConstraints);
 
-			for (int32 i = 0; i < ParticlesPerColor.Num(); i++)
-			{
-				int32 NumBatch = ParticlesPerColor[i].Num() / CorotatedParams.XPBDCorotatedBatchSize;
-				if (ParticlesPerColor[i].Num() % CorotatedParams.XPBDCorotatedBatchSize != 0)
-				{
-					NumBatch ++;
-				}
-			
-				PhysicsParallelFor(NumBatch, [&](const int32 BatchIndex)
-					{
-						for (int32 BatchSubIndex = 0; BatchSubIndex < CorotatedParams.XPBDCorotatedBatchSize; BatchSubIndex++) {
-							int32 TaskIndex = CorotatedParams.XPBDCorotatedBatchSize * BatchIndex + BatchSubIndex;
-							if (TaskIndex < ParticlesPerColor[i].Num())
-							{
-								if (Particles.InvM(ParticlesPerColor[i][TaskIndex]) != T(0))
-								{
-									int32 ParticleIndex = ParticlesPerColor[i][TaskIndex];
-									if (!ApplySingleParticle(ParticleIndex, Dt, Particles))
-									{
-										ParticleFailureCounter.fetch_add(1, std::memory_order_relaxed);
-									}
-								}
-							}
-						}
-					}, NumBatch < CorotatedParams.XPBDCorotatedBatchThreshold);
-			
-			}
-			
-						
-			if (bDoAcceleration)
-			{
-				PERF_SCOPE(STAT_ChaosGSMainConstraint_Acceleration);
-				if (InParticleActiveView)
-				{
-					InParticleActiveView->ParallelFor(AccelerationTechniquePerParticle, CorotatedParams.XPBDCorotatedBatchSize);
-				}
-				else
-				{
-					PhysicsParallelFor(Particles.Size(), [this, &Particles](const int32 ParticleIndex)
-						{
-							this->AccelerationTechniquePerParticle(Particles, ParticleIndex);
-						}, Particles.Size() < 1000);
-				}
-			}
-			
-			CurrentIt ++;
+		CHAOS_API int32 AddAddInternalForceDifferentialsRange(int32 NumConstraints);
 
-			if (ParticleFailureCounter.load(std::memory_order_relaxed) > 0)
-			{
-				UE_LOG(LogDeformableGaussSeidelMainConstraint, Warning, TEXT("%d Particle(s) are skipped because of too large dx size"), ParticleFailureCounter.load(std::memory_order_relaxed));
-			}
-		}
+		CHAOS_API void AddStaticConstraints(const TArray<TArray<int32>>& ExtraConstraints, const TArray<TArray<int32>>& ExtraIncidentElements, const TArray<TArray<int32>>& ExtraIncidentElementsLocal);
 
-		void InitStaticColor(const ParticleType& Particles, const TPBDActiveView<FSolverParticles>* InParticleActiveView = nullptr)
-		{
-			StaticParticlesPerColor = ComputeNodalColoring(StaticConstraints, Particles, 0, Particles.Size(), StaticIncidentElements, StaticIncidentElementsLocal, InParticleActiveView,  &StaticParticleColors);
-			ParticleColors = StaticParticleColors;
-			ParticlesPerColor = StaticParticlesPerColor;
-		}
+		CHAOS_API void AddTransientConstraints(const TArray<TArray<int32>>& ExtraConstraints, const TArray<TArray<int32>>& ExtraIncidentElements, const TArray<TArray<int32>>& ExtraIncidentElementsLocal, bool CheckIncidentElements = false);
 
-		void InitTransientColor(const ParticleType& Particles)
-		{
-			PERF_SCOPE(STAT_ChaosGSMainConstraint_InitTransientColor);
-			ParticleColors = StaticParticleColors;
-			ParticlesPerColor = StaticParticlesPerColor;
-			Chaos::ComputeExtraNodalColoring(StaticConstraints, DynamicConstraints, TransientConstraints, Particles, StaticIncidentElements, DynamicIncidentElements, TransientIncidentElements, ParticleColors, ParticlesPerColor);
-		}
+		CHAOS_API void AddDynamicConstraints(const TArray<TArray<int32>>& ExtraConstraints, const TArray<TArray<int32>>& ExtraIncidentElements, const TArray<TArray<int32>>& ExtraIncidentElementsLocal, bool CheckIncidentElements = false);
 
-		void InitDynamicColor(const ParticleType& Particles)
-		{
-			PERF_SCOPE(STAT_ChaosGSMainConstraint_InitDynamicColor);
-			ParticleColors = StaticParticleColors;
-			ParticlesPerColor = StaticParticlesPerColor;
-			Chaos::ComputeExtraNodalColoring(StaticConstraints, DynamicConstraints, Particles, StaticIncidentElements, TransientIncidentElements, ParticleColors, ParticlesPerColor);
-		}
+		CHAOS_API void ResetDynamicConstraints();
+		CHAOS_API void ResetTransientConstraints();
+		CHAOS_API void ResetTransientConstraintsAndRules();
 
-		void Init(const T Dt, const ParticleType& Particles)
-		{
-			Resize((int32)Particles.Size());
+		CHAOS_API void Apply(FSolverParticlesRange& Particles, const FSolverReal Dt, const int32 MaxWriteIters = 10, const bool Write2File = false, const TPBDActiveView<FSolverParticles>* InParticleActiveView = nullptr);
+		CHAOS_API void Apply(FSolverParticles& Particles, const FSolverReal Dt, const int32 MaxWriteIters = 10, const bool Write2File = false, const TPBDActiveView<FSolverParticles>* InParticleActiveView = nullptr);
 
-			PERF_SCOPE(STAT_ChaosGSMainConstraint_Init);
-			TransientConstraints.SetNum(0);
-			for (int32 p = 0; p < TransientIncidentElements.Num(); p++)
-			{
-				TransientIncidentElements[p].SetNum(0);
-				TransientIncidentElementsLocal[p].SetNum(0);
-			}
-			TransientIncidentElementsOffsets.SetNum(0);
-			if (!bDoQuasistatics)
-			{
-				for (int32 i = 0; i < xtilde.Num(); i++)
-				{
-					//xtilde[i] = Particles.X(i) + Dt * Particles.V(i);
-					xtilde[i] = Particles.P(i);
-				}
-			}
-			CurrentIt = 0;
-		}
+		CHAOS_API void InitStaticColor(const FSolverParticlesRange& Particles, const TPBDActiveView<FSolverParticles>* InParticleActiveView = nullptr);
+		CHAOS_API void InitStaticColor(const FSolverParticles& Particles, const TPBDActiveView<FSolverParticles>* InParticleActiveView = nullptr);
 
-		static bool IsClean(const TArray<TArray<int32>>& ConstraintsIn, const TArray<TArray<int32>>& IncidentElementsIn, const TArray<TArray<int32>>& IncidentElementsLocalIn)
-		{
-			if (IncidentElementsIn.Num() == IncidentElementsLocalIn.Num())
-			{
-				int32 TotalEntries = 0;
-				for (int32 i = 0; i < IncidentElementsIn.Num(); i++)
-				{
-					TotalEntries += IncidentElementsIn[i].Num();
-					if (IncidentElementsIn[i].Num() != IncidentElementsLocalIn[i].Num())
-					{
-						return false;
-					}
-					for (int32 j = 0; j < IncidentElementsIn[i].Num(); j++)
-					{
-						if (IncidentElementsIn[i][j] > ConstraintsIn.Num() || IncidentElementsLocalIn[i][j] > ConstraintsIn[IncidentElementsIn[i][j]].Num())
-						{
-							return false;
-						}
-					}
-				}
-				if (TotalEntries > 0)
-				{
-					return true;
-				}
-			}
-			return false;
-		}
+		CHAOS_API void InitTransientColor(const FSolverParticlesRange& Particles);
+		CHAOS_API void InitTransientColor(const FSolverParticles& Particles);
 
-		CHAOS_API TArray<TVec3<T>> ComputeNewtonResiduals(const ParticleType& Particles, const T Dt, const bool Write2File = false, TArray<PMatrix<T, 3, 3>>* AllParticleHessian = nullptr);
-		
-		CHAOS_API void ApplyCG(ParticleType& Particles, const T Dt);
+		CHAOS_API void InitDynamicColor(const FSolverParticlesRange& Particles);
+		CHAOS_API void InitDynamicColor(const FSolverParticles& Particles);
+
+		CHAOS_API void Init(const FSolverReal Dt, const FSolverParticlesRange& Particles);
+		CHAOS_API void Init(const FSolverReal Dt, const FSolverParticles& Particles);
+
+		CHAOS_API TArray<TVec3<FSolverReal>> ComputeNewtonResiduals(const FSolverParticlesRange& Particles, const FSolverReal Dt, const bool Write2File = false, TArray<PMatrix<FSolverReal, 3, 3>>* AllParticleHessian = nullptr);
+		CHAOS_API TArray<TVec3<FSolverReal>> ComputeNewtonResiduals(const FSolverParticles& Particles, const FSolverReal Dt, const bool Write2File = false, TArray<PMatrix<FSolverReal, 3, 3>>* AllParticleHessian = nullptr);
+
+		CHAOS_API void ApplyCG(FSolverParticlesRange& Particles, const FSolverReal Dt);
+		CHAOS_API void ApplyCG(FSolverParticles& Particles, const FSolverReal Dt);
 
 		/* Adds external acceleration, e.g. gravity (0,0,-980) cm/s^2 */
-		void AddExternalAcceleration(const TVec3<T>& Acceleration) { ExternalAcceleration += Acceleration; };
+		void AddExternalAcceleration(const TVec3<FSolverReal>& Acceleration) { ExternalAcceleration += Acceleration; };
 
-		void ResetExternalAcceleration() { ExternalAcceleration = TVec3<T>((T)0.); };
+		void ResetExternalAcceleration() { ExternalAcceleration = TVec3<FSolverReal>((FSolverReal)0.); };
+
+		UE_CHAOS_DECLARE_INDEXLESS_PROPERTYCOLLECTION_NAME(UseGaussSeidelConstraints, bool);
+		UE_CHAOS_DECLARE_INDEXLESS_PROPERTYCOLLECTION_NAME(AccelerateSolverUsingSOR, bool);
+		UE_CHAOS_DECLARE_INDEXLESS_PROPERTYCOLLECTION_NAME(OmegaSOR, float);
+		UE_CHAOS_DECLARE_INDEXLESS_PROPERTYCOLLECTION_NAME(DoQuasistatics, bool);
 
 	private:
 
-		bool ApplySingleParticle(const int32 p, const T Dt, ParticleType& Particles)
-		{
-			int32 ConstraintIndex = 0;
-			Chaos::TVector<T, 3> ParticleResidual((T)0.);
-			Chaos::PMatrix<T, 3, 3> ParticleHessian((T)0., (T)0., (T)0.);
+		bool ApplySingleParticle(const int32 ParticleIdx, const FSolverReal Dt, FSolverParticlesRange& Particles);
 
-			ComputeInitialResidualAndHessian(Particles, p, Dt, ParticleResidual, ParticleHessian);
+		void InitializeLambdas();
 
-			for (int32 i = 0; i < StaticIncidentElements[p].Num(); i++)
-			{
-				while (StaticIncidentElements[p][i] >= StaticIncidentElementsOffsets[ConstraintIndex + 1] && ConstraintIndex < StaticIncidentElementsOffsets.Num() - 1)
-				{
-					ConstraintIndex ++;
-				}
-
-				AddStaticConstraintResidualAndHessian[ConstraintIndex](Particles, StaticIncidentElements[p][i] - StaticIncidentElementsOffsets[ConstraintIndex], StaticIncidentElementsLocal[p][i], Dt, ParticleResidual, ParticleHessian);
-			}
-
-			ConstraintIndex = 0;
-
-			for (int32 i = 0; i < DynamicIncidentElements[p].Num(); i++)
-			{
-				while (DynamicIncidentElements[p][i] >= DynamicIncidentElementsOffsets[ConstraintIndex + 1] && ConstraintIndex < DynamicIncidentElementsOffsets.Num() - 1)
-				{
-					ConstraintIndex ++;
-				}
-
-				AddDynamicConstraintResidualAndHessian[ConstraintIndex](Particles, DynamicIncidentElements[p][i] - DynamicIncidentElementsOffsets[ConstraintIndex], DynamicIncidentElementsLocal[p][i], Dt, ParticleResidual, ParticleHessian);
-			}
-
-			ConstraintIndex = 0;
-
-			for (int32 i = 0; i < TransientIncidentElements[p].Num(); i++)
-			{
-				while (TransientIncidentElements[p][i] >= TransientIncidentElementsOffsets[ConstraintIndex + 1] && ConstraintIndex < TransientIncidentElementsOffsets.Num() - 1)
-				{
-					ConstraintIndex ++;
-				}
-
-				AddTransientConstraintResidualAndHessian[ConstraintIndex](Particles, TransientIncidentElements[p][i] - TransientIncidentElementsOffsets[ConstraintIndex], TransientIncidentElementsLocal[p][i], Dt, ParticleResidual, ParticleHessian);
-			}
-
-			for (int32 i = 0; i < AddPerNodeHessian.Num(); i++)
-			{
-				AddPerNodeHessian[i](p, Dt, ParticleHessian);
-			}
-
-			T HessianScale = (T)1.;
-			T HessianDet = ParticleHessian.Determinant();
-			auto IsIllConditioned = [](T HessianDet)
-			{
-				return FMath::Abs(HessianDet) < TMathUtilConstants<T>::Epsilon ||
-					FMath::Abs(HessianDet) > TMathUtilConstants<T>::MaxReal;
-			};
-			if (IsIllConditioned(HessianDet))
-			{
-				// scale the hessian so that the determinant (~HessianScale^3) falls into the normal range.
-				HessianScale = (T)0.;
-				for (int32 RowIdx = 0; RowIdx < 3; ++RowIdx)
-				{
-					for (int32 ColIdx = 0; ColIdx < 3; ++ColIdx)
-					{
-						HessianScale = FMath::Max(FMath::Abs(ParticleHessian.GetAt(RowIdx, ColIdx)), HessianScale);
-					}
-				}
-				if (IsIllConditioned(HessianScale))
-				{
-					return false;
-				}
-				else
-				{
-					ParticleHessian *= 1 / HessianScale;
-					HessianDet = ParticleHessian.Determinant();
-					if (IsIllConditioned(HessianDet))
-					{
-						return false;
-					}
-				}
-			}
-
-			Chaos::PMatrix<T, 3, 3> HessianInv = ParticleHessian.SymmetricCofactorMatrix();
-			HessianInv *= T(1) / HessianDet;
-			Chaos::TVector<T, 3> Dx = HessianInv.GetTransposed() * (-ParticleResidual) / HessianScale; // add back HessianScale
-
-			if (Dx.Size() < MaxDxSize)
-			{
-				Particles.P(p) += Dx;
-			}
-			else
-			{
-				return false;
-			}
-			return true;
-		}
-		
-		void InitializeLambdas()
-		{
-			ComputeInitialResidualAndHessian = [this](const ParticleType& Particles, const int32 p, const T Dt, TVec3<T>& ParticleResidual, Chaos::PMatrix<T, 3, 3>& ParticleHessian)
-			{
-				if (!this->bDoQuasistatics) {
-					for (int32 alpha = 0; alpha < 3; alpha++) {
-						ParticleResidual[alpha] = Particles.M(p) * (Particles.P(p)[alpha] - this->xtilde[p][alpha]);
-					}
-					for (int32 alpha = 0; alpha < 3; alpha++) {
-						ParticleHessian.SetAt(alpha, alpha, Particles.M(p));
-					}
-				}
-				else
-				{
-					for (int32 alpha = 0; alpha < 3; alpha++) {
-						ParticleResidual[alpha] = -Dt * Dt * ExternalAcceleration[alpha] * Particles.M(p);
-					}
-				}
-			};
-
-			AccelerationTechniquePerParticle = [this](ParticleType& Particles, int32 ParticleIndex)
-			{
-				if (Particles.InvM(ParticleIndex) != T(0) && CurrentIt > SORStart)
-				{
-					Particles.P(ParticleIndex) = OmegaSOR * (Particles.P(ParticleIndex) - this->X_k_1[ParticleIndex]) + this->X_k_1[ParticleIndex];
-				}
-				if (Particles.InvM(ParticleIndex) != T(0))
-				{
-					this->X_k_1[ParticleIndex] = this->X_k[ParticleIndex];
-					this->X_k[ParticleIndex] = Particles.P(ParticleIndex);
-				}
-			};
-		}
+		static bool IsClean(const TArray<TArray<int32>>& ConstraintsIn, const TArray<TArray<int32>>& IncidentElementsIn, const TArray<TArray<int32>>& IncidentElementsLocalIn);
 
 
 		//Constraints storage:
@@ -433,12 +163,16 @@ namespace Chaos::Softs
 		TArray<TArray<int32>> DynamicIncidentElements;
 		TArray<TArray<int32>> DynamicIncidentElementsLocal;
 
-		//Lambds for spcifying residual/hessian computations:
-		TFunction<void(const ParticleType&, const int32, const T, TVec3<T>&, Chaos::PMatrix<T, 3, 3>&)> ComputeInitialResidualAndHessian;
-		TArray<TFunction<void(const ParticleType&, const int32, const int32, const T, TVec3<T>&, Chaos::PMatrix<T, 3, 3>&)>> AddStaticConstraintResidualAndHessian;
-		TArray<TFunction<void(const ParticleType&, const int32, const int32, const T, TVec3<T>&, Chaos::PMatrix<T, 3, 3>&)>> AddDynamicConstraintResidualAndHessian;
-		TArray<TFunction<void(const ParticleType&, const int32, const int32, const T, TVec3<T>&, Chaos::PMatrix<T, 3, 3>&)>> AddTransientConstraintResidualAndHessian;
-		TArray<TFunction<void(const int32, const T, Chaos::PMatrix<T, 3, 3>&)>> AddPerNodeHessian;
+		//Lambdas for specifying residual/hessian computations:
+		FGSInitialResidualHessianFunc ComputeInitialResidualAndHessian;
+		TArray<FGSConstraintResidualHessianFunc> AddStaticConstraintResidualAndHessian;
+		TArray<FGSConstraintResidualHessianFunc> AddDynamicConstraintResidualAndHessian;
+		TArray<FGSConstraintResidualHessianFunc> AddTransientConstraintResidualAndHessian;
+		TArray<FGSPerNodeHessianFunc> AddPerNodeHessian;
+		TArray<FGSPerNodeHessianFunc> AddTransientPerNodeHessian;
+
+		TArray<FGSCrossBodyResidualHessianFunc> AddCrossBodyStaticConstraintResidualAndHessian;
+		TArray<FGSCrossBodyResidualHessianFunc> AddCrossBodyTransientConstraintResidualAndHessian;
 
 		//Coloring information:
 		TArray<int32> StaticParticleColors;
@@ -452,15 +186,15 @@ namespace Chaos::Softs
 		TArray<int32> DynamicIncidentElementsOffsets;
 
 		bool bDoQuasistatics = false;
-		mutable TArray<Chaos::TVector<T, 3>> xtilde;
+		mutable TArray<Chaos::TVector<FSolverReal, 3>> xtilde;
 
 		//SOR variables:
-		TFunction<void(ParticleType&, int32)> AccelerationTechniquePerParticle;
-		mutable TArray<Chaos::TVector<T, 3>> X_k_1;
-		mutable TArray<Chaos::TVector<T, 3>> X_k;
+		TFunction<void(FSolverParticlesRange&, int32)> AccelerationTechniquePerParticle;
+		mutable TArray<Chaos::TVector<FSolverReal, 3>> X_k_1;
+		mutable TArray<Chaos::TVector<FSolverReal, 3>> X_k;
 		int32 CurrentIt = 0;
 		bool bDoAcceleration = true;
-		T OmegaSOR = T(1.6);
+		FSolverReal OmegaSOR = FSolverReal(1.6);
 		int32 SORStart = 1; //1 is smallest
 
 		int32 ParallelMax = 1000;
@@ -468,23 +202,25 @@ namespace Chaos::Softs
 		FDeformableXPBDCorotatedParams CorotatedParams;
 
 		//Newton solver variables:
-		TArray<TFunction<void(const ParticleType&, const TArray<TVec3<T>>&, TArray<TVec3<T>>&)>> AddInternalForceDifferentials;
+		TArray<FGSForceDifferentialFunc> AddInternalForceDifferentials;
 		TUniquePtr<TArray<int32>> use_list;
 
 		int32 NumTotalParticles;
-		TArray<TVec3<T>> ReorderedPs;
+		TArray<TVec3<FSolverReal>> ReorderedPs;
 
-		T MaxDxSize = T(0);
+		FSolverReal MaxDxSize = FSolverReal(UE_MAX_FLT);
 
 		public:
 		bool DebugResidual = false;
 		bool IsFirstFrame = true;
 		int32 PassedIters = 0;
 
-		TVec3<T> ExternalAcceleration = TVec3<T>((T)0.);
+		TVec3<FSolverReal> ExternalAcceleration = TVec3<FSolverReal>((FSolverReal)0.);
 
 	};
 
-	//template class FGaussSeidelMainConstraint<FSolverReal, FSolverParticles>;
+	template <typename T, typename ParticleType>
+	using FGaussSeidelMainConstraint UE_DEPRECATED(5.8, "Deprecated. this class is to be deleted, use FGaussSeidelMainConstraints instead") = FGaussSeidelMainConstraints;
+
 }
 

@@ -211,7 +211,7 @@ void UCineCameraSettings::RecalcSensorAspectRatios()
 
 void UCineCameraSettings::CopyOldConfigSettings()
 {	
-	const FString SettingsConfigSection(TEXT("/Script/CinematicCamera.CineCameraSettings"));
+	const FString SettingsConfigSection("/Script/CinematicCamera.CineCameraSettings");
 
 	FString OldDefaultLensPresetName;
 	if (GConfig->GetString(*CineCameraConfigSection, TEXT("DefaultLensPresetName"), OldDefaultLensPresetName, GEngineIni))

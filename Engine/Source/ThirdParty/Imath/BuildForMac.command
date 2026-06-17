@@ -6,7 +6,7 @@ LIBRARY_NAME="Imath"
 REPOSITORY_NAME="Imath"
 
 # Informational, for the usage message.
-CURRENT_LIBRARY_VERSION=3.1.12
+CURRENT_LIBRARY_VERSION=3.2.2
 
 BUILD_SCRIPT_NAME="$(basename $BASH_SOURCE)"
 BUILD_SCRIPT_DIR=`cd $(dirname "$BASH_SOURCE"); pwd`
@@ -69,7 +69,7 @@ CMAKE_ARGS=(
     -DIMATH_INSTALL_PKG_CONFIG=OFF
 )
 
-NUM_CPU=8
+NUM_CPU=`sysctl -n hw.ncpu`
 
 echo Configuring build for $LIBRARY_NAME version $LIBRARY_VERSION...
 cmake -G "Xcode" $SOURCE_LOCATION "${CMAKE_ARGS[@]}"

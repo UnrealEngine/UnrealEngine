@@ -24,24 +24,25 @@ void FHarmonixPluginSettingsCustomization::CustomizeDetails(IDetailLayoutBuilder
 
 	// Add all the UHarmonixDeveloperSettings CDOs to this settings details panel
 	IDetailCategoryBuilder& CategoryBuilder = DetailBuilder.EditCategory(TEXT("Harmonix Developer Settings"));
-	for (TObjectIterator<UHarmonixDeveloperSettings> SettingsIt(RF_NoFlags); SettingsIt; ++SettingsIt)
+	TArray<UClass*> SettingsClasses;
+	GetDerivedClasses(UHarmonixDeveloperSettings::StaticClass(), SettingsClasses);
+	for (const UClass* SettingsClass : SettingsClasses)
 	{
-		if (UHarmonixDeveloperSettings* Settings = *SettingsIt)
+		if (SettingsClass->HasAnyClassFlags(CLASS_Deprecated | CLASS_Abstract))
 		{
-			// Only Add the CDO of any UHarmonixDeveloperSettings objects.
-			if (Settings->HasAnyFlags(RF_ClassDefaultObject) && !Settings->GetClass()->HasAnyClassFlags(CLASS_Deprecated | CLASS_Abstract))
-			{
-				IDetailPropertyRow* Row = CategoryBuilder.AddExternalObjects({ Settings }, EPropertyLocation::Default, FAddPropertyParams().UniqueId(Settings->GetClass()->GetFName()));
-				if (Row)
-				{
-					// need to customize the name, otherwise it'll just say "Object"
-					Row->CustomWidget()
-						.NameContent()
-						[
-							SNew(STextBlock).Text(Settings->GetClass()->GetDisplayNameText())
-						];
-				}
-			}
+			continue;
+		}
+
+		UHarmonixDeveloperSettings* Settings = SettingsClass->GetDefaultObject<UHarmonixDeveloperSettings>();
+		IDetailPropertyRow* Row = CategoryBuilder.AddExternalObjects({ Settings }, EPropertyLocation::Default, FAddPropertyParams().UniqueId(Settings->GetClass()->GetFName()));
+		if (Row)
+		{
+			// need to customize the name, otherwise it'll just say "Object"
+			Row->CustomWidget()
+				.NameContent()
+				[
+					SNew(STextBlock).Text(Settings->GetClass()->GetDisplayNameText())
+				];
 		}
 	}
 }

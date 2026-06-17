@@ -2,6 +2,7 @@
 
 using UnrealBuildTool;
 
+[SupportedTargetTypes(TargetType.Editor, TargetType.Program)]
 public class EditorToolEvents : ModuleRules
 {
 	public EditorToolEvents(ReadOnlyTargetRules Target) : base(Target)
@@ -25,8 +26,7 @@ public class EditorToolEvents : ModuleRules
 		PublicDependencyModuleNames.AddRange(
 			new string[]
 			{
-				"Core",
-				"Engine"
+				"Core"
 				// ... add other public dependencies that you statically link with here ...
 			}
 			);
@@ -35,6 +35,9 @@ public class EditorToolEvents : ModuleRules
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{
+				"SlateCore",
+				"Slate",
+				"Json"
 			}
 			);
 		

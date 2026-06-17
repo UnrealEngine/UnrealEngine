@@ -121,7 +121,7 @@ namespace Jupiter
 				{
 					options.InvalidModelStateResponseFactory = context =>
 					{
-						BadRequestObjectResult result = new BadRequestObjectResult(context.ModelState);
+						BadRequestObjectResult result = new BadRequestObjectResult(new ValidationProblemDetails(context.ModelState));
 						// always return errors as json objects
 						// we could allow more types here, but we do not want raw for instance
 						result.ContentTypes.Add(MediaTypeNames.Application.Json);
@@ -409,7 +409,7 @@ namespace Jupiter
 				// we generally assume that traffic happens over https and that the network we are on is very limited in scope (only ingress via load balancers)
 				// TODO: If we wanted to we could introduce a setting to specify the ip range of the load balancers here, but would be kind of annoying to have to specify
 				// , but it could be useful if this is run in less secure networks
-				options.KnownNetworks.Clear();
+				options.KnownIPNetworks.Clear();
 				options.KnownProxies.Clear();
 			});
 
@@ -475,12 +475,6 @@ namespace Jupiter
 			IHealthChecksBuilder healthChecks = services.AddHealthChecks()
 				.AddCheck("self", () => HealthCheckResult.Healthy(), tags: new[] { "self" });
 			OnAddHealthChecks(services, healthChecks);
-
-			string? ddAgentHost = System.Environment.GetEnvironmentVariable("DD_AGENT_HOST");
-			if (!string.IsNullOrEmpty(ddAgentHost))
-			{
-				healthChecks.AddDatadogPublisher("jupiter.healthchecks");
-			}
 		}
 
 		/// <summary>

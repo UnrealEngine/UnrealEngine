@@ -6,6 +6,8 @@
 #include "CaptureManagerPanelController.h"
 #include "CaptureUtilsModule.h"
 #include "LiveLinkHubApplicationBase.h"
+#include "LiveLinkClientPanelViews.h"
+#include "LiveLinkPanelController.h"
 #include "Network/NetworkMisc.h"
 #include "SIngestJobProcessor.h"
 #include "TakesView.h"
@@ -78,7 +80,7 @@ struct FJobsDetailsTabSummoner : public FWorkflowTabFactory
 public:
 	FJobsDetailsTabSummoner(TSharedPtr<FLiveLinkHubApplicationBase> InHostingApp, TSharedPtr<FCaptureManagerPanelController> InPanelController)
 		: FWorkflowTabFactory(UE::CaptureManager::JobDetailsTabId, MoveTemp(InHostingApp))
-		, PanelController(MoveTemp(InPanelController))
+		, CaptureManagerPanelController(MoveTemp(InPanelController))
 	{
 		TabLabel = LOCTEXT("JobDetailsTabLabel", "Job Details");
 		TabIcon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.Tabs.Details");
@@ -90,12 +92,13 @@ public:
 
 	virtual TSharedRef<SWidget> CreateTabBody(const FWorkflowTabSpawnInfo& Info) const override
 	{
-		return PanelController->GetIngestJobDetailsWidget();
+		return CaptureManagerPanelController->GetIngestJobDetailsWidget();
 	}
 
 private:
-	TSharedPtr<FCaptureManagerPanelController> PanelController;
+	TSharedPtr<FCaptureManagerPanelController> CaptureManagerPanelController;
 };
+
 
 FLiveLinkHubCaptureManagerMode::FLiveLinkHubCaptureManagerMode(TSharedPtr<FLiveLinkHubApplicationBase> App)
 	: FLiveLinkHubApplicationMode("CaptureManager", LOCTEXT("CaptureManagerModeLabel", "Capture Manager"), App),
@@ -103,7 +106,7 @@ FLiveLinkHubCaptureManagerMode::FLiveLinkHubCaptureManagerMode(TSharedPtr<FLiveL
 {
 	using namespace UE::CaptureManager;
 
-	TabLayout = FTabManager::NewLayout("LiveLinkCaptureManagerMode_v1.2");
+	TabLayout = FTabManager::NewLayout("LiveLinkCaptureManagerMode_v1.3");
 	
 	TabLayout->AddArea
 		(
@@ -123,14 +126,13 @@ FLiveLinkHubCaptureManagerMode::FLiveLinkHubCaptureManagerMode(TSharedPtr<FLiveL
 					(
 						FTabManager::NewStack()
 						->SetSizeCoefficient(0.5f)
-						->SetHideTabWell(true)
-						->AddTab("LiveLinkDevices", ETabState::OpenedTab)
+						->AddTab(UE::LiveLinkHub::SubjectsTabId, ETabState::OpenedTab)
 					)
 					->Split
 					(
 						FTabManager::NewStack()
 						->SetSizeCoefficient(0.5f)
-						->AddTab("LiveLinkDeviceDetails", ETabState::OpenedTab)
+						->AddTab(UE::LiveLinkHub::SourceDetailsTabId, ETabState::OpenedTab)
 					)
 				)
 				->Split
@@ -166,12 +168,11 @@ FLiveLinkHubCaptureManagerMode::FLiveLinkHubCaptureManagerMode(TSharedPtr<FLiveL
 			)
 		);
 	
-	
-	PanelController = FCaptureManagerPanelController::MakeInstance();
+	CaptureManagerPanelController = FCaptureManagerPanelController::MakeInstance();
 
-	TabFactories.RegisterFactory(MakeShared<FTakeBrowserTabSummoner>(App, PanelController));
-	TabFactories.RegisterFactory(MakeShared<FJobsListTabSummoner>(App, PanelController));
-	TabFactories.RegisterFactory(MakeShared<FJobsDetailsTabSummoner>(App, PanelController));
+	TabFactories.RegisterFactory(MakeShared<FTakeBrowserTabSummoner>(App, CaptureManagerPanelController));
+	TabFactories.RegisterFactory(MakeShared<FJobsListTabSummoner>(App, CaptureManagerPanelController));
+	TabFactories.RegisterFactory(MakeShared<FJobsDetailsTabSummoner>(App, CaptureManagerPanelController));
 }
 
 FLiveLinkHubCaptureManagerMode::~FLiveLinkHubCaptureManagerMode() = default;

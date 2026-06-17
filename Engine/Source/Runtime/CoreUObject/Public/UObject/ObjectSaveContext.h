@@ -278,13 +278,6 @@ public:
 	EObjectSaveContextPhase GetPhase() const { return Data.ObjectSaveContextPhase; }
 
 #if WITH_EDITOR
-	UE_DEPRECATED(5.6, "These dependencies should instead be reported in OnCookEvent(UE::Cook::ECookEvent::PlatformCookDependencies, ...) by calling FCookEventContext.AddLoadBuildDependency (@see CookEvents.h).")
-	COREUOBJECT_API void AddCookBuildDependency(UE::Cook::FCookDependency BuildDependency);
-	UE_DEPRECATED(5.6, "These dependencies should instead be reported in OnCookEvent(UE::Cook::ECookEvent::PlatformCookDependencies, ...) by calling FCookEventContext.AddRuntimeDependency (@see CookEvents.h).")
-	COREUOBJECT_API void AddCookRuntimeDependency(FSoftObjectPath Dependency);
-	UE_DEPRECATED(5.6, "These dependencies should instead be reported in OnCookEvent(UE::Cook::ECookEvent::PlatformCookDependencies, ...) by calling FCookEventContext.HarvestCookRuntimeDependencies (@see CookEvents.h).")
-	COREUOBJECT_API void HarvestCookRuntimeDependencies(UObject* HarvestReferencesFrom);
-
 	/**
 	 * Applicable only to cook saves: True if the SavePackage call should write extra debug data for debugging
 	 * cook determinism or incremental cook issues.
@@ -323,15 +316,6 @@ public:
 	 * will return false for all but the first PreSave.
 	 */
 	bool IsFirstConcurrentSave() const { return Data.bOuterConcurrentSave; }
-
-	/**
-	 * Add a save override to specific object. (i.e. mark certain objects or properties transient for this save)
-	 */
-	UE_DEPRECATED(5.5, "Calling AddSaveOverride in UObject::PreSave is deprecated. Override UObject::CollectSaveOverrides and call AddSaveOverride on its context instead.")
-	void AddSaveOverride(UObject* Target, FObjectSaveOverride InOverride)
-	{
-		Data.AddSaveOverride(Target, MoveTemp(InOverride));
-	}
 
 protected:
 	FObjectSaveContextData& Data;
@@ -376,14 +360,11 @@ public:
 
 #if WITH_EDITOR
 	/**
-	 * Return true if the archive is listening to AddCookBuildDependency and AddCookRuntimeDependency
+	 * Return true if the archive is listening to AddCookLoadDependency and AddCookRuntimeDependency
 	 * calls. If it returns true, objects must add their dependencies, failing to do so will cause
 	 * false positive incremental skips.
 	 */
 	COREUOBJECT_API bool IsHarvestingCookDependencies() const;
-
-	UE_DEPRECATED(5.6, "Use AddCookLoadDependency.")
-	COREUOBJECT_API void AddCookBuildDependency(UE::Cook::FCookDependency BuildDependency);
 
 	/**
 	 * Add the given FCookDependency to the build dependencies for the package being cook-saved. Incremental cooks will

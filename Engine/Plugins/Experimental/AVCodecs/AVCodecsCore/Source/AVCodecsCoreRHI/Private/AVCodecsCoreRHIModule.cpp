@@ -25,9 +25,11 @@
 	#include "Video/Resources/Vulkan/VideoResourceVulkan.h"
 #endif
 #if AVCODECS_USE_METAL
-	#include "DynamicRHI.h"
+	#include "IMetalDynamicRHI.h"
 	#include "Video/Resources/Metal/VideoResourceMetal.h"
 #endif
+
+#include "Engine/Engine.h"
 
 class FAVCodecsCoreRHI : public IModuleInterface
 {
@@ -36,69 +38,14 @@ public:
 	{
 		if (FApp::CanEverRender())
 		{
-#if AVCODECS_USE_VULKAN
-            
-#if PLATFORM_WINDOWS
-			TCHAR const* DynamicRHIModuleName = GetSelectedDynamicRHIModuleName(false);
-#elif PLATFORM_LINUX
-			TCHAR const* DynamicRHIModuleName = TEXT("VulkanRHI");
-#endif
-
-			if (FString("VulkanRHI") == FString(DynamicRHIModuleName))
+			if (!GEngine || !GEngine->IsInitialized())
 			{
-#if PLATFORM_WINDOWS
-				TArray<ANSICHAR const*> const ExtensionsToAdd { VK_KHR_EXTERNAL_MEMORY_EXTENSION_NAME, VK_KHR_EXTERNAL_MEMORY_WIN32_EXTENSION_NAME };
-#elif PLATFORM_LINUX
-				TArray<ANSICHAR const*> const ExtensionsToAdd { VK_KHR_EXTERNAL_MEMORY_EXTENSION_NAME, VK_KHR_EXTERNAL_MEMORY_FD_EXTENSION_NAME };
-#endif
-
-				IVulkanDynamicRHI::AddEnabledDeviceExtensionsAndLayers(ExtensionsToAdd, TArray<ANSICHAR const*>());
+				PostEngineInitHandle = FCoreDelegates::GetOnPostEngineInit().AddStatic(&FAVCodecsCoreRHI::PostEngineInit);
 			}
-#endif // AVCODECS_USE_VULKAN
-			FCoreDelegates::OnPostEngineInit.AddLambda([]()
+			else
 			{
-				switch (GDynamicRHI->GetInterfaceType())
-				{
-#if AVCODECS_USE_VULKAN
-				case ERHIInterfaceType::Vulkan:
-					FAVDevice::GetHardwareDevice()->SetContext<FVideoContextVulkan>(
-						MakeShared<FVideoContextVulkan>(
-							GetIVulkanDynamicRHI()->RHIGetVkInstance(),
-							GetIVulkanDynamicRHI()->RHIGetVkDevice(),
-							GetIVulkanDynamicRHI()->RHIGetVkPhysicalDevice(),
-							[] (char const* Name) -> PFN_vkVoidFunction {
-								return (PFN_vkVoidFunction)GetIVulkanDynamicRHI()->RHIGetVkDeviceProcAddr(Name);
-							}));
-				
-					break;
-#endif
-#if AVCODECS_USE_D3D
-				case ERHIInterfaceType::D3D11:
-					FAVDevice::GetHardwareDevice()->SetContext<FVideoContextD3D11>(
-						MakeShared<FVideoContextD3D11>(
-							GetID3D11DynamicRHI()->RHIGetDevice()));
-				
-					break;
-				case ERHIInterfaceType::D3D12:
-					FAVDevice::GetHardwareDevice()->SetContext<FVideoContextD3D12>(
-						MakeShared<FVideoContextD3D12>(
-							GetID3D12DynamicRHI()->RHIGetDevice(0)));
-				
-					break;
-#endif
-#if AVCODECS_USE_METAL
-                case ERHIInterfaceType::Metal:
-                    FAVDevice::GetHardwareDevice()->SetContext<FVideoContextMetal>(
-                        MakeShared<FVideoContextMetal>(
-                            static_cast<MTL::Device*>(GDynamicRHI->RHIGetNativeDevice())));
-                    break;
-#endif
-				default:
-					break;
-				}
-
-				FAVDevice::GetHardwareDevice()->SetContext<FVideoContextRHI>(MakeShared<FVideoContextRHI>());
-			});
+				FAVCodecsCoreRHI::PostEngineInit();
+			}
 		}
 
 		FVideoEncoder::Register<TVideoEncoderRHI<FVideoEncoderConfigAV1>, FVideoResourceRHI, FVideoEncoderConfigAV1>();
@@ -110,6 +57,73 @@ public:
         FVideoDecoder::Register<TVideoDecoderRHI<FVideoDecoderConfigVP9>, FVideoResourceRHI, FVideoDecoderConfigVP9>();
 		FVideoDecoder::Register<TVideoDecoderRHI<FVideoDecoderConfigAV1>, FVideoResourceRHI, FVideoDecoderConfigAV1>();
 	}
+
+	void ShutdownModule() override
+	{
+		// Remove the binding
+		if (PostEngineInitHandle.IsValid())
+		{
+			FCoreDelegates::GetOnPostEngineInit().Remove(PostEngineInitHandle);
+			PostEngineInitHandle.Reset();
+		}
+	}
+
+	void static PostEngineInit()
+	{
+		// Remove the binding
+		if (PostEngineInitHandle.IsValid())
+		{
+			FCoreDelegates::GetOnPostEngineInit().Remove(PostEngineInitHandle);
+			PostEngineInitHandle.Reset();
+		}
+
+		switch (GDynamicRHI->GetInterfaceType())
+		{
+#if AVCODECS_USE_VULKAN
+		case ERHIInterfaceType::Vulkan:
+			FAVDevice::GetHardwareDevice()->SetContext<FVideoContextVulkan>(
+				MakeShared<FVideoContextVulkan>(
+					GetIVulkanDynamicRHI()->RHIGetVkInstance(),
+					GetIVulkanDynamicRHI()->RHIGetVkDevice(),
+					GetIVulkanDynamicRHI()->RHIGetVkPhysicalDevice(),
+					[](char const* Name) -> PFN_vkVoidFunction {
+						return (PFN_vkVoidFunction)GetIVulkanDynamicRHI()->RHIGetVkDeviceProcAddr(Name);
+					}));
+
+			break;
+#endif
+#if AVCODECS_USE_D3D
+		case ERHIInterfaceType::D3D11:
+			FAVDevice::GetHardwareDevice()->SetContext<FVideoContextD3D11>(
+				MakeShared<FVideoContextD3D11>(
+					GetID3D11DynamicRHI()->RHIGetDevice()));
+
+			break;
+		case ERHIInterfaceType::D3D12:
+			FAVDevice::GetHardwareDevice()->SetContext<FVideoContextD3D12>(
+				MakeShared<FVideoContextD3D12>(
+					GetID3D12DynamicRHI()->RHIGetDevice(0)));
+
+			break;
+#endif
+#if AVCODECS_USE_METAL
+		case ERHIInterfaceType::Metal:
+			FAVDevice::GetHardwareDevice()->SetContext<FVideoContextMetal>(
+				MakeShared<FVideoContextMetal>(
+					static_cast<MTL::Device*>(GDynamicRHI->RHIGetNativeDevice())));
+			break;
+#endif
+		default:
+			break;
+		}
+
+		FAVDevice::GetHardwareDevice()->SetContext<FVideoContextRHI>(MakeShared<FVideoContextRHI>());
+	}
+
+private:
+	static FDelegateHandle PostEngineInitHandle;
 };
+
+FDelegateHandle FAVCodecsCoreRHI::PostEngineInitHandle;
 
 IMPLEMENT_MODULE(FAVCodecsCoreRHI, AVCodecsCoreRHI);

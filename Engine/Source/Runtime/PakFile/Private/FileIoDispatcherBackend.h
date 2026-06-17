@@ -14,9 +14,10 @@ namespace UE::IoStore
 
 enum class ETocMountOptions
 {
-	None = 0,
+	None				= 0,
 	/** Make soft references available */
-	WithSoftReferences = 1 << 0,
+	WithSoftReferences	= 1 << 0,
+	Last				= WithSoftReferences
 };
 ENUM_CLASS_FLAGS(ETocMountOptions);
 
@@ -39,3 +40,16 @@ public:
 TSharedPtr<IFileIoDispatcherBackend> MakeFileIoDispatcherBackend();
 
 } // namespace UE::IoStore
+
+inline const TCHAR* LexToString(UE::IoStore::ETocMountOptions MountOptions)
+{
+	static const TCHAR* Names[]
+	{
+		TEXT("None"),
+		TEXT("WithSoftReferences")
+	};
+	static_assert(std::size(Names) == (1 + SIZE_T(UE::IoStore::ETocMountOptions::Last)));
+
+	// Update this if more options are added
+	return Names[int32(MountOptions)];
+}

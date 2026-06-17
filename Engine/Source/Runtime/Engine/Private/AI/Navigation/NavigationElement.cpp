@@ -118,21 +118,21 @@ void FNavigationElement::InitializeFromInterface(const INavRelevantInterface* Na
 	{
 		if (!Bounds.IsValid)
 		{
-			UE_LOG(LogNavigation, Warning,
-			   TEXT("Initializing a FNavigationElement from '%s' that provides invalid navigation bounds."),
+			UE_LOGF(LogNavigation, Warning,
+			   "Initializing a FNavigationElement from '%ls' that provides invalid navigation bounds.",
 			   *GetPathNameSafe(Cast<UObject>(NavRelevantInterface)));
 		}
 		else if (bDirtyAreaOnRegistration && FVector2d(Bounds.GetSize()).IsNearlyZero())
 		{
-			UE_LOG(LogNavigation, Warning,
-			   TEXT("Initializing a FNavigationElement from '%s' that provides empty navigation bounds."),
+			UE_LOGF(LogNavigation, Warning,
+			   "Initializing a FNavigationElement from '%ls' that provides empty navigation bounds.",
 			   *GetPathNameSafe(Cast<UObject>(NavRelevantInterface)));
 		}
 
 		if (!NavRelevantInterface->IsNavigationRelevant())
 		{
-			UE_LOG(LogNavigation, Warning,
-			   TEXT("Initializing a FNavigationElement from '%s' for which 'IsNavigationRelevant()' returns 'false'."),
+			UE_LOGF(LogNavigation, Warning,
+			   "Initializing a FNavigationElement from '%ls' for which 'IsNavigationRelevant()' returns 'false'.",
 			   *GetPathNameSafe(Cast<UObject>(NavRelevantInterface)));
 		}
 	}

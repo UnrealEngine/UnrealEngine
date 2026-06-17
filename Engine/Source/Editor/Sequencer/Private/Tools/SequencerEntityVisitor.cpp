@@ -8,6 +8,7 @@
 #include "MVVM/Extensions/IGeometryExtension.h"
 #include "MVVM/Extensions/IOutlinerExtension.h"
 #include "MVVM/Extensions/ITrackAreaExtension.h"
+#include "MVVM/Extensions/ITrackExtension.h"
 #include "MVVM/Extensions/ITrackLaneExtension.h"
 #include "MVVM/ViewModels/CategoryModel.h"
 #include "MVVM/ViewModels/ChannelModel.h"
@@ -178,18 +179,10 @@ void FSequencerEntityWalker::VisitAnyChannels(const ISequencerEntityVisitor& Vis
 	{
 		ChannelGroup = ChannelGroupNode;
 	}
-	if (FTrackModel* TrackModel = InNode->CastThis<FTrackModel>())
+	if (ITopLevelChannelHolderExtension* TopLevelChannelHolder = InNode->CastThis<ITopLevelChannelHolderExtension>())
 	{
 		// TODO: Top-level channel group -- there used to be only one at most but this assumption isn't necessarily true anymore
-		if (auto It = TrackModel->GetTopLevelChannels().IterateSubList<FChannelGroupModel>(); It)
-		{
-			const TViewModelPtr<FChannelGroupModel>& TopLevelChannel = *It;
-			ChannelGroup = TopLevelChannel.Get();
-		}
-	}
-	else if (FTrackRowModel* TrackRowModel = InNode->CastThis<FTrackRowModel>())
-	{
-		if (auto It = TrackRowModel->GetTopLevelChannels().IterateSubList<FChannelGroupModel>(); It)
+		if (auto It = TopLevelChannelHolder->GetTopLevelChannels().IterateSubList<FChannelGroupModel>(); It)
 		{
 			const TViewModelPtr<FChannelGroupModel>& TopLevelChannel = *It;
 			ChannelGroup = TopLevelChannel.Get();

@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using System.Text;
 using System.IO;
 using System.Diagnostics;
+using System.Threading;
 
 namespace CSVStats
 {
@@ -230,7 +231,29 @@ namespace CSVStats
 			Linux
 		}
 
-		public static CommandLine commandLine;
+		static int initCounter = 0;
+
+		public CommandLineTool()
+		{
+			bMainInstance = Interlocked.Increment(ref initCounter) == 1;
+			System.Globalization.CultureInfo.DefaultThreadCurrentCulture = System.Globalization.CultureInfo.InvariantCulture;
+		}
+
+		// Accesses the commandline for the main instance. Caution: if using batch CommandLineTool instances (e.g via CsvToSvg -batchCommands), this will not return the commandline for the batch
+		public static CommandLine GetGlobalCommandLine()
+		{
+			return globalCommandLine;
+		}
+		public CommandLine GetCommandLine()
+		{
+			return commandLine;
+		}
+
+		// It's possible to create instances of commandlineTool for batch processing. When this happens, bMainInstance will be false
+		// globalCommandline is only valid for the main/first instance
+		protected CommandLine commandLine;
+		private static CommandLine globalCommandLine;
+		private bool bMainInstance = true;
 
 		private readonly static bool bIsMac = File.Exists("/System/Library/CoreServices/SystemVersion.plist");
 
@@ -369,6 +392,10 @@ namespace CSVStats
 		protected void ReadCommandLine(string[] args)
 		{
 			commandLine = new CommandLine(args);
+			if (bMainInstance)
+			{
+				globalCommandLine = commandLine;
+			}
 		}
 	}
 

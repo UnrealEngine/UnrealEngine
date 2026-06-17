@@ -128,13 +128,13 @@ public:
 	FCrashProperty& operator=(const int64 NewValue);
 
 	/** Getter for string, default. */
-	const FString& AsString() const;
+	CRASHREPORTCORE_API const FString& AsString() const;
 
 	/** Getter for bool. */
-	bool AsBool() const;
+	CRASHREPORTCORE_API bool AsBool() const;
 
 	/** Getter for int64. */
-	int64 AsInt64() const;
+	CRASHREPORTCORE_API int64 AsInt64() const;
 
 protected:
 	/** Owner of the property. */
@@ -481,7 +481,7 @@ struct FPrimaryCrashProperties
 
 protected:
 	/** Default constructor. */
-	FPrimaryCrashProperties();
+	CRASHREPORTCORE_API FPrimaryCrashProperties();
 
 	/** Destructor. */
 	~FPrimaryCrashProperties()
@@ -533,11 +533,17 @@ public:
 	/** Saves the data. */
 	void Save();
 
+	/** Gets the FilePath of the XML File. */
+	const FString& GetXmlFilepath() { return XmlFilepath; }
+
 protected:
 	/** Reads previously set XML file. Optionally give a buffer to parse from. Any changes will be stored to CrashContextFilePath. */
 	void ReadXML( const FString& CrashContextFilepath, const TCHAR* Buffer = nullptr );
 
-	/** Sets the CrasgGUID based on the report's path. */
+	/** Sets the TimeOfCrash and calls UpdateIDs if the XMLFile is valid */
+	void UpdateDefaults();
+
+	/** Sets the CrashGUID based on the report's path. */
 	void SetCrashGUID( const FString& Filepath );
 
 	/** Gets a crash property from the XML file. */
@@ -622,7 +628,7 @@ protected:
 	/** Encodes multi line property to be saved as single line. */
 	FString EncodeArrayStringAsXMLString( const TArray<FString>& ArrayString ) const;
 
-	void MakeCrashEventAttributes(TArray<FAnalyticsEventAttribute>& OutCrashAttributes);
+	CRASHREPORTCORE_API void MakeCrashEventAttributes(TArray<FAnalyticsEventAttribute>& OutCrashAttributes) const;
 
 	/** Reader for the xml file. */
 	FXmlFile* XmlFile;
@@ -645,10 +651,16 @@ protected:
 struct FCrashContext : public FPrimaryCrashProperties
 {
 	/** Initializes instance based on specified Crash Context filepath. */
-	explicit FCrashContext( const FString& CrashContextFilepath );
+	explicit FCrashContext( const FString& CrashContextFilepath, bool bIsReadOnly = false )
+		: FCrashContext(CrashContextFilepath, nullptr, bIsReadOnly)
+	{
+	}
 
 	/** Initializes an instance based on a in memory buffer. */
-	FCrashContext(const FString& CrashContextFilepath, const TCHAR* Buffer);
+	CRASHREPORTCORE_API FCrashContext(const FString& CrashContextFilepath, const TCHAR* Buffer, bool bIsReadOnly = false);
+
+	FCrashContext(const FCrashContext&) = delete;
+	FCrashContext& operator=(const FCrashContext&) = delete;
 
 private:
 
@@ -660,7 +672,10 @@ private:
 struct FCrashWERContext : public FPrimaryCrashProperties
 {
 	/** Initializes instance based on specified WER XML filepath. */
-	explicit FCrashWERContext( const FString& WERXMLFilepath );
+	CRASHREPORTCORE_API explicit FCrashWERContext( const FString& WERXMLFilepath, bool bIsReadOnly = false );
+
+	FCrashWERContext(const FCrashWERContext&) = delete;
+	FCrashWERContext& operator=(const FCrashWERContext&) = delete;
 
 	/** Initializes engine version from the separate components. */
 	void InitializeEngineVersion( const FString& BuildVersion, const FString& BranchName, uint32 BuiltFromCL );

@@ -4,26 +4,44 @@
 #include "StateStreamCreator.h"
 #include "StateStreamDebugRenderer.h"
 
+#define STATE_STREAM_DEBUG_CREATE_DESTROY 0
+
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-void FStateStreamManagerImpl::Game_BeginTick()
+uint32 FStateStreamManagerImpl::Game_CreateLane()
+{
+	return 0;
+}
+void FStateStreamManagerImpl::Game_SetLaneUserData(uint32 LaneId, void* UserData)
+{
+	for (const StateStreamRec& Rec : StateStreams)
+	{
+		Rec.Stream->Game_SetLaneUserData(LaneId, UserData);
+	}
+}
+
+void FStateStreamManagerImpl::Game_DestroyLane(uint32 LaneId)
+{
+}
+
+void FStateStreamManagerImpl::Game_BeginTick(uint32 LaneId)
 {
 	check(!bIsInTick);
 	check (!bGameExited);
 	bIsInTick = true;
 	for (const StateStreamRec& Rec : StateStreams)
 	{
-		Rec.Stream->Game_BeginTick();
+		Rec.Stream->Game_BeginTick(LaneId);
 	}
 }
 
-void FStateStreamManagerImpl::Game_EndTick(double AbsoluteTime)
+void FStateStreamManagerImpl::Game_EndTick(double AbsoluteTime, uint32 LaneId)
 {
 	check(bIsInTick);
 	bIsInTick = false;
 	for (const StateStreamRec& Rec : StateStreams)
 	{
-		Rec.Stream->Game_EndTick(AbsoluteTime);
+		Rec.Stream->Game_EndTick(AbsoluteTime, LaneId);
 	}
 }
 
@@ -37,9 +55,20 @@ void FStateStreamManagerImpl::Game_Exit()
 	bGameExited = true;
 }
 
-bool FStateStreamManagerImpl::Game_IsInTick()
+bool FStateStreamManagerImpl::Game_IsInTick(uint32 LaneId)
 {
 	return bIsInTick;
+}
+
+uint32 FStateStreamManagerImpl::Game_SetDefaultLane(uint32 LaneId)
+{
+	uint32 OldLaneId = ActiveDefaultLaneId;
+	ActiveDefaultLaneId = LaneId;
+	for (const StateStreamRec& Rec : StateStreams)
+	{
+		Rec.Stream->Game_SetDefaultLane(LaneId);
+	}
+	return OldLaneId;
 }
 
 void* FStateStreamManagerImpl::Game_GetStreamPointer(uint32 Id)
@@ -74,6 +103,15 @@ void FStateStreamManagerImpl::Render_RegisterDependency(IStateStream& From, ISta
 
 void FStateStreamManagerImpl::Render_Update(double AbsoluteTime)
 {
+#if STATE_STREAM_DEBUG_CREATE_DESTROY
+	static uint32 Counter = 0;
+	++Counter;
+	for (const StateStreamRec& Rec : StateStreams)
+	{
+		Rec.Stream->Render_Enable(((Counter/100) % 2) ? true : false);
+	}
+#endif
+
 	for (const StateStreamRec& Rec : StateStreams)
 	{
 		Rec.Stream->Render_Update(AbsoluteTime);
@@ -123,11 +161,19 @@ IStateStream* FStateStreamManagerImpl::Render_GetStream(uint32 Id)
 	return StateStreamsLookup[Id];
 }
 
-void FStateStreamManagerImpl::Game_DebugRender(IStateStreamDebugRenderer& Renderer)
+void FStateStreamManagerImpl::Game_DebugRender(IStateStreamDebugRenderer& Renderer, uint32 LaneId)
 {
+	TStringBuilder<1024> DebugLine;
+	
+	// Display the number of state streams
+	DebugLine.Reset();
+	DebugLine.Appendf(TEXT("Num State streams = %d"), StateStreams.Num());
+	Renderer.DrawText(*DebugLine, FColor::Blue);
+	
+	// Display per state stream informations
 	for (const StateStreamRec& Rec : StateStreams)
 	{
-		Rec.Stream->DebugRender(Renderer);
+		Rec.Stream->Game_DebugRender(Renderer);
 	}
 }
 

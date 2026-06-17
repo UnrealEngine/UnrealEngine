@@ -77,6 +77,7 @@
         <PackageReference Include="Projektanker.Icons.Avalonia.FontAwesome" Version="9.4.0" />
         <PackageReference Include="Scriban" Version="6.1.0" />
         <PackageReference Include="System.CommandLine" Version="2.0.0-beta4.22272.1" />
+        <PackageReference Include="System.IO.Hashing" Version="10.0.0-rc.2.25502.107" />
         <PackageReference Include="TextMateSharp" Version="1.0.56" />
         <PackageReference Include="TextMateSharp.Grammars" Version="1.0.56" />
     </ItemGroup>
@@ -137,7 +138,7 @@
         <DependentUpon>AboutWindow.axaml</DependentUpon>
         <SubType>Code</SubType>
       </Compile>
-      <Compile Update="Views\Shader\CodeShaderContentView.axaml.cs">
+      <Compile Update="Views\Shader\CodeContentView.axaml.cs">
         <DependentUpon>ShaderView.axaml</DependentUpon>
         <SubType>Code</SubType>
       </Compile>
@@ -155,10 +156,6 @@
       </Compile>
       <AvaloniaResource Include="Resources\Icons\Icon_NoFrame.png" />
       <AvaloniaResource Include="Resources\Icons\Icon_Frame.ico" />
-      <Compile Update="Views\Controls\LocatorViewHost.axaml.cs">
-        <DependentUpon>LocatorViewHost.axaml</DependentUpon>
-        <SubType>Code</SubType>
-      </Compile>
       <Compile Update="Views\PipelineFilterWindow.axaml.cs">
         <DependentUpon>CreatePipelineFilterWindow.axaml</DependentUpon>
         <SubType>Code</SubType>
@@ -280,6 +277,18 @@
       <AvaloniaResource Include="Resources\Render\StaticTemplate.scriban.html" />
       <Compile Update="Views\Workspace\Objects\GenericValidationDetailView.axaml.cs">
         <DependentUpon>GenericValidationDetailView.axaml</DependentUpon>
+        <SubType>Code</SubType>
+      </Compile>
+      <Compile Update="Views\Documents\CodeView.axaml.cs">
+        <DependentUpon>CodeView.axaml</DependentUpon>
+        <SubType>Code</SubType>
+      </Compile>
+      <Compile Update="Views\Setting\SourceSettingView.axaml.cs">
+        <DependentUpon>SourceSettingView.axaml</DependentUpon>
+        <SubType>Code</SubType>
+      </Compile>
+      <Compile Update="Views\Status\IndexingStatusView.axaml.cs">
+        <DependentUpon>IndexingStatusView.axaml</DependentUpon>
         <SubType>Code</SubType>
       </Compile>
     </ItemGroup>

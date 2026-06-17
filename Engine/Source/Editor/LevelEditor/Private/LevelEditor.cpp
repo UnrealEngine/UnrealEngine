@@ -1,43 +1,48 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "LevelEditor.h"
-#include "Model.h"
-#include "Widgets/Text/STextBlock.h"
-#include "Widgets/Layout/SBorder.h"
-#include "Misc/App.h"
-#include "Modules/ModuleManager.h"
-#include "Layout/WidgetPath.h"
-#include "Framework/Application/SlateApplication.h"
-#include "Widgets/Layout/SBox.h"
-#include "Styling/AppStyle.h"
+
+#include "CommonMenuExtensionsModule.h"
+#include "ContentBrowserModule.h"
+#include "DataDrivenShaderPlatformInfo.h"
 #include "Editor/EditorPerProjectUserSettings.h"
 #include "Editor/UnrealEdEngine.h"
-#include "LevelEditorViewport.h"
+#include "Editor.h"
 #include "EditorModes.h"
-#include "UnrealEdGlobals.h"
-#include "Misc/ConfigCacheIni.h"
+#include "EditorViewportCommands.h"
+#include "Framework/Application/SlateApplication.h"
+#include "HAL/PlatformApplicationMisc.h"
+#include "IContentBrowserSingleton.h"
+#include "Interfaces/IProjectManager.h"
+#include "ISlateReflectorModule.h"
+#include "Layout/WidgetPath.h"
+#include "LevelEditorViewport.h"
+#include "LevelViewportActions.h"
 #include "LevelViewportLayout.h"
-#include "SLevelEditor.h"
-#include "LightmapResRatioAdjust.h"
+#include "LevelViewportLayoutEntity.h"
 #include "LevelEditorActions.h"
 #include "LevelEditorModesActions.h"
+#include "LightmapResRatioAdjust.h"
+#include "MessageLogModule.h"
+#include "Misc/App.h"
+#include "Misc/ConfigCacheIni.h"
+#include "Model.h"
+#include "Modules/ModuleManager.h"
+#include "PixelInspectorModule.h"
+#include "PlatformInfo.h"
+#include "ProjectDescriptor.h"
+#include "SLevelEditor.h"
+#include "SLevelViewport.h"
+#include "Styling/AppStyle.h"
+#include "Toolkits/GlobalEditorCommonCommands.h"
+#include "UnrealEdGlobals.h"
+#include "Widgets/Docking/SDockTab.h"
+#include "Widgets/Layout/SBorder.h"
+#include "Widgets/Layout/SBox.h"
+#include "Widgets/Notifications/SNotificationList.h"
+#include "Widgets/Text/STextBlock.h"
 #include "WorkspaceMenuStructure.h"
 #include "WorkspaceMenuStructureModule.h"
-#include "MessageLogModule.h"
-#include "EditorViewportCommands.h"
-#include "LevelViewportActions.h"
-#include "Toolkits/GlobalEditorCommonCommands.h"
-#include "ISlateReflectorModule.h"
-#include "Widgets/Docking/SDockTab.h"
-#include "Interfaces/IProjectManager.h"
-#include "LevelViewportLayoutEntity.h"
-#include "PixelInspectorModule.h"
-#include "CommonMenuExtensionsModule.h"
-#include "ProjectDescriptor.h"
-#include "PlatformInfo.h"
-#include "Editor.h"
-#include "SLevelViewport.h"
-#include "DataDrivenShaderPlatformInfo.h"
 
 // @todo Editor: remove this circular dependency
 #include "Interfaces/IMainFrameModule.h"
@@ -145,35 +150,26 @@ public:
 		}
 
 		const FString EngineVersionString = FEngineVersion::Current().ToString(FEngineVersion::Current().HasChangelist() ? EVersionComponent::Changelist : EVersionComponent::Patch);
-
 		const EBuildConfiguration BuildConfig = FApp::GetBuildConfiguration();
 		const bool bAppendBuildConfig = (BuildConfig != EBuildConfiguration::Shipping && BuildConfig != EBuildConfiguration::Development && BuildConfig != EBuildConfiguration::Unknown);
 
-		FFormatNamedArguments Args;
-		Args.Add(TEXT("ProjectNameWatermarkPrefix"), FText::FromString(ProjectNameWatermarkPrefix));
-		Args.Add(TEXT("Branch"), FEngineBuildSettings::IsPerforceBuild() ? FText::FromString(TEXT(" ") + FEngineVersion::Current().GetBranch()) : FText::GetEmpty());
-		Args.Add(TEXT("GameName"), FText::FromString(TEXT(" ") + FString(FApp::GetProjectName())));
-		Args.Add(TEXT("EngineVersion"), (GetDefault<UEditorPerProjectUserSettings>()->bDisplayEngineVersionInBadge) ? FText::FromString(TEXT(" (") + EngineVersionString + TEXT(")")) : FText::GetEmpty());
-		Args.Add(TEXT("Config"), bAppendBuildConfig ? FText::Format(NSLOCTEXT("UnrealEditor", "TitleBarConfig", " [{0}]"), EBuildConfigurations::ToText(BuildConfig)) : FText::GetEmpty());
+		FFormatNamedArguments LabelArgs;
+		LabelArgs.Add(TEXT("ProjectNameWatermarkPrefix"), FText::FromString(ProjectNameWatermarkPrefix));
+		LabelArgs.Add(TEXT("Branch"), FEngineBuildSettings::IsPerforceBuild() ? FText::FromString(TEXT(" ") + FEngineVersion::Current().GetBranch()) : FText::GetEmpty());
+		LabelArgs.Add(TEXT("GameName"), FText::FromString(TEXT(" ") + FString(FApp::GetProjectName())));
+		LabelArgs.Add(TEXT("EngineVersion"), (GetDefault<UEditorPerProjectUserSettings>()->bDisplayEngineVersionInBadge) ? FText::FromString(TEXT(" (") + EngineVersionString + TEXT(")")) : FText::GetEmpty());
+		LabelArgs.Add(TEXT("Config"), bAppendBuildConfig ? FText::Format(NSLOCTEXT("UnrealEditor", "TitleBarConfig", " [{0}]"), EBuildConfigurations::ToText(BuildConfig)) : FText::GetEmpty());
 
-		FText RightContentText = FText::Format(NSLOCTEXT("UnrealEditor", "TitleBarRightContentAndConfig", "{ProjectNameWatermarkPrefix}{GameName}{Config}{Branch}{EngineVersion}"), Args);
-
+		const FText RightContentText = FText::Format(NSLOCTEXT("UnrealEditor", "TitleBarRightContentAndConfig", "{ProjectNameWatermarkPrefix}{GameName}{Config}{Branch}{EngineVersion}"), LabelArgs);
+	
 		// Create the tooltip showing more detailed information
-		FFormatNamedArguments TooltipArgs;
-		FString TooltipVersionStr = EngineVersionString;
-		TooltipArgs.Add(TEXT("Version"), FText::FromString(TooltipVersionStr));
-		TooltipArgs.Add(TEXT("Branch"), FText::FromString(FEngineVersion::Current().GetBranch()));
-		TooltipArgs.Add(TEXT("BuildConfiguration"), EBuildConfigurations::ToText(BuildConfig));
-		TooltipArgs.Add(TEXT("BuildDate"), FText::FromString(FApp::GetBuildDate()));
-		TooltipArgs.Add(TEXT("GraphicsRHI"), FText::FromString(FApp::GetGraphicsRHI()));
-
-		FText RightContentTooltip = FText::Format(NSLOCTEXT("UnrealEditor", "TitleBarRightContentTooltip", "Version: {Version}\nBranch: {Branch}\nBuild Configuration: {BuildConfiguration}\nBuild Date: {BuildDate}\nGraphics RHI: {GraphicsRHI}"), TooltipArgs);
-
-		SetToolTipText(RightContentTooltip);
+		{
+			const FText RightContentTooltip = FText::FormatOrdered(NSLOCTEXT("UnrealEditor", "TitleBarRightContentInfoTooltip", "{0}\n\nRight Click to open context menu with various clipboard options\nDouble Click to quickly copy changelist to clipboard"), GetAllInfoText());
+			SetToolTipText(RightContentTooltip);
+		}
 
 		TSharedRef<SWidget> DefaultNamePlate = SNew(STextBlock)
 			.Text(RightContentText)
-			.Visibility(EVisibility::HitTestInvisible)
 			.TextStyle(FAppStyle::Get(), "SProjectBadge.Text")
 			.Margin(FAppStyle::Get().GetMargin("SProjectBadge.BadgePadding"))
 			.ColorAndOpacity(BadgeTextColor);
@@ -185,6 +181,8 @@ public:
 			.Padding(FMargin(0.0f, 0.0f, 2.0f, 0.0f))
 			[
 				SNew(SBorder)
+				.OnMouseDoubleClick(this, &SProjectBadge::OnBadgeDoubleClick)
+				.OnMouseButtonDown(this, &SProjectBadge::OnOpenContextMenu)
 				.BorderBackgroundColor(BadgeBackgroundColor)
 				.BorderImage(FAppStyle::GetBrush("SProjectBadge.BadgeShape"))
 				.Padding(FMargin(0))
@@ -212,16 +210,223 @@ public:
 	// End of SWidget interface
 
 private:
+	static void CopyToClipboard(const FText& InKey, const FText& InValue)
+	{
+		FPlatformApplicationMisc::ClipboardCopy(*InValue.ToString());
+		
+		// Notify of the action
+		FNotificationInfo NotificationInfo(FText::Format(LOCTEXT("ProjectBadgeCopyNotification", "{0} value copied to clipboard\n{1}"), InKey, InValue));
+		NotificationInfo.ExpireDuration = 1.f;
+		NotificationInfo.bFireAndForget = true;
+		NotificationInfo.Image = FAppStyle::GetBrush("Icons.SuccessWithColor");
+		FSlateNotificationManager::Get().AddNotification(NotificationInfo);
+	}
+	
+	static FText GetProjectNameText()
+	{
+		return FText::FromString(FApp::GetProjectName());
+	}
+
+	static FText GetVersionText()
+	{
+		const FString EngineVersionString = FEngineVersion::Current().ToString(FEngineVersion::Current().HasChangelist() ? EVersionComponent::Changelist : EVersionComponent::Patch);
+		return FText::FromString(EngineVersionString);
+	}
+	
+	static FText GetChangelistText()
+	{
+		return FText::FromString(LexToString(FEngineVersion::Current().GetChangelist()));
+	}
+	
+	static FText GetBranchText()
+	{
+		return FText::FromString(FEngineVersion::Current().GetBranch());
+	}
+	
+	static FText GetBuildConfigurationText()
+	{
+		return EBuildConfigurations::ToText(FApp::GetBuildConfiguration());
+	}
+
+	static FText GetBuildDateText()
+	{
+		return FText::FromString(FApp::GetBuildDate());
+	}
+	
+	static FText GetGraphicsRHIText()
+	{
+		return FText::FromString(FApp::GetGraphicsRHI());
+	}
+	
+	static FText GetAllInfoText()
+	{
+		FFormatNamedArguments TooltipArgs;
+		TooltipArgs.Add(TEXT("Version"), GetVersionText());
+		TooltipArgs.Add(TEXT("Changelist"), GetChangelistText());
+		TooltipArgs.Add(TEXT("Branch"), GetBranchText());
+		TooltipArgs.Add(TEXT("BuildConfiguration"), GetBuildConfigurationText());
+		TooltipArgs.Add(TEXT("BuildDate"), GetBuildDateText());
+		TooltipArgs.Add(TEXT("GraphicsRHI"), GetGraphicsRHIText());
+		return FText::Format(NSLOCTEXT("UnrealEditor", "TitleBarRightContentTooltip", "Version: {Version}\nBranch: {Branch}\nBuild Configuration: {BuildConfiguration}\nBuild Date: {BuildDate}\nGraphics RHI: {GraphicsRHI}"), TooltipArgs);
+	}
+
+	static TSharedRef<SWidget> CreateContextMenu()
+	{
+		FMenuBuilder MenuBuilder(/** CloseAfterSelection */true, /** CommandList */nullptr);
+		
+		const FText LabelFormat = LOCTEXT("ProjectBadgeContextLabel", "Copy {0} ({1})");
+		const FText TooltipFormat = LOCTEXT("ProjectBadgeContextTooltip", "Copy {0} value to the clipboard:\n{1}");
+
+		// ProjectName
+		{
+			const FText ProjectNameLabel = LOCTEXT("ProjectNameLabel", "Project Name");
+			const FText ProjectNameValue = GetProjectNameText();
+
+			MenuBuilder.AddMenuEntry(
+				FText::Format(LabelFormat, ProjectNameLabel, ProjectNameValue),
+				FText::Format(TooltipFormat, ProjectNameLabel, ProjectNameValue),
+				FSlateIcon(FCoreStyle::Get().GetStyleSetName(), "GenericCommands.Copy"),
+				FUIAction(FExecuteAction::CreateLambda(&SProjectBadge::CopyToClipboard, ProjectNameLabel, ProjectNameValue))
+			);
+		}
+		
+		// Version
+		{
+			const FText VersionLabel = LOCTEXT("VersionLabel", "Version");
+			const FText VersionValue = GetVersionText();
+
+			MenuBuilder.AddMenuEntry(
+				FText::Format(LabelFormat, VersionLabel, VersionValue),
+				FText::Format(TooltipFormat, VersionLabel, VersionValue),
+				FSlateIcon(FCoreStyle::Get().GetStyleSetName(), "GenericCommands.Copy"),
+				FUIAction(FExecuteAction::CreateLambda(&SProjectBadge::CopyToClipboard, VersionLabel, VersionValue))
+			);
+		}
+
+		// Changelist
+		{
+			const FText ChangelistLabel = LOCTEXT("ChangelistLabel", "Changelist");
+			const FText ChangelistValue = GetChangelistText();
+
+			MenuBuilder.AddMenuEntry(
+				FText::Format(LabelFormat, ChangelistLabel, ChangelistValue),
+				FText::Format(TooltipFormat, ChangelistLabel, ChangelistValue),
+				FSlateIcon(FCoreStyle::Get().GetStyleSetName(), "GenericCommands.Copy"),
+				FUIAction(FExecuteAction::CreateLambda(&SProjectBadge::CopyToClipboard, ChangelistLabel, ChangelistValue))
+			);
+		}
+		
+		// Branch
+		{
+			const FText BranchLabel = LOCTEXT("BranchLabel", "Branch");
+			const FText BranchValue = GetBranchText();
+
+			MenuBuilder.AddMenuEntry(
+				FText::Format(LabelFormat, BranchLabel, BranchValue),
+				FText::Format(TooltipFormat, BranchLabel, BranchValue),
+				FSlateIcon(FCoreStyle::Get().GetStyleSetName(), "GenericCommands.Copy"),
+				FUIAction(FExecuteAction::CreateLambda(&SProjectBadge::CopyToClipboard, BranchLabel, BranchValue))
+			);
+		}
+		
+		// BuildConfiguration
+		{
+			const FText BuildConfigurationLabel = LOCTEXT("BuildConfigurationLabel", "Build Configuration");
+			const FText BuildConfigurationValue = GetBuildConfigurationText();
+
+			MenuBuilder.AddMenuEntry(
+				FText::Format(LabelFormat, BuildConfigurationLabel, BuildConfigurationValue),
+				FText::Format(TooltipFormat, BuildConfigurationLabel, BuildConfigurationValue),
+				FSlateIcon(FCoreStyle::Get().GetStyleSetName(), "GenericCommands.Copy"),
+				FUIAction(FExecuteAction::CreateLambda(&SProjectBadge::CopyToClipboard, BuildConfigurationLabel, BuildConfigurationValue))
+			);
+		}
+		
+		// BuildDate
+		{
+			const FText BuildDateLabel = LOCTEXT("BuildDateLabel", "Build Date");
+			const FText BuildDateValue = GetBuildDateText();
+
+			MenuBuilder.AddMenuEntry(
+				FText::Format(LabelFormat, BuildDateLabel, BuildDateValue),
+				FText::Format(TooltipFormat, BuildDateLabel, BuildDateValue),
+				FSlateIcon(FCoreStyle::Get().GetStyleSetName(), "GenericCommands.Copy"),
+				FUIAction(FExecuteAction::CreateLambda(&SProjectBadge::CopyToClipboard, BuildDateLabel, BuildDateValue))
+			);
+		}
+		
+		// GraphicsRHI
+		{
+			const FText GraphicsRHILabel = LOCTEXT("GraphicsRHILabel", "Graphics RHI");
+			const FText GraphicsRHIValue = GetGraphicsRHIText();
+
+			MenuBuilder.AddMenuEntry(
+				FText::Format(LabelFormat, GraphicsRHILabel, GraphicsRHIValue),
+				FText::Format(TooltipFormat, GraphicsRHILabel, GraphicsRHIValue),
+				FSlateIcon(FCoreStyle::Get().GetStyleSetName(), "GenericCommands.Copy"),
+				FUIAction(FExecuteAction::CreateLambda(&SProjectBadge::CopyToClipboard, GraphicsRHILabel, GraphicsRHIValue))
+			);
+		}
+		
+		// All info
+		{
+			const FText AllInfoLabel = LOCTEXT("AllLabel", "Copy All Info");
+			const FText AllInfoValue = GetAllInfoText();
+
+			MenuBuilder.AddMenuEntry(
+				AllInfoLabel,
+				FText::Format(TooltipFormat, AllInfoLabel, AllInfoValue),
+				FSlateIcon(FCoreStyle::Get().GetStyleSetName(), "GenericCommands.Copy"),
+				FUIAction(FExecuteAction::CreateLambda(&SProjectBadge::CopyToClipboard, AllInfoLabel, AllInfoValue))
+			);
+		}
+
+		return MenuBuilder.MakeWidget();
+	}
+
+	FReply OnBadgeDoubleClick(const FGeometry& InGeometry, const FPointerEvent& InEvent)
+	{
+		const FText ChangelistText = GetChangelistText();
+		if (!ChangelistText.IsEmpty())
+		{
+			CopyToClipboard(LOCTEXT("ChangelistLabel", "Changelist"), ChangelistText);
+			return FReply::Handled();
+		}
+		return FReply::Unhandled();
+	}
+
+	FReply OnOpenContextMenu(const FGeometry& InGeometry, const FPointerEvent& InEvent)
+	{
+		if (InEvent.GetEffectingButton() == EKeys::RightMouseButton)
+		{
+			FSlateApplication::Get().PushMenu(
+				AsShared(),
+				FWidgetPath(),
+				CreateContextMenu(),
+				FSlateApplication::Get().GetCursorPos(),
+				FPopupTransitionEffect(FPopupTransitionEffect::ContextMenu)
+			);
+			return FReply::Handled();
+		}
+
+		return FReply::Unhandled();
+	}
+
 	FGeometry CachedGeometry;
 };
 
-
+template <>
+struct TWidgetTypeTraits<SProjectBadge>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
 
 TSharedRef<SDockTab> FLevelEditorModule::SpawnLevelEditor( const FSpawnTabArgs& InArgs )
 {
 	LLM_SCOPE_BYTAG(LevelEditor);
 	
 	TSharedRef<SDockTab> LevelEditorTab = SNew(SDockTab)
+		.OnExtendContextMenu(SDockTab::FExtendContextMenu::CreateRaw(this, &FLevelEditorModule::OnExtendTabContextMenu))
 		.TabRole(ETabRole::MajorTab)
 		.ContentPadding(FMargin(0))
 		.IconColor(FAppStyle::Get().GetColor("LevelEditor.AssetColor")); // Same color as FAssetTypeActions_World
@@ -242,11 +447,12 @@ TSharedRef<SDockTab> FLevelEditorModule::SpawnLevelEditor( const FSpawnTabArgs& 
 	TSharedPtr<SLevelEditor> LevelEditorTmp;
 	if (OwnerWindow.IsValid())
 	{
+		// Make sure that any mode that could hold on to the old SLevelEditor releases it before setting the new one below
+		GLevelEditorModeTools().DeactivateAllModes();
+
 		LevelEditorTab->SetContent(SAssignNew(LevelEditorTmp, SLevelEditor));
 		SetLevelEditorInstance(LevelEditorTmp);
 		LevelEditorTmp->Initialize(LevelEditorTab, OwnerWindow.ToSharedRef());
-
-		GLevelEditorModeTools().DeactivateAllModes();
 
 		LevelEditorCreatedEvent.Broadcast(LevelEditorTmp);
 
@@ -273,6 +479,57 @@ TSharedRef<SDockTab> FLevelEditorModule::SpawnLevelEditor( const FSpawnTabArgs& 
 	}
 	
 	return LevelEditorTab;
+}
+
+void FLevelEditorModule::OnExtendTabContextMenu(FMenuBuilder& InMenuBuilder)
+{
+	InMenuBuilder.BeginSection("DockingTabLevelOptions", LOCTEXT("LevelTabSection", "Level"));
+	{
+		InMenuBuilder.AddMenuEntry(
+			LOCTEXT("BrowseLevelInContentBrowser", "Browse to Level"),
+			LOCTEXT("BrowseLevelInContentBrowserTooltip", "Browse to level in content browser"),
+			FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.BrowseContent"),
+			FUIAction(
+				FExecuteAction::CreateRaw(this, &FLevelEditorModule::OnBrowseLevelInContentBrowser),
+				FCanExecuteAction::CreateRaw(this, &FLevelEditorModule::OnCanBrowseLevelInContentBrowser)
+			)
+		);
+	}
+	InMenuBuilder.EndSection();
+}
+
+bool FLevelEditorModule::OnCanBrowseLevelInContentBrowser()
+{
+	if (const TSharedPtr<ILevelEditor> LevelEditor = GetLevelEditorInstance().Pin())
+	{
+		const UWorld* World = LevelEditor->GetWorld();
+
+		return !!World
+			&& !!World->PersistentLevel
+			&& !!World->PersistentLevel->GetPackage()
+			&& !World->PersistentLevel->GetPackage()->GetName().StartsWith("/Temp/");
+	}
+
+	return false;
+}
+
+void FLevelEditorModule::OnBrowseLevelInContentBrowser()
+{
+	if (const TSharedPtr<ILevelEditor> LevelEditor = GetLevelEditorInstance().Pin())
+	{
+		UWorld* World = LevelEditor->GetWorld();
+
+		if (!!World
+			&& !!World->PersistentLevel
+			&& !!World->PersistentLevel->GetPackage()
+			&& !World->PersistentLevel->GetPackage()->GetName().StartsWith("/Temp/"))
+		{
+			if (const FContentBrowserModule* ContentBrowserModule = FModuleManager::GetModulePtr<FContentBrowserModule>("ContentBrowser"))
+			{
+				ContentBrowserModule->Get().SyncBrowserToAssets({World->PersistentLevel});
+			}
+		}
+	}
 }
 
 
@@ -331,7 +588,7 @@ void FLevelEditorModule::StartupModule()
 	OutlinerSettings->Initialize();
 	OutlinerSettings->SetupBuiltInCategories();
 	
-	FCoreDelegates::OnPostEngineInit.AddStatic(&UE::Editor::LevelEditor::Private::OnPostEngineInit);
+	FCoreDelegates::GetOnPostEngineInit().AddStatic(&UE::Editor::LevelEditor::Private::OnPostEngineInit);
 }
 
 /**
@@ -572,7 +829,7 @@ void FLevelEditorModule::StartPlayInEditorSession()
 	{
 		// We never want to play from the camera's location at startup, because the camera could have
 		// been abandoned in a strange location in the map
-		if( 0 )	// @todo immersive
+		#if 0	// @todo immersive
 		{
 			// If this is a perspective viewport, then we'll Play From Here
 			const FEditorViewportClient& LevelViewportClient = ActiveLevelViewport->GetAssetViewportClient();
@@ -583,6 +840,7 @@ void FLevelEditorModule::StartPlayInEditorSession()
 				SessionParams.StartRotation = LevelViewportClient.GetViewRotation();
 			}
 		}
+		#endif
 
 		SessionParams.DestinationSlateViewport = ActiveLevelViewport;
 
@@ -775,7 +1033,12 @@ void FLevelEditorModule::BindGlobalLevelEditorCommands()
 		Commands.GoHere,
 		FExecuteAction::CreateStatic( &FLevelEditorActionCallbacks::GoHere_Clicked, (const FVector*)nullptr )
 		);
-		
+
+	ActionList.MapAction(
+		Commands.PlayFromHere,
+		FExecuteAction::CreateStatic(&FLevelEditorActionCallbacks::PlayFromHere)
+	);
+
 	ActionList.MapAction( 
 		Commands.SnapCameraToObject,
 		FExecuteAction::CreateStatic( &FLevelEditorActionCallbacks::ExecuteExecCommand, FString( TEXT("CAMERA SNAP") ) )
@@ -1567,6 +1830,10 @@ void FLevelEditorModule::BindGlobalLevelEditorCommands()
 	ActionList.MapAction(Commands.BuildHLODs,
 		FExecuteAction::CreateStatic(&FLevelEditorActionCallbacks::BuildHLODs_Execute),
 		FCanExecuteAction::CreateStatic(&FLevelEditorActionCallbacks::IsWorldPartitionStreamingEnabled));
+
+	ActionList.MapAction(Commands.BuildHLODs_SelectedActors,
+		FExecuteAction::CreateStatic(&FLevelEditorActionCallbacks::BuildHLODs_SelectedActors_Execute),
+		FCanExecuteAction::CreateStatic(&FLevelEditorActionCallbacks::IsWorldPartitionStreamingEnabled));
 	
 	ActionList.MapAction(Commands.BuildMinimap,
 		FExecuteAction::CreateStatic(&FLevelEditorActionCallbacks::BuildMinimap_Execute),
@@ -1879,10 +2146,10 @@ void FLevelEditorModule::BindGlobalLevelEditorCommands()
 		FIsActionChecked::CreateStatic(&FLevelEditorActionCallbacks::IsMaterialQualityLevelChecked, (EMaterialQualityLevel::Type)EMaterialQualityLevel::Epic));
 
 	ActionList.MapAction(
-		Commands.ToggleFeatureLevelPreview,
-		FExecuteAction::CreateStatic(&FLevelEditorActionCallbacks::ToggleFeatureLevelPreview),
-		FIsActionChecked::CreateStatic(&FLevelEditorActionCallbacks::IsFeatureLevelPreviewEnabled),
-		FIsActionChecked::CreateStatic(&FLevelEditorActionCallbacks::IsFeatureLevelPreviewActive),
+		Commands.TogglePreviewPlatform,
+		FExecuteAction::CreateStatic(&FLevelEditorActionCallbacks::TogglePreviewPlatform),
+		FIsActionChecked::CreateStatic(&FLevelEditorActionCallbacks::IsPreviewPlatformEnabled),
+		FIsActionChecked::CreateStatic(&FLevelEditorActionCallbacks::IsPreviewPlatformActive),
 		FIsActionButtonVisible::CreateStatic(FLevelEditorActionCallbacks::IsPreviewModeButtonVisible));
 
 	ActionList.MapAction(
@@ -1992,7 +2259,7 @@ void FLevelEditorModule::BindGlobalLevelEditorCommands()
 						else
 						{
 							FUIAction ActionJsonFile;
-							ActionJsonFile.ExecuteAction = FExecuteAction::CreateStatic(&FLevelEditorActionCallbacks::PreviewJson_Clicked, Item.PlatformName, Item.PreviewShaderPlatformName, PreviewJsonPlatform.FilePath);
+							ActionJsonFile.ExecuteAction = FExecuteAction::CreateStatic(&FLevelEditorActionCallbacks::PreviewJson_Clicked, Item.PlatformName, PreviewJsonPlatform.FilePath);
 							ActionJsonFile.IsActionVisibleDelegate = FIsActionButtonVisible::CreateStatic(&FLevelEditorActionCallbacks::IsPreviewJsonVisible, Item.PlatformName);
 							ActionList.MapAction(PreviewJsonPlatform.CommandInfo, ActionJsonFile);
 						}
@@ -2016,6 +2283,27 @@ void FLevelEditorModule::BindGlobalLevelEditorCommands()
 TSharedPtr<FLevelEditorOutlinerSettings> FLevelEditorModule::GetLevelEditorOutlinerSettings() const
 {
 	return OutlinerSettings;
+}
+
+void FLevelEditorModule::RefreshLevelEditorOutliners() const
+{
+	static const FName TabIDS[] = {
+		LevelEditorTabIds::LevelEditorSceneOutliner,
+		LevelEditorTabIds::LevelEditorSceneOutliner2,
+		LevelEditorTabIds::LevelEditorSceneOutliner3,
+		LevelEditorTabIds::LevelEditorSceneOutliner4 };
+
+	if (LevelEditorTabManager)
+	{
+		for (const FName& TabID : TabIDS)
+		{
+			if (LevelEditorTabManager->FindExistingLiveTab(TabID).IsValid())
+			{
+				LevelEditorTabManager->TryInvokeTab(TabID)->RequestCloseTab();
+				LevelEditorTabManager->TryInvokeTab(TabID);
+			}
+		}
+	}
 }
 
 void FLevelEditorModule::AddCustomFilterToOutliner(TSharedRef<FFilterBase<const ISceneOutlinerTreeItem&>> InCustomFilter)

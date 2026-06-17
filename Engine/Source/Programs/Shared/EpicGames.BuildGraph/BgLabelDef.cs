@@ -55,12 +55,12 @@ namespace EpicGames.BuildGraph
 		/// <summary>
 		/// Set of nodes that must be run for this label to be shown.
 		/// </summary>
-		public HashSet<BgNodeDef> RequiredNodes { get; } = new HashSet<BgNodeDef>();
+		public HashSet<BgNodeDef> RequiredNodes { get; } = [];
 
 		/// <summary>
 		/// Set of nodes that will be included in this label if present.
 		/// </summary>
-		public HashSet<BgNodeDef> IncludedNodes { get; } = new HashSet<BgNodeDef>();
+		public HashSet<BgNodeDef> IncludedNodes { get; } = [];
 
 		/// <summary>
 		/// Constructor

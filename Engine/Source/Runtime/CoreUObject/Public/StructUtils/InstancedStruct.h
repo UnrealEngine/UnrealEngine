@@ -287,6 +287,7 @@ struct TStructOpsTypeTraits<FInstancedStruct> : public TStructOpsTypeTraitsBase2
 		WithFindInnerPropertyInstance = true,
 		WithClearOnFinishDestroy = true,
 		WithVisitor = true,
+		WithZeroConstructor = true,
 	};
 };
 
@@ -363,15 +364,16 @@ public:
 	/** Initializes from a raw struct type and optional data. */
 	void InitializeAsScriptStruct(const UScriptStruct* InScriptStruct, const uint8* InStructMemory = nullptr)
 	{
+		checkf(InScriptStruct, TEXT("ScriptStruct cannot be nullptr"));
 		checkf(InScriptStruct->IsChildOf(TBaseStructure<BaseStructT>::Get()), TEXT("ScriptStruct must be a child of BaseStruct!"));
 		InstancedStruct.InitializeAs(InScriptStruct, InStructMemory);
 	}
 
 	/** Initializes from struct type and emplace construct. */
 	template<typename T = BaseStructT, typename... TArgs, typename = std::enable_if_t<std::is_base_of_v<BaseStructT, std::decay_t<T>>>>
-	void InitializeAs(TArgs&&... InArgs)
+	T& InitializeAs(TArgs&&... InArgs)
 	{
-		InstancedStruct.InitializeAs<T>(Forward<TArgs>(InArgs)...);
+		return InstancedStruct.InitializeAs<T>(Forward<TArgs>(InArgs)...);
 	}
 
 	/** Creates a new TInstancedStruct from templated struct type. */
@@ -400,6 +402,22 @@ public:
 		This.InstancedStruct.template InitializeAs<T>(Forward<TArgs>(InArgs)...);
 		return This;
 	}
+
+	/**
+	 * Cast directly to FInstancedStruct.
+	 * Intended for compatibility with functions that require FInstancedStruct.
+	 * Be sure you know what you're doing, as this will discard some type-checking safeguards!
+	 */
+	explicit operator const FInstancedStruct&() const &
+	{
+		return InstancedStruct;
+	}
+
+	/**
+	 * Deleted overload to prevent accidental dangling refs to temps, such as
+	 * const FInstancedStruct& BadRef = static_cast<const FInstancedStruct&>(TInstancedStruct<T>::Make());
+	 */
+	explicit operator const FInstancedStruct&() && = delete;
 
 	/** Returns struct type. */
 	const UScriptStruct* GetScriptStruct() const
@@ -451,6 +469,30 @@ public:
 	T* GetMutablePtr()
 	{
 		return UE::StructUtils::GetStructPtr<T, BaseStructT>(InstancedStruct.GetScriptStruct(), InstancedStruct.GetMutableMemory());
+	}
+
+	/** Returns a mutable reference. */
+	[[nodiscard]] UE_REWRITE BaseStructT& operator*() requires (!std::is_const_v<BaseStructT>)
+	{
+		return GetMutablePtr();
+	}
+
+	/** Returns an immutable reference. */
+	[[nodiscard]] UE_REWRITE const std::decay_t<BaseStructT>& operator*() const
+	{
+		return GetPtr();
+	}
+
+	/** Returns a mutable pointer. */
+	[[nodiscard]] UE_REWRITE BaseStructT* operator->() requires (!std::is_const_v<BaseStructT>)
+	{
+		return GetMutablePtr();
+	}
+
+	/** Returns an immutable pointer. */
+	[[nodiscard]] UE_REWRITE const std::decay_t<BaseStructT>* operator->() const
+	{
+		return GetPtr();
 	}
 
 	/** Returns True if the struct is valid.*/

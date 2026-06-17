@@ -60,7 +60,7 @@ namespace EpicGames.UBA.Impl
 		public string? ExecutingHost => Marshal.PtrToStringAuto(ProcessHandle_GetExecutingHost(_processHandle));
 		public TimeSpan TotalProcessorTime => new((long)ProcessHandle_GetTotalProcessorTime(_processHandle));
 		public TimeSpan TotalWallTime => new((long)ProcessHandle_GetTotalWallTime(_processHandle));
-		public long PeakMemoryUsed => (long)ProcessHandle_GetPeakMemory(_processHandle);
+		public ulong PeakMemoryUsed => ProcessHandle_GetPeakMemory(_processHandle);
 		public object UserData => _userData;
 		public nint ProcessHandle => _processHandle;
 	}
@@ -121,10 +121,10 @@ namespace EpicGames.UBA.Impl
 		static extern byte Scheduler_IsEmpty(nint scheduler);
 
 		[DllImport("UbaHost", CharSet = CharSet.Auto)]
-		static extern uint Scheduler_EnqueueProcess3(nint scheduler, nint info, float weight, byte canDetour, byte canExecuteRemotely, int[]? dependencies, int dependencyCount, byte[]? knownInputs, int knownInputsBytes, uint knownInputsCount, uint cacheBucket, uint memoryGroup, ulong predictedMemoryUsage);
+		static extern uint Scheduler_EnqueueProcess4(nint scheduler, nint info, float weight, byte canDetour, byte canExecuteRemotely, byte canCrossArchitecture, byte canCrossPlatform, int[]? dependencies, int dependencyCount, byte[]? knownInputs, int knownInputsBytes, uint knownInputsCount, uint cacheBucket, uint memoryGroup, ulong predictedMemoryUsage);
 
 		[DllImport("UbaHost", CharSet = CharSet.Auto)]
-		static extern float Scheduler_GetProcessWeightThatCanRunRemotelyNow(nint scheduler);
+		static extern float Scheduler_GetProcessWeightThatCanRunRemotelyNow2(nint scheduler, out float totalWeight, out float crossArchitecture, out float crossPlatform);
 
 		[DllImport("UbaHost", CharSet = CharSet.Auto)]
 		static extern float Scheduler_SetAllowDisableRemoteExecution(nint scheduler, byte allow);
@@ -134,7 +134,7 @@ namespace EpicGames.UBA.Impl
 		internal Func<IProcessFinishedInfo, ProcessFinishedResponse>? _processFinishedCallback;
 		readonly List<SchedulerProcess> _processes = [];
 
-		internal SchedulerImpl(ISessionServer server, IEnumerable<ICacheClient> cacheClients, int maxLocalProcessors, bool forceRemote)
+		internal SchedulerImpl(ISessionServer server, IEnumerable<ICacheClient> cacheClients, IConfig config, int maxLocalProcessors, bool forceRemote)
 		{
 			nint[] cc = new nint[cacheClients.Count()];
 			uint cacheClientCount = 0;
@@ -143,7 +143,6 @@ namespace EpicGames.UBA.Impl
 				cc[cacheClientCount++] = client.GetHandle();
 			}
 
-			using IConfig config = IConfig.LoadConfig("");
 			config.AddValue("Scheduler", "MaxLocalProcessors", maxLocalProcessors.ToString());
 			if (forceRemote)
 			{
@@ -157,10 +156,13 @@ namespace EpicGames.UBA.Impl
 			Scheduler_Start(_schedulerHandle);
 		}
 
-		public uint EnqueueProcess(ProcessStartInfo info, double weight, bool canDetour, bool canExecuteRemotely, int[]? dependencies, byte[]? knownInputs, uint knownInputsCount, uint cacheBucket, uint memoryGroup, ulong predictedMemoryUsage, object userData)
+		public uint EnqueueProcess(ProcessStartInfo info, double weight, bool canDetour, bool canExecuteRemotely, bool canCrossArchitecture, bool canCrossPlatform, int[]? dependencies, byte[]? knownInputs, uint knownInputsCount, uint cacheBucket, uint memoryGroup, ulong predictedMemoryUsage, object userData)
 		{
+			byte canExecuteRemotely_ = (byte)(canExecuteRemotely ? 1 : 0);
+			byte canCrossArchitecture_ = (byte)(canCrossArchitecture ? 1 : 0);
+			byte canCrossPlatform_ = (byte)(canCrossPlatform ? 1 : 0);
 			SchedulerProcess process = new(this, info, userData);
-			uint index = Scheduler_EnqueueProcess3(_schedulerHandle, process._startInfoHandle, (float)weight, (byte)(canDetour?1:0), (byte)(canExecuteRemotely?1:0), dependencies, dependencies != null ? dependencies.Length : 0, knownInputs, knownInputs != null ? knownInputs.Length : 0, knownInputsCount, cacheBucket, memoryGroup, predictedMemoryUsage);
+			uint index = Scheduler_EnqueueProcess4(_schedulerHandle, process._startInfoHandle, (float)weight, (byte)(canDetour ? 1 : 0), canExecuteRemotely_, canCrossArchitecture_, canCrossPlatform_, dependencies, dependencies != null ? dependencies.Length : 0, knownInputs, knownInputs != null ? knownInputs.Length : 0, knownInputsCount, cacheBucket, memoryGroup, predictedMemoryUsage);
 			process._index = index;
 			_processes.Add(process);
 			return index;
@@ -183,7 +185,16 @@ namespace EpicGames.UBA.Impl
 
 		public bool IsEmpty => Scheduler_IsEmpty(_schedulerHandle) != 0;
 
-		public double GetProcessWeightThatCanRunRemotelyNow() => (double)Scheduler_GetProcessWeightThatCanRunRemotelyNow(_schedulerHandle);
+		public void GetProcessWeightThatCanRunRemotelyNow(out double totalWeight, out double crossArchitecture, out double crossPlatform)
+		{
+			float totalWeight_;
+			float crossArchitecture_;
+			float crossPlatform_;
+			Scheduler_GetProcessWeightThatCanRunRemotelyNow2(_schedulerHandle, out totalWeight_, out crossArchitecture_, out crossPlatform_);
+			totalWeight = totalWeight_;
+			crossArchitecture = crossArchitecture_;
+			crossPlatform = crossPlatform_;
+		}
 
 		public nint GetHandle() => _schedulerHandle;
 

@@ -110,8 +110,9 @@ private:
 
 TSharedRef<SDockTab> FOutputLogModule::SpawnOutputLogTab(const FSpawnTabArgs& Args)
 {
-	TSharedRef<SOutputLog> NewLog = SNew(SOutputLog, false).Messages(OutputLogHistory->GetMessages());
-	NewLog->UpdateOutputLogFilter(GetDefault<UOutputLogSettings>()->OutputLogTabFilter);
+	TSharedRef<SOutputLog> NewLog = SNew(SOutputLog, false)
+			.Messages(&OutputLogHistory->GetMessages())
+			.InitialLogFilterSettings(&GetDefault<UOutputLogSettings>()->OutputLogTabFilter);
 
 	OutputLog = NewLog;
 
@@ -120,7 +121,7 @@ TSharedRef<SDockTab> FOutputLogModule::SpawnOutputLogTab(const FSpawnTabArgs& Ar
 		.Label(NSLOCTEXT("OutputLog", "TabTitle", "Output Log"))
 		.OnPersistVisualState_Raw(this, &FOutputLogModule::SaveDockedTabSettings)
 		[
-			NewLog
+			MoveTemp(NewLog)
 		];
 
 	OutputLogTab = NewTab;
@@ -183,6 +184,7 @@ void FOutputLogModule::StartupModule()
 
 	OutputLogHistory = MakeShareable(new FOutputLogHistory);
 	OutputLogFilterCache = MakeUnique<FOutputLogFilter>();
+	ConsoleCommandExecutorPermissionList = MakeUnique<FNamePermissionList>();
 
 	SOutputLog::RegisterSettingsMenu();
 }
@@ -233,6 +235,26 @@ TSharedRef<SWidget> FOutputLogModule::MakeConsoleInputBox(TSharedPtr<SMultiLineE
 	return NewConsoleInputBox;
 }
 
+UE::OutputLog::FConsoleInputBoxCreationResult FOutputLogModule::MakeConsoleInputBox(const UE::OutputLog::FConsoleInputBoxCreationParams& InCreationParams) const
+{
+	// Create requested widget
+	TSharedRef<SConsoleInputBox> NewConsoleInputBox = SNew(SConsoleInputBox)
+		.Visibility(MakeAttributeLambda([]() { return FOutputLogModule::Get().ShouldHideConsole() ? EVisibility::Collapsed : EVisibility::Visible; }))
+		.OnCloseConsole(InCreationParams.OnCloseConsole)
+		.OnConsoleCommandExecuted(InCreationParams.OnConsoleCommandExecuted)
+		.OnInterceptConsoleCommand(InCreationParams.OnInterceptConsoleCommand)
+		.OnHistoryOverride(InCreationParams.OnHistoryOverride);
+
+	// Prepare the results
+	const UE::OutputLog::FConsoleInputBoxCreationResult Result
+	{
+		.ConsoleInputBox        = NewConsoleInputBox,
+		.ExposedEditableTextBox = NewConsoleInputBox->GetEditableTextBox(),
+	};
+
+	return Result;
+}
+
 TSharedRef<SWidget> FOutputLogModule::MakeOutputLogDrawerWidget(const FSimpleDelegate& OnCloseConsole)
 {
 	TSharedPtr<SOutputLog> OutputLogDrawerPinned = OutputLogDrawer.Pin();
@@ -249,9 +271,8 @@ TSharedRef<SWidget> FOutputLogModule::MakeOutputLogDrawerWidget(const FSimpleDel
 					OutputLogModule->OnOutputLogDrawerCleared.Broadcast();
 				}
 			})
-			.Messages(OutputLogHistory->GetMessages());
-
-		OutputLogDrawerPinned->UpdateOutputLogFilter(*OutputLogFilterCache);
+			.Messages(&OutputLogHistory->GetMessages())
+			.InitialLogFilter(OutputLogFilterCache.Get());
 
 		OutputLogDrawer = OutputLogDrawerPinned;
 	}
@@ -263,7 +284,7 @@ TSharedRef<SWidget> FOutputLogModule::MakeOutputLogWidget(const FOutputLogCreati
 {
 	return SNew(SOutputLog, Params.bCreateDockInLayoutButton)
 			.OnCloseConsole(Params.OnCloseConsole)
-			.Messages(OutputLogHistory->GetMessages())
+			.Messages(&OutputLogHistory->GetMessages())
 			.SettingsMenuFlags(Params.SettingsMenuCreationFlags)
 			.DefaultCategorySelection(Params.DefaultCategorySelection)
 			.AllowInitialLogCategory(Params.AllowAsInitialLogCategory)
@@ -545,4 +566,9 @@ bool FOutputLogModule::ShouldCycleToOutputLogDrawer() const
 #else
 	return true;
 #endif
+}
+
+const TUniquePtr<FNamePermissionList>& FOutputLogModule::GetConsoleCommandExecutorPermissionList() const
+{
+	return ConsoleCommandExecutorPermissionList;
 }

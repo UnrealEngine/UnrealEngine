@@ -63,11 +63,23 @@ bool URigVMDispatchNode::IsDefinedAsVarying() const
 	return false;
 }
 
+bool URigVMDispatchNode::IsPure() const
+{
+	if (const UScriptStruct* Struct = GetFactoryStruct())
+	{
+		if (FRigVMStruct::HasMetaData(Struct, FRigVMStruct::PureMetaName))
+		{
+			return true;
+		}
+	}
+	return Super::IsPure();
+}
+
 const TArray<FName>& URigVMDispatchNode::GetControlFlowBlocks() const
 {
 	if (const FRigVMDispatchFactory* Factory = GetFactory())
 	{
-		return Factory->GetControlFlowBlocks(GetDispatchContext());
+		return Factory->GetControlFlowBlocks(GetDispatchContext(), GetTemplatePinTypeMap());
 	}
 	return Super::GetControlFlowBlocks();
 }
@@ -235,6 +247,18 @@ bool URigVMDispatchNode::ShouldInputPinComputeLazily(const URigVMPin* InPin) con
 	return Super::ShouldInputPinComputeLazily(InPin);
 }
 
+bool URigVMDispatchNode::IsPinConstant(const URigVMPin* InPin) const
+{
+	const URigVMPin* RootPin = InPin->GetRootPin();
+	check(RootPin->GetNode() == this);
+
+	if(const FRigVMDispatchFactory* Factory = GetFactory())
+	{
+		return Factory->HasArgumentMetaData(RootPin->GetFName(), FRigVMStruct::ConstantMetaName); 
+	}
+	return Super::IsPinConstant(InPin);
+}
+
 FString URigVMDispatchNode::GetOriginalDefaultValueForRootPin(const URigVMPin* InRootPin) const
 {
 	if(const FRigVMDispatchFactory* Factory = GetFactory())
@@ -281,5 +305,14 @@ FRigVMStructUpgradeInfo URigVMDispatchNode::GetUpgradeInfo() const
 		return Factory->GetUpgradeInfo(GetTemplatePinTypeMap(), GetDispatchContext());
 	}
 	return FRigVMStructUpgradeInfo();
+}
+
+FName URigVMDispatchNode::GetDisplayNameForPin(const URigVMPin* InPin) const
+{
+	if(const FRigVMDispatchFactory* Factory = GetFactory())
+	{
+		return Factory->GetDisplayNameForArgument(*InPin->GetSubPinPath(InPin->GetRootPin(), true), GetTemplatePinTypeMap());
+	}
+	return Super::GetDisplayNameForPin(InPin);
 }
 

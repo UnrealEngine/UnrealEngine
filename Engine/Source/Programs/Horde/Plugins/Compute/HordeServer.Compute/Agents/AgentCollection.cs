@@ -2,6 +2,7 @@
 
 using System.Collections.Concurrent;
 using System.Collections.ObjectModel;
+using System.Diagnostics.CodeAnalysis;
 using System.Linq.Expressions;
 using System.Runtime.CompilerServices;
 using EpicGames.Core;
@@ -100,8 +101,8 @@ namespace HordeServer.Agents
 				=> await _collection.TryCreateLeaseAsync(this, options, cancellationToken);
 
 			/// <inheritdoc/>
-			public async Task<IAgent?> TryCancelLeaseAsync(int leaseIdx, CancellationToken cancellationToken = default)
-				=> await _collection.TryCancelLeaseAsync(this, leaseIdx, cancellationToken);
+			public async Task<IAgent?> TryCancelLeaseAsync(int leaseIdx, LeaseOutcomeReason? reason = null, CancellationToken cancellationToken = default)
+				=> await _collection.TryCancelLeaseAsync(this, leaseIdx, reason, cancellationToken);
 
 			/// <inheritdoc/>
 			public async Task<IAgent?> TryDeleteAsync(CancellationToken cancellationToken = default)
@@ -339,7 +340,7 @@ namespace HordeServer.Agents
 					if (agent != null && agent.Session != null && agent.Session.UpdateTicks == session.UpdateTicks)
 					{
 						_logger.LogDebug("Terminating session {SessionId} for agent {Agent} (expiry time: {Time})", session.SessionId, session.AgentId, agent.Session?.ExpiryTime);
-						await TryUpdateSessionAsync(agent, new UpdateSessionOptions { Status = AgentStatus.Stopped }, cancellationToken);
+						await TryUpdateSessionAsync(agent, new UpdateSessionOptions { Status = AgentStatus.Stopped, DefaultLeaseOutcomeReason = LeaseOutcomeReason.ServerInitiated | LeaseOutcomeReason.AgentSessionTerminated }, cancellationToken);
 						c++;
 					}
 				}
@@ -484,6 +485,50 @@ namespace HordeServer.Agents
 		ValueTask<Agent?> CreateAgentObjectAsync(AgentDocument? document, CancellationToken cancellationToken)
 			=> CreateAgentObjectAsync(document, null, cancellationToken);
 
+		async Task<List<IAgent>> CreateAgentObjectsBatchedAsync(List<AgentDocument> documents, CancellationToken cancellationToken)
+		{
+			// Collect all session IDs for a single batched Redis MGET
+			List<SessionId> sessionIds = new (documents.Count);
+			foreach (AgentDocument document in documents)
+			{
+				if (document.SessionId != null)
+				{
+					sessionIds.Add(document.SessionId.Value);
+				}
+			}
+
+			// Batch fetch all sessions in one round-trip
+			Dictionary<SessionId, RpcSession> sessions = await _scheduler.TryGetSessionsAsync(sessionIds, cancellationToken);
+
+			// Create agent objects using pre-fetched sessions
+			List<IAgent> agents = new (documents.Count);
+			foreach (AgentDocument document in documents)
+			{
+				Agent? agent;
+				if (document.SessionId == null)
+				{
+					agent = new Agent(this, document, null);
+				}
+				else if (sessions.TryGetValue(document.SessionId.Value, out RpcSession? session))
+				{
+					// Safe to bypass the reconciliation loop in CreateAgentObjectAsync; the dictionary is keyed by
+					// document.SessionId so session.SessionId == document.SessionId is guaranteed.
+					agent = new Agent(this, document, session);
+				}
+				else
+				{
+					// Session missing from Redis — fall back to sequential handling which clears the stale session
+					agent = await CreateAgentObjectAsync(document, cancellationToken);
+				}
+
+				if (agent != null)
+				{
+					agents.Add(agent);
+				}
+			}
+			return agents;
+		}
+
 		async ValueTask<Agent?> CreateAgentObjectAsync(AgentDocument? document, RpcSession? session, CancellationToken cancellationToken)
 		{
 			if (document == null)
@@ -507,11 +552,15 @@ namespace HordeServer.Agents
 				// Reconcile the differences
 				for (; ; )
 				{
-					// Fetch the document again
-					document = await GetDocumentAsync(agentId, cancellationToken);
+					// Fetch the document again if update failed below.
+					// On first iteration, document is already set.
 					if (document == null)
 					{
-						return null;
+						document = await GetDocumentAsync(agentId, cancellationToken);
+						if (document == null)
+						{
+							return null;
+						}
 					}
 
 					SessionId? sessionId = document.SessionId;
@@ -528,7 +577,7 @@ namespace HordeServer.Agents
 						break;
 					}
 
-					// If there's no matching session, try to to remove it from the document. We can expect the document to be authoritative here, since we always create the session before
+					// If there's no matching session, try to remove it from the document. We can expect the document to be authoritative here, since we always create the session before
 					// updating the document; if it no longer exists, the document is invalid.
 					document = await TryUpdateAsync(document, Builders<AgentDocument>.Update.Unset(x => x.SessionId).Set(x => x.LastOnlineTime, _clock.UtcNow), cancellationToken);
 					if (document != null)
@@ -626,18 +675,7 @@ namespace HordeServer.Agents
 		{
 			List<AgentDocument> documents = await _agentCollection.Find(p => agentIds.Contains(p.Id)).ToListAsync(cancellationToken);
 			documents = await PostLoadAsync(documents, cancellationToken);
-
-			List<IAgent> agents = new List<IAgent>();
-			foreach (AgentDocument document in documents)
-			{
-				IAgent? agent = await CreateAgentObjectAsync(document, cancellationToken);
-				if (agent != null)
-				{
-					agents.Add(agent);
-				}
-			}
-
-			return agents;
+			return await CreateAgentObjectsBatchedAsync(documents, cancellationToken);
 		}
 
 		/// <inheritdoc/>
@@ -673,24 +711,20 @@ namespace HordeServer.Agents
 
 			IMongoCollection<AgentDocument> collection = consistentRead ? _agentCollection : _agentCollection.WithReadPreference(ReadPreference.SecondaryPreferred);
 
-			using (IAsyncCursor<AgentDocument> cursor = await collection.Find(filter).ToCursorAsync(cancellationToken))
+			// Use a large batch size to minimize getMore commands when reading from secondaries.
+			// The agents collection is updated frequently, making multi-batch cursor reads error-prone.
+			FindOptions findOptions = new() { BatchSize = 10000 };
+			List<AgentDocument> allDocuments = await collection.Find(filter, findOptions).ToListAsync(cancellationToken);
+			allDocuments = await PostLoadAsync(allDocuments, cancellationToken);
+			foreach (IAgent agent in await CreateAgentObjectsBatchedAsync(allDocuments, cancellationToken))
 			{
-				while (await cursor.MoveNextAsync(cancellationToken))
+				if (status == null || agent.Status == status.Value)
 				{
-					List<AgentDocument> documents = await PostLoadAsync(cursor.Current.ToList(), cancellationToken);
-					foreach (AgentDocument document in documents)
-					{
-						IAgent? agent = await CreateAgentObjectAsync(document, cancellationToken);
-						if (agent != null && (status == null || agent.Status == status.Value))
-						{
-							yield return agent;
-						}
-					}
+					yield return agent;
 				}
 			}
 		}
 
-		/// <inheritdoc/>
 		async Task<SessionDocument?> GetSessionAsync(AgentId agentId, SessionId sessionId, CancellationToken cancellationToken = default)
 		{
 			FilterDefinitionBuilder<SessionDocument> filterBuilder = Builders<SessionDocument>.Filter;
@@ -699,7 +733,6 @@ namespace HordeServer.Agents
 			return await _sessionCollection.Find(filter).FirstOrDefaultAsync(cancellationToken);
 		}
 
-		/// <inheritdoc/>
 		async Task<List<SessionDocument>> FindSessionsAsync(AgentId agentId, DateTime? startTime, DateTime? finishTime, int index, int count, CancellationToken cancellationToken = default)
 		{
 			FilterDefinitionBuilder<SessionDocument> filterBuilder = Builders<SessionDocument>.Filter;
@@ -825,16 +858,26 @@ namespace HordeServer.Agents
 				UpdateDefinitionBuilder<AgentDocument> updateBuilder = Builders<AgentDocument>.Update;
 				List<UpdateDefinition<AgentDocument>> updates = new List<UpdateDefinition<AgentDocument>>();
 
-				List<string> newProperties = newDocument.Properties ?? new List<string>();
+				List<string> newProperties = newDocument.Properties ?? [];
+				Dictionary<string, int>? newResources = null;
 				if (options.Capabilities != null)
 				{
-					newProperties = new List<string>(options.Capabilities.Properties);
+					newProperties = [.. options.Capabilities.Properties];
+					newResources = options.Capabilities.Resources.ToDictionary();
+				}
 
-					if (!ResourcesEqual(options.Capabilities.Resources, newDocument.Resources))
+				if (options.CapabilityOverrides != null)
+				{
+					if (options.CapabilityOverrides.Properties.Count > 0)
 					{
-						updates.Add(updateBuilder.Set(x => x.Resources, options.Capabilities.Resources.ToDictionary()));
+						newProperties = MergeOverrideProperties(agentId, newProperties, options.CapabilityOverrides.Properties);
+					}
+					if (options.CapabilityOverrides.Resources.Count > 0)
+					{
+						newResources = MergeOverrideResources(agentId, newResources ?? newDocument.Resources, options.CapabilityOverrides.Resources);
 					}
 				}
+
 				if (options.DynamicPools != null)
 				{
 					List<PoolId> dynamicPools = CreatePoolsList(options.DynamicPools).ToList();
@@ -851,6 +894,11 @@ namespace HordeServer.Agents
 				}
 
 				SetPoolProperties(newProperties, pools);
+
+				if (newResources != null && !ResourcesEqual(newResources, newDocument.Resources))
+				{
+					updates.Add(updateBuilder.Set(x => x.Resources, newResources));
+				}
 
 				if (!Enumerable.SequenceEqual(newDocument.Properties ?? Enumerable.Empty<string>(), newProperties, StringComparer.Ordinal))
 				{
@@ -953,22 +1001,61 @@ namespace HordeServer.Agents
 			// Remove any complete leases
 			if (newSession.Leases != null)
 			{
+				// Merges outcome reasons if lease was already finished by another process (race condition)
+				async Task TryMergeOutcomeReasonsAsync(bool updated, LeaseId leaseId, LeaseOutcomeReason reason)
+				{
+					if (!updated && reason != LeaseOutcomeReason.None)
+					{
+						_logger.LogInformation("Merging outcome reasons {Reason} for already-finished lease {LeaseId}", reason, leaseId);
+						await _leaseCollection.TryAddOutcomeReasonsAsync(leaseId, reason, CancellationToken.None);
+					}
+				}
+
 				HashSet<LeaseId> newLeaseIds = new HashSet<LeaseId>(newSession.Leases?.Select(x => x.Id) ?? Enumerable.Empty<LeaseId>());
 				foreach (RpcSessionLease oldLease in agent.Session.Leases.Where(x => !newLeaseIds.Contains(x.Id)))
 				{
 					RpcLease? rpcLease = options.Leases?.FirstOrDefault(x => x.Id == oldLease.Id);
-					if (rpcLease != null && rpcLease.State == RpcLeaseState.Completed)
+					if (rpcLease is { State: RpcLeaseState.Completed })
 					{
-						await _leaseCollection.TrySetOutcomeAsync(oldLease.Id, _clock.UtcNow, (LeaseOutcome)rpcLease.Outcome, rpcLease.Output.ToArray(), CancellationToken.None);
+						LeaseOutcomeReason reason = rpcLease.ToNativeOutcomeReason();
+						_logger.LogInformation("Setting outcome {Outcome} for completed lease {LeaseId}", oldLease.Id, rpcLease.Outcome);
+						bool updated = await _leaseCollection.TrySetOutcomeAsync(oldLease.Id, _clock.UtcNow, (LeaseOutcome)rpcLease.Outcome, reason, rpcLease.Output.ToArray(), ToNativeLeaseMetrics(rpcLease.Metrics), CancellationToken.None);
+						await TryMergeOutcomeReasonsAsync(updated, oldLease.Id, reason);
 					}
 					else
 					{
-						await _leaseCollection.TrySetOutcomeAsync(oldLease.Id, _clock.UtcNow, LeaseOutcome.Cancelled, null, CancellationToken.None);
+						LeaseOutcomeReason reason = rpcLease?.ToNativeOutcomeReason() ?? options.DefaultLeaseOutcomeReason ?? LeaseOutcomeReason.NoReasonReported;
+						_logger.LogInformation("Setting outcome {Outcome} with reason {Reason} for lease {LeaseId} ({State})", rpcLease?.Outcome, reason, oldLease.Id, rpcLease?.State);
+						bool updated = await _leaseCollection.TrySetOutcomeAsync(oldLease.Id, _clock.UtcNow, LeaseOutcome.Cancelled, reason, null, ToNativeLeaseMetrics(rpcLease?.Metrics), CancellationToken.None);
+						await TryMergeOutcomeReasonsAsync(updated, oldLease.Id, reason);
 					}
 				}
 			}
 
 			return await CreateAgentObjectAsync(newDocument, newSession, cancellationToken);
+		}
+		
+		[SuppressMessage("Maintainability", "CA1508:Avoid dead conditional code", Justification = "Protobuf generated code may contain null fields")]
+		static LeaseMetrics? ToNativeLeaseMetrics(RpcLeaseMetrics? metrics)
+		{
+			if (metrics == null)
+			{
+				return null;
+			}
+			
+			LeaseCpuTime cpuTime = metrics.GlobalCpuTime != null
+				? new LeaseCpuTime(
+					TimeSpan.FromMilliseconds(metrics.GlobalCpuTime.UserMs),
+					TimeSpan.FromMilliseconds(metrics.GlobalCpuTime.SystemMs),
+					TimeSpan.FromMilliseconds(metrics.GlobalCpuTime.IdleMs))
+				: new LeaseCpuTime(TimeSpan.Zero,  TimeSpan.Zero, TimeSpan.Zero);
+
+			return new LeaseMetrics(
+				TimeSpan.FromMilliseconds(metrics.SetupTimeMs),
+				TimeSpan.FromMilliseconds(metrics.TeardownTimeMs),
+				metrics.CpuCount,
+				metrics.GlobalCpuUtilization,
+				cpuTime);
 		}
 
 		static void SetPoolProperties(List<string> properties, List<PoolId> pools)
@@ -976,6 +1063,76 @@ namespace HordeServer.Agents
 			properties.RemoveAll(x => x.StartsWith($"{KnownPropertyNames.Pool}=", StringComparison.OrdinalIgnoreCase));
 			properties.AddRange(pools.Select(x => $"{KnownPropertyNames.Pool}={x}"));
 			properties.Sort(StringComparer.OrdinalIgnoreCase);
+		}
+
+		/// <summary>
+		/// Merges override properties into a property list. For each key present in both the overrides
+		/// and the existing properties, existing entries with that key are replaced by the override entries.
+		/// Override entries with keys not present in the existing properties are ignored.
+		/// </summary>
+		List<string> MergeOverrideProperties(AgentId agentId, IEnumerable<string> properties, IReadOnlyList<string> overrides)
+		{
+			List<string> newProperties = [.. properties];
+
+			HashSet<string> existingKeys = new(StringComparer.OrdinalIgnoreCase);
+			foreach (string prop in newProperties)
+			{
+				existingKeys.Add(GetPropertyKey(prop));
+			}
+
+			HashSet<string> overrideKeys = new(StringComparer.OrdinalIgnoreCase);
+			foreach (string prop in overrides)
+			{
+				string key = GetPropertyKey(prop);
+				if (existingKeys.Contains(key))
+				{
+					overrideKeys.Add(key);
+				}
+				else
+				{
+					_logger.LogWarning("Agent {AgentId}: capability override property {Key} ignored - key not present in existing properties", agentId, key);
+				}
+			}
+
+			newProperties.RemoveAll(x => overrideKeys.Contains(GetPropertyKey(x)));
+			newProperties.AddRange(overrides.Where(x => overrideKeys.Contains(GetPropertyKey(x))));
+			newProperties.Sort(StringComparer.OrdinalIgnoreCase);
+			return newProperties;
+		}
+
+		/// <summary>
+		/// Merges override resources into an existing resource dictionary, replacing values for existing keys.
+		/// Override entries with keys not present in the existing resources are ignored.
+		/// </summary>
+		Dictionary<string, int>? MergeOverrideResources(AgentId agentId, IReadOnlyDictionary<string, int>? resources, IReadOnlyDictionary<string, int> overrides)
+		{
+			if (resources == null)
+			{
+				return null;
+			}
+			Dictionary<string, int> newResources = new(resources, StringComparer.OrdinalIgnoreCase);
+			foreach ((string key, int value) in overrides)
+			{
+				if (newResources.ContainsKey(key))
+				{
+					newResources[key] = value;
+				}
+				else
+				{
+					_logger.LogWarning("Agent {AgentId}: capability override resource {Key} ignored - key not present in existing resources", agentId, key);
+				}
+			}
+			return newResources;
+		}
+
+		/// <summary>
+		/// Extracts the key portion from a "KEY=VALUE" property string.
+		/// Returns the full string if no '=' is found.
+		/// </summary>
+		static string GetPropertyKey(string property)
+		{
+			int eqIdx = property.IndexOf('=', StringComparison.Ordinal);
+			return eqIdx >= 0 ? property[..eqIdx] : property;
 		}
 
 		static List<PoolId> CreatePoolsList(IEnumerable<PoolId> pools)
@@ -1122,7 +1279,7 @@ namespace HordeServer.Agents
 		async Task<Agent?> TryTerminateSessionAsync(Agent agent, CancellationToken cancellationToken)
 		{
 			_logger.LogInformation("Terminating session {SessionId} for {AgentId}", agent.Session?.SessionId ?? SessionId.Empty, agent.Id);
-			return await TryUpdateSessionAsync(agent, new UpdateSessionOptions(AgentStatus.Stopped), cancellationToken);
+			return await TryUpdateSessionAsync(agent, new UpdateSessionOptions(AgentStatus.Stopped, DefaultLeaseOutcomeReason: LeaseOutcomeReason.ServerInitiated | LeaseOutcomeReason.AgentSessionTerminated), cancellationToken);
 		}
 
 		/// <inheritdoc/>
@@ -1219,7 +1376,7 @@ namespace HordeServer.Agents
 		}
 
 		/// <inheritdoc/>
-		async Task<Agent?> TryCancelLeaseAsync(Agent agent, int leaseIdx, CancellationToken cancellationToken)
+		async Task<Agent?> TryCancelLeaseAsync(Agent agent, int leaseIdx, LeaseOutcomeReason? reason, CancellationToken cancellationToken)
 		{
 			if (agent.Session == null)
 			{
@@ -1227,13 +1384,33 @@ namespace HordeServer.Agents
 			}
 
 			RpcSession? newSession = new RpcSession(agent.Session);
+			LeaseId leaseId = newSession.Leases[leaseIdx].Id;
+
 			if (newSession.Leases[leaseIdx].State == RpcLeaseState.Pending)
 			{
 				newSession.Leases.RemoveAt(leaseIdx);
+
+				// Record the outcome immediately for pending leases since they'll be removed from the session
+				if (reason.HasValue)
+				{
+					await _leaseCollection.TrySetOutcomeAsync(leaseId, _clock.UtcNow, LeaseOutcome.Cancelled, reason.Value, null, null, cancellationToken);
+				}
 			}
 			else
 			{
 				newSession.Leases[leaseIdx].State = RpcLeaseState.Cancelled;
+
+				// Pre-set the outcome for active leases - this ensures the reason is captured
+				// When the agent reports completion, TryMergeOutcomeReasonsAsync will merge additional reasons
+				if (reason.HasValue)
+				{
+					bool updated = await _leaseCollection.TrySetOutcomeAsync(leaseId, _clock.UtcNow, LeaseOutcome.Cancelled, reason.Value, null, null, cancellationToken);
+					if (!updated)
+					{
+						// Outcome was already set by another path, add our reasons to it
+						await _leaseCollection.TryAddOutcomeReasonsAsync(leaseId, reason.Value, cancellationToken);
+					}
+				}
 			}
 
 			newSession = await _scheduler.TryUpdateSessionAsync(agent.Session, newSession, null, cancellationToken);

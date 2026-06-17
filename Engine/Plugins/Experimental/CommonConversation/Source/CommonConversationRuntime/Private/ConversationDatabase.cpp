@@ -25,18 +25,6 @@ UConversationDatabase::UConversationDatabase(const FObjectInitializer& ObjectIni
 {
 }
 
-void UConversationDatabase::GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const
-{
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-	Super::GetAssetRegistryTags(OutTags);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS;
-}
-
-void UConversationDatabase::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
-{
-	Super::GetAssetRegistryTags(Context);
-}
-
 #if WITH_EDITOR
 void UConversationDatabase::PostDuplicate(bool bDuplicateForPIE)
 {

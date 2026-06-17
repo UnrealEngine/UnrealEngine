@@ -9,6 +9,7 @@
 #include "Misc/UEOps.h"
 #include "UObject/WeakObjectPtrTemplatesFwd.h"
 #include "UObject/StrongObjectPtrTemplatesFwd.h"
+#include "UObject/RemoteObjectCore.h"
 
 #include <type_traits>
 
@@ -300,9 +301,15 @@ public:
 	}
 #endif // UE_WITH_REMOTE_OBJECT_HANDLE
 
+	UE_DEPRECATED(5.8, "Use GetResidence() instead.")
 	[[nodiscard]] FORCEINLINE bool IsRemote() const
 	{
-		return WeakPtr.IsRemote();
+		return WeakPtr.GetResidence() == EResidence::Remote;
+	}
+
+	[[nodiscard]] FORCEINLINE EResidence GetResidence() const
+	{
+		return WeakPtr.GetResidence();
 	}
 
 	/**
@@ -479,9 +486,3 @@ FArchive& operator<<( FArchive& Ar, TWeakObjectPtr<T, TWeakObjectPtrBase>& WeakO
 	WeakObjectPtr.Serialize(Ar);
 	return Ar;
 }
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_4
-#include "Templates/AndOrNot.h"
-#include "Templates/IsPointer.h"
-#include "Templates/PointerIsConvertibleFromTo.h"
-#endif

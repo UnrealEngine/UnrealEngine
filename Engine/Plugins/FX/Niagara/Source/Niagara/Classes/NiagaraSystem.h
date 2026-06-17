@@ -11,6 +11,7 @@
 #include "NiagaraMessageStore.h"
 #include "NiagaraParameterCollection.h"
 #include "NiagaraParameterDefinitionsSubscriber.h"
+#include "NiagaraScriptRuntimeCookedData.h"
 #include "NiagaraUserRedirectionParameterStore.h"
 #include "Particles/ParticleSystem.h"
 #include "StructUtils/InstancedStruct.h"
@@ -28,11 +29,14 @@ struct FNiagaraSystemStateData;
 struct FNiagaraSystemScalabilityOverride;
 struct FNiagaraSystemScalabilitySettings;
 struct FNiagaraSystemStaticBuffers;
+struct FNiagaraScriptRuntimeCompiledDataHandle;
+class  FNiagaraScriptRuntimeData;
 
 #if WITH_EDITORONLY_DATA
 class UNiagaraBakerSettings;
 class UNiagaraEditorDataBase;
 class UNiagaraMessageDataBase;
+class UNiagaraScriptRuntimeCompiledDataEditorReference;
 enum class ENiagaraScriptLibraryVisibility : uint8;
 enum class ENiagaraScriptTemplateSpecification : uint8;
 struct FNiagaraGraphCachedDataBase;
@@ -380,6 +384,16 @@ public:
 	template<typename TAction>
 	inline void ForEachScript(TAction Func) const;
 
+	/** Performs the passed action for all scripts in this system and provides the script runtime data.
+		Include NiagaraSystemImpl.h to be able to call this function */
+	template<typename TAction>
+	inline void ForEachScriptWithRuntimeData(TAction Func) const;
+
+	/** Performs the passed action for all scripts in this system and provides the owning system and emitter handle.
+		Include NiagaraSystemImpl.h to be able to call this function */
+	template<typename TAction>
+	inline void ForEachScriptWithOwningContext(TAction Func) const;
+
 	/** Performs the passed action for all FNiagaraPlatformSets used by this system. Some may not be owned by this system.
 	    Include NiagaraSystemImpl.h to be able to call this function */
 	template<typename TAction>
@@ -387,7 +401,7 @@ public:
 
 	NIAGARA_API bool AllowScalabilityForLocalPlayerFX()const;
 
-	NIAGARA_API void PrecachePSOs();
+	NIAGARA_API virtual void PrecacheAssetPSOs() override;
 
 private:
 	NIAGARA_API bool IsReadyToRunInternal() const;
@@ -427,12 +441,6 @@ public:
 
 	/** Determines if this system has the supplied emitter as an editable and simulating emitter instance. */
 	NIAGARA_API bool ReferencesInstanceEmitter(const FVersionedNiagaraEmitter& Emitter) const;
-
-	/** Updates the system's rapid iteration parameters from a specific emitter. */
-	NIAGARA_API void RefreshSystemParametersFromEmitter(const FNiagaraEmitterHandle& EmitterHandle);
-
-	/** Removes the system's rapid iteration parameters for a specific emitter. */
-	NIAGARA_API void RemoveSystemParametersForEmitter(const FNiagaraEmitterHandle& EmitterHandle);
 
 	/** Request that any dirty scripts referenced by this system be compiled.*/
 	NIAGARA_API bool RequestCompile(bool bForce, FNiagaraSystemUpdateContext* OptionalUpdateContext = nullptr, const ITargetPlatform* TargetPlatform = nullptr);
@@ -509,6 +517,9 @@ public:
 	UPROPERTY()
 	TArray<TObjectPtr<UNiagaraScript>> ScratchPadScripts;
 
+	UPROPERTY()
+	TObjectPtr<UObject> TypeContainer;
+
 	UPROPERTY(transient)
 	FNiagaraParameterStore EditorOnlyAddedParameters;
 
@@ -529,8 +540,46 @@ public:
 
 	const TArray<TSharedRef<const FNiagaraEmitterCompiledData>>& GetEmitterCompiledData() const { return EmitterCompiledData; };
 
+	/** Gets the script that will have the compiled data for the supplied emitter handle, script usage, and usage id. */
+	const UNiagaraScript* GetTargetCompiledScript(const FGuid& EmitterHandleId, ENiagaraScriptUsage ScriptUsage, const FGuid& ScriptUsageId) const
+	{
+		return GetTargetCompiledScript(FNiagaraScriptDataKey(EmitterHandleId, ScriptUsage, ScriptUsageId));
+	}
+
+	/** Gets the script that will have the compiled data for the supplied script data key. */
+	UNiagaraScript* GetTargetCompiledScript(const FNiagaraScriptDataKey& ScriptDataKey) const;
+
 	const FNiagaraSystemCompiledData& GetSystemCompiledData() const { return SystemCompiledData; };
 
+	TSharedPtr<const FNiagaraScriptRuntimeData> GetScriptRuntimeData(const FNiagaraEmitterHandle* EmitterHandle, const UNiagaraScript& Script) const
+	{
+		return GetScriptRuntimeData(FNiagaraScriptDataKey(EmitterHandle, Script));
+	}
+
+	TSharedPtr<const FNiagaraScriptRuntimeData> GetScriptRuntimeData(const FGuid& EmitterHandleId, ENiagaraScriptUsage ScriptUsage, const FGuid& ScriptUsageId) const
+	{
+		return GetScriptRuntimeData(FNiagaraScriptDataKey(EmitterHandleId, ScriptUsage, ScriptUsageId));
+	}
+
+	NIAGARA_API TSharedPtr<const FNiagaraScriptRuntimeData> GetScriptRuntimeData(const FNiagaraScriptDataKey& ScriptDataKey) const;
+
+private:
+#if WITH_EDITORONLY_DATA
+	struct FEditorRuntimeCompiledDataHandleDeleter
+	{
+		FEditorRuntimeCompiledDataHandleDeleter(const UNiagaraSystem* System);
+
+		void operator()(FNiagaraScriptRuntimeCompiledDataHandle* ObjectToDelete) const;
+
+		TWeakObjectPtr<const UNiagaraSystem> SystemWeak;
+	};
+
+	void NotifyScriptRuntimeCompiledDataHandleDeleted(const FObjectKey& OwnerEditorReferenceKey, const FNiagaraScriptDataKey& OwnerScriptDataKey) const;
+#endif
+
+	TSharedPtr<const FNiagaraScriptRuntimeCompiledDataHandle> CreateScriptRuntimeCompiledDataHandle(const FNiagaraScriptDataKey& ScriptDataKey) const;
+
+public:
 	NIAGARA_API bool UsesCollection(const UNiagaraParameterCollection* Collection)const;
 
 	bool SupportsLargeWorldCoordinates() const { return bSupportLargeWorldCoordinates && bLwcEnabledSettingCached; }
@@ -714,7 +763,7 @@ public:
 	NIAGARA_API bool ComputeEmitterPriority(int32 EmitterIdx, TArray<int32, TInlineAllocator<32>>& EmitterPriorities, const TBitArray<TInlineAllocator<32>>& EmitterDependencyGraph);
 
 	/** Queries all the data interfaces in the array for emitter dependencies. */
-	NIAGARA_API void FindDataInterfaceDependencies(FVersionedNiagaraEmitterData* EmitterData, UNiagaraScript* Script, TArray<FVersionedNiagaraEmitter>& Dependencies);
+	NIAGARA_API void FindDataInterfaceDependencies(const FGuid& EmitterHandleId, const UNiagaraScript* Script, TArray<FVersionedNiagaraEmitter>& Dependencies);
 
 	/** Looks at all the event handlers in the emitter to determine which other emitters it depends on. */
 	NIAGARA_API void FindEventDependencies(FVersionedNiagaraEmitterData* EmitterData, TArray<FVersionedNiagaraEmitter>& Dependencies);
@@ -791,6 +840,9 @@ public:
 	NIAGARA_API const FNiagaraSystemScalabilityOverride& GetCurrentOverrideSettings() const;
 	inline bool NeedsSortedSignificanceCull()const{ return bNeedsSortedSignificanceCull; }
 
+	const FNiagaraReadinessSettings& GetReadinessSettings() const;
+	ENiagaraEmitterImportance GetHighestEmitterImportance() const { return MaxEmitterImportance; }
+
 	inline void GetMaxInstanceCounts(int32& OutSystemInstanceMax, int32& OutFXTypeInstanceMax, bool bBudgetAdjusted)const;
 	
 	FNiagaraPlatformSet& GetScalabilityPlatformSet() { return Platforms; }
@@ -850,7 +902,7 @@ public:
 #endif
 
 	/** Access the code system state data. */
-	const FNiagaraSystemStateData& GetSystemStateData() const;
+	NIAGARA_API const FNiagaraSystemStateData& GetSystemStateData() const;
 
 	/** Used for debug HUD / viewport to convey what mode we are running in */
 	NIAGARA_API const TCHAR* GetSystemStateModeString() const;
@@ -873,7 +925,7 @@ private:
 
 	NIAGARA_API void InitSystemCompiledData();
 
-	/** Helper for filling in precomputed variable names per emitter. Converts an emitter paramter "Emitter.XXXX" into it's real parameter name. */
+	/** Helper for filling in precomputed variable names per emitter. Converts an emitter parameter "Emitter.XXXX" into it's real parameter name. */
 	NIAGARA_API void InitEmitterVariableAliasNames(FNiagaraEmitterCompiledData& EmitterCompiledDataToInit, const UNiagaraEmitter* InAssociatedEmitter);
 
 	/** Helper for generating aliased FNiagaraVariable names for the Emitter they are associated with. */
@@ -882,7 +934,11 @@ private:
 	/** Helper for filling in attribute datasets per emitter. */
 	NIAGARA_API void InitEmitterDataSetCompiledData(FNiagaraDataSetCompiledData& DataSetToInit, const FNiagaraEmitterHandle& InAssociatedEmitterHandle);
 
-	NIAGARA_API void ResolveParameterStoreBindings();
+	NIAGARA_API void InitScriptCompiledData();
+
+	void InvalidateScriptRuntimeData();
+
+	void PreSaveScriptRuntimeData(FObjectPreSaveContext ObjectSaveContext);
 #endif
 
 
@@ -892,6 +948,8 @@ private:
 	NIAGARA_API void UpdateDITickFlags();
 	NIAGARA_API void UpdateHasGPUEmitters();
 
+	void PostLoadScriptRuntimeData();
+	
 protected:
 	/** An effect types defines settings shared between systems, for example scalability and validation rules.
 	 * Things like environment fx usually have a different effect type than gameplay relevant fx such as weapon impacts.
@@ -948,6 +1006,21 @@ protected:
 	UPROPERTY()
 	FNiagaraSystemCompiledData SystemCompiledData;
 
+#if WITH_EDITORONLY_DATA
+	UPROPERTY()
+	TObjectPtr<UNiagaraScriptRuntimeCompiledDataEditorReference> ScriptRuntimeCompiledDataForEditor;
+
+	UPROPERTY(transient)
+	mutable TArray<TObjectPtr<UNiagaraScriptRuntimeCompiledDataEditorReference>> StaleRuntimeCompiledDataForEditor;
+
+	mutable TMap<FObjectKey, TArray<FNiagaraScriptDataKey>> StaleRuntimeCompiledDataUsageMap;
+
+#endif
+	mutable TMap<FNiagaraScriptDataKey, TSharedPtr<FNiagaraScriptRuntimeData>> ScriptRuntimeDataMap;
+
+	UPROPERTY()
+	TMap<FNiagaraScriptDataKey, FNiagaraScriptRuntimeCookedData> ScriptRuntimeCookedDataMap;
+
 	/** Variables exposed to the outside work for tweaking*/
 	UPROPERTY()
 	FNiagaraUserRedirectionParameterStore ExposedParameters;
@@ -984,7 +1057,7 @@ protected:
 	bool bUseInitialStreamingBounds = false;
 
 	/**
-	Initial streaming bounds are only included when the streaming system asks for the inital bounds,
+	Initial streaming bounds are only included when the streaming system asks for the initial bounds,
 	it is the union of the currently calculated generated bounds and these bounds.
 	Any future updates to the bounds in the streamer will use the component bounds only and not these bounds.
 	Setting initial streaming bounds can help in situations where textures do not stream in correctly as the
@@ -1043,6 +1116,9 @@ protected:
 	TObjectPtr<UNiagaraBakerSettings> BakerGeneratedSettings;
 #endif
 
+	UPROPERTY()
+	ENiagaraEmitterImportance MaxEmitterImportance = ENiagaraEmitterImportance::Low;
+	
 	/** Array of emitter indices sorted by execution priority. The emitters will be ticked in this order. Please note that some indices may have the top bit set (kStartNewOverlapGroupBit)
 	* to indicate synchronization points in parallel execution, so mask it out before using the values as indices in the emitters array.
 	*/
@@ -1105,7 +1181,7 @@ protected:
 
 	UPROPERTY()
 	uint32 bSystemStateFastPathEnabled : 1 = true;
-
+	
 #if WITH_EDITORONLY_DATA
 	/* In some cases we can not run validation as the data has been stripped.  This is a temporary workaround to skip validation in those cases. */
 	uint32 bAllowValidation : 1 = true;
@@ -1123,12 +1199,19 @@ protected:
 	/** Total active instances of this system. */
 	int32 ActiveInstances;
 
+	struct FStaticBuffersCachingFlags
+	{
+		bool bIsExternalDataInterface = false;
+		bool bIsUsedByCpu = false;
+		bool bIsUsedByGpu = false;
+	};
+
 	struct FStaticBuffersDeletor { void operator()(FNiagaraSystemStaticBuffers* Ptr) const; };
 	TUniquePtr<FNiagaraSystemStaticBuffers, FStaticBuffersDeletor> StaticBuffers;
 
 	UPROPERTY()
 	FInstancedStruct SystemStateDataStruct;
-
+	
 	FRenderCommandFence WaitRenderCommandsFence;
 };
 

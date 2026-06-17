@@ -30,6 +30,7 @@ FAssetCategoryPath EAssetCategoryPaths::Foliage(LOCTEXT("Foliage", "Foliage"));
 FAssetCategoryPath EAssetCategoryPaths::Input(LOCTEXT("Input", "Input"));
 FAssetCategoryPath EAssetCategoryPaths::FX(LOCTEXT("FX", "FX"));
 FAssetCategoryPath EAssetCategoryPaths::Cinematics(LOCTEXT("Cinematics", "Cinematics"));
+FAssetCategoryPath EAssetCategoryPaths::Data(LOCTEXT("Data", "Data"));
 FAssetCategoryPath EAssetCategoryPaths::Media(LOCTEXT("Media", "Media"));
 FAssetCategoryPath EAssetCategoryPaths::World(LOCTEXT("World", "World"));
 
@@ -143,21 +144,12 @@ namespace UE::AssetDefinition::Status
 
 FAssetCategoryPath::FAssetCategoryPath(const FText& InCategory)
 {
-	CategoryPath = { TPair<FName, FText>(FName(*FTextInspector::GetSourceString(InCategory)), InCategory) };
+	CategoryPath = { TPair<FName, FCategoryPath>(FName(*FTextInspector::GetSourceString(InCategory)), FCategoryPath(InCategory)) };
 }
 
-FAssetCategoryPath::FAssetCategoryPath(const FText& InCategory, const FText& InSubCategory)
+void FAssetCategoryPath::AppendSubMenu(const FCategoryPath& InSubMenu)
 {
-	CategoryPath = {
-		TPair<FName, FText>(FName(*FTextInspector::GetSourceString(InCategory)), InCategory),
-		TPair<FName, FText>(FName(*FTextInspector::GetSourceString(InSubCategory)), InSubCategory)
-	};
-}
-
-FAssetCategoryPath::FAssetCategoryPath(const FAssetCategoryPath& InCategory, const FText& InSubCategory)
-{
-    CategoryPath.Append(InCategory.CategoryPath);
-    CategoryPath.Add(TPair<FName, FText>(FName(*FTextInspector::GetSourceString(InSubCategory)), InSubCategory));
+	CategoryPath.Add(TPair<FName, FCategoryPath>(FName(*FTextInspector::GetSourceString(InSubMenu.GetSubMenuName())), InSubMenu));
 }
 
 FAssetCategoryPath::FAssetCategoryPath(TConstArrayView<FText> InCategoryPath)
@@ -166,7 +158,7 @@ FAssetCategoryPath::FAssetCategoryPath(TConstArrayView<FText> InCategoryPath)
 	
 	for (const FText& CategoryChunk : InCategoryPath)
 	{
-		CategoryPath.Add(TPair<FName, FText>(FName(*FTextInspector::GetSourceString(CategoryChunk)), CategoryChunk));
+		CategoryPath.Add(TPair<FName, FCategoryPath>(FName(*FTextInspector::GetSourceString(CategoryChunk)), FCategoryPath(CategoryChunk)));
 	}
 }
 
@@ -183,6 +175,18 @@ void FAssetCategoryPath::GetSubCategories(TArray<FName>& SubCategories) const
 }
 
 void FAssetCategoryPath::GetSubCategoriesText(TArray<FText>& SubCategories) const
+{
+	if (HasSubCategory())
+	{
+		SubCategories.Reserve(SubCategories.Num() + NumSubCategories());
+		for (int32 i = 1; i < CategoryPath.Num(); i++)
+		{
+			SubCategories.Add(CategoryPath[i].Value.GetSubMenuName());
+		}
+	}
+}
+
+void FAssetCategoryPath::GetSubCategoriesInfo(TArray<FCategoryPath>& SubCategories) const
 {
 	if (HasSubCategory())
 	{

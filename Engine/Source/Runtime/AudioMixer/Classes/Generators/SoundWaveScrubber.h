@@ -8,12 +8,13 @@
 #include "Sound/SoundBase.h"
 #include "Sound/SoundGenerator.h"
 #include "Sound/SoundWave.h"
-#include "Sound/SoundWaveProxyReader.h"
 #include "AudioDynamicParameter.h"
 
 #include "SoundWaveScrubber.generated.h"
 
 #define UE_API AUDIOMIXER_API
+
+class FSoundWaveProxyPlayer;
 
 namespace Audio
 {
@@ -27,6 +28,9 @@ public:
 	UE_API ~FSoundWaveScrubber();
 
 	// Initialize the sound wave scrubber
+	UE_API void Init(TSharedRef<const FSoundWaveProxy> InSoundWaveProxyRef, float InSampleRate, int32 InNumChannels, float InPlayheadTimeSeconds = 0.0f);
+
+	UE_DEPRECATED(5.8, "Please use the TSharedRef<const FSoundWaveProxy> overload instead")
 	UE_API void Init(FSoundWaveProxyPtr InSoundWaveProxyPtr, float InSampleRate, int32 InNumChannels, float InPlayheadTimeSeconds = 0.0f);
 
 	// Sets whether or not to scrub the audio file. If false, then the output of the scrubber will be silence.
@@ -85,10 +89,10 @@ private:
 	// Place to store decoded chunks. We need 2 chunks for actively playing grains plus a free chunk.
 	TArray<FDecodedDataChunk> DecodedChunks;
 
-	// Sound wave proxy to safely query and use the referenced sound wave asset
-	FSoundWaveProxyPtr SoundWaveProxyPtr;
-	// Sound wave proxy reader is a decoder we can use to decode audio into chunks
-	TUniquePtr<FSoundWaveProxyReader> SoundWaveProxyReaderPtr;
+	// Sound wave data to safely query and use the referenced sound wave asset
+	TSharedPtr<const FSoundWaveData> SoundWaveDataPtr;
+	// Sound wave proxy player is a decoder we can use to decode audio into chunks
+	TUniquePtr<FSoundWaveProxyPlayer> SoundWaveProxyPlayerPtr;
 	// Simple SRC interface. Decoded audio is SRC'd to match the audio mixer sample rate
 	TUniquePtr<Audio::ISampleRateConverter> SRC;
 
@@ -173,6 +177,9 @@ private:
 class FSoundWaveScrubberGenerator : public ISoundGenerator
 {
 public:
+	UE_API void Init(TSharedRef<const FSoundWaveProxy> InSoundWaveProxyRef, float InSampleRate, int32 InNumChannels, float InPlayheadTimeSeconds = 0.0f);
+
+	UE_DEPRECATED(5.8, "Please use the TSharedRef<const FSoundWaveProxy> overload instead")
 	UE_API void Init(FSoundWaveProxyPtr InSoundWaveProxyPtr, float InSampleRate, int32 InNumChannels, float InPlayheadTimeSeconds = 0.0f);
 
 	// ~ISoundGenerator Begin

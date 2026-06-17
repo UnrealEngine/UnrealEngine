@@ -10,7 +10,7 @@ struct FEntityAllocationWriteContext;
 
 struct IMutualComponentInitializer
 {
-	virtual ~IMutualComponentInitializer(){}
+	virtual ~IMutualComponentInitializer()= default;
 	virtual void Run(const FEntityRange& Range, const FEntityAllocationWriteContext& WriteContext) = 0;
 };
 

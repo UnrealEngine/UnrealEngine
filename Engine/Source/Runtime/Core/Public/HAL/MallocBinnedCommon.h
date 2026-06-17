@@ -12,8 +12,6 @@
 #include "Misc/ScopeLock.h"
 #include "Templates/AlignmentTemplates.h"
 #include "Templates/MemoryOps.h"
-#include "ProfilingDebugging/CsvProfiler.h"
-
 
 // A project can define it's own UE_MBC_MAX_LISTED_SMALL_POOL_SIZE and UE_MBC_NUM_LISTED_SMALL_POOLS to reduce runtime memory usage
 // MallocBinnedCommon.cpp has a list of predefined bins that go up to 28672
@@ -32,14 +30,6 @@
 
 #if !defined(UE_MBC_NUM_LISTED_SMALL_POOLS)
 #	define UE_MBC_NUM_LISTED_SMALL_POOLS				52
-#endif
-
-#if !defined(BINNEDCOMMON_USE_SEPARATE_VM_PER_POOL)
-#	if PLATFORM_WINDOWS
-#		define BINNEDCOMMON_USE_SEPARATE_VM_PER_POOL	1
-#	else
-#		define BINNEDCOMMON_USE_SEPARATE_VM_PER_POOL	0
-#	endif
 #endif
 
 #define UE_MBC_MIN_SMALL_POOL_ALIGNMENT					8	// Minimum alignment of bins. Added to support 8 bytes bin. If you need to mask lower bits - use this!
@@ -67,16 +57,28 @@
 
 #ifndef UE_MBC_ALLOW_RUNTIME_TWEAKING
 #	define UE_MBC_ALLOW_RUNTIME_TWEAKING				0
+#elif UE_MBC_ALLOW_RUNTIME_TWEAKING
+#	ifndef UE_MBC_SUPPORT_RUNTIME_TLC_TOGGLE
+#		define UE_MBC_SUPPORT_RUNTIME_TLC_TOGGLE		1
+#	endif
+#endif
+
+#ifndef UE_MBC_SUPPORT_RUNTIME_TLC_TOGGLE
+#	define UE_MBC_SUPPORT_RUNTIME_TLC_TOGGLE			1
+#endif
+
+#if UE_MBC_SUPPORT_RUNTIME_TLC_TOGGLE
+	extern CORE_API int32 GMallocBinnedPerThreadCaches;
+#else
+#	define GMallocBinnedPerThreadCaches					UE_DEFAULT_GMallocBinnedPerThreadCaches
 #endif
 
 #if UE_MBC_ALLOW_RUNTIME_TWEAKING
-	extern CORE_API int32 GMallocBinnedPerThreadCaches;
 	extern CORE_API int32 GMallocBinnedBundleSize;
 	extern CORE_API int32 GMallocBinnedBundleCount;
 	extern CORE_API int32 GMallocBinnedAllocExtra;
 	extern CORE_API int32 GMallocBinnedMaxBundlesBeforeRecycle;
 #else
-#	define GMallocBinnedPerThreadCaches					UE_DEFAULT_GMallocBinnedPerThreadCaches
 #	define GMallocBinnedBundleSize						UE_DEFAULT_GMallocBinnedBundleSize
 #	define GMallocBinnedBundleCount						UE_DEFAULT_GMallocBinnedBundleCount
 #	define GMallocBinnedAllocExtra						UE_DEFAULT_GMallocBinnedAllocExtra
@@ -107,8 +109,6 @@
 #endif
 
 #define UE_MBC_MAX_SUPPORTED_PLATFORM_PAGE_SIZE			16 * 1024	// MB3 and it's bins were designed around 4\16KB native page size. Having larger page size will increase memory waste and will be inefficient for current allocator design
-
-CSV_DECLARE_CATEGORY_EXTERN(MallocBinned);
 
 extern CORE_API float GMallocBinnedFlushThreadCacheMaxWaitTime;
 extern CORE_API int32 GMallocBinnedFlushRegisteredThreadCachesOnOneThread;
@@ -410,8 +410,6 @@ protected:
 	static uint32 OsAllocationGranularity;
 	UE::FPlatformRecursiveMutex ExternalAllocMutex;
 
-	static CORE_API uint32 BinnedTlsSlot;
-
 	std::atomic<uint64> MemoryTrimEpoch{ 0 };
 
 #if UE_MBC_ALLOCATOR_STATS
@@ -501,9 +499,10 @@ protected:
 
 	struct FPerThreadFreeBlockLists
 	{
+		static thread_local FPerThreadFreeBlockLists* ThreadSingleton;
+
 		inline static FPerThreadFreeBlockLists* Get() TSAN_SAFE
 		{
-			FPerThreadFreeBlockLists* ThreadSingleton = FPlatformTLS::IsValidTlsSlot(BinnedTlsSlot) ? (FPerThreadFreeBlockLists*)FPlatformTLS::GetTlsValue(BinnedTlsSlot) : nullptr;
 			// If the current thread doesn't have the Lock, we can't return the TLS cache for being used on the current thread as we risk racing with another thread doing trimming.
 			// This can only happen in such a scenario.
 			//
@@ -519,8 +518,6 @@ protected:
 
 		static void SetTLS()
 		{
-			check(FPlatformTLS::IsValidTlsSlot(BinnedTlsSlot));
-			FPerThreadFreeBlockLists* ThreadSingleton = (FPerThreadFreeBlockLists*)FPlatformTLS::GetTlsValue(BinnedTlsSlot);
 			if (!ThreadSingleton)
 			{
 				const int64 TLSSize = Align(sizeof(FPerThreadFreeBlockLists), AllocType::OsAllocationGranularity);
@@ -530,14 +527,13 @@ protected:
 				verify(ThreadSingleton);
 				ThreadSingleton->bLockedByOwnerThread = true;
 				ThreadSingleton->Lock();
-				FPlatformTLS::SetTlsValue(BinnedTlsSlot, ThreadSingleton);
+
 				RegisterThreadFreeBlockLists(ThreadSingleton);
 			}
 		}
 
 		static void UnlockTLS()
 		{
-			FPerThreadFreeBlockLists* ThreadSingleton = (FPerThreadFreeBlockLists*)FPlatformTLS::GetTlsValue(BinnedTlsSlot);
 			if (ThreadSingleton)
 			{
 				ThreadSingleton->bLockedByOwnerThread = false;
@@ -547,7 +543,6 @@ protected:
 
 		static void LockTLS()
 		{
-			FPerThreadFreeBlockLists* ThreadSingleton = (FPerThreadFreeBlockLists*)FPlatformTLS::GetTlsValue(BinnedTlsSlot);
 			if (ThreadSingleton)
 			{
 				ThreadSingleton->Lock();
@@ -557,8 +552,6 @@ protected:
 
 		static void ClearTLS()
 		{
-			check(FPlatformTLS::IsValidTlsSlot(BinnedTlsSlot));
-			FPerThreadFreeBlockLists* ThreadSingleton = (FPerThreadFreeBlockLists*)FPlatformTLS::GetTlsValue(BinnedTlsSlot);
 			if (ThreadSingleton)
 			{
 				const int64 TLSSize = Align(sizeof(FPerThreadFreeBlockLists), AllocType::OsAllocationGranularity);
@@ -570,8 +563,9 @@ protected:
 				ThreadSingleton->~FPerThreadFreeBlockLists();
 
 				AllocType::FreeMetaDataMemory(ThreadSingleton, TLSSize);
+
+				ThreadSingleton = nullptr;
 			}
-			FPlatformTLS::SetTlsValue(BinnedTlsSlot, nullptr);
 		}
 
 		UE_FORCEINLINE_HINT void* Malloc(uint32 InPoolIndex)
@@ -781,15 +775,11 @@ protected:
 	{
 		//NOALLOC_SCOPE_CYCLE_COUNTER(STAT_FMallocBinned_SetupTLSCachesOnCurrentThread);
 
-		if (!UE_MBC_ALLOW_RUNTIME_TWEAKING && !GMallocBinnedPerThreadCaches)
+		if (!GMallocBinnedPerThreadCaches)
 		{
 			return;
 		}
-		if (!FPlatformTLS::IsValidTlsSlot(BinnedTlsSlot))
-		{
-			BinnedTlsSlot = FPlatformTLS::AllocTlsSlot();
-		}
-		check(FPlatformTLS::IsValidTlsSlot(BinnedTlsSlot));
+
 		FPerThreadFreeBlockLists::SetTLS();
 	}
 
@@ -797,40 +787,37 @@ protected:
 	{
 		//NOALLOC_SCOPE_CYCLE_COUNTER(STAT_FMallocBinned_ClearTLSCachesOnCurrentThread);
 
-		if (!UE_MBC_ALLOW_RUNTIME_TWEAKING && !GMallocBinnedPerThreadCaches)
+		if (UE_MBC_SUPPORT_RUNTIME_TLC_TOGGLE || GMallocBinnedPerThreadCaches)
 		{
-			return;
+			// we need to flush cache even if it's disabled in case of run time tweaking disabled it, but it wasn't cleaned up
+			((AllocType*)this)->FlushCurrentThreadCacheInternal();
+			FPerThreadFreeBlockLists::ClearTLS();
 		}
-
-		((AllocType*)this)->FlushCurrentThreadCacheInternal();
-		FPerThreadFreeBlockLists::ClearTLS();
 	}
 
 	virtual void MarkTLSCachesAsUsedOnCurrentThread() override
 	{
 		//NOALLOC_SCOPE_CYCLE_COUNTER(STAT_FMallocBinned_MarkTLSCachesAsUsedOnCurrentThread);
 
-		if (!UE_MBC_ALLOW_RUNTIME_TWEAKING && !GMallocBinnedPerThreadCaches)
+		if (UE_MBC_SUPPORT_RUNTIME_TLC_TOGGLE || GMallocBinnedPerThreadCaches)
 		{
-			return;
+			// when UE_MBC_SUPPORT_RUNTIME_TLC_TOGGLE is set to 1 we still need to lock cache even if it is disabled, so we will clean it up properly
+			FPerThreadFreeBlockLists::LockTLS();
 		}
-
-		FPerThreadFreeBlockLists::LockTLS();
 	}
 
 	virtual void MarkTLSCachesAsUnusedOnCurrentThread() override
 	{
 		//NOALLOC_SCOPE_CYCLE_COUNTER(STAT_FMallocBinned_MarkTLSCachesAsUnusedOnCurrentThread);
 
-		if (!UE_MBC_ALLOW_RUNTIME_TWEAKING && !GMallocBinnedPerThreadCaches)
+		if (UE_MBC_SUPPORT_RUNTIME_TLC_TOGGLE || GMallocBinnedPerThreadCaches)
 		{
-			return;
-		}
+			// Will only flush if memory trimming epoch has been bumped while the thread was active.
+			const bool bNewEpochOnly = true;
+			((AllocType*)this)->FlushCurrentThreadCacheInternal(bNewEpochOnly);
 
-		// Will only flush if memory trimming epoch has been bumped while the thread was active.
-		const bool bNewEpochOnly = true;
-		((AllocType*)this)->FlushCurrentThreadCacheInternal(bNewEpochOnly);
-		FPerThreadFreeBlockLists::UnlockTLS();
+			FPerThreadFreeBlockLists::UnlockTLS();
+		}
 	}
 
 	inline SIZE_T QuantizeSizeCommon(SIZE_T Count, uint32 Alignment, const AllocType& Alloc) const
@@ -953,59 +940,6 @@ protected:
 	}
 #endif
 
-	void UpdateStatsCommon(const AllocType& Alloc)
-	{
-#if UE_MBC_ALLOCATOR_STATS && CSV_PROFILER_STATS 
-		if (!GMallocBinnedEnableCSVStats && !FCsvProfiler::Get()->IsCategoryEnabled(CSV_CATEGORY_INDEX(MallocBinned)))
-		{
-			return;
-		}
-
-		FCsvProfiler::Get()->EnableCategoryByIndex(CSV_CATEGORY_INDEX(MallocBinned), true);
-
-		static bool bFirstTime = true;
-		static FName FragmentationsStats[NumSmallPools];
-		static FName WasteStats[NumSmallPools];
-		static FName TotalMemStats[NumSmallPools];
-
-		if (bFirstTime)
-		{
-			for (int32 i = 0; i < NumSmallPools; i++)
-			{
-				const int BinSize = Alloc.PoolIndexToBinSize(i);
-
-				TCHAR Name[64];
-				FCString::Sprintf(Name, TEXT("FragmentationBin%d"), BinSize);
-				FragmentationsStats[i] = FName(Name);
-
-				FCString::Sprintf(Name, TEXT("WasteBin%d"), BinSize);
-				WasteStats[i] = FName(Name);
-
-				FCString::Sprintf(Name, TEXT("TotalMemBin%d"), BinSize);
-				TotalMemStats[i] = FName(Name);
-			}
-
-			bFirstTime = false;
-		}
-
-		for (int32 i = 0; i < NumSmallPools; i++)
-		{
-			const float Fragmentation = 1.0f - (float)Alloc.SmallPoolTables[i].TotalUsedBins / (float)Alloc.SmallPoolTables[i].TotalAllocatedBins;
-			FCsvProfiler::RecordCustomStat(FragmentationsStats[i], CSV_CATEGORY_INDEX(MallocBinned), int(Fragmentation * 100.0f), ECsvCustomStatOp::Set);
-
-			const float TotalMem = (float)Alloc.SmallPoolTables[i].TotalAllocatedMem / 1024.0f / 1024.0f;
-			FCsvProfiler::RecordCustomStat(TotalMemStats[i], CSV_CATEGORY_INDEX(MallocBinned), TotalMem, ECsvCustomStatOp::Set);
-
-			FCsvProfiler::RecordCustomStat(WasteStats[i], CSV_CATEGORY_INDEX(MallocBinned), TotalMem * Fragmentation, ECsvCustomStatOp::Set);
-		}
-
-		CSV_CUSTOM_STAT(MallocBinned, RequestedSmallPoolMemoryMB,		(float)GetTotalAllocatedSmallPoolMemory() / (1024.0f * 1024.0f), ECsvCustomStatOp::Set);
-		CSV_CUSTOM_STAT(MallocBinned, TotalAllocatedSmallPoolMemoryMB,   (float)AllocatedOSSmallPoolMemory.load(std::memory_order_relaxed) / (1024.0f * 1024.0f), ECsvCustomStatOp::Set);
-		CSV_CUSTOM_STAT(MallocBinned, RequestedLargeAllocsMemoryMB,		(float)AllocatedLargePoolMemory.load(std::memory_order_relaxed) / (1024.0f * 1024.0f), ECsvCustomStatOp::Set);
-		CSV_CUSTOM_STAT(MallocBinned, TotalAllocatedLargeAllocsMemoryMB, (float)AllocatedLargePoolMemoryWAlignment.load(std::memory_order_relaxed) / (1024.0f * 1024.0f), ECsvCustomStatOp::Set);
-#endif
-	}
-
 	void AllocateHashBuckets()
 	{
 		const uint64 MaxHashBuckets = PtrToPoolMapping.GetMaxHashBuckets();
@@ -1039,4 +973,8 @@ private:
 
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_7
 #	include "HAL/CriticalSection.h"
+#endif
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
+#	include "ProfilingDebugging/CsvProfiler.h"
 #endif

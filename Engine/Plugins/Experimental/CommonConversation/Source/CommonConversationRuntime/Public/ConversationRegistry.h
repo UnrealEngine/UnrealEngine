@@ -107,6 +107,9 @@ public:
 
 	FAvailableConversationsChangedEvent AvailableConversationsChanged;
 
+	UE_API void FlushBuildDependenciesGraph();
+	UE_API void SetWaitDependenciesGraphToFlush(bool bWaitToFlush);
+	
 private:
 	UConversationDatabase* GetConversationFromNodeGUID(const FGuid& NodeGUID) const;
 
@@ -127,6 +130,7 @@ private:
 
 private:
 	bool bDependenciesBuilt = false;
+	bool bWaitForDependenciesGraphFlush = false;
 };
 
 #undef UE_API

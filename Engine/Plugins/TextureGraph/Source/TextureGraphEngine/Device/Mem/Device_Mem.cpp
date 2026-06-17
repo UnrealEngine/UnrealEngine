@@ -28,7 +28,7 @@ void Device_Mem::Update(float Delta)
 
 	//if (_shouldPrintStats)
 	//{
-	//	UE_LOG(LogDevice, Log, TEXT("===== BEGIN Device: Mem STATS ====="));
+	//	UE_LOGF(LogDevice, Log, "===== BEGIN Device: Mem STATS =====");
 	//}
 
 	/// Update the native queue

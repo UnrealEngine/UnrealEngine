@@ -132,10 +132,11 @@ FComputeDataProviderRenderProxy* UOptimusClothDataProvider::GetRenderProxy()
 
 FOptimusClothDataProviderProxy::FOptimusClothDataProviderProxy(USkinnedMeshComponent* SkinnedMeshComponent)
 {
-	if (SkinnedMeshComponent != nullptr && SkinnedMeshComponent->GetScene() != nullptr)
+	if (SkinnedMeshComponent != nullptr && SkinnedMeshComponent->IsRegistered())
 	{
-		SkeletalMeshObject = SkinnedMeshComponent == nullptr ? nullptr : SkinnedMeshComponent->MeshObject;
-		FrameNumber = SkinnedMeshComponent == nullptr ? 0 : SkinnedMeshComponent->GetScene()->GetFrameNumber() + 1; // +1 matches the logic for FrameNumberToPrepare in FSkeletalMeshObjectGPUSkin::Update()
+		SceneInterface = SkinnedMeshComponent->GetScene();
+		ComponentId = SkinnedMeshComponent->GetPrimitiveSceneId();
+		FrameNumber = SkinnedMeshComponent->GetScene() != nullptr ? SkinnedMeshComponent->GetScene()->GetFrameNumber() + 1 : 0; // +1 matches the logic for FrameNumberToPrepare in FSkeletalMeshObjectGPUSkin::Update()
 
 		if (USkeletalMeshComponent* SkeletalMeshComponent = Cast<USkeletalMeshComponent>(SkinnedMeshComponent))
 		{
@@ -151,7 +152,9 @@ bool FOptimusClothDataProviderProxy::IsValid(FValidationData const& InValidation
 	{
 		return false;
 	}
-	if (SkeletalMeshObject == nullptr)
+
+	FSkeletalMeshObject* SkeletalMeshObject = FSkeletalMeshDeformerHelpers::GetSkeletalMeshObject(SceneInterface, ComponentId);
+	if (!SkeletalMeshObject)
 	{
 		return false;
 	}
@@ -179,6 +182,7 @@ struct FClothDataInterfacePermutationIds
 
 void FOptimusClothDataProviderProxy::GatherPermutations(FPermutationData& InOutPermutationData) const
 {
+	FSkeletalMeshObject* SkeletalMeshObject = FSkeletalMeshDeformerHelpers::GetSkeletalMeshObject(SceneInterface, ComponentId);
 	const int32 LodIndex = SkeletalMeshObject->GetLOD();
 	FSkeletalMeshRenderData const& SkeletalMeshRenderData = SkeletalMeshObject->GetSkeletalMeshRenderData();
 	FSkeletalMeshLODRenderData const* LodRenderData = &SkeletalMeshRenderData.LODRenderData[LodIndex];
@@ -196,6 +200,7 @@ void FOptimusClothDataProviderProxy::GatherPermutations(FPermutationData& InOutP
 
 void FOptimusClothDataProviderProxy::GatherDispatchData(FDispatchData const& InDispatchData)
 {
+	FSkeletalMeshObject* SkeletalMeshObject = FSkeletalMeshDeformerHelpers::GetSkeletalMeshObject(SceneInterface, ComponentId);
 	const int32 LodIndex = SkeletalMeshObject->GetLOD();
 	FSkeletalMeshRenderData const& SkeletalMeshRenderData = SkeletalMeshObject->GetSkeletalMeshRenderData();
 	FSkeletalMeshLODRenderData const* LodRenderData = &SkeletalMeshRenderData.LODRenderData[LodIndex];

@@ -6,11 +6,13 @@
 #include "Param/ParamType.h"
 #include "Templates/Function.h"
 
-class UAnimNextSharedVariables;
+class UUAFSharedVariables;
 struct FUAFAssetInstance;
 struct FAnimNextVariableReference;
 struct FAnimNextFactoryParams;
+struct FUAFSystemFactoryParams;
 class UInjectionCallbackProxy;
+struct FAnimNextGraphInstance;
 
 namespace UE::UAF
 {
@@ -34,9 +36,9 @@ public:
 	template<typename ValueType>
 	bool AccessVariable(const FAnimNextVariableReference& InVariable, TFunctionRef<void(ValueType&)> InFunction) const
 	{
-		return AccessVariableInternal(InVariable, [&InFunction](TArrayView<uint8> InArrayView)
+		return AccessVariableInternal(InVariable, FAnimNextParamType::GetType<ValueType>(), [&InFunction](TArrayView<uint8> InArrayView)
 		{
-			InFunction(*reinterpret_cast<ValueType>(InArrayView.GetData()));
+			InFunction(*reinterpret_cast<ValueType*>(InArrayView.GetData()));
 		});
 	}
 
@@ -63,10 +65,18 @@ public:
 		});
 	}
 
+	// Get the asset instance
+	FUAFAssetInstance& GetAssetInstance() const
+	{
+		return Instance;
+	}
+
 protected:
 	friend FInjectionSiteTrait;
 	friend ::FAnimNextFactoryParams;
+	friend ::FUAFSystemFactoryParams;
 	friend ::UInjectionCallbackProxy;
+	friend ::FAnimNextGraphInstance;
 
 	UAF_API FInstanceTaskContext(FUAFAssetInstance& InInstance);
 

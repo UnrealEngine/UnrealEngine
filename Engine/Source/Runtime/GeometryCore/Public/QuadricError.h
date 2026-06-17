@@ -73,18 +73,28 @@ struct TQuadricError
 	/**
 	 * Add scalar multiple of a TQuadricError to this TQuadricError
 	 */
-	void Add(RealType w, const TQuadricError& b) 
+	void Add(RealType Weight, const TQuadricError& b) 
 	{
-		Axx += w * b.Axx;
-		Axy += w * b.Axy;
-		Axz += w * b.Axz;
-		Ayy += w * b.Ayy;
-		Ayz += w * b.Ayz;
-		Azz += w * b.Azz;
-		bx += w * b.bx;
-		by += w * b.by;
-		bz += w * b.bz;
-		c += w * b.c;
+		Axx += Weight * b.Axx;
+		Axy += Weight * b.Axy;
+		Axz += Weight * b.Axz;
+		Ayy += Weight * b.Ayy;
+		Ayz += Weight * b.Ayz;
+		Azz += Weight * b.Azz;
+		bx += Weight * b.bx;
+		by += Weight * b.by;
+		bz += Weight * b.bz;
+		c += Weight * b.c;
+	}
+
+	void RemoveFaceQuadric(const int CornerIdx, RealType TriArea, RealType RemoveScale, const TQuadricError& b)
+	{
+		Add(-TriArea * RemoveScale, b);
+	}
+
+	void AccumulateFaceQuadric(const int CornerIdx, RealType TriArea, RealType Weight, const TQuadricError& b)
+	{
+		Add(TriArea * Weight, b);
 	}
 
 	void Add(const TQuadricError& b)
@@ -242,6 +252,42 @@ struct TQuadricError
 		return SolveAxEqualsb(OutResult, -bx, -by, -bz, minThresh);
 	}
 
+	// Add regularizing term that penalizes movement away from Pos
+	void AddPositionRegularizer(const TVector<RealType>& Pos, RealType Weight)
+	{
+		Axx += Weight;
+		Ayy += Weight;
+		Azz += Weight;
+		bx -= Pos.X * Weight;
+		by -= Pos.Y * Weight;
+		bz -= Pos.Z * Weight;
+		c += Pos.Dot(Pos) * Weight;
+	}
+
+	// Add regularizing term that penalizes movement away from the line through Pos along LineDir
+	void AddLineRegularizer(const TVector<RealType>& Pos, const TVector<RealType>& LineDir, RealType Weight)
+	{
+		TVector<RealType> NormalizedLineDir = LineDir;
+		if (!NormalizedLineDir.Normalize())
+		{
+			// if we fail to normalize, fall back to the position regularizer
+			AddPositionRegularizer(Pos, Weight);
+			return;
+		}
+		TVector<RealType> N1, N2;
+		VectorUtil::MakePerpVectors(NormalizedLineDir, N1, N2);
+		Add(Weight * RealType(0.5), TQuadricError<RealType>(N1, Pos));
+		Add(Weight * RealType(0.5), TQuadricError<RealType>(N2, Pos));
+	}
+
+	// TODO remove the need to track the area in the simplifier and keep it quadric-internal
+	RealType GetArea() const
+	{
+		return -1.f;
+	}
+
+	bool CanCollapse() const { return true; }
+
 };
 
 
@@ -350,13 +396,30 @@ public:
 	/**
 	* Area Weighted Add
 	*/
-	void Add(RealType w, const TVolPresQuadricError& b)
+	void Add(RealType Weight, const TVolPresQuadricError& b)
 	{
-		BaseStruct::Add(w, b);
+		BaseStruct::Add(Weight, b);
 
-		PlaneData.Add(w, b.PlaneData);
+		// this should probably only be weighted by TriArea
+		PlaneData.Add(Weight, b.PlaneData);
 	}
 
+	void RemoveFaceQuadric(const int CornerIdx, RealType TriArea, RealType RemoveScale, const TVolPresQuadricError& b)
+	{
+		Add(-TriArea * RemoveScale, b);
+	}
+
+	void AccumulateFaceQuadric(const int CornerIdx, RealType TriArea, RealType Weight, const TVolPresQuadricError& b)
+	{
+		Add(TriArea * Weight, b);
+	}
+
+	void Scale(RealType Wt)
+	{
+		BaseStruct::Scale(Wt);
+		PlaneData.N *= Wt;
+		PlaneData.Dist *= Wt;
+	}
 
 	/**
 	* The optimal point minimizing the quadric error with respect to a volume conserving constraint
@@ -402,8 +465,18 @@ public:
 		}
 
 		return bValid;
+	}
 
+	// Add regularizing term that penalizes movement away from Pos
+	void AddPositionRegularizer(const UE::Math::TVector<RealType>& Pos, RealType Weight)
+	{
+		BaseStruct::AddPositionRegularizer(Pos, Weight);
+	}
 
+	// Add regularizing term that penalizes movement away from the line through Pos along LineDir
+	void AddLineRegularizer(const UE::Math::TVector<RealType>& Pos, const UE::Math::TVector<RealType>& LineDir, RealType Weight)
+	{
+		BaseStruct::AddLineRegularizer(Pos, LineDir, Weight);
 	}
 };
 
@@ -465,11 +538,11 @@ public:
 		// and solving for a1, a2
 		const TMatrix3<RealType> BasisMatrix(P2-P0, P1-P0, NFace, true); // row-based matrix constructor.
 
-		const double det = BasisMatrix.Determinant(); // geometrically the det is related to the triangle area squared
+		const RealType det = BasisMatrix.Determinant(); // geometrically the det is related to the triangle area squared
 		if (FMath::Abs(det) > 1.e-8)
 		{
 			// invert the matrix
-			const FMatrix3d CoBasisMatrix = BasisMatrix.Inverse();
+			const TMatrix3<RealType> CoBasisMatrix = BasisMatrix.Inverse();
 
 			// for each component of the attribute vector, 
 			for (int i = 0; i < 3; ++i)
@@ -542,22 +615,44 @@ public:
 	/**
 	* Area Weighted Add
 	*/
-	void Add(RealType w, const TAttrBasedQuadricError& other)
+	void Add(RealType Weight, const TAttrBasedQuadricError& other)
 	{
-		BaseClass::Add(w, other);
+		BaseClass::Add(Weight, other);
 
-		a += w; // accumulate weight
+		a += Weight; // accumulate weight
 		attrweight = other.attrweight;
 
-		grad[0] += w * other.grad[0];
-		grad[1] += w * other.grad[1];
-		grad[2] += w * other.grad[2];
+		grad[0] += Weight * other.grad[0];
+		grad[1] += Weight * other.grad[1];
+		grad[2] += Weight * other.grad[2];
 
-		d[0] += w * other.d[0];
-		d[1] += w * other.d[1];
-		d[2] += w * other.d[2];
+		d[0] += Weight * other.d[0];
+		d[1] += Weight * other.d[1];
+		d[2] += Weight * other.d[2];
 	}
 
+	void RemoveFaceQuadric(const int CornerIdx, RealType TriArea, RealType RemoveScale, const TAttrBasedQuadricError& b)
+	{
+		Add(-TriArea * RemoveScale, b);
+	}
+
+	void AccumulateFaceQuadric(const int CornerIdx, RealType TriArea, RealType Weight, const TAttrBasedQuadricError& b)
+	{
+		Add(TriArea * Weight, b);
+	}
+
+	void Scale(RealType Wt)
+	{
+		BaseClass::Scale(Wt);
+		a *= Wt;
+		grad[0] *= Wt;
+		grad[1] *= Wt;
+		grad[2] *= Wt;
+		d[0] *= Wt;
+		d[1] *= Wt;
+		d[2] *= Wt;
+		// note: we intentionally do not scale attrweight here; it characterizes the relative importance of attribute error and doesn't scale w/ data
+	}
 
 	/**
 	* The optimal point minimizing the quadric error with respect to a volume conserving constraint
@@ -586,6 +681,7 @@ public:
 		SM[0] += BaseStruct::Axx;	SM[1] += BaseStruct::Axy;	SM[2] += BaseStruct::Axz;
 									SM[3] += BaseStruct::Ayy;	SM[4] += BaseStruct::Ayz;
 																SM[5] += BaseStruct::Azz;
+
 
 
 		RealType InvSM[6];
@@ -694,6 +790,18 @@ public:
 		ComputeAttributes(point, attr);
 
 		return Evaluate(point, attr);
+	}
+
+	// Add regularizing term that penalizes movement away from Pos
+	void AddPositionRegularizer(const UE::Math::TVector<RealType>& Pos, RealType Weight)
+	{
+		BaseStruct::AddPositionRegularizer(Pos, Weight);
+	}
+
+	// Add regularizing term that penalizes movement away from the line through Pos along LineDir
+	void AddLineRegularizer(const UE::Math::TVector<RealType>& Pos, const UE::Math::TVector<RealType>& LineDir, RealType Weight)
+	{
+		BaseStruct::AddLineRegularizer(Pos, LineDir, Weight);
 	}
 
 public:

@@ -69,10 +69,34 @@ const FName FMetaHumanCharacterSkinMaterials::EyeEdgeSlotName = TEXT("eyeEdge_sh
 const FName FMetaHumanCharacterSkinMaterials::TeethSlotName = TEXT("teeth_shader_shader");
 const FName FMetaHumanCharacterSkinMaterials::EyelashesSlotName = TEXT("eyelashes_shader_shader");
 const FName FMetaHumanCharacterSkinMaterials::EyelashesHiLodSlotName = TEXT("eyelashes_HiLOD_shader_shader");
+const FName FMetaHumanCharacterSkinMaterials::BodySlotName = TEXT("body_shader_shader");
 const FName FMetaHumanCharacterSkinMaterials::UseCavityParamName = TEXT("Use Cavity");
 const FName FMetaHumanCharacterSkinMaterials::UseAnimatedMapsParamName = TEXT("Use Animated Maps");
 const FName FMetaHumanCharacterSkinMaterials::UseTextureOverrideParamName = TEXT("Use Texture Override");
 const FName FMetaHumanCharacterSkinMaterials::RoughnessUIMultiplyParamName = TEXT("Roughness UI Multiply");
+
+void FMetaHumanCharacterSkinMaterials::ForEachFaceMaterialSlot(const FMetaHumanCharacterFaceMaterialSet& InMaterialSet, TFunction<void(FName, const class UMaterialInterface*)> InCallback)
+{
+	for (EMetaHumanCharacterSkinMaterialSlot SkinMaterialSlot : TEnumRange<EMetaHumanCharacterSkinMaterialSlot>())
+	{
+		if (InMaterialSet.Skin.Contains(SkinMaterialSlot))
+		{
+			InCallback(FMetaHumanCharacterSkinMaterials::GetSkinMaterialSlotName(SkinMaterialSlot), Cast<const UMaterialInterface>(InMaterialSet.Skin[SkinMaterialSlot]));
+		}
+		else
+		{
+			InCallback(FMetaHumanCharacterSkinMaterials::GetSkinMaterialSlotName(SkinMaterialSlot), nullptr);
+		}
+	}
+
+	InCallback(FMetaHumanCharacterSkinMaterials::EyeLeftSlotName, InMaterialSet.EyeLeft);
+	InCallback(FMetaHumanCharacterSkinMaterials::EyeRightSlotName, InMaterialSet.EyeRight);
+	InCallback(FMetaHumanCharacterSkinMaterials::EyeShellSlotName, InMaterialSet.EyeShell);
+	InCallback(FMetaHumanCharacterSkinMaterials::EyeEdgeSlotName, InMaterialSet.LacrimalFluid);
+	InCallback(FMetaHumanCharacterSkinMaterials::TeethSlotName, InMaterialSet.Teeth);
+	InCallback(FMetaHumanCharacterSkinMaterials::EyelashesSlotName, InMaterialSet.Eyelashes);
+	InCallback(FMetaHumanCharacterSkinMaterials::EyelashesHiLodSlotName, InMaterialSet.EyelashesHiLods);
+}
 
 FName FMetaHumanCharacterSkinMaterials::GetSkinMaterialSlotName(EMetaHumanCharacterSkinMaterialSlot InSlot)
 {
@@ -107,11 +131,8 @@ FName FMetaHumanCharacterSkinMaterials::GetFaceTextureParameterName(EFaceTexture
 	FName ParamName = TextureParamNameMap[InTextureType];
 
 	const bool bSupportsVT = InTextureType == EFaceTextureType::Basecolor ||
-							 InTextureType == EFaceTextureType::Normal;
-
-	// EFaceTextureType::Cavity should also be added to the list of supported textures but due
-	// to MH-16284 it has been removed.
-	// TODO: Add EFaceTextureType::Cavity back to the list
+							 InTextureType == EFaceTextureType::Normal ||
+							 InTextureType == EFaceTextureType::Cavity;
 
 	if (bInWithVTSuport && bSupportsVT)
 	{
@@ -206,7 +227,7 @@ FMetaHumanCharacterFaceMaterialSet FMetaHumanCharacterSkinMaterials::GetHeadMate
 		.EyeLeft = GetMaterialByName(EyeLeftSlotName),
 		.EyeRight = GetMaterialByName(EyeRightSlotName),
 		.EyeShell = GetMaterialByName(EyeShellSlotName),
-		.LacrimalFluid = GetMaterialByName(SalivaSlotName),
+		.LacrimalFluid = GetMaterialByName(EyeEdgeSlotName),
 		.Teeth = GetMaterialByName(TeethSlotName),
 		.Eyelashes = GetMaterialByName(EyelashesSlotName),
 		.EyelashesHiLods = GetMaterialByName(EyelashesHiLodSlotName),
@@ -230,6 +251,9 @@ void FMetaHumanCharacterSkinMaterials::ApplySkinParametersToMaterials(const FMet
 	ApplyFrecklesToMaterial(InFaceMaterialSet, InSkinSettings.Freckles);
 	ApplyRoughnessMultiplyToMaterials(InFaceMaterialSet, InBodyMID, InSkinSettings);
 	ApplyTextureOverrideParameterToMaterials(InFaceMaterialSet, InBodyMID, InSkinSettings);
+	ApplyPalmParametersToMaterial(InBodyMID, InSkinSettings.Skin);
+	ApplyFingernailParametersToMaterial(InBodyMID, InSkinSettings.Skin);
+	ApplyToenailParametersToMaterial(InBodyMID, InSkinSettings.Skin);
 }
 
 void FMetaHumanCharacterSkinMaterials::ApplyRoughnessMultiplyToMaterials(const FMetaHumanCharacterFaceMaterialSet& InFaceMaterialSet, TNotNull<UMaterialInstanceDynamic*> InBodyMaterial, const FMetaHumanCharacterSkinSettings& InSkinSettings)
@@ -242,6 +266,55 @@ void FMetaHumanCharacterSkinMaterials::ApplyRoughnessMultiplyToMaterials(const F
 	);
 
 	InBodyMaterial->SetScalarParameterValue(RoughnessUIMultiplyParamName, InSkinSettings.Skin.Roughness);
+}
+
+void FMetaHumanCharacterSkinMaterials::ApplyPalmParametersToMaterial(TNotNull<class UMaterialInstanceDynamic*> InBodyMaterial, const FMetaHumanCharacterSkinProperties& InSkinProps)
+{
+	for (EMetaHumanCharacterPalmParameters PalmParams : TEnumRange<EMetaHumanCharacterPalmParameters>())
+	{
+		const FString PalmParamName = FString::Format(TEXT("Palm{0}"), 
+			{ StaticEnum<EMetaHumanCharacterPalmParameters>()->GetAuthoredNameStringByValue(static_cast<int64>(PalmParams)) });
+
+		if (const FFloatProperty* PalmParamProperty = FindFProperty<FFloatProperty>(FMetaHumanCharacterSkinProperties::StaticStruct(), *PalmParamName))
+		{
+			const float& ParamValue = PalmParamProperty->GetPropertyValue_InContainer(&InSkinProps);
+			const FString PalmParamNameWithSpaces = FName::NameToDisplayString(PalmParamName, /* bIsBool */ false);
+			InBodyMaterial->SetScalarParameterValue(*PalmParamNameWithSpaces, ParamValue);
+		}
+	}
+}
+
+void FMetaHumanCharacterSkinMaterials::ApplyNailParametersToMaterial(TNotNull<class UMaterialInstanceDynamic*> InBodyMaterial, const FMetaHumanCharacterSkinProperties& InSkinProps, const FString& InNailPrefix)
+{
+	for (EMetaHumanCharacterNailParameters PalmParams : TEnumRange<EMetaHumanCharacterNailParameters>())
+	{
+		const FString NailParamName = FString::Format(TEXT("{0}{1}"),
+			{ InNailPrefix, StaticEnum<EMetaHumanCharacterNailParameters>()->GetAuthoredNameStringByValue(static_cast<int64>(PalmParams)) });
+
+		if (const FFloatProperty* PalmParamProperty = FindFProperty<FFloatProperty>(FMetaHumanCharacterSkinProperties::StaticStruct(), *NailParamName))
+		{
+			const float& ParamValue = PalmParamProperty->GetPropertyValue_InContainer(&InSkinProps);
+			const FString NailParamNameWithSpaces = FName::NameToDisplayString(NailParamName, /* bIsBool */ false);
+			InBodyMaterial->SetScalarParameterValue(*NailParamNameWithSpaces, ParamValue);
+		}
+		// NailTintColor
+		else if (const FStructProperty* PalmStructParamProperty = FindFProperty<FStructProperty>(FMetaHumanCharacterSkinProperties::StaticStruct(), *NailParamName))
+		{
+			const FLinearColor& ParamValue = *PalmStructParamProperty->ContainerPtrToValuePtr<FLinearColor>(&InSkinProps);
+			const FString NailParamNameWithSpaces = FName::NameToDisplayString(NailParamName, /* bIsBool */ false);
+			InBodyMaterial->SetVectorParameterValue(*NailParamNameWithSpaces, ParamValue);
+		}
+	}
+}
+
+void FMetaHumanCharacterSkinMaterials::ApplyFingernailParametersToMaterial(TNotNull<class UMaterialInstanceDynamic*> InBodyMaterial, const FMetaHumanCharacterSkinProperties& InSkinProps)
+{
+	ApplyNailParametersToMaterial(InBodyMaterial, InSkinProps, TEXT("Fingernail"));
+}
+
+void FMetaHumanCharacterSkinMaterials::ApplyToenailParametersToMaterial(TNotNull<class UMaterialInstanceDynamic*> InBodyMaterial, const FMetaHumanCharacterSkinProperties& InSkinProps)
+{
+	ApplyNailParametersToMaterial(InBodyMaterial, InSkinProps, TEXT("Toenail"));
 }
 
 FLinearColor FMetaHumanCharacterSkinMaterials::ShiftFoundationColor(const FLinearColor& InColor, int32 InColorIndex, int32 InShowColumns, int32 InShowRows, float InSaturationShift, float InValueShift)
@@ -260,9 +333,9 @@ void FMetaHumanCharacterSkinMaterials::ApplyTextureOverrideParameterToMaterials(
 {
 	bool bEnableOverrides = false;
 
-	if (InSkinSettings.bEnableTextureOverrides)
+	if (InSkinSettings.TextureMaterialOverrides.bEnableTextureOverrides)
 	{
-		if (const TSoftObjectPtr<UTexture2D>* FoundBodyBaseColorOverride = InSkinSettings.TextureOverrides.Body.Find(EBodyTextureType::Body_Basecolor))
+		if (const TSoftObjectPtr<UTexture2D>* FoundBodyBaseColorOverride = InSkinSettings.TextureMaterialOverrides.TextureOverrides.Body.Find(EBodyTextureType::Body_Basecolor))
 		{
 			// Only enable overrides if overriding the Body Base color
 			TSoftObjectPtr<UTexture2D> BodyBaseColorOverride = *FoundBodyBaseColorOverride;
@@ -346,6 +419,92 @@ void FMetaHumanCharacterSkinMaterials::ApplyTextureOverrideParameterToMaterials(
 		);
 
 		ApplyScalarParameterOverrides(InBodyMaterial, Overrides->ScalarParameterValues);
+	}
+}
+
+void FMetaHumanCharacterSkinMaterials::ApplyMaterialOverrides(
+	FMetaHumanCharacterFaceMaterialSet& InOutFaceMaterialSet,
+	UMaterialInstanceDynamic*& InOutBodyMaterial,
+	const FMetaHumanCharacterSkinSettings& InSkinSettings,
+	const EMetaHumanCharacterSkinPreviewMaterial InPreviewMaterialType)
+{
+	if (!InSkinSettings.TextureMaterialOverrides.bEnableMaterialOverrides)
+	{
+		return;
+	}
+
+	const FMetaHumanCharacterMaterialOverrideSet& Overrides = InSkinSettings.TextureMaterialOverrides.MaterialOverrides;
+	const bool bIsEditable = (InPreviewMaterialType == EMetaHumanCharacterSkinPreviewMaterial::Editable);
+
+	// Helper: load a soft MIC ref, create a MID from it, and replace the target slot
+	auto TryOverrideMaterial = [](const TSoftObjectPtr<UMaterialInstanceConstant>& InSoftRef, TObjectPtr<UMaterialInstance>& InOutSlot, const TCHAR* InName)
+	{
+		if (InSoftRef.IsNull())
+		{
+			return;
+		}
+		UMaterialInstanceConstant* OverrideMIC = InSoftRef.LoadSynchronous();
+		if (!OverrideMIC)
+		{
+			return;
+		}
+		const FName MIDName = MakeUniqueObjectName(GetTransientPackage(), UMaterialInstanceDynamic::StaticClass(), FName(InName));
+		UMaterialInstanceDynamic* NewMID = UMaterialInstanceDynamic::Create(OverrideMIC, GetTransientPackage(), MIDName);
+		InOutSlot = NewMID;
+	};
+
+	// Face LOD materials and body - only in Editable preview mode
+	if (bIsEditable)
+	{
+		for (const TPair<EMetaHumanCharacterSkinMaterialSlot, TSoftObjectPtr<UMaterialInstanceConstant>>& FaceLOD : Overrides.Skin)
+		{
+			const FString Name = FString::Printf(TEXT("MID_Override_Face_%s"),
+				*StaticEnum<EMetaHumanCharacterSkinMaterialSlot>()->GetAuthoredNameStringByValue(static_cast<int64>(FaceLOD.Key)));
+			TryOverrideMaterial(FaceLOD.Value, InOutFaceMaterialSet.Skin[FaceLOD.Key], *Name);
+		}
+
+		if (!Overrides.Body.IsNull())
+		{
+			if (UMaterialInstanceConstant* BodyMIC = Overrides.Body.LoadSynchronous())
+			{
+				const FName MIDName = MakeUniqueObjectName(GetTransientPackage(), UMaterialInstanceDynamic::StaticClass(), TEXT("MID_Override_Body"));
+				InOutBodyMaterial = UMaterialInstanceDynamic::Create(BodyMIC, GetTransientPackage(), MIDName);
+			}
+		}
+	}
+
+	// Teeth and eyes overrides - apply in all preview modes
+	auto GetFaceFeatureSlot = [&InOutFaceMaterialSet](const EMetaHumanCharacterTeethAndEyesSlot InSlot) -> TObjectPtr<UMaterialInstance>*
+	{
+		switch (InSlot)
+		{
+			case EMetaHumanCharacterTeethAndEyesSlot::EyeLeft:
+				return &InOutFaceMaterialSet.EyeLeft;
+			case EMetaHumanCharacterTeethAndEyesSlot::EyeRight:
+				return &InOutFaceMaterialSet.EyeRight;
+			case EMetaHumanCharacterTeethAndEyesSlot::EyeShell:
+				return &InOutFaceMaterialSet.EyeShell;
+			case EMetaHumanCharacterTeethAndEyesSlot::LacrimalFluid:
+				return &InOutFaceMaterialSet.LacrimalFluid;
+			case EMetaHumanCharacterTeethAndEyesSlot::Teeth:
+				return &InOutFaceMaterialSet.Teeth;
+			case EMetaHumanCharacterTeethAndEyesSlot::Eyelashes:
+				return &InOutFaceMaterialSet.Eyelashes;
+			case EMetaHumanCharacterTeethAndEyesSlot::EyelashesHiLods:
+				return &InOutFaceMaterialSet.EyelashesHiLods;
+			default:
+				return nullptr;
+		}
+	};
+
+	for (const auto& Entry : Overrides.TeethAndEyes)
+	{
+		if (TObjectPtr<UMaterialInstance>* Slot = GetFaceFeatureSlot(Entry.Key))
+		{
+			const FString Name = FString::Printf(TEXT("MID_Override_%s"),
+				*StaticEnum<EMetaHumanCharacterTeethAndEyesSlot>()->GetAuthoredNameStringByValue(static_cast<int64>(Entry.Key)));
+			TryOverrideMaterial(Entry.Value, *Slot, *Name);
+		}
 	}
 }
 
@@ -628,6 +787,14 @@ void FMetaHumanCharacterSkinMaterials::ApplySynthesizedTexturesToFaceMaterial(co
 		EFaceTextureType TextureType = FaceTexturePair.Key;
 		UTexture2D* Texture = FaceTexturePair.Value;
 
+		// VT texture may not have its VT data loaded yet, causing
+		// IsCurrentlyVirtualTextured() to return false and the wrong parameter slot
+		// to be used. Force the VT resource to be built so the correct slot is chosen.
+		if (Texture->VirtualTextureStreaming && !Texture->IsCurrentlyVirtualTextured())
+		{
+			Texture->UpdateResource();
+		}
+
 		InFaceMaterialSet.ForEachSkinMaterial<UMaterialInstanceDynamic>(
 			[TextureType, Texture](EMetaHumanCharacterSkinMaterialSlot, UMaterialInstanceDynamic* Material)
 			{
@@ -712,18 +879,9 @@ void FMetaHumanCharacterSkinMaterials::ApplyEyeSettingsToMaterial(const FMetaHum
 	ApplyEyeScleraPropertiesToMaterial(RightEyeMID, InEyeSettings.EyeRight.Sclera);
 }
 
-void FMetaHumanCharacterSkinMaterials::ApplyEyeScleraTintBasedOnSkinTone(const FMetaHumanCharacterSkinSettings& InSkinSettings, FMetaHumanCharacterEyesSettings& InOutEyeSettings)
+FLinearColor FMetaHumanCharacterSkinMaterials::GetScleraTintBasedOnSkinTone(const FMetaHumanCharacterSkinSettings& InSkinSettings)
 {
-	auto MapSkinToneToScleraTint = [&InSkinSettings](FMetaHumanCharacterEyeScleraProperties& Sclera)
-	{
-		if (!Sclera.bUseCustomTint)
-		{
-			Sclera.Tint = FMath::Lerp(FLinearColor::White, FLinearColor{ 0.77f, 0.71f, 0.68f }, InSkinSettings.Skin.U);
-		}
-	};
-
-	MapSkinToneToScleraTint(InOutEyeSettings.EyeLeft.Sclera);
-	MapSkinToneToScleraTint(InOutEyeSettings.EyeRight.Sclera);
+	return FMath::Lerp(FLinearColor::White, FLinearColor{ 0.77f, 0.71f, 0.68f }, InSkinSettings.Skin.U);
 }
 
 void FMetaHumanCharacterSkinMaterials::GetDefaultEyeSettings(FMetaHumanCharacterEyesSettings& OutEyeSettings)
@@ -777,7 +935,7 @@ void FMetaHumanCharacterSkinMaterials::GetDefaultEyeSettings(FMetaHumanCharacter
 	GetEyePropertiesFromEyeMaterial(RightEyeMaterial, OutEyeSettings.EyeRight);
 }
 
-void FMetaHumanCharacterSkinMaterials::ApplyEyelashesPropertiesToMaterial(const FMetaHumanCharacterFaceMaterialSet& InFaceMaterialSet, const FMetaHumanCharacterEyelashesProperties& InEyelashesProperties)
+void FMetaHumanCharacterSkinMaterials::ApplyEyelashesPropertiesToMaterial(const FMetaHumanCharacterFaceMaterialSet& InFaceMaterialSet, const FMetaHumanCharacterEyelashesProperties& InEyelashesProperties, const bool bAlwaysUseCards)
 {
 	UTexture* EyelashesMask = GetEyelashesMask(InEyelashesProperties);
 
@@ -790,7 +948,26 @@ void FMetaHumanCharacterSkinMaterials::ApplyEyelashesPropertiesToMaterial(const 
 			EyelashesMaterial->SetScalarParameterValue(TEXT("HairMelanin"), InEyelashesProperties.Melanin);
 			EyelashesMaterial->SetScalarParameterValue(TEXT("HairRedness"), InEyelashesProperties.Redness);
 		}
-	);
+	);	
+
+	const float Opacity = InEyelashesProperties.bEnableGrooms && !bAlwaysUseCards ? 0.0f : 1.0f;
+	UMaterialInstanceDynamic* EyelashesLowerLods = Cast<UMaterialInstanceDynamic>(InFaceMaterialSet.Eyelashes);
+	if (EyelashesLowerLods)
+	{
+		EyelashesLowerLods->SetScalarParameterValue(TEXT("Opacity"), Opacity);
+		EyelashesLowerLods->SetScalarParameterValue(TEXT("OpacityRT"), Opacity);
+	}
+}
+
+void FMetaHumanCharacterSkinMaterials::ToggleEyelashesMaterialOpacity(const FMetaHumanCharacterFaceMaterialSet& InFaceMaterialSet, bool bEyelashesGroomEnabled, bool bAlwaysUseHairCards)
+{
+	const float Opacity = bEyelashesGroomEnabled && !bAlwaysUseHairCards ? 0.0f : 1.0f;
+	UMaterialInstanceDynamic* EyelashesLowerLods = Cast<UMaterialInstanceDynamic>(InFaceMaterialSet.Eyelashes);
+	if (EyelashesLowerLods)
+	{
+		EyelashesLowerLods->SetScalarParameterValue(TEXT("Opacity"), Opacity);
+		EyelashesLowerLods->SetScalarParameterValue(TEXT("OpacityRT"), Opacity);
+	}
 }
 
 void FMetaHumanCharacterSkinMaterials::ApplyTeethPropertiesToMaterial(const FMetaHumanCharacterFaceMaterialSet& InFaceMaterialSet, const FMetaHumanCharacterTeethProperties& InTeethProperties)
@@ -812,7 +989,7 @@ UTexture2D* FMetaHumanCharacterSkinMaterials::GetEyelashesMask(const FMetaHumanC
 	
 	switch (InEyelashesProperties.Type)
 	{
-	case EMetaHumanCharacterEyelashesType::Sparse:
+	case EMetaHumanCharacterEyelashesType::ShortSparse:
 		EyelashesMask = LoadObject<UTexture2D>(nullptr, TEXT("/Script/Engine.Texture2D'/" UE_PLUGIN_NAME "/Textures/Eyelashes/T_Eyelashes_S_Sparse_Coverage.T_Eyelashes_S_Sparse_Coverage'"));
 		break;
 
@@ -820,11 +997,11 @@ UTexture2D* FMetaHumanCharacterSkinMaterials::GetEyelashesMask(const FMetaHumanC
 		EyelashesMask = LoadObject<UTexture2D>(nullptr, TEXT("/Script/Engine.Texture2D'/" UE_PLUGIN_NAME "/Textures/Eyelashes/T_Eyelashes_S_Fine_Coverage.T_Eyelashes_S_Fine_Coverage'"));
 		break;
 
-	case EMetaHumanCharacterEyelashesType::Thin:
+	case EMetaHumanCharacterEyelashesType::ShortThin:
 		EyelashesMask = LoadObject<UTexture2D>(nullptr, TEXT("/Script/Engine.Texture2D'/" UE_PLUGIN_NAME "/Textures/Eyelashes/T_Eyelashes_S_Thin_Coverage.T_Eyelashes_S_Thin_Coverage'"));
 		break;
 
-	case EMetaHumanCharacterEyelashesType::SlightCurl:
+	case EMetaHumanCharacterEyelashesType::LongSlightCurl:
 		EyelashesMask = LoadObject<UTexture2D>(nullptr, TEXT("/Script/Engine.Texture2D'/" UE_PLUGIN_NAME "/Textures/Eyelashes/T_Eyelashes_L_SlightCurl_Coverage.T_Eyelashes_L_SlightCurl_Coverage'"));
 		break;
 
@@ -832,7 +1009,7 @@ UTexture2D* FMetaHumanCharacterSkinMaterials::GetEyelashesMask(const FMetaHumanC
 		EyelashesMask = LoadObject<UTexture2D>(nullptr, TEXT("/Script/Engine.Texture2D'/" UE_PLUGIN_NAME "/Textures/Eyelashes/T_Eyelashes_L_Curl_Coverage.T_Eyelashes_L_Curl_Coverage'"));
 		break;
 
-	case EMetaHumanCharacterEyelashesType::ThickCurl:
+	case EMetaHumanCharacterEyelashesType::LongThickCurl:
 		EyelashesMask = LoadObject<UTexture2D>(nullptr, TEXT("/Script/Engine.Texture2D'/" UE_PLUGIN_NAME "/Textures/Eyelashes/T_Eyelashes_L_ThickCurl_Coverage.T_Eyelashes_L_ThickCurl_Coverage'"));
 		break;
 
@@ -912,6 +1089,21 @@ FMetaHumanCharacterFaceMaterialSet FMetaHumanCharacterSkinMaterials::GetHeadPrev
 
 			break;
 		}
+		case EMetaHumanCharacterSkinPreviewMaterial::Gray:
+			BaseHeadMaterialLOD0 = LoadObject<UMaterialInterface>(nullptr, TEXT("/Script/Engine.MaterialInstanceConstant'/" UE_PLUGIN_NAME "/Materials/MI_M2M_Head.MI_M2M_Head'"));
+			BaseHeadMaterialLOD1 = BaseHeadMaterialLOD0;
+			BaseHeadMaterialLOD2 = BaseHeadMaterialLOD0;
+			BaseHeadMaterialLOD3 = BaseHeadMaterialLOD0;
+			BaseHeadMaterialLOD4 = BaseHeadMaterialLOD0;
+			BaseHeadMaterialLOD57 = BaseHeadMaterialLOD0;
+			BaseLeftEyeMaterial = UE::MetaHuman::GetEmptyMaterial();
+			BaseRightEyeMaterial = UE::MetaHuman::GetEmptyMaterial();
+			BaseTeethMaterial = UE::MetaHuman::GetEmptyMaterial();
+			BaseLacrimalFluidMaterial = UE::MetaHuman::GetEmptyMaterial();
+			BaseEyeOcclusionMaterial = UE::MetaHuman::GetEmptyMaterial();
+			BaseEyelashesMaterialLOD0 = UE::MetaHuman::GetEmptyMaterial();
+			BaseEyelashesMaterialHiLODs = UE::MetaHuman::GetEmptyMaterial();
+			break;
 		default:
 			break;
 	};
@@ -974,6 +1166,9 @@ UMaterialInstanceDynamic* FMetaHumanCharacterSkinMaterials::GetBodyPreviewMateri
 			}
 			break;
 		}
+		case EMetaHumanCharacterSkinPreviewMaterial::Gray:
+			BaseBodyMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Script/Engine.MaterialInstanceConstant'/" UE_PLUGIN_NAME "/Materials/MI_M2M_Body.MI_M2M_Body'"));
+			break;
 		default:
 			break;
 	};

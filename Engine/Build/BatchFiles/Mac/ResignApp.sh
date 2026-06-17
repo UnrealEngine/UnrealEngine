@@ -1,8 +1,13 @@
-# !/bin/bash
+#!/bin/zsh
 
 set -e
 
+declare -A EXT_PROFILES
 FILES_TO_COPY=()
+EXT_PROFILES=()
+FRAMEWORKS_TO_REMOVE=()
+
+echo "iOS App Resigning Tool: Version 2"
 
 DoWork()
 {
@@ -56,7 +61,7 @@ DoWork()
 	if [[ ! -z "$MARKETING_VERSION" ]]; then
 		oldmarketingversion=$(/usr/libexec/PlistBuddy -c "Print:CFBundleShortVersionString" "$TARGET/Info.plist")	
 		echo "Changing Marketing Version from $oldmarketingversion to $MARKETING_VERSION"
-		/usr/libexec/PlistBuddy -c "Set:CFBundleShortVersionString $BUNDLE" "$TARGET/Info.plist"
+		/usr/libexec/PlistBuddy -c "Set:CFBundleShortVersionString $MARKETING_VERSION" "$TARGET/Info.plist"
 	fi
 
 	if [[ ! -z "$BUNDLE_VERSION" ]]; then
@@ -74,7 +79,7 @@ DoWork()
     do
         COPY_FILE_NAME=$(basename ${COPY_FILE_PATH});
         echo "Copying $COPY_FILE_PATH to $TARGET/$COPY_FILE_NAME"
-        cp $COPY_FILE_PATH "$TARGET/$COPY_FILE_NAME"
+        cp "$COPY_FILE_PATH" "$TARGET/$COPY_FILE_NAME"
     done
 
 	echo "------------------------------------------------------------------------------"
@@ -82,7 +87,47 @@ DoWork()
 	if [[ ! -z "$DEVELOPER" ]]; then
 		EXTRAOPTIONS=""
 		EXTAPPBUNDLEID=""
+		FRAMEWORK_COUNTER=1
 		while IFS='' read -r line || [[ -n "$line" ]]; do
+			for FRAMEWORK in "${FRAMEWORKS_TO_REMOVE[@]}"
+			do
+				if [[ "$line" == *"$FRAMEWORK"* ]]; then
+					rm -rf $line
+					continue 2
+				fi
+			done
+			
+			if (( ${#FRAMEWORKS_TO_REMOVE[@]} > 0 )); then
+				if [[ "$line" == *".app" ]]; then
+					EXECUTABLE=$(/usr/libexec/PlistBuddy -c "Print:CFBundleExecutable" "$line/Info.plist")
+					if [[ -z "$EXECUTABLE" ]]; then
+						echo "Error: Could not read CFBundleExecutable from Info.plist."
+						exit 1
+					fi
+					
+					DYLIBS=$(otool -L "$line/$EXECUTABLE" 2>/dev/null)
+					if [[ -z "$DYLIBS" ]]; then
+						echo "Error: otool produced no output. File may not be a Mach-O binary."
+						exit 1
+					fi
+					
+					OTOOL_OUTPUT=("${(f)DYLIBS}")
+					for OTOOL_LINE in "${OTOOL_OUTPUT[@]}"; do
+						for FRAMEWORK in "${FRAMEWORKS_TO_REMOVE[@]}"
+						do
+							if [[ "$OTOOL_LINE" == *"$FRAMEWORK"* && "$OTOOL_LINE" == *" weak"* ]]; then
+								FRAMEWORK="${OTOOL_LINE%% *}"
+								FRAMEWORK="${FRAMEWORK##[[:space:]]}"
+								FRAMEWORK="${FRAMEWORK%%[[:space:]]}"
+								REPLACEMENT_FRAMEWORK="/${FRAMEWORK_COUNTER:#1}"
+								echo "Replacing weak framework "${OTOOL_LINE##[[:space:]]}" with $REPLACEMENT_FRAMEWORK"
+								install_name_tool -change "$FRAMEWORK" "$REPLACEMENT_FRAMEWORK" "$TARGET/$EXECUTABLE" 2>/dev/null
+								((FRAMEWORK_COUNTER++))
+							fi
+						done
+					done
+				fi
+			fi
 	
 			if [[ ! -z "$BUNDLE" ]] && [[ "$line" == *".appex"* ]]; then
 			   extbundleid=$(/usr/libexec/PlistBuddy -c "Print:CFBundleIdentifier" "$line/Info.plist")
@@ -92,6 +137,15 @@ DoWork()
 			fi    
 	
 			if [[ -f "$line/embedded.mobileprovision" ]]; then
+				# find the correct mobileprovision file
+				for profile in "${(@k)EXT_PROFILES}"; do
+					if [[ ! -z "$BUNDLE" ]] && [[ "$line" == *".appex"* ]] && [[ "$line" == *"$profile"* ]]; then
+						PROFILE_PATH="${EXT_PROFILES[$profile]}"
+						echo "Copying appex $PROFILE_PATH profile into $line.."
+						cp "$PROFILE_PATH" "$line/embedded.mobileprovision"
+					fi
+				done
+
 				if [[ ! -z "$BUNDLE" ]] && [[ "$line" == *".appex"* ]] && [[ ! -z "$MOBILEAPPEXPROV" ]]; then
 					echo "Copying appex $MOBILEAPPEXPROV profile into $line.."
 					cp "$MOBILEAPPEXPROV" "$line/embedded.mobileprovision"
@@ -110,15 +164,15 @@ DoWork()
 				fi    
 				
 				if [[ ! -z "$BUNDLE" ]]; then
-					EXTRAOPTIONS="--entitlements t_entitlements.plist"
+					EXTRAOPTIONS="--entitlements=t_entitlements.plist"
 				else
 					EXTRAOPTIONS="--preserve-metadata=entitlements,flags,identifier"
 				fi
 			fi
 			
 			echo ""
-			echo Codesigning $line [/usr/bin/codesign  --continue -f -s "$DEVELOPER" $EXTRAOPTIONS "$line"]
-			/usr/bin/codesign --continue -f -s "$DEVELOPER" $EXTRAOPTIONS "$line"
+			echo "Codesigning [/usr/bin/codesign --sign \"$DEVELOPER\" --continue --force $EXTRAOPTIONS \"$line\"]"
+			/usr/bin/codesign --sign "$DEVELOPER" --continue --force $EXTRAOPTIONS "$line"
 
 			# reset for next loop
 			EXTRAOPTIONS=""
@@ -193,7 +247,11 @@ Help()
 	echo "  -p | --provision <path to .mobileprovision>"
 	echo "     Path to the .mobileprovision file to sign with"
 	echo "  -pe | --provisionappex <path to .mobileprovision>"
-	echo "     Path to the .mobileprovision file for the app extension to sign with"
+	echo "     Path to the .mobileprovision file for the app extension to sign"
+	echo "  -px <ExtBundleName>=<path to .mobileprovision>"
+	echo "     Path to the .mobileprovision file for the app extension to sign to specified extension name under Build/IOS/Extensions"
+	echo "     Can be repeated for each extension within the app"
+	echo "       ie: '-px NotifService=/Users/auser/notifservice.mobileprovision'"
 	echo "  -b | --bundleid"
 	echo "     Bundle ID to use in the app, repleacing existing bundle ID"
 	echo "  -mv | --marketingversion"
@@ -204,6 +262,9 @@ Help()
 	echo "     A commandline to place into the app as uecommandline.txt"
     echo "  -cpy | --copy"
     echo "     Additional file to copy into the app, can be used multiple times. Copied files will be placed into the root directiory, without subdirectories"
+    echo "  -rm | --removeframework <Framework Name>"
+    echo "     Remove the specified weak framework from the app bundle and from the executable load commands."
+    echo "     Must be used with signing. Can be used multiple times."
 	echo "  -h | --help"
 	echo "     Show this message"
 	exit 0
@@ -234,6 +295,20 @@ while [[ $# -gt 0 ]]; do
 	  ;;
 	-pe|--provisionappex)
 	  MOBILEAPPEXPROV="$2"
+	  echo "App extension param '-pe' is deprecated. Please use '-px'"
+	  shift # past argument
+	  shift # past value
+	  ;;
+	-px)
+	  EXT_TO_PROFILE="$2"
+	  if [[ $EXT_TO_PROFILE != *=* ]]; then
+		  echo "Invalid extension mobileprovision param. Aborting..."
+		  exit 1
+	  fi
+	  key=${EXT_TO_PROFILE%%=*}
+	  val=${EXT_TO_PROFILE#*=}
+	  EXT_PROFILES[$key]=$val
+	  printf 'key=[%s] val=[%s]\n' "${key}" "${val}"
 	  shift # past argument
 	  shift # past value
 	  ;;
@@ -264,6 +339,11 @@ while [[ $# -gt 0 ]]; do
 	  ;;
     -cpy|--copy)
       FILES_TO_COPY+=("$2")
+      shift # past argument
+      shift # past value
+      ;;
+	-rm|--removeframework)
+	  FRAMEWORKS_TO_REMOVE+=("$2")
       shift # past argument
       shift # past value
       ;;

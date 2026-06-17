@@ -13,7 +13,9 @@ struct LODSpec {
     // Actual object count that we are LODing eg. RBF solver count, neural network count...
     T count;
 
-    explicit LODSpec(MemoryResource* memRes) : indicesPerLOD{memRes}, count{} {
+    explicit LODSpec(MemoryResource* memRes) :
+        indicesPerLOD{memRes},
+        count{} {
     }
 
     LODSpec(Matrix<T>&& indicesPerLOD_, T count_) :
@@ -25,7 +27,6 @@ struct LODSpec {
     void serialize(Archive& archive) {
         archive(indicesPerLOD, count);
     }
-
 };
 
 }  // namespace rl4

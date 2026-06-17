@@ -35,6 +35,8 @@
 #include "AppleCookieManager.h"
 #include "WebView3DInputHandler.h"
 
+#include "Apple/AppleStringUtils.h"
+
 DEFINE_LOG_CATEGORY(LogAppleWebBrowser);
 
 #if !UE_BUILD_SHIPPING
@@ -51,10 +53,12 @@ class SAppleWebBrowserWidget : public SViewport
 	SLATE_BEGIN_ARGS(SAppleWebBrowserWidget)
 		: _InitialURL("about:blank")
 		, _UseTransparency(false)
+		, _AllowScreenshots(true)
 	{ }
 
 	SLATE_ARGUMENT(FString, InitialURL);
 	SLATE_ARGUMENT(bool, UseTransparency);
+	SLATE_ARGUMENT(bool, AllowScreenshots);
 	SLATE_ARGUMENT(TSharedPtr<FWebBrowserWindow>, WebBrowserWindow);
 	SLATE_ARGUMENT(FString, UserAgentApplication);
 
@@ -77,6 +81,9 @@ class SAppleWebBrowserWidget : public SViewport
 		WebViewWrapper = [AppleWebViewWrapper alloc];
 		[WebViewWrapper create : this userAgentApplication : Args._UserAgentApplication.GetNSString() useTransparency : Args._UseTransparency  enableFloatingCloseButton : bEnableFloatingCloseButton];
 
+		TSharedRef<SAppleWebBrowserWidget> SharedThis = 
+			StaticCastSharedPtr<SAppleWebBrowserWidget>(AsShared().ToSharedPtr()).ToSharedRef();
+		
 #if !PLATFORM_TVOS
 		OnSafeFrameChangedEventHandle = FCoreDelegates::OnSafeFrameChangedEvent.AddLambda( [this]()
 										{
@@ -92,6 +99,9 @@ class SAppleWebBrowserWidget : public SViewport
 		WebBrowserTexture = nullptr;
 		WebBrowserMaterial = nullptr;
 		WebBrowserBrush = nullptr;
+		
+		[WebViewWrapper setUsingIndirectRendering: false];
+		[WebViewWrapper setAllowingScreenshots: Args._AllowScreenshots];
 
 		// create external texture
 		WebBrowserTexture = NewObject<UWebBrowserTexture>((UObject*)GetTransientPackage(), NAME_None, RF_Transient | RF_Public);
@@ -123,13 +133,83 @@ class SAppleWebBrowserWidget : public SViewport
 				}
 			}
 		}
+		
+		if([WebViewWrapper isAllowingScreenshots] && !WebBrowserBrush.IsValid())
+		{
+			UE_LOGF(LogTemp, Warning, "SAppleWebBrowserWidget is allowing screenshots but the requisite materials were not found!");
+		}
+		else if([WebViewWrapper isAllowingScreenshots])
+		{
+			FSlateApplication::Get().OnPreScreenshot().AddSP(SharedThis, &SAppleWebBrowserWidget::OnTakingScreenshot);
+		}
 #endif
+		
+		FCoreDelegates::OnEnginePreExit.AddSP(SharedThis, &SAppleWebBrowserWidget::OnEnginePreExit);
+		
 		LoadURL(Args._InitialURL);
+	}
+	
+	bool UsingIndirectRendering() const
+	{
+		return Is3DBrowser || (WebViewWrapper != nil && [WebViewWrapper isUsingIndirectRendering]);
+	}
+	
+	void OnTakingScreenshot(TSharedRef<SWidget> Widget)
+	{
+		if(![WebViewWrapper isAllowingScreenshots] || (!CurrentWidgetPath.IsValid() && 
+		   !FSlateApplication::Get().GeneratePathToWidgetUnchecked(AsShared(), CurrentWidgetPath)))
+		{
+			return;
+		}
+		
+		bool bIsVisible = !WebBrowserWindowPtr.IsValid() || WebBrowserWindowPtr.Pin()->IsVisible();
+	
+		if(CurrentWidgetPath.ContainsWidget(&Widget.Get()) && WebViewWrapper != nil &&
+		   !Is3DBrowser && bIsVisible)
+		{
+			// we are a descendent from this widget, therefore it is taking 
+			// a screenshot of us and we must switch to a Slate-visible view
+			[WebViewWrapper setUsingIndirectRendering: true];
+		}
+		
+		bTakingScreenshot = true;
+	}
+	
+	void OnEnginePreExit()
+	{
+		if(WebViewWrapper != nil)
+		{
+			[WebViewWrapper disableCallbacksOnShutdown];
+		}
+	}
+	
+	void ScreenshotFinished()
+	{
+		if(WebViewWrapper != nil && [WebViewWrapper isUsingIndirectRendering])
+		{
+			check([WebViewWrapper isAllowingScreenshots]);
+			
+			bForceRecomputeWindowOnPaint = true;
+			bTakingScreenshot = false;
+			
+			if(!Is3DBrowser)
+			{
+				[WebViewWrapper setUsingIndirectRendering: false];
+			}
+		}
 	}
 
 	void UpdateFrameWithViewport(FIntPoint WindowSize, FIntPoint WindowPos) {
 		CGRect NewFrame;
 #if PLATFORM_MAC
+		TSharedPtr<FWebBrowserWindow> BrowserWindow = WebBrowserWindowPtr.Pin();
+		
+		if(!BrowserWindow.IsValid() || !BrowserWindow->GetParentWindow().IsValid() ||
+		   !BrowserWindow->GetParentWindow()->GetNativeWindow().IsValid())
+		{
+			return;
+		}
+		
 		TSharedPtr<FGenericWindow> EnclosedWindow = WebBrowserWindowPtr.Pin()->GetParentWindow()->GetNativeWindow();
 		
 		if(!Is3DBrowser) 
@@ -154,27 +234,31 @@ class SAppleWebBrowserWidget : public SViewport
 				WindowFrame = NewFrame;
 				PastEnclosedWindow = EnclosedWindow;
 				LeaveDeadWindow();
+				
+				// Need to also replace the widget path as otherwise
+				// screenshots will break when moving windows
+				if(CurrentWidgetPath.IsValid())
+				{
+					CurrentWidgetPath = FWidgetPath{};
+				}
 			}
 		}
 #else
 		{
 			UIView* View = [IOSAppDelegate GetDelegate].IOSView;
 			CGFloat ContentScaleFactor = View.contentScaleFactor;
-				
-			FVector2D PosVector2D = WindowPos * ContentScaleFactor;
 			
-			WindowPos /= ContentScaleFactor;
-			WindowSize /= ContentScaleFactor;
+			NewFrame.size.width = FMath::RoundToInt(WindowSize.X / ContentScaleFactor);
+			NewFrame.size.height = FMath::RoundToInt(WindowSize.Y / ContentScaleFactor);
 			
-			NewFrame.size.width = WindowSize.X;
-			NewFrame.size.height = WindowSize.Y;
-			
-			NewFrame.origin.x = WindowPos.X;
-			NewFrame.origin.y = WindowPos.Y;
+			NewFrame.origin.x = FMath::RoundToInt(WindowPos.X / ContentScaleFactor);
+			NewFrame.origin.y = FMath::RoundToInt(WindowPos.Y / ContentScaleFactor);
 		}
 #endif
 
-		if(!Is3DBrowser && (bForceRecomputeWindowOnPaint || NewFrame.size.width != WindowFrame.size.width || NewFrame.size.height != WindowFrame.size.height)) 
+		if(!UsingIndirectRendering() && 
+		   (bForceRecomputeWindowOnPaint || NewFrame.size.width != WindowFrame.size.width || 
+			NewFrame.size.height != WindowFrame.size.height)) 
 		{
 			// WindowFrame is only used when we are a 2D web browser
 			WindowFrame = NewFrame;
@@ -188,9 +272,50 @@ class SAppleWebBrowserWidget : public SViewport
 #endif
 	}
 	
+	static void CreateWebBrowserTextureIfNeeded(FRHICommandListImmediate& RHICmdList, 
+												AppleWebViewWrapper* NativeWebBrowser, FIntPoint Size)
+	{
+		check(IsInRenderingThread());
+		
+		FTextureRHIRef VideoTexture = [NativeWebBrowser GetVideoTexture];
+		bool bStaleVideoTexture = VideoTexture != nullptr && VideoTexture->GetSizeXY() != Size;
+									
+		if (VideoTexture == nullptr || bStaleVideoTexture)
+		{
+			// We need this texture to be accessible and writable from the CPU because we need to call
+			// replaceRegion:mipmapLevel:withBytes:bytesPerRow: to copy over a screenshot captured in WKWebView
+			// using takeSnapshotWithConfiguration:completionHandler: which gives us an UI/NSImage.
+			const FRHITextureCreateDesc Desc =
+				FRHITextureCreateDesc::Create2D(TEXT("SAppleWebBrowserWidget_VideoTexture"), Size, PF_R8G8B8A8)
+				.SetFlags(ETextureCreateFlags::CPUWritable | ETextureCreateFlags::CPUReadback);
+
+			VideoTexture = RHICmdList.CreateTexture(Desc);
+			[NativeWebBrowser SetVideoTexture : VideoTexture];
+
+			if (VideoTexture == nullptr)
+			{
+				UE_LOGF(LogAppleWebBrowser, Warning, "CreateTexture failed!");
+				return;
+			}
+
+			[NativeWebBrowser SetVideoTextureValid : false];
+		}
+	}
+	
 	void WriteWebBrowserTexture(AppleWebViewWrapper* NativeWebBrowserPtr,
 								FGuid PlayerGuid, FIntPoint Size)
 	{
+		// The FlushRenderingCommands for screenshot mode are needed to make
+		// taking a screenshot a sync op so we don't need screenshot info from the previous frame.
+		if(bTakingScreenshot)
+		{
+			ENQUEUE_RENDER_COMMAND(CreateWebBrowserTexture)([NativeWebBrowserPtr, PlayerGuid, Size](FRHICommandListImmediate& RHICmdList) 
+															{
+				CreateWebBrowserTextureIfNeeded(RHICmdList, NativeWebBrowserPtr, Size);
+			});
+			FlushRenderingCommands();
+		}
+		
 		ENQUEUE_RENDER_COMMAND(WriteWebBrowser)(
 			[NativeWebBrowserPtr, PlayerGuid, Size](FRHICommandListImmediate& RHICmdList)
 			{
@@ -201,35 +326,18 @@ class SAppleWebBrowserWidget : public SViewport
 					return;
 				}
 
+				CreateWebBrowserTextureIfNeeded(RHICmdList, NativeWebBrowserPtr, Size);
 				FTextureRHIRef VideoTexture = [NativeWebBrowser GetVideoTexture];
-				bool bStaleVideoTexture = VideoTexture != nullptr && VideoTexture->GetSizeXY() != Size;
-											
-				if (VideoTexture == nullptr || bStaleVideoTexture)
+				
+				if(VideoTexture == nil)
 				{
-					// We need this texture to be accessible and writable from the CPU because we need to call
-					// replaceRegion:mipmapLevel:withBytes:bytesPerRow: to copy over a screenshot captured in WKWebView
-					// using takeSnapshotWithConfiguration:completionHandler: which gives us an UI/NSImage.
-					const FRHITextureCreateDesc Desc =
-						FRHITextureCreateDesc::Create2D(TEXT("SAppleWebBrowserWidget_VideoTexture"), Size, PF_R8G8B8A8)
-						.SetFlags(ETextureCreateFlags::CPUWritable | ETextureCreateFlags::CPUReadback);
-
-					VideoTexture = RHICmdList.CreateTexture(Desc);
-					[NativeWebBrowser SetVideoTexture : VideoTexture];
-
-					if (VideoTexture == nullptr)
-					{
-						UE_LOG(LogAppleWebBrowser, Warning, TEXT("CreateTexture failed!"));
-						return;
-					}
-
-					[NativeWebBrowser SetVideoTextureValid : false];
-
+					return;
 				}
-
+				
 				if ([NativeWebBrowser UpdateVideoFrame : VideoTexture->GetNativeResource()])
 				{
 					// if region changed, need to reregister UV scale/offset
-					//UE_LOG(LogAppleWebBrowser, Log, TEXT("UpdateVideoFrame RT: %s"), *Params.PlayerGuid.ToString());
+					//UE_LOGF(LogAppleWebBrowser, Log, "UpdateVideoFrame RT: %ls", *Params.PlayerGuid.ToString());
 				}
 
 				if (![NativeWebBrowser IsVideoTextureValid])
@@ -241,6 +349,11 @@ class SAppleWebBrowserWidget : public SViewport
 					[NativeWebBrowser SetVideoTextureValid : true];
 				}
 			});
+		
+		if(bTakingScreenshot)
+		{
+			FlushRenderingCommands();
+		}
 	}
 	
 	void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime)
@@ -277,10 +390,56 @@ class SAppleWebBrowserWidget : public SViewport
 			
 			UpdateFrameWithViewport(FIntPoint(static_cast<int32_t>(Size.X), static_cast<int32_t>(Size.Y)), 
 									FIntPoint(static_cast<int32_t>(Position.X), static_cast<int32_t>(Position.Y)));
+#if WITH_MULTI_VIEW_SLATE_WINDOW_SUPPORT
+			{
+				TSharedPtr<FWebBrowserWindow> WebBrowserWindow = WebBrowserWindowPtr.Pin();
+				if(WebBrowserWindow.IsValid())
+				{
+					TSharedPtr<SWindow> ParentWindow = WebBrowserWindow->GetParentWindow();
+					
+					if([WebViewWrapper isReadyToAddToNativeLayer] && LastSlateLayer.IsSet() && ParentWindow.IsValid())
+					{
+						int32 LayerId = LastSlateLayer.GetValue();
+						TSharedPtr<SWindow> PastNativeLayerWindow = LastNativeLayerCreatedInWindow.Pin();
+						bool bWasLayerAlreadyCreated = LastNativeLayerCreated.IsSet() && LastNativeLayerCreated.GetValue() == LayerId && 
+							PastNativeLayerWindow.IsValid() && PastNativeLayerWindow == ParentWindow;
+						
+						if(!bWasLayerAlreadyCreated)
+						{
+							UE_LOGF(LogAppleWebBrowser, Display, "The native layer was not created for SAppleWebBrowserWidget %p on layer %d, creating...", this, LayerId);
+
+							if(LastNativeLayerCreated.IsSet() && PastNativeLayerWindow.IsValid())
+							{
+								FSlateApplication::Get().GetRenderer()->DeleteNativeLayer(LastNativeLayerCreated.GetValue(), *PastNativeLayerWindow);
+							}
+							
+							FSlateApplication::Get().GetRenderer()->CreateNativeLayer(LayerId, *ParentWindow, WebViewWrapper.WebViewContainer);
+							LastNativeLayerCreated = LayerId;
+							LastNativeLayerCreatedInWindow = ParentWindow;
+						}
+					}
+				}
+			}
+#endif
 			
 #if !PLATFORM_TVOS
-			if (Is3DBrowser)
+			if ([WebViewWrapper isAllowingScreenshots] || UsingIndirectRendering())
 			{
+				if(!bFirstScreenshotTaken && !Is3DBrowser)
+				{
+					// If we are allowing screenshots in 2D mode, we want to take one
+					// screenshot at first to make sure that everything gets properly
+					// initialized and the indirect texture set up properly.
+					[WebViewWrapper setUsingIndirectRendering: true];
+					bTakingScreenshot = true;
+					bFirstScreenshotTaken = true;
+				}
+				else if(bFirstScreenshotTaken && !Is3DBrowser && !bTakingScreenshot)
+				{
+					// we shouldn't be switching to the expensive screenshot mode when we don't need to!
+					return;
+				}
+				
 				if (WebBrowserTexture.IsValid())
 				{					
 					TSharedPtr<FWebBrowserTextureSample, ESPMode::ThreadSafe> WebBrowserTextureSample;
@@ -293,29 +452,34 @@ class SAppleWebBrowserWidget : public SViewport
 				{
 					TSharedPtr<FWebBrowserWindow> WebBrowserWindow = WebBrowserWindowPtr.Pin();
 					bool TextureWritten = false;
-										
-					// GetViewportSize not 100% accurate in 3D mode, we use it as a 
-					// reasonable default if we need to only
-					FIntPoint ViewportSize = WebBrowserWindow->GetViewportSize();
 					
-					if(TSharedPtr<SWindow> ParentWindow = WebBrowserWindow->GetParentWindow())
+					FIntPoint ViewportSize{WindowFrame.size.width, WindowFrame.size.height};
+					
+					if(Is3DBrowser)
 					{
-						FVector2f WindowSize = ParentWindow->GetSizeInScreen();
-						ViewportSize.X = static_cast<int32>(WindowSize.X);
-						ViewportSize.Y = static_cast<int32>(WindowSize.Y);
+						// GetViewportSize not 100% accurate in 3D mode, we use it as a 
+						// reasonable default if we need to only
+						ViewportSize = WebBrowserWindow->GetViewportSize();
+						
+						if(TSharedPtr<SWindow> ParentWindow = WebBrowserWindow->GetParentWindow())
+						{
+							FVector2f WindowSize = ParentWindow->GetSizeInScreen();
+							ViewportSize.X = static_cast<int32>(WindowSize.X);
+							ViewportSize.Y = static_cast<int32>(WindowSize.Y);
 #if !PLATFORM_MAC
-						// needs to be on main thread for getScreenScale
-						dispatch_async(dispatch_get_main_queue(), ^ 
-					    {
-							FIntPoint ScaledViewportSize = ViewportSize;
-							CGFloat ScreenScale = [WebViewWrapper getScreenScale];
-							ScaledViewportSize.X *= ScreenScale;
-							ScaledViewportSize.Y *= ScreenScale;
-							
-							WriteWebBrowserTexture(WebViewWrapper, WebBrowserTexture->GetExternalTextureGuid(), ScaledViewportSize);
-						});
-						TextureWritten = true;
+							// needs to be on main thread for getScreenScale
+							dispatch_async(dispatch_get_main_queue(), ^ 
+							{
+								FIntPoint ScaledViewportSize = ViewportSize;
+								CGFloat ScreenScale = [WebViewWrapper getScreenScale];
+								ScaledViewportSize.X *= ScreenScale;
+								ScaledViewportSize.Y *= ScreenScale;
+								
+								WriteWebBrowserTexture(WebViewWrapper, WebBrowserTexture->GetExternalTextureGuid(), ScaledViewportSize);
+							});
+							TextureWritten = true;
 #endif
+						}
 					}
 
 					if(!TextureWritten) 
@@ -326,7 +490,6 @@ class SAppleWebBrowserWidget : public SViewport
 			}
 #endif
 		}
-
 	}
 
 	int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const
@@ -334,11 +497,14 @@ class SAppleWebBrowserWidget : public SViewport
 #if !PLATFORM_TVOS
 		bool bIsVisible = !WebBrowserWindowPtr.IsValid() || WebBrowserWindowPtr.Pin()->IsVisible();
 		
-		if (bIsVisible && Is3DBrowser && WebBrowserBrush.IsValid())
+		if (bIsVisible && UsingIndirectRendering() && WebBrowserBrush.IsValid())
 		{
 			FSlateDrawElement::MakeBox(OutDrawElements, LayerId, AllottedGeometry.ToPaintGeometry(), WebBrowserBrush.Get(), ESlateDrawEffect::None);
 		}
 #endif
+
+		LastSlateLayer = LayerId;
+
 		return LayerId;
 	}
 
@@ -381,6 +547,19 @@ class SAppleWebBrowserWidget : public SViewport
 
 	void Close()
 	{
+		if(LastNativeLayerCreated.IsSet())
+		{
+			TSharedPtr<SWindow> NativeLayerWindow = LastNativeLayerCreatedInWindow.Pin();
+			
+			if(NativeLayerWindow.IsValid())
+			{
+				FSlateApplication::Get().GetRenderer()->DeleteNativeLayer(LastNativeLayerCreated.GetValue(), 
+																		  *NativeLayerWindow);
+			}
+			
+			LastNativeLayerCreated.Reset();
+		}
+		
 #if !PLATFORM_TVOS
 		FCoreDelegates::OnSafeFrameChangedEvent.Remove(OnSafeFrameChangedEventHandle);
 #endif
@@ -461,7 +640,7 @@ class SAppleWebBrowserWidget : public SViewport
 	{
 		if (WebViewWrapper != nil)
 		{
-			UE_LOG(LogAppleWebBrowser, Warning, TEXT("SetWebBrowserVisibility %d!"), InIsVisible);
+			UE_LOGF(LogAppleWebBrowser, Warning, "SetWebBrowserVisibility %d!", InIsVisible);
 
 			[WebViewWrapper setVisibility : InIsVisible];
 		}
@@ -618,7 +797,17 @@ class SAppleWebBrowserWidget : public SViewport
 	{
 		if(SetFocus && !Is3D()) 
 		{
-			FSlateApplication::Get().ReleaseAllPointerCapture();
+			if(IsInGameThread())
+			{
+				FSlateApplication::Get().ReleaseAllPointerCapture();
+			}
+			else
+			{
+				FGraphEventRef PointerReleaseEvent = FFunctionGraphTask::CreateAndDispatchWhenReady([]() {
+					FSlateApplication::Get().ReleaseAllPointerCapture();
+				}, TStatId(), nullptr, ENamedThreads::GameThread);
+				FTaskGraphInterface::Get().WaitUntilTaskCompletes(PointerReleaseEvent);
+			}
 		}
 		else if(!FSlateApplication::Get().IsActive() && bFocused) 
 		{
@@ -640,10 +829,6 @@ class SAppleWebBrowserWidget : public SViewport
 		return WebViewWrapper != nil && [WebViewWrapper inKeyWindow];
 	}
 	
-	void OnActiveTabChanged(TSharedPtr<SDockTab> ActiveTab, TSharedPtr<SDockTab> PreviouslyActiveTab)
-	{
-	}
-	
 	~SAppleWebBrowserWidget()
 	{
 		Close();
@@ -660,6 +845,13 @@ private:
 	bool bAcquiredInitialFocus;
 	bool bFocused;
 	bool bForceRecomputeWindowOnPaint = false;
+	bool bTakingScreenshot = false;
+	bool bFirstScreenshotTaken = false;
+	
+	TOptional<int32> LastNativeLayerCreated;
+	TWeakPtr<SWindow> LastNativeLayerCreatedInWindow;
+	
+	mutable TOptional<int32> LastSlateLayer;
 
 #if !PLATFORM_TVOS
 	/** The external texture to render the webbrowser output. */
@@ -681,6 +873,8 @@ private:
 	FDelegateHandle OnSafeFrameChangedEventHandle;
 #endif
 	
+	FWidgetPath CurrentWidgetPath{};
+	
 	CGRect WindowFrame;
 };
 
@@ -696,6 +890,7 @@ private:
 #endif
 @synthesize WebViewContainer;
 @synthesize UserContentController;
+@synthesize LastWebViewScreenshot;
 #endif
 @synthesize NextURL;
 @synthesize NextContent;
@@ -712,6 +907,8 @@ private:
 	bNeedsAddToView = true;
 	Is3DBrowser = false;
 	bVideoTextureValid = false;
+	bShuttingDown = false;
+	bReadyToAddToNativeLayer = false;
 	
 #if !UE_BUILD_SHIPPING
 	BOOL Inspectable = CVarWebViewEnableInspectable.GetValueOnAnyThread()? YES : NO;
@@ -844,6 +1041,12 @@ private:
 		WebBrowserWidget = nil;
 	}
 
+	if(LastWebViewScreenshot != nil)
+	{
+		[LastWebViewScreenshot release];
+		LastWebViewScreenshot = nil;
+	}
+	
 #if !PLATFORM_MAC
 	if (CloseButton != nil)
 	{
@@ -873,7 +1076,7 @@ private:
 		}
 		else
 		{
-			UE_LOG(LogAppleWebBrowser, Warning, TEXT("[PlatformWebBrowser]: Close button not enabled in config. Add config for Engine:[Browser]bEnableFloatingCloseButton=true"));
+			UE_LOGF(LogAppleWebBrowser, Warning, "[PlatformWebBrowser]: Close button not enabled in config. Add config for Engine:[Browser]bEnableFloatingCloseButton=true");
 		}
 	});
 #endif
@@ -892,10 +1095,8 @@ private:
 
 -(void)leaveDeadWindow;
 {
-	if(!bNeedsAddToView && !Is3DBrowser) 
-	{
-		bNeedsAddToView = true;
-	}
+	bNeedsAddToView = true;
+	bReadyToAddToNativeLayer = false;
 }
 
 -(void)updateframe:(CGRect)InFrame window:(FGenericWindow*)EnclosedWindow;
@@ -959,7 +1160,7 @@ private:
 				self.WebView.frame = WebViewContainer.bounds;
 			}
 #else
-			if(!Is3DBrowser)
+			if(![self isUsingIndirectRendering])
 			{
 				self.WebViewContainer.frame = self.DesiredFrame;
 				self.WebView.frame = WebViewContainer.bounds;
@@ -967,8 +1168,6 @@ private:
 #endif
 			if (bNeedsAddToView)
 			{
-				bNeedsAddToView = false;
-				
 #if PLATFORM_IOS 
 				[self.WebViewContainer setOpaque : NO];
 				[self.WebViewContainer setBackgroundColor : [UIColor clearColor]];
@@ -978,12 +1177,14 @@ private:
 				{
 					[CloseButton setupLayout];
 				}
-#else				
+#elif !WITH_MULTI_VIEW_SLATE_WINDOW_SUPPORT				
 				FCocoaWindow *CocoaWindow = ((FMacWindow*)EnclosedWindow)->GetWindowHandle();
-				NSView *CocoaWindowView = CocoaWindow.openGLView;
+				NSView *CocoaWindowView = [CocoaWindow contentView];
 				
 				[CocoaWindowView addSubview : self.WebViewContainer];
 #endif
+				bNeedsAddToView = false;
+				bReadyToAddToNativeLayer = true;
 			}
 			else
 			{
@@ -1045,7 +1246,7 @@ private:
 			if(Error != nil) 
 			{
 				const char *domainString = [Error.domain UTF8String];
-				/*UE_LOG(LogAppleWebBrowser, Error, TEXT("executeJavaScript(\"%s\") errored with NSError %d in domain %hs!"), 
+				/*UE_LOGF(LogAppleWebBrowser, Error, "executeJavaScript(\"%ls\") errored with NSError %d in domain %s!", 
 					   *InJavaScriptFString, Error.code, domainString);*/
 			}
 		}];
@@ -1070,6 +1271,16 @@ private:
 	});
 }
 
+-(bool)isUsingIndirectRendering;
+{
+	return Is3DBrowser || bUsingIndirectRendering;
+}
+
+-(bool)isAllowingScreenshots;
+{
+	return bAllowScreenshots;
+}
+
 -(void)set3D:(bool)InIs3DBrowser;
 {
 	dispatch_async(dispatch_get_main_queue(), ^
@@ -1081,6 +1292,17 @@ private:
 			[self setDefaultVisibility];
 		}
 	});
+}
+
+-(void)setUsingIndirectRendering:(bool)UsingIndirectRendering;
+{
+	bUsingIndirectRendering = UsingIndirectRendering;
+	[self setDefaultVisibility];
+}
+
+-(void)setAllowingScreenshots:(bool)AllowScreenshots;
+{
+	bAllowScreenshots = AllowScreenshots;
 }
 
 -(void)setDefaultVisibility;
@@ -1125,6 +1347,11 @@ private:
 		[self.WebView stopLoading];
 	});
 #endif
+}
+
+-(void)disableCallbacksOnShutdown;
+{
+	bShuttingDown = true;
 }
 
 -(void)reload;
@@ -1201,8 +1428,6 @@ private:
 	@synchronized(self) // Briefly block render thread
 	{
 		id<MTLTexture> ptrToMetalTexture = (id<MTLTexture>)ptr;
-		NSUInteger width = [ptrToMetalTexture width];
-		NSUInteger height = [ptrToMetalTexture height];
 
 		[self updateWebViewMetalTexture : ptrToMetalTexture];
 	}
@@ -1233,11 +1458,54 @@ private:
 }
 #endif
 
+#if PLATFORM_MAC
+-(void)replaceMetalTexture:(id<MTLTexture>)Texture fromImage:(NSImage*)Image;
+#else
+-(void)replaceMetalTexture:(id<MTLTexture>)Texture fromImage:(UIImage*)Image;
+#endif
+{
+#if PLATFORM_MAC
+	if(Image == nil)
+#else
+	if(Image == nil || Image.CGImage == nil)
+#endif
+	{
+		return;
+	}
+	
+	NSUInteger TextureWidth = [Texture width];
+	NSUInteger TextureHeight = [Texture height];
+	
+	CGColorSpaceRef ColorSpace = CGColorSpaceCreateDeviceRGB();
+	CGContextRef WebViewContext = CGBitmapContextCreate(NULL, TextureWidth, TextureHeight, 8, 4 * TextureWidth, ColorSpace, (CGBitmapInfo)kCGImageAlphaPremultipliedLast);
+	
+#if PLATFORM_MAC
+	NSGraphicsContext *NewGfxContext = [NSGraphicsContext graphicsContextWithCGContext : WebViewContext
+														  flipped : NO];
+	NSGraphicsContext *OldGfxContext = NSGraphicsContext.currentContext;
+	NSGraphicsContext.currentContext = NewGfxContext;
+	
+	[Image drawInRect: WebView.frame];
+ 
+	NSGraphicsContext.currentContext = OldGfxContext;
+#else
+	CGContextDrawImage(WebViewContext, CGRectMake(0, 0, TextureWidth, TextureHeight), Image.CGImage);
+#endif
+	[Texture replaceRegion : MTLRegionMake2D(0, 0, TextureWidth, TextureHeight)
+		 mipmapLevel : 0
+		 withBytes : CGBitmapContextGetData(WebViewContext)
+		 bytesPerRow : 4 * TextureWidth];
+ 
+	CGColorSpaceRelease(ColorSpace);
+	CGContextRelease(WebViewContext);
+}
+
 -(void)updateWebViewMetalTexture:(id<MTLTexture>)texture
 {
 #if !PLATFORM_TVOS
+	dispatch_semaphore_t semaphore = dispatch_semaphore_create(0);
 	
-	dispatch_async(dispatch_get_main_queue(), ^ 
+	dispatch_sync(dispatch_get_main_queue(), ^ 
 	{
 		@autoreleasepool 
 		{
@@ -1248,7 +1516,12 @@ private:
 #if PLATFORM_MAC
 			NSUInteger Width = TextureWidth;
 			NSUInteger Height = TextureHeight;
-			WebView.frame = CGRectMake(0, 0, Width, Height);
+			if(Is3DBrowser)
+			{
+				// This should only be the authoritative frame if we are a 3D browser
+				// and we have no other UI constraints forced on us to worry about
+				WebView.frame = CGRectMake(0, 0, Width, Height);
+			}
 #else
 			float ScreenScale = [self getScreenScale];
 			NSUInteger Width = TextureWidth / ScreenScale;
@@ -1257,7 +1530,10 @@ private:
 			UIView* View = [IOSAppDelegate GetDelegate].IOSView;
 			CGFloat ContentScaleFactor = View.contentScaleFactor;
 			
+			// snapshotWidth needs to be set to the pre-dpi scaling size of the WebView
+			// to avoid an internal WKWebView memory leak
 			WebView.frame = CGRectMake(0, 0, ContentScaleFactor * Width, ContentScaleFactor * Height);
+			SnapshotConfig.snapshotWidth = [NSNumber numberWithFloat: WebView.bounds.size.width / ContentScaleFactor];
 #endif
 			SnapshotConfig.rect = CGRectMake(0, 0, WebView.bounds.size.width, WebView.bounds.size.height);
 			
@@ -1268,43 +1544,53 @@ private:
 #else
 			 ^ void(UIImage *Image, NSError *Error)
 #endif
-			{				
+			{
 				if(Error != nil) 
 				{
-					UE_LOG(LogAppleWebBrowser, Error, TEXT("takeSnapshotWithConfiguration errored with NSError %d!"), Error.code);
-					
-					[SnapshotConfig release];
-					return;
+					UE_LOGF(LogAppleWebBrowser, Error, "takeSnapshotWithConfiguration errored with NSError %lld!", Error.code);
+				}
+				else if(Is3DBrowser)
+				{
+					[self replaceMetalTexture: texture fromImage: Image];
+				}
+				else if(bAllowScreenshots)
+				{
+					if(LastWebViewScreenshot != nil)
+					{
+						[LastWebViewScreenshot release];
+					}
+					LastWebViewScreenshot = Image;
+					[LastWebViewScreenshot retain];
 				}
 				
-				CGColorSpaceRef ColorSpace = CGColorSpaceCreateDeviceRGB();
-				CGContextRef WebViewContext = CGBitmapContextCreate(NULL, TextureWidth, TextureHeight, 8, 4 * TextureWidth, ColorSpace, (CGBitmapInfo)kCGImageAlphaPremultipliedLast);
-				
-#if PLATFORM_MAC
-				NSGraphicsContext *NewGfxContext = [NSGraphicsContext graphicsContextWithCGContext : WebViewContext
-																	  flipped : NO];
-				NSGraphicsContext *OldGfxContext = NSGraphicsContext.currentContext;
-				NSGraphicsContext.currentContext = NewGfxContext;
-				
-				[Image drawInRect: WebView.frame];
-			 
-				NSGraphicsContext.currentContext = OldGfxContext;
-#else
-				CGContextDrawImage(WebViewContext, CGRectMake(0, 0, TextureWidth, TextureHeight), Image.CGImage);
-#endif
-				[texture replaceRegion : MTLRegionMake2D(0, 0, TextureWidth, TextureHeight)
-					 mipmapLevel : 0
-					 withBytes : CGBitmapContextGetData(WebViewContext)
-					 bytesPerRow : 4 * TextureWidth];
-				
 				Image = nil;
-			 
-				CGColorSpaceRelease(ColorSpace);
-				CGContextRelease(WebViewContext);
 				[SnapshotConfig release];
+				
+				if(!Is3DBrowser && [self isUsingIndirectRendering])
+				{
+					// This semaphore only matters if we are trying to do a synchronous copy of 
+					// WKWebView's content, which is only necessary when we are trying to take a
+					// screenshot.
+					dispatch_semaphore_signal(semaphore);
+				}
 			}];
 		}
 	});
+	
+	if(!Is3DBrowser && [self isUsingIndirectRendering])
+	{
+		// Wait on the render thread for the screenshot to complete on the main thread.
+		// Afterwards, we wait to copy that screenshot over to the metal texture to
+		// make this one synchronous operation. This makes Slate screenshotting work as
+		// expected without needing a WebKit screenshot from a previous frame.
+		dispatch_semaphore_wait(semaphore, DISPATCH_TIME_FOREVER);
+			
+		dispatch_sync(dispatch_get_main_queue(), ^ 
+		{
+			check(bAllowScreenshots);
+			[self replaceMetalTexture: texture fromImage: LastWebViewScreenshot];
+		});
+	}
 #endif
 }
 
@@ -1323,6 +1609,13 @@ private:
 	}
 #endif
 }
+
+#if WITH_MULTI_VIEW_SLATE_WINDOW_SUPPORT
+-(bool)isReadyToAddToNativeLayer;
+{
+	return bReadyToAddToNativeLayer;
+}
+#endif
 
 #if !PLATFORM_TVOS
 
@@ -1344,63 +1637,104 @@ private:
 
 - (void)webView:(WKWebView*)InWebView decidePolicyForNavigationAction : (WKNavigationAction*)InNavigationAction decisionHandler : (void(^)(WKNavigationActionPolicy))InDecisionHandler
 {
-	NSURLRequest *request = InNavigationAction.request;
-	FString UrlStr([[request URL] absoluteString]);
-
-	if (InNavigationAction.targetFrame == nil && !UrlStr.IsEmpty() && FPlatformProcess::CanLaunchURL(*UrlStr))
+	if(IWebBrowserModule::IsAvailable() && !bShuttingDown)
 	{
-		if (WebBrowserWidget->HandleOnBeforePopup(UrlStr, TEXT("_blank")))
+		NSURLRequest *request = InNavigationAction.request;
+		FString UrlStr([[request URL] absoluteString]);
+
+		if (InNavigationAction.targetFrame == nil && !UrlStr.IsEmpty() && FPlatformProcess::CanLaunchURL(*UrlStr))
 		{
-			// Launched the URL in external browser, don't open the link here too
-			InDecisionHandler(WKNavigationActionPolicyCancel);
-			return;
+			if (WebBrowserWidget->HandleOnBeforePopup(UrlStr, TEXT("_blank")))
+			{
+				// Launched the URL in external browser, don't open the link here too
+				InDecisionHandler(WKNavigationActionPolicyCancel);
+				return;
+			}
 		}
+		
+		WebBrowserWidget->HandleShouldOverrideUrlLoading(UrlStr);
+		InDecisionHandler(WKNavigationActionPolicyAllow);
 	}
-	
-	WebBrowserWidget->HandleShouldOverrideUrlLoading(UrlStr);
-	InDecisionHandler(WKNavigationActionPolicyAllow);
+	else
+	{
+		UE_LOGF(LogAppleWebBrowser, Warning, 
+			   "ApplePlatformWebBrowser received decidePolicyForNavigationAction callback during or after module shutdown, preventing navigation");
+		InDecisionHandler(WKNavigationActionPolicyCancel);
+	}
 }
 
 -(void)webView:(WKWebView *)InWebView didCommitNavigation : (WKNavigation *)InNavigation
 {
-	NSString* CurrentUrl = [self.WebView URL].absoluteString;
-	NSString* Title = [self.WebView title];
-	
-//	NSLog(@"didCommitNavigation: %@", CurrentUrl);
-	WebBrowserWidget->HandleReceivedTitle(Title);
-	WebBrowserWidget->HandlePageLoad(CurrentUrl, true);
+	if(IWebBrowserModule::IsAvailable() && !bShuttingDown)
+	{
+		NSString* CurrentUrl = [self.WebView URL].absoluteString;
+		NSString* Title = [self.WebView title];
+		
+	//	NSLog(@"didCommitNavigation: %@", CurrentUrl);
+		WebBrowserWidget->HandleReceivedTitle(Title);
+		WebBrowserWidget->HandlePageLoad(CurrentUrl, true);
+	}
+	else
+	{
+		UE_LOGF(LogAppleWebBrowser, Warning, 
+			   "ApplePlatformWebBrowser received didCommitNavigation callback during or after module shutdown, ignoring");
+	}
 }
 
 -(void)webView:(WKWebView *)InWebView didFinishNavigation : (WKNavigation *)InNavigation
 {
-	NSString* CurrentUrl = [self.WebView URL].absoluteString;
-	NSString* Title = [self.WebView title];
-	// NSLog(@"didFinishNavigation: %@", CurrentUrl);
-	WebBrowserWidget->HandleReceivedTitle(Title);
-	WebBrowserWidget->HandlePageLoad(CurrentUrl, false);
+	if(IWebBrowserModule::IsAvailable() && !bShuttingDown)
+	{
+		NSString* CurrentUrl = [self.WebView URL].absoluteString;
+		NSString* Title = [self.WebView title];
+		// NSLog(@"didFinishNavigation: %@", CurrentUrl);
+		WebBrowserWidget->HandleReceivedTitle(Title);
+		WebBrowserWidget->HandlePageLoad(CurrentUrl, false);
+	}
+	else
+	{
+		UE_LOGF(LogAppleWebBrowser, Warning, 
+			   "ApplePlatformWebBrowser received didFinishNavigation callback during or after module shutdown, ignoring");
+	}
 }
 -(void)webView:(WKWebView *)InWebView didFailNavigation : (WKNavigation *)InNavigation withError : (NSError*)InError
 {
-	if (InError.domain == NSURLErrorDomain && InError.code == NSURLErrorCancelled)
+	if(IWebBrowserModule::IsAvailable() && !bShuttingDown)
 	{
-		//ignore this one, interrupted load
-		return;
+		if (InError.domain == NSURLErrorDomain && InError.code == NSURLErrorCancelled)
+		{
+			//ignore this one, interrupted load
+			return;
+		}
+		NSString* CurrentUrl = [InError.userInfo objectForKey : @"NSErrorFailingURLStringKey"];
+	//	NSLog(@"didFailNavigation: %@, error %@", CurrentUrl, InError);
+		WebBrowserWidget->HandleReceivedError(InError.code, CurrentUrl);
 	}
-	NSString* CurrentUrl = [InError.userInfo objectForKey : @"NSErrorFailingURLStringKey"];
-//	NSLog(@"didFailNavigation: %@, error %@", CurrentUrl, InError);
-	WebBrowserWidget->HandleReceivedError(InError.code, CurrentUrl);
+	else
+	{
+		UE_LOGF(LogAppleWebBrowser, Warning, 
+			   "ApplePlatformWebBrowser received didFailNavigation callback during or after module shutdown, ignoring");
+	}
 }
 -(void)webView:(WKWebView *)InWebView didFailProvisionalNavigation : (WKNavigation *)InNavigation withError : (NSError*)InError
 {
-	NSString* CurrentUrl = [InError.userInfo objectForKey : @"NSErrorFailingURLStringKey"];
-	// NSLog(@"didFailProvisionalNavigation: %@, error %@", CurrentUrl, InError);
-	WebBrowserWidget->HandleReceivedError(InError.code, CurrentUrl);
+	if(IWebBrowserModule::IsAvailable() && !bShuttingDown)
+	{
+		NSString* CurrentUrl = [InError.userInfo objectForKey : @"NSErrorFailingURLStringKey"];
+		// NSLog(@"didFailProvisionalNavigation: %@, error %@", CurrentUrl, InError);
+		WebBrowserWidget->HandleReceivedError(InError.code, CurrentUrl);
+	}
+	else
+	{
+		UE_LOGF(LogAppleWebBrowser, Warning, 
+			   "ApplePlatformWebBrowser received didFailProvisionalNavigation callback during or after module shutdown, ignoring");
+	}
 }
 #endif
 @end
 
 namespace {
-	static const FString JSGetSourceCommand = TEXT("GetSource");
+	static const FString JSGetSourceCommand = "GetSource";
 	static const FString JSMessageGetSourceScript =
 		TEXT("	window.webkit.messageHandlers.") + FMobileJSScripting::JSMessageHandler + TEXT(".postMessage('")+ JSGetSourceCommand +
 		TEXT("/' + encodeURIComponent(document.documentElement.innerHTML));");
@@ -1461,10 +1795,6 @@ TSharedRef<SViewport> FWebBrowserWindow::CreateWidget()
 	Scripting->SetWindow(SharedThis(this));
 
 	return BrowserWidgetRef;
-}
-
-void FWebBrowserWindow::OnActiveTabChanged(TSharedPtr<SDockTab> ActiveTab, TSharedPtr<SDockTab> PreviouslyActiveTab)
-{
 }
 
 void FWebBrowserWindow::SetViewportSize(FIntPoint ViewportSize, FIntPoint ViewportPos)
@@ -1767,15 +2097,6 @@ void FWebBrowserWindow::SetParentWindow(TSharedPtr<SWindow> Window)
 	ParentWindow = Window;
 }
 
-void FWebBrowserWindow::SetParentDockTab(TSharedPtr<SDockTab> DockTab)
-{
-}
-
-TWeakPtr<SDockTab> FWebBrowserWindow::GetParentDockTab()
-{
-	return ParentDockTab;
-}
-
 void FWebBrowserWindow::ShowFloatingCloseButton(bool bShow, bool bDraggable)
 {
 	if (BrowserWidget)
@@ -1824,6 +2145,8 @@ void FWebBrowserWindow::CheckTickActivity()
 	}
 
 	bTickedLastFrame = false;
+	
+	BrowserWidget->ScreenshotFinished();
 }
 
 void FWebBrowserWindow::SetTickLastFrame()
@@ -1842,5 +2165,27 @@ void FWebBrowserWindow::FloatingCloseButtonPressed()
 	{
 		OnFloatingCloseButtonPressed().Execute();
 	}
+}
+
+void FWebBrowserWindow::OnDragEnter(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent)
+{
+	// Not supported on this platform
+}
+
+FReply FWebBrowserWindow::OnDragOver(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent)
+{
+	// Not supported on this platform
+	return FReply::Unhandled();
+}
+
+void FWebBrowserWindow::OnDragLeave(const FDragDropEvent& DragDropEvent)
+{
+	// Not supported on this platform
+}
+
+FReply FWebBrowserWindow::OnDrop(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent)
+{
+	// Not supported on this platform
+	return FReply::Unhandled();
 }
 #endif

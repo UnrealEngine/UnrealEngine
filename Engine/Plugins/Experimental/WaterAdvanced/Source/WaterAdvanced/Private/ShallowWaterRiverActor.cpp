@@ -61,8 +61,11 @@ UShallowWaterRiverComponent::UShallowWaterRiverComponent(const FObjectInitialize
 	ResolutionMaxAxis = 512;
 	SourceSize = 1000;
 	
-	// initialize landscape array with all landscapes
-	if (GetWorld())
+	// Initialize landscape array with all landscapes.
+	// Guard with IsInGameThread() because TActorIterator asserts game-thread access,
+	// and this constructor can run on the async loading thread. During async loading
+	// the serialized BottomContourLandscapeActors will be restored from disk anyway.
+	if (IsInGameThread() && GetWorld())
 	{
 		for (TActorIterator<ALandscape> It(GetWorld(), ALandscape::StaticClass()); It; ++It)
 		{
@@ -88,12 +91,12 @@ TObjectPtr<UTextureRenderTarget2D> UShallowWaterRiverComponent::GetSharedFFTOcea
 		}
 		else
 		{
-			UE_LOG(LogShallowWater, Warning, TEXT("No valid FFT ocean patch subsystem."));	
+			UE_LOGF(LogShallowWater, Warning, "No valid FFT ocean patch subsystem.");	
 		}
 	}
 	else
 	{
-		UE_LOG(LogShallowWater, Warning, TEXT("No valid World."));
+		UE_LOGF(LogShallowWater, Warning, "No valid World.");
 	}
 
 	return nullptr;
@@ -110,7 +113,8 @@ FBoxSphereBounds UShallowWaterRiverComponent::InitializeCaptureDI(const FName& D
 				FMath::Max(WorldGridSize.X, WorldGridSize.Y),
 				true,
 				false,
-				RawActorPtrArray);
+				RawActorPtrArray,
+				SceneCaptureLODDistanceFactor);
 
 	// accumulate bounding box for river water bodies
 	FBoxSphereBounds::Builder BottomContourCombinedWorldBoundsBuilder;
@@ -126,7 +130,7 @@ FBoxSphereBounds UShallowWaterRiverComponent::InitializeCaptureDI(const FName& D
 		}
 		else
 		{
-			UE_LOG(LogShallowWater, Verbose, TEXT("UShallowWaterRiverComponent::Rebuild() - skipping null bottom contour boundary actor found"));
+			UE_LOGF(LogShallowWater, Verbose, "UShallowWaterRiverComponent::Rebuild() - skipping null bottom contour boundary actor found");
 			continue;
 		}
 	}
@@ -140,29 +144,53 @@ void UShallowWaterRiverComponent::ConvertToVirtualTextures()
 
 	bUseVirtualTextures = true;
 
-	if (BakedWaterSurfaceTexture != NULL && !BakedWaterSurfaceTexture->VirtualTextureStreaming)
+	if (BakedWaterSurfaceTexture != NULL && !BakedWaterSurfaceTexture->VirtualTextureStreaming && bUseVirtualTextures)
 	{	
 		SimRes = FVector2D(BakedWaterSurfaceTexture->Source.GetSizeX(), BakedWaterSurfaceTexture->Source.GetSizeY());
 		RiverSimSystem->SetVariableVec2(FName("SimRes"), SimRes);
 
 		InitializeVirtualTexture(BakedWaterSurfaceTexture);
-		UE_LOG(LogShallowWater, Warning, TEXT("Baked water surface texture was not virtual- converting.  Recommended resave."));
+		UE_LOGF(LogShallowWater, Warning, "Baked water surface texture was not virtual- converting.  Recommended resave.");
+
+		HasChanged = true;
+	}
+	else if (BakedWaterSurfaceTexture != NULL && BakedWaterSurfaceTexture->VirtualTextureStreaming && 
+		BakedWaterSurfaceTexture->PowerOfTwoMode != ETexturePowerOfTwoSetting::StretchToPowerOfTwo && bUseVirtualTextures)
+	{
+		InitializeVirtualTexture(BakedWaterSurfaceTexture);
+		UE_LOGF(LogShallowWater, Warning, "Baked water surface texture wrong power of two mode - converting.  Recommended resave.");
 
 		HasChanged = true;
 	}
 	
-	if (BakedWaterSurfaceNormalTexture != NULL && !BakedWaterSurfaceNormalTexture->VirtualTextureStreaming)
+	if (BakedWaterSurfaceNormalTexture != NULL && !BakedWaterSurfaceNormalTexture->VirtualTextureStreaming && bUseVirtualTextures)
 	{
 		InitializeVirtualTexture(BakedWaterSurfaceNormalTexture);
-		UE_LOG(LogShallowWater, Warning, TEXT("Baked water surface normal texture was not virtual- converting.  Recommended resave."));
+		UE_LOGF(LogShallowWater, Warning, "Baked water surface normal texture was not virtual- converting.  Recommended resave.");
+
+		HasChanged = true;
+	}
+	else if (BakedWaterSurfaceNormalTexture != NULL && BakedWaterSurfaceNormalTexture->VirtualTextureStreaming && 
+		BakedWaterSurfaceNormalTexture->PowerOfTwoMode != ETexturePowerOfTwoSetting::StretchToPowerOfTwo && bUseVirtualTextures)
+	{
+		InitializeVirtualTexture(BakedWaterSurfaceNormalTexture);
+		UE_LOGF(LogShallowWater, Warning, "Baked water surface normal texture wrong power of two mode - converting.  Recommended resave.");
 
 		HasChanged = true;
 	}
 
-	if (BakedFoamTexture != NULL && !BakedFoamTexture->VirtualTextureStreaming)
+	if (BakedFoamTexture != NULL && !BakedFoamTexture->VirtualTextureStreaming && bUseVirtualTextures)
 	{
 		InitializeVirtualTexture(BakedFoamTexture);
-		UE_LOG(LogShallowWater, Warning, TEXT("Baked foam texture was not virtual- converting.  Recommended resave."));
+		UE_LOGF(LogShallowWater, Warning, "Baked foam texture was not virtual- converting.  Recommended resave.");
+
+		HasChanged = true;
+	}
+	else if (BakedFoamTexture != NULL && BakedFoamTexture->VirtualTextureStreaming && 
+		BakedFoamTexture->PowerOfTwoMode != ETexturePowerOfTwoSetting::StretchToPowerOfTwo && bUseVirtualTextures)
+	{
+		InitializeVirtualTexture(BakedFoamTexture);
+		UE_LOGF(LogShallowWater, Warning, "Baked water surface foam texture wrong power of two mode - converting.  Recommended resave.");
 
 		HasChanged = true;
 	}
@@ -177,6 +205,7 @@ void UShallowWaterRiverComponent::ConvertToVirtualTextures()
 void UShallowWaterRiverComponent::PostLoad()
 {
 	Super::PostLoad();	
+
 
 	// ensure all baked textures are virtual for backwards compatibility
 	ConvertToVirtualTextures();
@@ -201,6 +230,19 @@ void UShallowWaterRiverComponent::PostLoad()
 
 void UShallowWaterRiverComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
 {
+	// nothing to do on a server
+	if (!FApp::CanEverRender() || IsRunningDedicatedServer())
+	{
+		return;
+	}
+	else if (UWorld* World = GetWorld()) // PIE server
+	{
+		if (World->IsNetMode(NM_DedicatedServer))
+		{
+			return;
+		}
+	}
+
 #if WITH_EDITOR
 	// lots of tick ordering issues, so we try to initialize on the first tick too
 	if (!bTickInitialize && (RiverSimSystem == nullptr || (RenderState == EShallowWaterRenderState::LiveSim && !bIsInitialized)))
@@ -216,13 +258,13 @@ void UShallowWaterRiverComponent::TickComponent(float DeltaTime, ELevelTick Tick
 		}
 		else
 		{
-			UE_LOG(LogShallowWater, Warning, TEXT("UShallowWaterRiverComponent::TickComponent() - null Niagara sim when trying to activate. Please reset."));
+			UE_LOGF(LogShallowWater, Warning, "UShallowWaterRiverComponent::TickComponent() - null Niagara sim when trying to activate. Please reset.");
 		}
 	}
 	else
 	{
 		// System is in a bad state
-		// UE_LOG(LogShallowWater, Warning, TEXT("UShallowWaterRiverComponent::TickComponent() - null Niagara sim when trying to activate. Please reset."));
+		// UE_LOGF(LogShallowWater, Warning, "UShallowWaterRiverComponent::TickComponent() - null Niagara sim when trying to activate. Please reset.");
 	}
 #endif
 
@@ -297,6 +339,11 @@ void UShallowWaterRiverComponent::Rebuild()
 		NiagaraRiverSimulation = LoadObject<UNiagaraSystem>(nullptr, TEXT("/WaterAdvanced/Niagara/Systems/Grid2D_SW_River.Grid2D_SW_River"));
 	}
 
+	if (OceanPatchSystem == nullptr)
+	{
+		OceanPatchSystem = LoadObject<UNiagaraSystem>(nullptr, TEXT("/WaterAdvanced/Niagara/Systems/Grid2D_OceanPatch.Grid2D_OceanPatch"));
+	}
+
 	if (RiverSimSystem != nullptr)
 	{
 		RiverSimSystem->SetActive(false);
@@ -306,25 +353,25 @@ void UShallowWaterRiverComponent::Rebuild()
 	
 	if (ResolutionMaxAxis <= 0)
 	{
-		UE_LOG(LogShallowWater, Warning, TEXT("UShallowWaterRiverComponent::Rebuild() - resolution must be greater than 0"));
+		UE_LOGF(LogShallowWater, Warning, "UShallowWaterRiverComponent::Rebuild() - resolution must be greater than 0");
 		return;
 	}
 
 	if (NumSteps <= 0)
 	{
-		UE_LOG(LogShallowWater, Warning, TEXT("UShallowWaterRiverComponent::Rebuild() - num steps must be greater than 0"));
+		UE_LOGF(LogShallowWater, Warning, "UShallowWaterRiverComponent::Rebuild() - num steps must be greater than 0");
 		return;
 	}
 
 	if (SimSpeed <= 1e-8)
 	{
-		UE_LOG(LogShallowWater, Warning, TEXT("UShallowWaterRiverComponent::Rebuild() - speed must be greater than zero"));
+		UE_LOGF(LogShallowWater, Warning, "UShallowWaterRiverComponent::Rebuild() - speed must be greater than zero");
 		return;
 	}
 
 	if (NiagaraRiverSimulation == nullptr)
 	{
-		UE_LOG(LogShallowWater, Warning, TEXT("UShallowWaterRiverComponent::Rebuild() - null Niagara system asset"));
+		UE_LOGF(LogShallowWater, Warning, "UShallowWaterRiverComponent::Rebuild() - null Niagara system asset");
 		return;
 	}
 
@@ -341,20 +388,20 @@ void UShallowWaterRiverComponent::Rebuild()
 			}
 			else 
 			{
-				UE_LOG(LogShallowWater, Verbose, TEXT("UShallowWaterRiverComponent::Rebuild() - skipping null water body actor found"));
+				UE_LOGF(LogShallowWater, Verbose, "UShallowWaterRiverComponent::Rebuild() - skipping null water body actor found");
 				continue;
 			}
 		}
 	}
 	else	
 	{
-		UE_LOG(LogShallowWater, Verbose, TEXT("UShallowWaterRiverComponent::Rebuild() - No source water bodies specified"));
+		UE_LOGF(LogShallowWater, Verbose, "UShallowWaterRiverComponent::Rebuild() - No source water bodies specified");
 		return;
 	}
 	
 	if (AllWaterBodies.Num() == 0)
 	{
-		UE_LOG(LogShallowWater, Verbose, TEXT("UShallowWaterRiverComponent::Rebuild() - No valid source water bodies specified"));
+		UE_LOGF(LogShallowWater, Verbose, "UShallowWaterRiverComponent::Rebuild() - No valid source water bodies specified");
 		return;
 	}
 
@@ -368,7 +415,7 @@ void UShallowWaterRiverComponent::Rebuild()
 		}
 		else
 		{
-			UE_LOG(LogShallowWater, Warning, TEXT("UShallowWaterRiverComponent::Rebuild() - skipping null sink water body actor found"));
+			UE_LOGF(LogShallowWater, Warning, "UShallowWaterRiverComponent::Rebuild() - skipping null sink water body actor found");
 			continue;
 		}
 	}
@@ -380,7 +427,7 @@ void UShallowWaterRiverComponent::Rebuild()
 
 	if (!HasValidSinks)
 	{
-		UE_LOG(LogShallowWater, Warning, TEXT("UShallowWaterRiverComponent::Rebuild() - no valid sinks, using the first source as a sink"));
+		UE_LOGF(LogShallowWater, Warning, "UShallowWaterRiverComponent::Rebuild() - no valid sinks, using the first source as a sink");
 		SinkRiverWaterBodies.Add(*AllWaterBodies.CreateConstIterator());
 	}
 
@@ -403,12 +450,19 @@ void UShallowWaterRiverComponent::Rebuild()
 
 	if (CombinedBounds.BoxExtent.Length() < SMALL_NUMBER)
 	{
-		UE_LOG(LogShallowWater, Warning, TEXT("UShallowWaterRiverComponent::Rebuild() - river bodies have zero bounds"));
+		UE_LOGF(LogShallowWater, Warning, "UShallowWaterRiverComponent::Rebuild() - river bodies have zero bounds");
 		return;
 	}
 	
 	SystemPos = CombinedBounds.Origin - FVector(0, 0, CombinedBounds.BoxExtent.Z);
+	WorldGridSize = 2.0f * FVector2D(CombinedBounds.BoxExtent.X, CombinedBounds.BoxExtent.Y);
 	
+	if (WorldGridSize.X < SMALL_NUMBER || WorldGridSize.Y < SMALL_NUMBER)
+	{
+		UE_LOGF(LogShallowWater, Warning, "UShallowWaterRiverComponent::Rebuild() - Simulation grid has (0,0) size.");
+		return;
+	}
+
 	RiverSimSystem = NewObject<UNiagaraComponent>(this, NAME_None, RF_Public);
 	RiverSimSystem->bUseAttachParentBound = false;
 	RiverSimSystem->SetWorldLocation(SystemPos);
@@ -436,7 +490,7 @@ void UShallowWaterRiverComponent::Rebuild()
 				// only accept Landscapes and LandscapeStreamingProxies
 				if (!Cast<ALandscape>(CurrLandscapeActor.Get()) && !Cast<ALandscapeStreamingProxy>(CurrLandscapeActor.Get()))
 				{
-					UE_LOG(LogShallowWater, Warning, TEXT("UShallowWaterRiverComponent::Rebuild() - Landscape bottom contour actors can only be ALandscape actors or ALandscapeStreamingProxy actors"));
+					UE_LOGF(LogShallowWater, Warning, "UShallowWaterRiverComponent::Rebuild() - Landscape bottom contour actors can only be ALandscape actors or ALandscapeStreamingProxy actors");
 					continue;
 				}
 
@@ -479,14 +533,14 @@ void UShallowWaterRiverComponent::Rebuild()
 	}
 	else
 	{
-		UE_LOG(LogShallowWater, Warning, TEXT("UShallowWaterRiverComponent::Rebuild() - World not initialized"));
+		UE_LOGF(LogShallowWater, Warning, "UShallowWaterRiverComponent::Rebuild() - World not initialized");
 		return;
 	}
 	
 
 	if (RiverSimSystem == nullptr)
 	{
-		UE_LOG(LogShallowWater, Warning, TEXT("UShallowWaterRiverComponent::Rebuild() - Cannot spawn river system"));
+		UE_LOGF(LogShallowWater, Warning, "UShallowWaterRiverComponent::Rebuild() - Cannot spawn river system");
 		return;
 	}
 
@@ -523,23 +577,29 @@ void UShallowWaterRiverComponent::Rebuild()
 
 	RiverSimSystem->Activate();
 	
-	WorldGridSize = 2.0f * FVector2D(CombinedBounds.BoxExtent.X, CombinedBounds.BoxExtent.Y);
-
-	if (WorldGridSize.Length() < 1e-8)
-	{
-		UE_LOG(LogShallowWater, Warning, TEXT("UShallowWaterRiverComponent::Bake() - Simulation grid has (0,0) size."));
-		return;
-	}
-
 	RiverSimSystem->SetVariableVec2(FName("WorldGridSize"), WorldGridSize);
 	RiverSimSystem->SetVariableInt(FName("ResolutionMaxAxis"), ResolutionMaxAxis);
 
 	// #todo(dmp): would be better to initialize the user var inside of niagara rather than recomputing res here
-	SimRes = FVector2D(ResolutionMaxAxis, ResolutionMaxAxis * WorldGridSize.Y / WorldGridSize.X);
+	double CellSize = FMath::Max(WorldGridSize.X, WorldGridSize.Y) / ResolutionMaxAxis;
+
+	SimRes = FVector2D(ResolutionMaxAxis, FMath::FloorToInt(ResolutionMaxAxis * WorldGridSize.Y / WorldGridSize.X));
+	
 	if (WorldGridSize.Y > WorldGridSize.X)
 	{
-		SimRes = FVector2D(ResolutionMaxAxis * WorldGridSize.X / WorldGridSize.Y, ResolutionMaxAxis);
+		SimRes = FVector2D(FMath::FloorToInt(ResolutionMaxAxis * WorldGridSize.X / WorldGridSize.Y), ResolutionMaxAxis);
 	}
+
+	if (WorldGridSize.X > WorldGridSize.Y && FMath::Abs(CellSize * SimRes.Y - WorldGridSize.Y) > SMALL_NUMBER)
+	{
+		SimRes.Y++;
+	}
+
+	if (WorldGridSize.X < WorldGridSize.Y && FMath::Abs(CellSize * SimRes.X - WorldGridSize.X) > SMALL_NUMBER)
+	{
+		SimRes.X++;
+	}
+
 	RiverSimSystem->SetVariableVec2(FName("SimRes"), SimRes);
 
 	// pad out source's box height a so it intersects the sim plane.  This value doesn't matter much so we hardcode it
@@ -558,7 +618,7 @@ void UShallowWaterRiverComponent::Rebuild()
 		FVector CurrSourceDir;
 		if (!QueryWaterAtSplinePoint(CurrWaterBody, 0, CurrSourcePos, CurrSourceDir, CurrSourceWidth, CurrSourceDepth))
 		{
-			UE_LOG(LogShallowWater, Warning, TEXT("UShallowWaterRiverComponent::Rebuild() - water source query failed"));
+			UE_LOGF(LogShallowWater, Warning, "UShallowWaterRiverComponent::Rebuild() - water source query failed");
 			continue;
 		}		
 		
@@ -610,7 +670,7 @@ void UShallowWaterRiverComponent::Rebuild()
 		FVector SinkDir(1, 0, 0);
 		if (!QueryWaterAtSplinePoint(CurrWaterBody, -1, SinkPos, SinkDir, SinkWidth, SinkDepth))
 		{
-			UE_LOG(LogShallowWater, Warning, TEXT("UShallowWaterRiverComponent::Rebuild() - water sink query failed"));
+			UE_LOGF(LogShallowWater, Warning, "UShallowWaterRiverComponent::Rebuild() - water sink query failed");
 			continue;
 		}
 
@@ -686,7 +746,7 @@ void UShallowWaterRiverComponent::Rebuild()
 
 	if (OceanPatchNormalRT == nullptr)
 	{
-		UE_LOG(LogShallowWater, Warning, TEXT("UShallowWaterRiverComponent::Rebuild() - ocean patch normal RT is not initialized"));
+		UE_LOGF(LogShallowWater, Warning, "UShallowWaterRiverComponent::Rebuild() - ocean patch normal RT is not initialized");
 		return;
 	}
 
@@ -796,13 +856,13 @@ void UShallowWaterRiverComponent::Bake()
 
 	if (!RiverSimSystem || !BakedWaterSurfaceRT || !BakedFoamRT || !BakedWaterSurfaceNormalRT)
 	{
-		UE_LOG(LogShallowWater, Warning, TEXT("UShallowWaterRiverComponent::Bake() - No simulation to bake"));
+		UE_LOGF(LogShallowWater, Warning, "UShallowWaterRiverComponent::Bake() - No simulation to bake");
 		return;
 	}
 
 	if (RenderState != EShallowWaterRenderState::LiveSim)
 	{
-		UE_LOG(LogShallowWater, Warning, TEXT("UShallowWaterRiverComponent::Bake() - Must be in live sim mode to bake"));
+		UE_LOGF(LogShallowWater, Warning, "UShallowWaterRiverComponent::Bake() - Must be in live sim mode to bake");
 		return;
 	}
 
@@ -812,7 +872,7 @@ void UShallowWaterRiverComponent::Bake()
 		{
 			if (CurrWaterBody == nullptr)
 			{			
-				UE_LOG(LogShallowWater, Warning, TEXT("UShallowWaterRiverComponent::Rebuild() - Cannot bake with a null water body.  Please make sure all water bodies are loaded and that all entires on the actor are valid"));
+				UE_LOGF(LogShallowWater, Warning, "UShallowWaterRiverComponent::Bake() - Cannot bake with a null water body.  Please make sure all water bodies are loaded and that all entries on the actor are valid");
 				return;
 			}
 		}
@@ -831,7 +891,7 @@ void UShallowWaterRiverComponent::Bake()
 	}		
 
 	BakedWaterSurfaceTexture = BakedWaterSurfaceRT->ConstructTexture2D(this, "BakedRiverTexture", TextureObjectFlags);
-
+	
 	if (bUseVirtualTextures)
 	{
 		InitializeVirtualTexture(BakedWaterSurfaceTexture);
@@ -842,27 +902,6 @@ void UShallowWaterRiverComponent::Bake()
 	// Readback to get the river texture values as an array
 	TArray<FFloat16Color> TmpShallowWaterSimArrayValues;
 	BakedWaterSurfaceRT->GameThread_GetRenderTargetResource()->ReadFloat16Pixels(TmpShallowWaterSimArrayValues);
-
-	TArray<FVector4> ShallowWaterSimArrayValues;
-	ShallowWaterSimArrayValues.Empty();
-	ShallowWaterSimArrayValues.AddZeroed(TmpShallowWaterSimArrayValues.Num());
-
-	// cast all values to floats
-	int Index = 0;
-	for (FFloat16Color Val : TmpShallowWaterSimArrayValues)
-	{
-		const float WaterHeight = Val.R;
-		const float WaterDepth = Val.G;
-		const FVector2D WaterVelocity(Val.B, Val.A);
-
-		FVector4 FloatVal;
-		FloatVal.X = WaterHeight;
-		FloatVal.Y = WaterDepth;
-		FloatVal.Z = WaterVelocity.X;
-		FloatVal.W = WaterVelocity.Y;
-
-		ShallowWaterSimArrayValues[Index++] = FloatVal;
-	}	
 
 	// bake foam and other data to texture
 	BakedFoamTexture = BakedFoamRT->ConstructTexture2D(this, "BakedFoamTexture", TextureObjectFlags);
@@ -889,162 +928,206 @@ void UShallowWaterRiverComponent::Bake()
 	{ 
 		for (TSoftObjectPtr<AWaterBody > CurrWaterBody : BakedSim->WaterBodies)
 		{
-			TObjectPtr<UWaterBodyComponent> CurrWaterBodyComponent = CurrWaterBody->GetWaterBodyComponent();
-
-			if (CurrWaterBodyComponent != nullptr)
+			if (CurrWaterBody != nullptr)
 			{
-				CurrWaterBodyComponent->SetBakedShallowWaterSimulation(nullptr);
-				CurrWaterBodyComponent->PostEditChange();
+				TObjectPtr<UWaterBodyComponent> CurrWaterBodyComponent = CurrWaterBody->GetWaterBodyComponent();
+
+				if (CurrWaterBodyComponent != nullptr)
+				{
+					CurrWaterBodyComponent->SetBakedShallowWaterSimulation(nullptr);
+					CurrWaterBodyComponent->PostEditChange();
+				}
 			}
 		}
 	}
 
 	BakedSim = NewObject<UBakedShallowWaterSimulationComponent>(this, NAME_None, RF_Public);
-	BakedSim->SimulationData = FShallowWaterSimulationGrid(ShallowWaterSimArrayValues, BakedWaterSurfaceTexture, FIntVector2(BakedWaterSurfaceRT->SizeX, BakedWaterSurfaceRT->SizeY), SystemPos, WorldGridSize);
-	BakedSim->WaterBodies = AllWaterBodies;	
-		
-	// compute the maximum water height for each convex in each water body simulated by this river
-	// we use this to modify the collision geometry so it fully encompasses the baked water sim
-	TMap<FKConvexElem*, float> ConvexToMaxHeight;
-	for (int32 y = 0; y < BakedWaterSurfaceRT->SizeY; ++y) {
-	for (int32 x = 0; x < BakedWaterSurfaceRT->SizeX; ++x) {
-		FVector WorldPos = BakedSim->SimulationData.IndexToWorld(FIntVector2(x, y));
+	
+	TObjectPtr<UShallowWaterSimulationDataSparse> BakedSimulationData = NewObject<UShallowWaterSimulationDataSparse>(BakedSim, NAME_None, RF_Public);	
+	BakedSim->BakedSimulationData = BakedSimulationData;
 
-		FVector Vel;
-		float Height, Depth;
-		BakedSim->SimulationData.QueryShallowWaterSimulationAtIndex(FIntVector2(x, y), Vel, Height, Depth);
-		WorldPos.Z = Height;
-				
-		if (Depth > 1e-5)
-		{
-			for (TSoftObjectPtr<AWaterBody > CurrWaterBody : AllWaterBodies)
-			{						
-				TObjectPtr<UWaterBodyComponent> CurrWaterBodyComponent = CurrWaterBody->GetWaterBodyComponent();
+	BakedSimulationData->Build(TmpShallowWaterSimArrayValues, FIntVector2(BakedWaterSurfaceRT->SizeX, BakedWaterSurfaceRT->SizeY));
+	
+	if (BakedSimulationData->GetTotalNumCells() > 0)
+	{
+		UE_LOGF(LogShallowWater, Log, "Baked Shallow Water Simulation: Sparseness: %f", ((float) BakedSimulationData->GetNumAllocatedCells()) / BakedSimulationData->GetTotalNumCells());
+	}
+	UE_LOGF(LogShallowWater, Log, "Baked Shallow Water Simulation: CPU Memory Usage: %d", BakedSimulationData->GetMemoryInBytes());
 
-				TArray<UPrimitiveComponent*> CollisionComponents = CurrWaterBodyComponent->GetCollisionComponents();
-				for (UPrimitiveComponent* CurrCollisionComponent : CollisionComponents)
+	BakedSimulationData->Position = SystemPos;
+	BakedSimulationData->Size = WorldGridSize;
+	BakedSimulationData->BakedTexture = BakedWaterSurfaceTexture;
+
+	BakedSim->WaterBodies = AllWaterBodies;
+
+	// Compute the maximum water height for each convex in each water body simulated by this river.
+	// We use this to modify the collision geometry so it fully encompasses the baked water sim.
+
+	// Gather all convex elements once to avoid redundant lookups per cell
+	struct FConvexInfo
+	{
+		FKConvexElem* Convex;
+		FTransform Transform;
+		FBox AABBox;
+		USplineMeshComponent* SplineComponent; // Needed for PostEditChange after vertex modification
+	};
+	TArray<FConvexInfo> AllConvexes;
+
+	for (TSoftObjectPtr<AWaterBody> CurrWaterBody : AllWaterBodies)
+	{
+		if (TObjectPtr<UWaterBodyComponent> CurrWaterBodyComponent = CurrWaterBody->GetWaterBodyComponent())
+		{		
+			TArray<UPrimitiveComponent*> CollisionComponents = CurrWaterBodyComponent->GetCollisionComponents();
+
+			for (UPrimitiveComponent* CurrCollisionComponent : CollisionComponents)
+			{
+				if (USplineMeshComponent* CurrSplineComponent = Cast<USplineMeshComponent>(CurrCollisionComponent))
 				{
-					USplineMeshComponent* CurrSplineComponent = StaticCast<USplineMeshComponent*>(CurrCollisionComponent);
-					TObjectPtr<UBodySetup> CurrBodySetup = CurrSplineComponent->BodySetup;
-
-					const FTransform CurrMeshTransform = CurrCollisionComponent->GetComponentTransform();
-
-					// make sure the collision convex hull vertices are clamped to the min/max water height
-					for (FKConvexElem& ConvexElem : CurrBodySetup->AggGeom.ConvexElems)
-					{					
-						const TArray<FVector>& VertexData = ConvexElem.VertexData;		
-
-						// see if the current point is inside the convex projected to the xy plane
-						const FBox CurrBox = ConvexElem.CalcAABB(CurrMeshTransform, FVector(1, 1, 1));										
-
-						if (CurrBox.IsInsideXY(FBox(WorldPos, WorldPos)))
-						{						
-							float* TmpMaxHeight = ConvexToMaxHeight.Find(&ConvexElem);
-							if (TmpMaxHeight == nullptr)
-							{							
-								ConvexToMaxHeight.Emplace(&ConvexElem, WorldPos.Z);
-							}
-							else
-							{
-								*TmpMaxHeight = FMath::Max(*TmpMaxHeight, WorldPos.Z);
-							}
+					if (TObjectPtr<UBodySetup> CurrBodySetup = CurrSplineComponent->BodySetup)
+					{
+						const FTransform CurrMeshTransform = CurrCollisionComponent->GetComponentTransform();
+						for (FKConvexElem& ConvexElem : CurrBodySetup->AggGeom.ConvexElems)
+						{
+							const FBox CurrBox = ConvexElem.CalcAABB(CurrMeshTransform, FVector(1, 1, 1));
+							AllConvexes.Add({ &ConvexElem, CurrMeshTransform, CurrBox, CurrSplineComponent });
 						}
 					}
 				}
 			}
 		}
-	}}
+	}
 
-	// set the sim texture on each water body that is in the simulated river.  
-	for (TSoftObjectPtr<AWaterBody > CurrWaterBody : AllWaterBodies)
+	// Iterate over allocated blocks only (sparse storage is always used - see line 929)
+	
+	// Map each convex to the maximum water height found within its bounds
+	TMap<FKConvexElem*, float> ConvexToMaxHeight;
+
+	for (const auto& BlockPair : BakedSimulationData->GridIndexToBlockIndex)
 	{
-		TObjectPtr<UWaterBodyComponent> CurrWaterBodyComponent = CurrWaterBody->GetWaterBodyComponent();
-				
-		CurrWaterBodyComponent->SetBakedShallowWaterSimulation(BakedSim);
+		const FIntVector2 BlockIndex = BlockPair.Key;
 
-		// grow bounds in z to include the tallest height
-		TArray<UPrimitiveComponent*> CollisionComponents = CurrWaterBodyComponent->GetCollisionComponents();
+		// Compute cell range for this block
+		const int32 StartX = BlockIndex.X * UShallowWaterSimulationDataSparse::BlockSize;
+		const int32 StartY = BlockIndex.Y * UShallowWaterSimulationDataSparse::BlockSize;
+		const int32 EndX = FMath::Min(StartX + UShallowWaterSimulationDataSparse::BlockSize, BakedWaterSurfaceRT->SizeX);
+		const int32 EndY = FMath::Min(StartY + UShallowWaterSimulationDataSparse::BlockSize, BakedWaterSurfaceRT->SizeY);
 
-		// Make sure that the collision objects includes the maximum height of the baked water sim otherwise
-		// we will miss collisions.
-		for (UPrimitiveComponent* CurrCollisionComponent : CollisionComponents)
-		{
-			USplineMeshComponent* CurrSplineComponent = StaticCast<USplineMeshComponent*>(CurrCollisionComponent);
-			
-			TObjectPtr<UBodySetup> CurrBodySetup = CurrSplineComponent->BodySetup;
+		// Process only cells within this allocated block
+		for (int32 y = StartY; y < EndY; ++y) {
+		for (int32 x = StartX; x < EndX; ++x) {
+			FVector WorldPos = BakedSimulationData->IndexToWorld(FIntVector2(x, y));
 
-			FTransform CurrMeshTransform = CurrCollisionComponent->GetComponentTransform();
+			FVector Vel;
+			float Height, Depth;
+			BakedSimulationData->QueryShallowWaterSimulationAtIndex(FIntVector2(x, y), Vel, Height, Depth);
+			WorldPos.Z = Height;
 
-			// make sure the collision convex hull vertices are clamped to the min/max water height
-			for (FKConvexElem& ConvexElem : CurrBodySetup->AggGeom.ConvexElems)
+			// Depth check still needed since sparse blocks can have some zero-depth cells
+			if (Depth > 1e-5)
 			{
-				TArray<FVector>& VertexData = ConvexElem.VertexData;
-
-				if (const float* WorldMaxZForConvex = ConvexToMaxHeight.Find(&ConvexElem))
+				// Test against pre-gathered convex elements
+				for (const FConvexInfo& ConvexInfo : AllConvexes)
 				{
-					// for each vertex in the convex hull, set the Z to the maximum baked water sim Z height for the convex
-					int32 Idx = 0;
-					for (FVector& Vertex : VertexData)
+					// See if the current point is inside the convex projected to the xy plane
+					if (ConvexInfo.AABBox.IsInsideXY(FBox(WorldPos, WorldPos)))
 					{
-						// only top vertices are 4,5,6,7
-						if (Idx >= 4)
+						float* TmpMaxHeight = ConvexToMaxHeight.Find(ConvexInfo.Convex);
+						if (TmpMaxHeight == nullptr)
 						{
-							FVector VWorld = CurrMeshTransform.TransformPosition(Vertex);
-
-							VWorld.Z = FMath::Max(VWorld.Z, *WorldMaxZForConvex);
-
-							const FVector VLocal = CurrMeshTransform.InverseTransformPosition(VWorld);
-							Vertex.X = VLocal.X;
-							Vertex.Y = VLocal.Y;
-							Vertex.Z = VLocal.Z;
+							ConvexToMaxHeight.Emplace(ConvexInfo.Convex, WorldPos.Z);
 						}
-
-
-						#if ENABLE_DRAW_DEBUG
-						if (bShallowWaterRiverDebugVisualize)
-						{		
-							FVector VWorld = CurrMeshTransform.TransformPosition(Vertex);
-
-							switch (Idx)
-							{
-								case 0:
-								DrawDebugSphere(GetWorld() , VWorld, 10., 2, FColor::Red, true);		
-								break;
-								case 1:
-								DrawDebugSphere(GetWorld() , VWorld, 10., 3, FColor::Green, true);		
-								break;
-								case 2:
-								DrawDebugSphere(GetWorld() , VWorld, 10., 4, FColor::Blue, true);		
-								break;
-								case 3:
-								DrawDebugSphere(GetWorld() , VWorld, 10., 5, FColor::Black, true);		
-								break;
-								case 4:
-								DrawDebugSphere(GetWorld() , VWorld, 10., 6, FColor::White, true);	//	
-								break;
-								case 5:
-								DrawDebugSphere(GetWorld() , VWorld, 10., 7, FColor::Magenta, true); //		
-								break;
-								case 6:
-								DrawDebugSphere(GetWorld() , VWorld, 10., 8, FColor::Orange, true);	//	
-								break;
-								case 7:
-								DrawDebugSphere(GetWorld() , VWorld, 10., 9, FColor::Purple, true);	//	
-								break;								
-							}
-							
+						else
+						{
+							*TmpMaxHeight = FMath::Max(*TmpMaxHeight, WorldPos.Z);
 						}
-						#endif
-												
-						Idx++;
 					}
 				}
-			}			
+			}
+		}}
+	}
 
-			CurrSplineComponent->PostEditChange();
+	// Apply the maximum water heights to convex collision geometry
+	// Use AllConvexes list to avoid redundant component traversal
+	TSet<USplineMeshComponent*> ModifiedSplineComponents;
+	for (const FConvexInfo& ConvexInfo : AllConvexes)
+	{
+		if (const float* WorldMaxZForConvex = ConvexToMaxHeight.Find(ConvexInfo.Convex))
+		{
+			TArray<FVector>& VertexData = ConvexInfo.Convex->VertexData;
+
+			// For each vertex in the convex hull, set the Z to the maximum baked water sim Z height
+			int32 Idx = 0;
+			for (FVector& Vertex : VertexData)
+			{
+				// Only top vertices are 4,5,6,7
+				if (Idx >= 4)
+				{
+					FVector VWorld = ConvexInfo.Transform.TransformPosition(Vertex);
+					VWorld.Z = FMath::Max(VWorld.Z, *WorldMaxZForConvex);
+
+					const FVector VLocal = ConvexInfo.Transform.InverseTransformPosition(VWorld);
+					Vertex.X = VLocal.X;
+					Vertex.Y = VLocal.Y;
+					Vertex.Z = VLocal.Z;
+				}
+
+				#if ENABLE_DRAW_DEBUG
+				if (bShallowWaterRiverDebugVisualize)
+				{
+					FVector VWorld = ConvexInfo.Transform.TransformPosition(Vertex);
+
+					switch (Idx)
+					{
+						case 0:
+						DrawDebugSphere(GetWorld(), VWorld, 10., 2, FColor::Red, true);
+						break;
+						case 1:
+						DrawDebugSphere(GetWorld(), VWorld, 10., 3, FColor::Green, true);
+						break;
+						case 2:
+						DrawDebugSphere(GetWorld(), VWorld, 10., 4, FColor::Blue, true);
+						break;
+						case 3:
+						DrawDebugSphere(GetWorld(), VWorld, 10., 5, FColor::Black, true);
+						break;
+						case 4:
+						DrawDebugSphere(GetWorld(), VWorld, 10., 6, FColor::White, true);
+						break;
+						case 5:
+						DrawDebugSphere(GetWorld(), VWorld, 10., 7, FColor::Magenta, true);
+						break;
+						case 6:
+						DrawDebugSphere(GetWorld(), VWorld, 10., 8, FColor::Orange, true);
+						break;
+						case 7:
+						DrawDebugSphere(GetWorld(), VWorld, 10., 9, FColor::Purple, true);
+						break;
+					}
+				}
+				#endif
+
+				Idx++;
+			}
+
+			// Track modified components for PostEditChange
+			ModifiedSplineComponents.Add(ConvexInfo.SplineComponent);
 		}
+	}
 
-		CurrWaterBodyComponent->PostEditChange();
+	// Notify modified spline components
+	for (USplineMeshComponent* SplineComponent : ModifiedSplineComponents)
+	{
+		SplineComponent->PostEditChange();
+	}
+
+	// Set the sim texture on each water body that is in the simulated river
+	for (TSoftObjectPtr<AWaterBody> CurrWaterBody : AllWaterBodies)
+	{
+		if (TObjectPtr<UWaterBodyComponent> CurrWaterBodyComponent = CurrWaterBody->GetWaterBodyComponent())		
+		{
+			CurrWaterBodyComponent->SetBakedShallowWaterSimulation(BakedSim);
+			CurrWaterBodyComponent->PostEditChange();
+		}
 	}
 }
 
@@ -1052,11 +1135,11 @@ void UShallowWaterRiverComponent::InitializeVirtualTexture(TObjectPtr<UTexture2D
 {	
 	InTexture->Modify();
 	InTexture->MipGenSettings = TextureMipGenSettings::TMGS_SimpleAverage;
-	InTexture->PowerOfTwoMode = ETexturePowerOfTwoSetting::PadToPowerOfTwo;
+	InTexture->PowerOfTwoMode = ETexturePowerOfTwoSetting::StretchToPowerOfTwo;
 	InTexture->VirtualTextureStreaming = true;
 
 	InTexture->UpdateResource();	
-	InTexture->WaitForStreaming(true, true);	
+	InTexture->WaitForStreaming(UStreamableRenderAsset::ETickStreamingFlags::SendCompletionEvents);
 	InTexture->BlockOnAnyAsyncBuild();
 	InTexture->PostEditChange();
 }
@@ -1094,19 +1177,19 @@ bool UShallowWaterRiverComponent::QueryWaterAtSplinePoint(TSoftObjectPtr<AWaterB
 			}
 			else
 			{
-				UE_LOG(LogShallowWater, Warning, TEXT("UShallowWaterRiverComponent::QueryWaterAtSplinePoint() - Water spline metadata is null"));
+				UE_LOGF(LogShallowWater, Warning, "UShallowWaterRiverComponent::QueryWaterAtSplinePoint() - Water spline metadata is null");
 				return false;
 			}
 		}
 		else
 		{
-			UE_LOG(LogShallowWater, Warning, TEXT("UShallowWaterRiverComponent::QueryWaterAtSplinePoint() - Water spline component is null"));
+			UE_LOGF(LogShallowWater, Warning, "UShallowWaterRiverComponent::QueryWaterAtSplinePoint() - Water spline component is null");
 			return false;
 		}
 	}
 	else
 	{
-		UE_LOG(LogShallowWater, Warning, TEXT("UShallowWaterRiverComponent::QueryWaterAtSplinePoint() - Water actor is null"));
+		UE_LOGF(LogShallowWater, Warning, "UShallowWaterRiverComponent::QueryWaterAtSplinePoint() - Water actor is null");
 		return false;
 	}
 
@@ -1117,7 +1200,7 @@ void UShallowWaterRiverComponent::OnWaterInfoTextureArrayCreated(const UTextureR
 {	
 	if (InWaterInfoTexture == nullptr)
 	{
-		UE_LOG(LogShallowWater, Warning, TEXT("UShallowWaterRiverComponent::OnWaterInfoTextureCreated was called with NULL WaterInfoTexture"));
+		UE_LOGF(LogShallowWater, Warning, "UShallowWaterRiverComponent::OnWaterInfoTextureCreated was called with NULL WaterInfoTexture");
 		return;
 	}
 	
@@ -1127,7 +1210,7 @@ void UShallowWaterRiverComponent::OnWaterInfoTextureArrayCreated(const UTextureR
 		UTexture* WITTextureArray = Cast<UTexture>(const_cast<UTextureRenderTarget2DArray*>(WaterInfoTexture.Get()));
 		if (WITTextureArray == nullptr)
 		{
-			UE_LOG(LogShallowWater, Warning, TEXT("UShallowWaterRiverComponent::OnWaterInfoTextureCreated was called with Water Info Texture that isn't valid"));
+			UE_LOGF(LogShallowWater, Warning, "UShallowWaterRiverComponent::OnWaterInfoTextureCreated was called with Water Info Texture that isn't valid");
 			return;
 		}
 
@@ -1135,7 +1218,7 @@ void UShallowWaterRiverComponent::OnWaterInfoTextureArrayCreated(const UTextureR
 	}
 	else
 	{
-		UE_LOG(LogShallowWater, Warning, TEXT("UShallowWaterRiverComponent::OnWaterInfoTextureCreated was called with NULL ShallowWaterNiagaraSimulation"));
+		UE_LOGF(LogShallowWater, Warning, "UShallowWaterRiverComponent::OnWaterInfoTextureCreated was called with NULL ShallowWaterNiagaraSimulation");
 		return;
 	}
 }
@@ -1165,7 +1248,7 @@ void UShallowWaterRiverComponent::UpdateRenderState()
 
 	if (OceanPatchNormalRT == nullptr)
 	{
-		UE_LOG(LogShallowWater, Warning, TEXT("UShallowWaterRiverComponent::Rebuild() - ocean patch normal RT is not initialized"));
+		UE_LOGF(LogShallowWater, Warning, "UShallowWaterRiverComponent::Rebuild() - ocean patch normal RT is not initialized");
 		return;
 	}
 	
@@ -1176,6 +1259,11 @@ void UShallowWaterRiverComponent::UpdateRenderState()
 		BakedSimMaterial = LoadObject<UMaterialInstance>(nullptr, TEXT("/WaterAdvanced/Niagara/Materials/SW_Water_Material_River.SW_Water_Material_River"));
 	}
 	
+	if (BakedSimUnderWaterMaterial == nullptr)
+	{
+		BakedSimUnderWaterMaterial = LoadObject<UMaterialInstance>(nullptr, TEXT("/WaterAdvanced/Materials/M_UnderWater_PostProcess_Volume_SW.M_UnderWater_PostProcess_Volume_SW"));
+	}
+
 	if (BakedSimRiverToLakeTransitionMaterial == nullptr)
 	{
 		BakedSimRiverToLakeTransitionMaterial = LoadObject<UMaterialInstance>(nullptr, TEXT("/WaterAdvanced/Niagara/Materials/SW_Water_Material_River_To_Lake_Transition.SW_Water_Material_River_To_Lake_Transition"));
@@ -1201,6 +1289,11 @@ void UShallowWaterRiverComponent::UpdateRenderState()
 		SplineRiverToOceanTransitionMaterial = LoadObject<UMaterialInstance>(nullptr, TEXT("/WaterAdvanced/Niagara/Materials/SW_Water_Material_River_To_Ocean_Transition_Spline.SW_Water_Material_River_To_Ocean_Transition_Spline"));
 	}
 
+	if (SplineRiverUnderWaterMaterial == nullptr)
+	{
+		SplineRiverUnderWaterMaterial = LoadObject<UMaterialInstance>(nullptr, TEXT("/WaterAdvanced/Materials/M_UnderWater_PostProcess_Volume_Spline.M_UnderWater_PostProcess_Volume_Spline"));
+	}
+
 	bool bReadBakedSim = RenderState == EShallowWaterRenderState::BakedSim || RenderState == EShallowWaterRenderState::WaterComponentWithBakedSim || RenderState == EShallowWaterRenderState::WaterComponent;
 	bool RenderWaterBody = RenderState == EShallowWaterRenderState::WaterComponent || RenderState == EShallowWaterRenderState::WaterComponentWithBakedSim;
 	bool RenderSecondary = 
@@ -1224,14 +1317,14 @@ void UShallowWaterRiverComponent::UpdateRenderState()
 	if ((RenderState == EShallowWaterRenderState::BakedSim || RenderState == EShallowWaterRenderState::WaterComponentWithBakedSim) && 
 		(BakedWaterSurfaceTexture == nullptr || BakedWaterSurfaceTexture->GetSizeX() == 0 || BakedWaterSurfaceTexture->GetSizeY() == 0))
 	{
-		UE_LOG(LogShallowWater, Warning, TEXT("UShallowWaterRiverComponent::UpdateRenderState() - No baked sim to render"));		
+		UE_LOGF(LogShallowWater, Warning, "UShallowWaterRiverComponent::UpdateRenderState() - No baked sim to render");		
 	}
 
 	for (TSoftObjectPtr<AWaterBody > CurrWaterBody : AllWaterBodies)
 	{
 		if (!CurrWaterBody)
 		{
-			UE_LOG(LogShallowWater, Warning, TEXT("UShallowWaterRiverComponent::UpdateRenderState() - Water Body Actor is null- skipping setting render state"));
+			UE_LOGF(LogShallowWater, Warning, "UShallowWaterRiverComponent::UpdateRenderState() - Water Body Actor is null- skipping setting render state");
 			continue;
 		}
 
@@ -1246,6 +1339,10 @@ void UShallowWaterRiverComponent::UpdateRenderState()
 				CurrWaterBodyComponent->SetWaterMaterial(BakedSimMaterial);
 				UMaterialInstanceDynamic* WaterMID = CurrWaterBodyComponent->GetWaterMaterialInstance();			
 				SetWaterMIDParameters(WaterMID);
+
+				CurrWaterBodyComponent->SetUnderwaterPostProcessMaterial(BakedSimUnderWaterMaterial);
+				UMaterialInstanceDynamic* UnderWaterMID = CurrWaterBodyComponent->GetUnderwaterPostProcessMaterialInstance();
+				SetWaterMIDParameters(UnderWaterMID);
 
 				CurrWaterBodyComponent->SetLakeTransitionMaterial(BakedSimRiverToLakeTransitionMaterial);
 				UMaterialInstanceDynamic* WaterLakeTransitionMID = CurrWaterBodyComponent->GetRiverToLakeTransitionMaterialInstance();
@@ -1267,7 +1364,7 @@ void UShallowWaterRiverComponent::UpdateRenderState()
 				}
 				else
 				{
-					UE_LOG(LogShallowWater, Warning, TEXT("UShallowWaterRiverComponent::UpdateRenderState() - Water Component Water Info MID is null"));
+					UE_LOGF(LogShallowWater, Warning, "UShallowWaterRiverComponent::UpdateRenderState() - Water Component Water Info MID is null");
 					return;
 				}
 			}
@@ -1276,6 +1373,7 @@ void UShallowWaterRiverComponent::UpdateRenderState()
 				CurrWaterBodyComponent->SetWaterMaterial(SplineRiverMaterial);
 				CurrWaterBodyComponent->SetLakeTransitionMaterial(SplineRiverToLakeTransitionMaterial);
 				CurrWaterBodyComponent->SetOceanTransitionMaterial(SplineRiverToOceanTransitionMaterial);
+				CurrWaterBodyComponent->SetUnderwaterPostProcessMaterial(SplineRiverUnderWaterMaterial);
 			}
 
 			CurrWaterBodyComponent->SetUseBakedSimulationForQueriesAndPhysics(
@@ -1343,7 +1441,7 @@ void UShallowWaterRiverComponent::SetWaterMIDParameters(UMaterialInstanceDynamic
 	}
 	else
 	{
-		UE_LOG(LogShallowWater, Warning, TEXT("UShallowWaterRiverComponent::UpdateRenderState() - Water Component MID is null"));
+		UE_LOGF(LogShallowWater, Warning, "UShallowWaterRiverComponent::UpdateRenderState() - Water Component MID is null");
 		return;
 	}
 }

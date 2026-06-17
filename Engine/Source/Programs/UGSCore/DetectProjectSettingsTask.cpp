@@ -37,13 +37,7 @@ TSharedRef<FModalTaskResult> FDetectProjectSettingsTask::Run(FEvent* AbortEvent)
 
 TSharedRef<FModalTaskResult> FDetectProjectSettingsTask::RunInternal(FEvent* AbortEvent)
 {
-	// Get the P4PORT setting in this folder, so we can respect the contents of any P4CONFIG file
 	FString PrevDirectory = FPlatformProcess::GetCurrentWorkingDirectory();
-
-//	Directory.SetCurrentDirectory(Path.GetDirectoryName(NewSelectedFileName));
-//
-	FString ServerAndPort;
-	Perforce->GetSetting(TEXT("P4PORT"), ServerAndPort, AbortEvent, Log.Get());
 
 	// Get the Perforce server info
 	TSharedPtr<FPerforceInfoRecord> PerforceInfo;
@@ -60,11 +54,6 @@ TSharedRef<FModalTaskResult> FDetectProjectSettingsTask::RunInternal(FEvent* Abo
 		return FModalTaskResult::Failure(LOCTEXT("MissingHostNameInP4Info", "Missing host name in call to p4 info"));
 	}
 	ServerTimeZone = PerforceInfo->ServerTimeZone;
-
-	if (ServerAndPort.IsEmpty())
-	{
-		ServerAndPort = PerforceInfo->ServerAddress;
-	}
 
 	// Find all the clients on this machine
 	Log->Logf(TEXT("Enumerating clients on local machine..."));
@@ -90,10 +79,10 @@ TSharedRef<FModalTaskResult> FDetectProjectSettingsTask::RunInternal(FEvent* Abo
 					continue;
 				}
 
-				TSharedRef<FPerforceConnection> CandidateClient = MakeShared<FPerforceConnection>(*PerforceInfo->UserName, *Client.Name, *ServerAndPort);
+				TSharedRef<FPerforceConnection> CandidateClient = Perforce->OpenClient(Client.Name);
 
-				bool bFileExists;
-				if(!CandidateClient->FileExists(NewSelectedFileName, bFileExists, AbortEvent, Log.Get()) || !bFileExists)
+				TSharedPtr<FPerforceWhereRecord> WhereRecord;
+				if (!CandidateClient->Where(NewSelectedFileName, WhereRecord, AbortEvent, Log.Get()))
 				{
 					Log->Logf(TEXT("Rejecting %s due to file not existing in workspace"), *Client.Name);
 					continue;

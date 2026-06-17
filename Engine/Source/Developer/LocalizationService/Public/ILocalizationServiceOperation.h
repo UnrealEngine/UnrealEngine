@@ -10,7 +10,7 @@ public:
 	/**
 	 * Virtual destructor
 	 */
-	virtual ~ILocalizationServiceOperation() {}
+	virtual ~ILocalizationServiceOperation() = default;
 
 	/** Get the name of this operation, used as a unique identifier */
 	virtual FName GetName() const = 0;

@@ -64,7 +64,7 @@ bool FOSCMessage::SetAddress(const FOSCAddress& InAddress)
 
 	if (!InAddress.IsValidPath())
 	{
-		UE_LOG(LogOSC, Warning, TEXT("Attempting to set invalid OSCAddress '%s'. OSC address must begin with '/'"), *InAddress.GetFullPath());
+		UE_LOGF(LogOSC, Warning, "Attempting to set invalid OSCAddress '%ls'. OSC address must begin with '/'", *InAddress.GetFullPath());
 		return false;
 	}
 

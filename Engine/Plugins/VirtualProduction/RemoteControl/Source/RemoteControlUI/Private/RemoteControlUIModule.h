@@ -132,10 +132,6 @@ private:
 	};
 
 private:
-	//~ Asset tool actions
-	void RegisterAssetTools();
-	void UnregisterAssetTools();
-
 	//~ Remote Control Commands
 	void BindRemoteControlCommands();
 	void UnbindRemoteControlCommands();
@@ -151,6 +147,9 @@ private:
 	//~ Common Events
 	void RegisterEvents();
 	void UnregisterEvents();
+
+	/** Retrieves the saved details view. If invalid, optionally resolve by finding a new details panel to store in DetailsPanelWeak and return that */
+	TSharedPtr<IDetailsView> GetDetailsView(bool bInResolveIfInvalid=true, TConstArrayView<FName> InDetailsTabIdentifierOverrides = {}) const;
 
 	/** Extend context row menu */
 	void ExtendPropertyRowContextMenu() const;
@@ -274,9 +273,6 @@ private:
 	TSharedPtr<FPropertyPath> ResolveProperty(const TSharedRef<FRemoteControlProperty>& InProperty, TArray<UObject*>& InOutBoundObjects);
 
 private:
-	/** The custom actions added to the actor context menu. */
-	TSharedPtr<class FRemoteControlPresetActions> RemoteControlPresetActions;
-
 	/** Holds the context menu extender. */
 	FLevelEditorModule::FLevelViewportMenuExtender_SelectedActors LevelViewportContextMenuRemoteControlExtender;
 
@@ -289,8 +285,8 @@ private:
 	/** Holds a weak ptr to the owner tree node of the active details panel. */
 	TWeakPtr<IDetailTreeNode> WeakDetailsTreeNode;
 
-	/** Holds a shared ptr to the global details panel. */
-	TSharedPtr<IDetailsView> SharedDetailsPanel;
+	/** Holds a weak ptr to the global details panel. */
+	mutable TWeakPtr<IDetailsView> DetailsPanelWeak;
 
 	/** Delegate called to gather extensions added externally to the panel. */
 	FOnGenerateExtensions ExtensionsGenerator;

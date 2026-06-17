@@ -231,9 +231,9 @@ void USkeletalMeshComponent::PerformBlendPhysicsBones(
 				// tracking down TTP 280421. Remove this if this doesn't happen. 
 				if ( !ensure(Bodies.IsValidIndex(BodyIndex)) )
 				{
-					UE_LOG(LogPhysics, Warning, TEXT("%s(Mesh %s, PhysicsAsset %s)"), 
+					UE_LOGF(LogPhysics, Warning, "%ls(Mesh %ls, PhysicsAsset %ls)", 
 						*GetName(), *GetNameSafe(GetSkeletalMeshAsset()), *GetNameSafe(PhysicsAsset));
-					UE_LOG(LogPhysics, Warning, TEXT(" - # of BodySetup (%d), # of Bodies (%d), Invalid BodyIndex(%d)"), 
+					UE_LOGF(LogPhysics, Warning, " - # of BodySetup (%d), # of Bodies (%d), Invalid BodyIndex(%d)", 
 						PhysicsAsset->SkeletalBodySetups.Num(), Bodies.Num(), BodyIndex);
 					continue;
 				}
@@ -617,7 +617,7 @@ void USkeletalMeshComponent::UpdateKinematicBonesToAnim(const TArray<FTransform>
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 	if( !MeshScale3D.IsUniform() )
 	{
-		UE_LOG(LogPhysics, Log, TEXT("USkeletalMeshComponent::UpdateKinematicBonesToAnim : Non-uniform scale factor (%s) can cause physics to mismatch for %s  SkelMesh: %s"), *MeshScale3D.ToString(), *GetFullName(), GetSkeletalMeshAsset() ? *GetSkeletalMeshAsset()->GetFullName() : TEXT("NULL"));
+		UE_LOGF(LogPhysics, Log, "USkeletalMeshComponent::UpdateKinematicBonesToAnim : Non-uniform scale factor (%ls) can cause physics to mismatch for %ls  SkelMesh: %ls", *MeshScale3D.ToString(), *GetFullName(), GetSkeletalMeshAsset() ? *GetSkeletalMeshAsset()->GetFullName() : TEXT("NULL"));
 	}
 #endif
 
@@ -659,23 +659,23 @@ void USkeletalMeshComponent::UpdateKinematicBonesToAnim(const TArray<FTransform>
 						// If we could not find it - warn.
 						if(BoneIndex == INDEX_NONE || BoneIndex >= NumComponentSpaceTransforms)
 						{
-							FName BodyName = TEXT("UNKNOWN");
+							FName BodyName = "UNKNOWN";
 							if (PhysicsAsset->SkeletalBodySetups.IsValidIndex(i))
 							{
 								BodyName = PhysicsAsset->SkeletalBodySetups[i]->BoneName;
 							}
-							UE_LOG(LogPhysics, Log, TEXT("UpdateRBBones: WARNING: Failed to find bone '%s' need by PhysicsAsset '%s' in SkeletalMesh '%s'."), *BodyName.ToString(), *PhysicsAsset->GetName(), *GetSkeletalMeshAsset()->GetName());
+							UE_LOGF(LogPhysics, Log, "UpdateRBBones: WARNING: Failed to find bone '%ls' need by PhysicsAsset '%ls' in SkeletalMesh '%ls'.", *BodyName.ToString(), *PhysicsAsset->GetName(), *GetSkeletalMeshAsset()->GetName());
 						}
 						else
 						{
 							if (BoneIndex >= InSpaceBases.Num())
 							{
-								FName BodyName = TEXT("UNKNOWN");
+								FName BodyName = "UNKNOWN";
 								if (PhysicsAsset->SkeletalBodySetups.IsValidIndex(i))
 								{
 									BodyName = PhysicsAsset->SkeletalBodySetups[i]->BoneName;
 								}
-								UE_LOG(LogPhysics, Warning, TEXT("BoneIndex %d out of range of SpaceBases (Size %d) on PhysicsAsset '%s' in SkeletalMesh '%s' for bone '%s'"), BoneIndex, InSpaceBases.Num(), *PhysicsAsset->GetName(), *GetSkeletalMeshAsset()->GetName(), *BodyName.ToString());
+								UE_LOGF(LogPhysics, Warning, "BoneIndex %d out of range of SpaceBases (Size %d) on PhysicsAsset '%ls' in SkeletalMesh '%ls' for bone '%ls'", BoneIndex, InSpaceBases.Num(), *PhysicsAsset->GetName(), *GetSkeletalMeshAsset()->GetName(), *BodyName.ToString());
 								continue;
 							}
 
@@ -683,13 +683,13 @@ void USkeletalMeshComponent::UpdateKinematicBonesToAnim(const TArray<FTransform>
 							const FTransform BoneTransform = InSpaceBases[BoneIndex] * CurrentLocalToWorld;
 							if(!BoneTransform.IsValid())
 							{
-								FName BodyName = TEXT("UNKNOWN");
+								FName BodyName = "UNKNOWN";
 								if (PhysicsAsset->SkeletalBodySetups.IsValidIndex(i))
 								{
 									BodyName = PhysicsAsset->SkeletalBodySetups[i]->BoneName;
 								}
 
-								UE_LOG(LogPhysics, Warning, TEXT("UpdateKinematicBonesToAnim: Trying to set transform with bad data %s on PhysicsAsset '%s' in SkeletalMesh '%s' for bone '%s'"), *BoneTransform.ToHumanReadableString(), *PhysicsAsset->GetName(), *GetSkeletalMeshAsset()->GetName(), *BodyName.ToString());
+								UE_LOGF(LogPhysics, Warning, "UpdateKinematicBonesToAnim: Trying to set transform with bad data %ls on PhysicsAsset '%ls' in SkeletalMesh '%ls' for bone '%ls'", *BoneTransform.ToHumanReadableString(), *PhysicsAsset->GetName(), *GetSkeletalMeshAsset()->GetName(), *BodyName.ToString());
 								BoneTransform.DiagnosticCheck_IsValid();	//In special nan mode we want to actually ensure
 
 								continue;
@@ -735,7 +735,7 @@ void USkeletalMeshComponent::UpdateKinematicBonesToAnim(const TArray<FTransform>
 						{
 							//It's not clear whether this should be a warning. There are certainly cases where you interpolate the blend weight towards 0. The blend feature needs some work which will probably change this in the future.
 							//Making it Verbose for now
-							UE_LOG(LogPhysics, Verbose, TEXT("%s(Mesh %s, PhysicsAsset %s, Bone %s) is simulating, but no blending. "),
+							UE_LOGF(LogPhysics, Verbose, "%ls(Mesh %ls, PhysicsAsset %ls, Bone %ls) is simulating, but no blending. ",
 								*GetName(), *GetNameSafe(GetSkeletalMeshAsset()), *GetNameSafe(PhysicsAsset), *BodyInst->BodySetup.Get()->BoneName.ToString());
 						}
 					}
@@ -754,13 +754,13 @@ void USkeletalMeshComponent::UpdateKinematicBonesToAnim(const TArray<FTransform>
 				FSkinWeightVertexBuffer& SkinWeightBuffer = *GetSkinWeightBuffer(0);
 				TArray<FMatrix44f> RefToLocals;
 				TArray<FVector3f> NewPositions;
-				if (true)
+				#if 1
 				{
 					SCOPE_CYCLE_COUNTER(STAT_SkinPerPolyVertices);
 					CacheRefToLocalMatrices(RefToLocals);
 					ComputeSkinnedPositions(this, NewPositions, RefToLocals, LODData, SkinWeightBuffer);
 				}
-				else	//keep old way around for now - useful for comparing performance
+				#else	//keep old way around for now - useful for comparing performance
 				{
 					NewPositions.AddUninitialized(LODData.GetNumVertices());
 					{
@@ -771,6 +771,7 @@ void USkeletalMeshComponent::UpdateKinematicBonesToAnim(const TArray<FTransform>
 						}
 					}
 				}
+				#endif
 				BodyInstance.UpdateTriMeshVertices(UE::LWC::ConvertArrayType<FVector>(NewPositions));
 			}
 			

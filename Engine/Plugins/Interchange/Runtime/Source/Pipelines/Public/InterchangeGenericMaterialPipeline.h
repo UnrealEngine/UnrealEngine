@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "InterchangeCustomVersion.h"
 #include "InterchangePipelineBase.h"
 #include "InterchangeSourceData.h"
 #include "Nodes/InterchangeBaseNodeContainer.h"
@@ -53,8 +54,8 @@ enum class EInterchangeMaterialSearchLocation : uint8
 	UnderRoot,
 	/** Search for existing material in all assets folders. */
 	AllAssets,
-	/** Do not search for existing existing materials */
-	DoNotSearch,
+	/** Do not search for existing existing materials. Deprecated replaced with boolean bReuseExistingMaterials */
+	DoNotSearch  UE_DEPRECATED(5.8, "Moved as a boolean, bReuseExistingMaterials in UInterchangeGenericMaterialPipeline") UMETA(Hidden, Deprecated),
 };
 
 UCLASS(MinimalAPI, BlueprintType, editinlinenew)
@@ -65,52 +66,77 @@ class UInterchangeGenericMaterialPipeline : public UInterchangePipelineBase
 public:
 	UE_API UInterchangeGenericMaterialPipeline();
 
+	// Begin UObject interface
+	UE_API virtual void Serialize(FArchive& Ar) override;
+	// End UObject interface
+
 	static UE_API FString GetPipelineCategory(UClass* AssetClass);
 
 	/** The name of the pipeline that will be display in the import dialog. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Materials", meta = (StandAlonePipelineProperty = "True", PipelineInternalEditionData = "True"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Materials", Meta = (StandAlonePipelineProperty = "True", PipelineInternalEditionData = "True"))
 	FString PipelineDisplayName;
+
+	/** If enabled, and there is only one asset and one source, the imported asset will be given this name. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Materials", Meta = (StandAlonePipelineProperty = "True"))
+	FString AssetName;
 
 	/** If enabled, imports the material assets found in the sources. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Materials")
 	bool bImportMaterials = true;
 
-	/** Specify where we should search for existing materials when importing.*/
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Materials")
+	/**
+	 * When enabled, if the name of a material in the imported source matches a material
+	 * that already exists in the project, the imported assets will reuse that existing material.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Materials", Meta = (EditCondition = "bImportMaterials"))
+	bool bReuseExistingMaterials = true;
+
+	/** Determines where to look for matching materials.*/
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Materials", Meta = (EditCondition = "bImportMaterials && bReuseExistingMaterials"))
 	EInterchangeMaterialSearchLocation SearchLocation = EInterchangeMaterialSearchLocation::Local;
 
-	/** If set, and there is only one asset and one source, the imported asset will be given this name. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Materials", meta = (StandAlonePipelineProperty = "True"))
-	FString AssetName;
-
-	/** Determines what kind of material assets should be created for the imported materials. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Materials", Meta=(EditCondition="bImportMaterials"))
-	EInterchangeMaterialImportOption MaterialImport = EInterchangeMaterialImportOption::ImportAsMaterials;
-	
-	/** If set, reference materials along with respective material instances are created. */
+	/**
+	 * When enabled, a new material asset will be created for each material
+	 * in the imported source that has not been matched to an existing material.
+	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Materials", Meta = (EditCondition = "bImportMaterials"))
-	bool bIdentifyDuplicateMaterials = false;
+	bool bCreateNewMaterials = true;
 
-	/** If set, additional material instances are created for reference/parent materials. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Materials", Meta=(EditCondition="bIdentifyDuplicateMaterials"))
+	/** Determines which kind of material asset to create for all new materials. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Materials", Meta=(DisplayName="New Material Asset Type", EditCondition = "bImportMaterials && bCreateNewMaterials"))
+	EInterchangeMaterialImportOption MaterialImport = EInterchangeMaterialImportOption::ImportAsMaterials;
+
+	/** If enabled, material instances are created from a specified parent material. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Materials", Meta=(DisplayName = "Create MaterialInstance From Parent", EditCondition="bImportMaterials && bCreateNewMaterials && MaterialImport==EInterchangeMaterialImportOption::ImportAsMaterialInstances"))
 	bool bCreateMaterialInstanceForParent = false;
 
 	/** Optional material used as the parent when importing materials as instances. If no parent material is specified, one will be automatically selected during the import process. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Materials", Meta= (EditCondition="bImportMaterials && MaterialImport==EInterchangeMaterialImportOption::ImportAsMaterialInstances", AllowedClasses="/Script/Engine.MaterialInterface"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Materials", Meta= (EditCondition="bImportMaterials && bCreateNewMaterials && MaterialImport==EInterchangeMaterialImportOption::ImportAsMaterialInstances && bCreateMaterialInstanceForParent", AllowedClasses="/Script/Engine.MaterialInterface"))
 	FSoftObjectPath ParentMaterial;
+
+	/**
+	 * If enabled and duplicated materials are detected, for each set of duplicated materials,
+	 * a reference material along with respective material instances are created.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Materials", Meta = (EditCondition = "bImportMaterials"))
+	bool bIdentifyDuplicateMaterials = false;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Instanced, Category = "Textures")
 	TObjectPtr<UInterchangeGenericTexturePipeline> TexturePipeline;
 
-	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Instanced, Category = "Textures")
+	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Instanced, Category = "Volumes")
 	TObjectPtr<UInterchangeSparseVolumeTexturePipeline> SparseVolumeTexturePipeline;
 
-	/** If enabled, it will override the displacement center set by shader graph nodes, if any*/
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Materials", Meta = (InlineEditConditionToggle))
+	/**
+	 * If enabled, it will override the displacement center set by shader graph nodes, if any
+	 * Note: Some MaterialX Surface may have their preferred displacement center specified.
+	 *       In that case, enabling this option may affect the rendering result. 
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Materials", Meta = (DisplayName = "Override Displacement Center", EditCondition = "bImportMaterials"))
 	bool bOverrideDisplacement = false;
 
 	/** Set the value of the displacement center. If enabled it will also override any displacement center value set by shader graph nodes*/
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Materials", Meta = (EditCondition = "bOverrideDisplacement", ClampMin = "0", DisplayName = "Displacement Center"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Materials", Meta = (EditCondition = "bOverrideDisplacement && bImportMaterials", ClampMin = "0", DisplayName = "Displacement Center"))
 	float OverrideDisplacementCenter = 0.5f;
 
 	/** BEGIN UInterchangePipelineBase overrides */
@@ -230,6 +256,8 @@ private:
 	UE_API void HandleVectorNoiseNode(const UInterchangeShaderNode* ShaderNode, UInterchangeBaseMaterialFactoryNode* MaterialFactoryNode, UInterchangeMaterialExpressionFactoryNode* NoiseFactoryNode);
 	UE_API void HandleSwitchNode(const UInterchangeShaderNode* ShaderNode, UInterchangeBaseMaterialFactoryNode* MaterialFactoryNode, UInterchangeMaterialExpressionFactoryNode* SwitchFactoryNode);
 	UE_API void HandleSlabBSDFNode(const UInterchangeShaderNode* ShaderNode, UInterchangeBaseMaterialFactoryNode* MaterialFactoryNode, UInterchangeMaterialExpressionFactoryNode* SlabBSDFFactoryNode);
+    UE_API void HandleLuminanceNode(const UInterchangeShaderNode* ShaderNode, UInterchangeBaseMaterialFactoryNode* MaterialFactoryNode, UInterchangeMaterialExpressionFactoryNode* LuminanceFactoryNode);
+    UE_API void HandleTexturePropertyNode(const UInterchangeShaderNode* ShaderNode, UInterchangeBaseMaterialFactoryNode* MaterialFactoryNode, UInterchangeMaterialExpressionFactoryNode* TexturePropertyFactoryNode);
 	UE_API void HandleTrigonometryNode(const UInterchangeShaderNode* ShaderNode, UClass* StaticClass, UInterchangeBaseMaterialFactoryNode* MaterialFactoryNode, UInterchangeMaterialExpressionFactoryNode* TrigonometryFactoryNode);
 
 	UE_API void HandleScalarParameterNode(const UInterchangeShaderNode* ShaderNode, UInterchangeMaterialExpressionFactoryNode* ScalarParameterFactoryNode);
@@ -292,6 +320,18 @@ private:
 	using FParameterMaterialInputType = TTuple<FString, EMaterialInputType>;
 
 	const UInterchangeBaseNode * AttributeStorageNode = nullptr;
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	void UpdateSearchLocationProperty()
+	{
+		// Only process DoNotSearch case since bReuseExistingMaterials is set to true by default
+		if (SearchLocation == EInterchangeMaterialSearchLocation::DoNotSearch)
+		{
+			bReuseExistingMaterials = false;
+			SearchLocation = EInterchangeMaterialSearchLocation::Local;
+		}
+	}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 };
 
 #undef UE_API

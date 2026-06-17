@@ -51,6 +51,8 @@
 #include "USDIncludesStart.h"
 #include "opensubdiv/far/primvarRefiner.h"
 #include "opensubdiv/far/topologyRefiner.h"
+#include "pxr/imaging/geomUtil/capsuleMeshGenerator.h"
+#include "pxr/imaging/geomUtil/cylinderMeshGenerator.h"
 #include "pxr/imaging/pxOsd/meshTopology.h"
 #include "pxr/imaging/pxOsd/refinerFactory.h"
 #include "pxr/usd/sdf/layerUtils.h"
@@ -59,9 +61,11 @@
 #include "pxr/usd/usd/prim.h"
 #include "pxr/usd/usd/primRange.h"
 #include "pxr/usd/usdGeom/capsule.h"
+#include "pxr/usd/usdGeom/capsule_1.h"
 #include "pxr/usd/usdGeom/cone.h"
 #include "pxr/usd/usdGeom/cube.h"
 #include "pxr/usd/usdGeom/cylinder.h"
+#include "pxr/usd/usdGeom/cylinder_1.h"
 #include "pxr/usd/usdGeom/gprim.h"
 #include "pxr/usd/usdGeom/mesh.h"
 #include "pxr/usd/usdGeom/plane.h"
@@ -145,9 +149,82 @@ namespace UE::UsdGeomMeshConversion::Private
 {
 	static const FString DisplayColorID = TEXT("!DisplayColor");
 
-	// Dimensions used when generating Capsule meshes
-	static const float DefaultCapsuleMeshRadius = 0.25;
-	static const float DefaultCapsuleMeshHeight = 0.50;
+	// Like with the other primitive shapes we'll be making a single "default capsule" that we scale around with a transform
+	// to represent capsules of different radii and heights. This lets us animate these attributes on the LevelSequence using a static
+	// mesh, but could lead to distorted shapes for aggressive transforms. Because of that, we use these defaults that specify
+	// a very thin capsule with not many cap segments, as that visually minimizes the distortions we get under these transforms
+	static const double DefaultCapsuleMeshRadius = 0.125;
+	static const double DefaultCapsuleMeshHeight = 0.75;
+	static const double DefaultCapsuleNumRadialSegments = 10;
+	static const double DefaultCapsuleNumCapAxialSegments = 2;
+
+	static const double DefaultConeMeshRadius = 0.5;
+	static const double DefaultConeMeshHeight = 1.0;
+
+	static const double DefaultCubeMeshSize = 1.0;
+
+	static const double DefaultCylinderMeshRadius = 0.50;
+	static const double DefaultCylinderMeshHeight = 1.00;
+	static const double DefaultCylinderNumRadialSegments = 10;
+
+	static const double DefaultSphereMeshRadius = 0.5;
+
+	static const double DefaultPlaneMeshWidth = 1.0;
+	static const double DefaultPlaneMeshLength = 1.0;
+
+	void WarnIfAnimated(pxr::UsdAttribute Attr)
+	{
+		if (Attr.ValueMightBeTimeVarying())
+		{
+			USD_LOG_USERWARNING(FText::Format(
+				LOCTEXT("AnimatedAttributeWarning", "Animation of the '{0}' attribute for prim '{1}' is not supported!"),
+				FText::FromString(UsdToUnreal::ConvertString(Attr.GetName())),
+				FText::FromString(UsdToUnreal::ConvertPath(Attr.GetPrim().GetPrimPath()))
+			));
+		}
+	}
+
+	pxr::TfToken GetAxisWithValidation(pxr::UsdAttribute Attr)
+	{
+		WarnIfAnimated(Attr);
+
+		pxr::TfToken Axis = UsdUtils::GetUsdValue<pxr::TfToken>(Attr, pxr::UsdTimeCode::Default());
+		if (Axis != pxr::UsdGeomTokens->x && Axis != pxr::UsdGeomTokens->y && Axis != pxr::UsdGeomTokens->z)
+		{
+			USD_LOG_USERWARNING(FText::Format(
+				LOCTEXT(
+					"UnsupportedAxis",
+					"Attribute '{0}' has unsupported value '{1}'! Supported values are \"{2}\",\"{3}\" and \"{4}\""
+				),
+				FText::FromString(UsdToUnreal::ConvertPath(Attr.GetPath())),
+				FText::FromString(UsdToUnreal::ConvertToken(Axis)),
+				FText::FromString(UsdToUnreal::ConvertToken(pxr::UsdGeomTokens->x)),
+				FText::FromString(UsdToUnreal::ConvertToken(pxr::UsdGeomTokens->y)),
+				FText::FromString(UsdToUnreal::ConvertToken(pxr::UsdGeomTokens->z))
+			));
+		}
+		return Axis;
+	}
+
+	/**
+	 * Tries fetching the default opinion for the attribute if one is authored, otherwise fetches the EarliestTime opinion.
+	 *
+	 * This is useful because sometimes we want to explicitly fetch the default opinion to place it on the level / use it as a base
+	 * case (like for the primitives), but otherwise check the regular timeSample/spline opinions instead of using the schema fallback values.
+	 */
+	template<typename T>
+	T GetDefaultOrEarliest(const pxr::UsdAttribute& Attr)
+	{
+		pxr::UsdTimeCode TimeCodeToUse = pxr::UsdTimeCode::EarliestTime();
+
+		pxr::UsdResolveInfo Info = Attr.GetResolveInfo(pxr::UsdTimeCode::Default());
+		if (Info.GetSource() == pxr::UsdResolveInfoSourceDefault)
+		{
+			TimeCodeToUse = pxr::UsdTimeCode::Default();
+		}
+
+		return UsdUtils::GetUsdValue<T>(Attr, TimeCodeToUse);
+	};
 
 	int32 GetPrimValueIndex(const pxr::TfToken& InterpType, const int32 VertexIndex, const int32 VertexInstanceIndex, const int32 PolygonIndex)
 	{
@@ -248,9 +325,19 @@ namespace UE::UsdGeomMeshConversion::Private
 		}
 
 		const pxr::PxOsdMeshTopology* Topology = nullptr;
+		TOptional<pxr::PxOsdMeshTopology> CreatedTopology;
+
 		if (pxr::UsdGeomCapsule Capsule = pxr::UsdGeomCapsule{UsdPrim})
 		{
 			Topology = &pxr::UsdImagingGetCapsuleMeshTopology();
+		}
+		else if (pxr::UsdGeomCapsule_1 Capsule_1 = pxr::UsdGeomCapsule_1{UsdPrim})
+		{
+			CreatedTopology = pxr::GeomUtilCapsuleMeshGenerator::GenerateTopology(
+				DefaultCapsuleNumRadialSegments,
+				DefaultCapsuleNumCapAxialSegments
+			);
+			Topology = CreatedTopology.GetPtrOrNull();
 		}
 		else if (pxr::UsdGeomCone Cone = pxr::UsdGeomCone{UsdPrim})
 		{
@@ -263,6 +350,11 @@ namespace UE::UsdGeomMeshConversion::Private
 		else if (pxr::UsdGeomCylinder Cylinder = pxr::UsdGeomCylinder{UsdPrim})
 		{
 			Topology = &pxr::UsdImagingGetUnitCylinderMeshTopology();
+		}
+		else if (pxr::UsdGeomCylinder_1 Cylinder_1 = pxr::UsdGeomCylinder_1{UsdPrim})
+		{
+			CreatedTopology = pxr::GeomUtilCylinderMeshGenerator::GenerateTopology(DefaultCylinderNumRadialSegments);
+			Topology = CreatedTopology.GetPtrOrNull();
 		}
 		else if (pxr::UsdGeomSphere Sphere = pxr::UsdGeomSphere{UsdPrim})
 		{
@@ -278,6 +370,37 @@ namespace UE::UsdGeomMeshConversion::Private
 		}
 
 		return {};
+	}
+
+	pxr::VtArray<pxr::GfVec3f> GetTwoRadiiCapsuleMeshPoints(pxr::TfToken Axis, float RadiusBottom, float RadiusTop, float Height)
+	{
+		TOptional<pxr::GfMatrix4d> Transform;
+		if (Axis == pxr::UsdGeomTokens->x)
+		{
+			Transform = pxr::GfMatrix4d{0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0};
+		}
+		else if (Axis == pxr::UsdGeomTokens->y)
+		{
+			Transform = pxr::GfMatrix4d{0.0, 0.0, 1.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0};
+		}
+
+		const size_t NumPoints = pxr::GeomUtilCapsuleMeshGenerator::ComputeNumPoints(
+			DefaultCapsuleNumRadialSegments,
+			DefaultCapsuleNumCapAxialSegments
+		);
+		pxr::VtArray<pxr::GfVec3f> Points{NumPoints};
+
+		pxr::GeomUtilCapsuleMeshGenerator::GeneratePoints(
+			Points.begin(),
+			DefaultCapsuleNumRadialSegments,
+			DefaultCapsuleNumCapAxialSegments,
+			RadiusBottom,
+			RadiusTop,
+			Height,
+			Transform.GetPtrOrNull()
+		);
+
+		return Points;
 	}
 
 	pxr::VtArray<pxr::GfVec3f> GetUnitCylinderMeshPoints(pxr::TfToken Axis)
@@ -318,12 +441,37 @@ namespace UE::UsdGeomMeshConversion::Private
 			}();
 			return YCylinder;
 		}
-		else if (Axis == pxr::UsdGeomTokens->z)
+		else
 		{
 			return pxr::UsdImagingGetUnitCylinderMeshPoints();
 		}
+	}
 
-		return {};
+	pxr::VtArray<pxr::GfVec3f> GetTwoRadiiCylinderMeshPoints(pxr::TfToken Axis, float RadiusBottom, float RadiusTop, float Height)
+	{
+		TOptional<pxr::GfMatrix4d> Transform;
+		if (Axis == pxr::UsdGeomTokens->x)
+		{
+			Transform = pxr::GfMatrix4d{0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0};
+		}
+		else if (Axis == pxr::UsdGeomTokens->y)
+		{
+			Transform = pxr::GfMatrix4d{0.0, 0.0, 1.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0};
+		}
+
+		const size_t NumPoints = pxr::GeomUtilCylinderMeshGenerator::ComputeNumPoints(DefaultCylinderNumRadialSegments);
+		pxr::VtArray<pxr::GfVec3f> Points{NumPoints};
+
+		pxr::GeomUtilCylinderMeshGenerator::GeneratePoints(
+			Points.begin(),
+			DefaultCylinderNumRadialSegments,
+			RadiusBottom,
+			RadiusTop,
+			Height,
+			Transform.GetPtrOrNull()
+		);
+
+		return Points;
 	}
 
 	pxr::VtArray<pxr::GfVec3f> GetUnitConeMeshPoints(pxr::TfToken Axis)
@@ -364,12 +512,10 @@ namespace UE::UsdGeomMeshConversion::Private
 			}();
 			return YCylinder;
 		}
-		else if (Axis == pxr::UsdGeomTokens->z)
+		else
 		{
 			return pxr::UsdImagingGetUnitConeMeshPoints();
 		}
-
-		return {};
 	}
 
 	int32 GetLODIndexFromName(const std::string& Name)
@@ -919,12 +1065,6 @@ namespace UE::UsdGeomMeshConversion::Private
 		bool bIsInsideSkelRoot
 	)
 	{
-		// Ignore meshes from disabled purposes
-		if (!EnumHasAllFlags(Options.PurposesToLoad, IUsdPrim::GetPurpose(Prim)))
-		{
-			return true;
-		}
-
 		if (!bSkipVisibility)
 		{
 			// Ignore invisible child meshes.
@@ -980,25 +1120,41 @@ namespace UE::UsdGeomMeshConversion::Private
 		// the original AdditionalTransform in place. The alternative is to copy the entire options object...
 		TGuardValue<FTransform> Guard{Options.AdditionalTransform, ChildTransform};
 
+		// Ignore meshes from disabled purposes, but keep traversing regardless.
+		// This because a child purposes can differ from a parent purposes (i.e. we could want to skip a parent mesh, but get a child mesh)
+		const bool bPurposeIsVisible = EnumHasAllFlags(Options.PurposesToLoad, IUsdPrim::GetPurpose(Prim));
+
 		if (pxr::UsdGeomMesh Mesh = pxr::UsdGeomMesh(Prim))
 		{
 			// We never want to glob up *skinned* meshes inside SkelRoots, as those presumably will be handled by the
 			// UsdSkelSkeletonTranslator and the skeletal data code path.
-			if (!GIsEditor || !bIsInsideSkelRoot || !Prim.HasAPI<pxr::UsdSkelBindingAPI>())
+			if (bPurposeIsVisible && (!GIsEditor || !bIsInsideSkelRoot || !Prim.HasAPI<pxr::UsdSkelBindingAPI>()))
 			{
 				bSuccess = UsdToUnreal::ConvertGeomMesh(Mesh, OutMeshDescription, OutMaterialAssignments, Options);
 			}
 		}
 		// Check for primitive types directly (don't just check for Gprim here because if we get something else like a UsdVolVolume or
 		// UsdGeomBasisCurves ConvertGeomPrimitive will return false and we will dump our MeshDescription)
-		else if (Prim.IsA<pxr::UsdGeomCapsule>() || Prim.IsA<pxr::UsdGeomCone>() || Prim.IsA<pxr::UsdGeomCube>() || Prim.IsA<pxr::UsdGeomCylinder>()
-				 || Prim.IsA<pxr::UsdGeomPlane>() || Prim.IsA<pxr::UsdGeomSphere>())
+		else if (Prim.IsA<pxr::UsdGeomCapsule>() ||
+				 Prim.IsA<pxr::UsdGeomCapsule_1>() ||
+				 Prim.IsA<pxr::UsdGeomCone>() ||
+				 Prim.IsA<pxr::UsdGeomCube>() ||
+				 Prim.IsA<pxr::UsdGeomCylinder>() ||
+				 Prim.IsA<pxr::UsdGeomCylinder_1>() ||
+				 Prim.IsA<pxr::UsdGeomPlane>() ||
+				 Prim.IsA<pxr::UsdGeomSphere>())
 		{
-			bSuccess = UsdToUnreal::ConvertGeomPrimitive(Prim, OutMeshDescription, OutMaterialAssignments, Options);
+			if (bPurposeIsVisible)
+			{
+				bSuccess = UsdToUnreal::ConvertGeomPrimitive(Prim, OutMeshDescription, OutMaterialAssignments, Options);
+			}
 		}
 		else if (pxr::UsdGeomPointInstancer PointInstancer = pxr::UsdGeomPointInstancer{Prim})
 		{
-			bSuccess = UsdToUnreal::ConvertPointInstancerToMesh(PointInstancer, OutMeshDescription, OutMaterialAssignments, Options);
+			if (bPurposeIsVisible)
+			{
+				bSuccess = UsdToUnreal::ConvertPointInstancerToMesh(PointInstancer, OutMeshDescription, OutMaterialAssignments, Options);
+			}
 
 			// We never want to step into point instancers when fetching prims for drawing
 			bTraverseChildren = false;
@@ -1042,11 +1198,6 @@ namespace UE::UsdGeomMeshConversion::Private
 
 		// This should always replicate the same traversal pattern of RecursivelyCollapseChildMeshes
 
-		if (!EnumHasAllFlags(Options.PurposesToLoad, IUsdPrim::GetPurpose(Prim)))
-		{
-			return;
-		}
-
 		if (!bIsFirstPrim)
 		{
 			if (pxr::UsdGeomImageable UsdGeomImageable = pxr::UsdGeomImageable(Prim))
@@ -1061,6 +1212,8 @@ namespace UE::UsdGeomMeshConversion::Private
 				}
 			}
 		}
+
+		const bool bPurposeIsVisible = EnumHasAllFlags(Options.PurposesToLoad, IUsdPrim::GetPurpose(Prim));
 
 		bool bTraverseChildren = true;
 
@@ -1088,7 +1241,8 @@ namespace UE::UsdGeomMeshConversion::Private
 			// We never want to step into point instancers when fetching prims for drawing
 			bTraverseChildren = false;
 		}
-		if (Prim)
+
+		if (Prim && bPurposeIsVisible)
 		{
 			TArray<TUsdStore<pxr::UsdGeomPrimvar>> Primvars = UsdUtils::GetUVSetPrimvars(Prim, TNumericLimits<int32>::Max());
 
@@ -1675,7 +1829,9 @@ namespace UE::UsdGeomMeshConversion::Private
 				Options.TimeCode,
 				bProvideMaterialIndices,
 				Options.RenderContext,
-				Options.MaterialPurpose
+				Options.MaterialPurpose,
+				Options.bForceCheckUnrealMaterialAttribute,
+				Options.bRequireMaterialsHaveProvidedRenderContext
 			);
 
 			InOutMeshData.MaterialIndexOffset = InOutCombinedMaterialAssignments.Slots.Num();
@@ -3418,6 +3574,8 @@ namespace UsdToUnreal
 		, SubdivisionLevel(0)
 		, ImportPrimvars(EImportPrimvar::Standard)
 		, bOffsetJointIndicesForMultipleRootBones(true)
+		, bForceCheckUnrealMaterialAttribute(false)
+		, bRequireMaterialsHaveProvidedRenderContext(true)
 	{
 	}
 }
@@ -3780,14 +3938,11 @@ bool UsdToUnreal::ConvertGeomPrimitive(
 		// don't try writing (or using non-const operator[]) from PrimitivePoints
 		pxr::VtVec3fArray PrimitivePoints;
 		const pxr::PxOsdMeshTopology* PrimitiveTopology = nullptr;
+		TOptional<pxr::PxOsdMeshTopology> CreatedTopology;
 
 		if (pxr::UsdGeomCapsule Capsule = pxr::UsdGeomCapsule{InPrim})
 		{
-			pxr::TfToken Axis = pxr::UsdGeomTokens->z;
-			if (pxr::UsdAttribute Attr = Capsule.GetAxisAttr())
-			{
-				Axis = UsdUtils::GetUsdValue<pxr::TfToken>(Attr, pxr::UsdTimeCode::Default());
-			}
+			pxr::TfToken Axis = UsdUtils::GetUsdValue<pxr::TfToken>(Capsule.GetAxisAttr(), pxr::UsdTimeCode::Default());
 
 			PrimitivePoints = pxr::UsdImagingGenerateCapsuleMeshPoints(
 				UsdGeomMeshImpl::DefaultCapsuleMeshHeight,
@@ -3796,13 +3951,32 @@ bool UsdToUnreal::ConvertGeomPrimitive(
 			);
 			PrimitiveTopology = &pxr::UsdImagingGetCapsuleMeshTopology();
 		}
+		else if (pxr::UsdGeomCapsule_1 Capsule_1 = pxr::UsdGeomCapsule_1{InPrim})
+		{
+			const double RadiusTop = UsdGeomMeshImpl::GetDefaultOrEarliest<double>(Capsule_1.GetRadiusTopAttr());
+			const double RadiusBottom = UsdGeomMeshImpl::GetDefaultOrEarliest<double>(Capsule_1.GetRadiusBottomAttr());
+			const double RadiusRatio = RadiusTop != 0.0f ? (RadiusBottom / RadiusTop) : 1.0f;
+			const double ActualRadiusTop = UsdGeomMeshImpl::DefaultCapsuleMeshRadius;
+			const double ActualRadiusBottom = ActualRadiusTop * RadiusRatio;
+
+			pxr::TfToken Axis = UsdUtils::GetUsdValue<pxr::TfToken>(Capsule_1.GetAxisAttr(), pxr::UsdTimeCode::Default());
+
+			CreatedTopology = pxr::GeomUtilCapsuleMeshGenerator::GenerateTopology(
+				UsdGeomMeshImpl::DefaultCapsuleNumRadialSegments,
+				UsdGeomMeshImpl::DefaultCapsuleNumCapAxialSegments
+			);
+			PrimitiveTopology = CreatedTopology.GetPtrOrNull();
+
+			PrimitivePoints = UsdGeomMeshImpl::GetTwoRadiiCapsuleMeshPoints(
+				Axis,
+				ActualRadiusBottom,
+				ActualRadiusTop,
+				UsdGeomMeshImpl::DefaultCapsuleMeshHeight
+			);
+		}
 		else if (pxr::UsdGeomCone Cone = pxr::UsdGeomCone{InPrim})
 		{
-			pxr::TfToken Axis = pxr::UsdGeomTokens->z;
-			if (pxr::UsdAttribute Attr = Capsule.GetAxisAttr())
-			{
-				Axis = UsdUtils::GetUsdValue<pxr::TfToken>(Attr, pxr::UsdTimeCode::Default());
-			}
+			pxr::TfToken Axis = UsdUtils::GetUsdValue<pxr::TfToken>(Cone.GetAxisAttr(), pxr::UsdTimeCode::Default());
 
 			PrimitivePoints = UsdGeomMeshImpl::GetUnitConeMeshPoints(Axis);
 			PrimitiveTopology = &pxr::UsdImagingGetUnitConeMeshTopology();
@@ -3814,25 +3988,37 @@ bool UsdToUnreal::ConvertGeomPrimitive(
 		}
 		else if (pxr::UsdGeomCylinder Cylinder = pxr::UsdGeomCylinder{InPrim})
 		{
-			pxr::TfToken Axis = pxr::UsdGeomTokens->z;
-			if (pxr::UsdAttribute Attr = Capsule.GetAxisAttr())
-			{
-				Axis = UsdUtils::GetUsdValue<pxr::TfToken>(Attr, pxr::UsdTimeCode::Default());
-			}
+			pxr::TfToken Axis = UsdUtils::GetUsdValue<pxr::TfToken>(Cylinder.GetAxisAttr(), pxr::UsdTimeCode::Default());
 
 			PrimitivePoints = UsdGeomMeshImpl::GetUnitCylinderMeshPoints(Axis);
 			PrimitiveTopology = &pxr::UsdImagingGetUnitCylinderMeshTopology();
+		}
+		else if (pxr::UsdGeomCylinder_1 Cylinder_1 = pxr::UsdGeomCylinder_1{InPrim})
+		{
+			const double RadiusTop = UsdGeomMeshImpl::GetDefaultOrEarliest<double>(Cylinder_1.GetRadiusTopAttr());
+			const double RadiusBottom = UsdGeomMeshImpl::GetDefaultOrEarliest<double>(Cylinder_1.GetRadiusBottomAttr());
+			const double RadiusRatio = RadiusTop != 0.0f ? (RadiusBottom / RadiusTop) : 1.0f;
+			const double ActualRadiusTop = UsdGeomMeshImpl::DefaultCylinderMeshRadius;
+			const double ActualRadiusBottom = ActualRadiusTop * RadiusRatio;
+
+			pxr::TfToken Axis = UsdUtils::GetUsdValue<pxr::TfToken>(Cylinder_1.GetAxisAttr(), pxr::UsdTimeCode::Default());
+
+			CreatedTopology = pxr::GeomUtilCylinderMeshGenerator::GenerateTopology(UsdGeomMeshImpl::DefaultCylinderNumRadialSegments);
+			PrimitiveTopology = CreatedTopology.GetPtrOrNull();
+
+			PrimitivePoints = UsdGeomMeshImpl::GetTwoRadiiCylinderMeshPoints(
+				Axis,
+				ActualRadiusBottom,
+				ActualRadiusTop,
+				UsdGeomMeshImpl::DefaultCylinderMeshHeight
+			);
 		}
 		else if (pxr::UsdGeomPlane Plane = pxr::UsdGeomPlane{InPrim})
 		{
 			const double Width = 1.0f;
 			const double Length = 1.0f;
 
-			pxr::TfToken Axis = pxr::UsdGeomTokens->z;
-			if (pxr::UsdAttribute Attr = Capsule.GetAxisAttr())
-			{
-				Axis = UsdUtils::GetUsdValue<pxr::TfToken>(Attr, pxr::UsdTimeCode::Default());
-			}
+			pxr::TfToken Axis = UsdUtils::GetUsdValue<pxr::TfToken>(Plane.GetAxisAttr(), pxr::UsdTimeCode::Default());
 
 			PrimitivePoints = pxr::UsdImagingGeneratePlaneMeshPoints(Width, Length, Axis);
 			PrimitiveTopology = &pxr::UsdImagingGetPlaneTopology();
@@ -3893,23 +4079,29 @@ bool UsdToUnreal::ConvertGeomPrimitiveTransform(const pxr::UsdPrim& InPrim, cons
 		}
 	};
 
-	if (pxr::UsdGeomCapsule Capsule = pxr::UsdGeomCapsule{InPrim})
+	if (InPrim.IsA<pxr::UsdGeomCapsule>() || InPrim.IsA<pxr::UsdGeomCapsule_1>())
 	{
-		const double Radius = UsdUtils::GetUsdValue<double>(Capsule.GetRadiusAttr(), InTimeCode);
-		const double Height = UsdUtils::GetUsdValue<double>(Capsule.GetHeightAttr(), InTimeCode);
-
-		pxr::TfToken Axis = pxr::UsdGeomTokens->z;
-		if (pxr::UsdAttribute Attr = Capsule.GetAxisAttr())
+		pxr::UsdAttribute RadiusAttr;
+		pxr::UsdAttribute HeightAttr;
+		pxr::UsdAttribute AxisAttr;
+		if (pxr::UsdGeomCapsule Capsule = pxr::UsdGeomCapsule{InPrim})
 		{
-			Axis = UsdUtils::GetUsdValue<pxr::TfToken>(Attr, pxr::UsdTimeCode::Default());
-			if (Attr.ValueMightBeTimeVarying())
-			{
-				USD_LOG_WARNING(
-					TEXT("Animation of the 'axis' attribute for prim '%s' is not supported!"),
-					*UsdToUnreal::ConvertPath(InPrim.GetPrimPath())
-				);
-			}
+			RadiusAttr = Capsule.GetRadiusAttr();
+			HeightAttr = Capsule.GetHeightAttr();
+			AxisAttr = Capsule.GetAxisAttr();
 		}
+		else if (pxr::UsdGeomCapsule_1 Capsule_1 = pxr::UsdGeomCapsule_1{InPrim})
+		{
+			RadiusAttr = Capsule_1.GetRadiusTopAttr();
+			HeightAttr = Capsule_1.GetHeightAttr();
+			AxisAttr = Capsule_1.GetAxisAttr();
+
+			UsdGeomMeshImpl::WarnIfAnimated(Capsule_1.GetRadiusBottomAttr());
+		}
+
+		const double Radius = UsdUtils::GetUsdValue<double>(RadiusAttr, InTimeCode);
+		const double Height = UsdUtils::GetUsdValue<double>(HeightAttr, InTimeCode);
+		pxr::TfToken Axis = UsdGeomMeshImpl::GetAxisWithValidation(AxisAttr);
 
 		// We use these "Scaling" factors instead of direct height/radius because we're assuming
 		// we'll have generated this capsule mesh using ConvertGeomPrimitive, where we provide
@@ -3930,19 +4122,7 @@ bool UsdToUnreal::ConvertGeomPrimitiveTransform(const pxr::UsdPrim& InPrim, cons
 	{
 		const double Radius = UsdUtils::GetUsdValue<double>(Cone.GetRadiusAttr(), InTimeCode);
 		const double Height = UsdUtils::GetUsdValue<double>(Cone.GetHeightAttr(), InTimeCode);
-
-		pxr::TfToken Axis = pxr::UsdGeomTokens->z;
-		if (pxr::UsdAttribute Attr = Cone.GetAxisAttr())
-		{
-			Axis = UsdUtils::GetUsdValue<pxr::TfToken>(Attr, pxr::UsdTimeCode::Default());
-			if (Attr.ValueMightBeTimeVarying())
-			{
-				USD_LOG_WARNING(
-					TEXT("Animation of the 'axis' attribute for prim '%s' is not supported!"),
-					*UsdToUnreal::ConvertPath(InPrim.GetPrimPath())
-				);
-			}
-		}
+		pxr::TfToken Axis = UsdGeomMeshImpl::GetAxisWithValidation(Cone.GetAxisAttr());
 
 		const double Diameter = 2.0 * Radius;
 		pxr::GfMatrix4d PrimitiveTransform = GetScalingTransform(Axis, Height, Diameter);
@@ -3958,23 +4138,29 @@ bool UsdToUnreal::ConvertGeomPrimitiveTransform(const pxr::UsdPrim& InPrim, cons
 		OutTransform = UsdToUnreal::ConvertMatrix(StageInfo, UsdTransform);
 		return true;
 	}
-	else if (pxr::UsdGeomCylinder Cylinder = pxr::UsdGeomCylinder{InPrim})
+	else if (InPrim.IsA<pxr::UsdGeomCylinder>() || InPrim.IsA<pxr::UsdGeomCylinder_1>())
 	{
-		const double Radius = UsdUtils::GetUsdValue<double>(Cone.GetRadiusAttr(), InTimeCode);
-		const double Height = UsdUtils::GetUsdValue<double>(Cone.GetHeightAttr(), InTimeCode);
-
-		pxr::TfToken Axis = pxr::UsdGeomTokens->z;
-		if (pxr::UsdAttribute Attr = Cone.GetAxisAttr())
+		pxr::UsdAttribute RadiusAttr;
+		pxr::UsdAttribute HeightAttr;
+		pxr::UsdAttribute AxisAttr;
+		if (pxr::UsdGeomCylinder Cylinder = pxr::UsdGeomCylinder{InPrim})
 		{
-			Axis = UsdUtils::GetUsdValue<pxr::TfToken>(Attr, pxr::UsdTimeCode::Default());
-			if (Attr.ValueMightBeTimeVarying())
-			{
-				USD_LOG_WARNING(
-					TEXT("Animation of the 'axis' attribute for prim '%s' is not supported!"),
-					*UsdToUnreal::ConvertPath(InPrim.GetPrimPath())
-				);
-			}
+			RadiusAttr = Cylinder.GetRadiusAttr();
+			HeightAttr = Cylinder.GetHeightAttr();
+			AxisAttr = Cylinder.GetAxisAttr();
 		}
+		else if (pxr::UsdGeomCylinder_1 Cylinder_1 = pxr::UsdGeomCylinder_1{InPrim})
+		{
+			RadiusAttr = Cylinder_1.GetRadiusTopAttr();
+			HeightAttr = Cylinder_1.GetHeightAttr();
+			AxisAttr = Cylinder_1.GetAxisAttr();
+
+			UsdGeomMeshImpl::WarnIfAnimated(Cylinder_1.GetRadiusBottomAttr());
+		}
+
+		const double Radius = UsdUtils::GetUsdValue<double>(RadiusAttr, InTimeCode);
+		const double Height = UsdUtils::GetUsdValue<double>(HeightAttr, InTimeCode);
+		pxr::TfToken Axis = UsdGeomMeshImpl::GetAxisWithValidation(AxisAttr);
 
 		const double Diameter = 2.0 * Radius;
 		pxr::GfMatrix4d PrimitiveTransform = GetScalingTransform(Axis, Height, Diameter);
@@ -3986,19 +4172,7 @@ bool UsdToUnreal::ConvertGeomPrimitiveTransform(const pxr::UsdPrim& InPrim, cons
 	{
 		const double Width = UsdUtils::GetUsdValue<double>(Plane.GetWidthAttr(), InTimeCode);
 		const double Length = UsdUtils::GetUsdValue<double>(Plane.GetLengthAttr(), InTimeCode);
-
-		pxr::TfToken Axis = pxr::UsdGeomTokens->z;
-		if (pxr::UsdAttribute Attr = Plane.GetAxisAttr())
-		{
-			Axis = UsdUtils::GetUsdValue<pxr::TfToken>(Attr, pxr::UsdTimeCode::Default());
-			if (Attr.ValueMightBeTimeVarying())
-			{
-				USD_LOG_WARNING(
-					TEXT("Animation of the 'axis' attribute for prim '%s' is not supported!"),
-					*UsdToUnreal::ConvertPath(InPrim.GetPrimPath())
-				);
-			}
-		}
+		pxr::TfToken Axis = UsdGeomMeshImpl::GetAxisWithValidation(Plane.GetAxisAttr());
 
 		OutTransform = FTransform::Identity;
 
@@ -4033,127 +4207,14 @@ bool UsdToUnreal::ConvertGeomPrimitiveTransform(const pxr::UsdPrim& InPrim, cons
 	return false;
 }
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-UMaterialInstanceDynamic* UsdUtils::CreateDisplayColorMaterialInstanceDynamic(const UsdUtils::FDisplayColorMaterial& DisplayColorDescription)
-{
-	const UUsdProjectSettings* Settings = GetDefault<UUsdProjectSettings>();
-	if (!Settings)
-	{
-		return nullptr;
-	}
-
-	const FSoftObjectPath* ParentPathPtr = nullptr;
-	if (DisplayColorDescription.bHasOpacity)
-	{
-		if (DisplayColorDescription.bIsDoubleSided)
-		{
-			ParentPathPtr = &Settings->ReferenceDisplayColorAndOpacityTwoSidedMaterial;
-		}
-		else
-		{
-			ParentPathPtr = &Settings->ReferenceDisplayColorAndOpacityMaterial;
-		}
-	}
-	else
-	{
-		if (DisplayColorDescription.bIsDoubleSided)
-		{
-			ParentPathPtr = &Settings->ReferenceDisplayColorTwoSidedMaterial;
-		}
-		else
-		{
-			ParentPathPtr = &Settings->ReferenceDisplayColorMaterial;
-		}
-	}
-	if (!ParentPathPtr)
-	{
-		return nullptr;
-	}
-
-	if (UMaterialInterface* ParentMaterial = Cast<UMaterialInterface>(ParentPathPtr->TryLoad()))
-	{
-		FName AssetName = MakeUniqueObjectName(
-			GetTransientPackage(),
-			UMaterialInstanceConstant::StaticClass(),
-			*FString::Printf(
-				TEXT("DisplayColor%s%s"),
-				DisplayColorDescription.bHasOpacity ? TEXT("_Translucent") : TEXT(""),
-				DisplayColorDescription.bIsDoubleSided ? TEXT("_TwoSided") : TEXT("")
-			)
-		);
-
-		if (UMaterialInstanceDynamic* NewMaterial = UMaterialInstanceDynamic::Create(ParentMaterial, GetTransientPackage(), AssetName))
-		{
-			return NewMaterial;
-		}
-	}
-
-	return nullptr;
-}
-
-UMaterialInstanceConstant* UsdUtils::CreateDisplayColorMaterialInstanceConstant(const UsdUtils::FDisplayColorMaterial& DisplayColorDescription)
-{
-#if WITH_EDITOR
-	const UUsdProjectSettings* Settings = GetDefault<UUsdProjectSettings>();
-	if (!Settings)
-	{
-		return nullptr;
-	}
-
-	const FSoftObjectPath* ParentPathPtr = nullptr;
-	if (DisplayColorDescription.bHasOpacity)
-	{
-		if (DisplayColorDescription.bIsDoubleSided)
-		{
-			ParentPathPtr = &Settings->ReferenceDisplayColorAndOpacityTwoSidedMaterial;
-		}
-		else
-		{
-			ParentPathPtr = &Settings->ReferenceDisplayColorAndOpacityMaterial;
-		}
-	}
-	else
-	{
-		if (DisplayColorDescription.bIsDoubleSided)
-		{
-			ParentPathPtr = &Settings->ReferenceDisplayColorTwoSidedMaterial;
-		}
-		else
-		{
-			ParentPathPtr = &Settings->ReferenceDisplayColorMaterial;
-		}
-	}
-
-	if (UMaterialInterface* ParentMaterial = Cast<UMaterialInterface>(ParentPathPtr->TryLoad()))
-	{
-		FName AssetName = MakeUniqueObjectName(
-			GetTransientPackage(),
-			UMaterialInstanceConstant::StaticClass(),
-			*FString::Printf(
-				TEXT("DisplayColor%s%s"),
-				DisplayColorDescription.bHasOpacity ? TEXT("_Translucent") : TEXT(""),
-				DisplayColorDescription.bIsDoubleSided ? TEXT("_TwoSided") : TEXT("")
-			)
-		);
-
-		if (UMaterialInstanceConstant* MaterialInstance = NewObject<UMaterialInstanceConstant>(GetTransientPackage(), AssetName, RF_NoFlags))
-		{
-			UMaterialEditingLibrary::SetMaterialInstanceParent(MaterialInstance, ParentMaterial);
-			return MaterialInstance;
-		}
-	}
-#endif	  // WITH_EDITOR
-	return nullptr;
-}
-
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 UsdUtils::FUsdPrimMaterialAssignmentInfo UsdUtils::GetPrimMaterialAssignments(
 	const pxr::UsdPrim& UsdPrim,
 	const pxr::UsdTimeCode TimeCode,
 	bool bProvideMaterialIndices,
 	const pxr::TfToken& RenderContext,
-	const pxr::TfToken& MaterialPurpose
+	const pxr::TfToken& MaterialPurpose,
+	bool bForceCheckUnrealMaterialAttribute,
+	bool bRequireMaterialsHaveProvidedRenderContext
 )
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UsdUtils::GetPrimMaterialAssignments);
@@ -4202,38 +4263,38 @@ UsdUtils::FUsdPrimMaterialAssignmentInfo UsdUtils::GetPrimMaterialAssignments(
 		return {};
 	};
 
-	auto FetchMaterialByComputingBoundMaterial = [&RenderContext, &MaterialPurpose](const pxr::UsdPrim& UsdPrim) -> TOptional<FString>
-	{
-		pxr::UsdShadeMaterialBindingAPI BindingAPI(UsdPrim);
-		pxr::UsdShadeMaterial ShadeMaterial = BindingAPI.ComputeBoundMaterial(MaterialPurpose);
-		if (!ShadeMaterial)
+	auto FetchMaterialByComputingBoundMaterial =
+		[&MaterialPurpose, &RenderContext, bRequireMaterialsHaveProvidedRenderContext]
+		(const pxr::UsdPrim& UsdPrim) -> TOptional<FString>
 		{
-			return {};
-		}
-
-		if (RenderContext.GetString().c_str() != UnrealIdentifiers::MaterialXRenderContext)
-		{
-			// Ignore this material if UsdToUnreal::ConvertMaterial would as well 
-			// in a MaterialX context we can have any type of material though (surface/displacement/volume)
-			pxr::UsdShadeShader SurfaceShader = ShadeMaterial.ComputeSurfaceSource(RenderContext);
-			if (!SurfaceShader)
+			pxr::UsdShadeMaterialBindingAPI BindingAPI(UsdPrim);
+			pxr::UsdShadeMaterial ShadeMaterial = BindingAPI.ComputeBoundMaterial(MaterialPurpose);
+			if (!ShadeMaterial)
 			{
 				return {};
 			}
-		}
 
-		pxr::UsdPrim ShadeMaterialPrim = ShadeMaterial.GetPrim();
-		if (ShadeMaterialPrim)
-		{
-			const std::string ShadingEngineName = ShadeMaterialPrim.GetPrimPath().GetString();
-			if (!ShadingEngineName.empty())
+			if (bRequireMaterialsHaveProvidedRenderContext)
 			{
-				return UsdToUnreal::ConvertString(ShadingEngineName);
+				pxr::UsdShadeShader SurfaceShader = ShadeMaterial.ComputeSurfaceSource(RenderContext);
+				if (!SurfaceShader)
+				{
+					return {};
+				}
 			}
-		}
 
-		return {};
-	};
+			pxr::UsdPrim ShadeMaterialPrim = ShadeMaterial.GetPrim();
+			if (ShadeMaterialPrim)
+			{
+				const std::string ShadingEngineName = ShadeMaterialPrim.GetPrimPath().GetString();
+				if (!ShadingEngineName.empty())
+				{
+					return UsdToUnreal::ConvertString(ShadingEngineName);
+				}
+			}
+
+			return {};
+		};
 
 	FUsdPrimMaterialAssignmentInfo Result;
 
@@ -4297,9 +4358,12 @@ UsdUtils::FUsdPrimMaterialAssignmentInfo UsdUtils::GetPrimMaterialAssignments(
 						}
 					}
 				}
+			}
 
-				// Priority 0.1.2: Partitition has an unrealMaterial attribute directly on it
-				if (!bHasAssignment)
+			// Priority 0.1.2: Partitition has an unrealMaterial attribute directly on it
+			if (!bHasAssignment)
+			{
+				if (bForceCheckUnrealMaterialAttribute || RenderContext == UnrealIdentifiers::Unreal)
 				{
 					if (TOptional<FString> UnrealMaterial = FetchFirstUEMaterialFromAttribute(GeomSubsetPrim, TimeCode))
 					{
@@ -4427,9 +4491,12 @@ UsdUtils::FUsdPrimMaterialAssignmentInfo UsdUtils::GetPrimMaterialAssignments(
 					bHasMainAssignment = true;
 				}
 			}
+		}
 
-			// Priority 1.2: unrealMaterial attribute directly on the prim
-			if (!bHasMainAssignment)
+		// Priority 1.2: unrealMaterial attribute directly on the prim
+		if (!bHasMainAssignment)
+		{
+			if (bForceCheckUnrealMaterialAttribute || RenderContext == UnrealIdentifiers::Unreal)
 			{
 				if (TOptional<FString> UnrealMaterial = FetchFirstUEMaterialFromAttribute(UsdPrim, TimeCode))
 				{
@@ -4521,53 +4588,6 @@ UsdUtils::FUsdPrimMaterialAssignmentInfo UsdUtils::GetPrimMaterialAssignments(
 	else if (Result.Slots.Num() < 1)
 	{
 		Result.Slots.Emplace();
-	}
-
-	return Result;
-}
-
-TArray<FString> UsdUtils::GetMaterialUsers(const UE::FUsdPrim& MaterialPrim, FName MaterialPurpose)
-{
-	TArray<FString> Result;
-
-	FScopedUsdAllocs Allocs;
-
-	pxr::UsdPrim UsdMaterialPrim{MaterialPrim};
-	if (!UsdMaterialPrim || !UsdMaterialPrim.IsA<pxr::UsdShadeMaterial>())
-	{
-		return Result;
-	}
-
-	pxr::TfToken MaterialPurposeToken = pxr::UsdShadeTokens->allPurpose;
-	if (!MaterialPurpose.IsNone())
-	{
-		MaterialPurposeToken = UnrealToUsd::ConvertToken(*MaterialPurpose.ToString()).Get();
-	}
-
-	pxr::UsdStageRefPtr UsdStage = UsdMaterialPrim.GetStage();
-
-	pxr::UsdPrimRange PrimRange = pxr::UsdPrimRange::Stage(UsdStage, pxr::UsdTraverseInstanceProxies());
-	for (pxr::UsdPrimRange::iterator PrimRangeIt = PrimRange.begin(); PrimRangeIt != PrimRange.end(); ++PrimRangeIt)
-	{
-		pxr::UsdPrim Prim = *PrimRangeIt;
-
-		if (!Prim.HasAPI<pxr::UsdShadeMaterialBindingAPI>())
-		{
-			continue;
-		}
-
-		pxr::UsdShadeMaterialBindingAPI BindingAPI(Prim);
-		pxr::UsdShadeMaterial ShadeMaterial = BindingAPI.ComputeBoundMaterial(MaterialPurposeToken);
-		if (!ShadeMaterial)
-		{
-			continue;
-		}
-
-		pxr::UsdPrim ShadeMaterialPrim = ShadeMaterial.GetPrim();
-		if (ShadeMaterialPrim == UsdMaterialPrim)
-		{
-			Result.Add(UsdToUnreal::ConvertPath(Prim.GetPrimPath()));
-		}
 	}
 
 	return Result;
@@ -6023,8 +6043,6 @@ void UsdUtils::RepairNormalsAndTangents(const FString& PrimPath, FMeshDescriptio
 	// and our triangle tangents are always invalid
 	FStaticMeshOperations::ComputeTriangleTangentsAndNormals(MeshDescription);
 
-	const static FString MeshNormalRepairThresholdText = TEXT("USD.MeshNormalRepairThreshold");
-
 	// Make sure our normals can be rebuilt from MeshDescription::InitializeAutoGeneratedAttributes in case some tool needs them.
 	// Always force-compute tangents here as we never have them anyway. If we don't force them to be recomputed we'll get
 	// the worst of both worlds as some of these will be arbitrarily recomputed anyway, and some will be left invalid
@@ -6258,7 +6276,7 @@ EUsdCollisionType UsdUtils::GetCollisionApproximationType(const pxr::UsdPrim& Us
 	else
 	{
 		// Collision for primitives are converted to their closest approximation
-		if (UsdPrim.IsA(pxr::UsdGeomTokens->Capsule))
+		if (UsdPrim.IsA(pxr::UsdGeomTokens->Capsule) || UsdPrim.IsA(pxr::UsdGeomTokens->Capsule_1))
 		{
 			return EUsdCollisionType::Capsule;
 		}
@@ -6270,7 +6288,7 @@ EUsdCollisionType UsdUtils::GetCollisionApproximationType(const pxr::UsdPrim& Us
 		{
 			return EUsdCollisionType::Cube;
 		}
-		else if (UsdPrim.IsA(pxr::UsdGeomTokens->Cylinder))
+		else if (UsdPrim.IsA(pxr::UsdGeomTokens->Cylinder) || UsdPrim.IsA(pxr::UsdGeomTokens->Cylinder_1))
 		{
 			return EUsdCollisionType::CustomMesh;
 		}
@@ -6734,18 +6752,6 @@ void UsdUtils::ReplaceUnrealMaterialsWithBaked(
 	TraverseForMaterialReplacement(UsdStage, Root, Empty, {});
 }
 
-void UsdUtils::ReplaceUnrealMaterialsWithBaked(
-	const UE::FUsdStage& Stage,
-	const UE::FSdfLayer& LayerToAuthorIn,
-	const TMap<FString, FString>& BakedMaterials,
-	bool bIsAssetLayer,
-	bool bUsePayload,
-	bool bRemoveUnrealMaterials
-)
-{
-	ReplaceUnrealMaterialsWithBaked(Stage, LayerToAuthorIn, BakedMaterials, bIsAssetLayer, bUsePayload);
-}
-
 namespace UE::UsdGeomMeshConversion::Private
 {
 	template<typename T>
@@ -7078,6 +7084,13 @@ uint64 UsdUtils::GetGprimVertexCount(const pxr::UsdGeomGprim& Gprim, double Time
 		// never going to significantly affect whether a subtree should collapse or not
 		return 82;
 	}
+	else if (pxr::UsdGeomCapsule_1 Capsule_1{Gprim})
+	{
+		return pxr::GeomUtilCapsuleMeshGenerator::ComputeNumPoints(
+			UsdGeomMeshImpl::DefaultCapsuleNumRadialSegments,
+			UsdGeomMeshImpl::DefaultCapsuleNumCapAxialSegments
+		);
+	}
 	else if (pxr::UsdGeomCone Cone{Gprim})
 	{
 		return 31;
@@ -7089,6 +7102,10 @@ uint64 UsdUtils::GetGprimVertexCount(const pxr::UsdGeomGprim& Gprim, double Time
 	else if (pxr::UsdGeomCylinder Cylinder{Gprim})
 	{
 		return 42;
+	}
+	else if (pxr::UsdGeomCylinder_1 Cylinder_1{Gprim})
+	{
+		return pxr::GeomUtilCylinderMeshGenerator::ComputeNumPoints(UsdGeomMeshImpl::DefaultCylinderNumRadialSegments);
 	}
 	else if (pxr::UsdGeomSphere Sphere{Gprim})
 	{
@@ -7104,6 +7121,8 @@ uint64 UsdUtils::GetGprimVertexCount(const pxr::UsdGeomGprim& Gprim, double Time
 
 void UsdUtils::AuthorIdentityTransformGprimAttributes(const pxr::UsdPrim& UsdPrim, bool bDefaultValues, bool bTimeSampleValues)
 {
+	using namespace UE::UsdGeomMeshConversion::Private;
+
 	pxr::UsdGeomGprim Gprim{UsdPrim};
 	if (!Gprim)
 	{
@@ -7139,7 +7158,7 @@ void UsdUtils::AuthorIdentityTransformGprimAttributes(const pxr::UsdPrim& UsdPri
 			const pxr::UsdTimeCode TimeCode{0.0};
 			Attr.Set(Value, TimeCode);
 		}
-	};
+	};	
 
 	// In here we must author the attribute values that cause ConvertGeomPrimitive
 	// to generate meshes in the [-0.5, 0.5] bounding box, as that will correspond to the
@@ -7151,31 +7170,58 @@ void UsdUtils::AuthorIdentityTransformGprimAttributes(const pxr::UsdPrim& UsdPri
 	// function have the attributes generate a scale of 1 instead.
 	if (pxr::UsdGeomCapsule Capsule = pxr::UsdGeomCapsule{UsdPrim})
 	{
-		SetAttrValue(Capsule.CreateRadiusAttr(), 0.25);
-		SetAttrValue(Capsule.CreateHeightAttr(), 0.5);
+		SetAttrValue(Capsule.CreateRadiusAttr(), UsdGeomMeshImpl::DefaultCapsuleMeshRadius);
+		SetAttrValue(Capsule.CreateHeightAttr(), UsdGeomMeshImpl::DefaultCapsuleMeshHeight);
+	}
+	else if (pxr::UsdGeomCapsule_1 Capsule_1 = pxr::UsdGeomCapsule_1{UsdPrim})
+	{
+		pxr::UsdAttribute RadiusTopAttr = Capsule_1.GetRadiusTopAttr();
+
+		// For the two radii primitives we need to preserve the ratio between the radii to retain the right shape,
+		// but we still need to restore RadiusTop to its default value as we'll author our primitive transform based on that fact
+		const double RadiusTop = GetDefaultOrEarliest<double>(Capsule_1.GetRadiusTopAttr());
+		const double RadiusBottom = GetDefaultOrEarliest<double>(Capsule_1.GetRadiusBottomAttr());
+		const double RadiusRatio = RadiusTop != 0.0f ? (RadiusBottom / RadiusTop) : 1.0f;
+		const double NewRadiusTop = UsdGeomMeshImpl::DefaultCapsuleMeshRadius;
+
+		SetAttrValue(Capsule_1.CreateRadiusTopAttr(), NewRadiusTop);
+		SetAttrValue(Capsule_1.CreateRadiusBottomAttr(), NewRadiusTop * RadiusRatio);
+		SetAttrValue(Capsule_1.CreateHeightAttr(), UsdGeomMeshImpl::DefaultCapsuleMeshHeight);
 	}
 	else if (pxr::UsdGeomCone Cone = pxr::UsdGeomCone{UsdPrim})
 	{
-		SetAttrValue(Cone.CreateRadiusAttr(), 0.5);
-		SetAttrValue(Cone.CreateHeightAttr(), 1.0);
+		SetAttrValue(Cone.CreateRadiusAttr(), UsdGeomMeshImpl::DefaultConeMeshRadius);
+		SetAttrValue(Cone.CreateHeightAttr(), UsdGeomMeshImpl::DefaultConeMeshHeight);
 	}
 	else if (pxr::UsdGeomCube Cube = pxr::UsdGeomCube{UsdPrim})
 	{
-		SetAttrValue(Cube.CreateSizeAttr(), 1.0);
+		SetAttrValue(Cube.CreateSizeAttr(), UsdGeomMeshImpl::DefaultCubeMeshSize);
 	}
 	else if (pxr::UsdGeomCylinder Cylinder = pxr::UsdGeomCylinder{UsdPrim})
 	{
-		SetAttrValue(Cylinder.CreateRadiusAttr(), 0.5);
-		SetAttrValue(Cylinder.CreateHeightAttr(), 1.0);
+		SetAttrValue(Cylinder.CreateRadiusAttr(), UsdGeomMeshImpl::DefaultCylinderMeshRadius);
+		SetAttrValue(Cylinder.CreateHeightAttr(), UsdGeomMeshImpl::DefaultCylinderMeshHeight);
+	}
+	else if (pxr::UsdGeomCylinder_1 Cylinder_1 = pxr::UsdGeomCylinder_1{UsdPrim})
+	{
+		// See the Capsule_1 case
+		const double RadiusTop = GetDefaultOrEarliest<double>(Cylinder_1.GetRadiusTopAttr());
+		const double RadiusBottom = GetDefaultOrEarliest<double>(Cylinder_1.GetRadiusBottomAttr());
+		const double RadiusRatio = RadiusTop != 0.0f ? (RadiusBottom / RadiusTop) : 1.0f;
+		const double NewRadiusTop = UsdGeomMeshImpl::DefaultCylinderMeshRadius;
+
+		SetAttrValue(Cylinder_1.CreateRadiusTopAttr(), NewRadiusTop);
+		SetAttrValue(Cylinder_1.CreateRadiusBottomAttr(), NewRadiusTop * RadiusRatio);
+		SetAttrValue(Cylinder_1.CreateHeightAttr(), UsdGeomMeshImpl::DefaultCylinderMeshHeight);
 	}
 	else if (pxr::UsdGeomSphere Sphere = pxr::UsdGeomSphere{UsdPrim})
 	{
-		SetAttrValue(Sphere.CreateRadiusAttr(), 0.5);
+		SetAttrValue(Sphere.CreateRadiusAttr(), UsdGeomMeshImpl::DefaultSphereMeshRadius);
 	}
 	else if (pxr::UsdGeomPlane Plane = pxr::UsdGeomPlane{UsdPrim})
 	{
-		SetAttrValue(Plane.CreateWidthAttr(), 1.0);
-		SetAttrValue(Plane.CreateLengthAttr(), 1.0);
+		SetAttrValue(Plane.CreateWidthAttr(), UsdGeomMeshImpl::DefaultPlaneMeshWidth);
+		SetAttrValue(Plane.CreateLengthAttr(), UsdGeomMeshImpl::DefaultPlaneMeshLength);
 	}
 }
 

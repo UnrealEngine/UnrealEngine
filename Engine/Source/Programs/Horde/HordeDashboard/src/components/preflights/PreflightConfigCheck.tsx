@@ -50,7 +50,7 @@ const PreflightConfigPanel: React.FC = () => {
    const queryCluster = search.get("cluster") ? search.get("cluster")! : undefined;
 
    const navigate = useNavigate();
-   const [state, setState] = useState<{ initialCL?: string, submitting?: boolean, success?: boolean, message?: string, cluster?: string }>({ initialCL: shelvedChange, cluster: queryCluster === undefined ? "Default" : queryCluster });
+   const [state, setState] = useState<{ initialCL?: string, submitting?: boolean, success?: boolean, message?: string, warnings?: string[], cluster?: string }>({ initialCL: shelvedChange, cluster: queryCluster === undefined ? "Default" : queryCluster });
    const [servers, setServers] = useState(handler.options);
 
    if (servers === undefined) {
@@ -79,7 +79,7 @@ const PreflightConfigPanel: React.FC = () => {
 
       try {
          const response = await backend.checkPreflightConfig(parseInt(preflightCL), state.cluster === "Default" ? undefined : state.cluster);
-         setState({ submitting: false, success: response.result, message: response.message });
+         setState({ submitting: false, success: response.result, message: response.message, warnings: response.warnings });
       } catch (error) {
          setState({ submitting: false, success: false, message: error as string });
       }
@@ -91,10 +91,10 @@ const PreflightConfigPanel: React.FC = () => {
       return null;
    }
 
-   return (<Stack>
-      <Stack styles={{ root: { paddingTop: 18, paddingLeft: 0, paddingRight: 0, width: "100%" } }} >
-         <Stack tokens={{ childrenGap: 12 }} >
-            <Stack style={{ width: 800, paddingLeft: 12 }}>
+   return (<Stack style={{ flex: 1, minHeight: 0 }}>
+      <Stack styles={{ root: { paddingTop: 18, paddingLeft: 0, paddingRight: 0, width: "100%", flex: 1, minHeight: 0 } }} >
+         <Stack tokens={{ childrenGap: 12 }} style={{ flex: 1, minHeight: 0, display: "flex" }}>
+            <Stack style={{ width: 800, paddingLeft: 12, flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }}>
                <Stack horizontal verticalAlign="center" tokens={{ childrenGap: 24 }}>
                   <Stack horizontal verticalAlign="center" tokens={{ childrenGap: 12 }}>
                      <Text styles={{ root: { fontFamily: "Horde Open Sans SemiBold" } }}>Shelved Change</Text>
@@ -139,12 +139,23 @@ const PreflightConfigPanel: React.FC = () => {
                      }}>Check</PrimaryButton>
                   </Stack>
                </Stack>
-               {!!state.message && <Stack style={{ paddingTop: 18, paddingRight: 2 }}>
+               {(!!state.message || !!state.warnings?.length) && <Stack style={{ paddingTop: 18, paddingRight: 2, paddingBottom: 18, flex: 1, minHeight: 0 }}>
                   <Stack style={{ paddingBottom: 12 }}>
-                     <Text styles={{ root: { fontFamily: "Horde Open Sans SemiBold" } }}>Error Message</Text>
+                     <Text styles={{ root: { fontFamily: "Horde Open Sans SemiBold" } }}>{state.success === false ? "Error Message" : "Result"}</Text>
                   </Stack>
-                  <Stack style={{ border: "1px solid #CDCBC9" }}>
-                     <Text style={{ whiteSpace: "pre-wrap", height: "472px", overflowY: "auto", padding: 18 }}> {state.message}</Text>
+                  <Stack style={{ border: "1px solid #CDCBC9", flex: 1, minHeight: 0, overflowY: "auto", padding: 18 }} tokens={{ childrenGap: 18 }}>
+                     {!!state.message && <Text style={{ whiteSpace: "pre-wrap" }}>{state.message}</Text>}
+                     {!!state.warnings?.length && (() => {
+                        const warningColor = dashboard.getStatusColors().get(StatusColor.Warnings)!;
+                        return <Stack tokens={{ childrenGap: 8 }}>
+                           <Text styles={{ root: { fontFamily: "Horde Open Sans SemiBold", color: warningColor } }}>Warnings</Text>
+                           <Stack style={{ border: `1px solid ${warningColor}`, backgroundColor: warningColor + "1A", padding: 12 }} tokens={{ childrenGap: 8 }}>
+                              {state.warnings.map((warning, index) => (
+                                 <Text key={index} style={{ whiteSpace: "pre-wrap" }}>{warning}</Text>
+                              ))}
+                           </Stack>
+                        </Stack>;
+                     })()}
                   </Stack>
                </Stack>}
             </Stack>
@@ -161,8 +172,8 @@ export const PreflightConfigModal: React.FC<{ onClose: () => void }> = ({ onClos
    return <Stack>
       <Modal isOpen={true} isBlocking={true} topOffsetFixed={true} styles={{ main: { padding: 8, width: 880, height: 720, hasBeenOpened: false, top: "80px", position: "absolute" } }} onDismiss={() => onClose()} className={hordeClasses.modal}>
          <Stack className="horde-no-darktheme" styles={{ root: { paddingTop: 10, paddingRight: 0 } }}>
-            <Stack style={{ paddingLeft: 24, paddingRight: 12 }}>
-               <Stack tokens={{ childrenGap: 12 }} style={{ height: 700 }}>
+            <Stack style={{ paddingLeft: 24, paddingRight: 12, flex: 1, minHeight: 0 }}>
+               <Stack tokens={{ childrenGap: 12 }} style={{ height: 700, display: "flex", flexDirection: "column" }}>
                   <Stack horizontal verticalAlign="start">
                      <Stack style={{ paddingTop: 3 }}>
                         <Text variant="mediumPlus" styles={{ root: { fontFamily: "Horde Open Sans SemiBold" } }}>Preflight Configuration</Text>
@@ -175,7 +186,7 @@ export const PreflightConfigModal: React.FC<{ onClose: () => void }> = ({ onClos
                         />
                      </Stack>
                   </Stack>
-                  <Stack styles={{ root: { paddingLeft: 4, paddingRight: 0, paddingTop: 8, paddingBottom: 4 } }}>
+                  <Stack styles={{ root: { paddingLeft: 4, paddingRight: 0, paddingTop: 8, paddingBottom: 4, flex: 1, minHeight: 0 } }}>
                      <PreflightConfigPanel />
                   </Stack>
                </Stack>

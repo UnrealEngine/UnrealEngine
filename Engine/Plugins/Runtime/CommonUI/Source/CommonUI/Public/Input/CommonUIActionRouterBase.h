@@ -100,8 +100,8 @@ public:
 	DECLARE_EVENT_OneParam(UCommonUIActionRouterBase, FOnActivationMetadataChanged, FActivationMetadata);
 	FOnActivationMetadataChanged& OnActivationMetadataChanged() const { return OnActivationMetadataChangedEvent; }
 
-	UE_API void RegisterScrollRecipient(const UWidget& ScrollableWidget);
-	UE_API void UnregisterScrollRecipient(const UWidget& ScrollableWidget);
+	UE_API void RegisterScrollRecipient(const UWidget& ScrollableWidget, UWidget* OwningNodeWidget = nullptr);
+	UE_API void UnregisterScrollRecipient(const UWidget& ScrollableWidget, UWidget* OwningNodeWidget = nullptr);
 	UE_API TArray<const UWidget*> GatherActiveAnalogScrollRecipients() const;
 
 	UE_API TArray<FUIActionBindingHandle> GatherActiveBindings() const;
@@ -119,6 +119,9 @@ public:
 	UE_API void FlushInput();
 
 	UE_API bool IsWidgetInActiveRoot(const UCommonActivatableWidget* Widget) const;
+	UE_API bool IsWidgetInLeafmostNodeHierarchy(const UWidget& Widget) const;
+
+	UE_API UCommonActivatableWidget* GetLeafmostActivatableWidget() const;
 
 	/** 
 	 * Sets Input Config 
@@ -198,6 +201,7 @@ private:
 	UE_API void HandleSlateFocusChanging(const FFocusEvent& FocusEvent, const FWeakWidgetPath& OldFocusedWidgetPath, const TSharedPtr<SWidget>& OldFocusedWidget, const FWidgetPath& NewFocusedWidgetPath, const TSharedPtr<SWidget>& NewFocusedWidget);
 
 	UE_API void HandlePostGarbageCollect();
+	UE_API void HandleVirtualPointerEnabled(bool bEnabled);
 
 	UE_API const UCommonInputActionDomainTable* GetActionDomainTable() const;
 	UE_API bool ProcessInputOnActionDomains(ECommonInputMode ActiveInputMode, FKey Key, EInputEvent InputEvent, int32 UserIndex) const;

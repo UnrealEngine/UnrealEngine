@@ -9,6 +9,7 @@
 #include "LiveLinkAnimationVirtualSubject.h"
 #include "LiveLinkLog.h"
 #include "LiveLinkMessages.h"
+#include "LiveLinkPreset.h"
 #include "LiveLinkPresetTypes.h"
 #include "LiveLinkRoleTrait.h"
 #include "LiveLinkProvider.h"
@@ -113,10 +114,6 @@ void FLiveLinkClient::Initialize()
 {
 	LLM_SCOPE_BYTAG(LiveLink_LiveLinkClient);
 
-#if WITH_EDITOR
-	CachedEngineTime = 0.0;
-#endif
-
 	OnLiveLinkSubjectRemoved().AddRaw(this, &FLiveLinkClient::OnSubjectRemovedCallback);
 	FCoreDelegates::OnPreExit.AddRaw(this, &FLiveLinkClient::Shutdown);
 
@@ -203,7 +200,7 @@ bool FLiveLinkClient::HandleSubjectRebroadcast(ILiveLinkSubject* InSubject, FLiv
 			}
 			else
 			{
-				UE_LOG(LogLiveLink, Warning, TEXT("Rebroadcaster doesn't exist, but was requested and failed"));
+				UE_LOGF(LogLiveLink, Warning, "Rebroadcaster doesn't exist, but was requested and failed");
 			}
 		}
 	}
@@ -360,9 +357,26 @@ void FLiveLinkClient::RebroadcastSubjects(const TSet<FLiveLinkSubjectKey>& Updat
 void FLiveLinkClient::CacheValues()
 {
 #if WITH_EDITOR
-	CachedEngineTime = FApp::GetCurrentTime();
-	CachedEngineFrameTime = FApp::GetCurrentFrameTime();
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	FAppTime Time = FAppTime::Get_UnsafeNoCheck();
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	if (Time.CurrentFrameTime.IsSet())
+	{
+		CachedEngineFrameTime = Time.CurrentFrameTime;
+	}
 #endif
+}
+
+void FLiveLinkClient::SetLastSavedPreset(ULiveLinkPreset* InPreset)
+{
+	LastSavedPreset = InPreset;
+}
+
+ULiveLinkPreset* FLiveLinkClient::GetLastSavedPreset() const
+{
+	return LastSavedPreset.Get();
 }
 
 void FLiveLinkClient::Shutdown()
@@ -393,7 +407,7 @@ void FLiveLinkClient::Shutdown()
 			if (FPlatformTime::Seconds() - StartShutdownSeconds > Timeout)
 			{
 				bContinue = false;
-				UE_LOG(LogLiveLink, Warning, TEXT("Force shutdown LiveLink after %f seconds. One or more sources refused to shutdown."), Timeout);
+				UE_LOGF(LogLiveLink, Warning, "Force shutdown LiveLink after %f seconds. One or more sources refused to shutdown.", Timeout);
 			}
 		}
 	}
@@ -413,16 +427,16 @@ bool FLiveLinkClient::HandleSubjectRebroadcast(ILiveLinkSubject* InSubject, cons
 			{
 				RebroadcastLiveLinkProvider = GetRebroadcastLiveLinkProvider();
 			}
-				
+
 			if (RebroadcastLiveLinkProvider.IsValid())
 			{
 				// Make a copy of the data for use by the rebroadcaster
 				FLiveLinkFrameDataStruct FrameDataCopy;
 				FrameDataCopy.InitializeWith(InFrameData);
-				
+
 				FLiveLinkStaticDataStruct StaticDataCopy;
 				StaticDataCopy.InitializeWith(InSubject->GetStaticData());
-				
+
 				if (bPreProcessRebroadcastFrames)
 				{
 					InSubject->PreprocessFrame(StaticDataCopy, FrameDataCopy);
@@ -466,7 +480,7 @@ bool FLiveLinkClient::HandleSubjectRebroadcast(ILiveLinkSubject* InSubject, cons
 			}
 			else
 			{
-				UE_LOG(LogLiveLink, Warning, TEXT("Rebroadcaster doesn't exist, but was requested and failed"));
+				UE_LOGF(LogLiveLink, Warning, "Rebroadcaster doesn't exist, but was requested and failed");
 			}
 		}
 	}
@@ -482,6 +496,11 @@ bool FLiveLinkClient::HandleSubjectRebroadcast(ILiveLinkSubject* InSubject, cons
 void FLiveLinkClient::OnSubjectRemovedCallback(FLiveLinkSubjectKey InSubjectKey)
 {
 	RemoveRebroadcastedSubject(InSubjectKey);
+
+	{
+		FScopeLock Lock(&SubjectFrameCountersLock);
+		SubjectFrameCounters.Remove(InSubjectKey);
+	}
 }
 
 void FLiveLinkClient::RemoveRebroadcastedSubject(FLiveLinkSubjectKey InSubjectKey)
@@ -555,17 +574,9 @@ ELiveLinkSubjectState FLiveLinkClient::GetSubjectState(FLiveLinkSubjectName InSu
 			{
 				return ELiveLinkSubjectState::InvalidOrDisabled;
 			}
-			else if (VirtualSubject->IsPaused())
-			{
-				return ELiveLinkSubjectState::Paused;
-			}
-			else if (VirtualSubject->HasValidFrameSnapshot())
-			{
-				return ELiveLinkSubjectState::Connected;
-			}
 			else
 			{
-				return ELiveLinkSubjectState::InvalidOrDisabled;
+				return VirtualSubject->GetState();
 			}
 		}
 		else
@@ -585,7 +596,7 @@ ELiveLinkSubjectState FLiveLinkClient::GetSubjectState(FLiveLinkSubjectName InSu
 	case ETimedDataInputState::Unresponsive: return ELiveLinkSubjectState::Unresponsive;
 	case ETimedDataInputState::Disconnected: return ELiveLinkSubjectState::Disconnected;
 	default:
-		ensureMsgf(false, TEXT("Unhandled ETimedDataInputState::%d"), InputState);
+		ensureMsgf(false, TEXT("Unhandled ETimedDataInputState::%d"), EnumToUnderlyingType(InputState));
 		return ELiveLinkSubjectState::Unknown;
 	}
 }
@@ -595,7 +606,12 @@ FGuid FLiveLinkClient::AddSource(TSharedPtr<ILiveLinkSource> InSource)
 	check(Collection);
 
 	FGuid Guid;
-	if (Collection->FindSource(InSource) == nullptr)
+	if (FLiveLinkCollectionSourceItem* SourceItem = Collection->FindSource(InSource))
+	{
+		SourceItem->bPendingKill = false;
+		Guid = SourceItem->Guid;
+	}
+	else
 	{
 		ULiveLinkSourceSettings* Settings = nullptr;
 		Guid = FGuid::NewGuid();
@@ -615,6 +631,7 @@ FGuid FLiveLinkClient::AddSource(TSharedPtr<ILiveLinkSource> InSource)
 		InSource->ReceiveClient(this, Guid);
 		InSource->InitializeSettings(Settings);
 	}
+
 	return Guid;
 }
 
@@ -698,7 +715,7 @@ bool FLiveLinkClient::CreateSource(const FLiveLinkSourcePreset& InSourcePreset)
 			return false;
 		}
 
-		Source = InSourcePreset.Settings->Factory.Get()->GetDefaultObject<ULiveLinkSourceFactory>()->CreateSource(InSourcePreset.Settings->ConnectionString);
+		Source = InSourcePreset.Settings->Factory.Get()->GetDefaultObject<ULiveLinkSourceFactory>()->CreateSource(InSourcePreset);
 		if (!Source.IsValid())
 		{
 			FLiveLinkLog::Warning(TEXT("Create Source Failure: The source couldn't be created by the factory."));
@@ -752,7 +769,10 @@ void FLiveLinkClient::RemoveSource(FGuid InEntryGuid)
 
 void FLiveLinkClient::RemoveAllSources()
 {
+	CachedPresetSubjectSettings.Reset();
+
 	check(Collection);
+
 	Collection->ForEachSource([](FLiveLinkCollectionSourceItem& SourceItem)
 	{
 		// Don't remove virtual subject sources, or restoring Virtual Subjects will fail because their source doesn't exist anymore.
@@ -932,23 +952,50 @@ void FLiveLinkClient::PushSubjectStaticData_Internal(FPendingSubjectStatic&& Sub
 	// Prevent GC while we're creating UObjects since LL Client can potentially be ticked outside of the game thread.
 	FGCScopeGuard Guard;
 
-	if (LiveLinkSubject == nullptr)
+	if (LiveLinkSubject)
+	{
+		// If new static data was received, make sure it's rebroadcast
+		LiveLinkSubject->SetStaticDataAsRebroadcasted(false);
+	}
+	else
 	{
 		const ULiveLinkSettings* LiveLinkSettings = GetDefault<ULiveLinkSettings>();
 		const FLiveLinkRoleProjectSetting DefaultSetting = LiveLinkSettings->GetDefaultSettingForRole(SubjectStaticData.Role.Get());
 
 		{
 			// By default, try to reuse the previous subject settings when possible. The role and interpolation will be replaced but the other settings (such as bRebroadcastSubject) will be kept.
+			bool bRestoredFromPresetCache = false;
 			if (!SubjectSettings)
 			{
-				// Setting class should always be valid
-				UClass* SettingClass = DefaultSetting.SettingClass.Get();
-				if (SettingClass == nullptr)
+				// Check if we have cached preset settings for this subject.
+				// This allows preprocessors and other settings to survive source disconnection/reconnection.
+				if (TStrongObjectPtr<ULiveLinkSubjectSettings>* CachedSettings = CachedPresetSubjectSettings.Find(SubjectStaticData.SubjectKey.SubjectName))
 				{
-					SettingClass = ULiveLinkSubjectSettings::StaticClass();
-				}
+					FObjectDuplicationParameters Parameters = InitStaticDuplicateObjectParams(CachedSettings->Get(), GetTransientPackage());
+					Parameters.bSkipPostLoad = true;
+				
+					// Cannot call ordinary DuplicateObject() because it calls PostLoad for legacy reasons,
+					// which is not allowed anywhere except the GameThread.
+					SubjectSettings = TStrongObjectPtr{ Cast<ULiveLinkSubjectSettings>(StaticDuplicateObjectEx(Parameters)) };
 
-				SubjectSettings = TStrongObjectPtr{ NewObject<ULiveLinkSubjectSettings>(GetTransientPackage(), SettingClass) };
+					// PATCH until UE-250259 bug is fixed
+					SubjectSettings->ClearFlags(EObjectFlags::RF_NeedPostLoad | EObjectFlags::RF_NeedPostLoadSubobjects);
+
+					bRestoredFromPresetCache = true;
+				}
+				else
+				{
+					// Setting class should always be valid
+
+					UClass* SettingClass = DefaultSetting.SettingClass.Get();
+
+					if (SettingClass == nullptr)
+					{
+						SettingClass = ULiveLinkSubjectSettings::StaticClass();
+					}
+
+					SubjectSettings = TStrongObjectPtr{ NewObject<ULiveLinkSubjectSettings>(GetTransientPackage(), SettingClass) };
+				}
 			}
 
 			SubjectSettings->Initialize(SubjectStaticData.SubjectKey);
@@ -960,51 +1007,56 @@ void FLiveLinkClient::PushSubjectStaticData_Internal(FPendingSubjectStatic&& Sub
 				SubjectSettings->OriginalSourceName = **OriginalSourceName;
 			}
 
-			UClass* FrameInterpolationProcessorClass = DefaultSetting.FrameInterpolationProcessor.Get();
-			if (FrameInterpolationProcessorClass != nullptr)
+			// Skip default interpolation/preprocessor setup if we restored settings from a preset cache,
+			// since the cached settings already have the correct processors configured.
+			if (!bRestoredFromPresetCache)
 			{
-				UClass* InterpolationRole = FrameInterpolationProcessorClass->GetDefaultObject<ULiveLinkFrameInterpolationProcessor>()->GetRole();
-				if (SubjectStaticData.Role->IsChildOf(InterpolationRole))
+				UClass* FrameInterpolationProcessorClass = DefaultSetting.FrameInterpolationProcessor.Get();
+				if (FrameInterpolationProcessorClass != nullptr)
 				{
-					SubjectSettings->InterpolationProcessor = NewObject<ULiveLinkFrameInterpolationProcessor>(SubjectSettings.Get(), FrameInterpolationProcessorClass);
-					// Clear async flag since this might've been created outside the game thread.
-					SubjectSettings->InterpolationProcessor->AtomicallyClearInternalFlags(EInternalObjectFlags::Async);
-				}
-				else
-				{
-					FLiveLinkLog::Warning(TEXT("The interpolator '%s' is not valid for the Role '%s'"), *FrameInterpolationProcessorClass->GetName(), *SubjectStaticData.Role->GetName());
-				}
-			}
-			else
-			{
-				// If no settings were found for a specific role, check if the default interpolator is compatible with the role
-				UClass* FallbackInterpolationProcessorClass = LiveLinkSettings->FrameInterpolationProcessor.Get();
-				if (FallbackInterpolationProcessorClass != nullptr)
-				{
-					UClass* InterpolationRole = FallbackInterpolationProcessorClass->GetDefaultObject<ULiveLinkFrameInterpolationProcessor>()->GetRole();
+					UClass* InterpolationRole = FrameInterpolationProcessorClass->GetDefaultObject<ULiveLinkFrameInterpolationProcessor>()->GetRole();
 					if (SubjectStaticData.Role->IsChildOf(InterpolationRole))
 					{
-						SubjectSettings->InterpolationProcessor = NewObject<ULiveLinkFrameInterpolationProcessor>(SubjectSettings.Get(), FallbackInterpolationProcessorClass);
+						SubjectSettings->InterpolationProcessor = NewObject<ULiveLinkFrameInterpolationProcessor>(SubjectSettings.Get(), FrameInterpolationProcessorClass);
 						// Clear async flag since this might've been created outside the game thread.
 						SubjectSettings->InterpolationProcessor->AtomicallyClearInternalFlags(EInternalObjectFlags::Async);
 					}
-				}
-			}
-
-			for (TSubclassOf<ULiveLinkFramePreProcessor> PreProcessor : DefaultSetting.FramePreProcessors)
-			{
-				if (PreProcessor != nullptr)
-				{
-					UClass* PreProcessorRole = PreProcessor->GetDefaultObject<ULiveLinkFramePreProcessor>()->GetRole();
-					if (SubjectStaticData.Role->IsChildOf(PreProcessorRole))
-					{
-						TObjectPtr<ULiveLinkFramePreProcessor>& FramePreprocessor = SubjectSettings->PreProcessors.Add_GetRef(NewObject<ULiveLinkFramePreProcessor>(SubjectSettings.Get(), PreProcessor.Get()));
-						// Clear async flag since this might've been created outside the game thread.
-						FramePreprocessor->AtomicallyClearInternalFlags(EInternalObjectFlags::Async);
-					}
 					else
 					{
-						FLiveLinkLog::Warning(TEXT("The pre processor '%s' is not valid for the Role '%s'"), *PreProcessor->GetName(), *SubjectStaticData.Role->GetName());
+						FLiveLinkLog::Warning(TEXT("The interpolator '%s' is not valid for the Role '%s'"), *FrameInterpolationProcessorClass->GetName(), *SubjectStaticData.Role->GetName());
+					}
+				}
+				else
+				{
+					// If no settings were found for a specific role, check if the default interpolator is compatible with the role
+					UClass* FallbackInterpolationProcessorClass = LiveLinkSettings->FrameInterpolationProcessor.Get();
+					if (FallbackInterpolationProcessorClass != nullptr)
+					{
+						UClass* InterpolationRole = FallbackInterpolationProcessorClass->GetDefaultObject<ULiveLinkFrameInterpolationProcessor>()->GetRole();
+						if (SubjectStaticData.Role->IsChildOf(InterpolationRole))
+						{
+							SubjectSettings->InterpolationProcessor = NewObject<ULiveLinkFrameInterpolationProcessor>(SubjectSettings.Get(), FallbackInterpolationProcessorClass);
+							// Clear async flag since this might've been created outside the game thread.
+							SubjectSettings->InterpolationProcessor->AtomicallyClearInternalFlags(EInternalObjectFlags::Async);
+						}
+					}
+				}
+
+				for (TSubclassOf<ULiveLinkFramePreProcessor> PreProcessor : DefaultSetting.FramePreProcessors)
+				{
+					if (PreProcessor != nullptr)
+					{
+						UClass* PreProcessorRole = PreProcessor->GetDefaultObject<ULiveLinkFramePreProcessor>()->GetRole();
+						if (SubjectStaticData.Role->IsChildOf(PreProcessorRole))
+						{
+							TObjectPtr<ULiveLinkFramePreProcessor>& FramePreprocessor = SubjectSettings->PreProcessors.Add_GetRef(NewObject<ULiveLinkFramePreProcessor>(SubjectSettings.Get(), PreProcessor.Get()));
+							// Clear async flag since this might've been created outside the game thread.
+							FramePreprocessor->AtomicallyClearInternalFlags(EInternalObjectFlags::Async);
+						}
+						else
+						{
+							FLiveLinkLog::Warning(TEXT("The pre processor '%s' is not valid for the Role '%s'"), *PreProcessor->GetName(), *SubjectStaticData.Role->GetName());
+						}
 					}
 				}
 			}
@@ -1085,6 +1137,18 @@ void FLiveLinkClient::PushSubjectFrameData_AnyThread(const FLiveLinkSubjectKey& 
 	bool bCanPushFrame = true;
 
 	TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("FLiveLinkClient::PushSubjectFrameData_AnyThread %s"), *InSubjectKey.SubjectName.Name.ToString()));
+
+	// Assign FrameId using uint32 wraparound arithmetic.
+	if (FLiveLinkBaseFrameData* BaseData = SubjectFrame.FrameData.GetBaseData())
+	{
+		if (BaseData->FrameId == INDEX_NONE)
+		{
+			FScopeLock Lock(&SubjectFrameCountersLock);
+			FLiveLinkFrameIdentifier& Counter = SubjectFrameCounters.FindOrAdd(InSubjectKey, 0);
+			BaseData->FrameId = Counter;
+			Counter = int32(uint32(Counter) + 1u);
+		}
+	}
 
 	{
 		FScopeLock Lock(&PendingFramesCriticalSection);
@@ -1196,7 +1260,13 @@ void FLiveLinkClient::PushSubjectFrameData_Internal(FPendingSubjectFrame&& Subje
 	if (SubjectFrameData.FrameData.GetBaseData())
 	{
 		SubjectFrameData.FrameData.GetBaseData()->ArrivalTime.WorldTime = FPlatformTime::Seconds();
-		const TOptional<FQualifiedFrameTime>& CurrentTime = FApp::GetCurrentFrameTime();
+
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		// Have to use the unsafe method since we're calling this outside the game thread.
+		FAppTime Time = FAppTime::Get_UnsafeNoCheck();
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+		const TOptional<FQualifiedFrameTime>& CurrentTime = Time.CurrentFrameTime;
 		if (CurrentTime.IsSet())
 		{
 			SubjectFrameData.FrameData.GetBaseData()->ArrivalTime.SceneTime = *CurrentTime;
@@ -1254,7 +1324,7 @@ void FLiveLinkClient::PushSubjectFrameData_Internal(FPendingSubjectFrame&& Subje
 						if (SubjectItem.GetLiveSubject()->EvaluateFrameAtWorldTime(SubjectFrameData.FrameData.GetBaseData()->WorldTime.GetSourceTime(), SubjectItem.GetLinkSettings()->Role, ChildData))
 						{
 							const FTimecode FrameTC = FTimecode::FromFrameNumber(FrameData.GetBaseData()->MetaData.SceneTime.Time.GetFrame(), FrameData.GetBaseData()->MetaData.SceneTime.Rate);
-							UE_LOG(LogLiveLink, Verbose, TEXT("LiveLinkHub Parent (%s) - Child '%s' adding frame with Timecode:[%s.%0.3f] - SourceTime: %0.4f, Offset: %0.6f, CorrectedTime: %0.4f"), *SubjectKey.SubjectName.ToString(), *SubjectItem.Key.SubjectName.ToString(), *FrameTC.ToString(), FrameData.GetBaseData()->MetaData.SceneTime.Time.GetSubFrame(), FrameData.GetBaseData()->WorldTime.GetSourceTime(), FrameData.GetBaseData()->WorldTime.GetOffset(), FrameData.GetBaseData()->WorldTime.GetOffsettedTime());
+							UE_LOGF(LogLiveLink, Verbose, "LiveLinkHub Parent (%ls) - Child '%ls' adding frame with Timecode:[%ls.%0.3f] - SourceTime: %0.4f, Offset: %0.6f, CorrectedTime: %0.4f", *SubjectKey.SubjectName.ToString(), *SubjectItem.Key.SubjectName.ToString(), *FrameTC.ToString(), FrameData.GetBaseData()->MetaData.SceneTime.Time.GetSubFrame(), FrameData.GetBaseData()->WorldTime.GetSourceTime(), FrameData.GetBaseData()->WorldTime.GetOffset(), FrameData.GetBaseData()->WorldTime.GetOffsettedTime());
 
 							ChildData.FrameData.GetBaseData()->MetaData.SceneTime = FrameData.GetBaseData()->MetaData.SceneTime;
 							ChildData.FrameData.GetBaseData()->MetaData.SceneTime.Rate = FrameData.GetBaseData()->MetaData.SceneTime.Rate;
@@ -1295,6 +1365,14 @@ bool FLiveLinkClient::CreateSubject(const FLiveLinkSubjectPreset& InSubjectPrese
 	{
 		FLiveLinkLog::Warning(TEXT("Create Subject Failure: The subject name is invalid."));
 		return false;
+	}
+
+	// Cache the preset settings so they can be restored if the subject is recreated later
+	// (e.g., after source disconnection/reconnection).
+	if (InSubjectPreset.Settings)
+	{
+		CachedPresetSubjectSettings.Add(InSubjectPreset.Key.SubjectName,
+			TStrongObjectPtr{DuplicateObject<ULiveLinkSubjectSettings>(InSubjectPreset.Settings, GetTransientPackage())});
 	}
 
 	FLiveLinkCollectionSourceItem* SourceItem = Collection->FindSource(InSubjectPreset.Key.Source);
@@ -1374,7 +1452,7 @@ void FLiveLinkClient::PauseSubject_AnyThread(FLiveLinkSubjectName SubjectName)
 
 			if (!IsSubjectValid(SubjectName))
 			{
-				UE_LOG(LogLiveLink, Warning, TEXT("Could not pause subject %s since it's not in a valid state."), *SubjectName.ToString());
+				UE_LOGF(LogLiveLink, Warning, "Could not pause subject %ls since it's not in a valid state.", *SubjectName.ToString());
 				return;
 			}
 
@@ -1574,9 +1652,9 @@ bool FLiveLinkClient::IsSubjectValid(const FLiveLinkSubjectKey& InSubjectKey) co
 	{
 		if (SubjectItem->GetSubject()->HasValidFrameSnapshot())
 		{
-			if (SubjectItem->GetVirtualSubject())
+			if (ULiveLinkVirtualSubject* VSubject = SubjectItem->GetVirtualSubject())
 			{
-				return true;
+				return VSubject->GetState() == ELiveLinkSubjectState::Connected;
 			}
 
 			if (FLiveLinkSubject* LiveSubject = SubjectItem->GetLiveSubject())
@@ -1619,6 +1697,14 @@ bool FLiveLinkClient::IsSubjectEnabled(FLiveLinkSubjectName InSubjectName) const
 void FLiveLinkClient::SetSubjectEnabled(const FLiveLinkSubjectKey& InSubjectKey, bool bInEnabled)
 {
 	Collection->SetSubjectEnabled(InSubjectKey, bInEnabled);
+}
+
+void FLiveLinkClient::SetSubjectEnabled(FLiveLinkSubjectName SubjectName, bool bInEnabled)
+{
+	if (const FLiveLinkSubjectKey* FoundSubjectKey = EnabledSubjects.Find(SubjectName))
+	{
+		Collection->SetSubjectEnabled(*FoundSubjectKey, bInEnabled);
+	}
 }
 
 bool FLiveLinkClient::IsSubjectTimeSynchronized(const FLiveLinkSubjectKey& InSubjectKey) const
@@ -1729,13 +1815,12 @@ FText FLiveLinkClient::GetSourceNameOverride(const FLiveLinkSubjectKey& SubjectK
 	FText SourceType = GetSourceType(SubjectKey.Source);
 	FText SourceNameOverride = SourceType;
 
-	UObject* Settings = GetSubjectSettings(SubjectKey);
-	if (ULiveLinkSubjectSettings* SubjectSettings = Cast<ULiveLinkSubjectSettings>(Settings))
+	ULiveLinkSubjectSettings* SubjectSettings = Cast<ULiveLinkSubjectSettings>(GetSubjectSettings(SubjectKey));
+	ULiveLinkSourceSettings* SourceSettings = GetSourceSettings(SubjectKey.Source);
+
+	if (SubjectSettings && SourceSettings)
 	{
-		if (!SubjectSettings->OriginalSourceName.IsNone())
-		{
-			SourceNameOverride = FText::Format(INVTEXT("{0} ({1})"), FText::FromName(SubjectSettings->OriginalSourceName), SourceType);
-		}
+		SourceNameOverride = SourceSettings->GetSourceNameOverride(SubjectSettings, SourceType);
 	}
 
 	return SourceNameOverride;
@@ -1827,7 +1912,7 @@ bool FLiveLinkClient::EvaluateFrame_AnyThread(FLiveLinkSubjectName InSubjectName
 #if WITH_EDITOR
 		if (OnLiveLinkSubjectEvaluated().IsBound())
 		{
-			FLiveLinkTime RequestedTime = FLiveLinkTime(CachedEngineTime, CachedEngineFrameTime.Get(FQualifiedFrameTime()));
+			FLiveLinkTime RequestedTime = FLiveLinkTime(FPlatformTime::Seconds(), CachedEngineFrameTime.Get(FQualifiedFrameTime()));
 			FLiveLinkTime ResultTime;
 			if (bResult)
 			{
@@ -1839,7 +1924,7 @@ bool FLiveLinkClient::EvaluateFrame_AnyThread(FLiveLinkSubjectName InSubjectName
 	}
 	else
 	{
-		UE_LOG(LogLiveLink, Verbose, TEXT("Subject '%s' is not enabled or doesn't exist"), *InSubjectName.ToString());
+		UE_LOGF(LogLiveLink, Verbose, "Subject '%ls' is not enabled or doesn't exist", *InSubjectName.ToString());
 	}
 
 	return bResult;
@@ -1881,7 +1966,7 @@ bool FLiveLinkClient::EvaluateFrameAtWorldTime_AnyThread(FLiveLinkSubjectName In
 	}
 	else
 	{
-		UE_LOG(LogLiveLink, Verbose, TEXT("Subject '%s' is not enabled or doesn't exist"), *InSubjectName.ToString());
+		UE_LOGF(LogLiveLink, Verbose, "Subject '%ls' is not enabled or doesn't exist", *InSubjectName.ToString());
 	}
 
 	return bResult;
@@ -1925,7 +2010,7 @@ bool FLiveLinkClient::EvaluateFrameAtSceneTime_AnyThread(FLiveLinkSubjectName In
 	}
 	else
 	{
-		UE_LOG(LogLiveLink, Verbose, TEXT("Subject '%s' is not enabled or doesn't exist"), *InSubjectName.ToString());
+		UE_LOGF(LogLiveLink, Verbose, "Subject '%ls' is not enabled or doesn't exist", *InSubjectName.ToString());
 	}
 
 	return bResult;

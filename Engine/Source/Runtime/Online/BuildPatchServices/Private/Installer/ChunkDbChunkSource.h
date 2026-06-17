@@ -28,12 +28,16 @@ namespace BuildPatchServices
 		// If true, once we complete a file we delete all the chunkdbs used to create it.
 		bool bDeleteChunkDBAfterUse = false;
 
+		// If we are loading from a chunkDB, in reverse order, we can truncate the chunkDB files as we go if desired.
+		// This is for preload support.
+		bool bTruncateChunkDbs = false;
+
 		/**
 		* Constructor which sets usual defaults, and takes params for values that cannot use a default.
 		* @param InChunkDbFiles    The chunkdb filename array.
 		*/
-		FChunkDbSourceConfig(const TArray<FString>& InChunkDbFiles)
-		: ChunkDbFiles(InChunkDbFiles)
+		FChunkDbSourceConfig(TArray<FString> InChunkDbFiles)
+			: ChunkDbFiles(MoveTemp(InChunkDbFiles))
 		{}
 	};
 
@@ -43,7 +47,7 @@ namespace BuildPatchServices
 	class IConstructorChunkDbChunkSource : public IConstructorChunkSource
 	{
 	public:
-		virtual ~IConstructorChunkDbChunkSource() {}
+		virtual ~IConstructorChunkDbChunkSource() = default;
 
 		/**
 		 * Get the set of chunks available in the chunkdbs which were provided to the source.
@@ -57,8 +61,9 @@ namespace BuildPatchServices
 
 		// As above, except use the remaining open chunkdbs for progressive disk space checking.		
 		virtual uint64 GetChunkDbSizesAtIndexes(const TArray<int32>& FileCompletionIndexes, TArray<uint64>& OutChunkDbSizesAtCompletion) const = 0;
-
+		
 		virtual void ReportFileCompletion(int32 RemainingChunkCount) =0;
+		virtual void TryTruncateFiles(int32 RemainingChunkCount) =0;
 
 		static IConstructorChunkDbChunkSource* CreateChunkDbSource(FChunkDbSourceConfig&& Configuration, IFileSystem* FileSystem, const TArray<FGuid>& ChunkAccessOrderList, 
 			IChunkDataSerialization* ChunkDataSerialization, IChunkDbChunkSourceStat* ChunkDbChunkSourceStat);
@@ -96,7 +101,7 @@ namespace BuildPatchServices
 		};
 
 	public:
-		virtual ~IChunkDbChunkSourceStat() {}
+		virtual ~IChunkDbChunkSourceStat() = default;
 
 		/**
 		 * Called when a batch of chunks are going to be loaded.

@@ -11,8 +11,9 @@
 #include "Math/Vector.h"
 #include "Math/Quat.h"
 #include "Math/TwoVectors.h"
+#include "UObject/CoreReflectedTypeAccessors.h"
 
-enum EInterpCurveMode
+enum EInterpCurveMode : int
 {
 	/** A straight line between two keypoint values. */
 	CIM_Linear,
@@ -37,6 +38,10 @@ enum EInterpCurveMode
 	/** Invalid or unknown curve type. */
 	CIM_Unknown
 };
+
+#ifdef COREUOBJECT_API
+template<> COREUOBJECT_API UEnum* StaticEnum<EInterpCurveMode>();
+#endif
 
 
 /**

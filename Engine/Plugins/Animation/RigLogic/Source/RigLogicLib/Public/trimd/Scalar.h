@@ -12,6 +12,7 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #ifdef _MSC_VER
     #pragma warning(pop)
 #endif
@@ -28,13 +29,16 @@ struct T128 {
 
     std::array<value_type, 4> data;
 
-    T128() : data{} {
+    T128() :
+        data{} {
     }
 
-    T128(value_type v1, value_type v2, value_type v3, value_type v4) : data({v1, v2, v3, v4}) {
+    T128(value_type v1, value_type v2, value_type v3, value_type v4) :
+        data({v1, v2, v3, v4}) {
     }
 
-    explicit T128(value_type value) : T128(value, value, value, value) {
+    explicit T128(value_type value) :
+        T128(value, value, value, value) {
     }
 
     static T128 fromAlignedSource(const value_type* source) {
@@ -50,22 +54,22 @@ struct T128 {
     }
 
     template<typename U>
-    static void prefetchT0(const U*  /*unused*/) {
+    static void prefetchT0(const U* /*unused*/) {
         // Intentionally noop
     }
 
     template<typename U>
-    static void prefetchT1(const U*  /*unused*/) {
+    static void prefetchT1(const U* /*unused*/) {
         // Intentionally noop
     }
 
     template<typename U>
-    static void prefetchT2(const U*  /*unused*/) {
+    static void prefetchT2(const U* /*unused*/) {
         // Intentionally noop
     }
 
     template<typename U>
-    static void prefetchNTA(const U*  /*unused*/) {
+    static void prefetchNTA(const U* /*unused*/) {
         // Intentionally noop
     }
 
@@ -156,73 +160,60 @@ struct T128 {
     }
 
     static constexpr std::size_t alignment() {
-        #if defined(__arm__) || defined(__aarch64__) || defined(_M_ARM) || defined(_M_ARM64)
-            return std::alignment_of<std::max_align_t>::value;
-        #else
-            return sizeof(decltype(data));
-        #endif
+#if defined(__arm__) || defined(__aarch64__) || defined(_M_ARM) || defined(_M_ARM64)
+        return std::alignment_of<std::max_align_t>::value;
+#else
+        return sizeof(decltype(data));
+#endif
     }
-
 };
 
 template<typename T>
 inline T128<T> operator==(const T128<T>& lhs, const T128<T>& rhs) {
-    return T128<T>{
-        bitcast<T>(static_cast<std::uint32_t>(-(lhs.data[0] == rhs.data[0]))),
-        bitcast<T>(static_cast<std::uint32_t>(-(lhs.data[1] == rhs.data[1]))),
-        bitcast<T>(static_cast<std::uint32_t>(-(lhs.data[2] == rhs.data[2]))),
-        bitcast<T>(static_cast<std::uint32_t>(-(lhs.data[3] == rhs.data[3])))
-    };
+    return T128<T>{bitcast<T>(static_cast<std::uint32_t>(-(lhs.data[0] == rhs.data[0]))),
+                   bitcast<T>(static_cast<std::uint32_t>(-(lhs.data[1] == rhs.data[1]))),
+                   bitcast<T>(static_cast<std::uint32_t>(-(lhs.data[2] == rhs.data[2]))),
+                   bitcast<T>(static_cast<std::uint32_t>(-(lhs.data[3] == rhs.data[3])))};
 }
 
 template<typename T>
 inline T128<T> operator!=(const T128<T>& lhs, const T128<T>& rhs) {
-    return T128<T>{
-        bitcast<T>(static_cast<std::uint32_t>(-(lhs.data[0] != rhs.data[0]))),
-        bitcast<T>(static_cast<std::uint32_t>(-(lhs.data[1] != rhs.data[1]))),
-        bitcast<T>(static_cast<std::uint32_t>(-(lhs.data[2] != rhs.data[2]))),
-        bitcast<T>(static_cast<std::uint32_t>(-(lhs.data[3] != rhs.data[3])))
-    };
+    return T128<T>{bitcast<T>(static_cast<std::uint32_t>(-(lhs.data[0] != rhs.data[0]))),
+                   bitcast<T>(static_cast<std::uint32_t>(-(lhs.data[1] != rhs.data[1]))),
+                   bitcast<T>(static_cast<std::uint32_t>(-(lhs.data[2] != rhs.data[2]))),
+                   bitcast<T>(static_cast<std::uint32_t>(-(lhs.data[3] != rhs.data[3])))};
 }
 
 template<typename T>
 inline T128<T> operator<(const T128<T>& lhs, const T128<T>& rhs) {
-    return T128<T>{
-        bitcast<T>(static_cast<std::uint32_t>(-(lhs.data[0] < rhs.data[0]))),
-        bitcast<T>(static_cast<std::uint32_t>(-(lhs.data[1] < rhs.data[1]))),
-        bitcast<T>(static_cast<std::uint32_t>(-(lhs.data[2] < rhs.data[2]))),
-        bitcast<T>(static_cast<std::uint32_t>(-(lhs.data[3] < rhs.data[3])))
-    };
+    return T128<T>{bitcast<T>(static_cast<std::uint32_t>(-(lhs.data[0] < rhs.data[0]))),
+                   bitcast<T>(static_cast<std::uint32_t>(-(lhs.data[1] < rhs.data[1]))),
+                   bitcast<T>(static_cast<std::uint32_t>(-(lhs.data[2] < rhs.data[2]))),
+                   bitcast<T>(static_cast<std::uint32_t>(-(lhs.data[3] < rhs.data[3])))};
 }
 
 template<typename T>
 inline T128<T> operator<=(const T128<T>& lhs, const T128<T>& rhs) {
-    return T128<T>{
-        bitcast<T>(static_cast<std::uint32_t>(-(lhs.data[0] <= rhs.data[0]))),
-        bitcast<T>(static_cast<std::uint32_t>(-(lhs.data[1] <= rhs.data[1]))),
-        bitcast<T>(static_cast<std::uint32_t>(-(lhs.data[2] <= rhs.data[2]))),
-        bitcast<T>(static_cast<std::uint32_t>(-(lhs.data[3] <= rhs.data[3])))
-    };
+    return T128<T>{bitcast<T>(static_cast<std::uint32_t>(-(lhs.data[0] <= rhs.data[0]))),
+                   bitcast<T>(static_cast<std::uint32_t>(-(lhs.data[1] <= rhs.data[1]))),
+                   bitcast<T>(static_cast<std::uint32_t>(-(lhs.data[2] <= rhs.data[2]))),
+                   bitcast<T>(static_cast<std::uint32_t>(-(lhs.data[3] <= rhs.data[3])))};
 }
 
 template<typename T>
 inline T128<T> operator>(const T128<T>& lhs, const T128<T>& rhs) {
-    return T128<T>{
-        bitcast<T>(static_cast<std::uint32_t>(-(lhs.data[0] > rhs.data[0]))),
-        bitcast<T>(static_cast<std::uint32_t>(-(lhs.data[1] > rhs.data[1]))),
-        bitcast<T>(static_cast<std::uint32_t>(-(lhs.data[2] > rhs.data[2]))),
-        bitcast<T>(static_cast<std::uint32_t>(-(lhs.data[3] > rhs.data[3])))
-    };
+    return T128<T>{bitcast<T>(static_cast<std::uint32_t>(-(lhs.data[0] > rhs.data[0]))),
+                   bitcast<T>(static_cast<std::uint32_t>(-(lhs.data[1] > rhs.data[1]))),
+                   bitcast<T>(static_cast<std::uint32_t>(-(lhs.data[2] > rhs.data[2]))),
+                   bitcast<T>(static_cast<std::uint32_t>(-(lhs.data[3] > rhs.data[3])))};
 }
 
 template<typename T>
 inline T128<T> operator>=(const T128<T>& lhs, const T128<T>& rhs) {
-    return T128<T>{
-        bitcast<T>(static_cast<std::uint32_t>(-(lhs.data[0] >= rhs.data[0]))),
-        bitcast<T>(static_cast<std::uint32_t>(-(lhs.data[1] >= rhs.data[1]))),
-        bitcast<T>(static_cast<std::uint32_t>(-(lhs.data[2] >= rhs.data[2]))),
-        bitcast<T>(static_cast<std::uint32_t>(-(lhs.data[3] >= rhs.data[3])))
-    };
+    return T128<T>{bitcast<T>(static_cast<std::uint32_t>(-(lhs.data[0] >= rhs.data[0]))),
+                   bitcast<T>(static_cast<std::uint32_t>(-(lhs.data[1] >= rhs.data[1]))),
+                   bitcast<T>(static_cast<std::uint32_t>(-(lhs.data[2] >= rhs.data[2]))),
+                   bitcast<T>(static_cast<std::uint32_t>(-(lhs.data[3] >= rhs.data[3])))};
 }
 
 template<typename T>
@@ -262,12 +253,10 @@ inline T128<T> operator^(const T128<T>& lhs, const T128<T>& rhs) {
 
 template<typename T>
 inline T128<T> operator~(const T128<T>& rhs) {
-    return T128<T>(
-        bitcast<T>(~bitcast<std::uint32_t>(rhs.data[0])),
-        bitcast<T>(~bitcast<std::uint32_t>(rhs.data[1])),
-        bitcast<T>(~bitcast<std::uint32_t>(rhs.data[2])),
-        bitcast<T>(~bitcast<std::uint32_t>(rhs.data[3]))
-        );
+    return T128<T>(bitcast<T>(~bitcast<std::uint32_t>(rhs.data[0])),
+                   bitcast<T>(~bitcast<std::uint32_t>(rhs.data[1])),
+                   bitcast<T>(~bitcast<std::uint32_t>(rhs.data[2])),
+                   bitcast<T>(~bitcast<std::uint32_t>(rhs.data[3])));
 }
 
 template<typename T>
@@ -284,10 +273,7 @@ inline void transpose(T128<T>& row0, T128<T>& row1, T128<T>& row2, T128<T>& row3
 
 template<typename T>
 inline T128<T> abs(const T128<T>& rhs) {
-    return {std::abs(rhs.data[0]),
-            std::abs(rhs.data[1]),
-            std::abs(rhs.data[2]),
-            std::abs(rhs.data[3])};
+    return {std::abs(rhs.data[0]), std::abs(rhs.data[1]), std::abs(rhs.data[2]), std::abs(rhs.data[3])};
 }
 
 template<typename T>
@@ -297,34 +283,34 @@ inline T128<T> andnot(const T128<T>& lhs, const T128<T>& rhs) {
 
 template<typename T>
 inline T128<T> rsqrt(const T128<T>& rhs) {
-    #ifndef TRIMD_ENABLE_FAST_INVERSE_SQRT
-        return T128<T>{1.0f / std::sqrt(rhs.data[0]),
-                       1.0f / std::sqrt(rhs.data[1]),
-                       1.0f / std::sqrt(rhs.data[2]),
-                       1.0f / std::sqrt(rhs.data[3])};
-    #else
-        std::uint32_t asInts[4];
-        std::memcpy(asInts, rhs.data.data(), sizeof(asInts));
-        asInts[0] = 0x5f1ffff9 - (asInts[0] >> 1);
-        asInts[1] = 0x5f1ffff9 - (asInts[1] >> 1);
-        asInts[2] = 0x5f1ffff9 - (asInts[2] >> 1);
-        asInts[3] = 0x5f1ffff9 - (asInts[3] >> 1);
-        T128<T> result;
-        std::memcpy(result.data.data(), asInts, sizeof(asInts));
-        result.data[0] *= 0.703952253f * (2.38924456f - rhs.data[0] * result.data[0] * result.data[0]);
-        result.data[1] *= 0.703952253f * (2.38924456f - rhs.data[1] * result.data[1] * result.data[1]);
-        result.data[2] *= 0.703952253f * (2.38924456f - rhs.data[2] * result.data[2] * result.data[2]);
-        result.data[3] *= 0.703952253f * (2.38924456f - rhs.data[3] * result.data[3] * result.data[3]);
-        return result;
-    #endif  // TRIMD_ENABLE_FAST_INVERSE_SQRT
+#ifndef TRIMD_ENABLE_FAST_INVERSE_SQRT
+    return T128<T>{1.0f / std::sqrt(rhs.data[0]),
+                   1.0f / std::sqrt(rhs.data[1]),
+                   1.0f / std::sqrt(rhs.data[2]),
+                   1.0f / std::sqrt(rhs.data[3])};
+#else
+    std::uint32_t asInts[4];
+    std::memcpy(asInts, rhs.data.data(), sizeof(asInts));
+    asInts[0] = 0x5f1ffff9 - (asInts[0] >> 1);
+    asInts[1] = 0x5f1ffff9 - (asInts[1] >> 1);
+    asInts[2] = 0x5f1ffff9 - (asInts[2] >> 1);
+    asInts[3] = 0x5f1ffff9 - (asInts[3] >> 1);
+    T128<T> result;
+    std::memcpy(result.data.data(), asInts, sizeof(asInts));
+    result.data[0] *= 0.703952253f * (2.38924456f - rhs.data[0] * result.data[0] * result.data[0]);
+    result.data[1] *= 0.703952253f * (2.38924456f - rhs.data[1] * result.data[1] * result.data[1]);
+    result.data[2] *= 0.703952253f * (2.38924456f - rhs.data[2] * result.data[2] * result.data[2]);
+    result.data[3] *= 0.703952253f * (2.38924456f - rhs.data[3] * result.data[3] * result.data[3]);
+    return result;
+#endif  // TRIMD_ENABLE_FAST_INVERSE_SQRT
 }
 
 using F128 = T128<float>;
 using F256 = fallback::T256<F128>;
-using fallback::transpose;
 using fallback::abs;
 using fallback::andnot;
 using fallback::rsqrt;
+using fallback::transpose;
 
 }  // namespace scalar
 

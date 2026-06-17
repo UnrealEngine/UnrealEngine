@@ -4,7 +4,6 @@
 #include "CoreMinimal.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "RHI.h"
-#include "RendererModule.h"
 #include "ShaderParameterMacros.h"
 #include "RenderGraphResources.h"
 #include "RenderGraphBuilder.h"
@@ -24,6 +23,7 @@
 #include "Materials/MaterialRenderProxy.h"
 #include "ViewData.h"
 #include "GPUSkinCache.h"
+#include "SceneCulling/SceneCullingRenderer.h"
 
 static TAutoConsoleVariable<int32> CVarCullInstances(
 	TEXT("r.CullInstances"),
@@ -183,7 +183,8 @@ FInstanceCullingContext::FInstanceCullingContext(
 	const TRefCountPtr<IPooledRenderTarget>& InPrevHZB,
 	EInstanceCullingMode InInstanceCullingMode,
 	EInstanceCullingFlags InFlags,
-	EBatchProcessingMode InSingleInstanceProcessingMode) :
+	EBatchProcessingMode InSingleInstanceProcessingMode,
+	FSceneCullingRendererHierarchicalCullingQuery* InCullingQuery) :
 	InstanceCullingManager(InInstanceCullingManager),
 	ShaderPlatform(InShaderPlatform),
 	ViewIds(InViewIds),
@@ -193,7 +194,8 @@ FInstanceCullingContext::FInstanceCullingContext(
 	Flags(InFlags),
 	SingleInstanceProcessingMode(InSingleInstanceProcessingMode),
 	InstanceCullingStaticSlot(IsMobilePlatform(InShaderPlatform) ? GetStaticUniformBufferSlot(InShaderPlatform) : MAX_UNIFORM_BUFFER_STATIC_SLOTS),
-	bUsesUniformBufferView(PlatformGPUSceneUsesUniformBufferView(InShaderPlatform))
+	bUsesUniformBufferView(PlatformGPUSceneUsesUniformBufferView(InShaderPlatform)),
+	CullingQuery(InCullingQuery)
 {
 #if MESH_DRAW_COMMAND_STATS
 	if (FMeshDrawCommandStatsManager* Instance = FMeshDrawCommandStatsManager::Get())
@@ -235,6 +237,7 @@ void FInstanceCullingContext::ResetCommands(int32 MaxNumCommands)
 	InstanceIdOffsets.Empty(MaxNumCommands);
 	PayloadData.Empty(MaxNumCommands);
 	TotalInstances = 0U;
+	bHasAnyIndirectDraw = false;
 
 	DrawCommandCompactionData.Empty(MaxNumCommands);
 	CompactionBlockDataIndices.Reset();
@@ -535,12 +538,6 @@ public:
 		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
 		FInstanceProcessingGPULoadBalancer::SetShaderDefines(OutEnvironment);
 
-		// Force use of DXC for platforms compiled with hlslcc due to hlslcc's inability to handle member functions in structs
-		if (FDataDrivenShaderPlatformInfo::GetIsHlslcc(Parameters.Platform))
-		{
-			OutEnvironment.CompilerFlags.Add(CFLAG_ForceDXC);
-		}
-
 		// This shader takes a very long time to compile with FXC, so we pre-compile it with DXC first and then forward the optimized HLSL to FXC.
 		OutEnvironment.CompilerFlags.Add(CFLAG_PrecompileWithDXC);
 
@@ -559,9 +556,7 @@ public:
 		EBatchProcessingMode ProcessingMode = (PermutationVector.Get<FSingleInstanceModeDim>() ? EBatchProcessingMode::UnCulled : EBatchProcessingMode::Generic);
 		OutEnvironment.SetDefine(TEXT("INSTANCE_DATA_STRIDE_ELEMENTS"), GetInstanceDataStrideElements(Parameters.Platform, ProcessingMode));
 
-		static const auto CVarPrimitiveHasTileOffsetData = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.PrimitiveHasTileOffsetData"));
-		const bool bPrimitiveHasTileOffsetData = CVarPrimitiveHasTileOffsetData->GetValueOnAnyThread() != 0;
-		OutEnvironment.SetDefine(TEXT("PRIMITIVE_HAS_TILEOFFSET_DATA"), bPrimitiveHasTileOffsetData ? 1 : 0);
+		OutEnvironment.SetDefine(TEXT("PRIMITIVE_HAS_TILEOFFSET_DATA"), GPrimitiveHasTileOffsetData);
 
 		DynamicMeshBoundsModifyCompilationEnvironment(Parameters, OutEnvironment);
 	}
@@ -602,6 +597,7 @@ public:
 
 		SHADER_PARAMETER(int32, DynamicInstanceIdOffset)
 		SHADER_PARAMETER(int32, DynamicInstanceIdMax)
+		SHADER_PARAMETER(uint32, bDrawOnlySelected)
 	END_SHADER_PARAMETER_STRUCT()
 };
 IMPLEMENT_GLOBAL_SHADER(FBuildInstanceIdBufferAndCommandsFromPrimitiveIdsCs, "/Engine/Private/InstanceCulling/BuildInstanceDrawCommands.usf", "InstanceCullBuildInstanceIdBufferCS", SF_Compute);
@@ -692,7 +688,8 @@ void FInstanceCullingContext::BuildRenderingCommands(FRDGBuilder& GraphBuilder, 
 
 bool FInstanceCullingContext::HasCullingCommands() const
 {
-	check(!SyncPrerequisitesFunc);  return TotalInstances > 0;
+	check(!SyncPrerequisitesFunc);  
+	return bHasAnyIndirectDraw || TotalInstances > 0u;
 }
 
 void FInstanceCullingContext::BuildRenderingCommandsInternal(
@@ -753,7 +750,6 @@ void FInstanceCullingContext::BuildRenderingCommandsInternal(
 	const bool bAllowWPODisable = InstanceCullingManager != nullptr;
 
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, BuildRenderingCommands, "BuildRenderingCommands(Culling=%s)", bCullInstances ? TEXT("On") : TEXT("Off"));
-	RDG_GPU_STAT_SCOPE(GraphBuilder, BuildRenderingCommands);
 
 	const bool bOrderPreservationEnabled = IsInstanceOrderPreservationEnabled();
 	const uint32 NumCompactionBlocks = uint32(CompactionBlockDataIndices.Num());
@@ -811,6 +807,7 @@ void FInstanceCullingContext::BuildRenderingCommandsInternal(
 	PassParametersTmp.GPUSceneParameters = GPUScene.GetShaderParameters(GraphBuilder);
 	PassParametersTmp.DynamicInstanceIdOffset = DynamicInstanceIdOffset;
 	PassParametersTmp.DynamicInstanceIdMax = DynamicInstanceIdOffset + DynamicInstanceIdNum;
+	PassParametersTmp.bDrawOnlySelected = EnumHasAnyFlags(Flags, EInstanceCullingFlags::DrawOnlySelected);
 
 	// Compaction parameters
 	PassParametersTmp.DrawCommandCompactionData = DrawCommandCompactionDataSRV;
@@ -956,6 +953,12 @@ void FInstanceCullingContext::BuildRenderingCommandsInternal(
 		}
 	}
 
+	// If there were no instances & thus the compute passes were skipped we need to clear the buffer to signal to RDG that it is ok to bind it later.
+	if (TotalInstances == 0u)
+	{
+		AddClearUAVPass(GraphBuilder, InstanceIdsBufferUAV, 0u);
+	}
+
 	InstanceCullingDrawParams->DrawIndirectArgsBuffer = DrawIndirectArgsRDG;
 	InstanceCullingDrawParams->InstanceIdOffsetBuffer = InstanceIdOffsetBufferRDG;
 	
@@ -1071,7 +1074,6 @@ FInstanceCullingDeferredContext *FInstanceCullingContext::CreateDeferredContext(
 	INST_CULL_CALLBACK_BIN_INDEX(DeferredContext->ArrayName[BinIndex].GetData()), \
 	INST_CULL_CALLBACK_BIN_INDEX(DeferredContext->ArrayName[BinIndex].Num() * sizeof(DeferredContext->ArrayName[BinIndex][0]))
 
-	const ERHIFeatureLevel::Type FeatureLevel = GPUScene.GetFeatureLevel();
 	const EShaderPlatform ShaderPlatform = GPUScene.GetShaderPlatform();
 
 	FInstanceCullingDeferredContext* DeferredContext = GraphBuilder.AllocObject<FInstanceCullingDeferredContext>(ShaderPlatform, &InstanceCullingManager, NumBins);
@@ -1080,7 +1082,6 @@ FInstanceCullingDeferredContext *FInstanceCullingContext::CreateDeferredContext(
 	const bool bAllowWPODisable = true;
 
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, BuildRenderingCommandsDeferred, "BuildRenderingCommandsDeferred(Culling=%s)", bCullInstances ? TEXT("On") : TEXT("Off"));
-	RDG_GPU_STAT_SCOPE(GraphBuilder, BuildRenderingCommandsDeferred);
 
 	TArray<FBuildInstanceIdBufferAndCommandsFromPrimitiveIdsCs::FParameters*> PassParameters;
 	PassParameters.SetNum(NumBins);
@@ -1132,7 +1133,7 @@ FInstanceCullingDeferredContext *FInstanceCullingContext::CreateDeferredContext(
 	DeferredContext->DrawIndirectArgsBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc(), TEXT("InstanceCulling.DrawIndirectArgsBuffer"), INST_CULL_CALLBACK(IndirectArgsNumWords * DeferredContext->IndirectArgs.Num()));
 	GraphBuilder.QueueBufferUpload(DeferredContext->DrawIndirectArgsBuffer, INST_CULL_CALLBACK(DeferredContext->IndirectArgs.GetData()), INST_CULL_CALLBACK(GetArrayDataSize(DeferredContext->IndirectArgs)));
 
-	FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(FeatureLevel);
+	FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(ShaderPlatform);
 
 	// Note: we redundantly clear the instance counts here as there is some issue with replays on certain consoles.
 	AddClearIndirectArgInstanceCountPass(GraphBuilder, ShaderMap, DeferredContext->DrawIndirectArgsBuffer, INST_CULL_CALLBACK(DeferredContext->IndirectArgs.Num()));
@@ -1433,6 +1434,16 @@ void FInstanceCullingContext::AddClearIndirectArgInstanceCountPass(FRDGBuilder& 
 	}
 }
 
+static float UnpackScreenSizeHelper(uint32 PackedScreenSize, EMeshDrawCommandCullingPayloadFlags CurrentFlags, EMeshDrawCommandCullingPayloadFlags TestFlag, float DefaultValue)
+{
+	if (EnumHasAnyFlags(CurrentFlags, TestFlag))
+	{
+		return FMeshDrawCommandCullingPayload::UnpackScreenSize(PackedScreenSize);
+	}
+
+	return DefaultValue;
+}
+
 /**
  * Allocate indirect arg slots for all meshes to use instancing,
  * add commands that populate the indirect calls and index & id buffers, and
@@ -1442,7 +1453,7 @@ void FInstanceCullingContext::AddClearIndirectArgInstanceCountPass(FRDGBuilder& 
 void FInstanceCullingContext::SetupDrawCommands(
 	FMeshCommandOneFrameArray& VisibleMeshDrawCommandsInOut,
 	bool bInCompactIdenticalCommands,
-	const FScene *Scene,
+	const FScene* Scene,
 	// Stats
 	int32& MaxInstances,
 	int32& VisibleMeshDrawCommandsNum,
@@ -1484,6 +1495,7 @@ void FInstanceCullingContext::SetupDrawCommands(
 
 	int32 CurrentStateBucketId = -1;
 	EMeshDrawCommandCullingPayloadFlags CurrentCullingPayloadFlags = EMeshDrawCommandCullingPayloadFlags::Default;
+	FMeshDrawCommandCullingPayload CurrentCullingPayload;
 	MaxInstances = 1;
 	// Only used to supply stats
 	uint32 CurrentAutoInstanceCount = 1;
@@ -1497,6 +1509,11 @@ void FInstanceCullingContext::SetupDrawCommands(
 	const uint32 MaxGenericBatchSize = bUsesUniformBufferView ? PLATFORM_MAX_UNIFORM_BUFFER_RANGE / UniformViewInstanceStride[0] : MAX_uint32;
 	const uint32 MaxPrimitiveBatchSize = bUsesUniformBufferView ? PLATFORM_MAX_UNIFORM_BUFFER_RANGE / UniformViewInstanceStride[1] : MAX_uint32;
 	
+	// Used to detect when we change from direct to indirect and break auto instancing there. This is a workaround for the fact that we need an indirect draw to support GPU culling and when MDCs are identical they could batch together otherwise.
+	// In the future we should rework the below to instead decide the draw command at the end, but this is complicated by the mobile GPU scene batching.
+	// Note: initial value is arbitrary because we will never use the result during the first iteration as CurrentStateBucketId is initialized to -1
+	bool bPrevUseIndirectDraw = false;
+
 	// Allocate conservatively for all commands, may not use all.
 	for (int32 DrawCommandIndex = 0; DrawCommandIndex < NumDrawCommandsIn; ++DrawCommandIndex)
 	{
@@ -1516,7 +1533,14 @@ void FInstanceCullingContext::SetupDrawCommands(
 		const bool bCompactIdenticalCommands = bInCompactIdenticalCommands && !(bUseIndirectDraw && bPreserveInstanceOrder) 
 			&& (bUsesUniformBufferView ? (CurrentAutoInstanceCount < MaxPrimitiveBatchSize && !bUseIndirectDraw) : true);
 
-		if (bCompactIdenticalCommands && CurrentStateBucketId != -1 && VisibleMeshDrawCommand.StateBucketId == CurrentStateBucketId && VisibleMeshDrawCommand.CullingPayloadFlags == CurrentCullingPayloadFlags)
+		const bool bChangedFromDirectToIndirect = !bPrevUseIndirectDraw && bUseIndirectDraw;
+		bPrevUseIndirectDraw = bUseIndirectDraw;
+
+		bool bMeshDrawCommandMatch = VisibleMeshDrawCommand.StateBucketId == CurrentStateBucketId
+									&& VisibleMeshDrawCommand.CullingPayloadFlags == CurrentCullingPayloadFlags
+									&& VisibleMeshDrawCommand.CullingPayload.PackedData == CurrentCullingPayload.PackedData;
+
+		if (bCompactIdenticalCommands && CurrentStateBucketId != -1 && bMeshDrawCommandMatch && !bChangedFromDirectToIndirect)
 		{
 			// Drop since previous covers for this
 
@@ -1562,6 +1586,7 @@ void FInstanceCullingContext::SetupDrawCommands(
 
 				if (bUseIndirectDraw)
 				{
+					bHasAnyIndirectDraw = true;
  					DrawCmd.IndirectArgsOffsetOrNumInstances = CurrentIndirectArgsOffset * FInstanceCullingContext::IndirectArgsNumWords * sizeof(uint32);
 				}
 				else
@@ -1578,6 +1603,7 @@ void FInstanceCullingContext::SetupDrawCommands(
 			// Record the last bucket ID (may be -1)
 			CurrentStateBucketId = VisibleMeshDrawCommand.StateBucketId;
 			CurrentCullingPayloadFlags = VisibleMeshDrawCommand.CullingPayloadFlags;
+			CurrentCullingPayload = VisibleMeshDrawCommand.CullingPayload;
 
 			// If we have dropped any we need to move up to maintain 1:1
 			if (DrawCommandIndex > NumDrawCommandsOut)
@@ -1615,10 +1641,38 @@ void FInstanceCullingContext::SetupDrawCommands(
 			{
 				check(Scene != nullptr);
 				check(!VisibleMeshDrawCommand.PrimitiveIdInfo.bIsDynamicPrimitive);
-				uint32 NumInstances = uint32(Scene->Primitives[VisibleMeshDrawCommand.PrimitiveIdInfo.ScenePrimitiveId]->GetNumInstanceSceneDataEntries());
+				
+				const FPrimitiveSceneInfo* RESTRICT PrimitiveSceneInfo = Scene->Primitives[VisibleMeshDrawCommand.PrimitiveIdInfo.ScenePrimitiveId];
+				uint32 NumInstances = uint32(PrimitiveSceneInfo->GetNumInstanceSceneDataEntries());
 				if (NumInstances > 0u)
 				{
-					AddInstancesToDrawCommand(CurrentIndirectArgsOffset, VisibleMeshDrawCommand.PrimitiveIdInfo.InstanceSceneDataOffset, 0, NumInstances, InstanceFlags, MaxGenericBatchSize);
+					if (const FSceneCulling::FPrimitiveCullingInfo* PrimitiveCullingData = CullingQuery ? CullingQuery->GetCullingInfo(PrimitiveSceneInfo->GetPersistentIndex()) : nullptr)
+					{
+						FVector2f MinMaxLODScreenSize(
+							UnpackScreenSizeHelper(VisibleMeshDrawCommand.CullingPayload.MinScreenSize, CurrentCullingPayloadFlags, EMeshDrawCommandCullingPayloadFlags::MinScreenSizeCull, std::numeric_limits<float>::lowest()),
+							UnpackScreenSizeHelper(VisibleMeshDrawCommand.CullingPayload.MaxScreenSize, CurrentCullingPayloadFlags, EMeshDrawCommandCullingPayloadFlags::MaxScreenSizeCull, std::numeric_limits<float>::max())
+						);
+						
+						int32 NumInstancesDrawn = 0;
+						int32 FirstInstance = 0;
+						for (int32 ItemIndex = 0; ItemIndex < PrimitiveCullingData->Items.Num(); ++ItemIndex)
+						{
+							const auto& Item = PrimitiveCullingData->Items[ItemIndex];
+							bool bIsVisible = CullingQuery->IsVisible(*PrimitiveCullingData, ItemIndex);
+							
+							// TODO: track start/end and only add once if e.g., all are visible?
+							if (bIsVisible && CullingQuery->IsLODVisible(*PrimitiveCullingData, ItemIndex, MinMaxLODScreenSize))
+							{
+								AddInstancesToDrawCommand(CurrentIndirectArgsOffset, VisibleMeshDrawCommand.PrimitiveIdInfo.InstanceSceneDataOffset + FirstInstance, NumInstancesDrawn, Item.NumInstances, InstanceFlags, MaxGenericBatchSize);
+								NumInstancesDrawn += Item.NumInstances;
+							}
+							FirstInstance += Item.NumInstances;
+						}
+					}
+					else
+					{
+						AddInstancesToDrawCommand(CurrentIndirectArgsOffset, VisibleMeshDrawCommand.PrimitiveIdInfo.InstanceSceneDataOffset, 0, NumInstances, InstanceFlags, MaxGenericBatchSize);
+					}
 				}
 			}
 			else

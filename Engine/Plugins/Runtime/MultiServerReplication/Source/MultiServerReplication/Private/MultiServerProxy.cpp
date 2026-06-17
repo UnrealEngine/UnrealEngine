@@ -2,6 +2,7 @@
 
 #include "MultiServerProxy.h"
 #include "UnrealEngine.h"
+#include "EngineUtils.h"
 #include "Engine/LocalPlayer.h"
 #include "Engine/GameInstance.h"
 #include "Engine/NetworkObjectList.h"
@@ -11,11 +12,85 @@
 #include "Net/Core/Misc/NetSubObjectRegistry.h"
 #include "Net/NetworkMetricsDatabase.h"
 #include "Net/NetworkMetricsDefs.h"
+#include "Engine/LevelStreaming.h"
+#include "GameFramework/UpdateLevelVisibilityLevelInfo.h"
+
+#include "Iris/ReplicationSystem/ReplicationSystem.h"
+#include "Net/Iris/ReplicationSystem/EngineReplicationBridge.h"
+#include "Net/Iris/ReplicationSystem/ReplicationSystemUtil.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogNetProxy, Log, All);
 
 namespace UE::MultiServerProxy::Private
 {
+	static void CopyParmsFromFunction(TArray<uint8>& DestParms, const void* SrcData, int32 Size, const UFunction* Func)
+	{
+		DestParms.SetNumZeroed(Size);
+		if (Func)
+		{
+			for (TFieldIterator<FProperty> It(Func); It && It->HasAnyPropertyFlags(CPF_Parm); ++It)
+			{
+				It->CopyCompleteValue_InContainer(DestParms.GetData(), SrcData);
+			}
+		}
+	}
+
+	FPendingBroadcastRPC::FPendingBroadcastRPC(const UFunction* InFunction, const void* InParms, const UObject* InSubObject)
+		: Function(InFunction)
+		, SubObject(InSubObject)
+	{
+		CopyParmsFromFunction(Parms, InParms, InFunction->ParmsSize, InFunction);
+	}
+
+	FPendingBroadcastRPC::FPendingBroadcastRPC(const FPendingBroadcastRPC& Other)
+		: Function(Other.Function)
+		, SubObject(Other.SubObject)
+	{
+		if (Other.Parms.Num() > 0)
+		{
+			CopyParmsFromFunction(Parms, Other.Parms.GetData(), Other.Parms.Num(), Function.ResolveObjectPtr());
+		}
+	}
+
+	FPendingBroadcastRPC& FPendingBroadcastRPC::operator=(const FPendingBroadcastRPC& Other)
+	{
+		if (this != &Other)
+		{
+			DestroyParms();
+			Function = Other.Function;
+			SubObject = Other.SubObject;
+			if (Other.Parms.Num() > 0)
+			{
+				CopyParmsFromFunction(Parms, Other.Parms.GetData(), Other.Parms.Num(), Function.ResolveObjectPtr());
+			}
+		}
+		return *this;
+	}
+
+	FPendingBroadcastRPC::~FPendingBroadcastRPC()
+	{
+		DestroyParms();
+	}
+
+	void FPendingBroadcastRPC::DestroyParms()
+	{
+		if (Parms.Num() == 0)
+		{
+			return;
+		}
+
+		const UFunction* Func = Function.ResolveObjectPtrEvenIfGarbage();
+		if (Func)
+		{
+			for (TFieldIterator<FProperty> It(Func); It && It->HasAnyPropertyFlags(CPF_Parm); ++It)
+			{
+				It->DestroyValue_InContainer(Parms.GetData());
+			}
+		}
+
+		Parms.Reset();
+	}
+
 	FString ConnectionToString(const UNetConnection* Connection)
 	{
 		if (Connection)
@@ -57,6 +132,49 @@ namespace UE::MultiServerProxy::Private
 		TEXT("net.proxy.EnableParentConnectionReplication"),
 		bEnableParentConnectionReplication,
 		TEXT("When true, the proxy will configure the parent connection to the backend game server to replicate state."));
+
+	/**
+	 * The proxy behaves as both a client and a server but there are values in APlayerController that are set based on it being on a
+	 * client or a server.
+	 *
+	 * By default, these values in the player controller are set as if they were on a client because they were replicated to the client
+	 * from the game server, but this class can be used to temporarily configure these values as if they were on a server.
+	 */
+	struct FScopedPlayerControllerPlayerSwap
+	{
+		FScopedPlayerControllerPlayerSwap(APlayerController* InPlayerController, UProxyNetDriver* InProxyNetDriver)
+			: PlayerController(InPlayerController)
+		{
+			if (PlayerController && InProxyNetDriver)
+			{
+				if (ULocalPlayer* OwningPlayer = Cast<ULocalPlayer>(PlayerController->Player))
+				{
+					if (UNetConnection* ProxyConnection = InProxyNetDriver->GetProxyConnectionForPlayer(OwningPlayer))
+					{
+						OriginalPlayer = PlayerController->Player;
+						PlayerController->Player = ProxyConnection;
+					}
+				}
+			}
+		}
+
+		~FScopedPlayerControllerPlayerSwap()
+		{
+			if (OriginalPlayer)
+			{
+				PlayerController->Player = OriginalPlayer;
+			}
+		}
+
+		FScopedPlayerControllerPlayerSwap(const FScopedPlayerControllerPlayerSwap&) = delete;
+		FScopedPlayerControllerPlayerSwap& operator=(const FScopedPlayerControllerPlayerSwap&) = delete;
+		FScopedPlayerControllerPlayerSwap(FScopedPlayerControllerPlayerSwap&&) = delete;
+		FScopedPlayerControllerPlayerSwap& operator=(FScopedPlayerControllerPlayerSwap&&) = delete;
+
+	private:
+		APlayerController* PlayerController = nullptr;
+		TObjectPtr<UPlayer> OriginalPlayer;
+	};
 }
 
 namespace UE::MultiServerProxy::Metrics
@@ -122,7 +240,7 @@ FNetworkGUID FProxyNetGUIDCache::LookupNetGUIDFromBackendCache(UObject *Object)
 				// Catch cases where the NetGUID is already in the proxy cache.
 				ensure(!GetNetGUID(Object).IsValid());
 
-				UE_LOG(LogNetProxy, Verbose, TEXT("NetGUID: Registering NetGUID %s for object %s found in the shared NetGUID cache."), *MatchingNetGUID.ToString(), *Object->GetName());
+				UE_LOGF(LogNetProxy, Verbose, "NetGUID: Registering NetGUID %ls for object %ls found in the shared NetGUID cache.", *MatchingNetGUID.ToString(), *Object->GetName());
 				RegisterNetGUID_Server(MatchingNetGUID, Object);
 				return MatchingNetGUID;
 			}
@@ -135,7 +253,7 @@ FNetworkGUID FProxyNetGUIDCache::LookupNetGUIDFromBackendCache(UObject *Object)
 					// This can occur when the proxy receives an RPC from the client with an RPC argument that is a static object reference. In this case the proxy 
 					// hasn't heard about this object from the game server yet so it wouldn't know the NetGUID. Since static object references use a path rather than
 					// a NetGUID the object will still be successfully found by the package map and forwarded to the game server.
-					UE_LOG(LogNetProxy, Verbose, TEXT("NetGUID: Static object %s in not in the shared NetGUID cache yet."), *Object->GetName());
+					UE_LOGF(LogNetProxy, Verbose, "NetGUID: Static object %ls in not in the shared NetGUID cache yet.", *Object->GetName());
 					return FNetworkGUID::GetDefault();
 				}
 			}
@@ -183,7 +301,7 @@ void UGameServerNotify::NotifyControlMessage(UNetConnection* GameServerConnectio
 		int32 NetPlayerIndexToClose;
 		if (FNetControlMessage<NMT_CloseChildConnection>::Receive(Bunch, NetPlayerIndexToClose))
 		{
-			UE_LOG(LogNet, Log, TEXT("Received NMT_CloseChildConnection with NetPlayerIndex %d"), NetPlayerIndexToClose);
+			UE_LOGF(LogNet, Log, "Received NMT_CloseChildConnection with NetPlayerIndex %d", NetPlayerIndexToClose);
 
 			if (UChildConnection* ChildConnection = GameServerConnection->GetChildConnectionWithNetPlayerIndex(NetPlayerIndexToClose))
 			{
@@ -192,7 +310,7 @@ void UGameServerNotify::NotifyControlMessage(UNetConnection* GameServerConnectio
 			}
 			else
 			{
-				UE_LOG(LogNet, Warning, TEXT("Unable to find a child connection matching NetPlayerIndex %d"), NetPlayerIndexToClose);
+				UE_LOGF(LogNet, Warning, "Unable to find a child connection matching NetPlayerIndex %d", NetPlayerIndexToClose);
 			}
 		}
 	}
@@ -305,22 +423,23 @@ void UProxyListenerNotify::ConnectToGameServer(UNetConnection* ProxyConnection,
 		GameServerConnectionState->NetDriver->SetProxyNetDriver(ProxyNetDriver);
 		GameServerConnectionState->NetDriver->GuidCache = ProxyNetDriver->GetSharedBackendNetGuidCache();
 
-		UE_LOG(LogNetProxy, Log, TEXT("Created a Proxy Game Server NetDriver (name=%s, url=%s)"), *GameServerConnectionState->NetDriver->GetName(), *GameServerConnectionState->GameServerURL.ToString());
+		UE_LOGF(LogNetProxy, Log, "Created a Proxy Game Server NetDriver (name=%ls, url=%ls)", *GameServerConnectionState->NetDriver->GetName(), *GameServerConnectionState->GameServerURL.ToString());
 	}
-
-	const uint32 ClientHandshakeId = ProxyNetDriver->GetNextClientHandshakeId();
 
 	UNetConnection* GameServerConnection = GameServerConnectionState->NetDriver->ServerConnection;
 	const bool bIsFirstGameServerConnection = (GameServerConnection == nullptr);
 	if (bIsFirstGameServerConnection)
 	{
+		const uint32 ParentClientHandshakeId = ProxyNetDriver->GetNextClientHandshakeId();
+
 		// The parent connection will not be associated with a player on the proxy and only exists so to use the control channel
 		// and to allow all players (child connections) to be closed without having to worry about closing a parent connection and
 		// promoting a child connection to parent connection.
 
 		const FPlatformUserId DummyClientId = FPlatformUserId::CreateFromInternalId(ProxyNetDriver->GetNextGameServerClientId());
 		ULocalPlayer* DummyPlayer = NewObject<ULocalPlayer>(GEngine, GEngine->LocalPlayerClass);
-		ProxyNetDriver->GetWorld()->GetGameInstance()->AddLocalPlayer(DummyPlayer, DummyClientId);
+		DummyPlayer->SetConnectionIdentifier(ParentClientHandshakeId);
+		ProxyNetDriver->GetWorld()->GetGameInstance()->UGameInstance::AddLocalPlayer(DummyPlayer, DummyClientId);
 
 		FURL URL = GameServerConnectionState->GameServerURL;
 		
@@ -330,10 +449,10 @@ void UProxyListenerNotify::ConnectToGameServer(UNetConnection* ProxyConnection,
 			URL.AddOption(*GameLoginOptions);
 		}
 
-		URL.AddOption(*FString::Printf(TEXT("HandshakeId=%u"), ClientHandshakeId));
+		URL.AddOption(*FString::Printf(TEXT("HandshakeId=%u"), ParentClientHandshakeId));
 
 		// Maybe this should be a control message since it changes the server setting (it's global driver setting).
-		URL.AddOption(TEXT("AutonomousAsSimulated"));
+		URL.AddOption(TEXT("Proxy"));
 
 		// Start the connection flow to the game server.
 		GameServerConnectionState->GameServerNotify = NewObject<UGameServerNotify>();
@@ -348,19 +467,22 @@ void UProxyListenerNotify::ConnectToGameServer(UNetConnection* ProxyConnection,
 		// it here again to point to the proxy.
 		GameServerConnectionState->NetDriver->Notify = GameServerConnectionState->GameServerNotify;
 
-		UE_LOG(LogNetProxy, Log, TEXT("Connecting to game server (parent): %s:%s -> %s (player=%s client_handshake_id=%u)"), 
+		UE_LOGF(LogNetProxy, Log, "Connecting to game server (parent): %ls:%ls -> %ls (player=%ls client_handshake_id=%u)", 
 			   *ProxyConnection->GetDriver()->GetName(), 
 			   *ProxyConnection->GetName(),
 			   *GameServerConnection->GetDriver()->GetName(),
 			   *DummyPlayer->GetName(),
-			   ClientHandshakeId);
+			   ParentClientHandshakeId);
 	}
 
 	{
+		const uint32 ChildClientHandshakeId = ProxyNetDriver->GetNextClientHandshakeId();
+
 		// Add a player to use on the game server.
 		const FPlatformUserId GameServerClientId = FPlatformUserId::CreateFromInternalId(ProxyNetDriver->GetNextGameServerClientId());
 		ULocalPlayer* NewPlayer = NewObject<ULocalPlayer>(GEngine, GEngine->LocalPlayerClass);
-		ProxyNetDriver->GetWorld()->GetGameInstance()->AddLocalPlayer(NewPlayer, GameServerClientId);
+		NewPlayer->SetConnectionIdentifier(ChildClientHandshakeId);
+		ProxyNetDriver->GetWorld()->GetGameInstance()->UGameInstance::AddLocalPlayer(NewPlayer, GameServerClientId);
 
 		// The new player will use the same unique identifier as the incoming proxy connection so that it will be propogated up to 
 		// the game servers through UNetConnection::PlayerId. This way each game server's incoming connection will have a PlayerId 
@@ -370,7 +492,7 @@ void UProxyListenerNotify::ConnectToGameServer(UNetConnection* ProxyConnection,
 		FGameServerSplitJoinRequest Request;
 		Request.Player = NewPlayer;
 		Request.Flags = Flags;
-		Request.ClientHandshakeId = ClientHandshakeId;
+		Request.ClientHandshakeId = ChildClientHandshakeId;
 
 		// The NMT_JoinSplit message can only be sent when the parent connection is open.
 		if (GameServerConnectionState->NetDriver->ServerConnection->GetConnectionState() == USOCK_Open)
@@ -378,7 +500,7 @@ void UProxyListenerNotify::ConnectToGameServer(UNetConnection* ProxyConnection,
 			GameServerConnectionState->PendingSplitJoinRequests.Add(Request);
 			ProxyNetDriver->FlushSplitJoinRequests(GameServerConnectionState);
 
-			UE_LOG(LogNetProxy, Log, TEXT("Connecting to game server (multiplexed): %s:%s -> %s (player=%s client_handshake_id=%u"), 
+			UE_LOGF(LogNetProxy, Log, "Connecting to game server (multiplexed): %ls:%ls -> %ls (player=%ls client_handshake_id=%u", 
 				   *ProxyConnection->GetDriver()->GetName(), 
 				   *ProxyConnection->GetName(),
 				   *GameServerConnection->GetDriver()->GetName(),
@@ -389,7 +511,7 @@ void UProxyListenerNotify::ConnectToGameServer(UNetConnection* ProxyConnection,
 		{
 			GameServerConnectionState->PendingSplitJoinRequests.Add(Request);
 	
-			UE_LOG(LogNetProxy, Log, TEXT("Connecting to game server (queued multiplexed): %s:%s -> %s (player=%s client_handshake_id=%u)"), 
+			UE_LOGF(LogNetProxy, Log, "Connecting to game server (queued multiplexed): %ls:%ls -> %ls (player=%ls client_handshake_id=%u)", 
 				   *ProxyConnection->GetDriver()->GetName(),
 				   *ProxyConnection->GetName(),
 				   *GameServerConnection->GetDriver()->GetName(),
@@ -403,7 +525,7 @@ void UProxyListenerNotify::ConnectToGameServer(UNetConnection* ProxyConnection,
 		// the child connection hasn't been created yet. Once the handshake is complete, it's expected that this entry will
 		// be updated with the new child connection.
 		FMultiServerProxyInternalConnectionRoute Route;
-		Route.ClientHandshakeId = ClientHandshakeId;
+		Route.ClientHandshakeId = ChildClientHandshakeId;
 		Route.ProxyConnection = ProxyConnection;
 		Route.ParentGameServerConnection = GameServerConnection;
 		Route.GameServerConnection = nullptr;
@@ -421,7 +543,7 @@ void UProxyListenerNotify::ConnectToGameServer(UNetConnection* ProxyConnection,
 			Route.State = EProxyConnectionState::Connecting;
 		}
 	
-		ProxyNetDriver->InternalRoutes.Add(ClientHandshakeId, Route);
+		ProxyNetDriver->InternalRoutes.Add(ChildClientHandshakeId, Route);
 	}
 }
 
@@ -465,6 +587,11 @@ void UProxyBackendNetConnection::HandleClientPlayer(APlayerController* NewPlayer
 	}
 }
 
+void UProxyBackendChildNetConnection::RemoveLocalPlayer(UGameInstance* GameInstance, ULocalPlayer* LocalPlayer)
+{
+	GameInstance->UGameInstance::RemoveLocalPlayer(LocalPlayer);
+}
+
 void UProxyBackendChildNetConnection::HandleClientPlayer(APlayerController* NewPlayerController, UNetConnection* GameServerConnection)
 {
 	// This function is called when a PlayerController is replicated to the proxy from a game server and represents the finalization
@@ -491,6 +618,10 @@ TObjectPtr<UProxyNetDriver> UProxyBackendNetDriver::GetProxyNetDriver()
 
 bool UProxyBackendNetDriver::InitBase(bool bInitAsClient, FNetworkNotify* InNotify, const FURL& URL, bool bReuseAddressAndPort, FString& Error)
 {
+	// Called before InitBase() because the values can be used during driver initialization.
+	EnableExecuteRPCFunctions(false);
+	SetProxyType(UE::Net::EProxyType::Backend);
+
 	bool bSuccess = Super::InitBase(bInitAsClient, InNotify, URL, bReuseAddressAndPort, Error);
 
 	if (bSuccess)
@@ -498,13 +629,39 @@ bool UProxyBackendNetDriver::InitBase(bool bInitAsClient, FNetworkNotify* InNoti
 		NetConnectionClass = UProxyBackendNetConnection::StaticClass();
 		ChildNetConnectionClass = UProxyBackendChildNetConnection::StaticClass();
 
-		// Don't allow any RPCs received game servers to be executed on the proxy.
-		EnableExecuteRPCFunctions(false);
+		if (GetReplicationSystem())
+		{
+			if (UObjectReplicationBridge* Bridge = GetReplicationSystem()->GetReplicationBridge())
+			{
+				using namespace UE::Net::Private;
+
+				OnIrisRootObjectPostInitHandle = FObjectReplicationBridgeDelegates::GetRootObjectPostInitDelegate(Bridge).AddUObject(this, &UProxyBackendNetDriver::OnIrisRootObjectPostInit);
+				OnIrisRootObjectDetachedHandle = FObjectReplicationBridgeDelegates::GetRootObjectDetachedDelegate(Bridge).AddUObject(this, &UProxyBackendNetDriver::OnIrisRootObjectDetached);
+				OnIrisSubObjectPostInitHandle = FObjectReplicationBridgeDelegates::GetSubObjectPostInitDelegate(Bridge).AddUObject(this, &UProxyBackendNetDriver::OnIrisSubObjectPostInit);
+				OnIrisSubObjectDetachedHandle = FObjectReplicationBridgeDelegates::GetSubObjectDetachedDelegate(Bridge).AddUObject(this, &UProxyBackendNetDriver::OnIrisSubObjectDetached);
+			}
+		}
 	}
 
 	SetReplicateTransactionally(false);
 
 	return bSuccess;
+}
+
+void UProxyBackendNetDriver::Shutdown()
+{
+	if (GetReplicationSystem())
+	{
+		if (UObjectReplicationBridge* Bridge = GetReplicationSystem()->GetReplicationBridge())
+		{
+			UE::Net::Private::FObjectReplicationBridgeDelegates::GetRootObjectPostInitDelegate(Bridge).Remove(OnIrisRootObjectPostInitHandle);
+			UE::Net::Private::FObjectReplicationBridgeDelegates::GetRootObjectDetachedDelegate(Bridge).Remove(OnIrisRootObjectDetachedHandle);
+			UE::Net::Private::FObjectReplicationBridgeDelegates::GetSubObjectPostInitDelegate(Bridge).Remove(OnIrisSubObjectPostInitHandle);
+			UE::Net::Private::FObjectReplicationBridgeDelegates::GetSubObjectDetachedDelegate(Bridge).Remove(OnIrisSubObjectDetachedHandle);
+		}
+	}
+
+	Super::Shutdown();
 }
 
 void UProxyBackendNetDriver::ForwardRemoteFunction(UObject* RootObject, UObject* SubObject, UFunction* Function, void* Parms)
@@ -519,7 +676,7 @@ void UProxyBackendNetDriver::ForwardRemoteFunction(UObject* RootObject, UObject*
 	AActor* OwningActor = Cast<AActor>(RootObject);
 	if (!ensure(OwningActor != nullptr))
 	{
-		UE_LOG(LogNetProxy, Verbose, TEXT("RPC: Ignoring %s on %s from game server %s because it has no owner."), *Function->GetName(), *RootObject->GetName(), *GetName());
+		UE_LOGF(LogNetProxy, Verbose, "RPC: Ignoring %ls on %ls from game server %ls because it has no owner.", *Function->GetName(), *RootObject->GetName(), *GetName());
 		return;
 	}
 
@@ -530,7 +687,7 @@ void UProxyBackendNetDriver::ForwardRemoteFunction(UObject* RootObject, UObject*
 		// client is associated with the parent connection and therefore it cannot forward the RPC.
 		if (PlayerController->GetNetConnection() && Cast<UProxyBackendChildNetConnection>(PlayerController->GetNetConnection()) == nullptr)
 		{
-			UE_LOG(LogNetProxy, Verbose, TEXT("RPC: Ignoring %s on %s from game server %s because it's coming from a parent connection %s."), *Function->GetName(), *RootObject->GetName(), *GetName(), *PlayerController->GetNetConnection()->GetName());
+			UE_LOGF(LogNetProxy, Verbose, "RPC: Ignoring %ls on %ls from game server %ls because it's coming from a parent connection %ls.", *Function->GetName(), *RootObject->GetName(), *GetName(), *PlayerController->GetNetConnection()->GetName());
 			return;
 		}
 
@@ -538,7 +695,7 @@ void UProxyBackendNetDriver::ForwardRemoteFunction(UObject* RootObject, UObject*
 		// be processed by the server yet and is still sending actor RPCs.
 		if (PlayerController->NetConnection == nullptr)
 		{
-			UE_LOG(LogNetProxy, Verbose, TEXT("RPC: Ignoring %s on %s from game server %s because player controller %s has a null network connection."), *Function->GetName(), *RootObject->GetName(), *GetName(), *GetNameSafe(PlayerController));
+			UE_LOGF(LogNetProxy, Verbose, "RPC: Ignoring %ls on %ls from game server %ls because player controller %ls has a null network connection.", *Function->GetName(), *RootObject->GetName(), *GetName(), *GetNameSafe(PlayerController));
 			return;
 		}
 
@@ -550,7 +707,7 @@ void UProxyBackendNetDriver::ForwardRemoteFunction(UObject* RootObject, UObject*
 
 		if (Route->State != EProxyConnectionState::ConnectedPrimary)
 		{
-			UE_LOG(LogNetProxy, Verbose, TEXT("RPC: Ignoring %s on %s from game server %s because it's owning player controller %s cannot map to a primary route."), *Function->GetName(), *RootObject->GetName(), *GetName(), *PlayerController->GetName());
+			UE_LOGF(LogNetProxy, Verbose, "RPC: Ignoring %ls on %ls from game server %ls because it's owning player controller %ls cannot map to a primary route.", *Function->GetName(), *RootObject->GetName(), *GetName(), *PlayerController->GetName());
 			return;
 		}
 	}
@@ -558,101 +715,37 @@ void UProxyBackendNetDriver::ForwardRemoteFunction(UObject* RootObject, UObject*
 	ULocalPlayer* OwningPlayer = Cast<ULocalPlayer>(OwningActor->GetNetOwningPlayerAnyRole());
 	if (OwningPlayer == nullptr)
 	{
-		UE_LOG(LogNetProxy, Verbose, TEXT("RPC: Ignoring %s on %s from game server %s because it's owning actor %s doesn't have an owning player."), *Function->GetName(), *RootObject->GetName(), *GetName(), *OwningActor->GetName());
+		UE_LOGF(LogNetProxy, Verbose, "RPC: Ignoring %ls on %ls from game server %ls because it's owning actor %ls doesn't have an owning player.", *Function->GetName(), *RootObject->GetName(), *GetName(), *OwningActor->GetName());
 		return;
 	}
 
-	UE_LOG(LogNetProxy, VeryVerbose, TEXT("RPC: Pre-forwarding %s on %s from game server %s to proxy connection."), *Function->GetName(), *OwningActor->GetName(), *GetName());
+	UE_LOGF(LogNetProxy, VeryVerbose, "RPC: Pre-forwarding %ls on %ls from game server %ls to proxy connection.", *Function->GetName(), *OwningActor->GetName(), *GetName());
 
-	// The OwningActor actor will be associated with a connection (the return value of AActor::GetNetConnection()) to the backend game server, but
-	// when UProxyNetDriver::InternalProcessRemoteFunction() is called the owning player will be used to lookup the actual proxy connection to
-	// forward the RPC.
-	ProxyNetDriver->ProcessRemoteFunction(OwningActor, Function, Parms, static_cast<FOutParmRec*>(nullptr), static_cast<FFrame*>(nullptr), SubObject);
+	if (UReplicationSystem* ProxyReplicationSystem = ProxyNetDriver->GetReplicationSystem())
+	{
+		ProxyNetDriver->RedirectRPCToProxyConnection(OwningActor, Function, [ProxyReplicationSystem, OwningActor, SubObject, Function, Parms](UNetConnection* ProxyConnection) {
+			ProxyReplicationSystem->SendRPC(ProxyConnection->GetConnectionHandle().GetParentConnectionId(), OwningActor, SubObject, Function, Parms);
+		});
+	}
+	else
+	{
+		ProxyNetDriver->RedirectRPCToProxyConnection(OwningActor, Function, [this, OwningActor, SubObject, Function, Parms](UNetConnection* ProxyConnection) {
+			ProxyNetDriver->InternalProcessRemoteFunction(OwningActor, SubObject, ProxyConnection, Function, Parms, nullptr, nullptr, true);
+		});
+	}
+
+	const FSoftObjectPath FunctionPath(Function->GetOwnerClass()->GetClassPathName(), Function->GetName());
+	if (ProxyNetDriver->AllowListedProxyFunctions.Contains(FunctionPath))
+	{
+		UE_LOGF(LogNetProxy, Verbose, "RPC: Executing allow-listed %ls on %ls on proxy (game server to client) from %ls", *Function->GetName(), *GetNameSafe(RootObject), *GetName());
+		UE::MultiServerProxy::Private::FScopedPlayerControllerPlayerSwap PlayerSwap(Cast<APlayerController>(RootObject), ProxyNetDriver);
+		RootObject->ProcessEvent(Function, Parms);
+	}
 }
 
 bool UProxyBackendNetDriver::ShouldSkipRepNotifies() const
 {
 	return true;
-}
-
-void UProxyBackendNetDriver::InternalProcessRemoteFunction(
-	class AActor* Actor,
-	class UObject* SubObject,
-	class UNetConnection* Connection,
-	class UFunction* Function,
-	void* Parms,
-	FOutParmRec* OutParms,
-	FFrame* Stack,
-	bool bIsServer)
-{
-	bool bShouldForwardRPC = true;
-
-	// If the sub-object is not owned by the actor, attempt to find an component in that actor that matches the same type.
-	// This logic assumes that an actor only has one component of a given type and will fail if that assumption is incorrect.
-	if (UActorComponent* SubObjectAsActorComponent = Cast<UActorComponent>(SubObject))
-	{
-		if (SubObjectAsActorComponent->GetOwner() != Actor)
-		{
-			int32 MatchingComponents = 0;
-			UActorComponent* MappedActorComponent = SubObjectAsActorComponent;
-
-			for (UActorComponent* ActorComponent : Actor->GetComponents())
-			{
-				if (ActorComponent->GetClass() == SubObjectAsActorComponent->GetClass())
-				{
-					MappedActorComponent = ActorComponent;
-					MatchingComponents++;
-
-					UE_LOG(LogNetProxy, VeryVerbose, TEXT("RPC: Remapping sub-object %s to sub-object %s in actor %s"),
-						*SubObjectAsActorComponent->GetName(),
-						*MappedActorComponent ->GetName(),
-						*Actor->GetName());
-				}
-			}
-
-			if (MappedActorComponent->GetOwner() != Actor)
-			{
-				bShouldForwardRPC = false;
-
-				UE_LOG(LogNetProxy, Verbose, TEXT("RPC: Unable map sub-object %s to actor %s"),
-					   *SubObjectAsActorComponent->GetName(),
-					   *Actor->GetName());
-			}
-
-			// Detect an actor with two components of the same type.
-			else if (MatchingComponents > 1)
-			{
-				bShouldForwardRPC = false;
-
-				UE_LOG(LogNetProxy, Verbose, TEXT("RPC: Found an actor %s with more than one component %s."), *Actor->GetName(), *SubObject->GetName());
-			}
-			else
-			{
-				SubObject = MappedActorComponent;
-			}
-		}
-	}
-
-	if (bShouldForwardRPC)
-	{
-		UE_LOG(LogNetProxy, Verbose, TEXT("RPC: Forwarding %s on %s (owner:%s sub-object:%s) to game server connection %s:%s"), 
-			   *Function->GetName(), 
-			   *Actor->GetName(), 
-			   *GetNameSafe(Actor->GetOwner()),
-			   *GetNameSafe(SubObject),
-			   *Connection->GetDriver()->GetName(),
-			   *Connection->GetName());
-
-		Super::InternalProcessRemoteFunction(Actor, SubObject, Connection, Function, Parms, OutParms, Stack, bIsServer);
-	}
-	else
-	{
-		UE_LOG(LogNetProxy, Verbose, TEXT("RPC: Ignoring %s on %s (sub-object:%s) to game server connection %s."), 
-			   *Function->GetName(), 
-			   *Actor->GetName(), 
-			   *GetNameSafe(SubObject),
-			   *Connection->GetName());
-	}
 }
 
 bool UProxyBackendNetDriver::ShouldClientDestroyActor(AActor* Actor, EChannelCloseReason CloseReason) const
@@ -677,10 +770,153 @@ bool UProxyBackendNetDriver::ShouldRegisterMetricsDatabaseListeners() const
 	return false;
 }
 
+void UProxyBackendNetDriver::OnIrisRootObjectPostInit(UE::Net::FNetRefHandle RootHandle, UObject* RootObject, UE::Net::FNetObjectFactoryId FactoryId)
+{
+	if (!GetReplicationSystem())
+	{
+		return;
+	}
+
+	if (!ProxyNetDriver || !ProxyNetDriver->GetReplicationSystem())
+	{
+		return;
+	}
+	
+	UObjectReplicationBridge* BackendBridge = GetReplicationSystem()->GetReplicationBridgeAs<UObjectReplicationBridge>();
+	if (!BackendBridge)
+	{
+		return;
+	}
+
+	UObjectReplicationBridge* FrontendBridge = ProxyNetDriver->GetReplicationSystem()->GetReplicationBridgeAs<UObjectReplicationBridge>();
+	if (!FrontendBridge)
+	{
+		return;
+	}
+
+	UE_LOGF(LogNetProxy, Verbose, "[%ls] Attaching root object %ls (%ls) to %ls", *GetNameSafe(this), *GetNameSafe(RootObject), *RootHandle.ToString(), *GetNameSafe(ProxyNetDriver));
+	FrontendBridge->StartReplicatingRootObject(RootObject, FactoryId);
+
+	if (AActor* Actor = Cast<AActor>(RootObject))
+	{
+		if (UEngineReplicationBridge* EngineFrontendBridge = Cast<UEngineReplicationBridge>(FrontendBridge))
+		{
+			EngineFrontendBridge->AddRootObjectToContainerGroup(Actor, Actor->GetLevel());
+		}
+	}
+}
+
+void UProxyBackendNetDriver::OnIrisRootObjectDetached(UE::Net::FNetRefHandle RootHandle, UObject* RootObject, UE::Net::EDetachReason Reason)
+{
+	if (!GetReplicationSystem())
+	{
+		return;
+	}
+
+	if (!ProxyNetDriver || !ProxyNetDriver->GetReplicationSystem())
+	{
+		return;
+	}
+	
+	UObjectReplicationBridge* BackendBridge = GetReplicationSystem()->GetReplicationBridgeAs<UObjectReplicationBridge>();
+	if (!BackendBridge)
+	{
+		return;
+	}
+
+	UObjectReplicationBridge* FrontendBridge = ProxyNetDriver->GetReplicationSystem()->GetReplicationBridgeAs<UObjectReplicationBridge>();
+	if (!FrontendBridge)
+	{
+		return;
+	}
+
+	UE_LOGF(LogNetProxy, Verbose, "[%ls] Detaching root object %ls (%ls) from %ls", *GetNameSafe(this), *GetNameSafe(RootObject), *RootHandle.ToString(), *GetNameSafe(ProxyNetDriver));
+	const EEndReplicationFlags Flags = (Reason == UE::Net::EDetachReason::TornOff) ? EEndReplicationFlags::TearOff : EEndReplicationFlags::Destroy;
+	FrontendBridge->StopReplicatingNetObject(RootObject, Flags);
+}
+
+void UProxyBackendNetDriver::OnIrisSubObjectPostInit(UE::Net::FNetRefHandle SubObjectHandle, UObject* SubObject, UE::Net::FNetRefHandle RootObjectHandle, UObject* RootObject, UE::Net::FNetObjectFactoryId FactoryId)
+{
+	if (!GetReplicationSystem())
+	{
+		return;
+	}
+
+	if (!ProxyNetDriver || !ProxyNetDriver->GetReplicationSystem())
+	{
+		return;
+	}
+
+	UObjectReplicationBridge* BackendBridge = GetReplicationSystem()->GetReplicationBridgeAs<UObjectReplicationBridge>();
+	if (!BackendBridge)
+	{
+		return;
+	}
+
+	UObjectReplicationBridge* FrontendBridge = ProxyNetDriver->GetReplicationSystem()->GetReplicationBridgeAs<UObjectReplicationBridge>();
+	if (!FrontendBridge)
+	{
+		return;
+	}
+	
+	UE::Net::FNetRefHandle FrontendRootObjectHandle = FrontendBridge->GetReplicatedRefHandle(RootObject);
+	if (FrontendRootObjectHandle.IsValid())
+	{
+		UE_LOGF(LogNetProxy, Verbose, "[%ls] Attaching sub-object %ls (%ls) to %ls (%ls) on %ls", 
+			   *GetNameSafe(this), 
+			   *GetNameSafe(SubObject), *SubObjectHandle.ToString(), 
+			   *GetNameSafe(RootObject), *RootObjectHandle.ToString(), 
+			   *GetNameSafe(ProxyNetDriver));
+
+		UObjectReplicationBridge::FSubObjectReplicationParams Params;
+		Params.RootObjectHandle = FrontendRootObjectHandle;
+		FrontendBridge->StartReplicatingSubObject(SubObject, Params, FactoryId);
+	}
+}
+
+void UProxyBackendNetDriver::OnIrisSubObjectDetached(UE::Net::FNetRefHandle SubObjectHandle, UObject* SubObject, UE::Net::FNetRefHandle RootObjectHandle, UObject* RootObject, UE::Net::EDetachReason Reason)
+{
+	if (!GetReplicationSystem())
+	{
+		return;
+	}
+
+	if (!ProxyNetDriver || !ProxyNetDriver->GetReplicationSystem())
+	{
+		return;
+	}
+
+	UObjectReplicationBridge* BackendBridge = GetReplicationSystem()->GetReplicationBridgeAs<UObjectReplicationBridge>();
+	if (!BackendBridge)
+	{
+		return;
+	}
+
+	UObjectReplicationBridge* FrontendBridge = ProxyNetDriver->GetReplicationSystem()->GetReplicationBridgeAs<UObjectReplicationBridge>();
+	if (!FrontendBridge)
+	{
+		return;
+	}
+
+	UE_LOGF(LogNetProxy, Verbose, "[%ls] Detaching sub-object %ls (%ls) from %ls (%ls) on %ls", 
+		   *GetNameSafe(this), 
+		   *GetNameSafe(SubObject), *SubObjectHandle.ToString(),
+		   *GetNameSafe(RootObject), *RootObjectHandle.ToString(),
+		   *GetNameSafe(ProxyNetDriver));
+
+	const EEndReplicationFlags Flags = (Reason == UE::Net::EDetachReason::TornOff) ? EEndReplicationFlags::TearOff : EEndReplicationFlags::Destroy;
+	FrontendBridge->StopReplicatingNetObject(SubObject, Flags);
+}
+
 void UProxyNetDriver::RegisterGameServer(const FURL& GameServerURL)
 {
-	UE_LOG(LogNetProxy, Log, TEXT("Registering Game Server for URL: %s"), *GameServerURL.ToString());
+	UE_LOGF(LogNetProxy, Log, "Registering Game Server for URL: %ls", *GameServerURL.ToString());
 	GameServerConnections.Emplace(GameServerURL);
+}
+
+void UProxyNetDriver::SetCyclePrimaryGameServer(bool bEnable)
+{
+	bCyclePrimaryGameServer = bEnable;
 }
 
 bool UProxyNetDriver::IsConnectedToAllGameServers() const
@@ -783,16 +1019,24 @@ bool UProxyNetDriver::InitBase(bool bInitAsClient, FNetworkNotify* InNotify, con
 {
 	check(!bInitAsClient);
 
-	UE_LOG(LogNetProxy, Log, TEXT("Initializing ProxyNetDriver with URL %s"), *URL.ToString());
+	UE_LOGF(LogNetProxy, Log, "Initializing ProxyNetDriver with URL %ls", *URL.ToString());
 
 	ProxyListenerNotify = NewObject<UProxyListenerNotify>(GEngine, UProxyListenerNotify::StaticClass());
 	ProxyListenerNotify->SetProxyNetDriver(this);
+	
+	// Called before InitBase() because the values can be used during driver initialization.
+	DisableActorLogicAndGameCode();
+	EnableRoleSwappingOfAllActors(true);
+	EnableReplicationOfActorsWithAnyRole(true);
+	SetProxyType(UE::Net::EProxyType::Frontend);
 
 	const bool bSuccess = Super::InitBase(bInitAsClient, ProxyListenerNotify, URL, bReuseAddressAndPort, Error);
 
 	if (bSuccess)
 	{
 		NetConnectionClass = UProxyNetConnection::StaticClass();
+		ProxyPreGarbageCollectHandle = FCoreUObjectDelegates::GetPreGarbageCollectDelegate().AddUObject(this, &UProxyNetDriver::PreGarbageCollect);
+		ProxyPostGarbageCollectHandle = FCoreUObjectDelegates::GetPostGarbageCollect().AddUObject(this, &UProxyNetDriver::PostGarbageCollect);
 	}
 
 	FString GameServerAddresses;
@@ -829,8 +1073,16 @@ bool UProxyNetDriver::InitBase(bool bInitAsClient, FNetworkNotify* InNotify, con
 	}
 
 	SetReplicateTransactionally(false);
-	
-	DisableActorLogicAndGameCode();
+
+	// These functions need to be executed on the proxy to update Iris filter groups used for streaming on the frontend replication system.
+	AllowListedProxyFunctions.Add(FSoftObjectPath(APlayerController::StaticClass()->GetClassPathName(), GET_FUNCTION_NAME_CHECKED(APlayerController, ServerUpdateLevelVisibility).ToString()));
+	AllowListedProxyFunctions.Add(FSoftObjectPath(APlayerController::StaticClass()->GetClassPathName(), GET_FUNCTION_NAME_CHECKED(APlayerController, ServerUpdateMultipleLevelsVisibility).ToString()));
+
+	// RPCs from the client that must be forwarded to all game servers (not just the primary).
+
+	// These functions need to be forwarded to game servers to know that the player can see a particular level.
+	BroadcastToAllGameServersFunctions.Add(FSoftObjectPath(APlayerController::StaticClass()->GetClassPathName(), GET_FUNCTION_NAME_CHECKED(APlayerController, ServerUpdateLevelVisibility).ToString()));
+	BroadcastToAllGameServersFunctions.Add(FSoftObjectPath(APlayerController::StaticClass()->GetClassPathName(), GET_FUNCTION_NAME_CHECKED(APlayerController, ServerUpdateMultipleLevelsVisibility).ToString()));
 
 	GuidCache = TSharedPtr<FNetGUIDCache>(new FProxyNetGUIDCache(this));
 
@@ -874,38 +1126,161 @@ void UProxyNetDriver::ForwardRemoteFunction(UObject* RootObject, UObject* SubObj
 	AActor* OwningActor = Cast<AActor>(RootObject);
 	if (!ensure(OwningActor != nullptr))
 	{
-		UE_LOG(LogNetProxy, Verbose, TEXT("RPC: Ignoring %s on %s from proxy connection because it doesn't have an owner."), *Function->GetName(), *RootObject->GetName());
+		UE_LOGF(LogNetProxy, Verbose, "RPC: Ignoring %ls on %ls from proxy connection because it doesn't have an owner.", *Function->GetName(), *RootObject->GetName());
 		return;
 	}
 
 	ULocalPlayer* OwningPlayer = Cast<ULocalPlayer>(OwningActor->GetNetOwningPlayerAnyRole());
 	if (OwningPlayer == nullptr)
 	{
-		UE_LOG(LogNetProxy, Verbose, TEXT("RPC: Ignoring %s on %s from proxy connection because it owner %s doesn't have an owning player"), *Function->GetName(), *RootObject->GetName(), *OwningActor->GetName());
+		UE_LOGF(LogNetProxy, Verbose, "RPC: Ignoring %ls on %ls from proxy connection because it owner %ls doesn't have an owning player", *Function->GetName(), *RootObject->GetName(), *OwningActor->GetName());
 		return;
 	}
 
-	UE_LOG(LogNetProxy, VeryVerbose, TEXT("RPC: Pre-forwarding %s on %s from proxy connection to game server."), *Function->GetName(), *OwningActor->GetName());
+	UE_LOGF(LogNetProxy, VeryVerbose, "RPC: Pre-forwarding %ls on %ls from proxy connection to game server.", *Function->GetName(), *OwningActor->GetName());
 
-	if (TObjectPtr<const APlayerController>* GamePlayerControllerPtr = PlayerToPrimaryGameServerPlayerController.Find(OwningPlayer))
+	// If the sub-object is not owned by the actor, attempt to find an component in that actor that matches the same type.
+	// This logic assumes that an actor only has one component of a given type and will fail if that assumption is incorrect.
+	bool bShouldForwardRPC = true;
+
+	if (UActorComponent* SubObjectAsActorComponent = Cast<UActorComponent>(SubObject))
 	{
+		if (SubObjectAsActorComponent->GetOwner() != OwningActor)
+		{
+			int32 MatchingComponents = 0;
+			UActorComponent* MappedActorComponent = SubObjectAsActorComponent;
+
+			for (UActorComponent* ActorComponent : OwningActor->GetComponents())
+			{
+				if (ActorComponent->GetClass() == SubObjectAsActorComponent->GetClass())
+				{
+					MappedActorComponent = ActorComponent;
+					MatchingComponents++;
+
+					UE_LOGF(LogNetProxy, VeryVerbose, "RPC: Remapping sub-object %ls to sub-object %ls in actor %ls",
+						   *SubObjectAsActorComponent->GetName(),
+						   *MappedActorComponent ->GetName(),
+						   *OwningActor->GetName());
+				}
+			}
+
+			if (MappedActorComponent->GetOwner() != OwningActor)
+			{
+				bShouldForwardRPC = false;
+
+				UE_LOGF(LogNetProxy, Verbose, "RPC: Unable map sub-object %ls to actor %ls",
+					   *SubObjectAsActorComponent->GetName(),
+					   *OwningActor->GetName());
+			}
+
+			// Detect an actor with two components of the same type.
+			else if (MatchingComponents > 1)
+			{
+				bShouldForwardRPC = false;
+
+				UE_LOGF(LogNetProxy, Verbose, "RPC: Found an actor %ls with more than one component %ls.", *OwningActor->GetName(), *SubObject->GetName());
+			}
+			else
+			{
+				SubObject = MappedActorComponent;
+			}
+		}
+	}
+
+	const FSoftObjectPath FunctionPath(Function->GetOwnerClass()->GetClassPathName(), Function->GetName());
+
+	if (bShouldForwardRPC && AllowListedProxyFunctions.Contains(FunctionPath))
+	{
+		UE_LOGF(LogNetProxy, Verbose, "RPC: Executing allow-listed %ls on %ls on proxy (client to game server) for player %ls", *Function->GetName(), *GetNameSafe(OwningActor), *GetNameSafe(OwningPlayer));
+
+		UE::MultiServerProxy::Private::FScopedPlayerControllerPlayerSwap PlayerSwap(Cast<APlayerController>(OwningActor), this);
+		OwningActor->ProcessEvent(Function, Parms);
+	}
+
+	const bool bShouldBroadcastToAllGameServers = bShouldForwardRPC && BroadcastToAllGameServersFunctions.Contains(FunctionPath);
+	if (bShouldBroadcastToAllGameServers)
+	{
+		BroadcastToAllClientConnectedGameServers(OwningPlayer, Function, Parms, SubObject);
+	}
+	else if (TObjectPtr<const APlayerController>* GamePlayerControllerPtr = PlayerToPrimaryGameServerPlayerController.Find(OwningPlayer))
+	{
+		// Forward all other RPCs to the primary game server only.
 		UNetConnection* GameConnection = GamePlayerControllerPtr->Get()->NetConnection;
 		if (GameConnection)
 		{
 			const bool bIsConnectionToGameServer = GameConnection->IsA(UProxyBackendNetConnection::StaticClass()) || GameConnection->IsA(UProxyBackendChildNetConnection::StaticClass());
 			if (ensure(bIsConnectionToGameServer))
 			{
-				GameConnection->Driver->ProcessRemoteFunction(OwningActor, Function, Parms, static_cast<FOutParmRec*>(nullptr), static_cast<FFrame*>(nullptr), SubObject);
+				if (bShouldForwardRPC)
+				{
+					UE_LOGF(LogNetProxy, Verbose, "RPC: Forwarding %ls on %ls to game server connection %ls:%ls for player %ls", *GetNameSafe(Function), *GetNameSafe(OwningActor), *GameConnection->Driver->GetName(), *GetNameSafe(GameConnection), *GetNameSafe(OwningPlayer));
+					GameConnection->Driver->ProcessRemoteFunction(OwningActor, Function, Parms, static_cast<FOutParmRec*>(nullptr), static_cast<FFrame*>(nullptr), SubObject);
+				}
+				else
+				{
+					UE_LOGF(LogNetProxy, Verbose, "RPC: Ignoring %ls on %ls (sub-object:%ls) to game server connection %ls.",
+						   *Function->GetName(),
+						   *OwningActor->GetName(),
+						   *GetNameSafe(SubObject),
+						   *GameConnection->GetName());
+				}
 			}
 			else
 			{
-				UE_LOG(LogNetProxy, Error, TEXT("RPC: Unable to forward %s on %s received from a proxy connection because it's going to be routed back to the proxy connection"), *Function->GetName(), *RootObject->GetName());
+				UE_LOGF(LogNetProxy, Error, "RPC: Unable to forward %ls on %ls received from a proxy connection because it's going to be routed back to the proxy connection", *Function->GetName(), *RootObject->GetName());
 			}
 		}
 	}
 	else
 	{
-		UE_LOG(LogNetProxy, Verbose, TEXT("RPC: Unable to forward %s on %s because player %s isn't mapped to a primary game server."), *Function->GetName(), *RootObject->GetName(), *OwningPlayer->GetName());
+		UE_LOGF(LogNetProxy, Verbose, "RPC: Unable to forward %ls on %ls because player %ls isn't mapped to a primary game server.", *Function->GetName(), *RootObject->GetName(), *OwningPlayer->GetName());
+	}
+}
+
+UNetConnection* UProxyNetDriver::GetProxyConnectionForPlayer(const ULocalPlayer* Player) const
+{
+	if (const TObjectPtr<UNetConnection>* ProxyConnectionPtr = PlayerToProxyConnection.Find(Player))
+	{
+		return ProxyConnectionPtr->Get();
+	}
+	return nullptr;
+}
+
+void UProxyNetDriver::BroadcastToAllClientConnectedGameServers(const ULocalPlayer* Player, const UFunction* Function, const void* Parms, const UObject* SubObject)
+{
+	TObjectPtr<UNetConnection>* ProxyConnectionPtr = PlayerToProxyConnection.Find(Player);
+	if (!ProxyConnectionPtr || !*ProxyConnectionPtr)
+	{
+		UE_LOGF(LogNetProxy, Warning, "BroadcastToAllClientConnectedGameServers: No proxy connection found for player %ls", *GetNameSafe(Player));
+		return;
+	}
+
+	UNetConnection* ProxyConnection = *ProxyConnectionPtr;
+	for (TPair<uint32, FMultiServerProxyInternalConnectionRoute>& Pair : InternalRoutes)
+	{
+		if (Pair.Value.ProxyConnection != ProxyConnection)
+		{
+			continue;
+		}
+
+		const bool bIsConnected = (Pair.Value.State == EProxyConnectionState::Connected || Pair.Value.State == EProxyConnectionState::ConnectedPrimary);
+		if (bIsConnected)
+		{
+			UNetConnection* GameServerConn = Pair.Value.GameServerConnection;
+			APlayerController* PC = const_cast<APlayerController*>(Pair.Value.PlayerController.Get());
+
+			UE_LOGF(LogNetProxy, Verbose, "RPC: Broadcasting %ls on %ls to game server connection %ls:%ls",
+				*GetNameSafe(Function), *GetNameSafe(PC), *GameServerConn->Driver->GetName(), *GetNameSafe(GameServerConn));
+
+			GameServerConn->Driver->ProcessRemoteFunction(PC, const_cast<UFunction*>(Function), const_cast<void*>(Parms), static_cast<FOutParmRec*>(nullptr), static_cast<FFrame*>(nullptr), const_cast<UObject*>(SubObject));
+		}
+		else
+		{
+			Pair.Value.PendingBroadcastRPCs.Emplace(Function, Parms, SubObject);
+
+			UE_LOGF(LogNetProxy, Verbose, "RPC: Queued broadcast %ls for route [%u] (not yet connected, state=%d, pending=%d)",
+				   *GetNameSafe(Function), Pair.Value.ClientHandshakeId, static_cast<uint8>(Pair.Value.State), Pair.Value.PendingBroadcastRPCs.Num());
+		}
 	}
 }
 
@@ -913,17 +1288,6 @@ bool UProxyNetDriver::ShouldReplicateFunction(AActor* Actor, UFunction* Function
 {
 	// If any game code in the proxy world attempts to send an RPC it should not be called.
 	return false;
-}
-
-void UProxyNetDriver::NotifyActorChannelOpen(UActorChannel* Channel, AActor* Actor)
-{
-	Super::NotifyActorChannelOpen(Channel, Actor);
-
-	// The actor roles in the proxy must be replicated to the client as-is (i.e. the role on the client
-	// must be the same as the role in the proxy). Since the client will always swap roles when receiving
-	// replicated objects and the proxy is transparent to the client, the role is swapped on the proxy 
-	// before replicating.
-	SetRoleSwapOnReplicate(Actor, true);
 }
 
 void UProxyNetDriver::AddNetworkActor(AActor* Actor)
@@ -937,12 +1301,18 @@ void UProxyNetDriver::AddNetworkActor(AActor* Actor)
 	// loaded by the proxy and those replicated from the connected game servers. It's assumed that 
 	// the actors replicated from the game servers will not have a role of ROLE_Authority and will
 	// therefore be unaffacted by this code and replicate as normal.
-	if (Actor->GetIsReplicated())
+	//
+	// This is ignored for APlayerController because it's set to ROLE_Authority temporarily in order
+	// to correctly set it bReplicates flag to true when establishing a connection to a backend server.
+	if (!Actor->IsA(APlayerController::StaticClass()))
 	{
-		if (Actor->GetLocalRole() == ROLE_Authority)
+		if (Actor->GetIsReplicated())
 		{
-			Actor->SetReplicates(false);
-			Actor->SetRole(ROLE_None);
+			if (Actor->GetLocalRole() == ROLE_Authority)
+			{
+				Actor->SetReplicates(false);
+				Actor->SetRole(ROLE_None);
+			}
 		}
 	}
 
@@ -951,6 +1321,16 @@ void UProxyNetDriver::AddNetworkActor(AActor* Actor)
 
 void UProxyNetDriver::RemoveNetworkActor(AActor* Actor)
 {
+	// Iris will normally stop replicating an actor when AActor::EndReplication() is called, but actor callbacks 
+	// are disabled on the proxy so it needs to be done here.
+	if (UReplicationSystem* DriverReplicationSystem = GetReplicationSystem())
+	{
+		if (UEngineReplicationBridge* Bridge = Cast<UEngineReplicationBridge>(DriverReplicationSystem->GetReplicationBridge()))
+		{
+			Bridge->StopReplicatingActor(Actor, FStopReplicatingActorParams(EEndPlayReason::Destroyed));
+		}
+	}
+
 	Super::RemoveNetworkActor(Actor);
 
 	// Remove this actor from the proxy netguid cache. On a normal dedicated server there's a one-to-one
@@ -967,41 +1347,8 @@ bool UProxyNetDriver::ShouldCallRemoteFunction(UObject* Object, UFunction* Funct
 	return !RepFlags.bIgnoreRPCs;
 }
 
-void UProxyNetDriver::InternalProcessRemoteFunction(
-	class AActor* Actor,
-	class UObject* SubObject,
-	class UNetConnection* Connection,
-	class UFunction* Function,
-	void* Parms,
-	FOutParmRec* OutParms,
-	FFrame* Stack,
-	bool bIsServer)
-{
-	if (ULocalPlayer* Player = Cast<ULocalPlayer>(Actor->GetNetOwningPlayerAnyRole()))
-	{
-		// RPCs from game servers will be routed to proxy connections. Only RPCs from a connections primary game server will
-		// be routed to the game client; other RPCs will be ignored.
-		if (UNetConnection* ProxyConnection = GetProxyConnectionFromPrimaryPlayer(Player))
-		{
-			UPlayer* Owner = Actor->GetNetOwningPlayerAnyRole();
-			UE_LOG(LogNetProxy, Verbose, TEXT("RPC: Forwarding %s on %s (owner:%s) to proxy connection %s:%s for player %s"), *GetNameSafe(Function), *GetNameSafe(Actor), *GetNameSafe(Owner), *ProxyConnection->Driver->GetName(), *GetNameSafe(ProxyConnection), *GetNameSafe(Player));
-			Super::InternalProcessRemoteFunction(Actor, SubObject, ProxyConnection, Function, Parms, OutParms, Stack, bIsServer);
-		}
-		else
-		{
-			UE_LOG(LogNetProxy, Verbose, TEXT("RPC: Ignoring %s on %s because player %s isn't a primary player."), *Function->GetName(), *Actor->GetName(), *Player->GetName());
-		}
-	}
-	else
-	{
-		UE_LOG(LogNetProxy, Verbose, TEXT("RPC: Ignoring %s on %s because there is no actor owning player."), *Function->GetName(), *Actor->GetName());
-	}
-}
-
 int32 UProxyNetDriver::ServerReplicateActors(float DeltaSeconds)
 {
-	PrepareStateForRelevancy();
-
 	return Super::ServerReplicateActors(DeltaSeconds);
 }
 
@@ -1011,7 +1358,7 @@ bool UProxyNetDriver::CanDowngradeActorRole(UNetConnection* ProxyConnection, AAc
 	{
 		// If this autonomous actor is owned by a player that is bound to the same proxy connection
 		// as the attached proxy player controller, don't downgrade from ROLE_AutonomousProxy to ROLE_SimulatedProxy.
-		if (Actor->GetRemoteRole() == ROLE_AutonomousProxy)
+		if (Actor->GetLocalRole() == ROLE_AutonomousProxy)
 		{
 			if (const UNetConnection* PlayerProxyConnection = const_cast<UProxyNetDriver*>(this)->GetProxyConnectionFromPrimaryPlayer(Player))
 			{
@@ -1034,23 +1381,162 @@ void UProxyNetDriver::Shutdown()
 
 	for (FGameServerConnectionState& ConnectionState : GameServerConnections)
 	{
-		GEngine->DestroyNamedNetDriver(ConnectionState.World, ConnectionState.NetDriverName);
-		ConnectionState.GameServerNotify->NetDriver = nullptr;
+		if (ConnectionState.NetDriver)
+		{
+			GEngine->DestroyNamedNetDriver(ConnectionState.World, ConnectionState.NetDriverName);
+			ConnectionState.GameServerNotify->NetDriver = nullptr;
+		}
 	}
 
 	GameServerConnections.Reset();
 }
 
+void UProxyNetDriver::FinishDestroy()
+{
+	FCoreUObjectDelegates::GetPostGarbageCollect().Remove(ProxyPostGarbageCollectHandle);
+	Super::FinishDestroy();
+}
+
+void UProxyNetDriver::PreGarbageCollect()
+{
+	for (TPair<uint32, FMultiServerProxyInternalConnectionRoute>& ClientHandshakeIdToRoute : InternalRoutes)
+	{
+		FMultiServerProxyInternalConnectionRoute* Route = &ClientHandshakeIdToRoute.Value;
+
+		for (auto It = Route->PendingBroadcastRPCs.CreateIterator(); It; ++It)
+		{
+			if (It->Function.ResolveObjectPtr() == nullptr)
+			{
+				UNetConnection* GameServerConn = Route->GameServerConnection;
+
+				UE_LOGF(LogNetProxy, Warning, "Dropping garbage collected function on %ls to game server connection %ls:%ls",
+					   *GetNameSafe(Route->PlayerController), *GameServerConn->Driver->GetName(), *GetNameSafe(GameServerConn));
+
+				It.RemoveCurrent();
+			}
+		}
+	}
+}
+
+void UProxyNetDriver::PostGarbageCollect()
+{
+	for (auto It = PlayerToProxyConnection.CreateIterator(); It; ++It)
+	{
+		if (!It.Key().ResolveObjectPtr())
+		{
+			It.RemoveCurrent();
+		}
+	}
+}
+
 void UProxyNetDriver::TickFlush(float DeltaSeconds)
 {
+	TArray<TWeakObjectPtr<APlayerController>> PlayerControllerNetConnectionsToRestore;
+
+	const bool bIris = (GetReplicationSystem() != nullptr);
+	if (bIris)
+	{
+		// Enumerating through all of the actors in the world is not efficient, but it's currently the most
+		// reliable way to ensure that all actor's owners are correctly set on the proxy.
+		// 
+		// Ideally the call to SetProxyConnectionAsOwner() should be made when an actor is registered with the 
+		// replication system, but there isn't currently a hook in the proxy driver to do that: AddNetworkActor() 
+		// and NotifyActorChannelOpen() cannot be used because they are called before the actor is registered 
+		// in the replication system.
+		for (TActorIterator<AActor> It(World); It; ++It)
+		{
+			const AActor* Actor = *It;
+
+			if (!Actor->GetIsReplicated() || !(Actor->IsActorBeginningPlay() || Actor->HasActorBegunPlay()))
+			{
+				continue;
+			}
+
+			// Assumptions:
+			//	* APlayerController::GetNetOwner()		Always returns a pointer to itself (APlayerController)
+			//	* APawn::GetNetOwner()					Always returns a pointer to itself (APawn)
+			//	* AActor::GetNetOwner()					Always return a pointer to either APlayerController or APawn.
+			const AActor* NetOwner = Actor->GetNetOwner();
+
+			ensureMsgf(!Actor->IsA<APlayerController>() || NetOwner == Actor,
+				TEXT("APlayerController::GetNetOwner() should return itself, but %s returned %s"),
+				*Actor->GetName(), *GetNameSafe(NetOwner));
+
+			ensureMsgf(!Actor->IsA<APawn>() || NetOwner == Actor, 
+				TEXT("APawn::GetNetOwner() should return itself, but %s returned %s"),
+				*Actor->GetName(), *GetNameSafe(NetOwner));
+
+			ensureMsgf(NetOwner == nullptr || NetOwner->IsA<APlayerController>() || NetOwner->IsA<APawn>(),
+				TEXT("AActor::GetNetOwner() should return APlayerController or APawn, but %s returned %s (type %s)"),
+				*Actor->GetName(), *NetOwner->GetName(), *NetOwner->GetClass()->GetName());
+
+			if (NetOwner == nullptr)
+			{
+				continue;
+			}
+
+			UNetConnection* ProxyConnection = nullptr;
+			for (TPair<TObjectPtr<UNetConnection>, TObjectPtr<const APlayerController>>& Pair : ProxyConnectionToPrimaryGameServerPlayerController)
+			{
+				if (NetOwner == Pair.Value || NetOwner == Pair.Value->GetPawn())
+				{
+					ProxyConnection = Pair.Key;
+					break;
+				}
+			}
+
+			if (ProxyConnection)
+			{
+				SetProxyConnectionAsOwner(ProxyConnection, Actor);
+			}
+		}
+	}
+	else
+	{
+		// In the future: We can iterate over some kind of PlayerController->Connection map to make this more efficient.
+		// Reassign these PC NetConnections to the front-end (Client) Connections before replication
+		// Any code that checks the NetConnection for replication (bNetOwner) ownership will be correct.
+		for (TActorIterator<APlayerController> It(World); It; ++It)
+		{
+			APlayerController* PC = *It;
+			const FMultiServerProxyInternalConnectionRoute* Route = GetRouteWithPlayerController(PC);
+			if (Route)
+			{
+				ensureMsgf(PC->NetConnection == Route->GameServerConnection, TEXT("%s's NetConnection should have been pointing to the back-end GameServerConnection"), *PC->GetName());
+				PC->NetConnection = Route->ProxyConnection;
+				PlayerControllerNetConnectionsToRestore.Add(PC);
+			}
+		}
+	}
+
 	// Update any metrics in the database that aren't tracked while ticking the frame.
 	UpdateProxyNetworkMetrics();
+
+	PrepareStateForRelevancy();
 
 	// The network stats and network metrics database are updated and reported to listeners here.
 	Super::TickFlush(DeltaSeconds);
 
 	// Reset any metrics that are tracked while ticking the frame.
 	ResetProxyNetworkMetrics();
+
+	if (!bIris)
+	{
+		// Restore the connection to the backend Game Servers
+		for (TWeakObjectPtr<APlayerController>& WeakPC : PlayerControllerNetConnectionsToRestore)
+		{
+			if (APlayerController* PC = WeakPC.Get())
+			{
+				const FMultiServerProxyInternalConnectionRoute* Route = GetRouteWithPlayerController(PC);
+				if (ensureMsgf(Route, TEXT("%s lost its MultiServerProxy Route during TickFlush"), *PC->GetName()))
+				{
+					ensureMsgf(PC->NetConnection == Route->ProxyConnection, TEXT("%s's NetConnection was (re-)created or (re-)assigned before TickFlush completed."), *PC->GetName());
+					PC->NetConnection = Route->GameServerConnection;
+				}
+			}
+		}
+
+	}
 }
 
 int32 UProxyNetDriver::GetNextGameServerClientId()
@@ -1078,18 +1564,18 @@ void UProxyNetDriver::DisableActorLogicAndGameCode()
 
 void UProxyNetDriver::GameServerAssignPlayerController(UNetConnection* ChildGameServerConnection, UNetConnection* NotUsedParentGameServerConnection, APlayerController* GameServerPlayerController)
 {
-	UE_LOG(LogNetProxy, Log, TEXT("[%d] Received a new player controller %s:%s for connection %s:%s for player %s."), 
-		   GameServerPlayerController->GetClientHandshakeId(),
-		   *GameServerPlayerController->GetName(), *GameServerPlayerController->GetClass()->GetName(),
-		   *ChildGameServerConnection->GetDriver()->GetName(), *ChildGameServerConnection->GetName(),
-		   *ChildGameServerConnection->PlayerId.ToDebugString());
-
 	const uint32 ClientHandshakeId = GameServerPlayerController->GetClientHandshakeId();
 	FMultiServerProxyInternalConnectionRoute* Route = InternalRoutes.Find(ClientHandshakeId);
 	if (!ensure(Route))
 	{
 		return;
 	}
+
+	UE_LOGF(LogNetProxy, Log, "[%d] Received a new player controller %ls:%ls for connection %ls:%ls for player %ls.", 
+		   GameServerPlayerController->GetClientHandshakeId(),
+		   *GameServerPlayerController->GetName(), *GameServerPlayerController->GetClass()->GetName(),
+		   *ChildGameServerConnection->GetDriver()->GetName(), *ChildGameServerConnection->GetName(),
+		   *GetNameSafe(Route->Player));
 
 	EProxyConnectionState State = Route->State;
 
@@ -1138,7 +1624,7 @@ void UProxyNetDriver::HandleClosedProxyConnection(UNetConnection* ProxyConnectio
 		}
 	}
 
-	UE_LOG(LogNetProxy, Log, TEXT("Closing %d routes associated with proxy connection %s."), 
+	UE_LOGF(LogNetProxy, Log, "Closing %d routes associated with proxy connection %ls.", 
 		   RoutesToRemove.Num(),
 		   *UE::MultiServerProxy::Private::ConnectionToString(ProxyConnection));
 
@@ -1155,11 +1641,16 @@ void UProxyNetDriver::HandleClosedProxyConnection(UNetConnection* ProxyConnectio
 		const bool bStillConnecting  = (Route->State == EProxyConnectionState::Connecting || Route->State == EProxyConnectionState::ConnectingPrimary);
 		if (!bStillConnecting)
 		{
-			CloseAndCleanUpConnectionRoute(Route);
+			PlayerToProxyConnection.Remove(Route->Player);
+			FMultiServerProxyInternalConnectionRoute RemovedRoute;
+			if (InternalRoutes.RemoveAndCopyValue(ClientHandshakeIdToRemove, RemovedRoute))
+			{
+				CloseAndCleanUpConnectionRoute(&RemovedRoute);
+			}
 		}
 		else
 		{
-			UE_LOG(LogNetProxy, Log, TEXT("[%u] Deferring closing game server connection %s using player controller %s and player id %s."),
+			UE_LOGF(LogNetProxy, Log, "[%u] Deferring closing game server connection %ls using player controller %ls and player id %ls.",
 				   Route->ClientHandshakeId,
 				   *UE::MultiServerProxy::Private::ConnectionToString(Route->GameServerConnection),
 				   *UE::MultiServerProxy::Private::PlayerControllerToString(Route->PlayerController),
@@ -1176,13 +1667,12 @@ void UProxyNetDriver::HandleClosedProxyConnection(UNetConnection* ProxyConnectio
 
 void UProxyNetDriver::CloseAndCleanUpConnectionRoute(const FMultiServerProxyInternalConnectionRoute* Route)
 {
-	UE_LOG(LogNetProxy, Log, TEXT("[%u] Closing game server connection %s using player controller %s and player id %s."),
+	UE_LOGF(LogNetProxy, Log, "[%u] Closing game server connection %ls using player controller %ls and player id %ls.",
 		   Route->ClientHandshakeId,
 		   *UE::MultiServerProxy::Private::ConnectionToString(Route->GameServerConnection),
 		   *UE::MultiServerProxy::Private::PlayerControllerToString(Route->PlayerController),
 		   *GetNameSafe(Route->Player));
 
-	InternalRoutes.Remove(Route->ClientHandshakeId);
 	UChildConnection* GameServerConnectionAsChild = Cast<UChildConnection>(Route->GameServerConnection);
 	if (ensure(GameServerConnectionAsChild))
 	{
@@ -1200,6 +1690,15 @@ void UProxyNetDriver::FinalizeGameServerConnection(FMultiServerProxyInternalConn
 	PlayerController->Player = Route->Player;
 	PlayerController->NetConnection = GameServerConnection;
 	PlayerController->SetRole(ROLE_AutonomousProxy);
+
+	// Set the replication flag on the player controller to ensure that it can be added to the Iris replication system. Calling it from here assumes 
+	// that AActor::OnActorChannelOpen(), which ultimately calls FinalizeGameServerConnection(), is called before UEngineReplicationBridge::StartReplicatingActor().
+	//
+	// This only has an effect on Iris because an actor that doesn't have the replication flag set 
+	ENetRole PreviousRole = PlayerController->GetLocalRole();
+	PlayerController->SetRole(ROLE_Authority);
+	PlayerController->SetReplicates(true);
+	PlayerController->SetRole(PreviousRole);
 
 	GameServerConnection->SetConnectionState(EConnectionState::USOCK_Open);
 	GameServerConnection->SetClientHandshakeId(Route->ClientHandshakeId);
@@ -1226,7 +1725,7 @@ void UProxyNetDriver::ReassignPlayerController(const FMultiServerProxyInternalCo
 	PlayerController->Player = Route->Player;
 	Route->PlayerController = PlayerController;
 	
-	UE_LOG(LogNetProxy, Log, TEXT("[%u] Replacing player controller %s with %s on route with game server connection %s and player id %s"),
+	UE_LOGF(LogNetProxy, Log, "[%u] Replacing player controller %ls with %ls on route with game server connection %ls and player id %ls",
 		   Route->ClientHandshakeId,
 		   *UE::MultiServerProxy::Private::PlayerControllerToString(PrevPlayerController),
 		   *UE::MultiServerProxy::Private::PlayerControllerToString(Route->PlayerController),
@@ -1256,9 +1755,12 @@ void UProxyNetDriver::ProcessConnectionState_Connecting(FMultiServerProxyInterna
 
 	FinalizeGameServerConnection(Route, GameServerConnection, PlayerController);
 
+	PlayerToProxyConnection.Add(Route->Player, Route->ProxyConnection);
 	Route->State = EProxyConnectionState::Connected;
 
-	UE_LOG(LogNetProxy, Log, TEXT("[%d] Successfully connected proxy connection %s to non-primary game server connection %s using player controller %s and player %s."),
+	FlushPendingBroadcastRPCs(Route);
+
+	UE_LOGF(LogNetProxy, Log, "[%d] Successfully connected proxy connection %ls to non-primary game server connection %ls using player controller %ls and player %ls.",
 		   Route->ClientHandshakeId,
 		   *UE::MultiServerProxy::Private::ConnectionToString(Route->ProxyConnection),
 		   *UE::MultiServerProxy::Private::ConnectionToString(GameServerConnection),
@@ -1278,11 +1780,14 @@ void UProxyNetDriver::ProcessConnectionState_ConnectingPrimary(FMultiServerProxy
 	Route->ProxyConnection->LastReceiveTime = GetElapsedTime();
 
 	PlayerToPrimaryGameServerPlayerController.Add(Route->Player, Route->PlayerController);
+	PlayerToProxyConnection.Add(Route->Player, Route->ProxyConnection);
 	ProxyConnectionToPrimaryGameServerPlayerController.Add(Route->ProxyConnection, Route->PlayerController);
 
 	Route->State = EProxyConnectionState::ConnectedPrimary;
 
-	UE_LOG(LogNetProxy, Log, TEXT("[%d] Successfully connected proxy connection %s to primary game server connection %s using player controller %s and player %s."),
+	FlushPendingBroadcastRPCs(Route);
+
+	UE_LOGF(LogNetProxy, Log, "[%d] Successfully connected proxy connection %ls to primary game server connection %ls using player controller %ls and player %ls.",
 		   Route->ClientHandshakeId,
 		   *UE::MultiServerProxy::Private::ConnectionToString(Route->ProxyConnection),
 		   *UE::MultiServerProxy::Private::ConnectionToString(GameServerConnection),
@@ -1309,7 +1814,7 @@ void UProxyNetDriver::ProcessConnectionState_PendingClose(FMultiServerProxyInter
 {
 	// This state is expected to be called when a connection is closed before it's completed the connection handshake.
 
-	UE_LOG(LogNetProxy, Log, TEXT("[%u] Closing connection %s after handshake is completed using player controller %s and player id %s."),
+	UE_LOGF(LogNetProxy, Log, "[%u] Closing connection %ls after handshake is completed using player controller %ls and player id %ls.",
 		   Route->ClientHandshakeId,
 		   *UE::MultiServerProxy::Private::ConnectionToString(GameServerConnection),
 		   *UE::MultiServerProxy::Private::PlayerControllerToString(PlayerController),
@@ -1320,7 +1825,12 @@ void UProxyNetDriver::ProcessConnectionState_PendingClose(FMultiServerProxyInter
 	Route->GameServerConnection = GameServerConnection;
 	GameServerConnection->PlayerController = PlayerController;
 
-	CloseAndCleanUpConnectionRoute(Route);
+	PlayerToProxyConnection.Remove(Route->Player);
+	FMultiServerProxyInternalConnectionRoute RemovedRoute;
+	if (InternalRoutes.RemoveAndCopyValue(Route->ClientHandshakeId, RemovedRoute))
+	{
+		CloseAndCleanUpConnectionRoute(&RemovedRoute);
+	}
 }
 
 void UProxyNetDriver::UpdateProxyNetworkMetrics()
@@ -1396,7 +1906,7 @@ void UProxyNetDriver::ReceivedReassignedNoPawnPlayerController(const FMultiServe
 	{
 		Reassignment = FPlayerControllerReassignment();
 
-		UE_LOG(LogNetProxy, Warning, TEXT("[%u] Resetting existing deferred player controller migration on proxy connection %s."), 
+		UE_LOGF(LogNetProxy, Warning, "[%u] Resetting existing deferred player controller migration on proxy connection %ls.", 
 			   Route->ClientHandshakeId,
 			   *Route->ProxyConnection->GetName());
 	}
@@ -1416,6 +1926,56 @@ void UProxyNetDriver::ReceivedReassignedNoPawnPlayerController(const FMultiServe
 	}
 }
 
+void UProxyNetDriver::RedirectRPCToProxyConnection(AActor* Actor, UFunction* Function, TFunction<void(UNetConnection*)> RPCSendingFunction)
+{
+	if (ULocalPlayer* Player = Cast<ULocalPlayer>(Actor->GetNetOwningPlayerAnyRole()))
+	{
+		// RPCs from game servers will be routed to proxy connections. Only RPCs from a connections primary game server will
+		// be routed to the game client; other RPCs will be ignored.
+		if (UNetConnection* ProxyConnection = GetProxyConnectionFromPrimaryPlayer(Player))
+		{
+			UPlayer* Owner = Actor->GetNetOwningPlayerAnyRole();
+			UE_LOGF(LogNetProxy, Verbose, "RPC: Forwarding %ls on %ls (owner:%ls) to proxy connection %ls:%ls for player %ls", *GetNameSafe(Function), *GetNameSafe(Actor), *GetNameSafe(Owner), *ProxyConnection->Driver->GetName(), *GetNameSafe(ProxyConnection), *GetNameSafe(Player));
+			RPCSendingFunction(ProxyConnection);
+		}
+		else
+		{
+			UE_LOGF(LogNetProxy, Verbose, "RPC: Ignoring %ls on %ls because player %ls isn't a primary player.", *Function->GetName(), *Actor->GetName(), *Player->GetName());
+		}
+	}
+	else
+	{
+		UE_LOGF(LogNetProxy, Verbose, "RPC: Ignoring %ls on %ls because there is no actor owning player.", *Function->GetName(), *Actor->GetName());
+	}
+}
+
+void UProxyNetDriver::SetProxyConnectionAsOwner(UNetConnection* ProxyConnection, const AActor* Actor)
+{
+	if (UReplicationSystem* DriverReplicationSystem = GetReplicationSystem())
+	{
+		if (UObjectReplicationBridge* ObjectReplicationBridge = DriverReplicationSystem->GetReplicationBridgeAs<UObjectReplicationBridge>())
+		{
+			const uint32 ConnectionId = ProxyConnection->GetConnectionHandle().GetParentConnectionId();
+			const UE::Net::FNetRefHandle RefHandle = ObjectReplicationBridge->GetReplicatedRefHandle(Actor);
+			if (RefHandle.IsValid())
+			{
+				DriverReplicationSystem->SetReplicationEnabledForConnection(ProxyConnection->GetConnectionHandle().GetParentConnectionId(), true);
+				DriverReplicationSystem->SetOwningNetConnection(RefHandle, ConnectionId);
+
+				// On the proxy, GetRemoteRole() returns ROLE_Authority (proxy is client of game server). Use GetLocalRole() which mirrors the game server's RemoteRole.
+				const bool bEnableAutonomousCondition = Actor->GetLocalRole() == ROLE_AutonomousProxy;
+				DriverReplicationSystem->SetReplicationConditionConnectionFilter(RefHandle, UE::Net::EReplicationCondition::RoleAutonomous, ConnectionId, bEnableAutonomousCondition);
+
+				// Force net update when ownership is first assigned to ensure Role property re-send
+				if (bEnableAutonomousCondition)
+				{
+					DriverReplicationSystem->ForceNetUpdate(RefHandle);
+				}
+			}
+		}
+	}
+}
+
 void UProxyNetDriver::ReceivedReassignedGamePlayerController(const FMultiServerProxyInternalConnectionRoute* Route)
 {
 	FPlayerControllerReassignment& Reassignment = DeferredReassignment.FindOrAdd(Route->ProxyConnection);
@@ -1426,7 +1986,7 @@ void UProxyNetDriver::ReceivedReassignedGamePlayerController(const FMultiServerP
 	{
 		Reassignment = FPlayerControllerReassignment();
 
-		UE_LOG(LogNetProxy, Warning, TEXT("[%u] Resetting existing deferred player controller reassignment on proxy connection %s."), 
+		UE_LOGF(LogNetProxy, Warning, "[%u] Resetting existing deferred player controller reassignment on proxy connection %ls.", 
 			   Route->ClientHandshakeId,
 			   *Route->ProxyConnection->GetName());
 	}
@@ -1454,7 +2014,7 @@ void UProxyNetDriver::FinalizePlayerControllerReassignment(UNetConnection* Proxy
 	// Perform any logic that depends on the order that the proxy receives reassigned game and no pawn player controllers, or having received
 	// both controllers.
 
-	UE_LOG(LogNetProxy, Log, TEXT("Finalizing reassignment of primary player from route %d, with player %s, to route %d and player %s."),
+	UE_LOGF(LogNetProxy, Log, "Finalizing reassignment of primary player from route %lld, with player %ls, to route %lld and player %ls.",
 		   Reassignment.PreviousClientHandshakeId,
 		   *Reassignment.PreviousPrimaryPlayer->GetName(),
 		   Reassignment.ClientHandshakeId,
@@ -1484,21 +2044,21 @@ void UProxyNetDriver::FlushSplitJoinRequests(FGameServerConnectionState* GameSer
 	EConnectionState ParentConnectionState = GameServerConnectionState->NetDriver->ServerConnection->GetConnectionState();
 	if (!(ParentConnectionState == EConnectionState::USOCK_Open))
 	{
-		UE_LOG(LogNetProxy, Error, TEXT("Flushing split join requests on %s without the parent connection being opened."), 
+		UE_LOGF(LogNetProxy, Error, "Flushing split join requests on %ls without the parent connection being opened.", 
 			   *GameServerConnectionState->NetDriver->GetName());
 
 		return;
 	}
 
-	UE_LOG(LogNetProxy, Log, TEXT("Flushing %d split join connection requests for connection %s:%s."), 
+	UE_LOGF(LogNetProxy, Log, "Flushing %d split join connection requests for connection %ls:%ls.", 
 		   GameServerConnectionState->PendingSplitJoinRequests.Num(), *GameServerConnectionState->NetDriver->GetName(), *GameServerConnectionState->NetDriver->ServerConnection->GetName());
 
 	for (FGameServerSplitJoinRequest& Request : GameServerConnectionState->PendingSplitJoinRequests)
 	{
-		UE_LOG(LogNetProxy, Log, TEXT("Sending queued connection (multiplexed) request to game server: %s (player=%s flags=%d client_handshake_id=%u)"),
+		UE_LOGF(LogNetProxy, Log, "Sending queued connection (multiplexed) request to game server: %ls (player=%ls flags=%d client_handshake_id=%u)",
 			   *GameServerConnectionState->NetDriver->GetName(),
 			   *Request.Player->GetName(),
-			   Request.Flags,
+			   EnumToUnderlyingType(Request.Flags),
 			   Request.ClientHandshakeId);
 
 		TArray<FString> Options;
@@ -1507,6 +2067,46 @@ void UProxyNetDriver::FlushSplitJoinRequests(FGameServerConnectionState* GameSer
 	}
 
 	GameServerConnectionState->PendingSplitJoinRequests.Reset();
+}
+
+void UProxyNetDriver::FlushPendingBroadcastRPCs(FMultiServerProxyInternalConnectionRoute* Route)
+{
+	if (Route->PendingBroadcastRPCs.Num() == 0)
+	{
+		return;
+	}
+
+	if (!Route->GameServerConnection || !Route->PlayerController)
+	{
+		return;
+	}
+
+	UNetConnection* GameServerConn = Route->GameServerConnection;
+	APlayerController* PC = const_cast<APlayerController*>(Route->PlayerController.Get());
+
+	UE_LOGF(LogNetProxy, Verbose, "Flushing %d pending broadcast RPCs for route [%u] on connection %ls:%ls.",
+		   Route->PendingBroadcastRPCs.Num(),
+		   Route->ClientHandshakeId,
+		   *GameServerConn->Driver->GetName(),
+		   *GetNameSafe(GameServerConn));
+
+	for (UE::MultiServerProxy::Private::FPendingBroadcastRPC& PendingRPC : Route->PendingBroadcastRPCs)
+	{
+		if (UFunction* Function = const_cast<UFunction*>(PendingRPC.Function.ResolveObjectPtr()))
+		{
+			UE_LOGF(LogNetProxy, Verbose, "RPC: Broadcasting queued %ls on %ls to game server connection %ls:%ls",
+				   *GetNameSafe(Function), *GetNameSafe(PC), *GameServerConn->Driver->GetName(), *GetNameSafe(GameServerConn));
+
+			GameServerConn->Driver->ProcessRemoteFunction(PC, const_cast<UFunction*>(Function), PendingRPC.Parms.GetData(), static_cast<FOutParmRec*>(nullptr), static_cast<FFrame*>(nullptr), const_cast<UObject*>(PendingRPC.SubObject.ResolveObjectPtr()));
+		}
+		else
+		{
+			UE_LOGF(LogNetProxy, Verbose, "RPC: Dropping queued invalid function on %ls to game server connection %ls:%ls",
+				   *GetNameSafe(PC), *GameServerConn->Driver->GetName(), *GetNameSafe(GameServerConn));
+		}
+	}
+
+	Route->PendingBroadcastRPCs.Reset();
 }
 
 UNetConnection* UProxyNetDriver::GetProxyConnectionFromPrimaryPlayer(ULocalPlayer* Player)
@@ -1572,16 +2172,15 @@ void UProxyNetDriver::PrepareStateForRelevancy()
 	}
 
 	// Relevancy calcluations are made using the position returned by AActor::GetActorLocation(). Since the proxy is not simulating
-	// player movement the actor's location must be manually set to the location in AActor::ReplicatedMovement.
-	for (const TSharedPtr<FNetworkObjectInfo>& ObjectInfo : GetNetworkObjectList().GetAllObjects())
+	// actor movement the actor's location must be manually set to the location in AActor::ReplicatedMovement.
+	for (TActorIterator<AActor> It(World); It; ++It)
 	{
-		APawn* Pawn = Cast<APawn>(ObjectInfo->Actor);
-		if (!Pawn)
-		{
-			continue;
-		}
+		AActor* Actor = *It;
 
-		Pawn->SetActorLocation(Pawn->GetReplicatedMovement().Location);
+		if (Actor->GetIsReplicated() && Actor->IsReplicatingMovement())
+		{
+			Actor->SetActorLocation(Actor->GetReplicatedMovement().Location);
+		}
 	}
 }
 
@@ -1589,7 +2188,7 @@ void UProxyNetDriver::UpdateLocalViewTarget(const APlayerController* PrimaryPlay
 {
 	if (APawn* Pawn = PrimaryPlayerController->GetPawn())
 	{
-		UE_LOG(LogNetProxy, VeryVerbose, TEXT("Setting the view target of %s to %s and updating the camera manager."),
+		UE_LOGF(LogNetProxy, VeryVerbose, "Setting the view target of %ls to %ls and updating the camera manager.",
 			*GetNameSafe(Pawn),
 			*GetNameSafe(PrimaryPlayerController));
 
@@ -1598,7 +2197,7 @@ void UProxyNetDriver::UpdateLocalViewTarget(const APlayerController* PrimaryPlay
 	}
 	else
 	{
-		UE_LOG(LogNetProxy, Verbose, TEXT("Couldn't find a pawn for player controller %s."), *GetNameSafe(PrimaryPlayerController));
+		UE_LOGF(LogNetProxy, Verbose, "Couldn't find a pawn for player controller %ls.", *GetNameSafe(PrimaryPlayerController));
 	}
 }
 
@@ -1627,7 +2226,7 @@ void UProxyNetDriver::SetRemoteViewTarget(const ANoPawnPlayerController* PlayerC
 	
 	UNetConnection* GameServerConnection = PlayerControllerRoute->GameServerConnection;
 
-	UE_LOG(LogNetProxy, VeryVerbose, TEXT("Updating view target position for %s to %s on connection %s."), 
+	UE_LOGF(LogNetProxy, VeryVerbose, "Updating view target position for %ls to %ls on connection %ls.", 
 		   *PlayerController->GetName(), 
 		   *ViewTargetPos.ToString(),
 		   *GetNameSafe(GameServerConnection));

@@ -261,8 +261,6 @@ public:
 		return FVector(Get(Index, 0), Get(Index, 1), Get(Index, 2));
 	}
 
-	void Print(EVerboseLevel level) const;
-
 	bool IsId() const
 	{
 		for (int32 Row = 0; Row < 4; Row++)

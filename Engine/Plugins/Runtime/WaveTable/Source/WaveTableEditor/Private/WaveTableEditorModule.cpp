@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "WaveTableEditorModule.h"
 
-#include "AssetTypeActions_WaveTableBank.h"
 #include "CurveDrawInfo.h"
 #include "ICurveEditorModule.h"
 #include "PropertyEditorModule.h"
@@ -89,9 +88,6 @@ namespace WaveTable::Editor
 			}
 		));
 
-		IAssetTools& AssetTools = FModuleManager::LoadModuleChecked<FAssetToolsModule>(AssetToolName).Get();
-		AddAssetAction<FAssetTypeActions_WaveTableBank>(AssetTools, AssetActions);
-
 		StyleSet = MakeShared<FSlateStyle>();
 	}
 
@@ -104,15 +100,6 @@ namespace WaveTable::Editor
 			FPropertyEditorModule& PropertyModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>(PropertyEditorName);
 			PropertyModule.UnregisterCustomPropertyTypeLayout("WaveTableTransform");
 		}
-
-// 		if (FModuleManager::Get().IsModuleLoaded(AssetToolName))
-// 		{
-// 			IAssetTools& AssetTools = FModuleManager::GetModuleChecked<FAssetToolsModule>(AssetToolName).Get();
-// 			for (const TSharedPtr<FAssetTypeActions_Base>& ActionPtr : AssetActions)
-// 			{
-// 				AssetTools.UnregisterAssetTypeActions(ActionPtr);
-// 			}
-// 		}
 
 		if (FModuleManager::Get().IsModuleLoaded(CurveEditorName))
 		{

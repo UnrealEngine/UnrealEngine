@@ -2,8 +2,6 @@
 
 #include "ZenAsyncCbPackageReceiver.h"
 
-#if UE_WITH_ZEN
-
 #include "Containers/UnrealString.h"
 #include "Experimental/ZenServerInterface.h"
 #include "Serialization/MemoryReader.h"
@@ -16,12 +14,14 @@ FAsyncCbPackageReceiver::FAsyncCbPackageReceiver(
 	THttpUniquePtr<IHttpRequest>&& InRequest,
 	Zen::FZenServiceInstance& InZenServiceInstance,
 	FOnComplete&& InOnComplete,
-	int InMaxAttempts)
+	int InMaxAttempts,
+	bool InUseSoftRecovery)
 	: Request(MoveTemp(InRequest))
 	, ZenServiceInstance(InZenServiceInstance)
 	, BaseReceiver(Package, this)
 	, OnCompleteCallback(MoveTemp(InOnComplete))
 	, MaxAttempts(InMaxAttempts)
+	, UseSoftRecovery(InUseSoftRecovery)
 	, Attempt(0)
 {
 }
@@ -41,7 +41,7 @@ IHttpReceiver* FAsyncCbPackageReceiver::OnCreate(IHttpResponse& LocalResponse)
 
 IHttpReceiver* FAsyncCbPackageReceiver::OnComplete(IHttpResponse& LocalResponse)
 {
-	if ((++Attempt < MaxAttempts) && FCbPackageReceiver::ShouldRecoverAndRetry(ZenServiceInstance, LocalResponse) && ZenServiceInstance.TryRecovery())
+	if ((++Attempt < MaxAttempts) && BaseReceiver.ShouldRetry(ZenServiceInstance, LocalResponse, UseSoftRecovery))
 	{
 		BaseReceiver.Reset();
 		SendAsync();
@@ -62,28 +62,7 @@ IHttpReceiver* FAsyncCbPackageReceiver::OnComplete(IHttpResponse& LocalResponse)
 
 FString FAsyncCbPackageReceiver::GetPayloadAsString() const
 {
-	EHttpMediaType ContentType = Response->GetContentType();
-	FMemoryView BodyView = BaseReceiver.Body();
-	switch (ContentType)
-	{
-		case EHttpMediaType::Text:
-		case EHttpMediaType::Yaml:
-		case EHttpMediaType::Json:
-			if (BodyView.GetSize() > 0)
-			{
-				TStringBuilder<128> PayloadText;
-				PayloadText << FAnsiStringView((const ANSICHAR*)BodyView.GetData(), (int)(BodyView.GetSize()));
-				return *PayloadText;
-			}
-			return {};
-		default:
-		{
-			TStringBuilder<128> SizeText;
-			SizeText << "Payload (" << LexToString(ContentType) << "): " << BodyView.GetSize() << " bytes";
-			return *SizeText;
-		}
-	}
+	return BaseReceiver.GetPayloadAsString(Response->GetContentType(), BaseReceiver.Body());
 }
 
 }
-#endif // UE_WITH_ZEN

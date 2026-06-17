@@ -84,31 +84,33 @@ void FSourceControlViewportToolTips::UpdateCanvas(float DeltaTime)
 				{
 					Actor.Reset();
 					UpdateToolTip();
+					DelayTime = 0;
 
 					ActorMouseX = MouseX;
 					ActorMouseY = MouseY;
 				}
-
-				HActor* ActorHitProxy = HitProxyCast<HActor>(Viewport->GetHitProxy(MouseX, MouseY));
-				if (ActorHitProxy == nullptr)
-				{
-					Actor.Reset();
-					UpdateToolTip();
-				}
-				if (ActorHitProxy != nullptr && ActorHitProxy->Actor != Actor)
-				{
-					Actor.Reset();
-					UpdateToolTip();
-
-					Actor = MakeWeakObjectPtr(ActorHitProxy->Actor);
-					ActorTime = FPlatformTime::Seconds();
-					DelayTime = 0;
-				}
-
-				if (Actor.IsValid())
+				else
 				{
 					DelayTime += DeltaTime;
-					if (DelayTime >= 0.15f) // See: Slate.TooltipSummonDelay
+				}
+
+				if (DelayTime >= 0.15f) // See: Slate.TooltipSummonDelay
+				{
+					HActor* ActorHitProxy = HitProxyCast<HActor>(Viewport->GetHitProxy(MouseX, MouseY));
+					if (ActorHitProxy == nullptr)
+					{
+						Actor.Reset();
+						UpdateToolTip();
+					}
+					if (ActorHitProxy != nullptr && ActorHitProxy->Actor != Actor)
+					{
+						Actor.Reset();
+						UpdateToolTip();
+
+						Actor = MakeWeakObjectPtr(ActorHitProxy->Actor);
+					}
+
+					if (Actor.IsValid())
 					{
 						UpdateToolTip();
 					}

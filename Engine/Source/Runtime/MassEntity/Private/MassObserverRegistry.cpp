@@ -19,27 +19,26 @@ UMassObserverRegistry::UMassObserverRegistry()
 	}
 }
 
-void UMassObserverRegistry::RegisterObserver(TNotNull<const UScriptStruct*> ObservedType, const uint8 OperationFlags, TSubclassOf<UMassProcessor> ObserverClass)
+void UMassObserverRegistry::RegisterObserver(TNotNull<const UScriptStruct*> ObservedType, const uint8 OperationFlags, const TSubclassOf<UMassProcessor>& ObserverClass)
 {
 	check(ObserverClass);
-	const bool bIsFragment = UE::Mass::IsA<FMassFragment>(ObservedType);
-	checkSlow(bIsFragment || UE::Mass::IsA<FMassTag>(ObservedType));
-
-	FObserverClassesMap* ObserversMap = bIsFragment
-		? FragmentObserverMaps
-		: TagObserverMaps; 
+	ensureAlwaysMsgf(UE::Mass::IsSparse(ObservedType) == false, TEXT("%hs: trying to register observer for %s, but observing sparse elements is not supported at the moment.")
+		, __FUNCTION__, *ObservedType->GetName());
 
 	for (uint8 OperationIndex = 0; OperationIndex < static_cast<uint8>(EMassObservedOperation::MAX); ++OperationIndex)
 	{
 		if ((OperationFlags & (1 << OperationIndex)))
 		{
-			ObserversMap[OperationIndex].FindOrAdd(ObservedType).AddUnique(FSoftClassPath(ObserverClass));
+			ElementObserverMaps[OperationIndex].FindOrAdd(ObservedType).AddUnique(FSoftClassPath(ObserverClass));
 		}
 	}
 }
 
-void UMassObserverRegistry::RegisterObserver(const UScriptStruct& ObservedType, const EMassObservedOperation Operation, TSubclassOf<UMassProcessor> ObserverClass)
+void UMassObserverRegistry::RegisterObserver(const UScriptStruct& ObservedType, const EMassObservedOperation Operation, const TSubclassOf<UMassProcessor>& ObserverClass)
 {
+	ensureAlwaysMsgf(UE::Mass::IsSparse(&ObservedType) == false, TEXT("%hs: trying to register observer for %s, but observing sparse elements is not supported at the moment.")
+		, __FUNCTION__, *ObservedType.GetName());
+
 	RegisterObserver(&ObservedType, static_cast<uint8>(1 << static_cast<uint8>(Operation)), ObserverClass);
 }
 
@@ -65,7 +64,7 @@ void UMassObserverRegistry::OnModulePackagesUnloaded(TConstArrayView<UPackage*> 
 
 				if (bRemove)
 				{
-					UE_LOG(LogMass, Log, TEXT("%hs: removed observer %s (%s)"), __FUNCTION__, *ObservedClass.ToString(), *PackageName.ToString());
+					UE_LOGF(LogMass, Log, "%s: removed observer %ls (%ls)", __FUNCTION__, *ObservedClass.ToString(), *PackageName.ToString());
 					ObserverIt.RemoveCurrent();
 				}
 			}
@@ -79,7 +78,6 @@ void UMassObserverRegistry::OnModulePackagesUnloaded(TConstArrayView<UPackage*> 
 
 	for (uint8 OperationIndex = 0; OperationIndex < static_cast<uint8>(EMassObservedOperation::MAX); ++OperationIndex)
 	{
-		ProcessObserversMap(FragmentObserverMaps[OperationIndex]);
-		ProcessObserversMap(TagObserverMaps[OperationIndex]);
+		ProcessObserversMap(ElementObserverMaps[OperationIndex]);
 	}
 }

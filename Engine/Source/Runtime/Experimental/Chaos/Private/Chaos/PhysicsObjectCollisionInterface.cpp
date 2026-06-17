@@ -141,9 +141,9 @@ namespace Chaos
 					continue;
 				}
 
-				FCollisionFilterData ShapeFilter = A->GetQueryData();
-				const bool bShapeIsComplex = (ShapeFilter.Word3 & static_cast<uint8>(EFilterFlags::ComplexCollision)) != 0;
-				const bool bShapeIsSimple = (ShapeFilter.Word3 & static_cast<uint8>(EFilterFlags::SimpleCollision)) != 0;
+				const Filter::FShapeFilterData& FilterData = A->GetShapeFilterData();
+				const bool bShapeIsComplex = FilterData.HasFlag(Chaos::EFilterFlags::ComplexCollision);
+				const bool bShapeIsSimple = FilterData.HasFlag(Chaos::EFilterFlags::SimpleCollision);
 				const bool bShouldTrace = (bTraceComplex && bShapeIsComplex) || (!bTraceComplex && bShapeIsSimple);
 				if (!bShouldTrace)
 				{

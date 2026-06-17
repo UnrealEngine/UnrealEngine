@@ -3,17 +3,75 @@
 #include "Core/CameraAsset.h"
 
 #include "Build/CameraAssetBuilder.h"
-#include "Build/CameraBuildLog.h"
+#include "Build/CameraBuildContext.h"
 #include "Build/CameraObjectInterfaceParameterBuilder.h"
 #include "Core/CameraDirector.h"
 #include "Core/CameraRigAsset.h"
 #include "Misc/EngineVersionComparison.h"
 #include "Misc/EngineVersionComparison.h"
+#include "StructUtils/OverridablePropertyBag.h"
 #include "UObject/AssetRegistryTagsContext.h"
 #include "UObject/ObjectRedirector.h"
 #include "UObject/ObjectSaveContext.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CameraAsset)
+
+void UCameraAssetInterfaceParameter::PostLoad()
+{
+	if (!Guid.IsValid())
+	{
+		Guid = FGuid::NewGuid();
+	}
+
+	Super::PostLoad();
+}
+
+void UCameraAssetInterfaceParameter::PostInitProperties()
+{
+	Super::PostInitProperties();
+
+	if (!HasAnyFlags(RF_ClassDefaultObject | RF_ArchetypeObject | RF_NeedLoad | RF_WasLoaded) && 
+			!Guid.IsValid())
+	{
+		Guid = FGuid::NewGuid();
+	}
+}
+
+void UCameraAssetInterfaceParameter::PostDuplicate(EDuplicateMode::Type DuplicateMode)
+{
+	Super::PostDuplicate(DuplicateMode);
+
+	if (DuplicateMode == EDuplicateMode::Normal)
+	{
+		Guid = FGuid::NewGuid();
+	}
+}
+
+bool UCameraAssetInterfaceParameter::GetParameterDefinition(FCameraObjectInterfaceParameterDefinition& OutParameterDefinition) const
+{
+	UCameraRigAsset* CameraRig = SourceCameraRig.Get();
+	if (!CameraRig)
+	{
+		return false;
+	}
+
+	const FCameraObjectInterfaceParameterDefinition* SourceParameter = CameraRig->GetParameterDefinitions()
+		.FindByPredicate(
+			[this](const FCameraObjectInterfaceParameterDefinition& Item)
+			{
+				return Item.ParameterName == SourceParameterName;
+			});
+	if (!SourceParameter)
+	{
+		return false;
+	}
+
+	// The parameter definition is the same except that we might expose it under a different name.
+	OutParameterDefinition = *SourceParameter;
+	OutParameterDefinition.ParameterName = FName(InterfaceParameterName);
+
+	return true;
+}
 
 bool operator==(const FCameraAssetAllocationInfo& A, const FCameraAssetAllocationInfo& B)
 {
@@ -91,14 +149,33 @@ int32 UCameraAsset::RemoveExitTransition(UCameraRigTransition* InTransition)
 	return NumRemoved;
 }
 
+void UCameraAsset::Serialize(FArchive& Ar)
+{
+	// Before 5.8, property bags are never saved with property flags, so always fix them up in PostLoad.
+	// With 5.8, that bug is fixed so we only fix up the property bags if the asset was saved before.
+#if UE_VERSION_NEWER_THAN_OR_EQUAL(5,8,0)
+	Ar.UsingCustomVersion(FOverridablePropertyBagCustomVersion::GUID);
+#endif
+
+	Super::Serialize(Ar);
+
+#if UE_VERSION_NEWER_THAN_OR_EQUAL(5,8,0)
+	bDefaultParametersMayHaveMissingPropertyFlags = Ar.CustomVer(FOverridablePropertyBagCustomVersion::GUID) < FOverridablePropertyBagCustomVersion::MissingPropertyFlags;
+#else
+	bDefaultParametersMayHaveMissingPropertyFlags = true;
+#endif
+}
+
 void UCameraAsset::PostLoad()
 {
 	Super::PostLoad();
 
-#if UE_VERSION_OLDER_THAN(5,8,0)
-	using namespace UE::Cameras;
-	FCameraObjectInterfaceParameterBuilder::FixUpDefaultParameterProperties(ParameterDefinitions, DefaultParameters);
-#endif
+	if (bDefaultParametersMayHaveMissingPropertyFlags)
+	{
+		using namespace UE::Cameras;
+		FCameraObjectInterfaceParameterBuilder::FixUpDefaultParameterProperties(ParameterDefinitions, DefaultParameters);
+		bDefaultParametersMayHaveMissingPropertyFlags = false;
+	}
 
 #if WITH_EDITOR
 	if (CameraDirector)
@@ -106,14 +183,22 @@ void UCameraAsset::PostLoad()
 		EObjectFlags Flags = CameraDirector->GetFlags();
 		if (EnumHasAnyFlags(Flags, (RF_Public | RF_Standalone)))
 		{
-			UE_LOG(LogCameraSystem, Warning, 
-					TEXT("Removing incorrect object flags from camera director inside '%s', please re-save the asset."),
+			UE_LOGF(LogCameraSystem, Warning, 
+					"Removing incorrect object flags from camera director inside '%ls', please re-save the asset.",
 					*GetPathNameSafe(this));
 			CameraDirector->Modify();
 			CameraDirector->ClearFlags(RF_Public | RF_Standalone);
 		}
 	}
 #endif  // WITH_EDITOR
+
+	if (ParameterDefinitions.Num() > 0 && Interface.Parameters.IsEmpty())
+	{
+		// We have saved parameter definitions but they didn't come from building our interface,
+		// so this must be an old asset that pre-dates the interface field. It needs a default
+		// interface to be built for it.
+		bNeedsDefaultInterface = true;
+	}
 }
 
 void UCameraAsset::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
@@ -161,14 +246,15 @@ void UCameraAsset::BuildCamera()
 
 	FCameraBuildLog BuildLog;
 	BuildLog.SetForwardMessagesToLogging(true);
-	BuildCamera(BuildLog);
+	FCameraBuildContext BuildContext(BuildLog);
+	BuildCamera(BuildContext);
 }
 
-void UCameraAsset::BuildCamera(UE::Cameras::FCameraBuildLog& InBuildLog)
+void UCameraAsset::BuildCamera(UE::Cameras::FCameraBuildContext& InBuildContext)
 {
 	using namespace UE::Cameras;
 
-	FCameraAssetBuilder Builder(InBuildLog);
+	FCameraAssetBuilder Builder(InBuildContext);
 	Builder.BuildCamera(this);
 }
 

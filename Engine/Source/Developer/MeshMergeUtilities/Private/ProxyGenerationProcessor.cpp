@@ -48,7 +48,7 @@ void FProxyGenerationProcessor::OnModuleConfigurationCompleted()
 	IMeshMerging* MeshMerging = Module.GetMeshMergingInterface();
 	if (!MeshMerging)
 	{
-		UE_LOG(LogMeshMerging, Log, TEXT("No automatic mesh merging module available"));
+		UE_LOGF(LogMeshMerging, Log, "No automatic mesh merging module available");
 	}
 	else
 	{
@@ -59,7 +59,7 @@ void FProxyGenerationProcessor::OnModuleConfigurationCompleted()
 	IMeshMerging* DistributedMeshMerging = Module.GetDistributedMeshMergingInterface();
 	if (!DistributedMeshMerging)
 	{
-		UE_LOG(LogMeshMerging, Log, TEXT("No distributed automatic mesh merging module available"));
+		UE_LOGF(LogMeshMerging, Log, "No distributed automatic mesh merging module available");
 	}
 	else
 	{
@@ -122,7 +122,7 @@ void FProxyGenerationProcessor::ProxyGenerationFailed(const FGuid OutJobGUID, co
 	FMergeCompleteData** FindData = ProxyMeshJobs.Find(OutJobGUID);
 	if (FindData && *FindData)
 	{
-		UE_LOG(LogMeshMerging, Log, TEXT("Failed to generate proxy mesh for cluster %s, %s"), *(*FindData)->ProxyBasePackageName, *ErrorMessage);
+		UE_LOGF(LogMeshMerging, Log, "Failed to generate proxy mesh for cluster %ls, %ls", *(*FindData)->ProxyBasePackageName, *ErrorMessage);
 		ProxyMeshJobs.Remove(OutJobGUID);
 		
 		TArray<UObject*> OutAssetsToSync;

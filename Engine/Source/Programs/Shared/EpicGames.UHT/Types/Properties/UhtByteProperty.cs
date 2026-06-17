@@ -13,6 +13,7 @@ using EpicGames.UHT.Utils;
 
 namespace EpicGames.UHT.Types
 {
+	using static UhtExpressionFactory;
 
 	/// <summary>
 	/// The form that the byte was defined
@@ -78,6 +79,12 @@ namespace EpicGames.UHT.Types
 		/// </summary>
 		public UhtByteCppForm CppForm { get; init; } = UhtByteCppForm.UnsignedInt8;
 
+		/// <inheritdoc/>
+		protected override string CodeGenParamsStruct => "FBytePropertyParams";
+
+		/// <inheritdoc/>
+		protected override string CodeGenParamsFlags => "UECodeGen_Private::EPropertyGenFlags::Byte";
+
 		/// <summary>
 		/// Construct a new property
 		/// </summary>
@@ -101,6 +108,28 @@ namespace EpicGames.UHT.Types
 			}
 		}
 
+		/// <summary>
+		/// Construct a type from the cache
+		/// </summary>
+		/// <param name="reader">Reader</param>
+		/// <param name="outer">Outer type</param>
+		public UhtByteProperty(UhtInputCacheReader reader, UhtType outer) : base(reader, outer)
+		{
+			Enum = reader.ReadType() as UhtEnum;
+			CppForm = (UhtByteCppForm)reader.ReadUInt8();
+		}
+
+		/// <summary>
+		/// Write the output type
+		/// </summary>
+		/// <param name="writer"></param>
+		public override void Write(UhtInputCacheWriter writer)
+		{
+			base.Write(writer);
+			writer.WriteType(Enum);
+			writer.WriteUInt8((byte)CppForm);
+		}
+
 		/// <inheritdoc/>
 		public override IEnumerable<UhtType> EnumerateReferencedTypes()
 		{
@@ -114,7 +143,7 @@ namespace EpicGames.UHT.Types
 		public override void CollectReferencesInternal(IUhtReferenceCollector collector, bool addForwardDeclarations, bool isTemplateProperty)
 		{
 			base.CollectReferencesInternal(collector, addForwardDeclarations, isTemplateProperty);
-			collector.AddCrossModuleReference(Enum, UhtSingletonType.Registered);
+			collector.AddObjectReference(Enum, UhtSingletonType.Registered);
 		}
 
 		/// <inheritdoc/>
@@ -145,27 +174,15 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <inheritdoc/>
-		public override StringBuilder AppendMemberDecl(StringBuilder builder, IUhtPropertyMemberContext context, string name, string nameSuffix, int tabs)
+		protected override StringBuilder AppendParamsDefExtra(StringBuilder builder, IUhtPropertyMemberContext context, UhtCppIdentifier identifier)
 		{
-			return AppendMemberDecl(builder, context, name, nameSuffix, tabs, "FBytePropertyParams");
+			return AppendParamsDefRef(builder, context, Enum, UhtSingletonType.Registered, true);
 		}
 
 		/// <inheritdoc/>
-		public override StringBuilder AppendMemberDef(StringBuilder builder, IUhtPropertyMemberContext context, string name, string nameSuffix, string? offset, int tabs)
+		protected override StringBuilder AppendConstInitDefExtra(StringBuilder builder, IUhtPropertyMemberContext context, UhtCppIdentifier identifier)
 		{
-			AppendMemberDefStart(builder, context, name, nameSuffix, offset, tabs, "FBytePropertyParams", "UECodeGen_Private::EPropertyGenFlags::Byte");
-			AppendMemberDefRef(builder, context, Enum, UhtSingletonType.Registered, true);
-			AppendMemberDefEnd(builder, context, name, nameSuffix);
-			return builder;
-		}
-
-		/// <inheritdoc/>
-		public override StringBuilder AppendConstInitMemberDef(StringBuilder builder, IUhtPropertyMemberContext context, string name, string nameSuffix, Action<StringBuilder>? outerFunc, string? offset, int tabs)
-		{
-			AppendConstInitMemberDefStart(builder, context, name, nameSuffix, outerFunc, offset, tabs);
-			AppendMemberDefRef(builder, context, Enum, UhtSingletonType.ConstInit, true);
-			AppendConstInitMemberDefEnd(builder, context);
-			return builder;
+			return builder.Append($"{ConstInitSingletonRef(context, Enum, true)}, ");
 		}
 
 		/// <inheritdoc/>

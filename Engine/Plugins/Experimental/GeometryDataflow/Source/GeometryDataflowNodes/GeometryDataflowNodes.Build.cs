@@ -12,7 +12,7 @@ namespace UnrealBuildTool.Rules
 					"Core",
 					"CoreUObject",
 					"DataflowCore",
-					"DataflowNodes",
+					"DataflowEngine",
 					"GeometryCore",
 					"GeometryFramework" // for UDynamicMesh
 				}

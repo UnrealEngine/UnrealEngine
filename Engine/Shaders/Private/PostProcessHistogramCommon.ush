@@ -128,10 +128,32 @@ float ComputeHistogramSum(Texture2D HistogramTexture)
 	return Sum;
 }
 
+float GetHistogramBucket(Buffer<uint> HistogramBuffer, uint BucketIndex)
+{
+	return HistogramBuffer[BucketIndex];
+}
+
+float ComputeHistogramSum(Buffer<uint> HistogramBuffer)
+{
+	float Sum = 0;
+
+	for (uint i = 0; i < HISTOGRAM_SIZE; ++i)
+	{
+		Sum += GetHistogramBucket(HistogramBuffer, i);
+	}
+
+	return Sum;
+}
+
 // @param MinFractionSum e.g. ComputeHistogramSum() * 0.5f for 50% percentil
 // @param MaxFractionSum e.g. ComputeHistogramSum() * 0.9f for 90% percentil
 float ComputeAverageLuminanceWithoutOutlier(Texture2D HistogramTexture, float MinFractionSum, float MaxFractionSum)
 {
+	if (abs(EyeAdaptation_ExposureLowPercent - EyeAdaptation_ExposureHighPercent) < 0.0001f)
+	{
+		return 1.0f; // special case to avoid affecting existing projects (eg: Lyra)
+	}
+
 	float2 SumWithoutOutliers = 0;
 	
 	UNROLL for(uint i = 0; i < HISTOGRAM_SIZE; ++i)
@@ -153,7 +175,12 @@ float ComputeAverageLuminanceWithoutOutlier(Texture2D HistogramTexture, float Mi
 		SumWithoutOutliers += float2(LogLuminanceAtBucket, 1) * LocalValue;
 	}
 
-	float AvgLogLuminance = SumWithoutOutliers.x / max(0.0001f, SumWithoutOutliers.y);
+	if (SumWithoutOutliers.y == 0)
+	{
+		return EyeAdaptation_MinAverageLuminance / 0.18f;
+	}
+
+	float AvgLogLuminance = SumWithoutOutliers.x / SumWithoutOutliers.y;
 
 	return exp2(AvgLogLuminance);
 }

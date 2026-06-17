@@ -49,12 +49,24 @@ bool FSequencerTrackFilter_Unbound::PassesFilter(FSequencerTrackFilterType InIte
 {
 	bool bPassed = false;
 
-	if (const TViewModelPtr<FObjectBindingModel> ObjectBindingModel = InItem->FindAncestorOfType<FObjectBindingModel>())
+	if (const TViewModelPtr<FObjectBindingModel> ObjectBindingModel = InItem->FindAncestorOfType<FObjectBindingModel>(true))
 	{
 		if (const TViewModelPtr<FSequenceModel> SequenceModel = InItem->FindAncestorOfType<FSequenceModel>())
 		{
 			const TArrayView<TWeakObjectPtr<>> BoundObjects = FilterInterface.GetSequencer().FindBoundObjects(ObjectBindingModel->GetObjectGuid(), SequenceModel->GetSequenceID());
-			if (BoundObjects.IsEmpty())
+
+			bool bAnyValidBinding = false;
+
+			for (const TWeakObjectPtr<>& WeakObj : BoundObjects)
+			{
+				if (WeakObj.IsValid())
+				{
+					bAnyValidBinding = true;
+					break;
+				}
+			}
+
+			if (!bAnyValidBinding)
 			{
 				bPassed = true;
 			}

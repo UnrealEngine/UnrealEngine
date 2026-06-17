@@ -24,7 +24,7 @@ void UDMXEntity::PostInitProperties()
 	}
 	else if (!HasAnyFlags(RF_ClassDefaultObject | RF_ArchetypeObject))
 	{
-		UE_LOG(LogDMXRuntime, Fatal, TEXT("Entities must always be registered with a library"))
+		UE_LOGF(LogDMXRuntime, Fatal, "Entities must always be registered with a library")
 	}
 }
 

@@ -8,8 +8,10 @@
 #include "Containers/ConsumeAllMpmcQueue.h"
 #include "Containers/LockFreeList.h"
 #include "Containers/StringView.h"
+#include "Containers/Utf8String.h"
 #include "HAL/PlatformProcess.h"
 #include "HAL/Thread.h"
+#include "Logging/StructuredLog.h"
 #include "Memory/CompositeBuffer.h"
 #include "Memory/MemoryView.h"
 #include "Misc/App.h"
@@ -40,6 +42,7 @@
 #if PLATFORM_MICROSOFT
 #include "Microsoft/HideMicrosoftPlatformTypes.h"
 #endif
+#include "ThirdParty/UECurl.h"
 
 #include <atomic>
 
@@ -102,6 +105,13 @@ static bool AtomicFetchOrIf(
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
+namespace UE::Curl
+{
+
+static FCurlInitializeData InitializeData;
+
+}
+
 namespace UE
 {
 
@@ -148,7 +158,7 @@ public:
 private:
 	const FCbObjectId SessionId = FApp::GetSessionObjectId();
 	std::atomic<uint32> RequestId = 1;
-	FUtf8StringBuilderBase UserAgent;
+	FUtf8String UserAgent;
 };
 
 class FCurlHttpConnectionPool final : public IHttpConnectionPool
@@ -265,7 +275,7 @@ private:
 #endif
 
 	EHttpMethod Method;
-	FAnsiStringBuilderBase Uri;
+	FAnsiString Uri;
 	FAnsiString UnixSocketPath;
 	FCurlHttpClient& Client;
 	FCurlHttpHeaders Headers;
@@ -327,7 +337,7 @@ private:
 
 	static EHttpErrorCode ConvertErrorCode(CURLcode Code);
 
-	FAnsiStringBuilderBase Uri;
+	FAnsiString Uri;
 	EHttpMethod Method;
 	bool bHasBody = false;
 	EHttpErrorCode ErrorCode = EHttpErrorCode::Unknown;
@@ -362,8 +372,9 @@ private:
 FCurlHttpManager::FCurlHttpManager()
 {
 	// User-Agent: UnrealEngine/X.Y.Z-<CL> (<Platform>; <Config> <TargetType>; <BranchName>) <AppName>[CommandletName] (<ProjectName>)
+	TUtf8StringBuilder<256> UserAgentBuilder;
 	const FEngineVersion& Version = FEngineVersion::Current();
-	UserAgent << ANSITEXTVIEW("User-Agent: UnrealEngine/")
+	UserAgentBuilder << ANSITEXTVIEW("User-Agent: UnrealEngine/")
 		<< Version.GetMajor() << '.' << Version.GetMinor() << '.' << Version.GetPatch() << '-' << Version.GetChangelist()
 		<< ANSITEXTVIEW(" (") << FPlatformProperties::PlatformName()
 		<< ANSITEXTVIEW("; ") << LexToString(FApp::GetBuildConfiguration()) << ' ' << LexToString(FApp::GetBuildTargetType())
@@ -375,14 +386,14 @@ FCurlHttpManager::FCurlHttpManager()
 		FString CommandletName;
 		FParse::Value(FCommandLine::Get(), TEXT("Run="), CommandletName);
 		CommandletName.ToLowerInline();
-		UserAgent << '[' << CommandletName << ']';
+		UserAgentBuilder << '[' << CommandletName << ']';
 	}
 
 	if (FApp::HasProjectName() && FApp::GetName() != FApp::GetProjectName())
 	{
-		UserAgent << ANSITEXTVIEW(" (") << FApp::GetProjectName() << ')';
+		UserAgentBuilder << ANSITEXTVIEW(" (") << FApp::GetProjectName() << ')';
 	}
-	UserAgent.ToString();
+	UserAgent = UserAgentBuilder;
 }
 
 THttpUniquePtr<IHttpConnectionPool> FCurlHttpManager::CreateConnectionPool(const FHttpConnectionPoolParams& Params)
@@ -393,7 +404,7 @@ THttpUniquePtr<IHttpConnectionPool> FCurlHttpManager::CreateConnectionPool(const
 void FCurlHttpManager::SetDefaultOptions(CURL* Curl, FCurlHttpHeaders& Headers)
 {
 	curl_easy_setopt(Curl, CURLOPT_NOSIGNAL, 1L);
-	curl_easy_setopt(Curl, CURLOPT_USERAGENT, UserAgent.GetData());
+	curl_easy_setopt(Curl, CURLOPT_USERAGENT, *UserAgent);
 
 	Headers.AddHeader(*WriteToAnsiString<64>(ANSITEXTVIEW("UE-IsBuildMachine: "), GIsBuildMachine));
 	Headers.AddHeader(*WriteToAnsiString<64>(ANSITEXTVIEW("UE-Session: "), SessionId));
@@ -407,11 +418,19 @@ void FCurlHttpManager::SetDefaultOptions(CURL* Curl, FCurlHttpHeaders& Headers)
 
 FCurlHttpConnectionPool::FCurlHttpConnectionPool(FCurlHttpManager& InManager, const FHttpConnectionPoolParams& Params)
 	: Manager(InManager)
-	, CurlShare(curl_share_init())
-	, CurlMulti(curl_multi_init())
+	, CurlShare()
+	, CurlMulti()
 	, bThreadStarting(false)
 	, bThreadStopping(!Params.bAllowAsync || !FPlatformProcess::SupportsMultithreading())
 {
+	CURLcode InitResult = (CURLcode)UE::Curl::ConditionalInitialize(UE::Curl::InitializeData);
+	if (InitResult != CURLE_OK)
+	{
+		UE_LOGF(LogHttp, Warning, "FCurlHttpConnectionPool could not initialize libcurl (result=%d).", (int32)InitResult);
+	}
+
+	CurlShare = curl_share_init();
+	CurlMulti = curl_multi_init();
 	curl_share_setopt(CurlShare, CURLSHOPT_USERDATA, this);
 	curl_share_setopt(CurlShare, CURLSHOPT_LOCKFUNC, CurlLock);
 	curl_share_setopt(CurlShare, CURLSHOPT_UNLOCKFUNC, CurlUnlock);
@@ -648,7 +667,8 @@ void FCurlHttpClient::SetDefaultOptions(CURL* Curl, FCurlHttpHeaders& Headers) c
 	curl_easy_setopt(Curl, CURLOPT_HTTP_VERSION, ConvertVersion(Params.Version));
 
 	curl_easy_setopt(Curl, CURLOPT_DNS_CACHE_TIMEOUT, (long)FMath::Min(Params.DnsCacheTimeout, (uint32)MAX_int32));
-	curl_easy_setopt(Curl, CURLOPT_CONNECTTIMEOUT_MS, long(Params.ConnectTimeout));
+	curl_easy_setopt(Curl, CURLOPT_CONNECTTIMEOUT_MS, long(Params.ConnectTimeoutMs));
+	curl_easy_setopt(Curl, CURLOPT_TIMEOUT_MS, long(Params.TotalTimeoutMs));
 	curl_easy_setopt(Curl, CURLOPT_LOW_SPEED_LIMIT, long(Params.LowSpeedLimit));
 	curl_easy_setopt(Curl, CURLOPT_LOW_SPEED_TIME, long(Params.LowSpeedTime));
 	curl_easy_setopt(Curl, CURLOPT_USE_SSL, ConvertTlsLevel(Params.TlsLevel));
@@ -703,13 +723,25 @@ inline void FCurlHttpClient::CancelAsyncRequest(FCurlHttpResponse* Response)
 
 FCurlHttpRequest::FCurlHttpRequest(FCurlHttpClient& InClient)
 	: Client(InClient)
-	, Curl(curl_easy_init())
 {
+	CURLcode InitResult = (CURLcode)UE::Curl::ConditionalInitialize(UE::Curl::InitializeData);
+	if (InitResult != CURLE_OK)
+	{
+		UE_LOGF(LogHttp, Warning, "FCurlHttpRequest could not initialize libcurl (result=%d).", (int32)InitResult);
+	}
+	Curl = curl_easy_init();
 	SetDefaultOptions();
 }
 
 FCurlHttpRequest::~FCurlHttpRequest()
 {
+	//CheckIdle(TEXT("~FCurlHttpRequest"));
+	if (Response.load(std::memory_order_relaxed))
+	{
+		UE_LOGFMT(LogHttp, Warning, "{Method} {Uri}: {FunctionName} requires the request to be idle.",
+			LexToString(Method), Uri, TEXT("~FCurlHttpRequest"));
+		FDebug::DumpStackTraceToLog(ELogVerbosity::Display);
+	}
 	curl_easy_cleanup(Curl);
 }
 
@@ -744,15 +776,14 @@ void FCurlHttpRequest::SetDefaultOptions()
 void FCurlHttpRequest::CheckIdle(const TCHAR* FunctionName)
 {
 	checkf(!Response.load(std::memory_order_relaxed),
-		TEXT("%.*hs %.*hs: %s requires the request to be idle."),
-		LexToString(Method).Len(), LexToString(Method).GetData(), Uri.Len(), Uri.GetData(), FunctionName);
+		TEXT("%.*hs %hs: %s requires the request to be idle."),
+		LexToString(Method).Len(), LexToString(Method).GetData(), *Uri, FunctionName);
 }
 
 void FCurlHttpRequest::SetUri(const FAnsiStringView InUri)
 {
 	CheckIdle(TEXT("SetUri"));
-	Uri.Reset();
-	Uri.Append(InUri);
+	Uri = InUri;
 	curl_easy_setopt(Curl, CURLOPT_URL, *Uri);
 }
 
@@ -991,7 +1022,7 @@ FCurlHttpResponse::FCurlHttpResponse(CURL* InCurl, EHttpMethod InMethod, FAnsiSt
 	// Release() is called by Destroy().
 	AddRef();
 
-	Uri.Append(InUri);
+	Uri = InUri;
 	checkf(Receiver, TEXT("Receiver must not be null for %s"), *WriteToString<256>(*this));
 
 	curl_easy_setopt(Curl, CURLOPT_ERRORBUFFER, ErrorBuffer);
@@ -1205,7 +1236,7 @@ void FCurlHttpResponse::SetComplete(CURLcode Code)
 			StatsText << TEXTVIEW("received ") << Stats.RecvSize << TEXTVIEW(" bytes, ");
 		}
 		StatsText.Appendf(TEXT("%.3f seconds"), Stats.TotalTime);
-		UE_LOG(LogHttp, Verbose, TEXT("%s (%s)"), *WriteToString<256>(*this), *StatsText);
+		UE_LOGF(LogHttp, Verbose, "%ls (%ls)", *WriteToString<256>(*this), *StatsText);
 	}
 
 	// DO NOT ACCESS THIS AGAIN PAST THIS POINT!
@@ -1272,11 +1303,11 @@ size_t FCurlHttpResponse::CurlDebug(CURL* Curl, curl_infotype DebugInfoType, cha
 	switch (DebugInfoType)
 	{
 	case CURLINFO_TEXT:
-		UE_LOG(LogHttp, VeryVerbose, TEXT("%.*hs %.*hs (%p): [TEXT] %.*hs"),
+		UE_LOGF(LogHttp, VeryVerbose, "%.*s %.*s (%p): [TEXT] %.*s",
 			Method.Len(), Method.GetData(), Uri.Len(), Uri.GetData(), Response, DebugText.Len(), DebugText.GetData());
 		break;
 	case CURLINFO_HEADER_IN:
-		UE_LOG(LogHttp, VeryVerbose, TEXT("%.*hs %.*hs (%p): [RESPONSE] %.*hs"),
+		UE_LOGF(LogHttp, VeryVerbose, "%.*s %.*s (%p): [RESPONSE] %.*s",
 			Method.Len(), Method.GetData(), Uri.Len(), Uri.GetData(), Response, DebugText.Len(), DebugText.GetData());
 		break;
 	}

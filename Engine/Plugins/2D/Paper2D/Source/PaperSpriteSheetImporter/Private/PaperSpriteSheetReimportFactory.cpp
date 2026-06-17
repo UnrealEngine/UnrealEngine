@@ -70,7 +70,7 @@ EReimportResult::Type UPaperSpriteSheetReimportFactory::Reimport(UObject* Obj)
 
 	if (ImportObject(SpriteSheet->GetClass(), SpriteSheet->GetOuter(), *SpriteSheet->GetName(), RF_Public | RF_Standalone, Filename, nullptr, OutCanceled) != nullptr)
 	{
-		UE_LOG(LogPaperSpriteSheetImporter, Log, TEXT("Imported successfully"));
+		UE_LOGF(LogPaperSpriteSheetImporter, Log, "Imported successfully");
 
 		SpriteSheet->AssetImportData->Update(Filename);
 		
@@ -89,11 +89,11 @@ EReimportResult::Type UPaperSpriteSheetReimportFactory::Reimport(UObject* Obj)
 	{
 		if (OutCanceled)
 		{
-			UE_LOG(LogPaperSpriteSheetImporter, Warning, TEXT("-- import canceled"));
+			UE_LOGF(LogPaperSpriteSheetImporter, Warning, "-- import canceled");
 		}
 		else
 		{
-			UE_LOG(LogPaperSpriteSheetImporter, Warning, TEXT("-- import failed"));
+			UE_LOGF(LogPaperSpriteSheetImporter, Warning, "-- import failed");
 		}
 
 		Result = EReimportResult::Failed;

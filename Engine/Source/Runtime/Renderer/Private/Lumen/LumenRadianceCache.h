@@ -31,6 +31,12 @@ struct FRadianceCacheConfiguration
 
 namespace LumenRadianceCache
 {
+	// Maximum number of adaptive probes per uniform probe cell. Must match usf
+	const uint32 MaxAdaptiveProbes = 2;
+
+	// Maximum number of mip maps supported by FFixupBordersAndGenerateMipsCS
+	const uint32 MaxMipmaps = 3;
+
 	template<typename T, uint32 NumInlineElements = 4>
 	class TInlineArray : public TArray<T, TInlineAllocator<NumInlineElements>>
 	{
@@ -54,6 +60,7 @@ namespace LumenRadianceCache
 		const FViewInfo& View;
 		const FScreenProbeParameters* ScreenProbeParameters;
 		FRDGBufferSRVRef BRDFProbabilityDensityFunctionSH;
+		FRDGTextureRef RadianceProbeIndirectionTexture;
 
 		FMarkUsedRadianceCacheProbes GraphicsMarkUsedRadianceCacheProbes;
 		FMarkUsedRadianceCacheProbes ComputeMarkUsedRadianceCacheProbes;
@@ -65,12 +72,14 @@ namespace LumenRadianceCache
 			const FScreenProbeParameters* InScreenProbeParameters,
 			FRDGBufferSRVRef InBRDFProbabilityDensityFunctionSH,
 			FMarkUsedRadianceCacheProbes&& InGraphicsMarkUsedRadianceCacheProbes,
-			FMarkUsedRadianceCacheProbes&& InComputeMarkUsedRadianceCacheProbes) :
+			FMarkUsedRadianceCacheProbes&& InComputeMarkUsedRadianceCacheProbes,
+			FRDGTextureRef InRadianceProbeIndirectionTexture = nullptr) :
 			RadianceCacheInputs(InRadianceCacheInputs),
 			Configuration(InConfiguration),
 			View(InView),
 			ScreenProbeParameters(InScreenProbeParameters),
 			BRDFProbabilityDensityFunctionSH(InBRDFProbabilityDensityFunctionSH),
+			RadianceProbeIndirectionTexture(InRadianceProbeIndirectionTexture),
 			GraphicsMarkUsedRadianceCacheProbes(MoveTemp(InGraphicsMarkUsedRadianceCacheProbes)),
 			ComputeMarkUsedRadianceCacheProbes(MoveTemp(InComputeMarkUsedRadianceCacheProbes))
 		{}
@@ -108,11 +117,22 @@ namespace LumenRadianceCache
 		TInlineArray<FUpdateOutputs>& OutputArray,
 		const FScene* Scene,
 		const FViewFamilyInfo& ViewFamily,
+		const FSceneTextures& SceneTextures,
 		bool bPropagateGlobalLightingChange,
 		ERDGPassFlags ComputePassFlags = ERDGPassFlags::Compute);
 
+	FRDGTextureRef MarkForTranslucencyReflections(
+		FRDGBuilder& GraphBuilder,
+		FViewInfo& View,
+		const FSceneRenderer& SceneRenderer,
+		const FSceneTextures& SceneTextures);
+
 	ERDGPassFlags GetLumenSceneLightingComputePassFlags(const FEngineShowFlags& EngineShowFlags);
 	bool UseHitLighting(const FViewInfo& View, EDiffuseIndirectMethod DiffuseIndirectMethod);
+
+	FIntPoint GetProbeAtlasResolutionInProbes(uint32 RequestedResolution);
+
+	FRDGBufferSRVRef GetProbeValidSRV(FRDGBuilder& GraphBuilder, FRDGBufferRef InProbeValid);
 }
 
 extern void MarkUsedProbesForVisualize(FRDGBuilder& GraphBuilder, const FViewInfo& View, const class LumenRadianceCache::FRadianceCacheMarkParameters& RadianceCacheMarkParameters, ERDGPassFlags ComputePassFlags = ERDGPassFlags::Compute);

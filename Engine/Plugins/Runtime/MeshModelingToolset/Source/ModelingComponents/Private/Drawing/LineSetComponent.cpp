@@ -274,6 +274,20 @@ int32 ULineSetComponent::AddLines(const TArray<FVector>& InStart, const TArray<F
 	return NumLines;
 }
 
+int32 ULineSetComponent::AddLines(const TArray<FRenderableLine>& InLines)
+{
+	const int NumLines = InLines.Num();
+
+	MarkRenderStateDirty();
+
+	for (int32 Idx = 0; Idx < InLines.Num(); ++Idx)
+	{
+		AddLine(InLines[Idx]);
+	}
+
+	return NumLines;
+}
+
 void ULineSetComponent::InsertLine(const int32 ID, const FRenderableLine& OverlayLine)
 {
 	Lines.Insert(ID, OverlayLine);

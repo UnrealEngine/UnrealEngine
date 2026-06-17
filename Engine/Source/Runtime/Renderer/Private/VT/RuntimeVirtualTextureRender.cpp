@@ -50,8 +50,8 @@ namespace RuntimeVirtualTexture
 
 	static TAutoConsoleVariable<bool> CVarVTApplyPageCorruptionFix(
 		TEXT("r.VT.RVT.PageCorruptionFix"),
-		false,
-		TEXT("Apply change that has been found to fix some rare page corruption on PC."),
+		true,
+		TEXT("Apply change that has been found to fix some rare page corruption on PC.\n"),
 		ECVF_RenderThreadSafe);
 
     int32 RenderCaptureNextRVTPagesDraws = 0;
@@ -493,6 +493,7 @@ namespace RuntimeVirtualTexture
 		{
 		case SP_METAL_ES3_1_IOS:
 		case SP_METAL_SM5_IOS:
+		case SP_METAL_SM6_IOS:
 		case SP_METAL_SIM:
 		case SP_METAL_ES3_1_TVOS:
 		case SP_METAL_SM5_TVOS:
@@ -515,6 +516,7 @@ namespace RuntimeVirtualTexture
 		{
 		case SP_METAL_ES3_1_IOS:
 		case SP_METAL_SM5_IOS:
+		case SP_METAL_SM6_IOS:
 		case SP_METAL_SIM:
 		case SP_METAL_ES3_1_TVOS:
 		case SP_METAL_SM5_TVOS:
@@ -1533,6 +1535,12 @@ namespace RuntimeVirtualTexture
 			const FPSOPrecacheParams& PreCacheParams, 
 			TArray<FPSOPrecacheData>& PSOInitializers) override final
 		{
+			EShaderPlatform ShaderPlatform = GetFeatureLevelShaderPlatform(FeatureLevel);
+			if (!UseVirtualTexturing(ShaderPlatform))
+			{
+				return;
+			}
+
 			const uint8 OutputAttributeMask = Material.IsDefaultMaterial() ? 0xff : Material.GetRuntimeVirtualTextureOutputAttibuteMask_GameThread();
 
 			if (OutputAttributeMask != 0)
@@ -1658,7 +1666,7 @@ namespace RuntimeVirtualTexture
 		FRuntimeVirtualTextureMeshProcessor MeshProcessor(Scene, Scene->GetFeatureLevel(), View, DynamicMeshPassContext);
 
 		// Pre-calculate view factors used for culling
-		const float RcpWorldSize = 1.f / (View->ViewMatrices.GetInvProjectionMatrix().M[0][0]);
+		const float RcpWorldSize = 1.f / (View->ViewMatrices.GetClipToView().M[0][0]);
 		const float WorldToPixel = View->ViewRect.Width() * RcpWorldSize;
 
 		TArray<int32> PrimitiveIndices;
@@ -2083,13 +2091,15 @@ namespace RuntimeVirtualTexture
 	}
 
 	/** Mesh render pass prologue to set the viewport. Also applies a page corruption workaround when that is enabled. */
-	void MeshPassPrologue(FRHICommandList& RHICmdList, FIntRect const& InViewRect, int32 InPageIndex, EShaderPlatform InShaderPlatform)
+	void MeshPassPrologue(FRHICommandList& RHICmdList, FIntRect const& InViewRect, EShaderPlatform InShaderPlatform)
 	{
-		if (InPageIndex == 0 && CVarVTApplyPageCorruptionFix.GetValueOnRenderThread() && IsPCPlatform(InShaderPlatform) && IsD3DPlatform(InShaderPlatform))
+#if PLATFORM_WINDOWS && !PLATFORM_CPU_ARM_FAMILY
+		static bool bIsNVidia = IsRHIDeviceNVIDIA();
+		if (bIsNVidia && CVarVTApplyPageCorruptionFix.GetValueOnRenderThread())
 		{
-			// Workaround fix for an issue where runtime virtual texture page corruption causes square artifacts.
-			// Repro of the bug is rare. But it's been found that inserting a single call to ID3D12GraphicsCommandList::SetPipelineState()
-			// before rendering any RVT pages resolves the issue.
+			// Workaround fix for an issue where runtime virtual texture page corruption causes square artifacts from corrupt pages.
+			// Repro of the bug in cooked builds is rare. But there is a reliable editor repro when editing layered materials parameters: UE-323864. 
+			// It's been found that inserting a single call to ID3D12GraphicsCommandList::SetPipelineState() before rendering any RVT pages resolves the issue.
 			FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
 			TShaderMapRef<FShader_VirtualTextureCopy_VS> VertexShader(GlobalShaderMap);
 			TShaderMapRef<FShader_VirtualTextureCopy_PS<ERuntimeVirtualTextureMaterialType::BaseColor>> PixelShader(GlobalShaderMap);
@@ -2108,6 +2118,7 @@ namespace RuntimeVirtualTexture
 			GraphicsPSOInit.BoundShaderState.PixelShaderRHI = PixelShader.GetPixelShader();
 			SetGraphicsPipelineState(RHICmdList, GraphicsPSOInit, 0, EApplyRendertargetOption::DoNothing);
 		}
+#endif
 
 		RHICmdList.SetViewport(static_cast<float>(InViewRect.Min.X), static_cast<float>(InViewRect.Min.Y), 0.0f, static_cast<float>(InViewRect.Max.X), static_cast<float>(InViewRect.Max.Y), 1.0f);
 	}
@@ -2249,9 +2260,9 @@ namespace RuntimeVirtualTexture
 	    	{
 	    		GatherMeshesToDraw(DynamicMeshPassContext, GraphBuilder, Scene, View, MaterialType, RuntimeVirtualTextureId, vLevel, MaxLevel, bAllowCachedMeshDrawCommands);
 	    	}, 
-			[ViewRect = View->ViewRect, PageIndex, ShaderPlatform = Scene->GetShaderPlatform()](FRHICommandList& RHICmdList)
+			[ViewRect = View->ViewRect, ShaderPlatform = Scene->GetShaderPlatform()](FRHICommandList& RHICmdList)
 			{
-				MeshPassPrologue(RHICmdList, ViewRect, PageIndex, ShaderPlatform);
+				MeshPassPrologue(RHICmdList, ViewRect, ShaderPlatform);
 			});
 		}
 	}

@@ -61,6 +61,7 @@ public:
 	UE_API virtual void BuildNewProcessCommandLineArgsImpl(TArray<FString>& InOutUnrealURLParams, TArray<FString>& InOutCommandLineArgs, TArray<FString>& InOutDeviceProfileCvars, TArray<FString>& InOutExecCmds) const override;
 	UE_API virtual void SetupForPipelineImpl(UMoviePipeline* InPipeline) override;
 	UE_API virtual void TeardownForPipelineImpl(UMoviePipeline* InPipeline) override;
+	UE_API virtual void UpdateTelemetry(FMoviePipelineShotRenderTelemetry* InTelemetry) const override;
 	// Used to ensure we set the default values even if the user forgets to add it.
 	virtual bool IgnoreTransientFilters() const override { return true; }
 
@@ -172,6 +173,7 @@ private:
 	int32 PreviousFoliageDitheredLOD;
 	int32 PreviousFoliageForceLOD;
 	int32 PreviousNeverMuteNonRealtimeAudio;
+	bool PreviousNeverDisableSubmixes;
 	int32 PreviousSkyLightRealTimeReflectionCaptureTimeSlice;
 	int32 PreviousVolumetricRenderTarget;
 	int32 PreviousVolumetricRenderTargetMode;
@@ -188,6 +190,7 @@ private:
 	int32 PreviousNaniteVSMInvalidateOnLODDelta;
 	int32 PreviousAllowSlateThrottling;
 	bool PreviousAlphaOutput;
+	int32 PreviousLUTSize;
 };
 
 #undef UE_API

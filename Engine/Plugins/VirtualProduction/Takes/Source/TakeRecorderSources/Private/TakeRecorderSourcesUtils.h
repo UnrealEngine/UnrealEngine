@@ -2,10 +2,6 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
-#include "Modules/ModuleManager.h"
-#include "UObject/UObjectGlobals.h"
-
 #include "TakeRecorderActorSource.h"
 #include "TakeRecorderSources.h"
 #include "TakesUtils.h"
@@ -13,10 +9,10 @@
 #include "TrackRecorders/MovieSceneTrackRecorder.h"
 #include "TrackRecorders/MovieSceneAnimationTrackRecorder.h"
 
-#include "LevelSequence.h"
-#include "MovieScene.h"
 #include "MovieSceneSequenceID.h"
-#include "Compilation/MovieSceneCompiledDataManager.h"
+#include "LevelSequence.h"
+
+#include "ITakeRecorderSourcesManager.h"
 
 class UWorld;
 class ULevelSequence;
@@ -38,7 +34,7 @@ namespace TakeRecorderSourcesUtils
 		}
 
 		// Otherwise any of the source's worlds
-		UTakeRecorderSources* Sources = InSequence->FindOrAddMetaData<UTakeRecorderSources>();
+		UTakeRecorderSources* Sources = ITakeRecorderSourcesManager::GetChecked().FindOrAddSources(InSequence);
 		for (auto Source : Sources->GetSources())
 		{
 			if (Source->IsA<UTakeRecorderActorSource>())
@@ -155,6 +151,36 @@ namespace TakeRecorderSourcesUtils
 	}
 
 	/**
+	* Get the sequence of the level sequence the other actor is coming from.
+	* Used for setting cross sequence bindings.
+	* 
+	* @param Actor Actor to look for.
+	* @return The Sequence
+	*/
+	static ULevelSequence* GetLevelSequence(const UTakeRecorderSource* InSource, const AActor* Actor, ULevelSequence* RootLevelSequence)
+	{
+		check(InSource);
+		const UTakeRecorderSources* OwningSources = CastChecked<UTakeRecorderSources>(InSource->GetOuter());
+
+		for (UTakeRecorderSource* Source : OwningSources->GetSources())
+		{
+			if (UTakeRecorderActorSource* ActorSource = Cast<UTakeRecorderActorSource>(Source))
+			{
+				AActor* OtherTarget = ActorSource->Target.Get();
+				if (OtherTarget && OtherTarget->GetName() == Actor->GetName()) //at the end the target's may have changed.
+				{
+					if (ActorSource->TargetLevelSequence != RootLevelSequence)
+					{
+						return ActorSource->TargetLevelSequence;
+					}
+				}
+			}
+		}
+
+		return RootLevelSequence;
+	}
+	
+	/**
 	* Get the sequence id of the level sequence the other actor is coming from.
 	* Used for setting cross sequence bindings.
 	* 
@@ -181,5 +207,25 @@ namespace TakeRecorderSourcesUtils
 		}
 
 		return MovieSceneSequenceID::Root;
+	}
+	
+	/** Create a new actor source for an actor which can be done during an active recording session. */
+	static UTakeRecorderActorSource* StartRecordingActorDuringSession(AActor* InActor, ULevelSequence* InLevelSequence)
+	{
+		if (!IsValid(InActor) || !IsValid(InLevelSequence))
+		{
+			return nullptr;
+		}
+		
+		UTakeRecorderSources* Sources = ITakeRecorderSourcesManager::GetChecked().FindOrAddSources(InLevelSequence);
+
+		UTakeRecorderActorSource* ActorSource = Sources->AddSource<UTakeRecorderActorSource>();
+		// Setting the source actor through the function ensures internal property maps are also updated.
+		ActorSource->SetSourceActor(InActor);
+
+		// This has to be called after setting the Target and propagating the change event so that it has a chance to know what to record
+		// about the actor.
+		Sources->StartRecordingSource(TArray<UTakeRecorderSource*>({ ActorSource }), Sources->GetCachedFrameTime());
+		return ActorSource;
 	}
 }

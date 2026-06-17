@@ -9,6 +9,10 @@
 #include "Windows/WindowsHWrapper.h"
 #endif
 
+#if PLATFORM_MAC
+#include "Mac/MacSystemIncludes.h"
+#endif
+
 #include <stack>
 #define MSDFGEN_NO_FREETYPE
 #define MSDFGEN_PARENT_NAMESPACE

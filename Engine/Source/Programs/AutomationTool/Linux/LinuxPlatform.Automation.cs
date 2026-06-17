@@ -168,6 +168,16 @@ public abstract class BaseLinuxPlatform : Platform
 		StringBuilder Script = new StringBuilder();
 		string EOL = "\n";
 		Script.Append("#!/bin/sh" + EOL);
+
+		// If the BootstrapPreamble.sh file exists, prepend it to the regular launch script, so that things like display and required platform environment variables can be set up automatically
+		FileReference BootstrapPreambleFile = FileReference.Combine(SC.ProjectRoot, "Config", "BootstrapPreamble.sh");
+		if (FileReference.Exists(BootstrapPreambleFile))
+		{
+			Script.AppendFormat(EOL + "### Added from project Config BootstrapPreamble.sh" + EOL + EOL);
+			Script.Append(FileReference.ReadAllText(BootstrapPreambleFile));
+			Script.AppendFormat(EOL + "### Added from project Config BootstrapPreamble.sh" + EOL + EOL);			
+		}
+
 		// allow running from symlinks
 		Script.AppendFormat("UE_TRUE_SCRIPT_NAME=$(echo \\\"$0\\\" | xargs readlink -f)" + EOL);
 		Script.AppendFormat("UE_PROJECT_ROOT=$(dirname \"$UE_TRUE_SCRIPT_NAME\")" + EOL);
@@ -457,3 +467,76 @@ public class GenericLinuxPlatformArm64 : BaseLinuxPlatform
 	{
 	}
 }
+
+public class LinuxPlatformArm64DXT : GenericLinuxPlatformArm64
+{
+	public LinuxPlatformArm64DXT()
+		: base()
+	{
+	}
+
+	public override TargetPlatformDescriptor GetTargetPlatformDescriptor()
+	{
+		return new TargetPlatformDescriptor(TargetPlatformType, "DXT");
+	}
+
+	public override string GetCookPlatform(bool bDedicatedServer, bool bIsClientOnly)
+	{
+		return base.GetCookPlatform(bDedicatedServer, bIsClientOnly) + "_DXT";
+	}
+}
+
+public class LinuxPlatformArm64ASTC : GenericLinuxPlatformArm64
+{
+	public LinuxPlatformArm64ASTC()
+		: base()
+	{
+	}
+	
+	public override TargetPlatformDescriptor GetTargetPlatformDescriptor()
+	{
+		return new TargetPlatformDescriptor(TargetPlatformType, "ASTC");
+	}
+
+	public override string GetCookPlatform(bool bDedicatedServer, bool bIsClientOnly)
+	{
+		return base.GetCookPlatform(bDedicatedServer, bIsClientOnly) + "_ASTC";
+	}
+}
+
+public class LinuxPlatformArm64ETC2 : GenericLinuxPlatformArm64
+{
+	public LinuxPlatformArm64ETC2()
+		: base()
+	{
+	}
+
+	public override TargetPlatformDescriptor GetTargetPlatformDescriptor()
+	{
+		return new TargetPlatformDescriptor(TargetPlatformType, "ETC2");
+	}
+
+	public override string GetCookPlatform(bool bDedicatedServer, bool bIsClientOnly)
+	{
+		return base.GetCookPlatform(bDedicatedServer, bIsClientOnly) + "_ETC2";
+	}
+}
+
+public class LinuxPlatformArm64Multi : GenericLinuxPlatformArm64
+{
+	public LinuxPlatformArm64Multi()
+		: base()
+	{
+	}
+
+	public override TargetPlatformDescriptor GetTargetPlatformDescriptor()
+	{
+		return new TargetPlatformDescriptor(TargetPlatformType, "Multi");
+	}
+
+	public override string GetCookPlatform(bool bDedicatedServer, bool bIsClientOnly)
+	{
+		return base.GetCookPlatform(bDedicatedServer, bIsClientOnly) + "_Multi";
+	}
+}
+

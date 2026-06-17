@@ -14,6 +14,7 @@ class APlayerController;
 class FGameplayDebuggerCategory;
 class FGameplayDebuggerExtension;
 class UGameplayDebuggerRenderingComponent;
+class UPlayer;
 
 // Struct used to send the DataPackPackets as RPC`s instead of using the CustomDeltaNetSerializer.
 USTRUCT()
@@ -128,6 +129,8 @@ protected:
 	GAMEPLAYDEBUGGER_API virtual void OnReplicationStartedForIris(const FOnReplicationStartedParams&) override;
 
 	GAMEPLAYDEBUGGER_API virtual const AActor* GetNetOwner() const override;
+	GAMEPLAYDEBUGGER_API virtual UPlayer* GetNetOwningPlayer() override;
+	GAMEPLAYDEBUGGER_API virtual UPlayer* GetNetOwningPlayerAnyRole() override;
 
 public:
 	GAMEPLAYDEBUGGER_API virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
@@ -280,12 +283,20 @@ protected:
 	UFUNCTION(Server, Reliable, WithValidation, meta = (CallInEditor = "true"))
 	GAMEPLAYDEBUGGER_API void ServerResetViewPoint();
 
+	UE_DEPRECATED(5.8, "ServerSetCategoryEnabled by CategoryId does not work when server/client mismatch indices, use ServerSetCategoryNameEnabled")
 	UFUNCTION(Server, Reliable, WithValidation, meta = (CallInEditor = "true"))
 	GAMEPLAYDEBUGGER_API void ServerSetCategoryEnabled(int32 CategoryId, bool bEnable);
 
+	UFUNCTION(Server, Reliable, WithValidation, meta = (CallInEditor = "true"))
+	GAMEPLAYDEBUGGER_API void ServerSetCategoryNameEnabled(FName CategoryName, bool bEnable);
+
 	/** helper function for replicating input for category handlers */
+	UE_DEPRECATED(5.8, "ServerSendCategoryInputEvent by CategoryId does not work when server/client mismatch indices, use ServerSendCategoryNameInputEvent")
 	UFUNCTION(Server, Reliable, WithValidation, meta = (CallInEditor = "true"))
 	GAMEPLAYDEBUGGER_API void ServerSendCategoryInputEvent(int32 CategoryId, int32 HandlerId);
+
+	UFUNCTION(Server, Reliable, WithValidation, meta = (CallInEditor = "true"))
+	GAMEPLAYDEBUGGER_API void ServerSendCategoryNameInputEvent(FName CategoryName, int32 HandlerId);
 
 	/** helper function for replicating input for extension handlers */
 	UFUNCTION(Server, Reliable, WithValidation, meta = (CallInEditor = "true"))

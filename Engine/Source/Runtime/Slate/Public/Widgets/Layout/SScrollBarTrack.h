@@ -39,7 +39,7 @@ public:
 		_Visibility = EVisibility::SelfHitTestInvisible;
 	}
 
-	SLATE_NAMED_SLOT(FArguments, TopSlot)
+		SLATE_NAMED_SLOT(FArguments, TopSlot)
 		SLATE_NAMED_SLOT(FArguments, ThumbSlot)
 		SLATE_NAMED_SLOT(FArguments, BottomSlot)
 		SLATE_ARGUMENT(EOrientation, Orientation)
@@ -113,6 +113,9 @@ public:
 	SLATE_API float GetThumbSizeFraction() const;
 
 	SLATE_API void SetIsAlwaysVisible(bool InIsAlwaysVisible);
+
+private:
+	void InvalidateIsNeeded(bool bWasNeeded);
 
 protected:
 

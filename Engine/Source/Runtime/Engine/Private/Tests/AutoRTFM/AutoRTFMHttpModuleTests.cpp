@@ -4,6 +4,7 @@
 #include "HttpManager.h"
 #include "HttpModule.h"
 #include "AutoRTFM.h"
+#include "AutoRTFM/Testing.h"
 #include "Containers/Array.h"
 #include "Interfaces/IHttpRequest.h"
 #include "Interfaces/IHttpResponse.h"
@@ -86,7 +87,7 @@ bool FAutoRTFMHttpModuleNetworking::RunTest(const FString& Parameters)
 	// This helper function requests a small file that exists on Horde and should be reachable from any Epic developer or build machine.
 	// If this file no longer exists in the future, we can update the test to point to a new file.
 	// If this ends up being flaky, we can run a local FHttpServer inside AutoRTFMEngineTests to respond to our test requests instead.
-	auto IssueHttpRequest = [&](FHttpModule& Module) -> void
+	auto IssueHttpRequest = [&] AUTORTFM_ENABLE (FHttpModule& Module) -> void
 	{
 		TSharedRef<IHttpRequest> HttpRequest = Module.CreateRequest();
 		HttpRequest->SetVerb(TEXT("GET"));
@@ -119,7 +120,7 @@ bool FAutoRTFMHttpModuleNetworking::RunTest(const FString& Parameters)
 		AutoRTFM::AbortTransaction();
 	});
 
-	AutoRTFM::Commit([&]
+	AutoRTFM::Testing::Commit([&]
 	{
 		TSharedRef<IHttpRequest> HttpRequest = Module.CreateRequest();
 		HttpRequest->SetVerb(TEXT("GET"));
@@ -137,7 +138,7 @@ bool FAutoRTFMHttpModuleNetworking::RunTest(const FString& Parameters)
 	TestTrue("HTTP requests are abandoned on abort", Module.NumActiveRequests() == 1);
 
 	// Verify that HttpModule can issue a request from within AutoRTFM transaction that is committed.
-	AutoRTFM::Commit([&]
+	AutoRTFM::Testing::Commit([&]
 	{
 		IssueHttpRequest(Module);
 		TestTrue("HTTP requests are deferred inside a transaction", Module.NumActiveRequests() == 1);
@@ -171,12 +172,12 @@ bool FAutoRTFMHttpRequestPreservesSettings::RunTest(const FString& Parameters)
 	// It's important to test that data is preserved both inside the transaction, and after the transaction commits.
 	// While inside the transaction, the data is held in a FClosedHttpRequest.
 	// After the transaction commits, the data is held in a platform-specific FHttpRequest.
-	auto DoCheck = [&](auto SetterFn, auto GetterFn) -> void
+	auto DoCheck = [&](AUTORTFM_IMPLICIT_ENABLE auto&& SetterFn, AUTORTFM_IMPLICIT_ENABLE auto&& GetterFn) -> void
 	{
 		// Test that changes are reflected both before and after a transactional commit.
 		{
 			TSharedPtr<IHttpRequest> Request;
-			AutoRTFM::Commit([&]
+			AutoRTFM::Testing::Commit([&]
 			{
 				Request = Module.CreateRequest();
 				SetterFn(*Request);  // Sets data on a FClosedHttpRequest
@@ -407,7 +408,7 @@ bool FAutoRTFMHttpRequestPreservesSettings::RunTest(const FString& Parameters)
 		{
 			TestTrueExpr(Request.GetURL() == FString());
 			TestTrueExpr(Request.GetEffectiveURL() == FString());
-			TestTrueExpr(Request.GetVerb() == FString(TEXT("GET")));
+			TestTrueExpr(Request.GetVerb() == FString("GET"));
 			TestTrueExpr(Request.GetHeader(TEXT("Mystery")) == FString());
 #if UE_HTTP_SUPPORT_UNIX_SOCKET
 			TestTrueExpr(Request.GetOption(HttpRequestOptions::UnixSocketPath) == FString());
@@ -436,7 +437,7 @@ bool FAutoRTFMHttpRequestSafeToDelete::RunTest(const FString& Parameters)
 	FHttpTestModule Module;
 
 	// Verify that it is safe for an HTTP request to be deleted inside a transaction before it is committed.
-	AutoRTFM::Commit([&]
+	AutoRTFM::Testing::Commit([&]
 	{
 		TSharedPtr<IHttpRequest> HttpRequest = Module.CreateRequest();
 		HttpRequest->SetURL(TEXT("https://www.unrealengine.com/"));
@@ -455,7 +456,7 @@ bool FAutoRTFMHttpRequestSafeToDelete::RunTest(const FString& Parameters)
 	// Verify that it is safe for an HTTP request to be created inside a successful transaction, and then deleted
 	// in the open.
 	TSharedPtr<IHttpRequest> OuterRequest;
-	AutoRTFM::Commit([&]
+	AutoRTFM::Testing::Commit([&]
 	{
 		OuterRequest = Module.CreateRequest();
 		OuterRequest->SetURL(TEXT("https://www.unrealengine.com/"));

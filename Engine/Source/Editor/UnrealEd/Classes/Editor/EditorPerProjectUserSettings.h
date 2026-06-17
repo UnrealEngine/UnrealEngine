@@ -2,12 +2,20 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
-#include "UObject/ObjectMacros.h"
-#include "UObject/Object.h"
 #include "Engine/EngineTypes.h"
 #include "Settings/EditorViewportSettings.h"
+#include "UObject/ObjectMacros.h"
+#include "UObject/Object.h"
 #include "EditorPerProjectUserSettings.generated.h"
+
+UENUM()
+enum class EGlobalTabSwitchingBehavior : uint8
+{
+	/** Legacy behavior where last accessed asset defines order of switching */
+	LastAccessedAsset,
+	/** Same behavior as browser where window tab order defines order of switching */
+	BrowserStyle
+};
 
 UCLASS(minimalapi, autoexpandcategories=(ViewportControls, ViewportLookAndFeel, LevelEditing, SourceControl, Content, Startup), hidecategories=(Object, Options, Grid, RotationGrid), config=EditorPerProjectUserSettings)
 class UEditorPerProjectUserSettings : public UObject
@@ -100,9 +108,21 @@ class UEditorPerProjectUserSettings : public UObject
 	UPROPERTY(EditAnywhere, Config, Category = Behavior)
 	uint32 bConfirmEditorClose: 1;
 
+	/** Defines global tab switching behavior for the editor */
+	UPROPERTY(EditAnywhere, Config, Category = Behavior)
+	EGlobalTabSwitchingBehavior TabSwitchingBehavior = EGlobalTabSwitchingBehavior::BrowserStyle;
+
+	/** Whether to show or hide tab switching dialog when tab command is executed */
+	UPROPERTY(EditAnywhere, Config, Category = Behavior)
+	bool bShowTabSwitchingDialog = true;
+
 	/** Select to make Distributions use the curves, not the baked lookup tables. */
 	UPROPERTY(config)
 	uint32 bUseCurvesForDistributions:1; //(GDistributionType == 0)
+
+	/** If enabled, failed ensures will be displayed in the message log */
+	UPROPERTY(EditAnywhere, config, Category = Ensures)
+	uint32 bShowEnsuresInMessageLog : 1;
 
 	/** Controls the minimum value at which the property matrix editor will display a loading bar when pasting values */
 	UPROPERTY(config)
@@ -165,11 +185,8 @@ class UEditorPerProjectUserSettings : public UObject
 	
 public:
 	// Per project user settings for which asset viewer profile should be used
-	UPROPERTY()
+	UPROPERTY(Config)
 	int32 AssetViewerProfileIndex;
-
-	UPROPERTY(config)
-	FString AssetViewerProfileName;
 
 	/** The feature level we should use when loading or creating a new world */
 	UPROPERTY(config)
@@ -187,6 +204,10 @@ public:
 	UPROPERTY(config)
 	FName PreviewShaderPlatformName;
 	
+	/** The shader platforms friendly Name, or Empty Text if there is no preview platform or no Frienly Name */
+	UPROPERTY(config)
+	FText PreviewShaderPlatformFriendlyName;
+
 	/** Constrained Aspect Ratio of the preview platform */
 	UPROPERTY(config)
 	float PreviewConstrainedAspectRatio;
@@ -195,9 +216,13 @@ public:
 	UPROPERTY(config)
 	FVector4f PreviewSafeZones;
 
-	/** Is feature level preview currently active */
+	/** Is shader platform preview currently active */
 	UPROPERTY(config)
-	bool bPreviewFeatureLevelActive;
+	bool bPreviewShaderPlatformActive;
+
+	/** Deprecated: renamed to bPreviewShaderPlatformActive */
+	UPROPERTY(config, meta=(DeprecatedProperty, DeprecationMessage="bPreviewFeatureLevelActive has been renamed to bPreviewShaderPlatformActive."))
+	bool bPreviewFeatureLevelActive = false;
 
 	UPROPERTY(config)
 	bool bPreviewFeatureLevelWasDefault;

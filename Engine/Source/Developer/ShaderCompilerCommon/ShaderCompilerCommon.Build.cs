@@ -7,17 +7,23 @@ public class ShaderCompilerCommon : ModuleRules
 {
 	public ShaderCompilerCommon(ReadOnlyTargetRules Target) : base(Target)
 	{
+		bRequiresPlatformSDK = true;
+
 		PrivateDependencyModuleNames.AddRange(
 			new string[] {
 				"Core",
 				"RenderCore",
 				"ShaderPreprocessor",
-				"TargetPlatform",
 			}
 			);
 		PublicDependencyModuleNames.AddRange(
 			new string[] {
 				"HlslParser",
+			}
+			);
+		PublicIncludePathModuleNames.AddRange(
+			new string[] {
+				"TargetPlatform",
 			}
 			);
 		if (Target.bCompileAgainstEngine)
@@ -41,7 +47,6 @@ public class ShaderCompilerCommon : ModuleRules
 		}
 
 		// We only need a header containing definitions
-		PublicSystemIncludePaths.Add(Path.Combine(Target.UEThirdPartySourceDirectory, "hlslcc/hlslcc/src/hlslcc_lib"));
 		PublicSystemIncludePaths.Add(Path.Combine(Target.UEThirdPartySourceDirectory, "SPIRV-Reflect/SPIRV-Reflect"));
 		PublicSystemIncludePaths.Add(Path.Combine(Target.UEThirdPartySourceDirectory, "ShaderConductor/ShaderConductor/External/SPIRV-Headers/include"));
 	}

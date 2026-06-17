@@ -45,9 +45,9 @@ public:
 	virtual ~FD3D12Texture();
 
 	// IRefCountedObject interface overrides from FD3D12BaseShaderResource
-	virtual FReturnedRefCountValue AddRef() const override		{ return FReturnedRefCountValue{FRHIResource::AddRef()};	}
-	virtual uint32 Release() const override						{ return FRHIResource::Release();	}
-	virtual uint32 GetRefCount() const override					{ return FRHIResource::GetRefCount(); }
+	virtual void AddRef() const override                        { FRHIResource::AddRef(); }
+	virtual FReturnedRefCountValue Release() const override	    { return FReturnedRefCountValue{ FRHIResource::Release() }; }
+	virtual FReturnedRefCountValue GetRefCount() const override { return  FReturnedRefCountValue{ FRHIResource::GetRefCount() }; }
 
 	// FRHIResource overrides 
 #if RHI_ENABLE_RESOURCE_INFO
@@ -66,8 +66,6 @@ public:
 	// Accessors.
 	bool IsStreamable() const									{ return EnumHasAnyFlags(GetDesc().Flags, ETextureCreateFlags::Streamable); }
 	bool SkipsFastClearFinalize() const                         { return EnumHasAnyFlags(GetDesc().Flags, ETextureCreateFlags::NoFastClearFinalize); }
-
-	const FTextureRHIRef& GetAliasingSourceTexture() const		{ return AliasingSourceTexture; }
 
 	void GetReadBackHeapDesc(D3D12_PLACED_SUBRESOURCE_FOOTPRINT& OutFootprint, uint32 Subresource) const;
 
@@ -138,13 +136,18 @@ public:
 	void Unlock(FRHICommandListBase& RHICmdList, const FRHILockTextureArgs& Arguments);
 
 	void UpdateTexture2D(FRHICommandListBase& RHICmdList, uint32 MipIndex, const struct FUpdateTextureRegion2D& UpdateRegion, uint32 SourcePitch, const uint8* SourceData);
-	void UpdateTexture(FD3D12CommandContext& Context, uint32 MipIndex, uint32 DestX, uint32 DestY, uint32 DestZ, const D3D12_TEXTURE_COPY_LOCATION& SourceCopyLocation);
+	void UpdateTexture(FD3D12CommandContext& Context, uint32 MipIndex, uint32 DestX, uint32 DestY, uint32 DestZ, const D3D12_TEXTURE_COPY_LOCATION& SourceCopyLocation, FD3D12Resource* SourceResource);
 
 	void CopyTextureRegion(FD3D12CommandContext& Context, uint32 DestX, uint32 DestY, uint32 DestZ, FD3D12Texture* SourceTexture, const D3D12_BOX& SourceBox);
 
+#if D3D12RHI_SUPPORTS_ALIASED_RHI_RESOURCES
 	// Resource aliasing
 	void AliasResources(FD3D12Texture* Texture);
-	void SetAliasingSource(FTextureRHIRef& SourceTextureRHI)	{ AliasingSourceTexture = SourceTextureRHI; }
+	void SetAliasingSource(FTextureRHIRef& SourceTextureRHI)
+	{
+		AliasingSourceTexture = SourceTextureRHI;
+	}
+#endif
 
 	// Staging buffer reuse
 	void ReuseStagingBuffer(TUniquePtr<FD3D12LockedResource>&& LockedResource, uint32 Subresource);
@@ -175,8 +178,10 @@ protected:
 	// Cached footprint size of first resource - optimization
 	mutable TUniquePtr<D3D12_PLACED_SUBRESOURCE_FOOTPRINT> FirstSubresourceFootprint;
 
+#if D3D12RHI_SUPPORTS_ALIASED_RHI_RESOURCES
 	// Source texture when aliased
 	FTextureRHIRef AliasingSourceTexture;
+#endif
 };
 
 inline FD3D12RenderTargetView* FD3D12Texture::GetRenderTargetView(int32 MipIndex, int32 ArraySliceIndex) const
@@ -279,7 +284,7 @@ namespace UE::D3D12RHI::TextureUtils
 	// Fills in the ClearValue argument based on the ResourceDesc and CreateDesc flags.
 	D3D12_CLEAR_VALUE* FillClearValue(D3D12_CLEAR_VALUE& ClearValue, const FD3D12ResourceDesc& ResourceDesc, const FRHITextureDesc& TextureDesc);
 
-	void ReconcileInitialState(FRHICommandListBase& RHICmdList, FD3D12Texture* Texture, ED3D12Access CurrentD3D12Access, ED3D12Access NeededD3D12Access);
+	void ReconcileInitialState(FRHICommandListBase& RHICmdList, FD3D12Texture* Texture, ED3D12Access CurrentD3D12Access, ED3D12Access NeededD3D12Access, bool bNeedsDiscard);
 
 	uint64 CalculateResourceSize(FD3D12Texture* Texture);
 	void CopyBulkData(void* UploadMemory, uint64 UploadMemorySize, FD3D12Texture* Texture, FResourceBulkDataInterface* BulkData);

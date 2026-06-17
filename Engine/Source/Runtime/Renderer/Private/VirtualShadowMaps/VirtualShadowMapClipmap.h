@@ -36,6 +36,7 @@ public:
 	bool bIsFirstPersonShadow = false;
 	bool bCullDynamicTightly = false;
 	bool bUseReceiverMask = false;
+	bool bHasPrefilteredDistant = false;
 };
 
 class FVirtualShadowMapClipmap : FRefCountedObject
@@ -58,6 +59,8 @@ public:
 		check(ClipmapIndex >= 0 && ClipmapIndex < LevelData.Num());
 		return LevelData[ClipmapIndex].DynamicDepthCullRange;
 	}
+
+	const FVirtualShadowMapClipmapConfig& GetConfig() const { return Config; }
 
 	int32 GetVirtualShadowMapId() const
 	{

@@ -43,7 +43,7 @@ namespace uba
 			u64 lookupSize = lookupCount*sizeof(u32);
 			u64 entriesSize = sizeof(Entry)*(reserveCount+1);
 			u64 valuesSize = sizeof(Value)*(reserveCount+1);
-			m_memory = new MemoryBlock();
+			m_memory = new MemoryBlock(hint);
 			m_memory->Init(lookupSize + entriesSize + valuesSize);
 			m_ownsMemory = true;
 

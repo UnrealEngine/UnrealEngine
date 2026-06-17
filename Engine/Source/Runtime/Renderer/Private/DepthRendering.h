@@ -11,6 +11,7 @@
 #include "HitProxies.h"
 #include "ShaderBaseClasses.h"
 #include "MeshPassProcessor.h"
+#include "RenderGraphDefinitions.h"
 
 class FPrimitiveSceneProxy;
 class FScene;

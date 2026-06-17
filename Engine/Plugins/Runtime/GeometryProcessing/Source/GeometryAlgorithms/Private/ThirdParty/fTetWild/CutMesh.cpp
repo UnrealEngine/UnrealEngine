@@ -513,7 +513,7 @@ bool floatTetWild::CutMesh::get_intersecting_edges_and_points(std::vector<Vector
 
 bool floatTetWild::CutMesh::checkMesh() {
     return true;
-
+#if 0
     bool is_good = true;
     for (auto &m:map_v_ids) {
         int gv_id = m.first;
@@ -521,9 +521,10 @@ bool floatTetWild::CutMesh::checkMesh() {
 
         Scalar dist = get_to_plane_dist(mesh.tet_vertices[gv_id].pos);
         if (std::fabs(dist) < mesh.params.eps_coplanar && to_plane_dists[lv_id] != 0 && !is_snapped[lv_id]) {
-			UE_LOG(LogTemp, Warning, TEXT("Bad vertex in cut mesh"));
+			UE_LOGF(LogTemp, Warning, "Bad vertex in cut mesh");
             is_good = false;
         }
     }
     return is_good;
+#endif
 }

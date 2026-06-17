@@ -17,7 +17,6 @@
 #include "UObject/StrongObjectPtr.h"
 
 #include "WorldPartition/ActorDescContainer.h"
-#include "WorldPartition/DataLayer/ActorDataLayer.h"
 #include "WorldPartition/DataLayer/DataLayerInstance.h"
 #include "WorldPartition/DataLayer/DataLayerManager.h"
 #include "WorldPartition/HLOD/HLODActor.h"
@@ -51,7 +50,7 @@ bool UWorldPartitionMiniMapBuilder::PreRun(UWorld* World, FPackageSourceControlH
 
 	if (!WorldMiniMap)
 	{
-		UE_LOG(LogWorldPartitionMiniMapBuilder, Error, TEXT("Failed to create Minimap. WorldPartitionMiniMap actor not found in the persistent level."));
+		UE_LOGF(LogWorldPartitionMiniMapBuilder, Error, "Failed to create Minimap. WorldPartitionMiniMap actor not found in the persistent level.");
 		return false;
 	}
 
@@ -60,6 +59,16 @@ bool UWorldPartitionMiniMapBuilder::PreRun(UWorld* World, FPackageSourceControlH
 
 	// World bounds to process
 	IterativeWorldBounds = WorldMiniMap->GetMiniMapWorldBounds();
+
+	//DirectionalLightComponent will return a Bound of size WORLD_MAX which result in a huge non-spatial Bound. The non-spatial bound is returned by GetMiniMapWorldBounds under the following conditions:
+	// 1. The WP level has streaming disabled
+	// 2. There is no AWorldPartitionMiniMapVolume in the level
+	// 3. The level contains an Actor with a DirectionalLightComponent as its only component and root. 
+	const FVector WorldSize = IterativeWorldBounds.GetSize();
+	if (WorldSize.X >= (WORLD_MAX - 1) || WorldSize.Y >= (WORLD_MAX - 1) || WorldSize.Z >= (WORLD_MAX - 1))
+	{
+		UE_LOG(LogWorldPartitionMiniMapBuilder, Warning, TEXT("The World BoundingBox is huge %s. Consider adding a AWorldPartitionMiniMapVolume to the level and set it to cover the surface expected to be part of the minimap."), *IterativeWorldBounds.ToString());
+	}
 
 	// Compute minimap resolution
 	WorldMiniMap->GetMiniMapResolution(MinimapImageSizeX, MinimapImageSizeY, WorldUnitsPerPixel);
@@ -86,6 +95,7 @@ bool UWorldPartitionMiniMapBuilder::PreRun(UWorld* World, FPackageSourceControlH
 		WorldToMinimap *= FScaleMatrix(Scaling);
 	}
 
+	IncludedDataLayers = WorldMiniMap->IncludedDataLayers;
 	ExcludedDataLayers = WorldMiniMap->ExcludedDataLayers;
 
 	return true;
@@ -222,7 +232,7 @@ bool UWorldPartitionMiniMapBuilder::PostRun(UWorld* World, FPackageSourceControl
 
 	if (!PackageHelper.Checkout(WorldMiniMapExternalPackage))
 	{
-		UE_LOG(LogWorldPartitionMiniMapBuilder, Error, TEXT("Error checking out package %s."), *WorldMiniMapExternalPackage->GetName());
+		UE_LOGF(LogWorldPartitionMiniMapBuilder, Error, "Error checking out package %ls.", *WorldMiniMapExternalPackage->GetName());
 		return false;
 	}
 
@@ -230,13 +240,13 @@ bool UWorldPartitionMiniMapBuilder::PostRun(UWorld* World, FPackageSourceControl
 	SaveArgs.TopLevelFlags = RF_Standalone;
 	if (!UPackage::SavePackage(WorldMiniMapExternalPackage, nullptr, *PackageFileName, SaveArgs))
 	{
-		UE_LOG(LogWorldPartitionMiniMapBuilder, Error, TEXT("Error saving package %s."), *WorldMiniMapExternalPackage->GetName());
+		UE_LOGF(LogWorldPartitionMiniMapBuilder, Error, "Error saving package %ls.", *WorldMiniMapExternalPackage->GetName());
 		return false;
 	}
 
 	if (!PackageHelper.AddToSourceControl(WorldMiniMapExternalPackage))
 	{
-		UE_LOG(LogWorldPartitionMiniMapBuilder, Error, TEXT("Error adding package %s to revision control."), *WorldMiniMapExternalPackage->GetName());
+		UE_LOGF(LogWorldPartitionMiniMapBuilder, Error, "Error adding package %ls to revision control.", *WorldMiniMapExternalPackage->GetName());
 		return false;
 	}
 

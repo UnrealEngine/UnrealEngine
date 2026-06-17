@@ -347,8 +347,12 @@ public:
 	/** @return the Columns driven by the column headers */
 	SLATE_API const TIndirectArray<FColumn>& GetColumns() const;
 
+	/** @return the index of the column associated to the specified name */
+	SLATE_API int32 FindColumnIndex( const FName& InColumnId ) const;
+
 	/** Adds a column to the header */
 	SLATE_API void AddColumn( const FColumn::FArguments& NewColumnArgs );
+	SLATE_API void AddColumns( TConstArrayView<FColumn::FArguments> NewColumns );
 	SLATE_API void AddColumn( FColumn& NewColumn );
 
 	/** Inserts a column at the specified index in the header */
@@ -357,6 +361,10 @@ public:
 
 	/** Removes a column from the header */
 	SLATE_API void RemoveColumn( const FName& InColumnId );
+	SLATE_API void RemoveColumns( const int32 StartIdx, const int32 Count );
+
+	/** Swap two columns at the specified indices */
+	SLATE_API void SwapColumns( const int32 FirstColumnIdx, const int32 SecondColumnIdx );
 
 	/** Force refreshing of the column widgets*/
 	SLATE_API void RefreshColumns();

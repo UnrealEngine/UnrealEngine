@@ -9,19 +9,21 @@
 
 class AActor;
 class UActorComponent;
-class UPCGComponent;
 struct FPCGContext;
 struct FPCGComponentSelectorSettings;
 
 /** Struct to hold selection criteria */
 struct FPCGGetDataFunctionRegistryParams
 {
-	const UPCGComponent* SourceComponent = nullptr;
+	const IPCGGraphExecutionSource* Source = nullptr;
 	const FPCGComponentSelectorSettings* ComponentSelector = nullptr;
 	EPCGDataType DataTypeFilter = EPCGDataType::Any;
 	bool bParseActor = true;
 	bool bIgnorePCGGeneratedComponents = true;
 	bool bAddActorTags = true;
+
+	UE_DEPRECATED(5.8, "Use Source instead")
+	const UPCGComponent* SourceComponent = nullptr;
 };
 
 struct FPCGGetDataFunctionRegistryOutput

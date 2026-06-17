@@ -208,6 +208,29 @@ void UK2Node_FunctionResult::FixupPinStringDataReferences(FArchive* SavingArchiv
 	}
 }
 
+ERenamePinResult UK2Node_FunctionResult::RenameUserDefinedPinImpl(FName OldName, FName NewName, bool bTest)
+{
+	ERenamePinResult Result = Super::RenameUserDefinedPinImpl(OldName, NewName, bTest);
+
+	const bool bCheckLocalVariablesNameCollision =
+		(Result == ERenamePinResult::ERenamePinResult_Success) &&
+		bTest;
+	
+	if (bCheckLocalVariablesNameCollision)
+	{
+		if (UFunction* const Function = FindSignatureFunction())
+		{
+			const FProperty* ExistingProperty = FindFProperty<const FProperty>(Function, NewName);
+			if (ExistingProperty)
+			{
+				Result = ERenamePinResult_NameCollision;
+			}
+		}
+	}
+
+	return Result;
+}
+
 FNodeHandlingFunctor* UK2Node_FunctionResult::CreateNodeHandler(FKismetCompilerContext& CompilerContext) const
 {
 	return new FKCHandler_FunctionResult(CompilerContext);

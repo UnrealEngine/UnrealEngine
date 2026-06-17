@@ -93,7 +93,6 @@ void MeasureLongGPUTaskExecutionTime(FRHICommandListImmediate& RHICmdList)
 	RHICmdList.EndRenderQuery(TimeQueryEnd.GetQuery());
 
 	// Required by DX12 to resolve the query
-	RHICmdList.SubmitCommandsHint();
 	RHICmdList.ImmediateFlush(EImmediateFlushType::FlushRHIThread);
 
 	if (RHIGetRenderQueryResult(TimeQueryStart.GetQuery(), StartTime, true) && RHIGetRenderQueryResult(TimeQueryEnd.GetQuery(), EndTime, true))
@@ -105,6 +104,6 @@ void MeasureLongGPUTaskExecutionTime(FRHICommandListImmediate& RHICmdList)
 		// Sometimes it fails even the platform supports RQT_AbsoluteTime
 		// Fallback and show a warning
 		NumMeasuredIterationsToAchieve500ms = 5;
-		UE_LOG(LogTemp, Display, TEXT("Unable to get render query result on a platform supporting RQT_AbsoluteTime queries, defaulting to %d iterations for LongGPUTask"), NumMeasuredIterationsToAchieve500ms);
+		UE_LOGF(LogTemp, Display, "Unable to get render query result on a platform supporting RQT_AbsoluteTime queries, defaulting to %d iterations for LongGPUTask", NumMeasuredIterationsToAchieve500ms);
 	}
 }

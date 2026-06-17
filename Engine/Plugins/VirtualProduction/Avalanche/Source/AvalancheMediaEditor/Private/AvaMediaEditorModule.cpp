@@ -90,7 +90,7 @@ void FAvaMediaEditorModule::StartupModule()
 	// so we need in order to have our customizations override theirs, we need to
 	// register ours after, i.e. once all modules are loaded.
 	FCoreDelegates::OnAllModuleLoadingPhasesComplete.AddRaw(this, &FAvaMediaEditorModule::RegisterCustomizations);
-	FCoreDelegates::OnPostEngineInit.AddRaw(this, &FAvaMediaEditorModule::PostEngineInit);
+	FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FAvaMediaEditorModule::PostEngineInit);
 
 	// Register Map Change Events
 	FLevelEditorModule& LevelEditor = FModuleManager::LoadModuleChecked<FLevelEditorModule>("LevelEditor");
@@ -105,7 +105,7 @@ void FAvaMediaEditorModule::StartupModule()
 void FAvaMediaEditorModule::ShutdownModule()
 {
 	FCoreDelegates::OnAllModuleLoadingPhasesComplete.RemoveAll(this);
-	FCoreDelegates::OnPostEngineInit.RemoveAll(this);
+	FCoreDelegates::GetOnPostEngineInit().RemoveAll(this);
 
 	// Unregister Map Change Events
 	if (FLevelEditorModule* LevelEditor = FModuleManager::GetModulePtr<FLevelEditorModule>("LevelEditor"))

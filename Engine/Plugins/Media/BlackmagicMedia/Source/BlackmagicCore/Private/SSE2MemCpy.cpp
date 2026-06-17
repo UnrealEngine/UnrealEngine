@@ -6,10 +6,10 @@
 #error SSE2_MEM_CPY already defined
 #endif
 
-#if PLATFORM_WINDOWS && !defined(_M_ARM64)
+#if defined(PLATFORM_WINDOWS) && PLATFORM_WINDOWS && !defined(_M_ARM64)
 	#define SSE2_MEM_CPY
 	#include <intrin.h>
-#elif PLATFORM_LINUX
+#elif defined(PLATFORM_LINUX) && PLATFORM_LINUX
 	#define SSE2_MEM_CPY
 	#include <cpuid.h>
 	#include <emmintrin.h>
@@ -22,11 +22,11 @@ namespace BlackmagicDesign
 		bool IsSSE2Available()
 		{
 #ifdef SSE2_MEM_CPY
-#if PLATFORM_WINDOWS
+#if defined(PLATFORM_WINDOWS) && PLATFORM_WINDOWS
 			int CPUInfo[4];
 			__cpuid(CPUInfo, 1);
 			return (CPUInfo[3] & (1 << 26)) != 0;
-#elif PLATFORM_LINUX
+#elif defined(PLATFORM_LINUX) && PLATFORM_LINUX
 			//unsigned int eax, ebx, ecx, edx;
 			//__get_cpuid(1, &eax, &ebx, &ecx, &edx);
 			//return (edx & (1 << 26)) != 0;

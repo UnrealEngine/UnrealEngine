@@ -5,30 +5,49 @@
 =============================================================================*/
 
 #include "VirtualShadowMapProjection.h"
-#include "VirtualShadowMapVisualizationData.h"
 #include "CoreMinimal.h"
-#include "Stats/Stats.h"
-#include "RHI.h"
-#include "RenderResource.h"
-#include "RendererInterface.h"
-#include "Shader.h"
-#include "StaticBoundShaderState.h"
-#include "SceneUtils.h"
-#include "RHIStaticStates.h"
-#include "LightSceneInfo.h"
-#include "GlobalShader.h"
-#include "SceneRenderTargetParameters.h"
-#include "ShadowRendering.h"
-#include "DeferredShadingRenderer.h"
-#include "PixelShaderUtils.h"
-#include "ShadowRendering.h"
-#include "SceneRendering.h"
-#include "VirtualShadowMapClipmap.h"
-#include "HairStrands/HairStrandsData.h"
 #include "BasePassRendering.h"
 #include "BlueNoise.h"
-#include "ShaderPermutationUtils.h"
+#include "CanvasTypes.h"
+#include "CommonRenderResources.h"
+#include "DataDrivenShaderPlatformInfo.h"
+#include "GlobalShader.h"
+#include "HairStrands/HairStrandsData.h"
+#include "HAL/IConsoleManager.h"
+#include "LightSceneInfo.h"
+#include "LightSceneProxy.h"
+#include "Logging/LogMacros.h"
+#include "Math/Color.h"
+#include "PipelineStateCache.h"
+#include "PixelShaderUtils.h"
 #include "PostProcess/DiaphragmDOF.h"
+#include "PSOPrecache.h"
+#include "RenderGraphBuilder.h"
+#include "RenderGraphParameter.h"
+#include "RenderGraphUtils.h"
+#include "RHI.h"
+#include "RHICommandList.h"
+#include "RHIResources.h"
+#include "RHIStaticStates.h"
+#include "SceneManagement.h"
+#include "SceneRendering.h"
+#include "SceneTextures.h"
+#include "SceneTexturesConfig.h"
+#include "SceneTypes.h"
+#include "SceneView.h"
+#include "Shader.h"
+#include "ShaderParameterMacros.h"
+#include "ShaderParameterStruct.h"
+#include "ShaderParameterUtils.h"
+#include "ShadowRendering.h"
+#include "Stats/Stats.h"
+#include "Substrate/Substrate.h"
+#include "SystemTextures.h"
+#include "UniformBuffer.h"
+#include "VirtualShadowMaps/VirtualShadowMapArray.h"
+#include "VirtualShadowMaps/VirtualShadowMapClipmap.h"
+#include "VirtualShadowMapVisualizationData.h"
+
 
 #define MAX_TEST_PERMUTATION 0
 
@@ -57,6 +76,7 @@ static TAutoConsoleVariable<int32> CVarSubsurfaceShadowMinSourceAngle(
 );
 
 extern TAutoConsoleVariable<float> CVarMaxDOFResolutionBias;
+extern bool GVirtualShadowMapPrefilteredDistantProjectEnable;
 
 #if MAX_TEST_PERMUTATION > 0
 static TAutoConsoleVariable<int32> CVarTestPermutation(
@@ -100,13 +120,16 @@ class FVirtualShadowMapProjectionCS : public FGlobalShader
 	DECLARE_GLOBAL_SHADER(FVirtualShadowMapProjectionCS);
 	SHADER_USE_PARAMETER_STRUCT(FVirtualShadowMapProjectionCS, FGlobalShader)
 	
-	class FDirectionalLightDim		: SHADER_PERMUTATION_BOOL("DIRECTIONAL_LIGHT");
-	class FOnePassProjectionDim		: SHADER_PERMUTATION_BOOL("ONE_PASS_PROJECTION");
-	class FHairStrandsDim			: SHADER_PERMUTATION_BOOL("HAS_HAIR_STRANDS");
-	class FVisualizeOutputDim		: SHADER_PERMUTATION_BOOL("VISUALIZE_OUTPUT");
-	class FExtrapolateSlopeDim		: SHADER_PERMUTATION_BOOL("SMRT_EXTRAPOLATE_SLOPE");
-	class FUseTileList				: SHADER_PERMUTATION_BOOL("USE_TILE_LIST");
-	class FFirstPersonShadow		: SHADER_PERMUTATION_BOOL("FIRST_PERSON_SHADOW");
+	class FDirectionalLightDim			: SHADER_PERMUTATION_BOOL("DIRECTIONAL_LIGHT");
+	class FOnePassProjectionDim			: SHADER_PERMUTATION_BOOL("ONE_PASS_PROJECTION");
+	class FHairStrandsDim				: SHADER_PERMUTATION_BOOL("HAS_HAIR_STRANDS");
+	class FVisualizeOutputDim			: SHADER_PERMUTATION_BOOL("VISUALIZE_OUTPUT");
+	class FExtrapolateSlopeDim			: SHADER_PERMUTATION_BOOL("SMRT_EXTRAPOLATE_SLOPE");
+	class FUseTileList					: SHADER_PERMUTATION_BOOL("USE_TILE_LIST");
+	class FFirstPersonShadow			: SHADER_PERMUTATION_BOOL("FIRST_PERSON_SHADOW");
+	class FPrefilteredDistantClipmap	: SHADER_PERMUTATION_BOOL("PREFILTERED_DISTANT_CLIPMAP");
+	class FUbershader					: SHADER_PERMUTATION_BOOL("UBERSHADER");
+	
 	// -1 means dynamic count
 	class FSMRTStaticSampleCount	: SHADER_PERMUTATION_SPARSE_INT("SMRT_TEMPLATE_STATIC_SAMPLES_PER_RAY", -1, 2, 4);
 	// Used for A/B testing a change that affects reg allocation, etc.
@@ -120,7 +143,9 @@ class FVirtualShadowMapProjectionCS : public FGlobalShader
 		FExtrapolateSlopeDim,
 		FUseTileList,
 		FFirstPersonShadow,
-		FSMRTStaticSampleCount
+		FPrefilteredDistantClipmap,
+		FSMRTStaticSampleCount,
+		FUbershader
 #if MAX_TEST_PERMUTATION > 0
 		, FTestDim
 #endif
@@ -138,6 +163,7 @@ class FVirtualShadowMapProjectionCS : public FGlobalShader
 		SHADER_PARAMETER(float, SubsurfaceMinSourceRadius)
 		SHADER_PARAMETER(uint32, InputType)
 		SHADER_PARAMETER(uint32, bCullBackfacingPixels)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer< FPhysicalPageMetaData >, PhysicalPageMetaData)
 		// One pass projection parameters
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FForwardLightUniformParameters, ForwardLightStruct)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D, OutShadowMaskBits)
@@ -148,7 +174,6 @@ class FVirtualShadowMapProjectionCS : public FGlobalShader
 		// First Person shadow parameters
 		SHADER_PARAMETER(int32, FirstPersonVirtualShadowMapId)		
 		// Visualization output
-		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer< FPhysicalPageMetaData >, PhysicalPageMetaData)
 		SHADER_PARAMETER(int32, VisualizeModeId)
 		SHADER_PARAMETER(int32, bVisualizeCachedPagesOnly)
 		SHADER_PARAMETER(int32, VisualizeVirtualShadowMapId)
@@ -157,9 +182,18 @@ class FVirtualShadowMapProjectionCS : public FGlobalShader
 		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer, TileListData)
 		RDG_BUFFER_ACCESS(IndirectDispatchArgs, ERHIAccess::IndirectArgs)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, OutStatsBuffer)
+		// PrefilteredDistant
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float>, PrefilteredDistantPhysicalPagePool)
 		// DoF
 		SHADER_PARAMETER(float, DOFBiasStrength)
 		SHADER_PARAMETER_STRUCT_INCLUDE(DiaphragmDOF::FDOFCocModelShaderParameters, CocModel)
+		SHADER_PARAMETER(int32, SMRTSamplePerRay)
+		SHADER_PARAMETER(uint32, bOnePassProjection)
+		SHADER_PARAMETER(uint32, bVisualizeOutput)
+		SHADER_PARAMETER(uint32, bSMRTExtrapolateSlope)
+		SHADER_PARAMETER(uint32, bUseTileList)
+		SHADER_PARAMETER(uint32, bFirstPersonShadow)
+		SHADER_PARAMETER(uint32, bPrefilteredDistantClipmap)
 	END_SHADER_PARAMETER_STRUCT()
 
 	static void ModifyCompilationEnvironment( const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment )
@@ -188,6 +222,31 @@ class FVirtualShadowMapProjectionCS : public FGlobalShader
 	{
 		FPermutationDomain PermutationVector(Parameters.PermutationId);
 
+		if (PermutationVector.Get<FUbershader>())
+		{
+			// Actual permutation 
+			// - FDirectionalLightDim
+			if (PermutationVector.Get<FOnePassProjectionDim>() &&
+				PermutationVector.Get<FHairStrandsDim>() &&
+				PermutationVector.Get<FVisualizeOutputDim>() &&
+				PermutationVector.Get<FExtrapolateSlopeDim>() &&
+				PermutationVector.Get<FUseTileList>() &&
+				PermutationVector.Get<FFirstPersonShadow>() &&
+				PermutationVector.Get<FPrefilteredDistantClipmap>() &&
+				PermutationVector.Get<FSMRTStaticSampleCount>() == 4
+				#if MAX_TEST_PERMUTATION > 0
+				&& !PermutationVector.Get<FTestDim>(false);
+				#endif
+			)
+			{
+				return DoesPlatformSupportVirtualShadowMaps(Parameters.Platform);
+			}
+			else
+			{
+				return false;
+			}
+		}
+
 		// Directional lights are always in separate passes as forward light data structure currently
 		// only contains a single directional light.
 		if( PermutationVector.Get< FDirectionalLightDim >() && PermutationVector.Get< FOnePassProjectionDim >() )
@@ -206,14 +265,46 @@ class FVirtualShadowMapProjectionCS : public FGlobalShader
 		{
 			return false;
 		}
+		
+		// Only need the far Prefiltered Distant Clipmap permutation for directional lights.
+		if( PermutationVector.Get< FPrefilteredDistantClipmap >() && (!GVirtualShadowMapPrefilteredDistantProjectEnable || !PermutationVector.Get< FDirectionalLightDim >()) )
+		{
+			return false;
+		}
 
 		return DoesPlatformSupportVirtualShadowMaps(Parameters.Platform);
+	}
+
+	static FPermutationDomain RemapPermutation(FPermutationDomain PermutationVector)
+	{		
+		if (PermutationVector.Get< FUbershader>())
+		{
+			// Actual permutation 
+			// - FDirectionalLightDim
+			PermutationVector.Set<FOnePassProjectionDim>(true);
+			PermutationVector.Set<FHairStrandsDim>(true);
+			PermutationVector.Set<FVisualizeOutputDim>(true);
+			PermutationVector.Set<FExtrapolateSlopeDim>(true);
+			PermutationVector.Set<FUseTileList>(true);
+			PermutationVector.Set<FFirstPersonShadow>(true);
+			PermutationVector.Set<FPrefilteredDistantClipmap>(true);
+			PermutationVector.Set<FSMRTStaticSampleCount>(4);
+			#if MAX_TEST_PERMUTATION > 0
+			PermutationVector.Set<FTestDim>(false);
+			#endif
+		}
+		return PermutationVector;
 	}
 
 	static EShaderPermutationPrecacheRequest ShouldPrecachePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
 		FPermutationDomain PermutationVector(Parameters.PermutationId);
 		if (PermutationVector.Get<FVisualizeOutputDim>())
+		{
+			return EShaderPermutationPrecacheRequest::NotPrecached;
+		}
+
+		if (!PermutationVector.Get<FUbershader>())
 		{
 			return EShaderPermutationPrecacheRequest::NotPrecached;
 		}
@@ -234,7 +325,8 @@ static void RenderVirtualShadowMapProjectionCommon(
 	const FLightSceneProxy* LightProxy,
 	int32 VirtualShadowMapId,
 	FTiledVSMProjection* TiledVSMProjection,
-	int32 FirstPersonVirtualShadowMapId)
+	int32 FirstPersonVirtualShadowMapId,
+	bool bPrefilteredDistantClipmap)
 {
 	check(GRHISupportsWaveOperations);
 
@@ -271,13 +363,13 @@ static void RenderVirtualShadowMapProjectionCommon(
 
 	bool bDirectionalLight = false;
 	bool bOnePassProjection = LightProxy == nullptr;
+	PassParameters->ForwardLightStruct = View.ForwardLightingResources.ForwardLightUniformBuffer;
 	if (bOnePassProjection)
 	{
 		// These are mutually exclusive in practice, enforce to cut down on permutations
 		check(!bUseTileList);
 
 		// One pass projection
-		PassParameters->ForwardLightStruct = View.ForwardLightingResources.ForwardLightUniformBuffer;
 		PassParameters->OutShadowMaskBits = GraphBuilder.CreateUAV( OutputTexture );
 	}
 	else
@@ -296,6 +388,8 @@ static void RenderVirtualShadowMapProjectionCommon(
 	DiaphragmDOF::SetCocModelParameters(GraphBuilder, &PassParameters->CocModel, CocModel, View.ViewRect.Size().X);
 	PassParameters->DOFBiasStrength = FMath::Max(0.0f, DiaphragmDOF::IsEnabled(View) ? CVarMaxDOFResolutionBias.GetValueOnRenderThread() : 0.0f);
  	
+	PassParameters->PhysicalPageMetaData = GraphBuilder.CreateSRV( VirtualShadowMapArray.PhysicalPageMetaDataRDG );
+
 	bool bDebugOutput = false;
 #if VSM_ENABLE_VISUALIZATION
 	if ( !VirtualShadowMapArray.DebugVisualizationOutput.IsEmpty() && InputType == EVirtualShadowMapProjectionInputType::GBuffer)
@@ -308,33 +402,43 @@ static void RenderVirtualShadowMapProjectionCommon(
 		PassParameters->VisualizeModeId = VisualizationData.GetActiveModeID();
 		PassParameters->bVisualizeCachedPagesOnly = GVisualizeCachedPagesOnly;
 		PassParameters->VisualizeVirtualShadowMapId = VisualizeVirtualShadowMapId;
-		PassParameters->PhysicalPageMetaData = GraphBuilder.CreateSRV( VirtualShadowMapArray.PhysicalPageMetaDataRDG );
 		PassParameters->OutVisualize = GraphBuilder.CreateUAV( VirtualShadowMapArray.DebugVisualizationOutput[ViewIndex] );
 	}
 #endif
 
 	PassParameters->OutStatsBuffer = VirtualShadowMapArray.StatsBufferUAV;
+	PassParameters->PrefilteredDistantPhysicalPagePool = VirtualShadowMapArray.PrefilteredDistantPhysicalPagePoolMergedRDG;
 
 	// If the requested samples per ray matches one of our static permutations, pick that one
 	// Otherwise use the dynamic samples per ray permutation (-1).
-	int SamplesPerRay = (bDirectionalLight ? VirtualShadowMapArray.UniformParameters.SMRTSamplesPerRayDirectional : VirtualShadowMapArray.UniformParameters.SMRTSamplesPerRayLocal);
-	int StaticSamplesPerRay = UE::ShaderPermutationUtils::DoesDimensionContainValue<FVirtualShadowMapProjectionCS::FSMRTStaticSampleCount>(SamplesPerRay) ? SamplesPerRay : -1;
-	float ExtrapolateMaxSlope = (bDirectionalLight ? VirtualShadowMapArray.UniformParameters.SMRTExtrapolateMaxSlopeDirectional : VirtualShadowMapArray.UniformParameters.SMRTExtrapolateMaxSlopeLocal);
+	const int SamplesPerRay = (bDirectionalLight ? VirtualShadowMapArray.UniformParameters.SMRTSamplesPerRayDirectional : VirtualShadowMapArray.UniformParameters.SMRTSamplesPerRayLocal);
+	const int StaticSamplesPerRay = UE::ShaderPermutationUtils::DoesDimensionContainValue<FVirtualShadowMapProjectionCS::FSMRTStaticSampleCount>(SamplesPerRay) ? SamplesPerRay : -1;
+	const float ExtrapolateMaxSlope = (bDirectionalLight ? VirtualShadowMapArray.UniformParameters.SMRTExtrapolateMaxSlopeDirectional : VirtualShadowMapArray.UniformParameters.SMRTExtrapolateMaxSlopeLocal);
+	const bool bSMRTExtrapolateSlope = ExtrapolateMaxSlope > 0.0f;
 
 	FVirtualShadowMapProjectionCS::FPermutationDomain PermutationVector;
 	PermutationVector.Set< FVirtualShadowMapProjectionCS::FDirectionalLightDim >( bDirectionalLight );
 	PermutationVector.Set< FVirtualShadowMapProjectionCS::FOnePassProjectionDim >( bOnePassProjection );
 	PermutationVector.Set< FVirtualShadowMapProjectionCS::FHairStrandsDim >( bHasHairStrandsData );
 	PermutationVector.Set< FVirtualShadowMapProjectionCS::FVisualizeOutputDim >( bDebugOutput );
-	PermutationVector.Set< FVirtualShadowMapProjectionCS::FExtrapolateSlopeDim >(ExtrapolateMaxSlope > 0.0f);
+	PermutationVector.Set< FVirtualShadowMapProjectionCS::FExtrapolateSlopeDim >(bSMRTExtrapolateSlope);
 	PermutationVector.Set< FVirtualShadowMapProjectionCS::FUseTileList >(bUseTileList);
 	PermutationVector.Set< FVirtualShadowMapProjectionCS::FSMRTStaticSampleCount >(StaticSamplesPerRay);
 	
 	if (bHasFirstPersonShadow && !ensureMsgf(bDirectionalLight, TEXT("First person shadow can only be used with pass-per light direction shadow projection and will be disabled.")))
 	{
 		bHasFirstPersonShadow = false;
+	}	
+	if (bPrefilteredDistantClipmap && !ensureMsgf(bDirectionalLight, TEXT("Prefiltered Distant shadow can only be used with pass-per light directional shadow projection and will be disabled.")))
+	{
+		bPrefilteredDistantClipmap = false;
+	}
+	if (bPrefilteredDistantClipmap && !ensureMsgf(VirtualShadowMapArray.PrefilteredDistantPhysicalPagePoolMergedRDG != nullptr, TEXT("Prefiltered Distant page pool not allocated.")))
+	{
+		bPrefilteredDistantClipmap = false;
 	}
 	PermutationVector.Set< FVirtualShadowMapProjectionCS::FFirstPersonShadow >(bHasFirstPersonShadow);
+	PermutationVector.Set< FVirtualShadowMapProjectionCS::FPrefilteredDistantClipmap >(bPrefilteredDistantClipmap);
 #if MAX_TEST_PERMUTATION > 0
 	{
 		int32 TestPermutation = FMath::Clamp(CVarTestPermutation.GetValueOnRenderThread(), 0, MAX_TEST_PERMUTATION);
@@ -342,7 +446,39 @@ static void RenderVirtualShadowMapProjectionCommon(
 	}
 #endif
 
+	PassParameters->SMRTSamplePerRay = StaticSamplesPerRay;
+	PassParameters->bOnePassProjection = bOnePassProjection;
+	PassParameters->bVisualizeOutput = bDebugOutput;
+	PassParameters->bSMRTExtrapolateSlope = bSMRTExtrapolateSlope;
+	PassParameters->bUseTileList = bUseTileList;
+	PassParameters->bFirstPersonShadow = bHasFirstPersonShadow;
+	PassParameters->bPrefilteredDistantClipmap = bPrefilteredDistantClipmap;
+	
+	PermutationVector = FVirtualShadowMapProjectionCS::RemapPermutation(PermutationVector);
 	auto ComputeShader = View.ShaderMap->GetShader< FVirtualShadowMapProjectionCS >( PermutationVector );
+
+	// Ubershader default parameters and feature dynamic branching
+	if (!PrecachePSO(FComputePipelineStateInitializer(ComputeShader.GetComputeShader())))
+	{
+		PermutationVector.Set< FVirtualShadowMapProjectionCS::FUbershader >(true);
+		PermutationVector = FVirtualShadowMapProjectionCS::RemapPermutation(PermutationVector);
+		ComputeShader = View.ShaderMap->GetShader< FVirtualShadowMapProjectionCS >( PermutationVector );
+
+		// Ubershader default parameters and feature dynamic branching
+		GSystemTextures.SetDefaultIfNull(GraphBuilder, PassParameters->PrefilteredDistantPhysicalPagePool);
+		GSystemTextures.SetDefaultIfNull(GraphBuilder, PassParameters->OutShadowMaskBits);
+		GSystemTextures.SetDefaultIfNull(GraphBuilder, PassParameters->OutShadowFactor);
+		GSystemTextures.SetDefaultIfNull(GraphBuilder, PassParameters->TileListData);
+		GSystemTextures.SetDefaultIfNull(GraphBuilder, PassParameters->IndirectDispatchArgs);
+		GSystemTextures.SetDefaultIfNull(GraphBuilder, PassParameters->OutStatsBuffer);
+		GSystemTextures.SetDefaultIfNull(GraphBuilder, PassParameters->OutVisualize);
+
+		if (!bHasHairStrandsData)
+		{
+			PassParameters->HairStrands = HairStrands::CreateDefaultHairStrandsViewUniformBuffer(GraphBuilder);
+			PassParameters->HairStrandsVoxel = HairStrands::CreateDefaultHairStrandsVoxelUniformBuffer(GraphBuilder);
+		}
+	}
 	ClearUnusedGraphResources( ComputeShader, PassParameters );
 	ValidateShaderParameters( ComputeShader, *PassParameters );
 
@@ -410,7 +546,8 @@ void RenderVirtualShadowMapProjectionOnePass(
 		nullptr,
 		INDEX_NONE,
 		nullptr,
-		INDEX_NONE);
+		INDEX_NONE,
+		false);
 }
 
 static FRDGTextureRef CreateShadowMaskTexture(FRDGBuilder& GraphBuilder, FIntPoint Extent)
@@ -458,7 +595,8 @@ void RenderVirtualShadowMapProjection(
 		LightSceneInfo.Proxy,
 		VirtualShadowMapId,
 		nullptr,
-		INDEX_NONE);
+		INDEX_NONE,
+		false);
 
 	CompositeVirtualShadowMapMask(
 		GraphBuilder,
@@ -497,7 +635,9 @@ void RenderVirtualShadowMapProjection(
 		Clipmap->GetLightSceneInfo().Proxy,
 		Clipmap->GetVirtualShadowMapId(),
 		TiledVSMProjection,
-		FirstPersonClipmap.IsValid() ? FirstPersonClipmap->GetVirtualShadowMapId() : INDEX_NONE);
+		FirstPersonClipmap.IsValid() ? FirstPersonClipmap->GetVirtualShadowMapId() : INDEX_NONE,
+		Clipmap->GetConfig().bHasPrefilteredDistant
+	);
 	
 	CompositeVirtualShadowMapMask(
 		GraphBuilder,

@@ -70,6 +70,10 @@ public:
 	/** A map of class name to a set of selected sections for that class. */
 	UPROPERTY()
 	TMap<FName, FDetailsSectionSelection> SelectedSections;
+	
+	/** Show Favorites and Modified sections */
+	UPROPERTY()
+	bool bShowHelperSections = false;
 };
 
 UCLASS(EditorConfig="DetailsView")

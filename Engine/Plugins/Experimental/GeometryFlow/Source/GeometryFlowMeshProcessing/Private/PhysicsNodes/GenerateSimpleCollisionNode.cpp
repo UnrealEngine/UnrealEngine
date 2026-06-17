@@ -46,7 +46,8 @@ namespace GenerateSimpleCollisionNodeHelpers
 			}
 
 			Hull.bPostSimplify = Settings.ConvexHullSettings.SimplifyToTriangleCount > 0;
-			Hull.MaxTargetFaceCount = Settings.ConvexHullSettings.SimplifyToTriangleCount;
+			Hull.SimplifyOptions.MaxTargetFaceCount = Settings.ConvexHullSettings.SimplifyToTriangleCount;
+			Hull.SimplifyOptions.GeometricToleranceAfterTarget = Settings.ConvexHullSettings.GeometricToleranceAfterTarget;
 			if (Hull.Compute(Progress))
 			{
 				FConvexShape3d NewConvex;
@@ -79,7 +80,8 @@ namespace GenerateSimpleCollisionNodeHelpers
 				}
 
 				Hull.bPostSimplify = Settings.ConvexHullSettings.SimplifyToTriangleCount > 0;
-				Hull.MaxTargetFaceCount = Settings.ConvexHullSettings.SimplifyToTriangleCount;
+				Hull.SimplifyOptions.MaxTargetFaceCount = Settings.ConvexHullSettings.SimplifyToTriangleCount;
+				Hull.SimplifyOptions.GeometricToleranceAfterTarget = Settings.ConvexHullSettings.GeometricToleranceAfterTarget;
 				if (Hull.Compute(Progress))
 				{
 					FConvexShape3d NewConvex;

@@ -5,6 +5,7 @@
 #include "UncookedOnlyUtils.h"
 #include "AnimNextStateTree_EditorData.h"
 #include "StateTreeDelegates.h"
+#include "StateTreeEditingSubsystem.h"
 
 void UAnimNextStateTreeTreeEditorData::PostLoad()
 {
@@ -45,7 +46,7 @@ void UAnimNextStateTreeTreeEditorData::CreateRootProperties(TArrayView<UE::Prope
 	}
 }
 
-void UAnimNextStateTreeTreeEditorData::HandleStateTreeAssetChanges(UAnimNextRigVMAssetEditorData* InEditorData, EAnimNextEditorDataNotifType InType,
+void UAnimNextStateTreeTreeEditorData::HandleStateTreeAssetChanges(UUAFRigVMAssetEditorData* InEditorData, EAnimNextEditorDataNotifType InType,
 	UObject* InSubject) const
 {	
 	switch(InType)
@@ -59,8 +60,9 @@ void UAnimNextStateTreeTreeEditorData::HandleStateTreeAssetChanges(UAnimNextRigV
 	case EAnimNextEditorDataNotifType::VariableDefaultValueChanged:
 	case EAnimNextEditorDataNotifType::VariableBindingChanged:
 		{			
-			const UStateTree* StateTree = GetTypedOuter<UStateTree>();
-			UE::StateTree::Delegates::OnParametersChanged.Broadcast(*StateTree);	
+			UStateTree* StateTree = GetTypedOuter<UStateTree>();
+			UE::StateTree::Delegates::OnParametersChanged.Broadcast(*StateTree);
+			UStateTreeEditingSubsystem::MarkAsPubliclyModified(StateTree);
 		}		
 		break;
 	default:

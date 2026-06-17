@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "Editor/UnrealEdTypes.h"
 #include "LevelEditorMenuContext.h"
+#include "ToolMenuMisc.h" // FToolMenuInsert
 
 #define UE_API LEVELEDITOR_API
 
@@ -78,6 +79,15 @@ public:
 	static UE_API void RegisterSceneOutlinerContextMenu();
 	static UE_API void RegisterMenuBarEmptyContextMenu();
 	static UE_API void RegisterEmptySelectionContextMenu();
+
+	/**
+	 * Registers a menu with name MenuNameToUse that is derived from BaseMenuName, but has
+	 *  the level editor context menu items added at InsertLocation.
+	 * This is used to add the level editor context menu to a scene outliner context menu.
+	 */
+	UE_EXPERIMENTAL(5.8, "This helper might be removed when a single outliner implementation is used.")
+	static UE_API void RegisterAsDerivedMenu(FName MenuNameToUse, FName BaseMenuName,
+		const FToolMenuInsert& InsertLocation = FToolMenuInsert(NAME_None, EToolMenuInsertType::Last));
 
 	static UE_API void AddPlayFromHereSubMenu(FToolMenuSection& Section);
 

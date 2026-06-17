@@ -349,7 +349,7 @@ void FVertexFactory::ReleaseRHI()
 
 bool FVertexFactory::AddPrimitiveIdStreamElement(EVertexInputStreamType InputStreamType, FVertexDeclarationElementList& Elements, uint8 AttributeIndex, uint8 AttributeIndex_Mobile)
 {
-	if (GetType()->SupportsPrimitiveIdStream() && UseGPUScene(GMaxRHIShaderPlatform, GMaxRHIFeatureLevel))
+	if (GetType()->SupportsPrimitiveIdStream() && UseGPUScene(GMaxRHIShaderPlatform))
 	{
 		// mobile PrimitiveId stream should either disabled or same as desktop
 		check(AttributeIndex_Mobile == 0xff || AttributeIndex == AttributeIndex_Mobile);

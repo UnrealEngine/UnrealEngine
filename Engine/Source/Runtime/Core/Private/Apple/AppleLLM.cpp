@@ -5,7 +5,12 @@
 
 #if ENABLE_LOW_LEVEL_MEM_TRACKER
 
+#if PLATFORM_MAC
+#include "Mac/MacSystemIncludes.h"
+#endif
+
 #include <objc/runtime.h>
+#import <Foundation/Foundation.h>
 
 struct FLLMTagInfoApple
 {

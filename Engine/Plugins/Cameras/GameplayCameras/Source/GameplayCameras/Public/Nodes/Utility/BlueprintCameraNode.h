@@ -60,6 +60,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Evaluation")
 	void SetDefaultOwningCameraRigParameters(FBlueprintCameraEvaluationDataRef TargetCameraData) const;
 
+	/* Gets the owning camera rig for this node. */
+	UFUNCTION(BlueprintPure, Category="Evaluation")
+	UCameraRigAsset* GetCameraRig() const;
+
 	/** Gets the player controller that the node is running for, if any. */
 	UFUNCTION(BlueprintPure, Category="Evaluation")
 	APlayerController* GetPlayerController() const;
@@ -154,7 +158,7 @@ public:
 protected:
 
 	// UCameraNode interface.
-	virtual void OnPreBuild(FCameraBuildLog& BuildLog) override;
+	virtual void OnPreBuild(FCameraBuildContext& BuildContext) override;
 	virtual void OnBuild(FCameraObjectBuildContext& BuildContext) override;
 	virtual FCameraNodeEvaluatorPtr OnBuildEvaluator(FCameraNodeEvaluatorBuilder& Builder) const override;
 
@@ -165,7 +169,7 @@ protected:
 #endif  // WITH_EDITOR
 
 	// ICustomCameraNodeParameterProvider interface.
-	virtual void GetCustomCameraNodeParameters(FCustomCameraNodeParameterInfos& OutParameterInfos) override;
+	virtual void GetCustomCameraNodeParameters(FCameraNodeParameterInfos& OutParameterInfos) override;
 
 	// UObject interface.
 	virtual void PostLoad() override;
@@ -195,6 +199,10 @@ private:
 	/** Overrides for the evaluator instance. */
 	UPROPERTY()
 	FCustomCameraNodeParameters CameraNodeEvaluatorOverrides;
+
+	/** Whether this camera node should run in the editor. */
+	UPROPERTY(EditAnywhere, Category=Common)
+	bool bRunInEditor = false;
 
 	// Deprecated.
 	

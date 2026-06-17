@@ -8,11 +8,13 @@
 #include "MuCO/UnrealToMutableTextureConversionUtils.h"
 #include "MuCO/UnrealConversionUtils.h"
 #include "MuCO/LoadUtils.h"
-#include "MuCO/MutableMeshBufferUtils.h"
 #include "MuR/Parameters.h"
+#include "MuR/ManagedPointer.h"
 #include "MuR/ImageTypes.h"
 #include "MuR/Model.h"
 #include "MuR/Mesh.h"
+#include "MuR/SkeletalMesh.h"
+#include "MuR/LOD.h"
 #include "Engine/SkeletalMesh.h"
 #include "Animation/BoneReference.h"
 #include "Animation/Skeleton.h"
@@ -22,6 +24,7 @@
 #include "TextureResource.h"
 #include "Engine/Texture.h"
 
+#include "IO/IoBuffer.h"
 
 namespace
 {
@@ -79,32 +82,57 @@ UE::Mutable::Private::EImageFormat GetMutablePixelFormat(EPixelFormat InTextureF
 	case PF_BC5: return UE::Mutable::Private::EImageFormat::BC5;
 	case PF_G8: return UE::Mutable::Private::EImageFormat::L_UByte;
 	case PF_ASTC_4x4: return UE::Mutable::Private::EImageFormat::ASTC_4x4_RGBA_LDR;
+	case PF_ASTC_4x4_NORM_RG: return UE::Mutable::Private::EImageFormat::ASTC_4x4_RG_LDR;
 	case PF_ASTC_6x6: return UE::Mutable::Private::EImageFormat::ASTC_6x6_RGBA_LDR;
+	case PF_ASTC_6x6_NORM_RG: return UE::Mutable::Private::EImageFormat::ASTC_6x6_RG_LDR;
 	case PF_ASTC_8x8: return UE::Mutable::Private::EImageFormat::ASTC_8x8_RGBA_LDR;
+	case PF_ASTC_8x8_NORM_RG: return UE::Mutable::Private::EImageFormat::ASTC_8x8_RG_LDR;
 	case PF_ASTC_10x10: return UE::Mutable::Private::EImageFormat::ASTC_10x10_RGBA_LDR;
+	case PF_ASTC_10x10_NORM_RG: return UE::Mutable::Private::EImageFormat::ASTC_10x10_RG_LDR;
 	case PF_ASTC_12x12: return UE::Mutable::Private::EImageFormat::ASTC_12x12_RGBA_LDR;
+	case PF_ASTC_12x12_NORM_RG: return UE::Mutable::Private::EImageFormat::ASTC_12x12_RG_LDR;
 	default: return UE::Mutable::Private::EImageFormat::None;
 	}
 }
 
 
-FUnrealMutableResourceProvider::FUnrealMutableResourceProvider(const TSharedRef<FBoneNames>& InBoneNames) : BoneNames(InBoneNames)
+namespace UnrealMutableImageProviderInteranl
 {
-}
+	bool CheckBulkSizesAreValid(TNotNull<UTexture2D*> Texture, TNotNull<UE::Mutable::Private::FImage*> Image, int32 TextureMipIndexBegin, int32 TextureMipIndexEnd)
+	{
+		int32 TextureNumMips = TextureMipIndexEnd - TextureMipIndexBegin; 
 
+		if (TextureNumMips != Image->DataStorage.GetNumLODs())
+		{
+			return false;
+		}
+
+		for (int32 TextureMipIndex = TextureMipIndexBegin; TextureMipIndex < TextureMipIndexEnd; ++TextureMipIndex)
+		{
+			FByteBulkData& BulkData = Texture->GetPlatformData()->Mips[TextureMipIndex].BulkData;
+			int32 BulkDataSize = BulkData.GetBulkDataSize();
+			int32 ImageDataSize = Image->DataStorage.GetLOD(TextureMipIndex - TextureMipIndexBegin).Num(); 
+
+			if (BulkDataSize < ImageDataSize)
+			{
+				return false;
+			}
+		}
+
+		return true;
+	}
+} // namespace UnrealMutableImageProviderInteranl
 
 //-------------------------------------------------------------------------------------------------
-TTuple<UE::Tasks::FTask, TFunction<void()>> FUnrealMutableResourceProvider::GetImageAsync(UTexture* Texture, uint8 MipmapsToSkip, TFunction<void(TSharedPtr<UE::Mutable::Private::FImage>)>& ResultCallback)
+TTuple<UE::Tasks::FTask, TFunction<void()>> FUnrealMutableResourceProvider::GetImageAsync(UTexture* Texture, uint8 MipmapsToSkip, bool bLoadMipTail, TFunction<void(UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FImage>)>& ResultCallback)
 {
+	using namespace UnrealMutableImageProviderInteranl;
+
 	// Thread: worker
 	MUTABLE_CPUPROFILER_SCOPE(FUnrealMutableImageProvider::GetImageAsync);
 
 	// Some data that may have to be copied from the GlobalExternalImages while it's locked
-	IBulkDataIORequest* IORequest = nullptr;
-	const int32 LODs = 1;
-
 	EPixelFormat Format = EPixelFormat::PF_Unknown;
-	int32 BulkDataSize = 0;
 
 	UE::Mutable::Private::EImageFormat MutImageFormat = UE::Mutable::Private::EImageFormat::None;
 	int32 MutImageDataSize = 0;
@@ -116,7 +144,7 @@ TTuple<UE::Tasks::FTask, TFunction<void()>> FUnrealMutableResourceProvider::GetI
 
 	if (!Texture)
 	{
-		UE_LOG(LogMutable, Warning, TEXT("Invalid Image Parameter. Nullptr"));
+		UE_LOGF(LogMutable, Warning, "Invalid Image Parameter. Nullptr");
 		ResultCallback(CreateDummy());
 		return Invoke(TrivialReturn);
 	}
@@ -124,7 +152,7 @@ TTuple<UE::Tasks::FTask, TFunction<void()>> FUnrealMutableResourceProvider::GetI
 	UTexture2D* Texture2D = Cast<UTexture2D>(Texture);
 	if (!Texture2D)
 	{
-		UE_LOG(LogMutable, Warning, TEXT("Invalid Image Parameter [%s]. Is not a UTexture2D."), *Texture->GetName());
+		UE_LOGF(LogMutable, Warning, "Invalid Image Parameter [%ls]. Is not a UTexture2D.", *Texture->GetName());
 		ResultCallback(CreateDummy());
 		return Invoke(TrivialReturn);
 	}
@@ -136,36 +164,24 @@ TTuple<UE::Tasks::FTask, TFunction<void()>> FUnrealMutableResourceProvider::GetI
 	check(MipIndex >= 0);
 		
 	// In the editor the src data can be directly accessed
-	TSharedPtr<UE::Mutable::Private::FImage> Image = MakeShared<UE::Mutable::Private::FImage>();
+	UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FImage> Image = UE::Mutable::Private::MakeManaged<UE::Mutable::Private::FImage>();
 
-	FMutableSourceTextureData Tex(*Texture2D);
-	EUnrealToMutableConversionError Error = ConvertTextureUnrealSourceToMutable(Image.Get(), Tex, MipIndex);
+	FMutableSourceTextureData TextureData(*Texture2D);
+	EUnrealToMutableConversionError Error = ConvertTextureUnrealSourceToMutable(Image.Get(), TextureData, MipIndex, bLoadMipTail);
 	if (Error != EUnrealToMutableConversionError::Success)
 	{
 		// This could happen in the editor, because some source textures may have changed while there was a background compilation.
 		// We just show a warning and move on. This cannot happen during cooks, so it is fine.
-		UE_LOG(LogMutable, Warning, TEXT("Failed to load some source texture data for image [%s]. Some materials may look corrupted."), *Texture->GetName());
+		UE_LOGF(LogMutable, Warning, "Failed to load some source texture data for image [%ls]. Some materials may look corrupted.", *Texture->GetName());
 	}
 
 	ResultCallback(Image);
 	return Invoke(TrivialReturn);
-		
 #else
+
 	// It's safe to access TextureToLoad because ExternalImagesLock guarantees that the data in GlobalExternalImages is valid,
 	// not being modified by the game thread at the moment and the texture cannot be GCed because of the AddReferencedObjects
 	// in the FUnrealMutableImageProvider
-
-	int32 MipIndex = MipmapsToSkip < Texture2D->GetPlatformData()->Mips.Num() ? MipmapsToSkip : Texture2D->GetPlatformData()->Mips.Num() - 1;
-	check (MipIndex >= 0);
-
-	// Mips in the mip tail are inlined and can't be streamed, find the smallest mip available.
-	for (; MipIndex > 0; --MipIndex)
-	{
-		if (Texture2D->GetPlatformData()->Mips[MipIndex].BulkData.CanLoadFromDisk())
-		{
-			break;
-		}
-	}
 	
 	// Texture format and the equivalent mutable format
 	Format = Texture2D->GetPlatformData()->PixelFormat;
@@ -174,159 +190,102 @@ TTuple<UE::Tasks::FTask, TFunction<void()>> FUnrealMutableResourceProvider::GetI
 	// Check if it's a format we support
 	if (MutImageFormat == UE::Mutable::Private::EImageFormat::None)
 	{
-		UE_LOG(LogMutable, Warning, TEXT("Failed to get Image Parameter [%s]. Unexpected image format. EImageFormat [%s]."), *Texture2D->GetName(), GetPixelFormatString(Format));
+		UE_LOGF(LogMutable, Warning, "Failed to get Image Parameter [%ls]. Unexpected image format. EImageFormat [%ls].", *Texture2D->GetName(), GetPixelFormatString(Format));
 		ResultCallback(CreateDummy());
 		return Invoke(TrivialReturn);
 	}
 
-	int32 SizeX = Texture2D->GetSizeX() >> MipIndex;
-	int32 SizeY = Texture2D->GetSizeY() >> MipIndex;
+	const int32 TextureNumMips = Texture2D->GetPlatformData()->Mips.Num();
 
-	check(LODs == 1);
-	TSharedPtr<UE::Mutable::Private::FImage> Image = MakeShared<UE::Mutable::Private::FImage>(SizeX, SizeY, LODs, MutImageFormat, UE::Mutable::Private::EInitializationType::NotInitialized);
-	TArrayView<uint8> MutImageDataView = Image->DataStorage.GetLOD(0);
+	int32 TextureMipIndexBegin = MipmapsToSkip < TextureNumMips ? MipmapsToSkip : TextureNumMips - 1;
+	check(TextureMipIndexBegin >= 0);
 
-	// In a packaged game the bulk data has to be loaded
-	// Get the actual file to read the mip 0 data, do not keep any reference to Texture2D because once outside of the lock
-	// it may be GCed or changed. Just keep the actual file handle and some sizes instead of the texture
-	FByteBulkData& BulkData = Texture2D->GetPlatformData()->Mips[MipIndex].BulkData;
-	BulkDataSize = BulkData.GetBulkDataSize();
-	check(BulkDataSize > 0);
+	int32 NumMipsToLoad = bLoadMipTail ? TextureMipIndexBegin - TextureNumMips : 1;
+	int32 LastMipToLoad = bLoadMipTail ? TextureNumMips - 1 : TextureMipIndexBegin;
 
-	if (BulkDataSize != MutImageDataView.Num())
+	// Find the smallest mip available.
+	for (; LastMipToLoad > 0; --LastMipToLoad)
 	{
-		UE_LOG(LogMutable, Warning, TEXT("Failed to get Image Parameter [%s]. Bulk data size is different than the expected size. BulkData size [%d]. Mutable image data size [%d]."),
-			*Texture->GetName(), BulkDataSize, MutImageDataSize);
-
-		ResultCallback(CreateDummy());
-		return Invoke(TrivialReturn);
-	}
-
-	// Create a streaming request if the data is not loaded or copy the mip data
-	if (!BulkData.IsBulkDataLoaded())
-	{
-		UE::Tasks::FTaskEvent IORequestCompletionEvent(TEXT("Mutable_IORequestCompletionEvent"));
-
-		TFunction<void(bool, IBulkDataIORequest*)> IOCallback =
-			[
-				MutImageDataView,
-				MutImageFormat,
-				Format,
-				Image,
-				BulkDataSize,	
-				ResultCallback, // Notice ResultCallback is captured by copy
-				IORequestCompletionEvent
-			](bool bWasCancelled, IBulkDataIORequest* IORequest)
+		if (Texture2D->GetPlatformData()->Mips[LastMipToLoad].BulkData.CanLoadFromDisk())
 		{
-			ON_SCOPE_EXIT
-			{
-				UE::Tasks::FTaskEvent EventCopy = IORequestCompletionEvent;
-				EventCopy.Trigger();
-			};
-			
-			// Should we do someting different than returning a dummy image if cancelled?
-			if (bWasCancelled)
-			{
-				UE_LOG(LogMutable, Warning, TEXT("Failed to get external image. Cancelled IO Request"));
-				ResultCallback(CreateDummy());
-				return;
-			}
+			break;
+		}
+	}
 
-			uint8* Results = IORequest->GetReadResults(); // required?
+	TextureMipIndexBegin = FMath::Min(LastMipToLoad, TextureMipIndexBegin);
+	int32 TextureMipIndexEnd = LastMipToLoad + 1;
 
-			if (Results && MutImageDataView.Num() == (int32)IORequest->GetSize())
-			{
-				check(BulkDataSize == (int32)IORequest->GetSize());
-				check(Results == MutImageDataView.GetData());
+	int32 SizeX = FMath::Max(Texture2D->GetSizeX() >> TextureMipIndexBegin, 1);
+	int32 SizeY = FMath::Max(Texture2D->GetSizeY() >> TextureMipIndexBegin, 1);
 
-				ResultCallback(Image);
-				return;
-			}
+	int32 NumImageLODs = TextureMipIndexEnd - TextureMipIndexBegin;
+	UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FImage> Image = MakeManaged<UE::Mutable::Private::FImage>(SizeX, SizeY, NumImageLODs, MutImageFormat, UE::Mutable::Private::EInitializationType::NotInitialized);
 
-			if (!Results)
-			{
-				UE_LOG(LogMutable, Warning, TEXT("Failed to get Image Parameter. IO Request failed. Request results [%hhd]. Format: [%s]. MutableFormat: [%d]."),
-					(Results != nullptr),
-					GetPixelFormatString(Format),
-					(int32)MutImageFormat);
-			}
-			else if (MutImageDataView.Num() != (int32)IORequest->GetSize())
-			{
-				UE_LOG(LogMutable, Warning, TEXT("Failed to get Image Parameter. Requested size is different than the expected size. RequestSize: [%lld]. ExpectedSize: [%d]. Format: [%s]. MutableFormat: [%d]."),
-					IORequest->GetSize(),
-					MutImageDataView.Num(),
-					GetPixelFormatString(Format),
-					(int32)MutImageFormat);
-			}
-			else
-			{
-				UE_LOG(LogMutable, Warning, TEXT("Failed to get Image Parameter."));
-			}
+	if (!CheckBulkSizesAreValid(Texture2D, Image.Get(), TextureMipIndexBegin, TextureMipIndexEnd))
+	{
+		UE_LOGF(LogMutable, Warning, "Failed to get Image Parameter [%ls]. Bulk data does not match expected image data sizes.", *Texture2D->GetName());
+		ResultCallback(CreateDummy());
 
-			// Something failed when loading the bulk data, just return a dummy
-			ResultCallback(CreateDummy());
-		};
+		return Invoke(TrivialReturn);
+	}
+
+	const int32 BatchCount = TextureMipIndexEnd - TextureMipIndexBegin;
+	FBulkDataBatchRequest::FBatchBuilder Batch = FBulkDataBatchRequest::NewBatch(BatchCount);
 	
-		// Is the resposability of the CreateStreamingRequest caller to delete the IORequest. 
-		// This can *not* be done in the IOCallback because it would cause a deadlock so it is deferred to the returned
-		// cleanup function. Another solution could be to spwan a new task that depends on the 
-		// IORequestComplitionEvent which deletes it.
-		TRACE_IOSTORE_METADATA_SCOPE_TAG(FName(Texture->GetPathName()));
-		IORequest = BulkData.CreateStreamingRequest(EAsyncIOPriorityAndFlags::AIOP_High, &IOCallback, MutImageDataView.GetData());
-
-		if (IORequest)
-		{
-			// Make the lambda mutable and set the IORequest pointer to null when deleted so it is safer 
-			// agains multiple calls.
-			const auto DeleteIORequest = [IORequest]() mutable -> void
-			{
-				if (IORequest)
-				{
-					delete IORequest;
-				}
-				
-				IORequest = nullptr;
-			};
-
-			return MakeTuple(IORequestCompletionEvent, DeleteIORequest);
-
-		}
-		else
-		{
-			UE_LOG(LogMutable, Warning, TEXT("Failed to create an IORequest for a UTexture2D BulkData for an application-specific image parameter."));
-
-			IORequestCompletionEvent.Trigger();
-			
-			ResultCallback(CreateDummy());
-			return Invoke(TrivialReturn);
-		}
-	}
-	else
+	for (int32 TextureMipIndex = TextureMipIndexBegin; TextureMipIndex < TextureMipIndexEnd; ++TextureMipIndex)
 	{
-		// Bulk data already loaded
-		const void* Data = (!BulkData.IsLocked()) ? BulkData.LockReadOnly() : nullptr; // TODO: Retry if it fails?
-		
-		if (Data)
+		FByteBulkData& BulkData = Texture2D->GetPlatformData()->Mips[TextureMipIndex].BulkData;
+		int32 BulkDataSize = BulkData.GetBulkDataSize();
+		if (BulkDataSize > 0)
 		{
-			FMemory::Memcpy(MutImageDataView.GetData(), Data, BulkDataSize);
+			TArrayView<uint8> ImageDataView = Image->DataStorage.GetLOD(TextureMipIndex - TextureMipIndexBegin);
+			// check(BulkDataSize == ImageDataView.Num());
 
-			BulkData.Unlock();
-			ResultCallback(Image);
-			return Invoke(TrivialReturn);
-		}
-		else
-		{
-			UE_LOG(LogMutable, Warning, TEXT("Failed to get Image Parameter. Bulk data already locked or null."));
-			ResultCallback(CreateDummy());
-			return Invoke(TrivialReturn);
+			TRACE_IOSTORE_METADATA_SCOPE_TAG(FName(Texture->GetPathName()));
+			FIoBuffer Dst(FIoBuffer::Wrap, ImageDataView.GetData(), ImageDataView.Num());
+			Batch.Read(BulkData, 0, ImageDataView.Num(), AIOP_High | AIOP_FLAG_DONTCACHE, Dst);
 		}
 	}
+		
+	UE::Tasks::FTaskEvent RequestCompletionEvent(TEXT("Mutable_ImageParamRequestCompletionEvent"));
+	TSharedPtr<FBulkDataBatchRequest> ResultBulkDataRequest = MakeShared<FBulkDataBatchRequest>();
+	Batch.Issue(
+	[
+		Image,
+		RequestCompletionEvent,
+		ResultCallback // captured by copy
+	](FBulkDataBatchRequest::EStatus Status) mutable
+	{
+		ON_SCOPE_EXIT
+		{
+			RequestCompletionEvent.Trigger();
+		};
+		
+		// Should we do someting different than returning a dummy image if cancelled?
+		if (Status == FBulkDataRequest::EStatus::Cancelled)
+		{
+			UE_LOGF(LogMutable, Warning, "Failed to get external image. Cancelled Bulk Data Request");
+			ResultCallback(CreateDummy());
+			return;
+		}
+		
+		if (Status != FBulkDataRequest::EStatus::Ok)
+		{
+			UE_LOGF(LogMutable, Warning, "Failed to get external image parameter.");
+			ResultCallback(CreateDummy());
+			return;
+		}
+		
+		ResultCallback(Image);
+	}, *ResultBulkDataRequest);
+
+	return MakeTuple(RequestCompletionEvent, [BulkDataRequest = MoveTemp(ResultBulkDataRequest)](){});
 #endif
 }
 
 
 //-------------------------------------------------------------------------------------------------
-TTuple<UE::Tasks::FTask, TFunction<void()>> FUnrealMutableResourceProvider::GetReferencedImageAsync(int32 Id, uint8 MipmapsToSkip, TFunction<void(TSharedPtr<UE::Mutable::Private::FImage>)>& ResultCallback)
+TTuple<UE::Tasks::FTask, TFunction<void()>> FUnrealMutableResourceProvider::GetReferencedImageAsync(int32 Id, uint8 MipmapsToSkip, TFunction<void(UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FImage>)>& ResultCallback)
 {
 	// Thread: worker
 	MUTABLE_CPUPROFILER_SCOPE(FUnrealMutableImageProvider::GetReferencedImageAsync);
@@ -343,7 +302,7 @@ TTuple<UE::Tasks::FTask, TFunction<void()>> FUnrealMutableResourceProvider::GetR
 	{
 		// This could happen in the editor, because some source textures may have changed while there was a background compilation.
 		// We just show a warning and move on. This cannot happen during cooks, so it is fine.
-		UE_LOG(LogMutable, Warning, TEXT("Failed to load Referenced Image [%i]. Invalid id."), Id);
+		UE_LOGF(LogMutable, Warning, "Failed to load Referenced Image [%i]. Invalid id.", Id);
 		ResultCallback(CreateDummy());
 		return Invoke(TrivialReturn);
 	}
@@ -351,7 +310,7 @@ TTuple<UE::Tasks::FTask, TFunction<void()>> FUnrealMutableResourceProvider::GetR
 	UTexture* Texture = Images[Id].Get();
 	if (!Texture)
 	{
-		UE_LOG(LogMutable, Warning, TEXT("Invalid Referenced Image [%i]. Nullptr."), Id);
+		UE_LOGF(LogMutable, Warning, "Invalid Referenced Image [%i]. Nullptr.", Id);
 		ResultCallback(CreateDummy());
 		return Invoke(TrivialReturn);
 	}
@@ -359,7 +318,7 @@ TTuple<UE::Tasks::FTask, TFunction<void()>> FUnrealMutableResourceProvider::GetR
 	UTexture2D* Texture2D = Cast<UTexture2D>(Texture);
 	if (!Texture2D)
 	{
-		UE_LOG(LogMutable, Warning, TEXT("Invalid Referenced Image [%i, %s]. Is not a UTexture2D."), Id, *Texture->GetName());
+		UE_LOGF(LogMutable, Warning, "Invalid Referenced Image [%i, %ls]. Is not a UTexture2D.", Id, *Texture->GetName());
 		ResultCallback(CreateDummy());
 		return Invoke(TrivialReturn);
 	}
@@ -367,15 +326,17 @@ TTuple<UE::Tasks::FTask, TFunction<void()>> FUnrealMutableResourceProvider::GetR
 	const int32 MipIndex = FMath::Min(static_cast<int32>(MipmapsToSkip), Texture2D->Source.CopyTornOff().GetNumMips() - 1);
 	check(MipIndex >= 0);
 
-	TSharedPtr<UE::Mutable::Private::FImage> Image = MakeShared<UE::Mutable::Private::FImage>();
+	UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FImage> Image = UE::Mutable::Private::MakeManaged<UE::Mutable::Private::FImage>();
 	
 	FMutableSourceTextureData Tex(*Texture2D);
-	EUnrealToMutableConversionError Error = ConvertTextureUnrealSourceToMutable(Image.Get(), Tex, MipIndex);
+
+	constexpr bool bLoadMipTail = false;
+	EUnrealToMutableConversionError Error = ConvertTextureUnrealSourceToMutable(Image.Get(), Tex, MipIndex, bLoadMipTail);
 	if (Error != EUnrealToMutableConversionError::Success)
 	{
 		// This could happen in the editor, because some source textures may have changed while updating.
 		// We just show a warning and move on. This cannot happen during cooks, so it is fine.
-		UE_LOG(LogMutable, Warning, TEXT("Failed to load some source texture data for Referenced Image [%i, %s]. Some textures may be corrupted."), Id, *Texture->GetName());
+		UE_LOGF(LogMutable, Warning, "Failed to load some source texture data for Referenced Image [%i, %ls]. Some textures may be corrupted.", Id, *Texture->GetName());
 		
 		ResultCallback(CreateDummy());
 		return Invoke(TrivialReturn);
@@ -386,7 +347,7 @@ TTuple<UE::Tasks::FTask, TFunction<void()>> FUnrealMutableResourceProvider::GetR
 #else // WITH_EDITOR
 
 	// Not supported outside editor yet.
-	UE_LOG(LogMutable, Warning, TEXT("Failed to get Reference Image. Only supported in editor."));
+	UE_LOGF(LogMutable, Warning, "Failed to get Reference Image. Only supported in editor.");
 
 	ResultCallback(CreateDummy());
 	return Invoke(TrivialReturn);
@@ -417,7 +378,7 @@ UE::Mutable::Private::FExtendedImageDesc FUnrealMutableResourceProvider::GetImag
 	const UE::Mutable::Private::FImageSize ImageSize = UE::Mutable::Private::FImageSize(Source.GetSizeX(), Source.GetSizeY());
 	const uint8 LODs = 1;
 
-	return UE::Mutable::Private::FExtendedImageDesc { UE::Mutable::Private::FImageDesc { ImageSize, UE::Mutable::Private::EImageFormat::None, LODs }, 0 };
+	return UE::Mutable::Private::FExtendedImageDesc { UE::Mutable::Private::FImageDesc { ImageSize, UE::Mutable::Private::EImageFormat::None, UE::Mutable::Private::EImageFormat::None, LODs }, 0 };
 #else
 	UE::Mutable::Private::FExtendedImageDesc Result;	
 
@@ -443,12 +404,12 @@ UE::Mutable::Private::FExtendedImageDesc FUnrealMutableResourceProvider::GetImag
 	// Check if it's a format we support
 	if (MutableFormat == UE::Mutable::Private::EImageFormat::None)
 	{
-		UE_LOG(LogMutable, Warning, TEXT("Failed to get Image Parameter descriptor. Unexpected image format. EImageFormat [%s]."), GetPixelFormatString(Format));
+		UE_LOGF(LogMutable, Warning, "Failed to get Image Parameter descriptor. Unexpected image format. EImageFormat [%ls].", GetPixelFormatString(Format));
 		return CreateDummyDesc();
 	}
 
 	const UE::Mutable::Private::FImageDesc ImageDesc = UE::Mutable::Private::FImageDesc 
-		{ UE::Mutable::Private::FImageSize(Texture2D->GetSizeX(), Texture2D->GetSizeY()), MutableFormat, 1 }; 
+		{ UE::Mutable::Private::FImageSize(Texture2D->GetSizeX(), Texture2D->GetSizeY()), MutableFormat, UE::Mutable::Private::EImageFormat::None, 1 };
 
 	Result = UE::Mutable::Private::FExtendedImageDesc { ImageDesc, (uint8)FirstLODAvailable }; 
 
@@ -457,7 +418,7 @@ UE::Mutable::Private::FExtendedImageDesc FUnrealMutableResourceProvider::GetImag
 }
 
 
-TTuple<UE::Tasks::FTask, TFunction<void()>> FUnrealMutableResourceProvider::GetMeshAsync(USkeletalMesh* SkeletalMesh, int32 LODIndex, int32 SectionIndex, TFunction<void(TSharedPtr<UE::Mutable::Private::FMesh>)>& ResultCallback)
+TTuple<UE::Tasks::FTask, TFunction<void()>> FUnrealMutableResourceProvider::GetMeshAsync(USkeletalMesh* SkeletalMesh, int32 LODIndex, int32 SectionIndex, uint8 ConversionFlags, TFunction<void(UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FMesh>)>& ResultCallback)
 {
 	// Thread: worker
 	MUTABLE_CPUPROFILER_SCOPE(FUnrealMutableImageProvider::GetMeshAsync);
@@ -467,16 +428,15 @@ TTuple<UE::Tasks::FTask, TFunction<void()>> FUnrealMutableResourceProvider::GetM
 		return MakeTuple(UE::Tasks::MakeCompletedTask<void>(), []() -> void {});
 	};
 
-	TSharedPtr<UE::Mutable::Private::FMesh> Result = MakeShared<UE::Mutable::Private::FMesh>();
+	UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FMesh> Result = UE::Mutable::Private::MakeManaged<UE::Mutable::Private::FMesh>();
 
 	if (!SkeletalMesh)
 	{
-		UE_LOG(LogMutable, Warning, TEXT("Invalid Mesh Parameter. Nullptr."));
 		ResultCallback(Result);
 		return Invoke(TrivialReturn);
 	}
 	
-	UE::Tasks::FTask ConversionTask = UnrealConversionUtils::ConvertSkeletalMeshFromRuntimeData(SkeletalMesh, LODIndex, SectionIndex, Result, BoneNames);
+	UE::Tasks::FTask ConversionTask = UnrealConversionUtils::ConvertSkeletalMeshFromRuntimeData(SkeletalMesh, LODIndex, SectionIndex, ConversionFlags, Result);
 
 	return MakeTuple(
 		// Some post-game conversion stuff can happen here in a worker thread
@@ -495,6 +455,48 @@ TTuple<UE::Tasks::FTask, TFunction<void()>> FUnrealMutableResourceProvider::GetM
 }
 
 
+TTuple<UE::Tasks::FTask, TFunction<void()>> FUnrealMutableResourceProvider::GetSkeletalMeshAsync(
+		USkeletalMesh* SkeletalMesh, int32 LODBegin, int32 LODEnd, int32 GeometryLODBegin, int32 GeometryLODEnd, uint8 ConversionFlags, TFunction<void(UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FSkeletalMesh>)>& ResultCallback)
+{
+	using namespace UE::Mutable::Private;
+
+	// Thread: worker
+	MUTABLE_CPUPROFILER_SCOPE(FUnrealMutableImageProvider::GetSkeletalMeshAsync);
+
+	auto TrivialReturn = []() -> TTuple<UE::Tasks::FTask, TFunction<void()>>
+	{
+		return MakeTuple(UE::Tasks::MakeCompletedTask<void>(), []() -> void {});
+	};
+
+	UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FSkeletalMesh> Result = 
+			UE::Mutable::Private::MakeManaged<UE::Mutable::Private::FSkeletalMesh>();
+
+	if (!SkeletalMesh)
+	{
+		ResultCallback(Result);
+		return Invoke(TrivialReturn);
+	}
+
+	UE::Tasks::FTask SkeletalMeshTask = UnrealConversionUtils::ConvertSkeletalMeshFromRuntimeData(
+			SkeletalMesh, LODBegin, LODEnd, GeometryLODBegin, GeometryLODEnd, ConversionFlags,  Result);
+
+	return MakeTuple(
+		// Some post-game conversion stuff can happen here in a worker thread
+		UE::Tasks::Launch(TEXT("MutableMeshParameterLoadPostGame"),
+		[
+			ResultCallback, 
+			Result
+		]()
+		{
+			ResultCallback(Result);
+		},
+		UE::Tasks::Prerequisites(SkeletalMeshTask)),
+
+		// Cleanup code that will be called after the result is received in calling code.
+		[](){}
+	);
+}
+
 #if WITH_EDITOR
 void FUnrealMutableResourceProvider::CacheRuntimeReferencedImages(const TArray<TSoftObjectPtr<UTexture2D>>& RuntimeReferencedTextures)
 {
@@ -510,12 +512,12 @@ void FUnrealMutableResourceProvider::CacheRuntimeReferencedImages(const TArray<T
 		UTexture2D* Texture = RuntimeReferencedTexture.Get(); // Is already loaded.
 		if (!Texture)
 		{
-			UE_LOG(LogMutable, Warning, TEXT("Runtime Referenced Texture [%s] was not async loaded. Forcing load sync."), *RuntimeReferencedTexture->GetPathName());
+			UE_LOGF(LogMutable, Warning, "Runtime Referenced Texture [%ls] was not async loaded. Forcing load sync.", *RuntimeReferencedTexture->GetPathName());
 			
 			Texture = UE::Mutable::Private::LoadObject(RuntimeReferencedTexture);
 			if (!Texture)
 			{
-				UE_LOG(LogMutable, Warning, TEXT("Failed to force load sync [%s]."), *RuntimeReferencedTexture->GetPathName());
+				UE_LOGF(LogMutable, Warning, "Failed to force load sync [%ls].", *RuntimeReferencedTexture->GetPathName());
 				continue;
 			}
 		}
@@ -526,7 +528,7 @@ void FUnrealMutableResourceProvider::CacheRuntimeReferencedImages(const TArray<T
 #endif
 
 
-TSharedPtr<UE::Mutable::Private::FImage> FUnrealMutableResourceProvider::CreateDummy()
+UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FImage> FUnrealMutableResourceProvider::CreateDummy()
 {
 	// Create a dummy image
 	const int32 Size = DUMMY_IMAGE_DESC.m_size[0];
@@ -539,7 +541,8 @@ TSharedPtr<UE::Mutable::Private::FImage> FUnrealMutableResourceProvider::CreateD
 	uint8 Colors[CheckerTileCount][4] = {{255, 255, 0, 0}, {0, 0, 255, 0}};
 #endif
 
-	TSharedPtr<UE::Mutable::Private::FImage> pResult = MakeShared<UE::Mutable::Private::FImage>(Size, Size, DUMMY_IMAGE_DESC.m_lods, DUMMY_IMAGE_DESC.m_format, UE::Mutable::Private::EInitializationType::NotInitialized);
+	UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FImage> pResult = 
+			UE::Mutable::Private::MakeManaged<UE::Mutable::Private::FImage>(Size, Size, DUMMY_IMAGE_DESC.m_lods, DUMMY_IMAGE_DESC.m_format, UE::Mutable::Private::EInitializationType::NotInitialized);
 
 	check(pResult->GetLODCount() == 1);
 	check(pResult->GetFormat() == UE::Mutable::Private::EImageFormat::RGBA_UByte || pResult->GetFormat() == UE::Mutable::Private::EImageFormat::BGRA_UByte);

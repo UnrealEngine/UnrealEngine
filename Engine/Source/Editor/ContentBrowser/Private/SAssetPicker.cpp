@@ -8,7 +8,9 @@
 #include "AssetThumbnail.h"
 #include "CollectionManagerModule.h"
 #include "CollectionManagerTypes.h"
+#include "ContentBrowserCommands.h"
 #include "ContentBrowserDataFilter.h"
+#include "ContentBrowserDataSource.h"
 #include "ContentBrowserItem.h"
 #include "ContentBrowserStyle.h"
 #include "ContentBrowserUtils.h"
@@ -76,6 +78,7 @@ void SAssetPicker::Construct( const FArguments& InArgs )
 	BindCommands();
 
 	OnAssetsActivated = InArgs._AssetPickerConfig.OnAssetsActivated;
+	OnAssetsDragged = InArgs._AssetPickerConfig.OnAssetsDragged;
 	OnAssetSelected = InArgs._AssetPickerConfig.OnAssetSelected;
 	OnAssetDoubleClicked = InArgs._AssetPickerConfig.OnAssetDoubleClicked;
 	OnAssetEnterPressed = InArgs._AssetPickerConfig.OnAssetEnterPressed;
@@ -86,7 +89,8 @@ void SAssetPicker::Construct( const FArguments& InArgs )
 	OnFolderEnteredDelegate = InArgs._AssetPickerConfig.OnFolderEntered;
 	OnGetAssetContextMenu = InArgs._AssetPickerConfig.OnGetAssetContextMenu;
 	OnGetFolderContextMenu = InArgs._AssetPickerConfig.OnGetFolderContextMenu;
-	
+	OnSearchTextChangedDelegate = InArgs._AssetPickerConfig.OnSearchTextChanged;
+
 	// Break up the incoming filter into a sources data and backend filter.
 	TArray<FCollectionRef> CollectionsFilter = InArgs._AssetPickerConfig.CollectionsFilter;
 
@@ -148,6 +152,22 @@ void SAssetPicker::Construct( const FArguments& InArgs )
 		if ((*DelegateIt) != nullptr)
 		{
 			(**DelegateIt) = FRefreshAssetViewDelegate::CreateSP(this, &SAssetPicker::RefreshAssetView);
+		}
+	}
+
+	for (auto DelegateIt = InArgs._AssetPickerConfig.SaveAssetViewSettingsDelegates.CreateConstIterator(); DelegateIt; ++DelegateIt)
+	{
+		if ((*DelegateIt) != nullptr)
+		{
+			(**DelegateIt) = FSaveAssetViewSettingsDelegate::CreateSP(this, &SAssetPicker::SaveSettings);
+		}
+	}
+
+	for (auto DelegateIt = InArgs._AssetPickerConfig.LoadAssetViewSettingsDelegates.CreateConstIterator(); DelegateIt; ++DelegateIt)
+	{
+		if ((*DelegateIt) != nullptr)
+		{
+			(**DelegateIt) = FLoadAssetViewSettingsDelegate::CreateSP(this, &SAssetPicker::LoadSettings);
 		}
 	}
 
@@ -223,6 +243,7 @@ void SAssetPicker::Construct( const FArguments& InArgs )
 		}		
 		
 		SAssignNew(FilterListPtr, SFilterList)
+			.CommandList(Commands)
 			.OnFilterChanged(this, &SAssetPicker::OnFilterChanged)
 			.FrontendFilters(FrontendFilters)
 			.InitialClassFilters(FilterClassList)
@@ -344,6 +365,7 @@ void SAssetPicker::Construct( const FArguments& InArgs )
 		.OnNewItemRequested(this, &SAssetPicker::HandleNewItemRequested)
 		.OnItemSelectionChanged(this, &SAssetPicker::HandleItemSelectionChanged)
 		.OnItemsActivated(this, &SAssetPicker::HandleItemsActivated)
+		.OnItemsDragged(this, &SAssetPicker::HandleItemsDragged)
 		.OnGetItemContextMenu(OnGetItemContextMenu)
 		.OnIsAssetValidForCustomToolTip(InArgs._AssetPickerConfig.OnIsAssetValidForCustomToolTip)
 		.OnGetCustomAssetToolTip(InArgs._AssetPickerConfig.OnGetCustomAssetToolTip)
@@ -375,10 +397,13 @@ void SAssetPicker::Construct( const FArguments& InArgs )
 		.HighlightedText( HighlightText )
 		.ThumbnailLabel( ThumbnailLabel )
 		.AssetShowWarningText( InArgs._AssetPickerConfig.AssetShowWarningText)
+		.AssetShowWarningTextJustification( InArgs._AssetPickerConfig.AssetShowWarningTextJustification )
+		.AssetShowWarningTextSelectable( InArgs._AssetPickerConfig.AssetShowWarningTextSelectable )
 		.AllowFocusOnSync(false)	// Stop the asset view from stealing focus (we're in control of that)
 		.HiddenColumnNames(InArgs._AssetPickerConfig.HiddenColumnNames)
 		.ListHiddenColumnNames(InArgs._AssetPickerConfig.ListHiddenColumnNames)
 		.CustomColumns(InArgs._AssetPickerConfig.CustomColumns)
+		.OnColumnVisibilityChanged(InArgs._AssetPickerConfig.OnColumnVisibilityChanged)
 		.OnSearchOptionsChanged(this, &SAssetPicker::HandleSearchSettingsChanged)
 		.InitialThumbnailSize(InArgs._AssetPickerConfig.InitialThumbnailSize)
 		.AssetViewOptionsProfile(InArgs._AssetPickerConfig.AssetViewOptionsProfile)
@@ -401,6 +426,7 @@ void SAssetPicker::Construct( const FArguments& InArgs )
 		]	
 	];
 
+	InArgs._AssetPickerConfig.OnExtendAssetPickerTopBar.ExecuteIfBound(HorizontalBox);
 
 	LoadSettings();
 
@@ -413,6 +439,19 @@ void SAssetPicker::Construct( const FArguments& InArgs )
 	}
 
 	AssetViewPtr->RequestSlowFullListRefresh();
+}
+
+void SAssetPicker::ClearSearchText()
+{
+	if (SearchBoxPtr.IsValid())
+	{
+		SearchBoxPtr->SetText(FText::GetEmpty());
+	}
+}
+
+TSharedPtr<SFilterList> SAssetPicker::GetFilterList() const
+{
+	return FilterListPtr;
 }
 
 TSharedPtr<SWidget> SAssetPicker::GetSearchBox() const
@@ -516,6 +555,7 @@ void SAssetPicker::SetSearchBoxText(const FText& InSearchText)
 void SAssetPicker::OnSearchBoxChanged(const FText& InSearchText)
 {
 	SetSearchBoxText( InSearchText );
+	OnSearchTextChangedDelegate.ExecuteIfBound(InSearchText);
 }
 
 void SAssetPicker::OnSearchBoxCommitted(const FText& InSearchText, ETextCommit::Type CommitInfo)
@@ -654,6 +694,29 @@ void SAssetPicker::HandleItemsActivated(TArrayView<const FContentBrowserItem> Ac
 	OnAssetsActivated.ExecuteIfBound( ActivatedAssets, ActivationMethod );
 }
 
+void SAssetPicker::HandleItemsDragged(TArrayView<const FContentBrowserItem> DraggedItems)
+{
+	TArray<FAssetData> DraggedAssets;
+	for (const FContentBrowserItem& DraggedItem : DraggedItems)
+	{
+		if (DraggedItem.IsFile())
+		{
+			FAssetData ItemAssetData;
+			if (DraggedItem.Legacy_TryGetAssetData(ItemAssetData))
+			{
+				DraggedAssets.Add(MoveTemp(ItemAssetData));
+			}
+		}
+	}
+
+	if (DraggedAssets.Num() == 0)
+	{
+		return;
+	}
+
+	OnAssetsDragged.ExecuteIfBound(DraggedAssets);
+}
+
 void SAssetPicker::SyncToAssets(const TArray<FAssetData>& AssetDataList)
 {
 	AssetViewPtr->SyncToLegacy(AssetDataList, TArray<FString>());
@@ -707,9 +770,9 @@ bool SAssetPicker::IsShowingOtherDevelopersContent() const
 	}
 	else
 	{
-		for (int32 i=0; i < FrontendFilters->Num(); ++i)
+		for (const TSharedPtr<IFilter<FAssetFilterType>>& Filter : *FrontendFilters.Get())
 		{
-			if (FrontendFilters->GetFilterAtIndex(i) == HideOtherDevelopersFilter)
+			if (Filter == HideOtherDevelopersFilter)
 			{
 				return false;
 			}
@@ -790,6 +853,40 @@ bool SAssetPicker::CanExecuteRenameRequested()
 	return ContentBrowserUtils::CanRenameFromAssetView(AssetViewPtr);
 }
 
+bool SAssetPicker::CanFilterBySelection()
+{
+	if (!AssetViewPtr.IsValid() || !FilterListPtr.IsValid())
+	{
+		return false;
+	}
+
+	const TArray<FContentBrowserItem> SelectedItems = AssetViewPtr->GetSelectedItems();
+	return !SelectedItems.IsEmpty();
+}
+
+void SAssetPicker::OnFilterBySelection()
+{
+	if (!AssetViewPtr.IsValid() || !FilterListPtr.IsValid())
+	{
+		return;
+	}
+
+	const TArray<FContentBrowserItem> SelectedItems = AssetViewPtr->GetSelectedItems();
+
+	TArray<FTopLevelAssetPath> AssetPaths;
+	AssetPaths.Reserve(SelectedItems.Num());
+	for (const FContentBrowserItem& SelectedItem : SelectedItems)
+	{
+		FContentBrowserItemDataAttributeValue AttributeValue = SelectedItem.GetItemAttribute(ContentBrowserItemAttributes::ItemTypeName);
+		if (AttributeValue.IsValid())
+		{
+			AssetPaths.Add(FTopLevelAssetPath(AttributeValue.GetValueString()));
+		}
+	}
+
+	FilterListPtr->SetActiveFilters(AssetPaths);
+}
+
 void SAssetPicker::ExecuteRenameCommand()
 {
 	if (Commands.IsValid())
@@ -806,6 +903,14 @@ void SAssetPicker::BindCommands()
 		FExecuteAction::CreateSP( this, &SAssetPicker::OnRenameRequested ),
 		FCanExecuteAction::CreateSP( this, &SAssetPicker::CanExecuteRenameRequested )
 		));
+
+	Commands->MapAction(
+		FContentBrowserCommands::Get().FilterBySelection,
+		FUIAction(
+			FExecuteAction::CreateSP(this, &SAssetPicker::OnFilterBySelection),
+			FCanExecuteAction::CreateSP(this, &SAssetPicker::CanFilterBySelection)
+		)
+	);
 }
 
 void SAssetPicker::LoadSettings()

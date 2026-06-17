@@ -7,6 +7,8 @@
 
 #include "CineAssemblyTakeRecorderSettings.generated.h"
 
+DECLARE_MULTICAST_DELEGATE(FOnAssemblySchemaChanged);
+
 UCLASS(Config=EditorPerProjectUserSettings, DisplayName = "Take Recorder")
 class UCineAssemblyTakeRecorderSettings : public UObject
 {
@@ -21,8 +23,14 @@ public:
 	UFUNCTION()
 	bool CanEditAssemblySchema() const;
 
+	/** Multicast delegate fired whenever the AssemblySchema property is edited */
+	FOnAssemblySchemaChanged& OnAssemblySchemaChanged() { return OnAssemblySchemaChangedDelegate; }
+
 public:
 	/** The Cine Assembly Schema to use as the base for the recorded Assembly */
 	UPROPERTY(Config, EditAnywhere, Category = "Cine Assembly", meta=(EditCondition = "CanEditAssemblySchema", EditConditionHides))
 	TSoftObjectPtr<UCineAssemblySchema> AssemblySchema;
+
+private:
+	FOnAssemblySchemaChanged OnAssemblySchemaChangedDelegate;
 };

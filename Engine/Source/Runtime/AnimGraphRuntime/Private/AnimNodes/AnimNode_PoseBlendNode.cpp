@@ -61,7 +61,7 @@ void FAnimNode_PoseBlendNode::Evaluate_AnyThread(FPoseContext& Output)
 		});
 
 		FAnimationPoseData CurrentAnimationPoseData(CurrentPose);
-		if (CachedPoseAsset->GetAnimationPose(CurrentAnimationPoseData, PoseExtractContext))
+		if (CachedPoseAsset->GetAnimationPose(CurrentAnimationPoseData, PoseExtractContext, bIgnorePoseAssetSourceAnimationCurves))
 		{
 			// once we get it, we have to blend by weight
 			if (CachedPoseAsset->IsValidAdditive())

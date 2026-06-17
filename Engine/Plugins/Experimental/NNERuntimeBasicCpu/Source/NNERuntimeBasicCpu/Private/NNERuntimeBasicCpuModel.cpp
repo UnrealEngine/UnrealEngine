@@ -310,7 +310,7 @@ namespace UE::NNE::RuntimeBasic
 				{
 					for (uint32 Idx = 0; Idx < InputSize; Idx++)
 					{
-						Output[BatchIdx * OutputStride + Repeats * InputSize + Idx] = Input[BatchIdx * InputStride + Idx];
+						Output[BatchIdx * OutputStride + Repeat * InputSize + Idx] = Input[BatchIdx * InputStride + Idx];
 					}
 				}
 			}
@@ -638,10 +638,7 @@ namespace UE::NNE::RuntimeBasic
 				{
 					Output[BatchIdx * OutputStride + ColIdx] = Biases[ColIdx];
 				}
-			}
 
-			for (uint32 BatchIdx = 0; BatchIdx < BatchSize; BatchIdx++)
-			{
 				for (uint32 RowIdx = 0; RowIdx < InputSize; RowIdx++)
 				{
 					const float Value = Input[BatchIdx * InputStride + RowIdx];
@@ -695,22 +692,19 @@ namespace UE::NNE::RuntimeBasic
 				{
 					Output[BatchIdx * OutputStride + ColIdx] = Biases[ColIdx];
 				}
-			}
 
-			for (uint32 BatchIdx = 0; BatchIdx < BatchSize; BatchIdx++)
-			{
 				for (uint32 RowIdx = 0; RowIdx < InputSize; RowIdx++)
 				{
 					const float Value = Input[BatchIdx * InputStride + RowIdx];
 
 					if (Value != 0.0)
 					{
-						const float Offset = WeightOffsets[RowIdx];
-						const float Scales = WeightScales[RowIdx];
+						const float Offset = Value * WeightOffsets[RowIdx];
+						const float Scales = Value * WeightScales[RowIdx];
 
 						for (uint32 ColIdx = 0; ColIdx < OutputSize; ColIdx++)
 						{
-							Output[BatchIdx * OutputStride + ColIdx] += Value * ((Scales * ((float)Weights[RowIdx * OutputSize + ColIdx])) + Offset);
+							Output[BatchIdx * OutputStride + ColIdx] += Scales * Weights[RowIdx * OutputSize + ColIdx] + Offset;
 						}
 					}
 				}
@@ -745,13 +739,7 @@ namespace UE::NNE::RuntimeBasic
 					{
 						Output[BatchIdx * OutputStride + BlockIdx * OutputSize + ColIdx] = Biases[BlockIdx * OutputSize + ColIdx];
 					}
-				}
-			}
 
-			for (uint32 BatchIdx = 0; BatchIdx < BatchSize; BatchIdx++)
-			{
-				for (uint32 BlockIdx = 0; BlockIdx < BlockNum; BlockIdx++)
-				{
 					for (uint32 RowIdx = 0; RowIdx < InputSize; RowIdx++)
 					{
 						const float Value = Input[BatchIdx * InputStride + BlockIdx * InputSize + RowIdx];
@@ -927,6 +915,50 @@ namespace UE::NNE::RuntimeBasic
 				{
 					const float Value = Input[BatchIdx * InputStride + Idx];
 					Output[BatchIdx * OutputStride + Idx] = Value > 0.0f ? Value : Alpha[Idx] * Value;
+				}
+			}
+#endif
+		}
+
+		static inline void OperatorSoftmax(
+			float* RESTRICT Output,
+			const float* RESTRICT Input,
+			const uint32 BatchSize,
+			const uint32 InputOutputSize,
+			const uint32 OutputStride,
+			const uint32 InputStride)
+		{
+			NNE_RUNTIME_BASIC_TRACE_SCOPE(NNE::RuntimeBasic::Private::OperatorSoftmax);
+
+			NNE_RUNTIME_BASIC_CHECK_ALIASING_SIZE(Output, Input, InputOutputSize);
+
+#if NNE_RUNTIME_BASIC_ENABLE_ISPC
+			ispc::NNERuntimeBasicCPUOperatorSoftmax(
+				Output,
+				Input,
+				BatchSize,
+				InputOutputSize,
+				OutputStride,
+				InputStride);
+#else
+			for (uint32 BatchIdx = 0; BatchIdx < BatchSize; BatchIdx++)
+			{
+				float Max = 0.0f;
+				for (uint32 Idx = 0; Idx < InputOutputSize; Idx++)
+				{
+					Max = FMath::Max(Max, Input[BatchIdx * InputStride + Idx]);
+				}
+
+				float Denom = 0.0f;
+				for (uint32 Idx = 0; Idx < InputOutputSize; Idx++)
+				{
+					Denom += FMath::Exp(Input[BatchIdx * InputStride + Idx] - Max);
+				}
+				Denom = FMath::Max(Denom, 1e-8f);
+
+				for (uint32 Idx = 0; Idx < InputOutputSize; Idx++)
+				{
+					Output[BatchIdx * OutputStride + Idx] = FMath::Exp(Input[BatchIdx * InputStride + Idx] - Max) / Denom;
 				}
 			}
 #endif
@@ -1849,6 +1881,7 @@ namespace UE::NNE::RuntimeBasic
 			GRUCell = 28,
 			Conv1d = 29,
 			Conv2d = 30,
+			Softmax = 31,
 		};
 
 		//--------------------------------------------------------------------------
@@ -4085,9 +4118,9 @@ namespace UE::NNE::RuntimeBasic
 			}
 
 			TotalElementNum = 0;
-			ElementAccum.SetNumUninitialized(MaxBatchSize);
-			ElementNums.SetNumUninitialized(MaxBatchSize);
-			ElementOffsets.SetNumUninitialized(MaxBatchSize);
+			ElementAccum.SetNumUninitialized(MaxBatchSize, EAllowShrinking::No);
+			ElementNums.SetNumUninitialized(MaxBatchSize, EAllowShrinking::No);
+			ElementOffsets.SetNumUninitialized(MaxBatchSize, EAllowShrinking::No);
 
 			AttentionMaxsBuffer.SetNumUninitialized(MaxBatchSize * AggregateOrInclusiveLayer.AttentionHeadNum, EAllowShrinking::No);
 			AttentionDenomsBuffer.SetNumUninitialized(MaxBatchSize * AggregateOrInclusiveLayer.AttentionHeadNum, EAllowShrinking::No);
@@ -5454,6 +5487,60 @@ namespace UE::NNE::RuntimeBasic
 		}
 
 		//--------------------------------------------------------------------------
+
+		struct FSoftmaxLayer : public ILayer
+		{
+			virtual ELayerType GetLayerType() const override final { return ELayerType::Softmax; }
+			virtual uint32 GetInputSize() const override final { return InputOutputSize; }
+			virtual uint32 GetOutputSize() const override final { return InputOutputSize; }
+
+			virtual void SerializationSize(uint64& InOutOffset) const override final
+			{
+				Serialization::Size(InOutOffset, InputOutputSize);
+			}
+
+			virtual void SerializationLoad(uint64& InOutOffset, TConstArrayView<uint8> Data) override final
+			{
+				Serialization::Load(InOutOffset, InputOutputSize, Data);
+			}
+
+			virtual void SerializationSave(uint64& InOutOffset, TArrayView<uint8> Data) const override final
+			{
+				Serialization::Save(InOutOffset, InputOutputSize, Data);
+			}
+
+			virtual void Evaluate(
+				ILayerInstance* Instance,
+				float* OutputBuffer,
+				const float* InputBuffer,
+				const uint32 BatchSize,
+				const uint32 OutputBufferSize,
+				const uint32 InputBufferSize,
+				const uint32 OutputBufferStride,
+				const uint32 InputBufferStride) override final
+			{
+				NNE_RUNTIME_BASIC_TRACE_SCOPE(NNE::RuntimeBasic::Private::FSoftmaxLayer::Evaluate);
+				check(OutputBufferSize == GetOutputSize() && InputBufferSize == GetInputSize());
+				check(OutputBufferStride >= GetOutputSize() && InputBufferStride >= GetInputSize());
+				check(Instance == nullptr);
+				OperatorNanCheck(InputBuffer, BatchSize, InputBufferSize, InputBufferStride);
+
+				OperatorSoftmax(
+					OutputBuffer,
+					InputBuffer,
+					BatchSize,
+					InputOutputSize,
+					OutputBufferStride,
+					InputBufferStride);
+
+				OperatorNanCheck(OutputBuffer, BatchSize, OutputBufferSize, OutputBufferStride);
+			}
+
+			uint32 InputOutputSize = 0;
+		};
+
+
+		//--------------------------------------------------------------------------
 		// Layer Serialization
 		//--------------------------------------------------------------------------
 
@@ -5511,6 +5598,7 @@ namespace UE::NNE::RuntimeBasic
 					case ELayerType::GRUCell: OutLayer = MakeShared<FGRUCellLayer>(); break;
 					case ELayerType::Conv1d: OutLayer = MakeShared<FConv1dLayer>(); break;
 					case ELayerType::Conv2d: OutLayer = MakeShared<FConv2dLayer>(); break;
+					case ELayerType::Softmax: OutLayer = MakeShared<FSoftmaxLayer>(); break;
 					default: checkf(false, TEXT("Unknown Layer Id %i"), LayerTypeId);
 					}
 				}
@@ -5663,7 +5751,7 @@ namespace UE::NNE::RuntimeBasic
 		Private::Serialization::Load(InOutOffset, Magic, Data);
 		if (Magic != ModelMagicNumber)
 		{
-			UE_LOG(LogNNERuntimeBasicCPU, Error, TEXT("Invalid Magic Number %i"), Magic);
+			UE_LOGF(LogNNERuntimeBasicCPU, Error, "Invalid Magic Number %i", Magic);
 			return false;
 		}
 
@@ -5671,7 +5759,7 @@ namespace UE::NNE::RuntimeBasic
 		Private::Serialization::Load(InOutOffset, Version, Data);
 		if (Version != ModelVersionNumber)
 		{
-			UE_LOG(LogNNERuntimeBasicCPU, Error, TEXT("Unsupported Version Number %i"), Version);
+			UE_LOGF(LogNNERuntimeBasicCPU, Error, "Unsupported Version Number %i", Version);
 			return false;
 		}
 
@@ -5947,6 +6035,13 @@ namespace UE::NNE::RuntimeBasic
 		return StaticCastSharedPtr<Private::ILayer>(Layer);
 	}
 
+	FModelBuilderElement FModelBuilder::MakeSoftmax(const uint32 InputOutputSize)
+	{
+		const TSharedPtr<Private::FSoftmaxLayer> Layer = MakeShared<Private::FSoftmaxLayer>();
+		Layer->InputOutputSize = InputOutputSize;
+		return StaticCastSharedPtr<Private::ILayer>(Layer);
+	}
+
 	FModelBuilderElement FModelBuilder::MakeCopy(const uint32 InputOutputSize)
 	{
 		const TSharedPtr<Private::FCopyLayer> Layer = MakeShared<Private::FCopyLayer>();
@@ -6031,7 +6126,7 @@ namespace UE::NNE::RuntimeBasic
 		const bool bActivationOnFinalLayer,
 		const FLinearLayerSettings& LinearLayerSettings)
 	{
-		check(LayerNum >= 2);
+		check(LayerNum >= 1);
 
 		// Reserve space for Linear + Activation on each layer, minus the final activation if it is not required.
 		const int32 TotalLayerNum = 2 * LayerNum - (bActivationOnFinalLayer ? 0 : 1);
@@ -6066,7 +6161,7 @@ namespace UE::NNE::RuntimeBasic
 		const bool bActivationOnFinalLayer,
 		const FLinearLayerSettings& LinearLayerSettings)
 	{
-		check(LayerNum >= 2);
+		check(LayerNum >= 1);
 
 		// Reserve space for Linear + Activation on each layer, minus the final activation if it is not required, 
 		// plus the LayerNorm in between each layer.
@@ -6182,9 +6277,7 @@ namespace UE::NNE::RuntimeBasic
 			{
 				Layers.Emplace(MakeSpread({
 					MakeCopy(InputSize),
-					MakeSequence({
-						MakeLinearLayer(InputSize, HiddenSize, LinearLayerSettings)
-					})
+					MakeLinearLayer(InputSize, HiddenSize, LinearLayerSettings)
 					}));
 			}
 			else if (LayerIdx != LayerNum - 1)
@@ -6192,8 +6285,8 @@ namespace UE::NNE::RuntimeBasic
 				Layers.Emplace(MakeSpread({
 					MakeSlice(InputSize + HiddenSize, 0, InputSize),
 					MakeSequence({
-						MakeLayerNorm(InputSize + HiddenSize, MakeValuesZero(InputSize + HiddenSize), MakeValuesOne(InputSize + HiddenSize)),
 						MakeLinearLayer(InputSize + HiddenSize, HiddenSize, LinearLayerSettings),
+						MakeLayerNorm(HiddenSize, MakeValuesZero(HiddenSize), MakeValuesOne(HiddenSize)),
 						MakeActivation(HiddenSize, ActivationFunction),
 					})
 					}));
@@ -6203,17 +6296,12 @@ namespace UE::NNE::RuntimeBasic
 				if (bActivationOnFinalLayer)
 				{
 					Layers.Emplace(MakeSequence({
-							MakeLayerNorm(InputSize + HiddenSize, MakeValuesZero(InputSize + HiddenSize), MakeValuesOne(InputSize + HiddenSize)),
-							MakeLinearLayer(InputSize + HiddenSize, OutputSize, LinearLayerSettings),
-							MakeActivation(OutputSize, ActivationFunction),
-						}));
+						MakeLinearLayer(InputSize + HiddenSize, OutputSize, LinearLayerSettings),
+						MakeActivation(OutputSize, ActivationFunction) }));
 				}
 				else
 				{
-					Layers.Emplace(MakeSequence({
-							MakeLayerNorm(InputSize + HiddenSize, MakeValuesZero(InputSize + HiddenSize), MakeValuesOne(InputSize + HiddenSize)),
-							MakeLinearLayer(InputSize + HiddenSize, OutputSize, LinearLayerSettings)
-						}));
+					Layers.Emplace(MakeLinearLayer(InputSize + HiddenSize, OutputSize, LinearLayerSettings));
 				}
 			}
 		}
@@ -6308,8 +6396,8 @@ namespace UE::NNE::RuntimeBasic
 			{
 				Layers.Emplace(MakeResidual(
 					MakeSequence({
-						MakeLayerNorm(HiddenSize, MakeValuesZero(HiddenSize), MakeValuesOne(HiddenSize)),
 						MakeLinearLayer(HiddenSize, HiddenSize, LinearLayerSettings),
+						MakeLayerNorm(HiddenSize, MakeValuesZero(HiddenSize), MakeValuesOne(HiddenSize)),
 						MakeActivation(HiddenSize, ActivationFunction),
 						})));
 			}
@@ -6318,17 +6406,12 @@ namespace UE::NNE::RuntimeBasic
 				if (bActivationOnFinalLayer)
 				{
 					Layers.Emplace(MakeSequence({
-							MakeLayerNorm(HiddenSize, MakeValuesZero(HiddenSize), MakeValuesOne(HiddenSize)),
-							MakeLinearLayer(HiddenSize, OutputSize, LinearLayerSettings),
-							MakeActivation(OutputSize, ActivationFunction),
-						}));
+						MakeLinearLayer(HiddenSize, OutputSize, LinearLayerSettings),
+						MakeActivation(OutputSize, ActivationFunction) }));
 				}
 				else
 				{
-					Layers.Emplace(MakeSequence({
-						MakeLayerNorm(HiddenSize, MakeValuesZero(HiddenSize), MakeValuesOne(HiddenSize)),
-						MakeLinearLayer(HiddenSize, OutputSize, LinearLayerSettings)
-					}));
+					Layers.Emplace(MakeLinearLayer(HiddenSize, OutputSize, LinearLayerSettings));
 				}
 			}
 		}
@@ -7037,7 +7120,7 @@ namespace UE::NNE::RuntimeBasic
 		for (uint32 RowIdx = 0; RowIdx < InputSize; RowIdx++)
 		{
 			WeightOffsets[RowIdx] = Mins[RowIdx];
-			WeightScales[RowIdx] = FMath::Max(Maxs[RowIdx] - Mins[RowIdx], UE_SMALL_NUMBER) / 65535.0;
+			WeightScales[RowIdx] = FMath::Max(Maxs[RowIdx] - Mins[RowIdx], UE_SMALL_NUMBER) / 65535.0f;
 		}
 
 		// Compress
@@ -7049,8 +7132,8 @@ namespace UE::NNE::RuntimeBasic
 		{
 			for (uint32 ColIdx = 0; ColIdx < OutputSize; ColIdx++)
 			{
-				Weights[RowIdx * OutputSize + ColIdx] = (uint16)FMath::RoundToFloat(65535.0 *
-					FMath::Clamp((Values[RowIdx * OutputSize + ColIdx] - Mins[RowIdx]) / (Maxs[RowIdx] - Mins[RowIdx]), 0.0f, 1.0f));
+				Weights[RowIdx * OutputSize + ColIdx] = (uint16)FMath::RoundToFloat(65535.0f *
+					FMath::Clamp((Values[RowIdx * OutputSize + ColIdx] - Mins[RowIdx]) / FMath::Max(Maxs[RowIdx] - Mins[RowIdx], UE_SMALL_NUMBER), 0.0f, 1.0f));
 			}
 		}
 

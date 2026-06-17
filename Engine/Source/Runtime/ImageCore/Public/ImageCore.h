@@ -742,7 +742,7 @@ public:
 
 typedef TRefCountPtr<struct FSharedImage> FSharedImageRef;
 typedef TRefCountPtr<const struct FSharedImage> FSharedImageConstRef;
-struct FSharedImage : public FImage, public FThreadSafeRefCountedObject
+struct FSharedImage : public FImage, public FRefCountedObject
 {
 	FSharedImage() = default;
 	virtual ~FSharedImage() = default;

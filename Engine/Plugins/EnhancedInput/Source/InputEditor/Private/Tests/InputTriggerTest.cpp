@@ -597,6 +597,304 @@ bool FInputTriggerChordsPressedTriggersTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FInputTriggerChordsMultiMappingTest, "Input.Triggers.Chords.MultiMapping", BasicTriggerTestFlags)
+
+bool FInputTriggerChordsMultiMappingTest::RunTest(const FString& Parameters)
+{
+	// Regression test for UE-305754: when an Input Action has multiple mappings in the
+	// same IMC, a sibling mapping without triggers must not bleed its state into a
+	// mapping that carries an IMC-level chord trigger. Before the fix, the sibling's
+	// empty TriggerStateTracker could win the per-action FMath::Max merge (state tied
+	// at None, but bEvaluatedTriggers not compared), and its bMappingTriggerApplied=false
+	// was unconditionally written to the action-level tracker after the merge. That
+	// dropped the chord block and let the action-level Pressed trigger fire on the
+	// chorded key alone.
+
+	FName BaseAction = TEXT("BaseAction");
+	FName ChordingAction = TEXT("ChordingAction");
+
+	UWorld* World =
+	GIVEN(AnEmptyWorld());
+
+	UControllablePlayer& Data =
+	AND(AControllablePlayer(World));
+
+	FName Context = TEXT("Context");
+	AND(AnInputContextIsAppliedToAPlayer(Data, Context, 1));
+
+	AND(AnInputAction(Data, BaseAction, EInputActionValueType::Boolean));
+	AND(UInputAction* ChordingActionPtr = AnInputAction(Data, ChordingAction, EInputActionValueType::Boolean));
+
+	// Chord key
+	AND(AnActionIsMappedToAKey(Data, Context, ChordingAction, TestKey2));
+
+	// Two mappings for BaseAction: TestKey is chord-gated, TestKey3 is the "bleed" sibling with no IMC triggers.
+	// Order matters for the repro — the unchorded sibling must be processed after the chorded mapping.
+	AND(AnActionIsMappedToAKey(Data, Context, BaseAction, TestKey));
+	AND(AnActionIsMappedToAKey(Data, Context, BaseAction, TestKey3));
+
+	// Action-level Pressed trigger on BaseAction (the thing that incorrectly fires with the bug)
+	AND(ATriggerIsAppliedToAnAction(Data, NewObject<UInputTriggerPressed>(), BaseAction));
+
+	// IMC-level chord trigger, applied only to the TestKey mapping
+	UInputTriggerChordAction* ChordTrigger = NewObject<UInputTriggerChordAction>();
+	ChordTrigger->ChordAction = ChordingActionPtr;
+	AND(ATriggerIsAppliedToAnActionMapping(Data, ChordTrigger, Context, BaseAction, TestKey));
+
+	TRIGGER_SUBTEST("Pressing chorded key alone does not fire the action (sibling mapping must not drop the chord block)")
+	{
+		WHEN(AKeyIsActuated(Data, TestKey));
+		AND(InputIsTicked(Data));
+		THEN(!PressingKeyTriggersAction(Data, BaseAction));
+	}
+
+	AKeyIsReleased(Data, TestKey);
+	InputIsTicked(Data);
+
+	TRIGGER_SUBTEST("Chord key + chorded key fires the action")
+	{
+		WHEN(AKeyIsActuated(Data, TestKey2));
+		AND(AKeyIsActuated(Data, TestKey));
+		AND(InputIsTicked(Data));
+		THEN(PressingKeyTriggersAction(Data, BaseAction));
+	}
+
+	AKeyIsReleased(Data, TestKey);
+	AKeyIsReleased(Data, TestKey2);
+	InputIsTicked(Data);
+
+	TRIGGER_SUBTEST("Pressing the unchorded sibling key still triggers the action")
+	{
+		WHEN(AKeyIsActuated(Data, TestKey3));
+		AND(InputIsTicked(Data));
+		THEN(PressingKeyTriggersAction(Data, BaseAction));
+	}
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FInputTriggerTouchBooleanReleasedTest, "Input.Triggers.Touch.BooleanReleased", BasicTriggerTestFlags)
+
+bool FInputTriggerTouchBooleanReleasedTest::RunTest(const FString& Parameters)
+{
+	// Test that Boolean actions on touch keys correctly fire Released triggers, even when RawValue
+	// contains screen coordinates (which have magnitude >> actuation threshold).
+	// This verifies the fix in EnhancedPlayerInput::PrepareInputDelegatesForEvaluation that
+	// substitutes bDown for screen coordinates on Boolean touch actions.
+
+	UWorld* World =
+	GIVEN(AnEmptyWorld());
+
+	UControllablePlayer& Data =
+	AND(AControllablePlayer(World));
+
+	AND(AnInputContextIsAppliedToAPlayer(Data, TestContext, 0));
+	AND(AnInputAction(Data, TestAction, EInputActionValueType::Boolean));
+	AND(AnActionIsMappedToAKey(Data, TestContext, TestAction, EKeys::TouchKeys[0]));
+	AND(ATriggerIsAppliedToAnAction(Data, NewObject<UInputTriggerReleased>(), TestAction));
+
+	TRIGGER_SUBTEST("1 - Press touch, should start Released trigger (Ongoing)")
+	{
+		WHEN(AKeyIsActuated(Data, EKeys::TouchKeys[0]));
+		// Simulate touch screen coordinates (critical for reproducing the bug)
+		FKeyState* TouchKeyState = Data.PlayerInput->GetKeyState(EKeys::TouchKeys[0]);
+		if (TouchKeyState)
+		{
+			TouchKeyState->RawValueAccumulator = FVector(500.0f, 300.0f, 0.0f);
+		}
+		AND(InputIsTicked(Data));
+		THEN(PressingKeyTriggersStarted(Data, TestAction));
+		ANDALSO(!PressingKeyTriggersAction(Data, TestAction));
+	}
+
+	TRIGGER_SUBTEST("2 - Hold touch, should remain Ongoing")
+	{
+		WHEN(AKeyIsActuated(Data, EKeys::TouchKeys[0]));
+		// Simulate finger movement (different screen coordinates)
+		FKeyState* TouchKeyState = Data.PlayerInput->GetKeyState(EKeys::TouchKeys[0]);
+		if (TouchKeyState)
+		{
+			TouchKeyState->RawValueAccumulator = FVector(502.0f, 301.0f, 0.0f);
+		}
+		AND(InputIsTicked(Data));
+		THEN(HoldingKeyTriggersOngoing(Data, TestAction));
+	}
+
+	TRIGGER_SUBTEST("3 - Release touch, Released trigger should fire (MAIN TEST)")
+	{
+		WHEN(AKeyIsReleased(Data, EKeys::TouchKeys[0]));
+		// Simulate touch screen coordinates persisting on release (like InputTouch does)
+		// This is the critical reproduction of the real-world bug scenario
+		FKeyState* TouchKeyState = Data.PlayerInput->GetKeyState(EKeys::TouchKeys[0]);
+		if (TouchKeyState)
+		{
+			TouchKeyState->RawValueAccumulator = FVector(502.0f, 301.0f, 0.0f);
+		}
+		AND(InputIsTicked(Data));
+		// Without the fix, IsActuated(502, 301, 0) = true (magnitude 502 >> 0.5 threshold)
+		// so Released trigger never fires. With the fix, bDown=0, IsActuated(0)=false, fires correctly.
+		THEN(ReleasingKeyTriggersAction(Data, TestAction));
+	}
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FInputTriggerKeyboardBooleanReleasedTest, "Input.Triggers.Keyboard.BooleanReleased", BasicTriggerTestFlags)
+
+bool FInputTriggerKeyboardBooleanReleasedTest::RunTest(const FString& Parameters)
+{
+	// Regression test: verify that keyboard keys with Boolean + Released trigger still work
+	// correctly. The touch coordinate fix (IsTouch() guard) must not interfere with normal keys.
+
+	UWorld* World =
+	GIVEN(AnEmptyWorld());
+
+	UControllablePlayer& Data =
+	AND(AControllablePlayer(World));
+
+	AND(AnInputContextIsAppliedToAPlayer(Data, TestContext, 0));
+	AND(AnInputAction(Data, TestAction, EInputActionValueType::Boolean));
+	AND(AnActionIsMappedToAKey(Data, TestContext, TestAction, EKeys::SpaceBar));
+	AND(ATriggerIsAppliedToAnAction(Data, NewObject<UInputTriggerReleased>(), TestAction));
+
+	TRIGGER_SUBTEST("1 - Press space, should start Released trigger (Ongoing)")
+	{
+		WHEN(AKeyIsActuated(Data, EKeys::SpaceBar));
+		AND(InputIsTicked(Data));
+		THEN(PressingKeyTriggersStarted(Data, TestAction));
+	}
+
+	TRIGGER_SUBTEST("2 - Hold space, should remain Ongoing")
+	{
+		WHEN(InputIsTicked(Data));
+		THEN(HoldingKeyTriggersOngoing(Data, TestAction));
+	}
+
+	TRIGGER_SUBTEST("3 - Release space, Released trigger should fire")
+	{
+		WHEN(AKeyIsReleased(Data, EKeys::SpaceBar));
+		AND(InputIsTicked(Data));
+		THEN(ReleasingKeyTriggersAction(Data, TestAction));
+	}
+
+	return true;
+}
+
+// Regression tests for UE-226494: UInputTriggerRepeatedTap must remain in the Ongoing
+// state between taps instead of collapsing to None and firing a spurious Canceled.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FInputTriggerRepeatedTapTest, "Input.Triggers.RepeatedTap", BasicTriggerTestFlags)
+
+bool FInputTriggerRepeatedTapTest::RunTest(const FString& Parameters)
+{
+	const float FrameTime = 1.f / 60.f;
+	const int32 TapWindowFrames = 10;
+
+	TRIGGER_SUBTEST("bShouldAlwaysTick must be set so the pipeline keeps evaluating between taps")
+	{
+		UInputTriggerRepeatedTap* T = GIVEN(ATrigger<UInputTriggerRepeatedTap>());
+		THEN(TestTrue(TEXT("RepeatedTap must opt into always-tick"), T->bShouldAlwaysTick));
+	}
+
+	TRIGGER_SUBTEST("Double tap: state stays Ongoing between taps and fires Triggered on the second press")
+	{
+		UInputTriggerRepeatedTap* T = GIVEN(ATrigger<UInputTriggerRepeatedTap>());
+		T->TapReleaseTimeThreshold = FrameTime * TapWindowFrames;
+		T->NumberOfTapsWhichTriggerRepeat = 2;
+		// RepeatDelay default (0.5s) is larger than this test's wall-clock span, so the
+		// "within valid repeat time range" check stays true throughout.
+
+		// First press: Ongoing (held, HeldDuration < threshold).
+		WHEN(TriggerGetsValue(true, FrameTime));
+		THEN(TriggerStateIs(ETriggerState::Ongoing));
+
+		// Release within the tap window: bHasSingleTap fires, counter increments to 1,
+		// State is forced to Ongoing by the NumberOfTapsSinceLastTrigger > 0 clause.
+		WHEN(TriggerGetsValue(false, FrameTime));
+		THEN(TriggerStateIs(ETriggerState::Ongoing));
+
+		// Key still up: value=0. Without the always-tick fix, the pipeline skips
+		// evaluation here and the action-level state collapses to None (firing Canceled).
+		// At the trigger level the NumberOfTapsSinceLastTrigger > 0 guard keeps us Ongoing.
+		WHEN(TriggerGetsValue(false, FrameTime));
+		THEN(TriggerStateIs(ETriggerState::Ongoing));
+
+		// Second press within the repeat window: NumberOfTapsSinceLastTrigger hits the
+		// repeat threshold and state flips to Triggered.
+		WHEN(TriggerGetsValue(true, FrameTime));
+		AND(TriggerGetsValue(false, FrameTime));
+		THEN(TriggerStateIs(ETriggerState::Triggered));
+	}
+
+	return true;
+}
+
+// Integration regression for UE-226494: exercises the full UEnhancedPlayerInput pipeline,
+// which is where the bug actually manifests. Without bShouldAlwaysTick on RepeatedTap,
+// ProcessActionMappingEvent skips evaluation on idle frames, ActionsWithEventsThisTick
+// loses the action, the post-tick loop defaults TriggerState to None, and the action
+// fires Canceled between taps.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FInputIntegrationTriggerRepeatedTapTest, "Input.Integration.Triggers.RepeatedTap", BasicTriggerTestFlags)
+
+bool FInputIntegrationTriggerRepeatedTapTest::RunTest(const FString& Parameters)
+{
+	const float FrameTime = 1.f / 60.f;
+
+	UWorld* World =
+	GIVEN(AnEmptyWorld());
+
+	UControllablePlayer& Data =
+	AND(AControllablePlayer(World));
+
+	AND(AnInputContextIsAppliedToAPlayer(Data, TestContext, 0));
+	AND(AnInputAction(Data, TestAction, EInputActionValueType::Boolean));
+	AND(AnActionIsMappedToAKey(Data, TestContext, TestAction, TestKey));
+
+	UInputTriggerRepeatedTap* Trigger = Cast<UInputTriggerRepeatedTap>(
+		ATriggerIsAppliedToAnActionMapping(Data, NewObject<UInputTriggerRepeatedTap>(), TestContext, TestAction, TestKey));
+	TestNotNull(TEXT("RepeatedTap trigger applied"), Trigger);
+	Trigger->TapReleaseTimeThreshold = FrameTime * 10;
+	Trigger->NumberOfTapsWhichTriggerRepeat = 2;
+
+	TRIGGER_SUBTEST("First press fires Started, not Canceled, not Triggered")
+	{
+		WHEN(AKeyIsActuated(Data, TestKey));
+		AND(InputIsTicked(Data, FrameTime));
+		THEN(PressingKeyTriggersStarted(Data, TestAction));
+		ANDALSO(!PressingKeyTriggersCanceled(Data, TestAction));
+		ANDALSO(!PressingKeyTriggersAction(Data, TestAction));
+	}
+
+	TRIGGER_SUBTEST("Release keeps the action Ongoing (not Canceled)")
+	{
+		WHEN(AKeyIsReleased(Data, TestKey));
+		AND(InputIsTicked(Data, FrameTime));
+		THEN(ReleasingKeyTriggersOngoing(Data, TestAction));
+		ANDALSO(!ReleasingKeyTriggersCanceled(Data, TestAction));
+	}
+
+	TRIGGER_SUBTEST("Idle frames between taps keep Ongoing with no Canceled — UE-226494 regression")
+	{
+		for (int32 Frame = 0; Frame < 3; ++Frame)
+		{
+			WHEN(InputIsTicked(Data, FrameTime));
+			THEN(HoldingKeyTriggersOngoing(Data, TestAction));
+			ANDALSO(!HoldingKeyTriggersCanceled(Data, TestAction));
+			ANDALSO(!HoldingKeyTriggersAction(Data, TestAction));
+		}
+	}
+
+	TRIGGER_SUBTEST("Second press fires Triggered")
+	{
+		WHEN(AKeyIsActuated(Data, TestKey));
+		AND(InputIsTicked(Data, FrameTime));
+		AND(AKeyIsReleased(Data, TestKey));
+		AND(InputIsTicked(Data, FrameTime));
+		THEN(ReleasingKeyTriggersAction(Data, TestAction));
+	}
+
+	return true;
+}
+
 // TODO: Action level triggers (simple repeat of device level tests)
 // TODO: Variable frame delta tests
 // TODO: ActionEventData tests (timing, summed values, etc)

@@ -22,20 +22,40 @@ struct FDiffNode
 	FDiffMetadata			Meta;
 	const void*				A;
 	const void*				B;
+	int32					PrecedingSibling = INDEX_NONE; // Index of the previous sibling of the node in the tree chain.
 };
 
-struct FDiffPath : public TArray<FDiffNode, TInlineAllocator<16>> {};
+// Flat tree of nodes. Nodes are linked via the index to a previous sibling.
+// A tree can contain multiple diff paths.
+struct FDiffTree : public TArray<FDiffNode, TInlineAllocator<16>> {};
+
+enum EDiffGather { First, All };
 
 // Tracks diff path for diff tools unlike the const FBindContext& overloads for delta saving
 struct FDiffContext : FBindContext
 {
-	FDiffPath Out;
+	EDiffGather		GatherMode = EDiffGather::First;
+	FDiffTree		Diffs;
+	int32			LastSibling = INDEX_NONE;
+
+	PLAINPROPS_API int32 AddDiff(FDiffNode&& Node);
+	PLAINPROPS_API void Reset();
 };
+
+inline bool StopOnFirstDiff(const FDiffContext& Ctx)
+{
+	return (Ctx.GatherMode == EDiffGather::First);
+}
+
+inline bool StopOnFirstDiff(const FBindContext& Ctx)
+{
+	return true;
+}
 
 ////////////////////////////////////////////////////////////////////////////////
 // Tracking and non-tracking methods to diff member leaves/ranges/structs
 //
-// FDiffContext& overloads track inner FDiffPath, caller must add outermost FDiffNode
+// FDiffContext& overloads track inner FDiffTree, caller must add outermost FDiffNode
 
 [[nodiscard]] PLAINPROPS_API bool DiffStructs(const void* A, const void* B, FBindId Id, const FBindContext& Ctx);
 [[nodiscard]] PLAINPROPS_API bool DiffStructs(const void* A, const void* B, FBindId Id, FDiffContext& Ctx);
@@ -57,12 +77,24 @@ struct FReadDiffNode
 	FMemberType				Type;
 	FOptionalStructSchemaId	Struct;
 	FOptionalMemberId		Name;
-	uint64					RangeIdx = ~0u; 
+	uint64					RangeIdx = ~uint64(0); 
 };
 
 struct FReadDiffPath : public TArray<FReadDiffNode, TInlineAllocator<16>> {};
 
 bool PLAINPROPS_API DiffStruct(FStructView A, FStructView B, FReadDiffPath& Out);
 bool PLAINPROPS_API DiffSchemas(FSchemaBatchId A, FSchemaBatchId B);
+
+////////////////////////////////////////////////////////////////////////////////
+
+// Struct for converting diff results to a less efficient but easier to
+// process structure.
+// Nodes in the path are stored in forward order. Sibling links are invalidated.
+struct FDiffPath : public TArray<FDiffNode> 
+{
+	PLAINPROPS_API friend uint32 GetTypeHash(const FDiffPath& Path);
+};
+
+PLAINPROPS_API bool operator==(const FDiffPath& A, const FDiffPath& B);
 
 } // namespace PlainProps

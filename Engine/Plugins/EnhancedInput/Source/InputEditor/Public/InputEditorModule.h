@@ -40,16 +40,12 @@ public:
 	INPUTEDITOR_API static bool IsMappingNameInUse(const FName InName);
 		
 private:
-	void RegisterAssetTypeActions(IAssetTools& AssetTools, TSharedRef<IAssetTypeActions> Action);
-
 	void OnMainFrameCreationFinished(TSharedPtr<SWindow> InRootWindow, bool bIsRunningStartupDialog);
 	
 	/** Automatically upgrade the current project to use Enhanced Input if it is currently set to the legacy input classes. */
 	void AutoUpgradeDefaultInputClasses();
 
 	static EAssetTypeCategories::Type InputAssetsCategory;
-	
-	TArray<TSharedPtr<IAssetTypeActions>> CreatedAssetTypeActions;
 	
 	TSharedPtr<FSlateStyleSet> StyleSet;
 };

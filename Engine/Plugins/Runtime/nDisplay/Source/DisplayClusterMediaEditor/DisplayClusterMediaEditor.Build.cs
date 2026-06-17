@@ -9,10 +9,13 @@ public class DisplayClusterMediaEditor : ModuleRules
 	{
 		PrivateDependencyModuleNames.AddRange(
 			new string[] {
+				"AssetDefinition",
 				"Core",
 				"CoreUObject",
 				"DisplayClusterMedia",
 				"Engine",
+				"MediaIOCore",
+				"MediaIOEditor",
 				"SharedMemoryMedia",
 				"UnrealEd",
 			});

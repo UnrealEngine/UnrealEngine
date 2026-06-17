@@ -5,12 +5,12 @@
 =============================================================================*/
 
 #include "GlintShadingLUTs.h"
-#include "ScenePrivate.h"
 #include "SceneRendering.h"
 #include "Engine/Engine.h"
 #include "RenderUtils.h"
 #include "TextureResource.h"
 #include "Engine/Texture2DArray.h"
+#include "SceneViewState.h"
 
 #include "GlintShadingLUTsData.h"
 

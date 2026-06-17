@@ -21,5 +21,5 @@ public:
 	virtual float GetSectionHeight(const UE::Sequencer::FViewDensityInfo& ViewDensity) const override;
 
 private:
-	UMovieSceneNiagaraEmitterSection* EmitterSection;
+	TWeakObjectPtr<UMovieSceneNiagaraEmitterSection> EmitterSection;
 };

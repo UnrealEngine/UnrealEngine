@@ -37,8 +37,20 @@ FAutoConsoleVariableRef FGenericPlatformApplicationMisc::CVarAllowVirtualKeyboar
 	TEXT("AllowVirtualKeyboard"),
 	bAllowVirtualKeyboard,
 	TEXT("Allow the use of a virtual keyboard despite platform main screen being non-touch"),
-	ECVF_ReadOnly
+	ECVF_Default
 );
+
+TAutoConsoleVariable<bool> FGenericPlatformApplicationMisc::CVarEnableNativeGestureRecognition(
+	TEXT("Input.EnableNativeGestureRecognition"),
+	false,
+	TEXT("Use native platform gesture recognizers instead of the software gesture detection. Enabled via platform ini on supported platforms."),
+	ECVF_Default
+);
+
+bool FGenericPlatformApplicationMisc::AreNativeGesturesEnabled()
+{
+	return CVarEnableNativeGestureRecognition.GetValueOnAnyThread();
+}
 
 void FGenericPlatformApplicationMisc::PreInit()
 {
@@ -91,7 +103,7 @@ void FGenericPlatformApplicationMisc::RequestMinimize()
 
 bool FGenericPlatformApplicationMisc::IsThisApplicationForeground()
 {
-	UE_LOG(LogHAL, Fatal, TEXT("FGenericPlatformProcess::IsThisApplicationForeground not implemented on this platform"));
+	UE_LOGF(LogHAL, Fatal, "FGenericPlatformProcess::IsThisApplicationForeground not implemented on this platform");
 	return false;
 }
 

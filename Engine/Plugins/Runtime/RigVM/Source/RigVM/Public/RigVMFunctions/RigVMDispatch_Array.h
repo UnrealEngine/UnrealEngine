@@ -28,6 +28,7 @@ protected:
 	static inline FLazyName ArrayName = FLazyName(TEXT("Array"));
 	static inline FLazyName ValuesName = FLazyName(TEXT("Values"));
 	static inline FLazyName NumName = FLazyName(TEXT("Num"));
+	static inline FLazyName IsEmptyName = FLazyName(TEXT("IsEmpty"));
 	static inline FLazyName IndexName = FLazyName(TEXT("Index"));
 	static inline FLazyName ElementName = FLazyName(TEXT("Element"));
 	static inline FLazyName SuccessName = FLazyName(TEXT("Success"));
@@ -75,7 +76,7 @@ protected:
 	static RIGVM_API void Execute(FRigVMExtendedExecuteContext& InContext, FRigVMMemoryHandleArray Handles, FRigVMPredicateBranchArray Predicates);
 };
 
-USTRUCT(meta=(DisplayName = "Reset"))
+USTRUCT(meta=(DisplayName = "Reset", Pure))
 struct FRigVMDispatch_ArrayReset : public FRigVMDispatch_ArrayBaseMutable
 {
 	GENERATED_BODY()
@@ -125,7 +126,7 @@ protected:
 	static RIGVM_API void Execute(FRigVMExtendedExecuteContext& InContext, FRigVMMemoryHandleArray Handles, FRigVMPredicateBranchArray Predicates);
 };
 
-USTRUCT(meta=(DisplayName = "Set Num"))
+USTRUCT(meta=(DisplayName = "Set Num", Pure))
 struct FRigVMDispatch_ArraySetNum : public FRigVMDispatch_ArrayBaseMutable
 {
 	GENERATED_BODY()
@@ -150,7 +151,31 @@ protected:
 	static RIGVM_API void Execute(FRigVMExtendedExecuteContext& InContext, FRigVMMemoryHandleArray Handles, FRigVMPredicateBranchArray Predicates);
 };
 
-USTRUCT(meta=(DisplayName = "Init"))
+USTRUCT(meta=(DisplayName = "IsEmpty"))
+struct FRigVMDispatch_ArrayIsEmpty : public FRigVMDispatch_ArrayBase
+{
+	GENERATED_BODY()
+
+public:
+	FRigVMDispatch_ArrayIsEmpty()
+	{
+		FactoryScriptStruct = StaticStruct();
+	}
+
+	RIGVM_API virtual FName GetArgumentNameForOperandIndex(int32 InOperandIndex, int32 InTotalOperands, FRigVMRegistryHandle& InRegistry) const override;
+	RIGVM_API virtual const TArray<FRigVMTemplateArgumentInfo>& GetArgumentInfos(FRigVMRegistryHandle& InRegistry) const override;
+	RIGVM_API virtual FRigVMTemplateTypeMap OnNewArgumentType(const FName& InArgumentName, TRigVMTypeIndex InTypeIndex, FRigVMRegistryHandle& InRegistry) const override;
+#if WITH_EDITOR
+	RIGVM_API virtual FText GetNodeTooltip(const FRigVMTemplateTypeMap& InTypes) const override;
+	RIGVM_API virtual FText GetArgumentTooltip(const FName& InArgumentName, TRigVMTypeIndex InTypeIndex) const override;
+#endif
+
+protected:
+	virtual FRigVMFunctionPtr GetDispatchFunctionImpl(const FRigVMTemplateTypeMap& InTypes, const FRigVMRegistryHandle& InRegistry) const override { return &FRigVMDispatch_ArrayIsEmpty::Execute; }
+	static RIGVM_API void Execute(FRigVMExtendedExecuteContext& InContext, FRigVMMemoryHandleArray Handles, FRigVMPredicateBranchArray Predicates);
+};
+
+USTRUCT(meta=(DisplayName = "Init", Pure))
 struct FRigVMDispatch_ArrayInit : public FRigVMDispatch_ArrayBaseMutable
 {
 	GENERATED_BODY()
@@ -199,7 +224,7 @@ protected:
 	static RIGVM_API void Execute(FRigVMExtendedExecuteContext& InContext, FRigVMMemoryHandleArray Handles, FRigVMPredicateBranchArray Predicates);
 };
 
-USTRUCT(meta=(DisplayName = "Set At"))
+USTRUCT(meta=(DisplayName = "Set At", Pure))
 struct FRigVMDispatch_ArraySetAtIndex : public FRigVMDispatch_ArrayBaseMutable
 {
 	GENERATED_BODY()
@@ -224,7 +249,7 @@ protected:
 	static RIGVM_API void Execute(FRigVMExtendedExecuteContext& InContext, FRigVMMemoryHandleArray Handles, FRigVMPredicateBranchArray Predicates);
 };
 
-USTRUCT(meta=(DisplayName = "Add"))
+USTRUCT(meta=(DisplayName = "Add", Pure))
 struct FRigVMDispatch_ArrayAdd : public FRigVMDispatch_ArraySetAtIndex
 {
 	GENERATED_BODY()
@@ -248,7 +273,7 @@ protected:
 	static RIGVM_API void Execute(FRigVMExtendedExecuteContext& InContext, FRigVMMemoryHandleArray Handles, FRigVMPredicateBranchArray Predicates);
 };
 
-USTRUCT(meta=(DisplayName = "Insert"))
+USTRUCT(meta=(DisplayName = "Insert", Pure))
 struct FRigVMDispatch_ArrayInsert : public FRigVMDispatch_ArraySetAtIndex
 {
 	GENERATED_BODY()
@@ -270,7 +295,7 @@ protected:
 	static RIGVM_API void Execute(FRigVMExtendedExecuteContext& InContext, FRigVMMemoryHandleArray Handles, FRigVMPredicateBranchArray Predicates);
 };
 
-USTRUCT(meta=(DisplayName = "Remove"))
+USTRUCT(meta=(DisplayName = "Remove", Pure))
 struct FRigVMDispatch_ArrayRemove : public FRigVMDispatch_ArrayBaseMutable
 {
 	GENERATED_BODY()
@@ -295,7 +320,7 @@ protected:
 	static RIGVM_API void Execute(FRigVMExtendedExecuteContext& InContext, FRigVMMemoryHandleArray Handles, FRigVMPredicateBranchArray Predicates);
 };
 
-USTRUCT(meta=(DisplayName = "Reverse"))
+USTRUCT(meta=(DisplayName = "Reverse", Pure))
 struct FRigVMDispatch_ArrayReverse : public FRigVMDispatch_ArrayReset
 {
 	GENERATED_BODY()
@@ -343,7 +368,7 @@ protected:
 	static RIGVM_API void Execute(FRigVMExtendedExecuteContext& InContext, FRigVMMemoryHandleArray Handles, FRigVMPredicateBranchArray Predicates);
 };
 
-USTRUCT(meta=(DisplayName = "Append"))
+USTRUCT(meta=(DisplayName = "Append", Pure))
 struct FRigVMDispatch_ArrayAppend : public FRigVMDispatch_ArrayBaseMutable
 {
 	GENERATED_BODY()
@@ -393,7 +418,7 @@ protected:
 	static RIGVM_API void Execute(FRigVMExtendedExecuteContext& InContext, FRigVMMemoryHandleArray Handles, FRigVMPredicateBranchArray Predicates);
 };
 
-USTRUCT(meta=(DisplayName = "Union"))
+USTRUCT(meta=(DisplayName = "Union", Pure))
 struct FRigVMDispatch_ArrayUnion : public FRigVMDispatch_ArrayAppend
 {
 	GENERATED_BODY()
@@ -462,7 +487,7 @@ protected:
 	static RIGVM_API void Execute(FRigVMExtendedExecuteContext& InContext, FRigVMMemoryHandleArray Handles, FRigVMPredicateBranchArray Predicates);
 };
 
-USTRUCT(meta=(DisplayName = "For Each", Icon="EditorStyle|GraphEditor.Macro.ForEach_16x"))
+USTRUCT(meta=(DisplayName = "For Each", Icon="EditorStyle|GraphEditor.Macro.ForEach_16x", Pure))
 struct FRigVMDispatch_ArrayIterator : public FRigVMDispatch_ArrayBaseMutable
 {
 	GENERATED_BODY()
@@ -477,7 +502,9 @@ public:
 	RIGVM_API virtual FName GetArgumentNameForOperandIndex(int32 InOperandIndex, int32 InTotalOperands, FRigVMRegistryHandle& InRegistry) const override;
 	RIGVM_API virtual const TArray<FRigVMTemplateArgumentInfo>& GetArgumentInfos(FRigVMRegistryHandle& InRegistry) const override;
 	RIGVM_API virtual const TArray<FRigVMExecuteArgument>& GetExecuteArguments_Impl(const FRigVMDispatchContext& InContext) const override;
-	RIGVM_API virtual const TArray<FName>& GetControlFlowBlocks_Impl(const FRigVMDispatchContext& InContext) const override;
+#if WITH_EDITORONLY_DATA
+	RIGVM_API virtual const TArray<FName>& GetControlFlowBlocks_Impl(const FRigVMDispatchContext& InContext, const FRigVMTemplateTypeMap& InTypeMap) const override;
+#endif
 	RIGVM_API virtual const bool IsControlFlowBlockSliced(const FName& InBlockName) const override;
 	RIGVM_API virtual FRigVMTemplateTypeMap OnNewArgumentType(const FName& InArgumentName, TRigVMTypeIndex InTypeIndex, FRigVMRegistryHandle& InRegistry) const override;
 #if WITH_EDITOR

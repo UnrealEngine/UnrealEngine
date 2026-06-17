@@ -67,7 +67,7 @@ struct FFrameNumberInterface : public INumericTypeInterface<double>
 				|| Algo::Find(NumberFormattingRules.DigitCharacters, InChar) != 0;
 		};
 
-		static const FString ValidChars = TEXT("1234567890()-+=\\/.,*^%%hrmsf[]:; ");
+		static const FString ValidChars = "1234567890()-+=\\/.,*^%%hrmsf[]:; ";
 		return InChar != 0 && (ValidChars.GetCharArray().Contains(InChar) || IsValidLocalizedCharacter());
 	}
 
@@ -117,7 +117,7 @@ struct FFrameNumberInterface : public INumericTypeInterface<double>
 			return FString::Printf(TEXT("[%s%s]"), *AsNonDropTimecode.ToString(false), *SubframeSuffix);
 		}
 		default:
-			return FString(TEXT("Unsupported Format"));
+			return FString("Unsupported Format");
 		}
 	}
 
@@ -180,7 +180,7 @@ struct FFrameNumberInterface : public INumericTypeInterface<double>
 			{
 				FFrameTime ExistingTime = FFrameRate::TransformTime(FFrameTime::FromDecimal(InExistingValue), DestinationFrameRate, SourceFrameRate);
 
-				TValueOrError<double, FExpressionError> Result = Parser.Evaluate(*InString, (double)(ExistingTime.GetFrame().Value));
+				TValueOrError<double, FExpressionError> Result = Parser.Evaluate(*InString, ExistingTime.AsDecimal());
 				if (Result.IsValid())
 				{
 					FFrameTime ResultTime = FFrameRate::TransformTime(FFrameTime::FromDecimal(Result.GetValue()), SourceFrameRate, DestinationFrameRate);

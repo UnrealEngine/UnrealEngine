@@ -26,6 +26,7 @@
 #include "UObject/ObjectPtr.h"
 #include "UObject/Class.h"
 #include "UObject/UObjectIterator.h"
+#include "UObject/UObjectPartials.h"
 #include "UObject/UnrealType.h"
 #include "UObject/LinkerLoad.h"
 #include "UObject/GCObject.h"
@@ -57,6 +58,7 @@
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 #include "VerseVM/Inline/VVMAbstractVisitorInline.h"
 #include "VerseVM/Inline/VVMCellInline.h"
+#include "VerseVM/Inline/VVMValueInline.h"
 #include "VerseVM/VVMAbstractVisitor.h"
 #include "VerseVM/VVMCollectionCycleRequest.h"
 #include "VerseVM/VVMContext.h"
@@ -111,7 +113,7 @@ static bool GObjCurrentPurgeObjectIndexNeedsReset = true;
 
 /** Contains a list of objects that stayed marked as unreachable after the last reachability analysis */
 static TArray<UE::GC::FUnreachableObject> GUnreachableObjects;
-static int32 GUnrechableObjectIndex = 0;
+static int32 GUnreachableObjectIndex = 0;
 
 static UE::GC::Private::FStats GGCStats;
 
@@ -151,15 +153,10 @@ public:
 	}
 };
 
-bool IsGarbageCollectionLocked()
-{
-	return FGCCSyncObject::Get().IsAsyncLocked();
-}
-
 FGCCSyncObject::FGCCSyncObject()
 {
 	GCUnlockedEvent = FPlatformProcess::GetSynchEventFromPool(true);
-	UE::Private::SetIsGCLockedFunction(IsGarbageCollectionLocked);
+	UE::Private::SetIsGCLockedFunction([] { return FGCCSyncObject::Get().IsGCLocked(); });
 }
 FGCCSyncObject::~FGCCSyncObject()
 {
@@ -202,7 +199,7 @@ FGCScopeGuard::FGCScopeGuard()
 	if (FPlatformProperties::RequiresCookedData() && ElapsedTime > 0.001)
 	{
 		// Note this is expected to take roughly the time it takes to collect garbage and verify GC assumptions, so up to 300ms in development
-		UE_LOG(LogGarbage, Warning, TEXT("%f ms for acquiring ASYNC lock"), ElapsedTime * 1000);
+		UE_LOGF(LogGarbage, Warning, "%f ms for acquiring ASYNC lock", ElapsedTime * 1000);
 	}
 #endif
 }
@@ -223,6 +220,11 @@ FGCScopeTryGuard::~FGCScopeTryGuard()
 	{
 		FGCCSyncObject::Get().UnlockAsync();
 	}
+}
+
+bool IsGarbageCollectionLocked()
+{
+	return FGCCSyncObject::Get().IsAsyncLocked();
 }
 
 static int32 GIncrementalBeginDestroyEnabled = 1;
@@ -469,7 +471,7 @@ namespace UE::GC
 		for (const TPair<FName, uint64>& Pair : ClassToCountMap)
 		{
 			const float Percent = 100.f * Pair.Value / TotalCount;
-			const FString PercentString = (TotalCount > 0) ? FString::Printf(TEXT("%6.2f%%"), Percent) : FString(TEXT("  N/A  "));
+			const FString PercentString = (TotalCount > 0) ? FString::Printf(TEXT("%6.2f%%"), Percent) : FString("  N/A  ");
 			UE_LOG(LogGarbage, Log, TEXT("%5" UINT64_FMT "[% s] % s Class % s"), Pair.Value, *PercentString, LogText, *Pair.Key.ToString() ); 
 		}
 
@@ -541,11 +543,11 @@ namespace UE::GC
 		LogClassCountInfo(TEXT("references to clusters from"), ClassToClustersRefsMap, 20, 0);
 		LogClassCountInfo(TEXT("cycles for GC"), ClassToCyclesMap, 20, 0);
 
-		UE_LOG(LogGarbage, Log, TEXT("%d objects traversed"), NumObjectsTraversed);
-		UE_LOG(LogGarbage, Log, TEXT("%d clusters traversed"), NumClustersTraversed);
-		UE_LOG(LogGarbage, Log, TEXT("%d cluster to cluster refs followed"), NumClusterToClusterRefs);
-		UE_LOG(LogGarbage, Log, TEXT("%d cluster to object refs followed"), NumClusterToObjectRefs);
-		UE_LOG(LogGarbage, Log, TEXT("%d cluster to clustered mutable object refs followed"), NumClusterToLateClusterRefs);
+		UE_LOGF(LogGarbage, Log, "%d objects traversed", NumObjectsTraversed);
+		UE_LOGF(LogGarbage, Log, "%d clusters traversed", NumClustersTraversed);
+		UE_LOGF(LogGarbage, Log, "%d cluster to cluster refs followed", NumClusterToClusterRefs);
+		UE_LOGF(LogGarbage, Log, "%d cluster to object refs followed", NumClusterToObjectRefs);
+		UE_LOGF(LogGarbage, Log, "%d cluster to clustered mutable object refs followed", NumClusterToLateClusterRefs);
 
 		NumObjectsTraversed = 0;
 		NumClustersTraversed = 0;
@@ -608,16 +610,7 @@ namespace UE::GC
 	EGCOptions GetReferenceCollectorOptions(bool bPerformFullPurge);
 	EGatherOptions GetObjectGatherOptions();
 
-	/** EInternalObjectFlags value representing a reachable object */
-	EInternalObjectFlags GReachableObjectFlag = EInternalObjectFlags::ReachabilityFlag0;
-
-	/** EInternalObjectFlag value representing an unreachable object */
-	EInternalObjectFlags GUnreachableObjectFlag = EInternalObjectFlags::Unreachable;
-
-	/** EInternalObjectFlag value representing a maybe unreachable object */
-	EInternalObjectFlags GMaybeUnreachableObjectFlag = EInternalObjectFlags::ReachabilityFlag2;
-
-	bool GIsIncrementalReachabilityPending = false;
+	TSAN_ATOMIC(bool) GIsIncrementalReachabilityPending = false;
 } // namespace UE::GC
 
 namespace UE::GC::Private
@@ -647,6 +640,31 @@ namespace UE::GC::Private
 	void SetSkipDestroy(bool bSkip) 
 	{
 		GSkipDestroyGarbage.store(bSkip, std::memory_order_relaxed);
+	}
+
+	// When using constinit UObjects with merged modules, it becomes tricky to unload Native objects.
+	// We need to know during GC that objects are Native in order to not destroy them because they have a static lifetime.
+	// Native is part of EInternalObjectFlags_GarbageCollectionKeepFlags so we need a way to let GC know these objects are no longer relevant while keeping the flag.
+	void RemoveFromRootForUnload(TSet<const UObject*> ObjectsToRemove)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(RemoveFromRootForUnload);
+
+		GRootsMutex.Lock();
+
+		for (const UObject* Object : ObjectsToRemove)
+		{
+			const int32 Index = GUObjectArray.ObjectToIndex(Object);
+			if (GUObjectArray.IndexToObject(Index)->GetRefCount() > 0)
+			{
+				UE_LOGF(LogGarbage, Warning, "Cannot remove refcounted object %ls from roots!", *Object->GetName());
+			}
+			else
+			{
+				GRoots.Remove(Index);
+			}
+		}
+
+		GRootsMutex.Unlock();
 	}
 	
 	void ProcessDirtyRootNoLock(int32 Index)
@@ -701,7 +719,7 @@ namespace UE::GC::Private
 	}
 }
 
-static bool GatherUnreachableObjects(UE::GC::EGatherOptions Options, double TimeLimit = 0.0);
+AUTORTFM_DISABLE static bool GatherUnreachableObjects(UE::GC::EGatherOptions Options, double TimeLimit = 0.0);
 
 void FUObjectItem::MarkRootAsDirty()
 {
@@ -731,7 +749,7 @@ bool FUObjectItem::SetRootFlags(EInternalObjectFlags FlagsToSet)
 			}
 		}
 	}
-	if (bIChangedIt & GIsIncrementalReachabilityPending) //-V792
+	if (bIChangedIt & GIsIncrementalReachabilityPending)
 	{
 		// Setting any of the root flags on an object during incremental reachability requires a GC barrier
 		// to make sure an object with root flags does not get Garbage Collected
@@ -781,7 +799,7 @@ namespace UE::GC::Test
 } // namespace UE::GC::Test
 // END Hidden functions
 
-void OnDisregardForGCSetDisabled(int32 NumObjects)
+AUTORTFM_DISABLE void OnDisregardForGCSetDisabled(int32 NumObjects)
 {
 	using namespace UE::GC;
 	using namespace UE::GC::Private;
@@ -865,12 +883,12 @@ public:
 		// Global UObject Array needs to be locked only when freeing UObject indices
 		GUObjectArray.LockInternalArray();
 		{
-			// This loops replaces every entry in GUnreachableObjects which up untill this point has been an FUObjectItem 
+			// This loops replaces every entry in GUnreachableObjects which up until this point has been an FUObjectItem 
 			// with the actual UObject that the FUObjectItem represented.
 			// This is because in this loop we free UObject indices meaning that they are removed from GUObjectArray and 
 			// the associated FUObjectItem is reset and no longer pointing at UObject.
 			// This approach has the benefit that we don't need to lock GUObjectArray when calling UObject destructors and 
-			// we can reclaim GUObjectArray entires faster.
+			// we can reclaim GUObjectArray entries faster.
 			while (ObjCurrentFreeIndexObjectIndex < GUnreachableObjects.Num())
 			{
 				UE::GC::FUnreachableObject& UnreachableObject = GUnreachableObjects[ObjCurrentFreeIndexObjectIndex];
@@ -880,11 +898,30 @@ public:
 				UObject* Object = (UObject*)ObjectItem->GetObject();
 				check(Object->HasAllFlags(RF_FinishDestroyed | RF_BeginDestroyed));
 
+#if UE_WITH_CONSTINIT_UOBJECT
+				if (ObjectItem->HasAllFlags(EInternalObjectFlags::Native))
+				{
+					// Skip the destructor/delete of compiled-in constinit objects
+					UnreachableObject.Object = nullptr;
+				}
+				else
+#endif // UE_WITH_CONSTINIT_UOBJECT
+				{ 
+					// Replace the entry in GUnreachableObjects with the actual UObject so that we can iterate over the same array when 
+					// we call UObject destructors and free their memory in the loop below
+					UnreachableObject.Object = Object;
+				}
+
+				// We need to get OffsetToAllocation while we have a valid class pointer
+				// Since InternalIndex is not used after FreeUObjectIndex we can temporarily use it to store the offset to allocation
+				// This is a temporary solution until we can free up a RF_HasPartials flag. Then we will use the flag to decide if there are partials
+				// .. and in that case we look in the memory in front of the Object to get the offset (which we write after we have destroyed the partials)
+				int32 OffsetToAllocation = Object->GetClass()->GetPropertiesStartOffset();
+
 				GUObjectArray.FreeUObjectIndex(Object);
 
-				// Replace the entry in GUnreachableObjects with the actual UObject so that we can iterate over the same array when 
-				// we call UObject destructors and free their memory in the loop below
-				UnreachableObject.Object = Object;
+				// Temporary usage (also, OffsetToAllocation is negative which will crash if InternalIndex happens to be used by mistake after this which is good)
+				Object->InternalIndex = OffsetToAllocation;
 
 				++ProcessedObjectsCount;
 				++ObjCurrentFreeIndexObjectIndex;
@@ -904,15 +941,25 @@ public:
 
 		if (ObjCurrentFreeIndexObjectIndex == GUnreachableObjects.Num())
 		{
-			// At this point all entires in GUnreachableObjects point at UObject memory instead of FUObjectItems
+			// At this point all entries in GUnreachableObjects point at UObject memory instead of FUObjectItems
 			while (ObjCurrentPurgeObjectIndex < GUnreachableObjects.Num())
 			{
 				UE::GC::FUnreachableObject& UnreachableObject = GUnreachableObjects[ObjCurrentPurgeObjectIndex];
 				UObject* Object = UnreachableObject.Object;
 
-				Object->~UObject();
-				GUObjectAllocator.FreeUObject(Object);
-				UnreachableObject.Object = nullptr;
+#if UE_WITH_CONSTINIT_UOBJECT
+				if (Object)
+#endif // UE_WITH_CONSTINIT_UOBJECT
+				{
+					checkSlow(Object); // This is here to make static analysis happy. Object can never be null here
+
+					int32 OffsetToObject = -Object->InternalIndex; // OffsetToObject == -OffsetToAllocation
+					Object->InternalIndex = INDEX_NONE;
+
+					Object->~UObject();
+					GUObjectAllocator.FreeUObject(Object, OffsetToObject);
+					UnreachableObject.Object = nullptr;
+				}
 
 				++ProcessedObjectsCount;
 				++ObjectsDestroyedSinceLastMarkPhase;
@@ -950,7 +997,7 @@ public:
 	{
 		for (UE::GC::FUnreachableObject UnreachableObject : GUnreachableObjects)
 		{
-			UE_CLOG(UnreachableObject.Object, LogGarbage, Fatal, TEXT("Object 0x%016llx has not been destroyed during purge"), (int64)(PTRINT)UnreachableObject.Object);
+			UE_CLOGF(UnreachableObject.Object, LogGarbage, Fatal, "Object 0x%016llx has not been destroyed during purge", (int64)(PTRINT)UnreachableObject.Object);
 		}
 	}
 } GUObjectPurge;
@@ -960,7 +1007,7 @@ public:
 namespace UE::GC {
 
 /** Pool for reusing contexts between CollectReferences calls */
-class FContextPool
+class AUTORTFM_DISABLE FContextPool
 {
 	friend class FContextPoolScope;	
 	TArray<TUniquePtr<FWorkerContext>> Reusable;
@@ -970,7 +1017,7 @@ class FContextPool
 // Helps validate single-threaded access and check for leaks
 //
 // Bit of defensive coding during a large refactor, can be removed in the long run
-class FContextPoolScope
+class AUTORTFM_DISABLE FContextPoolScope
 {
 	UE_NONCOPYABLE(FContextPoolScope);
 
@@ -1042,18 +1089,18 @@ void FContextPoolScope::Cleanup()
 //////////////////////////////////////////////////////////////////////////
 
 template<EGCOptions Options, class ContainerType>
-static void MarkReferencedClustersAsReachable(int32 ClusterIndex, ContainerType& ObjectsToSerialize);
+AUTORTFM_DISABLE static void MarkReferencedClustersAsReachable(int32 ClusterIndex, ContainerType& ObjectsToSerialize);
 
 // Let MarkReferencedClustersAsReachable generically Add() to both TArray<UObject*> and FWorkBlockifier
 template<EGCOptions Options>
-struct TAddAdapter
+struct AUTORTFM_DISABLE TAddAdapter
 {
 	FWorkBlockifier& Queue;
 	FORCEINLINE void Add(UObject* Object) { Queue.Add<Options>(Object); }
 };
 
 template<EGCOptions Options>
-FORCEINLINE static void MarkReferencedClustersAsReachableThunk(int32 ClusterIndex, FWorkBlockifier& ObjectsToSerialize)
+AUTORTFM_DISABLE FORCEINLINE static void MarkReferencedClustersAsReachableThunk(int32 ClusterIndex, FWorkBlockifier& ObjectsToSerialize)
 {
 	TAddAdapter<Options> Adapter{ObjectsToSerialize};
 	MarkReferencedClustersAsReachable<Options>(ClusterIndex, Adapter);
@@ -1061,7 +1108,7 @@ FORCEINLINE static void MarkReferencedClustersAsReachableThunk(int32 ClusterInde
 
 /** Marks all objects that can't be directly in a cluster but are referenced by it as reachable */
 template<EGCOptions Options, class ContainerType>
-static bool MarkClusterMutableObjectsAsReachable(FUObjectCluster& Cluster, ContainerType& ObjectsToSerialize)
+AUTORTFM_DISABLE static bool MarkClusterMutableObjectsAsReachable(FUObjectCluster& Cluster, ContainerType& ObjectsToSerialize)
 {
 	using namespace UE::GC::Private;
 
@@ -1119,7 +1166,7 @@ static bool MarkClusterMutableObjectsAsReachable(FUObjectCluster& Cluster, Conta
 }
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
-static void MarkClusterMutableCellsAsReachable(FUObjectCluster& Cluster)
+AUTORTFM_DISABLE static void MarkClusterMutableCellsAsReachable(FUObjectCluster& Cluster)
 {
 	if (GIsFrankenGCCollecting && Cluster.MutableCells.Num() > 0)
 	{
@@ -1132,14 +1179,14 @@ static void MarkClusterMutableCellsAsReachable(FUObjectCluster& Cluster)
 	}
 }
 #else
-FORCEINLINE static void MarkClusterMutableCellsAsReachable(FUObjectCluster& Cluster)
+AUTORTFM_DISABLE FORCEINLINE static void MarkClusterMutableCellsAsReachable(FUObjectCluster& Cluster)
 {
 }
 #endif
 
 /** Marks all clusters referenced by another cluster as reachable */
 template<EGCOptions Options, class ContainerType>
-static FORCENOINLINE void MarkReferencedClustersAsReachable(int32 ClusterIndex, ContainerType& ObjectsToSerialize)
+AUTORTFM_DISABLE static FORCENOINLINE void MarkReferencedClustersAsReachable(int32 ClusterIndex, ContainerType& ObjectsToSerialize)
 {
 	using namespace UE::GC::Private;
 
@@ -1160,7 +1207,11 @@ static FORCENOINLINE void MarkReferencedClustersAsReachable(int32 ClusterIndex, 
 			FUObjectItem* ReferencedClusterRootObjectItem = GUObjectArray.IndexToObjectUnsafeForGC(ReferncedClusterIndex);
 			if (!ReferencedClusterRootObjectItem->HasAnyFlags(EInternalObjectFlags::Garbage))
 			{
-				FGCFlags::FastMarkAsReachableInterlocked_ForGC(ReferencedClusterRootObjectItem);
+				if (FGCFlags::MarkAsReachableInterlocked_ForGC(ReferencedClusterRootObjectItem))
+				{
+					// Mark everything in the referenced cluster along with its mutable objects as reachable
+					MarkReferencedClustersAsReachable<Options>(ReferencedClusterRootObjectItem->GetClusterIndex(), ObjectsToSerialize);
+				}
 			}
 			else
 			{
@@ -1204,6 +1255,12 @@ struct FResolvedMutableReference : FImmutableReference
 	UObject** Mutable;
 };
 
+struct FRemoteReference { UObject** Object; };
+struct FResolvedRemoteReference : FImmutableReference
+{
+	UObject** Mutable;
+};
+
 FORCEINLINE_DEBUGGABLE static bool ValidateReference(UObject* Object, FPermanentObjectPoolExtents PermanentPool, FReferenceToken Referencer, FMemberId MemberId)
 {
 	bool bOk = (!PermanentPool.Contains(Object)) & (!!Object) & IsObjectHandleResolved_ForGC(reinterpret_cast<FObjectHandle&>(Object)); //-V792
@@ -1217,7 +1274,7 @@ FORCEINLINE_DEBUGGABLE static bool ValidateReference(UObject* Object, FPermanent
 #endif
 			!Object->IsValidLowLevelFast())
 		{
-			UE_LOG(LogGarbage, Fatal, TEXT("Invalid object in GC: 0x%016llx, Referencer: %s, MemberId %s (%d)"),
+			UE_LOGF(LogGarbage, Fatal, "Invalid object in GC: 0x%016llx, Referencer: %ls, MemberId %ls (%d)",
 				(int64)(PTRINT)Object,
 				*Referencer.GetDescription(),
 				*Referencer.GetMemberName(MemberId), MemberId.AsPrintableIndex());
@@ -1228,7 +1285,7 @@ FORCEINLINE_DEBUGGABLE static bool ValidateReference(UObject* Object, FPermanent
 	return bOk;
 }
 
-struct FReferenceMetadata 
+struct AUTORTFM_DISABLE FReferenceMetadata
 {
 	FReferenceMetadata() {} // Uninitialized
 
@@ -1432,7 +1489,7 @@ protected:
 			uint32 Out = 0;
 			for (uint64 Word : Words)
 			{
-				Out += FPlatformMath::CountBits(Word);
+				Out += FPlatformMath::CountBits64(Word);
 			}
 			return Out;
 		}
@@ -1465,17 +1522,22 @@ protected:
 
 FORCEINLINE UObject*						GetObject(FImmutableReference In) { return In.Object; }
 FORCEINLINE UObject*						GetObject(FMutableReference In) { return *In.Object; }
+FORCEINLINE UObject*						GetObject(FRemoteReference In) { return *In.Object; }
 FORCEINLINE void							PrefetchObjectPointer(FImmutableReference) {}
 FORCEINLINE void							PrefetchObjectPointer(FMutableReference In) { FPlatformMisc::Prefetch(In.Object); }
+FORCEINLINE void							PrefetchObjectPointer(FRemoteReference In) { FPlatformMisc::Prefetch(In.Object); }
 FORCEINLINE FImmutableReference				ToImmutableReference(FMutableReference In) { return {*In.Object}; }
+FORCEINLINE FImmutableReference				ToImmutableReference(FRemoteReference In) { return { *In.Object }; }
 FORCEINLINE FImmutableReference				ToResolvedReference(FImmutableReference In) { return In; }
 FORCEINLINE FResolvedMutableReference		ToResolvedReference(FMutableReference In) { return { ToImmutableReference(In), In.Object }; }
+FORCEINLINE FResolvedRemoteReference		ToResolvedReference(FRemoteReference In) { return { ToImmutableReference(In), In.Object }; }
 template<class RefType> RefType				ToReference(FMutableReference In);
 template<> FORCEINLINE FImmutableReference	ToReference(FMutableReference In) { return ToImmutableReference(In); }
 template<> FORCEINLINE FMutableReference	ToReference(FMutableReference In) { return In; }
 template<class RefType> RefType				MakeReference(UObject*& Object);
 template<> FORCEINLINE FImmutableReference	MakeReference(UObject*& Object) { return {Object}; }
 template<> FORCEINLINE FMutableReference	MakeReference(UObject*& Object) { return {&Object}; }
+template<> FORCEINLINE FRemoteReference		MakeReference(UObject*& Object) { return { &Object }; }
 
 using FStridedReferenceArray = Private::FStridedReferenceArray;
 using FStridedReferenceView = Private::FStridedReferenceView;
@@ -1742,7 +1804,7 @@ private:
 
 		if (Num > PrefetchAhead)
 		{
-			FMemory::Memzero(Metadatas + ValidatedBatchSize, PrefetchAhead * sizeof(FReferenceMetadata));
+			FMemory::Memzero(Metadatas + Num, PrefetchAhead * sizeof(FReferenceMetadata));
 
 			for (uint32 Idx = 0; Idx < PrefetchAhead; ++Idx)
 			{
@@ -1782,6 +1844,29 @@ private:
 	FORCENOINLINE void DrainValidatedFull()			{ DrainValidated(ValidatedReferences.Max()); }
 };
 
+
+///////////////////////// TDummyReferenceBatcher ///////////////////////
+
+/**
+ * Dummy reference batcher used to avoid allocating memory for batchers that will not be used in the current build config.
+ * Note that the dummy batcher is only to satisfy the compiler and the template function definitions should not be needed because the linker should never require them.
+ */
+class FDummyReferenceBatcher
+{
+public:
+	FDummyReferenceBatcher(FWorkerContext& InContext)
+	{
+	}
+	template<class ArrayType>
+	void PushArray(ArrayType& Array);
+	template<class ViewType>
+	void PushReferenceView(ViewType View);
+	template<class UnvalidatedReferenceType>
+	void PushReference(UnvalidatedReferenceType UnvalidatedReference);
+	void FlushQueues()
+	{
+	}
+};
 
 ///////////////////////// FStructBatcher + helpers ///////////////////////
 
@@ -2898,12 +2983,12 @@ int32 GetNumSlowAROs()
 // Helps identify code locations that kill references
 FORCEINLINE_DEBUGGABLE void KillReference(UObject*& Object) { Object = nullptr; }
 
-#if UE_WITH_REMOTE_OBJECT_HANDLE
-FORCEINLINE_DEBUGGABLE void MakeRemoteReference(UObject*& Object) 
+FORCEINLINE_DEBUGGABLE void MakeRemoteHandleReference(UObject*& Object) 
 { 
-	Object = reinterpret_cast<UObject*>(FObjectHandle::ConvertToRemoteHandle(Object).PointerOrHandle);
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	Object = reinterpret_cast<UObject*>(FObjectHandle::ConvertToRemoteHandle(Object).Payload);
+#endif
 }
-#endif // UE_WITH_REMOTE_OBJECT_HANDLE
 
 template <EGCOptions Options>
 constexpr FORCEINLINE EKillable MayKill(EOrigin Origin, bool bAllowKill)
@@ -2976,20 +3061,19 @@ public:
 			FImmutableReference Reference = {Object};	
 			FReferenceMetadata Metadata(ObjectIndex);
 			bool bKillable = Killable == EKillable::Yes;
-			if (Metadata.Has(KillFlag) & bKillable) //-V792
+			if (FRemoteObjectId::RemoteObjectSupportCompiledIn && Metadata.Has(EInternalObjectFlags::Remote))
+			{
+				MakeRemoteHandleReference(Object);
+				return;
+			}
+			else if (Metadata.Has(KillFlag) & bKillable)
 			{
 				check(ReferencingObject || IsEliminatingGarbage());
 				checkSlow(Metadata.ObjectItem->GetOwnerIndex() <= 0);
 				KillReference(Object);
 				return;
 			}
-#if UE_WITH_REMOTE_OBJECT_HANDLE
-			else if (Metadata.Has(EInternalObjectFlags::Remote))
-			{
-				MakeRemoteReference(Object);
-				return;
-			}
-#endif
+
 			DetectGarbageReference(Context, Metadata);
 			HandleValidReference(Context, /*ReferencingObject, */Reference, Metadata);
 		}
@@ -2998,19 +3082,31 @@ public:
 	FORCEINLINE static void HandleBatchedReference(FWorkerContext& Context, FResolvedMutableReference Reference, FReferenceMetadata Metadata)
 	{
 		UE::GC::GDetailedStats.IncreaseObjectRefStats(GetObject(Reference));
-		if (Metadata.Has(KillFlag))
+		if (FRemoteObjectId::RemoteObjectSupportCompiledIn && Metadata.Has(EInternalObjectFlags::Remote))
+		{
+			MakeRemoteHandleReference(*Reference.Mutable);
+		}
+		else if (Metadata.Has(KillFlag))
 		{
 			checkSlow(Metadata.ObjectItem->GetOwnerIndex() <= 0);
 			KillReference(*Reference.Mutable);
 		}
-#if UE_WITH_REMOTE_OBJECT_HANDLE
-		else if (Metadata.Has(EInternalObjectFlags::Remote))
-		{
-			MakeRemoteReference(*Reference.Mutable);
-		}
-#endif
 		else
 		{
+			HandleValidReference(Context, Reference, Metadata);
+		}
+	}
+
+	FORCEINLINE static void HandleBatchedReference(FWorkerContext& Context, FResolvedRemoteReference Reference, FReferenceMetadata Metadata)
+	{
+		UE::GC::GDetailedStats.IncreaseObjectRefStats(GetObject(Reference));		
+		if (FRemoteObjectId::RemoteObjectSupportCompiledIn && Metadata.Has(EInternalObjectFlags::Remote))
+		{
+			MakeRemoteHandleReference(*Reference.Mutable);
+		}
+		else
+		{
+			DetectGarbageReference(Context, Metadata);
 			HandleValidReference(Context, Reference, Metadata);
 		}
 	}
@@ -3071,7 +3167,7 @@ public:
 
 /** Batches up references before dispatching them to the processor, unlike TDirectDispatcher */
 template <class ProcessorType>
-struct TBatchDispatcher
+struct AUTORTFM_DISABLE TBatchDispatcher
 {
 	static constexpr bool bBatching = true;
 	static constexpr bool bParallel = IsParallel(ProcessorType::Options);
@@ -3083,6 +3179,12 @@ struct TBatchDispatcher
 	FReferenceCollector& Collector;
 	TReferenceBatcher<FMutableReference, FResolvedMutableReference, ProcessorType> KillableBatcher;
 	TReferenceBatcher<FImmutableReference, FImmutableReference, ProcessorType> ImmutableBatcher;
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	TReferenceBatcher<FRemoteReference, FResolvedRemoteReference, ProcessorType> RemoteHandleBatcher;
+#else
+	FDummyReferenceBatcher RemoteHandleBatcher;
+#endif
+
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 	Verse::FMarkStack VerseGCMarkStack;
 #endif
@@ -3094,6 +3196,7 @@ struct TBatchDispatcher
 	, Collector(InCollector)
 	, KillableBatcher(InContext)
 	, ImmutableBatcher(InContext)
+	, RemoteHandleBatcher(InContext)
 	, StructBatcher(InContext)
 	{}
 
@@ -3182,6 +3285,7 @@ struct TBatchDispatcher
 	{
 		KillableBatcher.FlushQueues();
 		ImmutableBatcher.FlushQueues();
+		RemoteHandleBatcher.FlushQueues();
 	}
 
 	FORCENOINLINE bool FlushToStructBlocks()
@@ -3214,6 +3318,14 @@ struct TBatchDispatcher
 			FPlatformMisc::Prefetch(&Object);
 			KillableBatcher.PushReference(FMutableReference{&Object});
 		}
+		else if constexpr (FRemoteObjectId::RemoteObjectSupportCompiledIn)
+		{
+			// Sanity check so that we never compile this path with the dummy batcher
+			static_assert(!std::is_same_v<decltype(RemoteHandleBatcher), FDummyReferenceBatcher>);
+
+			FPlatformMisc::Prefetch(&Object);
+			RemoteHandleBatcher.PushReference(FRemoteReference{ &Object });
+		}
 		else
 		{
 			ImmutableBatcher.PushReference(FImmutableReference{Object});
@@ -3225,6 +3337,10 @@ struct TBatchDispatcher
 		if (Killable == EKillable::Yes)
 		{
 			KillableBatcher.PushReferenceView(References);
+		}
+		else if constexpr (FRemoteObjectId::RemoteObjectSupportCompiledIn)
+		{
+			RemoteHandleBatcher.PushReferenceView(References);
 		}
 		else
 		{
@@ -3239,6 +3355,10 @@ struct TBatchDispatcher
 		{
 			KillableBatcher.PushArray((ArrayType&&)Array);
 		}
+		else if constexpr (FRemoteObjectId::RemoteObjectSupportCompiledIn)
+		{
+			RemoteHandleBatcher.PushArray((ArrayType&&)Array);
+		}
 		else
 		{
 			ImmutableBatcher.PushArray((ArrayType&&)Array);
@@ -3247,11 +3367,11 @@ struct TBatchDispatcher
 
 	FORCEINLINE_DEBUGGABLE void QueueSet(const UObject* ReferencingObject, TSet<UObject*>& Objects, FMemberId MemberId, EKillable Killable)
 	{
-		if (Killable == EKillable::Yes)
+		if (FRemoteObjectId::RemoteObjectSupportCompiledIn || Killable == EKillable::Yes)
 		{
 			for (UObject*& Object : Objects)
 			{
-				QueueReference(ReferencingObject, Object, MemberId, EKillable::Yes);
+				QueueReference(ReferencingObject, Object, MemberId, Killable);
 			}
 		}
 		else
@@ -3306,7 +3426,7 @@ FORCEINLINE static FName GetReferencerName(const UObject* Referencer, FMemberId 
 		}
 		else
 		{
-			static const FName NAME_Unknown = FName(TEXT("Unknown"));
+			static const FName NAME_Unknown = FName("Unknown");
 			return NAME_Unknown;
 		}
 	}
@@ -3318,7 +3438,7 @@ FORCEINLINE static FName GetReferencerName(const UObject* Referencer, FMemberId 
 
 #if !UE_BUILD_SHIPPING && (WITH_VERSE_VM || defined(__INTELLISENSE__))
 template <EGCOptions Options>
-struct TVerseDebugReachabilityVisitor : public Verse::FAbstractVisitor
+struct AUTORTFM_DISABLE TVerseDebugReachabilityVisitor : public Verse::FAbstractVisitor
 {
 	UE_NONCOPYABLE(TVerseDebugReachabilityVisitor);
 
@@ -3394,7 +3514,7 @@ private:
 //////////////////////////////////////////////////////////////////////////
 
 template <EGCOptions Options>
-class TReachabilityCollectorBase : public FReferenceCollector
+class AUTORTFM_DISABLE TReachabilityCollectorBase : public FReferenceCollector
 {
 protected:
 	bool bAllowEliminatingReferences = true;
@@ -3422,7 +3542,7 @@ public:
 };
 
 template <EGCOptions Options>
-class TReachabilityCollector final : public TReachabilityCollectorBase<Options>
+class AUTORTFM_DISABLE TReachabilityCollector final : public TReachabilityCollectorBase<Options>
 {
 	using ProcessorType = TReachabilityProcessor<Options>;
 	using DispatcherType = TBatchDispatcher<ProcessorType>;
@@ -3487,7 +3607,7 @@ public:
 #endif
 
 template <EGCOptions InOptions>
-class TDebugReachabilityProcessor 
+class AUTORTFM_DISABLE TDebugReachabilityProcessor
 {
 public:
 	FORCEINLINE void BeginTimingObject(UObject* CurrentObject)
@@ -3534,7 +3654,12 @@ public:
 		if (ValidateReference(Object, PermanentPool, FReferenceToken(ReferencingObject), MemberId))
 		{
 			FReferenceMetadata Metadata(GUObjectArray.ObjectToIndex(Object));
-			if (bAllowReferenceElimination & Metadata.Has(TReachabilityProcessor<Options>::KillFlag)) //-V792
+			if (FRemoteObjectId::RemoteObjectSupportCompiledIn && Metadata.Has(EInternalObjectFlags::Remote))
+			{
+				MakeRemoteHandleReference(Object);
+				return;
+			}
+			else if (bAllowReferenceElimination & Metadata.Has(TReachabilityProcessor<Options>::KillFlag)) //-V792
 			{
 				if (MayKill<Options>(Origin, bAllowReferenceElimination) == EKillable::Yes)
 				{
@@ -3543,23 +3668,13 @@ public:
 					KillReference(Object);
 					return;
 				}
-				else if (!IsEliminatingGarbage(Options) && bTrackGarbage
-#if UE_WITH_REMOTE_OBJECT_HANDLE
-					&& !Metadata.Has(EInternalObjectFlags::Remote)
-#endif
-					)
+				else if (!IsEliminatingGarbage(Options) && bTrackGarbage)
 				{
 					check(Origin == EOrigin::Other);
 					HandleGarbageReference(Context, ReferencingObject, Object, MemberId);
 				}
 			}
-#if UE_WITH_REMOTE_OBJECT_HANDLE
-			if (Metadata.Has(EInternalObjectFlags::Remote))
-			{
-				MakeRemoteReference(Object);
-				return;
-			}
-#endif			
+
 			bool bReachedFirst = TReachabilityProcessor<Options>::HandleValidReference(Context, FImmutableReference{Object}, Metadata);
 
 			if (bReachedFirst && bTrackHistory)
@@ -3625,7 +3740,7 @@ private:
 		GetContextHistoryReferences(Context, FReferenceToken(Referencer), 0).Add(Ref);
 	}
 
-	FORCENOINLINE static void HandleHistoryReference(FWorkerContext& Context, const UObject* ReferencingObject, Verse::VCell* Cell, FMemberId MemberId)
+	FORCENOINLINE static void HandleHistoryReference(FWorkerContext& Context, const UObject* ReferencingObject, ::Verse::VCell* Cell, FMemberId MemberId)
 	{
 		const UObject* Referencer = ReferencingObject ? ReferencingObject : Context.GetReferencingObject();
 		FGCDirectReference Ref(Cell, GetReferencerName(Referencer, MemberId));
@@ -3634,7 +3749,7 @@ private:
 };
 
 template <EGCOptions Options>
-class TDebugReachabilityCollector final : public TReachabilityCollectorBase<Options>
+class AUTORTFM_DISABLE TDebugReachabilityCollector final : public TReachabilityCollectorBase<Options>
 {
 	using Super = TReachabilityCollectorBase<Options>;
 	using Super::bAllowEliminatingReferences;
@@ -3651,7 +3766,7 @@ public:
 #if ENABLE_GC_OBJECT_CHECKS
 		if (Object && !Object->IsValidLowLevelFast())
 		{
-			UE_LOG(LogGarbage, Fatal, TEXT("Invalid object in GC: 0x%016llx, ReferencingObject: %s, ReferencingProperty: %s"), 
+			UE_LOGF(LogGarbage, Fatal, "Invalid object in GC: 0x%016llx, ReferencingObject: %ls, ReferencingProperty: %ls", 
 				(int64)(PTRINT)Object, 
 				ReferencingObject ? *ReferencingObject->GetFullName() : TEXT("NULL"),
 				ReferencingProperty ? *ReferencingProperty->GetFullName() : TEXT("NULL"));
@@ -3754,7 +3869,7 @@ FORCEINLINE static void CheckReference(UObject*& Object, const UObject* Referenc
 #if ENABLE_GC_OBJECT_CHECKS
 	if (Object && !Object->IsValidLowLevelFast())
 	{
-		UE_LOG(LogGarbage, Fatal, TEXT("Invalid object in GC: 0x%016llx, ReferencingObject: %s, ReferencingProperty: %s"),
+		UE_LOGF(LogGarbage, Fatal, "Invalid object in GC: 0x%016llx, ReferencingObject: %ls, ReferencingProperty: %ls",
 			(int64)(PTRINT)Object,
 			ReferencingObject ? *ReferencingObject->GetFullName() : TEXT("NULL"),
 			ReferencingProperty ? *ReferencingProperty->GetFullName() : TEXT("NULL"));
@@ -3838,7 +3953,7 @@ void TFastReferenceCollector<ProcessorType, CollectorType>::ProcessStructs(Dispa
 				typename DispatcherType::SchemaStackScopeType SchemaStack(Dispatcher.Context, AoS.Schema);
 				do
 				{
-					Private::VisitMembers(Dispatcher, AoS.Schema, StructIt); 
+					Private::VisitMembers(Dispatcher, AoS.Schema, StructIt, 0); 
 					StructIt += AoS.Stride;
 				}
 				while (StructIt != StructEnd);
@@ -3853,7 +3968,7 @@ void TFastReferenceCollector<ProcessorType, CollectorType>::ProcessStructs(Dispa
 
 //////////////////////////////////////////////////////////////////////////
 
-void ShutdownGarbageCollection()
+AUTORTFM_DISABLE void ShutdownGarbageCollection()
 {
 	UE::GC::FContextPoolScope().Cleanup();
 #if ENABLE_GC_HISTORY
@@ -3934,20 +4049,20 @@ static bool bInFrankenGCStartStop = false; // This just tracks if we are in a St
 static bool bFrankenGCEnabled = false;
 static Verse::FCollectionCycleRequest VerseCycleRequest;
 
-static FORCEINLINE Verse::FIOContext RelinquishVerseHeapAccess(Verse::FRunningContext RunningContext)
+AUTORTFM_DISABLE static FORCEINLINE Verse::FIOContext RelinquishVerseHeapAccess(Verse::FRunningContext RunningContext)
 {
 	Verse::FIOContext Context = RunningContext.RelinquishAccessForManualStackScanning();
 	Context.SetIsInManuallyEmptyStack(true);
 	return Context;
 }
 
-static FORCEINLINE Verse::FRunningContext AcquireVerseHeapAccess(Verse::FIOContext Context)
+AUTORTFM_DISABLE static FORCEINLINE Verse::FRunningContext AcquireVerseHeapAccess(Verse::FIOContext Context)
 {
 	Context.SetIsInManuallyEmptyStack(false);
 	return Context.AcquireAccessForManualStackScanning();
 }
 
-static bool UpdateFrankenGCMode()
+AUTORTFM_DISABLE static bool UpdateFrankenGCMode()
 {
 	bool bNewState = GEnableFrankenGC;
 	if (bFrankenGCEnabled != bNewState)
@@ -3970,6 +4085,11 @@ static bool UpdateFrankenGCMode()
 	return bFrankenGCEnabled;
 }
 
+bool IsFrankenGCEnabled()
+{
+	return GEnableFrankenGC;
+}
+
 void EnableFrankenGCMode(bool bEnable)
 {
 	GEnableFrankenGC = bEnable;
@@ -3982,7 +4102,7 @@ bool ShouldFrankenGCRun()
 }
 
 // Called at the start of a full mark cycle, which may span multiple ticks.
-static FORCEINLINE void StartVerseGC()
+AUTORTFM_DISABLE static FORCEINLINE void StartVerseGC()
 {
 	ensure(!bInFrankenGCStartStop && !GIsFrankenGCCollecting);
 	bInFrankenGCStartStop = true;
@@ -3996,7 +4116,7 @@ static FORCEINLINE void StartVerseGC()
 }
 
 // Called at the end of a full mark cycle, which may span multiple ticks.
-static FORCEINLINE void StopVerseGC()
+AUTORTFM_DISABLE static FORCEINLINE void StopVerseGC()
 {
 	ensure(bInFrankenGCStartStop);
 	bInFrankenGCStartStop = false;
@@ -4010,11 +4130,11 @@ static FORCEINLINE void StopVerseGC()
 	}
 }
 #else
-static FORCEINLINE void StartVerseGC()
+AUTORTFM_DISABLE static FORCEINLINE void StartVerseGC()
 {
 }
 
-static FORCEINLINE void StopVerseGC()
+AUTORTFM_DISABLE static FORCEINLINE void StopVerseGC()
 {
 }
 #endif
@@ -4025,7 +4145,7 @@ static FORCEINLINE void StopVerseGC()
 namespace UE::GC
 {
 
-class FRealtimeGC : public FGarbageCollectionTracer
+class AUTORTFM_DISABLE FRealtimeGC : public FGarbageCollectionTracer
 {
 	typedef void(FRealtimeGC::*ReachabilityAnalysisFn)(FWorkerContext&);
 
@@ -4095,7 +4215,7 @@ class FRealtimeGC : public FGarbageCollectionTracer
 	}
 
 	template <EGCOptions Options>
-	void PerformReachabilityAnalysisOnObjectsInternal(FWorkerContext& Context)
+	AUTORTFM_DISABLE void PerformReachabilityAnalysisOnObjectsInternal(FWorkerContext& Context)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(PerformReachabilityAnalysisOnObjectsInternal);
 
@@ -4289,7 +4409,7 @@ public:
 					checkSlow(Object->IsValidLowLevel());					
 #if DO_GUARD_SLOW
 					// We cannot mark Root objects as Garbage.
-					checkCode(if (RootItem->HasAllFlags(EInternalObjectFlags::Garbage | EInternalObjectFlags::RootSet)) { UE_LOG(LogGarbage, Fatal, TEXT("Object %s is part of root set though has been marked as Garbage!"), *Object->GetFullName()); });
+					checkCode(if (RootItem->HasAllFlags(EInternalObjectFlags::Garbage | EInternalObjectFlags::RootSet)) { UE_LOGF(LogGarbage, Fatal, "Object %ls is part of root set though has been marked as Garbage!", *Object->GetFullName()); });
 #endif
 
 					FGCFlags::FastMarkAsReachableInterlocked_ForGC(RootItem);
@@ -4408,7 +4528,7 @@ private:
 #if !UE_BUILD_SHIPPING && ENABLE_GC_HISTORY
 		if (FGCHistory::Get().IsActive())
 		{
-			static const FName NAME_Barrier = FName(TEXT("Barrier"));
+			static const FName NAME_Barrier = FName("Barrier");
 
 			TArray<FGCDirectReference>& DirectReferences = GetContextHistoryReferences(Context, FReferenceToken(FGCHistory::Get().GetBarrierObject()), InitialObjects.Num());
 			for (UObject* BarrierObject : InitialObjects)
@@ -4445,7 +4565,7 @@ private:
 			{
 				GGCStats.MarkObjectsAsUnreachableTime = ElapsedTime;
 			}
-			UE_LOG(LogGarbage, Verbose, TEXT("%f ms for MarkObjectsAsUnreachable Phase (%d Objects To Serialize)"), ElapsedTime * 1000, InitialObjects.Num());
+			UE_LOGF(LogGarbage, Verbose, "%f ms for MarkObjectsAsUnreachable Phase (%d Objects To Serialize)", ElapsedTime * 1000, InitialObjects.Num());
 		}
 	}
 
@@ -4457,6 +4577,7 @@ private:
 		if (!GReachabilityState.IsSuspended())
 		{
 			Context = Pool.AllocateFromPool();
+			Context->InitialNativeReferences = GetInitialReferences(Options);
 		}
 		else
 		{
@@ -4468,28 +4589,14 @@ private:
 #endif
 		}
 
-#if WITH_VERSE_VM || defined(__INTELLISENSE__)
-		// Process native structs first as this may modify GReachableObjects used below
-		if (!Private::GReachableNativeStructs.IsEmpty())
-		{
-			V_DIE_UNLESS(GIsFrankenGCCollecting);
-			Private::GReachableNativeStructs.PopAllAndEmpty(InitialNativeStructs);
-		}
-#endif
-
 		if (!Private::GReachableObjects.IsEmpty())
 		{
 			// Add objects marked with the GC barrier to the initial set of objects for the next iteration of incremental reachability
 			Private::GReachableObjects.PopAllAndEmpty(InitialObjects);
 			GGCStats.NumBarrierObjects += InitialObjects.Num();
-			UE_LOG(LogGarbage, Verbose, TEXT("Adding %d object(s) marker by GC barrier to the list of objects to process"), InitialObjects.Num());
+			UE_LOGF(LogGarbage, Verbose, "Adding %d object(s) marker by GC barrier to the list of objects to process", InitialObjects.Num());
 			ConditionallyAddBarrierReferencesToHistory(*Context);
 		}
-		else if (GReachabilityState.GetNumIterations() == 0 || (Stats.bFoundGarbageRef && !GReachabilityState.IsSuspended()))
-		{
-			Context->InitialNativeReferences = GetInitialReferences(Options);
-		}
-
 		if (!Private::GReachableClusters.IsEmpty())
 		{
 			// Process cluster roots that were marked as reachable by the GC barrier
@@ -4501,6 +4608,14 @@ private:
 				MarkReferencedClustersAsReachable<EGCOptions::None>(ObjectItem->GetClusterIndex(), InitialObjects);
 			}
 		}
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+		if (!Private::GReachableNativeStructs.IsEmpty())
+		{
+			// Add VNativeStructs marked by the Verse GC or the GC barrier
+			V_DIE_UNLESS(GIsFrankenGCCollecting);
+			Private::GReachableNativeStructs.PopAllAndEmpty(InitialNativeStructs);
+		}
+#endif
 
 		Context->SetInitialObjectsUnpadded(InitialObjects);
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
@@ -4548,8 +4663,9 @@ public:
 				if (GReachabilityState.IsSuspended())
 				{
 					// We may have suspended either via incremental timeout, or because verse GC is still marking.
-					// If we are not incremental, keep going while verse GC adds to GReachableObjects.
-					if (EnumHasAnyFlags(Options, EGCOptions::IncrementalReachability))
+					// If we are not incremental at all, keep going while verse GC adds to GReachableObjects.
+					// If we are incremental without a time limit, the goal is still to reach all objects, so never stop early.
+					if (EnumHasAnyFlags(Options, EGCOptions::IncrementalReachability) && GReachabilityState.IsTimeLimitExceeded())
 					{
 						break;
 					}
@@ -4573,7 +4689,7 @@ public:
 			{
 				GGCStats.ReferenceCollectionTime += ElapsedTime;
 			}
-			UE_LOG(LogGarbage, Verbose, TEXT("%f ms for Reachability Analysis"), ElapsedTime * 1000);
+			UE_LOGF(LogGarbage, Verbose, "%f ms for Reachability Analysis", ElapsedTime * 1000);
 		}
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -4629,7 +4745,7 @@ void AcquireGCLock()
 	const double ElapsedTime = FPlatformTime::Seconds() - StartTime;
 	if (FPlatformProperties::RequiresCookedData() && ElapsedTime > 0.001)
 	{
-		UE_LOG(LogGarbage, Warning, TEXT("%f ms for acquiring GC lock"), ElapsedTime * 1000);
+		UE_LOGF(LogGarbage, Warning, "%f ms for acquiring GC lock", ElapsedTime * 1000);
 	}
 }
 
@@ -4665,6 +4781,15 @@ void IncrementalPurgeGarbage(bool bUseTimeLimit, double TimeLimit)
 	{
 		return;
 	}
+
+	if (AutoRTFM::IsTransactional())
+	{
+		// Memory cannot be freed within a transaction as this would prevent us from rolling back to the initial state.
+		UE_LOGF(LogGarbage, Log, "IncrementalPurgeGarbage: skipping garbage collection because an AutoRTFM transaction is active.");
+		return;
+	}
+
+	AutoRTFM::UnreachableIfTransactional();
 
 	SCOPED_NAMED_EVENT(IncrementalPurgeGarbage, FColor::Red);
 	DECLARE_SCOPE_CYCLE_COUNTER(TEXT("IncrementalPurgeGarbage"), STAT_IncrementalPurgeGarbage, STATGROUP_GC);
@@ -4710,7 +4835,7 @@ void IncrementalPurgeGarbage(bool bUseTimeLimit, double TimeLimit)
 		{
 			bTimeLimitReached = UnhashUnreachableObjects(bUseTimeLimit, TimeLimit);
 
-			if (GUnrechableObjectIndex >= GUnreachableObjects.Num())
+			if (GUnreachableObjectIndex >= GUnreachableObjects.Num())
 			{
 				FScopedCBDProfile::DumpProfile();
 			}
@@ -4753,8 +4878,14 @@ void IncrementalPurgeGarbage(bool bUseTimeLimit, double TimeLimit)
 }
 
 static bool GWarningTimeOutHasBeenDisplayedGC = false;
+#if !USING_ADDRESS_SANITISER
 static bool GEnableTimeoutOnPendingDestroyedObjectGC = true;
-#if UE_BUILD_SHIPPING || USING_ADDRESS_SANITISER
+#else
+// ASAN builds can be extremely slow on some platforms. During world trimming, GC may wait too long while the render thread 
+// is still flushing commands, which can trigger a timeout crash even though it’s a false positive.
+static bool GEnableTimeoutOnPendingDestroyedObjectGC = false;
+#endif
+#if UE_BUILD_SHIPPING
 static FAutoConsoleVariableRef CVarGCEnableTimeoutOnPendingDestroyedObjectInShipping(
 	TEXT("gc.EnableTimeoutOnPendingDestroyedObjectInShipping"),
 	GEnableTimeoutOnPendingDestroyedObjectGC,
@@ -4802,7 +4933,7 @@ bool IncrementalDestroyGarbage(bool bUseTimeLimit, double TimeLimit)
 
 	if( !GObjFinishDestroyHasBeenRoutedToAllObjects && !bTimeLimitReached )
 	{
-		check(GUnrechableObjectIndex >= GUnreachableObjects.Num());
+		check(GUnreachableObjectIndex >= GUnreachableObjects.Num());
 
 		// Try to dispatch all FinishDestroy messages to unreachable objects.  We'll iterate over every
 		// single object and destroy any that are ready to be destroyed.  The objects that aren't yet
@@ -4830,7 +4961,10 @@ bool IncrementalDestroyGarbage(bool bUseTimeLimit, double TimeLimit)
 				{
 					UObject* Object = static_cast<UObject*>(ObjectItem->GetObject());
 					// Object should always have had BeginDestroy called on it and never already be destroyed
-					check( Object->HasAnyFlags( RF_BeginDestroyed ) && !Object->HasAnyFlags( RF_FinishDestroyed ) );
+					checkf( Object->HasAnyFlags( RF_BeginDestroyed ) && !Object->HasAnyFlags( RF_FinishDestroyed ), TEXT("Invalid UObject destroy flags: 0x%08X%hs%hs"),
+						Object->GetFlags(),
+						Object->HasAnyFlags( RF_BeginDestroyed ) ? "" : ", RF_BeginDestroyed is not set",
+						Object->HasAnyFlags( RF_FinishDestroyed ) ? ", RF_FinishDestroyed is already set" : "");
 
 					// Only proceed with destroying the object if the asynchronous cleanup started by BeginDestroy has finished.
 					if(Object->IsReadyForFinishDestroy())
@@ -4884,7 +5018,7 @@ bool IncrementalDestroyGarbage(bool bUseTimeLimit, double TimeLimit)
 				// If we loop, iterations are slow enough to hit this on every iteration.
 				if (GAllowSkipDestroyGarbage && GSkipDestroyGarbage.load(std::memory_order_relaxed)) 
 				{
-					UE_LOG(LogGarbage, Warning, TEXT("Not destroying garbage because GAllowSkipDestroyGarbage==1 && GSkipDestroyGarbage==1 (outer loop)"));
+					UE_LOGF(LogGarbage, Warning, "Not destroying garbage because GAllowSkipDestroyGarbage==1 && GSkipDestroyGarbage==1 (outer loop)");
 					break;
 				}
 
@@ -4896,7 +5030,7 @@ bool IncrementalDestroyGarbage(bool bUseTimeLimit, double TimeLimit)
 					// Reaction time to the flag would be still fine.
 					if (GAllowSkipDestroyGarbage && ((AmortizeSkipDestroyGarbage++ % 100) == 0) && GSkipDestroyGarbage.load(std::memory_order_relaxed)) 
 					{
-						UE_LOG(LogGarbage, Warning, TEXT("Not destroying garbage because GAllowSkipDestroyGarbage==1 && GSkipDestroyGarbage==1 (per obj loop)"));
+						UE_LOGF(LogGarbage, Warning, "Not destroying garbage because GAllowSkipDestroyGarbage==1 && GSkipDestroyGarbage==1 (per obj loop)");
 						break;
 					}
 
@@ -4907,7 +5041,10 @@ bool IncrementalDestroyGarbage(bool bUseTimeLimit, double TimeLimit)
 					check( Object != nullptr && Object->IsUnreachable() );
 
 					// Object should always have had BeginDestroy called on it and never already be destroyed
-					check( Object->HasAnyFlags( RF_BeginDestroyed ) && !Object->HasAnyFlags( RF_FinishDestroyed ) );
+					checkf( Object->HasAnyFlags( RF_BeginDestroyed ) && !Object->HasAnyFlags( RF_FinishDestroyed ), TEXT("Invalid UObject destroy flags: 0x%08X%hs%hs"),
+						Object->GetFlags(),
+						Object->HasAnyFlags( RF_BeginDestroyed ) ? "" : ", RF_BeginDestroyed is not set",
+						Object->HasAnyFlags( RF_FinishDestroyed ) ? ", RF_FinishDestroyed is already set" : "");
 
 					// Only proceed with destroying the object if the asynchronous cleanup started by BeginDestroy has finished.
 					if( Object->IsReadyForFinishDestroy() )
@@ -4972,7 +5109,7 @@ bool IncrementalDestroyGarbage(bool bUseTimeLimit, double TimeLimit)
 							LastTimeoutWarningTime = FPlatformTime::Seconds();
 							if (GEnableTimeoutOnPendingDestroyedObjectGC)
 							{
-								UE_LOG(LogGarbage, Warning, TEXT("Spent more than %.2fs on routing FinishDestroy to objects (objects in queue: %d)"), MaxTimeForFinishDestroy, GGCObjectsPendingDestructionCount);
+								UE_LOGF(LogGarbage, Warning, "Spent more than %.2fs on routing FinishDestroy to objects (objects in queue: %d)", MaxTimeForFinishDestroy, GGCObjectsPendingDestructionCount);
 								UObject* LastObjectNotReadyForFinishDestroy = nullptr;
 
 								int32 NonReadyObjectIndex = 0;
@@ -4987,7 +5124,7 @@ bool IncrementalDestroyGarbage(bool bUseTimeLimit, double TimeLimit)
 											LastObjectNotReadyForFinishDestroy = Obj;
 											break;
 										}
-										UE_LOG(LogGarbage, Warning, TEXT("  [%d]: %s"), ObjectIndex, *GetFullNameSafe(Obj));
+										UE_LOGF(LogGarbage, Warning, "  [%d]: %ls", ObjectIndex, *GetFullNameSafe(Obj));
 										++NonReadyObjectIndex;
 									}
 								}
@@ -4998,14 +5135,14 @@ bool IncrementalDestroyGarbage(bool bUseTimeLimit, double TimeLimit)
 								{
 									// We log warning and die inside of an object member call, so this could give us a greater chance of getting
 									// useful memory inside of the platform minidump.
-									UE_LOG(LogGarbage, Warning, TEXT("Spent too much time waiting for FinishDestroy for %d object(s) (last object: %s), check log for details"),
+									UE_LOGF(LogGarbage, Warning, "Spent too much time waiting for FinishDestroy for %d object(s) (last object: %ls), check log for details",
 										GGCObjectsPendingDestructionCount,
 										*GetFullNameSafe(LastObjectNotReadyForFinishDestroy));
 									if (LastObjectNotReadyForFinishDestroy)
 									{
 										if (GAllowSkipDestroyGarbage && GSkipDestroyGarbage.load(std::memory_order_relaxed))
 										{
-											UE_LOG(LogGarbage, Warning, TEXT("Not crashing because GAllowSkipDestroyGarbage==1 and GSkipDestroyGarbage==1"));
+											UE_LOGF(LogGarbage, Warning, "Not crashing because GAllowSkipDestroyGarbage==1 and GSkipDestroyGarbage==1");
 											break;
 										}
 										LastObjectNotReadyForFinishDestroy->AbortInsideMemberFunction();
@@ -5014,7 +5151,7 @@ bool IncrementalDestroyGarbage(bool bUseTimeLimit, double TimeLimit)
 							}
 							else if (!GWarningTimeOutHasBeenDisplayedGC)
 							{
-								UE_LOG(LogGarbage, Warning, TEXT("Spent more than %.2fs on routing FinishDestroy to objects (objects in queue: %d) - Skipping FATAL - GC Time out is disabled"), MaxTimeForFinishDestroy, GGCObjectsPendingDestructionCount);
+								UE_LOGF(LogGarbage, Warning, "Spent more than %.2fs on routing FinishDestroy to objects (objects in queue: %d) - Skipping FATAL - GC Time out is disabled", MaxTimeForFinishDestroy, GGCObjectsPendingDestructionCount);
 								GWarningTimeOutHasBeenDisplayedGC = true;
 							}
 						}
@@ -5032,7 +5169,7 @@ bool IncrementalDestroyGarbage(bool bUseTimeLimit, double TimeLimit)
 				if (bFinishDestroyTimeExtended)
 				{
 					FString Msg = FString::Printf(TEXT("Additional time was required to finish routing FinishDestroy, spent %.2fs on routing FinishDestroy to %d objects. 1st obj not ready: '%s'."), (FPlatformTime::Seconds() - GCStartTime), StartObjectsPendingDestructionCount, *FirstObjectNotReadyWhenTimeExtended);
-					UE_LOG(LogGarbage, Warning, TEXT("%s"), *Msg );
+					UE_LOGF(LogGarbage, Warning, "%ls", *Msg );
 					FCoreDelegates::OnGCFinishDestroyTimeExtended.Broadcast(Msg);
 				}
 
@@ -5085,7 +5222,7 @@ bool IncrementalDestroyGarbage(bool bUseTimeLimit, double TimeLimit)
 	// Log status information.
 	if (bUseTimeLimit && !bCompleted)
 	{
-		UE_LOG(LogGarbage, Verbose, TEXT("%.3f ms for incrementally purging unreachable objects (FinishDestroyed: %d, Destroyed: %d / %d)"),
+		UE_LOGF(LogGarbage, Verbose, "%.3f ms for incrementally purging unreachable objects (FinishDestroyed: %d, Destroyed: %d / %d)",
 			ElapsedTime * 1000,
 			GObjCurrentPurgeObjectIndex,
 			GUObjectPurge.GetObjectsDestroyedSinceLastMarkPhase(),
@@ -5094,7 +5231,7 @@ bool IncrementalDestroyGarbage(bool bUseTimeLimit, double TimeLimit)
 	else if (bCompleted)
 	{		
 		const int32 PurgedObjectCountSinceLastMarkPhase = GUObjectPurge.GetObjectsDestroyedSinceLastMarkPhase();
-		UE_LOG(LogGarbage, Log, TEXT("GC purged %i objects (%i -> %i) in %.3fms (%d iteration(s))"), PurgedObjectCountSinceLastMarkPhase,
+		UE_LOGF(LogGarbage, Log, "GC purged %i objects (%i -> %i) in %.3fms (%d iteration(s))", PurgedObjectCountSinceLastMarkPhase,
 			GObjectCountDuringLastMarkPhase.GetValue(),
 			GObjectCountDuringLastMarkPhase.GetValue() - PurgedObjectCountSinceLastMarkPhase,
 			GGCStats.DestroyGarbageTime.Total * 1000,
@@ -5142,7 +5279,7 @@ static FAutoConsoleVariableRef CVarFlushStreamingOnGC(
 	ECVF_Default
 	);
 
-void DissolveUnreachableClusters(UE::GC::EGatherOptions Options)
+AUTORTFM_DISABLE static void DissolveUnreachableClusters(UE::GC::EGatherOptions Options)
 {
 	const int32 InitialNumClusters = GUObjectClusters.GetNumAllocatedClusters();
 	if (!InitialNumClusters)
@@ -5208,7 +5345,7 @@ void DissolveUnreachableClusters(UE::GC::EGatherOptions Options)
 	for (int32 ClusterIndex : ClustersToDestroy)
 	{
 #if UE_GCCLUSTER_VERBOSE_LOGGING
-		UE_LOG(LogGarbage, Log, TEXT("Destroying cluster (%d) %s"), ClusterRootItem->GetClusterIndex(), *static_cast<UObject*>(ClusterRootItem->Object)->GetFullName());
+		UE_LOGF(LogGarbage, Log, "Destroying cluster (%d) %ls", ClusterRootItem->GetClusterIndex(), *static_cast<UObject*>(ClusterRootItem->Object)->GetFullName());
 #endif
 		GUObjectClusters.FreeCluster(ClusterIndex);
 	}
@@ -5217,7 +5354,7 @@ void DissolveUnreachableClusters(UE::GC::EGatherOptions Options)
 	GGCStats.NumDissolvedClusters = ClustersToDestroy.Num();
 	GGCStats.DissolveUnreachableClustersTime = FPlatformTime::Seconds() - StartTime;
 
-	UE_LOG(LogGarbage, Log, TEXT("%f ms for Dissolve Unreachable Clusters (%d/%d clusters dissolved containing %d cluster objects)"),
+	UE_LOGF(LogGarbage, Log, "%f ms for Dissolve Unreachable Clusters (%d/%d clusters dissolved containing %d cluster objects)",
 		GGCStats.DissolveUnreachableClustersTime * 1000,
 		GGCStats.NumDissolvedClusters,
 		InitialNumClusters,
@@ -5235,7 +5372,7 @@ bool GatherUnreachableObjects(UE::GC::EGatherOptions Options, double TimeLimit /
 	const double GatherStartTime = FPlatformTime::Seconds();
 
 	GUnreachableObjects.Reset();
-	GUnrechableObjectIndex = 0;
+	GUnreachableObjectIndex = 0;
 
 	FGatherUnreachableObjectsState::FThreadIterators& ThreadIterators = GGatherUnreachableObjectsState.GetThreadIterators();
 	if (!GGatherUnreachableObjectsState.IsSuspended())
@@ -5285,7 +5422,7 @@ bool GatherUnreachableObjects(UE::GC::EGatherOptions Options, double TimeLimit /
 	const double GatherIterationTime = GatherEndTime - GatherStartTime;
 	GGCStats.GatherUnreachableTime += GatherIterationTime;
 
-	UE_LOG(LogGarbage, Log, TEXT("%f ms for Gather Unreachable Objects (%d objects collected / %d scanned with %d thread(s))"),
+	UE_LOGF(LogGarbage, Log, "%f ms for Gather Unreachable Objects (%d objects collected / %d scanned with %d thread(s))",
 		GatherIterationTime * 1000,
 		NumGathered,
 		NumScanned,
@@ -5303,10 +5440,18 @@ bool GatherUnreachableObjects(UE::GC::EGatherOptions Options, double TimeLimit /
 			AcquireGCLock();
 		}
 		{			
-			TArrayView<UE::GC::FUnreachableObject> UnrachableObjectsView(GUnreachableObjects);
+			TArrayView<UE::GC::FUnreachableObject> UnreachableObjectsView(GUnreachableObjects);
 			// Although the below cast is not pretty, we don't want to expose UE::GC::FUnreachableObject to async loading API 
 			// as it may be confusing what UE::GC::FUnreachableObject currently represents
-			NotifyUnreachableObjects(*reinterpret_cast<TArrayView<FUObjectItem*>*>(&UnrachableObjectsView));
+			const TArrayView<FUObjectItem*>& UnreachableObjectItemsView = *reinterpret_cast<TArrayView<FUObjectItem*>*>(&UnreachableObjectsView);
+			NotifyUnreachableObjects(UnreachableObjectItemsView);
+
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+			if (!GExitPurge)
+			{
+				UE::RemoteObject::Transfer::Private::StoreUnreachableRemoteObjectsToDatabase(UnreachableObjectItemsView);
+			}
+#endif // UE_WITH_REMOTE_OBJECT_HANDLE
 		}
 		if (bNeedsGCLock)
 		{
@@ -5339,7 +5484,7 @@ void GatherUnreachableObjects(bool bForceSingleThreaded)
 namespace UE::GC
 {
 
-class FWeakReferenceEliminator final : public TReachabilityCollectorBase<EGCOptions::None>
+class AUTORTFM_DISABLE FWeakReferenceEliminator final : public TReachabilityCollectorBase<EGCOptions::None>
 {
 
 public:
@@ -5439,16 +5584,16 @@ static void DumpGarbageReferencers(TConstArrayView<TUniquePtr<FWorkerContext>> C
 			for (FGarbageReferenceInfo& GarbageReference : Context->GarbageReferences)
 			{
 				// Note: EngineTest tests rely on the format of this message, see TestGarbageElimination
-				UE_LOG(LogGarbage, Warning, TEXT("Reachable garbage object: %s"), *GarbageReference.GarbageObject->GetFullName());
-				UE_LOG(LogGarbage, Warning, TEXT("Referenced by:            %s"), *GarbageReference.GetReferencingObjectInfo());
-				UE_LOG(LogGarbage, Warning, TEXT(""));
+				UE_LOGF(LogGarbage, Warning, "Reachable garbage object: %ls", *GarbageReference.GarbageObject->GetFullName());
+				UE_LOGF(LogGarbage, Warning, "Referenced by:            %ls", *GarbageReference.GetReferencingObjectInfo());
+				UE_LOGF(LogGarbage, Warning, "");
 				NumGarbageReferences++;
 			}
 			Context->GarbageReferences.Reset();
 		}
 		
-		UE_CLOG(GGarbageReferenceTrackingEnabled == 3 && NumGarbageReferences != 0, LogGarbage, Fatal, TEXT("Reported %d garbage references"), NumGarbageReferences);
-		UE_LOG(LogGarbage, Log, TEXT("Reported %d garbage references"), NumGarbageReferences);
+		UE_CLOGF(GGarbageReferenceTrackingEnabled == 3 && NumGarbageReferences != 0, LogGarbage, Fatal, "Reported %d garbage references", NumGarbageReferences);
+		UE_LOGF(LogGarbage, Log, "Reported %d garbage references", NumGarbageReferences);
 	}
 	// Dump one reference for each source property
 	else if (GGarbageReferenceTrackingEnabled == 2)
@@ -5464,9 +5609,9 @@ static void DumpGarbageReferencers(TConstArrayView<TUniquePtr<FWorkerContext>> C
 				if (Seen.Contains(Key) == false)
 				{
 					// Note: EngineTest tests rely on the format of this message, see TestGarbageElimination
-					UE_LOG(LogGarbage, Warning, TEXT("Reachable garbage object: %s"), *GarbageReference.GarbageObject->GetFullName());
-					UE_LOG(LogGarbage, Warning, TEXT("Referenced by:            %s"), *GarbageReference.GetReferencingObjectInfo());
-					UE_LOG(LogGarbage, Warning, TEXT(""));
+					UE_LOGF(LogGarbage, Warning, "Reachable garbage object: %ls", *GarbageReference.GarbageObject->GetFullName());
+					UE_LOGF(LogGarbage, Warning, "Referenced by:            %ls", *GarbageReference.GetReferencingObjectInfo());
+					UE_LOGF(LogGarbage, Warning, "");
 					Seen.Add(Key);
 					ReportedGarbageReferences++;
 				}
@@ -5474,7 +5619,7 @@ static void DumpGarbageReferencers(TConstArrayView<TUniquePtr<FWorkerContext>> C
 			}
 			Context->GarbageReferences.Reset();
 		}
-		UE_LOG(LogGarbage, Log, TEXT("Reported %d/%d garbage references"), ReportedGarbageReferences, TotalGarbageReferences);
+		UE_LOGF(LogGarbage, Log, "Reported %d/%d garbage references", ReportedGarbageReferences, TotalGarbageReferences);
 	}
 #endif // !UE_BUILD_SHIPPING
 }
@@ -5496,9 +5641,9 @@ static void UpdateGCHistory(TConstArrayView<TUniquePtr<FWorkerContext>> Contexts
 }
 
 template<bool bPerformFullPurge>
-FORCENOINLINE void CollectGarbageImpl(EObjectFlags KeepFlags);
+AUTORTFM_DISABLE FORCENOINLINE void CollectGarbageImpl(EObjectFlags KeepFlags);
 
-FORCENOINLINE static void CollectGarbageIncremental(EObjectFlags KeepFlags)
+AUTORTFM_DISABLE FORCENOINLINE static void CollectGarbageIncremental(EObjectFlags KeepFlags)
 {
 	SCOPE_TIME_GUARD(TEXT("Collect Garbage Incremental"));
 	SCOPED_NAMED_EVENT(CollectGarbageIncremental, FColor::Red);
@@ -5508,7 +5653,7 @@ FORCENOINLINE static void CollectGarbageIncremental(EObjectFlags KeepFlags)
 	CollectGarbageImpl<false>(KeepFlags);
 }
 
-FORCENOINLINE static void CollectGarbageFull(EObjectFlags KeepFlags)
+AUTORTFM_DISABLE FORCENOINLINE static void CollectGarbageFull(EObjectFlags KeepFlags)
 {
 	SCOPE_TIME_GUARD(TEXT("Collect Garbage Full"));
 	SCOPED_NAMED_EVENT(CollectGarbageFull, FColor::Red);
@@ -5518,7 +5663,7 @@ FORCENOINLINE static void CollectGarbageFull(EObjectFlags KeepFlags)
 	CollectGarbageImpl<true>(KeepFlags);
 }
 
-FORCEINLINE void CollectGarbageInternal(EObjectFlags KeepFlags, bool bPerformFullPurge)
+AUTORTFM_DISABLE FORCEINLINE void CollectGarbageInternal(EObjectFlags KeepFlags, bool bPerformFullPurge)
 {
 	const double StartTime = FPlatformTime::Seconds();
 
@@ -5553,7 +5698,7 @@ EGatherOptions GetObjectGatherOptions()
  * @param	bPerformFullPurge	if true, perform a full purge after the mark pass
  */
 template<bool bPerformFullPurge>
-void PreCollectGarbageImpl(EObjectFlags KeepFlags)
+AUTORTFM_DISABLE void PreCollectGarbageImpl(EObjectFlags KeepFlags)
 {
 	using namespace UE::GC::Private;
 
@@ -5585,18 +5730,20 @@ void PreCollectGarbageImpl(EObjectFlags KeepFlags)
 		// Flush streaming before GC if requested
 		if (GFlushStreamingOnGC && IsAsyncLoading())
 		{
-			UE_LOG(LogGarbage, Log, TEXT("CollectGarbageInternal() is flushing async loading"));
+			UE_LOGF(LogGarbage, Log, "CollectGarbageInternal() is flushing async loading");
 			FlushAsyncLoading();
 			GGCStats.bFlushedAsyncLoading = true;
 		}
 		{
+			UE::RemoteObject::Private::FUnsafeToMigrateScope UnsafeToMigrate;
+
 			TRACE_CPUPROFILER_EVENT_SCOPE(BroadcastPreGarbageCollect);
 			FCoreUObjectDelegates::GetPreGarbageCollectDelegate().Broadcast();
 		}
 		// User code in PreGarbageCollect could have triggered new loading... need to flush that too.
 		if (GFlushStreamingOnGC && IsAsyncLoading())
 		{
-			UE_LOG(LogGarbage, Log, TEXT("CollectGarbageInternal() is flushing async loading because PreGarbageCollect triggered new loads"));
+			UE_LOGF(LogGarbage, Log, "CollectGarbageInternal() is flushing async loading because PreGarbageCollect triggered new loads");
 			FlushAsyncLoading();
 			GGCStats.bFlushedAsyncLoading = true;
 		}
@@ -5630,7 +5777,7 @@ void PreCollectGarbageImpl(EObjectFlags KeepFlags)
 		}
 
 
-		UE_LOG(LogGarbage, Log, TEXT("%s%sCollecting garbage%s"),
+		UE_LOGF(LogGarbage, Log, "%ls%lsCollecting garbage%ls",
 			GIsIncrementalReachabilityPending ? TEXT("Resuming ") : TEXT(""),
 			(!bPerformFullPurge && GAllowIncrementalReachability) ? TEXT("Incrementally ") : TEXT(""),
 			IsAsyncLoading() ? TEXT(" while async loading") : TEXT(""));
@@ -5667,7 +5814,7 @@ void PreCollectGarbageImpl(EObjectFlags KeepFlags)
 				}
 				VerifyObjectFlags();
 				GGCStats.VerifyTime = FPlatformTime::Seconds() - StartTime;
-				UE_LOG(LogGarbage, Log, TEXT("%.2f ms for Verify GC Assumptions"), GGCStats.VerifyTime * 1000);
+				UE_LOGF(LogGarbage, Log, "%.2f ms for Verify GC Assumptions", GGCStats.VerifyTime * 1000);
 			}
 #endif
 		}
@@ -5677,7 +5824,7 @@ void PreCollectGarbageImpl(EObjectFlags KeepFlags)
 }
 
 template<bool bPerformFullPurge>
-void CollectGarbageImpl(EObjectFlags KeepFlags)
+AUTORTFM_DISABLE void CollectGarbageImpl(EObjectFlags KeepFlags)
 {
 	{
 		// Reachability analysis.
@@ -5692,7 +5839,7 @@ void CollectGarbageImpl(EObjectFlags KeepFlags)
 }
 
 template<bool bPerformFullPurge>
-void PostCollectGarbageImpl(EObjectFlags KeepFlags)
+AUTORTFM_DISABLE void PostCollectGarbageImpl(EObjectFlags KeepFlags)
 {
 	const double PostCollectStartTime = FPlatformTime::Seconds();
 
@@ -5711,7 +5858,7 @@ void PostCollectGarbageImpl(EObjectFlags KeepFlags)
 		{
 			const double StartTime = FPlatformTime::Seconds();
 			GUObjectClusters.DissolveClusters();
-			UE_LOG(LogGarbage, Log, TEXT("%f ms for dissolving GC clusters"), (FPlatformTime::Seconds() - StartTime) * 1000);
+			UE_LOGF(LogGarbage, Log, "%f ms for dissolving GC clusters", (FPlatformTime::Seconds() - StartTime) * 1000);
 		}
 
 		DumpGarbageReferencers(AllContexts);
@@ -5854,11 +6001,6 @@ void FReachabilityAnalysisState::PerformReachabilityAnalysisAndConditionallyPurg
 	}
 	GGCStats.bFinishedAsFullPurge = bPerformFullPurge;
 
-#if WITH_VERSE_VM || defined(__INTELLISENSE__)
-	Verse::FRunningContext RunningContext = Verse::FRunningContextPromise{};
-	Verse::FIOContext Context = RelinquishVerseHeapAccess(RunningContext);
-#endif
-	
 	if (bPerformFullPurge)
 	{
 		UE::GC::PreCollectGarbageImpl<true>(ObjectKeepFlags);
@@ -5868,6 +6010,12 @@ void FReachabilityAnalysisState::PerformReachabilityAnalysisAndConditionallyPurg
 		UE::GC::PreCollectGarbageImpl<false>(ObjectKeepFlags);
 	}
 
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+	// Wait to relinquish access until after PreCollectGarbageImpl calls FlushAsyncLoading.
+	Verse::FRunningContext RunningContext = Verse::FRunningContextPromise{};
+	Verse::FIOContext Context = RelinquishVerseHeapAccess(RunningContext);
+#endif
+	
 	const bool bForceNonIncrementalReachability =
 		!GIsIncrementalReachabilityPending &&
 		(bPerformFullPurge || !GAllowIncrementalReachability);
@@ -5920,15 +6068,18 @@ void FReachabilityAnalysisState::PerformReachabilityAnalysisAndConditionallyPurg
 			if (GIsIncrementalReachabilityPending)
 			{
 				const double SuspendLatency = FMath::Max(0.0, CurrentTime - (IterationStartTime + IterationTimeLimit));
-				UE_LOG(LogGarbage, Log, TEXT("GC Reachability iteration time: %.2f ms (%.2f ms on reference traversal, latency: %.3f ms)"), ElapsedTime * 1000, ReferenceProcessingElapsedTime * 1000, SuspendLatency * 1000.0);
+				UE_LOGF(LogGarbage, Log, "GC Reachability iteration time: %.2f ms (%.2f ms on reference traversal, latency: %.3f ms)", ElapsedTime * 1000, ReferenceProcessingElapsedTime * 1000, SuspendLatency * 1000.0);
 			}
 			else
 			{
 				const double ReferenceProcessingTotalTimeMs = ReferenceProcessingTotalTime * 1000;
 				const double IncrementalMarkPhaseTotalTimeMs = IncrementalMarkPhaseTotalTime * 1000;
-				UE_LOG(LogGarbage, Log, TEXT("GC Reachability Analysis total time: %.2f ms (%.2f ms on reference traversal)"), IncrementalMarkPhaseTotalTimeMs, ReferenceProcessingTotalTimeMs);
-				FString ExtraDetail = WITH_VERSE_VM ? FString::Printf(TEXT("and %d Verse cells"), Stats.NumVerseCells) : FString();
-				UE_LOG(LogGarbage, Log, TEXT("%.2f ms for %sGC - %d refs/ms while processing %d references from %d objects %s with %d clusters"),
+				UE_LOGF(LogGarbage, Log, "GC Reachability Analysis total time: %.2f ms (%.2f ms on reference traversal)", IncrementalMarkPhaseTotalTimeMs, ReferenceProcessingTotalTimeMs);
+				FString ExtraDetail;
+#if WITH_VERSE_VM
+				ExtraDetail = FString::Printf(TEXT("and %d Verse cells"), Stats.NumVerseCells);
+#endif
+				UE_LOGF(LogGarbage, Log, "%.2f ms for %lsGC - %d refs/ms while processing %d references from %d objects %ls with %d clusters",
 					IncrementalMarkPhaseTotalTimeMs,
 					bForceNonIncrementalReachability ? TEXT("") : TEXT("Incremental "),
 					(int32)(Stats.NumReferences / ReferenceProcessingTotalTimeMs),
@@ -5960,7 +6111,7 @@ void FReachabilityAnalysisState::PerformReachabilityAnalysisAndConditionallyPurg
 		const double ElapsedTime = FPlatformTime::Seconds() - StartTime;
 		GGCStats.GarbageTrackingTime = ElapsedTime;
 		GGCStats.TotalTime += ElapsedTime;
-		UE_LOG(LogGarbage, Log, TEXT("%.2f ms for GC rerun to track garbage references (gc.GarbageReferenceTrackingEnabled=%d)"), ElapsedTime * 1000, GGarbageReferenceTrackingEnabled);
+		UE_LOGF(LogGarbage, Log, "%.2f ms for GC rerun to track garbage references (gc.GarbageReferenceTrackingEnabled=%d)", ElapsedTime * 1000, GGarbageReferenceTrackingEnabled);
 	}
 	// Maybe purge garbage (if we're done with incremental reachability and there's still time left)
 
@@ -6033,6 +6184,15 @@ bool IsIncrementalReachabilityAnalysisPending()
 
 void PerformIncrementalReachabilityAnalysis(double TimeLimit)
 {
+	if (AutoRTFM::IsTransactional())
+	{
+		// The garbage collector is not usable from within a transaction.
+		UE_LOGF(LogGarbage, Log, "PerformIncrementalReachabilityAnalysis: skipping garbage collection because an AutoRTFM transaction is active.");
+		return;
+	}
+
+	AutoRTFM::UnreachableIfTransactional();
+
 	checkf(UE::GC::GIsIncrementalReachabilityPending, TEXT("Incremental reachability must be pending to perform its next iteration"));
 	// When performing Reachability Analysis iterations start the internal timer before acquiring GC lock 
 	// so that we don't spend more time than GIncrementalReachabilityTimeLimit on fully completing an iteration
@@ -6089,7 +6249,7 @@ double GetLastGCDuration()
 
 bool IsIncrementalUnhashPending()
 {
-	return GUnrechableObjectIndex < GUnreachableObjects.Num() || UE::GC::Private::GGatherUnreachableObjectsState.IsPending();
+	return GUnreachableObjectIndex < GUnreachableObjects.Num() || UE::GC::Private::GGatherUnreachableObjectsState.IsPending();
 }
 
 bool UnhashUnreachableObjects(bool bUseTimeLimit, double TimeLimit)
@@ -6098,6 +6258,15 @@ bool UnhashUnreachableObjects(bool bUseTimeLimit, double TimeLimit)
 	using namespace UE::GC::Private;
 
 	bool bTimeLimitReached = false;
+
+	if (AutoRTFM::IsTransactional())
+	{
+		// Memory cannot be freed within a transaction as this would prevent us from rolling back to the initial state.
+		UE_LOGF(LogGarbage, Log, "UnhashUnreachableObjects: skipping garbage collection because an AutoRTFM transaction is active.");
+		return bTimeLimitReached;
+	}
+
+	AutoRTFM::UnreachableIfTransactional();
 
 	if (GGatherUnreachableObjectsState.IsPending())
 	{
@@ -6133,30 +6302,24 @@ bool UnhashUnreachableObjects(bool bUseTimeLimit, double TimeLimit)
 	double LastPollTime = 0.0;
 	const int32 TimeLimitEnforcementGranularityForBeginDestroy = 10;
 	int32 TimePollCounter = 0;
-	const bool bFirstIteration = (GUnrechableObjectIndex == 0);
+	const bool bFirstIteration = (GUnreachableObjectIndex == 0);
 
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(ConditionalBeginDestroy);
-		while (GUnrechableObjectIndex < GUnreachableObjects.Num())
+		while (GUnreachableObjectIndex < GUnreachableObjects.Num())
 		{
 			//@todo UE - A prefetch was removed here. Re-add it. It wasn't right anyway, since it was ten items ahead and the consoles on have 8 prefetch slots
 
-			FUObjectItem* ObjectItem = GUnreachableObjects[GUnrechableObjectIndex++].ObjectItem;
+			FUObjectItem* ObjectItem = GUnreachableObjects[GUnreachableObjectIndex++].ObjectItem;
 			{
 				UObject* Object = static_cast<UObject*>(ObjectItem->GetObject());
 				FScopedCBDProfile Profile(Object);
 				// Begin the object's asynchronous destruction.
-#if UE_WITH_REMOTE_OBJECT_HANDLE
-				if (!GExitPurge && ObjectItem->HasAnyFlags(EInternalObjectFlags::RemoteReference) && !ObjectItem->HasAnyFlags(EInternalObjectFlags::Remote))
-				{
-					UE::RemoteObject::Transfer::Private::StoreObjectToDatabase(Object);
-				}
-#endif // UE_WITH_REMOTE_OBJECT_HANDLE
 				Object->ConditionalBeginDestroy();
 			}
 
 			const bool bPollTimeLimit = ((TimePollCounter++) % TimeLimitEnforcementGranularityForBeginDestroy == 0);
-			if (bUseTimeLimit & bPollTimeLimit) //-V792
+			if (bUseTimeLimit & bPollTimeLimit)
 			{
 				LastPollTime = FPlatformTime::Seconds();
 				if ((LastPollTime - StartTime) > TimeLimit)
@@ -6167,7 +6330,7 @@ bool UnhashUnreachableObjects(bool bUseTimeLimit, double TimeLimit)
 		}
 	}
 
-	bTimeLimitReached = (GUnrechableObjectIndex < GUnreachableObjects.Num());
+	bTimeLimitReached = (GUnreachableObjectIndex < GUnreachableObjects.Num());
 
 	const double ElapsedTime = (LastPollTime == 0.0 ? FPlatformTime::Seconds() : LastPollTime) - StartTime;
 	GGCStats.UnhashingTime += ElapsedTime;
@@ -6175,7 +6338,7 @@ bool UnhashUnreachableObjects(bool bUseTimeLimit, double TimeLimit)
 
 	if (!bUseTimeLimit)
 	{
-		UE_LOG(LogGarbage, Log, TEXT("%f ms for %sunhashing unreachable objects (%d objects unhashed)"),
+		UE_LOGF(LogGarbage, Log, "%f ms for %lsunhashing unreachable objects (%d objects unhashed)",
 			ElapsedTime * 1000,
 			bUseTimeLimit ? TEXT("incrementally ") : TEXT(""),
 			GUnreachableObjects.Num());
@@ -6183,12 +6346,12 @@ bool UnhashUnreachableObjects(bool bUseTimeLimit, double TimeLimit)
 	else if (!bTimeLimitReached)
 	{
 		// When doing incremental unhashing log only the first and last iteration (this was the last one)
-		UE_LOG(LogGarbage, Log, TEXT("Finished unhashing unreachable objects (%d objects unhashed)."), GUnreachableObjects.Num());
+		UE_LOGF(LogGarbage, Log, "Finished unhashing unreachable objects (%d objects unhashed).", GUnreachableObjects.Num());
 	}
 	else if (bFirstIteration)
 	{
 		// When doing incremental unhashing log only the first and last iteration (this was the first one)
-		UE_LOG(LogGarbage, Log, TEXT("Starting unhashing unreachable objects (%d objects to unhash)."), GUnreachableObjects.Num());
+		UE_LOGF(LogGarbage, Log, "Starting unhashing unreachable objects (%d objects to unhash).", GUnreachableObjects.Num());
 	}
 
 	{
@@ -6205,9 +6368,18 @@ void CollectGarbage(EObjectFlags KeepFlags, bool bPerformFullPurge)
 	if (GIsInitialLoad)
 	{
 		// During initial load classes may not yet have their GC token streams assembled
-		UE_LOG(LogGarbage, Log, TEXT("Skipping CollectGarbage() call during initial load. It's not safe."));
+		UE_LOGF(LogGarbage, Log, "Skipping CollectGarbage() call during initial load. It's not safe.");
 		return;
 	}
+
+	if (AutoRTFM::IsTransactional())
+	{
+		// Memory cannot be freed within a transaction as this would prevent us from rolling back to the initial state.
+		UE_LOGF(LogGarbage, Log, "TryCollectGarbage: skipping garbage collection because an AutoRTFM transaction is active.");
+		return;
+	}
+
+	AutoRTFM::UnreachableIfTransactional();
 
 	// No other thread may be performing UObject operations while we're running
 	AcquireGCLock();
@@ -6223,16 +6395,18 @@ bool TryCollectGarbage(EObjectFlags KeepFlags, bool bPerformFullPurge)
 	if (GIsInitialLoad)
 	{
 		// During initial load classes may not yet have their GC token streams assembled
-		UE_LOG(LogGarbage, Log, TEXT("Skipping TryCollectGarbage() call during initial load. It's not safe."));
+		UE_LOGF(LogGarbage, Log, "Skipping TryCollectGarbage() call during initial load. It's not safe.");
 		return false;
 	}
 
 	if (AutoRTFM::IsTransactional())
 	{
 		// Memory cannot be freed within a transaction as this would prevent us from rolling back to the initial state.
-		UE_LOG(LogGarbage, Log, TEXT("TryCollectGarbage: skipping garbage collection because an AutoRTFM transaction is active."));
+		UE_LOGF(LogGarbage, Log, "TryCollectGarbage: skipping garbage collection because an AutoRTFM transaction is active.");
 		return false;
 	}
+
+	AutoRTFM::UnreachableIfTransactional();
 
 	// No other thread may be performing UObject operations while we're running so try to acquire GC lock
 	if (UE::GC::GIsIncrementalReachabilityPending)
@@ -6245,7 +6419,7 @@ bool TryCollectGarbage(EObjectFlags KeepFlags, bool bPerformFullPurge)
 		if (GNumRetriesBeforeForcingGC > 0 && GNumAttemptsSinceLastGC > GNumRetriesBeforeForcingGC)
 		{
 			// Force acquire GC lock and block main thread		
-			UE_LOG(LogGarbage, Warning, TEXT("TryCollectGarbage: forcing GC after %d skipped attempts."), GNumAttemptsSinceLastGC);
+			UE_LOGF(LogGarbage, Warning, "TryCollectGarbage: forcing GC after %d skipped attempts.", GNumAttemptsSinceLastGC);
 			GNumAttemptsSinceLastGC = 0;
 			AcquireGCLock();
 		}
@@ -6267,7 +6441,7 @@ bool TryCollectGarbage(EObjectFlags KeepFlags, bool bPerformFullPurge)
 /**
  * Destroys all existing UObjects when the engine shuts down. Does NOT perform reachability analysis to do so.
  */
-void PurgeAllUObjectsOnExit()
+AUTORTFM_DISABLE void PurgeAllUObjectsOnExit()
 {
 	using namespace UE::GC::Private;
 
@@ -6391,7 +6565,7 @@ void UObject::CallAddReferencedObjects(FReferenceCollector& Collector)
 	GetClass()->CallAddReferencedObjects(this, Collector);
 	if (!bCalledSuperARO)
 	{
-		UE_LOG(LogGarbage, Warning, TEXT("Class %s or a super class did not call Super::AddReferencedObjects"), *GetClass()->GetName());
+		UE_LOGF(LogGarbage, Warning, "Class %ls or a super class did not call Super::AddReferencedObjects", *GetClass()->GetName());
 	}
 #else
 	GetClass()->CallAddReferencedObjects(this, Collector);
@@ -6406,16 +6580,6 @@ void UObject::AddReferencedObjects(UObject* This, FReferenceCollector& Collector
 #else
 	// This function exists to compare against in GetAROFunc()
 #endif
-}
-
-bool UObject::IsDestructionThreadSafe() const
-{
-	return false;
-}
-
-bool UObjectBaseUtility::ThisThreadAtomicallyClearedRFUnreachable()
-{
-	return UE::GC::Private::FGCFlags::ThisThreadAtomicallyClearedRFUnreachable(GUObjectArray.IndexToObject(InternalIndex));
 }
 
 template <bool bIsVerse>
@@ -6575,7 +6739,7 @@ bool FStructProperty::ContainsObjectReference(TArray<const FStructProperty*>& En
 
 	if (!Struct)
 	{
-		UE_LOG(LogGarbage, Warning, TEXT("Broken FStructProperty does not have a UStruct: %s"), *GetFullName() );
+		UE_LOGF(LogGarbage, Warning, "Broken FStructProperty does not have a UStruct: %ls", *GetFullName() );
 		return false;
 	}
 
@@ -6731,6 +6895,9 @@ void FArrayProperty::EmitReferenceInfo(UE::GC::FSchemaBuilder& Schema, int32 Bas
 		{
 			FPropertyStackScope PropertyScope(DebugPath, Inner);
 			Inner->EmitReferenceInfo(InnerSchema, 0, EncounteredStructProps, DebugPath);
+			// If inner property wrote nothing to the inner schema, the outer schema will assert. Assert here while we have more info.
+			checkf(InnerSchema.NumMembers() > 0, TEXT("%s: Inner GC schema for property %s has no members after returning true from ContainsObjectReference."), 
+				*DebugPath.GetPropertyPath(), *Inner->GetName());
 		}
 
 		Schema.Add(UE::GC::DeclareMember(DebugPath, BaseOffset + GetOffset_ForGC(), Type, InnerSchema.Build()));
@@ -6849,7 +7016,7 @@ void UClass::AssembleReferenceTokenStream(bool bForce)
 {
 	LLM_SCOPE(ELLMTag::GC);
 
-	UE_CLOG(!IsInGameThread() && !IsGarbageCollectionLocked(), LogGarbage, Fatal, TEXT("AssembleReferenceTokenStream for %s called on a non-game thread while GC is not locked."), *GetFullName());
+	UE_CLOGF(!IsInGameThread() && !IsGarbageCollectionLocked(), LogGarbage, Fatal, "AssembleReferenceTokenStream for %ls called on a non-game thread while GC is not locked.", *GetFullName());
 
 	if (ClassFlags & CLASS_Native)
 	{
@@ -6884,13 +7051,16 @@ void UClass::AssembleReferenceTokenStreamInternal(bool bForce)
 			ClassFlags &= ~CLASS_TokenStreamAssembled;
 		}
 
+		// We need to make sure all offsets to properties are positive because of schema format.
+		int32 StartOffset = -GetPropertiesStartOffset();
+
 		FSchemaBuilder Schema(/* don't store sizeof(class) to enable super class schema reuse */ 0);
 		FSchemaView SuperSchema;
 		if (UClass* SuperClass = GetSuperClass())
 		{
 			SuperClass->AssembleReferenceTokenStreamInternal();	
 			SuperSchema = SuperClass->ReferenceSchema.Get();
-			Schema.Append(SuperSchema);
+			Schema.Append(SuperSchema, StartOffset - (-SuperClass->GetPropertiesStartOffset()));
 		}
 		const int32 NumSuperMembers = Schema.NumMembers();
 
@@ -6903,13 +7073,13 @@ void UClass::AssembleReferenceTokenStreamInternal(bool bForce)
 			{
 				FProperty* Property = *It;
 				FPropertyStackScope PropertyScope(DebugPath, Property);
-				Property->EmitReferenceInfo(Schema, 0, EncounteredStructProps, DebugPath);
+				Property->EmitReferenceInfo(Schema, StartOffset, EncounteredStructProps, DebugPath);
 			}
 		}
 		
 		if (ClassFlags & CLASS_Intrinsic)
 		{
-			Schema.Append(UE::GC::GetIntrinsicSchema(this));
+			Schema.Append(UE::GC::GetIntrinsicSchema(this), 0);
 		}
 		
 		// Make sure all Blueprint properties are marked as non-native
@@ -6931,7 +7101,7 @@ namespace UE::GC
 {
 #if !UE_BUILD_SHIPPING
 
-static void DumpMemoryStats(FOutputDevice& OutputDevice)
+AUTORTFM_OPEN static void DumpMemoryStats(FOutputDevice& OutputDevice)
 {
 	FContextPoolScope Pool;
 	uint32 TotalWeakCapacity = 0;
@@ -7146,7 +7316,7 @@ ELoot StealWork(FWorkerContext& Context, FReferenceCollector& Collector, FWorkBl
 	return ELoot::Nothing;
 }
 
-TArrayView<FWorkerContext*> InitializeAsyncProcessingContexts(FWorkerContext& InContext)
+AUTORTFM_DISABLE static TArrayView<FWorkerContext*> InitializeAsyncProcessingContexts(FWorkerContext& InContext)
 {
 	TArrayView<FWorkerContext*> Contexts;
 
@@ -7214,7 +7384,7 @@ TArrayView<FWorkerContext*> InitializeAsyncProcessingContexts(FWorkerContext& In
 	return Contexts;
 }
 
-void ReleaseAsyncProcessingContexts(FWorkerContext& InContext, TArrayView<FWorkerContext*> Contexts)
+AUTORTFM_DISABLE void ReleaseAsyncProcessingContexts(FWorkerContext& InContext, TArrayView<FWorkerContext*> Contexts)
 {
 	FContextPoolScope ContextPool;
 

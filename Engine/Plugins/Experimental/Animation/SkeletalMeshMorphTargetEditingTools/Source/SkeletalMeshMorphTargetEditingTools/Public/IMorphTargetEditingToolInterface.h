@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "InteractiveTool.h"
 #include "UObject/Interface.h"
 
 #include "IMorphTargetEditingToolInterface.generated.h"
@@ -24,3 +25,11 @@ public:
 	virtual void SetupCommonProperties(const TFunction<void(UMorphTargetEditingToolProperties*)>& InSetupFunction) = 0;
 };
 
+UCLASS()
+class UMorphTargetEditingToolProperties : public UInteractiveToolPropertySet
+{
+	GENERATED_BODY()
+public:
+	UPROPERTY(VisibleAnywhere, Category = "MorphTarget", meta = (NoResetToDefault, DisplayName = "Name"))
+	FName EditMorphTargetName;
+};

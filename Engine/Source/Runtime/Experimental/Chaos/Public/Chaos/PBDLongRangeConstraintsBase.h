@@ -46,7 +46,7 @@ public:
 		FSolverReal MeshScale = (FSolverReal)1.);
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS  // For ScaleIndices and ScaleTable
-	virtual ~FPBDLongRangeConstraintsBase() {}
+	virtual ~FPBDLongRangeConstraintsBase() = default;
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	// Return the stiffness input values used by the constraint

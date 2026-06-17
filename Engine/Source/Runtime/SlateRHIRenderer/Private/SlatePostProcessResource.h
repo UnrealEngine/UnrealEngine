@@ -40,7 +40,7 @@ public:
 
 private:
 	/** Resizes targets to the new size */
-	void ResizeTargets(const FIntPoint& NewSize, EPixelFormat RequestedPixelFormat);
+	void ResizeTargets(FRHICommandListBase& RHICmdList, const FIntPoint& NewSize, EPixelFormat RequestedPixelFormat);
 
 private:
 	TArray<FTextureRHIRef, TInlineAllocator<2>> RenderTargets;

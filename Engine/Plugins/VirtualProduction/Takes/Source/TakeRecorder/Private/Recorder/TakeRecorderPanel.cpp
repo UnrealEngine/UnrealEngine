@@ -1,11 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Recorder/TakeRecorderPanel.h"
-#include "Widgets/STakeRecorderTabContent.h"
-#include "TakePresetToolkit.h"
-
-#include "LevelEditor.h"
-#include "Modules/ModuleManager.h"
+#include "ITakeRecorderTabContent.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TakeRecorderPanel)
 
@@ -14,7 +10,7 @@ bool UTakeRecorderPanel::IsPanelOpen() const
 	return WeakTabContent.Pin().IsValid();
 }
 
-void UTakeRecorderPanel::InitializePanel(TWeakPtr<STakeRecorderTabContent> InTabContent)
+void UTakeRecorderPanel::InitializePanel(TWeakPtr<ITakeRecorderTabContent> InTabContent)
 {
 	WeakTabContent = InTabContent;
 }
@@ -73,10 +69,7 @@ void UTakeRecorderPanel::SetupForEditing(UTakePreset* TakePreset)
 {
 	if (ValidateTabContent())
 	{
-		TSharedPtr<ILevelEditor> OpenedFromLevelEditor = FModuleManager::LoadModuleChecked< FLevelEditorModule >("LevelEditor").GetFirstLevelEditor();
-		TSharedPtr<FTakePresetToolkit> Toolkit = MakeShared<FTakePresetToolkit>();
-		Toolkit->Initialize(EToolkitMode::WorldCentric, OpenedFromLevelEditor, TakePreset);
-		WeakTabContent.Pin()->SetupForEditing(Toolkit);
+		WeakTabContent.Pin()->SetupForEditing(TakePreset);
 	}
 }
 

@@ -3,10 +3,12 @@
 #include "VT/VirtualTextureBuilder.h"
 
 #include "RenderUtils.h"
-#include "VT/VirtualTexture.h"
+#include "Components/RuntimeVirtualTextureComponent.h"
 #include "SceneInterface.h"
 #include "SceneUtils.h"
 #include "TextureCompiler.h"
+#include "UObject/UObjectIterator.h"
+#include "VT/VirtualTexture.h"
 
 #if WITH_EDITOR
 #include "Interfaces/ITargetPlatform.h"
@@ -32,8 +34,8 @@ void UVirtualTextureBuilder::Serialize(FArchive& Ar)
 		UVirtualTexture2D* TextureBackup = Texture;
 		UVirtualTexture2D* TextureMobileBackup = TextureMobile;
 		
-		// Clear Texture during cook for platforms that don't support virtual texturing
-		if (!UseVirtualTexturing(GMaxRHIShaderPlatform, Ar.CookingTarget()))
+		// Clear Texture during cook for target platforms that don't support virtual texturing.
+		if (!UseVirtualTexturing(Ar.CookingTarget()))
 		{
 			Texture = nullptr;
 			TextureMobile = nullptr;
@@ -106,25 +108,6 @@ UVirtualTexture2D* UVirtualTextureBuilder::GetVirtualTexture(EShadingPath Shadin
 
 #if WITH_EDITOR
 
-bool UVirtualTextureBuilder::CanEditChange(const FProperty* InProperty) const
-{
-	bool bCanEdit = Super::CanEditChange(InProperty);
-
-	static const TConsoleVariableData<int32>* CVarVirtualTextureOnMobile = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.Mobile.VirtualTextures"));
-	check(CVarVirtualTextureOnMobile);
-	const bool bEnableVirtualTextureOnMobile = (CVarVirtualTextureOnMobile->GetValueOnGameThread() != 0);
-
-	if (InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UVirtualTextureBuilder, bSeparateTextureForMobile))
-	{
-		bCanEdit &= bEnableVirtualTextureOnMobile;
-	}
-	else if (InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UVirtualTextureBuilder, TextureMobile))
-	{
-		bCanEdit &= bEnableVirtualTextureOnMobile && bSeparateTextureForMobile;
-	}
-	return bCanEdit;
-}
-
 static void BuildVirtualTexture2D(UVirtualTexture2D* Texture, FVirtualTextureBuildDesc const& BuildDesc, bool bWaitForCompilation)
 {
 	Texture->VirtualTextureStreaming = true;
@@ -176,6 +159,15 @@ void UVirtualTextureBuilder::BuildTexture(EShadingPath ShadingPath, FVirtualText
 		BuildHash = BuildDesc.BuildHash;
 		Texture = NewObject<UVirtualTexture2D>(this, TEXT("Texture"));
 		BuildVirtualTexture2D(Texture, BuildDesc, bWaitForCompilation);
+	}
+
+	// Reinit associated runtime virtual textures.
+	for (TObjectIterator<URuntimeVirtualTextureComponent> It(RF_ClassDefaultObject, true, EInternalObjectFlags::Garbage); It; ++It)
+	{
+		if (It->GetStreamingTexture() == this)
+		{
+			It->MarkRenderStateDirty();
+		}
 	}
 }
 

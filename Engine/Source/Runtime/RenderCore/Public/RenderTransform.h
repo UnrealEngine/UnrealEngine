@@ -308,6 +308,8 @@ public:
 		return FBoxSphereBounds(ToBox());
 	}
 
+	bool operator==(const FRenderBounds& Other) const = default;
+
 	inline FRenderBounds& operator = (const FVector3f& Other)
 	{
 		Min = Other;

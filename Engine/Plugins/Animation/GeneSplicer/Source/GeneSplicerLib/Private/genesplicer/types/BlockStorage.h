@@ -6,8 +6,8 @@
 #include "genesplicer/TypeDefs.h"
 #include "genesplicer/system/SIMD.h"
 #include "genesplicer/types/Block.h"
-#include "genesplicer/types/Vec3.h"
 #include "genesplicer/types/Matrix.h"
+#include "genesplicer/types/Vec3.h"
 #include "genesplicer/utils/IterTools.h"
 
 #include <cstdint>
@@ -15,10 +15,10 @@
 namespace gs4 {
 
 template<std::uint16_t BlockSize>
-using XYZTiledMatrix = AlignedMatrix2D<XYZBlock<BlockSize> >;
+using XYZTiledMatrix = AlignedMatrix2D<XYZBlock<BlockSize>>;
 
 template<std::uint16_t BlockSize>
-using TiledMatrix2D = Matrix2D<VBlock<BlockSize>, PolyAllocator<VBlock<BlockSize>, static_cast<std::uint16_t>(BlockSize * 4)> >;
+using TiledMatrix2D = Matrix2D<VBlock<BlockSize>, PolyAllocator<VBlock<BlockSize>, static_cast<std::uint16_t>(BlockSize * 4)>>;
 
 inline std::size_t getPaddedCount(std::size_t count, std::uint16_t blockSize) {
     std::size_t remainder = count % blockSize;
@@ -44,8 +44,11 @@ inline RawVector3Vector constructWithPadding(const RawVector3Vector& elements,
 template<CalculationType CT>
 struct BlockSplicer {
 
-    static inline void splice(Matrix2DView<const XYZBlock<16u> > dnas, Matrix2DView<const VBlock<16u> > weights,
-                              ConstArrayView<std::uint16_t> dnaIndices, Vec3VectorView result, float scale) {
+    static inline void splice(Matrix2DView<const XYZBlock<16u>> dnas,
+                              Matrix2DView<const VBlock<16u>> weights,
+                              ConstArrayView<std::uint16_t> dnaIndices,
+                              Vec3VectorView result,
+                              float scale) {
         using TF256 = typename GetTF256<CT>::type;
         float* destX = result.Xs.data();
         float* destY = result.Ys.data();
@@ -96,14 +99,16 @@ struct BlockSplicer {
             destZ += 16u;
         }
     }
-
 };
 
 template<>
 struct BlockSplicer<CalculationType::SSE> {
 
-    static inline void splice(Matrix2DView<const XYZBlock<16u> > dnas, Matrix2DView<const VBlock<16u> > weights,
-                              ConstArrayView<std::uint16_t> dnaIndices, Vec3VectorView result, float scale) {
+    static inline void splice(Matrix2DView<const XYZBlock<16u>> dnas,
+                              Matrix2DView<const VBlock<16u>> weights,
+                              ConstArrayView<std::uint16_t> dnaIndices,
+                              Vec3VectorView result,
+                              float scale) {
         using TF128 = typename GetTF128<CalculationType::SSE>::type;
         float* destX = result.Xs.data();
         float* destY = result.Ys.data();
@@ -174,7 +179,6 @@ struct BlockSplicer<CalculationType::SSE> {
             destZ += 16u;
         }
     }
-
 };
 
 }  // namespace gs4

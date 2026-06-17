@@ -2,7 +2,6 @@
 
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -25,7 +24,7 @@ namespace UnrealBuildTool
 		/// </summary>
 		public static UnrealArch TVOSSimulator { get; } = FindOrAddByName("tvossimulator", bIsX64: false);
 
-		private static IReadOnlyDictionary<UnrealArch, string> AppleToolchainArchitectures = new Dictionary<UnrealArch, string>()
+		private static readonly IReadOnlyDictionary<UnrealArch, string> AppleToolchainArchitectures = new Dictionary<UnrealArch, string>()
 		{
 			{ UnrealArch.Arm64,         "arm64" },
 			{ UnrealArch.X64,           "x86_64" },
@@ -110,6 +109,18 @@ namespace UnrealBuildTool
 		public string? ImportCertificatePassword = null;
 
 		/// <summary>
+		/// Enables runtime ray tracing support.
+		/// </summary>
+		[ConfigFile(ConfigHierarchyType.Engine, "/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bEnableRayTracing")]
+		public bool bEnableRayTracing = false;
+
+		/// <summary>
+		/// Whether the Metal Mobile SM6 renderer is enabled. Also implies ray tracing support.
+		/// </summary>
+		[ConfigFile(ConfigHierarchyType.Engine, "/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bSupportsMetalMobileSM6")]
+		public bool bSupportsMetalMobileSM6 = false;
+
+		/// <summary>
 		/// Cached project settings for the target (set in ResetTarget)
 		/// </summary>
 		public IOSProjectSettings? ProjectSettings = null;
@@ -182,6 +193,8 @@ namespace UnrealBuildTool
 
 		public float RuntimeVersion => Single.Parse(Inner.ProjectSettings!.RuntimeVersion, System.Globalization.CultureInfo.InvariantCulture);
 
+		public bool bEnableRayTracing => Inner.bEnableRayTracing;
+		public bool bSupportsMetalMobileSM6 => Inner.bSupportsMetalMobileSM6;
 #pragma warning restore CS1591
 		#endregion
 	}
@@ -296,6 +309,12 @@ namespace UnrealBuildTool
 		public readonly bool bFileSharingEnabled = false;
 
 		/// <summary>
+		/// true if the iOS app should adopt the UIScene-based lifecycle (TN3187). Compile-time only.
+		/// </summary>
+		[ConfigFile(ConfigHierarchyType.Engine, "/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bUseSceneBasedLifecycle")]
+		public readonly bool bUseSceneBasedLifecycle = false;
+
+		/// <summary>
 		/// The bundle identifier
 		/// </summary>
 		[ConfigFile(ConfigHierarchyType.Engine, "/Script/IOSRuntimeSettings.IOSRuntimeSettings", "BundleIdentifier")]
@@ -360,9 +379,11 @@ namespace UnrealBuildTool
 						return "17.0";
 					case "IOS_18":
 						return "18.0";
+					case "IOS_26":
+						return "26.0";
 					case "IOS_Minimum":
 					default:
-						if (String.IsNullOrEmpty(MinimumIOSVersion) || MinimumIOSVersion.StartsWith("IOS_"))
+						if (String.IsNullOrEmpty(MinimumIOSVersion) || MinimumIOSVersion.StartsWith("IOS_", StringComparison.Ordinal))
 						{
 							return UEBuildPlatformSDK.GetSDKForPlatform("IOS")!.GetSoftwareInfo()!.Min!;
 						}
@@ -427,7 +448,9 @@ namespace UnrealBuildTool
 			{
 				BundleIdentifier = Bundle;
 			}
-			BundleIdentifier = BundleIdentifier.Replace("[PROJECT_NAME]", ((ProjectFile != null) ? ProjectFile.GetFileNameWithoutAnyExtensions() : "UnrealGame")).Replace("_", "");
+
+			string ProjectName = (ProjectFile != null) ? ProjectFile.GetFileNameWithoutAnyExtensions() : "UnrealGame";
+			BundleIdentifier = BundleIdentifier.Replace("[PROJECT_NAME]", ProjectName, System.StringComparison.Ordinal).Replace("_", "", StringComparison.Ordinal);
 		}
 	}
 
@@ -461,8 +484,9 @@ namespace UnrealBuildTool
 
 			if (!String.IsNullOrEmpty(SigningCertificate))
 			{
-				List<string> Certs = AppleCodeSign.FindCertificates();
-				List<FileReference> Provisions = AppleCodeSign.FindProvisions(ProjectSettings.BundleIdentifier, bForDistribution, out _);
+				// TODO: Verify if there are side-effects that require these methods to run.
+				_ = AppleCodeSign.FindCertificates();
+				_ = AppleCodeSign.FindProvisions(ProjectSettings.BundleIdentifier, bForDistribution, out _);
 			}
 			else
 			{
@@ -483,14 +507,10 @@ namespace UnrealBuildTool
 			{
 
 				SigningCertificate = "";
-				MobileProvision = "";
 				MobileProvisionFile = null;
 				Logger.LogInformation("Provision not specified or not found for {Project}, searching for compatible match...", ((ProjectFile != null) ? ProjectFile.GetFileNameWithoutAnyExtensions() : "UnrealGame"));
 
-				if (AppleCodeSign.FindCertAndProvision(ProjectSettings.BundleIdentifier, out MobileProvisionFile, out SigningCertificate))
-				{
-					MobileProvision = MobileProvisionFile!.FullName;
-				}
+				_ = AppleCodeSign.FindCertAndProvision(ProjectSettings.BundleIdentifier, out MobileProvisionFile, out SigningCertificate);
 
 				if (MobileProvisionFile != null)
 				{
@@ -499,7 +519,7 @@ namespace UnrealBuildTool
 			}
 
 			// add to the dictionary
-			SigningCertificate = SigningCertificate.Replace("\"", "");
+			SigningCertificate = SigningCertificate.Replace("\"", "", StringComparison.Ordinal);
 
 			// read the provision to get the UUID
 			if (MobileProvisionFile == null)
@@ -544,93 +564,53 @@ namespace UnrealBuildTool
 					Buffer.BlockCopy(AllBytes, (int)StartIndex, TextBytes, 0, (int)(EndIndex - StartIndex));
 
 					string AllText = Encoding.UTF8.GetString(TextBytes);
-					int idx = AllText.IndexOf("<key>UUID</key>");
+					int idx = AllText.IndexOf("<key>UUID</key>", StringComparison.Ordinal);
 					if (idx > 0)
 					{
-						idx = AllText.IndexOf("<string>", idx);
+						idx = AllText.IndexOf("<string>", idx, StringComparison.Ordinal);
 						if (idx > 0)
 						{
 							idx += "<string>".Length;
-							MobileProvisionUUID = AllText.Substring(idx, AllText.IndexOf("</string>", idx) - idx);
+							MobileProvisionUUID = AllText.Substring(idx, AllText.IndexOf("</string>", idx, StringComparison.Ordinal) - idx);
 						}
 					}
-					idx = AllText.IndexOf("<key>com.apple.developer.team-identifier</key>");
+					idx = AllText.IndexOf("<key>com.apple.developer.team-identifier</key>", StringComparison.Ordinal);
 					if (idx > 0)
 					{
-						idx = AllText.IndexOf("<string>", idx);
+						idx = AllText.IndexOf("<string>", idx, StringComparison.Ordinal);
 						if (idx > 0)
 						{
 							idx += "<string>".Length;
-							TeamUUID = AllText.Substring(idx, AllText.IndexOf("</string>", idx) - idx);
+							TeamUUID = AllText.Substring(idx, AllText.IndexOf("</string>", idx, StringComparison.Ordinal) - idx);
 						}
 					}
-					idx = AllText.IndexOf("<key>application-identifier</key>");
+					idx = AllText.IndexOf("<key>application-identifier</key>", StringComparison.Ordinal);
 					if (idx > 0)
 					{
-						idx = AllText.IndexOf("<string>", idx);
+						idx = AllText.IndexOf("<string>", idx, StringComparison.Ordinal);
 						if (idx > 0)
 						{
 							idx += "<string>".Length;
-							string FullID = AllText.Substring(idx, AllText.IndexOf("</string>", idx) - idx);
-							BundleIdentifier = FullID.Substring(FullID.IndexOf('.') + 1);
+							string FullID = AllText.Substring(idx, AllText.IndexOf("</string>", idx, StringComparison.Ordinal) - idx);
+							BundleIdentifier = FullID.Substring(FullID.IndexOf('.', StringComparison.Ordinal) + 1);
 						}
 					}
-					idx = AllText.IndexOf("<key>Name</key>");
+					idx = AllText.IndexOf("<key>Name</key>", StringComparison.Ordinal);
 					if (idx > 0)
 					{
-						idx = AllText.IndexOf("<string>", idx);
+						idx = AllText.IndexOf("<string>", idx, StringComparison.Ordinal);
 						if (idx > 0)
 						{
 							idx += "<string>".Length;
-							MobileProvisionName = AllText.Substring(idx, AllText.IndexOf("</string>", idx) - idx);
+							MobileProvisionName = AllText.Substring(idx, AllText.IndexOf("</string>", idx, StringComparison.Ordinal) - idx);
 						}
 					}
 				}
 
 				if (String.IsNullOrEmpty(MobileProvisionUUID) || String.IsNullOrEmpty(TeamUUID))
 				{
-					MobileProvision = null;
 					SigningCertificate = null;
 					Logger.LogInformation("Failed to parse the mobile provisioning profile.");
-				}
-			}
-		}
-
-		void IPPDataReceivedHandler(object Sender, DataReceivedEventArgs Line, ILogger Logger)
-		{
-			if ((Line != null) && (Line.Data != null))
-			{
-				if (Line.Data.StartsWith("IPP WARNING:"))
-				{
-					// Don't output IPP warnings to the console as they may not be warnings relevant to the build and could cause build failures.
-					Logger.LogDebug("{LineData}", Line.Data);
-				}
-				else
-				{
-					Logger.LogInformation("{LineData}", Line.Data);
-				}
-
-				if (!String.IsNullOrEmpty(SigningCertificate))
-				{
-					if (Line.Data.Contains("CERTIFICATE-") && Line.Data.Contains(SigningCertificate))
-					{
-						bHaveCertificate = true;
-					}
-				}
-				else
-				{
-					int cindex = Line.Data.IndexOf("CERTIFICATE-");
-					int pindex = Line.Data.IndexOf("PROVISION-");
-					if (cindex > -1 && pindex > -1)
-					{
-						cindex += "CERTIFICATE-".Length;
-						SigningCertificate = Line.Data.Substring(cindex, pindex - cindex - 1);
-						pindex += "PROVISION-".Length;
-						if (pindex < Line.Data.Length)
-						{
-							MobileProvisionFile = new FileReference(Line.Data.Substring(pindex));
-						}
-					}
 				}
 			}
 		}
@@ -653,9 +633,9 @@ namespace UnrealBuildTool
 
 	class IOSPlatform : AppleBuildPlatform
 	{
-		List<IOSProjectSettings> CachedProjectSettings = new List<IOSProjectSettings>();
-		List<IOSProjectSettings> CachedProjectSettingsByBundle = new List<IOSProjectSettings>();
-		Dictionary<string, IOSProvisioningData> ProvisionCache = new Dictionary<string, IOSProvisioningData>();
+		readonly List<IOSProjectSettings> CachedProjectSettings = new List<IOSProjectSettings>();
+		readonly List<IOSProjectSettings> CachedProjectSettingsByBundle = new List<IOSProjectSettings>();
+		readonly Dictionary<string, IOSProvisioningData> ProvisionCache = new Dictionary<string, IOSProvisioningData>();
 
 		public IOSPlatform(UEBuildPlatformSDK InSDK, ILogger Logger)
 			: this(InSDK, UnrealTargetPlatform.IOS, Logger)
@@ -689,9 +669,9 @@ namespace UnrealBuildTool
 
 			Target.IOSPlatform.ProjectSettings = ((IOSPlatform)GetBuildPlatform(Target.Platform)).ReadProjectSettings(Target.ProjectFile);
 
-			if (!AppleExports.UseModernXcode(Target.ProjectFile))
+			if (AppleExports.CreatingAppOnWindows(Target.ProjectFile))
 			{
-				// if we are stripping the executable, or if the project requested it, or if it's a buildmachine, generate the dsym
+				// In apple on windows mode, if we are stripping the executable, or if the project requested it, or if it's a buildmachine, generate the dsym
 				if (Target.IOSPlatform.bStripSymbols || Target.IOSPlatform.ProjectSettings.bGeneratedSYMFile || Unreal.IsBuildMachine())
 				{
 					Target.IOSPlatform.bGeneratedSYM = true;
@@ -706,10 +686,9 @@ namespace UnrealBuildTool
 		{
 			base.ValidateTarget(Target);
 
-
 			if (Target.bShouldCompileAsDLL)
 			{
-				int PreviousDefinition = Target.GlobalDefinitions.FindIndex(s => s.Contains("BUILD_EMBEDDED_APP"));
+				int PreviousDefinition = Target.GlobalDefinitions.FindIndex(s => s.Contains("BUILD_EMBEDDED_APP", StringComparison.Ordinal));
 				if (PreviousDefinition >= 0)
 				{
 					Target.GlobalDefinitions.RemoveAt(PreviousDefinition);
@@ -841,6 +820,57 @@ namespace UnrealBuildTool
 			return ProjectSettings;
 		}
 
+		/// <summary>
+		/// Checks if bindless is enabled for any supported iOS shader platform.
+		/// Returns true if framework should be included for iOS.
+		/// </summary>
+		private static bool ShouldIncludeMetalShaderConverterForIOS(ReadOnlyTargetRules Target)
+		{
+			// Read Engine config hierarchy for iOS platform
+			ConfigHierarchy Ini = ConfigCache.ReadHierarchy(
+				ConfigHierarchyType.Engine,
+				DirectoryReference.FromFile(Target.ProjectFile),
+				UnrealTargetPlatform.IOS);
+
+			// Read platform support settings from IOSRuntimeSettings
+			Ini.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bSupportsMetal", out bool bSupportsMetal);
+			Ini.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bSupportsMetalMobileSM5", out bool bSupportsMetalMobileSM5);
+			Ini.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bSupportsMetalMobileSM6", out bool bSupportsMetalMobileSM6);
+
+			// Check each shader platform: bindless must be enabled AND platform must be supported
+			// METAL_ES3_1_IOS
+			if (bSupportsMetal)
+			{
+				if (Ini.TryGetValue("ShaderPlatformConfig METAL_ES3_1_IOS", "BindlessConfiguration", out string? ES31Config) &&
+					!string.IsNullOrEmpty(ES31Config) && !ES31Config.Equals("Disabled", StringComparison.OrdinalIgnoreCase))
+				{
+					return true;
+				}
+			}
+
+			// METAL_SM5_IOS
+			if (bSupportsMetalMobileSM5)
+			{
+				if (Ini.TryGetValue("ShaderPlatformConfig METAL_SM5_IOS", "BindlessConfiguration", out string? SM5Config) &&
+					!string.IsNullOrEmpty(SM5Config) && !SM5Config.Equals("Disabled", StringComparison.OrdinalIgnoreCase))
+				{
+					return true;
+				}
+			}
+
+			// METAL_SM6_IOS
+			if (bSupportsMetalMobileSM6)
+			{
+				if (Ini.TryGetValue("ShaderPlatformConfig METAL_SM6_IOS", "BindlessConfiguration", out string? SM6Config) &&
+					!string.IsNullOrEmpty(SM6Config) && !SM6Config.Equals("Disabled", StringComparison.OrdinalIgnoreCase))
+				{
+					return true;
+				}
+			}
+
+			return false;
+		}
+
 		protected virtual IOSProjectSettings CreateProjectSettings(FileReference? ProjectFile, string? Bundle)
 		{
 			return new IOSProjectSettings(ProjectFile, Bundle);
@@ -899,14 +929,14 @@ namespace UnrealBuildTool
 			return BuildHostPlatform.Current.Platform == UnrealTargetPlatform.Mac;
 		}
 
-		public bool HasCustomIcons(DirectoryReference ProjectDirectoryName, ILogger Logger)
+		public static bool HasCustomIcons(DirectoryReference ProjectDirectoryName, ILogger Logger)
 		{
 			string IconDir = Path.Combine(ProjectDirectoryName.FullName, "Build", "IOS", "Resources", "Graphics");
 			if (Directory.Exists(IconDir))
 			{
 				foreach (string f in Directory.EnumerateFiles(IconDir))
 				{
-					if (f.Contains("Icon") && Path.GetExtension(f).Contains(".png"))
+					if (f.Contains("Icon", StringComparison.Ordinal) && Path.GetExtension(f).Contains(".png", StringComparison.Ordinal))
 					{
 						Logger.LogInformation("Requiring custom build because project {Project} has custom icons", Path.GetFileName(ProjectDirectoryName.FullName));
 						return true;
@@ -941,7 +971,7 @@ namespace UnrealBuildTool
 
 			// look up iOS specific settings
 			if (!DoProjectSettingsMatchDefault(Platform, ProjectDirectoryName, "/Script/IOSRuntimeSettings.IOSRuntimeSettings",
-					BoolKeys, null, StringKeys, Logger))
+					BoolKeys, null, StringKeys))
 			{
 				return false;
 			}
@@ -993,36 +1023,39 @@ namespace UnrealBuildTool
 
 			AddPlatformStaticShaders(Target, Rules, []);
 
-			if ((Target.Platform == UnrealTargetPlatform.Win64) || (Target.Platform == UnrealTargetPlatform.Mac))
+			if (Target.Platform == UnrealTargetPlatform.Win64 || Target.Platform == UnrealTargetPlatform.Mac)
 			{
-				// For Windows we use the MetalDeveloperTools and we will check if the toolchain is present at runtime
-				bool bBuildShaderFormats = Target.bForceBuildShaderFormats || Target.Platform == UnrealTargetPlatform.Win64;
-				if (!Target.bBuildRequiresCookedData)
+				bool bBuildShaderFormats = Target.bForceBuildShaderFormats;
+				if (!Target.bBuildRequiresCookedData && Target.Type != TargetType.Program)
+				{
+					if (ModuleName == "TargetPlatform")
+					{
+						bBuildShaderFormats = true;
+					}
+				}
+
+				if (!Target.bBuildRequiresCookedData && Target.bBuildDeveloperTools)
 				{
 					if (ModuleName == "Engine")
 					{
-						if (Target.bBuildDeveloperTools)
-						{
-							Rules.DynamicallyLoadedModuleNames.Add("IOSTargetPlatformSettings");
-							Rules.DynamicallyLoadedModuleNames.Add("TVOSTargetPlatformSettings");
+						Rules.DynamicallyLoadedModuleNames.Add("IOSTargetPlatformSettings");
+						Rules.DynamicallyLoadedModuleNames.Add("TVOSTargetPlatformSettings");
 
-							if (bIsPlatformAvailableForTargetWithSDK)
-							{
-								Rules.DynamicallyLoadedModuleNames.Add("IOSTargetPlatform");
-								Rules.DynamicallyLoadedModuleNames.Add("IOSTargetPlatformControls");
-								Rules.DynamicallyLoadedModuleNames.Add("TVOSTargetPlatform");
-								Rules.DynamicallyLoadedModuleNames.Add("TVOSTargetPlatformControls");
-							}
+						if (bIsPlatformAvailableForTargetWithSDK)
+						{
+							Rules.DynamicallyLoadedModuleNames.Add("IOSTargetPlatform");
+							Rules.DynamicallyLoadedModuleNames.Add("IOSTargetPlatformControls");
+							Rules.DynamicallyLoadedModuleNames.Add("TVOSTargetPlatform");
+							Rules.DynamicallyLoadedModuleNames.Add("TVOSTargetPlatformControls");
 						}
 					}
 					else if (ModuleName == "TargetPlatform")
 					{
 						if (bIsPlatformAvailableForTargetWithSDK)
 						{
-							bBuildShaderFormats = true;
 							Rules.DynamicallyLoadedModuleNames.Add("TextureFormatASTC");
 							Rules.DynamicallyLoadedModuleNames.Add("TextureFormatETC2");
-							if (Target.bBuildDeveloperTools && Target.bCompileAgainstEngine)
+							if (Target.bCompileAgainstEngine)
 							{
 								Rules.DynamicallyLoadedModuleNames.Add("AudioFormatADPCM");
 							}
@@ -1114,6 +1147,7 @@ namespace UnrealBuildTool
 			}
 
 			CompileEnvironment.Definitions.Add("PLATFORM_IOS=1");
+			CompileEnvironment.Definitions.Add("UE_PLATFORM_IOS=1");
 			// set a define that is _only_ on iPhones, and not AppleTV, etc
 			if (Target.Platform == UnrealTargetPlatform.IOS)
 			{
@@ -1164,6 +1198,20 @@ namespace UnrealBuildTool
 				CompileEnvironment.Definitions.Add("ENABLE_ADVERTISING_IDENTIFIER=1");
 			}
 
+			if (Target.bPGOOptimize || Target.bPGOProfile)
+			{
+				Logger.LogInformation("PGO {PgoType} build", Target.bPGOOptimize ? "optimize" : "profile");
+
+				CompileEnvironment.PGODirectory = DirectoryReference.Combine(Target.ProjectFile?.Directory ?? Unreal.WritableEngineDirectory, "Platforms", "IOS", "Build", "PGO").FullName;
+				CompileEnvironment.PGOFilenamePrefix = String.Format("{0}-IOS.profdata", Target.Name);
+
+				LinkEnvironment.PGODirectory = CompileEnvironment.PGODirectory;
+				LinkEnvironment.PGOFilenamePrefix = CompileEnvironment.PGOFilenamePrefix;
+
+				Logger.LogInformation("PGO Dir: {PgoDir}", CompileEnvironment.PGODirectory);
+				Logger.LogInformation("PGO Prefix: {PgoPrefix}", CompileEnvironment.PGOFilenamePrefix);
+			}
+
 			// if the project has an Oodle compression Dll, enable the decompressor on IOS
 			if (Target.ProjectFile != null)
 			{
@@ -1195,6 +1243,18 @@ namespace UnrealBuildTool
 			{
 				CompileEnvironment.Definitions.Add("UE_WITH_STORE_KIT=0");
 			}
+
+			CompileEnvironment.Definitions.Add("UE_IOS_SCENE_LIFECYCLE=" + (ProjectSettings.bUseSceneBasedLifecycle ? "1" : "0"));
+
+			if (Target.IOSPlatform.bEnableRayTracing && Target.IOSPlatform.bSupportsMetalMobileSM6 && Target.Type != TargetType.Server)
+			{
+				CompileEnvironment.Definitions.Add("RHI_RAYTRACING=1");
+			}
+
+			if (ShouldIncludeMetalShaderConverterForIOS(Target))
+			{
+				CompileEnvironment.Definitions.Add("PLATFORM_SUPPORTS_BINDLESS_RENDERING=1");
+			}
 		}
 
 		/// <summary>
@@ -1225,11 +1285,7 @@ namespace UnrealBuildTool
 		/// <inheritdoc/>
 		public override void Deploy(TargetReceipt Receipt)
 		{
-			if (Receipt.HasValueForAdditionalProperty("CompileAsDll", "true"))
-			{
-				// IOSToolchain.PostBuildSync handles the copy, nothing else to do here
-			}
-			else
+			if (!Receipt.HasValueForAdditionalProperty("CompileAsDll", "true"))
 			{
 				new UEDeployIOS(Logger).PrepTargetForDeployment(Receipt);
 			}

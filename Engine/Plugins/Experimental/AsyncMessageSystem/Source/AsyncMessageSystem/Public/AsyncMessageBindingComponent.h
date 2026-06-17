@@ -39,7 +39,8 @@ public:
  * A blueprint component which will allow you to specify a specific endpoint to use
  * when queueing messages or binding listeners to the Async Message System.
  *
- * By default, this will create an endpoint on BeginPlay and destroy it on EndPlay.
+ * By default, this will create an endpoint on InitializeComponent (making it ready for use during Begin Play) 
+ * and destroy it on UninitializeComponent.
  */
 UCLASS(MinimalAPI, BlueprintType, HideCategories=(Object,Replication,Navigation), Meta=(BlueprintSpawnableComponent))
 class UAsyncMessageBindingComponent :
@@ -51,8 +52,8 @@ class UAsyncMessageBindingComponent :
 protected:
 
 	//~ Begin UActorComponent interface
-	virtual void BeginPlay() override;
-	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+	virtual void InitializeComponent() override;
+	virtual void UninitializeComponent() override;
 	//~ end UActorComponent interface
 
 	//~ Begin IAsyncMessageBindingEndpointInterface

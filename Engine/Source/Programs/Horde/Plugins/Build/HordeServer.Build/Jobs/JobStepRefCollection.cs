@@ -11,7 +11,9 @@ using HordeServer.Server;
 using HordeServer.Streams;
 using HordeServer.Telemetry;
 using HordeServer.Utilities;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using MongoDB.Bson;
 using MongoDB.Bson.Serialization.Attributes;
 using MongoDB.Driver;
 
@@ -26,6 +28,12 @@ namespace HordeServer.Jobs
 		{
 			[BsonId]
 			public JobStepRefId Id { get; set; }
+
+			public JobId? JobId { get; set; }
+
+			public JobStepBatchId? BatchId { get; set; }
+
+			public JobStepId? StepId { get; set; }
 
 			public string JobName { get; set; } = "Unknown";
 
@@ -112,9 +120,12 @@ namespace HordeServer.Jobs
 			IReadOnlyList<int>? IJobStepRef.IssueIds => IssueIds;
 			IReadOnlyList<string>? IJobStepRef.Metadata => Metadata;
 
-			public JobStepRef(JobStepRefId id, string jobName, string nodeName, StreamId streamId, TemplateId templateId, CommitIdWithOrder commitId, LogId? logId, PoolId? poolId, AgentId? agentId, JobStepState? state, JobStepOutcome? outcome, bool updateIssues, CommitIdWithOrder? lastSuccess, CommitIdWithOrder? lastWarning, float batchWaitTime, float batchInitTime, DateTime jobStartTimeUtc, DateTime startTimeUtc, DateTime? finishTimeUtc, List<string>? stepMetadata = null)
+			public JobStepRef(JobStepRefId id, JobId? jobId, JobStepBatchId? batchId, JobStepId? stepId, string jobName, string nodeName, StreamId streamId, TemplateId templateId, CommitIdWithOrder commitId, LogId? logId, PoolId? poolId, AgentId? agentId, JobStepState? state, JobStepOutcome? outcome, bool updateIssues, CommitIdWithOrder? lastSuccess, CommitIdWithOrder? lastWarning, float batchWaitTime, float batchInitTime, DateTime jobStartTimeUtc, DateTime startTimeUtc, DateTime? finishTimeUtc, List<string>? stepMetadata = null)
 			{
 				Id = id;
+				JobId = jobId;
+				BatchId = batchId;
+				StepId = stepId;
 				JobName = jobName;
 				Name = nodeName;
 				StreamId = streamId;
@@ -149,43 +160,59 @@ namespace HordeServer.Jobs
 			List<MongoIndex<JobStepRef>> indexes = new List<MongoIndex<JobStepRef>>();
 			indexes.Add(keys => keys.Ascending(x => x.StreamId).Ascending(x => x.TemplateId).Ascending(x => x.Name).Descending(x => x.CommitOrder));
 
+			// Index for obId, batchId, stepId hierarchical queries.
+			// Using this index, we can cost-effectively query:
+			//	- All job step refs belonging to a specific job
+			//	- All job step refs belonging to a batch (of a job)
+			indexes.Add(keys => keys.Ascending(x => x.JobId).Ascending(x => x.BatchId).Ascending(x => x.StepId));
+
 			_jobStepRefs = mongoService.GetCollection<JobStepRef>("JobStepRefs", indexes);
 			_telemetryWriter = telemetryWriter;
 			_buildConfig = buildConfig;
 		}
 
 		/// <inheritdoc/>
-		public async Task<IJobStepRef> InsertOrReplaceAsync(JobStepRefId id, string jobName, string stepName, StreamId streamId, TemplateId templateId, CommitIdWithOrder commitId, LogId? logId, PoolId? poolId, AgentId? agentId, JobStepState? state, JobStepOutcome? outcome, bool updateIssues, CommitIdWithOrder? lastSuccess, CommitIdWithOrder? lastWarning, float waitTime, float initTime, DateTime jobStartTimeUtc, DateTime startTimeUtc, DateTime? finishTimeUtc, List<string>? stepMetadata = null)
+		public async Task<IJobStepRef> InsertOrReplaceAsync(JobStepRefId id, string jobName, string stepName, StreamId streamId, TemplateId templateId, CommitIdWithOrder commitId, LogId? logId, PoolId? poolId, AgentId? agentId, JobStepState? state, JobStepOutcome? outcome, bool updateIssues, CommitIdWithOrder? lastSuccess, CommitIdWithOrder? lastWarning, float waitTime, float initTime, DateTime jobStartTimeUtc, DateTime startTimeUtc, DateTime? finishTimeUtc, List<string>? stepMetadata = null, ILogger? logger = null)
 		{
-			JobStepRef newJobStepRef = new JobStepRef(id, jobName, stepName, streamId, templateId, commitId, logId, poolId, agentId, state, outcome, updateIssues, lastSuccess, lastWarning, waitTime, initTime, jobStartTimeUtc, startTimeUtc, finishTimeUtc, stepMetadata);
+			JobStepRef newJobStepRef = new JobStepRef(id, id.JobId, id.BatchId, id.StepId, jobName, stepName, streamId, templateId, commitId, logId, poolId, agentId, state, outcome, updateIssues, lastSuccess, lastWarning, waitTime, initTime, jobStartTimeUtc, startTimeUtc, finishTimeUtc, stepMetadata);
 			await _jobStepRefs.ReplaceOneAsync(Builders<JobStepRef>.Filter.Eq(x => x.Id, newJobStepRef.Id), newJobStepRef, new ReplaceOptions { IsUpsert = true });
 
-			if (_buildConfig.CurrentValue.TryGetStream(streamId, out StreamConfig? streamConfig) && !streamConfig.TelemetryStoreId.IsEmpty)
+			try
 			{
-				_telemetryWriter.WriteEvent(streamConfig.TelemetryStoreId, new
+				if (_buildConfig.CurrentValue.TryGetStream(streamId, out StreamConfig? streamConfig) && !streamConfig.TelemetryStoreId.IsEmpty)
 				{
-					EventName = "State.JobStepRef",
-					Id = id.ToString(),
-					JobId = id.JobId.ToString(),
-					BatchId = id.BatchId.ToString(),
-					StepId = id.StepId.ToString(),
-					AgentId = agentId,
-					BatchInitTime = initTime,
-					BatchWaitTime = waitTime,
-					Change = commitId,
-					FinishTime = finishTimeUtc,
-					JobName = jobName,
-					JobStartTime = jobStartTimeUtc,
-					StepName = stepName,
-					State = state,
-					Outcome = outcome,
-					PoolId = poolId,
-					StartTime = startTimeUtc,
-					StreamId = streamId,
-					TemplateId = templateId,
-					UpdateIssues = updateIssues,
-					Duration = (finishTimeUtc != null) ? (double?)(finishTimeUtc.Value - startTimeUtc).TotalSeconds : null
-				});
+					string? message = stepMetadata?.FirstOrDefault(m => m.StartsWith(JobReportMetadataKeys.MessageKey + "=", StringComparison.Ordinal))?.Substring(JobReportMetadataKeys.MessageKey.Length + 1);
+					string? messageSeverity = stepMetadata?.FirstOrDefault(m => m.StartsWith(JobReportMetadataKeys.MessageSeverityKey + "=", StringComparison.Ordinal))?.Substring(JobReportMetadataKeys.MessageSeverityKey.Length + 1);
+					
+					_telemetryWriter.WriteEvent(streamConfig.TelemetryStoreId, new JobStepRefTelemetry(
+						id.ToString(),
+						id.JobId.ToString(),
+						id.BatchId.ToString(),
+						id.StepId.ToString(),
+						agentId,
+						initTime,
+						waitTime,
+						commitId?.Name,
+						finishTimeUtc,
+						jobName,
+						jobStartTimeUtc,
+						stepName,
+						state,
+						outcome,
+						poolId,
+						startTimeUtc,
+						streamId,
+						templateId,
+						updateIssues,
+						(finishTimeUtc != null) ? (double?)(finishTimeUtc.Value - startTimeUtc).TotalSeconds : null,
+						message,
+						messageSeverity)
+					);
+				}
+			}
+			catch (Exception ex)
+			{
+				logger?.LogError(ex, "Unable to create job step ref telemetry.");
 			}
 
 			return newJobStepRef;
@@ -230,7 +257,7 @@ namespace HordeServer.Jobs
 		}
 
 		/// <inheritdoc/>
-		public async Task<List<IJobStepRef>> GetStepsForNodeAsync(StreamId streamId, TemplateId templateId, string nodeName, CommitIdWithOrder? commitId, bool includeFailed, int maxCount, CancellationToken cancellationToken)
+		public async Task<List<IJobStepRef>> GetStepsForNodeAsync(StreamId streamId, TemplateId templateId, string nodeName, CommitIdWithOrder? commitId, bool includeFailed, int maxCount, bool includePreStartAndSkippedStates, CancellationToken cancellationToken)
 		{
 			// Find all the steps matching the given criteria
 			FilterDefinitionBuilder<JobStepRef> filterBuilder = Builders<JobStepRef>.Filter;
@@ -246,6 +273,12 @@ namespace HordeServer.Jobs
 			if (!includeFailed)
 			{
 				filter &= filterBuilder.Ne(x => x.Outcome, JobStepOutcome.Failure);
+			}
+			if (!includePreStartAndSkippedStates)
+			{
+				filter &= filterBuilder.Ne(x => x.State, JobStepState.Skipped);
+				filter &= filterBuilder.Ne(x => x.State, JobStepState.Ready);
+				filter &= filterBuilder.Ne(x => x.State, JobStepState.Waiting);
 			}
 
 			List<JobStepRef> steps = await _jobStepRefs.Find(filter).SortByDescending(x => x.CommitOrder).ThenByDescending(x => x.StartTimeUtc).Limit(maxCount).ToListAsync(cancellationToken);

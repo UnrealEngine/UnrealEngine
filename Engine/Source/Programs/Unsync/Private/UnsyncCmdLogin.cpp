@@ -46,7 +46,7 @@ CmdLogin(const FCmdLoginOptions& Options)
 
 	const FAuthDesc AuthDesc = FAuthDesc::FromHelloResponse(*HelloResponseResult);
 
-	TResult<FAuthToken> AuthTokenResult = Authenticate(AuthDesc, RefreshThreshold);
+	TResult<FAuthToken> AuthTokenResult = Authenticate(AuthDesc, Options.Remote.RecvTimeoutSeconds, RefreshThreshold);
 
 	if (AuthTokenResult.IsOk())
 	{
@@ -60,7 +60,7 @@ CmdLogin(const FCmdLoginOptions& Options)
 			{
 				Request.Url = "/api/v1/login";
 			}
-			if (Options.Remote.Protocol == EProtocolFlavor::Horde)
+			else if (Options.Remote.Protocol == EProtocolFlavor::Horde)
 			{
 				Request.Url = "/api/v1/projects";
 			}

@@ -5,7 +5,7 @@
 #include "MetaHumanCharacter.h"
 #include "MetaHumanCharacterEditorActorInterface.h"
 #include "MetaHumanCharacterEditorSubsystem.h"
-#include "MetaHumanCharacterInstance.h"
+#include "MetaHumanInstance.h"
 #include "MetaHumanCharacterPipelineSpecification.h"
 #include "MetaHumanCollection.h"
 #include "MetaHumanWardrobeItem.h"
@@ -75,8 +75,11 @@ void UMetaHumanCharacterEditorCostumeTool::Setup()
 	UMetaHumanCharacter* Character = UE::ToolTarget::GetTargetMetaHumanCharacter(Target);
 	check(Character);
 
+	UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
+
 	PropertyObject = NewObject<UMetaHumanCharacterEditorCostumeToolProperties>();
-	PropertyObject->Collection = Character->GetMutableInternalCollection();
+	PropertyObject->Character = Character;
+	PropertyObject->Collection = Subsystem->GetPreviewCollection(Character);
 
 	AddToolPropertySource(PropertyObject);
 
@@ -93,7 +96,7 @@ void UMetaHumanCharacterEditorCostumeTool::UpdateCostumeItems()
 	TArray<TObjectPtr<UMetaHumanCharacterEditorCostumeItem>>& CostumeItems = PropertyObject->CostumeItems;
 	CostumeItems.Reset();
 
-	TNotNull<const UMetaHumanCharacterInstance*> MetaHumanInstance = PropertyObject->Collection->GetDefaultInstance();
+	TNotNull<const UMetaHumanInstance*> MetaHumanInstance = PropertyObject->Collection->GetDefaultInstance();
 	const TArray<FMetaHumanPipelineSlotSelectionData>& SlotSelections = MetaHumanInstance->GetSlotSelectionData();
 	for (const FMetaHumanPipelineSlotSelectionData& SlotSelection : SlotSelections)
 	{
@@ -113,10 +116,19 @@ void UMetaHumanCharacterEditorCostumeTool::UpdateCostumeItems()
 		UMetaHumanCharacterEditorCostumeItem* NewItem = NewObject<UMetaHumanCharacterEditorCostumeItem>();
 		if (NewItem)
 		{
+			const FMetaHumanPaletteItemPath ItemPath = SlotSelection.Selection.GetSelectedItemPath();
+
 			NewItem->SlotName = SlotSelection.Selection.SlotName;
-			NewItem->ItemPath = SlotSelection.Selection.GetSelectedItemPath();
+			NewItem->ItemPath = ItemPath;
 			NewItem->WardrobeItem = Item.WardrobeItem;
-			NewItem->InstanceParameters = MetaHumanInstance->GetCurrentInstanceParametersForItem(SlotSelection.Selection.GetSelectedItemPath());
+			NewItem->InstanceParameters = MetaHumanInstance->GetCurrentInstanceParametersForItem(ItemPath);
+
+			TMap<FMetaHumanPaletteItemPath, FInstancedPropertyBag> AssemblyParams = MetaHumanInstance->GetAssemblyParameters();
+			if (const FInstancedPropertyBag* AssemblyParameters = AssemblyParams.Find(ItemPath))
+			{
+				NewItem->DefaultValues = *AssemblyParameters;
+			}
+
 			CostumeItems.Add(NewItem);
 		}
 	}

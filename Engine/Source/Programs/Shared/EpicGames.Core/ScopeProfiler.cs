@@ -4,14 +4,13 @@
 
 namespace EpicGames.Core
 {
-#if !__SCOPEPROFILER_AVAILABLE__
 #pragma warning disable IDE0060 // Remove unused parameter
 
 	/// <summary>
 	/// A stub/no-op scope-profiler API that can be replaced by another implementation to record execution of
 	/// instrumented scopes.
 	/// </summary>
-	public class ScopeProfiler 
+	public class ScopeProfiler
 	{
 		/// <summary>
 		/// Static instance of the profiler
@@ -37,7 +36,7 @@ namespace EpicGames.Core
 		/// <param name="name"></param>
 		/// <param name="bIsStall"></param>
 		public void StartScope(string name, bool bIsStall) { }
-		
+
 		/// <summary>
 		/// End a stacked scope. Must start and end on the same thread.
 		/// </summary>
@@ -81,6 +80,5 @@ namespace EpicGames.Core
 		}
 	}
 #pragma warning restore IDE0060 // Remove unused parameter
-#endif
 }
 

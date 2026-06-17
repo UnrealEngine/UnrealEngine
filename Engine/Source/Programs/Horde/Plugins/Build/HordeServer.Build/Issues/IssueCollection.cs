@@ -115,6 +115,28 @@ namespace HordeServer.Issues
 			[BsonIgnoreIfDefault, BsonDefaultValue(false)]
 			public bool FixSystemic { get; set; }
 
+			[BsonIgnore]
+			public CommitId? RootCommitId 
+			{
+				get => (RootCommitName != null) ? new CommitId(RootCommitName) : null;
+				set => RootCommitName = value?.Name;
+			}
+
+			[BsonElement("RootCommit"), BsonIgnoreIfNull]
+			public string? RootCommitName { get; set; }
+
+			[BsonIgnoreIfNull]
+			public UserId? RootCauseOwnerId { get; set; }
+
+			[BsonIgnoreIfNull]
+			public string? RootCauseCategory { get; set; }
+
+			[BsonIgnoreIfNull]
+			public string? RootCauseSummary { get; set; }
+
+			[BsonIgnoreIfNull]
+			public int? DuplicateIssueId { get; set; }
+
 			public List<IssueStreamDocument> Streams { get; set; } = new List<IssueStreamDocument>();
 
 			[BsonElement("Suspects"), BsonIgnoreIfNull]
@@ -470,6 +492,10 @@ namespace HordeServer.Issues
 			bool IIssueSpan.PromoteByDefault => PromoteByDefault ?? NotifySuspectsDeprecated;
 
 			public List<IssueSpanSuspectDocument> Suspects { get; set; }
+
+			[BsonIgnoreIfNull]
+			public int? MaxSuspectRank { get; set; }
+
 			public int IssueId { get; set; }
 			public int UpdateIndex { get; set; }
 
@@ -478,6 +504,7 @@ namespace HordeServer.Issues
 			IIssueStep IIssueSpan.LastFailure => LastFailure;
 			IIssueStep? IIssueSpan.NextSuccess => NextSuccess;
 			IReadOnlyList<IIssueSpanSuspect> IIssueSpan.Suspects => Suspects;
+			int? IIssueSpan.MaxSuspectRank => MaxSuspectRank;
 			IIssueFingerprint IIssueSpan.Fingerprint => Fingerprint;
 
 			private IssueSpanDocument()
@@ -512,6 +539,7 @@ namespace HordeServer.Issues
 				}
 				PromoteByDefault = newSpan.FirstFailure.PromoteByDefault;
 				Suspects = newSpan.Suspects.ConvertAll(x => new IssueSpanSuspectDocument(x));
+				MaxSuspectRank = newSpan.MaxSuspectRank;
 				IssueId = issueId;
 			}
 		}
@@ -633,26 +661,34 @@ namespace HordeServer.Issues
 		sealed class IssueLock : IAsyncDisposable
 		{
 			readonly RedisLock _redisLock;
+			readonly string _purpose;
 			readonly Stopwatch _timer = Stopwatch.StartNew();
 			readonly TelemetrySpan _telemetrySpan;
 			readonly ILogger _logger;
 
-			public IssueLock(RedisLock redisLock, Tracer tracer, ILogger logger)
+			public IssueLock(RedisLock redisLock, string purpose, Tracer tracer, ILogger logger)
 			{
 				_redisLock = redisLock;
-				_telemetrySpan = tracer.StartActiveSpan("Holding Issue Lock").SetAttribute("Stack", Environment.StackTrace);
+				_purpose = purpose;
+				_telemetrySpan = tracer.StartActiveSpan("Holding Issue Lock").SetAttribute("horde.purpose", _purpose);
 				_logger = logger;
 			}
 
 			public async ValueTask DisposeAsync()
 			{
+				try
+			{
 				_telemetrySpan.Dispose();
 				if (_timer.Elapsed.TotalSeconds >= 2.5)
 				{
-					_logger.LogWarning("Issue lock held for {TimeSpan}s. Released from {Stack}.", (int)_timer.Elapsed.TotalSeconds, Environment.StackTrace);
+						_logger.LogWarning("Issue lock '{Purpose}' held for {TimeSpan}s", _purpose, (int)_timer.Elapsed.TotalSeconds);
 					_timer.Reset();
 				}
+				}
+				finally
+				{
 				await _redisLock.DisposeAsync();
+				}
 			}
 		}
 
@@ -709,6 +745,8 @@ namespace HordeServer.Issues
 			List<MongoIndex<IssueSpanDocument>> issueSpanIndexes = new List<MongoIndex<IssueSpanDocument>>();
 			issueSpanIndexes.Add(keys => keys.Ascending(x => x.IssueId));
 			issueSpanIndexes.Add(keys => keys.Ascending(x => x.StreamId).Ascending(x => x.MinCommitOrder).Ascending(x => x.MaxCommitOrder));
+			// This index is created, though we need to move away from these C# index declarations, so only documenting it here
+			// issueSpanIndexes.Add(keys => keys.Ascending(x => x.StreamId).Ascending(x => x.ResolvedAt));
 			issueSpanIndexes.Add("StreamChanges", keys => keys.Ascending(x => x.StreamId).Ascending(x => x.TemplateRefId).Ascending(x => x.NodeName).Ascending(x => x.MinCommitOrder).Ascending(x => x.MaxCommitOrder));
 			_issueSpans = mongoService.GetCollection<IssueSpanDocument>("IssuesV2.Spans", issueSpanIndexes);
 
@@ -727,25 +765,25 @@ namespace HordeServer.Issues
 		}
 
 		/// <inheritdoc/>
-		public async Task<IAsyncDisposable> EnterCriticalSectionAsync()
+		public async Task<IAsyncDisposable> EnterCriticalSectionAsync(string purpose)
 		{
 			Stopwatch timer = Stopwatch.StartNew();
 			TimeSpan nextNotifyTime = TimeSpan.FromSeconds(10.0);
 
 			RedisLock issueLock = new(_redisService.GetDatabase(), "issues/lock");
-			using (TelemetrySpan telemetrySpan = _tracer.StartActiveSpan("Wait for Issue Lock").SetAttribute("Trace", Environment.StackTrace))
+			using (TelemetrySpan telemetrySpan = _tracer.StartActiveSpan("Wait for Issue Lock").SetAttribute("horde.purpose", purpose))
 			{
 				while (!await issueLock.AcquireAsync(TimeSpan.FromMinutes(1)))
 				{
 					if (timer.Elapsed > nextNotifyTime)
 					{
-						_logger.LogWarning("Waiting on lock over issue collection for {TimeSpan} ms", timer.ElapsedMilliseconds);
+						_logger.LogWarning("Waiting on lock '{Purpose}' over issue collection for {TimeSpan} ms", purpose, timer.ElapsedMilliseconds);
 						nextNotifyTime *= 2;
 					}
 					await Task.Delay(TimeSpan.FromMilliseconds(100));
 				}
 			}
-			return new IssueLock(issueLock, _tracer, _logger);
+			return new IssueLock(issueLock, purpose, _tracer, _logger);
 		}
 
 		async Task<IssueDocument?> TryUpdateIssueAsync(IIssue issue, UpdateDefinition<IssueDocument> update, CancellationToken cancellationToken)
@@ -909,6 +947,53 @@ namespace HordeServer.Issues
 					issueLogger.LogInformation("Issue was marked as not fixed as a systemic issue");
 				}
 			}
+
+			if (newIssue.RootCommitId != oldIssue.RootCommitId)
+			{
+				if (newIssue.RootCommitId == null)
+				{
+					issueLogger.LogInformation("Root commit for issue was cleared");
+				}
+				else
+				{
+					issueLogger.LogInformation("{Commit} marked as root commit for Issue", newIssue.RootCommitId);
+				}
+			}
+
+			if (newIssue.RootCauseOwnerId != oldIssue.RootCauseOwnerId)
+			{
+				if (newIssue.RootCauseOwnerId == null)
+				{
+					issueLogger.LogInformation("Root cause owner was cleared");
+				}
+				else
+				{
+					issueLogger.LogInformation("Root cause owner is {UserName} ({UserId})", await GetUserNameAsync(newIssue.RootCauseOwnerId, cancellationToken), newIssue.RootCauseOwnerId);
+				}
+			}
+
+			if (newIssue.RootCauseCategory != oldIssue.RootCauseCategory)
+			{
+				issueLogger.LogInformation("Changed root cause category to \"{Category}\"", newIssue.RootCauseCategory);
+			}
+
+			if (newIssue.RootCauseSummary != oldIssue.RootCauseSummary)
+			{
+				issueLogger.LogInformation("Changed root cause summary to \"{Summary}\"", newIssue.RootCauseSummary);
+			}
+
+			if (newIssue.DuplicateIssueId != oldIssue.DuplicateIssueId)
+			{
+				if (newIssue.DuplicateIssueId == null)
+				{
+					issueLogger.LogInformation("Duplicate Issue Id cleared");
+				}
+				else
+				{
+					issueLogger.LogInformation("Duplicate Issue Id set to {IssueId}", newIssue.DuplicateIssueId);
+				}
+			}
+
 			if (newIssue.ResolvedById != oldIssue.ResolvedById)
 			{
 				if (newIssue.ResolvedById == null)
@@ -1263,6 +1348,10 @@ namespace HordeServer.Issues
 			}
 			if (options.ResolvedById != null)
 			{
+				if (options.OwnerId != null && options.RootCauseOwnerId == null && issueDocument.RootCauseOwnerId == null)
+				{
+					options = options with { RootCauseOwnerId = options.OwnerId };
+				}
 				options = options with { OwnerId = options.OwnerId ?? options.ResolvedById, Acknowledged = options.Acknowledged ?? true };
 			}
 			if (options.OwnerId != null)
@@ -1328,6 +1417,66 @@ namespace HordeServer.Issues
 					updates.Add(Builders<IssueDocument>.Update.Unset(x => x.FixCommitName).Unset(x => x.FixChange).Unset(x => x.FixSystemic));
 				}
 			}
+			if (options.RootCommitId != null)
+			{
+				if (String.IsNullOrEmpty(options.RootCommitId.Name))
+				{
+					updates.Add(Builders<IssueDocument>.Update.Unset(x => x.RootCommitName));
+				}
+				else
+				{
+					updates.Add(Builders<IssueDocument>.Update.Set(x => x.RootCommitName, options.RootCommitId.Name));
+				}
+			}
+
+			if (options.RootCauseOwnerId != null)
+			{
+				if (options.RootCauseOwnerId.Value == UserId.Empty)
+				{
+					updates.Add(Builders<IssueDocument>.Update.Unset(x => x.RootCauseOwnerId));
+				}
+				else
+				{
+					updates.Add(Builders<IssueDocument>.Update.Set(x => x.RootCauseOwnerId, options.RootCauseOwnerId.Value));
+				}
+			}
+
+			if (options.RootCauseCategory != null)
+			{
+				if (options.RootCauseCategory.Length == 0)
+				{
+					updates.Add(Builders<IssueDocument>.Update.Unset(x => x.RootCauseCategory));
+				}
+				else
+				{
+					updates.Add(Builders<IssueDocument>.Update.Set(x => x.RootCauseCategory, options.RootCauseCategory));
+				}
+			}
+
+			if (options.RootCauseSummary != null)
+			{
+				if (options.RootCauseSummary.Length == 0)
+				{
+					updates.Add(Builders<IssueDocument>.Update.Unset(x => x.RootCauseSummary));
+				}
+				else
+				{
+					updates.Add(Builders<IssueDocument>.Update.Set(x => x.RootCauseSummary, options.RootCauseSummary));
+				}
+			}
+
+			if (options.DuplicateIssueId != null)
+			{
+				if (options.DuplicateIssueId < 0)
+				{
+					updates.Add(Builders<IssueDocument>.Update.Unset(x => x.DuplicateIssueId));
+				}
+				else if (options.DuplicateIssueId != issue.Id)
+				{
+					updates.Add(Builders<IssueDocument>.Update.Set(x => x.DuplicateIssueId, options.DuplicateIssueId));
+				}
+			}
+
 			if (options.ResolvedById != null)
 			{
 				if (options.ResolvedById.Value != UserId.Empty)
@@ -1618,7 +1767,7 @@ namespace HordeServer.Issues
 		}
 
 		/// <inheritdoc/>
-		public async Task<IIssueSpan?> TryUpdateSpanAsync(IIssueSpan span, NewIssueStepData? newLastSuccess = null, NewIssueStepData? newFailure = null, NewIssueStepData? newNextSuccess = null, List<NewIssueSpanSuspectData>? newSuspects = null, int? newIssueId = null, CancellationToken cancellationToken = default)
+		public async Task<IIssueSpan?> TryUpdateSpanAsync(IIssueSpan span, NewIssueStepData? newLastSuccess = null, NewIssueStepData? newFailure = null, NewIssueStepData? newNextSuccess = null, List<NewIssueSpanSuspectData>? newSuspects = null, int? newMaxSuspectRank = null, int? newIssueId = null, CancellationToken cancellationToken = default)
 		{
 			List<UpdateDefinition<IssueSpanDocument>> updates = new List<UpdateDefinition<IssueSpanDocument>>();
 			if (newLastSuccess != null)
@@ -1649,6 +1798,10 @@ namespace HordeServer.Issues
 			if (newSuspects != null)
 			{
 				updates.Add(Builders<IssueSpanDocument>.Update.Set(x => x.Suspects, newSuspects.ConvertAll(x => new IssueSpanSuspectDocument(x))));
+			}
+			if (newMaxSuspectRank != null)
+			{
+				updates.Add(Builders<IssueSpanDocument>.Update.Set(x => x.MaxSuspectRank, newMaxSuspectRank.Value));
 			}
 			if (newIssueId != null)
 			{
@@ -1742,6 +1895,38 @@ namespace HordeServer.Issues
 			}
 
 			return await _issueSpans.Find(filter).Range(index, count).ToListAsync(cancellationToken);
+		}
+
+		/// <inheritdoc/>
+		public async Task<IReadOnlyList<int>> FindSpanIssueIdsAsync(StreamId streamId, CommitId? minCommitId, CommitId? maxCommitId, bool? resolved, CancellationToken cancellationToken)
+		{
+			FilterDefinition<IssueSpanDocument> filter = Builders<IssueSpanDocument>.Filter.Eq(x => x.StreamId, streamId);
+
+			if (minCommitId != null)
+			{
+				CommitIdWithOrder minCommitIdWithOrder = await _commitService.GetOrderedAsync(streamId, minCommitId, cancellationToken);
+				filter &= Builders<IssueSpanDocument>.Filter.Not(Builders<IssueSpanDocument>.Filter.Lt(x => x.MaxCommitOrder, minCommitIdWithOrder.Order));
+			}
+			if (maxCommitId != null)
+			{
+				CommitIdWithOrder maxCommitIdWithOrder = await _commitService.GetOrderedAsync(streamId, maxCommitId, cancellationToken);
+				filter &= Builders<IssueSpanDocument>.Filter.Not(Builders<IssueSpanDocument>.Filter.Gt(x => x.MinCommitOrder, maxCommitIdWithOrder.Order));
+			}
+
+			if (resolved != null)
+			{
+				if (resolved.Value)
+				{
+					filter &= Builders<IssueSpanDocument>.Filter.Ne(x => x.ResolvedAt, null);
+				}
+				else
+				{
+					filter &= Builders<IssueSpanDocument>.Filter.Eq(x => x.ResolvedAt, null);
+				}
+			}
+
+			List<ProjectedIssueId> result = await _issueSpans.Aggregate().Match(filter).Group(x => x.IssueId, x => new ProjectedIssueId { _id = x.Key }).ToListAsync(cancellationToken);
+			return result.Where(x => x._id != null).Select(x => x._id!.Value).ToList();
 		}
 
 		#endregion

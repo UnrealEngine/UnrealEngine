@@ -2,7 +2,7 @@
 
 #include "Editor/RigVMEditorMenuContext.h"
 
-#include "RigVMAsset.h"
+#include "RigVMEditorAsset.h"
 #include "RigVMBlueprintLegacy.h"
 #include "Editor/RigVMNewEditor.h"
 #include "Framework/Application/SlateApplication.h"
@@ -17,11 +17,11 @@ void URigVMEditorMenuContext::Init(TWeakPtr<IRigVMEditor> InRigVMEditor, const F
 
 URigVMBlueprint* URigVMEditorMenuContext::GetRigVMBlueprint() const
 {
-	FRigVMAssetInterfacePtr Interface = GetRigVMAssetInterface();
+	FRigVMEditorAssetInterfacePtr Interface = GetRigVMAssetInterface();
 	return Cast<URigVMBlueprint>(Interface->GetObject());
 }
 
-FRigVMAssetInterfacePtr URigVMEditorMenuContext::GetRigVMAssetInterface() const
+FRigVMEditorAssetInterfacePtr URigVMEditorMenuContext::GetRigVMAssetInterface() const
 {
 	if (const TSharedPtr<IRigVMEditor> Editor = WeakRigVMEditor.Pin())
 	{
@@ -33,7 +33,7 @@ FRigVMAssetInterfacePtr URigVMEditorMenuContext::GetRigVMAssetInterface() const
 
 URigVMHost* URigVMEditorMenuContext::GetRigVMHost() const
 {
-	if (FRigVMAssetInterfacePtr RigBlueprint = GetRigVMAssetInterface())
+	if (FRigVMEditorAssetInterfacePtr RigBlueprint = GetRigVMAssetInterface())
 	{
 		if (URigVMHost* Host = RigBlueprint->GetDebuggedRigVMHost())
 		{

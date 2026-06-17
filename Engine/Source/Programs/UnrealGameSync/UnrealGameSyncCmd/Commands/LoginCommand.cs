@@ -10,7 +10,6 @@ using Microsoft.Extensions.Logging;
 using EpicGames.Core;
 using EpicGames.OIDC;
 using UnrealGameSync;
-using UnrealGameSyncCmd.Utils;
 
 using UserErrorException = UnrealGameSyncCmd.Exceptions.UserErrorException;
 
@@ -20,16 +19,16 @@ namespace UnrealGameSyncCmd.Commands
 	{
 		public override async Task ExecuteAsync(CommandContext context)
 		{
-			ILogger logger = context.Logger;
+			ILogger logger = context.Logger!;
 
 			// Get the positional argument indicating the file to look for
-			if (!context.Arguments.TryGetPositionalArgument(out string? providerIdentifier))
+			if (!context.Arguments!.TryGetPositionalArgument(out string? providerIdentifier))
 			{
 				throw new UserErrorException("Missing provider identifier to login to.");
 			}
 			context.Arguments.CheckAllArgumentsUsed();
 
-			UserWorkspaceSettings settings = UserSettingsUtils.ReadRequiredUserWorkspaceSettings();
+			UserWorkspaceSettings settings = context.UserWorkspaceSettings!;
 
 			// Find the valid config file paths
 			DirectoryInfo engineDir = DirectoryReference.Combine(settings.RootDir, "Engine").ToDirectoryInfo();
@@ -37,7 +36,7 @@ namespace UnrealGameSyncCmd.Commands
 			using ITokenStore tokenStore = TokenStoreFactory.CreateTokenStore();
 			IConfiguration providerConfiguration = ProviderConfigurationFactory.ReadConfiguration(engineDir, gameDir);
 			OidcTokenManager oidcTokenManager = OidcTokenManager.CreateTokenManager(providerConfiguration, tokenStore, new List<string>() { providerIdentifier });
-			OidcTokenInfo result = await oidcTokenManager.LoginAsync(providerIdentifier);
+			IOidcTokenInfo result = await oidcTokenManager.LoginAsync(providerIdentifier);
 
 			logger.LogInformation("Logged in to provider {ProviderIdentifier}", providerIdentifier);
 		}

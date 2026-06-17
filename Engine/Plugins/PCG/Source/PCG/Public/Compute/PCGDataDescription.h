@@ -5,6 +5,7 @@
 #include "PCGCommon.h"
 #include "PCGData.h"
 #include "Compute/PCGComputeCommon.h"
+#include "Data/PCGTextureData.h"
 
 #include "PCGDataDescription.generated.h"
 
@@ -91,7 +92,20 @@ struct FPCGKernelAttributeTable
 	int32 AddAttribute(const FPCGKernelAttributeKey& Key);
 	int32 AddAttribute(FPCGAttributeIdentifier InIdentifier, EPCGKernelAttributeType InType);
 
+	/** Caller must not insert the same key twice. */
+	int32 AddAttributeAssumeUnique(const FPCGKernelAttributeKey& Key);
+
 	int32 Num() const { return AttributeTable.Num(); }
+
+	void Empty() { AttributeTable.Empty(); }
+
+	void Reserve(int32 InCapacity) { AttributeTable.Reserve(InCapacity); }
+	void Shrink() { AttributeTable.Shrink(); }
+
+	using FAttributeKeyToIndexMap = TMap<FPCGKernelAttributeKey, int32, TInlineSetAllocator<32>>;
+
+	/** Export a map of keys to attribute indices. */
+	FAttributeKeyToIndexMap GetAttributeKeyToIndex() const;
 
 #if PCG_KERNEL_LOGGING_ENABLED
 	void DebugLog() const;
@@ -183,15 +197,31 @@ public:
 	TArray<FPCGKernelAttributeDesc>& GetAttributeDescriptionsMutable() { return AttributeDescs; }
 
 	void AllocateProperties(EPCGPointNativeProperties InProperties) { AllocatedPointProperties |= InProperties; }
+	PCG_API void DeallocateProperties(EPCGPointNativeProperties InProperties);
 	EPCGPointNativeProperties GetAllocatedProperties() const { return AllocatedPointProperties; }
 
 	bool IsAttributeAllocated(const FPCGKernelAttributeDesc& InAttributeDesc) const { return IsAttributeAllocated(InAttributeDesc.GetAttributeId()); }
 	PCG_API bool IsAttributeAllocated(int32 InAttributeId) const;
 
+	uint16 GetTextureArraySize() const { return TextureArraySize; }
+	void SetTextureArraySize(uint16 InTextureArraySize) { TextureArraySize = InTextureArraySize; }
+
+	const FTransform& GetTextureTransform() const { return TextureTransform; }
+	void SetTextureTransform(const FTransform& InTransform) { TextureTransform = InTransform; }
+
+	// There's no store shader function to write to particular mips so we always generate textures with 1 mip for now.
+	const int32 GetTextureNumMips() const { return 1; }
+
 	TConstArrayView<int32> GetTagStringKeys() const { return MakeConstArrayView(TagStringKeys); }
 	TArrayView<int32> GetTagStringKeysMutable();
 	void SetTagStringKeys(TConstArrayView<int32> InTagStringKeys) { TagStringKeys = InTagStringKeys; }
 	void AddUniqueTagStringKey(int32 InTagStringKey) { TagStringKeys.AddUnique(InTagStringKey); }
+
+	EPCGRenderTargetFormat GetRenderTargetFormat() const { return RenderTargetFormat; }
+	void SetRenderTargetFormat(EPCGRenderTargetFormat InRenderTargetFormat) { RenderTargetFormat = InRenderTargetFormat; }
+
+	EPCGTextureFilter GetTextureFilter() const { return TextureFilter; }
+	void SetTextureFilter(EPCGTextureFilter InTextureFilter) { TextureFilter = InTextureFilter; }
 
 private:
 	void InitializeAttributeDescs(const UPCGData* InData, const UPCGDataBinding* InBinding);
@@ -206,6 +236,13 @@ private:
 	EPCGPointNativeProperties AllocatedPointProperties = EPCGPointNativeProperties::None;
 
 	TArray<int32, TInlineAllocator<4>> TagStringKeys;
+
+	// Texture settings
+	/** Texture format used to create a render target UAV from this data. If this description represents a CPU texture data, then this format will be a narrowed conversion from its EPixelFormat. */
+	EPCGRenderTargetFormat RenderTargetFormat = EPCGRenderTargetFormat::RGBA16f;
+	EPCGTextureFilter TextureFilter = EPCGTextureFilter::Bilinear;
+	FTransform TextureTransform = FTransform::Identity;
+	uint16 TextureArraySize = 0;
 };
 
 /** Data description for a data collection (FPCGDataCollection). */
@@ -239,10 +276,20 @@ struct FPCGDataCollectionDesc
 	PCG_API void AddAttributeToAllData(FPCGKernelAttributeKey InAttribute, const UPCGDataBinding* InBinding, const TArray<int32>* InOptionalUniqueStringKeys = nullptr);
 
 	PCG_API void AllocatePropertiesForAllData(EPCGPointNativeProperties InProperties);
+	PCG_API void DeallocatePropertiesForAllData(EPCGPointNativeProperties InProperties);
+	PCG_API EPCGPointNativeProperties GetAllocatedPropertiesUnion() const;
 
 	PCG_API void GetUniqueStringKeyValues(int32 InAttributeId, TArray<int32>& OutUniqueStringKeys) const;
 
 	PCG_API int GetNumStringKeyValues(int32 InAttributeId) const;
+
+	PCG_API void SetRenderTargetFormatForAllData(EPCGRenderTargetFormat InRenderTargetFormat);
+
+	PCG_API void SetTextureFilterForAllData(EPCGTextureFilter InTextureFilter);
+
+	PCG_API void SetTextureArraySizeForAllData(uint16 InTextureArraySize);
+
+	PCG_API void SetTextureTransformForAllData(const FTransform& InTransform);
 
 private:
 	FPCGDataCollectionDesc() = default;

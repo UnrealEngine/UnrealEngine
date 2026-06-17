@@ -73,7 +73,7 @@ void FNDIDataChannel_FunctionToDataSetBinding::GenVMBindings(const FNiagaraVaria
 		}
 		else if (Property->IsA(FUInt16Property::StaticClass()))
 		{
-			VMRegisterBindings.Emplace(FuncHalfRegister++, DataSetHalfRegister == INDEX_NONE ? INDEX_NONE : DataSetIntRegister++, ENiagaraBaseTypes::Half);
+			VMRegisterBindings.Emplace(FuncHalfRegister++, DataSetHalfRegister == INDEX_NONE ? INDEX_NONE : DataSetHalfRegister++, ENiagaraBaseTypes::Half);
 		}
 		else if (Property->IsA(FIntProperty::StaticClass()))
 		{
@@ -169,17 +169,8 @@ FNDIDataChannel_FuncToDataSetBindingPtr FNDIDataChannelLayoutManager::GetLayoutI
 	//No valid existing layout so generate a new one.
 	FRWScopeLock WriteLock(FunctionToDataSetMapLock, SLT_Write);
 	FNDIDataChannel_FuncToDataSetBindingPtr FuncLayout = MakeShared<FNDIDataChannel_FunctionToDataSetBinding, ESPMode::ThreadSafe>(FunctionInfo, DataSetLayout, OutMissingParams);
-	if (FuncLayout.IsValid() == false)
-	{
-		FunctionToDataSetLayoutMap.Add(Key) = FuncLayout;
-	}
-#if DEBUG_NDI_DATACHANNEL
-	else
-	{
-		checkf(FuncLayout->DebugFunctionInfo.CheckHashConflict(FunctionInfo) == false, TEXT("Key conflict. Function Information does not match that already placed at this key."));
-		checkf(FuncLayout->DebugCompiledData.CheckHashConflict(DataSetLayout) == false, TEXT("Key conflict. DataSet Compiled Information does not match that already placed at this key."));
-	}
-#endif
+	FunctionToDataSetLayoutMap.Add(Key) = FuncLayout;
+
 	return FuncLayout;
 }
 

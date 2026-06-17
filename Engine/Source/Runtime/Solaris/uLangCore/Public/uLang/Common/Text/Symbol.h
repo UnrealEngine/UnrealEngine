@@ -64,12 +64,12 @@ private:
         uint32_t    _bIsGenerated : 1; ///< Whether the symbol is generated.
         UTF8Char    _Data[1];
 
-        ULANG_FORCEINLINE CUTF8StringView AsStringView() const
+        CUTF8StringView AsStringView() const
         {
             return { _Data, _Data + _ByteLength };
         }
 
-        ULANG_FORCEINLINE const char* AsCString() const
+        const char* AsCString() const
         {
             return (const char *)_Data;
         }
@@ -97,27 +97,27 @@ private:
 class CSymbol
 {
 public:
-    ULANG_FORCEINLINE CSymbol() : _Entry(&CSymbolTable::_EntryNull) {}
+    CSymbol() : _Entry(&CSymbolTable::_EntryNull) {}
 
-    ULANG_FORCEINLINE SymbolId GetId() const   { return _Entry->_Id; }
-    ULANG_FORCEINLINE bool IsNull() const      { return _Entry->_Id == SymbolId_Null; }
-    ULANG_FORCEINLINE bool IsGenerated() const { return _Entry->_bIsGenerated; }
+    SymbolId GetId() const   { return _Entry->_Id; }
+    bool IsNull() const      { return _Entry->_Id == SymbolId_Null; }
+    bool IsGenerated() const { return _Entry->_bIsGenerated; }
 
-    ULANG_FORCEINLINE CUTF8String AsString() const          { return _Entry->AsStringView(); }
-    ULANG_FORCEINLINE CUTF8StringView AsStringView() const  { return _Entry->AsStringView(); }
-    ULANG_FORCEINLINE const char* AsCString() const         { return _Entry->AsCString(); }
-    ULANG_FORCEINLINE UTF8Char FirstByte() const            { return _Entry->_Data[0]; }
+    CUTF8String AsString() const          { return _Entry->AsStringView(); }
+    CUTF8StringView AsStringView() const  { return _Entry->AsStringView(); }
+    const char* AsCString() const         { return _Entry->AsCString(); }
+    UTF8Char FirstByte() const            { return _Entry->_Data[0]; }
 
-    ULANG_FORCEINLINE EEquate Compare(const CSymbol& Other) const   { return (_Entry == Other._Entry) ? EEquate::Equal : ((_Entry < Other._Entry) ? EEquate::Less : EEquate::Greater); }
-    ULANG_FORCEINLINE bool operator == (const CSymbol& Other) const { return _Entry == Other._Entry; }
-    ULANG_FORCEINLINE bool operator != (const CSymbol& Other) const { return _Entry != Other._Entry; }
-    ULANG_FORCEINLINE bool operator <= (const CSymbol& Other) const { return _Entry <= Other._Entry; }
-    ULANG_FORCEINLINE bool operator >= (const CSymbol& Other) const { return _Entry >= Other._Entry; }
-    ULANG_FORCEINLINE bool operator <  (const CSymbol& Other) const { return _Entry <  Other._Entry; }
-    ULANG_FORCEINLINE bool operator >  (const CSymbol& Other) const { return _Entry >  Other._Entry; }
+    EEquate Compare(const CSymbol& Other) const   { return (_Entry == Other._Entry) ? EEquate::Equal : ((_Entry < Other._Entry) ? EEquate::Less : EEquate::Greater); }
+    bool operator == (const CSymbol& Other) const { return _Entry == Other._Entry; }
+    bool operator != (const CSymbol& Other) const { return _Entry != Other._Entry; }
+    bool operator <= (const CSymbol& Other) const { return _Entry <= Other._Entry; }
+    bool operator >= (const CSymbol& Other) const { return _Entry >= Other._Entry; }
+    bool operator <  (const CSymbol& Other) const { return _Entry <  Other._Entry; }
+    bool operator >  (const CSymbol& Other) const { return _Entry >  Other._Entry; }
     
     /// Hash function for maps, sets
-    ULANG_FORCEINLINE friend uint32_t GetTypeHash(CSymbol Symbol)
+    friend uint32_t GetTypeHash(CSymbol Symbol)
     {
         return GetTypeHash(Symbol._Entry->_Id);
     }
@@ -125,7 +125,7 @@ public:
 private:
     friend class CSymbolTable;
 
-    ULANG_FORCEINLINE CSymbol(const CSymbolTable::SEntry* Entry) : _Entry(Entry) {}
+    CSymbol(const CSymbolTable::SEntry* Entry) : _Entry(Entry) {}
 
     const CSymbolTable::SEntry * _Entry;
 };
@@ -134,7 +134,7 @@ private:
 // CSymbolTable Inline Methods
 //=======================================================================================
 
-ULANG_FORCEINLINE CSymbol CSymbolTable::Get(SymbolId Id) const
+inline CSymbol CSymbolTable::Get(SymbolId Id) const
 {
     ULANG_ASSERTF(Id <= _HighestUsedId, "Id out of range!");
 

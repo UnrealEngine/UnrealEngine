@@ -32,6 +32,7 @@
 #include "UnrealEngine.h"
 #include "RHIShaderFormatDefinitions.inl"
 #include "ShaderFormatsPropertyDetails.h"
+#include "ShaderPlatformConfigEditor.h"
 
 #if WITH_ENGINE
 #include "AudioDevice.h"
@@ -82,7 +83,7 @@ static FText GetFriendlyNameFromWindowsShaderPlatform(FName InShaderPlatformName
 		break;
 
 	default:
-		UE_LOG(LogEngine, Warning, TEXT("Unknown Windows target RHI %s"), *InShaderPlatformName.ToString());
+		UE_LOGF(LogEngine, Warning, "Unknown Windows target RHI %ls", *InShaderPlatformName.ToString());
 		FriendlyRHIName = LOCTEXT("UnknownRHI", "UnknownRHI");
 		break;
 	}
@@ -209,6 +210,8 @@ void FWindowsTargetSettingsDetails::CustomizeDetails( IDetailLayoutBuilder& Deta
 
 	VulkanTargetShaderFormatsDetails = MakeShareable(new FShaderFormatsPropertyDetails(&DetailBuilder, TEXT("VulkanTargetedShaderFormats"), TEXT("Vulkan Targeted Shader Formats")));
 	VulkanTargetShaderFormatsDetails->CreateTargetShaderFormatsPropertyView(TargetPlatformSettings, &GetFriendlyNameForWindowsShaderPlatformCheckbox, &FilterShaderPlatform_Vulkan, ECategoryPriority::Important);
+
+	UE::ShaderPlatformConfigEditor::AddShaderPlatformConfigs(DetailBuilder, TargetPlatformSettings);
 
 	// Next add the splash image customization
 	const FText EditorSplashDesc(LOCTEXT("EditorSplashLabel", "Editor Splash"));

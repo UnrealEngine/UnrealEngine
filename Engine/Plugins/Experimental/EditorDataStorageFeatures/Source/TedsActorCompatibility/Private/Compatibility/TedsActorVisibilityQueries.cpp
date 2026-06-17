@@ -95,7 +95,7 @@ void UActorVisibilityDataStorageFactory::RegisterVisibilityColumnToActorQuery(UE
 				}
 			})
 		.Where()
-			.All<FTypedElementActorTag, FTypedElementSyncBackToWorldTag>()
+			.All<FTypedElementActorTag, FVisibilityChangedTag>()
 		.Compile()
 	);
 }

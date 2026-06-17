@@ -10,7 +10,7 @@ namespace UE::SharedMemoryMedia
 {
 	// When the implementation requires spin waiting on a fence or polling shared system memory,
 	// it will sleep by the amount below in a loop until the condition is met or a given timout occurs.
-	constexpr float SpinWaitTimeSeconds = 50 * 1e-6;
+	constexpr float SpinWaitTimeSeconds = 50 * 1e-6f;
 
 	// Guid that identifies the SharedMemoryMediaPlayer.
 	static const FGuid PlayerGuid = FGuid(0xAF8C5107, 0x13CF992C, 0x9FD4EBFE, 0x2E3E049F);

@@ -5,6 +5,7 @@
 #if PLATFORM_MAC
 
 #include "UbaBinaryReaderWriter.h"
+#include "UbaFunctional.h"
 #include "UbaPlatform.h"
 #include <mach-o/fat.h>
 

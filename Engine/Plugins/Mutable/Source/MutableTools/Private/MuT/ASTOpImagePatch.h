@@ -29,7 +29,7 @@ struct FProgram;
 		~ASTOpImagePatch();
 
 		virtual EOpType GetOpType() const override { return EOpType::IM_PATCH; }
-		virtual uint64 Hash() const override;
+		virtual uint32 Hash() const override;
 		virtual bool IsEqual(const ASTOp&) const override;
 		virtual Ptr<ASTOp> Clone(MapChildFuncRef) const override;
 		virtual void ForEachChild(const TFunctionRef<void(ASTChild&)>) override;
@@ -37,7 +37,7 @@ struct FProgram;
 		virtual FImageDesc GetImageDesc(bool bReturnBestOption, FGetImageDescContext*) const override;
 		virtual Ptr<ImageSizeExpression> GetImageSizeExpression() const override;
 		virtual void GetLayoutBlockSize(int32* OutBlockX, int32* OutBlockY) override;
-		//TODO: virtual bool IsImagePlainConstant(FVector4f& colour) const override;
+		//TODO: virtual bool IsImagePlainConstant(FVector4f& color) const override;
 		virtual FSourceDataDescriptor GetSourceDataDescriptor(FGetSourceDataDescriptorContext*) const override;
 
 	};

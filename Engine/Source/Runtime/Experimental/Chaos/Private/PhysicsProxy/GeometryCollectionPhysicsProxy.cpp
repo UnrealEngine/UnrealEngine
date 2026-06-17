@@ -32,7 +32,6 @@
 #include "Modules/ModuleManager.h"
 #include "Chaos/PullPhysicsDataImp.h"
 #include "Chaos/PBDRigidsEvolution.h"
-#include "Chaos/PBDRigidClustering.h"
 #include "Chaos/PhysicsObjectInternal.h"
 #include "Chaos/PhysicsObjectInterface.h"
 #include "GeometryCollection/Facades/CollectionAnchoringFacade.h"
@@ -127,6 +126,18 @@ FAutoConsoleVariableRef CVarGeometryCollectionRotationUpdateTolerance(
 	GeometryCollectionRotationUpdateTolerance,
 	TEXT("Tolerance to detect if particle rotation has changed has changed when syncing PT to GT"));
 
+float GeometryCollectionLinearVelocityUpdateTolerance = UE_KINDA_SMALL_NUMBER;
+FAutoConsoleVariableRef CVarGeometryCollectionLinearVelocityUpdateTolerance(
+	TEXT("p.GeometryCollection.LinearVelocityUpdateTolerance"),
+	GeometryCollectionLinearVelocityUpdateTolerance,
+	TEXT("Tolerance to detect if particle linear velocity has changed has changed when syncing PT to GT"));
+
+float GeometryCollectionAngularVelocityUpdateTolerance = UE_KINDA_SMALL_NUMBER;
+FAutoConsoleVariableRef CVarGeometryCollectionAngularVelocityUpdateTolerance(
+	TEXT("p.GeometryCollection.AngularVelocityUpdateTolerance"),
+	GeometryCollectionAngularVelocityUpdateTolerance,
+	TEXT("Tolerance to detect if particle angular velocity has changed has changed when syncing PT to GT"));
+
 bool bGeometryCollectionUseRootBrokenFlag = true;
 FAutoConsoleVariableRef CVarGeometryCollectionUseRootBrokenFlag(
 	TEXT("p.GeometryCollection.UseRootBrokenFlag"),
@@ -150,6 +161,12 @@ FAutoConsoleVariableRef CVarEmptyUniqueIndicesOnGT(
 	TEXT("p.GeometryCollection.EmptyUniqueIndicesOnGT"),
 	bEmptyUniqueIndicesOnGT,
 	TEXT("If enabled, immediately free particle unique indices after particle initialisation"));
+
+bool bUpdateGTParticlesOnWorldTransformUpdate = false;
+FAutoConsoleVariableRef CVarUpdateGTParticlesOnWorldTransformUpdate(
+	TEXT("p.GeometryCollection.UpdateGTParticlesOnWorldTransformUpdate"),
+	bUpdateGTParticlesOnWorldTransformUpdate,
+	TEXT("If enabled, SetWorldTransform_External will immediately update the GT particle to reflect the new transform instead of waiting for a full GT -> PT -> GT sync to do so"));
 
 enum EOverrideGCCollisionSetupForTraces
 {
@@ -290,8 +307,8 @@ void SetImplicitToPTParticles(Chaos::TPBDRigidParticleHandle<Chaos::FReal, 3>* H
 	const FSharedSimulationParameters& SharedParams,
 	const FCollisionStructureManager::FSimplicial* Simplicial,
 	Chaos::FImplicitObjectPtr Implicit,
-	const FCollisionFilterData SimFilterIn,
-	const FCollisionFilterData QueryFilterIn,
+	const Chaos::Filter::FShapeFilterData& ShapeFilterDataIn,
+	const Chaos::Filter::FInstanceData& ShapeInstanceDataIn,
 	const FTransform& WorldTransform,
 	float CollisionParticlesPerObjectFraction)
 {
@@ -378,24 +395,22 @@ void SetImplicitToPTParticles(Chaos::TPBDRigidParticleHandle<Chaos::FReal, 3>* H
 	{
 		// Override collision filters and make this body collide with everything.
 		int32 CurrShape = 0;
-		FCollisionFilterData FilterData;
-		FilterData.Word1 = 0xFFFF; // this body channel
-		FilterData.Word3 = 0xFFFF; // collision candidate channels
+		
+		const Chaos::Filter::FShapeFilterData ShapeFilterData = Chaos::Filter::FShapeFilterBuilder::BuildBlockAll(Chaos::EFilterFlags::All);
 		for (const TUniquePtr<Chaos::FPerShapeData>& Shape : Handle->ShapesArray())
 		{
 			Shape->SetSimEnabled(true);
 			Shape->SetCollisionTraceType(Chaos::EChaosCollisionTraceFlag::Chaos_CTF_UseDefault);
 			//Shape->CollisionTraceType = Chaos::EChaosCollisionTraceFlag::Chaos_CTF_UseSimpleAndComplex;
-			Shape->SetSimData(FilterData);
-			Shape->SetQueryData(FCollisionFilterData());
+			Shape->SetShapeFilterData(ShapeFilterData);
 		}
 	}
 	else
 	{
 		for (const TUniquePtr<Chaos::FPerShapeData>& Shape : Handle->ShapesArray())
 		{
-			Shape->SetSimData(SimFilterIn);
-			Shape->SetQueryData(QueryFilterIn);
+			Shape->SetShapeFilterData(ShapeFilterDataIn);
+			Shape->SetFilterInstanceData(ShapeInstanceDataIn);
 		}
 	}
 }
@@ -406,8 +421,8 @@ void PopulateSimulatedParticle(
 	const FSharedSimulationParameters& SharedParams,
 	const FCollisionStructureManager::FSimplicial* Simplicial,
 	Chaos::FImplicitObjectPtr Implicit,
-	const FCollisionFilterData SimFilterIn,
-	const FCollisionFilterData QueryFilterIn,
+	const Chaos::Filter::FShapeFilterData& ShapeFilterDataIn,
+	const Chaos::Filter::FInstanceData& ShapeInstanceDataIn,
 	Chaos::FReal MassIn,
 	Chaos::TVec3<Chaos::FRealSingle> InertiaTensorVec,
 	const FTransform& WorldTransform, 
@@ -465,7 +480,7 @@ void PopulateSimulatedParticle(
 
 	Handle->SetCollisionGroup(CollisionGroup);
 
-	SetImplicitToPTParticles(Handle, SharedParams, Simplicial, Implicit, SimFilterIn, QueryFilterIn, WorldTransform, CollisionParticlesPerObjectFraction);
+	SetImplicitToPTParticles(Handle, SharedParams, Simplicial, Implicit, ShapeFilterDataIn, ShapeInstanceDataIn, WorldTransform, CollisionParticlesPerObjectFraction);
 
 	//
 	//  Manage Object State
@@ -518,14 +533,16 @@ FGeometryCollectionPhysicsProxy::FGeometryCollectionPhysicsProxy(
 	, IsObjectLoading(true)
 	, IsObjectDeleting(false)
 	, bSkipChildToParentUpdateWhenInClusterUnion(false)
-	, SimFilter(InSimFilter)
-	, QueryFilter(InQueryFilter)
 	, PhysicsThreadCollection(Parameters.RestCollectionShared)
 	, GameThreadCollection(GameThreadCollectionIn)
 #if WITH_EDITORONLY_DATA
 	, CollectorGuid(InCollectorGuid)
 #endif
 {
+	Chaos::Filter::FCombinedShapeFilterData CombinedShapeFilter = Chaos::Filter::FShapeFilterBuilder::BuildFromLegacyShapeFilter(InQueryFilter, InSimFilter);
+	ShapeFilterData = CombinedShapeFilter.GetShapeFilterData();
+	ShapeInstanceData = CombinedShapeFilter.GetInstanceData();
+
 	// We rely on a guarded buffer.
 	check(BufferMode == Chaos::EMultiBufferMode::TripleGuarded);
 	InterpolationData = MakeUnique<FProxyInterpolationBase>();
@@ -554,8 +571,46 @@ FGeometryCollectionPhysicsProxy::FGeometryCollectionPhysicsProxy(
 	, IsObjectLoading(true)
 	, IsObjectDeleting(false)
 	, bSkipChildToParentUpdateWhenInClusterUnion(false)
-	, SimFilter(InSimFilter)
-	, QueryFilter(InQueryFilter)
+	, PhysicsThreadCollection(Parameters.RestCollectionShared)
+	, GameThreadCollection(GameThreadCollectionSharedRefIn.Get())
+	, GameThreadCollectionSharedPtr(GameThreadCollectionSharedRefIn.ToSharedPtr())
+#if WITH_EDITORONLY_DATA
+	, CollectorGuid(InCollectorGuid)
+#endif
+{
+	Chaos::Filter::FCombinedShapeFilterData CombinedShapeFilter = Chaos::Filter::FShapeFilterBuilder::BuildFromLegacyShapeFilter(InQueryFilter, InSimFilter);
+	ShapeFilterData = CombinedShapeFilter.GetShapeFilterData();
+	ShapeInstanceData = CombinedShapeFilter.GetInstanceData();
+
+	// We rely on a guarded buffer.
+	check(BufferMode == Chaos::EMultiBufferMode::TripleGuarded);
+	InterpolationData = MakeUnique<FProxyInterpolationBase>();
+}
+
+FGeometryCollectionPhysicsProxy::FGeometryCollectionPhysicsProxy(
+	UObject* InOwner,
+	TSharedRef<FGeometryDynamicCollection> GameThreadCollectionSharedRefIn,
+	const FSimulationParameters& SimulationParameters,
+	const Chaos::Filter::FShapeFilterData& InShapeFilterData,
+	const Chaos::Filter::FInstanceData& InShapeInstanceData,
+	FGuid InCollectorGuid,
+	const Chaos::EMultiBufferMode BufferMode)
+	: Base(InOwner)
+	, Parameters(SimulationParameters)
+	, WorldTransform_External(FTransform::Identity)
+	, NumTransforms(INDEX_NONE)
+	, NumEffectiveParticles(INDEX_NONE)
+	, BaseParticleIndex(INDEX_NONE)
+	, CollisionParticlesPerObjectFraction(CollisionParticlesPerObjectFractionDefault)
+	, bIsGameThreadWorldTransformDirty(false)
+	, bHasBuiltGeometryOnPT(false)
+	, bHasBuiltGeometryOnGT(false)
+	, IsObjectDynamic(false)
+	, IsObjectLoading(true)
+	, IsObjectDeleting(false)
+	, bSkipChildToParentUpdateWhenInClusterUnion(false)
+	, ShapeFilterData(InShapeFilterData)
+	, ShapeInstanceData(InShapeInstanceData)
 	, PhysicsThreadCollection(Parameters.RestCollectionShared)
 	, GameThreadCollection(GameThreadCollectionSharedRefIn.Get())
 	, GameThreadCollectionSharedPtr(GameThreadCollectionSharedRefIn.ToSharedPtr())
@@ -651,6 +706,7 @@ void FGeometryCollectionPhysicsProxy::Initialize(Chaos::FPBDRigidsEvolutionBase 
 	
 	NumEffectiveParticles = CalculateEffectiveParticles(DynamicCollection, NumTransforms, Parameters.MaxSimulatedLevel, Parameters.EnableClustering, GetOwner(), EffectiveParticles);
 
+	ParticlesToDirty.Init(false, NumEffectiveParticles);
 	SolverClusterID.Init(nullptr, NumEffectiveParticles);
 	SolverClusterHandles.Init(nullptr, NumEffectiveParticles);
 	SolverParticleHandles.Init(nullptr, NumEffectiveParticles);
@@ -696,7 +752,7 @@ void FGeometryCollectionPhysicsProxy::Initialize(Chaos::FPBDRigidsEvolutionBase 
 				if (Data.CollisionShapesData[0].CollisionParticleData.CollisionParticlesFraction >= ReportHighParticleFraction)
 				{
 					ensureMsgf(false, TEXT("Collection with small particle fraction"));
-					UE_LOG(LogChaos, Warning, TEXT("Collection with small particle fraction(%f):%s"), Data.CollisionShapesData[0].CollisionParticleData.CollisionParticlesFraction, *Parameters.Name);
+					UE_LOGF(LogChaos, Warning, "Collection with small particle fraction(%f):%ls", Data.CollisionShapesData[0].CollisionParticleData.CollisionParticlesFraction, *Parameters.Name);
 				}
 			}
 		}
@@ -968,8 +1024,8 @@ void FGeometryCollectionPhysicsProxy::CreateGTParticles(TManagedArray<Chaos::FIm
 			for (int32 ShapeIndex = 0; ShapeIndex < NumShapes; ++ShapeIndex)
 			{
 				Chaos::FPerShapeData* Shape = Shapes[ShapeIndex].Get();
-				Shape->SetSimData(SimFilter);
-				Shape->SetQueryData(QueryFilter);
+				Shape->SetShapeFilterData(ShapeFilterData);
+				Shape->SetFilterInstanceData(ShapeInstanceData);
 				Shape->SetProxy(this);
 				Shape->SetMaterial(Parameters.PhysicalMaterialHandle);
 			}
@@ -1267,7 +1323,7 @@ void FGeometryCollectionPhysicsProxy::InitializeBodiesPT(Chaos::FPBDRigidsSolver
 		const TManagedArray<Chaos::FImplicitObjectPtr>* Implicits = DynamicCollection.FindAttribute<Chaos::FImplicitObjectPtr>(FGeometryDynamicCollection::ImplicitsAttribute, FTransformCollection::TransformGroup);
 		if (!ensure(Implicits))
 		{
-			UE_LOG(LogChaos, Error, TEXT("Geometry collection %s - InitializeBodiesPT called with collision missing in the collection "), Owner ? *Owner->GetFullName(): TEXT("Unknown"));
+			UE_LOGF(LogChaos, Error, "Geometry collection %ls - InitializeBodiesPT called with collision missing in the collection ", Owner ? *Owner->GetFullName(): TEXT("Unknown"));
 		}
 
 		using FSimplicialUniquePtr = TUniquePtr<FCollisionStructureManager::FSimplicial>;
@@ -1332,8 +1388,8 @@ void FGeometryCollectionPhysicsProxy::InitializeBodiesPT(Chaos::FPBDRigidsSolver
 					Parameters.Shared,
 					Simplicials? (*Simplicials)[TransformGroupIndex].Get(): nullptr,
 					bUseImplicit? (*Implicits)[TransformGroupIndex] : nullptr,
-					SimFilter,
-					QueryFilter,
+					ShapeFilterData,
+					ShapeInstanceData,
 					ScaledMass,
 					ScaledInertia,
 					Transforms[TransformGroupIndex],
@@ -1521,7 +1577,7 @@ void FGeometryCollectionPhysicsProxy::InitializeBodiesPT(Chaos::FPBDRigidsSolver
 				{
 					if (ReportTooManyChildrenNum >= 0 && RigidChildren.Num() > ReportTooManyChildrenNum)
 					{
-						UE_LOG(LogChaos, Warning, TEXT("Too many children (%d) in a single cluster:%s"), 
+						UE_LOGF(LogChaos, Warning, "Too many children (%d) in a single cluster:%ls", 
 							RigidChildren.Num(), *Parameters.Name);
 					}
 
@@ -1707,6 +1763,7 @@ void FGeometryCollectionPhysicsProxy::InitializeBodiesPT(Chaos::FPBDRigidsSolver
 				Handle->SetAngularEtherDrag(Parameters.AngularDamping);
 				Handle->SetInitialOverlapDepenetrationVelocity(Parameters.InitialOverlapDepenetrationVelocity);
 				Handle->SetSleepThresholdMultiplier(Parameters.SleepThresholdMultiplier);
+				Handle->SetGyroscopicTorqueEnabled(Parameters.bGyroscopicTorqueEnabled);
 			}
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
@@ -1777,7 +1834,7 @@ void FGeometryCollectionPhysicsProxy::CreateChildrenGeometry_Internal()
 					{
 						const FTransform WorldTransform = MassToLocal[TransformIndex] * Transform[TransformIndex] * Parameters.WorldTransform;
 						const FCollisionStructureManager::FSimplicial* Simplicial = Simplicials ? (*Simplicials)[TransformIndex].Get() : nullptr;
-						SetImplicitToPTParticles(Handle, Parameters.Shared, Simplicial, Implicits? (*Implicits)[TransformIndex]: nullptr, SimFilter, QueryFilter, WorldTransform, CollisionParticlesPerObjectFraction);
+						SetImplicitToPTParticles(Handle, Parameters.Shared, Simplicial, Implicits? (*Implicits)[TransformIndex]: nullptr, ShapeFilterData, ShapeInstanceData, WorldTransform, CollisionParticlesPerObjectFraction);
 						check(Handle->GetGeometry() != nullptr);
 					}
 				}
@@ -2016,8 +2073,8 @@ Chaos::TPBDGeometryCollectionParticleHandle<Chaos::FReal, 3>* FGeometryCollectio
 		Parameters.Shared,
 		Simplicials? (*Simplicials)[CollectionClusterIndex].Get(): nullptr,
 		bUseImplicit? (*Implicits)[CollectionClusterIndex] : nullptr,
-		SimFilter,
-		QueryFilter,
+		ShapeFilterData, 
+		ShapeInstanceData, 
 		Mass,
 		Inertia,
 		ParticleTM,
@@ -2125,7 +2182,7 @@ FGeometryCollectionPhysicsProxy::BuildClusters_Internal(
 	if (ReportNoLevelsetCluster && Parent->GetGeometry())
 	{
 		//ensureMsgf(false, TEXT("Union object generated for cluster"));
-		UE_LOG(LogChaos, Warning, TEXT("Union object generated for cluster:%s"), *Parameters.Name);
+		UE_LOGF(LogChaos, Warning, "Union object generated for cluster:%ls", *Parameters.Name);
 	}
 
 	if (Parent->InvM() == 0.0)
@@ -2154,8 +2211,8 @@ FGeometryCollectionPhysicsProxy::BuildClusters_Internal(
 		Parameters.Shared, 
 		nullptr, // CollisionParticles is optionally set from CreateClusterParticle()
 		nullptr, // Parent->Geometry() ? Parent->Geometry() : Implicits[CollectionClusterIndex], 
-		SimFilter,
-		QueryFilter,
+		ShapeFilterData, 
+		ShapeInstanceData, 
 		ScaledMass,
 		ScaledInertia,
 		ParticleTM, 
@@ -2270,6 +2327,16 @@ void FGeometryCollectionPhysicsProxy::GetFilteredParticleHandles(
 			for (FClusterHandle* ClusterHandle : SolverParticleHandles)
 			{
 				if (ClusterHandle && ClusterHandle->Disabled())
+				{
+					Handles.Add(ClusterHandle);
+				}
+			}
+		}
+		else if (FilterType == EFieldFilterType::Field_Filter_DynamicAndSleeping)
+		{
+			for (FClusterHandle* ClusterHandle : SolverParticleHandles)
+			{
+				if (ClusterHandle && (ClusterHandle->ObjectState() == Chaos::EObjectStateType::Dynamic || ClusterHandle->ObjectState() == Chaos::EObjectStateType::Sleeping))
 				{
 					Handles.Add(ClusterHandle);
 				}
@@ -2476,6 +2543,11 @@ void FGeometryCollectionPhysicsProxy::ApplyForceAt_External(FVector Force, FVect
 				}
 				if (ClosestHandle)
 				{
+					if (ClosestHandle->IsSleeping())
+					{
+						RBDSolver->GetEvolution()->WakeParticle(ClosestHandle);
+					}
+
 					const Chaos::FVec3 WorldCOM = Chaos::FParticleUtilitiesXR::GetCoMWorldPosition(ClosestHandle);
 					const Chaos::FVec3 WorldTorque = Chaos::FVec3::CrossProduct(WorldLocation - WorldCOM, Force);
 					ClosestHandle->AddForce(Force);
@@ -2514,6 +2586,11 @@ void FGeometryCollectionPhysicsProxy::ApplyImpulseAt_External(FVector Impulse, F
 				}
 				if (ClosestHandle)
 				{
+					if (ClosestHandle->IsSleeping())
+					{
+						RBDSolver->GetEvolution()->WakeParticle(ClosestHandle);
+					}
+
 					const Chaos::FVec3 WorldCOM = Chaos::FParticleUtilitiesXR::GetCoMWorldPosition(ClosestHandle);
 					ClosestHandle->SetLinearImpulseVelocity(ClosestHandle->LinearImpulseVelocity() + (Impulse * ClosestHandle->InvM()), false);
 
@@ -2955,6 +3032,15 @@ void FGeometryCollectionPhysicsProxy::SetNotifyBreakings_External(bool bNotify)
 		});
 }
 
+void FGeometryCollectionPhysicsProxy::SetNotifyTrailings_External(bool bNotify)
+{
+	ExecuteOnPhysicsThread(*this,
+		[this, bNotify]()
+		{
+			Parameters.bGenerateTrailingData = bNotify;
+		});
+}
+
 void FGeometryCollectionPhysicsProxy::SetNotifyRemovals_External(bool bNotify)
 {
 	// nothing to do : there's no removal flag to set on the proxy game thread or physics thread side
@@ -2978,10 +3064,12 @@ void FGeometryCollectionPhysicsProxy::SetNotifyGlobalBreakings_External(bool bNo
 		[this, bNotify]()
 		{
 			Parameters.bGenerateGlobalBreakingData = bNotify;
-
-			if (Chaos::FPBDRigidsSolver* Solver = GetSolver<Chaos::FPBDRigidsSolver>())
+			if (bNotify)
 			{
-				Solver->SetGenerateBreakingData(true);
+				if (Chaos::FPBDRigidsSolver* Solver = GetSolver<Chaos::FPBDRigidsSolver>())
+				{
+					Solver->SetGenerateBreakingData(true);
+				}
 			}
 		});
 }
@@ -3000,6 +3088,22 @@ void FGeometryCollectionPhysicsProxy::SetNotifyGlobalCrumblings_External(bool bN
 			Parameters.bGenerateGlobalCrumblingData = bNotify;
 			Parameters.bGenerateGlobalCrumblingChildrenData = bIncludeChildren;
 
+		});
+}
+
+void FGeometryCollectionPhysicsProxy::SetNotifyGlobalTrailings_External(bool bNotify)
+{
+	ExecuteOnPhysicsThread(*this,
+		[this, bNotify]()
+		{
+			Parameters.bGenerateGlobalTrailingData = bNotify;
+			if (bNotify)
+			{
+				if (Chaos::FPBDRigidsSolver* Solver = GetSolver<Chaos::FPBDRigidsSolver>())
+				{
+					Solver->SetGenerateTrailingData(true);
+				}
+			}
 		});
 }
 
@@ -3110,7 +3214,7 @@ int32 FGeometryCollectionPhysicsProxy::CalculateEffectiveParticles(const FGeomet
 			else
 			{
 				// This will happen if some particles are being culled (e.g., via data flow) but the MaxSimulatedLevel is set to a level that includes them.
-				UE_LOG(LogChaos, Verbose, TEXT("GeometryCollection Transform %d has no geometry"), TransformIndex);
+				UE_LOGF(LogChaos, Verbose, "GeometryCollection Transform %d has no geometry", TransformIndex);
 				NumMissingGeometry++;
 			}
 		}
@@ -3120,11 +3224,11 @@ int32 FGeometryCollectionPhysicsProxy::CalculateEffectiveParticles(const FGeomet
 	{
 		if (Owner != nullptr)
 		{
-			UE_LOG(LogChaos, Verbose, TEXT("Geometry collection %s tried to create %d particles with no geometry"), *Owner->GetFullName(), NumMissingGeometry);
+			UE_LOGF(LogChaos, Verbose, "Geometry collection %ls tried to create %d particles with no geometry", *Owner->GetFullName(), NumMissingGeometry);
 		}
 		else
 		{
-			UE_LOG(LogChaos, Verbose, TEXT("Geometry collection tried to create %d particles with no geometry"), NumMissingGeometry);
+			UE_LOGF(LogChaos, Verbose, "Geometry collection tried to create %d particles with no geometry", NumMissingGeometry);
 		}
 	}
 
@@ -3321,6 +3425,27 @@ void FGeometryCollectionPhysicsProxy::BufferGameState()
 }
 
 
+void FGeometryCollectionPhysicsProxy::UpdateWorldTransformCaches_External(const FTransform& WorldTransform)
+{
+	if (WorldTransform.Equals(WorldTransform_External))
+	{
+		return;
+	}
+
+	bIsGameThreadWorldTransformDirty = true;
+	PreviousWorldTransform_External = WorldTransform_External;
+	WorldTransform_External = WorldTransform;
+
+	// Mirror to the PT-side cache only; do not run the kinematic / cluster-union / rescale
+	// side effects that SetWorldTransform_Internal performs. PrevWorldTransform stays under
+	// end-of-tick snapshot ownership (see BufferPhysicsResults_Internal).
+	ExecuteOnPhysicsThread(*this,
+		[this, WorldTransform]()
+		{
+			Parameters.WorldTransform = WorldTransform;
+		});
+}
+
 void FGeometryCollectionPhysicsProxy::SetWorldTransform_External(const FTransform& WorldTransform)
 {
 	// todo : change to compare with previous value
@@ -3330,6 +3455,31 @@ void FGeometryCollectionPhysicsProxy::SetWorldTransform_External(const FTransfor
 		bIsGameThreadWorldTransformDirty = bHasTransformChanged;
 		PreviousWorldTransform_External = WorldTransform_External;
 		WorldTransform_External = WorldTransform;
+
+		// update GT particle if needed - experimental
+		if (bUpdateGTParticlesOnWorldTransformUpdate)
+		{
+			const TManagedArray<bool>* AnimationsActive = GameThreadCollection.GetAnimateTransformAttribute();
+
+			const int32 NumParticles = GTParticles.Num();
+			for (int32 ParticleIndex = 0; ParticleIndex < NumParticles; ParticleIndex++)
+			{
+				if (const TUniquePtr<FParticle>& GTParticlePtr = GTParticles[ParticleIndex])
+				{
+					const int32 TransformIndex = FromParticleToTransformIndex[ParticleIndex];
+					const bool bAnimatingWhileDisabled = AnimationsActive ? (*AnimationsActive)[TransformIndex] : false;
+					const bool bActive = GameThreadCollection.Active[TransformIndex];
+					if (bActive || bAnimatingWhileDisabled)
+					{
+						const FTransform PreviousParticleTransform(GTParticlePtr->R(), GTParticlePtr->X());
+						const FTransform RelativeParticleTransform = PreviousParticleTransform.GetRelativeTransform(PreviousWorldTransform_External);
+						const FTransform NewParticleTransform = RelativeParticleTransform * WorldTransform_External;
+						GTParticlePtr->SetX(NewParticleTransform.GetTranslation());
+						GTParticlePtr->SetR(NewParticleTransform.GetRotation());
+					}
+				}
+			}
+		}
 
 		// Because SetWorldTransform_Internal is running on the physics thread we need to capture this parameter 
 		// (it is transient and may changed after calling this function)
@@ -3772,6 +3922,114 @@ void FGeometryCollectionPhysicsProxy::SetPhysicsMaterial_Internal(const Chaos::F
 	}
 }
 
+void FGeometryCollectionPhysicsProxy::SetLinearDamping_External(float InDamping)
+{
+	// update physics thread
+	ExecuteOnPhysicsThread(*this, [this, InDamping]()
+		{
+			SetLinearDamping_Internal(InDamping);
+		});
+}
+
+void FGeometryCollectionPhysicsProxy::SetLinearDamping_Internal(float InDamping)
+{
+	Parameters.LinearDamping = InDamping;
+
+	for (Chaos::FPBDRigidClusteredParticleHandle* Handle : SolverParticleHandles)
+	{
+		if (Handle)
+		{
+			Handle->SetLinearEtherDrag(Parameters.LinearDamping);
+			// make sure we update internal clusters parent
+			if (Chaos::FPBDRigidClusteredParticleHandle* ParentHandle = Handle->Parent())
+			{
+				if (ParentHandle->InternalCluster() && ParentHandle->PhysicsProxy() == Handle->PhysicsProxy())
+				{
+					ParentHandle->SetLinearEtherDrag(Parameters.LinearDamping);
+				}
+			}
+		}
+	}
+}
+
+void FGeometryCollectionPhysicsProxy::SetLinearDampingPerTransform_External(const TArray<int32>& TransformIndices, float InDamping)
+{
+	// update physics thread
+	ExecuteOnPhysicsThread(*this, [this, InDamping, TransformIndices]()
+		{
+			SetLinearDampingPerTransform_Internal(TransformIndices, InDamping);
+		});
+}
+
+void FGeometryCollectionPhysicsProxy::SetLinearDampingPerTransform_Internal(const TArray<int32>& TransformIndices, float InDamping)
+{
+	for (const int32 TransformIndex: TransformIndices)
+	{
+		if (FromTransformToParticleIndex.IsValidIndex(TransformIndex))
+		{
+			const int32 ParticleIndex = FromTransformToParticleIndex[TransformIndex];
+			if (Chaos::FPBDRigidClusteredParticleHandle* Handle = SolverParticleHandles.IsValidIndex(ParticleIndex) ? SolverParticleHandles[ParticleIndex] : nullptr)
+			{
+				Handle->SetLinearEtherDrag(InDamping);
+			}
+		}
+	}
+}
+
+void FGeometryCollectionPhysicsProxy::SetAngularDamping_External(float InDamping)
+{
+	// update physics thread
+	ExecuteOnPhysicsThread(*this, [this, InDamping]()
+		{
+			SetAngularDamping_Internal(InDamping);
+		});
+}
+
+void FGeometryCollectionPhysicsProxy::SetAngularDamping_Internal(float InDamping)
+{
+	Parameters.AngularDamping = InDamping;
+
+	for (Chaos::FPBDRigidClusteredParticleHandle* Handle : SolverParticleHandles)
+	{
+		if (Handle)
+		{
+			Handle->SetAngularEtherDrag(Parameters.AngularDamping);
+			// make sure we update internal clusters parent
+			if (Chaos::FPBDRigidClusteredParticleHandle* ParentHandle = Handle->Parent())
+			{
+				if (ParentHandle->InternalCluster() && ParentHandle->PhysicsProxy() == Handle->PhysicsProxy())
+				{
+					ParentHandle->SetAngularEtherDrag(Parameters.AngularDamping);
+				}
+			}
+		}
+	}
+}
+
+void FGeometryCollectionPhysicsProxy::SetAngularDampingPerTransform_External(const TArray<int32>& TransformIndices, float InDamping)
+{
+	// update physics thread
+	ExecuteOnPhysicsThread(*this, [this, InDamping, TransformIndices]()
+		{
+			SetAngularDampingPerTransform_Internal(TransformIndices, InDamping);
+		});
+}
+
+void FGeometryCollectionPhysicsProxy::SetAngularDampingPerTransform_Internal(const TArray<int32>& TransformIndices, float InDamping)
+{
+	for (const int32 TransformIndex : TransformIndices)
+	{
+		if (FromTransformToParticleIndex.IsValidIndex(TransformIndex))
+		{
+			const int32 ParticleIndex = FromTransformToParticleIndex[TransformIndex];
+			if (Chaos::FPBDRigidClusteredParticleHandle* Handle = SolverParticleHandles.IsValidIndex(ParticleIndex) ? SolverParticleHandles[ParticleIndex] : nullptr)
+			{
+				Handle->SetAngularEtherDrag(InDamping);
+			}
+		}
+	}
+}
+
 void FGeometryCollectionPhysicsProxy::PushStateOnGameThread(Chaos::FPBDRigidsSolver* InSolver)
 {
 	// CONTEXT: ANYTHREAD but spawned form GAMETHREAD in a parallelFor
@@ -3856,24 +4114,28 @@ void FGeometryCollectionPhysicsProxy::BufferPhysicsResults_External(Chaos::FDirt
 	PrepareBufferData(BufferData, PhysicsThreadCollection);
 }
 
-namespace Chaos::CVars
+void FGeometryCollectionPhysicsProxy::FlushDirtyParticles(Chaos::FPBDRigidsSolver& CurrentSolver)
 {
-	extern bool bSingleThreadPushData;
+	for (TConstSetBitIterator<> It(ParticlesToDirty); It; ++It)
+	{
+		if (FClusterHandle* Handle = SolverParticleHandles[It.GetIndex()])
+		{
+			CurrentSolver.GetEvolution()->DirtyParticle(*Handle);
+		}
+	}
+	ParticlesToDirty.Init(false, ParticlesToDirty.Num());
 }
 
-static void UpdateParticleHandleTransform(Chaos::FPBDRigidsSolver& CurrentSolver, Chaos::FPBDRigidClusteredParticleHandle& Handle, const Chaos::FRigidTransform3& NewTransform)
+static void UpdateParticleHandleTransform(Chaos::FPBDRigidsSolver& CurrentSolver, Chaos::FPBDRigidClusteredParticleHandle& Handle, const Chaos::FRigidTransform3& NewTransform, TBitArray<>& ParticlesToDirty, int32 ParticleIndex)
 {
 	Handle.SetX(NewTransform.GetTranslation());
 	Handle.SetR(NewTransform.GetRotation());
 	Handle.UpdateWorldSpaceState(NewTransform, Chaos::FVec3{0});
 
-	if (Chaos::CVars::bSingleThreadPushData)
-	{
-		CurrentSolver.GetEvolution()->DirtyParticle(Handle);
-	}
+	ParticlesToDirty[ParticleIndex] = true;
 }
 
-static void UpdateParticleHandleTransformIfNeeded(Chaos::FPBDRigidsSolver& CurrentSolver, Chaos::FPBDRigidClusteredParticleHandle& Handle, const Chaos::FRigidTransform3& NewTransform)
+static void UpdateParticleHandleTransformIfNeeded(Chaos::FPBDRigidsSolver& CurrentSolver, Chaos::FPBDRigidClusteredParticleHandle& Handle, const Chaos::FRigidTransform3& NewTransform, TBitArray<>& ParticlesToDirty, int32 ParticleIndex)
 {
 	const Chaos::FVec3 NewX = NewTransform.GetTranslation();
 	const Chaos::FVec3 OldX = Handle.GetX();
@@ -3883,7 +4145,7 @@ static void UpdateParticleHandleTransformIfNeeded(Chaos::FPBDRigidsSolver& Curre
 	
 	if (OldX != NewX || OldR != NewR)
 	{
-		UpdateParticleHandleTransform(CurrentSolver, Handle, NewTransform);
+		UpdateParticleHandleTransform(CurrentSolver, Handle, NewTransform, ParticlesToDirty, ParticleIndex);
 	}
 }
 
@@ -4046,7 +4308,7 @@ void FGeometryCollectionPhysicsProxy::BufferPhysicsResults_Internal(Chaos::FPBDR
 				bHasChanged = true;
 
 				// as we just transitioned from disabled to non disabled the update is unconditional 
-				UpdateParticleHandleTransform(*CurrentSolver, *Handle, ParticleToWorld);
+				UpdateParticleHandleTransform(*CurrentSolver, *Handle, ParticleToWorld, ParticlesToDirty, ParticleIndex);
 			}
 
 			if (bGeometryCollectionEnabledNestedChildTransformUpdates)
@@ -4054,7 +4316,7 @@ void FGeometryCollectionPhysicsProxy::BufferPhysicsResults_Internal(Chaos::FPBDR
 				if (ClusterParent && !ClusterParent->Disabled())
 				{
 					const FRigidTransform3 ChildToWorld = Handle->ChildToParent() * FRigidTransform3(ClusterParent->GetX(), ClusterParent->GetR());
-					UpdateParticleHandleTransformIfNeeded(*CurrentSolver, *Handle, ChildToWorld);
+					UpdateParticleHandleTransformIfNeeded(*CurrentSolver, *Handle, ChildToWorld, ParticlesToDirty, ParticleIndex);
 					// fields may have applied velocities, we need to make sure to clear that up, so that we don't accumulate
 					VelocityData.ParticleV = FVec3::ZeroVector;
 					VelocityData.ParticleW = FVec3::ZeroVector;
@@ -4154,6 +4416,27 @@ static inline bool UpdateGTParticleXR(Chaos::FPBDRigidParticle& GTParticle, cons
 	}
 
 	return bChanged;
+}
+
+// Update game thread particle V and W properties and retun true if they changed from previous values
+static inline bool UpdateGTParticleVW(Chaos::FPBDRigidParticle& GTParticle, const Chaos::FVec3& NewV, const Chaos::FVec3& NewW)
+{
+	GC_PHYSICSPROXY_CHECK_FOR_NAN(NewX);
+
+	const Chaos::FVec3 OldV = GTParticle.GetV();
+	const bool bNeedUpdateV = (!NewV.Equals(OldV, GeometryCollectionLinearVelocityUpdateTolerance));
+	if (bNeedUpdateV)
+	{
+		GTParticle.SetV(NewV, false);
+	}
+
+	const Chaos::FVec3 OldW = GTParticle.GetW();
+	const bool bNeedUpdateW = (!NewW.Equals(OldW, GeometryCollectionAngularVelocityUpdateTolerance));
+	if (bNeedUpdateW)
+	{
+		GTParticle.SetW(NewW, false);
+	}
+	return bNeedUpdateV || bNeedUpdateW;
 }
 
 // Update a value and return true if the value was different from the old one 
@@ -4392,9 +4675,12 @@ bool FGeometryCollectionPhysicsProxy::PullNonInterpolatableDataFromSinglePhysics
 				const bool XRModified = UpdateGTParticleXR(GTParticle, PositionData.ParticleX, PositionData.ParticleR, Parameters.bForceUpdateActiveTransforms);
 				bIsCollectionDirty |= XRModified;
 
+				const FGeometryCollectionResults::FVelocityData& VelocityData = CurrentResults.GetVelocities(EntryIndex);
+				const bool VWModified = UpdateGTParticleVW(GTParticle, VelocityData.ParticleV, VelocityData.ParticleW);
+				bIsCollectionDirty |= VWModified;
+
 				if (LinearVelocities && AngularVelocities)
 				{
-					const FGeometryCollectionResults::FVelocityData& VelocityData = CurrentResults.GetVelocities(EntryIndex);
 					bIsCollectionDirty |= UpdateValue((*LinearVelocities)[TransformGroupIndex], VelocityData.ParticleV);
 					bIsCollectionDirty |= UpdateValue((*AngularVelocities)[TransformGroupIndex], VelocityData.ParticleW);
 				}
@@ -4455,9 +4741,9 @@ bool FGeometryCollectionPhysicsProxy::PullFromPhysicsState(const Chaos::FDirtyGe
 
 	if (NumTransforms != GameThreadCollection.GetNumTransforms())
 	{
-		// At this point teh component may be gone and we have no way to get the name of the asset/component
-		UE_LOG(LogChaos, Error, 
-			TEXT("Attempt to update physics state on thegamethread where the number of transform (%d) does not match anymore the rest collection (%d) - skipping physics update"),
+		// At this point the component may be gone and we have no way to get the name of the asset/component
+		UE_LOGF(LogChaos, Error, 
+			"Attempt to update physics state on thegamethread where the number of transform (%d) does not match anymore the rest collection (%d) - skipping physics update",
 			NumTransforms, 
 			GameThreadCollection.GetNumTransforms()
 		);
@@ -4478,13 +4764,12 @@ bool FGeometryCollectionPhysicsProxy::PullFromPhysicsState(const Chaos::FDirtyGe
 			ErrorCorrectionDuration = ErrorSettings->ErrorCorrectionDuration;
 		}
 
-		// If error is within interpolation limit, set the number of physics frames to interpolate over, else leave at 0 frames to instantly correct the error.
-		int32 RenderInterpErrorCorrectionDurationTicks = 0;
+		// Accumulate error if within interpolation limits
 		if (Error->ErrorX.SizeSquared() < (MaxErrorCorrection * MaxErrorCorrection))
 		{
-			RenderInterpErrorCorrectionDurationTicks = FMath::FloorToInt32(ErrorCorrectionDuration / AsyncFixedTimeStep); // Convert duration from seconds to simulation ticks
+			const int32 RenderInterpErrorCorrectionDurationTicks = FMath::FloorToInt32(ErrorCorrectionDuration / AsyncFixedTimeStep); // Convert duration from seconds to simulation ticks
+			InterpData->AccumulateErrorXR(Error->ErrorX, Error->ErrorR, SolverSyncTimestamp, RenderInterpErrorCorrectionDurationTicks);
 		}
-		InterpData->AccumlateErrorXR(Error->ErrorX, Error->ErrorR, SolverSyncTimestamp, RenderInterpErrorCorrectionDurationTicks);
 	}
 	const bool bHasInterpolationData = InterpData != nullptr;
 
@@ -4509,6 +4794,8 @@ bool FGeometryCollectionPhysicsProxy::PullFromPhysicsState(const Chaos::FDirtyGe
 		// second : interpolate-able ones
 		if (bNeedInterpolation)
 		{
+			const Chaos::FRealSingle LerpAlpha = RenderInterpolationCVars::bSnapToLatest ? 1.0f : *Alpha;
+
 			const FGeometryCollectionResults& PrevResults = PullData.Results();
 			const FGeometryCollectionResults& NextResults = NextPullData->Results();
 
@@ -4546,7 +4833,7 @@ bool FGeometryCollectionPhysicsProxy::PullFromPhysicsState(const Chaos::FDirtyGe
 				}
 
 				FParticle& GTParticle = *GTParticles[ParticleIndex];
-				const FResultInterpolator ResultInterpolator(TransformGroupIndex, PrevResults, NextResults, GTParticle, *Alpha);
+				const FResultInterpolator ResultInterpolator(TransformGroupIndex, PrevResults, NextResults, GTParticle, LerpAlpha);
 				if (ResultInterpolator.HasNoEntry())
 				{
 					continue;
@@ -4564,8 +4851,8 @@ bool FGeometryCollectionPhysicsProxy::PullFromPhysicsState(const Chaos::FDirtyGe
 
 					if (bIsReplicationErrorSmoothing)
 					{
-						NewX = NewX + InterpData->GetErrorX(*Alpha);
-						NewR = NewR * InterpData->GetErrorR(*Alpha); // Add rotational error offset in local space
+						NewX = NewX + InterpData->GetErrorX(LerpAlpha);
+						NewR = NewR * InterpData->GetErrorR(LerpAlpha); // Add rotational error offset in local space
 					}
 
 #if CHAOS_DEBUG_DRAW
@@ -4593,7 +4880,7 @@ bool FGeometryCollectionPhysicsProxy::PullFromPhysicsState(const Chaos::FDirtyGe
 									Chaos::FDebugDrawQueue::GetInstance().DrawDebugDirectionalArrow(ZOffset + PullDataT.ParticleX + Error->ErrorX, ZOffset + PullDataT.ParticleX, 1, FColor::Red, false, 3.0f, 0, 0.5f);
 								}
 
-								Chaos::FDebugDrawQueue::GetInstance().DrawDebugDirectionalArrow(ZOffset + (NewX - InterpData->GetErrorX(*Alpha)), ZOffset + NewX, 1, FColor::Blue, false, 3.0f, 0, 0.5f);
+								Chaos::FDebugDrawQueue::GetInstance().DrawDebugDirectionalArrow(ZOffset + (NewX - InterpData->GetErrorX(LerpAlpha)), ZOffset + NewX, 1, FColor::Blue, false, 3.0f, 0, 0.5f);
 							}
 						}
 					}
@@ -4604,11 +4891,14 @@ bool FGeometryCollectionPhysicsProxy::PullFromPhysicsState(const Chaos::FDirtyGe
 					const bool XRModified = UpdateGTParticleXR(GTParticle, NewX, NewR, Parameters.bForceUpdateActiveTransforms);
 					bIsCollectionDirty |= XRModified;
 
+					Chaos::FVec3f NewV;
+					Chaos::FVec3f NewW;
+					ResultInterpolator.GetVelocities(NewV, NewW);
+					const bool VWModified = UpdateGTParticleVW(GTParticle, NewV, NewW);
+					bIsCollectionDirty |= VWModified;
+
 					if (LinearVelocities && AngularVelocities)
 					{
-						Chaos::FVec3f NewV;
-						Chaos::FVec3f NewW;
-						ResultInterpolator.GetVelocities(NewV, NewW);
 						bIsCollectionDirty |= UpdateValue((*LinearVelocities)[TransformGroupIndex], NewV);
 						bIsCollectionDirty |= UpdateValue((*AngularVelocities)[TransformGroupIndex], NewW);
 					}
@@ -4728,7 +5018,8 @@ void FGeometryCollectionPhysicsProxy::SetFilterData_Internal(const Chaos::Filter
 {
 	using namespace Chaos;
 
-	Chaos::Filter::FShapeFilterBuilder::GetLegacyShapeFilter(NewShapeFilter, Parameters.QueryFilterData, Parameters.SimulationFilterData);
+	Parameters.ShapeFilterData = NewShapeFilter.GetShapeFilterData();
+	Parameters.ShapeInstanceData = NewShapeFilter.GetInstanceData();
 
 	TArray<FClusterHandle*> ProcessedInternalClusters;
 	if (Chaos::FPhysicsSolver* RigidSolver = GetSolver<Chaos::FPhysicsSolver>())
@@ -4795,7 +5086,7 @@ void FGeometryCollectionPhysicsProxy::SetPerParticleFilterData_Internal(const TA
 					check(Object != nullptr);
 					TArrayView<Chaos::FPhysicsObjectHandle> ParticleView{ &Object, 1 };
 					Interface.UpdateShapeCollisionFlags(ParticleView, Data.bSimEnabled, Data.bQueryEnabled);
-					Interface.UpdateCombinedShapeFilterData(ParticleView, Chaos::Filter::FShapeFilterBuilder::BuildFromLegacyShapeFilter(Data.QueryFilter, Data.SimFilter));
+					Interface.UpdateCombinedShapeFilterData(ParticleView, Chaos::Filter::FCombinedShapeFilterData(Data.ShapeFilterData, Data.FilterInstanceData));
 					// todo(chaos): It's not ideal but the geometry collection needs to request the cluster union update its
 					// cached shape data if the particle is in a cluster union. This is because we don't share shape
 					// data between the GC shapes and the cluster union shapes.
@@ -5218,7 +5509,7 @@ void FGeometryCollectionPhysicsProxy::InitializeSharedCollisionStructures(
 	bool bUseRelativeSize = RestCollection.HasAttribute(TEXT("Size"), FTransformCollection::TransformGroup);
 	if (!bUseRelativeSize)
 	{
-		UE_LOG(LogChaos, Display, TEXT("Relative Size not found on Rest Collection. Using bounds volume for SizeSpecificData indexing instead."));
+		UE_LOGF(LogChaos, Display, "Relative Size not found on Rest Collection. Using bounds volume for SizeSpecificData indexing instead.");
 	}
 
 
@@ -5306,7 +5597,7 @@ void FGeometryCollectionPhysicsProxy::InitializeSharedCollisionStructures(
 	// log any warning necessary
 	if (bSkippedSmallGeometry)
 	{
-		UE_LOG(LogChaos, Warning, TEXT("Some geometry is too small to be simulated and has been skipped."));
+		UE_LOGF(LogChaos, Warning, "Some geometry is too small to be simulated and has been skipped.");
 	}
 
 	const TManagedArray<Chaos::FImplicitObjectPtr>* ExternaCollisions = RestCollection.FindAttribute<Chaos::FImplicitObjectPtr>(FGeometryCollection::ExternalCollisionsAttribute, FGeometryCollection::TransformGroup);
@@ -5533,8 +5824,8 @@ void FGeometryCollectionPhysicsProxy::InitializeSharedCollisionStructures(
  					SharedParams, 
  					CollectionSimplicials[TransformGroupIndex].Get(),
  					CollectionImplicits[TransformGroupIndex],
- 					FCollisionFilterData(),		// SimFilter
- 					FCollisionFilterData(),		// QueryFilter
+ 					Chaos::Filter::FShapeFilterData(),
+ 					Chaos::Filter::FInstanceData(),
  					CollectionMass[TransformGroupIndex],
  					CollectionInertiaTensor[TransformGroupIndex], 
 					CollectionSpaceParticleTransform,
@@ -5905,25 +6196,27 @@ void FGeometryCollectionPhysicsProxy::FieldParameterUpdateCallback(Chaos::FPBDRi
 											CurrResult >= std::numeric_limits<int8>::min());
 
 										const int8 ResultState = static_cast<int8>(CurrResult);
-										const int32 TransformIndex = HandleToTransformGroupIndex[RigidHandle];
-
-										Chaos::FVec3 InitialLinearVelocity{ 0 };
-										Chaos::FVec3 InitialAngularVelocity{ 0 };
-
-										// bUpdateViews is used here to avoid applying the velocity twice when running the Initial fields ( see InitializeBodiesPT )
-										const bool bHasInitialVelocities = (bUpdateViews && (Parameters.InitialVelocityType == EInitialVelocityTypeEnum::Chaos_Initial_Velocity_User_Defined));
-										if (bHasInitialVelocities)
+										const int32 TransformIndex = GetTransformGroupIndexFromHandle(RigidHandle);
+										if (TransformIndex != INDEX_NONE)
 										{
-											InitialLinearVelocity = InitialVelocityFacade.InitialLinearVelocityAttribute[TransformIndex];
-											InitialAngularVelocity = InitialVelocityFacade.InitialAngularVelocityAttribute[TransformIndex];
-										}
+											Chaos::FVec3 InitialLinearVelocity{ 0 };
+											Chaos::FVec3 InitialAngularVelocity{ 0 };
 
-										// Update of the handles object state. 
-										bHasStateChanged |= ReportDynamicStateResult(RigidSolver, static_cast<Chaos::EObjectStateType>(ResultState), RigidHandle,
+											// bUpdateViews is used here to avoid applying the velocity twice when running the Initial fields ( see InitializeBodiesPT )
+											const bool bHasInitialVelocities = (bUpdateViews && (Parameters.InitialVelocityType == EInitialVelocityTypeEnum::Chaos_Initial_Velocity_User_Defined));
+											if (bHasInitialVelocities)
+											{
+												InitialLinearVelocity = InitialVelocityFacade.InitialLinearVelocityAttribute[TransformIndex];
+												InitialAngularVelocity = InitialVelocityFacade.InitialAngularVelocityAttribute[TransformIndex];
+											}
+
+											// Update of the handles object state. 
+											bHasStateChanged |= ReportDynamicStateResult(RigidSolver, static_cast<Chaos::EObjectStateType>(ResultState), RigidHandle,
 												bHasInitialVelocities, InitialLinearVelocity, bHasInitialVelocities, InitialAngularVelocity);
 
-										// Update of the Collection dynamic state. It will be used just after to set the initial velocity
-										Collection.DynamicState[TransformIndex] = ResultState;
+											// Update of the Collection dynamic state. It will be used just after to set the initial velocity
+											Collection.DynamicState[TransformIndex] = ResultState;
+										}
 									}
 								}
 								if (bUpdateViews && bHasStateChanged)
@@ -5960,20 +6253,23 @@ void FGeometryCollectionPhysicsProxy::FieldParameterUpdateCallback(Chaos::FPBDRi
 											Chaos::TPBDRigidParticleHandle<Chaos::FReal, 3>* RigidHandle = ParticleHandles[Index.Sample]->CastToRigidParticle();
 											if (RigidHandle)
 											{
-												const int32 TransformIndex = HandleToTransformGroupIndex[RigidHandle];
-												InitialVelocityFacade.InitialLinearVelocityAttribute.ModifyAt(TransformIndex, FVector3f(ResultsView[Index.Result]));
+												const int32 TransformIndex = GetTransformGroupIndexFromHandle(RigidHandle);
+												if (TransformIndex != INDEX_NONE)
+												{
+													InitialVelocityFacade.InitialLinearVelocityAttribute.ModifyAt(TransformIndex, FVector3f(ResultsView[Index.Result]));
+												}
 											}
 										}
 									}
 									else
 									{
-										UE_LOG(LogChaos, Warning, TEXT("Geometry collection : trying to apply a InitialLinearVelocity field but InitialVelocityType is not set to None"))
+										UE_LOGF(LogChaos, Warning, "Geometry collection : trying to apply a InitialLinearVelocity field but InitialVelocityType is not set to None")
 									}
 								}
 							}
 							else
 							{
-								UE_LOG(LogChaos, Error, TEXT("Field based evaluation of the simulations 'InitialLinearVelocity' requires the geometry collection be set to User Defined Initial Velocity"));
+								UE_LOGF(LogChaos, Error, "Field based evaluation of the simulations 'InitialLinearVelocity' requires the geometry collection be set to User Defined Initial Velocity");
 							}
 						}
 						else if (FieldCommand.PhysicsType == EFieldPhysicsType::Field_InitialAngularVelocity)
@@ -5991,20 +6287,23 @@ void FGeometryCollectionPhysicsProxy::FieldParameterUpdateCallback(Chaos::FPBDRi
 											Chaos::TPBDRigidParticleHandle<Chaos::FReal, 3>* RigidHandle = ParticleHandles[Index.Sample]->CastToRigidParticle();
 											if (RigidHandle)
 											{
-												const int32 TransformIndex = HandleToTransformGroupIndex[RigidHandle];
-												InitialVelocityFacade.InitialAngularVelocityAttribute.ModifyAt(TransformIndex, FVector3f(ResultsView[Index.Result]));
+												const int32 TransformIndex = GetTransformGroupIndexFromHandle(RigidHandle);
+												if (TransformIndex != INDEX_NONE)
+												{
+													InitialVelocityFacade.InitialAngularVelocityAttribute.ModifyAt(TransformIndex, FVector3f(ResultsView[Index.Result]));
+												}
 											}
 										}
 									}
 									else
 									{
-										UE_LOG(LogChaos, Warning, TEXT("Geometry collection : trying to apply a InitialLinearVelocity field but InitialVelocityType is not set to None"))
+										UE_LOGF(LogChaos, Warning, "Geometry collection : trying to apply a InitialLinearVelocity field but InitialVelocityType is not set to None")
 									}
 								}
 							}
 							else
 							{
-								UE_LOG(LogChaos, Error, TEXT("Field based evaluation of the simulations 'InitialAngularVelocity' requires the geometry collection be set to User Defined Initial Velocity"));
+								UE_LOGF(LogChaos, Error, "Field based evaluation of the simulations 'InitialAngularVelocity' requires the geometry collection be set to User Defined Initial Velocity");
 							}
 						}
 						else

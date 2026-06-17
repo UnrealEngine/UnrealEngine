@@ -32,6 +32,7 @@ private:
 	bool IsEditingToolModeActive(TWeakPtr<ISkeletalMeshEditor> InSkeletalMeshEditor) const;
 	void OnToggleEditingToolsMode(TWeakPtr<ISkeletalMeshEditor> InSkeletalMeshEditor);
 	void CheckEnableEditingToolModeOnOpen(TWeakPtr<ISkeletalMeshEditor> InSkeletalMeshEditor);
+	bool IsMeshEditable(TWeakPtr<ISkeletalMeshEditor> InSkeletonEditor);
 
 	void OnPostEngineInit();
 	

@@ -57,10 +57,12 @@ public:
 	UE_API FString GetPinTargetVariableName(FName InPinName) const;
 	// Gets Target Class this properties to link
 	UE_API UClass* GetTargetClass() const;
+	virtual UStruct* GetTargetStruct() const { return GetTargetClass(); }
 	// Add Source and Target Properties - Check FAnimNode_CustomProperty
 	UE_API void AddSourceTargetProperties(const FName& InSourcePropertyName, const FName& InTargetPropertyName);
 	// Helper used to get the skeleton class we are targeting
 	UE_API virtual UClass* GetTargetSkeletonClass() const;
+	virtual UStruct* GetTargetSkeletonStruct() const { return GetTargetSkeletonClass(); }
 
 	// ----- UI CALLBACKS ----- //
 	// User changed the instance class etc.

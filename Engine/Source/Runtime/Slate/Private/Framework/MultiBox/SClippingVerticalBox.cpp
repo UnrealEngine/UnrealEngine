@@ -136,7 +136,7 @@ void SClippingVerticalBox::InitializeWrapButton( TSharedPtr<SComboButton>& Butto
 	SelectedStyle.SetNormalPadding(0 );
 	SelectedStyle.SetPressedPadding( 0 );
 	SelectedStyle.SetNormal( FSlateRoundedBoxBrush( FStyleColors::Primary, 4.f,
-		FLinearColor(0, 0, 0, .8), 0.5) );
+		FLinearColor(0, 0, 0, .8f), 0.5) );
 
 	// Construct the wrap button used in toolbars and menu bars
 	// Always allow this to be focusable to prevent the menu from collapsing during interaction

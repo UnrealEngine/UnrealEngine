@@ -74,7 +74,7 @@ namespace EpicGames.UBA
 		/// <summary>
 		/// Peak memory used, requires a job object so will only be non-zero for Windows hosts.
 		/// </summary>
-		long PeakMemoryUsed { get; }
+		ulong PeakMemoryUsed { get; }
 
 		/// <summary>
 		/// UserData that was provided in EnqueueProcess
@@ -119,7 +119,7 @@ namespace EpicGames.UBA
 		/// <summary>
 		/// Queue process.
 		/// </summary>
-		uint EnqueueProcess(ProcessStartInfo info, double weight, bool canDetour, bool canExecuteRemotely, int[]? dependencies, byte[]? knownInputs, uint knownInputsCount, uint cacheBucket, uint memoryGroup, ulong predictedMemoryUsage, object userData);
+		uint EnqueueProcess(ProcessStartInfo info, double weight, bool canDetour, bool canExecuteRemotely, bool canCrossArchitecture, bool canCrossPlatform, int[]? dependencies, byte[]? knownInputs, uint knownInputsCount, uint cacheBucket, uint memoryGroup, ulong predictedMemoryUsage, object userData);
 
 		/// <summary>
 		/// Cancel all active processes and skip queued ones
@@ -134,7 +134,7 @@ namespace EpicGames.UBA
 		/// <summary>
 		/// Accumulated weight of all processes that are Queued and can run right now (dependencies are done)
 		/// </summary>
-		double GetProcessWeightThatCanRunRemotelyNow();
+		void GetProcessWeightThatCanRunRemotelyNow(out double totalWeight, out double crossArchitecture, out double crossPlatform);
 
 		/// <summary>
 		/// Set callback for when process has finished
@@ -151,11 +151,12 @@ namespace EpicGames.UBA
 		/// </summary>
 		/// <param name="session">Session</param>
 		/// <param name="cacheClients">List of cache clients</param>
+		/// <param name="config">Config for scheduler</param>
 		/// <param name="maxLocalProcessors">Max number of local processes scheduler can run in parallel</param>
 		/// <param name="forceRemote">Force all processes that can to run remote</param>
-		public static IScheduler CreateScheduler(ISessionServer session, IEnumerable<ICacheClient> cacheClients, int maxLocalProcessors, bool forceRemote)
+		public static IScheduler CreateScheduler(ISessionServer session, IEnumerable<ICacheClient> cacheClients, IConfig config, int maxLocalProcessors, bool forceRemote)
 		{
-			return new SchedulerImpl(session, cacheClients, maxLocalProcessors, forceRemote);
+			return new SchedulerImpl(session, cacheClients, config, maxLocalProcessors, forceRemote);
 		}
 	}
 }

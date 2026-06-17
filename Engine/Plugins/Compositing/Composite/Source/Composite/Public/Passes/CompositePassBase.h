@@ -12,7 +12,46 @@
 
 #define UE_API COMPOSITE_API
 
-/** Base class for defining a pass object, and its associated render proxy. */
+/** Context used while traversing passes and layers to collect frame proxies. */
+struct FCompositeTraversalContext
+{
+	/** Flag to indicate solo pass */
+	bool bIsSolo = false;
+
+	/** Flag to indicate first pass */
+	bool bIsFirstPass = true;
+
+	/**
+	 * Flag to indicate that a layer is dependent on scene textures.
+	 * Work from scene-independent layers can be shared between post-processing locations.
+	 */
+	bool bNeedsSceneTextures = false;
+
+	/** Flag to indicate that passes are being collected for preprocessing (before the main render). */
+	bool bIsPreprocessing = false;
+
+	/** Array of passes applied at the start of rendering. */
+	TSortedMap<UE::CompositeCore::ResourceId, TArray<const FCompositeCorePassProxy*>> PreprocessingPasses;
+
+	/**
+	* Find or create an external texture resource.
+	*
+	* @return ResourceId Texture resource identifier
+	*/
+	UE::CompositeCore::ResourceId FindOrCreateExternalTexture(TWeakObjectPtr<UTexture> InTexture, UE::CompositeCore::FResourceMetadata InMetadata);
+
+	/** Get external textures. */
+	const TArray<UE::CompositeCore::FExternalTexture>& GetExternalTextures() const;
+
+private:
+	/** List of external textures */
+	TArray<UE::CompositeCore::FExternalTexture> ExternalTextures;
+};
+
+/**
+ * Base class for a composite pass: a render-thread operation applied to a layer's input.
+ * Subclasses spawn a per-frame render proxy via GetProxy() that runs on the GPU.
+ */
 UCLASS(MinimalAPI, Abstract, EditInlineNew)
 class UCompositePassBase : public UObject
 {
@@ -29,22 +68,19 @@ public:
 	UE_API virtual bool CanEditChange(const FProperty* InProperty) const;
 #endif
 
-	/** Getter function to override, returning pass proxies to be passed to the render thread. (Proxy objects should be allocated from the provided allocator.) */
-	UE_API virtual bool GetProxy(const UE::CompositeCore::FPassInputDecl& InputDecl, FSceneRenderingBulkObjectAllocator& InFrameAllocator, FCompositeCorePassProxy*& OutProxy) const { return false; };
+	/** Override to return a render-thread proxy for this pass. Proxy objects should be allocated from the provided allocator. Only called when GetIsActive() returns true. */
+	UE_API virtual FCompositeCorePassProxy* GetProxy(const UE::CompositeCore::FPassInputDecl& InputDecl, FCompositeTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator) const { return nullptr; }
 
 	/** Get the enabled state. */
 	UFUNCTION(BlueprintGetter)
-	UE_API virtual bool IsEnabled() const;
+	UE_API virtual bool GetIsEnabled() const;
 
 	/** Set the enabled state. */
-	UFUNCTION(BlueprintSetter)
-	UE_API virtual void SetEnabled(bool bInEnabled);
+	UFUNCTION(BlueprintSetter, CallInEditor)
+	UE_API virtual void SetIsEnabled(bool bInEnabled);
 
-	/** Returns true if the pass is returns a valid proxy. */
-	virtual bool IsActive() const { return IsEnabled(); }
-
-	/** Returns true if the pass (may) need post-processing scene textures. */
-	virtual bool NeedsSceneTextures() const { return false; }
+	/** Returns true if the pass should participate in rendering this frame. Checked before GetProxy() is called. */
+	virtual bool GetIsActive() const { return GetIsEnabled(); }
 
 #if WITH_EDITOR
 	/** Gets the display name of the pass */
@@ -52,18 +88,43 @@ public:
 
 	/** Sets the display name of the pass */
 	void SetDisplayName(const FString& InDisplayName) { DisplayName = InDisplayName; }
+
+	/** Generates a unique display name by appending a number if siblings share the same base type name. First instance stays clean; duplicates start at 2. */
+	template<typename T>
+	static FString MakeUniqueDisplayName(const FString& BaseName, TArrayView<TObjectPtr<T>> Siblings, const UCompositePassBase* Exclude)
+	{
+		static_assert(std::is_base_of_v<UCompositePassBase, T>, "T must derive from UCompositePassBase");
+		
+		int32 MatchCount = 0;
+		for (const TObjectPtr<T>& Sibling : Siblings)
+		{
+			if (Sibling && Sibling != Exclude && Sibling->GetClass()->GetDisplayNameText().ToString() == BaseName)
+			{
+				++MatchCount;
+			}
+		}
+		
+		if (MatchCount == 0)
+		{
+			return BaseName;
+		}
+
+		return FString::Printf(TEXT("%s %d"), *BaseName, MatchCount + 1);
+	}
 #endif
 	
 protected:
 	/** Whether or not the pass is active. */
-	UPROPERTY(EditAnywhere, BlueprintGetter = IsEnabled, BlueprintSetter = SetEnabled, Category = "", meta = (DisplayPriority = "1"))
+	UPROPERTY(EditAnywhere, BlueprintGetter = GetIsEnabled, BlueprintSetter = SetIsEnabled, Interp, Category = "Composite", meta = (DisplayPriority = "1"))
 	bool bIsEnabled = true;
 
 #if WITH_EDITORONLY_DATA
 	/** The display name of the pass */
-	UPROPERTY(EditAnywhere, Category = "", meta = (DisplayName="Name", DisplayPriority = "0"))
+	UPROPERTY(EditAnywhere, Category = "Composite", meta = (DisplayName="Name", DisplayPriority = "0"))
 	FString DisplayName;
 #endif
+
+	friend class FCompositePassBaseCustomization;
 };
 
 #undef UE_API

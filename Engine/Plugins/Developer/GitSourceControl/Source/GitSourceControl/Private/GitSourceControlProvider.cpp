@@ -72,12 +72,12 @@ void FGitSourceControlProvider::CheckRepositoryStatus(const FString& InPathToGit
 		}
 		else
 		{
-			UE_LOG(LogSourceControl, Error, TEXT("'%s' is not a valid Git repository"), *PathToRepositoryRoot);
+			UE_LOGF(LogSourceControl, Error, "'%ls' is not a valid Git repository", *PathToRepositoryRoot);
 		}
 	}
 	else
 	{
-		UE_LOG(LogSourceControl, Warning, TEXT("'%s' is not part of a Git repository"), *FPaths::ProjectDir());
+		UE_LOGF(LogSourceControl, Warning, "'%ls' is not part of a Git repository", *FPaths::ProjectDir());
 	}
 
 	// Get user name & email (of the repository, else from the global Git config)
@@ -298,19 +298,24 @@ bool FGitSourceControlProvider::UsesSnapshots() const
 	return false;
 }
 
+bool FGitSourceControlProvider::UsesSoftRevertOnDelete() const
+{
+	return false;
+}
+
 bool FGitSourceControlProvider::AllowsDiffAgainstDepot() const
 {
 	return true;
 }
 
-TOptional<bool> FGitSourceControlProvider::IsAtLatestRevision() const
+TOptional<bool> FGitSourceControlProvider::HasChangesToSync() const
 {
 	return TOptional<bool>();
 }
 
-TOptional<int> FGitSourceControlProvider::GetNumLocalChanges() const
+TOptional<bool> FGitSourceControlProvider::HasChangesToCheckIn() const
 {
-	return TOptional<int>();
+	return TOptional<bool>();
 }
 
 TSharedPtr<IGitSourceControlWorker, ESPMode::ThreadSafe> FGitSourceControlProvider::CreateWorker(const FName& InOperationName) const

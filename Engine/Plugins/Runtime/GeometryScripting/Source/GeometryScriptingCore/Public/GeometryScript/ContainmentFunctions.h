@@ -27,6 +27,10 @@ public:
 	/** Try to simplify each convex hull to this triangle count. If 0, no simplification */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
 	int SimplifyToFaceCount = 0;
+
+	/** After SimplifyToFaceCount is applied, further simplify within this tolerance. If SimplifyToFaceCount <= 0, or this tolerance is <= 0, does not apply. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
+	float GeometricToleranceAfterTarget = 0.f;
 };
 
 
@@ -43,17 +47,17 @@ public:
 	int PrefilterGridResolution = 128;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
-	float MinThickness = 0.01;
+	float MinThickness = 0.01f;
 
 	/** */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
 	bool bSimplify = true;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
-	float MinEdgeLength = 0.1;
+	float MinEdgeLength = 0.1f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
-	float SimplifyTolerance = 0.1;
+	float SimplifyTolerance = 0.1f;
 };
 
 

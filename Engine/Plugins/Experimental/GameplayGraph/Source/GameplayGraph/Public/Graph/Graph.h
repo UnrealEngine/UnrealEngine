@@ -36,9 +36,15 @@ struct FGraphProperties
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnGraphVertexCreated, const FGraphVertexHandle&);
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnGraphIslandCreated, const FGraphIslandHandle&);
 
+// Undirected edge descriptor.
+// Always VertexHandle1 <= VertexHandle2.
 struct FEdgeSpecifier
 {
-	UE_API FEdgeSpecifier(const FGraphVertexHandle& InVertexHandle1, const FGraphVertexHandle& InVertexHandle2);
+	FEdgeSpecifier(const FGraphVertexHandle& InVertexHandle1, const FGraphVertexHandle& InVertexHandle2);
+	FEdgeSpecifier(const FEdgeSpecifier&) = default;
+	FEdgeSpecifier(FEdgeSpecifier&&) = default;
+	FEdgeSpecifier& operator=(const FEdgeSpecifier&) = default;
+	FEdgeSpecifier& operator=(FEdgeSpecifier&&) = default;
 
 	// Comparison operators
 	friend bool operator==(const FEdgeSpecifier& Lhs, const FEdgeSpecifier& Rhs) = default;
@@ -187,3 +193,13 @@ private:
 };
 
 #undef UE_API
+
+inline FEdgeSpecifier::FEdgeSpecifier(const FGraphVertexHandle& InVertexHandle1, const FGraphVertexHandle& InVertexHandle2)
+	: VertexHandle1(InVertexHandle1)
+	, VertexHandle2(InVertexHandle2)
+{
+	if (VertexHandle2 < VertexHandle1)
+	{
+		std::swap(VertexHandle1, VertexHandle2);
+	}
+}

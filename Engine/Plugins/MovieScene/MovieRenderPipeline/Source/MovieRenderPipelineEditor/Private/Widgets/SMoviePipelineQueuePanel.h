@@ -15,74 +15,109 @@ class IDetailsView;
 struct FAssetData;
 
 /**
- * Outermost widget that is used for adding and removing jobs from the Movie Pipeline Queue Subsystem.
+ * Provides the UI for managing render jobs: adding/removing sequences, editing
+ * graph/basic/legacy configs, saving/loading queue presets, and dispatching
+ * local or remote renders.
  */
 class SMoviePipelineQueuePanel : public SCompoundWidget
 {
 public:
-	SLATE_BEGIN_ARGS(SMoviePipelineQueuePanel)
-		: _BasePreset(nullptr)
-
-		{}
-
-		/*~ All following arguments are mutually-exclusive */
-		/*-------------------------------------------------*/
-		/** A preset asset to base the pipeline off */
-		SLATE_ARGUMENT(UMoviePipelineConfigBase*, BasePreset)
-
+	SLATE_BEGIN_ARGS(SMoviePipelineQueuePanel) {}
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs);
 
 private:
-	FReply OnRenderLocalRequested();
+	/** Kicks off a local (in-process) render of the queue. */
+	void OnRenderLocalRequested();
 	bool IsRenderLocalEnabled() const;
-	FReply OnRenderRemoteRequested();
+
+	/** Kicks off a remote render of the queue via the configured executor. */
+	void OnRenderRemoteRequested();
 	bool IsRenderRemoteEnabled() const;
 
-	/** When they want to edit the current configuration for the job */
+	/** Returns true if any render option (local or remote) is currently available. */
+	bool IsRenderEnabled() const;
+
+	/** Builds the render mode dropdown menu (local/remote). */
+	TSharedRef<SWidget> OnGenerateRenderMenu();
+
+	/** Invokes the effective render mode shown on the primary render button. */
+	void OnRenderClicked();
+
+	/** Records the chosen render mode. */
+	void OnRenderModeMenuEntryChosen(bool bIsLocal);
+
+	/** Returns the last-chosen render mode for display on the Render button. */
+	FText GetRenderButtonLabel() const;
+
+	/** Returns whether a render (via the Render button) should perform a local render (vs. a remote render). */
+	bool ShouldRenderLocal() const;
+
+	/** Opens the config editor (graph or legacy) for the given job/shot. */
 	void OnEditJobConfigRequested(TWeakObjectPtr<UMoviePipelineExecutorJob> InJob, TWeakObjectPtr<UMoviePipelineExecutorShot> InShot);
-	/** When an existing preset is chosen for the specified job. */
+
+	/** Called when an existing preset is chosen for a job or shot. */
 	void OnJobPresetChosen(TWeakObjectPtr<UMoviePipelineExecutorJob> InJob, TWeakObjectPtr<UMoviePipelineExecutorShot> InShot);
+
+	/** Applies a modified config back to the owning job/shot. */
 	void OnConfigUpdatedForJob(TWeakObjectPtr<UMoviePipelineExecutorJob> InJob, TWeakObjectPtr<UMoviePipelineExecutorShot> InShot, UMoviePipelineConfigBase* InConfig);
+
+	/** Applies a preset-based config back to the owning job/shot. */
 	void OnConfigUpdatedForJobToPreset(TWeakObjectPtr<UMoviePipelineExecutorJob> InJob, TWeakObjectPtr<UMoviePipelineExecutorShot> InShot, UMoviePipelineConfigBase* InConfig);
+
+	/** Destroys the currently open config editor window. */
 	void OnConfigWindowClosed();
 
+	/** Responds to job/shot selection changes in the queue editor. */
 	void OnSelectionChanged(const TArray<UMoviePipelineExecutorJob*>& InSelectedJobs, const TArray<UMoviePipelineExecutorShot*>& InSelectedShots);
+
+	/** Returns the widget-switcher index: 0 for details view, 1 for "no selection" placeholder. */
 	int32 GetDetailsViewWidgetIndex() const;
 	bool IsDetailsViewEnabled() const;
 
+	/** Builds the save/load queue dropdown menu. */
 	TSharedRef<SWidget> OnGenerateSavedQueuesMenu();
 	FText GetQueueMenuButtonText() const;
-	bool OpenSaveDialog(const FString& InDefaultPath, const FString& InNewNameSuggestion, FString& OutPackageName);
-	bool GetSavePresetPackageName(const FString& InExistingName, FString& OutName);
+
+	/** Saves the queue (Save As if unsaved, Save if already saved). */
+	void OnSaveButtonClicked();
+
+	/** Selects the selected job's level sequence in the Content Browser. */
+	void OnFindInContentBrowserClicked();
+
+	/** Returns true when a job with a valid sequence is selected. */
+	bool IsFindInContentBrowserEnabled() const;
+
+	/** Builds the main toolbar using FToolBarBuilder. */
+	TSharedRef<SWidget> MakeToolbar();
+
+	/** Persists the details splitter slot value to GEditorPerProjectIni when the user finishes dragging. */
+	void OnDetailsSplitterFinishedResizing();
+
+	/** Thin wrappers that delegate to utils and handle Slate-specific concerns (e.g. menu dismissal). */
 	void OnSaveAsset();
 	void OnSaveAsAsset();
-	void SaveTransientQueueToAsset(UMoviePipelineQueue* DestinationQueue) const;
 	void OnImportSavedQueueAsset(const FAssetData& InPresetAsset) const;
 	bool IsQueueDirty() const;
-	UMoviePipelineQueue* GetQueueOrigin() const;
 	FString GetQueueOriginName() const;
 
-	/**
-	 * Generates and returns a new shot subgraph based on the given job and shot. Returns nullptr if there was an issue creating the graph. If the
-	 * graph was successfully created, it will be assigned to the shot.
-	 */
-	class UMovieGraphConfig* GenerateNewShotSubgraph(const UMoviePipelineExecutorJob* InJob, UMoviePipelineExecutorShot* InShot) const;
-
 private:
-	/** Allocates a transient preset so that the user can use the pipeline without saving it to an asset first. */
-	//UMoviePipelineConfigBase* AllocateTransientPreset();
-
-
-private:
-	/** The main movie pipeline queue editor widget */
+	/** The main queue editor list widget. */
 	TSharedPtr<SMoviePipelineQueueEditor> PipelineQueueEditorWidget;
 
-	/** The details panel for the selected job(s) */
+	/** Details panel showing properties for the selected job(s) or shot(s). */
 	TSharedPtr<IDetailsView> JobDetailsPanelWidget;
 
+	/** The config-editor child window, if one is currently open. */
 	TWeakPtr<SWindow> WeakEditorWindow;
-	
-	int32 NumSelectedJobs;
+
+	/** Cached count of selected jobs, used to drive the details-view widget switcher. */
+	int32 NumSelectedJobs = 0;
+
+	/** Splitter that divides the queue tree (left) and the job details panel (right). */
+	TSharedPtr<class SSplitter> QueueDetailsSplitter;
+
+	/** Fraction (0..1) of horizontal space allocated to the details panel. Usually sourced from GEditorPerProjectIni. */
+	float DetailsSplitterValue = 0.4f;
 };

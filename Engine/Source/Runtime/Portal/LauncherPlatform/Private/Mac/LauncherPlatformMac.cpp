@@ -2,6 +2,7 @@
 
 #include "LauncherPlatformMac.h"
 #include "Mac/MacPlatformProcess.h"
+#include "Mac/MacSystemIncludes.h"
 #include "Misc/Paths.h"
 
 bool FLauncherPlatformMac::CanOpenLauncher(bool Install)

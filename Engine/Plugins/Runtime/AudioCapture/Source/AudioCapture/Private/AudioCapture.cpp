@@ -88,7 +88,7 @@ UAudioCapture* UAudioCaptureFunctionLibrary::CreateAudioCapture()
 		return NewAudioCapture;
 	}
 	
-	UE_LOG(LogAudioCapture, Error, TEXT("Failed to open a default audio stream to the audio capture device."));
+	UE_LOGF(LogAudioCapture, Error, "Failed to open a default audio stream to the audio capture device.");
 	return nullptr;
 }
 

@@ -1,10 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MassDebugger.h"
+#include "MassExecutionContext.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MassDebugger)
 #if WITH_MASSENTITY_DEBUG
-#include "Algo/ForEach.h"
 #include "MassProcessor.h"
 #include "MassEntityManager.h"
 #include "MassEntityManagerStorage.h"
@@ -22,14 +22,23 @@
 #include "Misc/MessageDialog.h"
 #include "HAL/PlatformMisc.h"
 #include "ProfilingDebugging/TraceAuxiliary.h"
+#include "CoreGlobals.h"
 
 #define LOCTEXT_NAMESPACE "MassDebugger"
 
 namespace UE::Mass::Debug
 {
+	enum class EServerPIEDebugDrawMode : uint8
+	{
+		Default = 0,			// Attempt to draw server in server world, overal debug drawing unaffected
+		ReplaceClient = 1,		// Draw server in client world, replace client debug drawing
+		AppendToClient = 2,		// Draw server in client world, add to client debug drawing
+	};
+
 	bool bAllowProceduralDebuggedEntitySelection = false;
 	bool bAllowBreakOnDebuggedEntity = false;
 	bool bTestSelectedEntityAgainstProcessorQueries = true;
+	int32 ServerPIEDebugDrawMode = static_cast<int32>(EServerPIEDebugDrawMode::Default);
 
 	FAutoConsoleVariableRef CVars[] =
 	{
@@ -40,6 +49,13 @@ namespace UE::Mass::Debug
 		, {	TEXT("mass.debug.TestSelectedEntityAgainstProcessorQueries"), bTestSelectedEntityAgainstProcessorQueries
 			, TEXT("Enabling will result in testing all processors' queries against SelectedEntity (as indicated by")
 			TEXT("mass.debug.DebugEntity or the gameplay debugger) and storing potential failure results to be viewed in MassDebugger")
+			, ECVF_Cheat }
+		, {	TEXT("mass.debug.ServerPIEDebugDrawMode"), ServerPIEDebugDrawMode
+			, TEXT("If enabled will (where supported) draw server's debug drawing in the PIE's client view\n"
+			" 0 - default, debug drawing unaffected\n"
+			" 1 - will draw only server information\n"
+			" 2 - will draw both client and server\n"
+			"Non-networked modes are not affected")
 			, ECVF_Cheat }
 	};
 
@@ -80,7 +96,7 @@ namespace UE::Mass::Debug
 		case EMassFragmentAccess::ReadOnly:	return TEXT("RO");
 		case EMassFragmentAccess::ReadWrite:	return TEXT("RW");
 		default:
-			ensureMsgf(false, TEXT("Missing string conversion for EMassFragmentAccess=%d"), Access);
+			ensureMsgf(false, TEXT("Missing string conversion for EMassFragmentAccess=%d"), EnumToUnderlyingType(Access));
 			break;
 		}
 		return TEXT("Missing string conversion");
@@ -125,7 +141,7 @@ namespace UE::Mass::Debug
 			{
 				if (Args.Num() != 2)
 				{
-					UE_LOG(LogConsoleResponse, Display, TEXT("Error: Expecting 2 parameters"));
+					UE_LOGF(LogConsoleResponse, Display, "Error: Expecting 2 parameters");
 					return;
 				}
 
@@ -133,13 +149,13 @@ namespace UE::Mass::Debug
 				int32 LastID = INDEX_NONE;
 				if (!LexTryParseString<int32>(FirstID, *Args[0]))
 				{
-					UE_LOG(LogConsoleResponse, Display, TEXT("Error: first parameter must be an integer"));
+					UE_LOGF(LogConsoleResponse, Display, "Error: first parameter must be an integer");
 					return;
 				}
 			
 				if (!LexTryParseString<int32>(LastID, *Args[1]))
 				{
-					UE_LOG(LogConsoleResponse, Display, TEXT("Error: second parameter must be an integer"));
+					UE_LOGF(LogConsoleResponse, Display, "Error: second parameter must be an integer");
 					return;
 				}
 
@@ -189,6 +205,81 @@ namespace UE::Mass::Debug
 	{
 		const int32 EntityIdx = Entity.Index;
 		return EntityIdx != INDEX_NONE ? GColorList.GetFColorByIndex(EntityIdx % GColorList.GetColorsNum()) : FColor::Black;
+	}
+
+	UWorld* GetDebugDrawWorld(const FMassExecutionContext& Context)
+	{
+		UWorld* World = Context.GetWorld();
+#if WITH_EDITOR
+		if (GIsEditor && World)
+		{
+			//                    | Default  | ReplaceClient | AppendToClient |
+			// NM_Standalone      | Allow    | Allow            | Allow           |
+			// NM_DedicatedServer | Suppress | Redirect         | Redirect        |
+			// NM_ListenServer    | Allow    | Redirect         | Redirect        |
+			// NM_Client          | Allow    | Suppress         | Allow           |
+
+			enum class EDrawStatus
+			{
+				Allow,
+				Suppress,
+				Redirect,
+			};
+
+			const ENetMode NetMode = World->GetNetMode();
+			EServerPIEDebugDrawMode DrawMode = static_cast<EServerPIEDebugDrawMode>(FMath::Clamp(ServerPIEDebugDrawMode, 0, 2));
+
+			EDrawStatus DrawStatus;
+			switch (NetMode)
+			{
+				default: // falling though on purpose
+				case NM_Standalone:
+					DrawStatus = EDrawStatus::Allow;
+					break;
+
+				case NM_DedicatedServer:
+					DrawStatus = (DrawMode == EServerPIEDebugDrawMode::Default)
+						? EDrawStatus::Suppress
+						: EDrawStatus::Redirect;
+					break;
+
+				case NM_ListenServer:
+					DrawStatus = (DrawMode == EServerPIEDebugDrawMode::Default)
+						? EDrawStatus::Allow
+						: EDrawStatus::Redirect;
+					break;
+
+				case NM_Client:
+					DrawStatus = (DrawMode == EServerPIEDebugDrawMode::ReplaceClient)
+						? EDrawStatus::Suppress
+						: EDrawStatus::Allow;
+					break;
+			}
+
+			switch (DrawStatus)
+			{
+				case EDrawStatus::Allow:
+					break;
+
+				case EDrawStatus::Suppress:
+					World = nullptr;
+					break;
+
+				case EDrawStatus::Redirect:
+					for (const FWorldContext& WorldContext : GEngine->GetWorldContexts())
+					{
+						UWorld* LocalWorld = WorldContext.World();
+						if (LocalWorld && LocalWorld->GetNetMode() == NM_Client)
+						{
+							World = LocalWorld;
+							break;
+						}
+					}
+					break;
+			}
+		}
+#endif // WITH_EDITOR
+		return World;
 	}
 
 	FAutoConsoleCommandWithWorldArgsAndOutputDevice PrintEntityFragmentsCmd(
@@ -337,20 +428,20 @@ namespace UE::Mass::Debug
 	{
 		if (Args.Num() != 1)
 		{
-			UE_LOG(LogConsoleResponse, Display, TEXT("Error: Expecting 1 parameter"));
+			UE_LOGF(LogConsoleResponse, Display, "Error: Expecting 1 parameter");
 			return;
 		}
 
 		int32 ID = INDEX_NONE;
 		if (!LexTryParseString<int32>(ID, *Args[0]))
 		{
-			UE_LOG(LogConsoleResponse, Display, TEXT("Error: parameter must be an integer"));
+			UE_LOGF(LogConsoleResponse, Display, "Error: parameter must be an integer");
 			return;
 		}
 
 		if (!World)
 		{
-			UE_LOG(LogConsoleResponse, Display, TEXT("Error: invalid world"));
+			UE_LOGF(LogConsoleResponse, Display, "Error: invalid world");
 			return;
 		}
 
@@ -358,7 +449,7 @@ namespace UE::Mass::Debug
 		FMassEntityHandle EntityToDestroy = EntityManager.CreateEntityIndexHandle(ID);
 		if (!EntityToDestroy.IsSet())
 		{
-			UE_LOG(LogConsoleResponse, Display, TEXT("Error: cannot find entity for this index"));
+			UE_LOGF(LogConsoleResponse, Display, "Error: cannot find entity for this index");
 			return;
 		}
 
@@ -374,7 +465,7 @@ namespace UE::Mass::Debug
 		{
 			if (!World)
 			{
-				UE_LOG(LogConsoleResponse, Display, TEXT("Error: invalid world"));
+				UE_LOGF(LogConsoleResponse, Display, "Error: invalid world");
 				return;
 			}
 
@@ -390,7 +481,7 @@ namespace UE::Mass::Debug
 			FMassEntityHandle EntityToDebug = EntityManager.CreateEntityIndexHandle(ID);
 			if (!EntityToDebug.IsSet() && ID != INDEX_NONE)
 			{
-				UE_LOG(LogConsoleResponse, Display, TEXT("Cannot find entity for this index, clearing current selection"));
+				UE_LOGF(LogConsoleResponse, Display, "Cannot find entity for this index, clearing current selection");
 				return;
 			}
 
@@ -423,13 +514,13 @@ namespace UE::Mass::Debug
 		{
 			if (!World)
 			{
-				UE_LOG(LogConsoleResponse, Display, TEXT("Error: invalid world"));
+				UE_LOGF(LogConsoleResponse, Display, "Error: invalid world");
 				return;
 			}
 
 			if (Args.Num() == 0)
 			{
-				UE_LOG(LogConsoleResponse, Display, TEXT("No fragment types indicated"));
+				UE_LOGF(LogConsoleResponse, Display, "No fragment types indicated");
 			}
 			else
 			{
@@ -445,13 +536,13 @@ namespace UE::Mass::Debug
 						}
 						else
 						{
-							UE_LOG(LogConsoleResponse, Display, TEXT("Warning: Unable to find element type %s"), *PartialFragmentName);
+							UE_LOGF(LogConsoleResponse, Display, "Warning: Unable to find element type %ls", *PartialFragmentName);
 						}
 					}
 				}
 				else
 				{
-					UE_LOG(LogConsoleResponse, Display, TEXT("Warning: No entity selected, no break points set"));
+					UE_LOGF(LogConsoleResponse, Display, "Warning: No entity selected, no break points set");
 				}
 			}
 		}
@@ -466,13 +557,13 @@ namespace UE::Mass::Debug
 		{
 			if (!World)
 			{
-				UE_LOG(LogConsoleResponse, Display, TEXT("Error: invalid world"));
+				UE_LOGF(LogConsoleResponse, Display, "Error: invalid world");
 				return;
 			}
 
 			if (Args.Num() == 0)
 			{
-				UE_LOG(LogConsoleResponse, Display, TEXT("No fragment types indicated"));
+				UE_LOGF(LogConsoleResponse, Display, "No fragment types indicated");
 			}
 			else
 			{
@@ -490,7 +581,7 @@ namespace UE::Mass::Debug
 					}
 					else
 					{
-						UE_LOG(LogConsoleResponse, Display, TEXT("Warning: Unable to find element type %s"), *PartialFragmentName);
+						UE_LOGF(LogConsoleResponse, Display, "Warning: Unable to find element type %ls", *PartialFragmentName);
 					}
 				}
 			}
@@ -583,10 +674,16 @@ TArray<FMassArchetypeHandle> FMassDebugger::GetAllArchetypes(const FMassEntityMa
 	return Archetypes;
 }
 
-const FMassArchetypeCompositionDescriptor& FMassDebugger::GetArchetypeComposition(const FMassArchetypeHandle& ArchetypeHandle)
+FMassArchetypeCompositionDescriptor FMassDebugger::GetArchetypeComposition(const FMassArchetypeHandle& ArchetypeHandle)
 {
 	const FMassArchetypeData& ArchetypeData = FMassArchetypeHelper::ArchetypeDataFromHandleChecked(ArchetypeHandle);
-	return ArchetypeData.CompositionDescriptor;
+	return FMassArchetypeCompositionDescriptor(ArchetypeData.GetCompositionBitSet());
+}
+
+FMassElementBitSet FMassDebugger::GetArchetypeSparseElementsBitset(const FMassArchetypeHandle& ArchetypeHandle)
+{
+	const FMassArchetypeData& ArchetypeData = FMassArchetypeHelper::ArchetypeDataFromHandleChecked(ArchetypeHandle);
+	return ArchetypeData.GetSparseElementsBitSet();
 }
 
 uint64 FMassDebugger::GetArchetypeTraceID(const FMassArchetypeData& ArchetypeData)
@@ -629,6 +726,7 @@ void FMassDebugger::GetArchetypeEntityStats(const FMassArchetypeHandle& Archetyp
 	OutStats.ChunksCount = ArchetypeData.GetChunkCount();
 	OutStats.AllocatedSize = ArchetypeData.GetAllocatedSize();
 	OutStats.BytesPerEntity = ArchetypeData.GetBytesPerEntity();
+	OutStats.SparseElementsBookkeepingSize = ArchetypeData.GetSparseElementsBookkeepingAllocatedSize();
 
 	SIZE_T ActiveChunksMemorySize = 0;
 	SIZE_T ActiveEntitiesMemorySize = 0;
@@ -693,105 +791,111 @@ FString FMassDebugger::GetArchetypeRequirementCompatibilityDescription(const FMa
 	}
 
 	const FMassArchetypeData& ArchetypeData = FMassArchetypeHelper::ArchetypeDataFromHandleChecked(ArchetypeHandle);
-	return FMassDebugger::GetArchetypeRequirementCompatibilityDescription(Requirements, ArchetypeData.GetCompositionDescriptor());
+	return FMassDebugger::GetArchetypeRequirementCompatibilityDescription(Requirements, ArchetypeData.GetCompositionBitSet());
 }
 	
-FString FMassDebugger::GetArchetypeRequirementCompatibilityDescription(const FMassFragmentRequirements& Requirements, const FMassArchetypeCompositionDescriptor& ArchetypeComposition)
+FString FMassDebugger::GetArchetypeRequirementCompatibilityDescription(const FMassFragmentRequirements& Requirements, const FMassElementBitSet& ArchetypeCompositionBitSet)
 {
 	FStringOutputDevice OutDescription;
 
+	FMassFragmentBitSet FragmentBitSet = ArchetypeCompositionBitSet.Get<FMassFragmentBitSet>();
+	FMassTagBitSet TagBitSet = ArchetypeCompositionBitSet.Get<FMassTagBitSet>();
+	FMassChunkFragmentBitSet ChunkFragmentBitSet = ArchetypeCompositionBitSet.Get<FMassChunkFragmentBitSet>();
+	FMassSharedFragmentBitSet SharedFragmentBitSet = ArchetypeCompositionBitSet.Get<FMassSharedFragmentBitSet>();
+	FMassConstSharedFragmentBitSet ConstSharedFragmentBitSet = ArchetypeCompositionBitSet.Get<FMassConstSharedFragmentBitSet>();
+
 	if (Requirements.HasNegativeRequirements())
 	{
-		if (ArchetypeComposition.GetFragments().HasNone(Requirements.RequiredNoneFragments) == false)
+		if (FragmentBitSet.HasNone(Requirements.RequiredNoneFragments) == false)
 		{
 			// has some of the fragments required absent
 			OutDescription += TEXT("\nHas fragments required absent: ");
-			(Requirements.RequiredNoneFragments & ArchetypeComposition.GetFragments()).DebugGetStringDesc(OutDescription);
+			(Requirements.RequiredNoneFragments & FragmentBitSet).DebugGetStringDesc(OutDescription);
 		}
 
-		if (ArchetypeComposition.GetTags().HasNone(Requirements.RequiredNoneTags) == false)
+		if (TagBitSet.HasNone(Requirements.RequiredNoneTags) == false)
 		{
 			// has some of the tags required absent
 			OutDescription += TEXT("\nHas tags required absent: ");
-			(Requirements.RequiredNoneTags & ArchetypeComposition.GetTags()).DebugGetStringDesc(OutDescription);
+			(Requirements.RequiredNoneTags & TagBitSet).DebugGetStringDesc(OutDescription);
 		}
 
-		if (ArchetypeComposition.GetChunkFragments().HasNone(Requirements.RequiredNoneChunkFragments) == false)
+		if (ChunkFragmentBitSet.HasNone(Requirements.RequiredNoneChunkFragments) == false)
 		{
 			// has some of the chunk fragments required absent
 			OutDescription += TEXT("\nHas chunk fragments required absent: ");
-			(Requirements.RequiredNoneChunkFragments & ArchetypeComposition.GetChunkFragments()).DebugGetStringDesc(OutDescription);
+			(Requirements.RequiredNoneChunkFragments & ChunkFragmentBitSet).DebugGetStringDesc(OutDescription);
 		}
 
-		if (ArchetypeComposition.GetSharedFragments().HasNone(Requirements.RequiredNoneSharedFragments) == false)
+		if (SharedFragmentBitSet.HasNone(Requirements.RequiredNoneSharedFragments) == false)
 		{
 			// has some of the chunk fragments required absent
 			OutDescription += TEXT("\nHas shared fragments required absent: ");
-			(Requirements.RequiredNoneSharedFragments & ArchetypeComposition.GetSharedFragments()).DebugGetStringDesc(OutDescription);
+			(Requirements.RequiredNoneSharedFragments & SharedFragmentBitSet).DebugGetStringDesc(OutDescription);
 		}
 
-		if (ArchetypeComposition.GetConstSharedFragments().HasNone(Requirements.RequiredNoneConstSharedFragments) == false)
+		if (ConstSharedFragmentBitSet.HasNone(Requirements.RequiredNoneConstSharedFragments) == false)
 		{
 			// has some of the chunk fragments required absent
-			OutDescription += TEXT("\nHas shared fragments required absent: ");
-			(Requirements.RequiredNoneConstSharedFragments & ArchetypeComposition.GetConstSharedFragments()).DebugGetStringDesc(OutDescription);
+			OutDescription += TEXT("\nHas const shared fragments required absent: ");
+			(Requirements.RequiredNoneConstSharedFragments & ConstSharedFragmentBitSet).DebugGetStringDesc(OutDescription);
 		}
 	}
 
 	// if we have regular (i.e. non-optional) positive requirements then these are the determining factor, we don't check optionals
 	if (Requirements.HasPositiveRequirements())
 	{
-		if (ArchetypeComposition.GetFragments().HasAll(Requirements.RequiredAllFragments) == false)
+		if (FragmentBitSet.HasAll(Requirements.RequiredAllFragments) == false)
 		{
 			// missing one of the strictly required fragments
 			OutDescription += TEXT("\nMissing required fragments: ");
-			(Requirements.RequiredAllFragments - ArchetypeComposition.GetFragments()).DebugGetStringDesc(OutDescription);
+			(Requirements.RequiredAllFragments - FragmentBitSet).DebugGetStringDesc(OutDescription);
 		}
 
-		if (Requirements.RequiredAnyFragments.IsEmpty() == false && ArchetypeComposition.GetFragments().HasAny(Requirements.RequiredAnyFragments) == false)
+		if (Requirements.RequiredAnyFragments.IsEmpty() == false && FragmentBitSet.HasAny(Requirements.RequiredAnyFragments) == false)
 		{
 			// missing all of the "any" fragments
 			OutDescription += TEXT("\nMissing all \'any\' fragments: ");
 			Requirements.RequiredAnyFragments.DebugGetStringDesc(OutDescription);
 		}
 
-		if (ArchetypeComposition.GetTags().HasAll(Requirements.RequiredAllTags) == false)
+		if (TagBitSet.HasAll(Requirements.RequiredAllTags) == false)
 		{
 			// missing one of the strictly required tags
 			OutDescription += TEXT("\nMissing required tags: ");
-			(Requirements.RequiredAllTags - ArchetypeComposition.GetTags()).DebugGetStringDesc(OutDescription);
+			(Requirements.RequiredAllTags - TagBitSet).DebugGetStringDesc(OutDescription);
 		}
 
-		if (Requirements.RequiredAnyTags.IsEmpty() == false && ArchetypeComposition.GetTags().HasAny(Requirements.RequiredAnyTags) == false)
+		if (Requirements.RequiredAnyTags.IsEmpty() == false && TagBitSet.HasAny(Requirements.RequiredAnyTags) == false)
 		{
 			// missing all of the "any" tags
 			OutDescription += TEXT("\nMissing all \'any\' tags: ");
 			Requirements.RequiredAnyTags.DebugGetStringDesc(OutDescription);
 		}
 
-		if (ArchetypeComposition.GetChunkFragments().HasAll(Requirements.RequiredAllChunkFragments) == false)
+		if (ChunkFragmentBitSet.HasAll(Requirements.RequiredAllChunkFragments) == false)
 		{
 			// missing one of the strictly required chunk fragments
 			OutDescription += TEXT("\nMissing required chunk fragments: ");
-			(Requirements.RequiredAllChunkFragments - ArchetypeComposition.GetChunkFragments()).DebugGetStringDesc(OutDescription);
+			(Requirements.RequiredAllChunkFragments - ChunkFragmentBitSet).DebugGetStringDesc(OutDescription);
 		}
 
-		if (ArchetypeComposition.GetSharedFragments().HasAll(Requirements.RequiredAllSharedFragments) == false)
+		if (SharedFragmentBitSet.HasAll(Requirements.RequiredAllSharedFragments) == false)
 		{
 			// missing one of the strictly required Shared fragments
 			OutDescription += TEXT("\nMissing required Shared fragments: ");
-			(Requirements.RequiredAllSharedFragments - ArchetypeComposition.GetSharedFragments()).DebugGetStringDesc(OutDescription);
+			(Requirements.RequiredAllSharedFragments - SharedFragmentBitSet).DebugGetStringDesc(OutDescription);
 		}
 
-		if (ArchetypeComposition.GetConstSharedFragments().HasAll(Requirements.RequiredAllConstSharedFragments) == false)
+		if (ConstSharedFragmentBitSet.HasAll(Requirements.RequiredAllConstSharedFragments) == false)
 		{
 			// missing one of the strictly required Shared fragments
-			OutDescription += TEXT("\nMissing required Shared fragments: ");
-			(Requirements.RequiredAllConstSharedFragments - ArchetypeComposition.GetConstSharedFragments()).DebugGetStringDesc(OutDescription);
+			OutDescription += TEXT("\nMissing required Const Shared fragments: ");
+			(Requirements.RequiredAllConstSharedFragments - ConstSharedFragmentBitSet).DebugGetStringDesc(OutDescription);
 		}
 	}
 	// else we check if there are any optionals and if so test them
-	else if (Requirements.HasOptionalRequirements() && (Requirements.DoesMatchAnyOptionals(ArchetypeComposition) == false))
+	else if (Requirements.HasOptionalRequirements() && (Requirements.DoesMatchAnyOptionals(ArchetypeCompositionBitSet) == false))
 	{
 		// we report that none of the optionals has been met
 		OutDescription += TEXT("\nNone of the optionals were safisfied while not having other positive hard requirements: ");
@@ -1354,41 +1458,41 @@ const UScriptStruct* FMassDebugger::GetFragmentTypeFromName(FName FragmentName)
 		{
 			const FMassArchetypeCompositionDescriptor& Composition = GetArchetypeComposition(ArchetypeHandle);
 
-			FMassFragmentBitSet::FIndexIterator It = Composition.GetFragments().GetIndexIterator();
+			FMassFragmentBitSet::FIndexIterator It = Composition.DebugGetFragments().GetIndexIterator();
 			while (It)
 			{
-				FName StructName = Composition.GetFragments().DebugGetStructTypeName(*It);
-				const UScriptStruct* StructType = Composition.GetFragments().GetTypeAtIndex(*It);
+				FName StructName = Composition.DebugGetFragments().DebugGetStructTypeName(*It);
+				const UScriptStruct* StructType = Composition.DebugGetFragments().GetTypeAtIndex(*It);
 				
 				FragmentsByName.Add(StructName, StructType);
 				++It;
 			}
 
-			FMassChunkFragmentBitSet::FIndexIterator ChunkIt = Composition.GetChunkFragments().GetIndexIterator();
+			FMassChunkFragmentBitSet::FIndexIterator ChunkIt = Composition.DebugGetChunkFragments().GetIndexIterator();
 			while (ChunkIt)
 			{
-				FName StructName = Composition.GetChunkFragments().DebugGetStructTypeName(*ChunkIt);
-				const UScriptStruct* StructType = Composition.GetChunkFragments().GetTypeAtIndex(*ChunkIt);
+				FName StructName = Composition.DebugGetChunkFragments().DebugGetStructTypeName(*ChunkIt);
+				const UScriptStruct* StructType = Composition.DebugGetChunkFragments().GetTypeAtIndex(*ChunkIt);
 
 				FragmentsByName.Add(StructName, StructType);
 				++ChunkIt;
 			}
 
-			FMassSharedFragmentBitSet::FIndexIterator SharedFragIt = Composition.GetSharedFragments().GetIndexIterator();
+			FMassSharedFragmentBitSet::FIndexIterator SharedFragIt = Composition.DebugGetSharedFragments().GetIndexIterator();
 			while (SharedFragIt)
 			{
-				FName StructName = Composition.GetSharedFragments().DebugGetStructTypeName(*SharedFragIt);
-				const UScriptStruct* StructType = Composition.GetSharedFragments().GetTypeAtIndex(*SharedFragIt);
+				FName StructName = Composition.DebugGetSharedFragments().DebugGetStructTypeName(*SharedFragIt);
+				const UScriptStruct* StructType = Composition.DebugGetSharedFragments().GetTypeAtIndex(*SharedFragIt);
 
 				FragmentsByName.Add(StructName, StructType);
 				++SharedFragIt;
 			}
 
-			FMassConstSharedFragmentBitSet::FIndexIterator ConstSharedFragIt = Composition.GetConstSharedFragments().GetIndexIterator();
+			FMassConstSharedFragmentBitSet::FIndexIterator ConstSharedFragIt = Composition.DebugGetConstSharedFragments().GetIndexIterator();
 			while (ConstSharedFragIt)
 			{
-				FName StructName = Composition.GetConstSharedFragments().DebugGetStructTypeName(*ConstSharedFragIt);
-				const UScriptStruct* StructType = Composition.GetConstSharedFragments().GetTypeAtIndex(*ConstSharedFragIt);
+				FName StructName = Composition.DebugGetConstSharedFragments().DebugGetStructTypeName(*ConstSharedFragIt);
+				const UScriptStruct* StructType = Composition.DebugGetConstSharedFragments().GetTypeAtIndex(*ConstSharedFragIt);
 
 				FragmentsByName.Add(StructName, StructType);
 				++ConstSharedFragIt;
@@ -1424,7 +1528,7 @@ bool FMassDebugger::GetFragmentData(const FMassEntityManager& EntityManager, con
 	TSharedPtr<FMassArchetypeData> Archetype = EntityManager.DebugGetEntityStorageInterface().GetArchetypeAsShared(Entity.Index);
 	if (Archetype.IsValid())
 	{
-		void* FragmentData = Archetype->GetFragmentDataForEntity(FragmentType, Entity.Index);
+		const void* FragmentData = Archetype->GetFragmentDataForEntity(FragmentType, Entity);
 		if (FragmentData)
 		{
 			const UStruct* AsUStruct = FragmentType;
@@ -1631,4 +1735,15 @@ UE::Mass::Debug::FBreakpoint* FMassDebugger::FEnvironment::FindBreakpointByHandl
 }
 
 #undef LOCTEXT_NAMESPACE
+
+#else
+
+namespace UE::Mass::Debug
+{
+	UWorld* GetDebugDrawWorld(const FMassExecutionContext& Context)
+	{
+		return Context.GetWorld();
+	}
+} // namespace UE::Mass::Debug
+
 #endif // WITH_MASSENTITY_DEBUG

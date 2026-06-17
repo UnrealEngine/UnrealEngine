@@ -58,14 +58,14 @@ namespace UE::LevelSnapshots::Private::Internal::Restore
 		const TOptional<TNonNullPtr<AActor>> Deserialized = UE::LevelSnapshots::Private::GetDeserializedActor(OriginalActor, WorldData, Cache, InLocalisationSnapshotPackage);
 		if (!Deserialized)
 		{
-			UE_LOG(LogLevelSnapshots, Warning, TEXT("Failed to serialize into actor %s. Skipping..."), *OriginalActor->GetName());
+			UE_LOGF(LogLevelSnapshots, Warning, "Failed to serialize into actor %ls. Skipping...", *OriginalActor->GetName());
 			return;
 		}
 
 		const AActor* AttachParentBeforeRestore = OriginalActor->GetAttachParentActor();
 		SerializeActor(OriginalActor, Deserialized.GetValue());
 #if WITH_EDITOR
-		UE_LOG(LogLevelSnapshots, Verbose, TEXT("ActorLabel is \"%s\" for \"%s\""), *OriginalActor->GetActorLabel(), *OriginalActor->GetPathName());
+		UE_LOGF(LogLevelSnapshots, Verbose, "ActorLabel is \"%ls\" for \"%ls\"", *OriginalActor->GetActorLabel(), *OriginalActor->GetPathName());
 #endif
 
 		TInlineComponentArray<UActorComponent*> DeserializedComponents(Deserialized.GetValue());
@@ -81,7 +81,7 @@ namespace UE::LevelSnapshots::Private::Internal::Restore
 		            return Other->GetFName() == OriginalCompName;
 		        });
 				
-				UE_CLOG(!DeserializedCompCounterpart, LogLevelSnapshots, Warning, TEXT("Failed to find component called %s on temp deserialized snapshot actor. Skipping component..."), *OriginalCompName.ToString())
+				UE_CLOGF(!DeserializedCompCounterpart, LogLevelSnapshots, Warning, "Failed to find component called %ls on temp deserialized snapshot actor. Skipping component...", *OriginalCompName.ToString())
 		        if (DeserializedCompCounterpart)
 		        {
 	        		SerializeComponent(SerializedCompData, Comp, *DeserializedCompCounterpart);
@@ -147,7 +147,7 @@ namespace UE::LevelSnapshots::Private::Internal::Restore
 
 void UE::LevelSnapshots::Private::RestoreIntoExistingWorldActor(AActor* OriginalActor, FActorSnapshotData& ActorData, FWorldSnapshotData& WorldData, FSnapshotDataCache& Cache, UPackage* InLocalisationSnapshotPackage, const FPropertySelectionMap& SelectedProperties)
 {
-	UE_LOG(LogLevelSnapshots, Verbose, TEXT("========== Apply existing %s =========="), *OriginalActor->GetPathName());
+	UE_LOGF(LogLevelSnapshots, Verbose, "========== Apply existing %ls ==========", *OriginalActor->GetPathName());
 	const bool bWasRecreated = false;
 	const FApplySnapshotToActorScope NotifyExternalListeners({ OriginalActor, SelectedProperties, bWasRecreated });
 	
@@ -177,7 +177,7 @@ void UE::LevelSnapshots::Private::RestoreIntoExistingWorldActor(AActor* Original
 
 void UE::LevelSnapshots::Private::RestoreIntoRecreatedEditorWorldActor(AActor* OriginalActor, FActorSnapshotData& ActorData, FWorldSnapshotData& WorldData, FSnapshotDataCache& Cache, UPackage* InLocalisationSnapshotPackage, const FPropertySelectionMap& SelectedProperties)
 {
-	UE_LOG(LogLevelSnapshots, Verbose, TEXT("========== Apply recreated %s =========="), *OriginalActor->GetPathName());
+	UE_LOGF(LogLevelSnapshots, Verbose, "========== Apply recreated %ls ==========", *OriginalActor->GetPathName());
 	const bool bWasRecreated = true;
 	const FApplySnapshotToActorScope NotifyExternalListeners({ OriginalActor, SelectedProperties, bWasRecreated });
 	

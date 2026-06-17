@@ -45,7 +45,7 @@ public:
 	// UAssetDefinition interface
 	virtual FText GetAssetDisplayName() const override { return LOCTEXT("UAFSharedVariablesEntry", "Shared Variables"); }
 	virtual FLinearColor GetAssetColor() const override { return FLinearColor(FColor(128,64,64)); }
-	virtual TSoftClassPtr<UObject> GetAssetClass() const override { return UAnimNextSharedVariablesEntry::StaticClass(); }
+	virtual TSoftClassPtr<UObject> GetAssetClass() const override { return UUAFSharedVariablesEntry::StaticClass(); }
 	virtual FText GetObjectDisplayNameText(UObject* Object) const override;
 };
 

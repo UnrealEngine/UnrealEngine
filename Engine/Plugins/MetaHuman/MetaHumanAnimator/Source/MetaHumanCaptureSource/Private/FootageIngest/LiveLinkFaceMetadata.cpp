@@ -314,7 +314,7 @@ bool FLiveLinkFaceMetadataParser::ParseTakeInfo(const FString& InTakeDirectory, 
 
 	if (!TakeMetadataJson.IsValid())
 	{
-		UE_LOG(LogMetaHumanCaptureSource, Error, TEXT("Failed to parse JSON object from take metadata file"));
+		UE_LOGF(LogMetaHumanCaptureSource, Error, "Failed to parse JSON object from take metadata file");
 		return false;
 	}
 	
@@ -338,14 +338,14 @@ bool FLiveLinkFaceMetadataParser::ParseTakeInfo(const FString& InTakeDirectory, 
 	if (ParseResult.HasError())
 	{
 		const FMetaHumanCaptureError& Error = ParseResult.StealError();
-		UE_LOG(LogMetaHumanCaptureSource, Warning, TEXT("Failed to parse take metadata: %s"), *Error.GetMessage());
+		UE_LOGF(LogMetaHumanCaptureSource, Warning, "Failed to parse take metadata: %ls", *Error.GetMessage());
 		return false;
 	}
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	if (!ParseResult.HasValue())
 	{
-		UE_LOG(LogMetaHumanCaptureSource, Error, TEXT("Take metadata parse result did not contain an error but no value was provided"));
+		UE_LOGF(LogMetaHumanCaptureSource, Error, "Take metadata parse result did not contain an error but no value was provided");
 		return false;
 	}
 

@@ -6,6 +6,38 @@ namespace Metasound::Frontend
 {
 	namespace MetasoundDataTypeRegistrationPrivate
 	{
+		void UnregisterSendAndReceiveNodes(const FName& InDataTypeName, const FModuleInfo& InModuleInfo)
+		{
+			UnregisterNode(SendNodePrivate::CreateNodeClassRegistryKey(InDataTypeName), InModuleInfo);
+			UnregisterNode(ReceiveNodePrivate::CreateNodeClassRegistryKey(InDataTypeName), InModuleInfo);
+		}
+
+		void UnregisterAutoConverterNode(INodeClassRegistry& InRegistry, const FName& InFromDataTypeName, const FName& InToDataTypeName, const FModuleInfo& InModuleInfo)
+		{
+			const Metasound::Frontend::FNodeClassRegistryKey Key = AutoConverterNodePrivate::CreateAutoConverterNodeClassRegistryKey(InFromDataTypeName, InToDataTypeName);
+
+			if (InRegistry.IsNodeRegistered(Key))
+			{
+				UnregisterNode(Key, InModuleInfo);
+			}
+			InRegistry.UnregisterConversionNode(FConverterNodeClassRegistryKey{InFromDataTypeName, InToDataTypeName}, Key);
+		}
+
+		void UnregisterAutoConverterNodes(const FName& InDataTypeName, const FModuleInfo& InModuleInfo)
+		{
+			INodeClassRegistry& Registry = INodeClassRegistry::GetChecked();
+			// Conversions to this data type:
+			UnregisterAutoConverterNode(Registry, GetMetasoundDataTypeName<bool>(), InDataTypeName, InModuleInfo);
+			UnregisterAutoConverterNode(Registry, GetMetasoundDataTypeName<int32>(), InDataTypeName,  InModuleInfo);
+			UnregisterAutoConverterNode(Registry, GetMetasoundDataTypeName<float>(), InDataTypeName, InModuleInfo);
+			UnregisterAutoConverterNode(Registry, GetMetasoundDataTypeName<FString>(), InDataTypeName, InModuleInfo);
+
+			// Conversions from this data type:
+			UnregisterAutoConverterNode(Registry, InDataTypeName, GetMetasoundDataTypeName<bool>(), InModuleInfo);
+			UnregisterAutoConverterNode(Registry, InDataTypeName, GetMetasoundDataTypeName<int32>(), InModuleInfo);
+			UnregisterAutoConverterNode(Registry, InDataTypeName, GetMetasoundDataTypeName<float>(), InModuleInfo);
+			UnregisterAutoConverterNode(Registry, InDataTypeName, GetMetasoundDataTypeName<FString>(), InModuleInfo);
+		}
 
 		// Base registry entry for any data type
 		FDataTypeRegistryEntryBase::FDataTypeRegistryEntryBase(const Frontend::FDataTypeRegistryInfo& Info, const TSharedPtr<Frontend::IEnumDataTypeInterface>& EnumInterface)
@@ -195,5 +227,13 @@ namespace Metasound::Frontend
 			this->ConstructorOutputClassMetadata = MakeShared<FNodeClassMetadata>(InConstructorOutputClassMetadata);
 			this->ConstructorOutputClass = Metasound::Frontend::GenerateClass(*this->ConstructorOutputClassMetadata, EMetasoundFrontendClassType::Output);
 		}
+
+		bool UnregisterDataTypeWithFrontendInternal(const FName& InDataTypeName, const FModuleInfo& InModuleInfo)
+		{
+			UnregisterSendAndReceiveNodes(InDataTypeName, InModuleInfo);
+			UnregisterAutoConverterNodes(InDataTypeName, InModuleInfo);
+			return Frontend::IDataTypeRegistry::Get().UnregisterDataType(InDataTypeName);
+		}
+
 	}
 }

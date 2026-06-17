@@ -180,7 +180,7 @@ const FText3DEditorFont* UText3DEditorFontSubsystem::FindEditorFont(const UFont*
 	FString SanitizedFontName;
 	if (!UE::Text3D::Utilities::Font::GetSanitizeFontName(InFont, SanitizedFontName))
 	{
-		UE_LOG(LogText3DEditor, Warning, TEXT("Could not retrieve sanitized font name %s"), *InFont->GetName());
+		UE_LOGF(LogText3DEditor, Warning, "Could not retrieve sanitized font name %ls", *InFont->GetName());
 		return nullptr;
 	}
 
@@ -498,40 +498,40 @@ bool UText3DEditorFontSubsystem::RegisterProjectFont(UFont* InFont)
 
 	if (InFont->ImportOptions.bUseDistanceFieldAlpha)
 	{
-		UE_LOG(LogText3DEditor, Log, TEXT("Ignoring distance field font %s"), *InFont->GetName());
+		UE_LOGF(LogText3DEditor, Log, "Ignoring distance field font %ls", *InFont->GetName());
 		return false;
 	}
 
 	if (!InFont->IsAsset())
 	{
-		UE_LOG(LogText3DEditor, Log, TEXT("Cannot register font that is not an asset %s"), *InFont->GetName());
+		UE_LOGF(LogText3DEditor, Log, "Cannot register font that is not an asset %ls", *InFont->GetName());
 		return false;
 	}
 
 	if (!InFont->GetCompositeFont() || InFont->GetCompositeFont()->DefaultTypeface.Fonts.IsEmpty() || InFont->RuntimeFontSource != ERuntimeFontSource::Asset)
 	{
-		UE_LOG(LogText3DEditor, Log, TEXT("No composite font found for font %s"), *InFont->GetName());
+		UE_LOGF(LogText3DEditor, Log, "No composite font found for font %ls", *InFont->GetName());
 		return false;
 	}
 
 	FString SanitizedFontName;
 	if (!UE::Text3D::Utilities::Font::GetSanitizeFontName(InFont, SanitizedFontName))
 	{
-		UE_LOG(LogText3DEditor, Warning, TEXT("Could not retrieve sanitized font name %s"), *InFont->GetName());
+		UE_LOGF(LogText3DEditor, Warning, "Could not retrieve sanitized font name %ls", *InFont->GetName());
 		return false;
 	}
 
 	EText3DFontStyleFlags FontStyleFlags;
 	if (!UE::Text3D::Utilities::Font::GetFontStyle(InFont, FontStyleFlags))
 	{
-		UE_LOG(LogText3DEditor, Warning, TEXT("Could not retrieve font style for %s"), *InFont->GetName());
+		UE_LOGF(LogText3DEditor, Warning, "Could not retrieve font style for %ls", *InFont->GetName());
 		return false;
 	}
 
 	TArray<UFontFace*> FontFaces;
 	if (!UE::Text3D::Utilities::Font::GetFontFaces(InFont, FontFaces))
 	{
-		UE_LOG(LogText3DEditor, Warning, TEXT("Could not retrieve font faces for %s"), *InFont->GetName());
+		UE_LOGF(LogText3DEditor, Warning, "Could not retrieve font faces for %ls", *InFont->GetName());
 		return false;
 	}
 

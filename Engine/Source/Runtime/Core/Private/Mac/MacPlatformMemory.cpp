@@ -5,6 +5,7 @@
 =============================================================================*/
 
 #include "Mac/MacPlatformMemory.h"
+#include "Mac/MacSystemIncludes.h"
 #include "HAL/PlatformMemory.h"
 #include "HAL/MallocTBB.h"
 #include "HAL/MallocAnsi.h"
@@ -85,9 +86,14 @@ FMalloc* FMacPlatformMemory::BaseAllocator()
 		return Instance;
 	}
 
-	if (FORCE_ANSI_ALLOCATOR || IS_PROGRAM)
+	if (FORCE_ANSI_ALLOCATOR)
 	{
 		AllocatorToUse = EMemoryAllocatorToUse::Ansi;
+	}
+	else if ((WITH_EDITORONLY_DATA || IS_PROGRAM || USING_INSTRUMENTATION) && MIMALLOC_ENABLED)
+	{
+		// Make mimalloc a default allocator on Editor as it has a significantly better perf
+		AllocatorToUse = EMemoryAllocatorToUse::Mimalloc;
 	}
 	else if ((WITH_EDITORONLY_DATA || IS_PROGRAM) && TBBMALLOC_ENABLED)
 	{
@@ -173,12 +179,16 @@ FPlatformMemoryStats FMacPlatformMemory::GetStats()
 {
 	const FPlatformMemoryConstants& MemoryConstants = FPlatformMemory::GetConstants();
 
-	static FPlatformMemoryStats MemoryStats;
+	static FPlatformMemoryStats MemoryStats{};
 
 	// Gather platform memory stats.
-	vm_statistics Stats;
-	mach_msg_type_number_t StatsSize = sizeof(Stats);
-	host_statistics(mach_host_self(), HOST_VM_INFO, (host_info_t)&Stats, &StatsSize);
+	vm_statistics64 Stats;
+	mach_msg_type_number_t StatsSize = HOST_VM_INFO64_COUNT;
+	if (host_statistics64(mach_host_self(), HOST_VM_INFO64, (host_info_t)&Stats, &StatsSize) != KERN_SUCCESS)
+	{
+		UE_LOGF(LogTemp, Warning, "Failed to fetch vm statistics");
+		return MemoryStats;
+	}
 	uint64_t FreeMem = (Stats.free_count + Stats.inactive_count) * MemoryConstants.PageSize;
 	MemoryStats.AvailablePhysical = FreeMem;
 	
@@ -189,10 +199,18 @@ FPlatformMemoryStats FMacPlatformMemory::GetStats()
 	MemoryStats.AvailableVirtual = FreeMem + SwapUsage.xsu_avail;
 
 	// Just get memory information for the process and report the working set instead
-	mach_task_basic_info_data_t TaskInfo;
-	mach_msg_type_number_t TaskInfoCount = MACH_TASK_BASIC_INFO_COUNT;
-	task_info( mach_task_self(), MACH_TASK_BASIC_INFO, (task_info_t)&TaskInfo, &TaskInfoCount );
-	MemoryStats.UsedPhysical = TaskInfo.resident_size;
+	task_vm_info TaskInfo;
+	mach_msg_type_number_t TaskInfoCount = TASK_VM_INFO_COUNT;
+	if (task_info( mach_task_self(), TASK_VM_INFO, (task_info_t)&TaskInfo, &TaskInfoCount ) != KERN_SUCCESS)
+	{
+		UE_LOGF(LogTemp, Warning, "Failed to fetch vm statistics");
+		return MemoryStats;
+	}
+	
+	// we want to use phys_footprint instead of resident size as phys_footprint 
+	// represents our application's total memory footprint rather than the memory
+	// that's just in RAM right now (which can vary drastically depending on memory pressure)
+	MemoryStats.UsedPhysical = TaskInfo.phys_footprint;
 	if(MemoryStats.UsedPhysical > MemoryStats.PeakUsedPhysical)
 	{
 		MemoryStats.PeakUsedPhysical = MemoryStats.UsedPhysical;
@@ -282,7 +300,7 @@ FPlatformMemory::FSharedMemoryRegion* FMacPlatformMemory::MapNamedSharedMemoryRe
 	if (SharedMemoryFd == -1)
 	{
 		int ErrNo = errno;
-		UE_LOG(LogHAL, Warning, TEXT("shm_open(name='%s', flags=0x%x, mode=0x%x) failed with errno = %d (%s)"), *Name, ShmOpenFlags, ShmOpenMode, ErrNo, 
+		UE_LOGF(LogHAL, Warning, "shm_open(name='%ls', flags=0x%x, mode=0x%x) failed with errno = %d (%ls)", *Name, ShmOpenFlags, ShmOpenMode, ErrNo, 
 			StringCast< TCHAR >(strerror(ErrNo)).Get());
 		return NULL;
 	}
@@ -294,7 +312,7 @@ FPlatformMemory::FSharedMemoryRegion* FMacPlatformMemory::MapNamedSharedMemoryRe
 		if (Res != 0)
 		{
 			int ErrNo = errno;
-			UE_LOG(LogHAL, Warning, TEXT("ftruncate(fd=%d, size=%d) failed with errno = %d (%s)"), SharedMemoryFd, Size, ErrNo, 
+			UE_LOGF(LogHAL, Warning, "ftruncate(fd=%d, size=%zu) failed with errno = %d (%ls)", SharedMemoryFd, Size, ErrNo,
 				StringCast< TCHAR >(strerror(ErrNo)).Get());
 			shm_unlink(NameUTF8.Get());
 			return NULL;
@@ -317,7 +335,7 @@ FPlatformMemory::FSharedMemoryRegion* FMacPlatformMemory::MapNamedSharedMemoryRe
 	if (Ptr == MAP_FAILED)
 	{
 		int ErrNo = errno;
-		UE_LOG(LogHAL, Warning, TEXT("mmap(addr=NULL, length=%d, prot=0x%x, flags=MAP_SHARED, fd=%d, 0) failed with errno = %d (%s)"), Size, MmapProtFlags, SharedMemoryFd, ErrNo, 
+		UE_LOGF(LogHAL, Warning, "mmap(addr=NULL, length=%zu, prot=0x%x, flags=MAP_SHARED, fd=%d, 0) failed with errno = %d (%ls)", Size, MmapProtFlags, SharedMemoryFd, ErrNo,
 			StringCast< TCHAR >(strerror(ErrNo)).Get());
 
 		if (bCreate)
@@ -343,7 +361,7 @@ bool FMacPlatformMemory::UnmapNamedSharedMemoryRegion(FSharedMemoryRegion * Memo
 			bAllSucceeded = false;
 
 			int ErrNo = errno;
-			UE_LOG(LogHAL, Warning, TEXT("munmap(addr=%p, len=%d) failed with errno = %d (%s)"), MacRegion->GetAddress(), MacRegion->GetSize(), ErrNo, 
+			UE_LOGF(LogHAL, Warning, "munmap(addr=%p, len=%zu) failed with errno = %d (%ls)", MacRegion->GetAddress(), MacRegion->GetSize(), ErrNo,
 				StringCast< TCHAR >(strerror(ErrNo)).Get());
 		}
 
@@ -352,7 +370,7 @@ bool FMacPlatformMemory::UnmapNamedSharedMemoryRegion(FSharedMemoryRegion * Memo
 			bAllSucceeded = false;
 
 			int ErrNo = errno;
-			UE_LOG(LogHAL, Warning, TEXT("close(fd=%d) failed with errno = %d (%s)"), MacRegion->GetFileDescriptor(), ErrNo, 
+			UE_LOGF(LogHAL, Warning, "close(fd=%d) failed with errno = %d (%ls)", MacRegion->GetFileDescriptor(), ErrNo, 
 				StringCast< TCHAR >(strerror(ErrNo)).Get());
 		}
 
@@ -364,7 +382,7 @@ bool FMacPlatformMemory::UnmapNamedSharedMemoryRegion(FSharedMemoryRegion * Memo
 				bAllSucceeded = false;
 
 				int ErrNo = errno;
-				UE_LOG(LogHAL, Warning, TEXT("shm_unlink(name='%s') failed with errno = %d (%s)"), MacRegion->GetName(), ErrNo, 
+				UE_LOGF(LogHAL, Warning, "shm_unlink(name='%ls') failed with errno = %d (%ls)", MacRegion->GetName(), ErrNo, 
 					StringCast< TCHAR >(strerror(ErrNo)).Get());
 			}
 		}

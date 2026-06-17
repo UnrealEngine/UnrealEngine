@@ -8,8 +8,8 @@
 
 #include "Algo/Find.h"
 #include "Algo/FindLast.h"
+#include "Algo/Sort.h"
 #include "AssetRegistry/AssetData.h"
-#include "Containers/DirectoryTree.h"
 #include "Containers/StringView.h"
 #include "Containers/VersePath.h"
 #include "GenericPlatform/GenericPlatformFile.h"
@@ -24,12 +24,14 @@
 #include "Misc/AssetRegistryInterface.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/CoreDelegates.h"
+#include "Misc/CoreUObjectPluginManager.h"
 #include "Misc/EnumClassFlags.h"
+#include "Misc/PackageName/MountPointPrivate.h"
+#include "Misc/PackageName/PackageNamePrivate.h"
 #include "Misc/PackagePath.h"
 #include "Misc/PackageSegment.h"
 #include "Misc/Paths.h"
 #include "Misc/PathViews.h"
-#include "Misc/CoreUObjectPluginManager.h"
 #include "Misc/ScopeRWLock.h"
 #include "Misc/TransactionallySafeRWLock.h"
 #include "Misc/StringBuilder.h"
@@ -49,10 +51,10 @@ DEFINE_LOG_CATEGORY(LogPackageName);
 
 #define LOCTEXT_NAMESPACE "PackageNames"
 
-/** Event that is triggered when a new content path is mounted */
+FPackageName::FMountPointEvent FPackageName::OnMountPointMountedEvent;
 FPackageName::FOnContentPathMountedEvent FPackageName::OnContentPathMountedEvent;
 
-/** Event that is triggered when a content path is dismounted */
+FPackageName::FMountPointEvent FPackageName::OnMountPointDismountedEvent;
 FPackageName::FOnContentPathDismountedEvent FPackageName::OnContentPathDismountedEvent;
 
 /** Delegate used to check whether a package exist without using the filesystem. */
@@ -167,533 +169,995 @@ bool FPackageName::TryConvertGameRelativePackagePathToLocalPath(FStringView Rela
 	}
 }
 
-
-struct FMountPoint
+FLongPackagePathsSingleton& FLongPackagePathsSingleton::Get()
 {
-	enum class EMountFlags
-	{
-		Removable		= 0x1,
-		NotRemovable	= 0x0,
-		ReadOnly		= 0x2,
-		NotReadOnly		= 0x0,
-		Alias			= 0x4,
-		NotAlias		= 0x0,
-	};
-
-	/** The LongPackageName path(e.g., "/Engine/") */
-	const FString RootPath;
-
-	/** The LocalPath relative path(e.g., "../../../Engine/Content/") */
-	const FString ContentPathRelative;
-
-	/** The LocalPath absolute path */
-	const FString ContentPathAbsolute;
-
-	/** Whether the mountpoint was created by InsertMountPoint and can be removed by RemoveMountPoint. */
-	const bool bRemovable : 1;
-
-	/** Whether new Packages can be saved into the mountpoint. */
-	const bool bReadOnly : 1;
-
-	/** Whether this mountpoint is the same RootPath as another mountpoint but bound to a different ContentPath. */
-	const bool bAlias : 1;
-
-	FMountPoint(FString&& InRootPath, FString&& InContentPathRelative,
-		FString&& InContentPathAbsolute, EMountFlags Flags);
-};
-ENUM_CLASS_FLAGS(FMountPoint::EMountFlags);
-
-FMountPoint::FMountPoint(FString&& InRootPath, FString&& InContentPathRelative,
-	FString&& InContentPathAbsolute, EMountFlags Flags)
-	: RootPath(MoveTemp(InRootPath))
-	, ContentPathRelative(MoveTemp(InContentPathRelative))
-	, ContentPathAbsolute(MoveTemp(InContentPathAbsolute))
-	, bRemovable(!!(Flags & EMountFlags::Removable))
-	, bReadOnly(!!(Flags & EMountFlags::ReadOnly))
-	, bAlias(!!(Flags & EMountFlags::Alias))
-{
+	static FLongPackagePathsSingleton Singleton;
+	return Singleton;
 }
 
-struct FLongPackagePathsSingleton
+/**
+ * Function to bind to IPluginManager::FRegisterMountPointDelegate, which expects a function with the same
+ * arguments as RegisterMountPoint but with a void return value.
+ */
+static void RegisterMountPointForPluginManager(const FString& RootPath, const FString& ContentPath)
 {
-	mutable FTransactionallySafeRWLock MountLock;
+	(void)FPackageName::RegisterMountPoint(RootPath, ContentPath);
+}
 
-	FString ConfigRootPath;
-	FString EngineRootPath;
-	FString GameRootPath;
-	FString ScriptRootPath;
-	FString MemoryRootPath;
-	FString TempRootPath;
+void FLongPackagePathsSingleton::OnCoreUObjectInitialized()
+{
+	// Allow the plugin manager to mount new content paths by exposing access through a delegate.  PluginManager is 
+	// a Core class, but content path functionality is added at the CoreUObject level.
+	IPluginManager& PluginManager = IPluginManager::Get();
+	PluginManager.SetRegisterMountPointDelegate(IPluginManager::FRegisterMountPointDelegate::CreateStatic(&RegisterMountPointForPluginManager));
+	PluginManager.SetUnRegisterMountPointDelegate(IPluginManager::FRegisterMountPointDelegate::CreateStatic(&FPackageName::UnRegisterMountPoint));
+	UE::CoreUObject::Private::PluginHandler::Install();
+}
 
-	FString VerseSubPath;
-
-	FString EngineContentPath;
-	FString ContentPathShort;
-	FString EngineShadersPath;
-	FString EngineShadersPathShort;
-	FString GameContentPath;
-	FString GameConfigPath;
-	FString GameScriptPath;
-	FString GameSavedPath;
-	FString GameContentPathRebased;
-	FString GameConfigPathRebased;
-	FString GameScriptPathRebased;
-	FString GameSavedPathRebased;
-
-	TDirectoryTree<FMountPoint*> RootPathTree;
-	TDirectoryTree<FMountPoint*> ContentPathTree;
-	TArray<TUniquePtr<FMountPoint>> MountPoints;
-
-	// singleton
-	static FLongPackagePathsSingleton& Get()
+bool FLongPackagePathsSingleton::TryNormalizePaths(FStringView InLongPackageName, FStringView InLocalPath,
+	FString& OutLongPackageName, FString& OutLocalPathStandard, FString& OutLocalPathAbsolute, bool bSilenceLogs)
+{
+	if (!TryNormalizeLongPackageNamePath(InLongPackageName, OutLongPackageName, bSilenceLogs))
 	{
-		static FLongPackagePathsSingleton Singleton;
-		return Singleton;
+		return false;
 	}
-
-	/** Initialization function to setup content paths that cannot be run until CoreUObject/PluginManager have been initialized */
-	void OnCoreUObjectInitialized()
+	if (!TryNormalizeLocalPath(InLocalPath, OutLocalPathStandard, OutLocalPathAbsolute, bSilenceLogs))
 	{
-		// Allow the plugin manager to mount new content paths by exposing access through a delegate.  PluginManager is 
-		// a Core class, but content path functionality is added at the CoreUObject level.
-		IPluginManager& PluginManager = IPluginManager::Get();
-		PluginManager.SetRegisterMountPointDelegate(IPluginManager::FRegisterMountPointDelegate::CreateStatic(&FPackageName::RegisterMountPoint));
-		PluginManager.SetUnRegisterMountPointDelegate(IPluginManager::FRegisterMountPointDelegate::CreateStatic(&FPackageName::UnRegisterMountPoint));
-		UE::CoreUObject::Private::PluginHandler::Install();
+		return false;
 	}
+	return true;
+}
 
-	/**
-	 * Given a content path return the consistently-formatted RelativePath and AbsolutePath, suitable for lookup based only on text
-	 * The RelativePath is consistent with FileManager relative paths.
-	 */
-	static FMountPoint ConstructMountPoint(const FString& RootPath, const FString& ContentPath,
-		FMountPoint::EMountFlags Flags)
+bool FLongPackagePathsSingleton::TryNormalizeLongPackageNamePath(FStringView InLongPackageName,
+	FString& OutLongPackageName, bool bSilenceLogs)
+{
+	int32 NumBackSlashes = 0;
+	int32 LenLongPackageName = InLongPackageName.Len();
+	for (int32 N = 0; N < LenLongPackageName; ++N)
 	{
-		FString MountPath = ContentPath;
-
-		// If a relative path is passed, convert to an absolute path 
-		if (FPaths::IsRelative(MountPath))
+		TCHAR C = InLongPackageName.GetData()[N];
+		if (C == '\\')
 		{
-			MountPath = FPaths::ConvertRelativePathToFull(ContentPath);
+			++NumBackSlashes;
+		}
+	}
+	if (LenLongPackageName == 0 || InLongPackageName[0] != '/' || NumBackSlashes > 0)
+	{
+		if (!bSilenceLogs)
+		{
+			UE_LOGF(LogPackageName, Error,
+				"Invalid LongPackageName for mount point: \"%.*ls\". Callstack:",
+				InLongPackageName.Len(), InLongPackageName.GetData());
+			FDebug::DumpStackTraceToLog(ELogVerbosity::Display);
+		}
+		return false;
+	}
 
-			// Revert to original path if unable to convert to full path
-			if (MountPath.Len() <= 1)
+	OutLongPackageName = InLongPackageName;
+	if (!OutLongPackageName.EndsWith("/"))
+	{
+		OutLongPackageName += TEXT("/");
+	}
+	return true;
+}
+
+bool FLongPackagePathsSingleton::TryNormalizeLocalPath(FStringView InLocalPath,
+	FString& OutLocalPathStandard, FString& OutLocalPathAbsolute, bool bSilenceLogs)
+{
+	// If a relative path is passed, convert to an absolute path 
+	OutLocalPathAbsolute = InLocalPath;
+	if (FPaths::IsRelative(OutLocalPathAbsolute))
+	{
+		OutLocalPathAbsolute = FPaths::ConvertRelativePathToFull(OutLocalPathAbsolute);
+
+		// Revert to original path if unable to convert to full path
+		if (OutLocalPathAbsolute.Len() <= 1)
+		{
+			OutLocalPathAbsolute = InLocalPath;
+			if (!bSilenceLogs)
 			{
-				MountPath = ContentPath;
-				UE_LOG(LogPackageName, Warning, TEXT("Unable to convert mount point relative path: %s"), *ContentPath);
+				UE_LOGF(LogPackageName, Warning, "Unable to convert mount point relative path: %.*ls",
+					InLocalPath.Len(), InLocalPath.GetData());
 			}
 		}
-
-		// Convert to a relative path using the FileManager
-		FString RelativeContentPath = IFileManager::Get().ConvertToRelativePath(*MountPath);
-
-		// Make sure the path ends in a trailing path separator for consistency.
-		if (!RelativeContentPath.EndsWith(TEXT("/"), ESearchCase::CaseSensitive))
-		{
-			RelativeContentPath += TEXT("/");
-		}
-
-		TStringBuilder<256> AbsolutePathBuilder;
-		FPathViews::ToAbsolutePath(RelativeContentPath, AbsolutePathBuilder);
-
-		return FMountPoint(FString(RootPath), MoveTemp(RelativeContentPath), FString(AbsolutePathBuilder), Flags);
 	}
 
-	void InsertMountPoint(const FString& RootPath, const FString& ContentPath)
-	{	
-		TUniquePtr<FMountPoint> MountPointOwner(MakeUnique<FMountPoint>(
-			ConstructMountPoint(RootPath, ContentPath, FMountPoint::EMountFlags::Removable)));
-		FMountPoint* MountPoint = MountPointOwner.Get();
-		{
-			UE::TWriteScopeLock ScopeLock(MountLock);
-			MountPoints.Insert(MoveTemp(MountPointOwner), 0);
+	// Convert to a relative path using the FileManager
+	OutLocalPathStandard = IFileManager::Get().ConvertToRelativePath(*OutLocalPathAbsolute);
 
-			RootPathTree.FindOrAdd(MountPoint->RootPath) = MountPoint;
-			ContentPathTree.FindOrAdd(MountPoint->ContentPathRelative) = MountPoint;
-			ContentPathTree.FindOrAdd(MountPoint->ContentPathAbsolute) = MountPoint;
-		}		
+	// Make sure the path ends in a trailing path separator for consistency.
+	if (!OutLocalPathStandard.EndsWith(TEXT("/"), ESearchCase::CaseSensitive))
+	{
+		OutLocalPathStandard += TEXT("/");
+	}
 
-		// Downgrade the log messages on startup to Verbose to reduce startup spam
-#if !NO_LOGGING
-		FString Message = FString::Printf(TEXT("FPackageName: Mount point added: '%s' mounted to '%s'"),
-			*MountPoint->ContentPathRelative, *MountPoint->RootPath);
-		if (IsEngineStartupModuleLoadingComplete())
+	// Recompute the absolute path from the standard path, to prevent the possibility of there being any text
+	// difference between a path passed in as an absolute path and a path passed in as a standard path.
+	TStringBuilder<256> AbsolutePathBuilder;
+	FPathViews::ToAbsolutePath(OutLocalPathStandard, AbsolutePathBuilder);
+	OutLocalPathAbsolute = AbsolutePathBuilder;
+
+	return true;
+}
+
+TRefCountPtr<UE::PackageName::IMountPoint> FLongPackagePathsSingleton::InsertMountPoint(const FString& RootPath, const FString& ContentPath)
+{
+	using namespace UE::PackageName;
+
+	FMountPointKeyByStrings SearchKey;
+	FString LocalPathAbsolute;
+	if (!TryNormalizePaths(RootPath, ContentPath, SearchKey.LongPackageName,
+		SearchKey.LocalPathStandard, LocalPathAbsolute, false /* bSilenceLogs */))
+	{
+		return TRefCountPtr<UE::PackageName::IMountPoint>();
+	}
+	uint32 SearchHash = GetTypeHash(SearchKey);
+
+	TRefCountPtr<IMountPoint> PublicMountPoint;
+	FMountPoint* MountPoint = nullptr;
+	{
+		UE::TWriteScopeLock ScopeLock(MountLock);
+
+		// Look in the existing MountPoints to see if this one already exists, so we can update the existing pointer.
+		FMountPointKeyByPtr* Existing = MountPoints.FindByHash(SearchHash, SearchKey);
+		if (Existing)
 		{
-			UE_LOG(LogPackageName, Log, TEXT("%s"), *Message);
+			MountPoint = Existing->GetMountPoint();
 		}
 		else
 		{
-			UE_LOG(LogPackageName, Verbose, TEXT("%s"), *Message);
+			MountPoint = new FMountPoint(FString(SearchKey.LongPackageName), FString(SearchKey.LocalPathStandard),
+				FString(LocalPathAbsolute), EMountFlags::Removable);
+			MountPoints.AddByHash(SearchHash, FMountPointKeyByPtr(*MountPoint));
 		}
+		PublicMountPoint = MountPoint;
+		RootPathTree.FindOrAdd(MountPoint->GetRootPath()) = MountPoint;
+		ContentPathTree.FindOrAdd(MountPoint->GetContentPathRelative()) = MountPoint;
+		ContentPathTree.FindOrAdd(MountPoint->GetContentPathAbsolute()) = MountPoint;
+
+		bool bRemoveFromContainer;
+		MountPoint->SetMounted(true, ScopeLock, PublicMountPoint, bRemoveFromContainer);
+		// Set mount order to highest priority, replacing earlier mount order if it already existed.
+		MountPoint->SetMountOrder(NextMountOrder++);
+		if (NextMountOrder == 0)
+		{
+			// Overflow, due to e.g. removing and adding a mountpoint too many times.
+			ReassignMountOrders();
+		}
+		check(!bRemoveFromContainer); // Should only be settable to true when calling SetMounted(false).
+	}
+
+	BroadcastMountPointMounted(PublicMountPoint, MountPoint);
+	return PublicMountPoint;
+}
+
+void FLongPackagePathsSingleton::BroadcastMountPointMounted(
+	const TRefCountPtr<UE::PackageName::IMountPoint>& PublicMountPoint, UE::PackageName::FMountPoint* MountPoint)
+{
+	using namespace UE::PackageName;
+
+	check(PublicMountPoint && PublicMountPoint.GetReference() == MountPoint);
+
+	// Downgrade the log messages on startup to Verbose to reduce startup spam
+#if !NO_LOGGING
+	FString Message = FString::Printf(TEXT("FPackageName: Mount point added: '%s' mounted to '%s'"),
+		*MountPoint->GetContentPathRelative(), *MountPoint->GetRootPath());
+	if (IsEngineStartupModuleLoadingComplete())
+	{
+		UE_LOGF(LogPackageName, Log, "%ls", *Message);
+	}
+	else
+	{
+		UE_LOGF(LogPackageName, Verbose, "%ls", *Message);
+	}
 #endif
 
-		// Let subscribers know that a new content path was mounted
-		FPackageName::OnContentPathMounted().Broadcast( RootPath, MountPoint->ContentPathRelative);
+	// Let subscribers know that a new content path was mounted
+	FPackageName::OnMountPointMounted().Broadcast(PublicMountPoint);
+	FPackageName::OnContentPathMounted().Broadcast(MountPoint->GetRootPath(), MountPoint->GetContentPathRelative());
+}
+
+void FLongPackagePathsSingleton::InsertMountPoint(const TRefCountPtr<UE::PackageName::IMountPoint>& PublicMountPoint)
+{
+	using namespace UE::PackageName;
+
+	if (!PublicMountPoint)
+	{
+		return;
+	}
+	FMountPoint* MountPoint = PublicMountPoint->AsFMountPoint();
+	if (!MountPoint)
+	{
+		UE_LOGF(LogPackageName, Error,
+			"IMountPoint passed to FPackageName that is not an FMountPoint subclass. This is unexpected, all IMountPoints should be FMountPoint. " "LongPackageName: %.*ls, LocalPathStandard: %.*ls",
+			PublicMountPoint->GetLongPackageName().Len(), PublicMountPoint->GetLongPackageName().GetData(),
+			PublicMountPoint->GetLocalPathStandard().Len(), PublicMountPoint->GetLocalPathStandard().GetData());
+		FDebug::DumpStackTraceToLog(ELogVerbosity::Display);
+		return;
 	}
 
-	// This will remove a previously inserted mount point
-	void RemoveMountPoint(const FString& RootPath, const FString& ContentPath)
 	{
-		RemoveMountPoint(ConstructMountPoint(RootPath, ContentPath, FMountPoint::EMountFlags::Removable));
-	}
+		UE::TWriteScopeLock ScopeLock(MountLock);
 
-	void RemoveMountPoint(const FMountPoint& MountPoint)
-	{
-		bool bRemoved = false;
+		RootPathTree.FindOrAdd(MountPoint->GetRootPath()) = MountPoint;
+		ContentPathTree.FindOrAdd(MountPoint->GetContentPathRelative()) = MountPoint;
+		ContentPathTree.FindOrAdd(MountPoint->GetContentPathAbsolute()) = MountPoint;
+
+		bool bRemoveFromContainer;
+		MountPoint->SetMounted(true, ScopeLock, PublicMountPoint, bRemoveFromContainer);
+		// Set mount order to highest priority, replacing earlier mount order if it already existed.
+		MountPoint->SetMountOrder(NextMountOrder++);
+		if (NextMountOrder == 0)
 		{
-			UE::TWriteScopeLock ScopeLock(MountLock);
-			for (int32 MountPointIndex = 0; MountPointIndex < MountPoints.Num(); /* Conditionally incremented in loop */)
-			{
-				FMountPoint& ExistingMount = *MountPoints[MountPointIndex];
-				if (ExistingMount.RootPath == MountPoint.RootPath &&
-					ExistingMount.ContentPathRelative == MountPoint.ContentPathRelative &&
-					ExistingMount.bRemovable)
-				{
-					bool bRootPathExisted;
-					RootPathTree.Remove(ExistingMount.RootPath, &bRootPathExisted);
-					if (bRootPathExisted)
-					{
-						// See if there is a lower priority path that replaces it
-						for (TUniquePtr<FMountPoint>& OtherMount : TArrayView<TUniquePtr<FMountPoint>>(MountPoints).RightChop(MountPointIndex + 1))
-						{
-							if (OtherMount->RootPath == MountPoint.RootPath)
-							{
-								RootPathTree.FindOrAdd(OtherMount->RootPath) = OtherMount.Get();
-								break;
-							}
-						}
-					}
-					bool bContentPathRelativeExisted;
-					ContentPathTree.Remove(ExistingMount.ContentPathRelative, &bContentPathRelativeExisted);
-					if (bContentPathRelativeExisted)
-					{
-						// See if there is a lower priority path that replaces it
-						for (TUniquePtr<FMountPoint>& OtherMount :
-							TArrayView<TUniquePtr<FMountPoint>>(MountPoints).RightChop(MountPointIndex+1))
-						{
-							if (OtherMount->ContentPathRelative == MountPoint.ContentPathRelative)
-							{
-								ContentPathTree.FindOrAdd(OtherMount->ContentPathRelative) = OtherMount.Get();
-								break;
-							}
-						}
-					}
-					bool bContentPathAbsoluteExisted;
-					ContentPathTree.Remove(ExistingMount.ContentPathAbsolute, &bContentPathAbsoluteExisted);
-					if (bContentPathAbsoluteExisted)
-					{
-						// See if there is a lower priority path that replaces it
-						for (TUniquePtr<FMountPoint>& OtherMount :
-							TArrayView<TUniquePtr<FMountPoint>>(MountPoints).RightChop(MountPointIndex + 1))
-						{
-							if (OtherMount->ContentPathAbsolute == MountPoint.ContentPathAbsolute)
-							{
-								ContentPathTree.FindOrAdd(OtherMount->ContentPathAbsolute) = OtherMount.Get();
-								break;
-							}
-						}
-					}
+			// Overflow, due to e.g. removing and adding a mountpoint too many times.
+			ReassignMountOrders();
+		}
+		check(!bRemoveFromContainer); // Should only be settable to true when calling SetMounted(false).
+	}
 
-					MountPoints.RemoveAt(MountPointIndex);
-					bRemoved = true;
-				}
-				else
+	BroadcastMountPointMounted(PublicMountPoint, MountPoint);
+}
+
+void FLongPackagePathsSingleton::ReassignMountOrders()
+{
+	using namespace UE::PackageName;
+
+	// Called within writelock on MountLock
+	TArray<FMountPoint*> SortedMountPoints;
+	SortedMountPoints.Reserve(MountPoints.Num());
+	for (const FMountPointKeyByPtr& Ptr : MountPoints)
+	{
+		SortedMountPoints.Add(Ptr.GetMountPoint());
+	}
+
+	// Sort the list from lowest in priority to highest in priority, so we can traverse front to
+	// back assigning increasing-in-value and therefore increasing-in-priority NextMountOrder.
+	Algo::Sort(SortedMountPoints, [](const FMountPoint* A, const FMountPoint* B)
+		{
+			return A->GetMountOrder() < B->GetMountOrder();
+		});
+	NextMountOrder = 0;
+	for (FMountPoint* MountPoint : SortedMountPoints)
+	{
+		MountPoint->SetMountOrder(NextMountOrder++);
+	}
+}
+
+void FLongPackagePathsSingleton::RemoveMountPoint(const FString& RootPath, const FString& ContentPath)
+{
+	using namespace UE::PackageName;
+
+	FMountPointKeyByStrings SearchKey;
+	FString LocalPathAbsolute;
+	if (!TryNormalizePaths(RootPath, ContentPath, SearchKey.LongPackageName,
+		SearchKey.LocalPathStandard, LocalPathAbsolute, true /* bSilenceLogs */))
+	{
+		UE_LOGF(LogPackageName, Display,
+			"FPackageName: Mount point remove failed: invalid input LongPackageName ('%ls') or LocalPath ('%ls').",
+			*RootPath, *ContentPath);
+		return;
+	}
+	uint32 SearchHash = GetTypeHash(SearchKey);
+
+	TRefCountPtr<IMountPoint> PublicMountPoint;
+	FMountPoint* MountPoint = nullptr;
+	{
+		UE::TWriteScopeLock ScopeLock(MountLock);
+		FMountPointKeyByPtr* ExistingPtr = MountPoints.FindByHash(SearchHash, SearchKey);
+		if (!ExistingPtr)
+		{
+			UE_LOGF(LogPackageName, Display,
+				"FPackageName: Mount point remove failed: no MountPoint found mapping '%ls' to '%ls'",
+				*SearchKey.LocalPathStandard, *SearchKey.LongPackageName);
+			return;
+		}
+		MountPoint = ExistingPtr->GetMountPoint();
+		PublicMountPoint = MountPoint;
+		if (!TryRemoveMountPointInternal(PublicMountPoint, ScopeLock, MountPoint))
+		{
+			return;
+		}
+	}
+	BroadcastMountPointDismounted(PublicMountPoint, MountPoint);
+}
+
+bool FLongPackagePathsSingleton::TryRemoveMountPointInternal(
+	const TRefCountPtr<UE::PackageName::IMountPoint>& InternallyHeldMountPoint,
+	UE::TWriteScopeLock<FTransactionallySafeRWLock>& ProofOfWriteLock, UE::PackageName::FMountPoint* MountPoint)
+{
+	using namespace UE::PackageName;
+
+	// Called within the WriteLock
+	// Caller must hold a single internal refcount in addition to any externally held refcount; that single internal
+	// refcount is required by the SetMounted call within this function to decide whether the MountPoint is externally referenced
+	if (!MountPoint->IsRemovable())
+	{
+		UE_LOGF(LogPackageName, Display, "FPackageName: Mount point remove failed: MountPoint mapping '%ls' to '%ls' is a default mapping and is not removable.",
+			*MountPoint->GetContentPathRelative(), *MountPoint->GetRootPath());
+		return false;
+	}
+
+	bool bRootPathExisted;
+	bool bContentPathRelativeExisted;
+	bool bContentPathAbsoluteExisted;
+	RootPathTree.Remove(MountPoint->GetRootPath(), &bRootPathExisted);
+	ContentPathTree.Remove(MountPoint->GetContentPathRelative(), &bContentPathRelativeExisted);
+	ContentPathTree.Remove(MountPoint->GetContentPathAbsolute(), &bContentPathAbsoluteExisted);
+	if (bRootPathExisted || bContentPathRelativeExisted || bContentPathAbsoluteExisted)
+	{
+		// See if there is an existing mounted MountPoint that was overridden by the removed mount point and now
+		// needs to be published as the MountPoint for one of its paths.
+		FMountPoint* NewRootPath = nullptr;
+		FMountPoint* NewContentPathRelative = nullptr;
+		FMountPoint* NewContentPathAbsolute = nullptr;
+		for (const FMountPointKeyByPtr& OtherMountPtr : MountPoints)
+		{
+			FMountPoint* OtherMount = OtherMountPtr.GetMountPoint();
+			CA_ASSUME(OtherMount != nullptr);
+			if (OtherMount == MountPoint || !OtherMount->IsMounted())
+			{
+				continue;
+			}
+			if (bRootPathExisted && OtherMount->GetRootPath().Equals(
+				MountPoint->GetRootPath(), ESearchCase::IgnoreCase))
+			{
+				if (NewRootPath == nullptr
+					|| OtherMount->GetMountOrder() > NewRootPath->GetMountOrder())
 				{
-					++MountPointIndex;
+					NewRootPath = OtherMount;
 				}
 			}
-			if (bRemoved)
+			if (bContentPathRelativeExisted && OtherMount->GetContentPathRelative().Equals(
+				MountPoint->GetContentPathRelative(), ESearchCase::IgnoreCase))
 			{
-				UE_LOG(LogPackageName, Display, TEXT("FPackageName: Mount point removed: '%s' unmounted from '%s'"),
-					*MountPoint.ContentPathRelative, *MountPoint.RootPath);
+				if (NewContentPathRelative == nullptr
+					|| OtherMount->GetMountOrder() > NewContentPathRelative->GetMountOrder())
+				{
+					NewContentPathRelative = OtherMount;
+				}
 			}
-			else
+			if (bContentPathAbsoluteExisted && OtherMount->GetContentPathAbsolute().Equals(
+				MountPoint->GetContentPathAbsolute(), ESearchCase::IgnoreCase))
 			{
-				UE_LOG(LogPackageName, Display, TEXT("FPackageName: Mount point remove failed: no MountPoint found mapping '%s' to '%s'"),
-					*MountPoint.ContentPathRelative, *MountPoint.RootPath);
+				if (NewContentPathAbsolute == nullptr
+					|| OtherMount->GetMountOrder() > NewContentPathAbsolute->GetMountOrder())
+				{
+					NewContentPathAbsolute = OtherMount;
+				}
 			}
 		}
-
-		// Let subscribers know that a new content path was unmounted
-		if (bRemoved)
+		if (NewRootPath)
 		{
-			FPackageName::OnContentPathDismounted().Broadcast(MountPoint.RootPath, MountPoint.ContentPathRelative);
+			RootPathTree.FindOrAdd(NewRootPath->GetRootPath()) = NewRootPath;
+		}
+		if (NewContentPathRelative)
+		{
+			ContentPathTree.FindOrAdd(NewContentPathRelative->GetContentPathRelative()) = NewContentPathRelative;
+		}
+		if (NewContentPathAbsolute)
+		{
+			ContentPathTree.FindOrAdd(NewContentPathAbsolute->GetContentPathAbsolute()) = NewContentPathAbsolute;
 		}
 	}
 
-	// Checks whether the specific root path is a valid mount point.
-	bool MountPointExists(FStringView RootPath)
+	bool bRemoveFromContainer;
+	MountPoint->SetMounted(false, ProofOfWriteLock, InternallyHeldMountPoint, bRemoveFromContainer);
+	if (bRemoveFromContainer)
+	{
+		MountPoints.Remove(FMountPointKeyByPtr(*MountPoint));
+	}
+
+	return true;
+}
+
+void FLongPackagePathsSingleton::BroadcastMountPointDismounted(
+	const TRefCountPtr<UE::PackageName::IMountPoint>& PublicMountPoint, UE::PackageName::FMountPoint* MountPoint)
+{
+	using namespace UE::PackageName;
+
+	check(PublicMountPoint && PublicMountPoint.GetReference() == MountPoint);
+	UE_LOGF(LogPackageName, Display, "FPackageName: Mount point removed: '%ls' unmounted from '%ls'",
+		*MountPoint->GetContentPathRelative(), *MountPoint->GetRootPath());
+	// Let subscribers know that a content path was unmounted
+	FPackageName::OnMountPointDismounted().Broadcast(PublicMountPoint);
+	FPackageName::OnContentPathDismounted().Broadcast(MountPoint->GetRootPath(), MountPoint->GetContentPathRelative());
+}
+
+void FLongPackagePathsSingleton::RemoveMountPoint(const TRefCountPtr<UE::PackageName::IMountPoint>& PublicMountPoint)
+{
+	using namespace UE::PackageName;
+
+	if (!PublicMountPoint)
+	{
+		return;
+	}
+	FMountPoint* MountPoint = PublicMountPoint->AsFMountPoint();
+	if (!MountPoint)
+	{
+		UE_LOGF(LogPackageName, Error,
+			"IMountPoint passed to FPackageName that is not an FMountPoint subclass. This is unexpected, all IMountPoints should be FMountPoint. " "LongPackageName: %.*ls, LocalPathStandard: %.*ls",
+			PublicMountPoint->GetLongPackageName().Len(), PublicMountPoint->GetLongPackageName().GetData(),
+			PublicMountPoint->GetLocalPathStandard().Len(), PublicMountPoint->GetLocalPathStandard().GetData());
+		FDebug::DumpStackTraceToLog(ELogVerbosity::Display);
+		return;
+	}
+
+	// The SetMounted function assumes we take an additional refcount in this function, and uses that to decide
+	// that the MountPoint is no longer externally referenced. It is externally referenced (our caller passed in
+	// a refcountptr to it that they still have), so we need to increment refcount to let SetMounted know that
+	// it is externally referenced.
+	TRefCountPtr<IMountPoint> InternallyHeldMountPoint = PublicMountPoint;
+	{
+		UE::TWriteScopeLock ScopeLock(MountLock);
+		if (!TryRemoveMountPointInternal(InternallyHeldMountPoint, ScopeLock, MountPoint))
+		{
+			return;
+		}
+	}
+	BroadcastMountPointDismounted(InternallyHeldMountPoint, MountPoint);
+}
+
+TRefCountPtr<UE::PackageName::IMountPoint>
+FLongPackagePathsSingleton::FindMountPointByRootPackageName(FStringView RootLongPackageName)
+{
+	using namespace UE::PackageName;
+
+	FString LongPackageName;
+	if (!TryNormalizeLongPackageNamePath(RootLongPackageName, LongPackageName, true /* bSilenceLogs */))
+	{
+		return TRefCountPtr<UE::PackageName::IMountPoint>();
+	}
+
 	{
 		UE::TReadScopeLock ScopeLock(MountLock);
-		return RootPathTree.Contains(RootPath) || RootPath == MemoryRootPath;
+
+		// First look for a Mounted MountPoint because its a common case that we can do fast
+		FMountPoint** ExistingPtr = RootPathTree.Find(LongPackageName);
+		if (ExistingPtr)
+		{
+			return TRefCountPtr<IMountPoint>(*ExistingPtr);
+		}
+
+		// We don't have a lookup map by RootName for overridden or non-mounted MountPoints, so search our entire list.
+		FMountPoint* HighestPriorityExisting = nullptr;
+		for (const FMountPointKeyByPtr& ExistingKey : MountPoints)
+		{
+			FMountPoint* Existing = ExistingKey.GetMountPoint();
+			if (Existing->GetLongPackageName().Equals(LongPackageName, ESearchCase::IgnoreCase))
+			{
+				if (FMountPoint::IsHigherOverridePriority(Existing, HighestPriorityExisting))
+				{
+					HighestPriorityExisting = Existing;
+				}
+			}
+		}
+		if (HighestPriorityExisting)
+		{
+			return TRefCountPtr<IMountPoint>(HighestPriorityExisting);
+		}
+	}
+	return TRefCountPtr<UE::PackageName::IMountPoint>();
+}
+
+TRefCountPtr<UE::PackageName::IMountPoint>
+FLongPackagePathsSingleton::FindMountPointByRootLocalPath(FStringView RootLocalPath)
+{
+	using namespace UE::PackageName;
+
+	FString LocalPathStandard;
+	FString LocalPathAbsolute;
+	if (!TryNormalizeLocalPath(RootLocalPath, LocalPathStandard, LocalPathAbsolute, true /* bSilenceLogs */))
+	{
+		return TRefCountPtr<UE::PackageName::IMountPoint>();
 	}
 
-private:
-#if !UE_BUILD_SHIPPING
-	const FAutoConsoleCommand DumpMountPointsCommand;
-	const FAutoConsoleCommand RegisterMountPointCommand;
-	const FAutoConsoleCommand UnregisterMountPointCommand;
-#endif
-	
-	FLongPackagePathsSingleton()
+	{
+		UE::TReadScopeLock ScopeLock(MountLock);
+
+		// First look for a Mounted MountPoint because its a common case that we can do fast
+		FMountPoint** ExistingPtr = ContentPathTree.Find(LocalPathStandard);
+		if (ExistingPtr)
+		{
+			return TRefCountPtr<IMountPoint>(*ExistingPtr);
+		}
+
+		// We don't have a lookup map by LocalPath for overridden or non-mounted MountPoints, so search our entire list.
+		FMountPoint* HighestPriorityExisting = nullptr;
+		for (const FMountPointKeyByPtr& ExistingKey : MountPoints)
+		{
+			FMountPoint* Existing = ExistingKey.GetMountPoint();
+			if (Existing->GetLocalPathStandard().Equals(LocalPathStandard, ESearchCase::IgnoreCase))
+			{
+				if (FMountPoint::IsHigherOverridePriority(Existing, HighestPriorityExisting))
+				{
+					HighestPriorityExisting = Existing;
+				}
+			}
+		}
+		if (HighestPriorityExisting)
+		{
+			return TRefCountPtr<IMountPoint>(HighestPriorityExisting);
+		}
+	}
+	return TRefCountPtr<UE::PackageName::IMountPoint>();
+}
+
+TRefCountPtr<UE::PackageName::IMountPoint>
+FLongPackagePathsSingleton::FindMountPoint(FStringView RootLongPackageName, FStringView RootLocalPath)
+{
+	using namespace UE::PackageName;
+
+	FMountPointKeyByStrings SearchKey;
+	FString LocalPathAbsolute;
+	if (!TryNormalizePaths(RootLongPackageName, RootLocalPath, SearchKey.LongPackageName,
+		SearchKey.LocalPathStandard, LocalPathAbsolute, true /* bSilenceLogs */))
+	{
+		return TRefCountPtr<UE::PackageName::IMountPoint>();
+	}
+	uint32 SearchHash = GetTypeHash(SearchKey);
+
+	{
+		UE::TReadScopeLock ScopeLock(MountLock);
+		FMountPoint* MountPoint = nullptr;
+
+		FMountPointKeyByPtr* Existing = MountPoints.FindByHash(SearchHash, SearchKey);
+		if (Existing)
+		{
+			return TRefCountPtr<IMountPoint>(Existing->GetMountPoint());
+		}
+		return TRefCountPtr<UE::PackageName::IMountPoint>();
+	}
+}
+
+TRefCountPtr<UE::PackageName::IMountPoint>
+FLongPackagePathsSingleton::FindOrAddMountPoint(FStringView RootLongPackageName, FStringView RootLocalPath)
+{
+	using namespace UE::PackageName;
+
+	FMountPointKeyByStrings SearchKey;
+	FString LocalPathAbsolute;
+	if (!TryNormalizePaths(RootLongPackageName, RootLocalPath, SearchKey.LongPackageName,
+		SearchKey.LocalPathStandard, LocalPathAbsolute, false /* bSilenceLogs */))
+	{
+		return TRefCountPtr<UE::PackageName::IMountPoint>();
+	}
+	uint32 SearchHash = GetTypeHash(SearchKey);
+
+	// Look in the existing MountPoints to see if this one already exists, so we can return the existing pointer.
+	{
+		UE::TReadScopeLock ReadScopeLock(MountLock);
+		FMountPointKeyByPtr* Existing = MountPoints.FindByHash(SearchHash, SearchKey);
+		if (Existing)
+		{
+			return TRefCountPtr<IMountPoint>(Existing->GetMountPoint());
+		}
+	}
+
+	{
+		UE::TWriteScopeLock WriteScopeLock(MountLock);
+
+		// Look again in MountPoints in case it was added when we dropped the readlock.
+		FMountPointKeyByPtr* Existing = MountPoints.FindByHash(SearchHash, SearchKey);
+		if (Existing)
+		{
+			return TRefCountPtr<IMountPoint>(Existing->GetMountPoint());
+		}
+
+		FMountPoint* MountPoint = new FMountPoint(MoveTemp(SearchKey.LongPackageName),
+			MoveTemp(SearchKey.LocalPathStandard), MoveTemp(LocalPathAbsolute), EMountFlags::Removable);
+		MountPoints.AddByHash(SearchHash, FMountPointKeyByPtr(*MountPoint));
+		return TRefCountPtr<UE::PackageName::IMountPoint>(MountPoint);
+	}
+}
+
+TRefCountPtr<UE::PackageName::IMountPoint>
+FLongPackagePathsSingleton::FindMountPointByChildLongPackageName(FStringView ChildLongPackageName)
+{
+	using namespace UE::PackageName;
+
+	FLongPackagePathsSingleton& Paths = FLongPackagePathsSingleton::Get();
+
+	UE::TReadScopeLock ScopeLock(Paths.MountLock);
+	FMountPoint* const* MountPointPtr = Paths.RootPathTree.FindClosestValue(ChildLongPackageName);
+	if (!MountPointPtr)
+	{
+		return TRefCountPtr<IMountPoint>();
+	}
+	FMountPoint* MountPoint = *MountPointPtr;
+	// DirectoryTree is less conservative than IsParentPathOf; e.g. d:/Dir//Root will match
+	// d:/Dir/Root/Child in DirectoryTree but not in IsParentPathOf. Treat this as not found,
+	// since no mountdir will match it according to IsParentPathOf.
+	if (!FPathViews::IsParentPathOf(MountPoint->GetRootPath(), ChildLongPackageName))
+	{
+		return TRefCountPtr<IMountPoint>();
+	}
+	return TRefCountPtr<IMountPoint>(MountPoint);
+}
+
+bool FLongPackagePathsSingleton::MountPointExists(FStringView RootPath)
+{
+	UE::TReadScopeLock ScopeLock(MountLock);
+	return RootPathTree.Contains(RootPath) || RootPath == MemoryRootPath;
+}
+
+FLongPackagePathsSingleton::FLongPackagePathsSingleton()
 #if !UE_BUILD_SHIPPING
 	: DumpMountPointsCommand(
-	TEXT( "PackageName.DumpMountPoints" ),
-	*LOCTEXT("CommandText_DumpMountPoints", "Print registered LongPackagePath mount points").ToString(),
-		FConsoleCommandWithArgsDelegate::CreateRaw( this, &FLongPackagePathsSingleton::ExecDumpMountPoints ) )
+		TEXT("PackageName.DumpMountPoints"),
+		*LOCTEXT("CommandText_DumpMountPoints", "Print registered LongPackagePath mount points").ToString(),
+		FConsoleCommandWithArgsDelegate::CreateRaw(this, &FLongPackagePathsSingleton::ExecDumpMountPoints))
 	, RegisterMountPointCommand(
-	TEXT( "PackageName.RegisterMountPoint" ),
-	*LOCTEXT("CommandText_RegisterMountPoint", "<RootPath> <ContentPath> // Register a LongPackagePath mount point").ToString(),
-		FConsoleCommandWithArgsDelegate::CreateRaw( this, &FLongPackagePathsSingleton::ExecInsertMountPoint ) )
+		TEXT("PackageName.RegisterMountPoint"),
+		*LOCTEXT("CommandText_RegisterMountPoint", "<RootPath> <ContentPath> // Register a LongPackagePath mount point").ToString(),
+		FConsoleCommandWithArgsDelegate::CreateRaw(this, &FLongPackagePathsSingleton::ExecInsertMountPoint))
 	, UnregisterMountPointCommand(
-	TEXT( "PackageName.UnregisterMountPoint" ),
-	*LOCTEXT("CommandText_UnregisterMountPoint", "<RootPath> <ContentPath> // Remove a LongPackagePath mount point").ToString(),
-		FConsoleCommandWithArgsDelegate::CreateRaw( this, &FLongPackagePathsSingleton::ExecRemoveMountPoint ) )
+		TEXT("PackageName.UnregisterMountPoint"),
+		*LOCTEXT("CommandText_UnregisterMountPoint", "<RootPath> <ContentPath> // Remove a LongPackagePath mount point").ToString(),
+		FConsoleCommandWithArgsDelegate::CreateRaw(this, &FLongPackagePathsSingleton::ExecRemoveMountPoint))
 #endif
+{
+	using namespace UE::PackageName;
+
+	SCOPED_BOOT_TIMING("FPackageName::FLongPackagePathsSingleton");
+
+	ConfigRootPath = TEXT("/Config/");
+	EngineRootPath = TEXT("/Engine/");
+	GameRootPath   = TEXT("/Game/");
+	ScriptRootPath = TEXT("/Script/");
+	MemoryRootPath = TEXT("/Memory/");
+	TempRootPath   = TEXT("/Temp/");
+
+	VerseSubPath = TEXT("/_Verse");
+
+	EngineContentPath      = FPaths::EngineContentDir();
+	ContentPathShort       = TEXT("../../Content/");
+	EngineShadersPath      = FPaths::EngineDir() / TEXT("Shaders/");
+	EngineShadersPathShort = TEXT("../../Shaders/");
+	GameContentPath        = FPaths::ProjectContentDir();
+	GameConfigPath         = FPaths::ProjectConfigDir();
+	GameScriptPath         = FPaths::ProjectDir() / TEXT("Script/");
+	GameSavedPath          = FPaths::ProjectSavedDir();
+
+	FString RebasedGameDir = FString::Printf(TEXT("../../../%s/"), FApp::GetProjectName());
+
+	GameContentPathRebased = RebasedGameDir / TEXT("Content/");
+	GameConfigPathRebased  = RebasedGameDir / TEXT("Config/");
+	GameScriptPathRebased  = RebasedGameDir / TEXT("Script/");
+	GameSavedPathRebased   = RebasedGameDir / TEXT("Saved/");
+	UE::TWriteScopeLock ScopeLock(MountLock);
+
+	auto LocalInsertMountPoint = [this, &ScopeLock](const FString& RootPath, const FString& ContentPathRelative,
+		EMountFlags InFlags)
 	{
-		SCOPED_BOOT_TIMING("FPackageName::FLongPackagePathsSingleton");
-
-		ConfigRootPath = TEXT("/Config/");
-		EngineRootPath = TEXT("/Engine/");
-		GameRootPath   = TEXT("/Game/");
-		ScriptRootPath = TEXT("/Script/");
-		MemoryRootPath = TEXT("/Memory/");
-		TempRootPath   = TEXT("/Temp/");
-
-		VerseSubPath = TEXT("/_Verse");
-
-		EngineContentPath      = FPaths::EngineContentDir();
-		ContentPathShort       = TEXT("../../Content/");
-		EngineShadersPath      = FPaths::EngineDir() / TEXT("Shaders/");
-		EngineShadersPathShort = TEXT("../../Shaders/");
-		GameContentPath        = FPaths::ProjectContentDir();
-		GameConfigPath         = FPaths::ProjectConfigDir();
-		GameScriptPath         = FPaths::ProjectDir() / TEXT("Script/");
-		GameSavedPath          = FPaths::ProjectSavedDir();
-
-		FString RebasedGameDir = FString::Printf(TEXT("../../../%s/"), FApp::GetProjectName());
-
-		GameContentPathRebased = RebasedGameDir / TEXT("Content/");
-		GameConfigPathRebased  = RebasedGameDir / TEXT("Config/");
-		GameScriptPathRebased  = RebasedGameDir / TEXT("Script/");
-		GameSavedPathRebased   = RebasedGameDir / TEXT("Saved/");
-		using EMountFlags = FMountPoint::EMountFlags;
-
-		auto LocalInsertMountPoint = [this](const FString& RootPath, const FString& ContentPathRelative, EMountFlags InFlags)
+		// Don't call TryNormalizePaths, because that calls FPaths::ConvertRelativePathToFull followed by
+		// IFileManager::Get().ConvertToRelativePath, and that combination will convert ../../../Engine/Content
+		// into ../../Content, which we don't want here; we want to enter in the full ../../.. path for some entries.
+		TStringBuilder<256> AbsolutePathBuilder;
+		FPathViews::ToAbsolutePath(ContentPathRelative, AbsolutePathBuilder);
+		FMountPointKeyByStrings SearchKey(RootPath, ContentPathRelative);
+		FMountPointKeyByPtr* ExistingFullKey = MountPoints.FindByHash(GetTypeHash(SearchKey), SearchKey);
+		if (ExistingFullKey)
 		{
-			// Don't call ConstructMountPoint, because that calls FPaths::ConvertRelativePathToFull followed by
-			// IFileManager::Get().ConvertToRelativePath, and that combination will convert ../../../Engine/Content
-			// into ../../Content, which we don't want here; we want to enter in the full ../../.. path for some entries.
-			TStringBuilder<256> AbsolutePathBuilder;
-			FPathViews::ToAbsolutePath(ContentPathRelative, AbsolutePathBuilder);
-			FMountPoint& MountPoint = *MountPoints.Add_GetRef(MakeUnique<FMountPoint>(
-				FString(RootPath), FString(ContentPathRelative), FString(AbsolutePathBuilder),
-				InFlags));
+			// Duplicates can occur in our manual list if e.g. GameContentPathRebased == GameContentPath.
+			// If we call LocalInsertMountPoint with the same pair of LongPackageName, LocalPath as one we've done
+			// earlier, just skip it.
+			return;
+		}
 
-			// We are appending to the MountPoint list, and will have only a few duplicates. If any duplicates do occur,
-			// keep the MountPoint that was appended earlier as the registered mountpoint.
-			FMountPoint*& ExistingRootPath = RootPathTree.FindOrAdd(MountPoint.RootPath);
-			if (!ExistingRootPath)
-			{
-				ExistingRootPath = &MountPoint;
-			}
-			FMountPoint*& ExistingContentPathRelative = ContentPathTree.FindOrAdd(MountPoint.ContentPathRelative);
-			if (!ExistingContentPathRelative)
-			{
-				ExistingContentPathRelative = &MountPoint;
-			}
-			FMountPoint*& ExistingContentPathAbsolute = ContentPathTree.FindOrAdd(MountPoint.ContentPathAbsolute);
-			if (!ExistingContentPathAbsolute)
-			{
-				ExistingContentPathAbsolute = &MountPoint;
-			}
-		};
-		
-		LocalInsertMountPoint(EngineRootPath, EngineContentPath, EMountFlags::NotReadOnly);
-		LocalInsertMountPoint(EngineRootPath, EngineShadersPath, EMountFlags::NotReadOnly | EMountFlags::Alias);
-		LocalInsertMountPoint(GameRootPath,   GameContentPath, EMountFlags::NotReadOnly);
-		LocalInsertMountPoint(ScriptRootPath, GameScriptPath, EMountFlags::ReadOnly);
-		LocalInsertMountPoint(TempRootPath,   GameSavedPath, EMountFlags::ReadOnly);
-		LocalInsertMountPoint(ConfigRootPath, GameConfigPath, EMountFlags::ReadOnly);
+		FMountPoint* MountPoint = new FMountPoint(FString(RootPath), FString(ContentPathRelative),
+			FString(AbsolutePathBuilder), InFlags);
+		TRefCountPtr<IMountPoint> MountPointRefCount = MountPoint;
+		MountPoint->SetMountOrder(NextMountOrder++);
+		bool bAlreadyExisted;
+		MountPoints.Add(FMountPointKeyByPtr(*MountPoint), &bAlreadyExisted);
+		check(!bAlreadyExisted); // Impossible for it to already exist, because we called Find above.
 
-		// Add other LocalPaths that have different sets of .. but are the same location on disk
-		LocalInsertMountPoint(EngineRootPath, EngineShadersPathShort, EMountFlags::NotReadOnly | EMountFlags::Alias);
-		if (FPaths::IsSamePath(GameContentPath, ContentPathShort))
+		bool bRemoveFromContainer;
+		MountPoint->SetMounted(true, ScopeLock, MountPointRefCount, bRemoveFromContainer);
+		check(!bRemoveFromContainer); // Should only be settable to true when calling SetMounted(false).
+
+		// We are appending to the MountPoint list, and will have only a few duplicates. If any duplicates do occur,
+		// keep the MountPoint that was appended earlier as the registered mountpoint, and mark it as higher priority
+		// than the current one.
+		FMountPoint*& ExistingRootPath = RootPathTree.FindOrAdd(MountPoint->GetRootPath());
+		if (!ExistingRootPath)
 		{
-			// ../../Content points to the the Engine directory, the same as ../../../Engine/Content
-			// But if the /Game is pointing to ../../../Engine/Content as well, then map ../../Content to
-			// /Game instead of /Engine
-			LocalInsertMountPoint(GameRootPath, ContentPathShort, EMountFlags::NotReadOnly | EMountFlags::Alias);
+			ExistingRootPath = MountPoint;
 		}
 		else
 		{
-			LocalInsertMountPoint(EngineRootPath, ContentPathShort, EMountFlags::NotReadOnly | EMountFlags::Alias);
+			if (ExistingRootPath->GetMountOrder() < MountPoint->GetMountOrder())
+			{
+				ExistingRootPath->SetMountOrder(NextMountOrder++);
+			}
 		}
-		LocalInsertMountPoint(GameRootPath,   GameContentPathRebased, EMountFlags::NotReadOnly | EMountFlags::Alias);
-		LocalInsertMountPoint(ScriptRootPath, GameScriptPathRebased, EMountFlags::ReadOnly | EMountFlags::Alias);
-		LocalInsertMountPoint(TempRootPath,   GameSavedPathRebased, EMountFlags::ReadOnly | EMountFlags::Alias);
-		LocalInsertMountPoint(ConfigRootPath, GameConfigPathRebased, EMountFlags::ReadOnly | EMountFlags::Alias);
+		FMountPoint*& ExistingContentPathRelative = ContentPathTree.FindOrAdd(MountPoint->GetContentPathRelative());
+		if (!ExistingContentPathRelative)
+		{
+			ExistingContentPathRelative = MountPoint;
+		}
+		else
+		{
+			if (ExistingContentPathRelative->GetMountOrder() < MountPoint->GetMountOrder())
+			{
+				ExistingContentPathRelative->SetMountOrder(NextMountOrder++);
+			}
+		}
+		FMountPoint*& ExistingContentPathAbsolute = ContentPathTree.FindOrAdd(MountPoint->GetContentPathAbsolute());
+		if (!ExistingContentPathAbsolute)
+		{
+			ExistingContentPathAbsolute = MountPoint;
+		}
+		else
+		{
+			if (ExistingContentPathAbsolute->GetMountOrder() < MountPoint->GetMountOrder())
+			{
+				ExistingContentPathAbsolute->SetMountOrder(NextMountOrder++);
+			}
+		}
+	};
+		
+	LocalInsertMountPoint(EngineRootPath, EngineContentPath, EMountFlags::NotReadOnly);
+	LocalInsertMountPoint(EngineRootPath, EngineShadersPath, EMountFlags::NotReadOnly | EMountFlags::Alias);
+	LocalInsertMountPoint(GameRootPath,   GameContentPath, EMountFlags::NotReadOnly);
+	LocalInsertMountPoint(ScriptRootPath, GameScriptPath, EMountFlags::ReadOnly);
+	LocalInsertMountPoint(TempRootPath,   GameSavedPath, EMountFlags::ReadOnly);
+	LocalInsertMountPoint(ConfigRootPath, GameConfigPath, EMountFlags::ReadOnly);
+
+	// Add other LocalPaths that have different sets of .. but are the same location on disk
+	LocalInsertMountPoint(EngineRootPath, EngineShadersPathShort, EMountFlags::NotReadOnly | EMountFlags::Alias);
+	if (FPaths::IsSamePath(GameContentPath, ContentPathShort))
+	{
+		// ../../Content points to the the Engine directory, the same as ../../../Engine/Content
+		// But if the /Game is pointing to ../../../Engine/Content as well, then map ../../Content to
+		// /Game instead of /Engine
+		LocalInsertMountPoint(GameRootPath, ContentPathShort, EMountFlags::NotReadOnly | EMountFlags::Alias);
 	}
+	else
+	{
+		LocalInsertMountPoint(EngineRootPath, ContentPathShort, EMountFlags::NotReadOnly | EMountFlags::Alias);
+	}
+	LocalInsertMountPoint(GameRootPath,   GameContentPathRebased, EMountFlags::NotReadOnly | EMountFlags::Alias);
+	LocalInsertMountPoint(ScriptRootPath, GameScriptPathRebased, EMountFlags::ReadOnly | EMountFlags::Alias);
+	LocalInsertMountPoint(TempRootPath,   GameSavedPathRebased, EMountFlags::ReadOnly | EMountFlags::Alias);
+	LocalInsertMountPoint(ConfigRootPath, GameConfigPathRebased, EMountFlags::ReadOnly | EMountFlags::Alias);
+}
+
+FLongPackagePathsSingleton::~FLongPackagePathsSingleton()
+{
+	using namespace UE::PackageName;
+
+	// We require that our external callers drop their IMountPoint refcounts, but we do not require that they unmount
+	// all of the MountPoints they registered with RegisterMountPoint. So we may have MountPoints remaining that
+	// are still mounted and therefore we still hold a refcount. Unmount them all now to drop that final refcount and
+	// free the memory. This happens at end of process, so this is important mainly for leak detection.
+	TArray<TRefCountPtr<IMountPoint>> RemainingMountPoints;
+	{
+		UE::TWriteScopeLock ScopeLock(MountLock);
+		RemainingMountPoints.Reserve(MountPoints.Num());
+		for (FMountPointKeyByPtr& Key : MountPoints)
+		{
+			FMountPoint* MountPoint = Key.GetMountPoint();
+			TRefCountPtr<IMountPoint>& MountPointRefCount = RemainingMountPoints.Emplace_GetRef(MountPoint);
+			bool bRemoveFromContainer;
+			MountPoint->SetMounted(false, ScopeLock, MountPointRefCount, bRemoveFromContainer);
+			if (!bRemoveFromContainer)
+			{
+				// UE_LOG is likely no longer available; we will have to rely on leak detector reporting this instead.
+				constexpr bool bAllowedToCallLog = false;
+				if (bAllowedToCallLog)
+				{
+					UE_LOGF(LogPackageName, Error,
+						"MountPoint is still referenced during FLongPackagePathsSingleton destruction; this will leak memory or will cause a crash if the MountPoint is released later. MountPoint: %ls, %ls",
+						*MountPoint->GetRootPath(), *MountPoint->GetContentPathRelative());
+				}
+			}
+		}
+		RootPathTree.Empty();
+		ContentPathTree.Empty();
+		MountPoints.Empty();
+	}
+
+	// Emptying the list will drop the final refcount for all of the remaining MountPoints and will cause their destruction.
+	RemainingMountPoints.Empty();
+}
 
 #if !UE_BUILD_SHIPPING
-	void ExecDumpMountPoints(const TArray<FString>& Args)
-	{
-		UE_LOG(LogPackageName, Log, TEXT("Valid mount points:"));
+void FLongPackagePathsSingleton::ExecDumpMountPoints(const TArray<FString>& Args)
+{
+	using namespace UE::PackageName;
 
+	UE_LOGF(LogPackageName, Log, "Valid mount points:");
+
+	TArray<TRefCountPtr<FMountPoint>> ReportMountPoints;
+	{
 		UE::TReadScopeLock ScopeLock(MountLock);
-		for (const TUniquePtr<FMountPoint>& MountPoint : MountPoints)
+		ReportMountPoints.Reserve(MountPoints.Num());
+		for (const FMountPointKeyByPtr& MountPoint : MountPoints)
 		{
-			UE_LOG(LogPackageName, Log, TEXT("	'%s' -> '%s'"), *MountPoint->RootPath, *MountPoint->ContentPathRelative);
-		}
-
-		UE_LOG(LogPackageName, Log, TEXT("Removable mount points:"));
-		for (const TUniquePtr<FMountPoint>& MountPoint : MountPoints)
-		{
-			if (MountPoint->bRemovable)
+			if (MountPoint.GetMountPoint()->IsMounted())
 			{
-				UE_LOG(LogPackageName, Log, TEXT("	'%s'"), *MountPoint->RootPath);
+				ReportMountPoints.Emplace(MountPoint.GetMountPoint());
 			}
 		}
 	}
 
-	void ExecInsertMountPoint(const TArray<FString>& Args)
+	// Sort the mount points from highest priority to lowest priority.
+	Algo::Sort(ReportMountPoints, [](const TRefCountPtr<FMountPoint>& A, const TRefCountPtr<FMountPoint>& B)
+		{
+			return A->GetMountOrder() > B->GetMountOrder();
+		});
+	for (TRefCountPtr<FMountPoint>& MountPoint : ReportMountPoints)
 	{
-		if ( Args.Num() < 2 )
-		{
-			UE_LOG(LogPackageName, Log, TEXT("Usage: PackageName.RegisterMountPoint <RootPath> <ContentPath>"));
-			UE_LOG(LogPackageName, Log, TEXT("Example ContentPath: '../../../ProjectName/Content/'"));
-			UE_LOG(LogPackageName, Log, TEXT("Example RootPath: '/Game/'"));
-			return;
-		}
+		UE_LOGF(LogPackageName, Log, "	'%ls' -> '%ls'", *MountPoint->GetRootPath(), *MountPoint->GetContentPathRelative());
+	}
 
-		const FString& RootPath = Args[0];
-		const FString& ContentPath = Args[1];
-
-		if (ContentPath[0] == TEXT('/'))
+	UE_LOGF(LogPackageName, Log, "Removable mount points:");
+	for (TRefCountPtr<FMountPoint>& MountPoint : ReportMountPoints)
+	{
+		if (MountPoint->IsRemovable())
 		{
-			UE_LOG(LogPackageName, Error, TEXT("PackageName.RegisterMountPoint: Invalid ContentPath, should not start with '/'! Example: '../../../ProjectName/Content/'"));
-			return;
+			UE_LOGF(LogPackageName, Log, "	'%ls'", *MountPoint->GetRootPath());
 		}
+	}
+}
 
-		if (RootPath[0] != TEXT('/'))
-		{
-			UE_LOG(LogPackageName, Error, TEXT("PackageName.RegisterMountPoint: Invalid RootPath, should start with a '/'! Example: '/Game/'"));
-			return;
-		}
+void FLongPackagePathsSingleton::ExecInsertMountPoint(const TArray<FString>& Args)
+{
+	if ( Args.Num() < 2 )
+	{
+		UE_LOGF(LogPackageName, Log, "Usage: PackageName.RegisterMountPoint <RootPath> <ContentPath>");
+		UE_LOGF(LogPackageName, Log, "Example ContentPath: '../../../ProjectName/Content/'");
+		UE_LOGF(LogPackageName, Log, "Example RootPath: '/Game/'");
+		return;
+	}
+
+	const FString& RootPath = Args[0];
+	const FString& ContentPath = Args[1];
+
+	if (RootPath.IsEmpty() || ContentPath.IsEmpty())
+	{
+		UE_LOGF(LogPackageName, Error, "PackageName.RegisterMountPoint: Invalid empty path, expected non-empty RootPath and ContentPath.");
+		return;
+	}
+
+	if (ContentPath[0] == TEXT('/'))
+	{
+		UE_LOGF(LogPackageName, Error, "PackageName.RegisterMountPoint: Invalid ContentPath, should not start with '/'! Example: '../../../ProjectName/Content/'");
+		return;
+	}
+
+	if (RootPath[0] != TEXT('/'))
+	{
+		UE_LOGF(LogPackageName, Error, "PackageName.RegisterMountPoint: Invalid RootPath, should start with a '/'! Example: '/Game/'");
+		return;
+	}
 		
-		Get().InsertMountPoint(RootPath, ContentPath);
+	Get().InsertMountPoint(RootPath, ContentPath);
+}
+
+void FLongPackagePathsSingleton::ExecRemoveMountPoint(const TArray<FString>& Args)
+{
+	using namespace UE::PackageName;
+
+	if ( Args.Num() < 1 || Args.Num() > 2 )
+	{
+		UE_LOGF(LogPackageName, Log, "Usage: PackageName.UnregisterMountPoint <Path>");
+		UE_LOGF(LogPackageName, Log, "Removes either a Root or Content path if the path is unambiguous");
+		UE_LOGF(LogPackageName, Log, "Usage: PackageName.UnregisterMountPoint <RootPath> <ContentPath>");
+		UE_LOGF(LogPackageName, Log, "Removes a specific Root path to Content path mapping");
+		UE_LOGF(LogPackageName, Log, "Example ContentPath: '../../../ProjectName/Content/'");
+		UE_LOGF(LogPackageName, Log, "Example RootPath: '/Game/'");
+		return;
 	}
 
-	void ExecRemoveMountPoint(const TArray<FString>& Args)
+	for (const FString& Arg : Args)
 	{
-		if ( Args.Num() < 1 || Args.Num() > 2 )
+		if (Arg.IsEmpty())
 		{
-			UE_LOG(LogPackageName, Log, TEXT("Usage: PackageName.UnregisterMountPoint <Path>"));
-			UE_LOG(LogPackageName, Log, TEXT("Removes either a Root or Content path if the path is unambiguous"));
-			UE_LOG(LogPackageName, Log, TEXT("Usage: PackageName.UnregisterMountPoint <RootPath> <ContentPath>"));
-			UE_LOG(LogPackageName, Log, TEXT("Removes a specific Root path to Content path mapping"));
-			UE_LOG(LogPackageName, Log, TEXT("Example ContentPath: '../../../ProjectName/Content/'"));
-			UE_LOG(LogPackageName, Log, TEXT("Example RootPath: '/Game/'"));
+			UE_LOGF(LogPackageName, Error, "PackageName.UnregisterMountPoint: Invalid empty path, expected non-empty root or content paths.");
 			return;
 		}
+	}
 
-		if (Args.Num() == 1)
+	if (Args.Num() == 1)
+	{
+		const FString& Path = Args[0];
+		const bool IsRootPath = Path[0] == TEXT('/');
+
+		FString LongPackageName;
+		FString LocalPathStandard;
+
+		if (IsRootPath)
 		{
-			const FString& Path = Args[0];
-			const bool IsRootPath = Path[0] == TEXT('/');
-
-			FString RootPath;
-			FString ContentPath;
-			
-			if (IsRootPath)
+			if (!TryNormalizeLongPackageNamePath(Path, LongPackageName, false /* bSilenceLogs */))
 			{
-				UE::TReadScopeLock ScopeLock(MountLock);
-				
-				TArray<FString> ContentPathRelatives;
-				for (TUniquePtr<FMountPoint>& ExistingMount : Get().MountPoints)
-				{
-					if (ExistingMount->RootPath == RootPath)
-					{
-						ContentPathRelatives.Add(ExistingMount->ContentPathRelative);
-					}
-				}
-				if (ContentPathRelatives.Num() == 0)
-				{
-					UE_LOG(LogPackageName, Error, TEXT("PackageName.UnregisterMountPoint: Root path '%s' is not mounted!"), *RootPath);
-					return;
-				}
-
-				if (ContentPathRelatives.Num() > 1)
-				{
-					UE_LOG(LogPackageName, Error, TEXT("PackageName.UnregisterMountPoint: Root path '%s' is mounted to multiple content paths, specify content path to unmount explicitly!"), *RootPath);
-					for (const FString& ContentPathRelative : ContentPathRelatives)
-					{
-						UE_LOG(LogPackageName, Error, TEXT("- %s"), *ContentPathRelative);
-					}
-					return;
-				}
-
-				ContentPath = ContentPathRelatives[0];
+				return;
 			}
-			else
+			UE::TReadScopeLock ScopeLock(MountLock);
+
+			TArray<FString> ContentPathRelatives;
+			for (const FMountPointKeyByPtr& ExistingKey : MountPoints)
 			{
-				UE::TReadScopeLock ScopeLock(MountLock);
-			
-				ContentPath = Path;
-				TArray<FString> RootPaths;
-				for (TUniquePtr<FMountPoint>& ExistingMount : Get().MountPoints)
+				FMountPoint* ExistingMount = ExistingKey.GetMountPoint();
+				if (ExistingMount->IsMounted() && ExistingMount->GetRootPath() == LongPackageName)
 				{
-					if (ExistingMount->ContentPathRelative == ContentPath)
-					{
-						RootPaths.Add(ExistingMount->RootPath);
-					}
+					ContentPathRelatives.Add(ExistingMount->GetContentPathRelative());
 				}
-
-				if (RootPaths.Num() == 0)
-				{
-					UE_LOG(LogPackageName, Error, TEXT("PackageName.UnregisterMountPoint: Content path '%s' is not mounted!"), *ContentPath);
-					return;
-				}
-
-				if (RootPaths.Num() > 1)
-				{
-					UE_LOG(LogPackageName, Error, TEXT("PackageName.UnregisterMountPoint: Content path '%s' is mounted to multiple root paths, specify root path to unmount explicitly!"), *ContentPath);
-					for (const FString& MountRootPath: RootPaths)
-					{
-						UE_LOG(LogPackageName, Error, TEXT("- %s"), *MountRootPath);
-					}
-					return;
-				}
-
-				RootPath = RootPaths[0];
 			}
-			
-			Get().RemoveMountPoint(RootPath, ContentPath);
+			if (ContentPathRelatives.Num() == 0)
+			{
+				UE_LOGF(LogPackageName, Error, "PackageName.UnregisterMountPoint: Root path '%ls' is not mounted!",
+					*LongPackageName);
+				return;
+			}
+
+			if (ContentPathRelatives.Num() > 1)
+			{
+				UE_LOGF(LogPackageName, Error,
+					"PackageName.UnregisterMountPoint: Root path '%ls' is mounted to multiple content paths, specify content path to unmount explicitly!",
+					*LongPackageName);
+				for (const FString& ContentPathRelative : ContentPathRelatives)
+				{
+					UE_LOGF(LogPackageName, Error, "- %ls", *ContentPathRelative);
+				}
+				return;
+			}
+
+			LocalPathStandard = ContentPathRelatives[0];
 		}
 		else
 		{
-			const FString& RootPath = Args[0];
-			const FString& ContentPath = Args[1];
-			if (ContentPath[0] == TEXT('/'))
+			FString LocalPathAbsolute;
+			if (!TryNormalizeLocalPath(Path, LocalPathStandard, LocalPathAbsolute, false /* bSilenceLogs */))
 			{
-				UE_LOG(LogPackageName, Error, TEXT("PackageName.UnregisterMountPoint: Invalid ContentPath, should not start with '/'! Example: '../../../ProjectName/Content/'"));
 				return;
 			}
 
-			if (RootPath[0] != TEXT('/'))
+			UE::TReadScopeLock ScopeLock(MountLock);
+
+			TArray<FString> RootPaths;
+			for (const FMountPointKeyByPtr& ExistingKey : MountPoints)
 			{
-				UE_LOG(LogPackageName, Error, TEXT("PackageName.UnregisterMountPoint: Invalid RootPath, should start with '/'! Example: '/Game/'"));
+				FMountPoint* ExistingMount = ExistingKey.GetMountPoint();
+				if (ExistingMount->IsMounted() && ExistingMount->GetContentPathRelative() == LocalPathStandard)
+				{
+					RootPaths.Add(ExistingMount->GetRootPath());
+				}
+			}
+
+			if (RootPaths.Num() == 0)
+			{
+				UE_LOGF(LogPackageName, Error, "PackageName.UnregisterMountPoint: Content path '%ls' is not mounted!", *LocalPathStandard);
 				return;
 			}
 
-			Get().RemoveMountPoint(RootPath, ContentPath);
+			if (RootPaths.Num() > 1)
+			{
+				UE_LOGF(LogPackageName, Error, "PackageName.UnregisterMountPoint: Content path '%ls' is mounted to multiple root paths, specify root path to unmount explicitly!", *LocalPathStandard);
+				for (const FString& MountRootPath: RootPaths)
+				{
+					UE_LOGF(LogPackageName, Error, "- %ls", *MountRootPath);
+				}
+				return;
+			}
+
+			LongPackageName = RootPaths[0];
 		}
+
+		Get().RemoveMountPoint(LongPackageName, LocalPathStandard);
 	}
+	else
+	{
+		Get().RemoveMountPoint(Args[0], Args[1]);
+	}
+}
 #endif
-};
 
 void FPackageName::InternalFilenameToLongPackageName(FStringView InFilename, FStringBuilderBase& OutPackageName)
 {
+	using namespace UE::PackageName;
+
 	const FLongPackagePathsSingleton& Paths = FLongPackagePathsSingleton::Get();
 	FString Filename(InFilename);
 	FPaths::NormalizeFilename(Filename);
@@ -739,8 +1203,8 @@ void FPackageName::InternalFilenameToLongPackageName(FStringView InFilename, FSt
 
 	if (bIsValidLongPackageName && Result.Len() != Filename.Len())
 	{
-		UE_LOG(LogPackageName, Warning, TEXT("TryConvertFilenameToLongPackageName was passed an ObjectPath (%.*s) rather than a PackageName or FilePath; it will be converted to the PackageName. "
-			"Accepting ObjectPaths is deprecated behavior and will be removed in a future release; TryConvertFilenameToLongPackageName will fail on ObjectPaths."), InFilename.Len(), InFilename.GetData());
+		UE_LOGF(LogPackageName, Warning, "TryConvertFilenameToLongPackageName was passed an ObjectPath (%.*ls) rather than a PackageName or FilePath; it will be converted to the PackageName. "
+			"Accepting ObjectPaths is deprecated behavior and will be removed in a future release; TryConvertFilenameToLongPackageName will fail on ObjectPaths.", InFilename.Len(), InFilename.GetData());
 	}
 
 	auto TryGetLocalPathResult = [&Paths, &OutPackageName](FStringView SearchName)
@@ -753,9 +1217,9 @@ void FPackageName::InternalFilenameToLongPackageName(FStringView InFilename, FSt
 		}
 		const FMountPoint* MountPoint = *MountPointPtr;
 		FStringView RelPath;
-		if (!FPathViews::TryMakeChildPathRelativeTo(SearchName, MountPoint->ContentPathRelative, RelPath))
+		if (!FPathViews::TryMakeChildPathRelativeTo(SearchName, MountPoint->GetContentPathRelative(), RelPath))
 		{
-			if (!FPathViews::TryMakeChildPathRelativeTo(SearchName, MountPoint->ContentPathAbsolute, RelPath))
+			if (!FPathViews::TryMakeChildPathRelativeTo(SearchName, MountPoint->GetContentPathAbsolute(), RelPath))
 			{
 				// DirectoryTree is less conservative than TryMakeChildPathRelativeTo; e.g. d:/Dir//Root will match
 				// d:/Dir/Root/Child in DirectoryTree but not in TryMakeChildPathRelativeTo. Treat this as PathNotMounted,
@@ -763,7 +1227,7 @@ void FPackageName::InternalFilenameToLongPackageName(FStringView InFilename, FSt
 				return false;
 			}
 		}
-		OutPackageName << MountPoint->RootPath;
+		OutPackageName << MountPoint->GetRootPath();
 		FPathViews::AppendPath(OutPackageName, RelPath);
 		return true;
 	};
@@ -887,6 +1351,8 @@ bool FPackageName::TryConvertFilenameToLongPackageName(FStringView InFilename, F
 
 FString FPackageName::FilenameToLongPackageName(const FString& InFilename)
 {
+	using namespace UE::PackageName;
+
 	FString FailureReason;
 	FString Result;
 	if (!TryConvertFilenameToLongPackageName(InFilename, Result, &FailureReason))
@@ -896,20 +1362,23 @@ FString FPackageName::FilenameToLongPackageName(const FString& InFilename)
 		{
 			const auto& Paths = FLongPackagePathsSingleton::Get();
 			UE::TReadScopeLock ScopeLock(Paths.MountLock);
-			for (const TUniquePtr<FMountPoint>& MountPoint : Paths.MountPoints)
+			for (const FMountPointKeyByPtr& MountPointKey : Paths.MountPoints)
 			{
-				ContentRootsArrayRelative.Add(MountPoint->ContentPathRelative);
-				ContentRootsArrayAbsolute.Add(MountPoint->ContentPathAbsolute);
+				FMountPoint* MountPoint = MountPointKey.GetMountPoint();
+				if (MountPoint->IsMounted())
+				{
+					ContentRootsArrayRelative.Add(MountPoint->GetContentPathRelative());
+					ContentRootsArrayAbsolute.Add(MountPoint->GetContentPathAbsolute());
+				}
 			}
 		}
 
-		UE_LOG(LogPackageName, Display, TEXT("FilenameToLongPackageName failed, we will issue a fatal log. Diagnostics:")
-			TEXT("\n\tInFilename=%s")
-			TEXT("\n\tConvertToRelativePath=%s")
-			TEXT("\n\tConvertRelativePathToFull=%s")
-			TEXT("\n\tRootDir=%s")
-			TEXT("\n\tBaseDir=%s")
-			TEXT("\n\tContentRoots listed below..."),
+		UE_LOGF(LogPackageName, Display, "FilenameToLongPackageName failed, we will issue a fatal log. Diagnostics:"
+			"\n\tInFilename=%ls" "\n\tConvertToRelativePath=%ls"
+			"\n\tConvertRelativePathToFull=%ls"
+			"\n\tRootDir=%ls"
+			"\n\tBaseDir=%ls"
+			"\n\tContentRoots listed below...",
 			*InFilename, *IFileManager::Get().ConvertToRelativePath(*InFilename),
 			*FPaths::ConvertRelativePathToFull(InFilename), FPlatformMisc::RootDir(), FPlatformProcess::BaseDir()
 			);
@@ -920,12 +1389,12 @@ FString FPackageName::FilenameToLongPackageName(const FString& InFilename)
 			{
 				const FString& RelativeRoot = ContentRootsArrayRelative[RootIdx];
 				const FString& AbsoluteRoot = ContentRootsArrayAbsolute[RootIdx];
-				UE_LOG(LogPackageName, Display, TEXT("\t\t%s"), *RelativeRoot);
-				UE_LOG(LogPackageName, Display, TEXT("\t\t\t%s"), *AbsoluteRoot)
+				UE_LOGF(LogPackageName, Display, "\t\t%ls", *RelativeRoot);
+				UE_LOGF(LogPackageName, Display, "\t\t\t%ls", *AbsoluteRoot)
 			}
 		}
 		
-		UE_LOG(LogPackageName, Fatal, TEXT("%s"), *FailureReason);
+		UE_LOGF(LogPackageName, Fatal, "%ls", *FailureReason);
 	}
 	return Result;
 }
@@ -937,6 +1406,8 @@ bool FPackageName::TryConvertLongPackageNameToFilename(const FString& InLongPack
 
 bool FPackageName::TryConvertLongPackageNameToFilename(FStringView InLongPackageName, FString& OutFilename, FStringView InExtension)
 {
+	using namespace UE::PackageName;
+
 	const auto& Paths = FLongPackagePathsSingleton::Get();
 	UE::TReadScopeLock ScopeLock(Paths.MountLock);
 	const FMountPoint* const* MountPointPtr = Paths.RootPathTree.FindClosestValue(InLongPackageName);
@@ -948,7 +1419,7 @@ bool FPackageName::TryConvertLongPackageNameToFilename(FStringView InLongPackage
 
 	const FMountPoint* MountPoint = *MountPointPtr;
 	FStringView RelPath;
-	if (!FPathViews::TryMakeChildPathRelativeTo(InLongPackageName, MountPoint->RootPath, RelPath))
+	if (!FPathViews::TryMakeChildPathRelativeTo(InLongPackageName, MountPoint->GetRootPath(), RelPath))
 	{
 		// DirectoryTree is less conservative than TryMakeChildPathRelativeTo; e.g. d:/Dir//Root will match
 		// d:/Dir/Root/Child in DirectoryTree but not in TryMakeChildPathRelativeTo. Treat this as PathNotMounted,
@@ -956,7 +1427,7 @@ bool FPackageName::TryConvertLongPackageNameToFilename(FStringView InLongPackage
 		return false;
 	}
 	TStringBuilder<256> Builder;
-	Builder << MountPoint->ContentPathRelative;
+	Builder << MountPoint->GetContentPathRelative();
 	FPathViews::AppendPath(Builder, RelPath);
 	Builder << InExtension;
 	OutFilename = Builder.ToView();
@@ -968,7 +1439,7 @@ FString FPackageName::LongPackageNameToFilename(const FString& InLongPackageName
 	FString Result;
 	if (!TryConvertLongPackageNameToFilename(InLongPackageName, Result, InExtension))
 	{
-		UE_LOG(LogPackageName, Fatal,TEXT("LongPackageNameToFilename failed to convert '%s'. Path does not map to any roots."), *InLongPackageName);
+		UE_LOGF(LogPackageName, Fatal,"LongPackageNameToFilename failed to convert '%ls'. Path does not map to any roots.", *InLongPackageName);
 	}
 	return Result;
 }
@@ -1244,6 +1715,8 @@ bool FPackageName::IsValidTextForLongPackageName(FStringView InLongPackageName, 
 
 bool FPackageName::IsValidLongPackageName(FStringView InLongPackageName, bool bIncludeReadOnlyRoots, FText* OutReason)
 {
+	using namespace UE::PackageName;
+
 	EErrorCode Reason;
 	if (!IsValidLongPackageName(InLongPackageName, bIncludeReadOnlyRoots, &Reason))
 	{
@@ -1255,11 +1728,12 @@ bool FPackageName::IsValidLongPackageName(FStringView InLongPackageName, bool bI
 
 				UE::TReadScopeLock ScopeLock(Paths.MountLock);
 				TStringBuilder<2048> ValidRootsString;
-				for (const TUniquePtr<FMountPoint>& MountPoint : Paths.MountPoints)
+				for (const FMountPointKeyByPtr& MountPointKey : Paths.MountPoints)
 				{
-					if (bIncludeReadOnlyRoots || !MountPoint->bReadOnly)
+					FMountPoint* MountPoint = MountPointKey.GetMountPoint();
+					if (MountPoint->IsMounted() && (bIncludeReadOnlyRoots || !MountPoint->IsReadOnly()))
 					{
-						ValidRootsString << MountPoint->RootPath << TEXT(", ");
+						ValidRootsString << MountPoint->GetRootPath() << TEXT(", ");
 					}
 				}
 				if (bIncludeReadOnlyRoots)
@@ -1283,6 +1757,8 @@ bool FPackageName::IsValidLongPackageName(FStringView InLongPackageName, bool bI
 
 bool FPackageName::IsValidLongPackageName(FStringView InLongPackageName, bool bIncludeReadOnlyRoots /*= false*/, EErrorCode* OutReason /*= nullptr */)
 {
+	using namespace UE::PackageName;
+
 	if (!IsValidTextForLongPackageName(InLongPackageName, OutReason))
 	{
 		return false;
@@ -1295,12 +1771,12 @@ bool FPackageName::IsValidLongPackageName(FStringView InLongPackageName, bool bI
 	const FMountPoint* const* MountPointPtr = Paths.RootPathTree.FindClosestValue(InLongPackageName);
 	if (MountPointPtr)
 	{
-		if (bIncludeReadOnlyRoots || !(*MountPointPtr)->bReadOnly)
+		if (bIncludeReadOnlyRoots || !(*MountPointPtr)->IsReadOnly())
 		{
 			// DirectoryTree is less conservative than IsParentPathOf; e.g. d:/Dir//Root will match
 			// d:/Dir/Root/Child in DirectoryTree but not in IsParentPathOf. Treat this as PathNotMounted,
 			// since no mountdir will match it according to IsParentPathOf.
-			if (FPathViews::IsParentPathOf((*MountPointPtr)->RootPath, InLongPackageName))
+			if (FPathViews::IsParentPathOf((*MountPointPtr)->GetRootPath(), InLongPackageName))
 			{
 				if (OutReason) *OutReason = EErrorCode::PackageNameUnknown;
 				return true;
@@ -1397,14 +1873,24 @@ bool FPackageName::IsValidPath(FStringView InPath)
 		IsMemoryPackage(InPath);
 }
 
-void FPackageName::RegisterMountPoint(const FString& RootPath, const FString& ContentPath)
+TRefCountPtr<UE::PackageName::IMountPoint> FPackageName::RegisterMountPoint(const FString& RootPath, const FString& ContentPath)
 {
-	FLongPackagePathsSingleton::Get().InsertMountPoint(RootPath, ContentPath);
+	return FLongPackagePathsSingleton::Get().InsertMountPoint(RootPath, ContentPath);
+}
+
+void FPackageName::RegisterMountPoint(const TRefCountPtr<UE::PackageName::IMountPoint>& MountPoint)
+{
+	FLongPackagePathsSingleton::Get().InsertMountPoint(MountPoint);
 }
 
 void FPackageName::UnRegisterMountPoint(const FString& RootPath, const FString& ContentPath)
 {
 	FLongPackagePathsSingleton::Get().RemoveMountPoint(RootPath, ContentPath);
+}
+
+void FPackageName::UnRegisterMountPoint(const TRefCountPtr<UE::PackageName::IMountPoint>& MountPoint)
+{
+	FLongPackagePathsSingleton::Get().RemoveMountPoint(MountPoint);
 }
 
 bool FPackageName::MountPointExists(FStringView RootPath)
@@ -1422,8 +1908,40 @@ bool FPackageName::MountPointExists(const TCHAR* RootPath)
 	return FLongPackagePathsSingleton::Get().MountPointExists(FStringView(RootPath));
 }
 
+TRefCountPtr<UE::PackageName::IMountPoint>
+FPackageName::FindMountPointByRootPackageName(FStringView RootLongPackageName)
+{
+	return FLongPackagePathsSingleton::Get().FindMountPointByRootPackageName(RootLongPackageName);
+}
+
+TRefCountPtr<UE::PackageName::IMountPoint>
+FPackageName::FindMountPointByRootLocalPath(FStringView RootLocalPath)
+{
+	return FLongPackagePathsSingleton::Get().FindMountPointByRootLocalPath(RootLocalPath);
+}
+
+TRefCountPtr<UE::PackageName::IMountPoint>
+FPackageName::FindMountPoint(FStringView RootLongPackageName, FStringView RootLocalPath)
+{
+	return FLongPackagePathsSingleton::Get().FindMountPoint(RootLongPackageName, RootLocalPath);
+}
+
+TRefCountPtr<UE::PackageName::IMountPoint>
+FPackageName::FindOrAddMountPoint(FStringView RootLongPackageName, FStringView RootLocalPath)
+{
+	return FLongPackagePathsSingleton::Get().FindOrAddMountPoint(RootLongPackageName, RootLocalPath);
+}
+
+TRefCountPtr<UE::PackageName::IMountPoint>
+FPackageName::FindMountPointByChildLongPackageName(FStringView ChildLongPackageName)
+{
+	return FLongPackagePathsSingleton::Get().FindMountPointByChildLongPackageName(ChildLongPackageName);
+}
+
 FName FPackageName::GetPackageMountPoint(FStringView InPackagePath, bool InWithoutSlashes)
 {
+	using namespace UE::PackageName;
+
 	FLongPackagePathsSingleton& Paths = FLongPackagePathsSingleton::Get();
 	
 	UE::TReadScopeLock ScopeLock(Paths.MountLock);
@@ -1442,7 +1960,7 @@ FName FPackageName::GetPackageMountPoint(FStringView InPackagePath, bool InWitho
 		// DirectoryTree is less conservative than IsParentPathOf; e.g. d:/Dir//Root will match
 		// d:/Dir/Root/Child in DirectoryTree but not in IsParentPathOf. Treat this as PathNotMounted,
 		// since no mountdir will match it according to IsParentPathOf.
-		return TryRootPath((*MountPointPtr)->RootPath);
+		return TryRootPath((*MountPointPtr)->GetRootPath());
 	}
 	else
 	{
@@ -1469,6 +1987,8 @@ FName FPackageName::GetPackageMountPoint(const TCHAR* InPackagePath, bool InWith
 
 FString FPackageName::GetContentPathForPackageRoot(FStringView InMountPoint)
 {
+	using namespace UE::PackageName;
+
 	FLongPackagePathsSingleton& Paths = FLongPackagePathsSingleton::Get();
 
 	UE::TReadScopeLock ScopeLock(Paths.MountLock);
@@ -1478,7 +1998,7 @@ FString FPackageName::GetContentPathForPackageRoot(FStringView InMountPoint)
 		return FString();
 	}
 	const FMountPoint* MountPoint = *MountPointPtr;
-	return MountPoint->ContentPathAbsolute;
+	return MountPoint->GetContentPathAbsolute();
 }
 
 bool FPackageName::TryConvertToMountedPathComponents(FStringView InFilePathOrPackageName,
@@ -1616,6 +2136,8 @@ bool FPackageName::TryConvertToMountedPathComponents(FStringView InFilePathOrPac
 
 bool FPackageName::TryGetMountPointForPath(FStringView InFilePathOrPackageName, FStringBuilderBase& OutMountPointPackageName, FStringBuilderBase& OutMountPointFilePath, FStringBuilderBase& OutRelPath, EFlexNameType* OutFlexNameType, EErrorCode* OutFailureReason)
 {
+	using namespace UE::PackageName;
+
 	OutMountPointPackageName.Reset();
 	OutMountPointFilePath.Reset();
 	OutRelPath.Reset();
@@ -1642,7 +2164,7 @@ bool FPackageName::TryGetMountPointForPath(FStringView InFilePathOrPackageName, 
 	if (MountPointPtr)
 	{
 		const FMountPoint* MountPoint = *MountPointPtr;
-		if (!FPathViews::TryMakeChildPathRelativeTo(InFilePathOrPackageName, MountPoint->RootPath, RelPath))
+		if (!FPathViews::TryMakeChildPathRelativeTo(InFilePathOrPackageName, MountPoint->GetRootPath(), RelPath))
 		{
 			// DirectoryTree is less conservative than TryMakeChildPathRelativeTo; e.g. d:/Dir//Root will match
 			// d:/Dir/Root/Child in DirectoryTree but not in TryMakeChildPathRelativeTo. Treat this as PathNotMounted,
@@ -1657,8 +2179,8 @@ bool FPackageName::TryGetMountPointForPath(FStringView InFilePathOrPackageName, 
 			}
 			return false;
 		}
-		OutMountPointPackageName << MountPoint->RootPath;
-		OutMountPointFilePath << MountPoint->ContentPathRelative;
+		OutMountPointPackageName << MountPoint->GetRootPath();
+		OutMountPointFilePath << MountPoint->GetContentPathRelative();
 		OutRelPath << RelPath;
 		if (OutFlexNameType)
 		{
@@ -1682,9 +2204,9 @@ bool FPackageName::TryGetMountPointForPath(FStringView InFilePathOrPackageName, 
 	if (MountPointPtr)
 	{
 		const FMountPoint* MountPoint = *MountPointPtr;
-		if (!FPathViews::TryMakeChildPathRelativeTo(PossibleAbsFilePath, MountPoint->ContentPathAbsolute, RelPath))
+		if (!FPathViews::TryMakeChildPathRelativeTo(PossibleAbsFilePath, MountPoint->GetContentPathAbsolute(), RelPath))
 		{
-			if (!FPathViews::TryMakeChildPathRelativeTo(PossibleAbsFilePath, MountPoint->ContentPathRelative, RelPath))
+			if (!FPathViews::TryMakeChildPathRelativeTo(PossibleAbsFilePath, MountPoint->GetContentPathRelative(), RelPath))
 			{
 				// DirectoryTree is less conservative than TryMakeChildPathRelativeTo; e.g. d:/Dir//Root will match
 				// d:/Dir/Root/Child in DirectoryTree but not in TryMakeChildPathRelativeTo. Treat this as PathNotMounted,
@@ -1700,8 +2222,8 @@ bool FPackageName::TryGetMountPointForPath(FStringView InFilePathOrPackageName, 
 				return false;
 			}
 		}
-		OutMountPointPackageName << MountPoint->RootPath;
-		OutMountPointFilePath << MountPoint->ContentPathRelative;
+		OutMountPointPackageName << MountPoint->GetRootPath();
+		OutMountPointFilePath << MountPoint->GetContentPathRelative();
 		OutRelPath << RelPath;
 		if (OutFlexNameType)
 		{
@@ -1852,21 +2374,6 @@ FName* FPackageName::FindScriptPackageName(FName InShortName)
 	return ScriptPackageNames.Find(InShortName);
 }
 
-bool FPackageName::FindPackageFileWithoutExtension(const FString& InPackageFilename, FString& OutFilename, bool InAllowTextFormats)
-{
-	bool bExists = FindPackageFileWithoutExtension(InPackageFilename, OutFilename);
-	if (!InAllowTextFormats)
-	{
-		FPackagePath PackagePath = FPackagePath::FromLocalPath(OutFilename);
-		FOpenPackageResult Result = IPackageResourceManager::Get().OpenReadPackage(PackagePath);
-		if (!Result.Archive.IsValid() || Result.Format == EPackageFormat::Text)
-		{
-			return false;
-		}
-	}
-	return bExists;
-}
-
 bool FPackageName::FindPackageFileWithoutExtension(const FString& InPackageFilename, FString& OutFilename)
 {
 	FPackagePath PackagePath = FPackagePath::FromLocalPath(InPackageFilename);
@@ -1906,7 +2413,7 @@ bool FPackageName::DoesPackageExist(const FString& LongPackageName, FString* Out
 	if (!TryConvertToMountedPackagePath(LongPackageName, PackagePath, FailureReason))
 	{
 		FString Message = FString::Printf(TEXT("DoesPackageExist called on PackageName that will always return false. Reason: %s"), *FormatErrorAsString(LongPackageName, FailureReason));
-		UE_LOG(LogPackageName, Warning, TEXT("%s"), *Message);
+		UE_LOGF(LogPackageName, Warning, "%ls", *Message);
 		return false;
 	}
 	if (!DoesPackageExist(PackagePath, false /* bMatchCaseOnDisk */, &PackagePath))
@@ -1951,7 +2458,7 @@ FPackageName::EPackageLocationFilter FPackageName::DoesPackageExistEx(const FPac
 		FName CorrectCasePackageName;
 		FAssetPackageData AssetPackageData;
 		FName PackageName = PackagePath.GetPackageFName();
-		UE::AssetRegistry::EExists ExistsStatus = AssetRegistry->TryGetAssetPackageData(PackageName, AssetPackageData, CorrectCasePackageName);
+		UE::AssetRegistry::EExists ExistsStatus = AssetRegistry->TryGetAssetPackageData(PackageName, AssetPackageData, CorrectCasePackageName, true /*bFailIfLockHeld*/);
 		if (ExistsStatus == UE::AssetRegistry::EExists::Exists)
 		{
 			EPackageLocationFilter PackageLocation = AssetPackageData.GetPackageLocation();
@@ -2024,7 +2531,7 @@ FPackageName::EPackageLocationFilter FPackageName::InternalDoesPackageExistEx(co
 	if (!TryConvertToMountedPackagePath(LongPackageName, PackagePath, FailureReason))
 	{
 		FString Message = FString::Printf(TEXT("DoesPackageExist called on PackageName that will always return false. Reason: %s"), *FormatErrorAsString(LongPackageName, FailureReason));
-		UE_LOG(LogPackageName, Warning, TEXT("%s"), *Message);
+		UE_LOGF(LogPackageName, Warning, "%ls", *Message);
 		return EPackageLocationFilter::None;
 	}
 
@@ -2050,7 +2557,7 @@ FPackageName::EPackageLocationFilter FPackageName::InternalDoesPackageExistEx(co
 	FText Reason;
 	if (!FPackageName::IsValidTextForLongPackageName(PackageName, &Reason))
 	{
-		UE_LOG(LogPackageName, Error, TEXT("DoesPackageExist: DoesPackageExist FAILED: '%s' is not a long packagename name. Reason: %s"), *PackageName, *Reason.ToString());
+		UE_LOGF(LogPackageName, Error, "DoesPackageExist: DoesPackageExist FAILED: '%ls' is not a long packagename name. Reason: %ls", *PackageName, *Reason.ToString());
 		return EPackageLocationFilter::None;
 	}
 
@@ -2170,7 +2677,7 @@ bool FPackageName::SearchForPackageOnDisk(const FString& PackageName, FString* O
 		EPackageExtension RequiredExtension = FPackagePath::ParseExtension(PackageName, &ExtensionStart);
 		if (RequiredExtension == EPackageExtension::Custom || ExtensionToSegment(RequiredExtension) != EPackageSegment::Header)
 		{
-			UE_LOG(LogPackageName, Warning, TEXT("SearchForPackageOnDisk: Invalid extension in packagename %s. Searching for any header extension instead."), *PackageName);
+			UE_LOGF(LogPackageName, Warning, "SearchForPackageOnDisk: Invalid extension in packagename %ls. Searching for any header extension instead.", *PackageName);
 			RequiredExtension = EPackageExtension::Unspecified;
 		}
 		TStringBuilder<128> PackageWildCard;
@@ -2202,7 +2709,7 @@ bool FPackageName::SearchForPackageOnDisk(const FString& PackageName, FString* O
 				{
 					if (!FirstResult.IsEmpty())
 					{
-						UE_LOG(LogPackageName, Warning, TEXT("SearchForPackageOnDisk: Found ambiguous long package name for '%s'. Returning '%s', but could also be '%s'."), *PackageName,
+						UE_LOGF(LogPackageName, Warning, "SearchForPackageOnDisk: Found ambiguous long package name for '%ls'. Returning '%ls', but could also be '%ls'.", *PackageName,
 							*FirstResult.GetDebugNameWithExtension(), *FoundPackagePath.GetDebugNameWithExtension());
 					}
 					else
@@ -2229,11 +2736,11 @@ bool FPackageName::SearchForPackageOnDisk(const FString& PackageName, FString* O
 
 	if ( bResult )
 	{
-		UE_LOG(LogPackageName, Log, TEXT("SearchForPackageOnDisk took %7.3fs to resolve %s."), ThisTime, *PackageName);
+		UE_LOGF(LogPackageName, Log, "SearchForPackageOnDisk took %7.3fs to resolve %ls.", ThisTime, *PackageName);
 	}
 	else
 	{
-		UE_LOG(LogPackageName, Log, TEXT("SearchForPackageOnDisk took %7.3fs, but failed to resolve %s."), ThisTime, *PackageName);
+		UE_LOGF(LogPackageName, Log, "SearchForPackageOnDisk took %7.3fs, but failed to resolve %ls.", ThisTime, *PackageName);
 	}
 
 	return bResult;
@@ -2271,12 +2778,12 @@ FString FPackageName::GetNormalizedObjectPath(const FString& ObjectPath)
 	{
 		FString LongPath;
 
-		UE_LOG(LogPackageName, Warning, TEXT("Asset path \"%s\" is in short form, which is unsupported and -- even if valid -- resolving it will be really slow."), *ObjectPath);
-		UE_LOG(LogPackageName, Warning, TEXT("Please consider resaving package in order to speed-up loading."));
+		UE_LOGF(LogPackageName, Warning, "Asset path \"%ls\" is in short form, which is unsupported and -- even if valid -- resolving it will be really slow.", *ObjectPath);
+		UE_LOGF(LogPackageName, Warning, "Please consider resaving package in order to speed-up loading.");
 		
 		if (!FPackageName::TryConvertShortPackagePathToLongInObjectPath(ObjectPath, LongPath))
 		{
-			UE_LOG(LogPackageName, Warning, TEXT("Asset path \"%s\" could not be resolved."), *ObjectPath);
+			UE_LOGF(LogPackageName, Warning, "Asset path \"%ls\" could not be resolved.", *ObjectPath);
 		}
 
 		return LongPath;
@@ -2309,7 +2816,7 @@ FString FPackageName::GetDelegateResolvedPackagePath(const FString& InSourcePack
 			FString ResolvedPath;
 			if (Delegate.Execute(PathName, ResolvedPath))
 			{
-				UE_LOG(LogPackageName, Display, TEXT("Package '%s' was resolved to '%s'"), *PathName, *ResolvedPath);
+				UE_LOGF(LogPackageName, Display, "Package '%ls' was resolved to '%ls'", *PathName, *ResolvedPath);
 				PathName = ResolvedPath;
 				WasResolved = true;
 			}
@@ -2475,7 +2982,7 @@ UE::Core::FVersePath FPackageName::GetVersePath(const FTopLevelAssetPath& AssetP
 		AlreadyLogged.Add(VerseModule, &bAlreadyInSet);
 		if (!bAlreadyInSet)
 		{
-			UE_LOG(LogCore, Display, TEXT("Unable to make a VersePath for object '%s' with path '%s'"), *AssetPath.ToString(), *VerseModule);
+			UE_LOGF(LogCore, Display, "Unable to make a VersePath for object '%ls' with path '%ls'", *AssetPath.ToString(), *VerseModule);
 		}
 	}
 #endif
@@ -2729,33 +3236,53 @@ void FPackageName::IteratePackagesInDirectory(const FString& RootDir, const FPac
 
 void FPackageName::QueryRootContentPaths(TArray<FString>& OutRootContentPaths, bool bIncludeReadOnlyRoots, bool bWithoutLeadingSlashes, bool bWithoutTrailingSlashes)
 {
+	using namespace UE::PackageName;
+
 	const FLongPackagePathsSingleton& Paths = FLongPackagePathsSingleton::Get();
 
 	{
-		UE::TReadScopeLock ScopeLock(Paths.MountLock);
-		OutRootContentPaths.Reserve(Paths.MountPoints.Num() + (bIncludeReadOnlyRoots ? 1 : 0));
-		// Maintain the legacy order: non-removable non-readonly, then removable, then non-removable readonly
-		for (const TUniquePtr<FMountPoint>& MountPoint : Paths.MountPoints)
+		TArray<TRefCountPtr<FMountPoint>> ReportMountPoints;
 		{
-			if (!MountPoint->bRemovable && !MountPoint->bReadOnly && !MountPoint->bAlias)
+			UE::TReadScopeLock ScopeLock(Paths.MountLock);
+			ReportMountPoints.Reserve(Paths.MountPoints.Num());
+			for (const FMountPointKeyByPtr& MountPointKey : Paths.MountPoints)
 			{
-				OutRootContentPaths.Add(MountPoint->RootPath);
+				FMountPoint* MountPoint = MountPointKey.GetMountPoint();
+				if (MountPoint->IsMounted())
+				{
+					ReportMountPoints.Emplace(MountPoint);
+				}
 			}
 		}
-		for (const TUniquePtr<FMountPoint>& MountPoint : Paths.MountPoints)
-		{
-			if (MountPoint->bRemovable)
+		// Sort ReportMountPoints from highest priority to lowest priority. 
+		Algo::Sort(ReportMountPoints, [](const TRefCountPtr<FMountPoint>& A, const TRefCountPtr<FMountPoint>& B)
 			{
-				OutRootContentPaths.Add(MountPoint->RootPath);
+				return A->GetMountOrder() > B->GetMountOrder();
+			});
+
+		OutRootContentPaths.Reserve(ReportMountPoints.Num() + (bIncludeReadOnlyRoots ? 1 : 0));
+		// Maintain the legacy order: non-removable non-readonly, then removable, then non-removable readonly
+		for (TRefCountPtr<FMountPoint>& MountPoint : ReportMountPoints)
+		{
+			if (!MountPoint->IsRemovable() && !MountPoint->IsReadOnly() && !MountPoint->IsAlias())
+			{
+				OutRootContentPaths.Add(MountPoint->GetRootPath());
+			}
+		}
+		for (TRefCountPtr<FMountPoint>& MountPoint : ReportMountPoints)
+		{
+			if (MountPoint->IsRemovable())
+			{
+				OutRootContentPaths.Add(MountPoint->GetRootPath());
 			}
 		}
 		if (bIncludeReadOnlyRoots)
 		{
-			for (const TUniquePtr<FMountPoint>& MountPoint : Paths.MountPoints)
+			for (TRefCountPtr<FMountPoint>& MountPoint : ReportMountPoints)
 			{
-				if (!MountPoint->bRemovable && MountPoint->bReadOnly && !MountPoint->bAlias)
+				if (!MountPoint->IsRemovable() && MountPoint->IsReadOnly() && !MountPoint->IsAlias())
 				{
-					OutRootContentPaths.Add(MountPoint->RootPath);
+					OutRootContentPaths.Add(MountPoint->GetRootPath());
 				}
 			}
 			const FString& ExtraRoot = Paths.MemoryRootPath;
@@ -2782,18 +3309,36 @@ void FPackageName::QueryRootContentPaths(TArray<FString>& OutRootContentPaths, b
 
 TArray<FString> FPackageName::QueryMountPointLocalAbsPaths()
 {
+	using namespace UE::PackageName;
+
 	const FLongPackagePathsSingleton& Paths = FLongPackagePathsSingleton::Get();
 	TArray<FString> OutAbsPaths;
 
+	TArray<TRefCountPtr<FMountPoint>> ReportMountPoints;
 	{
 		UE::TReadScopeLock ScopeLock(Paths.MountLock);
-		OutAbsPaths.Reserve(Paths.MountPoints.Num() + 1);
-		for (const TUniquePtr<FMountPoint>& MountPoint : Paths.MountPoints)
+		ReportMountPoints.Reserve(Paths.MountPoints.Num());
+		for (const FMountPointKeyByPtr& MountPointKey : Paths.MountPoints)
 		{
-			if (!MountPoint->bAlias && !MountPoint->ContentPathAbsolute.IsEmpty())
+			FMountPoint* MountPoint = MountPointKey.GetMountPoint();
+			if (MountPoint->IsMounted())
 			{
-				OutAbsPaths.Add(MountPoint->ContentPathAbsolute);
+				ReportMountPoints.Emplace(MountPoint);
 			}
+		}
+	}
+	// Sort ReportMountPoints from highest priority to lowest priority.
+	Algo::Sort(ReportMountPoints, [](const TRefCountPtr<FMountPoint>& A, const TRefCountPtr<FMountPoint>& B)
+		{
+			return A->GetMountOrder() > B->GetMountOrder();
+		});
+
+	OutAbsPaths.Reserve(ReportMountPoints.Num());
+	for (TRefCountPtr<FMountPoint>& MountPoint : ReportMountPoints)
+	{
+		if (!MountPoint->IsAlias() && !MountPoint->GetContentPathAbsolute().IsEmpty())
+		{
+			OutAbsPaths.Add(MountPoint->GetContentPathAbsolute());
 		}
 	}
 	return OutAbsPaths;
@@ -3027,7 +3572,14 @@ FStringView FPackageName::SplitPackageNameRoot(FStringView InPackageName, FStrin
 		{
 			*OutRelativePath = FStringView();
 		}
-		return InPackageName;
+		FStringView PackageRoot = InPackageName;
+		// Convert to the requested output format
+		if (!EnumHasAnyFlags(Flags, EPathFormatFlags::MountPointLeadingSlash))
+		{
+			PackageRoot.RightChopInline(1);
+		}
+
+		return PackageRoot;
 	}
 	check(SecondSlashIndex != INDEX_NONE);
 	// Change back to an index relative to the beginnning of InPackageName rather than relative to InPackageName[1].
@@ -3397,7 +3949,7 @@ FText FPackageName::FormatErrorAsText(FStringView InPath, EErrorCode ErrorCode)
 	case EErrorCode::LongPackageNames_PathWithDoubleSlash:
 		return FText::Format(NSLOCTEXT("Core", "LongPackageNames_PathWithDoubleSlash", "Input '{InPath}' contains '//', which is invalid for LongPackageNames."), Args);
 	default:
-		UE_LOG(LogPackageName, Warning, TEXT("FPackageName::FormatErrorAsText: Invalid ErrorCode %d"), static_cast<int32>(ErrorCode));
+		UE_LOGF(LogPackageName, Warning, "FPackageName::FormatErrorAsText: Invalid ErrorCode %d", static_cast<int32>(ErrorCode));
 		return FText::Format(NSLOCTEXT("Core", "PackageNameUndocumentedError", "Input '{InPath} caused undocumented internal error."), Args);
 	}
 }
@@ -3407,18 +3959,18 @@ void ConsoleCommandImplConvertFilenameToLongPackageName(const TArray<FString>& A
 {
 	if (Args.IsEmpty())
 	{
-		UE_LOG(LogPackageName, Display, TEXT("Invalid arguments. Usage: PackageName.ConvertFilenameToLongPackageName <Filename>."));
+		UE_LOGF(LogPackageName, Display, "Invalid arguments. Usage: PackageName.ConvertFilenameToLongPackageName <Filename>.");
 		return;
 	}
 
 	FString LongPackageName;
 	if (!FPackageName::TryConvertFilenameToLongPackageName(Args[0], LongPackageName))
 	{
-		UE_LOG(LogPackageName, Display, TEXT(""));
+		UE_LOGF(LogPackageName, Display, "");
 		return;
 	}
 
-	UE_LOG(LogPackageName, Display, TEXT("%s"), *LongPackageName);
+	UE_LOGF(LogPackageName, Display, "%ls", *LongPackageName);
 }
 
 static FAutoConsoleCommand ConsoleCommandConvertFilenameToLongPackageName(
@@ -3431,18 +3983,18 @@ void ConsoleCommandImplConvertLongPackageNameToFilename(const TArray<FString>& A
 {
 	if (Args.IsEmpty())
 	{
-		UE_LOG(LogPackageName, Display, TEXT("Invalid arguments. Usage: PackageName.ConvertFilenameToLongPackageName <Filename>."));
+		UE_LOGF(LogPackageName, Display, "Invalid arguments. Usage: PackageName.ConvertFilenameToLongPackageName <Filename>.");
 		return;
 	}
 
 	FString Filename;
 	if (!FPackageName::TryConvertLongPackageNameToFilename(Args[0], Filename))
 	{
-		UE_LOG(LogPackageName, Display, TEXT(""));
+		UE_LOGF(LogPackageName, Display, "");
 		return;
 	}
 
-	UE_LOG(LogPackageName, Display, TEXT("%s"), *Filename);
+	UE_LOGF(LogPackageName, Display, "%ls", *Filename);
 }
 
 static FAutoConsoleCommand ConsoleCommandConvertLongPackageNameToFilename(
@@ -3826,12 +4378,12 @@ bool FPackageNameTestsExtended::RunTest(const FString& Parameters)
 {
 	// Mounting and Unmounting Paths
 	{
-		FString TestMountLongPackageName(TEXT("/PackageNameTestDNE"));
-		FString TestMountLocalPathRoot(TEXT("../../../Engine/Intermediate/PackageNameTestDNE"));
-		FString TestMountLocalPath(TEXT("../../../Engine/Intermediate/PackageNameTestDNE/Content"));
-		FString TestLongPackageName(TEXT("/PackageNameTestDNE/Package1"));
-		FString TestLocalPath(TEXT("../../../Engine/Intermediate/PackageNameTestDNE/Content/Package1.uasset"));
-		FString TestExtension(TEXT(".uasset"));
+		FString TestMountLongPackageName("/PackageNameTestDNE");
+		FString TestMountLocalPathRoot("../../../Engine/Intermediate/PackageNameTestDNE");
+		FString TestMountLocalPath("../../../Engine/Intermediate/PackageNameTestDNE/Content");
+		FString TestLongPackageName("/PackageNameTestDNE/Package1");
+		FString TestLocalPath("../../../Engine/Intermediate/PackageNameTestDNE/Content/Package1.uasset");
+		FString TestExtension(".uasset");
 		FString ActualLocalPath;
 		ON_SCOPE_EXIT
 		{
@@ -3840,7 +4392,7 @@ bool FPackageNameTestsExtended::RunTest(const FString& Parameters)
 
 		if (FPackageName::TryConvertLongPackageNameToFilename(TestLongPackageName, ActualLocalPath, TestExtension))
 		{
-			AddError(FString(TEXT("Mounting test: TestPath is unexpectedly before Register.")));
+			AddError(FString("Mounting test: TestPath is unexpectedly before Register."));
 		}
 
 		// Register,UnRegister,Register,Unregister works
@@ -3848,36 +4400,36 @@ bool FPackageNameTestsExtended::RunTest(const FString& Parameters)
 		FPackageName::RegisterMountPoint(TestMountLongPackageName, TestMountLocalPath);
 		if (!FPackageName::TryConvertLongPackageNameToFilename(TestLongPackageName, ActualLocalPath, TestExtension))
 		{
-			AddError(FString(TEXT("Mounting test: TestPath not mounted after Register.")));
+			AddError(FString("Mounting test: TestPath not mounted after Register."));
 		}
 		else if (!FPaths::IsSamePath(TestLocalPath, ActualLocalPath))
 		{
-			AddError(FString(TEXT("Mounting test: TestPath mounted to wrong location after Register.")));
+			AddError(FString("Mounting test: TestPath mounted to wrong location after Register."));
 		}
 
 		// Unregister
 		FPackageName::UnRegisterMountPoint(TestMountLongPackageName, TestMountLocalPath);
 		if (FPackageName::TryConvertLongPackageNameToFilename(TestLongPackageName, ActualLocalPath, TestExtension))
 		{
-			AddError(FString(TEXT("Mounting test: TestPath is unexpectedly mounted after Register, Unregister.")));
+			AddError(FString("Mounting test: TestPath is unexpectedly mounted after Register, Unregister."));
 		}
 
 		// Register
 		FPackageName::RegisterMountPoint(TestMountLongPackageName, TestMountLocalPath);
 		if (!FPackageName::TryConvertLongPackageNameToFilename(TestLongPackageName, ActualLocalPath, TestExtension))
 		{
-			AddError(FString(TEXT("Mounting test: TestPath not mounted after Register, Unregister, Register.")));
+			AddError(FString("Mounting test: TestPath not mounted after Register, Unregister, Register."));
 		}
 		else if (!FPaths::IsSamePath(TestLocalPath, ActualLocalPath))
 		{
-			AddError(FString(TEXT("Mounting test: TestPath mounted to wrong location after Register, Unregister, Register.")));
+			AddError(FString("Mounting test: TestPath mounted to wrong location after Register, Unregister, Register."));
 		}
 
 		// Unregister
 		FPackageName::UnRegisterMountPoint(TestMountLongPackageName, TestMountLocalPath);
 		if (FPackageName::TryConvertLongPackageNameToFilename(TestLongPackageName, ActualLocalPath, TestExtension))
 		{
-			AddError(FString(TEXT("Mounting test: TestPath is unexpectedly mounted after Register, Unregister, Register, Unregister.")));
+			AddError(FString("Mounting test: TestPath is unexpectedly mounted after Register, Unregister, Register, Unregister."));
 		}
 
 		// Register,Register a duplicate, Unregister should remove all duplicates
@@ -3886,27 +4438,27 @@ bool FPackageNameTestsExtended::RunTest(const FString& Parameters)
 		FPackageName::RegisterMountPoint(TestMountLongPackageName, TestMountLocalPath);
 		if (!FPackageName::TryConvertLongPackageNameToFilename(TestLongPackageName, ActualLocalPath, TestExtension))
 		{
-			AddError(FString(TEXT("Mounting test: TestPath not mounted after Register.")));
+			AddError(FString("Mounting test: TestPath not mounted after Register."));
 		}
 		else if (!FPaths::IsSamePath(TestLocalPath, ActualLocalPath))
 		{
-			AddError(FString(TEXT("Mounting test: TestPath mounted to wrong location after Register.")));
+			AddError(FString("Mounting test: TestPath mounted to wrong location after Register."));
 		}
 		// Register a duplicate
 		FPackageName::RegisterMountPoint(TestMountLongPackageName, TestMountLocalPath);
 		if (!FPackageName::TryConvertLongPackageNameToFilename(TestLongPackageName, ActualLocalPath, TestExtension))
 		{
-			AddError(FString(TEXT("Mounting test: TestPath not mounted after Register, RegisterDuplicate.")));
+			AddError(FString("Mounting test: TestPath not mounted after Register, RegisterDuplicate."));
 		}
 		else if (!FPaths::IsSamePath(TestLocalPath, ActualLocalPath))
 		{
-			AddError(FString(TEXT("Mounting test: TestPath mounted to wrong location after Register, RegisterDuplicate.")));
+			AddError(FString("Mounting test: TestPath mounted to wrong location after Register, RegisterDuplicate."));
 		}
 		// Unregister
 		FPackageName::UnRegisterMountPoint(TestMountLongPackageName, TestMountLocalPath);
 		if (FPackageName::TryConvertLongPackageNameToFilename(TestLongPackageName, ActualLocalPath, TestExtension))
 		{
-			AddError(FString(TEXT("Mounting test: TestPath is unexpectedly mounted after Register, RegisterDuplicate, Unregister.")));
+			AddError(FString("Mounting test: TestPath is unexpectedly mounted after Register, RegisterDuplicate, Unregister."));
 		}
 	}
 	return true;

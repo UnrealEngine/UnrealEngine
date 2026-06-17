@@ -271,10 +271,19 @@ public:
 	/**
 	 * Get a list of other paths that the data source may be using to represent a specific path
 	 *
-	 * @param The internal path (or object path) of an asset to get aliases for
+	 * @param InInternalPath The internal path (or object path) of an asset to get aliases for
 	 * @return All alternative paths that represent the input path (not including the input path itself)
 	 */
 	UE_API virtual TArray<FContentBrowserItemPath> GetAliasesForPath(const FSoftObjectPath& InInternalPath) const;
+	
+	/**
+	 * Get the source asset path of an alias.
+	 * 
+	 * @param InItemData The content browser item of an alias
+	 * @param OutObjectPath The soft object path to fill with the result
+	 * @return True if @code InItemData @endcode is an alias and a path was found, false otherwise
+	 */
+	UE_API virtual bool GetItemAliasedPath(const FContentBrowserItemData& InItemData, FSoftObjectPath& OutObjectPath) const;
 
 	UE_DEPRECATED(5.1, "FNames containing full asset paths are deprecated. Use FSoftObjectPath instead.")
 	UE_API TArray<FContentBrowserItemPath> GetAliasesForPath(FName InInternalPath) const;

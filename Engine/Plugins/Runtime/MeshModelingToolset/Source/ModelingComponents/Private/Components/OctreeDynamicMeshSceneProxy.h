@@ -222,7 +222,7 @@ public:
 
 		}
 
-		//UE_LOG(LogTemp, Warning, TEXT("Have %d renderbuffers"), RenderBufferSets.Num());
+		//UE_LOGF(LogTemp, Warning, "Have %d renderbuffers", RenderBufferSets.Num());
 	}
 
 

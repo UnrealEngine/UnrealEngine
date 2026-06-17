@@ -23,7 +23,7 @@ namespace EpicGames.UBA.Impl
 			_handle = Config_Load(configFile);
 		}
 
-		public void AddValue(string table,string name, string value)
+		public void AddValue(string table, string name, string value)
 		{
 			nint tablePtr = Config_AddTable(_handle, table);
 			ConfigTable_AddValueString(tablePtr, name, value);

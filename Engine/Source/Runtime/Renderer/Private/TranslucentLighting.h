@@ -5,6 +5,7 @@
 #include "SceneRendering.h"
 #include "RenderGraph.h"
 #include "VolumeRendering.h"
+#include "LightGrid.h"
 
 struct FSortedLightSceneInfo;
 struct FCloudShadowAOData;
@@ -16,6 +17,7 @@ struct FTranslucencyLightingVolumeTextures
 {
 	/** Retrieve the statically defined pixel format and creation flags used for the translucency light volume textures */
 	static void GetTextureFormatAndCreationFlags(EPixelFormat& OutPixelFormat, ETextureCreateFlags& OutCreationFlags);
+	static void GetSpecularDirectionTextureFormatAndCreationFlags(EPixelFormat& OutPixelFormat, ETextureCreateFlags& OutCreationFlags);
 
 	/** Maps view to a texture index, accounting for sharing between some views */
 	int32 GetIndex(const FViewInfo& View, int32 CascadeIndex) const;
@@ -39,8 +41,14 @@ struct FTranslucencyLightingVolumeTextures
 		return Directional[GetIndex(View, CascadeIndex)];
 	}
 
+	FRDGTextureRef GetSpecularDirectionTexture(const FViewInfo& View, int32 CascadeIndex) const
+	{
+		return SpecularDirection[GetIndex(View, CascadeIndex)];
+	}
+
 	TArray<FRDGTextureRef, TInlineAllocator<TVC_MAX>> Ambient;
 	TArray<FRDGTextureRef, TInlineAllocator<TVC_MAX>> Directional;
+	TArray<FRDGTextureRef, TInlineAllocator<TVC_MAX>> SpecularDirection;
 	int32 VolumeDim = 0;
 	
 	/** Mapping between the view index and texture pair - needed because stereo views shares textures. */
@@ -52,6 +60,8 @@ BEGIN_SHADER_PARAMETER_STRUCT(FTranslucencyLightingVolumeParameters, )
 	SHADER_PARAMETER_RDG_TEXTURE(Texture3D, TranslucencyLightingVolumeAmbientOuter)
 	SHADER_PARAMETER_RDG_TEXTURE(Texture3D, TranslucencyLightingVolumeDirectionalInner)
 	SHADER_PARAMETER_RDG_TEXTURE(Texture3D, TranslucencyLightingVolumeDirectionalOuter)
+	SHADER_PARAMETER_RDG_TEXTURE(Texture3D, TranslucencySpecularDirectionInner)
+	SHADER_PARAMETER_RDG_TEXTURE(Texture3D, TranslucencySpecularDirectionOuter)
 	SHADER_PARAMETER(float, TranslucencyLightingRandomPositionOffsetRadius)
 	SHADER_PARAMETER(float, TranslucencyLightingForwardUsingVolume)
 END_SHADER_PARAMETER_STRUCT()
@@ -105,7 +115,8 @@ public:
 	void AddLightForInjection(
 		const FViewInfo& View,
 		const uint32 ViewIndex,
-		TArrayView<const FVisibleLightInfo> VisibleLightInfos,
+		FLightGridSceneExtension::FViewData* LightGridViewData,
+		const FVisibleLightInfoArray& VisibleLightInfos,
 		const FLightSceneInfo& LightSceneInfo,
 		const FProjectedShadowInfo* InProjectedShadowInfo = nullptr);
 

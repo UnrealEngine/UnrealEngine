@@ -8,6 +8,8 @@
 #include "PixelStreaming2HMDEnums.h"
 #include "Widgets/SViewport.h"
 
+#define UE_API PIXELSTREAMING2INPUT_API
+
 /**
  * The IPixelStreaming2InputHandler, used to handle input from a remote peer and pass it to UE accordingly. Setting the target viewport allows for
  * scaling of input from browser to application, and setting the target window ensure that if windows are tiled (eg editor)
@@ -16,6 +18,9 @@
 class IPixelStreaming2InputHandler : public IInputDevice
 {
 public:
+	UE_API IPixelStreaming2InputHandler();
+	UE_API virtual ~IPixelStreaming2InputHandler();
+
 	/**
 	 * @brief Handle the message from the WebRTC data channel.
 	 * @param SourceId A source ID for this message
@@ -410,3 +415,5 @@ public:
 	 */
 	virtual bool OnXRSystem(EPixelStreaming2XRSystem System) = 0;
 };
+
+#undef UE_API

@@ -10,19 +10,35 @@ struct FEditorParameters
 	FString EditorArguments;
 };
 
+namespace SubmitToolParseConstants
+{
+	const FString EditorValidator = TEXT("EditorValidator");
+}
+
 class FEditorCommandletValidator : public FValidatorRunExecutable
 {
 
 public:		
 	FEditorCommandletValidator(const FName& InNameId, const FSubmitToolParameters& InParameters, TSharedRef<FSubmitToolServiceProvider> InServiceProvider, const FString& InDefinition);
 	virtual void ParseDefinition(const FString& InDefinition) override;
-	virtual bool Validate(const FString& InCLDescription, const TArray<FSourceControlStateRef>& InFilteredFilesInCL, const TArray<const FTag*>& InTags) override;
-	virtual const FString& GetValidatorTypeName() const override { return SubmitToolParseConstants::UBTValidator; }
+	virtual bool Validate(const FString& InCLDescription, const TArray<FSCFileRef>& InFilteredFilesInCL, const TArray<const FTag*>& InTags) override;
+	virtual const FString& GetValidatorTypeName() const override { return SubmitToolParseConstants::EditorValidator; }
 	virtual bool Activate() override;
 
 protected:
-	void GetEditorsForPaths(const TArray<FSourceControlStateRef>& InFilteredFilesInCL, TMap<FString, FEditorParameters>& OutProjectEditorParameters) const;
-	void SortProjectsByFile(const TArray<FString>& InFiles, TSet<FString>& OutProjects, TSet<FString>& OutSubProjects) const;
+	virtual void ProcessSingleMessageForTelemetry(FString& InOutMessage) const override;
+	void GetEditorsForPaths(const TArray<FSCFileRef>& InFilteredFilesInCL, TMap<FString, FEditorParameters>& OutProjectEditorParameters) const;
+	void SortFilesByProjects(const TArray<FSCFileRef>& InFiles, TMap<FString, TArray<FSCFileRef>>& OutProjects, TMap<FString, TArray<FSCFileRef>>& OutSubProjects) const;
+	TMap<FString, TSet<FString>> GetEnableDisablePluginArguments(const TArray<FSCFileRef>& InFilesInCL) const;
+
+	void ExtractArgumentValues(FString& InArguments, const FString& InKey, TSet<FString>& InOutValues, const TCHAR InDelimiter = TCHAR(',')) const;
 
 	TMap<FString, TUniquePtr<FProcessWrapper>> Processes;
+
+private:
+	FString MakeTemporaryUserDirectory() const;
+
+	// Regex used for clearing the editor log timestamp, looks for "]Log******:" and removes everything before it
+	FString RegexMessageProcessing = TEXT(".*](?=Log\\w+:)");
+	TSharedPtr<FRegexPattern> BuiltRegexProcessing;
 };

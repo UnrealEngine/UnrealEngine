@@ -7,8 +7,19 @@
 #include "Animation/AnimStats.h"
 #include "Animation/AnimTrace.h"
 #include "Animation/AnimNode_Inertialization.h"
+#include "IAnimGraphRuntime_SequencerMixerTargetConnector.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNode_Slot)
+
+namespace MontageCVars
+{
+	bool bMarkMontageSourceAsBlendingOut = true;
+	FAutoConsoleVariableRef CVarMarkMontageSourceAsBlendingOut(
+		TEXT("a.Montage.MarkMontageSourceAsBlendingOut"),
+		bMarkMontageSourceAsBlendingOut,
+		TEXT("Set true to make montages mark their source graph as blending out when enabled")
+	);
+} // end namespace MontageCVars
 
 /////////////////////////////////////////////////////
 // FAnimNode_Slot
@@ -38,8 +49,10 @@ void FAnimNode_Slot::CacheBones_AnyThread(const FAnimationCacheBonesContext& Con
 void FAnimNode_Slot::Update_AnyThread(const FAnimationUpdateContext& Context)
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_ANIMNODE(Update_AnyThread)
+
 	// Update weights.
-	Context.AnimInstanceProxy->GetSlotWeight(SlotName, WeightData.SlotNodeWeight, WeightData.SourceWeight, WeightData.TotalNodeWeight);
+	const float PreviousSourceWeight = WeightData.SourceWeight;
+	Context.AnimInstanceProxy->GetSlotWeight(SlotName, OUT WeightData.SlotNodeWeight, OUT WeightData.SourceWeight, OUT WeightData.TotalNodeWeight);
 
 	// Update cache in AnimInstance.
 	Context.AnimInstanceProxy->UpdateSlotNodeWeight(SlotName, WeightData.SlotNodeWeight, Context.GetFinalBlendWeight());
@@ -63,12 +76,13 @@ void FAnimNode_Slot::Update_AnyThread(const FAnimationUpdateContext& Context)
 		}
 	}
 
-
 	const bool bUpdateSource = bAlwaysUpdateSourcePose || FAnimWeight::IsRelevant(WeightData.SourceWeight);
 	if (bUpdateSource)
 	{
 		const float SourceWeight = FMath::Max(FAnimWeight::GetSmallestRelevantWeight(), WeightData.SourceWeight);
-		Source.Update(Context.FractionalWeight(SourceWeight));
+		const bool bBlendingOutSource = PreviousSourceWeight > WeightData.SourceWeight || FAnimWeight::IsFullWeight(WeightData.SlotNodeWeight);
+		const FAnimationUpdateContext SourceContext = MontageCVars::bMarkMontageSourceAsBlendingOut && bBlendingOutSource ? Context.AsInactive() : Context;
+		Source.Update(SourceContext.FractionalWeight(SourceWeight));
 	}
 
 #if ANIM_TRACE_ENABLED
@@ -106,6 +120,12 @@ void FAnimNode_Slot::Evaluate_AnyThread(FPoseContext & Output)
 
 		checkSlow(!Output.ContainsNaN());
 		checkSlow(Output.IsNormalized());
+	}
+
+	// Backwards compatibility with Sequencer mixer
+	if (IModularFeatures::Get().IsModularFeatureAvailable(IAnimGraphRuntime_SequencerMixerTargetConnector::GetModularFeatureName()))
+	{
+		IModularFeatures::Get().GetModularFeature<IAnimGraphRuntime_SequencerMixerTargetConnector>(IAnimGraphRuntime_SequencerMixerTargetConnector::GetModularFeatureName()).ApplySequencerMixedPose(Output, SlotName);
 	}
 }
 

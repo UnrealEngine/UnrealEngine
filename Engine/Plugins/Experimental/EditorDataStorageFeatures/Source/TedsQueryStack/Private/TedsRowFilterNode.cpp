@@ -16,23 +16,28 @@ namespace UE::Editor::DataStorage::QueryStack
 
 	IRowNode::RevisionId FRowFilterNode::GetRevision() const
 	{
-		return CachedParentRevisionID;
+		return Revision;
 	}
 
-	void FRowFilterNode::Update()
+	void FRowFilterNode::Update(FTimespan AllottedTime)
 	{
-		ParentRowNode->Update();
 		if (CachedParentRevisionID != ParentRowNode->GetRevision())
 		{
 			Rows.Reset();
 			Storage->FilterRowsBy(Rows, ParentRowNode->GetRows(), Options, Filter);
 
+			++Revision;
 			CachedParentRevisionID = ParentRowNode->GetRevision();
 		}
 	}
 
+	void FRowFilterNode::VisitParents(ParentListCallback Callback)
+	{
+		Callback(ParentRowNode);
+	}
+
 	void FRowFilterNode::ForceRefresh()
 	{
-		CachedParentRevisionID = 0;
+		CachedParentRevisionID = UninitializedRevisionId;
 	}
 } // namespace UE::Editor::DataStorage::QueryStack

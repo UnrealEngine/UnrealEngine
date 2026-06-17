@@ -57,7 +57,7 @@ namespace Metasound
 			}
 			else
 			{
-				UE_LOG(LogMetaSound, Error, TEXT("You can solo ONLY ONE MetaSound!"));
+				UE_LOGF(LogMetaSound, Error, "You can solo ONLY ONE MetaSound!");
 			}
 		}
 

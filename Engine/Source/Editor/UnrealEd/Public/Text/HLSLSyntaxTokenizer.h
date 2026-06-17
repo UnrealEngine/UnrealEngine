@@ -15,7 +15,7 @@ public:
 	 */
 	static TSharedRef<FHlslSyntaxTokenizer> Create();
 
-	virtual ~FHlslSyntaxTokenizer(){};
+	virtual ~FHlslSyntaxTokenizer()= default;
 
 	UNREALED_API virtual void Process(TArray<FTokenizedLine>& OutTokenizedLines, const FString& Input) override;
 

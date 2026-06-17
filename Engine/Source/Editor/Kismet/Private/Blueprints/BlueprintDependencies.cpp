@@ -6,10 +6,13 @@
 #include "AssetRegistry/IAssetRegistry.h"
 #include "Cooker/CookDependencyContext.h"
 #include "Engine/Blueprint.h"
+#include "GameplayTagContainer.h"
+#include "GameplayTagsManager.h"
 #include "HAL/FileManager.h"
 #include "IO/IoHash.h"
 #include "JsonObjectConverter.h"
 #include "JsonObjectGraph/Stringify.h"
+#include "K2Node_CallFunction.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Optional.h"
@@ -51,20 +54,29 @@ DEFINE_LOG_CATEGORY(LogCookBlueprint);
 
 namespace UE::Private
 {
-constexpr int32 BlueprintCookDependenciesVersion = 3;
+constexpr int32 BlueprintCookDependenciesVersion = 5;
 
 // gathering helpers:
-static void GetAllImportedObjects(TConstArrayView<const UObject*> Roots, TArray<const UObject*>& OutImports, TSet<FName>& OutSoftImports);
-static void GetAllImportedObjects(const UBlueprint* ForBP, TArray<const UObject*>& OutImports, TSet<FName>& OutSoftImports);
+static void GetAllImportedObjects(
+	TConstArrayView<const UObject*> Roots, 
+	TArray<const UObject*>& OutImports, 
+	TSet<FName>& OutSoftImports,
+	TSet<FName>& OutTagNames);
+
+static void GetAllImportedObjects(const UBlueprint* ForBP, TArray<const UObject*>& OutImports, TSet<FName>& OutSoftImports, TSet<FName>& OutTagNames);
+
 // helpers for handling transitiveness of dependencies (e.g. if i use a struct, i also depend on its member structs):
 static void AddStructDependencyImpl(const UScriptStruct* Struct, TSet<const UScriptStruct*>& ReferencedStructs);
 static void AddClassDependencyImpl(const UClass* Class, TSet<const UClass*>& ReferencedClasses);
+
 // returns all the dependencies of a bp, for recording/generating a snapshot of dependencies:
 static void GetAllDependencies(
 	const UBlueprint* ForBP, 
 	TArray<FName>& AssetDependencies, 
 	TArray<const UClass*>& NativeClassDependencies,
-	TArray<const UScriptStruct*>& NativeStructDependencies);
+	TArray<const UScriptStruct*>& NativeStructDependencies,
+	TArray<FName>& GameplayTagsArray);
+
 // Native struct and class canonization:
 static FString HashNativeStruct(const UScriptStruct* Struct);
 static FString HashNativeClass( const UClass* NativeClass);
@@ -109,7 +121,11 @@ static bool LoadBPCookDependenciesImpl(FCbFieldViewIterator Args, UE::Cook::FCoo
 static void SaveBPCookDepenenciesImpl(FCbWriter& Writer, const FBlueprintDependencies& Dependencies);
 }
 
-static void UE::Private::GetAllImportedObjects(TConstArrayView<const UObject*> Roots, TArray<const UObject*>& OutImports, TSet<FName>& OutSoftImports)
+static void UE::Private::GetAllImportedObjects(
+	TConstArrayView<const UObject*> Roots, 
+	TArray<const UObject*>& OutImports, 
+	TSet<FName>& OutSoftImports,
+	TSet<FName>& OutTagNames)
 {
 	// This function just gathers all of the UObjects the Root objects (or their inners)
 	// depend upon. Inners are not currently tested for reachability. Tautological self reference
@@ -194,7 +210,7 @@ static void UE::Private::GetAllImportedObjects(TConstArrayView<const UObject*> R
 	TArray<const UObject*> Objects;
 	for(const UObject* Obj : Roots)
 	{
-		GetObjectsWithOuter(Obj, (TArray<UObject*>&)Objects, true, RF_Transient, EInternalObjectFlags::Garbage);
+		GetObjectsWithOuter(Obj, (TArray<UObject*>&)Objects, EGetObjectsFlags::IncludeNestedObjects, RF_Transient, EInternalObjectFlags::Garbage);
 		Objects.Add(Obj);
 
 		// include any class's super struct chain for reference finding,
@@ -214,14 +230,42 @@ static void UE::Private::GetAllImportedObjects(TConstArrayView<const UObject*> R
 	for(const UObject* Obj: Objects)
 	{
 		FExternalReferenceFinder References(Obj, Result, RootSet);
+
+		if (const UK2Node_CallFunction* Node = Cast<UK2Node_CallFunction>(Obj))
+		{
+			int PinIndex = 0;
+			while (const UEdGraphPin* Pin = Node->GetPinAt(PinIndex))
+			{
+				++PinIndex;
+
+				const FEdGraphPinType& PinType = Pin->PinType;
+				const UScriptStruct* PinStruct = Cast<UScriptStruct>(PinType.PinSubCategoryObject);
+				
+				if(PinStruct != FGameplayTag::StaticStruct())
+				{
+					continue;
+				}
+
+				FString DefaultValue = Pin->GetDefaultAsString();
+
+				if (DefaultValue.IsEmpty())
+				{
+					continue;
+				}
+				
+				FGameplayTag Tag;
+				PinStruct->ImportText(*DefaultValue, &Tag, nullptr, 0, nullptr, PinStruct->GetName(), false);
+				OutTagNames.Add(Tag.GetTagName());
+			}
+		}
 	}
 	
 	OutImports = Result.Array();
 }
 
-static void UE::Private::GetAllImportedObjects( const UBlueprint* ForBP, TArray<const UObject*>& OutImports, TSet<FName>& OutSoftImports)
+static void UE::Private::GetAllImportedObjects( const UBlueprint* ForBP, TArray<const UObject*>& OutImports, TSet<FName>& OutSoftImports, TSet<FName>& OutTagNames)
 {
-	return GetAllImportedObjects({ForBP, ForBP->GeneratedClass, ForBP->GeneratedClass->GetDefaultObject(false) }, OutImports, OutSoftImports);
+	return GetAllImportedObjects({ForBP, ForBP->GeneratedClass, ForBP->GeneratedClass->GetDefaultObject(false) }, OutImports, OutSoftImports, OutTagNames);
 }
 
 static void UE::Private::AddStructDependencyImpl(const UScriptStruct* Struct, TSet<const UScriptStruct*>& ReferencedStructs)
@@ -266,14 +310,16 @@ static void UE::Private::GetAllDependencies(
 	const UBlueprint* ForBP,
 	TArray<FName>& AssetDependencies, 
 	TArray<const UClass*>& NativeClassDependencies,
-	TArray<const UScriptStruct*>& NativeStructDependencies)
+	TArray<const UScriptStruct*>& NativeStructDependencies,
+	TArray<FName>& GameplayTagsArray)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(BlueprintDependencies::GetAllDependencies);
 
 	// gather all references in the BP, its class, and the CDO, along with any subobjects:
 	TArray<const UObject*> ImportedObjects;
 	TSet<FName> ReferencedAssets;
-	GetAllImportedObjects(ForBP, ImportedObjects, ReferencedAssets);
+	TSet<FName> TagNames;
+	GetAllImportedObjects(ForBP, ImportedObjects, ReferencedAssets, TagNames);
 
 	// honor transitive dependencies - e.g. inherited classes, inherited structs, aggregate structs
 	// for now all class and struct references are fully transitive:
@@ -351,6 +397,9 @@ static void UE::Private::GetAllDependencies(
 	{
 		return A.LexicalLess(B);
 	});
+
+	GameplayTagsArray = TagNames.Array();
+	GameplayTagsArray.Sort(FNameLexicalLess());
 }
 
 static FString UE::Private::HashNativeStruct(const UScriptStruct* Struct)
@@ -456,10 +505,10 @@ static FString UE::Private::HashNativeClass( const UClass* NativeClass)
 
 	if (bDumpNativeClass && NativeClass->GetFName() == ClassNameToDump)
 	{
-		UE_LOG(LogCookBlueprint, Display, TEXT("---Start Blueprint native class serialization---"));
-		UE_LOG(LogCookBlueprint, Display, TEXT("%s"), *ClassToDump);
-		UE_LOG(LogCookBlueprint, Display, TEXT("%hs"), *StringifiedClass);
-		UE_LOG(LogCookBlueprint, Display, TEXT("---End---"));
+		UE_LOGF(LogCookBlueprint, Display, "---Start Blueprint native class serialization---");
+		UE_LOGF(LogCookBlueprint, Display, "%ls", *ClassToDump);
+		UE_LOGF(LogCookBlueprint, Display, "%s", *StringifiedClass);
+		UE_LOGF(LogCookBlueprint, Display, "---End---");
 	}
 
 	FBlake3 Hash;
@@ -652,6 +701,20 @@ void UE::Private::ValidateBPCookDependenciesImpl(FCbFieldViewIterator Args, UE::
 				}
 				break;
 			}
+			case EBPDependencyType::GameplayTag:
+			{
+				FBlake3 Hasher;
+				UGameplayTagsManager::Get().AppendDependencyHash(BPDep.NativeObjectName, Hasher);
+				FBlake3Hash NewHash = Hasher.Finalize();
+
+				FBlake3Hash OldHash(BPDep.Hash);
+				if (NewHash != OldHash)
+				{
+					Context.LogInvalidated(FString::Printf(TEXT("Gameplay tag changed : %s"), *BPDep.NativeObjectName.ToString()));
+					return;
+				}
+				break;
+			}
 		}
 	}
 }
@@ -662,7 +725,8 @@ void UE::Private::GenerateBlueprintDependencies(const UBlueprint* ForBP, FBluepr
 	TArray<FName> AssetDependencies;
 	TArray<const UClass*> NativeClassDependencies;
 	TArray<const UScriptStruct*> NativeStructDependencies;
-	UE::Private::GetAllDependencies(ForBP, AssetDependencies, NativeClassDependencies, NativeStructDependencies);
+	TArray<FName> GameplayTagsArray;
+	UE::Private::GetAllDependencies(ForBP, AssetDependencies, NativeClassDependencies, NativeStructDependencies, GameplayTagsArray);
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(BlueprintDependencies::GenerateBlueprintDependencies);
 	// MUST MATCH UE::Private::ValidateBPCookDependenciesImpl
@@ -707,6 +771,22 @@ void UE::Private::GenerateBlueprintDependencies(const UBlueprint* ForBP, FBluepr
 		OutDependencies.BlueprintDependencies.Emplace(
 			MoveTemp(Dependency)
 		);
+	}
+
+	for (const FName& SingleTagName : GameplayTagsArray)
+	{
+		FBlake3 Hasher;
+		UGameplayTagsManager::Get().AppendDependencyHash(SingleTagName, Hasher);
+		FBlake3Hash Hash = Hasher.Finalize();
+
+		FBlueprintDependency Dependency = {
+			.DependencyType = EBPDependencyType::GameplayTag,
+			.PackageName = FName(),
+			.NativeObjectName = SingleTagName,
+			.Hash = LexToString(Hash)
+		};
+
+		OutDependencies.BlueprintDependencies.Emplace(MoveTemp(Dependency));
 	}
 }
 // END PAIR VALIDATE/GENERATE
@@ -755,10 +835,13 @@ UE::Cook::FCookDependency UE::Private::BlueprintDependencies::RecordCookDependen
 {
 	if(!BP->ParentClass || 
 		!BP->GeneratedClass ||
-		!BP->GeneratedClass->IsChildOf(UObject::StaticClass()))
+		!BP->GeneratedClass->IsChildOf(UObject::StaticClass()) ||
+		(BP->Status == BS_Error || BP->Status == BS_Unknown))
 	{
 		// blueprints without classes - malformed or some
-		// kind of utility blueprint, ignore them
+		// kind of utility blueprint or in the error state, ignore them
+		// blueprints in error state may not be able to report all of their
+		// dependencies (e.g. because they've gone missing)
 		return UE::Cook::FCookDependency::Function(
 			UE_COOK_DEPENDENCY_FUNCTION_CALL(NotCacheable), FCbFieldIterator());
 	}

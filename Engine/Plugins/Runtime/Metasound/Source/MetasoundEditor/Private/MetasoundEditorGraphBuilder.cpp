@@ -26,12 +26,14 @@
 #include "MetasoundEditorGraphSchema.h"
 #include "MetasoundEditorGraphValidation.h"
 #include "MetasoundEditorModule.h"
+#include "MetaSoundGraphPanelPinFactory.h"
 #include "MetasoundEditorSettings.h"
 #include "MetasoundEditorSubsystem.h"
 #include "MetasoundFactory.h"
 #include "MetasoundFrontendDataTypeRegistry.h"
 #include "MetasoundFrontendDocumentAccessPtr.h"
 #include "MetasoundFrontendDocumentBuilder.h"
+#include "MetasoundFrontendDocumentIdGenerator.h"
 #include "MetasoundFrontendPages.h"
 #include "MetasoundFrontendQuery.h"
 #include "MetasoundFrontendQuerySteps.h"
@@ -94,20 +96,6 @@ namespace Metasound
 				return nullptr;
 			}
 
-			FName GenerateUniqueName(const TSet<FName>& InExistingNames, const FString& InBaseName)
-			{
-				int32 PostFixInt = 0;
-				FString NewName = InBaseName;
-
-				while (InExistingNames.Contains(*NewName))
-				{
-					PostFixInt++;
-					NewName = FString::Format(TEXT("{0} {1}"), { InBaseName, PostFixInt });
-				}
-
-				return FName(*NewName);
-			}
-
 			void RecurseClearDocumentModified(FMetasoundAssetBase& InAssetBase)
 			{
 				using namespace Metasound::Frontend;
@@ -161,29 +149,6 @@ namespace Metasound
 				FGraphBuilder::SynchronizeConnections(InBuilder, OutGraph);
 			}
 		} // namespace GraphBuilderPrivate
-
-		// Categories corresponding with POD DataTypes
-		const FName FGraphBuilder::PinCategoryObject = "object"; // Basket for all UObject proxy types (corresponds to multiple DataTypes)
-		const FName FGraphBuilder::PinCategoryBoolean = GetMetasoundDataTypeName<bool>();
-		const FName FGraphBuilder::PinCategoryFloat = GetMetasoundDataTypeName<float>();
-		const FName FGraphBuilder::PinCategoryInt32 = GetMetasoundDataTypeName<int32>();
-		const FName FGraphBuilder::PinCategoryString = GetMetasoundDataTypeName<FString>();
-
-		// Categories corresponding with MetaSound DataTypes with custom visualization
-		const FName FGraphBuilder::PinCategoryAudio = GetMetasoundDataTypeName<FAudioBuffer>();
-		const FName FGraphBuilder::PinCategoryTime = GetMetasoundDataTypeName<FTime>();
-		const FName FGraphBuilder::PinCategoryTimeArray = GetMetasoundDataTypeName<TArray<FTime>>();
-		const FName FGraphBuilder::PinCategoryTrigger = GetMetasoundDataTypeName<FTrigger>();
-		const FName FGraphBuilder::PinCategoryWaveTable = GetMetasoundDataTypeName<WaveTable::FWaveTable>();
-
-		bool FGraphBuilder::IsPinCategoryMetaSoundCustomDataType(FName InPinCategoryName)
-		{
-			return InPinCategoryName == PinCategoryAudio
-				|| InPinCategoryName == PinCategoryTime
-				|| InPinCategoryName == PinCategoryTimeArray
-				|| InPinCategoryName == PinCategoryTrigger
-				|| InPinCategoryName == PinCategoryWaveTable;
-		}
 
 		bool FGraphBuilder::CanInspectPin(const UEdGraphPin* InPin)
 		{
@@ -628,18 +593,6 @@ namespace Metasound
 			return Categories;
 		}
 
-		FName FGraphBuilder::GenerateUniqueNameByClassType(UObject& InMetaSound, EMetasoundFrontendClassType InClassType, const FString& InBaseName)
-		{
-			using namespace Engine;
-
-			TSet<FName> ExistingNames;
-			FMetaSoundFrontendDocumentBuilder& Builder = FDocumentBuilderRegistry::GetChecked().FindOrBeginBuilding(&InMetaSound);
-			auto GetName = [&](const FMetasoundFrontendClass&, const FMetasoundFrontendNode& Node) { ExistingNames.Add(Node.Name); };
-			Builder.IterateNodesByClassType(GetName, InClassType);
-
-			return GraphBuilderPrivate::GenerateUniqueName(ExistingNames, InBaseName);
-		}
-
 		TSharedPtr<FEditor> FGraphBuilder::GetEditorForMetasound(const UObject& Metasound)
 		{
 			// TODO: FToolkitManager is deprecated. Replace with UAssetEditorSubsystem.
@@ -682,65 +635,6 @@ namespace Metasound
 			}
 
 			return { };
-		}
-
-		FLinearColor FGraphBuilder::GetPinCategoryColor(const FEdGraphPinType& PinType)
-		{
-			const UMetasoundEditorSettings* Settings = GetDefault<UMetasoundEditorSettings>();
-			check(Settings);
-
-			if (PinType.PinCategory == PinCategoryAudio)
-			{
-				return Settings->AudioPinTypeColor;
-			}
-
-			if (PinType.PinCategory == PinCategoryBoolean)
-			{
-				return Settings->BooleanPinTypeColor;
-			}
-
-			if (PinType.PinCategory == PinCategoryFloat)
-			{
-				return Settings->FloatPinTypeColor;
-			}
-
-			if (PinType.PinCategory == PinCategoryInt32)
-			{
-				return Settings->IntPinTypeColor;
-			}
-
-			if (PinType.PinCategory == PinCategoryObject)
-			{
-				return Settings->ObjectPinTypeColor;
-			}
-
-			if (PinType.PinCategory == PinCategoryString)
-			{
-				return Settings->StringPinTypeColor;
-			}
-
-			if (PinType.PinCategory == PinCategoryTime || PinType.PinCategory == PinCategoryTimeArray)
-			{
-				return Settings->TimePinTypeColor;
-			}
-
-			if (PinType.PinCategory == PinCategoryTrigger)
-			{
-				return Settings->TriggerPinTypeColor;
-			}
-
-			if (PinType.PinCategory == PinCategoryWaveTable)
-			{
-				return Settings->WaveTablePinTypeColor;
-			}
-
-			// custom colors
-			if (const FLinearColor* Color = Settings->CustomPinTypeColors.Find(PinType.PinCategory))
-			{
-				return *Color;
-			}
-
-			return Settings->DefaultPinTypeColor;
 		}
 
 		Frontend::FInputHandle FGraphBuilder::GetInputHandleFromPin(const UEdGraphPin* InPin)
@@ -1010,13 +904,17 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		bool FGraphBuilder::IsPreviewingMetaSound(const UObject& InMetaSound)
 		{
 			using namespace Engine;
-			if (const UAudioComponent* PreviewComponent = GEditor->GetPreviewAudioComponent())
+
+			if (GEditor)
 			{
-				if (PreviewComponent->IsPlaying())
+				if (const UAudioComponent* PreviewComponent = GEditor->GetPreviewAudioComponent())
 				{
-					if (const USoundBase* Sound = PreviewComponent->Sound)
+					if (PreviewComponent->IsPlaying())
 					{
-						return Sound->GetUniqueID() == InMetaSound.GetUniqueID();
+						if (const USoundBase* Sound = PreviewComponent->Sound)
+						{
+							return Sound->GetUniqueID() == InMetaSound.GetUniqueID();
+						}
 					}
 				}
 			}
@@ -1035,9 +933,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					if (ExternalNode->GetBreadcrumb().ClassName == FRerouteNodeTemplate::ClassName)
 					{
 						auto IsInput = [](UEdGraphPin* Pin) { check(Pin); return Pin->Direction == EGPD_Input; };
-						if (UEdGraphPin* RerouteInput = *ExternalNode->Pins.FindByPredicate(IsInput))
+						if (UEdGraphPin** RerouteInput = ExternalNode->Pins.FindByPredicate(IsInput); RerouteInput && *RerouteInput)
 						{
-							TArray<UEdGraphPin*>& LinkedTo = RerouteInput->LinkedTo;
+							TArray<UEdGraphPin*>& LinkedTo = (*RerouteInput)->LinkedTo;
 							if (!LinkedTo.IsEmpty())
 							{
 								UEdGraphPin* ReroutedOutput = LinkedTo.Last();
@@ -1062,9 +960,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					if (ExternalNode->GetBreadcrumb().ClassName == FRerouteNodeTemplate::ClassName)
 					{
 						auto IsInput = [](const UEdGraphPin* Pin) { check(Pin); return Pin->Direction == EGPD_Input; };
-						if (const UEdGraphPin* RerouteInput = *ExternalNode->Pins.FindByPredicate(IsInput))
+						if (const UEdGraphPin* const* RerouteInput = ExternalNode->Pins.FindByPredicate(IsInput))
 						{
-							const TArray<UEdGraphPin*>& LinkedTo = RerouteInput->LinkedTo;
+							const TArray<UEdGraphPin*>& LinkedTo = (*RerouteInput)->LinkedTo;
 							if (!LinkedTo.IsEmpty())
 							{
 								const UEdGraphPin* ReroutedOutput = LinkedTo.Last();
@@ -1089,9 +987,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					if (ExternalNode->GetBreadcrumb().ClassName == FRerouteNodeTemplate::ClassName)
 					{
 						auto IsInput = [](UEdGraphPin* Pin) { check(Pin); return Pin->Direction == EGPD_Input; };
-						if (const UEdGraphPin* RerouteInput = *ExternalNode->Pins.FindByPredicate(IsInput))
+						if (const UEdGraphPin* const* RerouteInput = ExternalNode->Pins.FindByPredicate(IsInput))
 						{
-							const TArray<UEdGraphPin*>& LinkedTo = RerouteInput->LinkedTo;
+							const TArray<UEdGraphPin*>& LinkedTo = (*RerouteInput)->LinkedTo;
 							if (!LinkedTo.IsEmpty())
 							{
 								const UEdGraphPin* ReroutedOutput = LinkedTo.Last();
@@ -1140,7 +1038,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		{
 			using namespace Frontend;
 
-			IMetasoundEditorModule& EditorModule = FModuleManager::GetModuleChecked<IMetasoundEditorModule>("MetaSoundEditor");
+			IMetasoundEditorModule& EditorModule = FModuleManager::GetModuleChecked<IMetasoundEditorModule>(IMetasoundEditorModule::ModuleName);
 
 			const FMetaSoundFrontendDocumentBuilder& Builder = GetBuilderFromPinChecked(InInputPin).GetConstBuilder();
 			FMetasoundFrontendVertexHandle InputHandle = GetPinVertexHandle(Builder, &InInputPin);
@@ -1312,11 +1210,17 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		FMetasoundFrontendClassInput FGraphBuilder::CreateUniqueClassInput(UObject& InMetaSound, const FCreateNodeVertexParams& InParams, const TArray<FMetasoundFrontendClassInputDefault>& InDefaultLiterals, const FName* InNameBase)
 		{
+			using namespace Engine;
+			using namespace Frontend;
+
 			FMetasoundFrontendClassInput ClassInput;
-			ClassInput.Name = GenerateUniqueNameByClassType(InMetaSound, EMetasoundFrontendClassType::Input, InNameBase ? InNameBase->ToString() : TEXT("Input"));
+			UMetaSoundBuilderBase& Builder = FDocumentBuilderRegistry::GetChecked().FindOrBeginBuilding(InMetaSound);
+			const FMetaSoundFrontendDocumentBuilder& DocBuilder = Builder.GetConstBuilder();
+			const FMetasoundFrontendDocument& Document = DocBuilder.GetConstDocumentChecked();
+			ClassInput.Name = DocBuilder.GenerateUniqueInputName(InNameBase ? InNameBase->ToString() : TEXT("Input"));
 			ClassInput.TypeName = InParams.DataType;
-			ClassInput.VertexID = FGuid::NewGuid();
-			ClassInput.NodeID = FGuid::NewGuid();
+			ClassInput.VertexID = FDocumentIDGenerator::Get().CreateVertexID(Document);
+			ClassInput.NodeID = FDocumentIDGenerator::Get().CreateNodeID(Document);
 
 			// Can be unset if attempting to mirror parameters from a reroute, so default to reference
 			ClassInput.AccessType = InParams.AccessType == EMetasoundFrontendVertexAccessType::Unset ? EMetasoundFrontendVertexAccessType::Reference : InParams.AccessType;
@@ -1350,8 +1254,11 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		FMetasoundFrontendClassOutput FGraphBuilder::CreateUniqueClassOutput(UObject& InMetaSound, const FCreateNodeVertexParams& InParams, const FName* InNameBase)
 		{
+			using namespace Metasound::Engine;
+
 			FMetasoundFrontendClassOutput ClassOutput;
-			ClassOutput.Name = GenerateUniqueNameByClassType(InMetaSound, EMetasoundFrontendClassType::Output, InNameBase ? InNameBase->ToString() : TEXT("Output"));
+			UMetaSoundBuilderBase& Builder = FDocumentBuilderRegistry::GetChecked().FindOrBeginBuilding(InMetaSound);
+			ClassOutput.Name = Builder.GetConstBuilder().GenerateUniqueOutputName(InNameBase ? InNameBase->ToString() : TEXT("Output"));
 			ClassOutput.TypeName = InParams.DataType;
 			ClassOutput.VertexID = FGuid::NewGuid();
 			ClassOutput.NodeID = FGuid::NewGuid();
@@ -1360,19 +1267,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			ClassOutput.AccessType = InParams.AccessType == EMetasoundFrontendVertexAccessType::Unset ? EMetasoundFrontendVertexAccessType::Reference : InParams.AccessType;
 
 			return ClassOutput;
-		}
-
-		FName FGraphBuilder::GenerateUniqueVariableName(const FMetaSoundFrontendDocumentBuilder& InBuilder, const FString& InBaseName)
-		{
-			using namespace Frontend;
-
-			TSet<FName> ExistingVariableNames;
-
-			// Get all the names from the existing variables on
-			// the build graph and place into the ExistingVariableNames array.
-			Algo::Transform(InBuilder.FindConstBuildGraphChecked().Variables, ExistingVariableNames, [](const FMetasoundFrontendVariable& Var) { return Var.Name; });
-
-			return GraphBuilderPrivate::GenerateUniqueName(ExistingVariableNames, InBaseName);
 		}
 
 		FMetasoundAssetBase& FGraphBuilder::GetOutermostMetaSoundChecked(UObject& InSubObject)
@@ -1654,7 +1548,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			using namespace Frontend;
 
 			FEdGraphPinType PinType;
-			if (const FEdGraphPinType* RegisteredPinType = EditorModule.FindPinType(InVertex.TypeName))
+			if (const FEdGraphPinType* RegisteredPinType = FMetaSoundGraphPanelPinFactory::GetChecked()->FindPinType(InVertex.TypeName))
 			{
 				PinType = *RegisteredPinType;
 			}
@@ -1708,7 +1602,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		bool FGraphBuilder::SynchronizePinType(const IMetasoundEditorModule& InEditorModule, UEdGraphPin& InPin, const FName InDataType)
 		{
 			FEdGraphPinType PinType;
-			if (const FEdGraphPinType* RegisteredPinType = InEditorModule.FindPinType(InDataType))
+			if (const FEdGraphPinType* RegisteredPinType = FMetaSoundGraphPanelPinFactory::GetChecked()->FindPinType(InDataType))
 			{
 				PinType = *RegisteredPinType;
 			}
@@ -1804,7 +1698,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				const FGuid& NodeID = EditorNode->GetNodeID();
 				if (EditorNodesByFrontendID.Contains(NodeID))
 				{
-					UE_LOG(LogMetasoundEditor, Error, TEXT("Multiple editor nodes associated with FrontendDocument node with ID '%s'"), *NodeID.ToString());
+					UE_LOGF(LogMetasoundEditor, Error, "Multiple editor nodes associated with FrontendDocument node with ID '%ls'", *NodeID.ToString());
 				}
 				else
 				{
@@ -1860,7 +1754,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 							{
 								UEdGraphPin* OutputPin = OutputEditorNode->FindPinChecked(Output->Name, EEdGraphPinDirection::EGPD_Output);
 
-								UE_LOG(LogMetasoundEditor, Verbose, TEXT("Synchronizing Node '%s' Connection: Linking Pin '%s' to '%s'"), *OwningNodeName.ToString(), *MatchingPin->GetName(), *OutputPin->GetName());
+								UE_LOGF(LogMetasoundEditor, Verbose, "Synchronizing Node '%ls' Connection: Linking Pin '%ls' to '%ls'", *OwningNodeName.ToString(), *MatchingPin->GetName(), *OutputPin->GetName());
 
 								constexpr bool bAlwaysMarkDirty = false;
 								MatchingPin->MakeLinkTo(OutputPin, bAlwaysMarkDirty);
@@ -1868,7 +1762,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 							}
 							else
 							{
-								UE_LOG(LogMetasoundEditor, Warning, TEXT("Failed to synchronize Frontend Node '%s' Connection: Pin '%s'"), *OwningNodeName.ToString(), *MatchingPin->GetName());
+								UE_LOGF(LogMetasoundEditor, Warning, "Failed to synchronize Frontend Node '%ls' Connection: Pin '%ls'", *OwningNodeName.ToString(), *MatchingPin->GetName());
 							}
 						}
 					}
@@ -1954,21 +1848,24 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				TSet<FMetasoundAssetBase*> EditedReferencingMetaSounds;
 				if (GEditor)
 				{
-					TArray<UObject*> EditedAssets = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->GetAllEditedAssets();
-					for (UObject* Asset : EditedAssets)
+					if (UAssetEditorSubsystem* AssetSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>())
 					{
-						if (Asset != &MetaSound)
+						TArray<UObject*> EditedAssets = AssetSubsystem->GetAllEditedAssets();
+						for (UObject* Asset : EditedAssets)
 						{
-							if (FMetasoundAssetBase* EditedMetaSound = IMetasoundUObjectRegistry::Get().GetObjectAsAssetBase(Asset))
+							if (Asset != &MetaSound)
 							{
-								if (EditedMetaSound->IsReferencedAsset(*MetaSoundAsset))
+								if (FMetasoundAssetBase* EditedMetaSound = IMetasoundUObjectRegistry::Get().GetObjectAsAssetBase(Asset))
 								{
-									// Ensure the graph has been initialized. Its possible the "edited asset" is a MetaSound
-									// but its transient EdGraph has yet to be initialized due to the active editor not necessarily
-									// being the MetaSound editor (ex. property matrix editor).
-									if (const UEdGraph* EdGraph = EditedMetaSound->GetGraph())
+									if (EditedMetaSound->IsReferencedAsset(*MetaSoundAsset))
 									{
-										EditedReferencingMetaSounds.Add(EditedMetaSound);
+										// Ensure the graph has been initialized. Its possible the "edited asset" is a MetaSound
+										// but its transient EdGraph has yet to be initialized due to the active editor not necessarily
+										// being the MetaSound editor (ex. property matrix editor).
+										if (const UEdGraph* EdGraph = EditedMetaSound->GetGraph())
+										{
+											EditedReferencingMetaSounds.Add(EditedMetaSound);
+										}
 									}
 								}
 							}
@@ -2030,7 +1927,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 							if (NodeHandle->GetID() != Output->NodeID)
 							{
 								Node->SetNodeID(Output->NodeID);
-								UE_LOG(LogMetasoundEditor, Verbose, TEXT("Editor Output Node '%s' interface versioned"), *Node->GetDisplayName().ToString());
+								UE_LOGF(LogMetasoundEditor, Verbose, "Editor Output Node '%ls' interface versioned", *Node->GetDisplayName().ToString());
 
 								bEditorGraphModified = true;
 							}
@@ -2160,7 +2057,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					{
 						case EMetasoundFrontendClassType::External:
 						{
-							NewGraphNode = CastChecked<UMetasoundEditorGraphNode>(AddExternalNode(MetaSoundObject, NodeID, ClassMetadata, false));
+							NewGraphNode = Cast<UMetasoundEditorGraphNode>(AddExternalNode(MetaSoundObject, NodeID, ClassMetadata, false));
 						}
 						break;
 
@@ -2168,18 +2065,18 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 						{
 							if (Pair.Value->Metadata.GetClassName() == FInputNodeTemplate::ClassName)
 							{
-								NewGraphNode = CastChecked<UMetasoundEditorGraphNode>(AddInputNode(MetaSoundObject, NodeID, false));
+								NewGraphNode = Cast<UMetasoundEditorGraphNode>(AddInputNode(MetaSoundObject, NodeID, false));
 							}
 							else
 							{
-								NewGraphNode = CastChecked<UMetasoundEditorGraphNode>(AddTemplateNode(MetaSoundObject, NodeID, ClassMetadata, false));
+								NewGraphNode = Cast<UMetasoundEditorGraphNode>(AddTemplateNode(MetaSoundObject, NodeID, ClassMetadata, false));
 							}
 						}
 						break;
 
 						case EMetasoundFrontendClassType::Output:
 						{
-							NewGraphNode = CastChecked<UMetasoundEditorGraphNode>(AddOutputNode(MetaSoundObject, NodeID, false));
+							NewGraphNode = Cast<UMetasoundEditorGraphNode>(AddOutputNode(MetaSoundObject, NodeID, false));
 						}
 						break;
 
@@ -2188,7 +2085,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 						case EMetasoundFrontendClassType::VariableDeferredAccessor:
 						case EMetasoundFrontendClassType::Variable:
 						{
-							NewGraphNode = CastChecked<UMetasoundEditorGraphNode>(AddVariableNode(MetaSoundObject, NodeID, false));
+							NewGraphNode = Cast<UMetasoundEditorGraphNode>(AddVariableNode(MetaSoundObject, NodeID, false));
 						}
 						break;
 
@@ -2212,13 +2109,26 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 					if (ensure(NewGraphNode))
 					{
+						// Establish the editor node's identity GUID directly from the frontend Display.Locations
+						// key being iterated. SyncLocationFromFrontendNode (called via GraphBuilderPrivate::AddNode)
+						// picks the first map entry, which is order-sensitive across duplicated page graphs and can
+						// diverge from the outer iterator's current Location.Key.
+						if (Location.Key.IsValid())
+						{
+							NewGraphNode->NodeGuid = Location.Key;
+						}
+						else
+						{
+							// Legacy assets occasionally carry an invalid GUID key from older interface
+							// migrations. Leave the freshly-finalized editor NodeGuid in place; the node
+							// will reposition the next time the user moves it (which routes through
+							// SetNodeLocation and rewrites the entry with a valid GUID).
+							UE_LOGF(LogMetasoundEditor, Display, "Frontend node %ls has an invalid Display.Locations key; editor node will use a fresh GUID until next user move.", *NodeID.ToString());
+						}
 
 						FAssociatedNodes& AssociatedNodeData = AssociatedNodes.FindOrAdd(NodeID);
 						if (AssociatedNodeData.EditorNodes.IsEmpty())
 						{
-							ensureMsgf(NewGraphNode->NodeGuid.IsValid(), TEXT("New editor NodeGuid must be valid."));
-							ensureMsgf(NewGraphNode->NodeGuid == Location.Key, TEXT("New editor NodeGuid must match location key"));
-
 							if (AssociatedNodeData.Node)
 							{
 								ensure(AssociatedNodeData.Node == Pair.Key);
@@ -2265,7 +2175,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 			bool bIsNodeDirty = false;
 
-			IMetasoundEditorModule& EditorModule = FModuleManager::GetModuleChecked<IMetasoundEditorModule>("MetaSoundEditor");
+			IMetasoundEditorModule& EditorModule = FModuleManager::GetModuleChecked<IMetasoundEditorModule>(IMetasoundEditorModule::ModuleName);
 
 			const FGuid& NodeID = InNode.GetID();
 			TArray<const FMetasoundFrontendVertex*> NodeInputs = InBuilder.FindUserModifiableNodeInputs(NodeID);

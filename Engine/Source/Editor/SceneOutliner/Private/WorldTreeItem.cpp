@@ -77,6 +77,12 @@ namespace SceneOutliner
 const FSceneOutlinerTreeItemType FWorldTreeItem::Type(&ISceneOutlinerTreeItem::Type);
 TMap<FName, FWorldTreeItem::FContextMenuProviderFunc> FWorldTreeItem::ContextMenuProviders;
 
+template<>
+struct TWidgetTypeTraits<struct SWorldTreeLabel>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 struct SWorldTreeLabel : FSceneOutlinerCommonLabelData, public SCompoundWidget
 {
 	SLATE_BEGIN_ARGS(SWorldTreeLabel) {}
@@ -115,7 +121,7 @@ struct SWorldTreeLabel : FSceneOutlinerCommonLabelData, public SCompoundWidget
 				SNew(STextBlock)
 				.Text(this, &SWorldTreeLabel::GetDisplayText)
 				.HighlightText(SceneOutliner.GetFilterHighlightText())
-				.ColorAndOpacity(this, &SWorldTreeLabel::GetForegroundColor)
+				.ColorAndOpacity(this, &SWorldTreeLabel::GetForegroundColorInternal)
 				.OnDoubleClicked(this, &SWorldTreeLabel::HandleDoubleClick)
 				.ToolTip(IDocumentation::Get()->CreateToolTip(
 					TAttribute<FText>(this, &SWorldTreeLabel::GetTooltipText),
@@ -125,6 +131,7 @@ struct SWorldTreeLabel : FSceneOutlinerCommonLabelData, public SCompoundWidget
 				))
 			]
 		];
+		SetForegroundColor(TAttribute<FSlateColor>::CreateRaw(this, &SWorldTreeLabel::GetForegroundColorInternal));
 	}
 
 private:
@@ -140,7 +147,7 @@ private:
 	{
 		auto Item = TreeItemPtr.Pin();
 		FText PersistentLevelDisplayName = Item.IsValid() ? FText::FromString(Item->GetWorldName()) : FText();
-		if (Item->CanInteract())
+		if (Item.IsValid() && Item->CanInteract())
 		{
 			return FText::Format(LOCTEXT("WorldLabel_Tooltip", "The {0} level. Double-click to edit World Settings."), PersistentLevelDisplayName);
 		}
@@ -150,7 +157,11 @@ private:
 		}
 	}
 
-	FSlateColor GetForegroundColor() const
+	/**
+	 * Returns the Foreground Color of this widget.
+	 * Used to avoid overriding SCompoundWidget::GetForegroundColor for invalidation to work properly.
+	 */
+	FSlateColor GetForegroundColorInternal() const
 	{
 		if (auto BaseColor = FSceneOutlinerCommonLabelData::GetForegroundColor(*TreeItemPtr.Pin()))
 		{
@@ -163,9 +174,9 @@ private:
 	FReply HandleDoubleClick(const FGeometry& MyGeometry, const FPointerEvent& PointerEvent) const
 	{
 		auto Item = TreeItemPtr.Pin();
-		if (Item->CanInteract())
+		if (Item.IsValid() && Item->CanInteract())
 		{
-			TreeItemPtr.Pin()->OpenWorldSettings();
+			Item->OpenWorldSettings();
 		}
 		return FReply::Handled();
 	}

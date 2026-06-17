@@ -253,7 +253,6 @@ bool FDisplayClusterShadersPreprocess_UVLightCards::RenderPreprocess_UVLightCard
 	}
 
 	RHI_BREADCRUMB_EVENT_STAT(RHICmdList, nDisplay_UVLightCards_Render, "nDisplay_UVLightCards_Render");
-	SCOPED_GPU_STAT(RHICmdList, nDisplay_UVLightCards_Render);
 
 	FRDGBuilder GraphBuilder(RHICmdList);
 
@@ -288,24 +287,12 @@ bool FDisplayClusterShadersPreprocess_UVLightCards::RenderPreprocess_UVLightCard
 	const float ZOffset = UE_OLD_HALF_WORLD_MAX;
 	const float OrthoSize = 0.5f * InParameters.ProjectionPlaneSize;
 
-	if ((bool)ERHIZBuffer::IsInverted)
-	{
-		ViewInitOptions.ProjectionMatrix = FReversedZOrthoMatrix(
-			OrthoSize,
-			OrthoSize,
-			ZScale,
-			ZOffset
-		);
-	}
-	else
-	{
-		ViewInitOptions.ProjectionMatrix = FOrthoMatrix(
-			OrthoSize,
-			OrthoSize,
-			ZScale,
-			ZOffset
-		);
-	}
+	ViewInitOptions.ProjectionMatrix = FReversedZOrthoMatrix(
+		OrthoSize,
+		OrthoSize,
+		ZScale,
+		ZOffset
+	);
 
 	ViewInitOptions.BackgroundColor = FLinearColor::Black;
 

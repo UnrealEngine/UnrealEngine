@@ -218,7 +218,6 @@ public:
 
 	void Construct(const FArguments& InArgs, const TSharedRef<class IPersonaPreviewScene>& InPreviewScene, const TSharedRef<class FAssetEditorToolkit>& InAssetEditorToolkit, int32 InViewportIndex);
 	SAnimationEditorViewportTabBody();
-	virtual ~SAnimationEditorViewportTabBody();
 
 	/** IPersonaViewport interface */
 	virtual TSharedRef<IPersonaViewportState> SaveState() const override;
@@ -396,6 +395,9 @@ private:
 	/** Local axes mode checking function for the specificed type*/
 	bool IsBoneDrawModeSet(int32 BoneDrawMode) const;
 
+	/** Toggles showing all bones when not all bones are shown, none otherwise */
+	void ToggleShowAllBones();
+
 	/** Function to set Local axes mode of the specificed type */
 	void OnSetLocalAxesMode( int32 LocalAxesMode );
 
@@ -551,6 +553,26 @@ public:
 	bool IsCameraFollowEnabled(EAnimationViewportCameraFollowMode InCameraFollowMode) const;
 	FName GetCameraFollowBoneName() const;
 	void ToggleRotateCameraToFollowBone();
+
+	/** Gets the axis for a direction when using the Bone As Camera follow mode */
+	EAxis::Type GetBoneAsCameraAxis(FAnimationViewportClient::EDirection Direction) const;
+
+	/** Sets the axis for a direction when using the Bone As Camera follow mode */
+	void SetBoneAsCameraAxis(FAnimationViewportClient::EDirection Direction, EAxis::Type Axis);
+
+	/** Gets the position offset from the bone origin in world coordiantes for the Bone As Camera follow mode */
+	UE::Math::TVector<double> GetBoneAsCameraPositionOffset() const;
+
+	/** Gets the rotation offset from the bone in world coordiantes for the Bone As Camera follow mode */
+	FRotator GetBoneAsCameraRotationOffset() const;
+	/** Sets the forward axis for the Bone As Camera follow mode */
+
+	/** Sets the position offset from the bone origin in world coordiantes for the Bone As Camera follow mode */
+	void SetBoneAsCameraPositionOffset(UE::Math::TVector<double> Offset);
+
+	/** Sets the rotation offset from the bone in world coordiantes for the Bone As Camera follow mode */
+	void SetBoneAsCameraRotationOffset(const FRotator& Offset);
+
 	bool GetShouldRotateCameraToFollowBone() const;
 	void TogglePauseAnimationOnCameraMove();
 	bool GetShouldPauseAnimationOnCameraMove() const;
@@ -569,10 +591,6 @@ private:
 
 	void OnPauseClothingSimWithAnim();
 	bool IsPausingClothingSimWithAnim();
-
-	/** Enable collision with clothes on attached children */
-	void OnEnableCollisionWithAttachedClothChildren();
-	bool IsEnablingCollisionWithAttachedClothChildren() const;
 
 	/** Show all sections which means the original state */
 	void OnSetSectionsDisplayMode(ESectionDisplayMode DisplayMode);

@@ -19,6 +19,12 @@ class UInterchangeSkeletonFactoryNode : public UInterchangeFactoryBaseNode
 	GENERATED_BODY()
 
 public:
+
+	UInterchangeSkeletonFactoryNode()
+	{
+		SkeletalMeshFactoryNodeUids.Initialize(Attributes.ToSharedRef(), "__SkeletalMeshFactoryNodeUids__");
+	}
+
 	/**
 	 * Initialize node data.
 	 * @param: UniqueID - The unique ID for this node.
@@ -101,16 +107,41 @@ public:
 		IMPLEMENT_NODE_ATTRIBUTE_SETTER_NODELEGATE(UseTimeZeroForBindPose, bool)
 	}
 
-	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Skeleton")
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Skeleton",
+		meta = (DeprecatedFunction, DeprecationMessage = "Use GetCustomSkeletalMeshFactoryNodeUidAtIndex (or GetCustomSkeletalMeshFactoryNodeUids) instead."))
 	bool GetCustomSkeletalMeshFactoryNodeUid(FString& AttributeValue) const
 	{
-		IMPLEMENT_NODE_ATTRIBUTE_GETTER(SkeletalMeshFactoryNodeUid, FString);
+		if (GetCustomSkeletalMeshFactoryNodeCount() > 0)
+		{
+			GetCustomSkeletalMeshFactoryNodeUidAtIndex(0, AttributeValue);
+			return true;
+		}
+
+		return false;
 	}
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Skeleton")
-	bool SetCustomSkeletalMeshFactoryNodeUid(const FString& AttributeValue)
+	int32 GetCustomSkeletalMeshFactoryNodeCount() const
 	{
-		IMPLEMENT_NODE_ATTRIBUTE_SETTER_NODELEGATE(SkeletalMeshFactoryNodeUid, FString)
+		return SkeletalMeshFactoryNodeUids.GetCount();
+	}
+
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Skeleton")
+	void GetCustomSkeletalMeshFactoryNodeUids(TArray<FString>& OutDependencies) const
+	{
+		SkeletalMeshFactoryNodeUids.GetItems(OutDependencies);
+	}
+
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Skeleton")
+	void GetCustomSkeletalMeshFactoryNodeUidAtIndex(const int32 Index, FString& OutDependency) const
+	{
+		SkeletalMeshFactoryNodeUids.GetItem(Index, OutDependency);
+	}
+
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Skeleton")
+	bool AddCustomSkeletalMeshFactoryNodeUid(const FString& InDependency)
+	{
+		return SkeletalMeshFactoryNodeUids.AddItem(InDependency);
 	}
 
 private:
@@ -152,7 +183,10 @@ private:
 	//Skeleton
 	const UE::Interchange::FAttributeKey Macro_CustomRootJointIDKey = UE::Interchange::FAttributeKey(TEXT("RootJointID"));
 	const UE::Interchange::FAttributeKey Macro_CustomUseTimeZeroForBindPoseKey = UE::Interchange::FAttributeKey(TEXT("UseTimeZeroForBindPose"));
-	const UE::Interchange::FAttributeKey Macro_CustomSkeletalMeshFactoryNodeUidKey = UE::Interchange::FAttributeKey(TEXT("SkeletalMeshFactoryNodeUid"));
+	//const UE::Interchange::FAttributeKey Macro_CustomSkeletalMeshFactoryNodeUidKey = UE::Interchange::FAttributeKey(TEXT("SkeletalMeshFactoryNodeUid"));
+	const UE::Interchange::FAttributeKey Macro_CustomSkeletalMeshFactoryNodeUidKey = UE::Interchange::FAttributeKey(TEXT("SkeletalMeshFactoryNodeUids"));
+	
+	UE::Interchange::TArrayAttributeHelper<FString> SkeletalMeshFactoryNodeUids;
 	
 protected:
 #if WITH_ENGINE

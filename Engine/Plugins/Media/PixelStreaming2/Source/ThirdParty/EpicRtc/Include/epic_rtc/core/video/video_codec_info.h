@@ -22,7 +22,7 @@ public:
      * Codec specific parameters that might be translated to sdp.
      * As an example, for H264 this might be the profile-level or packetization-mode.
      */
-    virtual EPICRTC_API EpicRtcVideoParameterPairArrayInterface* GetParameters() = 0;
+    virtual EPICRTC_API EpicRtcParameterPairArrayInterface* GetParameters() = 0;
 
     /**
      * Scalability modes this codec supports.

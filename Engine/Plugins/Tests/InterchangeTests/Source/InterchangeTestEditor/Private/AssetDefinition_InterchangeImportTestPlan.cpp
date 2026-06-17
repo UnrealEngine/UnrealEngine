@@ -6,7 +6,10 @@
 
 TConstArrayView<FAssetCategoryPath> UAssetDefinition_InterchangeImportTestPlan::GetAssetCategories() const
 {
-	static const auto Categories = { FAssetCategoryPath(NSLOCTEXT("AssetDefinition_InterchangeImportTestPlan_Category", "Name", "Interchange Import Test Plan")) };
+	static const auto Categories = 
+		{
+			FAssetCategoryPath(EAssetCategoryPaths::Misc ,NSLOCTEXT("AssetDefinition", "InterchangeImportTestPlan_SubMenu", "Other"), ECategoryMenuType::Section)
+		};
 	return Categories;
 }
 

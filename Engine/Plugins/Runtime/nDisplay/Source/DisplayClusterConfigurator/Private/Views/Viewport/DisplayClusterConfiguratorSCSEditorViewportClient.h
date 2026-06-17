@@ -41,6 +41,7 @@ public:
 	virtual void TrackingStopped() override;
 	virtual bool BeginTransform(const FGizmoState& InState) override;
 	virtual bool EndTransform(const FGizmoState& InState) override;
+	virtual bool OnTransformCanceled(const FGizmoState& InState) override;
 	virtual UE::Widget::EWidgetMode GetWidgetMode() const override;
 	virtual void SetWidgetMode(UE::Widget::EWidgetMode NewMode) override;
 	virtual void SetWidgetCoordSystemSpace(ECoordSystem NewCoordSystem) override;

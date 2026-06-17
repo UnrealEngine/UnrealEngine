@@ -25,10 +25,13 @@ DEFINE_LOG_CATEGORY_STATIC(LogSkeletalMeshLODImporterData, Log, All);
 
 void FSkeletalMeshImportData::CopyDataNeedByMorphTargetImport(FSkeletalMeshImportData& Other) const
 {
-	//The points array is the only data we need to compute the morph target in the skeletalmesh build
 	Other.Points = Points;
 	//PointToRawMap should not be save when saving morph target data, we only need it temporary to gather the point from the fbx shape
 	Other.PointToRawMap = PointToRawMap;
+
+	Other.Faces = Faces;
+	Other.bHasNormals = bHasNormals;
+	Other.bHasTangents = bHasTangents;
 }
 
 void FSkeletalMeshImportData::KeepAlternateSkinningBuildDataOnly()
@@ -572,7 +575,7 @@ void FReductionBaseSkeletalMeshBulkData::LoadReductionData(FSkeletalMeshLODModel
 			//This call will filled missing chunked data for old asset that cannot build normal and chunking (not re import since the new skeletal mesh chunk build refactor)
 			if (!BaseLODModel.bIsBuildDataAvailable)
 			{
-				BaseLODModel.UpdateChunkedSectionInfo(Owner ? Owner->GetName() : FString(TEXT("")));
+				BaseLODModel.UpdateChunkedSectionInfo(Owner ? Owner->GetName() : FString());
 			}
 		}
 		// Unlock the bulk data
@@ -707,7 +710,7 @@ FArchive& operator<<(FArchive& Ar, FSkeletalMeshImportData& RawMesh)
 	//We now save it after the processing is done so for old version we do it here when loading
 	if (Ar.IsLoading() && Version < RAW_SKELETAL_MESH_BULKDATA_VER_AlternateInfluence)
 	{
-		SkeletalMeshImportUtils::ProcessImportMeshInfluences(RawMesh, FString(TEXT("Unknown"))); // Not sure how to get owning mesh name at this point...
+		SkeletalMeshImportUtils::ProcessImportMeshInfluences(RawMesh, FString("Unknown")); // Not sure how to get owning mesh name at this point...
 	}
 
 	
@@ -2877,18 +2880,17 @@ FSkeletalMeshImportData FSkeletalMeshImportData::CreateFromMeshDescription(const
 	FSkeletalMeshAttributes::FBonePoseAttributesConstRef BonePoses = MeshAttributes.GetBonePoses();
 	if (BoneNames.IsValid() && BoneParentIndices.IsValid() && BonePoses.IsValid())
 	{
-		auto GetNumChildren = [&](const int32 ParentIndex)
+		TArray<int32> NumChildren;
+		NumChildren.Init(0, Bones.Num());
+		
+		for (const FBoneID& BoneId : Bones.GetElementIDs())
 		{
-			int32 NumChildren = 0;
-			for (const FBoneID& BoneId : Bones.GetElementIDs())
+			const int32 ParentIndex = BoneParentIndices.Get(BoneId);
+			if (ParentIndex != INDEX_NONE)
 			{
-				if (BoneParentIndices.Get(BoneId) == ParentIndex)
-				{
-					NumChildren++;
-				}
+				++NumChildren[ParentIndex];
 			}
-			return NumChildren;
-		};
+		}
 
 		int32 Index = 0;
 		for (const FBoneID& BoneId : Bones.GetElementIDs())
@@ -2897,7 +2899,7 @@ FSkeletalMeshImportData FSkeletalMeshImportData::CreateFromMeshDescription(const
 			NewBone.Name = BoneNames.Get(BoneId).ToString();
 			NewBone.ParentIndex = BoneParentIndices.Get(BoneId);
 			NewBone.BonePos.Transform = FTransform3f(BonePoses.Get(BoneId));
-			NewBone.NumChildren = GetNumChildren(Index);
+			NewBone.NumChildren = NumChildren[Index];
 			SkelMeshImportData.RefBonesBinary.Emplace(MoveTemp(NewBone));
 			Index++;
 		}

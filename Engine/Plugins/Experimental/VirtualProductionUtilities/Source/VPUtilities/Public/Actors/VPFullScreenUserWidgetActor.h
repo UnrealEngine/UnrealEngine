@@ -7,7 +7,7 @@
 #include "VPFullScreenUserWidgetActor.generated.h"
 
 
-class UVPFullScreenUserWidget;
+class UViewportWidgetOverlay;
 
 /**
  * Widgets are first rendered to a render target, then that render target is displayed in the world.
@@ -46,7 +46,7 @@ private:
 protected:
 	/** */
 	UPROPERTY(VisibleAnywhere, Instanced, NoClear, Category = "User Interface", meta = (ShowOnlyInnerProperties))
-	TObjectPtr<UVPFullScreenUserWidget> ScreenUserWidget;
+	TObjectPtr<UViewportWidgetOverlay> ScreenUserWidget;
 
 #if WITH_EDITORONLY_DATA
 	/** Display requested and will be executed on the first frame because we can't call BP function in the loading phase */

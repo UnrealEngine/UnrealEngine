@@ -59,7 +59,6 @@ public:
 	SHADER_USE_PARAMETER_STRUCT(FGenerateMipsPS, FGlobalShader);
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
-		SHADER_PARAMETER(FVector2f, HalfTexelSize)
 		SHADER_PARAMETER(float, Level)
 		SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D, MipInSRV)
 		SHADER_PARAMETER_SAMPLER(SamplerState, MipSampler)
@@ -167,7 +166,6 @@ void FGenerateMips::ExecuteRaster(FRDGBuilder& GraphBuilder, ERHIFeatureLevel::T
 			SRVDesc.FirstArraySlice = SliceIndex;
 
 			FGenerateMipsPS::FParameters* PassParameters = GraphBuilder.AllocParameters<FGenerateMipsPS::FParameters>();
-			PassParameters->HalfTexelSize = FVector2f(0.5f / DestTextureSize.X, 0.5f / DestTextureSize.Y);
 			PassParameters->Level = InputMipLevel;
 			PassParameters->MipInSRV = GraphBuilder.CreateSRV(SRVDesc);
 			PassParameters->MipSampler = Sampler;

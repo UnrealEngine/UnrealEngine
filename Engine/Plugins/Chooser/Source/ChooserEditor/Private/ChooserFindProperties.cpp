@@ -105,7 +105,6 @@ void UChooserFindProperties::ReplaceInAsset(const FAssetData& InAssetData) const
 			{
 				if (FChooserColumnBase* ColumnData = Column.GetMutablePtr<FChooserColumnBase>())
 				{
-					FStringBuilderBase StringBuilder;
 					ColumnData->GetInputValue()->ReplaceString(GetFindString(),GetSearchCase(),GetFindWholeWord(), GetReplaceString());
 				}
 			}
@@ -126,7 +125,7 @@ void UChooserFindProperties::RemoveInAsset(const FAssetData& InAssetData) const
 			{
 				if (FChooserColumnBase* ColumnData = Column.GetMutablePtr<FChooserColumnBase>())
 				{
-					FStringBuilderBase StringBuilder;
+					TStringBuilder<256> StringBuilder;
 					ColumnData->GetInputValue()->AddSearchNames(StringBuilder);
 					
 					bool bMatched = false;

@@ -24,7 +24,7 @@ class FRigVMLocalVariableDetailCustomization : public IDetailCustomization
 	FRigVMLocalVariableDetailCustomization()
 	: GraphBeingCustomized(nullptr)
 	, BlueprintBeingCustomized(nullptr)
-	, NameValidator((const FRigVMAssetInterfacePtr)nullptr, nullptr, NAME_None)
+	, NameValidator((const FRigVMEditorAssetInterfacePtr)nullptr, nullptr, NAME_None)
 	{}
 
 	
@@ -42,7 +42,7 @@ public:
 private:
 
 	URigVMGraph* GraphBeingCustomized;
-	FRigVMAssetInterfacePtr BlueprintBeingCustomized;
+	FRigVMEditorAssetInterfacePtr BlueprintBeingCustomized;
 	FRigVMGraphVariableDescription VariableDescription;
 	TArray<TWeakObjectPtr<URigVMDetailsViewWrapperObject>> ObjectsBeingCustomized;
 

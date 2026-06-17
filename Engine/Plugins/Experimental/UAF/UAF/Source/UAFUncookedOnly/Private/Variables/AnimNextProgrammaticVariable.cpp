@@ -17,7 +17,7 @@ bool FAnimNextProgrammaticVariable::SetType(const FAnimNextParamType& InType, bo
 	Type = InType;
 
 	DefaultValue.Reset();
-	DefaultValue.AddProperties({ FPropertyBagPropertyDesc(IAnimNextRigVMVariableInterface::ValueName, Type.GetContainerType(), Type.GetValueType(), Type.GetValueTypeObject()) });
+	DefaultValue.AddProperties({ FPropertyBagPropertyDesc(IUAFRigVMVariableInterface::ValueName, Type.GetContainerType(), Type.GetValueType(), Type.GetValueTypeObject()) });
 
 	return true;
 }
@@ -34,7 +34,7 @@ void FAnimNextProgrammaticVariable::SetVariableName(FName InName, bool bSetupUnd
 
 bool FAnimNextProgrammaticVariable::SetDefaultValue(TConstArrayView<uint8> InValue, bool bSetupUndoRedo)
 {
-	const FPropertyBagPropertyDesc* Desc = DefaultValue.FindPropertyDescByName(IAnimNextRigVMVariableInterface::ValueName);
+	const FPropertyBagPropertyDesc* Desc = DefaultValue.FindPropertyDescByName(IUAFRigVMVariableInterface::ValueName);
 	if (Desc == nullptr)
 	{
 		UE_LOGFMT(LogAnimation, Error, "FAnimNextProgrammaticVariable::SetDefaultValue: Could not find default value in property bag");
@@ -57,13 +57,13 @@ bool FAnimNextProgrammaticVariable::SetDefaultValue(TConstArrayView<uint8> InVal
 
 bool FAnimNextProgrammaticVariable::SetDefaultValueFromString(const FString& InDefaultValue, bool bSetupUndoRedo)
 {
-	if (DefaultValue.SetValueSerializedString(IAnimNextRigVMVariableInterface::ValueName, InDefaultValue) != EPropertyBagResult::Success)
+	if (DefaultValue.SetValueSerializedString(IUAFRigVMVariableInterface::ValueName, InDefaultValue) != EPropertyBagResult::Success)
 	{
 		UE_LOGFMT(LogAnimation, Error, "FAnimNextProgrammaticVariable::FromRigVMGraphFunctionArgument: Could not set value from string");
 		return false;
 	}
 
-	return false;
+	return true;
 }
 
 const FInstancedPropertyBag& FAnimNextProgrammaticVariable::GetPropertyBag() const
@@ -78,7 +78,7 @@ FInstancedPropertyBag& FAnimNextProgrammaticVariable::GetMutablePropertyBag()
 
 bool FAnimNextProgrammaticVariable::GetDefaultValue(const FProperty*& OutProperty, TConstArrayView<uint8>& OutValue) const
 {
-	const FPropertyBagPropertyDesc* Desc = DefaultValue.FindPropertyDescByName(IAnimNextRigVMVariableInterface::ValueName);
+	const FPropertyBagPropertyDesc* Desc = DefaultValue.FindPropertyDescByName(IUAFRigVMVariableInterface::ValueName);
 	if (Desc == nullptr)
 	{
 		UE_LOGFMT(LogAnimation, Error, "FAnimNextProgrammaticVariable::FromRigVMGraphFunctionArgument: Could not find default value in property bag");
@@ -98,6 +98,12 @@ const uint8* FAnimNextProgrammaticVariable::GetValuePtr() const
 	const UPropertyBag* PropertyBagStruct = PropertyBag.GetPropertyBagStruct();
 	const uint8* Memory = PropertyBag.GetValue().GetMemory();
 	return PropertyBagStruct && Memory ? PropertyBagStruct->GetPropertyDescs()[0].CachedProperty->ContainerPtrToValuePtr<uint8>(Memory) : nullptr;
+}
+
+FGuid FAnimNextProgrammaticVariable::GetGuid() const
+{
+	// [TODO] this assumes Variable.Name being unique yet consistent across compilations
+	return FGuid::NewDeterministicGuid(Name.ToString(), FCrc::StrCrc32<TCHAR>(TEXT("ProgrammaticVariableGUID")));
 }
 
 FAnimNextProgrammaticVariable FAnimNextProgrammaticVariable::FromRigVMGraphFunctionArgument(const FRigVMGraphFunctionArgument& RigVMGraphFunctionArgument)

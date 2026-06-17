@@ -127,6 +127,15 @@ DECLARE_DELEGATE_OneParam(FOnVector4ValueChanged, FVector4&)
 /** Invoked when a list view has reached its target offset.  */
 DECLARE_DELEGATE(FOnFinishedScrolling);
 
+/** Invoked when the touch has started.  */
+DECLARE_DELEGATE(FOnTouchStart);
+
+/** Invoked when the touch has moved.  */
+DECLARE_DELEGATE(FOnTouchMove);
+
+/** Invoked when the touch has ended.  */
+DECLARE_DELEGATE(FOnTouchEnd);
+
 DECLARE_DELEGATE(FOnTableViewBadState);
 
 template< typename ArgumentType >
@@ -245,6 +254,9 @@ DECLARE_DELEGATE_RetVal_ThreeParams(bool, FAccessSourceCode, const FString& /*Fi
 
 /** A Delegate for an asset object to access */
 DECLARE_DELEGATE_RetVal_OneParam(bool, FAccessAsset, UObject* /*InAsset*/);
+
+/** A Delegate for an debug object to access */
+DECLARE_DELEGATE_RetVal_OneParam(bool, FAccessDebugObject, UObject* /*InObject*/);
 
 /** A delegate for a callback during OnKeyDown from an SWidget */
 DECLARE_DELEGATE_RetVal_TwoParams(FReply, FOnKeyDown, const FGeometry&, const FKeyEvent&);

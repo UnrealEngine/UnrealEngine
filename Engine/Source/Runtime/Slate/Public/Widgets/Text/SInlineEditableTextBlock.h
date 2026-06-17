@@ -23,11 +23,19 @@ class SHorizontalBox;
 class SMultiLineEditableTextBox;
 class STextBlock;
 
+template <>
+struct TWidgetTypeTraits<class SInlineEditableTextBlock>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /**
  * Slate's InlineEditableTextBlock's are double selectable to go from a STextBlock to become SEditableTextBox.
  */
 class SInlineEditableTextBlock: public SCompoundWidget
 {
+	SLATE_DECLARE_WIDGET_API(SInlineEditableTextBlock, SCompoundWidget, SLATE_API)
+
 	SLATE_BEGIN_ARGS( SInlineEditableTextBlock )
 		: _Text()
 		, _HintText()
@@ -45,6 +53,7 @@ class SInlineEditableTextBlock: public SCompoundWidget
 		, _LineBreakPolicy()
 		, _IsReadOnly(false)
 		, _MultiLine(false)
+		, _DoubleSelectDelay(0.5f)
 		, _DelayedLeftClickEntersEditMode(true)
 		, _ModiferKeyForNewLine(EModifierKey::None)
 		, _OverflowPolicy()
@@ -99,6 +108,9 @@ class SInlineEditableTextBlock: public SCompoundWidget
 		/** True if the editable text block is multi-line */
 		SLATE_ARGUMENT( bool, MultiLine )
 
+		/** The length of delay to enter edit mode after selection, if zero, it will enter edit mode on double click */
+		SLATE_ARGUMENT( float, DoubleSelectDelay )
+
 		/** True if left-clicking will enter edit mode after a delay. */
 		SLATE_ARGUMENT( bool, DelayedLeftClickEntersEditMode )
 
@@ -129,6 +141,8 @@ class SInlineEditableTextBlock: public SCompoundWidget
 		SLATE_ARGUMENT(TOptional<ETextOverflowPolicy>, OverflowPolicy)
 	SLATE_END_ARGS()
 
+	SLATE_API SInlineEditableTextBlock();
+
 	SLATE_API ~SInlineEditableTextBlock();
 
 	/**
@@ -138,6 +152,8 @@ class SInlineEditableTextBlock: public SCompoundWidget
 	 * @param	InViewModel			The UI logic not specific to slate
 	 */
 	SLATE_API void Construct( const FArguments& InArgs );
+
+	SLATE_API virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
 
 	/**
 	 * See SWidget::SupportsKeyboardFocus().
@@ -154,8 +170,6 @@ class SInlineEditableTextBlock: public SCompoundWidget
 
 	SLATE_API virtual FReply OnKeyDown( const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent ) override;
 
-	//virtual void Tick( const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime ) override;
-	 
 	/** Switches the widget to editing mode */
 	SLATE_API void EnterEditingMode();
 
@@ -172,7 +186,11 @@ class SInlineEditableTextBlock: public SCompoundWidget
 	 *
 	 * @param  InMaximumLength		Length to check for. Only values superior to 0 will be taken into account, otherwise no length check will occur.
 	 */
-	SLATE_API void SetMaximumLength(const TAttribute<int32>& InMaximumLength);
+	SLATE_API void SetMaximumLength(TAttribute<int32> InMaximumLength);
+	TSlateAttributeRef<int32> GetMaximumLengthAttribute() const
+	{
+		return TSlateAttributeRef<int32>{SharedThis(this), MaximumLengthAttribute};
+	}
 
 	SLATE_API void SetText( const TAttribute< FText >& InText );
 	SLATE_API void SetText( const FString& InText );
@@ -203,6 +221,9 @@ class SInlineEditableTextBlock: public SCompoundWidget
 protected:
 	/** Callback for the text box's OnTextChanged event */
 	SLATE_API void OnTextChanged(const FText& InText);
+
+	/** Validate the given text by verifying its length and by calling OnVerifyTextChanged if bound. */
+	SLATE_API bool IsTextAllowed(const FText& InText, FText& OutErrorMessage) const;
 
 	/** Callback when the text box is committed, switches back to label mode. */ 
 	SLATE_API void OnTextBoxCommitted(const FText& InText, ETextCommit::Type InCommitType);
@@ -248,8 +269,11 @@ protected:
 	/** Attribute to look up if the widget is read-only */
 	TAttribute< bool > bIsReadOnly;
 
+#if WITH_EDITORONLY_DATA
 	/** Maximum text length that will be accepted by the widget */
-	TAttribute<int32> MaximumLength;
+	UE_DEPRECATED(5.8, "Use SetMaximumLength / GetMaximumLengthAttribute")
+	TSlateDeprecatedTAttribute<int32> MaximumLength;
+#endif
 
 	/** Widget to focus when we finish editing */
 	TWeakPtr<SWidget> WidgetToFocus;
@@ -262,8 +286,11 @@ private:
 	/** Set editable text */
 	void SetEditableText( const TAttribute< FText >& InNewText );
 
+	FText GetEditableText() const;
+
 	/** Set textbox error */
 	void SetTextBoxError( const FText& ErrorText );
+	bool HasTextBoxError() const;
 
 	/** Active timer to trigger entry into edit mode after a delay */
 	EActiveTimerReturnType TriggerEditMode(double InCurrentTime, float InDeltaTime);
@@ -271,10 +298,15 @@ private:
 	/** The handle to the active timer */
 	TWeakPtr<FActiveTimerHandle> ActiveTimerHandle;
 
+	/** Maximum text length that will be accepted by the widget */
+	TSlateAttribute<int32> MaximumLengthAttribute;
+
+	mutable bool bNeedsMaximumLengthChecked = false;
+
 protected:
 	/** When selection of widget is managed by another widget, this delays the "double select" from 
 	occurring immediately, offering a chance for double clicking to take action. */
-	float DoubleSelectDelay;
+	float DoubleSelectDelay = 0.5f;
 
 	/** Attribute to look up if the widget is multiline */
 	uint8 bIsMultiLine:1;

@@ -4,13 +4,13 @@
 
 #include "Containers/Array.h"
 #include "Containers/UnrealString.h"
-#include "CookArtifactReader.h"
+#include "Cooker/CookArtifactReader.h"
 #include "GenericPlatform/GenericPlatformFile.h"
 
 class FArchive;
 
 class FCookArtifactReaderCommon
-	: public ICookArtifactReader
+	: public UE::Cook::ICookArtifactReader
 {
 public:
 	virtual ~FCookArtifactReaderCommon() = default;

@@ -26,7 +26,6 @@ class FRHIRenderTargetView;
 class FRHISetRenderTargetsInfo;
 class FRHIShaderBindingLayout;
 struct FViewportBounds;
-struct FRayTracingGeometryInstance;
 struct FRayTracingShaderBindings;
 struct FRayTracingGeometrySegment;
 struct FRayTracingGeometryBuildParams;
@@ -38,7 +37,6 @@ enum class EAsyncComputeBudget;
 
 struct FRHIBufferRange;
 struct FRHIPerCategoryDrawStats;
-struct FRHIDrawStats;
 struct FRHICopyTextureInfo;
 
 
@@ -256,9 +254,7 @@ public:
 class IRHIComputeContext
 {
 public:
-	virtual ~IRHIComputeContext()
-	{
-	}
+	virtual ~IRHIComputeContext() = default;
 
 	virtual ERHIPipeline GetPipeline() const
 	{
@@ -324,7 +320,7 @@ public:
 		FRHIBuffer* RecordArgBuffer,
 		TConstArrayView<FRHIShaderParameterResource> SharedBindlessParameters,
 		TConstArrayView<FRHIShaderBundleComputeDispatch> Dispatches,
-		bool bEmulated) {}
+		ERHIShaderBundleMethod Method) {}
 
 	virtual void RHIDispatchGraphicsShaderBundle(
 		FRHIShaderBundle* ShaderBundle,
@@ -332,13 +328,15 @@ public:
 		const FRHIShaderBundleGraphicsState& BundleState,
 		TConstArrayView<FRHIShaderParameterResource> SharedBindlessParameters,
 		TConstArrayView<FRHIShaderBundleGraphicsDispatch> Dispatches,
-		bool bEmulated) {}
+		ERHIShaderBundleMethod Method) {}
 
+#if ENABLE_RHI_VALIDATION
 	virtual void RHIBeginUAVOverlap() {}
 	virtual void RHIEndUAVOverlap() {}
 
 	virtual void RHIBeginUAVOverlap(TConstArrayView<FRHIUnorderedAccessView*> UAVs) {}
 	virtual void RHIEndUAVOverlap(TConstArrayView<FRHIUnorderedAccessView*> UAVs) {}
+#endif
 
 	virtual void RHISetShaderParameters(FRHIComputeShader* ComputeShader, TConstArrayView<uint8> InParametersData, TConstArrayView<FRHIShaderParameter> InParameters, TConstArrayView<FRHIShaderParameterResource> InResourceParameters, TConstArrayView<FRHIShaderParameterResource> InBindlessParameters) = 0;
 
@@ -531,7 +529,9 @@ public:
 		return Resource->TrackedAccess.Pipelines != ERHIPipeline::None ? Resource->TrackedAccess.Pipelines : ERHIPipeline::Graphics;
 	}
 
+	UE_DEPRECATED(5.8, "RHIGetNativeCommandBuffer has been deprecated. Use RHI platform-specific interfaces to retrieve the native command buffer from a bottom-of-pipe RHI command list in a typesafe way.")
 	virtual void* RHIGetNativeCommandBuffer() { return nullptr; }
+
 	virtual void RHIPostExternalCommandsReset() { }
 
 private:
@@ -561,11 +561,9 @@ public:
 #endif
 
 protected:
-#if RHI_NEW_GPU_PROFILER
 	// Used to accumulate draw call and primitive counts,
 	// via the RHI_DRAW_CALL_INC / RHI_DRAW_CALL_STATS macros.
 	UE::RHI::GPUProfiler::FEvent::FStats StatEvent {};
-#endif
 };
 
 /** Context that is used to generate Upload commands. */
@@ -618,25 +616,21 @@ struct FRayTracingSceneBuildParams
 	FRHIBuffer* HitGroupContributionsBuffer = nullptr;
 	uint32 HitGroupContributionsBufferOffset = 0;
 
+	// Buffer of actual number of instances used for indirect acceleration structure build (if supported)
+	FRHIBuffer* InstanceCountBuffer = nullptr;
+	uint32 InstanceCountBufferOffset = 0;
+
 	uint32 NumInstances = 0;
 
 	// Unique list of geometries referenced by all instances in this scene.
 	// Any referenced geometry is kept alive while the scene is alive.
 	TConstArrayView<FRHIRayTracingGeometry*> ReferencedGeometries;
 
-	UE_DEPRECATED(5.6, "No longer necessary.")
-	TConstArrayView<FRHIRayTracingGeometry*> PerInstanceGeometries;
+	// Unique list of buffers referenced by instances in this scene.
+	// Any referenced buffer is kept alive while the scene is alive.
+	TConstArrayView<FRHIBuffer*> ReferencedBuffers;
 
 	EAccelerationStructureBuildMode BuildMode = EAccelerationStructureBuildMode::Build;
-
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	FRayTracingSceneBuildParams() = default;
-	FRayTracingSceneBuildParams(const FRayTracingSceneBuildParams&) = default;
-	FRayTracingSceneBuildParams& operator=(const FRayTracingSceneBuildParams&) = default;
-	FRayTracingSceneBuildParams(FRayTracingSceneBuildParams&&) = default;
-	FRayTracingSceneBuildParams& operator=(FRayTracingSceneBuildParams&&) = default;
-	~FRayTracingSceneBuildParams() = default;
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 };
 
 struct FRayTracingClusterOperationParams
@@ -692,9 +686,7 @@ struct FCopyBufferRegionParams
 class IRHICommandContext : public IRHIComputeContext
 {
 public:
-	virtual ~IRHICommandContext()
-	{
-	}
+	virtual ~IRHICommandContext() = default;
 
 	virtual ERHIPipeline GetPipeline() const override
 	{
@@ -722,16 +714,6 @@ public:
 	virtual void RHIBeginRenderQuery(FRHIRenderQuery* RenderQuery) = 0;
 
 	virtual void RHIEndRenderQuery(FRHIRenderQuery* RenderQuery) = 0;
-
-#if (RHI_NEW_GPU_PROFILER == 0)
-	virtual void RHICalibrateTimers(FRHITimestampCalibrationQuery* CalibrationQuery)
-	{
-		/* empty default implementation */
-	}
-#endif
-
-	// This method is queued with an RHIThread, otherwise it will flush after it is queued; without an RHI thread there is no benefit to queuing this frame advance commands
-	virtual void RHIEndDrawingViewport(FRHIViewport* Viewport, bool bPresent, bool bLockToVsync) = 0;
 
 	virtual void RHISetStreamSource(uint32 StreamIndex, FRHIBuffer* VertexBuffer, uint32 Offset) = 0;
 
@@ -790,8 +772,6 @@ public:
 	virtual void RHIDrawPrimitive(uint32 BaseVertexIndex, uint32 NumPrimitives, uint32 NumInstances) = 0;
 
 	virtual void RHIDrawPrimitiveIndirect(FRHIBuffer* ArgumentBuffer, uint32 ArgumentOffset) = 0;
-
-	virtual void RHIDrawIndexedIndirect(FRHIBuffer* IndexBufferRHI, FRHIBuffer* ArgumentsBufferRHI, int32 DrawArgumentsIndex, uint32 NumInstances) = 0;
 
 	// @param NumPrimitives need to be >0 
 	virtual void RHIDrawIndexedPrimitive(FRHIBuffer* IndexBuffer, int32 BaseVertexIndex, uint32 FirstInstance, uint32 NumVertices, uint32 StartIndex, uint32 NumPrimitives, uint32 NumInstances) = 0;
@@ -863,11 +843,6 @@ public:
 
 	virtual void RHICopyBufferRegion(FRHIBuffer* DestBuffer, uint64 DstOffset, FRHIBuffer* SourceBuffer, uint64 SrcOffset, uint64 NumBytes) = 0;
 
-	virtual void RHIClearShaderBindingTable(FRHIShaderBindingTable* SBT)
-	{
-		checkNoEntry();
-	}
-	
 	virtual void RHISetBindingsOnShaderBindingTable(FRHIShaderBindingTable* SBT, FRHIRayTracingPipelineState* Pipeline, uint32 NumBindings, const FRayTracingLocalShaderBindings* Bindings, ERayTracingBindingType BindingType)
 	{
 		checkNoEntry();

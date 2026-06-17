@@ -131,7 +131,7 @@ void AXRCreativeAvatar::OnConstruction(const FTransform& InTransform)
 		ToolsComponent->InitializeComponent();
 	}
 	UXRCreativeEditorSettings* Settings = UXRCreativeEditorSettings::GetXRCreativeEditorSettings();
-	UE_LOG(LogXRCreative, Log, TEXT("Handedness: %s"), *UEnum::GetValueAsString(Settings->Handedness) );
+	UE_LOGF(LogXRCreative, Log, "Handedness: %ls", *UEnum::GetValueAsString(Settings->Handedness) );
 	
 	if (Settings->Handedness == EXRCreativeHandedness::Left)
 	{
@@ -334,7 +334,7 @@ void AXRCreativeAvatar::PlayHapticEffect(UHapticFeedbackEffect_Base* HapticEffec
 			ActiveHapticEffect_Right = MakeShareable(new FActiveHapticFeedbackEffect(HapticEffect, Scale, bLoop));
 			break;
 		default:
-			UE_LOG(LogXRCreative, Warning, TEXT("invalid hand specified (%d) for feedback effect %s. Only left and right hand controllers supported"), (int32)Hand, *HapticEffect->GetName());
+			UE_LOGF(LogXRCreative, Warning, "invalid hand specified (%d) for feedback effect %ls. Only left and right hand controllers supported", (int32)Hand, *HapticEffect->GetName());
 		}
 	}
 }

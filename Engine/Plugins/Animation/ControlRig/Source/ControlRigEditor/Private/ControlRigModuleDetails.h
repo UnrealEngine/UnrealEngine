@@ -12,7 +12,7 @@
 #include "Editor/ControlRigWrapperObject.h"
 #include "Styling/SlateTypes.h"
 #include "IPropertyUtilities.h"
-#include "SSearchableComboBox.h"
+#include "Widgets/Input/SSearchableComboBox.h"
 #include "Widgets/Input/SSegmentedControl.h"
 #include "DetailCategoryBuilder.h"
 #include "DetailLayoutBuilder.h"
@@ -23,12 +23,14 @@
 #include "Styling/AppStyle.h"
 #include "Algo/Transform.h"
 #include "IPropertyUtilities.h"
-#include "Editor/SRigHierarchyTreeView.h"
+#include "Editor/ControlRigShowSchematicViewportOverride.h"
 
 class IPropertyHandle;
 
 class FRigModuleInstanceDetails : public IDetailCustomization
 {
+	using FControlRigShowSchematicViewportOverride = UE::ControlRigEditor::FControlRigShowSchematicViewportOverride;
+
 public:
 
 	/** IDetailCustomization interface */
@@ -43,12 +45,20 @@ public:
 	FText GetName() const;
 	void SetName(const FText& InValue, ETextCommit::Type InCommitType, const TSharedRef<IPropertyUtilities> PropertyUtilities);
 	bool OnVerifyNameChanged(const FText& InText, FText& OutErrorMessage);
-	FText GetRigClassPath() const;
-	FReply HandleOpenRigModuleAsset() const;
+
 	TArray<FRigModuleConnector> GetConnectors() const;
 	FRigElementKeyRedirector GetConnections() const;
 
 	void OnConfigValueChanged(const FPropertyChangedEvent& InPropertyChangedEvent);
+
+	// Routed from each module's UControlRigWrapperObject. Mirrors the wrapper's UPROPERTY
+	// state back into the rig's variables memory, then defers to OnConfigValueChanged for
+	// override-path reconstruction + SetConfigValueInModule. The wrapper-driven path is used
+	// for BP-independent rigs where variables live in a UPropertyBag, so that downstream
+	// customizations (e.g. shape-name combo) discover the UControlRig via GetOuterObjects()
+	// instead of seeing a bare FStructOnScope.
+	void OnWrapperConfigValueChanged(URigVMDetailsViewWrapperObject* InWrapper, const FString& InPropertyPath, FPropertyChangedChainEvent& InEvent);
+
 	bool OnConnectorTargetChanged(TArray<FRigElementKey> InTargets, FRigModuleConnector InConnector);
 
 	FText GetConstructionStartSpawnIndex() const;
@@ -59,7 +69,6 @@ public:
 		FPerModuleInfo()
 			: ModuleName(NAME_None)
 			, Module()
-			, DefaultModule()
 		{}
 
 		bool IsValid() const { return Module.IsValid(); }
@@ -74,21 +83,16 @@ public:
 		{
 			return (UModularRig*)Module.GetModularRig();
 		}
-		
-		UModularRig* GetDefaultRig() const
-		{
-			if(DefaultModule.IsValid())
-			{
-				return (UModularRig*)DefaultModule.GetModularRig();
-			}
-			return GetModularRig();
-		}
 
-		UControlRigBlueprint* GetBlueprint() const
+		FControlRigAssetInterfacePtr GetAsset() const
 		{
 			if(const UModularRig* ControlRig = GetModularRig())
 			{
-				return Cast<UControlRigBlueprint>(ControlRig->GetClass()->ClassGeneratedBy);
+				FControlRigAssetStrongReference AssetReference = ControlRig->GetAssetReference();
+				if (AssetReference.IsValid())
+				{
+					return AssetReference.GetEditorAsset();
+				}
 			}
 			return nullptr;
 		}
@@ -98,27 +102,17 @@ public:
 			return (FRigModuleInstance*)Module.Get();
 		}
 
-		FRigModuleInstance* GetDefaultModule() const
-		{
-			if(DefaultModule)
-			{
-				return (FRigModuleInstance*)DefaultModule.Get();
-			}
-			return GetModule();
-		}
-
 		const FRigModuleReference* GetReference() const
 		{
-			if(const UControlRigBlueprint* Blueprint = GetBlueprint())
+			if(const FControlRigAssetInterfacePtr Blueprint = GetAsset())
 			{
-				return Blueprint->ModularRigModel.FindModule(ModuleName);
+				return Blueprint->GetModularRigModel().FindModule(ModuleName);
 			}
 			return nullptr;
 		}
 
 		FName ModuleName;
 		FModuleInstanceHandle Module;
-		FModuleInstanceHandle DefaultModule;
 	};
 
 	const FPerModuleInfo& FindModule(const FName& InModuleName) const;
@@ -141,9 +135,45 @@ protected:
 
 	TArray<FPerModuleInfo> PerModuleInfos;
 
+	/** Strong refs that keep the per-module variable wrappers alive while the details panel is open.
+	 *  Each wrapper carries the owning UControlRig via SetSubject(), so property handles backed by it
+	 *  expose the rig via GetOuterObjects() (needed by FControlRigShapeSettingsDetails and similar). */
+	TArray<TStrongObjectPtr<UControlRigWrapperObject>> PerModuleWrappers;
+
+	/** Re-entrancy guard for OnWrapperConfigValueChanged. In multi-module selection
+	 *  AddObjectPropertyData merges N wrappers behind one IPropertyHandle; an edit on
+	 *  the merged handle dispatches PostEditChangeChainProperty to each wrapper, so the
+	 *  chain event fires N times. The first dispatch already iterates all modules in
+	 *  OnConfigValueChanged, so subsequent dispatches for the same edit are redundant. */
+	bool bDispatchingWrapperEvent = false;
+
 	/** Helper buttons. */
 	TMap<FString, TSharedPtr<SButton>> UseSelectedButton;
 	TMap<FString, TSharedPtr<SButton>> SelectElementButton;
 	TMap<FString, TSharedPtr<SButton>> ResetConnectorButton;
-};
 
+private:
+	/** Called when a connector was dragged, starts a drag drop op only if ElementKeys is set */
+	FReply OnConnectorDragDetected(
+		const FGeometry& MyGeometry, 
+		const FPointerEvent& MouseEvent, 
+		const FRigElementKey ElementKey);
+
+	/** Returns the tooltip for a connector element, or empty text if the element is not a connector */
+	FText GetTooltipForConnector(const FRigElementKey& Key);
+
+	/** Returns path name of the rig asset in use, assumes multiple assets if there is no single outer asset */
+	FText GetAssetPath() const;
+
+	/** Returns name of the rig asset in use, assumes multiple assets if there is no single outer asset */
+	FText GetAssetName() const;
+
+	/** Called when the Browse to Rig Module Asset button was clicked */
+	void OnBrowseToRigModuleAssetClicked() const;
+
+	/** Gets a single asset object the asset was generated by, returns false if there is none or multiple */
+	[[nodiscard]] bool GetSingleAsset(const UObject*& OutAssetObject) const;
+
+	/** Overrides the per project per user schematic viewport visibility */
+	FControlRigShowSchematicViewportOverride ShowSchematicViewportOverride;
+};

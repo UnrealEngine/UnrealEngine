@@ -2,6 +2,7 @@
 #pragma once
 
 #include "Containers/UnrealString.h"
+#include "Misc/Optional.h"
 #include "Misc/StringBuilder.h"
 #include "UObject/NameTypes.h"
 #include <sstream>
@@ -9,7 +10,7 @@
 
 namespace CQTestConvert
 {
-	using PrintStream = FStringBuilderBase;
+	using PrintStream = TStringBuilder<64>;
 }
 
 namespace
@@ -99,6 +100,11 @@ namespace CQTestConvert
 			// Fallback for enum type
 			return ToString(static_cast<std::underlying_type_t<T>>(Input));
 		}
+		else if constexpr (std::is_pointer_v<T>)
+		{
+			// Fallback for pointer type
+			return FString::Printf(TEXT("0x%p"), (void*)Input);
+		}
 		else
 		{
 			ensureMsgf(false, TEXT("Did not find ToString, ostream operator, or CQTestConvert::ToString template specialization for provided type. Cast provided type to something else, or see CqTestConvertTests.cpp for examples"));
@@ -136,5 +142,18 @@ namespace CQTestConvert
 		return FString::JoinBy(Input, TEXT(", "), [](const auto& kvp) {
 			return TEXT("{") + CQTestConvert::ToString(kvp.Key) + TEXT(":") + CQTestConvert::ToString(kvp.Value) + TEXT("}");
 		});
+	}
+
+	template<typename TInnerType>
+	inline FString ToString(const TOptional<TInnerType>& Input)
+	{
+		if (Input.IsSet())
+		{
+			return ToString(Input.GetValue());
+		}
+		else
+		{
+			return TEXT("[NotSet]");
+		}
 	}
 }

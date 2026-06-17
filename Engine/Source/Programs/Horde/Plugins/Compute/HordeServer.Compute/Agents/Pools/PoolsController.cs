@@ -54,6 +54,11 @@ namespace HordeServer.Agents.Pools
 				return Forbid(PoolAclAction.CreatePool);
 			}
 
+			if (_computeConfig.Value.VersionEnum >= ConfigVersion.PoolsInConfigFiles)
+			{
+				return BadRequest("All pools are managed via config files. Pool creation through the API is disabled.");
+			}
+
 			List<PoolSizeStrategyInfo>? sizeStrategies = create.SizeStrategies?.Select(x => x.Convert()).ToList();
 			List<FleetManagerInfo>? fleetManagers = create.FleetManagers?.Select(x => x.Convert()).ToList();
 			LeaseUtilizationSettings? luSettings = create.LeaseUtilizationSettings?.Convert();
@@ -97,7 +102,8 @@ namespace HordeServer.Agents.Pools
 		[ProducesResponseType(typeof(List<GetPoolResponse>), 200)]
 		public async Task<ActionResult<List<object>>> GetPoolsAsync([FromQuery] PropertyFilter? filter = null, CancellationToken cancellationToken = default)
 		{
-			if (!_computeConfig.Value.Authorize(PoolAclAction.ListPools, User))
+			ComputeConfig computeConfig = _computeConfig.Value;
+			if (!computeConfig.Authorize(PoolAclAction.ListPools, User))
 			{
 				return Forbid(PoolAclAction.ListPools);
 			}
@@ -126,7 +132,8 @@ namespace HordeServer.Agents.Pools
 		[ProducesResponseType(typeof(List<GetPoolResponse>), 200)]
 		public async Task<ActionResult<List<object>>> GetPoolSummariesAsync([FromQuery] Condition? condition = null, [FromQuery] bool stats = false, [FromQuery] int numAgents = 0, [FromQuery] int numUtilizationSamples = 0, CancellationToken cancellationToken = default)
 		{
-			if (!_computeConfig.Value.Authorize(PoolAclAction.ListPools, User))
+			ComputeConfig computeConfig = _computeConfig.Value;
+			if (!computeConfig.Authorize(PoolAclAction.ListPools, User))
 			{
 				return Forbid(PoolAclAction.ListPools);
 			}
@@ -222,7 +229,7 @@ namespace HordeServer.Agents.Pools
 						}
 					}
 
-					GetPoolSummaryResponse response = new GetPoolSummaryResponse(poolConfig.Id, poolConfig.Name, poolConfig.GetColorValue(), poolConfig.EnableAutoscaling, statsResponse, agentResponses, utilizationResponses);
+					GetPoolSummaryResponse response = new GetPoolSummaryResponse(poolConfig.Id, poolConfig.Name, poolConfig.GetColorValue(), poolConfig.EnableAutoscaling, statsResponse, agentResponses, utilizationResponses, null, null);
 					responses.Add(response);
 				}
 			}
@@ -274,6 +281,11 @@ namespace HordeServer.Agents.Pools
 
 			PoolId poolIdValue = new PoolId(poolId);
 
+			if (_computeConfig.Value.VersionEnum >= ConfigVersion.PoolsInConfigFiles)
+			{
+				return BadRequest($"All pools are managed via config files. Pool '{poolId}' cannot be modified through the API.");
+			}
+
 			List<PoolSizeStrategyInfo>? newSizeStrategies = update.SizeStrategies?.Select(x => x.Convert()).ToList();
 			List<FleetManagerInfo>? newFleetManagers = update.FleetManagers?.Select(x => x.Convert()).ToList();
 			TimeSpan? conformInterval = update.ConformInterval == null ? null : TimeSpan.FromHours(update.ConformInterval.Value);
@@ -318,6 +330,12 @@ namespace HordeServer.Agents.Pools
 			}
 
 			PoolId poolIdValue = new PoolId(poolId);
+
+			if (_computeConfig.Value.VersionEnum >= ConfigVersion.PoolsInConfigFiles)
+			{
+				return BadRequest("All pools are managed via config files. Pool deletion through the API is disabled.");
+			}
+
 			if (!await _poolCollection.DeleteConfigAsync(poolIdValue))
 			{
 				return NotFound(poolIdValue);
@@ -338,6 +356,11 @@ namespace HordeServer.Agents.Pools
 			if (!_computeConfig.Value.Authorize(PoolAclAction.UpdatePool, User))
 			{
 				return Forbid(PoolAclAction.UpdatePool);
+			}
+
+			if (_computeConfig.Value.VersionEnum >= ConfigVersion.PoolsInConfigFiles)
+			{
+				return BadRequest("All pools are managed via config files. Batch updates through the API are disabled.");
 			}
 
 			foreach (BatchUpdatePoolRequest update in batchUpdates)

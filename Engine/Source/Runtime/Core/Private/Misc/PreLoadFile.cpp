@@ -28,7 +28,7 @@ struct FPreloadFileRegistry
 #endif
 
 FPreLoadFile::FPreLoadFile(const TCHAR* InPath)
-	: FDelayedAutoRegisterHelper(STATS ? EDelayedRegisterRunPhase::StatSystemReady : EDelayedRegisterRunPhase::FileSystemReady, [this] {
+	: FDelayedAutoRegisterHelper([] { if constexpr (STATS) { return EDelayedRegisterRunPhase::StatSystemReady; } else { return EDelayedRegisterRunPhase::FileSystemReady; }}(), [this] {
 		bSystemNoLongerTakingRequests = false;
 #if PLATFORM_CAN_ASYNC_PRELOAD_FILES
 		KickOffRead();

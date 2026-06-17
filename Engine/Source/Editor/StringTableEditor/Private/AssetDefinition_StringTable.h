@@ -20,7 +20,7 @@ public:
 	virtual TSoftClassPtr<UObject> GetAssetClass() const override { return UStringTable::StaticClass(); }
 	virtual TConstArrayView<FAssetCategoryPath> GetAssetCategories() const override
 	{
-		static const auto Categories = { EAssetCategoryPaths::Misc };
+		static const TArray<FAssetCategoryPath> Categories = { FAssetCategoryPath(EAssetCategoryPaths::Data, NSLOCTEXT("AssetDefinition", "StringTable", "Data Table"), ECategoryMenuType::Section) };
 		return Categories;
 	}
 	virtual FAssetSupportResponse CanLocalize(const FAssetData& InAsset) const override

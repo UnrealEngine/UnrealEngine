@@ -9,6 +9,7 @@
 #include "Chaos/PhysicsObjectInternalInterface.h"
 #include "Chaos/DebugDrawQueue.h"
 #include "VehicleUtility.h"
+#include "SimModule/SimModulesInclude.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SimModuleTree)
 
@@ -41,7 +42,7 @@ void FSimModuleTree::Reparent(int AtIndex, int ParentIndex)
 	check(AtIndex < SimulationModuleTree.Num());
 	check(ParentIndex < SimulationModuleTree.Num());
 
-	UE_LOG(LogSimulationModule, Log, TEXT("Reparent %s To %s")
+	UE_LOGF(LogSimulationModule, Log, "Reparent %ls To %ls"
 		, *SimulationModuleTree[AtIndex].SimModule->GetDebugName()
 		, *SimulationModuleTree[ParentIndex].SimModule->GetDebugName());
 
@@ -483,9 +484,20 @@ void FSimModuleTree::UpdateModuleVelocites(IPhysicsProxyBase* PhysicsProxy, Chao
 						FVector WorldLocation = BodyTransform.TransformPosition(LocalPos);
 						const Chaos::FVec3 Arm = WorldLocation - Particle->GetX();
 
-						//Chaos::FDebugDrawQueue::GetInstance().DrawDebugLine(Particle->X(), Particle->X() + Arm, FColor::Yellow, false, -1.f, 0, 2.f);
+						// Take surface velocity into account
+						Chaos::FPBDRigidParticleHandle* GroundParticle = nullptr;
+						FVector GroundVel = FVector::ZeroVector;
+						if (FWheelBaseInterface* Wheel = Module->Cast<FWheelBaseInterface>())
+						{
+							GroundParticle = Wheel->GetGroundBody();
+							if (GroundParticle && GroundParticle != RootParticle)
+							{
+								const Chaos::FVec3 GroundArm = WorldLocation - GroundParticle->GetX();
+								GroundVel = GroundParticle->GetV() - Chaos::FVec3::CrossProduct(GroundArm, GroundParticle->GetW());
+							}
+						}
 
-						FVector WorldVelocity = Particle->GetV() - Chaos::FVec3::CrossProduct(Arm, Particle->GetW());
+						FVector WorldVelocity = Particle->GetV() - Chaos::FVec3::CrossProduct(Arm, Particle->GetW()) - GroundVel;
 						FVector LocalVelocity = OffsetTransform.InverseTransformVector(BodyTransform.InverseTransformVector(WorldVelocity));
 
 						FVector LocalAngular = BodyTransform.InverseTransformVector(Particle->GetW());

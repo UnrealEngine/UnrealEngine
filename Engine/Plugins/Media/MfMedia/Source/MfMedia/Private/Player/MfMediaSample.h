@@ -34,7 +34,7 @@ protected:
 
 			if (FAILED(Result))
 			{
-				UE_LOG(LogMfMedia, VeryVerbose, TEXT("Failed to get sample duration from media sample (%s)"), *MfMedia::ResultToString(Result));
+				UE_LOGF(LogMfMedia, VeryVerbose, "Failed to get sample duration from media sample (%ls)", *MfMedia::ResultToString(Result));
 				return false;
 			}
 
@@ -47,7 +47,7 @@ protected:
 
 			if (FAILED(Result))
 			{
-				UE_LOG(LogMfMedia, VeryVerbose, TEXT("Failed to get sample flags from media sample (%s)"), *MfMedia::ResultToString(Result));
+				UE_LOGF(LogMfMedia, VeryVerbose, "Failed to get sample flags from media sample (%ls)", *MfMedia::ResultToString(Result));
 				return false;
 			}
 		}
@@ -59,7 +59,7 @@ protected:
 
 			if (FAILED(Result))
 			{
-				UE_LOG(LogMfMedia, VeryVerbose, TEXT("Failed to get sample time from media sample (%s)"), *MfMedia::ResultToString(Result));
+				UE_LOGF(LogMfMedia, VeryVerbose, "Failed to get sample time from media sample (%ls)", *MfMedia::ResultToString(Result));
 				return false;
 			}
 

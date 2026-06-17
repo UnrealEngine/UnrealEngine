@@ -4,9 +4,10 @@
 #include "Algo/Transform.h"
 #include "DerivedDataCachePrivate.h"
 #include "DerivedDataCacheRecord.h"
-#include "DerivedDataLegacyCacheStore.h"
+#include "DerivedDataCacheStoreProxy.h"
 #include "HAL/PlatformProcess.h"
 #include "HAL/PlatformTime.h"
+#include "Misc/Parse.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include <atomic>
 
@@ -18,24 +19,24 @@ namespace UE::DerivedData
  * 1. Reproduce timings for a remote cache with a local cache, to reduce both network usage and measurement noise.
  * 2. Reproduce HDD latency and throughput even when data is stored on SSD.
  */
-class FCacheStoreThrottle final : public ILegacyCacheStore
+class FCacheStoreThrottle final : public FCacheStoreProxy
 {
 public:
-	FCacheStoreThrottle(ILegacyCacheStore* InInnerCache, uint32 InLatencyMS, uint32 InMaxBytesPerSecond)
-		: InnerCache(InInnerCache)
-		, Latency(float(InLatencyMS) / 1000.0f)
-		, MaxBytesPerSecond(InMaxBytesPerSecond)
+	static FCacheStoreThrottle* TryCreate(const TCHAR* Name, const TCHAR* Config, ICacheStoreOwner& Owner)
 	{
-		check(InnerCache);
-	}
-
-	~FCacheStoreThrottle() final
-	{
-		delete InnerCache;
+		uint32 LatencyMS = 0;
+		FParse::Value(Config, TEXT("LatencyMS="), LatencyMS);
+		uint32 MaxBytesPerSecond = 0;
+		FParse::Value(Config, TEXT("MaxBytesPerSecond="), MaxBytesPerSecond);
+		if (LatencyMS != 0 || MaxBytesPerSecond != 0)
+		{
+			return new FCacheStoreThrottle(Owner, LatencyMS, MaxBytesPerSecond);
+		}
+		return nullptr;
 	}
 
 	void Put(
-		const TConstArrayView<FCachePutRequest> Requests,
+		TConstArrayView<FCachePutRequest> Requests,
 		IRequestOwner& Owner,
 		FOnCachePutComplete&& OnComplete) final
 	{
@@ -51,21 +52,21 @@ public:
 			return {Request.Record.GetKey(), Private::GetCacheRecordCompressedSize(Request.Record)};
 		});
 
-		InnerCache->Put(Requests, Owner,
+		GetInnerStore()->Put(Requests, Owner,
 			[this, RecordSizes = MoveTemp(RecordSizes), State = EnterThrottlingScope(), OnComplete = MoveTemp(OnComplete)](FCachePutResponse&& Response)
 			{
-				const FRecordSize* Size = Algo::FindBy(RecordSizes, Response.Key, &FRecordSize::Key);
+				const FRecordSize* Size = Algo::FindBy(RecordSizes, Response.Record.GetKey(), &FRecordSize::Key);
 				CloseThrottlingScope(State, FThrottlingState(this, Size ? Size->Size : 0));
 				OnComplete(MoveTemp(Response));
 			});
 	}
 
 	void Get(
-		const TConstArrayView<FCacheGetRequest> Requests,
+		TConstArrayView<FCacheGetRequest> Requests,
 		IRequestOwner& Owner,
 		FOnCacheGetComplete&& OnComplete) final
 	{
-		InnerCache->Get(Requests, Owner,
+		GetInnerStore()->Get(Requests, Owner,
 			[this, State = EnterThrottlingScope(), OnComplete = MoveTemp(OnComplete)](FCacheGetResponse&& Response)
 			{
 				CloseThrottlingScope(State, FThrottlingState(this, Private::GetCacheRecordCompressedSize(Response.Record)));
@@ -74,7 +75,7 @@ public:
 	}
 
 	void PutValue(
-		const TConstArrayView<FCachePutValueRequest> Requests,
+		TConstArrayView<FCachePutValueRequest> Requests,
 		IRequestOwner& Owner,
 		FOnCachePutValueComplete&& OnComplete) final
 	{
@@ -90,7 +91,7 @@ public:
 			return {Request.Key, Request.Value.GetData().GetCompressedSize()};
 		});
 
-		InnerCache->PutValue(Requests, Owner,
+		GetInnerStore()->PutValue(Requests, Owner,
 			[this, ValueSizes = MoveTemp(ValueSizes), State = EnterThrottlingScope(), OnComplete = MoveTemp(OnComplete)](FCachePutValueResponse&& Response)
 			{
 				const FValueSize* Size = Algo::FindBy(ValueSizes, Response.Key, &FValueSize::Key);
@@ -100,11 +101,11 @@ public:
 	}
 
 	void GetValue(
-		const TConstArrayView<FCacheGetValueRequest> Requests,
+		TConstArrayView<FCacheGetValueRequest> Requests,
 		IRequestOwner& Owner,
 		FOnCacheGetValueComplete&& OnComplete) final
 	{
-		InnerCache->GetValue(Requests, Owner,
+		GetInnerStore()->GetValue(Requests, Owner,
 			[this, State = EnterThrottlingScope(), OnComplete = MoveTemp(OnComplete)](FCacheGetValueResponse&& Response)
 			{
 				CloseThrottlingScope(State, FThrottlingState(this, Response.Value.GetData().GetCompressedSize()));
@@ -113,27 +114,21 @@ public:
 	}
 
 	void GetChunks(
-		const TConstArrayView<FCacheGetChunkRequest> Requests,
+		TConstArrayView<FCacheGetChunkRequest> Requests,
 		IRequestOwner& Owner,
 		FOnCacheGetChunkComplete&& OnComplete) final
 	{
-		InnerCache->GetChunks(Requests, Owner,
+		GetInnerStore()->GetChunks(Requests, Owner,
 			[this, State = EnterThrottlingScope(), OnComplete = MoveTemp(OnComplete)](FCacheGetChunkResponse&& Response)
 			{
 				CloseThrottlingScope(State, FThrottlingState(this, Response.RawData.GetSize()));
 				OnComplete(MoveTemp(Response));
 			});
-
 	}
 
 	void LegacyStats(FDerivedDataCacheStatsNode& OutNode) final
 	{
-		InnerCache->LegacyStats(OutNode);
-	}
-
-	bool LegacyDebugOptions(FBackendDebugOptions& Options) final
-	{
-		return InnerCache->LegacyDebugOptions(Options);
+		GetInnerStore()->LegacyStats(OutNode);
 	}
 
 private:
@@ -154,6 +149,13 @@ private:
 		{
 		}
 	};
+
+	explicit FCacheStoreThrottle(ICacheStoreOwner& InOuterOwner, uint32 InLatencyMS, uint32 InMaxBytesPerSecond)
+		: FCacheStoreProxy(InOuterOwner)
+		, Latency(float(InLatencyMS) / 1000.0f)
+		, MaxBytesPerSecond(InMaxBytesPerSecond)
+	{
+	}
 
 	FThrottlingState EnterThrottlingScope()
 	{
@@ -180,16 +182,14 @@ private:
 		}
 	}
 
-	/** Backend to use for storage, my responsibilities are about throttling **/
-	ILegacyCacheStore* InnerCache;
-	float Latency;
-	uint32 MaxBytesPerSecond;
+	const float Latency;
+	const uint32 MaxBytesPerSecond;
 	std::atomic<uint64> TotalBytesTransferred{0};
 };
 
-ILegacyCacheStore* CreateCacheStoreThrottle(ILegacyCacheStore* InnerCache, uint32 LatencyMS, uint32 MaxBytesPerSecond)
+ICacheStoreOwner* CreateCacheStoreThrottle(const TCHAR* Name, const TCHAR* Config, ICacheStoreOwner& Owner)
 {
-	return new FCacheStoreThrottle(InnerCache, LatencyMS, MaxBytesPerSecond);
+	return FCacheStoreThrottle::TryCreate(Name, Config, Owner);
 }
 
 } // UE::DerivedData

@@ -69,17 +69,26 @@ void UDeviceProfile::GatherParentCVarInformationRecursively(OUT TMap<FString, FS
 	}
 }
 
+
+#if ALLOW_OTHER_PLATFORM_CONFIG
+ENGINE_API void UDeviceProfile::SetPreviewTextureGroupRedirect(const UTextureLODSettings* InPreviewTextureGroupRedirect)
+{
+	PreviewTextureGroupRedirect = InPreviewTextureGroupRedirect;
+}
+#endif
+
 UTextureLODSettings* UDeviceProfile::GetTextureLODSettings() const
 {
+	const UTextureLODSettings * Ret = this; // inheritance
+	
 #if ALLOW_OTHER_PLATFORM_CONFIG
-	UTextureLODSettings* PreviewTextureGroup = GetPreviewTextureGroupRedirect();
-	if (PreviewTextureGroup != nullptr)
+	if ( PreviewTextureGroupRedirect )
 	{
-		return PreviewTextureGroup;
+		Ret = PreviewTextureGroupRedirect;
 	}
 #endif
 
-	return (UTextureLODSettings*)this;
+	return const_cast<UTextureLODSettings *>(Ret);
 }
 
 UDeviceProfile* UDeviceProfile::GetParentProfile(bool bIncludeDefaultObject) const
@@ -109,7 +118,7 @@ UDeviceProfile* UDeviceProfile::GetParentProfile(bool bIncludeDefaultObject) con
 
 void UDeviceProfile::BeginDestroy()
 {
-	UE_LOG(LogDeviceProfile, Verbose, TEXT("Device profile begin destroy: [%p] %s"), this, *GetName());
+	UE_LOGF(LogDeviceProfile, Verbose, "Device profile begin destroy: [%p] %ls", this, *GetName());
 
 	Super::BeginDestroy();
 }
@@ -152,6 +161,12 @@ void UDeviceProfile::ValidateTextureLODGroups()
 #define SETUPLODGROUP(GroupId) SetupLODGroup(GroupId);
 	FOREACH_ENUM_TEXTUREGROUP(SETUPLODGROUP)
 #undef SETUPLODGROUP
+
+	// Propagate value from parent if the property isn't set.
+	if (ParentProfile && (TextureGroupOptionalQualityLevel == -1))
+	{
+		TextureGroupOptionalQualityLevel = ParentProfile->TextureGroupOptionalQualityLevel;
+	}
 }
 
 #if WITH_EDITOR

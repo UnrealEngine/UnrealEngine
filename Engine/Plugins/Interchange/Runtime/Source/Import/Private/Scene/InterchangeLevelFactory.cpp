@@ -159,12 +159,6 @@ namespace UE::Interchange::Private::InterchangeLevelFactory
 			return nullptr;
 		}
 
-		bool bShouldCreateLevel = false;
-		if (LevelFactoryNode->GetCustomShouldCreateLevel(bShouldCreateLevel))
-		{
-			ensure(bShouldCreateLevel);
-		}
-
 		bool bCreateWorldPartition = false;
 		LevelFactoryNode->GetCustomCreateWorldPartitionLevel(bCreateWorldPartition);
 
@@ -264,7 +258,7 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeLevelFactory::BeginImpor
 
 	if (!WorldAsset)
 	{
-		UE_LOG(LogInterchangeImport, Warning, TEXT("Could not create world asset %s"), *Arguments.AssetName);
+		UE_LOGF(LogInterchangeImport, Warning, "Could not create world asset %ls", *Arguments.AssetName);
 	}
 	//Getting the file Hash will cache it into the source data
 	else if (ensure(Arguments.SourceData))

@@ -41,13 +41,13 @@ FAutoConsoleVariableRef EnableRetainedRendering(
 	TEXT("Whether to attempt to render things in SRetainerWidgets to render targets first.") 
 );
 
-/** True if we allow the transform to be modify to render in local space. */
-bool GSlateEnableRenderWithLocalTransform = true;
-FAutoConsoleVariableRef CVarGlateEnableRenderWithLocalTransform(
-	TEXT("Slate.EnableRetainedRenderingWithLocalTransform"),
-	GSlateEnableRenderWithLocalTransform,
-	TEXT("This console variable is no longer useful, as the SRetainerWidget render bugs workedaround by it have been fixed. It will be removed.")
+bool GSlateEnableRetainedRenderingHittestRemap = true;
+FAutoConsoleVariableRef CVarGlateEnableRetainedRenderingHittestRemap(
+	TEXT("Slate.EnableRetainedRenderingHittestRemap"),
+	GSlateEnableRetainedRenderingHittestRemap,
+	TEXT("If enables, the rotation delta of the SRetainer widget will be applied to the hittest grid. Used to resolve an issue with layout and paint space deviations in retained widgets")
 );
+
 
 static bool IsRetainedRenderingEnabled()
 {
@@ -470,18 +470,14 @@ SRetainerWidget::EPaintRetainedContentResult SRetainerWidget::PaintRetainedConte
 
 	if (bRenderRequested)
 	{
-		// In order to get material parameter collections to function properly, we need the current world's Scene
-		// properly propagated through to any widgets that depend on that functionality. The SceneViewport and RetainerWidget the 
-		// only location where this information exists in Slate, so we push the current scene onto the current
-		// Slate application so that we can leverage it in later calls.
+		// SRetainerWidget defines a relationship between a UWorld and a Slate hierarchy (VirtualWindow and its children).  Therefore it is
+		// responsible for pushing its world's scene onto the stack, so that any child widgets that use Material Parameter Collection will resolve to
+		// the MPC instance associated with that scene.
+		UE::Slate::FSceneRegistrationScope SceneScope;
 		UWorld* TickWorld = OuterWorld.Get();
 		if (TickWorld && TickWorld->Scene && IsInGameThread())
 		{
-			FSlateApplication::Get().GetRenderer()->RegisterCurrentScene(TickWorld->Scene);
-		}
-		else if (IsInGameThread())
-		{
-			FSlateApplication::Get().GetRenderer()->RegisterCurrentScene(nullptr);
+			SceneScope = FSlateApplication::Get().GetRenderer()->RegisterCurrentScene(TickWorld->Scene);
 		}
 
 		// Update the number of retainers we've drawn this frame.
@@ -513,14 +509,14 @@ SRetainerWidget::EPaintRetainedContentResult SRetainerWidget::PaintRetainedConte
 				{
 					if (bEnableWarnOnInvalidSize)
 					{
-						UE_LOG(LogUMG, Warning, TEXT("The requested size for SRetainerWidget is too large. W:%i H:%i"), RenderTargetWidth, RenderTargetHeight);
+						UE_LOGF(LogUMG, Warning, "The requested size for SRetainerWidget is too large. W:%i H:%i", RenderTargetWidth, RenderTargetHeight);
 					}
 				}
 				else
 				{
 					if (bEnableWarnOnInvalidSize)
 					{
-						UE_LOG(LogUMG, Warning, TEXT("The requested size for SRetainerWidget is 0. W:%i H:%i"), RenderTargetWidth, RenderTargetHeight);
+						UE_LOGF(LogUMG, Warning, "The requested size for SRetainerWidget is 0. W:%i H:%i", RenderTargetWidth, RenderTargetHeight);
 					}
 				}
 			}
@@ -645,7 +641,8 @@ int32 SRetainerWidget::OnPaint(const FPaintArgs& Args, const FGeometry& Allotted
 		}
 		else if (PaintResult == EPaintRetainedContentResult::TextureSizeZero)
 		{
-			return GetCachedMaxLayerId();
+			// Nothing was drawn, pass the caller's layer through unchanged.
+			return LayerId;
 		}
 		else
 		{
@@ -752,5 +749,21 @@ int32 SRetainerWidget::PaintSlowPath(const FSlateInvalidationContext& Context)
 	FTransform2D ScalePosTransform(OriginalPaintSpaceGeometry.Scale, OriginalPaintSpaceGeometry.AbsolutePosition);
 	SimplifiedRenderTransform = Concatenate(SimplifiedRenderTransform, Inverse(ScalePosTransform));
 	const FGeometry NewPaintSpaceGeometry = FGeometry::MakeRoot(OriginalPaintSpaceGeometry.GetLocalSize(), FSlateLayoutTransform(OriginalPaintSpaceGeometry.Scale, OriginalPaintSpaceGeometry.AbsolutePosition)).MakeChild(SimplifiedRenderTransform, FVector2D::ZeroVector);
+
+	if (GSlateEnableRetainedRenderingHittestRemap)
+	{
+		// Get the delta from simplified render transform to the original (should contain just the missing rotation about retainer pivot)
+		const FSlateRenderTransform NewToOriginalPaintSpace =
+			Concatenate(
+				Inverse(NewPaintSpaceGeometry.GetAccumulatedRenderTransform()),
+				OriginalPaintSpaceGeometry.GetAccumulatedRenderTransform());
+
+		HittestGrid->SetPaintToHitTestTransform(NewToOriginalPaintSpace);
+	}
+	else
+	{
+		HittestGrid->SetPaintToHitTestTransform(FSlateRenderTransform());
+	}
+
 	return SCompoundWidget::OnPaint(*Context.PaintArgs, NewPaintSpaceGeometry, Context.CullingRect, *Context.WindowElementList, Context.IncomingLayerId, Context.WidgetStyle, Context.bParentEnabled);
 }

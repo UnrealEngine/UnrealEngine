@@ -2,7 +2,9 @@
 
 #pragma once
 
+#include "Apple/AppleStringUtils.h"
 #include "CoreMinimal.h"
+#include "Containers/StringView.h"
 #include "Misc/CommandLine.h"
 
 #define IOS_MAX_PATH 1024
@@ -61,17 +63,14 @@ class FIOSCommandLineHelper
 			if(CommandLineFile)
 			{
 				FPlatformMisc::LowLevelOutputDebugStringf(TEXT("Checking for command line in %s... FOUND!") LINE_TERMINATOR, *CommandLineFilePath);
-				char CommandLine[CMD_LINE_MAX] = {0};
-				char* DataExists = fgets(CommandLine, UE_ARRAY_COUNT(CommandLine) - 1, CommandLineFile);
-				if (DataExists)
+				UTF8CHAR CommandLine[CMD_LINE_MAX];
+				if (fgets((char*)CommandLine, CMD_LINE_MAX, CommandLineFile))
 				{
 					// chop off trailing spaces
-					while (*CommandLine && isspace(CommandLine[strlen(CommandLine) - 1]))
-					{
-						CommandLine[strlen(CommandLine) - 1] = 0;
-					}
+					int32 CommandLineLength = FUtf8StringView{CommandLine}.TrimEnd().Len();
+					CommandLine[CommandLineLength] = '\0';
 
-					FCommandLine::Append(UTF8_TO_TCHAR(CommandLine));
+					FCommandLine::Append(StringCast<TCHAR>(CommandLine, CommandLineLength + 1).Get());
 				}
 				fclose(CommandLineFile);
 				bHasFile = true;
@@ -100,7 +99,12 @@ class FIOSCommandLineHelper
 #else
 			bool bIsTestFlightOrInternal = YES;
 #endif
-			
+
+#if ENABLE_PGO_PROFILE
+			// We need to be able to override command-line for PGO profiling builds.
+			bIsTestFlightOrInternal = YES;
+#endif
+
 			bool bFoundDocumentsCommandLine = bIsTestFlightOrInternal && TryReadCommandLineFile(DocumentsCommandLineFilePath);
 			if (!bFoundDocumentsCommandLine)
 			{
@@ -127,7 +131,7 @@ class FIOSCommandLineHelper
 				FCommandLine::Append(TEXT(" "));
 				FCommandLine::Append(*AdditionalCommandArgs);
 			}
-			
+
 			// now merge the GSavedCommandLine with the rest
 			FCommandLine::Append(TEXT(" "));
 			FCommandLine::Append(*GSavedCommandLine);

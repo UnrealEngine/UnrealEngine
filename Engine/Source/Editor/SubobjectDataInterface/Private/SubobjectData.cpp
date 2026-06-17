@@ -29,6 +29,7 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	}
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
+
 FSubobjectData::FSubobjectData()
 	: WeakObjectPtr(nullptr)
 	, ParentObjectHandle(FSubobjectDataHandle::InvalidHandle)
@@ -39,6 +40,7 @@ FSubobjectData::FSubobjectData()
 }
 
 FSubobjectData::FSubobjectData(UObject* ContextObject, const FSubobjectDataHandle& InParentHandle, const bool bInIsInheritedSCS)
+	: ParentObjectHandle(InParentHandle)
 {
 	Initialize(ContextObject, InParentHandle, bInIsInheritedSCS);
 }
@@ -46,7 +48,7 @@ FSubobjectData::FSubobjectData(UObject* ContextObject, const FSubobjectDataHandl
 void FSubobjectData::Initialize(UObject* ContextObject, const FSubobjectDataHandle& InParentHandle, const bool bInIsInheritedSCS)
 {
 	WeakObjectPtr = ContextObject;
-	ParentObjectHandle = InParentHandle;
+	ParentObjectHandle = InParentHandle.GetSharedDataPtr();
 	SCSNodePtr = nullptr;
 	
 	FSubobjectDataSubsystemContextData_SingleUObjectContextObject SingleUObject(ContextObject);
@@ -96,6 +98,10 @@ void FSubobjectData::Initialize(TInstancedStruct<FSubobjectDataSubsystemContextD
 
 	ContextData = MoveTemp(InContextData);
 	ParentObjectHandle = ParentHandle;
+	if (ParentHandle.IsValid())
+	{
+		ParentHandle.GetData()->AddChildHandleOnly(GetHandle());
+	}
 }
 
 bool FSubobjectData::CanEdit() const
@@ -395,9 +401,26 @@ UBlueprint* FSubobjectData::GetBlueprintBeingEdited() const
 	{
 		return BP;
 	}
-	else if (Object->IsTemplate())
+	else
 	{
-		return GetBlueprint();
+		// walk to the root handle and see if it's a CDO or blueprint root object:
+		FSubobjectDataHandle RootHandle = GetRootSubobject();
+		if (const FSubobjectData* RootData = RootHandle.GetData())
+		{
+			UObject* Obj = RootData->WeakObjectPtr.Get();
+			if(Obj && Obj->HasAnyFlags(RF_ClassDefaultObject))
+			{
+				return Cast<UBlueprint>(Obj->GetClass()->ClassGeneratedBy);
+			}
+			else if(const UBlueprintGeneratedClass* BPGC = Cast<UBlueprintGeneratedClass>(Obj))
+			{
+				return Cast<UBlueprint>(BPGC->ClassGeneratedBy);
+			}
+			else
+			{
+				return Cast<UBlueprint>(Obj);
+			}
+		}
 	}
 
 	return nullptr;
@@ -475,14 +498,7 @@ FString FSubobjectData::GetDisplayString(bool bShowNativeComponentNames /* = tru
 		FString UnnamedString = LOCTEXT("UnnamedToolTip", "Unnamed").ToString();
 		FString NativeString = IsNativeComponent() ? LOCTEXT("NativeToolTip", "Native ").ToString() : TEXT("");
 
-		if (ComponentTemplate != nullptr)
-		{
-			return FString::Printf(TEXT("[%s %s%s]"), *UnnamedString, *NativeString, *ComponentTemplate->GetClass()->GetName());
-		}
-		else
-		{
-			return FString::Printf(TEXT("[%s %s]"), *UnnamedString, *NativeString);
-		}
+		return FString::Printf(TEXT("[%s %s]"), *UnnamedString, *NativeString);
 	}
 }
 
@@ -814,6 +830,24 @@ bool FSubobjectData::IsAssetVisible() const
 	return false;
 }
 
+FText FSubobjectData::GetToolTipText() const
+{
+	REDIRECT_TO_ADAPTER(GetToolTipText)
+
+	FText NodeDisplayName = FText::FromString(GetDisplayString());
+
+	if (const UActorComponent* ComponentTemplate = GetComponentTemplate())
+	{
+		FFormatNamedArguments Args;
+		Args.Add(TEXT("NodeName"), NodeDisplayName);
+		Args.Add(TEXT("ClassName"), GetComponentTemplate()->GetClass()->GetDisplayNameText());
+
+		return FText::Format(LOCTEXT("ComponentTooltip", "{NodeName} ({ClassName})"), Args);
+	}
+
+	return NodeDisplayName;
+}
+
 FText FSubobjectData::GetMobilityToolTipText() const
 {
 	REDIRECT_TO_ADAPTER(GetMobilityToolTipText)
@@ -988,6 +1022,21 @@ FText FSubobjectData::GetActorDisplayText() const
 	}
 	
 	return FText::GetEmpty();
+}
+
+void FSubobjectData::DisposeUnsafe()
+{
+	Handle = FSubobjectDataHandle();
+	ParentObjectHandle = FSubobjectDataHandle();
+}
+
+void FSubobjectData::DisconnectFromParent()
+{
+	if (ParentObjectHandle.IsValid())
+	{
+		ParentObjectHandle.GetData()->RemoveChildHandleOnly(GetHandle());
+	}
+	ParentObjectHandle = FSubobjectDataHandle::InvalidHandle;
 }
 
 const UObject* FSubobjectData::GetObject(bool bEvenIfPendingKill) const

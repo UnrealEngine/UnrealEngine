@@ -73,6 +73,9 @@ struct FRigVMFunction_MathRBFInterpolateVectorWorkData
 };
 
 
+/**
+ * The base class for all pure RBF nodes
+ */
 USTRUCT(meta = (Abstract, Category = "Math|RBF Interpolation"))
 struct FRigVMFunction_MathRBFInterpolateBase : 
 	public FRigVMFunction_MathBase
@@ -80,27 +83,36 @@ struct FRigVMFunction_MathRBFInterpolateBase :
 	GENERATED_BODY()
 };
 
+/**
+ * The base class for all quaternion RBF nodes
+ */
 USTRUCT(meta = (Abstract, TemplateName="RBF Quaternion", Keywords = "RBF,Interpolate,Quaternion"))
 struct FRigVMFunction_MathRBFInterpolateQuatBase :
 	public FRigVMFunction_MathRBFInterpolateBase
 {
 	GENERATED_BODY()
 
+	// The input quaternion
 	UPROPERTY(meta = (Input))
 	FQuat Input = FQuat::Identity;
 
+	// The distance function to use
 	UPROPERTY(meta = (Input, Constant))
 	ERBFQuatDistanceType DistanceFunction = ERBFQuatDistanceType::ArcLength;
 
+	// The smoothing function to use
 	UPROPERTY(meta = (Input, Constant))
 	ERBFKernelType SmoothingFunction = ERBFKernelType::Gaussian;
 
-	UPROPERTY(meta = (Input, Constant))
+	// The smoothing angle
+	UPROPERTY(meta = (Input, Constant, UIMin = "0", UIMax = "180"))
 	float SmoothingAngle = 45.0f;
 
+	// If true the resulting output will be normalized
 	UPROPERTY(meta = (Input, Constant))
 	bool bNormalizeOutput = false;
 
+	// The twist axis of the input quaternion
 	UPROPERTY(meta = (Input, EditCondition = "DistanceFunction == ERBFQuatDistanceType::SwingAngle || DistanceFunction == ERBFQuatDistanceType::TwistAngle"))
 	FVector TwistAxis = FVector::ForwardVector;
 
@@ -125,24 +137,32 @@ protected:
 	static UE_API uint64 HashTargets(const TArrayView<const FQuat>& Targets);
 };
 
+/**
+ * The base class for all vector RBF nodes
+ */
 USTRUCT(meta = (Abstract, TemplateName="RBF Vector", Keywords = "RBF,Interpolate,Vector"))
 struct FRigVMFunction_MathRBFInterpolateVectorBase :
 	public FRigVMFunction_MathRBFInterpolateBase
 {
 	GENERATED_BODY()
 
+	// The input vector
 	UPROPERTY(meta = (Input))
 	FVector Input = FVector::ZeroVector;
 
+	// The distance function to use
 	UPROPERTY(meta = (Input, Constant))
 	ERBFVectorDistanceType DistanceFunction = ERBFVectorDistanceType::Euclidean;
 
+	// The smoothing function to use
 	UPROPERTY(meta = (Input, Constant))
 	ERBFKernelType SmoothingFunction = ERBFKernelType::Gaussian;
 
+	// The radius to apply for the smoothing function
 	UPROPERTY(meta = (Input, Constant))
 	float SmoothingRadius = 5.0f;
 
+	// If true the resulting output will be normalized
 	UPROPERTY(meta = (Input, Constant))
 	bool bNormalizeOutput = false;
 
@@ -181,15 +201,18 @@ struct FMathRBFInterpolateQuatFloat_Target
 	float Value = 0.0f;
 };
 
+// A RBF interpolator from quaternion to float
 USTRUCT(meta = (Abstract, DisplayName = "RBF Quaternion to Float"))
 struct FRigVMFunction_MathRBFInterpolateQuatFloat : 
 	public FRigVMFunction_MathRBFInterpolateQuatBase
 {
 	GENERATED_BODY()
 
+	// The array of targets to interpolate within
 	UPROPERTY(meta = (Input))
 	TArray<FMathRBFInterpolateQuatFloat_Target> Targets;
 
+	// The interpolated result
 	UPROPERTY(meta = (Output))
 	float Output = 0.0f;
 
@@ -210,15 +233,18 @@ struct FMathRBFInterpolateQuatVector_Target
 	FVector Value = FVector::ZeroVector;
 };
 
+// A RBF interpolator from quaternion to vector
 USTRUCT(meta = (Abstract, DisplayName = "RBF Quaternion to Vector"))
 struct FRigVMFunction_MathRBFInterpolateQuatVector :
 	public FRigVMFunction_MathRBFInterpolateQuatBase
 {
 	GENERATED_BODY()
 
+	// The array of targets to interpolate within
 	UPROPERTY(meta = (Input))
 	TArray<FMathRBFInterpolateQuatVector_Target> Targets;
 
+	// The interpolated result
 	UPROPERTY(meta = (Output))
 	FVector Output = FVector::ZeroVector;
 
@@ -239,15 +265,18 @@ struct FMathRBFInterpolateQuatColor_Target
 	FLinearColor Value = FLinearColor::Transparent;
 };
 
+// A RBF interpolator from quaternion to color
 USTRUCT(meta = (Abstract, DisplayName = "RBF Quaternion to Color"))
 struct FRigVMFunction_MathRBFInterpolateQuatColor :
 	public FRigVMFunction_MathRBFInterpolateQuatBase
 {
 	GENERATED_BODY()
 
+	// The array of targets to interpolate within
 	UPROPERTY(meta = (Input))
 	TArray<FMathRBFInterpolateQuatColor_Target> Targets;
 
+	// The interpolated result
 	UPROPERTY(meta = (Output))
 	FLinearColor Output = FLinearColor::Transparent;
 
@@ -268,15 +297,18 @@ struct FMathRBFInterpolateQuatQuat_Target
 	FQuat Value = FQuat::Identity;
 };
 
+// A RBF interpolator from quaternion to quaternion
 USTRUCT(meta = (Abstract, DisplayName = "RBF Quaternion to Quaternion"))
 struct FRigVMFunction_MathRBFInterpolateQuatQuat :
 	public FRigVMFunction_MathRBFInterpolateQuatBase
 {
 	GENERATED_BODY()
 
+	// The array of targets to interpolate within
 	UPROPERTY(meta = (Input))
 	TArray<FMathRBFInterpolateQuatQuat_Target> Targets;
 
+	// The interpolated result
 	UPROPERTY(meta = (Output))
 	FQuat Output = FQuat::Identity;
 
@@ -297,15 +329,18 @@ struct FMathRBFInterpolateQuatXform_Target
 	FTransform Value = FTransform::Identity;
 };
 
+// A RBF interpolator from quaternion to transform
 USTRUCT(meta = (Abstract, DisplayName = "RBF Quaternion to Transform"))
 struct FRigVMFunction_MathRBFInterpolateQuatXform :
 	public FRigVMFunction_MathRBFInterpolateQuatBase
 {
 	GENERATED_BODY()
 
+	// The array of targets to interpolate within
 	UPROPERTY(meta = (Input))
 	TArray<FMathRBFInterpolateQuatXform_Target> Targets;
 
+	// The interpolated result
 	UPROPERTY(meta = (Output))
 	FTransform Output = FTransform::Identity;
 
@@ -328,15 +363,18 @@ struct FMathRBFInterpolateVectorFloat_Target
 	float Value = 0.0f;
 };
 
+// A RBF interpolator from vector to float
 USTRUCT(meta = (Abstract, DisplayName = "RBF Vector to Float", Keywords = "RBF,Interpolate,Vector"))
 struct FRigVMFunction_MathRBFInterpolateVectorFloat :
 	public FRigVMFunction_MathRBFInterpolateVectorBase
 {
 	GENERATED_BODY()
 
+	// The array of targets to interpolate within
 	UPROPERTY(meta = (Input))
 	TArray<FMathRBFInterpolateVectorFloat_Target> Targets;
 
+	// The interpolated result
 	UPROPERTY(meta = (Output))
 	float Output = 0.0f;
 
@@ -357,15 +395,18 @@ struct FMathRBFInterpolateVectorVector_Target
 	FVector Value = FVector::ZeroVector;
 };
 
+// A RBF interpolator from vector to vector
 USTRUCT(meta = (Abstract, DisplayName = "RBF Vector to Vector", Keywords = "RBF,Interpolate,Vector"))
 struct FRigVMFunction_MathRBFInterpolateVectorVector :
 	public FRigVMFunction_MathRBFInterpolateVectorBase
 {
 	GENERATED_BODY()
 
+	// The array of targets to interpolate within
 	UPROPERTY(meta = (Input))
 	TArray<FMathRBFInterpolateVectorVector_Target> Targets;
 
+	// The interpolated result
 	UPROPERTY(meta = (Output))
 	FVector Output = FVector::ZeroVector;
 
@@ -386,15 +427,18 @@ struct FMathRBFInterpolateVectorColor_Target
 	FLinearColor Value = FLinearColor::Transparent;
 };
 
+// A RBF interpolator from vector to color
 USTRUCT(meta = (Abstract, DisplayName = "RBF Vector to Color", Keywords = "RBF,Interpolate,Vector"))
 struct FRigVMFunction_MathRBFInterpolateVectorColor :
 	public FRigVMFunction_MathRBFInterpolateVectorBase
 {
 	GENERATED_BODY()
 
+	// The array of targets to interpolate within
 	UPROPERTY(meta = (Input))
 	TArray<FMathRBFInterpolateVectorColor_Target> Targets;
 
+	// The interpolated result
 	UPROPERTY(meta = (Output))
 	FLinearColor Output = FLinearColor::Transparent;
 
@@ -416,15 +460,18 @@ struct FMathRBFInterpolateVectorQuat_Target
 	FQuat Value = FQuat::Identity;
 };
 
+// A RBF interpolator from vector to quaternion
 USTRUCT(meta = (Abstract, DisplayName = "RBF Vector to Quat", Keywords = "RBF,Interpolate,Vector"))
 struct FRigVMFunction_MathRBFInterpolateVectorQuat :
 	public FRigVMFunction_MathRBFInterpolateVectorBase
 {
 	GENERATED_BODY()
 
+	// The array of targets to interpolate within
 	UPROPERTY(meta = (Input))
 	TArray<FMathRBFInterpolateVectorQuat_Target> Targets;
 
+	// The interpolated result
 	UPROPERTY(meta = (Output))
 	FQuat Output = FQuat::Identity;
 
@@ -444,15 +491,18 @@ struct FMathRBFInterpolateVectorXform_Target
 	FTransform Value = FTransform::Identity;
 };
 
+// A RBF interpolator from vector to transform
 USTRUCT(meta = (Abstract, DisplayName = "RBF Vector to Transform", Keywords = "RBF,Interpolate,Vector"))
 struct FRigVMFunction_MathRBFInterpolateVectorXform :
 	public FRigVMFunction_MathRBFInterpolateVectorBase
 {
 	GENERATED_BODY()
 
+	// The array of targets to interpolate within
 	UPROPERTY(meta = (Input))
 	TArray<FMathRBFInterpolateVectorXform_Target> Targets;
 
+	// The interpolated result
 	UPROPERTY(meta = (Output))
 	FTransform Output = FTransform::Identity;
 

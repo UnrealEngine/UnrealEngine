@@ -8,9 +8,11 @@
 #include "Styling/ISlateStyle.h"
 #include "Toolkits/AssetEditorToolkit.h"
 #include "UObject/GCObject.h"
+#include "Widgets/SMediaImage.h"
 
-enum class EMediaPlateEventState : uint8;
+class SMediaPlayerEditorViewer;
 class UMediaPlateComponent;
+enum class EMediaPlateEventState : uint8;
 
 /**
  * Implements an Editor toolkit for media plates.
@@ -38,6 +40,16 @@ public:
 	 * @param InToolkitHost The toolkit host.
 	 */
 	void Initialize(UMediaPlateComponent* InMediaPlate, const EToolkitMode::Type InMode, const TSharedPtr<IToolkitHost>& InToolkitHost);
+
+	/**
+	 * Returns true if all the given channel mask is enabled.
+	 */
+	bool IsChannelMasked(MediaPlayerEditor::MediaImage::ETextureChannelMask InChannel) const;
+
+	/**
+	 * Toggles the given mask in the channel mask.
+	 */
+	void ToggleChannelMask(MediaPlayerEditor::MediaImage::ETextureChannelMask InChannelToToggle);
 
 	//~ FAssetEditorToolkit interface
 	virtual FString GetDocumentationLink() const override;
@@ -85,20 +97,35 @@ protected:
 	float GetReverseRate() const;
 
 private:
-	/** Callback to validate playback button events. */
-	bool CanHandleMediaPlateEvent(EMediaPlateEventState InState);
-
-	/** Callback to handle playback button events. */
-	void HandleMediaPlateEvent(EMediaPlateEventState InState);
-
-	/** Callback for spawning tabs. */
-	TSharedRef<SDockTab> HandleTabManagerSpawnTab(const FSpawnTabArgs& Args, FName TabIdentifier);
-
 	/** The media plate asset being edited. */
 	TObjectPtr<UMediaPlateComponent> MediaPlate;
 
 	/** Pointer to the style set to use for toolkits. */
 	TSharedRef<ISlateStyle> Style;
+
+	/** The tab which displays the media. */
+	TSharedPtr<SMediaPlayerEditorViewer> Viewer;
+
+	/** Callback to validate playback button events. */
+	bool CanHandleMediaPlateEvent(EMediaPlateEventState InState);
+
+	/** Callback to handle playback button events. */
+	void HandleMediaPlateEvent(EMediaPlateEventState InState);
+	
+	/** Callback specifically to validate the toggle between play and pause. */
+	bool CanHandleMediaPlateTogglePlayPauseEvent();
+
+	/** Callback specifically for toggle play/pause which then triggers a play or pause event. */
+	void HandleMediaPlateTogglePlayPauseEvent();
+
+	/** Callback specifically to validate the toggle between reverse play and pause. */
+	bool CanHandleMediaPlateTogglePlayReversePauseEvent();
+
+	/** Callback specifically for toggle play/pause which then triggers a reverse play or pause event. */
+	void HandleMediaPlateTogglePlayReversePauseEvent();
+
+	/** Callback for spawning tabs. */
+	TSharedRef<SDockTab> HandleTabManagerSpawnTab(const FSpawnTabArgs& Args, FName TabIdentifier);
 	
 	void OnActorDeleted(AActor* Actor);
 };

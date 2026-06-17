@@ -27,7 +27,7 @@ public:
 	/** Declare constructors inline so this can be a header only class */
 	UE_FORCEINLINE_HINT FAssetBundleEntry() {}
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	UE_FORCEINLINE_HINT ~FAssetBundleEntry() {}
+	UE_FORCEINLINE_HINT ~FAssetBundleEntry() = default;
 	// Explicitly declared constructors/operators because we explicitly declared the destructor to hide deprecation warnings.
 	// These can be removed along with the destructor after deprecation.
 	FAssetBundleEntry(const FAssetBundleEntry&) = default;
@@ -85,7 +85,7 @@ public:
 
 	/** Declare constructors inline so this can be a header only class */
 	UE_FORCEINLINE_HINT FAssetBundleData() {}
-	UE_FORCEINLINE_HINT ~FAssetBundleData() {}
+	UE_FORCEINLINE_HINT ~FAssetBundleData() = default;
 	FAssetBundleData(const FAssetBundleData&) = default;
 	FAssetBundleData(FAssetBundleData&&) = default;
 	FAssetBundleData& operator=(const FAssetBundleData&) = default;
@@ -107,25 +107,6 @@ public:
 
 	/** Returns pointer to an entry with given Scope/Name */
 	COREUOBJECT_API FAssetBundleEntry* FindEntry(FName SearchName);
-
-	/** Adds or updates an entry with the given BundleName -> Path. Scope is empty and will be filled in later */
-	UE_DEPRECATED(5.1, "The contents of an asset bundle now use FTopLevelAssetPath instead of FSoftObjectPath.")
-	COREUOBJECT_API void AddBundleAsset(FName BundleName, const FSoftObjectPath& AssetPath);
-
-	template< typename T >
-	UE_DEPRECATED(5.1, "The contents of an asset bundle now use FTopLevelAssetPath instead of FSoftObjectPath.")
-	void AddBundleAsset(FName BundleName, const TSoftObjectPtr<T>& SoftObjectPtr)
-	{
-		AddBundleAsset(BundleName, SoftObjectPtr.ToSoftObjectPath().GetAssetPath());
-	}
-
-	/** Adds multiple assets at once */
-	UE_DEPRECATED(5.1, "The contents of an asset bundle now use FTopLevelAssetPath instead of FSoftObjectPath.")
-	COREUOBJECT_API void AddBundleAssets(FName BundleName, const TArray<FSoftObjectPath>& AssetPaths);
-
-	/** A fast set of asset bundle assets, will destroy copied in path list */
-	UE_DEPRECATED(5.1, "The contents of an asset bundle now use FTopLevelAssetPath instead of FSoftObjectPath.")
-	COREUOBJECT_API void SetBundleAssets(FName BundleName, TArray<FSoftObjectPath>&& AssetPaths);
 
 	/** Adds or updates an entry with the given BundleName -> Path.*/
 	COREUOBJECT_API void AddBundleAsset(FName BundleName, const FTopLevelAssetPath& AssetPath);

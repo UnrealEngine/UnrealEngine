@@ -195,6 +195,16 @@ bool UPCGMeshSelectorByAttribute::SelectMeshInstances(
 		// Validate all the selectors are actual FPCGSoftISMComponentDescriptor properties
 		TArray<FPCGAttributePropertySelector> ValidSelectorOverrides = Overrides.GetAllInputSelectors();
 
+		// Remove all overrides that target data-level specifically
+		// @todo_pcg: warning - there`s an assumption that the override attributes aren't global attributes, which we really need to change.
+		for (int SelectorIndex = ValidSelectorOverrides.Num() - 1; SelectorIndex >= 0; --SelectorIndex)
+		{
+			if(InPointData->GetMetadataDomainIDFromSelector(ValidSelectorOverrides[SelectorIndex]) == PCGMetadataDomainID::Data)
+			{
+				ValidSelectorOverrides.RemoveAt(SelectorIndex, EAllowShrinking::No);
+			}
+		}
+
 		// If there are valid overrides, partition the points on those attributes so that an instance can be created for each
 		if (!ValidSelectorOverrides.IsEmpty())
 		{

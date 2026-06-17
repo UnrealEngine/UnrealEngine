@@ -193,6 +193,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		, _AutoExpandActionMenu(false)
 		, _ShowGraphStateOverlay(true)
 		, _AllowConnectionSlicing(true)
+		, _GraphSupportsInvalidation(false)
 		{}
 
 		SLATE_ARGUMENT( TSharedPtr<FUICommandList>, AdditionalCommands )
@@ -224,6 +225,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		/** Show overlay elements for the graph state such as the PIE and read-only borders and text */
 		SLATE_ATTRIBUTE(bool, ShowGraphStateOverlay)
 		SLATE_ATTRIBUTE(bool, AllowConnectionSlicing)
+
+		/** If set to true, the GraphPanel will be surrounded with a Dynamic Invalidation Panel */
+		SLATE_ARGUMENT(bool, GraphSupportsInvalidation)
 	SLATE_END_ARGS()
 
 	/**

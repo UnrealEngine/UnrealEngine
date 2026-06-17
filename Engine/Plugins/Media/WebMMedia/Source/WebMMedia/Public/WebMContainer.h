@@ -35,7 +35,7 @@ public:
 	UE_API virtual ~FWebMContainer();
 
 	UE_API bool Open(const FString& File);
-	UE_API void ReadFrames(FTimespan AmountOfTimeToRead, TArray<TSharedPtr<FWebMFrame>>& AudioFrames, TArray<TSharedPtr<FWebMFrame>>& VideoFrames);
+	UE_API void ReadFrames(FTimespan AmountOfTimeToRead, TArray<TSharedPtr<FWebMFrame, ESPMode::ThreadSafe>>& AudioFrames, TArray<TSharedPtr<FWebMFrame, ESPMode::ThreadSafe>>& VideoFrames);
 	UE_API FWebMAudioTrackInfo GetCurrentAudioTrackInfo() const;
 	UE_API FWebMVideoTrackInfo GetCurrentVideoTrackInfo() const;
 

@@ -32,6 +32,8 @@ UWidgetEditingProjectSettings::UWidgetEditingProjectSettings()
 	bUseUserWidgetParentClassViewerSelector = true;
 	bUseUserWidgetParentDefaultClassViewerSelector = true;
 
+	DefaultWidgetAnimationFrameRate = 20;
+
 	bUseWidgetTemplateSelector = false;
 }
 
@@ -58,7 +60,7 @@ TArray<UWidgetCompilerRule*> UWidgetEditingProjectSettings::CompilerOption_Rules
 		{
 			// The compiling rule may not be loaded yet in early loading phases, we'll
 			// just have to skip the rules in those cases.
-			RuleClassPtr.LoadSynchronous();
+			RuleClassPtr.LoadSynchronous(LOAD_Quiet);
 			if (RuleClassPtr)
 			{
 				if (UWidgetCompilerRule* Rule = RuleClassPtr->GetDefaultObject<UWidgetCompilerRule>())

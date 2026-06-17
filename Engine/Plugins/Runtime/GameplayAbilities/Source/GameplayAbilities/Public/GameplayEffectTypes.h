@@ -270,9 +270,7 @@ struct FGameplayEffectContext
 		FGameplayEffectContext::AddInstigator(InInstigator, InEffectCauser);
 	}
 
-	virtual ~FGameplayEffectContext()
-	{
-	}
+	virtual ~FGameplayEffectContext() = default;
 
 	/** Returns the list of gameplay tags applicable to this effect, defaults to the owner's tags. SpecTagContainer remains untouched by default. */
 	UE_API virtual void GetOwnedGameplayTags(OUT FGameplayTagContainer& ActorTagContainer, OUT FGameplayTagContainer& SpecTagContainer) const;
@@ -498,9 +496,7 @@ struct FGameplayEffectContextHandle
 	{
 	}
 
-	virtual ~FGameplayEffectContextHandle()
-	{
-	}
+	virtual ~FGameplayEffectContextHandle() = default;
 
 	/** Constructs from an existing context, should be allocated by new */
 	explicit FGameplayEffectContextHandle(FGameplayEffectContext* DataPtr)
@@ -831,6 +827,10 @@ struct FGameplayEffectRemovalInfo
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Removal")
 	FGameplayEffectContextHandle EffectContext;
 	
+	/** Which AbilitySystemComponent this Gameplay Effect was applied to */
+	UPROPERTY(Transient)
+	TObjectPtr<UAbilitySystemComponent> OwningASC = {};
+
 	/** The Effect being Removed */
 	const FActiveGameplayEffect* ActiveEffect = nullptr;
 };
@@ -1050,6 +1050,7 @@ UENUM()
 enum class EGameplayTagReplicationState : uint8
 {
 	None,				// Tag will not replicate
+	SimulatedTagOnly,		// tag will be replicated to simulated proxies, but not the owner. Used for GameplayEffect tags
 	TagOnly,			// Tag will replicate to all without count
 	CountToOwner,		// Tag will replicate to all and Count will replicate to owner, Functions same as TagAndCountToAll with Iris
 	TagAndCountToAll	// Tag and Count will replicate to all
@@ -1078,6 +1079,7 @@ struct FGameplayTagCountItem
 	UPROPERTY()
 	int32 Count;
 
+	UPROPERTY()
 	EGameplayTagReplicationState ReplicationState;
 
 	bool operator == (const FGameplayTagCountItem& Other) const
@@ -1492,9 +1494,6 @@ public:
 	UE_API void ApplyCurrentTags();
 
 #if WITH_EDITOR
-	UE_DEPRECATED(5.3, "The signature for IsDataValid has changed.  Please use the one that takes a FDataValidationContext")
-	EDataValidationResult IsDataValid(const UObject* ContainingAsset, TArray<FText>& ValidationErrors) { return EDataValidationResult::NotValidated; }
-
 	/** This can optionally be called in the owner's IsDataValid() for data validation. */
 	UE_API EDataValidationResult IsDataValid(const UObject* ContainingAsset, class FDataValidationContext& Context) const;
 #endif // #if WITH_EDITOR
@@ -1614,10 +1613,6 @@ private:
 
 	UPROPERTY()
 	FGameplayTagContainer CapturedSpecTags;
-
-	UE_DEPRECATED(5.3, "This variable is unused and will removed")
-	UPROPERTY()
-	FGameplayTagContainer ScopedTags;
 
 	mutable FGameplayTagContainer CachedAggregator;
 	mutable bool CacheIsValid;

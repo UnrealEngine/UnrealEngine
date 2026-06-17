@@ -30,7 +30,7 @@
 #include "InterchangePipelineLog.h"
 #include "InterchangePipelineMeshesUtilities.h"
 #include "InterchangePythonPipelineBase.h"
-#include "InterchangeSceneNode.h"
+#include "InterchangeJointNode.h"
 #include "InterchangeSkeletalMeshFactoryNode.h"
 #include "InterchangeSkeletalMeshLodDataNode.h"
 #include "InterchangeSkeletonFactoryNode.h"
@@ -86,16 +86,6 @@ UInterchangeGenericAssetsPipeline::UInterchangeGenericAssetsPipeline()
 void UInterchangeGenericAssetsPipeline::PreDialogCleanup(const FName PipelineStackName)
 {
 	check(CommonSkeletalMeshesAndAnimationsProperties);
-	//Don't touch the skeleton property if we are a override pipeline or a re-import pipeline
-	if (!IsFromReimportOrOverride())
-	{
-		//Set the pipeline skeleton using what we found in AdjustSettingsForContext
-		CommonSkeletalMeshesAndAnimationsProperties->Skeleton = nullptr;
-		if (ContentPathExistingSkeleton.IsValid())
-		{
-			CommonSkeletalMeshesAndAnimationsProperties->Skeleton = Cast<USkeleton>(ContentPathExistingSkeleton.TryLoad());
-		}
-	}
 
 	CommonSkeletalMeshesAndAnimationsProperties->bImportOnlyAnimations = bImportOnlyAnimationAdjusted;
 
@@ -124,6 +114,31 @@ void UInterchangeGenericAssetsPipeline::PreDialogCleanup(const FName PipelineSta
 		SaveSettings(PipelineStackName);
 	}
 }
+
+void UInterchangeGenericAssetsPipeline::Serialize(FArchive& Ar)
+{
+	Super::Serialize(Ar);
+	Ar.UsingCustomVersion(FInterchangeCustomVersion::GUID);
+}
+
+void UInterchangeGenericAssetsPipeline::PostLoad()
+{
+	Super::PostLoad();
+
+	if (GetLinkerCustomVersion(FInterchangeCustomVersion::GUID) < FInterchangeCustomVersion::SkeletalAndStaticMeshOptionsCleanUp)
+	{
+		if (CommonSkeletalMeshesAndAnimationsProperties && CommonMeshesProperties)
+		{
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
+			CommonMeshesProperties->bConvertStaticsWithAnimatedTransformToSkeletals = CommonMeshesProperties->bAutoDetectMeshType_DEPRECATED;
+			CommonMeshesProperties->bConvertStaticsInBoneHierarchyToSkeletals = CommonSkeletalMeshesAndAnimationsProperties->bImportMeshesInBoneHierarchy_DEPRECATED;
+			CommonMeshesProperties->bConvertStaticsWithMorphTargetsToSkeletals = CommonSkeletalMeshesAndAnimationsProperties->bConvertStaticsWithMorphTargetsToSkeletals_DEPRECATED;
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		}
+	}
+}
+
+
 
 bool UInterchangeGenericAssetsPipeline::IsSettingsAreValid(TOptional<FText>& OutInvalidReason) const
 {
@@ -166,7 +181,9 @@ void UInterchangeGenericAssetsPipeline::AdjustSettingsForContext(const FIntercha
 
 	if (ContextParams.ContextType == EInterchangePipelineContext::AssetImport)
 	{
-		if (!CommonSkeletalMeshesAndAnimationsProperties->Skeleton.IsValid())
+		if (CommonSkeletalMeshesAndAnimationsProperties
+			&& CommonSkeletalMeshesAndAnimationsProperties->bTryAutoSelectSkeleton
+			&& !CommonSkeletalMeshesAndAnimationsProperties->IsSkeletonValid())
 		{
 			//Search if there is a valid skeleton in this path
 			FARFilter Filter;
@@ -179,7 +196,6 @@ void UInterchangeGenericAssetsPipeline::AdjustSettingsForContext(const FIntercha
 			if (SkeletonAssets.Num() > 0)
 			{
 				CommonSkeletalMeshesAndAnimationsProperties->Skeleton = CastChecked<USkeleton>(SkeletonAssets[0].GetAsset());
-				ContentPathExistingSkeleton = CommonSkeletalMeshesAndAnimationsProperties->Skeleton.Get();
 			}
 		}
 	}
@@ -282,29 +298,6 @@ void UInterchangeGenericAssetsPipeline::FilterPropertiesFromTranslatedData(UInte
 				RawAnimationNode++;
 			});
 
-		UInterchangePipelineBase* OuterMostPipeline = GetMostPipelineOuter();
-		auto HideFullCategory = [this, &OuterMostPipeline](const FString& Category, UInterchangePipelineBase* Pipeline)
-		{
-			TArray<FString> HideCategories;
-			//Filter out all Textures properties
-			HideCategories.Add(Category);
-			if (OuterMostPipeline)
-			{
-				for (const FString& HideCategoryName : HideCategories)
-				{
-					HidePropertiesOfCategory(OuterMostPipeline, Pipeline, HideCategoryName);
-				}
-			}
-		};
-
-		auto LocalHideProperty = [this, &OuterMostPipeline](UInterchangePipelineBase* Pipeline, FName PropertyName)
-		{
-			if (OuterMostPipeline)
-			{
-				HideProperty(OuterMostPipeline, Pipeline, PropertyName);
-			}
-		};
-
 		//Found which categories to hide
 		bool bHideStaticMeshes = false;
 		bool bHideSkeletalMeshes = false;
@@ -336,21 +329,23 @@ void UInterchangeGenericAssetsPipeline::FilterPropertiesFromTranslatedData(UInte
 			bHideStaticMeshes = true;
 		}
 
+		UInterchangePipelineBase* OuterMostPipeline = GetMostPipelineOuter();
+
 		if (SkeletalMeshes.Num() > 0)
 		{
 			if (MeshPipeline->SkeletalMeshImportContentType == EInterchangeSkeletalMeshContentType::SkinningWeights)
 			{
-				LocalHideProperty(CommonMeshesProperties, GET_MEMBER_NAME_CHECKED(UInterchangeGenericCommonMeshesProperties, VertexOverrideColor));
-				LocalHideProperty(CommonMeshesProperties, GET_MEMBER_NAME_CHECKED(UInterchangeGenericCommonMeshesProperties, VertexColorImportOption));
-				LocalHideProperty(MeshPipeline, GET_MEMBER_NAME_CHECKED(UInterchangeGenericMeshPipeline, bImportMorphTargets));
-				LocalHideProperty(MeshPipeline, GET_MEMBER_NAME_CHECKED(UInterchangeGenericMeshPipeline, ThresholdPosition));
-				LocalHideProperty(MeshPipeline, GET_MEMBER_NAME_CHECKED(UInterchangeGenericMeshPipeline, ThresholdTangentNormal));
-				LocalHideProperty(MeshPipeline, GET_MEMBER_NAME_CHECKED(UInterchangeGenericMeshPipeline, ThresholdUV));
-				LocalHideProperty(MeshPipeline, GET_MEMBER_NAME_CHECKED(UInterchangeGenericMeshPipeline, MorphThresholdPosition));
+				HideProperty(OuterMostPipeline, CommonMeshesProperties, GET_MEMBER_NAME_CHECKED(UInterchangeGenericCommonMeshesProperties, VertexOverrideColor));
+				HideProperty(OuterMostPipeline, CommonMeshesProperties, GET_MEMBER_NAME_CHECKED(UInterchangeGenericCommonMeshesProperties, VertexColorImportOption));
+				HideProperty(OuterMostPipeline, MeshPipeline, GET_MEMBER_NAME_CHECKED(UInterchangeGenericMeshPipeline, bImportMorphTargets));
+				HideProperty(OuterMostPipeline, MeshPipeline, GET_MEMBER_NAME_CHECKED(UInterchangeGenericMeshPipeline, ThresholdPosition));
+				HideProperty(OuterMostPipeline, MeshPipeline, GET_MEMBER_NAME_CHECKED(UInterchangeGenericMeshPipeline, ThresholdTangentNormal));
+				HideProperty(OuterMostPipeline, MeshPipeline, GET_MEMBER_NAME_CHECKED(UInterchangeGenericMeshPipeline, ThresholdUV));
+				HideProperty(OuterMostPipeline, MeshPipeline, GET_MEMBER_NAME_CHECKED(UInterchangeGenericMeshPipeline, MorphThresholdPosition));
 			}
 			else if (MeshPipeline->SkeletalMeshImportContentType == EInterchangeSkeletalMeshContentType::Geometry)
 			{
-				LocalHideProperty(MeshPipeline, GET_MEMBER_NAME_CHECKED(UInterchangeGenericMeshPipeline, bUpdateSkeletonReferencePose));
+				HideProperty(OuterMostPipeline, MeshPipeline, GET_MEMBER_NAME_CHECKED(UInterchangeGenericMeshPipeline, bUpdateSkeletonReferencePose));
 			}
 		}
 
@@ -369,10 +364,10 @@ void UInterchangeGenericAssetsPipeline::FilterPropertiesFromTranslatedData(UInte
 		{
 			if (MaterialPipeline)
 			{
-				HideFullCategory(UInterchangeGenericMaterialPipeline::GetPipelineCategory(nullptr), MaterialPipeline);
+				HidePropertiesOfCategory(OuterMostPipeline, MaterialPipeline, UInterchangeGenericMaterialPipeline::GetPipelineCategory(nullptr));
 				if (MaterialPipeline->TexturePipeline)
 				{
-					HideFullCategory(UInterchangeGenericTexturePipeline::GetPipelineCategory(nullptr), MaterialPipeline->TexturePipeline);
+					HidePropertiesOfCategory(OuterMostPipeline, MaterialPipeline->TexturePipeline, UInterchangeGenericTexturePipeline::GetPipelineCategory(nullptr));
 				}
 			}
 		}
@@ -380,35 +375,35 @@ void UInterchangeGenericAssetsPipeline::FilterPropertiesFromTranslatedData(UInte
 		//Hide the categories
 		if (bHideStaticMeshes)
 		{
-			HideFullCategory(UInterchangeGenericMeshPipeline::GetPipelineCategory(UStaticMesh::StaticClass()), MeshPipeline);
+			HidePropertiesOfCategory(OuterMostPipeline, MeshPipeline, UInterchangeGenericMeshPipeline::GetPipelineCategory(UStaticMesh::StaticClass()));
 		}
 		if (bHideSkeletalMeshes)
 		{
-			HideFullCategory(UInterchangeGenericMeshPipeline::GetPipelineCategory(USkeletalMesh::StaticClass()), MeshPipeline);
+			HidePropertiesOfCategory(OuterMostPipeline, MeshPipeline, UInterchangeGenericMeshPipeline::GetPipelineCategory(USkeletalMesh::StaticClass()));
 		}
 		if (bHideGeometryCaches)
 		{
-			HideFullCategory(UInterchangeGenericMeshPipeline::GetPipelineCategory(UGeometryCache::StaticClass()), MeshPipeline);
+			HidePropertiesOfCategory(OuterMostPipeline, MeshPipeline, UInterchangeGenericMeshPipeline::GetPipelineCategory(UGeometryCache::StaticClass()));
 		}
-		if(bHideCommonMeshes)
+		if (bHideCommonMeshes)
 		{
-			HideFullCategory(UInterchangeGenericCommonMeshesProperties::GetPipelineCategory(nullptr), CommonMeshesProperties);
+			HidePropertiesOfCategory(OuterMostPipeline, CommonMeshesProperties, UInterchangeGenericCommonMeshesProperties::GetPipelineCategory(nullptr));
 		}
 		if (bHideCommonSkeletalMeshesAndAnimations)
 		{
 			//We cannot hide common sk and anim if import only animation is true.
 			if (!CommonSkeletalMeshesAndAnimationsProperties->bImportOnlyAnimations)
 			{
-				HideFullCategory(UInterchangeGenericCommonSkeletalMeshesAndAnimationsProperties::GetPipelineCategory(nullptr), CommonSkeletalMeshesAndAnimationsProperties);
+				HidePropertiesOfCategory(OuterMostPipeline, CommonSkeletalMeshesAndAnimationsProperties, UInterchangeGenericCommonSkeletalMeshesAndAnimationsProperties::GetPipelineCategory(nullptr));
 			}
 		}
 		if (bHideCommonSkeletalMeshesAndAnimations_StaticMesh)
 		{
-			HideFullCategory(UInterchangeGenericMeshPipeline::GetPipelineCategory(UStaticMesh::StaticClass()), CommonSkeletalMeshesAndAnimationsProperties);
+			HidePropertiesOfCategory(OuterMostPipeline, CommonSkeletalMeshesAndAnimationsProperties, UInterchangeGenericMeshPipeline::GetPipelineCategory(UStaticMesh::StaticClass()));
 		}
 		if (bHideAnimations)
 		{
-			HideFullCategory(UInterchangeGenericAnimationPipeline::GetPipelineCategory(nullptr), AnimationPipeline);
+			HidePropertiesOfCategory(OuterMostPipeline, AnimationPipeline, UInterchangeGenericAnimationPipeline::GetPipelineCategory(nullptr));
 		}
 	}
 
@@ -674,16 +669,25 @@ void UInterchangeGenericAssetsPipeline::InternalRecursiveFillJointsFromReference
 void UInterchangeGenericAssetsPipeline::InternalRecursiveFillJointsFromNodeContainer(TSharedPtr<FSkeletonJoint> ParentJoint, TMap<FString, TSharedPtr<FSkeletonJoint>>& Joints, const FString& JoinUid, const UInterchangeBaseNodeContainer* BaseNodeContainer, const bool bConvertStaticToSkeletalActive)
 {
 	const UInterchangeSceneNode* SceneNode = Cast<UInterchangeSceneNode>(BaseNodeContainer->GetNode(JoinUid));
-	if (!bConvertStaticToSkeletalActive && (!SceneNode || !SceneNode->IsSpecializedTypeContains(UE::Interchange::FSceneNodeStaticData::GetJointSpecializeTypeString())))
+	if (!ensure(SceneNode))
 	{
 		return;
 	}
+
+	//If we are not converting static to skeleton then we should only accept UInterchangeJointNodes
+	if (!bConvertStaticToSkeletalActive && !SceneNode->IsA(UInterchangeJointNode::StaticClass()))
+	{
+		return;
+	}
+
 	const FString ImportBoneName = SceneNode->GetDisplayLabel();
 	//We should not have any name collision
-	if (!ensure(!Joints.Contains(ImportBoneName)))
+	if (Joints.Contains(ImportBoneName))
 	{
+		ensure(false);
 		return;
 	}
+
 	TSharedPtr<FSkeletonJoint> SkeletonJoint = MakeShared<FSkeletonJoint>();
 	SkeletonJoint->JointName = ImportBoneName;
 	SkeletonJoint->Parent = ParentJoint;
@@ -694,7 +698,7 @@ void UInterchangeGenericAssetsPipeline::InternalRecursiveFillJointsFromNodeConta
 
 	Joints.Add(ImportBoneName, SkeletonJoint);
 
-	//Iterate childrens
+	//Iterate children
 	const TArray<FString> ChildrenIds = BaseNodeContainer->GetNodeChildrenUids(JoinUid);
 	for (int32 ChildIndex = 0; ChildIndex < ChildrenIds.Num(); ++ChildIndex)
 	{
@@ -976,7 +980,7 @@ void UInterchangeGenericAssetsPipeline::CreateSkeletonConflict(USkeleton* Specif
 			return;
 		}
 
-		const bool bConvertStaticToSkeletalActive = CommonSkeletalMeshesAndAnimationsProperties->bConvertStaticsWithMorphTargetsToSkeletals || CommonMeshesProperties->ForceAllMeshAsType == EInterchangeForceMeshType::IFMT_SkeletalMesh;
+		const bool bConvertStaticToSkeletalActive = CommonMeshesProperties->bConvertStaticsWithMorphTargetsToSkeletals || CommonMeshesProperties->ForceAllMeshAsType == EInterchangeForceMeshType::IFMT_SkeletalMesh;
 		//If we have a compatible skeleton we do not need to create a conflict, for stricter comparisons we check for identical skeletons to report any deviations.
 		constexpr bool bCheckForIdenticalSkeleton = true;
 		if (UE::Interchange::Private::FSkeletonHelper::IsCompatibleSkeleton(SpecifiedSkeleton ? SpecifiedSkeleton : SkeletalMesh->GetSkeleton()
@@ -1057,7 +1061,9 @@ TArray<FInterchangeConflictInfo> UInterchangeGenericAssetsPipeline::GetConflictI
 	ConflictInfos.Reset();
 
 #if WITH_EDITOR
-	USkeleton* SpecifiedSkeleton = CommonSkeletalMeshesAndAnimationsProperties->Skeleton.IsValid() ? CommonSkeletalMeshesAndAnimationsProperties->Skeleton.Get() : nullptr;
+	USkeleton* SpecifiedSkeleton = CommonSkeletalMeshesAndAnimationsProperties->IsSkeletonValid() 
+									? CommonSkeletalMeshesAndAnimationsProperties->Skeleton.LoadSynchronous() 
+									: nullptr;
 	UStaticMesh* StaticMesh = Cast<UStaticMesh>(ReimportObject);
 	USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(ReimportObject);
 	if (!StaticMesh && !SkeletalMesh && !SpecifiedSkeleton)
@@ -1121,7 +1127,20 @@ void UInterchangeGenericAssetsPipeline::ShowConflictDialog(const FGuid& Conflict
 					//Grab all skeleton reference so user can know the impact of changing the skeleton
 					TArray<TSharedPtr<FString>> AssetReferencingSkeleton;
 					USkeletalMesh* ReimportSkeletalMesh = Cast<USkeletalMesh>(SkeletonConflictData.ReimportObject);
-					USkeleton* Skeleton = CommonSkeletalMeshesAndAnimationsProperties->Skeleton.IsValid() ? CommonSkeletalMeshesAndAnimationsProperties->Skeleton.Get() : ReimportSkeletalMesh ? ReimportSkeletalMesh->GetSkeleton() : nullptr;
+					USkeleton* Skeleton = [this, ReimportSkeletalMesh]() -> USkeleton* {
+						if (CommonSkeletalMeshesAndAnimationsProperties->IsSkeletonValid())
+						{
+							return CommonSkeletalMeshesAndAnimationsProperties->Skeleton.LoadSynchronous();
+						}
+
+						if (ReimportSkeletalMesh)
+						{
+							return ReimportSkeletalMesh->GetSkeleton();
+						}
+						
+						return nullptr;
+					}();
+
 					if (Skeleton)
 					{
 						//Get in memory reference
@@ -1222,7 +1241,7 @@ void UInterchangeGenericAssetsPipeline::ExecutePipeline(UInterchangeBaseNodeCont
 
 	if (!InBaseNodeContainer)
 	{
-		UE_LOG(LogInterchangePipeline, Warning, TEXT("UInterchangeGenericAssetsPipeline: Cannot execute pre-import pipeline because InBaseNodeContrainer is null"));
+		UE_LOGF(LogInterchangePipeline, Warning, "UInterchangeGenericAssetsPipeline: Cannot execute pre-import pipeline because InBaseNodeContrainer is null");
 		return;
 	}
 
@@ -2173,41 +2192,23 @@ void SInterchangeGenericAssetSkeletonConflictWidget::Construct(const FArguments&
 
 namespace UE::Interchange::Private
 {
-	void RecursivelyCollapseTreeItem(TSharedPtr<STreeView<TSharedPtr<UInterchangeGenericAssetsPipeline::FSkeletonJoint>>> CompareTree
-		, TSharedPtr<UInterchangeGenericAssetsPipeline::FSkeletonJoint> JointItem)
+	static bool ExpansionFilter_ConflictFilter(TSharedPtr<UInterchangeGenericAssetsPipeline::FSkeletonJoint> Joint)
 	{
-		CompareTree->SetItemExpansion(JointItem, false);
-		for (TSharedPtr<UInterchangeGenericAssetsPipeline::FSkeletonJoint> ChildJoint : JointItem->Children)
-		{
-			RecursivelyCollapseTreeItem(CompareTree, ChildJoint);
-		}
-	}
-
-	void RecursivelyExpandTreeItem(TSharedPtr<STreeView<TSharedPtr<UInterchangeGenericAssetsPipeline::FSkeletonJoint>>> CompareTree
-		, TSharedPtr<UInterchangeGenericAssetsPipeline::FSkeletonJoint> JointItem)
-	{
-		if (!JointItem->bMatch || !JointItem->bChildConflict)
-		{
-			return;
-		}
-		CompareTree->SetItemExpansion(JointItem, true);
-		for (TSharedPtr<UInterchangeGenericAssetsPipeline::FSkeletonJoint> ChildJoint : JointItem->Children)
-		{
-			RecursivelyExpandTreeItem(CompareTree, ChildJoint);
-		}
+		return Joint.IsValid() && Joint->bMatch && Joint->bChildConflict;
 	}
 }
 
 FReply SInterchangeGenericAssetSkeletonConflictWidget::OnExpandToConflict()
 {
+	using namespace UE::Interchange::Private;
 	for (TSharedPtr<UInterchangeGenericAssetsPipeline::FSkeletonJoint> Joint : Joints)
 	{
-		UE::Interchange::Private::RecursivelyCollapseTreeItem(CompareTree, Joint);
+		OnSetExpansionRecursive(Joint, false);
 	}
 
 	for (TSharedPtr<UInterchangeGenericAssetsPipeline::FSkeletonJoint> Joint : Joints)
 	{
-		UE::Interchange::Private::RecursivelyExpandTreeItem(CompareTree, Joint);
+		OnSetExpansionRecursive(Joint, true, FExpansionPredicate::CreateStatic(&ExpansionFilter_ConflictFilter));
 	}
 	return FReply::Handled();
 }
@@ -2228,20 +2229,46 @@ const FSlateBrush* SInterchangeGenericAssetSkeletonConflictWidget::GetCollapsabl
 	return bShowSectionFlag[(uint8)SectionIndex] ? FAppStyle::GetBrush("Symbols.DownArrow") : FAppStyle::GetBrush("Symbols.RightArrow");
 }
 
+void SInterchangeGenericAssetSkeletonConflictWidget::OnSetExpansionRecursive(TSharedPtr<UInterchangeGenericAssetsPipeline::FSkeletonJoint> SkeletonJoint, bool bShouldBeExpanded, const FExpansionPredicate Predicate)
+{
+	if (!SkeletonJoint.IsValid())
+	{
+		return;
+	}
+
+	if (Predicate.IsBound())
+	{
+		if (!Predicate.Execute(SkeletonJoint))
+		{
+			return;
+		}
+	}
+
+	CompareTree->SetItemExpansion(SkeletonJoint, bShouldBeExpanded);
+	for (TSharedPtr<UInterchangeGenericAssetsPipeline::FSkeletonJoint> ChildJoint : SkeletonJoint->Children)
+	{
+		OnSetExpansionRecursive(ChildJoint, bShouldBeExpanded, Predicate);
+	}
+}
+
 TSharedPtr<SWidget> SInterchangeGenericAssetSkeletonConflictWidget::ConstructSkeletonComparison()
 {
+	using namespace UE::Interchange::Private;
 	FText SkeletonStatus = NSLOCTEXT("SInterchangeGenericAssetSkeletonConflictWidget", "ConstructSkeletonComparison_SkeletonStatus", "The skeleton has some conflicts");
 	
 	CompareTree = SNew(STreeView<TSharedPtr<UInterchangeGenericAssetsPipeline::FSkeletonJoint>>)
 		.SelectionMode(ESelectionMode::None)
 		.TreeItemsSource(&Joints)
 		.OnGenerateRow(this, &SInterchangeGenericAssetSkeletonConflictWidget::OnGenerateRowCompareTreeView)
-		.OnGetChildren(this, &SInterchangeGenericAssetSkeletonConflictWidget::OnGetChildrenRowCompareTreeView);
-	
+		.OnGetChildren(this, &SInterchangeGenericAssetSkeletonConflictWidget::OnGetChildrenRowCompareTreeView)
+		.OnSetExpansionRecursive(
+			this,
+			&SInterchangeGenericAssetSkeletonConflictWidget::OnSetExpansionRecursive, 
+			FExpansionPredicate());
 
 	for (TSharedPtr<UInterchangeGenericAssetsPipeline::FSkeletonJoint> Joint : Joints)
 	{
-		UE::Interchange::Private::RecursivelyExpandTreeItem(CompareTree, Joint);
+		OnSetExpansionRecursive(Joint, true, FExpansionPredicate::CreateStatic(&ExpansionFilter_ConflictFilter));
 	}
 	
 	return SNew(SBox)
@@ -2299,7 +2326,7 @@ TSharedPtr<SWidget> SInterchangeGenericAssetSkeletonConflictWidget::ConstructSke
 							[
 								SNew(SButton)
 								.HAlign(HAlign_Center)
-								.Text(NSLOCTEXT("SInterchangeGenericAssetMaterialConflictWidget", "SInterchangeGenericAssetMaterialConflic_ExpandToConflict", "Expand To Conflict"))
+								.Text(NSLOCTEXT("SInterchangeGenericAssetSkeletonConflictWidget", "SInterchangeGenericAssetSkeletonConflic_ExpandToConflict", "Expand To Conflict"))
 								.OnClicked(this, &SInterchangeGenericAssetSkeletonConflictWidget::OnExpandToConflict)
 							]
 							+SHorizontalBox::Slot()

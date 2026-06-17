@@ -2,8 +2,10 @@
 
 #pragma once
 
+#include "UbaFunctional.h"
 #include "UbaLogWriter.h"
-#include "UbaMemory.h"
+#include "UbaString.h"
+#include "UbaVector.h"
 
 namespace uba
 {

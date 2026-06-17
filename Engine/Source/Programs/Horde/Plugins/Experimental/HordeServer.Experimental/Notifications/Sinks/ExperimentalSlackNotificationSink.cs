@@ -1,13 +1,16 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using EpicGames.Horde.Agents;
 using EpicGames.Horde.Jobs;
 using EpicGames.Horde.Jobs.Graphs;
+using EpicGames.Horde.Users;
 using HordeServer.Agents;
 using HordeServer.Configuration;
 using HordeServer.Devices;
 using HordeServer.Experimental.Notifications;
 using HordeServer.Issues;
 using HordeServer.Jobs;
+using HordeServer.Jobs.TestData;
 using HordeServer.Logs;
 using HordeServer.Streams;
 using HordeServer.Users;
@@ -109,12 +112,29 @@ namespace HordeServer.Notifications.Sinks
 			=> Task.CompletedTask;
 
 		/// <inheritdoc/>
+		/// <remarks>No-op: this sink only handles job completion/step notifications via the processor. Session conflict reports are sent by the primary SlackNotificationSink.</remarks>
+		public Task SendSessionConflictReportAsync(IReadOnlyList<(AgentId Id, int Count)> conflicts, CancellationToken cancellationToken)
+			=> Task.CompletedTask;
+
+		/// <inheritdoc/>
 		public Task SendDeviceIssueReportAsync(DeviceIssueReport report, CancellationToken cancellationToken)
 			=> Task.CompletedTask;
 
 		/// <inheritdoc/>
 		public Task SendIssueReportAsync(IssueReportGroup report, CancellationToken cancellationToken)
 			=> Task.CompletedTask;
+
+		/// <inheritdoc/>
+		public Task NotifyTestHealthReportAsync(ITestHealthReport report, string recipient, string[]? carbonCopies, CancellationToken cancellationToken)
+			=> Task.CompletedTask;
+
+		/// <inheritdoc/>
+		public Task<string?> GetDirectMessageLinkAsync(IReadOnlyList<UserId> userIds, CancellationToken cancellationToken = default)
+			=> Task.FromResult<string?>(null);
+
+		/// <inheritdoc/>
+		public Task<string?> GetChannelLinkAsync(string channel, CancellationToken cancellationToken = default)
+			=> Task.FromResult<string?>(null);
 
 		/// <inheritdoc/>
 		public void Dispose()

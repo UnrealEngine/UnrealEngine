@@ -20,6 +20,7 @@
 #include "Styling/AppStyle.h"
 #include "WorkspaceAssetReferenceItemDetails.h"
 #include "WorkspaceGroupItemDetails.h"
+#include "WorkspaceSchema.h"
 
 #define LOCTEXT_NAMESPACE "WorkspaceEditorModule"
 
@@ -119,7 +120,8 @@ FObjectDocumentArgs FWorkspaceEditorModule::CreateGraphDocumentArgs(const FGraph
 			.OnNavigateHistoryBack_Lambda([WeakWorkspaceEditor](){ if(const TSharedPtr<FWorkspaceEditor> SharedWorkspaceEditor = WeakWorkspaceEditor.Pin()) SharedWorkspaceEditor->NavigateBack(); })
 			.OnNodeDoubleClicked(InArgs.OnNodeDoubleClicked)
 			.OnCanOpenInNewTab(InArgs.OnCanOpenInNewTab)
-			.OnOpenInNewTab(InArgs.OnOpenInNewTab);
+			.OnOpenInNewTab(InArgs.OnOpenInNewTab)
+			.OnCreateComment(InArgs.OnCreateComment);
 
 		// Let listeners know that the document widget has been created 
 		InArgs.OnGraphDocumentCreated.ExecuteIfBound(InContext, Widget);
@@ -213,94 +215,129 @@ bool FWorkspaceEditorModule::GetExportedAssetsForWorkspace(const FAssetData& InW
 
  IWorkspaceEditor* FWorkspaceEditorModule::OpenWorkspaceForObject(UObject* InObject, EOpenWorkspaceMethod InOpenMethod, const TSubclassOf<UWorkspaceFactory> WorkSpaceFactoryClass/*= UWorkspaceFactory::StaticClass()*/)
 {
-	FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
+	UWorkspaceFactory* DefaultWorkspaceFactory = WorkSpaceFactoryClass->GetDefaultObject<UWorkspaceFactory>();
+	UWorkspaceSchema* DefaultWorkspaceSchema = DefaultWorkspaceFactory->SchemaClass ? DefaultWorkspaceFactory->SchemaClass->GetDefaultObject<UWorkspaceSchema>() : nullptr;
 
-	TArray<FAssetData> RelevantWorkspaceAssets;
-
-	if(InOpenMethod != EOpenWorkspaceMethod::AlwaysOpenNewWorkspace)
+	if (DefaultWorkspaceSchema && DefaultWorkspaceSchema->CanSaveWorkspace())
 	{
-		// Look for existing workspaces that export this asset
-		FARFilter ARFilter;
-		ARFilter.ClassPaths.Add(UWorkspace::StaticClass()->GetClassPathName());
-		ARFilter.bRecursiveClasses = true;
-
-		TArray<FAssetData> AllWorkspaceAssets;
-		AssetRegistryModule.Get().GetAssets(ARFilter, AllWorkspaceAssets);
-
-		for(const FAssetData& WorkspaceAsset : AllWorkspaceAssets)
+		FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
+	
+		TArray<FAssetData> RelevantWorkspaceAssets;
+	
+		if(InOpenMethod != EOpenWorkspaceMethod::AlwaysOpenNewWorkspace)
 		{
-			FWorkspaceAssetRegistryExports Exports;
-			GetExportedAssetsForWorkspace(WorkspaceAsset, Exports);
-
-			FSoftObjectPath ObjectPath(InObject);
-			for(const FWorkspaceAssetRegistryExportEntry& ExportEntry : Exports.Assets)
+			// Look for existing workspaces that export this asset
+			FARFilter ARFilter;
+			ARFilter.ClassPaths.Add(UWorkspace::StaticClass()->GetClassPathName());
+			ARFilter.bRecursiveClasses = true;
+	
+			TArray<FAssetData> AllWorkspaceAssets;
+			AssetRegistryModule.Get().GetAssets(ARFilter, AllWorkspaceAssets);
+	
+			for(const FAssetData& WorkspaceAsset : AllWorkspaceAssets)
 			{
-				if(ExportEntry.Asset == ObjectPath)
+				FWorkspaceAssetRegistryExports Exports;
+				GetExportedAssetsForWorkspace(WorkspaceAsset, Exports);
+	
+				FSoftObjectPath ObjectPath(InObject);
+				for(const FWorkspaceAssetRegistryExportEntry& ExportEntry : Exports.Assets)
 				{
-					RelevantWorkspaceAssets.Add(WorkspaceAsset);
-					break;
+					if(ExportEntry.Asset == ObjectPath)
+					{
+						RelevantWorkspaceAssets.Add(WorkspaceAsset);
+						break;
+					}
 				}
 			}
 		}
+	
+		IWorkspaceEditor* WorkspaceEditor = nullptr;
+	
+		auto HandleNewWorkspace = [InObject, &WorkspaceEditor](TObjectPtr<UWorkspace> NewWorkspace)
+		{
+			NewWorkspace->AddAsset(InObject, false);
+			NewWorkspace->MarkPackageDirty();
+	
+			UAssetEditorSubsystem* AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
+			UWorkspaceAssetEditor* AssetEditor = NewObject<UWorkspaceAssetEditor>(AssetEditorSubsystem, NAME_None, RF_Transient);
+			AssetEditor->SetObjectToEdit(NewWorkspace);
+			AssetEditor->Initialize();
+			
+			WorkspaceEditor = static_cast<IWorkspaceEditor*>(GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->FindEditorForAsset(NewWorkspace, true));
+		};
+	
+		auto HandleExistingWorkspace = [InObject, &WorkspaceEditor](TObjectPtr<UWorkspace> ExistingWorkspace)
+		{
+			GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(ExistingWorkspace);
+	
+			WorkspaceEditor = static_cast<IWorkspaceEditor*>(GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->FindEditorForAsset(ExistingWorkspace, true));
+		};
+	
+		if(InOpenMethod == EOpenWorkspaceMethod::AlwaysOpenNewWorkspace || RelevantWorkspaceAssets.Num() == 0)
+		{
+			// No relevant workspaces, so open a new one and add the asset
+			UWorkspaceFactory* Factory = NewObject<UWorkspaceFactory>(GetTransientPackage(), WorkSpaceFactoryClass.Get());
+			UPackage* Package = CreatePackage(nullptr);
+			FName PackageName = *FPaths::GetBaseFilename(Package->GetName());
+			if (Factory->ConfigureProperties())
+			{
+				TObjectPtr<UWorkspace> SelectedWorkspace = CastChecked<UWorkspace>(Factory->FactoryCreateNew(UWorkspace::StaticClass(), Package, PackageName, RF_Public | RF_Standalone, nullptr, GWarn));
+				HandleNewWorkspace(SelectedWorkspace);
+			}
+		}
+		else if(RelevantWorkspaceAssets.Num() == 1)
+		{
+			// One existing workspace, open it
+			HandleExistingWorkspace(CastChecked<UWorkspace>(RelevantWorkspaceAssets[0].GetAsset()));
+		}
+		else
+		{
+			// Multiple existing workspaces, present a window to let the user choose one to open with
+			TSharedRef<SWorkspacePicker> WorkspacePicker = SNew(SWorkspacePicker)
+				.WorkspaceAssets(RelevantWorkspaceAssets)
+				.OnExistingWorkspaceSelected_Lambda(HandleExistingWorkspace)
+				.OnNewWorkspaceCreated_Lambda(HandleNewWorkspace)
+				.WorkspaceFactoryClass(WorkSpaceFactoryClass.Get());
+	
+			WorkspacePicker->ShowModal();
+		}
+	
+		if(WorkspaceEditor)
+		{
+			WorkspaceEditor->OpenAssets({InObject});
+		}
+	
+		return WorkspaceEditor;
 	}
-
-	IWorkspaceEditor* WorkspaceEditor = nullptr;
-
-	auto HandleNewWorkspace = [InObject, &WorkspaceEditor](TObjectPtr<UWorkspace> NewWorkspace)
+	else
 	{
-		NewWorkspace->AddAsset(InObject, false);
-		NewWorkspace->MarkPackageDirty();
+		UWorkspaceFactory* Factory = NewObject<UWorkspaceFactory>(GetTransientPackage(), WorkSpaceFactoryClass.Get());
+		if (!Factory->SchemaClass)
+		{
+			if (!ensureMsgf(Factory->ConfigureProperties(), TEXT("Can not create a workspace without a valid Schema")))
+			{
+				return nullptr;
+			}
+		}
 
+		TObjectPtr<UWorkspace> NewWorkspace = CastChecked<UWorkspace>(Factory->FactoryCreateNew(UWorkspace::StaticClass(), GetTransientPackage(), NAME_None, RF_Public | RF_Standalone, nullptr, GWarn));
+		
+		NewWorkspace->AddAsset(InObject, false);
+		(void)NewWorkspace->MarkPackageDirty();
+	
 		UAssetEditorSubsystem* AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
 		UWorkspaceAssetEditor* AssetEditor = NewObject<UWorkspaceAssetEditor>(AssetEditorSubsystem, NAME_None, RF_Transient);
 		AssetEditor->SetObjectToEdit(NewWorkspace);
 		AssetEditor->Initialize();
 		
-		WorkspaceEditor = static_cast<IWorkspaceEditor*>(GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->FindEditorForAsset(NewWorkspace, true));
-	};
-
-	auto HandleExistingWorkspace = [InObject, &WorkspaceEditor](TObjectPtr<UWorkspace> ExistingWorkspace)
-	{
-		GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(ExistingWorkspace);
-
-		WorkspaceEditor = static_cast<IWorkspaceEditor*>(GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->FindEditorForAsset(ExistingWorkspace, true));
-	};
-
-	if(InOpenMethod == EOpenWorkspaceMethod::AlwaysOpenNewWorkspace || RelevantWorkspaceAssets.Num() == 0)
-	{
-		// No relevant workspaces, so open a new one and add the asset
-		UWorkspaceFactory* Factory = NewObject<UWorkspaceFactory>(GetTransientPackage(), WorkSpaceFactoryClass.Get());
-		UPackage* Package = CreatePackage(nullptr);
-		FName PackageName = *FPaths::GetBaseFilename(Package->GetName());
-		if (Factory->ConfigureProperties())
+		IWorkspaceEditor* WorkspaceEditor = static_cast<IWorkspaceEditor*>(GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->FindEditorForAsset(InObject, true));
+		if (WorkspaceEditor)
 		{
-			TObjectPtr<UWorkspace> SelectedWorkspace = CastChecked<UWorkspace>(Factory->FactoryCreateNew(UWorkspace::StaticClass(), Package, PackageName, RF_Public | RF_Standalone, nullptr, GWarn));
-			HandleNewWorkspace(SelectedWorkspace);
+			WorkspaceEditor->OpenAssets({InObject});
 		}
+		
+		return WorkspaceEditor;
 	}
-	else if(RelevantWorkspaceAssets.Num() == 1)
-	{
-		// One existing workspace, open it
-		HandleExistingWorkspace(CastChecked<UWorkspace>(RelevantWorkspaceAssets[0].GetAsset()));
-	}
-	else
-	{
-		// Multiple existing workspaces, present a window to let the user choose one to open with
-		TSharedRef<SWorkspacePicker> WorkspacePicker = SNew(SWorkspacePicker)
-			.WorkspaceAssets(RelevantWorkspaceAssets)
-			.OnExistingWorkspaceSelected_Lambda(HandleExistingWorkspace)
-			.OnNewWorkspaceCreated_Lambda(HandleNewWorkspace)
-			.WorkspaceFactoryClass(WorkSpaceFactoryClass.Get());
-
-		WorkspacePicker->ShowModal();
-	}
-
-	if(WorkspaceEditor)
-	{
-		WorkspaceEditor->OpenAssets({InObject});
-	}
-
-	return WorkspaceEditor;
 }
 
  TSharedPtr<IWorkspacePicker> FWorkspaceEditorModule::CreateWorkspacePicker(const IWorkspacePicker::FConfig& Config) const

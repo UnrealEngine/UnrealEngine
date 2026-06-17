@@ -54,7 +54,7 @@ void CFunction::MapSignature(const CFunctionType& FuncType, SemanticRevision Nex
     CLogicalScope::SetRevision(NextRevision);
 }
 
-Verse::TSPtr<uLang::CExprClassDefinition> CFunction::GetBodyClassDefinitionAst() const
+uLang::TSPtr<uLang::CExprClassDefinition> CFunction::GetBodyClassDefinitionAst() const
 {
     ULANG_ASSERTF(!GetIrNode(true), "Called AST function on when IR available");
     if (TSPtr<CExpressionBase> BodyAst = GetBodyAst())
@@ -67,7 +67,7 @@ Verse::TSPtr<uLang::CExprClassDefinition> CFunction::GetBodyClassDefinitionAst()
     return nullptr;
 }
 
-Verse::TSPtr<uLang::CExprInterfaceDefinition> CFunction::GetBodyInterfaceDefinitionAst() const
+uLang::TSPtr<uLang::CExprInterfaceDefinition> CFunction::GetBodyInterfaceDefinitionAst() const
 {
     ULANG_ASSERTF(!GetIrNode(true), "Called AST function on when IR available");
     if (TSPtr<CExpressionBase> BodyAst = GetBodyAst())
@@ -219,7 +219,7 @@ bool CFunction::HasImplementation() const
 
 bool CFunction::IsNative() const
 {
-    return HasAttributeClass(GetProgram()._nativeClass, GetProgram());
+    return GetPrototypeDefinition()->HasAttributeClass(GetProgram()._nativeClass, GetProgram());
 }
 
 bool CFunction::IsConstructor() const
@@ -262,6 +262,32 @@ const CFunction* CFunction::GetPredictsCoercedOriginalFunction() const
     }
 
     return nullptr;
+}
+
+void CFunction::InstantiateDefinition(CScope& InstPositiveScope, CScope& InstNegativeScope, const CNormalType& InstType, const TArray<STypeVariableSubstitution>& Substitutions) const
+{
+    TSRef<CFunction> InstFunction = InstPositiveScope.CreateFunction(GetName());
+    InstFunction->_ExtensionFieldAccessorKind = _ExtensionFieldAccessorKind;
+    InstFunction->SetPrototypeDefinition(*GetPrototypeDefinition());
+    InstFunction->SetInstantiatedOverriddenDefinition(InstType, *this);
+    const CFunctionType* NegativeFunctionType = _NegativeType;
+    const CFunctionType* FunctionType = _Signature.GetFunctionType();
+    NegativeFunctionType = &SemanticTypeUtils::Substitute(*NegativeFunctionType, ETypePolarity::Negative, Substitutions)->GetNormalType().AsChecked<CFunctionType>();
+    FunctionType = &SemanticTypeUtils::Substitute(*FunctionType, ETypePolarity::Positive, Substitutions)->GetNormalType().AsChecked<CFunctionType>();
+    InstFunction->_NegativeType = NegativeFunctionType;
+    InstFunction->SetSignature(
+        SSignature(
+            FunctionType->GetNormalType().AsChecked<CFunctionType>(),
+            TArray<CDataDefinition*>(_Signature.GetParams())),
+        GetSignatureRevision());
+    InstFunction->CreateNegativeDefinition(InstNegativeScope);
+}
+
+void CFunction::CreateNegativeDefinition(CScope& NegativeScope) const
+{
+    TSRef<CFunction> NegativeFunction = NegativeScope.CreateFunction(GetName());
+    NegativeFunction->_ExtensionFieldAccessorKind = _ExtensionFieldAccessorKind;
+    NegativeFunction->SetPrototypeDefinition(*GetPrototypeDefinition());
 }
 
 

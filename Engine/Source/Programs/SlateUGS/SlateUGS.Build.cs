@@ -6,6 +6,8 @@ public class SlateUGS : ModuleRules
 {
 	public SlateUGS(ReadOnlyTargetRules Target) : base(Target)
 	{
+		bRequiresPlatformSDK = true;
+
 		PublicIncludePathModuleNames.Add("Launch");
 
 		PrivateDependencyModuleNames.AddRange(

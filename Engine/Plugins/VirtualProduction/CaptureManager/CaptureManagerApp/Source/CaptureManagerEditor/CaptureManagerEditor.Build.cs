@@ -18,6 +18,7 @@ public class CaptureManagerEditor : ModuleRules
 		{
 			"InputCore",
 			"LiveLinkDevice",
+			"LiveLinkEditor",
 			"LiveLinkCapabilities",
 			"LiveLinkHub",
 			"Slate",
@@ -36,7 +37,9 @@ public class CaptureManagerEditor : ModuleRules
 			"ImageCore",
 			"NamingTokens",
 			"Projects",
-			"CaptureManagerUnrealEndpoint"
+			"Settings",
+			"CaptureManagerUnrealEndpoint",
+			"CaptureDataConverter"
 		});
 	}
 }

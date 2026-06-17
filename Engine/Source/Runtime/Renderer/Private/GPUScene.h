@@ -3,6 +3,7 @@
 #pragma once
 
 #include "RenderResource.h"
+#include "RenderTransform.h"
 #include "RendererInterface.h"
 #include "PrimitiveUniformShaderParameters.h"
 #include "PrimitiveSceneInfo.h"
@@ -31,6 +32,7 @@ class FScenePostUpdateChangeSet;
 class FPrimitiveSceneProxy;
 struct FLightSceneChangeSet;
 class FGPUSceneWriterParameters;
+class FSceneExtensionsUpdaters;
 
 namespace UE::Renderer::Private
 {
@@ -221,7 +223,7 @@ public:
 
 	using FUpdateFromComputeCommands = FScenePrimitiveUpdates::TPayloadRangeView<FUpdateInstanceFromComputeCommand>;
 
-	void SetEnabled(ERHIFeatureLevel::Type InFeatureLevel);
+	void SetEnabled(EShaderPlatform InShaderPlatform);
 	bool IsEnabled() const { return bIsEnabled; }
 	/**
 	 * Call at start of rendering (but after scene primitives are updated) to let GPU-Scene record scene primitive count 
@@ -232,8 +234,7 @@ public:
 	inline bool IsRendering() const { return bInBeginEndBlock; }
 	void EndRender();
 
-	ERHIFeatureLevel::Type GetFeatureLevel() const { return FeatureLevel; }
-	EShaderPlatform GetShaderPlatform() const { return GShaderPlatformForFeatureLevel[FeatureLevel]; }
+	EShaderPlatform GetShaderPlatform() const { return ShaderPlatform; }
 
 	/**
 	 * Allocates a range of space in the instance scene data buffer for the required number of instances, 
@@ -263,7 +264,7 @@ public:
 	/**
 	 * Pull all pending updates from Scene and upload primitive & instance data.
 	 */
-	void Update(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& SceneUB, FRDGExternalAccessQueue& ExternalAccessQueue, const FUpdateFromComputeCommands& UpdatesFromCompute, const UE::Tasks::FTask& UpdateTaskPrerequisites = {});
+	void Update(FRDGBuilder& GraphBuilder, FRDGExternalAccessQueue& ExternalAccessQueue, const FUpdateFromComputeCommands& UpdatesFromCompute, const UE::Tasks::FTask& UpdateTaskPrerequisites, FSceneExtensionsUpdaters& SceneExtensionsUpdaters);
 
 	/**
 	 * Queue the given primitive for upload to GPU at next call to Update.
@@ -298,7 +299,7 @@ public:
 	/**
 	 * Return the GPU scene resource
 	 */
-	FGPUSceneResourceParameters GetShaderParameters(FRDGBuilder& GraphBuilder) const;
+	RENDERER_API FGPUSceneResourceParameters GetShaderParameters(FRDGBuilder& GraphBuilder) const;
 
 	/**
 	 * Draw GPU-Scene debug info, such as bounding boxes. Call once per view at some point in the frame after GPU scene has been updated fully.
@@ -467,9 +468,9 @@ private:
 	bool bInBeginEndBlock = false;
 	FGPUSceneDynamicContext* CurrentDynamicContext = nullptr;
 
-	ERHIFeatureLevel::Type FeatureLevel;
+	EShaderPlatform ShaderPlatform;
 
-	FRegisteredBuffers UpdateBufferAllocations(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& SceneUB);
+	FRegisteredBuffers UpdateBufferAllocations(FRDGBuilder& GraphBuilder);
 
 	/**
 	 * Register the external buffers with the graphbuilder.
@@ -492,7 +493,7 @@ private:
 
 	void UploadDynamicPrimitiveShaderDataForViewInternal(FRDGBuilder& GraphBuilder, FViewInfo& View, bool bRayTracing, UE::Renderer::Private::IShadowInvalidatingInstances *ShadowInvalidatingInstances);
 
-	void UpdateInternal(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& SceneUB, FRDGExternalAccessQueue& ExternalAccessQueue, const UE::Tasks::FTask& UpdateTaskPrerequisites, const FUpdateFromComputeCommands& UpdatesFromCompute);
+	void UpdateInternal(FRDGBuilder& GraphBuilder, FRDGExternalAccessQueue& ExternalAccessQueue, const UE::Tasks::FTask& UpdateTaskPrerequisites, const FUpdateFromComputeCommands& UpdatesFromCompute, FSceneExtensionsUpdaters& SceneExtensionsUpdaters);
 
 	void AddUpdatePrimitiveIdsPass(FRDGBuilder& GraphBuilder, FInstanceGPULoadBalancer& IdOnlyUpdateItems);
 
@@ -508,6 +509,8 @@ private:
 	bool bLoggedPayloadBufferOverflow = false;
 #endif // UE_BUILD_SHIPPING
 	uint64 InstancePayloadDataSizeReserveUnclamped = 0;
+	// Used to track the GetCachedScalabilityCVars().ViewDistanceScale such that we can trigger a full upload if it changes, this is required as the value is baked into some values such as in FPrimitiveUniformShaderParametersBuilder::InstanceWorldPositionOffsetDisableDistance
+	float TrackedViewDistanceScle = -1.0f;
 };
 
 class FGPUSceneScopeBeginEndHelper
@@ -555,4 +558,48 @@ struct FBatchedPrimitiveShaderData
 
 private:
 	void Setup(const FPrimitiveUniformShaderParameters& PrimitiveUniformShaderParameters);
+};
+
+
+/**
+ * Info required by the uploader to update the instances that belong to a primitive.
+ */
+struct FInstanceUploadInfo
+{
+	const FInstanceSceneDataBuffers* InstanceSceneDataBuffers = nullptr;
+	TConstArrayView<FInstanceSceneData> PrimitiveInstances;
+	int32 InstancePayloadDataOffset = INDEX_NONE;
+	int32 InstancePayloadDataStride = 0;
+	int32 InstancePayloadExtensionCount = 0;
+	int32 InstanceCustomDataCount = 0;
+
+	// Optional per-instance data views
+	TConstArrayView<FInstanceDynamicData> InstanceDynamicData;
+	TConstArrayView<uint32> InstanceSkinningData;
+	TConstArrayView<FVector4f> InstanceLightShadowUVBias;
+	TConstArrayView<float> InstanceCustomData;
+	TConstArrayView<float> InstanceRandomID;
+	TConstArrayView<uint32> InstanceHierarchyOffset;
+	TConstArrayView<FRenderBounds> InstanceLocalBounds;
+	TConstArrayView<FVector4f> InstancePayloadExtension;
+#if WITH_EDITOR
+	TConstArrayView<uint32> InstanceEditorData;
+#endif
+
+	uint32 InstanceFlags = 0x0;
+
+	FRenderTransform PrimitiveToWorld;
+	FRenderTransform PrevPrimitiveToWorld;
+	int32 PrimitiveID = INDEX_NONE;
+	uint32 LastUpdateSceneFrameNumber = ~uint32(0);
+	int32 NumInstances = 0;
+	bool bIsPrimitiveForceHidden = false;
+#if DO_CHECK
+	const FPrimitiveSceneInfo* PrimitiveSceneInfo = nullptr;
+#endif
+
+	void SetPrimitiveData(FPrimitiveSceneProxy* InPrimitiveSceneProxy, const FPersistentPrimitiveIndex& PrimitiveIndex, uint32 SceneFrameNumber);
+	void SetInstancePayloadData(const FInstanceSceneDataBuffers* InInstanceSceneDataBuffers);
+	void WritePayloadData(TArrayView<FVector4f> InstancePayloadData, int32 InstanceIndex);
+	uint32 CalculatePayloadStrideFloat4() const;
 };

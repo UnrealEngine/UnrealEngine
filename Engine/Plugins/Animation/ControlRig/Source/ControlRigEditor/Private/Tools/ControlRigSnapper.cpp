@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Tools/ControlRigSnapper.h"
-
+#include "Algo/Reverse.h"
 #include "Channels/MovieSceneFloatChannel.h"
 #include "ControlRig.h"
 #include "ISequencer.h"
@@ -36,6 +36,7 @@
 #include "Transform/TransformConstraint.h"
 #include "Transform/TransformConstraintUtil.h"
 #include "Constraints/MovieSceneConstraintChannelHelper.inl"
+#include "Tools/EvaluateSequencerTools.h"
 #include "Transform/AnimationEvaluation.h"
 
 
@@ -118,14 +119,20 @@ static bool LocalGetControlRigControlTransforms(IMovieScenePlayer* Player, const
 	UControlRig* ControlRig, const FName& ControlName,
 	const TArray<FFrameNumber>& Frames, const TArray<FTransform>& ParentTransforms, TArray<FTransform>& OutTransforms)
 {
-	if (Frames.Num() > ParentTransforms.Num())
+	if (ControlRig == nullptr || ControlRig->GetHierarchy() == nullptr)
 	{
-		UE_LOG(LogControlRig, Error, TEXT("Number of Frames %d to Snap greater  than Parent Frames %d"), Frames.Num(), ParentTransforms.Num());
+		UE_LOGF(LogControlRig, Error, "No Control Rig or Hierarchy");
 		return false;
 	}
-	if (ControlRig->FindControl(ControlName) == nullptr)
+	if (Frames.Num() > ParentTransforms.Num())
 	{
-		UE_LOG(LogControlRig, Error, TEXT("Can not find Control %s"), *(ControlName.ToString()));
+		UE_LOGF(LogControlRig, Error, "Number of Frames %d to Snap greater  than Parent Frames %d", Frames.Num(), ParentTransforms.Num());
+		return false;
+	}
+	FRigTransformElement* ControlElement = ControlRig->FindControl(ControlName);
+	if (ControlElement == nullptr)
+	{
+		UE_LOGF(LogControlRig, Error, "Can not find Control %ls", *(ControlName.ToString()));
 		return false;
 	}
 	if (UMovieScene* MovieScene = MovieSceneSequence->GetMovieScene())
@@ -137,7 +144,7 @@ static bool LocalGetControlRigControlTransforms(IMovieScenePlayer* Player, const
 		FMovieSceneInverseSequenceTransform LocalToRootTransform = RootToLocalTransform.Inverse();
 
 		const float DisplayRate = static_cast<float>(MovieScene->GetDisplayRate().AsDecimal());
-		const UE::Anim::FEvaluationForCachingScope CachingScope(DisplayRate > 0.f ? 1.f / DisplayRate : 1.f / 30.f);
+		const float CachingDeltaTime = DisplayRate > 0.f ? 1.f / DisplayRate : 1.f / 30.f;
 		
 		OutTransforms.SetNum(Frames.Num());
 		for (int32 Index = 0; Index < Frames.Num(); ++Index)
@@ -152,7 +159,10 @@ static bool LocalGetControlRigControlTransforms(IMovieScenePlayer* Player, const
 
 				DeltaTime = 1.0/Context.GetFrameRate().AsDecimal();
 				Player->GetEvaluationTemplate().EvaluateSynchronousBlocking(Context);
-				Controller.EvaluateAllConstraints();
+				{
+					const UE::Anim::FEvaluationForCachingScope CachingScope(CachingDeltaTime);
+					Controller.EvaluateAllConstraints();
+				}
 			}
 			if (ControlRig->IsAdditive())
 			{
@@ -160,9 +170,10 @@ static bool LocalGetControlRigControlTransforms(IMovieScenePlayer* Player, const
 			}
 			else
 			{
+				ControlRig->SetDeltaTime(CachingDeltaTime);
 				ControlRig->Evaluate_AnyThread();
 			}
-			OutTransforms[Index] = ControlRig->GetControlGlobalTransform(ControlName) * ParentTransforms[Index];
+			OutTransforms[Index] = ControlRig->GetHierarchy()->GetTransform(ControlElement, ERigTransformType::CurrentGlobal) * ParentTransforms[Index];
 		}
 	}
 	return true;
@@ -174,7 +185,7 @@ bool FControlRigSnapper::GetControlRigControlTransforms(ISequencer* Sequencer,  
 	if (Sequencer->GetFocusedMovieSceneSequence())
 	{
 		FMovieSceneSequenceIDRef Template = Sequencer->GetFocusedTemplateID();
-		FMovieSceneSequenceTransform RootToLocalTransform = Sequencer->GetFocusedMovieSceneSequenceTransform();
+		FMovieSceneSequenceTransform RootToLocalTransform = Sequencer->GetFocusedMovieSceneSequenceTransformUnwarped();
 		TOptional<FFrameNumber> FrameNumber;
 		return LocalGetControlRigControlTransforms(Sequencer, FrameNumber, Sequencer->GetFocusedMovieSceneSequence(), Template, RootToLocalTransform,
 			ControlRig, ControlName, Frames, ParentTransforms, OutTransforms);
@@ -190,7 +201,6 @@ bool FControlRigSnapper::GetControlRigControlTransforms(UWorld* World,ULevelSequ
 	{
 		ALevelSequenceActor* OutActor;
 		FMovieSceneSequencePlaybackSettings Settings;
-		FLevelSequenceCameraSettings CameraSettings;
 		FMovieSceneSequenceIDRef Template = MovieSceneSequenceID::Root;
 		FMovieSceneSequenceTransform RootToLocalTransform;
 		ULevelSequencePlayer* Player = ULevelSequencePlayer::CreateLevelSequencePlayer(World, LevelSequence, Settings, OutActor);
@@ -276,13 +286,12 @@ struct FGuidAndActor
 		{
 			UMovieScene* MovieScene = Sequencer->GetFocusedMovieSceneSequence()->GetMovieScene();
 			FFrameRate TickResolution = MovieScene->GetTickResolution();
-			FMovieSceneInverseSequenceTransform LocalToRootTransform = Sequencer->GetFocusedMovieSceneSequenceTransform().Inverse();
+			FMovieSceneInverseSequenceTransform LocalToRootTransform = Sequencer->GetFocusedMovieSceneSequenceTransformUnwarped().Inverse();
 
 			//adjust keys for constraint
 			const FConstraintsManagerController& Controller = FConstraintsManagerController::Get(Actor->GetWorld());
 
 			const float DisplayRate = static_cast<float>(MovieScene->GetDisplayRate().AsDecimal());
-			const UE::Anim::FEvaluationForCachingScope CachingScope(DisplayRate > 0.f ? 1.f / DisplayRate : 1.f / 30.f);
 			
 			for (int32 Index = 0; Index < LocalTransforms.Num(); ++Index) 
 			{
@@ -297,7 +306,10 @@ struct FGuidAndActor
 					Sequencer->GetEvaluationTemplate().EvaluateSynchronousBlocking(Context);
 				}
 				Sequencer->GetEvaluationTemplate().EvaluateSynchronousBlocking(Context);
-				Controller.EvaluateAllConstraints();
+				{
+					const UE::Anim::FEvaluationForCachingScope CachingScope(DisplayRate > 0.f ? 1.f / DisplayRate : 1.f / 30.f);
+					Controller.EvaluateAllConstraints();
+				}
 				UE::TransformConstraintUtil::UpdateTransformBasedOnConstraint(CurrentTransform, SceneComponent);
 			}
 		}
@@ -328,56 +340,63 @@ struct FGuidAndActor
 static bool CalculateWorldTransformsFromParents(ISequencer* Sequencer, const FControlRigSnapperSelection& ParentToSnap,
 	const TArray<FFrameNumber>& Frames, TArray<FTransform>& OutParentWorldTransforms)
 {
-	//just do first for now but may do average later.
-	for (const FActorForWorldTransforms& ActorSelection : ParentToSnap.Actors)
+	UMovieSceneSequence* MovieSceneSequence = Sequencer ? Sequencer->GetFocusedMovieSceneSequence() : nullptr;
+	if (UMovieScene* MovieScene = MovieSceneSequence ? MovieSceneSequence->GetMovieScene() : nullptr)
 	{
-		if (ActorSelection.Actor.IsValid())
+		//just do first for now but may do average later.
+		for (const FActorForWorldTransforms& ActorSelection : ParentToSnap.Actors)
 		{
-			MovieSceneToolHelpers::GetActorWorldTransforms(Sequencer, ActorSelection, Frames, OutParentWorldTransforms);
-			return true;
-		}
-	}
-
-	for (const FControlRigForWorldTransforms& ControlRigAndSelection : ParentToSnap.ControlRigs)
-	{
-		//get actor transform...
-		UControlRig* ControlRig = ControlRigAndSelection.ControlRig.Get();
-
-		if (ControlRig)
-		{
-			if (TSharedPtr<IControlRigObjectBinding> ObjectBinding = ControlRig->GetObjectBinding())
+			if (ActorSelection.Actor.IsValid())
 			{
-				USceneComponent* Component = Cast<USceneComponent>(ObjectBinding->GetBoundObject());
-				if (!Component)
-				{
-					continue;
-				}
-				AActor* Actor = Component->GetTypedOuter< AActor >();
-				if (!Actor)
-				{
-					continue;
-				}
-				TArray<FTransform> ParentTransforms;
-				FActorForWorldTransforms ActorSelection;
-				ActorSelection.Actor = Actor;
-				MovieSceneToolHelpers::GetActorWorldTransforms(Sequencer, ActorSelection, Frames, ParentTransforms);
+				MovieSceneToolHelpers::GetActorWorldTransforms(Sequencer, ActorSelection, Frames, OutParentWorldTransforms);
+				return true;
+			}
+		}
 
-				//just do first for now but may do average later.
-				FControlRigSnapper Snapper;
-				if (ControlRigAndSelection.ControlNames.Num() > 0)
+		for (const FControlRigForWorldTransforms& ControlRigAndSelection : ParentToSnap.ControlRigs)
+		{
+			if (UControlRig* ControlRig = ControlRigAndSelection.ControlRig.Get())
+			{
+				if (const TSharedPtr<IControlRigObjectBinding> ObjectBinding = ControlRig->GetObjectBinding())
 				{
-					const FName& Name = ControlRigAndSelection.ControlNames[0];
-					Snapper.GetControlRigControlTransforms(Sequencer, ControlRig, Name, Frames, ParentTransforms, OutParentWorldTransforms);
-					return true;
+					USceneComponent* Component = Cast<USceneComponent>(ObjectBinding->GetBoundObject());
+					if (!Component)
+					{
+						continue;
+					}
+					AActor* Actor = Component->GetTypedOuter< AActor >();
+					if (!Actor)
+					{
+						continue;
+					}
+				
+					if (ControlRigAndSelection.ControlNames.Num() > 0)
+					{
+						OutParentWorldTransforms.Init(FTransform::Identity, Frames.Num());
+
+						const FName& ControlName = ControlRigAndSelection.ControlNames[0];
+
+						const float DisplayRate = static_cast<float>(MovieScene->GetDisplayRate().AsDecimal());
+						const float DeltaTime = DisplayRate > 0.f ? 1.f / DisplayRate : 1.f / 30.f;
+					
+						const UE::AIE::FControlRigWorldTransformProvider Provider(Actor, Component, ControlRig, DeltaTime);
+						MovieSceneToolHelpers::RunSequencerTask(Sequencer, Actor->GetWorld(), Frames, 
+						[&OutParentWorldTransforms, &Provider, ControlName](int32 Index)
+						{
+							if (OutParentWorldTransforms.IsValidIndex(Index))
+							{
+								constexpr bool bUpdateAnimation = true;
+								OutParentWorldTransforms[Index] = Provider.GetTransform(ControlName, bUpdateAnimation);
+							}
+						});
+						return true;
+					}
 				}
 			}
 		}
 	}
-	OutParentWorldTransforms.SetNum(Frames.Num());
-	for (FTransform& Transform : OutParentWorldTransforms)
-	{
-		Transform = FTransform::Identity;
-	}
+	
+	OutParentWorldTransforms.Init(FTransform::Identity, Frames.Num());
 	return false;
 }
 
@@ -541,14 +560,24 @@ bool FControlRigSnapper::SnapIt(FFrameNumber StartFrame, FFrameNumber EndFrame,c
 		else
 		{
 			TSortedMap<FFrameNumber, FFrameNumber> FrameMap;
-			GetTransformFrames(Sequencer, ParentToSnap, StartFrame, EndFrame, FrameMap);
-			GetTransformFrames(Sequencer, ActorToSnap,  StartFrame, EndFrame, FrameMap);
+			FFrameNumber LocalStartFrame = StartFrame;
+			FFrameNumber LocalEndFrame = EndFrame;
+			if (EndFrame < StartFrame)
+			{
+				Swap<FFrameNumber>(LocalStartFrame, LocalEndFrame);
+			}
+			GetTransformFrames(Sequencer, ParentToSnap, LocalStartFrame, LocalEndFrame, FrameMap);
+			GetTransformFrames(Sequencer, ActorToSnap, LocalStartFrame, LocalEndFrame, FrameMap);
 			FrameMap.GenerateKeyArray(Frames);
+			if (LocalStartFrame == EndFrame) //reverse it
+			{
+				Algo::Reverse(Frames);
+			}
 
 		}
 		if (Frames.Num() == 0)
 		{
-			UE_LOG(LogControlRig, Error, TEXT("No Frames To Snap, probably no keys within time range"));
+			UE_LOGF(LogControlRig, Error, "No Frames To Snap, probably no keys within time range");
 			return false;
 		}
 
@@ -562,7 +591,7 @@ bool FControlRigSnapper::SnapIt(FFrameNumber StartFrame, FFrameNumber EndFrame,c
 		bool bSnapToFirstFrameNotParents = !CalculateWorldTransformsFromParents(Sequencer.Get(), ParentToSnap, Frames, WorldTransformToSnap);
 		if (Frames.Num() != WorldTransformToSnap.Num())
 		{
-			UE_LOG(LogControlRig, Error, TEXT("Number of Frames %d to Snap different than Parent Frames %d"), Frames.Num(),WorldTransformToSnap.Num());
+			UE_LOGF(LogControlRig, Error, "Number of Frames %d to Snap different than Parent Frames %d", Frames.Num(),WorldTransformToSnap.Num());
 			ScopedTransaction.Cancel();
 			return false;
 		}
@@ -741,7 +770,10 @@ bool FControlRigSnapper::SnapIt(FFrameNumber StartFrame, FFrameNumber EndFrame,c
 							const FFrameNumber& FrameNumber = Frames[Index];
 							Context.LocalTime = TickResolution.AsSeconds(FFrameTime(FrameNumber));
 							FTransform GlobalTransform = WorldTransformToSnap[Index].GetRelativeTransform(ControlRigParentWorldTransforms[Index]);
-							ControlRig->SetControlGlobalTransform(Name, GlobalTransform, true, Context, false /*undo*/, false /*bPrintPython*/, true/* bFixEulerFlips*/);
+							if (FRigControlElement* ControlElement = ControlRig->FindControl(Name))
+							{
+								UE::AIE::FSetTransformHelpers::SetControlGlobalTransform(GlobalTransform, ControlRig, ControlElement, Context);
+							}
 							UMovieSceneControlRigParameterSection* ControlRigSection = GetControlRigSection(Sequencer.Get(), ControlRig,Name);
 							ControlRigSections.Add(ControlRigSection);
 						}

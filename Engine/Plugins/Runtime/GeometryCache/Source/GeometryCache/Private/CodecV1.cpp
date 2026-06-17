@@ -552,7 +552,7 @@ bool FCodecV1Encoder::EncodeFrameData(FMemoryWriter& Writer, const FGeometryCach
 	Statistics.DurationMs = static_cast<float>(CodingTime.Get());
 	Statistics.All.Quality = 0.0f;	
 	Statistics.NumVertices = MeshData.Positions.Num();
-	UE_LOG(LogGeoCaStreamingCodecV1, Log, TEXT("Compressed %u vertices, %u bytes to %u bytes in %.2f milliseconds (%.2f ratio), quantizer precision: %.2f units."), 
+	UE_LOGF(LogGeoCaStreamingCodecV1, Log, "Compressed %u vertices, %u bytes to %u bytes in %.2f milliseconds (%.2f ratio), quantizer precision: %.2f units.", 
 		Statistics.NumVertices, Statistics.All.RawNumBytes, Statistics.All.CodedNumBytes, Statistics.DurationMs, Statistics.All.CompressionRatio, Config.VertexQuantizationPrecision);
 
 	return true;
@@ -1102,7 +1102,7 @@ bool FCodecV1Decoder::DecodeFrameData(FBufferReader& Reader, FGeometryCacheMeshD
 
 	if (Header.Magic != V1_MAGIC && Header.Magic != V2_MAGIC && Header.Magic != V3_MAGIC)
 	{
-		UE_LOG(LogGeoCaStreamingCodecV1, Error, TEXT("Incompatible bitstream found"));
+		UE_LOGF(LogGeoCaStreamingCodecV1, Error, "Incompatible bitstream found");
 		return false;
 	}
 		
@@ -1288,7 +1288,7 @@ bool FCodecV1Decoder::DecodeFrameData(FBufferReader& Reader, FGeometryCacheMeshD
 	if (CVarCodecDebug.GetValueOnAnyThread() == 1)
 	{
 		const float TimeFloat = static_cast<float>(DecodingTime.Get());
-		UE_LOG(LogGeoCaStreamingCodecV1, Log, TEXT("Decoded frame with %i vertices in %.2f milliseconds."), NumVertices, TimeFloat);
+		UE_LOGF(LogGeoCaStreamingCodecV1, Log, "Decoded frame with %i vertices in %.2f milliseconds.", NumVertices, TimeFloat);
 	}
 	
 	return true;

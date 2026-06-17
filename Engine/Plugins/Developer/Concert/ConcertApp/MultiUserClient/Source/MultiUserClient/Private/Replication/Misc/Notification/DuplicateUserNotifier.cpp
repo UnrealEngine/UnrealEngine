@@ -109,8 +109,8 @@ namespace UE::MultiUserClient::Replication
 			OnlineClientManager.GetAuthorityCache().OnCacheChanged().RemoveAll(this);
 		
 			const FConcertClientInfo& ClientInfo = Client.GetClientInfo();
-			UE_LOG(LogConcert, Error,
-				TEXT("There are 2 clients with display name %s and device name %s in the session. Some replication features won't work as intended."),
+			UE_LOGF(LogConcert, Error,
+				"There are 2 clients with display name %ls and device name %ls in the session. Some replication features won't work as intended.",
 				*ClientInfo.DisplayName,
 				*ClientInfo.DeviceName
 				);

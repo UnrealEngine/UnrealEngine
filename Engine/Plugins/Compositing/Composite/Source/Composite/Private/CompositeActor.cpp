@@ -2,7 +2,7 @@
 
 #include "CompositeActor.h"
 
-#include "CompositeCoreSubsystem.h"
+#include "CompositeWorldSubsystem.h"
 #include "CompositeModule.h"
 #include "CompositeCoreSettings.h"
 #include "CompositeRenderTargetPool.h"
@@ -12,6 +12,7 @@
 #include "Layers/CompositeLayerShadowReflection.h"
 #include "Layers/CompositeLayerPlate.h"
 #include "Layers/CompositeLayerMainRender.h"
+#include "VPRolesSubsystem.h"
 
 #include "Algo/Rotate.h"
 #include "Components/PrimitiveComponent.h"
@@ -24,18 +25,19 @@
 #include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "SceneView.h"
+#include "Components/CompositePlateTexturePreviewComponent.h"
 #include "UObject/FortniteMainBranchObjectVersion.h"
+#include "UObject/UE5MainStreamObjectVersion.h"
 #include "UObject/UE5ReleaseStreamObjectVersion.h"
 #include "UObject/ObjectSaveContext.h"
 #include "UObject/UObjectIterator.h"
 
 #if WITH_EDITOR
+#include "Editor.h"
 #include "LevelEditor.h"
 #include "Modules/ModuleManager.h"
 #include "Misc/TransactionObjectEvent.h"
-
-/** The editor object. */
-extern UNREALED_API class UEditorEngine* GEditor;
+#include "UnrealClient.h"
 #endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CompositeActor)
@@ -68,6 +70,30 @@ namespace UE
 				return {};
 			}
 
+			/** Resolve the per-frame active-viewport filter from the actor's policy. */
+			inline TOptional<UE::CompositeCore::FActiveViewportFilter> ResolveActiveViewportFilter(const ACompositeActor& InActor)
+			{
+				if (!InActor.bRestrictToActiveViewport)
+				{
+					return {};
+				}
+
+				UE::CompositeCore::FActiveViewportFilter Filter;
+
+				// View.ViewActor matches piloted cameras and the PIE/game primary view.
+				Filter.TargetViewActor = InActor.GetCameraActor().Get();
+
+#if WITH_EDITOR
+				// Active level viewport, matched by render-target pointer.
+				if (GEditor != nullptr)
+				{
+					Filter.TargetRenderTarget = GEditor->GetActiveViewport();
+				}
+#endif
+
+				return Filter;
+			}
+
 			/** Return solo layer from list. */
 			TObjectPtr<UCompositeLayerBase> FindSoloLayer(TArrayView<const TObjectPtr<UCompositeLayerBase>> InLayers)
 			{
@@ -76,7 +102,7 @@ namespace UE
 				// Iterate backwards so that lower passes in the UI are executed first
 				for (const TObjectPtr<UCompositeLayerBase>& Layer : InLayers)
 				{
-					if (!IsValid(Layer) || !Layer->IsEnabled())
+					if (!IsValid(Layer) || !Layer->GetIsEnabled())
 					{
 						continue;
 					}
@@ -95,7 +121,7 @@ namespace UE
 			* 
 			* Returns an index indicating the first proxy whose output can no longer be shared between post-processing locations.
 			*/
-			int32 RegisterLayers(UCompositeLayerBase::FTraversalContext& Context, TArrayView<const TObjectPtr<UCompositeLayerBase>> InLayers, FSceneRenderingBulkObjectAllocator& InFrameAllocator, TArray<FCompositeCorePassProxy*>& OutProxies)
+			int32 RegisterLayers(FCompositeTraversalContext& Context, TArrayView<const TObjectPtr<UCompositeLayerBase>> InLayers, FSceneRenderingBulkObjectAllocator& InFrameAllocator, TArray<FCompositeCorePassProxy*>& OutProxies)
 			{
 				int32 LastLayerIndex = INDEX_NONE;
 				int32 BranchLayerIndex = INDEX_NONE;
@@ -103,13 +129,14 @@ namespace UE
 
 				for (const TObjectPtr<UCompositeLayerBase>& Layer : InLayers)
 				{
-					if (!IsValid(Layer) || !Layer->IsEnabled())
+					if (!IsValid(Layer) || !Layer->GetIsActive())
 					{
 						continue;
 					}
 
-					FCompositeCorePassProxy* OutProxy;
-					if (Layer->GetProxy(Context, InFrameAllocator, OutProxy))
+					UE::CompositeCore::FPassInputDecl LayerInputDecl;
+					FCompositeCorePassProxy* OutProxy = Layer->GetProxy(LayerInputDecl, Context, InFrameAllocator);
+					if (OutProxy != nullptr)
 					{
 						OutProxies.Add(OutProxy);
 						Context.bIsFirstPass = false;
@@ -138,7 +165,7 @@ namespace UE
 			/* Gather render work (per frame) given the current composite actor properties. */
 			UE::CompositeCore::FRenderWork GatherFrameRenderWork(
 				const ACompositeActor& InCompositeActor,
-				const TMap<TWeakObjectPtr<const UCompositeLayerBase>, FSceneCaptureComponentArray>& InSceneCapturesPerLayer)
+				const TMap<TWeakObjectPtr<const UCompositePassBase>, FSceneCaptureComponentArray>& InSceneCapturesPerPass)
 			{
 				if (InCompositeActor.GetCompositeLayers().IsEmpty())
 				{
@@ -161,7 +188,7 @@ namespace UE
 				}
 
 				TArray<FCompositeCorePassProxy*> LayerProxies;
-				UCompositeLayerBase::FTraversalContext Context;
+				FCompositeTraversalContext Context;
 				Context.bIsSolo = (Layers.Num() == 1);
 
 				const int32 BranchLayerIndex = RegisterLayers(Context, Layers, *RenderWork.FrameAllocator, LayerProxies);
@@ -197,7 +224,7 @@ namespace UE
 						// This is where we connect to the previous SSR input work branch.
 						// Input0 will be merged on top of Input1, the previous proxy's output.
 						const int32 NumInputs = BranchedLayerProxies[0]->GetNumDeclaredInputs();
-						BranchedLayerProxies[0]->GetDeclaredInput(NumInputs-1).Set<const FCompositeCorePassProxy*>(LayerProxies[BranchSourceIndex]);
+						BranchedLayerProxies[0]->SetDeclaredInput(NumInputs-1, UE::CompositeCore::MakePassInput(LayerProxies[BranchSourceIndex]));
 					}
 
 					RenderWork.FramePasses.Emplace(ISceneViewExtension::EPostProcessingPass::SSRInput, LayerProxies);
@@ -223,14 +250,15 @@ namespace UE
 				}
 				
 				RenderWork.AllowedViewModes = GetViewModeIndices(InCompositeActor.AllowedViewModes);
+				RenderWork.ActiveViewportFilter = ResolveActiveViewportFilter(InCompositeActor);
 
-				// Currently, each layer may use at most 2 scene captures, so we reserve the maximum case.
-				RenderWork.SceneCapturesUpdateQueue.Reserve(InSceneCapturesPerLayer.Num() * 2);
+				// Heuristic reservation; actual count per pass may vary.
+				RenderWork.SceneCapturesUpdateQueue.Reserve(InSceneCapturesPerPass.Num() * 2);
 
-				for (const auto& Pair : InSceneCapturesPerLayer)
+				for (const auto& Pair : InSceneCapturesPerPass)
 				{
-					const TWeakObjectPtr<const UCompositeLayerBase>& Layer = Pair.Key;
-					if (Layer.IsValid() && Layer->IsEnabled())
+					const TWeakObjectPtr<const UCompositePassBase>& Pass = Pair.Key;
+					if (Pass.IsValid() && Pass->GetIsActive())
 					{
 						for (const TObjectPtr<UCompositeSceneCapture2DComponent>& SceneCapture : Pair.Value.Components)
 						{
@@ -250,15 +278,12 @@ ACompositeActor::ACompositeActor(const FObjectInitializer& ObjectInitializer)
 	, ViewProjectionComponent{}
 	, bIsActive{true}
 	, bIsEnabled{true}
-// TODO: Can we find the current viewport render resolution instead?
-// View rects are only accessible from the render thread, but maybe there is an alternative.
-// This isn't needed by custom render passes, only regular scene capture render targets...
-	, RenderResolution{1920, 1080}
 	, bEnableScreenSpaceReflections{true}
 	, bOverridesViewUserFlags{true}
 	, ViewUserFlags{1}
 	, MainRenderOutput{ECompositeMainRenderOutputMode::Default}
 	, AllowedViewModes{ECompositeAllowedViewModes::Default}
+	, bRestrictToActiveViewport{false}
 	, bIsModifyingAProperty{false}
 {
 	PrimaryActorTick.bCanEverTick = true;
@@ -273,9 +298,15 @@ ACompositeActor::ACompositeActor(const FObjectInitializer& ObjectInitializer)
 
 	ViewProjectionComponent = CreateDefaultSubobject<UCompositeViewProjectionComponent>(TEXT("CameraViewProjectionComponent"));
 	AddInstanceComponent(ViewProjectionComponent);
+
+#if WITH_EDITOR
+	PlatePreviewComponent = CreateEditorOnlyDefaultSubobject<UCompositePlateTexturePreviewComponent>(TEXT("EditorPreviewComponent"));
+#endif
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 ACompositeActor::~ACompositeActor() = default;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 void ACompositeActor::PostLoad()
 {
@@ -319,7 +350,38 @@ void ACompositeActor::PostLoad()
 			}
 		}
 	}
+
+	if (GetLinkerCustomVersion(FUE5MainStreamObjectVersion::GUID) < FUE5MainStreamObjectVersion::CompositeCameraReferenceRefactor)
+	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		const UCameraComponent* CameraComponent = Cast<UCameraComponent>(Camera_DEPRECATED.GetComponent(Camera_DEPRECATED.OtherActor.Get()));
+
+		if (IsValid(CameraComponent))
+		{
+			CameraActor = CameraComponent->GetOwner();
+		}
+
+		Camera_DEPRECATED.OverrideComponent.Reset();
+		Camera_DEPRECATED.OtherActor.Reset();
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
 #endif // WITH_EDITORONLY_DATA
+
+	if (VPRole.IsValid())
+	{
+		// Note that if multiple actors have the same role, this could shift which actor is active on load.
+		SetIsActive(IsInVPRole());
+	}
+}
+
+void ACompositeActor::PreRegisterAllComponents()
+{
+	Super::PreRegisterAllComponents();
+
+	if (UCompositeWorldSubsystem* Subsystem = UWorld::GetSubsystem<UCompositeWorldSubsystem>(GetWorld()))
+	{
+		Subsystem->RegisterActor(this);
+	}
 }
 
 void ACompositeActor::PostRegisterAllComponents()
@@ -337,7 +399,7 @@ void ACompositeActor::PostRegisterAllComponents()
 
 	if (IsRendering())
 	{
-		PropagateStateChange(true);
+		PropagateStateChange(ECompositeStateChangeType::Activate);
 	}
 }
 
@@ -351,14 +413,19 @@ void ACompositeActor::UnregisterAllComponents(bool bForReregister)
 	{
 		return;
 	}
-	
+
 	// State removal is done without any conditions to prevent stale state
-	PropagateStateChange(false);
+	PropagateStateChange(ECompositeStateChangeType::Release);
 }
 
 void ACompositeActor::PostUnregisterAllComponents()
 {
 	Super::PostUnregisterAllComponents();
+
+	if (UCompositeWorldSubsystem* Subsystem = UWorld::GetSubsystem<UCompositeWorldSubsystem>(GetWorld()))
+	{
+		Subsystem->UnregisterActor(this);
+	}
 }
 
 void ACompositeActor::Tick(float DeltaTime)
@@ -372,10 +439,26 @@ void ACompositeActor::Tick(float DeltaTime)
 		return;
 	}
 
-	UCompositeCoreSubsystem* Subsystem = UWorld::GetSubsystem<UCompositeCoreSubsystem>(GetWorld());
-	if (IsValid(Subsystem))
+	// Resolve spawnable camera if the camera binding is valid but the soft pointer is stale (e.g. after level reload with sequencer spawnables).
+	// We throttle this to avoid per-frame world iteration when the sequence isn't playing yet.
+	const bool bThrottledTick = (GFrameCounter + GetUniqueID()) % 60 == 0;
+
+	if (CameraSpawnableBinding.IsValid() && !CameraActor.IsValid() && bThrottledTick)
 	{
-		Subsystem->SetRenderWork(UE::Composite::Private::GatherFrameRenderWork(*this, SceneCapturesPerLayer));
+		if (AActor* ResolvedCamera = UE::Composite::TryResolveSpawnable(CameraSpawnableBinding, GetWorld()))
+		{
+			CameraActor = ResolvedCamera;
+
+			if (IsValid(ViewProjectionComponent))
+			{
+				ViewProjectionComponent->SetCameraActor(CameraActor);
+			}
+		}
+	}
+
+	if (UCompositeWorldSubsystem* Subsystem = UWorld::GetSubsystem<UCompositeWorldSubsystem>(GetWorld()))
+	{
+		Subsystem->SetRenderWork(UE::Composite::Private::GatherFrameRenderWork(*this, SceneCapturesPerPass));
 
 		UE::CompositeCore::FBuiltInRenderPassOptions Options;
 		if (bOverridesViewUserFlags)
@@ -395,7 +478,7 @@ void ACompositeActor::Destroyed()
 		// Note: We don't use IsValid(..) since destruction should proceed even if the actor is pending kill.
 		if (Layer != nullptr)
 		{
-			Layer->OnRemoved(GetWorld());
+			Layer->OnRemoved(this);
 		}
 	}
 }
@@ -409,7 +492,7 @@ void ACompositeActor::PreDuplicateFromRoot(FObjectDuplicationParameters& DupPara
 	 * Whether DupParams.DuplicateMode == EDuplicateMode::PIE or otherwise,
 	 * we release transient scene capture render targets (which are not instanced properties)
 	 * to prevent their duplication. Allocation must instead come from the pool.
-	 * 
+	 *
 	 * This is necessary since scene capture's TextureTarget property is not instanced.
 	 */
 	TInlineComponentArray<USceneCaptureComponent2D*> SceneCaptureComponents(this);
@@ -421,6 +504,19 @@ void ACompositeActor::PreDuplicateFromRoot(FObjectDuplicationParameters& DupPara
 		{
 			Pool.ReleaseTarget(CaptureComponent->TextureTarget);
 		}
+	}
+}
+
+void ACompositeActor::PostDuplicate(EDuplicateMode::Type DuplicateMode)
+{
+	Super::PostDuplicate(DuplicateMode);
+
+	if (DuplicateMode == EDuplicateMode::Normal)
+	{
+		// Notify listeners (e.g. the Composite panel) that CompositeLayers is populated, since OnLevelActorAdded fires before the array deserializes.
+		FProperty* CompositeLayersProperty = FindFProperty<FProperty>(ACompositeActor::StaticClass(), GET_MEMBER_NAME_CHECKED(ACompositeActor, CompositeLayers));
+		FPropertyChangedEvent LayersChangedEvent(CompositeLayersProperty, EPropertyChangeType::ArrayAdd);
+		FCoreUObjectDelegates::OnObjectPropertyChanged.Broadcast(this, LayersChangedEvent);
 	}
 }
 
@@ -456,11 +552,11 @@ void ACompositeActor::PostEditChangeChainProperty(struct FPropertyChangedChainEv
 
 	if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, bIsActive))
 	{
-		SetActive(bIsActive);
+		SetIsActive(bIsActive);
 	}
 	else if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, bIsEnabled))
 	{
-		SetEnabled(bIsEnabled);
+		SetIsEnabled(bIsEnabled);
 	}
 	else if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, CompositeLayers))
 	{
@@ -483,7 +579,7 @@ void ACompositeActor::PostEditChangeChainProperty(struct FPropertyChangedChainEv
 			{
 				const TObjectPtr<UCompositeLayerBase>& Layer = CompositeLayers[Index];
 
-				if (!IsValid(Layer) || !Layer->IsEnabled())
+				if (!IsValid(Layer) || !Layer->GetIsEnabled())
 				{
 					continue;
 				}
@@ -501,10 +597,7 @@ void ACompositeActor::PostEditChangeChainProperty(struct FPropertyChangedChainEv
 				{
 					if (!CompositeLayers.Contains(PreEditCompositeLayer))
 					{
-						// 5.7 hotfix: Ensure scene capture component destruction
-						DestroySceneCaptures(PreEditCompositeLayer);
-
-						PreEditCompositeLayer->OnRemoved(GetWorld());
+						PreEditCompositeLayer->OnRemoved(this);
 					}
 				}
 			}
@@ -525,12 +618,20 @@ void ACompositeActor::PostEditChangeChainProperty(struct FPropertyChangedChainEv
 			}
 		}
 	}
-	else if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, Camera))
+	else if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, CameraActor))
 	{
+		// SetCameraActor's early-out would trivially short-circuit here (the property editor has
+		// already overwritten the member), so handle the side effects directly.
 		if (IsValid(ViewProjectionComponent))
 		{
-			ViewProjectionComponent->SetTargetComponent(Camera);
+			ViewProjectionComponent->SetCameraActor(CameraActor);
 		}
+
+		DetectAndStoreSpawnableBinding(CameraActor.Get());
+	}
+	else if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, VPRole))
+	{
+		SetVPRole(VPRole);
 	}
 }
 
@@ -539,6 +640,7 @@ void ACompositeActor::PreEditUndo()
 	Super::PreEditUndo();
 
 	PreEditCompositeLayers = CompositeLayers;
+	PreEditVPRole = VPRole;
 }
 
 void ACompositeActor::PostEditUndo()
@@ -550,63 +652,45 @@ void ACompositeActor::PostEditUndo()
 		{
 			if (!CompositeLayers.Contains(PreEditCompositeLayer))
 			{
-				// 5.7 hotfix: Ensure scene capture component destruction
-				DestroySceneCaptures(PreEditCompositeLayer);
-
-				PreEditCompositeLayer->OnRemoved(GetWorld());
+				PreEditCompositeLayer->OnRemoved(this);
 			}
 		}
 	}
 
 	PreEditCompositeLayers.Reset();
 
-	UWorld* World = GetWorld();
-
 	// Deactivate the current actor if any other actor is already active
 	// This can a occur when a previously active actor deletion is undone.
-	if (IsValid(World) && IsActive())
+	if (GetIsActive())
 	{
-		for (TActorIterator<ACompositeActor> It(World); It; ++It)
+		if (UCompositeWorldSubsystem* Subsystem = UWorld::GetSubsystem<UCompositeWorldSubsystem>(GetWorld()))
 		{
-			ACompositeActor* OtherActor = *It;
-			if ((OtherActor != this) && IsValid(OtherActor) && OtherActor->IsActive())
+			for (const TWeakObjectPtr<ACompositeActor> Actor : Subsystem->GetActors())
 			{
-				SetActive(false);
-				break;
+				ACompositeActor* OtherActor = Actor.Get();
+				if ((OtherActor != this) && IsValid(OtherActor) && OtherActor->GetIsActive())
+				{
+					SetIsActive(false);
+					break;
+				}
 			}
 		}
+	}
+
+	if (PreEditVPRole != VPRole)
+	{
+		// Manage activation if the vp role has changed
+		SetVPRole(VPRole);
 	}
 
 	Super::PostEditUndo();
-}
-
-void ACompositeActor::PostTransacted(const FTransactionObjectEvent& TransactionEvent)
-{
-	Super::PostTransacted(TransactionEvent);
-
-	if (TransactionEvent.GetEventType() == ETransactionObjectEventType::UndoRedo)
-	{
-		const FName RenderResolutionName = GET_MEMBER_NAME_CHECKED(ThisClass, RenderResolution);
-		if (TransactionEvent.GetChangedProperties().Contains(RenderResolutionName))
-		{
-			/**
-			* When a resolution change is undone, the previous render targets are deserialized & replaced.
-			* This leaves previous assignments invalid so we make sure to return them to the pool.
-			*/
-			TInlineComponentArray<USceneCaptureComponent2D*> SceneCaptureComponents(this);
-			for (USceneCaptureComponent2D* CaptureComponent : SceneCaptureComponents)
-			{
-				FCompositeRenderTargetPool::Get().ReleaseAssigneeTargets(CaptureComponent);
-			}
-		}
-	}
 }
 
 void ACompositeActor::SetIsTemporarilyHiddenInEditor(bool bIsHidden)
 {
 	Super::SetIsTemporarilyHiddenInEditor(bIsHidden);
 
-	PropagateStateChange(IsRendering());
+	PropagateStateChange(IsRendering() ? ECompositeStateChangeType::Activate : ECompositeStateChangeType::Deactivate);
 }
 
 bool ACompositeActor::ShouldTickIfViewportsOnly() const
@@ -615,31 +699,33 @@ bool ACompositeActor::ShouldTickIfViewportsOnly() const
 }
 #endif
 
-bool ACompositeActor::IsActive() const
+bool ACompositeActor::GetIsActive() const
 {
 	return bIsActive;
 }
 
-void ACompositeActor::SetActive(bool bInActive)
+void ACompositeActor::SetIsActive(bool bInActive)
 {
 	bIsActive = bInActive;
 
-	PropagateStateChange(IsRendering());
-
-	// Deactivate all other composite actors
-	const UWorld* World = GetWorld();
-
-	if (bIsActive && IsValid(World))
+	// Deactivate all other composite actors first
+	if (bIsActive)
 	{
-		for (TActorIterator<ACompositeActor> It(World); It; ++It)
+		if (UCompositeWorldSubsystem* Subsystem = UWorld::GetSubsystem<UCompositeWorldSubsystem>(GetWorld()))
 		{
-			if (*It != this)
+			for (const TWeakObjectPtr<ACompositeActor> WeakActor : Subsystem->GetActors())
 			{
-				It->bIsActive = false;
-				It->PropagateStateChange(false);
+				ACompositeActor* Actor = WeakActor.Get();
+				if (Actor && Actor != this)
+				{
+					Actor->bIsActive = false;
+					Actor->PropagateStateChange(ECompositeStateChangeType::Deactivate);
+				}
 			}
 		}
 	}
+
+	PropagateStateChange(IsRendering() ? ECompositeStateChangeType::Activate : ECompositeStateChangeType::Deactivate);
 
 	// Update the view projection matrix sent to the material parameter collection when changing which actor is active.
 	if (bIsActive && IsValid(ViewProjectionComponent))
@@ -648,31 +734,77 @@ void ACompositeActor::SetActive(bool bInActive)
 	}
 }
 
-bool ACompositeActor::IsEnabled() const
+bool ACompositeActor::GetIsEnabled() const
 {
 	return bIsEnabled;
 }
 
-void ACompositeActor::SetEnabled(bool bInEnabled)
+void ACompositeActor::SetIsEnabled(bool bInEnabled)
 {
 	bIsEnabled = bInEnabled;
 
-	PropagateStateChange(IsRendering());
+	PropagateStateChange(IsRendering() ? ECompositeStateChangeType::Activate : ECompositeStateChangeType::Deactivate);
 }
 
-FComponentReference& ACompositeActor::GetCamera()
+UCameraComponent* ACompositeActor::GetCameraComponent() const
 {
-	return Camera;
+	if (CameraActor.IsValid())
+	{
+		return CameraActor->GetComponentByClass<UCameraComponent>();
+	}
+
+	return nullptr;
 }
 
-void ACompositeActor::SetCamera(const FComponentReference& InComponentReference)
+void ACompositeActor::SetCameraComponent(UCameraComponent* InComponent)
 {
-	Camera = InComponentReference;
-	
+	SetCameraActor(InComponent ? InComponent->GetOwner() : nullptr);
+}
+
+const TSoftObjectPtr<AActor>& ACompositeActor::GetCameraActor() const
+{
+	return CameraActor;
+}
+
+void ACompositeActor::SetCameraActor(const TSoftObjectPtr<AActor>& InActor)
+{
+	// Skip redundant work when sequencer evaluation calls this many times per frame.
+	if (CameraActor.ToSoftObjectPath() == InActor.ToSoftObjectPath())
+	{
+		return;
+	}
+
+	CameraActor = InActor;
+
 	if (IsValid(ViewProjectionComponent))
 	{
-		ViewProjectionComponent->SetTargetComponent(Camera);
+		ViewProjectionComponent->SetCameraActor(InActor);
 	}
+
+	if (AActor* Actor = CameraActor.Get())
+	{
+		DetectAndStoreSpawnableBinding(Actor);
+	}
+	// On a null InActor we preserve the binding so Tick can re-resolve through sequencer despawns
+	// and transient null-pushes from track-section boundaries in Multi-User. User-driven clears
+	// (reset-to-default, picker -> None) flow through PostEditChangeChainProperty / the
+	// customization helper, which clear the binding explicitly. BP/C++ callers that intend a full
+	// clear should use ClearCameraActor() instead.
+}
+
+void ACompositeActor::ClearCameraActor()
+{
+#if WITH_EDITOR
+	Modify();
+#endif
+	CameraActor.Reset();
+
+	if (IsValid(ViewProjectionComponent))
+	{
+		ViewProjectionComponent->SetCameraActor(nullptr);
+	}
+
+	DetectAndStoreSpawnableBinding(nullptr);
 }
 
 TArray<UCompositeLayerBase*> ACompositeActor::GetCompositeLayers()
@@ -693,7 +825,7 @@ void ACompositeActor::SetCompositeLayers(TArray<UCompositeLayerBase*> InLayers)
 		{
 			if (!InLayers.Contains(PreviousLayer))
 			{
-				PreviousLayer->OnRemoved(GetWorld());
+				PreviousLayer->OnRemoved(this);
 			}
 		}
 	}
@@ -701,10 +833,44 @@ void ACompositeActor::SetCompositeLayers(TArray<UCompositeLayerBase*> InLayers)
 	CompositeLayers = MoveTemp(InLayers);
 }
 
-template<>
-UCompositeSceneCapture2DComponent* ACompositeActor::FindOrCreateSceneCapture(const UCompositeLayerBase* InLayer, int32 InIndex, FName InBaseName)
+#if WITH_EDITOR
+bool ACompositeActor::ShowPlatePreview(TObjectPtr<class UCompositePassColorKeyer> InRequestingKeyer)
 {
-	if (!ensureMsgf(InLayer, TEXT("Expected non-null composite layer.")))
+	return PlatePreviewComponent->ShowPreview(InRequestingKeyer);
+}
+
+void ACompositeActor::HidePlatePreview()
+{
+	PlatePreviewComponent->HidePreview();
+}
+
+bool ACompositeActor::IsPlatePreviewActive() const
+{
+	return PlatePreviewComponent->IsPreviewActive();
+}
+#endif
+
+void ACompositeActor::DetectAndStoreSpawnableBinding(AActor* InActor)
+{
+	CameraSpawnableBinding = UE::Composite::DetectSpawnableBinding(InActor, GetWorld());
+}
+
+FGameplayTag ACompositeActor::GetVPRole() const
+{
+	return VPRole;
+}
+
+void ACompositeActor::SetVPRole(FGameplayTag Value)
+{
+	VPRole = Value;
+
+	SetIsActive(IsInVPRole());
+}
+
+template<>
+UCompositeSceneCapture2DComponent* ACompositeActor::FindOrCreateSceneCapture(const UCompositePassBase* InPass, int32 InIndex, FName InBaseName)
+{
+	if (!ensureMsgf(InPass, TEXT("Expected non-null composite pass.")))
 	{
 		return nullptr;
 	}
@@ -714,12 +880,12 @@ UCompositeSceneCapture2DComponent* ACompositeActor::FindOrCreateSceneCapture(con
 		return nullptr;
 	}
 
-	if (!SceneCapturesPerLayer.Contains(InLayer))
+	if (!SceneCapturesPerPass.Contains(InPass))
 	{
-		SceneCapturesPerLayer.Add(InLayer, FSceneCaptureComponentArray{});
+		SceneCapturesPerPass.Add(InPass, FSceneCaptureComponentArray{});
 	}
 
-	TArray<TObjectPtr<UCompositeSceneCapture2DComponent>>& SceneCaptures = SceneCapturesPerLayer[InLayer].Components;
+	TArray<TObjectPtr<UCompositeSceneCapture2DComponent>>& SceneCaptures = SceneCapturesPerPass[InPass].Components;
 
 	if (SceneCaptures.IsValidIndex(InIndex) && IsValid(SceneCaptures[InIndex]))
 	{
@@ -748,9 +914,9 @@ UCompositeSceneCapture2DComponent* ACompositeActor::FindOrCreateSceneCapture(con
 }
 
 template<>
-UCompositeShadowReflectionCatcherComponent* ACompositeActor::FindOrCreateSceneCapture(const UCompositeLayerBase* InLayer, int32 InIndex, FName InBaseName)
+UCompositeShadowReflectionCatcherComponent* ACompositeActor::FindOrCreateSceneCapture(const UCompositePassBase* InPass, int32 InIndex, FName InBaseName)
 {
-	if (!ensureMsgf(InLayer, TEXT("Expected non-null composite layer.")))
+	if (!ensureMsgf(InPass, TEXT("Expected non-null composite pass.")))
 	{
 		return nullptr;
 	}
@@ -760,14 +926,14 @@ UCompositeShadowReflectionCatcherComponent* ACompositeActor::FindOrCreateSceneCa
 		return nullptr;
 	}
 
-	if (!SceneCapturesPerLayer.Contains(InLayer))
+	if (!SceneCapturesPerPass.Contains(InPass))
 	{
-		SceneCapturesPerLayer.Add(InLayer, {});
+		SceneCapturesPerPass.Add(InPass, {});
 	}
 
-	TArray<TObjectPtr<UCompositeSceneCapture2DComponent>>& SceneCaptureArray = SceneCapturesPerLayer[InLayer].Components;
+	TArray<TObjectPtr<UCompositeSceneCapture2DComponent>>& SceneCaptureArray = SceneCapturesPerPass[InPass].Components;
 
-	if (SceneCaptureArray.IsValidIndex(InIndex))
+	if (SceneCaptureArray.IsValidIndex(InIndex) && IsValid(SceneCaptureArray[InIndex]))
 	{
 		return Cast<UCompositeShadowReflectionCatcherComponent>(SceneCaptureArray[InIndex]);
 	}
@@ -793,9 +959,9 @@ UCompositeShadowReflectionCatcherComponent* ACompositeActor::FindOrCreateSceneCa
 	return Component;
 }
 
-void ACompositeActor::DestroySceneCaptures(const UCompositeLayerBase* InLayer)
+void ACompositeActor::DestroySceneCaptures(const UCompositePassBase* InPass)
 {
-	if (!ensureMsgf(InLayer, TEXT("Expected non-null composite layer.")))
+	if (!ensureMsgf(InPass, TEXT("Expected non-null composite pass.")))
 	{
 		return;
 	}
@@ -803,7 +969,7 @@ void ACompositeActor::DestroySceneCaptures(const UCompositeLayerBase* InLayer)
 	bool bComponentRemoved = false;
 
 	FSceneCaptureComponentArray RemovedArray;
-	if (SceneCapturesPerLayer.RemoveAndCopyValue(InLayer, RemovedArray))
+	if (SceneCapturesPerPass.RemoveAndCopyValue(InPass, RemovedArray))
 	{
 		for (TObjectPtr<UCompositeSceneCapture2DComponent>& RemovedComponent : RemovedArray.Components)
 		{
@@ -831,40 +997,47 @@ void ACompositeActor::DestroySceneCaptures(const UCompositeLayerBase* InLayer)
 
 bool ACompositeActor::IsRendering() const
 {
-	bool bIsRendering = IsEnabled() && IsActive();
+	// Hidden in game
+	const UWorld* World = GetWorld();
+	if (IsValid(World) && World->IsGameWorld() && IsHidden())
+	{
+		return false;
+	}
 
+	// Hidden in editor
 #if WITH_EDITOR
 	if (IsTemporarilyHiddenInEditor())
 	{
-		bIsRendering = false;
+		return false;
 	}
 #endif
 
-	return bIsRendering;
+	return GetIsEnabled() && GetIsActive();
 }
 
-void ACompositeActor::PostJoinConcertSession()
+bool ACompositeActor::IsInVPRole() const
 {
-	SetActive(false);
+	// We are in a valid camera role if the user has not assigned a role or the current VPSettings role matches the
+	// assigned role.
+	UVirtualProductionRolesSubsystem* VPRolesSubsystem = GEngine->GetEngineSubsystem<UVirtualProductionRolesSubsystem>();
 
-	OnPostJoinMultiUserSession.Broadcast();
+	return !VPRole.IsValid() || (VPRolesSubsystem && VPRolesSubsystem->HasActiveRole(VPRole));
 }
 
-void ACompositeActor::PropagateStateChange(bool bApply)
+void ACompositeActor::PropagateStateChange(ECompositeStateChangeType ChangeType)
 {
 	for (TObjectPtr<UCompositeLayerBase>& Layer : CompositeLayers)
 	{
 		if (IsValid(Layer))
 		{
-			Layer->OnRenderingStateChange(bApply);
+			Layer->OnRenderingStateChange(ChangeType);
 		}
 	}
 
 	// Remove state case
-	if (!bApply)
+	if (ChangeType != ECompositeStateChangeType::Activate)
 	{
-		UCompositeCoreSubsystem* Subsystem = UWorld::GetSubsystem<UCompositeCoreSubsystem>(GetWorld());
-		if (IsValid(Subsystem))
+		if (UCompositeWorldSubsystem* Subsystem = UWorld::GetSubsystem<UCompositeWorldSubsystem>(GetWorld()))
 		{
 			Subsystem->ResetRenderWork();
 			Subsystem->ResetBuiltInRenderPassOptions();

@@ -231,7 +231,7 @@ UStaticMesh* GetTemplateHeadMesh()
 	return nullptr;
 }
 
-USkeletalMesh* VerifyGroomingMesh(const UGroomBindingAsset* GroomBindingAsset, FFormatNamedArguments Args, UMetaHumanAssetReport* Report)
+USkeletalMesh* VerifyGroomingMesh(const UGroomBindingAsset* GroomBindingAsset, FFormatNamedArguments Args, UMetaHumanAssetReport* Report, bool bDetailedVerification)
 {
 	USkeletalMesh* SourceGroomingMesh = GroomBindingAsset->GetSourceSkeletalMesh();
 
@@ -277,6 +277,13 @@ USkeletalMesh* VerifyGroomingMesh(const UGroomBindingAsset* GroomBindingAsset, F
 			FText::Format(LOCTEXT("SourceMeshNotInCorrectLocation", "{AssetName} does not overlap spatially with {SourceSkelMesh} and so it can not be used as a source mesh."), Args),
 			GroomAsset
 		});
+	}
+
+	// The remaining checks compare the source mesh geometry against the template MetaHuman head
+	// topology in UV space, which is expensive. Skip them when only basic verification was requested.
+	if (!bDetailedVerification)
+	{
+		return SourceGroomingMesh;
 	}
 
 	constexpr uint32 LodIndexZero = 0;
@@ -388,8 +395,12 @@ USkeletalMesh* VerifyGroomingMesh(const UGroomBindingAsset* GroomBindingAsset, F
 
 void VerifyGlobalStrandsInfoValid(const UGroomAsset* GroomAsset, FFormatNamedArguments Args, UMetaHumanAssetReport* Report)
 {
+	// GetHairDescription() rebuilds the description each call and is expensive, so cache it once
+	// and reuse it for all attribute checks below.
+	const FHairDescription HairDescription = GroomAsset->GetHairDescription();
+
 	// 3001 groom_width attribute missing from alembic file
-	if (!GroomAsset->GetHairDescription().HasAttribute(EHairAttribute::Width))
+	if (!HairDescription.HasAttribute(EHairAttribute::Width))
 	{
 		Report->AddInfo({
 			FText::Format(LOCTEXT("MissingHairWidth", "The groom_width attribute was missing from the Alembic file used to generate Groom Asset {AssetName}"), Args),
@@ -398,7 +409,7 @@ void VerifyGlobalStrandsInfoValid(const UGroomAsset* GroomAsset, FFormatNamedArg
 	}
 
 	// 3002 groom_rootuv attribute missing from alembic file
-	if (!GroomAsset->GetHairDescription().HasAttribute(EHairAttribute::RootUV))
+	if (!HairDescription.HasAttribute(EHairAttribute::RootUV))
 	{
 		Report->AddWarning({
 			FText::Format(LOCTEXT("MissingRootUV", "The root_uv attribute was missing from the Alembic file used to generate Groom Asset {AssetName}"), Args),
@@ -407,22 +418,32 @@ void VerifyGlobalStrandsInfoValid(const UGroomAsset* GroomAsset, FFormatNamedArg
 	}
 }
 
-void VerifyGroupsStrandsInfoValid(TNotNull<const UGroomAsset*> GroomAsset, const FHairGroupInfoWithVisibility& GroupInfo, FFormatNamedArguments Args, TNotNull<UMetaHumanAssetReport*> Report, TNotNull<const USkeletalMesh*> GroomMesh)
+void VerifyGroupsStrandsInfoValid(TNotNull<const UGroomAsset*> GroomAsset, const FHairGroupInfoWithVisibility& GroupInfo, FFormatNamedArguments Args, TNotNull<UMetaHumanAssetReport*> Report, TNotNull<const USkeletalMesh*> GroomMesh, bool bVerifyGroomToMeshAlignment)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(UVerifyMetaHumanGroom::VerifyGroupsStrandsInfoValid);
+
 	Args.Add(TEXT("GroupIndex"), GroupInfo.GroupIndex);
 
 	// 3008 Follicle verts not aligned with grooming mesh data
-	const FBox& StrandsBounds = GroomAsset->GetHairGroupsPlatformData()[GroupInfo.GroupIndex].Strands.GetBounds();
-	const FBox& GroomMeshBounds = GroomMesh->GetBounds().GetBox();
-	if (GroomMeshBounds.IsValid && !GroomMeshBounds.Intersect(StrandsBounds))
 	{
-		Report->AddError({
-			FText::Format(LOCTEXT("StrandsNotAlignedToSourceMesh", "Group {GroupIndex} on Groom Asset {AssetName} does not have strands aligned with the source mesh"), Args),
-			GroomAsset
-		});
+		TRACE_CPUPROFILER_EVENT_SCOPE(UVerifyMetaHumanGroom::VerifyGroupsStrandsInfoValid_StrandsBoundsIntersect);
+
+		const FBox& StrandsBounds = GroomAsset->GetHairGroupsPlatformData()[GroupInfo.GroupIndex].Strands.GetBounds();
+		const FBox& GroomMeshBounds = GroomMesh->GetBounds().GetBox();
+		if (GroomMeshBounds.IsValid && !GroomMeshBounds.Intersect(StrandsBounds))
+		{
+			Report->AddError({
+				FText::Format(LOCTEXT("StrandsNotAlignedToSourceMesh", "Group {GroupIndex} on Groom Asset {AssetName} does not have strands aligned with the source mesh"), Args),
+				GroomAsset
+			});
+		}
 	}
 
-	VerifyGroomToMeshAlignment(GroomAsset, GroomMesh, GroupInfo.GroupIndex, Args, Report);
+	if (bVerifyGroomToMeshAlignment)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(UVerifyMetaHumanGroom::VerifyGroupsStrandsInfoValid_VerifyGroomToMeshAlignment);
+		VerifyGroomToMeshAlignment(GroomAsset, GroomMesh, GroupInfo.GroupIndex, Args, Report);
+	}
 
 	// 3009 Number of vertices per curve exceeding 255
 	const FHairGroupPlatformData& PlatformData = GroomAsset->GetHairGroupsPlatformData()[GroupInfo.GroupIndex];
@@ -457,8 +478,10 @@ void VerifyGroupsStrandsInfoValid(TNotNull<const UGroomAsset*> GroomAsset, const
 	}
 }
 
-void VerifyCardsInfoValid(const UGroomAsset* GroomAsset, const FHairGroupsCardsSourceDescription& CardsDescription, FFormatNamedArguments Args, UMetaHumanAssetReport* Report)
+void VerifyCardsInfoValid(const UGroomAsset* GroomAsset, const FHairGroupsCardsSourceDescription& CardsDescription, FFormatNamedArguments Args, UMetaHumanAssetReport* Report, bool bVerifyStrandsAlignment)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(UVerifyMetaHumanGroom::VerifyCardsInfoValid);
+
 	Args.Add(TEXT("LodIndex"), CardsDescription.LODIndex);
 	Args.Add(TEXT("GroupIndex"), CardsDescription.GroupIndex);
 
@@ -471,31 +494,42 @@ void VerifyCardsInfoValid(const UGroomAsset* GroomAsset, const FHairGroupsCardsS
 	Args.Add(TEXT("CardsMesh"), FText::FromName(Mesh->GetFName()));
 
 	// 3013 card mesh not aligned with strand data - get extents and check overlap is 70% of the smallest volume
-	const FBox StrandsBounds = GetStrandsCombinedBoundingBox(GroomAsset);
-	const FBox CardsBounds = Mesh->GetBoundingBox();
-	const double MeshesVolume = CardsBounds.GetVolume();
-	const double StrandsVolume = StrandsBounds.GetVolume();
-	const double OverlapVolume = StrandsBounds.Overlap(CardsBounds).GetVolume();
-	if (OverlapVolume < FMath::Min(MeshesVolume, StrandsVolume) * 0.7)
+	if (bVerifyStrandsAlignment)
 	{
-		Report->AddError({
-			FText::Format(LOCTEXT("CardsNotAlignedToStrands", "{CardsMesh} Assigned to LOD {LodIndex} of Group {GroupIndex} on Groom Asset {AssetName} does not have cards aligned with the strands"), Args),
-			Mesh
-		}); // TODO - should this type of error be a warning and only an error if the overlap is less than 20% or something?
+		TRACE_CPUPROFILER_EVENT_SCOPE(UVerifyMetaHumanGroom::VerifyCardsInfoValid_StrandsAlignment);
+
+		const FBox StrandsBounds = GetStrandsCombinedBoundingBox(GroomAsset);
+		const FBox CardsBounds = Mesh->GetBoundingBox();
+		const double MeshesVolume = CardsBounds.GetVolume();
+		const double StrandsVolume = StrandsBounds.GetVolume();
+		const double OverlapVolume = StrandsBounds.Overlap(CardsBounds).GetVolume();
+		if (OverlapVolume < FMath::Min(MeshesVolume, StrandsVolume) * 0.7)
+		{
+			Report->AddError({
+				FText::Format(LOCTEXT("CardsNotAlignedToStrands", "{CardsMesh} Assigned to LOD {LodIndex} of Group {GroupIndex} on Groom Asset {AssetName} does not have cards aligned with the strands"), Args),
+				Mesh
+			}); // TODO - should this type of error be a warning and only an error if the overlap is less than 20% or something?
+		}
 	}
 
 	// 3015 card mesh UVs missing
-	if (!VerifyMeshUVs(Mesh))
 	{
-		Report->AddWarning({
-			FText::Format(LOCTEXT("MissingCardUVs", "{CardsMesh} Assigned to LOD {LodIndex} of Group {GroupIndex} on Groom Asset {AssetName} does not have valid UVs."), Args),
-			Mesh
-		});
+		TRACE_CPUPROFILER_EVENT_SCOPE(UVerifyMetaHumanGroom::VerifyCardsInfoValid_VerifyMeshUVs);
+
+		if (!VerifyMeshUVs(Mesh))
+		{
+			Report->AddWarning({
+				FText::Format(LOCTEXT("MissingCardUVs", "{CardsMesh} Assigned to LOD {LodIndex} of Group {GroupIndex} on Groom Asset {AssetName} does not have valid UVs."), Args),
+				Mesh
+			});
+		}
 	}
 }
 
-void VerifyMeshesInfoValid(const UGroomAsset* GroomAsset, const FHairGroupsMeshesSourceDescription& MeshesDescription, FFormatNamedArguments Args, UMetaHumanAssetReport* Report)
+void VerifyMeshesInfoValid(const UGroomAsset* GroomAsset, const FHairGroupsMeshesSourceDescription& MeshesDescription, FFormatNamedArguments Args, UMetaHumanAssetReport* Report, bool bVerifyStrandsAlignment)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(UVerifyMetaHumanGroom::VerifyMeshesInfoValid);
+
 	Args.Add(TEXT("LodIndex"), MeshesDescription.LODIndex);
 	Args.Add(TEXT("GroupIndex"), MeshesDescription.GroupIndex);
 
@@ -509,26 +543,35 @@ void VerifyMeshesInfoValid(const UGroomAsset* GroomAsset, const FHairGroupsMeshe
 	Args.Add(TEXT("MeshName"), FText::FromName(HairMesh.GetFName()));
 
 	// 3016 helmet mesh not aligned with strand data - get extents and check overlap is 70% of the smallest volume
-	const FBox StrandsBounds = GetStrandsCombinedBoundingBox(GroomAsset);
-	const FBox MeshesBounds = HairMesh->GetBoundingBox();
-	const double MeshesVolume = MeshesBounds.GetVolume();
-	const double StrandsVolume = StrandsBounds.GetVolume();
-	const double OverlapVolume = StrandsBounds.Overlap(MeshesBounds).GetVolume();
-	if (OverlapVolume < FMath::Min(MeshesVolume, StrandsVolume) * 0.7)
+	if (bVerifyStrandsAlignment)
 	{
-		Report->AddError({
-			FText::Format(LOCTEXT("MeshesNotAlignedToStrands", "{MeshName} assigned to LOD {LodIndex} of Group {GroupIndex} on Groom Asset {AssetName} is not aligned with the strands"), Args),
-			HairMesh
-		}); // TODO - should this type of error be a warning and only an error if the overlap is less than 20% or something?
+		TRACE_CPUPROFILER_EVENT_SCOPE(UVerifyMetaHumanGroom::VerifyMeshesInfoValid_StrandsAlignment);
+
+		const FBox StrandsBounds = GetStrandsCombinedBoundingBox(GroomAsset);
+		const FBox MeshesBounds = HairMesh->GetBoundingBox();
+		const double MeshesVolume = MeshesBounds.GetVolume();
+		const double StrandsVolume = StrandsBounds.GetVolume();
+		const double OverlapVolume = StrandsBounds.Overlap(MeshesBounds).GetVolume();
+		if (OverlapVolume < FMath::Min(MeshesVolume, StrandsVolume) * 0.7)
+		{
+			Report->AddError({
+				FText::Format(LOCTEXT("MeshesNotAlignedToStrands", "{MeshName} assigned to LOD {LodIndex} of Group {GroupIndex} on Groom Asset {AssetName} is not aligned with the strands"), Args),
+				HairMesh
+			}); // TODO - should this type of error be a warning and only an error if the overlap is less than 20% or something?
+		}
 	}
 
 	// 3017 helmet mesh missing UVs
-	if (!VerifyMeshUVs(HairMesh))
 	{
-		Report->AddWarning({
-			FText::Format(LOCTEXT("MeshesMissingUVs", "{MeshName} assigned to LOD {LodIndex} of Group {GroupIndex} on Groom Asset {AssetName} is missing UVs"), Args),
-			HairMesh
-		});
+		TRACE_CPUPROFILER_EVENT_SCOPE(UVerifyMetaHumanGroom::VerifyMeshesInfoValid_VerifyMeshUVs);
+
+		if (!VerifyMeshUVs(HairMesh))
+		{
+			Report->AddWarning({
+				FText::Format(LOCTEXT("MeshesMissingUVs", "{MeshName} assigned to LOD {LodIndex} of Group {GroupIndex} on Groom Asset {AssetName} is missing UVs"), Args),
+				HairMesh
+			});
+		}
 	}
 }
 
@@ -540,14 +583,23 @@ void VerifyWardrobeItem(const UGroomBindingAsset* GroomBindingAsset, UMetaHumanA
 	IAssetRegistry::GetChecked().GetAssetsByPath(FName(RootFolder), TopLevelItems);
 
 	bool bWardrobeItemFound = false;
+	const bool bMetaHumanCharacterEditorLoaded = FModuleManager::Get().IsModuleLoaded(TEXT("MetaHumanCharacterEditor"));
 
 	for (const FAssetData& Item : TopLevelItems)
 	{
 		if (FPaths::GetBaseFilename(Item.PackageName.ToString()).StartsWith(TEXT("WI_")))
 		{
 			bWardrobeItemFound = true;
-			FMetaHumanCharacterVerification::Get().VerifyGroomWardrobeItem(Item.GetAsset(), GroomBindingAsset, Report);
+			if (bMetaHumanCharacterEditorLoaded)
+			{
+				FMetaHumanCharacterVerification::Get().VerifyGroomWardrobeItem(Item.GetAsset(), GroomBindingAsset, Report);
+			}
 		}
+	}
+
+	if (bWardrobeItemFound && !bMetaHumanCharacterEditorLoaded)
+	{
+		Report->AddError({LOCTEXT("WardrobeItemPluginsNotLoaded", "Wardrobe Items can not be verified without the MetaHuman Creator plugin enabled. Open the Plugin Editor and enable the \"MetaHuman Creator\" plugin to allow verification of this asset.")});
 	}
 
 	// 3014 - Check for MetaHuman Wardrobe Item per asset (tbd)
@@ -560,6 +612,8 @@ void VerifyWardrobeItem(const UGroomBindingAsset* GroomBindingAsset, UMetaHumanA
 
 void UVerifyMetaHumanGroom::Verify_Implementation(const UObject* ToVerify, UMetaHumanAssetReport* Report, const FMetaHumanVerificationOptions& Options) const
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(UVerifyMetaHumanGroom::Verify_Implementation);
+
 	using namespace UE::MetaHuman::Private;
 
 	if (!ensureAsRuntimeWarning(ToVerify) || !ensureAsRuntimeWarning(Report))
@@ -607,8 +661,14 @@ void UVerifyMetaHumanGroom::Verify_Implementation(const UObject* ToVerify, UMeta
 		});
 	}
 
-	// Check that Grooming mesh is present and correct
-	USkeletalMesh* GroomMesh = VerifyGroomingMesh(GroomBindingAsset, Args, Report);
+	// Check that Grooming mesh is present and correct. Basic checks (presence and spatial bounds)
+	// always run; the detailed UV-topology comparison against the template head is gated by
+	// bDetailedGroomingMeshVerification.
+	USkeletalMesh* GroomMesh = nullptr;
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(UVerifyMetaHumanGroom::VerifyGroomingMesh);
+		GroomMesh = VerifyGroomingMesh(GroomBindingAsset, Args, Report, bDetailedGroomingMeshVerification);
+	}
 	if (!GroomMesh)
 	{
 		return;
@@ -616,30 +676,43 @@ void UVerifyMetaHumanGroom::Verify_Implementation(const UObject* ToVerify, UMeta
 
 	if (Options.bVerifyPackagingRules)
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(UVerifyMetaHumanGroom::VerifyWardrobeItem);
 		//Check that any WardrobeItems present are correct
 		VerifyWardrobeItem(GroomBindingAsset, Report);
 	}
 
 	// Checks for global properties that affect strands
-	VerifyGlobalStrandsInfoValid(GroomAsset, Args, Report);
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(UVerifyMetaHumanGroom::VerifyGlobalStrandsInfoValid);
+		VerifyGlobalStrandsInfoValid(GroomAsset, Args, Report);
+	}
 
 	// Check all the parts of the groom for validity against the various rules
 	uint32 TotalGuideCount = 0;
-	for (const FHairGroupInfoWithVisibility& GroupInfo : GroomAsset->GetHairGroupsInfo())
 	{
-		// Check per-group strands info
-		VerifyGroupsStrandsInfoValid(GroomAsset, GroupInfo, Args, Report, GroomMesh);
-		TotalGuideCount += GroupInfo.NumGuides;
+		TRACE_CPUPROFILER_EVENT_SCOPE(UVerifyMetaHumanGroom::VerifyGroupsStrandsInfoValid);
+		for (const FHairGroupInfoWithVisibility& GroupInfo : GroomAsset->GetHairGroupsInfo())
+		{
+			// Check per-group strands info
+			VerifyGroupsStrandsInfoValid(GroomAsset, GroupInfo, Args, Report, GroomMesh, bVerifyGroomToMeshAlignment);
+			TotalGuideCount += GroupInfo.NumGuides;
+		}
 	}
-	for (const FHairGroupsCardsSourceDescription& Cards : GroomAsset->GetHairGroupsCards())
 	{
-		// Check per-group cards info
-		VerifyCardsInfoValid(GroomAsset, Cards, Args, Report);
+		TRACE_CPUPROFILER_EVENT_SCOPE(UVerifyMetaHumanGroom::VerifyCardsInfoValid);
+		for (const FHairGroupsCardsSourceDescription& Cards : GroomAsset->GetHairGroupsCards())
+		{
+			// Check per-group cards info
+			VerifyCardsInfoValid(GroomAsset, Cards, Args, Report, bVerifyCardsStrandsAlignment);
+		}
 	}
-	for (const FHairGroupsMeshesSourceDescription& Meshes : GroomAsset->GetHairGroupsMeshes())
 	{
-		// Check per-group meshes (helmets) info
-		VerifyMeshesInfoValid(GroomAsset, Meshes, Args, Report);
+		TRACE_CPUPROFILER_EVENT_SCOPE(UVerifyMetaHumanGroom::VerifyMeshesInfoValid);
+		for (const FHairGroupsMeshesSourceDescription& Meshes : GroomAsset->GetHairGroupsMeshes())
+		{
+			// Check per-group meshes (helmets) info
+			VerifyMeshesInfoValid(GroomAsset, Meshes, Args, Report, bVerifyMeshesStrandsAlignment);
+		}
 	}
 
 	const TArray<FHairGroupsMaterial>& Materials = GroomAsset->GetHairGroupsMaterials();

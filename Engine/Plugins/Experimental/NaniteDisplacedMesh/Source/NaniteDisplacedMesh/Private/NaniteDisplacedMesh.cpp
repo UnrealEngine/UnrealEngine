@@ -418,13 +418,13 @@ bool FNaniteBuildAsyncCacheTask::BuildData(const UE::FSharedString& Name, const 
 
 	if (!IsValid(BaseMesh))
 	{
-		UE_LOG(LogNaniteDisplacedMesh, Error, TEXT("Cannot find a valid base mesh to build the displaced mesh asset."));
+		UE_LOGF(LogNaniteDisplacedMesh, Error, "Cannot find a valid base mesh to build the displaced mesh asset.");
 		return false;
 	}
 
 	if (!BaseMesh->IsMeshDescriptionValid(0))
 	{
-		UE_LOG(LogNaniteDisplacedMesh, Error, TEXT("Cannot find a valid mesh description to build the displaced mesh asset."));
+		UE_LOGF(LogNaniteDisplacedMesh, Error, "Cannot find a valid mesh description to build the displaced mesh asset.");
 		return false;
 	}
 
@@ -433,7 +433,7 @@ bool FNaniteBuildAsyncCacheTask::BuildData(const UE::FSharedString& Name, const 
 	FMeshDescription MeshDescription; 
 	if (!SourceModel.CloneMeshDescription(MeshDescription))
 	{
-		UE_LOG(LogNaniteDisplacedMesh, Error, TEXT("Cannot find a valid mesh description to build the displaced mesh asset."));
+		UE_LOGF(LogNaniteDisplacedMesh, Error, "Cannot find a valid mesh description to build the displaced mesh asset.");
 		return false;
 	}
 
@@ -536,16 +536,15 @@ bool FNaniteBuildAsyncCacheTask::BuildData(const UE::FSharedString& Name, const 
 	}
 
 	// Perform displacement mapping against base mesh using supplied parameterization
-	if (!DisplaceNaniteMesh(
+	if (!UE::NaniteDisplacedMesh::DisplaceNaniteMesh(
 			Parameters,
-			NumTextureCoord,
 			InputMeshData.Vertices,
 			InputMeshData.TriangleIndices,
 			InputMeshData.MaterialIndices,
 			InputMeshData.VertexBounds)
 		)
 	{
-		UE_LOG(LogNaniteDisplacedMesh, Error, TEXT("Failed to build perform displacement mapping for Nanite displaced mesh asset."));
+		UE_LOGF(LogNaniteDisplacedMesh, Error, "Failed to build perform displacement mapping for Nanite displaced mesh asset.");
 		return false;
 	}
 
@@ -567,7 +566,7 @@ bool FNaniteBuildAsyncCacheTask::BuildData(const UE::FSharedString& Name, const 
 			NaniteSettings)
 		)
 	{
-		UE_LOG(LogNaniteDisplacedMesh, Error, TEXT("Failed to build Nanite for displaced mesh asset."));
+		UE_LOGF(LogNaniteDisplacedMesh, Error, "Failed to build Nanite for displaced mesh asset.");
 		return false;
 	}
 
@@ -886,7 +885,7 @@ FIoHash UNaniteDisplacedMesh::CreateDerivedDataKeyHash(const ITargetPlatform* Ta
 
 	FMemoryHasherBlake3 Writer;
 
-	FGuid DisplacedMeshVersionGuid(0x9725551B, 0xF79443C1, 0x84F3ED2D, 0xD65499BA);
+	FGuid DisplacedMeshVersionGuid(0x30E6E166, 0xB41F49F7, 0xBD245D08, 0x62B124DB);
 	Writer << DisplacedMeshVersionGuid;
 
 	FGuid NaniteVersionGuid = FDevSystemGuids::GetSystemGuid(FDevSystemGuids::Get().NANITE_DERIVEDDATA_VER);
@@ -915,6 +914,15 @@ FIoHash UNaniteDisplacedMesh::CreateDerivedDataKeyHash(const ITargetPlatform* Ta
 
 		Writer << DisplacementMap.Magnitude;
 		Writer << DisplacementMap.Center;
+		if (DisplacementMap.UVChannel != 0 || DisplacementMap.MaskUVChannel != 1)
+		{
+			// Serializing a unique guid here to differenciate these optional settings being
+			// serialized from potential future bools that could be added to the serialization past this point.
+			FGuid CustomUVChannelGuid(0x52fe3faf, 0xff02595b, 0x65b59ac1, 0x458d62f5);
+			Writer << CustomUVChannelGuid;
+			Writer << DisplacementMap.UVChannel;
+			Writer << DisplacementMap.MaskUVChannel;
+		}
 	}
 
 #if PLATFORM_CPU_ARM_FAMILY

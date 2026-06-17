@@ -128,7 +128,7 @@ namespace UE::Chaos::ClothAsset
 				{
 					for (int32 ModelIndex = 0; ModelIndex < Asset->GetNumClothSimulationModels(); ++ModelIndex)
 					{
-						const TSharedPtr<const FChaosClothSimulationModel>& ClothModel = Asset->GetClothSimulationModel(ModelIndex);
+						const TSharedPtr<const FChaosClothSimulationModel> ClothModel = ClothComponentAdapter.GetActiveClothSimulationModel(Asset, ModelIndex);
 						if (ClothModel && ClothModel->IsValidLodIndex(LodIndex))
 						{
 							RequiredExtraBones.Append(ClothModel->ClothSimulationLodModels[LodIndex].RequiredExtraBoneIndices);

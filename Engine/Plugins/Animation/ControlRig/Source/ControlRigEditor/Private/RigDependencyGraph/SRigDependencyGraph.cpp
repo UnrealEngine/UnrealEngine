@@ -633,13 +633,12 @@ void SRigDependencyGraph::BindCommands()
 		}),
 		FCanExecuteAction::CreateLambda([this] () -> bool
 		{
-			for (const FNodeId& SelectedNodeId : GraphObj->GetSelectedNodeIds())
+			if (GraphObj->GetSelectedNodeIds().Num() > 0)
 			{
-				if (SelectedNodeId.IsInstruction())
+				if (GraphObj->GetSelectedNodeIds()[0].IsInstruction())
 				{
 					return true;
 				}
-				break;
 			}
 			return false;
 		})

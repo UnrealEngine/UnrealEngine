@@ -99,7 +99,7 @@ struct FGeometryCollectionEmbeddedExemplar
 	GENERATED_BODY()
 
 	FGeometryCollectionEmbeddedExemplar() 
-		: StaticMeshExemplar(FString(TEXT("None")))
+		: StaticMeshExemplar(FString("None"))
 		, StartCullDistance(0.0f)
 		, EndCullDistance(0.0f)
 		, InstanceCount(0)
@@ -413,7 +413,7 @@ public:
 
 #if WITH_EDITOR
 	GEOMETRYCOLLECTIONENGINE_API static void AppendToClassSchema(FAppendToClassSchemaContext& Context);
-	GEOMETRYCOLLECTIONENGINE_API void EnsureDataIsCooked(bool bInitResources, bool bIsTransacting, bool bIsPersistant, bool bAllowCopyFromDDC = true);
+	GEOMETRYCOLLECTIONENGINE_API void EnsureDataIsCooked(bool bInitResources, bool bIsTransacting, bool bIsPersistent, bool bAllowCopyFromDDC = true);
 #endif
 
 	/** Accessors for internal geometry collection */
@@ -625,6 +625,12 @@ public:
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Rendering")
 	bool bStripRenderDataOnCook;
+
+	/**
+	 * If true, a ray tracing acceleration structure will be built for this geometry collection and it may be used in ray tracing effects
+	 */
+	UPROPERTY(EditAnywhere, Category = "Rendering")
+	uint8 bSupportRayTracing : 1;
 
 	/** Custom class type that will be used to render the geometry collection instead of using the native rendering. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Rendering", meta = (MustImplement = "/Script/GeometryCollectionEngine.GeometryCollectionExternalRenderInterface"))
@@ -964,6 +970,17 @@ private:
 	FGuid RenderDataGuid;
 #endif
 
+#if WITH_EDITORONLY_DATA
+	/** 
+	 * Serialized version of RenderDataGuid. 
+	 * This is used to determine when the stored RenderData mismatches the current GC object state.
+	 * This can happen temporarily in editor during a undo/redo transaction when a GC component processing the PostUndo() before the GC object.
+	 * todo: Remove this fix and move all relevent state to the RenderData so that it is the only source of truth for render scene proxies.
+	 */
+	UPROPERTY()
+	FGuid ValidRenderDataGuid;
+#endif
+
 	// cached root index for faster queries
 	UPROPERTY(VisibleAnywhere, Category = "Clustering")
 	int32 RootIndex = INDEX_NONE;
@@ -995,4 +1012,6 @@ private:
 
 	void MigrateDeprecatedRootProxyData();
 	void MigrateDeprecatedDataflowData();
+
+	virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
 };

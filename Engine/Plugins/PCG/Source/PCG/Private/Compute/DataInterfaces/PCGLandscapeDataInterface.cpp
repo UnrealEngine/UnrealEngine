@@ -85,6 +85,7 @@ FPCGLandscapeResource::FPCGLandscapeResource(const FResourceKey& InKey)
 	const ULandscapeInfo* LandscapeInfo = ResourceKey.Source->GetLandscapeInfo();
 	if (!LandscapeInfo)
 	{
+		UE_LOGF(LogPCG, Warning, "FPCGLandscapeResource: Could not retrieve landscape info to setup landscape height data.");
 		return;
 	}
 
@@ -200,6 +201,7 @@ BEGIN_SHADER_PARAMETER_STRUCT(FPCGLandscapeDataInterfaceParameters,)
 	SHADER_PARAMETER_TEXTURE(Texture2D<uint4>,	NormalVirtualTexturePageTable)
 	SHADER_PARAMETER_TEXTURE(Texture2D<uint>,	NormalVirtualTexturePageTableIndirection)
 	SHADER_PARAMETER(uint32,					NormalVirtualTextureAdaptive)
+	SHADER_PARAMETER(FUintVector2,				NormalVirtualTexturePageTableLayers)
 	SHADER_PARAMETER_SAMPLER(SamplerState,		NormalVirtualTexture0Sampler)
 	SHADER_PARAMETER_SAMPLER(SamplerState,		NormalVirtualTexture1Sampler)
 	SHADER_PARAMETER(FVector3f,					NormalVirtualTextureLWCTile)
@@ -366,6 +368,8 @@ void UPCGLandscapeDataProvider::InitFromLandscape(UPCGDataBinding* InBinding, AL
 	// If the height can't be accessed via RVT, build a physics based height texture instead.
 	if (!HeightVirtualTexture)
 	{
+		UE_CLOGF(bAllowSampleVirtualTexture, LogPCG, Verbose, "UPCGLandscapeDataProvider: No runtime virtual texture found to use for landscape heights, falling back to uploading data from landscape collision components.");
+
 		InitializeFromLandscapeCollision(InBinding, InLandscape, Bounds);
 	}
 }
@@ -478,16 +482,16 @@ void UPCGLandscapeDataProvider::InitializeFromLandscapeCollision(UPCGDataBinding
 		SystemMinInLandscape.ComponentMin(SystemMaxInLandscape),
 		SystemMinInLandscape.ComponentMax(SystemMaxInLandscape));
 
-	// Transform the above box into a range of integers covering the cells of the landscape first clamp it at 0.
-	SystemBoundsInLandscape.Min = SystemBoundsInLandscape.Min.ComponentMax(FVector::ZeroVector);
-	SystemBoundsInLandscape.Max = SystemBoundsInLandscape.Max.ComponentMax(FVector::ZeroVector);
-
-	// Next rescale based on the quad size.
+	// Rescale based on the quad size.
 	const double QuadSizeScaleFactor = 1.0 / ((double)InLandscape->ComponentSizeQuads);
 	SystemBoundsInLandscape.Min *= QuadSizeScaleFactor;
 	SystemBoundsInLandscape.Max *= QuadSizeScaleFactor;
 
-	// Truncate to integers.
+	// Clamp between Min/Max int32.
+	const FVector MinIntValue = FVector(double(TNumericLimits<int32>::Min()));
+	SystemBoundsInLandscape.Min = SystemBoundsInLandscape.Min.ComponentMax(MinIntValue);
+	SystemBoundsInLandscape.Max = SystemBoundsInLandscape.Max.ComponentMax(MinIntValue);
+
 	const FVector MaxIntValue = FVector(double(TNumericLimits<int32>::Max()));
 	SystemBoundsInLandscape.Min = SystemBoundsInLandscape.Min.ComponentMin(MaxIntValue);
 	SystemBoundsInLandscape.Max = SystemBoundsInLandscape.Max.ComponentMin(MaxIntValue);
@@ -619,20 +623,20 @@ void FPCGLandscapeDataProviderProxy::AllocateResources(FRDGBuilder& GraphBuilder
 	if (TStrongObjectPtr<const URuntimeVirtualTexture> BaseColorVT = BaseColorVirtualTexture.Pin())
 	{
 		BaseColorVirtualLayer.Initialize(BaseColorVT.Get(), /*PageTableIndex=*/0, bBaseColorSRGB);
-		BaseColorVirtualPage.Initialize(BaseColorVT.Get(), /*PageTableIndex=*/0, /*bIncludeWorldToUV=*/true, /*bIncludeHeightUnpack=*/false);
+		BaseColorVirtualPage.Initialize(BaseColorVT.Get());
 	}
 
 	if (TStrongObjectPtr<const URuntimeVirtualTexture> HeightVT = HeightVirtualTexture.Pin())
 	{
 		HeightVirtualLayer.Initialize(HeightVT.Get(), /*PageTableIndex=*/0, /*bSRGB=*/false);
-		HeightVirtualPage.Initialize(HeightVT.Get(), /*PageTableIndex=*/0, /*bIncludeWorldToUV=*/true, /*bIncludeHeightUnpack=*/true);
+		HeightVirtualPage.Initialize(HeightVT.Get());
 	}
 
 	if (TStrongObjectPtr<const URuntimeVirtualTexture> NormalVT = NormalVirtualTexture.Pin())
 	{
 		const URuntimeVirtualTexture* NormalVTPtr = NormalVT.Get();
 
-		NormalVirtualPage.Initialize(NormalVTPtr, /*PageTableIndex=*/0, /*bIncludeWorldToUV=*/true, /*bIncludeHeightUnpack=*/false);
+		NormalVirtualPage.Initialize(NormalVTPtr);
 
 		switch (NormalVirtualTextureMode)
 		{
@@ -640,23 +644,27 @@ void FPCGLandscapeDataProviderProxy::AllocateResources(FRDGBuilder& GraphBuilder
 			NormalVirtualLayer0.Initialize(NormalVTPtr, /*PageTableIndex=*/0, /*bSRGB=*/false);
 			NormalVirtualLayer1.Initialize(NormalVTPtr, /*PageTableIndex=*/1, /*bSRGB=*/false);
 			NormalUnpackMode = PCGVirtualTextureCommon::ENormalUnpackType::B5G6R5;
+			NormalPageTableLayers = NormalVirtualPage.bSinglePhysicalSpace ? FUintVector2(0, 0) : FUintVector2(0, 1);
 			break;
 		case ERuntimeVirtualTextureMaterialType::BaseColor_Normal_Specular:
 			NormalVirtualLayer0.Initialize(NormalVTPtr, /*PageTableIndex=*/0, /*bSRGB=*/false);
 			NormalVirtualLayer1.Initialize(NormalVTPtr, /*PageTableIndex=*/1, /*bSRGB=*/false);
 			NormalUnpackMode = PCGVirtualTextureCommon::ENormalUnpackType::BC3BC3;
+			NormalPageTableLayers = NormalVirtualPage.bSinglePhysicalSpace ? FUintVector2(0, 0) : FUintVector2(0, 1);
 			break;
 		case ERuntimeVirtualTextureMaterialType::BaseColor_Normal_Specular_YCoCg:
 		case ERuntimeVirtualTextureMaterialType::BaseColor_Normal_Specular_Mask_YCoCg:
 			NormalVirtualLayer0.Initialize(NormalVTPtr, /*PageTableIndex=*/1, /*bSRGB=*/false);
 			NormalVirtualLayer1.Initialize(NormalVTPtr, /*PageTableIndex=*/2, /*bSRGB=*/false);
 			NormalUnpackMode = PCGVirtualTextureCommon::ENormalUnpackType::BC5BC1;
+			NormalPageTableLayers = NormalVirtualPage.bSinglePhysicalSpace ? FUintVector2(0, 0) : FUintVector2(1, 2);
 			break;
 		default:
 			NormalVirtualPage.Reset();
 			NormalVirtualLayer0.Reset();
 			NormalVirtualLayer1.Reset();
 			NormalUnpackMode = PCGVirtualTextureCommon::ENormalUnpackType::None;
+			NormalPageTableLayers = FUintVector2(0, 0);
 			break;
 		}
 	}
@@ -704,7 +712,8 @@ void FPCGLandscapeDataProviderProxy::SetShaderParameters(FParameters& OutShaderP
 
 	if (!bSetHeightVT && !bSetCollisionHeightTexture)
 	{
-		UE_LOG(LogPCG, Error, TEXT("PCGLandscapeDataInterface: Failed to initialize a height texture. If you are trying to use a virtual texture, make sure the RVT volumes are created."))
+		// Can be hit frequently in editor in unloaded areas for spatially loaded landscapes.
+		UE_LOGF(LogPCG, Verbose, "PCGLandscapeDataInterface: No height texture initialized. If you are trying to use a virtual texture, make sure the RVT volumes are created. This may also occur when generating in areas where the landscape is not loaded.");
 	}
 
 	OutShaderParameters.LandscapeGridSize = (FVector2f)LandscapeGridSize;
@@ -797,7 +806,7 @@ bool FPCGLandscapeDataProviderProxy::SetNormalVirtualTextureParameters(FParamete
 	OutShaderParameters.NormalVirtualTexturePackedUniform1 = NormalVirtualPage.PageTableUniforms[1];
 	OutShaderParameters.NormalVirtualTextureUniforms0 = NormalVirtualLayer0.TextureUniforms;
 	OutShaderParameters.NormalVirtualTextureUniforms1 = NormalVirtualLayer1.TextureUniforms;
-
+	OutShaderParameters.NormalVirtualTexturePageTableLayers = NormalPageTableLayers;
 	return true;
 }
 
@@ -866,6 +875,7 @@ void FPCGLandscapeDataProviderProxy::SetNormalVirtualTextureParameters_Default(F
 	OutShaderParameters.NormalVirtualTexturePageTable = GBlackUintTexture->TextureRHI;
 	OutShaderParameters.NormalVirtualTexturePageTableIndirection = GBlackUintTexture->TextureRHI;
 	OutShaderParameters.NormalVirtualTextureAdaptive = 0;
+	OutShaderParameters.NormalVirtualTexturePageTableLayers = FUintVector2(0, 0);
 	OutShaderParameters.NormalVirtualTextureLWCTile = FVector3f::ZeroVector;
 	OutShaderParameters.NormalVirtualTextureWorldToUVTransform = FMatrix44f::Identity;
 	OutShaderParameters.NormalVirtualTextureEnabled = 0;

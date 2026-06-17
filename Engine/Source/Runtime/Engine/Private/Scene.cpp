@@ -382,7 +382,7 @@ static void DoPostProcessSettingsSanityCheck()
 		RenameMap.Add(TEXT("FilmGrainShadowsMax"), TEXT(""));
 		RenameMap.Add(TEXT("FilmGrainHighlightsMin"), TEXT(""));
 		RenameMap.Add(TEXT("FilmGrainHighlightsMax"), TEXT(""));
-		RenameMap.Add(TEXT("FilmGrainTexelSize"), TEXT(""));
+		RenameMap.Add(TEXT("FilmGrainScale"), TEXT(""));
 		RenameMap.Add(TEXT("FilmGrainTexture"), TEXT(""));
 		VerifyPostProcessingProperties(TEXT("Film"),
 			TArray<const UStruct*>({FFilmStockSettings::StaticStruct()}),
@@ -437,6 +437,8 @@ FPostProcessSettings::FPostProcessSettings()
 	ExpandGamut = 1.0f;
 	ToneCurveAmount = 1.0;
 
+	TonemappingMethod = ETonemappingMethod::Filmic;
+
 	// default values:
 
 	// ACES settings
@@ -482,6 +484,7 @@ FPostProcessSettings::FPostProcessSettings()
 	BloomDirtMaskIntensity = 0.0f;
 	BloomDirtMaskTint = FLinearColor(0.5f, 0.5f, 0.5f);
 	bMegaLights = true;
+	MegaLightsFrontLayerTranslucency = false;
 	AmbientCubemapIntensity = 1.0f;
 	AmbientCubemapTint = FLinearColor(1, 1, 1);
 	CameraShutterSpeed = 60.f;
@@ -536,6 +539,11 @@ FPostProcessSettings::FPostProcessSettings()
 	LensFlareBokehSize = 3.0f;
 	LensFlareThreshold = 8.0f;
 	VignetteIntensity = 0.4f;
+	VignetteType = EVignetteType::CosineFourthLaw;
+	VignetteCenter = FVector2f(0.5f, 0.5f);
+	VignetteColor = FLinearColor::Black;
+	VignetteSize = FVector2f(1.0f, 1.0f);
+	VignetteSoftness = 5.0f;
 	Sharpen = 0.0f;
 	GrainIntensity_DEPRECATED = 0.0f;
 	GrainJitter_DEPRECATED = 0.0f;
@@ -548,7 +556,12 @@ FPostProcessSettings::FPostProcessSettings()
 	FilmGrainShadowsMax = 0.09f;
 	FilmGrainHighlightsMin = 0.5f;
 	FilmGrainHighlightsMax = 1.0f;
-	FilmGrainTexelSize = 1.0f;
+#if WITH_EDITORONLY_DATA
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	FilmGrainTexelSize_DEPRECATED = 1.0f;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+#endif
+	FilmGrainScale = FVector2f{1.0f, 1.0f};
 
 	// next value might get overwritten by r.DefaultFeature.AmbientOcclusion
 	AmbientOcclusionIntensity = .5f;
@@ -583,6 +596,7 @@ FPostProcessSettings::FPostProcessSettings()
 	LumenFinalGatherScreenTraces = 1;
 	LumenMaxTraceDistance = 20000.0f;
 	LumenDiffuseColorBoost = 1.0f;
+	LumenAmbientOcclusionIntensity = 1.0f;
 	LumenSkylightLeaking = 0.0f;
 	LumenSkylightLeakingTint = FLinearColor(1.0f, 1.0f, 1.0f, 1.0f);
 	LumenFullSkylightLeakingDistance = 1000.0f;
@@ -593,6 +607,7 @@ FPostProcessSettings::FPostProcessSettings()
 	DepthOfFieldFstop = 4.0f; 
 	DepthOfFieldMinFstop = 1.2f;
 	DepthOfFieldBladeCount = FPostProcessSettings::kDefaultDepthOfFieldBladeCount;
+	DepthOfFieldEnabled = true;
 	DepthOfFieldSensorWidth = 24.576f;			// APS-C
 	DepthOfFieldSqueezeFactor = 1.0f;
 	DepthOfFieldDepthBlurAmount = 1.0f;

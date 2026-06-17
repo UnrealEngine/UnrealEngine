@@ -17,17 +17,17 @@
 UWorld* UBaseMovementMode::GetWorld() const
 {
 #if WITH_EDITOR
-	// In the editor, GetWorld() is called on the CDO as part of checking ImplementsGetWorld(). Only the CDO can exist without being outer'd to a MoverComponent.
+	// In the editor, GetWorld() is called on the CDO as part of checking ImplementsGetWorld().
 	if (IsTemplate())
 	{
 		return nullptr;
 	}
 #endif
-	return GetOuterUMoverComponent()->GetWorld();
+	return GetOuter()->GetWorld();
 }
 
 
-void UBaseMovementMode::OnRegistered(const FName ModeName)
+void UBaseMovementMode::OnRegistered(const FName ModeName, const FMoverSimContext& SimContext)
 {
 	for (TObjectPtr<UBaseMovementModeTransition>& Transition : Transitions)
 	{
@@ -37,14 +37,14 @@ void UBaseMovementMode::OnRegistered(const FName ModeName)
 		}
 		else
 		{
-			UE_LOG(LogMover, Error, TEXT("Invalid or missing transition object on mode of type %s of component %s for actor %s"), *GetPathNameSafe(this), *GetNameSafe(GetOuter()), *GetNameSafe(GetOutermost()));
+			UE_LOGF(LogMover, Error, "Invalid or missing transition object on mode of type %ls of component %ls for actor %ls", *GetPathNameSafe(this), *GetNameSafe(GetOuter()), *GetNameSafe(GetOutermost()));
 		}
 	}
 	
 	K2_OnRegistered(ModeName);
 }
 
-void UBaseMovementMode::OnUnregistered()
+void UBaseMovementMode::OnUnregistered(const FMoverSimContext& SimContext)
 {
 	for (TObjectPtr<UBaseMovementModeTransition>& Transition : Transitions)
 	{
@@ -54,14 +54,14 @@ void UBaseMovementMode::OnUnregistered()
 		}
 		else
 		{
-			UE_LOG(LogMover, Error, TEXT("Invalid or missing transition object on mode of type %s of component %s for actor %s"), *GetPathNameSafe(this), *GetNameSafe(GetOuter()), *GetNameSafe(GetOutermost()));
+			UE_LOGF(LogMover, Error, "Invalid or missing transition object on mode of type %ls of component %ls for actor %ls", *GetPathNameSafe(this), *GetNameSafe(GetOuter()), *GetNameSafe(GetOutermost()));
 		}
 	}
 
 	K2_OnUnregistered();
 }
 
-void UBaseMovementMode::Activate()
+void UBaseMovementMode::Activate(const FMoverEventContext& Context, FName PrevModeName, const FMoverSimContext& SimContext, const FMoverTickStartData& StartState, FMoverSyncState* OutSyncState, FMoverAuxStateContext* OutAuxState)
 {
 	if (!bSupportsAsync)
 	{
@@ -69,7 +69,7 @@ void UBaseMovementMode::Activate()
 	}
 }
 
-void UBaseMovementMode::Deactivate()
+void UBaseMovementMode::Deactivate(const FMoverEventContext& Context, FName NextModeName, const FMoverSimContext& SimContext)
 {
 	if (!bSupportsAsync)
 	{
@@ -77,7 +77,7 @@ void UBaseMovementMode::Deactivate()
 	}
 }
 
-void UBaseMovementMode::Activate_External()
+void UBaseMovementMode::Activate_External(const FMoverEventContext& Context)
 {
 	if (bSupportsAsync)
 	{
@@ -85,7 +85,7 @@ void UBaseMovementMode::Activate_External()
 	}
 }
 
-void UBaseMovementMode::Deactivate_External()
+void UBaseMovementMode::Deactivate_External(const FMoverEventContext& Context)
 {
 	if (bSupportsAsync)
 	{
@@ -93,7 +93,7 @@ void UBaseMovementMode::Deactivate_External()
 	}
 }
 
-void UBaseMovementMode::GenerateMove_Implementation(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const
+void UBaseMovementMode::GenerateMove_Implementation(const FMoverSimContext& SimContext, const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const
 {
 }
 
@@ -103,7 +103,7 @@ void UBaseMovementMode::SimulationTick_Implementation(const FSimulationTickParam
 
 UMoverComponent* UBaseMovementMode::K2_GetMoverComponent() const
 {
-	return GetOuterUMoverComponent();
+	return Cast<UMoverComponent>(GetOuter());
 }
 
 #if WITH_EDITOR
@@ -138,6 +138,11 @@ bool UBaseMovementMode::HasGameplayTag(FGameplayTag TagToFind, bool bExactMatch)
 	}
 
 	return GameplayTags.HasTag(TagToFind);
+}
+
+void UBaseMovementMode::GetGameplayTags(FGameplayTagContainer& InOutTags) const
+{
+	InOutTags.AppendTags(GameplayTags);
 }
 
 const FName UNullMovementMode::NullModeName(TEXT("Null"));

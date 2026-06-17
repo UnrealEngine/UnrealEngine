@@ -49,7 +49,7 @@ protected:
 
 	void OutOfMemory( )
 	{
-		UE_LOG(LogHAL, Fatal, TEXT("%s"), TEXT("Ran out of virtual memory. To prevent this condition, you must free up more space on your primary hard disk.") );
+		UE_LOGF(LogHAL, Fatal, "%ls", TEXT("Ran out of virtual memory. To prevent this condition, you must free up more space on your primary hard disk.") );
 	}
 
 private:

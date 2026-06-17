@@ -46,8 +46,10 @@ class FUICommandList;
 class IDetailsView;
 class IKeyArea;
 class ISidebarDrawerContent;
+class ISequencerDecorationEditor;
 class ISequencerTrackEditor;
 class SWidget;
+struct FMovieSceneChannelHandle;
 class UActorFactory;
 class UCameraComponent;
 class UMovieSceneCinematicShotSection;
@@ -85,6 +87,7 @@ namespace UE
 {
 namespace Sequencer
 {
+class ISequencerWidget;
 
 enum class ETimeDomain : uint8;
 class FSequencerEditorViewModel;
@@ -226,7 +229,10 @@ public:
 	DECLARE_MULTICAST_DELEGATE(FOnEndScrubbingEvent);
 	DECLARE_DELEGATE_RetVal(TArray<float>, FOnGetPlaybackSpeeds);
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnMovieSceneDataChanged, EMovieSceneDataChangeType);
+	UE_DEPRECATED(5.8, "FOnChannelChanged is now deprecated. Use FMovieSceneOnChannelChangedWithTime")
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnChannelChanged, const FMovieSceneChannelMetaData* MetaData, UMovieSceneSection*)
+	
+	DECLARE_MULTICAST_DELEGATE_ThreeParams(FMovieSceneOnChannelChangedWithTime, const TArray<FFrameNumber>&, const FMovieSceneChannelMetaData* MetaData, UMovieSceneSection*)
 	DECLARE_MULTICAST_DELEGATE(FOnMovieSceneBindingsChanged);
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnMovieSceneBindingsPasted, const TArray<FMovieSceneBinding>&);
 	
@@ -257,6 +263,9 @@ public:
 
 	/** @return Widget used to display the sequencer */
 	virtual TSharedRef<SWidget> GetSequencerWidget() const = 0;
+	
+	/** @return Gets the interface with which you can interact with the widget used to display Sequencer. */
+	virtual UE::Sequencer::ISequencerWidget& GetSequencerWidgetInterface() const = 0;
 
 	/** @return The root movie scene being used */
 	virtual UMovieSceneSequence* GetRootMovieSceneSequence() const = 0;
@@ -264,8 +273,11 @@ public:
 	/** @return Returns the MovieScene that is currently focused for editing by the sequencer.  This can change at any time. */
 	virtual UMovieSceneSequence* GetFocusedMovieSceneSequence() const = 0;
 
-	/**@return Returns the time transform from the focused sequence back to the root*/
+	/**@return Returns the time transform from the focused sequence back to the root, this includes global time warp*/
 	virtual FMovieSceneSequenceTransform GetFocusedMovieSceneSequenceTransform() const = 0;
+
+	/**@return Returns the time transform from the focused sequence back to the root, without timewarp, to be used for example when baking and we need to pass time for evaluation*/
+	virtual FMovieSceneSequenceTransform GetFocusedMovieSceneSequenceTransformUnwarped() const = 0;
 
 	/**@return Returns the timewrap transform that local time to warped-local-time */
 	virtual FMovieSceneSequenceTransform GetLocalTimeWarpTransform() const = 0;
@@ -594,6 +606,9 @@ public:
 	DECLARE_EVENT_OneParam(ISequencer, FOnPostSave, ISequencer&)
 	virtual FOnPostSave& OnPostSave() = 0;
 
+	DECLARE_EVENT(ISequencer, FOnPreNavigateToSequence)
+	virtual FOnPreNavigateToSequence& OnPreNavigateToSequence() = 0;
+
 	DECLARE_EVENT_OneParam(ISequencer, FOnActivateSequence, FMovieSceneSequenceIDRef)
 	virtual FOnActivateSequence& OnActivateSequence() = 0;
 
@@ -737,6 +752,14 @@ public:
 	/** Gets a multicast delegate which is executed whenever the global time changes. */
 	virtual FOnGlobalTimeChanged& OnGlobalTimeChanged() = 0;
 
+	/** Find the decoration editor that handles a given decoration class on this sequencer. */
+	virtual ISequencerDecorationEditor* FindDecorationEditor(UClass* DecorationClass) const { return nullptr; }
+
+	/** For a channel handle that may be owned by a decoration on its section, return the decoration editor and the owning decoration. */
+	virtual TTuple<ISequencerDecorationEditor*, UObject*> FindDecorationOwner(
+		const FMovieSceneChannelHandle& ChannelHandle,
+		UMovieSceneSection* Section) const { return MakeTuple(nullptr, static_cast<UObject*>(nullptr)); }
+
 	/** Gets a multicast delegate which is executed whenever the user begins playing the sequence. */
 	virtual FOnPlayEvent& OnPlayEvent() = 0;
 
@@ -758,8 +781,13 @@ public:
 	/** Gets a multicast delegate which is executed whenever the movie scene data is changed. */
 	virtual FOnMovieSceneDataChanged& OnMovieSceneDataChanged() = 0;
 
-	/** Gets a multicast delegate which is executed whenever a channel is changed by Sequencer. */
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	UE_DEPRECATED(5.8, "FOnChannelChanged is now deprecated. Use FMovieSceneOnChannelChangedWithTime")
 	virtual FOnChannelChanged& OnChannelChanged() = 0;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	/** Gets a multicast delegate which is executed whenever a channel is changed by Sequencer. */
+	virtual FMovieSceneOnChannelChangedWithTime& OnChannelChangedWithTime() = 0;
 
 	/** Gets a multicast delegate which is executed whenever the movie scene bindings are changed. */
 	virtual FOnMovieSceneBindingsChanged& OnMovieSceneBindingsChanged() = 0;
@@ -995,6 +1023,12 @@ public:
 	virtual bool TrackSupportsConditions(const UMovieSceneTrack* Track) const = 0;
 
 	virtual TSharedPtr<UE::Sequencer::SOutlinerView> GetOutlinerViewWidget() const = 0;
+
+	/** @return True if the Sequencer is in the simplified view */
+	virtual bool IsSimpleView() const = 0;
+
+	/** Enables or disables the Sequencer simplified view */
+	virtual void EnableSimpleView(const bool bInEnable) = 0;
 
 protected:
 	FOnInitializeDetailsPanel InitializeDetailsPanelEvent;

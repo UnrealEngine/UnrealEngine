@@ -11,7 +11,7 @@
 
 void STG_TextureDetails::Construct(const FArguments& InArgs)
 {
-	CheckedBrush = new FSlateRoundedBoxBrush(FLinearColor(0.039, 0.039, 0.039, 1), CoreStyleConstants::InputFocusRadius);
+	CheckedBrush = new FSlateRoundedBoxBrush(FLinearColor(0.039f, 0.039f, 0.039f, 1), CoreStyleConstants::InputFocusRadius);
 
 	ChildSlot
 		[

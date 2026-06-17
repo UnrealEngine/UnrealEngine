@@ -78,12 +78,6 @@ public:
 	{
 		SetPath(InAssetPath, InSubPathString.MoveTemp());
 	}
-	UE_DEPRECATED(5.6, "FSoftObjectPath which takes a package name and asset name has been deprecated - please pass FTopLevelAssetPath instead.")
-	[[nodiscard]] explicit FSoftObjectPath(FName InPackageName, FName InAssetName, const FString& InSubPathString)
-	{
-		SetPath(FTopLevelAssetPath(InPackageName, InAssetName), FUtf8String(InSubPathString));
-	}
-
 	/** Explicitly extend a top-level object path with an empty subobject path. */
 	[[nodiscard]] explicit FSoftObjectPath(FTopLevelAssetPath InAssetPath)
 	{
@@ -145,8 +139,6 @@ public:
 	}
 
 	/** Static methods for more meaningful construction sites. */
-	UE_DEPRECATED(5.6, "FSoftObjectPath::ConstructFromPackageAssetSubpath has been deprecated - please use ConstructFromAssetPathAndSubpath instead.")
-	[[nodiscard]] COREUOBJECT_API static FSoftObjectPath ConstructFromPackageAssetSubpath(FName InPackageName, FName InAssetName, const FString& InSubPathString);
 	UE_DEPRECATED(5.6, "FSoftObjectPath::ConstructFromPackageAsset has been deprecated - please use ConstructFromAssetPath instead.")
 	[[nodiscard]] COREUOBJECT_API static FSoftObjectPath ConstructFromPackageAsset(FName InPackageName, FName InAssetName);
 	UE_SOFTOBJECTPATH_FSTRING_DEPRECATED(5.6, "FSoftObjectPath::ConstructFromAssetPathAndSubpath with a wide string subpath has been deprecated - please use a UTF8 subpath instead.")
@@ -310,9 +302,10 @@ public:
 	/**
 	 * Attempts to load the asset, this will call LoadObject which can be very slow
 	 * @param InLoadContext Optional load context when called from nested load callstack
+	 * @params LoadFlags Flags to forward to LoadObject e.g. LOAD_Quiet
 	 * @return Loaded UObject, or nullptr if the reference is null or the asset fails to load
 	 */
-	COREUOBJECT_API UObject* TryLoad(FUObjectSerializeContext* InLoadContext = nullptr) const;
+	COREUOBJECT_API UObject* TryLoad(FUObjectSerializeContext* InLoadContext = nullptr, ELoadFlags LoadFlags = LOAD_None) const;
 
 	/**
 	 * Attempts to asynchronously load the object referenced by this path.

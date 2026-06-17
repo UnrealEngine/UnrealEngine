@@ -10,7 +10,7 @@
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FIspcTestAnimEncodingPerTrackCompressionGetPoseRotations, "Ispc.Animation.PerTrackCompression.GetPoseRotations", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FIspcTestAnimEncodingPerTrackCompressionGetPoseRotations::RunTest(const FString& Parameters)
 {
-	const FString CommandName(TEXT("a.PerTrackCompression.ISPC"));
+	const FString CommandName("a.PerTrackCompression.ISPC");
 	auto FormatCommand = [CommandName](bool State) -> FString {
 		return FString::Format(TEXT("{0} {1}"), { CommandName, State });
 	};
@@ -62,7 +62,7 @@ bool FIspcTestAnimEncodingPerTrackCompressionGetPoseRotations::RunTest(const FSt
 	CompressedData.ScaleCompressionFormat = ACF_Identity;
 	CompressedData.BuildFinalBuffer(BulkData);
 
-	FName AnimName(TEXT(""));
+	FName AnimName;
 	FFrameRate FrameRate;
 	TArray<FTrackToSkeletonMap> SkeletonMap;
 
@@ -112,7 +112,7 @@ bool FIspcTestAnimEncodingPerTrackCompressionGetPoseRotations::RunTest(const FSt
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FIspcTestAnimEncodingPerTrackCompressionGetPoseTranslations, "Ispc.Animation.PerTrackCompression.GetPoseTranslations", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FIspcTestAnimEncodingPerTrackCompressionGetPoseTranslations::RunTest(const FString& Parameters)
 {
-	const FString CommandName(TEXT("a.PerTrackCompression.ISPC"));
+	const FString CommandName("a.PerTrackCompression.ISPC");
 	auto FormatCommand = [CommandName](bool State) -> FString {
 		return FString::Format(TEXT("{0} {1}"), { CommandName, State });
 	};
@@ -164,7 +164,7 @@ bool FIspcTestAnimEncodingPerTrackCompressionGetPoseTranslations::RunTest(const 
 	CompressedData.ScaleCompressionFormat = ACF_Identity;
 	CompressedData.BuildFinalBuffer(BulkData);
 
-	FName AnimName(TEXT(""));
+	FName AnimName;
 	FFrameRate FrameRate;
 	TArray<FTrackToSkeletonMap> SkeletonMap;
 
@@ -214,7 +214,7 @@ bool FIspcTestAnimEncodingPerTrackCompressionGetPoseTranslations::RunTest(const 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FIspcTestAnimEncodingPerTrackCompressionGetPoseScales, "Ispc.Animation.PerTrackCompression.GetPoseScales", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FIspcTestAnimEncodingPerTrackCompressionGetPoseScales::RunTest(const FString& Parameters)
 {
-	const FString CommandName(TEXT("a.PerTrackCompression.ISPC"));
+	const FString CommandName("a.PerTrackCompression.ISPC");
 	auto FormatCommand = [CommandName](bool State) -> FString {
 		return FString::Format(TEXT("{0} {1}"), { CommandName, State });
 	};
@@ -266,7 +266,7 @@ bool FIspcTestAnimEncodingPerTrackCompressionGetPoseScales::RunTest(const FStrin
 	CompressedData.ScaleCompressionFormat = ACF_Identity;
 	CompressedData.BuildFinalBuffer(BulkData);
 
-	FName AnimName(TEXT(""));
+	FName AnimName;
 	FFrameRate FrameRate;
 	TArray<FTrackToSkeletonMap> SkeletonMap;
 

@@ -33,6 +33,10 @@ public:
 	UE_API virtual EMovieGraphBranchRestriction GetBranchRestriction() const override;
 	// ~UMovieGraphNode interface
 
+	// UMovieGraphSettingNode interface
+	UE_API virtual void UpdateTelemetry(FMoviePipelineShotRenderTelemetry* InTelemetry) const override;
+	// ~UMovieGraphSettingNode interface
+
 	/** Begins the encode process (as long as there are no validation errors). */
 	UE_API void StartEncodingProcess(TArray<FMovieGraphRenderOutputData>& InGeneratedData, const bool bInIsShotEncode);
 	
@@ -82,7 +86,7 @@ public:
 	* Can be different from the main one in the Output setting so you can render out frames to individual
 	* shot folders but encode to one file.
 	*/
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "General", meta=(EditCondition="bOverride_FileNameFormat"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "General", meta=(EditCondition="bOverride_FileNameFormat", MrgTokenAutocomplete))
 	FString FileNameFormat;
 
 	/** Whether the source files should be deleted on disk after encoding. */

@@ -18,11 +18,10 @@
 
 namespace Chaos::Softs
 {
-	template <typename T, typename ParticleType>
-	class FXPBDGridBasedCorotatedConstraints : public FXPBDCorotatedConstraints <T, ParticleType>
+	class FXPBDGridBasedCorotatedTetrahedralConstraints : public FXPBDCorotatedTetrahedralConstraints
 	{
 
-		typedef FXPBDCorotatedConstraints<T, ParticleType> Base;
+		typedef FXPBDCorotatedTetrahedralConstraints Base;
 		using Base::MeshConstraints;
 		using Base::LambdaArray;
 		using Base::Measure;
@@ -33,40 +32,42 @@ namespace Chaos::Softs
 
 	public:
 		//this one only accepts tetmesh input and mesh
-		FXPBDGridBasedCorotatedConstraints(
-			const ParticleType& InParticles,
+		FXPBDGridBasedCorotatedTetrahedralConstraints(
+			const FSolverParticles& InParticles,
 			const TArray<TVector<int32, 4>>& InMesh,
-			const T GridDx = (T).1,
+			const FSolverReal GridDx = (FSolverReal).1,
 			const bool bRecordMetricIn = true,
-			const T MaxDtIn = (T).1,
-			const T MinDtIn = (T).01,
-			const T CFLCoeffIn = (T).4,
-			const T& EMesh = (T)1000.0,
-			const T& NuMesh = (T).3
+			const FSolverReal MaxDtIn = (FSolverReal).1,
+			const FSolverReal MinDtIn = (FSolverReal).01,
+			const FSolverReal CFLCoeffIn = (FSolverReal).4,
+			const FSolverReal& EMesh = (FSolverReal)1000.0,
+			const FSolverReal& NuMesh = (FSolverReal).3
 		)
 			: Base(InParticles, InMesh, GridDx, EMesh, NuMesh), MaxDt(MaxDtIn), MinDt(MinDtIn), CFLCoeff(CFLCoeffIn), MPMGrid(GridDx), MPMTransfer(MPMGrid, InParticles.Size()), PreviousColoringPtr(nullptr)
 		{
-			//TMPMGrid<T> MPMGrid(GridN);
+			//TMPMGrid<FSolverReal> MPMGrid(GridN);
 			MPMGrid.UpdateGridFromPositions(InParticles);
-			//TMPMTransfer<T> MPMTrasnfer(MPMGrid);
-			LambdaArray.Init((T)0., 2 * MeshConstraints.Num());
-			DmInverse.Init((T)0., 9 * MeshConstraints.Num());
-			Measure.Init((T)0., MeshConstraints.Num());
-			Lambda = EMesh * NuMesh / (((T)1. + NuMesh) * ((T)1. - (T)2. * NuMesh));
-			Mu = EMesh / ((T)2. * ((T)1. + NuMesh));
+			//TMPMTransfer<FSolverReal> MPMTrasnfer(MPMGrid);
+			LambdaArray.Init((FSolverReal)0., 2 * MeshConstraints.Num());
+			DmInverse.Init((FSolverReal)0., 9 * MeshConstraints.Num());
+			Measure.Init((FSolverReal)0., MeshConstraints.Num());
+			Lambda = EMesh * NuMesh / (((FSolverReal)1. + NuMesh) * ((FSolverReal)1. - (FSolverReal)2. * NuMesh));
+			Mu = EMesh / ((FSolverReal)2. * ((FSolverReal)1. + NuMesh));
+			LambdaElementArray.Init(Lambda, MeshConstraints.Num());
+			MuElementArray.Init(Mu, MeshConstraints.Num());
 			for (int e = 0; e < InMesh.Num(); e++)
 			{
-				PMatrix<T, 3, 3> Dm = Base::DsInit(e, InParticles);
-				PMatrix<T, 3, 3> DmInv = Dm.Inverse();
+				PMatrix<FSolverReal, 3, 3> Dm = Base::DsInit(e, InParticles);
+				PMatrix<FSolverReal, 3, 3> DmInv = Dm.Inverse();
 				for (int r = 0; r < 3; r++) {
 					for (int c = 0; c < 3; c++) {
 						DmInverse[(3 * 3) * e + 3 * r + c] = DmInv.GetAt(r, c);
 					}
 				}
 
-				Measure[e] = Dm.Determinant() / (T)6.;
+				Measure[e] = Dm.Determinant() / (FSolverReal)6.;
 
-				if (Measure[e] < (T)0.)
+				if (Measure[e] < (FSolverReal)0.)
 				{
 					Measure[e] = -Measure[e];
 				}
@@ -74,7 +75,7 @@ namespace Chaos::Softs
 			}
 
 			ElementsPerColor = FGraphColoring::ComputeGraphColoringAllDynamic(MeshConstraints, InParticles);
-			Init(InParticles, (T)0.);
+			Init(InParticles, (FSolverReal)0.);
 			WriteGridNodes();
 		}
 
@@ -84,13 +85,13 @@ namespace Chaos::Softs
 			//file.Append(TEXT("\HoudiniOuput\Test.geo"));
 			file.Append(TEXT("/HoudiniOutput/GridData.geo"));
 
-			TArray<TVector<T, 3>> ActivatedGridNodes;
+			TArray<TVector<FSolverReal, 3>> ActivatedGridNodes;
 
 			for (int32 i = 0; i < MPMGrid.Size(); i++)
 			{
-				if (GridData[i * (MPMTransfer.NTransfer+1)] > T(0.))
+				if (GridData[i * (MPMTransfer.NTransfer+1)] > FSolverReal(0.))
 				{
-					TVector<T, 3> GridNode = MPMGrid.Node(i);
+					TVector<FSolverReal, 3> GridNode = MPMGrid.Node(i);
 					ActivatedGridNodes.Emplace(GridNode);
 				}
 			}
@@ -99,29 +100,29 @@ namespace Chaos::Softs
 
 			// We will use this FileManager to deal with the file.
 			IPlatformFile& FileManager = FPlatformFileManager::Get().GetPlatformFile();
-			FFileHelper::SaveStringToFile(FString(TEXT("PGEOMETRY V5\r\n")), *file);
-			FString HeaderInfo = FString(TEXT("NPoints ")) + FString::FromInt(Np) + FString(TEXT(" NPrims ")) + FString::FromInt(0) + FString(TEXT("\r\n"));
-			FString MoreHeader = FString(TEXT("NPointGroups 0 NPrimGroups 0\r\nNPointAttrib 0 NVertexAttrib 0 NPrimAttrib 0 NAttrib 0\r\n"));
+			FFileHelper::SaveStringToFile(FString("PGEOMETRY V5\r\n"), *file);
+			FString HeaderInfo = FString("NPoints ") + FString::FromInt(Np) + FString(" NPrims ") + FString::FromInt(0) + FString("\r\n");
+			FString MoreHeader = FString("NPointGroups 0 NPrimGroups 0\r\nNPointAttrib 0 NVertexAttrib 0 NPrimAttrib 0 NAttrib 0\r\n");
 
 			FFileHelper::SaveStringToFile(HeaderInfo, *file, FFileHelper::EEncodingOptions::AutoDetect, &IFileManager::Get(), EFileWrite::FILEWRITE_Append);
 			FFileHelper::SaveStringToFile(MoreHeader, *file, FFileHelper::EEncodingOptions::AutoDetect, &IFileManager::Get(), EFileWrite::FILEWRITE_Append);
 
 			for (int32 i = 0; i < Np; i++) {
 
-				FString ParticleInfo = FString::SanitizeFloat(ActivatedGridNodes[i][0]) + FString(TEXT(" ")) + FString::SanitizeFloat(ActivatedGridNodes[i][1]) + FString(TEXT(" ")) + FString::SanitizeFloat(ActivatedGridNodes[i][2]) + FString(TEXT(" ")) + FString::FromInt(1) + FString(TEXT("\r\n"));
+				FString ParticleInfo = FString::SanitizeFloat(ActivatedGridNodes[i][0]) + FString(" ") + FString::SanitizeFloat(ActivatedGridNodes[i][1]) + FString(" ") + FString::SanitizeFloat(ActivatedGridNodes[i][2]) + FString(" ") + FString::FromInt(1) + FString("\r\n");
 				FFileHelper::SaveStringToFile(ParticleInfo, *file, FFileHelper::EEncodingOptions::AutoDetect, &IFileManager::Get(), EFileWrite::FILEWRITE_Append);
 
 			}
 
 
-			FFileHelper::SaveStringToFile(FString(TEXT("beginExtra\n")), *file, FFileHelper::EEncodingOptions::AutoDetect, &IFileManager::Get(), EFileWrite::FILEWRITE_Append);
-			FFileHelper::SaveStringToFile(FString(TEXT("endExtra\n")), *file, FFileHelper::EEncodingOptions::AutoDetect, &IFileManager::Get(), EFileWrite::FILEWRITE_Append);
+			FFileHelper::SaveStringToFile(FString("beginExtra\n"), *file, FFileHelper::EEncodingOptions::AutoDetect, &IFileManager::Get(), EFileWrite::FILEWRITE_Append);
+			FFileHelper::SaveStringToFile(FString("endExtra\n"), *file, FFileHelper::EEncodingOptions::AutoDetect, &IFileManager::Get(), EFileWrite::FILEWRITE_Append);
 
 		}
 
-		void Init(const ParticleType& InParticles, const T Dt) 
+		void Init(const FSolverParticles& InParticles, const FSolverReal Dt) 
 		{
-			for (T& Lambdas : LambdaArray) { Lambdas = (T)0.; }
+			for (FSolverReal& Lambdas : LambdaArray) { Lambdas = (FSolverReal)0.; }
 			{
 				TRACE_CPUPROFILER_EVENT_SCOPE(STAT_ChaosXPBDGridBasedCorotatedUpdateGrid);
 				MPMTransfer.Grid.UpdateGridFromPositions(InParticles);
@@ -144,7 +145,7 @@ namespace Chaos::Softs
 			}
 		}
 
-		void TimeStepPostprocessing(ParticleType& InParticles, const T Dt)
+		void TimeStepPostprocessing(FSolverParticles& InParticles, const FSolverReal Dt)
 		{
 			{
 				TRACE_CPUPROFILER_EVENT_SCOPE(STAT_ChaosXPBDGridBasedCorotatedGrid::FinalG2P);
@@ -163,12 +164,12 @@ namespace Chaos::Softs
 		
 		}
 
-		T ComputeCFLDt(const ParticleType& InParticles)
+		FSolverReal ComputeCFLDt(const FSolverParticles& InParticles)
 		{
-			T VMax = (T)-1.;
-			for (int32 p = 0; p < InParticles.Size(); p++)
+			FSolverReal VMax = (FSolverReal)-1.;
+			for (int32 p = 0; p < int32(InParticles.Size()); p++)
 			{
-				T VMag = InParticles.V(p).Size();
+				FSolverReal VMag = InParticles.V(p).Size();
 				if (VMag > VMax)
 				{
 					VMax = VMag;
@@ -184,7 +185,7 @@ namespace Chaos::Softs
 				return MaxDt;
 			}
 
-			T CFLDt = MPMGrid.MDx[0] * CFLCoeff / VMax;
+			FSolverReal CFLDt = MPMGrid.Dx()[0] * CFLCoeff / VMax;
 
 			if (CFLDt > MaxDt)
 			{
@@ -203,33 +204,33 @@ namespace Chaos::Softs
 		const TArray<TArray<int32>> GetElementsPerColor () const { return ElementsPerColor; }
 		const TArray<TArray<int32>> GetPreviousColoring () const { return *PreviousColoringPtr; }
 		const TArray<TArray<TArray<int32>>> GetElementsPerSubColors() const { return ElementsPerSubColors; }
-		const TMPMTransfer<T> GetMPMTransfer() const { return MPMTransfer; }
+		const TMPMTransfer<FSolverReal> GetMPMTransfer() const { return MPMTransfer; }
 
-		void ApplyPolar(ParticleType& Particles, const T Dt, const int32 ElementIndex)  
+		void ApplyPolar(FSolverParticles& Particles, const FSolverReal Dt, const int32 ElementIndex)  
 		{
 			//step 1: sparse g2p:
-			TVec4<TVector<T, 3>> XPosFromGrid = MPMTransfer.SparseG2P(GridPositions, ElementIndex);
+			TVec4<TVector<FSolverReal, 3>> XPosFromGrid = MPMTransfer.SparseG2P(GridPositions, ElementIndex);
 
 			//step 2: gradient and constraint computation:
-			T C1 = (T)0.;
-			TVec4<TVector<T, 3>> PolarGradient = GetPolarGradient(XPosFromGrid, ElementIndex, C1);
+			FSolverReal C1 = (FSolverReal)0.;
+			TVec4<TVector<FSolverReal, 3>> PolarGradient = GetPolarGradient(XPosFromGrid, ElementIndex, C1);
 			
-			if (C1 == (T)0.)
+			if (C1 == (FSolverReal)0.)
 			{
 				return;
 			}
 
 			//step 3 : sparse p2g:
-			TArray<TVector<T, 3>> GridGradient = MPMTransfer.SparseP2G(PolarGradient, ElementIndex);
+			TArray<TVector<FSolverReal, 3>> GridGradient = MPMTransfer.SparseP2G(PolarGradient, ElementIndex);
 
 			//step 4: computation for delta:
-			T AlphaTilde = (T)1. / (Dt * Dt * Mu * Measure[ElementIndex]);
+			FSolverReal AlphaTilde = (FSolverReal)1. / (Dt * Dt * Mu * Measure[ElementIndex]);
 
-			T DeltaLambda = -C1 - AlphaTilde * LambdaArray[2 * ElementIndex + 0];
-			T Denom = AlphaTilde;
+			FSolverReal DeltaLambda = -C1 - AlphaTilde * LambdaArray[2 * ElementIndex + 0];
+			FSolverReal Denom = AlphaTilde;
 
 			for (int32 k = 0; k < MPMTransfer.ElementGridNodeIncidentElements[ElementIndex].Num(); k++) {
-				T Mass = GridData[(MPMTransfer.NTransfer + 1) * MPMTransfer.ElementGridNodes[ElementIndex][MPMTransfer.ElementGridNodeIncidentElements[ElementIndex][k][0]]];
+				FSolverReal Mass = GridData[(MPMTransfer.NTransfer + 1) * MPMTransfer.ElementGridNodes[ElementIndex][MPMTransfer.ElementGridNodeIncidentElements[ElementIndex][k][0]]];
 				if (Mass != 0) {
 					for (int32 alpha = 0; alpha < 3; alpha++) {
 						Denom += GridGradient[k][alpha] * GridGradient[k][alpha] / Mass;
@@ -242,7 +243,7 @@ namespace Chaos::Softs
 
 			for (int32 k = 0; k < MPMTransfer.ElementGridNodeIncidentElements[ElementIndex].Num(); k++) {
 				int32 CurrentNode = MPMTransfer.ElementGridNodes[ElementIndex][MPMTransfer.ElementGridNodeIncidentElements[ElementIndex][k][0]];
-				T Mass = GridData[(MPMTransfer.NTransfer + 1) * CurrentNode];
+				FSolverReal Mass = GridData[(MPMTransfer.NTransfer + 1) * CurrentNode];
 				if (Mass != 0) {
 					for (int32 alpha = 0; alpha < 3; alpha++) {
 						GridPositions[CurrentNode][alpha] += DeltaLambda * GridGradient[k][alpha] / Mass;
@@ -251,33 +252,33 @@ namespace Chaos::Softs
 			}
 		}
 
-		void ApplyDet(ParticleType& Particles, const T Dt, const int32 ElementIndex) 
+		void ApplyDet(FSolverParticles& Particles, const FSolverReal Dt, const int32 ElementIndex) 
 		{
-			//TArray<TVector<T, 3>> XPosFromGrid;
+			//TArray<TVector<FSolverReal, 3>> XPosFromGrid;
 			//XPosFromGrid.SetNum(4);
 			//step 1: sparse g2p:
-			TVec4<TVector<T, 3>> XPosFromGrid = MPMTransfer.SparseG2P(GridPositions, ElementIndex);
+			TVec4<TVector<FSolverReal, 3>> XPosFromGrid = MPMTransfer.SparseG2P(GridPositions, ElementIndex);
 
 			//step 2: gradient and constraint computation:
-			T C2 = (T)0.;
-			TVec4<TVector<T, 3>> DetGradient = GetDetGradient(XPosFromGrid, ElementIndex, C2);
+			FSolverReal C2 = (FSolverReal)0.;
+			TVec4<TVector<FSolverReal, 3>> DetGradient = GetDetGradient(XPosFromGrid, ElementIndex, C2);
 
-			if (C2 == (T)0.)
+			if (C2 == (FSolverReal)0.)
 			{
 				return;
 			}
 
 			//step 3 : sparse p2g:
-			TArray<TVector<T, 3>> GridGradient = MPMTransfer.SparseP2G(DetGradient, ElementIndex);
+			TArray<TVector<FSolverReal, 3>> GridGradient = MPMTransfer.SparseP2G(DetGradient, ElementIndex);
 
 			//step 4: computation for delta:
-			T AlphaTilde = (T)2. / (Dt * Dt * Lambda * Measure[ElementIndex]);
+			FSolverReal AlphaTilde = (FSolverReal)2. / (Dt * Dt * Lambda * Measure[ElementIndex]);
 
-			T DeltaLambda = -C2 - AlphaTilde * LambdaArray[2 * ElementIndex + 1];
-			T Denom = AlphaTilde;
+			FSolverReal DeltaLambda = -C2 - AlphaTilde * LambdaArray[2 * ElementIndex + 1];
+			FSolverReal Denom = AlphaTilde;
 
 			for (int32 k = 0; k < MPMTransfer.ElementGridNodeIncidentElements[ElementIndex].Num(); k++) {
-				T Mass = GridData[(MPMTransfer.NTransfer + 1) * MPMTransfer.ElementGridNodes[ElementIndex][MPMTransfer.ElementGridNodeIncidentElements[ElementIndex][k][0]]];
+				FSolverReal Mass = GridData[(MPMTransfer.NTransfer + 1) * MPMTransfer.ElementGridNodes[ElementIndex][MPMTransfer.ElementGridNodeIncidentElements[ElementIndex][k][0]]];
 				if (Mass != 0) {
 					for (int32 alpha = 0; alpha < 3; alpha++) {
 						Denom += GridGradient[k][alpha] * GridGradient[k][alpha] / Mass;
@@ -290,7 +291,7 @@ namespace Chaos::Softs
 
 			for (int32 k = 0; k < MPMTransfer.ElementGridNodeIncidentElements[ElementIndex].Num(); k++) {
 				int32 CurrentNode = MPMTransfer.ElementGridNodes[ElementIndex][MPMTransfer.ElementGridNodeIncidentElements[ElementIndex][k][0]];
-				T Mass = GridData[(MPMTransfer.NTransfer + 1) * CurrentNode];
+				FSolverReal Mass = GridData[(MPMTransfer.NTransfer + 1) * CurrentNode];
 				if (Mass != 0) {
 					for (int32 alpha = 0; alpha < 3; alpha++) {
 						GridPositions[CurrentNode][alpha] += DeltaLambda * GridGradient[k][alpha] / Mass;
@@ -299,7 +300,7 @@ namespace Chaos::Softs
 			}
 		}
 
-		void ApplyInParallel(ParticleType& Particles, const T Dt) 
+		void ApplyInParallel(FSolverParticles& Particles, const FSolverReal Dt) 
 		{
 			for (int32 color = 0; color < ElementsPerSubColors.Num(); color++)
 			{
@@ -319,8 +320,8 @@ namespace Chaos::Softs
 
 	private:
 
-		PMatrix<T, 3, 3> Ds(const TVec4<TVector<T, 3>>& LocalPositions) const {
-			PMatrix<T, 3, 3> Result((T)0.);
+		PMatrix<FSolverReal, 3, 3> Ds(const TVec4<TVector<FSolverReal, 3>>& LocalPositions) const {
+			PMatrix<FSolverReal, 3, 3> Result((FSolverReal)0.);
 			for (int i = 0; i < 3; i++) {
 				for (int c = 0; c < 3; c++) {
 					Result.SetAt(c, i, LocalPositions[i+1][c] - LocalPositions[0][c]);
@@ -330,19 +331,19 @@ namespace Chaos::Softs
 		}
 
 
-		PMatrix<T, 3, 3> F(const TVec4<TVector<T, 3>>& LocalPositions, const int32 ElementIndex) const 
+		PMatrix<FSolverReal, 3, 3> F(const TVec4<TVector<FSolverReal, 3>>& LocalPositions, const int32 ElementIndex) const 
 		{
 			return Base::ElementDmInv(ElementIndex) * Ds(LocalPositions);
 		}
 
-		TVec4<TVector<T, 3>> GetPolarGradient(const TVec4<TVector<T, 3>>& LocalPositions, const int32 ElementIndex, T& Constraint, const T Tol = T(1e-4)) const
+		TVec4<TVector<FSolverReal, 3>> GetPolarGradient(const TVec4<TVector<FSolverReal, 3>>& LocalPositions, const int32 ElementIndex, FSolverReal& Constraint, const FSolverReal Tol = FSolverReal(1e-4)) const
 		{
-			PMatrix<T, 3, 3> Fe = F(LocalPositions, ElementIndex);
-			PMatrix<T, 3, 3> Re((T)0.), Se((T)0.);
+			PMatrix<FSolverReal, 3, 3> Fe = F(LocalPositions, ElementIndex);
+			PMatrix<FSolverReal, 3, 3> Re((FSolverReal)0.), Se((FSolverReal)0.);
 
 			Chaos::PolarDecomposition(Fe, Re, Se);
 
-			T C1 = (T)0.;
+			FSolverReal C1 = (FSolverReal)0.;
 			for (int i = 0; i < 3; i++)
 			{
 				for (int j = 0; j < 3; j++)
@@ -355,15 +356,15 @@ namespace Chaos::Softs
 			
 			if (C1 < Tol)
 			{
-				Constraint = (T)0.;
-				return TVec4<TVector<T, 3>>(TVector<T, 3>((T)0.));
+				Constraint = (FSolverReal)0.;
+				return TVec4<TVector<FSolverReal, 3>>(TVector<FSolverReal, 3>((FSolverReal)0.));
 			}
 			Constraint = C1;
 
-			PMatrix<T, 3, 3> DmInvT = Base::ElementDmInv(ElementIndex).GetTransposed();
-			TVector<T, 81> dRdF((T)0.);
+			PMatrix<FSolverReal, 3, 3> DmInvT = Base::ElementDmInv(ElementIndex).GetTransposed();
+			TVector<FSolverReal, 81> dRdF((FSolverReal)0.);
 			Chaos::dRdFCorotated(Fe, dRdF);
-			TVec4<TVector<T, 3>> dC1(TVector<T, 3>((T)0.));
+			TVec4<TVector<FSolverReal, 3>> dC1(TVector<FSolverReal, 3>((FSolverReal)0.));
 			//dC1 = dC1dF * dFdX
 			for (int alpha = 0; alpha < 3; alpha++) {
 				for (int l = 0; l < 3; l++) {
@@ -414,22 +415,22 @@ namespace Chaos::Softs
 			return dC1;
 		}
 
-		TVec4<TVector<T, 3>> GetDetGradient(const TVec4<TVector<T, 3>>& LocalPositions, const int32 ElementIndex, T& Constraint, const T Tol = T(1e-4)) const
+		TVec4<TVector<FSolverReal, 3>> GetDetGradient(const TVec4<TVector<FSolverReal, 3>>& LocalPositions, const int32 ElementIndex, FSolverReal& Constraint, const FSolverReal Tol = FSolverReal(1e-4)) const
 		{
-			const PMatrix<T, 3, 3> Fe = F(LocalPositions, ElementIndex);
-			PMatrix<T, 3, 3> DmInvT = Base::ElementDmInv(ElementIndex).GetTransposed();
+			const PMatrix<FSolverReal, 3, 3> Fe = F(LocalPositions, ElementIndex);
+			PMatrix<FSolverReal, 3, 3> DmInvT = Base::ElementDmInv(ElementIndex).GetTransposed();
 
-			T J = Fe.Determinant();
+			FSolverReal J = Fe.Determinant();
 			if (J - 1 < Tol)
 			{
-				Constraint = (T)0.;
-				return TVec4<TVector<T, 3>>(TVector<T, 3>((T)0.));
+				Constraint = (FSolverReal)0.;
+				return TVec4<TVector<FSolverReal, 3>>(TVector<FSolverReal, 3>((FSolverReal)0.));
 			}
 			Constraint = J - 1;
 
-			TVec4<TVector<T, 3>> dC2(TVector<T, 3>((T)0.));
+			TVec4<TVector<FSolverReal, 3>> dC2(TVector<FSolverReal, 3>((FSolverReal)0.));
 
-			PMatrix<T, 3, 3> JFinvT((T)0.);
+			PMatrix<FSolverReal, 3, 3> JFinvT((FSolverReal)0.);
 			JFinvT.SetAt(0, 0, Fe.GetAt(1, 1) * Fe.GetAt(2, 2) - Fe.GetAt(2, 1) * Fe.GetAt(1, 2));
 			JFinvT.SetAt(0, 1, Fe.GetAt(2, 0) * Fe.GetAt(1, 2) - Fe.GetAt(1, 0) * Fe.GetAt(2, 2));
 			JFinvT.SetAt(0, 2, Fe.GetAt(1, 0) * Fe.GetAt(2, 1) - Fe.GetAt(2, 0) * Fe.GetAt(1, 1));
@@ -440,7 +441,7 @@ namespace Chaos::Softs
 			JFinvT.SetAt(2, 1, Fe.GetAt(1, 0) * Fe.GetAt(0, 2) - Fe.GetAt(0, 0) * Fe.GetAt(1, 2));
 			JFinvT.SetAt(2, 2, Fe.GetAt(0, 0) * Fe.GetAt(1, 1) - Fe.GetAt(1, 0) * Fe.GetAt(0, 1));
 
-			PMatrix<T, 3, 3> JinvTDmInvT = DmInvT * JFinvT;
+			PMatrix<FSolverReal, 3, 3> JinvTDmInvT = DmInvT * JFinvT;
 
 			for (int32 ie = 0; ie < 3; ie++) {
 				for (int32 alpha = 0; alpha < 3; alpha++) {
@@ -456,20 +457,20 @@ namespace Chaos::Softs
 		}
 
 		//interpolate particle positions from grid positions
-		void FinalG2P(ParticleType& Particles)
+		void FinalG2P(FSolverParticles& Particles)
 		{
 			PhysicsParallelFor(Particles.Size(), [&](const int32 p)
 				{
-					Particles.P(p) = TVec3<T>((T)0.);
+					Particles.P(p) = TVec3<FSolverReal>((FSolverReal)0.);
 					for (int32 ii = 0; ii < int32(MPMGrid.NPerDir); ii++)
 					{
-						T Nii = MPMGrid.Nijk(MPMTransfer.Weights[p][0], ii);
+						FSolverReal Nii = MPMGrid.Nijk(MPMTransfer.Weights[p][0], ii);
 						for (int32 jj = 0; jj < int32(MPMGrid.NPerDir); jj++)
 						{
-							T Njj = MPMGrid.Nijk(MPMTransfer.Weights[p][1], jj);
+							FSolverReal Njj = MPMGrid.Nijk(MPMTransfer.Weights[p][1], jj);
 							for (int32 kk = 0; kk < int32(MPMGrid.NPerDir); kk++)
 							{
-								T Nkk = MPMGrid.Nijk(MPMTransfer.Weights[p][2], kk);
+								FSolverReal Nkk = MPMGrid.Nijk(MPMTransfer.Weights[p][2], kk);
 								TVector<int32, 3> LocIndex = { ii, jj, kk };
 								TVector<int32, 3> GlobIndex = MPMGrid.Loc2GlobIndex(MPMTransfer.Indices[p], LocIndex);
 								int32 GlobIndexFlat = MPMGrid.FlatIndex(GlobIndex);
@@ -482,20 +483,22 @@ namespace Chaos::Softs
 		}
 
 	protected:
-		T MaxDt;
-		T MinDt;
-		T CFLCoeff;
-		TMPMGrid<T> MPMGrid;
-		TMPMTransfer<T> MPMTransfer;
+		FSolverReal MaxDt;
+		FSolverReal MinDt;
+		FSolverReal CFLCoeff;
+		TMPMGrid<FSolverReal> MPMGrid;
+		TMPMTransfer<FSolverReal> MPMTransfer;
 		TArray<TArray<int32>> ElementsPerColor;
 		UE_DEPRECATED(5.6, "Use PreviousColoringPtr instead")
 		TArray<TArray<int32>>* PreviousColoring = nullptr;
 		TUniquePtr<TArray<TArray<int32>>> PreviousColoringPtr;
 		TArray<TArray<TArray<int32>>> ElementsPerSubColors;
-		TArray<T> GridData;
-		TArray<TVector<T, 3>> GridPositions;
+		TArray<FSolverReal> GridData;
+		TArray<TVector<FSolverReal, 3>> GridPositions;
 		bool InitialGridDataWritten = false;
 	};
 
+	template <typename T, typename ParticleType>
+	using FXPBDGridBasedCorotatedConstraints UE_DEPRECATED(5.8, "Deprecated. this class is to be deleted, use FXPBDGridBasedCorotatedTetrahedralConstraints instead") = FXPBDGridBasedCorotatedTetrahedralConstraints;
 
 }

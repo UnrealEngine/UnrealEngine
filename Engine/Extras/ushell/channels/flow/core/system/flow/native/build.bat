@@ -22,7 +22,7 @@ if not "%3"=="release" (
     set _cl=/O1 /Os
 )
 
-set _cl="/I%pysdk%/include" /nologo /Zl /Zi /EHs-c- /c %_cl%
+set _cl="/I%pysdk%/include" /nologo /Zl /Zi /EHs-c- /c /FC %_cl%
 set _link=%_link% /nologo /dll /machine:x64^
     /nodefaultlib /align:16^
     /incremental:no /opt:ref,icf^

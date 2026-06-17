@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Animation/SkinWeightProfileManager.h"
+#include "ContentStreaming.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/SkinnedAsset.h"
 #include "Rendering/SkeletalMeshRenderData.h"
@@ -10,22 +11,6 @@
 DEFINE_LOG_CATEGORY_STATIC(LogSkinWeightProfileManager, Warning, Display);
 
 #define PROFILE_SKIN_WEIGHT_MANAGER (!UE_BUILD_SHIPPING)
-
-static int32 GAllowCPU = 1;
-static FAutoConsoleVariableRef CVarAllowCPU (
-	TEXT("SkinWeightProfileManager.AllowCPU"),
-	GAllowCPU,
-	TEXT("Whether or not to allow cpu buffer generation"),
-	ECVF_Cheat
-);
-
-static int32 GHandleDelayedLoads = 1;
-static FAutoConsoleVariableRef CHandleDelayedLoads (
-	TEXT("SkinWeightProfileManager.HandleDelayedLoads"),
-	GHandleDelayedLoads,
-	TEXT("Whether or not to handle skeletal meshes that are severely delayed in loading"),
-	ECVF_Cheat
-);
 
 static int32 GSkipHasPendingInitOrStreamingSkeletalMesh = 1;
 static FAutoConsoleVariableRef CVarSkipHasPendingInitOrStreamingSkeletalMesh (
@@ -115,12 +100,12 @@ FSkinWeightProfileManager* FSkinWeightProfileManager::Get(UWorld* World)
 
 bool FSkinWeightProfileManager::AllowCPU()
 {
-	return GAllowCPU != 0;
+	return FSkinWeightProfilesData::AllowCPU();
 }
 
 bool FSkinWeightProfileManager::HandleDelayedLoads()
 {
-	return GHandleDelayedLoads != 0;
+	return FSkinWeightProfilesData::HandleDelayedLoads();
 }
 
 void FSkinWeightProfileManager::OnStartup()
@@ -161,7 +146,7 @@ void FSkinWeightProfileManager::RequestSkinWeightProfileStack(
 		ProfileRequest.WeakSkeletalMesh = Mesh;
 		ProfileRequest.IdentifyingObject = Requester;
 
-		UE_LOG(LogSkinWeightProfileManager, Display, TEXT("RequestSkinWeightProfile [%s | %s]"), *Mesh->GetName(), *Requester->GetName());
+		UE_LOGF(LogSkinWeightProfileManager, Display, "RequestSkinWeightProfile [%ls | %ls]", *Mesh->GetName(), *Requester->GetName());
 
 		if (LODIndex == INDEX_NONE)
 		{
@@ -201,7 +186,7 @@ void FSkinWeightProfileManager::CancelSkinWeightProfileRequest(UObject* Requeste
 		{
 			WaitingForStreaming = false;
 			CanceledRequest.Add(Request);
-			UE_LOG(LogSkinWeightProfileManager, Display, TEXT("Cancel [%s]"), *Requester->GetName());			
+			UE_LOGF(LogSkinWeightProfileManager, Display, "Cancel [%ls]", *Requester->GetName());			
 		}
 	}
 }
@@ -232,6 +217,10 @@ void FSkinWeightProfileManager::DoTick(float DeltaTime, ENamedThreads::Type Curr
 			FTaskGraphInterface::Get().WaitUntilTaskCompletes(AsyncTask, ENamedThreads::GameThread);
 			AsyncTask.SafeRelease();
 		}
+
+		// Release stream-out protection for meshes whose readback has progressed past
+		// the danger window
+		TickReleaseStreamOutProtection_GameThread();
 
 		bool bInProgressRequestsExist = false;
 		for (int32 RequestIndex = 0; RequestIndex < PendingSetProfileRequests.Num(); ++RequestIndex)
@@ -292,7 +281,7 @@ void FSkinWeightProfileManager::DoTick(float DeltaTime, ENamedThreads::Type Curr
 				{
 					if (Request.IdentifyingObject.IsValid())
 					{
-						UE_LOG(LogSkinWeightProfileManager, Display, TEXT("Callback [%s | %s]"), *SkeletalMesh->GetName(), *Request.IdentifyingObject->GetName());
+						UE_LOGF(LogSkinWeightProfileManager, Display, "Callback [%ls | %ls]", *SkeletalMesh->GetName(), *Request.IdentifyingObject->GetName());
 						Request.Callback(Request.WeakSkeletalMesh, Request.ProfileStack);
 						bRemove = true;
 					}
@@ -327,7 +316,82 @@ void FSkinWeightProfileManager::DoTick(float DeltaTime, ENamedThreads::Type Curr
 	}
 	else
 	{
+		// Drain any leftover protections even if no requests are pending this tick.
+		TickReleaseStreamOutProtection_GameThread();
 		TickFunction.SetTickFunctionEnable(false);
+	}
+}
+
+void FSkinWeightProfileManager::RegisterStreamOutProtection_AsyncSafe(USkinnedAsset* SkinnedAsset)
+{
+	if (!SkinnedAsset)
+	{
+		return;
+	}
+	FScopeLock Lock(&ProtectedSkinnedAssetsCS);
+	ProtectedSkinnedAssets.Add(TWeakObjectPtr<USkinnedAsset>(SkinnedAsset));
+}
+
+void FSkinWeightProfileManager::TickReleaseStreamOutProtection_GameThread()
+{
+	using EReadbackStatus = FSkinWeightProfilesData::EReadbackStatus;
+
+	FScopeLock Lock(&ProtectedSkinnedAssetsCS);
+	if (ProtectedSkinnedAssets.IsEmpty())
+	{
+		return;
+	}
+
+	IRenderAssetStreamingManager& RAMgr = IStreamingManager::Get().GetRenderAssetStreamingManager();
+
+	for (auto It = ProtectedSkinnedAssets.CreateIterator(); It; ++It)
+	{
+		USkinnedAsset* Asset = It->Get();
+
+		// GC'd: streaming manager already cleaned up via RemoveStreamingRenderAsset.
+		if (!Asset)
+		{
+			It.RemoveCurrent();
+			continue;
+		}
+
+		const FSkeletalMeshRenderData* RenderData = Asset->GetResourceForRendering();
+		if (!RenderData)
+		{
+			RAMgr.UnregisterStreamOutProtectedAsset(Asset);
+			It.RemoveCurrent();
+			continue;
+		}
+
+		// Protection must hold across two windows:
+		//  1. PendingGPUReadback   — set on GT/Async; the RT lambda has not yet recorded
+		//                            FRHICommandCopyToStagingBuffer onto the RHI cmd list.
+		//  2. GPUReadbackEnqueued  — RT lambda recorded the Copy, but the RHI thread has
+		//                            not executed it yet (and the GPU certainly hasn't
+		//                            completed it). A StreamOut-batched Replace landing on
+		//                            the cmd list before the Copy executes nulls the
+		//                            source's UnderlyingResource and crashes the readback.
+		//
+		// Status transitions GPUReadbackEnqueued -> DataReadbackEnqueued only after
+		// BufferReadback->IsReady() (RHI fence signaled, GPU done with the Copy). Past
+		// that point the staging buffer holds the data and the source can be replaced.
+		bool bAnyStillPending = false;
+		for (const FSkeletalMeshLODRenderData& LODData : RenderData->LODRenderData)
+		{
+			const EReadbackStatus Status = LODData.SkinWeightProfilesData.GetReadbackStatus();
+			if (Status == EReadbackStatus::PendingGPUReadback ||
+				Status == EReadbackStatus::GPUReadbackEnqueued)
+			{
+				bAnyStillPending = true;
+				break;
+			}
+		}
+
+		if (!bAnyStillPending)
+		{
+			RAMgr.UnregisterStreamOutProtectedAsset(Asset);
+			It.RemoveCurrent();
+		}
 	}
 }
 
@@ -521,7 +585,24 @@ void FSkinWeightProfileManagerAsyncTask::DoTask(ENamedThreads::Type CurrentThrea
 					{
 						if (SkinweightData.IsPendingReadback())
 						{
-							SkinweightData.EnqueueGPUReadback();
+							if (!IStreamingManager::Get_Concurrent() || !IStreamingManager::Get().IsRenderAssetStreamingEnabled(EStreamableRenderAssetType::SkeletalMesh))
+							{
+								SkinweightData.EnqueueGPUReadback();
+							}
+							else
+							{
+								// Atomically test "no pending streaming op" and protect against
+								// StreamOut for the duration of the readback. 
+								USkeletalMesh* MutableMesh = const_cast<USkeletalMesh*>(SkeletalMesh);
+								IRenderAssetStreamingManager& RAMgr = IStreamingManager::Get().GetRenderAssetStreamingManager();
+								if (RAMgr.TryRegisterStreamOutProtectedAsset(MutableMesh))
+								{
+									SkinweightData.EnqueueGPUReadback();
+									Owner->RegisterStreamOutProtection_AsyncSafe(MutableMesh);
+								}
+								// else: pending streaming op in flight; leave status at None and retry next tick.
+							}
+							
 						}
 						else if (SkinweightData.IsGPUReadbackFinished())
 						{

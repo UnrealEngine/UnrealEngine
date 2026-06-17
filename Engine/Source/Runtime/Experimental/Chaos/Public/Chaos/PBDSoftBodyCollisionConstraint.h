@@ -1,15 +1,17 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
+#include "Chaos/CollectionPropertyFacade.h"
 #include "Chaos/Core.h"
 #include "Chaos/PBDKinematicTriangleMeshCollisions.h"
 #include "Chaos/PBDSoftsEvolutionFwd.h"
 #include "Chaos/PBDSoftsSolverParticles.h"
+#include "Chaos/PBDFlatWeightMap.h"
+#include "Chaos/PBDWeightMap.h"
 #include "Chaos/PBDPlanarConstraints.h"
 #include "Chaos/SoftsSolverCollisionParticles.h"
 #include "Chaos/SoftsSolverCollisionParticlesRange.h"
 #include "Chaos/SoftsSolverParticlesRange.h"
-#include "Chaos/CollectionPropertyFacade.h"
 
 #if !defined(CHAOS_PER_PARTICLE_COLLISION_ISPC_ENABLED_DEFAULT)
 #define CHAOS_PER_PARTICLE_COLLISION_ISPC_ENABLED_DEFAULT 1
@@ -51,7 +53,7 @@ public:
 		TArray<FSolverVec3>* InContacts = nullptr,
 		TArray<FSolverVec3>* InNormals = nullptr,
 		TArray<FSolverReal>* InPhis = nullptr,
-		const FSolverReal InSoftBodyCollisionThickness = 0.f,
+		const FSolverVec2 InSoftBodyCollisionThickness = FSolverVec2::ZeroVector,
 		bool bInEnableSimpleColliders = true,
 		bool bInEnableComplexColliders = true,
 		bool bInUsePlanarConstraintForSimpleColliders = bDefaultUsePlanarConstraintForSimpleColliders,
@@ -59,8 +61,9 @@ public:
 		const TMap<FParticleRangeIndex, FPBDComplexColliderBoneData>& InComplexBoneData = TMap<FParticleRangeIndex, FPBDComplexColliderBoneData>()
 		)
 		: LastCollisionTransforms(InLastCollisionTransforms)
+		, InnerCollisionThickness(FSolverVec2::ZeroVector)
 		, CollisionThickness(InCollisionThickness)
-		, SoftBodyCollisionThickness(InSoftBodyCollisionThickness)
+		, SoftBodyCollisionThicknessWeighted(InSoftBodyCollisionThickness, TConstArrayView<FRealSingle>(), 0)
 		, FrictionCoefficient(InFrictionCoefficient)
 		, bUseCCD(bInUseCCD)
 		, ProximityStiffness(InProximityStiffness)
@@ -74,6 +77,33 @@ public:
 		, Normals(InNormals)
 		, Phis(InPhis)
 		, PlanarConstraint(FrictionCoefficient)
+	{}
+
+	UE_DEPRECATED(5.8, "Use the overload taking FSolverVec2 for InSoftBodyCollisionThickness")
+	FPBDSoftBodyCollisionConstraintBase(
+		const TArray<FSolverRigidTransform3>& InLastCollisionTransforms,
+		FSolverReal InCollisionThickness,
+		FSolverReal InFrictionCoefficient,
+		bool bInUseCCD,
+		FSolverReal InProximityStiffness,
+		TArray<bool>* InCollisionParticleCollided,
+		TArray<FSolverVec3>* InContacts,
+		TArray<FSolverVec3>* InNormals,
+		TArray<FSolverReal>* InPhis,
+		const FSolverReal InSoftBodyCollisionThickness,
+		bool bInEnableSimpleColliders = true,
+		bool bInEnableComplexColliders = true,
+		bool bInUsePlanarConstraintForSimpleColliders = bDefaultUsePlanarConstraintForSimpleColliders,
+		bool bInUsePlanarConstraintForComplexColliders = bDefaultUsePlanarConstraintForComplexColliders,
+		const TMap<FParticleRangeIndex, FPBDComplexColliderBoneData>& InComplexBoneData = TMap<FParticleRangeIndex, FPBDComplexColliderBoneData>()
+		)
+		: FPBDSoftBodyCollisionConstraintBase(InLastCollisionTransforms, InCollisionThickness,
+			InFrictionCoefficient, bInUseCCD, InProximityStiffness,
+			InCollisionParticleCollided, InContacts, InNormals, InPhis,
+			FSolverVec2(InSoftBodyCollisionThickness, InSoftBodyCollisionThickness),
+			bInEnableSimpleColliders, bInEnableComplexColliders,
+			bInUsePlanarConstraintForSimpleColliders, bInUsePlanarConstraintForComplexColliders,
+			InComplexBoneData)
 	{}
 
 	void SetWriteDebugContacts(bool bWrite) { bWriteDebugContacts = bWrite; }
@@ -97,6 +127,16 @@ public:
 		}
 	}
 
+	FSolverReal GetParticleClothThickness(int32 ParticleIndex) const
+	{
+		return SoftBodyCollisionThicknessWeighted.GetValue(ParticleIndex);
+	}
+
+	FSolverReal GetParticleInnerThickness(int32 ParticleIndex) const
+	{
+		return InnerCollisionThickness.GetValue(ParticleIndex);
+	}
+
 private:
 
 	template<bool bLockAndWriteContacts, bool bWithFriction, bool bGeneratePlanarConstraints>
@@ -115,8 +155,11 @@ private:
 
 protected:
 	const TArray<FSolverRigidTransform3>& LastCollisionTransforms; // Used by CCD
+	FPBDWeightMap InnerCollisionThickness;
 	FSolverReal CollisionThickness;
-	FSolverReal SoftBodyCollisionThickness;
+	FPBDFlatWeightMap SoftBodyCollisionThicknessWeighted;
+	UE_DEPRECATED(5.8, "Use SoftBodyCollisionThicknessWeighted instead")
+	FSolverReal SoftBodyCollisionThickness = 0.f;
 	FSolverReal FrictionCoefficient;
 	bool bUseCCD;
 	FSolverReal ProximityStiffness; // Used by force-based solver
@@ -174,7 +217,7 @@ public:
 	static constexpr FSolverReal DefaultFrictionCoefficient = (FSolverReal)0.8;
 	static constexpr FSolverReal DefaultProximityStiffness = (FSolverReal)100.;
 
-	FPBDSoftBodyCollisionConstraint(
+	CHAOS_API FPBDSoftBodyCollisionConstraint(
 		const TArray<FSolverRigidTransform3>& InLastCollisionTransforms,
 		const FCollectionPropertyConstFacade& PropertyCollection,
 		FSolverReal InMeshScale,
@@ -182,39 +225,23 @@ public:
 		TArray<FSolverVec3>* InContacts = nullptr,
 		TArray<FSolverVec3>* InNormals = nullptr,
 		TArray<FSolverReal>* InPhis = nullptr,
-		const TMap<FParticleRangeIndex, FPBDComplexColliderBoneData>& InComplexBoneData = TMap<FParticleRangeIndex, FPBDComplexColliderBoneData>())
-		: Base(InLastCollisionTransforms,
-			InMeshScale* GetCollisionThickness(PropertyCollection, DefaultCollisionThickness),
-			GetFrictionCoefficient(PropertyCollection, DefaultFrictionCoefficient),
-			GetUseCCD(PropertyCollection, false),
-			GetProximityStiffness(PropertyCollection, DefaultProximityStiffness),
-			InCollisionParticleCollided, InContacts, InNormals, InPhis,
-			GetSoftBodyCollisionThickness(PropertyCollection, DefaultSoftBodyCollisionThickness),
-			GetEnableSimpleColliders(PropertyCollection, true),
-			GetEnableComplexColliders(PropertyCollection, true),
-			GetUsePlanarConstraintForSimpleColliders(PropertyCollection, bDefaultUsePlanarConstraintForSimpleColliders),
-			GetUsePlanarConstraintForComplexColliders(PropertyCollection, bDefaultUsePlanarConstraintForComplexColliders),
-			InComplexBoneData
-		)
-		, MeshScale(InMeshScale)
-		, CollisionThicknessIndex(PropertyCollection)
-		, SoftBodyCollisionThicknessIndex(PropertyCollection)
-		, FrictionCoefficientIndex(PropertyCollection)
-		, UseCCDIndex(PropertyCollection)
-		, ProximityStiffnessIndex(PropertyCollection)
-		, EnableSimpleCollidersIndex(PropertyCollection)
-		, UsePlanarConstraintForSimpleCollidersIndex(PropertyCollection)
-		, EnableComplexCollidersIndex(PropertyCollection)
-		, UsePlanarConstraintForComplexCollidersIndex(PropertyCollection)
-	{}
+		const TMap<FParticleRangeIndex, FPBDComplexColliderBoneData>& InComplexBoneData = TMap<FParticleRangeIndex, FPBDComplexColliderBoneData>(),
+		const TMap<FString, TConstArrayView<float>>& WeightMaps = TMap<FString, TConstArrayView<float>>());
 
-	CHAOS_API void SetProperties(const FCollectionPropertyConstFacade& PropertyCollection);
+	CHAOS_API void SetProperties(const FCollectionPropertyConstFacade& PropertyCollection,
+		const TMap<FString, TConstArrayView<float>>& WeightMaps);
+
+	UE_DEPRECATED(5.8, "Use the overload that accepts WeightMaps")
+	void SetProperties(const FCollectionPropertyConstFacade& PropertyCollection)
+	{
+		SetProperties(PropertyCollection, TMap<FString, TConstArrayView<float>>());
+	}
 
 private:
 	const FSolverReal MeshScale;
 
 	UE_CHAOS_DECLARE_PROPERTYCOLLECTION_NAME(CollisionThickness, float);
-	UE_CHAOS_DECLARE_PROPERTYCOLLECTION_NAME(SoftBodyCollisionThickness, float);
+	UE_CHAOS_DECLARE_PROPERTYCOLLECTION_NAME(ClothCollisionThickness, float);
 	UE_CHAOS_DECLARE_PROPERTYCOLLECTION_NAME(FrictionCoefficient, float);
 	UE_CHAOS_DECLARE_PROPERTYCOLLECTION_NAME(UseCCD, bool);
 	UE_CHAOS_DECLARE_PROPERTYCOLLECTION_NAME(ProximityStiffness, float);
@@ -222,6 +249,8 @@ private:
 	UE_CHAOS_DECLARE_PROPERTYCOLLECTION_NAME(UsePlanarConstraintForSimpleColliders, bool);
 	UE_CHAOS_DECLARE_PROPERTYCOLLECTION_NAME(EnableComplexColliders, bool);
 	UE_CHAOS_DECLARE_PROPERTYCOLLECTION_NAME(UsePlanarConstraintForComplexColliders, bool);
+
+	UE_CHAOS_DECLARE_INDEXLESS_PROPERTYCOLLECTION_NAME(InnerCollisionThickness, float);
 };
 
 }  // End namespace Chaos::Softs

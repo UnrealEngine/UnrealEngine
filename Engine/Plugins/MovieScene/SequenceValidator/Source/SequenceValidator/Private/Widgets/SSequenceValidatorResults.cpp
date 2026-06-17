@@ -345,7 +345,7 @@ void SSequenceValidatorResults::OnTreeViewMouseButtonDoubleClick(FTreeItemPtr It
 			{
 				if (const TViewModelPtr<FSectionModel> SectionModel = TrackAreaItem.ImplicitCast())
 				{
-					TParentFirstChildIterator<FChannelGroupModel> KeyAreaNodes = SectionModel->GetParentTrackModel().AsModel()->GetDescendantsOfType<FChannelGroupModel>();
+					TParentFirstChildIterator<FChannelGroupModel> KeyAreaNodes = SectionModel->GetParentSectionOwnerModel().AsModel()->GetDescendantsOfType<FChannelGroupModel>();
 					for (const TViewModelPtr<FChannelGroupModel>& KeyAreaNode : KeyAreaNodes)
 					{
 						TSharedPtr<FChannelModel> KeyAreaChannelModel = KeyAreaNode->GetChannel(SectionModel);

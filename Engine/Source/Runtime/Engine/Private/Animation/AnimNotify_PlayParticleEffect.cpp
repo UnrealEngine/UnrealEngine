@@ -73,15 +73,8 @@ void UAnimNotify_PlayParticleEffect::ValidateAssociatedAssets()
 }
 #endif
 
-void UAnimNotify_PlayParticleEffect::Notify(class USkeletalMeshComponent* MeshComp, class UAnimSequenceBase* Animation)
-{
-}
-
 void UAnimNotify_PlayParticleEffect::Notify(class USkeletalMeshComponent* MeshComp, class UAnimSequenceBase* Animation, const FAnimNotifyEventReference& EventReference)
 {
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-    Notify(MeshComp, Animation);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	// Don't call super to avoid unnecessary call in to blueprints
 	SpawnParticleSystem(MeshComp, Animation);
 }
@@ -106,7 +99,7 @@ UParticleSystemComponent* UAnimNotify_PlayParticleEffect::SpawnParticleSystem(cl
 	{
 		if (PSTemplate->IsLooping())
 		{
-			UE_LOG(LogParticles, Warning, TEXT("Particle Notify: Anim '%s' tried to spawn infinitely looping particle system '%s'. Spawning suppressed."), *GetNameSafe(Animation), *GetNameSafe(PSTemplate));
+			UE_LOGF(LogParticles, Warning, "Particle Notify: Anim '%ls' tried to spawn infinitely looping particle system '%ls'. Spawning suppressed.", *GetNameSafe(Animation), *GetNameSafe(PSTemplate));
 			return ReturnComp;
 		}
 
@@ -126,9 +119,8 @@ UParticleSystemComponent* UAnimNotify_PlayParticleEffect::SpawnParticleSystem(cl
 	}
 	else
 	{
-		UE_LOG(LogParticles, Warning, TEXT("Particle Notify: Particle system is null for particle notify '%s' in anim: '%s'"), *GetNotifyName(), *GetPathNameSafe(Animation));
+		UE_LOGF(LogParticles, Warning, "Particle Notify: Particle system is null for particle notify '%ls' in anim: '%ls'", *GetNotifyName(), *GetPathNameSafe(Animation));
 	}
 
 	return ReturnComp;
 }
-

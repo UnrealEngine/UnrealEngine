@@ -81,18 +81,18 @@ void FFrameProfiler::OnNewFrame(int64 Frame)
 		float FramePercent = (float)((TotalDuration * 10000) / TotalFrameTime) * 0.01f;
 
 #if 0
-		UE_LOG(LogUnitTest, Log, TEXT("Targeted stat found: Duration: %u, FrameTime: %f"),
+		UE_LOGF(LogUnitTest, Log, "Targeted stat found: Duration: %u, FrameTime: %f",
 				TotalDuration,
 				FramePercent);
 
-		UE_LOG(LogUnitTest, Log, TEXT("TotalFrametime: %llu, Duration: %u"), TotalFrameTime, TotalDuration);
+		UE_LOGF(LogUnitTest, Log, "TotalFrametime: %llu, Duration: %u", TotalFrameTime, TotalDuration);
 #endif
 
 
 		if ((FramePercent - (float)FramePercentThreshold) > 0.f)
 		{
 			// This log message is used for detection in unit test code; if you modify this, unit tests must be modified too
-			UE_LOG(LogUnitTest, Log, TEXT("Detected event '%s' breaching FramePercentThreshold (%u)."), *TargetEvent.ToString(),
+			UE_LOGF(LogUnitTest, Log, "Detected event '%ls' breaching FramePercentThreshold (%u).", *TargetEvent.ToString(),
 					FramePercentThreshold);
 
 			Stop();

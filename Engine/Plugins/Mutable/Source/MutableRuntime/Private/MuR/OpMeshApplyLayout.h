@@ -195,7 +195,7 @@ namespace UE::Mutable::Private
 			}
 
 			default:
-				UE_LOG(LogMutableCore, Warning, TEXT("This case is not implemented.."));
+				UE_LOGF(LogMutableCore, Warning, "This case is not implemented..");
 				check( false );
 				break;
 

@@ -8,10 +8,11 @@
 
 #define UE_API MODELVIEWVIEWMODELBLUEPRINT_API
 
-class UWidgetBlueprintGeneratedClass;
 class UMVVMBlueprintView;
 class UMVVMViewClass;
 class UUserWidget;
+class UWidgetBlueprint;
+class UWidgetBlueprintGeneratedClass;
 
 namespace UE::MVVM
 {
@@ -42,7 +43,7 @@ public:
 	}
 
 private:
-	UE_API const UMVVMBlueprintView* GetEntryWidgetBlueprintView(const UUserWidget* EntryUserWidget) const;
+	UE_API const UMVVMBlueprintView* GetEntryWidgetBlueprintView(const UWidgetBlueprint* EntryWidgetBlueprint) const;
 
 private:
 	UPROPERTY()

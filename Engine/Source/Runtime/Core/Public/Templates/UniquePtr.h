@@ -3,6 +3,9 @@
 #pragma once
 
 #include "CoreTypes.h"
+#include "Concepts/ConvertibleTo.h"
+#include "Concepts/PointerConvertibleTo.h"
+#include "Concepts/UnboundedArray.h"
 #include "Templates/UnrealTemplate.h"
 #include "Templates/IsArray.h"
 #include "Templates/RemoveExtent.h"
@@ -33,18 +36,12 @@ struct TDefaultDelete
 	TDefaultDelete& operator=(const TDefaultDelete&) = default;
 	~TDefaultDelete() = default;
 
-	template <
-		typename U
-		UE_REQUIRES(std::is_convertible_v<U*, T*>)
-	>
+	template <UE::CPointerConvertibleTo<T> U>
 	TDefaultDelete(const TDefaultDelete<U>&)
 	{
 	}
 
-	template <
-		typename U
-		UE_REQUIRES(std::is_convertible_v<U*, T*>)
-	>
+	template <UE::CPointerConvertibleTo<T> U>
 	TDefaultDelete& operator=(const TDefaultDelete<U>&)
 	{
 		return *this;
@@ -75,27 +72,21 @@ struct TDefaultDelete<T[]>
 	TDefaultDelete& operator=(const TDefaultDelete&) = default;
 	~TDefaultDelete() = default;
 
-	template <
-		typename U
-		UE_REQUIRES(std::is_convertible_v<U(*)[], T(*)[]>)
-	>
+	template <typename U>
+		requires UE::CConvertibleTo<U(*)[], T(*)[]>
 	TDefaultDelete(const TDefaultDelete<U[]>&)
 	{
 	}
 
-	template <
-		typename U
-		UE_REQUIRES(std::is_convertible_v<U(*)[], T(*)[]>)
-	>
+	template <typename U>
+		requires UE::CConvertibleTo<U(*)[], T(*)[]>
 	TDefaultDelete& operator=(const TDefaultDelete<U[]>&)
 	{
 		return *this;
 	}
 
-	template <
-		typename U
-		UE_REQUIRES(std::is_convertible_v<U(*)[], T(*)[]>)
-	>
+	template <typename U>
+		requires UE::CConvertibleTo<U(*)[], T(*)[]>
 	void operator()(U* Ptr) const
 	{
 		delete [] Ptr;
@@ -131,10 +122,7 @@ public:
 	 *
 	 * @param InPtr The pointed-to object to take ownership of.
 	 */
-	template <
-		typename U
-		UE_REQUIRES(std::is_convertible_v<U*, T*>)
-	>
+	template <UE::CPointerConvertibleTo<T> U>
 	explicit inline TUniquePtr(U* InPtr)
 		: Deleter()
 		, Ptr    (InPtr)
@@ -146,10 +134,7 @@ public:
 	 *
 	 * @param InPtr The pointed-to object to take ownership of.
 	 */
-	template <
-		typename U
-		UE_REQUIRES(std::is_convertible_v<U*, T*>)
-	>
+	template <UE::CPointerConvertibleTo<T> U>
 	explicit inline TUniquePtr(U* InPtr, Deleter&& InDeleter)
 		: Deleter(MoveTemp(InDeleter))
 		, Ptr    (InPtr)
@@ -161,10 +146,7 @@ public:
 	 *
 	 * @param InPtr The pointed-to object to take ownership of.
 	 */
-	template <
-		typename U
-		UE_REQUIRES(std::is_convertible_v<U*, T*>)
-	>
+	template <UE::CPointerConvertibleTo<T> U>
 	explicit inline TUniquePtr(U* InPtr, const Deleter& InDeleter)
 		: Deleter(InDeleter)
 		, Ptr    (InPtr)
@@ -193,14 +175,8 @@ public:
 	/**
 	 * Constructor from rvalues of other (usually derived) types
 	 */
-	template <
-		typename OtherT,
-		typename OtherDeleter
-		UE_REQUIRES(
-			!std::is_array_v<OtherT> &&
-			std::is_convertible_v<OtherT*, T*>
-		)
-	>
+	template <UE::CPointerConvertibleTo<T> OtherT, typename OtherDeleter>
+		requires (!UE::CArray<OtherT>)
 	inline TUniquePtr(TUniquePtr<OtherT, OtherDeleter>&& Other)
 		: Deleter(MoveTemp(Other.GetDeleter()))
 		, Ptr    (Other.Ptr)
@@ -230,14 +206,8 @@ public:
 	/**
 	 * Assignment operator for rvalues of other (usually derived) types
 	 */
-	template <
-		typename OtherT,
-		typename OtherDeleter
-		UE_REQUIRES(
-			!std::is_array_v<OtherT> &&
-			std::is_convertible_v<OtherT*, T*>
-		)
-	>
+	template <UE::CPointerConvertibleTo<T> OtherT, typename OtherDeleter>
+		requires (!UE::CArray<OtherT>)
 	inline TUniquePtr& operator=(TUniquePtr<OtherT, OtherDeleter>&& Other)
 	{
 		// We delete last, because we don't want odd side effects if the destructor of T relies on the state of this or Other
@@ -307,11 +277,8 @@ public:
 	 *
 	 * @return A reference to the object owned by the TUniquePtr.
 	 */
-	template <
-		typename DummyT = T
-		UE_REQUIRES(UE_REQUIRES_EXPR(*(DummyT*)nullptr)) // this construct means that operator* is only considered for overload resolution if T is dereferenceable
-	>
-	[[nodiscard]] UE_FORCEINLINE_HINT DummyT& operator*() const
+	[[nodiscard]] UE_FORCEINLINE_HINT std::add_lvalue_reference_t<T> operator*() const
+		requires requires { *(T*)nullptr; } // this construct means that operator* is only considered for overload resolution if T is dereferenceable
 	{
 		return *Ptr;
 	}
@@ -522,10 +489,8 @@ public:
 	 *
 	 * @param InPtr The pointed-to array to take ownership of.
 	 */
-	template <
-		typename U
-		UE_REQUIRES(std::is_convertible_v<U(*)[], T(*)[]>)
-	>
+	template <typename U>
+		requires UE::CConvertibleTo<U(*)[], T(*)[]>
 	explicit inline TUniquePtr(U* InPtr)
 		: Deleter()
 		, Ptr    (InPtr)
@@ -537,10 +502,8 @@ public:
 	 *
 	 * @param InPtr The pointed-to array to take ownership of.
 	 */
-	template <
-		typename U
-		UE_REQUIRES(std::is_convertible_v<U(*)[], T(*)[]>)
-	>
+	template <typename U>
+		requires UE::CConvertibleTo<U(*)[], T(*)[]>
 	explicit inline TUniquePtr(U* InPtr, Deleter&& InDeleter)
 		: Deleter(MoveTemp(InDeleter))
 		, Ptr    (InPtr)
@@ -552,10 +515,8 @@ public:
 	 *
 	 * @param InPtr The pointed-to array to take ownership of.
 	 */
-	template <
-		typename U
-		UE_REQUIRES(std::is_convertible_v<U(*)[], T(*)[]>)
-	>
+	template <typename U>
+		requires UE::CConvertibleTo<U(*)[], T(*)[]>
 	explicit inline TUniquePtr(U* InPtr, const Deleter& InDeleter)
 		: Deleter(InDeleter)
 		, Ptr    (InPtr)
@@ -584,12 +545,9 @@ public:
 	/**
 	 * Constructor from rvalues of other (usually less qualified) types
 	 */
-	template <
-		typename OtherT,
-		typename OtherDeleter
-		UE_REQUIRES(std::is_convertible_v<OtherT(*)[], T(*)[]>)
-	>
-	inline TUniquePtr(TUniquePtr<OtherT, OtherDeleter>&& Other)
+	template <typename OtherT, typename OtherDeleter>
+		requires UE::CConvertibleTo<OtherT(*)[], T(*)[]>
+	inline TUniquePtr(TUniquePtr<OtherT[], OtherDeleter>&& Other)
 		: Deleter(MoveTemp(Other.GetDeleter()))
 		, Ptr    (Other.Ptr)
 	{
@@ -618,12 +576,9 @@ public:
 	/**
 	 * Assignment operator for rvalues of other (usually less qualified) types
 	 */
-	template <
-		typename OtherT,
-		typename OtherDeleter
-		UE_REQUIRES(std::is_convertible_v<OtherT(*)[], T(*)[]>)
-	>
-	inline TUniquePtr& operator=(TUniquePtr<OtherT, OtherDeleter>&& Other)
+	template <typename OtherT, typename OtherDeleter>
+		requires UE::CConvertibleTo<OtherT(*)[], T(*)[]>
+	inline TUniquePtr& operator=(TUniquePtr<OtherT[], OtherDeleter>&& Other)
 	{
 		// We delete last, because we don't want odd side effects if the destructor of T relies on the state of this or Other
 		T* OldPtr = Ptr;
@@ -714,10 +669,8 @@ public:
 	 *
 	 * @param InPtr A pointer to the array to take ownership of.
 	 */
-	template <
-		typename U
-		UE_REQUIRES(std::is_convertible_v<U(*)[], T(*)[]>)
-	>
+	template <typename U>
+		requires UE::CConvertibleTo<U(*)[], T(*)[]>
 	inline void Reset(U* InPtr)
 	{
 		// We delete last, because we don't want odd side effects if the destructor of T relies on the state of this
@@ -910,14 +863,11 @@ struct TIsBitwiseConstructible<TUniquePtr<T>, T*>
  *
  * @return A TUniquePtr which points to a newly-constructed T with the specified Args.
  */
-template <
-	typename T,
-	typename... TArgs
-	UE_REQUIRES(!std::is_array_v<T>)
->
-[[nodiscard]] UE_FORCEINLINE_HINT TUniquePtr<T> MakeUnique(TArgs&&... Args)
+template <typename T, typename... ArgTypes>
+	requires (!UE::CArray<T>)
+[[nodiscard]] UE_FORCEINLINE_HINT TUniquePtr<T> MakeUnique(ArgTypes&&... Args)
 {
-	return TUniquePtr<T>(new T(Forward<TArgs>(Args)...));
+	return TUniquePtr<T>(new T(Forward<ArgTypes>(Args)...));
 }
 
 /**
@@ -928,11 +878,8 @@ template <
  *
  * @return A TUniquePtr which points to a newly-constructed T with the specified Args.
  */
-template <
-	typename T,
-	typename... TArgs
-	UE_REQUIRES(!std::is_array_v<T>)
->
+template <typename T>
+	requires (!UE::CArray<T>)
 [[nodiscard]] UE_FORCEINLINE_HINT TUniquePtr<T> MakeUniqueForOverwrite()
 {
 	return TUniquePtr<T>(new T);
@@ -946,10 +893,7 @@ template <
  *
  * @return A TUniquePtr which points to a newly-constructed T array of the specified Size.
  */
-template <
-	typename T
-	UE_REQUIRES(TIsUnboundedArray<T>::Value)
->
+template <UE::CUnboundedArray T>
 [[nodiscard]] inline TUniquePtr<T> MakeUnique(SIZE_T Size)
 {
 	using ElementType = std::remove_extent_t<T>;
@@ -964,25 +908,12 @@ template <
  *
  * @return A TUniquePtr which points to a newly-constructed T array of the specified Size.
  */
-template <
-	typename T
-	UE_REQUIRES(TIsUnboundedArray<T>::Value)
->
+template <UE::CUnboundedArray T>
 [[nodiscard]] inline TUniquePtr<T> MakeUniqueForOverwrite(SIZE_T Size)
 {
 	using ElementType = std::remove_extent_t<T>;
 	return TUniquePtr<T>(new ElementType[Size]);
 }
-
-/**
- * Overload to cause a compile error when MakeUnique<T[N]> is attempted.  Use MakeUnique<T>(N) instead.
- */
-template <
-	typename T,
-	typename... TArgs
-	UE_REQUIRES(TIsBoundedArray<T>::Value)
->
-TUniquePtr<T> MakeUnique(TArgs&&... Args) = delete;
 
 /**
  * Trait which determines whether or not a type is a TUniquePtr.

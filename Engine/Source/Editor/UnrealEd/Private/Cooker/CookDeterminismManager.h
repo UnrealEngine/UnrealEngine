@@ -12,6 +12,7 @@
 class UObject;
 class FCbFieldView;
 class FCbWriter;
+namespace UE::Cook::Artifact { struct FAppendPackageMetaDataContext; }
 
 namespace UE::Cook
 {
@@ -120,7 +121,7 @@ public:
 	void RecordPackageModified(UObject* PrimaryAsset);
 	void RecordExportModified(const FString& ExportPathName);
 	FString GetCurrentPackageDiagnosticsAsText();
-	void AppendCommitAttachments(TArray<IPackageWriter::FCommitAttachmentInfo>& OutAttachments);
+	void AppendCommitAttachments(UE::Cook::Artifact::FAppendPackageMetaDataContext& Context);
 	void EndPackage();
 
 private:

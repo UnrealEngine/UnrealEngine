@@ -12,6 +12,7 @@
 #include "Sections/MovieSceneSubSection.h"
 #include "Tracks/MovieSceneSubTrack.h"
 #include "Decorations/IMovieSceneDecoration.h"
+#include "Decorations/IMovieSceneSectionProviderDecoration.h"
 #include "Decorations/MovieSceneTimeWarpDecoration.h"
 #include "IMovieSceneModule.h"
 #include "MovieSceneTimeHelpers.h"
@@ -30,7 +31,7 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneCompiledDataManager)
 
 
-FString GMovieSceneCompilerVersion = TEXT("7D4B98092FAC4A6B964ECF72D8279EF8");
+FString GMovieSceneCompilerVersion = "7D4B98092FAC4A6B964ECF72D8279EF8";
 FAutoConsoleVariableRef CVarMovieSceneCompilerVersion(
 	TEXT("Sequencer.CompilerVersion"),
 	GMovieSceneCompilerVersion,
@@ -956,6 +957,9 @@ void UMovieSceneCompiledDataManager::Compile(FMovieSceneCompiledDataID DataID, U
 	{
 		if (ensure(MovieScene))
 		{
+			// Ensure we have no null tracks. This should really not be the case, but we have crash reporter cases of this happening
+			ensure(!MovieScene->RemoveNullTracks());
+
 			for (const FMovieSceneMarkedFrame& Mark : MovieScene->GetMarkedFrames())
 			{
 				if (Mark.bIsDeterminismFence)
@@ -970,14 +974,14 @@ void UMovieSceneCompiledDataManager::Compile(FMovieSceneCompiledDataID DataID, U
 			}
 
 			for (UMovieSceneTrack* Track : MovieScene->GetTracks())
-			{
+			{	
 				CompileTrack(&Entry, nullptr, Track, Params, &GatheredSignatures, &GatheredData);
 			}
 
 			for (const FMovieSceneBinding& ObjectBinding : ((const UMovieScene*)MovieScene)->GetBindings())
 			{
 				for (UMovieSceneTrack* Track : ObjectBinding.GetTracks())
-				{
+				{	
 					CompileTrack(&Entry, &ObjectBinding, Track, Params, &GatheredSignatures, &GatheredData);
 				}
 			}
@@ -1071,14 +1075,14 @@ void UMovieSceneCompiledDataManager::Compile(FMovieSceneCompiledDataID DataID, U
 		FMovieSceneSequenceHierarchy* HierarchyToLog = Hierarchies.Find(DataID.Value);
 		if (ensure(HierarchyToLog))
 		{
-			UE_LOG(LogMovieScene, Log, TEXT("Newly compiled sequence hierarchy:"));
+			UE_LOGF(LogMovieScene, Log, "Newly compiled sequence hierarchy:");
 			HierarchyToLog->LogHierarchy();
 			HierarchyToLog->LogSubSequenceTree();
 		}
 	}
 	else
 	{
-		UE_LOG(LogMovieScene, Log, TEXT("No sequence hierarchy"));
+		UE_LOGF(LogMovieScene, Log, "No sequence hierarchy");
 }
 #endif
 #endif
@@ -1521,7 +1525,7 @@ void UMovieSceneCompiledDataManager::GatherTrack(const FMovieSceneBinding* Objec
 			FieldBuilder.GetSharedMetaData().ObjectBindingID = ObjectBinding->GetObjectGuid();
 		}
 
-		for (UObject* Decoration : Track->GetDecorations())
+		for (UObject* Decoration : Track->GetActiveDecorations())
 		{
 			if (IMovieSceneEntityProvider* Provider = Cast<IMovieSceneEntityProvider>(Decoration))
 			{
@@ -1531,6 +1535,48 @@ void UMovieSceneCompiledDataManager::GatherTrack(const FMovieSceneBinding* Objec
 				MetaData.Condition = Track->ConditionContainer.Condition;
 
 				Provider->PopulateEvaluationField(Params.LocalClampRange, MetaData, &FieldBuilder);
+			}
+
+			// Handle decorations that provide sections for evaluation
+			if (IMovieSceneSectionProviderDecoration* SectionProvider = Cast<IMovieSceneSectionProviderDecoration>(Decoration))
+			{
+				for (UMovieSceneSection* Section : SectionProvider->GetSections())
+				{
+					if (!Section || !Section->IsActive())
+					{
+						continue;
+					}
+
+					TRange<FFrameNumber> SectionRange = Section->GetRange();
+					TRange<FFrameNumber> EffectiveRange = TRange<FFrameNumber>::Intersection(Params.LocalClampRange, SectionRange);
+					if (EffectiveRange.IsEmpty())
+					{
+						continue;
+					}
+
+					FMovieSceneEvaluationFieldEntityMetaData MetaData(PreCompileResult.DefaultMetaData);
+					MetaData.bEvaluateInSequencePreRoll  = Track->EvalOptions.bEvaluateInPreroll;
+					MetaData.bEvaluateInSequencePostRoll = Track->EvalOptions.bEvaluateInPostroll;
+					MetaData.Condition = Track->ConditionContainer.Condition;
+
+					// If the section is an entity provider, let it populate itself
+					IMovieSceneEntityProvider* SectionEntityProvider = Cast<IMovieSceneEntityProvider>(Section);
+					if (SectionEntityProvider)
+					{
+						if (!SectionEntityProvider->PopulateEvaluationField(EffectiveRange, MetaData, &FieldBuilder))
+						{
+							const int32 EntityIndex   = FieldBuilder.FindOrAddEntity(Section, 0);
+							const int32 MetaDataIndex = FieldBuilder.AddMetaData(MetaData);
+							FieldBuilder.AddPersistentEntity(EffectiveRange, EntityIndex, MetaDataIndex);
+						}
+					}
+					else
+					{
+						const int32 EntityIndex   = FieldBuilder.FindOrAddEntity(Section, 0);
+						const int32 MetaDataIndex = FieldBuilder.AddMetaData(MetaData);
+						FieldBuilder.AddPersistentEntity(EffectiveRange, EntityIndex, MetaDataIndex);
+					}
+				}
 			}
 		}
 
@@ -1552,6 +1598,13 @@ void UMovieSceneCompiledDataManager::GatherTrack(const FMovieSceneBinding* Objec
 			{
 				continue;
 			}
+
+#if WITH_EDITOR
+			if (Entry.Section && Entry.Section->IsLocalEvalDisabled())
+			{
+				continue;
+			}
+#endif
 
 			IMovieSceneEntityProvider* EntityProvider = Cast<IMovieSceneEntityProvider>(Entry.Section);
 			if (!EntityProvider)
@@ -1603,6 +1656,13 @@ void UMovieSceneCompiledDataManager::GatherTrack(const FMovieSceneBinding* Objec
 				{
 					return true;
 				}
+
+#if WITH_EDITOR
+				if (Section && Section->IsLocalEvalDisabled())
+				{
+					return true;
+				}
+#endif
 
 				if (ClampedRangeRoot.IsEmpty())
 				{

@@ -81,6 +81,9 @@ public:
 
 	/** Returns whether the session config allows sending data to this client, and optionally to a specific subject. */
 	virtual bool ShouldTransmitToClient(const FLiveLinkHubClientId& Client, FLiveLinkSubjectName Subject = FLiveLinkSubjectName{}) const = 0;
+
+	/** Get the session data object. */
+	virtual ULiveLinkHubSessionData* GetSessionData() const = 0;
 };
 
 class FLiveLinkHubSession : public ILiveLinkHubSession, public TSharedFromThis<FLiveLinkHubSession>
@@ -123,12 +126,12 @@ public:
 
 				if (Settings->bUseLiveLinkHubAsTimecodeSource)
 				{
-					LiveLinkProvider->UpdateTimecodeSettings(Settings->TimecodeSettings, Client);
+					LiveLinkProvider->UpdateTimecodeSettings(UE::LiveLinkHubTimingUtils::Private::GetTimecodeSettingsFromActiveProfile(), Client);
 				}
 
 				if (Settings->bUseLiveLinkHubAsCustomTimeStepSource)
 				{
-					LiveLinkProvider->UpdateCustomTimeStepSettings(Settings->CustomTimeStepSettings, Client);
+					LiveLinkProvider->UpdateCustomTimeStepSettings(UE::LiveLinkHubTimingUtils::Private::GetCustomTimeStepSettingsFromActiveProfile(), Client);
 				}
 			}
 		}
@@ -186,6 +189,10 @@ public:
 
 				LiveLinkProvider->DisconnectClient(ClientId);
 			}
+		}
+		else
+		{
+			UE_LOGF(LogLiveLinkHub, Warning, "LiveLinkProvider was already destroyed when RemoveAllClients was called");
 		}
 
 		{
@@ -245,6 +252,12 @@ public:
 		}
 
 		return true;
+	}
+
+	virtual ULiveLinkHubSessionData* GetSessionData() const override
+	{
+		FReadScopeLock Locker(SessionDataLock);
+		return SessionData.Get();
 	}
 
 	void AddRestoredClient(FLiveLinkHubUEClientInfo& InOutRestoredClientInfo)

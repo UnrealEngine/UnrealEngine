@@ -153,7 +153,7 @@ bool FAudioVirtualLoop::Virtualize(const FActiveSound& InActiveSound, FAudioDevi
 				if (!PitchModulationSettings.Modulators.IsEmpty())
 				{
 					NewWaveInstanceData.PitchModulationDestination.Init(InAudioDevice.DeviceID, AudioVirtualLoopPrivate::PitchModulationParameterName);
-					NewWaveInstanceData.PitchModulationDestination.UpdateModulators(PitchModulationSettings.Modulators);
+					NewWaveInstanceData.PitchModulationDestination.SetModulators(PitchModulationSettings.Modulators);
 				}
 				
 				OutVirtualLoop.WaveInstanceData.Add(Pair.Key, NewWaveInstanceData);
@@ -171,7 +171,7 @@ bool FAudioVirtualLoop::Virtualize(const FActiveSound& InActiveSound, FAudioDevi
 	{
 		OutVirtualLoop.VolumeConcurrencyDestinations.Add(Audio::FModulationDestination());
 		OutVirtualLoop.VolumeConcurrencyDestinations[DestinationIndex].Init(InAudioDevice.DeviceID, AudioVirtualLoopPrivate::VolumeModulationParameterName, false /* bInIsBuffered */, true /* bInValueNormalized */);
-		OutVirtualLoop.VolumeConcurrencyDestinations[DestinationIndex].UpdateModulators(ModulatorSets[DestinationIndex]);
+		OutVirtualLoop.VolumeConcurrencyDestinations[DestinationIndex].SetModulators(ModulatorSets[DestinationIndex]);
 	}
 
 #if UE_AUDIO_PROFILERTRACE_ENABLED

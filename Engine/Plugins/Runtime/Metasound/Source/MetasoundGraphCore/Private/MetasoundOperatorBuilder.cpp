@@ -447,10 +447,13 @@ namespace Metasound
 			// Set the output destinations on operator infos
 			for (const FDataEdge& Edge : InGraph.GetDataEdges())
 			{
-				const FOperatorID FromOperatorID = GetOperatorID(Edge.From.Node);
-				FGraphOperatorData::FOperatorInfo& OperatorInfo = OperatorMap.FindChecked(FromOperatorID);
+				if ((Edge.From.Node != nullptr) && (Edge.To.Node != nullptr))
+				{
+					const FOperatorID FromOperatorID = GetOperatorID(Edge.From.Node);
+					FGraphOperatorData::FOperatorInfo& OperatorInfo = OperatorMap.FindChecked(FromOperatorID);
 
-				OperatorInfo.OutputConnections.FindOrAdd(Edge.From.Vertex.VertexName).Add(FGraphOperatorData::FVertexDestination{GetOperatorID(Edge.To.Node), Edge.To.Vertex.VertexName});
+					OperatorInfo.OutputConnections.FindOrAdd(Edge.From.Vertex.VertexName).Add(FGraphOperatorData::FVertexDestination{GetOperatorID(Edge.To.Node), Edge.To.Vertex.VertexName});
+				}
 			}
 		}
 	}
@@ -533,7 +536,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			{
 				bFoundUnboundVertex = true;
 				const FNodeClassMetadata& Metadata = InNode.GetMetadata();
-				UE_LOG(LogMetaSound, Warning, TEXT("Operator for node %s v%d.%d contains unbound output vertex %s"), *Metadata.ClassName.ToString(), Metadata.MajorVersion, Metadata.MinorVersion, *OutputBinding.GetVertex().VertexName.ToString());
+				UE_LOGF(LogMetaSound, Warning, "Operator for node %ls v%d.%d contains unbound output vertex %ls", *Metadata.ClassName.ToString(), Metadata.MajorVersion, Metadata.MinorVersion, *OutputBinding.GetVertex().VertexName.ToString());
 			}
 		}
 
@@ -677,7 +680,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 				if (const FAnyDataReference* DataReference = NodeInputData.FindDataReference(InputDestination.Vertex.VertexName))
 				{
-					if (DataReference->GetDataTypeName() == InputDestination.Vertex.DataTypeName)
+					if (IsCastable(DataReference->GetDataTypeName(), InputDestination.Vertex.DataTypeName))
 					{
 						bFoundDataReference = true;
 						OutVertexData.GetInputs().SetVertex(InputDestination.Vertex.VertexName, *DataReference);
@@ -705,7 +708,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				const FOutputVertexInterfaceData& NodeOutputData = OperatorInfo->VertexData.GetOutputs();
 				if (const FAnyDataReference* DataReference = NodeOutputData.FindDataReference(OutputSource.Vertex.VertexName))
 				{
-					if (DataReference->GetDataTypeName() == OutputSource.Vertex.DataTypeName)
+					if (IsCastable(DataReference->GetDataTypeName() , OutputSource.Vertex.DataTypeName))
 					{
 						bFoundDataReference = true;
 						OutVertexData.GetOutputs().SetVertex(OutputSource.Vertex.VertexName, FAnyDataReference{*DataReference});

@@ -2,6 +2,7 @@
 
 namespace UnrealBuildTool.Rules
 {
+	[SupportedTargetTypes(TargetType.Editor, TargetType.Program)]
 	public class OverlayEditor : ModuleRules
 	{
 		public OverlayEditor(ReadOnlyTargetRules Target) : base(Target)

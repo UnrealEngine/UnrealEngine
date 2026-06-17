@@ -305,12 +305,12 @@ void SNiagaraVolumeTextureViewport::Construct(const FArguments&, TSharedPtr<FNia
 
 	PreviewComponent->OverrideMaterials.Add(DuplicateMat);
 	PreviewComponent->bIssueBlockingRequests = false;
-	PreviewComponent->PostLoad();
+	PreviewComponent->ConditionalPostLoad();
 
 	PostProcessComponent->bUnbound = true;
 	PostProcessComponent->bEnabled = true;
 	PostProcessComponent->Settings.bOverride_BloomIntensity = 1;
-	PostProcessComponent->Settings.BloomIntensity = 0.1;
+	PostProcessComponent->Settings.BloomIntensity = 0.1f;
 
 	AdvancedPreviewScene = MakeShareable(new FAdvancedPreviewScene(FPreviewScene::ConstructionValues().SetLightBrightness(35)));
 	AdvancedPreviewScene->SetFloorVisibility(false);
@@ -376,7 +376,7 @@ void SNiagaraVolumeTextureViewport::SetTemperatureMask(ENiagaraRenderTargetVolum
 				NewMask == ENiagaraRenderTargetVolumeVisualizerMask::A,
 				ExprGuid);
 			PreviewComponent->OverrideMaterials[0] = DuplicateMat;
-			PreviewComponent->PostLoad();
+			PreviewComponent->ConditionalPostLoad();
 			SetDensityScale(DensityScale);
 			PreviewComponent->MarkRenderStateDirty();
 			TemparatureMask = NewMask;

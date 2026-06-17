@@ -88,11 +88,20 @@ bool FIspcTestChaosClothingSimulationSolverPreSimulation::RunTest(const FString&
 	const FQuat4d Rotation(1., 1., 1., 1.);
 	// Debug complains that the rotation isn't normalized.
 	const FQuat4d NormalizedRotation(Rotation.GetNormalized());
+
+	constexpr uint32 GroupId = 0;
 	const FRigidTransform3 OldTransform(Softs::FSolverVec3(1.), NormalizedRotation);
 	const FRigidTransform3 NewTransform(Softs::FSolverVec3(10.), NormalizedRotation);
+	TVec3<FReal> ReferenceVelocity(0.);
+	TVec3<FReal> ReferenceAngularVelocity(0.);
 	const TVec3<FRealSingle> LinearVelocity(10.f);
+	const TVec3<FRealSingle> MaxLinearVelocity(TNumericLimits<FRealSingle>::Max());
+	const TVec3<FRealSingle> MaxLinearAcceleration(TNumericLimits<FRealSingle>::Max());
 	const FRealSingle AngularVelocityScale = 1.f;
+	const FRealSingle MaxAngularVelocity = TNumericLimits<FRealSingle>::Max();
+	const FRealSingle MaxAngularAcceleration = TNumericLimits<FRealSingle>::Max();
 	const FRealSingle FicticiousAngularScale = 1.f;
+	constexpr FRealSingle MaxVelocityScale = 1.f;
 
 	bChaos_PreSimulationTransforms_ISPC_Enabled = true;
 	FClothingSimulationSolver ISPCSimulation;
@@ -123,7 +132,23 @@ bool FIspcTestChaosClothingSimulationSolverPreSimulation::RunTest(const FString&
 		}
 
 		ISPCSimulation.ResetStartPose(0, NumParticles);
-		ISPCSimulation.SetReferenceVelocityScale(0, OldTransform, NewTransform, LinearVelocity, AngularVelocityScale, FicticiousAngularScale);
+
+		ISPCSimulation.SetReferenceVelocityScale(
+			GroupId,
+			OldTransform,
+			NewTransform,
+			ReferenceVelocity,
+			ReferenceAngularVelocity,
+			EChaosSoftsSimulationSpace::ReferenceBoneSpace,
+			LinearVelocity,
+			MaxLinearVelocity,
+			MaxLinearAcceleration,
+			AngularVelocityScale,
+			MaxAngularVelocity,
+			MaxAngularAcceleration,
+			FicticiousAngularScale,
+			MaxVelocityScale,
+			FClothingSimulationSolver::EFictitiousForcesModel::None);
 
 		ISPCSimulation.Update(.5); // Calls ApplyPreSimulationTransform()
 	}
@@ -157,12 +182,28 @@ bool FIspcTestChaosClothingSimulationSolverPreSimulation::RunTest(const FString&
 		}
 
 		CPPSimulation.ResetStartPose(0, NumParticles);
-		CPPSimulation.SetReferenceVelocityScale(0, OldTransform, NewTransform, LinearVelocity, AngularVelocityScale, FicticiousAngularScale);
+
+		CPPSimulation.SetReferenceVelocityScale(
+			GroupId,
+			OldTransform,
+			NewTransform,
+			ReferenceVelocity,
+			ReferenceAngularVelocity,
+			EChaosSoftsSimulationSpace::ReferenceBoneSpace,
+			LinearVelocity,
+			MaxLinearVelocity,
+			MaxLinearAcceleration,
+			AngularVelocityScale,
+			MaxAngularVelocity,
+			MaxAngularAcceleration,
+			FicticiousAngularScale,
+			MaxVelocityScale,
+			FClothingSimulationSolver::EFictitiousForcesModel::None);
 
 		CPPSimulation.Update(.5); // Calls ApplyPreSimulationTransform()
 	}
 
-	bChaos_CalculateBounds_ISPC_Enabled = InitialState;
+	bChaos_PreSimulationTransforms_ISPC_Enabled = InitialState;
 
 	for (int32 i = 0; i < NumParticles; ++i)
 	{

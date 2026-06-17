@@ -4,6 +4,9 @@
 
 #include "ControlRig.h"
 #include "DNAReader.h"
+#include "DNA.h"
+#include "DNAAsset.h"
+#include "DNAAssetUserData.h"
 #include "Engine/SkeletalMesh.h"
 #include "RigInstance.h"
 #include "RigLogic.h"
@@ -34,7 +37,7 @@ static FString ConstructCurveName(const FString& NameToSplit, const FString& For
 	if (!NameToSplit.Split(".", &ObjectName, &AttributeName))
 	{
 
-		UE_LOG(LogRigLogicUnit, Error, TEXT("RigUnit_R: Missing '.' in '%s'"),
+		UE_LOGF(LogRigLogicUnit, Error, "RigUnit_R: Missing '.' in '%ls'",
 			*NameToSplit);
 		return TEXT("");
 	}
@@ -69,7 +72,7 @@ FRigUnit_RigLogic_Data& FRigUnit_RigLogic_Data::operator=(const FRigUnit_RigLogi
 	LocalRigRuntimeContext = nullptr;
 	RigInstance = nullptr;
 	InputCurveIndices = Other.InputCurveIndices;
-	NeuralNetMaskCurveIndices = Other.NeuralNetMaskCurveIndices;
+	MLMaskCurveIndices = Other.MLMaskCurveIndices;
 	HierarchyBoneIndices = Other.HierarchyBoneIndices;
 	MorphTargetCurveIndices = Other.MorphTargetCurveIndices;
 	BlendShapeIndices = Other.BlendShapeIndices;
@@ -91,7 +94,7 @@ void FRigUnit_RigLogic_Data::InitializeRigLogic(const URigHierarchy* InHierarchy
 
 	if (!NewContext.IsValid())
 	{
-		UE_LOG(LogRigLogicUnit, Warning, TEXT("No valid DNA file found, abort initialization."));
+		UE_LOGF(LogRigLogicUnit, Warning, "No valid DNA file found, abort initialization.");
 		return;
 	}
 
@@ -122,7 +125,7 @@ void FRigUnit_RigLogic_Data::InitializeRigLogic(const URigHierarchy* InHierarchy
 
 		if (RigLogicConfig.LoadMachineLearnedBehavior)
 		{
-			MapNeuralNetMaskCurveIndices(InHierarchy);
+			MapMLMaskCurveIndices(InHierarchy);
 		}
 		if (RigLogicConfig.LoadBlendShapes)
 		{
@@ -141,7 +144,7 @@ void FRigUnit_RigLogic_Data::MapInputCurveIndices(const URigHierarchy* InHierarc
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_RigUnit_RigLogic_MapInputCurveIndices);
 
-	const IDNAReader* DNABehavior = LocalRigRuntimeContext->BehaviorReader.Get();
+	const IDNAReader* DNABehavior = LocalRigRuntimeContext->DNAReader.Get();
 	const uint32 ControlCount = DNABehavior->GetRawControlCount();
 	InputCurveIndices.Reset(ControlCount);
 	for (uint32_t ControlIndex = 0; ControlIndex < ControlCount; ++ControlIndex)
@@ -158,30 +161,27 @@ void FRigUnit_RigLogic_Data::MapInputCurveIndices(const URigHierarchy* InHierarc
 	}
 }
 
-void FRigUnit_RigLogic_Data::MapNeuralNetMaskCurveIndices(const URigHierarchy* InHierarchy)
+void FRigUnit_RigLogic_Data::MapMLMaskCurveIndices(const URigHierarchy* InHierarchy)
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
-	QUICK_SCOPE_CYCLE_COUNTER(STAT_RigUnit_RigLogic_MapInputCurveIndices);
+	QUICK_SCOPE_CYCLE_COUNTER(STAT_RigUnit_RigLogic_MapMLMaskCurveIndices);
 
-	const IDNAReader* DNABehavior = LocalRigRuntimeContext->BehaviorReader.Get();
-	const uint16 NeuralNetworkCount = DNABehavior->GetNeuralNetworkCount();
-	NeuralNetMaskCurveIndices.SetNum(NeuralNetworkCount);
+	const IDNAReader* DNABehavior = LocalRigRuntimeContext->DNAReader.Get();
+
+	MLMaskCurveIndices.Empty();
 
 	const uint16 MeshCount = DNABehavior->GetMeshCount();
 	for (uint16 MeshIndex = 0; MeshIndex < MeshCount; ++MeshIndex)
 	{
 		const uint16 MeshRegionCount = DNABehavior->GetMeshRegionCount(MeshIndex);
+		MLMaskCurveIndices.Reserve(MLMaskCurveIndices.Num() + MeshRegionCount);
 		for (uint16 RegionIndex = 0; RegionIndex < MeshRegionCount; ++RegionIndex)
 		{
 			const FString& MeshRegionName = DNABehavior->GetMeshRegionName(MeshIndex, RegionIndex);
-			TArrayView<const uint16> NeuralNetworkIndices = DNABehavior->GetNeuralNetworkIndicesForMeshRegion(MeshIndex, RegionIndex);
 			const FString MaskCurveName = TEXT("CTRL_ML_") + MeshRegionName;
 			const FName CurveFName(*MaskCurveName);
 			const int32 CurveIndex = InHierarchy ? InHierarchy->GetIndex(FRigElementKey(CurveFName, ERigElementType::Curve)) : INDEX_NONE;
-			for (const auto NeuralNetworkIndex : NeuralNetworkIndices)
-			{
-				NeuralNetMaskCurveIndices[NeuralNetworkIndex] = CurveIndex;  // Can be INDEX_NONE
-			}
+			MLMaskCurveIndices.Add(CurveIndex);
 		}
 	}
 }
@@ -191,7 +191,7 @@ void FRigUnit_RigLogic_Data::MapJoints(const URigHierarchy* Hierarchy)
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_RigUnit_RigLogic_MapJoints);
 
-	const IDNAReader* DNABehavior = LocalRigRuntimeContext->BehaviorReader.Get();
+	const IDNAReader* DNABehavior = LocalRigRuntimeContext->DNAReader.Get();
 	const uint16 JointCount = DNABehavior->GetJointCount();
 	HierarchyBoneIndices.Reset(JointCount);
 	for (uint16 JointIndex = 0; JointIndex < JointCount ; ++JointIndex)
@@ -208,7 +208,7 @@ void FRigUnit_RigLogic_Data::MapDriverJoints(const URigHierarchy* Hierarchy)
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_RigUnit_RigLogic_MapDriverJoints);
 
-	const IDNAReader* DNABehavior = LocalRigRuntimeContext->BehaviorReader.Get();
+	const IDNAReader* DNABehavior = LocalRigRuntimeContext->DNAReader.Get();
 
 	auto FindJointIndex = [DNABehavior](const FString& JointName)
 		{
@@ -285,7 +285,7 @@ void FRigUnit_RigLogic_Data::MapMorphTargets(const URigHierarchy* InHierarchy)
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_RigUnit_RigLogic_MapMorphTargets);
 
-	const IDNAReader* DNABehavior = LocalRigRuntimeContext->BehaviorReader.Get();
+	const IDNAReader* DNABehavior = LocalRigRuntimeContext->DNAReader.Get();
 	const uint16 LODCount = DNABehavior->GetLODCount();
 
 	MorphTargetCurveIndices.Reset();
@@ -320,7 +320,7 @@ void FRigUnit_RigLogic_Data::MapMaskMultipliers(const URigHierarchy* InHierarchy
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_RigUnit_RigLogic_MapMaskMultipliers);
 
-	const IDNAReader* DNABehavior = LocalRigRuntimeContext->BehaviorReader.Get();
+	const IDNAReader* DNABehavior = LocalRigRuntimeContext->DNAReader.Get();
 	const uint16 LODCount = DNABehavior->GetLODCount();
 	CurveElementIndicesForAnimMaps.Reset();
 	CurveElementIndicesForAnimMaps.AddDefaulted(LODCount);
@@ -401,14 +401,13 @@ void FRigUnit_RigLogic_Data::CalculateRigLogic(const URigHierarchy* InHierarchy,
 
 	if (RigLogicConfig.LoadMachineLearnedBehavior)
 	{
-		const int32 NeuralNetworkCount = RigInstance->GetNeuralNetworkCount();
-		for (int32 NeuralNetworkIndex = 0; NeuralNetworkIndex < NeuralNetworkCount; ++NeuralNetworkIndex)
+		TArrayView<float> MaskBuffer = RigInstance->GetMLMaskValues();
+		for (int32 MaskIndex = 0; MaskIndex < MLMaskCurveIndices.Num(); ++MaskIndex)
 		{
-			const uint32 CurveIndex = NeuralNetMaskCurveIndices[NeuralNetworkIndex];
+			const int32 CurveIndex = MLMaskCurveIndices[MaskIndex];
 			if (InHierarchy->IsCurveValueSetByIndex(CurveIndex))
 			{
-				const float Value = InHierarchy->GetCurveValue(CurveIndex);
-				RigInstance->SetNeuralNetworkMask(NeuralNetworkIndex, Value);
+				MaskBuffer[MaskIndex] = InHierarchy->GetCurveValue(CurveIndex);
 			}
 		}
 	}
@@ -467,7 +466,7 @@ void FRigUnit_RigLogic_Data::UpdateBlendShapeCurves(URigHierarchy* InHierarchy, 
 	}
 	else
 	{
-		UE_LOG(LogRigLogicUnit, Warning, TEXT("Invalid LOD Index for the BlendShapes. Ensure your curve is set up correctly!"));
+		UE_LOGF(LogRigLogicUnit, Warning, "Invalid LOD Index for the BlendShapes. Ensure your curve is set up correctly!");
 	}
 }
 
@@ -495,19 +494,31 @@ void FRigUnit_RigLogic_Data::UpdateAnimMapCurves(URigHierarchy* InHierarchy, TAr
 	}
 	else
 	{
-		UE_LOG(LogRigLogicUnit, Warning, TEXT("Invalid LOD Index for the AnimationMaps. Ensure your curve is set up correctly!"));
+		UE_LOGF(LogRigLogicUnit, Warning, "Invalid LOD Index for the AnimationMaps. Ensure your curve is set up correctly!");
 	}	
 }
 
 TSharedPtr<FSharedRigRuntimeContext> FRigUnit_RigLogic::GetSharedRigRuntimeContext(USkeletalMesh* SkelMesh)
 {
-	UAssetUserData* UserData = SkelMesh->GetAssetUserDataOfClass(UDNAAsset::StaticClass());
-	if (UserData == nullptr)
+	TSharedPtr<FSharedRigRuntimeContext> SharedRigRuntimeContext = nullptr;
+
+	// We either have DNAAssetUserData on SKM and then use it to get DNA asset or we use legacy asset user data as a fallback option in else
+	if (UDNAAssetUserData* DNAAssetUserData = SkelMesh->GetAssetUserData<UDNAAssetUserData>())
 	{
-		return nullptr;
+		if (UDNA* DNA = DNAAssetUserData->DNAAsset)
+		{
+			SharedRigRuntimeContext = DNA->GetRigRuntimeContext();
+		}
 	}
-	UDNAAsset* DNAAsset = Cast<UDNAAsset>(UserData);
-	return DNAAsset->GetRigRuntimeContext();
+	else
+	{
+		if (UDNAAsset* DNAAsset = SkelMesh->GetAssetUserData<UDNAAsset>())
+		{
+			SharedRigRuntimeContext = DNAAsset->GetRigRuntimeContext();
+		}
+	}
+
+	return SharedRigRuntimeContext;
 }
 
 FRigUnit_RigLogic_Execute()
@@ -541,7 +552,7 @@ FRigUnit_RigLogic_Execute()
 			Data.InitializeRigLogic(Hierarchy, RigRuntimeContext);
 			bIsInitialized = true;
 			//const double delta = FPlatformTime::Seconds() - startTime;
-			//UE_LOG(LogRigLogicUnit, Warning, TEXT("RigLogic::Init execution time: %f"), delta);
+			//UE_LOGF(LogRigLogicUnit, Warning, "RigLogic::Init execution time: %f", delta);
 		}
 		
 
@@ -578,7 +589,7 @@ FRigUnit_RigLogic_Execute()
 		}
 
 		//const double delta = FPlatformTime::Seconds() - startTime;
-		//UE_LOG(LogRigLogicUnit, Warning, TEXT("RigLogic::Update execution time: %f"), delta);
+		//UE_LOGF(LogRigLogicUnit, Warning, "RigLogic::Update execution time: %f", delta);
 	}
 }
 

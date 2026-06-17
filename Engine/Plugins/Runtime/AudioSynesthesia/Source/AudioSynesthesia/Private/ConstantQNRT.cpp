@@ -197,7 +197,7 @@ void UConstantQNRT::GetChannelConstantQAtTime(const float InSeconds, const int32
 
 		if (!ConstantQResult->ContainsChannel(InChannel))
 		{
-			UE_LOG(LogAudioSynesthesia, Warning, TEXT("ConstantQNRT does not contain channel %d"), InChannel);
+			UE_LOGF(LogAudioSynesthesia, Warning, "ConstantQNRT does not contain channel %d", InChannel);
 			return;
 		}
 
@@ -220,7 +220,7 @@ void UConstantQNRT::GetNormalizedChannelConstantQAtTime(const float InSeconds, c
 
 		if (!ConstantQResult->ContainsChannel(InChannelIdx))
 		{
-			UE_LOG(LogAudioSynesthesia, Warning, TEXT("ConstantQNRT does not contain channel %d"), InChannelIdx);
+			UE_LOGF(LogAudioSynesthesia, Warning, "ConstantQNRT does not contain channel %d", InChannelIdx);
 			return;
 		}
 

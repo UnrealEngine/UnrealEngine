@@ -17,21 +17,21 @@
 
 template<typename TReaderWriterPair>
 class RegionAffiliationReaderWriterTest : public ::testing::Test {
-    protected:
-        using TStreamReaderImpl = typename std::tuple_element<0, TReaderWriterPair>::type;
-        using TStreamWriterImpl = typename std::tuple_element<1, TReaderWriterPair>::type;
-        using TStreamReader = typename TStreamReaderImpl::ReaderInterface;
-        using TStreamWriter = typename TStreamWriterImpl::WriterInterface;
+protected:
+    using TStreamReaderImpl = typename std::tuple_element<0, TReaderWriterPair>::type;
+    using TStreamWriterImpl = typename std::tuple_element<1, TReaderWriterPair>::type;
+    using TStreamReader = typename TStreamReaderImpl::ReaderInterface;
+    using TStreamWriter = typename TStreamWriterImpl::WriterInterface;
 
-    protected:
-        void SetUp() override {
-            stream = pma::makeScoped<trio::MemoryStream>();
-            reader = pma::makeScoped<TStreamReader>(stream.get());
-            writer = pma::makeScoped<TStreamWriter>(stream.get());
-        }
+protected:
+    void SetUp() override {
+        stream = pma::makeScoped<trio::MemoryStream>();
+        reader = pma::makeScoped<TStreamReader>(stream.get());
+        writer = pma::makeScoped<TStreamWriter>(stream.get());
+    }
 
-    protected:
-        pma::ScopedPtr<trio::MemoryStream> stream;
-        pma::ScopedPtr<TStreamReader> reader;
-        pma::ScopedPtr<TStreamWriter> writer;
+protected:
+    pma::ScopedPtr<trio::MemoryStream> stream;
+    pma::ScopedPtr<TStreamReader> reader;
+    pma::ScopedPtr<TStreamWriter> writer;
 };

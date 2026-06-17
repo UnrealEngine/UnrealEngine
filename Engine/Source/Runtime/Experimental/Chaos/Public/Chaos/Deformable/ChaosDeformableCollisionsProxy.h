@@ -34,7 +34,7 @@ namespace Chaos::Softs
 
 		FCollisionObjectKey Key = FCollisionObjectKey();
 		FTransform Transform = FTransform::Identity;
-		FString Type = "";
+		FString Type;
 		FImplicitObject* Shapes = nullptr;
 	};
 

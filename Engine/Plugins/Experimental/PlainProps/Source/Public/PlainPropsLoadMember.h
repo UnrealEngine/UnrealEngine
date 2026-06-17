@@ -13,6 +13,12 @@ class FRangeLoader;
 class FRangeBinding;
 class FStructRangeLoadIterator;
 
+struct FMemcpyLoadPlan
+{
+	uint32								Size = 0;
+	uint32								Offset = 0;
+};
+
 struct FSchemaLoadHandle
 {
 	FStructSchemaId						LoadId;
@@ -199,21 +205,30 @@ public:
 	PLAINPROPS_API explicit FMemberLoader(FStructLoadView Struct);
 
 	bool							HasMore() const				{ return Reader.HasMore(); }
+	bool							HasSuper() const			{ return Reader.HasSuper(); }
 	
 	FOptionalMemberId				PeekName() const			{ return Reader.PeekName(); }
-	FOptionalMemberId				PeekNameUnchecked() const	{ return Reader.PeekNameUnchecked(); }
+	FMemberId						PeekNameUnchecked() const	{ return Reader.PeekNameUnchecked(); }
 	EMemberKind						PeekKind() const			{ return Reader.PeekKind(); }
 	FMemberType						PeekType() const			{ return Reader.PeekType(); }
 
 	FLeafView						GrabLeaf()					{ return Reader.GrabLeaf(); }
 	PLAINPROPS_API FRangeLoadView	GrabRange();				// @pre PeekKind() == EMemberKind::Range
 	PLAINPROPS_API FStructLoadView	GrabStruct();				// @pre PeekKind() == EMemberKind::Struct
-
 private:
 	FMemberReader			Reader;
 	const FStructSchemaId*	LoadIdIt;
 	const FLoadBatch&		Batch;
 };
+
+// Grab and load super if it exists, call before grabbing from Src
+inline void	TryLoadSuper(void* Dst, /* in-out */ FMemberLoader& Src)
+{
+	if (Src.HasSuper())
+	{
+		LoadStruct(Dst, Src.GrabStruct());
+	}
+}
 
 //////////////////////////////////////////////////////////////////////////
 
@@ -225,7 +240,7 @@ void LoadSole(void* Dst, FStructLoadView Src)
 	FMemory::Memcpy(Dst, Src.Values.Peek(), sizeof(T));
 }
 
-template<>
+template<> inline
 void LoadSole<bool>(void* Dst, FStructLoadView Src)
 {
 	Src.Values.CheckSize(sizeof(bool));

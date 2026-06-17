@@ -1,9 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "Allocator.h"
 #include "AutoRTFM.h"
+#include "AutoRTFM/Testing.h"
 #include "Catch2Includes.h"
+#include "MemoryStats.h"
 
-#include <new>
 #include <stdlib.h>
 
 #ifdef __clang__
@@ -42,7 +44,7 @@ TEST_CASE("Allocators.New")
 	SECTION("With Commit")
 	{
 		int* Data = nullptr;
-		AutoRTFM::Commit([&]
+		AutoRTFM::Testing::Commit([&]
 			{
 				Data = new int(42);
 			});
@@ -75,7 +77,7 @@ TEST_CASE("Allocators.Delete")
 	{
 		int* Data = new int(42);
 
-		AutoRTFM::Commit([&]
+		AutoRTFM::Testing::Commit([&]
 			{
 				delete Data;
 			});
@@ -101,7 +103,7 @@ TEST_CASE("Allocators.ArrayNew")
 	SECTION("With Commit")
 	{
 		int* Data = nullptr;
-		AutoRTFM::Commit([&]
+		AutoRTFM::Testing::Commit([&]
 			{
 				Data = new int[42]();
 				Data[2] = 42;
@@ -136,7 +138,7 @@ TEST_CASE("Allocators.ArrayDelete")
 	{
 		int* Data = new int[42]();
 
-		AutoRTFM::Commit([&]
+		AutoRTFM::Testing::Commit([&]
 			{
 				delete[] Data;
 			});
@@ -169,7 +171,7 @@ TEST_CASE("Allocators.NewNoOpts")
 
 		CLANG_BEGIN_DISABLE_OPTIMIZATIONS
 
-		AutoRTFM::Commit([&]
+		AutoRTFM::Testing::Commit([&]
 			{
 				Data = new int(42);
 			});
@@ -209,7 +211,7 @@ TEST_CASE("Allocators.DeleteNoOpts")
 
 		CLANG_BEGIN_DISABLE_OPTIMIZATIONS
 
-		AutoRTFM::Commit([&]
+		AutoRTFM::Testing::Commit([&]
 			{
 				delete Data;
 			});
@@ -243,7 +245,7 @@ TEST_CASE("Allocators.Free")
 	{
 		void* Data = malloc(32);
 
-		AutoRTFM::Commit([&]
+		AutoRTFM::Testing::Commit([&]
 			{
 				free(Data);
 			});
@@ -273,7 +275,7 @@ TEST_CASE("Allocators.Malloc")
 	SECTION("With Commit")
 	{
 		void* Data = nullptr;
-		AutoRTFM::Commit([&]
+		AutoRTFM::Testing::Commit([&]
 			{
 				Data = malloc(32);
 				*reinterpret_cast<int*>(Data) = 42;
@@ -309,7 +311,7 @@ TEST_CASE("Allocators.Calloc")
 	SECTION("With Commit")
 	{
 		void* Data = nullptr;
-		AutoRTFM::Commit([&]
+		AutoRTFM::Testing::Commit([&]
 			{
 				Data = calloc(5, sizeof(int));
 				*reinterpret_cast<int*>(Data) = 42;
@@ -354,7 +356,7 @@ TEST_CASE("Allocators.Realloc")
 		void* Realloc = nullptr;
 		*reinterpret_cast<int*>(Alloc) = 42;
 
-		AutoRTFM::Commit([&]
+		AutoRTFM::Testing::Commit([&]
 			{
 				Realloc = realloc(Alloc, 64);
 			});
@@ -366,6 +368,31 @@ TEST_CASE("Allocators.Realloc")
 	}
 
 	MSVC_END_DISABLE_WARN_ALLOC_MAYBE_NULL
+}
+
+TEST_CASE("Allocators.MemoryStats.GetTotalBytesAllocated")
+{
+	size_t StartingSize = AutoRTFM::FMemoryStats::GetTotalBytesAllocated();
+
+	void* const Allocate1MBytes = AutoRTFM::FAllocator::Allocate(1'000'000, /*Alignment*/ 1);
+	size_t CurrentSize = AutoRTFM::FMemoryStats::GetTotalBytesAllocated();
+	REQUIRE(StartingSize + 1'000'000 == CurrentSize);
+
+	void* const Allocate49MBytes = AutoRTFM::FAllocator::AllocateZeroed(49'000'000, /*Alignment*/ 1);
+	CurrentSize = AutoRTFM::FMemoryStats::GetTotalBytesAllocated();
+	REQUIRE(StartingSize + 50'000'000 == CurrentSize);
+
+	AutoRTFM::FAllocator::Free(Allocate1MBytes, 1'000'000);
+	CurrentSize = AutoRTFM::FMemoryStats::GetTotalBytesAllocated();
+	REQUIRE(StartingSize + 49'000'000 == CurrentSize);
+
+	void* const Allocate7MBytes = AutoRTFM::FAllocator::Reallocate(Allocate49MBytes, 7'000'000, /*Alignment*/ 1, /*PreviousSize*/ 49'000'000);
+	CurrentSize = AutoRTFM::FMemoryStats::GetTotalBytesAllocated();
+	REQUIRE(StartingSize + 7'000'000 == CurrentSize);
+
+	AutoRTFM::FAllocator::Free(Allocate7MBytes, 7'000'000);
+	CurrentSize = AutoRTFM::FMemoryStats::GetTotalBytesAllocated();
+	REQUIRE(CurrentSize == StartingSize);
 }
 
 #undef CLANG_BEGIN_DISABLE_OPTIMIZATIONS

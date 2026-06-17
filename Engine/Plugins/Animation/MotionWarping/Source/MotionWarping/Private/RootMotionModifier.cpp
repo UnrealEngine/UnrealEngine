@@ -12,6 +12,17 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RootMotionModifier)
 
+
+namespace FMotionWarpingRuntimeCVars
+{
+	// @todo: Switch this to default true after more testing.
+	bool bUseMeshScale = false;
+	static FAutoConsoleVariableRef CVarMotionWarping(
+		TEXT("a.MotionWarping.UseMeshScale"),
+		bUseMeshScale,
+		TEXT("Account for mesh scale when calculating warp points (see CachedOffsetFromWarpPoint)."));
+}
+
 // FMotionWarpingTarget
 ///////////////////////////////////////////////////////////////
 
@@ -55,13 +66,13 @@ FTransform FMotionWarpingTarget::GetTargetTransformFromComponent(const USceneCom
 {
 	if (Comp == nullptr)
 	{
-		UE_LOG(LogMotionWarping, Warning, TEXT("FMotionWarpingTarget::GetTargetTransformFromComponent: Invalid Component"));
+		UE_LOGF(LogMotionWarping, Warning, "FMotionWarpingTarget::GetTargetTransformFromComponent: Invalid Component");
 		return FTransform::Identity;
 	}
 
 	if (Comp->DoesSocketExist(BoneName) == false)
 	{
-		UE_LOG(LogMotionWarping, Warning, TEXT("FMotionWarpingTarget::GetTargetTransformFromComponent: Invalid Bone or Socket. Comp: %s Owner: %s BoneName: %s"),
+		UE_LOGF(LogMotionWarping, Warning, "FMotionWarpingTarget::GetTargetTransformFromComponent: Invalid Bone or Socket. Comp: %ls Owner: %ls BoneName: %ls",
 			*GetNameSafe(Comp), *GetNameSafe(Comp->GetOwner()), *BoneName.ToString());
 
 		return Comp->GetComponentTransform();
@@ -74,9 +85,9 @@ void URootMotionModifier_Warp::Serialize(FArchive& Ar)
 {
 	// Handle change of default blend type
 	Ar.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
+	const int32 CustomVersion = Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID);
 	if (Ar.IsLoading())
 	{
-		const int32 CustomVersion = Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID);
 		if (CustomVersion < FFortniteMainBranchObjectVersion::ChangeDefaultAlphaBlendType)
 		{
 			// Switch the default back to Linear so old data remains the same
@@ -84,8 +95,30 @@ void URootMotionModifier_Warp::Serialize(FArchive& Ar)
 			AddTranslationEasingFunc = EAlphaBlendOption::Linear;
 		}
 	}
-	
+
+	// Now load so any other deprecation fixup can work properly
 	Super::Serialize(Ar);
+
+	if (Ar.IsLoading())
+	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		if (CustomVersion < FFortniteMainBranchObjectVersion::RootMotionModifierRotationOffset)
+		{
+			if (RotationType == EMotionWarpRotationType::OppositeDefault)
+			{
+				RotationType = EMotionWarpRotationType::Default;
+				AdditionalRotationOffset.Yaw += 180.0f;
+				AdditionalRotationOffset.Normalize();
+			}
+			else if ( RotationType == EMotionWarpRotationType::OppositeFacing )
+			{
+				RotationType = EMotionWarpRotationType::Facing;
+				AdditionalRotationOffset.Yaw += 180.0f;
+				AdditionalRotationOffset.Normalize();
+			}
+		}
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
 }
 
 FTransform FMotionWarpingTarget::GetTargetTrasform() const
@@ -135,7 +168,7 @@ void FMotionWarpingTarget::CacheOffset(const FTransform& InTransform)
 		}
 		else
 		{
-			UE_LOG(LogMotionWarping, Warning, TEXT("Motion warping offset is set to VectorFromTargetToOwner but avator actor is invalid"))
+			UE_LOGF(LogMotionWarping, Warning, "Motion warping offset is set to VectorFromTargetToOwner but avator actor is invalid")
 		}
 	}
 }
@@ -167,7 +200,7 @@ void FMotionWarpingTarget::RecalculateOffset(FTransform& InTransform) const
 			}
 			else
 			{
-				UE_LOG(LogMotionWarping, Warning, TEXT("Motion warping offset is set to VectorFromOwnerToTarget but avator actor is invalid"))
+				UE_LOGF(LogMotionWarping, Warning, "Motion warping offset is set to VectorFromOwnerToTarget but avator actor is invalid")
 			}
 			break;
 			
@@ -211,24 +244,49 @@ AActor* URootMotionModifier::GetActorOwner() const
 	return nullptr;
 }
 
-ACharacter* URootMotionModifier::GetCharacterOwner() const
+TSharedPtr<FRootMotionModifierSwapState> URootMotionModifier::GetSwapState() const
 {
-	return Cast<ACharacter>(GetActorOwner());
+	TSharedPtr<FRootMotionModifierSwapState> Result = MakeShared<FRootMotionModifierSwapState>();
+	PopulateSwapState(Result);
+	return Result;
+}
+
+void URootMotionModifier::PopulateSwapState(TSharedPtr<FRootMotionModifierSwapState> InSwapState) const
+{
+	InSwapState->StartTime = StartTime;
+	InSwapState->EndTime = EndTime;
+	InSwapState->PreviousPosition = PreviousPosition;
+	InSwapState->CurrentPosition = CurrentPosition;
+	InSwapState->Weight = Weight;
+	InSwapState->PlayRate = PlayRate;
+	InSwapState->StartTransform = StartTransform;
+	InSwapState->ActualStartTime = ActualStartTime;
+	InSwapState->TotalRootMotionWithinWindow = TotalRootMotionWithinWindow;
+	InSwapState->State = State;
+}
+
+void URootMotionModifier::RestoreFromSwapState(TSharedPtr<FRootMotionModifierSwapState> InSwapState)
+{
+	StartTime = InSwapState->StartTime;
+	EndTime = InSwapState->EndTime;
+	PreviousPosition = InSwapState->PreviousPosition;
+	CurrentPosition = InSwapState->CurrentPosition;
+	Weight = InSwapState->Weight;
+	PlayRate = InSwapState->PlayRate;
+	StartTransform = InSwapState->StartTransform;
+	ActualStartTime = InSwapState->ActualStartTime;
+	TotalRootMotionWithinWindow = InSwapState->TotalRootMotionWithinWindow;
+	State = InSwapState->State;
 }
 
 void URootMotionModifier::Update(const FMotionWarpingUpdateContext& Context)
 {
 	const AActor* ActorOwner = GetActorOwner();
 
-	if (ActorOwner == nullptr)
-	{
-		return;
-	}
-
 	// Mark for removal if our animation is not relevant anymore
 	if (!Context.Animation.IsValid() || Context.Animation.Get() != Animation)
 	{
-		UE_LOG(LogMotionWarping, Verbose, TEXT("MotionWarping: Marking RootMotionModifier for removal. Reason: Animation is not valid. Char: %s Current Animation: %s. Window: Animation: %s [%f %f] [%f %f]"),
+		UE_LOGF(LogMotionWarping, Verbose, "MotionWarping: Marking RootMotionModifier for removal. Reason: Animation is not valid. Char: %ls Current Animation: %ls. Window: Animation: %ls [%f %f] [%f %f]",
 			*GetNameSafe(ActorOwner), *GetNameSafe(Context.Animation.Get()), *GetNameSafe(Animation.Get()), StartTime, EndTime, PreviousPosition, CurrentPosition);
 
 		SetState(ERootMotionModifierState::MarkedForRemoval);
@@ -244,7 +302,7 @@ void URootMotionModifier::Update(const FMotionWarpingUpdateContext& Context)
 	// Mark for removal if the animation already passed the warping window
 	if (PreviousPosition >= EndTime)
 	{
-		UE_LOG(LogMotionWarping, Verbose, TEXT("MotionWarping: Marking RootMotionModifier for removal. Reason: Window has ended. Char: %s Animation: %s [%f %f] [%f %f]"),
+		UE_LOGF(LogMotionWarping, Verbose, "MotionWarping: Marking RootMotionModifier for removal. Reason: Window has ended. Char: %ls Animation: %ls [%f %f] [%f %f]",
 			*GetNameSafe(ActorOwner), *GetNameSafe(Animation.Get()), StartTime, EndTime, PreviousPosition, CurrentPosition);
 
 		SetState(ERootMotionModifierState::MarkedForRemoval);
@@ -258,7 +316,7 @@ void URootMotionModifier::Update(const FMotionWarpingUpdateContext& Context)
 		const float ActualDelta = CurrentPosition - PreviousPosition;
 		if (!FMath::IsNearlyZero(FMath::Abs(ActualDelta - ExpectedDelta), KINDA_SMALL_NUMBER))
 		{
-			UE_LOG(LogMotionWarping, Verbose, TEXT("MotionWarping: Marking RootMotionModifier for removal. Reason: CurrentPosition manually changed. PrevPos: %f CurrPos: %f DeltaTime: %f ExpectedDelta: %f ActualDelta: %f"),
+			UE_LOGF(LogMotionWarping, Verbose, "MotionWarping: Marking RootMotionModifier for removal. Reason: CurrentPosition manually changed. PrevPos: %f CurrPos: %f DeltaTime: %f ExpectedDelta: %f ActualDelta: %f",
 				PreviousPosition, CurrentPosition, Context.DeltaSeconds, ExpectedDelta, ActualDelta);
 
 			SetState(ERootMotionModifierState::MarkedForRemoval);
@@ -308,7 +366,7 @@ void URootMotionModifier::OnStateChanged(ERootMotionModifierState LastState)
 			checkf(OwnerAdapter, TEXT("Root motion modifiers expect an owner and adapter"));
 
 			const FVector CurrentLocation = OwnerAdapter->GetVisualRootLocation();
-			const FQuat CurrentRotation = OwnerAdapter->GetActor()->GetActorQuat();
+			const FQuat CurrentRotation = OwnerAdapter->GetCurrentRotation();
 			
 			ActualStartTime = PreviousPosition;
 
@@ -344,7 +402,7 @@ void URootMotionModifier_Warp::Update(const FMotionWarpingUpdateContext& Context
 		// Disable if there is no target for us
 		if (WarpTargetPtr == nullptr)
 		{
-			UE_LOG(LogMotionWarping, Verbose, TEXT("MotionWarping: Marking RootMotionModifier as Disabled. Reason: Invalid Warp Target (%s). Char: %s Animation: %s [%f %f] [%f %f]"),
+			UE_LOGF(LogMotionWarping, Verbose, "MotionWarping: Marking RootMotionModifier as Disabled. Reason: Invalid Warp Target (%ls). Char: %ls Animation: %ls [%f %f] [%f %f]",
 				*WarpTargetName.ToString(), *GetNameSafe(OwnerComp->GetOwner()), *GetNameSafe(Animation.Get()), StartTime, EndTime, PreviousPosition, CurrentPosition);
 
 			SetState(ERootMotionModifierState::Disabled);
@@ -379,6 +437,15 @@ void URootMotionModifier_Warp::Update(const FMotionWarpingUpdateContext& Context
 					{
 						CachedOffsetFromWarpPoint = UMotionWarpingUtilities::CalculateRootTransformRelativeToWarpPointAtTime(*OwnerAdapter, GetAnimation(), EndTime, WarpPointAnimBoneName);
 					}
+
+					// Scale the animation-space offset by mesh world scale so the target accounts for the scaled skeleton
+					if (FMotionWarpingRuntimeCVars::bUseMeshScale && CachedOffsetFromWarpPoint.IsSet())
+					{
+						if (const USkeletalMeshComponent* Mesh = OwnerAdapter->GetMesh())
+						{
+							CachedOffsetFromWarpPoint.GetValue().ScaleTranslation(Mesh->GetComponentTransform().GetScale3D());
+						}
+					}
 				}
 			}
 
@@ -403,7 +470,7 @@ void URootMotionModifier_Warp::OnTargetTransformChanged()
 	{
 		ActualStartTime = PreviousPosition;
 
-		const FQuat CurrentRotation = WarpingAdapter->GetActor()->GetActorQuat();
+		const FQuat CurrentRotation = WarpingAdapter->GetCurrentRotation();
 		const FVector CurrentLocation = WarpingAdapter->GetVisualRootLocation();
 		StartTransform = FTransform(CurrentRotation, CurrentLocation);
 	}
@@ -419,31 +486,57 @@ void URootMotionModifier_Warp::OnStateChanged(ERootMotionModifierState LastState
 	}
 }
 
+
+TSharedPtr<FRootMotionModifierSwapState> URootMotionModifier_Warp::GetSwapState() const
+{
+	TSharedPtr<FRootMotionModifierSwapState> Result = MakeShared<FRootMotionModifier_WarpSwapState>();
+	PopulateSwapState(Result);
+	return Result;
+}
+
+void URootMotionModifier_Warp::PopulateSwapState(TSharedPtr<FRootMotionModifierSwapState> InSwapState) const
+{
+	Super::PopulateSwapState(InSwapState);
+
+	TSharedPtr<FRootMotionModifier_WarpSwapState> WarpSwapState = StaticCastSharedPtr<FRootMotionModifier_WarpSwapState>(InSwapState);
+
+	WarpSwapState->AdditionalRotationOffset = AdditionalRotationOffset;
+	WarpSwapState->CachedTargetTransform = CachedTargetTransform;
+	WarpSwapState->RootMotionRemainingAfterNotify = RootMotionRemainingAfterNotify;
+	WarpSwapState->CachedOffsetFromWarpPoint = CachedOffsetFromWarpPoint;
+	WarpSwapState->RotationOffset = RotationOffset;
+	WarpSwapState->bWarpingPaused = bWarpingPaused;
+	WarpSwapState->bRootMotionPaused = bRootMotionPaused;
+}
+
+void URootMotionModifier_Warp::RestoreFromSwapState(TSharedPtr<FRootMotionModifierSwapState> InSwapState)
+{
+	Super::RestoreFromSwapState(InSwapState);
+
+	TSharedPtr<FRootMotionModifier_WarpSwapState> WarpSwapState = StaticCastSharedPtr<FRootMotionModifier_WarpSwapState>(InSwapState);
+
+	AdditionalRotationOffset = WarpSwapState->AdditionalRotationOffset;
+	CachedTargetTransform = WarpSwapState->CachedTargetTransform;
+	RootMotionRemainingAfterNotify = WarpSwapState->RootMotionRemainingAfterNotify;
+	CachedOffsetFromWarpPoint = WarpSwapState->CachedOffsetFromWarpPoint;
+	RotationOffset = WarpSwapState->RotationOffset;
+	bWarpingPaused = WarpSwapState->bWarpingPaused;
+	bRootMotionPaused = WarpSwapState->bRootMotionPaused;
+}
+
 FQuat URootMotionModifier_Warp::GetTargetRotation() const
 {
 	switch (RotationType)
 	{
 		case EMotionWarpRotationType::Default:
-			return CachedTargetTransform.GetRotation();
+			return FQuat::MakeFromRotator(AdditionalRotationOffset) * CachedTargetTransform.GetRotation();
 		
 		case EMotionWarpRotationType::Facing:
 			if (const AActor* ActorOwner = GetActorOwner())
 			{
 				const FTransform& ActorTransform = ActorOwner->GetActorTransform();
 				const FVector ToSyncPoint = (CachedTargetTransform.GetLocation() - ActorTransform.GetLocation()).GetSafeNormal2D();
-				return RotationOffset * FRotationMatrix::MakeFromXZ(ToSyncPoint, FVector::UpVector).ToQuat();
-			}
-			break;
-		
-		case EMotionWarpRotationType::OppositeDefault:
-			return FRotationMatrix::MakeFromXZ(CachedTargetTransform.GetRotation().GetForwardVector() * -1, CachedTargetTransform.GetRotation().GetUpVector()).ToQuat();
-
-		case EMotionWarpRotationType::OppositeFacing:
-			if (const AActor* ActorOwner = GetActorOwner())
-			{
-				const FTransform& ActorTransform = ActorOwner->GetActorTransform();
-				const FVector ToSyncPoint = (ActorTransform.GetLocation() - CachedTargetTransform.GetLocation()).GetSafeNormal2D();
-				return RotationOffset * FRotationMatrix::MakeFromXZ(ToSyncPoint, FVector::UpVector).ToQuat();
+				return FQuat::MakeFromRotator(AdditionalRotationOffset) * FRotationMatrix::MakeFromXZ(ToSyncPoint, FVector::UpVector).ToQuat();
 			}
 			break;
 		
@@ -471,7 +564,7 @@ FQuat URootMotionModifier_Warp::WarpRotation(const FTransform& RootMotionDelta, 
 
 	if (const UMotionWarpingBaseAdapter* WarpingAdapter = GetOwnerAdapter())
 	{
-		CurrentRotation = WarpingAdapter->GetActor()->GetActorQuat() * WarpingAdapter->GetBaseVisualRotationOffset();
+		CurrentRotation = WarpingAdapter->GetCurrentRotation() * WarpingAdapter->GetBaseVisualRotationOffset();
 		TargetRotation = CurrentRotation.Inverse() * (GetTargetRotation() * WarpingAdapter->GetBaseVisualRotationOffset() * RootMotionRemainingAfterNotify.GetRotation().Inverse());
 	}
 	else
@@ -522,7 +615,8 @@ FQuat URootMotionModifier_Warp::WarpRotation(const FTransform& RootMotionDelta, 
 		}
 	}
 
-	const FQuat DeltaOut = TargetRotThisFrame * TotalRootMotionRotation.Inverse();
+	FQuat DeltaOut = TargetRotThisFrame * TotalRootMotionRotation.Inverse();
+	DeltaOut = DeltaOut.Equals(FQuat::Identity) ? FQuat::Identity : DeltaOut;
 	
 	return (DeltaOut * RootMotionDelta.GetRotation());
 }
@@ -555,7 +649,7 @@ void URootMotionModifier_Warp::PrintLog(const FString& Name, const FTransform& O
 		const float Speed = WarpedRootMotion.GetTranslation().Size() / DeltaSeconds;
 		const float EndTimeOffset = CurrentPosition - EndTime;
 
-		UE_LOG(LogMotionWarping, Log, TEXT("%s NetMode: %d Char: %s Anim: %s Win: [%f %f][%f %f] DT: %f WT: %f ETOffset: %f Dist2D: %f Z: %f FDist2D: %f FZ: %f Dot: %f Delta: %s (%f) FDelta: %s (%f) Speed: %f Loc: %s FLoc: %s Rot: %s FRot: %s"),
+		UE_LOGF(LogMotionWarping, Log, "%ls NetMode: %d Char: %ls Anim: %ls Win: [%f %f][%f %f] DT: %f WT: %f ETOffset: %f Dist2D: %f Z: %f FDist2D: %f FZ: %f Dot: %f Delta: %ls (%f) FDelta: %ls (%f) Speed: %f Loc: %ls FLoc: %ls Rot: %ls FRot: %ls",
 			*Name, (int32)ActorOwner->GetWorld()->GetNetMode(), *GetNameSafe(ActorOwner), *GetNameSafe(Animation.Get()), StartTime, EndTime, PreviousPosition, CurrentPosition, DeltaSeconds, ActorOwner->GetWorld()->GetTimeSeconds(), EndTimeOffset,
 			CurrentDist2D, (GetTargetLocation().Z - CurrentLocation.Z), FutureDist2D, (GetTargetLocation().Z - FutureLocation.Z), Dot,
 			*OriginalRootMotion.GetTranslation().ToString(), OriginalRootMotion.GetTranslation().Size(), *WarpedRootMotion.GetTranslation().ToString(), WarpedRootMotion.GetTranslation().Size(), Speed,
@@ -669,4 +763,19 @@ URootMotionModifier_Scale* URootMotionModifier_Scale::AddRootMotionModifierScale
 	}
 
 	return nullptr;
+}
+
+
+// URootMotionModifier_Blueprintable
+///////////////////////////////////////////////////////////////
+
+FTransform URootMotionModifier_Blueprintable::ProcessRootMotion(const FTransform& InRootMotion, float DeltaSeconds)
+{
+	check(IsInGameThread()); // checking since BP_ProcessRootMotion is not threadsafe
+	if (const UMotionWarpingBaseAdapter* Adapter = GetOwnerAdapter())
+	{
+		return BP_ProcessRootMotion(Adapter->GetActor(), Adapter->GetMesh(), InRootMotion, DeltaSeconds);
+	}
+
+	return InRootMotion;
 }

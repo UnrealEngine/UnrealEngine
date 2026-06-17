@@ -16,7 +16,7 @@
 #include "StaticMeshResources.h"
 #include "GPUSkinVertexFactory.h"
 #include "Animation/SkeletalMeshVertexAttribute.h"
-#include "Animation/SkinWeightProfile.h"
+#include "Rendering/SkinWeightProfile.h"
 
 class USkinnedAsset;
 #if WITH_EDITOR
@@ -44,13 +44,16 @@ struct FSkelMeshRenderSection
 	/** If true, this section will be visible in ray tracing effects. Turning this off will remove it from ray traced reflections, shadows, etc. */
 	bool bVisibleInRayTracing;
 
+	/** If true, this section contains a unified bone map, meaning all other sections contain the same map with the union of all bones. */
+	bool bUnifiedBoneMap;
+
 	/** Which channel for masking the recompute tangents */
 	ESkinVertexColorChannel RecomputeTangentsVertexMaskChannel;
 
 	/** The offset into the LOD's vertex buffer of this section's vertices. */
 	uint32 BaseVertexIndex;
 
-	/** The extra vertex data for mapping to an APEX clothing simulation mesh. */
+	UE_DEPRECATED(5.8, "Use ClothMappingDataLODs instead.")
 	TArray<FMeshToMeshVertData> ClothMappingData_DEPRECATED;
 
 	/**
@@ -92,6 +95,7 @@ struct FSkelMeshRenderSection
 		, bRecomputeTangent(false)
 		, bCastShadow(true)
 		, bVisibleInRayTracing(true)
+		, bUnifiedBoneMap(false)
 		, RecomputeTangentsVertexMaskChannel(ESkinVertexColorChannel::None)
 		, BaseVertexIndex(0)
 		, NumVertices(0)
@@ -99,6 +103,11 @@ struct FSkelMeshRenderSection
 		, CorrespondClothAssetIndex(-1)
 		, bDisabled(false)
 	{}
+
+	inline bool HasUnifiedBoneMap() const
+	{
+		return bUnifiedBoneMap;
+	}
 
 	inline bool HasClothingData() const
 	{
@@ -124,9 +133,11 @@ struct FSkelMeshRenderSection
 	ENGINE_API friend FArchive& operator<<(FArchive& Ar, FSkelMeshRenderSection& S);
 };
 
-class FSkeletalMeshLODRenderData : public FRefCountBase
+class FSkeletalMeshLODRenderData : public UE::Private::FQueryableRefCountedObject
 {
 public:
+	UE_DEPRECATED(5.8, "Temporary fix. Do not use in production code")
+	mutable FTransactionallySafeCriticalSection RenderDataMutex;
 
 	/** Info about each section of this LOD for rendering */
 	TArray<FSkelMeshRenderSection>	RenderSections;
@@ -158,6 +169,9 @@ public:
 
 	TArray<FBoneIndexType> RequiredBones;
 
+	/** When populated, all sections share the same unified bone map across this LOD. */
+	TConstArrayView<FBoneIndexType> UnifiedBoneMap;
+
 	uint32 BuffersSize;
 
 	/** Precooked ray tracing geometry. Used as source data to build skeletal mesh instance ray tracing geometry. */
@@ -169,10 +183,6 @@ public:
 	uint32 bStreamedDataInlined : 1;
 	/** Whether this LOD is below MinLod */
 	uint32 bIsLODOptional : 1;
-
-#if WITH_EDITOR
-	FByteBulkData BulkData;
-#endif
 
 #if RHI_RAYTRACING
 	/** Game thread reference counter of static skeletal mesh objects referencing this render data */
@@ -207,6 +217,7 @@ public:
 		: BuffersSize(0)
 		, bStreamedDataInlined(true)
 		, bIsLODOptional(false)
+		, bIsDataReady(false)
 	{
 		if (bAddRef)
 		{
@@ -214,10 +225,13 @@ public:
 		}
 	}
 
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	inline ~FSkeletalMeshLODRenderData()
 	{
 		check(GetRefCount() == 0);
 	}
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 
 	/**
 	* Special serialize function passing the owning UObject along as required by FUnytpedBulkData
@@ -243,6 +257,9 @@ public:
 
 	struct FBuildSettings
 	{
+		FBuildSettings() {}
+
+		TConstArrayView<uint16> UnifiedBoneMap;
 		ESkeletalMeshVertexFlags BuildFlags = ESkeletalMeshVertexFlags::None;
 		bool bBuildHalfEdgeBuffers = false;
 	};
@@ -256,12 +273,26 @@ public:
 	void ENGINE_API BuildFromLODModel(
 		const FSkeletalMeshLODModel* InLODModel,
 		TConstArrayView<FSkeletalMeshVertexAttributeInfo> InVertexAttributeInfos = {},
-		const FBuildSettings& InBuildSettings = FBuildSettings{ESkeletalMeshVertexFlags::None, false}
+		const FBuildSettings& InBuildSettings = FBuildSettings{}
 		);
 #endif // WITH_EDITOR
 
+	inline bool HasUnifiedBoneMap() const
+	{
+		return !UnifiedBoneMap.IsEmpty();
+	}
+
+	inline TConstArrayView<FBoneIndexType> GetUnifiedBoneMap() const
+	{
+		return UnifiedBoneMap;
+	}
+
 	uint32 GetNumVertices() const
 	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		UE::TScopeLock Lock(RenderDataMutex);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		
 		return StaticVertexBuffers.PositionVertexBuffer.GetNumVertices();
 	}
 
@@ -293,6 +324,8 @@ public:
 		FSkinWeightVertexBuffer* OverrideBuffer = SkinWeightProfilesData.GetDefaultOverrideBuffer();
 		return OverrideBuffer != nullptr ? OverrideBuffer : &SkinWeightVertexBuffer;
 	}
+	
+	FSkinWeightVertexBuffer* GetSkinWeightProfileVertexBuffer(const FSkinWeightProfileStack& InProfileStack);
 
 	/** Utility function for returning total number of faces in this LOD. */
 	ENGINE_API int32 GetTotalFaces() const;
@@ -325,6 +358,13 @@ public:
 	static bool ShouldForceKeepCPUResources();
 	static bool ShouldKeepCPUResources(const USkinnedAsset* SkinnedAsset, int32 LODIdx, bool bForceKeep);
 
+	/** 
+	* @return Returns true if data is not being streamed/serialized in and is ready for use. If data is being serialized i.e. in midst 
+	* of Serialize(...) where data is being loaded in, especially from a different thread, this will return false. This is an atomic
+	* load and may not be suitable for perf-critical paths. 
+	*/
+	bool IsDataReady() const { return bIsDataReady.Load(); }
+
 private:
 	enum EClassDataStripFlag : uint8
 	{
@@ -339,6 +379,11 @@ private:
 	static bool IsLODInlined(const ITargetPlatform* TargetPlatform, const USkinnedAsset* SkinnedAsset, int32 LODIdx, bool bIsBelowMinLOD);
 
 	static int32 GetNumOptionalLODsAllowed(const ITargetPlatform* TargetPlatform, const USkinnedAsset* SkinnedAsset);
+
+	inline void SetIsDataReady(bool bReady) { bIsDataReady.Store(bReady); }
+
+	/** Atomic bool to indicate if required data has been streamed/serialized in. */
+	TAtomic<bool> bIsDataReady;
 
 	friend class FSkeletalMeshRenderData;
 };

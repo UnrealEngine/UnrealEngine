@@ -49,7 +49,7 @@ struct FMetaHumanCustomizableBodyPart
 	GENERATED_BODY()
 
 	/** Control rig to run on the body part. Evaluation happens after the base skeleton. */
-	UPROPERTY(EditDefaultsOnly, Category = BodyParts)
+	UPROPERTY(EditDefaultsOnly, Category = BodyParts, meta = (DisallowCreateNew))
 	TSubclassOf<UControlRig> ControlRigClass;
 
 	/*

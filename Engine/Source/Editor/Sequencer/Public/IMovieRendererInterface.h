@@ -10,7 +10,7 @@ class UMovieSceneSequence;
 class IMovieRendererInterface
 {
 public:
-	virtual ~IMovieRendererInterface(){}
+	virtual ~IMovieRendererInterface()= default;
 
 	/* Render the given movie scene sequence */
 	virtual void RenderMovie(UMovieSceneSequence*, const TArray<UMovieSceneCinematicShotSection*>& InSections) = 0;

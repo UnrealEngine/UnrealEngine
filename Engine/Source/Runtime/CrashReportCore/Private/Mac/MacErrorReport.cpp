@@ -8,6 +8,7 @@
 #include "CrashReportCoreConfig.h"
 
 #if WITH_CRASHREPORTER
+#include "Mac/MacSystemIncludes.h"
 #include "CrashDebugHelper.h"
 #include "CrashDebugHelperModule.h"
 #endif
@@ -71,7 +72,7 @@ FString FMacErrorReport::FindCrashedAppPath() const
 	}
 	else
 	{
-		UE_LOG(LogStreaming, Error,	TEXT("Failed to read file '%s' error."),*(ReportDirectory / TEXT("Report.wer")));
+		UE_LOGF(LogStreaming, Error,	"Failed to read file '%ls' error.",*(ReportDirectory / TEXT("Report.wer")));
 	}
 #endif
 	return "";
@@ -156,8 +157,9 @@ FText FMacErrorReport::DiagnoseReport() const
 			return FText::FromString("Failed to create diagnosis information.");
 		}
 	}
-#endif
+#else
 	return FText::FromString(TEXT("Failed to load CrashDebugHelper."));
+#endif
 }
 
 #undef LOCTEXT_NAMESPACE

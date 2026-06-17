@@ -98,7 +98,7 @@ protected:
 	//////////////////////////////////////////////////////////////////////////////////////////////
 	virtual uint32 Run() override
 	{
-		UE_LOG(LogDisplayClusterNetwork, Log, TEXT("Session thread %s has started"), *SessionInfo.SessionName);
+		UE_LOGF(LogDisplayClusterNetwork, Log, "Session thread %ls has started", *SessionInfo.SessionName);
 
 		// Using TLS dramatically speeds up clusters with large numbers of nodes
 		FMemory::SetupTLSCachesOnCurrentThread();
@@ -116,7 +116,7 @@ protected:
 			TSharedPtr<TPacketType> Request = FDisplayClusterSocketOperationsHelper<TPacketType>::ReceivePacket();
 			if (!Request)
 			{
-				UE_LOG(LogDisplayClusterNetwork, Warning, TEXT("Session %s: couldn't receive a request packet"), *SessionInfo.SessionName);
+				UE_LOGF(LogDisplayClusterNetwork, Warning, "Session %ls: couldn't receive a request packet", *SessionInfo.SessionName);
 				break;
 			}
 
@@ -127,17 +127,17 @@ protected:
 			const bool bResult = HandleSendResponse(Response);
 			if (!bResult)
 			{
-				UE_LOG(LogDisplayClusterNetwork, Warning, TEXT("Session %s: couldn't send a response packet"), *SessionInfo.SessionName);
+				UE_LOGF(LogDisplayClusterNetwork, Warning, "Session %ls: couldn't send a response packet", *SessionInfo.SessionName);
 				break;
 			}
 
-			UE_LOG(LogDisplayClusterNetwork, Verbose, TEXT("Session %s has processed a packet"), *SessionInfo.SessionName);
+			UE_LOGF(LogDisplayClusterNetwork, Verbose, "Session %ls has processed a packet", *SessionInfo.SessionName);
 		}
 
 		// Set session end time
 		SessionInfo.TimeEnd = FPlatformTime::Seconds();
 
-		UE_LOG(LogDisplayClusterNetwork, Log, TEXT("Session thread %s has finished"), *SessionInfo.SessionName);
+		UE_LOGF(LogDisplayClusterNetwork, Log, "Session thread %ls has finished", *SessionInfo.SessionName);
 
 		// Since we left the cycle above, it means the session has been closed. We need to notify the owning server about that.
 		GetOwner().NotifySessionClosed(SessionInfo);

@@ -102,7 +102,7 @@ void UCommonInputSettings::ValidateData()
   //  }
  
 #if !WITH_EDITOR
-    UE_CLOG(!bInputDataLoaded, LogCommonInput, Warning, TEXT("Trying to access unloaded CommmonInputSettings data. This may force a sync load."));
+    UE_CLOGF(!bInputDataLoaded, LogCommonInput, Warning, "Trying to access unloaded CommmonInputSettings data. This may force a sync load.");
 #endif // !WITH_EDITOR
 
     LoadData();

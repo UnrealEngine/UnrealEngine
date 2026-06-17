@@ -69,7 +69,7 @@ public:
 class FCompMesh
 {
 public:
-	~FCompMesh() {}
+	~FCompMesh() = default;
 
 	FCompSkeleton CompSkeleton;
 
@@ -108,7 +108,7 @@ public:
 		, CurrentData(nullptr)
 		, FbxData(nullptr)
 	{}
-	virtual ~FCompareRowData() {}
+	virtual ~FCompareRowData() = default;
 
 	int32 RowIndex;
 	FCompMesh *CurrentData;

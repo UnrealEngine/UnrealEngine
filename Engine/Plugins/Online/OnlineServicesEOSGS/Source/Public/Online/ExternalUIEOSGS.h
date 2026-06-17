@@ -40,6 +40,7 @@ public:
 	using Super = FExternalUICommon;
 
 	UE_API FExternalUIEOSGS(FOnlineServicesEpicCommon& InOwningSubsystem);
+	UE_API virtual ~FExternalUIEOSGS();
 
 	UE_API virtual void Initialize() override;
 	UE_API virtual void PreShutdown() override;
@@ -54,6 +55,7 @@ protected:
 
 	EOS_HUI UIInterfaceHandle = nullptr;
 	FEOSEventRegistrationPtr OnDisplaySettingsUpdated;
+	bool bLastReportedExclusiveInput = false;
 };
 
 namespace Meta {

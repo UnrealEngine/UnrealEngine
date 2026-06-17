@@ -110,7 +110,7 @@ void UDisplayClusterBlueprintLib::SendClusterEventJsonTo(const FString& Address,
 	}
 	else
 	{
-		UE_LOG(LogDisplayClusterBlueprint, Warning, TEXT("Wrong port number: %d"), Port);
+		UE_LOGF(LogDisplayClusterBlueprint, Warning, "Wrong port number: %d", Port);
 	}
 }
 
@@ -123,7 +123,7 @@ void UDisplayClusterBlueprintLib::SendClusterEventBinaryTo(const FString& Addres
 	}
 	else
 	{
-		UE_LOG(LogDisplayClusterBlueprint, Warning, TEXT("Wrong port number: %d"), Port);
+		UE_LOGF(LogDisplayClusterBlueprint, Warning, "Wrong port number: %d", Port);
 	}
 }
 

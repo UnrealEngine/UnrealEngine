@@ -3,7 +3,6 @@
 
 #include "MetasoundFrontendDocument.h"
 #include "MetasoundFrontendNodeMigration.h"
-#include "MetasoundFrontendNodeUpdateTransform.h"
 #include "MetasoundFrontendRegistryKey.h"
 #include "MetasoundNodeInterface.h"
 #include "MetasoundNodeConstructorParams.h"
@@ -25,6 +24,7 @@ namespace Metasound
 	namespace Frontend
 	{
 		using FIterateMetasoundFrontendClassFunction = TFunctionRef<void(const FMetasoundFrontendClass&)>;
+		class FBaseNodeUpdateTransform;
 	}
 
 	using FIterateMetasoundFrontendClassFunction UE_DEPRECATED(5.6, "Use TIterateMetasoundFrontendClassFunction defined in Metasound::Frontend namespace") = Frontend::FIterateMetasoundFrontendClassFunction;
@@ -42,52 +42,11 @@ namespace Metasound::Frontend
 	public:
 		virtual ~INodeClassRegistryEntry() = default;
 
-		/** Return FNodeClassInfo for the node class.
-			*
-			* Implementations of method should avoid any expensive operations 
-			* (e.g. loading from disk, allocating memory) as this method is called
-			* frequently when querying nodes.
-			*/
-		virtual const FNodeClassInfo& GetClassInfo() const = 0;
+		UE_DEPRECATED(5.8, "NodeClassInfo is actively being deprecated. Use FNodeClassRegistryKey instead (which can be generated from the frontend class)")
+		virtual const FNodeClassInfo& GetClassInfo() const { return FNodeClassInfo::GetInvalid(); }
 
-		/** Create a node given FDefaultNamedVertexNodeConstructorParams.
-			*
-			* If a node can be created with FDefaultNamedVertexNodeConstructorParams, this function
-			* should return a valid node pointer.
-			*/
-		UE_DEPRECATED(5.6, "Node classes should be constructed with FNodeData")
-		virtual TUniquePtr<INode> CreateNode(FDefaultNamedVertexNodeConstructorParams&&) const { return nullptr; }
-
-		/** Create a node given FDefaultNamedVertexWithLiteralNodeConstructorParams.
-			*
-			* If a node can be created with FDefaultNamedVertexWithLiteralNodeConstructorParams, this function
-			* should return a valid node pointer.
-			*/
-		UE_DEPRECATED(5.6, "Node classes should be constructed with FNodeData")
-		virtual TUniquePtr<INode> CreateNode(FDefaultNamedVertexWithLiteralNodeConstructorParams&&) const { return nullptr; }
-
-		/** Create a node given FDefaultLiteralNodeConstructorParams.
-			*
-			* If a node can be created with FDefaultLiteralNodeConstructorParams, this function
-			* should return a valid node pointer.
-			*/
-		UE_DEPRECATED(5.6, "Node classes should be constructed with FNodeData")
-		virtual TUniquePtr<INode> CreateNode(FDefaultLiteralNodeConstructorParams&&) const { return nullptr; }
-
-		/** Create a node given FNodeInitData.
-			*
-			* If a node can be created with FNodeInitData, this function
-			* should return a valid node pointer.
-			*/
-		UE_DEPRECATED(5.6, "Node classes should be constructed with FNodeData")
-		virtual TUniquePtr<INode> CreateNode(const FNodeInitData&) const = 0;
-
-		/** Create a node given FNodeData.
-			*
-			* If a node can be created with FNodeData, this function
-			* should return a valid node pointer.
-			*/
-		UE_API virtual TUniquePtr<INode> CreateNode(FNodeData) const;
+		/** Create a node given FNodeData. */
+		virtual TUniquePtr<INode> CreateNode(FNodeData) const = 0;
 
 		/** Return a FMetasoundFrontendClass which describes the node. */
 		virtual const FMetasoundFrontendClass& GetFrontendClass() const = 0;
@@ -103,6 +62,10 @@ namespace Metasound::Frontend
 		virtual const TSet<FMetasoundFrontendVersion>* GetImplementedInterfaces() const = 0;
 
 		virtual FVertexInterface GetDefaultVertexInterface() const = 0;
+
+		/** Return the FClassInterface for this node class, which includes
+		 * sub-interface and variant schema information. */
+		virtual const FClassInterface& GetClassInterface() const = 0;
 
 		UE_DEPRECATED(5.6, "Node class registry no longer tracks nature of implementation (i.e. if was registered "
 			"from an asset or c++. Use the MetaSoundAssetManager to determine if the class has been defined within an asset(s).")
@@ -229,19 +192,26 @@ namespace Metasound::Frontend
 			}
 		}
 
+		UE_DEPRECATED(5.8, "Use constructor providing RegistryKey instead as NodeClassInfo is actively being deprecated")
 		UE_API FNodeClassRegistryTransaction(ETransactionType InType, const FNodeClassInfo& InNodeClassInfo, FTimeType InTimestamp);
 
+		UE_API FNodeClassRegistryTransaction(ETransactionType InType, FNodeClassRegistryKey InRegistryKey, FTimeType InTimestamp);
+
 		UE_API ETransactionType GetTransactionType() const;
+
+		UE_DEPRECATED(5.8, "NodeClassInfo is actively being deprecated. Use NodeRegistryKey instead (and SearchEngine to enquire about node class data via newer FMetaSoundClassInfo struct)")
 		UE_API const FNodeClassInfo& GetNodeClassInfo() const;
+
 		UE_API FNodeClassRegistryKey GetNodeRegistryKey() const;
 		UE_API FTimeType GetTimestamp() const;
 
 	private:
 		ETransactionType Type;
-		FNodeClassInfo NodeClassInfo;
+		FNodeClassRegistryKey RegistryKey;
 		FTimeType Timestamp;
 	};
-	using FNodeRegistryTransaction = FNodeClassRegistryTransaction;
+
+	using FNodeRegistryTransaction UE_DEPRECATED(5.8, "FNodeRegistryTransaction is now FNodeClassRegistryTransaction") = FNodeClassRegistryTransaction;
 
 	namespace NodeClassRegistryKey
 	{
@@ -341,6 +311,12 @@ namespace Metasound::Frontend
 		
 		/** Unregister a node migration from one plugin and/or module to another. This should be used during module shutdown. */
 		virtual bool UnregisterNodeMigration(const FNodeMigrationInfo& InMigrationInfo) = 0;
+
+		/** Name of the plugin registering this node. */
+		virtual FName GetOwningPluginName(const FNodeClassRegistryKey& InKey) const = 0;
+		
+		/** Name of the module registering this node. */
+		virtual FName GetOwningModuleName(const FNodeClassRegistryKey& InKey) const = 0;
 #endif
 
 		/** Returns true if the provided registry key corresponds to a valid registered node. */
@@ -354,6 +330,7 @@ namespace Metasound::Frontend
 		virtual bool IsNodeNative(const FNodeClassRegistryKey& InKey) const { return false; }
 
 		// Iterates class types in registry.  If InClassType is set to a valid class type (optional), only iterates classes of the given type
+		UE_DEPRECATED(5.8, "This will be used internally only due to thread safety issues. Use Metasound::Frontend::ISearchEngine instead.")
 		virtual void IterateRegistry(FIterateMetasoundFrontendClassFunction InIterFunc, EMetasoundFrontendClassType InClassType = EMetasoundFrontendClassType::Invalid) const = 0;
 
 		// Query for MetaSound Frontend document objects.
@@ -361,6 +338,10 @@ namespace Metasound::Frontend
 		// Get the default vertex interface for the node class entry for the given key, 
 		// returning true on success, false otherwise 
 		virtual bool FindDefaultVertexInterface(const FNodeClassRegistryKey& InKey, FVertexInterface& OutVertexInterface) const = 0;
+
+		/** Get the FClassInterface (with sub-interface/variant schema) for the given key.
+		 * Returns true on success, false if the key is not found. */
+		virtual bool FindClassInterface(const FNodeClassRegistryKey& InKey, FClassInterface& OutClassInterface) const = 0;
 
 		virtual bool FindFrontendClassFromRegistered(const FNodeClassRegistryKey& InKey, FMetasoundFrontendClass& OutClass) const = 0;
 
@@ -387,19 +368,11 @@ namespace Metasound::Frontend
 		 * 
 		 * Returns an invalid TUniquePtr<> if the key is not in the registry. 
 		 */
-		UE_DEPRECATED(5.6, "Node classes should be constructed with FNodeData")
-		virtual TUniquePtr<Metasound::INode> CreateNode(const FNodeClassRegistryKey& InKey, const Metasound::FNodeInitData&) const = 0;
-
-		UE_DEPRECATED(5.6, "Node classes should be constructed with FNodeData")
-		virtual TUniquePtr<Metasound::INode> CreateNode(const FNodeClassRegistryKey& InKey, Metasound::FDefaultLiteralNodeConstructorParams&&) const { return nullptr; }
-
-		UE_DEPRECATED(5.6, "Node classes should be constructed with FNodeData")
-		virtual TUniquePtr<Metasound::INode> CreateNode(const FNodeClassRegistryKey& InKey, Metasound::FDefaultNamedVertexNodeConstructorParams&&) const { return nullptr; }
-
-		UE_DEPRECATED(5.6, "Node classes should be constructed with FNodeData")
-		virtual TUniquePtr<Metasound::INode> CreateNode(const FNodeClassRegistryKey& InKey, Metasound::FDefaultNamedVertexWithLiteralNodeConstructorParams&&) const { return nullptr; }
-
-		virtual bool RegisterConversionNode(const FConverterNodeClassRegistryKey& InNodeKey, const FConverterNodeClassInfo& InNodeInfo) = 0;
+		/** Registers a node as a converter node */
+		virtual bool RegisterConversionNode(const FConverterNodeClassRegistryKey& InConversionKey, const FConverterNodeClassInfo& InNodeInfo) = 0;
+		
+		/** Unregisters a node as a converter node */
+		virtual bool UnregisterConversionNode(const FConverterNodeClassRegistryKey& InConversionKey, const FNodeClassRegistryKey& InNodeKey) = 0;
 
 		// Returns a list of possible nodes to use to convert from FromDataType to ToDataType.
 		// Returns an empty array if none are available.
@@ -407,25 +380,19 @@ namespace Metasound::Frontend
 
 #if WITH_EDITORONLY_DATA
 		// Node Update Transforms
-		// Register a node update transform associated with a registered node class.
-		// Multiple class name/version combinations can be associated with the same node update transform
+		// Register a node update transform associated with a registered node class and major version.
+		// Autoapplied node update transforms will be applied after all minor version updates for the node's major version have been applied during autoupdate 
 PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
 		UE_EXPERIMENTAL(5.7, "Node update transforms are experimental")
-		virtual bool RegisterNodeUpdateTransform(const FNodeClassRegistryKey& InNodeUpdateTransformKey, const TSharedRef<const INodeUpdateTransform>& InNodeUpdateTransform) = 0;
+		virtual void RegisterCustomNodeUpdateTransform(const FMetasoundFrontendClassName& ClassName, int32 MajorVersion, const TSharedRef<const FBaseNodeUpdateTransform>& InTransform) = 0;
+	
+		// Unregister the custom node update transform for this class name and version
 		UE_EXPERIMENTAL(5.7, "Node update transforms are experimental")
-		virtual bool RegisterNodeUpdateTransform(const TArray<const FNodeClassRegistryKey>& InNodeUpdateTransformKeys, const TSharedRef<const INodeUpdateTransform>& InNodeUpdateTransform) = 0;
-		
-		// Unregister the association between a class name and version and a node update transform. 
-		// If other class name/versions are still associated with the transform, it will remain in the registry with that association 
-		UE_EXPERIMENTAL(5.7, "Node update transforms are experimental")
-		virtual bool UnregisterNodeUpdateTransform(const FNodeClassRegistryKey& InNodeUpdateTransformKey) = 0;
-		UE_EXPERIMENTAL(5.7, "Node update transforms are experimental")
-		virtual bool UnregisterNodeUpdateTransform(const TArray<const FNodeClassRegistryKey>& InNodeUpdateTransformKeys) = 0;
+		virtual bool UnregisterCustomNodeUpdateTransform(const FMetasoundFrontendClassName& ClassName, int32 MajorVersion) = 0;
 
 		UE_EXPERIMENTAL(5.7, "Node update transforms are experimental")
-		virtual TSharedPtr<const INodeUpdateTransform> FindNodeUpdateTransform(const FNodeClassRegistryKey& InUpdateKey) const = 0;
+		virtual const TSharedPtr<const FBaseNodeUpdateTransform> FindCustomNodeUpdateTransform(const FMetasoundFrontendClassName& ClassName, int32 MajorVersion) const = 0;
 PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
-
 #endif // WITH_EDITORONLY_DATA
 	};
 } // namespace Metasound::Frontend

@@ -69,16 +69,26 @@ TImplicitObjectScaled<QueryGeomType> ScaleGeomIntoWorldHelper(const TImplicitObj
 	return MakeScaledHelper(QueryGeom, TriMeshScale);
 }
 
-void TransformSweepOutputsHelper(FVec3 TriMeshScale, const FVec3& HitNormal, const FVec3& HitPosition, const FRealSingle LengthScale,
-	const FRealSingle Time, FVec3& OutNormal, FVec3& OutPosition, FRealSingle& OutTime)
+void TransformSweepOutputsHelper(FVec3 TriMeshScale, const FVec3& HitNormal, const FVec3& HitPosition, const FReal LengthScale,
+	const FReal Time, const bool bOutputIncludesScale, FVec3& OutNormal, FVec3& OutPosition, FReal& OutTime)
 {
-	if (ensure(TriMeshScale != FVec3(0.0f)))
+	// To compute correct position/normal, we tested in the scaled space.
+	// If we want to return the unscaled result we have to undo this scaling, otherwise we output as is.
+	if (!bOutputIncludesScale)
 	{
-		FVec3 InvTriMeshScale = 1.0f / TriMeshScale;
-
-		OutTime = Time / LengthScale;
-		OutNormal = (TriMeshScale * HitNormal).GetSafeNormal();
-		OutPosition = InvTriMeshScale * HitPosition;
+		if (ensure(TriMeshScale != FVec3(0.0f)))
+		{
+			FVec3 InvTriMeshScale = 1.0f / TriMeshScale;
+			OutTime = Time / LengthScale;
+			OutNormal = (TriMeshScale * HitNormal).GetSafeNormal();
+			OutPosition = InvTriMeshScale * HitPosition;
+		}
+	}
+	else
+	{
+		OutTime = Time;
+		OutNormal = HitNormal.GetSafeNormal();
+		OutPosition = HitPosition;
 	}
 }
 
@@ -803,6 +813,112 @@ TArray<int32> FTrimeshBVH::FindAllIntersections (const FAABB3& Intersection) con
 }
 
 
+void FTrimeshBVH::Serialize(FChaosArchive& Ar)
+{
+	Ar.UsingCustomVersion(FUE5MainStreamObjectVersion::GUID);
+	Ar << Nodes;
+	Ar << FaceBounds;
+	if (Ar.CustomVer(FUE5MainStreamObjectVersion::GUID) < FUE5MainStreamObjectVersion::RemoveTriangleMeshBVHFaces)
+	{
+		TArray<int32> TmpFaces;
+		Ar << TmpFaces;
+	}
+}
+
+void FTrimeshBVH::InitializeQuantizedBounds(const TParticles<FRealSingle, 3>& Particles, const FTrimeshIndexBuffer& IndexBuffer)
+{
+	// Make sure we don't have the full bounds in memory if we're using quantized bounds
+	FaceBounds.Empty();
+
+	// Helper to convert vectorized AABB to a standard AABB
+	auto StoreAABBVectorized = [](const FAABBVectorized& VecBounds) -> TAABB<FRealSingle, 3>
+	{
+		FVector3f StoreMin, StoreMax;
+		VectorStoreFloat3(VecBounds.GetMin(), &StoreMin.X);
+		VectorStoreFloat3(VecBounds.GetMax(), &StoreMax.X);
+		return TAABB<FRealSingle, 3>(StoreMin, StoreMax);
+	};
+
+	auto GetTriBounds = [&Particles]<typename IndexBufferType>(const IndexBufferType& Buffer, int32 Idx)
+	{
+		FAABB3f Bounds;
+		Bounds.GrowToInclude(Particles.GetX(Buffer[Idx].X));
+		Bounds.GrowToInclude(Particles.GetX(Buffer[Idx].Y));
+		Bounds.GrowToInclude(Particles.GetX(Buffer[Idx].Z));
+		return Bounds;
+	};
+	
+	QuantizedFaceBoundData.SetNumUninitialized(IndexBuffer.GetNumTriangles() * 6 + 1);
+	for (const FNode& Node : Nodes)
+	{
+		for (int32 ChildIndex = 0; ChildIndex < 2; ++ChildIndex)
+		{
+			const FChildData& ChildData = Node.Children;
+			const int32 FaceIndex = ChildData.GetChildOrFaceIndex(ChildIndex);
+			if (FaceIndex != INDEX_NONE)
+			{
+				const uint32 FaceCount = ChildData.GetFaceCount(ChildIndex);
+				if (FaceCount > 0)
+				{
+					TAABB<FRealSingle, 3> NodeBounds = StoreAABBVectorized(ChildData.GetBounds(ChildIndex));
+					uint8* QuantizedBounds = &QuantizedFaceBoundData[FaceIndex * 6];
+					for (uint32 Idx = FaceIndex, End = FaceIndex + FaceCount; Idx < End; ++Idx, QuantizedBounds += 6)
+					{
+						FAABB3f TriBounds = IndexBuffer.RequiresLargeIndices() ?
+							GetTriBounds(IndexBuffer.GetLargeIndexBuffer(), Idx) :
+							GetTriBounds(IndexBuffer.GetSmallIndexBuffer(), Idx);
+						SetQuantizedBounds(QuantizedBounds, NodeBounds, TriBounds);
+					}
+				}
+			}
+		}
+	}
+}
+
+bool FTrimeshBVH::NeedsQuantizedBounds()
+{
+	return !Nodes.IsEmpty() && FaceBounds.IsEmpty();
+}
+
+void FTrimeshBVH::ResetFaceBounds(int32 NumTris, bool bUseQuantized)
+{
+	if (bUseQuantized)
+	{
+		FaceBounds.Empty();
+		QuantizedFaceBoundData.Reset(NumTris * 6 + 1);
+	}
+	else
+	{
+		QuantizedFaceBoundData.Empty();
+		FaceBounds.Reset(NumTris);
+	}
+}
+
+void FTrimeshBVH::AddQuantizedFaceBound(const TAABB<FRealSingle, 3>& NodeBounds, const TAABB<FRealSingle, 3>& TriBounds)
+{
+	QuantizedFaceBoundData.AddUninitialized(6 + (int32)(QuantizedFaceBoundData.IsEmpty()));
+	// Note we always want to leave the last byte for padding, so we use Last(6) instead of Last(5) here
+	SetQuantizedBounds(&QuantizedFaceBoundData.Last(6), NodeBounds, TriBounds);
+}
+
+void FTrimeshBVH::SetQuantizedBounds(uint8* QuantizedData, const TAABB<FRealSingle, 3>& NodeBounds, const TAABB<FRealSingle, 3>& TriBounds)
+{
+	for (int32 Idx = 0; Idx < 3; ++Idx)
+	{
+		FRealSingle NodeBoundsRange = NodeBounds.Max()[Idx] - NodeBounds.Min()[Idx];
+		if (NodeBoundsRange < UE_SMALL_NUMBER)
+		{
+			QuantizedData[Idx] = 0;
+			QuantizedData[Idx + 3] = 255;
+		}
+		else
+		{
+			QuantizedData[Idx] = static_cast<uint8>(FMath::Clamp(FMath::FloorToInt(255.f * (TriBounds.Min()[Idx] - NodeBounds.Min()[Idx]) / NodeBoundsRange), 0, 255));
+			QuantizedData[Idx + 3] = static_cast<uint8>(FMath::Clamp(FMath::CeilToInt(255.f * (TriBounds.Max()[Idx] - NodeBounds.Min()[Idx]) / NodeBoundsRange), 0, 255));
+		}
+	}
+}
+
 FReal FTriangleMeshImplicitObject::PhiWithNormal(const FVec3& x, FVec3& Normal) const
 {
 	FSphere TestSphere(x, 0.0f);
@@ -817,7 +933,7 @@ FReal FTriangleMeshImplicitObject::PhiWithNormal(const FVec3& x, FVec3& Normal) 
 template <typename IdxType>
 bool FTriangleMeshImplicitObject::RaycastImp(const TArray<TVector<IdxType, 3>>& Elements, const FVec3& StartPoint, const FVec3& Dir, const FReal Length, const FReal Thickness, FReal& OutTime, FVec3& OutPosition, FVec3& OutNormal, int32& OutFaceIndex) const
 {
-	FTriangleMeshRaycastVisitor<IdxType> SQVisitor(StartPoint, Dir, Thickness, MParticles, Elements, bCullsBackFaceRaycast);
+	FTriangleMeshRaycastVisitor<IdxType> SQVisitor(StartPoint, Dir, Thickness, MParticles, Elements, bool(MeshSettingsFlags & ETriangleMeshSettingsFlags::CullsBackFaceRaycast));
 
 	if (Thickness > 0)
 	{
@@ -1030,12 +1146,19 @@ int32 FTriangleMeshImplicitObject::GetExternalFaceIndexFromInternal(int32 Intern
 
 bool FTriangleMeshImplicitObject::GetCullsBackFaceRaycast() const
 {
-	return bCullsBackFaceRaycast;
+	return bool(MeshSettingsFlags & ETriangleMeshSettingsFlags::CullsBackFaceRaycast);
 }
 
 void FTriangleMeshImplicitObject::SetCullsBackFaceRaycast(const bool bInCullsBackFace)
 {
-	bCullsBackFaceRaycast = bInCullsBackFace;
+	if (bInCullsBackFace)
+	{
+		MeshSettingsFlags |= ETriangleMeshSettingsFlags::CullsBackFaceRaycast;
+	}
+	else
+	{
+		MeshSettingsFlags &= ~ETriangleMeshSettingsFlags::CullsBackFaceRaycast;
+	}
 }
 
 template <typename IdxType>
@@ -1278,7 +1401,7 @@ struct FTriangleMeshSweepVisitor
 		return true;
 	}
 
-	bool VisitSweep(const TSpatialVisitorData<int32>& VisitData, FRealSingle& CurDataLength)
+	bool VisitSweep(const TSpatialVisitorData<int32>& VisitData, FRealSingle& CurDataUnscaledLength)
 	{
 		const int32 TriIdx = VisitData.Payload;
 
@@ -1344,51 +1467,51 @@ struct FTriangleMeshSweepVisitor
 				}
 			}
 		}
-		FRealSingle Time;
+		FRealSingle ScaledTime;
+		const FRealSingle ScaledCurLength = LengthScale * CurDataUnscaledLength;
 		bool bIsHitting = false;
+
 		if (UNLIKELY(Tri.IsTooBigForSinglePrecision()))
 		{
 			VectorRegister4Double OutPositionDouble, OutNormalDouble;
-			bIsHitting = GJKRaycast2ImplSimd<VectorRegister4Double>(Tri, QueryGeom, VectorRegister4Double(RotationSimd), VectorRegister4Double(TranslationSimd), VectorRegister4Double(RayDirSimd), LengthScale * CurDataLength, Time, OutPositionDouble, OutNormalDouble, bComputeMTD, GlobalVectorConstants::Double1000);
+			bIsHitting = GJKRaycast2ImplSimd<VectorRegister4Double>(Tri, QueryGeom, VectorRegister4Double(RotationSimd), VectorRegister4Double(TranslationSimd), VectorRegister4Double(RayDirSimd), ScaledCurLength, ScaledTime, OutPositionDouble, OutNormalDouble, bComputeMTD, GlobalVectorConstants::Double1000);
 			OutPositionSimd = MakeVectorRegisterFloatFromDouble(OutPositionDouble);
 			OutNormalSimd = MakeVectorRegisterFloatFromDouble(OutNormalDouble);
 		}
 		else
 		{
-			bIsHitting = GJKRaycast2ImplSimd(Tri, QueryGeom, RotationSimd, TranslationSimd, RayDirSimd, LengthScale * CurDataLength, Time, OutPositionSimd, OutNormalSimd, bComputeMTD, GlobalVectorConstants::Float1000);
+			bIsHitting = GJKRaycast2ImplSimd(Tri, QueryGeom, RotationSimd, TranslationSimd, RayDirSimd, ScaledCurLength, ScaledTime, OutPositionSimd, OutNormalSimd, bComputeMTD, GlobalVectorConstants::Float1000);
 		}
 		if(bIsHitting)
 		{
 			// Parallel sweeps should still be culled (if culls back-face is enabled) if there is no initial intersection. 
 			// We still want to keep a sweep if there is initial intersection.
-			if (Time > 0 && bIsParallelSweepAndCullsBackFace)
+			if (ScaledTime > 0 && bIsParallelSweepAndCullsBackFace)
 			{
 				return true;
 			}
 
-			// Time is world scale, OutTime is local scale.
-			if(Time < LengthScale * OutTime)
+			if(ScaledTime < OutTime)
 			{
+				OutTime = ScaledTime;
 
-				FVec3 HitPosition;
-				FVec3 HitNormal;
 				alignas(16) FRealSingle OutFloat[4];
 				VectorStoreAligned(OutNormalSimd, OutFloat);
-				HitNormal.X = OutFloat[0];
-				HitNormal.Y = OutFloat[1];
-				HitNormal.Z = OutFloat[2];
+				OutNormal.X = OutFloat[0];
+				OutNormal.Y = OutFloat[1];
+				OutNormal.Z = OutFloat[2];
 
 				VectorStoreAligned(OutPositionSimd, OutFloat);
-				HitPosition.X = OutFloat[0];
-				HitPosition.Y = OutFloat[1];
-				HitPosition.Z = OutFloat[2];
-				TransformSweepOutputsHelper(TriMeshScale, HitNormal, HitPosition, LengthScale, Time, OutNormal, OutPosition, OutTime);
+				OutPosition.X = OutFloat[0];
+				OutPosition.Y = OutFloat[1];
+				OutPosition.Z = OutFloat[2];
 
 				OutFaceIndex = TriIdx;
 				VectorStoreFloat3(TriNormal, &OutFaceNormal);
-
+				
 				// We have an initial overlap (MTD of 0 counts). We cannot terminate early as there might be a "better" hit (one with a more negative Time).
-				if(Time <= 0)
+				FRealSingle UnscaledTime = OutTime / LengthScale;
+				if(UnscaledTime <= 0)
 				{
 					// In an ideal world, we'd update CurrentLength to 0 so as to prevent getting any non-zero TOI intersections,
 					// however GJKRaycast does not allow a ray length of 0. We could switch to GJKPenetration, 
@@ -1396,11 +1519,11 @@ struct FTriangleMeshSweepVisitor
 					// Doing this will always produce the correct result (in the edge case we get a TOI between 0 and espilon, we'll still pick the smallest TOI).
 					// This might be slightly slower in this edge case as GJK might've been able to terminate earlier.
 					// #TODO Replace this pathway with a call to GJKPenetration when a SIMD version is created.
-					CurDataLength = UE_KINDA_SMALL_NUMBER;
+					CurDataUnscaledLength = UE_KINDA_SMALL_NUMBER;
 					return true;
 				}
 
-				CurDataLength = static_cast<FRealSingle>(OutTime);
+				CurDataUnscaledLength = static_cast<FRealSingle>(UnscaledTime);
 			}
 		}
 
@@ -1440,7 +1563,7 @@ struct FTriangleMeshSweepVisitorCCD
 {
 	FTriangleMeshSweepVisitorCCD(const FTriangleMeshImplicitObject& InTriMesh, const TArray<TVec3<IdxType>>& InElements, const QueryGeomType& InQueryGeom,
 		const FVec3& InScaledDirNormalized, const FReal InLengthScale, const FReal InLength, const FRigidTransform3& InScaledStartTM, FVec3 InTriMeshScale, FReal InCullsBackFaceSweepsCode, const FReal InIgnorePenetration, const FReal InTargetPenetration)
-		: OutDistance(TNumericLimits<FRealSingle>::Max())
+		: OutTOI(TNumericLimits<FRealSingle>::Max())
 		, OutPhi(TNumericLimits<FRealSingle>::Max())
 		, OutFaceIndex(INDEX_NONE)
 		, TriMesh(InTriMesh)
@@ -1488,7 +1611,7 @@ struct FTriangleMeshSweepVisitorCCD
 		return true;
 	}
 
-	bool VisitSweep(const TSpatialVisitorData<int32>& VisitData, FRealSingle& CurDataLength)
+	bool VisitSweep(const TSpatialVisitorData<int32>& VisitData, FRealSingle& CurDataUnscaledLength)
 	{
 		const int32 TriIdx = VisitData.Payload;
 
@@ -1538,9 +1661,10 @@ struct FTriangleMeshSweepVisitorCCD
 			return true;
 		}
 
-		FRealSingle Distance;
+		const FRealSingle ScaledCurLength = LengthScale * CurDataUnscaledLength;
+		FRealSingle ScaledDistance;
 		VectorRegister4Float PositionSimd, NormalSimd;
-		if (GJKRaycast2ImplSimd(Tri, QueryGeom, RotationSimd, TranslationSimd, RayDirSimd, LengthScale * CurDataLength, Distance, PositionSimd, NormalSimd, true, GlobalVectorConstants::Float1000))
+		if (GJKRaycast2ImplSimd(Tri, QueryGeom, RotationSimd, TranslationSimd, RayDirSimd, ScaledCurLength, ScaledDistance, PositionSimd, NormalSimd, true, GlobalVectorConstants::Float1000))
 		{
 			const VectorRegister4Float DirDotNormalSimd = VectorDot3(RayDirSimd, NormalSimd);
 			FReal DirDotNormal;
@@ -1548,31 +1672,26 @@ struct FTriangleMeshSweepVisitorCCD
 
 			// Calculate the time to reach a depth of TargetPenetration
 			FReal TargetTOI, TargetPhi;
-			ComputeSweptContactTOIAndPhiAtTargetPenetration(DirDotNormal, LengthScale * CurDataLength, FReal(Distance), IgnorePenetration, TargetPenetration, TargetTOI, TargetPhi);
+			// Make sure to compute the TOI against the original length, not the current length.
+			const FReal ScaledLength = Length * LengthScale;
+			ComputeSweptContactTOIAndPhiAtTargetPenetration(DirDotNormal, ScaledLength, FReal(ScaledDistance), IgnorePenetration, TargetPenetration, TargetTOI, TargetPhi);
 
-			// TargetDistance is local scale, OutDistance is local scale.
-			const FRealSingle TargetDistance = FRealSingle(TargetTOI) * CurDataLength;
-			if (TargetDistance < CurDataLength)
+			if (ScaledDistance < ScaledCurLength)
 			{
-				CurDataLength = TargetDistance;
+				CurDataUnscaledLength = FRealSingle(ScaledDistance) / LengthScale;
+				VectorStoreFloat3(MakeVectorRegisterDouble(PositionSimd), &OutPosition);
+				VectorStoreFloat3(MakeVectorRegisterDouble(NormalSimd), &OutNormal);
 
-				// Transform results back into world scale and save
-				FVec3 HitPosition;
-				FVec3 HitNormal;
-				FRealSingle TOI;	// Unused
-				VectorStoreFloat3(MakeVectorRegisterDouble(PositionSimd), &HitPosition);
-				VectorStoreFloat3(MakeVectorRegisterDouble(NormalSimd), &HitNormal);
-				TransformSweepOutputsHelper(TriMeshScale, HitNormal, HitPosition, LengthScale, TargetDistance, OutNormal, OutPosition, TOI);
-				OutDistance = TargetDistance;
+				OutTOI = TargetTOI;
 				OutPhi = TargetPhi;
 				OutFaceIndex = TriIdx;
 			}
 		}
 
-		return (CurDataLength > 0);
+		return (CurDataUnscaledLength > 0);
 	}
 
-	FReal OutDistance;
+	FReal OutTOI;
 	FReal OutPhi;
 	FVec3 OutPosition;
 	FVec3 OutNormal;
@@ -1637,7 +1756,7 @@ FVec3 SafeInvScale(const FVec3& Scale)
 template <typename QueryGeomType>
 bool FTriangleMeshImplicitObject::SweepGeomImp(const QueryGeomType& QueryGeom, const FRigidTransform3& StartTM, const FVec3& Dir, 
 	const FReal Length, FReal& OutTime, FVec3& OutPosition, FVec3& OutNormal, int32& OutFaceIndex, FVec3& OutFaceNormal, const FReal Thickness, 
-	const bool bComputeMTD, FVec3 TriMeshScale) const
+	const bool bComputeMTD, FVec3 TriMeshScale, bool bOutputIncludesScale) const
 {
 	//QUICK_SCOPE_CYCLE_COUNTER(TrimeshSweep);
 	// Compute scaled sweep inputs to cache in visitor.
@@ -1651,7 +1770,7 @@ bool FTriangleMeshImplicitObject::SweepGeomImp(const QueryGeomType& QueryGeom, c
 	{
 		// When length is zero, the direction of the ray is currently a hardcoded value (since it's computed from the start/end which would be equal). 
 		// We don't want the backface culling check to be arbitrary based upon the hardcoded direction, so we disable it with zero-length sweeps.
-		const FReal CullsBackFaceRaycastCode = (bCullsBackFaceRaycast && Length != 0) ? GetWindingOrder(TriMeshScale) : 0.f;
+		const FReal CullsBackFaceRaycastCode = (bool(MeshSettingsFlags & ETriangleMeshSettingsFlags::CullsBackFaceRaycast) && Length != 0) ? GetWindingOrder(TriMeshScale) : 0.f;
 		using VisitorType = FTriangleMeshSweepVisitor<QueryGeomType,decltype(Elements[0][0])>;
 		VisitorType SQVisitor(*this, Elements, QueryGeom, ScaledDirNormalized, LengthScale, ScaledStartTM, bComputeMTD, TriMeshScale, CullsBackFaceRaycastCode);
 
@@ -1661,11 +1780,10 @@ bool FTriangleMeshImplicitObject::SweepGeomImp(const QueryGeomType& QueryGeom, c
 		const FVec3 Inflation = QueryBounds.Extents() * InvTriMeshScale.GetAbs() * 0.5 + FVec3(Thickness);
 		FastBVH.template Sweep<VisitorType>(StartPoint, Dir, Length, Inflation, SQVisitor);
 
-		if(SQVisitor.OutTime <= Length)
+		// OutTime is always in scaled space
+		if (SQVisitor.OutTime <= Length * LengthScale)
 		{
-			OutTime = SQVisitor.OutTime;
-			OutPosition = SQVisitor.OutPosition;
-			OutNormal = SQVisitor.OutNormal;
+			TransformSweepOutputsHelper(TriMeshScale, SQVisitor.OutNormal, SQVisitor.OutPosition, LengthScale, SQVisitor.OutTime, bOutputIncludesScale, OutNormal, OutPosition, OutTime);
 			OutFaceIndex = SQVisitor.OutFaceIndex;
 			OutFaceNormal = GetFaceNormal(OutFaceIndex);
 			bHit = true;
@@ -1683,49 +1801,49 @@ bool FTriangleMeshImplicitObject::SweepGeomImp(const QueryGeomType& QueryGeom, c
 	return bHit;
 }
 
-bool FTriangleMeshImplicitObject::SweepGeom(const TSphere<FReal,3>& QueryGeom, const FRigidTransform3& StartTM, const FVec3& Dir, const FReal Length, FReal& OutTime, FVec3& OutPosition, FVec3& OutNormal, int32& OutFaceIndex, FVec3& OutFaceNormal, const FReal Thickness, const bool bComputeMTD, FVec3 TriMeshScale) const
+bool FTriangleMeshImplicitObject::SweepGeom(const TSphere<FReal,3>& QueryGeom, const FRigidTransform3& StartTM, const FVec3& Dir, const FReal Length, FReal& OutTime, FVec3& OutPosition, FVec3& OutNormal, int32& OutFaceIndex, FVec3& OutFaceNormal, const FReal Thickness, const bool bComputeMTD, FVec3 TriMeshScale, bool bOutputIncludesScale) const
 {
-	return SweepGeomImp(QueryGeom, StartTM, Dir, Length, OutTime, OutPosition, OutNormal, OutFaceIndex, OutFaceNormal, Thickness, bComputeMTD, TriMeshScale);
+	return SweepGeomImp(QueryGeom, StartTM, Dir, Length, OutTime, OutPosition, OutNormal, OutFaceIndex, OutFaceNormal, Thickness, bComputeMTD, TriMeshScale, bOutputIncludesScale);
 }
 
-bool FTriangleMeshImplicitObject::SweepGeom(const TBox<FReal, 3>& QueryGeom, const FRigidTransform3& StartTM, const FVec3& Dir, const FReal Length, FReal& OutTime, FVec3& OutPosition, FVec3& OutNormal, int32& OutFaceIndex, FVec3& OutFaceNormal, const FReal Thickness, const bool bComputeMTD, FVec3 TriMeshScale) const
+bool FTriangleMeshImplicitObject::SweepGeom(const TBox<FReal, 3>& QueryGeom, const FRigidTransform3& StartTM, const FVec3& Dir, const FReal Length, FReal& OutTime, FVec3& OutPosition, FVec3& OutNormal, int32& OutFaceIndex, FVec3& OutFaceNormal, const FReal Thickness, const bool bComputeMTD, FVec3 TriMeshScale, bool bOutputIncludesScale) const
 {
-	return SweepGeomImp(QueryGeom, StartTM, Dir, Length, OutTime, OutPosition, OutNormal, OutFaceIndex, OutFaceNormal, Thickness, bComputeMTD, TriMeshScale);
+	return SweepGeomImp(QueryGeom, StartTM, Dir, Length, OutTime, OutPosition, OutNormal, OutFaceIndex, OutFaceNormal, Thickness, bComputeMTD, TriMeshScale, bOutputIncludesScale);
 }
 
-bool FTriangleMeshImplicitObject::SweepGeom(const FCapsule& QueryGeom, const FRigidTransform3& StartTM, const FVec3& Dir, const FReal Length, FReal& OutTime, FVec3& OutPosition, FVec3& OutNormal, int32& OutFaceIndex, FVec3& OutFaceNormal, const FReal Thickness, const bool bComputeMTD, FVec3 TriMeshScale) const
+bool FTriangleMeshImplicitObject::SweepGeom(const FCapsule& QueryGeom, const FRigidTransform3& StartTM, const FVec3& Dir, const FReal Length, FReal& OutTime, FVec3& OutPosition, FVec3& OutNormal, int32& OutFaceIndex, FVec3& OutFaceNormal, const FReal Thickness, const bool bComputeMTD, FVec3 TriMeshScale, bool bOutputIncludesScale) const
 {
-	return SweepGeomImp(QueryGeom, StartTM, Dir, Length, OutTime, OutPosition, OutNormal, OutFaceIndex, OutFaceNormal, Thickness, bComputeMTD, TriMeshScale);
+	return SweepGeomImp(QueryGeom, StartTM, Dir, Length, OutTime, OutPosition, OutNormal, OutFaceIndex, OutFaceNormal, Thickness, bComputeMTD, TriMeshScale, bOutputIncludesScale);
 }
 
-bool FTriangleMeshImplicitObject::SweepGeom(const FConvex& QueryGeom, const FRigidTransform3& StartTM, const FVec3& Dir, const FReal Length, FReal& OutTime, FVec3& OutPosition, FVec3& OutNormal, int32& OutFaceIndex, FVec3& OutFaceNormal, const FReal Thickness, const bool bComputeMTD, FVec3 TriMeshScale) const
+bool FTriangleMeshImplicitObject::SweepGeom(const FConvex& QueryGeom, const FRigidTransform3& StartTM, const FVec3& Dir, const FReal Length, FReal& OutTime, FVec3& OutPosition, FVec3& OutNormal, int32& OutFaceIndex, FVec3& OutFaceNormal, const FReal Thickness, const bool bComputeMTD, FVec3 TriMeshScale, bool bOutputIncludesScale) const
 {
-	return SweepGeomImp(QueryGeom, StartTM, Dir, Length, OutTime, OutPosition, OutNormal, OutFaceIndex, OutFaceNormal, Thickness, bComputeMTD, TriMeshScale);
+	return SweepGeomImp(QueryGeom, StartTM, Dir, Length, OutTime, OutPosition, OutNormal, OutFaceIndex, OutFaceNormal, Thickness, bComputeMTD, TriMeshScale, bOutputIncludesScale);
 }
 
-bool FTriangleMeshImplicitObject::SweepGeom(const TImplicitObjectScaled<FSphere>& QueryGeom, const FRigidTransform3& StartTM, const FVec3& Dir, const FReal Length, FReal& OutTime, FVec3& OutPosition, FVec3& OutNormal, int32& OutFaceIndex, FVec3& OutFaceNormal, const FReal Thickness, const bool bComputeMTD, FVec3 TriMeshScale) const
+bool FTriangleMeshImplicitObject::SweepGeom(const TImplicitObjectScaled<FSphere>& QueryGeom, const FRigidTransform3& StartTM, const FVec3& Dir, const FReal Length, FReal& OutTime, FVec3& OutPosition, FVec3& OutNormal, int32& OutFaceIndex, FVec3& OutFaceNormal, const FReal Thickness, const bool bComputeMTD, FVec3 TriMeshScale, bool bOutputIncludesScale) const
 {
-	return SweepGeomImp(QueryGeom, StartTM, Dir, Length, OutTime, OutPosition, OutNormal, OutFaceIndex, OutFaceNormal, Thickness, bComputeMTD, TriMeshScale);
+	return SweepGeomImp(QueryGeom, StartTM, Dir, Length, OutTime, OutPosition, OutNormal, OutFaceIndex, OutFaceNormal, Thickness, bComputeMTD, TriMeshScale, bOutputIncludesScale);
 }
 
-bool FTriangleMeshImplicitObject::SweepGeom(const TImplicitObjectScaled<TBox<FReal, 3>>& QueryGeom, const FRigidTransform3& StartTM, const FVec3& Dir, const FReal Length, FReal& OutTime, FVec3& OutPosition, FVec3& OutNormal, int32& OutFaceIndex, FVec3& OutFaceNormal, const FReal Thickness, const bool bComputeMTD, FVec3 TriMeshScale) const
+bool FTriangleMeshImplicitObject::SweepGeom(const TImplicitObjectScaled<TBox<FReal, 3>>& QueryGeom, const FRigidTransform3& StartTM, const FVec3& Dir, const FReal Length, FReal& OutTime, FVec3& OutPosition, FVec3& OutNormal, int32& OutFaceIndex, FVec3& OutFaceNormal, const FReal Thickness, const bool bComputeMTD, FVec3 TriMeshScale, bool bOutputIncludesScale) const
 {
-	return SweepGeomImp(QueryGeom, StartTM, Dir, Length, OutTime, OutPosition, OutNormal, OutFaceIndex, OutFaceNormal, Thickness, bComputeMTD, TriMeshScale);
+	return SweepGeomImp(QueryGeom, StartTM, Dir, Length, OutTime, OutPosition, OutNormal, OutFaceIndex, OutFaceNormal, Thickness, bComputeMTD, TriMeshScale, bOutputIncludesScale);
 }
 
-bool FTriangleMeshImplicitObject::SweepGeom(const TImplicitObjectScaled<FCapsule>& QueryGeom, const FRigidTransform3& StartTM, const FVec3& Dir, const FReal Length, FReal& OutTime, FVec3& OutPosition, FVec3& OutNormal, int32& OutFaceIndex, FVec3& OutFaceNormal, const FReal Thickness, const bool bComputeMTD, FVec3 TriMeshScale) const
+bool FTriangleMeshImplicitObject::SweepGeom(const TImplicitObjectScaled<FCapsule>& QueryGeom, const FRigidTransform3& StartTM, const FVec3& Dir, const FReal Length, FReal& OutTime, FVec3& OutPosition, FVec3& OutNormal, int32& OutFaceIndex, FVec3& OutFaceNormal, const FReal Thickness, const bool bComputeMTD, FVec3 TriMeshScale, bool bOutputIncludesScale) const
 {
-	return SweepGeomImp(QueryGeom, StartTM, Dir, Length, OutTime, OutPosition, OutNormal, OutFaceIndex, OutFaceNormal, Thickness, bComputeMTD, TriMeshScale);
+	return SweepGeomImp(QueryGeom, StartTM, Dir, Length, OutTime, OutPosition, OutNormal, OutFaceIndex, OutFaceNormal, Thickness, bComputeMTD, TriMeshScale, bOutputIncludesScale);
 }
 
-bool FTriangleMeshImplicitObject::SweepGeom(const TImplicitObjectScaled<FConvex>& QueryGeom, const FRigidTransform3& StartTM, const FVec3& Dir, const FReal Length, FReal& OutTime, FVec3& OutPosition, FVec3& OutNormal, int32& OutFaceIndex, FVec3& OutFaceNormal, const FReal Thickness, const bool bComputeMTD, FVec3 TriMeshScale) const
+bool FTriangleMeshImplicitObject::SweepGeom(const TImplicitObjectScaled<FConvex>& QueryGeom, const FRigidTransform3& StartTM, const FVec3& Dir, const FReal Length, FReal& OutTime, FVec3& OutPosition, FVec3& OutNormal, int32& OutFaceIndex, FVec3& OutFaceNormal, const FReal Thickness, const bool bComputeMTD, FVec3 TriMeshScale, bool bOutputIncludesScale) const
 {
-	return SweepGeomImp(QueryGeom, StartTM, Dir, Length, OutTime, OutPosition, OutNormal, OutFaceIndex, OutFaceNormal, Thickness, bComputeMTD, TriMeshScale);
+	return SweepGeomImp(QueryGeom, StartTM, Dir, Length, OutTime, OutPosition, OutNormal, OutFaceIndex, OutFaceNormal, Thickness, bComputeMTD, TriMeshScale, bOutputIncludesScale);
 }
 
 
 template<typename QueryGeomType>
-bool FTriangleMeshImplicitObject::SweepGeomCCDImp(const QueryGeomType& QueryGeom, const FRigidTransform3& StartTM, const FVec3& Dir, const FReal Length, const FReal InIgnorePenetration, const FReal InTargetPenetration, FReal& OutTOI, FReal& OutPhi, FVec3& OutPosition, FVec3& OutNormal, int32& OutFaceIndex, FVec3& OutFaceNormal, const FVec3& TriMeshScale) const
+bool FTriangleMeshImplicitObject::SweepGeomCCDImp(const QueryGeomType& QueryGeom, const FRigidTransform3& StartTM, const FVec3& Dir, const FReal Length, const FReal InIgnorePenetration, const FReal InTargetPenetration, FReal& OutTOI, FReal& OutPhi, FVec3& OutPosition, FVec3& OutNormal, int32& OutFaceIndex, FVec3& OutFaceNormal, const FVec3& TriMeshScale, bool bOutputIncludesScale) const
 {
 	// Compute scaled sweep inputs to cache in visitor.
 	FVec3 ScaledDirNormalized;
@@ -1740,7 +1858,7 @@ bool FTriangleMeshImplicitObject::SweepGeomCCDImp(const QueryGeomType& QueryGeom
 		const FReal IgnorePenetration = CVars::bCCDNewTargetDepthMode ? InIgnorePenetration : 0;
 		const FReal TargetPenetration = CVars::bCCDNewTargetDepthMode ? InTargetPenetration : 0;
 
-		const FReal CullsBackFaceRaycastCode = bCullsBackFaceRaycast ? GetWindingOrder(TriMeshScale) : 0.f;
+		const FReal CullsBackFaceRaycastCode = bool(MeshSettingsFlags & ETriangleMeshSettingsFlags::CullsBackFaceRaycast) ? GetWindingOrder(TriMeshScale) : 0.f;
 		using VisitorType = FTriangleMeshSweepVisitorCCD<QueryGeomType, decltype(Elements[0][0])>;
 		VisitorType SQVisitor(*this, Elements, QueryGeom, ScaledDirNormalized, LengthScale, Length, ScaledStartTM, TriMeshScale, CullsBackFaceRaycastCode, IgnorePenetration, TargetPenetration);
 
@@ -1750,21 +1868,21 @@ bool FTriangleMeshImplicitObject::SweepGeomCCDImp(const QueryGeomType& QueryGeom
 		const FVec3 Inflation = QueryBounds.Extents() * InvTriMeshScale.GetAbs() * 0.5;
 		FastBVH.template Sweep<VisitorType>(StartPoint, Dir, Length, Inflation, SQVisitor);
 
-		FReal TOI = (Length > 0) ? SQVisitor.OutDistance / Length : FReal(0);
+		FReal TOI = SQVisitor.OutTOI;
 		FReal Phi = SQVisitor.OutPhi;
 
 		// @todo(chaos): Legacy path to be removed when fully tested. See ComputeSweptContactTOIAndPhiAtTargetPenetration
 		if (!CVars::bCCDNewTargetDepthMode)
 		{
-			LegacyComputeSweptContactTOIAndPhiAtTargetPenetration(FVec3::DotProduct(Dir, SQVisitor.OutNormal), LengthScale * Length, InIgnorePenetration, InTargetPenetration, TOI, Phi);
+			LegacyComputeSweptContactTOIAndPhiAtTargetPenetration(FVec3::DotProduct(ScaledDirNormalized, SQVisitor.OutNormal), LengthScale * Length, InIgnorePenetration, InTargetPenetration, TOI, Phi);
 		}
 
 		if (TOI <= 1)
 		{
 			OutTOI = TOI;
 			OutPhi = Phi;
-			OutPosition = SQVisitor.OutPosition;
-			OutNormal = SQVisitor.OutNormal;
+			FReal UnusedTime = 0;
+			TransformSweepOutputsHelper(TriMeshScale, SQVisitor.OutNormal, SQVisitor.OutPosition, LengthScale, UnusedTime, bOutputIncludesScale, OutNormal, OutPosition, UnusedTime);
 			OutFaceIndex = SQVisitor.OutFaceIndex;
 			OutFaceNormal = GetFaceNormal(OutFaceIndex);
 			bHit = true;
@@ -1782,44 +1900,44 @@ bool FTriangleMeshImplicitObject::SweepGeomCCDImp(const QueryGeomType& QueryGeom
 	return bHit;
 }
 
-bool FTriangleMeshImplicitObject::SweepGeomCCD(const FSphere& QueryGeom, const FRigidTransform3& StartTM, const FVec3& Dir, const FReal Length, const FReal IgnorePenetration, const FReal TargetPenetration, FReal& OutTOI, FReal& OutPhi, FVec3& OutPosition, FVec3& OutNormal, int32& OutFaceIndex, FVec3& OutFaceNormal, const FVec3& TriMeshScale) const
+bool FTriangleMeshImplicitObject::SweepGeomCCD(const FSphere& QueryGeom, const FRigidTransform3& StartTM, const FVec3& Dir, const FReal Length, const FReal IgnorePenetration, const FReal TargetPenetration, FReal& OutTOI, FReal& OutPhi, FVec3& OutPosition, FVec3& OutNormal, int32& OutFaceIndex, FVec3& OutFaceNormal, const FVec3& TriMeshScale, bool bOutputIncludesScale) const
 {
-	return SweepGeomCCDImp(QueryGeom, StartTM, Dir, Length, IgnorePenetration, TargetPenetration, OutTOI, OutPhi, OutPosition, OutNormal, OutFaceIndex, OutFaceNormal, TriMeshScale);
+	return SweepGeomCCDImp(QueryGeom, StartTM, Dir, Length, IgnorePenetration, TargetPenetration, OutTOI, OutPhi, OutPosition, OutNormal, OutFaceIndex, OutFaceNormal, TriMeshScale, bOutputIncludesScale);
 }
 
-bool FTriangleMeshImplicitObject::SweepGeomCCD(const TBox<FReal, 3>& QueryGeom, const FRigidTransform3& StartTM, const FVec3& Dir, const FReal Length, const FReal IgnorePenetration, const FReal TargetPenetration, FReal& OutTOI, FReal& OutPhi, FVec3& OutPosition, FVec3& OutNormal, int32& OutFaceIndex, FVec3& OutFaceNormal, const FVec3& TriMeshScale) const
+bool FTriangleMeshImplicitObject::SweepGeomCCD(const TBox<FReal, 3>& QueryGeom, const FRigidTransform3& StartTM, const FVec3& Dir, const FReal Length, const FReal IgnorePenetration, const FReal TargetPenetration, FReal& OutTOI, FReal& OutPhi, FVec3& OutPosition, FVec3& OutNormal, int32& OutFaceIndex, FVec3& OutFaceNormal, const FVec3& TriMeshScale, bool bOutputIncludesScale) const
 {
-	return SweepGeomCCDImp(QueryGeom, StartTM, Dir, Length, IgnorePenetration, TargetPenetration, OutTOI, OutPhi, OutPosition, OutNormal, OutFaceIndex, OutFaceNormal, TriMeshScale);
+	return SweepGeomCCDImp(QueryGeom, StartTM, Dir, Length, IgnorePenetration, TargetPenetration, OutTOI, OutPhi, OutPosition, OutNormal, OutFaceIndex, OutFaceNormal, TriMeshScale, bOutputIncludesScale);
 }
 
-bool FTriangleMeshImplicitObject::SweepGeomCCD(const FCapsule& QueryGeom, const FRigidTransform3& StartTM, const FVec3& Dir, const FReal Length, const FReal IgnorePenetration, const FReal TargetPenetration, FReal& OutTOI, FReal& OutPhi, FVec3& OutPosition, FVec3& OutNormal, int32& OutFaceIndex, FVec3& OutFaceNormal, const FVec3& TriMeshScale) const
+bool FTriangleMeshImplicitObject::SweepGeomCCD(const FCapsule& QueryGeom, const FRigidTransform3& StartTM, const FVec3& Dir, const FReal Length, const FReal IgnorePenetration, const FReal TargetPenetration, FReal& OutTOI, FReal& OutPhi, FVec3& OutPosition, FVec3& OutNormal, int32& OutFaceIndex, FVec3& OutFaceNormal, const FVec3& TriMeshScale, bool bOutputIncludesScale) const
 {
-	return SweepGeomCCDImp(QueryGeom, StartTM, Dir, Length, IgnorePenetration, TargetPenetration, OutTOI, OutPhi, OutPosition, OutNormal, OutFaceIndex, OutFaceNormal, TriMeshScale);
+	return SweepGeomCCDImp(QueryGeom, StartTM, Dir, Length, IgnorePenetration, TargetPenetration, OutTOI, OutPhi, OutPosition, OutNormal, OutFaceIndex, OutFaceNormal, TriMeshScale, bOutputIncludesScale);
 }
 
-bool FTriangleMeshImplicitObject::SweepGeomCCD(const FConvex& QueryGeom, const FRigidTransform3& StartTM, const FVec3& Dir, const FReal Length, const FReal IgnorePenetration, const FReal TargetPenetration, FReal& OutTOI, FReal& OutPhi, FVec3& OutPosition, FVec3& OutNormal, int32& OutFaceIndex, FVec3& OutFaceNormal, const FVec3& TriMeshScale) const
+bool FTriangleMeshImplicitObject::SweepGeomCCD(const FConvex& QueryGeom, const FRigidTransform3& StartTM, const FVec3& Dir, const FReal Length, const FReal IgnorePenetration, const FReal TargetPenetration, FReal& OutTOI, FReal& OutPhi, FVec3& OutPosition, FVec3& OutNormal, int32& OutFaceIndex, FVec3& OutFaceNormal, const FVec3& TriMeshScale, bool bOutputIncludesScale) const
 {
-	return SweepGeomCCDImp(QueryGeom, StartTM, Dir, Length, IgnorePenetration, TargetPenetration, OutTOI, OutPhi, OutPosition, OutNormal, OutFaceIndex, OutFaceNormal, TriMeshScale);
+	return SweepGeomCCDImp(QueryGeom, StartTM, Dir, Length, IgnorePenetration, TargetPenetration, OutTOI, OutPhi, OutPosition, OutNormal, OutFaceIndex, OutFaceNormal, TriMeshScale, bOutputIncludesScale);
 }
 
-bool FTriangleMeshImplicitObject::SweepGeomCCD(const TImplicitObjectScaled<FSphere>& QueryGeom, const FRigidTransform3& StartTM, const FVec3& Dir, const FReal Length, const FReal IgnorePenetration, const FReal TargetPenetration, FReal& OutTOI, FReal& OutPhi, FVec3& OutPosition, FVec3& OutNormal, int32& OutFaceIndex, FVec3& OutFaceNormal, const FVec3& TriMeshScale) const
+bool FTriangleMeshImplicitObject::SweepGeomCCD(const TImplicitObjectScaled<FSphere>& QueryGeom, const FRigidTransform3& StartTM, const FVec3& Dir, const FReal Length, const FReal IgnorePenetration, const FReal TargetPenetration, FReal& OutTOI, FReal& OutPhi, FVec3& OutPosition, FVec3& OutNormal, int32& OutFaceIndex, FVec3& OutFaceNormal, const FVec3& TriMeshScale, bool bOutputIncludesScale) const
 {
-	return SweepGeomCCDImp(QueryGeom, StartTM, Dir, Length, IgnorePenetration, TargetPenetration, OutTOI, OutPhi, OutPosition, OutNormal, OutFaceIndex, OutFaceNormal, TriMeshScale);
+	return SweepGeomCCDImp(QueryGeom, StartTM, Dir, Length, IgnorePenetration, TargetPenetration, OutTOI, OutPhi, OutPosition, OutNormal, OutFaceIndex, OutFaceNormal, TriMeshScale, bOutputIncludesScale);
 }
 
-bool FTriangleMeshImplicitObject::SweepGeomCCD(const TImplicitObjectScaled<TBox<FReal, 3>>& QueryGeom, const FRigidTransform3& StartTM, const FVec3& Dir, const FReal Length, const FReal IgnorePenetration, const FReal TargetPenetration, FReal& OutTOI, FReal& OutPhi, FVec3& OutPosition, FVec3& OutNormal, int32& OutFaceIndex, FVec3& OutFaceNormal, const FVec3& TriMeshScale) const
+bool FTriangleMeshImplicitObject::SweepGeomCCD(const TImplicitObjectScaled<TBox<FReal, 3>>& QueryGeom, const FRigidTransform3& StartTM, const FVec3& Dir, const FReal Length, const FReal IgnorePenetration, const FReal TargetPenetration, FReal& OutTOI, FReal& OutPhi, FVec3& OutPosition, FVec3& OutNormal, int32& OutFaceIndex, FVec3& OutFaceNormal, const FVec3& TriMeshScale, bool bOutputIncludesScale) const
 {
-	return SweepGeomCCDImp(QueryGeom, StartTM, Dir, Length, IgnorePenetration, TargetPenetration, OutTOI, OutPhi, OutPosition, OutNormal, OutFaceIndex, OutFaceNormal, TriMeshScale);
+	return SweepGeomCCDImp(QueryGeom, StartTM, Dir, Length, IgnorePenetration, TargetPenetration, OutTOI, OutPhi, OutPosition, OutNormal, OutFaceIndex, OutFaceNormal, TriMeshScale, bOutputIncludesScale);
 }
 
-bool FTriangleMeshImplicitObject::SweepGeomCCD(const TImplicitObjectScaled<FCapsule>& QueryGeom, const FRigidTransform3& StartTM, const FVec3& Dir, const FReal Length, const FReal IgnorePenetration, const FReal TargetPenetration, FReal& OutTOI, FReal& OutPhi, FVec3& OutPosition, FVec3& OutNormal, int32& OutFaceIndex, FVec3& OutFaceNormal, const FVec3& TriMeshScale) const
+bool FTriangleMeshImplicitObject::SweepGeomCCD(const TImplicitObjectScaled<FCapsule>& QueryGeom, const FRigidTransform3& StartTM, const FVec3& Dir, const FReal Length, const FReal IgnorePenetration, const FReal TargetPenetration, FReal& OutTOI, FReal& OutPhi, FVec3& OutPosition, FVec3& OutNormal, int32& OutFaceIndex, FVec3& OutFaceNormal, const FVec3& TriMeshScale, bool bOutputIncludesScale) const
 {
-	return SweepGeomCCDImp(QueryGeom, StartTM, Dir, Length, IgnorePenetration, TargetPenetration, OutTOI, OutPhi, OutPosition, OutNormal, OutFaceIndex, OutFaceNormal, TriMeshScale);
+	return SweepGeomCCDImp(QueryGeom, StartTM, Dir, Length, IgnorePenetration, TargetPenetration, OutTOI, OutPhi, OutPosition, OutNormal, OutFaceIndex, OutFaceNormal, TriMeshScale, bOutputIncludesScale);
 }
 
-bool FTriangleMeshImplicitObject::SweepGeomCCD(const TImplicitObjectScaled<FConvex>& QueryGeom, const FRigidTransform3& StartTM, const FVec3& Dir, const FReal Length, const FReal IgnorePenetration, const FReal TargetPenetration, FReal& OutTOI, FReal& OutPhi, FVec3& OutPosition, FVec3& OutNormal, int32& OutFaceIndex, FVec3& OutFaceNormal, const FVec3& TriMeshScale) const
+bool FTriangleMeshImplicitObject::SweepGeomCCD(const TImplicitObjectScaled<FConvex>& QueryGeom, const FRigidTransform3& StartTM, const FVec3& Dir, const FReal Length, const FReal IgnorePenetration, const FReal TargetPenetration, FReal& OutTOI, FReal& OutPhi, FVec3& OutPosition, FVec3& OutNormal, int32& OutFaceIndex, FVec3& OutFaceNormal, const FVec3& TriMeshScale, bool bOutputIncludesScale) const
 {
-	return SweepGeomCCDImp(QueryGeom, StartTM, Dir, Length, IgnorePenetration, TargetPenetration, OutTOI, OutPhi, OutPosition, OutNormal, OutFaceIndex, OutFaceNormal, TriMeshScale);
+	return SweepGeomCCDImp(QueryGeom, StartTM, Dir, Length, IgnorePenetration, TargetPenetration, OutTOI, OutPhi, OutPosition, OutNormal, OutFaceIndex, OutFaceNormal, TriMeshScale, bOutputIncludesScale);
 }
 
 
@@ -1936,7 +2054,7 @@ FImplicitObjectPtr FTriangleMeshImplicitObject::CopySlowImpl(const TArray<TVecto
 		ExternalVertexIndexMapCopy = MakeUnique<TArray<int32>>(*ExternalVertexIndexMap.Get());
 	}
 
-	return FImplicitObjectPtr(new FTriangleMeshImplicitObject(MoveTemp(ParticlesCopy), MoveTemp(ElementsCopy), MoveTemp(MaterialIndicesCopy), MoveTemp(ExternalFaceIndexMapCopy), MoveTemp(ExternalVertexIndexMapCopy), bCullsBackFaceRaycast));
+	return FImplicitObjectPtr(new FTriangleMeshImplicitObject(MoveTemp(ParticlesCopy), MoveTemp(ElementsCopy), MoveTemp(MaterialIndicesCopy), MoveTemp(ExternalFaceIndexMapCopy), MoveTemp(ExternalVertexIndexMapCopy), GetCullsBackFaceRaycast()));
 }
 
 FImplicitObjectPtr FTriangleMeshImplicitObject::DeepCopyGeometry() const
@@ -2007,7 +2125,7 @@ FVec3 FTriangleMeshImplicitObject::GetFaceNormal(const int32 FaceIdx) const
 			
 			if(Normal.SafeNormalize(UE_SMALL_NUMBER) < UE_SMALL_NUMBER)
 			{
-				UE_LOG(LogChaos, Warning, TEXT("Degenerate triangle %d: (%f %f %f) (%f %f %f) (%f %f %f)"), FaceIdx, A.X, A.Y, A.Z, B.X, B.Y, B.Z, C.X, C.Y, C.Z);
+				UE_LOGF(LogChaos, Warning, "Degenerate triangle %d: (%f %f %f) (%f %f %f) (%f %f %f)", FaceIdx, A.X, A.Y, A.Z, B.X, B.Y, B.Z, C.X, C.Y, C.Z);
 				CHAOS_ENSURE(false);
 				return FVec3(0, 0, 1);
 			}
@@ -2078,6 +2196,21 @@ void FTriangleMeshImplicitObject::RebuildBVImp(const TArray<TVec3<IdxType>>& Ele
 FTriangleMeshImplicitObject::~FTriangleMeshImplicitObject() = default;
 
 
+FTriangleMeshImplicitObject::ETriangleMeshSettingsFlags FTriangleMeshImplicitObject::PackSettingsFlags(bool bInCullsBackFaceRaycast, FTriangleMeshImplicitObject::FBuildSettings BuildSettings)
+{
+	ETriangleMeshSettingsFlags Flags{ 0 };
+	if (bInCullsBackFaceRaycast)
+	{
+		Flags |= ETriangleMeshSettingsFlags::CullsBackFaceRaycast;
+	}
+	if (BuildSettings.PerFaceBounds == FTrimeshBVH::EPerFaceBoundsRepresentation::Byte)
+	{
+		Flags |= ETriangleMeshSettingsFlags::QuantizePerFaceBounds;
+	}
+	return Flags;
+}
+
+
 void FTriangleMeshImplicitObject::RebuildFastBVH()
 {
 	BVHType TreeBVH;
@@ -2145,7 +2278,8 @@ void FTriangleMeshImplicitObject::RebuildFastBVHFromTree(const BVHType& TreeBVH)
 	const TArray<LeafType>& Leaves = TreeBVH.GetLeaves();
 
 	FastBVH.Nodes.Reset();
-	FastBVH.FaceBounds.Reset();
+	const bool bUseQuantizedBounds = bool(MeshSettingsFlags & ETriangleMeshSettingsFlags::QuantizePerFaceBounds);
+	FastBVH.ResetFaceBounds(MElements.GetNumTriangles(), bUseQuantizedBounds);
 
 	int32 FaceNum = 0;
 	TArray<TVec3<FTrimeshIndexBuffer::LargeIdxType>> LargeIndices;
@@ -2186,7 +2320,14 @@ void FTriangleMeshImplicitObject::RebuildFastBVHFromTree(const BVHType& TreeBVH)
 		NewNode.Children.SetBounds(0, BoundingBox());
 		for (const TPayloadBoundsElement<int32, FRealSingle>& LeafPayload: Leaf.Elems)
 		{
-			FastBVH.FaceBounds.Add(FAABBVectorized(LeafPayload.Bounds));
+			if (bUseQuantizedBounds)
+			{
+				FastBVH.AddQuantizedFaceBound(BoundingBoxf(), LeafPayload.BoundingBox());
+			}
+			else
+			{
+				FastBVH.FaceBounds.Add(FAABBVectorized(LeafPayload.Bounds));
+			}
 			// Reorder triangle indices, triangles will be in the same order as the bounding volume in the BVH structure.
 			// And all triangles in a leaf will be contiguous in memory.
 			AddTriangles(LargeIndices, SmallIndices, MElements, LeafPayload.Payload);
@@ -2273,7 +2414,14 @@ void FTriangleMeshImplicitObject::RebuildFastBVHFromTree(const BVHType& TreeBVH)
 						// copy indices in the linear face array
 						for (const auto& LeafPayload: Leaf.Elems)
 						{
-							FastBVH.FaceBounds.Add(FAABBVectorized(LeafPayload.Bounds));
+							if (bUseQuantizedBounds)
+							{
+								FastBVH.AddQuantizedFaceBound(Node.ChildrenBounds[ChildIndex], LeafPayload.Bounds);
+							}
+							else
+							{
+								FastBVH.FaceBounds.Add(FAABBVectorized(LeafPayload.Bounds));
+							}
 							// Reorder triangle indices, triangles will be in the same order as the bounding volume in the BVH structure.
 							// And all triangles in a leaf will be contiguous in memory.
 							AddTriangles(LargeIndices, SmallIndices, MElements, LeafPayload.Payload);

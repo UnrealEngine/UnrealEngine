@@ -102,7 +102,7 @@ void FNotification::DisplaySuccess(const FText& InNotificationText)
 	Info->Image = FAppStyle::GetBrush(TEXT("Icons.SuccessWithColor.Large"));
 	AddOrQueueNotification(Info);
 
-	UE_LOG(LogSourceControl, Verbose, TEXT("%s"), *InNotificationText.ToString());
+	UE_LOGF(LogSourceControl, Verbose, "%ls", *InNotificationText.ToString());
 }
 
 // Display a temporary failure notification at the end of the operation
@@ -142,7 +142,7 @@ void FNotification::DisplayFailure(const FText& InNotificationText)
 	Info->HyperlinkText = LOCTEXT("ShowOutputLogHyperlink", "Show Output Log");
 	AddOrQueueNotification(Info);
 
-	UE_LOG(LogSourceControl, Error, TEXT("%s"), *InNotificationText.ToString());
+	UE_LOGF(LogSourceControl, Error, "%ls", *InNotificationText.ToString());
 }
 
 #undef LOCTEXT_NAMESPACE

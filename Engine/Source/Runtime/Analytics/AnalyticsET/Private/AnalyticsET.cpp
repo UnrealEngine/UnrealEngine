@@ -33,7 +33,7 @@ TSharedPtr<IAnalyticsProvider> FAnalyticsET::CreateAnalyticsProvider(const FAnal
 TSharedPtr<IAnalyticsProviderET> FAnalyticsET::CreateAnalyticsProviderET(const FAnalyticsProviderConfigurationDelegate& GetConfigValue) const
 {
 #ifdef DISABLE_ANALYTICS_PROVIDER 
-	UE_LOG(LogAnalytics, Warning, TEXT("CreateAnalyticsProvider is disabled in this configuration"));
+	UE_LOGF(LogAnalytics, Warning, "CreateAnalyticsProvider is disabled in this configuration");
 	return NULL;
 #else
 	if (GetConfigValue.IsBound())
@@ -60,7 +60,7 @@ TSharedPtr<IAnalyticsProviderET> FAnalyticsET::CreateAnalyticsProviderET(const F
 	}
 	else
 	{
-		UE_LOG(LogAnalytics, Warning, TEXT("CreateAnalyticsProvider called with an unbound delegate"));
+		UE_LOGF(LogAnalytics, Warning, "CreateAnalyticsProvider called with an unbound delegate");
 	}
 	return NULL;
 #endif

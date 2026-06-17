@@ -23,7 +23,7 @@ AVolume::AVolume(const FObjectInitializer& ObjectInitializer)
 {
 	GetBrushComponent()->AlwaysLoadOnClient = true;
 	GetBrushComponent()->AlwaysLoadOnServer = true;
-	static FName CollisionProfileName(TEXT("OverlapAll"));
+	static FName CollisionProfileName("OverlapAll");
 	GetBrushComponent()->SetCollisionProfileName(CollisionProfileName);
 	GetBrushComponent()->SetGenerateOverlapEvents(true);
 	SetReplicatingMovement(false);
@@ -47,7 +47,7 @@ void AVolume::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 
-	static FName NAME_BrushBuilder(TEXT("BrushBuilder"));
+	static FName NAME_BrushBuilder("BrushBuilder");
 
 	// The brush builder that created this volume has changed. Notify listeners
 	// Also notify on null property change events submitted during undo/redo
@@ -76,7 +76,7 @@ FBoxSphereBounds AVolume::GetBounds() const
 	}
 	else
 	{
-		UE_LOG(LogVolume, Error, TEXT("AVolume::GetBounds : No BrushComponent"));
+		UE_LOGF(LogVolume, Error, "AVolume::GetBounds : No BrushComponent");
 		return FBoxSphereBounds(ForceInitToZero);
 	}
 }
@@ -111,7 +111,7 @@ bool AVolume::EncompassesPoint(FVector Point, float SphereRadius/*=0.f*/, float*
 	}
 	else
 	{
-		UE_LOG(LogVolume, Log, TEXT("AVolume::EncompassesPoint : No BrushComponent on %s"), *GetActorNameOrLabel());
+		UE_LOGF(LogVolume, Log, "AVolume::EncompassesPoint : No BrushComponent on %ls", *GetActorNameOrLabel());
 		return false;
 	}
 }

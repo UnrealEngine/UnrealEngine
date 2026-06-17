@@ -22,7 +22,7 @@ class FNamePermissionList : public TSharedFromThis<FNamePermissionList>
 {
 public:
 	FNamePermissionList() {}
-	virtual ~FNamePermissionList() {}
+	virtual ~FNamePermissionList() = default;
 
 	/** Returns true if passes filter restrictions using exact match */
 	CORE_API bool PassesFilter(const FName Item) const;
@@ -145,6 +145,8 @@ enum class EPathPermissionPrefixResult
 	PassRecursive,
 };
 
+DECLARE_DELEGATE_RetVal(bool, FDelegateEnablePathFilter);
+
 /**
  * Set of paths that are allowd and/or denied for certain use cases.
  * A permission list may contain
@@ -160,7 +162,7 @@ class FPathPermissionList : public TSharedFromThis<FPathPermissionList>
 public:
 	CORE_API FPathPermissionList(EPathPermissionListType InType = EPathPermissionListType::Default);
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	virtual ~FPathPermissionList() { }
+	virtual ~FPathPermissionList() = default;
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	FPathPermissionList(const FPathPermissionList&) = default;
@@ -365,19 +367,14 @@ public:
 	*/
 	CORE_API bool UnregisterOwnersAndAppend(const TArray<FName>& OwnerNamesToRemove, const FPathPermissionList& FiltersToAdd);
 
-	/** Get raw DenyList */
-	UE_DEPRECATED(5.5, "GetDenyList is deprecated. Use GetDenyListEntries instead.")
-	const TMap<FString, FPermissionListOwners>& GetDenyList() const;
-
-	/** Get raw allowlist */
-	UE_DEPRECATED(5.5, "GetAllowList is deprecated. Use GetAllowListEntries instead.")
-	const TMap<FString, FPermissionListOwners>& GetAllowList() const;
-
 	/** Are all items set to be filtered out */
 	bool IsDenyListAll() const { return DenyListAll.Num() > 0; }
 	
 	/** Triggered when filter changes */
 	FSimpleMulticastDelegate& OnFilterChanged() { return OnFilterChangedDelegate; }
+
+	CORE_API void AddEnablePathFilterDelegate(FName Owner, FDelegateEnablePathFilter Delegate);
+	CORE_API bool RemoveEnablePathFilterDelegate(FName Owner);
 
 	/** Dumps the path permission list details into a multi-line string */
 	CORE_API FString ToString() const;
@@ -402,9 +399,13 @@ protected:
 	/** Triggered when filter changes */
 	FSimpleMulticastDelegate OnFilterChangedDelegate;
 
+	FDelegateEnablePathFilter OnEnablePathFilterDelegate;
+
 	/** Temporarily prevent delegate from being triggered */
 	bool bSuppressOnFilterChanged = false;
 
 	/** Type of paths this list represent */
 	EPathPermissionListType ListType;
+
+	TMap<FName, FDelegateEnablePathFilter> EnablePathFilterDelegates;
 };

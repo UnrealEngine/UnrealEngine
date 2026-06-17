@@ -17,7 +17,7 @@ void UAssignToLayer::Execute()
 
 	if (LayersSubsystem == nullptr)
 	{
-		UE_LOG(LogUserToolBoxBasicCommand, Warning, TEXT("Could no retrieve LayersSubsystem"));
+		UE_LOGF(LogUserToolBoxBasicCommand, Warning, "Could no retrieve LayersSubsystem");
 		return;
 	}
 	const ISlateStyle& EditorStyle=FAppStyle::Get();

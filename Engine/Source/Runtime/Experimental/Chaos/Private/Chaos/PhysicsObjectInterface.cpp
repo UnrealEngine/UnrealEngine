@@ -2,6 +2,7 @@
 #include "Chaos/PhysicsObjectInterface.h"
 
 #include "Chaos/CastingUtilities.h"
+#include "Chaos/ChaosUserEntity.h"
 #include "Chaos/CollisionFilterData.h"
 #include "Chaos/PhysicsObjectCollisionInterface.h"
 #include "Chaos/PhysicsObjectInternalInterface.h"
@@ -1051,10 +1052,10 @@ namespace Chaos
 
 					if (bAddToCurrent)
 					{
-						Final += Rigid->LinearImpulseVelocity();
+						Final += Rigid->GetV();
 					}
 
-					Rigid->SetLinearImpulseVelocity(Final, false);
+					Rigid->SetV(Final, false);
 				}
 			}
 		}
@@ -1096,10 +1097,10 @@ namespace Chaos
 
 					if (bAddToCurrent)
 					{
-						Final += Rigid->AngularImpulseVelocity();
+						Final += Rigid->GetW();
 					}
 
-					Rigid->SetAngularImpulseVelocity(Final, false);
+					Rigid->SetW(Final, false);
 				}
 			}
 		}
@@ -1256,26 +1257,38 @@ namespace Chaos
 	template<EThreadContext Id>
 	void Chaos::FWritePhysicsObjectInterface<Id>::SetLinearEtherDrag(TArrayView<const FPhysicsObjectHandle> InObjects, float InLinearDrag)
 	{
-		if (Chaos::FPBDRigidsSolver* RigidSolver = Chaos::FPhysicsObjectInterface::GetSolver(InObjects))
+		if (InObjects.IsEmpty())
 		{
-			//put onto physics thread
-			RigidSolver->EnqueueCommandImmediate([InObjects = TArray<FPhysicsObjectHandle>{ InObjects }, InLinearDrag, RigidSolver]() {
-				for (const FPhysicsObjectHandle Object : InObjects)
-				{
-					if (!Object)
-					{
-						continue;
-					}
+			return;
+		}
 
-					if (TThreadParticle<EThreadContext::Internal>* Particle = Object->GetParticle<EThreadContext::Internal>())
-					{
-						if (Chaos::TThreadRigidParticle<EThreadContext::Internal>* Rigid = Particle->CastToRigidParticle())
-						{
-							Rigid->SetLinearEtherDrag(InLinearDrag);
-						}
-					}
+		for (const FPhysicsObjectHandle Object : InObjects)
+		{
+			if (!Object)
+			{
+				continue;
+			}
+
+			if (TThreadParticle<Id>* Particle = Object->GetParticle<Id>())
+			{
+				if (Chaos::TThreadRigidParticle<Id>* Rigid = Particle->CastToRigidParticle())
+				{
+					Rigid->SetLinearEtherDrag(InLinearDrag);
 				}
-				});
+			}
+		}
+			
+		if constexpr (Id == EThreadContext::External)
+		{
+			if (Chaos::FPBDRigidsSolver* RigidSolver = Chaos::FPhysicsObjectInterface::GetSolver(InObjects))
+			{
+				//put onto physics thread
+				RigidSolver->EnqueueCommandImmediate(
+					[InObjects = TArray<FPhysicsObjectHandle>{ InObjects }, InLinearDrag]() {
+						Chaos::FWritePhysicsObjectInterface_Internal Interface = Chaos::FPhysicsObjectInternalInterface::GetWrite();
+						Interface.SetLinearEtherDrag(InObjects, InLinearDrag);
+					});
+			}
 		}
 	}
 
@@ -1283,26 +1296,38 @@ namespace Chaos
 	template<EThreadContext Id>
 	void Chaos::FWritePhysicsObjectInterface<Id>::SetAngularEtherDrag(TArrayView<const FPhysicsObjectHandle> InObjects, float InAngularDrag)
 	{
-		if (Chaos::FPBDRigidsSolver* RigidSolver = Chaos::FPhysicsObjectInterface::GetSolver(InObjects))
+		if (InObjects.IsEmpty())
 		{
-			//put onto physics thread
-			RigidSolver->EnqueueCommandImmediate([InObjects = TArray<FPhysicsObjectHandle>{ InObjects }, InAngularDrag, RigidSolver]() {
-				for (const FPhysicsObjectHandle Object : InObjects)
-				{
-					if (!Object)
-					{
-						continue;
-					}
+			return;
+		}
 
-					if (TThreadParticle<EThreadContext::Internal>* Particle = Object->GetParticle<EThreadContext::Internal>())
-					{
-						if (Chaos::TThreadRigidParticle<EThreadContext::Internal>* Rigid = Particle->CastToRigidParticle())
-						{
-							Rigid->SetAngularEtherDrag(InAngularDrag);
-						}
-					}
+		for (const FPhysicsObjectHandle Object : InObjects)
+		{
+			if (!Object)
+			{
+				continue;
+			}
+
+			if (TThreadParticle<Id>* Particle = Object->GetParticle<Id>())
+			{
+				if (Chaos::TThreadRigidParticle<Id>* Rigid = Particle->CastToRigidParticle())
+				{
+					Rigid->SetAngularEtherDrag(InAngularDrag);
 				}
-			});
+			}
+		}
+
+		if constexpr (Id == EThreadContext::External)
+		{
+			if (Chaos::FPBDRigidsSolver* RigidSolver = Chaos::FPhysicsObjectInterface::GetSolver(InObjects))
+			{
+				//put onto physics thread
+				RigidSolver->EnqueueCommandImmediate(
+					[InObjects = TArray<FPhysicsObjectHandle>{ InObjects }, InAngularDrag]() {
+						Chaos::FWritePhysicsObjectInterface_Internal Interface = Chaos::FPhysicsObjectInternalInterface::GetWrite();
+						Interface.SetAngularEtherDrag(InObjects, InAngularDrag);
+					});
+			}
 		}
 	}
 

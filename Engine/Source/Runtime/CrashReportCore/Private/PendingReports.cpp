@@ -63,7 +63,7 @@ void FPendingReports::Save() const
 	TUniquePtr<FArchive> FileWriter(IFileManager::Get().CreateFileWriter(*PendingReportsPath));
 	if (!FileWriter)
 	{
-		UE_LOG(CrashReportCoreLog, Warning, TEXT("Failed to save pending reports JSON file"));
+		UE_LOGF(CrashReportCoreLog, Warning, "Failed to save pending reports JSON file");
 		return;
 	}
 	FJsonSerializer::Serialize(JsonRootObject, FPrettyJsonWriter::Create(FileWriter.Get()));

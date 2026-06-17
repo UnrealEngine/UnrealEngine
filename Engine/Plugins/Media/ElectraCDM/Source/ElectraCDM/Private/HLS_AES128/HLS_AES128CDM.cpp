@@ -835,7 +835,7 @@ void FHLSDRMClient::GetValuesFromConfigurations()
 			}
 			else
 			{
-				UE_LOG(LogElectraCDM, Log, TEXT("Required URI not found in configuration object"));
+				UE_LOGF(LogElectraCDM, Log, "Required URI not found in configuration object");
 			}
 		}
 		else

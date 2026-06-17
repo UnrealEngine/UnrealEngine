@@ -28,7 +28,7 @@ public:
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Vertex Colors")
 	TArray<FMeshVertexColorData> MeshColorEntries;
 
-	UFUNCTION(BlueprintCallable, Category = "Vertex Colors")
+	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Vertex Colors")
 	FLinearColor GetColorByMeshAndIndex(const FString& InMeshName, int32 InVertexId) const
 	{
 		for (const FMeshVertexColorData& Entry : MeshColorEntries)

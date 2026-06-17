@@ -12,12 +12,40 @@ UTransformGizmoEditorSettings::UTransformGizmoEditorSettings(const FObjectInitia
 {
 	if (ULevelEditorViewportSettings* const ViewportSettings = GetMutableDefault<ULevelEditorViewportSettings>())
 	{
-		bEnableArcballRotate = ViewportSettings->bAllowArcballRotate;
-		bEnableScreenRotate = ViewportSettings->bAllowScreenRotate;
-		bEnableAxisDrawing = ViewportSettings->bAllowEditWidgetAxisDisplay;
-		bEnableCombinedTranslateRotate = ViewportSettings->bAllowTranslateRotateZWidget;
+		SyncFromLevelEditorSettings();
 
 		ViewportSettings->OnSettingChanged().AddUObject(this, &UTransformGizmoEditorSettings::OnLegacySettingChanged);
+	}
+}
+
+void UTransformGizmoEditorSettings::PostInitProperties()
+{
+	Super::PostInitProperties();
+	
+	// Freeze Camera CVar
+	{
+		constexpr const TCHAR* CVarName = TEXT("Gizmos.FreezeView");
+		if (IConsoleVariable* FoundCVar = IConsoleManager::Get().FindConsoleVariable(CVarName, false))
+		{
+			FoundCVar->Set(GizmosParameters.Debug.bFreezeCamera);
+		}
+	}
+
+	// Debug Toggle CVar
+	{
+		constexpr const TCHAR* CVarName = TEXT("Gizmos.DebugDraw");
+		if (IConsoleVariable* FoundCVar = IConsoleManager::Get().FindConsoleVariable(CVarName, false))
+		{
+			FoundCVar->Set(GizmosParameters.Debug.bDrawDebug);
+			FoundCVar->OnChangedDelegate().AddWeakLambda(this, [WeakThis = MakeWeakObjectPtr(this)](IConsoleVariable* InCVar)
+			{
+				if (WeakThis.IsValid())
+				{
+					WeakThis->GizmosParameters.Debug.bDrawDebug = InCVar->GetBool();
+					WeakThis->SaveConfig();
+				}
+			});
+		}
 	}
 }
 
@@ -35,6 +63,22 @@ void UTransformGizmoEditorSettings::PostEditChangeChainProperty(FPropertyChanged
 
 			if (GizmosParametersName == ChangedPropertyName)
 			{
+				// Sync FreezeView CVar when debug settings change
+				if (const FEditPropertyChain& Chain = InPropertyChangedEvent.PropertyChain;
+					Chain.Num() >= 2)
+				{
+					static const FName FreezeCameraName = GET_MEMBER_NAME_CHECKED(FGizmoDebugSettings, bFreezeCamera);
+					if (const FProperty* LeafProperty = Chain.GetTail()->GetValue();
+						LeafProperty && LeafProperty->GetFName() == FreezeCameraName)
+					{
+						constexpr const TCHAR* CVarName = TEXT("Gizmos.FreezeView");
+						if (IConsoleVariable* FoundCVar = IConsoleManager::Get().FindConsoleVariable(CVarName, false))
+						{
+							FoundCVar->Set(GizmosParameters.Debug.bFreezeCamera);
+						}
+					}
+				}
+
 				BroadcastGizmosParametersChange();
 			}
 		}
@@ -46,6 +90,7 @@ void UTransformGizmoEditorSettings::PostEditChangeProperty(FPropertyChangedEvent
 	Super::PostEditChangeProperty(InPropertyChangedEvent);
 
 	static const FName UseExperimentalGizmoName = GET_MEMBER_NAME_CHECKED(UTransformGizmoEditorSettings, bUseExperimentalGizmo);
+	static const FName UseEditorTRSGizmoName = GET_MEMBER_NAME_CHECKED(UTransformGizmoEditorSettings, bUseEditorTRSGizmo);
 	static const FName EnableArcballRotateName = GET_MEMBER_NAME_CHECKED(UTransformGizmoEditorSettings, bEnableArcballRotate);
 	static const FName EnableScreenRotateName = GET_MEMBER_NAME_CHECKED(UTransformGizmoEditorSettings, bEnableScreenRotate);
 	static const FName EnableAxisDrawingName = GET_MEMBER_NAME_CHECKED(UTransformGizmoEditorSettings, bEnableAxisDrawing);
@@ -53,6 +98,7 @@ void UTransformGizmoEditorSettings::PostEditChangeProperty(FPropertyChangedEvent
 
 	if (!InPropertyChangedEvent.Property)
 	{
+		BroadcastGizmosParametersChange();
 		return;
 	}
 
@@ -61,6 +107,14 @@ void UTransformGizmoEditorSettings::PostEditChangeProperty(FPropertyChangedEvent
 	if (ChangedPropertyName == UseExperimentalGizmoName)
 	{
 		BroadcastNewTRSGizmoChange();
+	}
+	else if (ChangedPropertyName == UseEditorTRSGizmoName)
+	{
+		// Force gizmo rebuild by cycling experimental gizmos off/on.
+		// This tears down existing gizmos and recreates them with the new builder path.
+		const bool bWasUsingExperimental = bUseExperimentalGizmo;
+		SetUseExperimentalGizmo(false);
+		SetUseExperimentalGizmo(bWasUsingExperimental);
 	}
 	else if (ChangedPropertyName == EnableArcballRotateName)
 	{
@@ -91,6 +145,22 @@ void UTransformGizmoEditorSettings::PostEditChangeProperty(FPropertyChangedEvent
 		}
 	}
 }
+
+
+void UTransformGizmoEditorSettings::PostReloadConfig(FProperty* PropertyThatWasLoaded)
+{
+	Super::PostReloadConfig(PropertyThatWasLoaded);
+
+	SyncFromLevelEditorSettings();
+
+	BroadcastNewTRSGizmoChange();
+	BroadcastGizmosParametersChange();
+
+	if (GEditor)
+	{
+		GEditor->RedrawAllViewports();
+	}
+}
 #endif // WITH_EDITOR
 
 void UTransformGizmoEditorSettings::SetUseExperimentalGizmo(bool bInUseExperimentalGizmo)
@@ -109,14 +179,35 @@ void UTransformGizmoEditorSettings::SetUseExperimentalGizmo(bool bInUseExperimen
 	}
 }
 
+void UTransformGizmoEditorSettings::SetUseNewTRSGizmo(bool bInUseNewTRSGizmo)
+{
+	if (bInUseNewTRSGizmo != bUseEditorTRSGizmo)
+	{
+		bUseEditorTRSGizmo = bInUseNewTRSGizmo;
+		SaveConfig();
+
+		BroadcastNewTRSGizmoChange();
+
+		if (GEditor)
+		{
+			GEditor->RedrawAllViewports();
+		}
+	}
+}
+
 bool UTransformGizmoEditorSettings::UsesLegacyGizmo() const
 {
-	return !UsesNewTRSGizmo();
+	return !(UsesExperimentalGizmo() || UsesNewTRSGizmo());
+}
+
+bool UTransformGizmoEditorSettings::UsesExperimentalGizmo() const
+{
+	return bUseExperimentalGizmo;
 }
 
 bool UTransformGizmoEditorSettings::UsesNewTRSGizmo() const
 {
-	return bUseExperimentalGizmo;
+	return bUseEditorTRSGizmo;
 }
 
 void UTransformGizmoEditorSettings::SetGizmosParameters(const FGizmosParameters& InGizmosParameters)
@@ -132,6 +223,10 @@ void UTransformGizmoEditorSettings::SetTransformGizmoSize(float InTransformGizmo
 	if (TransformGizmoSize != InTransformGizmoSize)
 	{
 		TransformGizmoSize = InTransformGizmoSize;
+
+		// Fire off BroadcastGizmosParametersChange 
+		BroadcastGizmosParametersChange();
+
 		SaveConfig();
 
 		if (GEditor)
@@ -141,14 +236,49 @@ void UTransformGizmoEditorSettings::SetTransformGizmoSize(float InTransformGizmo
 	}
 }
 
+void UTransformGizmoEditorSettings::SetTransformGizmoAxisMultiplier(float InAxisMultiplier, bool bInteractive)
+{
+	if (GizmosParameters.Style.AxisSizeMultiplier != InAxisMultiplier)
+	{
+		GizmosParameters.Style.AxisSizeMultiplier = InAxisMultiplier;
+		BroadcastGizmosParametersChange();
+		if (GEditor)
+		{
+			GEditor->RedrawAllViewports();
+		}
+	}
+
+	// Always save when non-interactive
+	if (!bInteractive)
+	{
+		SaveConfig();
+	}
+}
+
+float UTransformGizmoEditorSettings::GetTransformGizmoAxisMultiplier() const
+{
+	return GizmosParameters.Style.AxisSizeMultiplier;
+}
+
 void UTransformGizmoEditorSettings::BroadcastNewTRSGizmoChange() const
 {
-	UEditorInteractiveGizmoManager::OnUsesNewTRSGizmosChangedDelegate().Broadcast(UsesNewTRSGizmo());
+	UEditorInteractiveGizmoManager::OnUsesNewTRSGizmosChangedDelegate().Broadcast(!UsesLegacyGizmo());
 }
 
 void UTransformGizmoEditorSettings::BroadcastGizmosParametersChange() const
 {
 	UEditorInteractiveGizmoManager::OnGizmosParametersChangedDelegate().Broadcast(GizmosParameters);
+}
+
+void UTransformGizmoEditorSettings::SyncFromLevelEditorSettings()
+{
+	if (ULevelEditorViewportSettings* const ViewportSettings = GetMutableDefault<ULevelEditorViewportSettings>())
+	{
+		bEnableArcballRotate = ViewportSettings->bAllowArcballRotate;
+		bEnableScreenRotate = ViewportSettings->bAllowScreenRotate;
+		bEnableAxisDrawing = ViewportSettings->bAllowEditWidgetAxisDisplay;
+		bEnableCombinedTranslateRotate = ViewportSettings->bAllowTranslateRotateZWidget;
+	}
 }
 
 void UTransformGizmoEditorSettings::OnLegacySettingChanged(FName InPropertyName)

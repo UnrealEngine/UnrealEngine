@@ -21,7 +21,7 @@ public:
     virtual void Tick(float DeltaTime) override
     {
         // Not sure if these are required
-        if (IsGarbageCollecting() || GIsSavingPackage)
+        if (IsGarbageCollecting() || UE::IsSavingPackage())
         {
             return;
         }

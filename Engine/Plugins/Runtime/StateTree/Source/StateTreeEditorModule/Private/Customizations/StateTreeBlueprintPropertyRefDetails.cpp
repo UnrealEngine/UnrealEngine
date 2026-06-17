@@ -3,8 +3,9 @@
 #include "StateTreeBlueprintPropertyRefDetails.h"
 #include "DetailWidgetRow.h"
 #include "SPinTypeSelector.h"
-#include "StateTreePropertyRef.h"
 #include "StateTreeEditorNode.h"
+#include "StateTreeGraphSchema.h"
+#include "StateTreePropertyRef.h"
 #include "IDetailChildrenBuilder.h"
 #include "DetailLayoutBuilder.h"
 
@@ -128,7 +129,7 @@ void FStateTreeBlueprintPropertyRefDetails::CustomizeHeader(TSharedRef<IProperty
 		+ SHorizontalBox::Slot()
 		.AutoWidth()
 		[
-			SNew(SPinTypeSelector, FGetPinTypeTree::CreateUObject(GetDefault<UStateTreePropertyRefSchema>(), &UEdGraphSchema_K2::GetVariableTypeTree))
+			SNew(SPinTypeSelector, FGetPinTypeTree::CreateUObject(GetDefault<UStateTreePropertyRefSchema>(), &UE::StateTree::Editor::UEdGraphSchema_StateTree::GetVariableTypeTree))
 				.OnPinTypeChanged_Lambda(PinInfoChanged)
 				.TargetPinType_Lambda(GetPinInfo)
 				.Schema(GetDefault<UStateTreePropertyRefSchema>())

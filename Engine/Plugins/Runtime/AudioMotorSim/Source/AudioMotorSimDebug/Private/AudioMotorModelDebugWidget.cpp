@@ -289,7 +289,7 @@ void FAudioMotorModelDebugWidget::DrawMotorSimComponentList()
 		const FTableRowStyle* TableRowStyle = &FAppStyle::Get().GetWidgetStyle<FTableRowStyle>("TableView.AlternatingRow");
 		SlateIM::BeginTable(nullptr, TableRowStyle);
 		{
-			SlateIM::AddTableColumn(TEXT("Components"));
+			SlateIM::AddTableColumn(TEXT("Components"), TEXT("Components"));
 			{
 				for(AudioMotorModelDebug::FDebugContext& DebugContext : MotorSimDebugContexts)
 				{

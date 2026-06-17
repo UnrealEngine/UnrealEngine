@@ -6,6 +6,8 @@
 #include "LandscapeAsyncTextureReadback.h"
 #include "LandscapePrivate.h"
 #include "LandscapeProxy.h"
+#include "LandscapeUtils.h"
+#include "LandscapeUtilsPrivate.h"
 #include "LandscapeGrassWeightExporter.h"
 #include "MaterialCachedData.h"
 #include "LandscapeEditTypes.h"
@@ -21,9 +23,7 @@
 
 #define LOCTEXT_NAMESPACE "Landscape"
 
-#define GRASS_DEBUG_LOG(...) UE_LOG(LogGrass, Verbose, __VA_ARGS__)
-
-#define DEBUG_TRANSITION(StateRef, StageBefore, StageAfter) \
+#define GRASS_DEBUG_TRANSITION(StateRef, StageBefore, StageAfter) \
 	GRASS_DEBUG_LOG(TEXT("%s %s -> %s (after %d ticks) Pend:%d Strm:%d Rend:%d Fetch:%d Pop:%d NR:%d Total:%d"), \
 		StateRef.Component ? *StateRef.Component->GetName() : TEXT("<REMOVED>"), \
 		TEXT(#StageBefore), \
@@ -149,51 +149,56 @@ FLandscapeGrassMapsBuilder::FLandscapeGrassMapsBuilder(UWorld* InOwner, FLandsca
 {
 }
 
-namespace UE::Landscape
+namespace UE::Landscape::Grass
 {
-	uint32 ComputeGrassMapGenerationHash(const ULandscapeComponent* Component, UMaterialInterface* Material)
+
+uint32 ComputeGrassMapGenerationHash(const ULandscapeComponent* Component, UMaterialInterface* Material)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(ComputeGrassMapGenerationHash);
+	uint32 Hash = 0;
+
+	// Change this hash key to invalidate all cached grass density maps, if the generation functions change.
+	static uint32 InitialHash = GetTypeHash(FGuid("216D95C7651D4095ADC6A8459B4F181D"));
+
+	Hash = InitialHash;
+
+	// we only include material and texture hashes in editor (there is no automatic detection of changes in non-editor builds)
+#if WITH_EDITOR
+	// Take into account any material state change : (excluding texture state)
+	Hash = FCrc::TypeCrc32(Material->ComputeAllStateCRC(), Hash);
+
+	// hash the heightmap texture (we use the component's heightmap texture hash that ignores normals)
+	Hash = FCrc::TypeCrc32(ULandscapeTextureHash::GetHash(Component->GetHeightmap()), Hash);
+
+	// hash the weightmap textures
+	for (UTexture2D* Weightmap : Component->GetWeightmapTextures())
 	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(ComputeGrassMapGenerationHash);
-		uint32 Hash = 0;
-
-		// Change this hash key to invalidate all cached grass density maps, if the generation functions change.
-		static uint32 InitialHash = GetTypeHash(FGuid("216D95C7651D4095ADC6A8459B4F181D"));
-
-		Hash = InitialHash;
-
-		// we only include material and texture hashes in editor (there is no automatic detection of changes in non-editor builds)
-	#if WITH_EDITOR
-		// Take into account any material state change : (excluding texture state)
-		Hash = FCrc::TypeCrc32(Material->ComputeAllStateCRC(), Hash);
-
-		// hash the heightmap texture (we use the component's heightmap texture hash that ignores normals)
-		Hash = FCrc::TypeCrc32(ULandscapeTextureHash::GetHash(Component->GetHeightmap()), Hash);
-
-		// hash the weightmap textures
-		for (UTexture2D* Weightmap : Component->GetWeightmapTextures())
-		{
-			check(Weightmap->Source.IsValid());
-			Hash = FCrc::TypeCrc32(ULandscapeTextureHash::GetHash(Weightmap), Hash);
-		}
-	#endif // WITH_EDITOR
-
-		return Hash;
+		check(Weightmap->Source.IsValid());
+		Hash = FCrc::TypeCrc32(ULandscapeTextureHash::GetHash(Weightmap), Hash);
 	}
+#endif // WITH_EDITOR
 
-	uint32 ComputeGrassInstanceGenerationHash(uint32 GrassMapGenerationHash, const TArray<TObjectPtr<ULandscapeGrassType>>& GrassTypes)
-	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(ComputeGrassInstanceGenerationHash);
-		// grass maps are input to grass instances
-		uint32 Hash = GrassMapGenerationHash;
+	return Hash;
+}
 
-		// If anything changes in the grass types, that affects the grass instances
-		for (ULandscapeGrassType* GrassType : GrassTypes)
-		{
-			Hash = FCrc::TypeCrc32(GrassType ? GrassType->StateHash : 0, Hash);
-		}
+uint32 ComputeGrassInstanceGenerationHash(uint32 GrassMapGenerationHash, const TMap<FName, TObjectPtr<ULandscapeGrassType>>& NamedGrassTypes)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(ComputeGrassInstanceGenerationHash);
 
-		return Hash;
-	}
+	// grass maps are input to grass instances
+	return HashCombine(GrassMapGenerationHash, UE::Landscape::Grass::Private::ComputeNamedGrassTypesHash(NamedGrassTypes));
+}
+
+// Deprecated
+bool CanRenderGrassMap(ULandscapeComponent *Component)
+{
+	return Component->CanRenderGrassMap();
+}
+
+} // namespace UE::Landscape::Grass
+
+namespace UE::Landscape::Grass::Private
+{
 
 #if WITH_EDITOR
 	void CompileGrassMapShader(const ULandscapeComponent* Component)
@@ -211,115 +216,38 @@ namespace UE::Landscape
 	}
 #endif // WITH_EDITOR
 
-	bool CanRenderGrassMap(ULandscapeComponent *Component)
+// calculates the minimum distance between any cameras and the specified Worldbounds.
+static inline double CalculateMinDistanceToCamerasSquared(const TArray<FVector>& Cameras, const FBoxSphereBounds& WorldBounds)
+{
+	if (!Cameras.Num())
 	{
-		// Check we can render
-		const UWorld* ComponentWorld = Component->GetWorld();
-		if (GUsingNullRHI || !ComponentWorld || !Component->SceneProxy)
-		{
-			GRASS_DEBUG_LOG(TEXT("GrassMap No SceneProxy for %s"), *Component->GetName());
-			return false;
-		}
-
-		// Check we can render the material
-		const int32 MatInstCount = Component->GetCurrentRuntimeMaterialInstanceCount();
-		if (MatInstCount <= 0)
-		{
-			GRASS_DEBUG_LOG(TEXT("GrassMap MaterialInstanceCount %d <= 0 for %s (%d dyn:%d inst:%d mob:%d)"),
-				MatInstCount,
-				*Component->GetName(),
-				Component->GetLandscapeProxy()->bUseDynamicMaterialInstance ? 1 : 0,
-				Component->MaterialInstancesDynamic.Num(),
-				Component->MaterialInstances.Num(),
-				Component->MobileMaterialInterfaces.Num());
-			return false;
-		}
-
-		UMaterialInterface* MaterialInterface = Component->GetCurrentRuntimeMaterialInterface(0);
-		if (MaterialInterface == nullptr)
-		{
-			GRASS_DEBUG_LOG(TEXT("GrassMap MaterialInterface NULL for %s"), *Component->GetName());
-			return false;
-		}
-
-		const FMaterialResource* MaterialResource = MaterialInterface->GetMaterialResource(GetFeatureLevelShaderPlatform_Checked(ComponentWorld->GetFeatureLevel()));
-		if (MaterialResource == nullptr)
-		{
-			GRASS_DEBUG_LOG(TEXT("GrassMap MaterialResource NULL for %s (%s feature level %d)"), *Component->GetName(), *MaterialInterface->GetName(), ComponentWorld->GetFeatureLevel());
-			return false;
-		}
-
-		// We only need the GrassWeight shaders on the fixed grid vertex factory to render grass maps : 
-		FMaterialShaderTypes ShaderTypes;
-		UE::Landscape::Grass::AddGrassWeightShaderTypes(ShaderTypes);
-
-		const FVertexFactoryType* LandscapeGrassVF = FindVertexFactoryType(FName(TEXT("FLandscapeFixedGridVertexFactory"), FNAME_Find));
-		if (!MaterialResource->HasShaders(ShaderTypes, LandscapeGrassVF))
-		{
-			GRASS_DEBUG_LOG(TEXT("GrassMap MaterialResource does not have FixedGridVF for %s"), *Component->GetName());
-			return false;
-		}
-		return true;
+		return 0.0f;
 	}
-
-	bool IsRuntimeGrassMapGenerationSupported()
+	double MinSqrDistance = MAX_dbl;
+	for (const FVector& CameraPos : Cameras)
 	{
-		return GGrassMapUseRuntimeGeneration || GGrassMapAlwaysBuildRuntimeGenerationResources;
+		MinSqrDistance = FMath::Min<double>(MinSqrDistance, WorldBounds.ComputeSquaredDistanceFromBoxToPoint(CameraPos));
 	}
-
-	// calculates the minimum distance between any cameras and the specified Worldbounds.
-	static inline double CalculateMinDistanceToCamerasSquared(const TArray<FVector>& Cameras, const FBoxSphereBounds& WorldBounds)
-	{
-		if (!Cameras.Num())
-		{
-			return 0.0f;
-		}
-		double MinSqrDistance = MAX_dbl;
-		for (const FVector& CameraPos : Cameras)
-		{
-			MinSqrDistance = FMath::Min<double>(MinSqrDistance, WorldBounds.ComputeSquaredDistanceFromBoxToPoint(CameraPos));
-		}
-		return MinSqrDistance;
-	}
-
-	void SubmitGPUCommands(bool bBlockUntilRTComplete, bool bBlockRTUntilGPUComplete)
-	{
-		FEvent* ResultsReadyEvent = nullptr;
-		if (bBlockUntilRTComplete)
-		{
-			ResultsReadyEvent = FPlatformProcess::GetSynchEventFromPool(true);
-		}
-
-		ENQUEUE_RENDER_COMMAND(FFlushResourcesCommand)(
-			[ResultsReadyEvent, bBlockRTUntilGPUComplete](FRHICommandListImmediate& RHICmdList)
-			{
-				RHICmdList.ImmediateFlush(EImmediateFlushType::FlushRHIThreadFlushResources);
-				RHICmdList.FlushResources();
-				RHICmdList.SubmitCommandsAndFlushGPU();
-
-				if (ResultsReadyEvent)
-				{
-					if (bBlockRTUntilGPUComplete)
-					{
-						// Block render thread waiting for GPU to complete.  Note this can be very expensive on some platforms.
-						RHICmdList.BlockUntilGPUIdle();
-					}
-					
-					ResultsReadyEvent->Trigger();
-				}
-			});
-
-		if (ResultsReadyEvent)
-		{
-			// block game thread waiting for render thread to tell us the GPU is complete
-			ResultsReadyEvent->Wait();
-			ResultsReadyEvent->Reset();
-			FPlatformProcess::ReturnSynchEventToPool(ResultsReadyEvent);
-		}
-
-		return;
-	}
+	return MinSqrDistance;
 }
+
+} // namespace UE::Landscape::Grass::Private
+
+namespace UE::Landscape
+{
+
+// Deprecated
+bool CanRenderGrassMap(ULandscapeComponent *Component)
+{
+	return Component->CanRenderGrassMap();
+}
+// Deprecated
+bool IsRuntimeGrassMapGenerationSupported()
+{
+	return UE::Landscape::SupportsRuntimeGrassMapGeneration();
+}
+
+} // namespace UE::Landscape
 
 FLandscapeGrassMapsBuilder::~FLandscapeGrassMapsBuilder()
 {
@@ -363,20 +291,20 @@ FLandscapeGrassMapsBuilder::~FLandscapeGrassMapsBuilder()
 		for (auto It = ComponentStates.CreateIterator(); It; ++It)
 		{
 			FComponentState* State = It.Value();
-			UE_LOG(LogGrass, Warning, TEXT("Failed to clear grass data state after %d iterations (stage:%d ticks:%d), forcing deletion of the state."), Iterations, State->Stage, State->TickCount);
+			UE_LOGF(LogGrass, Warning, "Failed to clear grass data state after %d iterations (stage:%d ticks:%d), forcing deletion of the state.", Iterations, EnumToUnderlyingType(State->Stage), State->TickCount);
 
 			if (State->Stage == EComponentStage::Rendering)
 			{
 				if ((State->ActiveRender != nullptr) && (State->ActiveRender->GameThreadAsyncReadbackPtr != nullptr))
 				{
-					UE_LOG(LogGrass, Warning, TEXT("  %s"), *State->ActiveRender->GameThreadAsyncReadbackPtr->ToString());
+					UE_LOGF(LogGrass, Warning, "  %ls", *State->ActiveRender->GameThreadAsyncReadbackPtr->ToString());
 				}
 			}
 			else if (State->Stage == EComponentStage::AsyncFetch)
 			{
 				if (State->AsyncFetchTask.Get() != nullptr)
 				{
-					UE_LOG(LogGrass, Warning, TEXT("  AsyncFetchTask: %p"), State->AsyncFetchTask.Get());
+					UE_LOGF(LogGrass, Warning, "  AsyncFetchTask: %p", State->AsyncFetchTask.Get());
 				}
 			}
 		}
@@ -402,9 +330,8 @@ FLandscapeGrassMapsBuilder::FComponentState::FComponentState(ULandscapeComponent
 	UMaterialInterface* Material = Component->GetLandscapeMaterial();
 	if (Material)
 	{
-		GrassMapGenerationHash = UE::Landscape::ComputeGrassMapGenerationHash(Component, Material);
-		const TArray<TObjectPtr<ULandscapeGrassType>>& GrassTypes = Material->GetCachedExpressionData().GrassTypes;
-		GrassInstanceGenerationHash = UE::Landscape::ComputeGrassInstanceGenerationHash(GrassMapGenerationHash, GrassTypes);
+		GrassMapGenerationHash = UE::Landscape::Grass::ComputeGrassMapGenerationHash(Component, Material);
+		GrassInstanceGenerationHash = UE::Landscape::Grass::ComputeGrassInstanceGenerationHash(GrassMapGenerationHash, Material->GetCachedExpressionData().NamedGrassTypes);
 	}
 #endif // WITH_EDITOR
 }
@@ -414,7 +341,7 @@ void FLandscapeGrassMapsBuilder::FPendingComponent::UpdatePriorityDistance(const
 	TRACE_CPUPROFILER_EVENT_SCOPE(FLandscapeGrassMapsBuilder::FPendingComponent::UpdatePriorityDistance);
 	ULandscapeComponent* Component = State->Component;
 	FBoxSphereBounds WorldBounds = Component->CalcBounds(Component->GetComponentTransform());
-	const double MinSqrDistanceToComponent = UE::Landscape::CalculateMinDistanceToCamerasSquared(Cameras, WorldBounds);
+	const double MinSqrDistanceToComponent = UE::Landscape::Grass::Private::CalculateMinDistanceToCamerasSquared(Cameras, WorldBounds);
 	const double ThresholdDistance = Component->GrassTypeSummary.MaxInstanceDiscardDistance * MustHaveDistanceScale;
 	PriorityKey = MinSqrDistanceToComponent - ThresholdDistance * ThresholdDistance;
 }
@@ -467,24 +394,31 @@ bool FLandscapeGrassMapsBuilder::UpdateTrackedComponents(const TArray<FVector>& 
 			case EComponentStage::Pending:
 				continue; // next!
 			case EComponentStage::NotReady:
-				// in game, any not ready component will never become ready.
-				// in editor, check to see if the conditions changed.
-#if WITH_EDITOR
-				if (!bIsGameWorld && AmortizedUpdate.ShouldUpdate(ComponentStateIndex))
+				// check to see if the conditions changed.
+				if (AmortizedUpdate.ShouldUpdate(ComponentStateIndex))
 				{
-					if (UE::Landscape::CanRenderGrassMap(Component))
+					if (Component->GetLandscapeProxy()->ShouldGenerateGrass() && Component->CanRenderGrassMap())
 					{
 						break; // cancel and evict to restart build process
 					}
 				}
-#endif // WITH_EDITOR
 				continue; // next!
 			case EComponentStage::TextureStreaming:
+				if (!Component->GetLandscapeProxy()->ShouldGenerateGrass())
+				{
+					break; // cancel and evict to restart build process
+				}
+
 				// don't process streaming states yet -- first process rendering states to free up slots
 				StreamingStatesToProcess.Add(State);
 				continue; // next!
 
 			case EComponentStage::Rendering:
+				if (!Component->GetLandscapeProxy()->ShouldGenerateGrass())
+				{
+					break; // cancel and evict to restart build process
+				}
+
 				check(State->ActiveRender != nullptr);
 				{
 					// NOTE: on RHI platforms that don't support fences (D3D11), the IsReady() async check will never return true within a single frame (i.e. BuildGrassMapsNow)
@@ -509,6 +443,11 @@ bool FLandscapeGrassMapsBuilder::UpdateTrackedComponents(const TArray<FVector>& 
 				continue; // next!
 
 			case EComponentStage::AsyncFetch:
+				if (!Component->GetLandscapeProxy()->ShouldGenerateGrass())
+				{
+					break; // cancel and evict to restart build process
+				}
+
 				{
 					FAsyncTask<FAsyncFetchTask>* Task = State->AsyncFetchTask.Get();
 					check(Task);
@@ -523,6 +462,11 @@ bool FLandscapeGrassMapsBuilder::UpdateTrackedComponents(const TArray<FVector>& 
 				// only check for invalidation of populated grass maps once in a while
 				if (AmortizedUpdate.ShouldUpdate(ComponentStateIndex))
 				{
+					if (!Component->GetLandscapeProxy()->ShouldGenerateGrass()) // TODO put above the ShouldUpdate()?
+					{
+						break; // cancel and evict to restart build process
+					}
+
 					// detect if grass data has been cleared by someone manually calling Flush (i.e. when landscape edits are made)
 					if (!Component->GrassData->HasValidData())
 					{
@@ -547,15 +491,14 @@ bool FLandscapeGrassMapsBuilder::UpdateTrackedComponents(const TArray<FVector>& 
 						}
 
 						// check if any dependencies changed
-						const uint32 CurGrassMapGenerationHash = UE::Landscape::ComputeGrassMapGenerationHash(Component, Material);
+						const uint32 CurGrassMapGenerationHash = UE::Landscape::Grass::ComputeGrassMapGenerationHash(Component, Material);
 						if (State->GrassMapGenerationHash != CurGrassMapGenerationHash)
 						{
 							break; // cancel and evict to restart process
 						}
 
 						// check if any grass types have changed -- this invalidates foliage instances but not the grass maps
-						const TArray<TObjectPtr<ULandscapeGrassType>>& GrassTypes = Component->GetGrassTypes();
-						const uint32 CurGrassInstanceGenerationHash = UE::Landscape::ComputeGrassInstanceGenerationHash(CurGrassMapGenerationHash, GrassTypes);
+						const uint32 CurGrassInstanceGenerationHash = UE::Landscape::Grass::ComputeGrassInstanceGenerationHash(CurGrassMapGenerationHash, Component->GetNamedGrassTypes());
 						if (State->GrassInstanceGenerationHash != CurGrassInstanceGenerationHash)
 						{
 							ComponentsToRemoveFoliageInstances.Add(Component);
@@ -614,7 +557,7 @@ bool FLandscapeGrassMapsBuilder::UpdateTrackedComponents(const TArray<FVector>& 
 #if WITH_EDITOR
 				// in editor the renderability can change unexpectedly -- so check one last time just before we actually render
 				// (in game, we only check at the beginning of kicking off the generation process)
-				if (!UE::Landscape::CanRenderGrassMap(State->Component))
+				if (!State->Component->CanRenderGrassMap())
 				{
 					// can't render, move to NotReady state, which will monitor until it is renderable
 					StreamingToNotReady(*State);
@@ -819,21 +762,16 @@ void FLandscapeGrassMapsBuilder::UnregisterComponent(const ULandscapeComponent* 
 	}
 }
 
-// false if this program instance will never be able to render grass
-bool FLandscapeGrassMapsBuilder::CanEverRender() const
-{
-	return FApp::CanEverRender() && !GUsingNullRHI;
-}
-
 // false if the world can not currently render the grass (but this may change later, for example if preview modes are modified)
 bool FLandscapeGrassMapsBuilder::CanCurrentlyRender() const
 {
-	if (CanEverRender())
+	if (FApp::CanEverRender())
 	{
+		check(World && World->Scene);
 		// GPU scene is required by landscape fixed grid vertex factory
 		EShaderPlatform ShaderPlatform = World->Scene->GetShaderPlatform();
 		ERHIFeatureLevel::Type FeatureLevel = World->GetFeatureLevel();
-		return UseGPUScene(ShaderPlatform, FeatureLevel);
+		return UseGPUScene(ShaderPlatform);
 	}
 	return false;
 }
@@ -842,7 +780,8 @@ bool FLandscapeGrassMapsBuilder::CanCurrentlyRender() const
 void FLandscapeGrassMapsBuilder::AmortizedUpdateGrassMaps(
 	const TArray<FVector>& Cameras,
 	bool bPrioritizeCreation,
-	bool bAllowStartGrassMapGeneration)
+	bool bAllowStartGrassMapGeneration,
+	bool bAnyLandscapeActorHasGrassEnabled)
 {
 #if !WITH_EDITOR
 	if (!GGrassMapUseRuntimeGeneration) // in cooked builds, we don't run any updates at all unless runtime generation is enabled
@@ -851,7 +790,12 @@ void FLandscapeGrassMapsBuilder::AmortizedUpdateGrassMaps(
 	}
 #endif // WITH_EDITOR
 
-	if (!CanEverRender())
+	if (!bAnyLandscapeActorHasGrassEnabled && !StreamingCount && !RenderingCount && !AsyncFetchCount && !PopulatedCount)
+	{
+		return;
+	}
+
+	if (!FApp::CanEverRender())
 	{
 		return; // if we can never ever render, don't bother to do anything here
 	}
@@ -894,7 +838,7 @@ void FLandscapeGrassMapsBuilder::AmortizedUpdateGrassMaps(
 
 					if (bDebugThisComponent)
 					{
-						UE_LOG(LogGrass, Display, TEXT("Issuing debug render for the grassmap on component'%s'"), *State->Component->GetName());
+						UE_LOGF(LogGrass, Display, "Issuing debug render for the grassmap on component'%ls'", *State->Component->GetName());
 						DebugComponents.Add(Component);;
 					}
 				}
@@ -1015,12 +959,12 @@ void FLandscapeGrassMapsBuilder::DebugRenderComponents(
 				case EComponentStage::NotReady:
 					{
 						// if it's not ready because of shader reasons
-						if (!FailedComponents.Contains(Component) && !UE::Landscape::CanRenderGrassMap(Component))
+						if (!FailedComponents.Contains(Component) && !Component->CanRenderGrassMap())
 						{
 	#if WITH_EDITOR
 							// in editor, try to force compilation to complete
-							UE::Landscape::CompileGrassMapShader(State->Component);
-							if (!UE::Landscape::CanRenderGrassMap(Component))
+							UE::Landscape::Grass::Private::CompileGrassMapShader(State->Component);
+							if (!Component->CanRenderGrassMap())
 	#endif // WITH_EDITOR
 							{
 								// failed to compile shaders... we won't be able to build the grass map for this component
@@ -1131,7 +1075,7 @@ bool FLandscapeGrassMapsBuilder::BuildGrassMapsNowForComponents(
 		const double CurTime = FPlatformTime::Seconds();
 		if (CurTime > LastChangeTime + 30.0)
 		{
-			UE_LOG(LogGrass, Error, TEXT("ERROR: BuildGrassMapsNowForComponents() took too long, grass maps are not up to date"));
+			UE_LOGF(LogGrass, Error, "ERROR: BuildGrassMapsNowForComponents() took too long, grass maps are not up to date");
 			break;
 		}
 
@@ -1185,13 +1129,13 @@ bool FLandscapeGrassMapsBuilder::BuildGrassMapsNowForComponents(
 				uint32 CurrentGrassMapGenHash = Component->ComputeGrassMapGenerationHash();
 				if (CurrentGrassMapGenHash != Component->GrassData->GenerationHash)
 				{
-					UE_LOG(LogGrass, Warning, TEXT("Unexpected content change while generating grass maps synchronously (Component:%p %p %s Ticks:%d WorldType:%d OldHash:%x NewHash:%x StateHash:%x NumElems:%d)"),
+					UE_LOGF(LogGrass, Warning, "Unexpected content change while generating grass maps synchronously (Component:%p %p %ls Ticks:%d WorldType:%d OldHash:%x NewHash:%x StateHash:%x NumElems:%d)",
 						Component, State->Component, *Component->GetPathName(),
 						State->TickCount,
 						World->WorldType, Component->GrassData->GenerationHash, CurrentGrassMapGenHash, State->GrassMapGenerationHash,
 						Component->GrassData->NumElements);
 
-					UE_LOG(LogGrass, Warning, TEXT("  GrassBuilder State: Pend:%d (Heap:%d) Strm:%d Rend:%d Fetch:%d Pop:%d NR:%d Total:%d"),
+					UE_LOGF(LogGrass, Warning, "  GrassBuilder State: Pend:%d (Heap:%d) Strm:%d Rend:%d Fetch:%d Pop:%d NR:%d Total:%d",
 						PendingCount, PendingComponentsHeap.Num(), StreamingCount, RenderingCount, AsyncFetchCount, PopulatedCount, NotReadyCount, ComponentStates.Num());
 
 					check(State->Component == Component);
@@ -1212,16 +1156,33 @@ bool FLandscapeGrassMapsBuilder::BuildGrassMapsNowForComponents(
 
 			if (State->Stage == EComponentStage::NotReady)
 			{
-				// if it's not ready because of shader reasons
-				if (!FailedComponents.Contains(Component) && !UE::Landscape::CanRenderGrassMap(Component))
+				if (!Component->GetLandscapeActor()->ShouldGenerateGrass())
+				{
+					// nothing to do for this component
+					++UpToDateCount;
+				}
+				else if (!FailedComponents.Contains(Component))
 				{
 #if WITH_EDITOR
-					// in editor, try to force compilation to complete
-					UE::Landscape::CompileGrassMapShader(State->Component);
-					if (!UE::Landscape::CanRenderGrassMap(Component))
+					// if it's not ready because the shaders are not ready
+					if (!Component->CanRenderGrassMap())
+					{
+						// try to force the shaders to compile
+						UE::Landscape::Grass::Private::CompileGrassMapShader(State->Component);
+						if (Component->CanRenderGrassMap())
+						{
+							// succeeded, let it try to complete the grass (the next UpdateTrackedComponents should pull it out of NotReady state if it can)
+						}
+						else
+						{
+							// failed to compile shaders, it's definitely failed for real
+							FailedComponents.Add(Component);
+						}
+					}
+					else
 #endif // WITH_EDITOR
 					{
-						// failed to compile shaders... we won't be able to build the grass map for this component
+						// failed for other unspecified reasons
 						FailedComponents.Add(Component);
 					}
 				}
@@ -1239,7 +1200,7 @@ bool FLandscapeGrassMapsBuilder::BuildGrassMapsNowForComponents(
 		{
 			// TODO [chris.tchou] it currently seems to be faster to block here; otherwise it takes a long time to complete the readback
 			// not sure why this is, something must be getting starved in the non-blocking path.
-			UE::Landscape::SubmitGPUCommands(/* bBlockUntilRTComplete =  */ true, /* bBlockRTUntilGPUComplete =  */ false);
+			UE::Landscape::Private::SubmitGPUCommands(/* bBlockUntilRTComplete =  */ true, /* bBlockRTUntilGPUComplete =  */ false);
 			LastFlush = CurTime;
 		}
 		
@@ -1261,12 +1222,12 @@ bool FLandscapeGrassMapsBuilder::BuildGrassMapsNowForComponents(
 		}
 	}
 
-	UE_LOG(LogGrass, Verbose, TEXT("BuildGrassMapsNowForComponents() updated %d/%d components in %f seconds"), UpToDateCount, LandscapeComponents.Num(), FPlatformTime::Seconds() - StartTime);
+	UE_LOGF(LogGrass, Verbose, "BuildGrassMapsNowForComponents() updated %d/%d components in %f seconds", UpToDateCount, LandscapeComponents.Num(), FPlatformTime::Seconds() - StartTime);
 	
 	// warn if we failed to build grass maps, except when there are no registered states (which happens when we migrate levels from project to project - because it doesn't register before saving)
 	if ((UpToDateCount != LandscapeComponents.Num()) && (ComponentStates.Num() > 0))
 	{
-		UE_LOG(LogGrass, Warning, TEXT("Failed to build grass maps for %d/%d landscape components, check if you are using a render preview mode, or a non-SM5 capable render device.  (%d pending, %d streaming, %d rendering, %d fetching, %d built)"),
+		UE_LOGF(LogGrass, Warning, "Failed to build grass maps for %d/%d landscape components, check if you are using a render preview mode, or a non-SM5 capable render device.  (%d pending, %d streaming, %d rendering, %d fetching, %d built)",
 			LandscapeComponents.Num() - UpToDateCount,
 			LandscapeComponents.Num(),
 			PendingCount, StreamingCount, RenderingCount, AsyncFetchCount, PopulatedCount);
@@ -1303,7 +1264,7 @@ bool FLandscapeGrassMapsBuilder::CancelAndEvict(FComponentState& State, bool bCa
 			check(NotReadyCount > 0);
 			NotReadyCount--;
 			PendingCount++;
-			DEBUG_TRANSITION(State, NotReady, Pending);
+			GRASS_DEBUG_TRANSITION(State, NotReady, Pending);
 		}
 		break;
 	case EComponentStage::TextureStreaming:
@@ -1312,7 +1273,7 @@ bool FLandscapeGrassMapsBuilder::CancelAndEvict(FComponentState& State, bool bCa
 			check(StreamingCount > 0);
 			StreamingCount--;
 			PendingCount++;
-			DEBUG_TRANSITION(State, TextureStreaming, Pending);
+			GRASS_DEBUG_TRANSITION(State, TextureStreaming, Pending);
 		}
 		break;
 	case EComponentStage::Rendering:
@@ -1336,7 +1297,8 @@ bool FLandscapeGrassMapsBuilder::CancelAndEvict(FComponentState& State, bool bCa
 					// Because Components can be re-registered and pick up where they left off, we don't want to cancel the operation outright just yet.
 					// To avoid potential render thread stalls we let the operation continue asynchronously for up to four ticks,
 					// before forcing completion (this also gives us more time for re-register)
-					if (!State.ActiveRender->CheckAndUpdateAsyncReadback(bNewRenderCommands, State.TickCount > 4))
+					const bool bForceFinish = (State.TickCount > 4);
+					if (!State.ActiveRender->CheckAndUpdateAsyncReadback(bNewRenderCommands, bForceFinish))
 					{
 						// we can't evict yet.. must wait for the readback to complete
 						return false;
@@ -1352,7 +1314,7 @@ bool FLandscapeGrassMapsBuilder::CancelAndEvict(FComponentState& State, bool bCa
 			check(RenderingCount > 0);
 			RenderingCount--;
 			PendingCount++;
-			DEBUG_TRANSITION(State, Rendering, Pending);
+			GRASS_DEBUG_TRANSITION(State, Rendering, Pending);
 		}
 		break;
 	case EComponentStage::AsyncFetch:
@@ -1377,7 +1339,7 @@ bool FLandscapeGrassMapsBuilder::CancelAndEvict(FComponentState& State, bool bCa
 			check(AsyncFetchCount > 0);
 			AsyncFetchCount--;
 			PendingCount++;
-			DEBUG_TRANSITION(State, AsyncFetch, Pending);
+			GRASS_DEBUG_TRANSITION(State, AsyncFetch, Pending);
 		}
 		break;
 	case EComponentStage::GrassMapsPopulated:
@@ -1401,7 +1363,7 @@ bool FLandscapeGrassMapsBuilder::CancelAndEvict(FComponentState& State, bool bCa
 			check(PopulatedCount > 0);
 			PopulatedCount--;
 			PendingCount++;
-			DEBUG_TRANSITION(State, Populated, Pending);
+			GRASS_DEBUG_TRANSITION(State, Populated, Pending);
 		}
 		break;
 	default:
@@ -1432,6 +1394,13 @@ bool FLandscapeGrassMapsBuilder::TryFastpathsFromPending(FComponentState& State,
 	check(State.Stage == EComponentStage::Pending);
 	ULandscapeComponent* Component = State.Component;
 
+	if (!Component->GetLandscapeProxy()->ShouldGenerateGrass())
+	{
+		GRASS_DEBUG_LOG(TEXT("Grass generation disabled for %s"), *Component->GetName());
+		PendingToNotReady(State);
+		return true;
+	}
+
 	if (World->IsGameWorld()) // including PIE
 	{
 		// if runtime grass generation is disabled, go straight to not ready
@@ -1450,9 +1419,8 @@ bool FLandscapeGrassMapsBuilder::TryFastpathsFromPending(FComponentState& State,
 		{
 			if (UMaterialInterface* Material = Component->GetLandscapeMaterial())
 			{
-				State.GrassMapGenerationHash = UE::Landscape::ComputeGrassMapGenerationHash(Component, Material);
-				const TArray<TObjectPtr<ULandscapeGrassType>>& GrassTypes = Material->GetCachedExpressionData().GrassTypes;
-				State.GrassInstanceGenerationHash = UE::Landscape::ComputeGrassInstanceGenerationHash(State.GrassMapGenerationHash, GrassTypes);
+				State.GrassMapGenerationHash = UE::Landscape::Grass::ComputeGrassMapGenerationHash(Component, Material);
+				State.GrassInstanceGenerationHash = UE::Landscape::Grass::ComputeGrassInstanceGenerationHash(State.GrassMapGenerationHash, Material->GetCachedExpressionData().NamedGrassTypes);
 			}
 		}
 
@@ -1490,15 +1458,15 @@ bool FLandscapeGrassMapsBuilder::StartGrassMapGeneration(FComponentState& State,
 	}
 
 	// if we can't currently render, it's not ready
-	if (!UE::Landscape::CanRenderGrassMap(Component))
+	if (!Component->CanRenderGrassMap())
 	{
 #if WITH_EDITOR
 		if (bForceCompileShaders)
 		{
-			UE::Landscape::CompileGrassMapShader(Component);
+			UE::Landscape::Grass::Private::CompileGrassMapShader(Component);
 		}
 
-		if (!UE::Landscape::CanRenderGrassMap(Component))
+		if (!Component->CanRenderGrassMap())
 #endif // WITH_EDITOR
 		{
 			PendingToNotReady(State);
@@ -1518,7 +1486,7 @@ void FLandscapeGrassMapsBuilder::StreamingToNotReady(FComponentState& State)
 	State.Stage = EComponentStage::NotReady;
 	NotReadyCount++;
 
-	DEBUG_TRANSITION(State, Streaming, NotReady);
+	GRASS_DEBUG_TRANSITION(State, Streaming, NotReady);
 	State.TickCount = 0;
 }
 
@@ -1531,7 +1499,7 @@ void FLandscapeGrassMapsBuilder::PendingToNotReady(FComponentState& State)
 
 	RemoveFromPendingComponentHeap(&State);
 
-	DEBUG_TRANSITION(State, Pending, NotReady);
+	GRASS_DEBUG_TRANSITION(State, Pending, NotReady);
 	State.TickCount = 0;
 }
 
@@ -1544,7 +1512,7 @@ void FLandscapeGrassMapsBuilder::PendingToPopulatedFastPathAlreadyHasData(FCompo
 
 	RemoveFromPendingComponentHeap(&State);
 
-	DEBUG_TRANSITION(State, Pending, Populated_Existing);
+	GRASS_DEBUG_TRANSITION(State, Pending, Populated_Existing);
 	State.TickCount = 0;
 }
 
@@ -1566,7 +1534,7 @@ void FLandscapeGrassMapsBuilder::PendingToPopulatedFastPathNoGrass(FComponentSta
 
 	RemoveFromPendingComponentHeap(&State);
 
-	DEBUG_TRANSITION(State, Pending, Populated_Empty);
+	GRASS_DEBUG_TRANSITION(State, Pending, Populated_Empty);
 	State.TickCount = 0;
 }
 
@@ -1601,7 +1569,7 @@ void FLandscapeGrassMapsBuilder::PendingToStreaming(FComponentState& State)
 
 	RemoveFromPendingComponentHeap(&State);
 
-	DEBUG_TRANSITION(State, Pending, Streaming);
+	GRASS_DEBUG_TRANSITION(State, Pending, Streaming);
 	State.TickCount = 0;
 }
 
@@ -1668,13 +1636,13 @@ void FLandscapeGrassMapsBuilder::KickOffRenderAndReadback(FComponentState& State
 	check(State.ActiveRender == nullptr);
 	constexpr bool bInNeedsGrassmap = true;
 	constexpr bool bInNeedsHeightmap = true;
-	State.ActiveRender.Reset(new FLandscapeGrassWeightExporter(Component->GetLandscapeProxy(), { Component }, bInNeedsGrassmap, bInNeedsHeightmap, MoveTemp(HeightMips)));
+	State.ActiveRender.Reset(new FLandscapeGrassWeightExporter(Component->GetLandscapeActor(), { Component }, UE::Landscape::Grass::EGrassWeightExporterFlags::Default, /*InRequestedGrassNames = */{}, MakeConstArrayView(HeightMips)));
 	check(State.ActiveRender != nullptr);
 
 	State.Stage = EComponentStage::Rendering;
 	RenderingCount++;
 
-	DEBUG_TRANSITION(State, Streaming, Rendering);
+	GRASS_DEBUG_TRANSITION(State, Streaming, Rendering);
 	State.TickCount = 0;
 }
 
@@ -1696,7 +1664,7 @@ void FLandscapeGrassMapsBuilder::LaunchAsyncFetchTask(FComponentState& State)
 	State.Stage = EComponentStage::AsyncFetch;
 	AsyncFetchCount++;
 
-	DEBUG_TRANSITION(State, Rendering, AsyncFetch);
+	GRASS_DEBUG_TRANSITION(State, Rendering, AsyncFetch);
 	State.TickCount = 0;
 }
 
@@ -1716,7 +1684,7 @@ void FLandscapeGrassMapsBuilder::PopulateGrassDataFromAsyncFetchTask(FComponentS
 	State.Stage = EComponentStage::GrassMapsPopulated;
 	PopulatedCount++;
 
-	DEBUG_TRANSITION(State, AsyncFetch, Populated);
+	GRASS_DEBUG_TRANSITION(State, AsyncFetch, Populated);
 	State.TickCount = 0;
 }
 
@@ -1738,7 +1706,7 @@ void FLandscapeGrassMapsBuilder::PopulateGrassDataFromReadback(FComponentState& 
 	State.Stage = EComponentStage::GrassMapsPopulated;
 	PopulatedCount++;
 
-	DEBUG_TRANSITION(State, Rendering, Populated);
+	GRASS_DEBUG_TRANSITION(State, Rendering, Populated);
 	State.TickCount = 0;
 }
 
@@ -1776,7 +1744,7 @@ bool FLandscapeGrassMapsBuilder::FComponentState::IsBeyondEvictionRange(const TA
 {
 	check(Stage == EComponentStage::GrassMapsPopulated);
 	const FBoxSphereBounds WorldBounds = Component->CalcBounds(Component->GetComponentTransform());
-	const float MinSqrDistanceToComponent = UE::Landscape::CalculateMinDistanceToCamerasSquared(Cameras, WorldBounds);
+	const float MinSqrDistanceToComponent = UE::Landscape::Grass::Private::CalculateMinDistanceToCamerasSquared(Cameras, WorldBounds);
 	const float DiscardDistanceScale = GGrassMapGuardBandDiscardMultiplier * GGrassCullDistanceScale;
 	const float MinEvictDistance = Component->GrassTypeSummary.MaxInstanceDiscardDistance * DiscardDistanceScale;
 	return (MinSqrDistanceToComponent > MinEvictDistance * MinEvictDistance);
@@ -1784,12 +1752,6 @@ bool FLandscapeGrassMapsBuilder::FComponentState::IsBeyondEvictionRange(const TA
 
 
 #if WITH_EDITOR
-
-// Deprecated
-void FLandscapeGrassMapsBuilder::Build()
-{
-	Build(UE::Landscape::EBuildFlags::None);
-}
 
 void FLandscapeGrassMapsBuilder::Build(UE::Landscape::EBuildFlags InBuildFlags)
 {
@@ -1828,7 +1790,7 @@ void FLandscapeGrassMapsBuilder::Build(UE::Landscape::EBuildFlags InBuildFlags)
 			Proxy->UpdateGrassTypeSummary();
 		}
 
-		UE_LOG(LogGrass, Verbose, TEXT("FLandscapeGrassMapsBuilder::Build() building %d component grass maps (%d / %d valid)"),
+		UE_LOGF(LogGrass, Verbose, "FLandscapeGrassMapsBuilder::Build() building %d component grass maps (%d / %d valid)",
 			LandscapeComponentsToBuild.Num(), ValidCount, TotalCount);
 
 		// build the grass maps
@@ -1895,4 +1857,4 @@ int32 FLandscapeGrassMapsBuilder::GetOutdatedGrassMapCount(bool bInForceUpdate) 
 
 #endif // WITH_EDITOR
 #undef LOCTEXT_NAMESPACE
-#undef GRASS_DEBUG_LOG
+#undef GRASS_DEBUG_TRANSITION

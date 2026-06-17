@@ -18,7 +18,7 @@ namespace Geometry
 class FPlaneCutOp : public FDynamicMeshOperator
 {
 public:
-	virtual ~FPlaneCutOp() {}
+	virtual ~FPlaneCutOp() = default;
 
 	// inputs
 	FVector3d LocalPlaneOrigin, LocalPlaneNormal;

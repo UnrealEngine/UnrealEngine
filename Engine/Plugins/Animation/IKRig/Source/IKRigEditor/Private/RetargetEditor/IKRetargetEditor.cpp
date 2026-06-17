@@ -25,6 +25,8 @@
 #include "RetargetEditor/IKRetargetApplicationMode.h"
 #include "RetargetEditor/IKRetargetDefaultMode.h"
 #include "RetargetEditor/IKRetargetEditorController.h"
+#include "RetargetEditor/IKRetargetOverridesTabSummoner.h"
+#include "RetargetEditor/IKRetargetVariablesTabSummoner.h"
 
 #include "Styling/AppStyle.h"
 
@@ -144,6 +146,50 @@ void FIKRetargetEditor::BindCommands()
 		{
 			const UIKRetargeter* Asset = EditorController->AssetController->GetAsset();
 			return EditorController->IsObjectInDetailsView(Asset);	
+		}));
+
+	ToolkitCommands->MapAction(
+		Commands.ShowOverrideSets,
+		FExecuteAction::CreateLambda([this]()
+		{
+			TSharedPtr<SDockTab> Tab = TabManager->TryInvokeTab(FIKRetargetOverridesTabSummoner::TabID);
+			if (Tab.IsValid())
+			{
+				Tab->ActivateInParent(ETabActivationCause::SetDirectly);
+				
+				if (TSharedPtr<SWindow> ParentWindow = Tab->GetParentWindow())
+				{
+					ParentWindow->BringToFront();
+				}
+			}
+		}),
+		FCanExecuteAction(),
+		FIsActionChecked::CreateLambda([this]() ->bool
+		{
+			TSharedPtr<SDockTab> ExistingTab = TabManager->FindExistingLiveTab(FIKRetargetOverridesTabSummoner::TabID);
+			return ExistingTab.IsValid() && ExistingTab->IsForeground();
+		}));
+
+	ToolkitCommands->MapAction(
+		Commands.ShowVariables,
+		FExecuteAction::CreateLambda([this]()
+		{
+			TSharedPtr<SDockTab> Tab = TabManager->TryInvokeTab(FIKRetargetVariablesTabSummoner::TabID);
+			if (Tab.IsValid())
+			{
+				Tab->ActivateInParent(ETabActivationCause::SetDirectly);
+
+				if (TSharedPtr<SWindow> ParentWindow = Tab->GetParentWindow())
+				{
+					ParentWindow->BringToFront();
+				}
+			}
+		}),
+		FCanExecuteAction(),
+		FIsActionChecked::CreateLambda([this]() ->bool
+		{
+			TSharedPtr<SDockTab> ExistingTab = TabManager->FindExistingLiveTab(FIKRetargetVariablesTabSummoner::TabID);
+			return ExistingTab.IsValid() && ExistingTab->IsForeground();
 		}));
 
 	//
@@ -283,6 +329,20 @@ void FIKRetargetEditor::FillToolbar(FToolBarBuilder& ToolbarBuilder)
 		TAttribute<FText>(),
 		TAttribute<FText>(),
 		FSlateIcon(FIKRetargetEditorStyle::Get().GetStyleSetName(),"IKRetarget.AssetSettings"));
+
+		ToolbarBuilder.AddToolBarButton(
+		FIKRetargetCommands::Get().ShowOverrideSets,
+		NAME_None,
+		TAttribute<FText>(),
+		TAttribute<FText>(),
+		FSlateIcon(FIKRetargetEditorStyle::Get().GetStyleSetName(),"IKRetarget.AssetSettings"));
+
+		ToolbarBuilder.AddToolBarButton(
+		FIKRetargetCommands::Get().ShowVariables,
+		NAME_None,
+		TAttribute<FText>(),
+		TAttribute<FText>(),
+		FSlateIcon(FIKRetargetEditorStyle::Get().GetStyleSetName(),"IKRetarget.AssetSettings"));
 	}
 	ToolbarBuilder.EndSection();
 }
@@ -407,6 +467,9 @@ void FIKRetargetEditor::HandlePreviewSceneCreated(const TSharedRef<IPersonaPrevi
 	// do not process root motion, we need all motion in world space for retargeting to work correctly
 	EditorController->SourceSkelMeshComponent->SetProcessRootMotionMode(EProcessRootMotionMode::Ignore);
 	EditorController->TargetSkelMeshComponent->SetProcessRootMotionMode(EProcessRootMotionMode::Ignore);
+
+	// show flags only control the source mesh, suppress the default trajectory mode on target mesh to avoid drawing a second trajectory.
+	EditorController->TargetSkelMeshComponent->SetVisualizeRootMotionMode(EVisualizeRootMotionMode::None);
 
 	// hide skeletons, we want to do custom rendering
 	EditorController->SourceSkelMeshComponent->SkeletonDrawMode = ESkeletonDrawMode::Hidden;

@@ -23,7 +23,7 @@ class FControlFlowContainerBase : public TSharedFromThis<FControlFlowContainerBa
 {
 public:
 	FControlFlowContainerBase() = delete;
-	virtual ~FControlFlowContainerBase() {}
+	virtual ~FControlFlowContainerBase() = default;
 
 	FControlFlowContainerBase(TSharedRef<FControlFlow> InFlow, const FString& FlowId)
 		: ControlFlow(InFlow), FlowName(FlowId)

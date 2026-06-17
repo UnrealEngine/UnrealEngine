@@ -23,16 +23,16 @@ namespace Chaos::Softs
 {
 	class FThreadingProxy {
 		const UObject* Owner = nullptr;
-		FName TypeName = FName("");
+		FName TypeName = FName();
 
 	public:
 		typedef const UObject* FKey;
 
-		FThreadingProxy(const UObject* InOwner = nullptr, FName InTypeName = FName(""))
+		FThreadingProxy(const UObject* InOwner = nullptr, FName InTypeName = FName())
 			: Owner(InOwner)
 			, TypeName(InTypeName)
 		{}
-		virtual ~FThreadingProxy() {}
+		virtual ~FThreadingProxy() = default;
 
 		FName BaseTypeName() const { return TypeName; }
 
@@ -48,7 +48,7 @@ namespace Chaos::Softs
 		class FBuffer
 		{
 			const UObject* Owner = nullptr;
-			FName TypeName = FName("");
+			FName TypeName = FName();
 
 		public:
 			FBuffer(const FThreadingProxy& Ref)
@@ -58,7 +58,7 @@ namespace Chaos::Softs
 			FBuffer(const UObject* InOwner,FName InTypeName)
 				: Owner(InOwner)
 				, TypeName(InTypeName) {}
-			virtual ~FBuffer() {}
+			virtual ~FBuffer() = default;
 
 			FName BaseTypeName() const { return TypeName; }
 
@@ -112,7 +112,7 @@ namespace Chaos::Softs
 				BoneToComponentXf = FTransform(ComponentToBoneXf.ToMatrixWithScale().Inverse());
 			}
 		}
-		virtual ~FFleshThreadingProxy() {}
+		virtual ~FFleshThreadingProxy() = default;
 
 		static FName TypeName() { return FName("Flesh"); }
 
@@ -343,7 +343,7 @@ namespace Chaos::Softs
 				, MuscleActivation(InMuscleActivation)
 			{}
 
-			virtual ~FFleshInputBuffer() {}
+			virtual ~FFleshInputBuffer() = default;
 
 			const FManagedArrayCollection SimulationCollection;
 
@@ -376,7 +376,7 @@ namespace Chaos::Softs
 				Dynamic.AddAttribute<FVector3f>("Vertex", FGeometryCollection::VerticesGroup);
 				Dynamic.CopyMatchingAttributesFrom(Ref.GetDynamicCollection());
 			}
-			virtual ~FFleshOutputBuffer() {}
+			virtual ~FFleshOutputBuffer() = default;
 
 			FManagedArrayCollection Dynamic;
 		};
@@ -394,7 +394,7 @@ namespace Chaos::Softs
 				Dynamic.AddAttribute<FVector3f>("Vertex", FGeometryCollection::VerticesGroup);
 				Dynamic.CopyMatchingAttributesFrom(InDynamicCollection);
 			}
-			virtual ~FFleshRestartBuffer() {}
+			virtual ~FFleshRestartBuffer() = default;
 
 			FManagedArrayCollection Dynamic;
 		};

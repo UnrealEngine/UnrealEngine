@@ -377,7 +377,7 @@ void SMorphTargetListRow::OnMorphTargetWeightValueCommitted( float NewWeight, ET
 bool SMorphTargetListRow::IsMorphTargetWeightSliderEnabled() const
 {
 	const uint32 CVarMorphTargetModeValue = GetDefault<URendererSettings>()->bUseGPUMorphTargets;
-	return GEnableGPUSkinCache > 0 ? CVarMorphTargetModeValue > 0 : true;
+	return FGPUSkinCache::IsGPUSkinCacheEnabled(GMaxRHIFeatureLevel) ? CVarMorphTargetModeValue > 0 : true;
 }
 
 FText SMorphTargetListRow::GetMorphTargetWeightSliderToolTip() const

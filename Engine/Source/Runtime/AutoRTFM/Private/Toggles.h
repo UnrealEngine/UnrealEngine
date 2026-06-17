@@ -19,4 +19,4 @@ static constexpr bool bTrackAllocationLocations = false;
 static constexpr bool bTrackAllocationLocations = true;
 #endif
 
-} // namespace AutoRTFM
+}  // namespace AutoRTFM

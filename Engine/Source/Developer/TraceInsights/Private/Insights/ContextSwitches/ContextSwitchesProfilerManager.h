@@ -5,12 +5,14 @@
 #include "CoreTypes.h"
 
 #include "Containers/Ticker.h"
+#include "Framework/Commands/UICommandList.h"
+#include "Templates/SharedPointer.h"
+
+// TraceInsightsCore
+#include "InsightsCore/Common/AvailabilityCheck.h"
 
 // TraceInsights
-#include "Insights/InsightsManager.h"
 #include "Insights/IUnrealInsightsModule.h"
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
 
 class FThreadTrackEvent;
 class FUICommandList;
@@ -77,7 +79,5 @@ private:
 	/** Shared state for Context Switches tracks */
 	TSharedPtr<FContextSwitchesSharedState> ContextSwitchesSharedState;
 };
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
 
 } // namespace UE::Insights::ContextSwitches

@@ -89,7 +89,7 @@ decltype(auto) UPCGMetadata::WithMetadataDomain(const FPCGMetadataDomainID& InMe
 	}
 	else
 	{
-		UE_LOG(LogPCG, Error, TEXT("Failed to find MetadataDomain with id %s"), *InMetadataDomainID.DebugName.ToString());
+		UE_LOGF(LogPCG, Error, "Failed to find MetadataDomain with id %ls", *InMetadataDomainID.DebugName.ToString());
 		
 		using ReturnType = std::invoke_result_t<Func, FPCGMetadataDomain&, Args...>;
 		if constexpr (!std::is_same_v<ReturnType, void>)
@@ -108,7 +108,7 @@ decltype(auto) UPCGMetadata::WithMetadataDomain_Lambda(const FPCGMetadataDomainI
 	}
 	else
 	{
-		UE_LOG(LogPCG, Error, TEXT("Failed to find domain with id %s"), *InMetadataDomainID.DebugName.ToString());
+		UE_LOGF(LogPCG, Error, "Failed to find domain with id %ls", *InMetadataDomainID.DebugName.ToString());
 		
 		using ReturnType = std::invoke_result_t<Func, FPCGMetadataDomain*>;
 		if constexpr (!std::is_same_v<ReturnType, void>)
@@ -127,7 +127,7 @@ decltype(auto) UPCGMetadata::WithConstMetadataDomain(const FPCGMetadataDomainID&
 	}
 	else
 	{
-		UE_LOG(LogPCG, Error, TEXT("Failed to find domain with id %s"), *InMetadataDomainID.DebugName.ToString());
+		UE_LOGF(LogPCG, Error, "Failed to find domain with id %ls", *InMetadataDomainID.DebugName.ToString());
 		
 		using ReturnType = typename std::invoke_result_t<Func, FPCGMetadataDomain&, Args...>;
 		if constexpr (!std::is_same_v<ReturnType, void>)
@@ -212,7 +212,7 @@ FPCGMetadataDomain* UPCGMetadata::FindOrCreateMetadataDomain(const FPCGMetadataD
 
 	if (!FoundMetadataDomain->IsValid())
 	{
-		UE::TScopeLock<UE::FSpinLock> Lock(MetadataDomainsSpinLock);
+		PCG::TScopeLock Lock(MetadataDomainsLock);
 		
 		FoundMetadataDomain = MetadataDomains.Find(InMetadataDomainID);
 		if (!FoundMetadataDomain->IsValid())
@@ -317,6 +317,8 @@ void UPCGMetadata::SetupDomain(FPCGMetadataDomainID DomainID, bool bIsDefault)
 		// Map the default domain to the DefaultID domain and update domain to the not-default domain ID.
 		TSharedPtr<FPCGMetadataDomain> DefaultIDLayer = MetadataDomains[PCGMetadataDomainID::Default];
 		MetadataDomains.Emplace(DomainID, DefaultIDLayer)->DomainID = DomainID;
+		// Make sure to update the cached value for allow for multiple entries, as it might not have been setup correctly.
+		DefaultIDLayer->bSupportMultiEntries = MetadataDomainSupportsMultiEntries(DomainID);
 	}
 	else
 	{
@@ -358,9 +360,9 @@ void UPCGMetadata::Serialize(FArchive& InArchive)
 
 			if (ArchiveDefaultDomain != DefaultDomain)
 			{
-				UE_LOG(LogPCG, Warning, TEXT("Mismatch between default metadata domains while loading. "
+				UE_LOGF(LogPCG, Warning, "Mismatch between default metadata domains while loading. "
 								 "You should make sure to update the serialized metadata with the new default. "
-								 "Serialized domain: %s ; Current domain: %s"),
+								 "Serialized domain: %ls ; Current domain: %ls",
 								 *ArchiveDefaultDomain.DebugName.ToString(), *DefaultDomain.DebugName.ToString());
 			}
 			
@@ -404,6 +406,27 @@ void UPCGMetadata::Serialize(FArchive& InArchive)
 			}
 		}
 	}
+}
+
+void UPCGMetadata::GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGMetadata::GetResourceSizeEx);
+	Super::GetResourceSizeEx(CumulativeResourceSize);
+
+	// Note: we will not gather memory from the parent, but only "local" memory here
+	// This might report as not quite all the memory we need (in the context of the cache, for example)
+	// but it will not also grossly over-evalute the memory needed.
+	// Gather from domains
+	ForEachValidUniqueConstMetadataDomain([&CumulativeResourceSize](FPCGMetadataDomainID DomainID, const FPCGMetadataDomain& Domain)
+	{
+		Domain.GetResourceSizeEx(CumulativeResourceSize);
+	});
+}
+
+FPCGMetadataAttributeBase* UPCGMetadata::CreateAttribute(FPCGAttributeIdentifier AttributeName, const FPCGMetadataAttributeDesc& AttributeDesc, bool bAllowsInterpolation, bool bOverrideParent)
+{
+	FPCGMetadataDomain* FoundSubMetadata = FindOrCreateMetadataDomain(AttributeName.MetadataDomain);
+	return FoundSubMetadata ? FoundSubMetadata->CreateAttribute(AttributeDesc, bAllowsInterpolation, bOverrideParent) : nullptr;
 }
 
 void UPCGMetadata::K2_InitializeAsCopy(const UPCGMetadata* InMetadataToCopy, const TArray<int64>& InOptionalEntriesToCopy)
@@ -547,7 +570,7 @@ void UPCGMetadata::InitializeAsCopy(const FPCGMetadataInitializeParams& InParams
 	
 	if (Parent)
 	{
-		UE_LOG(LogPCG, Error, TEXT("Metadata has already been initialized."));
+		UE_LOGF(LogPCG, Error, "Metadata has already been initialized.");
 		return;
 	}
 
@@ -568,6 +591,10 @@ void UPCGMetadata::InitializeAsCopy(const FPCGMetadataInitializeParams& InParams
 			{
 				bShouldParent = true;
 			}
+			else
+			{
+				CurrentMetadataDomain.Parent = nullptr;
+			}
 		};
 		
 		FindFixOrCreateDomainInitializeParams(InParams, DomainID, OtherMetadataDomain, std::move(InitializeFunc));
@@ -576,7 +603,6 @@ void UPCGMetadata::InitializeAsCopy(const FPCGMetadataInitializeParams& InParams
 	if (bShouldParent)
 	{
 		Parent = InParams.Parent;
-		OtherParents = InParams.Parent->OtherParents;
 	}
 }
 
@@ -618,11 +644,6 @@ void UPCGMetadata::AddAttributes(const FPCGMetadataInitializeParams& InParams)
 
 		FindFixOrCreateDomainInitializeParams(InParams, DomainID, OtherMetadataDomain, std::move(InitializeFunc));
 	});
-
-	if (bAddSucceeded && InParams.Parent != Parent)
-	{
-		OtherParents.Add(InParams.Parent);
-	}
 }
 
 void UPCGMetadata::BP_AddAttribute(const UPCGMetadata* InOther, FName AttributeName)
@@ -637,12 +658,7 @@ void UPCGMetadata::AddAttribute(const UPCGMetadata* InOther, FPCGAttributeIdenti
 		return;
 	}
 
-	const bool bAttributeAdded = CopyAttribute(InOther->GetConstAttribute(AttributeName), AttributeName, /*bKeepParent=*/InOther == Parent, /*bCopyEntries=*/false, /*bCopyValues=*/false) != nullptr;
-
-	if (InOther != Parent && bAttributeAdded)
-	{
-		OtherParents.Add(InOther);
-	}
+	CopyAttribute(InOther->GetConstAttribute(AttributeName), AttributeName, /*bKeepParent=*/InOther == Parent, /*bCopyEntries=*/false, /*bCopyValues=*/false);
 }
 
 void UPCGMetadata::CopyAttributes(const UPCGMetadata* InOther)
@@ -654,7 +670,7 @@ void UPCGMetadata::CopyAttributes(const UPCGMetadata* InOther)
 
 	if (GetItemCountForChild() != InOther->GetItemCountForChild())
 	{
-		UE_LOG(LogPCG, Error, TEXT("Mismatch in copy attributes since the entries do not match"));
+		UE_LOGF(LogPCG, Error, "Mismatch in copy attributes since the entries do not match");
 		return;
 	}
 
@@ -690,7 +706,7 @@ void UPCGMetadata::CopyAttribute(const UPCGMetadata* InOther, FPCGAttributeIdent
 
 	if (GetItemCountForChild() != InOther->GetItemCountForChild())
 	{
-		UE_LOG(LogPCG, Error, TEXT("Mismatch in copy attributes since the entries do not match"));
+		UE_LOGF(LogPCG, Error, "Mismatch in copy attributes since the entries do not match");
 		return;
 	}
 	
@@ -941,15 +957,18 @@ FPCGMetadataAttributeBase* UPCGMetadata::CopyAttribute(const FPCGMetadataAttribu
 	check(OriginalAttribute);
 	const FPCGMetadataDomain* OriginalMetadataDomain = OriginalAttribute->GetMetadataDomain();
 	check(OriginalMetadataDomain);
+
+#if DO_GUARD_SLOW
 	const UPCGMetadata* RootMetadata = GetRoot();
-	check((RootMetadata && RootMetadata->MetadataDomains.Contains(OriginalMetadataDomain->DomainID) && RootMetadata->MetadataDomains[OriginalMetadataDomain->DomainID].Get() == OriginalMetadataDomain->GetRoot()) || !bKeepParent);
+	checkSlow((RootMetadata && RootMetadata->MetadataDomains.Contains(OriginalMetadataDomain->DomainID) && RootMetadata->MetadataDomains[OriginalMetadataDomain->DomainID].Get() == OriginalMetadataDomain->GetRoot()) || !bKeepParent);
+#endif
 
 	FPCGMetadataAttributeBase* Attribute = WithMetadataDomain_Lambda(NewAttributeName.MetadataDomain, [&](FPCGMetadataDomain* MetadataDomain) -> FPCGMetadataAttributeBase*
 	{
 		// TODO: Maybe the operation needs to be handled differently? 
 		if (OriginalMetadataDomain->DomainID != MetadataDomain->DomainID)
 		{
-			// UE_LOG(LogPCG, Error, TEXT("[Metadata - CopyAttribute] Can't copy across domains."));
+			// UE_LOGF(LogPCG, Error, "[Metadata - CopyAttribute] Can't copy across domains.");
 			// return nullptr;
 		}
 
@@ -958,7 +977,7 @@ FPCGMetadataAttributeBase* UPCGMetadata::CopyAttribute(const FPCGMetadataAttribu
 	
 	if (!Attribute)
 	{
-		UE_LOG(LogPCG, Error, TEXT("[Metadata - CopyAttribute] Metadata domain does not exist in current metadata or copy failed."));
+		UE_LOGF(LogPCG, Error, "[Metadata - CopyAttribute] Metadata domain does not exist in current metadata or copy failed.");
 	}
 
 	return Attribute;
@@ -1001,9 +1020,18 @@ void UPCGMetadata::DeleteAttribute(FPCGAttributeIdentifier AttributeToDelete)
 	return WithMetadataDomain(AttributeToDelete.MetadataDomain, &FPCGMetadataDomain::DeleteAttribute, AttributeToDelete.Name);
 }
 
+bool UPCGMetadata::ChangeAttributeType(FPCGAttributeIdentifier AttributeName, const FPCGMetadataAttributeDesc& AttributeNewDesc)
+{
+	// Need to differentiate overloads.
+	return WithMetadataDomain(AttributeName.MetadataDomain, static_cast<bool(FPCGMetadataDomain::*)(FName, const FPCGMetadataAttributeDesc&)>(&FPCGMetadataDomain::ChangeAttributeType), AttributeName.Name, AttributeNewDesc);
+}
+
 bool UPCGMetadata::ChangeAttributeType(FPCGAttributeIdentifier AttributeName, int16 AttributeNewType)
 {
-	return WithMetadataDomain(AttributeName.MetadataDomain, &FPCGMetadataDomain::ChangeAttributeType, AttributeName.Name, AttributeNewType);
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	// Need to differentiate overloads.
+	return WithMetadataDomain(AttributeName.MetadataDomain, static_cast<bool(FPCGMetadataDomain::*)(FName, int16)>(&FPCGMetadataDomain::ChangeAttributeType), AttributeName.Name, AttributeNewType);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 int64 UPCGMetadata::GetItemCountForChild() const
@@ -1266,4 +1294,28 @@ void UPCGMetadata::SetupDomainsFromOtherMetadataIfNeeded(const UPCGMetadata* Oth
 		
 		SetupDomain(It.Key, It.Key == OtherMetadata->DefaultDomain);
 	}
+}
+
+FPCGMetadataDomainHandle UPCGMetadata::BP_GetMetadataDomain(const FPCGMetadataDomainID& InMetadataDomainID)
+{
+	FPCGMetadataDomainHandle Result{};
+	if (FindOrCreateMetadataDomain(InMetadataDomainID) != nullptr)
+	{
+		Result.bConst = false;
+		Result.DomainHandle = MetadataDomains[InMetadataDomainID].ToWeakPtr();
+	}
+	
+	return Result;
+}
+
+FPCGMetadataDomainHandle UPCGMetadata::BP_GetConstMetadataDomain(const FPCGMetadataDomainID& InMetadataDomainID) const
+{
+	FPCGMetadataDomainHandle Result{};
+	if (const TSharedPtr<FPCGMetadataDomain>* Domain = MetadataDomains.Find(InMetadataDomainID))
+	{
+		Result.bConst = true;
+		Result.DomainHandle = Domain->ToWeakPtr();
+	}
+	
+	return Result;
 }

@@ -6,6 +6,14 @@
 
 #include "Apple/ApplePlatformFile.h"
 
+#if PLATFORM_MAC
+#include "Apple/ScopeAutoreleasePool.h"
+#include "Mac/MacSystemIncludes.h"
+#elif PLATFORM_IOS
+#include "Apple/ScopeAutoreleasePool.h"
+#include "IOS/IOSSystemIncludes.h"
+#endif
+
 #include "Containers/UnrealString.h"
 #include "Containers/StringConv.h"
 #include "CoreGlobals.h"
@@ -14,7 +22,9 @@
 #include "HAL/PlatformFileCommon.h"
 #include "HAL/PlatformTime.h"
 #include "Misc/ScopeLock.h"
+#include "Misc/ScopeExit.h"
 #include "ProfilingDebugging/PlatformFileTrace.h"
+#include "HAL/DiskUtilizationTracker.h"
 #include "Templates/Function.h"
 #include <sys/stat.h>
 
@@ -39,9 +49,9 @@ namespace
 		}
 
 		return FFileStatData(
-			MacEpoch + FTimespan::FromSeconds(FileInfo.st_ctime), 
-			MacEpoch + FTimespan::FromSeconds(FileInfo.st_atime), 
-			MacEpoch + FTimespan::FromSeconds(FileInfo.st_mtime), 
+			MacEpoch + FTimespan::FromSeconds(static_cast<double>(FileInfo.st_ctime)), 
+			MacEpoch + FTimespan::FromSeconds(static_cast<double>(FileInfo.st_atime)), 
+			MacEpoch + FTimespan::FromSeconds(static_cast<double>(FileInfo.st_mtime)), 
 			FileSize,
 			bIsDirectory,
 			!(FileInfo.st_mode & S_IWUSR)
@@ -103,7 +113,7 @@ public:
 			int Result = fsync(FileHandle);
 			if (Result < 0)
 			{
-				UE_LOG(LogApplePlatformFile, Error, TEXT("Failed to properly flush writable file with errno: %d: %s"),
+				UE_LOGF(LogApplePlatformFile, Error, "Failed to properly flush writable file with errno: %d: %ls",
 					errno, UTF8_TO_TCHAR(strerror(errno)));
 			}
 			
@@ -210,27 +220,33 @@ public:
 		}
 		
 		int64 TotalBytesRead = 0;
+		FScopedDiskUtilizationTracker Tracker(BytesToRead, Offset);
 		TRACE_PLATFORMFILE_BEGIN_READ(this, FileHandle, Offset, BytesToRead);
+		ON_SCOPE_EXIT
+		{
+			TRACE_PLATFORMFILE_END_READ(this, TotalBytesRead);
+		};
 
 		do
 		{
 			size_t BytesToRead32 = static_cast<size_t>(FMath::Min<int64>(READWRITE_SIZE, BytesToRead));
-			ssize_t BytesRead = pread(FileHandle, Destination, BytesToRead, Offset);
+			ssize_t BytesRead = pread(FileHandle, Destination, BytesToRead32, Offset);
 
-			TotalBytesRead += BytesRead;
-
-			if (BytesRead != BytesToRead32)
+			if (BytesRead == -1 && errno == EINTR)
 			{
-				TRACE_PLATFORMFILE_END_READ(this, TotalBytesRead);
+				continue;
+			}
+			if (BytesRead <= 0)
+			{
 				return false;
 			}
 
+			TotalBytesRead += BytesRead;
 			Offset += BytesRead;
-			BytesToRead -= BytesToRead32;
+			BytesToRead -= BytesRead;
+			Destination += BytesRead;
 
 		} while (BytesToRead > 0);
-
-		TRACE_PLATFORMFILE_END_READ(this, TotalBytesRead);
 
 		return true;
 	}
@@ -318,8 +334,15 @@ private:
 	{
 		check(IsValid());
 		int64 MaxReadSize = READWRITE_SIZE;
-		int64 BytesRead = 0;
-		TRACE_PLATFORMFILE_BEGIN_READ(this, FileHandle, 0, BytesToRead);
+
+		int64 TotalBytesRead = 0;
+		FScopedDiskUtilizationTracker Tracker(BytesToRead, FileOffset);
+		TRACE_PLATFORMFILE_BEGIN_READ(this, FileHandle, FileOffset, BytesToRead);
+		ON_SCOPE_EXIT
+		{
+			TRACE_PLATFORMFILE_END_READ(this, TotalBytesRead);
+		};
+
 		while (BytesToRead)
 		{
 			check(BytesToRead >= 0);
@@ -334,20 +357,17 @@ private:
 					MaxReadSize /= 2;
 					continue;
 				}
-				TRACE_PLATFORMFILE_END_READ(this, BytesRead);
-				return BytesRead;
+				return TotalBytesRead;
 			}
-			BytesRead += ThisRead;
+			TotalBytesRead += ThisRead;
 			if (ThisRead != ThisSize)
 			{
-				TRACE_PLATFORMFILE_END_READ(this, BytesRead);
-				return BytesRead;
+				return TotalBytesRead;
 			}
 			Destination += ThisSize;
 			BytesToRead -= ThisSize;
 		}
-		TRACE_PLATFORMFILE_END_READ(this, BytesRead);
-		return BytesRead;
+		return TotalBytesRead;
 	}
 
 	// Holds the internal file handle.
@@ -473,7 +493,7 @@ public:
 		const uint8* AlignedMapPtr = (const uint8 *)mmap(NULL, AlignedSize, Protection, InternalFlags, FileHandle, AlignedOffset);
 		if (AlignedMapPtr == (const uint8*)-1 || AlignedMapPtr == nullptr)
 		{
-			UE_LOG(LogHAL, Warning, TEXT("Failed to map memory %s, error is %d"), *Filename, errno);
+			UE_LOGF(LogHAL, Warning, "Failed to map memory %ls, error is %d, aligned size = %lld, aligned offset = %lld, internal flags = %d", *Filename, errno, AlignedSize, AlignedOffset, InternalFlags);
 			return nullptr;
 		}
 		LLM_IF_ENABLED(FLowLevelMemTracker::Get().OnLowLevelAlloc(ELLMTracker::Platform, AlignedMapPtr, AlignedSize));
@@ -496,7 +516,7 @@ public:
 		
 		LLM_IF_ENABLED(FLowLevelMemTracker::Get().OnLowLevelFree(ELLMTracker::Platform, (void*)Region->AlignedPtr));
 		int Res = munmap((void*)Region->AlignedPtr, Region->AlignedSize);
-		checkf(Res == 0, TEXT("Failed to unmap, error is %d, errno is %d [params: %x, %d]"), Res, errno, MappedPtr, GetFileSize());
+		checkf(Res == 0, TEXT("Failed to unmap, error is %d, errno is %d [params: %llx, %lld]"), Res, errno, MappedPtr, GetFileSize());
 	}
 };
 
@@ -676,7 +696,7 @@ IFileHandle* FApplePlatformFile::OpenWrite(const TCHAR* Filename, bool bAppend, 
 	const FString NormalizedFilename = NormalizeFilename(Filename);
 
 	TRACE_PLATFORMFILE_BEGIN_OPEN(*NormalizedFilename);
-	int32 Handle = open(TCHAR_TO_UTF8(*NormalizedFilename), Flags, S_IRUSR | S_IWUSR | S_IRGRP | S_IWGRP | S_IROTH | S_IWOTH);
+	int32 Handle = open(TCHAR_TO_UTF8(*NormalizedFilename), Flags, GetModeFlagsForOpenWrite());
 	
 	if (Handle != -1)
 	{
@@ -732,47 +752,112 @@ IFileHandle* FApplePlatformFile::OpenWrite(const TCHAR* Filename, bool bAppend, 
 
 FOpenMappedResult FApplePlatformFile::OpenMappedEx(const TCHAR* Filename, EOpenReadFlags OpenOptions, int64 MaximumSize)
 {
+	EOpenMappedFlags ActualOpenOptions = EOpenMappedFlags::None;
+	if (EnumHasAnyFlags(OpenOptions, EOpenReadFlags::AllowWrite))
+	{
+		ActualOpenOptions |= EOpenMappedFlags::OpenForWrite;
+		ActualOpenOptions |= EOpenMappedFlags::OpenExisting;
+	}
+
+	return OpenMappedEx2(Filename, ActualOpenOptions, MaximumSize);
+}
+
+FOpenMappedResult FApplePlatformFile::OpenMappedEx2(const TCHAR* Filename, EOpenMappedFlags OpenOptions, int64 MaximumSize)
+{
 	const FString NormalizedFilename = NormalizeFilename(Filename);
-	
-	// check the read path
-	FString FinalPath = ConvertToPlatformPath(NormalizedFilename, false, false);
-	FILE* FP;
-	const char* OpenMode = EnumHasAnyFlags(OpenOptions, EOpenReadFlags::AllowWrite) ? "r+" : "r";
-	FP = fopen(TCHAR_TO_UTF8(*FinalPath), OpenMode);
-	if(FP == nullptr)
-	{
-		// if not in the read path, check the private write path
-		FinalPath = ConvertToPlatformPath(NormalizedFilename, true, false);
-		FP = fopen(TCHAR_TO_UTF8(*FinalPath), OpenMode);
 
-		if(FP == nullptr)
-		{
-			// if not in the private write path, check the public write path
-			FinalPath = ConvertToPlatformPath(NormalizedFilename, true, true);
-			FP = fopen(TCHAR_TO_UTF8(*FinalPath), OpenMode);
-		}
+	FString FinalPath;
+	const int32 Handle = OpenFileForMemMap(NormalizedFilename, OpenOptions, FinalPath);
+	if (Handle == -1)
+	{
+		return MakeError(FString::Printf(TEXT("FApplePlatformFile::OpenMappedEx failed to open file '%s' in '%s' mode"), *NormalizedFilename, EnumHasAnyFlags(OpenOptions, EOpenMappedFlags::OpenForWrite) ? TEXT("write") : TEXT("read")));
+	}
+
+	struct stat FileInfo;
+	FileInfo.st_size = -1;
+	const int StatResult = fstat(Handle, &FileInfo);
+	if (StatResult == -1)
+	{
+		close(Handle);
+		return MakeError(FString::Printf(TEXT("FApplePlatformFile::OpenMappedEx failed to get file info for file '%s'"), *NormalizedFilename));
 	}
 	
-	if (FP != nullptr)
+	if (EnumHasAnyFlags(OpenOptions, EOpenMappedFlags::OpenForWrite))
 	{
-		int32 Handle = fileno(FP);
-	
-		if (Handle != -1)
+		if (MaximumSize < 1)
 		{
-			struct stat FileInfo;
-			FileInfo.st_size = -1;
-			// check the read path
-			if(fstat(Handle, &FileInfo) == -1)
+			if (EnumHasAnyFlags(OpenOptions, EOpenMappedFlags::OpenExisting))
 			{
-				return MakeError(FString::Printf(TEXT("FApplePlatformFile::OpenMappedEx failed to get file info for file '%s'"), *NormalizedFilename));
-			}
-			uint64 FileSize = FileInfo.st_size;
+				if (FileInfo.st_size < 1)
+				{
+					close(Handle);
+					return MakeError(TEXT("File size is 0"));
+				}
 
-			return MakeValue(new FMappedFileHandle(Handle, FileSize, FinalPath));
+				MaximumSize = FileInfo.st_size;
+			}
+			else
+			{
+				close(Handle);
+				return MakeError(TEXT("No maximum size provided."));
+			}
+		}
+		else if (MaximumSize > FileInfo.st_size)
+		{
+			int TruncResult = 0;
+			do { TruncResult = ftruncate(Handle, MaximumSize); } while (TruncResult < 0 && errno == EINTR);
+
+			if (TruncResult == -1)
+			{
+				close(Handle);
+				return MakeError(FString::Printf(TEXT("FApplePlatformFile::OpenMappedEx ftruncate failed to extend file '%s'"), *NormalizedFilename));
+			}
 		}
 	}
-	
-	return MakeError(FString::Printf(TEXT("FApplePlatformFile::OpenMappedEx failed to open file '%s' in '%s' mode"), *NormalizedFilename, EnumHasAnyFlags(OpenOptions, EOpenReadFlags::AllowWrite) ? TEXT("write") : TEXT("read")));
+	else
+	{
+		if (FileInfo.st_size < 1)
+		{
+			close(Handle);
+			return MakeError(TEXT("File size is 0"));
+		}
+
+		if (MaximumSize < 1 || MaximumSize > FileInfo.st_size)
+		{
+			MaximumSize = FileInfo.st_size;
+		}
+	}
+
+	return MakeValue(new FMappedFileHandle(Handle, MaximumSize, FinalPath));
+}
+
+int32 FApplePlatformFile::OpenFileForMemMap(const FString& NormalizedFilename, EOpenMappedFlags OpenOptions, FString& OutFinalPath)
+{
+	OutFinalPath = NormalizedFilename;
+
+	int Flags = O_RDONLY | O_CLOEXEC;
+	if (EnumHasAnyFlags(OpenOptions, EOpenMappedFlags::OpenForWrite))
+	{
+		Flags = O_RDWR | O_CLOEXEC;
+		if (!EnumHasAnyFlags(OpenOptions, EOpenMappedFlags::OpenExisting))
+		{
+			Flags |= O_CREAT;
+			Flags |= O_TRUNC;
+		}
+	}
+
+	int32 Handle = -1;
+
+	if (EnumHasAnyFlags(OpenOptions, EOpenMappedFlags::OpenForWrite))
+	{
+		Handle = open(TCHAR_TO_UTF8(*NormalizedFilename), Flags, GetModeFlagsForOpenWrite());
+	}
+	else
+	{
+		Handle = open(TCHAR_TO_UTF8(*NormalizedFilename), Flags);
+	}
+
+	return Handle;
 }
 
 bool FApplePlatformFile::DirectoryExists(const TCHAR* Directory)
@@ -907,6 +992,11 @@ int32 FApplePlatformFile::Stat(const TCHAR* Filename, struct stat* OutFileInfo)
 	return stat(TCHAR_TO_UTF8(*NormalizeFilename(Filename)), OutFileInfo);
 }
 
+int FApplePlatformFile::GetModeFlagsForOpenWrite() const
+{
+	return S_IRUSR | S_IWUSR | S_IRGRP | S_IWGRP | S_IROTH | S_IWOTH;
+}
+
 int32 AppleOpenCommon(const TCHAR* Filename)
 {
 	TRACE_PLATFORMFILE_BEGIN_OPEN(Filename);
@@ -956,7 +1046,7 @@ void AppleCloseCommon(int32 FileHandle)
 	else
 	{
 		TRACE_PLATFORMFILE_FAIL_CLOSE(FileHandle);
-		UE_LOG(LogInit, Warning, TEXT("Failed to properly close file with errno: %d: %s"),
+		UE_LOGF(LogInit, Warning, "Failed to properly close file with errno: %d: %ls",
 			errno, UTF8_TO_TCHAR(strerror(errno)));
 	}
 }
@@ -984,13 +1074,13 @@ bool FAppleFileRegistry::PlatformReopenFile(FRegisteredFileHandle* Handle)
 	{
 		if (lseek(AppleHandle->FileHandle, AppleHandle->FileOffset, SEEK_SET) == -1)
 		{
-			UE_LOG(LogApplePlatformFile, Warning, TEXT("Could not seek to the previous position on handle for file '%s'"), *(AppleHandle->Filename));
+			UE_LOGF(LogApplePlatformFile, Warning, "Could not seek to the previous position on handle for file '%ls'", *(AppleHandle->Filename));
 			bSuccess = false;
 		}
 	}
 	else
 	{
-		UE_LOG(LogApplePlatformFile, Warning, TEXT("Could not reopen handle for file '%s'"), *(AppleHandle->Filename));
+		UE_LOGF(LogApplePlatformFile, Warning, "Could not reopen handle for file '%ls'", *(AppleHandle->Filename));
 		bSuccess = false;
 	}
 

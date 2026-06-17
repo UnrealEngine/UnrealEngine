@@ -31,7 +31,7 @@ public:
 
 DISABLED_TEST_CASE("CoreUObject::ReferenceCollector::TestUnResolved", "[.]")
 {
-	const FName TestPackage1Name(TEXT("/Engine/Test/RefCollector/Transient"));
+	const FName TestPackage1Name("/Engine/Test/RefCollector/Transient");
 	UPackage* TestPackage1 = NewObject<UPackage>(nullptr, TestPackage1Name, RF_Transient);
 	TestPackage1->AddToRoot();
 	UObjectPtrTestClassWithRef* TestObject1 = NewObject<UObjectPtrTestClassWithRef>(TestPackage1, TEXT("TestObject1"));

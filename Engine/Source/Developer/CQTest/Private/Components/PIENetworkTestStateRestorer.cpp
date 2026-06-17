@@ -21,7 +21,7 @@ FPIENetworkTestStateRestorer::FPIENetworkTestStateRestorer(const FSoftClassPath 
 		}
 		else
 		{
-			UE_LOG(LogPieNetworkStateRestorer, Error, TEXT("Unable to get UGameMapsSettings in when creating FPIENetworkTestStateRestorer"));
+			UE_LOGF(LogPieNetworkStateRestorer, Error, "Unable to get UGameMapsSettings in when creating FPIENetworkTestStateRestorer");
 		}
 	}
 	if (GWorld->GetWorldSettings() != nullptr)
@@ -51,7 +51,7 @@ void FPIENetworkTestStateRestorer::Restore() {
 		}
 		else
 		{
-			UE_LOG(LogPieNetworkStateRestorer, Error, TEXT("Unable to get UGameMapsSettings when destroying FPIENetworkTestStateRestorer"));
+			UE_LOGF(LogPieNetworkStateRestorer, Error, "Unable to get UGameMapsSettings when destroying FPIENetworkTestStateRestorer");
 		}
 	}
 

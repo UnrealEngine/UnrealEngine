@@ -12,9 +12,9 @@
 #include "PropertyCustomizationHelpers.h"
 #include "Widgets/Docking/SDockTab.h"
 
-#define LOCTEXT_NAMESPACE "UE::UAF::Labels::SLabelsTab"
+#define LOCTEXT_NAMESPACE "UE::UAF::Editor::SLabelsTab"
 
-namespace UE::UAF::Labels
+namespace UE::UAF::Editor
 {
 	FName SLabelsTab::FTabs::SkeletonTreeId("AbstractSkeletonBindingEditor_Labels_SkeletonTreeTab");
 	FName SLabelsTab::FTabs::LabelBindingsId("AbstractSkeletonBindingEditor_Labels_BindingsTab");

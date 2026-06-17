@@ -101,10 +101,7 @@ bool UHarmonixMusicHandle::Play(float FromSeconds)
 
 void UHarmonixMusicHandle::Tick(float DeltaSeconds)
 {
-	if (MusicClockComponent)
-	{
-		MusicClockComponent->TickComponentInternal();
-	}
+	// MusicClock no longer ticks, this function is empty
 }
 
 void UHarmonixMusicHandle::Pause()

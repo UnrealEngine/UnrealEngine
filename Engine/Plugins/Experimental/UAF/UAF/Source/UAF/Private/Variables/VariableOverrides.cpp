@@ -1,13 +1,14 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "VariableOverrides.h"
 
 #include "AnimNextRigVMAsset.h"
+#include "RigVMRuntimeAsset.h"
 
 namespace UE::UAF
 {
 
-FVariableOverrides::FVariableOverrides(const UAnimNextRigVMAsset* InAsset, TArray<FOverride>&& InOverrides)
+FVariableOverrides::FVariableOverrides(const UUAFRigVMAsset* InAsset, TArray<FOverride>&& InOverrides)
 	: Overrides(MoveTemp(InOverrides))
 {
 	check(InAsset);
@@ -22,4 +23,12 @@ FVariableOverrides::FVariableOverrides(const UScriptStruct* InStruct, TArray<FOv
 
 }
 
+FVariableOverrides::FVariableOverrides(const IRigVMRuntimeAssetInterface* InRigVMAsset, TArray<FOverride>&& InOverrides)
+	:Overrides(MoveTemp(InOverrides))
+{
+	check(InRigVMAsset);
+	TScriptInterface<const IRigVMRuntimeAssetInterface> Interface = Cast<const UObject>(InRigVMAsset);
+	check(Interface != nullptr);
+	AssetOrStructData.Set<FRigVMAssetType>(Interface);
+}
 }

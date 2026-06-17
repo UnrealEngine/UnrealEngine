@@ -19,7 +19,7 @@ namespace UE::Cook
  * Helper class for the Load state on FPackageData. Also supports loads of other packages that depend on the owner
  * package. Handles preloading or asyncloading the package before we call LoadPackage on it.
  */
-class FPackagePreloader : public FThreadSafeRefCountedObject
+class FPackagePreloader : public FRefCountedObject
 {
 public:
 	FPackagePreloader(FPackageData& InPackageData);
@@ -45,7 +45,8 @@ public:
 	bool IsPackageLoaded() const;
 	/** Return whether the given PackageData's package is loaded. */
 	static bool IsPackageLoaded(const FPackageData& InPackageData);
-	int32 GetCountFromRequestedLoads(); 
+	static bool IsPackageLoaded(FName InPackageName);
+	int32 GetCountFromRequestedLoads();
 
 	/**
 	 * State transition function that calls OnEnter/OnExit functions and (optionally) removes and adds the
@@ -56,7 +57,7 @@ public:
 	// UCookOnTheFlyServer::PumpLoads helper functions, see comments in PumpLoads.
 	static bool PumpLoadsTryStartInboxPackage(UCookOnTheFlyServer& COTFS);
 	static bool PumpLoadsTryKickPreload(UCookOnTheFlyServer& COTFS);
-	bool PumpLoadsIsReadyToLeavePreload();
+	bool PumpLoadsIsReadyToLeavePreload(TRefCountPtr<FPackagePreloader>* OutBlocker = nullptr, FString* OutBlockerReason = nullptr);
 	void PumpLoadsMarkLoadAttemptComplete();
 
 private:
@@ -79,8 +80,26 @@ private:
 	 */
 	struct FAsyncRequest
 	{
+	public:
+		bool IsSucceeded() const;
+		bool IsFailed() const;
+		bool IsCompleted() const;
+
+		void SetSucceeded();
+		void SetFailed();
+
+		int32 GetRequestID() const;
+		void SetRequestID(int32 InRequestID);
+
+	private:
+		enum ECompletionState : uint8
+		{
+			Incomplete,
+			Failed,
+			Succeeded
+		};
 		int32 RequestID{ 0 };
-		std::atomic<bool> bHasFinished{ false };
+		std::atomic<ECompletionState> CompletionState{ ECompletionState::Incomplete };
 	};
 
 	/** Used during DFS of the import graph. */
@@ -140,7 +159,7 @@ private:
 	 * Try to preload just the file for this PackagePreloader's owner package, does not consider imports.
 	 * Return true if preloading is complete (succeeded or failed or was skipped).
 	 */
-	bool TryPreload();
+	bool TryPreload(FString* OutFailReason = nullptr);
 	
 	/** Increment the countfromrequestedloads. When it is decremented back to zero, the preload+load is cancelled. */
 	void IncrementCountFromRequestedLoads();
@@ -302,6 +321,41 @@ inline bool FPackagePreloader::IsImportsGathered() const
 inline void FPackagePreloader::SetIsImportsGathered(bool bValue)
 {
 	bImportsGathered = bValue;
+}
+
+inline bool FPackagePreloader::FAsyncRequest::IsSucceeded() const
+{
+	return CompletionState.load() == ECompletionState::Succeeded;
+}
+
+inline bool FPackagePreloader::FAsyncRequest::IsFailed() const
+{
+	return CompletionState.load() == ECompletionState::Failed;
+}
+
+inline bool FPackagePreloader::FAsyncRequest::IsCompleted() const
+{
+	return CompletionState.load() != ECompletionState::Incomplete;
+}
+
+inline void FPackagePreloader::FAsyncRequest::SetSucceeded()
+{
+	CompletionState = ECompletionState::Succeeded;
+}
+
+inline void FPackagePreloader::FAsyncRequest::SetFailed()
+{
+	CompletionState = ECompletionState::Failed;
+}
+
+inline int32 FPackagePreloader::FAsyncRequest::GetRequestID() const
+{
+	return RequestID;
+}
+
+inline void FPackagePreloader::FAsyncRequest::SetRequestID(int32 InRequestID)
+{
+	RequestID = InRequestID;
 }
 
 }

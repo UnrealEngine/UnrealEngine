@@ -57,8 +57,7 @@ UInterchangeBaseNode* FMaterialXSurfaceMaterial::Translate(MaterialX::NodePtr Su
 				if (!ShaderGraphNode)
 				{
 					ShaderGraphNode = NewObject<UInterchangeShaderGraphNode>(&NodeContainer);
-					ShaderGraphNode->InitializeNode(ShaderGraphNodeUID, SurfaceMaterialNode->getName().c_str(), EInterchangeNodeContainerType::TranslatedAsset);
-					NodeContainer.AddNode(ShaderGraphNode);
+					NodeContainer.SetupNode(ShaderGraphNode, ShaderGraphNodeUID, SurfaceMaterialNode->getName().c_str(), EInterchangeNodeContainerType::TranslatedAsset);
 					bIsShaderGraphInContainer = false;
 				}
 
@@ -106,9 +105,11 @@ UInterchangeBaseNode* FMaterialXSurfaceMaterial::Translate(MaterialX::NodePtr Su
 		UInterchangeShaderPortsAPI::ConnectOuputToInputByName(SurfaceShaderNode, InputNormalName, DisplacementShaderNode->GetUniqueID(), PBRMR::Parameters::Normal.ToString());
 	}
 
+	AnalyticsAttributes.Emplace(TEXT("MaterialType"), TEXT("Surface Material"));
 	if(!bHasSurfaceShader)
 	{
 		MTLX_LOG("MaterialXSurfaceMaterial", "<{0}>: {1} \"{2}\" is not supported", SurfaceMaterialNode->getCategory().c_str(), SurfaceMaterialNode->getType().c_str(), SurfaceMaterialNode->getName().c_str());
+		AnalyticsAttributes.Emplace(TEXT("ShaderType"), TEXT("Surface Shader unsupported"));
 	}
 
 	return ShaderGraphNode;

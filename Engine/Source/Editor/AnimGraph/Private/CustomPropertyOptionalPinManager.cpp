@@ -37,12 +37,11 @@ bool FCustomPropertyOptionalPinManager::CanTreatPropertyAsOptional(FProperty* Te
 
 	FEdGraphPinType PinType;
 	return (TestProperty->HasAllPropertyFlags(CPF_Edit | CPF_BlueprintVisible) &&
-			TestProperty->HasAllFlags(RF_Public) &&
 			K2Schema->ConvertPropertyToPinType(TestProperty, PinType) &&
 			!TestProperty->HasMetaData(FBlueprintMetadata::MD_Private));
 }
 
-void FCustomPropertyOptionalPinManager::CreateCustomPins(UClass* TargetClass)
+void FCustomPropertyOptionalPinManager::CreateCustomPins(UStruct* TargetClass)
 {
 	RebuildPropertyList(CustomPropertyNode->CustomPinProperties, TargetClass);
 	CreateVisiblePins(CustomPropertyNode->CustomPinProperties, TargetClass, EGPD_Input, CustomPropertyNode, nullptr, nullptr);

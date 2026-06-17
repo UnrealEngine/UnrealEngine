@@ -281,6 +281,8 @@ IDisplayClusterViewportManager* ADisplayClusterRootActor::GetOrCreateViewportMan
 
 	if (!ViewportManagerPtr.IsValid())
 	{
+		UE_LOGF(LogDisplayClusterGame, Log, "DCRA '%ls': Create viewport manager.", *GetName());
+
 		ViewportManagerPtr = IDisplayClusterViewportManager::CreateViewportManager()->ToSharedRef();
 
 		// Set the owner's DCRA to the newly created viewport manager.
@@ -304,6 +306,8 @@ void ADisplayClusterRootActor::RemoveViewportManager()
 {
 	if (ViewportManagerPtr.IsValid())
 	{
+		UE_LOGF(LogDisplayClusterGame, Log, "DCRA '%ls': Remove viewport manager.", *GetName());
+
 		// This function must be called before destructor.
 		ViewportManagerPtr->Release();
 
@@ -454,7 +458,7 @@ void ADisplayClusterRootActor::OverrideFromConfig(UDisplayClusterConfigurationDa
 			// Add the node if it doesn't exist
 			if (!CurrentNodePtr)
 			{
-				CurrentConfigData->Cluster->Nodes.Add(
+				CurrentConfigData->Cluster->Nodes.Emplace(
 					NewNodeIt->Key,
 					DuplicateObject(NewNodeIt->Value, CurrentConfigData->Cluster, NewNodeIt->Value->GetFName())
 				);
@@ -868,12 +872,6 @@ void ADisplayClusterRootActor::InitializeRootActor()
 	// where the instanced media settings may be incorrectly considered dirty and therefore
 	// not propagated from the template to the instance.
 	UE::DisplayCluster::RootActor::PropagateMediaSettingsFromDefault(this);
-
-	// At this point, the DCRA components have been re-created and these changes should be reflected in the ViewportManager.
-	if (IDisplayClusterViewportManager* ViewportManager = GetViewportManager())
-	{
-		ViewportManager->GetConfiguration().ReleaseConfiguration();
-	}
 }
 
 void ADisplayClusterRootActor::UpdateProceduralMeshComponentData(const UProceduralMeshComponent* InProceduralMeshComponent)
@@ -1193,7 +1191,7 @@ void ADisplayClusterRootActor::Tick(float DeltaSeconds)
 			const bool bIsInstancedStereoRequested = (InstancedStereoCVar->GetValueOnGameThread() != 0);
 			if (bIsInstancedStereoRequested)
 			{
-				UE_LOG(LogDisplayClusterGame, Error, TEXT("Instanced stereo was requested. nDisplay doesn't support instanced stereo so far."));
+				UE_LOGF(LogDisplayClusterGame, Error, "Instanced stereo was requested. nDisplay doesn't support instanced stereo so far.");
 				GEngine->AddOnScreenDebugMessage(-1, 0.f, FColor::Red, TEXT("nDisplay doesn't support instanced stereo"));
 			}
 		}
@@ -1301,7 +1299,7 @@ void ADisplayClusterRootActor::TickPreviewRenderer()
 	if (IDisplayClusterViewportManager* ViewportManager = bEnablePreviewInScene ? GetOrCreateViewportManager() : GetViewportManager())
 	{
 		// Disable preview rendering if this DCRA is under an exclusive lock.
-		if (ViewportManager->GetConfiguration().IsExclusiveLocked())
+		if (ViewportManager->GetConfiguration().IsRootActorExclusivelyLocked())
 		{
 			// Disable preview in scene
 			NewPreviewSettings.bPreviewEnable = false;
@@ -1471,7 +1469,7 @@ UDisplayClusterDisplayDeviceBaseComponent* ADisplayClusterRootActor::GetDefaultD
 
 		if (!DefaultDisplayDeviceComponent)
 		{
-			UE_LOG(LogDisplayClusterGame, Warning, TEXT("Invalid default display device. Using internal nDisplay default device."));
+			UE_LOGF(LogDisplayClusterGame, Warning, "Invalid default display device. Using internal nDisplay default device.");
 		}
 	}
 
@@ -1556,13 +1554,13 @@ bool ADisplayClusterRootActor::SetReplaceTextureFlagForAllViewports(bool bReplac
 
 	if (!ConfigData)
 	{
-		UE_LOG(LogDisplayClusterGame, Warning, TEXT("RootActor's ConfigData was null"));
+		UE_LOGF(LogDisplayClusterGame, Warning, "RootActor's ConfigData was null");
 		return false;
 	}
 
 	if (!ConfigData->Cluster)
 	{
-		UE_LOG(LogDisplayClusterGame, Warning, TEXT("ConfigData's Cluster was null"));
+		UE_LOGF(LogDisplayClusterGame, Warning, "ConfigData's Cluster was null");
 		return false;
 	}
 
@@ -1588,7 +1586,7 @@ bool ADisplayClusterRootActor::SetReplaceTextureFlagForAllViewports(bool bReplac
 
 		if (!Node)
 		{
-			UE_LOG(LogDisplayClusterGame, Warning, TEXT("NodeId '%s' not found in ConfigData"), *NodeId);
+			UE_LOGF(LogDisplayClusterGame, Warning, "NodeId '%ls' not found in ConfigData", *NodeId);
 			return false;
 		}
 
@@ -1617,7 +1615,7 @@ bool ADisplayClusterRootActor::SetFreezeOuterViewports(bool bEnable)
 
 	if (!ConfigData)
 	{
-		UE_LOG(LogDisplayClusterGame, Warning, TEXT("ADisplayClusterRootActor::SetFreezeOuterViewports failed because ConfigData was null"));
+		UE_LOGF(LogDisplayClusterGame, Warning, "ADisplayClusterRootActor::SetFreezeOuterViewports failed because ConfigData was null");
 		return false;
 	}
 
@@ -1631,6 +1629,55 @@ bool ADisplayClusterRootActor::SetFreezeOuterViewports(bool bEnable)
 	}
 
 	return true;
+}
+
+void ADisplayClusterRootActor::RemoveRootActorExpiredLockOwners()
+{
+	for (auto LockOwnerIt = RootActorExclusiveLockOwners.CreateIterator(); LockOwnerIt; ++LockOwnerIt)
+	{
+		if (!LockOwnerIt->IsValid()
+		 || !LockOwnerIt->Pin().IsValid()
+		 || !LockOwnerIt->Pin().Get()->GetConfiguration().IsRootActorLockedByThis(this))
+		{
+			LockOwnerIt.RemoveCurrent();
+		}
+	}
+}
+
+void ADisplayClusterRootActor::AddRootActorExclusiveLockOwner(const TSharedRef<IDisplayClusterViewportManager, ESPMode::ThreadSafe> InOwner)
+{
+	FScopeLock Lock(&RootActorExclusiveLockOwnersMutex);
+	RootActorExclusiveLockOwners.Add(InOwner);
+	RemoveRootActorExpiredLockOwners();
+}
+
+void ADisplayClusterRootActor::RemoveRootActorExclusiveLockOwner(const TSharedRef<IDisplayClusterViewportManager, ESPMode::ThreadSafe> InOwner)
+{
+	FScopeLock Lock(&RootActorExclusiveLockOwnersMutex);
+	RootActorExclusiveLockOwners.Remove(InOwner);
+	RemoveRootActorExpiredLockOwners();
+}
+
+bool ADisplayClusterRootActor::IsRootActorExclusivelyLocked() const
+{
+	FScopeLock Lock(&RootActorExclusiveLockOwnersMutex);
+
+	if (RootActorExclusiveLockOwners.IsEmpty())
+	{
+		return false;
+	}
+
+	for(const TWeakPtr<IDisplayClusterViewportManager, ESPMode::ThreadSafe>& LockOwnerIt : RootActorExclusiveLockOwners)
+	{
+		if (LockOwnerIt.IsValid()
+		 && LockOwnerIt.Pin().IsValid()
+		 && LockOwnerIt.Pin().Get()->GetConfiguration().IsRootActorLockedByThis(this))
+		{
+			return true;
+		}
+	}
+
+	return false;
 }
 
 void ADisplayClusterRootActor::AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector)

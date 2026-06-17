@@ -5,6 +5,8 @@
 #include "EngineModule.h"
 #include "Scene/Lights.h"
 #include "LightmapRenderer.h"
+#include "RHI.h"
+#include "RHICommandList.h"
 
 namespace GPULightmass
 {

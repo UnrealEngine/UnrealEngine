@@ -129,6 +129,7 @@ void FISMComponentDescriptorBase::InitFrom(const UStaticMeshComponent* Template,
 	bSelectable = Template->bSelectable;
 	bHasPerInstanceHitProxies = Template->bHasPerInstanceHitProxies;
 	bVisibleInRayTracing = Template->bVisibleInRayTracing;
+	bVisibleInReflections = Template->bVisibleInReflections;
 	bRenderInMainPass = Template->bRenderInMainPass;
 	bRenderInDepthPass = Template->bRenderInDepthPass;	
 	bEvaluateWorldPositionOffset = Template->bEvaluateWorldPositionOffset;
@@ -280,6 +281,7 @@ bool FISMComponentDescriptorBase::operator==(const FISMComponentDescriptorBase& 
 	bIsEditorOnly == Other.bIsEditorOnly &&
 	bVisible == Other.bVisible &&
 	bVisibleInRayTracing == Other.bVisibleInRayTracing &&
+	bVisibleInReflections == Other.bVisibleInReflections &&
 	bRenderInMainPass == Other.bRenderInMainPass &&
 	bRenderInDepthPass == Other.bRenderInDepthPass &&
 	bSelectable == Other.bSelectable &&
@@ -424,6 +426,7 @@ void FISMComponentDescriptorBase::InitComponent(UInstancedStaticMeshComponent* I
 	ISMComponent->bRenderInDepthPass = bRenderInDepthPass;
 	ISMComponent->SetVisibleFlag(bVisible);
 	ISMComponent->bVisibleInRayTracing = bVisibleInRayTracing;
+	ISMComponent->bVisibleInReflections = bVisibleInReflections;
 	ISMComponent->bSelectable = bSelectable;
 	ISMComponent->bHasPerInstanceHitProxies = bHasPerInstanceHitProxies;
 	ISMComponent->bEvaluateWorldPositionOffset = bEvaluateWorldPositionOffset;

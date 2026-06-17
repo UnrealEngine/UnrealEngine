@@ -64,7 +64,7 @@ void UAndroidSDKSettings::UpdateTargetModulePaths()
 	
 	if (Keys.Num() != 0)
 	{
-		TargetManagerModule->UpdatePlatformEnvironment(TEXT("Android"), Keys, Values);
+		TargetManagerModule->SetupEnvironmentVariables(Keys, Values);
 		AndroidDeviceDetection->UpdateADBPath();
 	}
 }

@@ -54,7 +54,7 @@
 #include "ISequencerObjectChangeListener.h"
 #include "ISequencerPropertyKeyedStatus.h"
 #include "Systems/MovieSceneTransformOriginSystem.h"
-#include "Systems/MovieSceneSkeletalAnimationSystem.h"
+#include "IMovieSceneRootMotionOffsetProvider.h"
 
 #define LOCTEXT_NAMESPACE "MovieScene_TransformTrack"
 
@@ -76,7 +76,7 @@ void GetActorAndSceneComponentFromObject( UObject* Object, AActor*& OutActor, US
 	}
 }
 
-
+F3DTransformTrackEditor* F3DTransformTrackEditor::CurrentEditor = nullptr;
 FName F3DTransformTrackEditor::TransformPropertyName("Transform");
 
 F3DTransformTrackEditor::F3DTransformTrackEditor( TSharedRef<ISequencer> InSequencer )
@@ -116,10 +116,14 @@ F3DTransformTrackEditor::F3DTransformTrackEditor( TSharedRef<ISequencer> InSeque
 		AddTransformProperty(RotationProperty, EMovieSceneTransformChannel::Rotation);
 		AddTransformProperty(Scale3DProperty, EMovieSceneTransformChannel::Scale);
 	}
+	F3DTransformTrackEditor::CurrentEditor = this;
+
 }
 
 F3DTransformTrackEditor::~F3DTransformTrackEditor()
 {
+	F3DTransformTrackEditor::CurrentEditor = nullptr;
+
 	if (GEditor != nullptr)
 	{
 		GEditor->UnregisterForUndo(this);
@@ -158,6 +162,8 @@ void F3DTransformTrackEditor::OnRelease()
 			LevelVC->ViewFOV = LevelVC->FOVAngle;
 		}
 	}
+	F3DTransformTrackEditor::CurrentEditor = nullptr;
+
 }
 
 TSharedRef<ISequencerTrackEditor> F3DTransformTrackEditor::CreateTrackEditor( TSharedRef<ISequencer> InSequencer )
@@ -540,6 +546,128 @@ void F3DTransformTrackEditor::OnAddTransformKeysForSelectedObjects( EMovieSceneT
 	for (TArray<UObject*>::TIterator It(SelectedObjects); It; ++It)
 	{
 		AddTransformKeysForObject(*It, Channel, ESequencerKeyMode::ManualKeyForced);
+	}
+}
+
+void F3DTransformTrackEditor::OnDeleteTransformKeysForSelectedObjects(EMovieSceneTransformChannel Channel)
+{
+	// WASD hotkeys to fly the viewport can conflict with hotkeys for setting keyframes (ie. s).
+	// If the viewport is moving, disregard deleting keyframes.
+	for (FLevelEditorViewportClient* LevelVC : GEditor->GetLevelViewportClients())
+	{
+		if (LevelVC && LevelVC->IsMovingCamera())
+		{
+			return;
+		}
+	}
+
+	TSharedPtr<ISequencer> SequencerPtr = GetSequencer();
+	if (!SequencerPtr.IsValid())
+	{
+		return;
+	}
+
+	FFrameNumber CurrentFrame = SequencerPtr->GetLocalTime().Time.FrameNumber;
+	UMovieScene* MovieScene = GetFocusedMovieScene();
+	if (!MovieScene)
+	{
+		return;
+	}
+
+	TArray<UObject*> SelectedObjects;
+	for (FSelectedEditableComponentIterator It(GEditor->GetSelectedEditableComponentIterator()); It; ++It)
+	{
+		USceneComponent* SceneComponent = Cast<USceneComponent>(*It);
+		if (SceneComponent)
+		{
+			SelectedObjects.Add(SceneComponent);
+		}
+	}
+	if (SelectedObjects.Num() == 0)
+	{
+		USelection* CurrentSelection = GEditor->GetSelectedActors();
+		CurrentSelection->GetSelectedObjects(AActor::StaticClass(), SelectedObjects);
+	}
+
+	// Channel index order in UMovieScene3DTransformSection: Translation X=0, Y=1, Z=2, Rotation X=3, Y=4, Z=5, Scale X=6, Y=7, Z=8
+	const TTuple<EMovieSceneTransformChannel, int32> ChannelMap[] =
+	{
+		MakeTuple(EMovieSceneTransformChannel::TranslationX, 0),
+		MakeTuple(EMovieSceneTransformChannel::TranslationY, 1),
+		MakeTuple(EMovieSceneTransformChannel::TranslationZ, 2),
+		MakeTuple(EMovieSceneTransformChannel::RotationX,    3),
+		MakeTuple(EMovieSceneTransformChannel::RotationY,    4),
+		MakeTuple(EMovieSceneTransformChannel::RotationZ,    5),
+		MakeTuple(EMovieSceneTransformChannel::ScaleX,       6),
+		MakeTuple(EMovieSceneTransformChannel::ScaleY,       7),
+		MakeTuple(EMovieSceneTransformChannel::ScaleZ,       8),
+	};
+
+	TRange<FFrameNumber> FrameRange(
+		TRangeBound<FFrameNumber>::Inclusive(CurrentFrame),
+		TRangeBound<FFrameNumber>::Inclusive(CurrentFrame));
+
+	for (UObject* SelectedObject : SelectedObjects)
+	{
+		FGuid ObjectGuid = SequencerPtr->GetHandleToObject(SelectedObject, false);
+		if (!ObjectGuid.IsValid())
+		{
+			if (USceneComponent* SceneComp = Cast<USceneComponent>(SelectedObject))
+			{
+				ObjectGuid = SequencerPtr->GetHandleToObject(SceneComp->GetOwner(), false);
+			}
+		}
+		if (!ObjectGuid.IsValid())
+		{
+			continue;
+		}
+
+		UMovieScene3DTransformTrack* TransformTrack = MovieScene->FindTrack<UMovieScene3DTransformTrack>(ObjectGuid, TransformPropertyName);
+		if (!TransformTrack)
+		{
+			continue;
+		}
+
+		for (UMovieSceneSection* Section : TransformTrack->GetAllSections())
+		{
+			UMovieScene3DTransformSection* TransformSection = Cast<UMovieScene3DTransformSection>(Section);
+			if (!TransformSection)
+			{
+				continue;
+			}
+
+			EMovieSceneTransformChannel SectionMask = TransformSection->GetMask().GetChannels();
+			EMovieSceneTransformChannel ChannelsToDelete = Channel & SectionMask;
+
+			TArrayView<FMovieSceneDoubleChannel*> Channels = TransformSection->GetChannelProxy().GetChannels<FMovieSceneDoubleChannel>();
+
+			bool bModified = false;
+			for (const TTuple<EMovieSceneTransformChannel, int32>& ChannelPair : ChannelMap)
+			{
+				if (!EnumHasAnyFlags(ChannelsToDelete, ChannelPair.Key))
+				{
+					continue;
+				}
+				if (ChannelPair.Value >= Channels.Num())
+				{
+					continue;
+				}
+
+				FMovieSceneDoubleChannel* DoubleChannel = Channels[ChannelPair.Value];
+				TArray<FFrameNumber> KeyTimes;
+				TArray<FKeyHandle> KeyHandles;
+				DoubleChannel->GetData().GetKeys(FrameRange, &KeyTimes, &KeyHandles);
+				if (KeyHandles.Num() > 0)
+				{
+					if (!bModified)
+					{
+						TransformSection->Modify();
+						bModified = true;
+					}
+					DoubleChannel->DeleteKeys(MakeArrayView(KeyHandles));
+				}
+			}
+		}
 	}
 }
 
@@ -985,35 +1113,45 @@ FTransform F3DTransformTrackEditor::GetTransformOrigin() const
 
 FTransform F3DTransformTrackEditor::GetRootMotionOffset(UObject* AnimatedObject) const
 {
-	FTransform RootMotionOffset;
-
 	const FMovieSceneRootEvaluationTemplateInstance& EvaluationTemplate = GetSequencer()->GetEvaluationTemplate();
 	const UMovieSceneEntitySystemLinker* EntityLinker = EvaluationTemplate.GetEntitySystemLinker();
 	if (!EntityLinker)
 	{
-		return RootMotionOffset;
+		return FTransform::Identity;
 	}
 
-	if (const UMovieSceneSkeletalAnimationSystem* SkeletalAnimationSystem = EntityLinker->FindSystem<UMovieSceneSkeletalAnimationSystem>())
+	// Each provider returns Identity for objects it doesn't manage, so the
+	// first non-identity result is the one that owns this object.
+	TArray<IMovieSceneRootMotionOffsetProvider*> Providers =
+		IModularFeatures::Get().GetModularFeatureImplementations<IMovieSceneRootMotionOffsetProvider>(
+			IMovieSceneRootMotionOffsetProvider::GetModularFeatureName());
+	for (IMovieSceneRootMotionOffsetProvider* Provider : Providers)
 	{
-		return SkeletalAnimationSystem->GetRootMotionOffset(AnimatedObject);
+		FTransform Offset = Provider->GetRootMotionOffset(EntityLinker, AnimatedObject);
+		if (!Offset.Equals(FTransform::Identity))
+		{
+			return Offset;
+		}
 	}
 
-	return RootMotionOffset;
+	return FTransform::Identity;
 }
 
 void F3DTransformTrackEditor::UpdateRootMotionOffset(UObject* AnimatedObject)
 {
 	const FMovieSceneRootEvaluationTemplateInstance& EvaluationTemplate = GetSequencer()->GetEvaluationTemplate();
-	const UMovieSceneEntitySystemLinker* EntityLinker = EvaluationTemplate.GetEntitySystemLinker();
+	UMovieSceneEntitySystemLinker* EntityLinker = EvaluationTemplate.GetEntitySystemLinker();
 	if (!EntityLinker)
 	{
 		return;
 	}
 
-	if (UMovieSceneSkeletalAnimationSystem* SkeletalAnimationSystem = EntityLinker->FindSystem<UMovieSceneSkeletalAnimationSystem>())
+	TArray<IMovieSceneRootMotionOffsetProvider*> Providers =
+		IModularFeatures::Get().GetModularFeatureImplementations<IMovieSceneRootMotionOffsetProvider>(
+			IMovieSceneRootMotionOffsetProvider::GetModularFeatureName());
+	for (IMovieSceneRootMotionOffsetProvider* Provider : Providers)
 	{
-		SkeletalAnimationSystem->UpdateRootMotionOffset(AnimatedObject);
+		Provider->UpdateRootMotionOffset(EntityLinker, AnimatedObject);
 	}
 }
 

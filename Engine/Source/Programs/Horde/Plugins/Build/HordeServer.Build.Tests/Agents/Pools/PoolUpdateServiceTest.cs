@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using EpicGames.Horde.Agents;
+using EpicGames.Horde.Agents.Pools;
 using HordeServer.Agents;
 using HordeServer.Agents.Pools;
 using HordeServer.Projects;
@@ -24,7 +25,7 @@ public class PoolUpdateServiceTest : BuildTestSetup
 	public async Task SetupAsync()
 	{
 		await UpdateConfigAsync(x => x.Plugins.GetComputeConfig().Pools.Clear());
-		_pus = new PoolUpdateService(AgentService, PoolService, PoolCollection, Clock, ServiceProvider.GetRequiredService<IOptionsMonitor<BuildConfig>>(), Tracer, new NullLogger<PoolUpdateService>());
+		_pus = new PoolUpdateService(AgentService, PoolService, PoolCollection, Clock, ServiceProvider.GetRequiredService<IOptionsMonitor<BuildConfig>>(), ServiceProvider.GetRequiredService<IOptionsMonitor<ComputeConfig>>(), Tracer, new NullLogger<PoolUpdateService>());
 		_pool = await CreatePoolAsync(new PoolConfig { Name = "testPool", EnableAutoscaling = true });
 		_enabledAgent = await CreateAgentAsync(_pool, true);
 		_disabledAgent = await CreateAgentAsync(_pool, false, status: AgentStatus.Stopped);
@@ -142,16 +143,50 @@ public class PoolUpdateServiceTest : BuildTestSetup
 			agentTypes[agentTypeName] = new AgentConfig { Pool = _pool.Id, Workspace = workspaceId };
 			workspaceTypes[workspaceId] = new WorkspaceConfig { Identifier = workspaceId, ConformDiskFreeSpace = autoConformThresholdsMb[i] };
 		}
-		
+
 		await UpdateConfigAsync(x =>
 		{
 			x.Plugins.GetBuildConfig().Projects.Clear();
 			x.Plugins.GetBuildConfig().Projects.Add(new ProjectConfig { Streams = [new StreamConfig { WorkspaceTypes = workspaceTypes, AgentTypes = agentTypes }]});
 		});
-		
-		IAgent? agent = await CreateAgentAsync(_pool, properties: [$"{KnownPropertyNames.DiskFreeSpace}={freeDiskSpaceMb * 1024 * 1024}"]);
+
+		IAgent? agent = await CreateAgentAsync(_pool, properties: [$"{KnownPropertyNames.WorkingDiskFreeSpace}={freeDiskSpaceMb * 1024 * 1024}"]);
 		agent = await agent.TryTerminateSessionAsync(); // Make agent status = stopped
 		Assert.IsNotNull(agent);
 		return agent;
 	}
+
+	[TestMethod]
+	public async Task UpdatePools_V1_UpdatesAllPoolsRegardlessAsync()
+	{
+		await UpdateConfigAsync(config =>
+		{
+			config.Version = (int)ConfigVersion.Initial;
+			config.Plugins.GetBuildConfig().Projects.Clear();
+			config.Plugins.GetBuildConfig().Projects.Add(new ProjectConfig
+			{
+				Streams =
+				[
+					new StreamConfig
+					{
+						WorkspaceTypes = new Dictionary<string, WorkspaceConfig>
+						{
+							["ws3"] = new WorkspaceConfig { Identifier = "ws3" }
+						},
+						AgentTypes = new Dictionary<string, AgentConfig>
+						{
+							["at3"] = new AgentConfig { Pool = _pool.Id, Workspace = "ws3" }
+						}
+					}
+				]
+			});
+		});
+
+		await _pus.UpdatePoolsAsync(CancellationToken.None);
+
+		IPool? pool = await PoolCollection.GetAsync(_pool.Id);
+		Assert.IsNotNull(pool);
+		Assert.AreEqual(1, pool.Workspaces.Count);
+	}
+
 }

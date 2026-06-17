@@ -158,10 +158,10 @@ auto FMQTTConnection::QueueOperation(typename OperationType::FRequestType&& InRe
 #if UE_BUILD_DEBUG
 	if(GetState() == EMQTTState::Stopping)
 	{
-		UE_LOG(LogMQTTCore, Warning, TEXT("Tried to queue operation while stopping: %s"), *OperationType::TypeName);
+		UE_LOGF(LogMQTTCore, Warning, "Tried to queue operation while stopping: %ls", *OperationType::TypeName);
 	}
 
-	UE_LOG(LogMQTTCore, Verbose, TEXT("Queued Operation: %s"), *OperationType::TypeName);
+	UE_LOGF(LogMQTTCore, Verbose, "Queued Operation: %ls", *OperationType::TypeName);
 #endif
 
 	TUniquePtr<OperationType> Operation = MakeUnique<OperationType>(MoveTemp(InRequestPacket), InRequestPacket.PacketId);

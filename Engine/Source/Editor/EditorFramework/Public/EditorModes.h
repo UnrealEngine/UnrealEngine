@@ -58,9 +58,7 @@ public:
 	:	FColoredMaterialRenderProxy(InParent,InColor)
 	{
 	}
-	virtual ~FDynamicColoredMaterialRenderProxy()
-	{
-	}
+	virtual ~FDynamicColoredMaterialRenderProxy() = default;
 
 	// FDynamicPrimitiveResource interface.
 	virtual void InitPrimitiveResource(FRHICommandListBase& RHICmdList)

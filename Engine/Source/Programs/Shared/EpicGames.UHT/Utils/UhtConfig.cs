@@ -32,7 +32,7 @@ namespace EpicGames.UHT.Utils
 	/// <summary>
 	/// Collection of the behaviors for engine, engine plugin, and non engine projects
 	/// </summary>
-	public struct UhtIssueBehaviorSet
+	public record UhtIssueBehaviorSet
 	{
 
 		/// <summary>
@@ -76,11 +76,22 @@ namespace EpicGames.UHT.Utils
 		}
 
 		/// <summary>
+		/// Write the structure contents
+		/// </summary>
+		/// <param name="writer">Destination writer</param>
+		public void Write(IMemoryWriter writer)
+		{
+			writer.WriteInt32((int)Engine);
+			writer.WriteInt32((int)EnginePlugin);
+			writer.WriteInt32((int)NonEngine);
+		}
+
+		/// <summary>
 		/// Return the behavior based on the module type
 		/// </summary>
 		/// <param name="module"></param>
 		/// <returns></returns>
-		public readonly UhtIssueBehavior GetBehavior(UhtModule module)
+		public UhtIssueBehavior GetBehavior(UhtModule module)
 		{
 			return module.IsPartOfEngine ? (module.IsPlugin ? EnginePlugin : Engine) : NonEngine;
 		}
@@ -130,7 +141,7 @@ namespace EpicGames.UHT.Utils
 		/// <summary>
 		/// If true, UInterface properties are enabled in RigVM
 		/// </summary>
-		public bool AreRigVMUInterfaceProeprtiesEnabled { get; }
+		public bool AreRigVMUInterfacePropertiesEnabled { get; }
 
 		/// <summary>
 		/// Collection of all known documentation policies
@@ -210,5 +221,12 @@ namespace EpicGames.UHT.Utils
 		/// <param name="name">Name of the exporter</param>
 		/// <returns>True if the exporter is enabled, false if not</returns>
 		public bool IsExporterEnabled(string name);
+
+		/// <summary>
+		/// Write the current configuration to the given writer.  This is used to check and see if 
+		/// the configuration has changed forcing sources to be parsed.
+		/// </summary>
+		/// <param name="writer">Destination writer</param>
+		public void Write(IMemoryWriter writer);
 	}
 }

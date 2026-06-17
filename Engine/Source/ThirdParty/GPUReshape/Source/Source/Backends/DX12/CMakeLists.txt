@@ -328,6 +328,8 @@ add_library(
     GRS.Backends.DX12.Layer SHARED
     Layer/Source/DXGIFactory.cpp
     Layer/Source/Device.cpp
+    Layer/Source/DeviceStateVote.cpp
+    Layer/Source/DeviceProperties.cpp
     Layer/Source/AMDAGS.cpp
     Layer/Source/Device11On12.cpp
     Layer/Source/Resource.cpp
@@ -399,6 +401,7 @@ add_library(
     Layer/Source/Symbolizer/ShaderSGUIDHost.cpp
     Layer/Source/Allocation/DeviceAllocator.cpp
     Layer/Source/Resource/PhysicalResourceMappingTable.cpp
+    Layer/Source/Resource/VirtualAddressMappingTable.cpp
     Layer/Source/ShaderData/ShaderDataHost.cpp
     Layer/Source/Programs/StateObjectPrograms.cpp
     Layer/Source/Programs/Programs.cpp
@@ -407,6 +410,8 @@ add_library(
     Layer/Source/ShaderProgram/ShaderProgramHost.cpp
     Layer/Source/Command/UserCommandBuffer.cpp
     Layer/Source/FeatureProxies.cpp
+    Layer/Source/IL/DeviceCommandEmitter.cpp
+    Layer/Source/IL/DebugEmitter.cpp
 
     # Generated source dependencies
     Layer/Source/DeepCopy.Gen.cpp
@@ -457,6 +462,9 @@ target_link_libraries(
     # d3d12
     d3d12.lib
     dxgi.lib
+
+    # Win32
+    $<$<PLATFORM_ID:Windows>:Dbghelp>
     
     # Generated source
 )

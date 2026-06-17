@@ -2,7 +2,9 @@
 
 #pragma once
 
-#if WITH_STATETREE_DEBUGGER
+#include "AvaTransitionDebugDefinitions.h"
+
+#if UE_AVA_WITH_TRANSITION_DEBUG
 
 #include "Debugger/AvaTransitionDebugInfo.h"
 #include "StateTreeExecutionTypes.h"
@@ -70,4 +72,4 @@ private:
 	float StatusElapsedTime = 0.f;
 };
 
-#endif // WITH_STATETREE_DEBUGGER
+#endif // UE_AVA_WITH_TRANSITION_DEBUG

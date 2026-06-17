@@ -5,18 +5,14 @@
 #include "DisplayClusterEnums.h"
 
 #include "GameFramework/Actor.h"
-
 #include "Cluster/IDisplayClusterClusterManager.h"
 
 #include "Misc/DisplayClusterGlobals.h"
 #include "Misc/DisplayClusterLog.h"
 #include "Misc/DisplayClusterTypesConverter.h"
 
+#include "Serialization/Archive.h"
 
-UDisplayClusterSceneComponentSync::UDisplayClusterSceneComponentSync(const FObjectInitializer& ObjectInitializer)
-	: Super(ObjectInitializer)
-{
-}
 
 void UDisplayClusterSceneComponentSync::BeginPlay()
 {
@@ -31,12 +27,12 @@ void UDisplayClusterSceneComponentSync::BeginPlay()
 		// Register sync object
 		if (IDisplayClusterClusterManager* ClusterMgr = GDisplayCluster->GetClusterMgr())
 		{
-			UE_LOG(LogDisplayClusterGame, Log, TEXT("Registering sync object %s..."), *SyncId);
+			UE_LOGF(LogDisplayClusterGame, Log, "Registering sync object %ls...", *SyncId);
 			ClusterMgr->RegisterSyncObject(this, EDisplayClusterSyncGroup::Tick);
 		}
 		else
 		{
-			UE_LOG(LogDisplayClusterGame, Warning, TEXT("Couldn't register %s scene component sync."), *SyncId);
+			UE_LOGF(LogDisplayClusterGame, Warning, "Couldn't register %ls scene component sync.", *SyncId);
 		}
 	}
 }
@@ -49,7 +45,7 @@ void UDisplayClusterSceneComponentSync::EndPlay(const EEndPlayReason::Type EndPl
 		// Unregister sync object
 		if (IDisplayClusterClusterManager* ClusterMgr = GDisplayCluster->GetClusterMgr())
 		{
-			UE_LOG(LogDisplayClusterGame, Log, TEXT("Unregistering sync object %s..."), *SyncId);
+			UE_LOGF(LogDisplayClusterGame, Log, "Unregistering sync object %ls...", *SyncId);
 			ClusterMgr->UnregisterSyncObject(this);
 		}
 	}
@@ -57,34 +53,29 @@ void UDisplayClusterSceneComponentSync::EndPlay(const EEndPlayReason::Type EndPl
 	Super::EndPlay(EndPlayReason);
 }
 
-
-//////////////////////////////////////////////////////////////////////////////////////////////
-// IDisplayClusterClusterSyncObject
-//////////////////////////////////////////////////////////////////////////////////////////////
 bool UDisplayClusterSceneComponentSync::IsActive() const
 {
 	return IsValidChecked(this);
 }
 
-
-//////////////////////////////////////////////////////////////////////////////////////////////
-// IDisplayClusterStringSerializable
-//////////////////////////////////////////////////////////////////////////////////////////////
 FString UDisplayClusterSceneComponentSync::GenerateSyncId()
 {
 	return FString::Printf(TEXT("S_%s"), *GetFullName());
 }
 
-FString UDisplayClusterSceneComponentSync::SerializeToString() const
+void UDisplayClusterSceneComponentSync::SerializeDC(FArchive& Ar)
 {
-	return DisplayClusterTypesConverter::template ToHexString(GetSyncTransform());
-}
+	FTransform Transform;
 
-bool UDisplayClusterSceneComponentSync::DeserializeFromString(const FString& data)
-{
-	FTransform NewTransform = DisplayClusterTypesConverter::template FromHexString<FTransform>(data);
-	UE_LOG(LogDisplayClusterGame, Verbose, TEXT("%s: applying transform data <%s>"), *SyncId, *NewTransform.ToHumanReadableString());
-	SetSyncTransform(NewTransform);
-
-	return true;
+	if (Ar.IsLoading())
+	{
+		Ar << Transform;
+		UE_LOGF(LogDisplayClusterGame, Verbose, "%ls: applying transform data <%ls>", *SyncId, *Transform.ToHumanReadableString());
+		SetSyncTransform(Transform);
+	}
+	else
+	{
+		Transform = GetSyncTransform();
+		Ar << Transform;
+	}
 }

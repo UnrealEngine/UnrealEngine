@@ -3,6 +3,8 @@
 #include "ProfileTree/LaunchProfileTreeData.h"
 #include "ProfileTree/ILaunchProfileTreeBuilder.h"
 #include "Extension/LaunchExtension.h"
+#include "Extension/CmdLineParametersExtension.h"
+#include "Utils/LauncherCmdLineUtils.h"
 #include "Styling/ProjectLauncherStyle.h"
 #include "Styling/AppStyle.h"
 #include "Styling/StyleColors.h"
@@ -51,13 +53,13 @@ namespace ProjectLauncher
 		return bIsSet;
 	}
 
-	bool FValidation::HasError( ILauncherProfileRef Profile ) const
+	bool FValidation::HasError( ILauncherProfileRef Profile, ILauncherProfileUATCommandPtr UATCommand ) const
 	{
-		if (Profile->HasValidationError())
+		if (Profile->HasValidationError(UATCommand))
 		{
 			for (ELauncherProfileValidationErrors::Type Error : AssociatedErrors)
 			{
-				if (Profile->HasValidationError(Error))
+				if (Profile->HasValidationError(Error, UATCommand))
 				{
 					return true;
 				}
@@ -66,7 +68,7 @@ namespace ProjectLauncher
 
 		for (const FString& CustomError : AssociatedCustomErrors)
 		{
-			if (Profile->HasCustomError(CustomError))
+			if (Profile->HasCustomError(CustomError, UATCommand))
 			{
 				return true;
 			}
@@ -74,7 +76,7 @@ namespace ProjectLauncher
 
 		for (const FString& CustomError : AssociatedCustomErrors)
 		{
-			if (Profile->HasCustomWarning(CustomError))
+			if (Profile->HasCustomWarning(CustomError, UATCommand))
 			{
 				return true;
 			}
@@ -83,11 +85,11 @@ namespace ProjectLauncher
 		return false;
 	}
 
-	void FValidation::GetErrorText( ILauncherProfileRef Profile, TArray<FString>& ErrorLines ) const
+	void FValidation::GetErrorText( ILauncherProfileRef Profile, ILauncherProfileUATCommandPtr UATCommand, TArray<FString>& ErrorLines ) const
 	{
 		for (ELauncherProfileValidationErrors::Type Error : AssociatedErrors)
 		{
-			if (Profile->HasValidationError(Error))
+			if (Profile->HasValidationError(Error, UATCommand))
 			{
 				ErrorLines.AddUnique(LexToStringLocalized(Error));
 			}
@@ -95,22 +97,24 @@ namespace ProjectLauncher
 
 		for (const FString& CustomError : AssociatedCustomErrors)
 		{
-			if (Profile->HasCustomError(CustomError))
+			if (Profile->HasCustomError(CustomError, UATCommand))
 			{
-				ErrorLines.AddUnique(Profile->GetCustomErrorText(CustomError).ToString());
+				ErrorLines.AddUnique(Profile->GetCustomErrorText(CustomError, UATCommand).ToString());
 			}
 		}
 
 		for (const FString& CustomWarning : AssociatedCustomErrors)
 		{
-			if (Profile->HasCustomWarning(CustomWarning))
+			if (Profile->HasCustomWarning(CustomWarning, UATCommand))
 			{
-				ErrorLines.AddUnique(Profile->GetCustomWarningText(CustomWarning).ToString());
+				ErrorLines.AddUnique(Profile->GetCustomWarningText(CustomWarning, UATCommand).ToString());
 			}
 		}
 	}
 
-
+	const TCHAR* FLaunchProfileTreeData::GeneralSettingsSectionName = TEXT("GeneralSettings");
+	const int32 FLaunchProfileTreeData::GeneralSettingsSortOrder = INT32_MIN;
+	const int32 FLaunchProfileTreeData::DefaultSortOrder = INT32_MIN+1;
 
 	FLaunchProfileTreeData::FLaunchProfileTreeData(ILauncherProfilePtr InProfile, TSharedRef<ProjectLauncher::FModel> InModel, ILaunchProfileTreeBuilder* InTreeBuilder) 
 		: Profile(InProfile)
@@ -121,9 +125,9 @@ namespace ProjectLauncher
 
 		if (InProfile.IsValid())
 		{
-			ExtensionInstances = FLaunchExtension::CreateExtensionInstancesForProfile(Profile.ToSharedRef(), InModel);
+			ExtensionInstances = FLaunchExtension::CreateExtensionInstancesForProfile(Profile.ToSharedRef(), InModel, *this);
 
-			for (TSharedPtr<FLaunchExtensionInstance> ExtensionInstance : ExtensionInstances)
+			for (const TSharedPtr<FLaunchExtensionInstance>& ExtensionInstance : ExtensionInstances)
 			{
 				ExtensionInstance->GetPropertyChangedDelegate().AddRaw(TreeBuilder, &ILaunchProfileTreeBuilder::OnPropertyChanged );
 			}
@@ -132,14 +136,12 @@ namespace ProjectLauncher
 
 	FLaunchProfileTreeData::~FLaunchProfileTreeData()
 	{
-		for (TSharedPtr<FLaunchExtensionInstance> ExtensionInstance : ExtensionInstances)
-		{
-			ExtensionInstance->GetPropertyChangedDelegate().RemoveAll(TreeBuilder);
-		}
+		FLaunchExtension::DestroyExtensionInstancesForProfile(Profile);
+		ExtensionInstances.Reset();
 	}
 
 
-	FLaunchProfileTreeNode& FLaunchProfileTreeData::AddHeading( const TCHAR* InName, FText InDisplayName )
+	FLaunchProfileTreeNode& FLaunchProfileTreeData::AddHeading( const TCHAR* InName, FText InDisplayName, int32 InSortOrder )
 	{
 		if (HeadingNodes.Contains(InName))
 		{
@@ -148,9 +150,15 @@ namespace ProjectLauncher
 
 		FLaunchProfileTreeNodePtr TreeNode = MakeShared<FLaunchProfileTreeNode>(this);
 		TreeNode->Name = InDisplayName;
+		TreeNode->SortOrder = InSortOrder;
+		TreeNode->Depth = 0;
 		Nodes.Add(TreeNode);
+		RequestExpandHeadings.Add(TreeNode);
+
 
 		HeadingNodes.Add(InName, TreeNode);
+
+		SortNodes();
 
 		return *TreeNode.Get();
 	}
@@ -161,11 +169,37 @@ namespace ProjectLauncher
 		return *TreeNode.Get();
 	}
 
+	FLaunchProfileTreeNode& FLaunchProfileTreeData::FindOrAddHeading(ILauncherProfileUATCommandRef InUATCommand, bool bIsPrimaryHeading)
+	{
+		if (HeadingNodes.Contains(InUATCommand->GetInternalName()))
+		{
+			return GetHeading(InUATCommand->GetInternalName());
+		}
+
+		FLaunchProfileTreeNode& TreeNode = AddHeading(InUATCommand->GetInternalName(), FText::FromString(*InUATCommand->GetDescription()), InUATCommand->GetOrder()); // @todo: need description to auto-update
+		TreeNode.UATCommand = InUATCommand;
+
+		if (bIsPrimaryHeading)
+		{
+			UATCommandHeadings.Add(TreeNode.AsShared());
+		}
+
+		return TreeNode;
+	}
+
+	void FLaunchProfileTreeData::SortNodes()
+	{
+		Nodes.StableSort( []( const FLaunchProfileTreeNodePtr& A, const FLaunchProfileTreeNodePtr& B)
+		{
+			return A->SortOrder < B->SortOrder;
+		});
+	}
+
 	void FLaunchProfileTreeData::CreateExtensionsUI()
 	{
 		for (TSharedPtr<FLaunchExtensionInstance> ExtensionInstance : ExtensionInstances)
 		{
-			ExtensionInstance->CustomizeTree(*this);
+			ExtensionInstance->CustomizeTree();
 		}
 	}
 	
@@ -173,6 +207,74 @@ namespace ProjectLauncher
 	{
 		bRequestTreeRefresh = true;
 		Profile->RefreshCustomWarningsAndErrors();
+	}
+
+	void FLaunchProfileTreeData::RequestFullTreeRebuild()
+	{
+		bRequestTreeFullRebuild = true;
+	}
+
+	void FLaunchProfileTreeData::OnLaunchExtensionToggle( const TSharedRef<FLaunchExtensionInstance>& ExtensionInstance, bool bAdded )
+	{
+		ProjectLauncher::ICmdLineParametersExtensionFactory* CmdLineFactory = ExtensionInstance->AsCmdLineParametersFactory();
+		if (CmdLineFactory)
+		{
+			FString TypeName = CmdLineFactory->GetCmdLineType();
+
+			// toggle the default command line parameters for all matching command line properties
+			for ( const FCommandLineField& CommandLineField : AllCommandLineFields )
+			{
+				if (CommandLineField.TypeName == TypeName)
+				{
+					// get the relevant parameters for this extension
+					static const bool bOnlyRemoveDefaultCmdLineParameters = false;
+
+					TArray<FString> Parameters;
+					if (bAdded || bOnlyRemoveDefaultCmdLineParameters)
+					{
+						CmdLineFactory->GetDefaultCmdLineParameters( Parameters );
+					}
+					else
+					{
+						CmdLineFactory->GetCmdLineParameters( Parameters );
+					}
+
+					// toggle them all
+					if (Parameters.Num() > 0)
+					{
+						FString CommandLine = CommandLineField.GetValue();
+						for (const FString& Parameter : Parameters)
+						{
+							if (bAdded)
+							{
+								CmdLineUtils::AddParameter(CommandLine, Parameter);
+							}
+							else
+							{
+								CmdLineUtils::RemoveParameter(CommandLine, Parameter);
+							}
+						}
+						CommandLineField.SetValue(CommandLine);
+					}
+				}
+			}
+		}
+
+		if (bAdded)
+		{
+			RequestFullTreeRebuild();
+		}
+	}
+
+	void FLaunchProfileTreeData::OnCommandLineFieldCreated( FLaunchProfileTreeNode& InNode, const FLaunchProfileTreeNode::FStringCallbacks& InStringCallbacks, const FString& InTypeName )
+	{
+		// store the command line callback
+		AllCommandLineFields.Emplace( FLaunchProfileTreeData::FCommandLineField 
+		{ 
+			.GetValue = InStringCallbacks.GetValue, 
+			.SetValue = InStringCallbacks.SetValue,
+			.TypeName = InTypeName,
+		});
 	}
 
 	void FLaunchProfileTreeData::OnPropertyChanged()
@@ -197,13 +299,86 @@ namespace ProjectLauncher
 		TreeData->TreeBuilder->OnPropertyChanged();
 	}
 
+	bool FLaunchProfileTreeNode::ContainsNodeRecursive( const FLaunchProfileTreeNodePtr& TargetNode ) const
+	{
+		if (TargetNode.Get() == this)
+		{
+			return true;
+		}
+
+		for (const ProjectLauncher::FLaunchProfileTreeNodePtr& Child : Children)
+		{
+			if (Child->ContainsNodeRecursive(TargetNode))
+			{
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+
+	FLaunchProfileTreeNode& FLaunchProfileTreeNode::AddSubHeading( const TCHAR* InName, FText InDisplayName, int32 InSortOrder )
+	{
+		if (SubHeadingNodes.Contains(InName))
+		{
+			return GetSubHeading(InName);
+		}
+
+		FLaunchProfileTreeNodePtr TreeNode = MakeShared<FLaunchProfileTreeNode>(TreeData);
+		TreeNode->Name = InDisplayName;
+		TreeNode->SortOrder = InSortOrder;
+		TreeNode->Depth = Depth+1;
+		TreeNode->UATCommand = UATCommand;
+		Children.Add(TreeNode);
+		TreeData->RequestExpandHeadings.Add(TreeNode);
+
+		SubHeadingNodes.Add(InName, TreeNode);
+
+		Children.StableSort( []( const FLaunchProfileTreeNodePtr& A, const FLaunchProfileTreeNodePtr& B)
+		{
+			return A->SortOrder < B->SortOrder;
+		});
+
+		return *TreeNode.Get();
+	}
+
+
+	FLaunchProfileTreeNode& FLaunchProfileTreeNode::GetSubHeading(const TCHAR* InName) const
+	{
+		FLaunchProfileTreeNodePtr TreeNode = SubHeadingNodes.FindChecked(InName);
+		return *TreeNode.Get();
+	}
+
+	FLaunchProfileTreeNode& FLaunchProfileTreeNode::FindOrAddSubHeading(ILauncherProfileUATCommandRef InUATCommand)
+	{
+		if (SubHeadingNodes.Contains(InUATCommand->GetInternalName()))
+		{
+			return GetSubHeading(InUATCommand->GetInternalName());
+		}
+
+		FLaunchProfileTreeNode& TreeNode = AddSubHeading(InUATCommand->GetInternalName(), FText::FromString(*InUATCommand->GetDescription()), InUATCommand->GetOrder()); // @todo: need description and sort order to auto-update
+		TreeNode.UATCommand = InUATCommand;
+
+		return TreeNode;
+	}
+
 	FLaunchProfileTreeNode& FLaunchProfileTreeNode::AddWidget( FText InName, FCallbacks&& InWidgetCallbacks, TSharedRef<SWidget> InValueWidget )
 	{
 		FLaunchProfileTreeNodePtr TreeNode = MakeShared<FLaunchProfileTreeNode>(TreeData);
 		TreeNode->Name = InName;
+		TreeNode->SortOrder = 0;
+		TreeNode->Depth = Depth+1;
 		TreeNode->Widget = InValueWidget;
 		TreeNode->Callbacks = InWidgetCallbacks;
+		TreeNode->UATCommand = UATCommand;
 		Children.Add(TreeNode);
+
+		Children.StableSort( []( const FLaunchProfileTreeNodePtr& A, const FLaunchProfileTreeNodePtr& B)
+		{
+			return A->SortOrder < B->SortOrder;
+		});
+
 
 		TreeData->RequestTreeRefresh();
 		return *this;
@@ -215,7 +390,7 @@ namespace ProjectLauncher
 	}
 
 
-	FLaunchProfileTreeNode& FLaunchProfileTreeNode::AddBoolean( FText InName, FBooleanCallbacks&& BooleanCallbacks )
+	FLaunchProfileTreeNode& FLaunchProfileTreeNode::AddBoolean( FText InName, FBooleanCallbacks&& BooleanCallbacks, FText ToolTipText)
 	{
 		check(BooleanCallbacks.GetValue);
 		check(BooleanCallbacks.SetValue);
@@ -223,7 +398,6 @@ namespace ProjectLauncher
 		FCallbacks WidgetCallbacks
 		{
 			.IsVisible = BooleanCallbacks.IsVisible,
-			.IsEnabled = BooleanCallbacks.IsEnabled,
 			.Validation = BooleanCallbacks.Validation,
 		};
 		if (BooleanCallbacks.GetDefaultValue != nullptr)
@@ -251,15 +425,27 @@ namespace ProjectLauncher
 			return BooleanCallbacks.GetValue() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
 		};
 
+		auto IsEnabled = [BooleanCallbacks]()
+		{
+			return !BooleanCallbacks.IsEnabled.IsSet() || BooleanCallbacks.IsEnabled();
+		};
+
+		auto GetToolTipText = [ToolTipText]()
+		{
+			return ToolTipText;
+		};
+
 		return AddWidget( InName,
 			MoveTemp(WidgetCallbacks),
 			SNew(SCheckBox)
 			.OnCheckStateChanged_Lambda(SetCheckState)
 			.IsChecked_Lambda(GetCheckState)
+			.IsEnabled_Lambda(IsEnabled)
+			.ToolTipText_Lambda(GetToolTipText)
 		);
 	}
 
-	FLaunchProfileTreeNode& FLaunchProfileTreeNode::AddString( FText InName, FStringCallbacks&& StringCallbacks )
+	FLaunchProfileTreeNode& FLaunchProfileTreeNode::AddString( FText InName, FStringCallbacks&& StringCallbacks, FText ToolTipText, FText HintText)
 	{
 		check(StringCallbacks.GetValue);
 		check(StringCallbacks.SetValue);
@@ -267,7 +453,6 @@ namespace ProjectLauncher
 		FCallbacks WidgetCallbacks
 		{
 			.IsVisible = StringCallbacks.IsVisible,
-			.IsEnabled = StringCallbacks.IsEnabled,
 			.Validation = StringCallbacks.Validation,
 		};
 		if (StringCallbacks.GetDefaultValue != nullptr)
@@ -293,6 +478,21 @@ namespace ProjectLauncher
 		auto GetString = [StringCallbacks]()
 		{
 			return FText::FromString(StringCallbacks.GetValue());
+		};
+
+		auto IsReadOnly = [StringCallbacks]()
+		{
+			return StringCallbacks.IsEnabled && !StringCallbacks.IsEnabled();
+		};
+
+		auto GetHintText = [HintText]()
+		{
+			return HintText;
+		};
+
+		auto GetToolTipText = [ToolTipText]()
+		{
+			return ToolTipText;
 		};
 
 		return AddWidget( InName,
@@ -303,11 +503,14 @@ namespace ProjectLauncher
 			.Font(FCoreStyle::Get().GetFontStyle("SmallFont"))
 			.Text_Lambda( GetString )
 			.OnTextCommitted_Lambda( SetString )
+			.IsReadOnly_Lambda( IsReadOnly )
+			.HintText_Lambda(GetHintText)
+			.ToolTipText_Lambda(GetToolTipText)
 		);
 
 	}
 
-	FLaunchProfileTreeNode& FLaunchProfileTreeNode::AddDirectoryString( FText InName, FStringCallbacks&& StringCallbacks )
+	FLaunchProfileTreeNode& FLaunchProfileTreeNode::AddDirectoryString( FText InName, FStringCallbacks&& StringCallbacks, bool InMakeRelative, FText TooltipText )
 	{
 		check(StringCallbacks.GetValue);
 		check(StringCallbacks.SetValue);
@@ -315,7 +518,6 @@ namespace ProjectLauncher
 		FCallbacks WidgetCallbacks
 		{
 			.IsVisible = StringCallbacks.IsVisible,
-			.IsEnabled = StringCallbacks.IsEnabled,
 			.Validation = StringCallbacks.Validation,
 		};
 		if (StringCallbacks.GetDefaultValue != nullptr)
@@ -332,6 +534,11 @@ namespace ProjectLauncher
 			};
 		};
 
+		auto GetTooltipText = [TooltipText]()
+		{
+			return TooltipText;
+		};
+
 		auto SetString = [this, StringCallbacks]( const FText& InText, ETextCommit::Type InTextCommit )
 		{
 			StringCallbacks.SetValue( InText.ToString() );
@@ -343,7 +550,7 @@ namespace ProjectLauncher
 			return FText::FromString(StringCallbacks.GetValue());
 		};
 
-		auto OnBrowse = [this,StringCallbacks]()
+		auto OnBrowse = [this,StringCallbacks, InMakeRelative]()
 		{
 			FString InitialDirectory = StringCallbacks.GetValue();
 			if (InitialDirectory.IsEmpty())
@@ -359,7 +566,7 @@ namespace ProjectLauncher
 			FString OutDirectory;
 			if (FDesktopPlatformModule::Get()->OpenDirectoryDialog(ParentWindowHandle, LOCTEXT("FolderDialogTitle", "Choose a directory").ToString(), InitialDirectory, OutDirectory))
 			{
-				if (FPaths::IsUnderDirectory(OutDirectory, FPaths::RootDir()))
+				if (FPaths::IsUnderDirectory(OutDirectory, FPaths::RootDir()) && InMakeRelative)
 				{
 					FPaths::MakePathRelativeTo(OutDirectory, *FPaths::RootDir());
 				}
@@ -371,6 +578,10 @@ namespace ProjectLauncher
 			return FReply::Handled();
 		};
 
+		auto IsEnabled = [StringCallbacks]()
+		{
+			return !StringCallbacks.IsEnabled.IsSet() || StringCallbacks.IsEnabled();
+		};
 
 		return AddWidget( InName,
 			MoveTemp(WidgetCallbacks),
@@ -385,6 +596,9 @@ namespace ProjectLauncher
 				.Font(FCoreStyle::Get().GetFontStyle("SmallFont"))
 				.Text_Lambda( GetString )
 				.OnTextCommitted_Lambda( SetString )
+				.IsEnabled_Lambda( IsEnabled )
+				.OverflowPolicy(ETextOverflowPolicy::Ellipsis)
+				.ToolTipText_Lambda(GetTooltipText)
 			]
 
 			// browse button
@@ -397,6 +611,7 @@ namespace ProjectLauncher
 				.ButtonStyle(FProjectLauncherStyle::Get(), "HoverHintOnly")
 				.ToolTipText(LOCTEXT("DirBrowseTip", "Browse for a folder"))
 				.OnClicked_Lambda(OnBrowse)
+				.IsEnabled_Lambda(IsEnabled)
 				.ContentPadding(2)
 				[
 					SNew(SImage)
@@ -419,7 +634,6 @@ namespace ProjectLauncher
 		FCallbacks WidgetCallbacks
 		{
 			.IsVisible = StringCallbacks.IsVisible,
-			.IsEnabled = StringCallbacks.IsEnabled,
 		};
 
 		if (StringCallbacks.GetDefaultValue != nullptr)
@@ -481,6 +695,10 @@ namespace ProjectLauncher
 			return FReply::Handled();
 		};
 
+		auto IsEnabled = [StringCallbacks]()
+		{
+			return !StringCallbacks.IsEnabled.IsSet() || StringCallbacks.IsEnabled();
+		};
 
 		return AddWidget( InName,
 			MoveTemp(WidgetCallbacks),
@@ -495,6 +713,8 @@ namespace ProjectLauncher
 				.Font(FCoreStyle::Get().GetFontStyle("SmallFont"))
 				.Text_Lambda( GetString )
 				.OnTextCommitted_Lambda( SetString )
+				.IsEnabled_Lambda( IsEnabled )
+				.OverflowPolicy(ETextOverflowPolicy::Ellipsis)
 			]
 
 			// browse button
@@ -507,6 +727,7 @@ namespace ProjectLauncher
 				.ButtonStyle(FProjectLauncherStyle::Get(), "HoverHintOnly")
 				.ToolTipText(LOCTEXT("FileBrowseTip", "Browse for a file"))
 				.OnClicked_Lambda(OnBrowse)
+				.IsEnabled_Lambda(IsEnabled)
 				.ContentPadding(2)
 				[
 					SNew(SImage)
@@ -517,20 +738,28 @@ namespace ProjectLauncher
 		);
 	}
 
-	FLaunchProfileTreeNode& FLaunchProfileTreeNode::AddCommandLineString(FText InName, FStringCallbacks&& StringCallbacks)
+	FLaunchProfileTreeNode& FLaunchProfileTreeNode::AddCommandLineString(FText InName, FStringCallbacks&& StringCallbacks, const TCHAR* InType)
 	{
 		if (!TreeData->Model->AreExtensionsEnabled())
 		{
 			return AddString(InName, MoveTemp(StringCallbacks));
 		}
 
+		if (InType == nullptr)
+		{
+			InType = ProjectLauncher::CmdLineType::Launch;
+		}
+
+		static std::atomic<uint64> UniqueInstanceID = 0;
+		uint64 InstanceID = UniqueInstanceID.fetch_add(1, std::memory_order_relaxed) + 1;;
+
 		check(StringCallbacks.GetValue);
 		check(StringCallbacks.SetValue);
+		TreeData->OnCommandLineFieldCreated( *this, StringCallbacks, InType );
 
 		FCallbacks WidgetCallbacks
 		{
 			.IsVisible = StringCallbacks.IsVisible,
-			.IsEnabled = StringCallbacks.IsEnabled,
 			.Validation = StringCallbacks.Validation,
 		};
 		if (StringCallbacks.GetDefaultValue != nullptr)
@@ -558,7 +787,7 @@ namespace ProjectLauncher
 			return FText::FromString(StringCallbacks.GetValue());
 		};
 
-		auto OnGetCmdlineParameterMenuContent = [this,StringCallbacks]()
+		auto OnGetCmdlineParameterMenuContent = [this, StringCallbacks, InstanceID, TypeName = FString(InType)]()
 		{
 			const bool bShouldCloseWindowAfterMenuSelection = false;
 			const bool bCloseSelfOnly = false;
@@ -567,18 +796,29 @@ namespace ProjectLauncher
 
 			for (TSharedPtr<FLaunchExtensionInstance> ExtensionInstance : TreeData->ExtensionInstances)
 			{
+				ProjectLauncher::ICmdLineParametersExtensionFactory* CmdLineParametersFactory = ExtensionInstance->AsCmdLineParametersFactory();
+				if (CmdLineParametersFactory == nullptr || CmdLineParametersFactory->GetCmdLineType() != TypeName)
+				{
+					continue;
+				}
+
+				auto MakeCommandLineSubmenu = [this, StringCallbacks, InstanceID, TypeName, ExtensionInstance]( FMenuBuilder& MenuBuilder )
+				{
+					ICmdLineParametersExtensionFactory::MakeCmdLineParametersSubmenu(MenuBuilder, InstanceID, TypeName, GetTreeData()->Model, ExtensionInstance.ToSharedRef(), StringCallbacks.SetValue, StringCallbacks.GetValue);
+				};
+
 #if 1
 				// flat list of extensions - easier to see but risks getting cluttered later on
 				MenuBuilder.BeginSection(NAME_None, ExtensionInstance->GetExtension()->GetDisplayName());
-				ExtensionInstance->MakeCommandLineSubmenu(MenuBuilder);
+				MakeCommandLineSubmenu(MenuBuilder);
 				MenuBuilder.EndSection();
 #else 
 				// extensions in submenus - more scalable, but harder to see everything at a glance
 				const bool bInOpenSubMenuOnClick = false;
 				MenuBuilder.AddSubMenu(
-					ExtensionInstance->GetExtension()->GetDisplayName()),
+					ExtensionInstance->GetExtension()->GetDisplayName(),
 					FText::GetEmpty(),
-					FNewMenuDelegate::CreateSP( ExtensionInstance.ToSharedRef(), &FLaunchExtensionInstance::MakeCommandLineSubmenu),
+					FNewMenuDelegate::CreateLambda(MakeCommandLineSubmenu),
 					bInOpenSubMenuOnClick,
 					FSlateIcon(),
 					bShouldCloseWindowAfterMenuSelection
@@ -587,6 +827,26 @@ namespace ProjectLauncher
 			}
 
 			return MenuBuilder.MakeWidget();
+		};
+
+		auto GetExtensionButtonVisibility = [this, TypeName = FString(InType)]()
+		{
+			// see if there's an extension that can support our command line type
+			for (TSharedPtr<FLaunchExtensionInstance> ExtensionInstance : TreeData->ExtensionInstances)
+			{
+				ProjectLauncher::ICmdLineParametersExtensionFactory* CmdLineParametersFactory = ExtensionInstance->AsCmdLineParametersFactory();
+				if (CmdLineParametersFactory != nullptr && CmdLineParametersFactory->GetCmdLineType() == TypeName)
+				{
+					return EVisibility::Visible;
+				}
+			}
+
+			return EVisibility::Collapsed;
+		};
+
+		auto IsEnabled = [StringCallbacks]()
+		{
+			return !StringCallbacks.IsEnabled.IsSet() || StringCallbacks.IsEnabled();
 		};
 
 		return AddWidget( InName,
@@ -604,6 +864,7 @@ namespace ProjectLauncher
 				.Font(FCoreStyle::Get().GetFontStyle("SmallFont"))
 				.Text_Lambda( GetString )
 				.OnTextCommitted_Lambda( SetString )
+				.IsEnabled_Lambda(IsEnabled)
 			]
 
 			// command line parameters button
@@ -616,8 +877,9 @@ namespace ProjectLauncher
 				.ComboButtonStyle(FAppStyle::Get(), "SimpleComboButton")
 				.ToolTipText(LOCTEXT("CmdLineOptionsLabel", "Add a special parameter to command line"))
 				.OnGetMenuContent_Lambda(OnGetCmdlineParameterMenuContent)
-				.Visibility_Lambda( [this]() { return TreeData->ExtensionInstances.Num() > 0 ? EVisibility::Visible : EVisibility::Collapsed; } )
+				.Visibility_Lambda(GetExtensionButtonVisibility)
 				.MenuPlacement(MenuPlacement_BelowRightAnchor)
+				.IsEnabled_Lambda(IsEnabled)
 				.HasDownArrow(false)
 				.ButtonContent()
 				[

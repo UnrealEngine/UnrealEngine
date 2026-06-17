@@ -83,19 +83,17 @@ FRigVMTemplateArgumentType FAnimNextParamType::ToRigVMTemplateArgument() const
 
 FAnimNextParamType FAnimNextParamType::FromRigVMTemplateArgument(const FRigVMTemplateArgumentType& RigVMType)
 {
-	FAnimNextParamType Type;	
-	const FString CPPTypeString = RigVMType.CPPType.ToString();
-	
-	if (RigVMTypeUtils::IsArrayType(CPPTypeString))
+	FAnimNextParamType Type;
+	if (RigVMType.IsArray())
 	{
 		Type.ContainerType = EPropertyBagContainerType::Array;
 	}
-
+	
 	static const FName IntTypeName(TEXT("int")); // type used by some engine tests
 	static const FName Int64TypeName(TEXT("Int64"));
 	static const FName UInt64TypeName(TEXT("UInt64"));
 
-	const FName CPPType = *CPPTypeString;
+	const FName CPPType = *RigVMType.GetBaseCPPType();
 	
 	if (CPPType == RigVMTypeUtils::BoolTypeName)
 	{
@@ -154,7 +152,7 @@ FAnimNextParamType FAnimNextParamType::FromRigVMTemplateArgument(const FRigVMTem
 	}
 	else
 	{
-		ensureMsgf(false, TEXT("Unsupported type : %s"), *CPPTypeString);
+		ensureMsgf(false, TEXT("Unsupported type : %s"), *RigVMType.CPPType.ToString());
 		Type.ValueType = EPropertyBagPropertyType::None;
 	}
 
@@ -180,9 +178,17 @@ FAnimNextParamType FAnimNextParamType::FromProperty(const FProperty* InProperty)
 	{
 		Type.ValueType = EPropertyBagPropertyType::Bool;
 	}
-	else if (InProperty->IsA<FByteProperty>())
+	else if (const FByteProperty* ByteProperty = CastField<const FByteProperty>(InProperty))
 	{
-		Type.ValueType = EPropertyBagPropertyType::Byte;
+		if (ByteProperty->Enum != nullptr)
+		{
+			Type.ValueType = EPropertyBagPropertyType::Enum;
+			Type.ValueTypeObject = ByteProperty->Enum;
+		}
+		else
+		{
+			Type.ValueType = EPropertyBagPropertyType::Byte;
+		}
 	}
 	else if (InProperty->IsA<FIntProperty>())
 	{
@@ -319,7 +325,7 @@ size_t FAnimNextParamType::GetSize() const
 		break;
 	}
 
-	checkf(false, TEXT("Error: FParameterType::GetSize: Unknown Type Container %d, Value %d"), ContainerType, ValueType);
+	checkf(false, TEXT("Error: FParameterType::GetSize: Unknown Type Container %d, Value %d"), EnumToUnderlyingType(ContainerType), EnumToUnderlyingType(ValueType));
 	return 0;
 }
 
@@ -376,7 +382,7 @@ size_t FAnimNextParamType::GetValueTypeSize() const
 		break;
 	}
 
-	checkf(false, TEXT("Error: FParameterType::GetValueTypeSize: Unknown Type Container %d, Value %d"), ContainerType, ValueType);
+	checkf(false, TEXT("Error: FParameterType::GetValueTypeSize: Unknown Type Container %d, Value %d"), EnumToUnderlyingType(ContainerType), EnumToUnderlyingType(ValueType));
 	return 0;
 }
 
@@ -392,7 +398,7 @@ size_t FAnimNextParamType::GetAlignment() const
 		break;
 	}
 
-	checkf(false, TEXT("Error: FParameterType::GetAlignment: Unknown Type: Container %d, Value %d"), ContainerType, ValueType);
+	checkf(false, TEXT("Error: FParameterType::GetAlignment: Unknown Type: Container %d, Value %d"), EnumToUnderlyingType(ContainerType), EnumToUnderlyingType(ValueType));
 	return 0;
 }
 
@@ -449,7 +455,7 @@ size_t FAnimNextParamType::GetValueTypeAlignment() const
 		break;
 	}
 
-	checkf(false, TEXT("Error: FParameterType::GetValueTypeAlignment: Unknown Type: Container %d, Value %d"), ContainerType, ValueType);
+	checkf(false, TEXT("Error: FParameterType::GetValueTypeAlignment: Unknown Type: Container %d, Value %d"), EnumToUnderlyingType(ContainerType), EnumToUnderlyingType(ValueType));
 	return 0;
 }
 
@@ -492,7 +498,7 @@ void FAnimNextParamType::ToString(FStringBuilderBase& InStringBuilder) const
 		case EValueType::Enum:
 			if(const UEnum* Enum = Cast<UEnum>(ValueTypeObject.Get()))
 			{
-				InStringBuilder.Append(TEXT("U"));
+				InStringBuilder.Append(TEXT("E"));
 				InStringBuilder.Append(Enum->GetName());
 			}
 			else
@@ -649,8 +655,13 @@ FAnimNextParamType FAnimNextParamType::FromString(const FString& InString)
 			ObjectInnerString = InTypeString.RightChop(1).TrimStartAndEnd();
 			ObjectValueType = EValueType::Enum;
 		}
-		
-		if(UObject* ObjectType = FindFirstObject<UObject>(*ObjectInnerString, EFindFirstObjectOptions::NativeFirst))
+		else if(InTypeString.StartsWith(TEXT("TEnumAsByte<U"), ESearchCase::CaseSensitive))
+		{
+			ObjectInnerString = InTypeString.RightChop(13).LeftChop(1).TrimStartAndEnd();
+			ObjectValueType = EValueType::Enum;
+		}
+
+		if(UObject* ObjectType = FindFirstObjectSafe<UObject>(*ObjectInnerString, EFindFirstObjectOptions::NativeFirst))
 		{
 			OutType.ValueType = ObjectValueType;
 			OutType.ValueTypeObject = nullptr;
